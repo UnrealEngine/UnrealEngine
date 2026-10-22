@@ -2,14 +2,19 @@
 
 #pragma once
 
+#include "HAL/CriticalSection.h"
+#include "MediaIOCoreDefinitions.h"
 #include "MediaIOCorePlayerBase.h"
 #include "NDIMediaAPI.h"
 #include "UObject/ObjectKey.h"
 #include "ColorManagement/ColorSpace.h"
 
+#include <atomic>
+
 class FNDIMediaAudioSamplePool;
 class FNDIMediaBinarySamplePool;
 class FNDIMediaRuntimeLibrary;
+class FNDIMediaTextureSample;
 class FNDIMediaTextureSamplePool;
 class FNDIStreamReceiver;
 
@@ -35,9 +40,11 @@ public:
 	//~ End IMediaPlayer
 
 	/**
-	 * Inspects the pending NDI video samples to determine if they have a custom converter.
+	 * Whether the sample that Just-In-Time Rendering renders for InProxySample in this render thread frame has a custom
+	 * converter. Picks that sample now, and the frame renders it, and gives InProxySample its configuration, so that the
+	 * conversion and its output texture match it. Render thread only.
 	 */
-	bool HasVideoSamplesWithCustomConverter() const;
+	bool PickedSampleHasCustomConverter_RenderThread(FMediaIOCoreTextureSampleBase& InProxySample);
 
 	/** Returns the receiver this player is using, or null while closed. Game thread only. */
 	TSharedPtr<FNDIStreamReceiver> GetReceiver() const
@@ -52,7 +59,8 @@ protected:
 	virtual uint32 GetNumVideoFrameBuffers() const override;
 	virtual TSharedPtr<FMediaIOCoreTextureSampleBase> AcquireTextureSample_AnyThread() const override;
 	virtual TSharedPtr<FMediaIOCoreTextureSampleConverter> CreateTextureSampleConverter() const override;
-	
+	virtual TSharedPtr<FMediaIOCoreTextureSampleBase> PickSampleToRender_RenderThread(const FFrameInfo& InFrameInformation) override;
+
 #if WITH_EDITOR
 	virtual FString GetAnalyticsEventPrefix() const override { return TEXT("MediaFramework.NDI"); }
 	virtual void GetAnalyticsEventAttributes(const FString& EventName, TArray<FAnalyticsEventAttribute>& InOutAttributes) const override;
@@ -88,6 +96,12 @@ private:
 	void AddNdiMetadataSample(const char* InData, const FTimespan& InTime, const FTimecode& InTimecode, const FFrameRate& InFrameRate);
 
 	void VerifyFrameDropCount();
+
+	/**
+	 * Queues a frame, or what the deinterlace mode makes of a field: itself, nothing, or a frame made with the other field.
+	 * InNdiTimecode is the source's timecode of the frame, which tells whether two fields belong to the same frame.
+	 */
+	void AddVideoSampleOrField(const TSharedRef<FNDIMediaTextureSample>& InSample, const FFrameRate& InFrameRate, int64 InNdiTimecode);
 
 	/** Update the color settings resulting from Ndi setting + media source overrides. */
 	void UpdateNdiColorSettings();
@@ -126,6 +140,41 @@ private:
 
 	/** Whether to use the time code embedded in video frames. */
 	bool bEncodeTimecodeInTexel = false;
+
+	/**
+	 * How fields are shown, from the media source's Deinterlacer. The NDI runtime delivers each field on its own,
+	 * so the deinterlacers' behavior is reproduced on fields instead of running them, as they split whole frames.
+	 */
+	enum class EDeinterlaceMode : uint8
+	{
+		/** Every field, at the frame's height. */
+		Bob,
+		/** The two fields of each frame woven, then filtered vertically so that moving parts show no combing. */
+		Blend,
+		/** Only the first field of each frame, at the frame's height. */
+		Discard,
+		/** The two fields of each frame woven back into it. Used when there is no deinterlacer. */
+		Weave
+	};
+	EDeinterlaceMode DeinterlaceMode = EDeinterlaceMode::Bob;
+
+	/** Which field of a frame comes first: field 0 for top field first. */
+	EMediaIOInterlaceFieldOrder InterlaceFieldOrder = EMediaIOInterlaceFieldOrder::TopFieldFirst;
+
+	/** The first field of the frame being made, for Blend and Weave, and its source timecode. */
+	TSharedPtr<FNDIMediaTextureSample> PendingFirstField;
+	int64 PendingFirstFieldNdiTimecode = 0;
+
+	/** Protects PendingFirstField, as video frames may be received on another thread than the one opening or closing the player. */
+	FCriticalSection PendingFieldSyncContext;
+
+	/** Whether the last video frame received was a field, half the height of the frames the player outputs. */
+	std::atomic<bool> bReceivingFields = false;
+
+	/** The sample picked for Just-In-Time Rendering in render thread frame PickedSampleFrame, for the proxy sample at PickedSampleProxy (compared, never dereferenced). Render thread only. */
+	TSharedPtr<FMediaIOCoreTextureSampleBase> PickedSample;
+	uint64 PickedSampleFrame = TNumericLimits<uint64>::Max();
+	const void* PickedSampleProxy = nullptr;
 
 	/** Used to flag which sample types we advertise as supported for timed data monitoring */
 	EMediaIOSampleType SupportedSampleTypes = EMediaIOSampleType::None;

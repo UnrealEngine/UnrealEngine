@@ -2,10 +2,12 @@
 
 #include "NDIMediaStreamPlayer.h"
 
+#include "CaptureCardMediaSource.h"
 #include "IMediaEventSink.h"
 #include "IMediaOptions.h"
 #include "MediaIOCoreAudioSampleBase.h"
 #include "MediaIOCoreBinarySampleBase.h"
+#include "MediaIOCoreDeinterlacer.h"
 #include "MediaIOCoreEncodeTime.h"
 #include "MediaIOCoreSamples.h"
 #include "MediaIOCoreTextureSampleBase.h"
@@ -21,6 +23,8 @@
 #include "Containers/StaticArray.h"
 #include "HAL/ThreadSafeCounter64.h"
 #include "Misc/ScopeLock.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "UObject/SoftObjectPath.h"
 #include "XmlFile.h"
 
 #include "NDIMediaHdrValidation.h"
@@ -293,6 +297,36 @@ bool FNDIMediaStreamPlayer::Open(const FString& InUrl, const IMediaOptions* InOp
 	MaxNumMetadataFrameBuffer = InOptions->GetMediaOption(UE::NDIMediaSourceOptions::MaxAncillaryFrameBuffer, (int64)8);
 	bEncodeTimecodeInTexel = InOptions->GetMediaOption(UE::NDIMediaSourceOptions::EncodeTimecodeInTexel, false);
 
+	const FSoftObjectPath DeinterlacerPath(InOptions->GetMediaOption(UE::CaptureCardMediaSource::Deinterlacer, FString()));
+	const UObject* DeinterlacerObject = DeinterlacerPath.ResolveObject();
+	if (!DeinterlacerObject)
+	{
+		DeinterlaceMode = EDeinterlaceMode::Weave;
+	}
+	else if (DeinterlacerObject->IsA<UBlendDeinterlacer>())
+	{
+		DeinterlaceMode = EDeinterlaceMode::Blend;
+	}
+	else if (DeinterlacerObject->IsA<UDiscardDeinterlacer>())
+	{
+		DeinterlaceMode = EDeinterlaceMode::Discard;
+	}
+	else
+	{
+		// Other deinterlacers split whole frames and cannot take the fields NDI delivers.
+		if (!DeinterlacerObject->IsA<UBobDeinterlacer>())
+		{
+			UE_LOGF(LogNDIMedia, Warning, "NDI input supports the Bob, Blend and Discard deinterlacers: '%ls' is not supported, Bob is used instead.", *DeinterlacerObject->GetClass()->GetName());
+		}
+		DeinterlaceMode = EDeinterlaceMode::Bob;
+	}
+	InterlaceFieldOrder = static_cast<EMediaIOInterlaceFieldOrder>(InOptions->GetMediaOption(UE::CaptureCardMediaSource::InterlaceFieldOrder, static_cast<int64>(EMediaIOInterlaceFieldOrder::TopFieldFirst)));
+	{
+		FScopeLock PendingFieldLock(&PendingFieldSyncContext);
+		PendingFirstField.Reset();
+	}
+	bReceivingFields = false;
+
 	// Setup our different supported channels based on source settings
 	SetupSampleChannels();
 
@@ -399,6 +433,10 @@ void FNDIMediaStreamPlayer::Close()
 		Receiver.Reset();
 	}
 
+	{
+		FScopeLock PendingFieldLock(&PendingFieldSyncContext);
+		PendingFirstField.Reset();
+	}
 	TextureSamplePool->Reset();
 	AudioSamplePool->Reset();
 	MetadataSamplePool->Reset();
@@ -465,17 +503,45 @@ void FNDIMediaStreamPlayer::TickInput(FTimespan InDeltaTime, FTimespan InTime)
 	TickTimeManagement();
 }
 
-bool FNDIMediaStreamPlayer::HasVideoSamplesWithCustomConverter() const
+bool FNDIMediaStreamPlayer::PickedSampleHasCustomConverter_RenderThread(FMediaIOCoreTextureSampleBase& InProxySample)
 {
-	const TArray<TSharedPtr<IMediaTextureSample>> TextureSamples = Samples->GetVideoSamples();
-	// Check the latest received sample only. New samples are inserted at 0.
-	if (!TextureSamples.IsEmpty() && TextureSamples[0])
+	checkSlow(IsInRenderingThread());
+
+	// The samples may mix both kinds, as when the source changes format, so the sample rendered is picked now, once per
+	// render frame and proxy.
+	if (PickedSampleFrame != GFrameCounterRenderThread || PickedSampleProxy != &InProxySample)
 	{
-		// We have to explicitly check the CustomConverter of the NDI sample. 
-		// We can't use GetMediaTextureSampleConverter() because it may return the JITR converter.
-		return static_cast<const FNDIMediaTextureSample*>(TextureSamples[0].Get())->CustomConverter != nullptr;
+		// The same frame information as FMediaIOCorePlayerBase::JustInTimeSampleRender_RenderThread.
+		FFrameInfo FrameInformation;
+		FrameInformation.RequestedTimecode = InProxySample.GetTimecode().Get(FTimecode());
+		FrameInformation.SampleTimespan = InProxySample.GetTime().Time;
+		FrameInformation.EvaluationOffset = InProxySample.GetEvaluationOffsetInSeconds();
+
+		PickedSample = Super::PickSampleToRender_RenderThread(FrameInformation);
+		PickedSampleFrame = GFrameCounterRenderThread;
+		PickedSampleProxy = &InProxySample;
+
+		// The output texture is made from the proxy's size, format and encoding before the proxy is rendered.
+		if (PickedSample)
+		{
+			InProxySample.CopyConfiguration(PickedSample);
+		}
 	}
-	return false;
+
+	// We have to explicitly check the CustomConverter of the NDI sample.
+	// We can't use GetMediaTextureSampleConverter() because it may return the JITR converter.
+	const FNDIMediaTextureSample* Sample = static_cast<const FNDIMediaTextureSample*>(PickedSample.Get());
+	return Sample && Sample->CustomConverter;
+}
+
+TSharedPtr<FMediaIOCoreTextureSampleBase> FNDIMediaStreamPlayer::PickSampleToRender_RenderThread(const FFrameInfo& InFrameInformation)
+{
+	// Render the sample the conversion was chosen for. Not kept after, so that a player that stops rendering lets it go.
+	if (PickedSampleFrame == GFrameCounterRenderThread)
+	{
+		return MoveTemp(PickedSample);
+	}
+	return Super::PickSampleToRender_RenderThread(InFrameInformation);
 }
 
 void FNDIMediaStreamPlayer::TickFetch(FTimespan InDeltaTime, FTimespan InTime)
@@ -516,9 +582,11 @@ void FNDIMediaStreamPlayer::TickFetch(FTimespan InDeltaTime, FTimespan InTime)
 			//VideoTrackFormat.TypeName = Configuration.Configuration.MediaMode.GetModeName().ToString();
 
 			// Detect changes in video format.
-			if (VideoTrackFormat.Dim != Receiver->GetCurrentResolution())
+			const FIntPoint ReceivedResolution = Receiver->GetCurrentResolution();
+			const FIntPoint FrameResolution = bReceivingFields ? FIntPoint(ReceivedResolution.X, ReceivedResolution.Y * 2) : ReceivedResolution;
+			if (VideoTrackFormat.Dim != FrameResolution)
 			{
-				VideoTrackFormat.Dim = Receiver->GetCurrentResolution();
+				VideoTrackFormat.Dim = FrameResolution;
 				NotifyVideoFormatDetected();
 
 #if WITH_EDITOR
@@ -545,6 +613,8 @@ void FNDIMediaStreamPlayer::TickFetch(FTimespan InDeltaTime, FTimespan InTime)
 
 void FNDIMediaStreamPlayer::HandleVideoFrameReceived(FNDIStreamReceiver* InReceiver, const NDIlib_video_frame_v2_t& InVideoFrame, const FTimespan& /*InTime*/)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FNDIMediaStreamPlayer::HandleVideoFrameReceived);
+
 	if (!InReceiver)
 	{
 		return;
@@ -569,6 +639,8 @@ void FNDIMediaStreamPlayer::HandleVideoFrameReceived(FNDIStreamReceiver* InRecei
 	}
 
 	UpdateNdiColorSettings();
+
+	bReceivingFields = InVideoFrame.frame_format_type == NDIlib_frame_format_type_field_0 || InVideoFrame.frame_format_type == NDIlib_frame_format_type_field_1;
 
 	TSharedRef<FNDIMediaTextureSample> TextureSample = TextureSamplePool->AcquireShared();
 
@@ -634,8 +706,81 @@ void FNDIMediaStreamPlayer::HandleVideoFrameReceived(FNDIStreamReceiver* InRecei
 				EncodeTime.Render(SourceTimecode.Hours, SourceTimecode.Minutes, SourceTimecode.Seconds, SourceTimecode.Frames);
 			}
 		}
-		
-		AddVideoSample(TextureSample);
+
+		AddVideoSampleOrField(TextureSample, FFrameRate(InVideoFrame.frame_rate_N, InVideoFrame.frame_rate_D), InVideoFrame.timecode);
+	}
+}
+
+void FNDIMediaStreamPlayer::AddVideoSampleOrField(const TSharedRef<FNDIMediaTextureSample>& InSample, const FFrameRate& InFrameRate, int64 InNdiTimecode)
+{
+	using EFieldLayout = FNDIMediaTextureSample::EFieldLayout;
+
+	if (InSample->FieldLayout == EFieldLayout::Progressive)
+	{
+		// A first field left from interlaced input must not pair with a field that comes after progressive frames.
+		{
+			FScopeLock PendingFieldLock(&PendingFieldSyncContext);
+			PendingFirstField.Reset();
+		}
+		AddVideoSample(InSample);
+		return;
+	}
+
+	if (DeinterlaceMode == EDeinterlaceMode::Bob)
+	{
+		AddVideoSample(InSample);
+		return;
+	}
+
+	const bool bIsFirstField = (InSample->FieldLayout == EFieldLayout::Field0) == (InterlaceFieldOrder == EMediaIOInterlaceFieldOrder::TopFieldFirst);
+	if (DeinterlaceMode == EDeinterlaceMode::Discard)
+	{
+		if (bIsFirstField)
+		{
+			AddVideoSample(InSample);
+		}
+		return;
+	}
+
+	TSharedPtr<FNDIMediaTextureSample> FirstField;
+	int64 FirstFieldNdiTimecode = 0;
+	{
+		FScopeLock PendingFieldLock(&PendingFieldSyncContext);
+		if (bIsFirstField)
+		{
+			PendingFirstField = InSample;
+			PendingFirstFieldNdiTimecode = InNdiTimecode;
+			return;
+		}
+		FirstField = MoveTemp(PendingFirstField);
+		FirstFieldNdiTimecode = PendingFirstFieldNdiTimecode;
+	}
+
+	// Without the first field, which was dropped, there is no frame to make.
+	if (!FirstField)
+	{
+		return;
+	}
+
+	// The two fields of a frame are at most a field apart in the source's timecode (100 ns units); a larger gap means
+	// the fields in between were dropped and these two belong to different frames.
+	const int64 TimecodeGap = InNdiTimecode - FirstFieldNdiTimecode;
+	const int64 FieldTicks = InFrameRate.Numerator > 0 && InFrameRate.Denominator > 0 ? static_cast<int64>(0.5 * InFrameRate.AsInterval() * ETimespan::TicksPerSecond) : 0;
+	if (TimecodeGap < 0 || (FieldTicks > 0 && 2 * TimecodeGap > 3 * FieldTicks))
+	{
+		return;
+	}
+
+	TSharedRef<FNDIMediaTextureSample> FrameSample = TextureSamplePool->AcquireShared();
+	if (FrameSample->InitializeFromFields(*FirstField, *InSample, DeinterlaceMode == EDeinterlaceMode::Blend, NdiColorSettings, InFrameRate))
+	{
+		if (FrameSample->CustomConverter)
+		{
+			FrameSample->CustomConverter->Setup(FrameSample);
+		}
+
+		FrameSample->SetColorConversionSettings(OCIOSettings);
+		AddVideoSample(FrameSample);
 	}
 }
 
@@ -948,13 +1093,13 @@ public:
 
 	virtual uint32 GetConverterInfoFlags() const override
 	{
-		// We need to check in the player if the samples will have a custom converter, if so
+		// We need to check in the player if the sample to render has a custom converter, if so
 		// we need to indicate that the converter will do a full conversion by returning the default flags.
 		if (TSharedPtr<FMediaIOCoreTextureSampleBase> ProxySample = JITRProxySample.Pin())
 		{
 			if (TSharedPtr<FMediaIOCorePlayerBase> Player = ProxySample->GetPlayer())
 			{
-				if (static_cast<FNDIMediaStreamPlayer*>(Player.Get())->HasVideoSamplesWithCustomConverter())
+				if (static_cast<FNDIMediaStreamPlayer*>(Player.Get())->PickedSampleHasCustomConverter_RenderThread(*ProxySample))
 				{
 					// Behave like a default converter (that will actually do the conversion).
 					return ConverterInfoFlags_Default;
