@@ -19,7 +19,7 @@ class UBaseGeneratedNavLinksProxy : public UObject, public INavLinkCustomInterfa
 	GENERATED_UCLASS_BODY()
 	
 	// BEGIN INavLinkCustomInterface
-	NAVIGATIONSYSTEM_API virtual void GetLinkData(FVector& LeftPt, FVector& RightPt, ENavLinkDirection::Type& Direction) const override;
+	NAVIGATIONSYSTEM_API virtual void GetLinkGeometry(FNavLinkGeometry& OutGeometry) const override;
 	NAVIGATIONSYSTEM_API virtual FNavLinkId GetId() const override;
 	NAVIGATIONSYSTEM_API virtual void UpdateLinkId(FNavLinkId ProxyId) override;
 	NAVIGATIONSYSTEM_API virtual UObject* GetLinkOwner() const override;

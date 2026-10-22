@@ -3298,16 +3298,21 @@ FBox UNavigationSystemV1::ComputeCustomLinkBounds(const INavLinkCustomInterface&
 	// It does not have individual link data so act has if it had no owner actor.
 	if (OwnerActor && !OwnerActor->IsA(ANavigationData::StaticClass()))
 	{
-		ENavLinkDirection::Type DummyDir = ENavLinkDirection::BothWays;
-		FVector RelativePtA, RelativePtB;
-		CustomLink.GetLinkData(RelativePtA, RelativePtB, DummyDir);
+		FNavLinkGeometry RelativeGeometry;
+		CustomLink.GetLinkGeometry(RelativeGeometry);
 
 		const FTransform OwnerActorTM = OwnerActor->GetTransform();
-		const FVector WorldPtA = OwnerActorTM.TransformPosition(RelativePtA);
-		const FVector WorldPtB = OwnerActorTM.TransformPosition(RelativePtB);
+		const FVector WorldPtA = OwnerActorTM.TransformPosition(RelativeGeometry.LeftPt);
+		const FVector WorldPtB = OwnerActorTM.TransformPosition(RelativeGeometry.RightPt);
 
 		LinkBounds += WorldPtA;
 		LinkBounds += WorldPtB;
+
+		if (RelativeGeometry.SegmentEndPoints.IsSet())
+		{
+			LinkBounds += OwnerActorTM.TransformPosition(RelativeGeometry.SegmentEndPoints->Left);
+			LinkBounds += OwnerActorTM.TransformPosition(RelativeGeometry.SegmentEndPoints->Right);
+		}
 	}
 	return LinkBounds;
 }

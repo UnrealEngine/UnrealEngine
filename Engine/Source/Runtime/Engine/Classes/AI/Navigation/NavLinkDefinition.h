@@ -5,6 +5,7 @@
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
 #include "UObject/Class.h"
+#include "Misc/TVariant.h"
 #include "Templates/SubclassOf.h"
 #include "AI/Navigation/NavigationTypes.h"
 #include "AI/Navigation/NavAgentSelector.h"
@@ -301,6 +302,9 @@ template<>
 struct TStructOpsTypeTraits< FNavigationSegmentLink > : public TStructOpsTypeTraits< FNavigationLinkBase >
 {
 };
+
+/** Either a point link or a segment link, stored inline (no heap allocation). Use Visit to access the FNavigationLinkBase common to both. */
+using FNavigationLinkVariant = TVariant<FNavigationLink, FNavigationSegmentLink>;
 
 /** Class containing definition of a navigation area */
 UCLASS(abstract, Config=Engine, Blueprintable, MinimalAPI)

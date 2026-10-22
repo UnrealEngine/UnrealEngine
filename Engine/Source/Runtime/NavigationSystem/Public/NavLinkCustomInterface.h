@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Misc/Optional.h"
 #include "UObject/ObjectMacros.h"
 #include "Templates/SubclassOf.h"
 #include "UObject/Interface.h"
@@ -24,6 +25,22 @@
  *  See also: NavLinkCustomComponent
  */
 
+/** Geometry of a custom link, relative to its owner: a point link going from LeftPt to RightPt, or a segment link when SegmentEndPoints is set. */
+struct FNavLinkGeometry
+{
+	/** End points of the left and right segments of a segment link going from segment [LeftPt, Left] to segment [RightPt, Right]. */
+	struct FSegmentEndPoints
+	{
+		FVector Left = FVector::ZeroVector;
+		FVector Right = FVector::ZeroVector;
+	};
+
+	FVector LeftPt = FVector::ZeroVector;
+	FVector RightPt = FVector::ZeroVector;
+	ENavLinkDirection::Type Direction = ENavLinkDirection::BothWays;
+	TOptional<FSegmentEndPoints> SegmentEndPoints;
+};
+
 UINTERFACE(MinimalAPI, meta=(CannotImplementInterfaceInBlueprint))
 class UNavLinkCustomInterface : public UInterface
 {
@@ -35,7 +52,18 @@ class INavLinkCustomInterface
 	GENERATED_IINTERFACE_BODY()
 
 	/** Get basic link data: two points (relative to owner) and direction */
+	UE_DEPRECATED(6.0, "Use GetLinkGeometry instead, it supports both point and segment links.")
 	virtual void GetLinkData(FVector& LeftPt, FVector& RightPt, ENavLinkDirection::Type& Direction) const {};
+
+	/** Get basic link data: a point link or a segment link (relative to owner) and direction.
+	 *  OutGeometry is left untouched when this custom link does not represent a single link.
+	 *  Default implementation returns a point link from the deprecated GetLinkData. */
+	virtual void GetLinkGeometry(FNavLinkGeometry& OutGeometry) const
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		GetLinkData(OutGeometry.LeftPt, OutGeometry.RightPt, OutGeometry.Direction);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 
 	/** Get agents supported by this link */
 	virtual void GetSupportedAgents(FNavAgentSelector& OutSupportedAgents) const {};
@@ -94,7 +122,11 @@ class INavLinkCustomInterface
 	static void UpdateUniqueId(uint32 AlreadyUsedId) {}
 
 	/** Helper function: create modifier for navigation data export */
+	UE_DEPRECATED(6.0, "Use GetVariantModifier instead, it supports both point and segment links.")
 	static NAVIGATIONSYSTEM_API FNavigationLink GetModifier(const INavLinkCustomInterface* CustomNavLink);
+
+	/** Helper function: create modifier for navigation data export, a point link or a segment link (see GetLinkGeometry) */
+	static NAVIGATIONSYSTEM_API FNavigationLinkVariant GetVariantModifier(const INavLinkCustomInterface* CustomNavLink);
 	
 	UE_DEPRECATED(5.3, "LinkIds are now based on a FNavLinkId Hash. If your project is still using any of the old incremental Ids then this function must be called still (typically by existing engine code), otherwise it is not necessary.")
 	static NAVIGATIONSYSTEM_API void ResetUniqueId();

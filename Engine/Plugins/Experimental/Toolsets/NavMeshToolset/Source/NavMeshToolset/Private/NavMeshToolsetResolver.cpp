@@ -422,17 +422,15 @@ namespace NavMeshToolset
 
 	void FillCustomLinkEntry(UNavLinkCustomComponent& LinkComponent, FNavMeshToolsetNavLinkInfo& OutEntry)
 	{
-		FVector RelativeStart = FVector::ZeroVector;
-		FVector RelativeEnd = FVector::ZeroVector;
-		ENavLinkDirection::Type Direction = ENavLinkDirection::BothWays;
-		LinkComponent.GetLinkData(RelativeStart, RelativeEnd, Direction);
+		FNavLinkGeometry RelativeGeometry;
+		LinkComponent.GetLinkGeometry(RelativeGeometry);
 
 		OutEntry.Kind = ENavMeshToolsetLinkKind::CustomLinkComponent;
 		OutEntry.OwnerActor = LinkComponent.GetOwner();
 		OutEntry.Component = &LinkComponent;
 		OutEntry.Start = LinkComponent.GetStartPoint();
 		OutEntry.End = LinkComponent.GetEndPoint();
-		OutEntry.Direction = Direction;
+		OutEntry.Direction = RelativeGeometry.Direction;
 		OutEntry.AreaClass = LinkComponent.GetEnabledArea();
 		OutEntry.DisabledAreaClass = LinkComponent.GetDisabledArea();
 		OutEntry.bEnabled = LinkComponent.IsEnabled();

@@ -42,6 +42,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	LinkRelativeStart = FVector(70, 0, 0);
 	LinkRelativeEnd = FVector(-70, 0, 0);
 	LinkDirection = ENavLinkDirection::BothWays;
+	bUseSegmentLink = false;
+	LinkRelativeStartSegmentEnd = FVector(70, 100, 0);
+	LinkRelativeEndSegmentEnd = FVector(-70, 100, 0);
 	EnabledAreaClass = UNavArea_Default::StaticClass();
 	DisabledAreaClass = UNavArea_Null::StaticClass();
 	ObstacleAreaClass = UNavArea_Null::StaticClass();
@@ -148,11 +151,34 @@ void UNavLinkCustomComponent::PostEditImport()
 }
 #endif // WITH_EDITOR
 
-void UNavLinkCustomComponent::GetLinkData(FVector& LeftPt, FVector& RightPt, ENavLinkDirection::Type& Direction) const
+void UNavLinkCustomComponent::GetLinkGeometry(FNavLinkGeometry& OutGeometry) const
 {
-	LeftPt = LinkRelativeStart;
-	RightPt = LinkRelativeEnd;
-	Direction = LinkDirection;
+	// Subclasses overriding the deprecated GetLinkData still provide a point link. To remove after deprecation is completed
+	FVector LeftPt = FNavigationSystem::InvalidLocation;
+	FVector RightPt = FNavigationSystem::InvalidLocation;
+	ENavLinkDirection::Type Direction = LinkDirection;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	GetLinkData(LeftPt, RightPt, Direction);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	if (FNavigationSystem::IsValidLocation(LeftPt) && FNavigationSystem::IsValidLocation(RightPt))
+	{
+		OutGeometry.LeftPt = LeftPt;
+		OutGeometry.RightPt = RightPt;
+		OutGeometry.Direction = Direction;
+		return;
+	}
+
+	OutGeometry.LeftPt = LinkRelativeStart;
+	OutGeometry.RightPt = LinkRelativeEnd;
+	OutGeometry.Direction = LinkDirection;
+
+#if WITH_NAVMESH_SEGMENT_LINKS
+	if (bUseSegmentLink)
+	{
+		OutGeometry.SegmentEndPoints = FNavLinkGeometry::FSegmentEndPoints{ LinkRelativeStartSegmentEnd, LinkRelativeEndSegmentEnd };
+	}
+#endif // WITH_NAVMESH_SEGMENT_LINKS
 }
 
 void UNavLinkCustomComponent::GetSupportedAgents(FNavAgentSelector& OutSupportedAgents) const
@@ -218,12 +244,21 @@ void UNavLinkCustomComponent::OnLinkMoveFinished(UObject* PathComp)
 
 void UNavLinkCustomComponent::GetNavigationData(FNavigationRelevantData& Data) const
 {
-	TArray<FNavigationLink> NavLinks;
-	FNavigationLink LinkMod = GetLinkModifier();
-	LinkMod.MaxFallDownLength = 0.f;
-	LinkMod.LeftProjectHeight = 0.f;
-	NavLinks.Add(LinkMod);
-	NavigationHelper::ProcessNavLinkAndAppend(&Data.Modifiers, GetOwner(), NavLinks);
+	FNavigationLinkVariant LinkMod = GetLinkVariantModifier();
+	Visit([](FNavigationLinkBase& Link)
+		{
+			Link.MaxFallDownLength = 0.f;
+			Link.LeftProjectHeight = 0.f;
+		}, LinkMod);
+
+	if (const FNavigationSegmentLink* SegmentLinkMod = LinkMod.TryGet<FNavigationSegmentLink>())
+	{
+		NavigationHelper::ProcessNavLinkSegmentAndAppend(&Data.Modifiers, GetOwner(), { *SegmentLinkMod });
+	}
+	else
+	{
+		NavigationHelper::ProcessNavLinkAndAppend(&Data.Modifiers, GetOwner(), { LinkMod.Get<FNavigationLink>() });
+	}
 
 	if (bCreateBoxObstacle)
 	{
@@ -242,6 +277,14 @@ void UNavLinkCustomComponent::CalcAndCacheBounds() const
 	Bounds += GetStartPoint();
 	Bounds += GetEndPoint();
 
+#if WITH_NAVMESH_SEGMENT_LINKS
+	if (bUseSegmentLink)
+	{
+		Bounds += GetStartSegmentEndPoint();
+		Bounds += GetEndSegmentEndPoint();
+	}
+#endif // WITH_NAVMESH_SEGMENT_LINKS
+
 	if (bCreateBoxObstacle)
 	{
 		FBox ObstacleBounds = FBox::BuildAABB(ObstacleOffset, ObstacleExtent);
@@ -252,6 +295,10 @@ void UNavLinkCustomComponent::CalcAndCacheBounds() const
 void UNavLinkCustomComponent::OnRegister()
 {
 	Super::OnRegister();
+
+#if !WITH_NAVMESH_SEGMENT_LINKS
+	UE_CLOGF(bUseSegmentLink, LogNavLink, Warning, "%s %ls uses a segment link but segment links are not compiled (WITH_NAVMESH_SEGMENT_LINKS), a point link from LinkRelativeStart to LinkRelativeEnd is used instead.", __FUNCTION__, *GetFullName());
+#endif // !WITH_NAVMESH_SEGMENT_LINKS
 
 	// Actor::GetActorInstanceGuid() is only available when WITH_EDITOR is valid.
 #if WITH_EDITOR
@@ -333,6 +380,7 @@ void UNavLinkCustomComponent::SetLinkData(const FVector& RelativeStart, const FV
 	LinkRelativeStart = RelativeStart;
 	LinkRelativeEnd = RelativeEnd;
 	LinkDirection = Direction;
+	bUseSegmentLink = false;
 
 	// Link start and end positions have changed, we need to update the bounds
 	UpdateNavigationBounds();
@@ -340,9 +388,45 @@ void UNavLinkCustomComponent::SetLinkData(const FVector& RelativeStart, const FV
 	RefreshNavigationModifiers();
 }
 
+void UNavLinkCustomComponent::SetSegmentLinkData(const FVector& RelativeStart, const FVector& RelativeStartSegmentEnd, const FVector& RelativeEnd, const FVector& RelativeEndSegmentEnd, ENavLinkDirection::Type Direction)
+{
+#if !WITH_NAVMESH_SEGMENT_LINKS
+	ensureMsgf(false, TEXT("%s uses a segment link but segment links are not compiled (WITH_NAVMESH_SEGMENT_LINKS), a point link from RelativeStart to RelativeEnd is used instead."), *GetFullName());
+#endif // !WITH_NAVMESH_SEGMENT_LINKS
+
+	LinkRelativeStart = RelativeStart;
+	LinkRelativeStartSegmentEnd = RelativeStartSegmentEnd;
+	LinkRelativeEnd = RelativeEnd;
+	LinkRelativeEndSegmentEnd = RelativeEndSegmentEnd;
+	LinkDirection = Direction;
+	bUseSegmentLink = true;
+
+	// Link positions have changed, we need to update the bounds
+	UpdateNavigationBounds();
+
+	RefreshNavigationModifiers();
+}
+
+// Deprecated
 FNavigationLink UNavLinkCustomComponent::GetLinkModifier() const
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	return INavLinkCustomInterface::GetModifier(this);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+FNavigationLinkVariant UNavLinkCustomComponent::GetLinkVariantModifier() const
+{
+	const FNavigationLinkVariant LinkMod = INavLinkCustomInterface::GetVariantModifier(this);
+	if (LinkMod.IsType<FNavigationSegmentLink>())	// if it's a segment link we know that we don't need to call the deprecated virtual 
+	{
+		return LinkMod;
+	}
+
+	// Relies on the deprecated GetLinkModifier so that its overrides are still applied to point links. To remove after deprecation is completed
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return FNavigationLinkVariant(TInPlaceType<FNavigationLink>{}, GetLinkModifier());
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void UNavLinkCustomComponent::SetEnabledArea(TSubclassOf<UNavArea> AreaClass)
@@ -533,5 +617,15 @@ FVector UNavLinkCustomComponent::GetStartPoint() const
 FVector UNavLinkCustomComponent::GetEndPoint() const
 {
 	return GetOwner()->GetTransform().TransformPosition(LinkRelativeEnd);
+}
+
+FVector UNavLinkCustomComponent::GetStartSegmentEndPoint() const
+{
+	return GetOwner()->GetTransform().TransformPosition(LinkRelativeStartSegmentEnd);
+}
+
+FVector UNavLinkCustomComponent::GetEndSegmentEndPoint() const
+{
+	return GetOwner()->GetTransform().TransformPosition(LinkRelativeEndSegmentEnd);
 }
 

@@ -33,7 +33,7 @@ class UNavLinkCustomComponent : public UNavRelevantComponent, public INavLinkCus
 	DECLARE_DELEGATE_TwoParams(FBroadcastFilter, UNavLinkCustomComponent* /*ThisComp*/, TArray<UObject*>& /*NotifyList*/);
 
 	// BEGIN INavLinkCustomInterface
-	NAVIGATIONSYSTEM_API virtual void GetLinkData(FVector& LeftPt, FVector& RightPt, ENavLinkDirection::Type& Direction) const override;
+	NAVIGATIONSYSTEM_API virtual void GetLinkGeometry(FNavLinkGeometry& OutGeometry) const override;
 	NAVIGATIONSYSTEM_API virtual void GetSupportedAgents(FNavAgentSelector& OutSupportedAgents) const override;
 	NAVIGATIONSYSTEM_API virtual TSubclassOf<UNavArea> GetLinkAreaClass() const override;
 	NAVIGATIONSYSTEM_API virtual FNavLinkAuxiliaryId GetAuxiliaryId() const override;
@@ -65,9 +65,19 @@ class UNavLinkCustomComponent : public UNavRelevantComponent, public INavLinkCus
 #endif
 	//~ End UObject Interface
 
-	/** set basic link data: end points and direction */
+	/** set point link data: end points and direction, makes this link a point link */
 	NAVIGATIONSYSTEM_API void SetLinkData(const FVector& RelativeStart, const FVector& RelativeEnd, ENavLinkDirection::Type Direction);
+
+	/** set segment link data: start segment [RelativeStart, RelativeStartSegmentEnd], end segment [RelativeEnd, RelativeEndSegmentEnd] and direction, makes this link a segment link (see bUseSegmentLink) */
+	NAVIGATIONSYSTEM_API void SetSegmentLinkData(const FVector& RelativeStart, const FVector& RelativeStartSegmentEnd, const FVector& RelativeEnd, const FVector& RelativeEndSegmentEnd, ENavLinkDirection::Type Direction);
+
+	bool IsUsingSegmentLink() const { return bUseSegmentLink; }
+
+	UE_DEPRECATED(6.0, "Use GetLinkVariantModifier instead, it supports both point and segment links.")
 	NAVIGATIONSYSTEM_API virtual FNavigationLink GetLinkModifier() const;
+
+	/** get the link modifier exported to the navigation data: a point link or a segment link */
+	NAVIGATIONSYSTEM_API virtual FNavigationLinkVariant GetLinkVariantModifier() const;
 
 	/** set area class to use when link is enabled */
 	NAVIGATIONSYSTEM_API void SetEnabledArea(TSubclassOf<UNavArea> AreaClass);
@@ -112,6 +122,12 @@ class UNavLinkCustomComponent : public UNavRelevantComponent, public INavLinkCus
 
 	/** get link end point in world space */
 	NAVIGATIONSYSTEM_API FVector GetEndPoint() const;
+
+	/** get end of the start segment in world space (segment link only) */
+	NAVIGATIONSYSTEM_API FVector GetStartSegmentEndPoint() const;
+
+	/** get end of the end segment in world space (segment link only) */
+	NAVIGATIONSYSTEM_API FVector GetEndSegmentEndPoint() const;
 
 	bool HasBoxObstacle() const { return bCreateBoxObstacle; }
 	FVector GetObstacleOffset() const { return ObstacleOffset; }
@@ -192,6 +208,20 @@ protected:
 	/** direction of link */
 	UPROPERTY(EditAnywhere, Category=SmartLink)
 	TEnumAsByte<ENavLinkDirection::Type> LinkDirection;
+
+	/** if set, the link connects segment [LinkRelativeStart, LinkRelativeStartSegmentEnd] to segment [LinkRelativeEnd, LinkRelativeEndSegmentEnd].
+	 *  Segment links require WITH_NAVMESH_SEGMENT_LINKS, a point link from LinkRelativeStart to LinkRelativeEnd is used otherwise.
+	 *  Subclasses still overriding the deprecated GetLinkData are exported as a point link, override GetLinkGeometry instead. */
+	UPROPERTY(EditAnywhere, Category=SmartLink)
+	uint32 bUseSegmentLink : 1;
+
+	/** end of the start segment, relative to owner */
+	UPROPERTY(EditAnywhere, Category=SmartLink, meta=(EditCondition="bUseSegmentLink"))
+	FVector LinkRelativeStartSegmentEnd;
+
+	/** end of the end segment, relative to owner */
+	UPROPERTY(EditAnywhere, Category=SmartLink, meta=(EditCondition="bUseSegmentLink"))
+	FVector LinkRelativeEndSegmentEnd;
 
 	/** is link currently in enabled state? (area class) */
 	UPROPERTY(EditAnywhere, Category=SmartLink)

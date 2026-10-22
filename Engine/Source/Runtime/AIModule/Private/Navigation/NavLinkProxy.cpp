@@ -278,14 +278,21 @@ bool ANavLinkProxy::GetNavigationLinksClasses(TArray<TSubclassOf<UNavLinkDefinit
 bool ANavLinkProxy::GetNavigationLinksArray(TArray<FNavigationLink>& OutLink, TArray<FNavigationSegmentLink>& OutSegments) const
 {
 	OutLink.Append(PointLinks);
+	OutSegments.Append(SegmentLinks);
 
 	const bool bIsSmartLinkActive = (SmartLinkComp && SmartLinkComp->IsNavigationRelevant());
 	if (bIsSmartLinkActive)
 	{
-		OutLink.Add(SmartLinkComp->GetLinkModifier());
+		const FNavigationLinkVariant SmartLink = SmartLinkComp->GetLinkVariantModifier();
+		if (const FNavigationSegmentLink* SmartSegmentLink = SmartLink.TryGet<FNavigationSegmentLink>())
+		{
+			OutSegments.Add(*SmartSegmentLink);
+		}
+		else
+		{
+			OutLink.Add(SmartLink.Get<FNavigationLink>());
+		}
 	}
-
-	OutSegments.Append(SegmentLinks);
 
 	return (PointLinks.Num() > 0) || (SegmentLinks.Num() > 0) || bIsSmartLinkActive;
 }
@@ -319,6 +326,14 @@ FBox ANavLinkProxy::GetComponentsBoundingBox(bool bNonColliding, bool bIncludeFr
 	{
 		LinksBB += SmartLinkComp->GetStartPoint();
 		LinksBB += SmartLinkComp->GetEndPoint();
+		
+#if WITH_NAVMESH_SEGMENT_LINKS
+		if (SmartLinkComp->IsUsingSegmentLink())
+		{
+			LinksBB += SmartLinkComp->GetStartSegmentEndPoint();
+			LinksBB += SmartLinkComp->GetEndSegmentEndPoint();
+		}
+#endif
 	}
 
 	return LinksBB;

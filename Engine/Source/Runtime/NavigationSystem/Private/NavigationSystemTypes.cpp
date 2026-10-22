@@ -300,16 +300,43 @@ void INavLinkCustomInterface::UpdateUniqueId(FNavLinkId AlreadyUsedId)
 	}
 }
 
+// Deprecated
 FNavigationLink INavLinkCustomInterface::GetModifier(const INavLinkCustomInterface* CustomNavLink)
 {
-	FNavigationLink LinkMod;
-	LinkMod.SetAreaClass(CustomNavLink->GetLinkAreaClass());
-	LinkMod.NavLinkId = CustomNavLink->GetId();
+	const FNavigationLinkVariant LinkMod = GetVariantModifier(CustomNavLink);
+	if (const FNavigationSegmentLink* SegmentLinkMod = LinkMod.TryGet<FNavigationSegmentLink>())
+	{
+		// Segment links are converted to a point link going from the start of the left segment to the start of the right segment.
+		FNavigationLink PointLinkMod(SegmentLinkMod->LeftStart, SegmentLinkMod->RightStart);
+		static_cast<FNavigationLinkBase&>(PointLinkMod) = *SegmentLinkMod;
+		return PointLinkMod;
+	}
 
-	ENavLinkDirection::Type LinkDirection = ENavLinkDirection::BothWays;
-	CustomNavLink->GetLinkData(LinkMod.Left, LinkMod.Right, LinkDirection);
-	CustomNavLink->GetSupportedAgents(LinkMod.SupportedAgents);
-	LinkMod.Direction = LinkDirection;
+	return LinkMod.Get<FNavigationLink>();
+}
+
+FNavigationLinkVariant INavLinkCustomInterface::GetVariantModifier(const INavLinkCustomInterface* CustomNavLink)
+{
+	FNavLinkGeometry Geometry;
+	CustomNavLink->GetLinkGeometry(Geometry);
+
+	FNavigationLinkVariant LinkMod;
+	if (Geometry.SegmentEndPoints.IsSet())
+	{
+		LinkMod.Emplace<FNavigationSegmentLink>(Geometry.LeftPt, Geometry.SegmentEndPoints->Left, Geometry.RightPt, Geometry.SegmentEndPoints->Right);
+	}
+	else
+	{
+		LinkMod.Emplace<FNavigationLink>(Geometry.LeftPt, Geometry.RightPt);
+	}
+
+	Visit([CustomNavLink, &Geometry](FNavigationLinkBase& Link)
+		{
+			Link.Direction = Geometry.Direction;
+			Link.SetAreaClass(CustomNavLink->GetLinkAreaClass());
+			Link.NavLinkId = CustomNavLink->GetId();
+			CustomNavLink->GetSupportedAgents(Link.SupportedAgents);
+		}, LinkMod);
 
 	return LinkMod;
 }

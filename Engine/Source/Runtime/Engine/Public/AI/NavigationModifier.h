@@ -240,6 +240,25 @@ struct FSimpleLinkNavModifier : public FNavigationModifier
 		}
 	}
 
+	FSimpleLinkNavModifier(const FNavigationLinkVariant& InLink, const FTransform& InLocalToWorld)
+		: LocalToWorld(InLocalToWorld)
+		, bHasFallDownLinks(false)
+		, bHasMetaAreasPoint(false)
+		, bHasMetaAreasSegment(false)
+	{
+		if (const FNavigationSegmentLink* SegmentLink = InLink.TryGet<FNavigationSegmentLink>())
+		{
+			NavLinkId = SegmentLink->NavLinkId;
+			AddSegmentLink(*SegmentLink);
+		}
+		else
+		{
+			const FNavigationLink& PointLink = InLink.Get<FNavigationLink>();
+			NavLinkId = PointLink.NavLinkId;
+			AddLink(PointLink);
+		}
+	}
+
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FSimpleLinkNavModifier(const FSimpleLinkNavModifier&) = default;
 	FSimpleLinkNavModifier(FSimpleLinkNavModifier&& Other) = default;

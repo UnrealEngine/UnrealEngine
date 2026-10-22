@@ -9,7 +9,7 @@ UBaseGeneratedNavLinksProxy::UBaseGeneratedNavLinksProxy(const FObjectInitialize
 {
 }
 
-void UBaseGeneratedNavLinksProxy::GetLinkData(FVector& LeftPt, FVector& RightPt, ENavLinkDirection::Type& Direction) const
+void UBaseGeneratedNavLinksProxy::GetLinkGeometry(FNavLinkGeometry& OutGeometry) const
 {
 	ensureMsgf(false, TEXT("Should not be called on a generated navlink proxy since it's not representing a single link."));
 }
