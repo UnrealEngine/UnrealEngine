@@ -2,8 +2,8 @@
 
 #include "UAF/Workspace/SDebugObjectSelector.h"
 
-#include "Editor/EditorEngineDelegates.h"
 #include "EditorModeManager.h"
+#include "Engine/World.h"
 #include "HAL/PlatformTime.h"
 #include "Widgets/Input/STextComboBox.h"
 
@@ -22,8 +22,8 @@ namespace UE::UAF::Editor
 		GetDebugObjectsDelegate = InArgs._GetDebugObjects;
 		ClearDebugObjectItem = MakeShared<FDebugObjectIdentifier>();
 
-		UE::Editor::PIE::OnPostStarted.AddSP(this, &SDebugObjectSelector::HandlePIEStarted);
-		UE::Editor::PIE::OnEnd.AddSP(this, &SDebugObjectSelector::HandlePIEEnded);
+		FWorldDelegates::OnWorldInitializedActors.AddSP(this, &SDebugObjectSelector::HandleWorldInitializedActors);
+		FWorldDelegates::OnWorldBeginTearDown.AddSP(this, &SDebugObjectSelector::HandleWorldBeginTearDown);
 
 		ChildSlot
 		[
@@ -51,8 +51,8 @@ namespace UE::UAF::Editor
 	SDebugObjectSelector::~SDebugObjectSelector()
 	{
 		StopReattach();
-		UE::Editor::PIE::OnPostStarted.RemoveAll(this);
-		UE::Editor::PIE::OnEnd.RemoveAll(this);
+		FWorldDelegates::OnWorldInitializedActors.RemoveAll(this);
+		FWorldDelegates::OnWorldBeginTearDown.RemoveAll(this);
 	}
 
 	TSharedRef<SWidget> SDebugObjectSelector::ComboBox_OnGenerateWidget(TSharedPtr<FDebugObjectIdentifier> InItem)
@@ -162,28 +162,32 @@ namespace UE::UAF::Editor
 		}
 	}
 
-	void SDebugObjectSelector::HandlePIEStarted(const bool bIsSimulating)
+	void SDebugObjectSelector::HandleWorldInitializedActors(const FActorsInitializedParams& InParams)
 	{
-		StopReattach();
-
-		if (!Selected.IsValid())
+		// Only a selection whose object has gone away needs carrying over. A live one is still valid, which is also
+		// the case for every client world after the first in a networked session once the selection has reattached.
+		if (InParams.World == nullptr || InParams.World->WorldType != EWorldType::PIE || !Selected.IsValid() || Selected->Object.IsValid())
 		{
 			return;
 		}
 
-		if (TryReattach())
-		{
-			return;
-		}
-
+		// Each world coming up can bring the candidate with it, so a pending reattach gets the full window again
 		ReattachDeadline = FPlatformTime::Seconds() + Private::ReattachTimeoutSeconds;
+		if (ReattachTickerHandle.IsValid() || TryReattach())
+		{
+			return;
+		}
+
 		ReattachTickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateSP(this, &SDebugObjectSelector::TickReattach), Private::ReattachRetryIntervalSeconds);
 	}
 
-	void SDebugObjectSelector::HandlePIEEnded(const bool bIsSimulating)
+	void SDebugObjectSelector::HandleWorldBeginTearDown(UWorld* InWorld)
 	{
 		// The selection is kept while stopped so the next session can reattach to it
-		StopReattach();
+		if (InWorld != nullptr && InWorld->WorldType == EWorldType::PIE)
+		{
+			StopReattach();
+		}
 	}
 
 	bool SDebugObjectSelector::TickReattach(float InDeltaTime)
