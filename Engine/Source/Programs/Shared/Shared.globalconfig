@@ -195,6 +195,9 @@ dotnet_diagnostic.IDE0220.severity = warning
 # IDE0221: Add explicit cast
 dotnet_diagnostic.IDE0221.severity = warning
 
+# IDE0240: Nullable directive is redundant
+dotnet_diagnostic.IDE0240.severity = warning
+
 # IDE0241: Remove unnecessary nullable directive
 dotnet_diagnostic.IDE0241.severity = warning
 

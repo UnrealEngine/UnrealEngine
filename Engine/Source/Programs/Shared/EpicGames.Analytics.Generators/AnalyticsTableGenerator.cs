@@ -141,7 +141,6 @@ namespace EpicGames.Analytics.Generators
 			}
 		}
 
-#nullable enable
 		private static string? BuildFullNamespace(INamespaceSymbol? symbol)
 		{
 			if (symbol == null)
