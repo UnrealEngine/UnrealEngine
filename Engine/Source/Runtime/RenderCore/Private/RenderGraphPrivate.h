@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Logging/LogMacros.h"
 #include "Misc/ScopeExit.h"
 #include "RenderGraphDefinitions.h"
 #include "ProfilingDebugging/CountersTrace.h"
@@ -22,6 +23,8 @@
 #endif
 
 #define RDG_RECURSION_COUNTER_SCOPE(Counter) Counter++; ON_SCOPE_EXIT { Counter--; }
+
+DECLARE_LOG_CATEGORY_EXTERN(LogRDG, Log, All);
 
 #if RDG_ENABLE_DEBUG
 extern int32 GRDGAsyncCompute;
@@ -123,7 +126,7 @@ const int32 GRDGVerboseCSVStats = 0;
 
 CSV_DECLARE_CATEGORY_EXTERN(RDGCount);
 
-#define RDG_STATS STATS || COUNTERSTRACE_ENABLED
+#define RDG_STATS (STATS || COUNTERSTRACE_ENABLED)
 
 #if RDG_STATS
 extern int32 GRDGStatPassCount;
@@ -141,6 +144,10 @@ extern int32 GRDGStatTransitionCount;
 extern int32 GRDGStatAliasingCount;
 extern std::atomic_int32_t GRDGStatTransitionBatchCount;
 extern int32 GRDGStatMemoryWatermark;
+extern int32 GRDGStatExternalAccessResourceCount;
+extern int32 GRDGStatExternalAccessPassCount;
+extern int32 GRDGDumpExternalAccess;
+extern bool GRDGDumpedExternalAccessThisFrame;
 #endif
 
 TRACE_DECLARE_INT_COUNTER_EXTERN(COUNTER_RDG_PassCount);

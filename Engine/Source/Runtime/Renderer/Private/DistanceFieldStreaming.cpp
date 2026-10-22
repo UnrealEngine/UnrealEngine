@@ -1375,7 +1375,6 @@ void FDistanceFieldSceneExtension::UploadAllAssetData(FRDGBuilder& GraphBuilder,
 
 void FDistanceFieldSceneExtension::UpdateDistanceFieldAtlas(
 	FRDGBuilder& GraphBuilder,
-	FRDGExternalAccessQueue& ExternalAccessQueue,
 	const FSceneRenderUpdateInputs& SceneUpdateInputs,
 	TArray<FDistanceFieldAssetMipId>& DistanceFieldAssetMipAdds,
 	TArray<FSetElementId>& DistanceFieldAssetRemoves)
@@ -1571,7 +1570,6 @@ void FDistanceFieldSceneExtension::UpdateDistanceFieldAtlas(
 				if (GDistanceFieldOffsetDataStructure == 0 || GDistanceFieldOffsetDataStructure == 1)
 				{
 					IndirectionTableUploadBuffer.End(GraphBuilder, UpdateParameters.IndirectionTableUploader);
-					ExternalAccessQueue.Add(IndirectionTableRDG, ERHIAccess::SRVMask, ERHIPipeline::All);
 				}
 				else
 				{
@@ -1590,8 +1588,6 @@ void FDistanceFieldSceneExtension::UpdateDistanceFieldAtlas(
 						ComputeShader,
 						PassParameters,
 						FComputeShaderUtils::GetGroupCount(NumIndirectionTableAdds, FScatterUploadDistanceFieldIndirectionAtlasCS::GetGroupSize()));
-
-					ExternalAccessQueue.Add(IndirectionAtlasRDG, ERHIAccess::SRVMask);
 				}
 			}
 		}
@@ -1642,9 +1638,6 @@ void FDistanceFieldSceneExtension::UpdateDistanceFieldAtlas(
 		ListMeshDistanceFields(bDumpAssetStats);
 		GDistanceFieldAtlasLogStats = 0;
 	}
-
-	ExternalAccessQueue.Add(DistanceFieldBrickVolumeTextureRDG, ERHIAccess::SRVMask, ERHIPipeline::All);
-	ExternalAccessQueue.Add(AssetDataBufferRDG, ERHIAccess::SRVMask, ERHIPipeline::All);
 }
 
 void FDistanceFieldSceneExtension::ListMeshDistanceFields(bool bDumpAssetStats) const

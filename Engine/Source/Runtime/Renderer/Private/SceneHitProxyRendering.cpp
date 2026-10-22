@@ -721,8 +721,7 @@ void FDeferredShadingSceneRenderer::RenderHitProxies(FRDGBuilder& GraphBuilder, 
 	// Find the visible primitives.
 	FLumenSceneFrameTemporaries LumenFrameTemporaries(Views);
 	FInitViewTaskDatas InitViewTaskDatas(VisibilityTaskData);
-	FRDGExternalAccessQueue ExternalAccessQueue;
-	BeginInitViews(GraphBuilder, SceneTexturesConfig, InstanceCullingManager, ExternalAccessQueue, InitViewTaskDatas);
+	BeginInitViews(GraphBuilder, SceneTexturesConfig, InstanceCullingManager, InitViewTaskDatas);
 
 	extern TSet<IPersistentViewUniformBufferExtension*> PersistentViewUniformBufferExtensions;
 
@@ -752,8 +751,6 @@ void FDeferredShadingSceneRenderer::RenderHitProxies(FRDGBuilder& GraphBuilder, 
 	GetSceneExtensionsRenderers().UpdateViewData(GraphBuilder, ViewDataManager);
 
 	GetSceneExtensionsRenderers().UpdateSceneUniformBuffer(GraphBuilder, GetSceneUniforms());
-
-	ExternalAccessQueue.Submit(GraphBuilder);
 
 	if (bNaniteEnabled)
 	{

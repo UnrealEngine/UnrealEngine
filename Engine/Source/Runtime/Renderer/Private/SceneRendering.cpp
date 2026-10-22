@@ -1079,7 +1079,6 @@ void FViewInfo::Init()
 	for (int LightIndex = 0; LightIndex < NUM_ATMOSPHERE_LIGHTS; ++LightIndex)
 	{
 		VolumetricCloudShadowRenderTarget[LightIndex] = nullptr;
-		VolumetricCloudShadowExtractedRenderTarget[LightIndex] = nullptr;
 		if (ViewState != nullptr)
 		{
 			ViewState->VolumetricCloudShadowRenderTarget[LightIndex].Reset();

@@ -21,7 +21,6 @@ struct IPooledRenderTarget;
 class FPrimitiveSceneInfo;
 class FPrimitiveSceneProxy;
 class FRDGBuilder;
-class FRDGExternalAccessQueue;
 struct FSceneRenderUpdateInputs;
 class FScene;
 class FGlobalShaderMap;
@@ -278,13 +277,11 @@ public:
 
 	void UpdateDistanceFieldObjectBuffers(
 		FRDGBuilder& GraphBuilder,
-		FRDGExternalAccessQueue& ExternalAccessQueue,
 		TArray<FDistanceFieldAssetMipId>& DistanceFieldAssetAdds,
 		TArray<FSetElementId>& DistanceFieldAssetRemoves);
 
 	void UpdateDistanceFieldAtlas(
 		FRDGBuilder& GraphBuilder,
-		FRDGExternalAccessQueue& ExternalAccessQueue,
 		const FSceneRenderUpdateInputs& SceneUpdateInputs,
 		TArray<FDistanceFieldAssetMipId>& DistanceFieldAssetAdds,
 		TArray<FSetElementId>& DistanceFieldAssetRemoves);

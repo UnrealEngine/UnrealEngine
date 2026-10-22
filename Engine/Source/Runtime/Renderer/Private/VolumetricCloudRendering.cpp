@@ -1568,7 +1568,6 @@ void CleanUpCloudDataFunction(TArray<FViewInfo>& Views)
 		for (int LightIndex = 0; LightIndex < NUM_ATMOSPHERE_LIGHTS; ++LightIndex)
 		{
 			ViewInfo.VolumetricCloudShadowRenderTarget[LightIndex] = nullptr;
-			ViewInfo.VolumetricCloudShadowExtractedRenderTarget[LightIndex] = nullptr;
 			if (ViewInfo.ViewState != nullptr)
 			{
 				ViewInfo.ViewState->VolumetricCloudShadowRenderTarget[LightIndex].Reset();
@@ -1609,8 +1608,6 @@ void FSceneRenderer::InitVolumetricCloudsForViews(FRDGBuilder& GraphBuilder, boo
 
 	if (Scene)
 	{
-		FRDGExternalAccessQueue ExternalAccessQueue;
-
 		check(ShouldRenderVolumetricCloud(Scene, ViewFamily.EngineShowFlags)); // This should not be called if we should not render SkyAtmosphere
 
 		check(Scene->GetVolumetricCloudSceneInfo());
@@ -2061,8 +2058,6 @@ void FSceneRenderer::InitVolumetricCloudsForViews(FRDGBuilder& GraphBuilder, boo
 								{
 									ViewInfo.VolumetricCloudShadowRenderTarget[LightIndex] = GraphBuilder.RegisterExternalTexture(CloudShadowTemporalRT.CurrentRenderTarget());
 								}
-								ViewInfo.VolumetricCloudShadowExtractedRenderTarget[LightIndex] = ConvertToExternalAccessTexture(GraphBuilder, ExternalAccessQueue, ViewInfo.VolumetricCloudShadowRenderTarget[LightIndex], ERHIAccess::SRVMask, ERHIPipeline::All);
-
 							}
 							else
 							{
@@ -2081,7 +2076,6 @@ void FSceneRenderer::InitVolumetricCloudsForViews(FRDGBuilder& GraphBuilder, boo
 								{
 									ViewInfo.VolumetricCloudShadowRenderTarget[LightIndex] = NewCloudShadowTexture;
 								}
-								ViewInfo.VolumetricCloudShadowExtractedRenderTarget[LightIndex] = ConvertToExternalAccessTexture(GraphBuilder, ExternalAccessQueue, ViewInfo.VolumetricCloudShadowRenderTarget[LightIndex], ERHIAccess::SRVMask, ERHIPipeline::All);
 							}
 						}
 						else
@@ -2115,8 +2109,6 @@ void FSceneRenderer::InitVolumetricCloudsForViews(FRDGBuilder& GraphBuilder, boo
 		{
 			CleanUpCloudDataPass(GraphBuilder);
 		}
-
-		ExternalAccessQueue.Submit(GraphBuilder);
 	}
 	else
 	{

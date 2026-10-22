@@ -6398,7 +6398,6 @@ void FDeferredShadingSceneRenderer::BeginInitViews(
 	FRDGBuilder& GraphBuilder,
 	const FSceneTexturesConfig& SceneTexturesConfig,
 	FInstanceCullingManager& InstanceCullingManager,
-	FRDGExternalAccessQueue& ExternalAccessQueue,
 	FInitViewTaskDatas& TaskDatas)
 {
 	SCOPED_NAMED_EVENT(FDeferredShadingSceneRenderer_InitViews, FColor::Emerald);

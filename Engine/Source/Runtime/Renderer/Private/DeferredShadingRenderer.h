@@ -516,7 +516,6 @@ private:
 		FRDGBuilder& GraphBuilder,
 		const FSceneTexturesConfig& SceneTexturesConfig,
 		FInstanceCullingManager& InstanceCullingManager,
-		FRDGExternalAccessQueue& ExternalAccessQueue,
 		FInitViewTaskDatas& TaskDatas);
 
 	void EndInitViews(

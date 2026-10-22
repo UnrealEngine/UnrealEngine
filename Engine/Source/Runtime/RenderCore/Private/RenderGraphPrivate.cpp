@@ -458,6 +458,18 @@ int32 GRDGStatTransitionCount = 0;
 int32 GRDGStatAliasingCount = 0;
 std::atomic_int32_t GRDGStatTransitionBatchCount{ 0 };
 int32 GRDGStatMemoryWatermark = 0;
+int32 GRDGStatExternalAccessResourceCount = 0;
+int32 GRDGStatExternalAccessPassCount = 0;
+
+int32 GRDGDumpExternalAccess = 0;
+bool GRDGDumpedExternalAccessThisFrame = false;
+FAutoConsoleVariableRef CVarRDGDumpExternalAccess(
+	TEXT("r.RDG.DumpExternalAccess"), GRDGDumpExternalAccess,
+	TEXT("Logs every resource left in external access mode at the end of each graph.\n")
+	TEXT(" 0: disabled (default);\n")
+	TEXT(">0: enabled for N frames;\n")
+	TEXT("<0: enabled."),
+	ECVF_RenderThreadSafe);
 #endif
 
 CSV_DEFINE_CATEGORY(RDGCount, true);

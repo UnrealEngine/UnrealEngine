@@ -5266,11 +5266,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 		RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, UpdateGPUScene);
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, GPUSceneUpdate, "GPUSceneUpdate");
 
-		FRDGExternalAccessQueue ExternalAccessQueue;
-
-		GPUScene.Update(GraphBuilder, ExternalAccessQueue, SceneUpdateChangeSetStorage.PrimitiveUpdates.GetRangeView<FUpdateInstanceFromComputeCommand>(), Parameters.GPUSceneUpdateTaskPrerequisites, SceneExtensionsUpdaters);
-
-		ExternalAccessQueue.Submit(GraphBuilder);
+		GPUScene.Update(GraphBuilder, SceneUpdateChangeSetStorage.PrimitiveUpdates.GetRangeView<FUpdateInstanceFromComputeCommand>(), Parameters.GPUSceneUpdateTaskPrerequisites, SceneExtensionsUpdaters);
 	}
 
 	// Retires the frame's state-stream ticks: nothing after this point in the scene update may read state

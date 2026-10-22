@@ -672,7 +672,6 @@ void FDistanceFieldSceneExtensionUpdater::ProcessPendingOperations()
 
 void FDistanceFieldSceneExtension::UpdateDistanceFieldObjectBuffers(
 	FRDGBuilder& GraphBuilder,
-	FRDGExternalAccessQueue& ExternalAccessQueue,
 	TArray<FDistanceFieldAssetMipId>& DistanceFieldAssetAdds,
 	TArray<FSetElementId>& DistanceFieldAssetRemoves)
 {
@@ -862,9 +861,6 @@ void FDistanceFieldSceneExtension::UpdateDistanceFieldObjectBuffers(
 
 				UploadDistanceFieldDataBuffer.ResourceUploadTo(GraphBuilder, DFObjectDataBuffer);
 				UploadDistanceFieldBoundsBuffer.ResourceUploadTo(GraphBuilder, DFObjectBoundsBuffer);
-
-				ExternalAccessQueue.Add(DFObjectDataBuffer, ERHIAccess::SRVMask, ERHIPipeline::All);
-				ExternalAccessQueue.Add(DFObjectBoundsBuffer, ERHIAccess::SRVMask, ERHIPipeline::All);
 
 				IndicesToUpdateInObjectBuffersSet.Reset();
 
@@ -1197,9 +1193,9 @@ void PrepareDistanceFieldScene(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueu
 	{
 		TArray<FDistanceFieldAssetMipId> DistanceFieldAssetAdds;
 		TArray<FSetElementId> DistanceFieldAssetRemoves;
-		DistanceFieldSceneData.UpdateDistanceFieldObjectBuffers(GraphBuilder, ExternalAccessQueue, DistanceFieldAssetAdds, DistanceFieldAssetRemoves);
+		DistanceFieldSceneData.UpdateDistanceFieldObjectBuffers(GraphBuilder, DistanceFieldAssetAdds, DistanceFieldAssetRemoves);
 
-		DistanceFieldSceneData.UpdateDistanceFieldAtlas(GraphBuilder, ExternalAccessQueue, SceneUpdateInputs, DistanceFieldAssetAdds, DistanceFieldAssetRemoves);
+		DistanceFieldSceneData.UpdateDistanceFieldAtlas(GraphBuilder, SceneUpdateInputs, DistanceFieldAssetAdds, DistanceFieldAssetRemoves);
 
 		SceneUpdateInputs.ForEachView([&] (const FSceneRenderer* Renderer, FViewInfo& View)
 		{

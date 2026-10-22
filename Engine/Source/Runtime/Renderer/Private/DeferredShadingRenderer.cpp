@@ -2042,7 +2042,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, VisibilityCommands, "VisibilityCommands");
-		BeginInitViews(GraphBuilder, SceneTexturesConfig, InstanceCullingManager, ExternalAccessQueue, InitViewTaskDatas);
+		BeginInitViews(GraphBuilder, SceneTexturesConfig, InstanceCullingManager, InitViewTaskDatas);
 	}
 
 #if !UE_BUILD_SHIPPING

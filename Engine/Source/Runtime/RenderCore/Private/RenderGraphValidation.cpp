@@ -6,7 +6,7 @@
 #include "MultiGPU.h"
 #include "RenderGraphPass.h"
 
-DEFINE_LOG_CATEGORY_STATIC(LogRDG, Log, All);
+DEFINE_LOG_CATEGORY(LogRDG);
 
 #if RDG_ENABLE_DEBUG
 

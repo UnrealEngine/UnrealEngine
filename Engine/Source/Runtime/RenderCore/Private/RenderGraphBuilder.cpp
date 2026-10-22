@@ -12,6 +12,7 @@
 #include "Containers/Map.h"
 #include "RenderTracing.h"
 #include "HAL/IConsoleManager.h"
+#include "RHIStrings.h"
 
 struct FParallelPassSet : public FRHICommandListImmediate::FQueuedCommandList
 {
@@ -418,6 +419,16 @@ void FRDGBuilder::TickPoolElements()
 	CSV_CUSTOM_STAT(RDGCount, Passes, GRDGStatPassCount, ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(RDGCount, Buffers, GRDGStatBufferCount, ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(RDGCount, Textures, GRDGStatTextureCount, ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(RDGCount, ExternalAccessResources, GRDGStatExternalAccessResourceCount, ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(RDGCount, ExternalAccessPasses, GRDGStatExternalAccessPassCount, ECsvCustomStatOp::Set);
+
+	// Count only frames that dumped: the cvar is applied on the render thread before the end of the previous frame.
+	// r.RDG.TransitionLog uses a plain countdown and has the same skew.
+	if (GRDGDumpExternalAccess > 0 && GRDGDumpedExternalAccessThisFrame)
+	{
+		--GRDGDumpExternalAccess;
+	}
+	GRDGDumpedExternalAccessThisFrame = false;
 
 	TRACE_COUNTER_SET(COUNTER_RDG_PassCount, GRDGStatPassCount);
 	TRACE_COUNTER_SET(COUNTER_RDG_PassCullCount, GRDGStatPassCullCount);
@@ -470,6 +481,8 @@ void FRDGBuilder::TickPoolElements()
 	GRDGStatAliasingCount = 0;
 	GRDGStatTransitionBatchCount = 0;
 	GRDGStatMemoryWatermark = 0;
+	GRDGStatExternalAccessResourceCount = 0;
+	GRDGStatExternalAccessPassCount = 0;
 #endif
 }
 
@@ -1068,6 +1081,10 @@ void FRDGBuilder::FlushAccessModeQueue()
 		Pass->ExternalAccessOps = MoveTemp(Ops);
 		Pass->bExternalAccessPass = 1;
 		SetupParameterPass(Pass);
+
+#if RDG_STATS
+		GRDGStatExternalAccessPassCount++;
+#endif
 	}
 
 	if (EnumHasAnyFlags(ParameterPipelines, ERHIPipeline::AsyncCompute))
@@ -1088,6 +1105,10 @@ void FRDGBuilder::FlushAccessModeQueue()
 		Pass->ExternalAccessOps = MoveTemp(Ops);
 		Pass->bExternalAccessPass = 1;
 		SetupParameterPass(Pass);
+
+#if RDG_STATS
+		GRDGStatExternalAccessPassCount++;
+#endif
 	}
 
 	AccessModeQueue.Reset();
@@ -2348,6 +2369,25 @@ void FRDGBuilder::Execute()
 	GRDGStatTextureCount += Textures.Num();
 	GRDGStatViewCount += Views.Num();
 	GRDGStatMemoryWatermark = FMath::Max(GRDGStatMemoryWatermark, Allocators.GetByteCount());
+	GRDGStatExternalAccessResourceCount += ExternalAccessResources.Num();
+
+	if (GRDGDumpExternalAccess != 0)
+	{
+		GRDGDumpedExternalAccessThisFrame = true;
+
+		UE_LOGF(LogRDG, Display, "External access resources in graph %ls: %d", BuilderName.GetTCHAR(), ExternalAccessResources.Num());
+
+		for (const FRDGViewableResource* Resource : ExternalAccessResources)
+		{
+			// Produced means the graph wrote the resource; otherwise the graph only re-exposed persistent contents.
+			UE_LOGF(LogRDG, Display, "\t%ls %ls: Access(%ls) Pipelines(%ls) Origin(%ls)",
+				Resource->Type == ERDGViewableResourceType::Texture ? TEXT("Texture") : TEXT("Buffer"),
+				Resource->Name,
+				*GetRHIAccessName(Resource->AccessModeState.Access),
+				*GetRHIPipelineName(Resource->AccessModeState.Pipelines),
+				Resource->HasBeenProduced() ? TEXT("Produced") : TEXT("NotProduced"));
+		}
+	}
 #endif
 
 	RasterPassCount = 0;
