@@ -89,6 +89,7 @@ namespace GeometryScriptRemeshLocals
 		RemeshOp.bCollapses = RemeshOptions.bAllowCollapses;
 		RemeshOp.bPreventNormalFlips = RemeshOptions.bPreventNormalFlips;
 		RemeshOp.bPreventTinyTriangles = RemeshOptions.bPreventTinyTriangles;
+		RemeshOp.bHandleDegenerateTriangles = true;
 
 		RemeshOp.MeshBoundaryConstraint = MakeEdgeRefineFlagsFromConstraintType(RemeshOptions.MeshBoundaryConstraint);
 		RemeshOp.GroupBoundaryConstraint = MakeEdgeRefineFlagsFromConstraintType(RemeshOptions.GroupBoundaryConstraint);

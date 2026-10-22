@@ -98,6 +98,7 @@ void UDataprepRemeshOperation::OnExecution_Implementation(const FDataprepContext
 		Op.GroupBoundaryConstraint = (EEdgeRefineFlags)GroupBoundaryConstraint;
 		Op.MaterialBoundaryConstraint = (EEdgeRefineFlags)MaterialBoundaryConstraint;
 		Op.bPreventNormalFlips = true;
+		Op.bHandleDegenerateTriangles = true;
 		Op.bReproject = true;
 		Op.bSplits = true;
 		Op.RemeshIterations = RemeshIterations;

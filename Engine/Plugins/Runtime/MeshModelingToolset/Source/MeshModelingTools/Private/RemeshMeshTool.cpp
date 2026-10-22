@@ -244,6 +244,7 @@ TUniquePtr<FDynamicMeshOperator> URemeshMeshTool::MakeNewOperator()
 	Op->MaterialBoundaryConstraint = (EEdgeRefineFlags)BasicProperties->MaterialBoundaryConstraint;
 	Op->bPreventNormalFlips = BasicProperties->bPreventNormalFlips;
 	Op->bPreventTinyTriangles = BasicProperties->bPreventTinyTriangles;
+	Op->bHandleDegenerateTriangles = true;
 	Op->bReproject = BasicProperties->bReproject;
 	Op->bReprojectConstraints = BasicProperties->bReprojectConstraints;
 	Op->BoundaryCornerAngleThreshold = BasicProperties->BoundaryCornerAngleThreshold;
