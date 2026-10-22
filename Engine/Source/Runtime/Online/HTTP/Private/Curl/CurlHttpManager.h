@@ -24,6 +24,8 @@ class FCurlHttpManager : public FHttpManager
 public:
 	static void InitCurl();
 	static void ShutdownCurl();
+	/** Release the curl share/multi handles (and the connections they cache) without curl_global_cleanup. Safe to call before ShutdownCurl */
+	static void ShutdownCurlHandles();
 	static bool IsInit();
 #if !WITH_CURL_XCURL
 	static CURLSH* GShareHandle;

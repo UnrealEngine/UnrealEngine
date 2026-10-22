@@ -412,6 +412,13 @@ void FCurlHttpManager::FCurlRequestOptions::Log()
 
 void FCurlHttpManager::ShutdownCurl()
 {
+	ShutdownCurlHandles();
+
+	UE::Curl::ConditionalShutdown(UE::Curl::InitializeData);
+}
+
+void FCurlHttpManager::ShutdownCurlHandles()
+{
 #if !WITH_CURL_XCURL
 	if (GShareHandle != nullptr)
 	{
@@ -431,8 +438,6 @@ void FCurlHttpManager::ShutdownCurl()
 		UE_CLOGF(MutliCleanupCode != CURLM_OK, LogHttp, Warning, "curl_multi_cleanup failed. ReturnValue=[%d]", static_cast<int32>(MutliCleanupCode));
 		GMultiHandle = nullptr;
 	}
-
-	UE::Curl::ConditionalShutdown(UE::Curl::InitializeData);
 }
 
 void FCurlHttpManager::OnBeforeFork()
