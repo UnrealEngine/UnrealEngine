@@ -305,7 +305,7 @@ private:
  * Filtering by category or verbosity is the responsibility of the caller.
  * Active log contexts will not be added to this record. If they are needed that is the responsibility of the caller.
  */
-UE_API void DispatchDynamicLogRecord(const FLogRecord& Record);
+AUTORTFM_OPEN UE_API void DispatchDynamicLogRecord(const FLogRecord& Record);
 
 /**
  * Advanced function to visit the log contexts for the calling thread.
@@ -373,15 +373,15 @@ struct FLogField
 };
 
 #if !NO_LOGGING
-UE_API void LogWithNoFields(const FLogCategoryBase& Category, const FStaticLogRecord& Log);
+AUTORTFM_OPEN UE_API void LogWithNoFields(const FLogCategoryBase& Category, const FStaticLogRecord& Log);
 AUTORTFM_OPEN UE_API void LogWithFieldArray(const FLogCategoryBase& Category, const FStaticLogRecord& Log, const FLogField* Fields, int32 FieldCount);
-UE_API void LogWithNoFields(const FLogCategoryBase& Category, const FStaticLocalizedLogRecord& Log);
+AUTORTFM_OPEN UE_API void LogWithNoFields(const FLogCategoryBase& Category, const FStaticLocalizedLogRecord& Log);
 AUTORTFM_OPEN UE_API void LogWithFieldArray(const FLogCategoryBase& Category, const FStaticLocalizedLogRecord& Log, const FLogField* Fields, int32 FieldCount);
 #endif
 
-[[noreturn]] UE_API void FatalLogWithNoFields(const FLogCategoryBase& Category, const FStaticLogRecord& Log, void* ProgramCounter);
+AUTORTFM_OPEN [[noreturn]] UE_API void FatalLogWithNoFields(const FLogCategoryBase& Category, const FStaticLogRecord& Log, void* ProgramCounter);
 AUTORTFM_OPEN [[noreturn]] UE_API void FatalLogWithFieldArray(const FLogCategoryBase& Category, const FStaticLogRecord& Log, const FLogField* Fields, int32 FieldCount, void* ProgramCounter);
-[[noreturn]] UE_API void FatalLogWithNoFields(const FLogCategoryBase& Category, const FStaticLocalizedLogRecord& Log, void* ProgramCounter);
+AUTORTFM_OPEN [[noreturn]] UE_API void FatalLogWithNoFields(const FLogCategoryBase& Category, const FStaticLocalizedLogRecord& Log, void* ProgramCounter);
 AUTORTFM_OPEN [[noreturn]] UE_API void FatalLogWithFieldArray(const FLogCategoryBase& Category, const FStaticLocalizedLogRecord& Log, const FLogField* Fields, int32 FieldCount, void* ProgramCounter);
 
 /** Wrapper to identify field names interleaved with field values. */

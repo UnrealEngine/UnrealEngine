@@ -49,8 +49,8 @@
 
 CSV_DEFINE_CATEGORY(FMsgLogf, true);
 
-void StaticFailDebug (const TCHAR* Error, const ANSICHAR* File, int32 Line, void* ProgramCounter, const UTF8CHAR* Message);
-void StaticFailDebugV(const TCHAR* Error, const ANSICHAR* File, int32 Line, void* ProgramCounter, const UTF8CHAR* DescriptionFormat, va_list DescriptionArgs);
+AUTORTFM_DISABLE void StaticFailDebug (const TCHAR* Error, const ANSICHAR* File, int32 Line, void* ProgramCounter, const UTF8CHAR* Message);
+AUTORTFM_DISABLE void StaticFailDebugV(const TCHAR* Error, const ANSICHAR* File, int32 Line, void* ProgramCounter, const UTF8CHAR* DescriptionFormat, va_list DescriptionArgs);
 
 namespace UE::Logging::Private
 {
@@ -1579,7 +1579,7 @@ inline static void DispatchLogRecord(const FLogRecord& Record)
 #endif
 }
 
-[[noreturn]] static void DispatchFatalLogRecord(const FLogRecord& Record, void* const ProgramCounter)
+AUTORTFM_DISABLE [[noreturn]] static void DispatchFatalLogRecord(const FLogRecord& Record, void* const ProgramCounter)
 {
 	TUtf8StringBuilder<512> Message;
 	Record.FormatMessageTo(Message);

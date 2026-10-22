@@ -21,7 +21,7 @@ namespace UE
  *
  * Prefer TUniqueLock or TDynamicUniqueLock as the lock type for this mutex.
  */
-class FRecursiveWordMutex final
+class AUTORTFM_DISABLE FRecursiveWordMutex final
 {
 public:
 	[[nodiscard]] inline bool IsLocked() const

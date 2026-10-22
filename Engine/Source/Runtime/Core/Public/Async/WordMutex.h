@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AutoRTFM/Defines.h"
 #include "CoreTypes.h"
 #include "Misc/AssertionMacros.h"
 #include <atomic>
@@ -19,7 +20,7 @@ namespace UE
  *
  * Prefer TUniqueLock or TDynamicUniqueLock as the lock type for this mutex.
  */
-class FWordMutex final
+class AUTORTFM_DISABLE FWordMutex final
 {
 public:
 	constexpr FWordMutex() = default;

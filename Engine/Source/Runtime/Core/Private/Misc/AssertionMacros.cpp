@@ -8,7 +8,7 @@
 #include "Misc/CString.h"
 #include "Misc/Crc.h"
 #include "Async/UniqueLock.h"
-#include "Async/WordMutex.h"
+#include "Async/RecursiveWordMutex.h"
 #include "AutoRTFM.h"
 #include "Containers/UnrealString.h"
 #include "Containers/StringConv.h"
@@ -236,7 +236,7 @@ void PrintScriptCallstack()
 	}
 }
 
-class FErrorHistWriter
+class AUTORTFM_DISABLE FErrorHistWriter
 {
 public:
 	UE_NONCOPYABLE(FErrorHistWriter);
@@ -332,7 +332,7 @@ private:
  * Prints error to the debug output and copies the error into the global error message.
  */
 template <UE::CCharType MessageCharType, UE::CCharType FormatCharType>
-FORCENOINLINE void StaticFailDebugV(
+AUTORTFM_DISABLE FORCENOINLINE void StaticFailDebugV(
 	const TCHAR* Error,
 	const ANSICHAR* Expression,
 	const ANSICHAR* File,
@@ -388,13 +388,13 @@ FORCENOINLINE void StaticFailDebugV(
 	}
 }
 
-FORCENOINLINE void VARARGS StaticFailDebug(const TCHAR* Error, const ANSICHAR* File, int32 Line, void* ProgramCounter, const UTF8CHAR* Message)
+AUTORTFM_DISABLE FORCENOINLINE void VARARGS StaticFailDebug(const TCHAR* Error, const ANSICHAR* File, int32 Line, void* ProgramCounter, const UTF8CHAR* Message)
 {
 	va_list DescriptionArgs{};
 	StaticFailDebugV(Error, /*Expression*/ "", File, Line, /*bIsEnsure*/ false, ProgramCounter, Message, /*DescriptionFormat*/ (const UTF8CHAR*)nullptr, DescriptionArgs);
 }
 
-FORCENOINLINE void VARARGS StaticFailDebugV(const TCHAR* Error, const ANSICHAR* File, int32 Line, void* ProgramCounter, const UTF8CHAR* DescriptionFormat, va_list DescriptionArgs)
+AUTORTFM_DISABLE FORCENOINLINE void VARARGS StaticFailDebugV(const TCHAR* Error, const ANSICHAR* File, int32 Line, void* ProgramCounter, const UTF8CHAR* DescriptionFormat, va_list DescriptionArgs)
 {
 	StaticFailDebugV(Error, /*Expression*/ "", File, Line, /*bIsEnsure*/ false, ProgramCounter, /*Message*/ (const UTF8CHAR*)nullptr, DescriptionFormat, DescriptionArgs);
 }
@@ -884,12 +884,19 @@ void FDebug::ProcessFatalError(void* ProgramCounter)
 	for (;;);
 }
 
+template <UE::CCharType FormatCharType>
+AUTORTFM_OPEN UE_COLD UE_MINSIZE UE_DEBUG_SECTION
+static void LowLevelFatalErrorFailDebugV(const ANSICHAR* File, int32 Line, void* ProgramCounter, const FormatCharType* Format, va_list Args)
+{
+	StaticFailDebugV(TEXT("LowLevelFatalError"), /*Expression*/ "", File, Line, /*bIsEnsure*/ false, ProgramCounter, /*Message*/ (const UTF8CHAR*)nullptr, Format, Args);
+}
+
 UE_COLD UE_MINSIZE UE_DEBUG_SECTION
 void VARARGS UE::Assert::Private::ProcessLowLevelFatalError(const ANSICHAR* File, int32 Line, const TCHAR* Format, ...)
 {
 	va_list Args;
 	va_start(Args, Format);
-	StaticFailDebugV(TEXT("LowLevelFatalError"), /*Expression*/ "", File, Line, /*bIsEnsure*/ false, PLATFORM_RETURN_ADDRESS(), /*Message*/ (const UTF8CHAR*)nullptr, Format, Args);
+	LowLevelFatalErrorFailDebugV(File, Line, PLATFORM_RETURN_ADDRESS(), Format, Args);
 	va_end(Args);
 
 	UE_DEBUG_BREAK_AND_PROMPT_FOR_REMOTE();
@@ -901,7 +908,7 @@ void VARARGS UE::Assert::Private::ProcessLowLevelFatalError(const ANSICHAR* File
 {
 	va_list Args;
 	va_start(Args, Format);
-	StaticFailDebugV(TEXT("LowLevelFatalError"), /*Expression*/ "", File, Line, /*bIsEnsure*/ false, PLATFORM_RETURN_ADDRESS(), /*Message*/ (const UTF8CHAR*)nullptr, (const UTF8CHAR*)Format, Args);
+	LowLevelFatalErrorFailDebugV(File, Line, PLATFORM_RETURN_ADDRESS(), (const UTF8CHAR*)Format, Args);
 	va_end(Args);
 
 	UE_DEBUG_BREAK_AND_PROMPT_FOR_REMOTE();
@@ -913,7 +920,7 @@ void VARARGS UE::Assert::Private::ProcessLowLevelFatalError(const ANSICHAR* File
 {
 	va_list Args;
 	va_start(Args, Format);
-	StaticFailDebugV(TEXT("LowLevelFatalError"), /*Expression*/ "", File, Line, /*bIsEnsure*/ false, PLATFORM_RETURN_ADDRESS(), /*Message*/ (const UTF8CHAR*)nullptr, Format, Args);
+	LowLevelFatalErrorFailDebugV(File, Line, PLATFORM_RETURN_ADDRESS(), Format, Args);
 	va_end(Args);
 
 	UE_DEBUG_BREAK_AND_PROMPT_FOR_REMOTE();
@@ -976,6 +983,7 @@ static bool ClaimEnsure(bool bAlways, std::atomic<uint8>& bExecuted)
 	return bExecuted.exchange(EnsureSerial, std::memory_order_release) != EnsureSerial || (bAlways && GEnsureAlwaysEnabled);
 }
 
+AUTORTFM_OPEN
 UE_COLD UE_MINSIZE UE_DEBUG_SECTION
 static bool ReportEnsureFailed(const ANSICHAR* Expr, const ANSICHAR* File, int32 Line, void* ProgramCounter, const TCHAR* Format, va_list Args)
 {
