@@ -124,6 +124,7 @@ public:
 	UE_API virtual void Serialize(FArchive& Ar) override;
 	UE_API virtual void PostLoad() override; // called after load
 	UE_API virtual void PostEditImport() override; // called after duplicate/copy
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
 	// MeshPartition::UEditableModifierBase implementation
 	UE_API virtual void ApplyEditWithMesh(const FDynamicMesh3& UpdatedMesh) override;

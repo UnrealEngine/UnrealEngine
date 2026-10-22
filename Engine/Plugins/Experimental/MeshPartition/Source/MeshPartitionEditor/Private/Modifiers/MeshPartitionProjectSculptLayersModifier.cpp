@@ -505,6 +505,25 @@ void UProjectMeshLayersModifier::PostEditImport()
 	ApplyMeshUpdate();
 }
 
+void UProjectMeshLayersModifier::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	// Carry the edit region over to the new projection method's extents, so re-editing covers the same area.
+	// Vertical extents also limit the fixed direction projection, so leave them unchanged.
+	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UProjectMeshLayersModifier, ProjectMethod))
+	{
+		if (ProjectMethod == ESculptLayerProjectMethod::ClosestPoints)
+		{
+			EditVolumeExtents = FVector(EditExtents.GetAbs(), FMath::Max(VerticalExtentUp, VerticalExtentDown));
+		}
+		else // ProjectMethod == ESculptLayerProjectMethod::FixedDirection
+		{
+			EditExtents = FVector2D(EditVolumeExtents.GetAbs());
+		}
+	}
+
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+}
+
 void UProjectMeshLayersModifier::BuildCachedData()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UProjectMeshLayersModifier::BuildCachedData);
