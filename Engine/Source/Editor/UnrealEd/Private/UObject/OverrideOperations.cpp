@@ -396,7 +396,7 @@ static void ReplaceReferences(TNotNull<UObject*> Root, const TMap<TNotNull<UObje
 }
 
 /** Converts all overrides from the SourceNode into DestNode based on Object. */
-static void ConvertOverriddenNodeForReclass(TNotNull<UObject*> Object, FOverriddenPropertyNode& DestNode, const FOverriddenPropertyNode& SourceNode, TNotNull<const UObject*> SourceNodeOwner)
+static void ConvertOverriddenNodeForReclass(TNotNull<UObject*> Object, FOverriddenPropertyNode& DestNode, const FOverriddenPropertyNode& SourceNode)
 {
 	TArray<FOverriddenPropertyNode>& DestSubNodes = DestNode.GetSubPropertyNodes();
 	for (const FOverriddenPropertyNode& SourceSubNode : SourceNode.GetSubPropertyNodes())
@@ -422,26 +422,17 @@ static void ConvertOverriddenNodeForReclass(TNotNull<UObject*> Object, FOverridd
 
 				if (Operation == EOverriddenPropertyOperation::Modified)
 				{
-					ConvertOverriddenNodeForReclass(Object, *DestSubNode, SourceSubNode, SourceNodeOwner); // Go deeper if it's just modified.
+					ConvertOverriddenNodeForReclass(Object, *DestSubNode, SourceSubNode); // Go deeper if it's just modified.
 				}
 			}
 			break;
 		case EOverriddenPropertyOperation::Add:
 			{
 				// We need to adjust the node id to hold the correct instance object.
-				const UObject* OldIDObject = nullptr;
-				ForEachObjectWithOuterBreakable(SourceNodeOwner, [&OldIDObject, &NodeID](TNotNull<const UObject*> SubObject)
-					{
-						if (FOverriddenPropertyNodeID(SubObject) == NodeID)
-						{
-							OldIDObject = SubObject;
-							return false;
-						}
-						return true;
-					}, EGetObjectsFlags::EvenIfUnreachable); // Overrides only exist for direct subobjects.
+				const UObject* OldIDObject = NodeID.GetObject();
 				if (!OldIDObject)
 				{
-					UE_LOGF(LogTemp, Error, "Object '%ls' has invalid Add override node id: %ls", *Object->GetName(), *NodeID.ToDebugString());
+					UE_LOGF(LogTemp, Error, "Object '%ls' has invalid Add override node id: %ls", *Object->GetName(), *NodeID.ToString());
 					continue;
 				}
 			
@@ -491,7 +482,7 @@ static void ConvertOverridesForCPFUO(TNotNull<UObject*> OldObject, TNotNull<cons
 	
 	FOverriddenPropertyNode& SourceNode = Overrides->GetRootOverriddenPropertyNode();
 	FOverriddenPropertyNode OldSourceNode = std::exchange(SourceNode, FOverriddenPropertyNode());
-	ConvertOverriddenNodeForReclass(OldObject, SourceNode, OldSourceNode, OldObject);
+	ConvertOverriddenNodeForReclass(OldObject, SourceNode, OldSourceNode);
 	
 	// Copy over overrides of all archetypes of the source until we hit one of the target's archetype.
 	for (UObject* Archetype = OldObject->GetArchetype(); Archetype && !NewArchetypes.Contains(Archetype); Archetype = Archetype->GetArchetype())
@@ -499,7 +490,7 @@ static void ConvertOverridesForCPFUO(TNotNull<UObject*> OldObject, TNotNull<cons
 		if (const FOverriddenPropertySet* ArchetypeOverrides = FOverridableManager::Get().GetOverriddenProperties(Archetype))
 		{
 			const FOverriddenPropertyNode& ArchetypeNode = ArchetypeOverrides->GetRootOverriddenPropertyNode();
-			ConvertOverriddenNodeForReclass(OldObject, SourceNode, ArchetypeNode, Archetype);
+			ConvertOverriddenNodeForReclass(OldObject, SourceNode, ArchetypeNode);
 		}
 	}
 }

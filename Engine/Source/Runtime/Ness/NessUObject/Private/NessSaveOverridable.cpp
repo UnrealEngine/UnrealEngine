@@ -10,8 +10,11 @@
 #include "UObject/OverriddenPropertySet.h"
 
 NESS_DEFINE_PRIVATE_MEMBER_NAMESPACE_BEGIN(FOverriddenPropertyNodeID_Private)
-NESS_DEFINE_PRIVATE_MEMBER_FUNCTION_PTR(FOverriddenPropertyNodeID, GetObject, const UObject*() const);
-NESS_DEFINE_PRIVATE_MEMBER_FUNCTION_PTR(FOverriddenPropertyNodeID, GetPropertyName, FName() const);
+NESS_DEFINE_PRIVATE_MEMBER_PTR(FOverriddenPropertyNodeID, Path, FOverriddenPropertyPath);
+NESS_DEFINE_PRIVATE_MEMBER_NAMESPACE_END()
+
+NESS_DEFINE_PRIVATE_MEMBER_NAMESPACE_BEGIN(FOverriddenPropertyPath_Private)
+NESS_DEFINE_PRIVATE_MEMBER_PTR(FOverriddenPropertyPath, Path, TArray<FName>);
 NESS_DEFINE_PRIVATE_MEMBER_NAMESPACE_END()
 
 namespace UE::Ness
@@ -20,21 +23,26 @@ namespace UE::Ness
 // Todo: This should be moved to an appropriate context that we can pass around.
 thread_local const FOverriddenPropertySet* TlsSaveOverrides = nullptr;
 
-FName GetOverrideIdPropertyName(const FOverriddenPropertyNodeID& Id)
+FName GetOverridePropertyName(const FOverriddenPropertyNode& Override)
 {
-	return (Id.*FOverriddenPropertyNodeID_Private::_GetPropertyName)();
-}
-
-const UObject* GetOverrideIdObject(const FOverriddenPropertyNodeID& Id)
-{
-	return (Id.*FOverriddenPropertyNodeID_Private::_GetObject)();
+	FName Name;
+	const FOverriddenPropertyPath* Path = nullptr;
+	{
+		using namespace FOverriddenPropertyNodeID_Private;
+		Path = &(Override.GetNodeID().*_Path);
+	}
+	{
+		using namespace FOverriddenPropertyPath_Private;
+		Name = Path->IsEmpty() ? FName() : ((*Path).*_Path)[0];
+	}
+	return Name;
 }
 
 inline const FOverriddenPropertyNode* FindSubOverride(const FOverriddenPropertyNode& Override, FName MemberName)
 {
 	for (const FOverriddenPropertyNode& SubNode : Override.GetSubPropertyNodes())
 	{
-		FName IdName = GetOverrideIdPropertyName(SubNode.GetNodeID());
+		FName IdName = GetOverridePropertyName(SubNode);
 		if (IdName == MemberName)
 		{
 			return &SubNode;

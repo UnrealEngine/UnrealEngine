@@ -706,7 +706,7 @@ FOverriddenPropertyNodeID::FOverriddenPropertyNodeID(FString String)
 
 FString FOverriddenPropertyNodeID::GetMapKey() const
 {
-	FString Result = Path.ToString();
+	FString Result = ToString();
 	if (Private::UseNewIdentifier)
 	{
 		const FString* NewResult = NewImpl.Value.TryGet<FString>();

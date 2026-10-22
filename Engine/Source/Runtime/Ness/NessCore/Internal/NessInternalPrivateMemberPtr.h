@@ -27,7 +27,3 @@
 	TIdentity_T<UE_REMOVE_OPTIONAL_PARENS(Type)> UE_REMOVE_OPTIONAL_PARENS(Class)::* _##Member; \
 	template struct TPrivateAccess<&_##Member, &UE_REMOVE_OPTIONAL_PARENS(Class)::Member>
 
-#define NESS_DEFINE_PRIVATE_MEMBER_FUNCTION_PTR(Class, Member, Signature) \
-	TIdentity_T<UE_REMOVE_OPTIONAL_PARENS(Signature)> UE_REMOVE_OPTIONAL_PARENS(Class)::* _##Member; \
-	template struct TPrivateAccess<&_##Member, static_cast<TIdentity_T<UE_REMOVE_OPTIONAL_PARENS(Signature)> UE_REMOVE_OPTIONAL_PARENS(Class)::*>(&UE_REMOVE_OPTIONAL_PARENS(Class)::Member)>
-

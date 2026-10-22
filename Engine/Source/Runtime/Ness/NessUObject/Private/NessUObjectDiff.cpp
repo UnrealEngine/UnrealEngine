@@ -28,6 +28,10 @@ NESS_DEFINE_PRIVATE_MEMBER_PTR(FFieldPath, ResolvedOwner,	TWeakObjectPtr<UStruct
 NESS_DEFINE_PRIVATE_MEMBER_PTR(FFieldPath, Path,			TArray<FName>);
 NESS_DEFINE_PRIVATE_MEMBER_NAMESPACE_END()
 
+NESS_DEFINE_PRIVATE_MEMBER_NAMESPACE_BEGIN(FOverriddenPropertyNodeIdDiff_Private)
+NESS_DEFINE_PRIVATE_MEMBER_PTR(FOverriddenPropertyNodeID, Object, TWeakObjectPtr<const UObject>);
+NESS_DEFINE_PRIVATE_MEMBER_NAMESPACE_END()
+
 NESS_DEFINE_PRIVATE_MEMBER_NAMESPACE_BEGIN(FMulticastDelegate_Private)
 NESS_DEFINE_PRIVATE_MEMBER_PTR(FMulticastScriptDelegate, InvocationList, FMulticastScriptDelegate::InvocationListType);
 NESS_DEFINE_PRIVATE_MEMBER_NAMESPACE_END()
@@ -972,8 +976,9 @@ bool DiffStructs(const void* A, const void* B, const UStruct* Struct, FDiffObjec
 
 static bool EqualOverrideIds(const FOverriddenPropertyNodeID& A, const FOverriddenPropertyNodeID& B, const FDiffObjectContext& Ctx)
 {
-	const UObject* ObjectA = GetOverrideIdObject(A);
-	const UObject* ObjectB = GetOverrideIdObject(B);
+	using namespace FOverriddenPropertyNodeIdDiff_Private;
+	const UObject* ObjectA = (A.*_Object).Get();
+	const UObject* ObjectB = (B.*_Object).Get();
 
 	if (ObjectA || ObjectB)
 	{
@@ -1015,11 +1020,12 @@ FDiffNodeContext MakeNewContext(const FOverriddenPropertyNode& SubNodeA, const F
 {
 	const UObject* SubA = Ctx.ObjectA;
 	{
-		SubA = GetOverrideIdObject(SubNodeA.GetNodeID());
+		using namespace FOverriddenPropertyNodeIdDiff_Private;
+		SubA = (SubNodeA.GetNodeID().*_Object).Get();
 	}
 	FDiffNodeContext NewCtx(SubA ? SubA : Ctx.ObjectA, Ctx.ObjCtx);
 	NewCtx.VisitorPath = Ctx.VisitorPath;
-	FName PropertyName = GetOverrideIdPropertyName(SubNodeA.GetNodeID());
+	FName PropertyName = GetOverridePropertyName(SubNodeA);
 	FProperty* Prop = Ctx.CurrentStruct->FindPropertyByName(PropertyName);
 	if (Prop)
 	{
