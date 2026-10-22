@@ -4,8 +4,10 @@
 #if WITH_CHAOS_VISUAL_DEBUGGER
 
 #include "ChaosVisualDebugger/ChaosVDContextProvider.h"
+#include "ChaosVisualDebugger/ChaosVisualDebuggerTrace.h"
 #include "HAL/Platform.h"
 #include "Math/Transform.h"
+#include "Misc/Optional.h"
 #include "PhysicsInterfaceDeclaresCore.h"
 
 class UWorld;
@@ -21,8 +23,12 @@ struct FCollisionObjectQueryParams;
 /** Initializes a CVD Wrapper for a Scene Query entry with the provider data, and traces it immediately but it keeps scope the CVD context active until it goes out scope (so other operations like SQ Visits can be recorded under the same context) */
 #ifndef CVD_TRACE_SCOPED_SCENE_QUERY_HELPER
 	#define CVD_TRACE_SCOPED_SCENE_QUERY_HELPER(World, Geom, StartGeomPose, EndLocation, TraceChannel, Params,  ResponseParams, ObjectParams, Type, Mode, bIsRetry) \
-	CVD_SCOPE_CONTEXT(Chaos::VisualDebugger::TraceHelpers::CreateSceneQueryContextHelper());\
-	Chaos::VisualDebugger::TraceHelpers::TraceCVDSceneQueryStartHelper(World, Geom, StartGeomPose, EndLocation, TraceChannel, Params,  ResponseParams, ObjectParams, Type, Mode, bIsRetry);
+	TOptional<FChaosVDScopeContext> CVDSceneQueryScope; \
+	if (FChaosVisualDebuggerTrace::IsTracing()) \
+	{ \
+		CVDSceneQueryScope.Emplace(Chaos::VisualDebugger::TraceHelpers::CreateSceneQueryContextHelper()); \
+		Chaos::VisualDebugger::TraceHelpers::TraceCVDSceneQueryStartHelper(World, Geom, StartGeomPose, EndLocation, TraceChannel, Params,  ResponseParams, ObjectParams, Type, Mode, bIsRetry); \
+	}
 #endif
 
 namespace Chaos::VisualDebugger::TraceHelpers

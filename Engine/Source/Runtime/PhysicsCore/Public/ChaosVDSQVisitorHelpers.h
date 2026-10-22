@@ -7,14 +7,21 @@
 #include "Chaos/ISpatialAcceleration.h"
 #include "ChaosVisualDebugger/ChaosVisualDebuggerTrace.h"
 #include "DataWrappers/ChaosVDQueryDataWrappers.h"
+#include "Misc/Optional.h"
 
 /** Initializes a CVD Wrapper for a SQ visit with the provider data, and traces it as soon it goes iut of scope if we are recording */
 #ifndef CVD_TRACE_SCOPED_SCENE_QUERY_VISIT_HELPER
 	#define CVD_TRACE_SCOPED_SCENE_QUERY_VISIT_HELPER(Type, ParticleTransform, ParticleIndex, ShapeIndex, CurData) \
-	CVD_SCOPED_DATA_CHANNEL_OVERRIDE(CVDDC_SceneQueries) \
-	FChaosVDQueryVisitStep CVDSQVisitStepData; \
-	CVD_TRACE_SCOPED_SCENE_QUERY_VISIT(CVDSQVisitStepData); \
-	Chaos::VisualDebugger::TraceHelpers::FillCVDQueryVisitData(CVDSQVisitStepData, Type, ParticleTransform, ParticleIndex, ShapeIndex, CurData);
+	TOptional<FChaosCVDScopedDataChannelOverride> CVDSQVisitDataChannelOverride; \
+	TOptional<FChaosVDQueryVisitStep> CVDSQVisitStepData; \
+	TOptional<FChaosVDScopeSceneQueryVisit> CVDSQVisitScope; \
+	if (FChaosVisualDebuggerTrace::IsTracing()) \
+	{ \
+		CVDSQVisitDataChannelOverride.Emplace(CVDDC_SceneQueries); \
+		CVDSQVisitStepData.Emplace(); \
+		CVDSQVisitScope.Emplace(*CVDSQVisitStepData); \
+		Chaos::VisualDebugger::TraceHelpers::FillCVDQueryVisitData(*CVDSQVisitStepData, Type, ParticleTransform, ParticleIndex, ShapeIndex, CurData); \
+	}
 #endif
 
 /** Fill a hit data entry on the current CVD Wrapper for a SQ visit in scope if we are recording
@@ -22,13 +29,19 @@
  */
 #ifndef CVD_FILL_HIT_DATA_HELPER
 	#define CVD_FILL_HIT_DATA_HELPER(Hit, HitType) \
-	Chaos::VisualDebugger::TraceHelpers::FillCVDHitDataHelper(Hit, HitType, CVDSQVisitStepData);
+	if (CVDSQVisitStepData.IsSet()) \
+	{ \
+		Chaos::VisualDebugger::TraceHelpers::FillCVDHitDataHelper(Hit, HitType, *CVDSQVisitStepData); \
+	}
 #endif
 
 /** Sets a reject reason to the current scene query being recorded - Compiled out if we don't have CVD support */
 #ifndef CVD_SET_SQ_SHAPE_REJECT_REASON
 	#define CVD_SET_SQ_SHAPE_REJECT_REASON(Reason) \
-			CVDSQVisitStepData.RejectReason = Reason;
+	if (CVDSQVisitStepData.IsSet()) \
+	{ \
+		CVDSQVisitStepData->RejectReason = Reason; \
+	}
 #endif
 
 namespace Chaos::VisualDebugger::TraceHelpers
