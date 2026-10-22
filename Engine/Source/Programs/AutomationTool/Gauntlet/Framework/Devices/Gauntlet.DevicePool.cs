@@ -313,6 +313,11 @@ namespace Gauntlet
 		public static bool? IsInstallStep;
 
 		/// <summary>
+		/// Whether any SkipInstall comes only from a Horde reservation block, by annotation or by the device service's lease answer, with no -SkipInstall, -SkipCopy or -SkipDeploy on the command line
+		/// </summary>
+		public static bool SkipInstallFromReservationBlockOnly;
+
+		/// <summary>
 		/// Optional index to name local devices
 		/// Occasionally useful for retaining device caches from previous tests
 		/// </summary>

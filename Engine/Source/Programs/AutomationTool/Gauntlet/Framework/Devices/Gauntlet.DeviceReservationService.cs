@@ -180,6 +180,7 @@ namespace Gauntlet
 						{
 							Log.Verbose("Detected running step as the final step within a reservation block.");
 							DevicePool.DeviceReservationBlockFinalStep = true;
+							DevicePool.SkipInstallFromReservationBlockOnly = !Globals.Params.ParseParams("SkipInstall", "SkipCopy", "SkipDeploy");
 						}
 
 						if (InstallStep)
@@ -192,20 +193,27 @@ namespace Gauntlet
 					}
 					else
 					{
-						foreach (GetJobStepResponse PreviousStep in Batch.Steps)
+						// Walk back to the nearest Begin or End: a Begin owns this step, an End on an earlier step closes its block
+						List<GetJobStepResponse> PreviousSteps = Batch.Steps.TakeWhile(PreviousStep => PreviousStep.Id != Step.Id).ToList();
+						for (int Index = PreviousSteps.Count - 1; Index >= 0; --Index)
 						{
-							if (PreviousStep.Id == Step.Id)
+							IReadOnlyDictionary<string, string>? PreviousAnnotations = PreviousSteps[Index].Annotations;
+							if (PreviousAnnotations == null || !PreviousAnnotations.TryGetValue("DeviceReserve", out Value))
 							{
-								// Ignore steps that occur after this one
-								break;
+								continue;
 							}
-							else if (PreviousStep.Annotations != null && PreviousStep.Annotations.TryGetValue("DeviceReserve", out Value) && Value.Equals("Begin", StringComparison.InvariantCultureIgnoreCase))
+							if (Value.Equals("Begin", StringComparison.InvariantCultureIgnoreCase))
 							{
-								Log.Verbose("Detected running step is within a reservation block. Any devices used will skip installations");
+								Log.Verbose("Detected running step is within a reservation block. Any devices used will skip installations unless the lease, its absence, or the kit says otherwise");
 								DevicePool.IsInstallStep = false;
 								DevicePool.DeviceReservationBlock = true;
 								DevicePool.SkipInstall = true;
 								DevicePool.FullClean = false;
+								DevicePool.SkipInstallFromReservationBlockOnly = !Globals.Params.ParseParams("SkipInstall", "SkipCopy", "SkipDeploy");
+								break;
+							}
+							if (Value.Equals("End", StringComparison.InvariantCultureIgnoreCase))
+							{
 								break;
 							}
 						}
@@ -312,6 +320,8 @@ namespace Gauntlet
 				}
 			}
 
+			// The install flags are shared by the step's devices: the first verdict replaces the annotation guess, later devices can only add an install
+			bool? bStepSkipInstall = null;
 			List<ITargetDevice> ScopeReservedDevices = new List<ITargetDevice>();
 			foreach (UnrealDeviceTargetConstraint Constraint in RequestedConstraints)
 			{
@@ -337,11 +347,26 @@ namespace Gauntlet
 					return false;
 				}
 
+				bool? bSkipInstallForDevice = null;
 				if (DevicePool.DeviceReservationBlock = DeviceReservation.InstallRequired != null)
 				{
-					// InstallRequired is true only for the first reservation attempt of the current step. Cache that value to avoid conflicting value on retry attempt.
-					IsInstallStep = IsInstallStep != null ? IsInstallStep : DeviceReservation.InstallRequired == true;
-					DevicePool.SkipInstall = DeviceReservation.InstallRequired == false && IsInstallStep == false;
+					// The lease answer confirms the block even when the annotation lookup failed, so the block-only flag is derived here as well
+					DevicePool.SkipInstallFromReservationBlockOnly = !Globals.Params.ParseParams("SkipInstall", "SkipCopy", "SkipDeploy");
+					// A true answer makes a step without a command-line skip the lease's installer from then on, so a same-lease retry that answers false still installs. Steps with a command-line skip keep the first answer, as before.
+					IsInstallStep = DeviceReservation.InstallRequired == true && DevicePool.SkipInstallFromReservationBlockOnly ? true : (IsInstallStep ?? (DeviceReservation.InstallRequired == true));
+					bSkipInstallForDevice = DeviceReservation.InstallRequired == false && IsInstallStep == false;
+				}
+				else if (DevicePool.SkipInstallFromReservationBlockOnly && IsInstallStep != true)
+				{
+					// The service has no block lease for this step, so nothing vouches for an install on the kit: install and full-clean, and the block flag stays false because no lease pins the kit. A command-line skip is never cleared.
+					Log.Warning(KnownLogEvents.Gauntlet_DeviceEvent, "No reservation block lease covers this step. Treating {DeviceName} as a fresh kit and installing.", DeviceReservation.Devices[0].Name);
+					bSkipInstallForDevice = false;
+				}
+				if (bSkipInstallForDevice != null)
+				{
+					// The step installs when any of its devices needs it
+					bStepSkipInstall = bStepSkipInstall == null ? bSkipInstallForDevice : bStepSkipInstall.Value && bSkipInstallForDevice.Value;
+					DevicePool.SkipInstall = bStepSkipInstall.Value;
 					DevicePool.FullClean = !DevicePool.SkipInstall;
 				}
 
