@@ -2,12 +2,11 @@
 
 #include "SHierarchyTableRow.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
-#include "HierarchyTableEditorModule.h"
+#include "HierarchyTable.h"
 #include "IHierarchyTableColumn.h"
 #include "HierarchyTableTypeHandler.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
-#include "Modules/ModuleManager.h"
 #include "ScopedTransaction.h"
 
 #define LOCTEXT_NAMESPACE "SHierarchyTableRow"
@@ -169,10 +168,7 @@ TSharedRef<SWidget> SHierarchyTableRow::GenerateWidgetForColumn(const FName& Col
 			];
 	}
 
-	FHierarchyTableEditorModule& HierarchyTableModule = FModuleManager::GetModuleChecked<FHierarchyTableEditorModule>("HierarchyTableEditor");
-	const TArray<TSharedPtr<IHierarchyTableColumn>> Columns = HierarchyTableModule.GetElementTypeEditorColumns(HierarchyTableWidget->HierarchyTable);
-
-	for (TSharedPtr<IHierarchyTableColumn> Column : Columns)
+	for (TSharedPtr<IHierarchyTableColumn> Column : HierarchyTableWidget->Columns)
 	{
 		if (ColumnName == Column->GetColumnId())
 		{
