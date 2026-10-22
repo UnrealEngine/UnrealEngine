@@ -4,11 +4,13 @@
 #include "Containers/ConsumeAllMpmcQueue.h"
 #include "Experimental/Containers/HazardPointer.h"
 #include "Misc/MemStack.h"
+#include "PipelineStateCache.h"
 #include "RHICommandList.h"
-#include "RHIUniformBufferLayoutInitializer.h"
-#include "Stats/Stats.h"
 #include "RHIGlobals.h"
 #include "RHITracing.h"
+#include "RHIUniformBufferLayoutInitializer.h"
+#include "Stats/Stats.h"
+#include <atomic>
 
 UE::TConsumeAllMpmcQueue<FRHIResource*> PendingDeletes;
 UE::TConsumeAllMpmcQueue<FRHIResource*> PendingDeletesWithLifetimeExtension;
@@ -59,12 +61,24 @@ void FRHIResource::MarkForDelete() const
 	}
 }
 
+static std::atomic<uint64> GNumDeletedPipelineStates{ 0 };
+
+uint64 PipelineStateCache::GetNumDeletedPipelineStates()
+{
+	// Acquire ensures callers see the shader ref releases behind this count; relaxed would not.
+	return GNumDeletedPipelineStates.load(std::memory_order_acquire);
+}
+
 void FRHIResource::DeleteResources(TArray<FRHIResource*> const& Resources)
 {
+	uint64 NumDeletedPipelineStates = 0;
 	for (FRHIResource* Resource : Resources)
 	{
 		if (Resource->AtomicFlags.Deleting())
 		{
+			const ERHIResourceType Type = Resource->GetType();
+			NumDeletedPipelineStates += (Type == RRT_GraphicsPipelineState || Type == RRT_ComputePipelineState || Type == RRT_RayTracingPipelineState || Type == RRT_WorkGraphPipelineState) ? 1 : 0;
+
 #if DO_CHECK
 			CurrentlyDeleting = Resource;
 #endif
@@ -74,6 +88,12 @@ void FRHIResource::DeleteResources(TArray<FRHIResource*> const& Resources)
 			check(CurrentlyDeleting == nullptr);
 #endif
 		}
+	}
+
+	// Publish after destructors have released their shader references.
+	if (NumDeletedPipelineStates > 0)
+	{
+		GNumDeletedPipelineStates.fetch_add(NumDeletedPipelineStates, std::memory_order_release);
 	}
 }
 

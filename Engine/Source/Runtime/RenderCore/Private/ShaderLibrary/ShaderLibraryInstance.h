@@ -7,6 +7,7 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/Set.h"
 #include "Containers/UnrealString.h"
 #include "HAL/CriticalSection.h"
 #include "RHIFwd.h"
@@ -14,6 +15,8 @@
 #include "Serialization/Archive.h"
 #include "Shader.h"
 #include "ShaderLibrary/ShaderMapResourceSharedCode.h"
+
+#include <atomic>
 
 
 class FShaderLibraryInstance
@@ -87,6 +90,18 @@ public:
 
 	void ReleaseShader(int32 ShaderIndex);
 
+	/** Checks the shaders that ReleaseShader left cached for another user in the next shader bucket, and drops the ones only this instance still references. Returns how many were dropped. */
+	int32 ReleaseUnreferencedShaders();
+
+	/** Whether any instance has shaders for ReleaseUnreferencedShaders to check, so idle frames can skip every instance. */
+	static bool HasAnyShaderReleaseCandidates();
+
+	/** Number of ReleaseUnreferencedShaders calls that check every candidate once. */
+	static int32 GetNumShaderBuckets()
+	{
+		return NumShaderLocks;
+	}
+
 	void ResolvePackageShaderMap(int32 ShaderMapIndex, FCoreDelegates::FIoChunkIdResolvedFunc IoChunkIdResolvedFunc) const;
 
 	TRefCountPtr<FShaderMapResource_SharedCode> PreloadPackageShaderMap(int32 ShaderMapIndex, FCoreDelegates::FAttachShaderReadRequestFunc AttachShaderReadRequestFunc);
@@ -127,6 +142,18 @@ private:
 	/** Number of shaders can be pretty large (several hundred thousands). Do not allocate memory for them upfront, but instead store them in a map.
 		There's number of maps to reduce the lock contention. */
 	TMap<int32, TRefCountPtr<FRHIShader>> RHIShaders[NumShaderLocks];
+
+	/** Cached shaders that ReleaseShader found still referenced by another user, such as a pipeline state. Guarded by ShaderLocks. */
+	TSet<int32> ShaderReleaseCandidates[NumShaderLocks];
+
+	/** Total entries in ShaderReleaseCandidates, so instances without candidates skip the bucket lock. */
+	std::atomic<int32> NumShaderReleaseCandidates{ 0 };
+
+	/** Updates this instance's candidate count and the total across instances. */
+	void AddShaderReleaseCandidates(int32 Delta);
+
+	/** Bucket the next ReleaseUnreferencedShaders call checks. */
+	int32 NextUnreferencedShaderBucket = 0;
 
 	TArray<FShaderMapResource_SharedCode*> Resources;
 

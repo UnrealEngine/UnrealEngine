@@ -54,6 +54,7 @@ ShaderCodeLibrary.cpp: Bound shader state cache implementation.
 #include "IO/IoChunkId.h"
 #include "IO/IoDispatcher.h"
 #include "IO/IoDispatcherInternal.h"
+#include "PipelineStateCache.h"
 
 #include <atomic>
 
@@ -81,6 +82,13 @@ ShaderCodeLibrary.cpp: Bound shader state cache implementation.
 #define UE_SHADERLIB_SUPPORT_CHUNK_DISCOVERY	(1)
 
 DEFINE_LOG_CATEGORY(LogShaderLibrary);
+
+static bool GShaderLibraryReleaseUnreferencedShaders = true;
+static FAutoConsoleVariableRef CVarShaderLibraryReleaseUnreferencedShaders(
+	TEXT("r.ShaderLibrary.ReleaseUnreferencedShaders"),
+	GShaderLibraryReleaseUnreferencedShaders,
+	TEXT("Release cached shaders whose shader maps released them while other users, such as pipeline states, still referenced them, once those users are gone."),
+	ECVF_Default);
 
 using namespace UE::ShaderLibrary::Private;
 
@@ -875,6 +883,10 @@ class FShaderLibrariesCollection
 	/** Mutex that guards the access to the above stack. */
 	FRWLock NamedLibrariesMutex;
 
+	FDelegateHandle OnEndFrameHandle;
+	uint64 NumDeletedPipelineStatesAtLastSweep = 0;
+	int32 NumRemainingSweepFrames = 0;
+
 #if UE_SHADERLIB_WITH_INTROSPECTION
 	IConsoleObject* DumpLibraryContentsCmd;
 #endif
@@ -1055,10 +1067,12 @@ public:
 		FCoreDelegates::ResolvePackageShaderMaps.BindRaw(this, &FShaderLibrariesCollection::ResolvePackageShaderMapsDelegate);
 		FCoreDelegates::PreloadPackageShaderMaps.BindRaw(this, &FShaderLibrariesCollection::PreloadPackageShaderMapsDelegate);
 		FCoreDelegates::ReleasePreloadedPackageShaderMaps.BindRaw(this, &FShaderLibrariesCollection::ReleasePreloadedPackageShaderMapsDelegate);
+		OnEndFrameHandle = FCoreDelegates::OnEndFrame.AddRaw(this, &FShaderLibrariesCollection::ReleaseUnreferencedShaders);
 	}
 
 	~FShaderLibrariesCollection()
 	{
+		FCoreDelegates::OnEndFrame.Remove(OnEndFrameHandle);
 		FCoreDelegates::ResolvePackageShaderMaps.Unbind();
 		FCoreDelegates::PreloadPackageShaderMaps.Unbind();
 		FCoreDelegates::ReleasePreloadedPackageShaderMaps.Unbind();
@@ -1113,6 +1127,45 @@ public:
 
 		// We are shutting down, so the core ticker will not tick again; drain the deferred deleter now while the RHI and IoDispatcher are still alive.
 		UE::ShaderLibrary::Private::FlushShaderLibraryInstanceReleases();
+	}
+
+	void ReleaseUnreferencedShaders()
+	{
+		using namespace UE::ShaderLibrary::Private;
+
+		if (!GShaderLibraryReleaseUnreferencedShaders)
+		{
+			return;
+		}
+
+		// Deleted pipeline states are the expected remaining users of a candidate, so check every bucket once after some are deleted, one bucket per frame.
+		// A candidate whose last other user is something else, such as an RHI state cache, waits for the next deletion.
+		const uint64 NumDeletedPipelineStates = PipelineStateCache::GetNumDeletedPipelineStates();
+		if (NumDeletedPipelineStates != NumDeletedPipelineStatesAtLastSweep)
+		{
+			NumDeletedPipelineStatesAtLastSweep = NumDeletedPipelineStates;
+			NumRemainingSweepFrames = FShaderLibraryInstance::GetNumShaderBuckets();
+		}
+		if (NumRemainingSweepFrames == 0 || !FShaderLibraryInstance::HasAnyShaderReleaseCandidates())
+		{
+			return;
+		}
+		--NumRemainingSweepFrames;
+
+		TRACE_CPUPROFILER_EVENT_SCOPE(FShaderLibrariesCollection::ReleaseUnreferencedShaders);
+
+		int32 NumReleased = 0;
+		FRWScopeLock ReadLock(NamedLibrariesMutex, SLT_ReadOnly);
+		for (const TTuple<FString, FNamedShaderLibraryPtr>& NamedLibraryPair : NamedLibrariesStack)
+		{
+			FNamedShaderLibrary* Library = NamedLibraryPair.Value.Get();
+			FRWScopeLock ComponentsReadLock(Library->ComponentsMutex, SLT_ReadOnly);
+			for (const FShaderLibraryInstancePriorityPair& LibraryInstance : Library->Components)
+			{
+				NumReleased += LibraryInstance.Value->ReleaseUnreferencedShaders();
+			}
+		}
+		UE_CLOGF(NumReleased > 0, LogShaderLibrary, Verbose, "Released %d cached shader(s) that no other user references.", NumReleased);
 	}
 
 	void GatherShaderMapResourceReferences(const FShaderMapResource_SharedCode* InResource, TArray<FString>& OutLibrariesWithRefToResource)

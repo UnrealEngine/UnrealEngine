@@ -250,6 +250,9 @@ FShaderLibraryInstance::~FShaderLibraryInstance()
 	// this will also flush pending deletes
 	FlushRenderingCommands();
 
+	// Releasing the resources above can still change this instance's candidates.
+	AddShaderReleaseCandidates(-NumShaderReleaseCandidates.load(std::memory_order_relaxed));
+
 	Library->Teardown();
 	DEC_DWORD_STAT_BY(STAT_Shaders_ShaderResourceMemory, GetSizeBytes());
 }
@@ -547,6 +550,19 @@ TRefCountPtr<FRHIShader> FShaderLibraryInstance::GetOrCreateShader(int32 ShaderI
 	return RHIShader;
 }
 
+static std::atomic<int32> GNumShaderReleaseCandidates{ 0 };
+
+bool FShaderLibraryInstance::HasAnyShaderReleaseCandidates()
+{
+	return GNumShaderReleaseCandidates.load(std::memory_order_relaxed) != 0;
+}
+
+void FShaderLibraryInstance::AddShaderReleaseCandidates(int32 Delta)
+{
+	NumShaderReleaseCandidates.fetch_add(Delta, std::memory_order_relaxed);
+	GNumShaderReleaseCandidates.fetch_add(Delta, std::memory_order_relaxed);
+}
+
 void FShaderLibraryInstance::ReleaseShader(int32 ShaderIndex)
 {
 	const int32 BucketIndex = ShaderIndex % NumShaderLocks;
@@ -563,8 +579,47 @@ void FShaderLibraryInstance::ReleaseShader(int32 ShaderIndex)
 		if (NumRefs == 2u)
 		{
 			RHIShaders[BucketIndex].Remove(ShaderIndex);
+			AddShaderReleaseCandidates(-ShaderReleaseCandidates[BucketIndex].Remove(ShaderIndex));
+		}
+		else
+		{
+			// Pipeline states can outlive shader maps. Retry eviction after their references are released.
+			bool bAlreadyCandidate = false;
+			ShaderReleaseCandidates[BucketIndex].Add(ShaderIndex, &bAlreadyCandidate);
+			if (!bAlreadyCandidate)
+			{
+				AddShaderReleaseCandidates(1);
+			}
 		}
 	}
+}
+
+int32 FShaderLibraryInstance::ReleaseUnreferencedShaders()
+{
+	// A stale zero postpones cleanup; candidate access still takes the bucket lock.
+	if (NumShaderReleaseCandidates.load(std::memory_order_relaxed) == 0)
+	{
+		return 0;
+	}
+
+	const int32 BucketIndex = NextUnreferencedShaderBucket;
+	NextUnreferencedShaderBucket = (NextUnreferencedShaderBucket + 1) % NumShaderLocks;
+
+	int32 NumReleased = 0;
+	FRWScopeLock Locker(ShaderLocks[BucketIndex], SLT_Write);
+	for (TSet<int32>::TIterator It = ShaderReleaseCandidates[BucketIndex].CreateIterator(); It; ++It)
+	{
+		// Cached shaders are only handed out under this lock, so one that only the cache references cannot gain a user before it is dropped.
+		const TRefCountPtr<FRHIShader>* ShaderPtr = RHIShaders[BucketIndex].Find(*It);
+		if (ShaderPtr && ShaderPtr->GetReference()->GetRefCount() == 1u)
+		{
+			RHIShaders[BucketIndex].Remove(*It);
+			It.RemoveCurrent();
+			++NumReleased;
+		}
+	}
+	AddShaderReleaseCandidates(-NumReleased);
+	return NumReleased;
 }
 
 
