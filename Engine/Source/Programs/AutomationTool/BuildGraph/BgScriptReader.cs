@@ -734,7 +734,7 @@ namespace AutomationTool
 				return nextPath;
 			}
 
-			List<string> fragments = new List<string>(basePath.Split('/'));
+			List<string> fragments = [.. basePath.Split('/')];
 			fragments.RemoveAt(fragments.Count - 1);
 
 			foreach (string appendFragment in nextPath.Split('/'))
@@ -857,7 +857,7 @@ namespace AutomationTool
 							// Get a hanging indent from the first line, and remove that whitespace from subsequent lines
 							int prefixLen = -1;
 
-							List<string> lines = new List<string>(element.InnerText.Split('\n'));
+							List<string> lines = [.. element.InnerText.Split('\n')];
 							while (lines.Count > 0 && String.IsNullOrWhiteSpace(lines[0]))
 							{
 								lines.RemoveAt(0);
@@ -1448,7 +1448,7 @@ namespace AutomationTool
 				HashSet<BgNodeOutput> optionalInputs = ResolveInputReferences(element, optionalRequiresNames);
 
 				// If an input is both required and optional the required taking precedence
-				HashSet<BgNodeOutput> duplicateInputs = new(inputs);
+				HashSet<BgNodeOutput> duplicateInputs = [.. inputs];
 				duplicateInputs.IntersectWith(optionalInputs);
 				foreach (BgNodeOutput duplicateInput in duplicateInputs)
 				{
@@ -1500,7 +1500,7 @@ namespace AutomationTool
 				}
 
 				// Gather up all the order dependencies
-				HashSet<BgNode> orderDependencies = new HashSet<BgNode>(inputDependencies);
+				HashSet<BgNode> orderDependencies = [.. inputDependencies];
 				orderDependencies.UnionWith(optionalInputDependencies);
 				orderDependencies.UnionWith(ResolveReferences(element, afterNames));
 

@@ -1124,7 +1124,7 @@ namespace AutomationTool
 					Directory.CreateDirectory(Path.GetDirectoryName(logPath)!);
 					File.WriteAllText(logPath, String.Join(Environment.NewLine, copyResult));
 					Parallel.ForEach(zipFiles, (z) => z.Delete());
-					zipFiles = new ConcurrentBag<FileInfo>(zipFiles.Select(z => new FileInfo(CommandUtils.MakeRerootedFilePath(z.FullName, stagingDir.FullName, outputDir.FullName))));
+					zipFiles = [.. zipFiles.Select(z => new FileInfo(CommandUtils.MakeRerootedFilePath(z.FullName, stagingDir.FullName, outputDir.FullName)))];
 				}
 				catch (IOException ex)
 				{

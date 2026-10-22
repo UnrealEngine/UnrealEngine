@@ -66,7 +66,7 @@ namespace AutomationTool
 					writer.WriteAttributeString("Name", label.DashboardName);
 					writer.WriteAttributeString("Requires", String.Join(";", label.RequiredNodes.Select(x => x.Name)));
 
-					HashSet<BgNode> includedNodes = new HashSet<BgNode>(label.IncludedNodes);
+					HashSet<BgNode> includedNodes = [.. label.IncludedNodes];
 					includedNodes.ExceptWith(label.IncludedNodes.SelectMany(x => x.InputDependencies));
 					includedNodes.ExceptWith(label.IncludedNodes.SelectMany(x => x.OptionalInputDependencies));
 					includedNodes.ExceptWith(label.RequiredNodes);
@@ -75,7 +75,7 @@ namespace AutomationTool
 						writer.WriteAttributeString("Include", String.Join(";", includedNodes.Select(x => x.Name)));
 					}
 
-					HashSet<BgNode> excludedNodes = new HashSet<BgNode>(label.IncludedNodes);
+					HashSet<BgNode> excludedNodes = [.. label.IncludedNodes];
 					excludedNodes.UnionWith(label.IncludedNodes.SelectMany(x => x.InputDependencies));
 					excludedNodes.UnionWith(label.IncludedNodes.SelectMany(x => x.OptionalInputDependencies));
 					excludedNodes.ExceptWith(label.IncludedNodes);

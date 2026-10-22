@@ -123,7 +123,7 @@ namespace AutomationTool
 		public BgScriptTask(string name, List<BgScriptTaskParameter> parameters)
 		{
 			Name = name;
-			Parameters = new List<BgScriptTaskParameter>(parameters);
+			Parameters = [.. parameters];
 		}
 	}
 

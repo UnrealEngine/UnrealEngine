@@ -342,7 +342,7 @@ internal class BgV2NodeExecutor(BgNode node) : BgNodeExecutor
 			}
 
 			string tagName = node.Outputs[idx + 1].TagName;
-			tagNameToFileSet[tagName] = new HashSet<FileReference>(outputSet.Flatten().Values);
+			tagNameToFileSet[tagName] = [.. outputSet.Flatten().Values];
 			buildProducts.UnionWith(tagNameToFileSet[tagName]);
 		}
 

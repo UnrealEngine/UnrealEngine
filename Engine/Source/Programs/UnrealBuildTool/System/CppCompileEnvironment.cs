@@ -923,6 +923,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <param name="other">Environment to copy settings from</param>
 		[SuppressMessage("Style", "IDE0028:Use collection initializers", Justification = "The HashSet copy constructor clones the source's buckets, where a spread rehashes every element")]
+		[SuppressMessage("Style", "IDE0306:Use collection expression for new", Justification = "The HashSet copy constructor clones the source's buckets, where a spread rehashes every element")]
 		public CppCompileEnvironment(CppCompileEnvironment other)
 		{
 			Platform = other.Platform;
