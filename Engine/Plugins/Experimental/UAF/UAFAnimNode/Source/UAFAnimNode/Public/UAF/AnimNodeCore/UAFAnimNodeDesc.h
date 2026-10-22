@@ -48,6 +48,9 @@ namespace UE::UAF
 		// This function must always give a valid node. It must never return null, even when the data is
 		// incomplete or incorrect. Instead, return MakeAnimNode<FUAFNullPoseNode>(Context), and write a log
 		// message or fail an ensure if the condition is an error.
+		//
+		// The node can keep a reference to this desc, so the caller must keep the desc alive while the node lives.
+		// A caller that cannot keep it can give it to MakeAnimNodeWithDesc, which keeps it with the node.
 		[[nodiscard]] UE_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const;
 
 		// Returns a pointer to the specified interface from this descriptor or from a descriptor it wraps,

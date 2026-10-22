@@ -76,8 +76,9 @@ namespace UE::UAF
 			// NotifyInstanceID of the span this modifier serves; ConsumeModifierDespawn keys prune on it.
 			int32 NotifySpanId = INDEX_NONE;
 
-			// The injected modifier, for chain removal when its span ends.
-			FUAFAnimNodePtr Modifier;
+			// The container that keeps the desc of the injected modifier alive. Its child is the modifier, which we
+			// remove from the chain when its span ends.
+			FUAFAnimNodePtr Container;
 		};
 
 		// Called during update for node spans that have ended, removes associated modifier node & does any parent-child swapping needed.

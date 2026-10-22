@@ -401,6 +401,8 @@ namespace UE::UAF
 	};
 
 	// Constructs a new anim node of the specified type with the provided arguments and returns a smart pointer to it
+	// A node can keep a reference to the desc that it receives, so that desc must outlive the node. For a desc that
+	// the caller does not keep, such as a local desc, use MakeAnimNodeWithDesc
 	template<class AnimNodeType, typename... ArgTypes>
 	FUAFAnimNodePtr MakeAnimNode(FUAFAnimGraphUpdateContext& UpdateContext, ArgTypes&&... Args);
 

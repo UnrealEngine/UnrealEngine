@@ -4,9 +4,11 @@
 
 #include "CoreMinimal.h"
 #include "Serialization/Archive.h"
+#include "StructUtils/InstancedStruct.h"
 #include "Templates/TypeHash.h"
 #include "UObject/Class.h"
 #include "UAF/AnimNodeCore/UAFAnimNode.h"
+#include "UAF/AnimNodeCore/UAFModifierAnimNode.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeTypeId.h"
 #include "UAF/AnimNodeCore/UAFNetArchive.h"
 
@@ -140,7 +142,37 @@ namespace UE::UAF
 	{
 		return MakeAnimNode< TUAFAnimNodeDescContainer<AnimNodeType> >(Context, Desc, Forward<ArgTypes>(Args)...);
 	}
-	
+
+	// A modifier that owns a desc, and the node made from that desc as its child. For a caller that receives a desc
+	// that it cannot keep and whose type it does not know, such as a notify injection site. The template above needs
+	// the node type at compile time.
+	//
+	// The container does nothing else. It has no AnimOp, and it forwards no call to its child. A caller that makes a
+	// container knows that the node is wrapped, and uses GetChild to reach it.
+	class FUAFAnimNodeDescContainer final : public FUAFModifierAnimNode
+	{
+	public:
+		UE_API FUAFAnimNodeDescContainer(FUAFAnimGraphUpdateContext& Context, FInstancedStruct&& InDesc);
+
+		// Keeps the objects that the desc references alive
+		UE_API static void AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector);
+
+#if UAF_TRACE_ENABLED
+		UE_API virtual FString GetDebugName() const override;
+#endif
+
+	private:
+		// The node made from the desc can keep a reference into it. Our base releases that node in BeginDestroy, so
+		// the update context destroys it before us
+		FInstancedStruct Desc;
+	};
+
+	// Make an Anim Node from a desc that the caller gives away. Returns a FUAFAnimNodeDescContainer that keeps the desc
+	// while the node lives. The node made from the desc is the child of the container.
+	[[nodiscard]] inline FUAFAnimNodePtr MakeAnimNodeWithDesc(FUAFAnimGraphUpdateContext& Context, FInstancedStruct&& Desc)
+	{
+		return MakeAnimNode<FUAFAnimNodeDescContainer>(Context, MoveTemp(Desc));
+	}
 }
 
 #undef UE_API

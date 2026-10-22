@@ -4,6 +4,7 @@
 
 #include "Module/AnimNextModuleInstance.h"
 #include "Module/UAFNotifyDispatcherComponent.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDescContainer.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNode.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
@@ -65,7 +66,7 @@ namespace UE::UAF
 		// The slots stay, our destructor still needs their span ids
 		for (FInjectedSlot& Slot : InjectedSlots)
 		{
-			Slot.Modifier = nullptr;
+			Slot.Container = nullptr;
 		}
 	}
 
@@ -77,8 +78,10 @@ namespace UE::UAF
 		{
 			if (Dispatcher->GetPendingModifierDespawns().RemoveSingle(InjectedSlots[SlotIndex].NotifySpanId) > 0)
 			{
-				FUAFModifierAnimNode* Modifier = CastChecked<FUAFModifierAnimNode>(InjectedSlots[SlotIndex].Modifier.GetReference());
-				FUAFAnimNode* ModifierParent = InjectedSlots[SlotIndex].Modifier->GetParent();
+				// The container takes the place of the modifier in the chain, and its child is the modifier
+				const FUAFAnimNodePtr& Container = InjectedSlots[SlotIndex].Container;
+				FUAFModifierAnimNode* Modifier = CastChecked<FUAFModifierAnimNode>(CastChecked<FUAFModifierAnimNode>(Container.GetReference())->GetChild().GetReference());
+				FUAFAnimNode* ModifierParent = Container->GetParent();
 
 				// We need to detach the child first to re-parent it.
 				// The modifier is destroyed below, so it needs no null pose to stand in for the child.
@@ -120,7 +123,10 @@ namespace UE::UAF
 			const bool bIsModifierDesc = Request.NodeDesc.IsValid() && Request.NodeDesc.GetScriptStruct()->IsChildOf(FUAFModifierAnimNodeDesc::StaticStruct());
 			if (ensureMsgf(bIsModifierDesc, TEXT("Notify injection site '%s' can only spawn modifier node descs."), *SiteTag.ToString()))
 			{
-				const FUAFAnimNodePtr NewNode = Request.NodeDesc.Get<FUAFAnimNodeDesc>().CreateInstance(Context);
+				// The node can keep a reference to its desc, and the request goes away below. The container keeps the desc
+				// while the node lives, and holds the node as its child
+				const FUAFAnimNodePtr Container = MakeAnimNodeWithDesc(Context, MoveTemp(Request.NodeDesc));
+				const FUAFAnimNodePtr& NewNode = CastChecked<FUAFModifierAnimNode>(Container.GetReference())->GetChild();
 				FUAFModifierAnimNode* NewModifier = NewNode ? Cast<FUAFModifierAnimNode>(NewNode.GetReference()) : nullptr;
 				if (ensureMsgf(NewModifier != nullptr, TEXT("Notify injection site '%s' spawned a node that is not a modifier."), *SiteTag.ToString()))
 				{
@@ -128,13 +134,13 @@ namespace UE::UAF
 					const FUAFAnimNodePtr ChainHead = GetChildAt(0);
 					SetChildAt(0, nullptr);
 
-					// Reparent our child to the newly spawned modifier
+					// Reparent our child to the newly spawned modifier, and put its container in the chain
 					NewModifier->SetChild(Context, ChainHead);
-					SetChildAt(0, NewNode);
+					SetChildAt(0, Container);
 
 					FInjectedSlot& Slot = InjectedSlots.AddDefaulted_GetRef();
 					Slot.NotifySpanId = Request.SpanIdentity.GetNotifyInstanceID();
-					Slot.Modifier = NewNode;
+					Slot.Container = Container;
 				}
 			}
 

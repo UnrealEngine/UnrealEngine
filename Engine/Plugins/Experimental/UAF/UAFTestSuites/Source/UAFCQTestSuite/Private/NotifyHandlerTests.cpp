@@ -4544,6 +4544,9 @@ TEST_CLASS(FUAFImmediateNotifyTests, "Animation.UAF.NotifyHandler.Immediate")
 				ASSERT_THAT(AreEqual(UE::UAF::FUAFTestNotifySpawnedModifierNode::AliveCount, 0));
 				ASSERT_THAT(IsTrue(UE::UAF::FUAFTestNotifySpawnedModifierNode::UpdateCount >= 2));
 				ASSERT_THAT(IsTrue(UE::UAF::FUAFTestPassthroughAnimOp::EvalCount >= 2));
+
+				// The site keeps the desc of the modifier alive until the modifier is destroyed
+				ASSERT_THAT(AreEqual(UE::UAF::FUAFTestNotifySpawnedModifierNode::DeadDescCount, 0));
 			});
 	}
 
