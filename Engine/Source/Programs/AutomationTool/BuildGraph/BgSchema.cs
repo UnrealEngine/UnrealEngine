@@ -355,7 +355,7 @@ namespace AutomationTool
 			{
 				newSchema.Items.Add(type);
 			}
-			foreach (XmlSchemaSimpleType type in userTypes)
+			foreach (XmlSchemaSimpleType type in userTypes.Cast<XmlSchemaSimpleType>())
 			{
 				newSchema.Items.Add(type);
 			}

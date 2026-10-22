@@ -189,6 +189,9 @@ dotnet_diagnostic.IDE0170.severity = warning
 # IDE0180: Use tuple to swap values
 dotnet_diagnostic.IDE0180.severity = warning
 
+# IDE0220: Add explicit cast in foreach loop
+dotnet_diagnostic.IDE0220.severity = warning
+
 # IDE0221: Add explicit cast
 dotnet_diagnostic.IDE0221.severity = warning
 

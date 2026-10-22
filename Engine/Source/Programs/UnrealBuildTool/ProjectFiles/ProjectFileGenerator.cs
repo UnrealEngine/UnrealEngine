@@ -1459,7 +1459,7 @@ namespace UnrealBuildTool
 					foreach (ProjectFile engineProject in engineProjects)
 					{
 						//ProjectTarget ProjectTarget = (ProjectTarget)EngineProject.ProjectTarget!;
-						foreach (ProjectTarget engineTarget in engineProject.ProjectTargets)
+						foreach (ProjectTarget engineTarget in engineProject.ProjectTargets.Cast<ProjectTarget>())
 						{
 							// Only bother with the editor target.  We want to make sure that definitions are setup to be as inclusive as possible
 							// for good quality IntelliSense.  For example, we want WITH_EDITORONLY_DATA=1, so using the editor targets works well.
@@ -1474,7 +1474,7 @@ namespace UnrealBuildTool
 					// Program targets
 					foreach (ProjectFile programProject in programProjects.Values)
 					{
-						foreach (ProjectTarget projectTarget in programProject.ProjectTargets)
+						foreach (ProjectTarget projectTarget in programProject.ProjectTargets.Cast<ProjectTarget>())
 						{
 							if (projectTarget.TargetFilePath != null)
 							{
@@ -1487,7 +1487,7 @@ namespace UnrealBuildTool
 					// Game/template targets
 					foreach (ProjectFile gameProject in gameProjects)
 					{
-						foreach (ProjectTarget projectTarget in gameProject.ProjectTargets)
+						foreach (ProjectTarget projectTarget in gameProject.ProjectTargets.Cast<ProjectTarget>())
 						{
 							// Only bother with the editor target.  We want to make sure that definitions are setup to be as inclusive as possible
 							// for good quality IntelliSense.  For example, we want WITH_EDITORONLY_DATA=1, so using the editor targets works well.
