@@ -12,6 +12,7 @@
 #include "FileHelpers.h"
 #include "HAL/IConsoleManager.h"
 #include "Light/MassEngineLightFragments.h"
+#include "LightEntityComponent.h"
 #include "Mass/EntityView.h"
 #include "Mesh/MassEngineMeshFragments.h"
 #include "MeshEntityComponent.h"
@@ -74,6 +75,26 @@ namespace SceneGraphMassEditorTests
 	static bool CarriesLight(const EEntityKind Kind)
 	{
 		return Kind != EEntityKind::StaticMesh && Kind != EEntityKind::AutoISMMesh;
+	}
+
+	/** Whether a Mass light carries the editor sprite. */
+	static bool CarriesSprite(const EEntityKind Kind)
+	{
+		switch (Kind)
+		{
+		case EEntityKind::LevelLight:
+		case EEntityKind::SphereLight:
+		case EEntityKind::MeshAndSphereLight:
+			return !UE::SceneGraphLights::UsesEditorLightIcon(ESceneGraphLightType::Sphere);
+		case EEntityKind::SpotLight:
+			return !UE::SceneGraphLights::UsesEditorLightIcon(ESceneGraphLightType::Spot);
+		case EEntityKind::RectLight:
+			return !UE::SceneGraphLights::UsesEditorLightIcon(ESceneGraphLightType::Rect);
+		case EEntityKind::CapsuleLight:
+			return !UE::SceneGraphLights::UsesEditorLightIcon(ESceneGraphLightType::Capsule);
+		default:
+			return false;
+		}
 	}
 
 	static bool CarriesMesh(const EEntityKind Kind)
@@ -197,9 +218,14 @@ namespace SceneGraphMassEditorTests
 			Test.AddError(TEXT("The light's create pass has not run after the editor moves"));
 			bCreated = false;
 		}
-		if (CarriesLight(Kind) && !View.HasTag<FMassEditorSpriteSceneProxyCreatedTag>())
+		if (CarriesSprite(Kind) && !View.HasTag<FMassEditorSpriteSceneProxyCreatedTag>())
 		{
 			Test.AddError(TEXT("The sprite's create pass has not run after the editor moves"));
+			bCreated = false;
+		}
+		if (!CarriesSprite(Kind) && View.HasTag<FMassEditorSpriteSceneProxyCreatedTag>())
+		{
+			Test.AddError(TEXT("A sprite was created for an entity that carries none"));
 			bCreated = false;
 		}
 		if ((Kind == EEntityKind::StaticMesh || Kind == EEntityKind::MeshAndSphereLight) && !View.HasTag<FMassSceneProxyCreatedTag>())

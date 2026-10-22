@@ -48,6 +48,9 @@ namespace UE::SceneGraphLights
 {
 	/** True when the editor draws its own light icon instead of LightComponent's sprite. */
 	UE_API bool UsesEditorLightIcon(const ULightComponentBase& LightComponent);
+
+	/** UsesEditorLightIcon applied to the light component class presenting LightType. */
+	UE_API bool UsesEditorLightIcon(ESceneGraphLightType LightType);
 }
 #endif // WITH_EDITOR
 
@@ -258,6 +261,7 @@ private:
 	 * Publish the editor-only fragments a Mass light needs to be picked in a viewport: the entity's typed element handle,
 	 * the sprite carrying the light class's icon and the sprite's own visualization state.
 	 * The icon is the light's only primitive, so it is also the only thing a viewport click can hit.
+	 * Only the typed element handle is published when UE::SceneGraphLights::UsesEditorLightIcon is true.
 	 * Routed through UE::SceneGraphMass::EditorPresentation, the same helper the Mass mesh path publishes through.
 	 */
 	void PublishEditorFragments();
@@ -265,6 +269,7 @@ private:
 	/**
 	 * Republish the sprite's visualization state and raise SignalName once the entity is in the scene.
 	 * The Mass path's answer to dirtying the proxy actor's render state.
+	 * A no-op when the editor draws the light icon, since no sprite was published.
 	 */
 	void PublishEditorVisualizationFragment(FName SignalName);
 #endif // WITH_EDITOR

@@ -13,6 +13,7 @@
 #include "Engine/World.h"
 #include "Entity.h"
 #include "HAL/IConsoleManager.h"
+#include "SceneGraphMassCVarNames.h"
 #include "VisualizerColumns.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ComponentVisualizerFactory)
@@ -118,7 +119,7 @@ void UEntityComponentVisualizerDataStorageFactory::RegisterQueries(UE::Editor::D
 	using namespace UE::InteractiveVisualizers::Entity;
 	using namespace ComponentVisualizerFactoryLocals;
 
-	const IConsoleVariable* const EnableITFVisualizerCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Editor.EnableITFVisualizer"));
+	const IConsoleVariable* const EnableITFVisualizerCVar = IConsoleManager::Get().FindConsoleVariable(UE::SceneGraphConfig::EnableITFVisualizerCVarName);
 	if (EnableITFVisualizerCVar == nullptr || !EnableITFVisualizerCVar->GetBool())
 	{
 		return;

@@ -73,7 +73,7 @@ namespace UE::SceneGraphLights
 		}
 
 		// Defined in UnrealEd, which this runtime module cannot link.
-		const IConsoleVariable* EnableITFVisualizerCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Editor.EnableITFVisualizer"));
+		const IConsoleVariable* EnableITFVisualizerCVar = IConsoleManager::Get().FindConsoleVariable(UE::SceneGraphConfig::EnableITFVisualizerCVarName);
 		return EnableITFVisualizerCVar != nullptr && EnableITFVisualizerCVar->GetBool();
 	}
 
@@ -103,6 +103,12 @@ namespace UE::SceneGraphLights
 		default:
 			return nullptr;
 		}
+	}
+
+	bool UsesEditorLightIcon(const ESceneGraphLightType LightType)
+	{
+		const ULightComponentBase* LightComponentDefaults = GetLightComponentClassDefaults(LightType);
+		return LightComponentDefaults != nullptr && UsesEditorLightIcon(*LightComponentDefaults);
 	}
 
 #endif // WITH_EDITOR
@@ -630,7 +636,14 @@ namespace verse
 		checkf(PublishedLightFragments, TEXT("The Mass initialization publish allocates the published fragments before calling this"));
 
 		// The handle the sprite's hit proxy carries, so clicking the icon selects this entity.
+		// Published even without the sprite, since a mesh on the same entity carries its hit proxy through it.
 		UE::SceneGraphMass::EditorPresentation::PublishTypedElement(GetEntityChecked());
+
+		// The editor draws its own light icon, so the Mass sprite would be a second one.
+		if (UE::SceneGraphLights::UsesEditorLightIcon(GetLightType()))
+		{
+			return;
+		}
 
 		// The icon itself: fixed per light class, so it is published once and never republished.
 		UTexture2D* Sprite = nullptr;
@@ -652,6 +665,12 @@ namespace verse
 	void light_component::PublishEditorVisualizationFragment(const FName SignalName)
 	{
 		checkf(PublishedLightFragments, TEXT("The callers check this: a setter arriving outside the published window has nothing to republish onto"));
+
+		// No sprite was published, so there is no visualization state to republish onto.
+		if (UE::SceneGraphLights::UsesEditorLightIcon(GetLightType()))
+		{
+			return;
+		}
 
 		UE::SceneGraphMass::EditorPresentation::RepublishVisualizationState(GetEntityChecked(), FInstancedStruct::Make(PublishedLightFragments->EditorVisualization)
 			, SignalName);

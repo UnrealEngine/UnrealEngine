@@ -8,8 +8,8 @@
 #include "Engine/World.h"
 #include "Entity.h"
 #include "EntityMassHelper.h"
-#include "HAL/IConsoleManager.h"
 #include "Light/MassEngineLightFragments.h"
+#include "LightEntityComponent.h"
 #include "Mass/EntityView.h"
 #include "Mesh/MassEngineMeshFragments.h"
 #include "Misc/App.h"
@@ -98,11 +98,10 @@ namespace SceneGraphMassSceneRecreateTests
 			RunProcessor(Fixture, CreateProcessor);
 		}
 
-		/** light_component skips the editor sprite when the interactive tool framework draws the light icon itself. */
+		/** Whether the light carries the editor sprite. */
 		static bool CarriesSprite()
 		{
-			const IConsoleVariable* const EnableITFVisualizerCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Editor.EnableITFVisualizer"));
-			return EnableITFVisualizerCVar == nullptr || !EnableITFVisualizerCVar->GetBool();
+			return !UE::SceneGraphLights::UsesEditorLightIcon(ESceneGraphLightType::Sphere);
 		}
 
 		/** Whether every kind's create pass has tagged its entity, which is all NullRHI lets the test observe. */
@@ -113,7 +112,7 @@ namespace SceneGraphMassSceneRecreateTests
 			return MeshView.IsValid() && LightView.IsValid()
 				&& MeshView.HasTag<FMassSceneProxyCreatedTag>()
 				&& LightView.HasTag<FMassLightSceneProxyCreatedTag>()
-				&& (!CarriesSprite() || LightView.HasTag<FMassEditorSpriteSceneProxyCreatedTag>());
+				&& CarriesSprite() == LightView.HasTag<FMassEditorSpriteSceneProxyCreatedTag>();
 		}
 
 		/** Whether both entities are live in Mass with no kind's created tag, the state a skipped create pass leaves them in. */

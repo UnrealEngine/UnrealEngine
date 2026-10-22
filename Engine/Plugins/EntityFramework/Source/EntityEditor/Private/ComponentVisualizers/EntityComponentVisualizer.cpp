@@ -14,6 +14,7 @@
 #include "RectLightEntityComponent.h"
 #include "DirectionalLightEntityComponent.h"
 #include "DecalEntityComponent.h"
+#include "SceneGraphMassCVarNames.h"
 #include "UnrealEdGlobals.h" // GUnrealEd
 
 namespace EntityComponentVisualizerLocals
@@ -46,7 +47,7 @@ void RegisterDefaultEntityBridgeVisualizers()
 	TSharedPtr<FComponentVisualizer> LightVisualizer = MakeShared<FLightEntityComponentVisualizer>();
 
 	// Do not register visualizer if EnableITFVisualizer are enabled to avoid double draw
-	const IConsoleVariable* const EnableITFVisualizerCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Editor.EnableITFVisualizer"));
+	const IConsoleVariable* const EnableITFVisualizerCVar = IConsoleManager::Get().FindConsoleVariable(UE::SceneGraphConfig::EnableITFVisualizerCVarName);
 	const bool bITFVisualizerEnabled = EnableITFVisualizerCVar != nullptr && EnableITFVisualizerCVar->GetBool();
 	if (!bITFVisualizerEnabled)
 	{
