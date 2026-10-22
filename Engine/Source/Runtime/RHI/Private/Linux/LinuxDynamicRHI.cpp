@@ -40,6 +40,15 @@ static TOptional<ERHIFeatureLevel::Type> GetForcedFeatureLevel()
 	return ForcedFeatureLevel;
 }
 
+static bool ShouldPreferFeatureLevelES31()
+{
+	// Same game user setting the Windows and Mac RHIs read. Keep in sync with FLinuxDeviceProfileSelectorModule, which picks the _ES31 device profile.
+	FString PreferredFeatureLevelName;
+	return !GIsEditor
+		&& GConfig->GetString(TEXT("D3DRHIPreference"), TEXT("PreferredFeatureLevel"), PreferredFeatureLevelName, GGameUserSettingsIni)
+		&& PreferredFeatureLevelName == TEXT("es31");
+}
+
 FDynamicRHI* PlatformCreateDynamicRHI()
 {
 	ERHIFeatureLevel::Type RequestedFeatureLevel = ERHIFeatureLevel::SM5;
@@ -97,6 +106,24 @@ FDynamicRHI* PlatformCreateDynamicRHI()
 				DynamicRHIModule = &FModuleManager::LoadModuleChecked<IDynamicRHIModule>(TEXT("VulkanRHI"));
 				if (DynamicRHIModule->IsSupported())
 				{
+					if (ShouldPreferFeatureLevelES31())
+					{
+						TArray<FString> ES31ShaderFormats = VulkanTargetedShaderFormats.FilterByPredicate([](const FString& ShaderFormatName)
+						{
+							return GetMaxSupportedFeatureLevel(ShaderFormatToLegacyShaderPlatform(FName(*ShaderFormatName))) == ERHIFeatureLevel::ES3_1;
+						});
+
+						if (ES31ShaderFormats.Num() && DynamicRHIModule->IsSupported(ERHIFeatureLevel::ES3_1))
+						{
+							UE_LOGF(LogRHI, Log, "Found D3DRHIPreference PreferredFeatureLevel: es31");
+							VulkanTargetedShaderFormats = MoveTemp(ES31ShaderFormats);
+						}
+						else
+						{
+							UE_LOGF(LogRHI, Log, "Ignoring D3DRHIPreference PreferredFeatureLevel es31, ES3.1 is not targeted or not supported");
+						}
+					}
+
 					// Sort and start at the end to prefer higher feature levels (SM6 over SM5, for example).
 					VulkanTargetedShaderFormats.Sort();
 					for (int32 ShaderFormatIndex = VulkanTargetedShaderFormats.Num() - 1; ShaderFormatIndex >= 0; --ShaderFormatIndex)
