@@ -9,6 +9,7 @@
 #include "Async/SharedMutex.h"
 #include "Async/UniqueLock.h"
 #include "Containers/SharedString.h"
+#include "DerivedDataCacheBatch.h"
 #include "DerivedDataCacheKeyFilter.h"
 #include "DerivedDataCacheMaintainer.h"
 #include "DerivedDataCacheMethod.h"
@@ -20,7 +21,6 @@
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
 #include "Logging/StructuredLog.h"
-#include "Misc/ReverseIterate.h"
 #include "Templates/Projection.h"
 
 #include <atomic>
@@ -155,27 +155,32 @@ FCache::~FCache()
 
 void FCache::Put(TConstArrayView<FCachePutRequest> Requests, IRequestOwner& Owner, FOnCachePutComplete&& OnComplete)
 {
-	CompleteWithStatus(Requests, OnComplete ? MoveTemp(OnComplete) : [](auto&&) {}, EStatus::Error);
+	TRACE_CPUPROFILER_EVENT_SCOPE(DDC_Put);
+	BeginBatch(*this, Requests, Owner, MoveTemp(OnComplete));
 }
 
 void FCache::Get(TConstArrayView<FCacheGetRequest> Requests, IRequestOwner& Owner, FOnCacheGetComplete&& OnComplete)
 {
-	CompleteWithStatus(Requests, OnComplete ? MoveTemp(OnComplete) : [](auto&&) {}, EStatus::Error);
+	TRACE_CPUPROFILER_EVENT_SCOPE(DDC_Get);
+	BeginBatch(*this, Requests, Owner, MoveTemp(OnComplete));
 }
 
 void FCache::PutValue(TConstArrayView<FCachePutValueRequest> Requests, IRequestOwner& Owner, FOnCachePutValueComplete&& OnComplete)
 {
-	CompleteWithStatus(Requests, OnComplete ? MoveTemp(OnComplete) : [](auto&&) {}, EStatus::Error);
+	TRACE_CPUPROFILER_EVENT_SCOPE(DDC_PutValue);
+	BeginBatch(*this, Requests, Owner, MoveTemp(OnComplete));
 }
 
 void FCache::GetValue(TConstArrayView<FCacheGetValueRequest> Requests, IRequestOwner& Owner, FOnCacheGetValueComplete&& OnComplete)
 {
-	CompleteWithStatus(Requests, OnComplete ? MoveTemp(OnComplete) : [](auto&&) {}, EStatus::Error);
+	TRACE_CPUPROFILER_EVENT_SCOPE(DDC_GetValue);
+	BeginBatch(*this, Requests, Owner, MoveTemp(OnComplete));
 }
 
 void FCache::GetChunks(TConstArrayView<FCacheGetChunkRequest> Requests, IRequestOwner& Owner, FOnCacheGetChunkComplete&& OnComplete)
 {
-	CompleteWithStatus(Requests, OnComplete ? MoveTemp(OnComplete) : [](auto&&) {}, EStatus::Error);
+	TRACE_CPUPROFILER_EVENT_SCOPE(DDC_GetChunks);
+	BeginBatch(*this, Requests, Owner, MoveTemp(OnComplete));
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
