@@ -225,8 +225,9 @@ UFootageCaptureData* IngestFromMetadata(
 	if (IngestCaptureDataParseResult.HasValue())
 	{
 		const bool bAutoSaveAssets = InOptions.bAutoSaveAssets;
+		const EIngestAssetCreationProgress AssetCreationProgress = InOptions.AssetCreationProgress;
 		CallOnGameThread(
-			[&FootageCaptureData, &IngestCaptureDataParseResult, &ConverterParams, bAutoSaveAssets, &OutErrorMessage]()
+			[&FootageCaptureData, &IngestCaptureDataParseResult, &ConverterParams, bAutoSaveAssets, AssetCreationProgress, &OutErrorMessage]()
 			{
 				check(IsInGameThread());
 
@@ -271,7 +272,7 @@ UFootageCaptureData* IngestFromMetadata(
 						}), EDelegateExecutionThread::InternalThread);
 
 				FIngestAssetCreator IngestAssetCreator;
-				TArray<FCaptureDataAssetInfo> CaptureDataAssetInfos = IngestAssetCreator.CreateAssets_GameThread(DataObjects, MoveTemp(Callback));
+				TArray<FCaptureDataAssetInfo> CaptureDataAssetInfos = IngestAssetCreator.CreateAssets_GameThread(DataObjects, MoveTemp(Callback), AssetCreationProgress);
 
 				if (CaptureDataAssetInfos.IsEmpty())
 				{

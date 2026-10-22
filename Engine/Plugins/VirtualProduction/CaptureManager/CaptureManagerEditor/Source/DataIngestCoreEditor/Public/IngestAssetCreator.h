@@ -20,6 +20,16 @@ class UAssetImportTask;
 namespace UE::CaptureManager
 {
 
+/** Whether asset creation shows its own modal slow-task progress dialog. */
+enum class EIngestAssetCreationProgress : uint8
+{
+	/** Show the slow-task dialog. For interactive callers that present nothing else during asset creation. */
+	Dialog,
+
+	/** Show nothing. For script and AI callers, and for callers that present progress themselves. */
+	None
+};
+
 /** Data used to create assets. */
 struct FCreateAssetsData
 {
@@ -125,7 +135,8 @@ public:
 
 	/** Creates assets from asset data. */
 	static UE_API TArray<FCaptureDataAssetInfo> CreateAssets_GameThread(const TArray<FCreateAssetsData>& InOutCreateAssetDataList,
-																 FPerTakeCallback InPerTakeCallback);
+																 FPerTakeCallback InPerTakeCallback,
+																 EIngestAssetCreationProgress InProgress = EIngestAssetCreationProgress::Dialog);
 
 	/** Gets an asset if it exists. */
 	static UE_API UObject* GetAssetIfExists(const FString& InTargetPackagePath, const FString& InAssetName);
@@ -153,6 +164,7 @@ public:
 private:
 	static UE_API void CreateTakeAssets_GameThread(const TArray<FCreateAssetsData>& InOutCreateAssetsData,
 											const FPerTakeCallback& InPerTakeCallback,
+											EIngestAssetCreationProgress InProgress,
 											TArray<FCaptureDataAssetInfo>& OutTakes);
 
 	static UE_API void VerifyIngestedData_GameThread(const TArray<FCreateAssetsData>& InCreateAssetsData,

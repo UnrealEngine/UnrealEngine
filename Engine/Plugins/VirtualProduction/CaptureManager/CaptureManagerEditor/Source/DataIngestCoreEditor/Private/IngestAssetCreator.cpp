@@ -30,7 +30,8 @@ DEFINE_LOG_CATEGORY_STATIC(LogIngestAssetCreator, Log, All);
 namespace UE::CaptureManager {
 
 TArray<FCaptureDataAssetInfo> FIngestAssetCreator::CreateAssets_GameThread(const TArray<FCreateAssetsData>& InOutCreateAssetDataList,
-																		   FPerTakeCallback InPerTakeCallback)
+																		   FPerTakeCallback InPerTakeCallback,
+																		   EIngestAssetCreationProgress InProgress)
 {
 	TArray<int32> TakesToRemove;
 
@@ -45,7 +46,7 @@ TArray<FCaptureDataAssetInfo> FIngestAssetCreator::CreateAssets_GameThread(const
 	}, EDelegateExecutionThread::InternalThread);
 
 	TArray<FCaptureDataAssetInfo> Takes;
-	CreateTakeAssets_GameThread(InOutCreateAssetDataList, PerTakesLambda, Takes);
+	CreateTakeAssets_GameThread(InOutCreateAssetDataList, PerTakesLambda, InProgress, Takes);
 	RemoveTakes(MoveTemp(TakesToRemove), Takes);
 
 	VerifyIngestedData_GameThread(InOutCreateAssetDataList, Takes, PerTakesLambda);
@@ -56,6 +57,7 @@ TArray<FCaptureDataAssetInfo> FIngestAssetCreator::CreateAssets_GameThread(const
 
 void FIngestAssetCreator::CreateTakeAssets_GameThread(const TArray<FCreateAssetsData>& InOutCreateAssetsData,
 													  const FPerTakeCallback& InPerTakeCallback,
+													  EIngestAssetCreationProgress InProgress,
 													  TArray<FCaptureDataAssetInfo>& OutTakes)
 {
 	struct FTakeAssetImportTaskInfo
@@ -68,7 +70,10 @@ void FIngestAssetCreator::CreateTakeAssets_GameThread(const TArray<FCreateAssets
 	};
 
 	FScopedSlowTask CreateAssetsProgress(InOutCreateAssetsData.Num(), LOCTEXT("CreateAssetsTask", "Creating assets for ingested takes"));
-	CreateAssetsProgress.MakeDialog();
+	if (InProgress == EIngestAssetCreationProgress::Dialog)
+	{
+		CreateAssetsProgress.MakeDialog();
+	}
 
 	// Strong ptrs to prevent the import tasks being garbage collected until the end of this function
 	TMap<TStrongObjectPtr<UAssetImportTask>, FTakeAssetImportTaskInfo> ImportTasksMap;

@@ -4,8 +4,15 @@
 
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "CaptureManagerDeviceSession.h"
+#include "CaptureManagerDeviceTypes.h"
+#include "CaptureManagerDeviceDiscoverAsyncResult.h"
+#include "CaptureManagerDeviceListTakesAsyncResult.h"
+#include "CaptureManagerDeviceDownloadAsyncResult.h"
+#include "ToolsetCore/ToolsetProvider.h"
 
 #include "CaptureManagerDeviceBlueprintLibrary.generated.h"
+
+#define UE_API CAPTUREMANAGERDEVICEBLUEPRINT_API
 
 DECLARE_DYNAMIC_DELEGATE_OneParam(FCaptureManagerDeviceConnected, UCaptureManagerDeviceSession*, Session);
 DECLARE_DYNAMIC_DELEGATE_ThreeParams(FCaptureManagerDeviceConnectFailed, FString, DeviceName, ECaptureManagerDeviceError, ErrorCode, FText, ErrorMessage);
@@ -16,12 +23,78 @@ DECLARE_DYNAMIC_DELEGATE_FourParams(FCaptureManagerDeviceDownloadFailed, UCaptur
 DECLARE_DYNAMIC_DELEGATE_ThreeParams(FCaptureManagerDeviceDownloadProgress, UCaptureManagerDeviceSession*, Session, FString, TakeName, float, Progress);
 DECLARE_DYNAMIC_DELEGATE(FCaptureManagerDeviceDisconnected);
 
-UCLASS()
-class UCaptureManagerDeviceBlueprintLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI)
+class UCaptureManagerDeviceBlueprintLibrary : public UBlueprintFunctionLibrary, public IToolsetProvider
 {
 	GENERATED_BODY()
 
 public:
+
+	// ---------------------------------------------------------------------------
+	// AI / Python callable operations
+	// ---------------------------------------------------------------------------
+
+	/**
+	 * Finds capture devices (e.g. Live Link Face) on the local network. Sends a discovery request and listens
+	 * for replies. Pass a returned IpAddress and Port as the Endpoint of ListDeviceTakes or DownloadDeviceTakes.
+	 * A device that is off, on another network, or behind a firewall does not reply, so an empty Devices list is
+	 * not an error. If an expected device is missing, ask the user for its IP address and call ListDeviceTakes.
+	 * Read-only.
+	 *
+	 * @param ListenTimeoutSeconds  Seconds to listen for replies. Default: 3. Clamped to 1..10.
+	 * @param MaxResults            Maximum devices to return; 0 = no limit. Default: 0. Negative counts as 0.
+	 * @return Devices that replied, each listed once. Error: [ConnectionFailed] = listening could not start; ask the
+	 *   user for the device's IP address instead. [Canceled] = canceled, do not retry unless asked.
+	 */
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"), Category = "CaptureManager|Device")
+	static UE_API UCaptureManagerDeviceDiscoverAsyncResult* DiscoverDevices(UPARAM(meta = (ClampMin = "1", ClampMax = "10")) int32 ListenTimeoutSeconds = 3, int32 MaxResults = 0);
+
+	/**
+	 * Lists the takes stored on one capture device. Connects, reads the take list, and disconnects; pass each
+	 * TakeName to DownloadDeviceTakes. Takes are sorted by TakeName (case-sensitive). Separate calls are not an
+	 * isolated snapshot if device contents change. Read-only.
+	 *
+	 * @param Endpoint    Device address from DiscoverDevices or the user.
+	 * @param MaxResults  Maximum takes to return; 0 = no limit. Default: 10. Negative counts as 0.
+	 * @param Offset      Number of takes to skip. Default: 0. Negative counts as 0.
+	 * @return The takes. Check bTruncated; if true, more takes remain, call again with Offset = Offset + Takes.Num().
+	 *   Error: [InvalidArgument] = fix IpAddress or Port; [ConnectionFailed] or [ConnectionTimeout] = check the
+	 *   device is on, on the same network, and its capture app is open, then retry; [Disconnected] = the device
+	 *   dropped the connection, retry; [Canceled] = canceled, do not retry unless asked.
+	 */
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"), Category = "CaptureManager|Device")
+	static UE_API UCaptureManagerDeviceListTakesAsyncResult* ListDeviceTakes(
+		const FCaptureManagerDeviceEndpoint& Endpoint,
+		UPARAM(meta = (ClampMin = "0")) int32 MaxResults = 10,
+		UPARAM(meta = (ClampMin = "0")) int32 Offset = 0);
+
+	/**
+	 * Copies takes from a capture device (e.g. Live Link Face) into a local folder, one after another.
+	 * Use TakeName values from ListDeviceTakes; pass each LocalTakeDirectory to StartLiveLinkFaceIngest.
+	 *
+	 * Existing folders are never touched: if <DownloadRootDirectory>/<TakeName> already exists,
+	 * the take is SkippedExisting and the network download is skipped. To re-download, ask the user
+	 * to delete or rename that folder first.
+	 * Safe to retry with the same request: completed takes come back SkippedExisting.
+	 *
+	 * A failure in one take does not stop the others. A lost connection or cancellation stops the batch;
+	 * takes not finished are Aborted. The editor shows a progress notification the user can cancel.
+	 *
+	 * @param Request  See FCaptureManagerBatchDownloadRequest.
+	 * @return Error when the request was rejected or the device was not reached: [InvalidArgument] = invalid Endpoint,
+	 *   empty TakeNames, empty or relative DownloadRootDirectory, or ConnectionTimeoutSeconds not positive, fix the
+	 *   field named in the message; [ConnectionFailed], [ConnectionTimeout] or [Disconnected] = the device could not be
+	 *   reached, check it is on and reachable, then retry the same request; [Canceled] = canceled before the device was
+	 *   reached, do not retry unless the user asks. An Error carries no per-take results, even for takes whose folders
+	 *   already existed; retrying the same request reports those as SkippedExisting. Otherwise TakeResults has one entry per requested name, in
+	 *   order. Status: Succeeded = downloaded now; SkippedExisting = folder already existed, contents not checked;
+	 *   Failed = this take failed (InvalidArgument: unsafe/duplicate name or session/device rejected the arguments; TakeNotFound: re-run
+	 *   ListDeviceTakes; DownloadFailed: retry once, then report); Aborted = not finished because the batch stopped.
+	 *   ErrorCode: PartialFailure = one or more takes, possibly all, failed or were aborted, see each take; Disconnected = the device dropped the
+	 *   connection, retry the same request; Canceled = user or device canceled, do not retry unless the user asks.
+	 */
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "CaptureManager|Device")
+	static UE_API UCaptureManagerDeviceDownloadAsyncResult* DownloadDeviceTakes(const FCaptureManagerBatchDownloadRequest& Request);
 
 	/**
 	 * Connect to a device (e.g. LiveLink Face on iPhone/iPad) by IP address.
@@ -42,7 +115,7 @@ public:
 		meta = (DisplayName = "Connect to Device",
 			Keywords = "iphone ipad livelink",
 			Port = "14785", TimeoutSeconds = "30"))
-	static void ConnectToDevice(
+	static UE_API void ConnectToDevice(
 		FString DeviceName,
 		FString IpAddress,
 		int32 Port,
@@ -61,7 +134,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "CaptureManager|Device",
 		meta = (DisplayName = "Get Device Takes",
 			Keywords = "iphone ipad livelink fetch"))
-	static void GetDeviceTakes(
+	static UE_API void GetDeviceTakes(
 		UCaptureManagerDeviceSession* Session,
 		FCaptureManagerDeviceGetTakesResult OnSuccess,
 		FCaptureManagerDeviceGetTakesFailed OnFailure
@@ -80,7 +153,7 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "CaptureManager|Device",
 		meta = (DisplayName = "Download Device Take", Keywords = "iphone ipad livelink"))
-	static void DownloadDeviceTake(
+	static UE_API void DownloadDeviceTake(
 		UCaptureManagerDeviceSession* Session,
 		FString TakeName,
 		FString DownloadRootDirectory,
@@ -96,11 +169,13 @@ public:
 	 * @param Session       Session handle from ConnectToDevice.
 	 * @param TakeName      Name of the take whose download to cancel.
 	 * @param ErrorMessage  Populated on failure with a description of why cancellation failed.
-	 * @return              True if a download for this take was found and cancellation was initiated. False if no active download exists for this take.
+	 * @return              True if a download for this take was found and cancellation was initiated, including a download
+	 *                      that has not started transferring yet: it is canceled as soon as it starts. Repeating the
+	 *                      request returns true and has no further effect. False if no active download exists for this take.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "CaptureManager|Device",
 		meta = (DisplayName = "Cancel Device Download", Keywords = "abort stop"))
-	static bool CancelDeviceDownload(
+	static UE_API bool CancelDeviceDownload(
 		UCaptureManagerDeviceSession* Session,
 		FString TakeName,
 		FText& ErrorMessage);
@@ -114,7 +189,7 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "CaptureManager|Device",
 		meta = (DisplayName = "Disconnect Device", Keywords = "close"))
-	static void DisconnectDevice(
+	static UE_API void DisconnectDevice(
 		UCaptureManagerDeviceSession* Session,
 		FCaptureManagerDeviceDisconnected OnComplete
 	);
@@ -127,7 +202,7 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "CaptureManager|Device|Blocking",
 		meta = (DisplayName = "Disconnect Device", Keywords = "close"))
-	static void DisconnectDeviceSync(UCaptureManagerDeviceSession* Session);
+	static UE_API void DisconnectDeviceSync(UCaptureManagerDeviceSession* Session);
 
 	/**
 	 * Connect to a device and block until connected or timed out.
@@ -147,7 +222,7 @@ public:
 			Keywords = "iphone ipad livelink",
 			Port = "14785",
 			TimeoutSeconds = "30"))
-	static UCaptureManagerDeviceSession* ConnectToDeviceSync(
+	static UE_API UCaptureManagerDeviceSession* ConnectToDeviceSync(
 		const FString& DeviceName,
 		const FString& IpAddress,
 		int32 Port,
@@ -168,7 +243,7 @@ public:
 		meta = (DisplayName = "Get Device Takes",
 			ReturnDisplayName = "Takes",
 			Keywords = "iphone ipad livelink fetch"))
-	static TArray<FCaptureManagerDeviceTakeInfo> GetDeviceTakesSync(
+	static UE_API TArray<FCaptureManagerDeviceTakeInfo> GetDeviceTakesSync(
 		UCaptureManagerDeviceSession* Session,
 		ECaptureManagerDeviceError& ErrorCode,
 		FText& ErrorMessage
@@ -189,7 +264,7 @@ public:
 		meta = (DisplayName = "Download Device Take",
 			ReturnDisplayName = "TakeDirectoryPath",
 			Keywords = "iphone ipad livelink"))
-	static FString DownloadDeviceTakeSync(
+	static UE_API FString DownloadDeviceTakeSync(
 		UCaptureManagerDeviceSession* Session,
 		const FString& TakeName,
 		const FString& DownloadRootDirectory,
@@ -197,3 +272,5 @@ public:
 		FText& ErrorMessage
 	);
 };
+
+#undef UE_API

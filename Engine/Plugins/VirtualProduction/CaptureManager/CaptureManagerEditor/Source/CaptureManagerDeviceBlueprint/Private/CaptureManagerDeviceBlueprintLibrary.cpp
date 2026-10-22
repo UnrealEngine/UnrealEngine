@@ -2,8 +2,27 @@
 
 #include "CaptureManagerDeviceBlueprintLibrary.h"
 
-#include "Tasks/Task.h"
+#include "Discovery/DiscoveryMessenger.h"
+
+#include "Async/TaskGraphInterfaces.h"
 #include "Containers/Ticker.h"
+#include "HAL/CriticalSection.h"
+#include "HAL/FileManager.h"
+#include "HAL/PlatformFileManager.h"
+#include "HAL/PlatformProcess.h"
+#include "HAL/PlatformTime.h"
+#include "Interfaces/IPv4/IPv4Address.h"
+#include "Misc/Guid.h"
+#include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
+#include "Misc/ScopeLock.h"
+#include "Tasks/Task.h"
+#include "Templates/ValueOrError.h"
+#include "UObject/StrongObjectPtr.h"
+
+#include <atomic>
+
+DEFINE_LOG_CATEGORY_STATIC(LogCaptureManagerDeviceBPLibrary, Log, All)
 
 #define LOCTEXT_NAMESPACE "CaptureManagerDeviceBlueprintLibrary"
 
@@ -276,6 +295,971 @@ FString UCaptureManagerDeviceBlueprintLibrary::DownloadDeviceTakeSync(
 	}
 
 	return TakeDirectory;
+}
+
+// ---------------------------------------------------------------------------
+// AI / Python callable operations and worker helpers
+// ---------------------------------------------------------------------------
+
+namespace UE::CaptureManager::Private::DeviceOperations
+{
+
+constexpr int32 MinListenSeconds = 1;
+constexpr int32 MaxListenSeconds = 10;
+constexpr int32 ListTakesConnectTimeoutSeconds = 30;
+
+/** Granularity at which a sleeping worker notices a cancellation request. */
+constexpr float CancelPollSeconds = 0.1f;
+
+FString ToolErrorName(ECaptureManagerDeviceToolError InError)
+{
+	return StaticEnum<ECaptureManagerDeviceToolError>()->GetNameStringByValue(static_cast<int64>(InError));
+}
+
+/** "[<ErrorCode name>] Message", the Error of a failed device call. */
+FString FormatToolError(ECaptureManagerDeviceToolError InError, const FString& InMessage)
+{
+	return UE::CaptureManager::FormatAsyncError(*ToolErrorName(InError), InMessage);
+}
+
+FString ValidateEndpoint(const FCaptureManagerDeviceEndpoint& InEndpoint)
+{
+	if (InEndpoint.IpAddress.IsEmpty())
+	{
+		return TEXT("Endpoint.IpAddress is empty. Pass an IPv4 address from DiscoverDevices or ask the user for the device's address.");
+	}
+
+	FIPv4Address Parsed;
+	if (!FIPv4Address::Parse(InEndpoint.IpAddress, Parsed))
+	{
+		return FString::Printf(TEXT("Endpoint.IpAddress '%s' is not an IPv4 address such as 192.168.1.40. Pass the address from DiscoverDevices."), *InEndpoint.IpAddress);
+	}
+
+	if (InEndpoint.Port <= 0 || InEndpoint.Port > 65535)
+	{
+		return FString::Printf(TEXT("Endpoint.Port %d is outside 1..65535. Pass the Port from DiscoverDevices, or omit it to use 14785."), InEndpoint.Port);
+	}
+
+	return FString();
+}
+
+ECaptureManagerDeviceToolError MapConnectError(ECaptureManagerDeviceError InError)
+{
+	switch (InError)
+	{
+		case ECaptureManagerDeviceError::InvalidArgument:
+			return ECaptureManagerDeviceToolError::InvalidArgument;
+		case ECaptureManagerDeviceError::ConnectionTimeout:
+			return ECaptureManagerDeviceToolError::ConnectionTimeout;
+		case ECaptureManagerDeviceError::Disconnected:
+			return ECaptureManagerDeviceToolError::Disconnected;
+		case ECaptureManagerDeviceError::NoError:
+		case ECaptureManagerDeviceError::Unknown:
+		case ECaptureManagerDeviceError::Canceled:
+		case ECaptureManagerDeviceError::ProtocolError:
+		case ECaptureManagerDeviceError::TakeNotFound:
+		case ECaptureManagerDeviceError::DownloadFailed:
+		default:
+			return ECaptureManagerDeviceToolError::ConnectionFailed;
+	}
+}
+
+FString DeviceErrorName(ECaptureManagerDeviceError InError)
+{
+	return StaticEnum<ECaptureManagerDeviceError>()->GetNameStringByValue(static_cast<int64>(InError));
+}
+
+FString MakeConnectErrorMessage(const FCaptureManagerDeviceEndpoint& InEndpoint, ECaptureManagerDeviceToolError InMapped, ECaptureManagerDeviceError InRaw, const FText& InRawMessage)
+{
+	const FString Where = FString::Printf(TEXT("%s:%d"), *InEndpoint.IpAddress, InEndpoint.Port);
+
+	switch (InMapped)
+	{
+		case ECaptureManagerDeviceToolError::InvalidArgument:
+			return FString::Printf(TEXT("The device rejected endpoint %s: %s. Fix Endpoint.IpAddress or Endpoint.Port."), *Where, *InRawMessage.ToString());
+		case ECaptureManagerDeviceToolError::ConnectionTimeout:
+			return FString::Printf(TEXT("Timed out connecting to %s. Check the device is on, on the same network, and its capture app is open, then retry."), *Where);
+		default:
+			return FString::Printf(TEXT("Could not connect to %s (%s: %s). Check the device is on, on the same network, and its capture app is open, then retry."),
+				*Where, *DeviceErrorName(InRaw), *InRawMessage.ToString());
+	}
+}
+
+/**
+ * Sleeps for InSeconds while moving InProgress from InFromFraction towards InToFraction. Returns false as soon as
+ * cancellation is requested.
+ */
+bool SleepUnlessCanceled(const UCaptureCancellableAsyncResult& InResult, float InSeconds, float InFromFraction, float InToFraction)
+{
+	const double Start = FPlatformTime::Seconds();
+	for (;;)
+	{
+		if (InResult.ShouldCancel())
+		{
+			return false;
+		}
+
+		const double Elapsed = FPlatformTime::Seconds() - Start;
+		if (Elapsed >= InSeconds)
+		{
+			InResult.GetProgressState()->Set(InToFraction);
+			return true;
+		}
+
+		InResult.GetProgressState()->Set(FMath::Lerp(InFromFraction, InToFraction, static_cast<float>(Elapsed / InSeconds)));
+		FPlatformProcess::Sleep(FMath::Min(CancelPollSeconds, static_cast<float>(InSeconds - Elapsed)));
+	}
+}
+
+FString ValidateTakeName(const FString& InTakeName, const FString& InRoot)
+{
+	if (InTakeName.IsEmpty() || InTakeName == TEXT(".") || InTakeName == TEXT(".."))
+	{
+		return FString::Printf(TEXT("Take name '%s' is not a usable folder name. Use a TakeName from ListDeviceTakes."), *InTakeName);
+	}
+
+	for (const TCHAR Char : InTakeName)
+	{
+		if (Char == TEXT('/') || Char == TEXT('\\') || Char == TEXT(':') || Char == TCHAR(0))
+		{
+			return FString::Printf(TEXT("Take name '%s' contains a path separator, ':' or NUL and cannot be written safely. Use a TakeName from ListDeviceTakes; if the device reports it this way, tell the user."), *InTakeName);
+		}
+	}
+
+	FString Destination = FPaths::Combine(InRoot, InTakeName);
+	FPaths::CollapseRelativeDirectories(Destination);
+	if (!FPaths::IsUnderDirectory(Destination, InRoot) || FPaths::IsSamePath(Destination, InRoot))
+	{
+		return FString::Printf(TEXT("Take name '%s' resolves outside DownloadRootDirectory. Use a TakeName from ListDeviceTakes."), *InTakeName);
+	}
+
+	return FString();
+}
+
+void MarkRemainingAborted(TArray<FCaptureManagerTakeDownloadResult>& InOutResults, const TArray<int32>& InPending, int32 InFirstPending, ECaptureManagerDeviceToolError InCode)
+{
+	for (int32 PendingIndex = InFirstPending; PendingIndex < InPending.Num(); ++PendingIndex)
+	{
+		FCaptureManagerTakeDownloadResult& Take = InOutResults[InPending[PendingIndex]];
+		Take.Status = ECaptureManagerTakeDownloadStatus::Aborted;
+		Take.ErrorCode = InCode;
+		Take.ErrorMessage.Reset();
+	}
+}
+
+void Finalize(FCaptureManagerBatchDownloadTakesResult& InOutBatch)
+{
+	for (const FCaptureManagerTakeDownloadResult& Take : InOutBatch.TakeResults)
+	{
+		switch (Take.Status)
+		{
+			case ECaptureManagerTakeDownloadStatus::Succeeded:
+				++InOutBatch.SucceededCount;
+				break;
+			case ECaptureManagerTakeDownloadStatus::SkippedExisting:
+				++InOutBatch.SkippedExistingCount;
+				break;
+			case ECaptureManagerTakeDownloadStatus::Failed:
+				++InOutBatch.FailedCount;
+				break;
+			case ECaptureManagerTakeDownloadStatus::Aborted:
+				++InOutBatch.AbortedCount;
+				break;
+		}
+	}
+
+	if (InOutBatch.ErrorCode == ECaptureManagerDeviceToolError::NoError && (InOutBatch.FailedCount > 0 || InOutBatch.AbortedCount > 0))
+	{
+		InOutBatch.ErrorCode = ECaptureManagerDeviceToolError::PartialFailure;
+		InOutBatch.ErrorMessage = FString::Printf(TEXT("%d of %d takes failed. See each take's ErrorCode and ErrorMessage."),
+			InOutBatch.FailedCount + InOutBatch.AbortedCount, InOutBatch.TakeResults.Num());
+	}
+}
+
+struct FDiscoveryCollector
+{
+	FCriticalSection Mutex;
+	TArray<FCaptureManagerDiscoveredDevice> Devices;
+	bool bClosed = false;
+};
+
+struct FDownloadJob
+{
+	FCaptureManagerBatchDownloadRequest Request;
+	FString Root;
+	FCaptureManagerBatchDownloadTakesResult Batch;
+	TArray<int32> Pending;
+	TStrongObjectPtr<UCaptureManagerDeviceSession> Session;
+
+	/** Rooted by Start() until the completion continuation calls Finish(). */
+	UCaptureManagerDeviceDownloadAsyncResult* Result = nullptr;
+
+	/** Null for commandlets and unattended runs. */
+	TSharedPtr<FCaptureProgressNotifier> Toast;
+	FText ToastTitle;
+
+	/** Set by the worker when the device could not be reached; the call then settles with an Error. */
+	bool bConnectFailed = false;
+
+	/** Guards the handoff between bCancelRequested and DownloadingTakeName. */
+	FCriticalSection CancelMutex;
+	FString DownloadingTakeName;
+	std::atomic<bool> bCancelRequested = false;
+
+	//~ Game thread only.
+	bool bCancelReported = false;
+	FString CanceledTakeName;
+	FTSTicker::FDelegateHandle TickerHandle;
+};
+
+void SetDownloadingTakeName(FDownloadJob& Job, const FString& InTakeName)
+{
+	FScopeLock Lock(&Job.CancelMutex);
+	Job.DownloadingTakeName = InTakeName;
+}
+
+/**
+ * Publishes InTakeName as the active take unless cancellation was already requested. Paired with
+ * RequestDownloadCancel under CancelMutex, so either the worker sees the request or the game thread sees the take.
+ */
+bool TryBeginTakeDownload(FDownloadJob& Job, const FString& InTakeName)
+{
+	FScopeLock Lock(&Job.CancelMutex);
+	if (Job.bCancelRequested)
+	{
+		return false;
+	}
+	Job.DownloadingTakeName = InTakeName;
+	return true;
+}
+
+/**
+ * Game thread. Shows the request on the toast once and cancels the active take on the session. A take whose
+ * download is not registered with the session yet is retried on the next call. Once registered, the session
+ * latches the request until its export has started, so a take is handed to CancelDownload at most once.
+ */
+void ServiceDownloadCancel(FDownloadJob& Job)
+{
+	check(IsInGameThread());
+
+	if (!Job.bCancelRequested)
+	{
+		return;
+	}
+
+	if (!Job.bCancelReported)
+	{
+		Job.bCancelReported = true;
+		if (Job.Toast)
+		{
+			Job.Toast->SetTitle(FText::Format(LOCTEXT("DownloadCanceling", "Canceling: {0}"), Job.ToastTitle));
+		}
+	}
+
+	if (!Job.Session)
+	{
+		return;
+	}
+
+	FString TakeName;
+	{
+		FScopeLock Lock(&Job.CancelMutex);
+		TakeName = Job.DownloadingTakeName;
+	}
+
+	if (TakeName.IsEmpty() || TakeName == Job.CanceledTakeName)
+	{
+		return;
+	}
+
+	FText CancelMessage;
+	if (Job.Session->CancelDownload(TakeName, CancelMessage))
+	{
+		Job.CanceledTakeName = TakeName;
+	}
+	else
+	{
+		UE_LOGF(LogCaptureManagerDeviceBPLibrary, Verbose, "Cancel of take '%ls' not applied yet: %ls", *TakeName, *CancelMessage.ToString());
+	}
+}
+
+/** Game thread. Latches the request from Cancel(), the toast or the tool's cancellation token. */
+void RequestDownloadCancel(FDownloadJob& Job)
+{
+	check(IsInGameThread());
+
+	{
+		FScopeLock Lock(&Job.CancelMutex);
+		Job.bCancelRequested = true;
+	}
+
+	ServiceDownloadCancel(Job);
+}
+
+void RunDownloadOnWorker(FDownloadJob& Job)
+{
+	FCaptureManagerBatchDownloadTakesResult& Batch = Job.Batch;
+	TArray<FCaptureManagerTakeDownloadResult>& Takes = Batch.TakeResults;
+	IFileManager& FileManager = IFileManager::Get();
+
+	TArray<int32> ToDownload;
+	for (const int32 TakeIndex : Job.Pending)
+	{
+		const FString Destination = FPaths::Combine(Job.Root, Takes[TakeIndex].TakeName);
+		if (FileManager.DirectoryExists(*Destination))
+		{
+			Takes[TakeIndex].Status = ECaptureManagerTakeDownloadStatus::SkippedExisting;
+			Takes[TakeIndex].LocalTakeDirectory = Destination;
+		}
+		else
+		{
+			ToDownload.Add(TakeIndex);
+		}
+	}
+
+	if (ToDownload.IsEmpty())
+	{
+		return;
+	}
+
+	if (!FileManager.MakeDirectory(*Job.Root, true))
+	{
+		const FString Message = FString::Printf(TEXT("Could not create DownloadRootDirectory '%s'. Check the path is writable, or ask the user for another folder."), *Job.Root);
+		for (const int32 TakeIndex : ToDownload)
+		{
+			Takes[TakeIndex].Status = ECaptureManagerTakeDownloadStatus::Failed;
+			Takes[TakeIndex].ErrorCode = ECaptureManagerDeviceToolError::DownloadFailed;
+			Takes[TakeIndex].ErrorMessage = Message;
+		}
+		return;
+	}
+
+	UCaptureManagerDeviceSession* Session = Job.Session.Get();
+
+	ECaptureManagerDeviceError ConnectError = ECaptureManagerDeviceError::NoError;
+	FText ConnectMessage;
+	const bool bConnected = Session->Connect(Job.Request.Endpoint.IpAddress, Job.Request.Endpoint.Port, Job.Request.ConnectionTimeoutSeconds, ConnectError, ConnectMessage);
+
+	ON_SCOPE_EXIT
+	{
+		Session->Disconnect();
+	};
+
+	if (!bConnected)
+	{
+		Job.bConnectFailed = true;
+
+		// Connect cannot be interrupted, so a cancel requested while it ran is reported here rather than as a
+		// connection failure the caller would be told to retry.
+		if (Job.bCancelRequested || Job.Result->ShouldCancel())
+		{
+			Batch.ErrorCode = ECaptureManagerDeviceToolError::Canceled;
+			Batch.ErrorMessage = TEXT("The download was canceled before the device was reached. Do not retry unless the user asks.");
+		}
+		else
+		{
+			Batch.ErrorCode = MapConnectError(ConnectError);
+			Batch.ErrorMessage = MakeConnectErrorMessage(Job.Request.Endpoint, Batch.ErrorCode, ConnectError, ConnectMessage);
+		}
+		MarkRemainingAborted(Takes, ToDownload, 0, Batch.ErrorCode);
+		return;
+	}
+
+	const FString StagingRoot = FPaths::Combine(Job.Root, FString::Printf(TEXT(".cmdownload-%s"), *FGuid::NewGuid().ToString(EGuidFormats::Digits)));
+	ON_SCOPE_EXIT
+	{
+		if (FileManager.DirectoryExists(*StagingRoot) && !FileManager.DeleteDirectory(*StagingRoot, false, true))
+		{
+			UE_LOGF(LogCaptureManagerDeviceBPLibrary, Warning, "Could not delete download staging folder '%ls'", *StagingRoot);
+		}
+	};
+
+	if (!FileManager.MakeDirectory(*StagingRoot, true))
+	{
+		const FString Message = FString::Printf(TEXT("Could not create a staging folder under '%s'. Check the folder is writable, then retry."), *Job.Root);
+		for (const int32 TakeIndex : ToDownload)
+		{
+			Takes[TakeIndex].Status = ECaptureManagerTakeDownloadStatus::Failed;
+			Takes[TakeIndex].ErrorCode = ECaptureManagerDeviceToolError::DownloadFailed;
+			Takes[TakeIndex].ErrorMessage = Message;
+		}
+		return;
+	}
+
+	// Progress callbacks queued by the session may run after this function returns; they only touch shared state.
+	TSharedPtr<FCaptureProgressNotifier> Toast = Job.Toast;
+	TSharedRef<FCaptureAsyncProgress> Progress = Job.Result->GetProgressState();
+	TSharedRef<std::atomic<int32>> ActiveTake = MakeShared<std::atomic<int32>>(INDEX_NONE);
+
+	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+	const int32 NumToDownload = ToDownload.Num();
+
+	for (int32 Ordinal = 0; Ordinal < NumToDownload; ++Ordinal)
+	{
+		FCaptureManagerTakeDownloadResult& Take = Takes[ToDownload[Ordinal]];
+		const FString Destination = FPaths::Combine(Job.Root, Take.TakeName);
+
+		if (Job.bCancelRequested)
+		{
+			Batch.ErrorCode = ECaptureManagerDeviceToolError::Canceled;
+			Batch.ErrorMessage = TEXT("The download was canceled. Do not retry unless the user asks.");
+			MarkRemainingAborted(Takes, ToDownload, Ordinal, Batch.ErrorCode);
+			break;
+		}
+
+		if (!Session->IsConnected())
+		{
+			Batch.ErrorCode = ECaptureManagerDeviceToolError::Disconnected;
+			Batch.ErrorMessage = TEXT("The device disconnected. Check the device is on and reachable, then retry the same request.");
+			MarkRemainingAborted(Takes, ToDownload, Ordinal, Batch.ErrorCode);
+			break;
+		}
+
+		if (FileManager.DirectoryExists(*Destination))
+		{
+			Take.Status = ECaptureManagerTakeDownloadStatus::SkippedExisting;
+			Take.LocalTakeDirectory = Destination;
+			continue;
+		}
+
+		ActiveTake->store(Ordinal);
+		Progress->Set(static_cast<float>(Ordinal) / NumToDownload);
+		if (Toast)
+		{
+			// The new take's starting progress first, so the title change does not redraw the previous take's value.
+			// The percentage total is set here rather than up front, so the toast reads "Connecting..." until then.
+			Toast->SetTotal(100.f);
+			Toast->UpdateProgress(0.f);
+			Toast->SetTitle(NumToDownload > 1
+				? FText::Format(LOCTEXT("TakeTitleOfN", "Downloading {0} ({1}/{2})"), FText::FromString(Take.TakeName), FText::AsNumber(Ordinal + 1), FText::AsNumber(NumToDownload))
+				: FText::Format(LOCTEXT("TakeTitle", "Downloading {0}"), FText::FromString(Take.TakeName)));
+		}
+
+		UCaptureManagerDeviceSession::FOnDownloadProgress OnProgress =
+			[Toast, Progress, ActiveTake, Ordinal, NumToDownload](float InProgress)
+			{
+				if (ActiveTake->load() != Ordinal)
+				{
+					return;
+				}
+
+				Progress->Raise((Ordinal + FMath::Clamp(InProgress, 0.f, 1.f)) / NumToDownload);
+				if (Toast)
+				{
+					Toast->UpdateProgress(InProgress * 100.f);
+				}
+			};
+
+		FString StagedTakeDirectory;
+		ECaptureManagerDeviceError DownloadError = ECaptureManagerDeviceError::NoError;
+		FText DownloadMessage;
+		if (!TryBeginTakeDownload(Job, Take.TakeName))
+		{
+			Batch.ErrorCode = ECaptureManagerDeviceToolError::Canceled;
+			Batch.ErrorMessage = TEXT("The download was canceled. Do not retry unless the user asks.");
+			MarkRemainingAborted(Takes, ToDownload, Ordinal, Batch.ErrorCode);
+			break;
+		}
+		const bool bDownloaded = Session->DownloadTake(Take.TakeName, StagingRoot, StagedTakeDirectory, DownloadError, DownloadMessage, MoveTemp(OnProgress));
+		SetDownloadingTakeName(Job, FString());
+
+		if (!bDownloaded)
+		{
+			const bool bLostConnection = DownloadError == ECaptureManagerDeviceError::Disconnected || !Session->IsConnected();
+			if (bLostConnection)
+			{
+				Batch.ErrorCode = ECaptureManagerDeviceToolError::Disconnected;
+				Batch.ErrorMessage = TEXT("The device disconnected. Check the device is on and reachable, then retry the same request.");
+				MarkRemainingAborted(Takes, ToDownload, Ordinal, Batch.ErrorCode);
+				break;
+			}
+
+			if (DownloadError == ECaptureManagerDeviceError::Canceled)
+			{
+				Batch.ErrorCode = ECaptureManagerDeviceToolError::Canceled;
+				Batch.ErrorMessage = Job.bCancelRequested
+					? FString::Printf(TEXT("The download of '%s' was canceled. Do not retry unless the user asks."), *Take.TakeName)
+					: FString::Printf(TEXT("The device canceled the download of '%s' (%s). Do not retry unless the user asks."), *Take.TakeName, *DownloadMessage.ToString());
+				MarkRemainingAborted(Takes, ToDownload, Ordinal, Batch.ErrorCode);
+				break;
+			}
+
+			Take.Status = ECaptureManagerTakeDownloadStatus::Failed;
+			switch (DownloadError)
+			{
+				case ECaptureManagerDeviceError::TakeNotFound:
+					Take.ErrorCode = ECaptureManagerDeviceToolError::TakeNotFound;
+					Take.ErrorMessage = FString::Printf(TEXT("Take '%s' is not on the device (%s). Re-run ListDeviceTakes and use a listed TakeName."), *Take.TakeName, *DownloadMessage.ToString());
+					break;
+				case ECaptureManagerDeviceError::InvalidArgument:
+					Take.ErrorCode = ECaptureManagerDeviceToolError::InvalidArgument;
+					Take.ErrorMessage = FString::Printf(TEXT("Take '%s' could not be downloaded as named (%s). Check the name is unique in this request and is not being downloaded by another call."), *Take.TakeName, *DownloadMessage.ToString());
+					break;
+				case ECaptureManagerDeviceError::DownloadFailed:
+				case ECaptureManagerDeviceError::ProtocolError:
+				case ECaptureManagerDeviceError::ConnectionTimeout:
+				case ECaptureManagerDeviceError::Unknown:
+				case ECaptureManagerDeviceError::NoError:
+				default:
+					Take.ErrorCode = ECaptureManagerDeviceToolError::DownloadFailed;
+					Take.ErrorMessage = FString::Printf(TEXT("Download of take '%s' failed (%s: %s). Retry once; if it fails again, report it to the user."),
+						*Take.TakeName, *DeviceErrorName(DownloadError), *DownloadMessage.ToString());
+					break;
+			}
+			continue;
+		}
+
+		if (PlatformFile.MoveFile(*Destination, *StagedTakeDirectory))
+		{
+			Take.Status = ECaptureManagerTakeDownloadStatus::Succeeded;
+			Take.LocalTakeDirectory = Destination;
+			continue;
+		}
+
+		FileManager.DeleteDirectory(*StagedTakeDirectory, false, true);
+
+		Take.Status = ECaptureManagerTakeDownloadStatus::Failed;
+		Take.ErrorCode = ECaptureManagerDeviceToolError::DownloadFailed;
+		Take.ErrorMessage = FString::Printf(TEXT("Take '%s' downloaded but could not be moved to '%s'. Check the folder is writable and not open in another program, then retry."), *Take.TakeName, *Destination);
+	}
+
+	ActiveTake->store(INDEX_NONE);
+}
+
+TValueOrError<FCaptureManagerDiscoverDevicesResult, FString> RunDiscoveryOnWorker(const UCaptureCancellableAsyncResult& InResult, int32 ListenTimeoutSeconds, int32 MaxResults)
+{
+	const int32 ListenSeconds = FMath::Clamp(ListenTimeoutSeconds, MinListenSeconds, MaxListenSeconds);
+	const int32 Limit = FMath::Max(MaxResults, 0);
+
+	TSharedRef<FDiscoveryCollector> Collector = MakeShared<FDiscoveryCollector>();
+	TUniquePtr<FDiscoveryMessenger> Messenger = MakeUnique<FDiscoveryMessenger>();
+
+	Messenger->SetResponseHandler(FDiscoveryMessenger::FOnResponseArrived::CreateLambda(
+		[Collector](FString InServerIp, FDiscoveryResponse InResponse)
+		{
+			FScopeLock Lock(&Collector->Mutex);
+			if (Collector->bClosed)
+			{
+				return;
+			}
+
+			const int32 Port = static_cast<int32>(InResponse.GetControlPort());
+			const bool bKnown = Collector->Devices.ContainsByPredicate(
+				[&InServerIp, Port](const FCaptureManagerDiscoveredDevice& InDevice)
+				{
+					return InDevice.IpAddress == InServerIp && InDevice.Port == Port;
+				});
+
+			if (!bKnown)
+			{
+				FCaptureManagerDiscoveredDevice& Device = Collector->Devices.AddDefaulted_GetRef();
+				Device.DeviceName = InResponse.GetServerName();
+				Device.IpAddress = MoveTemp(InServerIp);
+				Device.Port = Port;
+			}
+		}));
+
+	TProtocolResult<void> StartResult = Messenger->Start();
+	if (StartResult.HasError())
+	{
+		return MakeError(FormatToolError(ECaptureManagerDeviceToolError::ConnectionFailed, FString::Printf(
+			TEXT("Could not start listening for devices (%s). Check a network adapter is connected and UDP port 27838 is not blocked, then retry, or ask the user for the device's IP address."),
+			*StartResult.GetError().GetMessage())));
+	}
+
+	ON_SCOPE_EXIT
+	{
+		Messenger->Stop();
+		FScopeLock Lock(&Collector->Mutex);
+		Collector->bClosed = true;
+	};
+
+	TProtocolResult<void> SendResult = Messenger->SendRequest();
+	if (SendResult.HasError())
+	{
+		UE_LOGF(LogCaptureManagerDeviceBPLibrary, Warning, "Discovery request failed: %ls", *SendResult.GetError().GetMessage());
+	}
+
+	// A second request halfway through catches devices that missed the first one.
+	const float HalfListen = ListenSeconds * 0.5f;
+	bool bListened = SleepUnlessCanceled(InResult, HalfListen, 0.0f, 0.5f);
+	if (bListened)
+	{
+		SendResult = Messenger->SendRequest();
+		if (SendResult.HasError())
+		{
+			UE_LOGF(LogCaptureManagerDeviceBPLibrary, Warning, "Discovery request failed: %ls", *SendResult.GetError().GetMessage());
+		}
+
+		bListened = SleepUnlessCanceled(InResult, ListenSeconds - HalfListen, 0.5f, 1.0f);
+	}
+
+	if (!bListened)
+	{
+		return MakeError(FormatToolError(ECaptureManagerDeviceToolError::Canceled,
+			TEXT("Device discovery was canceled before it finished. Do not retry unless asked.")));
+	}
+
+	TArray<FCaptureManagerDiscoveredDevice> Devices;
+	{
+		FScopeLock Lock(&Collector->Mutex);
+		Collector->bClosed = true;
+		Devices = MoveTemp(Collector->Devices);
+	}
+
+	FCaptureManagerDiscoverDevicesResult Result;
+	Result.TotalFound = Devices.Num();
+	if (Limit > 0 && Devices.Num() > Limit)
+	{
+		Devices.SetNum(Limit);
+	}
+	Result.Devices = MoveTemp(Devices);
+	Result.bTruncated = Result.TotalFound > Result.Devices.Num();
+
+	return MakeValue(MoveTemp(Result));
+}
+
+TValueOrError<FCaptureManagerListDeviceTakesResult, FString> RunListTakesOnWorker(
+	const UCaptureCancellableAsyncResult& InResult,
+	UCaptureManagerDeviceSession* Session,
+	const FCaptureManagerDeviceEndpoint& Endpoint,
+	int32 MaxResults,
+	int32 Offset)
+{
+	const int32 SafeOffset = FMath::Max(Offset, 0);
+	const int32 Limit = FMath::Max(MaxResults, 0);
+	const FString CanceledMessage = FormatToolError(ECaptureManagerDeviceToolError::Canceled,
+		TEXT("Listing the device's takes was canceled before it finished. Do not retry unless asked."));
+
+	InResult.GetProgressState()->Set(0.0f);
+
+	ECaptureManagerDeviceError ConnectError = ECaptureManagerDeviceError::NoError;
+	FText ConnectMessage;
+	if (!Session->Connect(Endpoint.IpAddress, Endpoint.Port, ListTakesConnectTimeoutSeconds, ConnectError, ConnectMessage))
+	{
+		if (InResult.ShouldCancel())
+		{
+			return MakeError(CanceledMessage);
+		}
+
+		const ECaptureManagerDeviceToolError Mapped = MapConnectError(ConnectError);
+		return MakeError(FormatToolError(Mapped, MakeConnectErrorMessage(Endpoint, Mapped, ConnectError, ConnectMessage)));
+	}
+
+	ON_SCOPE_EXIT
+	{
+		Session->Disconnect();
+	};
+
+	if (InResult.ShouldCancel())
+	{
+		return MakeError(CanceledMessage);
+	}
+
+	InResult.GetProgressState()->Set(0.5f);
+
+	TArray<FCaptureManagerDeviceTakeInfo> DeviceTakes;
+	ECaptureManagerDeviceError FetchError = ECaptureManagerDeviceError::NoError;
+	FText FetchMessage;
+	if (!Session->FetchTakes(DeviceTakes, FetchError, FetchMessage))
+	{
+		if (FetchError == ECaptureManagerDeviceError::Disconnected)
+		{
+			return MakeError(FormatToolError(ECaptureManagerDeviceToolError::Disconnected,
+				TEXT("The device disconnected while listing takes. Check the device is on and reachable, then retry.")));
+		}
+
+		return MakeError(FormatToolError(ECaptureManagerDeviceToolError::ConnectionFailed, FString::Printf(
+			TEXT("The device did not return its take list (%s: %s). Retry; if it fails again, ask the user to restart the capture app."),
+			*DeviceErrorName(FetchError), *FetchMessage.ToString())));
+	}
+
+	FCaptureManagerListDeviceTakesResult Result;
+	Result.TotalTakesOnDevice = DeviceTakes.Num();
+
+	DeviceTakes.Sort([](const FCaptureManagerDeviceTakeInfo& A, const FCaptureManagerDeviceTakeInfo& B)
+	{
+		return A.TakeName.Compare(B.TakeName, ESearchCase::CaseSensitive) < 0;
+	});
+
+	const int32 StartIndex = FMath::Min(SafeOffset, Result.TotalTakesOnDevice);
+	const int32 Available = Result.TotalTakesOnDevice - StartIndex;
+	const int32 NumToReturn = Limit > 0 ? FMath::Min(Limit, Available) : Available;
+
+	Result.Takes.Reserve(NumToReturn);
+
+	for (int32 Index = 0; Index < NumToReturn; ++Index)
+	{
+		const FCaptureManagerDeviceTakeInfo& Info = DeviceTakes[StartIndex + Index];
+		FCaptureManagerDeviceTakeMetadata& Take = Result.Takes.AddDefaulted_GetRef();
+		Take.TakeName = Info.TakeName;
+		Take.Slate = Info.Slate;
+		Take.TakeNumber = Info.TakeNumber;
+		Take.RecordedTimestamp = Info.DateTime.GetTicks() != 0 ? Info.DateTime.ToIso8601() : FString();
+		Take.TotalSizeBytes = Info.TotalSizeBytes;
+	}
+
+	Result.bTruncated = NumToReturn < Available;
+	InResult.GetProgressState()->Set(1.0f);
+	return MakeValue(MoveTemp(Result));
+}
+
+} // namespace UE::CaptureManager::Private::DeviceOperations
+
+UCaptureManagerDeviceDiscoverAsyncResult* UCaptureManagerDeviceBlueprintLibrary::DiscoverDevices(int32 ListenTimeoutSeconds, int32 MaxResults)
+{
+	using namespace UE::CaptureManager::Private::DeviceOperations;
+
+	check(IsInGameThread());
+
+	UCaptureManagerDeviceDiscoverAsyncResult* Result = NewObject<UCaptureManagerDeviceDiscoverAsyncResult>();
+	Result->Start();
+
+	using FOutcome = TValueOrError<FCaptureManagerDiscoverDevicesResult, FString>;
+	TSharedRef<TOptional<FOutcome>> Outcome = MakeShared<TOptional<FOutcome>>();
+
+	UE::Tasks::FTask Task = UE::Tasks::Launch(UE_SOURCE_LOCATION, [Result, Outcome, ListenTimeoutSeconds, MaxResults]()
+	{
+		Outcome->Emplace(RunDiscoveryOnWorker(*Result, ListenTimeoutSeconds, MaxResults));
+	}, UE::Tasks::ETaskPriority::BackgroundNormal);
+
+	UE::Tasks::Launch(UE_SOURCE_LOCATION, [Result, Outcome]()
+	{
+		FOutcome& Settled = Outcome->GetValue();
+		if (Settled.HasError())
+		{
+			Result->SetError(Settled.GetError());
+		}
+		else
+		{
+			Result->SetValue(Settled.StealValue());
+		}
+		Result->Finish();
+	}, Task, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
+
+	return Result;
+}
+
+UCaptureManagerDeviceListTakesAsyncResult* UCaptureManagerDeviceBlueprintLibrary::ListDeviceTakes(const FCaptureManagerDeviceEndpoint& Endpoint, int32 MaxResults, int32 Offset)
+{
+	using namespace UE::CaptureManager::Private::DeviceOperations;
+
+	check(IsInGameThread());
+
+	UCaptureManagerDeviceListTakesAsyncResult* Result = NewObject<UCaptureManagerDeviceListTakesAsyncResult>();
+
+	const FString EndpointError = ValidateEndpoint(Endpoint);
+	if (!EndpointError.IsEmpty())
+	{
+		Result->SetError(FormatToolError(ECaptureManagerDeviceToolError::InvalidArgument, EndpointError));
+		return Result;
+	}
+
+	using FOutcome = TValueOrError<FCaptureManagerListDeviceTakesResult, FString>;
+
+	struct FListJob
+	{
+		TStrongObjectPtr<UCaptureManagerDeviceSession> Session;
+		TOptional<FOutcome> Outcome;
+	};
+
+	TSharedRef<FListJob> Job = MakeShared<FListJob>();
+	Job->Session.Reset(NewObject<UCaptureManagerDeviceSession>());
+	Result->Start();
+
+	UE::Tasks::FTask Task = UE::Tasks::Launch(UE_SOURCE_LOCATION, [Result, Job, Endpoint, MaxResults, Offset]()
+	{
+		Job->Outcome.Emplace(RunListTakesOnWorker(*Result, Job->Session.Get(), Endpoint, MaxResults, Offset));
+	}, UE::Tasks::ETaskPriority::BackgroundNormal);
+
+	UE::Tasks::Launch(UE_SOURCE_LOCATION, [Result, Job]()
+	{
+		FOutcome& Settled = Job->Outcome.GetValue();
+		if (Settled.HasError())
+		{
+			Result->SetError(Settled.GetError());
+		}
+		else
+		{
+			Result->SetValue(Settled.StealValue());
+		}
+		Job->Session.Reset();
+		Result->Finish();
+	}, Task, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
+
+	return Result;
+}
+
+UCaptureManagerDeviceDownloadAsyncResult* UCaptureManagerDeviceBlueprintLibrary::DownloadDeviceTakes(const FCaptureManagerBatchDownloadRequest& Request)
+{
+	using namespace UE::CaptureManager::Private::DeviceOperations;
+
+	check(IsInGameThread());
+
+	UCaptureManagerDeviceDownloadAsyncResult* Result = NewObject<UCaptureManagerDeviceDownloadAsyncResult>();
+
+	// Cheap checks first; a rejection settles the result before it is returned, without a toast.
+	FString RequestError = ValidateEndpoint(Request.Endpoint);
+	if (RequestError.IsEmpty())
+	{
+		if (Request.TakeNames.IsEmpty())
+		{
+			RequestError = TEXT("TakeNames is empty. Pass the TakeNames to download from ListDeviceTakes.");
+		}
+		else if (Request.DownloadRootDirectory.IsEmpty())
+		{
+			RequestError = TEXT("DownloadRootDirectory is empty. Pass an absolute folder path on the local filesystem.");
+		}
+		else if (FPaths::IsRelative(Request.DownloadRootDirectory))
+		{
+			RequestError = FString::Printf(TEXT("DownloadRootDirectory '%s' is not absolute. Pass a full path such as D:/Footage."), *Request.DownloadRootDirectory);
+		}
+		else if (Request.ConnectionTimeoutSeconds <= 0)
+		{
+			RequestError = FString::Printf(TEXT("ConnectionTimeoutSeconds %d must be positive. Pass seconds to wait, or omit it to use 30."), Request.ConnectionTimeoutSeconds);
+		}
+	}
+
+	if (!RequestError.IsEmpty())
+	{
+		Result->SetError(FormatToolError(ECaptureManagerDeviceToolError::InvalidArgument, RequestError));
+		return Result;
+	}
+
+	TSharedRef<FDownloadJob> Job = MakeShared<FDownloadJob>();
+	Job->Request = Request;
+	Job->Root = Request.DownloadRootDirectory;
+	FPaths::NormalizeDirectoryName(Job->Root);
+
+	FCaptureManagerBatchDownloadTakesResult& Batch = Job->Batch;
+	Batch.TakeResults.Reserve(Request.TakeNames.Num());
+
+	TSet<FString> SeenLower;
+	for (int32 Index = 0; Index < Request.TakeNames.Num(); ++Index)
+	{
+		const FString& TakeName = Request.TakeNames[Index];
+		FCaptureManagerTakeDownloadResult& Take = Batch.TakeResults.AddDefaulted_GetRef();
+		Take.TakeName = TakeName;
+
+		const FString NameError = ValidateTakeName(TakeName, Job->Root);
+		if (!NameError.IsEmpty())
+		{
+			Take.Status = ECaptureManagerTakeDownloadStatus::Failed;
+			Take.ErrorCode = ECaptureManagerDeviceToolError::InvalidArgument;
+			Take.ErrorMessage = NameError;
+			continue;
+		}
+
+		bool bAlreadySeen = false;
+		SeenLower.Add(TakeName.ToLower(), &bAlreadySeen);
+		if (bAlreadySeen)
+		{
+			Take.Status = ECaptureManagerTakeDownloadStatus::Failed;
+			Take.ErrorCode = ECaptureManagerDeviceToolError::InvalidArgument;
+			Take.ErrorMessage = FString::Printf(TEXT("Take name '%s' repeats an earlier name in TakeNames (names differing only by case are duplicates). The earlier entry is downloaded; remove the repeat."), *TakeName);
+			continue;
+		}
+
+		Job->Pending.Add(Index);
+	}
+
+	Job->Session.Reset(NewObject<UCaptureManagerDeviceSession>());
+	Job->Result = Result;
+	Result->Start();
+
+	Job->ToastTitle = FText::Format(LOCTEXT("DownloadTitle", "Downloading takes from {0}"), FText::FromString(Request.Endpoint.IpAddress));
+	FCaptureProgressNotifier::FFormatConfig FormatConfig;
+	FormatConfig.StartingSubText = LOCTEXT("DownloadStarting", "Connecting...");
+	FormatConfig.ProgressRatioFormat = LOCTEXT("DownloadProgress", "Progress {0}%");
+	FormatConfig.ProgressFormat = LOCTEXT("DownloadProgressNoTotal", "Progress {0}%");
+	Job->Toast = Result->OpenProgressToast(Job->ToastTitle, FormatConfig);
+
+	// Forwards Cancel(), the toast's Cancel and the tool's cancellation token to the session, and retries canceling a
+	// take that was not yet registered with the session. Holds the job weakly; the completion continuation removes it.
+	Job->TickerHandle = FTSTicker::GetCoreTicker().AddTicker(
+		FTickerDelegate::CreateLambda([WeakJob = TWeakPtr<FDownloadJob>(Job)](float)
+		{
+			TSharedPtr<FDownloadJob> PinnedJob = WeakJob.Pin();
+			if (!PinnedJob)
+			{
+				return false;
+			}
+
+			if (!PinnedJob->bCancelRequested && PinnedJob->Result->ShouldCancel())
+			{
+				RequestDownloadCancel(*PinnedJob);
+			}
+			else
+			{
+				ServiceDownloadCancel(*PinnedJob);
+			}
+
+			return true;
+		})
+	);
+
+	UE::Tasks::FTask Task = UE::Tasks::Launch(UE_SOURCE_LOCATION, [Job]()
+	{
+		RunDownloadOnWorker(*Job);
+		Finalize(Job->Batch);
+	}, UE::Tasks::ETaskPriority::BackgroundNormal);
+
+	UE::Tasks::Launch(UE_SOURCE_LOCATION, [Job]()
+	{
+		if (Job->TickerHandle.IsValid())
+		{
+			FTSTicker::GetCoreTicker().RemoveTicker(Job->TickerHandle);
+			Job->TickerHandle.Reset();
+		}
+
+		const FCaptureManagerBatchDownloadTakesResult& Outcome = Job->Batch;
+		UCaptureManagerDeviceDownloadAsyncResult* Result = Job->Result;
+
+		if (Job->Toast)
+		{
+			if (Outcome.ErrorCode == ECaptureManagerDeviceToolError::Canceled)
+			{
+				Job->Toast->FinishFailure(FText::Format(LOCTEXT("DownloadCanceledFmt", "{0}: canceled"), Job->ToastTitle));
+			}
+			else if (Job->bConnectFailed)
+			{
+				Job->Toast->FinishFailure(FText::Format(LOCTEXT("DownloadFailedFmt", "{0} failed: {1}"), Job->ToastTitle, FText::FromString(Outcome.ErrorMessage)));
+			}
+			else
+			{
+				const FText Summary = FText::Format(
+					LOCTEXT("DownloadSummary", "{0} downloaded, {1} already present, {2} failed, {3} aborted"),
+					FText::AsNumber(Outcome.SucceededCount), FText::AsNumber(Outcome.SkippedExistingCount),
+					FText::AsNumber(Outcome.FailedCount), FText::AsNumber(Outcome.AbortedCount));
+
+				if (Outcome.ErrorCode == ECaptureManagerDeviceToolError::NoError)
+				{
+					Job->Toast->FinishSuccess(Summary);
+				}
+				else
+				{
+					Job->Toast->FinishFailure(Summary);
+				}
+			}
+		}
+
+		if (Job->bConnectFailed)
+		{
+			Result->SetError(FormatToolError(Outcome.ErrorCode, Outcome.ErrorMessage));
+		}
+		else
+		{
+			Result->GetProgressState()->Set(1.0f);
+			Result->SetValue(MoveTemp(Job->Batch));
+		}
+
+		Job->Session.Reset();
+		Job->Toast.Reset();
+		Job->Result = nullptr;
+		Result->Finish();
+	}, Task, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
+
+	return Result;
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -5,6 +5,7 @@
 #include "Async/StopToken.h"
 #include "CaptureManagerIngestBlueprintLibrary.h"
 #include "Containers/UnrealString.h"
+#include "IngestAssetCreator.h"
 #include "Internationalization/Text.h"
 #include "Misc/Optional.h"
 
@@ -27,6 +28,9 @@ struct FIngestPipelineOptions
 	FString CustomAudioCommandArguments;     // empty = use built-in default
 	FString CustomVideoCommandArguments;     // empty = use built-in default
 	bool bAutoSaveAssets = true;
+
+	/** Set by the entry point, not from settings: script and AI entry points must not open a modal dialog (they show a non-modal progress toast instead). */
+	EIngestAssetCreationProgress AssetCreationProgress = EIngestAssetCreationProgress::Dialog;
 };
 
 /**

@@ -20,7 +20,8 @@ enum class ECaptureManagerDeviceToolError : uint8
 	Canceled,
 	PartialFailure
 };
-//~ UENUM per-value docs do not ship; per-label meaning lives in the DownloadDeviceTakes @return text.
+//~ UENUM per-value docs do not ship; per-label meaning lives in the DownloadDeviceTakes @return text. The same names label
+//~ the Error of a failed device call, e.g. "[ConnectionTimeout] ...".
 
 /** Outcome of one requested take. */
 UENUM(BlueprintType)
@@ -134,7 +135,7 @@ struct FCaptureManagerTakeDownloadResult
 	UPROPERTY(BlueprintReadOnly, Category = "CaptureManager|Device")
 	ECaptureManagerDeviceToolError ErrorCode = ECaptureManagerDeviceToolError::NoError;
 
-	/** Local take folder for Succeeded and SkippedExisting; empty otherwise. Pass to IngestLiveLinkFace. */
+	/** Local take folder for Succeeded and SkippedExisting; empty otherwise. Pass to StartLiveLinkFaceIngest. */
 	UPROPERTY(BlueprintReadOnly, Category = "CaptureManager|Device")
 	FString LocalTakeDirectory;
 
@@ -160,13 +161,6 @@ struct FCaptureManagerDiscoverDevicesResult
 	/** True when TotalFound exceeds the number of returned Devices. */
 	UPROPERTY(BlueprintReadOnly, Category = "CaptureManager|Device")
 	bool bTruncated = false;
-
-	/** Not NoError only if listening could not start. */
-	UPROPERTY(BlueprintReadOnly, Category = "CaptureManager|Device")
-	ECaptureManagerDeviceToolError ErrorCode = ECaptureManagerDeviceToolError::NoError;
-
-	UPROPERTY(BlueprintReadOnly, Category = "CaptureManager|Device")
-	FString ErrorMessage;
 };
 
 /** Output only. */
@@ -186,22 +180,15 @@ struct FCaptureManagerListDeviceTakesResult
 	/** True when more takes remain on the device after this page. Call again with Offset = Offset + Takes.Num() to continue. */
 	UPROPERTY(BlueprintReadOnly, Category = "CaptureManager|Device")
 	bool bTruncated = false;
-
-	/** InvalidArgument, ConnectionFailed, ConnectionTimeout, Disconnected. */
-	UPROPERTY(BlueprintReadOnly, Category = "CaptureManager|Device")
-	ECaptureManagerDeviceToolError ErrorCode = ECaptureManagerDeviceToolError::NoError;
-
-	UPROPERTY(BlueprintReadOnly, Category = "CaptureManager|Device")
-	FString ErrorMessage;
 };
 
-/** Output only. Returned for every outcome, including a request rejected before connecting, Canceled and Disconnected. */
+/** Output only. Returned once the request was accepted, including Canceled, Disconnected and partial failure. */
 USTRUCT(BlueprintType)
 struct FCaptureManagerBatchDownloadTakesResult
 {
 	GENERATED_BODY()
 
-	/** One per requested name, same order. Empty when ErrorCode is InvalidArgument. */
+	/** One per requested name, same order. */
 	UPROPERTY(BlueprintReadOnly, Category = "CaptureManager|Device")
 	TArray<FCaptureManagerTakeDownloadResult> TakeResults;
 
@@ -217,7 +204,7 @@ struct FCaptureManagerBatchDownloadTakesResult
 	UPROPERTY(BlueprintReadOnly, Category = "CaptureManager|Device")
 	int32 AbortedCount = 0;
 
-	/** NoError, PartialFailure, InvalidArgument, Canceled, Disconnected, ConnectionFailed, ConnectionTimeout. */
+	/** NoError, PartialFailure, Canceled or Disconnected. */
 	UPROPERTY(BlueprintReadOnly, Category = "CaptureManager|Device")
 	ECaptureManagerDeviceToolError ErrorCode = ECaptureManagerDeviceToolError::NoError;
 

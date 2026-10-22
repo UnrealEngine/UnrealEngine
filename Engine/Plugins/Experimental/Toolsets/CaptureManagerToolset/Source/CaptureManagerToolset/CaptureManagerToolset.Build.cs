@@ -16,8 +16,8 @@ public class CaptureManagerToolset : ModuleRules
 			"Engine",
 			"AsyncFunctionResult",
 			"ToolsetRegistry",
-			"CaptureManagerIngestBlueprint", // async IngestXxx / IngestCalibrationSync / FindTakeDirectories + ingest delegates
-			"CaptureDataCore",               // UFootageCaptureData reflection (FCaptureManagerIngestResult member)
+			"CaptureManagerIngestBlueprint", // FindTakeDirectories / FCaptureManagerTakeDirectoryInfo
+			"CaptureDataCore",               // UFootageCaptureData for InspectFootageCapture / ReadFootageCaptureFrame
 			"CaptureDataUtils",
 			"CaptureDataConverter",          // ECaptureManagerPixelFormat / ECaptureManagerRotation (FCaptureManagerConversionParams members)
 			"CaptureMetadataExtraction",
@@ -27,11 +27,7 @@ public class CaptureManagerToolset : ModuleRules
 			"ImageCore",
 			"ImageWrapper",
 			"CaptureManagerEditorSettings",
-			"CaptureManagerDeviceBlueprint", // UCaptureManagerDeviceSession (Internal/) for ListDeviceTakes / DownloadDeviceTakes
-			"CaptureUtils",
-			"CaptureProtocolStack",          // FDiscoveryMessenger for DiscoverDevices (re-exports CaptureUtils -> Networking/Sockets)
-			"MetaHumanToolsetCore",          // FMetaHumanToolsetNotifier download progress toast
-			"Networking"                     // FIPv4Address::Parse validation of Endpoint.IpAddress
+			"CaptureUtils"
 		});
 	}
 }

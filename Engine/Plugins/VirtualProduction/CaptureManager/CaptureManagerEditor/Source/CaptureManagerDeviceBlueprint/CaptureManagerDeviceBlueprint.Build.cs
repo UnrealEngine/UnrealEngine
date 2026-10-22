@@ -14,6 +14,9 @@ public class CaptureManagerDeviceBlueprint : ModuleRules
 			"Core",
 			"CoreUObject",
 			"Engine",
+			"AsyncFunctionResult",
+			"CaptureUtilsEditor", // UCaptureCancellableAsyncResult base class and FCaptureProgressNotifier toast
+			"ToolsetCore",
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[]
@@ -21,6 +24,7 @@ public class CaptureManagerDeviceBlueprint : ModuleRules
 			"CaptureManagerCPSClient",
 			"CaptureProtocolStack",
 			"CaptureUtils",
+			"Networking",
 		});
 
 		ShortName = "CapManDevBp";

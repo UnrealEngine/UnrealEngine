@@ -5,6 +5,7 @@
 #include <atomic>
 
 #include "CaptureManagerDeviceBlueprintModule.h"
+#include "CaptureManagerDownloadRegistry.h"
 #include "Containers/Ticker.h"
 #include "HAL/FileManager.h"
 #include "Misc/Paths.h"
@@ -106,43 +107,6 @@ private:
 	FCriticalSection Mutex;
 	int32 ActiveCount = 0;
 	FEventRef OperationsComplete{ EEventMode::ManualReset };
-};
-
-struct FDownloadRegistry
-{
-	FTakeId Register(const FString& TakeName)
-	{
-		FScopeLock Lock(&Mutex);
-		if (ActiveDownloads.Contains(TakeName))
-		{
-			return 0;
-		}
-		FTakeId Id = NextId++;
-		ActiveDownloads.Add(TakeName, Id);
-		return Id;
-	}
-
-	void Unregister(const FString& TakeName)
-	{
-		FScopeLock Lock(&Mutex);
-		ActiveDownloads.Remove(TakeName);
-	}
-
-	TOptional<FTakeId> Find(const FString& TakeName)
-	{
-		FScopeLock Lock(&Mutex);
-		const FTakeId* FoundId = ActiveDownloads.Find(TakeName);
-		if (!FoundId)
-		{
-			return {};
-		}
-		return *FoundId;
-	}
-
-private:
-	FCriticalSection Mutex;
-	TMap<FString, FTakeId> ActiveDownloads;
-	int32 NextId = 1;
 };
 
 struct FScopedOperation
@@ -475,7 +439,21 @@ bool UCaptureManagerDeviceSession::DownloadTake(const FString& TakeName, const F
 		)
 	);
 
+	if (Op->Downloads.IsCancelRequested(TakeName))
+	{
+		Op->Device->RemoveTakeMetadata(TakeId);
+		OutErrorCode = ECaptureManagerDeviceError::Canceled;
+		OutErrorMessage = LOCTEXT("CanceledBeforeExport", "Download was canceled before it started");
+		return false;
+	}
+
 	Op->Device->StartExport(TakeId, MoveTemp(Stream));
+
+	// A cancel that arrived while StartExport ran could not reach the export yet; it was latched for us to apply.
+	if (Op->Downloads.PublishExportStarted(TakeName))
+	{
+		Op->Device->CancelExport(TakeId);
+	}
 
 	bool bDisconnected = false;
 	bool bTimedOut = false;
@@ -540,18 +518,26 @@ bool UCaptureManagerDeviceSession::CancelDownload(const FString& TakeName, FText
 		return false;
 	}
 
-	TOptional<FTakeId> TakeId = LocalImpl->Downloads.Find(TakeName);
-	if (!TakeId.IsSet())
+	FTakeId TakeId = 0;
+	switch (LocalImpl->Downloads.RequestCancel(TakeName, TakeId))
 	{
-		OutErrorMessage = FText::Format(
-			LOCTEXT("NoActiveDownloadFormat", "No active download for take '{0}'"),
-			FText::FromString(TakeName)
-		);
-		return false;
-	}
+		case FDownloadRegistry::ECancelResult::NotFound:
+			OutErrorMessage = FText::Format(
+				LOCTEXT("NoActiveDownloadFormat", "No active download for take '{0}'"),
+				FText::FromString(TakeName)
+			);
+			return false;
 
-	LocalImpl->Device->CancelExport(TakeId.GetValue());
-	return true;
+		case FDownloadRegistry::ECancelResult::CancelExport:
+			// Outside the registry lock: AbortExport may finalize the stream and run its callbacks synchronously.
+			LocalImpl->Device->CancelExport(TakeId);
+			return true;
+
+		case FDownloadRegistry::ECancelResult::Latched:
+		case FDownloadRegistry::ECancelResult::AlreadyRequested:
+		default:
+			return true;
+	}
 }
 
 void UCaptureManagerDeviceSession::CancelAllDownloads()
