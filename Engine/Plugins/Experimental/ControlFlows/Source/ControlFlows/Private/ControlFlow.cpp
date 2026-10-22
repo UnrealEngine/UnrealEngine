@@ -37,7 +37,13 @@ void FControlFlow::ExecuteNextNodeInQueue()
 	}
 
 	FlowQueue.RemoveAt(0);
-	CurrentNode->Execute();
+	OnStepStartedDelegate.Broadcast();
+
+	// A broadcast delegate could have canceled the entire flow; guard against.
+	if (CurrentNode.IsValid())
+	{
+		CurrentNode->Execute();
+	}
 }
 
 void FControlFlow::ExecuteNode(TSharedRef<FControlFlowNode_SelfCompleting> SelfCompletingNode)

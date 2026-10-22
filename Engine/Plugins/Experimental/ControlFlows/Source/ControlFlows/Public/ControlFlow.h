@@ -134,6 +134,7 @@ public:
 	CONTROLFLOWS_API bool IsRunning() const;
 	size_t NumInQueue() const { return FlowQueue.Num(); }
 
+	FSimpleMulticastDelegate& OnNodeStart() const { return OnStepStartedDelegate; }
 	FSimpleMulticastDelegate& OnNodeComplete() const { return OnStepCompletedDelegate; }
 	FSimpleMulticastDelegate& OnFlowComplete() const { return OnFlowCompleteDelegate; }
 	FSimpleMulticastDelegate& OnFlowCancel() const { return OnFlowCancelledDelegate; }
@@ -389,6 +390,7 @@ private:
 
 	void HandleControlFlowNodeCompleted(const TSharedRef<const FControlFlowNode>& NodeCompleted);
 
+	mutable FSimpleMulticastDelegate OnStepStartedDelegate;
 	mutable FSimpleMulticastDelegate OnStepCompletedDelegate;
 	mutable FSimpleMulticastDelegate OnFlowCompleteDelegate;
 	mutable FSimpleMulticastDelegate OnFlowCancelledDelegate;
