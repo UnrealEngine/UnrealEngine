@@ -10,6 +10,8 @@
 #include "Async/TransactionallySafeMutexPool.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/GeneratedTypeName.h"
+
+#include <atomic>
 #endif
 
 namespace UE
@@ -41,6 +43,9 @@ namespace UE
 // Thus with this approach we will hold this lock for the *entirety* of the transactional nest should
 // we take the lock during the transaction, thus preventing non-transactional code from seeing any
 // modifications we should make.
+//
+// OwnerNestId identifies the nest holding the underlying mutex.
+// Other nests acquire the mutex and hold it until they end.
 //
 // Prefer TUniqueLock or TDynamicUniqueLock as the lock type for this mutex.
 struct FTransactionallySafeMutex final
@@ -154,6 +159,20 @@ private:
 	bool TryLockTransactionally()
 	{
 		check(AutoRTFM::IsClosed() || AutoRTFM::IsCommittingOrAborting());
+
+		if (!State->IsOwnedByCurrentThread())
+		{
+			// Acquire the underlying mutex before changing transaction state.
+			if (!State->MutexTryLock<FState::ETrySpin::No>())
+			{
+				return false;
+			}
+			ensure(State->TransactionalLockCount == 0 && !State->bTransactionallyLocked);
+			State->TransactionalLockCount++;
+			SetTransactionallyLockedAndRegisterHandlers();
+			return true;
+		}
+
 		ensure(State->TransactionalLockCount >= -1 && State->TransactionalLockCount <= 1);
 
 		if (State->TransactionalLockCount > 0)
@@ -203,6 +222,34 @@ private:
 	bool LockTransactionally()
 	{
 		check(AutoRTFM::IsClosed() || AutoRTFM::IsCommittingOrAborting());
+
+		if (!State->IsOwnedByCurrentThread())
+		{
+			// A closed Lock() retries after a short spin to avoid deadlocks with other held mutexes.
+			// Close() from open code and handlers cannot retry their caller, so they wait.
+			// Change transaction state only after acquiring the mutex.
+			if constexpr (AllowRetry == EAllowRetry::Yes)
+			{
+				if (UNLIKELY(!State->MutexTryLock<FState::ETrySpin::Yes>()))
+				{
+					check(AutoRTFM::IsClosed());
+					AutoRTFM::OnRetry([]
+					{
+						UE_LOGF(LogCore, Display, "`%ls` is locked which is causing Verse to abort and retry to prevent deadlocks.", GetGeneratedTypeName<FTransactionallySafeMutex>());
+					});
+					AutoRTFM::CascadingRetryTransaction();
+				}
+			}
+			else
+			{
+				State->MutexLock();
+			}
+			ensure(State->TransactionalLockCount == 0 && !State->bTransactionallyLocked);
+			State->TransactionalLockCount++;
+			SetTransactionallyLockedAndRegisterHandlers();
+			return true;
+		}
+
 		ensure(State->TransactionalLockCount >= -1 && State->TransactionalLockCount <= 0);
 
 		State->TransactionalLockCount++;
@@ -251,6 +298,13 @@ private:
 	bool UnlockTransactionally()
 	{
 		check(AutoRTFM::IsClosed() || AutoRTFM::IsCommittingOrAborting());
+
+		if (State->IsOwnedByAnotherThread())
+		{
+			ensureMsgf(false, TEXT("Unlock() within a transaction of a mutex that another thread's transaction holds"));
+			return true;
+		}
+
 		ensure(State->TransactionalLockCount >= 0 && State->TransactionalLockCount <= 1);
 
 		State->TransactionalLockCount--;
@@ -273,8 +327,9 @@ private:
 		// We use a helper class to ensure that the state is still alive when OnAbort runs.
 		UE_AUTORTFM_ONABORT(State = FCaptureWithReference(this->State))
 		{
-			State->MutexUnlock();
+			// Clear transaction state before another thread acquires the mutex.
 			State->ResetTransactionState();
+			State->MutexUnlock();
 		};
 	}
 	
@@ -282,22 +337,30 @@ private:
 	// nest) to unlock the underlying mutex if the transaction unlocked more times than locked.
 	void MaybeRegisterCommitHandler()
 	{
-		if (!State->bRegisteredCommitHandler) 
+		if (!State->bRegisteredCommitHandler)
 		{
 			State->bRegisteredCommitHandler = true;
+			State->TakeOwnership();
 
 			// We use a helper class to ensure that the state is still alive when OnCommit runs.
 			UE_AUTORTFM_ONCOMMIT(State = FCaptureWithReference(this->State))
 			{
-				// If the transaction's lock count is negative (more unlocks than locks), or the 
-				// underlying mutex was locked and then re-balanced to an unlocked state, unlock
-				// the underlying mutex.
-				if (State->TransactionalLockCount < 0 ||
-					(State->bTransactionallyLocked && State->TransactionalLockCount == 0))
+				// Unlock if there are excess unlocks or a transactional lock was balanced.
+				// Clear transaction state before releasing the mutex.
+				const bool bUnlock = State->TransactionalLockCount < 0 ||
+					(State->bTransactionallyLocked && State->TransactionalLockCount == 0);
+				State->ResetTransactionState();
+				if (bUnlock)
 				{
 					State->MutexUnlock();
 				}
-				State->ResetTransactionState();
+			};
+
+			// Clear ownership on abort even if this nest never acquired the underlying mutex.
+			// A later owner must be preserved if an earlier handler already unlocked it.
+			UE_AUTORTFM_ONABORT(State = FCaptureWithReference(this->State))
+			{
+				State->ClearOwnership();
 			};
 		}
 	}
@@ -313,7 +376,8 @@ private:
 			ensure(TransactionalLockCount == 0);
 			ensure(bTransactionallyLocked == false);
 			ensure(bRegisteredCommitHandler == false);
-			checkSlow(RefCount == 0);
+			ensure(OwnerNestId.load(std::memory_order_relaxed) == 0);
+			checkSlow(RefCount.load(std::memory_order_relaxed) == 0);
 		}
 
 		AUTORTFM_DISABLE void ResetTransactionState()
@@ -321,6 +385,32 @@ private:
 			TransactionalLockCount = 0;
 			bTransactionallyLocked = false;
 			bRegisteredCommitHandler = false;
+			ClearOwnership();
+		}
+
+		AUTORTFM_OPEN bool IsOwnedByCurrentThread() const
+		{
+			const uint32 Owner = OwnerNestId.load(std::memory_order_relaxed);
+			return Owner != 0 && Owner == AutoRTFM::ForTheRuntime::GetCurrentThreadNestId();
+		}
+
+		AUTORTFM_OPEN bool IsOwnedByAnotherThread() const
+		{
+			const uint32 Owner = OwnerNestId.load(std::memory_order_relaxed);
+			return Owner != 0 && Owner != AutoRTFM::ForTheRuntime::GetCurrentThreadNestId();
+		}
+
+		AUTORTFM_OPEN void TakeOwnership()
+		{
+			OwnerNestId.store(AutoRTFM::ForTheRuntime::GetCurrentThreadNestId(), std::memory_order_relaxed);
+		}
+
+		// Clear only this nest's ownership. An earlier abort handler may have unlocked the mutex,
+		// allowing another nest to acquire it. Compare-exchange failure is valid; do not assert.
+		AUTORTFM_OPEN void ClearOwnership()
+		{
+			uint32 Expected = AutoRTFM::ForTheRuntime::GetCurrentThreadNestId();
+			OwnerNestId.compare_exchange_strong(Expected, 0, std::memory_order_relaxed);
 		}
 
 		AUTORTFM_OPEN void MutexLock()
@@ -366,15 +456,14 @@ private:
 
 		AUTORTFM_OPEN void Acquire()
 		{
-			RefCount += 1;
+			RefCount.fetch_add(1, std::memory_order_relaxed);
 		}
 
 		AUTORTFM_OPEN void ReleaseImmediately()
 		{
-			checkSlow(RefCount > 0);
+			checkSlow(RefCount.load(std::memory_order_relaxed) > 0);
 
-			RefCount -= 1;
-			if (RefCount == 0)
+			if (RefCount.fetch_sub(1, std::memory_order_acq_rel) == 1)
 			{
 				UE::Private::TransactionallySafeMutexPool::Delete(this);
 			}
@@ -382,7 +471,7 @@ private:
 
 		void ReleaseOnCommit()
 		{
-			checkSlow(RefCount > 0);
+			checkSlow(RefCount.load(std::memory_order_relaxed) > 0);
 
 			AutoRTFM::OnCommit([this]
 			{
@@ -452,6 +541,9 @@ private:
 			FState* State = nullptr;
 		};
 
+		// Order members by size to minimise padding.
+		// Owning nest ID, or 0. Written in open code so rollback cannot change ownership.
+		std::atomic<uint32> OwnerNestId = 0;
 		// The underlying mutex.
 		UE::FMutex Mutex;
 		// Counter for calls to unlock / lock within a transaction:
@@ -464,8 +556,8 @@ private:
 		bool bTransactionallyLocked : 1;
 		// True if the on-commit handler has been registered for this transaction nest.
 		bool bRegisteredCommitHandler : 1;
-		// Tracks the number of references to the pooled FState object.
-		uint8 RefCount = 1;
+		// Reference count for pooled state. Handler captures can release it on different threads.
+		std::atomic<uint8> RefCount = 1;
 	};
 
 	using FCaptureWithReference = typename FState::FCaptureWithReference;

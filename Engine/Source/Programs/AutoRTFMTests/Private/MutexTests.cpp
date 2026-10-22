@@ -5,21 +5,28 @@
 #include "AutoRTFM/Testing.h"
 #include "AutoRTFMTestUtils.h"
 #include "Catch2Includes.h"
+#include "ThreadSync.h"
 #include "Async/TransactionallySafeMutex.h"
 #include "Async/TransactionallySafeSharedMutex.h"
 #include "Async/TransactionallySafeSharedRecursiveMutex.h"
 #include "Async/TransactionallySafeMutexPool.h"
+#include "Logging/LogScopedVerbosityOverride.h"
 #include "Misc/ScopedCVar.h"
 #include "Tests/EnsureScope.h"
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <chrono>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <iostream>
 #include <memory>
 #include <mutex>
 #include <thread>
 #include <type_traits>
+#include <vector>
 
 TEMPLATE_TEST_CASE("MutexTests", "", 
 	UE::FTransactionallySafeMutex,
@@ -382,30 +389,8 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 				MutexDeleted,
 			};
 
-			struct AUTORTFM_OPEN FEvent
-			{
-				void Signal(EState State)
-				{
-					{
-						std::unique_lock Lock(Mutex);
-						CurrentState = State;
-					}
-					CV.notify_one();
-				}
-
-				void Wait(EState State)
-				{
-					std::unique_lock Lock(Mutex);
-					CV.wait(Lock, [this, State] { return CurrentState == State; });
-				}
-			private:
-				EState CurrentState = InitializeThread;
-				std::mutex Mutex;
-				std::condition_variable CV;
-			};
-				
 			UE::FTransactionallySafeMutex* Mutex = nullptr;
-			FEvent Event;
+			AutoRTFMTestUtils::TThreadEvent<EState> Event{InitializeThread};
 
 			std::thread Thread([&Mutex, &Event] AUTORTFM_OPEN
 			{
@@ -459,6 +444,9 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 			}
 
 			Thread.join();
+
+			// Check after joining; the waits run on workers and in closed code.
+			REQUIRE(!Event.HasTimedOut());
 		}
 	}
 
@@ -2414,4 +2402,330 @@ TEMPLATE_TEST_CASE("MutexTests.Benchmarks", "",
 			AutoRTFM::AbortTransaction();
 		});
 	};
+}
+
+// Each nest holds the mutex until it ends, protecting writes through commit or rollback.
+TEMPLATE_TEST_CASE("MutexTests.ContentionBetweenTransactionsOnDifferentThreads", "",
+	UE::FTransactionallySafeMutex,
+	UE::FTransactionallySafeRecursiveMutex,
+	UE::FTransactionallySafeSharedMutex,
+	UE::FTransactionallySafeSharedRecursiveMutex)
+{
+	using MutexType = TestType;
+	// Suppress retry logs during deliberate contention.
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogCore, ELogVerbosity::Warning);
+
+	constexpr int NumThreads = 4;
+	constexpr int NumIterations = 500;
+
+	MutexType Mutex;
+	// Guarded by Mutex, and written transactionally by every thread.
+	int Counter = 0;
+	std::atomic<int> NumReady{0};
+	std::atomic<int> NumCommitted{0};
+
+	std::vector<std::thread> Threads;
+	Threads.reserve(NumThreads);
+	for (int ThreadIndex = 0; ThreadIndex < NumThreads; ++ThreadIndex)
+	{
+		Threads.emplace_back([&] AUTORTFM_OPEN
+		{
+			// Start together to force contention.
+			NumReady.fetch_add(1, std::memory_order_release);
+			while (NumReady.load(std::memory_order_acquire) < NumThreads)
+			{
+				std::this_thread::yield();
+			}
+
+			for (int Iteration = 0; Iteration < NumIterations; ++Iteration)
+			{
+				// Relocking must preserve this nest's ownership, including after another nest aborts.
+				const AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+				{
+					Mutex.Lock();
+					Counter += 1;
+					Mutex.Unlock();
+					Mutex.Lock();
+					Mutex.Unlock();
+				});
+				if (Result == AutoRTFM::ETransactionResult::Committed)
+				{
+					NumCommitted.fetch_add(1, std::memory_order_relaxed);
+				}
+			}
+		});
+	}
+
+	for (std::thread& Thread : Threads)
+	{
+		Thread.join();
+	}
+
+	REQUIRE(NumCommitted.load() == NumThreads * NumIterations);
+	REQUIRE(Counter == NumThreads * NumIterations);
+	if constexpr (UE::Private::CAllowsIsLocked<MutexType>)
+	{
+		REQUIRE(!Mutex.IsLocked());
+	}
+}
+
+// Test contention between aborting nests and nests that commit and relock.
+// This does not verify ClearOwnership's compare-exchange: an unconditional store also passes
+// because closed Lock() retries after losing ownership. A test that detects this bug is still needed.
+TEMPLATE_TEST_CASE("MutexTests.AbortAndReacquireContention", "",
+	UE::FTransactionallySafeMutex,
+	UE::FTransactionallySafeRecursiveMutex,
+	UE::FTransactionallySafeSharedMutex,
+	UE::FTransactionallySafeSharedRecursiveMutex)
+{
+	using MutexType = TestType;
+	// Suppress retry logs during deliberate contention.
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogCore, ELogVerbosity::Warning);
+
+	constexpr int NumThreads = 8;
+	constexpr int NumIterations = 500;
+
+	MutexType Mutex;
+	// Guarded by Mutex. Only the committing threads leave a lasting increment.
+	int Counter = 0;
+	AutoRTFMTestUtils::FThreadCounter NumReady;
+	std::atomic<int> NumCommitted{0};
+	std::vector<int> StartedTogether(NumThreads, 0);
+
+	std::vector<std::thread> Threads;
+	Threads.reserve(NumThreads);
+	for (int ThreadIndex = 0; ThreadIndex < NumThreads; ++ThreadIndex)
+	{
+		// Alternate aborting and committing threads to exercise ownership changes.
+		const bool bAborts = (ThreadIndex % 2) == 0;
+		Threads.emplace_back([&, ThreadIndex, bAborts] AUTORTFM_OPEN
+		{
+			NumReady.Arrive();
+			if (!NumReady.WaitAtLeast(NumThreads))
+			{
+				return;
+			}
+			StartedTogether[ThreadIndex] = 1;
+
+			for (int Iteration = 0; Iteration < NumIterations; ++Iteration)
+			{
+				const AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+				{
+					Mutex.Lock();
+					Counter += 1;
+					if (bAborts)
+					{
+						// Releases the mutex in one handler and clears ownership in a later one.
+						AutoRTFM::AbortTransaction();
+					}
+					Mutex.Unlock();
+
+					Mutex.Lock();
+					Mutex.Unlock();
+				});
+				if (Result == AutoRTFM::ETransactionResult::Committed)
+				{
+					NumCommitted.fetch_add(1, std::memory_order_relaxed);
+				}
+			}
+		});
+	}
+
+	for (std::thread& Thread : Threads)
+	{
+		Thread.join();
+	}
+
+	for (int ThreadIndex = 0; ThreadIndex < NumThreads; ++ThreadIndex)
+	{
+		REQUIRE(StartedTogether[ThreadIndex] == 1);
+	}
+	REQUIRE(NumCommitted.load() == (NumThreads / 2) * NumIterations);
+	REQUIRE(Counter == (NumThreads / 2) * NumIterations);
+	if constexpr (UE::Private::CAllowsIsLocked<MutexType>)
+	{
+		REQUIRE(!Mutex.IsLocked());
+	}
+
+	// Ownership is clear afterwards, so an ordinary lock still works.
+	Mutex.Lock();
+	Mutex.Unlock();
+}
+
+// TryLock() fails while another nest owns the mutex and succeeds after it commits.
+TEMPLATE_TEST_CASE("MutexTests.TryLockWhileAnotherThreadsTransactionHoldsTheMutex", "",
+	UE::FTransactionallySafeMutex,
+	UE::FTransactionallySafeRecursiveMutex,
+	UE::FTransactionallySafeSharedMutex,
+	UE::FTransactionallySafeSharedRecursiveMutex)
+{
+	using MutexType = TestType;
+
+	// Disable retries so the threads synchronise only once.
+	AUTORTFM_SCOPED_DISABLE_RETRY();
+
+	MutexType Mutex;
+
+	// 1: main holds the mutex. 2: contender tried the lock. 3: main committed.
+	std::atomic<int> Step{0};
+	bool bAcquiredWhileHeld = true;
+	bool bAcquiredAfterCommit = false;
+
+	std::thread Contender([&] AUTORTFM_OPEN
+	{
+		while (Step.load(std::memory_order_acquire) < 1)
+		{
+			std::this_thread::yield();
+		}
+
+		AutoRTFM::Transact([&]
+		{
+			bAcquiredWhileHeld = Mutex.TryLock();
+			if (bAcquiredWhileHeld)
+			{
+				Mutex.Unlock();
+			}
+		});
+		Step.store(2, std::memory_order_release);
+
+		while (Step.load(std::memory_order_acquire) < 3)
+		{
+			std::this_thread::yield();
+		}
+
+		AutoRTFM::Transact([&]
+		{
+			bAcquiredAfterCommit = Mutex.TryLock();
+			if (bAcquiredAfterCommit)
+			{
+				Mutex.Unlock();
+			}
+		});
+	});
+
+	const AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+	{
+		Mutex.Lock();
+		AutoRTFM::Open([&]
+		{
+			Step.store(1, std::memory_order_release);
+			while (Step.load(std::memory_order_acquire) < 2)
+			{
+				std::this_thread::yield();
+			}
+		});
+		Mutex.Unlock();
+	});
+	Step.store(3, std::memory_order_release);
+	Contender.join();
+
+	REQUIRE(Result == AutoRTFM::ETransactionResult::Committed);
+	REQUIRE(!bAcquiredWhileHeld);
+	REQUIRE(bAcquiredAfterCommit);
+	if constexpr (UE::Private::CAllowsIsLocked<MutexType>)
+	{
+		REQUIRE(!Mutex.IsLocked());
+	}
+}
+
+// Lock two mutexes in opposite orders on two threads.
+// Contended transactions must retry and release their locks to avoid deadlock.
+TEMPLATE_TEST_CASE("MutexTests.OppositeLockOrderBetweenTransactionsOnDifferentThreads", "",
+	UE::FTransactionallySafeMutex,
+	UE::FTransactionallySafeRecursiveMutex,
+	UE::FTransactionallySafeSharedMutex,
+	UE::FTransactionallySafeSharedRecursiveMutex)
+{
+	using MutexType = TestType;
+	// Suppress retry logs during deliberate contention.
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogCore, ELogVerbosity::Warning);
+
+	constexpr int NumIterations = 200;
+	// Deadlocked if no iteration completes for this long. Contended retries make a loaded machine slow,
+	// but never this slow between two iterations.
+	constexpr std::chrono::seconds DeadlockTimeout{30};
+	// Limit the wait to avoid blocking a thread that needs our mutex.
+	constexpr std::chrono::milliseconds RendezvousTimeout{2};
+
+	MutexType MutexA;
+	MutexType MutexB;
+	// Guarded by both mutexes, and written transactionally by both threads.
+	int Counter = 0;
+	std::atomic<int> NumHoldingFirst[NumIterations] = {};
+	std::atomic<int> NumCommitted{0};
+	std::atomic<int> NumIterationsDone{0};
+	std::atomic<int> NumFinished{0};
+
+	// Called from the threads below, in the open.
+	auto Run = [&](MutexType& First, MutexType& Second)
+	{
+		for (int Iteration = 0; Iteration < NumIterations; ++Iteration)
+		{
+			const AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				First.Lock();
+				AutoRTFM::Open([&]
+				{
+					NumHoldingFirst[Iteration].fetch_add(1, std::memory_order_acq_rel);
+					const auto Deadline = std::chrono::steady_clock::now() + RendezvousTimeout;
+					while (NumHoldingFirst[Iteration].load(std::memory_order_acquire) < 2 && std::chrono::steady_clock::now() < Deadline)
+					{
+						std::this_thread::yield();
+					}
+				});
+				Second.Lock();
+				Counter += 1;
+				Second.Unlock();
+				First.Unlock();
+			});
+			if (Result == AutoRTFM::ETransactionResult::Committed)
+			{
+				NumCommitted.fetch_add(1, std::memory_order_relaxed);
+			}
+			NumIterationsDone.fetch_add(1, std::memory_order_relaxed);
+		}
+		NumFinished.fetch_add(1, std::memory_order_release);
+	};
+
+	std::thread ThreadAB([&] AUTORTFM_OPEN { Run(MutexA, MutexB); });
+	std::thread ThreadBA([&] AUTORTFM_OPEN { Run(MutexB, MutexA); });
+
+	int LastIterationsDone = -1;
+	auto LastProgress = std::chrono::steady_clock::now();
+	while (NumFinished.load(std::memory_order_acquire) < 2)
+	{
+		const int IterationsDone = NumIterationsDone.load(std::memory_order_relaxed);
+		const auto Now = std::chrono::steady_clock::now();
+		if (IterationsDone != LastIterationsDone)
+		{
+			LastIterationsDone = IterationsDone;
+			LastProgress = Now;
+		}
+		else if (Now - LastProgress > DeadlockTimeout)
+		{
+			break;
+		}
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));
+	}
+	// Threads still running reference this frame, so it can be neither joined nor unwound. Exit without
+	// running the crash handler, which walks the stuck threads' stacks and can hang on them.
+	if (NumFinished.load() != 2)
+	{
+		CATCH_FAIL_CHECK("Deadlocked: no iteration completed in " << DeadlockTimeout.count() << "s ("
+			<< NumIterationsDone.load() << " of " << 2 * NumIterations << " done)");
+		std::cout.flush();
+		std::fflush(nullptr);
+		std::_Exit(EXIT_FAILURE);
+	}
+
+	ThreadAB.join();
+	ThreadBA.join();
+
+	REQUIRE(NumCommitted.load() == 2 * NumIterations);
+	REQUIRE(Counter == 2 * NumIterations);
+	if constexpr (UE::Private::CAllowsIsLocked<MutexType>)
+	{
+		REQUIRE(!MutexA.IsLocked());
+		REQUIRE(!MutexB.IsLocked());
+	}
 }

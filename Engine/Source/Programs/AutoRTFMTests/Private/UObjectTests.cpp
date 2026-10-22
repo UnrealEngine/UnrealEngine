@@ -6,11 +6,13 @@
 #include "ScopedGuard.h"
 #include "GenericPlatform/GenericPlatformMisc.h"
 #include "HAL/MallocLeakDetection.h"
+#include "Logging/LogScopedVerbosityOverride.h"
 #include "MyAutoRTFMTestObject.h"
 #include "MyAutoRTFMTestObjectWithSubObjects.h"
 #include "Misc/ScopeExit.h"
 #include "UObject/GarbageCollection.h"
 #include "UObject/GCObject.h"
+#include "UObject/OverridableManager.h"
 #include "UObject/Package.h"
 #include "UObject/ReachabilityAnalysis.h"
 #include "UObject/UObjectAnnotation.h"
@@ -20,8 +22,13 @@
 
 #include "Catch2Includes.h"
 
+#include <atomic>
 #include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <iostream>
 #include <thread>
+#include <vector>
 
 TEST_CASE("UObject.NewObject")
 {
@@ -1918,4 +1925,122 @@ TEST_CASE("UObject.FUniversallyUniqueObjectNameGenerator")
 
 		REQUIRE(Value != Generator.GetNewValue());
 	}
+}
+
+// Test UObject creation with hash-table and annotation locks taken in opposite orders.
+// Each nest holds these locks until it ends; contention must retry without deadlocking.
+namespace
+{
+// Locks the object annotations, like the overridable-serialization queries that Verse makes.
+void LookUpAnnotation(UObject* Object)
+{
+#if WITH_EDITORONLY_DATA
+	FOverridableManager::Get().IsEnabled(Object);
+#endif
+}
+} // namespace
+
+TEST_CASE("UObject.NewObjectInTransactionsOnDifferentThreads")
+{
+	// Suppress retry logs during deliberate contention.
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogCore, ELogVerbosity::Warning);
+
+	constexpr int NumThreads = 4;
+	constexpr int NumIterations = 100;
+	constexpr int NumObjectsPerTransaction = 4;
+	// Deadlocked if no iteration completes for this long. Contended retries make a loaded machine slow,
+	// but never this slow between two iterations.
+	constexpr std::chrono::seconds DeadlockTimeout{60};
+
+#if WITH_EDITORONLY_DATA
+	FOverridableManager::Create();
+#endif
+	UMyAutoRTFMTestObject* const Existing = NewObject<UMyAutoRTFMTestObject>();
+
+	std::atomic<int> NumReady{0};
+	std::atomic<int> NumCommitted{0};
+	std::atomic<int> NumIterationsDone{0};
+	std::atomic<int> NumFinished{0};
+
+	std::vector<std::thread> Threads;
+	Threads.reserve(NumThreads);
+	for (int ThreadIndex = 0; ThreadIndex < NumThreads; ++ThreadIndex)
+	{
+		// Alternate annotation and hash-table lock order.
+		const bool bAnnotationFirst = (ThreadIndex % 2) == 0;
+		Threads.emplace_back([&, bAnnotationFirst] AUTORTFM_OPEN
+		{
+			// Start together to force contention.
+			NumReady.fetch_add(1, std::memory_order_release);
+			while (NumReady.load(std::memory_order_acquire) < NumThreads)
+			{
+				std::this_thread::yield();
+			}
+
+			for (int Iteration = 0; Iteration < NumIterations; ++Iteration)
+			{
+				// Hold off GC so worker threads can set UObject root flags, as Verse does.
+				FGCScopeGuard GCGuard;
+
+				const AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+				{
+					if (bAnnotationFirst)
+					{
+						LookUpAnnotation(Existing);
+					}
+					else
+					{
+						TArray<UObject*> Objects;
+						GetObjectsWithOuter(Existing, Objects);
+					}
+					UMyAutoRTFMTestObject* Outer = NewObject<UMyAutoRTFMTestObject>();
+					for (int Index = 1; Index < NumObjectsPerTransaction; ++Index)
+					{
+						NewObject<UMyAutoRTFMTestObject>(Outer);
+					}
+				});
+				if (Result == AutoRTFM::ETransactionResult::Committed)
+				{
+					NumCommitted.fetch_add(1, std::memory_order_relaxed);
+				}
+				NumIterationsDone.fetch_add(1, std::memory_order_relaxed);
+			}
+			NumFinished.fetch_add(1, std::memory_order_release);
+		});
+	}
+
+	int LastIterationsDone = -1;
+	auto LastProgress = std::chrono::steady_clock::now();
+	while (NumFinished.load(std::memory_order_acquire) < NumThreads)
+	{
+		const int IterationsDone = NumIterationsDone.load(std::memory_order_relaxed);
+		const auto Now = std::chrono::steady_clock::now();
+		if (IterationsDone != LastIterationsDone)
+		{
+			LastIterationsDone = IterationsDone;
+			LastProgress = Now;
+		}
+		else if (Now - LastProgress > DeadlockTimeout)
+		{
+			break;
+		}
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));
+	}
+	// Threads still running reference this frame, so it can be neither joined nor unwound. Exit without
+	// running the crash handler, which walks the stuck threads' stacks and can hang on them.
+	if (NumFinished.load() != NumThreads)
+	{
+		CATCH_FAIL_CHECK("Deadlocked: no iteration completed in " << DeadlockTimeout.count() << "s ("
+			<< NumIterationsDone.load() << " of " << NumThreads * NumIterations << " done)");
+		std::cout.flush();
+		std::fflush(nullptr);
+		std::_Exit(EXIT_FAILURE);
+	}
+
+	for (std::thread& Thread : Threads)
+	{
+		Thread.join();
+	}
+
+	REQUIRE(NumCommitted.load() == NumThreads * NumIterations);
 }
