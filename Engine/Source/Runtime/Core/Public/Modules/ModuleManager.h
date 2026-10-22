@@ -28,6 +28,7 @@
 
 class FArchive;
 class FModuleManager;
+class FModuleManifest;
 class FOutputDevice;
 class UClass;
 class UWorld;
@@ -479,6 +480,13 @@ public:
 	/** Adds an engine binaries directory. */
 	CORE_API void AddBinariesDirectory(const TCHAR *InDirectory, bool bIsGameDirectory);
 
+	/**
+	 * Whether a binaries directory holds a module manifest written by a different build. Modules are never loaded from
+	 * such a directory; its binaries are left over from another build. False for a directory without a manifest, and
+	 * always false in monolithic builds.
+	 */
+	CORE_API bool IsBinariesDirectoryFromOtherBuild(const TCHAR* InDirectory, bool bIsGameDirectory) const;
+
 	/** Will load the binary without doing initialization.
 	 *  Calling this will not make it possible to unload the module again
 	 */
@@ -742,6 +750,12 @@ private:
 
 	/** Finds modules within a given directory. */
 	CORE_API void FindModulePathsInDirectory(const FString &DirectoryName, bool bIsGameDirectory, TMap<FName, FString> &OutModulePaths) const;
+
+	/** Whether modules may be loaded from the directory a manifest was read from */
+	bool IsManifestFromCurrentBuild(const FModuleManifest& Manifest, const FString& DirectoryName) const;
+
+	/** BuildId, read from the engine directory's manifest on first use */
+	const FString& GetManifestBuildId() const;
 
 	/** Serialize a bootstrapping state into or from an archive. */
 	CORE_API void SerializeStateForBootstrap_Impl(FArchive& Ar);

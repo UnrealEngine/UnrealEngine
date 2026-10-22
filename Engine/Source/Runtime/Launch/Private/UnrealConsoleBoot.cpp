@@ -114,10 +114,17 @@ int32 RunUnrealConsoleBoot(const TCHAR* InCmdLine)
 
 	// register every discovered plugin's binaries directory on the DLL search path BEFORE loading the UnrealConsole runtime
 	// module, so its DLL (and the plugin DLLs it load-time-links), resolve.
+	// Except a directory whose module manifest comes from another build: FModuleManager never loads a module from it,
+	// but on the search path it lets the loader resolve another DLL's import to a stale copy there, such as one left
+	// behind when a module moved to a different plugin.
 	for (const TSharedRef<IPlugin>& Plugin : IPluginManager::Get().GetDiscoveredPlugins())
 	{
 		const FString PluginBinaries = FPaths::Combine(Plugin->GetBaseDir(), TEXT("Binaries"), FPlatformProcess::GetBinariesSubdirectory());
-		FModuleManager::Get().AddBinariesDirectory(*PluginBinaries, Plugin->GetLoadedFrom() == EPluginLoadedFrom::Project);
+		const bool bIsGameDirectory = Plugin->GetLoadedFrom() == EPluginLoadedFrom::Project;
+		if (!FModuleManager::Get().IsBinariesDirectoryFromOtherBuild(*PluginBinaries, bIsGameDirectory))
+		{
+			FModuleManager::Get().AddBinariesDirectory(*PluginBinaries, bIsGameDirectory);
+		}
 	}
 
 	// The project's own Binaries directory too: UBT routes some project-plugin DLLs there rather than to
