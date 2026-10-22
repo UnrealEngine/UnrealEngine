@@ -175,6 +175,31 @@ namespace UE::AIAssistant
 
 		return Conv;
 	}
+
+	// Appends the agent's action_title call, optionally after interim text, and the response
+	// the backend sends for it.
+	static void AddActionTitleRound(FConversation& Conv, TOptional<FString> InterimText)
+	{
+		const int32 Index = Conv.Messages.Num();
+		FMessage CallMessage = InterimText.IsSet()
+			? MakeAgentTextMessage(Index, InterimText.GetValue())
+			: MakeMessage(Index, EMessageRole::Agent);
+		FToolCallContent TitleCall = MakeToolCallContent(
+			TEXT("action_title"), TEXT("{}"), /*MessageAndToolCallIndex=*/MakeTuple(Index, 1));
+		TitleCall.ResponseRequired = false;
+		FMessageContent& CallContent = CallMessage.MessageContent.Emplace_GetRef();
+		CallContent.ContentType = EMessageContentType::ToolCall;
+		CallContent.Content.Emplace<FToolCallContent>(MoveTemp(TitleCall));
+		Conv.Messages.Add(MoveTemp(CallMessage));
+
+		FMessage ResponseMessage = MakeMessage(Index + 1, EMessageRole::Agent);
+		FMessageContent& ResponseContent = ResponseMessage.MessageContent.Emplace_GetRef();
+		ResponseContent.ContentType = EMessageContentType::ToolResponse;
+		ResponseContent.Content.Emplace<FToolResponseContent>(MakeToolResponseContent(
+			MakeToolCallId(Index, 1), TEXT("action_title"), TEXT(R"json("Title shown.")json"),
+			TOptional<bool>(true), TOptional<FString>()));
+		Conv.Messages.Add(MoveTemp(ResponseMessage));
+	}
 }
 
 namespace UE::AIAssistant
@@ -635,6 +660,55 @@ namespace UE::AIAssistant
 					TEXT("ConversationId"), Parsed.ConversationId,
 					TEXT("conv-stmagr-interim-001"));
 				TestEqual(TEXT("Reply"), Parsed.Reply, TEXT("All done"));
+			});
+
+			It(TEXT("should resolve with text that comes after every tool call in the turn"), [this]()
+			{
+				// Mirrors a sub-agent turn: the frontend hides Subagent.message, action_title comes
+				// before the text, and a response_completion call of unknown role ends the turn.
+				FConversation Conversation;
+				Conversation.Messages.Add(MakeUserTextMessage(/*Index=*/0, TEXT("delegate")));
+				AddActionTitleRound(Conversation, /*InterimText=*/{});
+				Conversation.Messages.Add(
+					MakeAgentTextMessage(Conversation.Messages.Num(), TEXT("Summary")));
+				FMessage Completion = MakeMessage(Conversation.Messages.Num(), EMessageRole::Unknown);
+				FMessageContent& CompletionCall = Completion.MessageContent.Emplace_GetRef();
+				CompletionCall.ContentType = EMessageContentType::ToolCall;
+				CompletionCall.Content.Emplace<FToolCallContent>(MakeToolCallContent(
+					TEXT("response_completion"), TEXT("{}"), /*MessageAndToolCallIndex=*/{}));
+				Conversation.Messages.Add(MoveTemp(Completion));
+				FakeWebApp->MintedConversationId = TEXT("conv-stmagr-callorder-001");
+				FakeWebApp->GetConversationReturn = MoveTemp(Conversation);
+
+				TStrongObjectPtr<UAsyncFunctionResultString> Result =
+					State->SendTextMessageAndGetReply(TEXT(""), TEXT("delegate"), TEXT(""));
+				FakeWebApp->FireConversationUpdate(
+					MakeConversationId(TEXT("conv-stmagr-callorder-001")),
+					EAIAssistantConversationUpdateType::Complete);
+
+				if (!TestTrue(TEXT("IsComplete"), Result->bIsComplete)) return;
+				FSendTextMessageReply Parsed;
+				if (!TestTrue(TEXT("ResultParses"), Parsed.FromJson(Result->Value))) return;
+				TestEqual(TEXT("Reply"), Parsed.Reply, TEXT("Summary"));
+			});
+
+			It(TEXT("should withhold text when a tool call comes after it in the turn"), [this]()
+			{
+				// Mirrors a turn waiting on a permission prompt or a plan card, which the
+				// frontend hides from this conversation while still sending Complete.
+				FConversation Conversation;
+				Conversation.Messages.Add(MakeUserTextMessage(/*Index=*/0, TEXT("edit")));
+				AddActionTitleRound(Conversation, FString(TEXT("I'll write a script...")));
+				FakeWebApp->MintedConversationId = TEXT("conv-stmagr-callorder-002");
+				FakeWebApp->GetConversationReturn = MoveTemp(Conversation);
+
+				TStrongObjectPtr<UAsyncFunctionResultString> Result =
+					State->SendTextMessageAndGetReply(TEXT(""), TEXT("edit"), TEXT(""));
+				FakeWebApp->FireConversationUpdate(
+					MakeConversationId(TEXT("conv-stmagr-callorder-002")),
+					EAIAssistantConversationUpdateType::Complete);
+
+				TestFalse(TEXT("StillPending"), Result->bIsComplete);
 			});
 
 			It(TEXT("should ignore generation events for other conversations"), [this]()

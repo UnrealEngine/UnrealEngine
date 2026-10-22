@@ -58,8 +58,9 @@ namespace UE::AIAssistant
 		}
 	}
 
-	// Unset means no agent text has arrived after the last user message; callers
-	// should wait for the next EAIAssistantConversationUpdateType::Complete event.
+	// Unset means the current turn has no final agent text yet: either none has arrived since
+	// the last user message, or a ToolCall follows the latest text. Callers should wait for the
+	// next EAIAssistantConversationUpdateType::Complete event.
 	// Also Unset for a degenerate conversation with no user message at all; callers
 	// rely on FAIAssistantInstanceState::HandleWebApplicationShutdown as the cancellation
 	// channel for that case.
@@ -78,14 +79,14 @@ namespace UE::AIAssistant
 		{
 			return {};
 		}
-		// Scan the agent content of the current turn (everything after the last User message, which
-		// is the original prompt or a prior tool_response).The Assistant often emits a `text` block
-		// AND a `tool_use` block in the same turn If this turn still contains a ToolCall, the tool
-		// round is not finished and the real final reply comes after the tool_response. Returning
-		// the text now would resolve mid-thought with an interim message (e.g. "Now I'll run the 
-		// script..."), so wait for the post-tool turn instead.
-		TOptional<FString> LatestText;
-		bool bTurnHasToolCall = false;
+		// Scan the current turn (everything after the last User message: the prompt or a
+		// tool_response) from newest to oldest. A ToolCall after the latest text means the tool
+		// round is unfinished and that text is interim ("Now I'll run the script..."), so wait for
+		// the reply after the tool_response. A ToolCall before the latest text is ignored: the
+		// backend answers `action_title` itself, and the frontend hides sub-agent calls and their
+		// results, so neither leaves a User message behind. Interim text before a permission
+		// prompt or a plan card, which the frontend also hides, still waits because the agent
+		// sends `action_title` after it in the same batch.
 		for (int32 Idx = Conversation.Messages.Num() - 1; Idx > LastUserIdx; --Idx)
 		{
 			const FMessage& Message = Conversation.Messages[Idx];
@@ -93,28 +94,25 @@ namespace UE::AIAssistant
 			{
 				continue;
 			}
-			for (const FMessageContent& Content : Message.MessageContent)
+			for (int32 ContentIdx = Message.MessageContent.Num() - 1; ContentIdx >= 0; --ContentIdx)
 			{
+				const FMessageContent& Content = Message.MessageContent[ContentIdx];
 				if (Content.ContentType == EMessageContentType::ToolCall)
 				{
-					bTurnHasToolCall = true;
+					// Tool round still in progress; wait for the agent's reply after it.
+					return {};
 				}
-				else if (Content.ContentType == EMessageContentType::Text && !LatestText.IsSet())
+				if (Content.ContentType == EMessageContentType::Text)
 				{
 					if (const FTextMessageContent* Text =
 							Content.Content.TryGet<FTextMessageContent>())
 					{
-						LatestText = Text->Text;
+						return Text->Text;
 					}
 				}
 			}
 		}
-		if (bTurnHasToolCall)
-		{
-			// Tool round still in progress; wait for the agent's reply after it.
-			return {};
-		}
-		return LatestText;
+		return {};
 	}
 }
 
