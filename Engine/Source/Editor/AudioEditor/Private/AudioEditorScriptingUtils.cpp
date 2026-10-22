@@ -157,6 +157,23 @@ namespace UE::Audio::EditorScripting
 		return true;
 	}
 
+	bool CheckCanCreateAssetClass(const TCHAR* FunctionName, const UClass* AssetClass)
+	{
+		if (!AssetClass)
+		{
+			RaiseError(FunctionName, TEXT("asset class must not be null"));
+			return false;
+		}
+
+		const TSharedRef<FPathPermissionList>& CreatePermissions = Private::GetAssetTools().GetAssetClassPathPermissionList(EAssetClassAction::CreateAsset);
+		if (CreatePermissions->HasFiltering() && !CreatePermissions->PassesFilter(AssetClass->GetClassPathName().ToString()))
+		{
+			RaiseError(FunctionName, FString::Printf(TEXT("this project does not allow creating %s assets"), *AssetClass->GetName()));
+			return false;
+		}
+		return true;
+	}
+
 	bool SaveDefaultConfig(const TCHAR* FunctionName, UObject& Settings, const FString& ConfigFile)
 	{
 		// Saving is something the Project Settings tab does, so a script can't save where that tab is hidden (UEFN).

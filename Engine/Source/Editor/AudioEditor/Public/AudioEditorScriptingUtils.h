@@ -6,6 +6,7 @@
 
 #define UE_API AUDIOEDITOR_API
 
+class UClass;
 class UObject;
 
 /** Shared checks for the script-facing audio editor subsystems. Each Check* raises a script error and returns false on failure. */
@@ -33,6 +34,9 @@ namespace UE::Audio::EditorScripting
 
 	/** Fails if AssetName is empty, the path is invalid or not writable, or an asset already exists there. PackagePath may be internal or virtual; OutInternalPackagePath receives the internal form. */
 	UE_API bool CheckCanCreateAsset(const TCHAR* FunctionName, const FString& PackagePath, const FString& AssetName, FString& OutInternalPackagePath);
+
+	/** Fails if the project does not allow creating assets of AssetClass. */
+	UE_API bool CheckCanCreateAssetClass(const TCHAR* FunctionName, const UClass* AssetClass);
 
 	/**
 	 * Writes the config section of Settings, a defaultconfig settings object, to ConfigFile the way Project Settings does:
