@@ -125,6 +125,7 @@ struct FMovieSceneConvertRootMotionToWorldSpaceAnimOp : public UE::UAF::FUAFAnim
 	/** Bake-only capture slots. When set, the pre-conversion values are written back for editor tooling. */
 	TSharedPtr<FTransform> CaptureAnimSpaceRoot;
 	TSharedPtr<FTransform> CaptureAnimSpaceAccumulated;
+	TSharedPtr<FMovieSceneMixerRootMotionCapture> CaptureRootMotion;
 };
 
 /**

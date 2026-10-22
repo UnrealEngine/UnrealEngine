@@ -17,6 +17,7 @@ class UMovieSceneAnimationMixerTrack;
 class USkeletalMeshComponent;
 
 namespace UE::MovieScene { struct FInstanceHandle; }
+struct FMovieSceneMixerRootMotionCapture;
 
 namespace UE::MovieScene::AnimMixerBakeEvaluation
 {
@@ -64,6 +65,10 @@ struct FBakeFilter
 	// offset is applied relative to here. Populated automatically by FBakeEvaluationScope.
 	TSharedPtr<FTransform> CaptureAnimSpaceAccumulated;
 
+	// When set, the conversion task writes how the anchored root reaches the rendered root, and where the root
+	// renders, here. Populated automatically by FBakeEvaluationScope.
+	TSharedPtr<FMovieSceneMixerRootMotionCapture> CaptureRootMotion;
+
 	bool operator==(const FBakeFilter& Other) const
 	{
 		return IncludeOnlySections.Num() == Other.IncludeOnlySections.Num()
@@ -74,7 +79,8 @@ struct FBakeFilter
 			&& MaxPriority == Other.MaxPriority
 			&& bSkipRootMotionConversion == Other.bSkipRootMotionConversion
 			&& CaptureAnimSpaceRoot == Other.CaptureAnimSpaceRoot
-			&& CaptureAnimSpaceAccumulated == Other.CaptureAnimSpaceAccumulated;
+			&& CaptureAnimSpaceAccumulated == Other.CaptureAnimSpaceAccumulated
+			&& CaptureRootMotion == Other.CaptureRootMotion;
 	}
 };
 
@@ -84,6 +90,13 @@ struct FBakeResult
 	FTransform RootMotionTransform = FTransform::Identity;
 	FTransform AnimationSpaceRootMotion = FTransform::Identity;
 	FTransform AnimSpaceAccumulatedTransform = FTransform::Identity;
+	// How a change in the anchored animation-space root's translation moves the rendered root at Time, as a row-vector
+	// matrix (see FMovieSceneMixerRootMotionCapture). Identity when the conversion was skipped.
+	FMatrix AnimRootToWorld = FMatrix::Identity;
+	// RootMotionTransform where it renders (see FMovieSceneMixerRootMotionCapture::ToRenderedRoot).
+	FTransform RenderedRootTransform = FTransform::Identity;
+	// Whether the root renders through the skeletal mesh component rather than as the world-space root.
+	bool bComponentSpaceRoot = false;
 	UE::UAF::FLODPoseHeap Pose;
 	FBlendedHeapCurve Curves;
 	UE::Anim::FHeapAttributeContainer Attributes;

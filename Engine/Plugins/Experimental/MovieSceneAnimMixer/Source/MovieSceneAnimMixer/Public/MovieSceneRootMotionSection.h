@@ -135,6 +135,10 @@ public:
 		FFrameTime ApproximateBoundary,
 		float Duration);
 
+	/** The ticks at which Section's animation wraps into its next loop, in order. Each is where the cache starts a
+	 *  loop anchor; the anchor is built from the offset one tick earlier. Empty when the section does not loop. */
+	static MOVIESCENEANIMMIXER_API TArray<FFrameNumber> GetLoopTransitionTicks(const UMovieSceneSection* Section);
+
 public:
 
 	/** How to handle gaps where no sections with root motion are active */

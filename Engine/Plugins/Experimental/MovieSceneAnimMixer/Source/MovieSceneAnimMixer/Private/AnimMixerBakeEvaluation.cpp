@@ -5,6 +5,7 @@
 #include "AnimMixerBakeSession.h"
 #include "Evaluation/MovieSceneSequenceHierarchy.h"
 #include "HAL/ThreadSafeCounter.h"
+#include "Systems/MovieSceneRootMotionSystem.h"
 
 namespace UE::MovieScene::AnimMixerBakeEvaluation
 {
@@ -22,6 +23,30 @@ int32 GetBakeScopeCounterForTesting()
 	return GBakeScopeIDCounter.GetValue();
 }
 #endif
+
+/**
+ * A bake evaluates through the loop and cross-section anchors in the track's accumulated-offset cache, which an edit
+ * marks out of date until the next rebuild. Rebuild a dirty cache before baking, as the mixer system's pre-flush does
+ * before a normal evaluation, so a bake sees the sequence as it is. Skipped while a bake is already active, as the
+ * pre-flush skips it: the rebuild bakes, and its scopes would save and restore the outer bake's target. The rebuild
+ * clears the dirty flag before it bakes, so its own bakes do not rebuild again. Also skipped when the sequence does
+ * not resolve, where the rebuild could not bake and would leave an empty cache marked current.
+ */
+static void RebuildDirtyAnchors(UMovieSceneEntitySystemLinker* Linker, const FBakeSequenceRef& SequenceRef, UMovieSceneAnimationMixerTrack* MixerTrack)
+{
+	if (!Linker || !MixerTrack || !MixerTrack->HasDirtyAccumulatedOffsetCache() || !FBakeTimeSpace::Make(Linker, SequenceRef).IsValid())
+	{
+		return;
+	}
+	if (const UMovieSceneMixerBakeTargetSystem* BakeSystem = Linker->FindSystem<UMovieSceneMixerBakeTargetSystem>())
+	{
+		if (BakeSystem->bBakeActive)
+		{
+			return;
+		}
+	}
+	MixerTrack->RebuildDirtyAccumulatedOffsetCache(Linker, SequenceRef);
+}
 
 FBakeTimeSpace FBakeTimeSpace::Make(
 	UMovieSceneEntitySystemLinker* Linker,
@@ -180,6 +205,7 @@ void FBakeEvaluationScope::SetFilter(const FBakeFilter& Filter)
 	// animation-space root alongside the world-space result.
 	CaptureTarget.Reset();
 	CaptureAccumTarget.Reset();
+	CaptureRootMotionTarget.Reset();
 	if (!Filter.bSkipRootMotionConversion)
 	{
 		CaptureTarget = MakeShared<FTransform>(FTransform::Identity);
@@ -187,6 +213,9 @@ void FBakeEvaluationScope::SetFilter(const FBakeFilter& Filter)
 
 		CaptureAccumTarget = MakeShared<FTransform>(FTransform::Identity);
 		BakeTarget.Filter.CaptureAnimSpaceAccumulated = CaptureAccumTarget;
+
+		CaptureRootMotionTarget = MakeShared<FMovieSceneMixerRootMotionCapture>();
+		BakeTarget.Filter.CaptureRootMotion = CaptureRootMotionTarget;
 	}
 
 	MixerTrack->MixedAnimationTarget =
@@ -239,6 +268,10 @@ FBakeResult FBakeEvaluationScope::FlushAtTime(FFrameTime Time)
 	{
 		*CaptureAccumTarget = NotWrittenSentinel;
 	}
+	if (CaptureRootMotionTarget)
+	{
+		*CaptureRootMotionTarget = FMovieSceneMixerRootMotionCapture();
+	}
 
 	Runner->QueueUpdate(BakeContext, InstanceHandle);
 	Runner->Flush();
@@ -272,6 +305,17 @@ FBakeResult FBakeEvaluationScope::FlushAtTime(FFrameTime Time)
 		Result.AnimSpaceAccumulatedTransform = *CaptureAccumTarget;
 	}
 
+	if (CaptureRootMotionTarget && CaptureRootMotionTarget->bWritten)
+	{
+		Result.AnimRootToWorld = CaptureRootMotionTarget->AnimRootToWorld;
+		Result.RenderedRootTransform = CaptureRootMotionTarget->ToRenderedRoot(Result.RootMotionTransform);
+		Result.bComponentSpaceRoot = CaptureRootMotionTarget->bComponentSpaceRoot;
+	}
+	else
+	{
+		Result.RenderedRootTransform = Result.RootMotionTransform;
+	}
+
 	return Result;
 }
 
@@ -283,6 +327,7 @@ FBakeSession::FBakeSession(
 	, MixerTrack(InMixerTrack)
 	, TimeSpace(FBakeTimeSpace::Make(InLinker, SequenceRef))
 {
+	RebuildDirtyAnchors(InLinker, SequenceRef, InMixerTrack);
 }
 
 bool FBakeSession::IsValid() const
@@ -357,6 +402,7 @@ FBakeResult EvaluateAtTime(
 	FFrameTime Time,
 	const FBakeFilter& Filter)
 {
+	RebuildDirtyAnchors(Linker, SequenceRef, MixerTrack);
 	return EvaluateAtTimeIn(
 		Linker,
 		FBakeTimeSpace::Make(Linker, SequenceRef),
@@ -371,6 +417,7 @@ FBakeResult EvaluateAtFirstPlayedTime(
 	FFrameTime Time,
 	const FBakeFilter& Filter)
 {
+	RebuildDirtyAnchors(Linker, SequenceRef, MixerTrack);
 	const FBakeTimeSpace TimeSpace =
 		FBakeTimeSpace::Make(Linker, SequenceRef);
 	const TOptional<FFrameTime> FirstPlayed = TimeSpace.GetFirstPlayedTime();
@@ -450,6 +497,7 @@ TArray<FBakeResult> EvaluateRange(
 	int32 NumSamples,
 	const FBakeFilter& Filter)
 {
+	RebuildDirtyAnchors(Linker, SequenceRef, MixerTrack);
 	return EvaluateRangeIn(
 		Linker, FBakeTimeSpace::Make(Linker, SequenceRef),
 		MixerTrack, StartTime, FrameStep, NumSamples, Filter);

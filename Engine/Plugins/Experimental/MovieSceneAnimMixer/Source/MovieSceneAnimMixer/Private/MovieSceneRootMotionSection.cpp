@@ -283,6 +283,41 @@ FTransform UMovieSceneRootMotionSection::FindAccumulatedOffsetForSection(FFrameT
 	return Result;
 }
 
+TArray<FFrameNumber> UMovieSceneRootMotionSection::GetLoopTransitionTicks(const UMovieSceneSection* Section)
+{
+	TArray<FFrameNumber> Ticks;
+
+	const UMovieSceneSkeletalAnimationSection* SkelAnimSection = Cast<UMovieSceneSkeletalAnimationSection>(Section);
+	if (!SkelAnimSection || !Section->HasStartFrame() || !Section->HasEndFrame())
+	{
+		return Ticks;
+	}
+	const float SequenceLength = SkelAnimSection->Params.GetSequenceLength();
+	if (!(SequenceLength > KINDA_SMALL_NUMBER))
+	{
+		return Ticks;
+	}
+	const UMovieScene* MovieScene = Section->GetTypedOuter<UMovieScene>();
+	if (!MovieScene)
+	{
+		return Ticks;
+	}
+	const FFrameRate TickResolution = MovieScene->GetTickResolution();
+	FMovieSceneSequenceTransform Transform = SkelAnimSection->Params.MakeTransform(
+		TickResolution, Section->GetRange());
+
+	Transform.ExtractBoundariesWithinRange(
+		FFrameTime(Section->GetInclusiveStartFrame()),
+		FFrameTime(Section->GetExclusiveEndFrame()),
+		[&Ticks, &Transform, SequenceLength](FFrameTime Boundary) -> bool
+		{
+			Ticks.Add(ResolveLoopTransitionTick(Transform, Boundary, SequenceLength));
+			return true; // continue to get all boundaries
+		});
+
+	return Ticks;
+}
+
 void UMovieSceneRootMotionSection::RebuildAccumulatedOffsetCache(
 	UE::MovieScene::AnimMixerBakeEvaluation::FBakeSession& Session,
 	UMovieSceneAnimationMixerTrack* MixerTrack)
@@ -330,40 +365,15 @@ void UMovieSceneRootMotionSection::RebuildAccumulatedOffsetCache(
 
 	auto AddLoopBoundaryEntries = [](UMovieSceneSection* Section, TArray<FPendingEntry>& OutEntries)
 	{
-		UMovieSceneSkeletalAnimationSection* SkelAnimSection = Cast<UMovieSceneSkeletalAnimationSection>(Section);
-		if (!SkelAnimSection || !Section->HasStartFrame() || !Section->HasEndFrame())
+		for (const FFrameNumber TransitionTick : GetLoopTransitionTicks(Section))
 		{
-			return;
+			FPendingEntry LoopEntry;
+			LoopEntry.EntryStartFrame = FFrameTime(TransitionTick);
+			LoopEntry.Section = Section;
+			LoopEntry.EvalTime = FFrameTime(TransitionTick) - 1;
+			LoopEntry.bIsLoopBoundary = true;
+			OutEntries.Add(LoopEntry);
 		}
-		const float SequenceLength = SkelAnimSection->Params.GetSequenceLength();
-		if (!(SequenceLength > KINDA_SMALL_NUMBER))
-		{
-			return;
-		}
-		const UMovieScene* MovieScene = Section->GetTypedOuter<UMovieScene>();
-		if (!MovieScene)
-		{
-			return;
-		}
-		const FFrameRate TickResolution = MovieScene->GetTickResolution();
-		FMovieSceneSequenceTransform Transform = SkelAnimSection->Params.MakeTransform(
-			TickResolution, Section->GetRange());
-
-		Transform.ExtractBoundariesWithinRange(
-			FFrameTime(Section->GetInclusiveStartFrame()),
-			FFrameTime(Section->GetExclusiveEndFrame()),
-			[&OutEntries, Section, &Transform, SequenceLength](FFrameTime Boundary) -> bool
-			{
-				const FFrameNumber TransitionTick = ResolveLoopTransitionTick(Transform, Boundary, SequenceLength);
-
-				FPendingEntry LoopEntry;
-				LoopEntry.EntryStartFrame = FFrameTime(TransitionTick);
-				LoopEntry.Section = Section;
-				LoopEntry.EvalTime = FFrameTime(TransitionTick) - 1;
-				LoopEntry.bIsLoopBoundary = true;
-				OutEntries.Add(LoopEntry);
-				return true; // continue to get all boundaries
-			});
 	};
 
 	for (UMovieSceneSection* Section : OwningTrack->GetAllSections())
