@@ -3,6 +3,7 @@
 #pragma once
 
 #include "EntityTypes.h"
+#include "Net/Core/PushModel/PushModelMacros.h"
 #include "Templates/SubclassOf.h"
 #include "TickEvents.h"
 #include "UObject/SoftObjectPtr.h"
@@ -49,6 +50,7 @@ UCLASS(MinimalAPI, Abstract)
 class UBaseComponent : public UBaseVerseSubobject
 {
 	GENERATED_BODY()
+	REPLICATED_BASE_CLASS(UBaseComponent)
 };
 
 namespace verse {

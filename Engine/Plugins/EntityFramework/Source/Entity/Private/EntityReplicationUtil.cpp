@@ -20,8 +20,14 @@
 #include "Net/Iris/ReplicationSystem/ReplicationSystemUtil.h"
 
 #include "Net/Core/NetHandle/NetHandleManager.h"
+#include "Net/Core/PushModel/PushModel.h"
 
+#include "UObject/Class.h"
+#include "UObject/CoreNet.h"
 #include "UObject/CoreNetTypes.h"
+#include "UObject/UnrealType.h"
+
+#include "VerseVM/VVMVerseClass.h"
 
 namespace UE::Net::Private
 {
@@ -41,6 +47,25 @@ static FAutoConsoleVariableRef CVarAllowAsyncStopReplication(
 	bAllowAsyncStopReplication,
 	TEXT("When true, we use async stopreplication which will allow resuming replication of a NetObject pending end replication if StartReplication is called before end replication has been confirmed by all clients."),
 	ECVF_Default);
+
+static bool bMakeVerseComponentPropertiesPushModel = true;
+static FAutoConsoleVariableRef CVarMakeVerseComponentPropertiesPushModel(
+	TEXT("Entity.Net.MakeVerseComponentPropertiesPushModel"),
+	bMakeVerseComponentPropertiesPushModel,
+	TEXT("If true, components that call MakeLifetimePropertiesPushBased register their replicated properties, and those of their generated subclasses, push-based. Read when replication descriptors are built."),
+	ECVF_Default);
+
+// VNI classes are imported through UHT without CLASS_Native.
+static bool IsNativeClass(const UClass& Class)
+{
+	if (Class.HasAnyClassFlags(CLASS_Native))
+	{
+		return true;
+	}
+
+	const UVerseClass* VerseClass = Cast<UVerseClass>(&Class);
+	return VerseClass && (VerseClass->IsUHTNative() || VerseClass->IsNativeBound());
+}
 
 // In cooked, streaming cells live in their own external packages and act as the entity's container.
 // In editor data (which SEW also runs against via -game), entity external packages exist, so the IsPackageExternal branch is
@@ -698,6 +723,73 @@ void SetObjectNeedsWorldLocationUpdate(const verse::entity* Entity, bool bNeedsU
 FName GetSceneGraphParentRelevancyFilterName()
 {
 	return Private::SceneGraphParentRelevancyFilterName.Resolve();
+}
+
+void MakeLifetimePropertiesPushBased(const UObject& Object, const UClass& NativeClass, TArray<FLifetimeProperty>& OutLifetimeProps)
+{
+#if WITH_PUSH_MODEL
+	if (!Private::bMakeVerseComponentPropertiesPushModel)
+	{
+		return;
+	}
+
+	for (const UClass* Class = Object.GetClass(); Class && Class->IsChildOf(&NativeClass); Class = Class->GetSuperClass())
+	{
+		// Native subclasses write their members from C++ and must opt in from their own GetLifetimeReplicatedProps.
+		if (Class != &NativeClass && Private::IsNativeClass(*Class))
+		{
+			continue;
+		}
+
+		for (TFieldIterator<FProperty> It(Class, EFieldIteratorFlags::ExcludeSuper); It; ++It)
+		{
+			const FProperty* Property = *It;
+			if (!Property->HasAnyPropertyFlags(CPF_Net))
+			{
+				continue;
+			}
+
+			for (int32 ArrayIndex = 0; ArrayIndex < Property->ArrayDim; ++ArrayIndex)
+			{
+				const int32 RepIndex = Property->RepIndex + ArrayIndex;
+
+				// If the lifetime property already is registered, we just mark it as pushbased.
+				if (FLifetimeProperty* Existing = OutLifetimeProps.FindByPredicate([RepIndex](const FLifetimeProperty& LifetimeProperty) { return LifetimeProperty.RepIndex == RepIndex; }))
+				{
+					Existing->bIsPushBased = true;
+				}
+				else
+				{
+					OutLifetimeProps.Emplace(RepIndex, COND_None, REPNOTIFY_OnChanged, /*bInIsPushBased*/ true);
+				}
+			}
+		}
+	}
+#endif // WITH_PUSH_MODEL
+}
+
+void MarkPropertyDirty(const UObject& Owner, const void* Member)
+{
+#if WITH_PUSH_MODEL
+	const UObject* OwnerObject = &Owner;
+	if (OwnerObject->GetNetPushIdDynamic() == uint64(int64(INDEX_NONE)))
+	{
+		return;
+	}
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(EntityReplicationUtil_MarkPropertyDirty)
+
+	for (const FRepRecord& RepRecord : OwnerObject->GetClass()->ClassReps)
+	{
+		if (RepRecord.Property->ContainerPtrToValuePtr<void>(OwnerObject, RepRecord.Index) == Member)
+		{
+			MARK_PROPERTY_DIRTY_STATIC_ARRAY_INDEX(OwnerObject, RepRecord.Property, RepRecord.Index);
+			return;
+		}
+	}
+
+	ensureMsgf(false, TEXT("MarkPropertyDirty was passed a member of %s that is not a replicated property."), *OwnerObject->GetClass()->GetName());
+#endif // WITH_PUSH_MODEL
 }
 
 } // end namespace UE::Net::EntityReplicationUtil

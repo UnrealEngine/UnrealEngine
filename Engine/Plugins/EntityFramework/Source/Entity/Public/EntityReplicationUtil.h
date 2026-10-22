@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/Array.h"
 #include "Net/Core/NetHandle/NetHandle.h"
 
 #include "UObject/ObjectPtr.h"
@@ -13,6 +14,9 @@ namespace verse
 	class replication_component;
 }
 
+class FLifetimeProperty;
+class UClass;
+class UObject;
 class UWorld;
 
 enum ELifetimeCondition : int;
@@ -73,5 +77,14 @@ namespace UE::Net::EntityReplicationUtil
 
 	/** The name of the scene graph grid filter that promotes net-culled parents to be relevant. */
 	ENTITY_API FName GetSceneGraphParentRelevancyFilterName();
+
+	/**
+	 * Registers the replicated properties declared on NativeClass, and on the non-native (Verse) classes between it and the object's class, as push-based.
+	 * Call from NativeClass::GetLifetimeReplicatedProps after Super. Does nothing when Entity.Net.MakeVerseComponentPropertiesPushModel is off.
+	 */
+	ENTITY_API void MakeLifetimePropertiesPushBased(const UObject& Object, const UClass& NativeClass, TArray<FLifetimeProperty>& OutLifetimeProps);
+
+	/** Marks the replicated property stored at Member, a member of Owner, dirty for push model replication. Ensures if Member isn't a replicated property of Owner. */
+	ENTITY_API void MarkPropertyDirty(const UObject& Owner, const void* Member);
 
 } // end namespace UE::Net::EntityReplicationUtil

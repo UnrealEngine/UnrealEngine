@@ -20,6 +20,7 @@ public class Entity : ModuleRules
 				"MassCore",
 				"MassEntity",
 				"MassEngine",
+				"NetCore",
 				"Solaris", // Public-ness was transitively inherited from EntityCore
 				"VerseColors",
 				"VerseSpatialMath",
@@ -33,7 +34,6 @@ public class Entity : ModuleRules
 				"Engine",
 				"AssetRegistry",
 				"MassSignals",
-				"NetCore",
 				"Verse",
 				"VerseAssets",
 				"VerseEngine",
