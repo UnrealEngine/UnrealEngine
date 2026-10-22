@@ -136,13 +136,25 @@ namespace UE::ChooserEditor
 				return FText();
 			};
 
+		// Columns without a primary input either have none at all, or treat their input as optional.
+		auto IsUnboundOptionalInput = [Column, GetContainerName]() -> bool
+			{
+				return !Column->HasPrimaryInput() && GetContainerName().IsEmpty();
+			};
+
 		// Why this column's input binding is unhealthy, or empty text when it's fine.
 		// Covers two separate failures: we can't tell which Parameter the column reads from, and the bound
 		// property no longer compiles.  The second one is what you hit after editing the Parameters out from
 		// under an existing binding - the property chain still names a property which no longer exists on the
 		// new type - and it isn't visible from the container name alone.
-		auto GetBindingError = [Chooser, Column]() -> FText
+		auto GetBindingError = [Chooser, Column, IsUnboundOptionalInput]() -> FText
 			{
+				// Checked before compile errors, since a stale message can outlive the binding it came from.
+				if (IsUnboundOptionalInput())
+				{
+					return FText();
+				}
+
 				FChooserParameterBase* InputValue = Column->GetInputValue();
 				if (InputValue == nullptr)
 				{
@@ -238,6 +250,10 @@ namespace UE::ChooserEditor
 					[
 						SNew(SBorder)
 							.BorderBackgroundColor(FLinearColor(0, 0, 0, 0))
+							.Visibility_Lambda([IsUnboundOptionalInput]()
+							{
+								return IsUnboundOptionalInput() ? EVisibility::Collapsed : EVisibility::Visible;
+							})
 							.ToolTipText_Lambda([GetBindingError]()
 							{
 								const FText BindingError = GetBindingError();
@@ -269,8 +285,12 @@ namespace UE::ChooserEditor
 							[
 								SNew(STextBlock)
 									.Margin(FMargin(5, 0, 0, 0))
-									.Text_Lambda([GetContainerName]()
+									.Text_Lambda([GetContainerName, IsUnboundOptionalInput]()
 										{
+											if (IsUnboundOptionalInput())
+											{
+												return FText::GetEmpty();
+											}
 											FText ContainerName = GetContainerName();
 											return ContainerName.IsEmpty() ? LOCTEXT("Unbounded Struct Type", "[Unbound]") : ContainerName;
 										})

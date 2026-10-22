@@ -221,6 +221,7 @@ private:
 	virtual const UScriptStruct* GetInputType() const override;
 	virtual FInstancedStruct* GetInputValuePtr() override;
 	virtual void SetInputType(const UScriptStruct* Type) override;
+	virtual bool HasPrimaryInput() override { return false; }
 #endif // WITH_EDITOR
 
 	virtual FChooserParameterBase* GetInputValue() override;
