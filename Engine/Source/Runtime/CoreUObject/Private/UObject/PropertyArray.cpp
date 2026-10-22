@@ -37,6 +37,14 @@ namespace PropertyArray_Private
 	}
 }
 
+struct FArrayPropertyOverrideIDAccessor
+{
+	static const UObject* GetObject(const FOverriddenPropertyNodeID& NodeID)
+	{
+		return NodeID.GetObject();
+	}
+};
+
 /*-----------------------------------------------------------------------------
 	FArrayProperty.
 -----------------------------------------------------------------------------*/
@@ -661,7 +669,7 @@ void FArrayProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void
 										{
 											RemovedIndices.Add(DefaultIndex);
 										}
-										else if (const UObject* RemovedObject = SubNode.GetNodeID().GetObject(); IsValid(RemovedObject) && !RemovedObject->HasAnyFlags(RF_Transient))
+										else if (const UObject* RemovedObject = FArrayPropertyOverrideIDAccessor::GetObject(SubNode.GetNodeID()); IsValid(RemovedObject) && !RemovedObject->HasAnyFlags(RF_Transient))
 										{
 											// Track it even if no index was found, maybe it will be found upon deserialization, e.g. when reclassing objects.
 											RemovedObjects.Add(RemovedObject);
