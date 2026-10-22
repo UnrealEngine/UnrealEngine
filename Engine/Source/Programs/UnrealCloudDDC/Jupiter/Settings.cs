@@ -182,6 +182,12 @@ namespace Jupiter
 		/// Remove the incoming blob references when the blob is deleted
 		/// </summary>
 		public bool RemoveReferencesOnBlobDeletion { get; set; } = true;
+
+		/// <summary>
+		/// When a blob can not be found in the root blob store but the blob index lists it for this region, remove the stale index entry (after re-checking the root store).
+		/// Exists checks that use the blob index will then report the blob as missing so that it is uploaded again.
+		/// </summary>
+		public bool RemoveStaleBlobIndexEntriesOnMiss { get; set; } = true;
 	}
 
 	public class MongoSettings

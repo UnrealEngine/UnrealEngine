@@ -44,6 +44,7 @@ public class BlobService : IBlobService
 	private readonly ILogger _logger;
 	private readonly Counter<long>? _storeGetHitsCounter;
 	private readonly Counter<long>? _storeGetAttemptsCounter;
+	private readonly Counter<long>? _staleBlobIndexEntriesRemovedCounter;
 	private readonly string _currentSite;
 
 	internal IEnumerable<IBlobStore> BlobStore
@@ -74,6 +75,7 @@ public class BlobService : IBlobService
 
 		_storeGetHitsCounter = meter?.CreateCounter<long>("store.blob_get.found");
 		_storeGetAttemptsCounter = meter?.CreateCounter<long>("store.blob_get.attempt");
+		_staleBlobIndexEntriesRemovedCounter = meter?.CreateCounter<long>("blob_index.stale_entry_removed");
 	}
 
 	public static IEnumerable<IBlobStore> GetBlobStores(IServiceProvider provider, IOptionsMonitor<UnrealCloudDDCSettings> settings)
@@ -267,6 +269,8 @@ public class BlobService : IBlobService
 		}
 		catch (BlobNotFoundException)
 		{
+			await RemoveStaleLocalBlobIndexEntryAsync(ns, blob, storageLayers, cancellationToken);
+
 			NamespacePolicy policy = _namespacePolicyResolver.GetPoliciesForNs(ns);
 
 			if (policy.FallbackNamespace != null)
@@ -744,6 +748,52 @@ public class BlobService : IBlobService
 		return await GetObjectAsync(ns, blob, supportsRedirectUri: supportsRedirectUri, bucketHint: bucketHint, cancellationToken: cancellationToken);
 	}
 
+	/// <summary>
+	/// Called when the blob was not found in the stores of this region. If the blob index still lists the blob for this region, and the root store still lacks it, the entry is stale
+	/// and would make exists checks report a blob that can not be fetched. Peer regions clean up their own entries when on-demand replication asks them for the blob.
+	/// </summary>
+	private async Task RemoveStaleLocalBlobIndexEntryAsync(NamespaceId ns, BlobId blob, List<string>? storageLayers, CancellationToken cancellationToken)
+	{
+		if (!_settings.CurrentValue.RemoveStaleBlobIndexEntriesOnMiss)
+		{
+			return;
+		}
+
+		// only a miss in the root store means the blob is gone, the cache layers are not expected to have every blob
+		string rootStoreName = _blobStores.Last().GetType().Name;
+		if (storageLayers != null && storageLayers.Count != 0 && !storageLayers.Contains(rootStoreName, StringComparer.OrdinalIgnoreCase))
+		{
+			return;
+		}
+
+		try
+		{
+			// check before deleting so that misses for blobs that were never uploaded do not write tombstones
+			if (!await _blobIndex.BlobExistsInRegionAsync(ns, blob, cancellationToken: cancellationToken))
+			{
+				return;
+			}
+
+			// an upload that finished after our miss has written the root store before adding its index entry, so if the entry we just found came from such an upload the root store has the blob by now.
+			// force the check so the root store does not answer from the blob index. This is only reached for blobs the index claims exist, so the extra root store request is rare.
+			if (await _blobStores.Last().ExistsAsync(ns, blob, forceCheck: true, cancellationToken: cancellationToken))
+			{
+				return;
+			}
+
+			_logger.LogWarning("Blob {Blob} in {Namespace} is listed in the blob index for region {Region} but is missing from the root store, removing the stale index entry so that it is uploaded again", blob, ns, _currentSite);
+			// the removal is not conditional, so an upload of this blob that completes between the check above and this removal loses its index entry.
+			// that only makes the blob look missing to index based exists checks, which is safe as the next upload of it adds the entry back
+			await _blobIndex.RemoveBlobFromRegionAsync(ns, blob, _currentSite, cancellationToken);
+			_staleBlobIndexEntriesRemovedCounter?.Add(1, new KeyValuePair<string, object?>("namespace", ns.ToString()), new KeyValuePair<string, object?>("region", _currentSite));
+		}
+		catch (Exception e) when (e is not OperationCanceledException)
+		{
+			// failing to clean up the index should not change the outcome of the request, the entry is removed on a later miss
+			_logger.LogWarning(e, "Failed to remove stale blob index entry for {Blob} in {Namespace} for region {Region}", blob, ns, _currentSite);
+		}
+	}
+
 	public bool ShouldFetchBlobOnDemand(NamespaceId ns)
 	{
 		return _settings.CurrentValue.EnableOnDemandReplication && _namespacePolicyResolver.GetPoliciesForNs(ns).OnDemandReplication;
@@ -885,7 +935,6 @@ public class BlobService : IBlobService
 		if (isCompressed)
 		{
 			(cid, blobId) = await this.PutCompressedObjectMetadataAsync(ns, bufferedPayload, ContentId.FromBlobIdentifier(id), _provider, cancellationToken: cancellationToken);
-			await _blobIndex.AddBlobToIndexAsync(ns, blobId, rawSize: (ulong)bufferedPayload.Length, cancellationToken: cancellationToken);
 		}
 		else
 		{
@@ -893,12 +942,13 @@ public class BlobService : IBlobService
 			ContentHash hash = await VerifyContentMatchesHashAsync(hashStream, id, cancellationToken: cancellationToken);
 			blobId = BlobId.FromContentHash(hash);
 			cid = ContentId.FromContentHash(hash);
-
-			await _blobIndex.AddBlobToIndexAsync(ns, blobId, rawSize: (ulong)bufferedPayload.Length, cancellationToken: cancellationToken);
 		}
 
 		await blobStore.RenameMultipartBlobAsync(ns, blobName, blobId, cancellationToken);
-		
+
+		// only add the blob to the index once it exists under its final name, as with other uploads the index must never list a blob the store does not have
+		await _blobIndex.AddBlobToIndexAsync(ns, blobId, rawSize: (ulong)bufferedPayload.Length, cancellationToken: cancellationToken);
+
 		return (cid, blobId);
 
 	}

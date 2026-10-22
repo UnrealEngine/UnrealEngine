@@ -1,4 +1,7 @@
 # Unreleased
+Minor improvements:
+* Stale blob index entries are now removed when a blob can not be found in the root blob store while the blob index still lists it for the region. Peer regions do the same when asked for the blob by on-demand replication. Exists checks that use the blob index then report the blob as missing so that the next upload restores it, instead of every upload skipping it. Removals are logged and counted with the `blob_index.stale_entry_removed` metric. Can be disabled with `UnrealCloudDDC.RemoveStaleBlobIndexEntriesOnMiss`.
+* Multipart uploads now add the blob to the blob index after it has been moved to its final name, so a failed completion no longer leaves an index entry for a blob that does not exist.
 
 # 1.5.0
 New features:
