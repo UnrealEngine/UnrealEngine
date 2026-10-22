@@ -751,7 +751,7 @@ int32 FAssetUsageVisitor::AddSoftObjectPath(const CUTF8String& PathString)
 	const FSoftObjectPath Path(FULangConversionUtils::ULangStrToFString(PathString));
 	if (Path.IsNull())
 	{
-		UE_LOGF(LogVerseAssetUsage, Warning, "Ignoring unrecognized asset path '%s' in package %s.",
+		UE_LOGF(LogVerseAssetUsage, Log, "Ignoring unrecognized asset path '%s' in package %s.",
 			PathString.AsCString(), Package._Name.AsCString());
 		return INDEX_NONE;
 	}
