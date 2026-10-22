@@ -521,88 +521,23 @@ void FMeshData::ConvertToDynamicMesh(Geometry::FDynamicMesh3& OutDynamicMesh) co
 
 	OutDynamicMesh.Clear();
 
-	OutDynamicMesh.EnableAttributes();
-	OutDynamicMesh.Attributes()->SetNumNormalLayers(1);
-	OutDynamicMesh.Attributes()->SetNumWeightLayers(WeightLayers.Num());
-
-	const int32 NumSourceUVChannels = GetNumSourceUVChannels();
-	const int32 NumUVChannels = GetNumUVChannels();
-	OutDynamicMesh.Attributes()->SetNumUVLayers(GetNumUVChannels());
-
-	int CurrentWeightLayerIndex = 0;
-	TMap<FName, Geometry::FDynamicMeshWeightAttribute*> ResultWeightLayers;
-	for (const TPair<FName, TArray<float>>& WeightLayer : WeightLayers)
-	{
-		Geometry::FDynamicMeshWeightAttribute* ResultWeightLayer = OutDynamicMesh.Attributes()->GetWeightLayer(CurrentWeightLayerIndex++);
-		ResultWeightLayer->SetName(WeightLayer.Key);
-		ResultWeightLayers.Add(WeightLayer.Key, ResultWeightLayer);
-	}
-
-	TMap<int, int> VertexMap;
-
-	Geometry::FDynamicMeshNormalOverlay* NormalOverlay = OutDynamicMesh.Attributes()->PrimaryNormals();
-
-	TArray<Geometry::FDynamicMeshUVOverlay*> UVOverlays;
-	UVOverlays.Reserve(NumUVChannels);
-	for (int32 ChannelIdx = 0; ChannelIdx < NumUVChannels; ++ChannelIdx)
-	{
-		UVOverlays.Add(OutDynamicMesh.Attributes()->GetUVLayer(ChannelIdx));
-	}
-
-	// Helper to copy attributes over to a newly-inserted vertex.
-	// Used for initial insertion pass and non-manifold edge fix-ups below
-	auto CopyPerVertexAttributes = [this, &UVOverlays, NormalOverlay, NumSourceUVChannels, &ResultWeightLayers]
-		(int32 SourceVID, int32 TargetVID, bool bUnsafe)
-	{
-		const FVector2f ChannelUV = GetChannelUV(SourceVID);
-		UVOverlays[0]->InsertElement(TargetVID, &ChannelUV.X, bUnsafe);
-
-		for (int32 ChannelIdx = 0; ChannelIdx < NumSourceUVChannels; ++ChannelIdx)
-		{
-			const FVector2f UV = GetVertexUV(SourceVID, ChannelIdx);
-			UVOverlays[ChannelIdx + SOURCE_UV_OFFSET]->InsertElement(TargetVID, &UV.X, bUnsafe);
-		}
-
-		const FVector3f Normal = GetVertexNormal(SourceVID);
-		NormalOverlay->InsertElement(TargetVID, &Normal.X, bUnsafe);
-
-		for (const TPair<FName, TArray<float>>& WeightLayer : WeightLayers)
-		{
-			ResultWeightLayers[WeightLayer.Key]->SetNewValue(TargetVID, &WeightLayer.Value[SourceVID]);
-		}
-	};
-
 	OutDynamicMesh.BeginUnsafeVerticesInsert();
-	NormalOverlay->BeginUnsafeElementsInsert();
-	for (Geometry::FDynamicMeshUVOverlay* UVOverlay : UVOverlays)
-	{
-		UVOverlay->BeginUnsafeElementsInsert();
-	}
 	for (int VertexIndex : VertexIndicesItr())
 	{
 		Geometry::FVertexInfo VertexInfo;
 		VertexInfo.Position = Vertices[VertexIndex];
-
 		OutDynamicMesh.InsertVertex(VertexIndex, VertexInfo, true);
-		VertexMap.Add(VertexIndex, VertexIndex);
-
-		CopyPerVertexAttributes(VertexIndex, VertexIndex, /* bUnsafe = */ true);
 	}
 	OutDynamicMesh.EndUnsafeVerticesInsert();
-	NormalOverlay->EndUnsafeElementsInsert();
-	for (Geometry::FDynamicMeshUVOverlay* UVOverlay : UVOverlays)
-	{
-		UVOverlay->EndUnsafeElementsInsert();
-	}
+
+	// (New vertex, source vertex) pairs for vertices that were duplicated to resolve non-manifold edges
+	TArray<TPair<int32, int32>> DuplicatedVertices;
 
 	OutDynamicMesh.BeginUnsafeTrianglesInsert();
 	int32 NumUninsertableTriangles = 0;
-	int32 NumDuplicatedVertices = 0;
 	for (int TriangleIndex : TriangleIndicesItr())
 	{
-		const Geometry::FIndex3i Triangle = Triangles[TriangleIndex];
-
-		Geometry::FIndex3i ResultTriangle(VertexMap[Triangle.A], VertexMap[Triangle.B], VertexMap[Triangle.C]);
+		Geometry::FIndex3i ResultTriangle = Triangles[TriangleIndex];
 
 		Geometry::EMeshResult InsertResult = OutDynamicMesh.InsertTriangle(TriangleIndex, ResultTriangle, 0, /* bUnsafe = */ true);
 
@@ -627,14 +562,9 @@ void FMeshData::ConvertToDynamicMesh(Geometry::FDynamicMesh3& OutDynamicMesh) co
 				{
 					continue;
 				}
-				const int32 SourceVID = Triangle[Corner];
-
-				const int32 NewVID = OutDynamicMesh.AppendVertex(Vertices[SourceVID]);
-				ResultTriangle[Corner] = NewVID;
-				++NumDuplicatedVertices;
-
-				// Note we've ended the unsafe-inserts on overlay elements above, so we safe-insert these
-				CopyPerVertexAttributes(SourceVID, NewVID, /* bUnsafe = */ false);
+				const int32 SourceVID = ResultTriangle[Corner];
+				ResultTriangle[Corner] = OutDynamicMesh.AppendVertex(Vertices[SourceVID]);
+				DuplicatedVertices.Emplace(ResultTriangle[Corner], SourceVID);
 			}
 
 			InsertResult = OutDynamicMesh.InsertTriangle(TriangleIndex, ResultTriangle, 0, /* bUnsafe = */ true);
@@ -644,15 +574,7 @@ void FMeshData::ConvertToDynamicMesh(Geometry::FDynamicMesh3& OutDynamicMesh) co
 		{
 			// Could not be represented (invalid or duplicate triangle)
 			++NumUninsertableTriangles;
-			continue;
 		}
-
-		// Note: by construction above, element ID is always vertex ID, so overlay tris match mesh tris
-		for (Geometry::FDynamicMeshUVOverlay* UVOverlay : UVOverlays)
-		{
-			UVOverlay->SetTriangle(TriangleIndex, ResultTriangle);
-		}
-		NormalOverlay->SetTriangle(TriangleIndex, ResultTriangle);
 	}
 	OutDynamicMesh.EndUnsafeTrianglesInsert();
 
@@ -660,15 +582,98 @@ void FMeshData::ConvertToDynamicMesh(Geometry::FDynamicMesh3& OutDynamicMesh) co
 	{
 		UE_LOGF(LogMegaMesh, Warning,
 			"FMeshData::ConvertToDynamicMesh: duplicated %d vertex/vertices to resolve non-manifold triangles; %d of %d source triangles still could not be represented (degenerate or duplicate) and were skipped.",
-			NumDuplicatedVertices, NumUninsertableTriangles, TriangleCount());
+			DuplicatedVertices.Num(), NumUninsertableTriangles, TriangleCount());
 	}
 
-	// Clear out unreferenced elements (w/ no associated triangle, and thus no associated parent vertex)
+	OutDynamicMesh.EnableAttributes();
+	OutDynamicMesh.Attributes()->SetNumNormalLayers(1);
+	OutDynamicMesh.Attributes()->SetNumWeightLayers(WeightLayers.Num());
+
+	const int32 NumSourceUVChannels = GetNumSourceUVChannels();
+	const int32 NumUVChannels = GetNumUVChannels();
+	OutDynamicMesh.Attributes()->SetNumUVLayers(GetNumUVChannels());
+
+	TArray<Geometry::FDynamicMeshWeightAttribute*> ResultWeightLayers;
+	ResultWeightLayers.Reserve(WeightLayers.Num());
+	for (const TPair<FName, TArray<float>>& WeightLayer : WeightLayers)
+	{
+		Geometry::FDynamicMeshWeightAttribute* ResultWeightLayer = OutDynamicMesh.Attributes()->GetWeightLayer(ResultWeightLayers.Num());
+		ResultWeightLayer->SetName(WeightLayer.Key);
+		ResultWeightLayers.Add(ResultWeightLayer);
+	}
+
+	Geometry::FDynamicMeshNormalOverlay* NormalOverlay = OutDynamicMesh.Attributes()->PrimaryNormals();
+
+	TArray<Geometry::FDynamicMeshUVOverlay*> UVOverlays;
+	UVOverlays.Reserve(NumUVChannels);
+	for (int32 ChannelIdx = 0; ChannelIdx < NumUVChannels; ++ChannelIdx)
+	{
+		UVOverlays.Add(OutDynamicMesh.Attributes()->GetUVLayer(ChannelIdx));
+	}
+
+	// Helper to copy attributes over to a vertex, giving it elements with its own ID
+	auto CopyPerVertexAttributes = [this, &UVOverlays, NormalOverlay, NumSourceUVChannels, &ResultWeightLayers]
+		(int32 SourceVID, int32 TargetVID)
+	{
+		const FVector2f ChannelUV = GetChannelUV(SourceVID);
+		UVOverlays[0]->InsertElement(TargetVID, &ChannelUV.X, /* bUnsafe = */ true);
+
+		for (int32 ChannelIdx = 0; ChannelIdx < NumSourceUVChannels; ++ChannelIdx)
+		{
+			const FVector2f UV = GetVertexUV(SourceVID, ChannelIdx);
+			UVOverlays[ChannelIdx + SOURCE_UV_OFFSET]->InsertElement(TargetVID, &UV.X, /* bUnsafe = */ true);
+		}
+
+		const FVector3f Normal = GetVertexNormal(SourceVID);
+		NormalOverlay->InsertElement(TargetVID, &Normal.X, /* bUnsafe = */ true);
+
+		int32 LayerIndex = 0;
+		for (const TPair<FName, TArray<float>>& WeightLayer : WeightLayers)
+		{
+			ResultWeightLayers[LayerIndex++]->SetNewValue(TargetVID, &WeightLayer.Value[SourceVID]);
+		}
+	};
+
+	NormalOverlay->BeginUnsafeElementsInsert();
 	for (Geometry::FDynamicMeshUVOverlay* UVOverlay : UVOverlays)
 	{
-		UVOverlay->FreeUnusedElements(nullptr);
+		UVOverlay->BeginUnsafeElementsInsert();
 	}
-	NormalOverlay->FreeUnusedElements(nullptr);
+	for (int VertexIndex : VertexIndicesItr())
+	{
+		CopyPerVertexAttributes(VertexIndex, VertexIndex);
+	}
+	for (const TPair<int32, int32>& Duplicate : DuplicatedVertices)
+	{
+		CopyPerVertexAttributes(Duplicate.Value, Duplicate.Key);
+	}
+	NormalOverlay->EndUnsafeElementsInsert();
+	for (Geometry::FDynamicMeshUVOverlay* UVOverlay : UVOverlays)
+	{
+		UVOverlay->EndUnsafeElementsInsert();
+	}
+
+	// Element ID is always vertex ID, so overlay tris match mesh tris. The overlays are independent, so fill them in parallel.
+	ParallelFor(NumUVChannels + 1, [&OutDynamicMesh, &UVOverlays, NormalOverlay, NumUVChannels](int32 OverlayIndex)
+	{
+		auto FillOverlay = [&OutDynamicMesh]<typename OverlayType>(OverlayType* Overlay)
+		{
+			for (int TriangleIndex : OutDynamicMesh.TriangleIndicesItr())
+			{
+				Overlay->SetTriangle(TriangleIndex, OutDynamicMesh.GetTriangle(TriangleIndex));
+			}
+			// Clear out unreferenced elements (w/ no associated triangle, and thus no associated parent vertex)
+			Overlay->FreeUnusedElements(nullptr);
+		};
+		if (OverlayIndex < NumUVChannels)
+		{
+			FillOverlay(UVOverlays[OverlayIndex]);
+		}
+		else
+		{
+			FillOverlay(NormalOverlay);
+		}
+	});
 }
 
 void FMeshData::ConvertFromDynamicMesh(const Geometry::FDynamicMesh3& InDynamicMesh)
