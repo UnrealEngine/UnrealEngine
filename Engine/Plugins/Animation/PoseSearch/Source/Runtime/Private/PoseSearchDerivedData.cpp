@@ -2622,14 +2622,15 @@ void FAsyncPoseSearchDatabasesManagement::OnAssetsPreDelete(TArray<UObject*> con
 			FPoseSearchDatabaseAsyncCacheTask* AsyncCacheTask = TaskPtr.Get();
 			check(AsyncCacheTask);
 
-			const UPoseSearchDatabase* Database = TaskPtr->GetDatabase();
-			check(Database);
-
-			MappedAsyncCacheTasks.Add(Database).Add(AsyncCacheTask);
-			
-			if (const UObject* NonPackageOuter = GetNonPackageOuter(Database))
+			// Database can be null if the task was Cancelled/Ended/Failed and Database was already garbage collected, but Tick hasn't been called yet to remove the task
+			if (const UPoseSearchDatabase* Database = TaskPtr->GetDatabase())
 			{
-				MappedAsyncCacheTasks.Add(NonPackageOuter).Add(AsyncCacheTask);
+				MappedAsyncCacheTasks.Add(Database).Add(AsyncCacheTask);
+
+				if (const UObject* NonPackageOuter = GetNonPackageOuter(Database))
+				{
+					MappedAsyncCacheTasks.Add(NonPackageOuter).Add(AsyncCacheTask);
+				}
 			}
 		}
 
