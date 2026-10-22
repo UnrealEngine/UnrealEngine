@@ -345,6 +345,7 @@ protected:
 
 	UE_API virtual void OnBeginStroke(const FRay& WorldRay) override;
 	UE_API virtual void OnEndStroke() override;
+	UE_API virtual void OnCancelStroke() override;
 
 	UE_API virtual TUniquePtr<FMeshSculptBrushOp>& GetActiveBrushOp();
 

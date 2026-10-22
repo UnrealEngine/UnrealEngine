@@ -655,6 +655,31 @@ void UDataflowEditorWeightMapPaintTool::OnEndStroke()
 	EndChange();
 }
 
+void UDataflowEditorWeightMapPaintTool::OnCancelStroke()
+{
+	if (!ActiveWeightMap)
+	{
+		return;
+	}
+
+	GetActiveBrushOp()->CancelStroke();
+
+	// roll back the stroke's applied stamps and discard its change record, so an interrupted
+	// stroke leaves no trace
+	if (ActiveWeightEditChangeTracker)
+	{
+		const TUniquePtr<FDynamicMeshChange> StrokeChange = ActiveWeightEditChangeTracker->EndChange();
+		ActiveWeightEditChangeTracker = nullptr;
+		if (StrokeChange)
+		{
+			StrokeChange->Apply(GetSculptMesh(), true /*bRevert*/);
+			UpdateVertexColorOverlay();
+			DynamicMeshComponent->FastNotifyVertexAttributesUpdated(EMeshRenderAttributeFlags::VertexColors);
+		}
+		LongTransactions.Close(GetToolManager());
+	}
+}
+
 
 
 
