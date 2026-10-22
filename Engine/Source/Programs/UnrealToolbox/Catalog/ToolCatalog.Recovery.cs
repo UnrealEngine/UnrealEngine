@@ -99,9 +99,14 @@ namespace UnrealToolbox
 				}
 
 				// Serialize the completed result without exposing it to launch or cleanup before the write succeeds.
-				await SaveStateContentsAsync(CancellationToken.None, item, recovery.State);
+				ItemState completed = recovery.State;
+				if (completed.PostInstallPending && completed.Current is { } currentDeployment)
+				{
+					completed = completed with { Pending = new PendingToolDeploymentInfo(true, "The installed version is available. Retry to finish setup.", new ToolDeploymentInfo(currentDeployment.Id, currentDeployment.Version), ShowLogLink: true) };
+				}
+				await SaveStateContentsAsync(CancellationToken.None, item, completed);
 				UpdateStateAndNotify(item, current => ReferenceEquals(current.SaveRecovery, recovery) && Equals(current.MarketplaceSource, recovery.State.MarketplaceSource)
-					? ApplyDeploymentState(current, recovery.State)
+					? ApplyDeploymentState(current, completed)
 					: current with { LifecycleError = "The installation changed while saving. Refresh the tool list before retrying." });
 			}
 			catch (Exception ex)
@@ -234,17 +239,16 @@ namespace UnrealToolbox
 			await _stateWriteSemaphore.WaitAsync(CancellationToken.None);
 			try
 			{
-				UpdateStateAndNotify(item, state => state with { Current = null, ManagedToolsRoot = null, ObservedVersion = null });
+				UpdateStateAndNotify(item, state => state with { Current = null, ManagedToolsRoot = null, ObservedVersion = null, PostInstallPending = false });
 				await SaveStateContentsAsync(CancellationToken.None);
 				UpdateStateAndNotify(item, state => state with { Pending = null });
-				_logger.LogInformation("Forgot missing deployment record for {ToolId}. No uninstaller was run.", item.Id);
-				completion.TrySetResult();
 			}
 			catch (Exception ex)
 			{
 				UpdateStateAndNotify(item, state => state with
 				{
 					Current = previousState.Current,
+					PostInstallPending = previousState.PostInstallPending,
 					ManagedToolsRoot = previousState.ManagedToolsRoot,
 					ObservedVersion = previousState.ObservedVersion,
 					Pending = previousState.Pending,
@@ -252,11 +256,22 @@ namespace UnrealToolbox
 				});
 				_logger.LogWarning(ex, "Unable to forget missing deployment for {ToolId}", item.Id);
 				completion.TrySetException(ex);
+				return;
 			}
 			finally
 			{
 				_stateWriteSemaphore.Release();
 			}
+			_logger.LogInformation("Forgot missing deployment record for {ToolId}. No uninstaller was run.", item.Id);
+			try
+			{
+				_requestCleanup();
+			}
+			catch (Exception exception)
+			{
+				_logger.LogWarning(exception, "Unable to request cleanup after forgetting {ToolId}", item.Id);
+			}
+			completion.TrySetResult();
 		}
 	}
 }

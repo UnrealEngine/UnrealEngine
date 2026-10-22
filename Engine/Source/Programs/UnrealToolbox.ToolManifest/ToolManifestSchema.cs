@@ -60,6 +60,11 @@ namespace UnrealToolbox
 			WriteToolCommandProperty(writer, "installCommand", "Command to run when installing.");
 			WriteToolCommandProperty(writer, "updateCommand", "Command to run when updating in place.");
 			WriteToolCommandProperty(writer, "uninstallCommand", "Command to run when uninstalling.");
+			if (!toolOwned)
+			{
+				WriteToolCommandProperty(writer, "postInstallCommand", "Archive finalization command run after stable registrations and Current are durable. Failure retains the deployment for explicit retry.");
+				WriteLaunchersProperty(writer);
+			}
 			WriteRunCommandProperty(writer);
 			WriteToolExtensionsProperty(writer);
 			writer.WriteEndObject();
@@ -109,6 +114,7 @@ namespace UnrealToolbox
 			WriteToolCommandDefinition(writer, "toolCommand", includeProfileName: false, includeWorkspaceTool: false);
 			WriteToolCommandDefinition(writer, "workspaceToolCommand", includeProfileName: true, includeWorkspaceTool: true);
 			WriteToolCommandDefinition(writer, "launchProfile", includeProfileName: true, includeWorkspaceTool: false);
+			WriteLauncherDefinition(writer);
 			WriteInstallerDefinition(writer);
 			WriteInstalledVersionDefinition(writer);
 			WriteToolMenuItemDefinition(writer);
@@ -238,6 +244,49 @@ namespace UnrealToolbox
 			writer.WriteEndObject();
 		}
 
+		static void WriteLaunchersProperty(Utf8JsonWriter writer)
+		{
+			writer.WriteStartObject("launchers");
+			writer.WriteString("type", "object");
+			writer.WriteString("description", "Stable launcher declarations keyed by an immutable identifier. IDs, aliases and Start menu names must be distinct ignoring case.");
+			writer.WriteStartObject("propertyNames");
+			writer.WriteString("type", "string");
+			writer.WriteNumber("maxLength", 64);
+			writer.WriteString("pattern", ToolLaunchPaths.IdentifierPattern);
+			writer.WriteEndObject();
+			writer.WriteStartObject("additionalProperties");
+			writer.WriteString("$ref", "#/$defs/launcher");
+			writer.WriteEndObject();
+			writer.WriteEndObject();
+		}
+
+		static void WriteLauncherDefinition(Utf8JsonWriter writer)
+		{
+			writer.WriteStartObject("launcher");
+			writer.WriteString("type", "object");
+			writer.WriteBoolean("additionalProperties", false);
+			writer.WriteStartArray("required");
+			writer.WriteStringValue("command");
+			writer.WriteEndArray();
+			writer.WriteStartObject("properties");
+			WriteToolCommandProperty(writer, "command", "Direct child command. Omitted workingDirectory preserves the caller's current directory.");
+			writer.WriteStartObject("commandAlias");
+			writer.WriteString("type", "string");
+			writer.WriteNumber("maxLength", 64);
+			writer.WriteString("pattern", ToolLaunchPaths.IdentifierPattern);
+			writer.WriteString("description", "Optional command name in the Toolbox user command directory.");
+			writer.WriteEndObject();
+			writer.WriteStartObject("startMenuName");
+			writer.WriteString("type", "string");
+			writer.WriteNumber("maxLength", 251);
+			writer.WriteString("pattern", ToolLaunchPaths.ShortcutNamePattern);
+			writer.WriteString("description", "Optional shortcut name beneath Programs/Unreal Toolbox.");
+			writer.WriteEndObject();
+			WriteBooleanProperty(writer, "startup", "Allows explicit enablement at sign-in. Installation and updates never enable startup.");
+			writer.WriteEndObject();
+			writer.WriteEndObject();
+		}
+
 		static void WriteInstalledVersionProperty(Utf8JsonWriter writer)
 		{
 			writer.WriteStartObject("installedVersion");
@@ -263,7 +312,7 @@ namespace UnrealToolbox
 			writer.WriteEndArray();
 			writer.WriteStartObject("not");
 			writer.WriteStartArray("anyOf");
-			foreach (string command in new[] { "installCommand", "updateCommand", "uninstallCommand" })
+			foreach (string command in new[] { "installCommand", "updateCommand", "uninstallCommand", "postInstallCommand", "launchers" })
 			{
 				writer.WriteStartObject();
 				writer.WriteStartArray("required");

@@ -299,7 +299,12 @@ sign()
 		if [[ "$file" != "$macos_dir/UnrealToolbox" ]]
 		then
 			/bin/chmod u+w "$file"
-			/usr/bin/codesign --force --options runtime --timestamp --sign "$identity" "$file"
+			if [[ "$file" == "$macos_dir/cli/UnrealToolbox.Cli" ]]
+			then
+				/usr/bin/codesign --force --options runtime --timestamp --entitlements "$entitlements" --sign "$identity" "$file"
+			else
+				/usr/bin/codesign --force --options runtime --timestamp --sign "$identity" "$file"
+			fi
 		fi
 	done < <(/usr/bin/find "$macos_dir" -type f -print0)
 
@@ -341,7 +346,7 @@ verify_signature()
 	then
 		/usr/bin/grep -Eq '^CodeDirectory .*flags=.*[(,]runtime[),]' <<< "$details" || fail "hardened runtime is missing: $file"
 	fi
-	if [[ "$identifier" == "com.epicgames.UnrealToolbox" ]]
+	if [[ "$identifier" == "com.epicgames.UnrealToolbox" || "$file" == "$macos_dir/cli/UnrealToolbox.Cli" ]]
 	then
 		local effective_entitlements="$staging_dir/.effective-entitlements.plist"
 		/usr/bin/codesign --display --entitlements :- "$file" > "$effective_entitlements" 2>/dev/null
@@ -433,6 +438,7 @@ validate()
 	fi
 
 	[[ -x "$macos_dir/UnrealToolbox" ]] || fail "application host is not executable"
+	[[ -x "$macos_dir/cli/UnrealToolbox.Cli" ]] || fail "managed launch helper is not executable"
 	/usr/bin/cmp "$profile" "$macos_dir/Deploy.json"
 	/usr/bin/cmp "$build_version_source" "$resources_dir/Build.version"
 

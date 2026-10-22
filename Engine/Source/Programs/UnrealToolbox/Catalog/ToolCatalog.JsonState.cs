@@ -184,6 +184,8 @@ namespace UnrealToolbox
 			[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
 			public JsonElement? ToolOwned { get; set; }
 			public JsonDeploymentState? Current { get; set; }
+			[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+			public bool PostInstallPending { get; set; }
 			public JsonDeploymentState? LatestMarketplace { get; set; }
 			public ToolSourceKind? SourceKind { get; set; }
 			public string? SourceDetail { get; set; }
@@ -218,6 +220,7 @@ namespace UnrealToolbox
 					: state.InvalidToolOwnedState;
 				MsiProductId = state.MarketplaceSource?.Kind == ToolSourceKind.UnrealGameSync ? null : state.MsiProductId;
 				Current = (state.Current == null) ? null : new JsonDeploymentState(state.Current);
+				PostInstallPending = state.Current != null && state.PostInstallPending;
 				if (state.Current != null
 					&& state.CurrentMsiProductCode != null
 					&& state.MarketplaceSource?.Kind != ToolSourceKind.UnrealGameSync)

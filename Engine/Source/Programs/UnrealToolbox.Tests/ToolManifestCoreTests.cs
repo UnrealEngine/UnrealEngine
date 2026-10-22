@@ -550,7 +550,7 @@ namespace UnrealToolbox.Tests
 			JsonElement installerDependency = document.RootElement.GetProperty("dependentSchemas").GetProperty("installer");
 			Assert.Contains(installerDependency.GetProperty("required").EnumerateArray(), item => item.GetString() == "runCommand");
 			JsonElement exclusions = installerDependency.GetProperty("not").GetProperty("anyOf");
-			Assert.Equal(new[] { "installCommand", "updateCommand", "uninstallCommand" }, exclusions.EnumerateArray().Select(item => item.GetProperty("required")[0].GetString()));
+			Assert.Equal(new[] { "installCommand", "updateCommand", "uninstallCommand", "postInstallCommand", "launchers" }, exclusions.EnumerateArray().Select(item => item.GetProperty("required")[0].GetString()));
 		}
 
 		[Fact]

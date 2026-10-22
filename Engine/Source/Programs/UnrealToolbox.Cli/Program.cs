@@ -26,6 +26,7 @@ namespace UnrealToolbox.Cli
 					"run-local" => RunLocal(args.Skip(1).ToArray()),
 					"tool" => await RunToolAsync(args.Skip(1).ToArray()),
 					"terminal-run" => await TerminalRunner.RunAsync(args.Skip(1).ToArray()),
+					"launch-leased" when args.Length == 2 => await ToolLaunchBroker.RunAsync(args[1]),
 					"msi-owned" or "msi-admit" => UsageError("Exclusive MSI caller authorization is retired. Use standard Windows MSI servicing or a standard Toolbox package."),
 					_ => UsageError($"Unknown command '{args[0]}'."),
 				};
@@ -61,6 +62,10 @@ namespace UnrealToolbox.Cli
 			Func<ToolUpdateRequest, CancellationToken, Task<ToolUpdateResponse>>? sendAsync = null, TextWriter? output = null)
 		{
 			output ??= Console.Out;
+			if (args.Length != 0 && args[0].ToLowerInvariant() is "resolve" or "run" or "startup")
+			{
+				return await ManagedToolCommands.RunAsync(args, output);
+			}
 			ToolUpdateRequest request;
 			try
 			{
@@ -650,6 +655,11 @@ namespace UnrealToolbox.Cli
 			Console.WriteLine("  UnrealToolbox.Cli tool status <tool-id>");
 			Console.WriteLine("  UnrealToolbox.Cli tool update <tool-id> --deployment <id> --wait-pid <pid> [--wait-pid <pid> ...]");
 			Console.WriteLine("    Windows only. Toolbox must be running. JSON output. Queued does not mean installed.");
+			Console.WriteLine("  UnrealToolbox.Cli tool resolve <tool-id> <launcher-id> [--data-dir <folder>]");
+			Console.WriteLine("  UnrealToolbox.Cli tool run <tool-id> <launcher-id> [--data-dir <folder>] [--startup] [--raw-arguments-base64 <UTF8Base64>] -- [arguments...]");
+			Console.WriteLine("    Runs locally without requiring Toolbox to be open. Preserves caller streams and returns the child exit code.");
+			Console.WriteLine("  UnrealToolbox.Cli tool startup status <tool-id> <launcher-id> [--data-dir <folder>]");
+			Console.WriteLine("  UnrealToolbox.Cli tool startup set <tool-id> <launcher-id> --enabled true|false [--external-trigger <Startup-file>] [--data-dir <folder>]");
 			Console.WriteLine("  UnrealToolbox.Cli manifest schema [--kind managed|tool-owned] [--out <file>]");
 			Console.WriteLine("  UnrealToolbox.Cli manifest init --out <package-dir>");
 			Console.WriteLine("  UnrealToolbox.Cli manifest validate <manifest-file|package-dir> [--kind managed|tool-owned]");

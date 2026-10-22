@@ -60,9 +60,75 @@ namespace UnrealToolbox
 			ValidateLaunchHelpers(config.InstallCommand, "installCommand", false, result);
 			ValidateLaunchHelpers(config.UpdateCommand, "updateCommand", false, result);
 			ValidateLaunchHelpers(config.UninstallCommand, "uninstallCommand", false, result);
+			ValidateManagedLaunchers(config, result);
 			ValidateMenuLaunchHelpers(config.PopupMenu, "popupMenu", result);
 			ValidateExtensions(config.ToolExtensions, packageDir, result);
 			return result;
+		}
+
+		static void ValidateManagedLaunchers(ToolConfig config, ToolManifestValidationResult result)
+		{
+			if (config.PostInstallCommand != null)
+			{
+				ValidateDirectCommand(config.PostInstallCommand, "postInstallCommand", result);
+				if (config.Installer != null || config.LifecycleOwner == "tool")
+				{
+					result.AddError("postInstallCommand", "postInstallCommand requires a Toolbox-managed archive deployment.");
+				}
+			}
+			if (config.Launchers == null)
+			{
+				return;
+			}
+			if (config.LifecycleOwner == "tool" || config.Installer != null)
+			{
+				result.AddError("launchers", "Stable launchers require a Toolbox-managed archive Current deployment.");
+			}
+			HashSet<string> ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+			HashSet<string> aliases = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+			HashSet<string> menuNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+			foreach ((string id, ToolLauncher? launcher) in config.Launchers)
+			{
+				string path = $"launchers.{id}";
+				if (!ToolLaunchPaths.IsIdentifier(id) || !ids.Add(id))
+				{
+					result.AddError(path, "Launcher IDs must be distinct portable file names of at most 64 ASCII letters, digits, hyphens, underscores or periods. A period cannot start or end the ID. Windows device names are reserved.");
+				}
+				if (launcher == null)
+				{
+					result.AddError(path, "A launcher declaration must be an object.");
+					continue;
+				}
+				ValidateDirectCommand(launcher.Command, path + ".command", result);
+				if (launcher.CommandAlias != null && (!ToolLaunchPaths.IsIdentifier(launcher.CommandAlias) || !aliases.Add(launcher.CommandAlias)))
+				{
+					result.AddError(path + ".commandAlias", "Command aliases must be distinct portable identifiers. Windows device names are reserved.");
+				}
+				if (launcher.StartMenuName != null && (!ToolLaunchPaths.IsShortcutName(launcher.StartMenuName) || !menuNames.Add(launcher.StartMenuName)))
+				{
+					result.AddError(path + ".startMenuName", "Start menu names must be distinct Windows file names without path separators, surrounding whitespace, a trailing period or a reserved device name.");
+				}
+			}
+		}
+
+		static void ValidateDirectCommand(ToolCommand? command, string path, ToolManifestValidationResult result)
+		{
+			if (command == null)
+			{
+				result.AddError(path, "A direct command object is required.");
+				return;
+			}
+			ValidateRunCommand(command, path, result);
+			if (command.Children != null || command.LaunchHelper != null || command.WorkspaceTool || command.RequiredProjectPaths != null || command.Name != null)
+			{
+				result.AddError(path, "Use a direct command without launch profiles, workspace expansion or a terminal helper.");
+			}
+			if (command.FileName?.Contains('\0', StringComparison.Ordinal) == true
+				|| command.WorkingDirectory?.Contains('\0', StringComparison.Ordinal) == true
+				|| command.Arguments?.Any(argument => argument == null || argument.Contains('\0', StringComparison.Ordinal)) == true)
+			{
+				result.AddError(path, "Command values cannot contain null characters, and arguments must be strings.");
+			}
 		}
 
 		static void ValidateLifecycle(ToolConfig config, bool allowToolOwned, ToolManifestValidationResult result)

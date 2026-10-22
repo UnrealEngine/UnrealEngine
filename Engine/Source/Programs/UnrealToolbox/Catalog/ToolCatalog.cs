@@ -82,6 +82,8 @@ namespace UnrealToolbox
 		readonly BackgroundTask _updateTask;
 		readonly AsyncEvent _cleanupEvent;
 		readonly BackgroundTask _cleanupTask;
+		// Discovery can prune and recreate Item instances while cleanup is running.
+		readonly Dictionary<ToolId, TaskCompletionSource> _toolCleanupCompletions = new Dictionary<ToolId, TaskCompletionSource>();
 		readonly SemaphoreSlim _msiSemaphore;
 #pragma warning disable CA2213 // Fire-and-forget state writes may outlive shutdown
 		readonly SemaphoreSlim _stateWriteSemaphore;
@@ -274,7 +276,7 @@ namespace UnrealToolbox
 		{
 		}
 
-		internal ToolCatalog(IEnumerable<IToolMarketplace> marketplaces, ILogger<ToolCatalog> logger, IToolboxTelemetry telemetry, ToolboxTelemetryEventBuilder telemetryEventBuilder, IToolLaunchSettingsService launchSettingsService, IProjectContextService? projectContextService, IWorkspaceProfileGenerator? profileGenerator, FileReference configFile, DirectoryReference toolsDir, Action? requestCleanup = null, CatalogStateWriter? stateWriter = null, MsiCommandRunner? msiCommandRunner = null, MsiPackageProductCodeReader? msiPackageProductCodeReader = null, MsiProductRegistrationQuery? msiProductRegistrationQuery = null, MsiWindowsPredicate? isWindows = null, MsiExecutablePathResolver? msiExecutablePath = null, ManagedToolRootProbe? managedToolRootProbe = null, ManagedToolPathProbe? managedToolPathProbe = null, JsonConfig<GeneralSettings>? generalSettings = null, ManagedToolWritableProbe? managedToolWritableProbe = null, WindowsInstalledVersion.PeFileVersionReader? peFileVersionReader = null, MsiPackageIdentityReader? msiPackageIdentityReader = null, MsiProductResolver? msiProductResolver = null, MsiProductVersionReader? msiProductVersionReader = null, ToolProcessIdProbe? toolProcessIdProbe = null, IProcessRunner? processRunner = null, ToolboxSentry? sentry = null, Func<MsiProductInstance, string?>? msiProductPackageCodeReader = null, string? ownedMsiStateDirectory = null, Func<CurrentToolDeploymentInfo, CancellationToken, Task>? ugsUninstallVerifier = null, Func<string, FileAttributes>? externalFileAttributesReader = null, WindowsInstalledVersion.PeFileVersionReader? peProductVersionReader = null, TimeSpan? externalObservationTimeout = null)
+		internal ToolCatalog(IEnumerable<IToolMarketplace> marketplaces, ILogger<ToolCatalog> logger, IToolboxTelemetry telemetry, ToolboxTelemetryEventBuilder telemetryEventBuilder, IToolLaunchSettingsService launchSettingsService, IProjectContextService? projectContextService, IWorkspaceProfileGenerator? profileGenerator, FileReference configFile, DirectoryReference toolsDir, Action? requestCleanup = null, CatalogStateWriter? stateWriter = null, MsiCommandRunner? msiCommandRunner = null, MsiPackageProductCodeReader? msiPackageProductCodeReader = null, MsiProductRegistrationQuery? msiProductRegistrationQuery = null, MsiWindowsPredicate? isWindows = null, MsiExecutablePathResolver? msiExecutablePath = null, ManagedToolRootProbe? managedToolRootProbe = null, ManagedToolPathProbe? managedToolPathProbe = null, JsonConfig<GeneralSettings>? generalSettings = null, ManagedToolWritableProbe? managedToolWritableProbe = null, WindowsInstalledVersion.PeFileVersionReader? peFileVersionReader = null, MsiPackageIdentityReader? msiPackageIdentityReader = null, MsiProductResolver? msiProductResolver = null, MsiProductVersionReader? msiProductVersionReader = null, ToolProcessIdProbe? toolProcessIdProbe = null, IProcessRunner? processRunner = null, ToolboxSentry? sentry = null, Func<MsiProductInstance, string?>? msiProductPackageCodeReader = null, string? ownedMsiStateDirectory = null, Func<CurrentToolDeploymentInfo, CancellationToken, Task>? ugsUninstallVerifier = null, Func<string, FileAttributes>? externalFileAttributesReader = null, WindowsInstalledVersion.PeFileVersionReader? peProductVersionReader = null, TimeSpan? externalObservationTimeout = null, Action<string, IReadOnlyDictionary<string, ToolLauncher>?>? prepareLaunchRegistration = null, Action<string, IReadOnlyDictionary<string, ToolLauncher>?>? completeLaunchRegistration = null, Action<string>? removeLaunchRegistration = null)
 		{
 			_marketplaces = marketplaces.ToList();
 			_logger = logger;
@@ -286,6 +288,9 @@ namespace UnrealToolbox
 			_profileGenerator = profileGenerator;
 			_configFile = configFile;
 			_toolsDir = toolsDir;
+			_prepareLaunchRegistration = prepareLaunchRegistration ?? ((id, launchers) => ManagedToolLaunchRegistration.Prepare(LaunchDataDirectory, id, launchers, _configFile.FullName, _toolsDir.FullName));
+			_completeLaunchRegistration = completeLaunchRegistration ?? ((id, launchers) => ManagedToolLaunchRegistration.Complete(LaunchDataDirectory, id, launchers, _configFile.FullName, _toolsDir.FullName));
+			_removeLaunchRegistration = removeLaunchRegistration ?? (id => ManagedToolLaunchRegistration.RemoveOwned(LaunchDataDirectory, id));
 			_processRunner = processRunner ?? new ProcessRunner();
 			_verifyUgsUninstall = ugsUninstallVerifier ?? VerifyUgsUninstallAsync;
 			_verifiesUgsUninstallThroughMarketplace = ugsUninstallVerifier == null;

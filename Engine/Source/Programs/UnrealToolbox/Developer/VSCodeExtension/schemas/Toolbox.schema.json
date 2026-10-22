@@ -5,6 +5,13 @@
   "type": "object",
   "additionalProperties": false,
   "properties": {
+    "lifecycleOwner": {
+      "type": "string",
+      "description": "Application lifecycle authority. Omission retains managed behavior.",
+      "enum": [
+        "managed"
+      ]
+    },
     "popupMenu": {
       "description": "Popup menu item for the tool.",
       "$ref": "#/$defs/toolMenuItem"
@@ -44,6 +51,22 @@
     "uninstallCommand": {
       "description": "Command to run when uninstalling.",
       "$ref": "#/$defs/toolCommand"
+    },
+    "postInstallCommand": {
+      "description": "Archive finalization command run after stable registrations and Current are durable. Failure retains the deployment for explicit retry.",
+      "$ref": "#/$defs/toolCommand"
+    },
+    "launchers": {
+      "type": "object",
+      "description": "Stable launcher declarations keyed by an immutable identifier. IDs, aliases and Start menu names must be distinct ignoring case.",
+      "propertyNames": {
+        "type": "string",
+        "maxLength": 64,
+        "pattern": "^(?!(?:[Cc][Oo][Nn](?:[Ii][Nn]\\$|[Oo][Uu][Tt]\\$)?|[Pp][Rr][Nn]|[Aa][Uu][Xx]|[Nn][Uu][Ll]|(?:[Cc][Oo][Mm]|[Ll][Pp][Tt])[1-9\\u00B9\\u00B2\\u00B3])(?:[.]|(?![\\s\\S])))[A-Za-z0-9_-](?:[A-Za-z0-9_.-]*[A-Za-z0-9_-])?(?![\\s\\S])"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/launcher"
+      }
     },
     "runCommand": {
       "description": "Command or launch profiles to run when launching the tool. A profile array can include one workspaceTool template alongside plain profiles.",
@@ -123,6 +146,16 @@
           {
             "required": [
               "uninstallCommand"
+            ]
+          },
+          {
+            "required": [
+              "postInstallCommand"
+            ]
+          },
+          {
+            "required": [
+              "launchers"
             ]
           }
         ]
@@ -210,6 +243,7 @@
         "fileName": {
           "type": "string",
           "minLength": 1,
+          "pattern": "[^\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]",
           "description": "Executable to run. Project-context properties are not supported in this field."
         },
         "arguments": {
@@ -241,6 +275,7 @@
         "fileName": {
           "type": "string",
           "minLength": 1,
+          "pattern": "[^\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]",
           "description": "Executable to run. Project-context properties are not supported in this field."
         },
         "arguments": {
@@ -297,6 +332,7 @@
         "fileName": {
           "type": "string",
           "minLength": 1,
+          "pattern": "[^\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]",
           "description": "Executable to run. Project-context properties are not supported in this field."
         },
         "arguments": {
@@ -309,6 +345,35 @@
         "workingDirectory": {
           "type": "string",
           "description": "Working directory for the process. Fully qualified paths are used as provided. Relative paths resolve from the tool installation directory. On Windows, rooted paths that are not fully qualified, such as \\Config, /Config, or C:Config, are rejected."
+        }
+      }
+    },
+    "launcher": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "command"
+      ],
+      "properties": {
+        "command": {
+          "description": "Direct child command. Omitted workingDirectory preserves the caller\u0027s current directory.",
+          "$ref": "#/$defs/toolCommand"
+        },
+        "commandAlias": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^(?!(?:[Cc][Oo][Nn](?:[Ii][Nn]\\$|[Oo][Uu][Tt]\\$)?|[Pp][Rr][Nn]|[Aa][Uu][Xx]|[Nn][Uu][Ll]|(?:[Cc][Oo][Mm]|[Ll][Pp][Tt])[1-9\\u00B9\\u00B2\\u00B3])(?:[.]|(?![\\s\\S])))[A-Za-z0-9_-](?:[A-Za-z0-9_.-]*[A-Za-z0-9_-])?(?![\\s\\S])",
+          "description": "Optional command name in the Toolbox user command directory."
+        },
+        "startMenuName": {
+          "type": "string",
+          "maxLength": 251,
+          "pattern": "^(?!(?:[Cc][Oo][Nn](?:[Ii][Nn]\\$|[Oo][Uu][Tt]\\$)?|[Pp][Rr][Nn]|[Aa][Uu][Xx]|[Nn][Uu][Ll]|(?:[Cc][Oo][Mm]|[Ll][Pp][Tt])[1-9\\u00B9\\u00B2\\u00B3])[ .]*(?:[.]|(?![\\s\\S])))(?![\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000])[^\\u0000-\\u001F\u003C\u003E:\u0022/\\\\|?*]*[^\\u0000-\\u001F\u003C\u003E:\u0022/\\\\|?*.\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000](?![\\s\\S])",
+          "description": "Optional shortcut name beneath Programs/Unreal Toolbox."
+        },
+        "startup": {
+          "type": "boolean",
+          "description": "Allows explicit enablement at sign-in. Installation and updates never enable startup."
         }
       }
     },
@@ -344,11 +409,35 @@
           "type": "boolean",
           "description": "Requires Toolbox-owned per-user MSI execution and application admission. Requires manualInstall=true, requiresElevation=false, hidden=false and no installHandoff."
         },
+        "nativeRepair": {
+          "type": "boolean",
+          "description": "Allows native MSI Repair without the install handoff. Enable only when the MSI can safely repair the application without that helper."
+        },
+        "installHandoffProbe": {
+          "type": "boolean",
+          "description": "Skip the helper when the MSI upgrade family is installed. Otherwise run installHandoff with --toolbox-probe: exit 0 selects native MSI, exit 10 selects migration, and other results stop installation. The MSI must safely install and update without the helper when the family is registered or the probe returns 0. The probe must be read-only, must not wait for user input and must complete within 30 seconds. On failure, write the reason to standard output for the Toolbox log. Cancellation or timeout stops detection before any installer starts. Requires installHandoff and upgradeCode. Retained incomplete handoffs always resume through the helper."
+        },
         "installHandoff": {
           "type": "string",
           "pattern": "^(?!/)(?!.*:)(?!.*\\\\)(?!.*(?:^|/)\\.\\.[ .]*(?:/|(?![\\s\\S])))(?=.*\\S).*\\.exe(?![\\s\\S])",
           "description": "Contained executable implementing the resumable Toolbox MSI install handoff. Requires manualInstall=true, requiresElevation=false and hidden=false."
         }
+      },
+      "if": {
+        "required": [
+          "installHandoffProbe"
+        ],
+        "properties": {
+          "installHandoffProbe": {
+            "const": true
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "installHandoff",
+          "upgradeCode"
+        ]
       },
       "not": {
         "required": [

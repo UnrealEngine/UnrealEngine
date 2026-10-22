@@ -95,7 +95,19 @@ namespace UnrealToolbox
 							: ResolveExternalLaunchCommand(context, profile.Command, useTerminal, workingDirectory);
 						if (useTerminal)
 						{
-							_processRunner.Start(CreateTerminalLaunch(command, context.ApplicationDirectory.FullName, workingDirectory, additionalArguments, AppContext.BaseDirectory));
+							DetachedLaunch terminal = CreateTerminalLaunch(command, context.ApplicationDirectory.FullName, workingDirectory, additionalArguments, AppContext.BaseDirectory);
+							if (context.ExternalExecutablePath == null && !context.ToolId.ToString().StartsWith("local-", StringComparison.OrdinalIgnoreCase))
+							{
+								LaunchLeasedContext(context, new CapturedLaunch(terminal.Executable, terminal.Arguments, terminal.WorkingDirectory)
+								{
+									CreateNoWindow = false,
+									EnvironmentOverrides = GetToolLaunchEnvironment(),
+								});
+							}
+							else
+							{
+								_processRunner.Start(terminal);
+							}
 						}
 						else
 						{

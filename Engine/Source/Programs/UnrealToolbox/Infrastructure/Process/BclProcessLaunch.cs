@@ -61,7 +61,7 @@ public abstract class BclProcessLaunch
 		using Process? process = StartProcess(CreateStartInfo());
 	}
 
-	ProcessStartInfo CreateStartInfo()
+	internal ProcessStartInfo CreateStartInfo()
 	{
 		ProcessStartInfo startInfo = new ProcessStartInfo();
 		ConfigureStartInfo(startInfo);
@@ -151,6 +151,9 @@ public sealed class DetachedLaunch : BclProcessLaunch, ILaunchBlock
 /// </summary>
 public sealed class CapturedLaunch : BclProcessLaunch, IAwaitableLaunchBlock
 {
+	/// <summary>Optional child environment overrides. The parent environment is retained.</summary>
+	public IReadOnlyDictionary<string, string?>? EnvironmentOverrides { get; init; }
+
 	/// <summary>The executable path or name.</summary>
 	public string Executable { get; }
 
@@ -194,6 +197,13 @@ public sealed class CapturedLaunch : BclProcessLaunch, IAwaitableLaunchBlock
 		}
 		startInfo.UseShellExecute = false;
 		startInfo.WindowStyle = WindowStyle;
+		if (EnvironmentOverrides != null)
+		{
+			foreach ((string name, string? value) in EnvironmentOverrides)
+			{
+				startInfo.Environment[name] = value;
+			}
+		}
 		// Only redirect when there is somewhere to drain to. Redirecting without draining fills the OS
 		// pipe buffer and can deadlock the child; with no Output the launch is awaited for its exit code only.
 		if (Output != null)

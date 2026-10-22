@@ -14,6 +14,7 @@ namespace UnrealToolbox
 		{
 			public ExternalToolOperation? ExternalOperation { get; init; }
 			public bool ExternalProcessRunning { get; init; }
+			public bool PostInstallPending { get; init; }
 		}
 
 		[DebuggerDisplay("{Id}")]
@@ -46,7 +47,7 @@ namespace UnrealToolbox
 			ToolDeploymentInfo? IToolCatalogItem.Latest => _mainThreadLatest;
 			bool IToolCatalogItem.IsInstallReady => !_mainThreadState.LifecycleTransitionBlocked
 				&& (_mainThreadState.ToolOwnedIntegration is ToolOwnedIntegration integration ? CreateToolOwnedInfo(_mainThreadState, integration).CanInstall
-					: CanResumeRetainedMsi(_mainThreadState, _mainThreadState.MsiLifecycleIntent?.DeploymentId) || _mainThreadState.LatestMarketplace?.IsCached == false);
+					: _mainThreadState.PostInstallPending || CanResumeRetainedMsi(_mainThreadState, _mainThreadState.MsiLifecycleIntent?.DeploymentId) || _mainThreadState.LatestMarketplace?.IsCached == false);
 			bool IsInstallHandoffPending => CanResumeInstallHandoff(_mainThreadState, _mainThreadState.MsiLifecycleIntent?.DeploymentId);
 			bool IToolCatalogItem.IsInstallHandoffPending => IsInstallHandoffPending;
 			bool IToolCatalogItem.IsOwnedMsiRetryPending => false;

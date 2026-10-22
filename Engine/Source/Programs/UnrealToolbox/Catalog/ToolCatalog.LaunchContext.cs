@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Diagnostics;
 using EpicGames.Core;
 using EpicGames.Horde.Tools;
 using Microsoft.Extensions.Logging;
@@ -146,11 +147,63 @@ namespace UnrealToolbox
 		{
 			if (context.ExternalExecutablePath == null)
 			{
-				command.Launch(context.ApplicationDirectory.FullName, additionalArguments);
+				if (context.ToolId.ToString().StartsWith("local-", StringComparison.OrdinalIgnoreCase))
+				{
+					command.Launch(context.ApplicationDirectory.FullName, additionalArguments);
+					return;
+				}
+				ProcessStartInfo startInfo = command.CreateStartInfo(context.ApplicationDirectory.FullName, additionalArguments);
+				LaunchLeasedContext(context, new CapturedLaunch(startInfo.FileName, startInfo.ArgumentList.ToArray(), new DirectoryReference(startInfo.WorkingDirectory))
+				{
+					CreateNoWindow = startInfo.CreateNoWindow,
+					WindowStyle = startInfo.WindowStyle,
+					EnvironmentOverrides = GetToolLaunchEnvironment(),
+				});
 				return;
 			}
 			string directory = ToolCommand.ResolveWorkingDirectory(context.ApplicationDirectory.FullName, command.WorkingDirectory);
 			_processRunner.Start(new DetachedLaunch(command.FileName, (command.Arguments ?? Enumerable.Empty<string>()).Concat(additionalArguments).ToArray(), new DirectoryReference(directory)));
+		}
+
+		void LaunchLeasedContext(ToolLaunchContext context, CapturedLaunch launch)
+		{
+			IDisposable lease = ToolLaunchLease.AcquireRead(LaunchDataDirectory, context.ToolId.ToString());
+			try
+			{
+				lock (_workerThreadLockObject)
+				{
+					if (!_items.TryGetValue(context.ToolId, out Item? item)
+						|| !TryGetToolLaunchContext(item, out ToolLaunchContext? current, out _) || current == null
+						|| !current.MatchesApplication(context))
+					{
+						throw new InvalidOperationException("The active tool changed. Retry the launch.");
+					}
+				}
+				string cli = GetToolLaunchEnvironment()["UNREAL_TOOLBOX_CLI"]!;
+				IAwaitableProcessHandle process = _processRunner.Start(new LeasedToolLaunch(cli, LaunchDataDirectory, context.ToolId.ToString(), launch));
+				_ = RetainLaunchLeaseAsync(process, lease);
+			}
+			catch
+			{
+				lease.Dispose();
+				throw;
+			}
+		}
+
+		async Task RetainLaunchLeaseAsync(IAwaitableProcessHandle process, IDisposable lease)
+		{
+			using (lease)
+			await using (process)
+			{
+				try
+				{
+					await process.WaitForExitAsync(CancellationToken.None);
+				}
+				catch (Exception exception)
+				{
+					_logger.LogWarning(exception, "Unable to observe tool process exit");
+				}
+			}
 		}
 	}
 }

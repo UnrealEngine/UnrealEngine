@@ -172,6 +172,14 @@ namespace UnrealToolbox
 		{
 			lock (_workerThreadLockObject)
 			{
+				if (item._state.PostInstallPending && item._state.Current is { } retained)
+				{
+					if (isAutomaticUpdate)
+					{
+						return;
+					}
+					deployment = CreatePostInstallationRetry(retained);
+				}
 				if (item._state.LifecycleTransitionBlocked || item._state.SaveRecovery != null || (!isAutomaticUpdate && ShouldIgnoreManualDeployment(item)) || ((isAutomaticUpdate || !CanResumeRetainedMsi(item._state, deployment.Id)) && !TryBeginMsiLifecycleOperation(item)))
 				{
 					return;
@@ -203,9 +211,9 @@ namespace UnrealToolbox
 					return;
 				}
 				if (isAutomaticUpdate
-					&& lastDeploymentTask != null
+					&& (item._state.PostInstallPending || (lastDeploymentTask != null
 					&& !lastDeploymentTask.IsCompleted
-					&& (!lastDeploymentTask.IsAutomaticUpdate || lastDeploymentTask.Deployment.Id == deployment.Id))
+					&& (!lastDeploymentTask.IsAutomaticUpdate || lastDeploymentTask.Deployment.Id == deployment.Id))))
 				{
 					return;
 				}
@@ -248,6 +256,10 @@ namespace UnrealToolbox
 						return;
 					}
 					deployment = state.LatestMarketplace;
+					if (state.PostInstallPending && state.Current is { } retained)
+					{
+						deployment = CreatePostInstallationRetry(retained);
+					}
 					if (CanResumeRetainedMsi(state, state.MsiLifecycleIntent?.DeploymentId) && state.MsiLifecycleIntent is MsiLifecycleIntent intent)
 					{
 						deployment = new MarketplaceToolDeployment(intent.DeploymentId, intent.MarketplaceVersion)
@@ -627,12 +639,43 @@ namespace UnrealToolbox
 			ToolOperationContext operationContext = new ToolOperationContext();
 			ToolboxTelemetryFailureStage failureStage = ToolboxTelemetryFailureStage.Preparation;
 			DirectoryReference? promotionDirectory = null;
+			IDisposable? mutation = null;
 			bool isManifestMsiReplacement = currentBeforeUpdate != null
 				&& currentBeforeUpdate.Id != deploymentInfo.Id
 				&& previousState.IsManifestMsi;
 			try
 			{
+				await WaitForToolCleanupAsync(item.Id, cancellationToken);
 				ThrowIfLifecycleTransitionBlocked(GetItemStateSnapshot(item));
+				mutation = AcquireToolMutation(item.Id.ToString());
+				if (previousState.PostInstallPending && currentBeforeUpdate is { Dir: not null })
+				{
+					ThrowIfToolProcessRunning(currentBeforeUpdate.Dir);
+					ToolOperationResult retryResult = await CompletePostInstallationAsync(item,
+						new ToolOperationResult(true, ToolboxTelemetryErrorKind.None, null, ToolboxTelemetryInstallKind.DownloadOnly, currentBeforeUpdate.Config.RequiresElevation), cancellationToken);
+					try
+					{
+						_requestCleanup();
+					}
+					catch (Exception ex)
+					{
+						CaptureOperationFailure(ex, "catalog.persist");
+						_logger.LogWarning(ex, "Unable to request cleanup after setup for {ToolId}", item.Id);
+						RestoreAfterCommitFailure(item, GetItemStateSnapshot(item), deploymentInfo);
+						if (retryResult.Success)
+						{
+							retryResult = retryResult with { Success = false, ErrorKind = ClassifyErrorKind(ex), FailureStage = ToolboxTelemetryFailureStage.CleanupRequest };
+						}
+					}
+					CompleteSentryToolOperation(operation, retryResult);
+					RecordToolOperation(item, currentBeforeUpdate, isUpdate, GetElapsedMilliseconds(stopwatch), retryResult, usesCustomManagedRoot);
+					return;
+				}
+				if (currentBeforeUpdate?.Id == deploymentInfo.Id && IsManagedPortable(currentBeforeUpdate.Config))
+				{
+					UpdateStateAndNotify(item, state => state with { Pending = null });
+					return;
+				}
 				if (managedToolsRoot != null && !ManagedToolStorage.TryClaimToolDirectory(managedToolsRoot, item.Id, out string? ownershipError))
 				{
 					string error = ownershipError ?? "The managed tool folder cannot be claimed.";
@@ -775,7 +818,17 @@ namespace UnrealToolbox
 				try
 				{
 					failureStage = ToolboxTelemetryFailureStage.StatePersistence;
-					await SaveStateAsync(CancellationToken.None);
+					if (!operationResult.Success || item._state.Current?.Config is not { } config || !IsManagedPortable(config, previousState.Current?.Config))
+					{
+						await SaveStateAsync(CancellationToken.None);
+					}
+					if (operationResult.Success && GetItemStateSnapshot(item).PostInstallPending)
+					{
+						// Setup may retire the old application. Recovery must retain the committed deployment.
+						previousState = GetItemStateSnapshot(item);
+						operationResult = await CompletePostInstallationAsync(item, operationResult, cancellationToken);
+						previousState = GetItemStateSnapshot(item);
+					}
 					failureStage = ToolboxTelemetryFailureStage.CleanupRequest;
 					_requestCleanup();
 				}
@@ -827,6 +880,13 @@ namespace UnrealToolbox
 				_logger.LogError(ex, "Error updating marketplace deployment: {Message}", ex.Message);
 				ToolOperationResult failureResult = operationContext.GetFailure(ClassifyErrorKind(ex), ex is MsiLifecycleIntentWriteException ? ToolboxTelemetryFailureStage.StatePersistence : failureStage);
 				string failureMessage = GetDeploymentFailureMessage(item._state.Name, ex);
+				if (ex is PortableActivationWriteException)
+				{
+					UpdateStateAndNotify(item, state => state with { Pending = new PendingToolDeploymentInfo(true, ex.Message, deploymentInfo, ShowLogLink: true) });
+					CompleteSentryToolOperation(operation, failureResult);
+					RecordToolOperation(item, deploymentInfo, isUpdate, GetElapsedMilliseconds(stopwatch), failureResult with { FailureStage = ToolboxTelemetryFailureStage.StatePersistence }, usesCustomManagedRoot);
+					return;
+				}
 				if (promotionDirectory != null)
 				{
 					failureMessage = $"Couldn't finish preparing {item._state.Name}. {failureMessage}\nTool folder: {promotionDirectory.FullName}";
@@ -854,6 +914,7 @@ namespace UnrealToolbox
 			}
 			finally
 			{
+				mutation?.Dispose();
 				_ = _telemetry.FlushAsync(TimeSpan.FromSeconds(2), CancellationToken.None);
 			}
 		}
@@ -869,8 +930,16 @@ namespace UnrealToolbox
 			ToolOperationContext operationContext = new ToolOperationContext { InstallKind = installKind, RequiresElevation = requiresElevation };
 			ToolboxTelemetryFailureStage failureStage = ToolboxTelemetryFailureStage.DeploymentApplication;
 			ToolOperationResult? operationResult = null;
+			IDisposable? mutation = null;
 			try
 			{
+				Task cleanupTask = WaitForToolCleanupAsync(item.Id, cancellationToken);
+				if (!cleanupTask.IsCompleted)
+				{
+					UpdateStateAndNotify(item, state => state with { Pending = new PendingToolDeploymentInfo(false, "Preparing to uninstall...", deploymentInfo) });
+				}
+				await cleanupTask;
+				mutation = AcquireToolMutation(item.Id.ToString());
 				ToolUninstallResult uninstallResult = await UninstallWithResultAsync(item, operationContext, cancellationToken);
 				if (uninstallResult.Success)
 				{
@@ -915,6 +984,7 @@ namespace UnrealToolbox
 			}
 			finally
 			{
+				mutation?.Dispose();
 				if (operationResult != null)
 				{
 					RecordToolOperation(item, deploymentInfo, isUpdate: false, GetElapsedMilliseconds(stopwatch), operationResult, usesCustomManagedRoot, ToolboxTelemetryEventNames.ToolUninstallCompleted);

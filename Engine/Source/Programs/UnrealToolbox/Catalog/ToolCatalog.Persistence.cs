@@ -404,7 +404,13 @@ namespace UnrealToolbox
 				: null;
 			bool sourceIdentityUnverified = !jsonItem.SourceKind.HasValue || String.IsNullOrWhiteSpace(jsonItem.SourceDetail)
 				|| (jsonItem.SourceIdentityUnverified ?? String.Equals(jsonItem.SourceDetail, source.Kind.ToString(), StringComparison.Ordinal));
-			return new ItemState(jsonItem.Name, jsonItem.Description, jsonItem.MsiProductId, current, pendingHandoff, latestMarketplace, source, jsonItem.IsPinned, jsonItem.PinOrder, jsonItem.DependencyNames, jsonItem.DependencyIds, CurrentMsiProductCode: currentMsiProductCode, CurrentMsiManualInstall: currentMsiManualInstall, CurrentMsiRequiresElevation: currentMsiRequiresElevation, ManagedToolsRoot: managedToolsRoot, LifecycleError: lifecycleError, CurrentMsiUpgradeCode: currentMsiUpgradeCode, CurrentMsiInstallContext: currentMsiInstallContext, CurrentMsiUserSid: currentMsiUserSid, MsiLifecycleIntent: msiLifecycleIntent, MsiLifecycleBlocked: msiLifecycleBlocked, IsManifestMsi: isManifestMsi, HasValidManifestMsiPolicy: hasValidManifestMsiState, CurrentMsiRequiresToolbox: jsonItem.CurrentMsiRequiresToolbox == true, LifecycleTransitionBlocked: jsonItem.LifecycleTransitionBlocked, SourceIdentityUnverified: sourceIdentityUnverified);
+			return new ItemState(jsonItem.Name, jsonItem.Description, jsonItem.MsiProductId, current, pendingHandoff, latestMarketplace, source, jsonItem.IsPinned, jsonItem.PinOrder, jsonItem.DependencyNames, jsonItem.DependencyIds, CurrentMsiProductCode: currentMsiProductCode, CurrentMsiManualInstall: currentMsiManualInstall, CurrentMsiRequiresElevation: currentMsiRequiresElevation, ManagedToolsRoot: managedToolsRoot, LifecycleError: lifecycleError, CurrentMsiUpgradeCode: currentMsiUpgradeCode, CurrentMsiInstallContext: currentMsiInstallContext, CurrentMsiUserSid: currentMsiUserSid, MsiLifecycleIntent: msiLifecycleIntent, MsiLifecycleBlocked: msiLifecycleBlocked, IsManifestMsi: isManifestMsi, HasValidManifestMsiPolicy: hasValidManifestMsiState, CurrentMsiRequiresToolbox: jsonItem.CurrentMsiRequiresToolbox == true, LifecycleTransitionBlocked: jsonItem.LifecycleTransitionBlocked, SourceIdentityUnverified: sourceIdentityUnverified)
+			{
+				PostInstallPending = current != null && jsonItem.PostInstallPending,
+				Pending = current != null && jsonItem.PostInstallPending
+					? new PendingToolDeploymentInfo(true, "The installed version is available. Retry to finish setup.", new ToolDeploymentInfo(current.Id, current.Version), ShowLogLink: true)
+					: pendingHandoff,
+			};
 		}
 
 		async Task SaveStateAsync(CancellationToken cancellationToken)

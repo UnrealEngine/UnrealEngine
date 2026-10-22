@@ -73,6 +73,17 @@ namespace UnrealToolbox
 		public ToolCommand? UpdateCommand { get; set; }
 
 		/// <summary>
+		/// Optional archive finalization command, run after stable launchers and Current are durable.
+		/// Failure retains the activated deployment for an explicit retry.
+		/// </summary>
+		public ToolCommand? PostInstallCommand { get; set; }
+
+		/// <summary>
+		/// Stable launcher declarations keyed by an immutable launcher identifier.
+		/// </summary>
+		public Dictionary<string, ToolLauncher>? Launchers { get; set; }
+
+		/// <summary>
 		/// Command to run when uninstalling
 		/// </summary>
 		public ToolCommand? UninstallCommand { get; set; }
@@ -88,6 +99,25 @@ namespace UnrealToolbox
 		/// Host-extension requirements related to this tool that Toolbox can surface or manage.
 		/// </summary>
 		public List<ToolExtensionConfig>? ToolExtensions { get; set; }
+	}
+
+	/// <summary>
+	/// An installed command exposed through Toolbox-owned stable launch registrations.
+	/// </summary>
+	public sealed class ToolLauncher
+	{
+		/// <summary>Command resolved from the authoritative current deployment.</summary>
+		[JsonRequired]
+		public ToolCommand Command { get; set; } = new ToolCommand();
+
+		/// <summary>Optional command name exposed in the Toolbox user command directory.</summary>
+		public string? CommandAlias { get; set; }
+
+		/// <summary>Optional shortcut name beneath Programs/Unreal Toolbox.</summary>
+		public string? StartMenuName { get; set; }
+
+		/// <summary>Whether this launcher may be enabled at sign-in. Updates never enable it.</summary>
+		public bool Startup { get; set; }
 	}
 
 	/// <summary>
@@ -390,7 +420,8 @@ namespace UnrealToolbox
 			Process.Start(CreateStartInfo(workingDir, additionalArguments));
 		}
 
-		internal ProcessStartInfo CreateStartInfo(string workingDir, IReadOnlyList<string>? additionalArguments)
+		/// <summary>Resolves a direct command and its arguments from the tool installation directory.</summary>
+		public ProcessStartInfo CreateStartInfo(string workingDir, IReadOnlyList<string>? additionalArguments)
 		{
 			if (LaunchHelper != null)
 			{

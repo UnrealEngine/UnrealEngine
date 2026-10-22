@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Text.Json;
 using EpicGames.Core;
 using EpicGames.Horde;
 using EpicGames.Horde.Tools;
@@ -12,6 +13,41 @@ namespace UnrealToolbox
 	partial class ToolCatalog
 	{
 		#region Cleanup
+
+		TaskCompletionSource? TryBeginToolCleanup(ToolId toolId)
+		{
+			lock (_workerThreadLockObject)
+			{
+				if (_toolCleanupCompletions.ContainsKey(toolId)
+					|| (_items.TryGetValue(toolId, out Item? item) && item._deploymentTask is { IsCompleted: false }))
+				{
+					return null;
+				}
+				TaskCompletionSource completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				_toolCleanupCompletions.Add(toolId, completion);
+				return completion;
+			}
+		}
+
+		void EndToolCleanup(ToolId toolId, TaskCompletionSource completion)
+		{
+			lock (_workerThreadLockObject)
+			{
+				_toolCleanupCompletions.Remove(toolId);
+			}
+			completion.SetResult();
+		}
+
+		Task WaitForToolCleanupAsync(ToolId toolId, CancellationToken cancellationToken)
+		{
+			cancellationToken.ThrowIfCancellationRequested();
+			Task cleanupTask;
+			lock (_workerThreadLockObject)
+			{
+				cleanupTask = _toolCleanupCompletions.TryGetValue(toolId, out TaskCompletionSource? completion) ? completion.Task : Task.CompletedTask;
+			}
+			return cleanupTask.WaitAsync(cancellationToken);
+		}
 
 		async Task CleanupAsync(CancellationToken cancellationToken)
 		{
@@ -52,12 +88,48 @@ namespace UnrealToolbox
 			}
 
 			bool result = true;
-			foreach ((ToolId _, ItemState state) in items)
+			foreach ((ToolId id, ItemState state) in items)
 			{
 				if (IsMsiLifecycleBlocked(state))
 				{
 					result = false;
 					continue;
+				}
+				if (state.Current == null && state.ToolOwnedIntegration == null && state.InvalidToolOwnedState == null
+					&& state.MarketplaceSource?.Kind != ToolSourceKind.UnrealGameSync)
+				{
+					TaskCompletionSource? completion = TryBeginToolCleanup(id);
+					if (completion == null)
+					{
+						result = false;
+						continue;
+					}
+					try
+					{
+						using IDisposable? mutation = ToolLaunchLease.TryAcquireMutation(LaunchDataDirectory, id.ToString());
+						lock (_workerThreadLockObject)
+						{
+							if (mutation == null || (_items.TryGetValue(id, out Item? item)
+								&& (item._deploymentTask is { IsCompleted: false } || item._state.Current != null
+									|| item._state.Pending is { Failed: false } || item._state.SaveRecovery != null
+									|| item._state.ToolOwnedIntegration != null || item._state.InvalidToolOwnedState != null
+									|| item._state.MarketplaceSource?.Kind == ToolSourceKind.UnrealGameSync || IsMsiLifecycleBlocked(item._state))))
+							{
+								result = false;
+								continue;
+							}
+						}
+						_removeLaunchRegistration(id.ToString());
+					}
+					catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException or InvalidDataException or TimeoutException)
+					{
+						_logger.LogWarning(exception, "Unable to remove launch registrations for {ToolId}", id);
+						result = false;
+					}
+					finally
+					{
+						EndToolCleanup(id, completion);
+					}
 				}
 			}
 
@@ -106,7 +178,25 @@ namespace UnrealToolbox
 					if (ManagedToolStorage.TryNormalizeRoot(retainedRoot, out string normalizedRetainedRoot, out string? _)
 						&& ManagedToolStorage.IsSamePath(normalizedRetainedRoot, rootStatus.NormalizedRoot))
 					{
-						result &= CleanupKnownToolDirectory(rootStatus.NormalizedRoot, id, requireMarker: true);
+						TaskCompletionSource? completion = TryBeginToolCleanup(id);
+						if (completion == null)
+						{
+							result = false;
+							continue;
+						}
+						try
+						{
+							result &= CleanupKnownToolDirectory(rootStatus.NormalizedRoot, id, requireMarker: true);
+						}
+						catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+						{
+							_logger.LogWarning(exception, "Unable to clean managed tool {ToolId} in {ManagedToolsRoot}", id, rootStatus.NormalizedRoot);
+							result = false;
+						}
+						finally
+						{
+							EndToolCleanup(id, completion);
+						}
 					}
 				}
 			}
@@ -115,6 +205,21 @@ namespace UnrealToolbox
 
 		bool CleanupKnownToolDirectory(string root, ToolId toolId, bool requireMarker)
 		{
+			using IDisposable? mutation = ToolLaunchLease.TryAcquireMutation(LaunchDataDirectory, toolId.ToString());
+			if (mutation == null)
+			{
+				return false;
+			}
+			lock (_workerThreadLockObject)
+			{
+				if (_items.TryGetValue(toolId, out Item? item))
+				{
+					if (item._deploymentTask is { IsCompleted: false })
+					{
+						return false;
+					}
+				}
+			}
 			string toolPath = ManagedToolStorage.GetToolDirectory(root, toolId).FullName;
 			if (_managedToolPathProbe(toolPath) == ManagedToolRootAvailability.Missing)
 			{
@@ -153,6 +258,11 @@ namespace UnrealToolbox
 					if (!_items.TryGetValue(toolId, out Item? item))
 					{
 						return true;
+					}
+					// A queued successor can replace Pending while its predecessor still owns these files.
+					if (item._deploymentTask is { IsCompleted: false })
+					{
+						return false;
 					}
 					ItemState liveState = item._state;
 					string retainedRoot = String.IsNullOrWhiteSpace(liveState.ManagedToolsRoot) ? _toolsDir.FullName : liveState.ManagedToolsRoot;

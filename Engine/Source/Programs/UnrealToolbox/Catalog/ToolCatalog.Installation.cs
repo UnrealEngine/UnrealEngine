@@ -76,6 +76,7 @@ namespace UnrealToolbox
 			ToolCommand? updateCommand = toolConfig.UpdateCommand;
 			string? legacyMsiProductId = stateBeforeInstall.MsiProductId;
 			bool isLegacyMsi = _isWindows() && !String.IsNullOrEmpty(legacyMsiProductId);
+			bool isManagedPortable = manifestInstaller == null && !isLegacyMsi && IsManagedPortable(toolConfig, stateBeforeInstall.Current?.Config);
 			bool isInPlaceUpdate = stateBeforeInstall.Current != null
 				&& stateBeforeInstall.Current.Id != deploymentInfo.Id
 				&& stateBeforeInstall.CurrentMsiProductCode == null
@@ -95,6 +96,21 @@ namespace UnrealToolbox
 			if (manifestInstaller != null)
 			{
 				return await InstallManifestMsiAsync(item, toolDir, deploymentInfo, manifestInstaller, installKind, operationContext, cancellationToken);
+			}
+			if (isManagedPortable)
+			{
+				_prepareLaunchRegistration(item.Id.ToString(), toolConfig.Launchers);
+				CurrentToolDeploymentInfo portableCurrent = new CurrentToolDeploymentInfo(deploymentInfo.Id, deploymentInfo.Version, toolDir, toolConfig);
+				ItemState candidate = GetItemStateSnapshot(item) with { Current = portableCurrent, Pending = null, PostInstallPending = true, ObservedVersion = null };
+				try
+				{
+					await PersistPortableActivationAsync(item, candidate);
+				}
+				catch (Exception exception)
+				{
+					throw new PortableActivationWriteException(exception);
+				}
+				return new ToolOperationResult(true, ToolboxTelemetryErrorKind.None, null, installKind, toolConfig.RequiresElevation);
 			}
 
 			int? exitCode = null;
@@ -122,14 +138,19 @@ namespace UnrealToolbox
 				}
 			}
 
+			// Prepare stable launchers before any command can change the installed tool.
+			if (toolConfig.Launchers is { Count: > 0 })
+			{
+				_prepareLaunchRegistration(item.Id.ToString(), toolConfig.Launchers);
+			}
+
 			if (isInPlaceUpdate && updateCommand != null)
 			{
 				PendingToolDeploymentInfo pending = new PendingToolDeploymentInfo(false, "Running update actions...", deploymentInfo);
 				UpdateStateAndNotify(item, state => state with { Pending = pending });
 
-				cancellationToken.ThrowIfCancellationRequested();
 				exitCode = await RunCommandAsync(item, updateCommand, toolDir.FullName,
-					toolConfig.RequiresElevation, toolConfig.Hidden, CancellationToken.None);
+					toolConfig.RequiresElevation, toolConfig.Hidden, cancellationToken);
 				operationContext.ExitCode = exitCode;
 				installerProcessStarted = true;
 				if (exitCode != 0)
@@ -233,6 +254,7 @@ namespace UnrealToolbox
 				{
 					Pending = null,
 					Current = current,
+					PostInstallPending = toolConfig.PostInstallCommand != null || toolConfig.Launchers is { Count: > 0 } || stateBeforeInstall.Current?.Config.Launchers is { Count: > 0 },
 					CurrentMsiProductCode = installedLegacyInstance?.ProductCode,
 					CurrentMsiUpgradeCode = null,
 					CurrentMsiInstallContext = installedLegacyInstance?.Context,
@@ -314,6 +336,7 @@ namespace UnrealToolbox
 				{
 					Pending = null,
 					Current = null,
+					PostInstallPending = false,
 					CurrentMsiProductCode = null,
 					CurrentMsiUpgradeCode = null,
 					CurrentMsiInstallContext = null,
@@ -520,6 +543,7 @@ namespace UnrealToolbox
 			{
 				launch = new CapturedLaunch(fileName, argumentList, workingDirRef)
 				{
+					EnvironmentOverrides = GetToolLaunchEnvironment(),
 					Output = new MergedOutputBlock(line =>
 					{
 						_logger.LogInformation("{ToolName}> {Line}", toolName, line);
@@ -533,11 +557,13 @@ namespace UnrealToolbox
 			lock (_workerThreadLockObject)
 			{
 				ThrowIfLifecycleTransitionBlocked(item._state);
+				cancellationToken.ThrowIfCancellationRequested();
 				handle = _processRunner.Start(launch);
 			}
 			await using (handle)
 			{
-				int exitCode = await handle.WaitForExitAsync(cancellationToken);
+				// A started action owns its deployment resources until it reports a terminal result.
+				int exitCode = await handle.WaitForExitAsync(CancellationToken.None);
 				_logger.LogInformation("{ToolName}> Exit code {ExitCode}", toolName, exitCode);
 				return exitCode;
 			}

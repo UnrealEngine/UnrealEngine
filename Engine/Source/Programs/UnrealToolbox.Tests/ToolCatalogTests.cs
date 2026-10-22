@@ -3705,7 +3705,7 @@ namespace UnrealToolbox.Tests
 				Assert.Null(item.LifecycleError);
 				Assert.Null(item.Pending);
 				Assert.True(item.IsPinned);
-				Assert.Equal(0, cleanupRequests);
+				Assert.Equal(1, cleanupRequests);
 				Assert.False(Directory.Exists(missingRoot));
 			}
 
@@ -11331,7 +11331,7 @@ namespace UnrealToolbox.Tests
 				ExtractAsync = (directory, _) =>
 				{
 					File.WriteAllText(Path.Combine(directory.FullName, "Toolbox.json"), "{}");
-					Assert.True(catalog!.CleanupOnce());
+					Assert.False(catalog!.CleanupOnce());
 					Assert.True(Directory.Exists(directory.FullName));
 					return Task.CompletedTask;
 				},
