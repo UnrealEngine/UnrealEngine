@@ -23,6 +23,8 @@ Texture2D<float4>  HalfResLocalFogVolumeDepthSRV;
 SamplerState HalfResLocalFogVolumeDepthSRVSampler;
 #endif
 
+
+#if VERTEXSHADER
 float StartDepthZ;
 
 void MobileFogVS(
@@ -43,6 +45,11 @@ void MobileFogVS(
 	// deproject to world space
 	OutScreenVector = ScreenVectorFromScreenRect(float4(InPosition,1,0), ResolvedView);
 }
+#endif //VERTEXSHADER
+
+#if PIXELSHADER
+UE_DECL(PERMUTATION_SUPPORT_HEIGHT_FOG);
+UE_DECL(PERMUTATION_SUPPORT_AERIAL_PERSPECTIVE);
 
 void MobileFogPS(
 	in FStereoPSInput StereoInput,
@@ -62,9 +69,10 @@ void MobileFogPS(
 	float3 TranslatedWorldPosition = WorldPositionRelativeToCamera + GetTranslatedWorldCameraPosFromView(SVPos.xy);
 
 // at least one of these is active
-#if PERMUTATION_SUPPORT_HEIGHT_FOG
-	FinalFog = CalculateHeightFog(WorldPositionRelativeToCamera, GetEyeIndex(StereoInput), ResolvedView);
-#endif
+	if (UE_EVAL(PERMUTATION_SUPPORT_HEIGHT_FOG))
+	{
+		FinalFog = CalculateHeightFog(WorldPositionRelativeToCamera, GetEyeIndex(StereoInput), ResolvedView);
+	}
 
 #if PERMUTATION_SUPPORT_LOCAL_FOG_VOLUME == 1
 
@@ -135,16 +143,13 @@ void MobileFogPS(
 
 #endif // PERMUTATION_SUPPORT_LOCAL_FOG_VOLUME
 
-#if PERMUTATION_SUPPORT_VOLUMETRIC_FOG
-	if (FogStruct.ApplyVolumetricFog > 0) 
+	if (FOG_VOLUMETRIC_FOG_ENABLED && FogStruct.ApplyVolumetricFog > 0)
 	{
 		float3 VolumeUV = ComputeVolumeUVFromTranslatedPos(TranslatedWorldPosition, ResolvedView.TranslatedWorldToClip, ResolvedView);
 		FinalFog = CombineVolumetricFog(FinalFog, VolumeUV, GetEyeIndex(StereoInput), SceneDepth, ResolvedView);
 	}
-#endif
 
-#if PERMUTATION_SUPPORT_AERIAL_PERSPECTIVE
-	if (ResolvedView.SkyAtmosphereApplyCameraAerialPerspectiveVolume > 0.0f && (DeviceZ != FarDepthValue))
+	if (UE_EVAL(PERMUTATION_SUPPORT_AERIAL_PERSPECTIVE) && ResolvedView.SkyAtmosphereApplyCameraAerialPerspectiveVolume > 0.0f && (DeviceZ != FarDepthValue))
 	{
 		float4 NDCPosition = mul(float4(TranslatedWorldPosition, 1.0f), ResolvedView.TranslatedWorldToClip);
 
@@ -164,9 +169,10 @@ void MobileFogPS(
 			ResolvedView.OneOverPreExposure, 
 			FinalFog);
 	}
-#endif// PERMUTATION_SUPPORT_AERIAL_PERSPECTIVE
 
 	FinalFog.rgb *= ResolvedView.PreExposure;
 	OutColor = RETURN_COLOR(half4(FinalFog.rgb, FinalFog.w)); 
 }
+#endif //PIXELSHADER
+
 #endif //SHADING_PATH_MOBILE

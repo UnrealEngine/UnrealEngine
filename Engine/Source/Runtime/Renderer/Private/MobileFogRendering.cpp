@@ -73,13 +73,13 @@ class FMobileFogPS : public FGlobalShader
 	DECLARE_GLOBAL_SHADER(FMobileFogPS);
 	SHADER_USE_PARAMETER_STRUCT(FMobileFogPS, FGlobalShader);
 	
-	class FSupportHeightFog							: SHADER_PERMUTATION_BOOL("PERMUTATION_SUPPORT_HEIGHT_FOG");
-	class FSupportFogStartDistance					: SHADER_PERMUTATION_BOOL("PERMUTATION_SUPPORT_FOG_START_DISTANCE");
-	class FSupportFogInScatteringTexture			: SHADER_PERMUTATION_BOOL("PERMUTATION_SUPPORT_FOG_INSCATTERING_TEXTURE");
-	class FSupportFogSecondTerm						: SHADER_PERMUTATION_BOOL("PERMUTATION_SUPPORT_FOG_SECOND_TERM");
-	class FSupportFogDirectionalLightInScattering	: SHADER_PERMUTATION_BOOL("PERMUTATION_SUPPORT_FOG_DIRECTIONAL_LIGHT_INSCATTERING");
-	class FSupportAerialPerspective					: SHADER_PERMUTATION_BOOL("PERMUTATION_SUPPORT_AERIAL_PERSPECTIVE");
-	class FSupportVolumetricFog						: SHADER_PERMUTATION_BOOL("PERMUTATION_SUPPORT_VOLUMETRIC_FOG");
+	class FSupportHeightFog							: SHADER_SPECIALIZATION_BOOL("PERMUTATION_SUPPORT_HEIGHT_FOG");
+	class FSupportFogStartDistance					: SHADER_SPECIALIZATION_BOOL("PERMUTATION_SUPPORT_FOG_START_DISTANCE");
+	class FSupportFogInScatteringTexture			: SHADER_SPECIALIZATION_BOOL("PERMUTATION_SUPPORT_FOG_INSCATTERING_TEXTURE");
+	class FSupportFogSecondTerm						: SHADER_SPECIALIZATION_BOOL("PERMUTATION_SUPPORT_FOG_SECOND_TERM");
+	class FSupportFogDirectionalLightInScattering	: SHADER_SPECIALIZATION_BOOL("PERMUTATION_SUPPORT_FOG_DIRECTIONAL_LIGHT_INSCATTERING");
+	class FSupportAerialPerspective					: SHADER_SPECIALIZATION_BOOL("PERMUTATION_SUPPORT_AERIAL_PERSPECTIVE");
+	class FSupportVolumetricFog						: SHADER_SPECIALIZATION_BOOL("PERMUTATION_SUPPORT_VOLUMETRIC_FOG");
 	class FSupportLocalFogVolume					: SHADER_PERMUTATION_INT("PERMUTATION_SUPPORT_LOCAL_FOG_VOLUME", 3); // 0 disabled, 1 sample LFVs, 2 compose halfres LFV texture
 	
 	using FPermutationDomain = TShaderPermutationDomain< 
@@ -224,12 +224,16 @@ void FMobileSceneRenderer::RenderFog(FRHICommandList& RHICmdList, const FViewInf
 	PsPermutationVector.Set<FMobileFogPS::FSupportFogDirectionalLightInScattering>(bUseFogDirectionalInscatering);
 	PsPermutationVector.Set<FMobileFogPS::FSupportVolumetricFog>(bShouldRenderVolumetricFog);
 	PsPermutationVector.Set<FMobileFogPS::FSupportLocalFogVolume>(bFogHasComposedLocalFogVolumes ? (bComposeHalfResLFV ? 2 : 1) : 0);
+	PsPermutationVector = FMobileFogPS::RemapPermutation(PsPermutationVector);
 	
 	TShaderMapRef<FMobileFogPS> PixelShader(View.ShaderMap, PsPermutationVector);
 		
 	GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GTileVertexDeclaration.VertexDeclarationRHI;
 	GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
 	GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
+#if PLATFORM_SUPPORTS_SPECIALIZATION_CONSTANTS
+	GraphicsPSOInit.BoundShaderState.PixelShaderSpecializationConstants = FSpecializationContainerType(PixelShader.GetSpecializationConstants());
+#endif
 	
 	if (bUseDepthTest)
 	{

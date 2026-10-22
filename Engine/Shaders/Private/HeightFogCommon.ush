@@ -12,24 +12,60 @@
 #include "ParticipatingMediaCommon.ush"
 #include "ReflectionEnvironmentShared.ush"
 
-#ifndef PERMUTATION_SUPPORT_FOG_INSCATTERING_TEXTURE
-#define PERMUTATION_SUPPORT_FOG_INSCATTERING_TEXTURE 1
+#if defined(PERMUTATION_SUPPORT_FOG_INSCATTERING_TEXTURE_INDEX)
+	// The inscattering texture can be a specialization constant (FMobileFogPS), in which case only the _DEFAULT/_INDEX defines are set
+	UE_DECL(PERMUTATION_SUPPORT_FOG_INSCATTERING_TEXTURE);
+	#define FOG_INSCATTERING_TEXTURE_ENABLED UE_EVAL(PERMUTATION_SUPPORT_FOG_INSCATTERING_TEXTURE)
+#elif defined(PERMUTATION_SUPPORT_FOG_INSCATTERING_TEXTURE)
+	// Another shader has a regular permutation for the inscattering texture
+	#define FOG_INSCATTERING_TEXTURE_ENABLED PERMUTATION_SUPPORT_FOG_INSCATTERING_TEXTURE
+#else
+	#define FOG_INSCATTERING_TEXTURE_ENABLED 1
 #endif
 
-#ifndef PERMUTATION_SUPPORT_FOG_DIRECTIONAL_LIGHT_INSCATTERING
-#define PERMUTATION_SUPPORT_FOG_DIRECTIONAL_LIGHT_INSCATTERING 1
+#if defined(PERMUTATION_SUPPORT_FOG_DIRECTIONAL_LIGHT_INSCATTERING_INDEX)
+	// The directional light inscattering can be a specialization constant (FMobileFogPS), in which case only the _DEFAULT/_INDEX defines are set
+	UE_DECL(PERMUTATION_SUPPORT_FOG_DIRECTIONAL_LIGHT_INSCATTERING);
+	#define FOG_DIRECTIONAL_LIGHT_INSCATTERING_ENABLED UE_EVAL(PERMUTATION_SUPPORT_FOG_DIRECTIONAL_LIGHT_INSCATTERING)
+#elif defined(PERMUTATION_SUPPORT_FOG_DIRECTIONAL_LIGHT_INSCATTERING)
+	// Another shader has a regular permutation for the directional light inscattering
+	#define FOG_DIRECTIONAL_LIGHT_INSCATTERING_ENABLED PERMUTATION_SUPPORT_FOG_DIRECTIONAL_LIGHT_INSCATTERING
+#else
+	#define FOG_DIRECTIONAL_LIGHT_INSCATTERING_ENABLED 1
 #endif
 
-#ifndef PERMUTATION_SUPPORT_VOLUMETRIC_FOG
-#define PERMUTATION_SUPPORT_VOLUMETRIC_FOG 1
+#if defined(PERMUTATION_SUPPORT_VOLUMETRIC_FOG_INDEX)
+	// The volumetric fog can be a specialization constant (FMobileFogPS), in which case only the _DEFAULT/_INDEX defines are set
+	UE_DECL(PERMUTATION_SUPPORT_VOLUMETRIC_FOG);
+	#define FOG_VOLUMETRIC_FOG_ENABLED UE_EVAL(PERMUTATION_SUPPORT_VOLUMETRIC_FOG)
+#elif defined(PERMUTATION_SUPPORT_VOLUMETRIC_FOG)
+	// Another shader has a regular permutation for the volumetric fog
+	#define FOG_VOLUMETRIC_FOG_ENABLED PERMUTATION_SUPPORT_VOLUMETRIC_FOG
+#else
+	#define FOG_VOLUMETRIC_FOG_ENABLED 1
 #endif
 
-#ifndef PERMUTATION_SUPPORT_FOG_START_DISTANCE
-#define PERMUTATION_SUPPORT_FOG_START_DISTANCE 1
+
+#if defined(PERMUTATION_SUPPORT_FOG_START_DISTANCE_INDEX)
+	// The start distance can be a specialization constant (FMobileFogPS), in which case only the _DEFAULT/_INDEX defines are set
+	UE_DECL(PERMUTATION_SUPPORT_FOG_START_DISTANCE);
+	#define FOG_START_DISTANCE_ENABLED UE_EVAL(PERMUTATION_SUPPORT_FOG_START_DISTANCE)
+#elif defined(PERMUTATION_SUPPORT_FOG_START_DISTANCE)
+	// Another shader has a regular permutation for the start distance
+	#define FOG_START_DISTANCE_ENABLED PERMUTATION_SUPPORT_FOG_START_DISTANCE
+#else
+	#define FOG_START_DISTANCE_ENABLED 1
 #endif
 
-#ifndef PERMUTATION_SUPPORT_FOG_SECOND_TERM
-#define PERMUTATION_SUPPORT_FOG_SECOND_TERM 1
+#if defined(PERMUTATION_SUPPORT_FOG_SECOND_TERM_INDEX)
+	// The second fog term can be a specialization constant (FMobileFogPS), in which case only the _DEFAULT/_INDEX defines are set
+	UE_DECL(PERMUTATION_SUPPORT_FOG_SECOND_TERM);
+	#define FOG_SECOND_TERM_ENABLED UE_EVAL(PERMUTATION_SUPPORT_FOG_SECOND_TERM)
+#elif defined(PERMUTATION_SUPPORT_FOG_SECOND_TERM)
+	// Another shader has a regular permutation for the second fog term
+	#define FOG_SECOND_TERM_ENABLED PERMUTATION_SUPPORT_FOG_SECOND_TERM
+#else
+	#define FOG_SECOND_TERM_ENABLED 1
 #endif
 
 #ifndef FOG_MATERIALBLENDING_OVERRIDE
@@ -157,16 +193,17 @@ float3 ComputeInscatteringColor(float3 CameraToReceiver, float CameraToReceiverL
 {
 	half3 Inscattering = FogData.ExponentialFogColorParameter.xyz;
 
-#if PERMUTATION_SUPPORT_FOG_INSCATTERING_TEXTURE
-	BRANCH
-	if (FogData.ExponentialFogParameters3.z > 0)
+	if (FOG_INSCATTERING_TEXTURE_ENABLED)
 	{
-		float FadeAlpha = saturate(CameraToReceiverLength * FogData.FogInscatteringTextureParameters.x + FogData.FogInscatteringTextureParameters.y);
-		float3 CubemapLookupVector = CameraToReceiver;
+		BRANCH
+		if (FogData.ExponentialFogParameters3.z > 0)
+		{
+			float FadeAlpha = saturate(CameraToReceiverLength * FogData.FogInscatteringTextureParameters.x + FogData.FogInscatteringTextureParameters.y);
+			float3 CubemapLookupVector = CameraToReceiver;
 		// Rotate around Z axis
-		CubemapLookupVector.xy = float2(dot(CubemapLookupVector.xy, float2(FogData.SinCosInscatteringColorCubemapRotation.y, -FogData.SinCosInscatteringColorCubemapRotation.x)), dot(CubemapLookupVector.xy, FogData.SinCosInscatteringColorCubemapRotation.xy));
-		float3 DirectionalColor; 
-		float3 NonDirectionalColor;
+			CubemapLookupVector.xy = float2(dot(CubemapLookupVector.xy, float2(FogData.SinCosInscatteringColorCubemapRotation.y, -FogData.SinCosInscatteringColorCubemapRotation.x)), dot(CubemapLookupVector.xy, FogData.SinCosInscatteringColorCubemapRotation.xy));
+			float3 DirectionalColor;
+			float3 NonDirectionalColor;
 // Spir-v does not support copying texture types so FogInscatteringColorCubemap needs to be fetched directly
 // from FogStruct or FogStructISR instead of being stored in FogData.
 #if MOBILE_MULTI_VIEW && SHADING_PATH_MOBILE && PIXELSHADER
@@ -183,10 +220,9 @@ float3 ComputeInscatteringColor(float3 CameraToReceiver, float CameraToReceiverL
 			NonDirectionalColor = TextureCubeSampleLevel(FogStructISR.FogInscatteringColorCubemap, SharedFogInColorScatteringSampler, CubemapLookupVector, FogData.FogInscatteringTextureParameters.z).xyz;
 		}
 #endif
-		Inscattering *= lerp(NonDirectionalColor, DirectionalColor, FadeAlpha);
+			Inscattering *= lerp(NonDirectionalColor, DirectionalColor, FadeAlpha);
+		}
 	}
-//	else
-#endif
 
 #if PROJECT_SUPPORT_SKY_ATMOSPHERE_AFFECTS_HEIGHFOG
 	float3 SkyAmbient = FogData.SkyAtmosphereAmbientContributionColorScale.rgb * View.SkyAtmosphereHeightFogContribution.xxx * GetViewDistanceSkyLightColor();
@@ -286,87 +322,88 @@ half4 GetExponentialHeightFog(float3 WorldPositionRelativeToCamera, float Exclud
 #endif
 
 	// Factor in StartDistance
-#if PERMUTATION_SUPPORT_FOG_START_DISTANCE
-	ExcludeDistance = max(ExcludeDistance, FogData.ExponentialFogParameters.w);
-	if (ExcludeDistance > 0)
+	if (FOG_START_DISTANCE_ENABLED)
 	{
-		float ExcludeIntersectionTime = ExcludeDistance * CameraToReceiverLengthInv;
-		float CameraToExclusionIntersectionZ = ExcludeIntersectionTime * CameraToReceiver.z;
-		float ExclusionIntersectionZ = WorldObserverOrigin.z + CameraToExclusionIntersectionZ;
-		float ExclusionIntersectionToReceiverZ = CameraToReceiver.z - CameraToExclusionIntersectionZ;
+		ExcludeDistance = max(ExcludeDistance, FogData.ExponentialFogParameters.w);
 
-		// Calculate fog off of the ray starting from the exclusion distance, instead of starting from the camera
-		RayLength = (1.0f - ExcludeIntersectionTime) * CameraToReceiverLength;
-		RayDirectionZ = ExclusionIntersectionToReceiverZ;
+		if (ExcludeDistance > 0)
+		{
+			float ExcludeIntersectionTime = ExcludeDistance * CameraToReceiverLengthInv;
+			float CameraToExclusionIntersectionZ = ExcludeIntersectionTime * CameraToReceiver.z;
+			float ExclusionIntersectionZ = WorldObserverOrigin.z + CameraToExclusionIntersectionZ;
+			float ExclusionIntersectionToReceiverZ = CameraToReceiver.z - CameraToExclusionIntersectionZ;
 
-		float Exponent = max(-127.0f, FogData.ExponentialFogParameters.y * (ExclusionIntersectionZ - FogData.ExponentialFogParameters3.y));
-		RayOriginTerms = FogData.ExponentialFogParameters3.x * exp2(-Exponent);
+			// Calculate fog off of the ray starting from the exclusion distance, instead of starting from the camera
+			RayLength = (1.0f - ExcludeIntersectionTime) * CameraToReceiverLength;
+			RayDirectionZ = ExclusionIntersectionToReceiverZ;
+
+			float Exponent = max(-127.0f, FogData.ExponentialFogParameters.y * (ExclusionIntersectionZ - FogData.ExponentialFogParameters3.y));
+			RayOriginTerms = FogData.ExponentialFogParameters3.x * exp2(-Exponent);
 		
-		float ExponentSecond = max(-127.0f, FogData.ExponentialFogParameters2.y * (ExclusionIntersectionZ - FogData.ExponentialFogParameters2.w));
-		RayOriginTermsSecond = FogData.ExponentialFogParameters2.z * exp2(-ExponentSecond);
+			float ExponentSecond = max(-127.0f, FogData.ExponentialFogParameters2.y * (ExclusionIntersectionZ - FogData.ExponentialFogParameters2.w));
+			RayOriginTermsSecond = FogData.ExponentialFogParameters2.z * exp2(-ExponentSecond);
+		}
 	}
-#endif
 
 	// Calculate the "shared" line integral (this term is also used for the directional light inscattering) by adding the two line integrals together (from two different height falloffs and densities)
 	float ExponentialHeightLineIntegralShared = CalculateLineIntegralShared(FogData.ExponentialFogParameters.y, RayDirectionZ, RayOriginTerms);
-#if PERMUTATION_SUPPORT_FOG_SECOND_TERM
-	ExponentialHeightLineIntegralShared += CalculateLineIntegralShared(FogData.ExponentialFogParameters2.y, RayDirectionZ, RayOriginTermsSecond);
-#endif
+	if (FOG_SECOND_TERM_ENABLED)
+	{
+		ExponentialHeightLineIntegralShared += CalculateLineIntegralShared(FogData.ExponentialFogParameters2.y, RayDirectionZ, RayOriginTermsSecond);
+	}
 
 	float ExponentialHeightLineIntegral = ExponentialHeightLineIntegralShared * RayLength;
 
 	half3 InscatteringColor = ComputeInscatteringColor(CameraToReceiver, CameraToReceiverLength, FogData, EyeIndex);
 	half3 DirectionalInscattering = 0;
 
-#if PERMUTATION_SUPPORT_FOG_DIRECTIONAL_LIGHT_INSCATTERING
 	// if InscatteringLightDirection.w is negative then it's disabled, otherwise it holds directional inscattering start distance
-	BRANCH
-	if (FogData.InscatteringLightDirection.w >= 0
-	#if PERMUTATION_SUPPORT_FOG_INSCATTERING_TEXTURE
-		&& FogData.ExponentialFogParameters3.z == 0
-	#endif
-	)
+	if (FOG_DIRECTIONAL_LIGHT_INSCATTERING_ENABLED)
 	{
-#if PROJECT_SUPPORT_SKY_ATMOSPHERE_AFFECTS_HEIGHFOG
-		const float UniformPhaseFunction = 1.0f / (4.0f * PI);
-		half3 DirectionalLightInscattering = 0;
-
-		// No need to test View.AtmosphereLightIlluminanceOnGroundPostTransmittance[0].a because InscatteringLightDirection.w above is doing the same test already.
-	#if PROJECT_EXPFOG_MATCHES_VFOG
-		DirectionalLightInscattering+= (FogData.DirectionalInscatteringColor.xyz + InView.SkyAtmosphereHeightFogContribution * InView.AtmosphereLightIlluminanceOnGroundPostTransmittance[0].rgb) * HenyeyGreensteinPhase(FogData.VolumetricFogPhaseG, dot(-CameraToReceiverNormalized, InView.AtmosphereLightDirection[0].xyz));
-	#else
-		half3 DirectionalInscatteringColor = FogData.DirectionalInscatteringColor.xyz + InView.SkyAtmosphereHeightFogContribution * InView.AtmosphereLightIlluminanceOnGroundPostTransmittance[0].rgb * UniformPhaseFunction;
-		DirectionalLightInscattering = DirectionalInscatteringColor * pow(saturate(dot(CameraToReceiverNormalized, InView.AtmosphereLightDirection[0].xyz)), FogData.DirectionalInscatteringColor.w);
-	#endif
-
-		if (InView.AtmosphereLightIlluminanceOnGroundPostTransmittance[1].a > 0.0f) // Skip DirectionalInscatteringColor on the second light when disabled.
+		BRANCH
+		if (FogData.InscatteringLightDirection.w >= 0
+			&& (!FOG_INSCATTERING_TEXTURE_ENABLED || FogData.ExponentialFogParameters3.z == 0))
 		{
-		#if PROJECT_EXPFOG_MATCHES_VFOG
-			DirectionalLightInscattering+= (FogData.DirectionalInscatteringColor.xyz + InView.SkyAtmosphereHeightFogContribution * InView.AtmosphereLightIlluminanceOnGroundPostTransmittance[1].rgb) * HenyeyGreensteinPhase(FogData.VolumetricFogPhaseG, dot(-CameraToReceiverNormalized, InView.AtmosphereLightDirection[1].xyz));
-		#else
-			DirectionalInscatteringColor = FogData.DirectionalInscatteringColor.xyz + InView.SkyAtmosphereHeightFogContribution * InView.AtmosphereLightIlluminanceOnGroundPostTransmittance[1].rgb * UniformPhaseFunction;
-			DirectionalLightInscattering+= DirectionalInscatteringColor * pow(saturate(dot(CameraToReceiverNormalized, InView.AtmosphereLightDirection[1].xyz)), FogData.DirectionalInscatteringColor.w);
-		#endif
-		}
-#else
-		// Setup a cosine lobe around the light direction to approximate inscattering from the directional light off of the ambient haze;
-		half3 DirectionalLightInscattering = FogData.DirectionalInscatteringColor.xyz
-	#if PROJECT_EXPFOG_MATCHES_VFOG
-			* HenyeyGreensteinPhase(FogData.VolumetricFogPhaseG, dot(-CameraToReceiverNormalized, InView.AtmosphereLightDirection[0].xyz));
-	#else
-			* pow(saturate(dot(CameraToReceiverNormalized, FogData.InscatteringLightDirection.xyz)), FogData.DirectionalInscatteringColor.w);
-	#endif
-#endif
+	#if PROJECT_SUPPORT_SKY_ATMOSPHERE_AFFECTS_HEIGHFOG
+			const float UniformPhaseFunction = 1.0f / (4.0f * PI);
+			half3 DirectionalLightInscattering = 0;
 
-		// Calculate the line integral of the eye ray through the haze, using a special starting distance to limit the inscattering to the distance
-		float DirectionalInscatteringStartDistance = PROJECT_EXPFOG_MATCHES_VFOG ? 0.0 : FogData.InscatteringLightDirection.w;
-		float DirExponentialHeightLineIntegral = ExponentialHeightLineIntegralShared * max(RayLength - DirectionalInscatteringStartDistance, 0.0f);
-		// Calculate the amount of light that made it through the fog using the transmission equation
-		half DirectionalInscatteringFogFactor = saturate(exp2(-DirExponentialHeightLineIntegral));
-		// Final inscattering from the light
-		DirectionalInscattering = DirectionalLightInscattering * (1 - DirectionalInscatteringFogFactor);
+			// No need to test View.AtmosphereLightIlluminanceOnGroundPostTransmittance[0].a because InscatteringLightDirection.w above is doing the same test already.
+		#if PROJECT_EXPFOG_MATCHES_VFOG
+			DirectionalLightInscattering+= (FogData.DirectionalInscatteringColor.xyz + InView.SkyAtmosphereHeightFogContribution * InView.AtmosphereLightIlluminanceOnGroundPostTransmittance[0].rgb) * HenyeyGreensteinPhase(FogData.VolumetricFogPhaseG, dot(-CameraToReceiverNormalized, InView.AtmosphereLightDirection[0].xyz));
+		#else
+			half3 DirectionalInscatteringColor = FogData.DirectionalInscatteringColor.xyz + InView.SkyAtmosphereHeightFogContribution * InView.AtmosphereLightIlluminanceOnGroundPostTransmittance[0].rgb * UniformPhaseFunction;
+			DirectionalLightInscattering = DirectionalInscatteringColor * pow(saturate(dot(CameraToReceiverNormalized, InView.AtmosphereLightDirection[0].xyz)), FogData.DirectionalInscatteringColor.w);
+		#endif
+
+			if (InView.AtmosphereLightIlluminanceOnGroundPostTransmittance[1].a > 0.0f) // Skip DirectionalInscatteringColor on the second light when disabled.
+			{
+			#if PROJECT_EXPFOG_MATCHES_VFOG
+				DirectionalLightInscattering+= (FogData.DirectionalInscatteringColor.xyz + InView.SkyAtmosphereHeightFogContribution * InView.AtmosphereLightIlluminanceOnGroundPostTransmittance[1].rgb) * HenyeyGreensteinPhase(FogData.VolumetricFogPhaseG, dot(-CameraToReceiverNormalized, InView.AtmosphereLightDirection[1].xyz));
+			#else
+				DirectionalInscatteringColor = FogData.DirectionalInscatteringColor.xyz + InView.SkyAtmosphereHeightFogContribution * InView.AtmosphereLightIlluminanceOnGroundPostTransmittance[1].rgb * UniformPhaseFunction;
+				DirectionalLightInscattering+= DirectionalInscatteringColor * pow(saturate(dot(CameraToReceiverNormalized, InView.AtmosphereLightDirection[1].xyz)), FogData.DirectionalInscatteringColor.w);
+			#endif
+			}
+	#else
+			// Setup a cosine lobe around the light direction to approximate inscattering from the directional light off of the ambient haze;
+			half3 DirectionalLightInscattering = FogData.DirectionalInscatteringColor.xyz
+		#if PROJECT_EXPFOG_MATCHES_VFOG
+				* HenyeyGreensteinPhase(FogData.VolumetricFogPhaseG, dot(-CameraToReceiverNormalized, InView.AtmosphereLightDirection[0].xyz));
+		#else
+				* pow(saturate(dot(CameraToReceiverNormalized, FogData.InscatteringLightDirection.xyz)), FogData.DirectionalInscatteringColor.w);
+		#endif
+	#endif
+
+			// Calculate the line integral of the eye ray through the haze, using a special starting distance to limit the inscattering to the distance
+			float DirectionalInscatteringStartDistance = PROJECT_EXPFOG_MATCHES_VFOG ? 0.0 : FogData.InscatteringLightDirection.w;
+			float DirExponentialHeightLineIntegral = ExponentialHeightLineIntegralShared * max(RayLength - DirectionalInscatteringStartDistance, 0.0f);
+			// Calculate the amount of light that made it through the fog using the transmission equation
+			half DirectionalInscatteringFogFactor = saturate(exp2(-DirExponentialHeightLineIntegral));
+			// Final inscattering from the light
+			DirectionalInscattering = DirectionalLightInscattering * (1 - DirectionalInscatteringFogFactor);
+		}
 	}
-#endif
 
 #if SUPPORTS_SKYLIGHTCAPTURE_AFFECTS_HEIGHTFOGINSCATTERING 
 	if (FogData.SkyLightCaptureAffectsHeightFogStrength > 0.0f && View.RenderingReflectionCaptureMask == 0)
@@ -431,23 +468,24 @@ half4 CalculateHeightFog(float3 WorldPositionRelativeToCamera, uint EyeIndex, Vi
 	}
 
 	float ExcludeDistance = 0;
-#if PERMUTATION_SUPPORT_VOLUMETRIC_FOG
-	float CosAngle = dot(normalize(WorldPositionRelativeToCamera), InView.ViewForward);
+	if (FOG_VOLUMETRIC_FOG_ENABLED)
+	{
+		float CosAngle = dot(normalize(WorldPositionRelativeToCamera), InView.ViewForward);
 
-	#if NEEDS_BASEPASS_VERTEX_FOGGING
-		// When vertex fogging is used, we need to make sure that the fog applied in base pass and the fog applied in pixel match as much as possible.
-		// We however do not want the popping resulting from the per pixel math below due to undefined behavior when ZDepth=0, or we do not want to have full fog InvCosAngle = 0 when a vertex is behind the camera projection plane.
-		// Per vertex fog cannot match volumetric fog blending plane anyway since it is simply lerp over triangles. So in this case we simply exlude the fog from the sphere around the camera with radius VolumetricFogMaxDistance.
-		ExcludeDistance = InView.VolumetricFogMaxDistance;
-	#else
-		// Volumetric fog covers up to MaxDistance along ViewZ, exclude analytical fog from this range.
-		// So when we evaluate per pixel fog, we can compute the exact distance along the view ray to not have fog integrated for as (StartDistance / CosAngle).
-		// This is basically the distance along the view ray to the point on the start distance plane, which is parallel to the camera plane (not a sphere around the camera)
-		// That is how current height fog works and blends in from no fog before start distance, or volumetric fog, into height fog.
-		float InvCosAngle = (CosAngle > FLT_EPSILON) ? rcp(CosAngle) : 0; // If behind the camera we do remove fog, but that should not happen for per pixel fog.
-		ExcludeDistance = InView.VolumetricFogMaxDistance * InvCosAngle;
-	#endif
-#endif
+		#if NEEDS_BASEPASS_VERTEX_FOGGING
+			// When vertex fogging is used, we need to make sure that the fog applied in base pass and the fog applied in pixel match as much as possible.
+			// We however do not want the popping resulting from the per pixel math below due to undefined behavior when ZDepth=0, or we do not want to have full fog InvCosAngle = 0 when a vertex is behind the camera projection plane.
+			// Per vertex fog cannot match volumetric fog blending plane anyway since it is simply lerp over triangles. So in this case we simply exlude the fog from the sphere around the camera with radius VolumetricFogMaxDistance.
+			ExcludeDistance = InView.VolumetricFogMaxDistance;
+		#else
+			// Volumetric fog covers up to MaxDistance along ViewZ, exclude analytical fog from this range.
+			// So when we evaluate per pixel fog, we can compute the exact distance along the view ray to not have fog integrated for as (StartDistance / CosAngle).
+			// This is basically the distance along the view ray to the point on the start distance plane, which is parallel to the camera plane (not a sphere around the camera)
+			// That is how current height fog works and blends in from no fog before start distance, or volumetric fog, into height fog.
+			float InvCosAngle = (CosAngle > FLT_EPSILON) ? rcp(CosAngle) : 0; // If behind the camera we do remove fog, but that should not happen for per pixel fog.
+			ExcludeDistance = InView.VolumetricFogMaxDistance * InvCosAngle;
+		#endif
+	}
 
 	half4 FogInscatteringAndOpacity = GetExponentialHeightFog(WorldPositionRelativeToCamera, ExcludeDistance, EyeIndex, InView);
 	return FogInscatteringAndOpacity;
@@ -540,34 +578,35 @@ float4 CombineVolumetricFog(float4 GlobalFog, float3 VolumeUV, uint EyeIndex, fl
 		return VolumetricFogLookup;
 	}
 
-#if PERMUTATION_SUPPORT_VOLUMETRIC_FOG
-	float VolFogStartDistance = 0.0f;
-	if (FogStruct.ApplyVolumetricFog > 0)
+	if (FOG_VOLUMETRIC_FOG_ENABLED)
 	{
-	#if INSTANCED_STEREO || (MOBILE_MULTI_VIEW && SHADING_PATH_MOBILE && PIXELSHADER)
-		if (EyeIndex == 0)
+		float VolFogStartDistance = 0.0f;
+		if (FogStruct.ApplyVolumetricFog > 0)
 		{
+#if INSTANCED_STEREO || (MOBILE_MULTI_VIEW && SHADING_PATH_MOBILE && PIXELSHADER)
+			if (EyeIndex == 0)
+			{
+				VolFogStartDistance = FogStruct.VolumetricFogStartDistance;
+				VolumetricFogLookup = Texture3DSampleLevel(FogStruct.IntegratedLightScattering, SharedIntegratedLightScatteringSampler, VolumeUV, 0);
+			}
+			else
+			{
+				VolFogStartDistance = FogStructISR.VolumetricFogStartDistance;
+				VolumetricFogLookup = Texture3DSampleLevel(FogStructISR.IntegratedLightScattering, SharedIntegratedLightScatteringSampler, VolumeUV, 0);
+			}
+#else
 			VolFogStartDistance = FogStruct.VolumetricFogStartDistance;
-			VolumetricFogLookup = Texture3DSampleLevel(FogStruct.IntegratedLightScattering, SharedIntegratedLightScatteringSampler, VolumeUV, 0);
-		}
-		else
-		{
-			VolFogStartDistance = FogStructISR.VolumetricFogStartDistance;
-			VolumetricFogLookup = Texture3DSampleLevel(FogStructISR.IntegratedLightScattering, SharedIntegratedLightScatteringSampler, VolumeUV, 0);
-		}
-	#else
-		VolFogStartDistance = FogStruct.VolumetricFogStartDistance;
-		VolumetricFogLookup = SampleVolumetricFogFiltered(VolumeUV);
-	#endif
-
-		// IntegratedLightScattering is pre-exposed, remove pre exposure now so that it can correctly be applied later
-		VolumetricFogLookup.rgb *= InView.OneOverPreExposure;
-	}
-
-	// Do not apply the Froxel volumetric texture in front of the fog start distance. (the soft fading occur in FinalIntegrationCS).
-	// We go with a quickly increasing step function because the soft fade in from start distance occurs in FinalIntegrationCS.
-	VolumetricFogLookup = lerp(float4(0, 0, 0, 1), VolumetricFogLookup, saturate((SceneDepth - VolFogStartDistance) * 100000000.0f));
+			VolumetricFogLookup = SampleVolumetricFogFiltered(VolumeUV);
 #endif
+
+			// IntegratedLightScattering is pre-exposed, remove pre exposure now so that it can correctly be applied later
+			VolumetricFogLookup.rgb *= InView.OneOverPreExposure;
+		}
+
+		// Do not apply the Froxel volumetric texture in front of the fog start distance. (the soft fading occur in FinalIntegrationCS).
+		// We go with a quickly increasing step function because the soft fade in from start distance occurs in FinalIntegrationCS.
+		VolumetricFogLookup = lerp(float4(0, 0, 0, 1), VolumetricFogLookup, saturate((SceneDepth - VolFogStartDistance) * 100000000.0f));
+	}
 
 	// Visualize depth distribution
 	//VolumetricFogLookup.rgb += .1f * frac(min(ZSlice, 1.0f) / View.VolumetricFogInvGridSize.z);
