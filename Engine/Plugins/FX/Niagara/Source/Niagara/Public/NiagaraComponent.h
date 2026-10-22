@@ -123,6 +123,9 @@ private:
 	UPROPERTY(transient)
 	TMap<FNiagaraVariableBase, FNiagaraVariant> InstanceParameterOverridesCache;
 
+	/** True while PostLoad synchronizes with the source system; override store data interfaces loaded with this component are then updated in place. */
+	bool bSynchronizingOnLoad = false;
+
 	FOnSystemInstanceChanged OnSystemInstanceChangedDelegate;
 
 	FOnSynchronizedWithAssetParameters OnSynchronizedWithAssetParametersDelegate;

@@ -27,6 +27,9 @@
 #include "NiagaraTrace.h"
 #include "NiagaraWorldManager.h"
 #include "ProfilingDebugging/CsvProfiler.h"
+#include "Misc/Crc.h"
+#include "Misc/StringBuilder.h"
+#include "Templates/UnrealTemplate.h"
 #include "UObject/LinkerLoad.h"
 #include "UObject/NameTypes.h"
 #include "Engine/StaticMesh.h"
@@ -281,6 +284,119 @@ namespace NiagaraComponentPrivate
 			}
 		)
 	);
+
+#if WITH_EDITOR
+	/**
+	 * Lets a test give override data interface syncs on its own thread the cook's behavior. Tests cannot set the process-wide
+	 * IsRunningCookCommandlet() instead, because render and worker threads read it concurrently.
+	 */
+	bool& GetCookBehaviorForTestsOnThisThread()
+	{
+		thread_local bool bCookBehavior = false;
+		return bCookBehavior;
+	}
+#endif
+
+	/** True if override data interface syncs on this thread take held names and discard orphaned data interfaces, as a cook does. */
+	static bool HasCookBehavior()
+	{
+#if WITH_EDITOR
+		return IsRunningCookCommandlet() || GetCookBehaviorForTestsOnThisThread();
+#else
+		return IsRunningCookCommandlet();
+#endif
+	}
+
+#if WITH_EDITORONLY_DATA
+	/**
+	 * Object name for a data interface of DataInterfaceClass that holds the value of ParameterName. Invalid object name
+	 * characters become '_'. When anything other than the namespace dot was replaced, a hash of the full parameter name is
+	 * appended, so parameters such as "User.My Mesh" and "User.My_Mesh" get different names.
+	 */
+	FName MakeDataInterfaceObjectName(const UClass* DataInterfaceClass, FName ParameterName)
+	{
+		TStringBuilder<256> NameBuilder;
+		DataInterfaceClass->GetFName().AppendString(NameBuilder);
+		NameBuilder << TEXT('_');
+		const int32 ParameterStart = NameBuilder.Len();
+		ParameterName.AppendString(NameBuilder);
+
+		const FStringView InvalidCharacters(INVALID_OBJECTNAME_CHARACTERS);
+		bool bFoundNamespaceDot = false;
+		bool bReplacedOtherCharacter = false;
+		int32 Index = 0;
+		for (TCHAR& Character : NameBuilder)
+		{
+			int32 InvalidIndex = INDEX_NONE;
+			if (InvalidCharacters.FindChar(Character, InvalidIndex))
+			{
+				if (Character == TEXT('.') && Index >= ParameterStart && !bFoundNamespaceDot)
+				{
+					bFoundNamespaceDot = true;
+				}
+				else
+				{
+					bReplacedOtherCharacter = true;
+				}
+				Character = TEXT('_');
+			}
+			++Index;
+		}
+
+		if (bReplacedOtherCharacter)
+		{
+			NameBuilder.Appendf(TEXT("_%08x"), FCrc::StrCrc32(*ParameterName.ToString().ToLower()));
+		}
+		return FName(NameBuilder.ToView());
+	}
+
+	/**
+	 * Name for a data interface that Component creates as the override parameter store value of Parameter; NAME_None keeps the
+	 * engine's default naming. NAME_None takes the next free _N suffix, which depends on how many times the component
+	 * synchronized, and a child template's data interface pairs with its archetype by name, so saved and cooked bytes of child
+	 * Blueprints depended on load history. A name derived from the class and parameter is used whenever it is free. When an
+	 * object already holds it, the editor keeps the default naming, because undo history or loaded instances may still
+	 * reference that object. A cook moves a data interface created here for the same parameter out of the component the way
+	 * DiscardOrphanedDataInterfaces moves orphans; if anything else still uses it, the default naming is kept.
+	 */
+	static FName MakeOverrideStoreDataInterfaceName(UNiagaraComponent* Component, FNiagaraUserRedirectionParameterStore& OverrideParameters, const UClass* DataInterfaceClass, const FNiagaraVariableBase& Parameter)
+	{
+		if (DataInterfaceClass == nullptr || Parameter.GetName().IsNone())
+		{
+			return NAME_None;
+		}
+
+		const FName Name = MakeDataInterfaceObjectName(DataInterfaceClass, Parameter.GetName());
+		UObject* Existing = StaticFindObjectFast(nullptr, Component, Name);
+		if (Existing == nullptr)
+		{
+			return Name;
+		}
+		if (!HasCookBehavior())
+		{
+			return NAME_None;
+		}
+
+		UNiagaraDataInterface* ExistingDataInterface = Cast<UNiagaraDataInterface>(Existing);
+		const FNiagaraVariant ParameterOverride = Component->FindParameterOverride(Parameter);
+		if (ExistingDataInterface == nullptr || (ParameterOverride.GetMode() == ENiagaraVariantMode::DataInterface && ParameterOverride.GetDataInterface() == ExistingDataInterface))
+		{
+			return NAME_None;
+		}
+		// Never take the name from another parameter's live value.
+		const int32* ParameterOffset = OverrideParameters.FindParameterOffset(Parameter);
+		const UNiagaraDataInterface* ReplacedDataInterface = ParameterOffset != nullptr ? OverrideParameters.GetDataInterface(*ParameterOffset) : nullptr;
+		if (ExistingDataInterface != ReplacedDataInterface && OverrideParameters.GetDataInterfaces().Contains(ExistingDataInterface))
+		{
+			return NAME_None;
+		}
+
+		FLinkerLoad::InvalidateExport(ExistingDataInterface);
+		ExistingDataInterface->ClearFlags(RF_Public | RF_Standalone | RF_ArchetypeObject | RF_DefaultSubObject);
+		ExistingDataInterface->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
+		return Name;
+	}
+#endif
 }
 
 bool FitsIntoFloat(FVector InValue)
@@ -3365,7 +3481,10 @@ void UNiagaraComponent::PostLoad()
 #endif
 
 		FixInvalidUserParameterOverrideData();
-		SynchronizeWithSourceSystem();
+		{
+			TGuardValue<bool> SynchronizingOnLoadGuard(bSynchronizingOnLoad, true);
+			SynchronizeWithSourceSystem();
+		}
 		FixDataInterfaceOuters();
 		OverrideParameters.SanityCheckData();
 		// The orphans go first so that the names they hold from an earlier synchronization are free, and once more afterwards for
@@ -3419,6 +3538,16 @@ void UNiagaraComponent::DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutC
 	{
 		OutConstructClasses.Add(FTopLevelAssetPath(DataInterfaceClass));
 	}
+}
+
+void UNiagaraComponent::AppendToClassSchema(FAppendToClassSchemaContext& Context)
+{
+	Super::AppendToClassSchema(Context);
+	// Override data interfaces are named with MakeOverrideStoreDataInterfaceName or keep the name they were loaded with, and child
+	// templates and level instances import them by name from other packages. Change this guid whenever that naming changes so every
+	// package with a Niagara component recooks together.
+	constexpr FGuid OverrideDataInterfaceNamingGuid(0x8C3E61B2, 0x4A0D4F95, 0xB27E15C9, 0xD4F0A836);
+	Context.Update(&OverrideDataInterfaceNamingGuid, sizeof(OverrideDataInterfaceNamingGuid));
 }
 #endif
 
@@ -3794,7 +3923,11 @@ void UNiagaraComponent::FixDataInterfaceOuters()
 		if (OverrideParameterDataInterface != nullptr && OverrideParameterDataInterface->GetOuter() != this)
 		{
 			PreloadIfNeeded(OverrideParameterDataInterface);
-			UNiagaraDataInterface* FixedDataInterface = NewObject<UNiagaraDataInterface>(this, OverrideParameterDataInterface->GetClass(), NAME_None, DataInterfaceObjectFlags);
+			const FNiagaraVariableBase* Parameter = OverrideParameters.FindVariableFromDataInterfaceIndex(i);
+			const FName FixedName = Parameter != nullptr
+				? NiagaraComponentPrivate::MakeOverrideStoreDataInterfaceName(this, OverrideParameters, OverrideParameterDataInterface->GetClass(), *Parameter)
+				: NAME_None;
+			UNiagaraDataInterface* FixedDataInterface = NewObject<UNiagaraDataInterface>(this, OverrideParameterDataInterface->GetClass(), FixedName, DataInterfaceObjectFlags);
 			OverrideParameterDataInterface->CopyTo(FixedDataInterface);
 			OverrideParameters.SetDataInterface(FixedDataInterface, i);
 		}
@@ -3858,7 +3991,7 @@ void UNiagaraComponent::DiscardOrphanedDataInterfaces()
 	// name at the time: the loaded one or its replacement, depending on whether this component's PostLoad ran before the child
 	// was serialized. That made the cooked bytes of child Blueprints depend on package load order across cook workers. The
 	// editor keeps its undo-visible object graph; only a cook needs the saved set to be a pure function of the assets.
-	if (!IsRunningCookCommandlet())
+	if (!NiagaraComponentPrivate::HasCookBehavior())
 	{
 		return;
 	}
@@ -4065,6 +4198,43 @@ void UNiagaraComponent::CopyParametersFromAsset(bool bResetExistingOverrideParam
 	// DataInterfaces are unique per component so we need to make new instances if they are not already
 	const EObjectFlags DataInterfaceObjectFlags = UNiagaraDataInterface::BuildObjectFlagsForOwner(this, RF_Transactional);
 
+#if WITH_EDITORONLY_DATA
+	// A template's data interface in another package resolves its archetype by name among this component's subobjects, and the
+	// linker does not run this component's PostLoad first. While PostLoad synchronizes, a store data interface loaded with this
+	// component therefore keeps its slot and is reset in place, so that lookup finds the same object before and after PostLoad.
+	// A data interface that is also an override value is left alone, since resetting it would lose the override.
+	auto FindLoadedStoreDataInterface = [this, &ExistingOverrideParameters](const FNiagaraVariableBase& Variable, const UClass* DataInterfaceClass) -> UNiagaraDataInterface*
+	{
+		const int32* ExistingOffset = ExistingOverrideParameters.FindParameterOffset(Variable);
+		UNiagaraDataInterface* ExistingDataInterface = ExistingOffset != nullptr ? ExistingOverrideParameters.GetDataInterface(*ExistingOffset) : nullptr;
+		if (ExistingDataInterface == nullptr
+			|| ExistingDataInterface->GetClass() != DataInterfaceClass
+			|| ExistingDataInterface->GetOuter() != this
+			|| !ExistingDataInterface->HasAnyFlags(RF_WasLoaded)
+			|| OverrideParameters.GetDataInterfaces().Contains(ExistingDataInterface))
+		{
+			return nullptr;
+		}
+		auto IsOverrideValue = [ExistingDataInterface](const TMap<FNiagaraVariableBase, FNiagaraVariant>& Overrides)
+		{
+			for (const TPair<FNiagaraVariableBase, FNiagaraVariant>& VariableValuePair : Overrides)
+			{
+				if (VariableValuePair.Value.GetMode() == ENiagaraVariantMode::DataInterface && VariableValuePair.Value.GetDataInterface() == ExistingDataInterface)
+				{
+					return true;
+				}
+			}
+			return false;
+		};
+		if (IsOverrideValue(TemplateParameterOverrides) || IsOverrideValue(InstanceParameterOverrides)
+			|| IsOverrideValue(TemplateParameterOverridesCache) || IsOverrideValue(InstanceParameterOverridesCache))
+		{
+			return nullptr;
+		}
+		return ExistingDataInterface;
+	};
+#endif
+
 	for (int32 i = 0; i < AssetExposedParameters.GetDataInterfaces().Num(); ++i)
 	{
 		UNiagaraDataInterface* AssetDataInterface = AssetExposedParameters.GetDataInterface(i);
@@ -4083,7 +4253,21 @@ void UNiagaraComponent::CopyParametersFromAsset(bool bResetExistingOverrideParam
 		}
 		else
 		{
-			OverrideDataInterface = NewObject<UNiagaraDataInterface>(this, AssetDataInterface->GetClass(), NAME_None, DataInterfaceObjectFlags);
+#if WITH_EDITORONLY_DATA
+			const FNiagaraVariableBase* DIVariable = AssetExposedParameters.FindVariableFromDataInterfaceIndex(i);
+			UNiagaraDataInterface* LoadedDataInterface = bSynchronizingOnLoad && DIVariable != nullptr
+				? FindLoadedStoreDataInterface(*DIVariable, AssetDataInterface->GetClass())
+				: nullptr;
+			const FName OverrideName = DIVariable != nullptr && LoadedDataInterface == nullptr
+				? NiagaraComponentPrivate::MakeOverrideStoreDataInterfaceName(this, OverrideParameters, AssetDataInterface->GetClass(), *DIVariable)
+				: NAME_None;
+#else
+			UNiagaraDataInterface* LoadedDataInterface = nullptr;
+			const FName OverrideName = NAME_None;
+#endif
+			OverrideDataInterface = LoadedDataInterface != nullptr
+				? LoadedDataInterface
+				: NewObject<UNiagaraDataInterface>(this, AssetDataInterface->GetClass(), OverrideName, DataInterfaceObjectFlags);
 			AssetDataInterface->CopyTo(OverrideDataInterface);
 			OverrideParameters.SetDataInterface(OverrideDataInterface, i);
 		}
@@ -4226,7 +4410,8 @@ void UNiagaraComponent::FixInvalidUserParameterOverrideData()
 
 			if (DataInterface == nullptr)
 			{
-				DataInterface = NewObject<UNiagaraDataInterface>(this, ExistingVar.GetType().GetClass(), NAME_None, DataInterfaceObjectFlags);
+				const FName DataInterfaceName = NiagaraComponentPrivate::MakeOverrideStoreDataInterfaceName(this, OverrideParameters, ExistingVar.GetType().GetClass(), ExistingVar);
+				DataInterface = NewObject<UNiagaraDataInterface>(this, ExistingVar.GetType().GetClass(), DataInterfaceName, DataInterfaceObjectFlags);
 				if ( SourceVars.Contains(ExistingVar) )
 				{
 					if ( UNiagaraDataInterface* SourceDataInterface = Asset->GetExposedParameters().GetDataInterface(ExistingVar) )
@@ -4481,10 +4666,27 @@ void UNiagaraComponent::SetOverrideParameterStoreValue(const FNiagaraVariableBas
 			const EObjectFlags DataInterfaceObjectFlags = UNiagaraDataInterface::BuildObjectFlagsForOwner(this, RF_Transactional);
 			OriginalDI = NewObject<UNiagaraDataInterface>(this, DataInterfaceClass, NAME_None, DataInterfaceObjectFlags);
 		}
-		UNiagaraDataInterface* DuplicatedDI = DuplicateObject(OriginalDI, this);
-		OverrideParameters.SetDataInterface(DuplicatedDI, InKey);
-		DuplicatedDI->SetUsedWithCPUScript(OriginalDI->IsUsedWithCPUScript());
-		DuplicatedDI->SetUsedWithGPUScript(OriginalDI->IsUsedWithGPUScript());
+		const int32* StoreOffset = OverrideParameters.FindParameterOffset(InKey);
+		UNiagaraDataInterface* StoreDI = StoreOffset != nullptr ? OverrideParameters.GetDataInterface(*StoreOffset) : nullptr;
+		const bool bUpdateLoadedStoreDI = bSynchronizingOnLoad
+			&& StoreDI != nullptr
+			&& StoreDI != OriginalDI
+			&& StoreDI->GetClass() == OriginalDI->GetClass()
+			&& StoreDI->GetOuter() == this
+			&& StoreDI->HasAnyFlags(RF_WasLoaded);
+		if (bUpdateLoadedStoreDI)
+		{
+			// CopyParametersFromAsset kept the loaded data interface in this slot; replacing it here would undo that.
+			OriginalDI->CopyTo(StoreDI);
+		}
+		else
+		{
+			const FName DuplicatedName = NiagaraComponentPrivate::MakeOverrideStoreDataInterfaceName(this, OverrideParameters, OriginalDI->GetClass(), InKey);
+			StoreDI = DuplicateObject(OriginalDI, this, DuplicatedName);
+			OverrideParameters.SetDataInterface(StoreDI, InKey);
+		}
+		StoreDI->SetUsedWithCPUScript(OriginalDI->IsUsedWithCPUScript());
+		StoreDI->SetUsedWithGPUScript(OriginalDI->IsUsedWithGPUScript());
 	}
 	else if (InKey.IsUObject())
 	{
