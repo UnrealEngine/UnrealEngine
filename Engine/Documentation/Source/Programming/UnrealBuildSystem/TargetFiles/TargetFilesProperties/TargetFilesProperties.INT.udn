@@ -46,6 +46,8 @@ $ DebugInfoSimpleTemplateNamesPlugins (HashSet&lt;String&gt;): Plugins for which
 
 $ StaticAnalyzerRulesets (HashSet&lt;FileReference&gt;): The static analyzer rulesets that should be used to filter warnings. This is only supported for MSVC. See https://learn.microsoft.com/en-us/cpp/code-quality/using-rule-sets-to-specify-the-cpp-rules-to-run
 
+$ StaticAnalyzerClangTidyChecks (List&lt;String&gt;): The checks passed to clang-tidy's --checks option when using StaticAnalyzer.ClangTidy, in order. They come after the checks from the config file and the module static analyzer checkers, so they can override both.
+
 $ MergeAdditionalCommonModules (HashSet&lt;String&gt;): Experimental: List of modules to exclude from Engine to be placed in Common
 
 $ MergePlugins (List&lt;String&gt;): Experimental: List of plugins (and their dependencies) to each merge into separate libraries. Requires bMergeModules to be enabled
@@ -492,6 +494,10 @@ $ StaticAnalyzerOutputType (StaticAnalyzerOutputType): The output type to use fo
 $ bStaticAnalyzerExtensions (Boolean): Enable additional analyzer extension warnings using the EspXEngine plugin. This is only supported for MSVC. See https://learn.microsoft.com/en-us/cpp/code-quality/using-the-cpp-core-guidelines-checkers This will add a large number of warnings by default. It's recommended to use StaticAnalyzerRulesets if this is enabled.
 
 $ StaticAnalyzerMode (StaticAnalyzerMode): The mode to use for the static analyzer. This is only supported for Clang. Shallow mode completes quicker but is generally not recommended.
+
+$ StaticAnalyzerClangTidyConfigFile (FileReference): The config file passed to clang-tidy's --config-file option when using StaticAnalyzer.ClangTidy. Defaults to a .clang-tidy file in the module directory when the module has one. Without a config file, the analyzer checks are the ones clang --analyze enables by default.
+
+$ StaticAnalyzerClangTidyFix (Boolean): Pass --fix to clang-tidy when using StaticAnalyzer.ClangTidy, which applies the suggested fixes to the analyzed files in place. Files that are not writable are not fixed. Analysis runs locally and is not cached while this is enabled.
 
 $ StaticAnalyzerPVSPrintLevel (Int32): The level of warnings to print when analyzing using PVS-Studio
 

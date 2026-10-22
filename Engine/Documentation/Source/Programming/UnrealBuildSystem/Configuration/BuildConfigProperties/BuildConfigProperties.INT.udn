@@ -323,6 +323,8 @@ $ StaticAnalyzerOutputType : The output type to use for the static analyzer. Thi
 
 $ StaticAnalyzerMode : The mode to use for the static analyzer. This is only supported for Clang. Shallow mode completes quicker but is generally not recommended.
 
+$ StaticAnalyzerClangTidyFix : Pass --fix to clang-tidy when using StaticAnalyzer.ClangTidy, which applies the suggested fixes to the analyzed files in place. Files that are not writable are not fixed. Analysis runs locally and is not cached while this is enabled.
+
 $ StaticAnalyzerPVSPrintLevel : The level of warnings to print when analyzing using PVS-Studio
 
 $ bStaticAnalyzerProjectOnly : Only run static analysis against project modules, skipping engine modules
