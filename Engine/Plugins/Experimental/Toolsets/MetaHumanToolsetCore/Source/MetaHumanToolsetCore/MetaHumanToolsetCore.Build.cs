@@ -11,13 +11,8 @@ public class MetaHumanToolsetCore : ModuleRules
 		PublicDependencyModuleNames.AddRange(new string[]
 		{
 			"Core",
-		});
-
-		PrivateDependencyModuleNames.AddRange(new string[]
-		{
-			"Slate",       // FSlateNotificationManager / SNotificationItem - the progress toast
-			"SlateCore",
-			"OutputLog",   // FOutputLogModule::FocusOutputLog, from the failed toast's hyperlink
+			"AsyncFunctionResult",
+			"CaptureUtilsEditor",   // FCaptureProgressNotifier, which FMetaHumanToolsetNotifier forwards to
 		});
 	}
 }

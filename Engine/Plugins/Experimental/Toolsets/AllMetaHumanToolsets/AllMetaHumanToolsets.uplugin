@@ -15,7 +15,7 @@
 			"Enabled": true
 		},
 		{
-			"Name": "MetaHumanCalibrationProcessingToolset",
+			"Name": "MetaHumanCalibrationProcessing",
 			"Enabled": true
 		},
 		{

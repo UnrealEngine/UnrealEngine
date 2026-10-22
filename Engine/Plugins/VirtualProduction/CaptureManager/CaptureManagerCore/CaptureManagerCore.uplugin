@@ -71,6 +71,11 @@
 			"Name": "CaptureMetadataExtraction",
 			"Type": "Editor",
 			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "CaptureUtilsEditor",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
 		}
 	],
 	"Plugins": [

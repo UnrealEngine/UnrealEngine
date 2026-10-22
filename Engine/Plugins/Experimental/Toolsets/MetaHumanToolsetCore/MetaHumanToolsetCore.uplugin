@@ -28,5 +28,9 @@
 		}
 	],
 	"Plugins": [
+		{
+			"Name": "CaptureManagerCore",
+			"Enabled": true
+		}
 	]
 }

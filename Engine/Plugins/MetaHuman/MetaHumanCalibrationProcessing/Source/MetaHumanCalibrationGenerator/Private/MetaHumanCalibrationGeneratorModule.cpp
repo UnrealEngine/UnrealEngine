@@ -17,6 +17,10 @@
 
 #include "ISettingsModule.h"
 
+#include "MetaHumanCalibrationAutoFrameSelector.h"
+#include "MetaHumanCalibrationGenerator.h"
+#include "ToolsetCore/ToolsetRegistration.h"
+
 #define LOCTEXT_NAMESPACE "MetaHumanCalibrationGeneratorModule"
 
 class FMetaHumanCalibrationGeneratorModule : public IModuleInterface
@@ -32,6 +36,9 @@ public:
 		RegisterSettings();
 
 		RegisterTabSpawner();
+
+		GeneratorToolsetRegistration.Emplace(UMetaHumanCalibrationGenerator::StaticClass());
+		FrameSelectorToolsetRegistration.Emplace(UMetaHumanCalibrationAutoFrameSelector::StaticClass());
 
 		UToolMenu* Menu = UE::ContentBrowser::ExtendToolMenu_AssetContextMenu(UFootageCaptureData::StaticClass());
 		FToolMenuSection& Section = Menu->FindOrAddSection("GetAssetActions");
@@ -82,6 +89,9 @@ public:
 
 	virtual void ShutdownModule() override
 	{
+		GeneratorToolsetRegistration.Reset();
+		FrameSelectorToolsetRegistration.Reset();
+
 		FGlobalTabmanager::Get()->UnregisterTabSpawner(TabName);
 	}
 
@@ -139,6 +149,10 @@ private:
 			Window->OnClose();
 		}
 	}
+
+	/** Expose the AICallable functions over MCP while a toolset registrar is loaded. */
+	TOptional<UE::Toolset::FToolsetRegistration> GeneratorToolsetRegistration;
+	TOptional<UE::Toolset::FToolsetRegistration> FrameSelectorToolsetRegistration;
 };
 
 const FName FMetaHumanCalibrationGeneratorModule::TabName = TEXT("MetaHumanCalibration");

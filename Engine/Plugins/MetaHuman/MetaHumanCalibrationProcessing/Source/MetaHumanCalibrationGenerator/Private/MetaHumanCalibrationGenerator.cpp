@@ -23,6 +23,14 @@
 #include "Utils/MetaHumanCalibrationFrameResolver.h"
 
 #include "MetaHumanCalibrationPatternDetector.h"
+#include "MetaHumanCalibrationAutoFrameSelector.h"
+#include "MetaHumanCalibrationGenerationUtils.h"
+#include "CaptureProgressNotifier.h"
+
+#include "CameraCalibration.h"
+#include "LensFile.h"
+#include "Misc/ScopeExit.h"
+#include "UObject/StrongObjectPtr.h"
 
 #include "Metadata/MetadataHandler.h"
 #include "CaptureMetadata.h"
@@ -85,6 +93,61 @@ static void SaveCalibrationProcessCreatedAssets(const FString& InAssetPath)
 	UEditorLoadingAndSavingUtils::SavePackages(Packages, true);
 }
 
+/**
+ * Saves the created calibration asset, the lens file assets it created alongside, and the capture it was added to;
+ * nothing else. Game thread.
+ */
+static bool SaveCreatedCalibration_GameThread(const FSoftObjectPath& InCalibration, UFootageCaptureData* InCaptureData)
+{
+	check(IsInGameThread());
+
+	const UCameraCalibration* Calibration = Cast<UCameraCalibration>(InCalibration.ResolveObject());
+	if (!IsValid(Calibration) || !IsValid(InCaptureData))
+	{
+		return false;
+	}
+
+	TArray<UPackage*> Packages;
+	Packages.Add(Calibration->GetPackage());
+
+	for (const FExtendedLensFile& Camera : Calibration->CameraCalibrations)
+	{
+		if (IsValid(Camera.LensFile))
+		{
+			Packages.AddUnique(Camera.LensFile->GetPackage());
+		}
+	}
+
+	Packages.AddUnique(InCaptureData->GetPackage());
+
+	return UEditorLoadingAndSavingUtils::SavePackages(Packages, true);
+}
+
+/** SaveCreatedCalibration_GameThread from any thread, waiting for it. False if the engine exits first. */
+static bool SaveCreatedCalibration(const FSoftObjectPath& InCalibration, UFootageCaptureData* InCaptureData)
+{
+	if (IsInGameThread())
+	{
+		return SaveCreatedCalibration_GameThread(InCalibration, InCaptureData);
+	}
+
+	// The caller keeps InCaptureData alive until this returns.
+	TFuture<bool> Saved = Async(EAsyncExecution::TaskGraphMainThread, [InCalibration, InCaptureData]()
+	{
+		return SaveCreatedCalibration_GameThread(InCalibration, InCaptureData);
+	});
+
+	while (!Saved.WaitFor(FTimespan::FromMilliseconds(100)))
+	{
+		if (IsEngineExitRequested())
+		{
+			return false;
+		}
+	}
+
+	return Saved.Get();
+}
+
 static TArray<FCameraCalibration> MatchImageSequenceWithCalibration(const TArray<UImgMediaSource*> InImageSequences,
 																	const TArray<FCameraCalibration>& InCameraCalibrations)
 {
@@ -131,7 +194,8 @@ static void AddMetadataInformation(const UMetaHumanCalibrationGenerator* InOwner
 	UE::SetMetadataObject<UCameraCalibrationMetadata>(OutCameraCalibration, Metadata);
 }
 
-static bool CreateCalibrationAsset_GameThread(const UMetaHumanCalibrationGenerator* InOwner,
+/** Returns the created asset, or null if it could not be created. */
+static UCameraCalibration* CreateCalibrationAsset_GameThread(const UMetaHumanCalibrationGenerator* InOwner,
 											  const UMetaHumanCalibrationGeneratorOptions* InOptions,
 											  TArray<FCameraCalibration> InCameraCalibrations,
 											  TSharedPtr<FMetaHumanCalibrationNotificationManager> InNotificationManager,
@@ -145,7 +209,7 @@ static bool CreateCalibrationAsset_GameThread(const UMetaHumanCalibrationGenerat
 
 	if (!IsValid(CalibrationAsset))
 	{
-		return false;
+		return nullptr;
 	}
 
 	CalibrationAsset->CameraCalibrations.Reset();
@@ -163,10 +227,11 @@ static bool CreateCalibrationAsset_GameThread(const UMetaHumanCalibrationGenerat
 		SaveCalibrationProcessCreatedAssets(InOptions->PackagePath.Path);
 	}
 
-	return true;
+	return CalibrationAsset;
 }
 
-static bool CreateCalibrationAssetOnGameThread(const UMetaHumanCalibrationGenerator* InOwner,
+/** Returns the created asset's path, or an empty path if it could not be created. Any thread. */
+static FSoftObjectPath CreateCalibrationAssetOnGameThread(const UMetaHumanCalibrationGenerator* InOwner,
 											   const UMetaHumanCalibrationGeneratorOptions* InOptions,
 											   TArray<FCameraCalibration> InCameraCalibrations,
 											   TSharedPtr<FMetaHumanCalibrationNotificationManager> InNotificationManager,
@@ -174,13 +239,15 @@ static bool CreateCalibrationAssetOnGameThread(const UMetaHumanCalibrationGenera
 {
 	if (IsInGameThread())
 	{
-		return CreateCalibrationAsset_GameThread(InOwner, InOptions, MoveTemp(InCameraCalibrations), MoveTemp(InNotificationManager), OutCaptureData);
+		return FSoftObjectPath(CreateCalibrationAsset_GameThread(InOwner, InOptions, MoveTemp(InCameraCalibrations), MoveTemp(InNotificationManager), OutCaptureData));
 	}
 
 	struct FTickerContext
 	{
 		FSharedEventRef Event;
-		std::atomic_bool bSuccess = false;
+
+		/** Written on the game thread before Event is triggered, read by the waiting thread after. */
+		FSoftObjectPath CreatedAsset;
 	};
 	
 	TSharedPtr<FTickerContext> TickerContext = MakeShared<FTickerContext>();
@@ -203,7 +270,7 @@ static bool CreateCalibrationAssetOnGameThread(const UMetaHumanCalibrationGenera
 			TickerContext->Event->Trigger();
 		};
 
-		TickerContext->bSuccess = CreateCalibrationAsset_GameThread(Owner.Get(), Options.Get(), MoveTemp(CameraCalibrations), MoveTemp(NotificationManager), CaptureData.Get());
+		TickerContext->CreatedAsset = FSoftObjectPath(CreateCalibrationAsset_GameThread(Owner.Get(), Options.Get(), MoveTemp(CameraCalibrations), MoveTemp(NotificationManager), CaptureData.Get()));
 
 		return false;
 	}));
@@ -213,11 +280,11 @@ static bool CreateCalibrationAssetOnGameThread(const UMetaHumanCalibrationGenera
 		if (IsEngineExitRequested())
 		{
 			UE_LOGF(LogMetaHumanCalibrationGenerator, Error, "Calibration asset creation was interrupted by engine shutdown.");
-			return false;
+			return FSoftObjectPath();
 		}
 	}
 
-	return TickerContext->bSuccess;
+	return TickerContext->CreatedAsset;
 }
 
 }
@@ -309,9 +376,76 @@ bool UMetaHumanCalibrationGenerator::ConfigureCameras(const UFootageCaptureData*
 
 bool UMetaHumanCalibrationGenerator::Process(UFootageCaptureData* InCaptureData, const UMetaHumanCalibrationGeneratorOptions* InOptions)
 {
+	// Editor presentation: the same notifications as before, driven by the stages the operation reports.
+	TSharedPtr<FMetaHumanCalibrationNotificationManager> NotificationManager = MakeShared<FMetaHumanCalibrationNotificationManager>();
+	TOptional<EMetaHumanCalibrationStage> CurrentStage;
+
+	FMetaHumanCalibrationCallbacks Callbacks;
+	Callbacks.OnStageChanged = [this, &NotificationManager, &CurrentStage](EMetaHumanCalibrationStage InStage)
+	{
+		switch (InStage)
+		{
+		case EMetaHumanCalibrationStage::DetectingPattern:
+			NotificationManager->NotificationOnBegin(LOCTEXT("CalibrationDetectionInProgress", "MetaHumanCalibrationGenerator: Waiting for chessboard pattern detection..."));
+			break;
+
+		case EMetaHumanCalibrationStage::Solving:
+			NotificationManager->NotificationOnEnd(true);
+			NotificationManager->NotificationOnBegin(LOCTEXT("CalibrationInProgress", "MetaHumanCalibrationGenerator: Waiting for calibration..."));
+			break;
+
+		case EMetaHumanCalibrationStage::CreatingAsset:
+			NotificationManager->NotificationOnEnd(true, FText::Format(LOCTEXT("CalibrationSuccess", "Calibrated Successfully {0}"), LastRMSError));
+			break;
+		}
+
+		CurrentStage = InStage;
+	};
+
+	const bool bSuccess = Process(InCaptureData, InOptions, Callbacks);
+
+	if (!bSuccess && CurrentStage.IsSet() && CurrentStage.GetValue() != EMetaHumanCalibrationStage::CreatingAsset)
+	{
+		NotificationManager->NotificationOnEnd(false);
+	}
+
+	return bSuccess;
+}
+
+bool UMetaHumanCalibrationGenerator::Process(UFootageCaptureData* InCaptureData, const UMetaHumanCalibrationGeneratorOptions* InOptions, const FMetaHumanCalibrationCallbacks& InCallbacks)
+{
 	using namespace UE::MetaHuman::Private;
 	using namespace UE::MetaHuman::Image;
 	using namespace UE::CaptureManager;
+
+	LastCreatedCalibration.Reset();
+
+	auto IsCancelRequested = [&InCallbacks]()
+	{
+		return InCallbacks.ShouldCancel && InCallbacks.ShouldCancel();
+	};
+
+	auto ReportStage = [&InCallbacks](EMetaHumanCalibrationStage InStage)
+	{
+		if (InCallbacks.OnStageChanged)
+		{
+			InCallbacks.OnStageChanged(InStage);
+		}
+	};
+
+	auto FailCanceled = [this]()
+	{
+		ErrorStruct.Code = EMetaHumanCalibrationGeneratorErrorCode::Canceled;
+		ErrorStruct.Message = TEXT("Calibration was canceled before it finished.");
+
+		UE_LOGF(LogMetaHumanCalibrationGenerator, Warning, "%ls", *ErrorStruct.Message);
+		return false;
+	};
+
+	if (IsCancelRequested())
+	{
+		return FailCanceled();
+	}
 
 	if (!bInitialized)
 	{
@@ -382,9 +516,7 @@ bool UMetaHumanCalibrationGenerator::Process(UFootageCaptureData* InCaptureData,
 	Resolver.GetFramePathsForCameraIndex(0, AllFramePaths.Key);
 	Resolver.GetFramePathsForCameraIndex(1, AllFramePaths.Value);
 
-	TSharedPtr<FMetaHumanCalibrationNotificationManager> NotificationManager = 
-		MakeShared<FMetaHumanCalibrationNotificationManager>();
-	NotificationManager->NotificationOnBegin(LOCTEXT("CalibrationDetectionInProgress", "MetaHumanCalibrationGenerator: Waiting for chessboard pattern detection..."));
+	ReportStage(EMetaHumanCalibrationStage::DetectingPattern);
 
 	FFrameCameraPaths SelectedFramePaths;
 	if (!InOptions->SelectedFrames.IsEmpty())
@@ -408,6 +540,34 @@ bool UMetaHumanCalibrationGenerator::Process(UFootageCaptureData* InCaptureData,
 
 	TUniquePtr<FMetaHumanCalibrationPatternDetector> PatternDetector =
 		FMetaHumanCalibrationPatternDetector::CreateFromExistingCalibrator(StereoCalibrator, PatternInfo);
+
+	if (InCallbacks.OnInitialized)
+	{
+		InCallbacks.OnInitialized(SelectedFramePaths.Key.Num());
+	}
+
+	// The detector checks its stop token between frames. Its progress callback runs on the detection workers after
+	// each frame, which is where progress is reported and the caller's cancellation is polled.
+	FStopRequester StopRequester;
+	std::atomic<int32> CompletedFrames = 0;
+	if (InCallbacks.ShouldCancel || InCallbacks.OnProgress)
+	{
+		PatternDetector->SetStopToken(StopRequester.CreateToken());
+		PatternDetector->SetOnProgressReporter(FMetaHumanCalibrationPatternDetector::FProgressReporter::CreateLambda(
+			[&StopRequester, &IsCancelRequested, &CompletedFrames, &InCallbacks](double)
+			{
+				const int32 Completed = ++CompletedFrames;
+				if (InCallbacks.OnProgress)
+				{
+					InCallbacks.OnProgress(Completed);
+				}
+
+				if (IsCancelRequested())
+				{
+					StopRequester.RequestStop();
+				}
+			}));
+	}
 
 	auto OnFailureLambda = [AllFramePaths = MoveTemp(AllFramePaths), &SelectedFramePaths](const FMetaHumanCalibrationPatternDetector::FFramePaths& InFailedPaths, int32 InTry)
 		-> TOptional<FMetaHumanCalibrationPatternDetector::FFramePaths>
@@ -465,10 +625,13 @@ bool UMetaHumanCalibrationGenerator::Process(UFootageCaptureData* InCaptureData,
 
 	PatternDetector = nullptr;
 
+	if (StopRequester.IsStopRequested() || IsCancelRequested())
+	{
+		return FailCanceled();
+	}
+
 	static constexpr int32 MinimumRequiredFrames = 3;
 	bool bDetectionSuccess = !DetectedFrames.IsEmpty() && (DetectedFrames.Num() >= MinimumRequiredFrames);
-	
-	NotificationManager->NotificationOnEnd(bDetectionSuccess);
 
 	if (!bDetectionSuccess)
 	{
@@ -479,7 +642,8 @@ bool UMetaHumanCalibrationGenerator::Process(UFootageCaptureData* InCaptureData,
 		return false;
 	}
 
-	NotificationManager->NotificationOnBegin(LOCTEXT("CalibrationInProgress", "MetaHumanCalibrationGenerator: Waiting for calibration..."));
+	ReportStage(EMetaHumanCalibrationStage::Solving);
+
 	TArray<FCameraCalibration> CameraCalibrations;
 	double OutReprojectionError = 0.0f;
 
@@ -487,9 +651,6 @@ bool UMetaHumanCalibrationGenerator::Process(UFootageCaptureData* InCaptureData,
 	DetectedFrames.GenerateValueArray(DetectedFramesArray);
 
 	bool bResult = StereoCalibrator->Calibrate(DetectedFramesArray, CameraCalibrations, OutReprojectionError);
-
-	TOptional<FText> NewMessage = bResult ? FText::Format(LOCTEXT("CalibrationSuccess", "Calibrated Successfully {0}"), OutReprojectionError) : TOptional<FText>();
-	NotificationManager->NotificationOnEnd(bResult, MoveTemp(NewMessage));
 
 	if (!bResult)
 	{
@@ -504,8 +665,16 @@ bool UMetaHumanCalibrationGenerator::Process(UFootageCaptureData* InCaptureData,
 
 	LastRMSError = OutReprojectionError;
 
-	bResult = CreateCalibrationAssetOnGameThread(this, InOptions, MoveTemp(CameraCalibrations), MoveTemp(NotificationManager), InCaptureData);
-	if (!bResult)
+	ReportStage(EMetaHumanCalibrationStage::CreatingAsset);
+
+	// Last point at which a cancel leaves the capture data untouched.
+	if (IsCancelRequested())
+	{
+		return FailCanceled();
+	}
+
+	LastCreatedCalibration = CreateCalibrationAssetOnGameThread(this, InOptions, MoveTemp(CameraCalibrations), nullptr, InCaptureData);
+	if (LastCreatedCalibration.IsNull())
 	{
 		ErrorStruct.Code = EMetaHumanCalibrationGeneratorErrorCode::AssetCreationFailed;
 		ErrorStruct.Message = FString::Format(TEXT("Failed to create the calibration asset named {0} at {1}"), { InOptions->AssetName, InOptions->PackagePath.Path });
@@ -520,6 +689,11 @@ bool UMetaHumanCalibrationGenerator::Process(UFootageCaptureData* InCaptureData,
 double UMetaHumanCalibrationGenerator::GetLastRMSError() const
 {
 	return LastRMSError;
+}
+
+FSoftObjectPath UMetaHumanCalibrationGenerator::GetLastCreatedCalibration() const
+{
+	return LastCreatedCalibration;
 }
 
 FString UMetaHumanCalibrationGenerator::GetLastError()
@@ -591,6 +765,191 @@ bool UMetaHumanCalibrationGenerator::ExportCalibration(UCameraCalibration* InCam
 
 	const FString FullFilePath = BaseDirectory / FString(CalibFileName);
 	return StereoCalibrator->ExportCalibrations(Calibrations, FullFilePath);
+}
+
+UMetaHumanCalibrateAsyncResult* UMetaHumanCalibrationGenerator::GenerateCalibration(
+	UFootageCaptureData* CaptureData,
+	FMetaHumanCalibrationBoardConfig BoardConfig,
+	FMetaHumanCalibrationGenerateParams Params)
+{
+	using namespace UE::MetaHuman::CalibrationGeneration;
+
+	check(IsInGameThread());
+
+	UMetaHumanCalibrateAsyncResult* Result = NewObject<UMetaHumanCalibrateAsyncResult>();
+
+	// Cheap checks first; a rejection settles the result before it is returned, without a toast.
+	TOptional<FString> ArgumentError = ValidateCommonArguments(BoardConfig, Params);
+	if (!ArgumentError)
+	{
+		ArgumentError = ValidateGenerateArguments(Params);
+	}
+
+	if (ArgumentError)
+	{
+		Result->SetError(ArgumentError.GetValue());
+		return Result;
+	}
+
+	TValueOrError<FCaptureInfo, FString> CaptureInfo = ValidateCapture(CaptureData);
+	if (CaptureInfo.HasError())
+	{
+		Result->SetError(CaptureInfo.GetError());
+		return Result;
+	}
+
+	if (TOptional<FString> FramesError = ValidateSelectedFrames(Params.SelectedFrames, CaptureInfo.GetValue().SharedFrameCount))
+	{
+		Result->SetError(FramesError.GetValue());
+		return Result;
+	}
+
+	// The same steps as the instance API, on a generator private to this call. UObjects are created on the game
+	// thread and kept alive by the worker until it finishes.
+	TStrongObjectPtr<UFootageCaptureData> CaptureRef(CaptureData);
+	TStrongObjectPtr<UMetaHumanCalibrationGeneratorConfig> ConfigRef(BuildGeneratorConfig(BoardConfig));
+	TStrongObjectPtr<UMetaHumanCalibrationGeneratorOptions> OptionsRef(BuildGeneratorOptions(CaptureData, Params, CaptureInfo.GetValue()));
+	TStrongObjectPtr<UMetaHumanCalibrationGenerator> GeneratorRef(NewObject<UMetaHumanCalibrationGenerator>());
+	TStrongObjectPtr<UMetaHumanCalibrationAutoFrameSelector> SelectorRef(NewObject<UMetaHumanCalibrationAutoFrameSelector>());
+
+	const FText CaptureName = FText::FromString(CaptureData->GetName());
+	const FText ToastTitle = FText::Format(LOCTEXT("GenerateToastTitleFmt", "Generating calibration for {0}"), CaptureName);
+
+	Result->Start();
+	TSharedPtr<FCaptureProgressNotifier> Toast = OpenProgressToast(ToastTitle, Result);
+
+	Async(EAsyncExecution::ThreadPool,
+		[Result, Toast, CaptureName, ToastTitle, CaptureRef, ConfigRef, OptionsRef, GeneratorRef, SelectorRef, bSaveAssets = Params.bAutoSaveAssets]()
+		{
+			ON_SCOPE_EXIT
+			{
+				Result->Finish();
+			};
+
+			auto Fail = [Result, &Toast, &ToastTitle](const FString& InError)
+			{
+				Result->SetError(InError);
+				FinishProgressToast(Toast, InError, FText::GetEmpty(), ToastTitle);
+			};
+
+			const FString CanceledMessage = FormatError(ErrorLabel::Canceled,
+				TEXT("Calibration was canceled before it finished. No calibration asset was created and the capture is unchanged. Do not retry unless asked."));
+
+			FMetaHumanCalibrationCallbacks Callbacks;
+			Callbacks.OnInitialized = [Result, Toast](int32 InTotal)
+			{
+				Result->SetTotalFrames(InTotal);
+				if (Toast)
+				{
+					Toast->SetTotal(static_cast<float>(InTotal));
+				}
+			};
+			Callbacks.OnProgress = [Result, Toast](int32 InCompleted)
+			{
+				Result->SetCompletedFrames(InCompleted);
+				if (Toast)
+				{
+					Toast->UpdateProgress(static_cast<float>(InCompleted));
+				}
+			};
+			Callbacks.ShouldCancel = [Result]()
+			{
+				return Result->ShouldCancel();
+			};
+			Callbacks.OnStageChanged = [Toast, CaptureName](EMetaHumanCalibrationStage InStage)
+			{
+				switch (InStage)
+				{
+				case EMetaHumanCalibrationStage::DetectingPattern:
+					SetProgressToastStage(Toast, FText::Format(LOCTEXT("GenerateToastDetectingFmt", "Calibrating {0}: detecting the chessboard"), CaptureName));
+					break;
+				case EMetaHumanCalibrationStage::Solving:
+					SetProgressToastStage(Toast, FText::Format(LOCTEXT("GenerateToastSolvingFmt", "Calibrating {0}: solving"), CaptureName));
+					break;
+				case EMetaHumanCalibrationStage::CreatingAsset:
+					SetProgressToastStage(Toast, FText::Format(LOCTEXT("GenerateToastCreatingFmt", "Calibrating {0}: creating the calibration asset"), CaptureName));
+					break;
+				}
+			};
+
+			UFootageCaptureData* Capture = CaptureRef.Get();
+			UMetaHumanCalibrationGeneratorOptions* GeneratorOptions = OptionsRef.Get();
+
+			if (GeneratorOptions->SelectedFrames.IsEmpty())
+			{
+				SetProgressToastStage(Toast, FText::Format(LOCTEXT("GenerateToastSelectingFmt", "Calibrating {0}: selecting frames"), CaptureName));
+
+				TValueOrError<TArray<int32>, FMetaHumanCalibrationGeneratorError> Selection =
+					SelectorRef->Run(Capture, ConfigRef.Get(), GeneratorOptions, Callbacks);
+
+				if (Selection.HasError())
+				{
+					Fail(Selection.GetError().Code == EMetaHumanCalibrationGeneratorErrorCode::Canceled ? CanceledMessage : ClassifyGeneratorError(Selection.GetError()));
+					return;
+				}
+
+				TArray<int32> SelectedFrames = Selection.StealValue();
+				if (SelectedFrames.Num() < MinimumCalibrationFrames)
+				{
+					Fail(FormatError(ErrorLabel::ChessboardNotFound, FString::Printf(
+						TEXT("Automatic frame selection found %d usable frames with a clearly visible chessboard; at least %d are needed. Re-shoot with a clearer, closer board, raise MaximumEdgeBlurPercent, or narrow RegionCameraA/B."),
+						SelectedFrames.Num(), MinimumCalibrationFrames)));
+					return;
+				}
+
+				// Private to this call, so writing it off the game thread is safe.
+				GeneratorOptions->SelectedFrames = MoveTemp(SelectedFrames);
+			}
+
+			UMetaHumanCalibrationGenerator* Generator = GeneratorRef.Get();
+			if (!Generator->Init(ConfigRef.Get()))
+			{
+				FMetaHumanCalibrationGeneratorError Error = Generator->GetLastErrorStruct();
+				Fail(Error.Code == EMetaHumanCalibrationGeneratorErrorCode::None
+					? FormatError(ErrorLabel::SolverError, TEXT("The stereo calibrator failed to initialize for this board configuration (internal solver error); escalate."))
+					: ClassifyGeneratorError(Error));
+				return;
+			}
+
+			if (!Generator->Process(Capture, GeneratorOptions, Callbacks))
+			{
+				FMetaHumanCalibrationGeneratorError Error = Generator->GetLastErrorStruct();
+				Fail(Error.Code == EMetaHumanCalibrationGeneratorErrorCode::Canceled ? CanceledMessage : ClassifyGeneratorError(Error));
+				return;
+			}
+
+			// Reported by this call's own generator, so a concurrent run on the same capture cannot be mistaken for it.
+			const FSoftObjectPath Created = Generator->GetLastCreatedCalibration();
+			if (Created.IsNull())
+			{
+				Fail(FormatError(ErrorLabel::AssetCreationFailed,
+					TEXT("The calibration solve succeeded but the created asset was not reported; escalate.")));
+				return;
+			}
+
+			FMetaHumanCalibrateResult Payload;
+			Payload.RMSError = Generator->GetLastRMSError();
+			Payload.CalibrationAssetPath = Created;
+			Payload.FrameIndices = GeneratorOptions->SelectedFrames;
+
+			// Saving is not part of the result: the asset exists on the capture either way, and an error here would only
+			// prompt a retry that creates a second asset.
+			FText SuccessMessage = FText::Format(LOCTEXT("GenerateToastSucceededFmt", "Generated {0} for {1} (RMS error {2} px)"),
+				FText::FromString(Created.GetAssetName()), CaptureName, FText::AsNumber(Payload.RMSError));
+
+			if (bSaveAssets && !UE::MetaHuman::Private::SaveCreatedCalibration(Created, Capture))
+			{
+				UE_LOGF(LogMetaHumanCalibrationGenerator, Warning, "Created %ls but could not save it or the capture %ls; save them from the editor.",
+					*Created.ToString(), *Capture->GetPathName());
+				SuccessMessage = FText::Format(LOCTEXT("GenerateToastNotSavedFmt", "{0}. Not saved; see the Output Log."), SuccessMessage);
+			}
+
+			FinishProgressToast(Toast, FString(), SuccessMessage, FText::GetEmpty());
+
+			Result->SetValue(MoveTemp(Payload));
+		});
+
+	return Result;
 }
 
 #undef LOCTEXT_NAMESPACE

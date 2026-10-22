@@ -12,7 +12,9 @@ public class MetaHumanCalibrationGenerator : ModuleRules
 			"Core",
 			"CoreUObject",
 			"Engine",
-			"CaptureDataCore"
+			"CaptureDataCore",
+			"ToolsetCore",
+			"AsyncFunctionResult"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[] {
@@ -36,7 +38,9 @@ public class MetaHumanCalibrationGenerator : ModuleRules
 			"WorkspaceMenuStructure",
 			"SettingsEditor",
 			"OpenCVHelper",
-			"OpenCV"
+			"OpenCV",
+			"CaptureUtilsEditor",
+			"CameraCalibrationCore", // ULensFile, saved with the created calibration
 		});
 
 		if (Target.bBuildEditor)
