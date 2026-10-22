@@ -635,13 +635,35 @@ namespace EpicGames.ProjectStore
 		{
 			Uri uri = GetAppendixUri(bucketId, buildId, appendixName, optionsOverride);
 			string contentType = GetAppendixContentType(appendixOptions?.Format ?? CloudBuildAppendixFormat.Binary);
-			using HttpResponseMessage response = await SendBuildsApiRequestAsync(() =>
+			HttpRequestMessage CreatePutRequest()
 			{
 				HttpRequestMessage request = new(HttpMethod.Put, uri) { Content = new ReadOnlyMemoryContent(data) };
 				request.Content.Headers.ContentType = new MediaTypeHeaderValue(contentType);
 				return request;
-			}, optionsOverride, cancellationToken);
-			await EnsureBuildsApiSuccessAsync(response, $"upload appendix '{appendixName}' to build {bucketId}/{buildId}", cancellationToken);
+			}
+
+			HttpResponseMessage response = await SendBuildsApiRequestAsync(CreatePutRequest, optionsOverride, cancellationToken);
+			try
+			{
+				if (response.StatusCode == HttpStatusCode.Conflict && (appendixOptions?.Overwrite ?? false))
+				{
+					// appendix files can't be overwritten in place or renamed, so replacing one means deleting it and uploading again; between the
+					// two the build has no file under this name, and if the upload fails the previous file is gone (the error says so)
+					_logger.LogInformation("Appendix {AppendixName} already exists on build {BucketId}/{BuildId}, replacing it", appendixName, bucketId, buildId);
+					response.Dispose();
+					await DeleteBuildAppendixAsync(bucketId, buildId, appendixName, optionsOverride, cancellationToken);
+					response = await SendBuildsApiRequestAsync(CreatePutRequest, optionsOverride, cancellationToken);
+					await EnsureBuildsApiSuccessAsync(response, $"upload appendix '{appendixName}' to build {bucketId}/{buildId} after deleting the previous file of that name, which is now gone", cancellationToken);
+				}
+				else
+				{
+					await EnsureBuildsApiSuccessAsync(response, $"upload appendix '{appendixName}' to build {bucketId}/{buildId}", cancellationToken);
+				}
+			}
+			finally
+			{
+				response.Dispose();
+			}
 			_logger.LogInformation("Uploaded appendix {AppendixName} ({Size} bytes) to build {BucketId}/{BuildId}", appendixName, data.Length, bucketId, buildId);
 		}
 
@@ -733,7 +755,10 @@ namespace EpicGames.ProjectStore
 		// createRequest is invoked per attempt because a request message can only be sent once.
 		private async Task<HttpResponseMessage> SendBuildsApiRequestAsync(Func<HttpRequestMessage> createRequest, CloudBuildOptionsOverride? optionsOverride, CancellationToken cancellationToken)
 		{
-			string? accessToken = _options.Value.AccessToken ?? optionsOverride?.AccessToken ?? await GetAccessTokenAsync(unattended: true, optionsOverride);
+			// same precedence as the zen cli: an explicitly configured token, then the token environment variable zen reads by default
+			// (set on build agents), then the OIDC token store of a logged-in user
+			string? staticToken = new[] { _options.Value.AccessToken, optionsOverride?.AccessToken, ZenEnvVars.CloudDataCacheAccessToken }.FirstOrDefault(token => !String.IsNullOrEmpty(token));
+			string? accessToken = staticToken ?? await GetAccessTokenAsync(unattended: true, optionsOverride);
 			if (String.IsNullOrEmpty(accessToken))
 			{
 				throw new CloudStorageException("No access token available for the builds API");
@@ -748,9 +773,9 @@ namespace EpicGames.ProjectStore
 				try
 				{
 					response = await s_httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-					if (response.StatusCode == HttpStatusCode.Unauthorized && !renewedToken && _options.Value.AccessToken == null && optionsOverride?.AccessToken == null)
+					if (response.StatusCode == HttpStatusCode.Unauthorized && !renewedToken && staticToken == null)
 					{
-						// the token may have expired since it was fetched; get a fresh one and try again, once
+						// an OIDC token may have expired since it was fetched; get a fresh one and try again, once (a static token can't be renewed here)
 						renewedToken = true;
 						response.Dispose();
 						accessToken = await GetAccessTokenAsync(unattended: true, optionsOverride) ?? throw new CloudStorageException("No access token available for the builds API");

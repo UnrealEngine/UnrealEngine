@@ -329,6 +329,14 @@ namespace EpicGames.ProjectStore
 		/// How the content is encoded, Binary by default
 		/// </summary>
 		public CloudBuildAppendixFormat Format { get; set; } = CloudBuildAppendixFormat.Binary;
+
+		/// <summary>
+		/// Replace an appendix file that already exists under the same name. Appendix files can't be overwritten in place (the server answers
+		/// 409 Conflict), so by default uploading an existing name fails; with this set the existing file is deleted and the new one uploaded,
+		/// which also requires delete access to the bucket. The replacement is not atomic: between the delete and the upload the build has no
+		/// file under the name, and if the upload fails the previous file is already gone, which the exception states.
+		/// </summary>
+		public bool Overwrite { get; set; } = false;
 	}
 
 	/// <summary>
@@ -587,7 +595,8 @@ namespace EpicGames.ProjectStore
 
 		/// <summary>
 		/// Attach a file to a build as an appendix. Appendix files are named files that hang off the build record (not off any of its parts) and
-		/// can be added at any time, also after the build was finalized; uploading under an existing name replaces that file. The name is a
+		/// can be added at any time, also after the build was finalized. Appendix files aren't overwritten in place: uploading under an existing
+		/// name fails unless <see cref="CloudBuildAppendixOptions.Overwrite"/> is set, in which case the existing file is replaced. The name is a
 		/// single URL path segment, see <see cref="SanitizeAppendixName"/>. Which names a producer uses is up to it; a producer-specific prefix
 		/// lets consumers pick its files out of <see cref="ListBuildAppendicesAsync"/>.
 		/// </summary>
