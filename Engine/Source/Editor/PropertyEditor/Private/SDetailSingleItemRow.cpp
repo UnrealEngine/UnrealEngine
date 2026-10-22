@@ -545,6 +545,12 @@ void SDetailSingleItemRow::Construct( const FArguments& InArgs, FDetailLayoutCus
 					SNew(SDetailExpanderArrow, SharedThis(this))
 				];
 
+			TAttribute<bool> IsEditConditionToggleEnabledAttribute = TAttribute<bool>::CreateLambda(
+				[PropertyEnabledAttribute, RowIsEnabledAttribute]()
+				{
+					return PropertyEnabledAttribute.Get(true) && RowIsEnabledAttribute.Get(true);
+				});
+
 			NameColumnBox->AddSlot()
 				.VAlign(VAlign_Center)
 				.HAlign(HAlign_Left)
@@ -555,7 +561,7 @@ void SDetailSingleItemRow::Construct( const FArguments& InArgs, FDetailLayoutCus
 					.EditConditionValue(WidgetRow.EditConditionValue)
 					.OnEditConditionValueChanged(WidgetRow.OnEditConditionValueChanged)
 					.Visibility(WidgetRow.EditConditionToggleVisibilityOverride)
-					.IsEnabled(PropertyEnabledAttribute)
+					.IsEnabled(IsEditConditionToggleEnabledAttribute)
 				];
 
 			if (bHasMultipleColumns)
