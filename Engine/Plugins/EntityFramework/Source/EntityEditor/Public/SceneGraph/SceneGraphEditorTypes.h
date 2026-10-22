@@ -120,7 +120,7 @@ enum class ESceneGraphCoverageStatus : uint8
 	Complete
 };
 
-/** Shared by every inspection result. An empty result establishes absence only when Status is Complete. */
+/** Status block of the SceneGraphToolset results. Subsystem results list ESceneGraphCoverageGap instead. */
 USTRUCT(BlueprintType)
 struct FSceneGraphCoverage
 {
@@ -140,6 +140,44 @@ struct FSceneGraphCoverage
 	/** Requested data categories. Unrequested properties/overrides/subobjects are not evidence of absence. */
 	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
 	TArray<FString> IncludedData;
+};
+
+/**
+ * Something inside a result's requested scope that the tool could not inspect. A result with no gaps covered its whole
+ * scope; what a cap the caller set dropped is reported by the result's counts and flags, not here.
+ */
+UENUM(BlueprintType)
+enum class ESceneGraphCoverageGap : uint8
+{
+	/** The asset registry is still scanning, so prefabs and classes it has not discovered yet are missing. */
+	AssetRegistryLoading,
+
+	/** A listed prefab's registry entry has no parent class tag, so its ParentClassPath is unset without loading it. */
+	MissingParentMetadata,
+
+	/** An entity was invalid or reached twice through the parent links; the walk stopped there. */
+	InvalidOwnership,
+
+	/** An entity, component or subobject still needs load or postload; it and what hangs below it were skipped. */
+	NotFullyLoaded,
+
+	/** An object under an entity is invalid; it was skipped. */
+	InvalidObject,
+
+	/** A transform component was invalid or still loading, so the entity's local transform was not read. */
+	LocalTransformUnavailable,
+
+	/** The Verse field owning an entity or component did not resolve, so its access is unknown. */
+	FieldAccessUnresolved,
+
+	/** The prefab has no asset registry entry, so the Verse metadata saved with it is unavailable. */
+	VerseRegistryEntryUnavailable,
+
+	/** The prefab's registry entry carries no Verse metadata tag. */
+	MissingVerseMetadata,
+
+	/** The prefab's Verse metadata tag did not parse. */
+	InvalidVerseMetadata,
 };
 
 /** The operation the override system recorded on a property. None is never listed. */
@@ -224,10 +262,11 @@ struct FSceneGraphOverrideList
 	GENERATED_BODY()
 
 	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
-	FSceneGraphCoverage Coverage;
-
-	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
 	TArray<FSceneGraphOverrideEntry> Overrides;
+
+	/** Changes recorded on the instance, before MaxResults. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	int32 NumOverrides = 0;
 };
 
 /** One loaded level's scene graph root, with the size of what hangs off it. */
@@ -262,9 +301,9 @@ struct FSceneGraphEntityList
 {
 	GENERATED_BODY()
 
-	/** Partial with MaxResults when the cap dropped matches, and when an entity under the root was invalid or still loading, so the subtree below it was not walked. */
+	/** Set when an entity under the root was invalid or still loading, so what hangs below it was not visited. */
 	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
-	FSceneGraphCoverage Coverage;
+	TArray<ESceneGraphCoverageGap> CoverageGaps;
 
 	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
 	TArray<FSceneGraphEntityInfo> Entities;
@@ -280,9 +319,9 @@ struct FSceneGraphClassList
 {
 	GENERATED_BODY()
 
-	/** Partial with RegistryLoading while the asset registry scans, as unloaded prefab classes come from it. */
+	/** AssetRegistryLoading while the asset registry scans, as unloaded prefab classes come from it. */
 	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
-	FSceneGraphCoverage Coverage;
+	TArray<ESceneGraphCoverageGap> CoverageGaps;
 
 	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
 	TArray<FSceneGraphEntityClassInfo> Classes;
@@ -321,19 +360,20 @@ struct FSceneGraphPrefabSummary
 	bool bDerivesFromPrefab = false;
 };
 
-/** Registry discovery with explicit readiness and result-limit coverage. */
+/** Prefab assets as the asset registry knows them, with its readiness. */
 USTRUCT(BlueprintType)
 struct FSceneGraphPrefabList
 {
 	GENERATED_BODY()
 
+	/** AssetRegistryLoading while the asset registry scans; MissingParentMetadata when a listed prefab has no parent class tag. */
 	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
-	FSceneGraphCoverage Coverage;
+	TArray<ESceneGraphCoverageGap> CoverageGaps;
 
 	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
 	TArray<FSceneGraphPrefabSummary> Prefabs;
 
-	/** Matches in the current registry snapshot, before MaxResults. Check Coverage for registry readiness. */
+	/** Matches in the current registry snapshot, before MaxResults. */
 	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
 	int32 NumMatchingPrefabs = 0;
 };
@@ -392,6 +432,20 @@ enum class ESceneGraphEntityOrigin : uint8
 	 * prefab's generated class; entities beneath it are archetyped to that prefab's default object.
 	 */
 	NestedPrefabInstance
+};
+
+/** Why an entity's children were left out of a tree, when they were. */
+UENUM(BlueprintType)
+enum class ESceneGraphChildrenOmission : uint8
+{
+	/** The children were walked, or there are none. */
+	None,
+
+	/** The entity is the root of a nested prefab instance and the walk was asked not to descend into those. */
+	NestedPrefabInstance,
+
+	/** The entity sits at MaxDepth. */
+	MaxDepth
 };
 
 /**
@@ -756,13 +810,9 @@ struct FSceneGraphEntityDescription
 	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
 	int32 NumChildren = 0;
 
-	/** True when the children exist but were not walked; see ChildrenOmittedReason */
+	/** Set when the entity has children that were not walked; NumChildren still counts them. */
 	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
-	bool bChildrenOmitted = false;
-
-	/** "NestedPrefabInstance" (pass bDescendIntoNestedInstances to walk them) or "MaxDepth" */
-	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
-	FString ChildrenOmittedReason;
+	ESceneGraphChildrenOmission ChildrenOmitted = ESceneGraphChildrenOmission::None;
 
 	/** Package the entity is saved in. Differs from the prefab's own package when the entity is stored as an external file. */
 	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
@@ -814,8 +864,9 @@ struct FSceneGraphWorldTree
 {
 	GENERATED_BODY()
 
+	/** Entities and objects the walk could not inspect; empty when it saw everything under the walked roots. */
 	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
-	FSceneGraphCoverage Coverage;
+	TArray<ESceneGraphCoverageGap> CoverageGaps;
 
 	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
 	TArray<FSceneGraphWorldLevelInfo> Levels;
@@ -876,22 +927,9 @@ struct FSceneGraphPrefabDescription
 {
 	GENERATED_BODY()
 
-	/** Registry entry, metadata tag and successful import are tracked independently. */
+	/** Unavailable Verse metadata, and entities or objects the walk could not inspect. */
 	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
-	bool bVerseRegistryEntryAvailable = false;
-
-	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
-	bool bVerseMetadataTagAvailable = false;
-
-	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
-	bool bVerseMetadataParsed = false;
-
-	/** Diagnostic reconstruction, not a guarantee of the emitted Verse digest. */
-	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
-	bool bVerseClassStubIsApproximate = true;
-
-	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
-	FSceneGraphCoverage Coverage;
+	TArray<ESceneGraphCoverageGap> CoverageGaps;
 
 	/** The described prefab, with its generated class and contents root. */
 	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
@@ -939,7 +977,7 @@ struct FSceneGraphPrefabDescription
 	/**
 	 * True when bIsConcrete, ReadAccess and ConstructAccess came from the asset registry tag written at last save
 	 * rather than the live object. False means the entry or tag was missing, or parsing failed, so these fields
-	 * are defaults rather than answers; a VerseDataUnavailable finding says the same.
+	 * are defaults rather than answers; CoverageGaps says which, and a VerseDataUnavailable finding says the same.
 	 */
 	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
 	bool bVerseDataFromLastSave = false;

@@ -30,11 +30,14 @@ namespace verse
 /** Helpers shared by the Scene Graph inspection tools: coverage bookkeeping, handle structs, guarded entity traversal and override description. */
 namespace UE::SceneGraphInspection
 {
+	/** Status bookkeeping of the SceneGraphToolset results. Subsystem results append ESceneGraphCoverageGap values instead. */
 	ENTITYEDITOR_API void BeginCoverage(FSceneGraphCoverage& Coverage, FString Scope, TArray<FString> IncludedData);
 	ENTITYEDITOR_API void MarkIncomplete(FSceneGraphCoverage& Coverage, const FString& Reason);
 	ENTITYEDITOR_API void MarkUnavailable(FSceneGraphCoverage& Coverage, const TCHAR* Reason);
-	ENTITYEDITOR_API void MergeCoverage(FSceneGraphCoverage& Coverage, const FSceneGraphCoverage& Other);
 	ENTITYEDITOR_API void IncludeOptionalData(FSceneGraphCoverage& Coverage, bool bProperties, bool bOverrides, bool bSubobjects);
+
+	/** Adds every gap of Other that Gaps does not list yet. */
+	ENTITYEDITOR_API void AppendCoverageGaps(TArray<ESceneGraphCoverageGap>& Gaps, const TArray<ESceneGraphCoverageGap>& Other);
 
 	/** The entity as the reflectable handle struct every tool hands back, with its friendly Verse name and class. */
 	ENTITYEDITOR_API FSceneGraphEntityInfo MakeEntityInfo(verse::entity* Entity);
@@ -67,8 +70,8 @@ namespace UE::SceneGraphInspection
 	/** GatherLevelRoots over the level editor's world. Empty when no level is open. */
 	ENTITYEDITOR_API TArray<FLevelRoot> GatherEditorLevelRoots();
 
-	/** True with OutRoots filled when a level open for editing has a scene graph. Otherwise marks Coverage unavailable, raises and returns false. */
-	ENTITYEDITOR_API bool RequireEditorLevelRoots(FSceneGraphCoverage& Coverage, TArray<FLevelRoot>& OutRoots);
+	/** True with OutRoots filled when a level open for editing has a scene graph. Otherwise raises and returns false. */
+	ENTITYEDITOR_API bool RequireEditorLevelRoots(TArray<FLevelRoot>& OutRoots);
 
 	/** True when Selected is a loaded, non-default entity whose ancestry reaches one of Roots; OutRoot then pairs that root's level with Selected. */
 	ENTITYEDITOR_API bool ResolveEditorSubtree(const TArray<FLevelRoot>& Roots, verse::entity* Selected, FLevelRoot& OutRoot);
@@ -80,12 +83,12 @@ namespace UE::SceneGraphInspection
 	ENTITYEDITOR_API const UObject* FindOwningClassDefaultObject(const UObject* InObject);
 	ENTITYEDITOR_API UObject* FindOwningClassDefaultObject(UObject* InObject);
 
-	/** Depth-first visit of InRoot and its descendants. Invalid ownership stops the walk and is recorded on Coverage. */
-	ENTITYEDITOR_API void VisitEntitySubtree(verse::entity* InRoot, FSceneGraphCoverage& Coverage, TFunctionRef<void(verse::entity*)> Visitor);
+	/** Depth-first visit of InRoot and its descendants. Invalid ownership stops the walk and is recorded in Gaps. */
+	ENTITYEDITOR_API void VisitEntitySubtree(verse::entity* InRoot, TArray<ESceneGraphCoverageGap>& Gaps, TFunctionRef<void(verse::entity*)> Visitor);
 
 	/** Counts entities, components and prefab instance roots under InRoot. A selected world prefab root counts, an asset CDO does not. */
 	ENTITYEDITOR_API void CountSubtree(verse::entity* InRoot, int32& OutEntities, int32& OutComponents, int32& OutInstanceRoots,
-		TSet<const UEntityPrefab*>* OutDistinctPrefabs, FSceneGraphCoverage& Coverage);
+		TSet<const UEntityPrefab*>* OutDistinctPrefabs, TArray<ESceneGraphCoverageGap>& Gaps);
 
 	/** Asset registry filter for every entity prefab asset, unsaved in-memory ones included. */
 	ENTITYEDITOR_API FARFilter MakePrefabFilter();
@@ -168,9 +171,7 @@ namespace UE::SceneGraphInspection
 	/** Totals a tree walk accumulates across every root it visits. */
 	struct FWalkCounters
 	{
-		ENTITYEDITOR_API FWalkCounters();
-
-		FSceneGraphCoverage Coverage;
+		TArray<ESceneGraphCoverageGap> CoverageGaps;
 		int32 NumAuthoredHere = 0;
 		int32 NumInheritedFromBase = 0;
 		int32 NumPrefabInstanceRoots = 0;

@@ -20,7 +20,7 @@ class UEntityPrefab;
  * Every tool takes handles. They come from ListEntities or DescribeWorld with MaxEntities 0 for what is placed in the level,
  * from ListPrefabs and GetPrefab for prefab assets, and from the class lists for what can be created.
  *
- * A result carries Coverage only when it can be partial; one without it is complete whenever the call did not raise.
+ * A result that can miss part of its scope lists what it could not inspect in CoverageGaps; what a cap dropped shows in its counts.
  *
  * Given entities from a prefab asset's contents, the entity tools edit the prefab rather than a placed hierarchy.
  * Those edits reach placed instances only once ApplyPrefabEdits recompiles the prefab.
@@ -57,7 +57,7 @@ public:
 	 *        Large; ask for it on a bounded walk.
 	 * @param bIncludeSubobjects Also list the objects outered to each entity and component -- Verse asset-reference
 	 *        wrappers and the like. They are always counted in ObjectClassCounts; this returns them one by one.
-	 * @return Tree and Coverage. An invalid root or a scene with no Scene Graph raises a script error.
+	 * @return The tree. An invalid root or a scene with no Scene Graph raises a script error.
 	 */
 	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"))
 	FSceneGraphWorldTree DescribeWorld(UBaseEntity* RootEntity = nullptr, int32 MaxDepth = -1, int32 MaxEntities = 5000,
@@ -74,9 +74,7 @@ public:
 	 * @param bRecursive Whole subtree when true, placements nested inside other prefab instances included.
 	 *        Immediate children when false.
 	 * @param MaxResults Cap on the number returned. Negative is unlimited; zero returns nothing but still counts.
-	 * @return Matching entities and the pre-cap count, with the coverage of the walk: Partial with MaxResults when the
-	 *         cap dropped some, and when an entity under the root was invalid or still loading, so what hangs below it
-	 *         was not visited.
+	 * @return Matching entities and the pre-cap count.
 	 */
 	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"))
 	FSceneGraphEntityList ListEntities(UBaseEntity* RootEntity = nullptr, const FString& NameFilter = TEXT(""),
@@ -99,7 +97,7 @@ public:
 	 * @param NameFilter Case-insensitive substring matched against each class's friendly name;
 	 *        empty matches all.
 	 * @param MaxResults Cap on the number returned. Negative is unlimited; zero returns nothing but still counts.
-	 * @return Matching classes and the pre-cap count, Partial with MaxResults when the cap dropped some.
+	 * @return Matching classes and the pre-cap count.
 	 */
 	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"))
 	FSceneGraphClassList ListEntityClasses(const FString& NameFilter = TEXT(""), int32 MaxResults = 200) const;
@@ -112,7 +110,7 @@ public:
 	 * @param NameFilter Case-insensitive substring matched against each class's friendly name;
 	 *        empty matches all.
 	 * @param MaxResults Cap on the number returned. Negative is unlimited; zero returns nothing but still counts.
-	 * @return Matching classes and the pre-cap count, Partial with MaxResults when the cap dropped some.
+	 * @return Matching classes and the pre-cap count.
 	 */
 	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"))
 	FSceneGraphClassList ListComponentClasses(const FString& NameFilter = TEXT(""), int32 MaxResults = 200) const;
@@ -244,7 +242,7 @@ public:
 	 * Lists entity prefab assets known to the asset registry, without loading them.
 	 * @param NameFilter Case-insensitive substring of the asset name. Empty matches every prefab.
 	 * @param MaxResults Cap on the number returned. Negative is unlimited; zero returns nothing.
-	 * @return Matching prefabs and pre-limit count, with registry readiness and cap coverage.
+	 * @return Matching prefabs and the pre-cap count.
 	 */
 	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"))
 	FSceneGraphPrefabList ListPrefabs(const FString& NameFilter = TEXT(""), int32 MaxResults = 200) const;
@@ -283,8 +281,7 @@ public:
 	 *        Large; ask for it on a bounded walk.
 	 * @param bIncludeSubobjects Also list the objects outered to each entity and component -- Verse asset-reference
 	 *        wrappers and the like. They are always counted in ObjectClassCounts; this returns them one by one.
-	 * @return Description and Coverage, including depth/nested omissions and unavailable metadata. A null or invalid
-	 *         prefab raises a script error.
+	 * @return The description. A null or invalid prefab raises a script error.
 	 */
 	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"))
 	FSceneGraphPrefabDescription DescribePrefab(UEntityPrefab* Prefab, int32 MaxDepth = -1, int32 MaxEntities = 500,
@@ -328,7 +325,7 @@ public:
 	 *
 	 * @param Entity The prefab instance's root entity, as placed in a level.
 	 * @param MaxResults Cap on returned changes. Negative is unlimited; zero returns none.
-	 * @return One entry per change, Partial with MaxResults when the cap dropped some. Empty and Complete when the instance matches its prefab.
+	 * @return One entry per change and the pre-cap count. Empty when the instance matches its prefab.
 	 */
 	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"))
 	FSceneGraphOverrideList GetPrefabOverrides(UBaseEntity* Entity, int32 MaxResults = 100) const;

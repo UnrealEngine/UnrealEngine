@@ -324,11 +324,10 @@ namespace UE::SceneGraphEditorSubsystem::Private
 		using namespace UE::SceneGraphInspection;
 
 		FSceneGraphClassList Out;
-		BeginCoverage(Out.Coverage, FString::Printf(TEXT("%s classes the editor offers; name filter: %s"), *BaseClass->GetName(), *NameFilter), { TEXT("Classes") });
 		IAssetRegistry& Registry = IAssetRegistry::GetChecked();
 		if (Registry.IsLoadingAssets())
 		{
-			MarkIncomplete(Out.Coverage, TEXT("RegistryLoading"));
+			Out.CoverageGaps.AddUnique(ESceneGraphCoverageGap::AssetRegistryLoading);
 		}
 
 		auto Emit = [&Out, &NameFilter, MaxResults](const FString& ClassPath)
@@ -353,7 +352,6 @@ namespace UE::SceneGraphEditorSubsystem::Private
 			++Out.NumMatchingClasses;
 			if (MaxResults >= 0 && Out.Classes.Num() >= MaxResults)
 			{
-				MarkIncomplete(Out.Coverage, TEXT("MaxResults"));
 				return;
 			}
 			FSceneGraphEntityClassInfo Info;
@@ -610,14 +608,6 @@ FSceneGraphEntityList USceneGraphEditorSubsystem::ListEntities(UBaseEntity* Root
 	using namespace UE::SceneGraphInspection;
 
 	FSceneGraphEntityList Out;
-	FString Scope = FString::Printf(TEXT("%s; name filter: %s"),
-		RootEntity ? *(TEXT("Entities under ") + GetPathNameSafe(RootEntity)) : TEXT("Entities under the loaded editor Scene Graph roots; unloaded cells excluded"),
-		*NameFilter);
-	if (InstanceOfPrefabFilter)
-	{
-		Scope += TEXT("; instances of: ") + GetPathNameSafe(InstanceOfPrefabFilter);
-	}
-	BeginCoverage(Out.Coverage, MoveTemp(Scope), { TEXT("Entities") });
 
 	const UEntityPrefab* Prefab = nullptr;
 	if (InstanceOfPrefabFilter)
@@ -625,7 +615,6 @@ FSceneGraphEntityList USceneGraphEditorSubsystem::ListEntities(UBaseEntity* Root
 		Prefab = ResolvePrefab(InstanceOfPrefabFilter);
 		if (!Prefab)
 		{
-			MarkUnavailable(Out.Coverage, TEXT("InvalidRequest"));
 			return Out;
 		}
 	}
@@ -638,7 +627,6 @@ FSceneGraphEntityList USceneGraphEditorSubsystem::ListEntities(UBaseEntity* Root
 		verse::entity* VerseRoot = ResolveEditableEntity(RootEntity);
 		if (!VerseRoot)
 		{
-			MarkUnavailable(Out.Coverage, TEXT("InvalidRequest"));
 			return Out;
 		}
 		Roots.Add(VerseRoot);
@@ -648,7 +636,6 @@ FSceneGraphEntityList USceneGraphEditorSubsystem::ListEntities(UBaseEntity* Root
 		UWorld* World = GetEditorWorld();
 		if (!World)
 		{
-			MarkUnavailable(Out.Coverage, TEXT("InvalidRequest"));
 			return Out;
 		}
 		// A level with no Scene Graph simply has none.
@@ -672,7 +659,6 @@ FSceneGraphEntityList USceneGraphEditorSubsystem::ListEntities(UBaseEntity* Root
 		++Out.NumMatchingEntities;
 		if (MaxResults >= 0 && Out.Entities.Num() >= MaxResults)
 		{
-			MarkIncomplete(Out.Coverage, TEXT("MaxResults"));
 			return;
 		}
 		Out.Entities.Add(MoveTemp(Info));
@@ -683,7 +669,7 @@ FSceneGraphEntityList USceneGraphEditorSubsystem::ListEntities(UBaseEntity* Root
 		if (bRecursive)
 		{
 			// The root is the scope of the search, not one of its results.
-			VisitEntitySubtree(Root, Out.Coverage, [Root, &Collect](verse::entity* Entity)
+			VisitEntitySubtree(Root, Out.CoverageGaps, [Root, &Collect](verse::entity* Entity)
 			{
 				if (Entity != Root)
 				{
@@ -710,22 +696,13 @@ FSceneGraphWorldTree USceneGraphEditorSubsystem::DescribeWorld(UBaseEntity* Root
 	using namespace UE::SceneGraphInspection;
 
 	FSceneGraphWorldTree Tree;
-	BeginCoverage(Tree.Coverage,
-		RootEntity ? TEXT("Loaded editor subtree: ") + GetPathNameSafe(RootEntity) : TEXT("Loaded editor Scene Graph roots; unloaded cells excluded"),
-		{ TEXT("Entities"), TEXT("Components"), TEXT("LocalTransforms"), TEXT("GlobalPositions"), TEXT("OverrideState"), TEXT("ObjectCounts"),
-			TEXT("FieldAccess") });
-	IncludeOptionalData(Tree.Coverage, bIncludeProperties, bIncludeOverrides, bIncludeSubobjects);
-	if (!RequireGameThread(Tree.Coverage, TEXT("DescribeWorld")))
-	{
-		return Tree;
-	}
 
 	const FWalkOptions Options = MakeWalkOptions(MaxDepth, MaxEntities, bIncludeOverrides, bDescendIntoNestedInstances, bIncludeProperties, bIncludeSubobjects, /*bWorld=*/ true);
 
 	TArray<FLevelRoot> Roots;
 	if (RootEntity == nullptr)
 	{
-		if (!RequireEditorLevelRoots(Tree.Coverage, Roots))
+		if (!RequireEditorLevelRoots(Roots))
 		{
 			return Tree;
 		}
@@ -735,13 +712,11 @@ FSceneGraphWorldTree USceneGraphEditorSubsystem::DescribeWorld(UBaseEntity* Root
 		verse::entity* Selected = ResolveEntity(RootEntity);
 		if (Selected == nullptr)
 		{
-			MarkUnavailable(Tree.Coverage, TEXT("InvalidRequest"));
 			return Tree;
 		}
 		FLevelRoot SelectedRoot;
 		if (!ResolveEditorSubtree(GatherEditorLevelRoots(), Selected, SelectedRoot))
 		{
-			MarkUnavailable(Tree.Coverage, TEXT("InvalidRequest"));
 			UKismetSystemLibrary::RaiseScriptError(TEXT("Root is not an entity in the loaded editor scene: ") + Selected->GetPathName());
 			return Tree;
 		}
@@ -766,7 +741,7 @@ FSceneGraphWorldTree USceneGraphEditorSubsystem::DescribeWorld(UBaseEntity* Root
 		// Expanded counts ignore the walk's limits on purpose: they are the size of the thing, whatever slice was asked
 		// for. Gathered for every level even after the walk has stopped, so truncating the entities does not also shrink
 		// the world the caller is told about.
-		CountSubtree(LevelRoot.Root, Info.NumEntitiesExpanded, Info.NumComponentsExpanded, Info.NumPrefabInstanceRoots, &DistinctPrefabs, Tree.Coverage);
+		CountSubtree(LevelRoot.Root, Info.NumEntitiesExpanded, Info.NumComponentsExpanded, Info.NumPrefabInstanceRoots, &DistinctPrefabs, Tree.CoverageGaps);
 		Tree.NumEntitiesExpanded += Info.NumEntitiesExpanded;
 
 		if (Counters.bTruncated == false)
@@ -780,7 +755,7 @@ FSceneGraphWorldTree USceneGraphEditorSubsystem::DescribeWorld(UBaseEntity* Root
 
 	Tree.NumEntitiesReturned = Tree.Entities.Num();
 	Tree.bTruncated = Counters.bTruncated;
-	MergeCoverage(Tree.Coverage, Counters.Coverage);
+	AppendCoverageGaps(Tree.CoverageGaps, Counters.CoverageGaps);
 	Tree.NumAuthoredInLevel = Counters.NumAuthoredHere;
 	Tree.NumPrefabInstanceRoots = Counters.NumPrefabInstanceRoots;
 	Tree.NumDistinctPrefabs = DistinctPrefabs.Num();
@@ -1422,15 +1397,10 @@ FSceneGraphPrefabList USceneGraphEditorSubsystem::ListPrefabs(const FString& Nam
 	using namespace UE::SceneGraphInspection;
 
 	FSceneGraphPrefabList Result;
-	BeginCoverage(Result.Coverage, TEXT("Prefab registry; name filter: ") + NameFilter, { TEXT("PrefabMetadata") });
-	if (!RequireGameThread(Result.Coverage, TEXT("ListPrefabs")))
-	{
-		return Result;
-	}
 	IAssetRegistry& Registry = IAssetRegistry::GetChecked();
 	if (Registry.IsLoadingAssets())
 	{
-		MarkIncomplete(Result.Coverage, TEXT("RegistryLoading"));
+		Result.CoverageGaps.AddUnique(ESceneGraphCoverageGap::AssetRegistryLoading);
 	}
 	TArray<FAssetData> Assets;
 	Registry.GetAssets(MakePrefabFilter(), Assets);
@@ -1445,7 +1415,6 @@ FSceneGraphPrefabList USceneGraphEditorSubsystem::ListPrefabs(const FString& Nam
 		++Result.NumMatchingPrefabs;
 		if (MaxResults >= 0 && Result.Prefabs.Num() >= MaxResults)
 		{
-			MarkIncomplete(Result.Coverage, TEXT("MaxResults"));
 			continue;
 		}
 		FSceneGraphPrefabSummary& Summary = Result.Prefabs.AddDefaulted_GetRef();
@@ -1456,7 +1425,7 @@ FSceneGraphPrefabList USceneGraphEditorSubsystem::ListPrefabs(const FString& Nam
 		ReadParentClassTag(Asset, ParentClassPath, Summary.bDerivesFromPrefab);
 		if (ParentClassPath.IsEmpty())
 		{
-			MarkIncomplete(Result.Coverage, TEXT("MissingParentMetadata"));
+			Result.CoverageGaps.AddUnique(ESceneGraphCoverageGap::MissingParentMetadata);
 		}
 		Summary.ParentClassPath = FSoftClassPath(ParentClassPath);
 	}
@@ -1504,20 +1473,11 @@ FSceneGraphPrefabDescription USceneGraphEditorSubsystem::DescribePrefab(UEntityP
 	using namespace UE::SceneGraphInspection;
 
 	FSceneGraphPrefabDescription Description;
-	BeginCoverage(Description.Coverage, TEXT("Expanded prefab tree: ") + GetPathNameSafe(Prefab),
-		{ TEXT("Entities"), TEXT("Components"), TEXT("LocalTransforms"), TEXT("OverrideState"), TEXT("VerseMetadata"),
-			TEXT("ObjectCounts"), TEXT("FieldAccess"), TEXT("ParentChain"), TEXT("Findings") });
-	IncludeOptionalData(Description.Coverage, bIncludeProperties, bIncludeOverrides, bIncludeSubobjects);
-	if (!RequireGameThread(Description.Coverage, TEXT("DescribePrefab")))
-	{
-		return Description;
-	}
 
 	UEntityPrefab* Resolved = ResolvePrefab(Prefab);
 	verse::entity* RootEntity = Resolved ? Resolved->GeneratedClass->GetDefaultObject<verse::entity>() : nullptr;
 	if (RootEntity == nullptr)
 	{
-		MarkUnavailable(Description.Coverage, TEXT("InvalidRequest"));
 		if (Resolved)
 		{
 			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("\"%s\" has no entity default object; it may need compiling."), *Resolved->GetPathName()));
@@ -1537,7 +1497,7 @@ FSceneGraphPrefabDescription USceneGraphEditorSubsystem::DescribePrefab(UEntityP
 
 	// The expanded count ignores the walk's limits on purpose: it is the size of the thing, whatever slice of it the
 	// caller asked to see
-	VisitEntitySubtree(RootEntity, Description.Coverage, [&Description](verse::entity*) { ++Description.NumEntitiesExpanded; });
+	VisitEntitySubtree(RootEntity, Description.CoverageGaps, [&Description](verse::entity*) { ++Description.NumEntitiesExpanded; });
 
 	const FWalkOptions Options = MakeWalkOptions(MaxDepth, MaxEntities, bIncludeOverrides, bDescendIntoNestedInstances, bIncludeProperties, bIncludeSubobjects, /*bWorld=*/ false);
 
@@ -1547,7 +1507,7 @@ FSceneGraphPrefabDescription USceneGraphEditorSubsystem::DescribePrefab(UEntityP
 
 	Description.NumEntitiesReturned = Description.Entities.Num();
 	Description.bTruncated = Counters.bTruncated;
-	MergeCoverage(Description.Coverage, Counters.Coverage);
+	AppendCoverageGaps(Description.CoverageGaps, Counters.CoverageGaps);
 	Description.NumAuthoredHere = Counters.NumAuthoredHere;
 	Description.NumInheritedFromBase = Counters.NumInheritedFromBase;
 	Description.NumNestedPrefabInstanceRoots = Counters.NumPrefabInstanceRoots;
@@ -1661,11 +1621,9 @@ FSceneGraphOverrideList USceneGraphEditorSubsystem::GetPrefabOverrides(UBaseEnti
 	using namespace UE::SceneGraphInspection;
 
 	FSceneGraphOverrideList Out;
-	BeginCoverage(Out.Coverage, TEXT("Local changes of placed prefab instance: ") + GetPathNameSafe(Entity), { TEXT("Overrides") });
 	verse::entity* Instance = ResolvePlacedPrefabInstance(Entity);
 	if (!Instance)
 	{
-		MarkUnavailable(Out.Coverage, TEXT("InvalidRequest"));
 		return Out;
 	}
 
@@ -1686,10 +1644,10 @@ FSceneGraphOverrideList USceneGraphEditorSubsystem::GetPrefabOverrides(UBaseEnti
 		{
 			continue;
 		}
+		++Out.NumOverrides;
 		if (MaxResults >= 0 && Out.Overrides.Num() >= MaxResults)
 		{
-			MarkIncomplete(Out.Coverage, TEXT("MaxResults"));
-			break;
+			continue;
 		}
 		// The descriptor names the changed property itself, a struct member included, so the entry describes that property
 		// rather than the top-level one its path would start at.

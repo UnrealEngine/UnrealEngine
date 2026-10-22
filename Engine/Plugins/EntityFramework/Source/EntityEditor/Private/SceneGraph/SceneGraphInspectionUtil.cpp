@@ -57,11 +57,11 @@ namespace UE::SceneGraphInspection
 		Coverage.Reasons.AddUnique(Reason);
 	}
 
-	void MergeCoverage(FSceneGraphCoverage& Coverage, const FSceneGraphCoverage& Other)
+	void AppendCoverageGaps(TArray<ESceneGraphCoverageGap>& Gaps, const TArray<ESceneGraphCoverageGap>& Other)
 	{
-		for (const FString& Reason : Other.Reasons)
+		for (const ESceneGraphCoverageGap Gap : Other)
 		{
-			MarkIncomplete(Coverage, Reason);
+			Gaps.AddUnique(Gap);
 		}
 	}
 
@@ -162,14 +162,13 @@ namespace UE::SceneGraphInspection
 		return IsValid(World) ? GatherLevelRoots(*World) : TArray<FLevelRoot>();
 	}
 
-	bool RequireEditorLevelRoots(FSceneGraphCoverage& Coverage, TArray<FLevelRoot>& OutRoots)
+	bool RequireEditorLevelRoots(TArray<FLevelRoot>& OutRoots)
 	{
 		OutRoots = GatherEditorLevelRoots();
 		if (!OutRoots.IsEmpty())
 		{
 			return true;
 		}
-		MarkUnavailable(Coverage, TEXT("NoSceneGraphRoots"));
 		UKismetSystemLibrary::RaiseScriptError(TEXT("No level open for editing has a scene graph. Open a map and retry."));
 		return false;
 	}
@@ -215,7 +214,7 @@ namespace UE::SceneGraphInspection
 		return const_cast<UObject*>(FindOwningClassDefaultObject(static_cast<const UObject*>(InObject)));
 	}
 
-	void VisitEntitySubtree(verse::entity* InRoot, FSceneGraphCoverage& Coverage, TFunctionRef<void(verse::entity*)> Visitor)
+	void VisitEntitySubtree(verse::entity* InRoot, TArray<ESceneGraphCoverageGap>& Gaps, TFunctionRef<void(verse::entity*)> Visitor)
 	{
 		TArray<verse::entity*> Pending = { InRoot };
 		TSet<verse::entity*> Seen;
@@ -225,13 +224,13 @@ namespace UE::SceneGraphInspection
 			verse::entity* Entity = Pending.Pop(EAllowShrinking::No);
 			if (!IsValid(Entity) || Seen.Contains(Entity))
 			{
-				MarkIncomplete(Coverage, TEXT("InvalidOwnership"));
+				Gaps.AddUnique(ESceneGraphCoverageGap::InvalidOwnership);
 				break;
 			}
 			Seen.Add(Entity);
 			if (Entity->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad))
 			{
-				MarkIncomplete(Coverage, TEXT("NotFullyLoaded"));
+				Gaps.AddUnique(ESceneGraphCoverageGap::NotFullyLoaded);
 				continue;
 			}
 			Visitor(Entity);
@@ -245,10 +244,10 @@ namespace UE::SceneGraphInspection
 	}
 
 	void CountSubtree(verse::entity* InRoot, int32& OutEntities, int32& OutComponents, int32& OutInstanceRoots,
-		TSet<const UEntityPrefab*>* OutDistinctPrefabs, FSceneGraphCoverage& Coverage)
+		TSet<const UEntityPrefab*>* OutDistinctPrefabs, TArray<ESceneGraphCoverageGap>& Gaps)
 	{
 		TArray<TNonNullPtr<verse::component>> Components;
-		VisitEntitySubtree(InRoot, Coverage, [&OutEntities, &OutComponents, &OutInstanceRoots, OutDistinctPrefabs, &Components](verse::entity* Entity)
+		VisitEntitySubtree(InRoot, Gaps, [&OutEntities, &OutComponents, &OutInstanceRoots, OutDistinctPrefabs, &Components](verse::entity* Entity)
 		{
 			++OutEntities;
 			Components.Reset();
@@ -732,13 +731,12 @@ namespace UE::SceneGraphInspection
 	 */
 	void ReadPrefabVerseData(const UEntityPrefab* InPrefab, const FAssetData& AssetData, FSceneGraphPrefabDescription& OutDescription)
 	{
-		OutDescription.bVerseRegistryEntryAvailable = AssetData.IsValid();
 		if (AssetData.IsValid() == false)
 		{
 			// Nothing was read, so every field below keeps its default. Say so rather than let a reader -- or the lint --
 			// take "no access authored" from what is really "no answer".
 			OutDescription.bVerseDataFromLastSave = false;
-			MarkIncomplete(OutDescription.Coverage, TEXT("VerseRegistryEntryUnavailable"));
+			OutDescription.CoverageGaps.AddUnique(ESceneGraphCoverageGap::VerseRegistryEntryUnavailable);
 			return;
 		}
 
@@ -749,9 +747,9 @@ namespace UE::SceneGraphInspection
 			&& SimulationTag.Equals(TEXT("True"), ESearchCase::IgnoreCase);
 
 		FString MetaDataString;
-		OutDescription.bVerseMetadataTagAvailable =
+		const bool bMetadataTagAvailable =
 			AssetData.GetTagValue(EntityPrefabMetaData::Name_EntityPrefabMetaDataAssetRegistryTag.Resolve(), MetaDataString);
-		if (OutDescription.bVerseMetadataTagAvailable)
+		if (bMetadataTagAvailable)
 		{
 			FEntityPrefabMetaData MetaData;
 			FStringOutputDevice ErrorPipe;
@@ -760,16 +758,16 @@ namespace UE::SceneGraphInspection
 
 			if (ImportResult != nullptr && FString(ImportResult).TrimStartAndEnd().IsEmpty() && ErrorPipe.IsEmpty())
 			{
-				OutDescription.bVerseMetadataParsed = true;
 				OutDescription.bVerseDataFromLastSave = true;
 				OutDescription.bIsConcrete = MetaData.bIsConcrete;
 				OutDescription.ReadAccess = DescribeVerseAccess(MetaData.ReadAccess);
 				OutDescription.ConstructAccess = DescribeVerseAccess(MetaData.ConstructAccess);
 			}
 		}
-		if (!OutDescription.bVerseMetadataParsed)
+		if (!OutDescription.bVerseDataFromLastSave)
 		{
-			MarkIncomplete(OutDescription.Coverage, OutDescription.bVerseMetadataTagAvailable ? TEXT("InvalidVerseMetadata") : TEXT("MissingVerseMetadata"));
+			OutDescription.CoverageGaps.AddUnique(bMetadataTagAvailable ?
+				ESceneGraphCoverageGap::InvalidVerseMetadata : ESceneGraphCoverageGap::MissingVerseMetadata);
 			return;
 		}
 
@@ -877,8 +875,8 @@ namespace UE::SceneGraphInspection
 		if (OutDescription.bVerseDataFromLastSave == false)
 		{
 			AddFinding(OutDescription, TEXT("VerseDataUnavailable"), true, PrefabSubject,
-				TEXT("The prefab's Verse metadata could not be read. Check bVerseRegistryEntryAvailable, bVerseMetadataTagAvailable ")
-				TEXT("and bVerseMetadataParsed. Access and concrete fields are defaults, not evidence of unauthored values."));
+				TEXT("The prefab's Verse metadata could not be read; CoverageGaps says whether the registry entry or its metadata tag ")
+				TEXT("is missing or malformed. Access and concrete fields are defaults, not evidence of unauthored values."));
 		}
 
 		// Reflection switches. Off means the rest of the access data is decorative, which is the first thing to know.
@@ -957,14 +955,14 @@ namespace UE::SceneGraphInspection
 		// Everything above holds for the asset whatever slice of it was walked. The per-entity rule below can only see
 		// the entities that came back, so say when that is not the whole prefab: no finding on a truncated walk means
 		// "not inspected", not "clean".
-		if (OutDescription.NumEntitiesReturned < OutDescription.NumEntitiesExpanded
-			|| OutDescription.Coverage.Reasons.Contains(TEXT("InvalidOwnership"))
-			|| OutDescription.Coverage.Reasons.Contains(TEXT("NotFullyLoaded"))
-			|| OutDescription.Coverage.Reasons.Contains(TEXT("FieldAccessUnresolved")))
+		if (OutDescription.NumEntitiesReturned < OutDescription.NumEntitiesExpanded ||
+			OutDescription.CoverageGaps.Contains(ESceneGraphCoverageGap::InvalidOwnership) ||
+			OutDescription.CoverageGaps.Contains(ESceneGraphCoverageGap::NotFullyLoaded) ||
+			OutDescription.CoverageGaps.Contains(ESceneGraphCoverageGap::FieldAccessUnresolved))
 		{
 			AddFinding(OutDescription, TEXT("FindingsPartialDueToTruncation"), true, PrefabSubject,
-				FString::Printf(TEXT("Per-entity findings cover %d of %d counted entities. Check Coverage.Reasons for entity/depth limits, ")
-					TEXT("skipped nested instances or unavailable objects before interpreting an empty finding list."),
+				FString::Printf(TEXT("Per-entity findings cover %d of %d counted entities. Check bTruncated, each entity's ChildrenOmitted ")
+					TEXT("and CoverageGaps before interpreting an empty finding list."),
 					OutDescription.NumEntitiesReturned, OutDescription.NumEntitiesExpanded));
 		}
 
@@ -1073,11 +1071,6 @@ namespace UE::SceneGraphInspection
 		return FString();
 	}
 
-	FWalkCounters::FWalkCounters()
-	{
-		BeginCoverage(Coverage, TEXT("Entity traversal"), {});
-	}
-
 	void FWalkCounters::TallyObject(const UObject* InObject, const FString& InReferencedAsset)
 	{
 		FClassTally& Tally = ClassTallies.FindOrAdd(InObject->GetClass()->GetPathName());
@@ -1104,12 +1097,12 @@ namespace UE::SceneGraphInspection
 		{
 			if (!IsValid(Object))
 			{
-				MarkIncomplete(Counters.Coverage, TEXT("InvalidObject"));
+				Counters.CoverageGaps.AddUnique(ESceneGraphCoverageGap::InvalidObject);
 				return;
 			}
 			if (Object->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad))
 			{
-				MarkIncomplete(Counters.Coverage, TEXT("NotFullyLoaded"));
+				Counters.CoverageGaps.AddUnique(ESceneGraphCoverageGap::NotFullyLoaded);
 				return;
 			}
 			if (Object->IsA<verse::entity>() || Object->IsA<verse::component>())
@@ -1171,7 +1164,7 @@ namespace UE::SceneGraphInspection
 	{
 		if (IsValid(RootEntity) == false)
 		{
-			MarkIncomplete(Counters.Coverage, TEXT("InvalidObject"));
+			Counters.CoverageGaps.AddUnique(ESceneGraphCoverageGap::InvalidObject);
 			return;
 		}
 
@@ -1199,7 +1192,6 @@ namespace UE::SceneGraphInspection
 			if (Options.MaxEntities >= 0 && OutEntities.Num() >= Options.MaxEntities)
 			{
 				Counters.bTruncated = true;
-				MarkIncomplete(Counters.Coverage, TEXT("MaxEntities"));
 				break;
 			}
 
@@ -1207,12 +1199,12 @@ namespace UE::SceneGraphInspection
 			verse::entity* Entity = Pending.Entity;
 			if (!IsValid(Entity) || Seen.Contains(Entity))
 			{
-				MarkIncomplete(Counters.Coverage, TEXT("InvalidOwnership"));
+				Counters.CoverageGaps.AddUnique(ESceneGraphCoverageGap::InvalidOwnership);
 				break;
 			}
 			if (Entity->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad))
 			{
-				MarkIncomplete(Counters.Coverage, TEXT("NotFullyLoaded"));
+				Counters.CoverageGaps.AddUnique(ESceneGraphCoverageGap::NotFullyLoaded);
 				continue;
 			}
 			Seen.Add(Entity);
@@ -1310,7 +1302,7 @@ namespace UE::SceneGraphInspection
 				}
 				else
 				{
-					MarkIncomplete(Counters.Coverage, TEXT("LocalTransformUnavailable"));
+					Counters.CoverageGaps.AddUnique(ESceneGraphCoverageGap::LocalTransformUnavailable);
 				}
 			}
 
@@ -1333,7 +1325,7 @@ namespace UE::SceneGraphInspection
 				DescribeFieldAccess(Entity, Node.FieldReadAccess, Node.bFieldDeclaredHere, Node.FieldAccess);
 				if (!Node.FieldAccess.bResolved)
 				{
-					MarkIncomplete(Counters.Coverage, TEXT("FieldAccessUnresolved"));
+					Counters.CoverageGaps.AddUnique(ESceneGraphCoverageGap::FieldAccessUnresolved);
 				}
 			}
 
@@ -1354,7 +1346,7 @@ namespace UE::SceneGraphInspection
 			{
 				if (!IsValid(Component.Get()) || Component->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad))
 				{
-					MarkIncomplete(Counters.Coverage, TEXT("NotFullyLoaded"));
+					Counters.CoverageGaps.AddUnique(ESceneGraphCoverageGap::NotFullyLoaded);
 					continue;
 				}
 				FSceneGraphComponentDescription& ComponentInfo = Node.Components.AddDefaulted_GetRef();
@@ -1371,7 +1363,7 @@ namespace UE::SceneGraphInspection
 				DescribeFieldAccess(Component.Get(), ComponentInfo.FieldReadAccess, ComponentInfo.bFieldDeclaredHere, ComponentInfo.FieldAccess);
 				if (!ComponentInfo.FieldAccess.bResolved)
 				{
-					MarkIncomplete(Counters.Coverage, TEXT("FieldAccessUnresolved"));
+					Counters.CoverageGaps.AddUnique(ESceneGraphCoverageGap::FieldAccessUnresolved);
 				}
 
 				if (Options.bIncludeProperties)
@@ -1435,17 +1427,13 @@ namespace UE::SceneGraphInspection
 			// A caller who names an instance root as the walk's root wants its contents, so the omission applies below it
 			if (Node.bIsPrefabInstanceRoot && bIsRoot == false && Options.bDescendIntoNestedInstances == false)
 			{
-				Node.bChildrenOmitted = true;
-				Node.ChildrenOmittedReason = TEXT("NestedPrefabInstance");
-				MarkIncomplete(Counters.Coverage, TEXT("NestedInstancesExcluded"));
+				Node.ChildrenOmitted = ESceneGraphChildrenOmission::NestedPrefabInstance;
 				continue;
 			}
 
 			if (Options.MaxDepth >= 0 && Pending.Depth >= Options.MaxDepth)
 			{
-				Node.bChildrenOmitted = true;
-				Node.ChildrenOmittedReason = TEXT("MaxDepth");
-				MarkIncomplete(Counters.Coverage, TEXT("MaxDepth"));
+				Node.ChildrenOmitted = ESceneGraphChildrenOmission::MaxDepth;
 				continue;
 			}
 

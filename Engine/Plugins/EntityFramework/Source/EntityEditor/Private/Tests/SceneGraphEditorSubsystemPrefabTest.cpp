@@ -502,7 +502,7 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 			TestEqual(TEXT("ParentClassPath is the base prefab's class"), List.Prefabs[0].ParentClassPath.ToString(), Base.GeneratedClass->GetPathName());
 		});
 
-		It(TEXT("Counts matches past MaxResults and reports the cap as partial coverage"), [this]()
+		It(TEXT("Counts matches past MaxResults"), [this]()
 		{
 			const FSceneGraphPrefabInfo Created = CreateScratchPrefab();
 			ON_SCOPE_EXIT { DeleteScratchPrefab(Created.Prefab); };
@@ -517,8 +517,6 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 			ExpectNoException();
 			TestTrue(TEXT("No summaries are returned"), List.Prefabs.IsEmpty());
 			TestEqual(TEXT("The match is still counted"), List.NumMatchingPrefabs, 1);
-			TestEqual(TEXT("Coverage is partial"), List.Coverage.Status, ESceneGraphCoverageStatus::Partial);
-			TestTrue(TEXT("MaxResults is the reason"), List.Coverage.Reasons.Contains(TEXT("MaxResults")));
 		});
 	});
 
@@ -633,8 +631,6 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 			}
 			TestEqual(TEXT("One placement is returned under the cap"), Capped.Entities.Num(), 1);
 			TestEqual(TEXT("Both placements are still counted"), Capped.NumMatchingEntities, 2);
-			TestEqual(TEXT("Coverage is partial"), Capped.Coverage.Status, ESceneGraphCoverageStatus::Partial);
-			TestTrue(TEXT("MaxResults is the reason"), Capped.Coverage.Reasons.Contains(TEXT("MaxResults")));
 		});
 
 		It(TEXT("Finds a placement nested inside another prefab's instance"), [this]()
@@ -710,9 +706,8 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 			FSceneGraphPrefabDescription Description;
 			RaisedErrors->CaptureErrorsIn([this, &Description, &Created]() { Description = Subsystem->DescribePrefab(Created.Prefab); });
 			ExpectNoException();
-			// An unsaved prefab has no on-disk registry entry, so the Verse metadata block makes the coverage Partial.
-			TestEqual(TEXT("Coverage is partial"), Description.Coverage.Status, ESceneGraphCoverageStatus::Partial);
-			TestTrue(TEXT("The missing registry entry is the reason"), Description.Coverage.Reasons.Contains(TEXT("VerseRegistryEntryUnavailable")));
+			// An unsaved prefab has no on-disk registry entry, so the Verse metadata block is a coverage gap.
+			TestTrue(TEXT("The missing registry entry is a coverage gap"), Description.CoverageGaps.Contains(ESceneGraphCoverageGap::VerseRegistryEntryUnavailable));
 			TestSamePtr(TEXT("The description names the prefab"), Description.Prefab.Prefab.Get(), Created.Prefab.Get());
 			TestSamePtr(TEXT("The description carries the generated class"), Description.Prefab.GeneratedClass.Get(), Created.GeneratedClass.Get());
 			TestSamePtr(TEXT("The chain ends at the entity class"), Description.ParentChain.NativeBaseClass.Get(), verse::entity::StaticClass());
@@ -792,7 +787,7 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 			TestEqual(TEXT("The inherited entity is one level down"), Inherited->Depth, 1);
 		});
 
-		It(TEXT("Caps the returned entities at MaxEntities and reports the cap as partial coverage"), [this]()
+		It(TEXT("Caps the returned entities at MaxEntities and still counts the prefab"), [this]()
 		{
 			const FSceneGraphPrefabInfo Created = CreateScratchPrefab();
 			ON_SCOPE_EXIT { DeleteScratchPrefab(Created.Prefab); };
@@ -811,8 +806,6 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 			TestTrue(TEXT("No entities are returned"), Description.Entities.IsEmpty());
 			TestTrue(TEXT("The expanded count still covers the root"), Description.NumEntitiesExpanded >= 1);
 			TestTrue(TEXT("The walk reports its truncation"), Description.bTruncated);
-			TestEqual(TEXT("Coverage is partial"), Description.Coverage.Status, ESceneGraphCoverageStatus::Partial);
-			TestTrue(TEXT("MaxEntities is a reason"), Description.Coverage.Reasons.Contains(TEXT("MaxEntities")));
 			TestTrue(TEXT("The findings say they are partial"), Description.Findings.ContainsByPredicate(
 				[](const FSceneGraphFinding& Finding) { return Finding.Code == TEXT("FindingsPartialDueToTruncation"); }));
 		});
@@ -876,16 +869,13 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 			TestTrue(TEXT("The nested root is an instance root"), InstanceRoot.bIsPrefabInstanceRoot);
 			TestSamePtr(TEXT("The nested root names the inner prefab"), InstanceRoot.InstanceOfPrefab.Get(), Inner.Prefab.Get());
 			TestEqual(TEXT("The nested root still counts its child"), InstanceRoot.NumChildren, 1);
-			TestTrue(TEXT("The nested root's children are omitted"), InstanceRoot.bChildrenOmitted);
-			TestEqual(TEXT("Nesting is the reason on the entity"), InstanceRoot.ChildrenOmittedReason, FString(TEXT("NestedPrefabInstance")));
-			TestEqual(TEXT("Coverage is partial"), RootsOnly.Coverage.Status, ESceneGraphCoverageStatus::Partial);
-			TestTrue(TEXT("The omission is a reason"), RootsOnly.Coverage.Reasons.Contains(TEXT("NestedInstancesExcluded")));
+			TestEqual(TEXT("Nesting is the reason on the entity"), InstanceRoot.ChildrenOmitted, ESceneGraphChildrenOmission::NestedPrefabInstance);
 
 			if (!TestEqual(TEXT("Descending returns the inner child too"), Descended.Entities.Num(), 3))
 			{
 				return;
 			}
-			TestFalse(TEXT("The nested root's children are walked"), Descended.Entities[1].bChildrenOmitted);
+			TestEqual(TEXT("The nested root's children are walked"), Descended.Entities[1].ChildrenOmitted, ESceneGraphChildrenOmission::None);
 			TestEqual(TEXT("The inner child hangs off the nested root"), Descended.Entities[2].ParentId, Descended.Entities[1].Id);
 			TestEqual(TEXT("The inner child is two levels down"), Descended.Entities[2].Depth, 2);
 			TestEqual(TEXT("The inner child comes from the nested instance"), Descended.Entities[2].Origin, ESceneGraphEntityOrigin::NestedPrefabInstance);
@@ -1121,7 +1111,7 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 				Overrides = Subsystem->GetPrefabOverrides(Instance);
 			});
 			ExpectNoException();
-			TestEqual(TEXT("Coverage is complete below the cap"), Overrides.Coverage.Status, ESceneGraphCoverageStatus::Complete);
+			TestEqual(TEXT("Every change is returned below the cap"), Overrides.NumOverrides, Overrides.Overrides.Num());
 			for (const FSceneGraphOverrideEntry& Override : Overrides.Overrides)
 			{
 				TestNotNull(TEXT("The change names the object it was recorded on"), Override.Object.Get());
@@ -1131,7 +1121,7 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 			}
 		});
 
-		It(TEXT("Caps the returned changes at MaxResults and reports the cap as partial coverage"), [this]()
+		It(TEXT("Caps the returned changes at MaxResults and still counts them"), [this]()
 		{
 			const FSceneGraphPrefabInfo Prefab = CreateScratchPrefab();
 			ON_SCOPE_EXIT { DeleteScratchPrefab(Prefab.Prefab); };
@@ -1159,14 +1149,7 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 			});
 			ExpectNoException();
 			TestTrue(TEXT("No changes are returned under a zero cap"), Capped.Overrides.IsEmpty());
-			if (Unlimited.Overrides.IsEmpty())
-			{
-				// Nothing was recorded, so the cap had nothing to drop and Complete is the right answer.
-				TestEqual(TEXT("Coverage is complete without changes"), Capped.Coverage.Status, ESceneGraphCoverageStatus::Complete);
-				return;
-			}
-			TestEqual(TEXT("Coverage is partial"), Capped.Coverage.Status, ESceneGraphCoverageStatus::Partial);
-			TestTrue(TEXT("MaxResults is the reason"), Capped.Coverage.Reasons.Contains(TEXT("MaxResults")));
+			TestEqual(TEXT("Every change is still counted"), Capped.NumOverrides, Unlimited.Overrides.Num());
 		});
 
 		It(TEXT("Names a changed struct member by its own property and marks the struct above it as intermediate"), [this]()

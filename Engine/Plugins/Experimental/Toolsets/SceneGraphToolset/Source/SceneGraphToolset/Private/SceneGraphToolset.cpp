@@ -1188,7 +1188,6 @@ bool FSceneGraphInspectionSemanticsTest::RunTest(const FString& Parameters)
 	auto Metadata = [&](const FAssetData& Data)
 	{
 		FSceneGraphPrefabDescription Description;
-		BeginCoverage(Description.Coverage, TEXT("Metadata fixture"), { TEXT("VerseMetadata") });
 		ReadPrefabVerseData(Prefab, Data, Description);
 		return Description;
 	};
@@ -1198,22 +1197,22 @@ bool FSceneGraphInspectionSemanticsTest::RunTest(const FString& Parameters)
 			UEntityPrefab::StaticClass()->GetClassPathName(), MoveTemp(Tags));
 	};
 	const FSceneGraphPrefabDescription MissingEntry = Metadata(FAssetData());
-	TestFalse(TEXT("Absent registry entry is unavailable metadata"), MissingEntry.bVerseRegistryEntryAvailable || MissingEntry.bVerseDataFromLastSave);
+	TestTrue(TEXT("Absent registry entry is unavailable metadata"),
+		!MissingEntry.bVerseDataFromLastSave && MissingEntry.CoverageGaps.Contains(ESceneGraphCoverageGap::VerseRegistryEntryUnavailable));
 	const FSceneGraphPrefabDescription MissingTag = Metadata(AssetWithTags({}));
 	TestTrue(TEXT("Entry without tag is not successfully read"),
-		MissingTag.bVerseRegistryEntryAvailable && !MissingTag.bVerseMetadataTagAvailable && !MissingTag.bVerseDataFromLastSave);
+		!MissingTag.bVerseDataFromLastSave && MissingTag.CoverageGaps.Contains(ESceneGraphCoverageGap::MissingVerseMetadata));
 	FAssetDataTagMap Tags;
 	Tags.Add(EntityPrefabMetaData::Name_EntityPrefabMetaDataAssetRegistryTag.Resolve(), TEXT("not a struct"));
 	const FSceneGraphPrefabDescription Malformed = Metadata(AssetWithTags(Tags));
 	TestTrue(TEXT("Malformed metadata stays unknown"),
-		Malformed.bVerseMetadataTagAvailable && !Malformed.bVerseMetadataParsed && !Malformed.bVerseDataFromLastSave);
-	TestEqual(TEXT("Malformed metadata reduces coverage"), Malformed.Coverage.Status, ESceneGraphCoverageStatus::Partial);
+		!Malformed.bVerseDataFromLastSave && Malformed.CoverageGaps.Contains(ESceneGraphCoverageGap::InvalidVerseMetadata));
 	Tags.FindChecked(EntityPrefabMetaData::Name_EntityPrefabMetaDataAssetRegistryTag.Resolve()) = TEXT("(bIsConcrete=True)");
 	const FSceneGraphPrefabDescription Valid = Metadata(AssetWithTags(Tags));
-	TestTrue(TEXT("Valid metadata is read"), Valid.bVerseMetadataParsed && Valid.bVerseDataFromLastSave && Valid.bIsConcrete);
-	TestEqual(TEXT("Valid metadata completes coverage"), Valid.Coverage.Status, ESceneGraphCoverageStatus::Complete);
+	TestTrue(TEXT("Valid metadata is read"), Valid.bVerseDataFromLastSave && Valid.bIsConcrete);
+	TestTrue(TEXT("Valid metadata leaves no coverage gap"), Valid.CoverageGaps.IsEmpty());
 	Tags.FindChecked(EntityPrefabMetaData::Name_EntityPrefabMetaDataAssetRegistryTag.Resolve()) = TEXT("(bIsConcrete=True) trailing");
-	TestFalse(TEXT("Trailing garbage is not accepted as valid metadata"), Metadata(AssetWithTags(Tags)).bVerseMetadataParsed);
+	TestFalse(TEXT("Trailing garbage is not accepted as valid metadata"), Metadata(AssetWithTags(Tags)).bVerseDataFromLastSave);
 
 	verse::entity* Root = NewObject<verse::entity>();
 	verse::entity* Child = NewObject<verse::entity>(Root);
@@ -1258,14 +1257,14 @@ bool FSceneGraphInspectionSemanticsTest::RunTest(const FString& Parameters)
 	Counters = {};
 	Options.MaxDepth = 0;
 	WalkEntityTree(Root, nullptr, {}, Root->GetPackage(), Options, Nodes, Counters);
-	TestTrue(TEXT("Depth omission is partial without a node-limit truncation"),
-		Counters.Coverage.Reasons.Contains(TEXT("MaxDepth")) && !Counters.bTruncated);
+	TestTrue(TEXT("Depth omission is marked on the entity without a node-limit truncation"),
+		Nodes.Num() == 1 && Nodes[0].ChildrenOmitted == ESceneGraphChildrenOmission::MaxDepth && !Counters.bTruncated);
 	FSceneGraphPrefabDescription Partial;
 	Partial.Prefab.Prefab = Prefab;
 	Partial.NumEntitiesExpanded = 2;
 	Partial.NumEntitiesReturned = Nodes.Num();
 	Partial.Entities = Nodes;
-	MergeCoverage(Partial.Coverage, Counters.Coverage);
+	AppendCoverageGaps(Partial.CoverageGaps, Counters.CoverageGaps);
 	LintPrefabDescription(Prefab, Partial);
 	TestTrue(TEXT("Depth-limited lint discloses incomplete findings"),
 		Partial.Findings.ContainsByPredicate([](const FSceneGraphFinding& Finding) { return Finding.Code == TEXT("FindingsPartialDueToTruncation"); }));
@@ -1274,7 +1273,7 @@ bool FSceneGraphInspectionSemanticsTest::RunTest(const FString& Parameters)
 	Options.MaxDepth = -1;
 	Options.MaxEntities = 0;
 	WalkEntityTree(Root, nullptr, {}, Root->GetPackage(), Options, Nodes, Counters);
-	TestTrue(TEXT("Zero node budget discloses omitted data"), Nodes.IsEmpty() && Counters.Coverage.Reasons.Contains(TEXT("MaxEntities")));
+	TestTrue(TEXT("Zero node budget discloses omitted data"), Nodes.IsEmpty() && Counters.bTruncated);
 
 	FLevelRoot Selected;
 	TestTrue(TEXT("An attached descendant belongs to the requested root"), ResolveEditorSubtree({ { nullptr, Root } }, Child->GetPathName(), Selected));
@@ -1299,9 +1298,8 @@ bool FSceneGraphInspectionSemanticsTest::RunTest(const FString& Parameters)
 	int32 Components = 0;
 	int32 Instances = 0;
 	TSet<const UEntityPrefab*> DistinctPrefabs;
-	FSceneGraphCoverage CountCoverage;
-	BeginCoverage(CountCoverage, TEXT("Selected placement"), { TEXT("Counts") });
-	CountSubtree(Placement, Entities, Components, Instances, &DistinctPrefabs, CountCoverage);
+	TArray<ESceneGraphCoverageGap> CountGaps;
+	CountSubtree(Placement, Entities, Components, Instances, &DistinctPrefabs, CountGaps);
 	TestTrue(TEXT("A selected leaf prefab counts as one placement and one distinct prefab"), Instances == 1 && DistinctPrefabs.Num() == 1);
 	verse::entity* NestedPlacement = NewObject<verse::entity>(Placement, FixtureClass);
 	verse::entity* Interior = NewObject<verse::entity>(NestedPlacement);
@@ -1312,26 +1310,25 @@ bool FSceneGraphInspectionSemanticsTest::RunTest(const FString& Parameters)
 	}
 	Entities = Components = Instances = 0;
 	DistinctPrefabs.Reset();
-	CountSubtree(Placement, Entities, Components, Instances, &DistinctPrefabs, CountCoverage);
+	CountSubtree(Placement, Entities, Components, Instances, &DistinctPrefabs, CountGaps);
 	TestEqual(TEXT("Selected prefab root and nested placement both count"), Instances, 2);
 	TestEqual(TEXT("Selected subtree includes its prefab in distinct count"), DistinctPrefabs.Num(), 1);
 	Entities = Components = Instances = 0;
-	CountSubtree(FixtureClass->GetDefaultObject<verse::entity>(), Entities, Components, Instances, nullptr, CountCoverage);
+	CountSubtree(FixtureClass->GetDefaultObject<verse::entity>(), Entities, Components, Instances, nullptr, CountGaps);
 	TestEqual(TEXT("Prefab CDO itself is not a placement"), Instances, 0);
 	Nodes.Reset();
 	Counters = {};
 	Options = {};
 	Options.bWorld = true;
 	WalkEntityTree(Placement, nullptr, {}, Placement->GetPackage(), Options, Nodes, Counters);
-	TestTrue(TEXT("Nested contents excluded with explicit partial coverage"),
-		Nodes.Num() == 2 && Counters.Coverage.Status == ESceneGraphCoverageStatus::Partial
-			&& Counters.Coverage.Reasons.Contains(TEXT("NestedInstancesExcluded")));
+	TestTrue(TEXT("Nested contents excluded and marked on the nested root"),
+		Nodes.Num() == 2 && Nodes[1].ChildrenOmitted == ESceneGraphChildrenOmission::NestedPrefabInstance);
 	TestEqual(TEXT("Returned placement count includes selected root"), Counters.NumPrefabInstanceRoots, 2);
 	Partial = {};
 	Partial.NumEntitiesExpanded = 3;
 	Partial.NumEntitiesReturned = Nodes.Num();
 	Partial.Entities = Nodes;
-	MergeCoverage(Partial.Coverage, Counters.Coverage);
+	AppendCoverageGaps(Partial.CoverageGaps, Counters.CoverageGaps);
 	LintPrefabDescription(FixturePrefab, Partial);
 	TestTrue(TEXT("Nested-limited lint discloses incomplete findings"),
 		Partial.Findings.ContainsByPredicate([](const FSceneGraphFinding& Finding) { return Finding.Code == TEXT("FindingsPartialDueToTruncation"); }));

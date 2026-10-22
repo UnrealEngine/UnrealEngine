@@ -149,7 +149,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			TestTrue(TEXT("No matches yields empty"), Result.Entities.IsEmpty());
 		});
 
-		It(TEXT("Counts matches past MaxResults and reports the cap as partial coverage"), [this]()
+		It(TEXT("Counts matches past MaxResults"), [this]()
 		{
 			UBaseEntity* First = CreateScratchEntity();
 			UBaseEntity* Second = CreateScratchEntity();
@@ -173,8 +173,6 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			ExpectNoException();
 			TestEqual(TEXT("One entity is returned"), Result.Entities.Num(), 1);
 			TestTrue(TEXT("Every match is still counted"), Result.NumMatchingEntities >= 2);
-			TestEqual(TEXT("Coverage is partial"), Result.Coverage.Status, ESceneGraphCoverageStatus::Partial);
-			TestTrue(TEXT("MaxResults is the reason"), Result.Coverage.Reasons.Contains(TEXT("MaxResults")));
 		});
 
 		It(TEXT("Raises on a class-default root that is not a prefab template"), [this]()
@@ -239,8 +237,6 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			// The expanded counts come from a separate full traversal, so the entity budget does not shrink them.
 			TestTrue(TEXT("The world is still counted"), Tree.NumEntitiesExpanded >= 2);
 			TestTrue(TEXT("The walk reports its truncation"), Tree.bTruncated);
-			TestEqual(TEXT("Coverage is partial"), Tree.Coverage.Status, ESceneGraphCoverageStatus::Partial);
-			TestTrue(TEXT("MaxEntities is a reason"), Tree.Coverage.Reasons.Contains(TEXT("MaxEntities")));
 
 			bool bReachedThroughRoot = false;
 			for (const FSceneGraphWorldLevelInfo& Info : Tree.Levels)
@@ -369,11 +365,8 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 				return;
 			}
 			TestEqual(TEXT("The root still counts its child"), Tree.Entities[0].NumChildren, 1);
-			TestTrue(TEXT("The root's children are omitted"), Tree.Entities[0].bChildrenOmitted);
-			TestEqual(TEXT("MaxDepth is the reason on the entity"), Tree.Entities[0].ChildrenOmittedReason, FString(TEXT("MaxDepth")));
+			TestEqual(TEXT("MaxDepth is the reason on the entity"), Tree.Entities[0].ChildrenOmitted, ESceneGraphChildrenOmission::MaxDepth);
 			TestEqual(TEXT("The expanded count ignores the depth limit"), Tree.NumEntitiesExpanded, 2);
-			TestEqual(TEXT("Coverage is partial"), Tree.Coverage.Status, ESceneGraphCoverageStatus::Partial);
-			TestTrue(TEXT("MaxDepth is a reason"), Tree.Coverage.Reasons.Contains(TEXT("MaxDepth")));
 		});
 
 		It(TEXT("Reports a placed instance's local changes on its components, counting them with or without the lists"), [this]()
@@ -451,8 +444,6 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			{
 				TestTrue(TEXT("No override list is returned when not asked"), Component.Overrides.IsEmpty());
 			}
-			TestTrue(TEXT("Overrides are part of the coverage when asked"), WithLists.Coverage.IncludedData.Contains(TEXT("Overrides")));
-			TestFalse(TEXT("Overrides are not part of the coverage when not asked"), WithoutLists.Coverage.IncludedData.Contains(TEXT("Overrides")));
 		});
 
 		It(TEXT("Returns property values and subobjects only when asked, counting subobjects either way"), [this]()
@@ -488,8 +479,6 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			}
 			TestTrue(TEXT("Properties are left out by default"), SummaryEntity.Components[0].Properties.IsEmpty());
 			TestFalse(TEXT("The transform component's properties are returned when asked"), DetailedEntity.Components[0].Properties.IsEmpty());
-			TestFalse(TEXT("Properties are not part of the summary's coverage"), Summary.Coverage.IncludedData.Contains(TEXT("Properties")));
-			TestTrue(TEXT("Properties are part of the detailed coverage"), Detailed.Coverage.IncludedData.Contains(TEXT("Properties")));
 			TestTrue(TEXT("Subobjects are left out by default"), SummaryEntity.Subobjects.IsEmpty() && SummaryEntity.Components[0].Subobjects.IsEmpty());
 			TestEqual(TEXT("Subobjects are counted either way"), SummaryEntity.NumSubobjects, DetailedEntity.NumSubobjects);
 			TestEqual(TEXT("Every counted entity subobject is listed when asked"), DetailedEntity.Subobjects.Num(), DetailedEntity.NumSubobjects);
@@ -627,7 +616,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 				Classes.ContainsByPredicate([&RootPath](const FSceneGraphEntityClassInfo& ClassInfo) { return ClassInfo.ClassPath.ToString() == RootPath; }));
 		});
 
-		It(TEXT("Counts matches past MaxResults and reports the cap as partial coverage"), [this]()
+		It(TEXT("Counts matches past MaxResults"), [this]()
 		{
 			// verse::entity itself is always offered, so a zero cap always drops at least one match.
 			FSceneGraphClassList Capped;
@@ -635,8 +624,6 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			ExpectNoException();
 			TestTrue(TEXT("No classes are returned"), Capped.Classes.IsEmpty());
 			TestTrue(TEXT("Every match is still counted"), Capped.NumMatchingClasses >= 1);
-			TestEqual(TEXT("Coverage is partial"), Capped.Coverage.Status, ESceneGraphCoverageStatus::Partial);
-			TestTrue(TEXT("MaxResults is the reason"), Capped.Coverage.Reasons.Contains(TEXT("MaxResults")));
 		});
 	});
 
