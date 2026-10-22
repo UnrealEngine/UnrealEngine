@@ -8,6 +8,8 @@
 #include "Templates/Tuple.h"
 #include "Templates/UnrealTemplate.h"
 #include "Templates/ValueOrError.h"
+#include "Serialization/JsonSerializable.h"
+#include "Serialization/JsonSerializerMacros.h"
 #include "UObject/StrongObjectPtr.h"
 
 #include "AIAssistantAssetTypes.h"
@@ -22,6 +24,20 @@
 
 namespace UE::AIAssistant
 {
+	// Sign-in state of a host that owns the user's sign-in (see AIAssistantHostSignIn.h).
+	struct FHostSignInState : public FJsonSerializable
+	{
+		// Whether the host has a signed-in account.
+		bool bIsSignedIn = false;
+		// Whether the host can start a sign-in now.
+		bool bCanSignIn = false;
+
+		BEGIN_JSON_SERIALIZER
+			JSON_SERIALIZE("isSignedIn", bIsSignedIn);
+			JSON_SERIALIZE("canSignIn", bCanSignIn);
+		END_JSON_SERIALIZER
+	};
+
 	// Interface for a subset of the Epic Developer Assistant API.
 
 	// API to communicate with the web assistant.
@@ -136,6 +152,20 @@ namespace UE::AIAssistant
 
 		// Unregister asset-open callback.
 		void UnregisterOnAssetOpen(const FEventCallbackHandle& Registration);
+
+		// Replace the frontend's copy of the host's sign-in state. Only sent when the host owns
+		// the user's sign-in.
+		TFuture<TValueOrError<void, FString>> SetHostSignInState(const FHostSignInState& State);
+
+		using FOnHostSignInRequestCallback = TFunction<void()>;
+
+		// Register a callback for when the user asks the frontend to sign in, which the host
+		// then does.
+		TFuture<TValueOrError<FEventCallbackHandle, FString>> RegisterOnHostSignInRequest(
+			FOnHostSignInRequestCallback OnHostSignInRequest);
+
+		// Unregister host sign-in request callback.
+		void UnregisterOnHostSignInRequest(const FEventCallbackHandle& Registration);
 
 	protected:
 		// Format a function call of a member with result handling.

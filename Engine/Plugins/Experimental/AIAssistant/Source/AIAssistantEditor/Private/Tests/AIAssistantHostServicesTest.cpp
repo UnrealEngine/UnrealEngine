@@ -94,6 +94,12 @@ void FAIAssistantHostServicesTest::Define()
 			TestTrue(TEXT("EditorWorldUnchanged"), GEditor->GetEditorWorldContext().World() == EditorWorld);
 		});
 	});
+
+	It(TEXT("follows the editor's account sign-in"), [this]
+	{
+		FWebHostServices HostServices = CreateEditorWebApplicationHostServices();
+		TestTrue(TEXT("HostSignIn"), HostServices.HostSignIn.IsValid());
+	});
 }
 
 #endif

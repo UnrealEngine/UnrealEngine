@@ -16,6 +16,7 @@
 #include "AIAssistantConsole.h"
 #include "AIAssistantAgentEnvironmentTypes.h"
 #include "AIAssistantConversationReadyExecutor.h"
+#include "AIAssistantHostSignIn.h"
 #include "AIAssistantLog.h"
 #include "AIAssistantWebApi.h"
 #include "AIAssistantWebJavaScriptDelegateBinder.h"
@@ -514,6 +515,10 @@ namespace UE::AIAssistant
 				This->ConversationReadyExecutor->UpdateExecuteWhenReady();
 
 				This->RegisterForConversationUpdates();
+
+				// Not held back for the agent environment: adding one is scoped to the signed-in
+				// user, so it may not complete until the host's sign-in does.
+				This->UpdateHostSignIn();
 			});
 	}
 
@@ -1112,6 +1117,36 @@ namespace UE::AIAssistant
 		}
 	}
 
+	void FWebApplication::OnHostSignInRequest()
+	{
+		UE::TUniqueLock StateLock(StateMutex);
+		IHostSignIn* HostSignIn = GetHostSignIn();
+		if (!HostSignIn)
+		{
+			UE_LOGF(
+				LogAIAssistant, Warning,
+				"Ignoring a sign-in request from the frontend: the host has no sign-in of its own");
+			return;
+		}
+
+		if (!HostSignIn->CanSignIn())
+		{
+			// The frontend's copy of the state is stale. Send the state again.
+			UE_LOGF(
+				LogAIAssistant, Log,
+				"Ignoring a sign-in request from the frontend: the host cannot start a sign-in now");
+			UpdateHostSignIn();
+			return;
+		}
+
+		UE_LOGF(LogAIAssistant, Display, "Starting the host's sign-in at the frontend's request");
+		if (!HostSignIn->StartSignIn())
+		{
+			// A host that did not start reports no change, and the frontend must not wait for one.
+			UpdateHostSignIn();
+		}
+	}
+
 	void FWebApplication::OnStopGenerating(const FConversationId& ConversationId)
 	{
 		{
@@ -1253,6 +1288,25 @@ namespace UE::AIAssistant
 					This->TryUpdateAgentEnvironment(
 						This->bRequestedAgentEnvironmentIsUefn, true);
 				});
+		}
+
+		// Subscribe to the host's own sign-in, in case it has one.
+		if (!HostSignInChangedHandle.IsValid() && HostServices.HostSignIn)
+		{
+			FSimpleMulticastDelegate& OnHostSignInChanged = HostServices.HostSignIn->OnChanged();
+			HostSignInChangedHandle = UE::ToolsetRegistry::FDelegateHandleRaii::Create(
+				OnHostSignInChanged,
+				OnHostSignInChanged.AddLambda([WeakThis = SharedThis(this).ToWeakPtr()]() -> void
+				{
+					TSharedPtr<FWebApplication> This = WeakThis.Pin();
+					if (!This)
+					{
+						return;
+					}
+
+					UE::TUniqueLock StateLock(This->StateMutex);
+					This->UpdateHostSignIn();
+				}));
 		}
 
 		// Ask the host to create its staging backend from the dev options.
@@ -1479,6 +1533,109 @@ namespace UE::AIAssistant
 			});
 	}
 
+	IHostSignIn* FWebApplication::GetHostSignIn() const
+	{
+		IHostSignIn* HostSignIn = HostServices.HostSignIn.Get();
+		return HostSignIn && HostSignIn->HasSignIn() ? HostSignIn : nullptr;
+	}
+
+	void FWebApplication::UpdateHostSignIn()
+	{
+		const IHostSignIn* HostSignIn = GetHostSignIn();
+		if (!HostSignIn)
+		{
+			return;
+		}
+
+		FHostSignInState State;
+		State.bIsSignedIn = HostSignIn->IsSignedIn();
+		State.bCanSignIn = HostSignIn->CanSignIn();
+		const bool bPageAvailable = WithWebApi(
+			[&State](FWebApi& WebApi) -> void
+			{
+				UE_LOGF(
+					LogAIAssistant, Log,
+					"Update host sign-in state: signed in %ls, can sign in %ls",
+					State.bIsSignedIn ? TEXT("true") : TEXT("false"),
+					State.bCanSignIn ? TEXT("true") : TEXT("false"));
+				WebApi.SetHostSignInState(State).Next(
+					[](const TValueOrError<void, FString>& Result) -> void
+					{
+						// A frontend without host sign-in must keep the assistant usable, so this
+						// is not an application error.
+						if (Result.HasError() &&
+							Result.GetError() != UAIAssistantWebJavaScriptResultDelegate::CanceledError)
+						{
+							UE_LOGF(LogAIAssistant, Warning, "setHostSignInState unavailable; the assistant cannot follow the host's sign-in: %ls", *Result.GetError());
+						}
+					});
+			});
+
+		if (bPageAvailable)
+		{
+			RegisterForHostSignInRequests();
+		}
+	}
+
+	void FWebApplication::RegisterForHostSignInRequests()
+	{
+		if (OnHostSignInRequestHandle.IsSet() || bRegisteringForHostSignInRequests)
+		{
+			return;
+		}
+
+		(void)WithWebApi(
+			[WeakThis = SharedThis(this).ToWeakPtr()](FWebApi& WebApi) -> void
+			{
+				TSharedPtr<FWebApplication> This = WeakThis.Pin();
+				if (!This)
+				{
+					return;
+				}
+
+				This->bRegisteringForHostSignInRequests = true;
+				const uint32 RegistrationId = ++This->HostSignInRequestRegistrationId;
+				WebApi.RegisterOnHostSignInRequest(
+					[WeakThis]() -> void
+					{
+						TSharedPtr<FWebApplication> This = WeakThis.Pin();
+						if (This)
+						{
+							This->OnHostSignInRequest();
+						}
+					}).Next(
+					[WeakThis, RegistrationId](const TValueOrError<FWebApi::FEventCallbackHandle, FString>& HandleOrError) -> void
+					{
+						TSharedPtr<FWebApplication> This = WeakThis.Pin();
+						if (!This)
+						{
+							return;
+						}
+
+						UE::TUniqueLock StateLock(This->StateMutex);
+						// A result that arrives after a page reset belongs to a page that is
+						// gone, and the next page may already be registering. The old page's web
+						// API cancels it when destroyed, which can be after the reset.
+						if (RegistrationId != This->HostSignInRequestRegistrationId)
+						{
+							return;
+						}
+						This->bRegisteringForHostSignInRequests = false;
+						if (HandleOrError.HasError())
+						{
+							// Anything but a cancellation means a frontend without host sign-in,
+							// which must keep the assistant usable.
+							if (HandleOrError.GetError() != UAIAssistantWebJavaScriptResultDelegate::CanceledError)
+							{
+								UE_LOGF(LogAIAssistant, Warning, "registerOnHostSignInRequest unavailable; signing in from the assistant is disabled: %ls", *HandleOrError.GetError());
+							}
+							return;
+						}
+						This->OnHostSignInRequestHandle.Emplace(HandleOrError.GetValue());
+					});
+			});
+	}
+
 	TSharedPtr<FWebApi> FWebApplication::EnsureWebApi()
 	{
 		UE::TUniqueLock StateLock(StateMutex);
@@ -1528,11 +1685,18 @@ namespace UE::AIAssistant
 			{
 				MaybeWebApi->UnregisterOnAssetOpen(*OnAssetOpenHandle);
 			}
+			if (OnHostSignInRequestHandle.IsSet())
+			{
+				MaybeWebApi->UnregisterOnHostSignInRequest(*OnHostSignInRequestHandle);
+			}
 		}
 		OnConversationUpdateHandle.Reset();
 		OnNotificationCountsHandle.Reset();
 		OnPendingFileDecisionHandle.Reset();
 		OnAssetOpenHandle.Reset();
+		OnHostSignInRequestHandle.Reset();
+		bRegisteringForHostSignInRequests = false;
+		++HostSignInRequestRegistrationId;
 	}
 
 	void FWebApplication::ResetPageState()

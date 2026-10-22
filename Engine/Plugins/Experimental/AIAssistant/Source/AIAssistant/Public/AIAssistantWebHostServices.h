@@ -25,6 +25,8 @@ namespace UE::ToolsetRegistry
 
 namespace UE::AIAssistant
 {
+	class IHostSignIn;
+
 	struct FWebHostServices
 	{
 		TFunction<EAIAssistantToolAccessPreference()> GetDefaultToolAccessPreference = []() { return EAIAssistantToolAccessPreference::None; };
@@ -37,5 +39,7 @@ namespace UE::AIAssistant
 		// Agent environment name to report to the backend. When empty, the name follows the
 		// UEFN mode: UEFN or UE.
 		FString AgentEnvironmentName;
+		// The host's own sign-in. When unset, the frontend always runs its own sign-in.
+		TSharedPtr<IHostSignIn> HostSignIn;
 	};
 }

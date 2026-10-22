@@ -837,6 +837,177 @@ void FAIAssistantWebApiTest::Define()
 		});
 	});
 
+	Describe(TEXT("SetHostSignInState"), [this]
+	{
+		// The expected JSON is spelled out so this pins the key names the frontend reads.
+		It(TEXT("calls setHostSignInState with the state"), [this]
+		{
+			FFakeWebApiContainer WebApi;
+			FHostSignInState State;
+			State.bIsSignedIn = true;
+			State.bCanSignIn = false;
+			auto Result = WebApi->SetHostSignInState(State);
+			WebApi->TestExpectAsyncFunctionCallAndComplete(
+				*this, nullptr, TEXT("setHostSignInState"),
+				TEXT(R"json({"isSignedIn":true,"canSignIn":false})json"),
+				Result, TEXT(""), false);
+		});
+
+		It(TEXT("reports an error when the frontend fails to take the state"), [this]
+		{
+			FFakeWebApiContainer WebApi;
+			FHostSignInState State;
+			State.bCanSignIn = true;
+			auto Result = WebApi->SetHostSignInState(State);
+			WebApi->TestExpectAsyncFunctionCallAndComplete(
+				*this, nullptr, TEXT("setHostSignInState"),
+				TEXT(R"json({"isSignedIn":false,"canSignIn":true})json"),
+				Result, TEXT("window.eda.setHostSignInState is not a function"), true);
+		});
+	});
+
+	Describe(TEXT("RegisterOnHostSignInRequest"), [this]
+	{
+		It(TEXT("registers the callback without invoking it"), [this]
+		{
+			FFakeWebApiContainer WebApi;
+			int CallCount = 0;
+			auto Future = WebApi->RegisterOnHostSignInRequest(
+				[&CallCount]()
+				{
+					CallCount += 1;
+				});
+			const FString& HandlerId = WebApi->RegisteredCallbackHandlerIds.Last();
+			WebApi->TestExpectAsyncFunctionCallAndComplete(
+				*this,
+				nullptr,
+				TEXT("registerOnHostSignInRequest"),
+				*FWebApiAccessor::FormatFunctionCallback(*WebApi, *HandlerId),
+				TEXT(""),
+				false);
+			TestEqual(TEXT("RegisterOnHostSignInRequest_NoCalls"), CallCount, 0);
+		});
+
+		It(TEXT("invokes the callback when the frontend passes an object"), [this]
+		{
+			FFakeWebApiContainer WebApi;
+			int CallCount = 0;
+			auto Result = WebApi->RegisterOnHostSignInRequest(
+				[&CallCount]()
+				{
+					CallCount += 1;
+				});
+			const FString& HandlerId = WebApi->RegisteredCallbackHandlerIds.Last();
+			if (!WebApi->TestExpectAsyncFunctionCallAndComplete(
+				*this,
+				nullptr,
+				TEXT("registerOnHostSignInRequest"),
+				*FWebApiAccessor::FormatFunctionCallback(*WebApi, *HandlerId),
+				TEXT(""),
+				false))
+			{
+				return;
+			}
+
+			WebApi->InvokeCallback(HandlerId, TEXT("{}"), false);
+			TestEqual(TEXT("RegisterOnHostSignInRequest_CallCount"), CallCount, 1);
+		});
+
+		It(TEXT("ignores fields it does not know"), [this]
+		{
+			FFakeWebApiContainer WebApi;
+			int CallCount = 0;
+			auto Result = WebApi->RegisterOnHostSignInRequest(
+				[&CallCount]()
+				{
+					CallCount += 1;
+				});
+			const FString& HandlerId = WebApi->RegisteredCallbackHandlerIds.Last();
+			if (!WebApi->TestExpectAsyncFunctionCallAndComplete(
+				*this,
+				nullptr,
+				TEXT("registerOnHostSignInRequest"),
+				*FWebApiAccessor::FormatFunctionCallback(*WebApi, *HandlerId),
+				TEXT(""),
+				false))
+			{
+				return;
+			}
+
+			WebApi->InvokeCallback(HandlerId, TEXT(R"js({"source":"createAccount"})js"), false);
+			TestEqual(TEXT("RegisterOnHostSignInRequest_CallCount"), CallCount, 1);
+		});
+
+		// This is why the frontend must call callback({}) and not callback(): JSON.stringify of
+		// a missing argument is not an object, and a payload that is not one drops the
+		// registration for the rest of the page.
+		It(TEXT("drops the registration when the frontend passes something other than an object"), [this]
+		{
+			FFakeWebApiContainer WebApi;
+			int CallCount = 0;
+			auto Result = WebApi->RegisterOnHostSignInRequest(
+				[&CallCount]()
+				{
+					CallCount += 1;
+				});
+			const FString& HandlerId = WebApi->RegisteredCallbackHandlerIds.Last();
+			if (!WebApi->TestExpectAsyncFunctionCallAndComplete(
+				*this,
+				nullptr,
+				TEXT("registerOnHostSignInRequest"),
+				*FWebApiAccessor::FormatFunctionCallback(*WebApi, *HandlerId),
+				TEXT(""),
+				false))
+			{
+				return;
+			}
+
+			AddExpectedMessage(TEXT("Failed to parse Json"), ELogVerbosity::Warning);
+			AddExpectedMessage(TEXT("Javascript Error running callback"), ELogVerbosity::Error);
+			WebApi->InvokeCallback(HandlerId, TEXT(""), false);
+			WebApi->InvokeCallback(HandlerId, TEXT("{}"), false);
+			TestEqual(TEXT("RegisterOnHostSignInRequest_CallCount"), CallCount, 0);
+		});
+
+		It(TEXT("stops delivering after UnregisterOnHostSignInRequest"), [this]
+		{
+			FFakeWebApiContainer WebApi;
+			int CallCount = 0;
+			auto Result = WebApi->RegisterOnHostSignInRequest(
+				[&CallCount]()
+				{
+					CallCount += 1;
+				});
+			const FString& HandlerId = WebApi->RegisteredCallbackHandlerIds.Last();
+			if (!WebApi->TestExpectAsyncFunctionCallAndComplete(
+				*this,
+				nullptr,
+				TEXT("registerOnHostSignInRequest"),
+				*FWebApiAccessor::FormatFunctionCallback(*WebApi, *HandlerId),
+				TEXT(""),
+				false))
+			{
+				return;
+			}
+
+			auto& Registration = Result.Get().GetValue();
+			auto& CallbackHandle = Registration.Get<1>();
+
+			WebApi->InvokeCallback(HandlerId, TEXT("{}"), false);
+
+			WebApi->UnregisterOnHostSignInRequest(Registration);
+			if (!WebApi->TestExpectAsyncFunctionCall(
+				*this, nullptr, TEXT("unregisterOnHostSignInRequest"),
+				*FString::Printf(TEXT("%s"), *CallbackHandle)).IsValid())
+			{
+				return;
+			}
+
+			WebApi->InvokeCallback(HandlerId, TEXT("{}"), false);
+			TestEqual(TEXT("UnregisterOnHostSignInRequest_CallCount"), CallCount, 1);
+		});
+	});
+
 }
 
 

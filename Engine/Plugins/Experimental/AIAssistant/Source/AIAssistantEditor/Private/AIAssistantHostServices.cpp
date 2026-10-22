@@ -23,6 +23,7 @@
 #include "UObject/SoftObjectPath.h"
 
 #include "AIAssistantAgentUndoStagingBackend.h"
+#include "AIAssistantEditorHostSignIn.h"
 #include "AIAssistantLog.h"
 #include "AIAssistantSandboxManager.h"
 #include "AIAssistantToolset.h"
@@ -153,6 +154,7 @@ namespace UE::AIAssistant
 		};
 		HostServices.GetDroppedAssets = GetDroppedAssets;
 		HostServices.RevealAsset = RevealAsset;
+		HostServices.HostSignIn = MakeShared<FEditorHostSignIn>();
 		return HostServices;
 	}
 }
