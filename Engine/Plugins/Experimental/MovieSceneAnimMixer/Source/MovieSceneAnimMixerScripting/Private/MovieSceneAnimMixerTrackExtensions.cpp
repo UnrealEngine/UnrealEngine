@@ -119,7 +119,7 @@ UAsyncFunctionResultVoid* UMovieSceneAnimMixerTrackExtensions::MoveLayerAsync(UM
 {
 	using namespace UE::MovieSceneAnimMixerScripting::Private;
 	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
-	if (FString AccessError; !IsTrackAccessible(Track, true, AccessError))
+	if (FString AccessError; !IsTrackAccessible(Track, true, AccessError) || !Track)
 	{
 		Result->SetError(AccessError);
 		return Result;
