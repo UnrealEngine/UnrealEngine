@@ -10,9 +10,11 @@
 #include "MuR/Serialisation.h"
 #include "MuR/Operations.h"
 #include "MuR/ExtensionData.h"
+#include "MuR/GeneratedResourceCache.h"
 #include "MuR/Image.h"
 #include "MuR/Mesh.h"
 #include "MuR/PrimitiveExpr.h"
+#include "MuR/ResourceID.h"
 #include "MuR/MutableRuntimeModule.h"
 #include "MuR/MutableMeshUVChannelInfo.h"
 
@@ -942,6 +944,20 @@ namespace UE::Mutable::Private
 		/** Host-owned data backing the external files of this model. Set by the host when the model is
 		  * assigned, never serialised. The runtime only keeps it alive; see FModelStreamableDataBase. */
 		TSharedPtr<FModelStreamableDataBase> StreamableData;
+
+		/** Registries of the ids of the resources generated from this model. Ids are only meaningful for the program
+		  * that generated them, so they live and die with the model: once it is replaced, ids handed out by it stop
+		  * resolving and never compare equal to ids of the new one. Never serialised. */
+		TSharedRef<FImageIdRegistry> ImageIdRegistry = MakeShared<FImageIdRegistry>();
+		TSharedRef<FMaterialIdRegistry> MaterialIdRegistry = MakeShared<FMaterialIdRegistry>();
+		TSharedRef<FSkeletalMeshIdRegistry> SkeletalMeshIdRegistry = MakeShared<FSkeletalMeshIdRegistry>();
+		TSharedRef<FSkeletalMeshGeometryIdRegistry> SkeletalMeshGeometryIdRegistry = MakeShared<FSkeletalMeshGeometryIdRegistry>();
+		TSharedRef<FAnimClassIdRegistry> AnimClassIdRegistry = MakeShared<FAnimClassIdRegistry>();
+
+		/** Skeletal Meshes, Materials and Textures generated from this model, keyed by the ids above. Passthrough
+		  * resources are not contemplated. A resource published here is shared between instances and must not be
+		  * modified; see FGeneratedResourceCache::AcquireExclusive to reuse one instead. Never serialised. */
+		FGeneratedResourceCache ResourceCache;
 	};
 
 }

@@ -1784,7 +1784,7 @@ namespace impl
 		if (MaterialOrAddress.IsType<UE::Mutable::Private::FCacheAddress>())
 		{
 			const UE::Mutable::Private::FOperation::ADDRESS Address = MaterialOrAddress.Get<UE::Mutable::Private::FCacheAddress>().At;
-			MaterialId = UE::Mutable::Private::FSystem::GetMaterialId(OperationData->LiveInstance->MaterialIdRegistry, *OperationData->Model.Get(), *OperationData->Parameters.Get(), Address);
+			MaterialId = UE::Mutable::Private::FSystem::GetMaterialId(*OperationData->Model.Get(), *OperationData->Parameters.Get(), Address);
 		}
 		
 		const bool bMaterialCouldBeGenerated = MaterialId && MaterialId.GetKey()->Address != 0;
@@ -1970,7 +1970,7 @@ namespace impl
 					TSharedRef<FInstanceUpdateData::FImage>& Image = Context->InstanceUpdateData.Images.Add_GetRef(MakeShared<FInstanceUpdateData::FImage>());
 					Image->ParameterName = ImageParameter.Key.ParameterName;
 					Image->MaterialLayer = (int32)ImageParameter.Key.LayerIndex;
-					Image->ImageID = UE::Mutable::Private::FSystem::GetImageId(Context->LiveInstance->ImageIdRegistry, *Context->Model.Get(), *Context->Parameters.Get(), Address);
+					Image->ImageID = UE::Mutable::Private::FSystem::GetImageId(*Context->Model.Get(), *Context->Parameters.Get(), Address);
 					Image->FullImageSizeX = 0;
 					Image->FullImageSizeY = 0;
 					Image->BaseMip = 0;
@@ -2098,10 +2098,10 @@ namespace impl
 				Component->SkeletalMeshId = Instance->GetSkeletalMeshId(ComponentIndex);
 				Component->SkeletalMeshGeometryId = Instance->GetSkeletalMeshGeometryId(ComponentIndex);
 
-				FGeneratedResourceCache& ResourceCache = *OperationData->ResourceCache;
+				UE::Mutable::Private::FGeneratedResourceCache& ResourceCache = OperationData->Model->ResourceCache;
 
-				const FGeneratedResourceCache::FSkeletalMeshKey SkeletalMeshKey(Component->SkeletalMeshId, !!OperationData->bNeverStreamMips, !!OperationData->bStreamMeshLODs, !!OperationData->bBake);
-				const FGeneratedResourceCache::FGeometryKey GeometryKey(Component->SkeletalMeshGeometryId, !!OperationData->bNeverStreamMips, !!OperationData->bStreamMeshLODs, !!OperationData->bBake);
+				const UE::Mutable::Private::FGeneratedResourceCache::FSkeletalMeshKey SkeletalMeshKey(Component->SkeletalMeshId, !!OperationData->bNeverStreamMips, !!OperationData->bStreamMeshLODs, !!OperationData->bBake);
+				const UE::Mutable::Private::FGeneratedResourceCache::FGeometryKey GeometryKey(Component->SkeletalMeshGeometryId, !!OperationData->bNeverStreamMips, !!OperationData->bStreamMeshLODs, !!OperationData->bBake);
 
 				if (OperationData->bUseCaches)
 				{
@@ -2343,8 +2343,8 @@ namespace impl
 				// Access the CO resource cache and try to grab the texture from there if found.
 				if (OperationData->bUseCaches)
 				{
-					FGeneratedResourceCache& ResourceCache = *OperationData->ResourceCache;
-					const FGeneratedResourceCache::FTextureKey TextureCacheKey(Image->ImageID, !!OperationData->bNeverStreamMips, !!OperationData->bStreamMeshLODs, !!OperationData->bBake);
+					UE::Mutable::Private::FGeneratedResourceCache& ResourceCache = OperationData->Model->ResourceCache;
+					const UE::Mutable::Private::FGeneratedResourceCache::FTextureKey TextureCacheKey(Image->ImageID, !!OperationData->bNeverStreamMips, !!OperationData->bStreamMeshLODs, !!OperationData->bBake);
 
 					if (const TStrongObjectPtr<const UTexture> CachedTexture = ResourceCache.FindShared(TextureCacheKey, OperationData->Instance))
 					{
@@ -2715,8 +2715,6 @@ namespace impl
 		
 		UCustomizableObjectPrivate* ObjectPrivate = Object->GetPrivate();
 
-		Operation->ResourceCache = ObjectPrivate->ResourceCache;
-
 		// If the object is locked (for instance, compiling) we skip any instance update.
 		if (ObjectPrivate->bLocked)
 		{
@@ -2847,10 +2845,6 @@ namespace impl
 			
 			Operation->LiveInstance = MutableSystem->NewInstance(
 				Operation->Model,
-				ObjectPrivate->ImageIdRegistry,
-				ObjectPrivate->MaterialIdRegistry,
-				ObjectPrivate->SkeletalMeshIdRegistry,
-				ObjectPrivate->SkeletalMeshGeometryIdRegistry,
 				Operation->ExternalResourceProvider,
 				Operation->PixelFormatOverride,
 				UpdateInstanceLogger);

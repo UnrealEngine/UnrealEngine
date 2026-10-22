@@ -134,6 +134,11 @@ void UCustomizableInstancePrivate::InvalidateGeneratedData()
 
 	ComponentsData.Empty();
 
+	LastMaterialsReuseCache.Empty();
+	CurrentMaterialsReuseCache.Empty();
+	LastTextureReuseCache.Empty();
+	CurrentTextureReuseCache.Empty();
+
 	if (UCustomizableObjectInstance* Instance = GetPublic())
 	{
 		UCustomizableObjectSystemPrivate::UnregisterInstancefromGeneratedList(*Instance);
@@ -3715,7 +3720,7 @@ FBuildTextureOut BuildTexture(const TSharedRef<FUpdateContextPrivate>& Context, 
 
 	const TSharedRef<const FInstanceUpdateData::FImage>& Image = Context->InstanceUpdateData.Images[ImageInex];
 	
-	const FGeneratedResourceCache::FTextureKey TextureCacheKey(Image->ImageID, !!Context->bNeverStreamMips, !!Context->bStreamMeshLODs, !!Context->bBake);
+	const UE::Mutable::Private::FGeneratedResourceCache::FTextureKey TextureCacheKey(Image->ImageID, !!Context->bNeverStreamMips, !!Context->bStreamMeshLODs, !!Context->bBake);
 
 	if (const FUpdateContextPrivate::FTextureUpdateCacheEntry* CachedTexture = Context->TextureUpdateCache.Find(TextureCacheKey))
 	{
@@ -3735,7 +3740,7 @@ FBuildTextureOut BuildTexture(const TSharedRef<FUpdateContextPrivate>& Context, 
 	const UModelResources& ModelResources = *Context->Object->GetPrivate()->GetModelResources();
 
 	// Get the cache of resources of all live instances of this object
-	FGeneratedResourceCache& ResourceCache = *Context->ResourceCache;
+	UE::Mutable::Private::FGeneratedResourceCache& ResourceCache = Context->Model->ResourceCache;
 
 	FString CurrentState = Context->Instance->GetCurrentState();
 	bool bNeverStream = Context->bNeverStreamMips;
@@ -3947,8 +3952,8 @@ FBuildMaterialOut BuildMaterial(const TSharedRef<FUpdateContextPrivate>& Context
 		return Out;
 	}
 	
-	FGeneratedResourceCache& ResourceCache = *Context->ResourceCache;
-	const FGeneratedResourceCache::FMaterialKey MaterialCacheKey(Material->MaterialId, !!Context->bNeverStreamMips, !!Context->bStreamMeshLODs, !!Context->bBake);
+	UE::Mutable::Private::FGeneratedResourceCache& ResourceCache = Context->Model->ResourceCache;
+	const UE::Mutable::Private::FGeneratedResourceCache::FMaterialKey MaterialCacheKey(Material->MaterialId, !!Context->bNeverStreamMips, !!Context->bStreamMeshLODs, !!Context->bBake);
 
 	if (Context->bUseCaches)
 	{
@@ -4381,12 +4386,12 @@ void UCustomizableInstancePrivate::BuildResources(const TSharedRef<FUpdateContex
 			const bool bCacheFullSkeletalMesh = !Context->bUseSkeletalMeshCache && !bUseOverrideMaterialsOnly && bFunctionalHolds;
 			UE::Mutable::Private::FSkeletalMeshId SkeletalMeshId = bCacheFullSkeletalMesh ? Component->SkeletalMeshId : UE::Mutable::Private::FSkeletalMeshId();
 
-			const FGeneratedResourceCache::FSkeletalMeshKey SkeletalMeshKey(SkeletalMeshId, !!Context->bNeverStreamMips, !!Context->bStreamMeshLODs, !!Context->bBake);
-			const FGeneratedResourceCache::FGeometryKey GeometryKey(Component->SkeletalMeshGeometryId, !!Context->bNeverStreamMips, !!Context->bStreamMeshLODs, !!Context->bBake);
+			const UE::Mutable::Private::FGeneratedResourceCache::FSkeletalMeshKey SkeletalMeshKey(SkeletalMeshId, !!Context->bNeverStreamMips, !!Context->bStreamMeshLODs, !!Context->bBake);
+			const UE::Mutable::Private::FGeneratedResourceCache::FGeometryKey GeometryKey(Component->SkeletalMeshGeometryId, !!Context->bNeverStreamMips, !!Context->bStreamMeshLODs, !!Context->bBake);
 
 			// Publishing pins the materials now in the slots of the mesh, and their textures, so no instance can patch
 			// them while the mesh is shared.
-			Context->ResourceCache->Publish(SkeletalMeshKey, GeometryKey, SkeletalMesh, Context->Instance);
+			Context->Model->ResourceCache.Publish(SkeletalMeshKey, GeometryKey, SkeletalMesh, Context->Instance);
 		}
 	}
 
@@ -4544,7 +4549,7 @@ void UCustomizableInstancePrivate::BuildResources(const TSharedRef<FUpdateContex
 			HeldResources.Add(Texture.Get());
 		}
 
-		Context->ResourceCache->ReplaceHoldsFor(Context->Instance, HeldResources);
+		Context->Model->ResourceCache.ReplaceHoldsFor(Context->Instance, HeldResources);
 	}
 }
 

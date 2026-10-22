@@ -746,7 +746,7 @@ namespace UE::Mutable::Private
 
         				if (Args.Material)
         				{
-        					const FMaterialId MaterialId = FSystem::GetMaterialId(LiveInstance->MaterialIdRegistry, Model, Parameters, Args.Material);
+        					const FMaterialId MaterialId = FSystem::GetMaterialId(Model, Parameters, Args.Material);
         					
         					const FName SlotName = Args.SlotName == TNumericLimits<uint32>::Max() ? FName() : FName(Program.ConstantNames[Args.SlotName]);
         					if (SlotName.IsNone())
@@ -799,7 +799,7 @@ namespace UE::Mutable::Private
 
         				if (Args.Material)
         				{
-        					FMaterialId MaterialId = FSystem::GetMaterialId(LiveInstance->MaterialIdRegistry, Model, Parameters, Args.Material);
+        					FMaterialId MaterialId = FSystem::GetMaterialId(Model, Parameters, Args.Material);
         					const FString& SlotName = Program.ConstantStrings[Args.SlotName];
         					Result->AddOverrideMaterial(0, FName(SlotName), MaterialId);
         				}
@@ -850,10 +850,10 @@ namespace UE::Mutable::Private
 
         				if (Args.value)
         				{
-        					FSkeletalMeshId SkeletalMeshId = FSystem::GetSkeletalMeshId(LiveInstance->SkeletalMeshIdRegistry, Model, Parameters, Args.value);
+        					FSkeletalMeshId SkeletalMeshId = FSystem::GetSkeletalMeshId(Model, Parameters, Args.value);
         					Instance->SetSkeletalMeshId(0, SkeletalMeshId);
 
-        					FSkeletalMeshGeometryId SkeletalMeshGeometryId = FSystem::GetSkeletalMeshGeometryId(LiveInstance->SkeletalMeshGeometryIdRegistry, Model, Parameters, Args.value);
+        					FSkeletalMeshGeometryId SkeletalMeshGeometryId = FSystem::GetSkeletalMeshGeometryId(Model, Parameters, Args.value);
         					Instance->SetSkeletalMeshGeometryId(0, SkeletalMeshGeometryId);
         				}
 						
@@ -902,7 +902,7 @@ namespace UE::Mutable::Private
 
         				if (Args.value)
         				{
-        					FAnimClassId AnimClassId = FSystem::GetAnimClassId(LiveInstance->AnimClassIdRegistry, Model, Parameters, Args.value);
+        					FAnimClassId AnimClassId = FSystem::GetAnimClassId(Model, Parameters, Args.value);
         					Instance->SetAnimClassId(0, AnimClassId);
         				}
 

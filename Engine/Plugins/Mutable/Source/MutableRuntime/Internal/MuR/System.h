@@ -231,12 +231,6 @@ namespace UE::Mutable::Private
 		/** Cached data for the generation of this instance. */
 		TSharedRef<FProgramCache> Cache = MakeShared<FProgramCache>();
 
-		TSharedPtr<FImageIdRegistry> ImageIdRegistry;
-		TSharedPtr<FMaterialIdRegistry> MaterialIdRegistry;
-		TSharedPtr<FSkeletalMeshIdRegistry> SkeletalMeshIdRegistry;
-		TSharedPtr<FSkeletalMeshGeometryIdRegistry> SkeletalMeshGeometryIdRegistry;
-		TSharedPtr<FAnimClassIdRegistry> AnimClassIdRegistry;
-		
 		TSharedPtr<FExternalResourceProvider> ExternalResourceProvider;
 		
 		TSharedPtr<FLiveInstanceLogger> UpdateLogger;
@@ -407,10 +401,6 @@ namespace UE::Mutable::Private
         //! A call to NewInstance must be paired to a call to ReleasesInstance when the instance is
         //! no longer needed.
         UE_API TSharedRef<FLiveInstance> NewInstance(const TSharedPtr<FModel>& Model,
-			const TSharedPtr<UE::Mutable::Private::FImageIdRegistry>& InImageIdRegistry,
-			const TSharedPtr<UE::Mutable::Private::FMaterialIdRegistry>& InMaterialIdRegistry,
-			const TSharedPtr<UE::Mutable::Private::FSkeletalMeshIdRegistry>& InSkeletalMeshIdRegistry,
-			const TSharedPtr<UE::Mutable::Private::FSkeletalMeshGeometryIdRegistry>& InSkeletalMeshGeometryIdRegistry,
         	const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider,
         	const FImageOperator::FImagePixelFormatFunc& PixelFormatOverride,
 			const TSharedPtr<FLiveInstanceLogger>& LiveInstanceLogger);
@@ -494,17 +484,17 @@ namespace UE::Mutable::Private
 		//! Only valid between BeginUpdate and EndUpdate. Returns the indices of the relevant parameters.
         UE_API UE::Tasks::TTask<TArray<uint32>> GetParameterRelevancy(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance);
 		
-		UE_API static FImageId GetImageId(const TSharedPtr<FImageIdRegistry>& Registry, const FModel& Model, const FParameters& Params, FOperation::ADDRESS RootAt);
+		UE_API static FImageId GetImageId(const FModel& Model, const FParameters& Params, FOperation::ADDRESS RootAt);
 
-		UE_API static FMaterialId GetMaterialId(const TSharedPtr<FMaterialIdRegistry>& Registry, const FModel& Model, const FParameters& Params, FOperation::ADDRESS RootAt);
+		UE_API static FMaterialId GetMaterialId(const FModel& Model, const FParameters& Params, FOperation::ADDRESS RootAt);
 
 		/** Includes the parameters that only affect the materials of the mesh. */
-		UE_API static FSkeletalMeshId GetSkeletalMeshId(const TSharedPtr<FSkeletalMeshIdRegistry>& Registry, const FModel& Model, const FParameters& Params, FOperation::ADDRESS RootAt);
+		UE_API static FSkeletalMeshId GetSkeletalMeshId(const FModel& Model, const FParameters& Params, FOperation::ADDRESS RootAt);
 
 		/** Excludes the parameters that only affect the materials of the mesh. */
-		UE_API static FSkeletalMeshGeometryId GetSkeletalMeshGeometryId(const TSharedPtr<FSkeletalMeshGeometryIdRegistry>& Registry, const FModel& Model, const FParameters& Params, FOperation::ADDRESS RootAt);
+		UE_API static FSkeletalMeshGeometryId GetSkeletalMeshGeometryId(const FModel& Model, const FParameters& Params, FOperation::ADDRESS RootAt);
 
-		UE_API static FAnimClassId GetAnimClassId(const TSharedPtr<FAnimClassIdRegistry>& Registry, const FModel& Model, const FParameters& Params, FOperation::ADDRESS RootAt);
+		UE_API static FAnimClassId GetAnimClassId(const FModel& Model, const FParameters& Params, FOperation::ADDRESS RootAt);
 
         // Prevent copy, move and assignment.
         FSystem( const FSystem& ) = delete;

@@ -13,6 +13,7 @@
 #include "MuR/MutableMeshUVChannelInfo.h"
 
 #include "MuCO/CustomizableObjectInstanceDescriptor.h"
+#include "MuR/GeneratedResourceCache.h"
 #include "MuR/Mesh.h"
 #include "MuR/Parameters.h"
 #include "MuR/System.h"
@@ -274,11 +275,8 @@ public:
 	TMap<UE::Mutable::Private::FMaterialId, FMaterialUpdateCacheEntry> MaterialUpdateCache;
 
 	/** Textures already build in this update. */
-	TMap<FGeneratedResourceCache::FTextureKey, FTextureUpdateCacheEntry> TextureUpdateCache;
+	TMap<UE::Mutable::Private::FGeneratedResourceCache::FTextureKey, FTextureUpdateCacheEntry> TextureUpdateCache;
 
-	/** Resource cache of the object being updated, held for the duration of the update. */
-	TSharedPtr<FGeneratedResourceCache> ResourceCache;
-	
 	TMap<UE::Mutable::Private::FImageId, TUniquePtr<FTexturePlatformData>> ImageToPlatformDataMap;
 	
 	/** If a InstanceUsage is in this array it means that its AttachParent has been modified (USkeletalMesh changed, UMaterial changed...). */

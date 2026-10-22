@@ -145,10 +145,6 @@ namespace UE::Mutable::Private
 	
    
     TSharedRef<FLiveInstance> FSystem::NewInstance( const TSharedPtr<FModel>& InModel,
-		const TSharedPtr<UE::Mutable::Private::FImageIdRegistry>& InImageIdRegistry,
-		const TSharedPtr<UE::Mutable::Private::FMaterialIdRegistry>& InMaterialIdRegistry,
-		const TSharedPtr<UE::Mutable::Private::FSkeletalMeshIdRegistry>& InSkeletalMeshIdRegistry,
-		const TSharedPtr<UE::Mutable::Private::FSkeletalMeshGeometryIdRegistry>& InSkeletalMeshGeometryIdRegistry,
     	const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider,
     	const FImageOperator::FImagePixelFormatFunc& PixelFormatOverride,
 		const TSharedPtr<FLiveInstanceLogger>& LiveInstanceLogger)
@@ -162,18 +158,8 @@ namespace UE::Mutable::Private
 		InstanceData->Model = InModel;
 		InstanceData->State = -1;
     	InstanceData->ExternalResourceProvider = ExternalResourceProvider;
-    	InstanceData->ImageIdRegistry = InImageIdRegistry;
-    	InstanceData->MaterialIdRegistry = InMaterialIdRegistry;
-    	InstanceData->SkeletalMeshIdRegistry = InSkeletalMeshIdRegistry;
-    	InstanceData->SkeletalMeshGeometryIdRegistry = InSkeletalMeshGeometryIdRegistry;
-    	InstanceData->AnimClassIdRegistry = MakeShared<FAnimClassIdRegistry>();
     	InstanceData->PixelFormatOverride = PixelFormatOverride;
     	InstanceData->UpdateLogger = LiveInstanceLogger;
-    	
-		check(InstanceData->ImageIdRegistry.IsValid())
-		check(InstanceData->MaterialIdRegistry.IsValid())
-		check(InstanceData->SkeletalMeshIdRegistry.IsValid())
-		check(InstanceData->SkeletalMeshGeometryIdRegistry.IsValid())
 
 		InstanceData->UpdateLogger->LogUpdateMessage(TEXT("Creating Mutable instance"), ELogVerbosity::Verbose);
     	
@@ -204,11 +190,6 @@ namespace UE::Mutable::Private
     	InstanceData->Model = InModel;
     	InstanceData->State = -1;
     	InstanceData->ExternalResourceProvider = ExternalResourceProvider;
-    	InstanceData->ImageIdRegistry = MakeShared<FImageIdRegistry>();
-    	InstanceData->MaterialIdRegistry = MakeShared<FMaterialIdRegistry>();
-    	InstanceData->SkeletalMeshIdRegistry = MakeShared<FSkeletalMeshIdRegistry>();
-    	InstanceData->SkeletalMeshGeometryIdRegistry = MakeShared<FSkeletalMeshGeometryIdRegistry>();
-    	InstanceData->AnimClassIdRegistry = MakeShared<FAnimClassIdRegistry>();
     	InstanceData->UpdateLogger = MakeShared<FLiveInstanceLogger>();
 
     	return InstanceData;
@@ -1439,10 +1420,8 @@ namespace UE::Mutable::Private
 	}
 	
     	
-	FImageId FSystem::GetImageId(const TSharedPtr<FImageIdRegistry>& Registry, const FModel& Model, const FParameters& Params, FOperation::ADDRESS RootAt)
+	FImageId FSystem::GetImageId(const FModel& Model, const FParameters& Params, FOperation::ADDRESS RootAt)
     {
-    	check(Registry)
-    
     	FGeneratedImageKey NewKey;
     	NewKey.Address = RootAt;
 
@@ -1450,14 +1429,12 @@ namespace UE::Mutable::Private
     	const int32 ParamListIndex = Result ? *Result : INDEX_NONE; 
     	GetResourceKey(Model, Params, ParamListIndex, NewKey.ParameterValuesBlob);
 
-    	return Registry->Add(NewKey, {});
+    	return Model.ImageIdRegistry->Add(NewKey, {});
     }
 
 	
-	FMaterialId FSystem::GetMaterialId(const TSharedPtr<FMaterialIdRegistry>& Registry, const FModel& Model, const FParameters& Params, FOperation::ADDRESS RootAt)
+	FMaterialId FSystem::GetMaterialId(const FModel& Model, const FParameters& Params, FOperation::ADDRESS RootAt)
     {
-    	check(Registry)
-    
     	FGeneratedMaterialKey NewKey;
     	NewKey.Address = RootAt;
 
@@ -1465,14 +1442,12 @@ namespace UE::Mutable::Private
     	const int32 ParamListIndex = Result ? *Result : INDEX_NONE; 
     	GetResourceKey(Model, Params, ParamListIndex, NewKey.ParameterValuesBlob);
 
-    	return Registry->Add(NewKey, {});
+    	return Model.MaterialIdRegistry->Add(NewKey, {});
     }
 
 	
-	FSkeletalMeshId FSystem::GetSkeletalMeshId(const TSharedPtr<FSkeletalMeshIdRegistry>& Registry, const FModel& Model, const FParameters& Params, FOperation::ADDRESS RootAt)
+	FSkeletalMeshId FSystem::GetSkeletalMeshId(const FModel& Model, const FParameters& Params, FOperation::ADDRESS RootAt)
 	{
-		check(Registry)
-	
     	FGeneratedSkeletalMeshKey NewKey;
     	NewKey.Address = RootAt;
 
@@ -1480,14 +1455,12 @@ namespace UE::Mutable::Private
     	const int32 ParamListIndex = Result ? *Result : INDEX_NONE;
     	GetResourceKey(Model, Params, ParamListIndex, NewKey.ParameterValuesBlob);
 
-    	return Registry->Add(NewKey, {});
+    	return Model.SkeletalMeshIdRegistry->Add(NewKey, {});
 	}
 
 
-	FSkeletalMeshGeometryId FSystem::GetSkeletalMeshGeometryId(const TSharedPtr<FSkeletalMeshGeometryIdRegistry>& Registry, const FModel& Model, const FParameters& Params, FOperation::ADDRESS RootAt)
+	FSkeletalMeshGeometryId FSystem::GetSkeletalMeshGeometryId(const FModel& Model, const FParameters& Params, FOperation::ADDRESS RootAt)
 	{
-		check(Registry)
-
     	FGeneratedSkeletalMeshGeometryKey NewKey;
     	NewKey.Address = RootAt;
 
@@ -1495,14 +1468,12 @@ namespace UE::Mutable::Private
     	const int32 ParamListIndex = Result ? *Result : INDEX_NONE;
     	GetResourceKey(Model, Params, ParamListIndex, NewKey.ParameterValuesBlob);
 
-    	return Registry->Add(NewKey, {});
+    	return Model.SkeletalMeshGeometryIdRegistry->Add(NewKey, {});
 	}
 
 
-	FAnimClassId FSystem::GetAnimClassId(const TSharedPtr<FAnimClassIdRegistry>& Registry, const FModel& Model, const FParameters& Params, FOperation::ADDRESS RootAt)
+	FAnimClassId FSystem::GetAnimClassId(const FModel& Model, const FParameters& Params, FOperation::ADDRESS RootAt)
 	{
-		check(Registry);
-
     	FGeneratedAnimClassKey NewKey;
     	NewKey.Address = RootAt;
 
@@ -1510,7 +1481,7 @@ namespace UE::Mutable::Private
     	const int32 ParamListIndex = Result ? *Result : INDEX_NONE;
     	GetResourceKey(Model, Params, ParamListIndex, NewKey.ParameterValuesBlob);
 
-    	return Registry->Add(NewKey, {});
+    	return Model.AnimClassIdRegistry->Add(NewKey, {});
 	}
 
 
