@@ -610,8 +610,14 @@ public:
 	// Called if cull distance changes. Note the caller must update Global/Connection actor rep infos. This just changes cached state within this node
 	UE_API virtual void NotifyActorCullDistChange(AActor* Actor, FGlobalActorReplicationInfo& GlobalInfo, float OldDist);
 	
+	/** World-space size of one grid cell. Change at runtime with Net.RepGraph.Spatial.SetCellSize. */
+	UPROPERTY(meta = (PythonReadOnly))
 	float		CellSize;
+
+	/** World-space origin offset of the grid. */
+	UPROPERTY(meta = (PythonReadOnly))
 	FVector2D	SpatialBias;
+
 	double		ConnectionMaxZ; // Connection locations have to be <= to this to pull from the grid
 
 	/** When the GridBounds is set we limit the creation of cells to be exclusively inside the passed region.
@@ -656,7 +662,8 @@ private:
 	/** Called when an actor is out of spatial bounds */
 	UE_API void HandleActorOutOfSpatialBounds(AActor* Actor, const FVector& Location3D, const bool bStaticActor);
 
-	// Optional value to limit the grid to a specific region
+	/** Optional value to limit the grid to a specific region */
+	UPROPERTY(meta = (PythonReadOnly))
 	FBox GridBounds;
 
 	// Classmap of actor classes which CANNOT force a rebuild of the spatialization tree. They will be clamped instead. E.g, projectiles.
@@ -1314,6 +1321,7 @@ public:
 	bool bEnableFullActorPrioritizationDetails = false;
 #endif
 
+	UE_DEPRECATED(6.0, "bEnableDebugging is unused and will be removed.")
 	bool bEnableDebugging;
 
 	UPROPERTY()

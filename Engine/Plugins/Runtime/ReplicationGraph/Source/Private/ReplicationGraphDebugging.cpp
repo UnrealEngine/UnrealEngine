@@ -94,7 +94,6 @@ UNetConnection* AReplicationGraphDebugActor::GetNetConnection() const
 void AReplicationGraphDebugActor::ServerStartDebugging_Implementation()
 {
 	UE_LOGF(LogReplicationGraph, Display, "ServerStartDebugging");
-	ConnectionManager->bEnableDebugging = true;
 
 	UReplicationGraphNode_GridSpatialization2D* GridNode =  nullptr;
 	for (UReplicationGraphNode* Node : ReplicationGraph->GlobalGraphNodes)
@@ -156,7 +155,7 @@ void AReplicationGraphDebugActor::ServerStartDebugging_Implementation()
 	}
 }
 
-FAutoConsoleCommandWithWorldAndArgs NetRepGraphDebugActorStart(TEXT("Net.RepGraph.Debug.Start"),TEXT(""),
+FAutoConsoleCommandWithWorldAndArgs NetRepGraphDebugActorStart(TEXT("Net.RepGraph.Debug.Start"),TEXT("Logs statistics for the first spatialization grid node once: dimensions, cell and leaf counts, unique actors, stream levels per cell."),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 	{
 		if (!RepGraphDebugging::CheckWorldForRepGraphCommand(World, TEXT("Net.RepGraph.Debug.Start")))
@@ -745,7 +744,7 @@ FAutoConsoleCommandWithWorldAndArgs NetRepGraphSetDebugActorConnectionCmd(TEXT("
 // --------------------------------------------------------------------------------------------------------------------------------------------
 
 #if !(UE_BUILD_SHIPPING)
-FAutoConsoleCommandWithWorldAndArgs NetRepGraphSetCellSize(TEXT("Net.RepGraph.Spatial.SetCellSize"), TEXT(""),
+FAutoConsoleCommandWithWorldAndArgs NetRepGraphSetCellSize(TEXT("Net.RepGraph.Spatial.SetCellSize"), TEXT("Sets the cell size of every GridSpatialization2D node. Usage: Net.RepGraph.Spatial.SetCellSize <Size>, Size > 0."),
 FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 {
 	float NewGridSize = 0.f;
@@ -756,6 +755,7 @@ FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& 
 
 	if (NewGridSize <= 0.f)
 	{
+		UE_LOGF(LogReplicationGraph, Warning, "Net.RepGraph.Spatial.SetCellSize: expected a cell size > 0.");
 		return;
 	}
 
