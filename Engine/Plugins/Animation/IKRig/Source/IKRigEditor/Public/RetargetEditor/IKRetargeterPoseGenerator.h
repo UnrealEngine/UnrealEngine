@@ -54,7 +54,11 @@ struct FRetargetAutoPoseGenerator
 
 	// adjust the vertical height of the pelvis to place the character back on the ground
 	// if BoneToPutOnGround is not specified (NAME_None), then will find the lowest bone and use that
+	// if the skeleton has no bone with that name, the pose is left alone and a script error is raised
 	void SnapToGround(const FName BoneToPutOnGround, const ERetargetSourceOrTarget SourceOrTarget) const;
+
+	// true if the retargeter can be initialized with its source and target meshes, which aligning bones needs
+	bool CanAlignBones() const;
 
 private:
 	

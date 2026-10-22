@@ -1190,7 +1190,7 @@ int32 UIKRetargeter::GetIndexOfRetargetOp(const FIKRetargetOpBase* InOp) const
 
 const FIKRetargetPose* UIKRetargeter::GetCurrentRetargetPose(const ERetargetSourceOrTarget& SourceOrTarget) const
 {
-	return SourceOrTarget == ERetargetSourceOrTarget::Source ? &SourceRetargetPoses[CurrentSourceRetargetPose] : &TargetRetargetPoses[CurrentTargetRetargetPose];
+	return SourceOrTarget == ERetargetSourceOrTarget::Source ? SourceRetargetPoses.Find(CurrentSourceRetargetPose) : TargetRetargetPoses.Find(CurrentTargetRetargetPose);
 }
 
 FName UIKRetargeter::GetCurrentRetargetPoseName(const ERetargetSourceOrTarget& SourceOrTarget) const

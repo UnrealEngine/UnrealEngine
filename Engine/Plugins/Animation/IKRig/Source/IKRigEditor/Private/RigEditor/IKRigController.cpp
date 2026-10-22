@@ -8,6 +8,7 @@
 #include "Rig/Solvers/IKRigSolverBase.h"
 
 #include "Engine/SkeletalMesh.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "ScopedTransaction.h"
 #include "RigEditor/IKRigAutoCharacterizer.h"
 #include "RigEditor/IKRigAutoFBIK.h"
@@ -53,12 +54,16 @@ TObjectPtr<UIKRigDefinition>& UIKRigController::GetAssetPtr()
 
 bool UIKRigController::AddBoneSetting(const FName BoneName, int32 SolverIndex) const
 {
-	check(Asset->SolverStack.IsValidIndex(SolverIndex))
-
+	// NOTE: CanAddBoneSetting also rejects a solver index that does not exist, so the caller gets a warning and false instead of an assert
 	FText ErrorMessage;
 	if (!CanAddBoneSetting(BoneName, SolverIndex, &ErrorMessage))
 	{
 		UE_LOGF(LogIKRigEditor, Warning, "Bone settings refused by solver. Reason: %ls", *ErrorMessage.ToString());
+		if (!GetSolverAtIndex(SolverIndex))
+		{
+			// this used to be a check() that took the editor down, so a script is told as well
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("AddBoneSetting: Solver does not exist at index %d."), SolverIndex));
+		}
 		return false; // prerequisites not met
 	}
 	
@@ -413,16 +418,18 @@ bool UIKRigController::SetRetargetRoot(const FName InPelvisBoneName) const
 {
 	check(Asset)
 
-	FName NewPelvisBone = InPelvisBoneName;
+	// an unknown bone is an error, it must not silently clear the existing pelvis (NAME_None is how to clear it)
 	if (InPelvisBoneName != NAME_None && Asset->Skeleton.GetBoneIndexFromName(InPelvisBoneName) == INDEX_NONE)
 	{
-		NewPelvisBone = NAME_None;
+		UE_LOGF(LogIKRigEditor, Warning, "Cannot set the pelvis bone. Bone does not exist: %ls.", *InPelvisBoneName.ToString());
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("SetRetargetRoot: Bone does not exist: %s."), *InPelvisBoneName.ToString()));
+		return false;
 	}
 
 	FScopedTransaction Transaction(LOCTEXT("SetPelvisBone_Label", "Set Pelvis Bone"));
 	FScopedReinitializeIKRig Reinitialize(this);
 	Asset->Modify();
-	Asset->RetargetDefinition.PelvisBone = NewPelvisBone;
+	Asset->RetargetDefinition.PelvisBone = InPelvisBoneName;
 	return true;
 }
 
@@ -437,16 +444,18 @@ bool UIKRigController::SetRootMotionBone(const FName InRootBoneName) const
 {
 	check(Asset)
 
-	FName NewRootBone = InRootBoneName;
+	// an unknown bone is an error, it must not silently clear the existing root bone (NAME_None is how to clear it)
 	if (InRootBoneName != NAME_None && Asset->Skeleton.GetBoneIndexFromName(InRootBoneName) == INDEX_NONE)
 	{
-		NewRootBone = NAME_None;
+		UE_LOGF(LogIKRigEditor, Warning, "Cannot set the root motion bone. Bone does not exist: %ls.", *InRootBoneName.ToString());
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("SetRootMotionBone: Bone does not exist: %s."), *InRootBoneName.ToString()));
+		return false;
 	}
 
 	FScopedTransaction Transaction(LOCTEXT("SetRootBone_Label", "Set Root Bone"));
 	FScopedReinitializeIKRig Reinitialize(this);
 	Asset->Modify();
-	Asset->RetargetDefinition.RootBone = NewRootBone;
+	Asset->RetargetDefinition.RootBone = InRootBoneName;
 	return true;
 }
 

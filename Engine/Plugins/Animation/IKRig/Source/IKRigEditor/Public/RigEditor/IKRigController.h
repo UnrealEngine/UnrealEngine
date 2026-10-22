@@ -268,6 +268,7 @@ public:
 	UE_API bool GetBoneExcluded(const FName BoneName) const;
 	
 	// Add settings to the given Bone/Solver. Does nothing if Bone already has settings in this Solver.
+	// Raises a script error if there is no solver at SolverIndex.
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Rig")
 	UE_API bool AddBoneSetting(const FName BoneName, int32 SolverIndex) const;
 
@@ -346,6 +347,7 @@ public:
 	UE_API const TArray<FBoneChain>& GetRetargetChains() const;
 
 	// Set the Pelvis Bone of the retargeting (can only be one). 
+	// Raises a script error, and leaves the current Pelvis Bone as it was, if the bone is not in the skeleton. None clears it.
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Rig", DisplayName="SetPelvisBone")
 	UE_API bool SetRetargetRoot(const FName RootBoneName) const;
 
@@ -354,6 +356,7 @@ public:
 	UE_API FName GetRetargetRoot() const;
 
 	// Set the bone used to store root motion for the skeleton (could be different from the root of the hierarchy).
+	// Raises a script error, and leaves the current bone as it was, if the bone is not in the skeleton. None clears it.
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Rig")
 	UE_API bool SetRootMotionBone(const FName RootBoneName) const;
 

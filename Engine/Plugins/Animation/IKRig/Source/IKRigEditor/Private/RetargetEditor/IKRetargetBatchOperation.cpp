@@ -13,6 +13,7 @@
 #include "SSkeletonWidget.h"
 #include "EditorFramework/AssetImportData.h"
 #include "Framework/Notifications/NotificationManager.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Misc/ScopedSlowTask.h"
@@ -31,6 +32,144 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(IKRetargetBatchOperation)
 
 #define LOCTEXT_NAMESPACE "RetargetBatchOperation"
+
+namespace UE::IKRigEditor::Private
+{
+	// Initializing a processor points every op of the asset, and the op's settings, at the processor's copy of it, which the Retarget Editor
+	// reads for its profiling display. A processor that is gone when the call returns has to put the pointers back, or an open
+	// Retarget Editor would read ops that no longer exist.
+	class FScopedEditorInstancePointers
+	{
+	public:
+		explicit FScopedEditorInstancePointers(const UIKRetargeter& InRetargeter)
+		{
+			for (const FInstancedStruct& OpStruct : InRetargeter.GetRetargetOps())
+			{
+				if (const FIKRetargetOpBase* AssetOp = OpStruct.GetPtr<FIKRetargetOpBase>())
+				{
+					SavedPointers.Add({ AssetOp, AssetOp->EditorInstance, AssetOp->GetSettingsConst()->EditorInstance });
+				}
+			}
+		}
+
+		~FScopedEditorInstancePointers()
+		{
+			for (const FSavedPointers& Saved : SavedPointers)
+			{
+				Saved.AssetOp->EditorInstance = Saved.OpInstance;
+				Saved.AssetOp->GetSettingsConst()->EditorInstance = Saved.SettingsInstance;
+			}
+		}
+
+	private:
+		struct FSavedPointers
+		{
+			const FIKRetargetOpBase* AssetOp;
+			FIKRetargetOpBase* OpInstance;
+			FIKRetargetOpSettingsBase* SettingsInstance;
+		};
+		TArray<FSavedPointers> SavedPointers;
+	};
+
+	// Returns why a batch retarget with these inputs could only produce static reference pose animations, or an empty string if
+	// something can retarget. That is the case when no op is enabled, or when none of the enabled ops can run with these meshes.
+	// Ops that retarget chains cannot run without source and target IK Rigs that match the meshes, but others (pin bone, curve remap, ...)
+	// do not need an IK Rig, so this asks the ops rather than asking for IK Rigs.
+	// The batch applies the override sets it names, and a set can override an op's bEnabled, so an op that is disabled in the asset can still run.
+	static FString GetBatchRetargetBlocker(const FIKRetargetBatchOperationInputs& InInputs)
+	{
+		const UIKRetargeter& Retargeter = *InInputs.IKRetargetAsset;
+
+		// The ops that an applied override set could change. A set brings its parents, as in the processor. The values are not looked at
+		// (an override can be bound to a curve), because refusing a batch that would have retargeted is worse than letting one through.
+		TSet<FName> OpsAnOverrideCanEnable;
+		TSet<FName> OpsWithAnOverride;
+		for (const FName& OverrideSetName : InInputs.InOverrideSetNames)
+		{
+			TSet<FName> VisitedSets;
+			FName CurrentSetName = OverrideSetName;
+			while (CurrentSetName != NAME_None && !VisitedSets.Contains(CurrentSetName))
+			{
+				VisitedSets.Add(CurrentSetName);
+				const FRetargetOverrideSet* OverrideSet = Retargeter.GetOverrideSetByName(CurrentSetName);
+				if (!OverrideSet)
+				{
+					break;
+				}
+
+				for (const FRetargetOpOverrides& OpOverrides : OverrideSet->OpOverrides)
+				{
+					if (OpOverrides.GetNumPropertyOverrides() > 0)
+					{
+						OpsWithAnOverride.Add(OpOverrides.OpName);
+					}
+					if (OpOverrides.HasPropertyOverride(GET_MEMBER_NAME_STRING_CHECKED(FIKRetargetOpSettingsBase, bEnabled)))
+					{
+						OpsAnOverrideCanEnable.Add(OpOverrides.OpName);
+					}
+				}
+				CurrentSetName = OverrideSet->ParentName;
+			}
+		}
+		const auto CanBeEnabled = [&OpsAnOverrideCanEnable](const FIKRetargetOpBase& Op)
+		{
+			return Op.IsEnabled() || OpsAnOverrideCanEnable.Contains(Op.GetName());
+		};
+		// a set can also change what an op needs to initialize, such as the IK Rig it uses, and the processor re-initializes after applying them
+		const auto CanBeReady = [&OpsWithAnOverride](const FIKRetargetOpBase& Op)
+		{
+			return Op.IsInitialized() || OpsWithAnOverride.Contains(Op.GetName());
+		};
+
+		bool bAnyOpEnabled = false;
+		for (const FInstancedStruct& OpStruct : Retargeter.GetRetargetOps())
+		{
+			const FIKRetargetOpBase* Op = OpStruct.GetPtr<FIKRetargetOpBase>();
+			if (Op && CanBeEnabled(*Op))
+			{
+				bAnyOpEnabled = true;
+				break;
+			}
+		}
+		if (!bAnyOpEnabled)
+		{
+			return TEXT("it has no enabled ops");
+		}
+
+		// the meshes the batch will use (RunRetarget falls back to the IK Rigs' meshes the same way, and aborts by itself if it still has none)
+		const UIKRigDefinition* SourceIKRig = Retargeter.GetIKRig(ERetargetSourceOrTarget::Source);
+		const UIKRigDefinition* TargetIKRig = Retargeter.GetIKRig(ERetargetSourceOrTarget::Target);
+		const USkeletalMesh* SourceMesh = InInputs.SourceMesh ? InInputs.SourceMesh.Get() : (SourceIKRig ? SourceIKRig->GetPreviewMesh() : nullptr);
+		const USkeletalMesh* TargetMesh = InInputs.TargetMesh ? InInputs.TargetMesh.Get() : (TargetIKRig ? TargetIKRig->GetPreviewMesh() : nullptr);
+		if (!SourceMesh || !TargetMesh)
+		{
+			return FString();
+		}
+
+		// initialize a processor the way the batch will, and look for an enabled op that is ready to run
+		FRetargetProfile Profile;
+		Profile.FillProfileWithAssetSettings(&Retargeter);
+		FRetargetInitParameters Params;
+		Params.SourceSkeletalMesh = SourceMesh;
+		Params.TargetSkeletalMesh = TargetMesh;
+		Params.RetargeterAsset = &Retargeter;
+		Params.CustomProfile = &Profile;
+		Params.bSuppressWarnings = true;
+		const FScopedEditorInstancePointers KeepEditorInstances(Retargeter);
+		FIKRetargetProcessor Processor;
+		Processor.Initialize(Params);
+		for (const FInstancedStruct& OpStruct : Processor.GetRetargetOps())
+		{
+			const FIKRetargetOpBase* Op = OpStruct.GetPtr<FIKRetargetOpBase>();
+			if (Op && CanBeEnabled(*Op) && CanBeReady(*Op))
+			{
+				return FString();
+			}
+		}
+
+		return TEXT("none of its enabled ops can run with these meshes (ops that retarget chains need source and target IK Rigs that match them)");
+	}
+}
 
 int32 UIKRetargetBatchOperation::GenerateAssetLists(const FIKRetargetBatchOperationContext& Context)
 {
@@ -997,19 +1136,60 @@ TArray<FAssetData> UIKRetargetBatchOperation::RunBatchRetarget(const FIKRetarget
 	Context.bRetainAdditiveFlags = Inputs.bRetainAdditiveFlags;
 	Context.OverrideSetNames = Inputs.InOverrideSetNames;
 
-	// actually run the batch operation
 	UIKRetargetBatchOperation* BatchOperation = NewObject<UIKRetargetBatchOperation>();
 	BatchOperation->AddToRoot();
+
+	// A retargeter with nothing to retarget with only ever produces static reference pose animations, so refuse it up front, before
+	// any assets are duplicated. Only sequences go through the retargeter's ops, so there is nothing to refuse when the batch holds
+	// assets that all just need their skeleton swapped, such as Animation Blueprints. The lists include the sequences the inputs reference.
+	if (Inputs.IKRetargetAsset)
+	{
+		BatchOperation->GenerateAssetLists(Context);
+		const bool bHasSequences = BatchOperation->AnimationAssetsToRetarget.ContainsByPredicate([](const UAnimationAsset* Asset)
+		{
+			return Asset && Asset->IsA<UAnimSequence>();
+		});
+		const bool bHasAssets = !BatchOperation->AnimationAssetsToRetarget.IsEmpty() || !BatchOperation->AnimBlueprintsToRetarget.IsEmpty();
+		const bool bOnlySkeletonSwaps = bHasAssets && !bHasSequences;
+		const FString Blocker = bOnlySkeletonSwaps ? FString() : UE::IKRigEditor::Private::GetBatchRetargetBlocker(Inputs);
+		if (!Blocker.IsEmpty())
+		{
+			UE_LOGF(LogTemp, Warning, "Batch retarget aborted. The IK Retargeter, %ls, cannot retarget anything because %ls.", *Inputs.IKRetargetAsset->GetName(), *Blocker);
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("RunBatchRetarget: The IK Retargeter, %s, cannot retarget anything because %s."), *Inputs.IKRetargetAsset->GetName(), *Blocker));
+			BatchOperation->RemoveFromRoot();
+			return TArray<FAssetData>();
+		}
+	}
+
+	// actually run the batch operation
 	BatchOperation->RunRetarget(Context);
 
 	// create array of FAssetData to return
+	// NOTE: only the duplicates this run created. AnimationAssetsToRetarget holds the ORIGINAL assets until they are duplicated,
+	// so a run that aborts early must not hand them back as if they were retargeted. A cancelled run has forgotten its duplicates
+	// (see RunRetarget), so it returns nothing.
 	TArray<FAssetData> Results;
-	for (const UAnimationAsset* RetargetedAsset : BatchOperation->AnimationAssetsToRetarget)
+	for (const TPair<UAnimationAsset*, UAnimationAsset*>& Pair : BatchOperation->DuplicatedAnimAssets)
 	{
-		Results.Add(FAssetData(RetargetedAsset));
+		if (Pair.Value)
+		{
+			Results.Add(FAssetData(Pair.Value));
+		}
 	}
 	
+	// Animation Blueprints are retargeted too but are not part of the results, so ask what the run created, not what it returns
+	TArray<UObject*> NewAssets;
+	BatchOperation->GetNewAssets(NewAssets);
+
 	BatchOperation->RemoveFromRoot();
+
+	// a run that created nothing has usually logged why (no assets, no retargeter, no mesh, cancelled), so a script is told too
+	// instead of getting back an empty result that looks like a run that had nothing to do
+	if (NewAssets.IsEmpty())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("RunBatchRetarget: No animations were retargeted. The Output Log may say why."));
+	}
+
 	return Results;
 }
 
@@ -1112,7 +1292,17 @@ void UIKRetargetBatchOperation::RunRetarget(FIKRetargetBatchOperationContext& Co
 	RetargetAssets(Context, Progress);
 	OverwriteExistingAssets(Context, Progress);
 	NotifyUserOfResults(Context, Progress);
-	CleanupIfCancelled(Progress);
+
+	// The cleanup deletes the duplicates, or leaves them half retargeted if the user declines, and these lists hold raw pointers to
+	// them. A cancelled run forgets them, so nothing reads dangling pointers or hands an unfinished result back as a finished one.
+	// The flag is read once and acted on here: the cleanup reads it again, and a click between the two reads would delete the
+	// duplicates and still return them.
+	if (Progress.ShouldCancel())
+	{
+		CleanupIfCancelled(Progress);
+		UE_LOGF(LogTemp, Display, "Batch retarget cancelled.");
+		Reset();
+	}
 }
 
 void UIKRetargetBatchOperation::Reset()

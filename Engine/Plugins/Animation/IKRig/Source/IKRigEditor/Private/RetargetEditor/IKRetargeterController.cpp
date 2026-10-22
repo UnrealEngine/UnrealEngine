@@ -4,6 +4,7 @@
 
 #include "ScopedTransaction.h"
 #include "Engine/SkeletalMesh.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Retargeter/IKRetargeter.h"
 #include "RigEditor/IKRigController.h"
 #include "IKRigEditor.h"
@@ -200,6 +201,7 @@ int32 UIKRetargeterController::AddRetargetOp(const FString InIKRetargetOpType) c
 	if (!OpType)
 	{
 		UE_LOGF(LogIKRigEditor, Warning, "Specified retarget op type was not found, %ls.", *InIKRetargetOpType);
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("AddRetargetOp: Specified retarget op type was not found, %s."), *InIKRetargetOpType));
 		return INDEX_NONE;
 	}
 
@@ -788,11 +790,21 @@ int32 UIKRetargeterController::AddRetargetOp(const UScriptStruct* InRetargetOpTy
 	if (!InRetargetOpType->IsChildOf(FIKRetargetOpBase::StaticStruct()))
 	{
 		UE_LOGF(LogIKRigEditor, Warning, "Could not add retarget operations. Invalid op-type specified. Must be child of FIKRetargetOpBase.");
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("AddRetargetOp: Invalid op type, %s. It must be a child of FIKRetargetOpBase."), *InRetargetOpType->GetName()));
 		return INDEX_NONE;
 	}
 	
-	// check if the op is a singleton and the stack already contains an op of that type
 	FInstancedStruct NewOpStruct = FInstancedStruct(InRetargetOpType);
+
+	// the base struct and ops marked abstract have no settings to run (GetSettings() asserts), so they can never live in the stack
+	if (InRetargetOpType == FIKRetargetOpBase::StaticStruct() || NewOpStruct.GetPtr<FIKRetargetOpBase>()->IsAbstract())
+	{
+		UE_LOGF(LogIKRigEditor, Warning, "Could not add retarget operation. %ls is abstract and cannot be added to the stack.", *InRetargetOpType->GetName());
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("AddRetargetOp: %s is abstract and cannot be added to the stack."), *InRetargetOpType->GetName()));
+		return INDEX_NONE;
+	}
+
+	// check if the op is a singleton and the stack already contains an op of that type
 	if (NewOpStruct.GetPtr<FIKRetargetOpBase>()->IsSingleton())
 	{
 		for (int32 OpIndex=0; OpIndex<Asset->RetargetOps.Num(); ++OpIndex)
@@ -1353,7 +1365,20 @@ TMap<FName, FIKRetargetPose>& UIKRetargeterController::GetRetargetPoses(const ER
 FIKRetargetPose& UIKRetargeterController::GetCurrentRetargetPose(const ERetargetSourceOrTarget SourceOrTarget) const
 {
 	FScopeLock Lock(&ControllerLock);
-	return GetRetargetPoses(SourceOrTarget)[GetCurrentRetargetPoseName(SourceOrTarget)];
+
+	TMap<FName, FIKRetargetPose>& Poses = GetRetargetPoses(SourceOrTarget);
+	if (!Poses.Contains(GetCurrentRetargetPoseName(SourceOrTarget)))
+	{
+		// the stored name no longer matches a pose (the pose was removed, or the name was written straight to the asset)
+		// so run the same cleanup as load, which falls back to the default pose, instead of asserting on the lookup
+		const FString StalePoseName = GetCurrentRetargetPoseName(SourceOrTarget).ToString();
+		UE_LOGF(LogIKRigEditor, Warning, "The current retarget pose, %ls, does not exist. Using the default pose instead.", *StalePoseName);
+		// the pose is repaired below so that the reference this returns is valid, but a script is told that its asset was in a bad state
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("GetCurrentRetargetPose: The current retarget pose, %s, does not exist. Using the default pose instead."), *StalePoseName));
+		GetAsset()->CleanRetargetPoses();
+	}
+
+	return Poses[GetCurrentRetargetPoseName(SourceOrTarget)];
 }
 
 void UIKRetargeterController::SetRotationOffsetForRetargetPoseBone(
@@ -1398,7 +1423,7 @@ void UIKRetargeterController::SetRootOffsetInRetargetPose(
 	const ERetargetSourceOrTarget SourceOrTarget) const
 {
 	FScopeLock Lock(&ControllerLock);
-	GetCurrentRetargetPose(SourceOrTarget).AddToRootTranslationDelta(TranslationOffset);
+	GetCurrentRetargetPose(SourceOrTarget).SetRootTranslationDelta(TranslationOffset);
 }
 
 FVector UIKRetargeterController::GetRootOffsetInRetargetPose(
@@ -1410,6 +1435,14 @@ FVector UIKRetargeterController::GetRootOffsetInRetargetPose(
 
 void UIKRetargeterController::AutoAlignAllBones(ERetargetSourceOrTarget SourceOrTarget, const ERetargetAutoAlignMethod Method) const
 {
+	// the pose is reset before aligning, so make sure the retargeter can align at all first (otherwise the reset is all that would happen)
+	if (!AutoPoseGenerator.Get()->CanAlignBones())
+	{
+		UE_LOGF(LogIKRigEditor, Warning, "Cannot auto align bones. The IK Retargeter could not be initialized with its source and target meshes. The retarget pose was left unchanged.");
+		UKismetSystemLibrary::RaiseScriptError(TEXT("AutoAlignAllBones: The IK Retargeter could not be initialized with its source and target meshes. The retarget pose was left unchanged."));
+		return;
+	}
+
 	// undo transaction
 	constexpr bool bShouldTransact = true;
 	FScopedTransaction Transaction(LOCTEXT("AutoAlignAllBones", "Auto Align All Bones"), bShouldTransact);

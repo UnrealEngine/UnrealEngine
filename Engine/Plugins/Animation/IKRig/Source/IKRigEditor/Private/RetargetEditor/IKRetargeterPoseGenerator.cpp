@@ -4,11 +4,13 @@
 
 #include "AnimationRuntime.h"
 #include "Engine/SkeletalMesh.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "ScopedTransaction.h"
 #include "MeshDescription.h"
 #include "ReferenceSkeleton.h"
 #include "SkeletalMeshAttributes.h"
 #include "Algo/LevenshteinDistance.h"
+#include "IKRigEditor.h"
 #include "RetargetEditor/IKRetargetEditorController.h"
 #include "Retargeter/IKRetargeter.h"
 #include "Async/ParallelFor.h"
@@ -330,6 +332,13 @@ void FRetargetAutoPoseGenerator::SnapToGround(const FName BoneToPutOnGround, con
 	{
 		// use the user specified bone
 		BoneToSnapIndex = Skeleton.FindBoneIndexByName(BoneToPutOnGround);
+		if (BoneToSnapIndex == INDEX_NONE)
+		{
+			// the name can come from a script, so the skeleton may not have it
+			UE_LOGF(LogIKRigEditor, Warning, "Cannot snap bone to ground. Bone does not exist: %ls.", *BoneToPutOnGround.ToString());
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("SnapBoneToGround: Bone does not exist: %s."), *BoneToPutOnGround.ToString()));
+			return;
+		}
 		HeightOfBoneInRetargetPose = static_cast<float>(Skeleton.RetargetPoses.GetGlobalRetargetPose()[BoneToSnapIndex].GetLocation().Z);
 	}
 
@@ -345,8 +354,9 @@ void FRetargetAutoPoseGenerator::SnapToGround(const FName BoneToPutOnGround, con
 	const double HeightInRefPose = RefPoseOfBone.GetLocation().Z;
 
 	// snap it back to original height off the ground
+	// NOTE: the delta is relative to the current retarget pose, so it is added to the root offset instead of replacing it. The controller's get and set do the write because they hold its lock, which GetCurrentRetargetPose drops before it returns the pose
 	const double DeltaHeight = HeightInRefPose - HeightOfBoneInRetargetPose;
-	Controller->SetRootOffsetInRetargetPose(FVector(0,0,DeltaHeight), SourceOrTarget);
+	Controller->SetRootOffsetInRetargetPose(Controller->GetRootOffsetInRetargetPose(SourceOrTarget) + FVector(0, 0, DeltaHeight), SourceOrTarget);
 }
 
 bool FRetargetAutoPoseGenerator::GetSpineChain(const ERetargetSourceOrTarget SourceOrTarget, FName& OutChainName) const
@@ -627,6 +637,11 @@ bool FRetargetAutoPoseGenerator::IsARetargetLeaf(
 		}
 	}
 	return true;
+}
+
+bool FRetargetAutoPoseGenerator::CanAlignBones() const
+{
+	return CheckReadyToAlignBones();
 }
 
 bool FRetargetAutoPoseGenerator::CheckReadyToAlignBones() const

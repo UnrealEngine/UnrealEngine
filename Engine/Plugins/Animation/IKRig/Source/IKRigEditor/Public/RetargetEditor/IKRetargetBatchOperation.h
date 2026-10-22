@@ -187,8 +187,11 @@ public:
 	/* Convenience function to run a batch animation retarget from Blueprint / Python. This function will duplicate a list of
 	 * AssetsToRetarget and use the supplied IK Retargeter to retarget the animation from the source to the target using the
 	 * settings in the provided IK Retargeter asset.
+	 * Raises a script error, before it duplicates anything, if none of the retargeter's ops can run (no op is enabled, or the enabled ones need
+	 * IK Rigs that are missing or do not match the meshes), unless the batch only holds assets that need no retargeter, such as Animation Blueprints.
+	 * Raises one too if the run creates nothing, including when the user cancels it.
 	 * @param Inputs a struct with all the inputs required to run a batch process
-	 * @return a list of new animation files created
+	 * @return a list of new animation files created. Animation Blueprints are retargeted too, but are not part of the list.
 	 */
 	UFUNCTION(BlueprintCallable, Category=IKBatchRetarget)
 	static UE_API TArray<FAssetData> RunBatchRetarget(const FIKRetargetBatchOperationInputs& Inputs);

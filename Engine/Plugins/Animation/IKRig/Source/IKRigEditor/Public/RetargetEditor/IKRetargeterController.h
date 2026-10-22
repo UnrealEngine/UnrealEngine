@@ -103,7 +103,8 @@ public:
 	// RETARGET OPS PUBLIC/SCRIPTING API
 	//
 
-	/** Add a new retarget op of the given type to the bottom of the stack. Returns the stack index.
+	/** Add a new retarget op of the given type to the bottom of the stack. Returns the stack index, or -1 if the op was not added.
+	 * A type that is not found, is not a retarget op, or is abstract also raises a script error.
 	 * @param InIKRetargetOpType: the full package path of the UStruct type, ie /Script/IKRig.IKRetargetPinBoneOp */
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Retarget")
 	UE_API int32 AddRetargetOp(const FString InIKRetargetOpType) const;
@@ -394,6 +395,7 @@ public:
 	UE_API TMap<FName, FIKRetargetPose>& GetRetargetPoses(const ERetargetSourceOrTarget SourceOrTarget) const;
 
 	/** Get the current retarget pose.
+	 * Raises a script error if the asset's current pose name no longer matches a pose. The asset is repaired to use the default pose first.
 	 * @param SourceOrTarget Specifies whether to retrieve the pose from the source or target skeleton
 	 * @return A reference to the current retarget pose data */
 	UFUNCTION(BlueprintCallable, Category="IK Retarget", meta =(BlueprintThreadSafe))
@@ -433,6 +435,7 @@ public:
 	UE_API FVector GetRootOffsetInRetargetPose(const ERetargetSourceOrTarget SourceOrTarget) const;
 
 	/** Automatically align all bones in mapped chains and store in the current retarget pose.
+	 * Raises a script error, and leaves the current retarget pose unchanged, if the retargeter cannot be initialized with its source and target meshes.
 	 * @param SourceOrTarget Specifies whether to align bones in the source or target skeleton
 	 * @param Method The method to use for automatic alignment (defaults to ChainToChain) */
 	UFUNCTION(BlueprintCallable, Category="IK Retarget")
@@ -446,6 +449,7 @@ public:
 	UE_API void AutoAlignBones(const TArray<FName>& BonesToAlign, const ERetargetAutoAlignMethod Method, ERetargetSourceOrTarget SourceOrTarget) const;
 
 	/** Moves the entire skeleton vertically until the specified bone is the same height off the ground as in the reference pose.
+	 * Raises a script error, and leaves the current retarget pose unchanged, if the skeleton has no bone with that name.
 	 * @param ReferenceBone The name of the bone to use as a reference for ground snapping
 	 * @param SourceOrTarget Specifies whether the skeleton belongs to the source or target */
 	UFUNCTION(BlueprintCallable, Category="IK Retarget")
