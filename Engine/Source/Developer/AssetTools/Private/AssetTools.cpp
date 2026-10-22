@@ -5119,7 +5119,7 @@ bool UAssetToolsImpl::CanExportAssets(const TArray<FAssetData>& AssetsToExport) 
 
 UAssetToolsImpl& UAssetToolsImpl::Get()
 {
-	FAssetToolsModule& Module = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools");
+	FAssetToolsModule& Module = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools");
 	return static_cast<UAssetToolsImpl&>(Module.Get());
 }
 

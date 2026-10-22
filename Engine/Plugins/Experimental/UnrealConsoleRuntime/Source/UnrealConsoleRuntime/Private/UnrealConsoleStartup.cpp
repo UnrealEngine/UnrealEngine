@@ -83,17 +83,19 @@ struct FTimingEntry { int32 Line; const TCHAR* Desc; double TimeMs; };
 	UE_LOGF(LogUnrealConsole, Display, ":::::: [%ls] +%.1fms", TEXT(Desc), (FPlatformTime::Seconds() - Start) * 1000.0); \
 	GLog->Flush(); }
 
-// Lazy singletons whose first touch must not land on a worker thread. EVERY ENTRY HERE IS A DEFECT
-// TO REMOVE, not a feature to extend.
+// Systems brought up eagerly because nothing yet brings them up on demand. EVERY ENTRY HERE IS A
+// DEFECT TO REMOVE, not a feature to extend.
 //
-// Each exists only because this host never runs UEngine::Init, which is where the normal engine
-// happens to touch them first, on the game thread. Nothing here is required by the host's own design,
-// and this cuts directly against where UnrealConsole is going - initialise lazily, on demand. Treat
-// growth of this function as a signal to go fix the singleton instead of adding a line to it.
+// Two kinds live here. Lazy singletons whose first touch must not land on a worker thread, which the
+// normal engine happens to touch first on the game thread during UEngine::Init or FEngineLoop::PreInit;
+// and optional globals that FEngineLoop creates unconditionally and their users merely null-check. This
+// cuts directly against where UnrealConsole is going - initialise lazily, on demand - so treat growth
+// of this function as a signal to go fix the system instead of adding a line to it.
 //
-// An entry can be deleted once either: the singleton becomes safe to construct concurrently, or its
-// call site stops using a game-thread-only accessor - IStreamingManager::Get_Concurrent already
-// exists for precisely that and simply returns null rather than constructing.
+// An entry can be deleted once either: the singleton becomes safe to construct concurrently, its call
+// site stops using a game-thread-only accessor (IStreamingManager::Get_Concurrent already exists for
+// precisely that and simply returns null rather than constructing), or the first code that needs the
+// global creates it.
 //
 // Takes the caller's timing state because LOG_TIME expands to StartupTimings and Start by name, so
 // those parameter names are load-bearing. Each singleton keeps its own phase so the boot budget can
@@ -112,6 +114,37 @@ static void PrewarmGameThreadOnlySingletons(TArray<FTimingEntry>& StartupTimings
 	// never sees it only because UEngine::Init logs the texture-streaming state first.
 	IStreamingManager::Get();
 	LOG_TIME("streaming manager");
+
+	// Async build/import code reaches the DDC from worker threads, and first-time lazy creation asserts on
+	// the game thread:
+	//  - modern ICache via UE::DerivedData::GetCache() (DerivedDataCacheModule.cpp), and
+	//  - legacy FDerivedDataCacheInterface via GetDerivedDataCacheRef() (CoreMisc.cpp) - hit by
+	//    UStaticMesh::CacheDerivedData / card-representation builds.
+	UE::DerivedData::GetCache();
+	GetDerivedDataCacheRef();
+	LOG_TIME("derived data cache");
+
+	// Uses the factory the Virtualization module registered when it loaded. Mirrors FEngineLoop's editor init
+	// so backend/config errors surface at a defined point rather than lazily force-initializing mid
+	// package-load. Backend connections (DDC + P4 SourceControlCache) stay lazy per
+	// [Core.VirtualizationModule]:LazyInitConnections, so this does not require -p4 by itself.
+	UE::Virtualization::Initialize(UE::Virtualization::EInitializationFlags::None);
+	LOG_TIME("virtualization");
+
+	// Needed for UStaticMesh::Build / UProceduralMeshComponent card generation. Most users null-check it, but
+	// saving a static mesh's card representation data does not, so it has to exist before the first save.
+	GCardRepresentationAsyncQueue = new FCardRepresentationAsyncQueue();
+	LOG_TIME("card repr");
+
+	// FEngineLoop::PreInit initializes this in the block that allocates GShaderCompilingManager, which
+	// this boot skips. Without it the first shader path fixup inside InitializeShaderTypes fails
+	// checkf(bInitialized) in FShaderHashCache::GetPlatformIncludeDirectory, so any later render
+	// bring-up in this process would assert.
+	if (AllowShaderCompiling())
+	{
+		InitializeShaderHashCache();
+	}
+	LOG_TIME("shader hash cache");
 }
 
 // Start the runtime modules of the plugins Plugin depends on, recursively, as boot would have before Plugin's own
@@ -346,7 +379,7 @@ static const UField* ResolveMissingPythonName(const FString& PythonName)
 // already initialized here would trip its Initialize. Loading it costs ~190ms (mostly RegisterClasses), so it is
 // deferred to the first world or actor PreSave, CDOs included, instead of every boot.
 // OnObjectPreSave rather than UPackage::PreSavePackageWithContextEvent: only UEditorEngine::SavePackage
-// broadcasts the latter, and without -minimalengine this host saves through UPackage::SavePackage directly.
+// broadcasts the latter, and with -nominimalengine this host saves through UPackage::SavePackage directly.
 void FUnrealConsole::LoadWorldPartitionEditorOnFirstLevelSave(UObject* InObject, FObjectPreSaveContext InSaveContext)
 {
 	if (!InObject->IsA<UWorld>() && !InObject->IsA<AActor>())
@@ -563,8 +596,8 @@ void FUnrealConsole::Startup(const FString& InCmdLine, UE::UnrealConsole::EUnrea
 
 	// FEngineLoop::PreInit fills the scalability CVar cache, and this boot skips it. Saving a loaded level
 	// registers its components (ULevel::PreSaveFromRoot), and primitive registration reads the cache through
-	// GetCachedScalabilityCVars(), which asserts bInitialized. With -minimalengine, UEngine::PreExit unregisters
-	// the sink; without an engine it stays registered, which is harmless since it is a static function.
+	// GetCachedScalabilityCVars(), which asserts bInitialized. UEngine::PreExit unregisters the sink; with
+	// -nominimalengine it stays registered, which is harmless since it is a static function.
 	extern ENGINE_API void InitializeRenderingCVarsCaching();
 	InitializeRenderingCVarsCaching();
 	LOG_TIME("rendering cvars cache");
@@ -652,8 +685,8 @@ void FUnrealConsole::Startup(const FString& InCmdLine, UE::UnrealConsole::EUnrea
 	{
 		FModuleManager::Get().LoadModule(TEXT("HTTPServer"));
 		// ToolsetRegistry only (Engine-free core). ToolsetRegistryEngine - the GEngine-backed
-		// WorldContextObject resolver - is skipped because no engine exists at this point: the opt-in
-		// -minimalengine path creates one further down, after this block. So WorldContextObject params
+		// WorldContextObject resolver - is skipped because no engine exists at this point: the minimal
+		// engine is created further down, after this block. So WorldContextObject params
 		// on dispatched tools stay unset. That ordering, not an absence of GEngine, is what makes this
 		// skip correct now - creating the engine before this block would let the resolver work.
 		FModuleManager::Get().LoadModule(TEXT("ToolsetRegistry"));
@@ -750,23 +783,6 @@ void FUnrealConsole::Startup(const FString& InCmdLine, UE::UnrealConsole::EUnrea
 	ProcessNewlyLoadedUObjects();
 	LOG_TIME("process loaded classes");
 
-	// Create BOTH derived-data caches up front on the game thread. Async build/import code reaches the
-	// DDC from worker threads, and first-time lazy creation asserts on the game thread:
-	//  - modern ICache via UE::DerivedData::GetCache() (DerivedDataCacheModule.cpp:277), and
-	//  - legacy FDerivedDataCacheInterface via GetDerivedDataCacheRef() (CoreMisc.cpp) — hit by
-	//    UStaticMesh::CacheDerivedData / card-representation builds.
-	// Forcing both here makes the globals non-null so worker-thread accessors take the fast path.
-	UE::DerivedData::GetCache();
-	GetDerivedDataCacheRef();
-	LOG_TIME("derived data cache");
-
-	// Mount the virtualization manager explicitly (the factory registered when the Virtualization module
-	// loaded above). Mirrors FEngineLoop's editor init so backend/config errors surface at a defined point
-	// rather than lazily force-initializing mid package-load. Backend connections (DDC + P4 SourceControlCache)
-	// stay lazy per [Core.VirtualizationModule]:LazyInitConnections, so this does not require -p4 by itself.
-	UE::Virtualization::Initialize(UE::Virtualization::EInitializationFlags::None);
-	LOG_TIME("virtualization");
-
 	GIsEditor = true;
 	GIsImportingT3D = true;
 	LOG_TIME("editor flags");
@@ -779,34 +795,20 @@ void FUnrealConsole::Startup(const FString& InCmdLine, UE::UnrealConsole::EUnrea
 		WorldPartitionEditorPreSaveHandle.Reset();
 	});
 
-	// Matches the original UnrealConsole startup; needed for UStaticMesh::Build / UProceduralMeshComponent.
-	// (Earlier ruled out as the OnPostEngineInit broadcast crash, so restored.)
-	GCardRepresentationAsyncQueue = new FCardRepresentationAsyncQueue();
-	LOG_TIME("card repr");
-
-	// FEngineLoop::PreInit initializes this in the block that allocates GShaderCompilingManager, which
-	// this boot skips. Without it the first shader path fixup inside InitializeShaderTypes fails
-	// checkf(bInitialized) in FShaderHashCache::GetPlatformIncludeDirectory, so any later render
-	// bring-up in this process would assert.
-	if (AllowShaderCompiling())
-	{
-		InitializeShaderHashCache();
-	}
-	LOG_TIME("shader hash cache");
-
-	// Opt-in engine object, for the code that dereferences GEngine unconditionally. It goes here
-	// because both paths that build an engine - FEngineLoop::Init and HandleCommandletExecution -
-	// construct and initialize it before broadcasting OnPostEngineInit, and this host has been
-	// firing that broadcast with GEngine null. The loop has static storage duration because UEngine
-	// keeps a raw pointer to it for as long as the engine lives.
-	if (FParse::Param(FCommandLine::Get(), TEXT("minimalengine")))
+	// Engine object, for the code that dereferences GEngine/GEditor unconditionally, and the place to hang
+	// on-demand initialization off the engine's own entry points. It goes here because both paths that build
+	// an engine - FEngineLoop::Init and HandleCommandletExecution - construct and initialize it before
+	// broadcasting OnPostEngineInit. -nominimalengine leaves GEngine null, for comparing against the old boot.
+	// The loop has static storage duration because UEngine keeps a raw pointer to it for as long as the
+	// engine lives.
+	if (!FParse::Param(FCommandLine::Get(), TEXT("nominimalengine")))
 	{
 		static FUCNullEngineLoop NullEngineLoop;
 
 		// EditorFramework owns UPlacementSubsystem, which is what turns an asset into an actor -
 		// spawning a class does not need it, but placing an asset resolves its factory through that
 		// subsystem and quietly produces nothing when it is missing. Loading it here rather than with
-		// the other modules keeps it off the default boot, and still lands inside both ordering
+		// the other modules keeps it off -nominimalengine boots, and still lands inside both ordering
 		// constraints: before the editor subsystem collection is built below, so the collection picks
 		// the subsystem up, and before the OnPostEngineInit broadcast the subsystem hooks to register
 		// its factories.
