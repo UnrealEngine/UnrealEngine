@@ -182,14 +182,12 @@ TArray<TArray<FGuid>> FSlateEraseTool::HitTestSegments(const FSlateToolContext& 
 
 			for (int32 PieceIndex = 0; PieceIndex < PieceCount; ++PieceIndex)
 			{
-				FBox2f PieceBox(ForceInit);
-				PieceBox += FMath::Lerp(SegmentStart, SegmentEnd, static_cast<float>(PieceIndex) / PieceCount);
-				PieceBox += FMath::Lerp(SegmentStart, SegmentEnd, static_cast<float>(PieceIndex + 1) / PieceCount);
-				PieceBox = PieceBox.ExpandBy(Radius);
-
 				FBox2f LocalBox(ForceInit);
-				LocalBox += ViewTransform.TransformPoint(PieceBox.Min);
-				LocalBox += ViewTransform.TransformPoint(PieceBox.Max);
+				LocalBox += ViewTransform.TransformPoint(FMath::Lerp(SegmentStart, SegmentEnd, static_cast<float>(PieceIndex) / PieceCount));
+				LocalBox += ViewTransform.TransformPoint(FMath::Lerp(SegmentStart, SegmentEnd, static_cast<float>(PieceIndex + 1) / PieceCount));
+
+				// The eraser stays round when the view box is stretched, so its radius is added after the transform
+				LocalBox = LocalBox.ExpandBy(ViewTransform.TransformScalar(Radius));
 
 				// Only shown geometry counts, so that erasing over what is already erased adds nothing
 				Canvas.ForEachPrimitiveOverlapping(LocalBox,
