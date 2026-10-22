@@ -86,7 +86,9 @@ FArchive& FArchiveUObject::SerializeObjectPtr(FArchive& Ar, FObjectPtr& Value)
 		Object = Value.Get();
 	}
 	Ar << Object;
-	if ((Ar.IsLoading() || Ar.IsModifyingWeakAndStrongReferences()) && (Object != DummyValue))
+	// Reference-modifying archives that are not loading store only a changed value, so collectors run during a save don't write
+	// to objects other threads may be reading.
+	if ((Ar.IsLoading() || (Ar.IsModifyingWeakAndStrongReferences() && Value.Get() != Object)) && (Object != DummyValue))
 	{
 		Value = Object;
 	}
