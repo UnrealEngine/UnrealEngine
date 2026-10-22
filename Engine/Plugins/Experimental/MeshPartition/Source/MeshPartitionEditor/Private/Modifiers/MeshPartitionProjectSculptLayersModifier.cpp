@@ -548,10 +548,54 @@ void UProjectMeshLayersModifier::ComputeMaxLayerOffsets()
 	});
 }
 
+void UProjectMeshLayersModifier::ComputeSculptedBounds()
+{
+	SculptedBounds = Geometry::FAxisAlignedBox3d::Empty();
+
+	if (!MeshObject)
+	{
+		return;
+	}
+
+	MeshObject->ProcessMesh([this](const Geometry::FDynamicMesh3& Mesh)
+	{
+		const Geometry::FDynamicMeshAttributeSet* Attributes = Mesh.Attributes();
+		if (!Attributes)
+		{
+			return;
+		}
+
+		const Geometry::FDynamicMeshSculptLayers* SculptLayers = Attributes->GetSculptLayers();
+		const int32 NumLayers = Attributes->NumSculptLayers();
+		for (int32 VID : Mesh.VertexIndicesItr())
+		{
+			bool bHasData = false;
+			for (int32 LayerIdx = 1; LayerIdx < NumLayers && !bHasData; ++LayerIdx)
+			{
+				FVector3d Offset;
+				SculptLayers->GetLayer(LayerIdx)->GetValue(VID, Offset);
+				bHasData = !Offset.IsNearlyZero();
+			}
+			for (int32 WeightLayerIdx = 0; WeightLayerIdx < Attributes->NumWeightLayers() && !bHasData; ++WeightLayerIdx)
+			{
+				float Weight = 0.0f;
+				Attributes->GetWeightLayer(WeightLayerIdx)->GetValue(VID, &Weight);
+				bHasData = Weight != 0.0f;
+			}
+			if (bHasData)
+			{
+				// Vertex positions are the base layer positions
+				SculptedBounds.Contain(Mesh.GetVertex(VID));
+			}
+		}
+	});
+}
+
 void UProjectMeshLayersModifier::ApplyMeshUpdate()
 {
 	BuildCachedData();
 	ComputeMaxLayerOffsets();
+	ComputeSculptedBounds();
 	OnChanged(ComputeBounds(), EChangeType::StateChange);
 	OnMeshLayersPanelRequestRebuild.Broadcast();
 }
@@ -1051,7 +1095,10 @@ TArray<Geometry::FOrientedBox3d> UProjectMeshLayersModifier::GetBoundsForEdit() 
 {
 	FTransform ProjectionTransform = GetProjectionTransform();
 	Geometry::FAxisAlignedBox3d ProjectionSpaceBounds = GetProjectionEditBounds();
-	Geometry::FOrientedBox3d GlobalBounds(Geometry::FFrame3d(ProjectionTransform), ProjectionSpaceBounds.Extents() * ProjectionTransform.GetScale3D());
+	ContainSculptedBounds(ProjectionSpaceBounds);
+	Geometry::FFrame3d BoundsFrame(ProjectionTransform);
+	BoundsFrame.Origin = ProjectionTransform.TransformPosition(ProjectionSpaceBounds.Center());
+	Geometry::FOrientedBox3d GlobalBounds(BoundsFrame, ProjectionSpaceBounds.Extents() * ProjectionTransform.GetScale3D());
 	return { GlobalBounds };
 }
 
@@ -1633,12 +1680,14 @@ void UProjectMeshLayersModifier::InitializeModifier()
 
 	BuildCachedData();
 	ComputeMaxLayerOffsets();
+	ComputeSculptedBounds();
 }
 
 
 void UProjectMeshLayersModifier::DrawVisualization(const FSceneView* View, FPrimitiveDrawInterface* PDI) const
 {
 	const FColor EditBoundsColor = FColor::Green;
+	const FColor SculptedEditBoundsColor = FColor::Turquoise;
 	const FColor ProjectMeshBoundsColor = FColor::Yellow;
 	constexpr float RectangleThickness = 3;
 	constexpr float BoundsThickness = 1;
@@ -1649,6 +1698,15 @@ void UProjectMeshLayersModifier::DrawVisualization(const FSceneView* View, FPrim
 	{
 		FTransform ProjectionTransform = GetProjectionTransform();
 		Geometry::FAxisAlignedBox3d ProjectionSpaceBounds = GetProjectionEditBounds();
+
+		// Show the larger region that edits actually cover when sculpted vertices extend past the edit extents
+		Geometry::FAxisAlignedBox3d SculptedEditBounds = ProjectionSpaceBounds;
+		ContainSculptedBounds(SculptedEditBounds);
+		if (SculptedEditBounds != ProjectionSpaceBounds)
+		{
+			DrawWireBox(PDI, ProjectionTransform.ToMatrixWithScale(), FBox(SculptedEditBounds),
+				SculptedEditBoundsColor, SDPG_World, BoundsThickness, DepthBias, bScreenSpace);
+		}
 
 		DrawWireBox(PDI, ProjectionTransform.ToMatrixWithScale(), FBox(ProjectionSpaceBounds),
 			EditBoundsColor, SDPG_World, BoundsThickness, DepthBias, bScreenSpace);
@@ -1711,6 +1769,23 @@ Geometry::FAxisAlignedBox3d UProjectMeshLayersModifier::GetProjectionEditBounds(
 			FVector3d(-AbsEditExtents.X, -AbsEditExtents.Y, -VerticalExtentDown),
 			FVector3d(AbsEditExtents.X, AbsEditExtents.Y, VerticalExtentUp)
 		);
+	}
+}
+
+void UProjectMeshLayersModifier::ContainSculptedBounds(Geometry::FAxisAlignedBox3d& InOutProjectionBounds) const
+{
+	if (SculptedBounds.IsEmpty())
+	{
+		return;
+	}
+
+	if (ProjectMethod == ESculptLayerProjectMethod::ClosestPoints)
+	{
+		InOutProjectionBounds.Contain(SculptedBounds);
+	}
+	else // ProjectMethod == ESculptLayerProjectMethod::FixedDirection
+	{
+		InOutProjectionBounds.Contain(GetProjectionBounds(SculptedBounds, GetProjectionTransform()));
 	}
 }
 
