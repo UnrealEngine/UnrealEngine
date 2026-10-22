@@ -6912,7 +6912,9 @@ void URigHierarchy::SetElementConnectorSettings(FRigConnectorElement* InConnecto
 		if (!PageTitle.IsEmpty())
 		{
 			const FString SettingsName = TEXT("connector_settings");
-			TArray<FString> Commands = ConnectorSettingsToPythonCommands(InConnectorElement->Settings, SettingsName);
+			TArray<FString> Commands = ConnectorSettingsToPythonCommands(
+				ConnectorElement->Settings,
+				SettingsName);
 
 			for (const FString& Command : Commands)
 			{
@@ -11869,126 +11871,65 @@ void URigHierarchy::IntegrateParentConstraintQuat(
 #if WITH_EDITOR
 TArray<FString> URigHierarchy::ControlSettingsToPythonCommands(const FRigControlSettings& Settings, const FString& NameSettings)
 {
-	TArray<FString> Commands;
-	Commands.Add(FString::Printf(TEXT("%s = %s()"),
-			*NameSettings,
-			*RigVMPythonUtils::StructToPythonName(FRigControlSettings::StaticStruct())));
+	FRigControlSettings WrittenSettings = Settings;
 
-	ERigControlType ControlType = Settings.ControlType;
-	switch(ControlType)
+	// Write a Transform or TransformNoScale control as EulerTransform
+	const bool bIsWrittenAsEulerTransform = Settings.ControlType == ERigControlType::Transform ||
+		Settings.ControlType == ERigControlType::TransformNoScale;
+	if (bIsWrittenAsEulerTransform)
 	{
-		case ERigControlType::Transform:
-		case ERigControlType::TransformNoScale:
-		{
-			ControlType = ERigControlType::EulerTransform;
-			break;
-		}
-		default:
-		{
-			break;
-		}
+		WrittenSettings.ControlType = ERigControlType::EulerTransform;
 	}
 
-	const FString AnimationTypeStr = RigVMPythonUtils::EnumValueToPythonString<ERigControlAnimationType>((int64)Settings.AnimationType);
-	const FString ControlTypeStr = RigVMPythonUtils::EnumValueToPythonString<ERigControlType>((int64)ControlType);
-
-	static const TCHAR* TrueText = TEXT("True");
-	static const TCHAR* FalseText = TEXT("False");
-
-	TArray<FString> LimitEnabledParts;
-	for(const FRigControlLimitEnabled& LimitEnabled : Settings.LimitEnabled)
+	// Reset an invalid limit to its default, so the line leaves it out
+	if (!Settings.MinimumValue.IsValid())
 	{
-		LimitEnabledParts.Add(FString::Printf(TEXT("%s(%s, %s)"),
-							   *RigVMPythonUtils::StructToPythonName(FRigControlLimitEnabled::StaticStruct()),
-						   LimitEnabled.bMinimum ? TrueText : FalseText,
-						   LimitEnabled.bMaximum ? TrueText : FalseText));
+		WrittenSettings.MinimumValue = FRigControlValue();
 	}
-	
-	const FString LimitEnabledStr = FString::Join(LimitEnabledParts, TEXT(", "));
-	
-	Commands.Add(FString::Printf(TEXT("%s.animation_type = %s"),
-									*NameSettings,
-									*AnimationTypeStr));
-	Commands.Add(FString::Printf(TEXT("%s.control_type = %s"),
-									*NameSettings,
-									*ControlTypeStr));
-	Commands.Add(FString::Printf(TEXT("%s.display_name = '%s'"),
-		*NameSettings,
-		*Settings.DisplayName.ToString()));
-	Commands.Add(FString::Printf(TEXT("%s.draw_limits = %s"),
-		*NameSettings,
-		Settings.bDrawLimits ? TrueText : FalseText));
-	Commands.Add(FString::Printf(TEXT("%s.shape_color = %s"),
-		*NameSettings,
-		*RigVMPythonUtils::LinearColorToPythonString(Settings.ShapeColor)));
-	Commands.Add(FString::Printf(TEXT("%s.shape_name = %s"),
-		*NameSettings,
-		*RigVMPythonUtils::StringToPythonString(Settings.ShapeName.ToString())));
-	Commands.Add(FString::Printf(TEXT("%s.shape_visible = %s"),
-		*NameSettings,
-		Settings.bShapeVisible ? TrueText : FalseText));
-	Commands.Add(FString::Printf(TEXT("%s.is_transient_control = %s"),
-		*NameSettings,
-		Settings.bIsTransientControl ? TrueText : FalseText));
-	Commands.Add(FString::Printf(TEXT("%s.limit_enabled = [%s]"),
-		*NameSettings,
-		*LimitEnabledStr));
-	Commands.Add(FString::Printf(TEXT("%s.minimum_value = %s"),
-		*NameSettings,
-		*Settings.MinimumValue.ToPythonString(Settings.ControlType)));
-	Commands.Add(FString::Printf(TEXT("%s.maximum_value = %s"),
-		*NameSettings,
-		*Settings.MaximumValue.ToPythonString(Settings.ControlType)));
-	Commands.Add(FString::Printf(TEXT("%s.primary_axis = %s"),
-		*NameSettings,
-		*RigVMPythonUtils::EnumValueToPythonString<ERigControlAxis>((int64)Settings.PrimaryAxis)));
 
-	return Commands;
+	if (!Settings.MaximumValue.IsValid())
+	{
+		WrittenSettings.MaximumValue = FRigControlValue();
+	}
+
+	const ERigControlType SourceControlType = Settings.ControlType;
+	const auto WriteControlValue = [SourceControlType](
+		const UScriptStruct* InStruct,
+		const void* InValue)
+	{
+		if (InStruct != FRigControlValue::StaticStruct())
+		{
+			return TOptional<FString>();
+		}
+
+		const FRigControlValue* ControlValue = static_cast<const FRigControlValue*>(InValue);
+		return TOptional<FString>(ControlValue->ToPythonString(SourceControlType));
+	};
+
+	const FString SettingsString = RigVMPythonUtils::StructValueToPythonString(
+		FRigControlSettings::StaticStruct(),
+		&WrittenSettings,
+		WriteControlValue);
+
+	return {FString::Printf(TEXT("%s = %s"), *NameSettings, *SettingsString)};
 }
 
 TArray<FString> URigHierarchy::ControlDataToPythonCommands(const FControlSettingsData& InData, const FString& InNameData)
 {
-	static const TCHAR* TrueText  = TEXT("True");
-	static const TCHAR* FalseText = TEXT("False");
+	const FString DataString = RigVMPythonUtils::StructValueToPythonString(
+		FControlSettingsData::StaticStruct(),
+		&InData);
 
-	TArray<FString> Commands;
-	Commands.Add(FString::Printf(TEXT("%s = %s()"),
-		*InNameData,
-		*RigVMPythonUtils::StructToPythonName(FControlSettingsData::StaticStruct())));
-
-	Commands.Add(FString::Printf(TEXT("%s.shape_settings.shape_name = %s"),
-		*InNameData, *RigVMPythonUtils::StringToPythonString(InData.ShapeSettings.ShapeName.ToString())));
-	Commands.Add(FString::Printf(TEXT("%s.shape_settings.shape_color = %s"),
-		*InNameData, *RigVMPythonUtils::LinearColorToPythonString(InData.ShapeSettings.ShapeColor)));
-	Commands.Add(FString::Printf(TEXT("%s.shape_settings.shape_visible = %s"),
-		*InNameData, InData.ShapeSettings.bShapeVisible ? TrueText : FalseText));
-	Commands.Add(FString::Printf(TEXT("%s.shape_settings.shape_visibility = %s"),
-		*InNameData,
-		*RigVMPythonUtils::EnumValueToPythonString<ERigControlVisibility>(
-			(int64)InData.ShapeSettings.ShapeVisibility)));
-
-	TArray<FString> DrivenParts;
-	for (const FRigElementKey& DrivenKey : InData.DrivenControls)
-	{
-		DrivenParts.Add(DrivenKey.ToPythonString());
-	}
-	Commands.Add(FString::Printf(TEXT("%s.driven_controls = [%s]"),
-		*InNameData, *FString::Join(DrivenParts, TEXT(", "))));
-
-	return Commands;
+	return {FString::Printf(TEXT("%s = %s"), *InNameData, *DataString)};
 }
 
 TArray<FString> URigHierarchy::ConnectorSettingsToPythonCommands(const FRigConnectorSettings& Settings, const FString& NameSettings)
 {
-	TArray<FString> Commands;
-	Commands.Add(FString::Printf(TEXT("%s = %s()"),
-			*NameSettings,
-			*RigVMPythonUtils::StructToPythonName(FRigConnectorSettings::StaticStruct())));
+	const FString SettingsString = RigVMPythonUtils::StructValueToPythonString(
+		FRigConnectorSettings::StaticStruct(),
+		&Settings);
 
-	// no content values just yet - we are skipping the ResolvedItem here since
-	// we don't assume it is going to be resolved initially.
-
-	return Commands;
+	return {FString::Printf(TEXT("%s = %s"), *NameSettings, *SettingsString)};
 }
 
 namespace UE::ControlRig::Private

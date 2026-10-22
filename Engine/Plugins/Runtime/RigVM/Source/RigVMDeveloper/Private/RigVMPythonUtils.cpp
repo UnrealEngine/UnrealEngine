@@ -208,54 +208,6 @@ FString RigVMPythonUtils::LinearColorToPythonString(const FLinearColor& Color)
 #endif
 }
 
-FString RigVMPythonUtils::StructToPythonName(const UScriptStruct* InStruct)
-{
-#if WITH_PYTHON
-	return TEXT("unreal.") + PyGenUtilAccessor::GetStructPythonName(InStruct);
-#else
-	return FString();
-#endif
-}
-
-FString RigVMPythonUtils::ClassToPythonName(const UClass* InClass)
-{
-#if WITH_PYTHON
-	return TEXT("unreal.") + PyGenUtilAccessor::GetClassPythonName(InClass);
-#else
-	return FString();
-#endif
-}
-
-FString RigVMPythonUtils::FunctionToPythonName(const UClass* InClass, const FName& InFunctionName)
-{
-	const UFunction* Function = InClass->FindFunctionByName(InFunctionName);
-	if (!ensureMsgf(Function, TEXT("%s has no UFunction %s"), *InClass->GetName(), *InFunctionName.ToString()))
-	{
-		return FString();
-	}
-
-#if WITH_PYTHON
-	return PyGenUtilAccessor::GetFunctionPythonName(Function);
-#else
-	return FString();
-#endif
-}
-
-FString RigVMPythonUtils::PropertyToPythonName(const UStruct* InStruct, const FName& InPropertyName)
-{
-	const FProperty* Property = FindFProperty<FProperty>(InStruct, InPropertyName);
-	if (!ensureMsgf(Property, TEXT("%s has no property %s"), *InStruct->GetName(), *InPropertyName.ToString()))
-	{
-		return FString();
-	}
-
-#if WITH_PYTHON
-	return PyGenUtilAccessor::GetPropertyPythonName(Property);
-#else
-	return FString();
-#endif
-}
-
 namespace RigVMPythonUtils::Private
 {
 	/** Returns the Python expression for InValue, which is infinity or NaN. */

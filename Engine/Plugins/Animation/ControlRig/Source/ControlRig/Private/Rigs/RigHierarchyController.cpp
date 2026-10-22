@@ -2971,8 +2971,24 @@ TArray<FString> URigHierarchyController::GetAddControlPythonCommands(FRigControl
 		*ValueStr));
 
 	Commands.Append(GetSetControlShapeTransformPythonCommands(Control, Control->GetShapeTransform().Initial.Local.Get(HierarchyStorage), true));
-	Commands.Append(GetSetControlValuePythonCommands(Control, Settings.MinimumValue, ERigControlValueType::Minimum));
-	Commands.Append(GetSetControlValuePythonCommands(Control, Settings.MaximumValue, ERigControlValueType::Maximum));
+
+	// Write only a valid limit, so the replay leaves an unset limit unset
+	if (Settings.MinimumValue.IsValid())
+	{
+		Commands.Append(GetSetControlValuePythonCommands(
+			Control,
+			Settings.MinimumValue,
+			ERigControlValueType::Minimum));
+	}
+
+	if (Settings.MaximumValue.IsValid())
+	{
+		Commands.Append(GetSetControlValuePythonCommands(
+			Control,
+			Settings.MaximumValue,
+			ERigControlValueType::Maximum));
+	}
+
 	Commands.Append(GetSetControlOffsetTransformPythonCommands(Control, Control->GetOffsetTransform().Initial.Local.Get(HierarchyStorage), true, true));
 	Commands.Append(GetSetControlValuePythonCommands(Control, Value, ERigControlValueType::Current));
 

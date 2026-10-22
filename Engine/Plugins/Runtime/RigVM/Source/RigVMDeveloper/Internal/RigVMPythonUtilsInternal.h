@@ -5,8 +5,10 @@
 #include "Containers/UnrealString.h"
 #include "HAL/Platform.h"
 #include "Misc/AssertionMacros.h"
+#include "Misc/Optional.h"
 #include "RigVMPythonUtils.h"
 #include "Templates/Casts.h"
+#include "Templates/Function.h"
 #include "UObject/Class.h"
 #include "UObject/NameTypes.h"
 
@@ -56,9 +58,35 @@ namespace RigVMPythonUtils
 	/** Returns the Python name of the property InPropertyName on InStruct, such as tool_tip. Returns an empty name when InStruct has no such property, or without Python. */
 	RIGVMDEVELOPER_API FString PropertyToPythonName(const UStruct* InStruct, const FName& InPropertyName);
 
+	/**
+	 * Returns InValue as one Python constructor call of InStruct, such as unreal.RigElementKey(type=unreal.RigElementType.BONE, name="root"). Returns an empty string without Python.
+	 *
+	 * Lists each exported field that differs from the default, except Transient and deprecated fields.
+	 * Leaves out a field it can't write. Ensures on that field unless it holds an enum value that isn't an entry of its enum.
+	 */
+	RIGVMDEVELOPER_API FString StructValueToPythonString(
+		const UScriptStruct* InStruct,
+		const void* InValue);
+
+	/**
+	 * Returns InValue as one Python constructor call of InStruct. Returns an empty string without Python, unless InStructWriter writes InValue.
+	 *
+	 * Lists each exported field that differs from the default, except Transient and deprecated fields.
+	 * Leaves out a field it can't write. Ensures on that field unless it holds an enum value that isn't an entry of its enum.
+	 * Calls InStructWriter first on every struct value, nested ones included, and uses its result when set.
+	 */
+	RIGVMDEVELOPER_API FString StructValueToPythonString(
+		const UScriptStruct* InStruct,
+		const void* InValue,
+		TFunctionRef<TOptional<FString>(const UScriptStruct*, const void*)> InStructWriter);
+
 	namespace Private
 	{
-		/** Returns the Python name of the UFunction InFunctionName on InClass. Returns an empty name, and ensures, when InClass neither derives from nor implements ClassType. */
+		/**
+		 * Returns the Python name of the UFunction InFunctionName on InClass, such as add_link.
+		 * Returns an empty name, and ensures, when InClass neither derives from nor implements ClassType.
+		 * Returns an empty name when InClass has no such UFunction, or without Python.
+		 */
 		template<typename ClassType>
 		FString FunctionToPythonName(const UClass* InClass, const FName& InFunctionName)
 		{
