@@ -94,7 +94,7 @@ namespace EpicGames.Serialization.Converters
 				{
 					ILGenerator generator = ReadMethod.GetILGenerator();
 					generator.Emit(OpCodes.Ldarg_0);
-					generator.Emit(OpCodes.Call, dispatchType.GetMethod(nameof(CbPolymorphicDispatch<object>.Read))!);
+					generator.Emit(OpCodes.Call, dispatchType.GetMethod(nameof(CbPolymorphicDispatch<>.Read))!);
 					generator.Emit(OpCodes.Ret);
 				}
 
@@ -103,7 +103,7 @@ namespace EpicGames.Serialization.Converters
 					ILGenerator generator = WriteContentsMethod.GetILGenerator();
 					generator.Emit(OpCodes.Ldarg_0);
 					generator.Emit(OpCodes.Ldarg_1);
-					generator.Emit(OpCodes.Call, dispatchType.GetMethod(nameof(CbPolymorphicDispatch<object>.WriteContents))!);
+					generator.Emit(OpCodes.Call, dispatchType.GetMethod(nameof(CbPolymorphicDispatch<>.WriteContents))!);
 					generator.Emit(OpCodes.Ret);
 				}
 
@@ -133,8 +133,8 @@ namespace EpicGames.Serialization.Converters
 			}
 
 			// Populate the dictionary
-			Dictionary<Utf8String, Func<CbField, object>> nameToReadFunc = (Dictionary<Utf8String, Func<CbField, object>>)dispatchType.GetField(nameof(CbPolymorphicDispatch<object>.NameToReadFunc))!.GetValue(null)!;
-			Dictionary<Type, Action<CbWriter, object>> typeToWriteContentsFunc = (Dictionary<Type, Action<CbWriter, object>>)dispatchType.GetField(nameof(CbPolymorphicDispatch<object>.TypeToWriteContentsFunc))!.GetValue(null)!;
+			Dictionary<Utf8String, Func<CbField, object>> nameToReadFunc = (Dictionary<Utf8String, Func<CbField, object>>)dispatchType.GetField(nameof(CbPolymorphicDispatch<>.NameToReadFunc))!.GetValue(null)!;
+			Dictionary<Type, Action<CbWriter, object>> typeToWriteContentsFunc = (Dictionary<Type, Action<CbWriter, object>>)dispatchType.GetField(nameof(CbPolymorphicDispatch<>.TypeToWriteContentsFunc))!.GetValue(null)!;
 
 			foreach ((Utf8String name, Type knownType) in discriminatorToKnownType)
 			{
@@ -213,7 +213,7 @@ namespace EpicGames.Serialization.Converters
 
 			// Create a static type with the required reflection data
 			Type reflectedType = typeof(CbReflectedTypeInfo<>).MakeGenericType(type);
-			FieldInfo namesField = reflectedType.GetField(nameof(CbReflectedTypeInfo<object>.Names))!;
+			FieldInfo namesField = reflectedType.GetField(nameof(CbReflectedTypeInfo<>.Names))!;
 			namesField.SetValue(null, properties.Select(x => x.Name).ToArray());
 
 			// Write the discriminator
@@ -308,9 +308,9 @@ namespace EpicGames.Serialization.Converters
 
 			// Create a static type with the required reflection data
 			Type reflectedType = typeof(CbReflectedTypeInfo<>).MakeGenericType(type);
-			FieldInfo namesField = reflectedType.GetField(nameof(CbReflectedTypeInfo<object>.Names))!;
+			FieldInfo namesField = reflectedType.GetField(nameof(CbReflectedTypeInfo<>.Names))!;
 			namesField.SetValue(null, properties.Select(x => x.Name).ToArray());
-			MethodInfo matchNameMethod = reflectedType.GetMethod(nameof(CbReflectedTypeInfo<object>.MatchName))!;
+			MethodInfo matchNameMethod = reflectedType.GetMethod(nameof(CbReflectedTypeInfo<>.MatchName))!;
 
 			// NewObjectLocal = new Type()
 			LocalBuilder newObjectLocal = generator.DeclareLocal(typeof(object));
