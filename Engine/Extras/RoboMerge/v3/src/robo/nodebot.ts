@@ -3,7 +3,7 @@
 import * as Sentry from '@sentry/node';
 import * as p4util from '../common/p4util';
 import { _nextTick } from '../common/helper';
-import { ContextualLogger } from '../common/logger';
+import { ContextualLogger, sanitizeError } from '../common/logger';
 import { Mailer, MailParams, Recipients } from '../common/mailer';
 import { Change, ConflictedResolveNFile, EdgeServer, ExclusiveFileDetails, PerforceContext, RoboWorkspace, coercePerforceWorkspace } from '../common/perforce';
 import { IPCControls, NodeBotInterface, QueuedChange, ReconsiderArgs } from './bot-interfaces';
@@ -167,11 +167,6 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		this.conflicts = new Conflicts(branchDef.upperName, eventTriggers, this.settings, externalUrl, this.branchGraph.config.reportToBuildHealth, this.nodeBotLogger)
 
 		this.eventTriggers.onChangeParsed((info: ChangeInfo) => this.onGlobalChange(info))
-		this.eventTriggers.onBlockage((blockage: Blockage, isNew: boolean) => 
-			{ 
-				if (isNew) { this.emailBlockageCulprit(blockage) } 
-			}
-		)
 
 		this.initTickJournal()
 
@@ -2106,24 +2101,23 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		return this.p4.getEmail(user);
 	}
 
-	// Listener method to email a blockage owner when the branch encounters said blockage,
-	// depending on NodeBot configuration
-	private emailBlockageCulprit(blockage: Blockage) {
+	// Called by BotNotifications for a new blockage on this node when no Slack DM to the owner was
+	// confirmed. Emails the owner if the branch is configured to.
+	async emailBlockageCulprit(blockage: Blockage) {
 		// Get branch referenced by blockage object
 		const conflictBranch : Branch = blockage.change.branch
 
-		// Only email for our branch, if the branch is configured to receive emails
 		if (this.branch.name !== conflictBranch.name) {
 			return
 		}
 		if (!conflictBranch.emailOnBlockage) {
-			this.nodeBotLogger.verbose(`Skipping sending email for ${blockage.failure.kind} blockage in "${this.fullName}": CL "${blockage.change.cl}" due to branch configuration.`)
+			this.nodeBotLogger.verbose(sanitizeError(`Skipping sending email for ${blockage.failure.kind} blockage in "${this.fullName}": CL "${blockage.change.cl}" due to branch configuration.`))
 			return
 		}
-		
-		this.nodeBotLogger.info(`Sending email for ${blockage.failure.kind} blockage in "${this.fullName}": CL "${blockage.change.cl}" to ${blockage.owner}.`)
 
-		this._sendBlockageEmail(blockage)
+		this.nodeBotLogger.info(sanitizeError(`No Slack DM confirmed, sending email for ${blockage.failure.kind} blockage in "${this.fullName}": CL "${blockage.change.cl}" to ${blockage.owner}.`))
+
+		await this._sendBlockageEmail(blockage)
 	}
 
 	async notifyShelfRequester(pendingChange: PendingChange) {
@@ -2627,7 +2621,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		// Add list to email parameters
 		params.resolutionOptions = { value: resolutionOptionsStr, noEscape: true }
 
-		this.mailer.sendEmail('new-blockage', recipients, subject, params, this.findEmail)
+		return this.mailer.sendEmail('new-blockage', recipients, subject, params, this.findEmail)
 	}
 
 	sendErrorEmail(recipients: Recipients, subject: string, message: string, errorPreface='RoboMerge needs your help:'): void {

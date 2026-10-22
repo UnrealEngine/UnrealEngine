@@ -214,7 +214,7 @@ export class SlackMessages {
 			findResult.messageOpts = message
 			await this.update(findResult)
 
-			return { permalink: findResult.permalink, timestamp: findResult.timestamp }
+			return { permalink: findResult.permalink, timestamp: findResult.timestamp, created: false }
 		}
 		// Otherwise, we will need to create a new one
 		else {
@@ -238,7 +238,7 @@ export class SlackMessages {
 				this.persistedMessages.add(message, timestamp, permalink)
 			}
 
-			return { permalink, timestamp }
+			return { permalink, timestamp, created: true }
 		}
 	}
 
@@ -366,17 +366,21 @@ export class SlackMessages {
 			return
 		}
 
-		let userId : string
+		let userId : string | null
 		try {
 			userId = (await this.getSlackUser(emailAddress))
 		} catch (err) {
 			this.smLogger.printException(err, `Failed to get user ID for Slack DM, given email address "${emailAddress}" for CL ${cl}`)
 			return
 		}
+		if (!userId) {
+			// not in Slack (e.g. external users)
+			return
+		}
 
 		// Open up a new conversation with the user now that we have their ID
 		try {
-			return this.slack.openDMConversation(userId)
+			return await this.slack.openDMConversation(userId)
 		} catch (err) {
 			this.smLogger.printException(err, `Failed to get Slack conversation ID for user ID "${userId}" given email address "${emailAddress}" for CL ${cl}`)
 		}
@@ -385,15 +389,22 @@ export class SlackMessages {
 	}
 
 	async postDM(emailAddress: string|Promise<string|null>|null, cl: number, branchArg: BranchArg, dm: SlackMessage, persistMessage = true) {
+		return (await this.postOrUpdateDM(emailAddress, cl, branchArg, dm, persistMessage))?.timestamp
+	}
 
+	/** True only if a new DM was posted: editing an earlier DM doesn't notify the user */
+	async postNewDM(emailAddress: string, cl: number, branchArg: BranchArg, dm: SlackMessage) {
+		return !!(await this.postOrUpdateDM(emailAddress, cl, branchArg, dm, true))?.created
+	}
+
+	private async postOrUpdateDM(emailAddress: string|Promise<string|null>|null, cl: number, branchArg: BranchArg, dm: SlackMessage, persistMessage: boolean) {
 		emailAddress = await emailAddress
 		const channelId = await this.getDMChannelId(emailAddress, cl)
 		if (channelId) {
 			dm.channel = channelId
 			// Add the channel/conversation ID to the messageOpts and proceed normally.
 			this.smLogger.info(`Creating direct message for ${emailAddress} (key: ${PersistedSlackMessages.generateKey(cl, branchArg, channelId)})`)
-			const result = await this.postOrUpdate(cl, branchArg, dm, persistMessage)
-			return result?.timestamp
+			return this.postOrUpdate(cl, branchArg, dm, persistMessage)
 		}
 		return undefined
 	}
@@ -533,6 +544,11 @@ export function swarmURLForBranch(branch?: Branch): string | undefined {
 	return PerforceContext.getServerConfig(branch?.config?.streamServer)?.swarmURL
 }
 
+export type BlockageEmailer = (blockage: Blockage) => Promise<void>
+
+// Slack requests have no timeout, so a hung Slack call must not hold back the blockage email
+const BLOCKAGE_EMAIL_FALLBACK_SECONDS = 120
+
 export class BotNotifications implements BotEventHandler {
 	private readonly externalRobomergeUrl : string;
 	private readonly blockageUrlGenerator : NodeOpUrlGenerator
@@ -542,7 +558,7 @@ export class BotNotifications implements BotEventHandler {
 	constructor(private botname: string, slackChannel: string, externalUrl: string,
 		blockageUrlGenerator: NodeOpUrlGenerator, parentLogger: ContextualLogger,
 		slackMessages?: SlackMessages, slackChannelOverrides?: [Branch, Branch, string, boolean][],
-		private branchGraph?: BranchGraphInterface) {
+		private branchGraph?: BranchGraphInterface, private emailBlockageOwner?: BlockageEmailer) {
 		this.botNotificationsLogger = parentLogger.createChild('Notifications')
 		// Hacky way to dynamically change the URL for notifications
 		this.externalRobomergeUrl = externalUrl
@@ -621,9 +637,29 @@ export class BotNotifications implements BotEventHandler {
 	}
 
 	/** Conflict */
-	// considered if no Slack set up, should continue to add people to notify, but too complicated:
-	//		let's go all in on Slack. Fine for this to be async (but fire and forget)
+	// Channel post, then owner DM alongside thread details and buttons. For new blockages, email the
+	// owner if no new DM is confirmed within the timeout. Any failure before the DM falls back to email.
 	async onBlockage(blockage: Blockage, isNew: boolean) {
+		let resolveDm!: (dmDelivered: boolean) => void
+		const dmDelivered = new Promise<boolean>(resolve => resolveDm = resolve)
+
+		const posting = this.postBlockage(blockage, isNew, resolveDm)
+			.catch(err => this.botNotificationsLogger.printException(err, `Error posting blockage notifications for CL ${blockage.change.cl}`))
+			// returned or failed before the DM: no DM (no-op if already resolved)
+			.finally(() => resolveDm(false))
+
+		if (isNew && this.emailBlockageOwner) {
+			const timeout = new Promise<boolean>(resolve => setTimeout(resolve, BLOCKAGE_EMAIL_FALLBACK_SECONDS * 1000, false))
+			if (!await Promise.race([dmDelivered, timeout])) {
+				await this.emailBlockageOwner(blockage)
+					.catch(err => this.botNotificationsLogger.printException(err, `Error emailing owner of blockage for CL ${blockage.change.cl}`))
+			}
+		}
+
+		await posting
+	}
+
+	private async postBlockage(blockage: Blockage, isNew: boolean, onDmResult: (dmDelivered: boolean) => void) {
 		const changeInfo = blockage.change
 
 		if (changeInfo.userRequest) {
@@ -705,6 +741,7 @@ export class BotNotifications implements BotEventHandler {
 		for (const channel of channelsToPostTo) {
 			for (const user of usersToInvite) {
 				this.slackMessages.addUserToChannel(user, channel)
+					.catch(err => this.botNotificationsLogger.printException(err, `Error adding ${user} to channel ${channel}`))
 			}
 			for (const messageToPost of messagesToPost) {
 				if (messageToPost.reply) {
@@ -715,6 +752,15 @@ export class BotNotifications implements BotEventHandler {
 				}
 			}
 		}
+
+		// Thread details and buttons don't wait for the DM
+		const dm = !isBotUser && userEmail ? this.makeBlockageDM(blockage, blockageUrls, threadLinks.filter((l): l is string => !!l)) : null
+		const dmPosting = (dm ? this.slackMessages.postNewDM(userEmail!, changeInfo.cl, targetBranch || branchArg, dm) : Promise.resolve(false))
+			.catch(err => {
+				this.botNotificationsLogger.printException(err, `Error sending blockage DM for CL ${changeInfo.cl}`)
+				return false
+			})
+			.then(onDmResult)
 
 		if (targetBranch) {
 			// For first-time blockages, post supplementary details (conflict files, locked file pings)
@@ -746,36 +792,6 @@ export class BotNotifications implements BotEventHandler {
 						}
 					}
 				}
-			}
-
-			// Post message to owner in DM
-			if (!isBotUser && userEmail) {
-				let dm: SlackMessage
-				if (blockage.approval) {
-					dm = {
-						title: 'Approval needed to commit to ' + targetBranch.displayName,
-						text: `Your change has been shelved in ${makeClLink(blockage.approval.shelfCl, swarmURLForBranch(targetBranch))} and sent to <#${blockage.approval.settings.channelId}> for approval\n\n` +
-								blockage.approval.settings.description,
-						channel: "",
-						mrkdwn: true
-					}
-				}
-				else {
-					if (!blockageUrls) {
-						const error = `Could not get blockage URLs for blockage -- CL ${blockage.change.cl}`
-						this.botNotificationsLogger.printException(error)
-						throw error
-					}
-
-					const dmText = `Your change (${makeClLink(changeInfo.source_cl, swarmURLForBranch(sourceBranch))}) ` +
-						`hit '${issue}' while merging from *${sourceBranch.displayName}* to *${targetBranch.displayName}*.\n\n` +
-						'`' + blockage.change.description.substring(0, 80) + '`\n\n' +
-						"*_Resolving this blockage is time sensitive._*"
-				
-					dm = this.makeSlackDirectMessage(dmText, changeInfo.cl, changeInfo.cl, targetBranch.displayName, blockageUrls, threadLinks.filter((l): l is string => !!l), swarmURLForBranch(sourceBranch))
-				}
-
-				this.slackMessages.postDM(userEmail, changeInfo.cl, targetBranch, dm)
 			}
 		}
 		else {
@@ -809,25 +825,55 @@ export class BotNotifications implements BotEventHandler {
 					})
 				}
 			}
+		}
 
-			// DM the owner with the error and an Acknowledge button
-			if (!isBotUser && userEmail) {
-				const dmText = `Your change (${makeClLink(changeInfo.source_cl, swarmURLForBranch(sourceBranch))}) in *${sourceBranch.displayName}* ` +
-					`has a RoboMerge syntax error:\n\n` +
-					'`' + blockage.failure.description + '`\n\n' +
-					'*Please fix the syntax error and re-submit to unblock RoboMerge.*'
-				const dm: SlackMessage = {
-					title: `Syntax error in ${sourceBranch.displayName}`,
-					text: dmText,
-					channel: '',
-					mrkdwn: true
-				}
-				if (blockageUrls?.params) {
-					dm.blocks = [this._makeActionsBlock(blockageUrls, '')]
-				}
-				this.slackMessages.postDM(userEmail, changeInfo.cl, branchArg, dm)
+		await dmPosting
+	}
+
+	private makeBlockageDM(blockage: Blockage, blockageUrls: BlockageNodeOpUrls | null, threadLinks: string[]): SlackMessage | null {
+		const changeInfo = blockage.change
+		const sourceBranch = changeInfo.branch
+		const targetBranch = blockage.action?.branch
+
+		if (!targetBranch) {
+			// Syntax error: the error and an Acknowledge button
+			const dmText = `Your change (${makeClLink(changeInfo.source_cl, swarmURLForBranch(sourceBranch))}) in *${sourceBranch.displayName}* ` +
+				`has a RoboMerge syntax error:\n\n` +
+				'`' + blockage.failure.description + '`\n\n' +
+				'*Please fix the syntax error and re-submit to unblock RoboMerge.*'
+			const dm: SlackMessage = {
+				title: `Syntax error in ${sourceBranch.displayName}`,
+				text: dmText,
+				channel: '',
+				mrkdwn: true
+			}
+			if (blockageUrls?.params) {
+				dm.blocks = [this._makeActionsBlock(blockageUrls, '')]
+			}
+			return dm
+		}
+
+		if (blockage.approval) {
+			return {
+				title: 'Approval needed to commit to ' + targetBranch.displayName,
+				text: `Your change has been shelved in ${makeClLink(blockage.approval.shelfCl, swarmURLForBranch(targetBranch))} and sent to <#${blockage.approval.settings.channelId}> for approval\n\n` +
+						blockage.approval.settings.description,
+				channel: "",
+				mrkdwn: true
 			}
 		}
+
+		if (!blockageUrls) {
+			this.botNotificationsLogger.error(`Could not get blockage URLs for blockage -- CL ${changeInfo.cl}`)
+			return null
+		}
+
+		const dmText = `Your change (${makeClLink(changeInfo.source_cl, swarmURLForBranch(sourceBranch))}) ` +
+			`hit '${blockage.failure.kind.toLowerCase()}' while merging from *${sourceBranch.displayName}* to *${targetBranch.displayName}*.\n\n` +
+			'`' + changeInfo.description.substring(0, 80) + '`\n\n' +
+			"*_Resolving this blockage is time sensitive._*"
+
+		return this.makeSlackDirectMessage(dmText, changeInfo.cl, changeInfo.cl, targetBranch.displayName, blockageUrls, threadLinks, swarmURLForBranch(sourceBranch))
 	}
 
 	private _makeActionsBlock(conflictUrls: BlockageNodeOpUrls, targetBranch: string): SlackActionsBlock {
@@ -906,6 +952,7 @@ export class BotNotifications implements BotEventHandler {
 						}
 						for (const channel of channels) {
 							this.slackMessages.addUserToChannel(exclusiveLockUserEmail, channel)
+								.catch(err => this.botNotificationsLogger.printException(err, `Error adding ${exclusiveLockUserEmail} to channel ${channel}`))
 						}
 					}
 					if (!exclusiveLockSlackUser) {
@@ -1544,7 +1591,7 @@ export class BotNotifications implements BotEventHandler {
 }
 
 export function bindBotNotifications(events: BotEvents, slackChannelOverrides: [Branch, Branch, string, boolean][], persistence: PersistedSlackMessages, blockageUrlGenerator: NodeOpUrlGenerator,
-	externalUrl: string, logger: ContextualLogger, branchGraph?: BranchGraphInterface) {
+	externalUrl: string, logger: ContextualLogger, branchGraph?: BranchGraphInterface, emailBlockageOwner?: BlockageEmailer) {
 
 	let slackMessages
 
@@ -1555,7 +1602,7 @@ export function bindBotNotifications(events: BotEvents, slackChannelOverrides: [
 		slackMessages = new SlackMessages(new Slack({id: events.botConfig.slackChannel, botToken, userToken}, RoboArgs.args.slackDomain, logger), persistence, logger)
 	}
 		
-	events.registerHandler(new BotNotifications(events.botname, events.botConfig.slackChannel, externalUrl, blockageUrlGenerator, logger, slackMessages, slackChannelOverrides, branchGraph))
+	events.registerHandler(new BotNotifications(events.botname, events.botConfig.slackChannel, externalUrl, blockageUrlGenerator, logger, slackMessages, slackChannelOverrides, branchGraph, emailBlockageOwner))
 
 	return slackMessages
 }
