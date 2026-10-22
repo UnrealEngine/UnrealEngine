@@ -1496,9 +1496,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		const owner = getIntegrationOwner(pending) || pending.change.author
 		this._log_action(`Shelving CL ${changenum} (change owned by ${owner})`)
 
-		// code review any recipients
 		const recipients = new Recipients(owner)
-		recipients.addCc(...this.sourceBranch.notify)
 
 		// make final edits to the desc
 		let final_desc = ""

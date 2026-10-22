@@ -23,7 +23,6 @@ export interface BotConfig {
 	defaultStreamDepot: string | null
 	isDefaultBot: boolean
 	noStreamAliases: boolean
-	globalNotify: string[]
 	nagWhenBlocked: boolean | null
 	nagSchedule: number[] | null
 	nagAcknowledgedSchedule: number[] | null
@@ -60,7 +59,6 @@ const branchBasePrototype = {
 	isDefaultBot: false,
 	emailOnBlockage: false, // if present, completely overrides BotConfig
 
-	notify: [''],
 	flowsTo: [''],
 	forceFlowTo: [''],
 	defaultFlow: [''],
@@ -345,7 +343,6 @@ export class BranchDefs {
 			defaultStreamDepot: null,
 			isDefaultBot: false,
 			noStreamAliases: false,
-			globalNotify: [],
 			changelistParser: null,
 			triager: null,
 			resolver: null,

@@ -236,7 +236,6 @@ if (botname === '__TEST__') {
 			isDefaultBot: !!BranchGraph._getConfig(options.isDefaultBot, this.config.isDefaultBot),
 			emailOnBlockage: !!BranchGraph._getConfig(options.emailOnBlockage, this.config.emailOnBlockage),
 			flowsTo: options.flowsTo || [],
-			notify: (options.notify || []).concat(this.config.globalNotify),
 			forceFlowTo: [], // will compute
 			defaultFlow: options.defaultFlow || [],
 			macros: options.macros,
@@ -262,9 +261,6 @@ if (botname === '__TEST__') {
 		// non-enumerable properties so they don't get logged
 		Object.defineProperty(branch, 'bot', { enumerable: false, value: null, writable: true })
 		Object.defineProperty(branch, 'parent', { enumerable: false, value: this, writable: false })
-
-		// lower-case notify names so we can more easily check for uniqueness
-		branch.notify.map(str => { return str.toLowerCase() })
 
 		// compute root path if not specified
 		const streamResult = calculateStream(
