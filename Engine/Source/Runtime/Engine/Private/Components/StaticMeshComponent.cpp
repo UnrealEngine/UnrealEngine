@@ -1498,7 +1498,13 @@ void UStaticMeshComponent::RemoveInstanceVertexColorsFromLOD( int32 LODToRemoveC
 	{
 		FStaticMeshComponentLODInfo& CurrentLODInfo = LODData[LODToRemoveColorsFrom];
 
-		CurrentLODInfo.ReleaseOverrideVertexColorsAndBlock();
+		if (CurrentLODInfo.OverrideVertexColors)
+		{
+			// The scene proxy references OverrideVertexColors by raw pointer, so it must be destroyed before the buffer is released.
+			// This is a no-op when the component is unregistered or an outer context already destroyed the render state.
+			FComponentRecreateRenderStateContext RecreateRenderStateContext(this);
+			CurrentLODInfo.ReleaseOverrideVertexColorsAndBlock();
+		}
 		CurrentLODInfo.PaintedVertices.Empty();
 
 #if WITH_EDITORONLY_DATA
@@ -1510,6 +1516,9 @@ void UStaticMeshComponent::RemoveInstanceVertexColorsFromLOD( int32 LODToRemoveC
 #if WITH_EDITORONLY_DATA
 void UStaticMeshComponent::RemoveInstanceVertexColors()
 {
+	// Recreate the render state once for all LODs rather than once per LOD
+	FComponentRecreateRenderStateContext RecreateRenderStateContext(this);
+
 	for ( int32 i=0; i < GetStaticMesh()->GetNumLODs(); i++ )
 	{
 		RemoveInstanceVertexColorsFromLOD( i );
@@ -1622,6 +1631,8 @@ void UStaticMeshComponent::CachePaintedDataIfNecessary()
 					if (CurCompLODInfo.OverrideVertexColors && CurCompLODInfo.OverrideVertexColors->GetNumVertices() > 0)
 					{
 						UE_LOGF(LogStaticMesh, Warning, "Level requires re-saving! Outdated vertex color overrides have been discarded for %ls %ls LOD%d. ", *GetFullName(), *GetStaticMesh()->GetFullName(), LODIter.GetIndex());
+						// The scene proxy references OverrideVertexColors by raw pointer, so it must be destroyed before the buffer is released
+						FComponentRecreateRenderStateContext RecreateRenderStateContext(this);
 						CurCompLODInfo.ReleaseOverrideVertexColorsAndBlock();
 					}
 					else
