@@ -2,6 +2,10 @@
 
 #include "SBuildSelection.h"
 
+#include "BuildSelectionInternal.h"
+#include "CoreGlobals.h"
+#include "Tasks/Task.h"
+
 #include "DesktopPlatformModule.h"
 #include "Dialog/DialogCommands.h"
 #include "Dialog/SCustomDialog.h"
@@ -41,7 +45,7 @@
 #include "Widgets/Views/SHeaderRow.h"
 #include "Widgets/Views/SListView.h"
 #include "ZenBuildUtils.h"
-#include "ZenServiceInstanceManager.h"
+#include "ZenWidgetTasks.h"
 #include <atomic>
 
 #define LOCTEXT_NAMESPACE "StorageServerBuild"
@@ -56,9 +60,7 @@ namespace UE::BuildSelection::Internal
 		const FName ColCreated = TEXT("Created");
 	}
 
-	// Shared state for one fan-out of per-namespace build-list queries: a results-plus-status
-	// entry per namespace, plus the outstanding-query countdown. Lives here (in the consumer)
-	// so the per-query FIoStatus stays out of the shared Zen FBuildState.
+	// Keep per-query status in the consumer rather than shared FBuildState.
 	struct FBuildListQueryState
 	{
 		std::atomic<uint32> PendingQueries = 0;
@@ -110,7 +112,6 @@ void SBuildSelection::Construct(const FArguments& InArgs)
 	using namespace UE::BuildSelection::Internal;
 
 	KnownBuildTypePatterns = {
-		// These should be made more constinent and perhaps specified in INI
 		MakeKnownBuildTypePattern(TEXT(".*oplog-?(.*)"), EBuildType::Oplog, LOCTEXT("BuildSelection_BuildType_Oplog", "Cook Snapshot") ),
 		MakeKnownBuildTypePattern(TEXT(".*packaged-?(.*?)-?build-?(.*)"), EBuildType::PackagedBuild, LOCTEXT("BuildSelection_BuildType_PackagedBuild", "Packaged Build"), 1),
 		MakeKnownBuildTypePattern(TEXT(".*staged-?(.*?)-?build.*"), EBuildType::StagedBuild, LOCTEXT("BuildSelection_BuildType_StagedBuild", "Staged Build"), 2),
@@ -123,10 +124,7 @@ void SBuildSelection::Construct(const FArguments& InArgs)
 		DesktopPlatform->EnumerateEngineInstallations(EngineInstallations);
 	}
 
-	// If the tool was launched with an explicit workspace root directory, use it to set the engine installation directory
-	// and ensure that it is considered as an installation directory even if is not one of the items found by EnumerateEngineInstallations.
-	// This can happen when an engine installation hasn't had the editor run in it yet, and hasn't yet registered itself in a way that is
-	// discoverable by EnumerateEngineInstallations.
+	// Explicit roots may not be registered yet; include them in installation discovery.
 	FString WorkspaceRoot;
 	if (FParse::Value(FCommandLine::Get(), TEXT("-WorkspaceRoot"), WorkspaceRoot))
 	{
@@ -152,8 +150,7 @@ void SBuildSelection::Construct(const FArguments& InArgs)
 		}
 	}
 
-	// If the tool was launched with an explicit project file, use it to set the engine installation directory and the project
-	// regardless of past settings.  These values should then persist as new settings.
+	// Explicit project arguments override persisted selections.
 	FString ProjectFile;
 	if (FParse::Value(FCommandLine::Get(), TEXT("-ProjectFile"), ProjectFile))
 	{
@@ -225,10 +222,7 @@ void SBuildSelection::Construct(const FArguments& InArgs)
 		EffectiveCompatibleChangelist = CurrentBuildVersion.GetEffectiveCompatibleChangelist();
 	}
 
-	// Precedence: an explicit -Branch on the command line, then the stream the user picked last time, and only on a
-	// first run the branch this tool was built from. Seeding from the build version first would ignore the saved
-	// selection on every launch, since the tool nearly always ships with a branch name. RebuildLists() falls back
-	// to BuiltFromBranch again if the chosen name is not among the streams the service offers.
+	// Saved branch choice must outrank the build's branch; explicit -Branch overrides both.
 	if (FParse::Value(FCommandLine::Get(), TEXT("-Branch"), BranchName))
 	{
 		BranchName = SanitizeBranch(BranchName);
@@ -274,12 +268,7 @@ void SBuildSelection::Construct(const FArguments& InArgs)
 			GetGridPanel()
 		]
 
-		// Build-list status line + support message live OUTSIDE the grid panel: that panel
-		// is disabled (greyed and non-interactive) whenever the namespace/bucket set is
-		// empty — which is true both while the initial namespace/bucket fetch is in flight
-		// and when a refresh fails. Keeping the status here means "Loading..." is visible
-		// across the WHOLE load lifecycle (namespace fetch + build-list query), the failure
-		// text stays legible, and clicks on the support hyperlink aren't swallowed.
+		// Keep status/support outside the disabled grid so failures remain legible and links clickable.
 		+ SVerticalBox::Slot()
 		.AutoHeight()
 		.HAlign(HAlign_Fill)
@@ -288,7 +277,6 @@ void SBuildSelection::Construct(const FArguments& InArgs)
 		[
 			SNew(SHorizontalBox)
 
-			// Spinner shown only while loading (namespace/bucket fetch or build-list query).
 			+ SHorizontalBox::Slot()
 			.AutoWidth()
 			.VAlign(VAlign_Center)
@@ -318,9 +306,7 @@ void SBuildSelection::Construct(const FArguments& InArgs)
 					})
 					.Text_Lambda([this]() -> FText
 					{
-						// Precedence: a failed namespace/bucket refresh is the most fundamental
-						// failure (without buckets no build list can be retrieved), then a failed
-						// build-list query, then the in-progress states, then the result count.
+						// Namespace failure takes precedence because no build query can run without buckets.
 						if (!NamespacesRefreshFailureMessage.IsEmpty())
 						{
 							return NamespacesRefreshFailureMessage;
@@ -333,9 +319,6 @@ void SBuildSelection::Construct(const FArguments& InArgs)
 						{
 							return LOCTEXT("BuildSelection_NotConnected", "Not connected. Use the connect link above to sign in and load builds.");
 						}
-						// IsRefreshing() covers the initial namespace/bucket fetch (and user-
-						// instigated refreshes); BuildListRefreshesInProgress covers the build-
-						// list query that follows. Either means we're still loading.
 						if (IsRefreshing() || BuildListRefreshesInProgress)
 						{
 							return LOCTEXT("BuildSelection_ResultLoading", "Loading...");
@@ -345,9 +328,6 @@ void SBuildSelection::Construct(const FArguments& InArgs)
 			]
 		]
 
-		// Config-driven support message (may contain a hyperlink to a support channel),
-		// shown beneath the failure status only while a failure is current and a message
-		// has been configured by the host.
 		+ SVerticalBox::Slot()
 		.AutoHeight()
 		.HAlign(HAlign_Fill)
@@ -433,15 +413,8 @@ void SBuildSelection::Refresh(TUniqueFunction<void()> OnComplete)
 {
 	if (TSharedPtr<UE::Zen::Build::FBuildServiceInstance> ServiceInstance = BuildServiceInstance.Get())
 	{
-		// Async; on completion the OnRefreshNamespacesAndBucketsComplete delegate
-		// (subscribed in Construct) re-triggers RebuildLists which rebuilds the
-		// build groups, projects, streams, and platforms from the new state.
-		// We chain through the per-call completion to flip bUserRefreshInFlight
-		// back off, then invoke the caller-provided OnComplete.
 
-		// Clear any prior failure messages as the new refresh begins, so the footer
-		// shows "Loading..." while it's in flight rather than the stale failure text
-		// from the previous attempt (these are only cleared on *completion* otherwise).
+		// Clear stale errors before refresh so the footer reflects the in-flight request.
 		NamespacesRefreshFailureMessage = FText();
 		BuildListFailureMessage = FText();
 
@@ -462,23 +435,21 @@ void SBuildSelection::Refresh(TUniqueFunction<void()> OnComplete)
 	}
 	else if (OnComplete)
 	{
-		// No service to refresh against — fire the completion synchronously so
-		// callers tracking in-flight state can clear it without waiting forever.
+		// Complete even without a service so callers release their in-flight state.
 		OnComplete();
 	}
 }
 
 bool SBuildSelection::IsRefreshing() const
 {
-	// A failed connection means the initial population will not run until the user reconnects, so it is not "still loading".
+	// Failed connection requires user reconnect; it is no longer loading.
 	const bool bInitialRefreshPending = !bHasCompletedInitialRefresh.load(std::memory_order_relaxed) && !HasConnectionFailure();
 	return bInitialRefreshPending || bUserRefreshInFlight.load(std::memory_order_relaxed);
 }
 
 bool SBuildSelection::HasConnectionFailure() const
 {
-	// A user-instigated Refresh() after a failed connection should read as loading, not as the stale failure,
-	// until its completion flips bHasCompletedInitialRefresh and the footer shows the real result.
+	// User retries must show loading instead of the previous connection failure.
 	if (bHasCompletedInitialRefresh.load(std::memory_order_relaxed) || bUserRefreshInFlight.load(std::memory_order_relaxed))
 	{
 		return false;
@@ -555,8 +526,6 @@ void SBuildSelection::RebuildLists()
 	using namespace UE::BuildSelection::Internal;
 
 	BuildListRefreshesInProgress.fetch_add(1);
-	// Clear any prior build-list failure as a fresh retrieval begins, so a stale
-	// error doesn't linger across the reload.
 	BuildListFailureMessage = FText();
 	StreamList.Empty();
 	ProjectList.Empty();
@@ -609,9 +578,6 @@ void SBuildSelection::RebuildLists()
 		const uint32 SegmentIndexPlatform = 3;
 		const uint32 SegmentIndexNum = 4;
 
-		// Stream list generation and selection conforming. Prefer the requested/saved branch, then the branch this
-		// tool was built from, then whatever stream comes first, so a saved stream that is no longer offered does not
-		// leave an arbitrary stream selected on every launch.
 		int32 RequestedStreamIndex = INDEX_NONE;
 		int32 BuiltFromStreamIndex = INDEX_NONE;
 		TMultiMap<FStringView, TArray<FStringView>> NamespacesToBucketSegmentViews;
@@ -636,20 +602,18 @@ void SBuildSelection::RebuildLists()
 		const int32 DefaultStreamIndex = RequestedStreamIndex != INDEX_NONE ? RequestedStreamIndex : (BuiltFromStreamIndex != INDEX_NONE ? BuiltFromStreamIndex : 0);
 		FString DefaultStreamValue = Streams.Num() > 0 ? Streams[DefaultStreamIndex] : TEXT("");
 		ConvertToSharedPtrs(Streams, StreamList);
-		// Must search to find DefaultStreamIndex because it will have re-sorted in ConverToSharedPtrs
+		// ConverToSharedPtrs re-sorts the streams; resolve the index afterward.
 		const TSharedPtr<FString>* DefaultStreamListItem = StreamList.FindByPredicate([&DefaultStreamValue](const TSharedPtr<FString>& Item)
 			{
 				return *Item == DefaultStreamValue;
 			});
 		if (!SelectedStream && DefaultStreamListItem)
 		{
-			// Applying the default must not persist it: when the saved stream is not in this list (different
-			// host, or a stream that no longer exists) the fallback would otherwise overwrite the user's choice.
+			// Do not persist fallback selection over a saved stream absent from this host.
 			SelectedStream = *DefaultStreamListItem;
 		}
 		ConformSelection(SelectedStream, StreamList);
 
-		// Project list generation and selection conforming
 		for (const TPair<FStringView, TArray<FStringView>>& NamespaceToBucketSegmentViews : NamespacesToBucketSegmentViews)
 		{
 			const TArray<FStringView>& BucketSegmentViews = NamespaceToBucketSegmentViews.Value;
@@ -674,7 +638,6 @@ void SBuildSelection::RebuildLists()
 		ConvertToSharedPtrs(Projects, ProjectList);
 		ConformSelection(SelectedProject, ProjectList);
 
-		// BuildType list generation and selection conforming
 		for (const TPair<FStringView, TArray<FStringView>>& NamespaceToBucketSegmentViews : NamespacesToBucketSegmentViews)
 		{
 			const TArray<FStringView>& BucketSegmentViews = NamespaceToBucketSegmentViews.Value;
@@ -717,7 +680,6 @@ void SBuildSelection::RebuildLists()
 		});
 		ConformSelection(SelectedBuildType, BuildTypeListSortedByDefaultPreference);
 
-		// Platform list generation
 		for (const TPair<FStringView, TArray<FStringView>>& NamespaceToBucketSegmentViews : NamespacesToBucketSegmentViews)
 		{
 			const TArray<FStringView>& BucketSegmentViews = NamespaceToBucketSegmentViews.Value;
@@ -815,13 +777,10 @@ void SBuildSelection::RebuildLists()
 
 					if (--PendingQueryState->PendingQueries == 0)
 					{
-						// All queries complete
 						if (ExpectedBuildRefreshGeneration == BuildRefreshGeneration)
 						{
-							// Expected generation is the current generation
 							RegenerateBuildGroups(PendingQueryState->QueryState);
 
-							// Surface the first failed namespace query (if any) in the footer.
 							FText FailureMessage;
 							for (const FBuildStateWithStatus& BuildState : PendingQueryState->QueryState)
 							{
@@ -844,7 +803,6 @@ void SBuildSelection::RebuildLists()
 						}
 						else
 						{
-							// Expected generation is not the current generation
 							ExecuteOnGameThread(UE_SOURCE_LOCATION,
 								[this]
 								{
@@ -887,7 +845,7 @@ void SBuildSelection::RegenerateBuildGroups(TArrayView<UE::BuildSelection::Inter
 		if (FCbFieldView NameField = BuildRecord.Metadata.FindIgnoreCase("name"); NameField.HasValue() && !NameField.HasError())
 		{
 			FString CandidateKeyName = FString(WriteToString<64>(Namespace, ".", NameField.AsString()));
-			// TODO: This name manipulation needs to be removed when the metadata is more consistent.
+			// Metadata naming is inconsistent; normalize before matching.
 			int32 CLIndex = CandidateKeyName.Find(TEXT("-CL-"), ESearchCase::IgnoreCase, ESearchDir::FromEnd);
 			if (CLIndex != INDEX_NONE)
 			{
@@ -934,7 +892,7 @@ void SBuildSelection::RegenerateBuildGroups(TArrayView<UE::BuildSelection::Inter
 			{
 				ArtifactName = FUTF8ToTCHAR(NameView.AsString());
 
-				// TODO: This name manipulation needs to be removed when the metadata is more consistent.
+				// Metadata naming is inconsistent; normalize before matching.
 				int32 TruncationIndex;
 				int32 CLIndex = ArtifactName.Find(TEXT("-CL-"), ESearchCase::IgnoreCase, ESearchDir::FromEnd);
 				if (CLIndex != INDEX_NONE)
@@ -1000,7 +958,7 @@ void SBuildSelection::RegenerateBuildGroups(TArrayView<UE::BuildSelection::Inter
 				}
 				if (FCbFieldView NameView = GroupNameView; NameView.HasValue() && !NameView.HasError())
 				{
-					// TODO: This name manipulation needs to be removed when the metadata is more consistent.
+					// Metadata naming is inconsistent; normalize before matching.
 					ItemName = FUTF8ToTCHAR(NameView.AsString());
 				}
 				else
@@ -1061,7 +1019,6 @@ void SBuildSelection::RefreshPresentedBuildGroups()
 		return;
 	}
 
-	// Sorting
 	if (BuildGroupSortMode == EColumnSortMode::Ascending)
 	{
 		if (BuildGroupSortByColumn == FBuildGroupIds::ColName)
@@ -1201,7 +1158,7 @@ bool SBuildSelection::DoesPassAllViewFilters(TSharedPtr<FBuildGroup> InItem) con
 		BuildId = TargetedBuildId;
 	}
 
-	// If a row contains a targeted build and is selected, it remains visible regardless of view filters
+	// Selected targets must remain visible even when filters exclude them.
 	for (const TPair<FString, FArtifact>& NamedArtifact : InItem->NamedArtifacts)
 	{
 		if (NamedArtifact.Value.BuildRecord.BuildId == BuildId)
@@ -1307,7 +1264,6 @@ TSharedPtr<SWidget> SBuildSelection::OnGetBuildGroupContextMenuContent() const
 		NAME_None,
 		bRecursivelySearchable);
 
-
 	MenuBuilder.AddMenuEntry(
 		LOCTEXT("BuildSelection_CopyName", "Copy name"),
 		LOCTEXT("BuildSelection_CopyName_ToolTip", "Copies the name of the build group"),
@@ -1343,7 +1299,6 @@ TSharedPtr<SWidget> SBuildSelection::OnGetBuildGroupContextMenuContent() const
 		NAME_None,
 		EUserInterfaceActionType::Button
 	);
-
 
 	MenuBuilder.EndSection();
 
@@ -1592,7 +1547,6 @@ TArray<TPair<FString, FString>> SBuildSelection::GetOplogDestinationPresets() co
 	const FString& SelectedGame = *SelectedProject;
 	TSet<FString> SeenValues;
 
-	// 1) Oplog project ids that already exist on the local zenserver and match the selected project.
 	TArray<UE::Zen::FZenProject> Projects;
 	if (ServiceInstance->GetProjects(Projects))
 	{
@@ -1603,8 +1557,6 @@ TArray<TPair<FString, FString>> SBuildSelection::GetOplogDestinationPresets() co
 				continue;
 			}
 
-			// "Matches the currently selected project": compare the game name derived from the
-			// project's .uproject file name to the selected project (case-insensitive).
 			const FString GameName = FPaths::GetBaseFilename(Project.ProjectFilePath);
 			if (!GameName.Equals(SelectedGame, ESearchCase::IgnoreCase))
 			{
@@ -1618,14 +1570,11 @@ TArray<TPair<FString, FString>> SBuildSelection::GetOplogDestinationPresets() co
 				continue;
 			}
 
-			// key = zenserver project id, value = associated root dir
 			Presets.Emplace(Project.Id, Project.RootDir);
 		}
 	}
 
-	// 2) Potential oplog project ids for the selected project in the known workspaces, even when no
-	// oplog exists there yet. The id is computed with the same logic used for the default oplog name
-	// (FApp::GetZenStoreProjectIdForProject), so any project already enumerated above dedupes by id.
+	// Use the default oplog-ID algorithm so discovered and potential destinations deduplicate.
 	CollectWorkspaceProjectPresets(EBuildType::Oplog, SeenValues, Presets);
 
 	Presets.Sort([](const TPair<FString, FString>& A, const TPair<FString, FString>& B)
@@ -1660,9 +1609,6 @@ void SBuildSelection::CollectWorkspaceProjectPresets(EBuildType BuildType, TSet<
 
 	const FString& SelectedGame = *SelectedProject;
 
-	// Scan a project root for a .uproject matching the selected project. FUProjectDictionary
-	// maps a game short-name to its .uproject under the given root, which is exactly the lookup
-	// the widget already uses for its other project dictionaries (see GetDefaultDestination).
 	auto AddPresetForRoot = [this, BuildType, &SelectedGame, &SeenValues, &OutPresets](const FString& RootDir)
 	{
 		if (RootDir.IsEmpty())
@@ -1677,8 +1623,7 @@ void SBuildSelection::CollectWorkspaceProjectPresets(EBuildType BuildType, TSet<
 			return;
 		}
 
-		// value = computed destination for that root's project (per build type): a download
-		// folder for non-oplogs, or the (potential) oplog project id for oplogs.
+		// Non-oplogs use download folders; oplogs use project IDs, including IDs not created yet.
 		FString Value = ComputeDestinationForProjectFile(BuildType, UProjectPath);
 		if (Value.IsEmpty())
 		{
@@ -1695,9 +1640,7 @@ void SBuildSelection::CollectWorkspaceProjectPresets(EBuildType BuildType, TSet<
 		OutPresets.Emplace(Value, RootDir);
 	};
 
-	// The tool's notion of "workspaces": the discovered engine installations (EnumerateEngineInstallations
-	// plus any -WorkspaceRoot), together with the user-selected and fallback dictionary roots. These are
-	// the distinct trees in which the selected project may exist. Deduped so each root is scanned once.
+	// Deduplicate installation and dictionary roots to avoid scanning the same workspace twice.
 	TSet<FString> Roots;
 	for (const TPair<FString, FString>& EngineInstallation : EngineInstallations)
 	{
@@ -1784,7 +1727,7 @@ void SBuildSelection::SetFallbackProjectDictionaryRoot(const FStringView InRoot)
 
 FString SBuildSelection::SanitizeForPath(const FString& InString)
 {
-	// TODO: Had to remove path sanitization as the engine only provides validation
+	// Engine paths provide validation, not sanitization.
 	return InString;
 }
 
@@ -1799,7 +1742,6 @@ FString SBuildSelection::SanitizeForZenId(const FString& InString)
 		}
 	}
 
-	// Trim leading and trailing underscores
 	FString OutStringPreTrim = OutString;
 	bool bCharsWereRemoved;
 	do
@@ -1848,7 +1790,6 @@ FString SBuildSelection::SanitizeBucket(const FString& InString)
 
 	FString OutString = OutputBuilder.ToString();
 
-	// Trim leading and trailing dashes
 	bool bCharsWereRemoved;
 	do
 	{
@@ -1878,17 +1819,39 @@ FReply SBuildSelection::ExploreDestination_OnClicked()
 {
 	if (GetSelectedBuildType() == EBuildType::Oplog)
 	{
-		UE::Zen::FZenLocalServiceRunContext RunContext;
-		uint16 LocalPort = 8558;
-		if (UE::Zen::TryGetLocalServiceRunContext(RunContext))
+		// Read widget state on the game thread before background Ensure; serialize clicks to avoid duplicate tabs.
+		static std::atomic<bool> bOpenInFlight{false};
+		if (!bOpenInFlight.exchange(true))
 		{
-			if (!UE::Zen::IsLocalServiceRunning(*RunContext.GetDataPath(), &LocalPort))
-			{
-				UE::Zen::StartLocalService(RunContext);
-				UE::Zen::IsLocalServiceRunning(*RunContext.GetDataPath(), &LocalPort);
-			}
+			UE::Zen::TrackWidgetTask(UE::Tasks::Launch(TEXT("BuildSelectionOpenProjectUrl"),
+				[Destination = GetEffectiveDestination()]()
+				{
+					// Missing context permits the seeded endpoint; failed Ensure may have rejected that port's identity.
+					UE::Zen::FZenLocalServiceRunContext RunContext;
+					uint16 LocalPort = 8558;
+					// Queued work must not launch after teardown begins.
+					auto IsTearingDown = []() { return IsEngineExitRequested() || UE::Zen::IsWidgetModuleShuttingDown(); };
+					const bool bEnsureFailed = !IsTearingDown() && UE::Zen::TryGetLocalServiceRunContext(RunContext)
+						&& !UE::Zen::EnsureLocalServiceRunning(RunContext, LocalPort, IsTearingDown);
+					bOpenInFlight.store(false);
+					// Teardown abandonment is cancellation, not launch failure.
+					if (IsTearingDown())
+					{
+						return;
+					}
+					if (bEnsureFailed)
+					{
+						UE_LOGF(LogBuildSelection, Warning, "Could not ensure a local zen server is running; not opening the dashboard URL");
+						return;
+					}
+					UE::Zen::OpenUrlOnGameThread(FString::Printf(TEXT("http://localhost:%d/dashboard/?page=project&project=%s"), LocalPort, *Destination));
+				},
+				UE::Tasks::ETaskPriority::BackgroundNormal));
 		}
-		FPlatformProcess::LaunchURL(*FString::Printf(TEXT("http://localhost:%d/dashboard/?page=project&project=%s"), LocalPort, *GetEffectiveDestination()), nullptr, nullptr);
+		else
+		{
+			UE_LOGF(LogBuildSelection, Display, "A dashboard URL is already being opened; ignoring this request until it completes");
+		}
 	}
 	else
 	{
@@ -2331,7 +2294,6 @@ TSharedRef<SWidget> SBuildSelection::GetGridPanel()
 	[
 		SNew(SHorizontalBox)
 
-		// Stream
 		+SHorizontalBox::Slot()
 		.AutoWidth()
 		.FillWidth(1.0f)
@@ -2379,7 +2341,6 @@ TSharedRef<SWidget> SBuildSelection::GetGridPanel()
 			]
 		]
 
-		// Project
 		+SHorizontalBox::Slot()
 		.AutoWidth()
 		.FillWidth(1.0f)
@@ -2427,7 +2388,6 @@ TSharedRef<SWidget> SBuildSelection::GetGridPanel()
 			]
 		]
 
-		// Build Type
 		+SHorizontalBox::Slot()
 		.AutoWidth()
 		.FillWidth(1.0f)
@@ -2479,7 +2439,6 @@ TSharedRef<SWidget> SBuildSelection::GetGridPanel()
 			]
 		]
 
-		// Text Filter
 		+SHorizontalBox::Slot()
 		.AutoWidth()
 		.FillWidth(1.0f)
@@ -2524,7 +2483,6 @@ TSharedRef<SWidget> SBuildSelection::GetGridPanel()
 			]
 		]
 
-		// Required Platforms
 		+SHorizontalBox::Slot()
 		.AutoWidth()
 		.FillWidth(1.0f)
@@ -2560,7 +2518,6 @@ TSharedRef<SWidget> SBuildSelection::GetGridPanel()
 			]
 		]
 
-		// Include Preflights
 		+SHorizontalBox::Slot()
 		.AutoWidth()
 		.HAlign(HAlign_Fill)

@@ -64,34 +64,23 @@ constexpr double GracefulTerminationTimeoutSeconds = 15.0;
 bool SendSoftTerminationSignal(FProcHandle ProcessHandle)
 {
 #if PLATFORM_WINDOWS
-	// FPlatformProcess::CreateProc always sets CREATE_NEW_PROCESS_GROUP, which
-	// causes Windows to implicitly disable CTRL_C_EVENT for the child. We use
-	// CTRL_BREAK_EVENT instead, which cannot be disabled and can target a
-	// specific process group (the child's PID equals its process group ID).
-	//
-	// GenerateConsoleCtrlEvent requires the caller to share a console with the
-	// target. The child is launched with bLaunchDetached=false, so it inherits
-	// our console when we have one. If we don't (e.g. GUI host), AttachConsole
-	// lets us temporarily join the child's console. We avoid calling FreeConsole
-	// up front to prevent destroying our own console — that would invalidate
-	// stdout/stderr handles and break concurrent I/O on other threads.
+	// CreateProc disables CTRL_C_EVENT via CREATE_NEW_PROCESS_GROUP; CTRL_BREAK_EVENT targets the child group.
+	// Console signals require a shared console. Never detach our existing console: other threads use its I/O handles.
 	DWORD ChildPid = ::GetProcessId(ProcessHandle.Get());
 	if (ChildPid == 0)
 	{
 		return false;
 	}
 
-	// Try to attach to the child's console. If we already share one,
-	// AttachConsole fails with ERROR_ACCESS_DENIED and we can proceed directly.
+	// ERROR_ACCESS_DENIED means a console is already attached.
 	bool bDidAttach = !!::AttachConsole(ChildPid);
 	if (!bDidAttach && ::GetLastError() != ERROR_ACCESS_DENIED)
 	{
-		// Child has no console — cannot send a console control event.
+		// Console control events require a console.
 		return false;
 	}
 
-	// CTRL_BREAK_EVENT with a non-zero process group ID only targets that
-	// group, so our own process will not receive the signal.
+	// A nonzero process-group ID keeps the signal out of our own group.
 	BOOL bResult = ::GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, ChildPid);
 
 	if (bDidAttach)
@@ -229,7 +218,7 @@ void FAccessToken::SetToken(const FStringView Scheme, const FStringView Token)
 	FPlatformString::Convert(Header.GetData() + TokenIndex, TokenLen, Token.GetData(), Token.Len());
 	Serial.fetch_add(1, std::memory_order_relaxed);
 }
-} // namespace Private
+}
 
 bool LoadFromCompactBinary(FCbFieldView Field, FStringView BucketId, FBuildServiceInstance::FBuildRecord& OutBuildRecord)
 {
@@ -343,7 +332,7 @@ FBuildServiceInstance::Connect(bool bAllowInteractive, FOnConnectionComplete&& O
 		HostBuilder.AddFromString(Settings.GetHost());
 		bool bHostResolvingSucceeded = HostBuilder.ResolveHost(/* Warning timeout */ 1.0, 4.0 /* Max duration timeout*/, PendingResolvedHost, ResolvedLatency);
 		
-		// even if we fail to resolve a host to use the returned host will at least contain the first of the possible hosts which we can attempt to use
+		// Resolution failure still returns the first candidate for a connection attempt.
 		ResolvedHost = *WriteToString<128>(PendingResolvedHost);
 
 		if (!bHostResolvingSucceeded)
@@ -1026,8 +1015,7 @@ void
 FBuildServiceInstance::Initialize()
 {
 #if WITH_SSL
-	// Load SSL module during HTTP module's StatupModule() to make sure module manager figures out the dependencies correctly
-	// and doesn't unload SSL before unloading HTTP module at exit
+	// Load SSL here so module teardown keeps it alive until HTTP has shut down.
 	FSslModule::Get();
 #endif
 	ISocketSubsystem::Get();
@@ -1057,13 +1045,11 @@ FBuildServiceInstance::AcquireAccessToken(EDesktopLoginInteractionLevel Interact
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(BuildServiceInstance_AcquireAccessToken);
 
-	// In case many requests wants to update the token at the same time
-	// get the current serial while we wait to take the CS.
+	// Snapshot the serial before locking to detect a refresh completed by another request.
 	const uint32 WantsToUpdateTokenSerial = Access ? Access->GetSerial() : 0;
 
 	FScopeLock Lock(&AccessCs);
 
-	// If the token was updated while we waited to take the lock, then it should now be valid.
 	if (Access && Access->GetSerial() > WantsToUpdateTokenSerial)
 	{
 		UE_LOGF(LogBuildServiceInstance, Display,
@@ -1111,7 +1097,6 @@ FBuildServiceInstance::AcquireAccessToken(EDesktopLoginInteractionLevel Interact
 void
 FBuildServiceInstance::SetAccessTokenAndUnlock(FScopeLock& Lock, FStringView Token, double RefreshDelay)
 {
-	// Cache the expired refresh handle.
 	FTSTicker::FDelegateHandle ExpiredRefreshAccessTokenHandle = MoveTemp(RefreshAccessTokenHandle);
 	RefreshAccessTokenHandle.Reset();
 
@@ -1124,7 +1109,7 @@ FBuildServiceInstance::SetAccessTokenAndUnlock(FScopeLock& Lock, FStringView Tok
 	constexpr double RefreshGracePeriod = 20.0f;
 	if (RefreshDelay > RefreshGracePeriod)
 	{
-		// Schedule a refresh of the token ahead of expiry time (this will not work in commandlets)
+		// Ticker refresh is unavailable in commandlets.
 		if (!IsRunningCommandlet())
 		{
 			UE_LOGF(LogBuildServiceInstance, Display,
@@ -1142,7 +1127,6 @@ FBuildServiceInstance::SetAccessTokenAndUnlock(FScopeLock& Lock, FStringView Tok
 			), float(FMath::Min(RefreshDelay - RefreshGracePeriod, MAX_flt)));
 		}
 
-		// Schedule a forced refresh of the token when the scheduled refresh is starved or unavailable.
 		RefreshAccessTokenTime = FPlatformTime::Seconds() + RefreshDelay - RefreshGracePeriod * 0.5f;
 	}
 	else
@@ -1150,12 +1134,9 @@ FBuildServiceInstance::SetAccessTokenAndUnlock(FScopeLock& Lock, FStringView Tok
 		RefreshAccessTokenTime = 0.0;
 	}
 
-	// Reset failed login attempts, the service is indeed alive.
 	FailedLoginAttempts = 0;
 
-	// Unlock the critical section before attempting to remove the expired refresh handle.
-	// The associated ticker delegate could already be executing, which could cause a
-	// hang in RemoveTicker when the critical section is locked.
+	// RemoveTicker may wait on a delegate needing this lock; release it first.
 	Lock.Unlock();
 	if (ExpiredRefreshAccessTokenHandle.IsValid())
 	{
@@ -1211,8 +1192,7 @@ FBuildServiceInstance::InvokeZenUtilitySync(FStringView InCommandLineArgs, FStri
 
 	FString AbsoluteUtilityPath = FPaths::ConvertRelativePathToFull(ZenUtilityPath);
 
-	// Log the command being run, mirroring the build-download path. The access token
-	// (appended by AddZenUtilityBuildServerArguments) is redacted so it never reaches the log.
+	// Access tokens must never reach the command log.
 	{
 		FString LoggedCommandLineArgs = CommandLineArgs;
 		const TCHAR* AccessTokenPrefix = TEXT("--access-token \"");
@@ -1250,7 +1230,6 @@ FBuildServiceInstance::InvokeZenUtilitySync(FStringView InCommandLineArgs, FStri
 			UE_LOGF(LogBuildServiceInstance, Warning, "%ls", *MessageString);
 			RecordZenServerEvent(false, MessageString);
 			
-			// Wait for execution to be terminated
 			while (MonitoredUtilityProcess.Update())
 			{
 				Duration = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - StartTime);
@@ -1337,6 +1316,12 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 			continue;
 		}
 		TSharedRef<Private::FBuildTransferState> State(OptionalState.GetValue());
+		auto CancelForShutdown = [this, &State]()
+		{
+			State->TransferStartTime = State->TransferEndTime = FMonotonicTimePoint::Now();
+			State->Status = EBuildTransferStatus::Canceled;
+			RecordTransferStateEvent(State);
+		};
 
 		if (State->bCancelRequested.load(std::memory_order_relaxed))
 		{
@@ -1420,22 +1405,67 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 				FString SplitDelim(TEXT("/"));
 				State->Destination.Split(SplitDelim, &DestinationProjectId, &DestinationOplogId);
 
+				// Externally launched servers have no run context; use the seeded endpoint.
 				UE::Zen::FZenLocalServiceRunContext RunContext;
 				uint16 LocalPort = 8558;
-				if (UE::Zen::TryGetLocalServiceRunContext(RunContext))
+				auto IsTransferAbandoned = [this, &State]()
 				{
-					if (!UE::Zen::IsLocalServiceRunning(*RunContext.GetDataPath(), &LocalPort))
+					return State->bCancelRequested.load(std::memory_order_relaxed) || bBuildTransferThreadStopping.load(std::memory_order_relaxed);
+				};
+				// Shutdown must not wait on a launch-lock attempt.
+				if (UE::Zen::TryGetLocalServiceRunContext(RunContext)
+					&& (IsEngineExitRequested() || IsTransferAbandoned() || !UE::Zen::EnsureLocalServiceRunning(RunContext, LocalPort, IsTransferAbandoned)))
+				{
+					// The seeded port may belong to a different directory; do not transfer after Ensure refuses it.
+					FString LogFilename;
+					FString FailureMessage;
 					{
-						UE::Zen::StartLocalService(RunContext);
-						UE::Zen::IsLocalServiceRunning(*RunContext.GetDataPath(), &LocalPort);
+						FWriteScopeLock _(State->Lock);
+						// Preserve cancellation recorded during Ensure.
+						if (State->bCancelRequested.load(std::memory_order_relaxed))
+						{
+							continue;
+						}
+						// Exit/worker shutdown is cancellation, not a launch failure.
+						if (IsEngineExitRequested() || bBuildTransferThreadStopping.load(std::memory_order_relaxed))
+						{
+							CancelForShutdown();
+							continue;
+						}
+						UE_LOGF(LogBuildServiceInstance, Warning, "Could not ensure a local zen server is running for '%ls'; failing the oplog transfer", *State->Destination);
+						FailureMessage = FString::Printf(TEXT("Could not ensure a local zen server is running for '%s'; the transfer was not started."), *State->Destination);
+						State->TransferStartTime = State->TransferEndTime = FMonotonicTimePoint::Now();
+						State->Status = EBuildTransferStatus::Failed;
+						// Pre-launch failures need recent output for the transfer's progress and description.
+						State->RecentOutputLines[State->NextOutputLineIndex++] = FailureMessage;
+						LogFilename = State->GetLogFilename();
+						RecordTransferStateEvent(State);
 					}
+					// File I/O outside the lock the UI's status reads take.
+					FOutputDeviceFile::CreateBackupCopy(*LogFilename);
+					if (TUniquePtr<FArchive> LogFile = TUniquePtr<FArchive>(IFileManager::Get().CreateFileWriter(*LogFilename, FILEWRITE_Silent | FILEWRITE_AllowRead)))
+					{
+						LogFile->Logf(TEXT("%s"), *FailureMessage);
+					}
+					continue;
+				}
+				// Preserve cancellation recorded while Ensure waited.
+				if (State->bCancelRequested.load(std::memory_order_relaxed))
+				{
+					continue;
+				}
+				// Do not start setup processes after shutdown.
+				if (IsEngineExitRequested() || bBuildTransferThreadStopping.load(std::memory_order_relaxed))
+				{
+					FWriteScopeLock _(State->Lock);
+					CancelForShutdown();
+					continue;
 				}
 
 				FString RootDir;
 				FString EngineDir;
 				FString ProjectFilePath;
 
-				// Try to derive the project file path from destination project in zenserver if possible
 				FString ProjectInfoText;
 				if (InvokeZenUtilitySync(FString::Printf(TEXT("project-info --project \"%s\""),
 					*DestinationProjectId), &ProjectInfoText))
@@ -1456,7 +1486,6 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 					}
 				}
 
-				// Only use the specified root/engine/project file path if we didn't determine one from the destination project in zenserver
 				if (RootDir.IsEmpty())
 				{
 					RootDir = State->RootDir;
@@ -1545,6 +1574,14 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 			CommandLineBuilder.Append(TEXT(" --boost-worker-memory"));
 		}
 
+		// Setup ran synchronous utilities that a shutdown request may have outlasted; the transfer must not start after it.
+		if (IsEngineExitRequested() || bBuildTransferThreadStopping.load(std::memory_order_relaxed))
+		{
+			FWriteScopeLock _(State->Lock);
+			CancelForShutdown();
+			continue;
+		}
+
 		UE_LOGF(LogBuildServiceInstance, Display, "Running: \"%ls\" %ls.", *ZenUtilityPath, *CommandLineBuilder);
 		FMonitoredProcess MonitoredUtilityProcess(ZenUtilityPath, *CommandLineBuilder, FPaths::GetPath(ZenUtilityPath), true);
 		MonitoredUtilityProcess.OnOutput().BindSPLambda(State, [State](FString Output)
@@ -1552,10 +1589,10 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 			FReadScopeLock _(State->Lock);
 			if (State->OutputLogFile)
 			{
-				State->OutputLogFile->Logf(TEXT("%s"), *Output);	// Log should be unaltered output
+				State->OutputLogFile->Logf(TEXT("%s"), *Output);	// Preserve raw output in the log even when display formatting changes.
 				State->OutputLogFile->Flush();
 			}
-			if (!Output.IsEmpty())	// Skip empty lines
+			if (!Output.IsEmpty())
 			{
 				if (Output.StartsWith(TEXT("@progress push")))
 				{
@@ -1588,13 +1625,13 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 							if ((Percent != 0.0f) || (PossiblePercentText.Len() == 1 && PossiblePercentText[0] == TCHAR('0')))
 							{
 								CurrentState.Percent = Percent;
-								return; // Do not print the percent progress alone
+								return;
 							}
 						}
 					}
 					CurrentState.Detail = Output;
 					Output = FString::Printf(TEXT("[%s %d%%] %s"), *CurrentState.Label, (int32)CurrentState.Percent, *Output);
-					// Deliberate fall-through so that the text is printed;
+					// Fall through to print the progress text.
 				}
 				State->RecentOutputLines[State->NextOutputLineIndex++] = MoveTemp(Output);
 			}
@@ -1638,7 +1675,7 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 			double Duration = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - StartTime);
 			if (bBuildTransferThreadStopping.load(std::memory_order_relaxed) || State->bCancelRequested.load(std::memory_order_relaxed))
 			{
-				// Send Ctrl+Break / SIGINT to allow graceful shutdown
+				// Allow the child to flush state before forced termination.
 				bool bSentSignal = SendSoftTerminationSignal(MonitoredUtilityProcess.GetProcessHandle());
 				if (bSentSignal)
 				{
@@ -1654,7 +1691,6 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 					MonitoredUtilityProcess.Cancel(true);
 				}
 
-				// Wait for graceful exit (or immediate exit if hard-terminated above)
 				const uint64 GraceStartTime = FPlatformTime::Cycles64();
 				bool bExitedGracefully = false;
 				while (MonitoredUtilityProcess.Update())
@@ -1672,7 +1708,6 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 					bExitedGracefully = true;
 				}
 
-				// If still running after grace period, hard terminate
 				if (!bExitedGracefully && bSentSignal)
 				{
 					UE_LOGF(LogBuildServiceInstance, Warning,
@@ -1779,7 +1814,6 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 void
 FBuildServiceInstance::RecordAcquireAccessTokenEvent(bool Succeeded, const FString& MessageString)
 {
-	// Generate and send Telemetry Event for accessing the Access Token
 #if UE_ZEN_WITH_STUDIO_TELEMETRY
 	if (FStudioTelemetry::IsAvailable())
 	{
@@ -1798,7 +1832,6 @@ FBuildServiceInstance::RecordAcquireAccessTokenEvent(bool Succeeded, const FStri
 
 void FBuildServiceInstance::RecordConnectionEvent(bool Succeeded, const FString& MessageString)
 {
-	// Generate and send Telemetry Event for connection
 #if UE_ZEN_WITH_STUDIO_TELEMETRY
 	if (FStudioTelemetry::IsAvailable())
 	{
@@ -1817,7 +1850,6 @@ void FBuildServiceInstance::RecordConnectionEvent(bool Succeeded, const FString&
 void
 FBuildServiceInstance::RecordZenServerEvent(bool Succeeded, const FString& MessageString)
 {
-	// Generate and send Telemetry Event for interactions with the Zen Server
 #if UE_ZEN_WITH_STUDIO_TELEMETRY
 	if (FStudioTelemetry::IsAvailable())
 	{
@@ -1836,7 +1868,6 @@ FBuildServiceInstance::RecordZenServerEvent(bool Succeeded, const FString& Messa
 void
 FBuildServiceInstance::RecordTransferStateEvent(TSharedRef<Private::FBuildTransferState> State)
 {
-	// Generate and send Telemetry Event for the transfer state
 #if UE_ZEN_WITH_STUDIO_TELEMETRY
 	if (FStudioTelemetry::IsAvailable())
 	{
@@ -1892,4 +1923,4 @@ FBuildServiceInstance::RecordTransferStateEvent(TSharedRef<Private::FBuildTransf
 #endif
 }
 
-} // namespace UE::Zen::Build
+}

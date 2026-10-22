@@ -10614,7 +10614,8 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 				}
 
 				const UE::Zen::FServiceSettings& ZenServiceSettings = ZenServiceInstance.GetServiceSettings();
-				if (!SponsorProcessIds.IsEmpty() && ZenServiceSettings.IsAutoLaunch() &&
+				// System services ignore lifetime sponsorship.
+				if (!SponsorProcessIds.IsEmpty() && ZenServiceSettings.IsAutoLaunch() && !ZenServiceSettings.IsSystemService() &&
 					ZenServiceInstance.GetServiceSettings().SettingsVariant.Get<UE::Zen::FServiceAutoLaunchSettings>().bLimitProcessLifetime)
 				{
 					if (!ZenServiceInstance.AddSponsorProcessIDs(SponsorProcessIds))

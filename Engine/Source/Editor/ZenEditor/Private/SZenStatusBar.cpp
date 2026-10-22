@@ -47,13 +47,13 @@
 #include "Widgets/Text/STextBlock.h"
 #include "ZenDashboardLauncher.h"
 #include "ZenServiceInstanceManager.h"
+#include "ZenWidgetTasks.h"
 #include "Experimental/ZenServerInterface.h"
 
 class SWidget;
 struct FSlateBrush;
 
 #define LOCTEXT_NAMESPACE "ZenStatusBar"
-
 
 TSharedRef<FUICommandList> FZenStausBarCommands::ActionList(new FUICommandList());
 TSharedPtr<UE::Zen::FServiceInstanceManager> FZenStausBarCommands::ServiceInstanceManager;
@@ -64,7 +64,6 @@ static const FName ZenMenuStoreSectionName(TEXT("ZenStatusBarMenu.StoreSection")
 static const FName ZenMenuToolsSectionName(TEXT("ZenStatusBarMenu.ToolsSection"));
 static const FName ZenMenuCacheSectionName(TEXT("ZenStatusBarMenu.CacheSection"));
 static const FName ZenMenuServerActionsSubMenuName(TEXT("ZenStatusBarMenu.ServerActions"));
-
 
 FZenStausBarCommands::FZenStausBarCommands()
 	: TCommands<FZenStausBarCommands>
@@ -180,13 +179,21 @@ void FZenStausBarCommands::RestartZenServer_Clicked()
 void FZenStausBarCommands::ViewZenStore_Clicked()
 {
 	using namespace UE::Zen;
-	TSharedPtr<FZenServiceInstance> ServerInstance = ServiceInstanceManager.Get()->GetZenServiceInstance();
+	TSharedPtr<FZenServiceInstance> ServerInstance;
+	if (TSharedPtr<FServiceInstanceManager> Manager = ServiceInstanceManager)
+	{
+		ServerInstance = Manager->GetZenServiceInstance();
+	}
 
 	if (ServerInstance.IsValid())
 	{
 		FString URL = ServerInstance->GetEndpoint().GetURL();
 		FPlatformProcess::LaunchURL(*FString::Printf(TEXT("%s/dashboard/?"), *URL), nullptr, nullptr);
+		return;
 	}
+
+	// Unresolved endpoints require a background lookup; failure must not open a default URL.
+	OpenLocalServiceUrlAsync(TEXT("/dashboard/?"));
 }
 
 void FZenStausBarCommands::LaunchZenDashboard_Clicked()
@@ -194,7 +201,6 @@ void FZenStausBarCommands::LaunchZenDashboard_Clicked()
 	using namespace UE::Zen;
 	FZenDashboardLauncher::Get()->StartZenDashboard(FZenDashboardLauncher::Get()->GetZenDashboardApplicationPath());
 }
-
 
 TSharedRef<SWidget> SZenStatusBarWidget::CreateStatusBarMenu()
 {
@@ -223,13 +229,22 @@ TSharedRef<SWidget> SZenStatusBarWidget::CreateStatusBarMenu()
 
 		{
 			Section.AddSubMenu(TEXT("ZenServerActionSubMenu"), LOCTEXT("ZenServerActions", "Server Actions"), LOCTEXT("ZenServerActionsSubMenu", "Server Actions"),
-				FNewToolMenuDelegate::CreateLambda([this](UToolMenu* InSubMenu)
+				FNewToolMenuDelegate::CreateLambda([](UToolMenu* InSubMenu)
 					{
 						using namespace UE::Zen;
-						TSharedPtr<FZenServiceInstance> ServerInstance = ServiceInstanceManager.Get()->GetZenServiceInstance();
+						// Use the commands' manager so action invalidation applies; global menu callbacks may outlive widgets.
+						// Unknown offers both actions; only confirmed occupancy/free state disables Start/Stop.
+						FServiceInstanceManager::EObservedState State = FServiceInstanceManager::EObservedState::Unknown;
+						if (TSharedPtr<FServiceInstanceManager> Manager = FZenStausBarCommands::ServiceInstanceManager)
+						{
+							Manager->GetZenServiceInstance();
+							State = Manager->GetObservedState();
+						}
+						const bool bOfferStart = State == FServiceInstanceManager::EObservedState::Stopped || State == FServiceInstanceManager::EObservedState::Unknown;
+						const bool bOfferStop  = State != FServiceInstanceManager::EObservedState::Stopped;
 						FToolMenuSection& Section = InSubMenu->AddSection(NAME_None);
-						
-						if (ServerInstance.IsValid() && ServerInstance->IsServiceRunning())
+
+						if (bOfferStop)
 						{
 							Section.AddMenuEntry(
 								FZenStausBarCommands::Get().StopZenServer,
@@ -245,7 +260,7 @@ TSharedRef<SWidget> SZenStatusBarWidget::CreateStatusBarMenu()
 								FSlateIcon(FAppStyle::GetAppStyleSetName(), "Zen.Server.Restart")
 							);
 						}
-						else
+						if (bOfferStart)
 						{
 							Section.AddMenuEntry(
 								FZenStausBarCommands::Get().StartZenServer,
@@ -298,9 +313,7 @@ TSharedRef<SWidget> SZenStatusBarWidget::CreateStatusBarMenu()
 }
 
 void SZenStatusBarWidget::Construct(const FArguments& InArgs)
-{	
-	ServiceInstanceManager = MakeShared<UE::Zen::FServiceInstanceManager>();
-
+{
 	this->ChildSlot
 	[
 		SNew(SComboButton)
@@ -379,53 +392,31 @@ void SZenStatusBarWidget::Construct(const FArguments& InArgs)
 EActiveTimerReturnType SZenStatusBarWidget::UpdateBusyIndicator(double InCurrentTime, float InDeltaTime)
 {	
 	using namespace UE::Zen;
-	TSharedPtr<FZenServiceInstance> ServerInstance = ServiceInstanceManager.Get()->GetZenServiceInstance();
-
-	static int64 LastTotalHits=0;
-	static int64 LastTotalReads=0;
-	static int64 LastTotalWrites=0;
+	// Share the commands' manager so action completion invalidates this reader.
+	TSharedPtr<FServiceInstanceManager> Manager = FZenStausBarCommands::ServiceInstanceManager;
+	TSharedPtr<FZenServiceInstance>		ServerInstance;
+	if (Manager.IsValid())
+	{
+		ServerInstance = Manager->GetZenServiceInstance();
+	}
 
 	if (ServerInstance.IsValid() && ServerInstance->IsServiceRunning())
 	{
+		// Stats feed endpoint health even though this widget's busy flags come from DDC.
 		FZenCacheStats CacheStats;
 		ServerInstance->GetCacheStats(CacheStats);
-
 		FZenProjectStats ProjectStats;
 		ServerInstance->GetProjectStats(ProjectStats);
 
-		const int64 TotalCacheHits = CacheStats.General.Hits + CacheStats.General.CidHits;
-		const int64 TotalCacheWrites = CacheStats.General.Writes + CacheStats.General.CidWrites;
-		const int64 TotalProjectReads = ProjectStats.General.Project.ReadCount + ProjectStats.General.Oplog.ReadCount;
-		const int64 TotalProjectWrites = ProjectStats.General.Project.ReadCount + ProjectStats.General.Oplog.ReadCount;
-
-		const int64 TotalHits = TotalCacheHits;
-		const int64 TotalReads = TotalProjectReads;
-		const int64 TotalWrites = TotalCacheWrites + TotalProjectWrites;
-			
 		IsRunning = true;
-		IsDownloading = CacheStats.Upstream.Reading;
-		IsUploading = CacheStats.Upstream.Writing;
-		IsReading = TotalReads > LastTotalReads;
-		IsWriting = TotalWrites > LastTotalWrites;
-
-		LastTotalHits = TotalHits;
-		LastTotalReads = TotalReads;
-		LastTotalWrites = TotalWrites;
+		IsInTransition = false;
 	}
 	else
 	{
 		IsRunning = false;
-		IsDownloading = false;
-		IsUploading = false;
-		IsReading = false;
-		IsWriting = false;
-
-		LastTotalHits = 0;
-		LastTotalReads = 0;
-		LastTotalWrites = 0;
+		// No resolved instance can mean pending work, not a confirmed stop.
+		IsInTransition = Manager.IsValid() && Manager->GetObservedState() != FServiceInstanceManager::EObservedState::Stopped;
 	}
-
-	IsBusy = IsUploading || IsDownloading || IsReading || IsWriting;
 
 	FDerivedDataInformation::UpdateRemoteCacheState();
 
@@ -451,15 +442,6 @@ EActiveTimerReturnType SZenStatusBarWidget::UpdateBusyIndicator(double InCurrent
 		ElapsedDownloadTime = 0.0;
 	}
 
-	if (IsBusy)
-	{
-		ElapsedBusyTime += fmod(InDeltaTime, 3600.0);
-	}
-	else
-	{
-		ElapsedBusyTime = 0;
-	}
-
 	return EActiveTimerReturnType::Continue;
 }
 
@@ -469,7 +451,6 @@ EActiveTimerReturnType SZenStatusBarWidget::UpdateWarnings(double InCurrentTime,
 	{
 		if ( NotificationItem.IsValid() == false || NotificationItem->GetCompletionState()== SNotificationItem::CS_None)
 		{
-			// No existing notification or the existing one has finished
 			TPromise<TWeakPtr<SNotificationItem>> NotificationPromise;
 
 			FNotificationInfo Info(FDerivedDataInformation::GetRemoteCacheWarningMessage());
@@ -502,7 +483,6 @@ EActiveTimerReturnType SZenStatusBarWidget::UpdateWarnings(double InCurrentTime,
 	}
 	else
 	{
-		// No longer any warnings
 		if (NotificationItem.IsValid())
 		{
 			NotificationItem->SetCompletionState(SNotificationItem::CS_None);
@@ -533,7 +513,7 @@ FText SZenStatusBarWidget::GetServerStateToolTipText() const
 	}
 	else
 	{
-		DescBuilder.AppendLineFormat(LOCTEXT("ZenServerStaus", "{0}"), FText::FromString(TEXT("Stopped")));
+		DescBuilder.AppendLineFormat(LOCTEXT("ZenServerStaus", "{0}"), FText::FromString(IsInTransition ? TEXT("...") : TEXT("Stopped")));
 	}
 
 	return DescBuilder.ToText();
@@ -558,6 +538,5 @@ const FSlateBrush* SZenStatusBarWidget::GetServerStateBadgeIcon() const
 
 	return FAppStyle::Get().GetBrush("Zen.Status.Unavailable");
 }
-
 
 #undef LOCTEXT_NAMESPACE

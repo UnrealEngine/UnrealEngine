@@ -20,7 +20,7 @@
 
 void SZenStoreStausDialog::Construct(const FArguments& InArgs)
 {
-	TSharedPtr<UE::Zen::FServiceInstanceManager> ServiceInstanceManager = MakeShared<UE::Zen::FServiceInstanceManager>();
+	ServiceInstanceManager = InArgs._ServiceInstanceManager.IsValid() ? InArgs._ServiceInstanceManager : MakeShared<UE::Zen::FServiceInstanceManager>();
 
 	this->ChildSlot
 		[
@@ -32,8 +32,8 @@ void SZenStoreStausDialog::Construct(const FArguments& InArgs)
 				[
 					SNew(SZenServiceStatus)
 						.ZenServiceInstance(ServiceInstanceManager.ToSharedRef(), &UE::Zen::FServiceInstanceManager::GetZenServiceInstance)
+						.ObservedServerState(ServiceInstanceManager.ToSharedRef(), &UE::Zen::FServiceInstanceManager::GetObservedState)
 				]
-				// Stats panel
 				+ SVerticalBox::Slot()
 				.AutoHeight()
 				.Padding(0.0f, 10.0f, 0.0f, 0.0f)

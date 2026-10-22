@@ -3,9 +3,6 @@
 #include "SZenServiceStatus.h"
 #include "Experimental/ZenServerInterface.h"
 #include "Internationalization/FastDecimalFormat.h"
-#include "Math/BasicMathExpressionEvaluator.h"
-#include "Math/UnitConversion.h"
-#include "Misc/ExpressionParser.h"
 #include "Styling/StyleColors.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
@@ -19,6 +16,7 @@
 void SZenServiceStatus::Construct(const FArguments& InArgs)
 {
 	ZenServiceInstance = InArgs._ZenServiceInstance;
+	ObservedServerState = InArgs._ObservedServerState;
 
 	this->ChildSlot
 	[
@@ -27,43 +25,44 @@ void SZenServiceStatus::Construct(const FArguments& InArgs)
 		+ SVerticalBox::Slot()
 		.AutoHeight()
 		.Padding(0, 0, 0, 0)
-		.Expose(GridSlot)
 		[
 			GetGridPanel()
 		]
 	];
 
 	UpdateState(0.0, 0.0);
-	RegisterActiveTimer(0.5f, FWidgetActiveTimerDelegate::CreateSP(this, &SZenServiceStatus::UpdateState));
+
+	// Stats are asynchronous/rate-limited; refresh need not spawn a status query.
+	RegisterActiveTimer(1.0f, FWidgetActiveTimerDelegate::CreateSP(this, &SZenServiceStatus::UpdateState));
 }
 
 EActiveTimerReturnType SZenServiceStatus::UpdateState(double InCurrentTime, float InDeltaTime)
 {
-	uint32 LastStateIndex = ActiveStateIndex.load(std::memory_order_relaxed);
-	uint32 NextStateIndex = (LastStateIndex + 1)%NumState;
-	FState& NextState = State[NextStateIndex];
+	FState& NextState = State;
 	NextState.bGotRunContext = UE::Zen::TryGetLocalServiceRunContext(NextState.RunContext);
 	NextState.Version = UE::Zen::GetLocalServiceInstallVersion(false);
-	if (NextState.bGotRunContext)
-	{
-		NextState.bIsRunning = UE::Zen::IsLocalServiceRunning(*NextState.RunContext.GetDataPath(), &NextState.LocalPort);
-	}
 
+	// Reuse the manager's resolved endpoint rather than spawn zen on each refresh.
+	// Reset validity flags before reusing State; stale bodies remain hidden behind bHaveStats.
+	NextState.LocalPort = 0;
 	NextState.GCStatus = UE::Zen::FGCStatus{};
 	NextState.bHaveStats = false;
-	if (NextState.bIsRunning)
+
+	if (TSharedPtr<UE::Zen::FZenServiceInstance> ServiceInstance = ZenServiceInstance.Get())
 	{
-		if (TSharedPtr<UE::Zen::FZenServiceInstance> ServiceInstance = ZenServiceInstance.Get())
+		NextState.ServerState = UE::Zen::FServiceInstanceManager::EObservedState::Running;
+		NextState.LocalPort = ServiceInstance->GetEndpoint().GetPort();
+
+		ServiceInstance->GetGCStatus(NextState.GCStatus);
+		if (ServiceInstance->GetCacheStats(NextState.ZenCacheStats) && ServiceInstance->GetProjectStats(NextState.ZenProjectStats))
 		{
-			ServiceInstance->GetGCStatus(NextState.GCStatus);
-			if (ServiceInstance->GetCacheStats(NextState.ZenCacheStats) && ServiceInstance->GetProjectStats(NextState.ZenProjectStats))
-			{
-				NextState.bHaveStats = true;
-			}
+			NextState.bHaveStats = true;
 		}
 	}
-
-	ActiveStateIndex.compare_exchange_weak(LastStateIndex, NextStateIndex, std::memory_order_relaxed);
+	else
+	{
+		NextState.ServerState = ObservedServerState.Get(UE::Zen::FServiceInstanceManager::EObservedState::Unknown);
+	}
 
 	return EActiveTimerReturnType::Continue;
 }
@@ -94,7 +93,7 @@ FReply SZenServiceStatus::ExploreExecutablePath_OnClicked()
 
 const SZenServiceStatus::FState& SZenServiceStatus::GetCurrentState() const
 {
-	return State[ActiveStateIndex.load(std::memory_order_relaxed)];
+	return State;
 }
 
 TSharedRef<SWidget> SZenServiceStatus::GetGridPanel()
@@ -132,13 +131,17 @@ TSharedRef<SWidget> SZenServiceStatus::GetGridPanel()
 			FText ServiceStatus = LOCTEXT("ServiceStatus_NotInstalled", "Not installed");
 			if (CurrentState.bGotRunContext)
 			{
-				if (CurrentState.bIsRunning && (CurrentState.LocalPort != 0))
+				if (CurrentState.ServerState == UE::Zen::FServiceInstanceManager::EObservedState::Running && (CurrentState.LocalPort != 0))
 				{
 					ServiceStatus = LOCTEXT("ServiceStatus_Running", "Running");
 				}
-				else
+				else if (CurrentState.ServerState == UE::Zen::FServiceInstanceManager::EObservedState::Stopped)
 				{
 					ServiceStatus = LOCTEXT("ServiceStatus_Stopped", "Stopped");
+				}
+				else
+				{
+					ServiceStatus = LOCTEXT("ServiceStatus_InTransition", "...");
 				}
 			}
 			return ServiceStatus;
@@ -216,7 +219,7 @@ TSharedRef<SWidget> SZenServiceStatus::GetGridPanel()
 			{
 				const FState& CurrentState = GetCurrentState();
 				FText BrowseText = LOCTEXT("ServiceStatus_NoBrowseValue", "-");
-				if (CurrentState.bGotRunContext && CurrentState.bIsRunning && (CurrentState.LocalPort != 0))
+				if (CurrentState.bGotRunContext && CurrentState.ServerState == UE::Zen::FServiceInstanceManager::EObservedState::Running && (CurrentState.LocalPort != 0))
 				{
 					BrowseText = FText::Format(LOCTEXT("ServiceStatus_BrowseLink", "http://localhost:{0}/dashboard/"),
 						FText::AsNumber(CurrentState.LocalPort, &FNumberFormattingOptions::DefaultNoGrouping()));
@@ -226,7 +229,7 @@ TSharedRef<SWidget> SZenServiceStatus::GetGridPanel()
 			.OnNavigate_Lambda([this]
 			{
 				const FState& CurrentState = GetCurrentState();
-				if (CurrentState.bGotRunContext && CurrentState.bIsRunning && (CurrentState.LocalPort != 0))
+				if (CurrentState.bGotRunContext && CurrentState.ServerState == UE::Zen::FServiceInstanceManager::EObservedState::Running && (CurrentState.LocalPort != 0))
 				{
 					FPlatformProcess::LaunchURL(*FString::Printf(TEXT("http://localhost:%d/dashboard/"), CurrentState.LocalPort), nullptr, nullptr);
 				}
@@ -243,12 +246,12 @@ TSharedRef<SWidget> SZenServiceStatus::GetGridPanel()
 			.IsEnabled_Lambda([this]
 			{
 				const FState& CurrentState = GetCurrentState();
-				return CurrentState.bGotRunContext && CurrentState.bIsRunning && (CurrentState.LocalPort != 0);
+				return CurrentState.bGotRunContext && CurrentState.ServerState == UE::Zen::FServiceInstanceManager::EObservedState::Running && (CurrentState.LocalPort != 0);
 			})
 			.OnClicked_Lambda([this]
 			{
 				const FState& CurrentState = GetCurrentState();
-				if (CurrentState.bGotRunContext && CurrentState.bIsRunning && (CurrentState.LocalPort != 0))
+				if (CurrentState.bGotRunContext && CurrentState.ServerState == UE::Zen::FServiceInstanceManager::EObservedState::Running && (CurrentState.LocalPort != 0))
 				{
 					FPlatformProcess::LaunchURL(*FString::Printf(TEXT("http://localhost:%d/dashboard/"), CurrentState.LocalPort), nullptr, nullptr);
 					return FReply::Handled();
@@ -281,7 +284,8 @@ TSharedRef<SWidget> SZenServiceStatus::GetGridPanel()
 		.Text_Lambda([this]
 		{
 			const FState& CurrentState = GetCurrentState();
-			if (CurrentState.LocalPort == 0)
+			// Empty description is unknown, not an active GC.
+			if (CurrentState.ServerState != UE::Zen::FServiceInstanceManager::EObservedState::Running || CurrentState.GCStatus.Description.IsEmpty())
 			{
 				return LOCTEXT("ServiceStatus_NoGCStatusValue", "-");
 			}
@@ -390,7 +394,6 @@ TSharedRef<SWidget> SZenServiceStatus::GetGridPanel()
 
 		+ SHorizontalBox::Slot()
 		.AutoWidth()
-		//.MaxWidth(350)
 		.VAlign(VAlign_Bottom)
 		[
 			SNew(STextBlock)
@@ -425,7 +428,6 @@ TSharedRef<SWidget> SZenServiceStatus::GetGridPanel()
 	];
 
 	++Row;
-
 
 	return Panel;
 }

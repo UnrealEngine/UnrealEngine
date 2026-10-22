@@ -2,15 +2,13 @@
 
 #include "ZenDashboard.h"
 #include "Experimental/ZenServerInterface.h"
-#include "Features/IModularFeatures.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/Notifications/NotificationManager.h"
+#include "Widgets/Notifications/SNotificationList.h"
 #include "GenericPlatform/GenericPlatformFile.h"
 #include "HAL/PlatformProcess.h"
-#include "Misc/CompilationResult.h"
 #include "Misc/MessageDialog.h"
-#include "Misc/Optional.h"
 #include "Misc/Timespan.h"
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
@@ -24,13 +22,9 @@
 #include "SZenProjectStatistics.h"
 #include "SZenServiceStatus.h"
 #include "SZenWorkspaces.h"
+#include "Async/Async.h"
 #include "Tasks/Task.h"
 #include "Templates/SharedPointer.h"
-#include "Widgets/Input/SButton.h"
-#include "Widgets/Input/SButton.h"
-#include "Widgets/Input/SCheckBox.h"
-#include "Widgets/Notifications/SNotificationList.h"
-#include "Widgets/Text/STextBlock.h"
 #include "ZenDashboardStyle.h"
 
 #if PLATFORM_WINDOWS
@@ -50,11 +44,24 @@
 
 #define LOCTEXT_NAMESPACE "ZenDashboard"
 
-// These macros are not properly defined by UBT in the case of an engine program with bTreatAsEngineModule=true
-// So define them here as a workaround
+// UBT omits these macros for engine programs using bTreatAsEngineModule.
 #define IMPLEMENT_ENCRYPTION_KEY_REGISTRATION()
 #define IMPLEMENT_SIGNING_KEY_REGISTRATION()
 IMPLEMENT_APPLICATION(ZenDashboard, "ZenDashboard");
+
+DEFINE_LOG_CATEGORY_STATIC(LogZenDashboard, Log, All);
+
+// Called from the server-action worker. QueueNotification is thread-safe: it enqueues to a lock-free
+// list that the game thread drains on tick, so no Slate widget is touched here.
+static void NotifyServerActionFailure(const FText& Message)
+{
+	if (!IsEngineExitRequested() && FSlateApplication::IsInitialized())
+	{
+		auto* Info = new FNotificationInfo(Message);
+		Info->ExpireDuration = 8.0f;
+		FSlateNotificationManager::Get().QueueNotification(Info);
+	}
+}
 
 static void OnRequestExit()
 {
@@ -66,7 +73,6 @@ static void HideOnCloseOverride(const TSharedRef<SWindow>& WindowBeingClosed)
 	WindowBeingClosed->HideWindow();
 }
 
-// Controls whether we want the ZenDashboard app to behave as a systray app.  Currently only supported for windows.
 #define UE_ZENDASHBOARD_SYSTRAY 0
 
 #if UE_ZENDASHBOARD_SYSTRAY && PLATFORM_WINDOWS
@@ -85,16 +91,17 @@ class FZenDashboardApp
 	: IWindowsMessageHandler
 #endif
 {
-	FCriticalSection CriticalSection;
 	FSlateApplication& Slate;
 	TSharedPtr<SWindow> Window;
-	TSharedPtr<SNotificationItem> CompileNotification;
 	TSharedPtr<UE::Zen::FServiceInstanceManager> ServiceInstanceManager;
-	TArray<FSimpleDelegate> MainThreadTasks;
 	TSharedPtr<SZenWorkspaces> ZenWorkspacesWidget;
 	TWeakPtr<SWindow> BenchmarksWindow;
 
-	std::atomic<bool> bLatentExclusiveOperationActive = false;
+	// Shared action state avoids capturing an app that may be destroyed before completion.
+	TSharedRef<std::atomic<bool>> bLatentExclusiveOperationActive = MakeShared<std::atomic<bool>>(false);
+
+	// Drain before app/task-graph teardown; completion queues game-thread work.
+	UE::Tasks::FTask PendingActionTask;
 
 #if UE_ZENDASHBOARD_SYSTRAY && PLATFORM_WINDOWS
 	bool ProcessMessage(HWND hwnd, uint32 msg, WPARAM wParam, LPARAM lParam, int32& OutResult) override
@@ -165,10 +172,7 @@ class FZenDashboardApp
 				}
 				break;
 			case CMD_EXITDASHBOARD:
-				if (CanExecuteExclusiveAction())
-				{
-					ExitDashboard();
-				}
+				ExitDashboard();
 				break;
 			}
 			break;
@@ -176,8 +180,9 @@ class FZenDashboardApp
 
 		return false;
 	}
-#endif // UE_ZENDASHBOARD_SYSTRAY && PLATFORM_WINDOWS
+#endif
 
+	// Exit must remain available while an action waits; shutdown drains the pending task.
 	void ExitDashboard()
 	{
 		FSlateApplication::Get().RequestDestroyWindow(Window.ToSharedRef());
@@ -185,71 +190,142 @@ class FZenDashboardApp
 
 	bool CanExecuteExclusiveAction()
 	{
-		return !bLatentExclusiveOperationActive;
+		return !bLatentExclusiveOperationActive->load();
+	}
+
+	// Missing context fails before any verb can log the action.
+	static void StartZenServerSync()
+	{
+		// Queued/restart work must not launch a server as the app exits.
+		if (IsEngineExitRequested())
+		{
+			return;
+		}
+		UE::Zen::FZenLocalServiceRunContext RunContext;
+		if (!UE::Zen::TryGetLocalServiceRunContext(RunContext))
+		{
+			UE_LOGF(LogZenDashboard, Warning, "Cannot start the local zen server: no run context is available");
+			return;
+		}
+		if (!UE::Zen::StartLocalService(RunContext))
+		{
+			NotifyServerActionFailure(NSLOCTEXT("ZenDashboard", "ZenStartFailed", "Could not start Zen Server. See the log for details."));
+		}
+	}
+
+	// Callers are gated by CanExecuteExclusiveAction, so one action is in flight at a time; invalidate before
+	// and after it so panels do not retain stale state.
+	void DispatchZenServerAction(const TCHAR* DebugName, TUniqueFunction<void()>&& Action)
+	{
+		*bLatentExclusiveOperationActive = true;
+		ServiceInstanceManager->InvalidateZenServiceInstance();
+		PendingActionTask = UE::Tasks::Launch(DebugName,
+			[Action = MoveTemp(Action),
+			 ActiveFlag = bLatentExclusiveOperationActive,
+			 Manager	= ServiceInstanceManager]()
+			{
+				Action();
+				AsyncTask(ENamedThreads::GameThread,
+					[ActiveFlag, Manager]()
+					{
+						Manager->InvalidateZenServiceInstance();
+						*ActiveFlag = false;
+					});
+			},
+			UE::Tasks::ETaskPriority::BackgroundNormal);
 	}
 
 	void StartZenServer()
 	{
-		UE::Zen::FZenLocalServiceRunContext RunContext;
-		if (UE::Zen::TryGetLocalServiceRunContext(RunContext))
-		{
-			UE::Zen::StartLocalService(RunContext);
-		}
+		DispatchZenServerAction(TEXT("ZenDashboardStart"), [] { StartZenServerSync(); });
 	}
 
 	void StopZenServer()
 	{
-		UE::Zen::FZenLocalServiceRunContext RunContext;
-		if (UE::Zen::TryGetLocalServiceRunContext(RunContext))
-		{
-			UE::Zen::StopLocalService(*RunContext.GetDataPath());
-		}
+		DispatchZenServerAction(TEXT("ZenDashboardStop"),
+			[]
+			{
+				UE::Zen::FZenLocalServiceRunContext RunContext;
+				if (!UE::Zen::TryGetLocalServiceRunContext(RunContext))
+				{
+					UE_LOGF(LogZenDashboard, Warning, "Cannot stop the local zen server: no run context is available");
+					NotifyServerActionFailure(NSLOCTEXT("ZenDashboard", "ZenStopFailed", "Could not stop Zen Server. See the log for details."));
+					return;
+				}
+				// Only Stop records intent; Restart and Delete must not suppress recovery after failure.
+				if (!UE::Zen::StopLocalServiceExplicitly(*RunContext.GetDataPath()))
+				{
+					NotifyServerActionFailure(NSLOCTEXT("ZenDashboard", "ZenStopFailed", "Could not stop Zen Server. See the log for details."));
+				}
+			});
 	}
 
 	void RestartZenServer()
 	{
-		StopZenServer();
-		StartZenServer();
+		DispatchZenServerAction(TEXT("ZenDashboardRestart"),
+			[]
+			{
+				// Resolve once so a missing context cannot be misreported as a failed stop.
+				UE::Zen::FZenLocalServiceRunContext RunContext;
+				if (!UE::Zen::TryGetLocalServiceRunContext(RunContext))
+				{
+					UE_LOGF(LogZenDashboard, Warning, "Cannot restart the local zen server: no run context is available");
+					return;
+				}
+				if (!UE::Zen::StopLocalService(*RunContext.GetDataPath()))
+				{
+					// Failed stop followed by reuse can make Restart a no-op; report it.
+					UE_LOGF(LogZenDashboard, Warning, "Restart could not stop the running server; the start below reuses it, so this restart may be a no-op");
+				}
+				if (IsEngineExitRequested())
+				{
+					return;
+				}
+				if (!UE::Zen::StartLocalService(RunContext))
+				{
+					NotifyServerActionFailure(NSLOCTEXT("ZenDashboard", "ZenRestartFailed", "Could not restart Zen Server. See the log for details."));
+				}
+			});
 	}
 
 	void DeleteDataAndRestartZenServer()
 	{
 		UE::Zen::FZenLocalServiceRunContext RunContext;
-		if (UE::Zen::TryGetLocalServiceRunContext(RunContext))
+		if (!UE::Zen::TryGetLocalServiceRunContext(RunContext))
 		{
-			if (UE::Zen::IsLocalServiceRunning(*RunContext.GetDataPath()))
-			{
-				FText Title = LOCTEXT("ConfirmToDeleteZenServerData_Title", "Zen Server Data Delete");
-				FText ConfirmMessage = FText::Format(LOCTEXT("ConfirmToDeleteZenServerData", "You are about to delete all local Zen Server data at:\n\n{0}\n\nThis will require you to build or download all data stored there which can take a long time. Are you sure you want to proceed?"),
-					FText::FromString(RunContext.GetDataPath()));
-				EAppReturnType::Type OkToDelete = OpenModalMessageDialog_Internal(EAppMsgCategory::Warning, EAppMsgType::YesNo, ConfirmMessage, Title, Window);
-				if (OkToDelete == EAppReturnType::No)
-				{
-					return;
-				}
-
-				StopZenServer();
-
-				bLatentExclusiveOperationActive = true;
-
-				UE::Tasks::Launch(TEXT("DeleteZenDataAndRestart"),
-					[this, DataPath = RunContext.GetDataPath()] ()
-					{
-						FPlatformProcess::Sleep(10.0f);
-						FPlatformFileManager::Get().GetPlatformFile().DeleteDirectoryRecursively(*DataPath);
-
-						StartZenServer();
-
-						bLatentExclusiveOperationActive = false;
-					},
-					UE::Tasks::ETaskPriority::BackgroundNormal
-				);
-			}
+			UE_LOGF(LogZenDashboard, Warning, "Cannot delete the local zen server data: no run context is available");
+			NotifyServerActionFailure(NSLOCTEXT("ZenDashboard", "ZenDeleteFailed", "Could not complete Zen Server data deletion. See the log for details."));
+			return;
 		}
-	}
 
-	void GatherDiagnostics()
-	{
+		// Keep action state owned independently of the app across asynchronous legs.
+		*bLatentExclusiveOperationActive = true;
+
+		FText Title = LOCTEXT("ConfirmToDeleteZenServerData_Title", "Zen Server Data Delete");
+		FText ConfirmMessage = FText::Format(LOCTEXT("ConfirmToDeleteZenServerData", "You are about to delete all local Zen Server data at:\n\n{0}\n\nThis will require you to build or download all data stored there which can take a long time. Are you sure you want to proceed?"),
+			FText::FromString(RunContext.GetDataPath()));
+		EAppReturnType::Type OkToDelete = OpenModalMessageDialog_Internal(EAppMsgCategory::Warning, EAppMsgType::YesNo, ConfirmMessage, Title, Window);
+		// Only Yes authorizes deletion; Escape, close and unavailable dialogs return Cancel.
+		if (OkToDelete != EAppReturnType::Yes)
+		{
+			*bLatentExclusiveOperationActive = false;
+			return;
+		}
+
+		DispatchZenServerAction(TEXT("DeleteZenDataAndRestart"),
+			[DataPath = RunContext.GetDataPath()]()
+			{
+				// Use the confirmed path; config changes during the dialog must not redirect deletion.
+				// Restart even after a failed wipe so the user's server can return.
+				if (!UE::Zen::StopLocalServiceAndDeleteData(*DataPath))
+				{
+					NotifyServerActionFailure(NSLOCTEXT("ZenDashboard", "ZenDeleteFailed", "Could not complete Zen Server data deletion. See the log for details."));
+				}
+				if (!IsEngineExitRequested())
+				{
+					StartZenServerSync();
+				}
+			});
 	}
 
 	void LaunchUtilityCommandPrompt()
@@ -259,8 +335,10 @@ class FZenDashboardApp
 		FString UtilityPath = UE::Zen::GetLocalInstallUtilityPath();
 		Args << TEXT("/k \"") << UtilityPath << TEXT("\" --help");
 		FProcHandle UtilProcHandle = FPlatformProcess::CreateProc(TEXT("cmd.exe"), Args.ToString(), false, false, false, nullptr, 0, *FPaths::GetPath(UtilityPath), nullptr);
+		// Nothing waits on this prompt; close the process handle.
+		FPlatformProcess::CloseProc(UtilProcHandle);
 #else
-		// TODO: Need to get the equivalent for linux/mac
+		// No terminal-launch implementation for Linux/Mac.
 #endif
 	}
 
@@ -319,22 +397,19 @@ class FZenDashboardApp
 	{
 		FMenuBarBuilder MenuBuilder( nullptr );
 		{
-			// Control
 			MenuBuilder.AddPullDownMenu(
 				LOCTEXT( "FileMenu", "File" ),
 				LOCTEXT( "FileMenu_ToolTip", "Opens the file menu" ),
 				FOnGetContent::CreateRaw( this, &FZenDashboardApp::FillFileMenu ) );
 
-			// Control
 			MenuBuilder.AddPullDownMenu(
 				LOCTEXT( "ToolsMenu", "Tools" ),
 				LOCTEXT( "ToolsMenu_ToolTip", "Opens the tools menu" ),
 				FOnGetContent::CreateRaw( this, &FZenDashboardApp::FillToolsMenu ) );
 		}
 
-		// Create the menu bar
 		TSharedRef< SWidget > MenuBarWidget = MenuBuilder.MakeWidget();
-		MenuBarWidget->SetVisibility( EVisibility::Visible ); // Work around for menu bar not showing on Mac
+		MenuBarWidget->SetVisibility( EVisibility::Visible ); // Explicit visibility is needed for the macOS menu bar.
 
 		return MenuBarWidget;
 	}
@@ -359,8 +434,7 @@ class FZenDashboardApp
 			LOCTEXT("Exit_ToolTip", "Exits the Zen Dashboard"),
 			FSlateIcon(),
 			FUIAction(
-				FExecuteAction::CreateRaw( this, &FZenDashboardApp::ExitDashboard ),
-				FCanExecuteAction::CreateRaw(this, &FZenDashboardApp::CanExecuteExclusiveAction)
+				FExecuteAction::CreateRaw( this, &FZenDashboardApp::ExitDashboard )
 			),
 			NAME_None,
 			EUserInterfaceActionType::Button
@@ -447,17 +521,6 @@ class FZenDashboardApp
 							NAME_None,
 							EUserInterfaceActionType::Button
 						);
-						SubMenuBuilder.AddMenuEntry(
-							LOCTEXT("ResetStats_ZenServer", "Reset stat counters"),
-							LOCTEXT("ResetStats_ZenServer_ToolTip", "Reset the cache stats"),
-							FSlateIcon(),
-							FUIAction(
-								FExecuteAction::CreateRaw(this, &FZenDashboardApp::DeleteDataAndRestartZenServer),
-								FCanExecuteAction::CreateRaw(this, &FZenDashboardApp::CanExecuteExclusiveAction)
-							),
-							NAME_None,
-							EUserInterfaceActionType::Button
-						);
 
 						return SubMenuBuilder.MakeWidget();
 					})
@@ -468,18 +531,6 @@ class FZenDashboardApp
 
 		MenuBuilder.BeginSection(NAME_None, LOCTEXT("Debug", "Debug"));
 		{
-			// TODO: The "Gather diagnostic info" feature is off for now and needs to be filled in as part of a subsequent change
-			// MenuBuilder.AddMenuEntry(
-			// 	LOCTEXT("GatherDiagnosticInfo", "Gather diagnostic info"),
-			// 	LOCTEXT("GatherDiagnosticInfo_ToolTip", "Gathers information for diagnosing issues"),
-			// 	FSlateIcon(),
-			// 	FUIAction(
-			// 		FExecuteAction::CreateRaw(this, &FZenDashboardApp::GatherDiagnostics),
-			// 		FCanExecuteAction()
-			// 	),
-			// 	NAME_None,
-			// 	EUserInterfaceActionType::Button
-			// );
 			MenuBuilder.AddMenuEntry(
 				LOCTEXT("LaunchUtilityCommandPrompt", "Launch utility command prompt"),
 				LOCTEXT("LaunchUtilityCommandPrompt_ToolTip", "Launches command prompt for issuing zen server specific commands"),
@@ -604,10 +655,9 @@ public:
 
 		Slate.AddWindow(Window.ToSharedRef(), bShowWindow);
 
-		// Setting focus seems to have to happen after the Window has been added
+		// Focus requires an already-added window.
 		Slate.ClearKeyboardFocus(EFocusCause::Cleared);
 
-		// 
 #if UE_ZENDASHBOARD_SYSTRAY && PLATFORM_WINDOWS
 		if (bSystemTrayMode)
 		{
@@ -629,7 +679,6 @@ public:
 		const float IdealFrameTime = 1.0f / 60;
 		const float BackgroundFrameTime = 1.0f / 4;
 
-		// loop until the app is ready to quit
 		while (!IsEngineExitRequested())
 		{
 			BeginExitIfRequested();
@@ -662,10 +711,21 @@ public:
 		}
 #endif
 
-		// Make sure the window is hidden, because it might take a while for the background thread to finish.
+		// Hide the window before potentially slow background shutdown.
 		Window->HideWindow();
 
-		// A shared Zen host lookup started by the benchmarks window may still be probing; it must finish before the modules it uses are torn down.
+		// Drain while the task graph and app can still process completion callbacks.
+		// Poll instead of Wait: task retraction could run non-abandoning zen calls on the game thread.
+		if (PendingActionTask.IsValid())
+		{
+			while (!PendingActionTask.IsCompleted())
+			{
+				FPlatformProcess::Sleep(0.01f);
+			}
+			FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+		}
+
+		// Host-lookup workers must finish before their dependent modules unload.
 		SZenBenchmarks::WaitForPendingWork();
 	}
 
@@ -705,14 +765,12 @@ private:
 				[
 					SNew(SVerticalBox)
 
-					// Menu
 					+ SVerticalBox::Slot()
 					.AutoHeight()
 					[
 						MakeMainMenu()
 					]
 
-					// Status panel
 					+ SVerticalBox::Slot()
 					.AutoHeight()
 					.Padding(0.0f, 10.0f, 0.0f, 0.0f)
@@ -720,9 +778,9 @@ private:
 					[
 						SNew(SZenServiceStatus)
 						.ZenServiceInstance(ServiceInstanceManager.ToSharedRef(), &UE::Zen::FServiceInstanceManager::GetZenServiceInstance)
+						.ObservedServerState(ServiceInstanceManager.ToSharedRef(), &UE::Zen::FServiceInstanceManager::GetObservedState)
 					]
 
-					// Stats panel
 					+ SVerticalBox::Slot()
 					.AutoHeight()
 					.Padding(0.0f, 10.0f, 0.0f, 0.0f)
@@ -758,7 +816,6 @@ private:
 						]
 					]
 
-					// Workspaces panel
 					+ SVerticalBox::Slot()
 					.MaxHeight(300)
 					.Padding(4.f, 10.f, 4.f, 0.f)
@@ -776,8 +833,9 @@ private:
 							LastTime = CurrentTime;
 
 							bool bShow = false;
-							if (ServiceInstanceManager->GetZenServiceInstance().IsValid()
-								&& ServiceInstanceManager->GetZenServiceInstance()->IsServiceRunning())
+							// The getter may drop its instance between calls; retain one result.
+							if (TSharedPtr<UE::Zen::FZenServiceInstance> ZenServiceInstance = ServiceInstanceManager->GetZenServiceInstance();
+								ZenServiceInstance.IsValid() && ZenServiceInstance->IsServiceRunning())
 							{
 								ZenWorkspacesWidget->UpdateWorkspaces(DeltaTime);
 								bShow = ZenWorkspacesWidget->GetWorkspaceCount() > 0;
@@ -804,8 +862,10 @@ int ZenDashboardMain(const TCHAR* CmdLine)
 	
 	const FTaskTagScope Scope(ETaskTag::EGameThread);
 
-	// start up the main loop
 	GEngineLoop.PreInit(CmdLine);
+
+	// Explicitly load the module so its shutdown drains widget tasks.
+	FModuleManager::Get().LoadModuleChecked("StorageServerWidgets");
 
 	FSystemWideCriticalSection SystemWideZenDashboardCritSec(TEXT("ZenDashboard"));
 	if (!SystemWideZenDashboardCritSec.IsValid())
@@ -814,44 +874,34 @@ int ZenDashboardMain(const TCHAR* CmdLine)
 	}
 	check(GConfig && GConfig->IsReadyForUse());
 
-	// Initialize high DPI mode
 	FSlateApplication::InitHighDPI(true);
 
 	{
-		// Create the platform slate application (what FSlateApplication::Get() returns)
 		TSharedRef<FSlateApplication> Slate = FSlateApplication::Create(MakeShareable(FPlatformApplicationMisc::CreateApplication()));
 
 		{
-			// Initialize renderer
 			TSharedRef<FSlateRenderer> SlateRenderer = GetStandardStandaloneRenderer();
 
-			// Try to initialize the renderer. It's possible that we launched when the driver crashed so try a few times before giving up.
+			// Renderer startup can fail transiently after a driver crash.
 			bool bRendererInitialized = Slate->InitializeRenderer(SlateRenderer, true);
 			if (!bRendererInitialized)
 			{
-				// Close down the Slate application
 				FSlateApplication::Shutdown();
 				return false;
 			}
 
-			// Set the normal UE IsEngineExitRequested() when outer frame is closed
 			Slate->SetExitRequestedHandler(FSimpleDelegate::CreateStatic(&OnRequestExit));
 
-			// Prepare the custom Slate styles
 			FZenDashboardStyle::Initialize();
 
-			// Set the icon
 			FAppStyle::SetAppStyleSet(FZenDashboardStyle::Get());
 
-			// Run the inner application loop
 			FZenDashboardApp App(Slate.Get());
 			App.Run();
 
-			// Clean up the custom styles
 			FZenDashboardStyle::Shutdown();
 		}
 
-		// Close down the Slate application
 		FSlateApplication::Shutdown();
 	}
 

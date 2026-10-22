@@ -1261,6 +1261,9 @@ int BuildStorageToolMain(const TCHAR* CmdLine)
 	// start up the main loop
 	GEngineLoop.PreInit(CmdLine);
 
+	// Explicitly load the module so its shutdown drains widget tasks.
+	FModuleManager::Get().LoadModuleChecked("StorageServerWidgets");
+
 	// ensure that the backlog is enabled
 	if(GLog)
 	{

@@ -1827,8 +1827,12 @@ bool FZenCacheStore::ReadyWait(const FZenCacheStoreParams& Params)
 	bool bReady = false;
 	uint64 ReadyWaitStartTime = FPlatformTime::Cycles64();
 	TStringBuilder<64> ResultContext;
+	if (!ZenServiceEndpoint.IsResolved())
+	{
+		ResultContext.Append(TEXT("Status: no server endpoint was resolved."));
+	}
 
-	while (true)
+	while (ZenServiceEndpoint.IsResolved())
 	{
 		uint64 LoopStartTime = FPlatformTime::Cycles64();
 		uint32 ReadyWaitMsRemaining = static_cast<uint32>(FMath::Max<double>(0.0, ReadyWaitMs - FPlatformTime::ToMilliseconds64(LoopStartTime - ReadyWaitStartTime)));
@@ -2458,19 +2462,9 @@ bool CreateZenCacheStore(FStringView NodeName, FStringView Config, ICacheStoreOw
 		uint32 MultiprocessId = UE::GetMultiprocessId();
 		if (Params.bFlush && (MultiprocessId == 0))
 		{
-			bool bStopped = true;
-			if (UE::Zen::IsLocalServiceRunning(*AutoLaunchSettings.DataPath))
+			if (!UE::Zen::StopLocalServiceAndDeleteData(*AutoLaunchSettings.DataPath))
 			{
-				bStopped = UE::Zen::StopLocalService(*AutoLaunchSettings.DataPath);
-			}
-
-			if (bStopped)
-			{
-				IFileManager::Get().DeleteDirectory(*(AutoLaunchSettings.DataPath / TEXT("")), /*bRequireExists*/ false, /*bTree*/ true);
-			}
-			else
-			{
-				UE_LOGF(LogDerivedDataCache, Warning, "%ls: Zen DDC could not be flushed due to an existing instance not shutting down when requested.", *Params.Name);
+				UE_LOGF(LogDerivedDataCache, Warning, "%ls: Zen DDC could not be flushed: an existing instance did not stop when requested or the data could not be deleted.", *Params.Name);
 			}
 		}
 

@@ -18,8 +18,10 @@ struct FZenVersion
 	void Reset();
 	bool TryParse(const TCHAR* InString);
 	FString ToString(bool bDetailed = true) const;
-	bool operator<(FZenVersion& Other) const;
-	operator bool() const;
+	bool operator<(const FZenVersion& Other) const;
+	bool operator==(const FZenVersion& Other) const;
+	// Implicit conversion would allow version comparisons to collapse to Boolean comparisons.
+	explicit operator bool() const;
 };
 
-} // namespace UE::Zen
+}

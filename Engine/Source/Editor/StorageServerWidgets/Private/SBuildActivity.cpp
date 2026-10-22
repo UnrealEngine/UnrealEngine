@@ -1,7 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SBuildActivity.h"
+#include "BuildSelectionInternal.h"
+#include "CoreGlobals.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Tasks/Task.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Internationalization/FastDecimalFormat.h"
 #include "Math/BasicMathExpressionEvaluator.h"
@@ -16,7 +19,8 @@
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/SListView.h"
-#include "ZenServiceInstanceManager.h"
+#include "ZenWidgetTasks.h"
+#include <atomic>
 
 #define LOCTEXT_NAMESPACE "StorageServerBuild"
 
@@ -109,7 +113,6 @@ TSharedRef<SWidget> SBuildActivity::GetGridPanel()
 					.FillWidth(0.06f).HAlignCell(HAlign_Fill).HAlignHeader(HAlign_Center).VAlignCell(VAlign_Center)
 			)
 	];
-
 
 	return Panel;
 }
@@ -412,11 +415,15 @@ void SBuildActivity::CopyDestinationForBuildActivity() const
 			FString OplogId;
 			if (Item->Transfer.GetDestination().Split(Separator, &ProjectId, &OplogId, ESearchCase::IgnoreCase, ESearchDir::FromEnd))
 			{
+				// Resolve synchronously: deferred clipboard writes could overwrite a later user copy.
+				// No run context means the seeded endpoint belongs to an externally launched server.
 				UE::Zen::FZenLocalServiceRunContext RunContext;
 				uint16 LocalPort = 8558;
-				if (UE::Zen::TryGetLocalServiceRunContext(RunContext))
+				// Capped: the lookup runs on the game thread, and a click must not hang on a stalled zen.
+				if (UE::Zen::TryGetLocalServiceRunContext(RunContext) && !UE::Zen::TryGetLocalServicePort(*RunContext.GetDataPath(), LocalPort, /*MaxWait*/ FTimespan::FromSeconds(3.0)))
 				{
-					UE::Zen::IsLocalServiceRunning(*RunContext.GetDataPath(), &LocalPort);
+					UE_LOGF(LogBuildSelection, Display, "Not copying the oplog URL: no local zen server answered as ready within the wait");
+					return;
 				}
 				FString Url = FString::Printf(TEXT("http://localhost:%d/dashboard/?page=oplog&project=%s&oplog=%s"), LocalPort, *ProjectId, *OplogId);
 				FPlatformApplicationMisc::ClipboardCopy(*Url);
@@ -456,17 +463,39 @@ void SBuildActivity::OpenDestinationForBuildActivity(TSharedPtr<UE::Zen::Build::
 				FString OplogId;
 				if (Item->Transfer.GetDestination().Split(Separator, &ProjectId, &OplogId, ESearchCase::IgnoreCase, ESearchDir::FromEnd))
 				{
-					UE::Zen::FZenLocalServiceRunContext RunContext;
-					uint16 LocalPort = 8558;
-					if (UE::Zen::TryGetLocalServiceRunContext(RunContext))
+					// Serialize background Ensure calls so repeated clicks cannot queue launches and browser tabs.
+					static std::atomic<bool> bOpenInFlight{false};
+					if (!bOpenInFlight.exchange(true))
 					{
-						if (!UE::Zen::IsLocalServiceRunning(*RunContext.GetDataPath(), &LocalPort))
-						{
-							UE::Zen::StartLocalService(RunContext);
-							UE::Zen::IsLocalServiceRunning(*RunContext.GetDataPath(), &LocalPort);
-						}
+						UE::Zen::TrackWidgetTask(UE::Tasks::Launch(TEXT("BuildActivityOpenOplogUrl"),
+							[ProjectId, OplogId]()
+							{
+								// Missing context permits the seeded endpoint; failed Ensure may have rejected that port's identity.
+								UE::Zen::FZenLocalServiceRunContext RunContext;
+								uint16 LocalPort = 8558;
+								// Queued work must not launch after teardown begins.
+								auto IsTearingDown = []() { return IsEngineExitRequested() || UE::Zen::IsWidgetModuleShuttingDown(); };
+								const bool bEnsureFailed = !IsTearingDown() && UE::Zen::TryGetLocalServiceRunContext(RunContext)
+									&& !UE::Zen::EnsureLocalServiceRunning(RunContext, LocalPort, IsTearingDown);
+								bOpenInFlight.store(false);
+								// Teardown abandonment is cancellation, not launch failure.
+								if (IsTearingDown())
+								{
+									return;
+								}
+								if (bEnsureFailed)
+								{
+									UE_LOGF(LogBuildSelection, Warning, "Could not ensure a local zen server is running; not opening the dashboard URL");
+									return;
+								}
+								UE::Zen::OpenUrlOnGameThread(FString::Printf(TEXT("http://localhost:%d/dashboard/?page=oplog&project=%s&oplog=%s"), LocalPort, *ProjectId, *OplogId));
+							},
+							UE::Tasks::ETaskPriority::BackgroundNormal));
 					}
-					FPlatformProcess::LaunchURL(*FString::Printf(TEXT("http://localhost:%d/dashboard/?page=oplog&project=%s&oplog=%s"), LocalPort, *ProjectId, *OplogId), nullptr, nullptr);
+					else
+					{
+						UE_LOGF(LogBuildSelection, Display, "A dashboard URL is already being opened; ignoring this request until it completes");
+					}
 				}
 			}
 			break;

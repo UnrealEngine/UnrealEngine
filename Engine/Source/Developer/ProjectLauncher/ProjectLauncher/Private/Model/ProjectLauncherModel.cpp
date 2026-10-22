@@ -962,7 +962,7 @@ namespace ProjectLauncher
 		// read zen settings
 		using namespace UE::Zen;
 		const FServiceSettings& ZenServiceSettings = GetDefaultServiceInstance().GetServiceSettings();
-		OutResult.bAllowRemoteNetworkService = ZenServiceSettings.IsAutoLaunch() && ZenServiceSettings.GetRemoteNetworkService() != ERemoteNetworkService::None;
+		OutResult.bAllowRemoteNetworkService = ZenServiceSettings.GetRemoteNetworkService() != ERemoteNetworkService::None;
 	}
 	
 	

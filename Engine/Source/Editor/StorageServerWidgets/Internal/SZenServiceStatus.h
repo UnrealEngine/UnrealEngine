@@ -20,6 +20,9 @@ class SZenServiceStatus : public SCompoundWidget
 
 	SLATE_ATTRIBUTE(TSharedPtr<UE::Zen::FZenServiceInstance>, ZenServiceInstance);
 
+	// Distinguishes confirmed stopped from unresolved/transitional state.
+	SLATE_ATTRIBUTE(UE::Zen::FServiceInstanceManager::EObservedState, ObservedServerState);
+
 	SLATE_END_ARGS()
 
 	UE_API void Construct(const FArguments& InArgs);
@@ -35,12 +38,10 @@ private:
 		uint16 LocalPort = 0;
 		bool bHaveStats = false;
 		bool bGotRunContext = false;
-		bool bIsRunning = false;
+		UE::Zen::FServiceInstanceManager::EObservedState ServerState = UE::Zen::FServiceInstanceManager::EObservedState::Unknown;
 	};
-	static constexpr uint32 NumState = 2;
-	FState State[NumState];
-	std::atomic<uint32> ActiveStateIndex = 0;
-
+	// Timer, paint and input access are game-thread-confined.
+	FState State;
 
 	UE_API const FState& GetCurrentState() const;
 	UE_API TSharedRef<SWidget> GetGridPanel();
@@ -49,8 +50,8 @@ private:
 
 	UE_API EActiveTimerReturnType UpdateState(double InCurrentTime, float InDeltaTime);
 
-	SVerticalBox::FSlot* GridSlot = nullptr;
 	TAttribute<TSharedPtr<UE::Zen::FZenServiceInstance>> ZenServiceInstance;
+	TAttribute<UE::Zen::FServiceInstanceManager::EObservedState> ObservedServerState;
 };
 
 #undef UE_API

@@ -51,9 +51,9 @@ public:
 	TSharedPtr< FUICommandInfo > RestartZenServer;
 
 	static TSharedRef<FUICommandList> ActionList;
+	// Created in RegisterCommands, released by the module's ShutdownModule.
 	static TSharedPtr<UE::Zen::FServiceInstanceManager> ServiceInstanceManager;
 };
-
 
 class SZenStatusBarWidget : public SCompoundWidget
 {
@@ -77,15 +77,13 @@ private:
 
 	double ElapsedDownloadTime = 0;
 	double ElapsedUploadTime = 0;
-	double ElapsedBusyTime = 0;
 
 	bool IsRunning = false;
+	// Unsettled transitions must not appear as confirmed stopped.
+	bool IsInTransition = false;
 	bool IsDownloading = false;
 	bool IsUploading = false;
-	bool IsReading = false;
-	bool IsWriting = false;
 	bool IsBusy = false;
 
 	TSharedPtr<SNotificationItem> NotificationItem;
-	TSharedPtr<UE::Zen::FServiceInstanceManager> ServiceInstanceManager;
 };

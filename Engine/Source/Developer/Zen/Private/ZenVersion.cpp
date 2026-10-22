@@ -32,7 +32,6 @@ bool FZenVersion::TryParse(const TCHAR* InString)
 
 		if (End == CurrentSegment)
 		{
-			// A segment with zero parsable characters is an error
 			break;
 		}
 
@@ -63,8 +62,6 @@ bool FZenVersion::TryParse(const TCHAR* InString)
 		CurrentSegment = End + 1;
 	}
 
-	// Successful parsing is determined by whether we managed to parse at least 1 numeric segment
-	// and we've parsed to the end of the given string.  Details are optional.
 	return (CurrentSegmentIndex > 0) && (*CurrentSegment == TEXT('\0'));
 }
 
@@ -84,7 +81,14 @@ FString FZenVersion::ToString(bool bDetailed) const
 	return FString(Builder);
 }
 
-bool FZenVersion::operator<(FZenVersion& Other) const
+bool FZenVersion::operator==(const FZenVersion& Other) const
+{
+	// FString::operator< is Stricmp (case-insensitive); equality must agree with that ordering.
+	return MajorVersion == Other.MajorVersion && MinorVersion == Other.MinorVersion && PatchVersion == Other.PatchVersion &&
+		   Details.Equals(Other.Details, ESearchCase::IgnoreCase);
+}
+
+bool FZenVersion::operator<(const FZenVersion& Other) const
 {
 	if (MajorVersion < Other.MajorVersion)
 	{
@@ -119,4 +123,4 @@ FZenVersion::operator bool() const
 		!Details.IsEmpty();
 }
 
-} // namespace UE::Zen
+}

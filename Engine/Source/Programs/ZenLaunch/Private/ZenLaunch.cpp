@@ -29,7 +29,7 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 		FEngineLoop::AppExit();
 	};
 
-	// Allows this program to accept a project argument on the commandline and use project-specific config
+	// Allow project arguments so this program can load project-specific config.
 	UE::ProjectUtilities::ParseProjectDirFromCommandline(ArgC, ArgV);
 
 	if (int32 Ret = GEngineLoop.PreInit(ArgC, ArgV))
@@ -93,16 +93,39 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 		}
 	}
 
+	if (bHasSponsorNone)
+	{
+		FPlatformMisc::SetEnvironmentVar(TEXT("UE-ZenLimitProcessLifetime"), TEXT("false"));
+	}
+
+	// Sponsors mean nothing to a machine-owned service, so that answer comes before the sponsor check. Only the
+	// constructed instance knows whether the service came up or initialization fell back to process mode.
+	{
+		UE::Zen::FServiceSettings ConfiguredSettings;
+		ConfiguredSettings.ReadFromConfig();
+		if (ConfiguredSettings.IsSystemService())
+		{
+			UE::Zen::FZenServiceInstance& ServiceInstance = UE::Zen::GetDefaultServiceInstance();
+			if (ServiceInstance.GetServiceSettings().IsSystemService())
+			{
+				if (!ServiceInstance.IsServiceRunning())
+				{
+					UE_LOGF(LogZenLaunch, Error, "The ZenServer system service is not running.");
+					return 1;
+				}
+				UE_LOGF(LogZenLaunch, Display, "Cannot set ZenServer process lifetime because the ZenServer runs as a system service. "
+					"\n\tThe service is owned by the machine and stays running until it is stopped or uninstalled.");
+				return 0;
+			}
+		}
+	}
+
 	if (!bHasSponsorNone && SponsorProcessIDs.IsEmpty())
 	{
 		UE_LOGF(LogZenLaunch, Error, "No valid sponsor process IDs (or -Sponsor=None) supplied on the commandline. "
 			"\n\tPlease supply process IDs via -Sponsor=X,Y,Z. ZenServer will stay running until these processes exit."
 			"\n\tOr pass -Sponsor=None to indicate the zenserver should run until closed via a `zen down` call.");
 		return 1;
-	}
-	if (bHasSponsorNone)
-	{
-		FPlatformMisc::SetEnvironmentVar(TEXT("UE-ZenLimitProcessLifetime"), TEXT("false"));
 	}
 
 	UE::Zen::FZenServiceInstance& ZenServiceInstance = UE::Zen::GetDefaultServiceInstance();
