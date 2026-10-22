@@ -10,20 +10,22 @@
 #include "RigVMModel/Nodes/RigVMVariableNode.h"
 #include "RigVMModel/Nodes/RigVMFunctionReferenceNode.h"
 
+DEFINE_LOG_CATEGORY(LogUAFCoverage);
+
 namespace UAFTestsUtilities
 {
 	UObject* CreateFactoryObject(UFactory* InFactory, UClass* InClass, const FString& InPackageName)
 	{
 		if (!InClass || !InFactory)
 		{
-			UE_LOGF(LogTemp, Error, "Invalid pointer instance provided.");
+			UE_LOGF(LogUAFCoverage, Error, "Invalid pointer instance provided.");
 			return nullptr;
 		}
 		
 		UPackage* NewPackage = CreatePackage(nullptr);
 		if (!NewPackage)
 		{
-			UE_LOGF(LogTemp, Error, "Unable to create UPackage instance.");
+			UE_LOGF(LogUAFCoverage, Error, "Unable to create UPackage instance.");
 			return nullptr;			
 		}
 		
@@ -36,7 +38,7 @@ namespace UAFTestsUtilities
 	{		
 		if (!InParentGraph)
 		{
-			UE_LOGF(LogTemp, Error, "Invalid UEdGraph instance provided.");
+			UE_LOGF(LogUAFCoverage, Error, "Invalid UEdGraph instance provided.");
 			return nullptr;
 		}
 		
@@ -45,6 +47,12 @@ namespace UAFTestsUtilities
 		FText MenuDesc = NSLOCTEXT("Menu_Desc", "MenuDesc", "Menu Desc");
 		FText ToolTip = NSLOCTEXT("Tool_Tip", "ToolTip", "Tool Tip");
 		
+		if (!ScriptStruct)
+		{
+			UE_LOGF(LogUAFCoverage, Error, "Could not find script struct '%ls' (is its module/plugin loaded?)", *InScriptStructPath);
+			return nullptr;
+		}
+
 		UClass* UnitNodeClass = nullptr;
 		if (InUnitNodeClassPath.IsEmpty())
 		{
@@ -68,7 +76,7 @@ namespace UAFTestsUtilities
 	{
 		if (!InAnimNextAsset)
 		{
-			UE_LOGF(LogTemp, Error, "Invalid UUAFRigVMAsset instance provided.");
+			UE_LOGF(LogUAFCoverage, Error, "Invalid UUAFRigVMAsset instance provided.");
 			return nullptr;
 		}
 		
@@ -80,7 +88,7 @@ namespace UAFTestsUtilities
 	{
 		if (!InAnimNextAsset)
 		{
-			UE_LOGF(LogTemp, Error, "Invalid UUAFRigVMAsset instance provided.");
+			UE_LOGF(LogUAFCoverage, Error, "Invalid UUAFRigVMAsset instance provided.");
 			return nullptr;
 		}
 		
@@ -92,13 +100,13 @@ namespace UAFTestsUtilities
 	{
 		if (!InAnimNextAsset)
 		{
-			UE_LOGF(LogTemp, Error, "Invalid UUAFRigVMAsset instance provided.");
+			UE_LOGF(LogUAFCoverage, Error, "Invalid UUAFRigVMAsset instance provided.");
 			return nullptr;
 		}
 
 		if (!InSharedVariables)
 		{
-			UE_LOGF(LogTemp, Error, "Invalid UAnimNextSharedVariables instance provided.");
+			UE_LOGF(LogUAFCoverage, Error, "Invalid UAnimNextSharedVariables instance provided.");
 			return nullptr;
 		}
 		
@@ -110,7 +118,7 @@ namespace UAFTestsUtilities
 	{
 		if (!InParentGraph)
 		{
-			UE_LOGF(LogTemp, Error, "Invalid UEdGraph instance provided.");
+			UE_LOGF(LogUAFCoverage, Error, "Invalid UEdGraph instance provided.");
 			return nullptr;
 		}
 				
@@ -122,7 +130,7 @@ namespace UAFTestsUtilities
 	{
 		if (!InAnimNextAsset || !InLibraryNode)
 		{
-			UE_LOGF(LogTemp, Error, "Invalid pointer instance provided.");
+			UE_LOGF(LogUAFCoverage, Error, "Invalid pointer instance provided.");
 			return nullptr;
 		}
 
@@ -152,7 +160,7 @@ namespace UAFTestsUtilities
 	{
 		if (!InAnimNextAsset)
 		{
-			UE_LOGF(LogTemp, Error, "Invalid pointer instance provided.");
+			UE_LOGF(LogUAFCoverage, Error, "Invalid pointer instance provided.");
 			return false;
 		}
 		
@@ -165,7 +173,7 @@ namespace UAFTestsUtilities
 	{
 		if (!InAnimNextAsset)
 		{
-			UE_LOGF(LogTemp, Error, "Invalid pointer instance provided.");
+			UE_LOGF(LogUAFCoverage, Error, "Invalid pointer instance provided.");
 			return false;
 		}
 		
@@ -197,7 +205,7 @@ namespace UAFTestsUtilities
 	{
 		if (!InAnimNextAsset || !InContainedGraph)
 		{
-			UE_LOGF(LogTemp, Error, "Invalid pointer instance provided.");
+			UE_LOGF(LogUAFCoverage, Error, "Invalid pointer instance provided.");
 			return nullptr;
 		}
 
@@ -210,7 +218,7 @@ namespace UAFTestsUtilities
 	{
 		if (!InAnimNextAsset || !InContainedGraph)
 		{
-			UE_LOGF(LogTemp, Error, "Invalid pointer instance provided.");
+			UE_LOGF(LogUAFCoverage, Error, "Invalid pointer instance provided.");
 			return false;
 		}
 
@@ -223,7 +231,7 @@ namespace UAFTestsUtilities
 	{
 		if (!InAnimNextAsset || !InContainedGraph || !InHostAsset)
 		{
-			UE_LOGF(LogTemp, Error, "Invalid pointer instance provided.");
+			UE_LOGF(LogUAFCoverage, Error, "Invalid pointer instance provided.");
 			return nullptr;
 		}
 
@@ -243,7 +251,7 @@ namespace UAFTestsUtilities
 	{
 		if (!InAnimNextAsset)
 		{
-			UE_LOGF(LogTemp, Error, "Invalid UUAFRigVMAsset instance provided.");
+			UE_LOGF(LogUAFCoverage, Error, "Invalid UUAFRigVMAsset instance provided.");
 			return nullptr;
 		}
 
@@ -265,7 +273,7 @@ namespace UAFTestsUtilities
 	{
 		if (!InAnimNextAsset)
 		{
-			UE_LOGF(LogTemp, Error, "Invalid UUAFRigVMAsset instance provided.");
+			UE_LOGF(LogUAFCoverage, Error, "Invalid UUAFRigVMAsset instance provided.");
 			return nullptr;
 		}
 
@@ -281,7 +289,7 @@ namespace UAFTestsUtilities
 	{
 		if (!InAnimNextAsset)
 		{
-			UE_LOGF(LogTemp, Error, "Invalid UUAFRigVMAsset instance provided.");
+			UE_LOGF(LogUAFCoverage, Error, "Invalid UUAFRigVMAsset instance provided.");
 			return false;
 		}
 
@@ -303,7 +311,7 @@ namespace UAFTestsUtilities
 	{
 		if (!InAnimNextAsset || !InContainedGraph)
 		{
-			UE_LOGF(LogTemp, Error, "Invalid pointer instance provided.");
+			UE_LOGF(LogUAFCoverage, Error, "Invalid pointer instance provided.");
 			return false;
 		}
 

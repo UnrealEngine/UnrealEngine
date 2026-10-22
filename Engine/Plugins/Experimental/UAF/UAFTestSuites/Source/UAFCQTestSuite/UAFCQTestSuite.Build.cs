@@ -41,6 +41,8 @@ public class UAFCQTestSuite : ModuleRules
 			new string[]
 			{
 				"CoreUObject",
+				"SourceControl",
+				"AssetRegistry",
 				"CQTest",
 				"GameplayTags",
 				"Engine",
@@ -70,7 +72,32 @@ public class UAFCQTestSuite : ModuleRules
 				"UAFChooser",
 				"BlueprintGraph",
 				"Chooser",
-				"ProxyTable"
+				"ProxyTable",
+				"AnimGen",
+				"AnimDatabase",
+				"ACLPlugin",
+				"ControlRig",
+				"PoseSearch",
+				"AnimationModifiers",
+				"RigVMEditor",
+				"ControlRigEditor",
+				"ControlRigDeveloper",
+				"UAFAnimNodeEditor",
+				"MassCore",
+				"MassEntity",
+				"MassSimulation",
+				"MassCharacterTrajectory",
+				"UAFControlRig",
+				"UAFMass",
+				"Slate",
+				"SlateCore",
+				"InputCore",
+				"Projects",
+				"AssetDefinition",
+				"HierarchyTableRuntime",
+				"SceneOutliner",
+				"GraphEditor",
+				"Mover"
 
 				// ... add private dependencies that you statically link with here ...
 			}
