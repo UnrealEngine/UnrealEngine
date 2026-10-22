@@ -643,10 +643,7 @@ void SolveSoftDirichlet(
 				// Below the threshold, we blend towards robustly-PSD uniform weights (.5 per half-edge) to remove the indefiniteness,
 				// while above threshold, we keep cotan weights so well-shaped triangles don't drift tangentially.
 				constexpr double DegenerateTriQualityThreshold = 0.1;
-				constexpr double FourSqrt3 = 4.0 * FMathd::Sqrt3;
-				const double L2Sum = (PosA - PosB).SquaredLength() + (PosB - PosC).SquaredLength() + (PosC - PosA).SquaredLength();
-				const double Area = 0.5 * FVector3d::CrossProduct(PosB - PosA, PosC - PosA).Length();
-				const double Quality = (L2Sum > UE_DOUBLE_SMALL_NUMBER) ? (FourSqrt3 * Area / L2Sum) : 0.0;
+				const double Quality = VectorUtil::MeanRatioQuality(PosA, PosB, PosC);
 				const double Badness = FMath::Clamp(1.0 - Quality / DegenerateTriQualityThreshold, 0.0, 1.0);
 				if (Badness > 0.0)
 				{
