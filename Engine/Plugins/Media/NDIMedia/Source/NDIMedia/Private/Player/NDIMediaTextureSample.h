@@ -18,10 +18,11 @@ public:
 	/**
 	 * Selects which pixel shader FNDIMediaTextureSampleConverter dispatches for this sample.
 	 *
-	 * Formats that the base media pipeline already handles (UYVY, BGRA, RGBA/RGBX) use
+	 * Progressive frames in formats that the base media pipeline already handles (UYVY, BGRA, RGBA/RGBX) use
 	 * ECustomConversionMode::None and go through the default IMediaTextureSample path; no
 	 * custom converter is involved. The modes below identify the NDI FourCCs that require
-	 * NDIMedia-specific shaders (alpha plane layouts and 16-bit YUV).
+	 * NDIMedia-specific shaders (alpha plane layouts and 16-bit YUV), and fields of the other formats,
+	 * which the converter places on the rows of the frame they belong to.
 	 */
 	enum class ECustomConversionMode : uint8
 	{
@@ -35,10 +36,30 @@ public:
 		P216,
 
 		/** NDI FourCC 'PA16': 16-bit 4:2:2 three-plane (Y + interleaved UV + A). Converted by FNDIMediaShaderPA16toBGRAPS. */
-		PA16
+		PA16,
+
+		/** A field of NDI FourCC 'UYVY'. Converted by FYUVv216ConvertPS. */
+		UYVY8,
+
+		/** A field of NDI FourCC 'BGRA', 'RGBA' or 'RGBX'. Converted by FRGBConvertPS. */
+		RGBA8
+	};
+
+	/** What the sample's buffer holds, and so where its rows go in the output frame. */
+	enum class EFieldLayout : uint8
+	{
+		/** A whole frame. */
+		Progressive,
+
+		/** Field 0, the even lines of the frame, shown at the frame's height. */
+		Field0,
+
+		/** Field 1, the odd lines of the frame, shown at the frame's height. */
+		Field1
 	};
 
 	//~ Begin IMediaTextureSample
+	virtual FIntPoint GetOutputDim() const override;
 	virtual FMatrix44f GetSampleToRGBMatrix() const override;
 #if WITH_ENGINE
 	virtual IMediaTextureSampleConverter* GetMediaTextureSampleConverter() override;
@@ -60,11 +81,26 @@ public:
 	 */
 	bool Initialize(const NDIlib_video_frame_v2_t& InVideoFrame, TSharedPtr<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe> InSourceColorSettings, const FTimespan& InTime, const TOptional<FTimecode>& InTimecode);
 
-	/** Progressive vs Interlaced. */
-	bool bIsProgressive = true;
+	/**
+	 * Initialize the sample with one frame made from its two fields, taking the time and timecode of the first field.
+	 *
+	 * @param InFirstField The field shown first, field 0 or field 1.
+	 * @param InSecondField The other field of the same frame, in the same format.
+	 * @param bInBlend Filter the woven frame vertically, so that it shows no combing where the picture moves.
+	 * @param InSourceColorSettings Information about the texture color encoding and color space.
+	 * @param InFrameRate Frame rate of the source.
+	 * @return true if the sample was correctly initialized, false otherwise.
+	 */
+	bool InitializeFromFields(const FNDIMediaTextureSample& InFirstField, const FNDIMediaTextureSample& InSecondField, bool bInBlend, TSharedPtr<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe> InSourceColorSettings, const FFrameRate& InFrameRate);
 
-	/** If interlaced, which field. */
-	int32 FieldIndex = 0;
+	/** Size of the picture in the buffer: a whole frame, or one field. */
+	FIntPoint GetBufferDim() const
+	{
+		return FIntPoint(Width, Height);
+	}
+
+	/** What the buffer holds. */
+	EFieldLayout FieldLayout = EFieldLayout::Progressive;
 
 	/** Needs a custom conversion. */
 	bool bIsCustomFormat = false;
@@ -74,4 +110,8 @@ public:
 
 	/** Custom converter. */
 	TSharedPtr<FNDIMediaTextureSampleConverter> CustomConverter;
+
+private:
+	/** Selects the custom converter path, keeping the converter the sample already had. */
+	void CommitConversionMode(ECustomConversionMode InMode, const TSharedPtr<FNDIMediaTextureSampleConverter>& InConverterBackup);
 };
