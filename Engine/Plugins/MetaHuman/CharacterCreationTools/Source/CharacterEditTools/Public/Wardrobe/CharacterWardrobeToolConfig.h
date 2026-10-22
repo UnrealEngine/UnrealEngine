@@ -42,8 +42,8 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Wardrobe")
 	TSoftClassPtr<UMetaHumanCollectionPipeline> PipelineClass;
 
-	/** Default wardrobe items per pipeline slot */
-	UPROPERTY(EditAnywhere, EditFixedSize, Category = "Wardrobe", meta = (ReadOnlyKeys))
+	/** Default wardrobe items per pipeline slot. */
+	UPROPERTY(EditAnywhere, EditFixedSize, Category = "Wardrobe", meta = (GetKeyOptions = "GetSlotNameOptions"))
 	TMap<FName, FCharacterWardrobeSlotCatalog> SlotItems;
 
 	/** The catalog authored for InSlotName, or nullptr if the slot has no default items. */
@@ -59,6 +59,10 @@ public:
 	//~Begin UObject interface
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	//~End UObject interface
+
+	/** The slot names of PipelineClass that SlotItems can be keyed by. Invoked by the details panel through GetKeyOptions. */
+	UFUNCTION()
+	TArray<FName> GetSlotNameOptions() const;
 #endif
 };
 

@@ -4,10 +4,44 @@
 
 #include "CharacterEditToolsLog.h"
 
+#include "Misc/NotNull.h"
+
 #include "MetaHumanCharacterPipelineSpecification.h"
 #include "MetaHumanCollectionPipeline.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CharacterWardrobeToolConfig)
+
+#if WITH_EDITOR
+namespace UE::CharacterEditTools::Private
+{
+	/**
+	 * Reads the specification from the pipeline's class default object, which is where pipeline classes author their slots.
+	 *
+	 * @return the specification, or null if the class has no valid one.
+	 */
+	static const UMetaHumanCharacterPipelineSpecification* FindPipelineSpecification(TNotNull<const UClass*> InPipelineClass)
+	{
+		const UMetaHumanCollectionPipeline* PipelineCDO = GetDefault<UMetaHumanCollectionPipeline>(InPipelineClass);
+		if (PipelineCDO == nullptr)
+		{
+			return nullptr;
+		}
+
+		// GetSpecification returns TNotNull; decay to a raw pointer so the invalid case is handled uniformly.
+		const UMetaHumanCharacterPipelineSpecification* Specification = PipelineCDO->GetSpecification();
+		return IsValid(Specification) ? Specification : nullptr;
+	}
+
+	/**
+	 * Same filter the wardrobe tool applies to visible slots: skips the reserved Character slot, hidden slots, and
+	 * virtual slots (which forward to a real slot).
+	 */
+	static bool IsWardrobeSlot(FName InSlotName, const FMetaHumanCharacterPipelineSlot& InSlot)
+	{
+		return InSlotName != UE::MetaHuman::CharacterPipelineSlots::Character && InSlot.bVisibleToUser && !InSlot.IsVirtual();
+	}
+}
+#endif // WITH_EDITOR
 
 const FCharacterWardrobeSlotCatalog* UCharacterWardrobeToolConfig::FindSlotCatalog(FName InSlotName) const
 {
@@ -40,14 +74,8 @@ void UCharacterWardrobeToolConfig::PostEditChangeProperty(FPropertyChangedEvent&
 		return;
 	}
 
-	const UMetaHumanCollectionPipeline* PipelineCDO = GetDefault<UMetaHumanCollectionPipeline>(NewPipelineClass);
-	const UMetaHumanCharacterPipelineSpecification* Specification = nullptr;
-	if (PipelineCDO != nullptr)
-	{
-		// GetSpecification returns TNotNull; decay to a raw pointer so the invalid case is handled uniformly.
-		Specification = PipelineCDO->GetSpecification();
-	}
-	if (!IsValid(Specification) || Specification->Slots.IsEmpty())
+	const UMetaHumanCharacterPipelineSpecification* Specification = UE::CharacterEditTools::Private::FindPipelineSpecification(NewPipelineClass);
+	if (Specification == nullptr || Specification->Slots.IsEmpty())
 	{
 		UE_LOGF(LogCharacterEditTools, Warning,
 			"UCharacterWardrobeToolConfig: pipeline class '%ls' has no valid specification; slot keys were not rebuilt.",
@@ -65,9 +93,7 @@ void UCharacterWardrobeToolConfig::PostEditChangeProperty(FPropertyChangedEvent&
 		const FName SlotName = SlotPair.Key;
 		const FMetaHumanCharacterPipelineSlot& Slot = SlotPair.Value;
 
-		// Same filter the wardrobe tool applies to visible slots: skip the reserved Character slot, hidden
-		// slots, and virtual slots (which forward to a real slot).
-		if (SlotName == UE::MetaHuman::CharacterPipelineSlots::Character || !Slot.bVisibleToUser || Slot.IsVirtual())
+		if (!UE::CharacterEditTools::Private::IsWardrobeSlot(SlotName, Slot))
 		{
 			continue;
 		}
@@ -83,5 +109,32 @@ void UCharacterWardrobeToolConfig::PostEditChangeProperty(FPropertyChangedEvent&
 	}
 
 	SlotItems = MoveTemp(RebuiltSlotItems);
+}
+
+TArray<FName> UCharacterWardrobeToolConfig::GetSlotNameOptions() const
+{
+	TArray<FName> SlotNames;
+
+	const UClass* CatalogPipelineClass = PipelineClass.LoadSynchronous();
+	if (CatalogPipelineClass == nullptr)
+	{
+		return SlotNames;
+	}
+
+	const UMetaHumanCharacterPipelineSpecification* Specification = UE::CharacterEditTools::Private::FindPipelineSpecification(CatalogPipelineClass);
+	if (Specification == nullptr)
+	{
+		return SlotNames;
+	}
+
+	for (const TPair<FName, FMetaHumanCharacterPipelineSlot>& SlotPair : Specification->Slots)
+	{
+		if (UE::CharacterEditTools::Private::IsWardrobeSlot(SlotPair.Key, SlotPair.Value))
+		{
+			SlotNames.Add(SlotPair.Key);
+		}
+	}
+
+	return SlotNames;
 }
 #endif // WITH_EDITOR
