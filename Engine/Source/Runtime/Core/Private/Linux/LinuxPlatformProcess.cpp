@@ -9,6 +9,10 @@
 #include "Misc/Parse.h"
 #include "HAL/FileManager.h"
 
+#ifndef LINUX_ALLOW_BASEDIR_OVERRIDE
+#define LINUX_ALLOW_BASEDIR_OVERRIDE 1
+#endif
+
 const TCHAR* FLinuxPlatformProcess::BaseDir()
 {
 	static bool bHaveResult = false;
@@ -17,6 +21,7 @@ const TCHAR* FLinuxPlatformProcess::BaseDir()
 	{
 		char SelfPath[UNIX_MAX_PATH] = {0};
 
+#if LINUX_ALLOW_BASEDIR_OVERRIDE
 		FILE* CmdLineFile = fopen("/proc/self/cmdline", "r");
 
 		if (!CmdLineFile)
@@ -49,6 +54,7 @@ const TCHAR* FLinuxPlatformProcess::BaseDir()
 		Arg = nullptr;
 		Size = 0;
 		fclose(CmdLineFile);
+#endif // LINUX_ALLOW_BASEDIR_OVERRIDE
 
 		// if not filled in by command line, base it off of the executable location
 		if (*CachedResult == '\0')
