@@ -35,6 +35,8 @@ TSharedRef<FJsonObject> FLearningAgentsImitationTrainerTrainingSettings::AsJsonC
 	ConfigObject->SetNumberField(TEXT("ActionEntropyWeight"), Hyperparameters.ActionEntropyWeight);
 	ConfigObject->SetNumberField(TEXT("ObservationNoiseScale"), Hyperparameters.ObservationNoiseScale);
 	ConfigObject->SetNumberField(TEXT("Seed"), Hyperparameters.RandomSeed);
+	ConfigObject->SetBoolField(TEXT("UseGradNormMaxClipping"), Hyperparameters.bUseGradNormMaxClipping);
+	ConfigObject->SetNumberField(TEXT("GradNormMax"), Hyperparameters.GradNormMax);
 	ConfigObject->SetBoolField(TEXT("SaveSnapshots"), LoggingSettings.bSaveSnapshots);
 	ConfigObject->SetNumberField(TEXT("IterationsPerSnapshot"), LoggingSettings.IterationsPerSnapshot);
 	// Eval

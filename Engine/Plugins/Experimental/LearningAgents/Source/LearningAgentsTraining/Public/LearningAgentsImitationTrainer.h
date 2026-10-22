@@ -108,6 +108,22 @@ public:
 	/** The seed used for any random sampling the trainer will perform, e.g. for weight initialization. */
 	UPROPERTY(EditAnywhere, Category = "LearningAgents", meta = (ClampMin = "0", UIMin = "0"))
 	int32 RandomSeed = 1234;
+
+	/**
+	 * When true, gradient norm max clipping will be used on the policy, encoder, and decoder. Set this as True if
+	 * training is unstable (and adjust GradNormMax) or leave as False if unused.
+	 */
+	UPROPERTY(EditAnywhere, Category = "LearningAgents")
+	bool bUseGradNormMaxClipping = false;
+
+	/**
+	 * The maximum gradient norm to clip updates to. Only used when bUseGradNormMaxClipping is set to true.
+	 *
+	 * This needs to be carefully chosen based on the size of your gradients during training. Setting too low can make it
+	 * difficult to learn an optimal policy, and too high will have no impact.
+	 */
+	UPROPERTY(EditAnywhere, Category = "LearningAgents", meta = (ClampMin = "0.0", UIMin = "0.0"))
+	float GradNormMax = 0.5f;
 };
 
 USTRUCT(BlueprintType, Category = "LearningAgents")
