@@ -98,7 +98,31 @@ static FAutoConsoleCommand GReportAudioDevicesCommand(
 
 namespace AudioDeviceManagerUtils
 {
-	FString PrintDeviceInfo(const Audio::FDeviceId InDeviceId, const EAudioDeviceScope InScope, const bool bInIsNonRealtime, const int32* NumHandles = nullptr, const TMap<uint32, FString>* InStackWalk = nullptr)
+	// The default module's render mode comes from the command line. Both flags select the non-realtime renderer.
+	Audio::EDeviceRenderMode GetDefaultRenderModeFromCommandLine()
+	{
+		if (FParse::Param(FCommandLine::Get(), TEXT("DeterministicAudio")))
+		{
+			return Audio::EDeviceRenderMode::Deterministic;
+		}
+		if (FParse::Param(FCommandLine::Get(), TEXT("NonRealtimeAudio")))
+		{
+			return Audio::EDeviceRenderMode::NonRealtime;
+		}
+		return Audio::EDeviceRenderMode::Realtime;
+	}
+
+	// Unset if no particular mode was requested; Realtime counts as no request, since it can't force a realtime device.
+	TOptional<Audio::EDeviceRenderMode> GetRequestedRenderMode(const FAudioDeviceParams& InParams)
+	{
+		if (InParams.RenderMode.IsSet() && InParams.RenderMode.GetValue() != Audio::EDeviceRenderMode::Realtime)
+		{
+			return InParams.RenderMode;
+		}
+		return {};
+	}
+
+	FString PrintDeviceInfo(const Audio::FDeviceId InDeviceId, const EAudioDeviceScope InScope, const TOptional<Audio::EDeviceRenderMode>& InRequestedRenderMode, const FAudioDevice* InDevice = nullptr, const int32* NumHandles = nullptr, const TMap<uint32, FString>* InStackWalk = nullptr)
 	{
 		FString ScopeStr;
 		switch (InScope)
@@ -118,10 +142,15 @@ namespace AudioDeviceManagerUtils
 		}
 
 		FString DeviceInfo = FString::Printf(
-			TEXT("                Id: %d, Scope: %s, Realtime: %s"),
+			TEXT("                Id: %d, Scope: %s, Requested Render Mode: %s"),
 			InDeviceId,
 			*ScopeStr,
-			bInIsNonRealtime ? TEXT("False") : TEXT("True"));
+			InRequestedRenderMode.IsSet() ? Audio::DeviceRenderModeToString(InRequestedRenderMode.GetValue()) : TEXT("Default"));
+
+		if (InDevice)
+		{
+			DeviceInfo += FString::Printf(TEXT(", Render Mode: %s"), Audio::DeviceRenderModeToString(InDevice->GetRenderMode()));
+		}
 
 		if (!NumHandles)
 		{
@@ -310,26 +339,35 @@ FAudioDeviceHandle FAudioDeviceManager::RequestAudioDevice(const FAudioDevicePar
 {
 	FScopeLock ScopeLock(&DeviceMapCriticalSection);
 	
+	// Fold the deprecated bIsNonRealtime into RenderMode; nothing past this point reads it.
+	FAudioDeviceParams Params = InParams;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (Params.bIsNonRealtime && !AudioDeviceManagerUtils::GetRequestedRenderMode(Params).IsSet())
+	{
+		Params.RenderMode = Audio::EDeviceRenderMode::NonRealtime;
+	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	// If the device class is not multiclient capable then fall back to sharing the device.
 	// Note that this ignores the bCreateNewAudioDeviceForPlayInEditor editor pref.
-	if (InParams.Scope == EAudioDeviceScope::Unique && AudioDeviceModule->IsAudioDeviceClassMulticlient())
+	if (Params.Scope == EAudioDeviceScope::Unique && AudioDeviceModule->IsAudioDeviceClassMulticlient())
 	{
-		return CreateNewDevice(InParams);
+		return CreateNewDevice(Params);
 	}
 	else
 	{
 		// See if we already have a device we can use.
 		for (auto& Device : Devices)
 		{
-			if (CanUseAudioDevice(InParams, Device.Value))
+			if (CanUseAudioDevice(Params, Device.Value))
 			{
-				RegisterWorld(InParams.AssociatedWorld, Device.Key);
-				return BuildNewHandle(Device.Value, Device.Key, InParams);
+				RegisterWorld(Params.AssociatedWorld, Device.Key);
+				return BuildNewHandle(Device.Value, Device.Key, Params);
 			}
 		}
 
 		// If we did not find a suitable device, build one.
-		return CreateNewDevice(InParams);
+		return CreateNewDevice(Params);
 	}
 }
 
@@ -468,7 +506,6 @@ bool FAudioDeviceManager::CreateMainAudioDevice()
 		// Initialize the main audio device.
 		FAudioDeviceParams MainDeviceParams;
 		MainDeviceParams.Scope = EAudioDeviceScope::Shared;
-		MainDeviceParams.bIsNonRealtime = false;
 		MainDeviceParams.AssociatedWorld = GWorld;
 
 		MainAudioDeviceHandle = RequestAudioDevice(MainDeviceParams);
@@ -499,7 +536,9 @@ bool FAudioDeviceManager::LoadDefaultAudioDeviceModule()
 		AudioMixerModuleName = AudioMixerModuleNameHotfixCVar;
 	}
 
-	bool bForceNonRealtimeRenderer = FParse::Param(FCommandLine::Get(), TEXT("DeterministicAudio"));
+	// -NonRealtimeAudio and -DeterministicAudio both make the default module the non-realtime renderer.
+	DefaultRenderMode = AudioDeviceManagerUtils::GetDefaultRenderModeFromCommandLine();
+	bool bForceNonRealtimeRenderer = DefaultRenderMode != Audio::EDeviceRenderMode::Realtime;
 	
 #if WITH_EDITOR
 	// Check to see if the editor pref has been set. If not, fall back to engine setting.
@@ -536,7 +575,7 @@ FAudioDeviceHandle FAudioDeviceManager::CreateNewDevice(const FAudioDeviceParams
 {
 	const Audio::FDeviceId DeviceID = GetNewDeviceID();
 
-	FString DeviceInfo = AudioDeviceManagerUtils::PrintDeviceInfo(DeviceID, InParams.Scope, InParams.bIsNonRealtime);
+	FString DeviceInfo = AudioDeviceManagerUtils::PrintDeviceInfo(DeviceID, InParams.Scope, AudioDeviceManagerUtils::GetRequestedRenderMode(InParams));
 	UE_LOGF(LogAudio, Display, "Creating Audio Device: %ls", *DeviceInfo);
 	Devices.Emplace(DeviceID, FAudioDeviceContainer(InParams, DeviceID, this));
 
@@ -647,7 +686,7 @@ bool FAudioDeviceManager::CanUseAudioDevice(const FAudioDeviceParams& InParams, 
 {
 	return InContainer.Scope == EAudioDeviceScope::Shared
 		&& InParams.AudioModule == InContainer.SpecifiedModule
-		&& InParams.bIsNonRealtime == InContainer.bIsNonRealtime;
+		&& AudioDeviceManagerUtils::GetRequestedRenderMode(InParams) == InContainer.RequestedRenderMode;
 }
 
 #if INSTRUMENT_AUDIODEVICE_HANDLES
@@ -1130,7 +1169,8 @@ void FAudioDeviceManager::LogListOfAudioDevices()
 		ListOfDevices += AudioDeviceManagerUtils::PrintDeviceInfo(
 			DevicePair.Key,
 			DevicePair.Value.Scope,
-			DevicePair.Value.bIsNonRealtime,
+			DevicePair.Value.RequestedRenderMode,
+			DevicePair.Value.Device,
 			&DevicePair.Value.NumberOfHandlesToThisDevice
 #if INSTRUMENT_AUDIODEVICE_HANDLES
 			, &DevicePair.Value.HandleCreationStackWalks
@@ -1595,15 +1635,18 @@ FAudioDeviceHandle& FAudioDeviceHandle::operator=(FAudioDeviceHandle&& Other)
 FAudioDeviceManager::FAudioDeviceContainer::FAudioDeviceContainer(const FAudioDeviceParams& InParams, Audio::FDeviceId InDeviceID, FAudioDeviceManager* DeviceManager)
 	: NumberOfHandlesToThisDevice(0)
 	, Scope(InParams.Scope)
-	, bIsNonRealtime(InParams.bIsNonRealtime)
+	, RequestedRenderMode(AudioDeviceManagerUtils::GetRequestedRenderMode(InParams))
 	, SpecifiedModule(InParams.AudioModule)
 {
-	// Here we create an entirely new audio device.
-	if (bIsNonRealtime)
+	// Here we create an entirely new audio device. Its render mode is the requested one if any, else the default
+	// module's; FAudioDevice::Init reconciles it with what the device turns out to be.
+	Audio::EDeviceRenderMode RenderMode = Audio::EDeviceRenderMode::Realtime;
+	if (RequestedRenderMode.IsSet())
 	{
 		IAudioDeviceModule* NonRealtimeModule = FModuleManager::LoadModulePtr<IAudioDeviceModule>(TEXT("NonRealtimeAudioRenderer"));
 		check(NonRealtimeModule);
 		Device = NonRealtimeModule->CreateAudioDevice();
+		RenderMode = RequestedRenderMode.GetValue();
 	}
 	else if (SpecifiedModule != nullptr)
 	{
@@ -1613,6 +1656,7 @@ FAudioDeviceManager::FAudioDeviceContainer::FAudioDeviceContainer(const FAudioDe
 	{
 		check(DeviceManager->AudioDeviceModule);
 		Device = DeviceManager->AudioDeviceModule->CreateAudioDevice();
+		RenderMode = DeviceManager->DefaultRenderMode;
 
 		if (!Device)
 		{
@@ -1627,7 +1671,7 @@ FAudioDeviceManager::FAudioDeviceContainer::FAudioDeviceContainer(const FAudioDe
 	// setting to lower quality but potentially returning to higher quality later at
 	// runtime is supported.
 	const int32 HighestMaxChannels = GetDefault<UAudioSettings>()->GetHighestMaxChannels();
-	if (Device->Init(InDeviceID, HighestMaxChannels, InParams.BufferSizeOverride, InParams.NumBuffersOverride))
+	if (Device->Init(InDeviceID, HighestMaxChannels, InParams.BufferSizeOverride, InParams.NumBuffersOverride, RenderMode))
 	{
 		const FAudioQualitySettings& QualitySettings = Device->GetQualityLevelSettings();
 		Device->SetMaxChannels(QualitySettings.MaxChannels);
@@ -1660,8 +1704,8 @@ FAudioDeviceManager::FAudioDeviceContainer::FAudioDeviceContainer(FAudioDeviceCo
 	Scope = Other.Scope;
 	Other.Scope = EAudioDeviceScope::Default;
 
-	bIsNonRealtime = Other.bIsNonRealtime;
-	Other.bIsNonRealtime = false;
+	RequestedRenderMode = Other.RequestedRenderMode;
+	Other.RequestedRenderMode.Reset();
 
 	SpecifiedModule = Other.SpecifiedModule;
 	Other.SpecifiedModule = nullptr;

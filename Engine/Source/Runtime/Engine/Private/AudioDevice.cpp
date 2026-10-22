@@ -79,6 +79,16 @@ FAutoConsoleVariableRef CVarDisableAppVolume(
 	TEXT("0: App volume enabled, 1: App volume disabled"),
 	ECVF_Default);
 
+static int32 NonRealtimeIgnoreAppVolumeCvar = 1;
+FAutoConsoleVariableRef CVarNonRealtimeIgnoreAppVolume(
+	TEXT("au.NonRealtime.IgnoreAppVolume"),
+	NonRealtimeIgnoreAppVolumeCvar,
+	TEXT("When set to 1, non-realtime audio devices (offline renders such as -NonRealtimeAudio, -DeterministicAudio, Movie Render Queue and non-realtime PIE) ignore the application volume multiplier. ")
+	TEXT("That multiplier is 0 when the editor or game window is unfocused and the editor volume level when the editor is focused, so applying it makes offline renders silent or level-dependent. ")
+	TEXT("Realtime devices are unaffected; see au.DisableAppVolume for those.\n")
+	TEXT("0: Non-realtime devices apply the app volume (legacy behavior), 1: Non-realtime devices ignore it (default)"),
+	ECVF_Default);
+
 static int32 DisableAutomaticPrecacheCvar = 0;
 FAutoConsoleVariableRef CVarDisableAutomaticPrecache(
 	TEXT("au.DisableAutomaticPrecache"),
@@ -445,7 +455,7 @@ const FAudioQualitySettings& FAudioDevice::GetQualityLevelSettings()
 	return AudioSettings->GetQualityLevelSettings(QualityLevel);
 }
 
-bool FAudioDevice::Init(Audio::FDeviceId InDeviceID, int32 InMaxSources, int32 InBufferSizeOverride, int32 InNumBuffersOverride)
+bool FAudioDevice::Init(Audio::FDeviceId InDeviceID, int32 InMaxSources, int32 InBufferSizeOverride, int32 InNumBuffersOverride, Audio::EDeviceRenderMode InRenderMode)
 {
 	SCOPED_BOOT_TIMING("FAudioDevice::Init");
 
@@ -658,6 +668,23 @@ bool FAudioDevice::Init(Audio::FDeviceId InDeviceID, int32 InMaxSources, int32 I
 
 		return false;
 	}
+
+	// Reconcile the requested render mode with what the platform turned out to be. A device can be non-realtime
+	// without asking, for example when it was created from a specified module that renders non-realtime.
+	RenderMode = InRenderMode;
+	if (IsNonRealtime())
+	{
+		if (RenderMode == Audio::EDeviceRenderMode::Realtime)
+		{
+			RenderMode = Audio::EDeviceRenderMode::NonRealtime;
+		}
+	}
+	else if (RenderMode != Audio::EDeviceRenderMode::Realtime)
+	{
+		UE_LOGF(LogAudio, Warning, "Audio device %d was requested with render mode %ls but its platform renders in real time. Using Realtime.", InDeviceID, Audio::DeviceRenderModeToString(RenderMode));
+		RenderMode = Audio::EDeviceRenderMode::Realtime;
+	}
+	UE_LOGF(LogAudio, Display, "Audio device %d render mode: %ls", InDeviceID, Audio::DeviceRenderModeToString(RenderMode));
 
 	InitSoundSources();
 
@@ -4871,6 +4898,20 @@ void FAudioDevice::StartSources(TArray<FWaveInstance*>& WaveInstances, int32 Fir
 				}
 			}
 		}
+#if !UE_BUILD_SHIPPING
+		else if (!bGameTicking && !WaveInstance->bIsUISound)
+		{
+			static bool bLoggedGameNotTicking = false;
+			if (!bLoggedGameNotTicking && !WaveInstance->ShouldStopDueToMaxConcurrency() && !WaveInstanceSourceMap.Contains(WaveInstance))
+			{
+				bLoggedGameNotTicking = true;
+				UE_LOGF(LogAudio, Display, "Sound '%ls' on audio device %d is waiting to start because the game isn't ticking: the game is paused, "
+					"or in the editor the world is outside PIE with Real Time Audio off (LevelEditorMiscSettings.bEnableRealTimeAudio). "
+					"UI sounds (bIsUISound) aren't affected. Logged once per process.",
+					(WaveInstance->ActiveSound && WaveInstance->ActiveSound->Sound) ? *WaveInstance->ActiveSound->Sound->GetName() : TEXT("UNKNOWN"), DeviceID);
+			}
+		}
+#endif // !UE_BUILD_SHIPPING
 	}
 
 	DECLARE_CYCLE_STAT(TEXT("FGameThreadAudioTask.AddReferencedSoundWaves"), STAT_AudioAddReferencedSoundWaves, STATGROUP_TaskGraphTasks);
@@ -4975,10 +5016,25 @@ void FAudioDevice::Update(bool bGameTicking)
 
 	// Update the master volume
 	PrimaryVolume = GetTransientPrimaryVolume();
-	
-	if (!DisableAppVolumeCvar)
+
+	// The app volume follows window focus and the editor volume level. Non-realtime devices render offline,
+	// so their output shouldn't depend on either.
+	const bool bIgnoreAppVolume = DisableAppVolumeCvar != 0 || (NonRealtimeIgnoreAppVolumeCvar != 0 && IsNonRealtime());
+	if (!bIgnoreAppVolume)
 	{
-		PrimaryVolume *= FApp::GetVolumeMultiplier();
+		const float AppVolume = FApp::GetVolumeMultiplier();
+		PrimaryVolume *= AppVolume;
+
+#if !UE_BUILD_SHIPPING
+		static bool bLoggedAppVolumeMute = false;
+		if (AppVolume == 0.0f && !bLoggedAppVolumeMute)
+		{
+			bLoggedAppVolumeMute = true;
+			UE_LOGF(LogAudio, Display, "Audio device %d is muted by the application volume, which is 0, usually because the window is unfocused. "
+				"To keep audio while unfocused: in the editor enable bAllowBackgroundAudio (Level Editor Miscellaneous settings), in a game set [Audio] UnfocusedVolumeMultiplier, "
+				"or set au.DisableAppVolume=1. For offline renders, use -NonRealtimeAudio or -DeterministicAudio. Logged once per process.", DeviceID);
+		}
+#endif // !UE_BUILD_SHIPPING
 	}
 
 

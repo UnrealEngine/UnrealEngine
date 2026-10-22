@@ -13,6 +13,7 @@
 #include "ContentStreaming.h"
 #include "CoreMinimal.h"
 #include "DSP/ConstantQ.h"
+#include "DSP/FloatArrayMath.h"
 #include "DSP/SpectrumAnalyzer.h"
 #include "Engine/World.h"
 #include "Quartz/AudioMixerClockHandle.h"
@@ -291,8 +292,13 @@ USoundWave* UAudioMixerBlueprintLibrary::StopRecordingOutput(const UObject* Worl
 
 		if (RecordedBuffer.Num() == 0)
 		{
-			UE_LOGF(LogAudioMixer, Warning, "No audio data. Did you call Start Recording Output?");
+			UE_LOGF(LogAudioMixer, Warning, "No audio data. Did you call Start Recording Output? Audio is only recorded while the device renders, and a non-realtime device renders only when the engine ticks, so starting and stopping a recording without letting a frame pass (for example within one synchronous script) records nothing.");
 			return nullptr;
+		}
+
+		if (Audio::ArrayMaxAbsValue(RecordedBuffer) == 0.0f)
+		{
+			UE_LOGF(LogAudioMixer, Display, "The recorded output is silent (%d samples, all zero). Likely causes: the app focus volume muted a realtime device (see au.DisableAppVolume, or render with -NonRealtimeAudio), the game isn't ticking so non-UI sounds never started, or nothing was playing.", RecordedBuffer.Num());
 		}
 
 		// Pack output data into a TSampleBuffer and record out:

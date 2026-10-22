@@ -37,7 +37,7 @@ bool FAudioDeviceAzimuthTest::RunTest(const FString& Parameters)
 	// at the origin, facing +X, with +Y to the right.
 	FAudioDeviceParams Params;
 	Params.Scope = EAudioDeviceScope::Unique;
-	Params.bIsNonRealtime = true;
+	Params.RenderMode = Audio::EDeviceRenderMode::NonRealtime;
 	FAudioDeviceHandle Device = DeviceManager->RequestAudioDevice(Params);
 	if (!TestTrue(TEXT("Created a non-realtime audio device"), Device.IsValid()))
 	{

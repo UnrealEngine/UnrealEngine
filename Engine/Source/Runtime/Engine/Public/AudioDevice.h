@@ -518,8 +518,11 @@ public:
 
 	/**
 	 * Basic initialization of the platform agnostic layer of the audio system
+	 *
+	 * @param InRenderMode The requested render mode. If the platform renders non-realtime, a Realtime request becomes
+	 *                     NonRealtime; if it renders realtime, any other request falls back to Realtime. See GetRenderMode().
 	 */
-	ENGINE_API bool Init(Audio::FDeviceId InDeviceID, int32 InMaxSources, int32 BufferSizeOverride = INDEX_NONE, int32 NumBuffersOverride = INDEX_NONE);
+	ENGINE_API bool Init(Audio::FDeviceId InDeviceID, int32 InMaxSources, int32 BufferSizeOverride = INDEX_NONE, int32 NumBuffersOverride = INDEX_NONE, Audio::EDeviceRenderMode InRenderMode = Audio::EDeviceRenderMode::Realtime);
 
 	/**
 	 * Called after FAudioDevice creation and init
@@ -1383,6 +1386,12 @@ public:
 		return false;
 	}
 
+	/** Returns how this device renders, as settled at Init. Never Realtime when IsNonRealtime() is true. */
+	Audio::EDeviceRenderMode GetRenderMode() const
+	{
+		return RenderMode;
+	}
+
 	/** Updates the source effect chain. Only implemented in audio mixer. */
 	virtual void UpdateSourceEffectChain(const uint32 SourceEffectChainId, const TArray<FSourceEffectChainEntry>& SourceEffectChain, const bool bPlayEffectChainTails) {}
 
@@ -1915,7 +1924,7 @@ public:
 	float GetTransientPrimaryVolume() const { check(IsInAudioThread()); return TransientPrimaryVolume; }
 	ENGINE_API void SetTransientPrimaryVolume(float TransientPrimaryVolume);
 
-	/** Returns the volume that combines transient master volume and the FApp::GetVolumeMultiplier() value */
+	/** Returns the volume that combines transient master volume and the FApp::GetVolumeMultiplier() value (non-realtime devices ignore the latter; see au.NonRealtime.IgnoreAppVolume) */
 	float GetPrimaryVolume() const { return PrimaryVolume; }
 
 	ENGINE_API FSoundSource* GetSoundSource(FWaveInstance* WaveInstance) const;
@@ -2088,8 +2097,11 @@ private:
 	/** transient master volume multiplier that can be modified at runtime without affecting user settings automatically reset to 1.0 on level change */
 	float TransientPrimaryVolume;
 
-	/** The master volume of the game combines the FApp::GetVolumeMultipler() value and the TransientPrimaryVolume. */
+	/** The master volume of the game combines the FApp::GetVolumeMultipler() value and the TransientPrimaryVolume. Non-realtime devices ignore the former; see au.NonRealtime.IgnoreAppVolume. */
 	float PrimaryVolume;
+
+	/** How this device renders. Set at Init. */
+	Audio::EDeviceRenderMode RenderMode = Audio::EDeviceRenderMode::Realtime;
 
 	/** Global dynamic pitch scale parameter */
 	FDynamicParameter GlobalPitchScale;

@@ -3201,7 +3201,8 @@ UGameInstance* UEditorEngine::CreateInnerProcessPIEGameInstance(FRequestPlaySess
 			FAudioDeviceParams DeviceParams = AudioDeviceManager->GetDefaultParamsForNewWorld();
 			DeviceParams.Scope = EAudioDeviceScope::Unique;
 			DeviceParams.AssociatedWorld = PlayWorld;
-			DeviceParams.bIsNonRealtime = true;
+			// Non-realtime PIE is used for offline captures such as Movie Render Queue, which need a repeatable render
+			DeviceParams.RenderMode = Audio::EDeviceRenderMode::Deterministic;
 			// For NRT rendering, don't need a large buffer and don't need to double buffer
 			DeviceParams.BufferSizeOverride = 32;
 			DeviceParams.NumBuffersOverride = 2;

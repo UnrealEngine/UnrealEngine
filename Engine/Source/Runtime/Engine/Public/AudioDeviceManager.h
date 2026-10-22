@@ -5,6 +5,7 @@
 #include "AudioDeviceHandle.h"
 #include "AudioThread.h"
 #include "CoreMinimal.h"
+#include "Misc/Optional.h"
 #include "UObject/WeakObjectPtr.h"
 
 
@@ -56,14 +57,29 @@ struct FAudioDeviceParams
 	UWorld* AssociatedWorld = nullptr;
 	// This should be set to EAudioDeviceScope::Unique if you'd like to force a new device to be created from scratch, or use EAudioDeviceScope::Shared to use an existing device if possible.
 	EAudioDeviceScope Scope = EAudioDeviceScope::Default;
-	// Set this to true to get a handle to a non realtime audio renderer.
+	UE_DEPRECATED(6.0, "Use RenderMode.")
 	bool bIsNonRealtime = false;
+	// How the device should render. NonRealtime or Deterministic gets a device from the non-realtime renderer, and Shared
+	// requests only share a device requested with the same mode. Unset gets whatever the audio module gives (the default
+	// module renders non-realtime under -NonRealtimeAudio or -DeterministicAudio). Realtime is treated as unset: it can't
+	// force a realtime device.
+	TOptional<Audio::EDeviceRenderMode> RenderMode;
 	// Use this to force this audio device to use a specific audio module. If nullptr, uses the default audio module.
 	IAudioDeviceModule* AudioModule = nullptr;
 	// Buffer size override
 	int32 BufferSizeOverride = INDEX_NONE;
 	// Num buffers override
 	int32 NumBuffersOverride = INDEX_NONE;
+
+	// Explicitly defaulted with deprecation warnings disabled, so that copying the deprecated member doesn't warn.
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FAudioDeviceParams() = default;
+	~FAudioDeviceParams() = default;
+	FAudioDeviceParams(const FAudioDeviceParams&) = default;
+	FAudioDeviceParams(FAudioDeviceParams&&) = default;
+	FAudioDeviceParams& operator=(const FAudioDeviceParams&) = default;
+	FAudioDeviceParams& operator=(FAudioDeviceParams&&) = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 
 // List of delegates for the audio device manager.
@@ -121,6 +137,12 @@ public:
 	 * returns nullptr if Initialize() has not been called yet.
 	 */
 	ENGINE_API IAudioDeviceModule* GetAudioDeviceModule();
+
+	/**
+	 * Returns the render mode of devices created from the default audio device module: Deterministic under
+	 * -DeterministicAudio, NonRealtime under -NonRealtimeAudio, otherwise Realtime.
+	 */
+	Audio::EDeviceRenderMode GetDefaultRenderMode() const { return DefaultRenderMode; }
 
 	ENGINE_API FAudioDeviceParams GetDefaultParamsForNewWorld();
 
@@ -389,6 +411,9 @@ private:
 	/** Audio device module which creates audio devices. */
 	IAudioDeviceModule* AudioDeviceModule;
 
+	/** Render mode of devices created from AudioDeviceModule. Set from the command line in LoadDefaultAudioDeviceModule. */
+	Audio::EDeviceRenderMode DefaultRenderMode = Audio::EDeviceRenderMode::Realtime;
+
 	/** The audio mixer module name. This is the audio mixer module name to use. E.g. AudioMixerXAudio2 */
 	FString AudioMixerModuleName;
 
@@ -410,8 +435,8 @@ private:
 		/** Whether this device can be shared. */
 		EAudioDeviceScope Scope;
 
-		/** Whether this audio device is realtime or not. */
-		bool bIsNonRealtime;
+		/** The render mode this device was requested with, if NonRealtime or Deterministic. Shared requests match on it. */
+		TOptional<Audio::EDeviceRenderMode> RequestedRenderMode;
 
 		/** Module this was created with. If nullptr, this device was created with the default module. */
 		IAudioDeviceModule* SpecifiedModule;
