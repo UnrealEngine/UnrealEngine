@@ -431,7 +431,8 @@ public:
 											FIoBuffer& Dst,
 											uint64 DstSize,
 											void* UserData,
-											uint32 FileId);
+											uint32 FileId,
+											FInheritedContextBase* OriginContext);
 	bool								TryCancelReadRequest(FIoPlatformReadRequest& ReadRequest, bool& bAnyBlockCancelled);
 	bool								TryCancelAllReadRequests(FIoFileHandle FileHandle);
 	void								Destroy(FIoPlatformReadRequest& ReadRequest);

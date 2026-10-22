@@ -618,7 +618,8 @@ FIoPlatformReadRequest& FPlatformIoDispatcherRequestMgr::CreateDirectReadRequest
 	FIoBuffer& Dst,
 	uint64 DstSize,
 	void* UserData,
-	uint32 FileId)
+	uint32 FileId,
+	FInheritedContextBase* OriginContext)
 {
 	FIoPlatformReadRequest* ReadRequest = ReadRequestAllocator.Construct(
 		MoveTemp(OnCompleted),
@@ -627,7 +628,7 @@ FIoPlatformReadRequest& FPlatformIoDispatcherRequestMgr::CreateDirectReadRequest
 		UserData,
 		FileId,
 		FIoPlatformReadRequest::EType::DirectRead,
-		nullptr);
+		OriginContext);
 
 	return *ReadRequest;
 }
