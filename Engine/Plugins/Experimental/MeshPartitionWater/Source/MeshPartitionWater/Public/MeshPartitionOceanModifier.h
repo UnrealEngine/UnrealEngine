@@ -9,7 +9,7 @@
 namespace UE::MeshPartition
 {
 
-UCLASS(MinimalAPI, meta = (BlueprintSpawnableComponent))
+UCLASS(MinimalAPI, meta = (BlueprintSpawnableComponent, MegaMeshClassVersion = "1"))
 class UOceanModifier : public MeshPartition::UWaterModifier
 {
 	GENERATED_BODY()

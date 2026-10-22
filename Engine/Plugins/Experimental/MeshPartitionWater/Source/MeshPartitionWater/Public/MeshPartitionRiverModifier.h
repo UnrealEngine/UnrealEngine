@@ -19,7 +19,7 @@ namespace MegaMeshRiverModifierLocals
 /**
 * Performs height-based MegaMesh deformation for Rivers
 */
-UCLASS(MinimalAPI, meta = (BlueprintSpawnableComponent))
+UCLASS(MinimalAPI, meta = (BlueprintSpawnableComponent, MegaMeshClassVersion = "1"))
 class URiverModifier : public MeshPartition::UWaterModifier
 {
 	GENERATED_BODY()

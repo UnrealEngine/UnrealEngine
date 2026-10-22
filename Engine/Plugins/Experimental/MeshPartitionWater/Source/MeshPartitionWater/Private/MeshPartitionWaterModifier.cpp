@@ -7,8 +7,11 @@
 #include "MeshPartitionEditorComponent.h"
 #include "MeshPartitionModule.h" // FCustomVersion
 #include "MeshPartitionCompiledSection.h" // MeshPartition::RegisterComponentIfOwnerRegistered
+#include "MeshPartitionDependencyInterface.h"
 #include "WaterBodyActor.h"
 #include "WaterBodyComponent.h"
+#include "WaterSplineComponent.h"
+#include "WaterSplineMetadata.h"
 #include "WaterTerrainComponent.h"
 #include "ScopedTransaction.h"
 #include "Engine/World.h"
@@ -96,6 +99,55 @@ TArray<FBox> UWaterModifier::ComputeBounds() const
 		Box = AffectedBounds.ExpandBy(FVector(0.f, 0.f, MaxZDistance));
 	}
 	return { Box }; 
+}
+
+void UWaterModifier::GatherDependencies(MeshPartition::IDependencyInterface& Dependencies) const
+{
+	Super::GatherDependencies(Dependencies);
+
+	if (!IsEnabled())
+	{
+		return;
+	}
+
+	const UWaterBodyComponent* WaterBodyComponent = GetWaterBodyComponent();
+	Dependencies += MaxZDistance;
+	Dependencies += ComputeCombinedBounds();
+	Dependencies += WaterBodyComponent->GetComponentTransform();
+	Dependencies += WaterBodyComponent->GetChannelDepth();
+
+	const FWaterFalloffSettings& FalloffSettings = WaterBodyComponent->GetWaterHeightmapSettings().FalloffSettings;
+	Dependencies += static_cast<uint8>(FalloffSettings.FalloffMode);
+	Dependencies += FalloffSettings.FalloffAngle;
+	Dependencies += FalloffSettings.FalloffWidth;
+	Dependencies += FalloffSettings.EdgeOffset;
+
+	const FWaterCurveSettings& CurveSettings = WaterBodyComponent->GetWaterCurveSettings();
+	Dependencies += CurveSettings.ChannelEdgeOffset;
+	Dependencies += CurveSettings.CurveRampWidth;
+
+	for (const TPair<FName, FWaterBodyWeightmapSettings>& WeightmapSetting : WaterBodyComponent->GetLayerWeightmapSettings())
+	{
+		Dependencies += WeightmapSetting.Key;
+		Dependencies += WeightmapSetting.Value.FalloffWidth;
+		Dependencies += WeightmapSetting.Value.EdgeOffset;
+	}
+
+	if (const UWaterSplineComponent* SplineComp = GetWaterSpline())
+	{
+		const FSplineCurves SplineCurves = SplineComp->GetSplineCurves();
+		Dependencies += SplineComp->GetComponentTransform();
+		Dependencies += SplineComp->GetDefaultUpVector(ESplineCoordinateSpace::Local);
+		Dependencies += SplineCurves.Position;
+		Dependencies += SplineCurves.Rotation;
+		Dependencies += SplineCurves.ReparamTable;
+	}
+
+	if (const UWaterSplineMetadata* WaterSplineMetadata = WaterBodyComponent->GetWaterSplineMetadata())
+	{
+		Dependencies += WaterSplineMetadata->RiverWidth;
+		Dependencies += WaterSplineMetadata->Depth;
+	}
 }
 
 double UWaterModifier::GetMaxFalloffDistance(const UWaterBodyComponent& WaterBodyComponent) const

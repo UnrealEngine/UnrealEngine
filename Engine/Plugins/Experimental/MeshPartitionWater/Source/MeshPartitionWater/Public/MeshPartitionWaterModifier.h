@@ -37,6 +37,7 @@ public:
 
 	// Begin MeshPartition::UModifierComponent Implementation
 	UE_API virtual TArray<FBox> ComputeBounds() const override;
+	UE_API virtual void GatherDependencies(MeshPartition::IDependencyInterface& Dependencies) const override;
 	UE_API virtual void PostProcessSection(AActor* InSection) override;
 	UE_API virtual void DrawVisualization(const FSceneView* View, FPrimitiveDrawInterface* PDI) const override;
 	// End MeshPartition::UModifierComponent Implementation

@@ -22,7 +22,7 @@ namespace MegaMeshLakeModifierLocals
 /**
 * Performs height-based MegaMesh deformation for Lakes
 */
-UCLASS(MinimalAPI, meta = (BlueprintSpawnableComponent))
+UCLASS(MinimalAPI, meta = (BlueprintSpawnableComponent, MegaMeshClassVersion = "1"))
 class ULakeModifier : public MeshPartition::UWaterModifier
 {
 	GENERATED_BODY()
