@@ -181,7 +181,7 @@ private:
 	{
 		void Deinit();
 
-		// Objects filtered depending on owning connection or user set connection filtering
+		// Objects filtered depending on owning connection
 		FNetBitArray ConnectionFilteredObjects;
 		// Objects filtered out due to one or more exclusion groups it belongs to is filtered out
 		FNetBitArray GroupExcludedObjects;
@@ -195,8 +195,6 @@ private:
 		FNetBitArray ObjectsInScope;
 		// Which objects are filtered out after dynamic filters have been processed.
 		FNetBitArray DynamicFilteredOutObjects;
-		// List of objects currently filtered out after processing dynamic filter passes. This could be temporary allocations in UpdateDynamicFiltering() but does require one bitarray per connection.
-		FNetBitArray InProgressDynamicFilteredOutObjects;
 		// Which objects are filtered out after dynamic filters, inclusion groups and hysteresis have been processed.
 		FNetBitArray DynamicFilteredOutObjectsHysteresisAdjusted;
 		// Updater of hysteresis for objects being dynamically filtered out
@@ -300,9 +298,6 @@ private:
 	PerObjectInfoIndexType AllocPerObjectInfo();
 	void FreePerObjectInfo(PerObjectInfoIndexType Index);
 
-	FPerObjectInfo* AllocPerObjectInfoForObject(uint32 ObjectIndex);
-	void FreePerObjectInfoForObject(uint32 ObjectIndex);
-	
 	FPerObjectInfo* GetPerObjectInfo(PerObjectInfoIndexType Index);
 	const FPerObjectInfo* GetPerObjectInfo(PerObjectInfoIndexType Index) const;
 
@@ -410,6 +405,9 @@ private:
 	FNetBitArray ScopeDeltaNewlyInObjects;
 	FNetBitArray ScopeDeltaNewlyOutObjects;
 
+	// Scratch buffer of objects currently filtered out after processing dynamic filter passes. (shared and reused each iteration)
+	FNetBitArray InProgressDynamicFilteredOutObjects;
+
 	// Filter specifics
 	FNetBitArray ObjectsWithDirtyOwnerFilter;
 	FNetBitArray ObjectsWithDirtyOwner;
@@ -419,13 +417,10 @@ private:
 	//$TODO: This should be a on-demand data allocation. Very few objects have an owner and the memory usage would be minimal
 	TArray<uint16> ObjectIndexToOwningConnection;
 
-	// For non-owner filtered objects
 	// The storage for PerObjectInfo.
 	TArray<uint32> PerObjectInfoStorage;
 	// Storage for bit array indicating used/free status of PerObjectInfos
 	TArray<uint32> UsedPerObjectInfoStorage;
-
-	FNetBitArray ObjectsWithPerObjectInfo;
 
 	// Groups
 	TArray<FPerGroupInfo> GroupInfos;
@@ -453,10 +448,7 @@ private:
 	FNetBitArray SubObjectFilterGroups;
 	// Group indices which are subobject filter groups and in need of updating
 	FNetBitArray DirtySubObjectFilterGroups;
-	// Object indices with a connection filter
-	FNetBitArray AllConnectionFilteredObjects;
 
-	TArray<PerObjectInfoIndexType> ObjectIndexToPerObjectInfoIndex;
 	uint32 PerObjectInfoStorageCountForConnections = 0;
 	// How many elements from UsedPerObjectInfoStorage is needed to hold a FPerObjectInfo
 	uint32 PerObjectInfoStorageCountPerItem = 0;

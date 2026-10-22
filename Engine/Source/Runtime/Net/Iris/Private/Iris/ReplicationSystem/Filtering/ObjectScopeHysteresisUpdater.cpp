@@ -34,13 +34,18 @@ void FObjectScopeHysteresisUpdater::SetHysteresisFrameCount(FInternalNetRefIndex
 
 void FObjectScopeHysteresisUpdater::RemoveHysteresis(FInternalNetRefIndex NetRefIndex)
 {
+	if (!ObjectsToUpdate.GetBit(NetRefIndex))
+	{
+		return;
+	}
+
 	if (FLocalIndex* LocalIndex = NetRefIndexToLocalIndex.Find(NetRefIndex))
 	{
 		FreeLocalIndex(*LocalIndex);
 	}
 }
 
-/** Removes all objects in the bitarray vfrom hysteresis. */
+/** Removes all objects in the bitarray from hysteresis. */
 void FObjectScopeHysteresisUpdater::RemoveHysteresis(const FNetBitArrayView& ObjectsToRemove)
 {
 	IRIS_PROFILER_SCOPE(FObjectScopeHysteresisUpdater_RemoveHysteresis);

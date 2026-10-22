@@ -256,11 +256,12 @@ void FReplicationFiltering::SetNetObjectListsSize(FInternalNetRefIndex MaxIntern
 		ObjectsWithDirtyOwnerFilter.SetNumBits(MaxInternalIndex);
 		ObjectsWithDirtyOwner.SetNumBits(MaxInternalIndex);
 		ObjectsWithOwnerFilter.SetNumBits(MaxInternalIndex);
-		ObjectsWithPerObjectInfo.SetNumBits(MaxInternalIndex);
 
 		ScopeDeltaPrevObjects.SetNumBits(MaxInternalIndex);
 		ScopeDeltaNewlyInObjects.SetNumBits(MaxInternalIndex);
 		ScopeDeltaNewlyOutObjects.SetNumBits(MaxInternalIndex);
+
+		InProgressDynamicFilteredOutObjects.SetNumBits(MaxInternalIndex);
 
 		DynamicFilterEnabledObjects.SetNumBits(MaxInternalIndex);
 
@@ -269,7 +270,6 @@ void FReplicationFiltering::SetNetObjectListsSize(FInternalNetRefIndex MaxIntern
 
 	// Increase TArrays whose index maps to a NetBitArray
 	{
-		ObjectIndexToPerObjectInfoIndex.SetNumZeroed(MaxInternalIndex);
 		ObjectIndexToOwningConnection.SetNumZeroed(MaxInternalIndex);
 		ObjectScopeHysteresisFrameCounts.SetNumZeroed(MaxInternalIndex);
 		NetObjectFilteringInfos.SetNumZeroed(MaxInternalIndex);
@@ -595,7 +595,6 @@ bool FReplicationFiltering::SetFilter(FInternalNetRefIndex ObjectIndex, FNetObje
 
 		this->ObjectsWithOwnerFilter.ClearBit(ObjIndex);
 		this->ObjectsWithDirtyOwnerFilter.SetBit(ObjIndex);
-		this->FreePerObjectInfoForObject(ObjIndex);
 	};
 
 	const FInternalNetRefIndexManager NetRefIndexManager(*NetRefHandleManager);
@@ -930,24 +929,6 @@ void FReplicationFiltering::InitNewConnections()
 			ObjectsWithOwnerFilter.ForAllSetBits(MaskObjectToOwner);
 		}
 
-		// Update connection scope with connection filtering
-		{
-			auto MaskObjectToConnection = [this, ConnectionId, &ConnectionInfo](uint32 ObjectIndex)
-			{
-				const PerObjectInfoIndexType ObjectInfoIndex = ObjectIndexToPerObjectInfoIndex[ObjectIndex];
-				const FPerObjectInfo* ObjectInfo = GetPerObjectInfo(ObjectInfoIndex);
-				const ENetFilterStatus ReplicationStatus = GetConnectionFilterStatus(*ObjectInfo, ConnectionId);
-				const bool bIsAllowedToReplicate = (ReplicationStatus == ENetFilterStatus::Allow);
-				ConnectionInfo.ConnectionFilteredObjects.SetBitValue(ObjectIndex, bIsAllowedToReplicate);
-				for (const FInternalNetRefIndex SubObjectIndex : NetRefHandleManager->GetSubObjects(ObjectIndex))
-				{
-					ConnectionInfo.ConnectionFilteredObjects.SetBitValue(SubObjectIndex, bIsAllowedToReplicate);
-				}
-			};
-
-			ObjectsWithPerObjectInfo.ForAllSetBits(MaskObjectToConnection);
-		}
-
 		// Combine connection and group filtering
 		ConnectionInfo.ObjectsInScopeBeforeDynamicFiltering.Copy(ConnectionInfo.ConnectionFilteredObjects);
 		ConnectionInfo.ObjectsInScopeBeforeDynamicFiltering.Combine(ConnectionInfo.GroupExcludedObjects, FNetBitArray::AndNotOp);
@@ -1012,7 +993,6 @@ void FReplicationFiltering::SetPerConnectionListsSize(FPerConnectionInfo& Connec
 	if (HasDynamicFilters())
 	{
 		ConnectionInfo.DynamicFilteredOutObjects.SetNumBits(NewMaxInternalIndex);
-		ConnectionInfo.InProgressDynamicFilteredOutObjects.SetNumBits(NewMaxInternalIndex);
 		ConnectionInfo.HysteresisUpdater.OnMaxInternalNetRefIndexIncreased(NewMaxInternalIndex);
 	}
 }
@@ -1092,9 +1072,6 @@ void FReplicationFiltering::UpdateObjectsInScope()
 				DeletedObjects ^= LeastSignificantBit;
 
 				const uint32 ObjectIndex = BitOffset + FPlatformMath::CountTrailingZeros(LeastSignificantBit);
-
-				// Free per object info if present
-				FreePerObjectInfoForObject(ObjectIndex);
 
 				// Remove dynamic filtering
 				const uint32 DynamicFilterIndex = ObjectIndexToDynamicFilterIndex[ObjectIndex];
@@ -1766,8 +1743,8 @@ void FReplicationFiltering::UpdateDynamicFiltering()
 				WordCountForObjectBitArrays * sizeof(uint32));
 		}
 
-		ConnectionInfo.InProgressDynamicFilteredOutObjects.ClearAllBits();
-		uint32* InProgressDynamicFilteredOutObjectsData = HasDynamicFilters() ? ConnectionInfo.InProgressDynamicFilteredOutObjects.GetDataChecked(WordCountForObjectBitArrays) : nullptr;
+		InProgressDynamicFilteredOutObjects.ClearAllBits();
+		uint32* InProgressDynamicFilteredOutObjectsData = HasDynamicFilters() ? InProgressDynamicFilteredOutObjects.GetDataChecked(WordCountForObjectBitArrays) : nullptr;
 
 		/*
 		 * Apply dynamic filters.
@@ -2275,32 +2252,6 @@ void FReplicationFiltering::FreePerObjectInfo(PerObjectInfoIndexType Index)
 
 	FNetBitArrayView UsedPerObjectInfos = MakeNetBitArrayView(UsedPerObjectInfoStorage.GetData(), UsedPerObjectInfoStorage.Num()*UsedPerObjectInfoBitsPerWord);
 	UsedPerObjectInfos.ClearBit(Index);
-}
-
-FReplicationFiltering::FPerObjectInfo* FReplicationFiltering::AllocPerObjectInfoForObject(uint32 ObjectIndex)
-{
-	ObjectsWithPerObjectInfo.SetBit(ObjectIndex);
-	const PerObjectInfoIndexType ObjectInfoIndex = AllocPerObjectInfo();
-	ObjectIndexToPerObjectInfoIndex[ObjectIndex] = ObjectInfoIndex;
-
-	FPerObjectInfo* ObjectInfo = GetPerObjectInfo(ObjectInfoIndex);
-	SetPerObjectInfoFilterStatus(*ObjectInfo, ENetFilterStatus::Allow);
-
-	return ObjectInfo;
-}
-
-void FReplicationFiltering::FreePerObjectInfoForObject(uint32 ObjectIndex)
-{
-	PerObjectInfoIndexType& ObjectInfoIndex = ObjectIndexToPerObjectInfoIndex[ObjectIndex];
-	if (ObjectInfoIndex == 0)
-	{
-		return;
-	}
-
-	ObjectsWithPerObjectInfo.ClearBit(ObjectIndex);
-
-	FreePerObjectInfo(ObjectInfoIndex);
-	ObjectInfoIndex = 0;
 }
 
 FReplicationFiltering::FPerObjectInfo* FReplicationFiltering::GetPerObjectInfo(PerObjectInfoIndexType Index)
@@ -3552,7 +3503,6 @@ void FReplicationFiltering::FPerConnectionInfo::Deinit()
 	FilteredOutCreationDependents.Empty();
 	ObjectsInScope.Empty();
 	DynamicFilteredOutObjects.Empty();
-	InProgressDynamicFilteredOutObjects.Empty();
 	DynamicFilteredOutObjectsHysteresisAdjusted.Empty();
 	HysteresisUpdater.Deinit();
 }
