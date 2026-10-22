@@ -719,6 +719,9 @@ namespace Audio
 	private:
 		AUDIOMIXER_API void SendAudioToRegisteredAudioBuses(FAlignedFloatBuffer& OutAudioBuffer);
 
+		/** Appends this block to RecordingData if a recording is in progress. */
+		void AppendToRecording(const float* InBuffer, int32 InNumSamples);
+
 		void UnregisterBufferListenerInternal(UPTRINT ListenerBufferPtr);
 
 		void PruneSubmixBufferListeners();

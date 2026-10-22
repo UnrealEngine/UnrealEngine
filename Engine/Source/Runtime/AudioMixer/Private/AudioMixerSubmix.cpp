@@ -1443,6 +1443,9 @@ namespace Audio
 			// Even though we're silent, broadcast the buffer to any listeners (will be a silent buffer)
 			SendAudioToSubmixBufferListeners(InputBuffer);
 			SendAudioToRegisteredAudioBuses(InputBuffer);
+
+			// Record the silence too, or a recording comes out shorter than the time it covered.
+			AppendToRecording(InputBuffer.GetData(), NumSamples);
 			return;
 		}
 
@@ -1683,15 +1686,7 @@ namespace Audio
 			FMemory::Memzero((void*)BufferPtr, sizeof(float) * NumSamples);
 		}
 	
-		// If we are recording, Add out buffer to the RecordingData buffer:
-		{
-			FScopeLock ScopedLock(&RecordingCriticalSection);
-			if (bIsRecording)
-			{
-				// TODO: Consider a scope lock between here and OnStopRecordingOutput.
-				RecordingData.Append((float*)BufferPtr, NumSamples);
-			}
-		}
+		AppendToRecording(BufferPtr, NumSamples);
 
 		// If spectrum analysis is enabled for this submix, downmix the resulting audio
 		// and push it to the spectrum analyzer.
@@ -1852,6 +1847,15 @@ namespace Audio
 
 			PatchSplitter.PushAudio(OutAudioBuffer.GetData(), OutAudioBuffer.Num());
 			PruneSubmixBufferListeners();
+		}
+	}
+
+	void FMixerSubmix::AppendToRecording(const float* InBuffer, int32 InNumSamples)
+	{
+		FScopeLock ScopedLock(&RecordingCriticalSection);
+		if (bIsRecording)
+		{
+			RecordingData.Append(InBuffer, InNumSamples);
 		}
 	}
 
