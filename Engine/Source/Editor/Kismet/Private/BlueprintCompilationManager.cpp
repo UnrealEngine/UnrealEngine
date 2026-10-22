@@ -141,6 +141,13 @@ namespace UE::Kismet::BlueprintCompilationManager::Private
 				don't replace instances of the class."),
 			ECVF_Default);
 
+		/** Flag to copy only the properties that differ from the archetype when reinstancing blueprints compiled on load */
+		static bool bUseDeltaSerializationOnLoad = false;
+		static FAutoConsoleVariableRef CVarUseDeltaSerializationOnLoad(
+			TEXT("BP.bUseDeltaSerializationOnLoad"), bUseDeltaSerializationOnLoad,
+			TEXT("If true, reinstancing a blueprint compiled on load copies only the properties of the old CDO and its subobjects that differ from their archetypes."),
+			ECVF_Default);
+
 		/** Flag to choose between full Blueprint data validation at compile time, or just the CDO. */
 		static bool bDoFullDataValidationDuringCompilation = true;
 		static FAutoConsoleVariableRef CVarDoFullDataValidationDuringCompilation(
@@ -1552,7 +1559,8 @@ void FBlueprintCompilationManagerImpl::FlushCompilationQueueImpl(bool bSuppressB
 					EBlueprintCompileReinstancerFlags::AutoInferSaveOnCompile
 					| EBlueprintCompileReinstancerFlags::AvoidCDODuplication;
 
-				if (CompilerData.UseDeltaSerializationDuringReinstancing())
+				if (CompilerData.UseDeltaSerializationDuringReinstancing()
+					|| (UE::Kismet::BlueprintCompilationManager::Private::ConsoleVariables::bUseDeltaSerializationOnLoad && BP->bIsRegeneratingOnLoad))
 				{
 					CompileReinstancerFlags |= EBlueprintCompileReinstancerFlags::UseDeltaSerialization;
 				}
