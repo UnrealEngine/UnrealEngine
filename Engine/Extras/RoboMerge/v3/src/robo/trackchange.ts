@@ -532,7 +532,8 @@ export async function trackChange(robo: RoboMerge, logger: ContextualLogger, ini
                         if (entry.rev <= endToRev && entry.rev > startToRev)
                         {
                             runIntegrated = false
-                            const newChangeToConsider = {cl: integ.change, serverId: clToConsider.serverId}
+                            // p4 gives back a string; isMergeOf below needs a number to match source tags
+                            const newChangeToConsider = {cl: Number(integ.change), serverId: clToConsider.serverId}
                             const destChange = changes.get(newChangeToConsider)
                             if (destChange) {
                                 const newChangeKey = Changes.changeKey(newChangeToConsider)
