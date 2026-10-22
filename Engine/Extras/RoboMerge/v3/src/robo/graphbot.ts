@@ -320,6 +320,9 @@ export class GraphBot implements BotEventHandler {
 			const sourceNode = this.findNode(blockage.change.branch)
 			return sourceNode ? sourceNode.getBlockageUrls(blockage, hasSocketMode) : null
 		}
+		const emailBlockageOwner = async (blockage: Blockage) => {
+			await this.findNode(blockage.change.branch)?.emailBlockageCulprit(blockage)
+		}
 
 		// bind handlers to bot events
 		// doing it here ensures that we're using the most up-to-date config, e.g. after a branch spec reload
@@ -335,7 +338,7 @@ export class GraphBot implements BotEventHandler {
 			}
 		}
 
-		this.slackMessages = bindBotNotifications(this.eventTriggers, slackChannelOverrides, PersistedSlackMessages.get(this.settings, this.botLogger), blockageUrlGenerator, this.externalUrl, this.botLogger, this.branchGraph)
+		this.slackMessages = bindBotNotifications(this.eventTriggers, slackChannelOverrides, PersistedSlackMessages.get(this.settings, this.botLogger), blockageUrlGenerator, this.externalUrl, this.botLogger, this.branchGraph, emailBlockageOwner)
 		bindBadgeHandler(this.eventTriggers, this.branchGraph, this.externalUrl, this.botLogger)
 		// When Jira-on-skip files a ticket, reply in the skip's existing Slack thread (if any).
 		bindJiraReporter(this.eventTriggers, this.branchGraph, this.botLogger, info => {

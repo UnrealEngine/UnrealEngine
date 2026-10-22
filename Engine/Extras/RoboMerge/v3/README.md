@@ -106,7 +106,7 @@ for both node and edge.
 |`graphFilteredEdges`       |n |`[]`        | |By default these edges will not be displayed on the graph  | |
 |`integrationMethod`        |e |normal      | |For skip if unchanged                    | |
 |`disallowSkip`             |e |            | |Remove skip option from UI               | |
-|`emailOnBlockage`          |e |`true`      | |Email owners of conflicts?               | |
+|`emailOnBlockage`          |e |`true`      | |Email owners of conflicts if a Slack DM to them can't be confirmed?| |
 |`excludeAuthors`           |e |            | |Skip changes by these authors, e.g. skip `buildmachine` commits| |
 |`excludeDescriptions`      |e |            | |Skip changes that contain these patterns in their description| |
 |`ignoreBranchspecs`        |e |            | |Where branchspecs specified, ignore for this edge| |
