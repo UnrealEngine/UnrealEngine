@@ -23,6 +23,9 @@
 #include "PipelineFileCache.h"
 #include "ShaderCodeLibrary.h"
 
+#include "ShaderCore.h"
+#include "Serialization/BufferReader.h"
+
 #include "IncludeSQLite.h"
 
 namespace ASDTool
@@ -43,11 +46,15 @@ struct FGenerateSODBArgs
 	FString BundleDir;      // Directory of .upipelinecache files (enables graphics PSO support)
 	FString OutputDir;
 	FString ShaderTypeFilterStr;
+	// -PartialRootSignatureMode=1|2: runtime partial programs always use the static graphics root
+	// signature, so this must match the client's r.D3D12.StaticRootSignatureMode.
+	ED3D12StaticRootSignatureMode PartialRootSignatureMode = ED3D12StaticRootSignatureMode::StaticRootCBVPerStage;
 	bool bAllCompute     = false;  // Include all compute shaders from bytecode archives (no SHK required)
+	bool bAllPartial     = false;  // -AllPartial: emit every eligible vertex and pixel partial program
 	bool bSingleThreaded = false;
 	bool bCleanOutput    = false;
 	bool bSplitSODB      = false;
-	bool bDirectWrite    = true;   // Direct SQLite write (default). D3D12 API path (-D3D12Write) produces corrupt SQL state for graphics PSOs.
+	bool bDirectWrite    = true;   // Direct SQLite write for pipeline-only groups; groups with partial programs always use the D3D12 API.
 	bool bValidatePSOs   = false;  // -ValidatePSOs: compile all collected PSOs via D3D12 debug device to validate streams
 	bool  bNoCompress         = false;  // -NoCompress: skip Kraken compression (local debug)
 	int32 CompressChunkSizeMB = ASDCore::DefaultCompressChunkSizeMB; // -CompressChunkSize=<MB>
@@ -65,6 +72,11 @@ struct FCachedShaderEntry
 	EShaderFrequency Frequency = SF_NumFrequencies;
 	TArray<uint8> DXBCData;    // Raw DXBC (ShaderCode view -- after SRT)
 	TArray<uint8> FullBlob;    // Full uncompressed UE shader blob (for root sig extraction)
+
+	// DXIL entry point, read from the EntryPoint optional-data record the shader compiler writes for
+	// the frequencies that can back a partial program. Empty when the record is absent (older cooked
+	// data); partial-program collection skips those shaders rather than assuming a name.
+	FString EntryPointName;
 };
 
 using FShaderCacheMap = TMap<FShaderHash, FCachedShaderEntry>;
@@ -79,6 +91,8 @@ struct FGenerateSODBStats
 {
 	int32  ComputePSOsWritten  = 0;
 	int32  ComputePSOsFailed   = 0;
+	int32  PartialProgramsWritten = 0;
+	int32  PartialProgramsFailed  = 0;
 	int32  GraphicsPSOsWritten = 0;
 	int32  GraphicsPSOsFailed  = 0;
 	double ElapsedSeconds      = 0.0;  // Total wall time, set in GenerateSODBs()
@@ -101,15 +115,18 @@ static void PrintGenerateSODBUsage()
 	UE_LOGF(LogASDTool, Display, "    -ExeFilename=<string>: application exe filename (e.g. MyGame-Win64-Test.exe)");
 	UE_LOGF(LogASDTool, Display, "At least one collection source (required):");
 	UE_LOGF(LogASDTool, Display, "    -AllCompute: collect all compute shaders from bytecode archives");
+	UE_LOGF(LogASDTool, Display, "    -AllPartial: collect all eligible vertex and pixel partial programs");
 	UE_LOGF(LogASDTool, Display, "    -BundleDir=<dir>: directory of .upipelinecache files (graphics + compute PSOs)");
 	UE_LOGF(LogASDTool, Display, "Optional grouping:");
 	UE_LOGF(LogASDTool, Display, "    -ShkDir=<dir>: directory of SHK files -- routes compute shaders into named groups");
 	UE_LOGF(LogASDTool, Display, "Optional filtering flags:");
 	UE_LOGF(LogASDTool, Display, "    -ShaderType=<type1,type2,...>: only include specific shader types (e.g. FLumenCardCS,Global)");
+	UE_LOGF(LogASDTool, Display, "Optional partial program flags:");
+	UE_LOGF(LogASDTool, Display, "    -PartialRootSignatureMode=<1|2>: static root signature mode of the client (r.D3D12.StaticRootSignatureMode, default 2)");
 	UE_LOGF(LogASDTool, Display, "Optional misc flags:");
 	UE_LOGF(LogASDTool, Display, "    -OneThread: don't parallelize extraction");
 	UE_LOGF(LogASDTool, Display, "    -Clean: delete existing .sodb files in the output directory before generating");
-	UE_LOGF(LogASDTool, Display, "    -D3D12Write: write SODB via D3D12 API instead of direct SQLite (known-broken for graphics PSOs, avoid)");
+	UE_LOGF(LogASDTool, Display, "    -D3D12Write: write SODB via D3D12 API instead of direct SQLite");
 	UE_LOGF(LogASDTool, Display, "    -SplitSODB: create separate SODB files per shader type (default: single file)");
 	UE_LOGF(LogASDTool, Display, "    -ValidatePSOs: compile all collected PSOs via D3D12 debug device (detailed error messages)");
 	UE_LOGF(LogASDTool, Display, "    -Engine=<string>: engine name override (default: derived from current engine version, e.g. UnrealEngine5.9)");
@@ -124,6 +141,7 @@ static bool ParseGenerateSODBArgs(FGenerateSODBArgs& OutArgs)
 	const TCHAR* CmdLine = FCommandLine::Get();
 
 	OutArgs.bAllCompute     = FParse::Param(CmdLine, TEXT("AllCompute"));
+	OutArgs.bAllPartial     = FParse::Param(CmdLine, TEXT("AllPartial"));
 	OutArgs.bSingleThreaded = FParse::Param(CmdLine, TEXT("OneThread"));
 	OutArgs.bCleanOutput    = FParse::Param(CmdLine, TEXT("Clean"));
 	OutArgs.bSplitSODB      = FParse::Param(CmdLine, TEXT("SplitSODB"));
@@ -149,9 +167,29 @@ static bool ParseGenerateSODBArgs(FGenerateSODBArgs& OutArgs)
 	FParse::Value(CmdLine, TEXT("-BundleDir="),      OutArgs.BundleDir);
 	FParse::Value(CmdLine, TEXT("-OutputDir="),      OutArgs.OutputDir);
 	FParse::Value(CmdLine, TEXT("-ShaderType="),     OutArgs.ShaderTypeFilterStr, false);
+
+	int32 PartialRootSignatureMode = 0;
+	if (FParse::Value(CmdLine, TEXT("-PartialRootSignatureMode="), PartialRootSignatureMode))
+	{
+		if (PartialRootSignatureMode < 1 || PartialRootSignatureMode > 2)
+		{
+			UE_LOGF(LogASDTool, Error, "-PartialRootSignatureMode=%d is invalid; partial programs require a static mode (1 or 2)", PartialRootSignatureMode);
+			return false;
+		}
+		OutArgs.PartialRootSignatureMode = static_cast<ED3D12StaticRootSignatureMode>(PartialRootSignatureMode);
+	}
+
+#if !D3D12_SUPPORTS_PARTIAL_PROGRAMS
+	if (OutArgs.bAllPartial)
+	{
+		UE_LOGF(LogASDTool, Error, "-AllPartial: ASDTool was built without D3D12_SUPPORTS_PARTIAL_PROGRAMS (needs the preview Agility SDK)");
+		return false;
+	}
+#endif
+
 	// At least one collection source is required -- ShkDir alone only sets up group routing
-	// but does not collect anything without -AllCompute or -BundleDir.
-	bool bHasCollectionSource = OutArgs.bAllCompute || !OutArgs.BundleDir.IsEmpty();
+	// but does not collect anything without -AllCompute, -AllPartial or -BundleDir.
+	bool bHasCollectionSource = OutArgs.bAllCompute || !OutArgs.BundleDir.IsEmpty() || OutArgs.bAllPartial;
 
 	if (OutArgs.OutputDir.IsEmpty() || OutArgs.ShaderCodeDir.IsEmpty() || !bHasCollectionSource ||
 		OutArgs.AppDesc.AppName.IsEmpty() || OutArgs.AppDesc.ExeFilename.IsEmpty())
@@ -167,7 +205,7 @@ static bool ParseGenerateSODBArgs(FGenerateSODBArgs& OutArgs)
 		}
 		if (!bHasCollectionSource)
 		{
-			UE_LOGF(LogASDTool, Error, "Specify at least one of: -AllCompute, -BundleDir (-ShkDir alone only sets up group routing)");
+			UE_LOGF(LogASDTool, Error, "Specify at least one of: -AllCompute, -AllPartial, -BundleDir (-ShkDir alone only sets up group routing)");
 		}
 		if (OutArgs.AppDesc.AppName.IsEmpty())
 		{
@@ -191,7 +229,8 @@ static bool ParseGenerateSODBArgs(FGenerateSODBArgs& OutArgs)
 
 //--------------------------------------------------------------------------------------------------
 // PrepareOutputDirectory
-// With -Clean, remove .sodb/.sodb.keys outputs and .sodb.atomic.tmp files left by interrupted writes.
+// With -Clean, remove .sodb outputs, stale .sodb.keys manifests, and .sodb.atomic.tmp files left
+// by interrupted writes.
 //--------------------------------------------------------------------------------------------------
 
 static int32 PrepareOutputDirectory(const FGenerateSODBArgs& Args)
@@ -341,12 +380,12 @@ static int32 SetupGroups(
 
 		if (OutGroups.IsEmpty())
 		{
-			// SHK dir was specified but yielded no compute entries. With -AllCompute we can
-			// still proceed by falling back to a single "default" group that accepts all
-			// compute shaders (mirrors the -ShkDir-not-specified path below).
-			if (Args.bAllCompute)
+			// SHK dir was specified but yielded no compute entries. -AllCompute and -AllPartial
+			// still collect without SHK routing, so fall back to a single "default" group
+			// (mirrors the -ShkDir-not-specified path below).
+			if (Args.bAllCompute || Args.bAllPartial)
 			{
-				UE_LOGF(LogASDTool, Warning, "No SM6 compute shader entries found in SHK files; -AllCompute is on, falling back to a single \"default\" group.");
+				UE_LOGF(LogASDTool, Warning, "No SM6 compute shader entries found in SHK files; falling back to a single \"default\" group for -AllCompute/-AllPartial.");
 				TUniquePtr<FSODBGroup>& DefaultGroup = OutGroups.FindOrAdd(TEXT("default"));
 				DefaultGroup = MakeUnique<FSODBGroup>();
 				DefaultGroup->Name = TEXT("default");
@@ -460,6 +499,18 @@ static void PreloadShaderCache(
 				if (Entry.UncompressedBuffer)
 				{
 					CacheEntry.FullBlob = *Entry.UncompressedBuffer;
+
+					// Mirrors the RHI read path in D3D12Shaders.cpp (ReadShaderOptionalData). The reader
+					// locates optional data from the trailing size field, so it operates on the whole blob
+					// and needs no coordination with the SRT/bytecode split computed during extraction.
+					FShaderCodeReader CodeReader(CacheEntry.FullBlob);
+					int32 NameSize = 0;
+					const uint8* NameData = CodeReader.FindOptionalDataAndSize(EShaderOptionalDataKey::EntryPoint, NameSize);
+					if (NameData && NameSize > 0)
+					{
+						FBufferReader NameReader((void*)NameData, NameSize, /*bInFreeOnClose=*/false);
+						NameReader << CacheEntry.EntryPointName;
+					}
 				}
 				{
 					FScopeLock Lock(&CacheLock);
@@ -856,9 +907,127 @@ static int32 CollectPipelineFileCachePSOs(
 }
 
 //--------------------------------------------------------------------------------------------------
+// CollectPartialPrograms
+// Collects a partial program for each eligible vertex and pixel shader in the cache into the
+// default group. Candidates are sorted by hash so SODB content is deterministic across runs.
+// The DXIL entry point (ExportToRename) comes from the EntryPoint optional-data record; shaders
+// lacking it are skipped, since a guessed name yields a state object that fails deep inside the
+// compiler with no useful diagnostic.
+//--------------------------------------------------------------------------------------------------
+
+static int32 CollectPartialPrograms(
+	const FShaderCacheMap& ShaderCache,
+	TMap<FString, TUniquePtr<FSODBGroup>>& Groups,
+	FGenerateSODBStats& OutStats,
+	const ED3D12StaticRootSignatureMode RootSignatureMode)
+{
+	const FString DefaultGroupName = TEXT("default");
+	TUniquePtr<FSODBGroup>& DefaultGroup = Groups.FindOrAdd(DefaultGroupName);
+	if (!DefaultGroup.IsValid())
+	{
+		DefaultGroup = MakeUnique<FSODBGroup>();
+		DefaultGroup->Name = DefaultGroupName;
+	}
+	FSODBGroup* Group = DefaultGroup.Get();
+
+	// Salt the shader hash with the partial type so a VS entry and a PS entry can never collide
+	// on the 8-byte group key even if they were ever derived from the same shader.
+	auto MakePartialKeyHash = [](const FShaderHash& Hash, bool bIsVertex) -> FShaderHash
+	{
+		const uint64 KeySource[2] = { Hash.Hash, bIsVertex ? 0ull : 1ull };
+		return FXxHash64::HashBuffer(KeySource, sizeof(KeySource));
+	};
+
+	auto AddPartialEntry = [&](const FShaderHash& Hash, const FCachedShaderEntry& Cached, ESODBPartialProgramType PartialType) -> bool
+	{
+		const bool bIsVertex = PartialType == ESODBPartialProgramType::Vertex;
+		const EShaderFrequency Frequency = bIsVertex ? SF_Vertex : SF_Pixel;
+
+		FSODBEntry Entry(MakePartialKeyHash(Hash, bIsVertex));
+
+		Entry.EntryType            = ESODBEntryType::Partial;
+		Entry.PartialProgramType = PartialType;
+		// The program name is part of the state-object description the PSDB matches, so derive it
+		// from the DXIL exactly like the runtime collection does.
+		const uint64 NameHash = GetPartialProgramNameHash(Cached.DXBCData.GetData(), Cached.DXBCData.Num());
+		if (NameHash == 0)
+		{
+			UE_LOGF(LogASDTool, Error, "  Partial: %ls shader %ls has no DXBC checksum to name it",
+				bIsVertex ? TEXT("vertex") : TEXT("pixel"), *Hash.ToString());
+			return false;
+		}
+		wchar_t ProgramName[32];
+		BuildPartialProgramName(ProgramName, NameHash);
+
+		Entry.PartialExportName  = Cached.EntryPointName;
+		Entry.PartialProgramName = ProgramName;
+		Entry.StageDXBC[Frequency] = Cached.DXBCData;
+
+		// The runtime picks the static graphics root signature per shader (with root constants when
+		// the shader uses them); passing only this shader's blob applies the same rule, so the stored
+		// programs match what the client looks up in the PSDB.
+		TArray<uint8> StageBlob[SF_NumGraphicsFrequencies];
+		StageBlob[Frequency] = Cached.FullBlob;
+		TRefCountPtr<ID3DBlob> RootSigBlob;
+		if (!BuildGraphicsShaderRootSignature(StageBlob, D3D12_RESOURCE_BINDING_TIER_3, /*bHasInputLayout=*/true, RootSignatureMode, RootSigBlob))
+		{
+			UE_LOGF(LogASDTool, Error, "  Partial: root signature build failed for %ls shader %ls",
+				bIsVertex ? TEXT("vertex") : TEXT("pixel"), *Hash.ToString());
+			return false;
+		}
+		Entry.RootSigBlob = RootSigBlob;
+
+		return Group->AddEntry(MoveTemp(Entry));
+	};
+
+	TArray<FShaderHash> CandidateHashes;
+	CandidateHashes.Reserve(ShaderCache.Num());
+	int32 MissingEntryPointCount = 0;
+	for (const TPair<FShaderHash, FCachedShaderEntry>& Pair : ShaderCache)
+	{
+		const FCachedShaderEntry& Cached = Pair.Value;
+		if ((Cached.Frequency != SF_Vertex && Cached.Frequency != SF_Pixel) || Cached.DXBCData.IsEmpty() || Cached.FullBlob.IsEmpty())
+		{
+			continue;
+		}
+		if (Cached.EntryPointName.IsEmpty())
+		{
+			++MissingEntryPointCount;
+			continue;
+		}
+		CandidateHashes.Add(Pair.Key);
+	}
+	CandidateHashes.Sort([](const FShaderHash& A, const FShaderHash& B) { return A.Hash < B.Hash; });
+
+	for (const FShaderHash& Hash : CandidateHashes)
+	{
+		const FCachedShaderEntry& Cached = ShaderCache.FindChecked(Hash);
+		const ESODBPartialProgramType PartialType = Cached.Frequency == SF_Vertex
+			? ESODBPartialProgramType::Vertex
+			: ESODBPartialProgramType::Pixel;
+		if (AddPartialEntry(Hash, Cached, PartialType))
+		{
+			++OutStats.PartialProgramsWritten;
+		}
+		else
+		{
+			++OutStats.PartialProgramsFailed;
+		}
+	}
+
+	if (MissingEntryPointCount > 0)
+	{
+		UE_LOGF(LogASDTool, Warning, "  Partial collection: skipped %d vertex/pixel shader(s) without EntryPoint optional data.", MissingEntryPointCount);
+	}
+	UE_LOGF(LogASDTool, Display, "  Partial collection: collected %d partial program(s).", OutStats.PartialProgramsWritten);
+	return OutStats.PartialProgramsWritten > 0 ? 0 : 6;
+}
+
+//--------------------------------------------------------------------------------------------------
 // ValidateCollectedPSOs
-// Compiles all collected PSO streams via a D3D12 debug device to surface detailed error messages
-// that the IHV compiler DLL/EXE does not provide. Optional -- triggered by -ValidatePSOs.
+// Compiles all collected PSO streams and partial-program state objects via a D3D12 debug device to
+// surface detailed error messages that the IHV compiler DLL/EXE does not provide. Optional --
+// triggered by -ValidatePSOs.
 //--------------------------------------------------------------------------------------------------
 
 static void ValidateCollectedPSOs(const TMap<FString, TUniquePtr<FSODBGroup>>& Groups)
@@ -878,11 +1047,23 @@ static void ValidateCollectedPSOs(const TMap<FString, TUniquePtr<FSODBGroup>>& G
 		const FSODBGroup& Group = *Pair.Value;
 		for (const FSODBEntry& Entry : Group.CollectedEntries)
 		{
-			const FString Label = FString::Printf(TEXT("%s/%s"),
-				Entry.bIsGraphics ? TEXT("gfx") : TEXT("cs"),
+			const TCHAR* Kind = TEXT("cs");
+			if (Entry.EntryType == ESODBEntryType::Graphics)
+			{
+				Kind = TEXT("gfx");
+			}
+			else if (Entry.EntryType == ESODBEntryType::Partial)
+			{
+				Kind = Entry.PartialProgramType == ESODBPartialProgramType::Vertex ? TEXT("vs") : TEXT("ps");
+			}
+			const FString Label = FString::Printf(TEXT("%s/%s"), Kind,
 				*FString::FromHexBlob(Entry.Key.GetData(), Entry.Key.Num()));
 
-			if (!Compiler.Compile(Entry.StreamData, Label))
+			// Partial programs are state objects with no pipeline stream; they go through CreateStateObject.
+			const bool bPassed = Entry.EntryType == ESODBEntryType::Partial
+				? Compiler.CompileStateObject(Entry, Label)
+				: Compiler.Compile(Entry.StreamData, Label);
+			if (!bPassed)
 			{
 				++TotalFailed;
 			}
@@ -898,8 +1079,8 @@ static void ValidateCollectedPSOs(const TMap<FString, TUniquePtr<FSODBGroup>>& G
 // WriteSODBFiles
 // Opens one ISODBFile writer per group and writes all FSODBEntry instances. Compresses each
 // group's .sodb in place via Kraken-Optimal2 unless -NoCompress was passed.
-// Default: direct SQLite write (FSqlSODBFile) -- correct and faster.
-// -D3D12Write: D3D12 API path (FD3D12SODBFile) -- produces corrupt SQL state for graphics PSOs.
+// Pipeline-only groups use the direct SQLite writer unless -D3D12Write is passed; groups
+// containing partial programs always use the D3D12 API writer.
 //--------------------------------------------------------------------------------------------------
 
 static int32 WriteSODBFiles(
@@ -916,15 +1097,8 @@ static int32 WriteSODBFiles(
 	AppDesc.Version.Version       = Args.AppDesc.AppVersion;
 	AppDesc.EngineVersion.Version = Args.AppDesc.EngineVersion;
 
-	// Initialize factory if needed for D3D12 path
 	FSODBFactory SODBFactory;
-	if (!Args.bDirectWrite)
-	{
-		if (!SODBFactory.Initialize())
-		{
-			return 3;
-		}
-	}
+	bool bFactoryInitialized = false;
 
 	TArray<FString> WrittenPaths;
 	WrittenPaths.Reserve(Groups.Num());
@@ -934,13 +1108,29 @@ static int32 WriteSODBFiles(
 		FSODBGroup& Group = *Pair.Value;
 		FString SODBPath = Args.OutputDir / (Group.Name + TEXT(".sodb"));
 
+		const bool bContainsPartialProgram = Group.CollectedEntries.ContainsByPredicate(
+			[](const FSODBEntry& Entry)
+			{
+				return Entry.EntryType == ESODBEntryType::Partial;
+			});
+		const bool bUseD3D12Writer = !Args.bDirectWrite || bContainsPartialProgram;
+
 		TUniquePtr<ISODBFile> Writer;
-		if (Args.bDirectWrite)
+		if (!bUseD3D12Writer)
 		{
 			Writer = MakeUnique<FSqlSODBFile>();
 		}
 		else
 		{
+			if (!bFactoryInitialized)
+			{
+				if (!SODBFactory.Initialize())
+				{
+					return 3;
+				}
+				bFactoryInitialized = true;
+			}
+
 			auto D3D12File = MakeUnique<FD3D12SODBFile>();
 			D3D12File->SetFactory(&SODBFactory);
 			Writer = MoveTemp(D3D12File);
@@ -1052,6 +1242,10 @@ static void PrintStats(
 	UE_LOGF(LogASDTool, Display, "=== SODB Generation Summary ===");
 	UE_LOGF(LogASDTool, Display, "  Compute PSOs:           %d written  (%d failed)",   Stats.ComputePSOsWritten,    Stats.ComputePSOsFailed);
 	UE_LOGF(LogASDTool, Display, "  Graphics PSOs:          %d written  (%d failed)",  Stats.GraphicsPSOsWritten, Stats.GraphicsPSOsFailed);
+	if (Args.bAllPartial)
+	{
+		UE_LOGF(LogASDTool, Display, "  Partial programs:       %d written  (%d failed)", Stats.PartialProgramsWritten, Stats.PartialProgramsFailed);
+	}
 	UE_LOGF(LogASDTool, Display, "  Total time:             %.1f s", Stats.ElapsedSeconds);
 }
 
@@ -1065,6 +1259,7 @@ static void PrintStats(
 //   Step 3:  Pre-load shader bytecode cache (all SM6 archives -> FShaderCacheMap)
 //   Step 4a: Collect compute PSOs from shader cache (if -AllCompute)
 //   Step 4b: Collect PSOs from pipeline cache files (if -BundleDir: graphics + compute)
+//   Step 4c: Collect partial-program state objects (if -AllPartial)
 //   Step 5:  Validate collected PSOs via D3D12 debug device (if -ValidatePSOs)
 //   Step 6:  Write SODB files (one per group, batch write of all collected entries)
 //   Step 7:  Print per-group results and generation summary
@@ -1143,6 +1338,19 @@ int32 GenerateSODBs(const ASDCore::FApplicationDesc& AppDesc)
 	if (!Args.BundleDir.IsEmpty())
 	{
 		Result = CollectPipelineFileCachePSOs(Args, ShaderCache, Groups, Stats);
+		if (Result != 0)
+		{
+			return Result;
+		}
+	}
+
+	// -------------------------------------------------------------------------
+	// Step 4c: Collect partial-program state objects
+	// -------------------------------------------------------------------------
+
+	if (Args.bAllPartial)
+	{
+		Result = CollectPartialPrograms(ShaderCache, Groups, Stats, Args.PartialRootSignatureMode);
 		if (Result != 0)
 		{
 			return Result;

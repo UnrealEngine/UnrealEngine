@@ -130,7 +130,7 @@ void CheckEntryStreamPointers(const FSODBEntry& Entry)
 
 void BuildComputeEntryStream(FSODBEntry& Entry, ID3DBlob* RootSigBlob)
 {
-	Entry.bIsGraphics = false;
+	Entry.EntryType = ESODBEntryType::Compute;
 	Entry.RootSigBlob = RootSigBlob;
 	BuildComputePipelineStateStream(
 		RootSigBlob ? RootSigBlob->GetBufferPointer() : nullptr,
@@ -146,7 +146,7 @@ void BuildComputeEntryStream(FSODBEntry& Entry, ID3DBlob* RootSigBlob)
 
 bool BuildGraphicsEntryStream(FSODBEntry& Entry, ID3DBlob* RootSigBlob)
 {
-	Entry.bIsGraphics = true;
+	Entry.EntryType = ESODBEntryType::Graphics;
 	Entry.RootSigBlob = RootSigBlob;
 
 	TArrayView<const uint8> StageViews[SF_NumGraphicsFrequencies];
@@ -236,13 +236,15 @@ ID3D12StateObjectDatabase* FSODBFactory::CreateDatabase(const FString& Path, boo
 
 #if ASD_HAS_SODB_V2
 	// Fresh SODBs have little rollback data. DELETE mode avoids writing new pages
-	// to a WAL and then copying them into the main file during checkpoint.
+	// to a WAL and then copying them into the main file during checkpoint. A read-only
+	// open must keep the default journal mode: the runtime rejects READ_ONLY combined
+	// with an explicit journal mode with E_INVALIDARG, as changing it needs write access.
 	TRefCountPtr<ID3D12StateObjectDatabaseFactory1> Factory1;
 	if (SUCCEEDED(Factory->QueryInterface(IID_PPV_ARGS(Factory1.GetInitReference()))) && Factory1)
 	{
 		D3D12_STATE_OBJECT_DATABASE_DESC Desc = {};
 		Desc.Flags = Flags;
-		Desc.JournalMode = D3D12_JOURNAL_MODE_DELETE;
+		Desc.JournalMode = bReadOnly ? D3D12_JOURNAL_MODE_DEFAULT : D3D12_JOURNAL_MODE_DELETE;
 		Desc.BusyTimeoutMs = 0;
 
 		const HRESULT HrV2 = Factory1->CreateStateObjectDatabaseFromFile1(*Path, &Desc, nullptr, IID_PPV_ARGS(&Database));
@@ -293,6 +295,19 @@ bool FD3D12SODBFile::Open(const FString& Path, ESODBOpenMode Mode)
 		return false;
 	}
 
+	// CreateDatabase opens an existing file instead of replacing it, so enforce the same OpenMode
+	// contract as FSqlSODBFile::Open here.
+	if (Mode == ESODBOpenMode::Write && FPaths::FileExists(Path) && !IFileManager::Get().Delete(*Path))
+	{
+		UE_LOGF(LogASDTool, Error, "FD3D12SODBFile::Open: cannot delete existing SODB: %ls", *Path);
+		return false;
+	}
+	if (Mode == ESODBOpenMode::WriteExisting && !FPaths::FileExists(Path))
+	{
+		UE_LOGF(LogASDTool, Error, "FD3D12SODBFile::Open: WriteExisting but file is missing: %ls", *Path);
+		return false;
+	}
+
 	Database = Factory->CreateDatabase(Path, Mode == ESODBOpenMode::Read);
 	return Database != nullptr;
 }
@@ -303,37 +318,6 @@ void FD3D12SODBFile::SetApplicationDesc(const D3D12_APPLICATION_DESC& AppDesc)
 	{
 		Database->SetApplicationDesc(&AppDesc);
 	}
-}
-
-template<typename T>
-static void ManifestAppend(TArray<uint8>& Buffer, const T& Value)
-{
-	Buffer.AddUninitialized(sizeof(T));
-	FMemory::Memcpy(Buffer.GetData() + Buffer.Num() - sizeof(T), &Value, sizeof(T));
-}
-
-static bool WriteKeyManifest(const FString& FilePath, const TArray<FSODBEntry>& Entries)
-{
-	FString KeysPath = FilePath + TEXT(".keys");
-	TArray<uint8> ManifestData;
-
-	int32 Count = Entries.Num();
-	ManifestAppend(ManifestData, Count);
-
-	for (const FSODBEntry& Entry : Entries)
-	{
-		int32 KeySize = Entry.Key.Num();
-		ManifestAppend(ManifestData, KeySize);
-		ManifestData.Append(Entry.Key.GetData(), KeySize);
-		ManifestAppend(ManifestData, Entry.Version);
-	}
-
-	if (!FFileHelper::SaveArrayToFile(ManifestData, *KeysPath))
-	{
-		UE_LOGF(LogASDTool, Warning, "Failed to write key manifest: %ls (SODB read will fall back to SQLite)", *KeysPath);
-		return false;
-	}
-	return true;
 }
 
 #if ASD_HAS_SODB_V2
@@ -358,21 +342,50 @@ static bool WriteEntriesV2(
 		GroupKeys.Add({ Entry.Key.GetData(), (UINT)Entry.Key.Num() });
 		GroupVersions.Add(Entry.Version);
 
-		D3D12_PIPELINE_STATE_STREAM_DESC StreamDesc = Entry.GetDesc();
+		// Partial programs are state objects, not pipeline states: they must go through
+		// StoreStateObjectDesc1. Routing them to StorePipelineStateDesc1 fails with E_INVALIDARG.
 		const int64 StartTime = FPlatformTime::Cycles64();
-		const HRESULT StoreHr = DatabaseV2->StorePipelineStateDesc1(
-			GroupKeys.GetData(),
-			GroupVersions.GetData(),
-			(UINT)GroupKeys.Num(),
-			&StreamDesc);
+		HRESULT StoreHr = S_OK;
+		if (Entry.EntryType == ESODBEntryType::Partial)
+		{
+			FPartialProgramDesc PartialProgram;
+			if (!PartialProgram.Build(Entry))
+			{
+				StoreHr = E_INVALIDARG;
+			}
+			else
+			{
+				const D3D12_STATE_OBJECT_DESC StateObjectDesc = PartialProgram.GetDesc();
+				StoreHr = DatabaseV2->StoreStateObjectDesc1(
+					GroupKeys.GetData(),
+					GroupVersions.GetData(),
+					(UINT)GroupKeys.Num(),
+					&StateObjectDesc,
+					nullptr,
+					nullptr,
+					nullptr);
+			}
+		}
+		else
+		{
+			D3D12_PIPELINE_STATE_STREAM_DESC StreamDesc = Entry.GetDesc();
+			StoreHr = DatabaseV2->StorePipelineStateDesc1(
+				GroupKeys.GetData(),
+				GroupVersions.GetData(),
+				(UINT)GroupKeys.Num(),
+				&StreamDesc);
+		}
 		FPlatformAtomics::InterlockedAdd(&WriteCycles, FPlatformTime::Cycles64() - StartTime);
 
 		if (FAILED(StoreHr) && StoreHr != DXGI_ERROR_ALREADY_EXISTS)
 		{
 			bAllSucceeded = false;
-			UE_LOGF(LogASDTool, Warning, "StorePipelineStateDesc1 failed (hr=0x%08X) for %s PSO key=%ls",
+			const TCHAR* EntryKind = Entry.EntryType == ESODBEntryType::Partial
+				? TEXT("partial program")
+				: (Entry.EntryType == ESODBEntryType::Graphics ? TEXT("graphics") : TEXT("compute"));
+			UE_LOGF(LogASDTool, Warning, "SODB store failed (hr=0x%08X) for %ls entry key=%ls",
 				StoreHr,
-				Entry.bIsGraphics ? "graphics" : "compute",
+				EntryKind,
 				*FString::FromHexBlob(Entry.Key.GetData(), Entry.Key.Num()));
 		}
 	}
@@ -417,18 +430,25 @@ bool FD3D12SODBFile::WriteEntries(const TArray<FSODBEntry>& Entries)
 	TRefCountPtr<ID3D12StateObjectDatabase1> DatabaseV2;
 	if (SUCCEEDED(Database->QueryInterface(IID_PPV_ARGS(DatabaseV2.GetInitReference()))) && DatabaseV2)
 	{
-		const bool bWriteSucceeded = WriteEntriesV2(DatabaseV2, Entries, WriteCycles);
-		const bool bManifestSucceeded = WriteKeyManifest(FilePath, Entries);
-		return bWriteSucceeded && bManifestSucceeded;
+		return WriteEntriesV2(DatabaseV2, Entries, WriteCycles);
 	}
 #endif
 
 	bool bAllSucceeded = true;
 	for (const FSODBEntry& Entry : Entries)
 	{
-		D3D12_PIPELINE_STATE_STREAM_DESC StreamDesc = Entry.GetDesc();
+		// Partial programs need the preview Agility SDK, which always provides the V2 interface.
+		// Reaching here means the runtime refused it, so fail instead of using the V1 store.
+		if (Entry.EntryType == ESODBEntryType::Partial)
+		{
+			bAllSucceeded = false;
+			UE_LOGF(LogASDTool, Error, "Partial program entry key=%ls requires ID3D12StateObjectDatabase1, which the runtime did not provide",
+				*FString::FromHexBlob(Entry.Key.GetData(), Entry.Key.Num()));
+			continue;
+		}
 
 		int64 StartTime = FPlatformTime::Cycles64();
+		D3D12_PIPELINE_STATE_STREAM_DESC StreamDesc = Entry.GetDesc();
 		HRESULT hr = Database->StorePipelineStateDesc(
 			Entry.Key.GetData(), Entry.Key.Num(),
 			Entry.Version,
@@ -440,14 +460,9 @@ bool FD3D12SODBFile::WriteEntries(const TArray<FSODBEntry>& Entries)
 			bAllSucceeded = false;
 			UE_LOGF(LogASDTool, Warning, "StorePipelineStateDesc failed (hr=0x%08X) for %s PSO key=%ls",
 				hr,
-				Entry.bIsGraphics ? "graphics" : "compute",
+				Entry.EntryType == ESODBEntryType::Graphics ? "graphics" : "compute",
 				*FString::FromHexBlob(Entry.Key.GetData(), Entry.Key.Num()));
 		}
-	}
-
-	if (!WriteKeyManifest(FilePath, Entries))
-	{
-		bAllSucceeded = false;
 	}
 
 	return bAllSucceeded;
@@ -589,7 +604,7 @@ static bool ReadPipelineStateDesc(
 
 	if (bHasGraphicsShader)
 	{
-		Entry.bIsGraphics = true;
+		Entry.EntryType = ESODBEntryType::Graphics;
 		if (!ReadBackGraphicsPSOState(Desc, Entry.GraphicsState))
 		{
 			return false;
@@ -607,7 +622,7 @@ static bool ReadPipelineStateDesc(
 	}
 	else if (bHasComputeShader)
 	{
-		Entry.bIsGraphics = false;
+		Entry.EntryType = ESODBEntryType::Compute;
 		BuildComputePipelineStateStream(Entry.RootSigData.GetData(), Entry.RootSigData.Num(), Entry.StageDXBC[SF_Compute], Entry.StreamData);
 	}
 	else
@@ -643,6 +658,158 @@ static void __stdcall OnFindPipelineStateDesc(
 	}
 }
 
+static bool ReadStateObjectDesc(
+	const D3D12_STATE_OBJECT_DESC& Desc,
+	FSODBEntry& Entry)
+{
+	if (Desc.Type != D3D12_STATE_OBJECT_TYPE_COLLECTION || Desc.pSubobjects == nullptr)
+	{
+		return false;
+	}
+
+	// The DXIL library subobject can precede the partial-program subobject, so determine the
+	// stage before copying the library bytecode into the stage-specific entry buffer.
+	for (UINT SubobjectIndex = 0; SubobjectIndex < Desc.NumSubobjects; ++SubobjectIndex)
+	{
+		const D3D12_STATE_SUBOBJECT& Subobject = Desc.pSubobjects[SubobjectIndex];
+		if (Subobject.Type == D3D12_STATE_SUBOBJECT_TYPE_PARTIAL_GRAPHICS_PROGRAM)
+		{
+			const D3D12_PARTIAL_GRAPHICS_PROGRAM_DESC* Partial = static_cast<const D3D12_PARTIAL_GRAPHICS_PROGRAM_DESC*>(Subobject.pDesc);
+			if (Partial == nullptr)
+			{
+				return false;
+			}
+			Entry.PartialProgramName = Partial->ProgramName ? Partial->ProgramName : L"";
+			Entry.PartialProgramType = Partial->ProgramType == D3D12_PARTIAL_GRAPHICS_PROGRAM_TYPE_PRERASTERIZATION_SHADER
+				? ESODBPartialProgramType::Vertex : ESODBPartialProgramType::Pixel;
+			break;
+		}
+	}
+
+	for (UINT SubobjectIndex = 0; SubobjectIndex < Desc.NumSubobjects; ++SubobjectIndex)
+	{
+		const D3D12_STATE_SUBOBJECT& Subobject = Desc.pSubobjects[SubobjectIndex];
+		switch (Subobject.Type)
+		{
+		case D3D12_STATE_SUBOBJECT_TYPE_DXIL_LIBRARY:
+		{
+			const D3D12_DXIL_LIBRARY_DESC* Library = static_cast<const D3D12_DXIL_LIBRARY_DESC*>(Subobject.pDesc);
+			if (Library && Library->DXILLibrary.pShaderBytecode && Library->DXILLibrary.BytecodeLength > 0)
+			{
+				if (Library->DXILLibrary.BytecodeLength > MAX_int32)
+				{
+					return false;
+				}
+				const int32 Frequency = Entry.PartialProgramType == ESODBPartialProgramType::Vertex ? SF_Vertex : SF_Pixel;
+				Entry.StageDXBC[Frequency].SetNumUninitialized((int32)Library->DXILLibrary.BytecodeLength);
+				FMemory::Memcpy(Entry.StageDXBC[Frequency].GetData(), Library->DXILLibrary.pShaderBytecode, Library->DXILLibrary.BytecodeLength);
+				if (Library->NumExports > 0 && Library->pExports && Library->pExports[0].ExportToRename)
+				{
+					Entry.PartialExportName = Library->pExports[0].ExportToRename;
+				}
+			}
+			break;
+		}
+		case D3D12_STATE_SUBOBJECT_TYPE_GLOBAL_SERIALIZED_ROOT_SIGNATURE:
+		{
+			const D3D12_GLOBAL_SERIALIZED_ROOT_SIGNATURE* RootSignature = static_cast<const D3D12_GLOBAL_SERIALIZED_ROOT_SIGNATURE*>(Subobject.pDesc);
+			if (RootSignature && RootSignature->Desc.pSerializedBlob && RootSignature->Desc.SerializedBlobSizeInBytes > 0)
+			{
+				if (RootSignature->Desc.SerializedBlobSizeInBytes > MAX_int32)
+				{
+					return false;
+				}
+				Entry.RootSigData.SetNumUninitialized((int32)RootSignature->Desc.SerializedBlobSizeInBytes);
+				FMemory::Memcpy(Entry.RootSigData.GetData(), RootSignature->Desc.pSerializedBlob, RootSignature->Desc.SerializedBlobSizeInBytes);
+			}
+			break;
+		}
+		case D3D12_STATE_SUBOBJECT_TYPE_PARTIAL_GRAPHICS_PROGRAM:
+		{
+			const D3D12_PARTIAL_GRAPHICS_PROGRAM_DESC* Partial = static_cast<const D3D12_PARTIAL_GRAPHICS_PROGRAM_DESC*>(Subobject.pDesc);
+			if (Partial && Partial->NumExports > 0 && Partial->pExports && Partial->pExports[0])
+			{
+				// The partial descriptor names the RENAMED export (EX_<hash>); the DXIL library
+				// carries the original entry point via ExportToRename. Rebuilding needs the
+				// original, so this is only a fallback when the library did not supply one --
+				// overwriting here makes Build() rename a symbol absent from the DXIL.
+				if (Entry.PartialExportName.IsEmpty())
+				{
+					Entry.PartialExportName = Partial->pExports[0];
+				}
+			}
+			break;
+		}
+		default:
+			break;
+		}
+	}
+
+	Entry.EntryType = (!Entry.PartialProgramName.IsEmpty() &&
+		!Entry.StageDXBC[Entry.PartialProgramType == ESODBPartialProgramType::Vertex ? SF_Vertex : SF_Pixel].IsEmpty())
+		? ESODBEntryType::Partial
+		: ESODBEntryType::Graphics;
+	return Entry.EntryType == ESODBEntryType::Partial;
+}
+
+static void __stdcall OnFindStateObjectDesc1(
+	const D3D12_DATABASE_GROUP_KEY*,
+	const UINT*,
+	UINT,
+	const D3D12_DATABASE_STATE_OBJECT_KEY*,
+	const D3D12_STATE_OBJECT_DESC* Desc,
+	const D3D12_DATABASE_STATE_OBJECT_KEY*,
+	const D3D12_DATABASE_GROUP_KEY*,
+	void* UserContext)
+{
+	FSODBApiReadContext* Context = static_cast<FSODBApiReadContext*>(UserContext);
+	FSODBEntry& Entry = Context->OutEntries->Last();
+	if (!Desc)
+	{
+		UE_LOGF(LogASDTool, Warning, "D3D12 state-object read returned a null descriptor.");
+		Context->bFailed = true;
+	}
+	else if (!ReadStateObjectDesc(*Desc, Entry))
+	{
+		UE_LOGF(LogASDTool, Warning, "D3D12 state-object read returned an unsupported or empty descriptor (type=%d, subobjects=%d).",
+			(int32)Desc->Type, (int32)Desc->NumSubobjects);
+		Context->bFailed = true;
+	}
+}
+
+static BOOL __stdcall OnEnumerateStateObject(
+	const D3D12_DATABASE_GROUP_KEY* GroupKeys,
+	const UINT* GroupVersions,
+	UINT NumGroupKeys,
+	const D3D12_DATABASE_STATE_OBJECT_KEY* StateObjectKey,
+	void* UserContext)
+{
+	FSODBApiReadContext* Context = static_cast<FSODBApiReadContext*>(UserContext);
+	FSODBEntry& Entry = Context->OutEntries->AddDefaulted_GetRef();
+	Entry.EntryType = ESODBEntryType::Partial;
+	if (NumGroupKeys > 0 && GroupKeys[0].pKey && GroupKeys[0].KeySize > 0)
+	{
+		Entry.Key.Append(static_cast<const uint8*>(GroupKeys[0].pKey), GroupKeys[0].KeySize);
+		Entry.Version = GroupVersions ? GroupVersions[0] : 0;
+	}
+
+	const HRESULT FindHr = Context->Database->FindStateObjectDesc1(
+		nullptr,
+		StateObjectKey,
+		D3D12_FIND_STATE_OBJECT_DESC_FLAG_NO_GROUPS,
+		OnFindStateObjectDesc1,
+		nullptr,
+		nullptr,
+		nullptr,
+		Context);
+	if (FAILED(FindHr))
+	{
+		Context->bFailed = true;
+		return 0;
+	}
+	return Context->bFailed ? 0 : 1;
+}
+
 static BOOL __stdcall OnEnumeratePipelineState(
 	const D3D12_DATABASE_GROUP_KEY* GroupKeys,
 	const UINT* GroupVersions,
@@ -676,18 +843,6 @@ static BOOL __stdcall OnEnumeratePipelineState(
 
 #endif
 
-template<typename T>
-static bool ManifestRead(const uint8*& Ptr, const uint8* End, T& OutValue)
-{
-	if (Ptr + sizeof(T) > End)
-	{
-		return false;
-	}
-	FMemory::Memcpy(&OutValue, Ptr, sizeof(T));
-	Ptr += sizeof(T);
-	return true;
-}
-
 bool FD3D12SODBFile::ReadEntries(TArray<FSODBEntry>& OutEntries)
 {
 	if (!Database)
@@ -704,89 +859,28 @@ bool FD3D12SODBFile::ReadEntries(TArray<FSODBEntry>& OutEntries)
 		Context.Database = DatabaseV2;
 		Context.OutEntries = &ApiEntries;
 
-		const HRESULT EnumerateHr = DatabaseV2->EnumeratePipelineStates(OnEnumeratePipelineState, &Context);
-		if (SUCCEEDED(EnumerateHr) && !Context.bFailed)
+		const HRESULT PipelineEnumerateHr = DatabaseV2->EnumeratePipelineStates(OnEnumeratePipelineState, &Context);
+		const HRESULT StateObjectEnumerateHr = DatabaseV2->EnumerateStateObjects(OnEnumerateStateObject, &Context);
+		if (SUCCEEDED(PipelineEnumerateHr) && SUCCEEDED(StateObjectEnumerateHr) && !Context.bFailed)
 		{
 			OutEntries.Append(MoveTemp(ApiEntries));
-			UE_LOGF(LogASDTool, Verbose, "  Read %d PSO entries from SODB via D3D12 API: %ls",
+			UE_LOGF(LogASDTool, Verbose, "  Read %d entries from SODB via D3D12 API: %ls",
 				OutEntries.Num(), *FPaths::GetCleanFilename(FilePath));
 			return true;
 		}
 
 		UE_LOGF(LogASDTool, Warning,
-			"D3D12 SODB read failed for '%ls' (hr=0x%08X); SQLite fallback remains available.",
-			*FPaths::GetCleanFilename(FilePath), EnumerateHr);
+			"D3D12 SODB read failed for '%ls' (pipeline=0x%08X state-object=0x%08X).",
+			*FPaths::GetCleanFilename(FilePath), PipelineEnumerateHr, StateObjectEnumerateHr);
 		return false;
 	}
 #endif
 
-	// Try to read key manifest first
-	FString KeysPath = FilePath + TEXT(".keys");
-	TArray<uint8> ManifestData;
-
-	if (FFileHelper::LoadFileToArray(ManifestData, *KeysPath) && ManifestData.Num() >= sizeof(int32))
-	{
-		const uint8* Ptr = ManifestData.GetData();
-		const uint8* End = ManifestData.GetData() + ManifestData.Num();
-
-		int32 Count = 0;
-		if (!ManifestRead(Ptr, End, Count))
-		{
-			return false;
-		}
-
-		for (int32 i = 0; i < Count; ++i)
-		{
-			int32 KeySize = 0;
-			if (!ManifestRead(Ptr, End, KeySize))
-			{
-				break;
-			}
-
-			// Validate KeySize before allocating
-			const int64 Remaining = End - Ptr;
-			if (KeySize < 0 || int64(KeySize) + int64(sizeof(uint32)) > Remaining)
-			{
-				break;
-			}
-
-			FSODBEntry& Entry = OutEntries.Emplace_GetRef();
-			Entry.Key.SetNumUninitialized(KeySize);
-			FMemory::Memcpy(Entry.Key.GetData(), Ptr, KeySize);
-			Ptr += KeySize;
-
-			if (!ManifestRead(Ptr, End, Entry.Version))
-			{
-				break;
-			}
-
-			// Retrieve the stream data from the database
-			struct FCallback
-			{
-				static void __stdcall OnEntry(const void* pKey, UINT KeySz, UINT Ver, const D3D12_PIPELINE_STATE_STREAM_DESC* pDesc, void* pContext)
-				{
-					FSODBEntry* OutEntry = static_cast<FSODBEntry*>(pContext);
-					if (pDesc && pDesc->SizeInBytes > 0 && pDesc->pPipelineStateSubobjectStream)
-					{
-						OutEntry->StreamData.SetNumUninitialized(pDesc->SizeInBytes);
-						FMemory::Memcpy(OutEntry->StreamData.GetData(), pDesc->pPipelineStateSubobjectStream, pDesc->SizeInBytes);
-					}
-				}
-			};
-
-			Database->FindPipelineStateDesc(
-				Entry.Key.GetData(), Entry.Key.Num(),
-				&FCallback::OnEntry,
-				&Entry);
-		}
-
-		UE_LOGF(LogASDTool, Display, "  Read %d PSO entries from SODB (via manifest): %ls", OutEntries.Num(), *FPaths::GetCleanFilename(FilePath));
-		return true;
-	}
-
-	// No manifest file -- treat SODB as empty
-	UE_LOGF(LogASDTool, Warning, "No key manifest found for SODB: %ls (no .keys file)", *FPaths::GetCleanFilename(FilePath));
-	return true;
+	// Enumerating entries needs the V2 interface; there is no V1 read path.
+	UE_LOGF(LogASDTool, Error,
+		"SODB read requires the D3D12 state-object database V2 interface: %ls",
+		*FPaths::GetCleanFilename(FilePath));
+	return false;
 }
 
 void FD3D12SODBFile::Close()
@@ -871,6 +965,7 @@ bool WriteSODBEntries(const FString& Path, const TArray<FSODBEntry>& Entries, TC
 
 	TArray<FSODBEntry> Selected;
 	Selected.Reserve(Indices.Num());
+	bool bContainsPartialProgram = false;
 	for (int32 Idx : Indices)
 	{
 		if (!Entries.IsValidIndex(Idx))
@@ -879,6 +974,30 @@ bool WriteSODBEntries(const FString& Path, const TArray<FSODBEntry>& Entries, TC
 			return false;
 		}
 		Selected.Add(Entries[Idx]);
+		bContainsPartialProgram |= Entries[Idx].EntryType == ESODBEntryType::Partial;
+	}
+
+	if (bContainsPartialProgram)
+	{
+		FSODBFactory Factory;
+		if (!Factory.Initialize())
+		{
+			UE_LOGF(LogASDTool, Error,
+				"WriteSODBEntries: D3D12 SODB API is required for partial programs.");
+			return false;
+		}
+
+		FD3D12SODBFile D3D12File;
+		D3D12File.SetFactory(&Factory);
+		if (!D3D12File.Open(Path, OpenMode))
+		{
+			UE_LOGF(LogASDTool, Error, "WriteSODBEntries: Failed to open '%ls' for native writing", *Path);
+			return false;
+		}
+
+		const bool bWriteSucceeded = D3D12File.WriteEntries(Selected) && D3D12File.FinalizeWrite();
+		D3D12File.Close();
+		return bWriteSucceeded;
 	}
 
 	FSqlSODBFile SqlFile;

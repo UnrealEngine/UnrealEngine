@@ -24,7 +24,8 @@ namespace ASDTool
 
 void CountFailureOutcomes(TConstArrayView<FCompileOutcomeRecord> Outcomes, FPSDBJobCounts& InOutCounts)
 {
-	// Exe emits no per-PSO outcomes; its exact-membership check already makes omissions fatal.
+	// Keys a backend claimed to compile but returned no object code for arrive here as
+	// non-transient CompilerFailure outcomes and count as deterministic omissions.
 	for (const FCompileOutcomeRecord& Outcome : Outcomes)
 	{
 		if (Outcome.Outcome == ECompileOutcome::Succeeded || Outcome.Outcome == ECompileOutcome::SkippedUnsupported)

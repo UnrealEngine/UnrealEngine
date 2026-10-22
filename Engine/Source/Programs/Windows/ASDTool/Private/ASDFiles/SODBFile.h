@@ -12,6 +12,19 @@ namespace ASDTool
 // FSODBEntry  -- A single PSO entry from an SODB, shared between generation and compilation.
 //--------------------------------------------------------------------------------------------------
 
+enum class ESODBEntryType : uint8
+{
+	Compute = 0,
+	Graphics = 1,
+	Partial = 2
+};
+
+enum class ESODBPartialProgramType : uint8
+{
+	Vertex,
+	Pixel
+};
+
 struct FSODBEntry
 {
 	FSODBEntry() = default;
@@ -28,8 +41,13 @@ struct FSODBEntry
 	uint32 Version = 0;
 	TArray<uint8> StreamData;    // Owns the pipeline state stream memory
 
-	// Whether this is a graphics PSO (vs compute)
-	bool bIsGraphics = false;
+	// Entry classification. The values are hashed into the DDC cache key; do not renumber.
+	ESODBEntryType EntryType = ESODBEntryType::Compute;
+
+	// Fields only valid for Partial entries
+	ESODBPartialProgramType PartialProgramType = ESODBPartialProgramType::Vertex;
+	FString PartialProgramName;
+	FString PartialExportName;    // Entry point inside the DXIL library (e.g. Main); renamed on export.
 
 	// Per-stage raw DXBC 
 	TArray<uint8> StageDXBC[SF_NumStandardFrequencies];

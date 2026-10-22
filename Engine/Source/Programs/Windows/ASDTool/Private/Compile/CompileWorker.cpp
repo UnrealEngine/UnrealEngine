@@ -30,9 +30,10 @@ namespace ASDTool
 // Silent on success; a fatal setup error writes a <OutputPath>.err sentinel and exits non-zero.
 // Not user-facing; only invoked by the local (CompileLocal) and UBA (CompileUBA) dispatchers.
 
-/** Claims PSO indices atomically from a FSODBSharedView and builds the per-PSO stream into owned
- *  scratch buffers. Worker shared-mode only -- the sole consumer of the shared-memory transport,
- *  so it lives here rather than in the kernel (which stays transport-agnostic). */
+/** Claims PSO indices atomically from a FSODBSharedView and builds the per-PSO stream (or
+ *  partial-program descriptor) into owned scratch storage. Worker shared-mode only -- the sole
+ *  consumer of the shared-memory transport, so it lives here rather than in the kernel (which
+ *  stays transport-agnostic). */
 class FSharedViewItemSource : public ICompileItemSource
 {
 public:
@@ -51,8 +52,25 @@ public:
 			return false;
 		}
 
+		Out = {};
 		Out.SourceIndex = Index;
 		CurrentKey = SharedView.GetGroupKey(Index);
+
+		if (SharedView.GetEntryType(Index) == ESODBEntryType::Partial)
+		{
+			// An empty StateObjectDesc makes the compile loop report this key as malformed input.
+			Out.Type = ECompileItemType::StateObject;
+			Out.GroupKey.pKey = CurrentKey.GetData();
+			Out.GroupKey.KeySize = CurrentKey.Num();
+			PartialBuilder = FPartialProgramDesc();
+			if (SharedView.BuildPartialEntry(Index, PartialEntry) && PartialBuilder.Build(PartialEntry))
+			{
+				Out.Version = PartialEntry.Version;
+				Out.SourceEntry = &PartialEntry;
+				Out.StateObjectDesc = PartialBuilder.GetDesc();
+			}
+			return true;
+		}
 
 		const uint8* KeyPtr  = nullptr;
 		uint32       KeySize = 0;
@@ -83,6 +101,10 @@ private:
 	FSODBSharedView&                 SharedView;
 	TArray<uint8>                    StreamScratch;
 	TArray<D3D12_INPUT_ELEMENT_DESC> InputElementsScratch;
+
+	// The partial descriptor points into PartialEntry; both stay valid until the next Next().
+	FSODBEntry                       PartialEntry;
+	FPartialProgramDesc              PartialBuilder;
 };
 
 struct FCompileWorkerArgs
@@ -235,7 +257,8 @@ static bool ResolveWorkerSelection(const FCompileWorkerArgs& Args,
 }
 
 static void RunSharedMode(const FCompileWorkerArgs& Args,
-	const ASDCore::FASDCompileJobItem& Job, const ASDCore::FApplicationDesc& AppDesc, FCompileReport& Report)
+	const ASDCore::FASDCompileJobItem& Job, const ASDCore::FApplicationDesc& AppDesc, FCompileReport& Report,
+	TArray<FString>& OutSucceededKeys)
 {
 	FPlatformMemory::FSharedMemoryRegion* Region = FPlatformMemory::MapNamedSharedMemoryRegion(
 		Args.SharedSODBName, false,
@@ -259,12 +282,13 @@ static void RunSharedMode(const FCompileWorkerArgs& Args,
 	FSharedViewItemSource Source(SharedView);
 	FString Error;
 	RunCompileLoop(Source, Job, AppDesc, Args.OutputPath,
-		[&Report, &Source, &SharedView](int32 SourceIndex, HRESULT Hr, ECompileOutcome Outcome)
+		[&Report, &Source, &SharedView, &OutSucceededKeys](int32 SourceIndex, HRESULT Hr, ECompileOutcome Outcome)
 		{
 			++Report.NumRequested;
 			Report.AddOutcome(Source.GetCurrentKey(), (int32)Hr, Outcome);
 			if (Outcome == ECompileOutcome::Succeeded)
 			{
+				OutSucceededKeys.Add(GroupKeyToString(Source.GetCurrentKey()));
 				SharedView.IncrementCompiled();
 			}
 			else if (Outcome == ECompileOutcome::SkippedUnsupported)
@@ -283,7 +307,8 @@ static void RunSharedMode(const FCompileWorkerArgs& Args,
 }
 
 static void RunFileMode(const FCompileWorkerArgs& Args,
-	const ASDCore::FASDCompileJobItem& Job, const ASDCore::FApplicationDesc& AppDesc, FCompileReport& Report)
+	const ASDCore::FASDCompileJobItem& Job, const ASDCore::FApplicationDesc& AppDesc, FCompileReport& Report,
+	TArray<FString>& OutSucceededKeys)
 {
 	TArray<FSODBEntry> Entries;
 	if (!ReadSODBEntries(Args.SODBPath, Entries))
@@ -305,9 +330,13 @@ static void RunFileMode(const FCompileWorkerArgs& Args,
 	}
 	FArrayItemSource Source(Entries, Indices);
 	RunCompileLoop(Source, Job, AppDesc, Args.OutputPath,
-		[&Report, &Entries](int32 Index, HRESULT Hr, ECompileOutcome Outcome)
+		[&Report, &Entries, &OutSucceededKeys](int32 Index, HRESULT Hr, ECompileOutcome Outcome)
 		{
 			Report.AddOutcome(Entries[Index].Key, (int32)Hr, Outcome);
+			if (Outcome == ECompileOutcome::Succeeded)
+			{
+				OutSucceededKeys.Add(GroupKeyToString(Entries[Index].Key));
+			}
 		}, false, Error);
 	if (!Error.IsEmpty())
 	{
@@ -348,6 +377,41 @@ static bool EnsureEmptyWorkerPSDB(const FCompileWorkerArgs& Args,
 	return true;
 }
 
+// Moves keys the compiler reported as succeeded, but whose object code is absent from the
+// finalized shard, from successes to failures, so the report agrees with the shard and
+// dispatchers can require shard entries == NumSucceeded.
+static bool ReconcileShardWithReport(const FCompileWorkerArgs& Args, TConstArrayView<FString> SucceededKeys,
+	FCompileReport& Report, FString& OutError)
+{
+	if (SucceededKeys.IsEmpty())
+	{
+		return true;
+	}
+	TArray<TArray<uint8>> ShardKeys;
+	if (!ReadPSDBGroupKeys(Args.OutputPath, ShardKeys))
+	{
+		OutError = FString::Printf(TEXT("Cannot read group keys from worker PSDB: %s"), *Args.OutputPath);
+		return false;
+	}
+	TSet<FString> ShardKeySet;
+	ShardKeySet.Reserve(ShardKeys.Num());
+	for (const TArray<uint8>& Key : ShardKeys)
+	{
+		ShardKeySet.Add(GroupKeyToString(Key));
+	}
+	TArray<FString> MissingKeys;
+	for (const FString& Key : SucceededKeys)
+	{
+		if (!ShardKeySet.Contains(Key))
+		{
+			MissingKeys.Add(Key);
+		}
+	}
+	Report.NumSucceeded -= MissingKeys.Num();
+	Report.AddMissingObjectCode(MissingKeys, TEXT("Worker"), Args.AdapterFamily, Args.ABI);
+	return true;
+}
+
 int32 CompileWorker()
 {
 	FCompileWorkerArgs Args;
@@ -364,13 +428,14 @@ int32 CompileWorker()
 		ASDCore::FASDCompileJobItem Job;
 		ASDCore::FApplicationDesc AppDesc;
 		MakeJobAndAppDesc(Args, Job, AppDesc);
+		TArray<FString> SucceededKeys;
 		if (Args.SharedSODBName.IsEmpty())
 		{
-			RunFileMode(Args, Job, AppDesc, Report);
+			RunFileMode(Args, Job, AppDesc, Report, SucceededKeys);
 		}
 		else
 		{
-			RunSharedMode(Args, Job, AppDesc, Report);
+			RunSharedMode(Args, Job, AppDesc, Report, SucceededKeys);
 		}
 		// RunCompileLoop has shut down the compiler and unloaded its DLL before this boundary.
 		FString Error;
@@ -381,6 +446,10 @@ int32 CompileWorker()
 		if (!Report.bFatal && !FinalizeCompiledPSDB(Args.OutputPath, Error))
 		{
 			SetFatal(Report, TEXT("finalization"), Error);
+		}
+		if (!Report.bFatal && !ReconcileShardWithReport(Args, SucceededKeys, Report, Error))
+		{
+			SetFatal(Report, TEXT("shard_reconcile"), Error);
 		}
 		// UBA captures primary outputs in TArray<uint8> before invoking its validator.
 		// Remove an oversized temporary shard even on a fatal path to avoid controller overflow.

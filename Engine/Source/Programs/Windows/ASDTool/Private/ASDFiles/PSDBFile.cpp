@@ -1183,6 +1183,66 @@ bool ReadPSDBEntries(
 	return false;
 }
 
+bool ReadPSDBGroupKeys(const FString& Path, TArray<TArray<uint8>>& OutGroupKeys)
+{
+	OutGroupKeys.Reset();
+	if (!TryInitializeSqlite())
+	{
+		return false;
+	}
+
+	sqlite3* DB = nullptr;
+	ON_SCOPE_EXIT
+	{
+		if (DB)
+		{
+			sqlite3_close(DB);
+		}
+	};
+	if (sqlite3_open_v2(TCHAR_TO_UTF8(*Path), &DB, SQLITE_OPEN_READONLY, nullptr) != SQLITE_OK || !DB)
+	{
+		UE_LOGF(LogASDTool, Error, "ReadPSDBGroupKeys: sqlite3_open_v2 (RO) failed: %ls", *Path);
+		return false;
+	}
+
+	// Same joins as ReadPSDBEntriesFromDb, so a key is listed exactly when that read would
+	// return an entry for it.
+	sqlite3_stmt* Stmt = nullptr;
+	ON_SCOPE_EXIT
+	{
+		sqlite3_finalize(Stmt);
+	};
+	if (!SqlPrepare(DB,
+		"SELECT DISTINCT gk.key "
+		"FROM groupkeys gk "
+		"JOIN groups g ON g.groupkeyid = gk.keyid "
+		"JOIN keys   k ON k.keyid       = g.valuekeyid "
+		"JOIN vals   v ON v.keyid       = k.keyid",
+		&Stmt))
+	{
+		return false;
+	}
+
+	int32 StepResult = SQLITE_ROW;
+	while ((StepResult = sqlite3_step(Stmt)) == SQLITE_ROW)
+	{
+		const void* KeyBlob = sqlite3_column_blob(Stmt, 0);
+		const int32 KeySize = sqlite3_column_bytes(Stmt, 0);
+		TArray<uint8>& Key = OutGroupKeys.AddDefaulted_GetRef();
+		if (KeyBlob && KeySize > 0)
+		{
+			Key.Append(static_cast<const uint8*>(KeyBlob), KeySize);
+		}
+	}
+	if (StepResult != SQLITE_DONE)
+	{
+		UE_LOGF(LogASDTool, Error, "ReadPSDBGroupKeys: sqlite3_step failed (rc=%d): %ls", StepResult, *Path);
+		OutGroupKeys.Reset();
+		return false;
+	}
+	return true;
+}
+
 bool ReadPSDBMetadata(const FString& Path, FPSDBMetadata& OutMeta)
 {
 	if (!TryInitializeSqlite())

@@ -20,8 +20,54 @@ THIRD_PARTY_INCLUDES_START
 THIRD_PARTY_INCLUDES_END
 #include "Windows/HideWindowsPlatformTypes.h"
 
+// Partial graphics programs need the preview Agility SDK, whose module defines this to 1.
+// Mirrors D3D12RHIDefinitions.h.
+#ifndef D3D12_SUPPORTS_PARTIAL_PROGRAMS
+#define D3D12_SUPPORTS_PARTIAL_PROGRAMS 0
+#endif
+
 namespace ASDTool
 {
+struct FSODBEntry;
+
+// Owned storage for a partial-graphics-program COLLECTION descriptor. D3D12 descriptors are pointer
+// graphs, so all generated pointer targets live here until the API call completes.
+// LIFETIME: the descriptor references the source FSODBEntry directly for DXIL bytecode, the
+// serialized root signature, and name strings. The entry must outlive this instance.
+// Without D3D12_SUPPORTS_PARTIAL_PROGRAMS, Build() fails and the descriptor stays empty.
+struct FPartialProgramDesc
+{
+	bool Build(const FSODBEntry& Entry);
+	void SetLiveGlobalRootSignature(ID3D12RootSignature* RootSignature);
+
+	D3D12_STATE_OBJECT_DESC GetDesc() const
+	{
+		D3D12_STATE_OBJECT_DESC Desc = {};
+		Desc.Type          = D3D12_STATE_OBJECT_TYPE_COLLECTION;
+		Desc.NumSubobjects = NumSubobjects;
+		Desc.pSubobjects   = Subobjects;
+		return Desc;
+	}
+
+private:
+	D3D12_STATE_SUBOBJECT Subobjects[8] = {};
+	const D3D12_STATE_SUBOBJECT* PartialSubobjects[3] = {};
+	uint32 NumSubobjects = 0;
+
+	D3D12_STATE_OBJECT_CONFIG StateObjectConfig = {};
+	D3D12_GLOBAL_SERIALIZED_ROOT_SIGNATURE GlobalRootSignature = {};
+	D3D12_GLOBAL_ROOT_SIGNATURE LiveGlobalRootSignature = {};
+	D3D12_DXIL_LIBRARY_DESC LibraryDesc = {};
+	D3D12_EXPORT_DESC ExportDesc = {};
+#if D3D12_SUPPORTS_PARTIAL_PROGRAMS
+	D3D12_PARTIAL_GRAPHICS_PROGRAM_DESC PartialDesc = {};
+	D3D12_PRERASTERIZATION_SHADERS_PARTIAL_PROGRAM_FIELDS_DESC VertexFields = {};
+	D3D12_PIXEL_SHADER_PARTIAL_PROGRAM_FIELDS_DESC PixelFields = {};
+#endif
+	D3D12_PRIMITIVE_TOPOLOGY_TYPE TopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+	wchar_t ExportName[32] = {};
+	const wchar_t* ExportNamePtr = nullptr;
+};
 
 // Translated D3D12 graphics PSO state. Bridge between FPipelineCacheFileFormatPSO::GraphicsDescriptor
 // (write path) and the SQLite-column reconstruction (read path).
@@ -147,6 +193,9 @@ public:
 	/** Compile a PSO stream. Logs debug-layer messages on failure.
 	 *  Label is a human-readable identifier for log output (e.g. PSO key hex string). */
 	bool Compile(const TArray<uint8>& StreamBuffer, const FString& Label);
+
+	/** Compile a partial-program COLLECTION state object on the local debug device. */
+	bool CompileStateObject(const FSODBEntry& Entry, const FString& Label);
 
 private:
 	void FlushInfoQueue(const FString& Label);

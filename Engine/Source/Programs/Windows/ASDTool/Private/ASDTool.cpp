@@ -10,6 +10,24 @@
 
 #include "Commands/ASDToolCommands.h"
 
+// Defined to 1 by the AgilitySDK module only when building against the preview SDK.
+#ifndef D3D12_SUPPORTS_PARTIAL_PROGRAMS
+#define D3D12_SUPPORTS_PARTIAL_PROGRAMS 0
+#endif
+
+#if D3D12_SUPPORTS_PARTIAL_PROGRAMS
+// The D3D12 loader reads the D3D12SDKVersion / D3D12SDKPath exports from the .exe module only, so
+// this must live in the program's main TU, not a linked static library. It only affects devices
+// created through the system d3d12.dll, i.e. the FPSODebugCompiler validation device; without it
+// that device binds the OS runtime, which does not know the partial-program subobjects. SODB
+// generation and IHV compilation load the Agility SDK binaries directly and do not depend on it.
+#include "Windows/AllowWindowsPlatformTypes.h"
+THIRD_PARTY_INCLUDES_START
+#include "UnrealAgilitySDKLink.inl"
+THIRD_PARTY_INCLUDES_END
+#include "Windows/HideWindowsPlatformTypes.h"
+#endif // D3D12_SUPPORTS_PARTIAL_PROGRAMS
+
 DEFINE_LOG_CATEGORY(LogASDTool);
 
 // These macros are not properly defined by UBT for engine programs

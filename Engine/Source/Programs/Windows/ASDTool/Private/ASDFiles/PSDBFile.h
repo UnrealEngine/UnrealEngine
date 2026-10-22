@@ -91,6 +91,12 @@ bool ReadPSDBEntries(
 	FPSDBMetadata&        OutMeta,
 	TArray<FPSDBEntry>&   OutEntries);
 
+/** Read only the group keys that have stored values (the keys ReadPSDBEntries would return),
+ *  without loading any value blobs. Uses a read-only SQL connection. */
+bool ReadPSDBGroupKeys(
+	const FString&           Path,
+	TArray<TArray<uint8>>&   OutGroupKeys);
+
 /** Serialize SQL PSDB metadata and entries to an owned SQLite database image.
  *  ValueKeys, Values, and Types must have equal counts in every entry. Output is cleared
  *  before validation. Large payloads are built in a temporary file under TempDirectory, then

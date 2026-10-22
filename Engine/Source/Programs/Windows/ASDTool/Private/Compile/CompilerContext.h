@@ -20,13 +20,32 @@ namespace ASDTool
 // and the spawned worker (CompileWorker.cpp).
 //--------------------------------------------------------------------------------------------------
 
-/** One PSO to compile. Both GroupKey (pKey/KeySize) and StreamDesc
- *  (pPipelineStateSubobjectStream/SizeInBytes) point into storage owned by the source
- *  implementation and remain valid until the source's Next() is called again. */
+/** Which compiler call an item needs (CompilePipelineState vs CompileStateObject). Both kinds share
+ *  the session, output PSDB and loop, so they use one item type rather than a parallel path. */
+enum class ECompileItemType : uint8
+{
+	PipelineState,
+	StateObject
+};
+
+struct FSODBEntry;
+
+/** One item to compile. GroupKey (pKey/KeySize) and whichever desc matches Type point into storage
+ *  owned by the source implementation and remain valid until the source's Next() is called again.
+ *  For StateObject items the desc is a pointer graph, so the source must also keep the subobject
+ *  array it references alive for that same window. */
 struct FCompileItem
 {
 	D3D12_COMPILER_CACHE_GROUP_KEY   GroupKey   = {};
+	const FSODBEntry*                 SourceEntry = nullptr;
+
+	/** Valid when Type == PipelineState. */
 	D3D12_PIPELINE_STATE_STREAM_DESC StreamDesc = {};
+
+	/** Valid when Type == StateObject. */
+	D3D12_STATE_OBJECT_DESC          StateObjectDesc = {};
+
+	ECompileItemType Type = ECompileItemType::PipelineState;
 	uint32 Version   = 0;
 	int32  SourceIndex = INDEX_NONE; // for failure reporting
 };
@@ -39,13 +58,11 @@ public:
 	virtual ~ICompileItemSource() = default;
 
 	/** Fill Out with the next PSO to compile. Returns false when the source is exhausted.
-	 *  GroupKey and StreamDesc pointers in Out reference internal storage that stays valid
-	 *  until the next call to Next(). */
+	 *  Pointers in Out reference internal storage that stays valid until the next call to Next(). */
 	virtual bool Next(FCompileItem& Out) = 0;
 };
 
-// Forward declaration for the in-memory source.
-struct FSODBEntry;
+struct FPartialProgramDesc;
 
 /** Iterates over a TArray<FSODBEntry> by index list. Used by the worker's file mode and the
  *  compilepso debug command. Pointers in the returned FCompileItem reference the original storage. */
@@ -53,12 +70,20 @@ class FArrayItemSource : public ICompileItemSource
 {
 public:
 	FArrayItemSource(const TArray<FSODBEntry>& InEntries, TConstArrayView<int32> InIndices);
+
+	// Out of line: PartialBuilder is a TUniquePtr to a type that is incomplete in this header.
+	virtual ~FArrayItemSource() override;
+
 	virtual bool Next(FCompileItem& Out) override;
 
 private:
 	const TArray<FSODBEntry>& Entries;
 	TArray<int32>             Indices;
 	int32                     Cursor = 0;
+
+	// Owns the subobject graph for the most recently returned partial-program item. Rebuilt whenever
+	// Next() yields one, which matches the lifetime the FCompileItem contract promises callers.
+	TUniquePtr<FPartialProgramDesc> PartialBuilder;
 };
 
 
@@ -103,7 +128,8 @@ struct FCompileLoopStats
  *    2. Locate the AgilitySDK compiler DLL + initialize the compiler session targeting
  *       (Job.PluginDLL, Job.AdapterFamily, Job.ABI), writing compiled PSOs to OutputPSDBPath.
  *    3. (bDebug) Initialize the D3D12 debug layer and run each stream through it.
- *    4. Consume items from Source and call CompilePipelineState for each.
+ *    4. Consume items from Source, dispatching each to CompilePipelineState or CompileStateObject
+ *       according to its ECompileItemType.
  *    5. Shut the compiler session down. The caller owns PSDB finalization/capture.
  *
  *  OnResult is invoked per PSO for caller-specific side effects (e.g. shared counter

@@ -609,8 +609,8 @@ static FCompileDispatchResult CompilePerProcess(
 // CompileLocal -- compile one job on this machine, picking the backend.
 //   InProcess -> spawn N compileworker children over a shared SODB region (the fast local path).
 //   Exe       -> compatibility-testing backend only, not the production code path. It shells the
-//               external D3D12StateObjectCompiler.exe and requires exact output membership.
-//               Incomplete output is intentionally fatal and is never promoted to PART.
+//               external D3D12StateObjectCompiler.exe. Unexpected or duplicate output is fatal;
+//               requested keys without output are recorded as compiler failures with a warning.
 //--------------------------------------------------------------------------------------------------
 FCompileDispatchResult CompileLocal(
 	const TArray<FSODBEntry>& SODBEntries,
@@ -639,31 +639,43 @@ FCompileDispatchResult CompileLocal(
 			break;
 		}
 		Result.Entries = CompileExe(SODBEntries, MissIndices, Job, AppDesc, Options, Result.Report.bFatal);
-		// Exe has no outcome protocol: omissions cannot safely be classified as unsupported.
-		// Exact membership is therefore required, which makes a legitimately incomplete result
-		// (PSOs the compiler cannot build) fatal rather than PART. Accepted deliberately: Exe is
-		// a local debug/testing backend, and classifying omissions would mean fabricating
-		// outcomes. Promoting a valid subset to PART needs the local and host checks to agree
-		// and is intentionally left to a separate change.
+		// Exe has no outcome protocol, so an omission cannot be classified as unsupported. A
+		// requested key without output is recorded as a deterministic compiler failure instead.
 		TSet<FString> Expected;
 		TSet<FString> Seen;
 		for (int32 Index : MissIndices)
 		{
 			Expected.Add(GroupKeyToString(SODBEntries[Index].Key));
 		}
+		int32 NumUnexpected = 0;
 		for (const FPSDBEntry& Entry : Result.Entries)
 		{
 			const FString Key = GroupKeyToString(Entry.GroupKey);
 			if (!Expected.Contains(Key) || Seen.Contains(Key))
 			{
 				Result.Report.bFatal = true;
+				++NumUnexpected;
 			}
 			Seen.Add(Key);
 		}
 		Result.Report.NumSucceeded = Result.Entries.Num();
-		if (Seen.Num() != MissIndices.Num())
+		if (NumUnexpected > 0)
 		{
-			Result.Report.bFatal = true;
+			UE_LOGF(LogASDTool, Error, "  [Compile:Exe] Output membership mismatch [%ls, ABI %llu]: %d unexpected or duplicate key(s).",
+				*Job.AdapterFamily, (unsigned long long)Job.ABI, NumUnexpected);
+		}
+		else if (!Result.Report.bFatal)
+		{
+			TArray<FString> MissingKeys;
+			for (int32 Index : MissIndices)
+			{
+				const FString Key = GroupKeyToString(SODBEntries[Index].Key);
+				if (!Seen.Contains(Key))
+				{
+					MissingKeys.Add(Key);
+				}
+			}
+			Result.Report.AddMissingObjectCode(MissingKeys, TEXT("Exe"), Job.AdapterFamily, Job.ABI);
 		}
 		if (Result.Report.bFatal)
 		{

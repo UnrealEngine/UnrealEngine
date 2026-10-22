@@ -234,11 +234,14 @@ int32 CompilePSO(const ASDCore::FApplicationDesc& AppDesc)
 	FArrayItemSource Source(SODBEntries, Indices);
 	FString CompileError;
 	FCompileLoopStats Stats = RunCompileLoop(Source, Job, AppDesc, TempPSDB,
-		[](int32 SourceIndex, HRESULT Hr, ECompileOutcome Outcome)
+		[&SODBEntries](int32 SourceIndex, HRESULT Hr, ECompileOutcome Outcome)
 		{
-			UE_LOGF(LogASDTool, Display,
-				"  PSO %d: CompilePipelineState -> HRESULT 0x%08X (%ls, reason=%ls)",
-				SourceIndex, (int32)Hr, SUCCEEDED(Hr) ? TEXT("OK") : TEXT("FAILED"), CompileOutcomeToString(Outcome));
+			const bool bPartial = SODBEntries.IsValidIndex(SourceIndex) && SODBEntries[SourceIndex].EntryType == ESODBEntryType::Partial;
+			UE_LOGF(LogASDTool, Display, "  %ls %d: %ls -> HRESULT 0x%08X (%ls, reason=%ls)",
+				bPartial ? TEXT("State object") : TEXT("PSO"),
+				SourceIndex,
+				bPartial ? TEXT("CompileStateObject") : TEXT("CompilePipelineState"),
+				(int32)Hr, SUCCEEDED(Hr) ? TEXT("OK") : TEXT("FAILED"), CompileOutcomeToString(Outcome));
 		},
 		Args.bDebug, CompileError);
 

@@ -61,7 +61,9 @@ static FIoHash ComputePSODescHash(const FSODBEntry& Entry)
 
 	UpdateLenBytes(Hasher, Entry.Key.GetData(), Entry.Key.Num());
 	UpdatePOD(Hasher, Entry.Version);
-	UpdatePOD(Hasher, Entry.bIsGraphics);
+	UpdatePOD(Hasher, static_cast<uint8>(Entry.EntryType));
+	// Compile entries always come from an SODB read, which fills RootSigData; RootSigBlob is only
+	// set during generation.
 	UpdateLenBytes(Hasher, Entry.RootSigData.GetData(), Entry.RootSigData.Num());
 	for (int32 Stage = 0; Stage < SF_NumStandardFrequencies; ++Stage)
 	{
@@ -73,7 +75,15 @@ static FIoHash ComputePSODescHash(const FSODBEntry& Entry)
 	// CD3DX12_PIPELINE_STATE_STREAM_* subobjects (pShaderBytecode / pSerializedRootSig /
 	// pInputElementDescs). We hash the source-of-truth inputs directly instead. 
 
-	if (Entry.bIsGraphics)
+	if (Entry.EntryType == ESODBEntryType::Partial)
+	{
+		// The export and program names are part of the state-object description, so they change
+		// the compiled output just like the DXIL does.
+		UpdatePOD(Hasher, static_cast<uint8>(Entry.PartialProgramType));
+		UpdateLenString(Hasher, Entry.PartialExportName);
+		UpdateLenString(Hasher, Entry.PartialProgramName);
+	}
+	else if (Entry.EntryType == ESODBEntryType::Graphics)
 	{
 		// Hash a zeroed-then-member-assigned copy so interior struct padding can't perturb the
 		// cache key. FD3D12GraphicsPSOState's ctor already memzeros, but copying into a fresh

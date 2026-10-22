@@ -92,10 +92,15 @@ uint64 FSODBSharedRegionWriter::ComputeRequiredSize(const TArray<FSODBEntry>& En
 			AddAligned(static_cast<uint64>(Entry.StageDXBC[Stage].Num()));
 		}
 
-		if (Entry.bIsGraphics)
+		if (Entry.EntryType == ESODBEntryType::Graphics)
 		{
 			AddAligned(static_cast<uint64>(Entry.InputElements.Num()) * sizeof(FSODBSharedInputElement));
 			AddAligned(sizeof(FD3D12GraphicsPSOState));
+		}
+		else if (Entry.EntryType == ESODBEntryType::Partial)
+		{
+			AddAligned(static_cast<uint64>(Entry.PartialProgramName.Len()) * sizeof(TCHAR));
+			AddAligned(static_cast<uint64>(Entry.PartialExportName.Len()) * sizeof(TCHAR));
 		}
 	}
 
@@ -211,9 +216,10 @@ bool FSODBSharedRegionWriter::SerializeSubset(
 		FSODBSharedDesc& Desc = Descs[Index];
 
 		Desc.Version = Entry.Version;
-		Desc.bIsGraphics = Entry.bIsGraphics ? 1 : 0;
+		Desc.EntryType = static_cast<uint8>(Entry.EntryType);
 		Desc.KeySize = static_cast<uint32>(Entry.Key.Num());
 		Desc.KeyOffset = AppendBlob(Entry.Key.GetData(), Entry.Key.Num());
+		// Entries here come from an SODB read, which fills RootSigData; RootSigBlob is only set during generation.
 		Desc.RootSigSize = static_cast<uint32>(Entry.RootSigData.Num());
 		Desc.RootSigOffset = AppendBlob(Entry.RootSigData.GetData(), Entry.RootSigData.Num());
 
@@ -224,7 +230,16 @@ bool FSODBSharedRegionWriter::SerializeSubset(
 			Desc.StageDXBCOffset[Stage] = AppendBlob(DXBC.GetData(), DXBC.Num());
 		}
 
-		if (Entry.bIsGraphics && !bSerializeFailed)
+		if (Entry.EntryType == ESODBEntryType::Partial && !bSerializeFailed)
+		{
+			// Len() <= MAX_int32, so the byte count fits uint32; ReserveBlob rejects anything over MAX_int32.
+			Desc.PartialProgramType = static_cast<uint8>(Entry.PartialProgramType);
+			Desc.PartialProgramNameSize = static_cast<uint32>(static_cast<uint64>(Entry.PartialProgramName.Len()) * sizeof(TCHAR));
+			Desc.PartialProgramNameOffset = AppendBlob(*Entry.PartialProgramName, Desc.PartialProgramNameSize);
+			Desc.PartialExportNameSize = static_cast<uint32>(static_cast<uint64>(Entry.PartialExportName.Len()) * sizeof(TCHAR));
+			Desc.PartialExportNameOffset = AppendBlob(*Entry.PartialExportName, Desc.PartialExportNameSize);
+		}
+		else if (Entry.EntryType == ESODBEntryType::Graphics && !bSerializeFailed)
 		{
 			const int32 NumElems = Entry.InputElements.Num();
 			Desc.NumInputElements = static_cast<uint32>(NumElems);
@@ -346,6 +361,72 @@ TConstArrayView<uint8> FSODBSharedView::GetGroupKey(int32 Index) const
 		return {};
 	}
 	return MakeArrayView(Base + Desc.KeyOffset, static_cast<int32>(Desc.KeySize));
+}
+
+ESODBEntryType FSODBSharedView::GetEntryType(int32 Index) const
+{
+	if (!Header || Index < 0 || static_cast<uint32>(Index) >= Header->NumEntries)
+	{
+		return ESODBEntryType::Compute;
+	}
+	return static_cast<ESODBEntryType>(Descs[Index].EntryType);
+}
+
+bool FSODBSharedView::BuildPartialEntry(int32 Index, FSODBEntry& OutEntry) const
+{
+	if (GetEntryType(Index) != ESODBEntryType::Partial)
+	{
+		return false;
+	}
+
+	const FSODBSharedDesc& Desc = Descs[Index];
+
+	auto CopyBlob = [this](uint64 Offset, uint32 BlobSize, TArray<uint8>& OutBytes) -> bool
+	{
+		OutBytes.Reset();
+		if (BlobSize == 0)
+		{
+			return true;
+		}
+		if (!IsBlobInRegion(Offset, BlobSize))
+		{
+			return false;
+		}
+		OutBytes.Append(Base + Offset, static_cast<int32>(BlobSize));
+		return true;
+	};
+
+	auto CopyName = [this](uint64 Offset, uint32 BlobSize, FString& OutName) -> bool
+	{
+		OutName.Reset();
+		if (BlobSize == 0)
+		{
+			return true;
+		}
+		if (BlobSize % sizeof(TCHAR) != 0 || !IsBlobInRegion(Offset, BlobSize))
+		{
+			return false;
+		}
+		OutName = FString::ConstructFromPtrSize(reinterpret_cast<const TCHAR*>(Base + Offset), static_cast<int32>(BlobSize / sizeof(TCHAR)));
+		return true;
+	};
+
+	OutEntry.EntryType = ESODBEntryType::Partial;
+	OutEntry.PartialProgramType = static_cast<ESODBPartialProgramType>(Desc.PartialProgramType);
+	OutEntry.Version = Desc.Version;
+	OutEntry.RootSigBlob = nullptr;
+	OutEntry.StreamData.Reset();
+	OutEntry.InputElements.Reset();
+
+	bool bValid = CopyBlob(Desc.KeyOffset, Desc.KeySize, OutEntry.Key)
+		&& CopyBlob(Desc.RootSigOffset, Desc.RootSigSize, OutEntry.RootSigData)
+		&& CopyName(Desc.PartialProgramNameOffset, Desc.PartialProgramNameSize, OutEntry.PartialProgramName)
+		&& CopyName(Desc.PartialExportNameOffset, Desc.PartialExportNameSize, OutEntry.PartialExportName);
+	for (int32 Stage = 0; Stage < SF_NumStandardFrequencies; ++Stage)
+	{
+		bValid = bValid && CopyBlob(Desc.StageDXBCOffset[Stage], Desc.StageDXBCSize[Stage], OutEntry.StageDXBC[Stage]);
+	}
+	return bValid;
 }
 
 int32 FSODBSharedView::ClaimNextIndex()
@@ -489,9 +570,15 @@ bool FSODBSharedView::BuildStreamForCompile(
 	OutScratch.Reset();
 	OutInputElements.Reset();
 
+	// Partial programs are state objects, not pipeline state streams; see BuildPartialEntry.
+	if (Desc.EntryType == static_cast<uint8>(ESODBEntryType::Partial))
+	{
+		return false;
+	}
+
 	// ---- Compute path ----
 	// Stream layout: [SerializedRootSig][CS]
-	if (!Desc.bIsGraphics)
+	if (Desc.EntryType == static_cast<uint8>(ESODBEntryType::Compute))
 	{
 		const uint32 CSSize = Desc.StageDXBCSize[SF_Compute];
 		const uint64 CSOffset = Desc.StageDXBCOffset[SF_Compute];

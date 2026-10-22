@@ -6,6 +6,7 @@
 #include "RHIDefinitions.h"
 #include "PixelFormat.h"
 #include "D3D12ShaderUtils.h"
+#include "ASDFiles/SODBFile.h"
 
 #include "DXGIUtilities.h"
 
@@ -457,6 +458,7 @@ bool ReadBackGraphicsPSOState(const TArray<uint8>& StreamBuffer, FD3D12GraphicsP
 typedef HRESULT(WINAPI* PFN_CREATE_DXGI_FACTORY2)(UINT Flags, REFIID riid, void** ppFactory);
 typedef HRESULT(WINAPI* PFN_D3D12_GET_DEBUG_INTERFACE)(REFIID riid, void** ppvDebug);
 typedef HRESULT(WINAPI* PFN_D3D12_CREATE_DEVICE)(IUnknown* pAdapter, D3D_FEATURE_LEVEL MinFeatureLevel, REFIID riid, void** ppDevice);
+typedef HRESULT(WINAPI* PFN_D3D12_ENABLE_EXPERIMENTAL_FEATURES_FN)(UINT NumFeatures, const IID* pIIDs, void* pConfigurationStructs, UINT* pConfigurationStructSizes);
 
 FPSODebugCompiler::~FPSODebugCompiler()
 {
@@ -493,6 +495,28 @@ bool FPSODebugCompiler::Init()
 		Shutdown();
 		return false;
 	}
+
+#if D3D12_SUPPORTS_PARTIAL_PROGRAMS
+	// Partial programs on a live device are gated behind D3D12StateObjectsExperiment. SODB generation
+	// and IHV compilation do not need it, so only validation opts in. The opt-in is process-global,
+	// must precede any device creation in the process (existing devices get removed) and requires
+	// Windows Developer Mode, so it fails with E_NOINTERFACE on build agents.
+	auto D3D12EnableExperimentalFeaturesFn = reinterpret_cast<PFN_D3D12_ENABLE_EXPERIMENTAL_FEATURES_FN>(
+		reinterpret_cast<void*>(GetProcAddress(D3D12Module, "D3D12EnableExperimentalFeatures")));
+	UUID ExperimentalFeatures[] =
+	{
+		D3D12StateObjectsExperiment
+	};
+	const HRESULT ExperimentHr = D3D12EnableExperimentalFeaturesFn
+		? D3D12EnableExperimentalFeaturesFn(UE_ARRAY_COUNT(ExperimentalFeatures), ExperimentalFeatures, nullptr, nullptr)
+		: E_NOINTERFACE;
+	if (FAILED(ExperimentHr))
+	{
+		UE_LOGF(LogASDTool, Warning,
+			"FPSODebugCompiler: D3D12EnableExperimentalFeatures(D3D12StateObjectsExperiment) failed: 0x%08X. "
+			"Partial programs will not validate.", (uint32)ExperimentHr);
+	}
+#endif
 
 	// Enable debug layer
 	if (D3D12GetDebugInterfaceFn)
@@ -640,6 +664,169 @@ void FPSODebugCompiler::FlushInfoQueue(const FString& Label)
 	}
 
 	InfoQueue->ClearStoredMessages();
+}
+
+bool FPartialProgramDesc::Build(const FSODBEntry& Entry)
+{
+#if D3D12_SUPPORTS_PARTIAL_PROGRAMS
+	if (Entry.EntryType != ESODBEntryType::Partial || Entry.PartialExportName.IsEmpty() || Entry.PartialProgramName.IsEmpty())
+	{
+		return false;
+	}
+
+	const bool bIsVertexProgram = Entry.PartialProgramType == ESODBPartialProgramType::Vertex;
+	const TArray<uint8>& DXIL = bIsVertexProgram ? Entry.StageDXBC[SF_Vertex] : Entry.StageDXBC[SF_Pixel];
+	if (DXIL.IsEmpty())
+	{
+		return false;
+	}
+
+	// Same export name as the runtime collection, which is part of the description the PSDB matches.
+	const uint64 NameHash = GetPartialProgramNameHash(DXIL.GetData(), DXIL.Num());
+	if (NameHash == 0)
+	{
+		return false;
+	}
+	BuildPartialProgramExportName(ExportName, NameHash);
+	ExportNamePtr = ExportName;
+	ExportDesc.Name = ExportName;
+	ExportDesc.ExportToRename = *Entry.PartialExportName;
+	ExportDesc.Flags = D3D12_EXPORT_FLAG_NONE;
+	LibraryDesc.DXILLibrary = D3D12_SHADER_BYTECODE{ DXIL.GetData(), (SIZE_T)DXIL.Num() };
+	LibraryDesc.NumExports = 1;
+	LibraryDesc.pExports = &ExportDesc;
+
+	StateObjectConfig.Flags = D3D12_STATE_OBJECT_FLAG_ALLOW_LOCAL_DEPENDENCIES_ON_EXTERNAL_DEFINITIONS;
+	if (Entry.RootSigBlob || !Entry.RootSigData.IsEmpty())
+	{
+		GlobalRootSignature.Desc.pSerializedBlob = Entry.RootSigBlob
+			? Entry.RootSigBlob->GetBufferPointer() : Entry.RootSigData.GetData();
+		GlobalRootSignature.Desc.SerializedBlobSizeInBytes = Entry.RootSigBlob
+			? Entry.RootSigBlob->GetBufferSize() : (SIZE_T)Entry.RootSigData.Num();
+	}
+
+	VertexFields.ExcludePS = false;
+	VertexFields.LateLinkInputLayoutSubobject = true;
+	PixelFields.LateLinkRasterizerSubobject = true;
+	PixelFields.LateLinkBlendSubobject = true;
+	PixelFields.LateLinkSampleMaskSubobject = true;
+	PixelFields.LateLinkSampleDescSubobject = true;
+	PixelFields.LateLinkDepthStencilFormatSubobject = true;
+	PixelFields.LateLinkRenderTargetFormatSubobject = true;
+	PixelFields.LateLinkDepthStencilSubobject = true;
+
+	NumSubobjects = 0;
+	uint32 NumPartialSubobjects = 0;
+	Subobjects[NumSubobjects++] = { D3D12_STATE_SUBOBJECT_TYPE_STATE_OBJECT_CONFIG, &StateObjectConfig };
+	if (GlobalRootSignature.Desc.pSerializedBlob)
+	{
+		Subobjects[NumSubobjects++] = { D3D12_STATE_SUBOBJECT_TYPE_GLOBAL_SERIALIZED_ROOT_SIGNATURE, &GlobalRootSignature };
+	}
+	Subobjects[NumSubobjects++] = { D3D12_STATE_SUBOBJECT_TYPE_DXIL_LIBRARY, &LibraryDesc };
+
+	PartialDesc.ProgramName = *Entry.PartialProgramName;
+	PartialDesc.NumExports = 1;
+	PartialDesc.pExports = &ExportNamePtr;
+	PartialDesc.ProgramType = bIsVertexProgram
+		? D3D12_PARTIAL_GRAPHICS_PROGRAM_TYPE_PRERASTERIZATION_SHADER
+		: D3D12_PARTIAL_GRAPHICS_PROGRAM_TYPE_PIXEL_SHADER;
+
+	const uint32 FieldsIndex = NumSubobjects;
+	if (bIsVertexProgram)
+	{
+		Subobjects[NumSubobjects++] = { D3D12_STATE_SUBOBJECT_TYPE_PRERASTERIZATION_SHADERS_PARTIAL_PROGRAM_FIELDS, &VertexFields };
+	}
+	else
+	{
+		Subobjects[NumSubobjects++] = { D3D12_STATE_SUBOBJECT_TYPE_PIXEL_SHADER_PARTIAL_PROGRAM_FIELDS, &PixelFields };
+	}
+	PartialSubobjects[NumPartialSubobjects++] = &Subobjects[FieldsIndex];
+
+	if (bIsVertexProgram)
+	{
+		const uint32 TopologyIndex = NumSubobjects;
+		Subobjects[NumSubobjects++] = { D3D12_STATE_SUBOBJECT_TYPE_PRIMITIVE_TOPOLOGY, &TopologyType };
+		PartialSubobjects[NumPartialSubobjects++] = &Subobjects[TopologyIndex];
+	}
+
+	PartialDesc.NumSubobjects = NumPartialSubobjects;
+	PartialDesc.ppSubobjects = PartialSubobjects;
+	Subobjects[NumSubobjects++] = { D3D12_STATE_SUBOBJECT_TYPE_PARTIAL_GRAPHICS_PROGRAM, &PartialDesc };
+	check(NumSubobjects <= UE_ARRAY_COUNT(Subobjects));
+	return true;
+#else
+	UE_LOGF(LogASDTool, Error, "Partial program '%ls': ASDTool was built without D3D12_SUPPORTS_PARTIAL_PROGRAMS (needs the preview Agility SDK).",
+		*Entry.PartialProgramName);
+	return false;
+#endif
+}
+
+void FPartialProgramDesc::SetLiveGlobalRootSignature(ID3D12RootSignature* RootSignature)
+{
+	if (RootSignature == nullptr)
+	{
+		return;
+	}
+
+	LiveGlobalRootSignature.pGlobalRootSignature = RootSignature;
+	for (uint32 Index = 0; Index < NumSubobjects; ++Index)
+	{
+		if (Subobjects[Index].Type == D3D12_STATE_SUBOBJECT_TYPE_GLOBAL_SERIALIZED_ROOT_SIGNATURE)
+		{
+			Subobjects[Index].Type = D3D12_STATE_SUBOBJECT_TYPE_GLOBAL_ROOT_SIGNATURE;
+			Subobjects[Index].pDesc = &LiveGlobalRootSignature;
+			break;
+		}
+	}
+}
+
+bool FPSODebugCompiler::CompileStateObject(const FSODBEntry& Entry, const FString& Label)
+{
+	if (Device == nullptr || Entry.EntryType != ESODBEntryType::Partial)
+	{
+		return false;
+	}
+
+	FPartialProgramDesc Builder;
+	if (!Builder.Build(Entry))
+	{
+		UE_LOGF(LogASDTool, Error, "FPSODebugCompiler [%ls]: failed to build partial state-object descriptor.", *Label);
+		return false;
+	}
+
+	TRefCountPtr<ID3D12RootSignature> RootSignature;
+	if (!Entry.RootSigData.IsEmpty() || Entry.RootSigBlob)
+	{
+		const void* RootData = Entry.RootSigBlob ? Entry.RootSigBlob->GetBufferPointer() : Entry.RootSigData.GetData();
+		const SIZE_T RootSize = Entry.RootSigBlob ? Entry.RootSigBlob->GetBufferSize() : (SIZE_T)Entry.RootSigData.Num();
+		const HRESULT RootHr = Device->CreateRootSignature(0, RootData, RootSize, IID_PPV_ARGS(RootSignature.GetInitReference()));
+		if (FAILED(RootHr) || !RootSignature)
+		{
+			UE_LOGF(LogASDTool, Error, "FPSODebugCompiler [%ls]: CreateRootSignature failed: 0x%08X", *Label, RootHr);
+			FlushInfoQueue(Label);
+			return false;
+		}
+		Builder.SetLiveGlobalRootSignature(RootSignature);
+	}
+
+	D3D12_STATE_OBJECT_DESC Desc = Builder.GetDesc();
+	ID3D12Device5* Device5 = nullptr;
+	HRESULT Hr = Device->QueryInterface(IID_PPV_ARGS(&Device5));
+	if (SUCCEEDED(Hr) && Device5)
+	{
+		ID3D12StateObject* StateObject = nullptr;
+		Hr = Device5->CreateStateObject(&Desc, IID_PPV_ARGS(&StateObject));
+		if (StateObject)
+		{
+			StateObject->Release();
+		}
+		Device5->Release();
+	}
+
+	FlushInfoQueue(Label);
+	UE_LOGF(LogASDTool, Display, "FPSODebugCompiler [%ls]: CreateStateObject -> 0x%08X (%ls)",
+		*Label, Hr, SUCCEEDED(Hr) ? TEXT("OK") : TEXT("FAILED"));
+	return SUCCEEDED(Hr);
 }
 
 bool FPSODebugCompiler::Compile(const TArray<uint8>& StreamBuffer, const FString& Label)

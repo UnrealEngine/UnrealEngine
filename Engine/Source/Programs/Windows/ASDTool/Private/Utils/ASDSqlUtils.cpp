@@ -19,6 +19,11 @@
 
 #include "IncludeSQLite.h"
 
+// The SODB schema must match the D3D12 runtime the compiler loads, which is the Agility SDK this
+// tool is built against: the preview SDK (partial programs) writes schema v3 with the feature
+// tables, the release SDK writes v2.
+#define ASD_SQL_SODB_SCHEMA_V3 D3D12_SUPPORTS_PARTIAL_PROGRAMS
+
 namespace ASDTool
 {
 
@@ -695,9 +700,13 @@ bool FSqlSODBFile::BeginWrite(const FString& Path, bool bCreateSchema)
 		return false;
 	}
 
-	if (!SqlExec(DB, "PRAGMA user_version = 2") ||
-		!SqlExec(DB, "PRAGMA application_id = 222122203") || // 0xD3D50DB
-		(bCreateSchema && !CreateSchema()) || !PrepareWriteStatements())
+	// Version and application id are stamped only when creating the schema; WriteExisting inserts into
+	// a template that already carries them, so relabeling it could misdescribe its tables.
+	if ((bCreateSchema &&
+			(!SqlExec(DB, ASD_SQL_SODB_SCHEMA_V3 ? "PRAGMA user_version = 3" : "PRAGMA user_version = 2") ||
+			 !SqlExec(DB, "PRAGMA application_id = 222122203") || // 0xD3D50DB
+			 !CreateSchema())) ||
+		!PrepareWriteStatements())
 	{
 		bWriteFailed = true;
 		Close();
@@ -715,6 +724,11 @@ bool FSqlSODBFile::CreateSchema()
 	bSucceeded &= SqlExec(DB, "CREATE TABLE root_signatures (Key BLOB NOT NULL PRIMARY KEY , value BLOB NOT NULL )");
 	bSucceeded &= SqlExec(DB, "CREATE TABLE input_element_descs (Key BLOB NOT NULL PRIMARY KEY , SemanticName TEXT NOT NULL ,SemanticIndex INTEGER NOT NULL ,Format INTEGER NOT NULL ,InputSlot INTEGER NOT NULL ,AlignedByteOffset INTEGER NOT NULL ,InputSlotClass INTEGER NOT NULL ,InstanceDataStepRate INTEGER NOT NULL )");
 	bSucceeded &= SqlExec(DB, "CREATE TABLE state_objects (Key BLOB NOT NULL PRIMARY KEY , Type INTEGER  ,NodeMask INTEGER  ,Flags INTEGER  ,AddToStateObjectParent BLOB  ,FOREIGN KEY(AddToStateObjectParent) REFERENCES state_objects(Key))");
+#if ASD_SQL_SODB_SCHEMA_V3
+	bSucceeded &= SqlExec(DB, "CREATE TABLE features (Key INTEGER NOT NULL PRIMARY KEY , feature_id TEXT NOT NULL ,version INTEGER NOT NULL ,policy INTEGER NOT NULL )");
+	bSucceeded &= SqlExec(DB, "CREATE TABLE pipeline_state_features (PipelineStateKey BLOB NOT NULL ,FeatureKey INTEGER NOT NULL ,FOREIGN KEY(PipelineStateKey) REFERENCES pipeline_states(Key),FOREIGN KEY(FeatureKey) REFERENCES features(Key),UNIQUE(PipelineStateKey, FeatureKey))");
+	bSucceeded &= SqlExec(DB, "CREATE TABLE state_object_features (StateObjectKey BLOB NOT NULL ,FeatureKey INTEGER NOT NULL ,FOREIGN KEY(StateObjectKey) REFERENCES state_objects(Key),FOREIGN KEY(FeatureKey) REFERENCES features(Key),UNIQUE(StateObjectKey, FeatureKey))");
+#endif
 	bSucceeded &= SqlExec(DB, "CREATE TABLE shader_bytecode (Key BLOB NOT NULL PRIMARY KEY , Type TEXT  ,Bytecode BLOB  )");
 	bSucceeded &= SqlExec(DB, "CREATE TABLE exports (Key BLOB NOT NULL PRIMARY KEY , Name TEXT NOT NULL ,ExportToRename TEXT  ,Flags INTEGER NOT NULL )");
 	bSucceeded &= SqlExec(DB, "CREATE TABLE depth_stencil_op_descs (Key BLOB NOT NULL PRIMARY KEY , StencilFailOp INTEGER NOT NULL ,StencilDepthFailOp INTEGER NOT NULL ,StencilPassOp INTEGER NOT NULL ,StencilFunc INTEGER NOT NULL ,StencilReadMask INTEGER NOT NULL ,StencilWriteMask INTEGER NOT NULL )");
@@ -759,6 +773,11 @@ bool FSqlSODBFile::CreateSchema()
 	bSucceeded &= SqlExec(DB, "CREATE UNIQUE INDEX so_to_dxil_lib_associations_partial_index ON so_to_dxil_lib_associations(StateObjectKey,DxilLibKey) WHERE ExportKey IS NULL");
 	bSucceeded &= SqlExec(DB, "CREATE UNIQUE INDEX so_to_existing_so_associations_partial_index ON so_to_existing_so_associations(StateObjectKey,ExistingStateObjectKey) WHERE ExportKey IS NULL");
 	bSucceeded &= SqlExec(DB, "CREATE UNIQUE INDEX string_associations_partial_index ON string_associations(Value) WHERE OwningTableKey IS NULL");
+#if ASD_SQL_SODB_SCHEMA_V3
+	bSucceeded &= SqlExec(DB, "CREATE UNIQUE INDEX features_unique_index ON features(feature_id, version)");
+	bSucceeded &= SqlExec(DB, "CREATE INDEX groups_psokey_idx ON groups(PSOKey) WHERE PSOKey IS NOT NULL");
+	bSucceeded &= SqlExec(DB, "CREATE INDEX groups_sokey_idx  ON groups(SOKey)  WHERE SOKey  IS NOT NULL");
+#endif
 	return bSucceeded;
 }
 
@@ -866,6 +885,14 @@ bool FSqlSODBFile::WriteEntries(const TArray<FSODBEntry>& Entries)
 
 	for (const FSODBEntry& Entry : Entries)
 	{
+		// This writer only emits pipeline-state rows; partial programs go through the D3D12 SODB writer.
+		if (Entry.EntryType == ESODBEntryType::Partial)
+		{
+			UE_LOGF(LogASDTool, Error, "SQLite SODB writer cannot store partial program entry key=%ls",
+				*FString::FromHexBlob(Entry.Key.GetData(), Entry.Key.Num()));
+			return false;
+		}
+
 		// Insert root signature (OR IGNORE deduplicates)
 		uint8 RootSigKey[16] = {};
 		if (Entry.RootSigBlob)
@@ -900,7 +927,7 @@ bool FSqlSODBFile::WriteEntries(const TArray<FSODBEntry>& Entries)
 		const void* RootSigKeyPtr  = (Entry.RootSigBlob || Entry.RootSigData.Num() > 0) ? RootSigKey : nullptr;
 		const int   RootSigKeySize = (Entry.RootSigBlob || Entry.RootSigData.Num() > 0) ? 16 : 0;
 
-		if (Entry.bIsGraphics)
+		if (Entry.EntryType == ESODBEntryType::Graphics)
 		{
 			// Insert per-stage shader bytecode rows
 			uint8 KeyVS[16] = {}, KeyPS[16] = {}, KeyGS[16] = {}, KeyMS[16] = {}, KeyAS[16] = {};
@@ -1014,6 +1041,29 @@ bool FSqlSODBFile::ReadEntries(TArray<FSODBEntry>& OutEntries)
 	{
 		return false;
 	}
+
+	// This reader only understands pipeline states. Refuse databases holding state objects
+	// (partial programs) rather than silently dropping them; only the D3D12 reader can enumerate those.
+	{
+		sqlite3_stmt* Stmt = nullptr;
+		ON_SCOPE_EXIT
+		{
+			sqlite3_finalize(Stmt);
+		};
+		if (!SqlPrepare(DB, "SELECT COUNT(*) FROM groups WHERE SOKey IS NOT NULL", &Stmt)
+			|| sqlite3_step(Stmt) != SQLITE_ROW)
+		{
+			return false;
+		}
+		const int64 NumStateObjects = sqlite3_column_int64(Stmt, 0);
+		if (NumStateObjects > 0)
+		{
+			UE_LOGF(LogASDTool, Error, "SODB '%ls' contains %lld state object(s); only the D3D12 SODB reader supports them.",
+				*FPaths::GetCleanFilename(FilePath), (long long)NumStateObjects);
+			return false;
+		}
+	}
+
 	// -------------------------------------------------------------------------
 	// Compute PSOs -- ByteCode_CS IS NOT NULL
 	// -------------------------------------------------------------------------
@@ -1229,7 +1279,7 @@ bool FSqlSODBFile::ReadEntries(TArray<FSODBEntry>& OutEntries)
 			while ((StepResult = sqlite3_step(Stmt)) == SQLITE_ROW)
 			{
 				FSODBEntry& Entry = OutEntries.Emplace_GetRef();
-				Entry.bIsGraphics = true;
+				Entry.EntryType = ESODBEntryType::Graphics;
 
 				// Key + version
 				int32 KeySize      = sqlite3_column_bytes(Stmt, 0);
@@ -1419,7 +1469,7 @@ bool FSqlSODBFile::ReadEntries(TArray<FSODBEntry>& OutEntries)
 	int32 NumGraphics = 0;
 	for (const FSODBEntry& E : OutEntries)
 	{
-		if (E.bIsGraphics)
+		if (E.EntryType == ESODBEntryType::Graphics)
 		{
 			++NumGraphics;
 		}

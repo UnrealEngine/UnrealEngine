@@ -26,8 +26,8 @@ struct FPSDBEntry;
 //
 // CacheKey = ComposePSODecCacheKey(ComputeGlobalInputHash(...), Entry).
 // Global covers IHV/Family/ABI + plugin + AgilitySDK DLL bytes + FormatVersion.
-// Per-PSO covers Key/Version/bIsGraphics + RootSigData + StageDXBC[*] + GraphicsState +
-// InputElements (graphics only).
+// Per-PSO covers Key/Version/EntryType + RootSigData + StageDXBC[*], plus GraphicsState +
+// InputElements (graphics only) or PartialProgramType/PartialExportName/PartialProgramName (partial only).
 //
 // App name, executable filename/version, and engine name/version are deliberately NOT in the
 // key for now. They can remain valid across application and engine versions, and including them

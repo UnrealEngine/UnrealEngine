@@ -19,15 +19,17 @@ namespace ASDTool
 //   | FSODBSharedDesc[NumEntries]         |
 //   +-------------------------------------+
 //   | blob region: keys, root sigs, DXBC, |
-//   | input elements, graphics state      |
+//   | input elements, graphics state,     |
+//   | partial program names               |
 //   +-------------------------------------+
 //
 // Blob locations are byte offsets relative to SharedBase. Each worker rebuilds the per-PSO
-// pipeline state stream into a local scratch buffer on demand, so the shared region holds
-// raw materials only and never carries process-specific pointers.
+// pipeline state stream (or, for partial programs, the state-object entry) into local scratch
+// on demand, so the shared region holds raw materials only and never carries process-specific
+// pointers.
 
 inline constexpr uint32 SODB_SHARED_MAGIC   = 0x42444F53; // 'SODB' little-endian
-inline constexpr uint32 SODB_SHARED_VERSION = 5; // v5: 64-bit blob offsets
+inline constexpr uint32 SODB_SHARED_VERSION = 6; // v6: partial programs
 
 // Assumed cache line for false-sharing avoidance on the mutable counters.
 inline constexpr uint64 SODB_CACHELINE = 64;
@@ -38,7 +40,7 @@ inline constexpr uint32 SODB_MAX_FAILURE_RECORDS = 1024;
 // Layout is byte-controlled by explicit padding and verified by the static_asserts below.
 // No #pragma pack is needed. Blob sizes remain 32-bit; shared-region offsets are 64-bit.
 inline constexpr uint64 SODB_DESC_NARROW_BYTES =
-	sizeof(uint32) * (5 + static_cast<uint64>(SF_NumStandardFrequencies)) + sizeof(uint8);
+	sizeof(uint32) * (7 + static_cast<uint64>(SF_NumStandardFrequencies)) + 2 * sizeof(uint8);
 inline constexpr uint64 SODB_DESC_TAIL_PAD = (8 - SODB_DESC_NARROW_BYTES % 8) % 8;
 
 // Per-failure record written by workers, read by the dispatcher after the queue drains.
@@ -85,6 +87,8 @@ struct FSODBSharedDesc
 	uint64 StageDXBCOffset[SF_NumStandardFrequencies];
 	uint64 InputElementOffset;
 	uint64 GraphicsStateOffset;
+	uint64 PartialProgramNameOffset; // Partial programs: TCHAR name without terminator.
+	uint64 PartialExportNameOffset;  // Partial programs: TCHAR name without terminator.
 
 	// ---- 32-bit sizes and metadata ----
 	uint32 Version;
@@ -93,8 +97,11 @@ struct FSODBSharedDesc
 	uint32 StageDXBCSize[SF_NumStandardFrequencies];
 	uint32 NumInputElements;
 	uint32 GraphicsStateSize;        // sizeof(FD3D12GraphicsPSOState) when present, 0 otherwise.
+	uint32 PartialProgramNameSize;   // In bytes.
+	uint32 PartialExportNameSize;    // In bytes.
 
-	uint8 bIsGraphics;
+	uint8 EntryType;                 // ESODBEntryType
+	uint8 PartialProgramType;        // ESODBPartialProgramType; partial programs only.
 	uint8 _pad[SODB_DESC_TAIL_PAD];
 };
 
@@ -113,10 +120,10 @@ struct FSODBSharedInputElement
 static_assert(sizeof(FSODBSharedHeader) % 8 == 0, "FSODBSharedHeader must be 8-byte aligned");
 static_assert(alignof(FSODBSharedDesc) >= alignof(uint64), "FSODBSharedDesc offsets must be 8-byte aligned");
 static_assert(sizeof(FSODBSharedDesc) ==
-	sizeof(uint64) * (4 + static_cast<uint64>(SF_NumStandardFrequencies)) + SODB_DESC_NARROW_BYTES + SODB_DESC_TAIL_PAD,
+	sizeof(uint64) * (6 + static_cast<uint64>(SF_NumStandardFrequencies)) + SODB_DESC_NARROW_BYTES + SODB_DESC_TAIL_PAD,
 	"FSODBSharedDesc layout must match its 64-bit offsets and padding");
 static_assert(offsetof(FSODBSharedDesc, Version) ==
-	sizeof(uint64) * (4 + static_cast<uint64>(SF_NumStandardFrequencies)),
+	sizeof(uint64) * (6 + static_cast<uint64>(SF_NumStandardFrequencies)),
 	"FSODBSharedDesc 64-bit offsets must precede the 32-bit fields");
 static_assert(sizeof(FSODBSharedInputElement) == 24, "FSODBSharedInputElement layout must be stable");
 
@@ -153,6 +160,17 @@ public:
 
 	/** Stable identity remains available when stream reconstruction fails. */
 	TConstArrayView<uint8> GetGroupKey(int32 Index) const;
+
+	/** Entry classification for [Index]; Compute when the index is out of range. */
+	ESODBEntryType GetEntryType(int32 Index) const;
+
+	/**
+	 * Rebuild partial-program entry [Index] into OutEntry, copying its key, root signature, DXIL
+	 * library and names out of the shared region so FPartialProgramDesc can reference OutEntry.
+	 * Reuse OutEntry across calls to keep its allocations. Returns false if the entry is not a
+	 * partial program or a blob lies outside the region.
+	 */
+	bool BuildPartialEntry(int32 Index, FSODBEntry& OutEntry) const;
 
 	/**
 	 * Build a D3D12 pipeline state stream for entry [Index] into OutScratch (graphics:

@@ -397,6 +397,8 @@ FArrayItemSource::FArrayItemSource(const TArray<FSODBEntry>& InEntries, TConstAr
 {
 }
 
+FArrayItemSource::~FArrayItemSource() = default;
+
 bool FArrayItemSource::Next(FCompileItem& Out)
 {
 	if (Cursor >= Indices.Num())
@@ -409,12 +411,29 @@ bool FArrayItemSource::Next(FCompileItem& Out)
 
 	++Cursor;
 
+	Out = {};
 	Out.SourceIndex = EntryIndex;
+	Out.SourceEntry = &Entry;
 	Out.Version     = Entry.Version;
-	Out.GroupKey    = {};
 	Out.GroupKey.pKey    = Entry.Key.GetData();
 	Out.GroupKey.KeySize = Entry.Key.Num();
-	Out.StreamDesc       = Entry.GetDesc();
+
+	if (Entry.EntryType == ESODBEntryType::Partial)
+	{
+		// A descriptor that cannot be built stays empty, so the loop reports this key as malformed
+		// input and moves on instead of ending the whole batch.
+		Out.Type = ECompileItemType::StateObject;
+		PartialBuilder = MakeUnique<FPartialProgramDesc>();
+		if (PartialBuilder->Build(Entry))
+		{
+			Out.StateObjectDesc = PartialBuilder->GetDesc();
+		}
+	}
+	else
+	{
+		Out.Type       = ECompileItemType::PipelineState;
+		Out.StreamDesc = Entry.GetDesc();
+	}
 
 	return true;
 }
@@ -486,6 +505,15 @@ FCompileLoopStats RunCompileLoop(
 	// Ensure the directory the compiler session writes its PSDB into exists.
 	IFileManager::Get().MakeDirectory(*FPaths::GetPath(OutputPSDBPath), /*Tree=*/true);
 
+	// Optional D3D12 debug layer pass per PSO (repro/debugging workflows). Initialized before the
+	// compiler session so its process-global experimental opt-in precedes any IHV plugin device.
+	FPSODebugCompiler DebugCompiler;
+	if (bDebug && !DebugCompiler.Init())
+	{
+		UE_LOGF(LogASDTool, Warning, "  [CompileKernel] Debug layer init failed; continuing without it.");
+	}
+	const bool bDebugReady = bDebug && DebugCompiler.IsReady();
+
 	// Set up the in-process compiler session. On failure OutError is populated and the
 	// caller decides how to surface it (in-process log vs cross-process .err sentinel).
 	FCompilerContext Ctx;
@@ -494,13 +522,13 @@ FCompileLoopStats RunCompileLoop(
 		return Stats;
 	}
 
-	// Optional D3D12 debug layer pass per PSO (repro/debugging workflows).
-	FPSODebugCompiler DebugCompiler;
-	if (bDebug && !DebugCompiler.Init())
+	// Compiler-returned E_INVALIDARG is treated as an unsupported target feature, not a failure.
+	auto ClassifyCompileResult = [](HRESULT Hr)
 	{
-		UE_LOGF(LogASDTool, Warning, "  [CompileKernel] Debug layer init failed; continuing without it.");
-	}
-	const bool bDebugReady = bDebug && DebugCompiler.IsReady();
+		return SUCCEEDED(Hr)
+			? ECompileOutcome::Succeeded
+			: Hr == E_INVALIDARG ? ECompileOutcome::SkippedUnsupported : ECompileOutcome::CompilerFailure;
+	};
 
 	FCompileItem Item;
 	while (Source.Next(Item))
@@ -508,7 +536,28 @@ FCompileLoopStats RunCompileLoop(
 		HRESULT CompileHr = E_FAIL;
 		ECompileOutcome Outcome = ECompileOutcome::CompilerFailure;
 
-		if (Item.StreamDesc.SizeInBytes == 0 || Item.StreamDesc.pPipelineStateSubobjectStream == nullptr)
+		if (Item.Type == ECompileItemType::StateObject)
+		{
+			if (Item.StateObjectDesc.NumSubobjects == 0 || Item.StateObjectDesc.pSubobjects == nullptr)
+			{
+				// The source could not rebuild the partial-program descriptor: an ASD input failure.
+				CompileHr = E_INVALIDARG;
+				Outcome = ECompileOutcome::MalformedInput;
+			}
+			else
+			{
+				ID3D12CompilerStateObject* CompilerStateObject = nullptr;
+				CompileHr = Ctx.Compiler->CompileStateObject(
+					&Item.GroupKey, Item.Version, &Item.StateObjectDesc,
+					IID_PPV_ARGS(&CompilerStateObject));
+				if (CompilerStateObject)
+				{
+					CompilerStateObject->Release();
+				}
+				Outcome = ClassifyCompileResult(CompileHr);
+			}
+		}
+		else if (Item.StreamDesc.SizeInBytes == 0 || Item.StreamDesc.pPipelineStateSubobjectStream == nullptr)
 		{
 			// Empty/malformed stream (SharedView BuildStreamForCompile returned false).
 			// Keep this distinct from compiler-returned E_INVALIDARG: this is an ASD input failure.
@@ -519,9 +568,7 @@ FCompileLoopStats RunCompileLoop(
 		{
 			CompileHr = Ctx.Compiler->CompilePipelineState(
 				&Item.GroupKey, Item.Version, &Item.StreamDesc);
-			Outcome = SUCCEEDED(CompileHr)
-				? ECompileOutcome::Succeeded
-				: CompileHr == E_INVALIDARG ? ECompileOutcome::SkippedUnsupported : ECompileOutcome::CompilerFailure;
+			Outcome = ClassifyCompileResult(CompileHr);
 		}
 
 		OnResult(Item.SourceIndex, CompileHr, Outcome);
@@ -545,13 +592,20 @@ FCompileLoopStats RunCompileLoop(
 
 		if (bDebugReady)
 		{
-			// Reconstruct a TArray<uint8> from the stream pointer+size for the debug layer
-			// API. The copy happens only in debug mode, which is slow already.
-			const uint8* Bytes = static_cast<const uint8*>(Item.StreamDesc.pPipelineStateSubobjectStream);
-			const int32  Len   = static_cast<int32>(Item.StreamDesc.SizeInBytes);
-			TArray<uint8> StreamBuf(Bytes, Len);
-			DebugCompiler.Compile(StreamBuf,
-				FString::Printf(TEXT("PSO_%d"), Item.SourceIndex));
+			const FString Label = FString::Printf(TEXT("PSO_%d"), Item.SourceIndex);
+			if (Item.Type == ECompileItemType::StateObject && Item.SourceEntry != nullptr)
+			{
+				DebugCompiler.CompileStateObject(*Item.SourceEntry, Label);
+			}
+			else if (Item.Type == ECompileItemType::PipelineState)
+			{
+				// Reconstruct a TArray<uint8> from the stream pointer+size for the debug layer
+				// API. The copy happens only in debug mode, which is slow already.
+				const uint8* Bytes = static_cast<const uint8*>(Item.StreamDesc.pPipelineStateSubobjectStream);
+				const int32  Len   = static_cast<int32>(Item.StreamDesc.SizeInBytes);
+				TArray<uint8> StreamBuf(Bytes, Len);
+				DebugCompiler.Compile(StreamBuf, Label);
+			}
 		}
 	}
 
