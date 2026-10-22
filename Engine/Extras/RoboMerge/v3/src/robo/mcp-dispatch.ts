@@ -11,7 +11,7 @@ export interface MCPContext {
 	user: string
 	displayName: string
 	tags: Set<string>
-	knownKeys: string[]
+	knownKeys?: string[]
 	sendMessage: (msg: string, args?: any[]) => PromiseLike<OperationReturnType | null | undefined> | OperationReturnType | null | undefined
 }
 

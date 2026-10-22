@@ -190,9 +190,10 @@ export class Session {
 		return tags
 	}
 
-	// The configured bot-group -> tag keys, for self-service auth diagnosis.
-	static getBotGroupKeys(): string[] {
-		return [...Session.BOT_GROUPS.keys()]
+	// The configured bot-group -> tag keys, for auth diagnosis. Admin-only: the keys
+	// name every access group, so anyone else gets undefined.
+	static getBotGroupKeys(tags: Set<string>): string[] | undefined {
+		return tags.has('admin') ? [...Session.BOT_GROUPS.keys()] : undefined
 	}
 
 	// Process-local cache of user -> RoboMerge tags, keyed by lower-cased username. In the bot
