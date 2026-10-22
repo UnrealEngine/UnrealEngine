@@ -7,6 +7,7 @@
 #include "BuildSettings.h"
 #include "Algo/Sort.h"
 #include "Async/Async.h"
+#include "Containers/StringView.h"
 #include "CoreGlobals.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformTime.h"
@@ -678,7 +679,16 @@ static BOOL CALLBACK ShowBrokerWindow(HWND Window, LPARAM BrokerPid)
 {
 	DWORD WindowPid = 0;
 	GetWindowThreadProcessId(Window, &WindowPid);
-	if (WindowPid == static_cast<DWORD>(BrokerPid) && GetWindow(Window, GW_OWNER) == nullptr)
+	if (WindowPid != static_cast<DWORD>(BrokerPid) || GetWindow(Window, GW_OWNER) != nullptr)
+	{
+		return true;
+	}
+
+	// The Broker also owns hidden Qt helper windows (tray icon messages, screen changes) that would show up blank.
+	// Qt registers top-level widget windows under a "Qt<version>QWindowIcon" class.
+	TCHAR ClassName[256];
+	const int32 ClassNameLength = GetClassNameW(Window, ClassName, UE_ARRAY_COUNT(ClassName));
+	if (FStringView(ClassName, ClassNameLength).EndsWith(TEXTVIEW("QWindowIcon")))
 	{
 		ShowWindow(Window, IsIconic(Window) ? SW_RESTORE : SW_SHOW);
 		SetForegroundWindow(Window);
