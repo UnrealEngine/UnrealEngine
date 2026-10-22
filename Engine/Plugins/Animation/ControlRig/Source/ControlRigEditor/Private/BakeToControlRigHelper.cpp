@@ -237,21 +237,19 @@ FBakeToControlRigResult InitControlRigFromAnimSequence(
 	return Result;
 }
 
-FBakeToControlRigResult HandleBakeToControlRig(
+FBakeToControlRigResult BakeToControlRig(
 	const FControlRigAssetStrongReference& AssetReference,
 	const TSharedPtr<ISequencer>& Sequencer,
-	FGuid ObjectBinding,
 	UObject* BoundActor,
 	USkeletalMeshComponent* SkelMeshComp,
 	USkeleton* Skeleton,
 	const FPopulateAnimSequenceDelegate& PopulateDelegate,
-	TFunction<UMovieSceneControlRigParameterTrack*(UMovieScene*)> TrackFactory)
+	TFunction<UMovieSceneControlRigParameterTrack*(UMovieScene*)> TrackFactory,
+	UAnimSeqExportOption* ExportOptions)
 {
 	FBakeToControlRigResult Result;
 
-	FSlateApplication::Get().DismissAllMenus();
-
-	if (!AssetReference.IsValid() || !Sequencer || !SkelMeshComp || !Skeleton)
+	if (!AssetReference.IsValid() || !Sequencer || !SkelMeshComp || !Skeleton || !ExportOptions)
 	{
 		return Result;
 	}
@@ -263,11 +261,70 @@ FBakeToControlRigResult HandleBakeToControlRig(
 		return Result;
 	}
 
-	// Create temp anim sequence and export options
 	UAnimSequence* TempAnimSequence = NewObject<UAnimSequence>(GetTransientPackage(), NAME_None);
 	TempAnimSequence->SetSkeleton(Skeleton);
+	ON_SCOPE_EXIT
+	{
+		TempAnimSequence->MarkAsGarbage();
+	};
+
+	// Let registered plugins bracket the recorder playback (e.g. force mixer root motion onto the root bone).
+	TArray<IMovieSceneAnimSequenceBakeScope*> BakeScopes =
+		IModularFeatures::Get().GetModularFeatureImplementations<IMovieSceneAnimSequenceBakeScope>(
+			IMovieSceneAnimSequenceBakeScope::GetModularFeatureName());
+	for (IMovieSceneAnimSequenceBakeScope* Scope : BakeScopes) { if (Scope) { Scope->BeginBakeScope(); } }
+	ON_SCOPE_EXIT { for (IMovieSceneAnimSequenceBakeScope* Scope : BakeScopes) { if (Scope) { Scope->EndBakeScope(); } } };
+
+	if (!PopulateDelegate.IsBound() || !PopulateDelegate.Execute(TempAnimSequence, ExportOptions, SkelMeshComp))
+	{
+		return Result;
+	}
+
+	// Create the track via caller-provided factory
+	OwnerMovieScene->Modify();
+
+	UMovieSceneControlRigParameterTrack* Track = TrackFactory ? TrackFactory(OwnerMovieScene) : nullptr;
+	if (!Track)
+	{
+		return Result;
+	}
+
+	// Initialize the rig and load the animation
+	const UBakeToControlRigSettings* BakeSettings = GetDefault<UBakeToControlRigSettings>();
+	Result = InitControlRigFromAnimSequence(
+		Sequencer, OwnerMovieScene, Track, AssetReference,
+		BoundActor, SkelMeshComp, TempAnimSequence,
+		BakeSettings->ReduceType, BakeSettings->SmartReduce, BakeSettings->BakeInterval);
+
+	if (!Result.bSuccess)
+	{
+		OwnerMovieScene->RemoveTrack(*Track);
+	}
+	return Result;
+}
+
+FBakeToControlRigResult HandleBakeToControlRig(
+	const FControlRigAssetStrongReference& AssetReference,
+	const TSharedPtr<ISequencer>& Sequencer,
+	FGuid ObjectBinding,
+	UObject* BoundActor,
+	USkeletalMeshComponent* SkelMeshComp,
+	USkeleton* Skeleton,
+	const FPopulateAnimSequenceDelegate& PopulateDelegate,
+	TFunction<UMovieSceneControlRigParameterTrack*(UMovieScene*)> TrackFactory)
+{
+	FSlateApplication::Get().DismissAllMenus();
+
+	if (!AssetReference.IsValid() || !Sequencer || !SkelMeshComp || !Skeleton)
+	{
+		return FBakeToControlRigResult();
+	}
 
 	UAnimSeqExportOption* AnimSeqExportOption = NewObject<UAnimSeqExportOption>(GetTransientPackage(), NAME_None);
+	ON_SCOPE_EXIT
+	{
+		AnimSeqExportOption->MarkAsGarbage();
+	};
 	UBakeToControlRigSettings* BakeSettings = GetMutableDefault<UBakeToControlRigSettings>();
 	AnimSeqExportOption->bTransactRecording = false;
 	AnimSeqExportOption->CustomDisplayRate = Sequencer->GetFocusedDisplayRate();
@@ -297,50 +354,10 @@ FBakeToControlRigResult HandleBakeToControlRig(
 
 	if (!OptionWindow->ShouldExport())
 	{
-		TempAnimSequence->MarkAsGarbage();
-		AnimSeqExportOption->MarkAsGarbage();
-		return Result;
+		return FBakeToControlRigResult();
 	}
 
-	// Let registered plugins bracket the recorder playback (e.g. force mixer root motion onto the root bone).
-	TArray<IMovieSceneAnimSequenceBakeScope*> BakeScopes =
-		IModularFeatures::Get().GetModularFeatureImplementations<IMovieSceneAnimSequenceBakeScope>(
-			IMovieSceneAnimSequenceBakeScope::GetModularFeatureName());
-	for (IMovieSceneAnimSequenceBakeScope* Scope : BakeScopes) { if (Scope) { Scope->BeginBakeScope(); } }
-	ON_SCOPE_EXIT { for (IMovieSceneAnimSequenceBakeScope* Scope : BakeScopes) { if (Scope) { Scope->EndBakeScope(); } } };
-
-	if (!PopulateDelegate.IsBound() || !PopulateDelegate.Execute(TempAnimSequence, AnimSeqExportOption, SkelMeshComp))
-	{
-		TempAnimSequence->MarkAsGarbage();
-		AnimSeqExportOption->MarkAsGarbage();
-		return Result;
-	}
-
-	// Create the track via caller-provided factory
-	OwnerMovieScene->Modify();
-
-	UMovieSceneControlRigParameterTrack* Track = TrackFactory ? TrackFactory(OwnerMovieScene) : nullptr;
-	if (!Track)
-	{
-		TempAnimSequence->MarkAsGarbage();
-		AnimSeqExportOption->MarkAsGarbage();
-		return Result;
-	}
-
-	// Initialize the rig and load the animation
-	Result = InitControlRigFromAnimSequence(
-		Sequencer, OwnerMovieScene, Track, AssetReference,
-		BoundActor, SkelMeshComp, TempAnimSequence,
-		BakeSettings->ReduceType, BakeSettings->SmartReduce, BakeSettings->BakeInterval);
-
-	if (!Result.bSuccess)
-	{
-		OwnerMovieScene->RemoveTrack(*Track);
-	}
-
-	TempAnimSequence->MarkAsGarbage();
-	AnimSeqExportOption->MarkAsGarbage();
-	return Result;
+	return BakeToControlRig(AssetReference, Sequencer, BoundActor, SkelMeshComp, Skeleton, PopulateDelegate, TrackFactory, AnimSeqExportOption);
 }
 
 void BuildBakeToControlRigMenu(

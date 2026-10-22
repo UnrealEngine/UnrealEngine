@@ -100,4 +100,21 @@ public:
 	virtual void BuildBakeToControlRigMenuSection(
 		FMenuBuilder& MenuBuilder,
 		const FAnimMixerBakeMenuParams& Params) = 0;
+
+	/**
+	 * Run the bake a rig picked in that menu runs, for ControlRigAsset and without any UI: the provider's default
+	 * bake options are used, and Params.EntryLabelVerb is ignored. Returns the track ChildTrackFactory created, or
+	 * null when the bake fails or the provider cannot bake without UI; OutError then says why.
+	 */
+	virtual UMovieSceneTrack* BakeToControlRig(
+		const FAnimMixerBakeMenuParams& Params,
+		UObject* ControlRigAsset,
+		FText* OutError)
+	{
+		if (OutError)
+		{
+			*OutError = NSLOCTEXT("MovieSceneAnimMixerBakeProvider", "BakeWithoutUIUnsupported", "This bake provider cannot bake without UI.");
+		}
+		return nullptr;
+	}
 };
