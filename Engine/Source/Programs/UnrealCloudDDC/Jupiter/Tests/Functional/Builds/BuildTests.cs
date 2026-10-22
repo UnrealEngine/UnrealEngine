@@ -21,16 +21,20 @@ using EpicGames.Serialization;
 using Jupiter.Common;
 using Jupiter.Controllers;
 using Jupiter.Implementation;
+using Jupiter.Implementation.Blob;
 using Jupiter.Tests.Functional;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Moq;
 using Serilog;
 using Serilog.Core;
+using ContentHash = Jupiter.Implementation.ContentHash;
 
 namespace Jupiter.FunctionalTests.Builds
 {
@@ -367,6 +371,130 @@ namespace Jupiter.FunctionalTests.Builds
 		public async Task MyTeardownAsync()
 		{
 			await Teardown(_server!.Services);
+		}
+
+		[TestMethod]
+		[DataRow(false, false)]
+		[DataRow(false, true)]
+		[DataRow(true, false)]
+		[DataRow(true, true)]
+		public async Task CopyBuildSelectsCompleteRepresentationAsync(bool newNamespace, bool staleCache)
+		{
+			IBuildStore builds = _server!.Services.GetRequiredService<IBuildStore>();
+			IRefService refs = _server.Services.GetRequiredService<IRefService>();
+			IBlobService blobs = _server.Services.GetRequiredService<IBlobService>();
+			IBlobIndex blobIndex = _server.Services.GetRequiredService<IBlobIndex>();
+			IContentIdStore contentIds = _server.Services.GetRequiredService<IContentIdStore>();
+			CbObjectId sourceId = CbObjectId.NewObjectId();
+			ContentId contentId = ContentId.FromBlobIdentifier(BlobId.FromBlob(Encoding.UTF8.GetBytes($"content-{sourceId}")));
+			BlobId missing = BlobId.FromBlob(Encoding.UTF8.GetBytes($"missing-{sourceId}"));
+			List<BlobId> available = new List<BlobId>();
+			for (int i = 0; i < 4; i++)
+			{
+				byte[] data = Encoding.UTF8.GetBytes($"chunk-{sourceId}-{i}");
+				BlobId blob = BlobId.FromBlob(data);
+				await blobs.PutObjectAsync(TestNamespace, data, blob);
+				available.Add(blob);
+			}
+			BlobId[] selected = { available[1], available[2] };
+			await contentIds.PutAsync(TestNamespace, contentId, new[] { available[0], missing }, 10, 100);
+			await contentIds.PutAsync(TestNamespace, contentId, new[] { available[3] }, 30, 100);
+			await contentIds.PutAsync(TestNamespace, contentId, new[] { missing }, 40, 100);
+			await contentIds.PutAsync(TestNamespace, contentId, selected, 20, 100);
+
+			await builds.PutBuildAsync(TestNamespace, BucketId, sourceId, GetSampleBuildObject(), 3600);
+			const string Appendix = "representations";
+			CbObject payload = CbObject.Build(writer => writer.WriteBinaryAttachment("content", contentId.AsIoHash()));
+			BlobId payloadHash = BlobId.FromBlob(payload.GetView().ToArray());
+			RefWriteResult write = await refs.PutAsync(TestNamespace, BucketId, RefId.FromName($"{sourceId}/appendix/{Appendix}"), payloadHash, payload);
+			Assert.AreEqual(0, write.Needs.Length);
+			await builds.PutBuildAppendixAsync(TestNamespace, BucketId, sourceId, Appendix, 3600);
+			await builds.FinalizeBuildAsync(TestNamespace, BucketId, sourceId, 3600);
+			if (staleCache)
+			{
+				// Simulate an earlier copy replacing the cache with an absent alternate representation.
+				await contentIds.PutAsync(TestNamespace, contentId, new[] { missing }, 40, 100);
+				CollectionAssert.AreEqual(new[] { missing }, await contentIds.ResolveAsync(TestNamespace, contentId));
+			}
+
+			// The physical blob remains in storage, but its index entry needs repairing.
+			await blobIndex.RemoveBlobFromAllRegionsAsync(TestNamespace, selected[0]);
+			Assert.IsFalse(await blobIndex.BlobExistsInRegionAsync(TestNamespace, selected[0]));
+
+			NamespaceId targetNamespace = newNamespace ? TestNamespaceCopy : TestNamespace;
+			BucketId targetBucket = new BucketId($"project.type.copy-{sourceId}.platform");
+			using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{sourceId}/copyBuild", UriKind.Relative));
+			request.Content = JsonContent.Create(new CopyBuildRequest { NewBucket = targetBucket, NewNamespace = targetNamespace });
+			request.Content.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Json);
+			request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(MediaTypeNames.Application.Json));
+			using HttpResponseMessage response = await _httpClient!.SendAsync(request);
+			await response.EnsureSuccessStatusCodeWithMessageAsync();
+			CopyBuildResponse? copy = await response.Content.ReadFromJsonAsync<CopyBuildResponse>();
+			Assert.IsNotNull(copy);
+			CollectionAssert.AreEqual(selected, await contentIds.ResolveAsync(targetNamespace, contentId));
+			foreach (BlobId blob in selected)
+			{
+				Assert.IsTrue(await blobs.ExistsAsync(targetNamespace, blob));
+				Assert.IsTrue(await blobIndex.BlobExistsInRegionAsync(targetNamespace, blob));
+			}
+			List<BuildMetadata> destinations = await builds.ListBuildsAsync(targetNamespace, targetBucket).ToListAsync();
+			Assert.AreEqual(1, destinations.Count);
+			Assert.IsTrue(destinations[0].IsFinalized);
+			using HttpResponseMessage appendix = await _httpClient.GetAsync(new Uri($"api/v2/builds/{targetNamespace}/{targetBucket}/{copy.BuildId}/appendix/{Appendix}", UriKind.Relative));
+			await appendix.EnsureSuccessStatusCodeWithMessageAsync();
+			CollectionAssert.AreEqual(payload.GetView().ToArray(), await appendix.Content.ReadAsByteArrayAsync());
+
+			if (newNamespace && contentIds is MemoryCachedContentIdStore cache && cache.GetUnderlyingContentIdStore() is MemoryContentIdStore)
+			{
+				List<ContentIdMapping> copiedMappings = await contentIds.GetContentIdMappingsAsync(targetNamespace, contentId).ToListAsync();
+				Assert.AreEqual(1, copiedMappings.Count);
+				Assert.AreEqual(20, copiedMappings[0].Weight);
+				CollectionAssert.AreEqual(selected, copiedMappings[0].ReferencedBlobs);
+				Assert.IsFalse(await blobs.ExistsAsync(targetNamespace, available[3]), "The unused complete alternative should not be copied.");
+			}
+		}
+
+		[TestMethod]
+		[DataRow(0)]
+		[DataRow(3)]
+		public async Task CopyBuildChecksFinalRepairAndStopsAfterSuccessAsync(int repairs)
+		{
+			IBuildStore builds = _server!.Services.GetRequiredService<IBuildStore>();
+			IRefService refs = _server.Services.GetRequiredService<IRefService>();
+			IBlobService blobs = _server.Services.GetRequiredService<IBlobService>();
+			CbObjectId sourceId = CbObjectId.NewObjectId();
+			byte[] data = Encoding.UTF8.GetBytes($"copy-retries-{sourceId}");
+			BlobId blob = BlobId.FromBlob(data);
+			await blobs.PutObjectAsync(TestNamespace, data, blob);
+			await builds.PutBuildAsync(TestNamespace, BucketId, sourceId, GetSampleBuildObject(), 3600);
+			const string Appendix = "retries";
+			RefId sourceRef = RefId.FromName($"{sourceId}/appendix/{Appendix}");
+			CbObject payload = CbObject.Build(writer => writer.WriteBinaryAttachment("content", blob.AsIoHash()));
+			BlobId payloadHash = BlobId.FromBlob(payload.GetView().ToArray());
+			await refs.PutAsync(TestNamespace, BucketId, sourceRef, payloadHash, payload);
+			await builds.PutBuildAppendixAsync(TestNamespace, BucketId, sourceId, Appendix, 3600);
+			await builds.FinalizeBuildAsync(TestNamespace, BucketId, sourceId, 3600);
+			BucketId targetBucket = new BucketId($"project.type.copy-{sourceId}.platform");
+			Mock<IRefService> delayedRefs = new Mock<IRefService>(MockBehavior.Strict);
+			delayedRefs.Setup(r => r.TryGetAsync(TestNamespace, BucketId, sourceRef, null, false, true, CancellationToken.None))
+				.Returns(() => refs.TryGetAsync(TestNamespace, BucketId, sourceRef));
+			int writes = 0;
+			delayedRefs.Setup(r => r.PutAsync(TestNamespace, targetBucket, It.IsAny<RefId>(), payloadHash, It.IsAny<CbObject>(), null, false, CancellationToken.None))
+				.Returns<NamespaceId, BucketId, RefId, BlobId, CbObject, Action<BlobId>?, bool, CancellationToken>((ns, bucket, key, hash, value, callback, overwrite, cancellationToken) =>
+				{
+					writes++;
+					return writes <= repairs ? Task.FromResult(new RefWriteResult(new ContentHash[] { blob })) : refs.PutAsync(ns, bucket, key, hash, value, callback, overwrite, cancellationToken);
+				});
+			BuildsController controller = ActivatorUtilities.CreateInstance<BuildsController>(_server.Services, delayedRefs.Object, Mock.Of<IRequestHelper>());
+			controller.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { RequestServices = _server.Services } };
+
+			IActionResult result = await controller.CopyBuildAsync(TestNamespace, BucketId, sourceId, new CopyBuildRequest { NewBucket = targetBucket });
+
+			Assert.IsInstanceOfType<OkObjectResult>(result);
+			Assert.AreEqual(repairs + 1, writes);
+			List<BuildMetadata> destinations = await builds.ListBuildsAsync(TestNamespace, targetBucket).ToListAsync();
+			Assert.AreEqual(1, destinations.Count);
+			Assert.IsTrue(destinations[0].IsFinalized);
 		}
 
 		[TestMethod]

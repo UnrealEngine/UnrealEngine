@@ -840,12 +840,24 @@ namespace Jupiter.Controllers
 					CbObject payloadObject = new CbObject(await contents.Stream.ReadAllBytesAsync());
 					BlobId payloadHash = refRecord.BlobIdentifier;
 
-					ConcurrentDictionary<ContentHash, List<BlobId>> contentIdToBlobs = new ConcurrentDictionary<ContentHash, List<BlobId>>();
+					Dictionary<ContentHash, Attachment> attachments = new Dictionary<ContentHash, Attachment>();
+					IContentIdStore contentIdStore = HttpContext.RequestServices.GetRequiredService<IContentIdStore>();
+					CancellationToken cancellationToken = HttpContext.RequestAborted;
+
+					async Task CopyAttachmentAsync(Attachment attachment)
+					{
+						if (attachment is ContentIdAttachment contentIdAttachment)
+						{
+							await CopyContentIdAsync(contentIdStore, ns, targetNamespace, contentIdAttachment.Identifier, bucket, cancellationToken);
+						}
+						else
+						{
+							await _blobStore.CopyBlobAsync(ns, targetNamespace, BlobId.FromIoHash(attachment.AsIoHash()), bucket, cancellationToken);
+						}
+					}
 
 					{
 						// check all attachments for content ids and blocks and copy them
-						IContentIdStore contentIdStore = HttpContext.RequestServices.GetService<IContentIdStore>()!;
-
 						using TelemetrySpan scope = _tracer.StartActiveSpan("copy.attachments").SetAttribute("operation.name", "copy.attachments");
 
 						List<BlobId>? missingTraversalBlobs = null;
@@ -859,22 +871,11 @@ namespace Jupiter.Controllers
 							Attachment attachment = item.Attachment;
 							BlobId blobId = BlobId.FromIoHash(attachment.AsIoHash());
 
-							// by default the raw hash is also the expected blob
-							List<BlobId> referencedBlobs = new() { blobId };
-							if (attachment is ContentIdAttachment contentIdAttachment)
+							if (attachment is ContentIdAttachment)
 							{
-								// we are remapping the blobs so the raw hash is not valid
-								referencedBlobs.Clear();
-
-								IAsyncEnumerable<ContentIdMapping> mappings = contentIdStore.GetContentIdMappingsAsync(ns, contentIdAttachment.Identifier, CancellationToken.None);
-								await foreach (ContentIdMapping mapping in mappings)
-								{
-									// copy the content id
-									// TODO: The raw size is not the weight
-									await contentIdStore.PutAsync(targetNamespace, contentIdAttachment.Identifier, mapping.ReferencedBlobs, (ulong)mapping.Weight, (ulong)mapping.Weight);
-
-									referencedBlobs.AddRange(mapping.ReferencedBlobs);
-								}
+								// Copy a complete representation before publishing its mapping, including when
+								// the namespaces match and the cached source resolution is stale.
+								await CopyAttachmentAsync(attachment);
 							}
 
 							BlobId? blockMetadata = await _blockStore.GetBlockMetadataAsync(ns, blobId);
@@ -884,7 +885,7 @@ namespace Jupiter.Controllers
 								await _blockStore.PutBlockMetadataAsync(targetNamespace, blobId, blockMetadata);
 							}
 
-							contentIdToBlobs[blobId] = referencedBlobs;
+							attachments[blobId] = attachment;
 						}
 						if (missingTraversalBlobs != null)
 						{
@@ -894,7 +895,7 @@ namespace Jupiter.Controllers
 
 					List<ContentHash> missingHashes = new List<ContentHash>();
 					const int RetryAttempts = 3;
-					for (int i = 0; i < RetryAttempts; i++)
+					for (int i = 0; i <= RetryAttempts; i++)
 					{
 						if (buildPart != null)
 						{
@@ -907,43 +908,27 @@ namespace Jupiter.Controllers
 							missingHashes = new List<ContentHash>(writeResult.Needs);
 						}
 						
-						if (missingHashes.Count != 0)
+						if (missingHashes.Count == 0)
 						{
-							using TelemetrySpan scope = _tracer.StartActiveSpan("copy.blobs").SetAttribute("operation.name", "copy.blobs");
+							return null;
+						}
+						if (i == RetryAttempts)
+						{
+							break;
+						}
 
-							// copy missing blobs and try to finalize again
-							foreach (ContentHash missingHash in missingHashes)
+						using TelemetrySpan scope = _tracer.StartActiveSpan("copy.blobs").SetAttribute("operation.name", "copy.blobs");
+						foreach (ContentHash missingHash in missingHashes)
+						{
+							if (!attachments.TryGetValue(missingHash, out Attachment? attachment))
 							{
-								bool blobCopied = false;
-								if (contentIdToBlobs.TryGetValue(missingHash, out List<BlobId>? blobs))
-								{
-									foreach (BlobId blobId in blobs)
-									{
-										try
-										{
-											await _blobStore.CopyBlobAsync(ns, targetNamespace, blobId, bucket);
-											blobCopied = true;
-										}
-										catch (BlobNotFoundException)
-										{
-											// blob is missing, lets try one of the other blobs that match the cid
-										}
-									}
-
-									if (!blobCopied)
-									{
-										throw new Exception($"Unable to copy content id {missingHash} as all representations of it are missing");
-									}
-								}
+								throw new InvalidOperationException($"Unable to copy missing hash {missingHash}: no source attachment was found.");
 							}
+							await CopyAttachmentAsync(attachment);
 						}
 					}
 
-					if (missingHashes.Count != 0)
-					{
-						throw new Exception($"Hashes missing when copying build after {RetryAttempts} attempts.");
-					}
-					return null;
+					throw new InvalidOperationException($"Hashes missing when copying build after {RetryAttempts} attempts: {string.Join(',', missingHashes)}.");
 				}
 
 				await foreach (string name in _buildStore.GetBuildAppendixesAsync(ns, bucket, buildId))
@@ -983,6 +968,44 @@ namespace Jupiter.Controllers
 			{
 				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
 			}
+		}
+
+		/// <summary>
+		/// Copy one complete representation in preference order and publish its mapping only after all blobs have been copied.
+		/// </summary>
+		private async Task CopyContentIdAsync(IContentIdStore contentIdStore, NamespaceId ns, NamespaceId targetNamespace, ContentId contentId, BucketId? bucketHint, CancellationToken cancellationToken)
+		{
+			List<ContentIdMapping> mappings = await contentIdStore.GetContentIdMappingsAsync(ns, contentId, cancellationToken).ToListAsync(cancellationToken);
+			foreach (ContentIdMapping mapping in mappings.OrderBy(mapping => mapping.Weight))
+			{
+				cancellationToken.ThrowIfCancellationRequested();
+				if (mapping.ReferencedBlobs.Length == 0)
+				{
+					continue;
+				}
+
+				try
+				{
+					foreach (BlobId blob in mapping.ReferencedBlobs)
+					{
+						cancellationToken.ThrowIfCancellationRequested();
+						await _blobStore.CopyBlobAsync(ns, targetNamespace, blob, bucketHint, cancellationToken);
+					}
+				}
+				catch (BlobNotFoundException)
+				{
+					// A representation is usable only if every chunk exists. Try the next complete alternative.
+					continue;
+				}
+
+				// Publish only the verified representation. An idempotent same-namespace write also
+				// replaces a cached resolution that may point at an unavailable alternative.
+				// TODO: ContentIdMapping does not expose the raw size.
+				await contentIdStore.PutAsync(targetNamespace, contentId, mapping.ReferencedBlobs, (ulong)mapping.Weight, (ulong)mapping.Weight, cancellationToken);
+				return;
+			}
+
+			throw new ContentIdResolveException(contentId);
 		}
 		#endregion
 
