@@ -58,7 +58,7 @@ enum class EFlags : uint8
 	EpicInternalScope = 1 << 3,
 	// Set on data paths declared with @editable{EditorIgnoreAccessSpecifiers := true}. Registry access queries, the compiler
 	// and the VM always use the declared access; editor access providers and data validation read this flag and decide
-	// whether to waive the field's own specifier (never epic_internal). Kept in cooked payloads, which cooked editors load.
+	// whether to waive the field's own specifier, epic_internal included. Kept in cooked payloads, which cooked editors load.
 	EditorIgnoreAccessSpecifiers = 1 << 4,
 
 	Count = 6

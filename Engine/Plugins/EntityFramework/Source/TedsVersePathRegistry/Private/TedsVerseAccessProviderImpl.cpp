@@ -409,9 +409,9 @@ bool UTedsVersePathRegistryFactory::FAccessProviderImpl::CheckVprRowAccess(
 	{
 	case EAccessVerb::Read:
 		Level = GetReadAccessLevel(Storage, VersePathChildOfRelation, TargetRow);
-		// EditorIgnoreAccessSpecifiers waives the field's own scope specifier, never the epic_internal capability boundary.
-		// The enclosing definitions were checked above.
-		if (Level != EVerseAccessLevel::EpicInternal && Storage.HasColumns<FVersePathEditorIgnoreAccessSpecifiersTag>(TargetRow))
+		// EditorIgnoreAccessSpecifiers waives the field's own specifier, epic_internal included, matching the editor before
+		// access specifiers were enforced. The enclosing definitions were checked above.
+		if (Storage.HasColumns<FVersePathEditorIgnoreAccessSpecifiersTag>(TargetRow))
 		{
 			Level = EVerseAccessLevel::Public;
 		}

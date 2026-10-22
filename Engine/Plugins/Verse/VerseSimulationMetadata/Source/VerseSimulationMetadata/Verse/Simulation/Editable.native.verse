@@ -25,7 +25,7 @@ editable<public> := class<computes>(attribute):
     EpicOnly<epic_internal>:logic = false
     # Deliberately has no @available gate: core libraries that set this must keep compiling for
     # projects on every Verse language version.
-    @doc("If true the editor ignores the field's access specifier, other than epic_internal, when deciding whether to show it. Verse code access is unchanged.")
+    @doc("If true the editor ignores the field's access specifier, including epic_internal, when deciding whether to show it. Verse code access is unchanged.")
     EditorIgnoreAccessSpecifiers<epic_internal>:logic = false
 
 # (Temporary) custom attribute to allow non-concrete object properties to be exposed in the editor

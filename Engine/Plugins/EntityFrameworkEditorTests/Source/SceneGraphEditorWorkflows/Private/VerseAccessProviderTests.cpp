@@ -2509,7 +2509,7 @@ namespace FVerseAccessProviderTests
 			ExpectReadNoVisibleType(TEXT("EditorIgnoreAccessSpecifiers member behind an internal module is readable where the module is"), ModuleARow, MemberRow, EAccessResult::Full);
 		});
 
-		It("EditorIgnoreAccessSpecifiersVprMemberKeepsEpicInternalBoundary", [this]()
+		It("EditorIgnoreAccessSpecifiersVprMemberWaivesEpicInternal", [this]()
 		{
 			if (!RequireReady())
 			{
@@ -2525,11 +2525,14 @@ namespace FVerseAccessProviderTests
 			}
 
 			const RowHandle MemberRow = AddPathRow(VersePathFieldTableName, ValueType.Path + TEXT("/EpicInternalEditorIgnoreAccessSpecifiersMember"), ValueType.VerseRow);
+			const RowHandle EpicInternalRow = AddPathRow(VersePathFieldTableName, ValueType.Path + TEXT("/EpicInternalMember"), ValueType.VerseRow);
 			SetPathReadAccess(MemberRow, EVerseAccessLevel::EpicInternal);
+			SetPathReadAccess(EpicInternalRow, EVerseAccessLevel::EpicInternal);
 			Storage->AddColumn<FVersePathEditorIgnoreAccessSpecifiersTag>(MemberRow);
 
-			ExpectReadNoVisibleType(TEXT("EditorIgnoreAccessSpecifiers epic_internal member stays hidden outside Epic domains"), Derived.VerseRow, MemberRow, EAccessResult::Hidden);
+			ExpectReadNoVisibleType(TEXT("EditorIgnoreAccessSpecifiers epic_internal member is readable outside Epic domains"), Derived.VerseRow, MemberRow, EAccessResult::Full);
 			ExpectReadNoVisibleType(TEXT("EditorIgnoreAccessSpecifiers epic_internal member is readable from an Epic domain"), EpicModuleRow, MemberRow, EAccessResult::Full);
+			ExpectReadNoVisibleType(TEXT("Untagged epic_internal member stays hidden outside Epic domains"), Derived.VerseRow, EpicInternalRow, EAccessResult::Hidden);
 		});
 
 		It("ScopedVprClassConstructionAllowsDeclaringModule", [this]()
