@@ -15,6 +15,7 @@
 #include "Tests/AutomationCommon.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
+#include "UObject/UnrealType.h"
 
 namespace UE::OptimusScripting::Tests
 {
@@ -500,6 +501,38 @@ bool FDeformerGraphScriptingBindingEditsTest::RunTest(const FString& Parameters)
 		AddExpectedErrorPlain(TEXT("[ReadOnly:GraphPath]"), EAutomationExpectedErrorFlags::Contains, 1);
 		Subsystem->RenameBinding(Deformer, FunctionInfo.Bindings[0].PinPath, TEXT("Other"));
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDeformerGraphScriptingToolsetTest, "Plugins.DeformerGraph.Scripting.Toolset", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDeformerGraphScriptingToolsetTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::OptimusScripting::Tests;
+
+	UDeformerGraphScriptingSubsystem* Subsystem = GetSubsystem();
+	if (!TestNotNull(TEXT("Subsystem"), Subsystem))
+	{
+		return false;
+	}
+
+	// The toolset registry asks the class default object, which must hand tool calls to the live subsystem.
+	const IToolsetProvider* Provider = GetDefault<UDeformerGraphScriptingSubsystem>();
+	TestTrue(TEXT("Tools dispatch on an instance"), Provider->UsesInstanceDispatch());
+	TestEqual(TEXT("Tools dispatch on the live subsystem"), Provider->ResolveToolDispatchTarget(), static_cast<UObject*>(Subsystem));
+
+	int32 NumPythonCallable = 0;
+	for (TFieldIterator<UFunction> It(UDeformerGraphScriptingSubsystem::StaticClass(), EFieldIteratorFlags::ExcludeSuper); It; ++It)
+	{
+		const UFunction* Function = *It;
+		if (Function->HasMetaData(TEXT("PythonCallable")))
+		{
+			++NumPythonCallable;
+			TestTrue(FString::Printf(TEXT("%s is an MCP tool with an access mode"), *Function->GetName()),
+				Function->HasMetaData(TEXT("AICallable")) && Function->HasMetaData(TEXT("AIAccessMode")));
+		}
+	}
+	TestTrue(TEXT("The subsystem has PythonCallable functions"), NumPythonCallable > 0);
 	return true;
 }
 

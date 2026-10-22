@@ -1621,6 +1621,23 @@ namespace UE::OptimusScripting::Private
 }
 
 
+void UDeformerGraphScriptingSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+	ToolsetRegistration = MakeUnique<UE::Toolset::FToolsetRegistration>(StaticClass());
+}
+
+void UDeformerGraphScriptingSubsystem::Deinitialize()
+{
+	ToolsetRegistration.Reset();
+	Super::Deinitialize();
+}
+
+UObject* UDeformerGraphScriptingSubsystem::ResolveToolDispatchTarget() const
+{
+	return GEditor ? GEditor->GetEditorSubsystem<UDeformerGraphScriptingSubsystem>() : nullptr;
+}
+
 UOptimusDeformer* UDeformerGraphScriptingSubsystem::CreateDeformer(const FString& AssetPath)
 {
 	using namespace UE::OptimusScripting::Private;
