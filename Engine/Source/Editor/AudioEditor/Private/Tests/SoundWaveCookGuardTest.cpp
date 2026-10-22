@@ -35,8 +35,7 @@ BEGIN_DEFINE_SPEC(
 	};
 
 	// Captured from the current code. Regenerate by clearing an entry; the failure prints its replacement. An empty cooked
-	// hash checks the key only: multichannel ADPCM encodes past the end of each channel's samples, and Opus output
-	// differs between machines, so their bytes vary.
+	// hash checks the key only: Opus output differs between machines.
 	static inline const TArray<FGolden> InlineGoldens =
 	{
 		{ TEXT("1ch_ADPCM"),
@@ -101,7 +100,7 @@ BEGIN_DEFINE_SPEC(
 			TEXT("INLC_FALSE_LCK1_0.000000_CSZE_65536_LCF_FALSE_ZCS_256_MCSO_-1_END_0007_QLT_80_CHN_6_SRQ_")
 			TEXT("ESoundwaveSampleRateSettings::Max_CK1_0.000000_C00C6A2D0000000600000001000000042_")
 			TEXT("RAWc16acdd7d6df742790c67193a7236a8a67d20407"),
-			TEXT("") },
+			TEXT("fcf92d256f34e6bb") },
 		{ TEXT("6ch_BINKA"),
 			TEXT("Audio_64e45415311549acbee28698853aa3a4_BINKA_SCVER_5028_R4DV_FALSE_SR0_48000.000000_SR1_")
 			TEXT("32000.000000_SR2_24000.000000_SR3_12000.000000_SR4_8000.000000_QMOD_1.000000_CQLT_-1_ASTH_0.000000_")
