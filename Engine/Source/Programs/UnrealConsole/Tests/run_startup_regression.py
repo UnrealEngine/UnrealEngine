@@ -8,6 +8,9 @@ written into the depot.
     (change startup, rebuild)
     python run_startup_regression.py compare --baseline D:/tmp/ucreg/base --out D:/tmp/ucreg/cand
 
+--exe picks the host. It defaults to the monolithic UnrealConsole.exe; pass UnrealEditor-Cmd.exe to boot the editor
+with -unrealconsole instead. Compare runs of the same host only.
+
 A boot that dies inside a check is relaunched with that check recorded as "crash" and not rerun, so one crash
 doesn't hide every check after it; a crash is then just another result to compare.
 
@@ -43,7 +46,9 @@ MODES = {
 }
 
 LOG_LINE = re.compile(r"^(?:\[[^\]]*\]\[\s*\d+\])?(?P<cat>\w+): (?P<verb>Error|Warning): (?P<msg>.*)$")
-MARKERS = ("Ensure condition failed", "=== Handled ensure", "Fatal error", "Assertion failed", "Unhandled Exception")
+# A crash past the last check, such as one in ShutdownModule, shows only as an exit request: the editor host exits 0 then.
+MARKERS = ("Ensure condition failed", "=== Handled ensure", "Fatal error", "Assertion failed", "Unhandled Exception",
+           "FPlatformMisc::RequestExit(1,")
 
 
 def fwd(path):
@@ -88,7 +93,11 @@ def boot(exe, mode, attempt_dir, crashed, extra_args, timeout):
     profile_path = os.path.join(attempt_dir, "profile.json")
     env = dict(os.environ, UC_REGRESSION_OUT=results_path, UC_REGRESSION_SRC=os.path.join(attempt_dir, "Sources"),
                UC_REGRESSION_CRASHED=",".join(crashed))
-    args = [exe, f"-projectdir={fwd(project)}/", "-run=PythonScript", f"-Script={fwd(SCRIPT)}",
+    host_args = [f"-projectdir={fwd(project)}/"]
+    if os.path.basename(exe).lower().startswith("unrealeditor"):
+        # The editor host ignores -projectdir and would map /Game to the engine directory
+        host_args = [fwd(os.path.join(project, "Regression.uproject")), "-unrealconsole"]
+    args = [exe] + host_args + ["-run=PythonScript", f"-Script={fwd(SCRIPT)}",
             f"-abslog={fwd(log_path)}", f"-profilejson={fwd(profile_path)}", "-unattended", "-nosplash",
             "-nopause", "-stdout"] + MODES[mode] + extra_args
     try:
