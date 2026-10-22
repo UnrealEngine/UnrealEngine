@@ -193,7 +193,8 @@ public:
 private:
 
 	void ProcessKeyOperation(UObject* ObjectToKey, UMovieSceneControlRigParameterTrack* Track, TArrayView<const UE::Sequencer::FKeySectionOperation> SectionsToKey, ISequencer& InSequencer, FFrameNumber KeyTime, TArray<UE::Sequencer::FAddKeyResult>* OutResults);
-	UE::MovieScene::FControlRigParameterValues GetRecomposedControlValues(UMovieSceneControlRigParameterTrack* Track, UMovieSceneControlRigParameterSection* Section, FFrameNumber KeyTime);
+	/** Returns the rig's current control values, with the controls in ControlNamesToRecompose recomposed into Section's space at KeyTime. */
+	UE::MovieScene::FControlRigParameterValues GetRecomposedControlValues(UMovieSceneControlRigParameterTrack* Track, UMovieSceneControlRigParameterSection* Section, FFrameNumber KeyTime, const TSet<FName>& ControlNamesToRecompose);
 
 	void HandleAddTrackSubMenu(FMenuBuilder& MenuBuilder, TArray<FGuid> ObjectBindings, UMovieSceneTrack* Track, TFunction<UMovieSceneControlRigParameterTrack*(FGuid)> InTrackCreationCallback = nullptr);
 
@@ -521,6 +522,9 @@ private:
 
 	/** A counter for occurred control changes during a control undo bracket */
 	int32 ControlChangedDuringUndoBracket;
+
+	/** While set, HandleControlModified collects forced keys per rig and channel mask here instead of keying each control */
+	TOptional<TMap<TPair<UControlRig*, EControlRigContextChannelToKey>, TSet<FName>>> DeferredControlKeys;
 
 	/** Lock to avoid registering multiple transactions from different tracks at the same time */
 	static FCriticalSection ControlUndoTransactionMutex;

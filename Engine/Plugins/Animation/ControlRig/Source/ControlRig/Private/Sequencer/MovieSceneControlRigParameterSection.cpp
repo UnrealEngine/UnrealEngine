@@ -106,7 +106,55 @@ namespace UE::MovieScene
 			return EvalTrack.Interrogate(Context, Container, BindingOverride);
 		}
 	}
-	
+
+	using FControlRigInterrogationCacheKey = TTuple<const UMovieSceneSection*, const UObject*, FFrameNumber, FFrameRate, const FMovieSceneRootEvaluationTemplateInstance*>;
+	static TOptional<TMap<FControlRigInterrogationCacheKey, TSharedRef<const FMovieSceneInterrogationData>>> GActiveControlRigInterrogations;
+
+	FScopedControlRigInterrogationCache::FScopedControlRigInterrogationCache()
+	{
+		check(IsInGameThread());
+		if (!GActiveControlRigInterrogations.IsSet())
+		{
+			GActiveControlRigInterrogations.Emplace();
+			bIsOutermost = true;
+		}
+	}
+
+	FScopedControlRigInterrogationCache::~FScopedControlRigInterrogationCache()
+	{
+		if (bIsOutermost)
+		{
+			GActiveControlRigInterrogations.Reset();
+		}
+	}
+
+	TSharedRef<const FMovieSceneInterrogationData> InterrogateControlRigSection(UMovieSceneSection* SectionToKey, UObject* BindingOverride, FFrameNumber Time, FFrameRate TickResolution, const FMovieSceneRootEvaluationTemplateInstance& RootTemplate)
+	{
+		TMap<FControlRigInterrogationCacheKey, TSharedRef<const FMovieSceneInterrogationData>>* Cache = IsInGameThread() && GActiveControlRigInterrogations.IsSet() ? &GActiveControlRigInterrogations.GetValue() : nullptr;
+		const FControlRigInterrogationCacheKey CacheKey(SectionToKey, BindingOverride, Time, TickResolution, &RootTemplate);
+		if (Cache)
+		{
+			if (const TSharedRef<const FMovieSceneInterrogationData>* CachedInterrogation = Cache->Find(CacheKey))
+			{
+				return *CachedInterrogation;
+			}
+		}
+
+		TSharedRef<FMovieSceneInterrogationData> InterrogationData = MakeShared<FMovieSceneInterrogationData>();
+		if (UMovieSceneTrack* Track = SectionToKey ? SectionToKey->GetTypedOuter<UMovieSceneTrack>() : nullptr)
+		{
+			RootTemplate.CopyActuators(InterrogationData->GetAccumulator());
+			FMovieSceneContext Context(FMovieSceneEvaluationRange(Time, TickResolution));
+			InterrogateTrack(Track, Context, *InterrogationData, BindingOverride);
+		}
+
+		if (Cache)
+		{
+			Cache->Add(CacheKey, InterrogationData);
+		}
+		return InterrogationData;
+	}
+
 } // namespace UE::MovieScene
 
 #if WITH_EDITOR
@@ -162,15 +210,10 @@ struct FParameterFloatChannelEditorData
 
 		if (Track)
 		{
-			FMovieSceneInterrogationData InterrogationData;
-			{
-				RootTemplate.CopyActuators(InterrogationData.GetAccumulator());
-				FMovieSceneContext Context(FMovieSceneEvaluationRange(KeyTime, TickResolution));
-				UE::MovieScene::InterrogateTrack(Track, Context, InterrogationData, Object);
-			}
+			const TSharedRef<const FMovieSceneInterrogationData> InterrogationData = UE::MovieScene::InterrogateControlRigSection(SectionToKey, Object, KeyTime, TickResolution, RootTemplate);
 
 			float Val = 0.0f;
-			for (const FFloatInterrogationData& InVector : InterrogationData.Iterate<FFloatInterrogationData>(UMovieSceneControlRigParameterSection::GetFloatInterrogationKey()))
+			for (const FFloatInterrogationData& InVector : InterrogationData->Iterate<FFloatInterrogationData>(UMovieSceneControlRigParameterSection::GetFloatInterrogationKey()))
 			{
 				if (InVector.ParameterName == ParameterName)
 				{
@@ -365,19 +408,14 @@ struct FParameterVectorChannelEditorData
 
 		if (Track)
 		{
-			FMovieSceneInterrogationData InterrogationData;
-			{
-				RootTemplate.CopyActuators(InterrogationData.GetAccumulator());
-				FMovieSceneContext Context(FMovieSceneEvaluationRange(KeyTime, TickResolution));
-				UE::MovieScene::InterrogateTrack(Track, Context, InterrogationData, Object);
-			}
+			const TSharedRef<const FMovieSceneInterrogationData> InterrogationData = UE::MovieScene::InterrogateControlRigSection(SectionToKey, Object, KeyTime, TickResolution, RootTemplate);
 
 			switch (NumChannels)
 			{
 			case 2:
 			{
 				FVector2D Val(0.0f, 0.0f);
-				for (const FVector2DInterrogationData& InVector : InterrogationData.Iterate<FVector2DInterrogationData>(UMovieSceneControlRigParameterSection::GetVector2DInterrogationKey()))
+				for (const FVector2DInterrogationData& InVector : InterrogationData->Iterate<FVector2DInterrogationData>(UMovieSceneControlRigParameterSection::GetVector2DInterrogationKey()))
 				{
 					if (InVector.ParameterName == ParameterName)
 					{
@@ -399,7 +437,7 @@ struct FParameterVectorChannelEditorData
 			case 3:
 			{
 				FVector Val(0.0f, 0.0f, 0.0f);
-				for (const FVectorInterrogationData& InVector : InterrogationData.Iterate<FVectorInterrogationData>(UMovieSceneControlRigParameterSection::GetVectorInterrogationKey()))
+				for (const FVectorInterrogationData& InVector : InterrogationData->Iterate<FVectorInterrogationData>(UMovieSceneControlRigParameterSection::GetVectorInterrogationKey()))
 				{
 					if (InVector.ParameterName == ParameterName)
 					{
@@ -888,18 +926,13 @@ struct FParameterTransformChannelEditorData
 	static void GetValueAndWeight(FName ParameterName, UObject* Object, UMovieSceneSection*  SectionToKey, int32 Index, FFrameNumber KeyTime, FFrameRate TickResolution, FMovieSceneRootEvaluationTemplateInstance& RootTemplate,
 		float& OutValue, float& OutWeight)
 	{
-		FMovieSceneInterrogationData InterrogationData;
-		{
-			RootTemplate.CopyActuators(InterrogationData.GetAccumulator());
-			FMovieSceneContext Context(FMovieSceneEvaluationRange(KeyTime, TickResolution));
-			UE::MovieScene::InterrogateTrack(SectionToKey->GetTypedOuter<UMovieSceneTrack>(), Context, InterrogationData, Object);
-		}
-		
+		const TSharedRef<const FMovieSceneInterrogationData> InterrogationData = UE::MovieScene::InterrogateControlRigSection(SectionToKey, Object, KeyTime, TickResolution, RootTemplate);
+
 		FVector CurrentPos = FVector::ZeroVector;
 		FRotator CurrentRot = FRotator::ZeroRotator;
 		FVector CurrentScale = FVector::ZeroVector;
 
-		for (const FEulerTransformInterrogationData& Transform : InterrogationData.Iterate<FEulerTransformInterrogationData>(UMovieSceneControlRigParameterSection::GetTransformInterrogationKey()))
+		for (const FEulerTransformInterrogationData& Transform : InterrogationData->Iterate<FEulerTransformInterrogationData>(UMovieSceneControlRigParameterSection::GetTransformInterrogationKey()))
 		{
 			if (Transform.ParameterName == ParameterName)
 			{
