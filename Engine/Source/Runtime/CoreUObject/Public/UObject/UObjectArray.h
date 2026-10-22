@@ -21,16 +21,16 @@ namespace Verse
 }
 #endif
 
-#ifndef UE_ENABLE_FUOBJECT_ITEM_PACKING
-#	if PLATFORM_CPU_ARM_FAMILY && FORCE_ANSI_ALLOCATOR
+#ifndef UE_PACK_FUOBJECT_ITEM
+#	define UE_ENABLE_FUOBJECT_ITEM_PACKING 0
+#elif PLATFORM_CPU_ARM_FAMILY && FORCE_ANSI_ALLOCATOR
 //	disable packing on ARM64 is we use Ansi allocator as it might use MTE or HWASan which uses top byte of a pointer and this feature will discard that
-#		define UE_ENABLE_FUOBJECT_ITEM_PACKING 0
-#	else
+#	define UE_ENABLE_FUOBJECT_ITEM_PACKING 0
+#else
 // TODO: remote object id used to live in FUObjectItem but has been moved to UOBjectBase, the !UE_WITH_REMOTE_OBJECT_HANDLE clause can be
 // dropped to allow packing alongside remote handles. Do this as a separate, independently-tested change (it interacts
 // with the WeakObjectPtr ForceReturnObjectHandles temp-item path and the not-thread-safe packed SetObject).
-#		define UE_ENABLE_FUOBJECT_ITEM_PACKING (!UE_WITH_REMOTE_OBJECT_HANDLE)
-#	endif
+#	define UE_ENABLE_FUOBJECT_ITEM_PACKING (UE_PACK_FUOBJECT_ITEM && !UE_WITH_REMOTE_OBJECT_HANDLE)
 #endif
 
 namespace UE::GC::Private
@@ -48,7 +48,7 @@ struct FUObjectItem
 	friend class UE::GC::Private::FGCFlags;
 
 private:
-	// Stores EInternalObjectFlags (and higher 13 bits of the UObject pointer packed together if UE_ENABLE_FUOBJECT_ITEM_PACKING is set to 1)
+	// Stores EInternalObjectFlags (and higher 13 bits of the UObject pointer packed together if UE_PACK_FUOBJECT_ITEM is set to 1)
 	// These can only be changed via Set* and Clear* functions
 	// The Flags are now stored on high 32-bit so that we can use InterlockedInc/InterlockedDec directly for RefCount which is stored on the low 32-bit
 	// while preserving atomicity of the whole thing so RootFlags+RefCount can be evaluated in a lock-less way.
@@ -56,15 +56,24 @@ private:
 	// EInternalObjectFlags to a 64-bit.
 	int64 FlagsAndRefCount;
 
-	// Unreal.natvis reads the object pointer storage right after FlagsAndRefCount
-#if UE_ENABLE_FUOBJECT_ITEM_PACKING
-	// Stores lower 32 bits of UObject pointer shifted by 3 to the left as all our allocations are at least 8 bytes aligned and lower 3 bits will always be 0
-	uint32 ObjectPtrLow = 0;
+#if !UE_ENABLE_FUOBJECT_ITEM_PACKING
+public:
+	union
+	{
+		// Pointer to the allocated object
+		UE_DEPRECATED(5.6, "Use GetObject() and SetObject() to access Object.")
+		class UObjectBase* Object = nullptr;
+		uint32 ObjectPtrLow;	// this one is used as a dummy for natvis only an will be removed once packing will be enabled by default
+	};
 #else
-	// Pointer to the allocated object
-	class UObjectBase* Object = nullptr;
+	union
+	{
+		// Stores lower 32 bits of UObject pointer shifted by 3 to the left as all our allocations are at least 8 bytes aligned and lower 3 bits will always be 0
+		uint32 ObjectPtrLow = 0;
+		uint32 Object;	// this one is used as a dummy for natvis only an will be removed once packing will be enabled by default
+	};
 #endif
-
+private:
 	// Currently we assume UObjects are aligned by 8 bytes, that gives us 3 lower bits as zeros that we can discard.
 	// This will give us total 45 bits in a pointer that we pack into a int32 and the remaining 13 bits we pack with Flags
 	// EInternalObjectFlags_MinFlagBitIndex at the time of writing this is 14 and we have only 1 bit left in the EInternalObjectFlags for future use
@@ -123,7 +132,9 @@ public:
 		const uintptr_t Obj = (uintptr_t((FPlatformAtomics::AtomicRead_Relaxed((int64*)&FlagsAndRefCount) >> 32) & PtrMask) << (32 + UObjectPtrTrailingZeroes)) | (uintptr_t(ObjectPtrLow) << UObjectPtrTrailingZeroes);
 		return (class UObjectBase*)Obj;
 #else
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return Object;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif
 	}
 
@@ -135,7 +146,9 @@ public:
 		FlagsAndRefCount |= ((uint64)ObjectPtrHi) << 32;
 		ObjectPtrLow = ((uintptr_t)InObject >> UObjectPtrTrailingZeroes) & 0xFFFFFFFF;
 #else
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		Object = InObject;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif
 	}
 

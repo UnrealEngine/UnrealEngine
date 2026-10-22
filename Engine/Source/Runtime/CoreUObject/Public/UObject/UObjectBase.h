@@ -66,10 +66,8 @@ namespace UE::CoreUObject
 
 // If FName is 4 bytes than we can use padding after it to store internal object list index and use array instead of a hash map for lookup in UObjectHash.cpp
 // This might change the each UClass' object list iteration order
-// FName is 4 bytes when it stores neither the number nor the display index.
-// Remote object handles change the layout of UObjectBase that UObjectHash.cpp checks, so they need an explicit opt-in.
 #if !defined(UE_STORE_OBJECT_LIST_INTERNAL_INDEX)
-#	define UE_STORE_OBJECT_LIST_INTERNAL_INDEX (UE_FNAME_OUTLINE_NUMBER && !WITH_CASE_PRESERVING_NAME && !UE_WITH_REMOTE_OBJECT_HANDLE)
+#	define UE_STORE_OBJECT_LIST_INTERNAL_INDEX 0
 #endif
 
 DECLARE_DWORD_COUNTER_STAT_EXTERN(TEXT("STAT_UObjectsStatGroupTester"), STAT_UObjectsStatGroupTester, STATGROUP_UObjects, COREUOBJECT_API);
