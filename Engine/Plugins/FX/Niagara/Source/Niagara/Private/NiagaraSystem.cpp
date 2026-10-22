@@ -22,6 +22,7 @@
 #include "NiagaraCustomVersion.h"
 #include "NiagaraDataInterface.h"
 #include "NiagaraDataInterfaceUtilities.h"
+#include "NiagaraDeterministicIds.h"
 #include "NiagaraEditorDataBase.h"
 #include "NiagaraEmitter.h"
 #include "NiagaraEmitterHandle.h"
@@ -884,6 +885,9 @@ void UNiagaraSystem::UpdateSystemAfterLoad()
 		return;
 	}
 	bFullyLoaded = true;
+#if WITH_EDITORONLY_DATA
+	UE::Niagara::DeterministicIds::FLoadFixupScope LoadFixupScope(UE::Niagara::DeterministicIds::ELoadFixupSource::SavedData);
+#endif
 
 	// Ensure parameter stores have been post loaded inside the script otherwise searching them will be invalid
 	if (SystemSpawnScript)
@@ -3685,6 +3689,9 @@ void UNiagaraSystem::EvaluateCompileResultDependencies() const
 bool UNiagaraSystem::QueryCompileComplete(bool bWait)
 {
 	check(IsInGameThread());
+	// Applying results rewrites rapid iteration parameters, which updates emitter change ids, and a forced retry updates
+	// graph change ids. Those follow from the compiled data rather than from a user edit.
+	UE::Niagara::DeterministicIds::FLoadFixupScope LoadFixupScope(UE::Niagara::DeterministicIds::ELoadFixupSource::Compile);
 
 	if (ActiveCompilations.IsEmpty() || bCompilationReentrantGuard)
 	{
@@ -3952,6 +3959,9 @@ bool UNiagaraSystem::RequestCompile(bool bForce, FNiagaraSystemUpdateContext* Op
 {
 	check(IsInGameThread());
 	TRACE_CPUPROFILER_EVENT_SCOPE(UNiagaraSystem::RequestCompile)
+	// Preparing rapid iteration parameters updates emitter change ids, and forcing a compile updates graph change ids.
+	// Those follow from the saved data rather than from a user edit.
+	UE::Niagara::DeterministicIds::FLoadFixupScope LoadFixupScope(UE::Niagara::DeterministicIds::ELoadFixupSource::Compile);
 
 	if (IsEngineExitRequested())
 	{

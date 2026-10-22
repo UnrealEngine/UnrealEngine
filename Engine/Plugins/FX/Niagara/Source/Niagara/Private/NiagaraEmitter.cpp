@@ -9,6 +9,7 @@
 #include "NiagaraBoundsCalculator.h"
 #include "NiagaraCustomVersion.h"
 #include "NiagaraComponentSettings.h"
+#include "NiagaraDeterministicIds.h"
 #include "NiagaraMessageDataBase.h"
 #include "NiagaraEditorDataBase.h"
 #include "NiagaraModule.h"
@@ -29,6 +30,7 @@
 #include "Engine/Engine.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "Interfaces/ITargetPlatform.h"
+#include "Misc/StringBuilder.h"
 #include "Modules/ModuleManager.h"
 #include "Templates/Greater.h"
 #include "UObject/AssetRegistryTagsContext.h"
@@ -411,6 +413,13 @@ TArray<INiagaraMergeManager::FMergeEmitterResults> UNiagaraEmitter::MergeChanges
 			VersionedParentAtLastMerge.Emitter = VersionedParent.Emitter->DuplicateWithoutMerging(this);
 			VersionedParentAtLastMerge.Emitter->DisableVersioning(VersionedParent.Version);
 			VersionedParentAtLastMerge.Version = VersionedParent.Version;
+
+			// UpdateFromMergedCopy derived the id from the previous parent at last merge; derive it again from the new one.
+			if (MergeResults.MergeResult == INiagaraMergeManager::EMergeEmitterResult::SucceededDifferencesApplied
+				&& UE::Niagara::DeterministicIds::IsEnabled(this))
+			{
+				UpdateChangeId(TEXT("Parent at last merge updated"));
+			}
 		}
 		else
 		{
@@ -2071,6 +2080,7 @@ void UNiagaraEmitter::UpdateEmitterAfterLoad()
 	
 #if WITH_EDITORONLY_DATA
 	check(IsInGameThread());
+	UE::Niagara::DeterministicIds::FLoadFixupScope LoadFixupScope(UE::Niagara::DeterministicIds::ELoadFixupSource::SavedData);
 
 	// We remove emitters and scripts on dedicated servers (and platforms which don't use AV data), so skip further work.
 	const bool bIsDedicatedServer = !GIsClient && GIsServer;
@@ -3370,7 +3380,27 @@ void UNiagaraEmitter::UpdateChangeId(const FString& Reason)
 	// due to compilation, in cases where the package should be marked dirty an previous modify would have already done this.
 	Modify(false);
 	FGuid OldId = ChangeId;
-	ChangeId = FGuid::NewGuid();
+	if (UE::Niagara::DeterministicIds::IsEnabled(this))
+	{
+		// Uses the parent state this emitter last merged from rather than the parent's current id, which can change after
+		// this emitter loaded. MergeChangesFromParent derives the id again once a merge replaces that state.
+		TStringBuilder<512> Key;
+		GetPathName(nullptr, Key);
+		Key << TEXT("|Emitter|") << ChangeId << TEXT('|');
+		for (const FVersionedNiagaraEmitterData& Data : VersionData)
+		{
+			if (Data.VersionedParentAtLastMerge.Emitter != nullptr)
+			{
+				const FVersionedNiagaraEmitter& ParentAtLastMerge = Data.VersionedParentAtLastMerge;
+				Key << ParentAtLastMerge.Emitter->GetChangeId() << TEXT(':') << ParentAtLastMerge.Version << TEXT(';');
+			}
+		}
+		ChangeId = FGuid::NewDeterministicGuid(Key.ToView());
+	}
+	else
+	{
+		ChangeId = FGuid::NewGuid();
+	}
 	if (GbEnableEmitterChangeIdMergeLogging)
 	{
 		UE_LOGF(LogNiagara, Log, "Emitter %ls change id updated. Reason: %ls OldId: %ls NewId: %ls",
