@@ -8,6 +8,9 @@
 #include "UAF/Workspace/IDebugObjectSelector.h"
 #include "Widgets/SCompoundWidget.h"
 
+class UWorld;
+struct FActorsInitializedParams;
+
 namespace UE::UAF::Editor
 {
 
@@ -39,10 +42,11 @@ namespace UE::UAF::Editor
 		void RegenerateDebugObjects();
 
 		// A new PIE session replaces every object, so the selection can only carry over by its label. Candidates can
-		// appear after the session starts (networked clients, late spawns, trace analysis), so matching is retried for a
-		// short while before the selection is given up and cleared.
-		void HandlePIEStarted(const bool bIsSimulating);
-		void HandlePIEEnded(const bool bIsSimulating);
+		// appear after a PIE world comes up (late spawns, trace analysis), so matching is retried for a short while
+		// before the selection is given up and cleared. Driven by world delegates rather than editor PIE delegates, as
+		// the latter live in different places across engine branches.
+		void HandleWorldInitializedActors(const FActorsInitializedParams& InParams);
+		void HandleWorldBeginTearDown(UWorld* InWorld);
 		bool TickReattach(float InDeltaTime);
 		bool TryReattach();
 		void StopReattach();
