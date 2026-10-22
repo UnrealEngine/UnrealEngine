@@ -258,7 +258,7 @@ void RenderHardwareRayTracingShortRangeAO(
 						Initializer.ShaderBindingLayout = &ShaderBindingLayout->RHILayout;
 					}
 
-					Initializer.MaxPayloadSizeInBytes = GetRayTracingPayloadTypeMaxSize(ERayTracingPayloadType::RayTracingMaterial);
+					Initializer.MaxPayloadSizeInBytes = GetRayTracingPayloadTypeMaxSize(ERayTracingPayloadType::RayTracingMaterial, View.GetShaderPlatform());
 					Initializer.bAllowOpacityMicromaps = AreOpacityMicromapsEnabled();
 
 					FRHIRayTracingShader* RayGenShaderTable[] = { RayGenerationShader.GetRayTracingShader() };

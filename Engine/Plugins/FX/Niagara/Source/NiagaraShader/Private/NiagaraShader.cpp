@@ -253,7 +253,7 @@ bool FNiagaraShaderMapId::operator==(const FNiagaraShaderMapId& ReferenceSet) co
 }
 
 #if WITH_EDITOR
-void FNiagaraShaderMapId::AppendKeyString(FUtf8StringBuilderBase& KeyString) const
+void FNiagaraShaderMapId::AppendKeyString(EShaderPlatform Platform, FUtf8StringBuilderBase& KeyString) const
 {
 	KeyString << BaseCompileHash;
 	KeyString << '_';
@@ -321,7 +321,7 @@ void FNiagaraShaderMapId::AppendKeyString(FUtf8StringBuilderBase& KeyString) con
 	}
 
 	// Add the inputs for any shaders that are stored inline in the shader map
-	AppendKeyStringShaderDependencies(MakeArrayView(ShaderTypeDependencies), LayoutParams, KeyString);
+	AppendKeyStringShaderDependencies(MakeArrayView(ShaderTypeDependencies), LayoutParams, Platform, KeyString);
 }
 
 /**
@@ -547,7 +547,7 @@ static FString GetNiagaraShaderMapKeyString(const FNiagaraShaderMapId& ShaderMap
 	ShaderMapKeyString << '_';
 	NiagaraShaderMapAppendKeyString(Platform, ShaderMapKeyString);
 	ShaderMapAppendKeyString(Platform, ShaderMapKeyString);
-	ShaderMapId.AppendKeyString(ShaderMapKeyString);
+	ShaderMapId.AppendKeyString(Platform, ShaderMapKeyString);
 	static UE::DerivedData::FCacheBucket LegacyBucket(TEXTVIEW("LegacyNIAGARASM"), TEXTVIEW("NiagaraShader"));
 	return FDerivedDataCacheInterface::BuildCacheKey(TEXT("NIAGARASM"), *NIAGARASHADERMAP_DERIVEDDATA_VER, *FString(ShaderMapKeyString));
 }

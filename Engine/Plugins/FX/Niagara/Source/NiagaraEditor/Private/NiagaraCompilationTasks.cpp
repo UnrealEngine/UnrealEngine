@@ -200,7 +200,7 @@ namespace NiagaraCompilationTasksImpl
 		KeyString << GetTargetPlatformManagerRef().ShaderFormatVersion(Format);
 		KeyString << '_';
 		ShaderMapAppendKeyString(ShaderPlatform, KeyString);
-		ShaderMapId.AppendKeyString(KeyString);
+		ShaderMapId.AppendKeyString(ShaderPlatform, KeyString);
 		KeyString << '_';
 		KeyString << ScriptPath;
 		KeyString << '_';

@@ -1032,7 +1032,7 @@ static FRDGBufferRef RayTracingPerformPicking(
 		auto RayGenShader = ShaderMap->GetShader<FRayTracingPickingRGS>();
 
 		FRayTracingPipelineStateInitializer Initializer;
-		Initializer.MaxPayloadSizeInBytes = GetRayTracingPayloadTypeMaxSize(ERayTracingPayloadType::RayTracingDebug);
+		Initializer.MaxPayloadSizeInBytes = GetRayTracingPayloadTypeMaxSize(ERayTracingPayloadType::RayTracingDebug, Scene.GetShaderPlatform());
 		Initializer.bAllowOpacityMicromaps = AreOpacityMicromapsEnabled();
 
 		const FShaderBindingLayout* ShaderBindingLayout = RayTracing::GetShaderBindingLayout(Scene.GetShaderPlatform());
@@ -1282,7 +1282,7 @@ static FRDGBufferRef RayTracingPerformHitStatsPerPrimitive(
 	auto RayGenShader = ShaderMap->GetShader<FRayTracingDebugHitStatsRGS>();
 
 	FRayTracingPipelineStateInitializer Initializer;
-	Initializer.MaxPayloadSizeInBytes = GetRayTracingPayloadTypeMaxSize(ERayTracingPayloadType::RayTracingDebug);
+	Initializer.MaxPayloadSizeInBytes = GetRayTracingPayloadTypeMaxSize(ERayTracingPayloadType::RayTracingDebug, Scene.GetShaderPlatform());
 	Initializer.bAllowOpacityMicromaps = AreOpacityMicromapsEnabled();
 	
 	const FShaderBindingLayout* ShaderBindingLayout = RayTracing::GetShaderBindingLayout(Scene.GetShaderPlatform());
@@ -1834,7 +1834,7 @@ void RenderRayTracingDebug(FRDGBuilder& GraphBuilder, const FScene& Scene, const
 		if (bRequiresDebugCHS)
 		{
 			FRayTracingPipelineStateInitializer Initializer;
-			Initializer.MaxPayloadSizeInBytes = GetRayTracingPayloadTypeMaxSize(ERayTracingPayloadType::RayTracingDebug);
+			Initializer.MaxPayloadSizeInBytes = GetRayTracingPayloadTypeMaxSize(ERayTracingPayloadType::RayTracingDebug, ShaderPlatform);
 			Initializer.bAllowOpacityMicromaps = AreOpacityMicromapsEnabled();
 
 			const FShaderBindingLayout* ShaderBindingLayout = RayTracing::GetShaderBindingLayout(ShaderPlatform);

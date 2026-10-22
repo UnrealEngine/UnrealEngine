@@ -1809,6 +1809,7 @@ class FVertexFactoryTypeDependency;
 extern RENDERCORE_API void AppendKeyStringShaderDependencies(
 	TConstArrayView<FShaderTypeDependency> ShaderTypeDependencies,
 	FPlatformTypeLayoutParameters LayoutParams,
+	EShaderPlatform ShaderPlatform,
 	FUtf8StringBuilderBase& OutKeyString,
 	bool bIncludeSourceHashes = true);
 
@@ -1817,6 +1818,7 @@ extern RENDERCORE_API void AppendKeyStringShaderDependencies(
 	TConstArrayView<FShaderPipelineTypeDependency> ShaderPipelineTypeDependencies,
 	TConstArrayView<FVertexFactoryTypeDependency> VertexFactoryTypeDependencies,
 	FPlatformTypeLayoutParameters LayoutParams,
+	EShaderPlatform ShaderPlatform,
 	FUtf8StringBuilderBase& OutKeyString,
 	bool bIncludeSourceHashes = true);
 extern RENDERCORE_API void AppendShaderDependencies(
@@ -1825,6 +1827,7 @@ extern RENDERCORE_API void AppendShaderDependencies(
 	TConstArrayView<FShaderPipelineTypeDependency> ShaderPipelineTypeDependencies,
 	TConstArrayView<FVertexFactoryTypeDependency> VertexFactoryTypeDependencies,
 	FPlatformTypeLayoutParameters LayoutParams,
+	EShaderPlatform ShaderPlatform,
 	bool bIncludeSourceHashes = true);
 #endif // WITH_EDITOR
 

@@ -1852,6 +1852,7 @@ void FMaterialShaderMapId::RecordAndEmit(FMaterialKeyGeneratorContext& Context)
 			MakeArrayView(ShaderPipelineTypeDependencies),
 			MakeArrayView(VertexFactoryTypeDependencies),
 			LayoutParams,
+			Context.GetShaderPlatform(),
 			Context.HasAllFlags(EMaterialKeyInclude::SourceAndMaterialState));
 	}
 

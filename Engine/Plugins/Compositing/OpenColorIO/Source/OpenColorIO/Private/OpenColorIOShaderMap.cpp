@@ -139,7 +139,7 @@ bool FOpenColorIOShaderMapId::operator==(const FOpenColorIOShaderMapId& InRefere
 
 #if WITH_EDITOR
 
-void FOpenColorIOShaderMapId::AppendKeyString(FUtf8StringBuilderBase& OutKeyString) const
+void FOpenColorIOShaderMapId::AppendKeyString(EShaderPlatform InShaderPlatform, FUtf8StringBuilderBase& OutKeyString) const
 {
 	OutKeyString.Append(ShaderCodeAndConfigHash);
 	OutKeyString.AppendChar('_');
@@ -155,7 +155,7 @@ void FOpenColorIOShaderMapId::AppendKeyString(FUtf8StringBuilderBase& OutKeyStri
 	}
 
 	// Add the inputs for any shaders that are stored inline in the shader map
-	AppendKeyStringShaderDependencies(MakeArrayView(ShaderTypeDependencies), LayoutParams, OutKeyString);
+	AppendKeyStringShaderDependencies(MakeArrayView(ShaderTypeDependencies), LayoutParams, InShaderPlatform, OutKeyString);
 }
 
 void FOpenColorIOShaderType::BeginCompileShader(
@@ -267,7 +267,7 @@ static UE::DerivedData::FCacheKey GetOpenColorIOShaderMapKey(const FOpenColorIOS
 	ShaderMapKeyString << '_' << GetTargetPlatformManagerRef().ShaderFormatVersion(Format) << '_';
 	OpenColorIOShaderMapAppendKeyString(InPlatform, ShaderMapKeyString);
 	ShaderMapAppendKeyString(InPlatform, ShaderMapKeyString);
-	InShaderMapId.AppendKeyString(ShaderMapKeyString);
+	InShaderMapId.AppendKeyString(InPlatform, ShaderMapKeyString);
 	ShaderMapKeyString << OPENCOLORIO_DERIVEDDATA_VER;
 
 	static UE::DerivedData::FCacheBucket Bucket = UE::Shaders::Internal::MakeCacheBucket(UTF8TEXTVIEW("OpenColorIO"));

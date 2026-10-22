@@ -544,7 +544,7 @@ FRayTracingPipelineState* BuildRayTracingPipelineState(
 )
 {
 	FRayTracingPipelineStateInitializer Initializer;
-	Initializer.MaxPayloadSizeInBytes = GetRayTracingPayloadTypeMaxSize(ERayTracingPayloadType::SparseVoxel);
+	Initializer.MaxPayloadSizeInBytes = GetRayTracingPayloadTypeMaxSize(ERayTracingPayloadType::SparseVoxel, View.GetShaderPlatform());
 	Initializer.bAllowOpacityMicromaps = AreOpacityMicromapsEnabled();
 
 	// Get the ray tracing materials

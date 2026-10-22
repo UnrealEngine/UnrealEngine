@@ -505,7 +505,7 @@ void FDeferredShadingSceneRenderer::RenderRayTracingSkyLight(
 					Initializer.ShaderBindingLayout = &ShaderBindingLayout->RHILayout;
 				}
 
-				Initializer.MaxPayloadSizeInBytes = GetRayTracingPayloadTypeMaxSize(ERayTracingPayloadType::RayTracingMaterial);
+				Initializer.MaxPayloadSizeInBytes = GetRayTracingPayloadTypeMaxSize(ERayTracingPayloadType::RayTracingMaterial, ShaderPlatform);
 				Initializer.bAllowOpacityMicromaps = AreOpacityMicromapsEnabled();
 				FRHIRayTracingShader* RayGenShaderTable[] = { RayGenerationShader.GetRayTracingShader() };
 				Initializer.SetRayGenShaderTable(RayGenShaderTable);

@@ -399,7 +399,7 @@ public:
 
 #if WITH_EDITOR
 	/** Appends string representations of this Id to a key string. */
-	NIAGARASHADER_API void AppendKeyString(FUtf8StringBuilderBase& KeyString) const;
+	NIAGARASHADER_API void AppendKeyString(EShaderPlatform Platform, FUtf8StringBuilderBase& KeyString) const;
 #endif
 
 	/** Returns true if the requested shader type is a dependency of this shader map Id. */

@@ -42,7 +42,7 @@ namespace UE::OpenColorIO::Tests
 	static FUtf8String MakeKeyString(const FOpenColorIOShaderMapId& InId)
 	{
 		TUtf8StringBuilder<1024> KeyString;
-		InId.AppendKeyString(KeyString);
+		InId.AppendKeyString(GMaxRHIShaderPlatform, KeyString);
 
 		return FUtf8String(KeyString);
 	}

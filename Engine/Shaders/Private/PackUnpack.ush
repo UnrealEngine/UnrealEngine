@@ -167,6 +167,7 @@ float UnpackR5(uint In)
 //	float4 <-> u32 as u8.u8.u8.u8
 //
 
+// Truncate variant. Use it when storage method already rounds (RGBA8_UNorm)
 uint PackRGBA8(float4 In)
 {
 #if COMPILER_SUPPORTS_PACK_INTRINSICS
@@ -178,6 +179,12 @@ uint PackRGBA8(float4 In)
 	uint a = (uint(saturate(In.a) * 255.0f) << 24);
 	return r | g | b | a;
 #endif
+}
+
+// Round-to-nearest variant. Use it for R32_UInt storage
+uint PackRGBA8Rounded(float4 In)
+{
+	return PackRGBA8(In + 0.5f / 255.0f);
 }
 
 float4 UnpackRGBA8(uint In)

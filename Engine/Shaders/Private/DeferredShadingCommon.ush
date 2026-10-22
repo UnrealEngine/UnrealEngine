@@ -206,6 +206,11 @@ float3 EncodeSubsurfaceColor(float3 SubsurfaceColor)
 	return sqrt(saturate(SubsurfaceColor));
 }
 
+float3 DecodeSubsurfaceColor(float3 EncodedSubsurfaceColor)
+{
+	return Square(EncodedSubsurfaceColor);
+}
+
 // @param SubsurfaceProfile 0..1, SubsurfaceProfileId = int(x * 255)
 float3 EncodeSubsurfaceProfile(float SubsurfaceProfile)
 {
@@ -1304,7 +1309,7 @@ FGBufferData DecodeGBufferData(
 
 float3 ExtractSubsurfaceColor(FGBufferData BufferData)
 {
-	return Square(BufferData.CustomData.rgb);
+	return DecodeSubsurfaceColor(BufferData.CustomData.rgb);
 }
 
 uint ExtractSubsurfaceProfileInt(float ProfileNormFloat)

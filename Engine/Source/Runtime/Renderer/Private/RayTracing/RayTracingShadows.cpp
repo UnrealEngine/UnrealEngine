@@ -565,7 +565,7 @@ void FDeferredShadingSceneRenderer::RenderRayTracingShadows(
 					{
 						FRayTracingPipelineStateInitializer Initializer;
 
-						Initializer.MaxPayloadSizeInBytes = GetRayTracingPayloadTypeMaxSize(ERayTracingPayloadType::RayTracingMaterial);
+						Initializer.MaxPayloadSizeInBytes = GetRayTracingPayloadTypeMaxSize(ERayTracingPayloadType::RayTracingMaterial, Scene->GetShaderPlatform());
 						Initializer.bAllowOpacityMicromaps = AreOpacityMicromapsEnabled();
 						
 						const FShaderBindingLayout* ShaderBindingLayout = RayTracing::GetShaderBindingLayout(ShaderPlatform);

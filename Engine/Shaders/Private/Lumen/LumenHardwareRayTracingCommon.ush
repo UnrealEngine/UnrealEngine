@@ -740,6 +740,7 @@ float3 CalculateDirectLighting(
 		Context.bHitLightingDirectLighting,
 		/*bShouldDoEmissiveAndIndirectLighting*/ false,
 		/*bTopLayerRayTraceSkyLightContribution*/ false,
+		/*bEnableSkyLightContribution*/ false,
 		/*bDecoupleSampleGeneration*/ false,
 		Context.RayCone,
 		DirectLighting);
@@ -824,8 +825,7 @@ FLumenHitLightingMaterial GetLumenHitLightingMaterial(FRayTracedLightingContext 
 		const uint ShadingModelID = PackedPayload.GetShadingModelID();
 		if (ShadingModelID == SHADINGMODELID_TWOSIDED_FOLIAGE || ShadingModelID == SHADINGMODELID_SUBSURFACE)
 		{
-			// Add subsurface following EncodeSubsurfaceColor/ExtractSubsurfaceColor
-			DiffuseAndSubsurfaceColor += Pow2(PackedPayload.GetCustomData().xyz);
+			DiffuseAndSubsurfaceColor += DecodeSubsurfaceColor(PackedPayload.GetCustomData().xyz);
 		}
 	}
 	#endif // SUBSTRATE_GBUFFER_FORMAT==1
@@ -849,6 +849,16 @@ FLumenHitLightingMaterial GetLumenHitLightingMaterial(FRayTracedLightingContext 
 	return LumenMaterial;
 }
 
+float3 GetHitIndirectIrradiance(FPackedMaterialClosestHitPayload Payload)
+{
+#if ALLOW_STATIC_LIGHTING
+	// With static lighting sky and indirect irradiance was computed inside the material CHS
+	return Payload.GetIndirectIrradiance();
+#else
+	return GetSkySHDiffuse(Payload.GetWorldNormal()) * View.SkyLightColor.rgb;
+#endif
+}
+
 float3 CalculateLightingAtHit(
 	RaytracingAccelerationStructure TLAS,
 	RaytracingAccelerationStructure FarFieldTLAS,
@@ -869,8 +879,10 @@ float3 CalculateLightingAtHit(
 	
 	if (Context.bHitLightingSkylight)
 	{
+		const float3 HitIndirectIrradiance = GetHitIndirectIrradiance(Payload);
+
 		// Add diffuse part
-		Radiance += LumenMaterial.DiffuseColor * Payload.GetIndirectIrradiance();
+		Radiance += LumenMaterial.DiffuseColor * HitIndirectIrradiance;
 
 		// Add specular part
 		if (Context.bUseReflectionCaptures)
@@ -905,7 +917,7 @@ float3 CalculateLightingAtHit(
 		}
 		else
 		{
-			Radiance += LumenMaterial.ApproxFullyRoughSpecularColor * (1.0f - NextReflectionRayAlpha) * Payload.GetIndirectIrradiance();
+			Radiance += LumenMaterial.ApproxFullyRoughSpecularColor * (1.0f - NextReflectionRayAlpha) * HitIndirectIrradiance;
 		}
 	}
 	else
@@ -990,7 +1002,7 @@ FRayTracedLightingResult TraceAndCalculateRayTracedLighting(
 			FPackedMaterialClosestHitPayload Payload = (FPackedMaterialClosestHitPayload)0;
 			Payload.SetLumenPayload();
 			Payload.SetIndirectLightingRay();
-			Payload.SetRandom(0.5f); // Is an actual random number needed?
+			Payload.SetRandom(0.5f);
 
 		#if RECURSIVE_REFRACTION_TRACES
 			Context.InstanceMask |= RAY_TRACING_MASK_TRANSLUCENT;

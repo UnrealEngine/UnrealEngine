@@ -397,10 +397,10 @@ private:
 };
 
 enum class ERayTracingPayloadType : uint32; // actual enum is defined in /Shaders/Shared/RayTracingPayloadType.h
-typedef uint32(*TRaytracingPayloadSizeFunction)();
+typedef uint32(*TRaytracingPayloadSizeFunction)(EShaderPlatform ShaderPlatform);
 ENUM_CLASS_FLAGS(ERayTracingPayloadType);
 
-RENDERCORE_API uint32 GetRayTracingPayloadTypeMaxSize(ERayTracingPayloadType PayloadType);
+RENDERCORE_API uint32 GetRayTracingPayloadTypeMaxSize(ERayTracingPayloadType PayloadType, EShaderPlatform ShaderPlatform);
 RENDERCORE_API void RegisterRayTracingPayloadType(ERayTracingPayloadType PayloadType, uint32 PayloadSize, TRaytracingPayloadSizeFunction PayloadSizeFunction);
 
 struct FRegisterRayTracingPayloadTypeHelper

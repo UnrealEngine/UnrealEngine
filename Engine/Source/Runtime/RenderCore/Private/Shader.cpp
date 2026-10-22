@@ -572,7 +572,7 @@ void FShaderType::ModifyCompilationEnvironment(const FShaderPermutationParameter
 		checkf(IsRayTracingPayloadRegistered(RayTracingPayloadType), TEXT("Raytracing shader %s is using a payload type (%u) which was never registered"), Name, EnumToUnderlyingType(RayTracingPayloadType));
 
 		OutEnvironment.SetDefineAndCompileArgument(TEXT("RT_PAYLOAD_TYPE"), static_cast<uint32>(RayTracingPayloadType));
-		OutEnvironment.SetDefineAndCompileArgument(TEXT("RT_PAYLOAD_MAX_SIZE"), GetRayTracingPayloadTypeMaxSize(RayTracingPayloadType));
+		OutEnvironment.SetDefineAndCompileArgument(TEXT("RT_PAYLOAD_MAX_SIZE"), GetRayTracingPayloadTypeMaxSize(RayTracingPayloadType, Parameters.Platform));
 
 		if (   (uint32(RayTracingPayloadType) & uint32(ERayTracingPayloadType::RayTracingMaterial))
 			|| (uint32(RayTracingPayloadType) & uint32(ERayTracingPayloadType::GPULightmass))
@@ -3079,7 +3079,7 @@ void RegisterRayTracingPayloadType(ERayTracingPayloadType PayloadType, uint32 Pa
 	RegisteredRayTracingPayloads |= PayloadTypeInt;
 }
 
-uint32 GetRayTracingPayloadTypeMaxSize(ERayTracingPayloadType PayloadType)
+uint32 GetRayTracingPayloadTypeMaxSize(ERayTracingPayloadType PayloadType, EShaderPlatform ShaderPlatform)
 {
 	// Compute the largest payload size among all set bits
 	uint32 Result = 0;
@@ -3089,7 +3089,7 @@ uint32 GetRayTracingPayloadTypeMaxSize(ERayTracingPayloadType PayloadType)
 		const int32 PayloadIndex = FPlatformMath::CountTrailingZeros(PayloadTypeInt);
 		if (RayTracingPayloadSizeFunctions[PayloadIndex] != nullptr)
 		{
-			Result = FMath::Max(Result, RayTracingPayloadSizeFunctions[PayloadIndex]());
+			Result = FMath::Max(Result, RayTracingPayloadSizeFunctions[PayloadIndex](ShaderPlatform));
 		}
 		else
 		{
