@@ -60,7 +60,7 @@ namespace UE::Private
 
 		bool IsValid() const
 		{
-			return Hierarchy && Control && Component && TransformableHandleUtils::SkipTicking();
+			return Hierarchy && Control && Component;
 		}
 		
 		const URigHierarchy* Hierarchy = nullptr;
@@ -148,20 +148,7 @@ void UTransformableControlHandle::PreEvaluate(const bool bTick) const
 		}
 	}
 
-	if (TransformableHandleUtils::SkipTicking())
-	{
-		// TODO test UControlRigComponent with FAnimationEvaluationCache 
-		TransformableHandleUtils::EvaluateComponent(GetSkeletalMesh(), GetEvaluationTask());
-		return;
-	}
-	
-	if (!bTick)
-	{
-		return ControlRig->Evaluate_AnyThread();
-	}
-
-	// else full tick
-	TickTarget();
+	TransformableHandleUtils::EvaluateComponent(GetSkeletalMesh(), GetEvaluationTask());
 }
 
 void UTransformableControlHandle::TickTarget() const
@@ -178,13 +165,8 @@ void UTransformableControlHandle::TickTarget() const
 	
 	if (USkeletalMeshComponent* SkeletalMeshComponent = GetSkeletalMesh())
 	{
-		if (TransformableHandleUtils::SkipTicking())
-		{
-			TransformableHandleUtils::EvaluateComponent( GetSkeletalMesh() );
-			return;
-		}
-		
-		return TransformableHandleUtils::TickDependantComponents(SkeletalMeshComponent);
+		TransformableHandleUtils::EvaluateComponent( SkeletalMeshComponent );
+		return;
 	}
 
 	if (UControlRigComponent* ControlRigComponent = GetControlRigComponent())
@@ -210,9 +192,7 @@ void UTransformableControlHandle::SetGlobalTransform(const FTransform& InGlobal)
 		return;
 	}
 	
-	const FTransform ComponentTransform = TransformableHandleUtils::SkipTicking() ?
-		TransformableHandleUtils::GetGlobalTransform(BoundComponent, NAME_None) : 
-		BoundComponent->GetComponentTransform();
+	const FTransform ComponentTransform = TransformableHandleUtils::GetGlobalTransform(BoundComponent, NAME_None);
 
 	static const FRigControlModifiedContext Context(EControlRigSetKey::Never);
 	static constexpr bool bNotify = false, bSetupUndo = false, bPrintPython = false, bFixEulerFlips = false;
@@ -262,20 +242,17 @@ FTransform UTransformableControlHandle::GetGlobalTransform() const
 	}
 
 	const FTransform& ComponentTransform = BoundComponent->GetComponentTransform();
-	if (TransformableHandleUtils::SkipTicking())
+	if (USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(BoundComponent))
 	{
-		if (USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(BoundComponent))
+		if (!ControlRig->IsEvaluating())
 		{
-			if (!ControlRig->IsEvaluating())
+			const TSharedRef<const UE::Anim::FAnimationEvaluator> Evaluator = TransformableHandleUtils::EvaluateComponent( SkeletalMeshComponent, GetEvaluationTask() );
+			if (BoundComponent->GetAttachParent())
 			{
-				const TSharedRef<const UE::Anim::FAnimationEvaluator> Evaluator = TransformableHandleUtils::EvaluateComponent( SkeletalMeshComponent, GetEvaluationTask() );
-				if (BoundComponent->GetAttachParent())
-				{
-					return Cache * Evaluator->GetGlobalTransform(NAME_None);
-				}
+				return Cache * Evaluator->GetGlobalTransform(NAME_None);
 			}
-			return Cache * ComponentTransform;
 		}
+		return Cache * ComponentTransform;
 	}
 
 	const FRigElementKey& ControlKey = ControlElement->GetKey();
@@ -786,10 +763,7 @@ void UTransformableControlHandle::OnControlModified(
 			
 			Notify(Event);
 
-			if (TransformableHandleUtils::SkipTicking())
-			{
-				TransformableHandleUtils::MarkComponentForEvaluation(GetSkeletalMesh());
-			}
+			TransformableHandleUtils::MarkComponentForEvaluation(GetSkeletalMesh());
 		}
 		else if (Event == EHandleEvent::GlobalTransformUpdated)
 		{
@@ -815,10 +789,7 @@ void UTransformableControlHandle::OnControlModified(
 				const bool bPreTick = !ControlRig->IsAdditive() && bIsConstraintActive;
 				Notify(EHandleEvent::UpperDependencyUpdated, bPreTick);
 
-				if (TransformableHandleUtils::SkipTicking())
-				{
-					TransformableHandleUtils::MarkComponentForEvaluation(GetSkeletalMesh());
-				}
+				TransformableHandleUtils::MarkComponentForEvaluation(GetSkeletalMesh());
 			}
 		}
 	}

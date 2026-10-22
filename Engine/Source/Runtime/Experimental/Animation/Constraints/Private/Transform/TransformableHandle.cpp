@@ -100,32 +100,22 @@ void UTransformableComponentHandle::TickTarget() const
 		return;
 	}
 	
-	if (TransformableHandleUtils::SkipTicking())
+	if (SocketName != NAME_None)
 	{
-		if (SocketName != NAME_None)
-		{
-			TransformableHandleUtils::EvaluateComponent(Component.Get()); 
-		}
-	}
-	else
-	{
-		TransformableHandleUtils::TickDependantComponents(Component.Get());	
+		TransformableHandleUtils::EvaluateComponent(Component.Get()); 
 	}
 }
 
-void UTransformableComponentHandle::PreEvaluate(const bool bTickSkeletalMeshes) const
+void UTransformableComponentHandle::PreEvaluate(const bool bTick) const
 {
 	if (!Component.IsValid())
 	{
 		return;
 	}
 	
-	if (TransformableHandleUtils::SkipTicking())
+	if (SocketName != NAME_None)
 	{
-		if (SocketName != NAME_None)
-		{
-			TransformableHandleUtils::EvaluateComponent(Component.Get());
-		}
+		TransformableHandleUtils::EvaluateComponent(Component.Get());
 	}
 }
 
@@ -179,19 +169,14 @@ FTransform UTransformableComponentHandle::GetGlobalTransform() const
 		return FTransform::Identity;
 	}
 	
-	if (TransformableHandleUtils::SkipTicking())
+	constexpr bool bValidForTransforms = true;
+	const TSharedRef<const UE::Anim::FAnimationEvaluator> AnimationEvaluator = TransformableHandleUtils::EvaluateComponent(SceneComponent);
+	if (AnimationEvaluator->IsValid(bValidForTransforms))
 	{
-		constexpr bool bValidForTransforms = true;
-		const TSharedRef<const UE::Anim::FAnimationEvaluator> AnimationEvaluator = TransformableHandleUtils::EvaluateComponent(SceneComponent);
-		if (AnimationEvaluator->IsValid(bValidForTransforms))
-		{
-			return AnimationEvaluator->GetGlobalTransform(SocketName);
-		}
-		
-		return TransformableHandleUtils::EvaluateGlobalTransform(SceneComponent, SocketName);
+		return AnimationEvaluator->GetGlobalTransform(SocketName);
 	}
 	
-	return Component.IsValid() ? Component->GetSocketTransform(SocketName) : FTransform::Identity;
+	return TransformableHandleUtils::EvaluateGlobalTransform(SceneComponent, SocketName);
 }
 
 UObject* UTransformableComponentHandle::GetPrerequisiteObject() const

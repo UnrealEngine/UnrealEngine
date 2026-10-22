@@ -9,39 +9,14 @@
 namespace UE::Anim::Constraints
 {
 
-static bool	bUseFastEvaluation = true;
-static FAutoConsoleVariableRef CVarUseFastEvaluation(
-	TEXT("Constraints.UseFastEvaluation"),
-	bUseFastEvaluation,
-	TEXT("Whether to enable fast sequential constraints evaluation. (default is true)") );
-
-bool UseFastEvaluation()
-{
-	return bUseFastEvaluation && TransformableHandleUtils::SkipTicking();
-}
-
 void EvaluateConstraints(TConstArrayView<TWeakObjectPtr<UTickableConstraint>> InConstraints)
 {
-	if (UseFastEvaluation())
+	FSequentialConstraintsEvaluator Evaluator;
+	for (const TWeakObjectPtr<UTickableConstraint>& Constraint : InConstraints)
 	{
-		FSequentialConstraintsEvaluator Evaluator;
-		for (const TWeakObjectPtr<UTickableConstraint>& Constraint : InConstraints)
+		if (Constraint.IsValid())
 		{
-			if (Constraint.IsValid())
-			{
-				Evaluator.DoEvaluate(Constraint.Get());
-			}
-		}
-	}
-	else
-	{
-		static constexpr bool bTickHandles = true;
-		for (const TWeakObjectPtr<UTickableConstraint>& InConstraint : InConstraints)
-		{
-			if (InConstraint.IsValid())
-			{
-				InConstraint->Evaluate(bTickHandles);
-			}
+			Evaluator.DoEvaluate(Constraint.Get());
 		}
 	}
 }
@@ -54,11 +29,6 @@ FSequentialConstraintsEvaluator::FSequentialConstraintsEvaluator(USceneComponent
 
 void FSequentialConstraintsEvaluator::DoEvaluate(UTickableConstraint* InConstraint, const FConstraintTickFunction* InConstraintTickFunction)
 {
-	if (!ensure(UE::Anim::Constraints::UseFastEvaluation()))
-	{
-		return;
-	}
-	
 	const bool bIsConstraintActive = InConstraint && InConstraint->IsFullyActive();
 	if (!bIsConstraintActive)
 	{
@@ -75,21 +45,21 @@ void FSequentialConstraintsEvaluator::DoEvaluate(UTickableConstraint* InConstrai
 	
 	if (UTickableTransformConstraint* TransformConstraint = Cast<UTickableTransformConstraint>(InConstraint))
 	{
-		bool bAlsoTick = false;
+		bool bMarkParentForEvaluation = false;
 		if (USceneComponent* Component = TransformableHandleUtils::GetTarget<USceneComponent>(TransformConstraint->ParentTRSHandle))
 		{
 			if (Component != LastMarkedForEvaluation)
 			{
-				bAlsoTick = true;
+				bMarkParentForEvaluation = true;
 				LastMarkedForEvaluation = Component;
 			}
 		}
-		InConstraint->Evaluate(bAlsoTick);
+		InConstraint->Evaluate(bMarkParentForEvaluation);
 	}
 	else
 	{
-		static constexpr bool bTickHandles = true;
-		InConstraint->Evaluate(bTickHandles);	
+		static constexpr bool bMarkParentForEvaluation = true;
+		InConstraint->Evaluate(bMarkParentForEvaluation);	
 	}
 }
 

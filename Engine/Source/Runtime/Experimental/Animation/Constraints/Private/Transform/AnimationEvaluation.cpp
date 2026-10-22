@@ -15,10 +15,10 @@
 namespace UE::Anim
 {
 
-static bool	bLogNewEvaluation = false;
-static FAutoConsoleVariableRef CVarLogNewEvaluation(
-	TEXT("Constraints.LogNewEvaluation"),
-	bLogNewEvaluation,
+static bool	bLogEvaluation = false;
+static FAutoConsoleVariableRef CVarLogEvaluation(
+	TEXT("Constraints.LogEvaluation"),
+	bLogEvaluation,
 	TEXT("Log new constraints' evaluation scheme.")
 );
 
@@ -226,7 +226,7 @@ void FAnimationEvaluator::BindDelegates()
 			FOnBoneTransformsFinalizedMultiCast::FDelegate::CreateRaw(this, &FAnimationEvaluator::BoneTransformsFinalized);
 		OnBoneTransformsFinalizedHandle = RawSkeletalMeshComponent->RegisterOnBoneTransformsFinalizedDelegate(OnBoneTransformsFinalizedDelegate);
 		
-		if (bLogNewEvaluation)
+		if (bLogEvaluation)
 		{
 			UE_LOGF(LogTemp, Warning, "[%p] FAnimationEvaluator register finalize bone from %ls", this, *GetComponentName(RawSkeletalMeshComponent));
 		}
@@ -241,7 +241,7 @@ void FAnimationEvaluator::UnbindDelegates()
 		if (USkeletalMeshComponent* RawSkeletalMeshComponent = SkeletalMeshComponent.Get(bEvenIfPendingKill))
 		{
 			RawSkeletalMeshComponent->UnregisterOnBoneTransformsFinalizedDelegate(OnBoneTransformsFinalizedHandle);
-			if (bLogNewEvaluation)
+			if (bLogEvaluation)
 			{
 				UE_LOGF(LogTemp, Warning, "[%p]  FAnimationEvaluator unregister finalize bone from %ls", this, *GetComponentName(RawSkeletalMeshComponent));
 			}
@@ -410,7 +410,7 @@ void FAnimationEvaluator::EvaluateAnimation()
 		}
 		else
 		{
-			if (bLogNewEvaluation)
+			if (bLogEvaluation)
 			{
 				UE_LOGF(LogTemp, Warning, "EvaluateTask %ls", *PostEvaluationTask.Guid.ToString() );
 			}
@@ -492,7 +492,7 @@ void FAnimationEvaluationCache::MarkForEvaluation(const USkeletalMeshComponent* 
 		{
 			if (AnimationEvaluator->IsValid())
 			{
-				if (bLogNewEvaluation)
+				if (bLogEvaluation)
 				{
 					UE_LOGF(LogTemp, Warning, "Marked %ls's evaluator for evaluation.", *GetComponentName(InSkeletalMeshComponent));
 				}
@@ -528,7 +528,7 @@ TSharedRef<const FAnimationEvaluator> FAnimationEvaluationCache::GetEvaluator(US
 
 	if (!AnimationEvaluator->IsValid())
 	{
-		if (bLogNewEvaluation)
+		if (bLogEvaluation)
 		{
 			UE_LOGF(LogTemp, Warning, "%ls %ls's evaluator for evaluation.",
 				bCreated ? TEXT("Create new") : TEXT("Update"), *GetComponentName(InSkeletalMeshComponent));
@@ -554,7 +554,7 @@ TSharedRef<const FAnimationEvaluator> FAnimationEvaluationCache::GetEvaluator(US
 	const bool bAdded = AnimationEvaluator->AddPostEvaluationTask(InTask);
 	if (!AnimationEvaluator->IsValid())
 	{
-		if (bLogNewEvaluation)
+		if (bLogEvaluation)
 		{
 			UE_LOGF(LogTemp, Warning, "%ls %ls's evaluator for evaluation.",
 				bCreated ? TEXT("Create new") : TEXT("Update"), *GetComponentName(InSkeletalMeshComponent));

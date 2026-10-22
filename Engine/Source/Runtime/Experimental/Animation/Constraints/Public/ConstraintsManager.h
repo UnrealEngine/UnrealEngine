@@ -82,7 +82,7 @@ public:
 	virtual FConstraintTickFunction::ConstraintFunction GetFunction() const PURE_VIRTUAL(GetFunction, return {};);
 
 	/** Evaluates the constraint in a context where it's mot done thru the ConstraintTick's tick function. */
-	CONSTRAINTS_API virtual void Evaluate(bool bTickHandlesAlso = false) const;
+	CONSTRAINTS_API virtual void Evaluate(bool bMarkParentForEvaluation = false) const;
 
 	/** Whether or not it's valid for example it may not be fully loaded, missing handles or set to not be valid*/
 	virtual bool IsValid(const bool bDeepCheck = true) const PURE_VIRTUAL(IsValid, return false;);

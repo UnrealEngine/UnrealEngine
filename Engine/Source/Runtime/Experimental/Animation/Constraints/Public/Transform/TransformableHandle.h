@@ -86,7 +86,7 @@ public:
 
 	/**
 	 * Perform any pre-evaluation of the handle to ensure that the transform data are up to date.
-	 * @param bTick to force any pre-evaluation ticking. Default is false.
+	 * @param bTick to also call TickTarget(). Default is false.
 	*/
 	virtual void PreEvaluate(const bool bTick = false) const;
 	
@@ -182,10 +182,9 @@ public:
 
 	/**
 	 * Perform any pre-evaluation of the handle to ensure that the transform data is up to date.
-	 * @param bTickSkeletalMeshes to force any pre-evaluation ticking. The rig will still be pre-evaluated even
-	 * if bTick is false (it just won't tick the bound skeletal meshes) Default is false.
+	 * @param bTick unused by the component handle (the target is evaluated if it is bound to a socket).
 	*/
-	CONSTRAINTS_API virtual void PreEvaluate(const bool bTickSkeletalMeshes = false) const override;
+	CONSTRAINTS_API virtual void PreEvaluate(const bool bTick = false) const override;
 	
 	/** Returns the target object containing the tick function (e.i. Component). */
 	CONSTRAINTS_API virtual UObject* GetPrerequisiteObject() const override;

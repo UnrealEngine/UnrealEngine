@@ -155,7 +155,7 @@ bool UTickableConstraint::IsFullyActive() const
 	return Active;
 }
 
-void UTickableConstraint::Evaluate(bool bTickHandlesAlso) const
+void UTickableConstraint::Evaluate(bool bMarkParentForEvaluation) const
 {
 	for (const auto& [WeakLevel, UniqueFunction] : ConstraintTicks)
 	{

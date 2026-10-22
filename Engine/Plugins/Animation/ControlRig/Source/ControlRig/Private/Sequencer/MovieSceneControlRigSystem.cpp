@@ -1188,12 +1188,9 @@ struct FEvaluateBaseControlRigs
 		USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(FControlRigObjectBinding::GetBindableObject(BoundObject));
 		auto MarkRigForEvaluationIfAdditive = [ControlRig, SkeletalMeshComponent]()
 		{
-			if (TransformableHandleUtils::SkipTicking())
+			if (SkeletalMeshComponent && ControlRig && ControlRig->IsAdditive())
 			{
-				if (SkeletalMeshComponent && ControlRig && ControlRig->IsAdditive())
-				{
-					TransformableHandleUtils::MarkComponentForEvaluation(SkeletalMeshComponent);
-				}
+				TransformableHandleUtils::MarkComponentForEvaluation(SkeletalMeshComponent);
 			}
 		};
 		
@@ -1214,7 +1211,7 @@ struct FEvaluateBaseControlRigs
 				Constraint->ResolveBoundObjects(SequenceID, SharedPlaybackState, ControlRig);
 				Constraint->SetActive(Value);
 
-				if (TransformConstraint && Value && TransformableHandleUtils::SkipTicking())
+				if (TransformConstraint && Value)
 				{
 					MarkRigForEvaluationIfAdditive();
 					

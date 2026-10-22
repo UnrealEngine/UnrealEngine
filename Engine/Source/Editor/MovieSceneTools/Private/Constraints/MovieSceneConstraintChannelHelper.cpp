@@ -68,7 +68,6 @@ void FCompensationEvaluator::ComputeLocalTransforms(UWorld* InWorld, const FEval
 	};
 	
 	bool bShouldPrepareParent = false;
-	if (TransformableHandleUtils::SkipTicking())
 	{
 		USceneComponent* ChildComponent = TransformableHandleUtils::GetTarget<USceneComponent>(Handle);
 		USceneComponent* ParentComponent = TransformableHandleUtils::GetTarget<USceneComponent>(Constraint->ParentTRSHandle);

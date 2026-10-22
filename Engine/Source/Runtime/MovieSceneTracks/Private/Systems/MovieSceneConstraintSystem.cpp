@@ -178,7 +178,7 @@ struct FEvaluateConstraintChannels
 			// this has to be done once the constraint initialized
 			TransformConstraint->ResolveBoundObjects(TargetInstance.GetSequenceID(), SharedPlaybackState);
 
-			if (Value && TransformableHandleUtils::SkipTicking())
+			if (Value)
 			{
 				if (UTransformableComponentHandle* ParentHandle = Cast<UTransformableComponentHandle>(TransformConstraint->ParentTRSHandle))
 				{

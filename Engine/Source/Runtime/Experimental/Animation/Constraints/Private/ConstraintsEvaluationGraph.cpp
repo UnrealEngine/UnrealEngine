@@ -5,7 +5,6 @@
 #include "ConstraintsManager.h"
 #include "ConstraintSubsystem.h"
 #include "Algo/TopologicalSort.h"
-#include "Transform/TransformableHandleUtils.h"
 
 namespace ConstraintsEvaluationGraph
 {
@@ -172,17 +171,7 @@ void FConstraintsEvaluationGraph::Evaluate(FConstraintNode* InNode)
 	
 	// evaluate
 	TGuardValue<bool> ReentrantGuard(InNode->bEvaluating, true);
-	if (UE::Anim::Constraints::UseFastEvaluation())
-	{
-		SequentialEvaluator.DoEvaluate(Constraint.Get(), InNode->ConstraintTick);
-	}
-	else 
-	{
-		if (Constraint->IsFullyActive() && InNode->ConstraintTick->IsTickFunctionRegistered() && InNode->ConstraintTick->IsTickFunctionEnabled())
-		{
-			Constraint->Evaluate(TransformableHandleUtils::SkipTicking());
-		}
-	}
+	SequentialEvaluator.DoEvaluate(Constraint.Get(), InNode->ConstraintTick);
 	InNode->bMarkedForEvaluation = false;
 
 	// evaluate dependencies

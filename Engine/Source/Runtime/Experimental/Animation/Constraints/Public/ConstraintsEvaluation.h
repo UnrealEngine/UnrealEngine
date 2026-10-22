@@ -13,7 +13,6 @@ class USceneComponent;
 
 /**
  * FSequentialConstraintsEvaluator provides a sequential constraint evaluation scheme, ensuring that parents are marked for evaluation only if necessary.
- * NOTE: this scheme is only effective if UseFastEvaluation() is true.
  */
 
 struct FSequentialConstraintsEvaluator 
@@ -28,9 +27,10 @@ private:
 namespace UE::Anim::Constraints
 {
 	/* Whether the fast sequential evaluation is enabled. */
-	bool UseFastEvaluation();
+	UE_DEPRECATED(5.9, "UseFastEvaluation is deprecated and no longer used (enabled by default).")
+	inline bool UseFastEvaluation() { return true; }
 
-	/* Evaluate all the constraints sequentially. this will use a faster evaluation scheme UseFastEvaluation() is true. */
+	/* Evaluate all the constraints sequentially. */
 	void UE_API EvaluateConstraints(TConstArrayView<TWeakObjectPtr<UTickableConstraint>> InConstraints);
 }
 

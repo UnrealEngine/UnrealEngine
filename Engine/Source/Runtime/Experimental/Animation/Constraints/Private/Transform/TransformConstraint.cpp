@@ -19,44 +19,6 @@
 namespace UE::Private
 {
 
-bool ShouldForceChildDependency()
-{
-	return TransformableHandleUtils::SkipTicking();
-}
-
-bool ShouldForceParentDependency()
-{
-	return !TransformableHandleUtils::SkipTicking();
-}
-	
-bool ShouldPreEvaluateChild()
-{
-	return !TransformableHandleUtils::SkipTicking();
-}
-
-bool ShouldPreEvaluateParent()
-{
-	return TransformableHandleUtils::SkipTicking();
-}
-	
-void PreEvaluateChild(const TObjectPtr<UTransformableHandle>& InHandle) 
-{
-	if (ShouldPreEvaluateChild() && ::IsValid(InHandle))
-	{
-		constexpr bool bTickChild = false;
-		InHandle->PreEvaluate(bTickChild);
-	}
-}
-
-void PreEvaluateParent(const TObjectPtr<UTransformableHandle>& InHandle) 
-{
-	if (ShouldPreEvaluateParent() && ::IsValid(InHandle))
-	{
-		constexpr bool bTickParent = false;
-		InHandle->PreEvaluate(bTickParent);
-	}
-}
-
 UObject* GetHandleTarget(const TObjectPtr<UTransformableHandle>& InHandle)
 {
 	return IsValid(InHandle) ? InHandle->GetTarget().Get() : nullptr; 
@@ -304,30 +266,13 @@ void UTickableTransformConstraint::SetupDependencies(const UWorld* InWorld)
 		return;
 	}
 
-	FTickFunction* ParentTickFunction = GetParentHandleTickFunction();
-	FTickFunction* ChildTickFunction = GetChildHandleTickFunction();
-
-	if (UE::Private::ShouldForceParentDependency() && ParentTickFunction && (ChildTickFunction != ParentTickFunction))
-	{
-		// manage dependencies
-		// force ConstraintTickFunction to tick after InParent does.
-		// Note that this might not register anything if the parent can't tick (static meshes for instance)
-		FConstraintTickFunction& ConstraintTick = GetTickFunction(InWorld);
-		ConstraintTick.AddPrerequisite(ParentTRSHandle->GetPrerequisiteObject(), *ParentTickFunction);
-	}
-
 	// TODO also check for cycle dependencies here
-	if (ChildTickFunction)
+	if (FTickFunction* ChildTickFunction = GetChildHandleTickFunction())
 	{
-		USkeletalMeshComponent* ChildOwner = Cast<USkeletalMeshComponent>(ChildTRSHandle->GetTarget().Get());
-		if (ChildOwner == nullptr || UE::Private::ShouldForceChildDependency())
-		{
-			// force InChild to tick after ConstraintTickFunction does.
-			// Note that this might not register anything if the child can't tick (static meshes for instance)
-			// Also don't do if it's a skeletal mesh will cause cycle. (to be updated)
-			FConstraintTickFunction& ConstraintTick = GetTickFunction(InWorld);
-			ChildTickFunction->AddPrerequisite(this, ConstraintTick);
-		}
+		// force InChild to tick after ConstraintTickFunction does.
+		// Note that this might not register anything if the child can't tick (static meshes for instance)
+		FConstraintTickFunction& ConstraintTick = GetTickFunction(InWorld);
+		ChildTickFunction->AddPrerequisite(this, ConstraintTick);
 	}
 }
 
@@ -349,7 +294,8 @@ void UTickableTransformConstraint::EnsurePrimaryDependency(const UWorld* InWorld
 			// if the constraint has no prerex at this stage, this means that the parent tick function
 			// is not registered or can't tick (static meshes for instance) so look for the first parent tick function if any.
 			// In a context of adding several constraints, we want to make sure that the evaluation order is the right one
-			FTickPrerequisite PrimaryPrerex = ParentTRSHandle->GetPrimaryPrerequisite(UE::Private::ShouldForceParentDependency());
+			constexpr bool bAllowThis = false;
+			FTickPrerequisite PrimaryPrerex = ParentTRSHandle->GetPrimaryPrerequisite(bAllowThis);
 			if (FTickFunction* PotentialFunction = PrimaryPrerex.Get())
 			{
 				TSet<const FTickFunction*> VisitedFunctions;
@@ -431,22 +377,15 @@ void UTickableTransformConstraint::ResolveBoundObjects(FMovieSceneSequenceID Loc
 	}
 }
 
-void UTickableTransformConstraint::Evaluate(bool bTickHandlesAlso) const
+void UTickableTransformConstraint::Evaluate(bool bMarkParentForEvaluation) const
 {
 	if (IsFullyActive())
 	{
-		if (bTickHandlesAlso)
+		if (bMarkParentForEvaluation)
 		{
-			if (TransformableHandleUtils::SkipTicking())
+			if (USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(ParentTRSHandle->GetTarget()))
 			{
-				if (USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(ParentTRSHandle->GetTarget()))
-				{
-					TransformableHandleUtils::MarkComponentForEvaluation(SkeletalMeshComponent);
-				}
-			}
-			else
-			{
-				ParentTRSHandle->TickTarget();
+				TransformableHandleUtils::MarkComponentForEvaluation(SkeletalMeshComponent);
 			}
 		}
 		Super::Evaluate();
@@ -599,20 +538,10 @@ FTickFunction* UTickableTransformConstraint::GetHandleTickFunction(const TObject
 
 void UTickableTransformConstraint::PreEvaluate() const
 {
-	UE::Private::PreEvaluateParent(ParentTRSHandle);
-	UE::Private::PreEvaluateChild(ChildTRSHandle);
-}
-
-void UTickableTransformConstraint::PostEvaluate() const
-{
-	if (TransformableHandleUtils::SkipTicking())
+	if (::IsValid(ParentTRSHandle))
 	{
-		return;	
-	}
-	
-	if (ChildTRSHandle)
-	{
-		ChildTRSHandle->TickTarget();
+		constexpr bool bTickTarget = false;
+		ParentTRSHandle->PreEvaluate(bTickTarget);
 	}
 }
 
@@ -820,8 +749,6 @@ FConstraintTickFunction::ConstraintFunction UTickableTranslationConstraint::GetF
 		Transform.SetLocation(NewTranslation);
 			
 		SetChildGlobalTransform(Transform);
-
-		PostEvaluate();
 	};
 }
 
@@ -967,8 +894,6 @@ FConstraintTickFunction::ConstraintFunction UTickableRotationConstraint::GetFunc
 		Transform.SetRotation(NewRotation);
 		
 		SetChildGlobalTransform(Transform);
-
-		PostEvaluate();
 	};
 }
 
@@ -1117,8 +1042,6 @@ FConstraintTickFunction::ConstraintFunction UTickableScaleConstraint::GetFunctio
 		Transform.SetScale3D(NewScale);
 		
 		SetChildGlobalTransform(Transform);
-
-		PostEvaluate();
 	};
 }
 
@@ -1281,8 +1204,6 @@ FConstraintTickFunction::ConstraintFunction UTickableParentConstraint::GetFuncti
 		}
 
 		SetChildGlobalTransform(TargetTransform);
-
-		PostEvaluate();
 	};
 }
 
@@ -1438,8 +1359,6 @@ FConstraintTickFunction::ConstraintFunction UTickableLookAtConstraint::GetFuncti
 				FTransform Transform = ChildTransform;
 				Transform.SetRotation(Rotation.GetNormalized());
 				SetChildGlobalTransform(Transform);
-
-				PostEvaluate();
 			}
 		}
 	};

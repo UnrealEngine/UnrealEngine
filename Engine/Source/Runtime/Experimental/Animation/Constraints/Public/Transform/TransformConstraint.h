@@ -59,8 +59,8 @@ public:
 	/** Create duplicate with new Outer*/
 	CONSTRAINTS_API virtual UTickableConstraint* Duplicate(UObject* NewOuter) const override;
 
-	/** Override the evaluate so we can tick our handles*/
-	CONSTRAINTS_API virtual void Evaluate(bool bTickHandlesAlso = false) const override;
+	/** Override the evaluate so we can mark the parent for evaluation*/
+	CONSTRAINTS_API virtual void Evaluate(bool bMarkParentForEvaluation = false) const override;
 
 	/** Sets the Active value and enable/disable the tick function. */
 	CONSTRAINTS_API virtual void SetActive(const bool bIsActive) override;
@@ -160,7 +160,8 @@ protected:
 	void PreEvaluate() const;
 
 	/** Perform necessary post-evaluation steps after calculating the constraint's result. */
-    void PostEvaluate() const;
+	UE_DEPRECATED(5.9, "PostEvaluate is deprecated and no longer used.")
+    void PostEvaluate() const {}
 
 public:
 	/** (Re-)Registers the constraint function and (re-)binds the required delegates*/

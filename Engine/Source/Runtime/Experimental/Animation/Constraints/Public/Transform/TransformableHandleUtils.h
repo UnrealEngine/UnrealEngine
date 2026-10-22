@@ -14,13 +14,16 @@ class UTransformableHandle;
 namespace TransformableHandleUtils
 {
 	/** Returns true if the constraints' evaluation scheme should skip ticking skeletal meshes. */
-	CONSTRAINTS_API bool SkipTicking();
+	UE_DEPRECATED(5.9, "SkipTicking is deprecated and no longer used. (enabled by default)")
+	CONSTRAINTS_API inline bool SkipTicking() { return true; }
 
 	/** Force ticking all the skeletal meshes related to this component. */
-	CONSTRAINTS_API void TickDependantComponents(USceneComponent* InComponent);
+	UE_DEPRECATED(5.9, "TickDependantComponents is deprecated and no longer used.")
+	CONSTRAINTS_API inline void TickDependantComponents(USceneComponent* InComponent) {}
 	
 	/** Force ticking InSkeletalMeshComponent. */
-	CONSTRAINTS_API void TickSkeletalMeshComponent(USkeletalMeshComponent* InSkeletalMeshComponent);
+	UE_DEPRECATED(5.9, "TickSkeletalMeshComponent is deprecated and no longer used.")
+	CONSTRAINTS_API inline void TickSkeletalMeshComponent(USkeletalMeshComponent* InSkeletalMeshComponent) {}
 
 	/**
 	 * Mark InSceneComponent for animation evaluation.

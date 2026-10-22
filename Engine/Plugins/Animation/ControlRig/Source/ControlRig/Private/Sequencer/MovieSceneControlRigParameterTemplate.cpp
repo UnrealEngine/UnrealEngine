@@ -1494,12 +1494,9 @@ struct FControlRigParameterExecutionToken : IMovieSceneExecutionToken
 					USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(FControlRigObjectBinding::GetBindableObject(BoundObject));
 					auto MarkRigForEvaluationIfAdditive = [ControlRig, SkeletalMeshComponent]()
 					{
-						if (TransformableHandleUtils::SkipTicking())
+						if (SkeletalMeshComponent && ControlRig && ControlRig->IsAdditive())
 						{
-							if (SkeletalMeshComponent && ControlRig && ControlRig->IsAdditive())
-							{
-								TransformableHandleUtils::MarkComponentForEvaluation(SkeletalMeshComponent);
-							}
+							TransformableHandleUtils::MarkComponentForEvaluation(SkeletalMeshComponent);
 						}
 					};
 										
@@ -1519,7 +1516,7 @@ struct FControlRigParameterExecutionToken : IMovieSceneExecutionToken
 							ConstraintValue.Constraint->ResolveBoundObjects(Operand.SequenceID, SharedPlaybackState, ControlRig);
 							ConstraintValue.Constraint->SetActive(ConstraintValue.Value);
 
-							if (TransformConstraint && ConstraintValue.Value && TransformableHandleUtils::SkipTicking())
+							if (TransformConstraint && ConstraintValue.Value)
 							{
 								MarkRigForEvaluationIfAdditive();
 								

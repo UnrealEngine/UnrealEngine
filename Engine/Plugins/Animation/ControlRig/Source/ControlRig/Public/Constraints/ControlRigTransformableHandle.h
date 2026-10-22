@@ -92,8 +92,7 @@ public:
 
 	/**
 	 * Perform any pre-evaluation of the handle to ensure that the transform data is up to date.
-	 * @param bTick to force any pre-evaluation ticking. The rig will still be pre-evaluated even
-	 * if bTick is false (it just won't tick the bound skeletal meshes) Default is false.
+	 * @param bTick unused by the control handle (the rig is always pre-evaluated).
 	*/
 	UE_API virtual void PreEvaluate(const bool bTick = false) const override;
 
