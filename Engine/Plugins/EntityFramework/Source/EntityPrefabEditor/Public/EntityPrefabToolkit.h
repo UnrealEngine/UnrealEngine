@@ -190,9 +190,6 @@ protected:
 	/* Overrides the Ctrl+B action, browsing to any prefabs that are currently selected in the Outliner. By default, browses to the opened asset */
 	virtual void FindInContentBrowser_Execute() override;
 
-	virtual void OnAssetsSaved(const TArray<UObject*>& SavedObjects) override;
-	virtual void OnAssetsSavedAs(const TArray<UObject*>& SavedObjects) override;
-
 	/** Creates a required tab for prefab editing */
 	UE_API virtual TSharedRef<SDockTab> SpawnTab_Viewport(const FSpawnTabArgs& Args) override;
 	UE_API virtual TSharedRef<SDockTab> SpawnTab_Outliner(const FSpawnTabArgs& Args);
@@ -217,8 +214,8 @@ private:
 
 	void OnEntityProxyActorsToggled();
 
-	// Updates the root row on the prefab's published editing scope stack to keep Verse access scope resolution in sync
-	void UpdateEditingScopeRootRow();
+	// Stores the root row on the prefab's published editing scope stack to keep Verse access scope resolution in sync
+	void SetEditingScopeRootRow(UE::Editor::DataStorage::RowHandle NewRootRow);
 
 	bool SelectionContainsRootEntity() const;
 	void UpdateGizmoPivotLocation(TConstArrayView<TWeakObjectPtr<verse::entity>> EntitySelection, TConstArrayView<TWeakObjectPtr<verse::component>> ComponentSelection);

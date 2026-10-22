@@ -761,14 +761,18 @@ void FEntityPrefabToolkit::OnEntityProxyActorsToggled()
 	ClearSelection();
 }
 
-void FEntityPrefabToolkit::UpdateEditingScopeRootRow()
+void FEntityPrefabToolkit::SetEditingScopeRootRow(UE::Editor::DataStorage::RowHandle NewRootRow)
 {
 	using namespace UE::Editor::DataStorage;
-	using namespace UE::Editor::DataStorage::Scope;
 
 	if (!DataStorage || !DataStorage->IsRowAvailable(PrefabEditorScopeRow))
 	{
 		return;
+	}
+
+	if (!DataStorage->IsRowAvailable(NewRootRow))
+	{
+		NewRootRow = InvalidRowHandle;
 	}
 
 	const FEditingVerseScopeStack* Existing = DataStorage->GetScopeData<FEditingVerseScopeStack>(PrefabEditorScopeRow);
@@ -778,30 +782,17 @@ void FEntityPrefabToolkit::UpdateEditingScopeRootRow()
 		return;
 	}
 
-	FEditingVerseScopeStack ScopeStack = *Existing;
-	if (const ICompatibilityProvider* Compatibility = GetDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName))
+	if (Existing->Stack[0].RootRow == NewRootRow)
 	{
-		const RowHandle RootEntityRow = Compatibility->FindRowWithCompatibleObject(RootEntity);
-		ScopeStack.Stack[0].RootRow = DataStorage->IsRowAvailable(RootEntityRow) ? RootEntityRow : InvalidRowHandle;
+		return;
 	}
+
+	FEditingVerseScopeStack ScopeStack = *Existing;
+	ScopeStack.Stack[0].RootRow = NewRootRow;
 	DataStorage->SetScopeData<FEditingVerseScopeStack>(PrefabEditorScopeRow, MoveTemp(ScopeStack));
 
 	// The verse access walk stops at RootRow, so re-filter against the new one
 	bVerseAccessNeedsRefresh = true;
-}
-
-void FEntityPrefabToolkit::OnAssetsSaved(const TArray<UObject*>& SavedObjects)
-{
-	FBaseAssetToolkit::OnAssetsSaved(SavedObjects);
-
-	UpdateEditingScopeRootRow();
-}
-
-void FEntityPrefabToolkit::OnAssetsSavedAs(const TArray<UObject*>& SavedObjects)
-{
-	FBaseAssetToolkit::OnAssetsSavedAs(SavedObjects);
-
-	UpdateEditingScopeRootRow();
 }
 
 TArray<TWeakObjectPtr<verse::entity>> FEntityPrefabToolkit::QuerySelectedEntities() const
@@ -3832,6 +3823,29 @@ void FEntityPrefabToolkit::SetupQueries()
 				})
 			.Where()
 				.Any<FVerseTypeInfoTag>()
+			.Compile()));
+
+		// Rebuilding this prefab's class replaces the root entity's row. Store the new one so the scope's root row doesn't point at the old one.
+		// TODO: Remove this if reinstancing stops destroying TEDS rows.
+		QueryHandles.Add(DataStorage->RegisterQuery(
+			Select(
+				TEXT("Update editing scope root row on root entity add"),
+				FObserver::OnAdd<FPrefabColumn>().SetExecutionMode(EExecutionMode::GameThread),
+				[this](IQueryContext& Context, RowHandle Row, const FPrefabColumn&, const FTypedElementUObjectColumn& ObjectColumn)
+				{
+					const UClass* PrefabGeneratedClass = GetPrefabGeneratedClass();
+					if (PrefabGeneratedClass == nullptr || ObjectColumn.Object.Get() != PrefabGeneratedClass->GetDefaultObject(/*bCreateIfNeeded=*/ false))
+					{
+						return;
+					}
+
+					Context.PushCommand([this, Row]()
+					{
+						SetEditingScopeRootRow(Row);
+					});
+				})
+			.Where()
+				.All<FEntityTag, FTypedElementClassDefaultObjectTag>()
 			.Compile()));
 	}
 	else
