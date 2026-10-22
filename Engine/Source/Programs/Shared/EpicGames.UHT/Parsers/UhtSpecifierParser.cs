@@ -19,11 +19,7 @@ namespace EpicGames.UHT.Parsers
 	/// </summary>
 	public class UhtSpecifierParser : IUhtMessageExtraContext
 	{
-		struct DeferredSpecifier
-		{
-			public UhtSpecifier _specifier;
-			public object? _value;
-		}
+		private readonly record struct DeferredSpecifier(UhtSpecifier Specifier, object? Value);
 
 		/// <summary>
 		/// For a given header file, we share a common specifier parser to reduce the number of allocations.
@@ -148,7 +144,7 @@ namespace EpicGames.UHT.Parsers
 		{
 			foreach (DeferredSpecifier deferred in _deferredSpecifiers)
 			{
-				Dispatch(deferred._specifier, deferred._value);
+				Dispatch(deferred.Specifier, deferred.Value);
 			}
 			_deferredSpecifiers.Clear();
 		}
@@ -187,7 +183,7 @@ namespace EpicGames.UHT.Parsers
 					if (specifier.When == UhtSpecifierWhen.Deferred)
 					{
 						_deferredSpecifiers ??= [];
-						_deferredSpecifiers.Add(new DeferredSpecifier { _specifier = specifier, _value = value });
+						_deferredSpecifiers.Add(new(Specifier: specifier, Value: value));
 					}
 					else
 					{

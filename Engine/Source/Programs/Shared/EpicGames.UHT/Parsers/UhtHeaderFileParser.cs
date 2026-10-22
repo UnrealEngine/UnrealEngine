@@ -294,11 +294,7 @@ namespace EpicGames.UHT.Parsers
 	/// </summary>
 	public class UhtHeaderFileParser : IUhtTokenPreprocessor
 	{
-		private struct CompilerDirective
-		{
-			public UhtCompilerDirective _element;
-			public UhtCompilerDirective _composite;
-		}
+		private readonly record struct CompilerDirective(UhtCompilerDirective Element, UhtCompilerDirective Composite);
 
 		/// <summary>
 		/// Header file being parsed
@@ -486,7 +482,7 @@ namespace EpicGames.UHT.Parsers
 		/// <returns>Enumeration flags for all active compiler directives</returns>
 		public UhtCompilerDirective GetCurrentCompositeCompilerDirective()
 		{
-			return _compilerDirectives.Count > 0 ? _compilerDirectives[^1]._composite : UhtCompilerDirective.None;
+			return _compilerDirectives.Count > 0 ? _compilerDirectives[^1].Composite : UhtCompilerDirective.None;
 		}
 
 		/// <summary>
@@ -495,7 +491,7 @@ namespace EpicGames.UHT.Parsers
 		/// <returns>Current compiler directive</returns>
 		public UhtCompilerDirective GetCurrentNonCompositeCompilerDirective()
 		{
-			return _compilerDirectives.Count > 0 ? _compilerDirectives[^1]._element : UhtCompilerDirective.None;
+			return _compilerDirectives.Count > 0 ? _compilerDirectives[^1].Element : UhtCompilerDirective.None;
 		}
 
 		#region ITokenPreprocessor implementation
@@ -1127,9 +1123,7 @@ namespace EpicGames.UHT.Parsers
 		/// <param name="compilerDirective">Directive to be added</param>
 		private void PushCompilerDirective(UhtCompilerDirective compilerDirective)
 		{
-			CompilerDirective newCompileDirective = new();
-			newCompileDirective._element = compilerDirective;
-			newCompileDirective._composite = GetCurrentCompositeCompilerDirective() | compilerDirective;
+			CompilerDirective newCompileDirective = new(Element: compilerDirective, Composite: GetCurrentCompositeCompilerDirective() | compilerDirective);
 			_compilerDirectives.Add(newCompileDirective);
 		}
 
@@ -1142,7 +1136,7 @@ namespace EpicGames.UHT.Parsers
 			{
 				throw new UhtException(TokenReader, token.InputLine, $"Unmatched '#{token.Value}'");
 			}
-			UhtCompilerDirective compilerDirective = _compilerDirectives[^1]._element;
+			UhtCompilerDirective compilerDirective = _compilerDirectives[^1].Element;
 			_compilerDirectives.RemoveAt(_compilerDirectives.Count - 1);
 			return compilerDirective;
 		}
@@ -1170,7 +1164,7 @@ namespace EpicGames.UHT.Parsers
 			{
 				return true;
 			}
-			UhtCompilerDirective compilerDirective = _compilerDirectives[^1]._element;
+			UhtCompilerDirective compilerDirective = _compilerDirectives[^1].Element;
 			switch (compilerDirective)
 			{
 				case UhtCompilerDirective.CPPBlock:

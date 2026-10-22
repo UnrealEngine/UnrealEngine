@@ -220,7 +220,8 @@ dotnet_diagnostic.IDE0040.severity = warning
 
 # CONSIDER: Are IDE0051 and IDE0052 too noisy to be warnings for IDE editing scenarios? Should they be made build-only warnings?
 # IDE0051: Remove unused private member
-dotnet_diagnostic.IDE0051.severity = warning
+# TEMP: DotNET 10.0.203 is having a ton of false positives.  This is preventing anything that is using the UE copy of DotNET to generate a ton of warnings (SubmitTool).  10.0.401 does not have this issue.
+dotnet_diagnostic.IDE0051.severity = none
 
 # IDE0052: Remove unread private member
 dotnet_diagnostic.IDE0052.severity = warning

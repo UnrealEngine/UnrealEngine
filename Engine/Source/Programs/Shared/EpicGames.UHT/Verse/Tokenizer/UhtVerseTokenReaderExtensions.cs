@@ -16,7 +16,6 @@ static class UhtVerseTokenReaderExtensions
 	extension(IUhtVerseTokenReader tokenReader)
 	{
 
-
 		/// <summary>
 		/// Try to parse the given text
 		/// </summary>
@@ -169,7 +168,6 @@ static class UhtVerseTokenReaderExtensions
 			}
 			return true;
 		}
-
 
 		/// <summary>
 		/// Parse a parameter list.  The current token must be '('.

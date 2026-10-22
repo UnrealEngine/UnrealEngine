@@ -579,6 +579,7 @@ namespace EpicGames.UHT.Types
 	public static class UhtPropertyMacroTypeExtensions
 #pragma warning restore CA1708 // Identifiers should differ by more than case
 	{
+#pragma warning disable IDE0052 // (False positive) Private member 'UhtPropertyMacroTypeExtensions.s_macroTypes' can be removed as the value assigned to it is never read
 		private static readonly Dictionary<StringView, UhtPropertyMacroType> s_macroTypes = new(
 		[
 			UhtPropertyMacroType.LayoutArray.MacroNameAndValue,
@@ -590,6 +591,7 @@ namespace EpicGames.UHT.Types
 			UhtPropertyMacroType.LayoutFieldInitialized.MacroNameAndValue,
 			UhtPropertyMacroType.VerseField.MacroNameAndValue,
 		]);
+#pragma warning disable IDE0052 // (False positive) Private member 'UhtPropertyMacroTypeExtensions.s_macroTypes' can be removed as the value assigned to it is never read
 
 #pragma warning disable CA1034 // Nested types should not be visible
 		extension(UhtPropertyMacroType propertyMacroType)
