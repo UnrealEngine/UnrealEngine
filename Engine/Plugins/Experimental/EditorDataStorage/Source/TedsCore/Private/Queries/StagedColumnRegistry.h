@@ -4,7 +4,7 @@
 
 #include <atomic>
 
-#include "Async/Mutex.h"
+#include "Async/TransactionallySafeMutex.h"
 #include "Containers/Array.h"
 #include "DataStorage/CommonTypes.h"
 #include "Elements/Framework/ColumnOperationBuilder.h"
@@ -129,8 +129,8 @@ namespace UE::Editor::DataStorage::Queries
 		TArrayView<FStagedColumnEntry> CollectEntries(FScratchBuffer& Scratch);
 
 		uint32 TlsSlot;
-		/** Guards StandIns, which grows the first time a thread stages. */
-		mutable UE::FMutex StandInsLock;
+		/** Guards StandIns, which grows the first time a thread stages. Transactionally safe because a flush can run inside an AutoRTFM transaction. */
+		mutable UE::FTransactionallySafeMutex StandInsLock;
 		TArray<TUniquePtr<FThreadStandIn>> StandIns;
 
 		// Flush working storage, kept between flushes to reuse the allocations.
