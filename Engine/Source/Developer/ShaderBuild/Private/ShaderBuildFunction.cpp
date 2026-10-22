@@ -22,6 +22,8 @@
 #include "ShaderBuildSchema.h"
 #include "ShaderCompilerCore.h"
 #include "ShaderCompilerJobTypes.h"
+#include "Tasks/Pipe.h"
+#include "Tasks/Task.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
@@ -156,6 +158,96 @@ static FGuid ComposeVersion(const FGuid& KindVersion, const FGuid& ModuleVersion
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
+class FShaderBuildPipe
+{
+public:
+	void Launch(DerivedData::FBuildContext& Context, TUniqueFunction<void ()>&& Build);
+	void Cancel(DerivedData::FBuildContext& Context);
+
+private:
+	struct FQueuedBuild
+	{
+		uint64 Id = 0;
+		Tasks::FTask Task;
+	};
+
+	Tasks::FPipe Pipe{TEXT("ShaderBuildPipe")};
+	FMutex Mutex;
+	TMap<DerivedData::FBuildContext*, FQueuedBuild> QueuedBuilds;
+	DerivedData::FBuildContext* ExecutingContext = nullptr;
+	Tasks::FTask ExecutingTask;
+	uint64 LastId = 0;
+};
+
+void FShaderBuildPipe::Launch(DerivedData::FBuildContext& Context, TUniqueFunction<void ()>&& Build)
+{
+	Context.BeginAsyncBuild();
+
+	Tasks::FTaskEvent QueuedEvent(TEXT("ShaderBuildQueued"));
+	{
+		TUniqueLock LaunchLock(Mutex);
+		const uint64 Id = ++LastId;
+		Tasks::FTask Task = Pipe.Launch(TEXT("ShaderBuild"), [this, &Context, Id, Build = MoveTemp(Build)]
+		{
+			{
+				TUniqueLock Lock(Mutex);
+				FQueuedBuild* QueuedBuild = QueuedBuilds.Find(&Context);
+				if (!QueuedBuild || QueuedBuild->Id != Id)
+				{
+					return;
+				}
+				ExecutingContext = &Context;
+				ExecutingTask = MoveTemp(QueuedBuild->Task);
+				QueuedBuilds.Remove(&Context);
+			}
+
+			Build();
+			Context.EndAsyncBuild();
+
+			TUniqueLock Lock(Mutex);
+			ExecutingContext = nullptr;
+			ExecutingTask = {};
+		}, Tasks::Prerequisites(QueuedEvent));
+
+		QueuedBuilds.Add(&Context, FQueuedBuild{Id, MoveTemp(Task)});
+	}
+	QueuedEvent.Trigger();
+}
+
+void FShaderBuildPipe::Cancel(DerivedData::FBuildContext& Context)
+{
+	bool bWasQueued = false;
+	Tasks::FTask Task;
+	{
+		TUniqueLock Lock(Mutex);
+		if (QueuedBuilds.Remove(&Context))
+		{
+			bWasQueued = true;
+		}
+		else if (ExecutingContext == &Context)
+		{
+			Task = ExecutingTask;
+		}
+	}
+
+	if (bWasQueued)
+	{
+		Context.EndAsyncBuild();
+	}
+	else if (Task.IsValid())
+	{
+		Task.Wait();
+	}
+}
+
+static FShaderBuildPipe& GetShaderBuildPipe()
+{
+	static FShaderBuildPipe Pipe;
+	return Pipe;
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
 /**
  * Base of the Compile<Format>Shader and Compile<Format>ShaderPipeline build functions of one shader format.
  *
@@ -174,9 +266,21 @@ public:
 		return Version;
 	}
 
+	void Build(DerivedData::FBuildContext& Context) const final
+	{
+		GetShaderBuildPipe().Launch(Context, [this, &Context] { ExecuteBuild(Context); });
+	}
+
+	void CancelAsyncBuild(DerivedData::FBuildContext& Context) const final
+	{
+		GetShaderBuildPipe().Cancel(Context);
+	}
+
 protected:
 	FShaderBuildFunctionBase(const IShaderFormat& ShaderFormat, FName Format, EShaderBuildFunction Kind, const FGuid& ModuleVersion);
 	void ConfigureBuild(DerivedData::FBuildConfigContext& Context) const;
+
+	virtual void ExecuteBuild(DerivedData::FBuildContext& Context) const = 0;
 
 	const IShaderFormat& ShaderFormat;
 	const FName Format;
@@ -219,7 +323,9 @@ class FShaderBuildFunction final : public FShaderBuildFunctionBase
 public:
 	FShaderBuildFunction(const IShaderFormat& ShaderFormat, FName Format, const FGuid& ModuleVersion);
 	void Configure(DerivedData::FBuildConfigContext& Context) const final;
-	void Build(DerivedData::FBuildContext& Context) const final;
+
+protected:
+	void ExecuteBuild(DerivedData::FBuildContext& Context) const final;
 };
 
 FShaderBuildFunction::FShaderBuildFunction(const IShaderFormat& InShaderFormat, FName InFormat, const FGuid& ModuleVersion)
@@ -232,13 +338,13 @@ void FShaderBuildFunction::Configure(DerivedData::FBuildConfigContext& Context) 
 	ConfigureBuild(Context);
 }
 
-void FShaderBuildFunction::Build(DerivedData::FBuildContext& Context) const
+void FShaderBuildFunction::ExecuteBuild(DerivedData::FBuildContext& Context) const
 {
 	using namespace DerivedData;
 
-	TRACE_CPUPROFILER_EVENT_SCOPE(FShaderBuildFunction::Build);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FShaderBuildFunction::ExecuteBuild);
 
-	// Errors go to the context because FSCWErrorCode is process-wide and builds may run concurrently.
+	// Errors go to the context because FSCWErrorCode is process-wide.
 	FShaderCompileJob Job;
 	FString Error;
 
@@ -271,7 +377,9 @@ class FShaderPipelineBuildFunction final : public FShaderBuildFunctionBase
 public:
 	FShaderPipelineBuildFunction(const IShaderFormat& ShaderFormat, FName Format, const FGuid& ModuleVersion);
 	void Configure(DerivedData::FBuildConfigContext& Context) const final;
-	void Build(DerivedData::FBuildContext& Context) const final;
+
+protected:
+	void ExecuteBuild(DerivedData::FBuildContext& Context) const final;
 };
 
 FShaderPipelineBuildFunction::FShaderPipelineBuildFunction(const IShaderFormat& InShaderFormat, FName InFormat, const FGuid& ModuleVersion)
@@ -284,11 +392,11 @@ void FShaderPipelineBuildFunction::Configure(DerivedData::FBuildConfigContext& C
 	ConfigureBuild(Context);
 }
 
-void FShaderPipelineBuildFunction::Build(DerivedData::FBuildContext& Context) const
+void FShaderPipelineBuildFunction::ExecuteBuild(DerivedData::FBuildContext& Context) const
 {
 	using namespace DerivedData;
 
-	TRACE_CPUPROFILER_EVENT_SCOPE(FShaderPipelineBuildFunction::Build);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FShaderPipelineBuildFunction::ExecuteBuild);
 
 	FString PipelineName;
 	FString Error;
