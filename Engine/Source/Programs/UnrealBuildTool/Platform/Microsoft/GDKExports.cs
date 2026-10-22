@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Collections.Concurrent;
 using EpicGames.Core;
+using UnrealBuildBase;
 
 namespace UnrealBuildTool
 {
@@ -10,33 +12,41 @@ namespace UnrealBuildTool
 	public static class GDKExports
 	{
 		/// <summary>
-		/// Returns the top-level root directory of the GameCore SDK
+		/// Returns the top-level root directory of the GameCore SDK, or null if the GDK is not installed
 		/// </summary>
-		/// <returns></returns>
-		public static string GetGSDKRoot()
+		public static DirectoryReference? GetGSDKRootDirectory()
 		{
-			return Utils.CleanDirectorySeparators(Environment.GetEnvironmentVariable("GameDK") ?? "");
+			return GetGDKDirectoryFromEnvironment("GameDK");
 		}
 
 		/// <summary>
-		/// Returns the root directory for the current version of the GameCore SDK
+		/// Returns the root directory for the current version of the GameCore SDK, or null if the GDK is not installed
 		/// </summary>
-		/// <returns></returns>
-		public static string GetCurrentGSDKDir()
+		public static DirectoryReference? GetCurrentGSDKDirectory()
 		{
-			string gameDKCoreLatest = Utils.CleanDirectorySeparators(Environment.GetEnvironmentVariable("GameDKCoreLatest") ?? "");
-			if (FavorModernFolderStructure && !String.IsNullOrEmpty(gameDKCoreLatest))
+			DirectoryReference? gameDKCoreLatest = GetGDKDirectoryFromEnvironment("GameDKCoreLatest");
+			if (FavorModernFolderStructure && gameDKCoreLatest != null)
 			{
 				return gameDKCoreLatest;
 			}
 
-			string gameDKLatest = Utils.CleanDirectorySeparators(Environment.GetEnvironmentVariable("GameDKLatest") ?? "");
-			if (!String.IsNullOrEmpty(gameDKLatest))
-			{
-				return gameDKLatest;
-			}
+			return GetGDKDirectoryFromEnvironment("GameDKLatest") ?? gameDKCoreLatest;
+		}
 
-			return gameDKCoreLatest;
+		/// <summary>
+		/// String version of <see cref="GetGSDKRootDirectory"/> for Build.cs files and UAT. Empty if the GDK is not installed
+		/// </summary>
+		public static string GetGSDKRoot()
+		{
+			return GetGSDKRootDirectory()?.FullName ?? "";
+		}
+
+		/// <summary>
+		/// String version of <see cref="GetCurrentGSDKDirectory"/> for Build.cs files and UAT. Empty if the GDK is not installed
+		/// </summary>
+		public static string GetCurrentGSDKDir()
+		{
+			return GetCurrentGSDKDirectory()?.FullName ?? "";
 		}
 
 		/// <summary>
@@ -106,8 +116,7 @@ namespace UnrealBuildTool
 		/// <returns></returns>
 		public static string? GetSDKVersion()
 		{
-			DirectoryReference? currentGDKDir = DirectoryReference.FromString(GetCurrentGSDKDir());
-			return currentGDKDir?.GetDirectoryName();
+			return GetCurrentGSDKDirectory()?.GetDirectoryName();
 		}
 
 		/// <summary>
@@ -258,67 +267,73 @@ namespace UnrealBuildTool
 			}
 		}
 
-		const bool FavorModernFolderStructure = true; // choose whether to use the modern folder structure if we find it
+		private const bool FavorModernFolderStructure = true; // choose whether to use the modern folder structure if we find it
+
+		private static readonly ConcurrentDictionary<string, DirectoryReference> s_gdkDirectoryCache = new(StringComparer.Ordinal);
 
 		private static readonly Lazy<bool> s_gdkLegacyFolderStructure = new(() =>
 		{
-			string? gameDKCoreLatest = Environment.GetEnvironmentVariable("GameDKCoreLatest");
-			string? gameDKLatest = Environment.GetEnvironmentVariable("GameDKLatest");
-			if (!String.IsNullOrEmpty(gameDKCoreLatest) || !String.IsNullOrEmpty(gameDKLatest))
+			DirectoryReference? gameDKCoreLatest = GetGDKDirectoryFromEnvironment("GameDKCoreLatest");
+			DirectoryReference? gameDKLatest = GetGDKDirectoryFromEnvironment("GameDKLatest");
+			if (gameDKCoreLatest == null && gameDKLatest == null)
 			{
-				bool hasModernFolderStructure = false;
-				if (!String.IsNullOrEmpty(gameDKCoreLatest))
-				{
-					string modernGRDKFolder = Path.Combine(gameDKCoreLatest, "windows");
-					hasModernFolderStructure = (modernGRDKFolder != null && Directory.Exists(modernGRDKFolder));
-				}
-
-				bool hasLegacyFolderStructure = false;
-				if (!String.IsNullOrEmpty(gameDKLatest))
-				{
-					string legacyGDKFolder = Path.Combine(gameDKLatest, "GRDK");
-					hasLegacyFolderStructure = (legacyGDKFolder != null && Directory.Exists(legacyGDKFolder));
-				}
-
-				if (hasModernFolderStructure && FavorModernFolderStructure)
-				{
-					return false;
-				}
-
-				return hasLegacyFolderStructure;
+				return true;
 			}
 
-			return true;
+			// GDKs from October 2025 can ship both layouts side by side. Detect the modern layout from either variable,
+			// since an inherited environment (e.g. a GDK command prompt or a manual SDK setup) may only set GameDKLatest
+			// while AutoSDK sets both - otherwise the same SDK resolves to different layouts depending on how UBT is launched.
+			bool hasModernFolderStructure = HasSubDirectory(gameDKCoreLatest, "windows") || HasSubDirectory(gameDKLatest, "windows");
+			if (hasModernFolderStructure && FavorModernFolderStructure)
+			{
+				return false;
+			}
+
+			return HasSubDirectory(gameDKLatest, "GRDK");
 		});
 
 		private static readonly Lazy<bool> s_gdkVersionValid = new(() =>
 		{
-			DirectoryReference? currentGDKDir = DirectoryReference.FromString(GetCurrentGSDKDir());
-			if (currentGDKDir != null)
+			int? gdkEdition = GetGDKVersionNumber();
+			if (gdkEdition == null)
 			{
-				if (Int32.TryParse( currentGDKDir!.GetDirectoryName(), out int gdkEdition))
+				return false;
+			}
+
+			// the first Microsoft platform SDK with a configured GDK version range decides
+			foreach (UnrealTargetPlatform platform in UnrealTargetPlatform.GetValidPlatforms().Where(x => x.IsInGroup(UnrealPlatformGroup.Microsoft)))
+			{
+				UEBuildPlatformSDK? platformSDK = UEBuildPlatformSDK.GetSDKForPlatform(platform.ToString());
+				if (platformSDK != null &&
+					Int32.TryParse(platformSDK.GetVersionFromConfig("MinGDKVersion"), out int minGDKEdition) &&
+					Int32.TryParse(platformSDK.GetVersionFromConfig("MaxGDKVersion"), out int maxGDKEdition))
 				{
-					foreach ( UnrealTargetPlatform platform in UnrealTargetPlatform.GetValidPlatforms().Where( x => x.IsInGroup(UnrealPlatformGroup.Microsoft)))
-					{
-						UEBuildPlatformSDK? platformSDK = UEBuildPlatformSDK.GetSDKForPlatform(platform.ToString());
-						if (platformSDK != null)
-						{
-							string? minVersion = platformSDK.GetVersionFromConfig("MinGDKVersion");
-							string? maxVersion = platformSDK.GetVersionFromConfig("MaxGDKVersion");
-							if (Int32.TryParse(minVersion, out int minGDKEdition) && Int32.TryParse(maxVersion, out int maxGDKEdition))
-							{
-								if (gdkEdition >= minGDKEdition && gdkEdition <= maxGDKEdition)
-								{
-									return true;
-								}
-								break;
-							}
-						}
-					}
+					return gdkEdition >= minGDKEdition && gdkEdition <= maxGDKEdition;
 				}
 			}
 
 			return false;
 		});
+
+		/// <summary>
+		/// Reads a GDK directory from the environment, normalized to the on-disk case (including the drive letter).
+		/// AutoSDK's setup.bat writes paths via %~dp0 (e.g. "C:\") while an inherited environment may use "c:\",
+		/// and that difference alone would otherwise change every generated .rsp file.
+		/// Cached per raw value, since SDK setup may change these variables during the run.
+		/// </summary>
+		private static DirectoryReference? GetGDKDirectoryFromEnvironment(string variableName)
+		{
+			string? value = Environment.GetEnvironmentVariable(variableName);
+			if (String.IsNullOrWhiteSpace(value))
+			{
+				return null;
+			}
+			return s_gdkDirectoryCache.GetOrAdd(value, static x => DirectoryReference.FindCorrectCase(new DirectoryReference(x)));
+		}
+
+		private static bool HasSubDirectory(DirectoryReference? directory, string name)
+		{
+			return directory != null && DirectoryItem.GetItemByDirectoryReference(DirectoryReference.Combine(directory, name)).Exists;
+		}
 	}
 }

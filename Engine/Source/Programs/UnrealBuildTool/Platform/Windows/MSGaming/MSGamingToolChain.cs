@@ -84,16 +84,16 @@ namespace UnrealBuildTool
 		{
 			base.SetUpGlobalEnvironment(Target, GlobalCompileEnvironment, GlobalLinkEnvironment);
 
-			DirectoryReference platformGDK = new(GDKExports.GetCurrentGSDKDir());
-			GlobalCompileEnvironment.RootPaths.AddFolderName(CppRootPathFolder.PlatformSDK, $"{Target.Platform}SDK");
-			GlobalLinkEnvironment.RootPaths.AddFolderName(CppRootPathFolder.PlatformSDK, $"{Target.Platform}SDK");
-			GlobalCompileEnvironment.RootPaths[CppRootPathFolder.PlatformSDK] = platformGDK;
-			GlobalLinkEnvironment.RootPaths[CppRootPathFolder.PlatformSDK] = platformGDK;
-
-			string? currentGDKVersion = GDKExports.GetSDKVersion();
-			if (currentGDKVersion != null)
+			DirectoryReference? platformGDK = GDKExports.GetCurrentGSDKDirectory();
+			if (platformGDK != null)
 			{
-				EpicGames.UBA.Utils.RegisterPathHash(platformGDK, currentGDKVersion);
+				GlobalCompileEnvironment.RootPaths.AddFolderName(CppRootPathFolder.PlatformSDK, $"{Target.Platform}SDK");
+				GlobalLinkEnvironment.RootPaths.AddFolderName(CppRootPathFolder.PlatformSDK, $"{Target.Platform}SDK");
+				GlobalCompileEnvironment.RootPaths[CppRootPathFolder.PlatformSDK] = platformGDK;
+				GlobalLinkEnvironment.RootPaths[CppRootPathFolder.PlatformSDK] = platformGDK;
+
+				// the directory name is the GDK edition
+				EpicGames.UBA.Utils.RegisterPathHash(platformGDK, platformGDK.GetDirectoryName());
 			}
 		}
 	}
