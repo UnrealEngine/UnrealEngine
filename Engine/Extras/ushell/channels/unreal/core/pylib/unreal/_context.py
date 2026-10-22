@@ -208,12 +208,14 @@ class _Target(object):
     _name       :str
     _ufs_mount  :_UfsMount
     _explicit   :bool
+    _path       :Path|None
 
-    def __init__(self, name:str, type:TargetType, ufs_mount:_UfsMount, explicit:bool=False):
+    def __init__(self, name:str, type:TargetType, ufs_mount:_UfsMount, explicit:bool=False, path:Path=None):
         self._name = name
         self._type = type
         self._ufs_mount = ufs_mount
         self._explicit = explicit
+        self._path = path
 
     def get_name(self) -> str:
         return self._name
@@ -224,7 +226,15 @@ class _Target(object):
     def is_explicit_for_type(self) -> bool:
         return self._explicit
 
+    def get_path(self) -> Path|None:
+        # The .Target.cs the target was read from. None for targets that were
+        # inferred rather than discovered on disk.
+        return self._path
+
     def exists(self) -> bool:
+        # Note; deliberately mount-relative rather than using _path. Targets that
+        # are inherited from a parent node get re-homed onto the child's mount
+        # (see _Project.get_target_by_type()) and this must follow them there.
         path = self._ufs_mount.get_dir() / "Source" / (self.get_name() + ".Target.cs")
         return path.is_file()
 
@@ -308,7 +318,7 @@ class _UfsNode(object):
             if info := parse_target_cs(target_cs):
                 name, type, explicit = info
                 type = TargetType.parse(type)
-                yield _Target(name, type, target_cs.get_mount(), explicit)
+                yield _Target(name, type, target_cs.get_mount(), explicit, Path(target_cs))
 
     def get_target_by_type(self, target_type:TargetType) -> _Target|None:
         if target_type.value <= TargetType.PROGRAM.value:

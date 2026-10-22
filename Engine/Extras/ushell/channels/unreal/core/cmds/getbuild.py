@@ -289,12 +289,20 @@ class GetBuild(unrealcmd.Cmd):
         with open(result_file_path, "r") as result_fd:
             results = json.load(result_fd)["results"]
 
+        def to_datetime(value):
+            from datetime import datetime
+            try:
+                return datetime.strptime(value[:26] + "+0000", "%Y-%m-%dT%H:%M:%S.%f%z")
+            except:
+                return None
+
         return [{
             "name" : r["metadata"]["name"],
             "platforms": {r["metadata"].get("cookPlatform", r["metadata"]["platform"]): (r["buildId"], r["bucketId"])}, # use cook platform over platform if present as that field follows UE conventions for how the platform is called
             "buildgroup" : r["metadata"].get("buildgroup", ""),
             "commit": r["metadata"].get("commit", ""),
             "hordetemplate" : r["metadata"].get("hordetemplateid", ""),
+            "created" : to_datetime(r["metadata"].get("createdAt", "")),
             "config": r["metadata"].get("Configuration", "All")
         } for r in results]
 
@@ -323,31 +331,49 @@ class GetBuild(unrealcmd.Cmd):
         columns = {x:abbreviate(x) for x in active_platforms}
 
         def list_available(closest_cl, available_builds):
-            max_template_name_len = 0
-            for build in available_builds:
-                max_template_name_len = max(max_template_name_len, len(build["hordetemplate"]))
-
-            for build in available_builds:
-                cl = build["commit"]
+            def get_name(build):
                 # group on build group first if present
                 name = build.get("buildgroup", "")
                 if not name:
                     name = build["name"]
+                return name
+
+            def sort_key(build):
+                from datetime import datetime, timezone
+                cl = build["commit"]
+                cl = int(cl) if (isinstance(cl, int) or (isinstance(cl, str) and cl.isnumeric())) else -1
+                created = build["created"] or datetime.min.replace(tzinfo=timezone.utc)
+                name = build.get("buildgroup", "") or build["name"]
+                return (cl, created, name)
+            available_builds = sorted(available_builds, key=sort_key, reverse=True)
+
+            max_created_date_len = 0
+            max_template_name_len = 0
+            max_name_len = 0
+            for build in available_builds:
+                max_template_name_len = max(max_template_name_len, len(build["hordetemplate"]))
+                max_name_len = max(max_name_len, len(get_name(build)))
+                max_created_date_len = max(max_created_date_len, len(build["created"].strftime("%x")) if build["created"] else 0)
+
+            for build in available_builds:
+                cl = build["commit"]
+                name = get_name(build)
+                name = f"{name:<{max_name_len}}" if name else (" " * (max_name_len + 1))
                 config = build.get("config", "")
                 platforms = build["platforms"].keys()
+                created = f"{build["created"].strftime("%x"):<{max_created_date_len}}" if build["created"] else (" " * (max_created_date_len + 1))
                 middle = ""
                 for column_platform,short_name in columns.items():
                     middle += " "
                     middle += short_name if column_platform in platforms else (" " * len(short_name))
-                middle += f" {build["hordetemplate"]:<{max_template_name_len}}" if build["hordetemplate"] else (" " * (max_template_name_len + 1))
+                template = f"{build["hordetemplate"]:<{max_template_name_len}}" if build["hordetemplate"] else (" " * (max_template_name_len + 1))
                 if cl != None:
                     if not p4_change_found:
                         closest_cl = branch_cl
                     cl = str(cl) + ("*" if cl == closest_cl else " ")
-                yield "%10s%s %s %s" % (cl, middle, name, config)
+                yield "%10s %s%s %s %s %s" % (cl, created, middle, template, name, config)
 
         available = list(list_available(closest_cl, available_builds))
-        available.sort(reverse=True)
 
         for line in fzf.run(available, sort=False):
             segments = line.split()

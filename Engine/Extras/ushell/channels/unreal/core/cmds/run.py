@@ -224,6 +224,9 @@ class _ProgramTarget(_RunCmd, _Attachable, unrealcmd.MultiPlatformCmd):
             return runnable.is_gui(binary_path) # reads the .exe's PE subsystem
         return Path(binary_path).stem.lower() in _known_gui_programs
 
+    def _ubt_check_sdk_setup(self):
+        return True
+
     def _main_impl(self):
         self.use_all_platforms()
 
@@ -237,6 +240,8 @@ class _ProgramTarget(_RunCmd, _Attachable, unrealcmd.MultiPlatformCmd):
             return
 
         exec_context = self.get_exec_context()
+        if not self._ubt_check_sdk_setup():
+            exec_context.get_env()["UE_SKIP_UBT_SDK_SETUP"] = "1"
         runnable = exec_context.create_runnable(str(binary_path), *args);
 
         # GUI programs run on independently of the shell that started them.
@@ -255,6 +260,9 @@ class Program(_ProgramTarget):
     """ Launches the specified program """
     program = unrealcmd.Arg(str, "Name of the program to run")
     variant = _RunCmd._variant
+
+    def _ubt_check_sdk_setup(self):
+        return False
 
     def complete_program(self, prefix):
         ue_context = self.get_unreal_context()

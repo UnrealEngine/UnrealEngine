@@ -107,10 +107,20 @@ class ClangDb(unrealcmd.Cmd):
         )
 
         db_dir = ue_context.get_engine().get_dir().parent
-        if ue_context.get_type() == unreal.ContextType.FOREIGN:
+        output_dir = None
+
+        # Programs get their database alongside their .Target.cs so that each one
+        # is self-contained instead of clobbering the branch-root database.
+        if target.get_type() == unreal.TargetType.PROGRAM:
+            if target_path := target.get_path():
+                output_dir = target_path.parent
+        elif ue_context.get_type() == unreal.ContextType.FOREIGN:
             if project := ue_context.get_project():
-                db_dir = project.get_dir()
-                ubt_args = ("-OutputDir=" + str(db_dir), *ubt_args)
+                output_dir = project.get_dir()
+
+        if output_dir:
+            db_dir = output_dir
+            ubt_args = ("-OutputDir=" + str(db_dir), *ubt_args)
 
         if not self.args.noallmodules:
             ubt_args = (*ubt_args, "-allmodules")

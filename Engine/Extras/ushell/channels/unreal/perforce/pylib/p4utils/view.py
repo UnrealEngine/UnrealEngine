@@ -7,6 +7,13 @@ class _ViewWildcard(object):
 
         view = view.replace("\\", "/")
 
+        # Rooted "dir/..." views can use prefix matching, which is faster than the regex
+        self._prefix = None
+        if not case_sensitive and view.startswith("//"):
+            stem = view if view.endswith("/") else view[:-3] if view.endswith("/...") else None
+            if stem and "*" not in stem and "..." not in stem:
+                self._prefix = stem.lower()
+
         if view.endswith("/"):
             view += "\x01"
         elif view.endswith("/..."):
@@ -40,6 +47,9 @@ class _ViewWildcard(object):
     def get_view(self):
         return self._src
 
+    def get_prefix(self):
+        return self._prefix
+
     def test(self, depot_path):
         return self._re.search(depot_path) is not None
 
@@ -47,9 +57,23 @@ class _ViewWildcard(object):
 class ViewFilter(object):
     class Query(object):
         def __init__(self, view_excludes):
-            self._view_excludes = view_excludes
+            # Prefix matching is much faster than running every regex on every path
+            self._prefixes = {}
+            self._view_excludes = []
+            for x in view_excludes:
+                if prefix := x.get_prefix():
+                    self._prefixes.setdefault(prefix, x.get_view())
+                else:
+                    self._view_excludes.append(x)
 
         def is_excluded(self, path):
+            if self._prefixes:
+                lower_path = path.lower()
+                slash = lower_path.find("/", 2)
+                while slash >= 0:
+                    if view := self._prefixes.get(lower_path[:slash + 1]):
+                        return view
+                    slash = lower_path.find("/", slash + 1)
             return next((x.get_view() for x in self._view_excludes if x.test(path)), False)
 
     def __init__(self):
