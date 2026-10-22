@@ -1286,14 +1286,23 @@ int32	FBSPOps::bspAddNode( UModel* Model, int32 iParent, ENodePlace NodePlace, u
  */
 void FBSPOps::RebuildBrush(UModel* Brush)
 {
-	if (!ensureMsgf(Brush->Polys, TEXT("Brush model %s has no polygon list (%d nodes); skipping the brush rebuild"),
+	if (!Brush->Polys && !ensureMsgf(Brush->Nodes.Num() == 0, TEXT("Brush model %s has no polygon list but %d nodes; skipping the brush rebuild"),
 		*Brush->GetPathName(), Brush->Nodes.Num()))
 	{
 		return;
 	}
 
 	Brush->Modify(false);
-	Brush->EmptyModel(1, 0);
+	if (!Brush->Polys)
+	{
+		// no polygon list: give the model an empty one so it builds as an empty brush
+		ensureMsgf(false, TEXT("Brush model %s has no polygon list; rebuilding it as an empty brush"), *Brush->GetPathName());
+		Brush->EmptyModel(1, 1);
+	}
+	else
+	{
+		Brush->EmptyModel(1, 0);
+	}
 
 	// Build bounding box.
 	Brush->BuildBound();
