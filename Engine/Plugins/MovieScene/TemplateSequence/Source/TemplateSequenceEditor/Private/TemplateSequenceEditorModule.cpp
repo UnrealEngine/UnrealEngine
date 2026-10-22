@@ -7,10 +7,13 @@
 #include "ISequencerModule.h"
 #include "ISettingsModule.h"
 #include "Misc/MovieSceneSequenceEditor_TemplateSequence.h"
+#include "Misc/Optional.h"
 #include "Misc/TemplateSequenceEditorSettings.h"
 #include "Modules/ModuleManager.h"
 #include "SequencerSettings.h"
 #include "Styles/TemplateSequenceEditorStyle.h"
+#include "TemplateSequenceEditorSubsystem.h"
+#include "ToolsetCore/ToolsetRegistration.h"
 #include "TrackEditors/TemplateSequenceTrackEditor.h"
 
 #define LOCTEXT_NAMESPACE "TemplateSequenceEditor"
@@ -28,6 +31,8 @@ public:
 
 	virtual void StartupModule() override
 	{
+		EditorSubsystemToolsetRegistration.Emplace(UTemplateSequenceEditorSubsystem::StaticClass());
+
 		RegisterSettings();
 		RegisterSequenceEditor();
 		RegisterTrackEditors();
@@ -36,6 +41,8 @@ public:
 
 	virtual void ShutdownModule() override
 	{
+		EditorSubsystemToolsetRegistration.Reset();
+
 		UnregisterSequenceCustomizations();
 		UnregisterTrackEditors();
 		UnregisterSequenceEditor();
@@ -149,6 +156,8 @@ private:
 	FDelegateHandle TemplateSequenceTrackCreateEditorHandle;
 
 	TObjectPtr<USequencerSettings> Settings;
+
+	TOptional<UE::Toolset::FToolsetRegistration> EditorSubsystemToolsetRegistration;
 };
 
 IMPLEMENT_MODULE(FTemplateSequenceEditorModule, TemplateSequenceEditor);

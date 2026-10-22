@@ -2,6 +2,9 @@
 
 #pragma once
 
+#include "Internationalization/Text.h"
+#include "Misc/Guid.h"
+#include "Templates/ValueOrError.h"
 #include "UObject/ObjectMacros.h"
 
 template <typename T> class TSubclassOf;
@@ -20,9 +23,8 @@ public:
 	// Create a new template sequence
 	static UTemplateSequence* CreateTemplateSequence(UObject* InParent, FName InName, EObjectFlags Flags, TSubclassOf<UTemplateSequence> InSequenceClass, TSubclassOf<UObject> InObjectTemplateClass);
 
-private:
-
-	// Create a new spawnable for the chosen root object class.
-	static void InitializeSpawnable(UMovieSceneSequence* InTemplateSequence, TSubclassOf<UObject> InObjectTemplateClass);
+	// Create a new spawnable for the chosen root object class, with a spawn track that keeps it spawned throughout.
+	// Returns the new binding, or why no object spawner could create the class.
+	static TValueOrError<FGuid, FText> InitializeSpawnable(UMovieSceneSequence* InTemplateSequence, TSubclassOf<UObject> InObjectTemplateClass);
 };
 

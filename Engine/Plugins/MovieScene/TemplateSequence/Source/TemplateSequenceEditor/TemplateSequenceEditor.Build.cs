@@ -6,19 +6,27 @@ public class TemplateSequenceEditor : ModuleRules
 {
 	public TemplateSequenceEditor(ReadOnlyTargetRules Target) : base(Target)
 	{
+		PublicDependencyModuleNames.AddRange(
+			new string[] {
+				"Core",
+				"CoreUObject",
+				"EditorSubsystem",
+				"Engine",
+				"MovieScene",
+				"ToolsetCore",
+			}
+		);
+
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"AssetDefinition",
+				"AssetTools",
 				"TemplateSequence",
 				"BlueprintGraph",
 				"CinematicCamera",
-				"Core",
-				"CoreUObject",
 				"EditorFramework",
-				"Engine",
 				"InputCore",
 				"Kismet",
-				"MovieScene",
 				"MovieSceneTools",
 				"MovieSceneTracks",
 				"Sequencer",
