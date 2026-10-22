@@ -81,6 +81,11 @@ namespace MaterialInstance_Private
 	{
 		for (UMaterialExpression* Expression : ParentMaterial->GetExpressions())
 		{
+			// Null entries are expressions whose class is missing.
+			if (!Expression)
+			{
+				continue;
+			}
 			if (Expression->IsA<ExpressionType>())
 			{
 				ExpressionType* ParameterExpression = CastChecked<ExpressionType>(Expression);
@@ -215,7 +220,7 @@ namespace MaterialInstance_Private
 		bOutHasLayersExpression = false;
 		for (UMaterialExpression* Expression : ParentMaterial->GetExpressions())
 		{
-			// Skip null entries (missing expression classes); the early-out walk only reaches them after a miss.
+			// Skip null entries (missing expression classes), as UpdateParameter_FullTraversal does.
 			if (!Expression)
 			{
 				continue;
