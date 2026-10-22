@@ -5,6 +5,7 @@
 #include "Async/ParallelFor.h"
 #include "Containers/EnumAsByte.h"
 #include "Containers/UnrealString.h"
+#include "Cooker/CookDependency.h"
 #include "EdGraph/EdGraphNode.h"
 #include "EdGraphSchema_K2.h"
 #include "Internationalization/Internationalization.h"
@@ -12,6 +13,7 @@
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/MTAccessDetector.h"
+#include "Misc/PackageAccessTracking.h"
 #include "Modules/ModuleManager.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "UObject/Class.h"
@@ -259,6 +261,9 @@ FEdGraphPinType FTypePromotion::GetPromotedType_Internal(const TArray<UEdGraphPi
 
 UFunction* FTypePromotion::FindBestMatchingFunc(FName Operation, const TArray<UEdGraphPin*>& PinsToConsider)
 {
+	// Disable auto-dependencies in Blueprint compile functions; Blueprint dependency tracking handles them, and
+	// auto-collected dependencies during compile are often nondeterministic because they scan the loaded packages.
+	UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
 	return FTypePromotion::Get().FindBestMatchingFunc_Internal(Operation, PinsToConsider);
 }
 
@@ -519,6 +524,9 @@ FName FTypePromotion::GetOpNameFromFunction(UFunction const* const Func)
 void FTypePromotion::CreateOpTable()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FTypePromotion::CreateOpTable);
+	// Disable auto-dependencies in Blueprint compile functions; Blueprint dependency tracking handles them, and
+	// auto-collected dependencies during compile are often nondeterministic because they scan the loaded packages.
+	UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
 	const UEdGraphSchema_K2* Schema = GetDefault<UEdGraphSchema_K2>();
 
 	FCriticalSection NewOperatorTableLock;

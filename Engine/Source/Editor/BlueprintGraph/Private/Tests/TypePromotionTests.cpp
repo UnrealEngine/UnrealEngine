@@ -12,6 +12,12 @@
 #include "GameFramework/Actor.h"			// For making a dummy BP
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Kismet2/WildcardNodeUtils.h"
+#include "K2Node_CallFunction.h"
+#include "Kismet/KismetMathLibrary.h"
+#include "Misc/PackageAccessTracking.h"
+#include "Misc/PackageAccessTrackingOps.h"
+#include "Templates/Function.h"
+#include "UObject/ObjectHandleTracking.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -841,6 +847,97 @@ bool FPromotableOperatorPrimitivePromotions::RunTest(const FString& Parameters)
 
 	return true;
 }
+
+#if WITH_EDITOR && UE_WITH_PACKAGE_ACCESS_TRACKING
+
+namespace TypePromoTestUtils
+{
+	/**
+	 * Runs Body as Blueprint compile runs in a cook (under a PostLoad scope of the package being loaded) and counts its
+	 * game-thread TObjectPtr reads, and how many of them carry a build op: the only reads the cook's tracker records.
+	 */
+	static void CountReadsDuringCookLoad(TFunctionRef<void()> Body, int32& OutReads, int32& OutRecordableReads)
+	{
+		using namespace PackageAccessTracking_Private;
+
+		FPackageAccessRefScope LoadScope(FName("/Temp/TypePromotionTests_CookLoad"), PackageAccessTrackingOps::NAME_PostLoad);
+		const UE::CoreUObject::FObjectHandleTrackingCallbackId CallbackId = UE::CoreUObject::AddObjectHandleReadCallback(
+			[&OutReads, &OutRecordableReads](const TArrayView<const UObject* const>& ReadObjects)
+			{
+				if (IsInGameThread())
+				{
+					const FTrackedData* Accumulated = FPackageAccessRefScope::GetCurrentThreadAccumulatedData();
+					++OutReads;
+					OutRecordableReads += (Accumulated && !Accumulated->BuildOpName.IsNone()) ? 1 : 0;
+				}
+			});
+		Body();
+		UE::CoreUObject::RemoveObjectHandleReadCallback(CallbackId);
+	}
+}
+
+// The candidate functions FindBestMatchingFunc scans depend on which libraries are loaded, so none of its reads may be
+// recorded on the package being compiled.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFindBestMatchingFuncRecordsNoCookDependencies, "System.Core.Cooker.PackageAccessTracking.FindBestMatchingFuncRecordsNoCookDependencies", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FFindBestMatchingFuncRecordsNoCookDependencies::RunTest(const FString& Parameters)
+{
+	if (!TypePromoDebug::IsTypePromoEnabled())
+	{
+		return true;
+	}
+
+	UEdGraphNode* TestNode = NewObject<UEdGraphNode>();
+	TArray<UEdGraphPin*> TestPins;
+	MakeTestPin(TestNode, TestPins, VecPinA, UEdGraphSchema_K2::PC_Struct, EGPD_Input);
+	VecPinA->PinType.PinSubCategoryObject = TBaseStructure<FVector>::Get();
+	MakeTestPin(TestNode, TestPins, VecPinB, UEdGraphSchema_K2::PC_Struct, EGPD_Input);
+	VecPinB->PinType.PinSubCategoryObject = TBaseStructure<FVector>::Get();
+
+	int32 Reads = 0;
+	int32 RecordableReads = 0;
+	TypePromoTestUtils::CountReadsDuringCookLoad([&TestPins]() { FTypePromotion::FindBestMatchingFunc(FName("Add"), TestPins); }, Reads, RecordableReads);
+
+	// Reads guards against passing because nothing was read.
+	TestTrue(TEXT("Matching reads the candidate functions' parameter types"), Reads > 0);
+	TestEqual(TEXT("None of those reads is recordable on the package being compiled"), RecordableReads, 0);
+
+	TypePromoTestUtils::CleanupTestPins(TestPins);
+	TestNode->MarkAsGarbage();
+	return true;
+}
+
+// Which function the node resolves to depends on the loaded libraries; the blueprint's compile dependencies declare it.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCallFunctionAllocateDefaultPinsRecordsNoCookDependencies, "System.Core.Cooker.PackageAccessTracking.CallFunctionAllocateDefaultPinsRecordsNoCookDependencies", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FCallFunctionAllocateDefaultPinsRecordsNoCookDependencies::RunTest(const FString& Parameters)
+{
+	const UFunction* AddFunction = UKismetMathLibrary::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(UKismetMathLibrary, Add_VectorVector));
+	if (!TestNotNull(TEXT("Add_VectorVector"), AddFunction))
+	{
+		return false;
+	}
+	MakeTestableBP(AllocatePinsTestBP, AllocatePinsTestGraph);
+	if (!TestNotNull(TEXT("Test blueprint"), AllocatePinsTestBP) || !TestNotNull(TEXT("Test blueprint event graph"), AllocatePinsTestGraph))
+	{
+		return false;
+	}
+	UK2Node_CallFunction* CallNode = NewObject<UK2Node_CallFunction>(AllocatePinsTestGraph);
+	CallNode->SetFromFunction(AddFunction);
+
+	int32 Reads = 0;
+	int32 RecordableReads = 0;
+	TypePromoTestUtils::CountReadsDuringCookLoad([CallNode]() { CallNode->AllocateDefaultPins(); }, Reads, RecordableReads);
+
+	// Reads guards against passing because nothing was read.
+	TestTrue(TEXT("Allocating pins reads the target function's parameter types"), Reads > 0);
+	TestEqual(TEXT("None of those reads is recordable on the package being compiled"), RecordableReads, 0);
+
+	AllocatePinsTestBP->MarkAsGarbage();
+	AllocatePinsTestBP->Rename(nullptr, nullptr, REN_DontCreateRedirectors);
+	AllocatePinsTestGraph->MarkAsGarbage();
+	return true;
+}
+
+#endif // WITH_EDITOR && UE_WITH_PACKAGE_ACCESS_TRACKING
 
 #undef MakeTestPin
 

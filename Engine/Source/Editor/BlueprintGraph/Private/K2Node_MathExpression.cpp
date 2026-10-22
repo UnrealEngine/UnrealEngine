@@ -5,6 +5,7 @@
 #include "BasicTokenParser.h"
 #include "BlueprintActionDatabaseRegistrar.h"
 #include "BlueprintNodeSpawner.h"
+#include "Cooker/CookDependency.h"
 #include "Containers/Array.h"
 #include "Containers/EnumAsByte.h"
 #include "Containers/Map.h"
@@ -36,6 +37,7 @@
 #include "Misc/CString.h"
 #include "Misc/DefaultValueHelper.h"
 #include "Misc/Guid.h"
+#include "Misc/PackageAccessTracking.h"
 #include "Serialization/Archive.h"
 #include "Templates/Casts.h"
 #include "Templates/SubclassOf.h"
@@ -759,6 +761,10 @@ public:
 	 */
 	UFunction* FindMatchingFunction(const FString& Operator, const TArray<FEdGraphPinType>& InputTypeList) const
 	{
+		// Disable auto-dependencies in Blueprint compile functions; Blueprint dependency tracking handles them, and
+		// auto-collected dependencies during compile are often nondeterministic because they scan the loaded packages.
+		UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
+
 		// make a local copy of the desired input types so that we can promote 
 		// those types as needed
 		TArray<FEdGraphPinType> ParamTypeList = InputTypeList;
@@ -813,6 +819,10 @@ public:
 	 */
 	void Rebuild()
 	{
+		// Disable auto-dependencies in Blueprint compile functions; Blueprint dependency tracking handles them, and
+		// auto-collected dependencies during compile are often nondeterministic because they scan the loaded packages.
+		UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
+
 		LookupTable.Empty();
 		OrderedTypePromoters.Empty();
 

@@ -4,6 +4,8 @@
 #include "Kismet2/BlueprintImpl.h"
 #include "K2EditorServices.h"
 #include "BlueprintEditorSettings.h"
+#include "Cooker/CookDependency.h"
+#include "Misc/PackageAccessTracking.h"
 #include "UObject/ReleaseObjectVersion.h"
 #include "UObject/UObjectHash.h"
 #include "UObject/FrameworkObjectVersion.h"
@@ -675,6 +677,10 @@ void UK2Node_CallFunction::GetPinHoverText(const UEdGraphPin& Pin, FString& Hove
 
 void UK2Node_CallFunction::AllocateDefaultPins()
 {
+	// Disable auto-dependencies in Blueprint compile functions; Blueprint dependency tracking handles them, and
+	// auto-collected dependencies during compile are often nondeterministic because they scan the loaded packages.
+	UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
+
 	InvalidatePinTooltips();
 
 	UBlueprint* MyBlueprint = GetBlueprint();
