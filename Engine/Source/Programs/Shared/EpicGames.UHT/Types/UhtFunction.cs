@@ -844,7 +844,6 @@ namespace EpicGames.UHT.Types
 							{
 								this.LogError("BlueprintNativeEvent functions must be non-virtual.");
 							}
-
 							else
 							{
 								this.LogWarning("BlueprintImplementableEvents should not be virtual. Use BlueprintNativeEvent instead.");

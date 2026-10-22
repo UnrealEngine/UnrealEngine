@@ -496,7 +496,6 @@ Restart:
 			if (c == 0)
 			{
 			}
-
 			else if (UhtFCString.IsAlpha(c) || c == '_')
 			{
 
@@ -640,7 +639,6 @@ Restart:
 					{
 						throw new UhtException(this, "Unterminated character constant");
 					}
-
 					else if (nextChar == '\\')
 					{
 						nextChar = InternalGetChar(span);
@@ -649,7 +647,6 @@ Restart:
 							throw new UhtException(this, "Unterminated character constant");
 						}
 					}
-
 					else if (nextChar == '"')
 					{
 						break;
