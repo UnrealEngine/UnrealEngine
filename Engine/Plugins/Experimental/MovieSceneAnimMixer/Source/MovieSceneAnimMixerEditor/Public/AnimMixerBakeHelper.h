@@ -35,6 +35,26 @@ MOVIESCENEANIMMIXEREDITOR_API bool ExportMixerToAnimSequence(
 	const UE::MovieScene::AnimMixerBakeEvaluation::FBakeFilter& Filter = {});
 
 /**
+ * The bake filter for the mixer layers FirstLayer to LastLayer, or for the whole track when both are INDEX_NONE,
+ * matching the track and layer Bake menus.
+ */
+MOVIESCENEANIMMIXEREDITOR_API UE::MovieScene::AnimMixerBakeEvaluation::FBakeFilter MakeLayerBakeFilter(int32 FirstLayer, int32 LastLayer);
+
+/**
+ * Bake the mixer track, or its layers FirstLayer to LastLayer, into a new Control Rig layer without any UI, as picking
+ * ControlRigAsset in the track's or layers' "Bake to Control Rig" menu does with the bake provider's default
+ * options. The new layer goes right after LastLayer, or after the last layer for the whole track. The baked layers
+ * are left as they are. Returns the new child track, or null with OutError set, leaving the track as it was.
+ */
+MOVIESCENEANIMMIXEREDITOR_API UMovieSceneTrack* BakeToControlRig(
+	const TSharedPtr<ISequencer>& Sequencer,
+	UMovieSceneAnimationMixerTrack* MixerTrack,
+	int32 FirstLayer,
+	int32 LastLayer,
+	UObject* ControlRigAsset,
+	FText* OutError = nullptr);
+
+/**
  * Builds the full "Bake" menu section into MenuBuilder:
  *   - "{EntryLabelVerb} to Anim Sequence" entry (with asset creation dialog + notification)
  *   - "{EntryLabelVerb} to Control Rig" submenu (via IMovieSceneAnimMixerBakeProvider, if registered)

@@ -90,6 +90,22 @@ UE_API void BuildBakeToControlRigMenu(
 	const FText& SubmenuLabelOverride = FText::GetEmpty());
 
 /**
+ * The bake HandleBakeToControlRig runs once its options dialog is accepted, showing no UI: with ExportOptions and
+ * the current Bake to Control Rig settings, fills a temporary anim sequence through PopulateDelegate, creates the
+ * track through TrackFactory and initializes the rig on it with InitControlRigFromAnimSequence. A track whose rig
+ * fails to initialize is removed.
+ */
+UE_API FBakeToControlRigResult BakeToControlRig(
+	const FControlRigAssetStrongReference& AssetReference,
+	const TSharedPtr<ISequencer>& Sequencer,
+	UObject* BoundActor,
+	USkeletalMeshComponent* SkelMeshComp,
+	USkeleton* Skeleton,
+	const FPopulateAnimSequenceDelegate& PopulateDelegate,
+	TFunction<UMovieSceneControlRigParameterTrack*(UMovieScene*)> TrackFactory,
+	UAnimSeqExportOption* ExportOptions);
+
+/**
  * Full bake flow: shows options dialog, calls PopulateDelegate, creates track via
  * TrackFactory, initializes rig via InitControlRigFromAnimSequence.
  * Called internally by BuildBakeToControlRigMenu, but also usable directly.

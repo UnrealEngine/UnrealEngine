@@ -15,4 +15,9 @@ public:
 	virtual void BuildBakeToControlRigMenuSection(
 		FMenuBuilder& MenuBuilder,
 		const FAnimMixerBakeMenuParams& Params) override;
+
+	virtual UMovieSceneTrack* BakeToControlRig(
+		const FAnimMixerBakeMenuParams& Params,
+		UObject* ControlRigAsset,
+		FText* OutError) override;
 };
