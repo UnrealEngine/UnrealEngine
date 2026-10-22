@@ -88,8 +88,12 @@ public:
 
 	virtual FString CookingDeviceProfileName() const override
 	{
-		// when cooking for non-desktop platforms, always use the base platform name as the DP to cook with
-		return TEXT("Linux");
+		// PlatformName() is overridden above to include the cook flavor (e.g. LinuxArm64_ASTCClient), so the base implementation,
+		// which returns PlatformName(), would ask for a device profile that does not exist. Flavors only change texture formats, so
+		// use the flavor-free name (LinuxClient, LinuxArm64Client) and share the profile of the non-flavored platform.
+		// This reads TProperties directly instead of calling TSuper::PlatformName(), which asserts that the name matches
+		// PlatformInfo->Name and would fail for flavored platforms.
+		return FString(TProperties::PlatformName());
 	}
 
 	virtual bool AddDevice(const FString& DeviceName, bool bDefault) override
