@@ -425,60 +425,60 @@ void FSolarisRuntime::ReleaseAllCompiledPackages()
 	CompiledPackageRegistry->Empty();
 }
 
-bool FSolarisRuntime::GetAssetPackageExports(const FName VersePackageName, FVersePathAssetPathMap& OutAssetExports)
+void FSolarisRuntime::CommitStagedAssetUsage()
 {
 	AutoRTFM::UnreachableIfClosed();
 	EnsureCompiledPackageRegistryExists();
-	return CompiledPackageRegistry->GetAssetPackageExports(VersePackageName, OutAssetExports);
+	CompiledPackageRegistry->CommitStagedAssetUsage();
 }
 
-bool FSolarisRuntime::SetAssetPackageExports(const FName VersePackageName, const FVersePathAssetPathMap& AssetExports)
+void FSolarisRuntime::DiscardStagedAssetUsage()
 {
 	AutoRTFM::UnreachableIfClosed();
 	EnsureCompiledPackageRegistryExists();
-	return CompiledPackageRegistry->SetAssetPackageExports(VersePackageName, AssetExports);
+	CompiledPackageRegistry->DiscardStagedAssetUsage();
 }
 
-bool FSolarisRuntime::GetPackageAssetDependencies(const FName VersePackageName, TArray<FName>& OutAssetDependencies)
+FCompiledPackageRegistry& FSolarisRuntime::GetCompiledPackageRegistry()
 {
 	AutoRTFM::UnreachableIfClosed();
 	EnsureCompiledPackageRegistryExists();
-	return CompiledPackageRegistry->GetPackageAssetDependencies(VersePackageName, OutAssetDependencies);
+	return *CompiledPackageRegistry;
 }
 
-bool FSolarisRuntime::SetPackageAssetDependencies(const FName VersePackageName, const TArray<FName>& AssetDependencies)
+bool FSolarisRuntime::IsAssetPackageReachableFrom(const UE::VersePackage::FPackageSet& Roots, const FName AssetPackageName)
 {
 	AutoRTFM::UnreachableIfClosed();
 	EnsureCompiledPackageRegistryExists();
-	return CompiledPackageRegistry->SetPackageAssetDependencies(VersePackageName, AssetDependencies);
+	return CompiledPackageRegistry->IsAssetPackageReachableFrom(Roots, AssetPackageName);
 }
 
-bool FSolarisRuntime::SetAssetGraph(const FName VersePackageName, const FVersePathDepsMap& AssetGraph)
+void FSolarisRuntime::ForEachSoftObjectPathReachableFrom(const UE::VersePackage::FPackageSet& Roots, TFunctionRef<void(const FSoftObjectPath&)> Visitor)
 {
 	AutoRTFM::UnreachableIfClosed();
 	EnsureCompiledPackageRegistryExists();
-	return CompiledPackageRegistry->SetAssetGraph(VersePackageName, AssetGraph);
+	CompiledPackageRegistry->ForEachSoftObjectPathReachableFrom(Roots, Visitor);
 }
 
-bool FSolarisRuntime::GetVersePathDirectDependencies(const FName VersePackageName, const uLang::CUTF8String& VerseScopePath, TSet<FName>& OutDirectAssets, TArray<TPair<FName, uLang::CUTF8String>>& OutDefinitionEdges)
+bool FSolarisRuntime::GetPackagePreloadDependencies(const FName VersePackageName, TSet<FPrimaryAssetId>& OutPreloadDependencies)
 {
 	AutoRTFM::UnreachableIfClosed();
 	EnsureCompiledPackageRegistryExists();
-	return CompiledPackageRegistry->GetVersePathDirectDependencies(VersePackageName, VerseScopePath, OutDirectAssets, OutDefinitionEdges);
+	return CompiledPackageRegistry->GetPackagePreloadDependencies(VersePackageName, OutPreloadDependencies);
 }
 
-bool FSolarisRuntime::GetVersePathAssetDependencies(const FName VersePackageName, const uLang::CUTF8String& VerseScopePath, int32 MaxDepth, TSet<FName>& OutAssetPackages)
+bool FSolarisRuntime::GetVerseClassAssetDependencies(const UClass* VerseClass, TSet<FName>& OutAssetPackages)
 {
 	AutoRTFM::UnreachableIfClosed();
 	EnsureCompiledPackageRegistryExists();
-	return CompiledPackageRegistry->GetVersePathAssetDependencies(VersePackageName, VerseScopePath, MaxDepth, OutAssetPackages);
+	return CompiledPackageRegistry->GetVerseClassAssetDependencies(VerseClass, OutAssetPackages);
 }
 
-bool FSolarisRuntime::GetVersePathsReferencingAsset(const FName AssetPackageName, int32 MaxDepth, TArray<TPair<FName, uLang::CUTF8String>>& OutVersePaths)
+bool FSolarisRuntime::GetVerseClassesReferencingAsset(const FName AssetPackageName, TArray<TPair<FName, uLang::CUTF8String>>& OutVerseClasses)
 {
 	AutoRTFM::UnreachableIfClosed();
 	EnsureCompiledPackageRegistryExists();
-	return CompiledPackageRegistry->GetVersePathsReferencingAsset(AssetPackageName, MaxDepth, OutVersePaths);
+	return CompiledPackageRegistry->GetVerseClassesReferencingAsset(AssetPackageName, OutVerseClasses);
 }
 
 void FSolarisRuntime::GetAllCompiledPackageNames(TArray<FName>& OutPackageNames)
@@ -487,14 +487,6 @@ void FSolarisRuntime::GetAllCompiledPackageNames(TArray<FName>& OutPackageNames)
 	EnsureCompiledPackageRegistryExists();
 	CompiledPackageRegistry->GetAllCompiledPackageNames(OutPackageNames);
 }
-
-bool FSolarisRuntime::GetVerseClassAssetDependencies(const UClass* VerseClass, int32 MaxDepth, TSet<FName>& OutAssetPackages)
-{
-	AutoRTFM::UnreachableIfClosed();
-	EnsureCompiledPackageRegistryExists();
-	return CompiledPackageRegistry->GetVerseClassAssetDependencies(VerseClass, MaxDepth, OutAssetPackages);
-}
-
 
 bool FSolarisRuntime::GetPackagePluginDependencies(const FName VersePackageName, TArray<FName>& OutPluginDependencies)
 {
@@ -508,41 +500,6 @@ bool FSolarisRuntime::SetPackagePluginDependencies(const FName VersePackageName,
 	AutoRTFM::UnreachableIfClosed();
 	EnsureCompiledPackageRegistryExists();
 	return CompiledPackageRegistry->SetPackageDependencies(VersePackageName, PluginDependencies);
-}
-
-bool FSolarisRuntime::GetPackagePreloadExports(const FName VersePackageName, FVersePathPreloadPathMap& OutAssetExports)
-{
-	AutoRTFM::UnreachableIfClosed();
-	EnsureCompiledPackageRegistryExists();
-	return CompiledPackageRegistry->GetPackagePreloadExports(VersePackageName, OutAssetExports);
-}
-
-bool FSolarisRuntime::SetPackagePreloadExports(const FName VersePackageName, const FVersePathPreloadPathMap& AssetExports)
-{
-	AutoRTFM::UnreachableIfClosed();
-	EnsureCompiledPackageRegistryExists();
-	return CompiledPackageRegistry->SetPackagePreloadExports(VersePackageName, AssetExports);
-}
-
-bool FSolarisRuntime::SetPackagePreloadExportObjectPaths(const FName VersePackageName, const FVersePathPreloadObjectPathMap& ObjectPaths)
-{
-	AutoRTFM::UnreachableIfClosed();
-	EnsureCompiledPackageRegistryExists();
-	return CompiledPackageRegistry->SetPackagePreloadExportObjectPaths(VersePackageName, ObjectPaths);
-}
-
-bool FSolarisRuntime::GetPackagePreloadDependencies(const FName VersePackageName, TSet<FPrimaryAssetId>& OutPreloadDependencies)
-{
-	AutoRTFM::UnreachableIfClosed();
-	EnsureCompiledPackageRegistryExists();
-	return CompiledPackageRegistry->GetPackagePreloadAssetDependencies(VersePackageName, OutPreloadDependencies);
-}
-
-bool FSolarisRuntime::SetPackagePreloadDependencies(const FName VersePackageName, const TSet<FPrimaryAssetId>& PreloadDependencies)
-{
-	AutoRTFM::UnreachableIfClosed();
-	EnsureCompiledPackageRegistryExists();
-	return CompiledPackageRegistry->SetPackagePreloadAssetDependencies(VersePackageName, PreloadDependencies);
 }
 
 bool FSolarisRuntime::GetPackageExportedMetadata(const FName VersePackageName, uLang::TArray<uLang::SExportedMetadata>& OutEntries)

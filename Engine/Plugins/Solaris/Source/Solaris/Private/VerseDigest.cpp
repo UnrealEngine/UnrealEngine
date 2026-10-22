@@ -2,10 +2,10 @@
 
 #include "VerseDigest.h"
 
-#include "AssetRegistry/AssetData.h"
-#include "AssetRegistry/IAssetRegistry.h"
+#include "AutoRTFM.h"
 #include "ISolarisModule.h"
 #include "ISolarisRuntime.h"
+#include "SolarisCompiledPackageRegistry.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/ObjectEditorOptionalSupport.h"
 #include "UObject/ObjectSaveContext.h"
@@ -75,12 +75,18 @@ void LoadDigestPayload(UVerseDigest& Digest, FArchive& Ar)
 
 	int32 NumPreloadableAssetSets = 0;
 	Ar << NumPreloadableAssetSets;
-	Digest.PreloadableAssets.SetNum(NumPreloadableAssetSets);
-	for (FPreloadAssetSet& PreloadableAssetSet : Digest.PreloadableAssets)
+	TArray<FPreloadAssetSet> PreloadableAssets;
+	PreloadableAssets.SetNum(NumPreloadableAssetSets);
+	for (FPreloadAssetSet& PreloadableAssetSet : PreloadableAssets)
 	{
 		Ar << PreloadableAssetSet.VersePath;
 		Ar << PreloadableAssetSet.PreloadAssets;
 	}
+#if WITH_EDITORONLY_DATA
+	// Bound for the package's usage nodes in the registry, not the digest: its registration picks them up.
+	AutoRTFM::UnreachableIfClosed();
+	FCompiledPackageRegistry::StageDigestPreloads(Digest, MoveTemp(PreloadableAssets));
+#endif // WITH_EDITORONLY_DATA
 }
 
 void SaveDigestPayload(UVerseDigest& Digest, FArchive& Ar)
@@ -98,9 +104,12 @@ void SaveDigestPayload(UVerseDigest& Digest, FArchive& Ar)
 	Ar << Digest.ClassImports;
 	Ar << Digest.DigestDependencyPackageNames;
 
-	int32 NumPreloadableAssetSets = Digest.PreloadableAssets.Num();
+	// From the package's usage nodes in the registry, resolved as they're saved; the digest doesn't keep them.
+	AutoRTFM::UnreachableIfClosed();
+	TArray<FPreloadAssetSet> PreloadableAssets = FCompiledPackageRegistry::GetDigestPreloads(Digest);
+	int32 NumPreloadableAssetSets = PreloadableAssets.Num();
 	Ar << NumPreloadableAssetSets;
-	for (FPreloadAssetSet& PreloadableAssetSet : Digest.PreloadableAssets)
+	for (FPreloadAssetSet& PreloadableAssetSet : PreloadableAssets)
 	{
 		Ar << PreloadableAssetSet.VersePath;
 		Ar << PreloadableAssetSet.PreloadAssets;
@@ -184,12 +193,6 @@ void UVerseDigest::PreSave(FObjectPreSaveContext ObjectSaveContext)
 {
 	Super::PreSave(ObjectSaveContext);
 
-	// The cooker has waited for the AssetRegistry by now, so the preload set no longer depends on compile timing.
-	if (ObjectSaveContext.IsCooking() && !PreloadableAssetObjectPaths.IsEmpty())
-	{
-		RefreshPreloadableAssets();
-	}
-
 #if WITH_EDITORONLY_DATA
 	if (!EditorOnlyPayload
 		&& ObjectSaveContext.IsCooking() // NOTE: (yiliang.siew) If we're just saving in the editor, no need for this machinery.
@@ -198,44 +201,6 @@ void UVerseDigest::PreSave(FObjectPreSaveContext ObjectSaveContext)
 		EditorOnlyPayload = UE::EditorOptional::CreateEditorOptionalObject<UVerseDigestEditorOptionalData>(this);
 	}
 #endif	  // WITH_EDITORONLY_DATA
-}
-
-void UVerseDigest::RefreshPreloadableAssets()
-{
-	IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
-
-	PreloadableAssets.Reset();
-	for (const TPair<FString, TSet<FSoftObjectPath>>& Entry : PreloadableAssetObjectPaths)
-	{
-		TSet<FPrimaryAssetId> PreloadAssets;
-		for (const FSoftObjectPath& ObjectPath : Entry.Value)
-		{
-			FAssetData AssetData = AssetRegistry.GetAssetByObjectPath(ObjectPath);
-			if (!AssetData.IsValid() && AssetRegistry.IsGathering())
-			{
-				// Content of a plugin mounted after the initial scan may still be gathering
-				AssetRegistry.WaitForPackage(ObjectPath.GetLongPackageName());
-				AssetData = AssetRegistry.GetAssetByObjectPath(ObjectPath);
-			}
-
-			if (const FPrimaryAssetId PreloadId = AssetData.GetPrimaryAssetId(); PreloadId.IsValid())
-			{
-				PreloadAssets.Add(PreloadId);
-			}
-			else
-			{
-				UE_LOGF(LogVerseDigest, Log, "Preload asset `%ls` for `%ls` has no primary asset id in the AssetRegistry; skipped in %ls.", *ObjectPath.ToString(), *Entry.Key, *GetPathName());
-			}
-		}
-
-		if (!PreloadAssets.IsEmpty())
-		{
-			FPreloadAssetSet PreloadSet;
-			PreloadSet.VersePath = Entry.Key;
-			PreloadSet.PreloadAssets = MoveTemp(PreloadAssets);
-			PreloadableAssets.Emplace(MoveTemp(PreloadSet));
-		}
-	}
 }
 
 void UVerseDigest::PostLoad()

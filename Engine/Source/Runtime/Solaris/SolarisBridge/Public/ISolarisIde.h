@@ -217,11 +217,11 @@ public:
 	/// Gets the plugin dependencies for all packages within the current source project.
 	virtual bool GetUsedPluginDependencies(TMap<FString, TArray<FName>>& OutDependencyMap) = 0;
 
-	/// Re-calculates the asset-specific dependencies for all packages within the current source project.
-	virtual void UpdateUsedAssetDependencies() = 0;
-
-	/// Gets the last-calculated asset-specific dependencies for all packages within the current source project.
-	/// These are only accurate at the time of a Verse build being performed with the `WithAssetUsage` flag set.
+    /**
+     * Gets, for each package within the current source project, the UPackages of every asset its Verse code reaches,
+	 * sorted lexically.  Reflects the most recent build of each package; requires the `WithAssetUsage` flag to have
+	 * been used.
+	 */
 	virtual bool GetUsedAssetDependencies(TMap<FString, TArray<FName>>& OutDependencyMap) = 0;
 
 	/// Gets the module-scoped persistent `var`s declared by each package within the current source project, by

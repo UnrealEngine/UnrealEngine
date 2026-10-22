@@ -103,10 +103,13 @@ public:
 	/** For a given plugin, retrieve all Verse plugins it depends on */
 	virtual TArray<FName> GetUsedPluginDependencies(const FName PluginName) const = 0;
 
-	/** For a given plugin, retrieve all UE asset paths it depends on */
+	/** For a given plugin, retrieve the UPackages of every asset its Verse code reaches, sorted. */
 	virtual TArray<FName> GetUsedAssetDependencies(const FName PluginName) const = 0;
 
-	/** For a given plugin, retrieve all assets that are requested to be preloaded */
+	/** Whether `AssetPackageName` is referenced transitively by the plugin's Verse code. */
+	virtual bool IsAssetPackageReachableFrom(const FName PluginName, const FName AssetPackageName) const = 0;
+
+	/** For a given plugin, retrieve all `@preload` item definitions its Verse code reaches */
 	virtual TSet<FPrimaryAssetId> GetPreloadAssetDependencies(const FName PluginName) const = 0;
 	
 	/**

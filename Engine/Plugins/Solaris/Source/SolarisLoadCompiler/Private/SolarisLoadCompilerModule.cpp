@@ -46,6 +46,7 @@
 #include "SolarisCVars.h"
 #include "SolBuildResults.h"
 #include "SolBuildDiagnostic.h"
+#include "VersePackageSet.h"
 #include "VerseExportMetadataLogging.h"
 #include "uLangVplModule.h"
 #include "VerseInteropTypes.h"
@@ -143,6 +144,7 @@ private:
 	virtual bool HasAllModuleLoadingPhaseCompleted() const override { return ISolarisModule::Get().HaveAllModuleLoadingPhasesCompleted(); }
 	virtual TArray<FName> GetUsedPluginDependencies(const FName PluginName) const override;
 	virtual TArray<FName> GetUsedAssetDependencies(const FName PluginName) const override;
+	virtual bool IsAssetPackageReachableFrom(const FName PluginName, const FName AssetPackageName) const override;
 	virtual TSet<FPrimaryAssetId> GetPreloadAssetDependencies(const FName PluginName) const override;
 	virtual void DenyBuilds() override;
 	virtual void AllowBuilds() override;
@@ -488,9 +490,27 @@ TArray<FName> FSolarisLoadCompilerModule::GetUsedPluginDependencies(const FName 
 
 TArray<FName> FSolarisLoadCompilerModule::GetUsedAssetDependencies(const FName PluginName) const
 {
+	using namespace UE::VersePackage;
+
 	TArray<FName> AssetsDependencies;
-	GetWorkingRuntime()->GetPackageAssetDependencies(PluginName, AssetsDependencies);
+	GetWorkingRuntime()->ForEachSoftObjectPathReachableFrom(FPackageSet(PluginName),
+		[&AssetsDependencies](const FSoftObjectPath& Path)
+		{
+			const FName AssetPackage = Path.GetLongPackageFName();
+			// Sort: Multiple objects from the same package arrive consecutively, so checking Last is sufficient
+			if (AssetsDependencies.IsEmpty() || AssetsDependencies.Last() != AssetPackage)
+			{
+				AssetsDependencies.Add(AssetPackage);
+			}
+		});
 	return AssetsDependencies;
+}
+
+bool FSolarisLoadCompilerModule::IsAssetPackageReachableFrom(const FName PluginName, const FName AssetPackageName) const
+{
+	using namespace UE::VersePackage;
+
+	return GetWorkingRuntime()->IsAssetPackageReachableFrom(FPackageSet(PluginName), AssetPackageName);
 }
 
 TSet<FPrimaryAssetId> FSolarisLoadCompilerModule::GetPreloadAssetDependencies(const FName PluginName) const
@@ -1805,6 +1825,10 @@ private:
 	virtual TArray<FName> GetUsedAssetDependencies(const FName PluginName) const override
 	{
 		return {};
+	}
+	virtual bool IsAssetPackageReachableFrom(const FName PluginName, const FName AssetPackageName) const override
+	{
+		return false;
 	}
 	virtual TSet<FPrimaryAssetId> GetPreloadAssetDependencies(const FName PluginName) const override
 	{

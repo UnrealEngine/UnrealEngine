@@ -21,6 +21,8 @@ struct FManifestDependency
 	TArray<uint8> Dependency;
 };
 
+/// One `@preload` class's preloads as a digest's payload carries them. The payload maps them to and from the compiled
+/// package registry's usage nodes; the digest object doesn't keep them.
 struct FPreloadAssetSet
 {
 	FString VersePath;
@@ -54,19 +56,12 @@ public:
 	TArray<FManifestDependency> DependencyPackages;
 	TSet<FSoftObjectPath> ClassImports;
 	TArray<FName> DigestDependencyPackageNames;
-	TArray<FPreloadAssetSet> PreloadableAssets;
-
-	/// Object paths behind PreloadableAssets when the digest was compiled in this process; not serialized.
-	/// The compile can run before the AssetRegistry has finished gathering, so cooking re-resolves from these.
-	TMap<FString, TSet<FSoftObjectPath>> PreloadableAssetObjectPaths;
 
 	virtual void Serialize(FArchive& Ar) override;
 	virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
 	virtual void PostLoad() override;
 
 private:
-	void RefreshPreloadableAssets();
-
 	SOLARIS_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 
 #if WITH_EDITORONLY_DATA
