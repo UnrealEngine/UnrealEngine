@@ -39,6 +39,7 @@
 #include "Async/Async.h"
 #include "Async/ParallelFor.h"
 #include "PrimitiveSceneInfo.h"
+#include "Misc/App.h"
 #include "PSOPrecache.h"
 #include "SceneInterface.h"
 #include "PrimitiveUniformShaderParametersBuilder.h"
@@ -3516,6 +3517,19 @@ void UGroomComponent::InvalidateAndRecreate()
 void UGroomComponent::OnRegister()
 {
 	Super::OnRegister();
+
+#if UE_WITH_PSO_PRECACHING
+	// PostLoad precaches PSOs for the initial registration, but OnUnregister resets the precache
+	// state, so a re-register (e.g. a global cvar change like r.CustomDepth running
+	// FComponentReregisterContext) recreates the scene proxy with no precache data and trips the
+	// ensure in CheckPSOPrecachingAndBoostPriority. Re-precache on register like
+	// UStaticMeshComponent::OnRegister does; skipped when the state survived (the
+	// PostLoad -> first-registration path), so loading doesn't precache twice.
+	if (FApp::CanEverRender() && IsComponentPSOPrecachingEnabled() && !PSOPrecacheComponentData.IsPSOPrecacheCalled())
+	{
+		PrecachePSOs();
+	}
+#endif
 
 #if WITH_EDITOR
 	if (BindingAsset && BindingAsset->IsCompiling())

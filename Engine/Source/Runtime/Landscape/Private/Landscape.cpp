@@ -2519,6 +2519,22 @@ void ULandscapeComponent::OnRegister()
 			}
 		}
 	}
+
+#if UE_WITH_PSO_PRECACHING
+	// PostLoad precaches PSOs for the initial registration, but OnUnregister resets the precache
+	// state, so a re-register (e.g. a global cvar change like r.CustomDepth running
+	// FComponentReregisterContext) recreates the scene proxy with no precache data and trips the
+	// ensure in CheckPSOPrecachingAndBoostPriority. Re-precache on register like
+	// UStaticMeshComponent::OnRegister does; skipped when the state survived (the
+	// PostLoad -> first-registration path), so loading doesn't precache twice.
+	// This must run after the dynamic MIDs above are created: GetUsedMaterials returns
+	// MaterialInstancesDynamic when bUseDynamicMaterialInstance is set, so precaching earlier
+	// would gather an empty/incomplete material set.
+	if (FApp::CanEverRender() && IsComponentPSOPrecachingEnabled() && !PSOPrecacheComponentData.IsPSOPrecacheCalled())
+	{
+		PrecachePSOs();
+	}
+#endif
 }
 
 void ULandscapeComponent::OnUnregister()
