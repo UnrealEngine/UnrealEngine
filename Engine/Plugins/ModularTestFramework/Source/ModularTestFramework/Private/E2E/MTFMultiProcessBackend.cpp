@@ -1075,7 +1075,6 @@ bool FMTFMultiProcessBackend::TickUntilLambda(FStringView WaitLabel, TFunctionRe
 {
 	UE_LOGF(LogMTFE2EProc, Verbose, "TickUntil enter: %.*ls (cap %.2fs)", WaitLabel.Len(), WaitLabel.GetData(), TimeoutSeconds);
 	const double CallerDeadline = FPlatformTime::Seconds() + TimeoutSeconds;
-	// AutomationController logs "ignoring very large delta" past 2s; heartbeat keeps it quiet while we yield for bus messages.
 	double LastHeartbeat = FPlatformTime::Seconds();
 
 	// Map this site's unbounded-wait sentinel onto the heartbeat's non-positive cap.
@@ -1099,10 +1098,10 @@ bool FMTFMultiProcessBackend::TickUntilLambda(FStringView WaitLabel, TFunctionRe
 		if (Now - LastHeartbeat >= 1.0)
 		{
 #if WITH_MODULAR_TEST_RUNNER
-			// Ping replies are game-thread tasks that cannot land while this wait owns the GT; this heartbeat is the device's liveness, so attest it before ticking the reaper. A truly hung GT stops this loop too and still gets reaped.
+			// Ping replies cannot arrive while this wait holds the game thread, so restart the lost-ping clock.
+			// Do not tick the controller here: its pings go unanswered until the wait ends, and FAutomationControllerManager::HandlePongMessage can count the late replies against the next test (UE-405290).
 			IAutomationControllerModule& AutomationControllerModule = IAutomationControllerModule::Get();
 			AutomationControllerModule.GetAutomationController()->ResetDevicePingTimes();
-			AutomationControllerModule.Tick();
 #endif
 			LastHeartbeat = Now;
 
