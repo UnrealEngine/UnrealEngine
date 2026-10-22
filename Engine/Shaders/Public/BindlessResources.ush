@@ -102,7 +102,7 @@
 
 //
 // Descriptor Range support - Experimental feature, this code may completely change in the future.
-#if UE_BINDLESS_ENABLED && PLATFORM_SUPPORTS_DESCRIPTOR_RANGE
+#if UE_BINDLESS_ENABLED
 
 	// .x = StartIndex
 	// .y = Count

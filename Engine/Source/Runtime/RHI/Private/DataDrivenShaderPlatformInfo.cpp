@@ -303,7 +303,6 @@ void FGenericDataDrivenShaderPlatformInfo::ParseDataDrivenShaderInfo(const FConf
 	GET_SECTION_BOOL_HELPER(bSupportsFFTBloom);
 	GET_SECTION_BOOL_HELPER(bSupportsVertexShaderLayer);
 	GET_SECTION_BOOL_HELPER(bSupportsBindless);
-	GET_SECTION_BOOL_HELPER(bSupportsDescriptorRange);
 	GET_SECTION_STATIC_SHADER_BINDING_LAYOUT_SUPPORT_HELPER(StaticShaderBindingLayoutSupport);
 	GET_SECTION_BOOL_HELPER(bSupportsVolumeTextureAtomics);
 	GET_SECTION_BOOL_HELPER(bSupportsROV);
@@ -616,7 +615,6 @@ void FGenericDataDrivenShaderPlatformInfo::UpdatePreviewPlatforms()
 				PREVIEW_USE_RUNTIME_VALUE(bInlineRayTracingRequiresBindless);
 				PREVIEW_USE_RUNTIME_VALUE(bSupportsRayTracingShaders);
 				PREVIEW_USE_RUNTIME_VALUE(bSupportsBindless);
-				PREVIEW_USE_RUNTIME_VALUE(bSupportsDescriptorRange);
 				PREVIEW_USE_RUNTIME_VALUE(StaticShaderBindingLayoutSupport);
 
 				PREVIEW_USE_RUNTIME_VALUE(bSupportsRayTracingClusterOps);

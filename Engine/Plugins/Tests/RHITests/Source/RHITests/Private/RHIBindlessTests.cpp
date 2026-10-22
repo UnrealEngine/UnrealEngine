@@ -97,8 +97,7 @@ public:
 
 	static bool ShouldCompilePermutation(const FShaderPermutationParameters& Parameters)
 	{
-		return IsBindlessEnabledForAnyGraphics(FShaderPlatformConfig::GetBindlessConfiguration(Parameters.Platform))
-			&& FDataDrivenShaderPlatformInfo::GetSupportsDescriptorRange(Parameters.Platform);
+		return IsBindlessEnabledForAnyGraphics(FShaderPlatformConfig::GetBindlessConfiguration(Parameters.Platform));
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -113,7 +112,6 @@ public:
 static bool SupportsDescriptorRangeTests()
 {
 	return GRHIGlobals.bSupportsBindless
-		&& GRHIGlobals.bSupportsDescriptorRange
 		&& IsBindlessEnabledForAnyGraphics(FShaderPlatformConfig::GetBindlessConfiguration(GMaxRHIShaderPlatform));
 }
 

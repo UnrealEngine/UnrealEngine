@@ -1053,7 +1053,6 @@ void FVulkanDynamicRHI::InitInstance()
 		GSupportsDualSrcBlending = Features.GetCore10().dualSrcBlend == VK_TRUE;
 		GRHISupportsSeparateDepthStencilCopyAccess = Device->SupportsParallelRendering();
 		GRHIGlobals.bSupportsBindless = Device->SupportsBindless() && FDataDrivenShaderPlatformInfo::GetSupportsBindless(GMaxRHIShaderPlatform);
-		GRHIGlobals.bSupportsDescriptorRange = GRHIGlobals.bSupportsBindless && FDataDrivenShaderPlatformInfo::GetSupportsDescriptorRange(GMaxRHIShaderPlatform);
 		GMaxTextureSamplers = (int32)FMath::Min<uint32>(MAX_int32, Props.limits.maxPerStageDescriptorSamplers);
 		GRHISupportsLossyFramebufferCompression = Device->GetOptionalExtensions().HasEXTImageCompressionControl;
 		GRHIMaxDispatchThreadGroupsPerDimension.X = FMath::Min<uint32>(Limits.maxComputeWorkGroupCount[0], 0x7fffffff);

@@ -22,7 +22,6 @@ static const uint16 RHIDeviceAnalyticsBaseSchemaVersion = 1;
 	M(C, RHIG_, GpuUploadHeaps,        DeviceSupportsGPUUploadHeaps,                                  4) \
 	M(C, RHIG_, NullRhi,               UsingNullRHI,                                                  5) \
 	M(C, RHIG_, Bindless,              bSupportsBindless,                                             6) \
-	M(C, RHIG_, BindlessDescRng,       bSupportsDescriptorRange,                                      7) \
 	M(C, RHIG_, WaveOps,               SupportsWaveOperations,                                        8) \
 	M(C, RHIG_, WaveMin,               MinimumWaveSize,                                               9) \
 	M(C, RHIG_, WaveMax,               MaximumWaveSize,                                               10) \

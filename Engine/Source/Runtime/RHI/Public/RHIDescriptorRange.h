@@ -27,11 +27,8 @@
 // Restrictions
 //   Texture references, acceleration structures and UAV counters (append / atomic counter buffers) are not supported.
 // 
-// Support checks for this feature:
-//   Shader support: FDataDrivenShaderPlatformInfo::GetSupportsDescriptorRange
-//   Shader define:  PLATFORM_SUPPORTS_DESCRIPTOR_RANGE
-//   Runtime:        GRHIGlobals.bSupportsDescriptorRange
-// (These must be checked in addition to the normal bindless checks)
+// Support
+//   Descriptor ranges are supported wherever bindless is supported and enabled.
 // 
 // Creation:
 //   FRHIDescriptorRangeDesc Desc{ Count, TypeMask };

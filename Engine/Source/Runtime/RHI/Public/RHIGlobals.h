@@ -737,9 +737,6 @@ struct FRHIGlobals
 	/** Whether dynamic (bindless) resources are supported. Can be set even if bindless is not enabled. */
 	bool bSupportsBindless = false;
 
-	/** Whether bindless descriptor ranges are supported. Can be set even if bindless is not enabled. */
-	bool bSupportsDescriptorRange = false;
-
 	/** Array of descriptor type masks showing which descriptor types can be allocated together. */
 	TArray<ERHIDescriptorTypeMask> DescriptorTypeGroups;
 
