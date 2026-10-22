@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AutoRTFM/Defines.h"
 #include "HAL/PlatformMath.h"
 #include "Misc/MonotonicTime.h"
 
@@ -19,7 +20,7 @@ namespace UE::HAL::Private
  * Only one waiting thread may call Reset() or the Wait() functions.
  * Only one notifying thread may call Notify() once until the event is reset.
  */
-class FGenericPlatformManualResetEvent
+class AUTORTFM_DISABLE FGenericPlatformManualResetEvent
 {
 public:
 	// Signals that this is expensive to create/destroy and that persistent instances

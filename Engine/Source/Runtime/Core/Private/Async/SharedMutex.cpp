@@ -4,6 +4,7 @@
 
 #include "Async/IntrusiveMutex.h"
 #include "Async/ParkingLot.h"
+#include "AutoRTFM.h"
 #include "HAL/PlatformProcess.h"
 
 namespace UE
@@ -69,10 +70,14 @@ void FSharedMutex::LockSharedSlow()
 		}
 
 		// Wait if the state has not changed. Either way, loop back and try to acquire the lock after trying to wait.
-		ParkingLot::Wait(GetSharedLockAddress(), [this, CurrentState]
+		AutoRTFM::UnreachableIfClosed();
+		UE_AUTORTFM_OPEN
 		{
-			return State.load(std::memory_order_relaxed) == CurrentState;
-		}, nullptr);
+			ParkingLot::Wait(GetSharedLockAddress(), [this, CurrentState]
+			{
+				return State.load(std::memory_order_relaxed) == CurrentState;
+			}, nullptr);
+		};
 		CurrentState = State.load(std::memory_order_relaxed);
 	}
 }
@@ -106,7 +111,11 @@ FORCENOINLINE void FSharedMutex::WakeWaitingThreads(uint32 LastState)
 		// The awoken threads might race against other exclusive locks.
 		if (State.fetch_and(~MayHaveWaitingSharedLockFlag, std::memory_order_relaxed) & MayHaveWaitingSharedLockFlag)
 		{
-			ParkingLot::WakeAll(GetSharedLockAddress());
+			AutoRTFM::UnreachableIfClosed();
+			UE_AUTORTFM_OPEN
+			{
+				ParkingLot::WakeAll(GetSharedLockAddress());
+			};
 		}
 	}
 }

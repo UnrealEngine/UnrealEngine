@@ -4,6 +4,7 @@
 
 #include "Async/Fundamental/Oversubscription.h"
 #include "Async/ParkingLot.h"
+#include "AutoRTFM.h"
 
 namespace UE
 {
@@ -49,14 +50,18 @@ public:
 	{
 		if (bMayHaveWaiters)
 		{
-			ParkingLot::WakeOne(
-				&bMayHaveWaiters,
-				[this] (ParkingLot::FWakeState WakeState) -> uint64
-				{
-					if (!WakeState.bHasWaitingThreads)
-						bMayHaveWaiters = false;
-					return 0;
-				});
+			AutoRTFM::UnreachableIfClosed();
+			UE_AUTORTFM_OPEN
+			{
+				ParkingLot::WakeOne(
+					&bMayHaveWaiters,
+					[this] (ParkingLot::FWakeState WakeState) -> uint64
+					{
+						if (!WakeState.bHasWaitingThreads)
+							bMayHaveWaiters = false;
+						return 0;
+					});
+			};
 		}
 	}
 
@@ -70,7 +75,11 @@ public:
 		if (bMayHaveWaiters)
 		{
 			bMayHaveWaiters = false;
-			ParkingLot::WakeAll(&bMayHaveWaiters);
+			AutoRTFM::UnreachableIfClosed();
+			UE_AUTORTFM_OPEN
+			{
+				ParkingLot::WakeAll(&bMayHaveWaiters);
+			};
 		}
 	}
 
@@ -85,17 +94,21 @@ public:
 	{
 		{
 			LowLevelTasks::FOversubscriptionScope _;
-			ParkingLot::Wait(
-				&bMayHaveWaiters,
-				[this] () -> bool
-				{
-					bMayHaveWaiters = true;
-					return true;
-				},
-				[&Lock] ()
-				{
-					Lock.Unlock();
-				});
+			AutoRTFM::UnreachableIfClosed();
+			UE_AUTORTFM_OPEN
+			{
+				ParkingLot::Wait(
+					&bMayHaveWaiters,
+					[this] () -> bool
+					{
+						bMayHaveWaiters = true;
+						return true;
+					},
+					[&Lock] ()
+					{
+						Lock.Unlock();
+					});
+			};
 		}
 		Lock.Lock();
 	}
@@ -116,18 +129,22 @@ public:
 		ParkingLot::FWaitState WaitState;
 		{
 			LowLevelTasks::FOversubscriptionScope _(WaitTime > FMonotonicTimeSpan::Zero());
-			WaitState = ParkingLot::WaitFor(
-				&bMayHaveWaiters,
-				[this] () -> bool
-				{
-					bMayHaveWaiters = true;
-					return true;
-				},
-				[&Lock] ()
-				{
-					Lock.Unlock();
-				},
-				WaitTime);
+			AutoRTFM::UnreachableIfClosed();
+			UE_AUTORTFM_OPEN
+			{
+				WaitState = ParkingLot::WaitFor(
+					&bMayHaveWaiters,
+					[this] () -> bool
+					{
+						bMayHaveWaiters = true;
+						return true;
+					},
+					[&Lock] ()
+					{
+						Lock.Unlock();
+					},
+					WaitTime);
+			};
 		}
 		Lock.Lock();
 		return WaitState.bDidWake;
@@ -149,18 +166,22 @@ public:
 		ParkingLot::FWaitState WaitState;
 		{
 			LowLevelTasks::FOversubscriptionScope _(WaitTime > FMonotonicTimePoint::Now());
-			WaitState = ParkingLot::WaitUntil(
-				&bMayHaveWaiters,
-				[this] () -> bool
-				{
-					bMayHaveWaiters = true;
-					return true;
-				},
-				[&Lock] ()
-				{
-					Lock.Unlock();
-				},
-				WaitTime);
+			AutoRTFM::UnreachableIfClosed();
+			UE_AUTORTFM_OPEN
+			{
+				WaitState = ParkingLot::WaitUntil(
+					&bMayHaveWaiters,
+					[this] () -> bool
+					{
+						bMayHaveWaiters = true;
+						return true;
+					},
+					[&Lock] ()
+					{
+						Lock.Unlock();
+					},
+					WaitTime);
+			};
 		}
 		Lock.Lock();
 		return WaitState.bDidWake;

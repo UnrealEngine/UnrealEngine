@@ -19,6 +19,8 @@
 #include "HAL/MallocAnsi.h"
 #endif
 
+AUTORTFM_DISABLE_BEGIN
+
 namespace UE::ParkingLot::Private
 {
 
@@ -743,8 +745,6 @@ FWaitState Wait(const void* Address, bool (*CanWait)(void*), void* CanWaitContex
 {
 	using namespace Private;
 
-	AutoRTFM::UnreachableIfClosed();
-
 	// A failure of this assertion is either an error in a callback, because callbacks may not call into ParkingLot,
 	// or a dependency on ParkingLot from within the memory allocator used by ParkingLot.
 	checkf(ParkingLotExecutingFunction == EExecutingFunction::None,
@@ -900,8 +900,6 @@ static void WaitForTime(void* WaitTime, FPlatformManualResetEvent& Event)
 
 FWaitState WaitFor(const void* Address, bool (*CanWait)(void*), void* CanWaitContext, void (*BeforeWait)(void*), void* BeforeWaitContext, FMonotonicTimeSpan WaitTime)
 {
-	AutoRTFM::UnreachableIfClosed();
-
 	check(!WaitTime.IsNaN());
 	return TimedWait(Address, CanWait, CanWaitContext, BeforeWait, BeforeWaitContext, WaitForTime, &WaitTime);
 }
@@ -913,8 +911,6 @@ static void WaitUntilTime(void* WaitTime, FPlatformManualResetEvent& Event)
 
 FWaitState WaitUntil(const void* Address, bool (*CanWait)(void*), void* CanWaitContext, void (*BeforeWait)(void*), void* BeforeWaitContext, FMonotonicTimePoint WaitTime)
 {
-	AutoRTFM::UnreachableIfClosed();
-
 	check(!WaitTime.IsNaN());
 	return TimedWait(Address, CanWait, CanWaitContext, BeforeWait, BeforeWaitContext, WaitUntilTime, &WaitTime);
 }
@@ -922,8 +918,6 @@ FWaitState WaitUntil(const void* Address, bool (*CanWait)(void*), void* CanWaitC
 void WakeOne(const void* Address, uint64 (*OnWakeState)(void*, FWakeState), void* OnWakeStateContext)
 {
 	using namespace Private;
-
-	AutoRTFM::UnreachableIfClosed();
 
 	// A failure of this assertion is either an error in a callback, because callbacks may not call into ParkingLot,
 	// or a dependency on ParkingLot from within the memory allocator used by ParkingLot.
@@ -982,8 +976,6 @@ uint32 WakeMultiple(const void* const Address, const uint32 WakeCount)
 {
 	using namespace Private;
 
-	AutoRTFM::UnreachableIfClosed();
-
 	// A failure of this assertion is either an error in a callback, because callbacks may not call into ParkingLot,
 	// or a dependency on ParkingLot from within the memory allocator used by ParkingLot.
 	checkf(ParkingLotExecutingFunction <= EExecutingFunction::BeforeWait,
@@ -1021,3 +1013,5 @@ uint32 WakeAll(const void* Address)
 }
 
 } // UE::ParkingLot
+
+AUTORTFM_DISABLE_END

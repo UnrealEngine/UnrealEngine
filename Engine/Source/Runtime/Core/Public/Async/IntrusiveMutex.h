@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Async/ParkingLot.h"
+#include "AutoRTFM.h"
 #include "Concepts/DecaysTo.h"
 #include "Concepts/Integral.h"
 #include "CoreTypes.h"
@@ -167,11 +168,15 @@ public:
 			}
 
 			// Wait if the state has not changed. Either way, loop back and try to acquire the lock after trying to wait.
-			ParkingLot::Wait(GetWaitAddress(State), [&State]
+			AutoRTFM::UnreachableIfClosed();
+			UE_AUTORTFM_OPEN
 			{
-				const StateType NewState = State.load(std::memory_order_relaxed);
-				return (NewState & IsLockedMask) && (NewState & MayHaveWaitingLockFlag);
-			}, nullptr);
+				ParkingLot::Wait(GetWaitAddress(State), [&State]
+				{
+					const StateType NewState = State.load(std::memory_order_relaxed);
+					return (NewState & IsLockedMask) && (NewState & MayHaveWaitingLockFlag);
+				}, nullptr);
+			};
 			CurrentState = State.load(std::memory_order_relaxed);
 		}
 	}
@@ -189,32 +194,40 @@ public:
 
 	FORCEINLINE static void WakeWaitingThread(std::atomic<StateType>& State)
 	{
-		ParkingLot::WakeOne(GetWaitAddress(State), [&State](ParkingLot::FWakeState WakeState) -> uint64
+		AutoRTFM::UnreachableIfClosed();
+		UE_AUTORTFM_OPEN
 		{
-			if (!WakeState.bDidWake)
+			ParkingLot::WakeOne(GetWaitAddress(State), [&State](ParkingLot::FWakeState WakeState) -> uint64
 			{
-				// Keep the flag until no thread wakes, otherwise shared locks may win before
-				// an exclusive lock has a chance.
-				State.fetch_and(~MayHaveWaitingLockFlag, std::memory_order_relaxed);
-			}
-			return 0;
-		});
+				if (!WakeState.bDidWake)
+				{
+					// Keep the flag until no thread wakes, otherwise shared locks may win before
+					// an exclusive lock has a chance.
+					State.fetch_and(~MayHaveWaitingLockFlag, std::memory_order_relaxed);
+				}
+				return 0;
+			});
+		};
 	}
 
 	[[nodiscard]] FORCEINLINE static bool TryWakeWaitingThread(std::atomic<StateType>& State)
 	{
 		bool bDidWake = false;
-		ParkingLot::WakeOne(GetWaitAddress(State), [&State, &bDidWake](ParkingLot::FWakeState WakeState) -> uint64
+		AutoRTFM::UnreachableIfClosed();
+		UE_AUTORTFM_OPEN
 		{
-			if (!WakeState.bDidWake)
+			ParkingLot::WakeOne(GetWaitAddress(State), [&State, &bDidWake](ParkingLot::FWakeState WakeState) -> uint64
 			{
-				// Keep the flag until no thread wakes, otherwise shared locks may win before
-				// an exclusive lock has a chance.
-				State.fetch_and(~MayHaveWaitingLockFlag, std::memory_order_relaxed);
-			}
-			bDidWake = WakeState.bDidWake;
-			return 0;
-		});
+				if (!WakeState.bDidWake)
+				{
+					// Keep the flag until no thread wakes, otherwise shared locks may win before
+					// an exclusive lock has a chance.
+					State.fetch_and(~MayHaveWaitingLockFlag, std::memory_order_relaxed);
+				}
+				bDidWake = WakeState.bDidWake;
+				return 0;
+			});
+		};
 		return bDidWake;
 	}
 

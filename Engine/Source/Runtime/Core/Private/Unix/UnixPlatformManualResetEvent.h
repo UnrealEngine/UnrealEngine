@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AutoRTFM/Defines.h"
 #include "CoreTypes.h"
 #include "Misc/MonotonicTime.h"
 
@@ -11,7 +12,7 @@ namespace UE::HAL::Private
 {
 
 /** @see FGenericPlatformManualResetEvent */
-class FUnixManualResetEvent
+class AUTORTFM_DISABLE FUnixManualResetEvent
 {
 public:
 	FUnixManualResetEvent() = default;

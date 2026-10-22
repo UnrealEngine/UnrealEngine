@@ -2,10 +2,13 @@
 
 #include "Async/WordMutex.h"
 
+#include "AutoRTFM.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformManualResetEvent.h"
 
 #include <type_traits>
+
+AUTORTFM_DISABLE_BEGIN
 
 namespace UE::WordMutex::Private
 {
@@ -82,6 +85,8 @@ struct FWordMutexQueueNode
 	}
 };
 
+AUTORTFM_DISABLE_END
+
 void FWordMutex::LockSlow()
 {
 	static_assert((alignof(FWordMutexQueueNode) & QueueMask) == alignof(FWordMutexQueueNode),
@@ -112,27 +117,37 @@ void FWordMutex::LockSlow()
 			continue;
 		}
 
-		// Create the node that will be used to add this thread to the queue.
-		FWordMutexQueueNode Self;
-
-		// The state points to the tail of the queue, and each node points to the previous node.
-		if (FWordMutexQueueNode* Tail = (FWordMutexQueueNode*)(CurrentState & QueueMask))
+		AutoRTFM::UnreachableIfClosed();
+		bool bQueued = false;
+		UE_AUTORTFM_OPEN
 		{
-			Self.Prev = Tail;
-		}
-		else
-		{
-			Self.Next = &Self;
-		}
+			// Create the node that will be used to add this thread to the queue.
+			FWordMutexQueueNode Self;
 
-		// Swap this thread in as the tail, which makes it visible to any other thread that acquires the queue lock.
-		if (!State.compare_exchange_weak(CurrentState, (CurrentState & ~QueueMask) | UPTRINT(&Self), std::memory_order_acq_rel, std::memory_order_relaxed))
+			// The state points to the tail of the queue, and each node points to the previous node.
+			if (FWordMutexQueueNode* Tail = (FWordMutexQueueNode*)(CurrentState & QueueMask))
+			{
+				Self.Prev = Tail;
+			}
+			else
+			{
+				Self.Next = &Self;
+			}
+
+			// Swap this thread in as the tail, which makes it visible to any other thread that acquires the queue lock.
+			// Avoid early return here because UE_AUTORTFM_OPEN is a plain block, not a lambda, when AutoRTFM is disabled.
+			if (State.compare_exchange_weak(CurrentState, (CurrentState & ~QueueMask) | UPTRINT(&Self), std::memory_order_acq_rel, std::memory_order_relaxed))
+			{
+				bQueued = true;
+
+				// Wait until another thread wakes this thread, which can happen as soon as the preceding store completes.
+				Self.Event.Wait();
+			}
+		};
+		if (!bQueued)
 		{
 			continue;
 		}
-
-		// Wait until another thread wakes this thread, which can happen as soon as the preceding store completes.
-		Self.Event.Wait();
 
 		// Loop back and try to acquire the lock.
 		SpinCount = 0;
@@ -214,7 +229,11 @@ void FWordMutex::UnlockSlow(UPTRINT CurrentState)
 		}
 
 		// Wake the thread that was at the head of the queue.
-		Head->Event.Notify();
+		AutoRTFM::UnreachableIfClosed();
+		UE_AUTORTFM_OPEN
+		{
+			Head->Event.Notify();
+		};
 		break;
 	}
 }

@@ -3,6 +3,7 @@
 #include "Async/RecursiveMutex.h"
 
 #include "Async/ParkingLot.h"
+#include "AutoRTFM.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTLS.h"
 
@@ -114,7 +115,11 @@ FORCENOINLINE void FRecursiveMutex::LockSlow(uint32 CurrentState, const uint32 C
 		}
 
 		// Wait if the state has not changed. Either way, loop back and try to acquire the lock after trying to wait.
-		ParkingLot::Wait(&State, [this, CurrentState] { return State.load(std::memory_order_relaxed) == CurrentState; }, nullptr);
+		AutoRTFM::UnreachableIfClosed();
+		UE_AUTORTFM_OPEN
+		{
+			ParkingLot::Wait(&State, [this, CurrentState] { return State.load(std::memory_order_relaxed) == CurrentState; }, nullptr);
+		};
 		CurrentState = State.load(std::memory_order_relaxed);
 	}
 }
@@ -150,14 +155,18 @@ void FRecursiveMutex::Unlock()
 
 FORCENOINLINE void FRecursiveMutex::WakeWaitingThread()
 {
-	ParkingLot::WakeOne(&State, [this](ParkingLot::FWakeState WakeState) -> uint64
+	AutoRTFM::UnreachableIfClosed();
+	UE_AUTORTFM_OPEN
 	{
-		if (!WakeState.bHasWaitingThreads)
+		ParkingLot::WakeOne(&State, [this](ParkingLot::FWakeState WakeState) -> uint64
 		{
-			State.fetch_and(~MayHaveWaitingLockFlag, std::memory_order_relaxed);
-		}
-		return 0;
-	});
+			if (!WakeState.bHasWaitingThreads)
+			{
+				State.fetch_and(~MayHaveWaitingLockFlag, std::memory_order_relaxed);
+			}
+			return 0;
+		});
+	};
 }
 
 } // UE

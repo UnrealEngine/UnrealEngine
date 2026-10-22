@@ -4,6 +4,7 @@
 
 #include "Async/Fundamental/Oversubscription.h"
 #include "Async/ParkingLot.h"
+#include "AutoRTFM.h"
 #include <atomic>
 #include <type_traits>
 
@@ -109,7 +110,11 @@ public:
 		if ((Count.load(std::memory_order_acquire) & ~CounterType(1)) == Compare.Value)
 		{
 			LowLevelTasks::FOversubscriptionScope _;
-			ParkingLot::Wait(&Count, [this, Compare] { return (Count.load(std::memory_order_acquire) & ~CounterType(1)) == Compare.Value; }, nullptr);
+			AutoRTFM::UnreachableIfClosed();
+			UE_AUTORTFM_OPEN
+			{
+				ParkingLot::Wait(&Count, [this, Compare] { return (Count.load(std::memory_order_acquire) & ~CounterType(1)) == Compare.Value; }, nullptr);
+			};
 		}
 	}
 
@@ -125,7 +130,12 @@ public:
 		if ((Count.load(std::memory_order_acquire) & ~CounterType(1)) == Compare.Value)
 		{
 			LowLevelTasks::FOversubscriptionScope _(WaitTime > FMonotonicTimeSpan::Zero());
-			const ParkingLot::FWaitState WaitState = ParkingLot::WaitFor(&Count, [this, Compare] { return (Count.load(std::memory_order_acquire) & ~CounterType(1)) == Compare.Value; }, nullptr, WaitTime);
+			AutoRTFM::UnreachableIfClosed();
+			ParkingLot::FWaitState WaitState;
+			UE_AUTORTFM_OPEN
+			{
+				WaitState = ParkingLot::WaitFor(&Count, [this, Compare] { return (Count.load(std::memory_order_acquire) & ~CounterType(1)) == Compare.Value; }, nullptr, WaitTime);
+			};
 
 			// Make sure we return true if we did wait but also if the wait was skipped because the value actually changed before we had the opportunity to wait.
 			return WaitState.bDidWake || !WaitState.bDidWait;
@@ -145,7 +155,12 @@ public:
 		if ((Count.load(std::memory_order_acquire) & ~CounterType(1)) == Compare.Value)
 		{
 			LowLevelTasks::FOversubscriptionScope _(WaitTime > FMonotonicTimePoint::Now());
-			const ParkingLot::FWaitState WaitState = ParkingLot::WaitUntil(&Count, [this, Compare] { return (Count.load(std::memory_order_acquire) & ~CounterType(1)) == Compare.Value; }, nullptr, WaitTime);
+			AutoRTFM::UnreachableIfClosed();
+			ParkingLot::FWaitState WaitState;
+			UE_AUTORTFM_OPEN
+			{
+				WaitState = ParkingLot::WaitUntil(&Count, [this, Compare] { return (Count.load(std::memory_order_acquire) & ~CounterType(1)) == Compare.Value; }, nullptr, WaitTime);
+			};
 
 			// Make sure we return true if we did wait but also if the wait was skipped because the value actually changed before we had the opportunity to wait.
 			return WaitState.bDidWake || !WaitState.bDidWait;
@@ -176,7 +191,11 @@ public:
 		CounterType Value = Count.fetch_add(0, std::memory_order_acq_rel);
 		if ((Value & 1) && Count.compare_exchange_strong(Value, Value + 1, std::memory_order_release))
 		{
-			ParkingLot::WakeAll(&Count);
+			AutoRTFM::UnreachableIfClosed();
+			UE_AUTORTFM_OPEN
+			{
+				ParkingLot::WakeAll(&Count);
+			};
 		}
 	}
 
@@ -215,7 +234,11 @@ public:
 #endif
 		if ((Value & 1) && Count.compare_exchange_strong(Value, Value + 1, std::memory_order_release))
 		{
-			ParkingLot::WakeAll(&Count);
+			AutoRTFM::UnreachableIfClosed();
+			UE_AUTORTFM_OPEN
+			{
+				ParkingLot::WakeAll(&Count);
+			};
 		}
 	}
 

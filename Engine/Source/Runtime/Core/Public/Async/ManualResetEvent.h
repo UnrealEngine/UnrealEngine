@@ -4,6 +4,7 @@
 
 #include "Async/Fundamental/Oversubscription.h"
 #include "Async/ParkingLot.h"
+#include "AutoRTFM.h"
 #include <atomic>
 
 namespace UE
@@ -70,11 +71,15 @@ public:
 				State.compare_exchange_weak(CurrentState, MaybeWaitingFlag, std::memory_order_acq_rel))
 			{
 				LowLevelTasks::FOversubscriptionScope _;
-				ParkingLot::WaitUntil(&State, [this]
+				AutoRTFM::UnreachableIfClosed();
+				UE_AUTORTFM_OPEN
 				{
-					uint8 NewState = State.load(std::memory_order_relaxed);
-					return !(NewState & IsNotifiedFlag) && (NewState & MaybeWaitingFlag);
-				}, nullptr, WaitTime);
+					ParkingLot::WaitUntil(&State, [this]
+					{
+						uint8 NewState = State.load(std::memory_order_relaxed);
+						return !(NewState & IsNotifiedFlag) && (NewState & MaybeWaitingFlag);
+					}, nullptr, WaitTime);
+				};
 			}
 		}
 	}
@@ -87,7 +92,11 @@ public:
 		const uint8 CurrentState = State.exchange(IsNotifiedFlag, std::memory_order_release);
 		if (!(CurrentState & IsNotifiedFlag) && (CurrentState & MaybeWaitingFlag))
 		{
-			ParkingLot::WakeAll(&State);
+			AutoRTFM::UnreachableIfClosed();
+			UE_AUTORTFM_OPEN
+			{
+				ParkingLot::WakeAll(&State);
+			};
 		}
 	}
 
