@@ -6557,6 +6557,8 @@ void UAssetToolsImpl::GatherAssetDeleteDetails(TConstArrayView<TNotNull<UObject*
 		{
 			InOutParams.ReferencingPackages.FindOrAdd(Packages.Key).Append(MoveTemp(Packages.Value));
 		}
+
+		InOutParams.ReplacementFilters.Append(MoveTemp(EventParams.ReplacementFilters));
 	}
 }
 

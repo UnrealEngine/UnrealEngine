@@ -304,6 +304,7 @@ void FAssetDeleteModel::GatherDeletionDetails()
 			DeletionDetails.Columns.Add(Column.Key, Column.Value);
 		}
 	}
+	DeletionDetails.ReplacementFilters = ExternalDeletionDetails.ReplacementFilters;
 }
 
 void FAssetDeleteModel::GatherExternalDeletionDetails()
@@ -513,7 +514,13 @@ bool FAssetDeleteModel::CanReplaceReferencesWith( const FAssetData& InAssetData 
 	}
 
 	// Only show objects that are of replaceable because their classes are compatible.
-	return !ObjectTools::AreClassesInterchangeable( FirstPendingDelete, AssetDataClass );
+	if (!ObjectTools::AreClassesInterchangeable(FirstPendingDelete, AssetDataClass))
+	{
+		return true;
+	}
+
+	return DeletionDetails.ReplacementFilters.ContainsByPredicate(
+		[&InAssetData](const TFunction<bool(const FAssetData&)>& Filter) { return Filter && Filter(InAssetData); });
 }
 
 bool FAssetDeleteModel::DoReplaceReferences(const FAssetData& ReplaceReferencesWith )

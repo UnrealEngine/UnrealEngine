@@ -150,6 +150,9 @@ namespace UE::AssetTools
 
 		/** Additional packages referencing each asset. */
 		TMap<TNotNull<const UObject*>, TSet<FName>> ReferencingPackages;
+
+		/** Filters for assets offered in reference replacement. Returning true hides the asset. */
+		TArray<TFunction<bool(const FAssetData&)>> ReplacementFilters;
 	};
 
 	DECLARE_DELEGATE_TwoParams(FAssetDeleteDetailsEvent, TConstArrayView<TNotNull<UObject*>> /*AssetsToDelete*/, FAssetDeleteDetailsParams& /*Params*/);
