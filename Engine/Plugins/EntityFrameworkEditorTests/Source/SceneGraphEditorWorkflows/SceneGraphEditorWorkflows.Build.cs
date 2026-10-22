@@ -34,6 +34,7 @@ namespace UnrealBuildTool.Rules
 					"Entity",
 					"EntityEditor",
 					"EntityLevel",
+					"EntityMetaData",
 					"EntityTestSuite",
 					"EpicGamesTemporary",
 					"InputCore",

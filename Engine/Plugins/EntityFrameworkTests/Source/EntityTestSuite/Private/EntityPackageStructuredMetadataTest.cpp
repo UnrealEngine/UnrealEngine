@@ -89,22 +89,22 @@ bool FEntityPackageStructuredMetadataTest::RunTest(const FString& Parameters)
 	{
 		FBuilder DisabledBuilder;
 		Gather(Entity, DisabledBuilder);
-		UTEST_EQUAL("No fragments are contributed while Entity.PackageStructuredMetadataEnabled is off", DisabledBuilder.Num(), 0);
+		UTEST_EQUAL("No metadata is contributed while Entity.PackageStructuredMetadataEnabled is off", DisabledBuilder.Num(), 0);
 	}
 
 	MetadataEnabledCVar->Set(true, ECVF_SetByCode);
 	UTEST_TRUE("Entity.PackageStructuredMetadataEnabled accepted the test's SetByCode write", MetadataEnabledCVar->GetBool());
 
 	// The builder rejects, with an ensure, a struct type added twice for the entity or a struct with a native Serialize,
-	// so every fragment reaching it is a valid payload
+	// so every metadata struct reaching it is a valid payload
 	{
 		FBuilder Builder;
 		Gather(Entity, Builder);
-		UTEST_EQUAL("Only the transform fragment was contributed", Builder.Num(), 1);
+		UTEST_EQUAL("Only the transform metadata was contributed", Builder.Num(), 1);
 
 		const FInstancedStruct* Transform = FindPending(Builder, Entity, FEntityTransformMetadata::StaticStruct());
-		UTEST_NOT_NULL("Transform fragment entry", Transform);
-		UTEST_TRUE("Transform fragment holds the local transform", Transform->Get<FEntityTransformMetadata>().LocalTransform.Equals(LocalTransform));
+		UTEST_NOT_NULL("Transform metadata entry", Transform);
+		UTEST_TRUE("Transform metadata holds the local transform", Transform->Get<FEntityTransformMetadata>().LocalTransform.Equals(LocalTransform));
 		UTEST_NULL("Without an origin, the transform is relative to the parent", Transform->Get<FEntityTransformMetadata>().Origin.Get());
 	}
 
@@ -137,7 +137,7 @@ bool FEntityPackageStructuredMetadataTest::RunTest(const FString& Parameters)
 		FBuilder Builder;
 		Gather(Entity, Builder);
 		const FInstancedStruct* Transform = FindPending(Builder, Entity, FEntityTransformMetadata::StaticStruct());
-		UTEST_NOT_NULL("Transform fragment entry with an origin", Transform);
+		UTEST_NOT_NULL("Transform metadata entry with an origin", Transform);
 		UTEST_TRUE("The metadata references the origin entity", Transform->Get<FEntityTransformMetadata>().Origin.Get() == Followed);
 		UTEST_TRUE("The local transform is the one set relative to the origin, not baked",
 			Transform->Get<FEntityTransformMetadata>().LocalTransform.Equals(OriginLocalTransform));
@@ -151,7 +151,7 @@ bool FEntityPackageStructuredMetadataTest::RunTest(const FString& Parameters)
 		FBuilder TransientBuilder;
 		Gather(Entity, TransientBuilder);
 		const FInstancedStruct* TransientEntry = FindPending(TransientBuilder, Entity, FEntityTransformMetadata::StaticStruct());
-		UTEST_NOT_NULL("Transform fragment entry with a transient origin", TransientEntry);
+		UTEST_NOT_NULL("Transform metadata entry with a transient origin", TransientEntry);
 		UTEST_NULL("A transient origin is not recorded", TransientEntry->Get<FEntityTransformMetadata>().Origin.Get());
 		UTEST_TRUE("The local transform is stored as is, relative to the parent once loaded",
 			TransientEntry->Get<FEntityTransformMetadata>().LocalTransform.Equals(OriginLocalTransform));
@@ -186,10 +186,10 @@ bool FEntityPackageStructuredMetadataTest::RunTest(const FString& Parameters)
 
 		FBuilder Builder;
 		Gather(Uninitialized, Builder);
-		UTEST_EQUAL("One transform fragment for the transform components", Builder.Num(), 1);
+		UTEST_EQUAL("One transform metadata struct for the transform components", Builder.Num(), 1);
 
 		const FInstancedStruct* Transform = FindPending(Builder, Uninitialized, FEntityTransformMetadata::StaticStruct());
-		UTEST_NOT_NULL("Transform fragment entry of the uninitialized entity", Transform);
+		UTEST_NOT_NULL("Transform metadata entry of the uninitialized entity", Transform);
 		UTEST_TRUE("The last transform component contributed, as Initialize keeps it", Transform->Get<FEntityTransformMetadata>().LocalTransform.Equals(LastTransform));
 	}
 

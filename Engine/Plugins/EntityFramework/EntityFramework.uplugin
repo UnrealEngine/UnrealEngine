@@ -56,6 +56,10 @@
 			"Type": "Runtime"
 		},
 		{
+			"Name": "EntityMetaData",
+			"Type": "Editor"
+		},
+		{
 			"Name": "EntitySequencer",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"
