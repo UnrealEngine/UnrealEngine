@@ -26,6 +26,7 @@ class IModularFeature;
 namespace UE::DownlinkBandwidthAllocator::Tests
 {
 	struct FBandwidthAllocatorTestFixture;
+	struct FEngineTestBandwidthAllocatorTestFixture;
 }
 
 namespace UE::BandwidthManager
@@ -527,6 +528,7 @@ private:
 	friend class UDownlinkBandwidthManagerConfig;
 	friend class UDownlinkBandwidthAllocatorSubsystem;
 	friend struct UE::DownlinkBandwidthAllocator::Tests::FBandwidthAllocatorTestFixture;
+	friend struct UE::DownlinkBandwidthAllocator::Tests::FEngineTestBandwidthAllocatorTestFixture;
 };
 
 #undef UE_API
