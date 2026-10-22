@@ -45,9 +45,10 @@ namespace UnrealBuildTool
 		public readonly record struct WioNeed(string fullPath, string printable, bool bAngled, int requiredBeforeLine, int[] conditionLines, string[] facades, int[][]? conditionChains = null, string[]? before = null);
 
 		/// <summary>
-		/// A forward declaration of the last WioFile. Providers are the translation unit's files declaring the entity before the use.
+		/// A forward declaration of the last WioFile. Providers are the translation unit's files declaring the entity before the use;
+		/// ConditionChains are as in IWYUForwardEntry.
 		/// </summary>
-		public readonly record struct WioForward(string printable, bool bPresent, string[] providers);
+		public readonly record struct WioForward(string printable, bool bPresent, string[] providers, int[][]? conditionChains = null);
 
 		/// <summary>
 		/// A manifest FindReusableManifest found: its path, length, last write ticks, module count and unresolved unit count
@@ -93,6 +94,8 @@ namespace UnrealBuildTool
 		delegate void ReadWioWithNeedsEntry(string path, Action<string, int, int, int, int, bool> onFile, Action<int, string, string, bool, bool, int, int[], int> onInclude, Action<string> onReason, Action<string, bool, string[]> onForward, Action<string> onMissing, Action<string, string, bool, int, int[], string[]> onNeed, Action<string, string> onEdge);
 		delegate void ReadWioWithNeedRowsEntry(string path, Action<string, int, int, int, int, bool> onFile, Action<int, string, string, bool, bool, int, int[][], int> onInclude, Action<string> onReason, Action<string, bool, string[]> onForward, Action<string> onMissing, Action<string, string, bool, int, int[][], string[], string[]> onNeed, Action<string, string> onEdge);
 		delegate void ReadWioWithoutReasonsWithNeedRowsEntry(string path, Action<string, int, int, int, int, bool> onFile, Action<int, string, string, bool, bool, int, int[][], int> onInclude, Action<string, bool, string[]> onForward, Action<string> onMissing, Action<string, string, bool, int, int[][], string[], string[]> onNeed, Action<string, string> onEdge);
+		delegate void ReadWioWithForwardRowsEntry(string path, Action<string, int, int, int, int, bool> onFile, Action<int, string, string, bool, bool, int, int[][], int> onInclude, Action<string> onReason, Action<string, bool, string[], int[][]> onForward, Action<string> onMissing, Action<string, string, bool, int, int[][], string[], string[]> onNeed, Action<string, string> onEdge);
+		delegate void ReadWioWithoutReasonsWithForwardRowsEntry(string path, Action<string, int, int, int, int, bool> onFile, Action<int, string, string, bool, bool, int, int[][], int> onInclude, Action<string, bool, string[], int[][]> onForward, Action<string> onMissing, Action<string, string, bool, int, int[][], string[], string[]> onNeed, Action<string, string> onEdge);
 		delegate void ReadWioWithoutReasonsWithNeedsEntry(string path, Action<string, int, int, int, int, bool> onFile, Action<int, string, string, bool, bool, int, int[], int> onInclude, Action<string, bool, string[]> onForward, Action<string> onMissing, Action<string, string, bool, int, int[], string[]> onNeed, Action<string, string> onEdge);
 		delegate Task<double?> NotifyAsyncEntry(string manifest, string[] changedWio, bool bManifestChanged, double timeoutSeconds, Action<int, string> log);
 		delegate (string Manifest, long Length, long LastWriteTicks, int Modules, int Unresolved)? FindReusableManifestEntry(string directory, string keyHeader);
@@ -130,6 +133,8 @@ namespace UnrealBuildTool
 		static ReadWioWithoutReasonsWithNeedsEntry? s_boundReadWioWithoutReasonsWithNeeds;
 		static ReadWioWithNeedRowsEntry? s_boundReadWioWithNeedRows;
 		static ReadWioWithoutReasonsWithNeedRowsEntry? s_boundReadWioWithoutReasonsWithNeedRows;
+		static ReadWioWithForwardRowsEntry? s_boundReadWioWithForwardRows;
+		static ReadWioWithoutReasonsWithForwardRowsEntry? s_boundReadWioWithoutReasonsWithForwardRows;
 		static NotifyAsyncEntry s_boundNotifyAsync = null!;
 		static FindReusableManifestEntry s_boundFindReusableManifest = null!;
 		static IsManifestUnchangedEntry s_boundIsManifestUnchanged = null!;
@@ -171,6 +176,21 @@ namespace UnrealBuildTool
 		public static void ReadWio(string path, Action<WioFile> onFile, Action<WioInclude> onInclude, Action<string>? onReason, Action<WioForward> onForward, Action<string> onMissing, Action<string, string> onEdge, Action<WioNeed>? onNeed = null)
 		{
 			Action<string, int, int, int, int, bool> onFileEntry = (file, includeCount, forwardCount, seenCount, missingCount, bMonolithicHeader) => onFile(new WioFile(file, includeCount, forwardCount, seenCount, missingCount, bMonolithicHeader));
+			if (s_boundReadWioWithForwardRows != null)
+			{
+				Action<int, string, string, bool, bool, int, int[][], int> onIncludeRowsEntry = (list, fullPath, printable, bAngled, bInsideDeclaration, requiredBeforeLine, conditionChains, line) => onInclude(new WioInclude(list, fullPath, printable, bAngled, bInsideDeclaration, requiredBeforeLine, GetCommonConditionPrefix(conditionChains), line, conditionChains));
+				Action<string, bool, string[], int[][]> onForwardRowsEntry = (printable, bPresent, providers, conditionChains) => onForward(new WioForward(printable, bPresent, providers, conditionChains));
+				Action<string, string, bool, int, int[][], string[], string[]> onNeedRowsEntry = onNeed != null ? (fullPath, printable, bAngled, requiredBeforeLine, conditionChains, facades, before) => onNeed(new WioNeed(fullPath, printable, bAngled, requiredBeforeLine, GetCommonConditionPrefix(conditionChains), facades, conditionChains, before)) : (_, _, _, _, _, _, _) => { };
+				if (onReason == null && s_boundReadWioWithoutReasonsWithForwardRows != null)
+				{
+					s_boundReadWioWithoutReasonsWithForwardRows(path, onFileEntry, onIncludeRowsEntry, onForwardRowsEntry, onMissing, onNeedRowsEntry, onEdge);
+				}
+				else
+				{
+					s_boundReadWioWithForwardRows(path, onFileEntry, onIncludeRowsEntry, onReason ?? (_ => { }), onForwardRowsEntry, onMissing, onNeedRowsEntry, onEdge);
+				}
+				return;
+			}
 			if (s_boundReadWioWithNeedRows != null)
 			{
 				Action<int, string, string, bool, bool, int, int[][], int> onIncludeRowsEntry = (list, fullPath, printable, bAngled, bInsideDeclaration, requiredBeforeLine, conditionChains, line) => onInclude(new WioInclude(list, fullPath, printable, bAngled, bInsideDeclaration, requiredBeforeLine, GetCommonConditionPrefix(conditionChains), line, conditionChains));
@@ -377,6 +397,8 @@ namespace UnrealBuildTool
 			s_boundReadWioWithoutReasonsWithNeeds = BindOptional<ReadWioWithoutReasonsWithNeedsEntry>(entryType, "ReadWioWithoutReasonsWithNeeds", ref error);
 			s_boundReadWioWithNeedRows = BindOptional<ReadWioWithNeedRowsEntry>(entryType, "ReadWioWithNeedRows", ref error);
 			s_boundReadWioWithoutReasonsWithNeedRows = BindOptional<ReadWioWithoutReasonsWithNeedRowsEntry>(entryType, "ReadWioWithoutReasonsWithNeedRows", ref error);
+			s_boundReadWioWithForwardRows = BindOptional<ReadWioWithForwardRowsEntry>(entryType, "ReadWioWithForwardRows", ref error);
+			s_boundReadWioWithoutReasonsWithForwardRows = BindOptional<ReadWioWithoutReasonsWithForwardRowsEntry>(entryType, "ReadWioWithoutReasonsWithForwardRows", ref error);
 			s_boundNotifyAsync = notifyAsyncMethod!;
 			s_boundFindReusableManifest = findReusableManifestMethod!;
 			s_boundIsManifestUnchanged = isManifestUnchangedMethod!;

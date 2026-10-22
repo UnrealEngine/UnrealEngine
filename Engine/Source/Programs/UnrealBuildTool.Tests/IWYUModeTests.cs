@@ -417,6 +417,40 @@ public class IWYUModeTests
 	}
 
 	[TestMethod]
+	public void TestConditionalIncludeAboveCodeSuppliesAForwardDeclarationUsedUnderItsCondition()
+	{
+		string[] lines =
+		[
+			"#include \"PrefabManager.h\"",
+			"",
+			"#if !UE_BUILD_SHIPPING",
+			"#include \"SpawnLocation.h\"",
+			"#endif",
+			"",
+			"void Setup();",
+			"",
+			"#if !UE_BUILD_SHIPPING",
+			"void Spawn(ISpawnLocation* Location);",
+			"#endif",
+			"#if WITH_EDITOR",
+			"#include \"EditorOnly.h\"",
+			"#endif",
+		];
+		const string spawn = "d:/p/SpawnLocation.h";
+		const string editor = "d:/p/EditorOnly.h";
+		int[] blocks = IWYUMode.GetConditionalBlocks(lines, out List<int> parents);
+		Dictionary<string, int> spelled = new() { [spawn] = 4, [editor] = 13 };
+		HashSet<string> unplaced = [spawn, editor];
+		int firstCodeLine = IWYUMode.GetFirstCodeLine(lines);
+		IReadOnlySet<string> Unplaced(int[][]? useChains) => IWYUMode.GetUnplacedForForward(lines, blocks, parents, spelled, firstCodeLine, unplaced, useChains);
+
+		CollectionAssert.AreEquivalent(new[] { editor }, Unplaced([[9]]).ToArray());
+		Assert.AreSame(unplaced, Unplaced(null));
+		Assert.AreSame(unplaced, Unplaced([[9], []]));
+		Assert.AreSame(unplaced, Unplaced([[12]]));
+	}
+
+	[TestMethod]
 	public void TestConditionalBlocksSkipTheIncludeGuard()
 	{
 		string[] traces =

@@ -157,6 +157,11 @@ namespace UnrealBuildTool
 		/// Files of the translation unit that declare or define the entity before the use
 		/// </summary>
 		public string[] Providers { get; set; }
+
+		/// <summary>
+		/// The condition lines of each separate conditional block holding uses, as IWYUIncludeEntry's; null or empty when one use is unconditional
+		/// </summary>
+		public int[][]? ConditionChains { get; set; }
 	}
 
 	/// <summary>
@@ -334,7 +339,7 @@ namespace UnrealBuildTool
 						.Add(new IWYUIncludeEntry { Full = include.fullPath, Printable = include.printable, Reasons = bReadReasons ? reasons = [] : [], System = include.bAngled, InsideDecl = include.bInsideDeclaration, RequiredBeforeLine = include.requiredBeforeLine, ConditionLines = include.conditionLines ?? [], ConditionChains = include.conditionChains ?? [], Line = include.line });
 				},
 				bReadReasons ? reason => reasons!.Add(reason) : null,
-				forward => info!.ForwardDeclarations.Add(new IWYUForwardEntry { Printable = forward.printable, Present = forward.bPresent, Providers = forward.providers }),
+				forward => info!.ForwardDeclarations.Add(new IWYUForwardEntry { Printable = forward.printable, Present = forward.bPresent, Providers = forward.providers, ConditionChains = forward.conditionChains }),
 				missing => info!.MissingIncludes.Add(new IWYUMissingInclude { Full = missing }),
 				(includer, included) =>
 				{
@@ -3520,14 +3525,15 @@ namespace UnrealBuildTool
 				foreach (IWYUForwardEntry forwardDeclaration in info.ForwardDeclarations)
 				{
 					bool add = forwardDeclaration.Present == false;
+					IReadOnlySet<string> unplacedForForward = add ? GetUnplacedForForward(directiveLines, conditionalBlocks, blockParents, spelledLines, firstCodeLine, unplacedIncludes, forwardDeclaration.ConditionChains) : unplacedIncludes;
 					if (add && (!NoTransitiveIncludes || isCpp))
 					{
-						add = !IsSuppliedByKeptInclude(info, forwardDeclaration.Printable, true, unplacedIncludes) && !IsProvidedByKeptInclude(info, forwardDeclaration, unplacedIncludes);
+						add = !IsSuppliedByKeptInclude(info, forwardDeclaration.Printable, true, unplacedForForward) && !IsProvidedByKeptInclude(info, forwardDeclaration, unplacedForForward);
 					}
 					if (add && isCpp)
 					{
-						add = !KeepSeenCarrier(info, forwardDeclaration.Printable, true, cleanedupIncludes, cleanedupIncludePaths, unplacedIncludes) &&
-							!KeepSeenProvider(info, forwardDeclaration, cleanedupIncludes, cleanedupIncludePaths, unplacedIncludes);
+						add = !KeepSeenCarrier(info, forwardDeclaration.Printable, true, cleanedupIncludes, cleanedupIncludePaths, unplacedForForward) &&
+							!KeepSeenProvider(info, forwardDeclaration, cleanedupIncludes, cleanedupIncludePaths, unplacedForForward);
 					}
 					if (add)
 					{
@@ -6104,6 +6110,33 @@ namespace UnrealBuildTool
 		internal static List<IWYUIncludeEntry> ExcusersFirst(List<IWYUIncludeEntry> needs)
 		{
 			return [.. needs.OrderByDescending(need => SeenClosureOf(need, false)?.Count ?? 0)];
+		}
+
+		/// <summary>
+		/// The unplaced includes that cannot supply a forward declaration used under useChains: a spelled one above the code in a branch whose
+		/// condition holds for every use does
+		/// </summary>
+		internal static IReadOnlySet<string> GetUnplacedForForward(IReadOnlyList<string> lines, int[] conditionalBlocks, IReadOnlyList<int> parents, IReadOnlyDictionary<string, int> spelledLines, int firstCodeLine, IReadOnlySet<string> unplaced, int[][]? useChains)
+		{
+			if (useChains is not { Length: > 0 } || useChains.Any(chainLines => chainLines.Length == 0))
+			{
+				return unplaced;
+			}
+			HashSet<string>? result = null;
+			foreach (string full in unplaced)
+			{
+				if (!spelledLines.TryGetValue(full, out int line) || line >= firstCodeLine
+					|| GetBlockConditionChain(lines, conditionalBlocks, parents, conditionalBlocks[line - 1], out int openingLine) is not { } chain)
+				{
+					continue;
+				}
+				if (useChains.All(chainLines => GetConditionChain(lines, conditionalBlocks, parents, 0, chainLines) is { } useChain
+					&& IsConditionImpliedByUse(lines, chain, openingLine, useChain, chainLines.Max())))
+				{
+					(result ??= [.. unplaced]).Remove(full);
+				}
+			}
+			return (IReadOnlySet<string>?)result ?? unplaced;
 		}
 
 		/// <summary>
