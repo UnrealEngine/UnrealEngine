@@ -8,6 +8,7 @@
 #include "PixelShaderUtils.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
+#include "RHIStaticStates.h"
 #include "SceneView.h"
 #include "ScreenPass.h"
 #include "TextureResource.h"
@@ -24,6 +25,7 @@ class FCompositeRenderTargetExtractionShader : public FGlobalShader
 		SHADER_PARAMETER(FScreenTransform, SvPositionToInputTextureUV)
 		SHADER_PARAMETER(uint32, bInvertAlpha)
 		SHADER_PARAMETER(uint32, SourceEncoding)
+		SHADER_PARAMETER(uint32, ReconstructionMask)
 		SHADER_PARAMETER(FVector2f, DisplayGamma)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
@@ -36,7 +38,7 @@ namespace UE::Composite::Private
 		FRDGBuilder& GraphBuilder,
 		const FSceneView& InView,
 		const FScreenPassTexture& Input,
-		FRHISamplerState* InputSampler,
+		ESamplerFilter InputFilter,
 		bool bInvertAlpha,
 		uint32 SourceEncoding,
 		FVector2f DisplayGamma,
@@ -47,7 +49,16 @@ namespace UE::Composite::Private
 		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetShaderPlatform());
 
 		FCompositeRenderTargetExtractionShader::FParameters* Parameters = GraphBuilder.AllocParameters<FCompositeRenderTargetExtractionShader::FParameters>();
-		Parameters->Input = GetScreenPassTextureInput(Input, InputSampler ? InputSampler : TStaticSamplerState<SF_Bilinear>::GetRHI());
+		Parameters->ReconstructionMask = InputFilter == SF_Point
+			? 0u
+			: UE::CompositeCore::GetInputReconstructionMask(
+				Input.ViewRect.Size(), Output.ViewRect.Size(), static_cast<UE::CompositeCore::EEncoding>(SourceEncoding));
+
+		FRHISamplerState* Sampler = InputFilter == SF_Point || Parameters->ReconstructionMask != 0
+			? TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI()
+			: TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+
+		Parameters->Input = GetScreenPassTextureInput(Input, Sampler);
 		Parameters->SvPositionToInputTextureUV =
 			FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(Output), FScreenTransform::ETextureBasis::TexelPosition, FScreenTransform::ETextureBasis::ViewportUV) *
 			FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(Input), FScreenTransform::ETextureBasis::ViewportUV, FScreenTransform::ETextureBasis::TextureUV);
@@ -106,7 +117,9 @@ namespace UE::Composite::Private
 				}
 				const FVector2f DisplayGamma(Gamma, (Gamma > 0.0f) ? (1.0f / Gamma) : 0.0f);
 
-				AddRenderTargetExtractionPass(GraphBuilder, InView, Input, Metadata.GetSamplerState(), Metadata.bInvertedAlpha, SourceEncoding, DisplayGamma, ExtractOutput);
+				AddRenderTargetExtractionPass(
+					GraphBuilder, InView, Input, Metadata.Filter, Metadata.bInvertedAlpha,
+					SourceEncoding, DisplayGamma, ExtractOutput);
 
 				// Optional: converge the asset's resolution to the source on a later game-thread tick.
 				if (bMatchSourceResolution)

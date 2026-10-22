@@ -6,6 +6,7 @@
 
 #include "Containers/Array.h"
 #include "Containers/ContainersFwd.h"
+#include "Math/IntPoint.h"
 #include "Misc/Optional.h"
 #include "Misc/TVariant.h"
 #include "SceneViewExtension.h"
@@ -88,6 +89,9 @@ namespace UE
 
 		/** Returns the underlying integer value for a ResourceId; use for logging only. */
 		constexpr uint32 ToIndex(ResourceId Id) { return static_cast<uint32>(Id); }
+
+		/** Bit 0/1 reconstruct X/Y from decoded point taps; equal-size axes land on texel centers. */
+		UE_API uint32 GetInputReconstructionMask(FIntPoint InputSize, FIntPoint OutputSize, EEncoding Encoding);
 
 		/** Texture resource metadata. */
 		struct FResourceMetadata
@@ -468,9 +472,14 @@ public:
 		PassDeclaredPrimaryOutputOverride.Reset();
 	}
 
-	/** Convenience function to create an output render target with the specified resolution. */
-	static UE_API FScreenPassRenderTarget CreateOutputRenderTarget(FRDGBuilder& GraphBuilder,
-		const FSceneView& InView, const FIntRect& OutputViewRect, FRDGTextureDesc OutputDesc, const TCHAR* InName);
+	/** Creates a zero-based target. PF_Unknown selects scene color; an explicit format preserves caller precision. */
+	static UE_API FScreenPassRenderTarget CreateOutputRenderTarget(
+		FRDGBuilder& GraphBuilder,
+		const FSceneView& InView,
+		const FIntRect& OutputViewRect,
+		FRDGTextureDesc OutputDesc,
+		const TCHAR* InName,
+		EPixelFormat Format = PF_Unknown);
 
 	/**
 	 * Returns FSceneTexturesConfig::Get().ColorFormat, or Fallback if the config has not been

@@ -6,6 +6,7 @@
 #include "ScreenPass.h"
 
 #include "Passes/CompositePassRenderTargetExtraction.h"
+#include "Passes/CompositePassMasking.h"
 #include "Tests/CompositeTestHelpers.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -36,6 +37,10 @@ namespace RTExtract  // unique name prevents symbol collision in unity builds
 		FIntPoint    OutputSize;
 		float        ExpectedR;       // Expected linear red at the sampled center pixel (source R ~= 0.5).
 		float        ExpectedAlpha;
+		bool         bStripes = false;
+		bool         bRows = false;
+		float        ExpectedGreen = 0.0f;
+		ESamplerFilter Filter = SF_Bilinear;
 	};
 
 	// Input: horizontal gradient (R = col/(W-1), G=B=0, A=InputAlpha). The center column samples R ~= 0.5.
@@ -46,6 +51,11 @@ namespace RTExtract  // unique name prevents symbol collision in unity builds
 		{ TEXT("AlphaNormalized"),    0.25f, true,  0, GTestViewSize,                                       0.5f,   0.75f },
 		{ TEXT("DownscalePassAlpha"), 1.0f,  false, 0, FIntPoint(GTestViewSize.X / 2, GTestViewSize.Y / 2), 0.5f,   1.0f  },
 		{ TEXT("sRGBDecodeToLinear"), 1.0f,  false, 2, GTestViewSize,                                       0.214f, 1.0f  },
+		{ TEXT("GammaResizeX"), 0.25f, true, 1, FIntPoint(32, 32), 0.3205284f, 0.75f, true, false, -0.3205284f },
+		{ TEXT("GammaResizeY"), 0.25f, true, 1, FIntPoint(64, 16), 0.3205284f, 0.75f, true, true, -0.3205284f },
+		{ TEXT("GammaResizeXY"), 0.25f, false, 1, FIntPoint(32, 16), 0.3205284f, 0.25f, true, false, -0.3205284f },
+		{ TEXT("sRGBResizeX"), 1.0f, false, 2, FIntPoint(32, 32), 0.3184661f, 1.0f, true },
+		{ TEXT("GammaPointResize"), 1.0f, false, 1, FIntPoint(48, 16), 0.0289912f, 1.0f, true, false, -0.0289912f, SF_Point },
 	};
 }
 
@@ -60,20 +70,21 @@ bool FCompositeRenderTargetExtractionPassTest::RunTest(const FString& Parameter)
 	const int32 NumScenarios = UE_ARRAY_COUNT(GScenarios);
 
 	TArray<FLinearColor> ResultRDG;
-	ResultRDG.SetNumZeroed(NumScenarios);
+	ResultRDG.SetNumZeroed(NumScenarios * 2);
 
 	FCompositeTestView TestView;
 	DispatchAndWait(TestView.Get(),
 		[&ResultRDG, NumScenarios](FRDGBuilder& GraphBuilder, const FSceneView& View)
 		{
-			const FIntRect InputRect(0, 0, GTestViewSize.X, GTestViewSize.Y);
+			const FIntRect InputRect(FIntPoint(2, 3), GTestViewSize + FIntPoint(2, 3));
+			const FIntPoint InputExtent = GTestViewSize + FIntPoint(4, 6);
 
-			for (int32 i = 0; i < NumScenarios; ++i)
+			for (int32 i = 0; i < NumScenarios * 2; ++i)
 			{
-				const FScenario& S = GScenarios[i];
+				const FScenario& S = GScenarios[i % NumScenarios];
 
 				const FRDGTextureDesc InputDesc = FRDGTextureDesc::Create2D(
-					GTestViewSize, PF_A32B32G32R32F, FClearValueBinding::Black, ETextureCreateFlags::None);
+					InputExtent, PF_A32B32G32R32F, FClearValueBinding::Black, ETextureCreateFlags::None);
 				FRDGTextureRef InputTexture = GraphBuilder.CreateTexture(InputDesc, TEXT("RTExtractTest.Input"));
 
 				const FRDGTextureDesc OutputDesc = FRDGTextureDesc::Create2D(
@@ -84,20 +95,30 @@ bool FCompositeRenderTargetExtractionPassTest::RunTest(const FString& Parameter)
 					FRTExtractTestUploadParameters* Params = GraphBuilder.AllocParameters<FRTExtractTestUploadParameters>();
 					Params->InputTexture = InputTexture;
 					const float Alpha = S.InputAlpha;
+					const bool bStripes = S.bStripes;
+					const bool bRows = S.bRows;
 
 					GraphBuilder.AddPass(
 						RDG_EVENT_NAME("RTExtractTest.Upload[%d]", i), Params,
 						ERDGPassFlags::Copy,
-						[Params, Alpha](FRHICommandListImmediate& RHICmdList)
+						[Params, Alpha, bStripes, bRows, InputRect, InputExtent](FRHICommandListImmediate& RHICmdList)
 						{
 							uint32 Stride = 0;
 							void* Data = RHICmdList.LockTexture2D(Params->InputTexture->GetRHI(), 0, RLM_WriteOnly, Stride, false);
-							for (int32 Row = 0; Row < GTestViewSize.Y; ++Row)
+							for (int32 Row = 0; Row < InputExtent.Y; ++Row)
 							{
 								FLinearColor* RowPtr = reinterpret_cast<FLinearColor*>(static_cast<uint8*>(Data) + Row * Stride);
-								for (int32 Col = 0; Col < GTestViewSize.X; ++Col)
+								for (int32 Col = 0; Col < InputExtent.X; ++Col)
 								{
-									RowPtr[Col] = FLinearColor(Col / (GTestViewSize.X - 1.0f), 0.0f, 0.0f, Alpha);
+									const int32 X = Col - InputRect.Min.X;
+									const int32 Y = Row - InputRect.Min.Y;
+									const float Red = bStripes
+										? (((bRows ? Y : X) & 1) ? 0.8f : 0.2f)
+										: X / (GTestViewSize.X - 1.0f);
+
+									RowPtr[Col] = InputRect.Contains(FIntPoint(Col, Row))
+										? FLinearColor(Red, bStripes ? -Red : 0.0f, 0.0f, Alpha)
+										: FLinearColor(100.0f, 100.0f, 100.0f, 100.0f);
 								}
 							}
 							RHICmdList.UnlockTexture2D(Params->InputTexture->GetRHI(), 0, false);
@@ -108,8 +129,35 @@ bool FCompositeRenderTargetExtractionPassTest::RunTest(const FString& Parameter)
 				const FIntRect OutputRect(FIntPoint::ZeroValue, S.OutputSize);
 				FScreenPassRenderTarget Output(FScreenPassTexture(OutputTexture, OutputRect), ERenderTargetLoadAction::ENoAction);
 
+				FScreenPassTexture ExtractionInput = Input;
+				if (i >= NumScenarios)
+				{
+					FRDGTextureRef MaskedTexture = GraphBuilder.CreateTexture(OutputDesc, TEXT("RTExtractTest.Masked"));
+					FPassInputArray Inputs;
+					FPassInput& Main = Inputs.GetInputs().AddDefaulted_GetRef();
+					Main.Texture = Input;
+					Main.Metadata.Encoding = static_cast<EEncoding>(S.SourceEncoding);
+					Main.Metadata.Filter = S.Filter;
+					Main.Metadata.bInvertedAlpha = S.bInvertAlpha;
+
+					FPassInput& Mask = Inputs.GetInputs().AddDefaulted_GetRef();
+					Mask.Texture = Input;
+					Mask.Metadata.Filter = S.Filter;
+					Inputs.OverrideOutput = FScreenPassRenderTarget(
+						FScreenPassTexture(MaskedTexture, OutputRect), ERenderTargetLoadAction::ENoAction);
+
+					UE::Composite::Private::FMaskingPassProxy Proxy(FPassInputDeclArray{ MakeInternalInput(), MakeInternalInput(1) });
+					Proxy.MaskSourceChannel = 3;
+					Proxy.bInputIsPremultiplied = false;
+
+					FPassContext PassContext;
+					PassContext.OutputViewRect = OutputRect;
+
+					ExtractionInput = Proxy.Add(GraphBuilder, View, Inputs, PassContext).Texture;
+				}
+
 				UE::Composite::Private::AddRenderTargetExtractionPass(
-					GraphBuilder, View, Input, TStaticSamplerState<SF_Bilinear>::GetRHI(),
+					GraphBuilder, View, ExtractionInput, S.Filter,
 					S.bInvertAlpha, S.SourceEncoding, FVector2f(2.2f, 1.0f / 2.2f), Output);
 
 				{
@@ -134,15 +182,18 @@ bool FCompositeRenderTargetExtractionPassTest::RunTest(const FString& Parameter)
 		});
 
 	constexpr float Tolerance = 1e-3f;
-	for (int32 i = 0; i < NumScenarios; ++i)
+	for (int32 i = 0; i < NumScenarios * 2; ++i)
 	{
-		const FScenario&    S      = GScenarios[i];
+		const FScenario&    S      = GScenarios[i % NumScenarios];
 		const FLinearColor& Actual = ResultRDG[i];
 
 		// Red is sampled at the center column; tolerance is generous to absorb the gradient step and sRGB-decode curvature.
-		UTEST_EQUAL_TOLERANCE(S.Label, Actual.R, S.ExpectedR, 2.5e-2f);
-		UTEST_EQUAL_TOLERANCE(S.Label, Actual.G, 0.0f, Tolerance);
-		UTEST_EQUAL_TOLERANCE(S.Label, Actual.A, S.ExpectedAlpha, Tolerance);
+		const FString Label = FString::Printf(
+			TEXT("%s %s"), i >= NumScenarios ? TEXT("Masking+Extraction") : TEXT("Extraction"), S.Label);
+
+		UTEST_EQUAL_TOLERANCE(Label, Actual.R, S.ExpectedR, S.bStripes ? Tolerance : 2.5e-2f);
+		UTEST_EQUAL_TOLERANCE(Label, Actual.G, S.SourceEncoding == 2 && S.bStripes ? -0.5f / 12.92f : S.ExpectedGreen, Tolerance);
+		UTEST_EQUAL_TOLERANCE(Label, Actual.A, S.ExpectedAlpha * (i >= NumScenarios ? S.InputAlpha : 1.0f), Tolerance);
 	}
 
 	return true;

@@ -110,6 +110,16 @@ namespace UE
 	}
 }
 
+uint32 UE::CompositeCore::GetInputReconstructionMask(FIntPoint InputSize, FIntPoint OutputSize, EEncoding Encoding)
+{
+	if (Encoding == EEncoding::Linear)
+	{
+		return 0;
+	}
+
+	return (InputSize.X != OutputSize.X ? 1u : 0u) | (InputSize.Y != OutputSize.Y ? 2u : 0u);
+}
+
 FRHISamplerState* UE::CompositeCore::FResourceMetadata::GetSamplerState() const
 {
 	return (Filter == SF_Point)
@@ -151,10 +161,15 @@ void FCompositeCorePassProxy::SetDeclaredInput(int32 InputIndex, UE::CompositeCo
 	PassDeclaredInputs[InputIndex] = MoveTemp(InInput);
 }
 
-FScreenPassRenderTarget FCompositeCorePassProxy::CreateOutputRenderTarget(FRDGBuilder& GraphBuilder,
-	const FSceneView& InView, const FIntRect& OutputViewRect, FRDGTextureDesc OutputDesc, const TCHAR* InName)
+FScreenPassRenderTarget FCompositeCorePassProxy::CreateOutputRenderTarget(
+	FRDGBuilder& GraphBuilder,
+	const FSceneView& InView,
+	const FIntRect& OutputViewRect,
+	FRDGTextureDesc OutputDesc,
+	const TCHAR* InName,
+	EPixelFormat Format)
 {
-	OutputDesc.Format	= GetSceneColorFormatChecked();
+	OutputDesc.Format	= Format == PF_Unknown ? GetSceneColorFormatChecked() : Format;
 	OutputDesc.NumMips	= 1;
 	OutputDesc.Depth	= 1;
 	OutputDesc.Flags	= TexCreate_RenderTargetable | TexCreate_ShaderResource | TexCreate_UAV;

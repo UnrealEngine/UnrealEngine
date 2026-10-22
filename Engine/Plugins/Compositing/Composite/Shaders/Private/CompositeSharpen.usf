@@ -4,6 +4,7 @@
 #include "/Engine/Public/Platform.ush"
 
 #include "CompositeCommon.ush"
+#include "/Plugin/CompositeCore/Public/CompositeTextureSampling.ush"
 
 // SHARPEN_METHOD values must match ECompositePassSharpenMethod; C++ static_asserts check the mapping.
 #define SHARPEN_METHOD_UNSHARP_MASK 0
@@ -19,43 +20,19 @@ float EdgeThreshold;
 int Radius;
 uint bInvertedAlpha;
 uint SourceEncoding;
-uint bReconstructInput;
+uint ReconstructionMask;
+float2 DisplayGamma;
 
 // Radius 10 requires 441 taps; the runtime loop only visits the requested radius.
 #define MAX_UNSHARP_RADIUS 10
 
-/** Returns linear color with alpha normalized to standard opacity. */
-float4 SampleInputTexel(float2 UV)
-{
-	// Clamp to the view rect to exclude unrelated texels in pooled textures.
-	float2 ClampedUV = clamp(UV, Input_UVViewportBilinearMin, Input_UVViewportBilinearMax);
-
-	float4 Color = Input_Texture.SampleLevel(Input_Sampler, ClampedUV, 0.0);
-
-	Color.rgb = Decode(Color.rgb, SourceEncoding);
-	Color.a = InvertAlpha(Color.a, bInvertedAlpha);
-
-	return Color;
-}
-
-/** Interpolates in linear light when encoded input is resized. */
 float4 SampleInputTexture(float2 UV)
 {
-	BRANCH
-	if (bReconstructInput != 0)
-	{
-		// Clamp each decoded tap to the view rect, excluding pooled-texture padding.
-		float2 Position = UV * Input_Extent - 0.5;
-		float2 Lower = floor(Position);
-		float2 Fraction = Position - Lower;
-		float2 BaseUV = (Lower + 0.5) * Input_ExtentInverse;
-		float4 Top = lerp(SampleInputTexel(BaseUV),
-			SampleInputTexel(BaseUV + float2(Input_ExtentInverse.x, 0.0)), Fraction.x);
-		float4 Bottom = lerp(SampleInputTexel(BaseUV + float2(0.0, Input_ExtentInverse.y)),
-			SampleInputTexel(BaseUV + Input_ExtentInverse), Fraction.x);
-		return lerp(Top, Bottom, Fraction.y);
-	}
-	return SampleInputTexel(UV);
+	FCompositeTextureSampling Sampling = MakeCompositeTextureSampling(
+		Input_Extent, float4(Input_UVViewportBilinearMin, Input_UVViewportBilinearMax),
+		SourceEncoding, DisplayGamma.x, bInvertedAlpha);
+
+	return CompositeSampleTexture(Input_Texture, Input_Sampler, UV, Sampling, ReconstructionMask);
 }
 
 void MainPS(
@@ -153,5 +130,5 @@ void MainPS(
 
 	// Restore the input conventions for downstream passes.
 	OutColor.a = InvertAlpha(OutColor.a, bInvertedAlpha);
-	OutColor.rgb = Encode(OutColor.rgb, SourceEncoding);
+	OutColor.rgb = CompositeEncode(OutColor.rgb, SourceEncoding, DisplayGamma.y);
 }

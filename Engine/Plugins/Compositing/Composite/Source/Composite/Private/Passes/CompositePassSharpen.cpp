@@ -17,6 +17,7 @@
 #include "ShaderParameterStruct.h"
 #include "ShaderPermutation.h"
 #include "Templates/UnrealTemplate.h"
+#include "UnrealClient.h"
 
 DECLARE_GPU_STAT_NAMED(FCompositeSharpen, TEXT("Composite.Sharpen"));
 
@@ -43,7 +44,8 @@ class FCompositePassSharpenShader : public FGlobalShader
 		SHADER_PARAMETER(int32, Radius)
 		SHADER_PARAMETER(uint32, bInvertedAlpha)
 		SHADER_PARAMETER(uint32, SourceEncoding)
-		SHADER_PARAMETER(uint32, bReconstructInput)
+		SHADER_PARAMETER(uint32, ReconstructionMask)
+		SHADER_PARAMETER(FVector2f, DisplayGamma)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 };
@@ -91,7 +93,11 @@ namespace UE::Composite::Private
 			? TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI()
 			: TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 		Parameters->Input = GetScreenPassTextureInput(InputTexture, Sampler);
-		Parameters->bReconstructInput = static_cast<uint32>(bReconstructInput);
+		Parameters->ReconstructionMask = GetInputReconstructionMask(InputTexture.ViewRect.Size(), Output.ViewRect.Size(), Metadata.Encoding);
+
+		const float Gamma = InView.Family->RenderTarget->GetDisplayGamma();
+		Parameters->DisplayGamma = FVector2f(Gamma, 1.0f / Gamma);
+
 		Parameters->SvPositionToInputTextureUV = (
 			FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(Output), FScreenTransform::ETextureBasis::TexelPosition, FScreenTransform::ETextureBasis::ViewportUV) *
 			FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(InputTexture), FScreenTransform::ETextureBasis::ViewportUV, FScreenTransform::ETextureBasis::TextureUV));

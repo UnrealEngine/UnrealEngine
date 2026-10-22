@@ -5,6 +5,7 @@
 #include "CoreTypes.h"
 #include "HAL/UnrealMemory.h"
 #include "Math/Color.h"
+#include "Math/Float16Color.h"
 #include "Math/IntPoint.h"
 #include "Math/IntRect.h"
 #include "Math/UnrealMathUtility.h"
@@ -38,13 +39,6 @@ END_SHADER_PARAMETER_STRUCT()
 
 namespace Blur  // unique name prevents symbol collision in unity builds
 {
-
-// A uniform-color texture yields output == input.
-// This holds regardless of kernel radius or separable-pass order.
-static FLinearColor BlurUniformCPU(FLinearColor In)
-{
-	return In;
-}
 
 struct FBlurScenario
 {
@@ -182,7 +176,7 @@ bool FCompositeBlurPassTest::RunTest(const FString& Parameter)
 	for (int32 Index = 0; Index < NumScenarios; ++Index)
 	{
 		const FBlurScenario& S = GScenarios[Index];
-		const FLinearColor Expected = BlurUniformCPU(S.Input);
+		const FLinearColor& Expected = S.Input;
 		const FLinearColor& Actual  = ResultRDG[Index];
 
 		UTEST_EQUAL_TOLERANCE(S.Label, Actual.R, Expected.R, Tolerance);
@@ -212,7 +206,9 @@ static FLinearColor RunResizeScenario(
 	bool bInverted,
 	bool bAlphaOnly,
 	UE::CompositeCore::EEncoding Encoding,
-	FIntPoint ReadTexel)
+	FIntPoint ReadTexel,
+	EPixelFormat InputFormat = PF_A32B32G32R32F,
+	float DisplayGamma = 0.0f)
 {
 	using namespace UE::Composite::Private;
 	using namespace UE::CompositeCore;
@@ -226,9 +222,10 @@ static FLinearColor RunResizeScenario(
 	Proxy.bAlphaOnly = bAlphaOnly;
 
 	FLinearColor Result = FLinearColor::Black;
-	FCompositeTestView TestView;
+	FCompositeTestView TestView(DisplayGamma);
 	DispatchAndWait(TestView.Get(),
-		[&Result, OutputSize, bRows, bPadded, bInverted, Encoding, ReadTexel, Proxy = MoveTemp(Proxy)](FRDGBuilder& GraphBuilder, const FSceneView& View) mutable
+		[&Result, OutputSize, bRows, bPadded, bInverted, Encoding, ReadTexel, InputFormat,
+			Proxy = MoveTemp(Proxy)](FRDGBuilder& GraphBuilder, const FSceneView& View) mutable
 		{
 			const FIntPoint Offset = bPadded ? FIntPoint(3, 5) : FIntPoint::ZeroValue;
 			const FIntPoint InputExtent = GTestViewSize + Offset * 2;
@@ -236,7 +233,7 @@ static FLinearColor RunResizeScenario(
 			const FIntRect OutputRect(FIntPoint::ZeroValue, OutputSize);
 
 			const FRDGTextureDesc InputDesc = FRDGTextureDesc::Create2D(
-				InputExtent, PF_A32B32G32R32F, FClearValueBinding::Black, ETextureCreateFlags::None);
+				InputExtent, InputFormat, FClearValueBinding::Black, ETextureCreateFlags::None);
 			FRDGTextureRef InputTexture = GraphBuilder.CreateTexture(InputDesc, TEXT("BlurResizeTest.Input"));
 
 			const FRDGTextureDesc OutputDesc = FRDGTextureDesc::Create2D(
@@ -249,13 +246,13 @@ static FLinearColor RunResizeScenario(
 
 				GraphBuilder.AddPass(
 					RDG_EVENT_NAME("BlurResizeTest.Upload"), Params, ERDGPassFlags::Readback,
-					[Params, InputExtent, InputRect, Offset, bRows, bInverted](FRHICommandListImmediate& RHICmdList)
+					[Params, InputExtent, InputRect, Offset, bRows, bInverted, InputFormat](FRHICommandListImmediate& RHICmdList)
 					{
 						uint32 Stride = 0;
 						void* Data = RHICmdList.LockTexture2D(Params->InputTexture->GetRHI(), 0, RLM_WriteOnly, Stride, false);
 						for (int32 Row = 0; Row < InputExtent.Y; ++Row)
 						{
-							FLinearColor* RowPtr = reinterpret_cast<FLinearColor*>(static_cast<uint8*>(Data) + Row * Stride);
+							uint8* RowPtr = static_cast<uint8*>(Data) + Row * Stride;
 							for (int32 Col = 0; Col < InputExtent.X; ++Col)
 							{
 								const int32 Axis = bRows ? Row - Offset.Y : Col - Offset.X;
@@ -263,7 +260,14 @@ static FLinearColor RunResizeScenario(
 								FLinearColor Color = InputRect.Contains(FIntPoint(Col, Row))
 									? FLinearColor(Value, Value, Value, Value) : FLinearColor(10, 10, 10, 0.95f);
 								Color.A = bInverted ? 1.0f - Color.A : Color.A;
-								RowPtr[Col] = Color;
+								if (InputFormat == PF_FloatRGBA)
+								{
+									reinterpret_cast<FFloat16Color*>(RowPtr)[Col] = FFloat16Color(Color);
+								}
+								else
+								{
+									reinterpret_cast<FLinearColor*>(RowPtr)[Col] = Color;
+								}
 							}
 						}
 						RHICmdList.UnlockTexture2D(Params->InputTexture->GetRHI(), 0, false);
@@ -666,7 +670,10 @@ bool FCompositeBlurLinearSpacePassTest::RunTest(const FString& Parameter)
 		FIntPoint Read = FIntPoint(32, 16),
 		float InputScale = 1.0f,
 		FLinearColor RGBOffset = FLinearColor::Black,
-		bool bOverrideOutput = true) -> FLinearColor
+		bool bOverrideOutput = true,
+		EPixelFormat InputFormat = PF_A32B32G32R32F,
+		FIntPoint OutputSize = GTestViewSize,
+		EPixelFormat* OutOutputFormat = nullptr) -> FLinearColor
 	{
 		FLinearColor Result = FLinearColor::Black;
 
@@ -677,20 +684,21 @@ bool FCompositeBlurLinearSpacePassTest::RunTest(const FString& Parameter)
 
 		FCompositeTestView TestView;
 		DispatchAndWait(TestView.Get(),
-			[&Result, Encoding, bRows, bPadded, Read, InputScale, RGBOffset, bOverrideOutput, Proxy = MoveTemp(BlurProxy)](FRDGBuilder& GraphBuilder, const FSceneView& View) mutable
+			[&Result, Encoding, bRows, bPadded, Read, InputScale, RGBOffset, bOverrideOutput,
+				InputFormat, OutputSize, OutOutputFormat, Proxy = MoveTemp(BlurProxy)](FRDGBuilder& GraphBuilder, const FSceneView& View) mutable
 			{
-				const FIntRect PixelRect(0, 0, GTestViewSize.X, GTestViewSize.Y);
+				const FIntRect PixelRect(FIntPoint::ZeroValue, OutputSize);
 				const FIntPoint Offset = bPadded ? FIntPoint(7, 3) : FIntPoint::ZeroValue;
 				const FIntPoint Extent = bPadded ? GTestViewSize + FIntPoint(16, 8) : GTestViewSize;
 				const FIntRect InputRect(Offset, Offset + GTestViewSize);
 
 				const FRDGTextureDesc InputDesc = FRDGTextureDesc::Create2D(
-					Extent, PF_A32B32G32R32F,
+					Extent, InputFormat,
 					FClearValueBinding::Black, ETextureCreateFlags::None);
 				FRDGTextureRef InputTexture = GraphBuilder.CreateTexture(InputDesc, TEXT("BlurLinearSpaceTest.Input"));
 
 				const FRDGTextureDesc OutputDesc = FRDGTextureDesc::Create2D(
-					GTestViewSize, PF_A32B32G32R32F,
+					OutputSize, PF_A32B32G32R32F,
 					FClearValueBinding::Black, ETextureCreateFlags::RenderTargetable);
 				FRDGTextureRef OutputTexture = GraphBuilder.CreateTexture(OutputDesc, TEXT("BlurLinearSpaceTest.Output"));
 
@@ -704,23 +712,32 @@ bool FCompositeBlurLinearSpacePassTest::RunTest(const FString& Parameter)
 					GraphBuilder.AddPass(
 						RDG_EVENT_NAME("BlurLinearSpaceTest.Upload"), Params,
 						ERDGPassFlags::Readback,
-						[Params, bRows, Offset, Extent, InputScale, RGBOffset](FRHICommandListImmediate& RHICmdList)
+						[Params, bRows, Offset, Extent, InputScale, RGBOffset, InputFormat](FRHICommandListImmediate& RHICmdList)
 						{
 							uint32 Stride = 0;
 							void* Data = RHICmdList.LockTexture2D(Params->InputTexture->GetRHI(), 0, RLM_WriteOnly, Stride, false);
 							for (int32 Row = 0; Row < Extent.Y; ++Row)
 							{
-								FLinearColor* RowPtr = reinterpret_cast<FLinearColor*>(static_cast<uint8*>(Data) + Row * Stride);
+								uint8* RowPtr = static_cast<uint8*>(Data) + Row * Stride;
 								for (int32 Col = 0; Col < Extent.X; ++Col)
 								{
 									const int32 X = Col - Offset.X;
 									const int32 Y = Row - Offset.Y;
 									const bool bInside = X >= 0 && X < GTestViewSize.X && Y >= 0 && Y < GTestViewSize.Y;
-									RowPtr[Col] = !bInside ? FLinearColor(8, 16, 32, 0.95f)
+									FLinearColor Color = !bInside ? FLinearColor(8, 16, 32, 0.95f)
 										: ((bRows ? Y : X) % 2 == 0 ? FLinearColor(0.2f, 0.2f, 0.2f, 0.2f) : FLinearColor(0.8f, 0.8f, 0.8f, 0.6f));
-									RowPtr[Col].R = RowPtr[Col].R * InputScale + RGBOffset.R;
-									RowPtr[Col].G = RowPtr[Col].G * InputScale + RGBOffset.G;
-									RowPtr[Col].B = RowPtr[Col].B * InputScale + RGBOffset.B;
+									Color.R = Color.R * InputScale + RGBOffset.R;
+									Color.G = Color.G * InputScale + RGBOffset.G;
+									Color.B = Color.B * InputScale + RGBOffset.B;
+
+									if (InputFormat == PF_FloatRGBA)
+									{
+										reinterpret_cast<FFloat16Color*>(RowPtr)[Col] = FFloat16Color(Color);
+									}
+									else
+									{
+										reinterpret_cast<FLinearColor*>(RowPtr)[Col] = Color;
+									}
 								}
 							}
 							RHICmdList.UnlockTexture2D(Params->InputTexture->GetRHI(), 0, false);
@@ -747,6 +764,11 @@ bool FCompositeBlurLinearSpacePassTest::RunTest(const FString& Parameter)
 				PassContext.OutputViewRect = PixelRect;
 
 				const FPassTexture Output = Proxy.Add(GraphBuilder, View, Inputs, PassContext);
+				if (OutOutputFormat)
+				{
+					*OutOutputFormat = Output.Texture.Texture->Desc.Format;
+				}
+
 				if (!bOverrideOutput)
 				{
 					// Convert to FP32 for readback even when the pass returns a narrower format.
@@ -867,7 +889,10 @@ bool FCompositeBlurLinearSpacePassTest::RunTest(const FString& Parameter)
 	// Red mixes negative and HDR taps, green is entirely negative, and blue is positive HDR.
 	const FLinearColor RGBOffset(-1.0f, -4.0f, 0.0f, 0.0f);
 	constexpr float BrightWeight = 0.364732359f;
-	const float ExpectedRed = FMath::Pow(BrightWeight * FMath::Pow(2.2f, 2.2f), 1.0f / 2.2f);
+	const float ExpectedRed = FMath::Pow(BrightWeight * FMath::Pow(2.2f, 2.2f)
+		- (1.0f - BrightWeight) * FMath::Pow(0.2f, 2.2f), 1.0f / 2.2f);
+	const float ExpectedGreen = -FMath::Pow((1.0f - BrightWeight) * FMath::Pow(3.2f, 2.2f)
+		+ BrightWeight * FMath::Pow(0.8f, 2.2f), 1.0f / 2.2f);
 	const float ExpectedBlue = FMath::Pow((1.0f - BrightWeight) * FMath::Pow(0.8f, 2.2f)
 		+ BrightWeight * FMath::Pow(3.2f, 2.2f), 1.0f / 2.2f);
 	for (const bool bRows : { false, true })
@@ -878,8 +903,8 @@ bool FCompositeBlurLinearSpacePassTest::RunTest(const FString& Parameter)
 			const FString Label = FString::Printf(TEXT("Signed gamma rows=%d radius=(%d,%d)"), bRows, Radius.X, Radius.Y);
 			const FLinearColor Gamma = RunBlur(true, EEncoding::Gamma, bRows, true, Radius, false, FIntPoint(32, 16), 4.0f, RGBOffset);
 			TestTrue(Label + TEXT(" finite RGB"), FMath::IsFinite(Gamma.R) && FMath::IsFinite(Gamma.G) && FMath::IsFinite(Gamma.B));
-			TestEqual(Label + TEXT(" clamps negative taps before weighting"), Gamma.R, ExpectedRed, Tol);
-			TestEqual(Label + TEXT(" all-negative channel becomes zero"), Gamma.G, 0.0f, Tol);
+			TestEqual(Label + TEXT(" preserves negative taps before weighting"), Gamma.R, ExpectedRed, Tol);
+			TestEqual(Label + TEXT(" preserves negative gamma"), Gamma.G, ExpectedGreen, Tol);
 			TestEqual(Label + TEXT(" preserves HDR"), Gamma.B, ExpectedBlue, Tol);
 			TestEqual(Label + TEXT(" preserves alpha"), Gamma.A, AlphaBlur, Tol);
 
@@ -894,6 +919,175 @@ bool FCompositeBlurLinearSpacePassTest::RunTest(const FString& Parameter)
 		}
 	}
 
+	struct FPrecisionScenario
+	{
+		const TCHAR* Name;
+		FIntPoint Radius;
+		FIntPoint OutputSize;
+	};
+	const FPrecisionScenario PrecisionScenarios[] =
+	{
+		{ TEXT("PassThrough"), FIntPoint(0, 0), GTestViewSize },
+		{ TEXT("Horizontal7"), FIntPoint(7, 0), GTestViewSize },
+		{ TEXT("Horizontal8"), FIntPoint(8, 0), GTestViewSize },
+		{ TEXT("Vertical7"), FIntPoint(0, 7), GTestViewSize },
+		{ TEXT("Vertical8"), FIntPoint(0, 8), GTestViewSize },
+		{ TEXT("TwoAxes8"), FIntPoint(8, 8), GTestViewSize },
+		{ TEXT("HalfSize15"), FIntPoint(15, 15), GTestViewSize / 2 },
+		{ TEXT("HalfSize16"), FIntPoint(16, 16), GTestViewSize / 2 },
+		{ TEXT("NonIntegerResize"), FIntPoint(32, 32), GTestViewSize * 3 / 4 },
+		{ TEXT("Upscale"), FIntPoint(8, 8), GTestViewSize * 2 },
+	};
+
+	// Encoded 100 fits decoded FP16 range for both encodings; 200 requires FP32 storage.
+	for (const EPixelFormat InputFormat : { PF_FloatRGBA, PF_A32B32G32R32F })
+	{
+		const float Value = InputFormat == PF_FloatRGBA ? 100.0f : 200.0f;
+
+		for (const EEncoding Encoding : { EEncoding::Gamma, EEncoding::sRGB })
+		{
+			for (const FPrecisionScenario& Scenario : PrecisionScenarios)
+			{
+				for (const bool bOverrideOutput : { false, true })
+				{
+					EPixelFormat OutputFormat = PF_Unknown;
+					const FLinearColor Actual = RunBlur(
+						true, Encoding, false, false, Scenario.Radius, false, FIntPoint(8, 8),
+						0.0f, FLinearColor(Value, -Value, 0.0f, 0.0f),
+						bOverrideOutput, InputFormat, Scenario.OutputSize, &OutputFormat);
+
+					const FString Label = FString::Printf(
+						TEXT("Decoded range %s format=%d encoding=%d override=%d"),
+						Scenario.Name, static_cast<int32>(InputFormat), static_cast<int32>(Encoding), bOverrideOutput);
+
+					TestEqual(Label + TEXT(" preserves positive HDR"), Actual.R, Value, 0.25f);
+					TestEqual(Label + TEXT(" preserves negative HDR"), Actual.G, -Value, 0.25f);
+					TestEqual(Label + TEXT(" preserves zero"), Actual.B, 0.0f, Tol);
+					TestEqual(Label + TEXT(" preserves output format"), OutputFormat,
+						bOverrideOutput ? PF_A32B32G32R32F : InputFormat);
+				}
+			}
+		}
+	}
+
+	for (const FIntPoint Radius : {
+		FIntPoint(1, 0), FIntPoint(0, 1), FIntPoint(3, 0), FIntPoint(0, 3), FIntPoint(8, 0), FIntPoint(0, 8) })
+	{
+		const bool bRows = Radius.X == 0;
+		const FLinearColor LinearTaps = RunBlur(true, EEncoding::Linear, bRows, true, Radius);
+
+		// Symmetric negative inputs must be the odd extension of the positive result.
+		const FLinearColor Positive = RunBlur(true, EEncoding::Gamma, bRows, true, Radius);
+		const FLinearColor Negative = RunBlur(true, EEncoding::Gamma, bRows, true, Radius, false,
+			FIntPoint(32, 16), -1.0f);
+
+		UTEST_TRUE("Odd-radius kernel reaches neighboring texels", LinearTaps.R > 0.2f && LinearTaps.R < 0.8f);
+		UTEST_EQUAL_TOLERANCE("Signed gamma is symmetric", Negative.R, -Positive.R, Tol);
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCompositeBlurKernelReferenceTest, "Composite.UnitTests.BlurPassKernelReference",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI)
+
+bool FCompositeBlurKernelReferenceTest::RunTest(const FString& Parameter)
+{
+	using namespace UE::CompositeCore;
+
+	struct FEncodingScenario
+	{
+		EEncoding Encoding;
+		float Gamma;
+	};
+	const FEncodingScenario Encodings[] =
+	{
+		{ EEncoding::Linear, 2.2f },
+		{ EEncoding::sRGB, 2.2f },
+		{ EEncoding::Gamma, 2.2f },
+		{ EEncoding::Gamma, 1.8f },
+	};
+
+	for (const FEncodingScenario& Scenario : Encodings)
+	{
+		const EEncoding Encoding = Scenario.Encoding;
+		const double Gamma = Scenario.Gamma;
+		const auto Decode = [Encoding, Gamma](double Value)
+		{
+			if (Encoding == EEncoding::Gamma)
+			{
+				return FMath::Pow(Value, Gamma);
+			}
+
+			if (Encoding == EEncoding::sRGB)
+			{
+				return FMath::Pow((Value + 0.055) / 1.055, 2.4);
+			}
+
+			return Value;
+		};
+
+		for (const EPixelFormat InputFormat : { PF_FloatRGBA, PF_A32B32G32R32F })
+		{
+			for (const int32 Radius : { 1, 3, 4, 8, 31, 64 })
+			{
+				for (const FIntPoint OutputSize : {
+					GTestViewSize, GTestViewSize / 2, GTestViewSize / 4, GTestViewSize * 3 / 4, GTestViewSize * 2 })
+				{
+					for (const bool bRows : { false, true })
+					{
+						const int32 InputLength = bRows ? GTestViewSize.Y : GTestViewSize.X;
+						const int32 OutputLength = bRows ? OutputSize.Y : OutputSize.X;
+
+						for (const int32 ReadAxis : { 0, OutputLength / 2, OutputLength - 1 })
+						{
+							const double Position = (ReadAxis + 0.5) * InputLength / OutputLength - 0.5;
+							double ColorSum = 0.0;
+							double AlphaSum = 0.0;
+							double WeightSum = 0.0;
+
+							// Independent reference: the full discrete convolution with decoded bilinear taps.
+							for (int32 Offset = -Radius; Offset <= Radius; ++Offset)
+							{
+								const double Distance = UE_DOUBLE_PI * Offset / Radius;
+								const double Weight = FMath::Exp(-0.5 * Distance * Distance);
+
+								const int32 Low = FMath::FloorToInt(Position + Offset);
+								const double Fraction = Position + Offset - Low;
+								const double LowValue = FMath::Clamp(Low, 0, InputLength - 1) % 2 == 0 ? 0.2 : 0.8;
+								const double HighValue = FMath::Clamp(Low + 1, 0, InputLength - 1) % 2 == 0 ? 0.2 : 0.8;
+
+								ColorSum += Weight * FMath::Lerp(Decode(LowValue), Decode(HighValue), Fraction);
+								AlphaSum += Weight * FMath::Lerp(LowValue, HighValue, Fraction);
+								WeightSum += Weight;
+							}
+
+							double ExpectedColor = ColorSum / WeightSum;
+							if (Encoding == EEncoding::Gamma)
+							{
+								ExpectedColor = FMath::Pow(ExpectedColor, 1.0 / Gamma);
+							}
+							else if (Encoding == EEncoding::sRGB)
+							{
+								ExpectedColor = 1.055 * FMath::Pow(ExpectedColor, 1.0 / 2.4) - 0.055;
+							}
+
+							const FIntPoint ReadTexel = bRows ? FIntPoint(0, ReadAxis) : FIntPoint(ReadAxis, 0);
+							const FLinearColor Actual = Blur::RunResizeScenario(OutputSize, FIntPoint(Radius, Radius), bRows,
+								true, true, true, false, Encoding, ReadTexel, InputFormat, Scenario.Gamma);
+
+							const FString Label = FString::Printf(
+								TEXT("Kernel reference format=%d encoding=%d gamma=%.1f radius=%d output=%dx%d rows=%d texel=%d"),
+								static_cast<int32>(InputFormat), static_cast<int32>(Encoding), Gamma, Radius, OutputSize.X, OutputSize.Y, bRows, ReadAxis);
+							TestEqual(Label + TEXT(" RGB"), Actual.R, static_cast<float>(ExpectedColor), 2e-3f);
+							TestEqual(Label + TEXT(" alpha"), Actual.A, static_cast<float>(AlphaSum / WeightSum), 2e-3f);
+						}
+					}
+				}
+			}
+		}
+	}
+
 	return true;
 }
 
@@ -903,6 +1097,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCompositeBlurResizeRadiusTest, "Composite.Unit
 bool FCompositeBlurResizeRadiusTest::RunTest(const FString& Parameter)
 {
 	using namespace UE::CompositeCore;
+
 	for (const EEncoding Encoding : { EEncoding::Linear, EEncoding::sRGB, EEncoding::Gamma })
 	{
 		for (const bool bInverted : { false, true })
@@ -924,6 +1119,7 @@ bool FCompositeBlurResizeRadiusTest::RunTest(const FString& Parameter)
 			}
 		}
 	}
+
 	return true;
 }
 

@@ -50,7 +50,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite")
 	ECompositePassBlurMethod Method;
 
-	/** Blur radius in source pixels (X = horizontal, Y = vertical). Zero disables blurring on that axis; resizing may still require a vertical draw. */
+	/** Blur radius in source pixels (X = horizontal, Y = vertical). Zero disables blurring on that axis. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite", meta = (DisplayName = "Radius", ClampMin = "0", ClampMax = "64", UIMin = "0", UIMax = "64", AllowPreserveRatio))
 	FIntPoint RadiusXY = FIntPoint(1, 1);
 
@@ -95,7 +95,11 @@ namespace UE
 
 				using FCompositeCorePassProxy::FCompositeCorePassProxy;
 
-				/** Adds Gaussian blur passes (vertical then horizontal). Skips zero-radius axes unless resizing requires the vertical draw. */
+				/**
+				 * Filters in linear light, preserving source-pixel radii while resizing.
+				 * Intermediate storage is FP16 unless the input is PF_A32B32G32R32F.
+				 * Decoded values must fit that range; an output override does not widen intermediates.
+				 */
 				virtual FPassTexture Add(
 					FRDGBuilder& GraphBuilder,
 					const FSceneView& InView,
@@ -104,10 +108,11 @@ namespace UE
 
 				/** Blur kernel half-width in pixels (X = horizontal, Y = vertical). */
 				FIntPoint Radius = FIntPoint(1, 1);
+
 				/** When true, only the alpha channel is blurred; RGB is passed through unchanged. */
 				bool bAlphaOnly = false;
 
-				/** When true, the first active axis decodes and the last re-encodes. */
+				/** When true, decode RGB before filtering and re-encode the output. */
 				bool bFilterInLinearSpace = true;
 			};
 		}

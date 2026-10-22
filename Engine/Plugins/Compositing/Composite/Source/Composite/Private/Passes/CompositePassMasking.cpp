@@ -15,6 +15,8 @@
 #include "RenderGraphUtils.h"
 #include "SceneView.h"
 #include "ScreenPass.h"
+#include "RHIStaticStates.h"
+#include "UnrealClient.h"
 
 #if WITH_EDITOR
 #include "Misc/TransactionObjectEvent.h"
@@ -32,11 +34,15 @@ class FCompositePassMaskingShader : public FGlobalShader
 		SHADER_PARAMETER_SAMPLER(SamplerState, Sampler)
 		SHADER_PARAMETER(uint32, bInvertedAlpha)
 		SHADER_PARAMETER(uint32, SourceEncoding)
+		SHADER_PARAMETER(uint32, ReconstructionMask)
 	END_SHADER_PARAMETER_STRUCT()
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT(FInputPassTextureParameters, Input)
 		SHADER_PARAMETER_STRUCT(FInputPassTextureParameters, Mask)
+		SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, InputViewport)
+		SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, MaskViewport)
+		SHADER_PARAMETER(FVector2f, DisplayGamma)
 		SHADER_PARAMETER(uint32, MaskSourceChannel)
 		SHADER_PARAMETER(uint32, bInputIsPremultiplied)
 		SHADER_PARAMETER(uint32, bPremultipliedInDisplaySpace)
@@ -53,13 +59,21 @@ namespace UE::Composite::Private
 {
 	using namespace CompositeCore;
 
-	static FCompositePassMaskingShader::FInputPassTextureParameters GetPassTextureParameters(const UE::CompositeCore::FPassInput& Input)
+	static FCompositePassMaskingShader::FInputPassTextureParameters GetPassTextureParameters(
+		const UE::CompositeCore::FPassInput& Input,
+		FIntPoint OutputSize)
 	{
 		FCompositePassMaskingShader::FInputPassTextureParameters Parameters;
 		Parameters.Texture = Input.Texture.Texture;
-		Parameters.Sampler = Input.Metadata.GetSamplerState();
+		Parameters.ReconstructionMask = Input.Metadata.Filter == SF_Point
+			? 0u
+			: GetInputReconstructionMask(Input.Texture.ViewRect.Size(), OutputSize, Input.Metadata.Encoding);
+		Parameters.Sampler = Parameters.ReconstructionMask != 0
+			? TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI()
+			: Input.Metadata.GetSamplerState();
 		Parameters.bInvertedAlpha = static_cast<uint32>(Input.Metadata.bInvertedAlpha);
 		Parameters.SourceEncoding = static_cast<uint32>(Input.Metadata.Encoding);
+
 		return Parameters;
 	}
 
@@ -81,8 +95,14 @@ namespace UE::Composite::Private
 
 		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetShaderPlatform());
 		FCompositePassMaskingShader::FParameters* Parameters = GraphBuilder.AllocParameters<FCompositePassMaskingShader::FParameters>();
-		Parameters->Input = GetPassTextureParameters(Inputs[0]);
-		Parameters->Mask = GetPassTextureParameters(Inputs[1]);
+		Parameters->Input = GetPassTextureParameters(Inputs[0], Output.ViewRect.Size());
+		Parameters->Mask = GetPassTextureParameters(Inputs[1], Output.ViewRect.Size());
+		Parameters->InputViewport = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(Inputs[0].Texture));
+		Parameters->MaskViewport = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(Inputs[1].Texture));
+
+		const float Gamma = InView.Family->RenderTarget->GetDisplayGamma();
+		Parameters->DisplayGamma = FVector2f(Gamma, 1.0f / Gamma);
+
 		Parameters->MaskSourceChannel = MaskSourceChannel;
 		Parameters->bInputIsPremultiplied = static_cast<uint32>(bInputIsPremultiplied);
 		Parameters->bPremultipliedInDisplaySpace = static_cast<uint32>(bPremultipliedInDisplaySpace);

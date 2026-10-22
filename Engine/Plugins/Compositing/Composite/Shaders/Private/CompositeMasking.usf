@@ -4,6 +4,7 @@
 #include "/Engine/Private/ScreenPass.ush"
 
 #include "CompositeCommon.ush"
+#include "/Plugin/CompositeCore/Public/CompositeTextureSampling.ush"
 
 #define INPUT_PASS_TEXTURE_MEMBER(StructName, MemberType, MemberName) MemberType StructName##_##MemberName;
 
@@ -11,10 +12,14 @@
 	INPUT_PASS_TEXTURE_MEMBER(StructName, Texture2D, Texture) \
 	INPUT_PASS_TEXTURE_MEMBER(StructName, SamplerState, Sampler) \
     INPUT_PASS_TEXTURE_MEMBER(StructName, uint, bInvertedAlpha) \
-    INPUT_PASS_TEXTURE_MEMBER(StructName, uint, SourceEncoding)
+    INPUT_PASS_TEXTURE_MEMBER(StructName, uint, SourceEncoding) \
+	INPUT_PASS_TEXTURE_MEMBER(StructName, uint, ReconstructionMask)
 
 INPUT_PASS_TEXTURE(Input);
+SCREEN_PASS_TEXTURE_VIEWPORT(InputViewport)
 INPUT_PASS_TEXTURE(Mask);
+SCREEN_PASS_TEXTURE_VIEWPORT(MaskViewport)
+float2 DisplayGamma;
 
 FScreenTransform SvPositionToInputTextureUV;
 FScreenTransform SvPositionToMaskTextureUV;
@@ -31,18 +36,18 @@ void MainPS(
 {
     float2 InputUV = ApplyScreenTransform(SvPosition.xy, SvPositionToInputTextureUV);
     float2 MaskUV = ApplyScreenTransform(SvPosition.xy, SvPositionToMaskTextureUV);
-    float4 InputColor = Input_Texture.SampleLevel(Input_Sampler, InputUV, 0);
-	float4 MaskColor = Mask_Texture.SampleLevel(Mask_Sampler, MaskUV, 0);
 
-    // Linearize source colors
-    InputColor.rgb = Decode(InputColor.rgb, Input_SourceEncoding);
-    MaskColor.rgb = Decode(MaskColor.rgb, Mask_SourceEncoding);
+	FCompositeTextureSampling InputSampling = MakeCompositeTextureSampling(
+		InputViewport_Extent, float4(InputViewport_UVViewportBilinearMin, InputViewport_UVViewportBilinearMax),
+		Input_SourceEncoding, DisplayGamma.x, Input_bInvertedAlpha);
 
-	// Normalize alpha as opacity
-	InputColor.a = InvertAlpha(InputColor.a, Input_bInvertedAlpha);
-	MaskColor.a = InvertAlpha(MaskColor.a, Mask_bInvertedAlpha);
+	FCompositeTextureSampling MaskSampling = MakeCompositeTextureSampling(
+		MaskViewport_Extent, float4(MaskViewport_UVViewportBilinearMin, MaskViewport_UVViewportBilinearMax),
+		Mask_SourceEncoding, DisplayGamma.x, Mask_bInvertedAlpha);
 
-	/** ============ Start Masking ============ */
+	float4 InputColor = CompositeSampleTexture(Input_Texture, Input_Sampler, InputUV, InputSampling, Input_ReconstructionMask);
+	float4 MaskColor = CompositeSampleTexture(Mask_Texture, Mask_Sampler, MaskUV, MaskSampling, Mask_ReconstructionMask);
+
 	float AlphaMask = saturate(MaskColor[MaskSourceChannel]);
 	AlphaMask = select(bInvert > 0, 1.0f - AlphaMask, AlphaMask);
 
@@ -66,7 +71,6 @@ void MainPS(
 
 	// Apply mask to alpha.
 	InputColor.a *= AlphaMask;
-	/** ============  End Masking  ============ */
 
 	// Optionally re-premultiply (in linear, against the new alpha).
 	InputColor = select(bInputIsPremultiplied > 0, Premultiply(InputColor), InputColor);
@@ -75,7 +79,7 @@ void MainPS(
 	InputColor.a = InvertAlpha(InputColor.a, Input_bInvertedAlpha);
 
 	// Optionally re-encode
-	InputColor.rgb = Encode(InputColor.rgb, Input_SourceEncoding);
+	InputColor.rgb = CompositeEncode(InputColor.rgb, Input_SourceEncoding, DisplayGamma.y);
 
 	OutColor = InputColor;
 }

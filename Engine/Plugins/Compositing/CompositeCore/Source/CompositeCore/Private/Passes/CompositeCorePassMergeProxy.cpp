@@ -12,6 +12,7 @@
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
+#include "RHIStaticStates.h"
 #include "SceneManagement.h"
 #include "SceneView.h"
 #include "SceneViewRenderStateAccess.h"
@@ -40,6 +41,7 @@ class FCompositeCoreMergeShader : public FGlobalShader
 		SHADER_PARAMETER_SAMPLER(SamplerState, Sampler)
 		SHADER_PARAMETER(uint32, bInvertedAlpha)
 		SHADER_PARAMETER(uint32, SourceEncoding)
+		SHADER_PARAMETER(uint32, ReconstructionMask)
 		SHADER_PARAMETER(uint32, DistortionUV)
 		SHADER_PARAMETER(float, Exposure)
 	END_SHADER_PARAMETER_STRUCT()
@@ -83,7 +85,8 @@ namespace UE
 			const bool bOutputSceneColor,
 			const FSceneViewFamily* Family,
 			const bool bIsLensDistortionActive,
-			const float InPreExposure)
+			const float InPreExposure,
+			FIntPoint OutputSize)
 		{
 			FCompositeCoreMergeShader::FInputPassTextureParameters Parameters;
 
@@ -114,6 +117,19 @@ namespace UE
 				{
 					// Sample texture according to its input distortion
 					Parameters.DistortionUV = static_cast<uint32>(bDistortedInput ? EDistortionUV::Distorted : EDistortionUV::Undistorted);
+				}
+			}
+
+			Parameters.ReconstructionMask = 0;
+			if (Input.Metadata.Filter != SF_Point && Input.Metadata.Encoding != EEncoding::Linear)
+			{
+				Parameters.ReconstructionMask = Parameters.DistortionUV != static_cast<uint32>(EDistortionUV::None)
+					? 3u
+					: GetInputReconstructionMask(Input.Texture.ViewRect.Size(), OutputSize, Input.Metadata.Encoding);
+
+				if (Parameters.ReconstructionMask != 0)
+				{
+					Parameters.Sampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 				}
 			}
 
@@ -202,8 +218,11 @@ namespace UE
 			PassParameters->Input0 = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(Inputs[0].Texture));
 			PassParameters->Input1 = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(Inputs[1].Texture));
 			PassParameters->Output = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(Output));
-			PassParameters->Tex0 = GetPassTextureParameters(Inputs[0], OutMetadata, bOutputSceneColor, Family, bIsLensDistortionActive, PreExposure);
-			PassParameters->Tex1 = GetPassTextureParameters(Inputs[1], OutMetadata, bOutputSceneColor, Family, bIsLensDistortionActive, PreExposure);
+			PassParameters->Tex0 = GetPassTextureParameters(
+				Inputs[0], OutMetadata, bOutputSceneColor, Family, bIsLensDistortionActive, PreExposure, Output.ViewRect.Size());
+			PassParameters->Tex1 = GetPassTextureParameters(
+				Inputs[1], OutMetadata, bOutputSceneColor, Family, bIsLensDistortionActive, PreExposure, Output.ViewRect.Size());
+
 			if (bIsLensDistortionActive)
 			{
 				PassParameters->DistortingDisplacementTexture = LensDistortionLUT.DistortingDisplacementTexture;
