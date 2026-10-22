@@ -12,7 +12,14 @@
 #include "Logging/SubmitToolLog.h"
 #include "Misc/StringOutputDevice.h"
 #include "Models/ModelInterface.h"
+#include "View/SubmitToolStyle.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/SBoxPanel.h"
 #include "Widgets/SWindow.h"
+
+#define LOCTEXT_NAMESPACE "JiraQueryValidator"
 
 REGISTER_VALIDATOR_TYPE(SubmitToolParseConstants::JiraQueryValidator, FJiraQueryValidator)
 
@@ -67,7 +74,7 @@ bool FJiraQueryValidator::Activate()
 
 void FJiraQueryValidator::StartQuery()
 {
-	if (ActiveOp.IsValid() || CachedResponse.IsSet())
+	if (ActiveOp.IsValid() || (CachedResponse.IsSet() && !bBypassCache))
 	{
 		return;
 	}
@@ -106,14 +113,15 @@ bool FJiraQueryValidator::Validate(const FString& InCLDescription, const TArray<
 
 	if (bForceRequery)
 	{
+		// Keep the cached response until the new one arrives so a failed refresh can fall back to it.
 		bForceRequery = false;
-		CachedResponse.Reset();
+		bBypassCache = true;
 		CancelActiveQuery();
 	}
 
-	if (CachedResponse.IsSet())
+	if (CachedResponse.IsSet() && !bBypassCache)
 	{
-		UE_LOGF(LogValidators, Log, "[%ls] Re-evaluating the Jira result cached for this session (force run to query again).", *GetValidatorName());
+		UE_LOGF(LogValidators, Log, "[%ls] Re-evaluating the Jira result cached for this session (use the refresh button to query again).", *GetValidatorName());
 		LastResponse = CachedResponse.GetValue();
 		EvaluateIssues();
 		return true;
@@ -121,7 +129,7 @@ bool FJiraQueryValidator::Validate(const FString& InCLDescription, const TArray<
 
 	if (!GetQuerySource())
 	{
-		SkipWithWarning(TEXT("Jira service unavailable"));
+		EvaluateCachedOrSkip(TEXT("Jira service unavailable"));
 		return true;
 	}
 
@@ -143,6 +151,7 @@ void FJiraQueryValidator::OnQueryComplete(const FJqlQueryResponse& InResponse)
 	{
 		// Cache even when the run that started the query was cancelled meanwhile: the next run evaluates it without a new request.
 		CachedResponse = InResponse;
+		bBypassCache = false;
 		CloseLoginPrompt();
 	}
 
@@ -161,7 +170,7 @@ void FJiraQueryValidator::OnQueryComplete(const FJqlQueryResponse& InResponse)
 			return;
 
 		case EJqlQueryResult::Error:
-			SkipWithWarning(InResponse.Error);
+			EvaluateCachedOrSkip(InResponse.Error);
 			return;
 
 		case EJqlQueryResult::Success:
@@ -275,7 +284,7 @@ void FJiraQueryValidator::EvaluateIssues()
 		// never passes, even when every returned issue is addressed.
 		LogFailure(FString::Printf(TEXT("[%s] Jira returned more than %d matching issue(s); those beyond the first page could not be checked against the %s tag."), *GetValidatorName(), LastResponse.Issues.Num(), *QueryDefinition->AddressedIssuesTagId));
 	}
-	LogFailure(FString::Printf(TEXT("[%s] %s"), *GetValidatorName(), *QueryDefinition->IssuesFoundMessage.Replace(TEXT("$(IssueCountText)"), *GetIssueCountText())));
+	LogFailure(FString::Printf(TEXT("[%s] %s"), *GetValidatorName(), *QueryDefinition->IssuesFoundMessage));
 	for (const FJiraIssue& Issue : OutstandingIssues)
 	{
 		LogFailure(FString::Printf(TEXT("[%s] %s"), *GetValidatorName(), *FormatIssue(Issue, QueryDefinition->IssueMessage)));
@@ -338,7 +347,8 @@ bool FJiraQueryValidator::ShouldRequestLogin() const
 
 bool FJiraQueryValidator::NeedsLogin() const
 {
-	if (!IsEnabled() || CachedResponse.IsSet() || !ShouldRequestLogin())
+	// A cached result needs no login, unless a refresh is bypassing it.
+	if (!IsEnabled() || (CachedResponse.IsSet() && !bBypassCache) || !ShouldRequestLogin())
 	{
 		return false;
 	}
@@ -469,12 +479,60 @@ void FJiraQueryValidator::OnCredentialsChanged(bool bInAvailable)
 	// result in place. The tickets it describes still exist and the next login re-runs the query anyway.
 	if (bInAvailable)
 	{
-		TSharedPtr<FSubmitToolServiceProvider> Provider = ServiceProvider.Pin();
-		if (TSharedPtr<ITasksService> Tasks = Provider ? Provider->GetService<ITasksService>(TEXT("ValidationService")) : nullptr)
-		{
-			Tasks->QueueSingle(GetValidatorNameId(), /*bForceRun=*/true);
-		}
+		RequestRefresh();
 	}
+}
+
+bool FJiraQueryValidator::CanRefresh() const
+{
+	return IsEnabled() && State != EValidationStates::Not_Applicable && !GetIsRunningOrQueued() && !IsHeadless();
+}
+
+void FJiraQueryValidator::RequestRefresh() const
+{
+	TSharedPtr<FSubmitToolServiceProvider> Provider = ServiceProvider.Pin();
+	if (TSharedPtr<ITasksService> Tasks = Provider ? Provider->GetService<ITasksService>(TEXT("ValidationService")) : nullptr)
+	{
+		Tasks->QueueSingle(GetValidatorNameId(), /*bForceRun=*/true);
+	}
+}
+
+TSharedPtr<SWidget> FJiraQueryValidator::GetValidatorUI() const
+{
+	// Same footprint as the other validator row buttons (see FPreflightValidator::GetValidatorUI).
+	return SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.Padding(2.0f, 0.0f, 2.0f, 0.0f)
+		[
+			SNew(SBox)
+			.MinDesiredWidth(22)
+			.MaxDesiredWidth(35)
+			.MinDesiredHeight(20)
+			[
+				SNew(SButton)
+				.ContentPadding(-5)
+				.IsEnabled_Lambda([this] { return FModelInterface::GetInputEnabled() && CanRefresh(); })
+				.IsFocusable(true)
+				.ToolTipText(LOCTEXT("RefreshTooltip", "Query Jira again. Results are cached for this session, so use this after updating the matching issues in Jira."))
+				.OnClicked_Lambda([this]()
+				{
+					RequestRefresh();
+					return FReply::Handled();
+				})
+				[
+					SNew(SBox)
+					.VAlign(VAlign_Center)
+					.HAlign(HAlign_Center)
+					.MaxDesiredHeight(12)
+					.MaxDesiredWidth(12)
+					[
+						SNew(SImage)
+						.Image(FSubmitToolStyle::Get().GetBrush("AppIcon.Refresh"))
+					]
+				]
+			]
+		];
 }
 
 void FJiraQueryValidator::Tick(float InDeltaTime)
@@ -484,8 +542,25 @@ void FJiraQueryValidator::Tick(float InDeltaTime)
 	if (Definition->TimeoutLimit > 0 && RunTime >= Definition->TimeoutLimit && State == EValidationStates::Running)
 	{
 		CancelActiveQuery();
-		SkipWithWarning(TEXT("timeout"));
+		EvaluateCachedOrSkip(TEXT("timeout"));
 	}
+}
+
+void FJiraQueryValidator::EvaluateCachedOrSkip(const FString& InReason)
+{
+	if (!CachedResponse.IsSet())
+	{
+		SkipWithWarning(InReason);
+		return;
+	}
+
+	// A cached response only reaches here while bBypassCache is set (it otherwise short-circuits Validate): a refresh, or a
+	// later run after a refresh was abandoned (see bBypassCache). Later runs go back to the cache; the refresh button can be used again.
+	bBypassCache = false;
+	UE_LOGF(LogValidators, Warning, "[%ls] Jira refresh failed (%ls); using the previous result.", *GetValidatorName(), *InReason);
+	UE_LOGF(LogValidatorsResult, Warning, "[%ls] Jira refresh failed (%ls); using the previous result.", *GetValidatorName(), *InReason);
+	LastResponse = CachedResponse.GetValue();
+	EvaluateIssues();
 }
 
 bool FJiraQueryValidator::GetShowPopupWhenFailed() const
@@ -517,17 +592,7 @@ const FString FJiraQueryValidator::GetPopupMessageWhenFailedText() const
 	{
 		IssueUrls.Add(TEXT("and more not returned by Jira"));
 	}
-	return Definition->PopupMessageWhenFailed
-		.Replace(TEXT("$(JiraIssueUrls)"), *FString::Join(IssueUrls, TEXT(" - ")))
-		.Replace(TEXT("$(JiraIssueCountText)"), *GetIssueCountText());
-}
-
-FString FJiraQueryValidator::GetIssueCountText() const
-{
-	// Truncation only proves more *matching* issues exist; after tag filtering, the outstanding count shown is a lower bound.
-	// With nothing outstanding on the page the unseen issues are still at least one, and the tag is very unlikely to
-	// reference an issue that was not returned, so report that one rather than passing.
-	return LastResponse.bTruncated ? FString::Printf(TEXT("at least %d"), FMath::Max(OutstandingIssues.Num(), 1)) : FString::FromInt(OutstandingIssues.Num());
+	return Definition->PopupMessageWhenFailed.Replace(TEXT("$(JiraIssueUrls)"), *FString::Join(IssueUrls, TEXT(" - ")));
 }
 
 FString FJiraQueryValidator::FormatIssue(const FJiraIssue& InIssue, const FString& InTemplate) const
@@ -595,3 +660,5 @@ const TArray<FAnalyticsEventAttribute> FJiraQueryValidator::GetTelemetryAttribut
 		TEXT("JiraUnavailable"), bJiraUnavailable));
 	return Attributes;
 }
+
+#undef LOCTEXT_NAMESPACE

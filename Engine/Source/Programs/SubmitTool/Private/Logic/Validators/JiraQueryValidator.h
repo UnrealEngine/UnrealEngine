@@ -35,6 +35,8 @@ public:
 	/// With bRequireJiraLogin and no Jira credentials, stays queued while asking the user to log in.
 	virtual bool CanStartTask() const override;
 	virtual FString GetQueuedStatusDetail() const override;
+	/// Refresh button that re-queries Jira, e.g. after the user resolved a matching issue there.
+	virtual TSharedPtr<SWidget> GetValidatorUI() const override;
 
 protected:
 	/// Deliberately keeps the in-flight query alive: cancelling a run (description edit, requeue) must not waste the HTTP request.
@@ -51,7 +53,13 @@ protected:
 	/// Queues to ask for a login when allowed, otherwise skips or fails as the run mode requires.
 	void OnJiraNotConnected();
 	void OnCredentialsChanged(bool bInAvailable);
+	/// Whether the refresh button can queue a run: enabled, applicable, idle and not headless.
+	bool CanRefresh() const;
+	/// Queues a forced run through the validation task graph, which bypasses the cached response (see SetQueued).
+	void RequestRefresh() const;
 	void SkipWithWarning(const FString& InReason);
+	/// For a query that errored or timed out: re-evaluates the cached response when there is one (a failed refresh), otherwise skips with a warning.
+	void EvaluateCachedOrSkip(const FString& InReason);
 	bool ShouldRequestLogin() const;
 	bool NeedsLogin() const;
 	void PromptForLogin() const;
@@ -62,7 +70,6 @@ protected:
 	void CloseLoginPrompt() const;
 	bool HasLoginTimedOut() const;
 	void FailJiraUnavailable(const FString& InReason);
-	FString GetIssueCountText() const;
 	FString FormatIssue(const FJiraIssue& InIssue, const FString& InTemplate) const;
 	FString GetIssueUrlTextblock(const FJiraIssue& InIssue) const;
 
@@ -76,10 +83,15 @@ protected:
 
 	/// Query in flight, if any. Outlives a cancelled run (see StopInternalValidations); reset on completion, timeout, credentials change and destruction.
 	TSharedPtr<FJqlQueryOperation> ActiveOp;
-	/// Last successful response for this session. Runs re-evaluate it instead of querying Jira until a forced run or a credentials change clears it.
+	/// Last successful response for this session. Runs re-evaluate it instead of querying Jira; a forced run bypasses it
+	/// until the new response arrives, and a credentials change clears it.
 	TOptional<FJqlQueryResponse> CachedResponse;
-	/// Set by a forced SetQueued; the next Validate drops the cache and queries again.
+	/// Set by a forced SetQueued; the next Validate cancels any query in flight and sets bBypassCache.
 	bool bForceRequery = false;
+	/// Runs query Jira instead of using CachedResponse. Cleared only by a successful response or by falling back to the cache
+	/// on an error/timeout while running. A refresh abandoned any other way (run cancelled, login declined/failed, not connected)
+	/// keeps it set, so the next run queries Jira again, as when the forced run used to drop the cache.
+	bool bBypassCache = false;
 	/// Response evaluated by the current/last run. Empty Issues unless it succeeded with matches.
 	FJqlQueryResponse LastResponse;
 	/// LastResponse.Issues not referenced by the CL.

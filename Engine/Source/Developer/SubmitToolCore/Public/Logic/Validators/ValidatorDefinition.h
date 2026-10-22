@@ -602,10 +602,9 @@ struct FJiraQueryValidatorDefinition : public FValidatorDefinition
 	UPROPERTY()
 	FString IssueMessage = TEXT("$(IssueKey) - $(IssueSummary) ($(IssueStatus)) $(IssueUrl)");
 
-	/// Message when outstanding issues remain (matching issues not referenced by AddressedIssuesTagId). $(IssueCountText) is
-	/// their count "N", or the lower bound "at least N" when the response was truncated at MaxResults.
+	/// Message when outstanding issues remain (matching issues not referenced by AddressedIssuesTagId), logged before the per-issue lines.
 	UPROPERTY()
-	FString IssuesFoundMessage = TEXT("$(IssueCountText) outstanding Jira issue(s) found.");
+	FString IssuesFoundMessage = TEXT("Outstanding Jira issues found.");
 
 	/// Message when the query succeeds without matching issues.
 	UPROPERTY()

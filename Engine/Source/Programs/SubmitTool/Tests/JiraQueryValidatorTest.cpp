@@ -9,6 +9,7 @@
 #include "Logic/Validators/JiraQueryValidator.h"
 #include "Logic/Services/Interfaces/ICredentialsService.h"
 #include "Logic/Services/Interfaces/IDialogService.h"
+#include "Logic/Services/Interfaces/ITasksService.h"
 #include "Logic/Services/SubmitToolServiceProvider.h"
 #include "Models/Tag.h"
 #include "Parameters/SubmitToolParameters.h"
@@ -108,8 +109,42 @@ namespace
 		}
 	};
 
-	const TCHAR* const DefaultDefinition = TEXT("(Jql=\"filter = 1\",IsRequired=false,TimeoutLimit=45,PopupMessageWhenFailed=\"$(JiraIssueCountText): $(JiraIssueUrls)\")");
-	const TCHAR* const RequireLoginDefinition = TEXT("(Jql=\"filter = 1\",IsRequired=false,TimeoutLimit=45,PopupMessageWhenFailed=\"$(JiraIssueCountText): $(JiraIssueUrls)\",bRequireJiraLogin=true,JiraLoginTimeoutSeconds=180,JiraUnavailablePopupMessage=\"Jira unavailable\")");
+	const TCHAR* const DefaultDefinition = TEXT("(Jql=\"filter = 1\",IsRequired=false,TimeoutLimit=45,PopupMessageWhenFailed=\"Issues: $(JiraIssueUrls)\")");
+	const TCHAR* const RequireLoginDefinition = TEXT("(Jql=\"filter = 1\",IsRequired=false,TimeoutLimit=45,PopupMessageWhenFailed=\"Issues: $(JiraIssueUrls)\",bRequireJiraLogin=true,JiraLoginTimeoutSeconds=180,JiraUnavailablePopupMessage=\"Jira unavailable\")");
+
+	/// Records QueueSingle calls; everything else is inert.
+	class FFakeTasksService : public ITasksService
+	{
+	public:
+		TArray<TPair<FName, bool>> QueuedSingles;
+
+		virtual void QueueSingle(const FName& InId, bool InbForceRun) override { QueuedSingles.Emplace(InId, InbForceRun); }
+
+		virtual void InitializeTasks(const TArray<TSharedRef<FValidatorBase>>&) override {}
+		virtual bool QueueAll() override { return false; }
+		virtual void QueueTypes(const FString&) override {}
+		virtual void QueueByArea(const ETaskArea&) override {}
+		virtual void InvalidateForChanges(ETaskArea) override {}
+		virtual void CheckForLocalFileEdit() override {}
+		virtual void CheckForTagSkips() override {}
+		virtual void ToggleEnabled(const FName&) override {}
+		virtual bool GetIsRunSuccessful(bool) const override { return false; }
+		virtual bool GetIsAnyTaskRunning() const override { return false; }
+		virtual bool GetIsAnyTaskRunningOrQueued() const override { return false; }
+		virtual bool AreTasksPendingQueue() const override { return false; }
+		virtual const TWeakPtr<const FValidatorBase> GetTask(const FName&) const override { return nullptr; }
+		virtual const TArray<TWeakPtr<const FValidatorBase>>& GetTasks() const override { return Tasks; }
+		virtual const TArray<TWeakPtr<const FValidatorBase>> GetTasksOfType(const FString&) const override { return {}; }
+		virtual bool Tick(float) override { return true; }
+		virtual void ResetStates() override {}
+		virtual const TArray<FString> GetAddendums() const override { return {}; }
+		virtual void StopTasks(const FName&, bool) override {}
+		virtual void StopTasksByArea(const ETaskArea&) override {}
+		virtual void RefreshTasksApplicability() override {}
+
+	private:
+		TArray<TWeakPtr<const FValidatorBase>> Tasks;
+	};
 
 	class FJiraQueryValidatorTestHelper : public FJiraQueryValidator
 	{
@@ -144,6 +179,9 @@ namespace
 		EValidationStates GetTestState() const { return State; }
 		/// Simulates the IJqlQuerySource credentials broadcast the validator subscribes to in Activate.
 		void NotifyCredentialsChanged(bool bInAvailable) { OnCredentialsChanged(bInAvailable); }
+		/// What the refresh button's IsEnabled (minus app input state) and OnClicked do.
+		bool TestCanRefresh() const { return CanRefresh(); }
+		void ClickRefresh() const { RequestRefresh(); }
 		void SetTestState(EValidationStates InState) { State = InState; }
 		void SetDisabled(bool bInDisabled) { const_cast<FValidatorDefinition*>(Definition.Get())->bIsDisabled = bInDisabled; }
 
@@ -226,11 +264,12 @@ GROUP_TEST_CASE("JiraQueryValidatorTest", "SubmitTool::Logic::Validators::FJiraQ
 	CHECK_EQUALS(TEXT("One summary line plus one line per issue"), Fixture.Validator->GetWarningMessages().Num(), 3);
 	CHECK_EQUALS(TEXT("Issue line uses the IssueMessage template"), Fixture.Validator->GetWarningMessages()[1].Contains(TEXT("PROJ-1 - Skipped merge (Open) https://jira.example.com/browse/PROJ-1")), true);
 	CHECK_EQUALS(TEXT("Popup is shown"), Fixture.Validator->GetShowPopupWhenFailed(), true);
-	CHECK_EQUALS(TEXT("Popup renders count and hyperlinks"), Fixture.Validator->GetPopupMessageWhenFailedText(),
-		FString(TEXT("2: <a id=\"browser\" style=\"Hyperlink\" href=\"https://jira.example.com/browse/PROJ-1\">PROJ-1</> - <a id=\"browser\" style=\"Hyperlink\" href=\"https://jira.example.com/browse/PROJ-2\">PROJ-2</>")));
+	CHECK_EQUALS(TEXT("Summary uses IssuesFoundMessage as is"), Fixture.Validator->GetWarningMessages()[0].Contains(TEXT("Outstanding Jira issues found.")), true);
+	CHECK_EQUALS(TEXT("Popup renders hyperlinks"), Fixture.Validator->GetPopupMessageWhenFailedText(),
+		FString(TEXT("Issues: <a id=\"browser\" style=\"Hyperlink\" href=\"https://jira.example.com/browse/PROJ-1\">PROJ-1</> - <a id=\"browser\" style=\"Hyperlink\" href=\"https://jira.example.com/browse/PROJ-2\">PROJ-2</>")));
 }
 
-GROUP_TEST_CASE("JiraQueryValidatorTest", "SubmitTool::Logic::Validators::FJiraQueryValidator::TruncatedCount", "[SubmitTool][Logic][Validators][FJiraQueryValidator]")
+GROUP_TEST_CASE("JiraQueryValidatorTest", "SubmitTool::Logic::Validators::FJiraQueryValidator::TruncatedResponse", "[SubmitTool][Logic][Validators][FJiraQueryValidator]")
 {
 	FFixture Fixture;
 	Fixture.Source->Response.Issues = { MakeIssue(TEXT("PROJ-1")) };
@@ -238,9 +277,9 @@ GROUP_TEST_CASE("JiraQueryValidatorTest", "SubmitTool::Logic::Validators::FJiraQ
 	Fixture.Validator->Run();
 
 	CHECK_EQUALS(TEXT("Truncation is explained"), Fixture.Validator->GetWarningMessages()[0].Contains(TEXT("beyond the first page")), true);
-	CHECK_EQUALS(TEXT("Truncated results report a lower bound"), Fixture.Validator->GetWarningMessages()[1].Contains(TEXT("at least 1")), true);
-	CHECK_EQUALS(TEXT("Popup uses the same lower bound and flags the unseen issues"), Fixture.Validator->GetPopupMessageWhenFailedText(),
-		FString(TEXT("at least 1: <a id=\"browser\" style=\"Hyperlink\" href=\"https://jira.example.com/browse/PROJ-1\">PROJ-1</> - and more not returned by Jira")));
+	CHECK_EQUALS(TEXT("Summary and the returned issue follow"), Fixture.Validator->GetWarningMessages().Num(), 3);
+	CHECK_EQUALS(TEXT("Popup flags the unseen issues"), Fixture.Validator->GetPopupMessageWhenFailedText(),
+		FString(TEXT("Issues: <a id=\"browser\" style=\"Hyperlink\" href=\"https://jira.example.com/browse/PROJ-1\">PROJ-1</> - and more not returned by Jira")));
 }
 
 GROUP_TEST_CASE("JiraQueryValidatorTest", "SubmitTool::Logic::Validators::FJiraQueryValidator::TruncatedPageNeverPasses", "[SubmitTool][Logic][Validators][FJiraQueryValidator]")
@@ -252,9 +291,9 @@ GROUP_TEST_CASE("JiraQueryValidatorTest", "SubmitTool::Logic::Validators::FJiraQ
 	Fixture.Validator->Run(JiraTag.AsTags());
 
 	CHECK_EQUALS(TEXT("Every returned issue is addressed, but unseen ones may not be"), Fixture.Validator->GetTestState(), EValidationStates::Failed);
-	CHECK_EQUALS(TEXT("Lower bound counts the unseen issues, not the addressed one"), Fixture.Validator->GetWarningMessages()[1].Contains(TEXT("at least 1")), true);
+	CHECK_EQUALS(TEXT("Truncation note plus summary; the addressed issue is not listed"), Fixture.Validator->GetWarningMessages().Num(), 2);
 	CHECK_EQUALS(TEXT("Popup still shows so the user is told"), Fixture.Validator->GetShowPopupWhenFailed(), true);
-	CHECK_EQUALS(TEXT("Popup carries only the truncation note"), Fixture.Validator->GetPopupMessageWhenFailedText(), FString(TEXT("at least 1: and more not returned by Jira")));
+	CHECK_EQUALS(TEXT("Popup carries only the truncation note"), Fixture.Validator->GetPopupMessageWhenFailedText(), FString(TEXT("Issues: and more not returned by Jira")));
 }
 
 GROUP_TEST_CASE("JiraQueryValidatorTest", "SubmitTool::Logic::Validators::FJiraQueryValidator::NoIssues", "[SubmitTool][Logic][Validators][FJiraQueryValidator]")
@@ -288,10 +327,9 @@ GROUP_TEST_CASE("JiraQueryValidatorTest", "SubmitTool::Logic::Validators::FJiraQ
 
 	CHECK_EQUALS(TEXT("An unreferenced issue still fails"), Fixture.Validator->GetTestState(), EValidationStates::Failed);
 	CHECK_EQUALS(TEXT("Summary plus the single outstanding issue"), Fixture.Validator->GetWarningMessages().Num(), 2);
-	CHECK_EQUALS(TEXT("Count excludes the addressed issue"), Fixture.Validator->GetWarningMessages()[0].Contains(TEXT("1 outstanding")), true);
 	CHECK_EQUALS(TEXT("Addressed issue is not listed as outstanding"), Fixture.Validator->GetWarningMessages()[1].Contains(TEXT("PROJ-2")), true);
 	CHECK_EQUALS(TEXT("Popup lists only the outstanding issue"), Fixture.Validator->GetPopupMessageWhenFailedText(),
-		FString(TEXT("1: <a id=\"browser\" style=\"Hyperlink\" href=\"https://jira.example.com/browse/PROJ-2\">PROJ-2</>")));
+		FString(TEXT("Issues: <a id=\"browser\" style=\"Hyperlink\" href=\"https://jira.example.com/browse/PROJ-2\">PROJ-2</>")));
 }
 
 GROUP_TEST_CASE("JiraQueryValidatorTest", "SubmitTool::Logic::Validators::FJiraQueryValidator::RerunUsesCachedResponse", "[SubmitTool][Logic][Validators][FJiraQueryValidator]")
@@ -342,6 +380,45 @@ GROUP_TEST_CASE("JiraQueryValidatorTest", "SubmitTool::Logic::Validators::FJiraQ
 	Fixture.Validator->SetQueued(/*bForceRun=*/false);
 	Fixture.Validator->Run();
 	CHECK_EQUALS(TEXT("The force flag is consumed by one run"), Fixture.Source->QueryCount, 2);
+}
+
+GROUP_TEST_CASE("JiraQueryValidatorTest", "SubmitTool::Logic::Validators::FJiraQueryValidator::RefreshButtonQueuesForcedRun", "[SubmitTool][Logic][Validators][FJiraQueryValidator]")
+{
+	FFixture Fixture;
+	TSharedRef<FFakeTasksService> Tasks = MakeShared<FFakeTasksService>();
+	Fixture.Provider->RegisterService<ITasksService>(Tasks, TEXT("ValidationService"));
+	Fixture.Source->Response.Issues = { MakeIssue(TEXT("PROJ-1")) };
+	Fixture.Validator->Run();
+	CHECK_EQUALS(TEXT("Cached failure from the first query"), Fixture.Validator->GetTestState(), EValidationStates::Failed);
+	CHECK_EQUALS(TEXT("Refresh is available once the run finished"), Fixture.Validator->TestCanRefresh(), true);
+
+	Fixture.Validator->ClickRefresh();
+	REQUIRE(Tasks->QueuedSingles.Num() == 1);
+	CHECK_EQUALS(TEXT("Refresh queues this validator"), Tasks->QueuedSingles[0].Key, FName(TEXT("TestJiraQuery")));
+	CHECK_EQUALS(TEXT("As a forced run"), Tasks->QueuedSingles[0].Value, true);
+
+	// What FTasksService::QueueForExecution does with that request.
+	Fixture.Source->Response.Issues.Reset();
+	Fixture.Validator->SetQueued(Tasks->QueuedSingles[0].Value);
+	CHECK_EQUALS(TEXT("No second refresh while queued"), Fixture.Validator->TestCanRefresh(), false);
+	Fixture.Validator->Run();
+	CHECK_EQUALS(TEXT("The forced run queries Jira again"), Fixture.Source->QueryCount, 2);
+	CHECK_EQUALS(TEXT("The issue resolved in Jira no longer fails"), Fixture.Validator->GetTestState(), EValidationStates::Valid);
+}
+
+GROUP_TEST_CASE("JiraQueryValidatorTest", "SubmitTool::Logic::Validators::FJiraQueryValidator::RefreshUnavailableWhileRunningOrDisabled", "[SubmitTool][Logic][Validators][FJiraQueryValidator]")
+{
+	FFixture Fixture;
+	Fixture.Source->bDeferred = true;
+	Fixture.Validator->Run();
+	CHECK_EQUALS(TEXT("Not while the query is in flight"), Fixture.Validator->TestCanRefresh(), false);
+
+	Fixture.Validator->SetTestState(EValidationStates::Not_Applicable);
+	CHECK_EQUALS(TEXT("Not when the validator does not apply"), Fixture.Validator->TestCanRefresh(), false);
+
+	Fixture.Validator->SetTestState(EValidationStates::Failed);
+	Fixture.Validator->SetDisabled(true);
+	CHECK_EQUALS(TEXT("Not when disabled"), Fixture.Validator->TestCanRefresh(), false);
 }
 
 GROUP_TEST_CASE("JiraQueryValidatorTest", "SubmitTool::Logic::Validators::FJiraQueryValidator::CancelledRunKeepsQueryInFlight", "[SubmitTool][Logic][Validators][FJiraQueryValidator]")
@@ -504,6 +581,63 @@ GROUP_TEST_CASE("JiraQueryValidatorTest", "SubmitTool::Logic::Validators::FJiraQ
 
 	Fixture.Source->LastOp->Complete(Fixture.Source->Response);
 	CHECK_EQUALS(TEXT("A late response is ignored"), Fixture.Validator->GetTestState(), EValidationStates::Skipped);
+}
+
+GROUP_TEST_CASE("JiraQueryValidatorTest", "SubmitTool::Logic::Validators::FJiraQueryValidator::FailedRefreshFallsBackToCache", "[SubmitTool][Logic][Validators][FJiraQueryValidator]")
+{
+	FFixture Fixture;
+	Fixture.Source->Response.Issues = { MakeIssue(TEXT("PROJ-1")) };
+	Fixture.Validator->Run();
+	CHECK_EQUALS(TEXT("First query fails on the outstanding issue"), Fixture.Validator->GetTestState(), EValidationStates::Failed);
+
+	Fixture.Source->Response = FJqlQueryResponse::MakeError(TEXT("HTTP 500"));
+	Fixture.Validator->SetQueued(/*bForceRun=*/true);
+	Fixture.Validator->Run();
+	CHECK_EQUALS(TEXT("The refresh queries Jira"), Fixture.Source->QueryCount, 2);
+	CHECK_EQUALS(TEXT("An error evaluates the previous result instead of skipping"), Fixture.Validator->GetTestState(), EValidationStates::Failed);
+	CHECK_EQUALS(TEXT("The previous issue is still reported"), Fixture.Validator->GetPopupMessageWhenFailedText().Contains(TEXT("PROJ-1")), true);
+
+	Fixture.Validator->SetQueued(/*bForceRun=*/false);
+	Fixture.Validator->Run();
+	CHECK_EQUALS(TEXT("Later runs use the cache again"), Fixture.Source->QueryCount, 2);
+	CHECK_EQUALS(TEXT("And still evaluate it"), Fixture.Validator->GetTestState(), EValidationStates::Failed);
+}
+
+GROUP_TEST_CASE("JiraQueryValidatorTest", "SubmitTool::Logic::Validators::FJiraQueryValidator::TimedOutRefreshFallsBackToCache", "[SubmitTool][Logic][Validators][FJiraQueryValidator]")
+{
+	FFixture Fixture;
+	Fixture.Validator->Run();
+	CHECK_EQUALS(TEXT("First query passes"), Fixture.Validator->GetTestState(), EValidationStates::Valid);
+
+	Fixture.Source->bDeferred = true;
+	Fixture.Validator->SetQueued(/*bForceRun=*/true);
+	Fixture.Validator->Run();
+	CHECK_EQUALS(TEXT("The refresh waits on Jira rather than the cache"), Fixture.Validator->GetTestState(), EValidationStates::Running);
+
+	Fixture.Validator->Tick(46.0f);
+	CHECK_EQUALS(TEXT("A timeout evaluates the previous result instead of skipping"), Fixture.Validator->GetTestState(), EValidationStates::Valid);
+	CHECK_EQUALS(TEXT("The refresh request is cancelled"), Fixture.Source->LastOp->IsCancelled(), true);
+}
+
+GROUP_TEST_CASE("JiraQueryValidatorTest", "SubmitTool::Logic::Validators::FJiraQueryValidator::RefreshCancelledMidQueryStillBypassesCache", "[SubmitTool][Logic][Validators][FJiraQueryValidator]")
+{
+	FFixture Fixture;
+	Fixture.Source->Response.Issues = { MakeIssue(TEXT("PROJ-1")) };
+	Fixture.Validator->Run();
+
+	// Refresh, then a description edit cancels and requeues the run while the refresh query is pending.
+	Fixture.Source->bDeferred = true;
+	Fixture.Validator->SetQueued(/*bForceRun=*/true);
+	Fixture.Validator->Run();
+	Fixture.Validator->CancelValidation();
+	Fixture.Validator->SetQueued(/*bForceRun=*/false);
+	Fixture.Validator->Run();
+	CHECK_EQUALS(TEXT("The requeued run waits on the refresh query instead of the stale cache"), Fixture.Validator->GetTestState(), EValidationStates::Running);
+	CHECK_EQUALS(TEXT("Without issuing another request"), Fixture.Source->QueryCount, 2);
+
+	Fixture.Source->Response.Issues.Reset();
+	Fixture.Source->LastOp->Complete(Fixture.Source->Response);
+	CHECK_EQUALS(TEXT("The fresh response is evaluated"), Fixture.Validator->GetTestState(), EValidationStates::Valid);
 }
 
 GROUP_TEST_CASE("JiraQueryValidatorTest", "SubmitTool::Logic::Validators::FJiraQueryValidator::RequireLoginWaitsQueued", "[SubmitTool][Logic][Validators][FJiraQueryValidator]")
@@ -691,6 +825,23 @@ GROUP_TEST_CASE("JiraQueryValidatorTest", "SubmitTool::Logic::Validators::FJiraQ
 	CHECK_EQUALS(TEXT("A cached result starts without a login"), Fixture.Validator->Pump(), true);
 	CHECK_EQUALS(TEXT("No prompt"), Fixture.Dialogs->AsyncCallbacks.Num(), 0);
 	CHECK_EQUALS(TEXT("Evaluates the cache"), Fixture.Validator->GetTestState(), EValidationStates::Valid);
+}
+
+GROUP_TEST_CASE("JiraQueryValidatorTest", "SubmitTool::Logic::Validators::FJiraQueryValidator::RequireLoginRefreshWithoutCredentialsPrompts", "[SubmitTool][Logic][Validators][FJiraQueryValidator]")
+{
+	FFixture Fixture(RequireLoginDefinition);
+	Fixture.Validator->Run();
+	CHECK_EQUALS(TEXT("First run queries"), Fixture.Source->QueryCount, 1);
+
+	Fixture.Credentials->bHasJiraCredentials = false;
+	Fixture.Source->Response.Result = EJqlQueryResult::NoCredentials;
+	Fixture.Validator->SetQueued(/*bForceRun=*/true);
+	CHECK_EQUALS(TEXT("The refresh starts on the cache"), Fixture.Validator->Pump(), true);
+	CHECK_EQUALS(TEXT("And queries Jira"), Fixture.Source->QueryCount, 2);
+	CHECK_EQUALS(TEXT("Not connected requeues to wait for a login instead of skipping"), Fixture.Validator->GetTestState(), EValidationStates::Queued);
+
+	CHECK_EQUALS(TEXT("Still waiting"), Fixture.Validator->Pump(), false);
+	CHECK_EQUALS(TEXT("Login is prompted"), Fixture.Dialogs->AsyncCallbacks.Num(), 1);
 }
 
 GROUP_TEST_CASE("JiraQueryValidatorTest", "SubmitTool::Logic::Validators::FJiraQueryValidator::RequireLoginFailedFails", "[SubmitTool][Logic][Validators][FJiraQueryValidator]")
