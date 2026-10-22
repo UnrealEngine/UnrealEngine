@@ -9,12 +9,12 @@
 #include "Components/PointLightComponent.h"
 #include "Components/RectLightComponent.h"
 #include "Components/SpotLightComponent.h"
-#include "Engine/Level.h"
 #include "Engine/Texture.h"
 #include "Engine/TextureLightProfile.h"
 #include "Engine/World.h"
 #include "Entity.h"
 #include "EntityMassHelper.h"
+#include "EntityWorldHelpers.h"
 #include "ExecutionEngine.h"
 #include "ExecutionManager.h"
 #include "GameFramework/Actor.h"
@@ -28,6 +28,7 @@
 #include "Misc/NotNull.h"
 #include "SceneGraphMassCVarNames.h"
 #include "SceneGraphMassEditorPresentation.h"
+#include "SceneGraphMassWorldSupport.h"
 #include "Sprite/MassEngineSpriteFragments.h"
 #include "StructUtils/InstancedStruct.h"
 #include "StructUtils/StructView.h"
@@ -146,23 +147,16 @@ namespace verse
 			return false;
 		}
 
-		// A level-loaded entity initializes before AddedToScene assigns its world, so fall back to its level.
-		// OwningWorld, not the outer: a streamed sublevel is outered to its own package world, which has no net driver.
-		const UWorld* World = GetWorld();
-		if (!World)
+		// The level editor world does present through Mass:
+		// the light publishes an editor sprite carrying its entity hit proxy, so it stays selectable without a proxy actor.
+		if (!UE::SceneGraphMass::DoesWorldHostMassEntities(this))
 		{
-			if (const ULevel* Level = GetTypedOuter<ULevel>())
-			{
-				World = Level->OwningWorld ? Level->OwningWorld.Get() : Level->GetTypedOuter<UWorld>();
-			}
+			return false;
 		}
 
 		// A dedicated server has no scene to light.
-		// The level editor world does present through Mass:
-		// the light publishes an editor sprite carrying its entity hit proxy, so it stays selectable without a proxy actor.
-		// Not IsEditorWorld, which also covers asset editor preview worlds.
-		// Those keep the proxy actor.
-		return World && (World->IsGameWorld() || World->WorldType == EWorldType::Editor) && World->GetNetMode() != NM_DedicatedServer;
+		const UWorld* World = UE::EntityWorldHelpers::GetWorldFromEntity(GetEntity());
+		return World == nullptr || World->GetNetMode() != NM_DedicatedServer;
 	}
 
 	void light_component::OnInitializedInternal()

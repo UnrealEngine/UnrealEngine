@@ -253,7 +253,10 @@ private:
 
 	struct FPublishedLightFragments;
 
-	/** Whether the light should present through Mass, from the console variable, the light type and the kind of world it initializes in. */
+	/**
+	 * Whether the light should present through Mass, from the console variable, the light type
+	 * and whether the world it initializes in hosts Mass entities (see UE::SceneGraphMass::DoesWorldHostMassEntities).
+	 */
 	bool ShouldPresentThroughMass() const;
 
 #if WITH_EDITOR

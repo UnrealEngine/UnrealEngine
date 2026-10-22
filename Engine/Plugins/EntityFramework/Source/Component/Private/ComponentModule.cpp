@@ -11,6 +11,7 @@
 #include "Engine/StaticMesh.h"
 #include "Origin.h"
 #include "SceneGraphMassCVarNames.h"
+#include "SceneGraphMassWorldSupport.h"
 #include "PresentationOrigin.h"
 
 #include "Component.gen.ipp"
@@ -30,6 +31,12 @@ namespace UE::SceneGraphConfig
 			verse::mesh_component::RegisterDefaultImplementation("StaticMesh",
 				[](verse::mesh_component& Owner) -> TUniquePtr<FMeshEntityComponentBaseImpl>
 				{
+					// The Mass implementation needs the world's Mass entity manager.
+					// Asset editor previews and thumbnails have none today.
+					if (!UE::SceneGraphMass::DoesWorldHostMassEntities(&Owner))
+					{
+						return MakeUnique<FMeshEntityComponentImpl_Static>(Owner);
+					}
 					return MakeUnique<FMeshEntityComponentImpl_Mass>(Owner);
 				});
 
