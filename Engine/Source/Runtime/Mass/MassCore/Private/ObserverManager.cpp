@@ -151,6 +151,11 @@ namespace UE::Mass::ObserverManager
 		void operator()(const FMassEntityHandle EntityHandle) const
 		{
 			const FMassArchetypeHandle ArchetypeHandle = NotificationContext.ObserverManager.GetEntityManager().GetArchetypeForEntity(EntityHandle);
+			if (ArchetypeHandle.IsValid() == false)
+			{
+				// destroyed under the lock that buffered its creation: it was never announced, so nothing is owed
+				return;
+			}
 			const FMassArchetypeCompositionDescriptor& ArchetypeComposition = NotificationContext.ProcessingContext.GetEntityManager()->GetArchetypeComposition(ArchetypeHandle);
 			NotificationContext.ObserverManager.OnCompositionChanged(EntityHandle, ArchetypeComposition, EMassObservedOperation::CreateEntity, &NotificationContext.ProcessingContext);
 		}
@@ -213,6 +218,24 @@ namespace UE::Mass::ObserverManager::Private
 	{
 		static const TSharedRef<FMassEntityManager> DummyManager = MakeShared<FMassEntityManager>();
 		return DummyManager.Get();
+	}
+
+	/** @return the flags for Operation, or None for a value that is neither an operation nor a legacy Add/Remove alias */
+	EMassObservedOperationFlags OperationToFlags(const EMassObservedOperation Operation)
+	{
+		if (Operation < EMassObservedOperation::MAX)
+		{
+			return static_cast<EMassObservedOperationFlags>(1 << static_cast<uint8>(Operation));
+		}
+		if (Operation == EMassObservedOperation::Add)
+		{
+			return EMassObservedOperationFlags::Add;
+		}
+		if (Operation == EMassObservedOperation::Remove)
+		{
+			return EMassObservedOperationFlags::Remove;
+		}
+		return EMassObservedOperationFlags::None;
 	}
 } // namespace UE::Mass::ObserverManager::Private
 
@@ -738,6 +761,14 @@ void FMassObserverManager::AddObserverInstance(TNotNull<const UScriptStruct*> El
 	// attempt single for a rejected processor too
 	bool bInitializeAttempted = false;
 
+	UObject* Owner = EntityManager.GetOwner();
+	if (ObserverProcessor->IsInitialized() == false
+		&& ensureMsgf(Owner, TEXT("Observer %s needs initializing but the EntityManager has no owner to initialize it with; not registered")
+			, *ObserverProcessor->GetName()) == false)
+	{
+		return;
+	}
+
 	for (uint8 OperationIndex = 0; OperationIndex < static_cast<uint8>(EMassObservedOperation::MAX); ++OperationIndex)
 	{
 		if (!!(OperationFlags & static_cast<EMassObservedOperationFlags>(1 << OperationIndex)))
@@ -752,10 +783,7 @@ void FMassObserverManager::AddObserverInstance(TNotNull<const UScriptStruct*> El
 				if (bInitializeAttempted == false && ObserverProcessor->IsInitialized() == false)
 				{
 					bInitializeAttempted = true;
-					if (UObject* Owner = EntityManager.GetOwner())
-					{
-						ObserverProcessor->CallInitialize(Owner, EntityManager.AsShared());
-					}
+					ObserverProcessor->CallInitialize(Owner, EntityManager.AsShared());
 				}
 
 				Pipeline.SortByExecutionPriority();
@@ -766,16 +794,14 @@ void FMassObserverManager::AddObserverInstance(TNotNull<const UScriptStruct*> El
 
 void FMassObserverManager::AddObserverInstance(const UScriptStruct& ElementType, const EMassObservedOperation Operation, UMassProcessor& ObserverProcessor)
 {
-	ensureAlways(Operation < EMassObservedOperation::MAX);
-	check(Operation != EMassObservedOperation::MAX);
-
-	EMassObservedOperationFlags OperationFlag = (Operation < EMassObservedOperation::MAX)
-		? static_cast<EMassObservedOperationFlags>(1 << static_cast<uint8>(Operation))
-		: (Operation == EMassObservedOperation::Add
-			? EMassObservedOperationFlags::Add
-			: EMassObservedOperationFlags::Remove);
-
-	AddObserverInstance(&ElementType, OperationFlag, &ObserverProcessor);
+	const EMassObservedOperationFlags OperationFlag = UE::Mass::ObserverManager::Private::OperationToFlags(Operation);
+	if (ensureAlwaysMsgf(OperationFlag != EMassObservedOperationFlags::None
+		, TEXT("%s not registered as an observer for %s: operation %d is not a valid EMassObservedOperation. ")
+			TEXT("Use a named operation below MAX or the EMassObservedOperationFlags overload.")
+		, *ObserverProcessor.GetName(), *ElementType.GetName(), static_cast<int32>(Operation)))
+	{
+		AddObserverInstance(&ElementType, OperationFlag, &ObserverProcessor);
+	}
 }
 
 void FMassObserverManager::AddObserverInstance(TNotNull<UMassObserverProcessor*> ObserverProcessor)
@@ -816,16 +842,14 @@ void FMassObserverManager::RemoveObserverInstance(TNotNull<const UScriptStruct*>
 
 void FMassObserverManager::RemoveObserverInstance(const UScriptStruct& ElementType, const EMassObservedOperation Operation, UMassProcessor& ObserverProcessor)
 {
-	ensureAlways(Operation < EMassObservedOperation::MAX);
-	check(Operation != EMassObservedOperation::MAX);
-
-	EMassObservedOperationFlags OperationFlag = (Operation < EMassObservedOperation::MAX)
-		? static_cast<EMassObservedOperationFlags>(1 << static_cast<uint8>(Operation))
-		: (Operation == EMassObservedOperation::Add
-			? EMassObservedOperationFlags::Add
-			: EMassObservedOperationFlags::Remove);
-
-	RemoveObserverInstance(&ElementType, OperationFlag, &ObserverProcessor);
+	const EMassObservedOperationFlags OperationFlag = UE::Mass::ObserverManager::Private::OperationToFlags(Operation);
+	if (ensureAlwaysMsgf(OperationFlag != EMassObservedOperationFlags::None
+		, TEXT("%s not unregistered as an observer for %s: operation %d is not a valid EMassObservedOperation. ")
+			TEXT("Use a named operation below MAX or the EMassObservedOperationFlags overload.")
+		, *ObserverProcessor.GetName(), *ElementType.GetName(), static_cast<int32>(Operation)))
+	{
+		RemoveObserverInstance(&ElementType, OperationFlag, &ObserverProcessor);
+	}
 }
 
 TSharedRef<FMassObserverManager::FObserverLock> FMassObserverManager::GetOrMakeObserverLock()
@@ -861,7 +885,7 @@ TSharedRef<FMassObserverManager::FCreationContext> FMassObserverManager::GetOrMa
 #if WITH_MASSENTITY_DEBUG
 		ObserverLock->CreationHandle.SerialNumber = LockedNotificationSerialNumber;
 #endif // WITH_MASSENTITY_DEBUG
-		ObserverLock->CreationHandle.OpIndex = ObserverLock->Lock->AddCreatedEntities({});
+		ObserverLock->CreationHandle.OpIndex = ObserverLock->Lock->StartCreationContextNotification();
 		TSharedRef<FCreationContext> SharedContext = MakeShareable(ObserverLock);
 		ActiveCreationContext = SharedContext;
 		return SharedContext;
@@ -882,7 +906,8 @@ TSharedRef<FMassObserverManager::FCreationContext> FMassObserverManager::GetOrMa
 #if WITH_MASSENTITY_DEBUG
 		ObserverLock->CreationHandle.SerialNumber = LockedNotificationSerialNumber;
 #endif // WITH_MASSENTITY_DEBUG
-		ObserverLock->CreationHandle.OpIndex = ObserverLock->Lock->AddCreatedEntities(ReservedEntities, Forward<FMassArchetypeEntityCollection>(EntityCollection));
+		ObserverLock->CreationHandle.OpIndex = ObserverLock->Lock->StartCreationContextNotification(ReservedEntities
+			, Forward<FMassArchetypeEntityCollection>(EntityCollection));
 		TSharedRef<FCreationContext> SharedContext = MakeShareable(ObserverLock);
 		ActiveCreationContext = SharedContext;
 		return SharedContext;

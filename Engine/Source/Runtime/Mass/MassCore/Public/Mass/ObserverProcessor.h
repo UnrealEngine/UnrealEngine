@@ -77,6 +77,10 @@ private:
  *
  * When multiple observed types are added simultaneously, Execute() fires exactly once per entity batch
  * thanks to deduplication in FMassObserverManager::HandleElementsImpl.
+ * In that single Execute() call, FMassObserverExecutionContext::GetCurrentType() names only the first observed type the batch
+ * matched, and GetTypesInOperation() lists the operation's observed types across all observers, not just this one's.
+ * Intersecting GetTypesInOperation() with GetObservedTypes() recovers this observer's types in the operation, per
+ * operation rather than per chunk, and only for types registered through ObservedTypes.
  */
 UCLASS(MinimalAPI, abstract)
 class UMassObserverProcessor : public UMassProcessor

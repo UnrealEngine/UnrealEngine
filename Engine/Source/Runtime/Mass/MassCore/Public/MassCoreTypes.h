@@ -91,7 +91,9 @@ enum class EMassObservedOperation : uint8
 
 	MAX,
 
-	// the following values are deprecated. Use one of the values above
+	// The following values are deprecated. Use one of the values above.
+	// They compare greater than MAX, so `Operation < MAX` validity checks reject them.
+	// Code still accepting them as legacy input has to special-case them explicitly rather than treat everything >= MAX alike.
 	Add UMETA(Deprecated, DisplayName="DEPRECATED_Add"),
 	Remove UMETA(Deprecated, DisplayName="DEPRECATED_Remove")
 };

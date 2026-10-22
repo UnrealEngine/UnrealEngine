@@ -256,6 +256,23 @@ namespace UE::Mass
 				return CreationNotificationIndex;
 			}
 
+			/**
+			 * Starts a new creation notification for a new FCreationContext, leaving any current one in place as a standalone entry.
+			 * The current one may hold entities created under this lock before the context existed; those stay out of the context's handle, while entities created during the context's lifetime join it.
+			 * @param InArgs Arguments forwarded to the UE::Mass::FEntityCollection constructor seeding the new notification.
+			 * @return Index of the new notification within BufferedNotifications.
+			 */
+			template<typename... TArgs>
+			int32 StartCreationContextNotification(TArgs&&... InArgs)
+			{
+				UE::TScopeLock ScopeLock(NotificationLock);
+				++CreateSerial;
+
+				CreationNotificationIndex = BufferedNotifications.Num();
+				BufferedNotifications.Emplace(EMassObservedOperation::CreateEntity, UE::Mass::FEntityCollection(Forward<TArgs>(InArgs)...));
+				return CreationNotificationIndex;
+			}
+
 			bool ReleaseCreationNotification(FCreationNotificationHandle CreationHandle)
 			{
 				UE::TScopeLock ScopeLock(NotificationLock);
@@ -286,24 +303,6 @@ namespace UE::Mass
 				else
 				{
 					BufferedNotifications[CreationNotificationIndex].AddHandle(CreatedEntity);
-				}
-
-				return CreationNotificationIndex;
-			}
-
-			int32 AddCreatedEntities(const TConstArrayView<FMassEntityHandle> InCreatedEntities)
-			{
-				UE::TScopeLock ScopeLock(NotificationLock);
-				++CreateSerial;
-
-				if (CreationNotificationIndex == INDEX_NONE)
-				{
-					CreationNotificationIndex = BufferedNotifications.Num();
-					BufferedNotifications.Emplace(EMassObservedOperation::CreateEntity, UE::Mass::FEntityCollection(InCreatedEntities));
-				}
-				else
-				{
-					BufferedNotifications[CreationNotificationIndex].AppendEntities(InCreatedEntities);
 				}
 
 				return CreationNotificationIndex;
