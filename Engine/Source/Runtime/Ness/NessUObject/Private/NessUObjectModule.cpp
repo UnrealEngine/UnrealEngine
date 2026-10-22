@@ -107,10 +107,12 @@ public:
 	void					OnTypeRegistered(const UField* Field);
 	void					OnTypeUnregistered(const UField* Field);
 
+protected:
+	void					OnNewCompiledInTypes();
+
 private:
 	void					OnNewEnums(TConstArrayView<const UEnum*> NewEnums);
 	void					OnNewStructs(TConstArrayView<const UStruct*> NewStruct);
-	void					OnNewCompiledInTypes();
 	
 	FDelegateHandle			PostCDODelegateHandle;
 	TSet<TWeakObjectPtr<const UField>>	PendingDataDefinedTypes;
@@ -358,6 +360,8 @@ struct FNessBindingScope
 		GUE.Defaults.BindStatic(GUEIds.Properties.VerseDynamicProperty, &DefaultProperty);
 		GUE.Defaults.BindStatic(GUEIds.Properties.VerseClassProperty, &DefaultVerseClassProperty);
 		GUE.Defaults.BindStatic(GUEIds.Properties.ReferenceProperty, &DefaultProperty);
+
+		OnNewCompiledInTypes();
 	}
 
 	~FNessBindingScope()
