@@ -57,6 +57,7 @@ public class BgAgent
 	
 	
 #pragma warning disable IDE2001 // Embedded statements must be on their own line
+#pragma warning disable SA1107 // Code should not contain multiple statements on one line
 	/// <summary>
 	/// Creates a void node (produces no tagged outputs) on this agent.
 	/// </summary>
@@ -114,6 +115,7 @@ public class BgAgent
 	/// </summary>
 	public BgNode AddNode(string name, Func<Task<(FileSet, FileSet, FileSet, FileSet, FileSet, FileSet, FileSet, FileSet)>> func)
 		=> new(this, name, async () => { (FileSet o1, FileSet o2, FileSet o3, FileSet o4, FileSet o5, FileSet o6, FileSet o7, FileSet o8) = await func(); return [o1, o2, o3, o4, o5, o6, o7, o8]; }, 8);
+#pragma warning restore SA1107
 #pragma warning restore IDE2001
 
 	/// <summary>
