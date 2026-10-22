@@ -45,6 +45,10 @@ namespace UE::Python::Private
 	static TArray<FRetiredPythonGeneratedClassPropertyDef> GRetiredPythonGeneratedClassPropertyDefs;
 	static TArray<TSharedPtr<PyGenUtil::FFunctionDef>> GRetiredPythonGeneratedClassFunctionDefs;
 }
+extern PyTypeObject PyWrapperObjectGetDefaultObjectDescrType;
+
+// NOTE: _T = typing.TypeVar('_T') and Type is defined by the Python typing module.
+static const char* PyWrapperObjectGetDefaultObjectDoc = "get_default_object(cls: Type[_T]) -> _T -- get the Unreal class default object (CDO) of this type (when called on a Class instance, gets the CDO of that class instead)";
 
 void FreeUnreferencedRetiredPythonGeneratedClassDefs()
 {
@@ -87,6 +91,17 @@ void InitializePyWrapperObject(PyGenUtil::FNativePythonModule& ModuleInfo)
 		static FPyWrapperObjectMetaData MetaData;
 		FPyWrapperObjectMetaData::SetMetaData(&PyWrapperObjectType, &MetaData);
 		ModuleInfo.AddType(&PyWrapperObjectType);
+
+		// Replaces the 'get_default_object' class method with a descriptor that also binds to instances (the class method stays in tp_methods, as the stubs are generated from it)
+		if (PyType_Ready(&PyWrapperObjectGetDefaultObjectDescrType) == 0)
+		{
+			FPyObjectPtr GetDefaultObjectDescr = FPyObjectPtr::StealReference(PyObject_New(PyObject, &PyWrapperObjectGetDefaultObjectDescrType));
+			if (GetDefaultObjectDescr)
+			{
+				PyDict_SetItemString(PyWrapperObjectType.tp_dict, "get_default_object", GetDefaultObjectDescr);
+				PyType_Modified(&PyWrapperObjectType);
+			}
+		}
 	}
 
 	PyType_Ready(&PyWrapperObjectPropertyEditorType);
@@ -1256,7 +1271,7 @@ PyTypeObject InitializePyWrapperObjectType()
 	static PyMethodDef PyMethods[] = {
 		{ PyGenUtil::PostInitFuncName, PyCFunctionCast(&FMethods::PostInit), METH_NOARGS, "_post_init(self) -> None -- called during Unreal object initialization (equivalent to PostInitProperties in C++)" },
 		{ "cast", PyCFunctionCast(&FMethods::Cast), METH_VARARGS | METH_CLASS, "cast(cls: Type[_T], object: object) -> _T -- cast the given object to this Unreal object type or raise an exception if the cast is not possible" },
-		{ "get_default_object", PyCFunctionCast(&FMethods::GetDefaultObject), METH_NOARGS | METH_CLASS, "get_default_object(cls: Type[_T]) -> _T -- get the Unreal class default object (CDO) of this type" },
+		{ "get_default_object", PyCFunctionCast(&FMethods::GetDefaultObject), METH_NOARGS | METH_CLASS, PyWrapperObjectGetDefaultObjectDoc },
 		{ "static_class", PyCFunctionCast(&FMethods::StaticClass), METH_NOARGS | METH_CLASS, "static_class(cls) -> Class -- get the Unreal class of this type" },
 		{ "get_class", PyCFunctionCast(&FMethods::GetClass), METH_NOARGS, "get_class(self) -> Class -- get the Unreal class of this instance" },
 		{ "get_outer", PyCFunctionCast(&FMethods::GetOuter), METH_NOARGS, "get_outer(self) -> Any -- get the outer object from this instance (if any)" },
@@ -1303,6 +1318,77 @@ PyTypeObject InitializePyWrapperObjectType()
 }
 
 PyTypeObject PyWrapperObjectType = InitializePyWrapperObjectType();
+
+/**
+ * Type of the 'get_default_object' descriptor of wrapped objects, which acts as a class method when accessed on a type, but binds to the instance when accessed on an instance.
+ * A class method alone would resolve against the type of a wrapped class (Class), so would get the CDO of Class rather than the CDO of the wrapped class.
+ */
+PyTypeObject InitializePyWrapperObjectGetDefaultObjectDescrType()
+{
+	struct FFuncs
+	{
+		static PyObject* GetTypeDefaultObject(PyObject* InType, PyObject* InUnused)
+		{
+			UClass* Class = FPyWrapperObjectMetaData::GetClass((PyTypeObject*)InType);
+			UObject* CDO = Class ? Class->GetDefaultObject() : nullptr;
+			return PyConversion::Pythonize(CDO);
+		}
+
+		static PyObject* GetInstanceDefaultObject(PyObject* InSelf, PyObject* InUnused)
+		{
+			FPyWrapperObject* Self = (FPyWrapperObject*)InSelf;
+			if (!FPyWrapperObject::ValidateInternalState(Self))
+			{
+				return nullptr;
+			}
+
+			// A wrapped class gets the CDO of the class it wraps; any other instance gets the CDO of its type, as the class method does
+			if (UClass* Class = Cast<UClass>(Self->ObjectInstance))
+			{
+				return PyConversion::Pythonize(Class->GetDefaultObject());
+			}
+			return GetTypeDefaultObject((PyObject*)Py_TYPE(InSelf), nullptr);
+		}
+
+		static PyObject* DescrGet(PyObject* InSelf, PyObject* InObj, PyObject* InType)
+		{
+			static PyMethodDef TypeMethodDef = { "get_default_object", PyCFunctionCast(&GetTypeDefaultObject), METH_NOARGS, PyWrapperObjectGetDefaultObjectDoc };
+			static PyMethodDef InstanceMethodDef = { "get_default_object", PyCFunctionCast(&GetInstanceDefaultObject), METH_NOARGS, PyWrapperObjectGetDefaultObjectDoc };
+
+			if (InObj && InObj != Py_None)
+			{
+				if (!PyObject_TypeCheck(InObj, &PyWrapperObjectType))
+				{
+					PyErr_Format(PyExc_TypeError, "descriptor 'get_default_object' for '%s' objects doesn't apply to '%s' object", PyWrapperObjectType.tp_name, Py_TYPE(InObj)->tp_name);
+					return nullptr;
+				}
+				return PyCFunction_NewEx(&InstanceMethodDef, InObj, nullptr);
+			}
+
+			if (!InType || !PyType_Check(InType) || !PyType_IsSubtype((PyTypeObject*)InType, &PyWrapperObjectType))
+			{
+				PyErr_Format(PyExc_TypeError, "descriptor 'get_default_object' needs a subtype of '%s'", PyWrapperObjectType.tp_name);
+				return nullptr;
+			}
+			return PyCFunction_NewEx(&TypeMethodDef, InType, nullptr);
+		}
+	};
+
+	PyTypeObject PyType = {
+		PyVarObject_HEAD_INIT(nullptr, 0)
+		"get_default_object_descriptor", /* tp_name */
+		sizeof(PyObject), /* tp_basicsize */
+	};
+
+	PyType.tp_descr_get = (descrgetfunc)&FFuncs::DescrGet;
+
+	PyType.tp_flags = Py_TPFLAGS_DEFAULT;
+	PyType.tp_doc = PyWrapperObjectGetDefaultObjectDoc;
+
+	return PyType;
+}
+
+PyTypeObject PyWrapperObjectGetDefaultObjectDescrType = InitializePyWrapperObjectGetDefaultObjectDescrType();
 
 void FPyWrapperObjectMetaData::AddTypeReferencedObjects(FReferenceCollector& Collector)
 {

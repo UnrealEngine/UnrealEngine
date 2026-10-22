@@ -57,8 +57,27 @@ namespace Private
 			return true;
 		}
 
-		PyUtil::SetPythonError(PyExc_TypeError, InErrorContext, *FString::Printf(TEXT("Cannot store '%s' in an InstancedStruct; expected an Unreal struct or None"), *PyUtil::GetFriendlyTypename(InPyValue)));
+		PyUtil::SetPythonError(PyExc_TypeError, InErrorContext, *FString::Printf(TEXT("Cannot store '%s' in an InstancedStruct; expected an Unreal struct or None (to hold a default-constructed struct of a given type, use reset(struct_type))"), *PyUtil::GetFriendlyTypename(InPyValue)));
 		return false;
+	}
+
+	/**
+	 * Resolves a struct type given from Python (a ScriptStruct, or the Python type of a wrapped struct).
+	 * @return The struct, or null (without setting an error) if InPyStructType is not a struct type.
+	 */
+	const UScriptStruct* ResolveStructType(PyObject* InPyStructType)
+	{
+		if (PyType_Check(InPyStructType) && PyType_IsSubtype((PyTypeObject*)InPyStructType, &PyWrapperStructType))
+		{
+			return FPyWrapperStructMetaData::GetStruct((PyTypeObject*)InPyStructType);
+		}
+
+		UObject* StructObject = nullptr;
+		if (PyConversion::Nativize(InPyStructType, StructObject, PyConversion::ESetErrorState::No))
+		{
+			return Cast<UScriptStruct>(StructObject);
+		}
+		return nullptr;
 	}
 
 	FInstancedStruct* GetInstancedStruct(FPyWrapperStruct* InSelf)
@@ -142,19 +161,7 @@ namespace Private
 			const UScriptStruct* NewStructType = nullptr;
 			if (PyStructType && PyStructType != Py_None)
 			{
-				if (PyType_Check(PyStructType) && PyType_IsSubtype((PyTypeObject*)PyStructType, &PyWrapperStructType))
-				{
-					NewStructType = FPyWrapperStructMetaData::GetStruct((PyTypeObject*)PyStructType);
-				}
-				else
-				{
-					UObject* StructObject = nullptr;
-					if (PyConversion::Nativize(PyStructType, StructObject, PyConversion::ESetErrorState::No))
-					{
-						NewStructType = Cast<UScriptStruct>(StructObject);
-					}
-				}
-
+				NewStructType = ResolveStructType(PyStructType);
 				if (!NewStructType)
 				{
 					PyUtil::SetPythonError(PyExc_TypeError, InSelf, *FString::Printf(TEXT("Cannot reset an InstancedStruct to '%s'; expected a ScriptStruct or an Unreal struct type"), *PyUtil::GetFriendlyTypename(PyStructType)));
@@ -338,7 +345,22 @@ int Init(FPyWrapperStruct* InSelf, PyObject* InArgs, PyObject* InKwds)
 	{
 		return -1;
 	}
-	if (PyValue && !Private::SetValue(*Instanced, PyValue, (PyObject*)InSelf))
+	if (!PyValue)
+	{
+		return 0;
+	}
+
+	// A struct type (rather than a struct) makes a default-constructed struct of that type, as for reset
+	if (PyValue != Py_None)
+	{
+		if (const UScriptStruct* StructType = Private::ResolveStructType(PyValue))
+		{
+			Instanced->InitializeAs(StructType);
+			return 0;
+		}
+	}
+
+	if (!Private::SetValue(*Instanced, PyValue, (PyObject*)InSelf))
 	{
 		return -1;
 	}

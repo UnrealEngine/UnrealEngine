@@ -27,7 +27,7 @@ namespace UE::Python::InstancedStruct
 	 */
 	FPyWrapperStruct* WrapValue(PyObject* InPyValue, PyTypeObject* InType);
 
-	/** Implements construction, InstancedStruct(value=None) */
+	/** Implements construction, InstancedStruct(value=None), where value is a struct to copy, or a struct type (a ScriptStruct or a wrapped struct type) to default-construct, as for reset */
 	int Init(FPyWrapperStruct* InSelf, PyObject* InArgs, PyObject* InKwds);
 
 	/** Adds the get_value, set_value, get_struct_type, reset and is_valid methods to the Python type wrapping FInstancedStruct */
