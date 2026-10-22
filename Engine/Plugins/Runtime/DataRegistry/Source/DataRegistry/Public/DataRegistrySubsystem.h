@@ -256,6 +256,12 @@ public:
 #if WITH_EDITOR
 	/** Returns true if the system will wait until first access to process pending Data Registry loads */
 	UE_API bool WantsDelayedDataRegistryLoadingUntilPIE() const;
+
+	/**
+	 * Loads any registries that are still waiting until PIE to load.
+	 * Unlike accessing a registry before PIE, this doesn't warn, so it should be called by editor systems that knowingly need the registries early.
+	 */
+	UE_API void LoadDeferredRegistries();
 #endif
 
 protected:

@@ -1100,6 +1100,11 @@ bool UDataRegistrySubsystem::WantsDelayedDataRegistryLoadingUntilPIE() const
 	return GIsEditor && !IsRunningCommandlet() && GetDefault<UDataRegistrySettings>()->bDelayLoadingDataRegistriesUntilPIE;
 }
 
+void UDataRegistrySubsystem::LoadDeferredRegistries()
+{
+	FlushDeferredRegistryLoad(true);
+}
+
 void UDataRegistrySubsystem::PreBeginPIE(bool bStartSimulate)
 {
 	FlushDeferredRegistryLoad(true);
