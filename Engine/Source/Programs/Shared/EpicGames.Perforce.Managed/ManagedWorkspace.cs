@@ -1130,12 +1130,14 @@ namespace EpicGames.Perforce.Managed
 			List<DescribeRecord> records = await perforce.DescribeAsync(DescribeOptions.Shelved, -1, [unshelveChangelist], cancellationToken);
 			if (records.Count != 1)
 			{
-				throw new PerforceException($"Changelist {unshelveChangelist} is not shelved");
+				_logger.LogWarning("Changelist {Change} is not shelved (describe returned {Count} records); skipping unshelve", unshelveChangelist, records.Count);
+				return;
 			}
 			DescribeRecord lastRecord = records[0];
 			if (lastRecord.Files.Count == 0)
 			{
-				throw new PerforceException($"Changelist {unshelveChangelist} does not contain any shelved files");
+				_logger.LogWarning("Changelist {Change} does not contain any shelved files; skipping unshelve", unshelveChangelist);
+				return;
 			}
 
 			// query the location of each file

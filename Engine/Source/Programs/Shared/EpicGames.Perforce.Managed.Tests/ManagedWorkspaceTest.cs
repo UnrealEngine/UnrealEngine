@@ -254,6 +254,20 @@ public class ManagedWorkspaceTest : BasePerforceFixtureTest
 	[TestMethod]
 	[DataRow(true, DisplayName = "With have-table")]
 	[DataRow(false, DisplayName = "Without have-table")]
+	public async Task Unshelve_WithoutShelvedFiles_SkipsAsync(bool useHaveTable)
+	{
+		ManagedWorkspace mw = await CreateManagedWorkspaceAsync(useHaveTable);
+		await SyncAsync(mw, 7);
+
+		ChangeRecord emptyChange = await PerforceConnection.CreateChangeAsync(new ChangeRecord { Description = "No shelved files", Client = PerforceConnection.Settings.ClientName, User = PerforceConnection.Settings.UserName }, CancellationToken.None);
+		await mw.UnshelveAsync(PerforceConnection, emptyChange.Number, CancellationToken.None);
+		Stream.GetChangelist(7).AssertDepotFiles(SyncDir);
+		await Stream.GetChangelist(7).AssertHaveTableAsync(PerforceConnection, useHaveTable);
+	}
+
+	[TestMethod]
+	[DataRow(true, DisplayName = "With have-table")]
+	[DataRow(false, DisplayName = "Without have-table")]
 	public async Task Unshelve_WithDeletedFiles_NextSync_RestoresDeletedFilesAsync(bool useHaveTable)
 	{
 		ManagedWorkspace mw = await CreateManagedWorkspaceAsync(useHaveTable);
