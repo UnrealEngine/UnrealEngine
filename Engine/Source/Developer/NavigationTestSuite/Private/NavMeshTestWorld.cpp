@@ -174,6 +174,11 @@ bool FNavMeshTestEnvironment::Setup(FAutomationTestBase& Test)
 		return false;
 	}
 
+	if (OnPreBuild && !OnPreBuild(*this, Test))
+	{
+		return false;
+	}
+
 	constexpr uint8 AllBuildLocks =
 		ENavigationBuildLock::NoUpdateInEditor
 		| ENavigationBuildLock::NoUpdateInPIE

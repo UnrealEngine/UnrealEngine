@@ -31,6 +31,9 @@ struct FNavMeshTestEnvironment
 	};
 	TArray<FSavedConfigEntry> SavedConfigValues;
 
+	/** Optional callback spawning test specific actors after the default test geometry and before the navmesh is built. */
+	TFunction<bool(FNavMeshTestEnvironment&, FAutomationTestBase&)> OnPreBuild;
+
 	~FNavMeshTestEnvironment();
 
 	void SaveAndSetConfig(const FString& Section, const FString& Key, const FString& NewValue);
