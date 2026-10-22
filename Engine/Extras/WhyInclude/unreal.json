@@ -30,6 +30,11 @@
 		{
 			"name": "Linux",
 			"directories": ["*-linux-gnu*/usr/include/**"]
+		},
+		{
+			"name": "Apple",
+			"directories": ["MacOSX*.sdk/**", "iPhoneOS*.sdk/**", "iPhoneSimulator*.sdk/**", "AppleTVOS*.sdk/**", "XROS*.sdk/**"],
+			"preambles": [{"open": "Apple/PreAppleSystemHeaders.h", "close": "Apple/PostAppleSystemHeaders.h"}]
 		}
 	],
 	"vendoredSdkDirectories": ["ThirdParty/**", "Private/External/**"],
