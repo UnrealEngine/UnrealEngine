@@ -14,6 +14,7 @@
 #include "Modules/MemoryModule.h"
 #include "Modules/ModuleManager.h"
 #include "Modules/NetProfilerModule.h"
+#include "Modules/MetricsModule.h"
 #include "Modules/ObjectModule.h"
 #include "Modules/PlatformEventsModule.h"
 #include "Modules/StatsModule.h"
@@ -51,6 +52,7 @@ private:
 	TraceServices::FTasksModule TasksModule;
 	TraceServices::FCookProfilerModule CookProfilingModule;
 	TraceServices::FObjectModule ObjectModule;
+	TraceServices::FMetricsModule MetricsModule;
 };
 
 TSharedPtr<TraceServices::IAnalysisService> FTraceServicesModule::GetAnalysisService()
@@ -119,12 +121,14 @@ void FTraceServicesModule::StartupModule()
 	IModularFeatures::Get().RegisterModularFeature(TraceServices::ModuleFeatureName, &TasksModule);
 	IModularFeatures::Get().RegisterModularFeature(TraceServices::ModuleFeatureName, &CookProfilingModule);
 	IModularFeatures::Get().RegisterModularFeature(TraceServices::ModuleFeatureName, &ObjectModule);
+	IModularFeatures::Get().RegisterModularFeature(TraceServices::ModuleFeatureName, &MetricsModule);
 }
 
 void FTraceServicesModule::ShutdownModule()
 {
 	LLM_SCOPE_BYTAG(Insights_TraceServices);
 
+	IModularFeatures::Get().UnregisterModularFeature(TraceServices::ModuleFeatureName, &MetricsModule);
 	IModularFeatures::Get().UnregisterModularFeature(TraceServices::ModuleFeatureName, &ObjectModule);
 	IModularFeatures::Get().UnregisterModularFeature(TraceServices::ModuleFeatureName, &CookProfilingModule);
 	IModularFeatures::Get().UnregisterModularFeature(TraceServices::ModuleFeatureName, &TasksModule);

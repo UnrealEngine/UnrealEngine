@@ -78,6 +78,8 @@ public:
 	virtual bool HasTotalMemorySizes() const = 0;
 	virtual TConstArrayView<FObjectInfo> GetObjectsArray() const = 0;
 	virtual TConstArrayView<FObjectReferenceInfo> GetReferencesArray() const = 0;
+	/** Id of the metrics collection taken with the snapshot (see IMetricsProvider::FindCollection), or 0 if it has none. */
+	virtual uint32 GetMetricsCollectionId() const = 0;
 	virtual void SaveAs(const TCHAR* CsvFileName) const = 0;
 };
 
@@ -91,6 +93,7 @@ public:
 	virtual void SetTracedObjectArrayNum(uint32 Count) = 0;
 	virtual void SetTracedObjectArrayNumMinusAvailable(uint32 Count) = 0;
 	virtual void SetTracedObjectArrayNumPermanent(uint32 Count) = 0;
+	virtual void SetMetricsCollectionId(uint32 CollectionId) = 0;
 };
 
 class IObjectProvider : public IProvider

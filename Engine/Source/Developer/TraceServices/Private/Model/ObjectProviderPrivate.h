@@ -68,6 +68,9 @@ public:
 	virtual TConstArrayView<FObjectInfo> GetObjectsArray() const override { return Objects; }
 	virtual TConstArrayView<FObjectReferenceInfo> GetReferencesArray() const override { return References; }
 
+	virtual uint32 GetMetricsCollectionId() const override { return MetricsCollectionId; }
+	virtual void SetMetricsCollectionId(uint32 CollectionId) override { MetricsCollectionId = CollectionId; }
+
 	inline bool IsEmpty() const
 	{
 		return Objects.IsEmpty() && References.IsEmpty();
@@ -96,6 +99,7 @@ private:
 	uint32 ObjectCount = 0;
 	TArray<FObjectInfo> Objects;
 	TArray<FObjectReferenceInfo> References;
+	uint32 MetricsCollectionId = 0;
 };
 
 class FObjectProvider : public IObjectProvider, public IEditableObjectProvider

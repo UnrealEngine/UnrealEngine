@@ -176,6 +176,7 @@ bool FObjectAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContex
 
 		const uint64 Cycle = EventData.GetValue<uint64>("Cycle");
 		const double Time = Context.EventTime.AsSeconds(Cycle);
+		const uint32 MetricsCollectionId = EventData.GetValue<uint32>("MetricsCollectionId");
 
 		UE_OBJECT_ANALYZER_LOG_API_L0("Time=%f (Duration=%f)", Time, Time - SnapshotLastTime);
 
@@ -191,7 +192,8 @@ bool FObjectAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContex
 			IObjectEditableSnapshot* Snapshot = EditableProvider.EndSnapshot(Time);
 			if (Snapshot)
 			{
-				UE_LOGF(LogTraceServices, Log, "[Obj] Completed snapshot %u (%u / %u objects, %u refs).", Snapshot->GetId(), Snapshot->GetObjectCount(), Snapshot->GetObjectArrayNum(), Snapshot->GetNumReferences());
+				Snapshot->SetMetricsCollectionId(MetricsCollectionId);
+				UE_LOGF(LogTraceServices, Log, "[Obj] Completed snapshot %u (%u / %u objects, %u refs) with metrics id %u.", Snapshot->GetId(), Snapshot->GetObjectCount(), Snapshot->GetObjectArrayNum(), Snapshot->GetNumReferences(), MetricsCollectionId);
 				check(Snapshot->GetId() == CurrentSnapshotId);
 
 				// debug
