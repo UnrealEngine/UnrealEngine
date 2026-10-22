@@ -776,7 +776,13 @@ void FSolClassGenerator::Prepare(const Verse::FInitOrValidateUVerseStruct& InitO
 	UVerseStruct* VerseStruct = InitOrValidate.GetUVerseStruct();
 
 	// NOTE: We don't setup the super, nor its data-members (yet).  This is because their type could be a something that wasn't generated yet.
-	InitOrValidate.SetValue(VerseStruct->Guid, FGuid(FCrc::Strihash_DEPRECATED(*VerseStruct->GetName()), GetTypeHash(VerseStruct->GetPackage()->GetName()), 0, 0), TEXT("Guid"));
+	FString GuidName = VerseStruct->GetName();
+	if constexpr (FQuery::bIsTuple)
+	{
+		// Tuples were once named without module paths. Keeping that name in the Guid lets tagged data saved under it still load.
+		GuidName = FULangConversionUtils::ULangStrToFString(Verse::Private::GenerateValidFNameStringFromType(SemanticType));
+	}
+	InitOrValidate.SetValue(VerseStruct->Guid, FGuid(FCrc::Strihash_DEPRECATED(*GuidName), GetTypeHash(VerseStruct->GetPackage()->GetName()), 0, 0), TEXT("Guid"));
 
 #if WITH_EDITOR
 	InitOrValidate.SetMetaData(true, TEXT("IsBlueprintBase"), TEXT("false"));
@@ -1165,7 +1171,7 @@ FSolarisScopeBindingDataSimple* FSolClassGenerator::FindBindingDataForTuple(UPac
 	}
 
 	// If not found, we try to lookup by name.  We want to avoid doing the UObject find/create code only once for simplicity
-	const uLang::CUTF8String TupleName = Verse::Private::GenerateValidFNameStringFromType(&CanonicalTupleType);
+	const uLang::CUTF8String TupleName = Verse::Private::GenerateQualifiedFNameStringFromType(&CanonicalTupleType);
 	const FString Name = FULangConversionUtils::ULangStrToFString(TupleName);
 
 	// If we are enforcing UE case insensitive names

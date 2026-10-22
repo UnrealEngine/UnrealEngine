@@ -100,6 +100,10 @@ namespace Private
 {
 // Temp hack - exposed here to we can call it from FSolClassGenerator, remove when we remove FSolClassGenerator
 VERSEVMCODEGEN_API uLang::CUTF8String GenerateValidFNameStringFromType(const uLang::CTypeBase* Type);
+
+// Like GenerateValidFNameStringFromType, but classes, structs, enums and interfaces are spelled with their Verse path,
+// so same-named types from different modules get different names. Types without them get the same name from both.
+VERSEVMCODEGEN_API uLang::CUTF8String GenerateQualifiedFNameStringFromType(const uLang::CTypeBase* Type);
 } // namespace Private
 
 } // namespace Verse

@@ -384,15 +384,9 @@ bool IsHybridNativeDefinition(const uLang::CSemanticProgram* Program, const uLan
 
 namespace Private
 {
-uLang::CUTF8String GenerateValidFNameStringFromType(const uLang::CTypeBase* Type)
+// Truncates names that would not fit in an FName and replaces the tail with a hash of it.
+static uLang::CUTF8String MakeValidFNameString(const uLang::CUTF8String& TypeNameStr)
 {
-	Type = &uLang::SemanticTypeUtils::Canonicalize(*Type);
-
-	// Note that the module is intentionally not being used to qualify the name since structurally
-	// similar tuple types across modules will be the same.
-	// Name is mangled for potential use as a valid C++ identifier
-	const uLang::CUTF8String TypeNameStr(uLang::CppMangling::Mangle(Type->AsLinkableCode()));
-
 	// Because this name will be used to actually create an `FName` in the current BPVM generator,
 	// we must truncate here if that is the case - we generate a UUID for the rest of the name.
 	// This should hopefully still remain human-readable for debugging purposes while still allowing for
@@ -431,6 +425,23 @@ uLang::CUTF8String GenerateValidFNameStringFromType(const uLang::CTypeBase* Type
 		TruncatedTypeName.AppendFormat("%02x", HashResult[Index]);
 	}
 	return TruncatedTypeName.MoveToString();
+}
+
+uLang::CUTF8String GenerateValidFNameStringFromType(const uLang::CTypeBase* Type)
+{
+	Type = &uLang::SemanticTypeUtils::Canonicalize(*Type);
+
+	// Note that the module is intentionally not being used to qualify the name since structurally
+	// similar tuple types across modules will be the same.
+	// Name is mangled for potential use as a valid C++ identifier
+	return MakeValidFNameString(uLang::CppMangling::Mangle(Type->AsLinkableCode()));
+}
+
+uLang::CUTF8String GenerateQualifiedFNameStringFromType(const uLang::CTypeBase* Type)
+{
+	uLang::TArray<const uLang::CFlowType*> VisitedFlowTypes;
+	const uLang::CUTF8String QualifiedCode = uLang::SemanticTypeUtils::Canonicalize(*Type).AsCodeRecursive(uLang::ETypeSyntaxPrecedence::Min, VisitedFlowTypes, /*bLinkable*/ true, uLang::ETypeStringFlag::Qualified);
+	return MakeValidFNameString(uLang::CppMangling::Mangle(QualifiedCode));
 }
 } // namespace Private
 

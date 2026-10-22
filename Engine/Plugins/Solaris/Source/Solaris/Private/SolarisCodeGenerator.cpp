@@ -2605,7 +2605,7 @@ void FCodeGenerator::EmitClassVarProxyDestroy(EClassVarProxyDestroy Flags, TFunc
 FProperty* FCodeGenerator::FindOrAddFPropertyForRuntimeType(const uLang::CTypeBase* Type, const uLang::CAstNode* Locus)
 {
 	Type = &uLang::SemanticTypeUtils::Canonicalize(*Type);
-	const uLang::CUTF8String& PropName = Verse::Private::GenerateValidFNameStringFromType(Type);
+	const uLang::CUTF8String& PropName = Verse::Private::GenerateQualifiedFNameStringFromType(Type);
 	if (FProperty** FoundType = SharedRuntimeTypeProperties.Find(PropName))
 	{
 		return *FoundType;
