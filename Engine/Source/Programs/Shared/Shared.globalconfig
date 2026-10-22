@@ -1588,7 +1588,7 @@ dotnet_diagnostic.SA1209.severity = warning
 dotnet_diagnostic.SA1210.severity = none
 
 # SA1211: Using alias directives should be ordered alphabetically by alias name
-dotnet_diagnostic.SA1211.severity = none
+dotnet_diagnostic.SA1211.severity = warning
 
 # SA1212: Property accessors should follow order
 dotnet_diagnostic.SA1212.severity = none
