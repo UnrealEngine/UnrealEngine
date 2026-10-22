@@ -1899,6 +1899,7 @@ namespace uba
 
 			bool success = true;
 			Atomic<u32> counter = 0;
+			Atomic<u32> queuedFinishedCount = 0;
 			Event finished(EventResetType_Manual);
 
 			CacheClient* cacheClients[] = { cacheClient };
@@ -1983,7 +1984,8 @@ namespace uba
 							logger.Log(line.type, line.text.c_str(), u32(line.text.size()));
 					logger.EndScope();
 
-					if (c == queued)
+					// Processes enqueued during the run (distributed ThinLTO backends) get indices after the queued ones
+					if (processIndex < queued && ++queuedFinishedCount == queued)
 						finished.Set();
 				});
 
