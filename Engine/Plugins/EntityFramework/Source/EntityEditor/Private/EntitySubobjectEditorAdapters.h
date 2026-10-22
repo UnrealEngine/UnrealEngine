@@ -110,6 +110,7 @@ public:
 	virtual bool IsAttachedTo(const FSubobjectData& Data, const FSubobjectDataHandle& InHandle) const override;
 	virtual FText GetDragDropDisplayText(const FSubobjectData& Data) const override;
 	virtual FText GetDisplayNameContextModifiers(const FSubobjectData& Data, bool bShowNativeComponentNames = true) const override;
+	virtual FText GetSecondaryDisplayText(const FSubobjectData& Data) const override;
 	virtual FText GetDisplayName(const FSubobjectData& Data) const override;
 	virtual FName GetVariableName(const FSubobjectData& Data) const override;
 	virtual FText GetSocketName(const FSubobjectData& Data) const override;

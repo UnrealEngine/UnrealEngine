@@ -317,6 +317,11 @@ FText FSubobjectDataAdapterBase::GetDisplayNameContextModifiers(const FSubobject
 	return FText();
 }
 
+FText FSubobjectDataAdapterBase::GetSecondaryDisplayText(const FSubobjectData& Data) const
+{
+	return FText::GetEmpty();
+}
+
 FText FSubobjectDataAdapterBase::GetDisplayName(const FSubobjectData& Data) const
 {
 	return FText();

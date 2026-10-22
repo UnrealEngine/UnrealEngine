@@ -166,11 +166,13 @@ public:
 	UE_API FText GetDragDropDisplayText() const;
 
 	/**
-	 * Returns a string that gives details about this subobject. For Inherited
-	 * components it will return "(Inherited)". For native components
-	 * this function will return "(NativeComponentName) (Inherited)"
+	 * Returns text giving context about this subobject, shown on the right of its row in the subobject editor.
+	 * For actors it is "(Self)", "(Instance)" or "(Child Actor)", adapters may supply their own, and it is empty otherwise.
 	 */
 	UE_API FText GetDisplayNameContextModifiers(bool bShowNativeComponentNames = true) const;
+
+	/** Text shown dimmed right after the name in the subobject editor. Empty unless an adapter supplies it. */
+	UE_API FText GetSecondaryDisplayText() const;
 	
 	UE_API FText GetDisplayName() const;
 

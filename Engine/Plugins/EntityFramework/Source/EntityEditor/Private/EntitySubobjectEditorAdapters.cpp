@@ -16,6 +16,7 @@
 #include "DataStorage/Scope/EditorDataScope.h"
 #include "DataStorage/ScopedRowHandle.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
+#include "Elements/Columns/TypedElementLabelColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
@@ -106,6 +107,40 @@ namespace EntitySubobjectEditorAdapterLocals
 		}
 
 		return nullptr;
+	}
+
+	FString GetClassDisplayName(const UClass* Class)
+	{
+		if (!Class)
+		{
+			return TEXT("<Error>");
+		}
+
+		if (const UVerseClass* VerseClass = Cast<const UVerseClass>(Class))
+		{
+			FString DisplayName = UE::FPropertyBagRepository::IsPropertyBagPlaceholderType(VerseClass)
+				? FText::Format(
+					LOCTEXT("PlaceholderDisplayName", "(Unresolved) {0}"),
+					FText::FromString(VerseClass->GetName()))
+					.ToString()
+				: VerseClass->GetDisplayNameText().ToString();
+
+			// The display name should be the unmangled class name.
+			return DisplayName;
+		}
+
+		FString Name = UE::FPropertyBagRepository::IsPropertyBagPlaceholderType(Class)
+			? FText::Format(
+				LOCTEXT("PlaceholderName", "(Unresolved) {0}"),
+				FText::FromString(Class->GetName()))
+				.ToString()
+			: Class->GetName();
+		if (!Class->HasAnyClassFlags(CLASS_Native))
+		{
+			Name.RemoveFromEnd(TEXT("_C"));
+			Name.RemoveFromStart(TEXT("SKEL_"));
+		}
+		return Name;
 	}
 
 }
@@ -354,7 +389,7 @@ void FEntitySubobjectDataSubsystemAdapter::GatherSubobjectData(const UE::Editor:
 		CoreProvider->AddColumn<FSubobjectDataSubsystemRowReferenceCollection>(EntityEntryRow);
 		FSubobjectDataSubsystemRowReferenceCollection* EntityCollection = CoreProvider->GetColumn<FSubobjectDataSubsystemRowReferenceCollection>(EntityEntryRow);
 		
-		EntityCollection->Rows.Reserve(EntityCollection->Rows.Num());
+		EntityCollection->Rows.Reserve(EntityData.RowHandles.Num());
 		for (auto RowHandle : EntityData.RowHandles)
 		{
 			EntityCollection->Rows.Add(FTedsRowHandle(RowHandle));
@@ -781,42 +816,28 @@ FString FEntitySubobjectDataAdapter::GetDisplayString(const FSubobjectData& Data
 		{
 			return TEXT("<Destroyed>");
 		}
-		
-		const UClass* Class = UE::SceneGraphEditorUtil::GetRepresentedClass(*CoreProvider, *RowData);
-		if (Class)
+
+		if (UE::SceneGraphEditorUtil::RepresentsSceneGraphEntity(*CoreProvider, *RowData))
 		{
-			if (const UVerseClass* VerseClass = Cast<const UVerseClass>(Class))
+			// The class is shown by GetSecondaryDisplayText
+			const TArray<RowHandle, TInlineAllocator<1>> EntityRows = UE::SceneGraphEditorUtil::GetRepresentedItems(*CoreProvider, *RowData);
+			if (EntityRows.Num() > 1)
 			{
-				FString DisplayName = UE::FPropertyBagRepository::IsPropertyBagPlaceholderType(VerseClass)
-					? FText::Format(
-						LOCTEXT("PlaceholderDisplayName", "(Unresolved) {0}"),
-						FText::FromString(VerseClass->GetName()))
-						.ToString()
-					: VerseClass->GetDisplayNameText().ToString();
+				return FText::Format(LOCTEXT("MultipleEntitiesDisplayName", "{0} entities"), EntityRows.Num()).ToString();
+			}
 
-				const int32 NumInstances = UE::SceneGraphEditorUtil::GetRepresentedClassInstances(*CoreProvider, *RowData);
-				if (NumInstances > 1)
+			if (EntityRows.Num() == 1 && CoreProvider->IsRowAvailable(EntityRows[0]))
+			{
+				if (const FTypedElementLabelColumn* LabelColumn = CoreProvider->GetColumn<FTypedElementLabelColumn>(EntityRows[0]))
 				{
-					return FString::Printf(TEXT("%s (%d)"), *DisplayName, NumInstances);
+					return UE::EntityNameHelpers::GetEntityNameWithoutGuid(FName(*LabelColumn->Label)).ToString();
 				}
-
-				// The display name should be the unmangled class name.
-				return DisplayName;
 			}
-
-			FString Name = UE::FPropertyBagRepository::IsPropertyBagPlaceholderType(Class)
-				? FText::Format(
-					LOCTEXT("PlaceholderName", "(Unresolved) {0}"),
-					FText::FromString(Class->GetName()))
-					.ToString()
-				: Class->GetName();
-			if (!Class->HasAnyClassFlags(CLASS_Native))
-			{
-				Name.RemoveFromEnd(TEXT("_C"));
-				Name.RemoveFromStart(TEXT("SKEL_"));
-			}
-			return Name;
+			// Entity rows always have a label column, so this only falls through if the entity was destroyed,
+			// or isn't labeled yet, before the tree refreshed. The class then briefly shows twice, which isn't worth handling.
 		}
+
+		return EntitySubobjectEditorAdapterLocals::GetClassDisplayName(UE::SceneGraphEditorUtil::GetRepresentedClass(*CoreProvider, *RowData));
 	}
 	return TEXT("<Error>");
 }
@@ -998,6 +1019,20 @@ FText FEntitySubobjectDataAdapter::GetDragDropDisplayText(const FSubobjectData& 
 FText FEntitySubobjectDataAdapter::GetDisplayNameContextModifiers(const FSubobjectData& Data, bool bShowNativeComponentNames) const
 {
 	return Super::GetDisplayNameContextModifiers(Data, bShowNativeComponentNames);
+}
+
+FText FEntitySubobjectDataAdapter::GetSecondaryDisplayText(const FSubobjectData& Data) const
+{
+	using namespace UE::Editor::DataStorage;
+	const FSubobjectDataSubsystemContextData_TedsRow* RowData = Data.GetContextData().GetPtr<FSubobjectDataSubsystemContextData_TedsRow>();
+	const ICoreProvider* CoreProvider = GetDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	if (RowData && CoreProvider && CoreProvider->IsRowAvailable(RowData->GetRow())
+		&& UE::SceneGraphEditorUtil::RepresentsSceneGraphEntity(*CoreProvider, *RowData))
+	{
+		const UClass* Class = UE::SceneGraphEditorUtil::GetRepresentedClass(*CoreProvider, *RowData);
+		return Class ? FText::FromString(EntitySubobjectEditorAdapterLocals::GetClassDisplayName(Class)) : FText::GetEmpty();
+	}
+	return Super::GetSecondaryDisplayText(Data);
 }
 
 FText FEntitySubobjectDataAdapter::GetDisplayName(const FSubobjectData& Data) const

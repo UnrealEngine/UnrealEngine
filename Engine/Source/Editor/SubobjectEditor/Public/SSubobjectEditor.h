@@ -197,6 +197,9 @@ private:
 	/** Gets the context of this subobject, such as "(Self)" or "(Instance)" for actors. */
 	FText GetObjectContextText() const;
 
+	/** Gets the text shown dimmed right after the name, such as the class of an entity. */
+	FText GetSecondaryText() const;
+
 	FString GetDocumentationLink() const;
 	FString GetDocumentationExcerptName() const;
 

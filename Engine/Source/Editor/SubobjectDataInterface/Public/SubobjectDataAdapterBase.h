@@ -186,6 +186,9 @@ public:
 	UE_API virtual FText GetDragDropDisplayText(const FSubobjectData& Data) const;
 
 	UE_API virtual FText GetDisplayNameContextModifiers(const FSubobjectData& Data, bool bShowNativeComponentNames = true) const;
+
+	/** Text shown dimmed right after the row name, such as the class. Empty shows nothing. */
+	UE_API virtual FText GetSecondaryDisplayText(const FSubobjectData& Data) const;
 	
 	UE_API virtual FText GetDisplayName(const FSubobjectData& Data) const;
 

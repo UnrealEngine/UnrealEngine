@@ -483,11 +483,25 @@ TSharedRef<SWidget> SSubobject_RowWidget::GenerateWidgetForColumn(const FName& C
 			]
 		+ SHorizontalBox::Slot()
 			.VAlign(VAlign_Center)
-			.HAlign(HAlign_Left)
-			.FillWidth(1.0f)
+			.FillContentWidth(0.f, 1.f) // Shrinkable so the name still ellipsizes
 			.Padding(6.f, 0.f, 0.f, 0.f)
 			[
 				InlineWidget.ToSharedRef()
+			]
+		+ SHorizontalBox::Slot()
+			.VAlign(VAlign_Center)
+			.AutoWidth()
+			.Padding(4.f, 0.f, 0.f, 0.f)
+			[
+				SNew(STextBlock)
+				.Text(this, &SSubobject_RowWidget::GetSecondaryText)
+				.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+			]
+		// Not FillWidth: fill slots take all the space before content-sized ones, which would collapse the name
+		+ SHorizontalBox::Slot()
+			.FillContentWidth(1.f, 0.f)
+			[
+				SNullWidget::NullWidget
 			]
 		+ SHorizontalBox::Slot()
 	        .HAlign(HAlign_Left)
@@ -1549,14 +1563,15 @@ TSharedRef<SWidget> SSubobject_RowWidget::GetInheritedLinkWidget()
 FText SSubobject_RowWidget::GetObjectContextText() const
 {
 	FSubobjectEditorTreeNodePtrType NodePtr = GetSubobjectPtr();
-    const FSubobjectData* Data = NodePtr ? NodePtr->GetDataSource() : nullptr;
-	
-	// We want to display (Self) or (Instance) only if the data is an actor
-    if (Data && Data->IsActor())
-    {
-	   return Data->GetDisplayNameContextModifiers(GetDefault<UEditorStyleSettings>()->bShowNativeComponentNames);
-    }
-	return FText::GetEmpty();
+	const FSubobjectData* Data = NodePtr ? NodePtr->GetDataSource() : nullptr;
+	return Data ? Data->GetDisplayNameContextModifiers(GetDefault<UEditorStyleSettings>()->bShowNativeComponentNames) : FText::GetEmpty();
+}
+
+FText SSubobject_RowWidget::GetSecondaryText() const
+{
+	FSubobjectEditorTreeNodePtrType NodePtr = GetSubobjectPtr();
+	const FSubobjectData* Data = NodePtr ? NodePtr->GetDataSource() : nullptr;
+	return Data ? Data->GetSecondaryDisplayText() : FText::GetEmpty();
 }
 
 void SSubobject_RowWidget::OnEditBlueprintClicked()
