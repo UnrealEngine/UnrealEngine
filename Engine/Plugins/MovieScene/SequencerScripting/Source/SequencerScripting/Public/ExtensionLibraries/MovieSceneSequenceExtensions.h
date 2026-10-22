@@ -465,6 +465,15 @@ public:
 	static UE_API FMovieSceneBindingProxy AddPossessable(UMovieSceneSequence* Sequence, UObject* ObjectToPossess);
 
 	/**
+	 * Add a binding that resolves to nothing, to be assigned an object later, as Sequencer's New Empty Binding does.
+	 * An empty Name gives "EmptyBinding"; either way a number is appended if a binding already has the name.
+	 * The binding holds one empty locator, except in sequences without a binding reference table (such as Day Sequences),
+	 * where it is a plain possessable with no locator.
+	 */
+	UFUNCTION(meta=(PythonCallable, ScriptMethod, AICallable, AIAccessMode="Write"))
+	static UE_API FMovieSceneBindingProxy AddEmptyBinding(UMovieSceneSequence* Sequence, const FString& Name = TEXT(""));
+
+	/**
 	 * Add a new binding to this sequence that will spawn the specified object.
 	 * For level sequences this will make a custom binding of type UMovieSceneSpawnableActorBinding.
 	 *

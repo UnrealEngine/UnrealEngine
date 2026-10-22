@@ -30,6 +30,7 @@
 #include "Misc/ScopeExit.h"
 #include "MovieScene.h"
 #include "MovieSceneBindingProxy.h"
+#include "MovieSceneBindingReferences.h"
 #include "MovieSceneFolder.h"
 #include "MovieSceneObjectBindingID.h"
 #include "MovieScenePossessable.h"
@@ -129,7 +130,7 @@ void FMovieSceneSequenceStructureExtensionsSpec::Define()
 			"FindBindingByTag", "FindBindingsByTag", "GetViewRangeStart", "GetViewRangeEnd",
 			"GetWorkRangeStart", "GetWorkRangeEnd",
 			"GetDisplayRate", "GetTickResolution", "GetPlaybackStart", "GetPlaybackEnd", "GetEvaluationType", "GetClockSource", "GetCustomClockSource", "GetSequenceFlags" };
-		const TSet<FName> WriteNames = { "AddTrack", "RemoveTrack", "AddRootFolderToSequence", "RemoveRootFolderFromSequence",
+		const TSet<FName> WriteNames = { "AddTrack", "RemoveTrack", "AddEmptyBinding", "AddRootFolderToSequence", "RemoveRootFolderFromSequence",
 			"AddMarkedFrameRangeToSequence", "DeleteMarkedFrame", "DeleteMarkedFrames", "SetPlaybackRangeLocked",
 			"SetViewRange", "SetWorkRange",
 			"SetDisplayRate", "SetTickResolution", "SetPlaybackStart", "SetPlaybackEnd", "SetPlaybackRange", "SetEvaluationType", "SetClockSource", "SetCustomClockSource", "SetSequenceFlag" };
@@ -144,7 +145,7 @@ void FMovieSceneSequenceStructureExtensionsSpec::Define()
 			const FName Name = Function->GetFName();
 			TestTrue(TEXT("Only reviewed methods are exposed"), ReadNames.Contains(Name) || WriteNames.Contains(Name));
 			TestTrue(TEXT("Static dispatch"), Function->HasAnyFunctionFlags(FUNC_Static));
-			const bool bPythonOnly = Name == "FindBindingByTag" || Name == "FindBindingsByTag"
+			const bool bPythonOnly = Name == "FindBindingByTag" || Name == "FindBindingsByTag" || Name == "AddEmptyBinding"
 				|| Name == "SetViewRange" || Name == "SetWorkRange" || Name == "SetPlaybackRange"
 				|| Name == "SetCustomClockSource" || Name == "GetCustomClockSource"
 				|| Name == "GetSequenceFlags" || Name == "SetSequenceFlag";
@@ -157,7 +158,7 @@ void FMovieSceneSequenceStructureExtensionsSpec::Define()
 			TestEqual(TEXT("Access mode"), Function->GetMetaData("AIAccessMode"),
 				ReadNames.Contains(Name) ? FString(TEXT("Read")) : FString(TEXT("Write")));
 		}
-		TestEqual(TEXT("Selected tool count"), ToolCount, 42);
+		TestEqual(TEXT("Selected tool count"), ToolCount, 43);
 		TestTrue(TEXT("Root folder getter remains pure"), LibraryClass->FindFunctionByName("GetRootFoldersInSequence")->HasAnyFunctionFlags(FUNC_BlueprintPure));
 	});
 
@@ -200,6 +201,59 @@ void FMovieSceneSequenceStructureExtensionsSpec::Define()
 		TestEqual(TEXT("Owning sequence"), Found.Sequence.Get(), static_cast<UMovieSceneSequence*>(Sequence.Get()));
 		TestFalse(TEXT("Display label does not match"), UMovieSceneSequenceExtensions::FindBindingByName(Sequence.Get(), TEXT("Visible Label")).BindingID.IsValid());
 		TestFalse(TEXT("Unknown name returns invalid proxy"), UMovieSceneSequenceExtensions::FindBindingByName(Sequence.Get(), TEXT("Missing")).BindingID.IsValid());
+	});
+
+	It("adds an empty binding as Sequencer's New Empty Binding does: no class and one empty locator", [this]()
+	{
+		const FMovieSceneBindingProxy Binding = UMovieSceneSequenceExtensions::AddEmptyBinding(Sequence.Get());
+		if (!TestTrue(TEXT("AddEmptyBinding returns a binding"), Binding.BindingID.IsValid() && Binding.Sequence == Sequence.Get()))
+		{
+			return;
+		}
+		const FMovieScenePossessable* Possessable = Sequence->GetMovieScene()->FindPossessable(Binding.BindingID);
+		if (!TestNotNull(TEXT("The binding is a possessable"), Possessable))
+		{
+			return;
+		}
+		TestEqual(TEXT("The default name matches Sequencer's"), Possessable->GetName(), FString(TEXT("EmptyBinding")));
+		TestNull(TEXT("The binding has no object class"), Possessable->GetPossessedObjectClass());
+		TestFalse(TEXT("The binding has no parent"), Possessable->GetParent().IsValid());
+		const TArrayView<const FMovieSceneBindingReference> References = Sequence->GetBindingReferences()->GetReferences(Binding.BindingID);
+		TestEqual(TEXT("The binding holds one reference"), References.Num(), 1);
+		TestTrue(TEXT("The reference locates nothing"), References.Num() == 1 && References[0].Locator.IsEmpty() && References[0].CustomBinding == nullptr);
+	});
+
+	It("appends a number to default and requested empty binding names that are taken", [this]()
+	{
+		UMovieScene* Scene = Sequence->GetMovieScene();
+		auto AddAndGetName = [this, Scene](const FString& Name)
+		{
+			const FMovieScenePossessable* Possessable = Scene->FindPossessable(UMovieSceneSequenceExtensions::AddEmptyBinding(Sequence.Get(), Name).BindingID);
+			return Possessable ? Possessable->GetName() : FString();
+		};
+		TestEqual(TEXT("First default name"), AddAndGetName(FString()), FString(TEXT("EmptyBinding")));
+		TestEqual(TEXT("Taken default name"), AddAndGetName(FString()), FString(TEXT("EmptyBinding2")));
+		TestEqual(TEXT("Requested name"), AddAndGetName(TEXT("Hero")), FString(TEXT("Hero")));
+		TestEqual(TEXT("Taken requested name"), AddAndGetName(TEXT("Hero")), FString(TEXT("Hero2")));
+		TestEqual(TEXT("Four bindings"), Scene->GetPossessableCount(), 4);
+	});
+
+	It("rejects a null or read-only sequence without adding an empty binding", [this]()
+	{
+		using namespace UE::SequencerScripting::Tests;
+		UMovieScene* Scene = Sequence->GetMovieScene();
+		TestTrue(TEXT("Null sequence"), IsSingleError(CaptureScriptErrors([this]()
+		{
+			TestFalse(TEXT("Null sequence result"), UMovieSceneSequenceExtensions::AddEmptyBinding(nullptr).BindingID.IsValid());
+		}), TEXT("on a null sequence")));
+		Scene->SetReadOnly(true);
+		TestTrue(TEXT("Read-only scene"), IsSingleError(CaptureScriptErrors([this]()
+		{
+			TestFalse(TEXT("Read-only scene result"), UMovieSceneSequenceExtensions::AddEmptyBinding(Sequence.Get()).BindingID.IsValid());
+		}), TEXT("The owning movie scene is read-only")));
+		Scene->SetReadOnly(false);
+		TestEqual(TEXT("No binding added"), Scene->GetPossessableCount(), 0);
+		TestEqual(TEXT("No binding reference added"), Sequence->GetBindingReferences()->GetAllReferences().Num(), 0);
 	});
 
 	It("returns an invalid binding ID without an error when no binding carries the tag", [this]()
@@ -548,6 +602,7 @@ void FMovieSceneSequenceStructureExtensionsSpec::Define()
 			};
 			const TArray<TFunction<void()>> Writes = {
 				[Target]() { UMovieSceneSequenceExtensions::AddPossessable(Target, Target); },
+				[Target]() { UMovieSceneSequenceExtensions::AddEmptyBinding(Target); },
 				[Target, Ticks]() { UMovieSceneSequenceExtensions::AddMarkedFrameToSequence(Target, FMovieSceneMarkedFrame(FFrameNumber(70), FFrameNumber(70)), Ticks); },
 				[Target, Ticks]() { UMovieSceneSequenceExtensions::SetMarkedFrameRange(Target, 0, FFrameNumber(60), FFrameNumber(60), Ticks); },
 				[Target]() { UMovieSceneSequenceExtensions::SetMarkedFrameComment(Target, 0, TEXT("Blocked")); },

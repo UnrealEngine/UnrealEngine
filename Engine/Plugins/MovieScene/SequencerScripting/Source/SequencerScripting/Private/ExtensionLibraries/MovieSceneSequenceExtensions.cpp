@@ -17,6 +17,8 @@
 #include "MovieSceneSpawnable.h"
 #include "SequencerScriptingRange.h"
 #include "MovieSceneBindingReferences.h"
+#include "MovieSceneCommonHelpers.h"
+#include "UniversalObjectLocator.h"
 #include "Bindings/MovieSceneSpawnableActorBinding.h"
 #include "SequencerScriptingAccess.h"
 #include "SequencerScriptingFrameConversion.h"
@@ -1025,6 +1027,30 @@ FMovieSceneBindingProxy UMovieSceneSequenceExtensions::AddPossessable(UMovieScen
 	}
 
 	FGuid NewGuid = Sequence->CreatePossessable(ObjectToPossess);
+	return FMovieSceneBindingProxy(NewGuid, Sequence);
+}
+
+FMovieSceneBindingProxy UMovieSceneSequenceExtensions::AddEmptyBinding(UMovieSceneSequence* Sequence, const FString& Name)
+{
+	UMovieScene* MovieScene = GetAccessibleSequenceStructureMovieScene(Sequence, true, TEXT("bindings"));
+	if (!MovieScene)
+	{
+		return FMovieSceneBindingProxy();
+	}
+
+	Sequence->Modify();
+
+	const FString BindingName = MovieSceneHelpers::MakeUniqueBindingName(MovieScene, Name.IsEmpty() ? FString(TEXT("EmptyBinding")) : Name);
+	const FGuid NewGuid = MovieScene->AddPossessable(BindingName, nullptr);
+
+	// Sequencer's empty binding also holds an empty locator, so assigning an object later replaces it like any other binding.
+	// Sequences without an FMovieSceneBindingReferences table return null here and get a plain possessable; Day Sequences
+	// are one, since they store bindings in their own FDaySequenceBindingReferences.
+	if (FMovieSceneBindingReferences* BindingReferences = Sequence->GetBindingReferences())
+	{
+		BindingReferences->AddBinding(NewGuid, FUniversalObjectLocator());
+	}
+
 	return FMovieSceneBindingProxy(NewGuid, Sequence);
 }
 
