@@ -2,6 +2,7 @@
 
 #include "ChooserParameters.h"
 #include "ChooserParameterUtils.h"
+#include "GameplayTagContainer.h"
 #include "ProxyTable.h"
 #include "PropertyBindingDataView.h"
 #include "PropertyBindingPath.h"
@@ -729,5 +730,79 @@ void FProxyTableAnimProperty::PostSerialize(const FArchive& Ar)
 	}
 }
 #endif
+
+FGameplayTagAnimProperty::FGameplayTagAnimProperty()
+	: Value(FGameplayTagContainer::StaticStruct())
+{
+}
+
+bool FGameplayTagAnimProperty::GetValue(FChooserEvaluationContext& Context, FGameplayTagContainer& OutResult) const
+{
+	Value.GetValue(UE::UAF::Private::GetFirstUAFAssetInstance(Context), OutResult);
+	return true;
+}
+
+bool FGameplayTagAnimProperty::SetValue(FChooserEvaluationContext& Context, const FGameplayTagContainer& InValue) const
+{
+	return UE::UAF::Private::SetBoundValue(Value, UE::UAF::Private::GetFirstUAFAssetInstance(Context), InValue);
+}
+
+void FGameplayTagAnimProperty::GetDisplayName(FText& OutName) const
+{
+	if (!Value.HasBinding())
+	{
+		if (const FGameplayTagContainer* ConstantTags = Value.GetConstantValue().GetPtr<FGameplayTagContainer>())
+		{
+			OutName = FText::FromString(ConstantTags->ToStringSimple());
+			return;
+		}
+	}
+
+	UE::UAF::Private::GetBindableDisplayName(Value, OutName);
+}
+
+void FGameplayTagAnimProperty::GetContainerName(IHasContextClass* Owner, FText& OutName) const
+{
+	UE::UAF::Private::GetBindableContainerName(Value, OutName);
+}
+
+void FGameplayTagAnimProperty::AddSearchNames(FStringBuilderBase& Builder) const
+{
+	UE::UAF::Private::AddBindableSearchName(Value, Builder);
+}
+
+FGameplayTagQueryAnimProperty::FGameplayTagQueryAnimProperty()
+	: Output(FGameplayTagQuery::StaticStruct())
+{
+}
+
+bool FGameplayTagQueryAnimProperty::SetValue(FChooserEvaluationContext& Context, const FGameplayTagQuery& InValue) const
+{
+	return Output.SetValue(UE::UAF::Private::GetFirstUAFAssetInstance(Context), InValue);
+}
+
+void FGameplayTagQueryAnimProperty::GetDisplayName(FText& OutName) const
+{
+	OutName = UE::UAF::Private::OutputLabel(Output, false);
+}
+
+void FGameplayTagQueryAnimProperty::GetContainerName(IHasContextClass* Owner, FText& OutName) const
+{
+	OutName = UE::UAF::Private::OutputLabel(Output, true);
+}
+
+void FGameplayTagQueryAnimProperty::AddSearchNames(FStringBuilderBase& Builder) const
+{
+	if (Output.HasBinding())
+	{
+		Builder.Append(UE::UAF::Private::OutputLabel(Output, false).ToString());
+		Builder.Append(";");
+	}
+}
+
+bool FGameplayTagQueryAnimProperty::HasCompileErrors(FText& OutMessage) const
+{
+	return UE::UAF::Private::OutputHasErrors(Output, FBindableOutputStruct::StaticStruct(), OutMessage);
+}
 
 #undef LOCTEXT_NAMESPACE

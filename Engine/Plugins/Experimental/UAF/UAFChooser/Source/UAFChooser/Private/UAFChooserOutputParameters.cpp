@@ -2,6 +2,7 @@
 
 #include "UAFChooserOutputParameters.h"
 #include "ChooserParameterUtils.h"
+#include "GameplayTagContainer.h"
 #include "UAFAssetInstance.h"
 #include "Param/ParamType.h"
 #if WITH_EDITOR
@@ -158,4 +159,29 @@ bool FUAFObjectOutputParameter::HasCompileErrors(FText& OutMessage) const
 bool FUAFObjectOutputParameter::SetValue(FChooserEvaluationContext& Context, const FSoftObjectPath& Value) const
 {
 	return SetValue(Context, Value.ResolveObject());
+}
+
+FUAFGameplayTagOutputParameter::FUAFGameplayTagOutputParameter()
+	: Output(FGameplayTagContainer::StaticStruct())
+{
+}
+
+bool FUAFGameplayTagOutputParameter::SetValue(FChooserEvaluationContext& Context, const FGameplayTagContainer& Value) const
+{
+	return Output.SetValue(UE::UAF::Private::GetFirstUAFAssetInstance(Context), Value);
+}
+
+void FUAFGameplayTagOutputParameter::GetDisplayName(FText& OutName) const
+{
+	OutName = UE::UAF::Private::OutputLabel(Output, false);
+}
+
+void FUAFGameplayTagOutputParameter::GetContainerName(IHasContextClass* Owner, FText& OutName) const
+{
+	OutName = UE::UAF::Private::OutputLabel(Output, true);
+}
+
+bool FUAFGameplayTagOutputParameter::HasCompileErrors(FText& OutMessage) const
+{
+	return UE::UAF::Private::OutputHasErrors(Output, FBindableOutputStruct::StaticStruct(), OutMessage);
 }

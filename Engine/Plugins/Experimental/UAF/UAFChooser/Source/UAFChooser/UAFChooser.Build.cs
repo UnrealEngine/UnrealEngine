@@ -19,6 +19,7 @@ namespace UnrealBuildTool.Rules
 					"ControlRig",
 					"Engine",
 					"Chooser",
+					"GameplayTags",
 					"ProxyTable",
 					"UAFAnimGraph",
 					"UAFAnimNode", 

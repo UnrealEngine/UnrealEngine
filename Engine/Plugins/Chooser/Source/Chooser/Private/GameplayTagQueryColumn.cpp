@@ -27,21 +27,21 @@ bool FGameplayTagQueryColumn::TestRow(int32 RowIndex, const FGameplayTagContaine
 
 void FGameplayTagQueryColumn::Filter(FChooserEvaluationContext& Context, const FChooserIndexArray& IndexListIn, FChooserIndexArray& IndexListOut) const
 {
-	const FGameplayTagContainer* Result = nullptr;
+	FGameplayTagContainer Result;
 	if (InputValue.IsValid() && InputValue.Get<FChooserParameterGameplayTagBase>().GetValue(Context,Result))
 	{
-		TRACE_CHOOSER_VALUE(Context, ToCStr(InputValue.Get<FChooserParameterBase>().GetDebugName()), Result->ToString());
+		TRACE_CHOOSER_VALUE(Context, ToCStr(InputValue.Get<FChooserParameterBase>().GetDebugName()), Result.ToString());
 
 #if WITH_EDITOR
 		if (Context.DebuggingInfo.bCurrentDebugTarget)
 		{
-			TestValue = *Result;
+			TestValue = Result;
 		}
 #endif
 
 		for (const FChooserIndexArray::FIndexData& IndexData : IndexListIn)
 		{
-			if (TestRow(IndexData.Index, *Result))
+			if (TestRow(IndexData.Index, Result))
 			{
 				IndexListOut.Push(IndexData);
 			}
