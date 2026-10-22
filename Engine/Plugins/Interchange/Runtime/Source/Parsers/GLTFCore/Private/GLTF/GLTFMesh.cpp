@@ -378,6 +378,18 @@ namespace GLTF
 			}
 		}
 
+		//Joint/Weight Sets (like the attribute accessors, every accessor that is present must meet the spec):
+		for (const FJointWeightSet& JointWeightSet : JointWeightSets)
+		{
+			const FAccessor& Joints = JointWeightSet.Joints;
+			const FAccessor& Weights = JointWeightSet.Weights;
+			if ((Joints.IsValid() && (Joints.Count != VertexCount || !Joints.IsValidJointIndices()))
+				|| (Weights.IsValid() && (Weights.Count != VertexCount || !Weights.IsValidJointWeights())))
+			{
+				return false;
+			}
+		}
+
 		return true;
 	}
 
@@ -412,6 +424,13 @@ namespace GLTF
 
 		HashAttributes(MD5);
 
+		// Hashed right after the attributes, where JOINTS_0/WEIGHTS_0 used to be, so single-set primitives keep their hash.
+		for (const FJointWeightSet& JointWeightSet : JointWeightSets)
+		{
+			HashAccessor(MD5, JointWeightSet.Joints);
+			HashAccessor(MD5, JointWeightSet.Weights);
+		}
+
 		//Morph Targets:
 		for (const FMorphTarget& MorphTarget : MorphTargets)
 		{
@@ -443,6 +462,25 @@ namespace GLTF
 		MD5.Update(reinterpret_cast<const uint8*>(&IndicesAccessorIndex), sizeof(IndicesAccessorIndex));
 
 		HashAttributeIndices(MD5);
+
+		//The joint influences are part of the signature (FAsset::ResolveSharedMeshGeometry relies on it). The set
+		//count goes first, like the morph target count below; then, as in HashAttributeIndices, every present
+		//accessor's index along with what it is: its set index and whether it holds joints or weights.
+		const int32 JointWeightSetCount = JointWeightSets.Num();
+		MD5.Update(reinterpret_cast<const uint8*>(&JointWeightSetCount), sizeof(JointWeightSetCount));
+		for (int32 SetIndex = 0; SetIndex < JointWeightSetCount; ++SetIndex)
+		{
+			const FJointWeightSet& JointWeightSet = JointWeightSets[SetIndex];
+			for (const FAccessor* Accessor : { &JointWeightSet.Joints, &JointWeightSet.Weights })
+			{
+				if (Accessor->IsValid())
+				{
+					const uint32 Slot = static_cast<uint32>(SetIndex) * 2 + (Accessor == &JointWeightSet.Weights ? 1 : 0);
+					MD5.Update(reinterpret_cast<const uint8*>(&Slot), sizeof(Slot));
+					MD5.Update(reinterpret_cast<const uint8*>(&Accessor->AccessorIndex), sizeof(Accessor->AccessorIndex));
+				}
+			}
+		}
 
 		//Extras end up as user defined attributes on the mesh node, so two primitives that disagree on them are not
 		//interchangeable.
@@ -540,16 +578,47 @@ namespace GLTF
 
 	void FPrimitive::GetJointInfluences(TArray<FJointInfluence>& Buffer) const
 	{
-		const FAccessor& Joints0 = GetAttributeAccessor(EMeshAttributeType::JOINTS_0);
-		const FAccessor& Weights0 = GetAttributeAccessor(EMeshAttributeType::WEIGHTS_0);
+		GetJointInfluences(0, Buffer);
+	}
+
+	uint32 FPrimitive::GetNumberOfJointWeightSets() const
+	{
+		uint32 NumberOfSets = 0;
+		for (const FJointWeightSet& JointWeightSet : JointWeightSets)
+		{
+			if (!JointWeightSet.Joints.IsValid() || !JointWeightSet.Weights.IsValid())
+			{
+				break;
+			}
+			++NumberOfSets;
+		}
+		return NumberOfSets;
+	}
+
+	void FPrimitive::GetJointInfluences(uint32 Index, TArray<FJointInfluence>& Buffer) const
+	{
+		const int32 SetIndex = static_cast<int32>(Index);
+		if (!JointWeightSets.IsValidIndex(SetIndex))
+		{
+			return;
+		}
+
+		const FAccessor& Joints = JointWeightSets[SetIndex].Joints;
+		const FAccessor& Weights = JointWeightSets[SetIndex].Weights;
+
+		// Same condition as GetNumberOfJointWeightSets and validation, so this is safe to call on any set.
+		if (!Joints.IsValid() || !Weights.IsValid() || Weights.Count != Joints.Count)
+		{
+			return;
+		}
 
 		// return a flat array that corresponds 1-to-1 with vertex positions
-		const int32 N = Joints0.Count;
+		const int32 N = Joints.Count;
 		Buffer.Reserve(N);
-		for (int32 Index = 0; Index < N; ++Index)
+		for (int32 VertexIndex = 0; VertexIndex < N; ++VertexIndex)
 		{
-			FJointInfluence& Joint = Buffer.Emplace_GetRef(Weights0.GetVec4(Index));
-			Joints0.GetUnsignedInt16x4(Index, Joint.ID);
+			FJointInfluence& Joint = Buffer.Emplace_GetRef(Weights.GetVec4(VertexIndex));
+			Joints.GetUnsignedInt16x4(VertexIndex, Joint.ID);
 		}
 	}
 

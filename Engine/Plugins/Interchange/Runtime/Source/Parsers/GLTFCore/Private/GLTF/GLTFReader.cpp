@@ -70,6 +70,24 @@ namespace GLTF
 			}
 		}
 
+		// The set indices n of the attributes named Prefix + n (e.g. TEXCOORD_n), in no particular order.
+		TArray<uint32> GetAttributeSetIndices(const FJsonObject& Attributes, const TCHAR* Prefix)
+		{
+			TArray<uint32> SetIndices;
+			const int32 PrefixLength = FCString::Strlen(Prefix);
+			for (const auto& Attribute : Attributes.Values)
+			{
+				// The key is an FString or a UE::FSharedString depending on the Json module's configuration; both dereference to a TCHAR*.
+				const TCHAR* Name = *Attribute.Key;
+				uint32 SetIndex = 0;
+				if (FCString::Strncmp(Name, Prefix, PrefixLength) == 0 && LexTryParseString(SetIndex, Name + PrefixLength))
+				{
+					SetIndices.Add(SetIndex);
+				}
+			}
+			return SetIndices;
+		}
+
 		template<typename T>
 		void SetTransformFromMatrix(FTransform& Transform, const UE::Math::TMatrix<T>& InMatrix)
 		{
@@ -410,6 +428,31 @@ namespace GLTF
 
 		Mesh.Primitives.Emplace(Mode, MaterialIndex, Indices, AttributeAccessors);
 
+		//Joint/Weight Sets (consecutive from 0; JOINTS_n/WEIGHTS_n come in pairs). They don't need the bMeshQuantized setting:
+		for (uint32 SetIndex = 0; ; ++SetIndex)
+		{
+			uint32 JointsAccessorIndex = 0;
+			uint32 WeightsAccessorIndex = 0;
+			if (!GetIndex(Attributes, *FString::Printf(TEXT("JOINTS_%u"), SetIndex), JointsAccessorIndex)
+				|| !GetIndex(Attributes, *FString::Printf(TEXT("WEIGHTS_%u"), SetIndex), WeightsAccessorIndex))
+			{
+				break;
+			}
+			Mesh.Primitives.Last().JointWeightSets.Emplace(AccessorAtIndex(Asset->Accessors, JointsAccessorIndex), AccessorAtIndex(Asset->Accessors, WeightsAccessorIndex));
+		}
+
+		//Texture coordinate sets from SupportedTexCoordNum on are not imported, whether or not they're numbered consecutively:
+		const TArray<uint32> TexCoordSetIndices = GetAttributeSetIndices(Attributes, TEXT("TEXCOORD_"));
+		if (TexCoordSetIndices.ContainsByPredicate([](uint32 SetIndex) { return SetIndex >= SupportedTexCoordNum; }))
+		{
+			Messages.Emplace(EMessageSeverity::Warning, FText::Format(LOCTEXT("UnsupportedTexCoordSets",
+				"Primitive[{0}] (in Mesh[{1}]) has {2} texture coordinate sets, but at most {3} are supported. TEXCOORD_{3} and above won't be imported."),
+				PrimitiveIndex,
+				FText::FromString(Mesh.Name),
+				TexCoordSetIndices.Num(),
+				SupportedTexCoordNum));
+		}
+
 		//Morph Targets:
 		if (Object.HasField(TEXT("targets")))
 		{
@@ -424,6 +467,20 @@ namespace GLTF
 		ProcessExtras(Object, Mesh.Primitives.Last().Extras);
 
 		ExtensionsHandler->SetupPrimitiveExtensions(Object, Mesh.Primitives.Last(), Mesh.Primitives.Num()-1, Mesh.UniqueId);
+
+		//Skinning uses the leading joint/weight sets whose accessors are both valid (Draco has decoded them just above), so any set the
+		//file declares past those is dropped: unpaired, not numbered consecutively from 0, or with an invalid accessor.
+		const uint32 NumberOfJointWeightSets = Mesh.Primitives.Last().GetNumberOfJointWeightSets();
+		auto IsDropped = [NumberOfJointWeightSets](uint32 SetIndex) { return SetIndex >= NumberOfJointWeightSets; };
+		if (GetAttributeSetIndices(Attributes, TEXT("JOINTS_")).ContainsByPredicate(IsDropped)
+			|| GetAttributeSetIndices(Attributes, TEXT("WEIGHTS_")).ContainsByPredicate(IsDropped))
+		{
+			Messages.Emplace(EMessageSeverity::Warning, FText::Format(LOCTEXT("UnusableJointWeightSets",
+				"Primitive[{0}] (in Mesh[{1}]) has JOINTS_n/WEIGHTS_n sets that can't be used: unpaired, not numbered consecutively from 0, or with an invalid accessor. Sets from JOINTS_{2}/WEIGHTS_{2} on aren't imported."),
+				PrimitiveIndex,
+				FText::FromString(Mesh.Name),
+				NumberOfJointWeightSets));
+		}
 	}
 
 	void FFileReader::SetupMesh(const FJsonObject& Object, const bool bMeshQuantized) const

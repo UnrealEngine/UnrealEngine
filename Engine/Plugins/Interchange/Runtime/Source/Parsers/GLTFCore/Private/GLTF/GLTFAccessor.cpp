@@ -34,10 +34,12 @@ namespace GLTF
 			return TEXT("TEXCOORD_7");
 		case GLTF::COLOR_0:
 			return TEXT("COLOR_0");
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		case GLTF::JOINTS_0:
 			return TEXT("JOINTS_0");
 		case GLTF::WEIGHTS_0:
 			return TEXT("WEIGHTS_0");
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		default:
 			break;
 		}
@@ -603,9 +605,11 @@ namespace GLTF
 				return Type == FAccessor::EType::Vec2;
 			case GLTF::EMeshAttributeType::COLOR_0:
 				return Type == FAccessor::EType::Vec3 || Type == FAccessor::EType::Vec4;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			case GLTF::EMeshAttributeType::JOINTS_0:
 			case GLTF::EMeshAttributeType::WEIGHTS_0:
 				return Type == FAccessor::EType::Vec4;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			default:
 				ensure(false);
 				break;
@@ -636,11 +640,12 @@ namespace GLTF
 				case GLTF::EMeshAttributeType::COLOR_0:
 					return (!bNormalized && ComponentType == FAccessor::EComponentType::F32) 
 						|| (bNormalized && (ComponentType == FAccessor::EComponentType::U8 || ComponentType == FAccessor::EComponentType::U16));
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				case GLTF::EMeshAttributeType::JOINTS_0:
-					return (!bNormalized && (ComponentType == FAccessor::EComponentType::U8 || ComponentType == FAccessor::EComponentType::U16));
+					return IsValidJointIndices();
 				case GLTF::EMeshAttributeType::WEIGHTS_0:
-					return (!bNormalized && ComponentType == FAccessor::EComponentType::F32)
-						|| (bNormalized && (ComponentType == FAccessor::EComponentType::U8 || ComponentType == FAccessor::EComponentType::U16));
+					return IsValidJointWeights();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				default:
 					ensure(false);
 					break;
@@ -754,6 +759,19 @@ namespace GLTF
 		}
 
 		return false;
+	}
+
+	bool FAccessor::IsValidJointIndices() const
+	{
+		return Type == FAccessor::EType::Vec4
+			&& !bNormalized && (ComponentType == FAccessor::EComponentType::U8 || ComponentType == FAccessor::EComponentType::U16);
+	}
+
+	bool FAccessor::IsValidJointWeights() const
+	{
+		return Type == FAccessor::EType::Vec4
+			&& ((!bNormalized && ComponentType == FAccessor::EComponentType::F32)
+				|| (bNormalized && (ComponentType == FAccessor::EComponentType::U8 || ComponentType == FAccessor::EComponentType::U16)));
 	}
 
 	//Sparse related helpers:

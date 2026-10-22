@@ -143,10 +143,12 @@ namespace GLTF
 		
 		COLOR_0,
 
-		JOINTS_0,
-		WEIGHTS_0,
-
 		COUNT,
+
+		// glTF doesn't limit the number of JOINTS_n/WEIGHTS_n sets; all of them, set 0 included, are in FPrimitive::JointWeightSets.
+		// Kept past COUNT so that no attribute loop sees them.
+		JOINTS_0 UE_DEPRECATED(6.0, "JOINTS_n/WEIGHTS_n sets are stored in FPrimitive::JointWeightSets."),
+		WEIGHTS_0 UE_DEPRECATED(6.0, "JOINTS_n/WEIGHTS_n sets are stored in FPrimitive::JointWeightSets."),
 	};
 
 	constexpr uint8 SupportedTexCoordNum = EMeshAttributeType::TEXCOORD_7 - EMeshAttributeType::TEXCOORD_0 + 1;
@@ -312,6 +314,10 @@ namespace GLTF
 		UE_API bool CheckAccessorTypeForDataType(EMeshAttributeType MeshAttributeType, bool bMorphTargetProperty) const;
 		UE_API bool CheckNonQuantizedComponentTypeForDataType(EMeshAttributeType MeshAttributeType, bool bMorphTargetProperty) const;
 		UE_API bool CheckQuantizedComponentTypeForDataType(EMeshAttributeType MeshAttributeType, bool bMorphTargetProperty) const;
+
+		// JOINTS_n/WEIGHTS_n type rules, the same for every set.
+		UE_API bool IsValidJointIndices() const;
+		UE_API bool IsValidJointWeights() const;
 
 		UE_API const uint8* DataAt(uint32 Index) const;
 

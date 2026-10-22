@@ -41,8 +41,10 @@ namespace UE::Interchange
 		// string FMeshFactory wrote, leaving that slot exactly as today's import leaves it.
 		FString MakeMaterialSlotName(const GLTF::FAsset& GltfAsset, const GLTF::FMesh& GltfMesh, int32 SlotOrdinal);
 
+		// OutWarningMessages receives the warnings about bone influences UE can't use in full: above the import limit (dropped) and above
+		// the project's skeletal mesh build limit (kept in the source data, unused by the build).
 		bool GetSkeletalMeshDescriptionForPayLoadKey(const GLTF::FAsset& GltfAsset, const FString& PayLoadKey, const FTransform& MeshGlobalTransform,
-			FMeshDescription& MeshDescription, TArray<FString>* OutJointUniqueNames);
+			FMeshDescription& MeshDescription, TArray<FString>* OutJointUniqueNames, TArray<FText>* OutWarningMessages = nullptr);
 
 		bool GetStaticMeshPayloadDataForPayLoadKey(const GLTF::FAsset& GltfAsset, const FString& PayLoadKey, const FTransform& MeshGlobalTransform
 		, FMeshDescription& MeshDescription);

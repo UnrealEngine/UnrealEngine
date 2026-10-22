@@ -36,6 +36,19 @@ namespace GLTF
 		}
 	};
 
+	// One JOINTS_n/WEIGHTS_n accessor pair.
+	struct FJointWeightSet
+	{
+		const FAccessor& Joints;
+		const FAccessor& Weights;
+
+		FJointWeightSet(const FAccessor& InJoints, const FAccessor& InWeights)
+		    : Joints(InJoints)
+		    , Weights(InWeights)
+		{
+		}
+	};
+
 	struct FVariantMapping
 	{
 		int32 MaterialIndex;
@@ -149,7 +162,7 @@ namespace GLTF
 		bool HasTangents() const { return HasAttributeAccessor(EMeshAttributeType::TANGENT); }
 		GLTFCORE_API bool HasTexCoords(uint32 Index) const;
 		bool HasColors() const { return HasAttributeAccessor(EMeshAttributeType::COLOR_0); }
-		bool HasJointWeights() const { return HasAttributeAccessor(EMeshAttributeType::JOINTS_0) && HasAttributeAccessor(EMeshAttributeType::WEIGHTS_0); }
+		bool HasJointWeights() const { return GetNumberOfJointWeightSets() > 0; }
 
 		GLTFCORE_API void GetPositions(TArray<FVector3f>& Buffer) const;
 		GLTFCORE_API void GetNormals(TArray<FVector3f>& Buffer) const;
@@ -157,6 +170,10 @@ namespace GLTF
 		GLTFCORE_API void GetTexCoords(uint32 Index, TArray<FVector2f>& Buffer) const;
 		GLTFCORE_API void GetColors(TArray<FVector4f>& Buffer) const;
 		GLTFCORE_API void GetJointInfluences(TArray<FJointInfluence>& Buffer) const;
+
+		// The leading JointWeightSets whose accessors are both valid.
+		GLTFCORE_API uint32 GetNumberOfJointWeightSets() const;
+		GLTFCORE_API void GetJointInfluences(uint32 Index, TArray<FJointInfluence>& Buffer) const;
 
 		GLTFCORE_API FTriangle TriangleVerts(uint32 T) const;
 		GLTFCORE_API void      GetTriangleIndices(TArray<uint32>& Buffer) const;
@@ -166,6 +183,9 @@ namespace GLTF
 
 		//
 		TArray<FMorphTarget> MorphTargets;
+
+		// JOINTS_n/WEIGHTS_n, indexed by n. glTF doesn't limit the number of sets.
+		TArray<FJointWeightSet> JointWeightSets;
 
 		//
 		uint32 GetIndicesAccessorIndex() { return Indices.AccessorIndex; }

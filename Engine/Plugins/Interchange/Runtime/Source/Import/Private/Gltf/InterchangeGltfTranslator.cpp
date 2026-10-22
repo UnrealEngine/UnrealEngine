@@ -1417,6 +1417,7 @@ TOptional<UE::Interchange::FMeshPayloadData> UInterchangeGLTFTranslator::GetMesh
 
 	UE::Interchange::FMeshPayloadData MeshPayloadData;
 	bool bSuccessfullAcquisition = false;
+	TArray<FText> WarningMessages;
 
 	switch (PayLoadKey.Type)
 	{
@@ -1424,7 +1425,7 @@ TOptional<UE::Interchange::FMeshPayloadData> UInterchangeGLTFTranslator::GetMesh
 		bSuccessfullAcquisition = UE::Interchange::Gltf::Private::GetStaticMeshPayloadDataForPayLoadKey(GltfAsset, PayLoadKey.UniqueId, MeshGlobalTransform, MeshPayloadData.MeshDescription);
 		break;
 	case EInterchangeMeshPayLoadType::SKELETAL:
-		bSuccessfullAcquisition = UE::Interchange::Gltf::Private::GetSkeletalMeshDescriptionForPayLoadKey(GltfAsset, PayLoadKey.UniqueId, MeshGlobalTransform, MeshPayloadData.MeshDescription, &MeshPayloadData.JointNames);
+		bSuccessfullAcquisition = UE::Interchange::Gltf::Private::GetSkeletalMeshDescriptionForPayLoadKey(GltfAsset, PayLoadKey.UniqueId, MeshGlobalTransform, MeshPayloadData.MeshDescription, &MeshPayloadData.JointNames, &WarningMessages);
 		break;
 	case EInterchangeMeshPayLoadType::MORPHTARGET:
 		//GLTF handles morph targets as simple Meshes
@@ -1442,6 +1443,12 @@ TOptional<UE::Interchange::FMeshPayloadData> UInterchangeGLTFTranslator::GetMesh
 			UInterchangeResultError_Generic* ErrorResult = AddMessage<UInterchangeResultError_Generic>();
 			ErrorResult->SourceAssetName = SourceData ? SourceData->GetFilename() : FString();
 			ErrorResult->Text = LOCTEXT("GetMeshPayloadData_ValidateMeshDescriptionFail", "Invalid mesh data (NAN) was found and changed to zero. This may affect the mesh rendering.");
+		}
+		for (const FText& WarningMessage : WarningMessages)
+		{
+			UInterchangeResultWarning_Generic* WarningResult = AddMessage<UInterchangeResultWarning_Generic>();
+			WarningResult->SourceAssetName = SourceData ? SourceData->GetFilename() : FString();
+			WarningResult->Text = WarningMessage;
 		}
 		return MeshPayloadData;
 	}

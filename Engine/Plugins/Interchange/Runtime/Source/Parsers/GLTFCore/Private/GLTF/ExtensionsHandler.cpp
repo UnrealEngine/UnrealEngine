@@ -611,9 +611,9 @@ namespace GLTF
 
 							//Acquire Attributes:
 							{
-								auto ProcessDracoAttribute = [this, &Primitive, &Mesh, &AttributesObj, &PrimitiveIndex, &MeshUniqueId](EMeshAttributeType MeshAttributeType)
+								auto ProcessDracoAttribute = [this, &Mesh, &AttributesObj, &PrimitiveIndex, &MeshUniqueId](const FString& AttributeName, uint32 AccessorIndex)
 								{
-									if (uint32 DracoAttributeId; GetIndex(AttributesObj, *ToString(MeshAttributeType), DracoAttributeId))
+									if (uint32 DracoAttributeId; GetIndex(AttributesObj, *AttributeName, DracoAttributeId))
 									{
 										//In a draco compression description the Attributes hold the unique attribute Identifier for within the compressed data.
 										//(Compared to the 'basic' Attributes which hold the indices of the actual Accessor from within the Accessors list.)
@@ -621,7 +621,6 @@ namespace GLTF
 										const draco::PointAttribute* Attribute = Mesh->GetAttributeByUniqueId(DracoAttributeId);
 										if (Attribute != nullptr)
 										{
-											uint32 AccessorIndex = Primitive.GetAttributeAccessorIndex(MeshAttributeType);
 											if (Asset->Accessors.IsValidIndex(AccessorIndex))
 											{
 												FAccessor& Accessor = Asset->CreateBuffersForAccessorIndex(AccessorIndex);
@@ -631,7 +630,7 @@ namespace GLTF
 												{
 													//Clear out the BufferView so it is not used:
 													Accessor.BufferView = FBufferView();
-													Messages.Emplace(EMessageSeverity::Warning, FText::Format(LOCTEXT("DracoMeshAttributeAcquisitionFailed", "Failed to acquire {0} Attributes from Draco Mesh, for PrimitiveIdx: {1}, in Mesh: {2}"), FText::FromString(ToString(MeshAttributeType)), PrimitiveIndex, FText::FromString(MeshUniqueId)));
+													Messages.Emplace(EMessageSeverity::Warning, FText::Format(LOCTEXT("DracoMeshAttributeAcquisitionFailed", "Failed to acquire {0} Attributes from Draco Mesh, for PrimitiveIdx: {1}, in Mesh: {2}"), FText::FromString(AttributeName), PrimitiveIndex, FText::FromString(MeshUniqueId)));
 												}
 											}
 										}
@@ -640,7 +639,16 @@ namespace GLTF
 
 								for (size_t AttirbuteType = 0; AttirbuteType < EMeshAttributeType::COUNT; AttirbuteType++)
 								{
-									ProcessDracoAttribute(EMeshAttributeType(AttirbuteType));
+									const EMeshAttributeType MeshAttributeType = EMeshAttributeType(AttirbuteType);
+									ProcessDracoAttribute(ToString(MeshAttributeType), Primitive.GetAttributeAccessorIndex(MeshAttributeType));
+								}
+
+								//Joint/Weight Sets:
+								for (int32 SetIndex = 0; SetIndex < Primitive.JointWeightSets.Num(); ++SetIndex)
+								{
+									const FJointWeightSet& JointWeightSet = Primitive.JointWeightSets[SetIndex];
+									ProcessDracoAttribute(FString::Printf(TEXT("JOINTS_%d"), SetIndex), JointWeightSet.Joints.AccessorIndex);
+									ProcessDracoAttribute(FString::Printf(TEXT("WEIGHTS_%d"), SetIndex), JointWeightSet.Weights.AccessorIndex);
 								}
 							}
 						}
