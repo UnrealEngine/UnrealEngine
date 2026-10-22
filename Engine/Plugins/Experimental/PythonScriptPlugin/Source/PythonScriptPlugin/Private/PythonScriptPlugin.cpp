@@ -52,6 +52,8 @@
 #include "UObject/Class.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectIterator.h"
+#include "UObject/GarbageCollection.h"
+#include "UObject/UObjectThreadContext.h"
 #include "HAL/PlatformProcess.h"
 #include "Containers/Ticker.h"
 #include "Features/IModularFeatures.h"
@@ -969,6 +971,11 @@ FSimpleMulticastDelegate& FPythonScriptPlugin::OnPythonShutdown()
 	return OnPythonShutdownDelegate;
 }
 
+FOnPythonResolveMissingUnrealName& FPythonScriptPlugin::OnResolveMissingUnrealName()
+{
+	return OnResolveMissingUnrealNameDelegate;
+}
+
 FOnPythonContentModuleEvent& FPythonScriptPlugin::OnPythonContentModuleLoaded()
 {
 	return OnPythonContentModuleLoadedDelegate;
@@ -1599,6 +1606,33 @@ bool FPythonScriptPlugin::InitializePython()
 		// Create the top-level "unreal" module
 		PyUnrealModule = FPyObjectPtr::NewReference(PyImport_AddModule("unreal"));
 
+		// Module-level __getattr__ (PEP 562) is only consulted for names the module doesn't have, so lookups that
+		// hit pay nothing; misses wrap an already-loaded type or go to OnResolveMissingUnrealName. The hoist into
+		// "unreal" skips '_' names, so nothing replaces it.
+		{
+			static PyMethodDef UnrealModuleMethods[] = {
+				{ "__getattr__", PyCFunctionCast(&FPythonScriptPlugin::UnrealModuleGetAttr), METH_O, "__getattr__(name) -- resolve a name the unreal module doesn't have yet, or raise AttributeError" },
+				{ nullptr, nullptr, 0, nullptr }
+			};
+			if (PyModule_AddFunctions(PyUnrealModule, UnrealModuleMethods) < 0)
+			{
+				UE_LOGF(LogPython, Error, "Failed to install unreal.__getattr__; unreal.<Name> misses won't be resolved on demand");
+				PyErr_Clear();
+			}
+
+			// Finalizers run inside every Python collection (automatic, gc.collect(), OnPreGarbageCollect's), from
+			// arbitrary allocation points; track them so misses there never start modules
+			static PyMethodDef GarbageCollectionCallbackDef = { "_unreal_gc_callback", PyCFunctionCast(&FPythonScriptPlugin::OnPythonGarbageCollection), METH_VARARGS, nullptr };
+			FPyObjectPtr GcModule = FPyObjectPtr::StealReference(PyImport_ImportModule("gc"));
+			FPyObjectPtr GcCallbacks = GcModule ? FPyObjectPtr::StealReference(PyObject_GetAttrString(GcModule, "callbacks")) : FPyObjectPtr();
+			FPyObjectPtr Callback = FPyObjectPtr::StealReference(PyCFunction_New(&GarbageCollectionCallbackDef, nullptr));
+			if (!GcCallbacks || !Callback || PyList_Append(GcCallbacks, Callback) < 0)
+			{
+				UE_LOGF(LogPython, Error, "Failed to register a gc callback; unreal.<Name> misses may start modules from Python finalizers");
+				PyErr_Clear();
+			}
+		}
+
 		// Import "unreal" into the console by default
 		PyDict_SetItemString(PyConsoleGlobalDict, "unreal", PyUnrealModule);
 
@@ -2002,6 +2036,86 @@ PyObject* FPythonScriptPlugin::GenerateStubFile(PyObject* InSelf)
 	FPythonScriptPlugin::Get()->RequestStubCodeGeneration(/*bForce*/true);
 
 	Py_RETURN_NONE;
+}
+
+PyObject* FPythonScriptPlugin::OnPythonGarbageCollection(PyObject* InSelf, PyObject* InArgs)
+{
+	PyObject* Phase = nullptr;
+	PyObject* Info = nullptr;
+	// Only collections on the game thread matter: the resolver only runs there, and a worker's collection can
+	// drop the GIL midway, which must not block the game thread's lookups meanwhile
+	if (FPythonScriptPlugin* Plugin = FPythonScriptPlugin::Get(); Plugin && IsInGameThread() && PyArg_ParseTuple(InArgs, "OO", &Phase, &Info))
+	{
+		const bool bStart = PyUnicode_Check(Phase) && PyUnicode_CompareWithASCIIString(Phase, "start") == 0;
+		// Both callers hold the GIL, which orders these against the check in UnrealModuleGetAttr
+		Plugin->PythonGarbageCollectionDepth = bStart ? Plugin->PythonGarbageCollectionDepth + 1 : FMath::Max(0, Plugin->PythonGarbageCollectionDepth - 1);
+	}
+	PyErr_Clear();
+	Py_RETURN_NONE;
+}
+
+PyObject* FPythonScriptPlugin::UnrealModuleGetAttr(PyObject* InSelf, PyObject* InName)
+{
+	// A script can call unreal.__getattr__ directly, with anything
+	if (!PyUnicode_Check(InName))
+	{
+		PyErr_Format(PyExc_TypeError, "attribute name must be string, not '%.200s'", Py_TYPE(InName)->tp_name);
+		return nullptr;
+	}
+
+	// '_' names are Python's own probes (__path__, __wrapped__...), never reflected types. The resolver may load
+	// modules, so it only runs on the game thread, and the delegate is only touched there too.
+	if (IsInGameThread() && PyUnicode_GetLength(InName) > 0 && PyUnicode_ReadChar(InName, 0) != '_')
+	{
+		// Starting a module can run arbitrary code, including more Python that misses another name; that nested
+		// miss just raises rather than starting modules from inside a module's startup
+		// Nor while loading a module is unsafe: Python finalizers run during garbage collection, PostLoad can run
+		// script, and nothing should start once exit is underway
+		static bool bResolving = false;
+		const bool bSafeToLoadModules = !IsGarbageCollecting() && !FUObjectThreadContext::Get().IsRoutingPostLoad && !IsEngineExitRequested();
+		FPythonScriptPlugin* Plugin = FPythonScriptPlugin::Get();
+		if (!bResolving && bSafeToLoadModules && Plugin && !Plugin->bIsShuttingDown && Plugin->PythonGarbageCollectionDepth == 0)
+		{
+			const FString Name = PyUtil::PyObjectToUEString(InName);
+			TGuardValue<bool> ResolvingGuard(bResolving, true);
+
+			// InSelf is the live module; the plugin's cached pointer is cleared before the interpreter finalizes
+			PyObject* Value = nullptr;
+			auto LookUpAgain = [InSelf, InName, &Value]()
+			{
+				Value = PyDict_GetItemWithError(PyModule_GetDict(InSelf), InName);
+				return Value != nullptr || PyErr_Occurred() != nullptr;
+			};
+
+			// The lookup is retried rather than trusting the type: it may not be exposed under this name
+			bool bFound = false;
+			if (Plugin->OnResolveMissingUnrealNameDelegate.IsBound())
+			{
+				const UField* Type = nullptr;
+				Py_BEGIN_ALLOW_THREADS
+				Type = Plugin->OnResolveMissingUnrealNameDelegate.Execute(Name);
+				Py_END_ALLOW_THREADS
+				bFound = Type && FPyWrapperTypeRegistry::Get().GenerateWrappedTypeOnDemand(Type) && LookUpAgain();
+			}
+
+			if (bFound)
+			{
+				Py_XINCREF(Value);
+				return Value;
+			}
+		}
+	}
+
+	// Same as CPython's own module AttributeError, including name and obj, which its "Did you mean" hint reads
+	if (PyObject* Error = PyObject_CallFunction(PyExc_AttributeError, "N", PyUnicode_FromFormat("module 'unreal' has no attribute '%U'", InName)))
+	{
+		if (PyObject_SetAttrString(Error, "name", InName) == 0 && PyObject_SetAttrString(Error, "obj", InSelf) == 0)
+		{
+			PyErr_SetObject(PyExc_AttributeError, Error);
+		}
+		Py_DECREF(Error);
+	}
+	return nullptr;
 }
 
 int32 FPythonScriptPlugin::FindPythonContentModuleIndexForStartupPath(const FString& InPath) const

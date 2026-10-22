@@ -460,6 +460,13 @@ public:
 	/** Get the best wrapped type for the given class, wrapping a Blueprint generated class on first use */
 	PyTypeObject* GetOrGenerateWrappedClassType(const UClass* InClass);
 
+	/**
+	 * Wrap a native class, struct, enum or delegate signature that something asked for by name, even one that isn't script
+	 * exposed, as a reference to it from a wrapped type would. Such types are otherwise only wrapped once a wrapped type
+	 * references them. Returns true if the type is wrapped now.
+	 */
+	bool GenerateWrappedTypeOnDemand(const UField* InType);
+
 	/** Retire the wrapped type registered under the given name, keeping it alive for anything still referencing it */
 	void OrphanWrappedType(const FSoftObjectPath& InTypeRegistryName);
 

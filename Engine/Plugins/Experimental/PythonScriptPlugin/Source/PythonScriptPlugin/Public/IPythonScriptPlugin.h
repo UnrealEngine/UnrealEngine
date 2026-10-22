@@ -84,6 +84,21 @@ public:
 	virtual FSimpleMulticastDelegate& OnPythonShutdown() = 0;
 
 	/**
+	 * Delegate asked when Python looks up a name the unreal module doesn't have (unreal.<Name>), for the native
+	 * class, struct, enum or delegate signature Python would expose under that name. Python can't map the name
+	 * itself, since the type may be in a module that hasn't started, may be renamed by ScriptName, or may be a
+	 * deprecated name. Return the type, starting the module that defines it first, or null if there is none.
+	 * Python then wraps it, even if it isn't script exposed, and retries the lookup; that still raises
+	 * AttributeError if the type isn't exposed under that name. Called on the game thread with the GIL released, with the exact,
+	 * case-sensitive name Python asked for (any length - it comes from script). Not called again for misses
+	 * that happen while it is running, nor during UObject or Python garbage collection (finalizers), PostLoad,
+	 * Python shutdown or engine exit. Existence checks (hasattr, getattr with a default) are misses too, so a
+	 * resolver that starts modules starts them for probes as well. Unbound by default, which leaves the miss
+	 * an AttributeError; it has a single owner, the host process, which should check IsBound before binding it.
+	 */
+	virtual FOnPythonResolveMissingUnrealName& OnResolveMissingUnrealName() = 0;
+
+	/**
 	 * Wrapper around OnPythonConfigured that will either register the callback, or call it immediately if IsPythonConfigured is already true.
 	 */
 	void RegisterOnPythonConfigured(FSimpleDelegate&& Callback)

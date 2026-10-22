@@ -10,6 +10,8 @@
 
 // Note: The types in this header are used by IPythonScriptPlugin, so MUST be inline as they CANNOT require linkage to use
 
+class UField;
+
 /**
  * A Python Content Module owns the Python lifetime of a mounted content root.
  * Its scripts, generated Unreal types and callbacks are cleaned up together. Python can unload while the content
@@ -29,6 +31,9 @@ struct FPythonContentModuleInfo
 
 /** Delegate called with the Python Content Module being loaded or unloaded. */
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnPythonContentModuleEvent, const FPythonContentModuleInfo&);
+
+/** Delegate asked for the native type a missing unreal.<Name> refers to; returns null if there is none. */
+DECLARE_DELEGATE_RetVal_OneParam(const UField*, FOnPythonResolveMissingUnrealName, const FString& /*PythonName*/);
 
 /** Types of log output that Python can give. */
 UENUM()

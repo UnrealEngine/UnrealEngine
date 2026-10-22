@@ -2418,6 +2418,19 @@ PyTypeObject* FPyWrapperTypeRegistry::GetOrGenerateWrappedClassType(const UClass
 	return PyType;
 }
 
+bool FPyWrapperTypeRegistry::GenerateWrappedTypeOnDemand(const UField* InType)
+{
+	FGeneratedWrappedTypeReferences GeneratedWrappedTypeReferences;
+	TSet<FName> DirtyModules;
+
+	// Force-exported as a reference from a wrapped type is, so whether the type exists no longer depends on what was wrapped first
+	const PyTypeObject* PyType = GenerateWrappedTypeForObject(InType, GeneratedWrappedTypeReferences, DirtyModules, EPyTypeGenerationFlags::ForceShouldExport);
+	GenerateWrappedTypesForReferences(GeneratedWrappedTypeReferences, DirtyModules);
+	NotifyModulesDirtied(DirtyModules);
+
+	return PyType != nullptr;
+}
+
 namespace UE::Python::Private
 {
 

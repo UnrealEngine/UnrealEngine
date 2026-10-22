@@ -141,6 +141,7 @@ public:
 	virtual FSimpleMulticastDelegate& OnPythonConfigured() override;
 	virtual FSimpleMulticastDelegate& OnPythonInitialized() override;
 	virtual FSimpleMulticastDelegate& OnPythonShutdown() override;
+	virtual FOnPythonResolveMissingUnrealName& OnResolveMissingUnrealName() override;
 	virtual FOnPythonContentModuleEvent& OnPythonContentModuleLoaded() override;
 	virtual FDelegateHandle RegisterOnPythonContentModuleLoaded(FOnPythonContentModuleEvent::FDelegate&& Callback) override;
 	virtual FOnPythonContentModuleEvent& OnPythonContentModuleUnloading() override;
@@ -260,6 +261,12 @@ private:
 	/** unreal.generate_stub_file() -- request stub generation on demand, bypassing the developer-mode
 	    gate but still going through the same deferred/debounced path as automatic requests. */
 	static PyObject* GenerateStubFile(PyObject* InSelf);
+
+	/** unreal.__getattr__ (PEP 562): only reached for names the module doesn't have */
+	static PyObject* UnrealModuleGetAttr(PyObject* InSelf, PyObject* InName);
+
+	/** gc.callbacks entry: tracks Python collections in progress */
+	static PyObject* OnPythonGarbageCollection(PyObject* InSelf, PyObject* InArgs);
 
 	void Tick(const float InDeltaTime);
 
@@ -596,6 +603,10 @@ private:
 	FSimpleMulticastDelegate OnPythonConfiguredDelegate;
 	FSimpleMulticastDelegate OnPythonInitializedDelegate;
 	FSimpleMulticastDelegate OnPythonShutdownDelegate;
+	FOnPythonResolveMissingUnrealName OnResolveMissingUnrealNameDelegate;
+
+	/** Nesting depth of Python garbage collections in progress on the game thread (gc.callbacks), whose finalizers may miss unreal.<Name> lookups */
+	int32 PythonGarbageCollectionDepth = 0;
 	FOnPythonContentModuleEvent OnPythonContentModuleLoadedDelegate;
 	FOnPythonContentModuleEvent OnPythonContentModuleUnloadingDelegate;
 	FOnPythonContentModuleEvent OnPythonContentModuleUnloadedDelegate;
