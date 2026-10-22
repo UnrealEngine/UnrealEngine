@@ -1645,9 +1645,9 @@ void FEntityEditorModule::OnPreForceDeleteObjects(const TArray<UObject*>& Object
 	for (UObject* Object : Objects)
 	{
 		const UEntityPrefab* PrefabAsset = Cast<UEntityPrefab>(Object);
-		if (const UClass* PrefabClass = PrefabAsset ? PrefabAsset->GeneratedClass : nullptr)
+		if (PrefabAsset && PrefabAsset->GeneratedClass)
 		{
-			PrefabBlueprints.Add(PrefabClass);
+			PrefabBlueprints.Add(PrefabAsset->GeneratedClass);
 		}
 	}
 
