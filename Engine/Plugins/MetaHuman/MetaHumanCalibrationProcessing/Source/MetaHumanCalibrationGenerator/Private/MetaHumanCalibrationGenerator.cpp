@@ -804,6 +804,9 @@ UMetaHumanCalibrateAsyncResult* UMetaHumanCalibrationGenerator::GenerateCalibrat
 		return Result;
 	}
 
+	// ValidateCapture rejects a null capture.
+	check(CaptureData);
+
 	// The same steps as the instance API, on a generator private to this call. UObjects are created on the game
 	// thread and kept alive by the worker until it finishes.
 	TStrongObjectPtr<UFootageCaptureData> CaptureRef(CaptureData);

@@ -373,6 +373,9 @@ UMetaHumanProposeFramesAsyncResult* UMetaHumanCalibrationAutoFrameSelector::Prop
 		return Result;
 	}
 
+	// ValidateCapture rejects a null capture.
+	check(CaptureData);
+
 	// UObjects are created on the game thread and kept alive by the worker until it finishes.
 	TStrongObjectPtr<UFootageCaptureData> CaptureRef(CaptureData);
 	TStrongObjectPtr<UMetaHumanCalibrationGeneratorConfig> ConfigRef(BuildGeneratorConfig(BoardConfig));
