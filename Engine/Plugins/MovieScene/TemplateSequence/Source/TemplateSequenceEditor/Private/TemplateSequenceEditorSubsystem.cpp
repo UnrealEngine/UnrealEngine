@@ -45,7 +45,7 @@ namespace UE::TemplateSequenceEditor::Private
 	UMovieScene* GetScriptableMovieScene(UTemplateSequence* TemplateSequence, bool bRequireWritable)
 	{
 		UMovieScene* MovieScene = IsValid(TemplateSequence) ? TemplateSequence->GetMovieScene() : nullptr;
-		if (!IsValid(MovieScene))
+		if (!IsValid(TemplateSequence) || !IsValid(MovieScene))
 		{
 			RaiseScriptingError(TEXT("A valid template sequence is required"));
 			return nullptr;
