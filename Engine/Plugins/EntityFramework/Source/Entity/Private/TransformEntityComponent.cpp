@@ -11,6 +11,7 @@
 #include "MassCommonFragments.h"
 #include "EntityMassHelper.h"
 #include "Mass/EntityView.h"
+#include "Net/Core/PushModel/PushModel.h"
 #include "Net/UnrealNetwork.h"
 #include "ReplicationEntityComponent.h"
 #include "SceneGraphNetAPI.h"
@@ -55,6 +56,15 @@ namespace UE::TransformUtils
 
 	static const FName LocalTransformPropertyName = TEXT("__verse_0x272F15E7_LocalTransformInternal");
 	static uint16 LocalTransformRepIndex = UINT16_MAX;
+
+	// The local transform changes often, so mark it by its cached RepIndex instead of EntityReplicationUtil::MarkPropertyDirty's lookup.
+	static void MarkLocalTransformDirty(const verse::transform_component* Component)
+	{
+		if (LocalTransformRepIndex != UINT16_MAX)
+		{
+			MARK_PROPERTY_DIRTY_UNSAFE(Component, LocalTransformRepIndex);
+		}
+	}
 }
 
 namespace verse 
@@ -80,6 +90,8 @@ void transform_component::GetLifetimeReplicatedProps( TArray<FLifetimeProperty>&
 			UE::TransformUtils::LocalTransformRepIndex = LocalTransformProperty->RepIndex;
 		}
 	}
+
+	UE::Net::EntityReplicationUtil::MakeLifetimePropertiesPushBased(*this, *StaticClass(), OutLifetimeProps);
 }
 
 void transform_component::BeginDestroy()
@@ -318,6 +330,8 @@ void transform_component::SetOriginInternal(TInterfaceInstance<origin> NewOrigin
 
 	OriginProxyInternal.Set(TInterfaceInstance<origin>(GetOrCreateOriginProxy(NewOrigin, Entity, this)), this);
 	OriginInternal.Set(TInterfaceInstance<origin>(NewOrigin), this);
+	UE::Net::EntityReplicationUtil::MarkPropertyDirty(*this, &OriginProxyInternal);
+	UE::Net::EntityReplicationUtil::MarkPropertyDirty(*this, &OriginInternal);
 
 	if (bIsReplicating)
 	{
@@ -386,6 +400,8 @@ void transform_component::ResetOrigin()
 		}
 		OriginInternal.Set(TOptional<TInterfaceInstance<origin>>(), this);
 		OriginProxyInternal.Set(TOptional<TInterfaceInstance<origin>>(), this);
+		UE::Net::EntityReplicationUtil::MarkPropertyDirty(*this, &OriginInternal);
+		UE::Net::EntityReplicationUtil::MarkPropertyDirty(*this, &OriginProxyInternal);
 		ReevaluateOriginAndUpdateTransform(ETransformChangedSignal::Signal);
 	}
 }
@@ -460,6 +476,7 @@ void transform_component::SetGlobalFTransform(const FTransform& NewGlobalTransfo
 		GlobalTransformInternal.Set(VerseSpatialMath::CreateFromFTransform(NewGlobalTransform), this);
 
 		LocalTransformInternal.Set( VerseSpatialMath::CreateFromFTransform(NewGlobalTransform.GetRelativeTransform(LastDependentTransform)), this);
+		UE::TransformUtils::MarkLocalTransformDirty(this);
 
 		OnTransformUpdated();
 	}
@@ -496,6 +513,7 @@ void transform_component::SetLocalFTransform(const FTransform& NewLocalTransform
 		Modify(/*bAlwaysMarkDirty*/false);
 		
 		LocalTransformInternal.Set(VerseSpatialMath::CreateFromFTransform(NewLocalTransform), this);
+		UE::TransformUtils::MarkLocalTransformDirty(this);
 
 		GlobalTransformInternal.Set(VerseSpatialMath::CreateFromFTransform(NewLocalTransform * LastDependentTransform), this);
 
@@ -608,6 +626,7 @@ void transform_component::InitializeTransformDependency()
 			if (CurrentOrigin.IsSet() && !OriginProxyInternal.Get().IsSet())
 			{
 				OriginProxyInternal.Set(TInterfaceInstance<origin>(GetOrCreateOriginProxy(CurrentOrigin.GetValue(), Entity, this)), this);
+				UE::Net::EntityReplicationUtil::MarkPropertyDirty(*this, &OriginProxyInternal);
 			}
 
 			AddOriginToReplication();
@@ -787,6 +806,7 @@ void transform_component::ReevaluateOriginAndUpdateTransformInternal(ETransformC
 		if (bForceOnTransformUpdate || !VerseSpatialMath::GetFTransform(LocalTransformInternal.Get()).Equals(NewLocalTransform))
 		{
 			LocalTransformInternal.Set(VerseSpatialMath::CreateFromFTransform(NewLocalTransform), this);
+			UE::TransformUtils::MarkLocalTransformDirty(this);
 			OnTransformUpdated(TransformChangedSignal);
 		}
 	}
