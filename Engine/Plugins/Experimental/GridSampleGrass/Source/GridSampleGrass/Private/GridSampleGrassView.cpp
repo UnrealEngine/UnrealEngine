@@ -48,7 +48,9 @@ FGridSampleGrassView& FGridSampleGrassViews::FindOrAdd(const FSceneView& View, u
 const FGridSampleGrassView* FGridSampleGrassViews::FindForDraw(const FSceneView& View) const
 {
 	const TUniquePtr<FGridSampleGrassView>* Own = Views.Find(View.GetViewKey());
-	return (Own && (*Own)->InstancePooled.IsValid()) ? Own->Get() : FirstView;
+	// Out of reach, draw nothing. Not stale instances, and not another view's grass.
+	const FGridSampleGrassView* GrassView = (Own && ((*Own)->InstancePooled.IsValid() || (*Own)->bOutOfReach)) ? Own->Get() : FirstView;
+	return (GrassView && !GrassView->bOutOfReach) ? GrassView : nullptr;
 }
 
 void FGridSampleGrassViews::Release()

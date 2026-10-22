@@ -75,6 +75,8 @@ namespace GridSampleGrassExpansion
 		FVector2f SplineMaskHalfExtentCm = FVector2f(1.0f, 1.0f);
 		/** X and Y decode feathering and falloff, Z is the target clump size. A zero decode disables that effect. */
 		FVector3f SplineEdgeParams = FVector3f(0.0f, 0.0f, 1.0f);
+		/** Preset fields fade grass at their grass actor outlines, using the coverage texture. */
+		bool bOutlineFade = false;
 		/** False when no interactor is present and the map has decayed, the bend fetch is then skipped. */
 		bool bUseDeformationMap = true;
 		bool bUseHeight = false;
@@ -89,6 +91,8 @@ namespace GridSampleGrassExpansion
 		uint32 HeightRevision = 0;
 		/** Owned by the proxy, required when bUseHeight is set. */
 		FGridSampleGrassHeightCache* HeightCache = nullptr;
+		/** When set, each cell takes its height from the grass actor that owns it. Needs the coverage texture. */
+		TConstArrayView<FGridSampleGrassChunkPlane> ChunkPlanes;
 
 		/** Artist tuning for ring blending, card density ramps and per-instance variation. */
 		FVector4f RingBoundaryJitterCm = FVector4f::One() * GridSampleGrassDefaultBoundaryJitterCm;
@@ -156,6 +160,10 @@ namespace GridSampleGrassGridmap
 		TConstArrayView<FGridSampleGrassInteractor> Interactors;
 		/** Field exclusions, filtered to the current window when rebuilding the seed texture. */
 		const GridSampleGrassExclusion::FPackedShapes* Exclusions = nullptr;
+		/** Grass actor outlines, one plane each. Cells outside all of them get no grass, and overlaps grow on the highest one. */
+		const FGridSampleGrassChunkShapes* Chunks = nullptr;
+		/** Preset fields widen the coverage range to fit their outline fades. */
+		float MinCoverageRangeCm = 0.0f;
 	};
 
 	struct FUpdateOutputs
@@ -293,9 +301,11 @@ namespace GridSampleGrassCVars
 	float GetDeformationScale();
 	bool IsGridmapUpdateForced();
 	float GetDeformationRecoverySecondsOverride();
+	bool IsSkipOutOfReachEnabled();
 	int32 GetForceRing();
 	int32 GetForceType();
 	EGridSampleGrassDebugMode GetDebugMode();
+	FString GetDebugField();
 }
 
 struct FGridSampleGrassClumpGeometry
@@ -361,9 +371,13 @@ public:
 	/** Called during proxy creation or concurrent end-of-frame dynamic updates. */
 	void SetHeightWindow_Concurrent(const FGridSampleGrassHeightWindow& Window, uint32 Revision);
 	void SetExclusions_GameThread(const GridSampleGrassExclusion::FPackedShapes& Shapes);
+	/** Swaps a preset field's outlines without rebuilding the proxy. */
+	void SetChunkShapes_GameThread(const FGridSampleGrassChunkShapes& Shapes);
 
 	/** Textures behind the grass drawn in this view. */
 	TRefCountPtr<IPooledRenderTarget> GetDebugTexture(EGridSampleGrassDebugTexture DebugTexture, const FSceneView& View) const;
+	/** Matched by r.GridSampleGrass.DebugField, see UGridSampleGrassComponent::GetDebugFieldName. */
+	const FString& GetDebugName() const { return DebugName; }
 
 	/** Game-thread snapshot of everything the render thread needs. */
 	struct FConfig
@@ -420,7 +434,18 @@ public:
 
 private:
 	FConfig Config;
+	FString DebugName;
 	bool bUseHeight = false;
+	/** A preset field. With no grass actors left it grows nothing. */
+	bool bChunkField = false;
+	/** Blades stand on the plane of the grass actor that owns their cell. Sets bUseHeight without a height texture. */
+	bool bChunkPlanes = false;
+	/** Render thread copy, see SetChunkShapes_GameThread. */
+	FGridSampleGrassChunkShapes ChunkShapes;
+	/** Bumped on every outline change. Cells store actor indices, so any change rewrites them all. */
+	uint32 ChunkRevision = 0;
+	/** No grass can be placed farther than this from the camera, in XY. */
+	float ReachCm = 0.0f;
 	FTextureReferenceRHIRef HeightTextureReference;
 	FVector4f HeightTransform = FVector4f::Zero();
 	FVector3f HeightDecode = FVector3f::ZeroVector;
@@ -454,6 +479,8 @@ private:
 	FVector2f SplineMaskCenterCm = FVector2f::ZeroVector;
 	FVector2f SplineMaskHalfExtentCm = FVector2f(1.0f, 1.0f);
 	FVector3f SplineEdgeParams = FVector3f(0.0f, 0.0f, 1.0f);
+	/** A preset field's coverage range, wide enough for its fades. */
+	float OutlineFadeRangeCm = 0.0f;
 	TArray<FGridSampleGrassBinInfo> BinTable;
 	uint32 TotalInstanceCapacity = 0;
 	FGridSampleGrassViews GrassViews;
@@ -468,6 +495,8 @@ private:
 	void UpdateFrameUniformBuffers(FGridSampleGrassView& GrassView, FIntPoint OriginCell, EGridSampleGrassDebugMode DebugMode);
 	void UpdateManualFetchBuffers(FRDGBuilder& GraphBuilder, FGridSampleGrassView& GrassView);
 	float UpdateDynamicDensityScale(FGridSampleGrassView& GrassView, const FSceneView& View);
+	/** False when no part of the field is within ReachCm of the camera. */
+	bool IsInReach(const FVector& ViewOrigin) const;
 
 	/** Clump mesh buffers indexed [Type * GridSampleGrassMeshSlotsPerType + mesh slot]. */
 	TArray<FGridSampleGrassClumpBuffers> ClumpBuffers;

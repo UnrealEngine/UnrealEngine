@@ -2,6 +2,21 @@
 
 #pragma once
 
+// The plane a grass actor's blades stand on. Must match FGridSampleGrassChunkPlane in GridSampleGrassExclusion.h.
+struct FGridSampleGrassChunkPlane
+{
+	float2 OriginCm;
+	float OriginZCm;
+	uint ChunkIndex;
+	float2 SlopeZ;
+	float2 Padding;
+};
+
+float GridSampleGrassChunkPlaneHeight(FGridSampleGrassChunkPlane Plane, float2 PositionCm)
+{
+	return Plane.OriginZCm + dot(PositionCm - Plane.OriginCm, Plane.SlopeZ);
+}
+
 // Hash and placement helpers.
 
 // PCG hash, nearby inputs give unrelated results and any chunk of the output bits works as a random value, so grid and index inputs are fine.

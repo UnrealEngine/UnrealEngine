@@ -7,6 +7,7 @@
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "CoreTypes.h"
+#include "Math/Box.h"
 #include "Math/Box2D.h"
 #include "Math/NumericLimits.h"
 #include "Math/Vector2D.h"
@@ -68,6 +69,8 @@ namespace GridSampleGrassExclusion
 			Shape.VertexCount = (uint32)PolygonCm.Num();
 			VerticesCm.Append(PolygonCm.GetData(), PolygonCm.Num());
 		}
+
+		bool operator==(const FPackedShapes&) const = default;
 	};
 
 	/** Queue a rebuild of every footprint in one world at end of frame. Use after mesh or collision asset edits, undo and Blueprint recompiles. */
@@ -89,3 +92,43 @@ namespace GridSampleGrassExclusion
 	/** Drop the footprints kept for a world, or for every world when World is null. The next update rebuilds them all. */
 	void ForgetWorld(const UWorld* World);
 }
+
+/** The plane a grass actor's blades stand on. Must match FGridSampleGrassChunkPlane in GridSampleGrassCommon.ush. */
+struct FGridSampleGrassChunkPlane
+{
+	FVector2f OriginCm = FVector2f::ZeroVector;
+	float OriginZCm = 0.0f;
+	/** The actor's index in its field, so a coverage cell can say which actor owns it. */
+	uint32 ChunkIndex = 0;
+	/** Height change per cm along world X and Y. */
+	FVector2f SlopeZ = FVector2f::ZeroVector;
+	FVector2f Padding = FVector2f::ZeroVector;
+
+	float GetHeightCm(const FVector2f& PointCm) const
+	{
+		return OriginZCm + FVector2f::DotProduct(PointCm - OriginCm, SlopeZ);
+	}
+
+	bool operator==(const FGridSampleGrassChunkPlane&) const = default;
+};
+
+static_assert(sizeof(FGridSampleGrassChunkPlane) == 32, "FGridSampleGrassChunkPlane must match the HLSL struct.");
+
+/** All grass actor outlines of one field and their planes, in the same order. */
+struct FGridSampleGrassChunkShapes
+{
+	/** Cells store the owning actor in 16 bits, and this value means none. */
+	static constexpr uint32 NoChunk = 0xffffu;
+
+	GridSampleGrassExclusion::FPackedShapes Outlines;
+	TArray<FGridSampleGrassChunkPlane> Planes;
+	/** World bounds of all outlines, with Z covering every plane inside its outline. */
+	FBox BoundsCm = FBox(ForceInit);
+
+	bool IsEmpty() const
+	{
+		return Outlines.Shapes.IsEmpty();
+	}
+
+	bool operator==(const FGridSampleGrassChunkShapes&) const = default;
+};

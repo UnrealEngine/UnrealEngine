@@ -22,6 +22,7 @@ StructuredBuffer<FGridSampleGrassBinInfo> BinTable;
 RWByteAddressBuffer InstanceData;
 RWBuffer<uint> BinCounts;
 int2 GridOriginCell;
+int4 DispatchRect;	// xy: first texel, zw: texels dispatched
 // Channel layouts live on FGridSampleGrassExpandCS::FParameters.
 uint4 GridParams;
 uint4 BinParams;
@@ -64,7 +65,7 @@ float SampleLandscapeTriangle(float H00, float H10, float H01, float H11, float2
 }
 #endif
 
-#if GRIDSAMPLEGRASS_HEIGHT
+#if GRIDSAMPLEGRASS_HEIGHT == 1
 Texture2D<float> HeightTexture;
 SamplerState HeightSampler;	// point and clamp, so a gather returns the raw corner heights
 float4 HeightTransform;
@@ -109,6 +110,25 @@ bool SampleRootHeight(float2 XY, out float RootZ)
 #if GRIDSAMPLEGRASS_COVERAGE
 Texture2D<float4> CoverageTexture;
 SamplerState CoverageSampler;
+#endif
+
+#if GRIDSAMPLEGRASS_HEIGHT == 2
+StructuredBuffer<FGridSampleGrassChunkPlane> ChunkPlanes;
+float3 HeightDecode;	// x: lowest chunk Z, y: Z range of all chunks, z: 1
+
+// Height of the grass actor that owns this cell. Load, don't sample, or steps between actors turn into ramps.
+bool SampleChunkHeight(float2 XY, int2 Texel, out float RootZ)
+{
+	const float2 ChunkBytes = round(CoverageTexture.Load(int3(Texel, 0)).gb * 255.0);
+	const uint ChunkIndex = (uint)ChunkBytes.x | ((uint)ChunkBytes.y << 8u);
+	RootZ = 0.0;
+	if (ChunkIndex == (uint)GRIDSAMPLEGRASS_NO_CHUNK)
+	{
+		return false;
+	}
+	RootZ = GridSampleGrassChunkPlaneHeight(ChunkPlanes[ChunkIndex], XY);
+	return true;
+}
 #endif
 
 #define GRIDSAMPLEGRASS_FLAG_SPLINE_MASK 1u
@@ -194,14 +214,14 @@ void ExpandMainCS(uint3 ThreadId : SV_DispatchThreadID)
 {
 	const uint GridRes = GridParams.x;
 	const uint SlotsPerCell = GridParams.y * GridParams.y;
-	if (ThreadId.x >= GridRes * SlotsPerCell || ThreadId.y >= GridRes)
+	if (ThreadId.x >= (uint)DispatchRect.z * SlotsPerCell || ThreadId.y >= (uint)DispatchRect.w)
 	{
 		return;
 	}
 
 	const uint TexelX = ThreadId.x / SlotsPerCell;
 	const uint Slot = ThreadId.x - TexelX * SlotsPerCell;
-	const int2 Texel = int2(TexelX, ThreadId.y);
+	const int2 Texel = int2(TexelX, ThreadId.y) + DispatchRect.xy;
 	const int2 Cell = GridOriginCell + Texel;
 
 	const float LastEnd = RingParams.y;
@@ -251,14 +271,23 @@ void ExpandMainCS(uint3 ThreadId : SV_DispatchThreadID)
 	}
 #if GRIDSAMPLEGRASS_COVERAGE
 	// Align coverage texel centres with grass cell centres. This puts the texture edges between cells.
+#if GRIDSAMPLEGRASS_OUTLINE_FADE
+	const float4 Coverage = CoverageTexture.SampleLevel(CoverageSampler, (WorldPosCm - float2(GridOriginCell) * DistanceParams.x) / ((float)GridRes * DistanceParams.x), 0);
+	if (Coverage.r <= 0.5)
+#else
 	if (CoverageTexture.SampleLevel(CoverageSampler, (WorldPosCm - float2(GridOriginCell) * DistanceParams.x) / ((float)GridRes * DistanceParams.x), 0).r <= 0.5)
+#endif
 	{
 		return;
 	}
 #endif
 #if GRIDSAMPLEGRASS_HEIGHT
 	float RootZ;
+#if GRIDSAMPLEGRASS_HEIGHT == 2
+	if (!SampleChunkHeight(WorldPosCm, Texel, RootZ))
+#else
 	if (!SampleRootHeight(WorldPosCm, RootZ))
+#endif
 	{
 		return;
 	}
@@ -343,6 +372,18 @@ void ExpandMainCS(uint3 ThreadId : SV_DispatchThreadID)
 			EdgeScale = half(lerp(SplineEdgeParams.z, 1.0, smoothstep(0.0, 1.0, Inside.z * SplineEdgeParams.y)));
 		}
 	}
+#if GRIDSAMPLEGRASS_OUTLINE_FADE
+	// Spline-style fades from the grass actor outlines. Falloff uses the blade root since there is no clump centre here.
+	const float OutlineInside = Coverage.a - 0.5;
+	if (SplineEdgeParams.x > 0.0)
+	{
+		PassRate *= half(saturate(OutlineInside * SplineEdgeParams.x));
+	}
+	if (SplineEdgeParams.y > 0.0)
+	{
+		EdgeScale = half(lerp(SplineEdgeParams.z, 1.0, smoothstep(0.0, 1.0, OutlineInside * SplineEdgeParams.y)));
+	}
+#endif
 	if (GridSampleGrassSlotRand(Cell, Slot, GridParams.z, 5u) >= float(PassRate))
 	{
 		return;

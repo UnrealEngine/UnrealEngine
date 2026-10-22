@@ -69,6 +69,9 @@ struct FGridSampleGrassView
 	float SmoothedDynamicDensityScale = 1.0f;
 	FVector LastDynamicDensityViewOrigin = FVector::ZeroVector;
 	double LastDynamicDensityTimeSeconds = -1.0;
+	/** True while the field is out of this view's reach, so it draws nothing. */
+	bool bOutOfReach = false;
+	double OutOfReachSinceSeconds = 0.0;
 
 	/** Inputs of the last expansion, compared every frame to decide whether its instances can be drawn again. */
 	FVector LastExpandViewOrigin = FVector(TNumericLimits<double>::Max());
@@ -84,6 +87,7 @@ struct FGridSampleGrassView
 	TArray<float> LastExpandLandscapeLodTable;
 	/** Exclusion shapes near the last expanded window, see HashExclusionsNearWindow. */
 	uint32 LastExpandExclusionHash = 0;
+	uint32 LastExpandChunkRevision = 0;
 
 	/** Same order as the proxy's BinTable, each bakes its bin's buffer offsets into its stream offsets. */
 	TIndirectArray<FGridSampleGrassVertexFactory> VertexFactories;
@@ -108,7 +112,7 @@ public:
 	/** Also frees views that stopped drawing. */
 	FGridSampleGrassView& FindOrAdd(const FSceneView& View, uint64 FrameNumber);
 
-	/** The view's own grass once built. Views that never build, such as scene captures, draw the first view of the frame. */
+	/** The view's own grass once built. Views that never build, such as scene captures, draw the first view of the frame. Null while out of reach. */
 	const FGridSampleGrassView* FindForDraw(const FSceneView& View) const;
 
 	void Release();

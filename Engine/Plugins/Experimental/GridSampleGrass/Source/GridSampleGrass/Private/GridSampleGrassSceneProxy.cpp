@@ -284,6 +284,34 @@ static UMaterialInterface* ValidateGrassMaterial(UMaterialInterface* Material, c
 	return Material;
 }
 
+// Turns fade widths in cm into the scales the shader multiplies stored distances by.
+static FVector3f MakeEdgeFadeParams(const FGridSampleGrassTuning& Tuning, float FeatherRangeCm, float FalloffRangeCm)
+{
+	const float FeatherCm = FMath::Min(Tuning.CoverageSplineFeatherCm, FeatherRangeCm);
+	const float FalloffCm = FMath::Min(Tuning.CoverageEdgeFalloffCm, FalloffRangeCm);
+	return FVector3f(
+		FeatherCm > UE_SMALL_NUMBER ? 2.0f * FeatherRangeCm / FeatherCm : 0.0f,
+		FalloffCm > UE_SMALL_NUMBER ? 2.0f * FalloffRangeCm / FalloffCm : 0.0f,
+		FMath::Clamp(Tuning.CoverageEdgeTargetSize, 0.0f, 1.0f));
+}
+
+// A preset field's rectangle is the box around all its grass actors, so cells outside it are skipped early.
+static void SetChunkPlaneRect(const FBox& ChunkBoundsCm, FGridSampleGrassSceneProxy::FConfig& Config)
+{
+	Config.PlaneCenterCm = FVector2f(FVector2D(ChunkBoundsCm.GetCenter()));
+	Config.PlaneHalfExtentCm = FVector2f(FVector2D(ChunkBoundsCm.GetExtent()));
+}
+
+// No blade can be placed farther than this from the camera. Used by both the expansion and the reach check.
+static float GetCoarseRejectCm(const FVector4f& RingEndsCm, const FVector4f& RingJitterCm, uint32 NumRings, float MarginCm, float CellSizeCm)
+{
+	for (uint32 RingIndex = 0; RingIndex < NumRings; ++RingIndex)
+	{
+		MarginCm = FMath::Max(MarginCm, RingJitterCm[RingIndex]);
+	}
+	return RingEndsCm[NumRings - 1] + MarginCm + CellSizeCm * UE_SQRT_2;
+}
+
 FGridSampleGrassSceneProxy::FGridSampleGrassSceneProxy(UGridSampleGrassComponent* Component)
 	: FPrimitiveSceneProxy(Component, TEXT("GridSampleGrass"))
 {
@@ -291,15 +319,19 @@ FGridSampleGrassSceneProxy::FGridSampleGrassSceneProxy(UGridSampleGrassComponent
 	// A field is tens of thousands of blades, so the per-silhouette outline turns it solid orange.
 	bWantsSelectionOutline = false;
 
-	const FGridSampleGrassTuning& Tuning = Component->Tuning;
+	const FGridSampleGrassTuning& Tuning = Component->GetDrawTuning();
 
+	DebugName = Component->GetDebugFieldName();
 	Config.Tuning = Tuning;
-	bUseHeight = Component->IsLandscapeHeightEnabled();
-	if (bUseHeight)
+	bChunkField = Component->UsesChunkShapes();
+	bChunkPlanes = bChunkField && !Component->IsLandscapeHeightEnabled();
+	bUseHeight = Component->IsLandscapeHeightEnabled() || bChunkPlanes;
+	if (Component->IsLandscapeHeightEnabled())
 	{
 		SetHeightWindow_Concurrent(Component->GetHeightWindow(), Component->GetHeightRevision());
 	}
 	Exclusions = Component->GetPublishedExclusions();
+	ChunkShapes = Component->GetChunkShapes();
 	Config.Tuning.DynamicDensity.Sanitize();
 
 	Config.CellSizeCm = Tuning.CellSizeCm;
@@ -338,6 +370,10 @@ FGridSampleGrassSceneProxy::FGridSampleGrassSceneProxy(UGridSampleGrassComponent
 	const auto RectHalfExtent = [](double HalfExtentCm) { return HalfExtentCm > 0.0 ? (float)HalfExtentCm : TNumericLimits<float>::Max(); };
 	Config.PlaneHalfExtentCm = FVector2f(RectHalfExtent(Component->PlaneHalfExtentCm.X), RectHalfExtent(Component->PlaneHalfExtentCm.Y));
 	Config.PlaneZCm = (float)Location.Z;
+	if (bChunkField)
+	{
+		SetChunkPlaneRect(ChunkShapes.BoundsCm, Config);
+	}
 	Config.NumTypes = (uint32)FMath::Clamp(Tuning.GrassTypes.Num(), 1, GridSampleGrassMaxTypes);
 	Config.NumAzimuths = (uint32)FMath::Clamp(Tuning.Impostor.AzimuthCount, GridSampleGrassMinAzimuths, GridSampleGrassMaxAzimuths);
 	Config.ImpostorDensityScale = Tuning.Impostor.DensityScale;
@@ -393,6 +429,7 @@ FGridSampleGrassSceneProxy::FGridSampleGrassSceneProxy(UGridSampleGrassComponent
 			Config.RingBladesPerClump[RingIndex] = bDemoteRings ? FMath::Min(Blades, StepBlades) : Blades;
 		}
 	}
+	ReachCm = GetCoarseRejectCm(Config.RingEndsCm, Config.RingBoundaryJitterCm, Config.NumRings, Tuning.Lod.CoarseRejectMarginCm, Config.CellSizeCm);
 
 	float MaxBladeHeightCm = 0.0f;
 	float MaxClumpExtentCm = 0.0f;
@@ -507,12 +544,14 @@ FGridSampleGrassSceneProxy::FGridSampleGrassSceneProxy(UGridSampleGrassComponent
 		// Clamp fades to the distances stored in the mask, then keep only the shader scales.
 		const float FeatherRangeCm = FMath::Max(Component->GetSplineMaskFeatherRangeCm(), 1.0f);
 		const float FalloffRangeCm = FMath::Max(Component->GetSplineMaskFalloffRangeCm(), 1.0f);
-		const float FeatherCm = FMath::Min(Tuning.CoverageSplineFeatherCm, FeatherRangeCm);
-		const float FalloffCm = FMath::Min(Tuning.CoverageEdgeFalloffCm, FalloffRangeCm);
-		SplineEdgeParams = FVector3f(
-			FeatherCm > UE_SMALL_NUMBER ? 2.0f * FeatherRangeCm / FeatherCm : 0.0f,
-			FalloffCm > UE_SMALL_NUMBER ? 2.0f * FalloffRangeCm / FalloffCm : 0.0f,
-			FMath::Clamp(Tuning.CoverageEdgeTargetSize, 0.0f, 1.0f));
+		SplineEdgeParams = MakeEdgeFadeParams(Tuning, FeatherRangeCm, FalloffRangeCm);
+	}
+	else if (bChunkField)
+	{
+		// Wider fades would mean more edge tests per coverage cell.
+		constexpr float MaxOutlineFadeCm = 400.0f;
+		OutlineFadeRangeCm = FMath::Max(GridSampleGrassExclusion::CoverageRangeCells * Config.CellSizeCm, FMath::Min(FMath::Max(Tuning.CoverageSplineFeatherCm, Tuning.CoverageEdgeFalloffCm), MaxOutlineFadeCm));
+		SplineEdgeParams = MakeEdgeFadeParams(Tuning, OutlineFadeRangeCm, OutlineFadeRangeCm);
 	}
 	// Rings are sorted, so the first card ring starts the card band.
 	{
@@ -701,6 +740,21 @@ void FGridSampleGrassSceneProxy::SetExclusions_GameThread(const GridSampleGrassE
 	ENQUEUE_RENDER_COMMAND(UpdateGridSampleGrassExclusions)([this, NewShapes = Shapes](FRHICommandListImmediate&) mutable
 	{
 		Exclusions = MoveTemp(NewShapes);
+	});
+}
+
+void FGridSampleGrassSceneProxy::SetChunkShapes_GameThread(const FGridSampleGrassChunkShapes& Shapes)
+{
+	// Grass turning away from level sends its first outline while its mask proxy still waits to be replaced.
+	if (!bChunkField)
+	{
+		return;
+	}
+	ENQUEUE_RENDER_COMMAND(UpdateGridSampleGrassChunks)([this, NewShapes = Shapes](FRHICommandListImmediate&) mutable
+	{
+		ChunkShapes = MoveTemp(NewShapes);
+		SetChunkPlaneRect(ChunkShapes.BoundsCm, Config);
+		++ChunkRevision;
 	});
 }
 
@@ -930,6 +984,7 @@ void FGridSampleGrassSceneProxy::GetDynamicMeshElements(const TArray<const FScen
 		{
 			continue;
 		}
+		// Null when the field is out of this view's reach, so nothing is drawn.
 		const FGridSampleGrassView* GrassView = GrassViews.FindForDraw(*Views[ViewIndex]);
 		if (!GrassView || !GrassView->InstancePooled.IsValid())
 		{
@@ -984,6 +1039,24 @@ void FGridSampleGrassSceneProxy::GetDynamicMeshElements(const TArray<const FScen
 	}
 }
 
+bool FGridSampleGrassSceneProxy::IsInReach(const FVector& ViewOrigin) const
+{
+	const FVector2D ViewXY(ViewOrigin);
+	const double ReachSqr = FMath::Square((double)ReachCm);
+	// Expansion keeps cells up to half a cell outside the rectangle, so pad by that.
+	const FVector2D PaddingCm(0.5 * Config.CellSizeCm);
+	const auto IsBoxInReach = [&ViewXY, &PaddingCm, ReachSqr](const FVector2D& MinCm, const FVector2D& MaxCm)
+	{
+		return FBox2D(MinCm, MaxCm).ExpandBy(PaddingCm).ComputeSquaredDistanceToPoint(ViewXY) <= ReachSqr;
+	};
+	if (!bChunkField)
+	{
+		const FVector2D CenterCm(Config.PlaneCenterCm);
+		return IsBoxInReach(CenterCm - FVector2D(Config.PlaneHalfExtentCm), CenterCm + FVector2D(Config.PlaneHalfExtentCm));
+	}
+	return ChunkShapes.Outlines.Shapes.ContainsByPredicate([&IsBoxInReach](const GridSampleGrassExclusion::FPackedShape& Shape) { return IsBoxInReach(FVector2D(Shape.BoundsMinCm), FVector2D(Shape.BoundsMaxCm)); });
+}
+
 float FGridSampleGrassSceneProxy::UpdateDynamicDensityScale(FGridSampleGrassView& GrassView, const FSceneView& View)
 {
 	const FGridSampleGrassDynamicDensityTuning& Tuning = Config.Tuning.DynamicDensity;
@@ -1022,13 +1095,30 @@ float FGridSampleGrassSceneProxy::UpdateDynamicDensityScale(FGridSampleGrassView
 
 namespace
 {
+	/** Frees a far-away view's instance buffers and gridmaps. The atlas stays, recapturing it costs more. */
+	void ReleaseOutOfReachResources(FGridSampleGrassView& GrassView)
+	{
+		GrassView.InstancePooled.SafeRelease();
+		GrassView.ArgsPooled.SafeRelease();
+		GrassView.InstanceBufferWrapper.VertexBufferRHI.SafeRelease();
+		// These also hold on to the instance buffer.
+		GrassView.FetchInstanceSRV.SafeRelease();
+		for (FGridSampleGrassVertexFactory& VertexFactory : GrassView.VertexFactories)
+		{
+			VertexFactory.SetFetchUniformBuffer(TUniformBufferRef<FGridSampleGrassManualFetchVFUniformParameters>());
+		}
+		GrassView.GridmapState.Release();
+		GrassView.HeightCache = FGridSampleGrassHeightCache();
+	}
+
 	// Landscape sections change LOD as the camera moves. A hundredth of a LOD barely moves the grass, so drift that small keeps the old heights.
 	constexpr float LandscapeLodReuseTolerance = 0.01f;
 
 	// Shapes whose coverage reach touches a grid window, hashed in any order, so changes elsewhere in a large field leave it unchanged.
-	uint32 HashExclusionsNearWindow(const GridSampleGrassExclusion::FPackedShapes& Exclusions, const FIntPoint& OriginCell, float CellSizeCm, int32 GridResolution)
+	uint32 HashExclusionsNearWindow(const GridSampleGrassExclusion::FPackedShapes& Exclusions, const FIntPoint& OriginCell, float CellSizeCm, int32 GridResolution, float MinCoverageRangeCm)
 	{
-		const float ReachCm = (UE_SQRT_2 + GridSampleGrassExclusion::CoverageRangeCells) * CellSizeCm;
+		// Same reach as the shape selection, which preset fields widen for their fades.
+		const float ReachCm = FMath::Max((UE_SQRT_2 + GridSampleGrassExclusion::CoverageRangeCells) * CellSizeCm, UE_SQRT_2 * CellSizeCm + MinCoverageRangeCm);
 		const FVector2f WindowMinCm(OriginCell.X * CellSizeCm, OriginCell.Y * CellSizeCm);
 		const FBox2f Window(WindowMinCm, WindowMinCm + FVector2f(GridResolution * CellSizeCm));
 		uint32 Hash = 0;
@@ -1162,17 +1252,39 @@ void FGridSampleGrassSceneProxy::AddComputePasses_RenderThread(FRDGBuilder& Grap
 	}
 	GrassView.LastUpdateFrame = FrameNumber;
 
+	const FVector ViewOrigin = View.ViewMatrices.GetViewOrigin();
+	const double NowSeconds = FPlatformTime::Seconds();
+	// Out of reach, skip all compute and draws, and free the memory if the camera stays away.
+	if ((bChunkField && ChunkShapes.IsEmpty()) || (GridSampleGrassCVars::IsSkipOutOfReachEnabled() && !IsInReach(ViewOrigin)))
+	{
+		constexpr double OutOfReachReleaseSeconds = 2.0;
+		if (!GrassView.bOutOfReach)
+		{
+			GrassView.bOutOfReach = true;
+			GrassView.OutOfReachSinceSeconds = NowSeconds;
+			// Bent grass doesn't recover while away, so expand again when the camera comes back.
+			GrassView.LastExpandViewOrigin = FVector(TNumericLimits<double>::Max());
+		}
+		else if (NowSeconds - GrassView.OutOfReachSinceSeconds >= OutOfReachReleaseSeconds && (GrassView.InstancePooled.IsValid() || GrassView.GridmapState.bResourcesValid))
+		{
+			ReleaseOutOfReachResources(GrassView);
+		}
+		return;
+	}
+	GrassView.bOutOfReach = false;
+
 	// Resolve through stable texture references so initialization lag never captures into the fallback texture.
 	auto ResolveTexture = [](const FTextureReferenceRHIRef& Reference, FRHITexture* Fallback) -> FTextureRHIRef
 	{
 		FRHITexture* Texture = Reference.IsValid() ? Reference->GetReferencedTexture() : nullptr;
 		return (Texture && Texture != FRHITextureReference::GetDefaultTexture()) ? Texture : Fallback;
 	};
+	const bool bLandscapeHeight = bUseHeight && !bChunkPlanes;
 	const FTextureRHIRef AtlasTexture = ResolveTexture(AtlasTextureReference, nullptr);
-	const FTextureRHIRef HeightTexture = bUseHeight ? ResolveTexture(HeightTextureReference, HeightTextureRHI) : nullptr;
+	const FTextureRHIRef HeightTexture = bLandscapeHeight ? ResolveTexture(HeightTextureReference, HeightTextureRHI) : nullptr;
 	FRHITexture* ResolvedHeightTexture = HeightTexture ? HeightTexture.GetReference() : GBlackTexture->TextureRHI.GetReference();
 	const bool bHeightTextureChanged = !HeightTextureRT || HeightTextureRT->GetRHI() != ResolvedHeightTexture;
-	const bool bHeightChanged = bUseHeight && (HeightRevision != GrassView.LastExpandHeightRevision || GrassView.LastExpandHeightTexture.GetReference() != ResolvedHeightTexture);
+	const bool bHeightChanged = bLandscapeHeight && (HeightRevision != GrassView.LastExpandHeightRevision || GrassView.LastExpandHeightTexture.GetReference() != ResolvedHeightTexture);
 	const FTextureRHIRef LodPackedTexture = (HeightTexture && LandscapeLodLayout.IsValid()) ? ResolveTexture(LandscapeLodPackedTextureReference, LandscapeLodPackedTextureRHI) : nullptr;
 	if (LodPackedTexture)
 	{
@@ -1196,9 +1308,7 @@ void FGridSampleGrassSceneProxy::AddComputePasses_RenderThread(FRDGBuilder& Grap
 #endif
 	const bool bNeedsAtlasCapture = Config.bAnyCardRing && AtlasTexture.IsValid() && !ImpostorState.bValid;
 
-	const FVector ViewOrigin = View.ViewMatrices.GetViewOrigin();
 	const EGridSampleGrassDebugMode DebugMode = GridSampleGrassCVars::GetDebugMode();
-	const double NowSeconds = FPlatformTime::Seconds();
 	GrassView.DeformationDeltaAccum += DeltaSeconds;
 
 	bool bInteractorsQuiet = Interactors.Num() == LastInteractorPositions.Num();
@@ -1239,8 +1349,9 @@ void FGridSampleGrassSceneProxy::AddComputePasses_RenderThread(FRDGBuilder& Grap
 	const bool bForceGridmapUpdate = GridSampleGrassCVars::IsGridmapUpdateForced();
 	const bool bCVarStateUnchanged = ForceRing == GrassView.LastExpandForceRing && ForceType == GrassView.LastExpandForceType && bDensityStateUnchanged;
 	// Only shapes near the last window matter, so a prop moving elsewhere in a large field keeps the seed, coverage and instances.
-	const bool bExclusionsChanged = HashExclusionsNearWindow(Exclusions, GrassView.LastExpandOriginCell, Config.CellSizeCm, Config.GridResolution) != GrassView.LastExpandExclusionHash;
-	const bool bReuseAllowed = !DebugModeForcesExpansion(DebugMode) && !bForceGridmapUpdate && !bAtlasChanged && !bNeedsAtlasCapture && !bHeightChanged && !bLandscapeLodChanged && !bExclusionsChanged && bCVarStateUnchanged;
+	const bool bExclusionsChanged = HashExclusionsNearWindow(Exclusions, GrassView.LastExpandOriginCell, Config.CellSizeCm, Config.GridResolution, OutlineFadeRangeCm) != GrassView.LastExpandExclusionHash;
+	const bool bChunksChanged = ChunkRevision != GrassView.LastExpandChunkRevision;
+	const bool bReuseAllowed = !DebugModeForcesExpansion(DebugMode) && !bForceGridmapUpdate && !bAtlasChanged && !bNeedsAtlasCapture && !bHeightChanged && !bLandscapeLodChanged && !bExclusionsChanged && !bChunksChanged && bCVarStateUnchanged;
 	const uint32 NumCullPlanes = (DebugMode == EGridSampleGrassDebugMode::DisableCull) ? 0 : (uint32)FMath::Min(View.ViewFrustum.Planes.Num(), (int32)UE_ARRAY_COUNT(GrassView.LastExpandCullPlanes));
 	// Instances are only kept inside the frustum they were expanded for, so any cull plane change at a still camera, even an orthographic zoom, has to expand again.
 	bool bFrustumStatic = NumCullPlanes == GrassView.LastExpandNumCullPlanes;
@@ -1272,8 +1383,10 @@ void FGridSampleGrassSceneProxy::AddComputePasses_RenderThread(FRDGBuilder& Grap
 	GridArgs.Interactors = Interactors;
 	const bool bDeformationEnabled = GridSampleGrassCVars::IsDeformationEnabled();
 	GridArgs.bTickDeformation = bDeformationEnabled && (bForceGridmapUpdate || (!bDeformationSettled && (View.Family->FrameNumber & 1) == 0));
-	GridArgs.bForceSeedRegen = bForceGridmapUpdate || bExclusionsChanged;
+	GridArgs.bForceSeedRegen = bForceGridmapUpdate || bExclusionsChanged || bChunksChanged;
 	GridArgs.Exclusions = &Exclusions;
+	GridArgs.Chunks = bChunkField ? &ChunkShapes : nullptr;
+	GridArgs.MinCoverageRangeCm = OutlineFadeRangeCm;
 	GridArgs.bDeformationNeutral = !bDeformationEnabled || (Interactors.Num() == 0 && bDeformationSettled);
 	// Hold the decay clock until the step clears the 16F write-back quantum, or a long recovery rounds away each tick and the dent never heals. Stamps keep their normal cadence.
 	constexpr float MinDecayStep = 1.0f / 1024.0f;
@@ -1323,6 +1436,7 @@ void FGridSampleGrassSceneProxy::AddComputePasses_RenderThread(FRDGBuilder& Grap
 	ExpandConfig.SplineMaskCenterCm = SplineMaskCenterCm;
 	ExpandConfig.SplineMaskHalfExtentCm = SplineMaskHalfExtentCm;
 	ExpandConfig.SplineEdgeParams = SplineEdgeParams;
+	ExpandConfig.bOutlineFade = bChunkField && (SplineEdgeParams.X > 0.0f || SplineEdgeParams.Y > 0.0f);
 	ExpandConfig.RingBoundaryJitterCm = Config.RingBoundaryJitterCm;
 	ExpandConfig.GeoHandoffStartFraction = Config.Tuning.Lod.GeoHandoffStartFraction;
 	// The fade thins geometry as cards take over, so with no card ring it would just delete far grass.
@@ -1361,7 +1475,13 @@ void FGridSampleGrassSceneProxy::AddComputePasses_RenderThread(FRDGBuilder& Grap
 	ExpandConfig.PlaneHalfExtentCm = Config.PlaneHalfExtentCm;
 	ExpandConfig.PlaneZCm = Config.PlaneZCm;
 	ExpandConfig.bUseHeight = bUseHeight;
-	if (bUseHeight)
+	if (bChunkPlanes)
+	{
+		ExpandConfig.ChunkPlanes = ChunkShapes.Planes;
+		// The cell cull needs the full height range of all grass actors.
+		ExpandConfig.HeightDecode = FVector3f((float)ChunkShapes.BoundsCm.Min.Z, (float)(ChunkShapes.BoundsCm.Max.Z - ChunkShapes.BoundsCm.Min.Z), 1.0f);
+	}
+	else if (bUseHeight)
 	{
 		if (bHeightTextureChanged)
 		{
@@ -1410,7 +1530,8 @@ void FGridSampleGrassSceneProxy::AddComputePasses_RenderThread(FRDGBuilder& Grap
 	GrassView.LastExpandHeightRevision = HeightRevision;
 	GrassView.LastExpandHeightTexture = ResolvedHeightTexture;
 	GrassView.LastExpandLandscapeLodTable = LandscapeLodTable;
-	GrassView.LastExpandExclusionHash = HashExclusionsNearWindow(Exclusions, GridArgs.NewOriginCell, Config.CellSizeCm, Config.GridResolution);
+	GrassView.LastExpandExclusionHash = HashExclusionsNearWindow(Exclusions, GridArgs.NewOriginCell, Config.CellSizeCm, Config.GridResolution, OutlineFadeRangeCm);
+	GrassView.LastExpandChunkRevision = ChunkRevision;
 
 	GrassView.InstancePooled = GraphBuilder.ConvertToExternalBuffer(Outputs.InstanceBuffer);
 	GrassView.ArgsPooled = GraphBuilder.ConvertToExternalBuffer(Outputs.IndirectArgsBuffer);
@@ -1569,18 +1690,19 @@ FUpdateOutputs AddUpdatePasses(FRDGBuilder& GraphBuilder, FGridSampleGrassGridma
 	{
 		// Pick the shapes close enough to affect cells in this window.
 		const float SamplingGuardCm = UE_SQRT_2 * Args.CellSizeCm;
-		const float CoverageRangeCm = GridSampleGrassExclusion::CoverageRangeCells * Args.CellSizeCm;
+		const float CoverageRangeCm = FMath::Max(GridSampleGrassExclusion::CoverageRangeCells * Args.CellSizeCm, Args.MinCoverageRangeCm);
 		const FVector2f WindowMinCm(Args.NewOriginCell.X * Args.CellSizeCm, Args.NewOriginCell.Y * Args.CellSizeCm);
 		const FBox2f Window(WindowMinCm, WindowMinCm + FVector2f(Args.GridResolution * Args.CellSizeCm));
-		TArray<int32> ShapeIndices;
 		bool bOverBudget = false;
-		if (Args.Exclusions)
+		int32 BudgetShapes = MaxCoverageShapes;
+		int32 BudgetVertices = MaxCoverageVertices;
+		const auto SelectShapes = [&](const GridSampleGrassExclusion::FPackedShapes& Source, bool bChunks, TArray<int32>& OutIndices)
 		{
 			TArray<TPair<float, int32>> Overlapping;
 			int32 OverlappingVertices = 0;
-			for (int32 ShapeIndex = 0; ShapeIndex < Args.Exclusions->Shapes.Num(); ++ShapeIndex)
+			for (int32 ShapeIndex = 0; ShapeIndex < Source.Shapes.Num(); ++ShapeIndex)
 			{
-				const GridSampleGrassExclusion::FPackedShape& Shape = Args.Exclusions->Shapes[ShapeIndex];
+				const GridSampleGrassExclusion::FPackedShape& Shape = Source.Shapes[ShapeIndex];
 				const FVector2f ReachCm(Shape.EdgeOffsetCm + SamplingGuardCm + CoverageRangeCm);
 				const FBox2f Reach(Shape.BoundsMinCm - ReachCm, Shape.BoundsMaxCm + ReachCm);
 				if (Reach.Intersect(Window))
@@ -1590,30 +1712,51 @@ FUpdateOutputs AddUpdatePasses(FRDGBuilder& GraphBuilder, FGridSampleGrassGridma
 				}
 			}
 			// If the shapes exceed the budget, keep those with bounds closest to the window centre first.
-			bOverBudget = Overlapping.Num() > MaxCoverageShapes || OverlappingVertices > MaxCoverageVertices;
-			if (bOverBudget)
+			if (Overlapping.Num() > BudgetShapes || OverlappingVertices > BudgetVertices)
 			{
+				bOverBudget = true;
 				Overlapping.Sort([](const TPair<float, int32>& A, const TPair<float, int32>& B) { return A.Key < B.Key; });
-				UE_CLOGF(!State.bCoverageBudgetWarned, LogGridSampleGrass, Warning, "Grass coverage window holds %d exclusion shapes with %d vertices, only %d shapes or %d vertices are applied, prioritizing bounds nearest the window centre. Remove exclusion components or split large instanced props.", Overlapping.Num(), OverlappingVertices, MaxCoverageShapes, MaxCoverageVertices);
+				UE_CLOGF(!State.bCoverageBudgetWarned, LogGridSampleGrass, Warning, "Grass coverage window holds %d %s shapes with %d vertices, only %d shapes or %d vertices are applied, prioritizing bounds nearest the window centre. %s", Overlapping.Num(), bChunks ? "grass actor" : "exclusion", OverlappingVertices, BudgetShapes, BudgetVertices, bChunks ? "Merge small grass actors into larger ones." : "Remove exclusion components or split large instanced props.");
 				State.bCoverageBudgetWarned = true;
 			}
-			int32 NumVertices = 0;
 			for (const TPair<float, int32>& Entry : Overlapping)
 			{
-				if (ShapeIndices.Num() >= MaxCoverageShapes)
+				if (OutIndices.Num() >= BudgetShapes)
 				{
 					break;
 				}
-				const int32 VertexCount = (int32)Args.Exclusions->Shapes[Entry.Value].VertexCount;
-				if (NumVertices + VertexCount > MaxCoverageVertices)
+				const int32 VertexCount = (int32)Source.Shapes[Entry.Value].VertexCount;
+				if (VertexCount > BudgetVertices)
 				{
 					continue;
 				}
-				NumVertices += VertexCount;
-				ShapeIndices.Add(Entry.Value);
+				BudgetVertices -= VertexCount;
+				OutIndices.Add(Entry.Value);
 			}
+			BudgetShapes -= OutIndices.Num();
+		};
+		// Grass actors pick first. A dropped actor leaves a bare hole, a dropped exclusion only leaves grass under a prop.
+		TArray<int32> InclusionIndices;
+		if (Args.Chunks)
+		{
+			// Keep a quarter of the budget for exclusions, so props still clear grass in crowded areas.
+			const bool bReserveForExclusions = Args.Exclusions && !Args.Exclusions->Shapes.IsEmpty();
+			const int32 ReservedShapes = bReserveForExclusions ? MaxCoverageShapes / 4 : 0;
+			const int32 ReservedVertices = bReserveForExclusions ? MaxCoverageVertices / 4 : 0;
+			BudgetShapes -= ReservedShapes;
+			BudgetVertices -= ReservedVertices;
+			SelectShapes(Args.Chunks->Outlines, true, InclusionIndices);
+			BudgetShapes += ReservedShapes;
+			BudgetVertices += ReservedVertices;
 		}
-		const bool bCoverage = !ShapeIndices.IsEmpty();
+		TArray<int32> ShapeIndices;
+		if (Args.Exclusions)
+		{
+			SelectShapes(*Args.Exclusions, false, ShapeIndices);
+		}
+		// Preset fields always write coverage, so cells with no grass actor get cleared.
+		const bool bExclusionCoverage = !ShapeIndices.IsEmpty();
+		const bool bCoverage = bExclusionCoverage || Args.Chunks != nullptr;
 
 		FGridSampleGrassSeedCS::FParameters* Parameters = GraphBuilder.AllocParameters<FGridSampleGrassSeedCS::FParameters>();
 		Parameters->SeedTexture = GraphBuilder.CreateUAV(SeedTexture);
@@ -1661,84 +1804,101 @@ FUpdateOutputs AddUpdatePasses(FRDGBuilder& GraphBuilder, FGridSampleGrassGridma
 			Parameters->CoverageOriginDelta = OriginDelta;
 			Parameters->bReusePrevCoverage = bReusePrevious ? 1u : 0u;
 
-			GridSampleGrassExclusion::FPackedShapes Culled;
-			TArray<FVector4f> EdgeBounds;
-			for (const int32 ShapeIndex : ShapeIndices)
-			{
-				const GridSampleGrassExclusion::FPackedShape& Shape = Args.Exclusions->Shapes[ShapeIndex];
-				const auto Polygon = MakeArrayView(Args.Exclusions->VerticesCm).Slice(Shape.VertexOffset, Shape.VertexCount);
-				const float EdgeOffsetCm = Shape.EdgeOffsetCm + SamplingGuardCm;
-				const FVector2f ReachCm(EdgeOffsetCm + CoverageRangeCm);
-				Culled.Add(Polygon, FBox2f(Shape.BoundsMinCm - ReachCm, Shape.BoundsMaxCm + ReachCm), EdgeOffsetCm);
-				Culled.Shapes.Last().EdgeBlockOffset = EdgeBounds.Num();
-				for (int32 First = 0; First < Polygon.Num(); First += FGridSampleGrassSeedCS::ExclusionEdgesPerBlock)
-				{
-					FBox2f Bounds(ForceInit);
-					Bounds += Polygon[First > 0 ? First - 1 : Polygon.Num() - 1];
-					const int32 End = FMath::Min(First + (int32)FGridSampleGrassSeedCS::ExclusionEdgesPerBlock, Polygon.Num());
-					for (int32 Vertex = First; Vertex < End; ++Vertex)
-					{
-						Bounds += Polygon[Vertex];
-					}
-					EdgeBounds.Emplace(Bounds.Min.X, Bounds.Min.Y, Bounds.Max.X, Bounds.Max.Y);
-				}
-			}
-			Parameters->ExclusionShapes = GraphBuilder.CreateSRV(CreateStructuredBuffer(GraphBuilder, TEXT("GridSampleGrass.ExclusionShapes"), Culled.Shapes));
-			Parameters->ExclusionVertices = GraphBuilder.CreateSRV(CreateStructuredBuffer(GraphBuilder, TEXT("GridSampleGrass.ExclusionVertices"), Culled.VerticesCm));
-			Parameters->ExclusionEdgeBounds = GraphBuilder.CreateSRV(CreateStructuredBuffer(GraphBuilder, TEXT("GridSampleGrass.ExclusionEdgeBounds"), EdgeBounds));
-
 			// One list per thread group tile of the shapes that can reach it, so each cell only tests nearby shapes.
 			const int32 TileSize = (int32)FGridSampleGrassSeedCS::ThreadGroupSize;
 			const int32 TilesPerRow = FMath::DivideAndRoundUp(Args.GridResolution, TileSize);
-			const auto GetShapeTiles = [&](int32 Slot, FIntPoint& OutMin, FIntPoint& OutMax)
+			const auto UploadShapes = [&](const GridSampleGrassExclusion::FPackedShapes& Source, TConstArrayView<int32> Indices, bool bChunks, FRDGBufferSRVRef& OutShapes, FRDGBufferSRVRef& OutVertices, FRDGBufferSRVRef& OutEdgeBounds, FRDGBufferSRVRef& OutTiles)
 			{
-				const GridSampleGrassExclusion::FPackedShape& Shape = Args.Exclusions->Shapes[ShapeIndices[Slot]];
-				const FVector2f ReachCm(Shape.EdgeOffsetCm + SamplingGuardCm + CoverageRangeCm);
-				const FVector2f MinCell = (Shape.BoundsMinCm - ReachCm - WindowMinCm) / Args.CellSizeCm;
-				const FVector2f MaxCell = (Shape.BoundsMaxCm + ReachCm - WindowMinCm) / Args.CellSizeCm;
-				OutMin = FIntPoint(FMath::Clamp(FMath::FloorToInt32(MinCell.X), 0, Args.GridResolution - 1), FMath::Clamp(FMath::FloorToInt32(MinCell.Y), 0, Args.GridResolution - 1)) / TileSize;
-				OutMax = FIntPoint(FMath::Clamp(FMath::FloorToInt32(MaxCell.X), 0, Args.GridResolution - 1), FMath::Clamp(FMath::FloorToInt32(MaxCell.Y), 0, Args.GridResolution - 1)) / TileSize;
+				// Exclusions grow by a cell diagonal so jittered blades never land under a prop. Grass actor edges stay put.
+				const float GuardCm = bChunks ? 0.0f : SamplingGuardCm;
+				GridSampleGrassExclusion::FPackedShapes Culled;
+				TArray<FVector4f> EdgeBounds;
+				for (const int32 ShapeIndex : Indices)
+				{
+					const GridSampleGrassExclusion::FPackedShape& Shape = Source.Shapes[ShapeIndex];
+					const auto Polygon = MakeArrayView(Source.VerticesCm).Slice(Shape.VertexOffset, Shape.VertexCount);
+					const float EdgeOffsetCm = Shape.EdgeOffsetCm + GuardCm;
+					const FVector2f ReachCm(EdgeOffsetCm + CoverageRangeCm);
+					Culled.Add(Polygon, FBox2f(Shape.BoundsMinCm - ReachCm, Shape.BoundsMaxCm + ReachCm), EdgeOffsetCm);
+					Culled.Shapes.Last().EdgeBlockOffset = EdgeBounds.Num();
+					for (int32 First = 0; First < Polygon.Num(); First += FGridSampleGrassSeedCS::ExclusionEdgesPerBlock)
+					{
+						FBox2f Bounds(ForceInit);
+						Bounds += Polygon[First > 0 ? First - 1 : Polygon.Num() - 1];
+						const int32 End = FMath::Min(First + (int32)FGridSampleGrassSeedCS::ExclusionEdgesPerBlock, Polygon.Num());
+						for (int32 Vertex = First; Vertex < End; ++Vertex)
+						{
+							Bounds += Polygon[Vertex];
+						}
+						EdgeBounds.Emplace(Bounds.Min.X, Bounds.Min.Y, Bounds.Max.X, Bounds.Max.Y);
+					}
+				}
+				const auto GetShapeTiles = [&](int32 Slot, FIntPoint& OutMin, FIntPoint& OutMax)
+				{
+					const FVector2f MinCell = (Culled.Shapes[Slot].BoundsMinCm - WindowMinCm) / Args.CellSizeCm;
+					const FVector2f MaxCell = (Culled.Shapes[Slot].BoundsMaxCm - WindowMinCm) / Args.CellSizeCm;
+					OutMin = FIntPoint(FMath::Clamp(FMath::FloorToInt32(MinCell.X), 0, Args.GridResolution - 1), FMath::Clamp(FMath::FloorToInt32(MinCell.Y), 0, Args.GridResolution - 1)) / TileSize;
+					OutMax = FIntPoint(FMath::Clamp(FMath::FloorToInt32(MaxCell.X), 0, Args.GridResolution - 1), FMath::Clamp(FMath::FloorToInt32(MaxCell.Y), 0, Args.GridResolution - 1)) / TileSize;
+				};
+				// Each tile stores its first list entry and count, and the lists follow.
+				const int32 NumTiles = TilesPerRow * TilesPerRow;
+				TArray<uint32> TileData;
+				TileData.SetNumZeroed(2 * NumTiles);
+				FIntPoint TileMin;
+				FIntPoint TileMax;
+				for (int32 Slot = 0; Slot < Indices.Num(); ++Slot)
+				{
+					GetShapeTiles(Slot, TileMin, TileMax);
+					for (int32 Y = TileMin.Y; Y <= TileMax.Y; ++Y)
+					{
+						for (int32 X = TileMin.X; X <= TileMax.X; ++X)
+						{
+							++TileData[2 * (Y * TilesPerRow + X) + 1];
+						}
+					}
+				}
+				uint32 NextEntry = (uint32)TileData.Num();
+				for (int32 Tile = 0; Tile < NumTiles; ++Tile)
+				{
+					TileData[2 * Tile] = NextEntry;
+					NextEntry += TileData[2 * Tile + 1];
+				}
+				TArray<uint32> TileFill;
+				TileFill.SetNumZeroed(NumTiles);
+				TileData.SetNumZeroed((int32)NextEntry);
+				for (int32 Slot = 0; Slot < Indices.Num(); ++Slot)
+				{
+					GetShapeTiles(Slot, TileMin, TileMax);
+					for (int32 Y = TileMin.Y; Y <= TileMax.Y; ++Y)
+					{
+						for (int32 X = TileMin.X; X <= TileMax.X; ++X)
+						{
+							const int32 Tile = Y * TilesPerRow + X;
+							TileData[TileData[2 * Tile] + TileFill[Tile]++] = (uint32)Slot;
+						}
+					}
+				}
+				OutShapes = GraphBuilder.CreateSRV(CreateStructuredBuffer(GraphBuilder, bChunks ? TEXT("GridSampleGrass.InclusionShapes") : TEXT("GridSampleGrass.ExclusionShapes"), Culled.Shapes));
+				OutVertices = GraphBuilder.CreateSRV(CreateStructuredBuffer(GraphBuilder, bChunks ? TEXT("GridSampleGrass.InclusionVertices") : TEXT("GridSampleGrass.ExclusionVertices"), Culled.VerticesCm));
+				OutEdgeBounds = GraphBuilder.CreateSRV(CreateStructuredBuffer(GraphBuilder, bChunks ? TEXT("GridSampleGrass.InclusionEdgeBounds") : TEXT("GridSampleGrass.ExclusionEdgeBounds"), EdgeBounds));
+				const FRDGBufferRef TileBuffer = CreateVertexBuffer(GraphBuilder, bChunks ? TEXT("GridSampleGrass.InclusionTiles") : TEXT("GridSampleGrass.CoverageTiles"), FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), TileData.Num()), TileData.GetData(), TileData.Num() * sizeof(uint32));
+				OutTiles = GraphBuilder.CreateSRV(TileBuffer, PF_R32_UINT);
 			};
-			// Each tile stores its first list entry and count, and the lists follow.
-			const int32 NumTiles = TilesPerRow * TilesPerRow;
-			TArray<uint32> TileData;
-			TileData.SetNumZeroed(2 * NumTiles);
-			FIntPoint TileMin;
-			FIntPoint TileMax;
-			for (int32 Slot = 0; Slot < ShapeIndices.Num(); ++Slot)
+			if (bExclusionCoverage && Args.Exclusions)
 			{
-				GetShapeTiles(Slot, TileMin, TileMax);
-				for (int32 Y = TileMin.Y; Y <= TileMax.Y; ++Y)
+				UploadShapes(*Args.Exclusions, ShapeIndices, false, Parameters->ExclusionShapes, Parameters->ExclusionVertices, Parameters->ExclusionEdgeBounds, Parameters->CoverageTiles);
+			}
+			if (Args.Chunks)
+			{
+				UploadShapes(Args.Chunks->Outlines, InclusionIndices, true, Parameters->InclusionShapes, Parameters->InclusionVertices, Parameters->InclusionEdgeBounds, Parameters->InclusionTiles);
+				TArray<FGridSampleGrassChunkPlane> Planes;
+				for (const int32 ShapeIndex : InclusionIndices)
 				{
-					for (int32 X = TileMin.X; X <= TileMax.X; ++X)
-					{
-						++TileData[2 * (Y * TilesPerRow + X) + 1];
-					}
+					// Cells store the actor's index in the whole field, which Expand looks up.
+					Planes.Add_GetRef(Args.Chunks->Planes[ShapeIndex]).ChunkIndex = (uint32)ShapeIndex;
 				}
+				Parameters->InclusionPlanes = GraphBuilder.CreateSRV(CreateStructuredBuffer(GraphBuilder, TEXT("GridSampleGrass.InclusionPlanes"), Planes));
 			}
-			uint32 NextEntry = (uint32)TileData.Num();
-			for (int32 Tile = 0; Tile < NumTiles; ++Tile)
-			{
-				TileData[2 * Tile] = NextEntry;
-				NextEntry += TileData[2 * Tile + 1];
-			}
-			TArray<uint32> TileFill;
-			TileFill.SetNumZeroed(NumTiles);
-			TileData.SetNumZeroed((int32)NextEntry);
-			for (int32 Slot = 0; Slot < ShapeIndices.Num(); ++Slot)
-			{
-				GetShapeTiles(Slot, TileMin, TileMax);
-				for (int32 Y = TileMin.Y; Y <= TileMax.Y; ++Y)
-				{
-					for (int32 X = TileMin.X; X <= TileMax.X; ++X)
-					{
-						const int32 Tile = Y * TilesPerRow + X;
-						TileData[TileData[2 * Tile] + TileFill[Tile]++] = (uint32)Slot;
-					}
-				}
-			}
-			const FRDGBufferRef TileBuffer = CreateVertexBuffer(GraphBuilder, TEXT("GridSampleGrass.CoverageTiles"), FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), TileData.Num()), TileData.GetData(), TileData.Num() * sizeof(uint32));
-			Parameters->CoverageTiles = GraphBuilder.CreateSRV(TileBuffer, PF_R32_UINT);
 			Parameters->CoverageTilesPerRow = (uint32)TilesPerRow;
 			Parameters->CoverageCellSizeCm = Args.CellSizeCm;
 			Parameters->CoverageInvRangeCm = 1.0f / CoverageRangeCm;
@@ -1746,7 +1906,8 @@ FUpdateOutputs AddUpdatePasses(FRDGBuilder& GraphBuilder, FGridSampleGrassGridma
 		State.bCoverageValid = bCoverage;
 		State.bCoverageOverBudget = bOverBudget;
 		FGridSampleGrassSeedCS::FPermutationDomain Permutation;
-		Permutation.Set<FGridSampleGrassSeedCS::FCoverage>(bCoverage);
+		Permutation.Set<FGridSampleGrassSeedCS::FCoverage>(bExclusionCoverage);
+		Permutation.Set<FGridSampleGrassSeedCS::FInclusion>(Args.Chunks != nullptr);
 
 		TShaderMapRef<FGridSampleGrassSeedCS> Shader(GetGlobalShaderMap(Args.ShaderPlatform), Permutation);
 		FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("GridSampleGrass.Seed %dx%d", Extent.X, Extent.Y), ERDGPassFlags::Compute, Shader, Parameters, FComputeShaderUtils::GetGroupCount(Extent, (int32)FGridSampleGrassSeedCS::ThreadGroupSize));
@@ -1830,12 +1991,20 @@ FOutputs AddExpansionPasses(FRDGBuilder& GraphBuilder, FRDGTextureRef SeedTextur
 		FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("GridSampleGrass.Init %u bins", NumBins), ERDGPassFlags::Compute, Shader, Parameters, FComputeShaderUtils::GetGroupCount((int32)NumBins, (int32)FGridSampleGrassInitCS::ThreadGroupSize));
 	}
 
-	if (Config.NumTotalRings > 0)
+	// Without coverage there is no way to know which actor's plane to stand on.
+	const bool bChunkPlanes = !Config.ChunkPlanes.IsEmpty();
+	if (Config.NumTotalRings > 0 && (!bChunkPlanes || CoverageTexture))
 	{
 		FGridSampleGrassExpandCS::FParameters* Parameters = GraphBuilder.AllocParameters<FGridSampleGrassExpandCS::FParameters>();
 		Parameters->SeedTexture = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::Create(SeedTexture));
 		Parameters->DeformationTexture = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::Create(DeformationTexture));
-		if (Config.bUseHeight)
+		if (bChunkPlanes)
+		{
+			// The proxy only swaps the planes between frames, so the upload can skip the copy.
+			Parameters->ChunkPlanes = GraphBuilder.CreateSRV(CreateStructuredBuffer(GraphBuilder, TEXT("GridSampleGrass.ChunkPlanes"), Config.ChunkPlanes, ERDGInitialDataFlags::NoCopy));
+			Parameters->HeightDecode = Config.HeightDecode;
+		}
+		else if (Config.bUseHeight)
 		{
 			check(Config.HeightCache);
 			FGridSampleGrassHeightCache& Cache = *Config.HeightCache;
@@ -1924,16 +2093,10 @@ FOutputs AddExpansionPasses(FRDGBuilder& GraphBuilder, FRDGTextureRef SeedTextur
 		// Folded to what the shader consumes: reciprocals, not divides, and ring-relative fractions.
 		const float LastEndCm = (Config.NumTotalRings >= 4u) ? Config.RingEndsCm.W : ((Config.NumTotalRings == 3u) ? Config.RingEndsCm.Z : ((Config.NumTotalRings == 2u) ? Config.RingEndsCm.Y : Config.RingEndsCm.X));
 		const float HandoffStartCm = Config.LastGeoRingEndCm * Config.GeoHandoffStartFraction;
-		const float CellDiagonalCm = Config.CellSizeCm * UE_SQRT_2;
 		auto SafeInverse = [](float Value) { return 1.0f / FMath::Max(Value, 1.0f); };
 
-		float CoarseMarginCm = Config.CoarseRejectMarginCm;
-		for (uint32 RingIndex = 0; RingIndex < Config.NumTotalRings; ++RingIndex)
-		{
-			CoarseMarginCm = FMath::Max(CoarseMarginCm, Config.RingBoundaryJitterCm[RingIndex]);
-		}
 		Parameters->RingJitterSpansCm = Config.RingBoundaryJitterCm * 2.0f;
-		Parameters->RingParams = FVector4f(Parameters->RingJitterSpansCm[Config.NumTotalRings - 1], LastEndCm, LastEndCm + CoarseMarginCm + CellDiagonalCm, Config.CellDensityToScale);
+		Parameters->RingParams = FVector4f(Parameters->RingJitterSpansCm[Config.NumTotalRings - 1], LastEndCm, GetCoarseRejectCm(Config.RingEndsCm, Config.RingBoundaryJitterCm, Config.NumTotalRings, Config.CoarseRejectMarginCm, Config.CellSizeCm), Config.CellDensityToScale);
 		Parameters->GeoParams = FVector4f(HandoffStartCm, SafeInverse(Config.LastGeoRingEndCm - HandoffStartCm), Config.GeoHandoffMinPassRate, SafeInverse(Config.GeoShrinkFadeCm));
 		// DensityScale rides these and the per-ring scales, so the shader rolls against the pass rate alone.
 		const float CardDensity = Config.ImpostorDensityScale * Config.DensityScale;
@@ -1950,16 +2113,37 @@ FOutputs AddExpansionPasses(FRDGBuilder& GraphBuilder, FRDGTextureRef SeedTextur
 				: FVector4f(0.0f, 0.0f, 0.0f, UE_LARGE_WORLD_MAX);
 		}
 
+		// Only dispatch texels that can pass the rectangle and distance tests. One spare texel per side covers rounding.
+		const auto TexelSpan = [&Config](double LowCm, double HighCm, int32 OriginCell, int32& OutFirst, int32& OutCount)
+		{
+			const double FirstTexel = FMath::Clamp(FMath::CeilToDouble(LowCm / Config.CellSizeCm - OriginCell - 0.5) - 1.0, 0.0, (double)Config.GridResolution);
+			const double LastTexel = FMath::Clamp(FMath::FloorToDouble(HighCm / Config.CellSizeCm - OriginCell - 0.5) + 1.0, -1.0, (double)Config.GridResolution - 1.0);
+			OutFirst = (int32)FirstTexel;
+			OutCount = FMath::Max((int32)LastTexel - OutFirst + 1, 0);
+		};
+		const double CellHalfCm = 0.5 * Config.CellSizeCm;
+		const double ReachCm = Parameters->RingParams.Z;
+		const FVector2D RectMinCm = FVector2D(Config.PlaneCenterCm) - FVector2D(Config.PlaneHalfExtentCm) - CellHalfCm;
+		const FVector2D RectMaxCm = FVector2D(Config.PlaneCenterCm) + FVector2D(Config.PlaneHalfExtentCm) + CellHalfCm;
+		FIntVector4 DispatchRect;
+		TexelSpan(FMath::Max(RectMinCm.X, Config.ViewPositionCm.X - ReachCm), FMath::Min(RectMaxCm.X, Config.ViewPositionCm.X + ReachCm), Config.GridOriginCell.X, DispatchRect.X, DispatchRect.Z);
+		TexelSpan(FMath::Max(RectMinCm.Y, Config.ViewPositionCm.Y - ReachCm), FMath::Min(RectMaxCm.Y, Config.ViewPositionCm.Y + ReachCm), Config.GridOriginCell.Y, DispatchRect.Y, DispatchRect.W);
+		Parameters->DispatchRect = DispatchRect;
+
 		// 2D, or GridResolution 512 alone passes GRHIMaxDispatchThreadGroupsPerDimension on one axis.
 		const uint32 SlotsPerCell = SlotsPerCellAxis * SlotsPerCellAxis;
-		const uint32 TotalSlots = (uint32)(Config.GridResolution * Config.GridResolution) * SlotsPerCell;
-		const int32 RowThreads = Config.GridResolution * (int32)SlotsPerCell;
-		const FIntVector GroupCount(FMath::DivideAndRoundUp(RowThreads, (int32)FGridSampleGrassExpandCS::ThreadGroupSize), Config.GridResolution, 1);
+		const uint32 TotalSlots = (uint32)(DispatchRect.Z * DispatchRect.W) * SlotsPerCell;
+		const int32 RowThreads = DispatchRect.Z * (int32)SlotsPerCell;
+		const FIntVector GroupCount(FMath::DivideAndRoundUp(RowThreads, (int32)FGridSampleGrassExpandCS::ThreadGroupSize), DispatchRect.W, 1);
 		FGridSampleGrassExpandCS::FPermutationDomain Permutation;
-		Permutation.Set<FGridSampleGrassExpandCS::FHeightSource>(Config.bUseHeight);
+		Permutation.Set<FGridSampleGrassExpandCS::FHeightSource>(bChunkPlanes ? 2 : (Config.bUseHeight ? 1 : 0));
 		Permutation.Set<FGridSampleGrassExpandCS::FCoverage>(CoverageTexture != nullptr);
+		Permutation.Set<FGridSampleGrassExpandCS::FOutlineFade>(Config.bOutlineFade && CoverageTexture != nullptr);
 		TShaderMapRef<FGridSampleGrassExpandCS> Shader(GetGlobalShaderMap(Config.ShaderPlatform), Permutation);
-		FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("GridSampleGrass.Expand %u slots", TotalSlots), ERDGPassFlags::Compute, Shader, Parameters, GroupCount);
+		if (TotalSlots > 0)
+		{
+			FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("GridSampleGrass.Expand %u slots", TotalSlots), ERDGPassFlags::Compute, Shader, Parameters, GroupCount);
+		}
 	}
 
 	{

@@ -25,6 +25,19 @@ class UWorld;
 class ALandscapeProxy;
 class ULandscapeComponent;
 class ULandscapeHeightfieldCollisionComponent;
+class UGridSampleGrassPreset;
+struct FGridSampleGrassMemberOutline;
+
+/** Why a grass actor with a preset grows nothing. Shown in Map Check and as a red outline. */
+enum class EGridSampleGrassMemberIssue : uint8
+{
+	None,
+	NoGrassTypes,
+	TooSteep,
+	TooSmall,
+	SelfIntersecting,
+	NoLandscape,
+};
 
 /** Captured Landscape window. Red stores normalized height, or -1 for missing terrain.
  * It is copied from the Landscape heightmaps on the GPU, so only shaders can read it. */
@@ -112,11 +125,15 @@ public:
 	/** Radius around a root that covers the whole blade or card. Used for terrain bounds and compute culling. */
 	float GetHeightPlacementRadiusCm() const;
 
-	/** All the settings for this field. */
-	UPROPERTY(EditAnywhere, Category = "Grass", meta = (ShowOnlyInnerProperties))
+	/** Shared grass settings. Every grass actor with the same preset draws as one field. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Grass")
+	TObjectPtr<UGridSampleGrassPreset> Preset;
+
+	/** All the settings for this field. Hidden while a preset is set, edit the preset instead. */
+	UPROPERTY(EditAnywhere, Category = "Grass", meta = (ShowOnlyInnerProperties, EditCondition = "Preset == nullptr", EditConditionHides))
 	FGridSampleGrassTuning Tuning;
 
-	/** Half the width and depth of the grass rectangle in cm, measured out from this component. 0 leaves that axis unbounded, so the grass follows the camera along it. */
+	/** Half the width and depth of the grass rectangle in cm, measured out from this component. 0 leaves that axis unbounded, so the grass follows the camera along it. With both axes above 0 the grass turns and tilts with this component. */
 	UPROPERTY(EditAnywhere, Category = "Grass", meta = (ClampMin = 0.0))
 	FVector2D PlaneHalfExtentCm = FVector2D(10000.0, 10000.0);
 
@@ -143,6 +160,18 @@ public:
 	UFUNCTION(CallInEditor, BlueprintCallable, Category = "Grass")
 	void RebuildCoverageMask();
 
+	/** Saves these settings as a preset next to the level and switches to it. Greyed out while a preset is set. */
+	UFUNCTION()
+	void CreatePreset();
+
+	/** Opens the preset asset. Its settings apply to every grass actor using it. Greyed out without a preset. */
+	UFUNCTION()
+	void EditPreset();
+
+	/** Copies the preset for this actor alone, so you can change it without touching the others. Greyed out without a preset. */
+	UFUNCTION()
+	void MakePresetUnique();
+
 	/** Update exclusions without rebaking the fixed coverage outline or rebuilding the proxy. */
 	void RefreshExclusionsFromFootprints(const GridSampleGrassExclusion::FFootprintsByActor& FootprintsByActor);
 
@@ -152,10 +181,33 @@ public:
 	/** Re-tests ground-gated exclusions when Landscape collision inside their reach appears or goes away. */
 	void NotifyLandscapeCollisionChanged(TConstArrayView<FBox2f> ChangedAreasXY);
 
+	/** True for a hidden field made by the preset registry. It grows grass only inside its grass actors' outlines. */
+	bool IsChunkField() const { return bRegistryField; }
+	const FGridSampleGrassChunkShapes& GetChunkShapes() const { return ChunkShapes; }
+	/** Called by the preset registry before registering, to make this the field for one preset and ground. */
+	void InitChunkField(UGridSampleGrassPreset& FieldPresetAsset, bool bLandscape, FGridSampleGrassChunkShapes&& Shapes);
+	/** Called by the preset registry when grass actors change. Updates the proxy without rebuilding it. */
+	void SetChunkShapes(FGridSampleGrassChunkShapes&& Shapes);
+	/** True when this grass joins its preset's shared field. Unbounded grass has no outline, so it keeps its own field with the preset's look. */
+	bool IsPresetMember() const { return Preset && !HasUnboundedAxis() && !IsChunkField(); }
+	/** True for rotated grass without a preset and with both Plane Half Extent axes above 0. It grows inside its own outline on its own plane, the way a preset field draws one grass actor. */
+	bool DrawsOwnOutline() const;
+	/** True when outlines and planes decide where grass grows: preset fields, and rotated grass without a preset. */
+	bool UsesChunkShapes() const { return IsChunkField() || DrawsOwnOutline(); }
+	/** The preset's settings when a preset is set, otherwise our own. */
+	const FGridSampleGrassTuning& GetDrawTuning() const;
+	/** Fills in the world-space outline, from the coverage spline or the rectangle. Returns why it grows nothing, if so. */
+	EGridSampleGrassMemberIssue BuildMemberOutline(FGridSampleGrassMemberOutline& OutOutline) const;
+	/** Set by the preset registry. Shown in Map Check and the editor outline. */
+	void SetMemberIssue(EGridSampleGrassMemberIssue Issue);
+
 	//~ Begin UPrimitiveComponent Interface
 	virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
 	virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
 	virtual void OnRegister() override;
+	virtual void OnUnregister() override;
+	virtual void CreateRenderState_Concurrent(FRegisterComponentContext* Context) override;
+	virtual bool RequiresGameThreadEndOfFrameRecreate() const override;
 	virtual void BeginPlay() override;
 	virtual void OnUpdateTransform(EUpdateTransformFlags UpdateTransformFlags, ETeleportType Teleport = ETeleportType::None) override;
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
@@ -163,13 +215,17 @@ public:
 	virtual void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials = false) const override;
 #if WITH_EDITOR
 	virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
+	virtual void CheckForErrors() override;
+	virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
 #endif
 	//~ End UPrimitiveComponent Interface
 	/** Set parameters here to drive the blades at runtime.*/
 	UFUNCTION(BlueprintPure, Category = "Grass")
-	UMaterialInstanceDynamic* GetBladeMaterial() const { return BladeMID; }
+	GRIDSAMPLEGRASS_API UMaterialInstanceDynamic* GetBladeMaterial() const;
+	/** The name r.GridSampleGrass.DebugField matches and r.GridSampleGrass.ListFields prints: the actor's name, or the field's name for a preset field. */
+	FString GetDebugFieldName() const;
 	UTexture2D* GetSplineCoverageMask() const { return SplineMaskTexture; }
 	const GridSampleGrassExclusion::FPackedShapes& GetPublishedExclusions() const { return PublishedExclusions; }
 	/** The outline bounds and the distances encoded by the mask. Alpha clips roots, green feathers density and blue scales clumps. */
@@ -177,9 +233,9 @@ public:
 	FVector2f GetSplineMaskHalfExtentCm() const { return SplineMaskHalfExtentCm; }
 	float GetSplineMaskFeatherRangeCm() const { return SplineMaskFeatherRangeCm; }
 	float GetSplineMaskFalloffRangeCm() const { return SplineMaskFalloffRangeCm; }
-	/** Card material instance. Null until a card ring exists, since the atlas is only allocated then.*/
+	/** Card material instance, made from the preset's card material when a preset is set. Null until a card ring exists, since the atlas is only allocated then.*/
 	UFUNCTION(BlueprintPure, Category = "Grass")
-	UMaterialInstanceDynamic* GetImpostorMaterial() const { return ImpostorMID; }
+	GRIDSAMPLEGRASS_API UMaterialInstanceDynamic* GetImpostorMaterial() const;
 	UTexture2DDynamic* GetImpostorAtlas() const { return ImpostorAtlasRT; }
 
 private:
@@ -188,6 +244,24 @@ private:
 	bool bLandscapeHeightEnabled = false;
 
 	uint32 HeightRevision = 0;
+	/** Outlines and planes of a preset field, see IsChunkField. */
+	FGridSampleGrassChunkShapes ChunkShapes;
+	/** Set once by the preset registry. Stays set when all grass actors leave, so the field draws nothing rather than a plain rectangle. */
+	bool bRegistryField = false;
+	/** What the current proxy was built for, so turning the grass to or from level swaps between the baked mask and its own outline. */
+	bool bDrawingOwnOutline = false;
+	/** Rebuilds the outline and plane of rotated grass without a preset, see DrawsOwnOutline. */
+	void RefreshOwnOutline();
+	EGridSampleGrassMemberIssue MemberIssue = EGridSampleGrassMemberIssue::None;
+	/** Tells the shared field to pick up our new outline or placement next tick. */
+	void MarkPresetFieldDirty();
+	/** The outline in component space, flat on the component's plane. The rectangle crops the spline, like grass without a preset. */
+	void GetMemberOutlineLocal(TArray<FVector2D>& OutOutlineCm, bool bCropToRectangle = true) const;
+#if WITH_EDITOR
+	/** The placement problem Map Check reports, empty when there is none. */
+	FText GetPlacementIssue() const;
+	UGridSampleGrassPreset* CreatePresetAsset(const FGridSampleGrassTuning& SourceTuning);
+#endif
 	/** Bake the fixed coverage outline, without exclusions. */
 	void BakeOutlineMask();
 
@@ -266,10 +340,6 @@ private:
 	/** Camera area unbounded axes are centred on, moved once a camera has travelled half the grid past it. */
 	FBox2D FollowAreaXY = FBox2D(FVector2D::ZeroVector, FVector2D::ZeroVector);
 	void WarnSkippedLandscape(const ALandscapeProxy& Proxy, const TCHAR* Reason);
-#if WITH_EDITOR
-	/** Fills the read-only Resolved* display strings inside Tuning, one per ring set entry. */
-	void RefreshResolvedSummaries();
-#endif
 
 	/** Mask baked from CoverageSpline; null when no usable spline is assigned. */
 	UPROPERTY(Transient)

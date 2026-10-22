@@ -33,6 +33,8 @@
 #include "LandscapeProxy.h"
 #include "Materials/MaterialExpressionLandscapeVisibilityMask.h"
 #include "PhysicsEngine/BodySetup.h"
+#include "PrimitiveSceneProxy.h"
+#include "SceneManagement.h"
 #include "UObject/UObjectIterator.h"
 #include "Engine/Texture2D.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -44,7 +46,15 @@
 #endif
 #if WITH_EDITOR
 #include "Misc/DataValidation.h"
+#include "Logging/MessageLog.h"
+#include "Misc/UObjectToken.h"
+#include "Subsystems/AssetEditorSubsystem.h"
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "Editor.h"
+#include "Misc/PackageName.h"
+#include "ObjectTools.h"
+#include "UObject/ObjectSaveContext.h"
+#include "UObject/Package.h"
 #include "Editor/IEditorViewportProvider.h"
 #endif
 #include "Misc/App.h"
@@ -54,6 +64,7 @@
 #include "TextureResource.h"
 #include "UObject/ConstructorHelpers.h"
 #include "GridSampleGrassSettings.h"
+#include "GridSampleGrassPreset.h"
 #include "GridSampleGrassRenderer.h"
 #include "GridSampleGrassSceneProxy.h"
 #include "GridSampleGrassShaders.h"
@@ -835,6 +846,11 @@ void UGridSampleGrassImpostorAtlas::InitAtlas(int32 InCaptureSize, int32 NumAzim
 
 FTextureResource* UGridSampleGrassImpostorAtlas::CreateResource()
 {
+	// A duplicated actor copies this without its size, and a zero-size texture asserts in the RHI.
+	if (SizeX <= 0 || SizeY <= 0 || NumMips <= 0)
+	{
+		return nullptr;
+	}
 	return new FGridSampleGrassAtlasResource(this);
 }
 
@@ -1012,9 +1028,128 @@ UGridSampleGrassComponent::UGridSampleGrassComponent()
 	Tuning.ImpostorMaterial = DefaultImpostorMaterial.Object;
 }
 
+namespace
+{
+	/** Editor outline for a grass actor with a preset, whose grass the shared field draws. Clicking it selects the actor. */
+	class FGridSampleGrassOutlineSceneProxy final : public FPrimitiveSceneProxy
+	{
+	public:
+		FGridSampleGrassOutlineSceneProxy(const UGridSampleGrassComponent* Component, TArray<FVector2D>&& InOutlineCm, bool bInHasIssue)
+			: FPrimitiveSceneProxy(Component)
+			, OutlineCm(MoveTemp(InOutlineCm))
+			, bHasIssue(bInHasIssue)
+		{
+			bWillEverBeLit = false;
+		}
+
+		virtual SIZE_T GetTypeHash() const override
+		{
+			static size_t UniquePointer;
+			return reinterpret_cast<size_t>(&UniquePointer);
+		}
+
+		virtual void GetDynamicMeshElements(const TArray<const FSceneView*>& Views, const FSceneViewFamily& ViewFamily, uint32 VisibilityMap, FMeshElementCollector& Collector) const override
+		{
+			// The outline ignores scale, see GetMemberOutlineLocal.
+			const FMatrix OutlineToWorld = GetLocalToWorld().GetMatrixWithoutScale();
+			// Red when it grows nothing. Map Check says why.
+			const FLinearColor BaseColor = bHasIssue ? FLinearColor(0.9f, 0.1f, 0.1f) : FLinearColor(0.2f, 0.9f, 0.2f);
+			// Thin until selected, so lots of actors don't clutter the viewport.
+			const float ThicknessPx = (IsSelected() || IsHovered()) ? 3.0f : 1.0f;
+			for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
+			{
+				if ((VisibilityMap & (1 << ViewIndex)) == 0)
+				{
+					continue;
+				}
+				const FLinearColor Color = GetViewSelectionColor(BaseColor, *Views[ViewIndex], IsSelected(), IsHovered(), false, IsIndividuallySelected());
+				FPrimitiveDrawInterface* PDI = Collector.GetPDI(ViewIndex);
+				for (int32 Index = 0, Previous = OutlineCm.Num() - 1; Index < OutlineCm.Num(); Previous = Index++)
+				{
+					// Width in pixels. A world-space width vanishes a few metres away.
+					PDI->DrawLine(OutlineToWorld.TransformPosition(FVector(OutlineCm[Previous], 0.0)), OutlineToWorld.TransformPosition(FVector(OutlineCm[Index], 0.0)), Color, SDPG_World, ThicknessPx, 0.0f, true);
+				}
+			}
+		}
+
+		virtual FPrimitiveViewRelevance GetViewRelevance(const FSceneView* View) const override
+		{
+			FPrimitiveViewRelevance Result;
+			// Hidden in game view, where artists judge the final look.
+			Result.bDrawRelevance = IsShown(View) && View->Family->EngineShowFlags.Editor;
+			Result.bDynamicRelevance = true;
+			Result.bShadowRelevance = false;
+			Result.bEditorPrimitiveRelevance = UseEditorCompositing(View);
+			return Result;
+		}
+
+		virtual uint32 GetMemoryFootprint() const override
+		{
+			return sizeof(*this) + GetAllocatedSize();
+		}
+
+	private:
+		TArray<FVector2D> OutlineCm;
+		bool bHasIssue = false;
+	};
+
+	// Grass actors with a preset only have the outline proxy, not a grass proxy.
+	FGridSampleGrassSceneProxy* GetGrassProxy(const UGridSampleGrassComponent& Component)
+	{
+		return Component.IsPresetMember() ? nullptr : static_cast<FGridSampleGrassSceneProxy*>(Component.SceneProxy);
+	}
+
+	// The component whose proxy draws this grass: the shared field for a member, otherwise the component itself.
+	const UGridSampleGrassComponent* FindDrawingComponent(const UGridSampleGrassComponent& Component)
+	{
+		if (!Component.IsPresetMember())
+		{
+			return &Component;
+		}
+		UGridSampleGrassFieldSubsystem* Fields = UWorld::GetSubsystem<UGridSampleGrassFieldSubsystem>(Component.GetWorld());
+		return Fields ? Fields->FindMemberField(Component) : nullptr;
+	}
+
+	// True when two non-adjacent edges cross, which makes inside and outside ambiguous.
+	bool IsSelfIntersecting(TConstArrayView<FVector2D> PolygonCm)
+	{
+		const int32 Num = PolygonCm.Num();
+		FVector HitCm;
+		for (int32 First = 0; First < Num; ++First)
+		{
+			const FVector StartA(PolygonCm[First], 0.0);
+			const FVector EndA(PolygonCm[(First + 1) % Num], 0.0);
+			for (int32 Second = First + 2; Second < Num; ++Second)
+			{
+				if (First == 0 && Second == Num - 1)
+				{
+					continue;
+				}
+				if (FMath::SegmentIntersection2D(StartA, EndA, FVector(PolygonCm[Second], 0.0), FVector(PolygonCm[(Second + 1) % Num], 0.0), HitCm))
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+}
+
 FPrimitiveSceneProxy* UGridSampleGrassComponent::CreateSceneProxy()
 {
-	if (Tuning.GrassTypes.IsEmpty())
+	if (IsPresetMember())
+	{
+		// The shared field draws the grass. The editor still gets the outline, so the actor can be seen and clicked.
+		const UWorld* World = GetWorld();
+		if (!World || World->IsGameWorld())
+		{
+			return nullptr;
+		}
+		TArray<FVector2D> OutlineCm;
+		GetMemberOutlineLocal(OutlineCm);
+		return new FGridSampleGrassOutlineSceneProxy(this, MoveTemp(OutlineCm), MemberIssue != EGridSampleGrassMemberIssue::None);
+	}
+	if (GetDrawTuning().GrassTypes.IsEmpty())
 	{
 		return nullptr;
 	}
@@ -1030,6 +1165,8 @@ void UGridSampleGrassComponent::SetLandscapeHeightEnabled(bool bEnabled)
 		UpdateBounds();
 		// Rebuild the proxy because height mode changes the shaders and vertex placement.
 		MarkRenderStateDirty();
+		// A member switches to the shared field for its new ground.
+		MarkPresetFieldDirty();
 	}
 }
 
@@ -1056,19 +1193,21 @@ FGridSampleGrassHeightWindow UGridSampleGrassComponent::GetHeightWindow() const
 void UGridSampleGrassComponent::SendRenderDynamicData_Concurrent()
 {
 	Super::SendRenderDynamicData_Concurrent();
-	if (SceneProxy && bLandscapeHeightEnabled)
+	FGridSampleGrassSceneProxy* GrassProxy = GetGrassProxy(*this);
+	if (GrassProxy && bLandscapeHeightEnabled)
 	{
-		static_cast<FGridSampleGrassSceneProxy*>(SceneProxy)->SetHeightWindow_Concurrent(GetHeightWindow(), HeightRevision);
+		GrassProxy->SetHeightWindow_Concurrent(GetHeightWindow(), HeightRevision);
 	}
 }
 
 #if WITH_EDITOR
 EDataValidationResult UGridSampleGrassComponent::IsDataValid(FDataValidationContext& Context) const
 {
+	const FGridSampleGrassTuning& DrawTuning = GetDrawTuning();
 	EDataValidationResult Result = EDataValidationResult::Valid;
 #if WITH_EDITORONLY_DATA
-	UMaterialInterface* Material = Tuning.ImpostorMaterial;
-	if (Material && UsesImpostorCardsOnAnyPlatform(Tuning.Lod.Rings) && GridSampleGrassMaterialValidation::UsesSharedGrassAtlasSampler(Material))
+	UMaterialInterface* Material = DrawTuning.ImpostorMaterial;
+	if (Material && UsesImpostorCardsOnAnyPlatform(DrawTuning.Lod.Rings) && GridSampleGrassMaterialValidation::UsesSharedGrassAtlasSampler(Material))
 	{
 		Context.AddError(FText::Format(
 			NSLOCTEXT("GridSampleGrass", "InvalidImpostorGrassAtlasSampler", "Impostor material '{0}' samples GrassAtlas with a shared sampler while at least one ring set uses impostor cards. Set the GrassAtlas texture sample's Sampler Source to From Texture Asset so cooked impostor atlases use the atlas clamp sampler."),
@@ -1076,6 +1215,11 @@ EDataValidationResult UGridSampleGrassComponent::IsDataValid(FDataValidationCont
 		Result = EDataValidationResult::Invalid;
 	}
 #endif
+	const FText Issue = GetPlacementIssue();
+	if (!Issue.IsEmpty())
+	{
+		Context.AddWarning(Issue);
+	}
 	return CombineDataValidationResults(Super::IsDataValid(Context), Result);
 }
 #endif
@@ -1094,8 +1238,24 @@ void UGridSampleGrassComponent::BeginPlay()
 void UGridSampleGrassComponent::OnUpdateTransform(EUpdateTransformFlags UpdateTransformFlags, ETeleportType Teleport)
 {
 	Super::OnUpdateTransform(UpdateTransformFlags, Teleport);
-	// Moving the field changes its spline positions and which props can affect it.
+	if (IsPresetMember())
+	{
+		MarkPresetFieldDirty();
+	}
+	else if (DrawsOwnOutline() || bDrawingOwnOutline)
+	{
+		RebuildCoverageMask();
+	}
+	// Moving the field changes its spline positions and which props can affect it. Members' exclusion splines feed the shared field too.
 	GridSampleGrassExclusion::RequestMovementRebuild(GetWorld());
+}
+
+void UGridSampleGrassComponent::MarkPresetFieldDirty()
+{
+	if (UGridSampleGrassFieldSubsystem* Fields = UWorld::GetSubsystem<UGridSampleGrassFieldSubsystem>(GetWorld()))
+	{
+		Fields->MarkMemberDirty(this);
+	}
 }
 
 void UGridSampleGrassComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
@@ -1337,7 +1497,7 @@ bool UGridSampleGrassComponent::CanWorldRender() const
 
 bool UGridSampleGrassComponent::IsLandscapeFeedActive() const
 {
-	return bLandscapeHeightEnabled && IsRegistered() && CanWorldRender();
+	return bLandscapeHeightEnabled && IsRegistered() && CanWorldRender() && !IsPresetMember();
 }
 
 void UGridSampleGrassComponent::UpdateLandscapeFeed()
@@ -1392,15 +1552,21 @@ void UGridSampleGrassComponent::NotifyLandscapeCollisionChanged(TConstArrayView<
 
 double UGridSampleGrassComponent::GetGridHalfExtentCm() const
 {
+	const FGridSampleGrassTuning& DrawTuning = GetDrawTuning();
 	// Cover both the authored grid size and the size used by the renderer at this quality level.
-	const int32 GridResolution = FMath::Max(Tuning.GridResolution, GridSampleGrassQuality::ResolveGridResolution(Tuning.GridResolution, GridSampleGrassCVars::GetQualityAnyThread()));
-	return 0.5 * GridResolution * Tuning.CellSizeCm;
+	const int32 GridResolution = FMath::Max(DrawTuning.GridResolution, GridSampleGrassQuality::ResolveGridResolution(DrawTuning.GridResolution, GridSampleGrassCVars::GetQualityAnyThread()));
+	return 0.5 * GridResolution * DrawTuning.CellSizeCm;
 }
 
 FBox2D UGridSampleGrassComponent::GetGrassAreaXY(const FVector2D& ComponentXY, double PaddingCm) const
 {
+	if (UsesChunkShapes())
+	{
+		// No outline at all still sits where the component is, not at the world origin.
+		return (ChunkShapes.BoundsCm.IsValid ? FBox2D(FVector2D(ChunkShapes.BoundsCm.Min), FVector2D(ChunkShapes.BoundsCm.Max)) : FBox2D(ComponentXY, ComponentXY)).ExpandBy(PaddingCm);
+	}
 	// Cover the grid, the camera travel before the next re-centre, the same again while the throttled exclusion refresh catches up, and one cell of grid snapping.
-	const double FollowHalfCm = (1.0 + 2.0 * FollowMarginFraction) * GetGridHalfExtentCm() + Tuning.CellSizeCm;
+	const double FollowHalfCm = (1.0 + 2.0 * FollowMarginFraction) * GetGridHalfExtentCm() + GetDrawTuning().CellSizeCm;
 	FVector2D Min;
 	FVector2D Max;
 	for (int32 Axis = 0; Axis < 2; ++Axis)
@@ -1820,12 +1986,28 @@ void UGridSampleGrassComponent::PublishLandscapeFeed(bool bHasTerrain)
 
 void UGridSampleGrassComponent::OnRegister()
 {
+	const FGridSampleGrassTuning& DrawTuning = GetDrawTuning();
 	Super::OnRegister();
 	UpdateLandscapeFeed();
+	if (IsPresetMember())
+	{
+		// The shared field draws this grass, so free what our own field would use.
+		BladeMID = nullptr;
+		ImpostorMID = nullptr;
+		ImpostorAtlasRT = nullptr;
+		PreviousSplineMaskTexture = SplineMaskTexture;
+		SplineMaskTexture = nullptr;
+		// Preset and extent edits re-register the component, so this is where it joins or leaves.
+		if (UGridSampleGrassFieldSubsystem* Fields = UWorld::GetSubsystem<UGridSampleGrassFieldSubsystem>(GetWorld()))
+		{
+			Fields->AddMember(this);
+		}
+		return;
+	}
 #if WITH_EDITOR
 	if (GIsEditor && !IsRunningCommandlet())
 	{
-		RefreshResolvedSummaries();
+		GridSampleGrassEditing::RefreshResolvedSummaries(Tuning);
 	}
 #endif
 	if (!FApp::CanEverRender())
@@ -1833,20 +2015,18 @@ void UGridSampleGrassComponent::OnRegister()
 		return;
 	}
 	FGridSampleGrassSceneRegistry::Get().EnsureViewExtension_GameThread();
-	if (!BladeMID)
+	if (!BladeMID || BladeMID->Parent != DrawTuning.BladeMaterial)
 	{
-		if (UMaterialInterface* BladeBase = Tuning.BladeMaterial)
-		{
-			BladeMID = UMaterialInstanceDynamic::Create(BladeBase, this);
-		}
+		UMaterialInterface* BladeBase = DrawTuning.BladeMaterial;
+		BladeMID = BladeBase ? UMaterialInstanceDynamic::Create(BladeBase, this) : nullptr;
 	}
 
 	RebuildCoverageMask();
 	// No card ring means nothing to capture into, and the atlas is the largest allocation here.
-	const bool bUsesCards = Tuning.Lod.Rings.GetRuntimeValue().UsesImpostorCards();
-	const int32 AtlasTilePx = GridSampleGrassCVars::GetQualityAnyThread() >= 2 ? Tuning.Impostor.CaptureTileSizePx : Tuning.Impostor.CaptureTileSizePx / 2;
-	const int32 NumTypes = FMath::Clamp(Tuning.GrassTypes.Num(), 1, GridSampleGrassMaxTypes);
-	const int32 NumAzimuths = FMath::Clamp(Tuning.Impostor.AzimuthCount, GridSampleGrassMinAzimuths, GridSampleGrassMaxAzimuths);
+	const bool bUsesCards = DrawTuning.Lod.Rings.GetRuntimeValue().UsesImpostorCards();
+	const int32 AtlasTilePx = GridSampleGrassCVars::GetQualityAnyThread() >= 2 ? DrawTuning.Impostor.CaptureTileSizePx : DrawTuning.Impostor.CaptureTileSizePx / 2;
+	const int32 NumTypes = FMath::Clamp(DrawTuning.GrassTypes.Num(), 1, GridSampleGrassMaxTypes);
+	const int32 NumAzimuths = FMath::Clamp(DrawTuning.Impostor.AzimuthCount, GridSampleGrassMinAzimuths, GridSampleGrassMaxAzimuths);
 	const int32 MaxTileStride = GMaxTextureDimensions / FMath::Max(NumAzimuths, NumTypes);
 	FGridSampleGrassAtlasLayout AtlasLayout(AtlasTilePx);
 	// Include mip padding when fitting both atlas dimensions to the device limit.
@@ -1871,9 +2051,14 @@ void UGridSampleGrassComponent::OnRegister()
 		Atlas->InitAtlas(AtlasLayout.CaptureSize, NumAzimuths, NumTypes);
 		ImpostorAtlasRT = Atlas;
 	}
+	// Never keep a card material made from other settings, such as the actor's own before a preset was set.
+	if (ImpostorMID && ImpostorMID->Parent != DrawTuning.ImpostorMaterial)
+	{
+		ImpostorMID = nullptr;
+	}
 	if (bUsesCards && !ImpostorMID)
 	{
-		if (UMaterialInterface* ImpostorBase = Tuning.ImpostorMaterial)
+		if (UMaterialInterface* ImpostorBase = DrawTuning.ImpostorMaterial)
 		{
 			// Masked, so between-blade texels are discarded and the real terrain shows through.
 			ImpostorMID = UMaterialInstanceDynamic::Create(ImpostorBase, this);
@@ -1883,7 +2068,7 @@ void UGridSampleGrassComponent::OnRegister()
 }
 
 #if WITH_EDITOR
-void UGridSampleGrassComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+void GridSampleGrassEditing::SanitizeTuning(FGridSampleGrassTuning& Tuning)
 {
 	Tuning.DynamicDensity.Sanitize();
 	// Fix an illegal ring list in place, so the panel shows what will actually render.
@@ -1916,11 +2101,16 @@ void UGridSampleGrassComponent::PostEditChangeProperty(FPropertyChangedEvent& Pr
 	{
 		Tuning.GrassTypes.SetNum(GridSampleGrassMaxTypes);
 	}
+}
+
+void UGridSampleGrassComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	GridSampleGrassEditing::SanitizeTuning(Tuning);
 	// OnRegister only fills the MIDs when null, so a details-panel swap needs them dropped first.
 	BladeMID = nullptr;
 	ImpostorMID = nullptr;
 	RebuildCoverageMask();
-	RefreshResolvedSummaries();
+	GridSampleGrassEditing::RefreshResolvedSummaries(Tuning);
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 }
 
@@ -1952,7 +2142,7 @@ void UGridSampleGrassComponent::PostEditChangeChainProperty(FPropertyChangedChai
 	Super::PostEditChangeChainProperty(PropertyChangedEvent);
 }
 
-void UGridSampleGrassComponent::RefreshResolvedSummaries()
+void GridSampleGrassEditing::RefreshResolvedSummaries(FGridSampleGrassTuning& Tuning)
 {
 	// Mirrors the proxy constructor's quality/platform derivation so the panel shows what will actually render; keep the two in step.
 	const int32 Quality = FMath::Clamp(GridSampleGrassCVars::GetQualityAnyThread(), 0, 3);
@@ -1995,7 +2185,7 @@ void UGridSampleGrassComponent::RefreshResolvedSummaries()
 	const bool bDemoteRings = GridSampleGrassQuality::DemoteRings[Quality];
 
 	// Each ring set resolves against its own triangle budget, matching what it would render on its platform.
-	auto WriteRingSummaries = [this, Quality, GridResolution, SlotsPerCellAxis, ClipHalfExtentCm, TypeFootprint, bDemoteRings](FGridSampleGrassRingSet& RingSet, int32 AuthoredMaxTris)
+	auto WriteRingSummaries = [&Tuning, Quality, GridResolution, SlotsPerCellAxis, ClipHalfExtentCm, TypeFootprint, bDemoteRings](FGridSampleGrassRingSet& RingSet, int32 AuthoredMaxTris)
 	{
 		FGridSampleGrassRingSet SafeRings = RingSet;
 		SafeRings.Sanitize();
@@ -2092,11 +2282,19 @@ void UGridSampleGrassComponent::CreateDefaultCoverageShape()
 	// An unbounded axis has no rectangle to fit, so size the outline to the grid instead.
 	const double HalfX = (PlaneHalfExtentCm.X > 0.0 ? PlaneHalfExtentCm.X : GetGridHalfExtentCm()) * 0.8;
 	const double HalfY = (PlaneHalfExtentCm.Y > 0.0 ? PlaneHalfExtentCm.Y : GetGridHalfExtentCm()) * 0.8;
-	const FVector Corners[4] = {
+	FVector Corners[4] = {
 		FVector(Center.X - HalfX, Center.Y - HalfY, Center.Z),
 		FVector(Center.X + HalfX, Center.Y - HalfY, Center.Z),
 		FVector(Center.X + HalfX, Center.Y + HalfY, Center.Z),
 		FVector(Center.X - HalfX, Center.Y + HalfY, Center.Z) };
+	if (!HasUnboundedAxis())
+	{
+		// Bounded grass tilts with the actor, so put the starting outline in the actor's plane.
+		for (FVector& Corner : Corners)
+		{
+			Corner = GetComponentTransform().TransformPositionNoScale(Corner - Center);
+		}
+	}
 
 	CoverageSpline->Modify();
 	CoverageSpline->ClearSplinePoints(false);
@@ -2120,6 +2318,170 @@ void UGridSampleGrassComponent::ClearCoverageShape()
 	RebuildCoverageMask();
 }
 
+UMaterialInstanceDynamic* UGridSampleGrassComponent::GetBladeMaterial() const
+{
+	const UGridSampleGrassComponent* Drawing = FindDrawingComponent(*this);
+	return Drawing ? Drawing->BladeMID.Get() : nullptr;
+}
+
+FString UGridSampleGrassComponent::GetDebugFieldName() const
+{
+	const AActor* Owner = GetOwner();
+	return Owner ? Owner->GetActorNameOrLabel() : GetName();
+}
+
+UMaterialInstanceDynamic* UGridSampleGrassComponent::GetImpostorMaterial() const
+{
+	const UGridSampleGrassComponent* Drawing = FindDrawingComponent(*this);
+	return Drawing ? Drawing->ImpostorMID.Get() : nullptr;
+}
+
+void UGridSampleGrassComponent::CreatePreset()
+{
+#if WITH_EDITOR
+	if (UGridSampleGrassPreset* NewPreset = Preset ? nullptr : CreatePresetAsset(Tuning))
+	{
+		Modify();
+		Preset = NewPreset;
+		// Re-register so it joins the preset's field.
+		ReregisterComponent();
+	}
+#endif
+}
+
+void UGridSampleGrassComponent::EditPreset()
+{
+#if WITH_EDITOR
+	if (Preset && GEditor)
+	{
+		GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(Preset);
+	}
+#endif
+}
+
+void UGridSampleGrassComponent::MakePresetUnique()
+{
+#if WITH_EDITOR
+	if (UGridSampleGrassPreset* Copy = Preset ? CreatePresetAsset(Preset->Tuning) : nullptr)
+	{
+		Modify();
+		Preset = Copy;
+		ReregisterComponent();
+	}
+#endif
+}
+
+#if WITH_EDITOR
+UGridSampleGrassPreset* UGridSampleGrassComponent::CreatePresetAsset(const FGridSampleGrassTuning& SourceTuning)
+{
+	const AActor* Owner = GetOwner();
+	if (!Owner || !Owner->GetLevel())
+	{
+		return nullptr;
+	}
+	// Use the level's folder. With World Partition the actor has a package of its own.
+	const FString Folder = FPackageName::GetLongPackagePath(Owner->GetLevel()->GetPackage()->GetName());
+	const FString BaseName = ObjectTools::SanitizeObjectName(Owner->GetActorLabel() + TEXT("_GrassPreset"));
+	FString AssetName = BaseName;
+	for (int32 Suffix = 1; FPackageName::DoesPackageExist(Folder / AssetName) || FindPackage(nullptr, *(Folder / AssetName)); ++Suffix)
+	{
+		AssetName = FString::Printf(TEXT("%s_%d"), *BaseName, Suffix);
+	}
+	UPackage* Package = CreatePackage(*(Folder / AssetName));
+	UGridSampleGrassPreset* NewPreset = NewObject<UGridSampleGrassPreset>(Package, *AssetName, RF_Public | RF_Standalone | RF_Transactional);
+	NewPreset->Tuning = SourceTuning;
+	FAssetRegistryModule::AssetCreated(NewPreset);
+	NewPreset->MarkPackageDirty();
+	return NewPreset;
+}
+
+FText UGridSampleGrassComponent::GetPlacementIssue() const
+{
+	if (!IsPresetMember() && !DrawsOwnOutline())
+	{
+		return FText::GetEmpty();
+	}
+	switch (MemberIssue)
+	{
+	case EGridSampleGrassMemberIssue::NoGrassTypes:
+		return NSLOCTEXT("GridSampleGrass", "MemberNoGrassTypes", "The preset has no grass types, so this grass grows nothing.");
+	case EGridSampleGrassMemberIssue::TooSteep:
+		return NSLOCTEXT("GridSampleGrass", "MemberTooSteep", "This grass is tilted more than about 84 degrees, so it grows nothing.");
+	case EGridSampleGrassMemberIssue::TooSmall:
+		return NSLOCTEXT("GridSampleGrass", "MemberTooSmall", "The outline encloses almost no area seen from above, or lies outside Plane Half Extent Cm, so this grass grows nothing.");
+	case EGridSampleGrassMemberIssue::SelfIntersecting:
+		return NSLOCTEXT("GridSampleGrass", "MemberSelfIntersecting", "The coverage spline crosses itself, so this grass grows nothing. Move its points apart.");
+	case EGridSampleGrassMemberIssue::NoLandscape:
+		return NSLOCTEXT("GridSampleGrass", "MemberNoLandscape", "Enable Heightmap is on but no Landscape is loaded, so this grass grows nothing.");
+	default:
+		return FText::GetEmpty();
+	}
+}
+
+void UGridSampleGrassComponent::PreSave(FObjectPreSaveContext ObjectSaveContext)
+{
+	Super::PreSave(ObjectSaveContext);
+	// Until a save the actor keeps its own settings, so clearing the preset goes back to them. Saving commits the preset's values instead.
+	if (Preset && !(ObjectSaveContext.GetSaveFlags() & SAVE_FromAutosave))
+	{
+		Tuning = Preset->Tuning;
+	}
+}
+
+void UGridSampleGrassComponent::CheckForErrors()
+{
+	Super::CheckForErrors();
+	const FText Issue = GetPlacementIssue();
+	if (!Issue.IsEmpty())
+	{
+		FMessageLog(TEXT("MapCheck")).Warning()->AddToken(FUObjectToken::Create(GetOwner()))->AddToken(FTextToken::Create(Issue));
+	}
+}
+#endif
+
+const FGridSampleGrassTuning& UGridSampleGrassComponent::GetDrawTuning() const
+{
+	return Preset ? Preset->Tuning : Tuning;
+}
+
+void UGridSampleGrassComponent::SetMemberIssue(EGridSampleGrassMemberIssue Issue)
+{
+	if (MemberIssue != Issue)
+	{
+		MemberIssue = Issue;
+		// Only the editor outline shows it, so redraw that.
+		if (SceneProxy)
+		{
+			MarkRenderStateDirty();
+		}
+	}
+}
+
+void UGridSampleGrassComponent::OnUnregister()
+{
+	if (UGridSampleGrassFieldSubsystem* Fields = UWorld::GetSubsystem<UGridSampleGrassFieldSubsystem>(GetWorld()))
+	{
+		Fields->RemoveMember(this);
+	}
+	Super::OnUnregister();
+}
+
+void UGridSampleGrassComponent::CreateRenderState_Concurrent(FRegisterComponentContext* Context)
+{
+	Super::CreateRenderState_Concurrent(Context);
+	// Every way of hiding or showing an actor rebuilds its render state, so tell the shared field here.
+	if (IsPresetMember())
+	{
+		MarkPresetFieldDirty();
+	}
+}
+
+bool UGridSampleGrassComponent::RequiresGameThreadEndOfFrameRecreate() const
+{
+	// Members talk to the field registry when their render state is rebuilt, which is only safe on the game thread.
+	return IsPresetMember() || Super::RequiresGameThreadEndOfFrameRecreate();
+}
+
 void UGridSampleGrassComponent::RebuildCoverageMask()
 {
 	check(IsInGameThread());
@@ -2128,12 +2490,44 @@ void UGridSampleGrassComponent::RebuildCoverageMask()
 	{
 		return;
 	}
-	BakeOutlineMask();
+	const bool bOwnOutline = DrawsOwnOutline();
+	if (IsPresetMember())
+	{
+		MarkPresetFieldDirty();
+		// Redraw the outline for the new shape. Moves don't need this, the outline is in component space.
+		if (SceneProxy)
+		{
+			MarkRenderStateDirty();
+		}
+	}
+	else if (bOwnOutline)
+	{
+		// Moves call this every frame, so only the first one may hand the mask over to the outgoing proxy.
+		if (SplineMaskTexture)
+		{
+			PreviousSplineMaskTexture = SplineMaskTexture;
+			SplineMaskTexture = nullptr;
+		}
+		RefreshOwnOutline();
+	}
+	else
+	{
+		BakeOutlineMask();
+	}
+	// Turning to or from level swaps the baked mask for the outline, which needs a new proxy.
+	if (bDrawingOwnOutline != bOwnOutline)
+	{
+		bDrawingOwnOutline = bOwnOutline;
+		// The cached ground checks were measured against the other ground.
+		NearGroundCache.Reset();
+		MarkRenderStateDirty();
+	}
 	GridSampleGrassExclusion::RequestMovementRebuild(GetWorld());
 }
 
 void UGridSampleGrassComponent::BakeOutlineMask()
 {
+	const FGridSampleGrassTuning& DrawTuning = GetDrawTuning();
 	check(IsInGameThread());
 	const USplineComponent* Spline = CoverageSpline;
 	if (!Spline || Spline->GetNumberOfSplinePoints() < 3)
@@ -2147,8 +2541,8 @@ void UGridSampleGrassComponent::BakeOutlineMask()
 	// At load this runs from the root's OnRegister, before the spline child has computed its ComponentToWorld, so refresh it or the bake lands in local space.
 	CoverageSpline->UpdateComponentToWorld();
 
-	const int32 Resolution = FMath::Clamp(Tuning.CoverageSplineResolution, 32, 1024);
-	const int32 SamplesPerSegment = FMath::Clamp(Tuning.CoverageSplineSamplesPerSegment, 1, 32);
+	const int32 Resolution = FMath::Clamp(DrawTuning.CoverageSplineResolution, 32, 1024);
+	const int32 SamplesPerSegment = FMath::Clamp(DrawTuning.CoverageSplineSamplesPerSegment, 1, 32);
 
 	// Walk at a fixed arc-length step, or curved segments collapse to their control points.
 	const int32 NumSegments = Spline->GetNumberOfSplinePoints() * SamplesPerSegment;
@@ -2180,8 +2574,8 @@ void UGridSampleGrassComponent::BakeOutlineMask()
 	constexpr float MaxRangeTexels = 128.0f;
 	const float MaxRangeCm = FMath::Max(MaxRangeTexels * TexelCm, MinRangeCm);
 	const float RangeCm = MinRangeCm;
-	const float FeatherRangeCm = FMath::Clamp(Tuning.CoverageSplineFeatherCm, MinRangeCm, MaxRangeCm);
-	const float FalloffRangeCm = FMath::Clamp(Tuning.CoverageEdgeFalloffCm, MinRangeCm, MaxRangeCm);
+	const float FeatherRangeCm = FMath::Clamp(DrawTuning.CoverageSplineFeatherCm, MinRangeCm, MaxRangeCm);
+	const float FalloffRangeCm = FMath::Clamp(DrawTuning.CoverageEdgeFalloffCm, MinRangeCm, MaxRangeCm);
 
 	uint32 CoverageHash = GetTypeHash(MaskCenterCm);
 	CoverageHash = HashCombine(CoverageHash, GetTypeHash(MaskHalfExtentCm));
@@ -2228,7 +2622,7 @@ void UGridSampleGrassComponent::BakeOutlineMask()
 		return;
 	}
 
-	if (FMath::Max(Tuning.CoverageSplineFeatherCm, Tuning.CoverageEdgeFalloffCm) > MaxRangeCm)
+	if (FMath::Max(DrawTuning.CoverageSplineFeatherCm, DrawTuning.CoverageEdgeFalloffCm) > MaxRangeCm)
 	{
 		UE_LOGF(LogGridSampleGrass, Warning, "Coverage feather or edge falloff is wider than %.0f cm (%.0f texels of the %dx%d mask) and is clamped to it.", MaxRangeCm, MaxRangeTexels, Resolution, Resolution);
 	}
@@ -2278,7 +2672,7 @@ static_assert(sizeof(GridSampleGrassExclusion::FPackedShape) == 32, "FPackedShap
 FBox2f UGridSampleGrassComponent::GetExclusionReachAreaXY() const
 {
 	// Match the shader sampling margin so we keep every shape close enough to affect the grass. Unbounded axes keep only shapes near the camera.
-	const float ReachCm = (UE_SQRT_2 + GridSampleGrassExclusion::CoverageRangeCells) * Tuning.CellSizeCm;
+	const float ReachCm = (UE_SQRT_2 + GridSampleGrassExclusion::CoverageRangeCells) * GetDrawTuning().CellSizeCm;
 	const FBox2D Area = GetGrassAreaXY(FVector2D(GetComponentLocation()), ReachCm);
 	return FBox2f(FVector2f(Area.Min), FVector2f(Area.Max));
 }
@@ -2286,7 +2680,7 @@ FBox2f UGridSampleGrassComponent::GetExclusionReachAreaXY() const
 void UGridSampleGrassComponent::RefreshExclusionsFromFootprints(const GridSampleGrassExclusion::FFootprintsByActor& FootprintsByActor)
 {
 	check(IsInGameThread());
-	if (!FApp::CanEverRender())
+	if (!FApp::CanEverRender() || IsPresetMember())
 	{
 		return;
 	}
@@ -2297,7 +2691,7 @@ void UGridSampleGrassComponent::RefreshExclusionsFromFootprints(const GridSample
 	{
 		return Footprint.PolygonCm.Num() >= 3 && Footprint.BoundsCm.bIsValid && Footprint.BoundsCm.ExpandBy(Footprint.EdgeOffsetCm).Intersect(PlaneBounds);
 	};
-	const int32 SamplesPerSegment = FMath::Clamp(Tuning.CoverageSplineSamplesPerSegment, 1, 32);
+	const int32 SamplesPerSegment = FMath::Clamp(GetDrawTuning().CoverageSplineSamplesPerSegment, 1, 32);
 	for (USplineComponent* Exclusion : ExclusionSplines)
 	{
 		GridSampleGrassExclusion::FFootprint Footprint = SampleExclusionSpline(Exclusion, SamplesPerSegment);
@@ -2531,6 +2925,25 @@ void UGridSampleGrassComponent::PublishExclusions()
 		NearGroundCachePlaneZCm = PlaneZCm;
 	}
 	TOptional<FLandscapeGroundSampler> LandscapeGround;
+	// Measure props against the highest grass actor under their centre. Props hanging over an edge use any actor their bounds touch.
+	const auto GetChunkGroundZCm = [this](const FBox2f& FootprintBoundsCm)
+	{
+		const FVector2f CenterCm = FootprintBoundsCm.GetCenter();
+		float CenterGroundZCm = TNumericLimits<float>::Lowest();
+		float EdgeGroundZCm = TNumericLimits<float>::Lowest();
+		for (int32 Index = 0; Index < ChunkShapes.Planes.Num(); ++Index)
+		{
+			const GridSampleGrassExclusion::FPackedShape& Shape = ChunkShapes.Outlines.Shapes[Index];
+			if (FBox2f(Shape.BoundsMinCm, Shape.BoundsMaxCm).Intersect(FootprintBoundsCm))
+			{
+				const TArrayView<const FVector2f> OutlineCm = MakeArrayView(ChunkShapes.Outlines.VerticesCm).Slice(Shape.VertexOffset, Shape.VertexCount);
+				float& GroundZCm = UE::Geometry::CurveUtil::Contains2<float, FVector2f>(OutlineCm, CenterCm) ? CenterGroundZCm : EdgeGroundZCm;
+				GroundZCm = FMath::Max(GroundZCm, ChunkShapes.Planes[Index].GetHeightCm(CenterCm));
+			}
+		}
+		// No grass actor under the prop means no grass to clear.
+		return (double)(CenterGroundZCm != TNumericLimits<float>::Lowest() ? CenterGroundZCm : EdgeGroundZCm);
+	};
 	TMap<uint32, bool> UsedGroundResults;
 	GridSampleGrassExclusion::FPackedShapes Packed;
 	for (const GridSampleGrassExclusion::FFootprint& Footprint : ReachingFootprints)
@@ -2550,7 +2963,8 @@ void UGridSampleGrassComponent::PublishExclusions()
 				{
 					LandscapeGround.Emplace(GatherLandscapeCollision());
 				}
-				bNearGround = IsFootprintNearGround(Footprint, PlaneZCm, LandscapeGround.GetPtrOrNull());
+				const bool bChunkPlaneGround = UsesChunkShapes() && !bLandscapeGround;
+				bNearGround = IsFootprintNearGround(Footprint, bChunkPlaneGround ? GetChunkGroundZCm(Footprint.BoundsCm) : PlaneZCm, LandscapeGround.GetPtrOrNull());
 			}
 			UsedGroundResults.Add(Key, bNearGround);
 		}
@@ -2561,15 +2975,151 @@ void UGridSampleGrassComponent::PublishExclusions()
 	}
 	// Keep only answers for current footprints, so moving props do not grow the cache.
 	NearGroundCache = MoveTemp(UsedGroundResults);
-	if (Packed.Shapes == PublishedExclusions.Shapes && Packed.VerticesCm == PublishedExclusions.VerticesCm)
+	if (Packed == PublishedExclusions)
 	{
 		return;
 	}
 	PublishedExclusions = MoveTemp(Packed);
-	if (SceneProxy)
+	if (FGridSampleGrassSceneProxy* GrassProxy = GetGrassProxy(*this))
 	{
-		static_cast<FGridSampleGrassSceneProxy*>(SceneProxy)->SetExclusions_GameThread(PublishedExclusions);
+		GrassProxy->SetExclusions_GameThread(PublishedExclusions);
 	}
+}
+
+void UGridSampleGrassComponent::InitChunkField(UGridSampleGrassPreset& FieldPresetAsset, bool bLandscape, FGridSampleGrassChunkShapes&& Shapes)
+{
+	check(!IsRegistered());
+	// Designers select the grass actors, never the hidden field.
+	bSelectable = false;
+	bRegistryField = true;
+	Preset = &FieldPresetAsset;
+	Tuning = FieldPresetAsset.Tuning;
+	bLandscapeHeightEnabled = bLandscape;
+	ChunkShapes = MoveTemp(Shapes);
+}
+
+void UGridSampleGrassComponent::SetChunkShapes(FGridSampleGrassChunkShapes&& Shapes)
+{
+	check(UsesChunkShapes());
+	if (Shapes == ChunkShapes)
+	{
+		return;
+	}
+	ChunkShapes = MoveTemp(Shapes);
+	// The cached ground checks used the old planes. Landscape fields never use them.
+	if (!bLandscapeHeightEnabled)
+	{
+		NearGroundCache.Reset();
+	}
+	UpdateBounds();
+	MarkRenderTransformDirty();
+	if (FGridSampleGrassSceneProxy* GrassProxy = GetGrassProxy(*this))
+	{
+		GrassProxy->SetChunkShapes_GameThread(ChunkShapes);
+	}
+	// The field's area decides which exclusions reach it.
+	GridSampleGrassExclusion::RequestMovementRebuild(GetWorld());
+}
+
+bool UGridSampleGrassComponent::DrawsOwnOutline() const
+{
+	// Level grass keeps the baked mask, which is what every existing level uses.
+	return !Preset && !IsChunkField() && !HasUnboundedAxis() && !GetComponentRotation().IsNearlyZero(UE_KINDA_SMALL_NUMBER);
+}
+
+void UGridSampleGrassComponent::RefreshOwnOutline()
+{
+	FGridSampleGrassMemberOutline Outline;
+	MemberIssue = BuildMemberOutline(Outline);
+	FGridSampleGrassChunkShapes Shapes;
+	if (MemberIssue == EGridSampleGrassMemberIssue::None)
+	{
+		Outline.AppendTo(Shapes);
+	}
+	SetChunkShapes(MoveTemp(Shapes));
+}
+
+void UGridSampleGrassComponent::GetMemberOutlineLocal(TArray<FVector2D>& OutOutlineCm, bool bCropToRectangle) const
+{
+	OutOutlineCm.Reset();
+	// At load the root registers before its spline child has a world transform, and bounds read this outline right then.
+	if (CoverageSpline)
+	{
+		CoverageSpline->ConditionalUpdateComponentToWorld();
+	}
+	const USplineComponent* Spline = CoverageSpline;
+	const int32 NumPoints = Spline ? Spline->GetNumberOfSplinePoints() : 0;
+	if (NumPoints < 3)
+	{
+		OutOutlineCm = { FVector2D(-PlaneHalfExtentCm.X, -PlaneHalfExtentCm.Y), FVector2D(PlaneHalfExtentCm.X, -PlaneHalfExtentCm.Y), FVector2D(PlaneHalfExtentCm.X, PlaneHalfExtentCm.Y), FVector2D(-PlaneHalfExtentCm.X, PlaneHalfExtentCm.Y) };
+		return;
+	}
+	// Straight edges only need their corners, which keeps square patches cheap. Past the vertex cap they are sampled like curves.
+	bool bLinear = NumPoints <= (int32)GridSampleGrassExclusion::MaxCoverageVertices;
+	for (int32 Index = 0; bLinear && Index < NumPoints; ++Index)
+	{
+		bLinear = Spline->GetSplinePointType(Index) == ESplinePointType::Linear;
+	}
+	const int32 SamplesPerSegment = FMath::Clamp(GetDrawTuning().CoverageSplineSamplesPerSegment, 1, 32);
+	const int32 NumSamples = bLinear ? NumPoints : FMath::Min(NumPoints * SamplesPerSegment, (int32)GridSampleGrassExclusion::MaxCoverageVertices);
+	const float LengthCm = Spline->GetSplineLength();
+	// Scale is ignored so sizes stay in cm. Point heights are dropped, the grass lies on the component's plane.
+	const FTransform& Frame = GetComponentTransform();
+	OutOutlineCm.Reserve(NumSamples);
+	for (int32 Index = 0; Index < NumSamples; ++Index)
+	{
+		// Same sampling as the baked mask of grass without a preset.
+		const FVector WorldCm = bLinear ? Spline->GetLocationAtSplinePoint(Index, ESplineCoordinateSpace::World) : Spline->GetLocationAtDistanceAlongSpline(LengthCm * ((float)Index / (float)NumSamples), ESplineCoordinateSpace::World);
+		OutOutlineCm.Add(FVector2D(Frame.InverseTransformPositionNoScale(WorldCm)));
+	}
+	if (bCropToRectangle)
+	{
+		UE::Geometry::CurveUtil::ClipConvexToBounds<double, FVector2D>(OutOutlineCm, -PlaneHalfExtentCm, PlaneHalfExtentCm);
+	}
+}
+
+EGridSampleGrassMemberIssue UGridSampleGrassComponent::BuildMemberOutline(FGridSampleGrassMemberOutline& OutOutline) const
+{
+	OutOutline = FGridSampleGrassMemberOutline();
+	const FTransform& Frame = GetComponentTransform();
+	const FVector Normal = Frame.GetUnitAxis(EAxis::Z);
+	// Blades always grow straight up, so a near-vertical patch would just show tips poking out sideways.
+	constexpr double MinNormalZ = 0.1;
+	if (FMath::Abs(Normal.Z) < MinNormalZ)
+	{
+		return EGridSampleGrassMemberIssue::TooSteep;
+	}
+	// Crossings are checked on the spline as drawn, cropping can leave edges that touch along the rectangle.
+	TArray<FVector2D> OutlineCm;
+	GetMemberOutlineLocal(OutlineCm, false);
+	if (OutlineCm.Num() < 3)
+	{
+		return EGridSampleGrassMemberIssue::TooSmall;
+	}
+	// Check this before the area, a symmetric figure-eight has no area at all. The cost grows with the square of the point count.
+	constexpr int32 MaxCrossingTestPoints = 1024;
+	if (OutlineCm.Num() <= MaxCrossingTestPoints && IsSelfIntersecting(OutlineCm))
+	{
+		return EGridSampleGrassMemberIssue::SelfIntersecting;
+	}
+	UE::Geometry::CurveUtil::ClipConvexToBounds<double, FVector2D>(OutlineCm, -PlaneHalfExtentCm, PlaneHalfExtentCm);
+	// Measured in the actor's plane, so it stays precise far from the world origin.
+	if (FMath::Abs(UE::Geometry::CurveUtil::SignedArea2<double, FVector2D>(OutlineCm) * Normal.Z) < 1.0)
+	{
+		return EGridSampleGrassMemberIssue::TooSmall;
+	}
+	OutOutline.PolygonCm.Reserve(OutlineCm.Num());
+	for (const FVector2D& PointCm : OutlineCm)
+	{
+		const FVector WorldCm = Frame.TransformPositionNoScale(FVector(PointCm, 0.0));
+		OutOutline.PolygonCm.Emplace((float)WorldCm.X, (float)WorldCm.Y);
+		OutOutline.BoundsCm += WorldCm;
+	}
+	const FVector OriginCm = Frame.GetLocation();
+	OutOutline.Plane.OriginCm = FVector2f(FVector2D(OriginCm));
+	OutOutline.Plane.OriginZCm = (float)OriginCm.Z;
+	OutOutline.Plane.SlopeZ = FVector2f((float)(-Normal.X / Normal.Z), (float)(-Normal.Y / Normal.Z));
+	return EGridSampleGrassMemberIssue::None;
 }
 
 void UGridSampleGrassComponent::AddExclusionShape()
@@ -2600,14 +3150,15 @@ void UGridSampleGrassComponent::AddExclusionShape()
 
 float UGridSampleGrassComponent::GetHeightPlacementRadiusCm() const
 {
+	const FGridSampleGrassTuning& DrawTuning = GetDrawTuning();
 	float TypeFootprint = 1.0f;
-	for (const FGridSampleGrassTypeDesc& Type : Tuning.GrassTypes)
+	for (const FGridSampleGrassTypeDesc& Type : DrawTuning.GrassTypes)
 	{
 		TypeFootprint = FMath::Max(TypeFootprint, Type.Advanced.MergedFootprintScale);
 	}
 	float Footprint = 1.0f;
 	int32 MinBlades = GridSampleGrassBladesPerClumpCheap;
-	for (const FGridSampleGrassRing& Ring : Tuning.Lod.Rings.GetRuntimeValue().Rings)
+	for (const FGridSampleGrassRing& Ring : DrawTuning.Lod.Rings.GetRuntimeValue().Rings)
 	{
 		if (Ring.Content == EGridSampleGrassRingContent::MergedClump)
 		{
@@ -2618,10 +3169,10 @@ float UGridSampleGrassComponent::GetHeightPlacementRadiusCm() const
 			MinBlades = FMath::Min(MinBlades, Ring.BladesPerClump);
 		}
 	}
-	const float MaxScale = FMath::Max3(Tuning.Lod.InstanceScaleRange.X, Tuning.Lod.InstanceScaleRange.Y, 1.0f);
-	const float MaxHeightScale = FMath::Max3(Tuning.Lod.InstanceHeightScaleRange.X, Tuning.Lod.InstanceHeightScaleRange.Y, 1.0f);
+	const float MaxScale = FMath::Max3(DrawTuning.Lod.InstanceScaleRange.X, DrawTuning.Lod.InstanceScaleRange.Y, 1.0f);
+	const float MaxHeightScale = FMath::Max3(DrawTuning.Lod.InstanceHeightScaleRange.X, DrawTuning.Lod.InstanceHeightScaleRange.Y, 1.0f);
 	float Radius = 0.0f;
-	for (const FGridSampleGrassTypeDesc& Type : Tuning.GrassTypes)
+	for (const FGridSampleGrassTypeDesc& Type : DrawTuning.GrassTypes)
 	{
 		const float Height = FMath::Max(Type.BladeHeightCm.X, Type.BladeHeightCm.Y);
 		const float Width = FMath::Max(Type.BladeWidthCm.X, Type.BladeWidthCm.Y);
@@ -2631,20 +3182,33 @@ float UGridSampleGrassComponent::GetHeightPlacementRadiusCm() const
 		// Capture volume adds 8 cm vertically and 3 cm horizontally. Their sum also bounds cards.
 		constexpr float CapturePaddingCm = 11.0f;
 		const float LocalRadius = Type.ClumpRadiusCm * Footprint + CurveReach + WidthReach + CapturePaddingCm;
-		Radius = FMath::Max(Radius, LocalRadius * MaxScale * MaxHeightScale + UE_SQRT_2 * Height * FMath::Max(Tuning.Deformation.BendReach, 0.0f));
+		Radius = FMath::Max(Radius, LocalRadius * MaxScale * MaxHeightScale + UE_SQRT_2 * Height * FMath::Max(DrawTuning.Deformation.BendReach, 0.0f));
 	}
 	return Radius;
 }
 
 FBoxSphereBounds UGridSampleGrassComponent::CalcBounds(const FTransform& LocalToWorld) const
 {
+	const FGridSampleGrassTuning& DrawTuning = GetDrawTuning();
+	if (IsPresetMember())
+	{
+		// The shared field draws the grass, so these bounds only cover the editor outline.
+		TArray<FVector2D> OutlineCm;
+		GetMemberOutlineLocal(OutlineCm);
+		FBox BoundsCm(ForceInit);
+		for (const FVector2D& PointCm : OutlineCm)
+		{
+			BoundsCm += LocalToWorld.TransformPositionNoScale(FVector(PointCm, 0.0));
+		}
+		return FBoxSphereBounds(BoundsCm.ExpandBy(10.0));
+	}
 	float MaxBladeHeightCm = 0.0f;
-	for (const FGridSampleGrassTypeDesc& Type : Tuning.GrassTypes)
+	for (const FGridSampleGrassTypeDesc& Type : DrawTuning.GrassTypes)
 	{
 		// Max of both components: the pair is authored freely, and an inverted pair must not shrink the bounds.
 		MaxBladeHeightCm = FMath::Max3(MaxBladeHeightCm, Type.BladeHeightCm.X, Type.BladeHeightCm.Y);
 	}
-	const float ReachCm = MaxBladeHeightCm * FMath::Max3(Tuning.Lod.InstanceScaleRange.X, Tuning.Lod.InstanceScaleRange.Y, 1.0f) * FMath::Max3(Tuning.Lod.InstanceHeightScaleRange.X, Tuning.Lod.InstanceHeightScaleRange.Y, 1.0f) + 10.0f;
+	const float ReachCm = MaxBladeHeightCm * FMath::Max3(DrawTuning.Lod.InstanceScaleRange.X, DrawTuning.Lod.InstanceScaleRange.Y, 1.0f) * FMath::Max3(DrawTuning.Lod.InstanceHeightScaleRange.X, DrawTuning.Lod.InstanceHeightScaleRange.Y, 1.0f) + 10.0f;
 	const FVector BoxExtent(PlaneHalfExtentCm.X + ReachCm, PlaneHalfExtentCm.Y + ReachCm, FMath::Max(100.0f, ReachCm));
 	// Placement is a world-axis rect in absolute cm that ignores rotation and scale, so the bounds must too or a scaled component culls visible grass.
 	const FVector Center = LocalToWorld.GetLocation();
@@ -2653,6 +3217,12 @@ FBoxSphereBounds UGridSampleGrassComponent::CalcBounds(const FTransform& LocalTo
 		const double Radius = FMath::Max(ReachCm, GetHeightPlacementRadiusCm());
 		const FBox2D Area = GetGrassAreaXY(FVector2D(Center), Radius);
 		return FBoxSphereBounds(FBox(FVector(Area.Min, LandscapeFeed.MinZCm - Radius), FVector(Area.Max, LandscapeFeed.MaxZCm + Radius)));
+	}
+	if (UsesChunkShapes())
+	{
+		// Grass actors tilt and sit at their own heights, so bound them, not the component.
+		const FBox ShapesBoundsCm = ChunkShapes.BoundsCm.IsValid ? ChunkShapes.BoundsCm : FBox(Center, Center);
+		return FBoxSphereBounds(ShapesBoundsCm.ExpandBy(FMath::Max(ReachCm, GetHeightPlacementRadiusCm())));
 	}
 	if (HasUnboundedAxis())
 	{

@@ -29,6 +29,8 @@ public class GridSampleGrass : ModuleRules
 		{
 			// GEditor's preview platform change delegate.
 			PrivateDependencyModuleNames.Add("UnrealEd");
+			// Details panel buttons for the grass component.
+			PrivateDependencyModuleNames.AddRange(new string[] { "PropertyEditor", "Slate", "SlateCore" });
 		}
 		// The grass renderer hooks call Renderer functions and compile out of dedicated server builds.
 		if (Target.Type != TargetType.Server)

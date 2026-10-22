@@ -15,7 +15,11 @@ float4 TypeCumWeights1;
 #define GRIDSAMPLEGRASS_COVERAGE 0
 #endif
 
-#if GRIDSAMPLEGRASS_COVERAGE
+#ifndef GRIDSAMPLEGRASS_INCLUSION
+#define GRIDSAMPLEGRASS_INCLUSION 0
+#endif
+
+#if GRIDSAMPLEGRASS_COVERAGE || GRIDSAMPLEGRASS_INCLUSION
 struct FGridSampleGrassExclusionShape
 {
 	float2 BoundsMinCm;
@@ -27,10 +31,6 @@ struct FGridSampleGrassExclusionShape
 };
 
 RWTexture2D<float4> CoverageTexture;
-StructuredBuffer<FGridSampleGrassExclusionShape> ExclusionShapes;
-StructuredBuffer<float2> ExclusionVertices;
-StructuredBuffer<float4> ExclusionEdgeBounds;
-Buffer<uint> CoverageTiles;	// per thread group tile: first list entry and count, then the shape lists
 uint CoverageTilesPerRow;
 Texture2D<float4> PrevCoverageTexture;
 int2 CoverageOriginDelta;
@@ -42,6 +42,54 @@ float CoverageInvRangeCm;
 #define GRIDSAMPLEGRASS_EXCLUSION_FAR_CM 1.0e6
 // Avoid division by zero when two polygon points are identical.
 #define GRIDSAMPLEGRASS_EXCLUSION_MIN_EDGE_LENGTH_SQR_CM 1.0e-6
+
+// Distance to the closest edge of one shape, and whether the point is inside it. Far edge blocks only count for the inside test.
+float GridSampleGrassShapeDistance(float2 PositionCm, FGridSampleGrassExclusionShape Shape, StructuredBuffer<float2> Vertices, StructuredBuffer<float4> EdgeBounds, out bool bInside)
+{
+	bInside = false;
+	float MinDistanceSqr = GRIDSAMPLEGRASS_EXCLUSION_FAR_CM * GRIDSAMPLEGRASS_EXCLUSION_FAR_CM;
+	const uint EndVertex = Shape.VertexOffset + Shape.VertexCount;
+	uint Previous = EndVertex - 1u;
+	// Include inward offsets when checking how far an edge can affect coverage.
+	const float ReachCm = abs(Shape.EdgeOffsetCm) + rcp(CoverageInvRangeCm);
+	for (uint First = Shape.VertexOffset, Block = Shape.EdgeBlockOffset; First < EndVertex; First += EXCLUSION_EDGES_PER_BLOCK, ++Block)
+	{
+		const uint End = min(First + EXCLUSION_EDGES_PER_BLOCK, EndVertex);
+		const float4 Bounds = EdgeBounds[Block];
+		if (any(PositionCm < Bounds.xy - ReachCm) || any(PositionCm > Bounds.zw + ReachCm))
+		{
+			// Skip distance checks for these far edges, but keep their effect on the inside/outside test.
+			if (PositionCm.x < Bounds.x && (Vertices[Previous].y > PositionCm.y) != (Vertices[End - 1u].y > PositionCm.y))
+			{
+				bInside = !bInside;
+			}
+			Previous = End - 1u;
+			continue;
+		}
+		for (uint Vertex = First; Vertex < End; ++Vertex)
+		{
+			const float2 A = Vertices[Previous];
+			const float2 B = Vertices[Vertex];
+			if ((A.y > PositionCm.y) != (B.y > PositionCm.y) && PositionCm.x < (B.x - A.x) * (PositionCm.y - A.y) / (B.y - A.y) + A.x)
+			{
+				bInside = !bInside;
+			}
+			const float2 AB = B - A;
+			const float2 AP = PositionCm - A;
+			const float2 ToEdge = AP - AB * saturate(dot(AP, AB) / max(dot(AB, AB), GRIDSAMPLEGRASS_EXCLUSION_MIN_EDGE_LENGTH_SQR_CM));
+			MinDistanceSqr = min(MinDistanceSqr, dot(ToEdge, ToEdge));
+			Previous = Vertex;
+		}
+	}
+	return sqrt(MinDistanceSqr);
+}
+#endif
+
+#if GRIDSAMPLEGRASS_COVERAGE
+StructuredBuffer<FGridSampleGrassExclusionShape> ExclusionShapes;
+StructuredBuffer<float2> ExclusionVertices;
+StructuredBuffer<float4> ExclusionEdgeBounds;
+Buffer<uint> CoverageTiles;	// per thread group tile: first list entry and count, then the shape lists
 
 // Distance to the exclusion edge within the coverage range, positive outside and negative inside.
 float GridSampleGrassExclusionDistance(float2 PositionCm, uint2 Tile)
@@ -57,42 +105,9 @@ float GridSampleGrassExclusionDistance(float2 PositionCm, uint2 Tile)
 		{
 			continue;
 		}
-		bool bInside = false;
-		float MinDistanceSqr = GRIDSAMPLEGRASS_EXCLUSION_FAR_CM * GRIDSAMPLEGRASS_EXCLUSION_FAR_CM;
-		const uint EndVertex = Shape.VertexOffset + Shape.VertexCount;
-		uint Previous = EndVertex - 1u;
-		// Include inward offsets when checking how far an edge can affect coverage.
-		const float ReachCm = abs(Shape.EdgeOffsetCm) + rcp(CoverageInvRangeCm);
-		for (uint First = Shape.VertexOffset, Block = Shape.EdgeBlockOffset; First < EndVertex; First += EXCLUSION_EDGES_PER_BLOCK, ++Block)
-		{
-			const uint End = min(First + EXCLUSION_EDGES_PER_BLOCK, EndVertex);
-			const float4 Bounds = ExclusionEdgeBounds[Block];
-			if (any(PositionCm < Bounds.xy - ReachCm) || any(PositionCm > Bounds.zw + ReachCm))
-			{
-				// Skip distance checks for these far edges, but keep their effect on the inside/outside test.
-				if (PositionCm.x < Bounds.x && (ExclusionVertices[Previous].y > PositionCm.y) != (ExclusionVertices[End - 1u].y > PositionCm.y))
-				{
-					bInside = !bInside;
-				}
-				Previous = End - 1u;
-				continue;
-			}
-			for (uint Vertex = First; Vertex < End; ++Vertex)
-			{
-				const float2 A = ExclusionVertices[Previous];
-				const float2 B = ExclusionVertices[Vertex];
-				if ((A.y > PositionCm.y) != (B.y > PositionCm.y) && PositionCm.x < (B.x - A.x) * (PositionCm.y - A.y) / (B.y - A.y) + A.x)
-				{
-					bInside = !bInside;
-				}
-				const float2 AB = B - A;
-				const float2 AP = PositionCm - A;
-				const float2 ToEdge = AP - AB * saturate(dot(AP, AB) / max(dot(AB, AB), GRIDSAMPLEGRASS_EXCLUSION_MIN_EDGE_LENGTH_SQR_CM));
-				MinDistanceSqr = min(MinDistanceSqr, dot(ToEdge, ToEdge));
-				Previous = Vertex;
-			}
-		}
-		MinSignedCm = min(MinSignedCm, (bInside ? -1.0 : 1.0) * sqrt(MinDistanceSqr) - Shape.EdgeOffsetCm);
+		bool bInside;
+		const float DistanceCm = GridSampleGrassShapeDistance(PositionCm, Shape, ExclusionVertices, ExclusionEdgeBounds, bInside);
+		MinSignedCm = min(MinSignedCm, (bInside ? -DistanceCm : DistanceCm) - Shape.EdgeOffsetCm);
 		// This cell is already fully excluded, so we can skip the remaining shapes.
 		if (MinSignedCm <= -rcp(CoverageInvRangeCm))
 		{
@@ -100,6 +115,54 @@ float GridSampleGrassExclusionDistance(float2 PositionCm, uint2 Tile)
 		}
 	}
 	return MinSignedCm;
+}
+#endif
+
+#if GRIDSAMPLEGRASS_INCLUSION
+StructuredBuffer<FGridSampleGrassExclusionShape> InclusionShapes;
+StructuredBuffer<float2> InclusionVertices;
+StructuredBuffer<float4> InclusionEdgeBounds;
+StructuredBuffer<FGridSampleGrassChunkPlane> InclusionPlanes;
+Buffer<uint> InclusionTiles;	// same layout as CoverageTiles
+
+// Distance to the closest grass actor edge, positive inside. OutChunk is the actor that owns the cell.
+float GridSampleGrassInclusionDistance(float2 PositionCm, uint2 Tile, out uint OutChunk)
+{
+	float MaxSignedCm = -GRIDSAMPLEGRASS_EXCLUSION_FAR_CM;
+	float HighestZCm = 0.0;
+	uint DeepestChunk = (uint)GRIDSAMPLEGRASS_NO_CHUNK;
+	uint HighestChunk = (uint)GRIDSAMPLEGRASS_NO_CHUNK;
+	const uint TileEntry = (Tile.y * CoverageTilesPerRow + Tile.x) * 2u;
+	const uint FirstEntry = InclusionTiles[TileEntry];
+	const uint EndEntry = FirstEntry + InclusionTiles[TileEntry + 1u];
+	for (uint Entry = FirstEntry; Entry < EndEntry; ++Entry)
+	{
+		const uint Slot = InclusionTiles[Entry];
+		const FGridSampleGrassExclusionShape Shape = InclusionShapes[Slot];
+		if (any(PositionCm < Shape.BoundsMinCm) || any(PositionCm > Shape.BoundsMaxCm))
+		{
+			continue;
+		}
+		bool bInside;
+		const float DistanceCm = GridSampleGrassShapeDistance(PositionCm, Shape, InclusionVertices, InclusionEdgeBounds, bInside);
+		const float SignedCm = (bInside ? DistanceCm : -DistanceCm) + Shape.EdgeOffsetCm;
+		const FGridSampleGrassChunkPlane Plane = InclusionPlanes[Slot];
+		if (SignedCm > MaxSignedCm)
+		{
+			MaxSignedCm = SignedCm;
+			DeepestChunk = Plane.ChunkIndex;
+		}
+		// Where actors overlap, grass grows on the top one.
+		const float ZCm = GridSampleGrassChunkPlaneHeight(Plane, PositionCm);
+		// The first actor found wins whatever its height, later ones must be higher.
+		if (bInside && (HighestChunk == (uint)GRIDSAMPLEGRASS_NO_CHUNK || ZCm > HighestZCm))
+		{
+			HighestZCm = ZCm;
+			HighestChunk = Plane.ChunkIndex;
+		}
+	}
+	OutChunk = (HighestChunk != (uint)GRIDSAMPLEGRASS_NO_CHUNK) ? HighestChunk : DeepestChunk;
+	return MaxSignedCm;
 }
 #endif
 
@@ -136,8 +199,9 @@ void SeedMainCS(uint3 ThreadId : SV_DispatchThreadID)
 	const float ColorVar = saturate(0.15 + 0.7 * PatchColor + 0.15 * GridSampleGrassSlotRand(Cell, 0u, PlacementSeed, 227u));
 
 	SeedTexture[ThreadId.xy] = float4((float)TypeId / 255.0, Density, HeightScale, ColorVar);
-#if GRIDSAMPLEGRASS_COVERAGE
+#if GRIDSAMPLEGRASS_COVERAGE || GRIDSAMPLEGRASS_INCLUSION
 	// Cells still inside the last window keep their coverage, so a move only tests shapes for newly exposed cells.
+	// Any actor or exclusion change turns reuse off on the CPU, so a kept cell never points at an old actor list.
 	const int2 PrevTexel = int2(ThreadId.xy) + CoverageOriginDelta;
 	if (bReusePrevCoverage != 0u && all(PrevTexel >= 0) && all(PrevTexel < GridResolution))
 	{
@@ -145,8 +209,23 @@ void SeedMainCS(uint3 ThreadId : SV_DispatchThreadID)
 	}
 	else
 	{
-		const float DistanceCm = GridSampleGrassExclusionDistance((float2(Cell) + 0.5) * CoverageCellSizeCm, ThreadId.xy / THREADGROUP_SIZE);
+		const float2 CellCenterCm = (float2(Cell) + 0.5) * CoverageCellSizeCm;
+		const uint2 Tile = ThreadId.xy / THREADGROUP_SIZE;
+#if GRIDSAMPLEGRASS_COVERAGE
+		float DistanceCm = GridSampleGrassExclusionDistance(CellCenterCm, Tile);
+#else
+		float DistanceCm = GRIDSAMPLEGRASS_EXCLUSION_FAR_CM;
+#endif
+#if GRIDSAMPLEGRASS_INCLUSION
+		uint Chunk;
+		const float InclusionCm = GridSampleGrassInclusionDistance(CellCenterCm, Tile, Chunk);
+		DistanceCm = min(DistanceCm, InclusionCm);
+		const float Coverage = saturate(0.5 + 0.5 * DistanceCm * CoverageInvRangeCm);
+		// Green and blue hold the owning actor's index, low byte first. Alpha ignores exclusions, so outline fades don't thin grass around props.
+		CoverageTexture[ThreadId.xy] = float4(Coverage, (float)(Chunk & 255u) / 255.0, (float)(Chunk >> 8u) / 255.0, saturate(0.5 + 0.5 * InclusionCm * CoverageInvRangeCm));
+#else
 		CoverageTexture[ThreadId.xy] = saturate(0.5 + 0.5 * DistanceCm * CoverageInvRangeCm).xxxx;
+#endif
 	}
 #endif
 }

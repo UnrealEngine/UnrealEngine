@@ -14,16 +14,30 @@
 #include "Misc/Paths.h"
 #include "Misc/ScopeLock.h"
 #include "Modules/ModuleManager.h"
+#include "RenderingThread.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectIterator.h"
 #include "GridSampleGrassComponent.h"
 #include "GridSampleGrassExclusionComponent.h"
+#include "GridSampleGrassPreset.h"
 #include "GridSampleGrassRenderer.h"
 #include "GridSampleGrassSceneProxy.h"
 #include "ShaderCore.h"
 
 #if WITH_EDITOR
+#include "DetailCategoryBuilder.h"
+#include "DetailLayoutBuilder.h"
+#include "DetailWidgetRow.h"
 #include "Editor.h"
+#include "IDetailCustomization.h"
+#include "PropertyEditorModule.h"
+#include "PropertyHandle.h"
+#include "ScopedTransaction.h"
+#include "TimerManager.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/SBoxPanel.h"
+#include "Widgets/Text/STextBlock.h"
+#include "Components/SplineComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "LandscapeSubsystem.h"
@@ -72,6 +86,14 @@ static TAutoConsoleVariable<float> CVarGridSampleGrassDeformationRecoverySeconds
 	TEXT(" > 0: global override, applied live"),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<int32> CVarGridSampleGrassSkipOutOfReach(
+	TEXT("r.GridSampleGrass.SkipOutOfReach"),
+	1,
+	TEXT("Grass fields too far from the camera to place any grass run no compute and draw nothing, and free their instance memory after 2 seconds.\n")
+	TEXT(" 0: every field updates and draws every frame\n")
+	TEXT(" 1: on (default)"),
+	ECVF_RenderThreadSafe);
+
 #if !UE_BUILD_SHIPPING
 static TAutoConsoleVariable<int32> CVarGridSampleGrassForceRing(
 	TEXT("r.GridSampleGrass.ForceRing"),
@@ -104,6 +126,47 @@ static TAutoConsoleVariable<int32> CVarGridSampleGrassDebug(
 	TEXT(" 2: disable the compute frustum cull - is a disappearance culling or emission?\n")
 	TEXT(" 3: seed gridmap + deformation gridmap + impostor atlas + exclusion coverage + height (grey, magenta invalid) overlays at once"),
 	ECVF_RenderThreadSafe);
+
+// Text console variables can't be read on the render thread, so changes are copied over.
+static FString GGridSampleGrassDebugFieldRenderThread;
+static TAutoConsoleVariable<FString> CVarGridSampleGrassDebugField(
+	TEXT("r.GridSampleGrass.DebugField"),
+	TEXT(""),
+	TEXT("Picks the grass field whose overlays r.GridSampleGrass.Debug 3 shows: the first one whose name contains this text, ignoring case.\n")
+	TEXT(" empty: the first grass field in the scene (default)\n")
+	TEXT(" Grass without a preset goes by its actor's name. A preset field goes by the preset's name, plus _Landscape\n")
+	TEXT(" when it follows the Landscape and _Layer<N> for grass actors stacked over others, e.g. Meadow, Landscape or Layer1.\n")
+	TEXT(" r.GridSampleGrass.ListFields prints every name."),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Variable)
+	{
+		ENQUEUE_RENDER_COMMAND(GridSampleGrassDebugField)([DebugField = Variable->GetString()](FRHICommandListImmediate&)
+		{
+			GGridSampleGrassDebugFieldRenderThread = DebugField;
+		});
+	}),
+	ECVF_Default);
+
+static FAutoConsoleCommand CmdGridSampleGrassListFields(
+	TEXT("r.GridSampleGrass.ListFields"),
+	TEXT("Logs every grass field in the editor and game worlds with the name r.GridSampleGrass.DebugField matches."),
+	FConsoleCommandDelegate::CreateLambda([]()
+	{
+		int32 NumFields = 0;
+		for (const UGridSampleGrassComponent* Component : TObjectRange<UGridSampleGrassComponent>())
+		{
+			const UWorld* World = Component->GetWorld();
+			// Grass actors with a preset draw through their field, which is listed instead.
+			if (!World || !Component->IsRegistered() || Component->IsPresetMember() || (World->WorldType != EWorldType::Editor && !World->IsGameWorld()))
+			{
+				continue;
+			}
+			const UGridSampleGrassPreset* Preset = Component->Preset;
+			const FString Kind = Component->IsChunkField() ? FString::Printf(TEXT("preset %s, grass actors: %d"), *GetNameSafe(Preset), Component->GetChunkShapes().Planes.Num()) : Preset ? FString::Printf(TEXT("preset %s, unbounded"), *Preset->GetName()) : Component->DrawsOwnOutline() ? FString(TEXT("no preset, rotated")) : FString(TEXT("no preset"));
+			UE_LOGF(LogGridSampleGrass, Display, "  %ls  (%ls %ls, %ls, %ls%ls)", *Component->GetDebugFieldName(), World->IsPlayInEditor() ? TEXT("PIE") : World->IsGameWorld() ? TEXT("game") : TEXT("editor"), *World->GetMapName(), *Kind, Component->IsLandscapeHeightEnabled() ? TEXT("Landscape") : TEXT("plane"), Component->SceneProxy ? TEXT("") : TEXT(", draws nothing"));
+			++NumFields;
+		}
+		UE_LOGF(LogGridSampleGrass, Display, "%d grass fields. Set r.GridSampleGrass.DebugField to part of a name and r.GridSampleGrass.Debug 3 to show its overlays.", NumFields);
+	}));
 
 static TAutoConsoleVariable<int32> CVarGridSampleGrassForceGridmapUpdate(
 	TEXT("r.GridSampleGrass.ForceGridmapUpdate"),
@@ -145,6 +208,11 @@ namespace GridSampleGrassCVars
 	float GetDeformationRecoverySecondsOverride()
 	{
 		return CVarGridSampleGrassDeformationRecoverySeconds.GetValueOnRenderThread();
+	}
+
+	bool IsSkipOutOfReachEnabled()
+	{
+		return CVarGridSampleGrassSkipOutOfReach.GetValueOnRenderThread() != 0;
 	}
 
 	int32 GetForceRing()
@@ -191,6 +259,15 @@ namespace GridSampleGrassCVars
 		}
 #else
 		return EGridSampleGrassDebugMode::Off;
+#endif
+	}
+
+	FString GetDebugField()
+	{
+#if !UE_BUILD_SHIPPING
+		return GGridSampleGrassDebugFieldRenderThread;
+#else
+		return FString();
 #endif
 	}
 }
@@ -305,6 +382,173 @@ void RemoveExclusionOwner(const AActor* Owner)
 }
 }
 
+#if WITH_EDITOR
+namespace
+{
+	/** Preset buttons that grey out when they have nothing to do, which plain CallInEditor buttons can't. Also hides the settings a preset takes over. */
+	class FGridSampleGrassComponentDetails final : public IDetailCustomization
+	{
+	public:
+		static TSharedRef<IDetailCustomization> MakeInstance()
+		{
+			return MakeShared<FGridSampleGrassComponentDetails>();
+		}
+
+		virtual void CustomizeDetails(const TSharedPtr<IDetailLayoutBuilder>& DetailBuilder) override
+		{
+			LayoutBuilder = DetailBuilder;
+			CustomizeDetails(*DetailBuilder);
+		}
+
+		virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override
+		{
+			// A refresh can customize this instance again, and the buttons act once per listed component.
+			Components.Reset();
+			TArray<TWeakObjectPtr<UObject>> Objects;
+			DetailBuilder.GetObjectsBeingCustomized(Objects);
+			for (const TWeakObjectPtr<UObject>& Object : Objects)
+			{
+				// Templates have no level to put a preset next to.
+				UGridSampleGrassComponent* Component = Cast<UGridSampleGrassComponent>(Object.Get());
+				if (Component && !Component->HasAnyFlags(RF_ArchetypeObject | RF_ClassDefaultObject))
+				{
+					Components.Add(Component);
+				}
+			}
+			if (Components.IsEmpty())
+			{
+				return;
+			}
+			const TSharedRef<IPropertyHandle> PresetHandle = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UGridSampleGrassComponent, Preset));
+			// Picking or clearing a preset changes which settings show.
+			PresetHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateSP(this, &FGridSampleGrassComponentDetails::RefreshLater));
+			// The preset decides most of the look, so it goes at the very top.
+			IDetailCategoryBuilder& PresetCategory = DetailBuilder.EditCategory(TEXT("Preset"), NSLOCTEXT("GridSampleGrass", "PresetCategory", "Preset"), ECategoryPriority::Variable);
+			PresetCategory.AddProperty(PresetHandle);
+			PresetCategory.AddCustomRow(NSLOCTEXT("GridSampleGrass", "PresetButtonsFilter", "Preset"))
+			.WholeRowContent()
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().Padding(0.0f, 2.0f, 4.0f, 2.0f)
+				[
+					MakeButton(NSLOCTEXT("GridSampleGrass", "CreatePreset", "Create Preset"), NSLOCTEXT("GridSampleGrass", "CreatePresetTip", "Makes a preset asset from these settings next to the level and switches this grass to it."), false, &UGridSampleGrassComponent::CreatePreset)
+				]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(0.0f, 2.0f, 4.0f, 2.0f)
+				[
+					MakeButton(NSLOCTEXT("GridSampleGrass", "EditPreset", "Edit Preset"), NSLOCTEXT("GridSampleGrass", "EditPresetTip", "Opens the preset asset. Its settings apply to every grass actor using it."), true, &UGridSampleGrassComponent::EditPreset)
+				]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(0.0f, 2.0f, 4.0f, 2.0f)
+				[
+					MakeButton(NSLOCTEXT("GridSampleGrass", "MakePresetUnique", "Make Preset Unique"), NSLOCTEXT("GridSampleGrass", "MakePresetUniqueTip", "Copies the preset to a new asset for this grass alone, so its settings can change without touching other actors."), true, &UGridSampleGrassComponent::MakePresetUnique)
+				]
+			];
+			if (Components.ContainsByPredicate([](const TWeakObjectPtr<UGridSampleGrassComponent>& Component) { return !Component.IsValid() || !Component->Preset; }))
+			{
+				return;
+			}
+			// The preset owns these settings, so only its summary shows here.
+			HideWithInnerProperties(DetailBuilder, DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UGridSampleGrassComponent, Tuning)));
+			const FText SummaryLabel = NSLOCTEXT("GridSampleGrass", "ResolvedBladeSummary", "Resolved Blade Summary");
+			PresetCategory.AddCustomRow(SummaryLabel)
+			.NameContent()
+			[
+				SNew(STextBlock).Text(SummaryLabel).ToolTipText(NSLOCTEXT("GridSampleGrass", "ResolvedBladeSummaryTip", "The preset's final blade height range once the per-clump size and height variation multiply the authored heights. Read-only.")).Font(IDetailLayoutBuilder::GetDetailFont())
+			]
+			.ValueContent()
+			[
+				SNew(STextBlock).Text_Raw(this, &FGridSampleGrassComponentDetails::GetPresetBladeSummary).Font(IDetailLayoutBuilder::GetDetailFont())
+			];
+		}
+
+	private:
+		using FAction = void (UGridSampleGrassComponent::*)();
+
+		TSharedRef<SWidget> MakeButton(const FText& Label, const FText& ToolTip, bool bNeedsPreset, FAction Action)
+		{
+			return SNew(SButton)
+				.Text(Label)
+				.ToolTipText(ToolTip)
+				.IsEnabled_Raw(this, &FGridSampleGrassComponentDetails::HasTarget, bNeedsPreset)
+				.OnClicked_Raw(this, &FGridSampleGrassComponentDetails::Run, Label, bNeedsPreset, Action);
+		}
+
+		/** Inner properties pushed out to their own rows stay visible when only their struct is hidden. */
+		static void HideWithInnerProperties(IDetailLayoutBuilder& DetailBuilder, const TSharedRef<IPropertyHandle>& Handle)
+		{
+			DetailBuilder.HideProperty(Handle);
+			uint32 NumChildren = 0;
+			if (Handle->GetProperty() && Handle->GetProperty()->HasMetaData(TEXT("ShowOnlyInnerProperties")) && Handle->GetNumChildren(NumChildren) == FPropertyAccess::Success)
+			{
+				for (uint32 Index = 0; Index < NumChildren; ++Index)
+				{
+					if (TSharedPtr<IPropertyHandle> Child = Handle->GetChildHandle(Index))
+					{
+						HideWithInnerProperties(DetailBuilder, Child.ToSharedRef());
+					}
+				}
+			}
+		}
+
+		FText GetPresetBladeSummary() const
+		{
+			const UGridSampleGrassPreset* Shown = nullptr;
+			for (const TWeakObjectPtr<UGridSampleGrassComponent>& Component : Components)
+			{
+				const UGridSampleGrassPreset* ComponentPreset = Component.IsValid() ? Component->Preset.Get() : nullptr;
+				if (Shown && ComponentPreset != Shown)
+				{
+					return NSLOCTEXT("GridSampleGrass", "MultipleValues", "Multiple Values");
+				}
+				Shown = ComponentPreset;
+			}
+			return Shown ? FText::FromString(Shown->Tuning.ResolvedBladeSummary) : FText::GetEmpty();
+		}
+
+		/** Rebuilds the panel next tick. Doing it inside a click or edit callback would delete the widget that is running. */
+		void RefreshLater()
+		{
+			if (GEditor)
+			{
+				GEditor->GetTimerManager()->SetTimerForNextTick(FTimerDelegate::CreateLambda([WeakBuilder = LayoutBuilder]()
+				{
+					if (TSharedPtr<IDetailLayoutBuilder> Builder = WeakBuilder.Pin())
+					{
+						Builder->ForceRefreshDetails();
+					}
+				}));
+			}
+		}
+
+		/** Create Preset needs a component without a preset, the other buttons one with a preset. */
+		bool HasTarget(bool bNeedsPreset) const
+		{
+			return Components.ContainsByPredicate([bNeedsPreset](const TWeakObjectPtr<UGridSampleGrassComponent>& Component) { return Component.IsValid() && (Component->Preset != nullptr) == bNeedsPreset; });
+		}
+
+		FReply Run(FText Label, bool bNeedsPreset, FAction Action)
+		{
+			const FScopedTransaction Transaction(Label);
+			for (const TWeakObjectPtr<UGridSampleGrassComponent>& Component : Components)
+			{
+				if (Component.IsValid() && (Component->Preset != nullptr) == bNeedsPreset)
+				{
+					(Component.Get()->*Action)();
+				}
+			}
+			// Create Preset sets a preset from code, so the panel has to swap to the preset view itself.
+			if (!bNeedsPreset)
+			{
+				RefreshLater();
+			}
+			return FReply::Handled();
+		}
+
+		TArray<TWeakObjectPtr<UGridSampleGrassComponent>> Components;
+		TWeakPtr<IDetailLayoutBuilder> LayoutBuilder;
+	};
+}
+#endif
+
 class FGridSampleGrassModule : public IModuleInterface
 {
 public:
@@ -375,6 +619,10 @@ public:
 		}
 		LandscapeDataChangedHandles.Reset();
 		FCoreDelegates::GetOnPostEngineInit().Remove(PostEngineInitHandle);
+		if (FPropertyEditorModule* PropertyEditor = CustomizedClassName.IsNone() ? nullptr : FModuleManager::GetModulePtr<FPropertyEditorModule>(TEXT("PropertyEditor")))
+		{
+			PropertyEditor->UnregisterCustomClassLayout(CustomizedClassName);
+		}
 		if (GEditor)
 		{
 			GEditor->OnPreviewShaderPlatformChanged().Remove(PreviewPlatformChangedHandle);
@@ -693,6 +941,8 @@ private:
 			FCoreUObjectDelegates::OnObjectPropertyChanged.AddRaw(this, &FGridSampleGrassModule::OnExclusionPropertyChanged);
 			FCoreUObjectDelegates::OnObjectTransacted.AddRaw(this, &FGridSampleGrassModule::OnExclusionTransacted);
 			FCoreUObjectDelegates::OnObjectsReplaced.AddRaw(this, &FGridSampleGrassModule::OnExclusionObjectsReplaced);
+			CustomizedClassName = UGridSampleGrassComponent::StaticClass()->GetFName();
+			FModuleManager::LoadModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor")).RegisterCustomClassLayout(CustomizedClassName, FOnGetDetailCustomizationInstance::CreateStatic(&FGridSampleGrassComponentDetails::MakeInstance));
 		}
 	}
 
@@ -769,6 +1019,21 @@ private:
 		else if (Object)
 		{
 			OnExclusionActorChanged(GetEditedActor(Object));
+			// Scripted spline edits commit without a transaction, so they need the same nudge as drags.
+			if (!(Event.ChangeType & EPropertyChangeType::Interactive))
+			{
+				RebuildIfCoverageSpline(Object);
+			}
+		}
+	}
+
+	void RebuildIfCoverageSpline(UObject* Object)
+	{
+		const AActor* Actor = GetEditedActor(Object);
+		UGridSampleGrassComponent* Grass = Actor ? Actor->FindComponentByClass<UGridSampleGrassComponent>() : nullptr;
+		if (Grass && Grass->CoverageSpline.Get() == Object)
+		{
+			Grass->RebuildCoverageMask();
 		}
 	}
 
@@ -789,6 +1054,8 @@ private:
 		{
 			GridSampleGrassExclusion::RequestRebuild(Actor->GetWorld());
 		}
+		// Dragging spline points, and undoing it, only touches the spline, so the grass needs a nudge to pick up the new shape.
+		RebuildIfCoverageSpline(Object);
 	}
 
 	/** Sculpting changes the heightmap without a streaming or physics event, so listen for the Landscape's own change event. */
@@ -828,6 +1095,8 @@ private:
 	TMap<TWeakObjectPtr<const UWorld>, TSet<TWeakObjectPtr<UStaticMesh>>> ExclusionMeshesByWorld;
 	TMap<TWeakObjectPtr<UWorld>, FDelegateHandle> LandscapeDataChangedHandles;
 	FDelegateHandle PostEngineInitHandle;
+	/** Saved at registration, since the class may be gone by shutdown. */
+	FName CustomizedClassName;
 	FDelegateHandle PreviewPlatformChangedHandle;
 #endif
 };

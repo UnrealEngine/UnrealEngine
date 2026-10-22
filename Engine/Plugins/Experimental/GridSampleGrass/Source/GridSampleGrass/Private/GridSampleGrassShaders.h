@@ -4,6 +4,7 @@
 
 #include "DataDrivenShaderPlatformInfo.h"
 #include "GlobalShader.h"
+#include "GridSampleGrassExclusion.h"
 #include "ShaderParameterStruct.h"
 
 /** Regenerates the per-cell seed layer (type/density/height/color variation) for the current clipmap window. */
@@ -13,7 +14,9 @@ public:
 	DECLARE_GLOBAL_SHADER(FGridSampleGrassSeedCS);
 	SHADER_USE_PARAMETER_STRUCT(FGridSampleGrassSeedCS, FGlobalShader);
 	class FCoverage : SHADER_PERMUTATION_BOOL("GRIDSAMPLEGRASS_COVERAGE");
-	using FPermutationDomain = TShaderPermutationDomain<FCoverage>;
+	/** Grass actor outlines decide where grass grows, and each cell stores which actor owns it. */
+	class FInclusion : SHADER_PERMUTATION_BOOL("GRIDSAMPLEGRASS_INCLUSION");
+	using FPermutationDomain = TShaderPermutationDomain<FCoverage, FInclusion>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, SeedTexture)
@@ -34,6 +37,11 @@ public:
 		SHADER_PARAMETER(uint32, bReusePrevCoverage)
 		SHADER_PARAMETER(float, CoverageCellSizeCm)
 		SHADER_PARAMETER(float, CoverageInvRangeCm)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FGridSampleGrassExclusionShape>, InclusionShapes)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float2>, InclusionVertices)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, InclusionEdgeBounds)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FGridSampleGrassChunkPlane>, InclusionPlanes)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, InclusionTiles)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -41,6 +49,7 @@ public:
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), ThreadGroupSize);
 		OutEnvironment.SetDefine(TEXT("EXCLUSION_EDGES_PER_BLOCK"), ExclusionEdgesPerBlock);
+		OutEnvironment.SetDefine(TEXT("GRIDSAMPLEGRASS_NO_CHUNK"), FGridSampleGrassChunkShapes::NoChunk);
 	}
 
 	// Check bounds for groups of edges so we can skip distant parts of a spline without changing its shape.
@@ -170,9 +179,12 @@ class FGridSampleGrassExpandCS : public FGlobalShader
 public:
 	DECLARE_GLOBAL_SHADER(FGridSampleGrassExpandCS);
 	SHADER_USE_PARAMETER_STRUCT(FGridSampleGrassExpandCS, FGlobalShader);
-	class FHeightSource : SHADER_PERMUTATION_BOOL("GRIDSAMPLEGRASS_HEIGHT");
+	/** 0: grass plane, 1: height texture, 2: plane of the grass actor that owns the cell. */
+	class FHeightSource : SHADER_PERMUTATION_INT("GRIDSAMPLEGRASS_HEIGHT", 3);
 	class FCoverage : SHADER_PERMUTATION_BOOL("GRIDSAMPLEGRASS_COVERAGE");
-	using FPermutationDomain = TShaderPermutationDomain<FHeightSource, FCoverage>;
+	/** Preset fields fade grass in from their grass actor outlines. */
+	class FOutlineFade : SHADER_PERMUTATION_BOOL("GRIDSAMPLEGRASS_OUTLINE_FADE");
+	using FPermutationDomain = TShaderPermutationDomain<FHeightSource, FCoverage, FOutlineFade>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float4>, SeedTexture)
@@ -184,10 +196,12 @@ public:
 		SHADER_PARAMETER(FVector4f, HeightTextureSize)	// xy: texels, zw: 1/texels
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float4>, CoverageTexture)
 		SHADER_PARAMETER_SAMPLER(SamplerState, CoverageSampler)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FGridSampleGrassChunkPlane>, ChunkPlanes)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FGridSampleGrassBinInfo>, BinTable)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, InstanceData)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, BinCounts)
 		SHADER_PARAMETER(FIntPoint, GridOriginCell)
+		SHADER_PARAMETER(FIntVector4, DispatchRect)		// xy: first texel, zw: texels dispatched
 		SHADER_PARAMETER(FUintVector4, GridParams)		// x: grid resolution, y: slots per cell axis, z: placement seed, w: num types
 		SHADER_PARAMETER(FUintVector4, BinParams)		// x: rings in use, y: azimuths, z: forced ring low 16 + forced type high 16 (0xffff = off each), w: flag bits
 		SHADER_PARAMETER(FVector4f, ViewParams)			// xy: view position cm, z: height above plane (world Z with heightmap), w: plane Z cm
@@ -217,13 +231,20 @@ public:
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return true;
+		// Heights and fade distances come from the coverage cells. Only preset fields fade, and they always have a height source.
+		const FPermutationDomain PermutationVector(Parameters.PermutationId);
+		if (PermutationVector.Get<FOutlineFade>())
+		{
+			return PermutationVector.Get<FCoverage>() && PermutationVector.Get<FHeightSource>() != 0;
+		}
+		return PermutationVector.Get<FHeightSource>() != 2 || PermutationVector.Get<FCoverage>();
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), ThreadGroupSize);
+		OutEnvironment.SetDefine(TEXT("GRIDSAMPLEGRASS_NO_CHUNK"), FGridSampleGrassChunkShapes::NoChunk);
 	}
 
 	static constexpr uint32 ThreadGroupSize = 64;

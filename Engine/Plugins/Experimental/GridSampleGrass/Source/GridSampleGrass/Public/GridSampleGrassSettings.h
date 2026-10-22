@@ -610,3 +610,13 @@ struct FGridSampleGrassTuning
 	TObjectPtr<UMaterialInterface> ImpostorMaterial;
 
 };
+
+#if WITH_EDITOR
+namespace GridSampleGrassEditing
+{
+	/** Fixes invalid ring lists and triangle budgets after an edit, so the panel shows what will render. */
+	void SanitizeTuning(FGridSampleGrassTuning& Tuning);
+	/** Fills the read-only Resolved* display strings inside Tuning, one per ring set entry. */
+	void RefreshResolvedSummaries(FGridSampleGrassTuning& Tuning);
+}
+#endif

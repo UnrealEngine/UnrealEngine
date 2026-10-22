@@ -149,9 +149,10 @@ void FGridSampleGrassSceneRegistry::AddDebugOverlay_RenderThread(FRDGBuilder& Gr
 		return;
 	}
 	const FSceneInterface* Scene = View.Family->Scene;
+	const FString DebugField = GridSampleGrassCVars::GetDebugField();
 	for (FGridSampleGrassSceneProxy* Proxy : Proxies)
 	{
-		if (&Proxy->GetScene() != Scene)
+		if (&Proxy->GetScene() != Scene || (!DebugField.IsEmpty() && !Proxy->GetDebugName().Contains(DebugField)))
 		{
 			continue;
 		}
