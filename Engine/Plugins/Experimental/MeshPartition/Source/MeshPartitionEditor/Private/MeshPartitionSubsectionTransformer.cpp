@@ -39,28 +39,31 @@ namespace MeshPartitionSubsectionTransformerLocals
 	
 } // namespace MeshPartitionSubsectionTransformerLocals
 
-bool FSubsectionTransformer::Execute(MeshPartition::FTransformerContext& InTransformerContext) const
+UE::Tasks::FTask FSubsectionTransformer::Launch(MeshPartition::FTransformerContext& InTransformerContext) const
 {
-	TArray<MeshPartition::FTransformerUnit> Results;
-
-	for (const MeshPartition::FTransformerUnit& TransformerUnit : InTransformerContext.TransformerUnits)
-	{
-		AActor* Section = MeshPartition::GetSectionChecked(TransformerUnit);
-
-		if (Section == nullptr)
+	return UE::Tasks::Launch(TEXT("FSubsectionTransformer::BuildSubSections"), [this, &InTransformerContext]()
 		{
-			continue;
-		}
+			TArray<MeshPartition::FTransformerUnit> Results;
 
-		MeshPartitionSubsectionTransformerLocals::AddSubSections(TransformerUnit, Section, SubSectionSize, Results);
-	}
+			for (const MeshPartition::FTransformerUnit& TransformerUnit : InTransformerContext.TransformerUnits)
+			{
+				AActor* Section = MeshPartition::GetSectionChecked(TransformerUnit);
 
-	if (!Results.IsEmpty())
-	{
-		InTransformerContext.TransformerUnits = MoveTemp(Results);
-	}
+				if (Section == nullptr)
+				{
+					continue;
+				}
 
-	return true;
+				MeshPartitionSubsectionTransformerLocals::AddSubSections(TransformerUnit, Section, SubSectionSize, Results);
+			}
+
+			if (!Results.IsEmpty())
+			{
+				InTransformerContext.TransformerUnits = MoveTemp(Results);
+			}
+		},
+		UE::Tasks::ETaskPriority::Normal,
+		UE::Tasks::EExtendedTaskPriority::Inline);
 }
 
 void FSubsectionTransformer::GatherDependencies(MeshPartition::IDependencyInterface& InDependencies) const

@@ -14,7 +14,6 @@
 
 #define UE_API MESHPARTITIONEDITOR_API
 
-namespace UE::DerivedData { class FRequestOwner; }
 
 namespace UE::MeshPartition::CollisionTransformerPrivate
 {
@@ -37,7 +36,7 @@ public:
 
 	UE_API virtual void Initialize(const MeshPartition::UMeshPartitionDefinition* InDefinition, const MeshPartition::FCommonBuildVariant& InVariant, MeshPartition::ETransformerMode InMode) override;
 
-	UE_API virtual bool Execute(MeshPartition::FTransformerContext& InTransformerContext) const override;
+	UE_API virtual UE::Tasks::FTask Launch(MeshPartition::FTransformerContext& InTransformerContext) const override;
 
 	UE_API virtual void GatherDependencies(MeshPartition::IDependencyInterface& InDependencies) const override;
 
@@ -45,13 +44,12 @@ private:
 	Collision::FMeshToCollisionSettings MakeCollisionSettings(const MeshPartition::FTransformerUnit& InTransformerUnit) const;
 
 	/**
-	 * Computes the entry's build key and either issues a non-blocking DDC get on InDDCRequestOwner or launches the
-	 * build as a plain task. Never blocks. Must be called while a request barrier on InDDCRequestOwner is alive.
+	 * Computes the entry's build key and either issues a non-blocking DDC get or launches the build.
 	 *
 	 * @return A task that completes when the entry's collision data is ready to finalize, or an invalid task if the
 	 *         entry was skipped.
 	 */
-	UE::Tasks::FTask StartCollisionDataBuild(const MeshPartition::FTransformerContext& InTransformerContext, UE::DerivedData::FRequestOwner& InDDCRequestOwner, const int32 InEntryIndex, TArray<CollisionTransformerPrivate::FBuildEntry>& InOutBuildEntries) const;
+	UE::Tasks::FTask StartCollisionDataBuild(const MeshPartition::FTransformerContext& InTransformerContext, const int32 InEntryIndex, TArray<CollisionTransformerPrivate::FBuildEntry>& InOutBuildEntries) const;
 
 	void BuildCollisionData(const MeshPartition::FTransformerContext& InTransformerContext, const MeshPartition::FTransformerUnit& InTransformerUnit, const Collision::FMeshToCollisionSettings& InSettings, const FBlake3Hash& InBuildKey, const bool bInAllowDDCWrite, CollisionTransformerPrivate::FBuildEntry& InOutBuildEntry) const;
 

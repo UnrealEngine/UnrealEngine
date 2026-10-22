@@ -49,12 +49,14 @@ public class MeshPartition : ModuleRules
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
-					"DataLayerEditor"
+					"DataLayerEditor",
+					"DerivedDataCache",
 				}
 			);
 			PrivateIncludePathModuleNames.AddRange([
 				"UnrealEd",
 			]);
+			PublicIncludePathModuleNames.Add("DerivedDataCache");
 		}
 	}
 }

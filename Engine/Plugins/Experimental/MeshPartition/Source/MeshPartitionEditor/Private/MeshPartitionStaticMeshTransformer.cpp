@@ -17,8 +17,6 @@
 #include "DynamicMeshToMeshDescription.h"
 #include "SceneManagement.h"
 
-#include "DerivedDataRequestOwner.h"
-#include "DerivedDataRequestTypes.h"
 #include "HAL/IConsoleManager.h"
 #include "Hash/Blake3.h"
 #include "MeshPartitionDependencyContext.h"
@@ -232,7 +230,7 @@ FMeshPartitionTransformerSimplificationSettings ResolveSimplifierSettings(
 
 } // namespace MeshPartitionStaticMeshTransformerLocals
 
-bool FStaticMeshTransformer::Execute(MeshPartition::FTransformerContext& InTransformerContext) const
+UE::Tasks::FTask FStaticMeshTransformer::Launch(MeshPartition::FTransformerContext& InTransformerContext) const
 {
 	using namespace StaticMeshTransformerPrivate;
 	
@@ -272,10 +270,6 @@ bool FStaticMeshTransformer::Execute(MeshPartition::FTransformerContext& InTrans
 	//            │  mesh descriptions + ScreenSize   │
 	//            └────────────────┬──────────────────┘
 	//                             v
-	//                 ╔═══════════════════════╗
-	//                 ║ DDCRequestOwner.Wait  ║  [join / blocks]
-	//                 ╚═══════════┬═══════════╝
-	//                             v
 	//                 ┌───────────────────────┐
 	//                 │  FinalizeStaticMeshes │  [game thread]
 	//                 │  Nanite + attach      │
@@ -292,50 +286,31 @@ bool FStaticMeshTransformer::Execute(MeshPartition::FTransformerContext& InTrans
 		UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri
 	);
 
-	TArray<UE::Tasks::FTask> BuildStaticMeshTasks;
-	BuildStaticMeshTasks.SetNum(UnitCount);
+	// Finalize consumes CreateStaticMeshesTask's result, so it is a prerequisite even when there are no units to build.
+	TArray<UE::Tasks::FTask> FinalizePrerequisites;
+	FinalizePrerequisites.Reserve(UnitCount + 1);
+	FinalizePrerequisites.Add(CreateStaticMeshesTask);
 
-	UE::DerivedData::FRequestOwner DDCRequestOwner(UE::DerivedData::EPriority::Normal);
-
+	for (int32 Index = 0; Index < UnitCount; ++Index)
 	{
-
-		// Every request appended to DDCRequestOwner must be issued while this barrier is alive, otherwise the owner
-		// could consider itself complete in between two requests, eg. if the first request already came back before
-		// we queued up the next one
-		UE::DerivedData::FRequestBarrier RequestBarrier(DDCRequestOwner);
-
-		for (int32 Index = 0; Index < UnitCount; ++Index)
-		{
-			BuildStaticMeshTasks[Index] = UE::Tasks::Launch(TEXT("FStaticMeshTransformer::BuildMesh"),
-				[this, &InTransformerContext, &CreateStaticMeshesTask, &DDCRequestOwner, Index]() mutable
-				{
-					StartStaticMeshBuild(InTransformerContext, CreateStaticMeshesTask, DDCRequestOwner, Index);
-				},
-				UE::Tasks::Prerequisites(CreateStaticMeshesTask)
-			);
-		}
-
-		// Wait until the initial set of tasks are launched which include all the DDC requests before dropping the FRequestBarrier.
-		UE::Tasks::Wait(BuildStaticMeshTasks);
+		FinalizePrerequisites.Add(UE::Tasks::Launch(TEXT("FStaticMeshTransformer::BuildMesh"),
+			[this, &InTransformerContext, CreateStaticMeshesTask, Index]() mutable
+			{
+				UE::Tasks::AddNested(StartStaticMeshBuild(InTransformerContext, CreateStaticMeshesTask, Index));
+			},
+			UE::Tasks::Prerequisites(CreateStaticMeshesTask)
+		));
 	}
 
-	// Blocks until every unit's LODs are built and wired into its static mesh.
-	// The RequestOwner also owns the subsequent task chain if the ddc Get was a miss and we had to rebuild.
-	DDCRequestOwner.Wait();
-
-	UE::Tasks::FTask FinalizeStaticMeshesTask = UE::Tasks::Launch(TEXT("FStaticMeshTransformer::FinalizeStaticMeshes"),
-		[this, &CreateStaticMeshesTask, &InTransformerContext]() mutable
+	return UE::Tasks::Launch(TEXT("FStaticMeshTransformer::FinalizeStaticMeshes"),
+		[this, CreateStaticMeshesTask, &InTransformerContext]() mutable
 		{
 			FinalizeStaticMeshes(InTransformerContext, CreateStaticMeshesTask);
 		},
-		UE::Tasks::Prerequisites(CreateStaticMeshesTask),
+		UE::Tasks::Prerequisites(FinalizePrerequisites),
 		UE::Tasks::ETaskPriority::Normal,
 		UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri
 	);
-
-	FinalizeStaticMeshesTask.Wait();
-
-	return true;
 }
 
 void FStaticMeshTransformer::GatherDependencies(MeshPartition::IDependencyInterface& InDependencies) const
@@ -413,13 +388,13 @@ TArray<UStaticMesh*> FStaticMeshTransformer::CreateStaticMeshes(MeshPartition::F
 	return Results;
 }
 
-void FStaticMeshTransformer::StartStaticMeshBuild(MeshPartition::FTransformerContext& InTransformerContext, UE::Tasks::TTask<TArray<UStaticMesh*>>& InCreateStaticMeshesTask, UE::DerivedData::FRequestOwner& InDDCRequestOwner, const int32 InTransformerUnitIndex) const
+UE::Tasks::FTask FStaticMeshTransformer::StartStaticMeshBuild(MeshPartition::FTransformerContext& InTransformerContext, UE::Tasks::TTask<TArray<UStaticMesh*>>& InCreateStaticMeshesTask, const int32 InTransformerUnitIndex) const
 {
 	using namespace StaticMeshTransformerPrivate;
 
 	if ((InTransformerContext.bWasCancelled) || (InTransformerContext.TransformerUnits.Num() <= InTransformerUnitIndex))
 	{
-		return;
+		return {};
 	}
 
 	UStaticMesh* StaticMesh = nullptr;
@@ -430,7 +405,7 @@ void FStaticMeshTransformer::StartStaticMeshBuild(MeshPartition::FTransformerCon
 					
 		if (InTransformerUnitIndex >= StaticMeshes.Num())
 		{
-			return;
+			return {};
 		}
 					
 		StaticMesh = StaticMeshes[InTransformerUnitIndex];
@@ -439,18 +414,18 @@ void FStaticMeshTransformer::StartStaticMeshBuild(MeshPartition::FTransformerCon
 	// static mesh can be null if the built section had no data, we would not have created the static mesh for it.
 	if (StaticMesh == nullptr)
 	{
-		return;
+		return {};
 	}
 
 	if (!ensure(TransformerUnit.MeshData != nullptr))
 	{
-		return;
+		return {};
 	}
 			
 	if (!ensure(IsValid(StaticMesh)))
 	{
 		UE_LOGF(LogMegaMeshEditor, Error, "Cannot get StaticMesh.");
-		return;
+		return {};
 	}
 
 	// The LOD build below runs as a continuation task that can outlive this function, so any destructive
@@ -484,7 +459,7 @@ void FStaticMeshTransformer::StartStaticMeshBuild(MeshPartition::FTransformerCon
 
 		// normals already computed before applying the skirt
 		MeshPartition::EditorUtils::BuildSourceModel(SourceModel, *MeshDataToConvert, false, TransformerUnit.bShouldRecomputeTangents);
-		return;
+		return {};
 	}
 
 	const int32 LODCount = LODs.Num();
@@ -560,18 +535,18 @@ void FStaticMeshTransformer::StartStaticMeshBuild(MeshPartition::FTransformerCon
 			continue;
 		}
 
-		PendingLODBuilds.Add(StartLODSimplification(InTransformerContext, TransformerUnit, MeshDataToConvert, LODIndex, MeshContentHash, bAllowDDCRead, bAllowDDCWrite, InDDCRequestOwner, LODStates));
+		PendingLODBuilds.Add(StartLODSimplification(InTransformerContext, TransformerUnit, MeshDataToConvert, LODIndex, MeshContentHash, bAllowDDCRead, bAllowDDCWrite, LODStates));
 	}
 
-	InDDCRequestOwner.LaunchTask(TEXT("FStaticMeshTransformer::BuildStaticMeshLODs"),
+	return UE::Tasks::Launch(TEXT("FStaticMeshTransformer::BuildStaticMeshLODs"),
 		[this, &InTransformerContext, &TransformerUnit, StaticMesh, MeshDataToConvert, BoundsSphereRadius, LODStates]()
 		{
 			BuildStaticMeshLODs(InTransformerContext, TransformerUnit, StaticMesh, MeshDataToConvert, BoundsSphereRadius, *LODStates);
 		},
-		PendingLODBuilds);
+		UE::Tasks::Prerequisites(PendingLODBuilds));
 }
 
-UE::Tasks::FTask FStaticMeshTransformer::StartLODSimplification(const MeshPartition::FTransformerContext& InTransformerContext, const MeshPartition::FTransformerUnit& InTransformerUnit, const TSharedRef<const MeshPartition::FMeshData>& InMeshData, const int32 InLODIndex, const FBlake3Hash& InMeshContentHash, const bool bInAllowDDCRead, const bool bInAllowDDCWrite, UE::DerivedData::FRequestOwner& InDDCRequestOwner, const TSharedRef<TArray<StaticMeshTransformerPrivate::FSimplifiedLODBuildState>>& InLODStates) const
+UE::Tasks::FTask FStaticMeshTransformer::StartLODSimplification(const MeshPartition::FTransformerContext& InTransformerContext, const MeshPartition::FTransformerUnit& InTransformerUnit, const TSharedRef<const MeshPartition::FMeshData>& InMeshData, const int32 InLODIndex, const FBlake3Hash& InMeshContentHash, const bool bInAllowDDCRead, const bool bInAllowDDCWrite, const TSharedRef<TArray<StaticMeshTransformerPrivate::FSimplifiedLODBuildState>>& InLODStates) const
 {
 	using namespace StaticMeshTransformerPrivate;
 
@@ -586,7 +561,7 @@ UE::Tasks::FTask FStaticMeshTransformer::StartLODSimplification(const MeshPartit
 
 	if (bInAllowDDCRead)
 	{
-		return RequestDerivedDataPayload(GetSimplifiedLODChannel(), LODState.BuildKey, InDDCRequestOwner,
+		return RequestDerivedDataPayload(GetSimplifiedLODChannel(), LODState.BuildKey, InTransformerContext.DDCRequestOwner,
 			[this, &InTransformerContext, &InTransformerUnit, InMeshData, InLODStates, InLODIndex, bInAllowDDCWrite](FSharedBuffer&& InPayload)
 			{
 				BuildSimplifiedLOD(InTransformerContext, InTransformerUnit, *InMeshData, InLODIndex, MoveTemp(InPayload), bInAllowDDCWrite, (*InLODStates)[InLODIndex]);
@@ -594,8 +569,7 @@ UE::Tasks::FTask FStaticMeshTransformer::StartLODSimplification(const MeshPartit
 	}
 	else
 	{
-		// Even when ddc is disabled, we still launch the task on the request owner so that we can use its Wait as the single owner of the task chain which we will wait on.
-		return InDDCRequestOwner.LaunchTask(TEXT("FStaticMeshTransformer::BuildSimplifiedLOD"),
+		return UE::Tasks::Launch(TEXT("FStaticMeshTransformer::BuildSimplifiedLOD"),
 			[this, &InTransformerContext, &InTransformerUnit, InMeshData, InLODStates, InLODIndex, bInAllowDDCWrite]()
 			{
 				BuildSimplifiedLOD(InTransformerContext, InTransformerUnit, *InMeshData, InLODIndex, FSharedBuffer(), bInAllowDDCWrite, (*InLODStates)[InLODIndex]);

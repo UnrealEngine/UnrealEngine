@@ -8,6 +8,10 @@
 #include "Tasks/Task.h"
 #include "StructUtils/InstancedStruct.h"
 
+#if WITH_EDITOR
+#include "DerivedDataRequestOwner.h"
+#endif
+
 #include "MeshPartitionTransformer.generated.h"
 
 #define UE_API MESHPARTITION_API
@@ -38,11 +42,25 @@ UE_API AActor* GetSectionChecked(const FTransformerUnit& InTransformerUnit);
 
 struct FTransformerContext
 {
+	UE_API FTransformerContext();
 	UE_API ~FTransformerContext();
+
+	FTransformerContext(const FTransformerContext&) = delete;
+	FTransformerContext& operator=(const FTransformerContext&) = delete;
 
 	TArray<TInstancedStruct<MeshPartition::FTransformer>> Transformers;
 	TArray<MeshPartition::FTransformerUnit> TransformerUnits;
 	UE::Tasks::FTask JoinTask;
+
+#if WITH_EDITOR
+	/**
+	 * Owns every DDC request issued by the transformers
+	 * Blocking waits use it to run queued requests on the waiting thread, and cancellation uses it to drop them.
+	 * Mutable: the owner is a thread-safe handle, and issuing requests on it does not modify the context.
+	 */
+	mutable UE::DerivedData::FRequestOwner DDCRequestOwner;
+#endif
+
 	bool bWasCancelled = false;
 };
 
@@ -59,7 +77,7 @@ enum class ETransformerMode : uint8
 	/** Prepare() will be called on this transformer. */
 	Prepare = 1 << 0,
 
-	/** Execute() will be called on this transformer. */
+	/** Launch() will be called on this transformer. */
 	Execute = 1 << 1,
 };
 ENUM_CLASS_FLAGS(ETransformerMode)
@@ -91,11 +109,21 @@ struct FTransformer
 	virtual bool Prepare(TNotNull<AActor*> InSection) const { return true; }
 
 	/**
-	 * Executes a transformers's payload. The execute method will be launched as a task by the editor component.
+	 * Starts a transformer's payload. Called from inside the pipeline task launched by the editor component, after the previous
+	 * transformer in the pipeline (including all of its outstanding work) has completed.
+	 *
+	 * Launch must never block: no Wait() on tasks, task events, DDC request owners or anything else. Blocking a worker on game
+	 * thread work deadlocks as soon as the game thread itself waits on something that needs a worker.
+	 * Express outstanding work as tasks instead, and either:
+	 *  - return the task that completes when this transformer is done, and/or
+	 *  - call UE::Tasks::AddNested() for additional work (Launch always runs inside a task).
+	 * The pipeline won't start the next transformer, nor report itself complete, until the returned task and every nested task
+	 * have completed.
+	 *
 	 * @param InTransformerContext The context associated with this transformer.
-	 * @return True if the execution succeeds.
+	 * @return The task tracking this transformer's work.
 	 */
-	virtual bool Execute(MeshPartition::FTransformerContext& InTransformerContext) const { return true; }
+	virtual UE::Tasks::FTask Launch(MeshPartition::FTransformerContext& InTransformerContext) const { return {}; }
 
 	virtual void GatherDependencies(MeshPartition::IDependencyInterface& InDependencies) const { return; }
 };

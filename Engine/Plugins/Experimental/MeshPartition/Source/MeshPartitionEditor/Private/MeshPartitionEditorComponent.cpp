@@ -593,16 +593,15 @@ TUniquePtr<MeshPartition::FTransformerContext> UMeshPartitionEditorComponent::La
 			Prerequsites.Emplace(TransformersContext->JoinTask);
 		}
 
-		TransformersContext->JoinTask = UE::Tasks::Launch(TEXT("Transformer_Task"), [this,
-			Transformer = TransformersContext->Transformers[Index],
-			TransformersContextPtr = TransformersContext.Get()]() mutable
+		TransformersContext->JoinTask = UE::Tasks::Launch(TEXT("Transformer_Task"), [Index, TransformersContextPtr = TransformersContext.Get()]()
 			{
 				if (TransformersContextPtr->bWasCancelled)
-			  	{
+				{
 					return;
-			  	}
+				}
 
-				Transformer.Get().Execute(*TransformersContextPtr);
+				const MeshPartition::FTransformer& Transformer = TransformersContextPtr->Transformers[Index].Get();
+				UE::Tasks::AddNested(Transformer.Launch(*TransformersContextPtr));
 			}, UE::Tasks::Prerequisites(Prerequsites));
 	}
 

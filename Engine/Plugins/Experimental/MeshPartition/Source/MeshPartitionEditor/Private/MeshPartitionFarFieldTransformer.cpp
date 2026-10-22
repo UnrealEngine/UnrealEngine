@@ -20,7 +20,7 @@ namespace MeshPartitionFarFieldTransformerLocals
 	
 } // namespace MeshPartitionFarFieldTransformerLocals
 
-bool FFarFieldTransformer::Execute(MeshPartition::FTransformerContext& InTransformerContext) const
+UE::Tasks::FTask FFarFieldTransformer::Launch(MeshPartition::FTransformerContext& InTransformerContext) const
 {
 	UE::Tasks::TTask<TArray<UStaticMesh*>> CreateStaticMeshesTask = UE::Tasks::Launch(TEXT("FFarFieldTransformer::CreateStaticMeshes"), [this,
 		&InTransformerContext
@@ -32,35 +32,33 @@ bool FFarFieldTransformer::Execute(MeshPartition::FTransformerContext& InTransfo
 		UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri
 	);
 
-	TArray<UE::Tasks::FTask> BuildFarFieldMeshTasks;
+	const int32 UnitCount = InTransformerContext.TransformerUnits.Num();
 
-	BuildFarFieldMeshTasks.SetNum(InTransformerContext.TransformerUnits.Num());
+	TArray<UE::Tasks::FTask> FinalizePrerequisites;
+	FinalizePrerequisites.Reserve(UnitCount + 1);
+	FinalizePrerequisites.Add(CreateStaticMeshesTask);
 
-	for (int32 Index = 0; Index < InTransformerContext.TransformerUnits.Num(); ++Index)
+	for (int32 Index = 0; Index < UnitCount; ++Index)
 	{
-		BuildFarFieldMeshTasks[Index] = UE::Tasks::Launch(TEXT("FFarFieldTransformer::BuilFarFielddMesh"), [this,
+		FinalizePrerequisites.Add(UE::Tasks::Launch(TEXT("FFarFieldTransformer::BuildFarFieldMesh"), [this,
 			&InTransformerContext,
-			&CreateStaticMeshesTask,
+			CreateStaticMeshesTask,
 			Index]() mutable
 			{
 				BuildStaticMesh(InTransformerContext, CreateStaticMeshesTask, Index);
-			}, UE::Tasks::Prerequisites(CreateStaticMeshesTask));
+			}, UE::Tasks::Prerequisites(CreateStaticMeshesTask)));
 	}
 
-	UE::Tasks::FTask FinalizeFarFieldMeshes = UE::Tasks::Launch(TEXT("FFarFieldTransformer::FinalizeStaticMeshes"), [this,
-		&CreateStaticMeshesTask,
+	return UE::Tasks::Launch(TEXT("FFarFieldTransformer::FinalizeStaticMeshes"), [this,
+		CreateStaticMeshesTask,
 		&InTransformerContext]() mutable
 		{
 			FinalizeStaticMeshes(InTransformerContext, CreateStaticMeshesTask);
 		},
-		UE::Tasks::Prerequisites(BuildFarFieldMeshTasks),
+		UE::Tasks::Prerequisites(FinalizePrerequisites),
 		UE::Tasks::ETaskPriority::Normal,
 		UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri
 	);
-
-	FinalizeFarFieldMeshes.Wait();
-
-	return true;
 }
 
 void FFarFieldTransformer::GatherDependencies(MeshPartition::IDependencyInterface& InDependencies) const

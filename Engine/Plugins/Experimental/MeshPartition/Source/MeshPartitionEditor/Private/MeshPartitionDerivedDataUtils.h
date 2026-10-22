@@ -35,8 +35,9 @@ struct FDerivedDataChannel
 };
 
 /**
- * Issues an asynchronous DDC get for the passed key. When the get completes, InConsumePayload is launched as
- * a task on InOwner: on a hit it receives the decompressed payload; on a miss it receives a null buffer.
+ * Issues a non-blocking DDC get for the passed key on InOwner. When the get completes, InConsumePayload is launched as a
+ * task: on a hit it receives the decompressed payload; on a miss or cancel it receives a null buffer.
+ * Safe to call concurrently on the same owner.
  *
  * @return An event triggered after InConsumePayload has run.
  */

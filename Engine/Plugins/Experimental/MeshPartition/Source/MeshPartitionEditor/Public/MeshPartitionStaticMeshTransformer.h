@@ -19,7 +19,6 @@
 
 class UStaticMesh;
 
-namespace UE::DerivedData { class FRequestOwner; }
 
 namespace UE::MeshPartition::StaticMeshTransformerPrivate
 {
@@ -204,7 +203,7 @@ struct FStaticMeshTransformer : public MeshPartition::FTransformer
 	GENERATED_BODY()
 
 public:
-	UE_API virtual bool Execute(MeshPartition::FTransformerContext& InTransformerContext) const override;
+	UE_API virtual UE::Tasks::FTask Launch(MeshPartition::FTransformerContext& InTransformerContext) const override;
 
 	UE_API virtual void GatherDependencies(MeshPartition::IDependencyInterface& InDependencies) const override;
 
@@ -213,12 +212,14 @@ private:
 
 	/**
 	 * Prepares the unit's input mesh (normals/skirt), resolves per-LOD simplifier settings and kicks the per-LOD
-	 * builds and the wire-up that consumes them, all as requests on InDDCRequestOwner.
+	 * builds and the wire-up that consumes them.
+	 *
+	 * @return The wire-up task, which completes once every LOD is built and set on the unit's static mesh.
 	 */
-	void StartStaticMeshBuild(MeshPartition::FTransformerContext& InTransformerContext, UE::Tasks::TTask<TArray<UStaticMesh*>>& InCreateStaticMeshesTask, UE::DerivedData::FRequestOwner& InDDCRequestOwner, const int32 InTransformerUnitIndex) const;
+	UE::Tasks::FTask StartStaticMeshBuild(MeshPartition::FTransformerContext& InTransformerContext, UE::Tasks::TTask<TArray<UStaticMesh*>>& InCreateStaticMeshesTask, const int32 InTransformerUnitIndex) const;
 
-	/** Kicks the derived-data round trip (or a direct build task when DDC reads are disabled) for one reduced LOD as a request on InDDCRequestOwner and returns the pending build task. */
-	UE::Tasks::FTask StartLODSimplification(const MeshPartition::FTransformerContext& InTransformerContext, const MeshPartition::FTransformerUnit& InTransformerUnit, const TSharedRef<const MeshPartition::FMeshData>& InMeshData, const int32 InLODIndex, const FBlake3Hash& InMeshContentHash, const bool bInAllowDDCRead, const bool bInAllowDDCWrite, UE::DerivedData::FRequestOwner& InDDCRequestOwner, const TSharedRef<TArray<StaticMeshTransformerPrivate::FSimplifiedLODBuildState>>& InLODStates) const;
+	/** Kicks the derived-data round trip (or a direct build task when DDC reads are disabled) for one reduced LOD and returns the pending build task. */
+	UE::Tasks::FTask StartLODSimplification(const MeshPartition::FTransformerContext& InTransformerContext, const MeshPartition::FTransformerUnit& InTransformerUnit, const TSharedRef<const MeshPartition::FMeshData>& InMeshData, const int32 InLODIndex, const FBlake3Hash& InMeshContentHash, const bool bInAllowDDCRead, const bool bInAllowDDCWrite, const TSharedRef<TArray<StaticMeshTransformerPrivate::FSimplifiedLODBuildState>>& InLODStates) const;
 
 	/** Produces the built LOD state. */
 	void BuildSimplifiedLOD(const MeshPartition::FTransformerContext& InTransformerContext, const MeshPartition::FTransformerUnit& InTransformerUnit, const MeshPartition::FMeshData& InMeshData, const int32 InLODIndex, FSharedBuffer&& InPayload, const bool bInAllowDDCWrite, StaticMeshTransformerPrivate::FSimplifiedLODBuildState& InOutLODState) const;

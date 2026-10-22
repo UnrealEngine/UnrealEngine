@@ -48,8 +48,11 @@ UE::Tasks::FTaskEvent RequestDerivedDataPayload(const FDerivedDataChannel& InCha
 
 	UE::Tasks::FTaskEvent ConsumeCompleteEvent{ UE_SOURCE_LOCATION };
 
+	// Because multiple requests may be submitted under the same shared owner, we can't assume anything and have to add a barrier here.
+	FRequestBarrier Barrier(InOwner, ERequestBarrierFlags::Priority);
+
 	GetCache().Get(MakeArrayView(&Request, 1), InOwner,
-		[&InOwner, Channel = InChannel, ConsumePayload = MoveTemp(InConsumePayload), ConsumeCompleteEvent](FCacheGetResponse&& Response) mutable
+		[Channel = InChannel, ConsumePayload = MoveTemp(InConsumePayload), ConsumeCompleteEvent](FCacheGetResponse&& Response) mutable
 		{
 			FCompressedBuffer CompressedPayload;
 			if (Response.Status == EStatus::Ok)
@@ -58,7 +61,7 @@ UE::Tasks::FTaskEvent RequestDerivedDataPayload(const FDerivedDataChannel& InCha
 				UE_LOGF(LogMegaMeshEditor, Verbose, "%ls DDC Hit %ls", *Channel.DisplayName, *LexToString(Response.Record.GetKey().Hash));
 			}
 
-			UE::Tasks::FTask ConsumeTask = InOwner.LaunchTask(TEXT("MeshPartitionConsumeDerivedDataPayload"),
+			UE::Tasks::FTask ConsumeTask = UE::Tasks::Launch(TEXT("MeshPartitionConsumeDerivedDataPayload"),
 				[CompressedPayload = MoveTemp(CompressedPayload), ConsumePayload = MoveTemp(ConsumePayload)]() mutable
 				{
 					ConsumePayload(CompressedPayload.Decompress());

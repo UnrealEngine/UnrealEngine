@@ -26,19 +26,14 @@ bool FRVTTransformer::Prepare(TNotNull<AActor*> InSection) const
 	return true;
 }
 
-bool FRVTTransformer::Execute(MeshPartition::FTransformerContext& InTransformerContext) const
+UE::Tasks::FTask FRVTTransformer::Launch(MeshPartition::FTransformerContext& InTransformerContext) const
 {
-	UE::Tasks::FTask SetRuntimeVirtualTexturesTask = UE::Tasks::Launch(TEXT("FRVTTransformer::SetRuntimeVirtualTextures"), [this,
-		&InTransformerContext]() mutable
+	return UE::Tasks::Launch(TEXT("FRVTTransformer::SetRuntimeVirtualTextures"), [this, &InTransformerContext]()
 		{
 			SetRuntimeVirtualTextures(InTransformerContext);
 		},
 		UE::Tasks::ETaskPriority::Normal,
 		UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
-
-	SetRuntimeVirtualTexturesTask.Wait();
-
-	return true;
 }
 
 void FRVTTransformer::GatherDependencies(MeshPartition::IDependencyInterface& InDependencies) const

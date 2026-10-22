@@ -23,7 +23,7 @@ struct FMeshSkirtTransformer : public MeshPartition::FTransformer
 	GENERATED_BODY()
 
 public:
-	UE_API virtual bool Execute(MeshPartition::FTransformerContext& InTransformerContext) const override;
+	UE_API virtual UE::Tasks::FTask Launch(MeshPartition::FTransformerContext& InTransformerContext) const override;
 
 	UE_API virtual void GatherDependencies(MeshPartition::IDependencyInterface& InDependencies) const override;
 

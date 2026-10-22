@@ -12,8 +12,6 @@
 #include "MeshPartitionCollisionGeneration.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
 
-#include "DerivedDataRequestOwner.h"
-#include "DerivedDataRequestTypes.h"
 #include "Hash/Blake3.h"
 #include "Interface_CollisionDataProviderCore.h"
 #include "MeshPartitionDerivedDataUtils.h"
@@ -232,7 +230,7 @@ void FCollisionTransformer::Initialize(const MeshPartition::UMeshPartitionDefini
 	DefaultPhysicalMaterial = InDefinition->GetDefaultPhysicalMaterial();
 }
 
-bool FCollisionTransformer::Execute(MeshPartition::FTransformerContext& InTransformerContext) const
+UE::Tasks::FTask FCollisionTransformer::Launch(MeshPartition::FTransformerContext& InTransformerContext) const
 {
 	using namespace CollisionTransformerPrivate;
 
@@ -241,48 +239,33 @@ bool FCollisionTransformer::Execute(MeshPartition::FTransformerContext& InTransf
 	// Currently using one collision surface per preview mesh
 	const int32 TaskNumber = InTransformerContext.TransformerUnits.Num();
 
-	TArray<FBuildEntry> BuildEntries;
+	// Owned by the finalize task, which runs after every build task that references an entry.
+	TSharedRef<TArray<FBuildEntry>> BuildEntries = MakeShared<TArray<FBuildEntry>>();
+	BuildEntries->SetNum(TaskNumber);
+
+	for (int32 Index = 0; Index < TaskNumber; ++Index)
+	{
+		(*BuildEntries)[Index].CollisionData = MakeShared<FMeshPartitionCollisionData>();
+	}
+
 	TArray<UE::Tasks::FTask> CollisionBuildTasks;
-	BuildEntries.SetNum(TaskNumber);
 	CollisionBuildTasks.SetNum(TaskNumber);
 
 	for (int32 Index = 0; Index < TaskNumber; ++Index)
 	{
-		BuildEntries[Index].CollisionData = MakeShared<FMeshPartitionCollisionData>();
+		CollisionBuildTasks[Index] = StartCollisionDataBuild(InTransformerContext, Index, *BuildEntries);
 	}
 
-	UE::DerivedData::FRequestOwner DDCRequestOwner(UE::DerivedData::EPriority::Normal);
-
-	{
-		// Every request appended to DDCRequestOwner must be issued while this barrier is alive, otherwise the owner
-		// could consider itself complete in between two requests, eg. if the first request already came back before
-		// we queued up the next one
-		UE::DerivedData::FRequestBarrier RequestBarrier(DDCRequestOwner);
-		for (int32 Index = 0; Index < TaskNumber; ++Index)
+	// Runs on the game thread once every entry's build task (including its DDC round trip) has completed.
+	return UE::Tasks::Launch(TEXT("FCollisionTransformer::FinalizeCollisions"),
+		[this, &InTransformerContext, BuildEntries]()
 		{
-			CollisionBuildTasks[Index] = StartCollisionDataBuild(InTransformerContext, DDCRequestOwner, Index, BuildEntries);
-		}
-	}
-
-	// Runs on the game thread once every entry's build task has completed
-	UE::Tasks::FTask FinalizeCollisions = UE::Tasks::Launch(TEXT("FCollisionTransformer::FinalizeCollisions"),
-		[this, &InTransformerContext, &BuildEntries]()
-		{
-			FinalizeCollisionData(InTransformerContext, BuildEntries);
+			FinalizeCollisionData(InTransformerContext, *BuildEntries);
 		},
 		UE::Tasks::Prerequisites(CollisionBuildTasks),
 		UE::Tasks::ETaskPriority::Normal,
 		UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri
 	);
-
-	// Required to wait on the DDC request owner before blocking this worker thread on anything dependent on the
-	// requests. If we were to block on a dependent task first while there are no other available workers, it could
-	// create a deadlock situation where the DDC is unable to progress and task retraction cannot help us to move it
-	// forward. When the transformer pipeline is made non-blocking, we can also lift this block as well.
-	DDCRequestOwner.Wait();
-	FinalizeCollisions.Wait();
-
-	return true;
 }
 
 void FCollisionTransformer::GatherDependencies(MeshPartition::IDependencyInterface& InDependencies) const
@@ -309,7 +292,7 @@ Collision::FMeshToCollisionSettings FCollisionTransformer::MakeCollisionSettings
 	return Settings;
 }
 
-UE::Tasks::FTask FCollisionTransformer::StartCollisionDataBuild(const MeshPartition::FTransformerContext& InTransformerContext, UE::DerivedData::FRequestOwner& InDDCRequestOwner, const int32 InEntryIndex, TArray<CollisionTransformerPrivate::FBuildEntry>& InOutBuildEntries) const
+UE::Tasks::FTask FCollisionTransformer::StartCollisionDataBuild(const MeshPartition::FTransformerContext& InTransformerContext, const int32 InEntryIndex, TArray<CollisionTransformerPrivate::FBuildEntry>& InOutBuildEntries) const
 {
 	using namespace CollisionTransformerPrivate;
 
@@ -355,7 +338,7 @@ UE::Tasks::FTask FCollisionTransformer::StartCollisionDataBuild(const MeshPartit
 			});
 	}
 
-	return RequestDerivedDataPayload(GetCollisionDataChannel(), BuildKey, InDDCRequestOwner,
+	return RequestDerivedDataPayload(GetCollisionDataChannel(), BuildKey, InTransformerContext.DDCRequestOwner,
 		[this, &InTransformerContext, &TransformerUnit, &BuildEntry, Settings = MoveTemp(Settings), BuildKey, bAllowDDCWrite](FSharedBuffer&& InPayload)
 		{
 			if (!InPayload.IsNull())
