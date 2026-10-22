@@ -38,8 +38,9 @@ void FD3D12DynamicRHI::ForEachDevice(ID3D12Device* inDevice, const PerDeviceFunc
 	{
 		for (uint32 GPUIndex : FRHIGPUMask::All())
 		{
+			// Constructor failures can reach error reporting before the adapter stores the device.
 			FD3D12Device* D3D12Device = D3D12Adapter->GetDevice(GPUIndex);
-			if (inDevice == nullptr || D3D12Device->GetDevice() == inDevice)
+			if (D3D12Device && (inDevice == nullptr || D3D12Device->GetDevice() == inDevice))
 			{
 				pfPerDeviceFunction(D3D12Device);
 			}
