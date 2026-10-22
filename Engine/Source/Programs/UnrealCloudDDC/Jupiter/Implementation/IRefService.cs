@@ -14,8 +14,8 @@ namespace Jupiter.Implementation
 		/// <summary>Returns null when the ref is absent; the caller owns any returned blob contents.</summary>
 		Task<(RefRecord Record, BlobContents? Blob)?> TryGetAsync(NamespaceId ns, BucketId bucket, RefId key, string[]? fields = null, bool consistentRead = false, bool doLastAccessTracking = true, CancellationToken cancellationToken = default);
 
-		Task<(ContentId[], BlobId[])> PutAsync(NamespaceId ns, BucketId bucket, RefId key, BlobId blobHash, CbObject payload, Action<BlobId>? onBlobFound = null, bool allowOverwrite = false, CancellationToken cancellationToken = default);
-		Task<(ContentId[], BlobId[])> FinalizeAsync(NamespaceId ns, BucketId bucket, RefId key, BlobId blobHash, Action<BlobId>? onBlobFound = null, CancellationToken cancellationToken = default);
+		Task<RefWriteResult> PutAsync(NamespaceId ns, BucketId bucket, RefId key, BlobId blobHash, CbObject payload, Action<BlobId>? onBlobFound = null, bool allowOverwrite = false, CancellationToken cancellationToken = default);
+		Task<RefWriteResult> FinalizeAsync(NamespaceId ns, BucketId bucket, RefId key, BlobId blobHash, Action<BlobId>? onBlobFound = null, CancellationToken cancellationToken = default);
 
 		IAsyncEnumerable<NamespaceId> GetNamespacesAsync(CancellationToken cancellationToken = default);
 		IAsyncEnumerable<BucketId> GetBucketsAsync(NamespaceId ns, CancellationToken cancellationToken = default);
@@ -31,8 +31,8 @@ namespace Jupiter.Implementation
 		/// gone" deletes live blobs.
 		/// </summary>
 		Task<bool> ExistsAsync(NamespaceId ns, BucketId bucket, RefId key, bool throwOnIncompleteState = false, CancellationToken cancellationToken = default);
-		/// <summary>Returns null when the ref is absent; dependency resolution failures retain their existing behavior.</summary>
-		Task<List<BlobId>?> TryGetReferencedBlobsAsync(NamespaceId ns, BucketId bucket, RefId key, bool ignoreMissingBlobs, CancellationToken cancellationToken = default);
+		/// <summary>Returns null when the ref is absent, otherwise found dependencies and the completed resolution summary.</summary>
+		Task<ReferenceResolutionResult?> TryGetReferencedBlobsAsync(NamespaceId ns, BucketId bucket, RefId key, CancellationToken cancellationToken = default);
 		Task UpdateTTL(NamespaceId ns, BucketId bucket, RefId refId, uint ttl, CancellationToken cancellationToken = default);
 	}
 

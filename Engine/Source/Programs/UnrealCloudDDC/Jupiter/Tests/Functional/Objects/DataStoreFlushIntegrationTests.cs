@@ -527,9 +527,8 @@ public class DataStoreFlushIntegrationTests : FunctionalTestBase
 		cb.EndObject();
 		CbObject payload = cb.ToObject();
 		BlobId hash = BlobId.FromBlob(payload.GetView().ToArray());
-		(ContentId[] missingContent, BlobId[] missingBlobs) = await writer.Services.GetRequiredService<IRefService>().PutAsync(ns, bucket, key, hash, payload);
-		Assert.AreEqual(0, missingContent.Length);
-		CollectionAssert.AreEqual(new[] { attachmentId }, missingBlobs);
+		RefWriteResult putResult = await writer.Services.GetRequiredService<IRefService>().PutAsync(ns, bucket, key, hash, payload);
+		CollectionAssert.AreEqual(new ContentHash[] { attachmentId }, putResult.Needs);
 		await writer.Services.GetRequiredService<IDataStoreTableLogService>().GetLogFor(keyspace, TableType.Ref, bucket.ToString()).FlushAsync();
 		IDatabase db = writer.Services.GetRequiredService<IConnectionMultiplexer>().GetDatabase();
 		RedisKey valueKey = $"v.Ref.{keyspace}.{bucket}.{DataStoreRefRecord.GetPartitionKey(key)}";
@@ -548,9 +547,8 @@ public class DataStoreFlushIntegrationTests : FunctionalTestBase
 			await Task.Delay(10, timeout.Token);
 		}
 		await reader.Services.GetRequiredService<IBlobService>().PutObjectAsync(ns, attachment, attachmentId);
-		(ContentId[] unresolved, BlobId[] absent) = await reader.Services.GetRequiredService<IRefService>().FinalizeAsync(ns, bucket, key, hash);
-		Assert.AreEqual(0, unresolved.Length);
-		Assert.AreEqual(0, absent.Length);
+		RefWriteResult finalizeResult = await reader.Services.GetRequiredService<IRefService>().FinalizeAsync(ns, bucket, key, hash);
+		Assert.IsTrue(finalizeResult.IsComplete);
 		RefRecord? finalized = await reader.Services.GetRequiredService<IReferencesStore>().TryGetAsync(ns, bucket, key, IReferencesStore.FieldFlags.All, IReferencesStore.OperationFlags.None);
 		Assert.IsNotNull(finalized);
 		Assert.IsTrue(finalized.IsFinalized);

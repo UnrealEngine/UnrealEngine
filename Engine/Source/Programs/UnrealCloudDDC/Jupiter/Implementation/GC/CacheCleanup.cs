@@ -209,13 +209,18 @@ namespace Jupiter.Implementation
 			{
 				if (_cloudDDCSettings.CurrentValue.EnableBucketStatsTracking)
 				{
-					List<BlobId>? blobs = await _objectService.TryGetReferencedBlobsAsync(ns, bucket, name, ignoreMissingBlobs: true, cancellationToken: cancellationToken);
-					if (blobs == null)
+					ReferenceResolutionResult? resolution = await _objectService.TryGetReferencedBlobsAsync(ns, bucket, name, cancellationToken);
+					if (resolution == null)
 					{
 						// Without the payload we cannot reconstruct the blob list. Report this limitation without per-ref warnings.
 						RecordOutcome("bucket_stats", "unavailable");
 					}
-					await _blobIndex.RemoveBlobFromBucketListAsync(ns, bucket, name, blobs ?? new List<BlobId>(), cancellationToken);
+					if (resolution?.Summary.HasTraversalFailures == true)
+					{
+						RecordOutcome("bucket_stats", "unavailable");
+						return false;
+					}
+					await _blobIndex.RemoveBlobFromBucketListAsync(ns, bucket, name, resolution == null ? new List<BlobId>() : new List<BlobId>(resolution.Blobs), cancellationToken);
 				}
 
 				bool deleted = await _refService.DeleteAsync(ns, bucket, name, cancellationToken);

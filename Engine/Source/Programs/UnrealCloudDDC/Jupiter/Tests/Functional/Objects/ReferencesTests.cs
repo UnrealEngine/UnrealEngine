@@ -2206,6 +2206,123 @@ namespace Jupiter.FunctionalTests.References
 		}
 
 		[TestMethod]
+		[DoNotParallelize]
+		[DataRow(false)]
+		[DataRow(true)]
+		public async Task MissingDependenciesUseResultsAcrossHttpEndpointsAsync(bool missingChild)
+		{
+			BucketId bucket = new("bucket");
+			RefId key = RefId.FromName($"resolution-results-{missingChild}");
+			BlobId missing = BlobId.FromBlob(Encoding.UTF8.GetBytes($"absent-resolution-dependency-{missingChild}"));
+			CbWriter writer = new();
+			writer.BeginObject();
+			if (missingChild)
+			{
+				writer.WriteObjectAttachment("child", missing.AsIoHash());
+			}
+			else
+			{
+				writer.WriteBinaryAttachment("binary", missing.AsIoHash());
+			}
+			writer.EndObject();
+			byte[] payload = writer.ToByteArray();
+			BlobId hash = BlobId.FromBlob(payload);
+			IBlobService blobs = _server!.Services.GetRequiredService<IBlobService>();
+			IReferencesStore refs = _server.Services.GetRequiredService<IReferencesStore>();
+			await blobs.PutObjectAsync(TestNamespace, payload, hash);
+			// Simulate a replicated finalized ref whose dependencies have not arrived locally.
+			await refs.PutAsync(TestNamespace, bucket, key, hash, payload, true);
+			await CheckResponsesAsync();
+			int throws = 0;
+			void OnException(object? sender, FirstChanceExceptionEventArgs args)
+			{
+				// Reading the intentionally missing child still uses the lower-level throwing blob API.
+				if (missingChild && args.Exception.GetType() == typeof(BlobNotFoundException) && ((BlobNotFoundException)args.Exception).Blob.Equals(missing))
+				{
+					return;
+				}
+				if (args.Exception.GetType().Assembly == typeof(ReferenceResolver).Assembly)
+				{
+					Interlocked.Increment(ref throws);
+				}
+			}
+			AppDomain.CurrentDomain.FirstChanceException += OnException;
+			try
+			{
+				await CheckResponsesAsync();
+			}
+			finally
+			{
+				AppDomain.CurrentDomain.FirstChanceException -= OnException;
+			}
+			Assert.AreEqual(0, throws);
+
+			async Task CheckResponsesAsync()
+			{
+				foreach (string path in new[] { $"api/v1/refs/{TestNamespace}/{bucket}/{key}/references", $"api/v1/objects/{TestNamespace}/{hash}/references" })
+				{
+					using HttpRequestMessage request = new(HttpMethod.Get, new Uri(path, UriKind.Relative));
+					request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(MediaTypeNames.Application.Json));
+					using HttpResponseMessage response = await _httpClient!.SendAsync(request);
+					Assert.AreEqual(HttpStatusCode.BadRequest, response.StatusCode);
+					ProblemDetails? problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
+					Assert.IsNotNull(problem);
+					Assert.AreEqual($"Following blobs are missing: {missing}", problem.Detail);
+				}
+				using HttpRequestMessage head = new(HttpMethod.Head, new Uri($"api/v1/refs/{TestNamespace}/{bucket}/{key}", UriKind.Relative));
+				using HttpResponseMessage headResponse = await _httpClient!.SendAsync(head);
+				Assert.AreEqual(HttpStatusCode.NotFound, headResponse.StatusCode);
+				using HttpRequestMessage finalize = new(HttpMethod.Post, new Uri($"api/v1/refs/{TestNamespace}/{bucket}/{key}/finalize/{hash}", UriKind.Relative));
+				finalize.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(MediaTypeNames.Application.Json));
+				using HttpResponseMessage finalizeResponse = await _httpClient.SendAsync(finalize);
+				Assert.AreEqual(HttpStatusCode.OK, finalizeResponse.StatusCode);
+				PutObjectResponse? needs = await finalizeResponse.Content.ReadFromJsonAsync<PutObjectResponse>(JsonTestUtils.DefaultJsonSerializerSettings);
+				Assert.IsNotNull(needs);
+				CollectionAssert.AreEqual(new[] { missing.ToString() }, needs.Needs.Select(h => h.ToString()).ToArray());
+				if (missingChild)
+				{
+					using HttpRequestMessage package = new(HttpMethod.Get, new Uri($"api/v1/refs/{TestNamespace}/{bucket}/{key}", UriKind.Relative));
+					package.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(CustomMediaTypeNames.UnrealCompactBinaryPackage));
+					using HttpResponseMessage packageResponse = await _httpClient.SendAsync(package);
+					Assert.AreEqual(HttpStatusCode.InternalServerError, packageResponse.StatusCode);
+				}
+			}
+		}
+
+		[TestMethod]
+		public async Task BatchPutReportsMissingBlobNeedsAsync()
+		{
+			BucketId bucket = new("bucket");
+			RefId key = RefId.FromName(nameof(BatchPutReportsMissingBlobNeedsAsync));
+			BlobId missing = BlobId.FromBlob(Encoding.UTF8.GetBytes(nameof(BatchPutReportsMissingBlobNeedsAsync)));
+			CbObject payload = CbObject.Build(w => w.WriteBinaryAttachment("binary", missing.AsIoHash()));
+			CbWriter writer = new();
+			writer.BeginObject();
+			writer.BeginUniformArray("ops", CbFieldType.Object);
+			writer.BeginObject();
+			writer.WriteInteger("opId", 0);
+			writer.WriteString("op", BatchOps.BatchOp.Operation.PUT.ToString());
+			writer.WriteString("bucket", bucket.ToString());
+			writer.WriteString("key", key.ToString());
+			writer.WriteObject("payload", payload);
+			writer.WriteHash("payloadHash", IoHash.Compute(payload.GetView().Span));
+			writer.EndObject();
+			writer.EndUniformArray();
+			writer.EndObject();
+			using HttpContent requestContent = new ByteArrayContent(writer.ToByteArray());
+			requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
+			using HttpResponseMessage response = await _httpClient!.PostAsync(new Uri($"api/v1/refs/{TestNamespace}", UriKind.Relative), requestContent);
+			await response.EnsureSuccessStatusCodeWithMessageAsync();
+			BatchOpsResponse batch = CbSerializer.Deserialize<BatchOpsResponse>(await response.Content.ReadAsByteArrayAsync());
+			Assert.AreEqual(200, batch.Results[0].StatusCode);
+			PutObjectResponse result = CbSerializer.Deserialize<PutObjectResponse>(batch.Results[0].Response);
+			CollectionAssert.AreEqual(new[] { missing.ToString() }, result.Needs.Select(h => h.ToString()).ToArray());
+			RefRecord? record = await _server!.Services.GetRequiredService<IReferencesStore>().TryGetAsync(TestNamespace, bucket, key, IReferencesStore.FieldFlags.None, IReferencesStore.OperationFlags.BypassCache);
+			Assert.IsNotNull(record);
+			Assert.IsFalse(record.IsFinalized);
+		}
+
+		[TestMethod]
 		public async Task BatchJsonRequestAsync()
 		{
 			// verifies that json request against the batch endpoint will fail

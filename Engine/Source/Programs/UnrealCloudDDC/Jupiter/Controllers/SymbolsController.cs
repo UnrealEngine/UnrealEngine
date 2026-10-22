@@ -290,10 +290,9 @@ namespace Jupiter.Controllers
 			{
 				using TelemetrySpan scope = _tracer.StartActiveSpan("ref.put").SetAttribute("operation.name", "ref.put").SetAttribute("resource.name", refId.ToString());
 
-				(ContentId[] missingReferences, BlobId[] missingBlobs) = await _refService.PutAsync(ns, bucket, refId, payloadHash, payloadObject, cancellationToken: HttpContext.RequestAborted);
+				RefWriteResult writeResult = await _refService.PutAsync(ns, bucket, refId, payloadHash, payloadObject, cancellationToken: HttpContext.RequestAborted);
 
-				List<ContentHash> missingHashes = new List<ContentHash>(missingReferences);
-				missingHashes.AddRange(missingBlobs);
+				List<ContentHash> missingHashes = new List<ContentHash>(writeResult.Needs);
 				ContentHash[] missingArray = missingHashes.ToArray();
 				scope.SetAttribute("NeedsCount", missingArray.Length);
 

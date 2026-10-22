@@ -79,7 +79,7 @@ public class DataStoreReferencesStore : IReferencesStore
 		await _refTable.InsertAsync(keyspace, bucket.ToString(), DataStoreRefRecord.GetPartitionKey(key), new DataStoreRefRecord(blobHash, blob), isFinalized, cancellationToken);
 	}
 
-	public async Task FinalizeAsync(NamespaceId ns, BucketId bucket, RefId key, BlobId blobIdentifier, CancellationToken cancellationToken = default)
+	public async Task<RefWriteResult> FinalizeAsync(NamespaceId ns, BucketId bucket, RefId key, BlobId blobIdentifier, CancellationToken cancellationToken = default)
 	{
 		using DataStoreOperation scope = _tracer.BeginDataStoreOperation("datastore.ref_finalize");
 		KeyspaceId keyspace = GetKeyspace(ns);
@@ -91,6 +91,7 @@ public class DataStoreReferencesStore : IReferencesStore
 
 		value.Value.AsObject(out DataStoreRefRecord record);
 		await _refTable.InsertAsync(keyspace, bucket.ToString(), DataStoreRefRecord.GetPartitionKey(key), record, true, cancellationToken);
+		return RefWriteResult.Complete;
 	}
 
 	public Task<DateTime?> GetLastAccessTimeAsync(NamespaceId ns, BucketId bucket, RefId key, CancellationToken cancellationToken = default)

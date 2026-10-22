@@ -156,11 +156,17 @@ namespace Jupiter.Implementation
 				return false;
 			}*/
 
-			List<BlobId>? blobs = await _refService.TryGetReferencedBlobsAsync(ns, bucket, refId, ignoreMissingBlobs: true);
-			if (blobs == null)
+			ReferenceResolutionResult? resolution = await _refService.TryGetReferencedBlobsAsync(ns, bucket, refId);
+			if (resolution == null)
 			{
 				return false;
 			}
+			if (resolution.Summary.HasTraversalFailures)
+			{
+				_logger.LogWarning("Skipped regional consistency check for {Namespace}.{Bucket}.{RefId} because dependency traversal is incomplete.", ns, bucket, refId);
+				return false;
+			}
+			IReadOnlyList<BlobId> blobs = resolution.Blobs;
 			Dictionary<string, Dictionary<string, bool>> blobStatePerRegion = new Dictionary<string, Dictionary<string, bool>>();
 
 			bool blobMissing = false;

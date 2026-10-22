@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
@@ -70,27 +69,11 @@ namespace Jupiter.Implementation
 
 	public interface IReferenceResolver
 	{
-		/// <summary>
-		/// Returns the blobs referenced from the cb object and any children
-		/// These blobs are guaranteed to exist, if any blob is missing
-		/// PartialReferenceResolveException or ReferenceIsMissingBlobsException are raised
-		/// </summary>
-		/// <param name="ns">The namespace to check</param>
-		/// <param name="cb">The compact binary object to resolve references for</param>
-		/// <param name="ignoreMissingBlobs">Set to true to always returned the blobs found, ignoring anything that is missing rather then throwing</param>
-		/// <param name="cancellationToken">Cancellation token for the operation</param>
-		/// <returns></returns>
-		IAsyncEnumerable<BlobId> GetReferencedBlobsAsync(NamespaceId ns, CbObject cb, bool ignoreMissingBlobs = false, CancellationToken cancellationToken = default);
+		/// <summary>Streams found blobs and expected misses. Exhaust the stream before deciding whether resolution is complete.</summary>
+		IAsyncEnumerable<ReferenceResolutionItem> ResolveReferencesAsync(NamespaceId ns, CbObject cb, CancellationToken cancellationToken = default);
 
-		/// <summary>
-		/// Returns which attachments exist in the cb object or any children
-		/// These attachments are not guaranteed to reference blobs that actually exist
-		/// </summary>
-		/// <param name="ns">The namespace to check</param>
-		/// <param name="cb">The compact binary object to resolve references for</param>
-		/// <param name="cancellationToken">Cancellation token for the operation</param>
-		/// <returns></returns>
-		IAsyncEnumerable<Attachment> GetAttachmentsAsync(NamespaceId ns, CbObject cb, CancellationToken cancellationToken);
+		/// <summary>Streams attachment metadata and missing traversal blobs; metadata does not guarantee blob availability.</summary>
+		IAsyncEnumerable<AttachmentResolutionItem> GetAttachmentsAsync(NamespaceId ns, CbObject cb, CancellationToken cancellationToken);
 
 		/// <summary>
 		/// Resolve a blob id that might or might not be a content id into the blob it would reference
@@ -117,20 +100,17 @@ namespace Jupiter.Implementation
 			_tracer = tracer;
 		}
 
-		public async IAsyncEnumerable<Attachment> GetAttachmentsAsync(NamespaceId ns, CbObject cb, [EnumeratorCancellation] CancellationToken cancellationToken)
+		public async IAsyncEnumerable<AttachmentResolutionItem> GetAttachmentsAsync(NamespaceId ns, CbObject cb, [EnumeratorCancellation] CancellationToken cancellationToken)
 		{
-			if (_settings.CurrentValue.UseV2ReferenceResolving)
+			IAsyncEnumerable<AttachmentReadResult> results = _settings.CurrentValue.UseV2ReferenceResolving
+				? GetAttachmentsV2Async(ns, cb, cancellationToken)
+				: GetAttachmentsOldAsync(ns, cb, cancellationToken);
+			await foreach (AttachmentReadResult result in results.WithCancellation(cancellationToken))
 			{
-				await foreach (Attachment attachment in GetAttachmentsV2Async(ns, cb, cancellationToken))
+				yield return AttachmentResolutionItem.Found(result.Attachment);
+				if (result.MissingBlob != null)
 				{
-					yield return attachment;
-				}
-			}
-			else
-			{
-				await foreach (Attachment attachment in GetAttachmentsOldAsync(ns, cb, cancellationToken))
-				{
-					yield return attachment;
+					yield return AttachmentResolutionItem.Missing(result.MissingBlob);
 				}
 			}
 		}
@@ -149,285 +129,172 @@ namespace Jupiter.Implementation
 			}
 		}
 
-		private async IAsyncEnumerable<Attachment> GetAttachmentsV2Async(NamespaceId ns, CbObject cb, [EnumeratorCancellation] CancellationToken cancellationToken)
+		private readonly record struct AttachmentReadResult(Attachment Attachment, CbObject? Child, BlobId? MissingBlob);
+
+		private async ValueTask<AttachmentReadResult> ReadAttachmentAsync(NamespaceId ns, CbField field, CancellationToken cancellationToken)
 		{
-			Queue<CbObject> objectsToVisit = new Queue<CbObject>();
-			objectsToVisit.Enqueue(cb);
-			List<BlobId> unresolvedBlobReferences = new List<BlobId>();
-
-			while (objectsToVisit.Count != 0)
+			IoHash hash = field.AsAttachment();
+			BlobId blob = BlobId.FromIoHash(hash);
+			if (field.IsBinaryAttachment())
 			{
-				if (objectsToVisit.TryDequeue(out CbObject? parent))
+				ContentId contentId = ContentId.FromIoHash(hash);
+				BlobId[]? resolvedBlobs;
+				try
 				{
-					List<CbField> fields = new List<CbField>();
-					parent.IterateAttachments(field => fields.Add(field));
+					using TelemetrySpan scope = StartContentIdSpan(contentId);
+					resolvedBlobs = await _contentIdStore.ResolveAsync(ns, contentId, cancellationToken: cancellationToken);
+				}
+				catch (InvalidContentIdException)
+				{
+					resolvedBlobs = null;
+				}
+				catch (BlobNotFoundException e)
+				{
+					return new(new BlobAttachment(blob), null, e.Blob);
+				}
+				bool wasContentId = resolvedBlobs != null && !(resolvedBlobs is { Length: 1 } && resolvedBlobs[0].Equals(blob));
+				Attachment attachment = wasContentId ? new ContentIdAttachment(contentId, resolvedBlobs!) : new BlobAttachment(blob);
+				return new(attachment, null, null);
+			}
+			if (field.IsObjectAttachment())
+			{
+				ObjectAttachment attachment = new(blob);
+				try
+				{
+					return new(attachment, await ParseCompactBinaryAttachmentAsync(ns, blob, cancellationToken), null);
+				}
+				catch (BlobNotFoundException e)
+				{
+					return new(attachment, null, e.Blob);
+				}
+			}
+			throw new NotImplementedException($"Unknown attachment type for field {field}");
+		}
 
-					foreach (CbField[] chunkedFields in fields.Chunk(_settings.CurrentValue.ChunkSize))
+		private async IAsyncEnumerable<AttachmentReadResult> GetAttachmentsV2Async(NamespaceId ns, CbObject cb, [EnumeratorCancellation] CancellationToken cancellationToken)
+		{
+			Queue<CbObject> objectsToVisit = new();
+			objectsToVisit.Enqueue(cb);
+			while (objectsToVisit.TryDequeue(out CbObject? parent))
+			{
+				cancellationToken.ThrowIfCancellationRequested();
+				List<CbField> fields = new();
+				parent.IterateAttachments(field => fields.Add(field));
+				foreach (CbField[] chunk in fields.Chunk(_settings.CurrentValue.ChunkSize))
+				{
+					AttachmentReadResult[] results = new AttachmentReadResult[chunk.Length];
+					await Parallel.ForEachAsync(Enumerable.Range(0, chunk.Length), cancellationToken, async (index, token) =>
 					{
-						ConcurrentBag<Attachment> foundAttachments = new ConcurrentBag<Attachment>();
-						await Parallel.ForEachAsync(chunkedFields, cancellationToken, async (field, token) =>
+						results[index] = await ReadAttachmentAsync(ns, chunk[index], token);
+					});
+					// Merge children only on the enumeration thread, after all chunk workers have completed.
+					foreach (AttachmentReadResult result in results)
+					{
+						if (result.Child != null)
 						{
-							IoHash attachmentHash = field.AsAttachment();
-
-							if (field.IsBinaryAttachment())
-							{
-								ContentId? contentId = null;
-								BlobId[]? resolvedBlobs = null;
-								BlobId? blobIdentifier = null;
-								bool wasContentId = false;
-								try
-								{
-									(contentId, resolvedBlobs) = await ResolveContentIdAsync(ns, ContentId.FromIoHash(attachmentHash), cancellationToken);
-									blobIdentifier = contentId.AsBlobIdentifier();
-									wasContentId = !(resolvedBlobs is { Length: 1 } && resolvedBlobs[0].Equals(blobIdentifier));
-								}
-								catch (InvalidContentIdException)
-								{
-									resolvedBlobs = null;
-								}
-								catch (BlobNotFoundException e)
-								{
-									unresolvedBlobReferences.Add(e.Blob);
-								}
-
-								if (wasContentId && resolvedBlobs != null)
-								{
-									foundAttachments.Add(new ContentIdAttachment(contentId!, resolvedBlobs));
-								}
-								else
-								{
-									foundAttachments.Add(new BlobAttachment(blobIdentifier!));
-								}
-							}
-							else if (field.IsObjectAttachment())
-							{
-
-								BlobId blobIdentifier = BlobId.FromIoHash(attachmentHash);
-								foundAttachments.Add(new ObjectAttachment(blobIdentifier));
-								
-								try
-								{
-									CbObject childBinaryObject = await ParseCompactBinaryAttachmentAsync(ns, blobIdentifier, cancellationToken);
-									objectsToVisit.Enqueue(childBinaryObject);
-								}
-								catch (BlobNotFoundException e)
-								{
-									unresolvedBlobReferences.Add(e.Blob);
-								}
-							}
-							else
-							{
-								throw new NotImplementedException($"Unknown attachment type for field {field}");
-							}
-						});
-
-						// using a parallel foreach above and consuming the results here means we do not stream the attachments as they are found instead we chunk the fields into pieces and stream the attachments for each piece while still going wide within the chunk
-
-						foreach (Attachment attachment in foundAttachments)
-						{
-							yield return attachment;
-						}	
+							objectsToVisit.Enqueue(result.Child);
+						}
+						yield return result;
 					}
 				}
 			}
-
-			if (unresolvedBlobReferences.Count != 0)
-			{
-				throw new ReferenceIsMissingBlobsException(unresolvedBlobReferences);
-			}
 		}
-		
-		private async IAsyncEnumerable<Attachment> GetAttachmentsOldAsync(NamespaceId ns, CbObject cb, [EnumeratorCancellation] CancellationToken cancellationToken)
+
+		private async IAsyncEnumerable<AttachmentReadResult> GetAttachmentsOldAsync(NamespaceId ns, CbObject cb, [EnumeratorCancellation] CancellationToken cancellationToken)
 		{
-			Queue<CbObject> objectsToVisit = new Queue<CbObject>();
+			using CancellationTokenSource pendingCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+			CancellationToken token = pendingCancellation.Token;
+			Queue<CbObject> objectsToVisit = new();
 			objectsToVisit.Enqueue(cb);
-			List<BlobId> unresolvedBlobReferences = new List<BlobId>();
-
-			List<Task<CbObject>> pendingCompactBinaryAttachments = new();
-			List<Task<(ContentId, BlobId[]?)>> pendingContentIdResolves = new();
-
+			List<Task<AttachmentReadResult>> pending = new();
 			const int MaxParallelAttachmentTasks = 64;
-
-			while (pendingCompactBinaryAttachments.Count != 0 || pendingContentIdResolves.Count != 0 || objectsToVisit.Count != 0)
+			try
 			{
-				List<Attachment> attachments = new List<Attachment>();
-
-				if (objectsToVisit.TryDequeue(out CbObject? parent))
+				while (objectsToVisit.Count != 0 || pending.Count != 0)
 				{
-					List<CbField> fields = new List<CbField>();
-
-					parent.IterateAttachments(field => fields.Add(field));
-
-					foreach (CbField field in fields)
+					token.ThrowIfCancellationRequested();
+					if (objectsToVisit.TryDequeue(out CbObject? parent))
 					{
-						IoHash attachmentHash = field.AsAttachment();
-
-						BlobId blobIdentifier = BlobId.FromIoHash(attachmentHash);
-						ContentId contentId = ContentId.FromIoHash(attachmentHash);
-
-						if (field.IsBinaryAttachment())
+						List<CbField> fields = new();
+						parent.IterateAttachments(field => fields.Add(field));
+						foreach (CbField field in fields)
 						{
-							Task<(ContentId, BlobId[]?)> resolveContentId = ResolveContentIdAsync(ns, contentId, cancellationToken);
-							pendingContentIdResolves.Add(resolveContentId);
-						}
-						else if (field.IsObjectAttachment())
-						{
-							attachments.Add(new ObjectAttachment(blobIdentifier));
-							pendingCompactBinaryAttachments.Add(ParseCompactBinaryAttachmentAsync(ns, blobIdentifier, cancellationToken));
-						}
-						else
-						{
-							throw new NotImplementedException($"Unknown attachment type for field {field}");
-						}
-
-						if (pendingContentIdResolves.Count + pendingCompactBinaryAttachments.Count > MaxParallelAttachmentTasks)
-						{
-							// wait for one of our lists of pending tasks to be finished to avoid spawning more tasks
-							// also avoiding waiting on a empty list as that is not allowed
-							if (pendingContentIdResolves.Count == 0)
+							ValueTask<AttachmentReadResult> read = ReadAttachmentAsync(ns, field, token);
+							if (read.IsCompletedSuccessfully)
 							{
-								await Task.WhenAny(pendingCompactBinaryAttachments);
-								await ProcessCompactBinaryAttachmentsAsync(pendingCompactBinaryAttachments, objectsToVisit, unresolvedBlobReferences);
-							}
-							else if (pendingCompactBinaryAttachments.Count == 0)
-							{
-								await Task.WhenAny(pendingContentIdResolves);
-								await ProcessContentIdsAsync(attachments, pendingContentIdResolves, unresolvedBlobReferences);
+								AttachmentReadResult result = await read;
+								if (result.Child != null)
+								{
+									objectsToVisit.Enqueue(result.Child);
+								}
+								yield return result;
 							}
 							else
 							{
-								await Task.WhenAny(Task.WhenAny(pendingContentIdResolves), Task.WhenAny(pendingCompactBinaryAttachments));
-								
-								await ProcessContentIdsAsync(attachments, pendingContentIdResolves, unresolvedBlobReferences);
-								await ProcessCompactBinaryAttachmentsAsync(pendingCompactBinaryAttachments, objectsToVisit, unresolvedBlobReferences);
+								pending.Add(read.AsTask());
+							}
+							if (pending.Count >= MaxParallelAttachmentTasks)
+							{
+								Task<AttachmentReadResult> finished = pending.Find(static task => task.IsCompleted) ?? await Task.WhenAny(pending);
+								AttachmentReadResult result = await finished;
+								pending.Remove(finished);
+								if (result.Child != null)
+								{
+									objectsToVisit.Enqueue(result.Child);
+								}
+								yield return result;
 							}
 						}
 					}
-				}
-
-				await ProcessContentIdsAsync(attachments, pendingContentIdResolves, unresolvedBlobReferences);
-
-				// check for any compact binary attachment fetches and add those to the objects we are handling
-				await ProcessCompactBinaryAttachmentsAsync(pendingCompactBinaryAttachments, objectsToVisit, unresolvedBlobReferences);
-
-				bool hasWaited = false;
-				// if there are pending resolves left, wait for one of them to finish to avoid busy waiting
-				if (pendingCompactBinaryAttachments.Any())
-				{
-					hasWaited = true;
-					await Task.WhenAny(pendingCompactBinaryAttachments);
-				}
-
-				// if we did not waiting for compact binary attachment resolves we consider waiting for content id resolves if there are any
-				if (!hasWaited && pendingContentIdResolves.Any())
-				{
-					await Task.WhenAny(pendingContentIdResolves);
-				}
-
-				foreach (Attachment attachment in attachments)
-				{
-					yield return attachment;
+					if (pending.Count != 0)
+					{
+						Task<AttachmentReadResult> finished = pending.Find(static task => task.IsCompleted) ?? await Task.WhenAny(pending);
+						AttachmentReadResult result = await finished;
+						pending.Remove(finished);
+						if (result.Child != null)
+						{
+							objectsToVisit.Enqueue(result.Child);
+						}
+						yield return result;
+					}
 				}
 			}
-
-			if (unresolvedBlobReferences.Count != 0)
+			finally
 			{
-				throw new ReferenceIsMissingBlobsException(unresolvedBlobReferences);
+				// Early disposal must cancel and observe every started read before releasing traversal state.
+				await pendingCancellation.CancelAsync();
+				try
+				{
+					await Task.WhenAll(pending);
+				}
+				catch (OperationCanceledException) when (pendingCancellation.IsCancellationRequested)
+				{
+					// Cancellation initiated by disposal is expected. Faulted reads still propagate.
+				}
 			}
 		}
 
-		private static async Task ProcessCompactBinaryAttachmentsAsync(List<Task<CbObject>> pendingCompactBinaryAttachments, Queue<CbObject> objectsToVisit, List<BlobId> unresolvedBlobReferences)
+		public async IAsyncEnumerable<ReferenceResolutionItem> ResolveReferencesAsync(NamespaceId ns, CbObject cb, [EnumeratorCancellation] CancellationToken cancellationToken = default)
 		{
-			List<Task<CbObject>> finishedCompactBinaryResolves = new();
-			foreach (Task<CbObject> pendingCompactBinaryAttachment in pendingCompactBinaryAttachments)
-			{
-				if (pendingCompactBinaryAttachment.IsCompleted)
-				{
-					try
-					{
-						CbObject childBinaryObject = await pendingCompactBinaryAttachment;
-						objectsToVisit.Enqueue(childBinaryObject);
-					}
-					catch (BlobNotFoundException e)
-					{
-						unresolvedBlobReferences.Add(e.Blob);
-					}
-					finishedCompactBinaryResolves.Add(pendingCompactBinaryAttachment);
-				}
-			}
-
-			// cleanup finished tasks
-			foreach (Task<CbObject> finishedTask in finishedCompactBinaryResolves)
-			{
-				pendingCompactBinaryAttachments.Remove(finishedTask);
-			}
-		}
-
-		private static async Task ProcessContentIdsAsync(List<Attachment> list, List<Task<(ContentId, BlobId[]?)>> pendingContentIdResolves, List<BlobId> unresolvedBlobReferences)
-		{
-			// check for any content id resolves to finish
-			List<Task<(ContentId, BlobId[]?)>> finishedContentIdResolves = new();
-			foreach (Task<(ContentId, BlobId[]?)> pendingContentIdResolve in pendingContentIdResolves)
-			{
-				if (pendingContentIdResolve.IsCompleted)
-				{
-					ContentId? contentId = null;
-					BlobId[]? resolvedBlobs = null;
-					BlobId? blobIdentifier = null;
-					bool wasContentId = false;
-					try
-					{
-						(contentId, resolvedBlobs) = await pendingContentIdResolve;
-						blobIdentifier = contentId.AsBlobIdentifier();
-						wasContentId = !(resolvedBlobs is { Length: 1 } && resolvedBlobs[0].Equals(blobIdentifier));
-					}
-					catch (InvalidContentIdException)
-					{
-						resolvedBlobs = null;
-					}
-					catch (BlobNotFoundException e)
-					{
-						unresolvedBlobReferences.Add(e.Blob);
-					}
-
-					if (wasContentId && resolvedBlobs != null)
-					{
-						list.Add(new ContentIdAttachment(contentId!, resolvedBlobs));
-					}
-					else
-					{
-						list.Add(new BlobAttachment(blobIdentifier!));
-					}
-
-					finishedContentIdResolves.Add(pendingContentIdResolve);
-				}
-			}
-
-			// cleanup finished tasks
-			foreach (Task<(ContentId, BlobId[]?)> finishedTask in finishedContentIdResolves)
-			{
-				pendingContentIdResolves.Remove(finishedTask);
-			}
-		}
-
-		public async IAsyncEnumerable<BlobId> GetReferencedBlobsAsync(NamespaceId ns, CbObject cb, bool ignoreMissingBlobs = false, [EnumeratorCancellation] CancellationToken cancellationToken = default)
-		{
-			List<ContentId> unresolvedContentIdReferences = new List<ContentId>();
-			List<BlobId> unresolvedBlobReferences = new List<BlobId>();
-
 			// Resolve all the attachments
-			await foreach (Attachment attachment in GetAttachmentsAsync(ns, cb, cancellationToken))
+			await foreach (AttachmentResolutionItem item in GetAttachmentsAsync(ns, cb, cancellationToken))
 			{
+				if (item.IsMissing)
+				{
+					yield return ReferenceResolutionItem.TraversalMissing(item.MissingBlob);
+					continue;
+				}
+				Attachment attachment = item.Attachment;
 				if (attachment is BlobAttachment blobAttachment)
 				{
 					(BlobId blob, bool exists) = await CheckBlobExistsAsync(ns, blobAttachment.Identifier, cancellationToken);
 					if (exists)
 					{
-						yield return blob;
+						yield return ReferenceResolutionItem.Found(blob);
 					}
 					else
 					{
-						unresolvedBlobReferences.Add(blob);
+						yield return ReferenceResolutionItem.Missing(blob);
 					}
 				}
 				else if (attachment is ContentIdAttachment contentIdAttachment)
@@ -437,13 +304,13 @@ namespace Jupiter.Implementation
 
 					if (!exists)
 					{
-						unresolvedContentIdReferences.Add(contentIdAttachment.Identifier);
+						yield return ReferenceResolutionItem.Missing(contentIdAttachment.Identifier);
 						continue;
 					}
 
 					foreach (BlobId b in contentIdAttachment.ReferencedBlobs)
 					{
-						yield return b;
+						yield return ReferenceResolutionItem.Found(b);
 					}
 				}
 				else if (attachment is ObjectAttachment objectAttachment)
@@ -452,28 +319,17 @@ namespace Jupiter.Implementation
 					(BlobId blob, bool exists) = await CheckBlobExistsAsync(ns, objectAttachment.Identifier, cancellationToken);
 					if (exists)
 					{
-						yield return blob;
+						yield return ReferenceResolutionItem.Found(blob);
 					}
 					else
 					{
-						unresolvedBlobReferences.Add(blob);
+						yield return ReferenceResolutionItem.Missing(blob);
 					}
 				}
 				else
 				{
 					throw new NotSupportedException($"Unknown attachment type {attachment.GetType()}");
 				}
-			}
-
-			// if there were any content ids we did not recognize we throw a partial reference exception
-			if (!ignoreMissingBlobs && unresolvedContentIdReferences.Count != 0)
-			{
-				throw new PartialReferenceResolveException(unresolvedContentIdReferences);
-			}
-			// if there were any blobs missing we throw a partial reference exception
-			if (!ignoreMissingBlobs && unresolvedBlobReferences.Count != 0)
-			{
-				throw new ReferenceIsMissingBlobsException(unresolvedBlobReferences);
 			}
 		}
 
@@ -496,7 +352,7 @@ namespace Jupiter.Implementation
 
 		private async Task<CbObject> ParseCompactBinaryAttachmentAsync(NamespaceId ns, BlobId blobIdentifier, CancellationToken cancellationToken)
 		{
-			BlobContents contents = await _blobStore.GetObjectAsync(ns, blobIdentifier, cancellationToken: cancellationToken);
+			await using BlobContents contents = await _blobStore.GetObjectAsync(ns, blobIdentifier, cancellationToken: cancellationToken);
 			byte[] data = await contents.Stream.ToByteArrayAsync(cancellationToken);
 			CbObject childBinaryObject = new CbObject(data);
 
@@ -505,12 +361,14 @@ namespace Jupiter.Implementation
 
 		private async Task<(ContentId, BlobId[]?)> ResolveContentIdAsync(NamespaceId ns, ContentId contentId, CancellationToken cancellationToken)
 		{
-			using TelemetrySpan scope = _tracer.StartActiveSpan("ReferenceResolver.ResolveContentId")
-				.SetAttribute("operation.name", "ReferenceResolver.ResolveContentId")
-				.SetAttribute("resource.name", contentId.ToString());
+			using TelemetrySpan scope = StartContentIdSpan(contentId);
 			BlobId[]? resolvedBlobs = await _contentIdStore.ResolveAsync(ns, contentId, cancellationToken: cancellationToken);
 			return (contentId, resolvedBlobs);
 		}
+
+		private TelemetrySpan StartContentIdSpan(ContentId contentId) => _tracer.StartActiveSpan("ReferenceResolver.ResolveContentId")
+			.SetAttribute("operation.name", "ReferenceResolver.ResolveContentId")
+			.SetAttribute("resource.name", contentId.ToString());
 
 		private async Task<(BlobId, bool)> CheckBlobExistsAsync(NamespaceId ns, BlobId blob, CancellationToken cancellationToken)
 		{
@@ -522,25 +380,5 @@ namespace Jupiter.Implementation
 	{
 		public bool UseV2ReferenceResolving { get; set; } = true;
 		public int ChunkSize { get; set; } = 64;
-	}
-
-	public class PartialReferenceResolveException : Exception
-	{
-		public List<ContentId> UnresolvedReferences { get; }
-
-		public PartialReferenceResolveException(List<ContentId> unresolvedReferences) : base($"References missing: {string.Join(',', unresolvedReferences)}")
-		{
-			UnresolvedReferences = unresolvedReferences;
-		}
-	}
-
-	public class ReferenceIsMissingBlobsException : Exception
-	{
-		public List<BlobId> MissingBlobs { get; }
-
-		public ReferenceIsMissingBlobsException(List<BlobId> missingBlobs) : base($"References is missing these blobs: {string.Join(',', missingBlobs)}")
-		{
-			MissingBlobs = missingBlobs;
-		}
 	}
 }

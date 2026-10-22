@@ -823,7 +823,7 @@ namespace Jupiter.Controllers
 
 				BlockContext newBlockContext = BlockContext.FromObject(newBuildObject);
 
-				async Task CopyRefAsync(NamespaceId ns, BucketId bucket, RefId oldRefId, NamespaceId targetNamespace, BucketId targetBucket, RefId newRefId, CbObjectId? buildPart = null)
+				async Task<string?> CopyRefAsync(NamespaceId ns, BucketId bucket, RefId oldRefId, NamespaceId targetNamespace, BucketId targetBucket, RefId newRefId, CbObjectId? buildPart = null)
 				{
 					// we do not explicitly access control the creation of the build part, this part already existed so we should create a full copy of it
 
@@ -848,8 +848,15 @@ namespace Jupiter.Controllers
 
 						using TelemetrySpan scope = _tracer.StartActiveSpan("copy.attachments").SetAttribute("operation.name", "copy.attachments");
 
-						await foreach (Attachment attachment in _referenceResolver.GetAttachmentsAsync(ns, payloadObject, CancellationToken.None))
+						List<BlobId>? missingTraversalBlobs = null;
+						await foreach (AttachmentResolutionItem item in _referenceResolver.GetAttachmentsAsync(ns, payloadObject, HttpContext.RequestAborted))
 						{
+							if (item.IsMissing)
+							{
+								(missingTraversalBlobs ??= new()).Add(item.MissingBlob);
+								continue;
+							}
+							Attachment attachment = item.Attachment;
 							BlobId blobId = BlobId.FromIoHash(attachment.AsIoHash());
 
 							// by default the raw hash is also the expected blob
@@ -879,6 +886,10 @@ namespace Jupiter.Controllers
 
 							contentIdToBlobs[blobId] = referencedBlobs;
 						}
+						if (missingTraversalBlobs != null)
+						{
+							return $"References is missing these blobs: {string.Join(',', missingTraversalBlobs)}";
+						}
 					}
 
 					List<ContentHash> missingHashes = new List<ContentHash>();
@@ -891,10 +902,9 @@ namespace Jupiter.Controllers
 						}
 						else
 						{
-							(ContentId[] missingReferences, BlobId[] missingBlobs) = await _refService.PutAsync(targetNamespace, targetBucket, newRefId, payloadHash, payloadObject, cancellationToken: HttpContext.RequestAborted);
+							RefWriteResult writeResult = await _refService.PutAsync(targetNamespace, targetBucket, newRefId, payloadHash, payloadObject, cancellationToken: HttpContext.RequestAborted);
 
-							missingHashes = new List<ContentHash>(missingReferences);
-							missingHashes.AddRange(missingBlobs);
+							missingHashes = new List<ContentHash>(writeResult.Needs);
 						}
 						
 						if (missingHashes.Count != 0)
@@ -933,13 +943,17 @@ namespace Jupiter.Controllers
 					{
 						throw new Exception($"Hashes missing when copying build after {RetryAttempts} attempts.");
 					}
+					return null;
 				}
 
 				await foreach (string name in _buildStore.GetBuildAppendixesAsync(ns, bucket, buildId))
 				{
 					RefId oldAppendixRef = RefId.FromName($"{buildId}/appendix/{name}");
 					RefId newAppendixRef = RefId.FromName($"{newBuildId}/appendix/{name}");
-					await CopyRefAsync(ns, bucket, oldAppendixRef, targetNamespace, targetBucket, newAppendixRef, buildPart: null);
+					if (await CopyRefAsync(ns, bucket, oldAppendixRef, targetNamespace, targetBucket, newAppendixRef, buildPart: null) is string copyFailure)
+					{
+						return Problem(title: copyFailure, statusCode: StatusCodes.Status500InternalServerError);
+					}
 
 					await _buildStore.PutBuildAppendixAsync(targetNamespace, targetBucket, newBuildId, name, ttl);
 				}
@@ -955,7 +969,10 @@ namespace Jupiter.Controllers
 
 					RefId oldRefId = RefId.FromName($"{buildId}/{partId}");
 					RefId newRefId = RefId.FromName($"{newBuildId}/{partId}");
-					await CopyRefAsync(ns, bucket, oldRefId, targetNamespace, targetBucket, newRefId, buildPart: partId);
+					if (await CopyRefAsync(ns, bucket, oldRefId, targetNamespace, targetBucket, newRefId, buildPart: partId) is string copyFailure)
+					{
+						return Problem(title: copyFailure, statusCode: StatusCodes.Status500InternalServerError);
+					}
 					await _buildStore.PutBuildPartAsync(targetNamespace, targetBucket, newBuildId, partId, partName, ttl);
 				}
 
@@ -1211,10 +1228,9 @@ namespace Jupiter.Controllers
 					}));
 				}
 
-				(ContentId[] missingReferences, BlobId[] missingBlobs) = await _refService.PutAsync(ns, bucket, refId, payloadHash, payloadObject, OnBlobFound, cancellationToken: HttpContext.RequestAborted);
+				RefWriteResult writeResult = await _refService.PutAsync(ns, bucket, refId, payloadHash, payloadObject, OnBlobFound, cancellationToken: HttpContext.RequestAborted);
 
-				List<ContentHash> missingHashes = new List<ContentHash>(missingReferences);
-				missingHashes.AddRange(missingBlobs);
+				List<ContentHash> missingHashes = new List<ContentHash>(writeResult.Needs);
 				ContentHash[] missingArray = missingHashes.ToArray();
 				scope.SetAttribute("NeedsCount", missingArray.Length);
 
@@ -1288,9 +1304,8 @@ namespace Jupiter.Controllers
 				}
 
 				RefId refId = RefId.FromName($"{buildId}/{partId}");
-				(ContentId[] missingReferences, BlobId[] missingBlobs) = await _refService.FinalizeAsync(ns, bucket, refId, hash, OnBlobFound, HttpContext.RequestAborted);
-				List<ContentHash> missingHashes = new List<ContentHash>(missingReferences);
-				missingHashes.AddRange(missingBlobs);
+				RefWriteResult writeResult = await _refService.FinalizeAsync(ns, bucket, refId, hash, OnBlobFound, HttpContext.RequestAborted);
+				List<ContentHash> missingHashes = new List<ContentHash>(writeResult.Needs);
 
 				await Task.WhenAll(addBlockToContextTasks);
 				Tracer.CurrentSpan.SetAttribute("NeedsCount", missingHashes.Count);
@@ -1629,10 +1644,9 @@ namespace Jupiter.Controllers
 				RefId refId = RefId.FromName($"{buildId}/appendix/{appendixFileName}");
 				using TelemetrySpan scope = _tracer.StartActiveSpan("ref.put").SetAttribute("operation.name", "ref.put").SetAttribute("resource.name", refId.ToString());
 
-				(ContentId[] missingReferences, BlobId[] missingBlobs) = await _refService.PutAsync(ns, bucket, refId, payloadHash, payloadObject, cancellationToken: HttpContext.RequestAborted);
+				RefWriteResult writeResult = await _refService.PutAsync(ns, bucket, refId, payloadHash, payloadObject, cancellationToken: HttpContext.RequestAborted);
 
-				List<ContentHash> missingHashes = new List<ContentHash>(missingReferences);
-				missingHashes.AddRange(missingBlobs);
+				List<ContentHash> missingHashes = new List<ContentHash>(writeResult.Needs);
 				ContentHash[] missingArray = missingHashes.ToArray();
 				scope.SetAttribute("NeedsCount", missingArray.Length);
 

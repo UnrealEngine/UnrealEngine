@@ -370,6 +370,40 @@ namespace Jupiter.FunctionalTests.Builds
 		}
 
 		[TestMethod]
+		public async Task CopyBuildWithMissingChildDoesNotFinalizeDestinationAsync()
+		{
+			IBuildStore builds = _server!.Services.GetRequiredService<IBuildStore>();
+			IReferencesStore refs = _server.Services.GetRequiredService<IReferencesStore>();
+			CbObjectId sourceId = CbObjectId.NewObjectId();
+			CbObject sourceBuild = CbObject.Build(writer =>
+			{
+				writer.WriteString("project", "project");
+				writer.WriteString("branch", "branch");
+				writer.WriteString("platform", "platform");
+				writer.WriteDateTime("createdAt", DateTime.UtcNow);
+			});
+			await builds.PutBuildAsync(TestNamespace, BucketId, sourceId, sourceBuild, 3600);
+			await builds.FinalizeBuildAsync(TestNamespace, BucketId, sourceId, 3600);
+			Assert.IsNotNull(await builds.GetBuildAsync(TestNamespace, BucketId, sourceId));
+			BlobId missing = BlobId.FromBlob(Encoding.UTF8.GetBytes(nameof(CopyBuildWithMissingChildDoesNotFinalizeDestinationAsync)));
+			CbObject payload = CbObject.Build(writer => writer.WriteObjectAttachment("child", missing.AsIoHash()));
+			BlobId payloadHash = BlobId.FromBlob(payload.GetView().ToArray());
+			const string Appendix = "missing-child";
+			await refs.PutAsync(TestNamespace, BucketId, RefId.FromName($"{sourceId}/appendix/{Appendix}"), payloadHash, payload.GetView().ToArray(), true);
+			await builds.PutBuildAppendixAsync(TestNamespace, BucketId, sourceId, Appendix, 3600);
+			BucketId target = new($"project.type.incomplete-copy-{sourceId}.platform");
+			using HttpRequestMessage request = new(HttpMethod.Post, new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{sourceId}/copyBuild", UriKind.Relative));
+			request.Content = JsonContent.Create(new CopyBuildRequest { NewBucket = target });
+			request.Content.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Json);
+			request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(MediaTypeNames.Application.Json));
+			using HttpResponseMessage response = await _httpClient!.SendAsync(request);
+			Assert.AreEqual(HttpStatusCode.InternalServerError, response.StatusCode, await response.Content.ReadAsStringAsync());
+			List<BuildMetadata> destinations = await builds.ListBuildsAsync(TestNamespace, target).ToListAsync();
+			Assert.AreEqual(1, destinations.Count);
+			Assert.IsFalse(destinations[0].IsFinalized);
+		}
+
+		[TestMethod]
 		[DoNotParallelize]
 		public async Task MissingBuildRefsReturnExistingErrorsWithoutThrowingAsync()
 		{

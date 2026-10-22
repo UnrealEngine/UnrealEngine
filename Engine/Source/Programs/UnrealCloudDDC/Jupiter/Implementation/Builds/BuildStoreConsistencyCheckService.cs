@@ -128,15 +128,15 @@ namespace Jupiter.Implementation
 							
 							try
 							{
-								List<BlobId>? referencedBlobs = await _refService.TryGetReferencedBlobsAsync(ns, bucket, refId, ignoreMissingBlobs: true, cancellationToken: token);
-								if (referencedBlobs == null)
+								ReferenceResolutionResult? resolution = await _refService.TryGetReferencedBlobsAsync(ns, bucket, refId, token);
+								if (resolution == null || resolution.Summary.HasTraversalFailures)
 								{
 									_logger.LogWarning("Could not retrieve referenced blobs for {RefId} in {Namespace}.{Bucket}", refId, ns, bucket);
 									Interlocked.Increment(ref countOfRefErrors);
 									continue;
 								}
 
-								await Parallel.ForEachAsync(referencedBlobs, new ParallelOptions
+								await Parallel.ForEachAsync(resolution.Blobs, new ParallelOptions
 								{
 									CancellationToken = token,
 									MaxDegreeOfParallelism = _settings.CurrentValue.BuildStoreConsistencyMaxParallelBlobs

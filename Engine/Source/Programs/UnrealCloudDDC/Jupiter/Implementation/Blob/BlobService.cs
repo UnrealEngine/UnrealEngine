@@ -1249,27 +1249,14 @@ public class BlobService : IBlobService
 	{
 		ConcurrentBag<BlobId> missingBlobs = new ConcurrentBag<BlobId>();
 
-		try
+		await Parallel.ForEachAsync(blobs, cancellationToken, async (identifier, ctx) =>
 		{
-			await Parallel.ForEachAsync(blobs, cancellationToken, async (identifier, ctx) =>
+			bool exists = await ExistsAsync(ns, identifier, cancellationToken: ctx);
+			if (!exists)
 			{
-				bool exists = await ExistsAsync(ns, identifier, cancellationToken: ctx);
-
-				if (!exists)
-				{
-					missingBlobs.Add(identifier);
-				}
-			});
-		}
-		catch (AggregateException e)
-		{
-			if (e.InnerException is PartialReferenceResolveException)
-			{
-				throw e.InnerException;
+				missingBlobs.Add(identifier);
 			}
-
-			throw;
-		}
+		});
 
 		return missingBlobs.ToArray();
 	}

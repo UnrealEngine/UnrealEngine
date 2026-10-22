@@ -123,10 +123,9 @@ namespace Jupiter.Implementation.TransactionLog
 					// upload the attachment first so we are not missing any references when we go to create the ref
 					await _blobService.PutObjectAsync(storeInNamespace, payload, blobIdentifier, bucketHint: bucketName, cancellationToken: cancellationToken);
 
-					(ContentId[] missingContentIds, BlobId[] missingBlobs) = await _refService.PutAsync(storeInNamespace, bucketName,
+					RefWriteResult writeResult = await _refService.PutAsync(storeInNamespace, bucketName,
 						new RefId(blobIdentifier.ToString()), cbBlobId, new CbObject(cbObjectBytes), cancellationToken: cancellationToken);
-					List<ContentHash> missingHashes = new List<ContentHash>(missingContentIds);
-					missingHashes.AddRange(missingBlobs);
+					List<ContentHash> missingHashes = new List<ContentHash>(writeResult.Needs);
 					if (missingHashes.Count != 0)
 					{
 						throw new Exception(

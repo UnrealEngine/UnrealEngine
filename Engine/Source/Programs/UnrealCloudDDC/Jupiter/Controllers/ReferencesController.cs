@@ -272,13 +272,20 @@ namespace Jupiter.Controllers
 							byte[] blobMemory = await blob.Stream.ToByteArrayAsync(HttpContext.RequestAborted);
 							CbObject cb = new CbObject(blobMemory);
 
-							IAsyncEnumerable<Attachment> attachments = _referenceResolver.GetAttachmentsAsync(ns, cb, HttpContext.RequestAborted);
+							IAsyncEnumerable<AttachmentResolutionItem> attachments = _referenceResolver.GetAttachmentsAsync(ns, cb, HttpContext.RequestAborted);
 
 							using CbPackageBuilder writer = new CbPackageBuilder();
 							writer.AddAttachment(objectRecord.BlobIdentifier.AsIoHash(), CbPackageAttachmentFlags.IsObject, blobMemory);
 
-							await Parallel.ForEachAsync(attachments, async (attachment, token) =>
+							ConcurrentBag<BlobId> missingTraversalBlobs = new();
+							await Parallel.ForEachAsync(attachments, HttpContext.RequestAborted, async (item, token) =>
 							{
+								if (item.IsMissing)
+								{
+									missingTraversalBlobs.Add(item.MissingBlob);
+									return;
+								}
+								Attachment attachment = item.Attachment;
 								IoHash attachmentHash = attachment.AsIoHash();
 								CbPackageAttachmentFlags flags = 0;
 
@@ -328,6 +335,10 @@ namespace Jupiter.Controllers
 								}
 							});
 
+							if (!missingTraversalBlobs.IsEmpty)
+							{
+								return Problem(title: $"References is missing these blobs: {string.Join(',', missingTraversalBlobs)}", statusCode: StatusCodes.Status500InternalServerError);
+							}
 							byte[] packageBytes;
 							{
 								using TelemetrySpan _ = _tracer.StartActiveSpan("cbpackage.buffer").SetAttribute("operation.name", "cbpackage.buffer");
@@ -369,27 +380,24 @@ namespace Jupiter.Controllers
 							if (countOfBinaryAttachmentFields == 1 && countOfAttachmentFields == 1)
 							{
 								// fetch the blob so we can resolve any content ids in it
-								List<BlobId> referencedBlobs;
-								try
-								{
-									IAsyncEnumerable<BlobId> referencedBlobsEnumerable = _referenceResolver.GetReferencedBlobsAsync(ns, cb);
-									referencedBlobs = await referencedBlobsEnumerable.ToListAsync();
-								}
-								catch (PartialReferenceResolveException)
+								ReferenceResolutionResult resolution = await _referenceResolver.ResolveReferencesToListAsync(ns, cb, HttpContext.RequestAborted);
+								ReferenceResolutionSummary summary = resolution.Summary;
+								if (summary.ReportsMissingContentIds)
 								{
 									Tracer.CurrentSpan.SetAttribute("error-type", "MissingContentIds");
 									return NotFound(new ProblemDetails { Title = $"Object {bucket} {key} in namespace {ns} was missing some content ids" });
 								}
-								catch (ReferenceIsMissingBlobsException e)
+								if (!summary.IsComplete)
 								{
-									BlobId? blobId = e.MissingBlobs.FirstOrDefault();
+									BlobId? blobId = summary.ReportedMissingBlobs.Count == 0 ? null : summary.ReportedMissingBlobs[0];
 									Tracer.CurrentSpan.SetAttribute("error-type", "MissingBlobs");
-									return NotFound(new ProblemDetails { Title = $"Object {bucket} {key} in namespace {ns} was missing {e.MissingBlobs.Count} blobs. Sample: {blobId}" });
+									return NotFound(new ProblemDetails { Title = $"Object {bucket} {key} in namespace {ns} was missing {summary.ReportedMissingBlobs.Count} blobs. Sample: {blobId}" });
 								}
+								IReadOnlyList<BlobId> referencedBlobs = resolution.Blobs;
 
 								if (referencedBlobs.Count == 1)
 								{
-									BlobId attachmentToSend = referencedBlobs.First();
+									BlobId attachmentToSend = referencedBlobs[0];
 									try
 									{
 										BlobContents referencedBlobContents = await _blobStore.GetObjectAsync(ns, attachmentToSend, bucketHint: bucket);
@@ -538,11 +546,16 @@ namespace Jupiter.Controllers
 
 			try
 			{
-				List<BlobId>? blobs = await _refService.TryGetReferencedBlobsAsync(ns, bucket, key, ignoreMissingBlobs: true);
-				if (blobs == null)
+				ReferenceResolutionResult? resolution = await _refService.TryGetReferencedBlobsAsync(ns, bucket, key, HttpContext.RequestAborted);
+				if (resolution == null)
 				{
 					return NotFound(new ProblemDetails { Title = $"Object {bucket} {key} did not exist" });
 				}
+				if (resolution.Summary.HasTraversalFailures)
+				{
+					return Problem(title: resolution.Summary.DescribeMissing(), statusCode: StatusCodes.Status500InternalServerError);
+				}
+				IReadOnlyList<BlobId> blobs = resolution.Blobs;
 				Dictionary<string, Dictionary<string, bool>> blobStatePerRegion = new Dictionary<string, Dictionary<string, bool>>();
 
 				await Parallel.ForEachAsync(blobs, async (blobId, cancellationToken) =>
@@ -650,7 +663,16 @@ namespace Jupiter.Controllers
 
 			try
 			{
-				List<BlobId> references = await _referenceResolver.GetReferencedBlobsAsync(ns, compactBinaryObject).ToListAsync();
+				ReferenceResolutionResult resolution = await _referenceResolver.ResolveReferencesToListAsync(ns, compactBinaryObject, HttpContext.RequestAborted);
+				ReferenceResolutionSummary summary = resolution.Summary;
+				if (!summary.IsComplete)
+				{
+					string detail = summary.ReportsMissingContentIds
+						? $"Following content ids are invalid: {string.Join(",", summary.MissingContentIds)}"
+						: $"Following blobs are missing: {string.Join(",", summary.ReportedMissingBlobs)}";
+					return BadRequest(new ValidationProblemDetails { Title = $"Object {bucket} {key} did not exist", Detail = detail });
+				}
+				List<BlobId> references = new(resolution.Blobs);
 
 				if (refRecord.InlinePayload == null)
 				{
@@ -658,14 +680,6 @@ namespace Jupiter.Controllers
 					references.Add(refRecord.BlobIdentifier);
 				}
 				return Ok(new ResolvedReferencesResult(references.ToArray()));
-			}
-			catch (PartialReferenceResolveException e)
-			{
-				return BadRequest(new ValidationProblemDetails { Title = $"Object {bucket} {key} did not exist", Detail = $"Following content ids are invalid: {string.Join(",", e.UnresolvedReferences)}" });
-			}
-			catch (ReferenceIsMissingBlobsException e)
-			{
-				return BadRequest(new ValidationProblemDetails { Title = $"Object {bucket} {key} did not exist", Detail = $"Following blobs are missing: {string.Join(",", e.MissingBlobs)}" });
 			}
 			catch (RemoteServiceException e)
 			{
@@ -716,9 +730,12 @@ namespace Jupiter.Controllers
 				// TODO: Once we support inline replication this step is not needed as at least one region as this blob, just maybe not this current one
 				byte[] blobContents = await blob.Stream.ToByteArrayAsync(HttpContext.RequestAborted);
 				CbObject compactBinaryObject = new CbObject(blobContents);
-				// the reference resolver will throw if any blob is missing, so no need to do anything other then process each reference
-				IAsyncEnumerable<BlobId> references = _referenceResolver.GetReferencedBlobsAsync(ns, compactBinaryObject);
-				List<BlobId>? _ = await references.ToListAsync();
+				ReferenceResolutionSummary summary = await _referenceResolver.ValidateReferencesAsync(ns, compactBinaryObject, HttpContext.RequestAborted);
+				if (!summary.IsComplete)
+				{
+					string missing = summary.ReportsMissingContentIds ? "content ids" : "blobs";
+					return NotFound(new ProblemDetails { Title = $"Object {bucket} {key} in namespace {ns} was missing some {missing}" });
+				}
 
 				// if the record does not inline its blob the actual blob needs to be present as well
 				if (record.InlinePayload == null)
@@ -742,14 +759,6 @@ namespace Jupiter.Controllers
 			catch (RefNotFoundException e)
 			{
 				return NotFound(new ProblemDetails { Title = $"Object {e.Bucket} {e.Key} in namespace {e.Namespace} did not exist" });
-			}
-			catch (PartialReferenceResolveException)
-			{
-				return NotFound(new ProblemDetails { Title = $"Object {bucket} {key} in namespace {ns} was missing some content ids" });
-			}
-			catch (ReferenceIsMissingBlobsException)
-			{
-				return NotFound(new ProblemDetails { Title = $"Object {bucket} {key} in namespace {ns} was missing some blobs" });
 			}
 			catch (RemoteServiceException e)
 			{
@@ -822,19 +831,13 @@ namespace Jupiter.Controllers
 					// TODO: Once we support inline replication this step is not needed as at least one region as this blob, just maybe not this current one
 					byte[] blobContents = await blob.Stream.ToByteArrayAsync(HttpContext.RequestAborted);
 					CbObject cb = new CbObject(blobContents);
-					// the reference resolver will throw if any blob is missing, so no need to do anything other then process each reference
-					IAsyncEnumerable<BlobId> references = _referenceResolver.GetReferencedBlobsAsync(ns, cb);
-					List<BlobId>? _ = await references.ToListAsync();
+					ReferenceResolutionSummary summary = await _referenceResolver.ValidateReferencesAsync(ns, cb, HttpContext.RequestAborted);
+					if (!summary.IsComplete)
+					{
+						missingObject.Add((bucket, key));
+					}
 				}
 				catch (RefNotFoundException)
-				{
-					missingObject.Add((bucket, key));
-				}
-				catch (PartialReferenceResolveException)
-				{
-					missingObject.Add((bucket, key));
-				}
-				catch (ReferenceIsMissingBlobsException)
 				{
 					missingObject.Add((bucket, key));
 				}
@@ -986,10 +989,9 @@ namespace Jupiter.Controllers
 				{
 					using TelemetrySpan scope = _tracer.StartActiveSpan("ref.put").SetAttribute("operation.name", "ref.put");
 
-					(ContentId[] missingReferences, BlobId[] missingBlobs) = await _refService.PutAsync(ns, bucket, key, blobHeader, payloadObject, allowOverwrite: allowOverwrite, cancellationToken: HttpContext.RequestAborted);
+					RefWriteResult writeResult = await _refService.PutAsync(ns, bucket, key, blobHeader, payloadObject, allowOverwrite: allowOverwrite, cancellationToken: HttpContext.RequestAborted);
 
-					List<ContentHash> missingHashes = new List<ContentHash>(missingReferences);
-					missingHashes.AddRange(missingBlobs);
+					List<ContentHash> missingHashes = new List<ContentHash>(writeResult.Needs);
 					ContentHash[] missingArray = missingHashes.ToArray();
 					scope.SetAttribute("NeedsCount", missingArray.Length);
 					return Ok(new PutObjectResponse(missingArray));
@@ -1099,10 +1101,9 @@ namespace Jupiter.Controllers
 
 			try
 			{
-				(ContentId[] missingReferences, BlobId[] missingBlobs) = await _refService.PutAsync(ns, bucket, key, rootObjectHash, rootObject, cancellationToken: HttpContext.RequestAborted);
+				RefWriteResult writeResult = await _refService.PutAsync(ns, bucket, key, rootObjectHash, rootObject, cancellationToken: HttpContext.RequestAborted);
 
-				List<ContentHash> missingHashes = new List<ContentHash>(missingReferences);
-				missingHashes.AddRange(missingBlobs);
+				List<ContentHash> missingHashes = new List<ContentHash>(writeResult.Needs);
 				return Ok(new PutObjectResponse(missingHashes.ToArray()));
 			}
 			catch (RemoteServiceException e)
@@ -1129,9 +1130,8 @@ namespace Jupiter.Controllers
 				Tracer.CurrentSpan.SetAttribute("bucket", bucket.ToString());
 				Tracer.CurrentSpan.SetAttribute("namespace", ns.ToString());
 
-				(ContentId[] missingReferences, BlobId[] missingBlobs) = await _refService.FinalizeAsync(ns, bucket, key, hash, cancellationToken: HttpContext.RequestAborted);
-				List<ContentHash> missingHashes = new List<ContentHash>(missingReferences);
-				missingHashes.AddRange(missingBlobs);
+				RefWriteResult writeResult = await _refService.FinalizeAsync(ns, bucket, key, hash, cancellationToken: HttpContext.RequestAborted);
+				List<ContentHash> missingHashes = new List<ContentHash>(writeResult.Needs);
 				Tracer.CurrentSpan.SetAttribute("NeedsCount", missingHashes.Count);
 
 				return Ok(new PutObjectResponse(missingHashes.ToArray()));
@@ -1353,8 +1353,11 @@ namespace Jupiter.Controllers
 
 					if (op.ResolveAttachments ?? false)
 					{
-						IAsyncEnumerable<BlobId> references = _referenceResolver.GetReferencedBlobsAsync(ns, cb);
-						List<BlobId>? _ = await references.ToListAsync();
+						ReferenceResolutionSummary summary = await _referenceResolver.ValidateReferencesAsync(ns, cb, HttpContext.RequestAborted);
+						if (!summary.IsComplete)
+						{
+							return ToErrorResult(summary.DescribeMissing(), HttpStatusCode.NotFound);
+						}
 					}
 
 					return (cb, HttpStatusCode.OK);
@@ -1363,7 +1366,7 @@ namespace Jupiter.Controllers
 				{
 					return ToErrorResult(ex, HttpStatusCode.RequestTimeout);
 				}
-				catch (Exception ex) when (ex is RefNotFoundException or PartialReferenceResolveException or ReferenceIsMissingBlobsException)
+				catch (Exception ex) when (ex is RefNotFoundException)
 				{
 					// this isn't really an error so no need to build a stacktrace which is very expensive
 					return ToErrorResult(ex, HttpStatusCode.NotFound, includeStacktrace: false);
@@ -1398,9 +1401,11 @@ namespace Jupiter.Controllers
 					{
 						byte[] blobContents = await blob.Stream.ToByteArrayAsync(HttpContext.RequestAborted);
 						CbObject cb = new CbObject(blobContents);
-						// the reference resolver will throw if any blob is missing, so no need to do anything other then process each reference
-						IAsyncEnumerable<BlobId> references = _referenceResolver.GetReferencedBlobsAsync(ns, cb);
-						List<BlobId>? _ = await references.ToListAsync();
+						ReferenceResolutionSummary summary = await _referenceResolver.ValidateReferencesAsync(ns, cb, HttpContext.RequestAborted);
+						if (!summary.IsComplete)
+						{
+							return (CbObject.Build(writer => writer.WriteBool("exists", false)), HttpStatusCode.NotFound);
+						}
 					}
 
 					if (blob == null)
@@ -1414,7 +1419,7 @@ namespace Jupiter.Controllers
 				{
 					return ToErrorResult(ex, HttpStatusCode.RequestTimeout);
 				}
-				catch (Exception ex) when (ex is RefNotFoundException or PartialReferenceResolveException or ReferenceIsMissingBlobsException)
+				catch (Exception ex) when (ex is RefNotFoundException)
 				{
 					return (CbObject.Build(writer => writer.WriteBool("exists", false)), HttpStatusCode.NotFound);
 				}
@@ -1452,8 +1457,8 @@ namespace Jupiter.Controllers
 						throw new HashMismatchException(headerHash, objectHash);
 					}
 
-					(ContentId[] missingReferences, BlobId[] missingBlobs) = await _refService.PutAsync(ns, op.Bucket, op.Key, objectHash, op.Payload, cancellationToken: HttpContext.RequestAborted);
-					List<ContentHash> missingHashes = new List<ContentHash>(missingReferences);
+					RefWriteResult writeResult = await _refService.PutAsync(ns, op.Bucket, op.Key, objectHash, op.Payload, cancellationToken: HttpContext.RequestAborted);
+					List<ContentHash> missingHashes = new List<ContentHash>(writeResult.Needs);
 
 					return (CbSerializer.Serialize(new PutObjectResponse(missingHashes.ToArray())), HttpStatusCode.OK);
 				}

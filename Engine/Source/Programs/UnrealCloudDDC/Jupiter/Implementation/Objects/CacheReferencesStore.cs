@@ -2,7 +2,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
@@ -26,8 +25,9 @@ namespace Jupiter.Implementation
 
 		public CacheReferencesStore(IServiceProvider provider)
 		{
-			_mongoReferenceStore = ActivatorUtilities.CreateInstance<MongoReferencesStore>(provider, "Jupiter_Cache");
-			_mongoReferenceStore.SetLastAccessTTLDuration(TimeSpan.FromDays(7.0));
+			MongoReferencesStore mongoReferenceStore = ActivatorUtilities.CreateInstance<MongoReferencesStore>(provider, "Jupiter_Cache");
+			mongoReferenceStore.SetLastAccessTTLDuration(TimeSpan.FromDays(7.0));
+			_mongoReferenceStore = mongoReferenceStore;
 
 			_upstreamReferenceStore = ActivatorUtilities.CreateInstance<UpstreamReferenceStore>(provider);
 		}
@@ -57,12 +57,17 @@ namespace Jupiter.Implementation
 			await Task.WhenAll(cachePut, upstreamPut);
 		}
 
-		public async Task FinalizeAsync(NamespaceId ns, BucketId bucket, RefId key, BlobId blobIdentifier, CancellationToken cancellationToken)
+		public Task<RefWriteResult> FinalizeAsync(NamespaceId ns, BucketId bucket, RefId key, BlobId blobIdentifier, CancellationToken cancellationToken)
 		{
-			Task cacheFinalize = _mongoReferenceStore.FinalizeAsync(ns, bucket, key, blobIdentifier, cancellationToken);
-			Task upstreamFinalize = _upstreamReferenceStore.FinalizeAsync(ns, bucket, key, blobIdentifier, cancellationToken);
+			return FinalizeCacheAsync(_mongoReferenceStore, _upstreamReferenceStore, ns, bucket, key, blobIdentifier, cancellationToken);
+		}
 
-			await Task.WhenAll(cacheFinalize, upstreamFinalize);
+		internal static async Task<RefWriteResult> FinalizeCacheAsync(IReferencesStore cache, IReferencesStore upstream, NamespaceId ns, BucketId bucket, RefId key, BlobId blobIdentifier, CancellationToken cancellationToken)
+		{
+			RefWriteResult upstreamResult = await upstream.FinalizeAsync(ns, bucket, key, blobIdentifier, cancellationToken);
+			return upstreamResult.IsComplete
+				? await cache.FinalizeAsync(ns, bucket, key, blobIdentifier, cancellationToken)
+				: upstreamResult;
 		}
 
 		public async Task<DateTime?> GetLastAccessTimeAsync(NamespaceId ns, BucketId bucket, RefId key, CancellationToken cancellationToken)
@@ -195,12 +200,12 @@ namespace Jupiter.Implementation
 			// if this put returns needs, we cant really do anything about it. we should be calling put in the upstream blob store as the operation continues and we should be able to catch the missing blobs during the finalize call
 		}
 
-		public async Task FinalizeAsync(NamespaceId ns, BucketId bucket, RefId key, BlobId blobIdentifier, CancellationToken cancellationToken)
+		public async Task<RefWriteResult> FinalizeAsync(NamespaceId ns, BucketId bucket, RefId key, BlobId blobIdentifier, CancellationToken cancellationToken)
 		{
 			using HttpRequestMessage putObjectRequest = await BuildHttpRequestAsync(HttpMethod.Post, new Uri($"api/v1/refs/{ns}/{bucket}/{key}/finalize/{blobIdentifier}", UriKind.Relative));
 			putObjectRequest.Headers.Add("Accept", MediaTypeNames.Application.Json);
 
-			HttpResponseMessage response = await HttpClient.SendAsync(putObjectRequest, cancellationToken);
+			using HttpResponseMessage response = await HttpClient.SendAsync(putObjectRequest, cancellationToken);
 
 			if (response.StatusCode == HttpStatusCode.BadRequest)
 			{
@@ -219,11 +224,7 @@ namespace Jupiter.Implementation
 				throw new Exception("Unable to deserialize put object response when finalizing ref");
 			}
 
-			if (putObjectResponse.Needs.Length != 0)
-			{
-				// TODO: we assume here that all the objects that are missing are content ids, that may not be true, but as needs only contains a list with mixed hashes we can not detect the difference
-				throw new PartialReferenceResolveException(putObjectResponse.Needs.Select(hash => new ContentId(hash.HashData)).ToList());
-			}
+			return new RefWriteResult(putObjectResponse.Needs);
 		}
 
 		public async Task<DateTime?> GetLastAccessTimeAsync(NamespaceId ns, BucketId bucket, RefId key, CancellationToken cancellationToken)

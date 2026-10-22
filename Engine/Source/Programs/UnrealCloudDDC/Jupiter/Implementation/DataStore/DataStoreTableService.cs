@@ -162,27 +162,22 @@ public class DataStoreTableService : IDataStoreTableService
 
 			_referenceResolver ??= _provider.GetRequiredService<IReferenceResolver>();
 
-			try
+			ReferenceResolutionCollector collector = new();
+			await foreach (ReferenceResolutionItem item in _referenceResolver.ResolveReferencesAsync(ns, cb))
 			{
-				IAsyncEnumerable<BlobId> referencedBlobsEnumerable = _referenceResolver.GetReferencedBlobsAsync(ns, cb, ignoreMissingBlobs: true);
-				await foreach (BlobId blobId in referencedBlobsEnumerable)
+				if (item.Kind == ReferenceResolutionKind.FoundBlob)
 				{
+					BlobId blobId = item.Blob;
 					referencedBlobCount++;
-					// make sure all referenced blobs are updated
 					await _blobTable.EnsureRefreshAsync(keyspace, DataStoreBlobIndex.CalculatePrefix(blobId), DataStoreBlobRecord.GetPartitionKey(blobId), CancellationToken.None, onRequestPath);
 				}
-				outcome = "success";
+				else
+				{
+					collector.Add(item);
+				}
 			}
-			catch (PartialReferenceResolveException)
-			{
-				outcome = "partial";
-				// blobs are missing, this is okay as it means the ref is partial and will not be considered finalized, it will be written again when finalized
-			}
-			catch (ReferenceIsMissingBlobsException)
-			{
-				outcome = "partial";
-				// blobs are missing, this is okay as it means the ref is partial and will not be considered finalized, it will be written again when finalized
-			}
+			// Preserve the existing best-effort policy: only incomplete traversal is reported as partial.
+			outcome = collector.ToSummary().HasTraversalFailures ? "partial" : "success";
 		}
 		finally
 		{

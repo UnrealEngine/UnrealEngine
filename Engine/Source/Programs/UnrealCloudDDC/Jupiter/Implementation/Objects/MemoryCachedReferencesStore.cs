@@ -90,10 +90,14 @@ namespace Jupiter.Implementation.Objects
 			return _actualStore.PutAsync(ns, bucket, key, blobHash, blob, isFinalized, allowOverwrite: allowOverwrite, cancellationToken: cancellationToken);
 		}
 
-		public Task FinalizeAsync(NamespaceId ns, BucketId bucket, RefId key, BlobId blobIdentifier, CancellationToken cancellationToken)
+		public async Task<RefWriteResult> FinalizeAsync(NamespaceId ns, BucketId bucket, RefId key, BlobId blobIdentifier, CancellationToken cancellationToken)
 		{
-			FinalizeCacheEntry(ns, bucket, key);
-			return _actualStore.FinalizeAsync(ns, bucket, key, blobIdentifier, cancellationToken);
+			RefWriteResult result = await _actualStore.FinalizeAsync(ns, bucket, key, blobIdentifier, cancellationToken);
+			if (result.IsComplete)
+			{
+				FinalizeCacheEntry(ns, bucket, key, blobIdentifier);
+			}
+			return result;
 		}
 
 		public Task<DateTime?> GetLastAccessTimeAsync(NamespaceId ns, BucketId bucket, RefId key, CancellationToken cancellationToken)
@@ -101,13 +105,13 @@ namespace Jupiter.Implementation.Objects
 			return _actualStore.GetLastAccessTimeAsync(ns, bucket, key, cancellationToken);
 		}
 
-		private void FinalizeCacheEntry(NamespaceId ns, BucketId bucket, RefId key)
+		private void FinalizeCacheEntry(NamespaceId ns, BucketId bucket, RefId key, BlobId blobIdentifier)
 		{
 			MemoryCache cache = GetCacheForNamespace(ns);
 
-			if (cache.TryGetValue(new CachedReferenceKey(bucket, key), out CachedReferenceEntry? result))
+			if (cache.TryGetValue(new CachedReferenceKey(bucket, key), out CachedReferenceEntry? result) && result!.BlobIdentifier.Equals(blobIdentifier))
 			{
-				result!.IsFinalized = true;
+				result.IsFinalized = true;
 			}
 		}
 

@@ -137,24 +137,32 @@ namespace Jupiter.Implementation
 			}
 		}
 
-		public async Task FinalizeAsync(NamespaceId ns, BucketId bucket, RefId key, BlobId blobIdentifier, CancellationToken cancellationToken = default)
+		public async Task<RefWriteResult> FinalizeAsync(NamespaceId ns, BucketId bucket, RefId key, BlobId blobIdentifier, CancellationToken cancellationToken = default)
 		{
-			// forward all writes to datastore but keep everything in scylla as well so that we can read from there
-			Task datastoreFinalize = _datastoreReferenceStore.FinalizeAsync(ns, bucket, key, blobIdentifier, cancellationToken);
-
-			await _scyllaReferenceStore.FinalizeAsync(ns, bucket, key, blobIdentifier, cancellationToken);
-
+			Task<RefWriteResult> datastoreFinalize = _datastoreReferenceStore.FinalizeAsync(ns, bucket, key, blobIdentifier, cancellationToken);
 			try
 			{
-				await datastoreFinalize;
+				// Scylla remains authoritative, including when the comparison store cannot finalize.
+				return await _scyllaReferenceStore.FinalizeAsync(ns, bucket, key, blobIdentifier, cancellationToken);
 			}
-			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+			finally
 			{
-				// Cancellation is expected and can be ignored for the datastore operation.
-			}
-			catch (Exception e)
-			{
-				_logger.LogError(e, "Unhandled exception from datastore reference store, this will be ignored.");
+				try
+				{
+					RefWriteResult secondaryResult = await datastoreFinalize;
+					if (!secondaryResult.IsComplete)
+					{
+						_logger.LogWarning("Datastore reference finalization reported {NeedsCount} missing dependencies.", secondaryResult.Needs.Length);
+					}
+				}
+				catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+				{
+					// Preserve the secondary store's cancellation policy.
+				}
+				catch (Exception e)
+				{
+					_logger.LogError(e, "Unhandled exception from datastore reference store, this will be ignored.");
+				}
 			}
 		}
 

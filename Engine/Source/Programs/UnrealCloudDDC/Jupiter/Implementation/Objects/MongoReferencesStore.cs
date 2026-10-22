@@ -112,7 +112,7 @@ namespace Jupiter.Implementation
 			await addNamespaceTask;
 		}
 
-		public async Task FinalizeAsync(NamespaceId ns, BucketId bucket, RefId key, BlobId blobIdentifier, CancellationToken cancellationToken)
+		public async Task<RefWriteResult> FinalizeAsync(NamespaceId ns, BucketId bucket, RefId key, BlobId blobIdentifier, CancellationToken cancellationToken)
 		{
 			IMongoCollection<MongoReferencesModelV0> collection = GetCollection<MongoReferencesModelV0>();
 
@@ -121,6 +121,7 @@ namespace Jupiter.Implementation
 				Builders<MongoReferencesModelV0>.Update.Set(model => model.IsFinalized, true),
 				cancellationToken: cancellationToken
 			);
+			return RefWriteResult.Complete;
 		}
 
 		public async Task<DateTime?> GetLastAccessTimeAsync(NamespaceId ns, BucketId bucket, RefId key, CancellationToken cancellationToken)

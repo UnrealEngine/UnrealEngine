@@ -207,7 +207,7 @@ namespace Jupiter.Implementation
 			}
 		}
 
-		public async Task FinalizeAsync(NamespaceId ns, BucketId bucket, RefId name, BlobId blobIdentifier, CancellationToken cancellationToken)
+		public async Task<RefWriteResult> FinalizeAsync(NamespaceId ns, BucketId bucket, RefId name, BlobId blobIdentifier, CancellationToken cancellationToken)
 		{
 			using TelemetrySpan scope = _tracer.BuildScyllaSpan("scylla.finalize").SetAttribute("resource.name", $"{ns}.{bucket}.{name}");
 
@@ -234,6 +234,7 @@ namespace Jupiter.Implementation
 			{
 				throw new RemoteServiceException("Error communicating with Scylla", e);
 			}
+			return RefWriteResult.Complete;
 		}
 
 		public async Task<DateTime?> GetLastAccessTimeAsync(NamespaceId ns, BucketId bucket, RefId key, CancellationToken cancellationToken)

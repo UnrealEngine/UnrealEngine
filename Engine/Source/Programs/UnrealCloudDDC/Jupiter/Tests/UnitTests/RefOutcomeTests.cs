@@ -152,6 +152,31 @@ public class RefOutcomeTests
 
 	[TestMethod]
 	[DataRow(false, false)]
+	[DataRow(false, true)]
+	[DataRow(true, false)]
+	[DataRow(true, true)]
+	public async Task CleanupPreservesTraversalFailureAndBestEffortValidationPolicyAsync(bool traversalFailure, bool unfinalized)
+	{
+		using Meter meter = new("ref-outcomes-test");
+		Mock<IReferencesStore> store = new();
+		DateTime lastAccess = DateTime.UtcNow.AddDays(unfinalized ? -1 : -30);
+		store.Setup(s => s.GetRecordsAsync(It.IsAny<CancellationToken>())).Returns(new[] { (s_ns, s_bucket, s_key, lastAccess) }.ToAsyncEnumerable());
+		store.Setup(s => s.TryGetAsync(s_ns, s_bucket, s_key, It.IsAny<IReferencesStore.FieldFlags>(), It.IsAny<IReferencesStore.OperationFlags>(), It.IsAny<CancellationToken>()))
+			.ReturnsAsync(new RefRecord(s_ns, s_bucket, s_key, lastAccess, [1], s_blob, !unfinalized));
+		ReferenceResolutionSummary summary = new(Array.Empty<ContentId>(), traversalFailure ? Array.Empty<BlobId>() : new[] { s_blob }, traversalFailure ? new[] { s_blob } : Array.Empty<BlobId>());
+		Mock<IRefService> service = new();
+		service.Setup(s => s.TryGetReferencedBlobsAsync(s_ns, s_bucket, s_key, It.IsAny<CancellationToken>())).ReturnsAsync(new ReferenceResolutionResult(Array.Empty<BlobId>(), summary));
+		service.Setup(s => s.DeleteAsync(s_ns, s_bucket, s_key, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+		Mock<IBlobIndex> index = new();
+		Mock<IReplicationLog> replication = new();
+		RefLastAccessCleanup cleanup = Cleanup(store.Object, service.Object, index.Object, replication.Object, meter, stats: true, replicate: true);
+		Assert.AreEqual(traversalFailure ? 0 : 1, await cleanup.Cleanup(CancellationToken.None));
+		service.Verify(s => s.DeleteAsync(s_ns, s_bucket, s_key, It.IsAny<CancellationToken>()), traversalFailure ? Times.Never : Times.Once);
+		replication.Verify(r => r.InsertDeleteEventAsync(s_ns, s_bucket, s_key, null), traversalFailure ? Times.Never : Times.Once);
+	}
+
+	[TestMethod]
+	[DataRow(false, false)]
 	[DataRow(true, false)]
 	[DataRow(false, true)]
 	[DataRow(true, true)]
@@ -307,19 +332,19 @@ public class RefOutcomeTests
 		service.Setup(s => s.TryGetAsync(s_ns, s_bucket, s_key, It.IsAny<string[]>(), false, false, It.IsAny<CancellationToken>()))
 			.ReturnsAsync(((RefRecord Record, BlobContents? Blob)?)(record, contents));
 		Mock<IReferenceResolver> resolver = new Mock<IReferenceResolver>(MockBehavior.Strict);
-		Moq.Language.Flow.ISetup<IReferenceResolver, IAsyncEnumerable<BlobId>> resolve = resolver.Setup(r => r.GetReferencedBlobsAsync(s_ns, It.IsAny<CbObject>(), false, It.IsAny<CancellationToken>()));
-		if (failure == 1)
+		async IAsyncEnumerable<ReferenceResolutionItem> ResolveAsync()
 		{
-			resolve.Throws(new PartialReferenceResolveException(new List<ContentId>()));
+			await Task.CompletedTask;
+			if (failure == 1)
+			{
+				yield return ReferenceResolutionItem.Missing(ContentId.FromBlobIdentifier(s_blob));
+			}
+			else if (failure == 2)
+			{
+				yield return ReferenceResolutionItem.Missing(s_blob);
+			}
 		}
-		else if (failure == 2)
-		{
-			resolve.Throws(new ReferenceIsMissingBlobsException(new List<BlobId> { s_blob }));
-		}
-		else
-		{
-			resolve.Returns(Array.Empty<BlobId>().ToAsyncEnumerable());
-		}
+		resolver.Setup(r => r.ResolveReferencesAsync(s_ns, It.IsAny<CbObject>(), It.IsAny<CancellationToken>())).Returns(ResolveAsync);
 		ReferencesController controller = new ReferencesController(service.Object, Mock.Of<IBlobService>(), Mock.Of<IBlobIndex>(), Mock.Of<IPeerStatusService>(),
 			Mock.Of<Serilog.IDiagnosticContext>(), null!, null!, resolver.Object, null!, Policies(), Mock.Of<IRequestHelper>(), s_tracer, NullLogger<ReferencesController>.Instance)
 		{
@@ -433,8 +458,8 @@ public class RefOutcomeTests
 			.ReturnsAsync(missingAt == 0 ? null : ((RefRecord Record, BlobContents? Blob)?)(record, null));
 		if (missingAt != 0)
 		{
-			service.Setup(s => s.TryGetReferencedBlobsAsync(s_ns, s_bucket, s_key, true, It.IsAny<CancellationToken>()))
-				.ReturnsAsync(missingAt == 1 ? null : new List<BlobId> { s_blob });
+			service.Setup(s => s.TryGetReferencedBlobsAsync(s_ns, s_bucket, s_key, It.IsAny<CancellationToken>()))
+				.ReturnsAsync(missingAt == 1 ? null : new ReferenceResolutionResult(new[] { s_blob }, ReferenceResolutionSummary.Complete));
 		}
 		Mock<ILogger<RefStoreConsistencyCheckService>> logger = new Mock<ILogger<RefStoreConsistencyCheckService>>();
 		await using RefStoreConsistencyCheckService check = new RefStoreConsistencyCheckService(
@@ -444,7 +469,7 @@ public class RefOutcomeTests
 		using FirstChanceCounter counter = new FirstChanceCounter();
 		await check.RunConsistencyCheckAsync();
 		Assert.AreEqual(0, counter.Count);
-		service.Verify(s => s.TryGetReferencedBlobsAsync(s_ns, s_bucket, s_key, true, It.IsAny<CancellationToken>()), missingAt == 0 ? Times.Never : Times.Once);
+		service.Verify(s => s.TryGetReferencedBlobsAsync(s_ns, s_bucket, s_key, It.IsAny<CancellationToken>()), missingAt == 0 ? Times.Never : Times.Once);
 		Assert.IsFalse(logger.Invocations.Any(i => i.Method.Name == "Log" && (LogLevel)i.Arguments[0] >= LogLevel.Warning));
 	}
 

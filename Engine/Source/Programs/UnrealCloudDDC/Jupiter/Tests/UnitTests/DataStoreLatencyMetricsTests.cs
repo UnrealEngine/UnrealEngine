@@ -31,22 +31,33 @@ namespace Jupiter.Tests.Unit
 		private static TaskCompletionSource Signal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
 		[TestMethod]
-		public async Task LogInsertCompletesBeforeRequiredDependenciesAsync()
+		[DataRow(0)]
+		[DataRow(1)]
+		[DataRow(2)]
+		public async Task LogInsertCompletesBeforeRequiredDependenciesAsync(int missingKind)
 		{
 			using Probe probe = new();
 			using Fixture fixture = new();
 			TaskCompletionSource entered = Signal(), release = Signal();
 			BlobId blob = new(new byte[20]);
-			async IAsyncEnumerable<BlobId> ResolveAsync()
+			async IAsyncEnumerable<ReferenceResolutionItem> ResolveAsync()
 			{
 				entered.SetResult();
 				await release.Task.WaitAsync(Timeout);
 				// Count the full traversal, including repeated references.
-				yield return blob;
-				yield return blob;
-				yield return blob;
+				yield return ReferenceResolutionItem.Found(blob);
+				yield return ReferenceResolutionItem.Found(blob);
+				yield return ReferenceResolutionItem.Found(blob);
+				if (missingKind == 1)
+				{
+					yield return ReferenceResolutionItem.Missing(blob);
+				}
+				else if (missingKind == 2)
+				{
+					yield return ReferenceResolutionItem.TraversalMissing(blob);
+				}
 			}
-			fixture.Resolver.Setup(x => x.GetReferencedBlobsAsync(It.IsAny<NamespaceId>(), It.IsAny<CbObject>(), true, default)).Returns(ResolveAsync);
+			fixture.Resolver.Setup(x => x.ResolveReferencesAsync(It.IsAny<NamespaceId>(), It.IsAny<CbObject>(), default)).Returns(ResolveAsync);
 			CbWriter writer = new();
 			writer.BeginObject();
 			writer.EndObject();
@@ -70,7 +81,7 @@ namespace Jupiter.Tests.Unit
 			Assert.AreEqual("test-bucket", dependencies.GetTagItem("prefix"));
 			Assert.AreEqual((long)payload.Length, Convert.ToInt64(dependencies.GetTagItem("payload_bytes")));
 			Assert.AreEqual(3L, Convert.ToInt64(dependencies.GetTagItem("referenced_blob_count")));
-			Assert.AreEqual("success", dependencies.GetTagItem("outcome"));
+			Assert.AreEqual(missingKind == 2 ? "partial" : "success", dependencies.GetTagItem("outcome"));
 			Assert.IsTrue(probe.Operations("datastore.update_log").All(m => m.Tags.Keys.SequenceEqual(new[] { "datastore.operation" })), "namespace, prefix and work counts must not become operation metric tags");
 		}
 

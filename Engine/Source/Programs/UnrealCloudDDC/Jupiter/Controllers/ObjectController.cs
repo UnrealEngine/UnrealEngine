@@ -211,6 +211,7 @@ namespace Jupiter.Controllers
 				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
 			}
 
+			await using BlobContents ownedBlob = blob;
 			byte[] blobContents = await blob.Stream.ToByteArrayAsync(HttpContext.RequestAborted);
 			if (blobContents.Length == 0)
 			{
@@ -229,16 +230,17 @@ namespace Jupiter.Controllers
 
 			try
 			{
-				BlobId[] references = await _referenceResolver.GetReferencedBlobsAsync(ns, compactBinaryObject).ToArrayAsync();
-				return Ok(new ResolvedReferencesResult(references));
-			}
-			catch (PartialReferenceResolveException e)
-			{
-				return BadRequest(new ValidationProblemDetails { Title = $"Object {id} is missing content ids", Detail = $"Following content ids are invalid: {string.Join(",", e.UnresolvedReferences)}" });
-			}
-			catch (ReferenceIsMissingBlobsException e)
-			{
-				return BadRequest(new ValidationProblemDetails { Title = $"Object {id} is missing blobs", Detail = $"Following blobs are missing: {string.Join(",", e.MissingBlobs)}" });
+				ReferenceResolutionResult resolution = await _referenceResolver.ResolveReferencesToListAsync(ns, compactBinaryObject, HttpContext.RequestAborted);
+				ReferenceResolutionSummary summary = resolution.Summary;
+				if (summary.ReportsMissingContentIds)
+				{
+					return BadRequest(new ValidationProblemDetails { Title = $"Object {id} is missing content ids", Detail = $"Following content ids are invalid: {string.Join(",", summary.MissingContentIds)}" });
+				}
+				if (!summary.IsComplete)
+				{
+					return BadRequest(new ValidationProblemDetails { Title = $"Object {id} is missing blobs", Detail = $"Following blobs are missing: {string.Join(",", summary.ReportedMissingBlobs)}" });
+				}
+				return Ok(new ResolvedReferencesResult(resolution.Blobs.ToArray()));
 			}
 			catch (RemoteServiceException e)
 			{
