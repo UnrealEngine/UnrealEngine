@@ -80,7 +80,7 @@ namespace UE::MovieScene::Tests
 		FAudioDeviceParams Params = FAudioDeviceManager::Get()->GetDefaultParamsForNewWorld();
 		Params.Scope = EAudioDeviceScope::Unique;
 		Params.AssociatedWorld = TestWorld;
-		Params.bIsNonRealtime = true;
+		Params.RenderMode = Audio::EDeviceRenderMode::NonRealtime;
 		FAudioDeviceHandle Handle = FAudioDeviceManager::Get()->RequestAudioDevice(Params);
 		TestWorld->SetAudioDevice(Handle);
 
