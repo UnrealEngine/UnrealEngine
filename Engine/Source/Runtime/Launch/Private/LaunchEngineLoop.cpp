@@ -208,6 +208,7 @@
 	#include "Net/OnlineEngineInterface.h"
 	#include "Internationalization/EnginePackageLocalizationCache.h"
 	#include "Rendering/SlateRenderer.h"
+	#include "RenderFrame.h"
 	#include "Layout/WidgetPath.h"
 	#include "Framework/Application/SlateApplication.h"
 	#include "IMessagingModule.h"
@@ -6315,7 +6316,18 @@ void FEngineLoop::Tick()
 			const bool bRenderingSuspended = GEngine->IsRenderingSuspended() || bMovieOwnedBackBufferBeforeWait || bMovieOwnsBackBuffer;
 
 			FMoviePlayerProxy::SetIsSlateThreadAllowed(false);
-			FSlateApplication::Get().Tick(bRenderingSuspended ? ESlateTickType::Time : ESlateTickType::TimeAndWidgets);
+
+			FSlateTickAndDrawResult SlateDraw = FSlateApplication::Get().TickAndDraw(bRenderingSuspended ? ESlateTickType::Time : ESlateTickType::TimeAndWidgets);
+
+			UE::RenderFrame::FRenderFrame RenderFrame;
+			RenderFrame.Composite = MoveTemp(SlateDraw.Draw.Composite);
+			if (!RenderFrame.IsEmpty())
+			{
+				UE::RenderFrame::EnqueueRenderFrame(MoveTemp(RenderFrame));
+			}
+
+			FSlateApplication::Get().FinishTickAndDraw(SlateDraw);
+
 			FMoviePlayerProxy::SetIsSlateThreadAllowed(true);
 		}
 

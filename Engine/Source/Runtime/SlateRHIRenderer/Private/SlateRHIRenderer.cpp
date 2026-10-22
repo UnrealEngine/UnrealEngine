@@ -62,9 +62,10 @@ static TAutoConsoleVariable<int32> CVarSlateForceNonSharedPostRenderTargets(
 #include "IHeadMountedDisplayModule.h"
 #include "HDRHelper.h"
 #include "RenderCore.h"
+#include "PresentViewport.h"
+#include "RenderFrame.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "SlatePostProcessor.h"
-#include "Stats/ThreadIdleStats.h"
 #include "VT/VirtualTextureFeedbackResource.h"
 #include "Engine/RendererSettings.h"
 #include "Slate/SlateViewportProvider.h"
@@ -78,9 +79,6 @@ static TAutoConsoleVariable<int32> CVarSlateForceNonSharedPostRenderTargets(
 #include "Misc/ScopeRWLock.h"
 #endif
 
-DECLARE_CYCLE_STAT(TEXT("Total Render Thread time including dependent waits"), STAT_RenderThreadCriticalPath, STATGROUP_Threading);
-
-CSV_DEFINE_CATEGORY(RenderThreadIdle, true);
 CSV_DECLARE_CATEGORY_MODULE_EXTERN(SLATECORE_API, Slate);
 
 DECLARE_GPU_DRAWCALL_STAT_NAMED(SlateUI, TEXT("Slate UI"));
@@ -168,14 +166,6 @@ TAutoConsoleVariable<int32> CVarShowSlateBatching(
 
 bool GSlateWireframe = false;
 static FAutoConsoleVariableRef CVarSlateWireframe(TEXT("Slate.ShowWireFrame"), GSlateWireframe, TEXT(""), ECVF_Default);
-
-// RT stat including waits toggle. Off by default for historical tracking reasons
-static TAutoConsoleVariable<int32> CVarRenderThreadTimeIncludesDependentWaits(
-	TEXT("r.RenderThreadTimeIncludesDependentWaits"),
-	0,
-	TEXT("0: RT stat only includes non-idle time, 1: RT stat includes dependent waits (matching RenderThreadTime_CriticalPath)"),
-	ECVF_Default
-);
 
 #if WITH_SLATE_DEBUGGING
 static TAutoConsoleVariable<bool> CVarSlateDumpNumDefaultPostBufferUpdates(
@@ -1456,127 +1446,34 @@ FSlateDrawWindowPassOutputs FSlateRHIRenderer::DrawWindow_RenderThread(FRDGBuild
 	return Outputs.GetValue();
 }
 
-void FSlateRHIRenderer::PresentWindow_RenderThread(FRHICommandListImmediate& RHICmdList, const FSlateDrawWindowPassInputs& DrawPassInputs, const FSlateDrawWindowPassOutputs& DrawPassOutputs)
+void FSlateRHIRenderer::DrawWindows(FSlateDrawBuffer& WindowDrawBuffer)
 {
-	OnBackBufferReadyToPresentDelegate.Broadcast(*DrawPassInputs.Window, DrawPassOutputs.ViewportInfo);
+	SubmitDraw(DrawWindows_Private(WindowDrawBuffer, /* bOwnsDrawBuffer */ false));
+}
 
-	uint32 StartTime = FPlatformTime::Cycles();
-	
-	if (GRHIGlobals.NeedsExtraTransitions)
+FSlateDrawResult FSlateRHIRenderer::DrawWindowsToResult(FSlateDrawBuffer& WindowDrawBuffer)
+{
+	return DrawWindows_Private(WindowDrawBuffer, /* bOwnsDrawBuffer */ true);
+}
+
+void FSlateRHIRenderer::FinishDrawWindows(FSlateDrawResult& Result)
+{
+	if (Result.bDrawn)
 	{
-		TArray<FRHITransitionInfo, TInlineAllocator<2>> Transitions =
-		{
-			FRHITransitionInfo(DrawPassOutputs.OutputTextureRHI, ERHIAccess::Unknown, ERHIAccess::Present)
-		};
-
-		if (DrawPassOutputs.ViewportInfo.IsViewportRHI())
-		{
-			if (FRHITexture* OptionalSDRBuffer = DrawPassOutputs.ViewportInfo.GetViewportRHI()->GetOptionalSDRBackBuffer(DrawPassOutputs.OutputTextureRHI))
-			{
-				RHICmdList.Transition(FRHITransitionInfo(OptionalSDRBuffer, ERHIAccess::Unknown, ERHIAccess::Present));
-			}
-		}
-
-		RHICmdList.Transition(Transitions);
-	}
-
-	if (DrawPassOutputs.ViewportInfo.IsViewportRHI())
-	{
-		RHICmdList.EnqueueLambda([CurrentFrameCounter = GFrameCounterRenderThread, ViewportRHI = DrawPassOutputs.ViewportInfo.GetViewportRHI()](FRHICommandListImmediate& InRHICmdList)
-		{
-			ViewportRHI->SetPresentLatencyCallbacks(
-				[CurrentFrameCounter]() { UEngine::SetPresentLatencyMarkerStart(CurrentFrameCounter); },
-				[CurrentFrameCounter]() { UEngine::SetPresentLatencyMarkerEnd(CurrentFrameCounter); }
-			);
-		});
-
-		RHICmdList.EndDrawingViewport(DrawPassOutputs.ViewportInfo.GetViewportRHI(), FRHIPresentArgs(/*.bPresent*/ DrawPassInputs.bPresent, /*.bLockToVsync*/ DrawPassInputs.bLockToVsync));
-	}
-
-	uint32 EndTime = FPlatformTime::Cycles();
-
-	GSwapBufferTime = EndTime - StartTime;
-	SET_CYCLE_COUNTER(STAT_PresentTime, GSwapBufferTime);
-
-	static uint32 LastTimestamp = FPlatformTime::Cycles();
-	uint32 ThreadTime = EndTime - LastTimestamp;
-	LastTimestamp = EndTime;
-
-	uint32 RenderThreadIdle = 0;
-
-	UE::Stats::FThreadIdleStats& RenderThread = UE::Stats::FThreadIdleStats::Get();
-	GRenderThreadIdle[ERenderThreadIdleTypes::WaitingForAllOtherSleep] = RenderThread.Waits;
-	GRenderThreadIdle[ERenderThreadIdleTypes::WaitingForGPUPresent] += GSwapBufferTime;
-
-	SET_CYCLE_COUNTER(STAT_RenderingIdleTime_RenderThreadSleepTime, GRenderThreadIdle[ERenderThreadIdleTypes::WaitingForAllOtherSleep]);
-	SET_CYCLE_COUNTER(STAT_RenderingIdleTime_WaitingForGPUQuery   , GRenderThreadIdle[ERenderThreadIdleTypes::WaitingForGPUQuery     ]);
-	SET_CYCLE_COUNTER(STAT_RenderingIdleTime_WaitingForGPUPresent , GRenderThreadIdle[ERenderThreadIdleTypes::WaitingForGPUPresent   ]);
-
-	const uint32 RenderThreadNonCriticalWaits = RenderThread.Waits - RenderThread.WaitsCriticalPath;
-	const uint32 RenderThreadWaitingForGPUQuery = GRenderThreadIdle[ERenderThreadIdleTypes::WaitingForGPUQuery];
-
-	// Set the RenderThreadIdle CSV stats
-	CSV_CUSTOM_STAT(RenderThreadIdle, Total          , FPlatformTime::ToMilliseconds(RenderThread.Waits            ), ECsvCustomStatOp::Set);
-	CSV_CUSTOM_STAT(RenderThreadIdle, CriticalPath   , FPlatformTime::ToMilliseconds(RenderThread.WaitsCriticalPath), ECsvCustomStatOp::Set);
-	CSV_CUSTOM_STAT(RenderThreadIdle, SwapBuffer     , FPlatformTime::ToMilliseconds(GSwapBufferTime               ), ECsvCustomStatOp::Set);
-	CSV_CUSTOM_STAT(RenderThreadIdle, NonCriticalPath, FPlatformTime::ToMilliseconds(RenderThreadNonCriticalWaits  ), ECsvCustomStatOp::Set);
-	CSV_CUSTOM_STAT(RenderThreadIdle, GPUQuery       , FPlatformTime::ToMilliseconds(RenderThreadWaitingForGPUQuery), ECsvCustomStatOp::Set);
-
-	for (int32 Index = 0; Index < ERenderThreadIdleTypes::Num; Index++)
-	{
-		RenderThreadIdle += GRenderThreadIdle[Index];
-		GRenderThreadIdle[Index] = 0;
-	}
-
-	SET_CYCLE_COUNTER(STAT_RenderingIdleTime, RenderThreadIdle);
-	GRenderThreadTime = (ThreadTime > RenderThreadIdle) ? (ThreadTime - RenderThreadIdle) : ThreadTime;
-	GRenderThreadWaitTime = RenderThreadIdle;
-
-	// Compute GRenderThreadTimeCriticalPath
-	uint32 RenderThreadNonCriticalPathIdle = RenderThreadIdle - RenderThread.WaitsCriticalPath;
-	GRenderThreadTimeCriticalPath = (ThreadTime > RenderThreadNonCriticalPathIdle) ? (ThreadTime - RenderThreadNonCriticalPathIdle) : ThreadTime;
-	SET_CYCLE_COUNTER(STAT_RenderThreadCriticalPath, GRenderThreadTimeCriticalPath);
-
-	if (CVarRenderThreadTimeIncludesDependentWaits.GetValueOnRenderThread())
-	{
-		// Optionally force the renderthread stat to include dependent waits
-		GRenderThreadTime = GRenderThreadTimeCriticalPath;
-	}
-
-	// Reset the idle stats
-	RenderThread.Reset();
-	
-	static TOptional<uint32> RHITCycles;
-	if (IsRunningRHIInSeparateThread())
-	{
-		RHICmdList.EnqueueLambda([](FRHICommandListImmediate&)
-		{
-			// Update RHI thread time
-			UE::Stats::FThreadIdleStats& RHIThreadStats = UE::Stats::FThreadIdleStats::Get();
-
-			if (!RHITCycles.IsSet())
-			{
-				RHITCycles = FPlatformTime::Cycles();
-			}
-
-			uint32 Next = FPlatformTime::Cycles();
-
-			int32 Result = int32(Next - RHITCycles.GetValue() - RHIThreadStats.Waits);
-			RHITCycles = Next;
-
-			FPlatformAtomics::AtomicStore((int32*)&GRHIThreadTime, FMath::Max(Result, 0));
-			RHIThreadStats.Reset();
-		});
-	}
-	else
-	{
-		RHITCycles.Reset();
+		FinishDrawWindows_Private(Result.DrawnWindows, Result.bScreenshotProcessed);
 	}
 }
 
-void FSlateRHIRenderer::DrawWindows(FSlateDrawBuffer& WindowDrawBuffer)
+void FSlateRHIRenderer::SubmitDraw(FSlateDrawResult&& Result)
 {
-	DrawWindows_Private(WindowDrawBuffer);
+	if (Result.Composite)
+	{
+		UE::RenderFrame::FRenderFrame Frame;
+		Frame.Composite = MoveTemp(Result.Composite);
+		UE::RenderFrame::EnqueueRenderFrame(MoveTemp(Frame));
+	}
+
+	FinishDrawWindows(Result);
 }
 
 void FSlateRHIRenderer::PrepareToTakeScreenshot(const FIntRect& Rect, TArray<FColor>* OutColorData, SWindow* InScreenshotWindow)
@@ -1627,11 +1524,11 @@ void FSlateRHIRenderer::DeleteNativeLayer(int32 OldNativeLayer, SWindow& InWindo
 }
 #endif
 
-void FSlateRHIRenderer::DrawWindows_RenderThread(FRHICommandListImmediate& RHICmdList, TConstArrayView<FSlateDrawWindowPassInputs> Windows, TConstArrayView<FRenderThreadUpdateContext> DeferredUpdates)
+void FSlateRHIRenderer::CompositeWindows_RenderThread(FRHICommandListImmediate& RHICmdList, TConstArrayView<FSlateDrawWindowPassInputs> Windows, TConstArrayView<FRenderThreadUpdateContext> DeferredUpdates, TFunctionRef<void(const UE::RenderCore::FPresentViewportRequest&)> Present)
 {
-	struct FWindowPresentCommand
+	struct FWindowCompositeResult
 	{
-		FWindowPresentCommand(const FSlateDrawWindowPassInputs& InInputs, const FSlateDrawWindowPassOutputs& InOutputs)
+		FWindowCompositeResult(const FSlateDrawWindowPassInputs& InInputs, const FSlateDrawWindowPassOutputs& InOutputs)
 			: Inputs(InInputs)
 			, Outputs(InOutputs)
 		{}
@@ -1640,8 +1537,8 @@ void FSlateRHIRenderer::DrawWindows_RenderThread(FRHICommandListImmediate& RHICm
 		FSlateDrawWindowPassOutputs Outputs;
 	};
 
-	TArray<FWindowPresentCommand, FConcurrentLinearArrayAllocator> WindowPresentCommands;
-	WindowPresentCommands.Reserve(Windows.Num());
+	TArray<FWindowCompositeResult, FConcurrentLinearArrayAllocator> CompositeResults;
+	CompositeResults.Reserve(Windows.Num());
 
 	int32 WindowIndex = 0;
 
@@ -1659,7 +1556,7 @@ void FSlateRHIRenderer::DrawWindows_RenderThread(FRHICommandListImmediate& RHICm
 			for (int32 NumWindows = 0; NumWindows < 8 && WindowIndex < Windows.Num(); ++NumWindows, ++WindowIndex)
 			{
 				const FSlateDrawWindowPassInputs& DrawWindowPassInputs = Windows[WindowIndex];
-				WindowPresentCommands.Emplace(DrawWindowPassInputs, DrawWindow_RenderThread(GraphBuilder, DrawWindowPassInputs));
+				CompositeResults.Emplace(DrawWindowPassInputs, DrawWindow_RenderThread(GraphBuilder, DrawWindowPassInputs));
 			}
 
 			GraphBuilder.AddDispatchHint();
@@ -1671,18 +1568,58 @@ void FSlateRHIRenderer::DrawWindows_RenderThread(FRHICommandListImmediate& RHICm
 			DeferredUpdateContext.Renderer->ReleaseDrawBuffer(*DeferredUpdateContext.WindowDrawBuffer);
 		}
 
-		for (const FWindowPresentCommand& Command : WindowPresentCommands)
+		// Each batch is presented before the next one is composited, so no more than 8 swap chains are in flight.
+		for (const FWindowCompositeResult& Result : CompositeResults)
 		{
-			PresentWindow_RenderThread(RHICmdList, Command.Inputs, Command.Outputs);
+			OnBackBufferReadyToPresentDelegate.Broadcast(*Result.Inputs.Window, Result.Outputs.ViewportInfo);
+
+			UE::RenderCore::FPresentViewportRequest Request;
+			Request.Viewport = Result.Outputs.ViewportInfo.IsViewportRHI() ? Result.Outputs.ViewportInfo.GetViewportRHI() : nullptr;
+			Request.BackBuffer = Result.Outputs.OutputTextureRHI;
+			Request.bPresent = Result.Inputs.bPresent;
+			Request.bLockToVsync = Result.Inputs.bLockToVsync;
+			Present(Request);
 		}
-		WindowPresentCommands.Reset();
+		CompositeResults.Reset();
 
 		DeferredUpdates = {};
 
 	} while (WindowIndex < Windows.Num());
 }
 
-void FSlateRHIRenderer::DrawWindows_Private(FSlateDrawBuffer& WindowDrawBuffer)
+class FSlateRHIRenderer::FWindowsComposite final : public UE::RenderFrame::IRenderFrameComposite
+{
+public:
+	FWindowsComposite(FSlateRHIRenderer& InRenderer, TUniquePtr<FSlateDrawWindowsCommand> InCommand, FSlateDrawBuffer* InOwnedDrawBuffer)
+		: Renderer(InRenderer)
+		, Command(MoveTemp(InCommand))
+		, OwnedDrawBuffer(InOwnedDrawBuffer)
+	{
+	}
+
+	virtual ~FWindowsComposite() override
+	{
+		// The frame is destroyed after its last composite, or unexecuted; either way nothing reads the buffer after this.
+		if (OwnedDrawBuffer)
+		{
+			Renderer.ReleaseDrawBuffer(*OwnedDrawBuffer);
+		}
+	}
+
+	virtual void Composite_RenderThread(FRHICommandListImmediate& RHICmdList, TFunctionRef<void(const UE::RenderCore::FPresentViewportRequest&)> Present) override
+	{
+		Renderer.CompositeWindows_RenderThread(RHICmdList, Command->Windows, Command->DeferredUpdates, Present);
+	}
+
+private:
+	FSlateRHIRenderer& Renderer;
+	TUniquePtr<FSlateDrawWindowsCommand> Command;
+
+	/** The draw buffer the windows were batched into, when this composite owns its release. */
+	FSlateDrawBuffer* OwnedDrawBuffer;
+};
+
+FSlateDrawResult FSlateRHIRenderer::DrawWindows_Private(FSlateDrawBuffer& WindowDrawBuffer, bool bOwnsDrawBuffer)
 {
 	checkSlow(IsThreadSafeForSlateRendering());
 	CSV_SCOPED_TIMING_STAT(Slate, DrawWindows_Private);
@@ -1927,15 +1864,37 @@ void FSlateRHIRenderer::DrawWindows_Private(FSlateDrawBuffer& WindowDrawBuffer)
 		}
 	}
 
+	FSlateDrawResult Result;
+
 	if (!DrawWindowsCommand->IsEmpty())
 	{
-		ENQUEUE_RENDER_COMMAND(SlateDrawWindowsCommand)([this, DrawWindowsCommand = MoveTemp(DrawWindowsCommand)](FRHICommandListImmediate& RHICmdList)
-		{
-			DrawWindows_RenderThread(RHICmdList, DrawWindowsCommand->Windows, DrawWindowsCommand->DeferredUpdates);
-		});
+		Result.Composite = MakeUnique<FWindowsComposite>(*this, MoveTemp(DrawWindowsCommand), bOwnsDrawBuffer ? &WindowDrawBuffer : nullptr);
 
 		check(DeferredUpdateContexts.IsEmpty());
 	}
+	else if (bOwnsDrawBuffer)
+	{
+		ReleaseDrawBuffer(WindowDrawBuffer);
+	}
+
+	Result.DrawnWindows.Reserve(WindowsToRender.Num());
+
+	for (const FWindowToRender& WindowToRender : WindowsToRender)
+	{
+		Result.DrawnWindows.Add(StaticCastSharedRef<SWindow>(WindowToRender.Window->AsShared()));
+	}
+
+	Result.bScreenshotProcessed = bScreenshotProcessed;
+	Result.bDrawn = true;
+	return Result;
+}
+
+void FSlateRHIRenderer::FinishDrawWindows_Private(TConstArrayView<TWeakPtr<SWindow>> DrawnWindows, bool bScreenshotProcessed)
+{
+	// The draw released this lock before the finish, and the loading thread uses the same resources.
+	FScopeLock ScopeLock(GetResourceCriticalSection());
+
+	const TSharedRef<FSlateFontCache> FontCache = SlateFontServices->GetFontCache();
 
 	// The caller may release the array after this draw, even if the window was skipped.
 	const bool bScreenshotPending = ScreenshotState.ColorData != nullptr || ScreenshotState.ColorDataHDR != nullptr;
@@ -1945,9 +1904,12 @@ void FSlateRHIRenderer::DrawWindows_Private(FSlateDrawBuffer& WindowDrawBuffer)
 		ScreenshotState = {};
 	}
 
-	for (const FWindowToRender& WindowToRender : WindowsToRender)
+	for (const TWeakPtr<SWindow>& DrawnWindow : DrawnWindows)
 	{
-		SlateWindowRendered.Broadcast(*WindowToRender.Window);
+		if (const TSharedPtr<SWindow> Window = DrawnWindow.Pin())
+		{
+			SlateWindowRendered.Broadcast(*Window);
+		}
 	}
 
 	FlushPendingDeletes();

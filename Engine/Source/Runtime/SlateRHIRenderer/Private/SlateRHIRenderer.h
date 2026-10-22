@@ -33,6 +33,7 @@ struct FFastPathRenderingDataCleanUpList;
 
 struct FSlateDrawWindowPassInputs;
 struct FSlateDrawWindowPassOutputs;
+namespace UE::RenderCore { struct FPresentViewportRequest; }
 struct FSlateViewportInfo;
 struct FSlatePostProcessUpdateRequest;
 
@@ -54,6 +55,9 @@ public:
 	virtual void SetSystemResolution(uint32 Width, uint32 Height) override;
 	virtual void RestoreSystemResolution(const TSharedRef<SWindow> InWindow) override;
 	virtual void DrawWindows( FSlateDrawBuffer& InWindowDrawBuffer ) override;
+	virtual FSlateDrawResult DrawWindowsToResult(FSlateDrawBuffer& InWindowDrawBuffer) override;
+	virtual void FinishDrawWindows(FSlateDrawResult& Result) override;
+	virtual void SubmitDraw(FSlateDrawResult&& Result) override;
 	virtual void FlushCommands() const override;
 	virtual void Sync() const override;
 	virtual void ReleaseDynamicResource( const FSlateBrush& InBrush ) override;
@@ -113,9 +117,8 @@ private:
 										 FSlateViewportInfo& ViewportInfo, FSlateBatchData& BatchData, 
 										 FSlateBatchData& BatchDataHDR, TOptional<int32> NativeLayer, TInterval<int32> LayerRange);
 
-	void PresentWindow_RenderThread(FRHICommandListImmediate& RHICmdList, const FSlateDrawWindowPassInputs& DrawPassInputs, const FSlateDrawWindowPassOutputs& DrawPassOutputs);
-
-	void DrawWindows_RenderThread(FRHICommandListImmediate& RHICmdList, TConstArrayView<FSlateDrawWindowPassInputs> Windows, TConstArrayView<FRenderThreadUpdateContext> DeferredUpdates);
+	/** Composites the windows in batches and hands each window's present request to Present. Slate does not present. */
+	void CompositeWindows_RenderThread(FRHICommandListImmediate& RHICmdList, TConstArrayView<FSlateDrawWindowPassInputs> Windows, TConstArrayView<FRenderThreadUpdateContext> DeferredUpdates, TFunctionRef<void(const UE::RenderCore::FPresentViewportRequest&)> Present);
 
 	/** Loads all known textures from Slate styles */
 	void LoadUsedTextures();
@@ -123,11 +126,18 @@ private:
 	EPixelFormat GetViewportPixelFormat(const SWindow& Window, bool bDisplayFormatIsHDR);
 
 	/** 
-	 * Creates necessary resources to render a window and sends draw commands to the rendering thread
+	 * Creates necessary resources to render the windows and returns their composite for the caller to enqueue.
 	 *
 	 * @param WindowDrawBuffer	The buffer containing elements to draw 
+	 * @param bOwnsDrawBuffer	If true, the returned composite (or this function, when nothing drew) releases the buffer; otherwise the caller does.
 	 */
-	void DrawWindows_Private(FSlateDrawBuffer& InWindowDrawBuffer);
+	FSlateDrawResult DrawWindows_Private(FSlateDrawBuffer& InWindowDrawBuffer, bool bOwnsDrawBuffer);
+
+	/** The game thread work after a draw's render frame is enqueued. */
+	void FinishDrawWindows_Private(TConstArrayView<TWeakPtr<SWindow>> DrawnWindows, bool bScreenshotProcessed);
+
+	/** The windows drawn this tick, composited by the render frame executor, which presents them. */
+	class FWindowsComposite;
 
 	/**
 	 * Delete the updateable textures we've marked for delete that have already had their GPU resources released, but may

@@ -22,6 +22,9 @@ public class SlateCore : ModuleRules
 			"ImageCore",
 		]);
 
+		// FSlateDrawResult owns a render frame composite; only its destructor needs the type.
+		PrivateIncludePathModuleNames.Add("RenderCore");
+
 		if (Target.bCompileAgainstApplicationCore)
 		{
 			PublicDependencyModuleNames.Add("ApplicationCore");

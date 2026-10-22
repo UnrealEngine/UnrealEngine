@@ -62,6 +62,7 @@ UnrealEngine.cpp: Implements the UEngine class and helpers.
 #include "GameFramework/GameModeBase.h"
 #include "Performance/LatencyMarkerModule.h"
 #include "Performance/MaxTickRateHandlerModule.h"
+#include "PresentViewport.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkinnedAssetCommon.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -3149,26 +3150,12 @@ void UEngine::SetSimulationLatencyMarkerEnd(uint64 FrameNumber)
 
 void UEngine::SetPresentLatencyMarkerStart(uint64 FrameNumber)
 {
-	IModularFeatures::Get().LockModularFeatureList();
-	TArray<ILatencyMarkerModule*> LatencyMarkerModules = IModularFeatures::Get().GetModularFeatureImplementations<ILatencyMarkerModule>(ILatencyMarkerModule::GetModularFeatureName());
-	IModularFeatures::Get().UnlockModularFeatureList();
-
-	for (ILatencyMarkerModule* LatencyMarkerModule : LatencyMarkerModules)
-	{
-		LatencyMarkerModule->SetPresentLatencyMarkerStart(FrameNumber);
-	}
+	UE::RenderCore::SetPresentLatencyMarkerStart(FrameNumber);
 }
 
 void UEngine::SetPresentLatencyMarkerEnd(uint64 FrameNumber)
 {
-	IModularFeatures::Get().LockModularFeatureList();
-	TArray<ILatencyMarkerModule*> LatencyMarkerModules = IModularFeatures::Get().GetModularFeatureImplementations<ILatencyMarkerModule>(ILatencyMarkerModule::GetModularFeatureName());
-	IModularFeatures::Get().UnlockModularFeatureList();
-
-	for (ILatencyMarkerModule* LatencyMarkerModule : LatencyMarkerModules)
-	{
-		LatencyMarkerModule->SetPresentLatencyMarkerEnd(FrameNumber);
-	}
+	UE::RenderCore::SetPresentLatencyMarkerEnd(FrameNumber);
 }
 
 

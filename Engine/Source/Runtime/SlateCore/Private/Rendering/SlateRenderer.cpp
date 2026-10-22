@@ -5,8 +5,14 @@
 #include "Fonts/FontCache.h"
 #include "Fonts/FontMeasure.h"
 #include "Widgets/SWindow.h"
+#include "RenderFrame.h"
 
 DEFINE_STAT(STAT_SlatePreFullBufferTime);
+
+FSlateDrawResult::FSlateDrawResult() = default;
+FSlateDrawResult::~FSlateDrawResult() = default;
+FSlateDrawResult::FSlateDrawResult(FSlateDrawResult&& Other) = default;
+FSlateDrawResult& FSlateDrawResult::operator=(FSlateDrawResult&& Other) = default;
 
 /* FSlateFontCacheProvider interface
  *****************************************************************************/

@@ -24,6 +24,31 @@ class FSceneInterface;
 class FSlateRenderer;
 struct FSlateBrush;
 
+namespace UE::RenderFrame
+{
+	struct IRenderFrameComposite;
+}
+
+/**
+ * What one window draw produces. The caller puts Composite in a render frame and enqueues it, then passes this to
+ * FSlateRenderer::FinishDrawWindows. FSlateRenderer::SubmitDraw does both for callers that don't own a render frame.
+ */
+struct FSlateDrawResult
+{
+	SLATECORE_API FSlateDrawResult();
+	SLATECORE_API ~FSlateDrawResult();
+	SLATECORE_API FSlateDrawResult(FSlateDrawResult&& Other);
+	SLATECORE_API FSlateDrawResult& operator=(FSlateDrawResult&& Other);
+
+	/** Composites the drawn windows. Null if nothing drew. */
+	TUniquePtr<UE::RenderFrame::IRenderFrameComposite> Composite;
+
+	/** Set by the draw for FinishDrawWindows. */
+	TArray<TWeakPtr<SWindow>> DrawnWindows;
+	bool bScreenshotProcessed = false;
+	bool bDrawn = false;
+};
+
 namespace UE::Slate
 {
 	/**
@@ -239,7 +264,10 @@ public:
 		}
 		~FScopedAcquireDrawBuffer()
 		{
-			SlateRenderer.ReleaseDrawBuffer(DrawBuffer);
+			if (bReleaseOnDestroy)
+			{
+				SlateRenderer.ReleaseDrawBuffer(DrawBuffer);
+			}
 		}
 		FScopedAcquireDrawBuffer(const FScopedAcquireDrawBuffer&) = delete;
 		FScopedAcquireDrawBuffer& operator=(const FScopedAcquireDrawBuffer&) = delete;
@@ -249,9 +277,17 @@ public:
 			return DrawBuffer;
 		}
 
+		/** Hands the release to whoever now owns the buffer, such as FSlateRenderer::DrawWindowsToResult. */
+		FSlateDrawBuffer& Detach()
+		{
+			bReleaseOnDestroy = false;
+			return DrawBuffer;
+		}
+
 	private:
 		FSlateRenderer& SlateRenderer;
 		FSlateDrawBuffer& DrawBuffer;
+		bool bReleaseOnDestroy = true;
 	};
 
 public:
@@ -320,6 +356,29 @@ public:
 	 * @param WindowDrawBuffer	The buffer containing elements to draw 
 	 */
 	virtual void DrawWindows( FSlateDrawBuffer& InWindowDrawBuffer ) = 0;
+
+	/**
+	 * Draws the windows like DrawWindows, but returns the composite instead of submitting it. Renderers without render frames draw and submit as
+	 * DrawWindows does and return an empty result. Takes ownership of InWindowDrawBuffer and releases it once nothing reads it, which may be after
+	 * the render frame executes.
+	 */
+	[[nodiscard]] virtual FSlateDrawResult DrawWindowsToResult(FSlateDrawBuffer& InWindowDrawBuffer)
+	{
+		DrawWindows(InWindowDrawBuffer);
+		ReleaseDrawBuffer(InWindowDrawBuffer);
+		return FSlateDrawResult();
+	}
+
+	/** Finishes a DrawWindowsToResult draw. Call after the render frame holding its composite is enqueued. */
+	virtual void FinishDrawWindows(FSlateDrawResult& Result)
+	{
+	}
+
+	/** Enqueues Result's composite as its own render frame, then finishes the draw. For callers that don't own a render frame. */
+	virtual void SubmitDraw(FSlateDrawResult&& Result)
+	{
+		FinishDrawWindows(Result);
+	}
 	
 	/** Callback that fires after Slate has rendered each window, each frame */
 	DECLARE_MULTICAST_DELEGATE_OneParam( FOnSlateWindowRendered, SWindow& );

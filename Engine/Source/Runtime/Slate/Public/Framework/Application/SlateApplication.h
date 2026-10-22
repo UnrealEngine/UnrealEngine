@@ -47,6 +47,7 @@ class IWidgetReflector;
 class SNotificationItem;
 class SViewport;
 class FSlateUser;
+struct FSlateDrawResult;
 class FSlateVirtualUserHandle;
 
 enum class ESlateDebuggingInputEvent : uint8;
@@ -62,6 +63,15 @@ DECLARE_DELEGATE(FModalWindowStackEnded)
 DECLARE_DELEGATE_RetVal_TwoParams(bool, FOnWindowAction, const TSharedRef<FGenericWindow>&, EWindowAction::Type);
 
 DECLARE_DELEGATE_RetVal(bool, FDragDropCheckingOverride);
+
+/** What FSlateApplication::TickAndDraw produces: the window draw, and the widget tick that FinishTickAndDraw completes after it is submitted. */
+struct FSlateTickAndDrawResult
+{
+	FSlateDrawResult Draw;
+
+	/** Delta time the widgets ticked with. Unset when the widgets did not tick. */
+	TOptional<float> WidgetsDeltaTime;
+};
 
 
 /** Allow widgets to find out when someone clicked outside them. Currently needed by MenuAnchros. */
@@ -413,8 +423,18 @@ public:
 	/** Occurs before Tick(), after all pointer and keyboard input has been processed. */
 	SLATE_API void FinishedInputThisFrame();
 
-	/** Ticks this application */
+	/** Ticks this application and submits its window draw. */
 	SLATE_API void Tick(ESlateTickType TickType = ESlateTickType::All);
+
+	/**
+	 * Ticks this application like Tick, but returns the window draw instead of submitting it. The caller enqueues the result's composite in a
+	 * render frame, then passes the result to FinishTickAndDraw. Nothing may run between the two: code that destroys a window the draw
+	 * references would free it before the render frame executes.
+	 */
+	[[nodiscard]] SLATE_API FSlateTickAndDrawResult TickAndDraw(ESlateTickType TickType);
+
+	/** Finishes a TickAndDraw after its composite is enqueued: finishes the window draw, then completes the widget tick (post-tick event). */
+	SLATE_API void FinishTickAndDraw(FSlateTickAndDrawResult& Result);
 
 	/** Returns true if we are currently ticking the SlateApplication. */
 	SLATE_API bool IsTicking() const;
@@ -1322,17 +1342,23 @@ protected:
 	SLATE_API void TickPlatform(float DeltaTime);
 
 	/**
-	 * Ticks and paints the actual Slate portion of the application.
+	 * Ticks and paints the actual Slate portion of the application. Submit the draw, then call FinishTickAndDrawWidgets.
 	 */
-	SLATE_API void TickAndDrawWidgets(float DeltaTime);
+	[[nodiscard]] SLATE_API FSlateDrawResult TickAndDrawWidgets(float DeltaTime);
+
+	/** Completes TickAndDrawWidgets after its draw is submitted. */
+	SLATE_API void FinishTickAndDrawWidgets(float DeltaTime);
 
 	/** Draws Slate windows. Should only be called by the application's main loop or renderer. */
-	SLATE_API void DrawWindows();
+	[[nodiscard]] SLATE_API FSlateDrawResult DrawWindows();
 
 	/**
 	 * Draws slate windows, optionally only drawing the passed in window
 	 */
-	SLATE_API void PrivateDrawWindows( TSharedPtr<SWindow> DrawOnlyThisWindow = nullptr );
+	[[nodiscard]] SLATE_API FSlateDrawResult PrivateDrawWindows( TSharedPtr<SWindow> DrawOnlyThisWindow = nullptr );
+
+	/** Enqueues a window draw as its own render frame and finishes it, for draws not submitted by the engine loop. */
+	SLATE_API void SubmitDraw(FSlateDrawResult&& Result);
 
 	/**
 	 * Pre-pass step before drawing windows to compute geometry size and reshape autosized windows

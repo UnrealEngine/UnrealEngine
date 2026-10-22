@@ -1251,10 +1251,10 @@ bool FSlateApplication::IsWindowHousingInteractiveTooltip(const TSharedRef<const
 	return false;
 }
 
-void FSlateApplication::DrawWindows()
+FSlateDrawResult FSlateApplication::DrawWindows()
 {
 	SCOPED_NAMED_EVENT_TEXT("Slate::DrawWindows", FColor::Magenta);
-	PrivateDrawWindows();
+	return PrivateDrawWindows(nullptr);
 }
 
 struct FDrawWindowArgs
@@ -1480,12 +1480,12 @@ TArray<SWindow*> GatherAllDescendants(const TArray< TSharedRef<SWindow> >& InWin
 	return GatheredDescendants;
 }
 
-void FSlateApplication::PrivateDrawWindows( TSharedPtr<SWindow> DrawOnlyThisWindow )
+FSlateDrawResult FSlateApplication::PrivateDrawWindows( TSharedPtr<SWindow> DrawOnlyThisWindow )
 {
 	if (GSlateSkipWidgetDrawingInHeadlessMode && !FApp::CanEverRender())
 	{
 		// early out, as window "drawing" can take 1-2ms of a -nullrhi PC game
-		return;
+		return FSlateDrawResult();
 	}
 
 	check(Renderer.IsValid());
@@ -1573,7 +1573,15 @@ void FSlateApplication::PrivateDrawWindows( TSharedPtr<SWindow> DrawOnlyThisWind
 			DrawWindowArgs.OutDrawBuffer.RemoveUnusedWindowElement(AllWindows);
 		}
 
-		Renderer->DrawWindows( DrawWindowArgs.OutDrawBuffer );
+		return Renderer->DrawWindowsToResult(ScopedDrawBuffer.Detach());
+	}
+}
+
+void FSlateApplication::SubmitDraw(FSlateDrawResult&& Result)
+{
+	if (Renderer.IsValid())
+	{
+		Renderer->SubmitDraw(MoveTemp(Result));
 	}
 }
 
@@ -1699,6 +1707,37 @@ static const TCHAR* LexToString(ESlateTickType TickType)
 
 void FSlateApplication::Tick(ESlateTickType TickType)
 {
+	FSlateTickAndDrawResult Result = TickAndDraw(TickType);
+
+	FScopeLock SlateTickAccess(&SlateTickCriticalSection);
+	TGuardValue<bool> IsTickingGuard(bIsTicking, true);
+
+	SubmitDraw(MoveTemp(Result.Draw));
+
+	if (Result.WidgetsDeltaTime.IsSet())
+	{
+		FinishTickAndDrawWidgets(Result.WidgetsDeltaTime.GetValue());
+	}
+}
+
+void FSlateApplication::FinishTickAndDraw(FSlateTickAndDrawResult& Result)
+{
+	FScopeLock SlateTickAccess(&SlateTickCriticalSection);
+	TGuardValue<bool> IsTickingGuard(bIsTicking, true);
+
+	if (Renderer.IsValid())
+	{
+		Renderer->FinishDrawWindows(Result.Draw);
+	}
+
+	if (Result.WidgetsDeltaTime.IsSet())
+	{
+		FinishTickAndDrawWidgets(Result.WidgetsDeltaTime.GetValue());
+	}
+}
+
+FSlateTickAndDrawResult FSlateApplication::TickAndDraw(ESlateTickType TickType)
+{
 	LLM_SCOPE_BYTAG(UI_Slate);
 
 	SCOPE_TIME_GUARD(TEXT("FSlateApplication::Tick"));
@@ -1712,6 +1751,8 @@ void FSlateApplication::Tick(ESlateTickType TickType)
 	TGuardValue<bool> IsTickingGuard(bIsTicking, true);
 
 	SCOPED_NAMED_EVENT_F(TEXT("Slate::Tick (%s)"), FColor::Magenta, LexToString(TickType));
+
+	FSlateTickAndDrawResult Result;
 
 	{
 		SCOPE_CYCLE_COUNTER(STAT_SlateTickTime);
@@ -1742,9 +1783,12 @@ void FSlateApplication::Tick(ESlateTickType TickType)
 
 		if (EnumHasAnyFlags(TickType, ESlateTickType::Widgets))
 		{
-			TickAndDrawWidgets(DeltaTime);
+			Result.Draw = TickAndDrawWidgets(DeltaTime);
+			Result.WidgetsDeltaTime = DeltaTime;
 		}
 	}
+
+	return Result;
 }
 
 bool FSlateApplication::IsTicking() const
@@ -1866,8 +1910,10 @@ void FSlateApplication::TickPlatform(float DeltaTime)
 	}
 }
 
-void FSlateApplication::TickAndDrawWidgets(float DeltaTime)
+FSlateDrawResult FSlateApplication::TickAndDrawWidgets(float DeltaTime)
 {
+	FSlateDrawResult Result;
+
 	if (Renderer.IsValid())
 	{
 		// Release any temporary material or texture resources we may have cached and are reporting to prevent
@@ -1937,13 +1983,21 @@ void FSlateApplication::TickAndDrawWidgets(float DeltaTime)
 			}
 
 			// Draw all windows
-			DrawWindows();
+			Result = DrawWindows();
 
 #if WITH_ACCESSIBILITY
 			AccessibleMessageHandler->Tick();
 #endif
 		}
 	}
+
+	return Result;
+}
+
+void FSlateApplication::FinishTickAndDrawWidgets(float DeltaTime)
+{
+	LLM_SCOPE_BYTAG(UI_Slate);
+	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(UI);
 
 	{
 		// SCOPE_CYCLE_COUNTER(STAT_SlatePostTickEvent);
@@ -2401,7 +2455,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				TickTime();
 
 				// Tick and render Slate
-				TickAndDrawWidgets(DeltaTime);
+				SubmitDraw(TickAndDrawWidgets(DeltaTime));
+				FinishTickAndDrawWidgets(DeltaTime);
 				
 				Renderer->EndFrame();
 			}
@@ -4600,7 +4655,7 @@ void FSlateApplication::GotoLineInSource(const FString& FileName, int32 LineNumb
 
 void FSlateApplication::ForceRedrawWindow(const TSharedRef<SWindow>& InWindowToDraw)
 {
-	PrivateDrawWindows( InWindowToDraw );
+	SubmitDraw(PrivateDrawWindows( InWindowToDraw ));
 }
 
 bool FSlateApplication::TakeScreenshot(const TSharedRef<SWidget>& Widget, TArray<FColor>&OutColorData, FIntVector& OutSize)
@@ -4649,7 +4704,7 @@ bool FSlateApplication::TakeScreenshot(const TSharedRef<SWidget>& Widget, const 
 	TakeScreenshotCommon(Widget, InnerWidgetArea, ScreenshotRect, WidgetWindow.Get());
 
 	Renderer->PrepareToTakeScreenshot(ScreenshotRect, &OutColorData, WidgetWindow.Get());
-	PrivateDrawWindows(WidgetWindow);
+	SubmitDraw(PrivateDrawWindows(WidgetWindow));
 
 	OutSize.X = ScreenshotRect.Size().X;
 	OutSize.Y = ScreenshotRect.Size().Y;
@@ -4672,7 +4727,7 @@ bool FSlateApplication::TakeHDRScreenshot(const TSharedRef<SWidget>& Widget, con
 	TakeScreenshotCommon(Widget, InnerWidgetArea, ScreenshotRect, WidgetWindow.Get());
 
 	Renderer->PrepareToTakeHDRScreenshot(ScreenshotRect, &OutColorData, WidgetWindow.Get());
-	PrivateDrawWindows(WidgetWindow);
+	SubmitDraw(PrivateDrawWindows(WidgetWindow));
 
 	OutSize.X = ScreenshotRect.Size().X;
 	OutSize.Y = ScreenshotRect.Size().Y;
@@ -7336,7 +7391,7 @@ bool FSlateApplication::OnSizeChanged( const TSharedRef< FGenericWindow >& Platf
 		
 		if ( !bWasMinimized && Window->IsRegularWindow() && !Window->HasOSWindowBorder() && Window->IsVisible() && Window->IsDrawingEnabled() )
 		{
-			PrivateDrawWindows( Window );
+			SubmitDraw(PrivateDrawWindows( Window ));
 		}
 
 		if( !bWasMinimized && Window->IsVisible() && Window->IsRegularWindow() && Window->IsAutosized() )
@@ -7360,7 +7415,7 @@ void FSlateApplication::OnOSPaint( const TSharedRef< FGenericWindow >& PlatformW
 	if (GIsEditor)
 	{
 		TSharedPtr< SWindow > Window = FSlateWindowHelper::FindWindowByPlatformWindow(SlateWindows, PlatformWindow);
-		PrivateDrawWindows(Window);
+		SubmitDraw(PrivateDrawWindows(Window));
 		Renderer->FlushCommands();
 	}
 }
