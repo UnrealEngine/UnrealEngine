@@ -33,6 +33,13 @@ namespace UE::SolarisReferenceViewerExtension::Private
 		TEXT("dependencies (component nodes + their Solaris-resolved assets). Default off."),
 		ECVF_Default);
 
+	static int32 GDagDepth = -1;
+	static FAutoConsoleVariableRef CVarDagDepth(
+		TEXT("SolarisReferenceViewerExtension.dagDepth"),
+		GDagDepth,
+		TEXT("Additive-DAG walk depth: <0 = full closure (default), 0 = direct only, N = N edge-hops."),
+		ECVF_Default);
+
 	static const UE::AssetRegistry::EDependencyProperty HardGameProperties =
 		UE::AssetRegistry::EDependencyProperty::Hard |
 		UE::AssetRegistry::EDependencyProperty::Game;
@@ -185,7 +192,7 @@ namespace UE::SolarisReferenceViewerExtension::Private
 			AssetPackages.Append(Held);
 		}
 		TSet<FName> DagPackages;
-		ISolarisModule::Get().GetRuntime()->GetVerseClassAssetDependencies(VerseClass, DagPackages);
+		ISolarisModule::Get().GetRuntime()->GetVerseClassAssetDependencies(VerseClass, GDagDepth, DagPackages);
 		AssetPackages.Append(DagPackages);
 
 		for (const FName AssetPackage : AssetPackages)
@@ -209,7 +216,7 @@ namespace UE::SolarisReferenceViewerExtension::Private
 		TArray<FAssetDependency>& InOutDeps)
 	{
 		TArray<TPair<FName, uLang::CUTF8String>> Referencers;
-		if (!ISolarisModule::Get().GetRuntime()->GetVerseClassesReferencingAsset(Args.AssetId.PackageName, Referencers))
+		if (!ISolarisModule::Get().GetRuntime()->GetVersePathsReferencingAsset(Args.AssetId.PackageName, GDagDepth, Referencers))
 		{
 			return;
 		}

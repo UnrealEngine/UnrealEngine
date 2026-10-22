@@ -28,13 +28,9 @@ class UVerseClass;
 class FSolIdeDataSource;
 class ISolIdeDataSource;
 class IVplHost;
+class FAssetUsageInjection;
 class FVersePathInjection;
 class FVerseSymbolIndexSourceInjection;
-
-namespace UE::VersePackage
-{
-	class FAssetUsageInjection;
-}
 
 namespace uLang
 {
@@ -69,6 +65,7 @@ public:
 	virtual void ReleaseCompilationArtifacts() override;
 	virtual void UpdateUsedPluginDependencies() override;
 	virtual bool GetUsedPluginDependencies(TMap<FString, TArray<FName>>& OutDependencyMap) override;
+	virtual void UpdateUsedAssetDependencies() override;
 	virtual bool GetUsedAssetDependencies(TMap<FString, TArray<FName>>& OutAssetDependencyMap) override;
 	virtual bool GetPersistentWeakMaps(TMap<FString, TArray<FName>>& OutWeakMaps, TMap<FString, TArray<FName>>& OutExternalWriteWeakMaps) override;
 	virtual bool SetBuildManager(const uLang::TSRef<uLang::CProgramBuildManager>& InBuildManager) override;
@@ -99,9 +96,6 @@ private:
 	/** Updates the exported metadata cache with the `exported_metadata` usage information gathered from a successful compilation. */
 	void UpdateExportedMetadata();
 
-	/** Commits the asset usage FAssetUsageInjection staged during a successful compilation. */
-	void UpdateUsedAssetDependencies();
-
 	/**
 	* Records the diagnostics each just-compiled package produced, so they can be re-emitted while later
 	* incremental builds skip that package. Packages skipped by this build keep what they cached before.
@@ -127,7 +121,7 @@ private:
 	uLang::TSRef<uLang::CSourcePackage> SourcePackage;
 	uLang::TSPtr<uLang::CProgramBuildManager> BuildManager;
 	uLang::TSPtr<FVersePathInjection> VersePathInjection;
-	uLang::TOptional<uLang::TModularFeatureRegHandle<UE::VersePackage::FAssetUsageInjection>> AssetUsageInjection;
+	uLang::TOptional<uLang::TModularFeatureRegHandle<FAssetUsageInjection>> AssetUsageInjection;
 	uLang::TOptional<uLang::TModularFeatureRegHandle<uLang::CDeprecatedUsageTelemetryInjection>> DeprecatedUsageTelemetryInjection;
 	uLang::TOptional<uLang::TModularFeatureRegHandle<FVerseMarketplaceInjection>> MarketplaceInjection;
 	uLang::TOptional<uLang::TModularFeatureRegHandle<FVerseExportMetadataInjection>> VerseExportMetadataInjection;

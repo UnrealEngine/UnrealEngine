@@ -91,22 +91,23 @@ public:
 	virtual void EnqueueReinstancingTask(UClass* OldClass, UVerseClass* NewClass) override;
 	virtual void ProcessReinstancingQueue() override;
 
-	virtual bool IsAssetPackageReachableFrom(const UE::VersePackage::FPackageSet& Roots, const FName AssetPackageName) override;
-	virtual void ForEachSoftObjectPathReachableFrom(const UE::VersePackage::FPackageSet& Roots, TFunctionRef<void(const FSoftObjectPath&)> Visitor) override;
-	virtual bool GetPackagePreloadDependencies(const FName VersePackageName, TSet<FPrimaryAssetId>& OutPreloadDependencies) override;
-	virtual bool GetVerseClassAssetDependencies(const UClass* VerseClass, TSet<FName>& OutAssetPackages) override;
-	virtual bool GetVerseClassesReferencingAsset(const FName AssetPackageName, TArray<TPair<FName, uLang::CUTF8String>>& OutVerseClasses) override;
+	virtual bool GetAssetPackageExports(const FName VersePackageName, FVersePathAssetPathMap& OutAssetExports) override;
+	virtual bool SetAssetPackageExports(const FName VersePackageName, const FVersePathAssetPathMap& AssetExports) override;
+	virtual bool GetPackageAssetDependencies(const FName VersePackageName, TArray<FName>& OutAssetDependencies) override;
+	virtual bool SetPackageAssetDependencies(const FName VersePackageName, const TArray<FName>& UsedAssets) override;
+	virtual bool SetAssetGraph(const FName VersePackageName, const FVersePathDepsMap& AssetGraph) override;
+	virtual bool GetVersePathDirectDependencies(const FName VersePackageName, const uLang::CUTF8String& VerseScopePath, TSet<FName>& OutDirectAssets, TArray<TPair<FName, uLang::CUTF8String>>& OutDefinitionEdges) override;
+	virtual bool GetVersePathAssetDependencies(const FName VersePackageName, const uLang::CUTF8String& VerseScopePath, int32 MaxDepth, TSet<FName>& OutAssetPackages) override;
+	virtual bool GetVersePathsReferencingAsset(const FName AssetPackageName, int32 MaxDepth, TArray<TPair<FName, uLang::CUTF8String>>& OutVersePaths) override;
 	virtual void GetAllCompiledPackageNames(TArray<FName>& OutPackageNames) override;
+	virtual bool GetVerseClassAssetDependencies(const UClass* VerseClass, int32 MaxDepth, TSet<FName>& OutAssetPackages) override;
 	virtual bool GetPackagePluginDependencies(const FName VersePackageName, TArray<FName>& OutPluginDependencies) override;
 	virtual bool SetPackagePluginDependencies(const FName VersePackageName, const TArray<FName>& PluginDependencies) override;
-
-	/** Call when build succeeds.  Any staged usages become source of truth. */
-	void CommitStagedAssetUsage();
-
-	/** Call when build fails. */
-	void DiscardStagedAssetUsage();
-
-	FCompiledPackageRegistry& GetCompiledPackageRegistry();
+	virtual bool GetPackagePreloadExports(const FName VersePackageName, FVersePathPreloadPathMap& OutAssetExports) override;
+	virtual bool SetPackagePreloadExports(const FName VersePackageName, const FVersePathPreloadPathMap& AssetExports) override;
+	virtual bool SetPackagePreloadExportObjectPaths(const FName VersePackageName, const FVersePathPreloadObjectPathMap& ObjectPaths) override;
+	virtual bool GetPackagePreloadDependencies(const FName VersePackageName, TSet<FPrimaryAssetId>& OutPreloadDependencies) override;
+	virtual bool SetPackagePreloadDependencies(const FName VersePackageName, const TSet<FPrimaryAssetId>& PreloadDependencies) override;
 
 	virtual bool GetPackageExportedMetadata(const FName VersePackageName, uLang::TArray<uLang::SExportedMetadata>& OutEntries) override;
 	virtual bool SetPackageExportedMetadata(const FName VersePackageName, const uLang::TArray<uLang::SExportedMetadata>& Entries) override;

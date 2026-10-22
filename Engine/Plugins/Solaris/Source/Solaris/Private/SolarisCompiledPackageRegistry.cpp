@@ -1,16 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SolarisCompiledPackageRegistry.h"
-#include "AssetRegistry/AssetData.h"
-#include "AssetRegistry/IAssetRegistry.h"
-#include "Async/TransactionallySafeMutex.h"
-#include "Misc/ScopeLock.h"
-#include "Modules/ModuleManager.h"
 #include "SolarisCVars.h"
-#include "SolarisModule.h"
 #include "SolarisRuntime.h"
 #include "UObject/MetaData.h"
-#include "UObject/ObjectKey.h"
 #include "ULangUEUtils.h"
 #include "VerseVM/VVMNames.h"
 #include "VerseVM/VVMPackageName.h"
@@ -57,170 +50,13 @@ void FCompiledPackageRegistry::AddCompiledUPackage(UPackage* Package)
 	}, EGetObjectsFlags::None);
 }
 
-#if WITH_EDITORONLY_DATA
-namespace
-{
-	/**
-	 * What loaded digests' payloads carried, keyed by digest, until their packages are registered. Not a member:
-	 * payloads load on the async loading thread, possibly before the runtime has created its registry.
-	 */
-	FTransactionallySafeMutex StagedDigestPreloadsMutex;
-	TMap<FObjectKey, TArray<FPreloadAssetSet>> StagedDigestPreloads;
-}
-#endif // WITH_EDITORONLY_DATA
-
 void FCompiledPackageRegistry::Register(FName VersePackageName, FCompiledPackage& CompiledPackage, UObject* GeneratedType)
 {
-	using namespace UE::VersePackage;
-
-	UVerseDigest* Digest = Cast<UVerseDigest>(GeneratedType);
-	// A package can be added again without having been released, re-registering digests that already contributed.
-	const bool bNewDigest = Digest && CompiledPackage.Digests[GetDigestVariantIndex(Digest->Variant)] != Digest;
 	CompiledPackage.Register(GeneratedType);
 
-	if (Digest)
+	if (UVerseDigest* NewDigest = Cast<UVerseDigest>(GeneratedType))
 	{
-		AssetsPackages.FindOrAdd(VersePackageName).SetFromDigest(Digest);
-
-#if WITH_EDITORONLY_DATA
-		// The list of preload assets is coalesced at publish-time to a JSON file, and it's expected that this will
-		// include the preload assets of cooked packages as well as source ones.
-		if (CompiledPackage.bWasLoaded && bNewDigest && Verse::bProcessPreloadAttributes)
-		{
-			TArray<FPreloadAssetSet> PreloadableAssets;
-			if (TakeStagedDigestPreloads(*Digest, PreloadableAssets))
-			{
-				FAssetUsageNodeMap Nodes;
-				Nodes.Reserve(PreloadableAssets.Num());
-				for (FPreloadAssetSet& PreloadSet : PreloadableAssets)
-				{
-					Nodes.Add(FULangConversionUtils::FStringToULangStr(PreloadSet.VersePath), FAssetUsageNode(PreloadSet.PreloadAssets.Array()));
-				}
-				CompiledPackage.AssetUsage = FAssetUsageGraph(FSoftObjectPaths{}, MoveTemp(Nodes));
-				OnPackageAssetUsageChanged(VersePackageName);
-			}
-			else
-			{
-				UE_LOGF(LogSolarisCompiledPackageRegistry, Error, "Cooked digest `%ls` staged no `@preload` sets as it loaded (was its payload loaded?); %ls contributes no preloads.",
-					*Digest->GetPathName(),
-					*VersePackageName.ToString());
-			}
-		}
-#endif // WITH_EDITORONLY_DATA
-	}
-}
-
-TArray<FPreloadAssetSet> FCompiledPackageRegistry::GetDigestPreloads(const UVerseDigest& Digest)
-{
-	const FName VersePackageName = Verse::FPackageName::GetVersePackageNameFromUPackagePath(Digest.GetPackage()->GetFName());
-	const FCompiledPackageRegistry& Registry = FModuleManager::GetModuleChecked<FSolarisModule>(TEXT("Solaris")).GetSolarisRuntime()->GetCompiledPackageRegistry();
-	TArray<FPreloadAssetSet> PreloadableAssets;
-	if (!Registry.GetPackagePreloadableAssets(VersePackageName, PreloadableAssets))
-	{
-		UE_LOGF(LogSolarisCompiledPackageRegistry, Error, "Verse package %ls is unknown to the compiled package registry; digest %ls carries no preloads.",
-			*VersePackageName.ToString(),
-			*Digest.GetPathName());
-	}
-	return PreloadableAssets;
-}
-
-#if WITH_EDITORONLY_DATA
-void FCompiledPackageRegistry::StageDigestPreloads(const UVerseDigest& Digest, TArray<FPreloadAssetSet>&& PreloadableAssets)
-{
-	if (!Verse::bProcessPreloadAttributes)
-	{
-		return;
-	}
-
-	UE::TScopeLock Lock(StagedDigestPreloadsMutex);
-	StagedDigestPreloads.Add(FObjectKey(&Digest), MoveTemp(PreloadableAssets));
-}
-
-bool FCompiledPackageRegistry::TakeStagedDigestPreloads(const UVerseDigest& Digest, TArray<FPreloadAssetSet>& OutPreloadableAssets)
-{
-	UE::TScopeLock Lock(StagedDigestPreloadsMutex);
-	return StagedDigestPreloads.RemoveAndCopyValue(FObjectKey(&Digest), OutPreloadableAssets);
-}
-#endif // WITH_EDITORONLY_DATA
-
-namespace
-{
-	/**
-	 * The preload's primary asset id, or an invalid one (logged as an error) if it has none. An asset the AssetRegistry
-	 * doesn't have is waited for, with a warning if that finds it: the preloads of QueriedPackageName were requested
-	 * before the AssetRegistry had processed the plugin containing it.
-	 */
-	FPrimaryAssetId ResolvePreload(const FSoftObjectPath& ObjectPath, const FString& ClassVersePath, FName QueriedPackageName)
-	{
-		IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
-		FAssetData AssetData = AssetRegistry.GetAssetByObjectPath(ObjectPath);
-		if (!AssetData.IsValid())
-		{
-			AssetRegistry.WaitForPackage(ObjectPath.GetLongPackageName());
-			AssetData = AssetRegistry.GetAssetByObjectPath(ObjectPath);
-			if (!AssetData.IsValid())
-			{
-				UE_LOGF(LogSolarisCompiledPackageRegistry, Error, "`@preload` asset `%ls` in `%ls` is not in the AssetRegistry, even after waiting for its package; it is missing from the preloads of %ls.",
-					*ObjectPath.ToString(),
-					*ClassVersePath,
-					*QueriedPackageName.ToString());
-				return FPrimaryAssetId();
-			}
-			UE_LOGF(LogSolarisCompiledPackageRegistry, Warning, "`@preload` asset `%ls` in `%ls` was only in the AssetRegistry after waiting for its package: the preloads of %ls were requested before the AssetRegistry had processed the plugin containing it.",
-				*ObjectPath.ToString(),
-				*ClassVersePath,
-				*QueriedPackageName.ToString());
-		}
-
-		const FPrimaryAssetId PreloadId = AssetData.GetPrimaryAssetId();
-		UE_CLOGF(!PreloadId.IsValid(), LogSolarisCompiledPackageRegistry, Error, "`@preload` asset `%ls` in `%ls` has no primary asset id; it is missing from the preloads of %ls.",
-			*ObjectPath.ToString(),
-			*ClassVersePath,
-			*QueriedPackageName.ToString());
-		return PreloadId;
-	}
-
-	/**
-	 * Adds the preloads of the node at ClassVersePath to OutPreloads, upgrading the node to them in place if every one
-	 * resolves. A node with a miss keeps its paths rather than settling into an incomplete set, so the next call
-	 * resolves it again.
-	 */
-	void ResolvePreloads(const UE::VersePackage::FSoftObjectPaths& Paths, const uLang::CUTF8String& ClassVersePath, const UE::VersePackage::FAssetUsageNode& Node,
-		FName QueriedPackageName, TSet<FPrimaryAssetId>& OutPreloads)
-	{
-		using namespace UE::VersePackage;
-
-		const FAssetUsageNode::FPreloads& Preloads = Node.GetPreloads();
-		if (const TArray<FPrimaryAssetId>* ResolvedPreloads = Preloads.TryGet<TArray<FPrimaryAssetId>>())
-		{
-			OutPreloads.Append(*ResolvedPreloads);
-			return;
-		}
-		const TArray<int32>& PreloadIndices = Preloads.Get<TArray<int32>>();
-		if (PreloadIndices.IsEmpty())
-		{
-			return;
-		}
-
-		const FString ClassVersePathString = FULangConversionUtils::ULangStrToFString(ClassVersePath);
-		TArray<FPrimaryAssetId> ResolvedPreloads;
-		bool bAnyUnresolved = false;
-		Paths.ForEach(PreloadIndices, [&ClassVersePathString, QueriedPackageName, &ResolvedPreloads, &bAnyUnresolved](const FSoftObjectPath& ObjectPath)
-		{
-			if (const FPrimaryAssetId PreloadId = ResolvePreload(ObjectPath, ClassVersePathString, QueriedPackageName); PreloadId.IsValid())
-			{
-				ResolvedPreloads.Add(PreloadId);
-			}
-			else
-			{
-				bAnyUnresolved = true;
-			}
-		});
-		OutPreloads.Append(ResolvedPreloads);
-		if (!bAnyUnresolved)
-		{
-			Node.UpgradePreloads(MoveTemp(ResolvedPreloads));
-		}
+		AssetsPackages.FindOrAdd(VersePackageName).SetFromDigest(NewDigest);
 	}
 }
 
@@ -266,6 +102,18 @@ void FCompiledPackageRegistry::FCompiledPackage::Register(UObject* GeneratedType
 	if (UVerseDigest* NewDigest = Cast<UVerseDigest>(GeneratedType))
 	{
 		Digests[GetDigestVariantIndex(NewDigest->Variant)] = NewDigest;
+		
+		if (Verse::bProcessPreloadAttributes)
+		{
+			// Digests are the authority for preload data on cooked packages, so grab them now
+			PreloadExports.Empty();
+			for (FPreloadAssetSet& PreloadSet : NewDigest->PreloadableAssets)
+			{
+				PreloadExports.Add(PreloadSet.VersePath, PreloadSet.PreloadAssets);
+				TSet<FPrimaryAssetId>& AssetIds = PreloadExports.FindOrAdd(PreloadSet.VersePath);
+				AssetIds.Append(PreloadSet.PreloadAssets);
+			}
+		}
 		return;
 	}
 
@@ -427,7 +275,6 @@ void FCompiledPackageRegistry::ReleasePackage(FName VersePackageName)
 	{
 		CompiledPackage->ReleaseGeneratedTypes(VersePackageName);
 		Packages.Remove(VersePackageName);
-		OnPackageAssetUsageChanged(VersePackageName);
 
 		// In the editor only force unloading of paths when we release the package.
 		// For processes loading registry data from disk we want to allow the UVersePathRegistryPayload to manage unregistering instead
@@ -520,6 +367,19 @@ void FCompiledPackageRegistry::AddDigest(FName VersePackageName, const uLang::CU
 	VariantDigest->ProjectName = PackageProjectName;
 	VariantDigest->VerseVersion = VerseVersion;
 	VariantDigest->DigestDependencyPackageNames = DigestDependencyPackageNames;
+
+	if (Verse::bProcessPreloadAttributes)
+	{
+		VariantDigest->PreloadableAssets.Empty();
+		for (TPair<FString, TSet<FPrimaryAssetId>> Entry : CompiledPackage.PreloadExports)
+		{
+			FPreloadAssetSet PreloadSet;
+			PreloadSet.VersePath = Entry.Key;
+			PreloadSet.PreloadAssets = Entry.Value;
+			VariantDigest->PreloadableAssets.Emplace(MoveTemp(PreloadSet));
+		}
+		VariantDigest->PreloadableAssetObjectPaths = CompiledPackage.PreloadExportObjectPaths;
+	}
 
 	TSet<uLang::CUTF8String> Dependencies;
 	TSet<FSoftObjectPath> ClassImports;
@@ -617,36 +477,22 @@ void FCompiledPackageRegistry::Empty()
 	}
 	Packages.Empty();
 	AssetsPackages.Empty();
-	StagedAssetUsage.Empty();
-	ReachabilityCache.Empty();
-	ReferencersCache.Reset();
 }
 
-/* Asset usage
- *****************************************************************************/
-
-void FCompiledPackageRegistry::StagePackageAssetUsage(FName VersePackageName, UE::VersePackage::FAssetUsageGraph&& AssetUsage)
+bool FCompiledPackageRegistry::GetAssetPackageExports(FName VersePackageName, FVersePathAssetPathMap& OutAssetExports) const
 {
-	StagedAssetUsage.Add(VersePackageName, MoveTemp(AssetUsage));
-}
-
-void FCompiledPackageRegistry::DiscardStagedAssetUsage()
-{
-	StagedAssetUsage.Empty();
-}
-
-void FCompiledPackageRegistry::CommitStagedAssetUsage()
-{
-	using namespace UE::VersePackage;
-
-	for (TPair<FName, FAssetUsageGraph>& Pair : StagedAssetUsage)
+	if (const FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName))
 	{
-		SetPackageAssetUsage(Pair.Key, MoveTemp(Pair.Value));
+		OutAssetExports = CompiledPackage->AssetExports;
+		return true;
 	}
-	StagedAssetUsage.Empty();
+	else
+	{
+		return false;
+	}
 }
 
-bool FCompiledPackageRegistry::SetPackageAssetUsage(FName VersePackageName, UE::VersePackage::FAssetUsageGraph&& AssetUsage)
+bool FCompiledPackageRegistry::SetAssetPackageExports(FName VersePackageName, const FVersePathAssetPathMap& AssetExports)
 {
 	bool bDidPackageExist = true;
 	FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName);
@@ -655,483 +501,142 @@ bool FCompiledPackageRegistry::SetPackageAssetUsage(FName VersePackageName, UE::
 		CompiledPackage = &Packages.Add(VersePackageName);
 		bDidPackageExist = false;
 	}
-	CompiledPackage->AssetUsage = MoveTemp(AssetUsage);
-	OnPackageAssetUsageChanged(VersePackageName);
+	CompiledPackage->AssetExports = AssetExports;
 	return bDidPackageExist;
 }
 
-void FCompiledPackageRegistry::OnPackageAssetUsageChanged(FName VersePackageName)
+bool FCompiledPackageRegistry::GetPackageAssetDependencies(const FName VersePackageName, TArray<FName>& OutAssetDependencies) const
 {
-	using namespace UE::VersePackage;
-
-	// A root set's cached masks are only stale if the traversal that produced them passed through this package (which
-	// includes every package that has a mask in it).
-	ReachabilityCache.RemoveAllSwap([VersePackageName](const TUniquePtr<FReachabilityCache>& Entry)
-	{
-		return Entry->DependsOnPackage(VersePackageName);
-	});
-
-	// The reverse index is not worth tracking precisely; drop it wholesale. (Resolved preloads need no invalidation:
-	// they live on the nodes, which were just replaced.)
-	ReferencersCache.Reset();
-}
-
-const UE::VersePackage::FAssetUsageGraph* FCompiledPackageRegistry::GetPackageAssetUsage(FName VersePackageName) const
-{
-	const FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName);
-	return CompiledPackage ? &CompiledPackage->AssetUsage : nullptr;
-}
-
-TSet<FName> FCompiledPackageRegistry::ForEachNodeReachableFrom(TArray<UE::VersePackage::FAssetUsageNodeKey>&& Roots, FReachableNodeVisitor Visitor) const
-{
-	using namespace UE::VersePackage;
-
-	TSet<FAssetUsageNodeKey> Visited;
-	TSet<FName> TraversedPackages;
-	TArray<FAssetUsageNodeKey> Frontier = MoveTemp(Roots);
-	Visited.Append(Frontier);
-
-	while (!Frontier.IsEmpty())
-	{
-		const FAssetUsageNodeKey Key = Frontier.Pop(EAllowShrinking::No);
-
-		// Edges into packages that are unknown are skipped.  The target package is recorded either way: compiling it
-		// may change the conclusion Visitor would have made.
-		TraversedPackages.Add(Key.GetPackage());
-		const FCompiledPackage* CompiledPackage = Packages.Find(Key.GetPackage());
-		if (!CompiledPackage)
-		{
-			continue;
-		}
-
-		const FAssetUsageNode* Node = CompiledPackage->AssetUsage.GetNodes().Find(Key.GetPath());
-		if (!Node)
-		{
-			continue;
-		}
-
-		Visitor(Key, *CompiledPackage, *Node);
-
-		auto Push = [&Visited, &Frontier](FAssetUsageNodeKey&& Next)
-		{
-			bool bAlreadyVisited = false;
-			Visited.Add(Next, &bAlreadyVisited);
-			if (!bAlreadyVisited)
-			{
-				Frontier.Add(MoveTemp(Next));
-			}
-		};
-		for (const uLang::CUTF8String& Call : Node->GetCalls())
-		{
-			Push(FAssetUsageNodeKey(Key.GetPackage(), Call));
-		}
-		for (const FAssetUsageNodeKey& Import : Node->GetImports())
-		{
-			Push(FAssetUsageNodeKey(Import));
-		}
-	}
-	return TraversedPackages;
-}
-
-TSet<FName> FCompiledPackageRegistry::ForEachNodeReachableFrom(const UE::VersePackage::FPackageSet& Roots, FReachableNodeVisitor Visitor) const
-{
-	using namespace UE::VersePackage;
-
-	TArray<FAssetUsageNodeKey> RootNodes;
-	for (const FName Package : Roots.GetPackages())
-	{
-		CollectPackageNodes(Package, RootNodes);
-	}
-	TSet<FName> TraversedPackages = ForEachNodeReachableFrom(MoveTemp(RootNodes), Visitor);
-	TraversedPackages.Append(Roots.GetPackages());
-	return TraversedPackages;
-}
-
-void FCompiledPackageRegistry::CollectPackageNodes(FName VersePackageName, TArray<UE::VersePackage::FAssetUsageNodeKey>& OutNodes) const
-{
-	using namespace UE::VersePackage;
-
 	if (const FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName))
 	{
-		const FAssetUsageNodeMap& Nodes = CompiledPackage->AssetUsage.GetNodes();
-		OutNodes.Reserve(OutNodes.Num() + Nodes.Num());
-		for (const TPair<uLang::CUTF8String, FAssetUsageNode>& Node : Nodes)
-		{
-			OutNodes.Emplace(VersePackageName, Node.Key);
-		}
+		OutAssetDependencies = CompiledPackage->AssetDependencies;
+		return true;
 	}
-}
-
-const UE::VersePackage::FReachabilityCache& FCompiledPackageRegistry::ResolveUsed(const UE::VersePackage::FPackageSet& Roots) const
-{
-	using namespace UE::VersePackage;
-	check(!Roots.IsAll());
-
-	// Expected to hold < 8 entries (one per distinct finite root set that has asked) so linear search it is.
-	for (const TUniquePtr<FReachabilityCache>& Entry : ReachabilityCache)
+	else
 	{
-		if (Entry->GetRoots() == Roots)
-		{
-			return *Entry;
-		}
-	}
-	UE_CLOGF(ReachabilityCache.Num() == 8, LogSolarisCompiledPackageRegistry, Warning,
-		"9 root-sets have been queried for asset usage. This is worth investigating.");
-
-	TMap<FName, TBitArray<>> Masks;
-	TSet<FName> TraversedPackages = ForEachNodeReachableFrom(Roots,
-		[&Masks](const FAssetUsageNodeKey& Key, const FCompiledPackage& NodePackage, const FAssetUsageNode& Node)
-		{
-			if (Node.GetAssets().IsEmpty())
-			{
-				return;
-			}
-			TBitArray<>* Used = Masks.Find(Key.GetPackage());
-			if (!Used)
-			{
-				Used = &Masks.Add(Key.GetPackage(), TBitArray<>(false, NodePackage.AssetUsage.GetSoftObjectPaths().Num()));
-			}
-			for (const int32 AssetIndex : Node.GetAssets())
-			{
-				(*Used)[AssetIndex] = true;
-			}
-		});
-
-	return *ReachabilityCache.Add_GetRef(MakeUnique<FReachabilityCache>(FPackageSet(Roots), MoveTemp(TraversedPackages), MoveTemp(Masks)));
-}
-
-TOptional<UE::VersePackage::FSoftObjectPathsView> FCompiledPackageRegistry::GetSoftObjectPaths(FName VersePackageName, const UE::VersePackage::FPackageSet& Roots) const
-{
-	using namespace UE::VersePackage;
-
-	const FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName);
-	if (!CompiledPackage)
-	{
-		return {};
-	}
-	const FSoftObjectPaths& Paths = CompiledPackage->AssetUsage.GetSoftObjectPaths();
-	if (Roots.IsAll())
-	{
-		return FSoftObjectPathsView(Paths);
-	}
-	return FSoftObjectPathsView(Paths, ResolveUsed(Roots).FindUsed(VersePackageName));
-}
-
-bool FCompiledPackageRegistry::IsAssetPackageReachableFrom(const UE::VersePackage::FPackageSet& Roots, FName AssetPackageName) const
-{
-	using namespace UE::VersePackage;
-
-	if (Roots.IsAll())
-	{
-		for (const TPair<FName, FCompiledPackage>& Pair : Packages)
-		{
-			if (Pair.Value.AssetUsage.GetSoftObjectPaths().ContainsPackage(AssetPackageName))
-			{
-				return true;
-			}
-		}
 		return false;
 	}
+}
 
-	for (const TPair<FName, FBitArrayWithNum>& Pair : ResolveUsed(Roots).GetUsesPerPackage())
+bool FCompiledPackageRegistry::SetPackageAssetDependencies(const FName VersePackageName, const TArray<FName>& AssetDependencies)
+{
+	bool bDidPackageExist = true;
+	FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName);
+	if (!CompiledPackage)
 	{
-		const FSoftObjectPaths& Paths = Packages.FindChecked(Pair.Key).AssetUsage.GetSoftObjectPaths();
-		if (Paths.ContainsPackage(AssetPackageName, &Pair.Value.GetMask()))
+		CompiledPackage = &Packages.Add(VersePackageName);
+		bDidPackageExist = false;
+	}
+	CompiledPackage->AssetDependencies = AssetDependencies;
+	return bDidPackageExist;
+}
+
+bool FCompiledPackageRegistry::SetAssetGraph(const FName VersePackageName, const FVersePathDepsMap& AssetGraph)
+{
+	bool bDidPackageExist = true;
+	FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName);
+	if (!CompiledPackage)
+	{
+		CompiledPackage = &Packages.Add(VersePackageName);
+		bDidPackageExist = false;
+	}
+	CompiledPackage->AssetGraph = AssetGraph;
+	return bDidPackageExist;
+}
+
+bool FCompiledPackageRegistry::GetVersePathDirectDependencies(const FName VersePackageName, const uLang::CUTF8String& VerseScopePath, TSet<FName>& OutDirectAssets, TArray<TPair<FName, uLang::CUTF8String>>& OutDefinitionEdges) const
+{
+	if (const FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName))
+	{
+		if (const FVersePathDeps* Deps = CompiledPackage->AssetGraph.Find(VerseScopePath))
 		{
+			OutDirectAssets = Deps->DirectAssets;
+			OutDefinitionEdges = Deps->DefinitionEdges;
 			return true;
 		}
 	}
 	return false;
 }
 
-void FCompiledPackageRegistry::ForEachSoftObjectPathReachableFrom(const UE::VersePackage::FPackageSet& Roots, TFunctionRef<void(const FSoftObjectPath&)> Visitor) const
+bool FCompiledPackageRegistry::GetVersePathAssetDependencies(const FName VersePackageName, const uLang::CUTF8String& VerseScopePath, int32 MaxDepth, TSet<FName>& OutAssetPackages) const
 {
-	using namespace UE::VersePackage;
-
-	// Each package's paths are already sorted, so a k-way merge over one cursor per contributing package yields every
-	// distinct path once, in global lexical order. k is the number of packages with anything reachable: a handful for
-	// a single plugin's roots, so a linear scan for the minimum beats a heap.
-	struct FCursor
-	{
-		const FSoftObjectPaths* Paths;
-		const TBitArray<>* Used; // null = unfiltered
-		int32 Index;
-
-		void Advance(int32 From)
-		{
-			Index = Used ? Used->FindFrom(true, From) : From;
-			if (Index == INDEX_NONE)
-			{
-				Index = Paths->Num();
-			}
-		}
-		bool IsDone() const { return Index >= Paths->Num(); }
-		const FSoftObjectPath& Get() const { return Paths->GetPath(Index); }
-	};
-
-	TArray<FCursor, TInlineAllocator<8>> Cursors;
-	if (Roots.IsAll())
-	{
-		for (const TPair<FName, FCompiledPackage>& Pair : Packages)
-		{
-			const FSoftObjectPaths& Paths = Pair.Value.AssetUsage.GetSoftObjectPaths();
-			if (!Paths.IsEmpty())
-			{
-				Cursors.Add({ &Paths, nullptr, 0 });
-			}
-		}
-	}
-	else
-	{
-		for (const TPair<FName, FBitArrayWithNum>& Pair : ResolveUsed(Roots).GetUsesPerPackage())
-		{
-			Cursors.Add({ &Packages.FindChecked(Pair.Key).AssetUsage.GetSoftObjectPaths(), &Pair.Value.GetMask(), 0 });
-		}
-	}
-	for (FCursor& Cursor : Cursors)
-	{
-		Cursor.Advance(0);
-	}
-
-	const FSoftObjectPath* Previous = nullptr;
-	for (;;)
-	{
-		FCursor* Least = nullptr;
-		for (FCursor& Cursor : Cursors)
-		{
-			if (!Cursor.IsDone() && (!Least || Cursor.Get().LexicalLess(Least->Get())))
-			{
-				Least = &Cursor;
-			}
-		}
-		if (!Least)
-		{
-			break;
-		}
-
-		// Equal paths from different packages are adjacent in the merged order; visit the first only.
-		const FSoftObjectPath& Path = Least->Get();
-		if (!Previous || *Previous != Path)
-		{
-			Visitor(Path);
-			Previous = &Path;
-		}
-		Least->Advance(Least->Index + 1);
-	}
-}
-
-bool FCompiledPackageRegistry::GetPackagePreloadDependencies(FName VersePackageName, TSet<FPrimaryAssetId>& OutPreloadDependencies) const
-{
-	using namespace UE::VersePackage;
-
-	if (!Packages.Contains(VersePackageName))
+	// BFS over the DAG collecting each definition's DirectAssets (plus any CircularAssets inherited from a
+	// cycle it participates in) at every node reached within MaxDepth edge-hops (MaxDepth<0 = unbounded /
+	// full closure; 0 = the start definition only). A visited-set keys on (package, scopePath) so shared
+	// nodes are visited once and cycles terminate.
+	const FCompiledPackage* StartPackage = Packages.Find(VersePackageName);
+	if (!StartPackage || !StartPackage->AssetGraph.Contains(VerseScopePath))
 	{
 		return false;
 	}
 
-	// Compiled nodes hold their preloads as paths until first asked for: resolving costs an AssetRegistry lookup per
-	// path, so each node is upgraded to the ids in place rather than paying it again on the next query.
-	TSet<FPrimaryAssetId> PreloadDependencies;
-	ForEachNodeReachableFrom(FPackageSet(VersePackageName),
-		[VersePackageName, &PreloadDependencies](const FAssetUsageNodeKey& Key, const FCompiledPackage& NodePackage, const FAssetUsageNode& Node)
-		{
-			ResolvePreloads(NodePackage.AssetUsage.GetSoftObjectPaths(), Key.GetPath(), Node, VersePackageName, PreloadDependencies);
-		});
+	using FNodeKey = TPair<FName, uLang::CUTF8String>;
+	TSet<FNodeKey> Visited;
+	TArray<FNodeKey> Frontier;
+	const FNodeKey StartKey(VersePackageName, VerseScopePath);
+	Visited.Add(StartKey);
+	Frontier.Add(StartKey);
 
-	OutPreloadDependencies = MoveTemp(PreloadDependencies);
+	const bool bUnbounded = MaxDepth < 0;
+	for (int32 Depth = 0; (bUnbounded || Depth <= MaxDepth) && Frontier.Num() > 0; ++Depth)
+	{
+		TArray<FNodeKey> NextFrontier;
+		for (const FNodeKey& Node : Frontier)
+		{
+			const FCompiledPackage* Pkg = Packages.Find(Node.Key);
+			if (!Pkg)
+			{
+				continue;
+			}
+			const FVersePathDeps* Deps = Pkg->AssetGraph.Find(Node.Value);
+			if (!Deps)
+			{
+				continue;
+			}
+			OutAssetPackages.Append(Deps->DirectAssets);
+			// Cycle-inherited assets are not reachable via DefinitionEdges (the back-edge is not modelled),
+			// so fold them in here to keep the closure equal to the flattened set for cyclic definitions.
+			OutAssetPackages.Append(Deps->CircularAssets);
+
+			// Expand edges unless we've hit the depth budget (never, when unbounded).
+			if (bUnbounded || Depth < MaxDepth)
+			{
+				for (const FNodeKey& Edge : Deps->DefinitionEdges)
+				{
+					bool bAlreadyVisited = false;
+					Visited.Add(Edge, &bAlreadyVisited);
+					if (!bAlreadyVisited)
+					{
+						NextFrontier.Add(Edge);
+					}
+				}
+			}
+		}
+		Frontier = MoveTemp(NextFrontier);
+	}
 	return true;
 }
 
-bool FCompiledPackageRegistry::GetPackagePreloadableAssets(FName VersePackageName, TArray<FPreloadAssetSet>& OutPreloadableAssets) const
+bool FCompiledPackageRegistry::GetVersePathsReferencingAsset(const FName AssetPackageName, int32 MaxDepth, TArray<TPair<FName, uLang::CUTF8String>>& OutVersePaths) const
 {
-	using namespace UE::VersePackage;
-
-	const FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName);
-	if (!CompiledPackage)
+	// Precise inverse: a definition references the asset iff the asset is in its DAG closure at MaxDepth --
+	// the same walk the forward query uses, so the two directions agree. Build-on-demand scan of every
+	// definition's graph node (cold editor/query path; no cached reverse index).
+	bool bFound = false;
+	for (const TPair<FName, FCompiledPackage>& PackagePair : Packages)
 	{
-		return false;
-	}
-
-	const FAssetUsageGraph& AssetUsage = CompiledPackage->AssetUsage;
-	OutPreloadableAssets.Reset();
-	for (const TPair<uLang::CUTF8String, FAssetUsageNode>& Node : AssetUsage.GetNodes())
-	{
-		if (Visit([](const auto& Array) { return Array.IsEmpty(); }, Node.Value.GetPreloads()))
+		for (const TPair<uLang::CUTF8String, FVersePathDeps>& NodePair : PackagePair.Value.AssetGraph)
 		{
-			continue;
-		}
-
-		FPreloadAssetSet PreloadSet;
-		PreloadSet.VersePath = FULangConversionUtils::ULangStrToFString(Node.Key);
-		ResolvePreloads(AssetUsage.GetSoftObjectPaths(), Node.Key, Node.Value, VersePackageName, PreloadSet.PreloadAssets);
-		if (!PreloadSet.PreloadAssets.IsEmpty())
-		{
-			OutPreloadableAssets.Emplace(MoveTemp(PreloadSet));
-		}
-	}
-	OutPreloadableAssets.Sort([](const FPreloadAssetSet& Lhs, const FPreloadAssetSet& Rhs) { return Lhs.VersePath < Rhs.VersePath; });
-	return true;
-}
-
-const UE::VersePackage::FAssetUsageNode* FCompiledPackageRegistry::FindClassNode(const UClass* VerseClass, UE::VersePackage::FAssetUsageNodeKey& OutKey) const
-{
-	using namespace UE::VersePackage;
-
-	if (!VerseClass)
-	{
-		return nullptr;
-	}
-
-	const FName VersePackageName = Verse::FPackageName::GetVersePackageNameFromUPackagePath(VerseClass->GetOutermost()->GetFName());
-	const FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName);
-	if (!CompiledPackage)
-	{
-		return nullptr;
-	}
-
-	// GetVersePath() gives "/domain/scope/path"; the node keys are the compiler's "domain.scope.path". Strip the
-	// leading '/' and swap '/'->'.' to align them. Compare case-insensitively: GetVersePath lowercases the domain
-	// segment (e.g. "unrealengine.com" vs the key's "UnrealEngine.com") while everything after it matches case-exactly.
-	FString ClassScopePath = VerseClass->GetVersePath().ToString();
-	ClassScopePath.RemoveFromStart(TEXT("/"));
-	ClassScopePath.ReplaceInline(TEXT("/"), TEXT("."));
-
-	for (const TPair<uLang::CUTF8String, FAssetUsageNode>& Node : CompiledPackage->AssetUsage.GetNodes())
-	{
-		if (ClassScopePath.Equals(FULangConversionUtils::ULangStrToFString(Node.Key), ESearchCase::IgnoreCase))
-		{
-			OutKey = FAssetUsageNodeKey(VersePackageName, Node.Key);
-			return &Node.Value;
-		}
-	}
-	return nullptr;
-}
-
-bool FCompiledPackageRegistry::GetVerseClassAssetDependencies(const UClass* VerseClass, TSet<FName>& OutAssetPackages) const
-{
-	using namespace UE::VersePackage;
-
-	FAssetUsageNodeKey ClassKey;
-	if (!FindClassNode(VerseClass, ClassKey))
-	{
-		return false;
-	}
-
-	// The class encloses its members, so their dependencies are the class's whether or not anything reaches them (a
-	// class doesn't link its member functions: see FAssetUsageNode::GetCalls).  The class and its members share its
-	// path as their ParentClass; classes are only defined at module scope, so a member's nearest enclosing class is the
-	// only one.
-	TArray<FAssetUsageNodeKey> Roots;
-	for (const TPair<uLang::CUTF8String, FAssetUsageNode>& Node : Packages.FindChecked(ClassKey.GetPackage()).AssetUsage.GetNodes())
-	{
-		if (Node.Value.GetParentClass() == ClassKey.GetPath())
-		{
-			Roots.Emplace(ClassKey.GetPackage(), Node.Key);
-		}
-	}
-
-	ForEachNodeReachableFrom(MoveTemp(Roots),
-		[&OutAssetPackages](const FAssetUsageNodeKey&, const FCompiledPackage& NodePackage, const FAssetUsageNode& Node)
-		{
-			NodePackage.AssetUsage.GetSoftObjectPaths().ForEach(Node.GetAssets(), [&OutAssetPackages](const FSoftObjectPath& Path)
+			TSet<FName> Closure;
+			if (GetVersePathAssetDependencies(PackagePair.Key, NodePair.Key, MaxDepth, Closure)
+				&& Closure.Contains(AssetPackageName))
 			{
-				OutAssetPackages.Add(Path.GetLongPackageFName());
-			});
-		});
-	return true;
-}
-
-const TMap<UE::VersePackage::FAssetUsageNodeKey, TArray<UE::VersePackage::FAssetUsageNodeKey>>& FCompiledPackageRegistry::GetReferencers() const
-{
-	using namespace UE::VersePackage;
-
-	if (!ReferencersCache.IsSet())
-	{
-		// Reverse edges span packages, so they cannot be patched per package; rebuilt from every forward edge after
-		// any invalidation.
-		TMap<FAssetUsageNodeKey, TArray<FAssetUsageNodeKey>>& Referencers = ReferencersCache.Emplace();
-		for (const TPair<FName, FCompiledPackage>& Pair : Packages)
-		{
-			for (const TPair<uLang::CUTF8String, FAssetUsageNode>& Node : Pair.Value.AssetUsage.GetNodes())
-			{
-				const FAssetUsageNodeKey Source(Pair.Key, Node.Key);
-				for (const uLang::CUTF8String& Call : Node.Value.GetCalls())
-				{
-					Referencers.FindOrAdd(FAssetUsageNodeKey(Pair.Key, Call)).Add(Source);
-				}
-				for (const FAssetUsageNodeKey& Import : Node.Value.GetImports())
-				{
-					Referencers.FindOrAdd(Import).Add(Source);
-				}
+				OutVersePaths.Emplace(PackagePair.Key, NodePair.Key);
+				bFound = true;
 			}
 		}
 	}
-	return ReferencersCache.GetValue();
-}
-
-bool FCompiledPackageRegistry::GetVerseClassesReferencingAsset(FName AssetPackageName, TArray<TPair<FName, uLang::CUTF8String>>& OutVerseClasses) const
-{
-	using namespace UE::VersePackage;
-
-	OutVerseClasses.Reset();
-
-	// Start from every definition that names a path in the asset package directly, then walk the reverse edges:
-	// a definition references the asset iff the asset is in its forward closure.  Each definition found stands for its
-	// ParentClass, so this agrees with GetVerseClassAssetDependencies.
-	TArray<FAssetUsageNodeKey> Frontier;
-	for (const TPair<FName, FCompiledPackage>& Pair : Packages)
-	{
-		const FSoftObjectPaths& Paths = Pair.Value.AssetUsage.GetSoftObjectPaths();
-		if (!Paths.ContainsPackage(AssetPackageName))
-		{
-			continue;
-		}
-		for (const TPair<uLang::CUTF8String, FAssetUsageNode>& Node : Pair.Value.AssetUsage.GetNodes())
-		{
-			for (const int32 AssetIndex : Node.Value.GetAssets())
-			{
-				if (Paths.GetPath(AssetIndex).GetLongPackageFName() == AssetPackageName)
-				{
-					Frontier.Emplace(Pair.Key, Node.Key);
-					break;
-				}
-			}
-		}
-	}
-
-	const TMap<FAssetUsageNodeKey, TArray<FAssetUsageNodeKey>>& Referencers = GetReferencers();
-	TSet<FAssetUsageNodeKey> Visited(Frontier);
-	TSet<FAssetUsageNodeKey> Classes;
-	while (!Frontier.IsEmpty())
-	{
-		const FAssetUsageNodeKey Key = Frontier.Pop(EAllowShrinking::No);
-
-		// Module-level functions and data are in no class; their referencers still are walked.
-		const FAssetUsageNode& Node = Packages.FindChecked(Key.GetPackage()).AssetUsage.GetNodes().FindChecked(Key.GetPath());
-		if (!Node.GetParentClass().IsEmpty())
-		{
-			bool bAlreadyFound = false;
-			Classes.Add(FAssetUsageNodeKey(Key.GetPackage(), Node.GetParentClass()), &bAlreadyFound);
-			if (!bAlreadyFound)
-			{
-				OutVerseClasses.Emplace(Key.GetPackage(), Node.GetParentClass());
-			}
-		}
-
-		if (const TArray<FAssetUsageNodeKey>* Sources = Referencers.Find(Key))
-		{
-			for (const FAssetUsageNodeKey& Source : *Sources)
-			{
-				bool bAlreadyVisited = false;
-				Visited.Add(Source, &bAlreadyVisited);
-				if (!bAlreadyVisited)
-				{
-					Frontier.Add(Source);
-				}
-			}
-		}
-	}
-	return !OutVerseClasses.IsEmpty();
+	return bFound;
 }
 
 void FCompiledPackageRegistry::GetAllCompiledPackageNames(TArray<FName>& OutPackageNames) const
@@ -1139,6 +644,37 @@ void FCompiledPackageRegistry::GetAllCompiledPackageNames(TArray<FName>& OutPack
 	Packages.GetKeys(OutPackageNames);
 }
 
+bool FCompiledPackageRegistry::GetVerseClassAssetDependencies(const UClass* VerseClass, int32 MaxDepth, TSet<FName>& OutAssetPackages) const
+{
+	if (!VerseClass)
+	{
+		return false;
+	}
+
+	const FName VersePackageName = Verse::FPackageName::GetVersePackageNameFromUPackagePath(VerseClass->GetOutermost()->GetFName());
+	const FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName);
+	if (!CompiledPackage)
+	{
+		return false;
+	}
+
+	// GetVersePath() gives "/domain/scope/path"; the graph keys are the compiler's "domain.scope.path". Strip the
+	// leading '/' and swap '/'->'.' to align them. Compare case-insensitively: GetVersePath lowercases the domain
+	// segment (e.g. "unrealengine.com" vs the key's "UnrealEngine.com") while everything after it matches case-exactly.
+	FString ClassScopePath = VerseClass->GetVersePath().ToString();
+	ClassScopePath.RemoveFromStart(TEXT("/"));
+	ClassScopePath.ReplaceInline(TEXT("/"), TEXT("."));
+
+	for (const TPair<uLang::CUTF8String, FVersePathDeps>& Pair : CompiledPackage->AssetGraph)
+	{
+		const FString ScopePath = FULangConversionUtils::ULangStrToFString(Pair.Key);
+		if (ClassScopePath.Equals(ScopePath, ESearchCase::IgnoreCase))
+		{
+			return GetVersePathAssetDependencies(VersePackageName, Pair.Key, MaxDepth, OutAssetPackages);
+		}
+	}
+	return false;
+}
 
 bool FCompiledPackageRegistry::GetPackageDependencies(const FName VersePackageName, TArray<FName>& OutPackageDependencies) const
 {
@@ -1163,6 +699,74 @@ bool FCompiledPackageRegistry::SetPackageDependencies(const FName VersePackageNa
 		bDidPackageExist = false;
 	}
 	CompiledPackage->PackageDependencies = PackageDependencies;
+	return bDidPackageExist;
+}
+
+bool FCompiledPackageRegistry::GetPackagePreloadExports(FName VersePackageName, FVersePathPreloadPathMap& OutPreloadExports)
+{
+	if (FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName))
+	{
+		OutPreloadExports = CompiledPackage->PreloadExports;
+
+		return true;
+	}
+	else
+	{
+		return false;
+	}
+}
+
+bool FCompiledPackageRegistry::SetPackagePreloadExports(FName VersePackageName, const FVersePathPreloadPathMap& PreloadExports)
+{
+	bool bDidPackageExist = true;
+	FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName);
+	if (!CompiledPackage)
+	{
+		CompiledPackage = &Packages.Add(VersePackageName);
+		bDidPackageExist = false;
+	}
+	CompiledPackage->PreloadExports = PreloadExports;
+	return bDidPackageExist;
+}
+
+bool FCompiledPackageRegistry::SetPackagePreloadExportObjectPaths(FName VersePackageName, const FVersePathPreloadObjectPathMap& ObjectPaths)
+{
+	bool bDidPackageExist = true;
+	FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName);
+	if (!CompiledPackage)
+	{
+		CompiledPackage = &Packages.Add(VersePackageName);
+		bDidPackageExist = false;
+	}
+	CompiledPackage->PreloadExportObjectPaths = ObjectPaths;
+	return bDidPackageExist;
+}
+
+bool FCompiledPackageRegistry::GetPackagePreloadAssetDependencies(FName VersePackageName, TSet<FPrimaryAssetId>& OutPreloadAssetDependencies) const
+{
+	if (const FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName))
+	{
+		OutPreloadAssetDependencies = CompiledPackage->PreloadAssetDependencies;
+
+		return true;
+	}
+	else
+	{
+		return false;
+	}
+}
+
+bool FCompiledPackageRegistry::SetPackagePreloadAssetDependencies(FName VersePackageName, const TSet<FPrimaryAssetId>& PreloadAssetDependencies)
+{
+	bool bDidPackageExist = true;
+	FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName);
+	if (!CompiledPackage)
+	{
+		CompiledPackage = &Packages.Add(VersePackageName);
+		bDidPackageExist = false;
+	}
+	CompiledPackage->PreloadAssetDependencies = PreloadAssetDependencies;
+
 	return bDidPackageExist;
 }
 
@@ -1401,6 +1005,4 @@ void FCompiledPackageRegistry::FAssetsPackage::SetFromDigest(const UVerseDigest*
 }
 
 FCompiledPackageRegistry::FCompiledPackage::FCompiledPackage() = default;
-FCompiledPackageRegistry::FCompiledPackage::FCompiledPackage(FCompiledPackage&&) = default;
-FCompiledPackageRegistry::FCompiledPackage& FCompiledPackageRegistry::FCompiledPackage::operator=(FCompiledPackage&&) = default;
 FCompiledPackageRegistry::FCompiledPackage::~FCompiledPackage() = default;

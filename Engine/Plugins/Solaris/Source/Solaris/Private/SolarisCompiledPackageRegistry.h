@@ -2,13 +2,9 @@
 #pragma once
 
 #include "ISolarisRuntime.h"
-#include "Misc/Optional.h"
 #include "SolBuildDiagnostic.h"
-#include "Templates/Function.h"
-#include "Templates/UniquePtr.h"
 #include "UObject/CoreRedirects.h"
 #include "UObject/GCObject.h"
-#include "VerseAssetUsage.h"
 #include "uLang/Common/Text/UTF8String.h"
 #include "uLang/CompilerPasses/CompilerTypes.h"
 
@@ -16,7 +12,6 @@ class UPackage;
 class UVerseClass;
 class UVerseDigest;
 class FSolarisRuntime;
-struct FPreloadAssetSet;
 enum class EVerseDigestVariant : uint8;
 enum class EVersePackageCompiled : uint8;
 
@@ -44,67 +39,43 @@ struct FCompiledPackageRegistry : FGCObject
 	// Removes all registered packages in the registry.
 	AUTORTFM_DISABLE void Empty();
 
-	//~ ASSET USAGE
-	/** Null if the package is unknown. */
-	const UE::VersePackage::FAssetUsageGraph* GetPackageAssetUsage(FName VersePackageName) const;
+	// For asset packages, gets the mapping of verse paths to asset paths that a verse path depends on
+	// Returns `true` if exports have been set for the asset package, `false` otherwise.
+	bool GetAssetPackageExports(FName VersePackageName, FVersePathAssetPathMap& OutAssetExports) const;
 
-	/** Stage usages from static analysis without overwriting current results, in case the compile turns out to fail. */
-	AUTORTFM_DISABLE void StagePackageAssetUsage(FName VersePackageName, UE::VersePackage::FAssetUsageGraph&& AssetUsage);
+	// For asset packages, stores the mapping of verse paths to asset paths that a verse path depends on
+	// Returns `true` if the entry exists, `false` otherwise.
+	AUTORTFM_DISABLE bool SetAssetPackageExports(FName VersePackageName, const FVersePathAssetPathMap& AssetExports);
 
-	/**
-	 * The `@preload` sets a digest's payload carries: the runtime registry's GetPackagePreloadableAssets for the digest's
-	 * package, logging an error if that package is unknown.
-	 */
-	AUTORTFM_DISABLE SOLARIS_API static TArray<FPreloadAssetSet> GetDigestPreloads(const UVerseDigest& Digest);
+	// Records the asset paths used by the compiled verse package (may be empty)
+	// Returns `true` if the entry exists, `false` otherwise.
+	bool GetPackageAssetDependencies(FName VersePackageName, TArray<FName>& OutAssetDependencies) const;
 
-#if WITH_EDITORONLY_DATA
-	/**
-	 * Stage the `@preload` sets a cooked digest's payload carried (GetDigestPreloads, as it was saved), for the
-	 * registration of the digest's package to take; it is an error if none were staged by then.  Unlike the rest of
-	 * the registry, callable from any thread: payloads load on the async loading thread.
-	 */
-	AUTORTFM_DISABLE static void StageDigestPreloads(const UVerseDigest& Digest, TArray<FPreloadAssetSet>&& PreloadableAssets);
+	// Returns `true` if the entry was created, `false` otherwise.
+	AUTORTFM_DISABLE bool SetPackageAssetDependencies(FName VersePackageName, const TArray<FName>& AssetDependencies);
 
-	/** Takes what StageDigestPreloads staged for the digest. Returns `false` if nothing was. */
-	AUTORTFM_DISABLE SOLARIS_API static bool TakeStagedDigestPreloads(const UVerseDigest& Digest, TArray<FPreloadAssetSet>& OutPreloadableAssets);
-#endif // WITH_EDITORONLY_DATA
+	// Stores a package's per-definition direct-deps graph (direct assets + definition edges).
+	// Returns `true` if the package existed.
+	AUTORTFM_DISABLE bool SetAssetGraph(FName VersePackageName, const FVersePathDepsMap& AssetGraph);
 
-	/**
-	 * Visits every soft object path the roots' Verse code reaches.  Each distinct path is visited once, in lexical
-	 * order (if many paths come from the same UPackage they arrive consecutively).
-	 */
-	AUTORTFM_DISABLE void ForEachSoftObjectPathReachableFrom(const UE::VersePackage::FPackageSet& Roots, TFunctionRef<void(const FSoftObjectPath&)> Visitor) const;
+	// Gets one definition's directly-referenced assets and the definitions it directly references.
+	// Returns `false` if the definition has no entry.
+	bool GetVersePathDirectDependencies(FName VersePackageName, const uLang::CUTF8String& VerseScopePath, TSet<FName>& OutDirectAssets, TArray<TPair<FName, uLang::CUTF8String>>& OutDefinitionEdges) const;
 
-	/** Call when build fails. */
-	AUTORTFM_DISABLE void DiscardStagedAssetUsage();
+	// Gets the asset packages a definition depends on, up to MaxDepth definition hops (<0 = full closure, 0 = its direct assets only, N = N hops).
+	// Returns `false` if the definition has no entry.
+	bool GetVersePathAssetDependencies(FName VersePackageName, const uLang::CUTF8String& VerseScopePath, int32 MaxDepth, TSet<FName>& OutAssetPackages) const;
 
-	/** Call when build succeeds.  Any staged usages become source of truth. */
-	AUTORTFM_DISABLE void CommitStagedAssetUsage();
-
-	/**
-	 * The package's soft object paths, filtered to those reachable from the roots (reachability is lazy + cached).
-	 * Unset if package name is unknown.
-	 */
-	AUTORTFM_DISABLE TOptional<UE::VersePackage::FSoftObjectPathsView> GetSoftObjectPaths(FName VersePackageName,
-		const UE::VersePackage::FPackageSet& Roots = UE::VersePackage::FPackageSet::All()) const;
-
-	/** Whether the roots' Verse code reaches any soft object path in the given UPackage. */
-	AUTORTFM_DISABLE bool IsAssetPackageReachableFrom(const UE::VersePackage::FPackageSet& Roots, FName AssetPackageName) const;
-
-	/**
-	 * Every verse class that, by itself or through any of its members, (transitively) reaches the given UPackage: the
-	 * reverse of GetVerseClassAssetDependencies.  Returns `true` if any were found.
-	 */
-	AUTORTFM_DISABLE bool GetVerseClassesReferencingAsset(FName AssetPackageName, TArray<TPair<FName, uLang::CUTF8String>>& OutVerseClasses) const;
+	// Gets every definition that depends on the given asset package.
+	// Returns `true` if any were found.
+	bool GetVersePathsReferencingAsset(FName AssetPackageName, int32 MaxDepth, TArray<TPair<FName, uLang::CUTF8String>>& OutVersePaths) const;
 
 	// All compiled package names currently in the registry (diagnostics / enumeration).
 	void GetAllCompiledPackageNames(TArray<FName>& OutPackageNames) const;
 
-	/**
-	 * The asset packages a generated Verse class and all of its members (transitively) depend on.
-	 * Returns `false` if the class has no usage node.
-	 */
-	AUTORTFM_DISABLE bool GetVerseClassAssetDependencies(const UClass* VerseClass, TSet<FName>& OutAssetPackages) const;
+	// Gets the asset packages a generated Verse class (UVerseClass) depends on, up to MaxDepth
+	// (as in GetVersePathAssetDependencies). Returns `false` if the class has no matching entry.
+	bool GetVerseClassAssetDependencies(const UClass* VerseClass, int32 MaxDepth, TSet<FName>& OutAssetPackages) const;
 
 	// Returns `true` if the entry exists, `false` otherwise.
 	bool GetPackageDependencies(const FName VersePackageName, TArray<FName>& OutPackageDependencies) const;
@@ -112,19 +83,24 @@ struct FCompiledPackageRegistry : FGCObject
 	// Returns `true` if the entry was created, `false` otherwise.
 	AUTORTFM_DISABLE bool SetPackageDependencies(const FName VersePackageName, const TArray<FName>& PackageDependencies);
 
-	/**
-	 * The `@preload` primary assets reachable from the package's code. Returns `false` if the package is unknown.
-	 * Precondition: the AssetRegistry has processed the package's plugin and that plugin's dependencies. A preload it
-	 * doesn't have is synchronously waited for, with a warning if that finds it; one it still doesn't have, or that has no
-	 * primary asset id, is logged as an error and left out.
-	 */
-	AUTORTFM_DISABLE bool GetPackagePreloadDependencies(FName VersePackageName, TSet<FPrimaryAssetId>& OutPreloadDependencies) const;
+	// Gets the mapping of verse paths to preload paths that a verse path depends on
+	// Returns `true` if exports have been set for the asset package, `false` otherwise.
+	bool GetPackagePreloadExports(FName VersePackageName, FVersePathPreloadPathMap& OutPreloadExports);
 
-	/**
-	 * The `@preload` primary assets of each of the package's own `@preload` classes, as a digest's payload carries them.
-	 * Same precondition and error handling as GetPackagePreloadDependencies. Returns `false` if the package is unknown.
-	 */
-	AUTORTFM_DISABLE bool GetPackagePreloadableAssets(FName VersePackageName, TArray<FPreloadAssetSet>& OutPreloadableAssets) const;
+	// Stores the mapping of verse paths to preload paths that a verse path depends on
+	// Returns `true` if the entry exists, `false` otherwise.
+	AUTORTFM_DISABLE bool SetPackagePreloadExports(FName VersePackageName, const FVersePathPreloadPathMap& PreloadExports);
+
+	// Stores the unresolved object paths behind the preload exports; digests re-resolve them when cooked
+	// Returns `true` if the entry exists, `false` otherwise.
+	AUTORTFM_DISABLE bool SetPackagePreloadExportObjectPaths(FName VersePackageName, const FVersePathPreloadObjectPathMap& ObjectPaths);
+
+	// Records the asset paths requested for preload by the compiled verse package (may be empty)
+	// Returns `true` if the entry exists, `false` otherwise.
+	bool GetPackagePreloadAssetDependencies(FName VersePackageName, TSet<FPrimaryAssetId>& OutPreloadAssetDependencies) const;
+
+	/// Returns `true` if the entry was created, `false` otherwise.
+	AUTORTFM_DISABLE bool SetPackagePreloadAssetDependencies(FName VersePackageName, const TSet<FPrimaryAssetId>& PreloadAssetDependencies);
 
 	AUTORTFM_DISABLE bool GetPackageExportedMetadata(const FName VersePackageName, uLang::TArray<uLang::SExportedMetadata>& OutEntries);
 	AUTORTFM_DISABLE bool SetPackageExportedMetadata(const FName VersePackageName, const uLang::TArray<uLang::SExportedMetadata>& Entries);
@@ -201,8 +177,6 @@ private:
 	struct AUTORTFM_DISABLE FCompiledPackage
 	{
 		FCompiledPackage();
-		FCompiledPackage(FCompiledPackage&&);
-		FCompiledPackage& operator=(FCompiledPackage&&);
 		~FCompiledPackage();
 
 		void Register(UObject* Object);
@@ -216,11 +190,23 @@ private:
 
 		TArray<TObjectPtr<UObject>> RetainedObjects;
 
-		/**
-		 * What the package's last compile recorded about its asset usage. For a package loaded cooked this holds only
-		 * the edge-less `@preload` nodes staged from its digest's payload (StageDigestPreloads).
-		 */
-		UE::VersePackage::FAssetUsageGraph AssetUsage;
+		// Map of all verse paths which depend on a set of assets
+		FVersePathAssetPathMap AssetExports;
+
+		// Per-definition DIRECT deps (direct assets + definition edges).
+		FVersePathDepsMap AssetGraph;
+
+		// List of assets the package depended on when last compiled
+		TArray<FName> AssetDependencies;
+
+		// Map of all verse paths and assets provided for preload
+		FVersePathPreloadPathMap PreloadExports;
+
+		// Object paths behind PreloadExports from the last compile, resolved again when the digest is cooked
+		FVersePathPreloadObjectPathMap PreloadExportObjectPaths;
+
+		// List of preloads the package depended on when last compiled
+		TSet<FPrimaryAssetId> PreloadAssetDependencies;
 
 		TArray<FCoreRedirect> Redirects;
 
@@ -258,34 +244,6 @@ private:
 
 	AUTORTFM_DISABLE void Register(FName VersePackageName, FCompiledPackage& CompiledPackage, UObject* GeneratedType);
 
-	//~ ASSET USAGE SUBROUTINES
-
-	/** Called by CommitStagedAssetUsage. */
-	AUTORTFM_DISABLE bool SetPackageAssetUsage(FName VersePackageName, UE::VersePackage::FAssetUsageGraph&& AssetUsage);
-
-	/** Applies invalidations */
-	AUTORTFM_DISABLE void OnPackageAssetUsageChanged(FName VersePackageName);
-
-	using FReachableNodeVisitor = TFunctionRef<void(const UE::VersePackage::FAssetUsageNodeKey&, const FCompiledPackage&, const UE::VersePackage::FAssetUsageNode&)>;
-
-	/**
-	 * Returns the set of packages the traversal visited, or tried to visit but wasn't compiled (conclusions drawn by
-	 * the visitor become invalid upon (re-)compilation of any VPackage in that set).
-	 */
-	AUTORTFM_DISABLE TSet<FName> ForEachNodeReachableFrom(TArray<UE::VersePackage::FAssetUsageNodeKey>&& Roots, FReachableNodeVisitor Visitor) const;
-	AUTORTFM_DISABLE TSet<FName> ForEachNodeReachableFrom(const UE::VersePackage::FPackageSet& Roots, FReachableNodeVisitor Visitor) const;
-
-	void CollectPackageNodes(FName VersePackageName, TArray<UE::VersePackage::FAssetUsageNodeKey>& OutNodes) const;
-
-	/** Finds the usage node a generated class corresponds to. Null if it has none. */
-	AUTORTFM_DISABLE const UE::VersePackage::FAssetUsageNode* FindClassNode(const UClass* VerseClass, UE::VersePackage::FAssetUsageNodeKey& OutKey) const;
-
-	/** The (cached) used masks of every package the roots reach.  Roots must be finite: All() is unfiltered. */
-	AUTORTFM_DISABLE const UE::VersePackage::FReachabilityCache& ResolveUsed(const UE::VersePackage::FPackageSet& Roots) const;
-
-	/** Builds the reverse edge index on first use after invalidation. */
-	AUTORTFM_DISABLE const TMap<UE::VersePackage::FAssetUsageNodeKey, TArray<UE::VersePackage::FAssetUsageNodeKey>>& GetReferencers() const;
-
 	// FAssetsPackage encapsulates the data generated from the asset reflection process of a package. This data is stored also in UVerseDigest on cook
 	struct FAssetsPackage
 	{
@@ -299,18 +257,4 @@ private:
 	TMap<FName, FCompiledPackage> Packages;
 	// All known asset packages, indexed by AST package name
 	TMap<FName, FAssetsPackage> AssetsPackages;
-
-	//~ ASSET USAGE STATE
-	/** The latest build's usage, until it is committed or discarded. */
-	TMap<FName, UE::VersePackage::FAssetUsageGraph> StagedAssetUsage;
-
-	//~ These are lazy, mutable because they are caches over the entries above.
-
-	/**
-	 * TUniquePtr so that view-held addresses are stable across unrelated addition of other entries (which keeps the
-	 * const accessors free of observable side-effects).
-	 */
-	mutable TArray<TUniquePtr<UE::VersePackage::FReachabilityCache>> ReachabilityCache;
-
-	mutable TOptional<TMap<UE::VersePackage::FAssetUsageNodeKey, TArray<UE::VersePackage::FAssetUsageNodeKey>>> ReferencersCache;
 };
