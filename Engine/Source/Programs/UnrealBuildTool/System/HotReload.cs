@@ -936,7 +936,7 @@ namespace UnrealBuildTool
 						{
 							throw new BuildException($"Unable to patch action graph - missing response file argument to {action.CommandPath.GetFileName()}");
 						}
-						else if (arguments[responseFileIdx].StartsWith("@", StringComparison.Ordinal))
+						else if (arguments[responseFileIdx].StartsWith('@'))
 						{
 							break;
 						}

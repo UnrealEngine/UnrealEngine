@@ -79,7 +79,7 @@ namespace AutomationTool.Tasks
 			{
 				string jsonText = FileReference.Exists(jsonFile) ? await FileReference.ReadAllTextAsync(jsonFile) : "{}";
 
-				if (!_parameters.Key.StartsWith("$", StringComparison.Ordinal))
+				if (!_parameters.Key.StartsWith('$'))
 				{
 					throw new AutomationException("Key must be in JsonPath format (eg. $.Foo.Bar[123])");
 				}

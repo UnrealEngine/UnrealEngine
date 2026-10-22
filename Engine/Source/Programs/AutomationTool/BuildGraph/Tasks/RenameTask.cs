@@ -72,7 +72,7 @@ namespace AutomationTool.Tasks
 			if (fromPattern == null)
 			{
 				List<string> patterns = SplitDelimitedList(_parameters.Files);
-				if (patterns.Count != 1 || patterns[0].StartsWith("#", StringComparison.Ordinal))
+				if (patterns.Count != 1 || patterns[0].StartsWith('#'))
 				{
 					throw new AutomationException("Missing 'From' attribute specifying pattern to match source files against");
 				}

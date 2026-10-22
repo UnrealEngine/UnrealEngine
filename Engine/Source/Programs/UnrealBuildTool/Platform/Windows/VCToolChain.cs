@@ -246,7 +246,7 @@ namespace UnrealBuildTool
 		public static void AddDefinition(List<string> arguments, string variable, string? value)
 		{
 			// If the value has a space in it and isn't wrapped in quotes, do that now
-			if (value != null && !value.StartsWith("\"", StringComparison.Ordinal) && (value.Contains(' ', StringComparison.Ordinal) || value.Contains('$', StringComparison.Ordinal)))
+			if (value != null && !value.StartsWith('"') && (value.Contains(' ', StringComparison.Ordinal) || value.Contains('$', StringComparison.Ordinal)))
 			{
 				value = "\"" + value + "\"";
 			}

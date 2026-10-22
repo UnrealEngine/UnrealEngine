@@ -336,7 +336,7 @@ namespace UnrealBuildTool
 
 			// Due to a difference in command line parsing between Windows and Mac, we shipped a few Mac samples containing
 			// a category name with escaped quotes. Remove them here to make sure we can list them in the right category.
-			if (Category != null && Category.Length >= 2 && Category.StartsWith("\"", StringComparison.Ordinal) && Category.EndsWith("\"", StringComparison.Ordinal))
+			if (Category != null && Category.Length >= 2 && Category.StartsWith('"') && Category.EndsWith('"'))
 			{
 				Category = Category.Substring(1, Category.Length - 2);
 			}

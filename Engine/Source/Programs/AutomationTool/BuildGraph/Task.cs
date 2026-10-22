@@ -247,7 +247,7 @@ namespace AutomationTool
 			{
 				foreach (string pattern in SplitDelimitedList(filespec))
 				{
-					if (pattern.StartsWith("#", StringComparison.Ordinal))
+					if (pattern.StartsWith('#'))
 					{
 						yield return pattern;
 					}
@@ -395,7 +395,7 @@ namespace AutomationTool
 			foreach (string pattern in filePatterns)
 			{
 				// Check if it's a tag name
-				if (pattern.StartsWith("#", StringComparison.Ordinal))
+				if (pattern.StartsWith('#'))
 				{
 					files.UnionWith(FindOrAddTagSet(tagNameToFileSet, pattern));
 					continue;

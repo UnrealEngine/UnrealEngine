@@ -224,7 +224,7 @@ internal static class RulesDocumentation
 			List<string> newLines = [.. node.InnerText.Trim().Split('\n').Select(x => x.Trim())];
 			for (int idx = newLines.Count - 1; idx > 0; idx--)
 			{
-				if (newLines[idx - 1].Length > 0 && !newLines[idx].StartsWith("*", StringComparison.Ordinal) && !newLines[idx].StartsWith("-", StringComparison.Ordinal))
+				if (newLines[idx - 1].Length > 0 && !newLines[idx].StartsWith('*') && !newLines[idx].StartsWith('-'))
 				{
 					newLines[idx - 1] += " " + newLines[idx];
 					newLines.RemoveAt(idx);
@@ -265,7 +265,7 @@ internal static class RulesDocumentation
 		writer.WriteLine("$ {0} ({1}): {2}", field.Name, GetPrettyTypeName(field.Type), lines[0]);
 		for (int idx = 1; idx < lines.Count; idx++)
 		{
-			if (lines[idx].StartsWith("*", StringComparison.Ordinal) || lines[idx].StartsWith("-", StringComparison.Ordinal))
+			if (lines[idx].StartsWith('*') || lines[idx].StartsWith('-'))
 			{
 				writer.WriteLine("        * {0}", lines[idx].Substring(1).TrimStart());
 			}
@@ -334,10 +334,10 @@ internal static class RulesDocumentation
 				writer.WriteLine("      <dd>");
 				for (int idx = 0; idx < lines.Count; idx++)
 				{
-					if (lines[idx].StartsWith("*", StringComparison.Ordinal) || lines[idx].StartsWith("-", StringComparison.Ordinal))
+					if (lines[idx].StartsWith('*') || lines[idx].StartsWith('-'))
 					{
 						writer.WriteLine("        <ul>");
-						for (; idx < lines.Count && (lines[idx].StartsWith("*", StringComparison.Ordinal) || lines[idx].StartsWith("-", StringComparison.Ordinal)); idx++)
+						for (; idx < lines.Count && (lines[idx].StartsWith('*') || lines[idx].StartsWith('-')); idx++)
 						{
 							writer.WriteLine("          <li>{0}</li>", lines[idx].Substring(1).TrimStart());
 						}

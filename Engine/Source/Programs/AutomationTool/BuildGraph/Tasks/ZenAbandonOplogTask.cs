@@ -260,7 +260,7 @@ namespace AutomationTool.Tasks
 		{
 			// A shard id holds no parentheses, so the last '(' opens it even when the group name has some.
 			int open = oplogId.LastIndexOf('(');
-			if (open <= 0 || !oplogId.EndsWith(")", StringComparison.Ordinal))
+			if (open <= 0 || !oplogId.EndsWith(')'))
 			{
 				logger.LogInformation("Zen oplog '{Project}/{Oplog}' is not a shard and is left in place", projectId, oplogId);
 				return true;

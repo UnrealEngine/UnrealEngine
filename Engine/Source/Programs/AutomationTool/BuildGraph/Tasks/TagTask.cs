@@ -144,7 +144,7 @@ namespace AutomationTool.Tasks
 			List<string> rules = new List<string>();
 			foreach (string pattern in patterns)
 			{
-				if (pattern.StartsWith("#", StringComparison.Ordinal))
+				if (pattern.StartsWith('#'))
 				{
 					// Add the files in a specific set to the filter
 					HashSet<FileReference> files = FindOrAddTagSet(tagNameToFileSet, pattern);
@@ -164,7 +164,7 @@ namespace AutomationTool.Tasks
 					{
 						rules.Add(".../" + pattern);
 					}
-					else if (!pattern.StartsWith("/", StringComparison.Ordinal))
+					else if (!pattern.StartsWith('/'))
 					{
 						rules.Add(baseDir.FullName + "/" + pattern);
 					}

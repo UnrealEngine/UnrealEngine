@@ -6590,7 +6590,7 @@ import java.util.Collection;
 									string addition = kvp.Value;
 									do
 									{
-										int traceEndIndex = addition.IndexOf("\n", traceStartIndex, StringComparison.Ordinal);
+										int traceEndIndex = addition.IndexOf('\n', traceStartIndex);
 										if (traceEndIndex < 0)
 										{
 											addition = addition.Substring(0, traceStartIndex);
@@ -6714,7 +6714,7 @@ import java.util.Collection;
 									string addition = kvp.Value;
 									do
 									{
-										int traceEndIndex = addition.IndexOf("\n", traceStartIndex, StringComparison.Ordinal);
+										int traceEndIndex = addition.IndexOf('\n', traceStartIndex);
 										if (traceEndIndex < 0)
 										{
 											addition = addition.Substring(0, traceStartIndex);

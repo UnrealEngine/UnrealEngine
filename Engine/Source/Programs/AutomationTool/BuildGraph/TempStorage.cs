@@ -1279,7 +1279,7 @@ namespace AutomationTool
 		/// <param name="tagName">Name of the tag to get the manifest for</param>
 		static FileReference GetTaggedFileListLocation(DirectoryReference baseDir, string nodeName, string tagName)
 		{
-			Debug.Assert(tagName.StartsWith("#", StringComparison.Ordinal));
+			Debug.Assert(tagName.StartsWith('#'));
 			return FileReference.Combine(baseDir, nodeName, String.Format("Tag-{0}.xml", tagName.Substring(1)));
 		}
 

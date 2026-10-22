@@ -556,7 +556,7 @@ namespace UnrealBuildTool
 			int responseFileTokenIndex = Array.FindIndex(rawTokens, rawToken => rawToken.StartsWith("@\"", StringComparison.Ordinal));
 			if (responseFileTokenIndex == -1)
 			{
-				responseFileTokenIndex = Array.FindIndex(rawTokens, rawToken => rawToken.StartsWith("@", StringComparison.Ordinal));
+				responseFileTokenIndex = Array.FindIndex(rawTokens, rawToken => rawToken.StartsWith('@'));
 			}
 			if (responseFileTokenIndex > -1) //Response files are in 4.13 by default. Changing VCToolChain to not do this is probably better.
 			{
@@ -674,7 +674,7 @@ namespace UnrealBuildTool
 							{
 								partialToken += " ";
 							}
-							else if (!nextToken.EndsWith("\\\"", System.StringComparison.Ordinal) && nextToken.EndsWith("\"", System.StringComparison.Ordinal)) //Looking for a token that ends with a non-escaped "
+							else if (!nextToken.EndsWith("\\\"", System.StringComparison.Ordinal) && nextToken.EndsWith('"')) //Looking for a token that ends with a non-escaped "
 							{
 								processedTokens.Add(partialToken + " " + nextToken);
 								addedToken = true;
@@ -789,7 +789,7 @@ namespace UnrealBuildTool
 					processedTokens.RemoveAt(i);
 					i--;
 				}
-				else if (!token.StartsWith("/", StringComparison.Ordinal) && !token.StartsWith("-", StringComparison.Ordinal) && !token.Contains(".framework", StringComparison.Ordinal))
+				else if (!token.StartsWith('/') && !token.StartsWith('-') && !token.Contains(".framework", StringComparison.Ordinal))
 				{
 					parsedCompilerOptions["InputFile"] = token;
 					processedTokens.RemoveAt(i);

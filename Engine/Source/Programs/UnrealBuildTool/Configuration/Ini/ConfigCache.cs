@@ -782,7 +782,7 @@ namespace UnrealBuildTool
 				{
 					lastIndexOfPrefix = index;
 				}
-				else if (lines[index].StartsWith("[", StringComparison.Ordinal))
+				else if (lines[index].StartsWith('['))
 				{
 					nextSectionIndex = index;
 					// we found another section, so break out

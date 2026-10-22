@@ -3197,7 +3197,7 @@ namespace UnrealBuildTool
 				}
 				// some text editors will leave temp files that start with . next to a, say, .cpp file, and we do not want to compile them,
 				// but skip files like .DS_Store that don't have an extension (so, no more .'s after the first)
-				else if (inputFile.Name.StartsWith(".", StringComparison.Ordinal) && inputFile.Name.IndexOf('.', 1) != -1)
+				else if (inputFile.Name.StartsWith('.') && inputFile.Name.IndexOf('.', 1) != -1)
 				{
 					if (s_knownInputFileExtensions.Contains(inputFile.Location.GetExtension()))
 					{
