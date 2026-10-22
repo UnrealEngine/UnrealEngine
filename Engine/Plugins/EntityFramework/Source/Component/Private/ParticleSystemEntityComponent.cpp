@@ -323,6 +323,13 @@ namespace particle_system_component_private
 
 PARTICLE_SYSTEM_COMPONENT_IMPL();
 
+void particle_system_component::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+
+	UE::Net::EntityReplicationUtil::MakeLifetimePropertiesPushBased(*this, *StaticClass(), OutLifetimeProps);
+}
+
 void particle_system_component::OnInitializedInternal()
 {
 	Super::OnInitializedInternal();
@@ -552,6 +559,7 @@ void particle_system_component::Enable()
 	}
 
 	Enabled.Set(true, this);
+	UE::Net::EntityReplicationUtil::MarkPropertyDirty(*this, &Enabled);
 
 	OnRep_Enabled();
 
@@ -569,6 +577,7 @@ void particle_system_component::Disable()
 	}
 
 	Enabled.Set(false, this);
+	UE::Net::EntityReplicationUtil::MarkPropertyDirty(*this, &Enabled);
 	Stop();
 
 	OnRep_Enabled();
@@ -634,6 +643,7 @@ UNiagaraComponent* particle_system_component::GetProxyNiagaraComponent() const
 void particle_system_component::SetWantsImplementation(bool bWants)
 {
 	bWantsImplementation = bWants;
+	UE::Net::EntityReplicationUtil::MarkPropertyDirty(*this, &bWantsImplementation);
 }
 
 #if WITH_EDITOR
@@ -675,6 +685,7 @@ void particle_system_component::SetEnabled(const bool bEnabled)
 void particle_system_component::SetAutoPlay(const bool bAutoPlay)
 {
 	AutoPlay.Set(bAutoPlay, this);
+	UE::Net::EntityReplicationUtil::MarkPropertyDirty(*this, &AutoPlay);
 }
 
 void particle_system_component::SetAutoPlayInEditor(const bool bAutoPlayInEditor)
@@ -980,6 +991,7 @@ void particle_system_component::OnPlayStop()
 	if (!VersePredicts().IsClientObject(this))
 	{
 		StartCounter = bPlaying.GetEpoch();
+		UE::Net::EntityReplicationUtil::MarkPropertyDirty(*this, &StartCounter);
 	}
 
 	if (bPlaying)

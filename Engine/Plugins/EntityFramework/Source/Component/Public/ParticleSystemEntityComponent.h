@@ -38,6 +38,8 @@ class particle_system_component : public component
 	PARTICLE_SYSTEM_COMPONENT_DEF();
 
 public:
+	COMPONENT_API virtual void GetLifetimeReplicatedProps(TArray<class FLifetimeProperty>& OutLifetimeProps) const override;
+
 	// Begin: component interface
 	COMPONENT_API virtual void OnInitializedInternal() override;
 	COMPONENT_API virtual void OnUninitializingInternal() override;
