@@ -35,11 +35,24 @@ void FGaussianSplatModule::StartupModule()
 			{
 				if (UGaussianSplatComponent* C = *It; IsValid(C) && C->IsRegistered())
 				{
-					C->RebindRenderer();
+					C->ReregisterComponent();
 				}
 			}
 		}));
 	}
+
+#if WITH_EDITORONLY_DATA
+	OnSplatDataChangedHandle = UGaussianSplat::GetOnDataChanged().AddLambda([](UGaussianSplat* ChangedAsset)
+	{
+		for (TObjectIterator<UGaussianSplatComponent> It; It; ++It)
+		{
+			if (UGaussianSplatComponent* C = *It; IsValid(C) && C->Asset == ChangedAsset && C->IsRegistered())
+			{
+				C->ReregisterComponent();
+			}
+		}
+	});
+#endif
 
 	// Module loaded here (potentially before Niagara), so global shaders can be registered
 	if (IPluginManager::Get().FindEnabledPlugin(TEXT("Niagara")))
@@ -67,6 +80,14 @@ void FGaussianSplatModule::StartupModule()
 
 void FGaussianSplatModule::ShutdownModule()
 {
+#if WITH_EDITORONLY_DATA
+	if (OnSplatDataChangedHandle.IsValid())
+	{
+		UGaussianSplat::GetOnDataChanged().Remove(OnSplatDataChangedHandle);
+		OnSplatDataChangedHandle.Reset();
+	}
+#endif
+
 	if (ModulesChangedHandle.IsValid())
 	{
 		FModuleManager::Get().OnModulesChanged().Remove(ModulesChangedHandle);
