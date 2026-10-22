@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Matrix3x4.h"
 #include "RHIShaderPlatform.h"
+#include "SkinnedGeometry.h"
 
 #ifndef ENABLE_SKINNING_DEBUG_NAME
 #define ENABLE_SKINNING_DEBUG_NAME (UE_BUILD_DEBUG | UE_BUILD_DEVELOPMENT)
@@ -13,6 +14,8 @@
 class USkinnedAsset;
 class UTransformProviderData;
 class FSkeletalMeshObject;
+class FSceneInterface;
+class FRDGBuilder;
 class FRayTracingGeometry;
 class FRHIUniformBuffer;
 class FRDGPooledBuffer;
@@ -36,6 +39,33 @@ namespace UE::SkinningCache
 	 * Individual meshes may still be ineligible, e.g. without a unified bone map or when rendering static.
 	 */
 	ENGINE_API bool IsRayTracingCacheActive();
+
+#if !UE_BUILD_SHIPPING
+	/** One instance's skinned vertices as stored in the skinning cache, read back from the GPU. Positions is empty when the instance reads no entry. */
+	struct FPoseReadback
+	{
+		TArray<FMatrix3x4> BoneTransforms;
+		TArray<FMatrix3x4> PreviousBoneTransforms;
+
+		TArray<FVector3f> Positions;
+		TArray<FVector3f> PreviousPositions;
+		TArray<FVector4f> TangentsX;
+		TArray<FVector4f> TangentsZ;
+
+		/** Times a raster LOD's tangents could not be recomputed in a frame (per primitive LOD and frame), over all frames so far. */
+		uint64 NumMissingAdjacencies = 0;
+
+		/** Ray traced primitives the scene's skinning cache had no ray tracing view for at the end of a frame, summed over all its frames so far. */
+		uint64 NumMissingRayTracingViews = 0;
+
+		/** Entries skinned again by a later plan of a frame that already skinned them, summed over all frames so far. */
+		uint64 NumRepeatedSkins = 0;
+		int32 LODIndex = INDEX_NONE;
+
+		/** The raster entry's dynamic mesh bounds as culling reads them (integer local space), when the entry has a bounds slot. */
+		TOptional<FBox3f> DynamicMeshBounds;
+	};
+#endif
 }
 
 /**
@@ -77,29 +107,34 @@ struct FSkinningRayTracingView
 	}
 };
 
-#if !UE_BUILD_SHIPPING
-namespace UE::SkinningCache
+namespace UE::SkinnedGeometry
 {
-	/** One instance's skinned vertices as stored in the skinning cache, read back from the GPU. Positions is empty when the instance reads no entry. */
-	struct FPoseReadback
-	{
-		TArray<FMatrix3x4> BoneTransforms;
-		TArray<FMatrix3x4> PreviousBoneTransforms;
+	/**
+	 * [RenderThread] The mesh object's current LOD as the skinning cache or a mesh deformer produces it in Scene, or an invalid geometry
+	 * when neither does. Valid in every graph of the frame after the scene update.
+	 * Skinning cache geometry resolves on the GPU and has no vertices when budget overflow evicted the entry.
+	 */
+	ENGINE_API FSkinnedGeometry GetSkinnedGeometry(FRDGBuilder& GraphBuilder, FSceneInterface* Scene, const FSkeletalMeshObject* MeshObject);
 
+#if !UE_BUILD_SHIPPING
+	/** A mesh object's skinned geometry as consumers read it on the GPU, read back. Positions is empty when the GPU resolves no geometry. */
+	struct FReadback
+	{
 		TArray<FVector3f> Positions;
 		TArray<FVector3f> PreviousPositions;
 		TArray<FVector4f> TangentsX;
 		TArray<FVector4f> TangentsZ;
 
-		/** Times a raster LOD's tangents could not be recomputed in a frame (per primitive LOD and frame), over all frames so far. */
-		uint64 NumMissingAdjacencies = 0;
-
-		/** Ray traced primitives the scene's skinning cache had no ray tracing view for at the end of a frame, summed over all its frames so far. */
-		uint64 NumMissingRayTracingViews = 0;
 		int32 LODIndex = INDEX_NONE;
+
+		/** The geometry's source, and the source the GPU resolved from it (None when the cache entry is missing or at another LOD). */
+		FSkinnedGeometry::ESource Source = FSkinnedGeometry::ESource::None;
+		FSkinnedGeometry::ESource ResolvedSource = FSkinnedGeometry::ESource::None;
 	};
+#endif
 }
 
+#if !UE_BUILD_SHIPPING
 namespace UE::DeformationInputs
 {
 	/** One simulated cloth asset's current and previous poses as the skinning scene extension stores them. */
@@ -216,6 +251,9 @@ public:
 	/** [RenderThread / Ray tracing gather] Ray tracing cache state for the primitive owning MeshObject. */
 	virtual FSkinningRayTracingView GetRayTracingView(const FSkeletalMeshObject* MeshObject) const { return {}; }
 
+	/** [RenderThread] The mesh object's current LOD as the skinning cache or a mesh deformer produces it, or an invalid geometry when neither does. */
+	virtual FSkinnedGeometry GetSkinnedGeometry(FRDGBuilder& GraphBuilder, const FSkeletalMeshObject& MeshObject) { return {}; }
+
 #if !UE_BUILD_SHIPPING
 	/**
 	 * [RenderThread] Reads back the pose of one instance after the next frame's skinning: the entry its draws read, or with bRayTracing the entry
@@ -228,6 +266,15 @@ public:
 
 	/** [RenderThread] Reads back the morph deltas of the mesh object's drawn (or with bRayTracing, ray traced) LOD after the next deformation input update; OnReadback runs on the render thread. */
 	virtual void RequestDeformationInputReadback(const FSkeletalMeshObject* MeshObject, bool bRayTracing, TFunction<void(UE::DeformationInputs::FReadback&&)>&& OnReadback)
+	{
+		OnReadback({});
+	}
+
+	/**
+	 * [RenderThread] Reads the mesh object's skinned geometry through the consumer shader API after the next frame's skinning, in the
+	 * renderer that skins. OnReadback runs on the render thread.
+	 */
+	virtual void RequestSkinnedGeometryReadback(const FSkeletalMeshObject* MeshObject, TFunction<void(UE::SkinnedGeometry::FReadback&&)>&& OnReadback)
 	{
 		OnReadback({});
 	}

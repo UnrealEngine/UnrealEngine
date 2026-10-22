@@ -9,6 +9,7 @@
 #include "CommonRenderResources.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "SkeletalMeshSceneProxy.h"
+#include "SkinningSceneExtensionInterface.h"
 #include "SkeletalRenderPublic.h"
 #include "GroomTextureBuilder.h"
 #include "GroomResources.h"
@@ -23,6 +24,7 @@
 #include "RenderGraphEvent.h"
 #include "RenderGraphUtils.h"
 #include "CachedGeometry.h"
+#include "SkinnedGeometryShaderParameters.h"
 #include "GroomCacheData.h"
 #include "SceneInterface.h"
 #include "PrimitiveSceneInfo.h"
@@ -711,8 +713,41 @@ void GetCachedGeometry(
 	const bool bOutputTriangleData,
 	FCachedGeometry& Out);
 
+static bool GetSkinnedCachedGeometry(FRDGBuilder& GraphBuilder, FSceneInterface* Scene, const FSkeletalMeshSceneProxy& SceneProxy, FHairMeshLODData& Out)
+{
+	const FSkinnedGeometry Geometry = UE::SkinnedGeometry::GetSkinnedGeometry(GraphBuilder, Scene, SceneProxy.GetMeshObject());
+	if (!Geometry.IsValid())
+	{
+		return false;
+	}
+
+	const FSkeletalMeshLODRenderData& LODData = SceneProxy.GetMeshObject()->GetSkeletalMeshRenderData().LODRenderData[Geometry.LODIndex];
+	Out.LODIndex = Geometry.LODIndex;
+	Out.SkinnedGeometry = Geometry;
+
+	for (int32 SectionIndex = 0; SectionIndex < LODData.RenderSections.Num(); ++SectionIndex)
+	{
+		const FSkelMeshRenderSection& RenderSection = LODData.RenderSections[SectionIndex];
+
+		FCachedGeometry::Section& OutSection = Out.Sections.AddDefaulted_GetRef();
+		OutSection.UVsBuffer = LODData.StaticVertexBuffers.StaticMeshVertexBuffer.GetTexCoordsSRV();
+		OutSection.IndexBuffer = LODData.MultiSizeIndexContainer.GetIndexBuffer()->GetSRV();
+		OutSection.UVsChannelCount = LODData.StaticVertexBuffers.StaticMeshVertexBuffer.GetNumTexCoords();
+		OutSection.NumPrimitives = RenderSection.NumTriangles;
+		OutSection.NumVertices = RenderSection.NumVertices;
+		OutSection.VertexBaseIndex = RenderSection.BaseVertexIndex;
+		OutSection.IndexBaseIndex = RenderSection.BaseIndex;
+		OutSection.TotalVertexCount = LODData.StaticVertexBuffers.PositionVertexBuffer.GetNumVertices();
+		OutSection.TotalIndexCount = LODData.MultiSizeIndexContainer.GetIndexBuffer()->Num();
+		OutSection.SectionIndex = uint32(SectionIndex);
+		OutSection.LODIndex = Geometry.LODIndex;
+	}
+
+	return true;
+}
+
 // Returns the cached geometry of the underlying geometry on which a hair instance is attached to
-static FCachedGeometry GetCacheGeometryForHair(
+static FHairMeshLODData GetCacheGeometryForHair(
 	FRDGBuilder& GraphBuilder, 
 	FGlobalShaderMap* ShaderMap,
 	FSceneInterface* Scene,
@@ -722,15 +757,19 @@ static FCachedGeometry GetCacheGeometryForHair(
 	const EHairPositionUpdateType PositionUpdateType,
 	FHairGeometryCache& OutHairGeometryCache)
 {
-	FCachedGeometry Out;
+	FHairMeshLODData Out;
 	if (const FPrimitiveSceneInfo* PrimitiveSceneInfo = GetMeshSceneInfo(Scene, Instance))
 	{
 		if (Instance->Debug.GroomBindingType == EGroomBindingMeshType::SkeletalMesh)
 		{
 			if (const FSkeletalMeshSceneProxy* SceneProxy = static_cast<const FSkeletalMeshSceneProxy*>(PrimitiveSceneInfo->Proxy))
 			{
-				// 1. Get cached geometry from GPU SkinCache, if enabled
-				SceneProxy->GetCachedGeometry(GraphBuilder, Out);
+				// 1. Get the skinned geometry from the skinning cache or a mesh deformer, or the cached geometry from GPU SkinCache, if enabled
+				if (!GetSkinnedCachedGeometry(GraphBuilder, Scene, *SceneProxy, Out))
+				{
+					SceneProxy->GetCachedGeometry(GraphBuilder, Out);
+				}
+
 				if (Out.Sections.Num() > 0)
 				{
 					OutHairGeometryCache.AddDebug(Instance, SceneProxy, Out, PositionUpdateType, FHairGeometryCache::ECacheType::SkinCache);
@@ -880,7 +919,7 @@ struct FGuideInstanceData
 	bool bDeformationEnable = false;
 	bool bGlobalDeformationEnable = false;
 
-	FCachedGeometry MeshLODData;
+	FHairMeshLODData MeshLODData;
 	FHairGroupInstance* Instance = nullptr;
 
 	bool NeedsMeshUpdate(bool bCheckMeshLODIndex=true) const
@@ -1278,7 +1317,7 @@ static void RunHairStrandsInterpolation_Strands(
 
 		FInstanceRDGResources RDGResources;
 
-		FCachedGeometry MeshLODData;
+		FHairMeshLODData MeshLODData;
 		FHairGroupInstance* Instance = nullptr;
 		FRDGHairStrandsCullingData CullingData;
 
@@ -1974,7 +2013,7 @@ static void RunHairStrandsInterpolation_Cards(
 		EHairCardsSimulationType CardsSimulationType = EHairCardsSimulationType::None;
 		FHairGroupInstance::FCards::FLOD*  CardInstance = nullptr;
 		FHairGroupInstance::FMeshes::FLOD* MeshInstance = nullptr;
-		FCachedGeometry MeshLODData;
+		FHairMeshLODData MeshLODData;
 		FHairGroupInstance* Instance = nullptr;
 	};
 

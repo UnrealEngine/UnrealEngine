@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Skinning/SkinningCache.h"
-#include "Skinning/SkinningCacheTypes.h"
 
 #include "Async/Async.h"
 #include "Misc/CoreDelegates.h"
@@ -116,8 +115,11 @@ void FSkinningCache::ReportFrameStats()
 	CSV_CUSTOM_STAT(SkinningRasterCache, HeldEntries, int32(CurrentStats.Raster.HeldEntries), ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(SkinningRasterCache, ReferencePoseEntries, int32(CurrentStats.Raster.ReferencePoseEntries), ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(SkinningRasterCache, MissingAdjacencies, int32(CurrentStats.Raster.MissingAdjacencies), ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(SkinningRasterCache, RepeatedSkins, int32(CurrentStats.Raster.RepeatedSkins), ECsvCustomStatOp::Set);
+	ensureMsgf(CurrentStats.Raster.RepeatedSkins == 0, TEXT("Skinning cache: a later plan of the frame skinned %lld entries again without a pose update."), CurrentStats.Raster.RepeatedSkins);
 #if !UE_BUILD_SHIPPING
 	NumMissingAdjacencies += uint64(CurrentStats.Raster.MissingAdjacencies);
+	NumRepeatedSkins += uint64(CurrentStats.Raster.RepeatedSkins);
 #endif
 #if RHI_RAYTRACING
 	CSV_CUSTOM_STAT(SkinningCache, AdmittedMB, float(double(CurrentStats.RayTracing.AdmittedBytes) / (1024.0 * 1024.0)), ECsvCustomStatOp::Set);

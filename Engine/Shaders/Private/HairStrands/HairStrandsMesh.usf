@@ -47,6 +47,7 @@ Buffer<float> RDGMeshPositionBuffer0;
 Buffer<float> RDGMeshPositionBuffer1;
 #define MeshPositionBuffer0 RDGMeshPositionBuffer0
 #define MeshPositionBuffer1 RDGMeshPositionBuffer1
+#include "../Skinning/SkinnedGeometry.ush"
 #endif
 
 uint MaxSectionCount;
@@ -69,6 +70,18 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 	if (VertexIndex >= MaxVertexCount || SectionIndex >= MaxSectionCount) 
 		return;
 	
+#if PERMUTATION_POSITION_TYPE == 1
+	if (SkinnedGeometrySource != SKINNED_GEOMETRY_SOURCE_NONE)
+	{
+		const FSkinnedGeometry Geometry = GetSkinnedGeometry();
+		if (HasSkinnedGeometry(Geometry))
+		{
+			OutSamplePositionsBuffer[SampleIndex] = float4(LoadSkinnedVertex(Geometry, VertexIndex).Position, 1);
+		}
+		return;
+	}
+#endif
+
 	const bool bBuffer0 = MeshSectionBuffer[SectionIndex] == 0;
 
 	float3 SamplePosition = float3(0,0,0);
@@ -176,6 +189,7 @@ Buffer<float> RDGMeshPreviousPositionBuffer;
 #define MeshTangentBuffer RDGMeshTangentBuffer
 #define MeshPositionBuffer RDGMeshPositionBuffer
 #define MeshPreviousPositionBuffer RDGMeshPreviousPositionBuffer
+#include "../Skinning/SkinnedGeometry.ush"
 #endif 
 
 RWBuffer<float4> OutUniqueTriangleCurrPosition;
@@ -198,8 +212,43 @@ FMeshSectionData ReadMeshSectionData(uint InSectionIndex)
 	return Out;
 }
 
+#if PERMUTATION_POSITION_TYPE == 1
+FHairMeshTriangle GetSkinnedHairMeshTriangle(FSkinnedGeometry Geometry, uint InTriangleIndex, FMeshSectionData MeshSectionData, bool bPrevious)
+{
+	float3 Positions[3];
+	float3 Normals[3];
+
+	UNROLL
+	for (uint Corner = 0; Corner < 3; ++Corner)
+	{
+		const uint Index = min(MeshSectionData.IndexOffset + InTriangleIndex * 3 + Corner, MeshSectionData.MaxIndexCount - 1);
+		const uint VertexIndex = min(MeshIndexBuffer.Load(Index), MeshSectionData.MaxVertexCount - 1);
+		const FSkinnedVertex Vertex = LoadSkinnedVertex(Geometry, VertexIndex);
+		Positions[Corner] = bPrevious ? Vertex.PreviousPosition : Vertex.Position;
+		Normals[Corner] = Vertex.TangentZ.xyz;
+	}
+
+	FHairMeshTriangle Out;
+	Out.P0 = Positions[0];
+	Out.P1 = Positions[1];
+	Out.P2 = Positions[2];
+	Out.N0 = Normals[0];
+	Out.N1 = Normals[1];
+	Out.N2 = Normals[2];
+	return Out;
+}
+#endif
+
 FHairMeshTriangle GetHairMeshTriangle(uint InTriangleIndex, FMeshSectionData MeshSectionData, bool bPrevious, bool bUseVertexTangent)
 {
+#if PERMUTATION_POSITION_TYPE == 1
+	const FSkinnedGeometry Geometry = GetSkinnedGeometry();
+	if (HasSkinnedGeometry(Geometry))
+	{
+		return GetSkinnedHairMeshTriangle(Geometry, InTriangleIndex, MeshSectionData, bPrevious);
+	}
+#endif
+
 	const bool bSamplePrev = (MeshSectionData.bIsSwapped > 0 && !bPrevious) || (MeshSectionData.bIsSwapped == 0 && bPrevious);
 	if (bSamplePrev)
 	{
@@ -245,6 +294,13 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 		return;
 	}
 	
+#if PERMUTATION_POSITION_TYPE == 1
+	if (SkinnedGeometrySource != SKINNED_GEOMETRY_SOURCE_NONE && !HasSkinnedGeometry(GetSkinnedGeometry()))
+	{
+		return;
+	}
+#endif
+
 	const FHairTriangleIndex TriangleIndex = UnpackTriangleIndex(UniqueTriangleIndices[UniqueTriangleIndex]);
 	if (TriangleIndex.SectionIndex < MaxSectionCount)
 	{

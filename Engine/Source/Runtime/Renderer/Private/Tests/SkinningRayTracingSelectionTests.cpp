@@ -6,7 +6,6 @@
 
 #include "Misc/AutomationTest.h"
 #include "Skinning/SkinningCache.h"
-#include "Skinning/SkinningCacheTypes.h"
 
 namespace UE::SkinningRayTracingSelectionTests
 {

@@ -9,9 +9,7 @@
 #include "Containers/Ticker.h"
 #include "SceneExtensions.h"
 #include "Skinning/SkinningTransformProvider.h"
-#include "Skinning/SkinningCache.h"
-#include "Skinning/SkinningCacheScheduler.h"
-#include "Skinning/SkinningDeformationInputs.h"
+#include "Skinning/SkinningCacheTypes.h"
 #include "SkinningDefinitions.h"
 #include "RendererPrivateUtils.h"
 #include "InstanceCulling/InstanceCullingManager.h"
@@ -21,8 +19,20 @@
 #include "SkeletalMeshUpdater.h"
 #include "SceneRendering.h"
 
+class FSkinningCacheScheduler;
+class FSkinningDeformationInputs;
 class FSkinningSceneParameters;
 struct FGPUSceneWriteDelegateParams;
+
+namespace UE::SkinnedGeometry
+{
+	class FReadbacks;
+}
+
+namespace UE::SkinningCache
+{
+	struct FPrimitiveDescInputs;
+}
 
 class FSkinnedSceneProxy;
 
@@ -129,9 +139,11 @@ public:
 	virtual void UnregisterUniqueAnimationCountOverride(const FSkinningAssetBatchKey& Key) override;
 	virtual uint32 GetUniqueAnimationCount(const FSkinningAssetBatchKey& Key) const override;
 	virtual FSkinningRayTracingView GetRayTracingView(const FSkeletalMeshObject* MeshObject) const override;
+	virtual FSkinnedGeometry GetSkinnedGeometry(FRDGBuilder& GraphBuilder, const FSkeletalMeshObject& MeshObject) override;
 #if !UE_BUILD_SHIPPING
 	virtual void RequestPoseReadback(const FSkeletalMeshObject* MeshObject, uint32 InstanceIndex, bool bRayTracing, TFunction<void(UE::SkinningCache::FPoseReadback&&)>&& OnReadback) override;
 	virtual void RequestDeformationInputReadback(const FSkeletalMeshObject* MeshObject, bool bRayTracing, TFunction<void(UE::DeformationInputs::FReadback&&)>&& OnReadback) override;
+	virtual void RequestSkinnedGeometryReadback(const FSkeletalMeshObject* MeshObject, TFunction<void(UE::SkinnedGeometry::FReadback&&)>&& OnReadback) override;
 #endif
 	//~ End ISkinningSceneExtension Interface
 
@@ -276,6 +288,7 @@ private:
 		const FGameTime& CurrentTime,
 		FRDGBufferSRVRef BatchAnimSlotUsageSRV,
 		ESkinningProviderPhase Phase,
+		bool bHasRenderViews,
 		const UE::Tasks::FTask& SkeletalMeshUploadTask
 	);
 
@@ -325,9 +338,12 @@ private:
 	TUniquePtr<FUploader> Uploader;
 	TUniquePtr<FSkinningCacheScheduler> SkinningCacheScheduler;
 	TUniquePtr<FSkinningDeformationInputs> DeformationInputs;
+#if !UE_BUILD_SHIPPING
+	TUniquePtr<UE::SkinnedGeometry::FReadbacks> SkinnedGeometryReadbacks;
+#endif
 
 	/** How the skinning cache serves the primitive: eligibility from its header, proxy settings and transform provider. */
-	UE::SkinningCache::FPrimitiveDesc MakePrimitiveDesc(const FHeaderData& Data) const;
+	UE::SkinningCache::FPrimitiveDescInputs GetPrimitiveDescInputs(const FHeaderData& Data) const;
 
 	TStaticArray<UE::Tasks::FTask, NumTasks> TaskHandles;
 	uint32 UpdateCounter = 0;
@@ -384,7 +400,7 @@ private:
 	}
 
 	FSkinningSceneExtension* SceneData = nullptr;
-	TOptional<FSkinningCacheScheduler::FViewSnapshots> RenderViews;
+	TOptional<UE::SkinningCache::Views::FViewSnapshots> RenderViews;
 	TArray<int32, FSceneRenderingArrayAllocator> AllocationUpdateList;
 	TArray<int32, FSceneRenderingArrayAllocator> HeaderDataUpdateList;
 	UE::DeformationInputs::FMeshObjectUpdates DeformationInputUpdates;
@@ -395,7 +411,7 @@ private:
 	const bool bEnableAsync = true;
 	bool bForceFullUpload = false;
 	bool bDefragging = false;
-	bool bRendersViews = false;
+	bool bHasRenderViews = false;
 
 	TStaticArray<UE::Tasks::FTask, FSkinningSceneExtension::ETask::NumTasks> TaskHandles;
 

@@ -90,6 +90,53 @@ FSkeletalMeshDeformerHelpers::FClothBuffers FSkeletalMeshDeformerHelpers::GetClo
 	return Ret;
 }
 
+FSkinnedGeometry FSkeletalMeshDeformerHelpers::GetSkinnedGeometry(FRDGBuilder& GraphBuilder, FSkeletalMeshObject const* InMeshObject)
+{
+	FSkinnedGeometry Geometry;
+	if (!InMeshObject->IsGPUSkinMesh())
+	{
+		return Geometry;
+	}
+
+	const FSkeletalMeshObjectGPUSkin* MeshObjectGPU = static_cast<const FSkeletalMeshObjectGPUSkin*>(InMeshObject);
+	if (MeshObjectGPU->DynamicData == nullptr || MeshObjectGPU->DynamicData->GPUSkinTechnique != ESkeletalMeshGPUSkinTechnique::MeshDeformer)
+	{
+		return Geometry;
+	}
+
+	const int32 LODIndex = MeshObjectGPU->GetLOD();
+	if (!MeshObjectGPU->LODs.IsValidIndex(LODIndex))
+	{
+		return Geometry;
+	}
+
+	const FMeshDeformerGeometry& DeformerGeometry = MeshObjectGPU->LODs[LODIndex].DeformerGeometry;
+	if (!DeformerGeometry.Position.IsValid())
+	{
+		return Geometry;
+	}
+
+	Geometry.Positions = GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(DeformerGeometry.Position), PF_R32_FLOAT);
+
+	if (DeformerGeometry.PrevPosition.IsValid())
+	{
+		Geometry.PreviousPositions = GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(DeformerGeometry.PrevPosition), PF_R32_FLOAT);
+	}
+	else
+	{
+		Geometry.PreviousPositions = Geometry.Positions;
+	}
+
+	if (DeformerGeometry.Tangent.IsValid() && !IsOpenGLPlatform(GMaxRHIShaderPlatform))
+	{
+		Geometry.Tangents = GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(DeformerGeometry.Tangent), PF_R16G16B16A16_SNORM);
+	}
+
+	Geometry.LODIndex = LODIndex;
+	Geometry.Source = FSkinnedGeometry::ESource::MeshDeformer;
+	return Geometry;
+}
+
 FRDGBuffer* FSkeletalMeshDeformerHelpers::GetAllocatedPositionBuffer(FRDGBuilder& GraphBuilder, FSkeletalMeshObject* InMeshObject, int32 InLodIndex)
 {
 	if (InMeshObject->IsCPUSkinned())

@@ -2,6 +2,7 @@
 #pragma once 
 
 #include "Common.ush"
+#include "/Engine/Shared/SkinningDefinitions.h"
 
 #ifndef ENABLE_DYNAMIC_MESH_BOUNDS
 	#define ENABLE_DYNAMIC_MESH_BOUNDS 0
@@ -10,22 +11,55 @@
 StructuredBuffer<int4> DynamicMeshBoundsBuffer;
 int DynamicMeshBoundsMax;
 
+// Skinning dynamic mesh bounds, addressed by indices with SKINNING_DYNAMIC_MESH_BOUNDS_INDEX_FLAG set.
+StructuredBuffer<int4> SkinningDynamicMeshBoundsBuffer;
+uint SkinningDynamicMeshBoundsMax;
+
 bool LoadDynamicMeshBounds(int DynamicMeshBoundsIndex, inout float3 LocalBoundsCenter, inout float3 LocalBoundsExtent)
 {
 #if ENABLE_DYNAMIC_MESH_BOUNDS && COMPILER_SUPPORTS_WAVE_VOTE
 	// If this draw command has dynamic bounds, load those and use instead.
-	if (DynamicMeshBoundsIndex >= 0 && DynamicMeshBoundsIndex < DynamicMeshBoundsMax)
+	if (DynamicMeshBoundsIndex < 0)
 	{
-		float3 DynMin = float3(DynamicMeshBoundsBuffer[DynamicMeshBoundsIndex * 2 + 0].xyz);
-		float3 DynMax = float3(DynamicMeshBoundsBuffer[DynamicMeshBoundsIndex * 2 + 1].xyz);
-
-		if (DynMin.x <= DynMax.x)
-		{
-			LocalBoundsCenter = (DynMin + DynMax) * 0.5f;
-			LocalBoundsExtent = (DynMax - DynMin) * 0.5f;
-			return true;
-		}
+		return false;
 	}
-#endif
+
+	float3 DynMin;
+	float3 DynMax;
+
+	const uint BoundsIndex = uint(DynamicMeshBoundsIndex);
+	if ((BoundsIndex & SKINNING_DYNAMIC_MESH_BOUNDS_INDEX_FLAG) != 0u)
+	{
+		const uint Slot = BoundsIndex & ~SKINNING_DYNAMIC_MESH_BOUNDS_INDEX_FLAG;
+		if (Slot >= SkinningDynamicMeshBoundsMax)
+		{
+			return false;
+		}
+
+		DynMin = float3(SkinningDynamicMeshBoundsBuffer[Slot * SKINNING_DYNAMIC_MESH_BOUNDS_NUM_ELEMENTS_PER_SLOT].xyz);
+		DynMax = float3(SkinningDynamicMeshBoundsBuffer[Slot * SKINNING_DYNAMIC_MESH_BOUNDS_NUM_ELEMENTS_PER_SLOT + 1u].xyz);
+	}
+	else
+	{
+		if (DynamicMeshBoundsIndex >= DynamicMeshBoundsMax)
+		{
+			return false;
+		}
+
+		DynMin = float3(DynamicMeshBoundsBuffer[DynamicMeshBoundsIndex * 2 + 0].xyz);
+		DynMax = float3(DynamicMeshBoundsBuffer[DynamicMeshBoundsIndex * 2 + 1].xyz);
+	}
+
+	// Cleared bounds have their minimum above their maximum.
+	if (DynMin.x > DynMax.x)
+	{
+		return false;
+	}
+
+	LocalBoundsCenter = (DynMin + DynMax) * 0.5f;
+	LocalBoundsExtent = (DynMax - DynMin) * 0.5f;
+	return true;
+#else
 	return false;
+#endif
 }

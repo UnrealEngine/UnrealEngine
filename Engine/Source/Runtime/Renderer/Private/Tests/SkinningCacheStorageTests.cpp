@@ -4,6 +4,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Math/RandomStream.h"
 #include "Misc/AutomationTest.h"
 #include "RHICommandList.h"
 #include "SceneRenderingAllocator.h"
@@ -40,6 +41,67 @@ bool FSkinningCacheStorageAllocationTest::RunTest(const FString& Parameters)
 	Storage.FreeBlock({});
 	TestEqual(TEXT("Everything freed"), Storage.GetUsedBytes(), uint64(0));
 	TestTrue(TEXT("The whole reservation fits once empty"), Storage.AllocateBlock(RHICmdList, 1024).IsValid());
+
+	RHICmdList.FinishRecording();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningCacheStorageRequiredSizeTest,
+	"System.Renderer.SkinningCache.StorageRequiredSize",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FSkinningCacheStorageRequiredSizeTest::RunTest(const FString& Parameters)
+{
+	FRHICommandList RHICmdList;
+	UE::SkinningCache::FStorage Storage(64 << 20);
+	TArray<UE::SkinningCache::FBlock> LiveBlocks;
+	FRandomStream Random(1234);
+	bool bEndHolds = true;
+
+	for (int32 Round = 0; Round < 200; ++Round)
+	{
+		// Selection: the allocator end before the plan releases, compacts and allocates.
+		UE::SkinningCache::FStorage::FRequiredSize RequiredSize(Storage.GetAllocatedBytesEnd());
+
+		for (int32 BlockIndex = LiveBlocks.Num() - 1; BlockIndex >= 0; --BlockIndex)
+		{
+			if (Random.FRand() < 0.3f)
+			{
+				Storage.FreeBlock(LiveBlocks[BlockIndex]);
+				LiveBlocks.RemoveAtSwap(BlockIndex);
+			}
+		}
+
+		const bool bCompacts = (Random.FRand() < 0.1f);
+		if (bCompacts)
+		{
+			TArray<uint32> Sizes;
+			for (const UE::SkinningCache::FBlock& Block : LiveBlocks)
+			{
+				Sizes.Add(Block.Size);
+				Storage.FreeBlock(Block);
+			}
+
+			LiveBlocks.Reset();
+			for (const uint32 Size : Sizes)
+			{
+				LiveBlocks.Add(Storage.AllocateBlock(RHICmdList, Size));
+			}
+		}
+
+		const int32 NumNewBlocks = Random.RandRange(0, 8);
+
+		for (int32 NewIndex = 0; NewIndex < NumNewBlocks; ++NewIndex)
+		{
+			const uint32 Size = uint32(Random.RandRange(1, 64 << 10));
+			LiveBlocks.Add(Storage.AllocateBlock(RHICmdList, Size));
+			RequiredSize.AddBlocks(1, Size);
+		}
+
+		bEndHolds &= (Storage.GetAllocatedBytesEnd() <= RequiredSize.GetNumBytes());
+	}
+
+	TestTrue(TEXT("The allocator end never passes the end before the plan plus the new blocks"), bEndHolds);
 
 	RHICmdList.FinishRecording();
 	return true;

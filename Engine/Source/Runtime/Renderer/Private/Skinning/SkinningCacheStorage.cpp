@@ -74,25 +74,14 @@ namespace UE::SkinningCache
 	}
 
 	template <typename BufferTraits>
-	void TStorage<BufferTraits>::Update(FRDGBuilder& GraphBuilder)
+	void TStorage<BufferTraits>::Update(FRDGBuilder& GraphBuilder, const TOptional<FRequiredSize>& RequiredSize)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(SkinningCache::UpdateStorage);
 
 		const auto GetNeededWords = [this]()
 		{
 			Allocator.Consolidate();
-
-			constexpr uint32 CommitGranularity = 1u << 20;
-			constexpr uint64 ShrinkSlackBytes = uint64(4) << 20;
-
-			uint64 NeededBytes = Align(FMath::Max(uint64(Allocator.GetMaxSize()) * Alignment, uint64(CommitGranularity)), uint64(CommitGranularity));
-			const uint64 CommittedBytes = GetCommittedBytes();
-			if (NeededBytes < CommittedBytes && CommittedBytes - NeededBytes < ShrinkSlackBytes)
-			{
-				NeededBytes = CommittedBytes;
-			}
-
-			return int32(FMath::Min(NeededBytes, ReservedBytes) / sizeof(uint32));
+			return GetNumNeededWords(GetAllocatedBytesEnd());
 		};
 
 		if (Buffer.IsReserved() && PooledBuffer)
@@ -101,8 +90,39 @@ namespace UE::SkinningCache
 			return;
 		}
 
-		Buffer.ResizeBufferIfNeeded(GraphBuilder, GetNeededWords());
+		const int32 NumNeededWords = RequiredSize.IsSet() ? GetNumNeededWords(RequiredSize->GetNumBytes()) : GetNeededWords();
+		Buffer.ResizeBufferIfNeeded(GraphBuilder, NumNeededWords);
 		PooledBuffer = Buffer.GetPooledBuffer();
+	}
+
+	template <typename BufferTraits>
+	TOptional<typename TStorage<BufferTraits>::FRequiredSize> TStorage<BufferTraits>::GetRequiredSize() const
+	{
+		if (Buffer.IsReserved())
+		{
+			return {};
+		}
+
+		ensureMsgf(!PooledBuffer || GetAllocatedBytesEnd() <= GetCommittedBytes(),
+			TEXT("Skinning cache: %llu bytes are allocated in a %llu byte storage buffer."), GetAllocatedBytesEnd(), GetCommittedBytes());
+
+		return FRequiredSize(GetAllocatedBytesEnd());
+	}
+
+	template <typename BufferTraits>
+	int32 TStorage<BufferTraits>::GetNumNeededWords(uint64 NumAllocatedBytes) const
+	{
+		constexpr uint32 CommitGranularity = 1u << 20;
+		constexpr uint64 ShrinkSlackBytes = uint64(4) << 20;
+
+		uint64 NeededBytes = Align(FMath::Max(NumAllocatedBytes, uint64(CommitGranularity)), uint64(CommitGranularity));
+		const uint64 CommittedBytes = GetCommittedBytes();
+		if (NeededBytes < CommittedBytes && CommittedBytes - NeededBytes < ShrinkSlackBytes)
+		{
+			NeededBytes = CommittedBytes;
+		}
+
+		return int32(FMath::Min(NeededBytes, ReservedBytes) / sizeof(uint32));
 	}
 
 	template <typename BufferTraits>

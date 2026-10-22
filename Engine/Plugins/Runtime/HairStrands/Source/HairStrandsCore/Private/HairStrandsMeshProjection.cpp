@@ -11,6 +11,7 @@
 #include "RenderGraphUtils.h"
 #include "GroomResources.h"
 #include "SystemTextures.h"
+#include "SkinnedGeometryShaderParameters.h"
 #include "GroomBindingBuilder.h"
 
 static int32 GHairProjectionMaxTrianglePerProjectionIteration = 8;
@@ -198,6 +199,7 @@ private:
 		SHADER_PARAMETER_SRV(Buffer, MeshPreviousPositionBuffer)
 		SHADER_PARAMETER_SRV(Buffer, MeshIndexBuffer)
 		SHADER_PARAMETER_SRV(Buffer, MeshTangentBuffer)
+		SHADER_PARAMETER_STRUCT_INCLUDE(UE::SkinnedGeometry::FShaderParameters, SkinnedGeometry)
 
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer, UniqueTriangleIndices)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer, OutUniqueTrianglePrevPosition)
@@ -223,7 +225,7 @@ static bool AddHairStrandUpdateMeshTrianglesPass(
 	const uint32 UniqueTriangleCount, 
 	const uint32 TotalSectionCount, // Total section count of the underlying mesh
 	const TArray<uint32>& UniqueMeshSectionIndices,
-	const FCachedGeometry& MeshLODData,
+	const FHairMeshLODData& MeshLODData,
 	FRDGBufferSRVRef UniqueTriangleIndexSRV,
 	FRDGBufferUAVRef OutputCurrUAV,
 	FRDGBufferUAVRef OutputPrevUAV)
@@ -232,7 +234,8 @@ static bool AddHairStrandUpdateMeshTrianglesPass(
 
 	// If a skel. mesh is not streaming yet, its SRV will be null
 	const bool bValid = EffectiveSectionCount > 0 && TotalSectionCount < GetHairStrandsMaxSectionCount();
-	const bool bReady = MeshLODData.Sections[0].IndexBuffer != nullptr && (MeshLODData.Sections[0].RDGPositionBuffer != nullptr || MeshLODData.Sections[0].PositionBuffer != nullptr);
+	const bool bUsesSkinnedGeometry = MeshLODData.SkinnedGeometry.IsValid();
+	const bool bReady = MeshLODData.Sections[0].IndexBuffer != nullptr && (bUsesSkinnedGeometry || MeshLODData.Sections[0].RDGPositionBuffer != nullptr || MeshLODData.Sections[0].PositionBuffer != nullptr);
 	if (!bReady || !bValid)
 	{
 		return false;
@@ -252,8 +255,16 @@ static bool AddHairStrandUpdateMeshTrianglesPass(
 	CommonParameters.UniqueTriangleIndices 			= UniqueTriangleIndexSRV;
 	CommonParameters.OutUniqueTriangleCurrPosition	= OutputCurrUAV;
 	CommonParameters.OutUniqueTrianglePrevPosition	= OutputPrevUAV;
+	CommonParameters.SkinnedGeometry				= UE::SkinnedGeometry::GetShaderParameters(GraphBuilder, MeshLODData.SkinnedGeometry);
+
+	if (bUsesSkinnedGeometry)
+	{
+		CommonParameters.RDGMeshPositionBuffer = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultBuffer(GraphBuilder, sizeof(float)), PF_R32_FLOAT);
+		CommonParameters.RDGMeshTangentBuffer = CommonParameters.UniqueTriangleIndices;
+	}
 
 	const bool bUseRDGPositionBuffer = CommonParameters.RDGMeshPositionBuffer != nullptr;
+	const bool bHasSkinnedTangents = MeshLODData.SkinnedGeometry.HasTangents();
 
 	struct FSectionData
 	{
@@ -299,18 +310,19 @@ static bool AddHairStrandUpdateMeshTrianglesPass(
 			SectionDatas[SectionIndex].UVsChannelOffset	= MeshSectionData.UVsChannelOffset;
 			SectionDatas[SectionIndex].UVsChannelCount	= MeshSectionData.UVsChannelCount;
 			SectionDatas[SectionIndex].Pad				= 0u;
-			SectionDatas[SectionIndex].bIsSwapped		= bUseRDGPositionBuffer ? 
-				(MeshSectionData.RDGPositionBuffer != CommonParameters.RDGMeshPositionBuffer ? 1u : 0u) :
-				(MeshSectionData.PositionBuffer    != CommonParameters.MeshPositionBuffer    ? 1u : 0u);
+			const bool bIsRDGSwapped = MeshSectionData.RDGPositionBuffer != CommonParameters.RDGMeshPositionBuffer;
+			const bool bIsRHISwapped = MeshSectionData.PositionBuffer != CommonParameters.MeshPositionBuffer;
+			const bool bIsSwapped = !bUsesSkinnedGeometry && (bUseRDGPositionBuffer ? bIsRDGSwapped : bIsRHISwapped);
+			SectionDatas[SectionIndex].bIsSwapped		= bIsSwapped ? 1u : 0u;
 			SectionDatas[SectionIndex].bUseFaceNormal	= 0u;
 
 			// Sanity check
 			check(MeshSectionData.UVsChannelOffset < 255);
 			check(MeshSectionData.UVsChannelCount < 255);
-			check(CommonParameters.RDGMeshPositionBuffer == MeshSectionData.RDGPositionBuffer || CommonParameters.RDGMeshPositionBuffer == MeshSectionData.RDGPreviousPositionBuffer);
+			check(bUsesSkinnedGeometry || CommonParameters.RDGMeshPositionBuffer == MeshSectionData.RDGPositionBuffer || CommonParameters.RDGMeshPositionBuffer == MeshSectionData.RDGPreviousPositionBuffer);
 			check(CommonParameters.MeshPositionBuffer    == MeshSectionData.PositionBuffer    || CommonParameters.MeshPositionBuffer    == MeshSectionData.PreviousPositionBuffer);
 			check(CommonParameters.MeshIndexBuffer		 == MeshSectionData.IndexBuffer);
-			check(CommonParameters.MeshTangentBuffer	 == MeshSectionData.TangentBuffer);
+			check(bUsesSkinnedGeometry || CommonParameters.MeshTangentBuffer == MeshSectionData.TangentBuffer);
 		}
 	}
 
@@ -327,21 +339,21 @@ static bool AddHairStrandUpdateMeshTrianglesPass(
 	// On some platform the TangentSRV can be null as it is not created by default (requires CPU access flags).
 	// For the RDG path the TangentSRV can also be null on platforms that do not support manual vertex fetch or enable gpu skin cache.
 	// In such cases we bind any valid buffer as a dummy data (not sampled), and we use face normal.
-	if (CommonParameters.MeshTangentBuffer == nullptr || CommonParameters.RDGMeshTangentBuffer == nullptr)
 	{
-		bool bUseFaceNormal = false;
-
-		if (CommonParameters.MeshTangentBuffer == nullptr)
+		const bool bIsRHITangentMissing = CommonParameters.MeshTangentBuffer == nullptr;
+		const bool bIsRDGTangentMissing = CommonParameters.RDGMeshTangentBuffer == nullptr;
+		if (bIsRHITangentMissing)
 		{
 			CommonParameters.MeshTangentBuffer = CommonParameters.MeshIndexBuffer;
-			bUseFaceNormal = bUseFaceNormal || (bUseRDGPositionBuffer == false);
-		}
-		if (CommonParameters.RDGMeshTangentBuffer == nullptr)
-		{
-			CommonParameters.RDGMeshTangentBuffer = CommonParameters.UniqueTriangleIndices;
-			bUseFaceNormal = bUseFaceNormal || (bUseRDGPositionBuffer == true);
 		}
 
+		if (bIsRDGTangentMissing)
+		{
+			CommonParameters.RDGMeshTangentBuffer = CommonParameters.UniqueTriangleIndices;
+		}
+
+		const bool bIsTangentMissing = bUseRDGPositionBuffer ? bIsRDGTangentMissing : bIsRHITangentMissing;
+		const bool bUseFaceNormal = bUsesSkinnedGeometry ? !bHasSkinnedTangents : bIsTangentMissing;
 		if (bUseFaceNormal)
 		{
 			for (FSectionData& SectionData : SectionDatas)
@@ -381,7 +393,7 @@ void AddHairStrandUpdateMeshTrianglesPass(
 	FRDGBuilder& GraphBuilder,
 	FGlobalShaderMap* ShaderMap,
 	const int32 MeshLODIndex,
-	const FCachedGeometry& MeshLODData,
+	const FHairMeshLODData& MeshLODData,
 	FHairStrandsRestRootResource* RestResources,
 	FHairStrandsDeformedRootResource* DeformedResources)
 {	
@@ -580,6 +592,7 @@ private:
 		SHADER_PARAMETER_SRV(Buffer, MeshPositionBuffer1)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer, RDGMeshPositionBuffer0)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer, RDGMeshPositionBuffer1)
+		SHADER_PARAMETER_STRUCT_INCLUDE(UE::SkinnedGeometry::FShaderParameters, SkinnedGeometry)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer, SampleIndicesAndSectionsBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer, MeshSectionBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer, OutSamplePositionsBuffer)
@@ -602,7 +615,7 @@ void AddHairStrandInitMeshSamplesPass(
 	FRDGBuilder& GraphBuilder,
 	FGlobalShaderMap* ShaderMap,
 	const int32 LODIndex,
-	const FCachedGeometry& MeshData,
+	const FHairMeshLODData& MeshData,
 	FHairStrandsRestRootResource* RestResources,
 	FHairStrandsDeformedRootResource* DeformedResources)
 {
@@ -634,6 +647,13 @@ void AddHairStrandInitMeshSamplesPass(
 	CommonParameters.MeshPositionBuffer1			= MeshData.Sections[0].PreviousPositionBuffer;
 	CommonParameters.SampleIndicesAndSectionsBuffer = RegisterAsSRV(GraphBuilder, RestLODData.MeshSampleIndicesAndSectionsBuffer);
 	CommonParameters.OutSamplePositionsBuffer 		= OutBuffer.UAV;
+	CommonParameters.SkinnedGeometry				= UE::SkinnedGeometry::GetShaderParameters(GraphBuilder, MeshData.SkinnedGeometry);
+
+	const bool bUsesSkinnedGeometry = MeshData.SkinnedGeometry.IsValid();
+	if (bUsesSkinnedGeometry)
+	{
+		CommonParameters.RDGMeshPositionBuffer0 = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultBuffer(GraphBuilder, sizeof(float)), PF_R32_FLOAT);
+	}
 
 	const bool bUseRDGPositionBuffer = CommonParameters.RDGMeshPositionBuffer0 != nullptr;
 
@@ -648,13 +668,13 @@ void AddHairStrandInitMeshSamplesPass(
 	{
 		if (UniqueSectionIndices.Contains(Section.SectionIndex))
 		{
-			SectionDatas[Section.SectionIndex].bIsSwapped = 
-				bUseRDGPositionBuffer ?
-				(Section.RDGPositionBuffer != CommonParameters.RDGMeshPositionBuffer0 ? 1u : 0u) :
-				(Section.PositionBuffer    != CommonParameters.MeshPositionBuffer0    ? 1u : 0u);
+			const bool bIsRDGSwapped = Section.RDGPositionBuffer != CommonParameters.RDGMeshPositionBuffer0;
+			const bool bIsRHISwapped = Section.PositionBuffer != CommonParameters.MeshPositionBuffer0;
+			const bool bIsSwapped = !bUsesSkinnedGeometry && (bUseRDGPositionBuffer ? bIsRDGSwapped : bIsRHISwapped);
+			SectionDatas[Section.SectionIndex].bIsSwapped = bIsSwapped ? 1u : 0u;
 
 			// Sanity check
-			check(CommonParameters.RDGMeshPositionBuffer0 == Section.RDGPositionBuffer || CommonParameters.RDGMeshPositionBuffer0 == Section.RDGPreviousPositionBuffer);
+			check(bUsesSkinnedGeometry || CommonParameters.RDGMeshPositionBuffer0 == Section.RDGPositionBuffer || CommonParameters.RDGMeshPositionBuffer0 == Section.RDGPreviousPositionBuffer);
 			check(CommonParameters.MeshPositionBuffer0    == Section.PositionBuffer    || CommonParameters.MeshPositionBuffer0    == Section.PreviousPositionBuffer);
 		}
 	}
@@ -722,7 +742,7 @@ void AddHairStrandUpdateMeshSamplesPass(
 	FRDGBuilder& GraphBuilder,
 	FGlobalShaderMap* ShaderMap,
 	const int32 LODIndex,
-	const FCachedGeometry& MeshData,
+	const FHairMeshLODData& MeshData,
 	FHairStrandsRestRootResource* RestResources,
 	FHairStrandsDeformedRootResource* DeformedResources)
 {

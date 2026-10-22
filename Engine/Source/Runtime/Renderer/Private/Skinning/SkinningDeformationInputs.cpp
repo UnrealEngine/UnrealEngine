@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Skinning/SkinningDeformationInputs.h"
-#include "Skinning/SkinningCacheTypes.h"
+#include "Skinning/SkinningCache.h"
 
 #include "Components/ExternalMorphSet.h"
 #include "DataDrivenShaderPlatformInfo.h"
@@ -960,20 +960,15 @@ bool FSkinningDeformationInputs::AddPasses(FRDGBuilder& GraphBuilder)
 		Parameters->Ranges = GraphBuilder.CreateSRV(RangeBuffer);
 		Parameters->RangeGroups = GraphBuilder.CreateSRV(RangeGroupBuffer, PF_R32_UINT);
 
-		GraphBuilder.AddPass(
+		FComputeShaderUtils::AddPass(
+			GraphBuilder,
 			MoveTemp(Name),
+			ComputeShader,
 			Parameters,
-			ERDGPassFlags::Compute | ERDGPassFlags::NeverCull,
-			[Parameters, ComputeShader, &Work](FRHIComputeCommandList& RHICmdList)
+			[Parameters, &Work]()
 		{
-			const uint32 NumGroups = uint32(Work.MorphRangeGroups.Num());
-			if (NumGroups == 0)
-			{
-				return;
-			}
-
-			Parameters->NumRangeGroups = NumGroups;
-			FComputeShaderUtils::Dispatch(RHICmdList, ComputeShader, *Parameters, FComputeShaderUtils::GetGroupCountWrapped(NumGroups));
+			Parameters->NumRangeGroups = uint32(Work.MorphRangeGroups.Num());
+			return FComputeShaderUtils::GetGroupCountWrapped(int32(Parameters->NumRangeGroups));
 		});
 	};
 
@@ -991,20 +986,15 @@ bool FSkinningDeformationInputs::AddPasses(FRDGBuilder& GraphBuilder)
 
 		TShaderMapRef<FScatterClothPosesCS> ComputeShader(ShaderMap);
 
-		GraphBuilder.AddPass(
+		FComputeShaderUtils::AddPass(
+			GraphBuilder,
 			RDG_EVENT_NAME("ScatterClothPoses"),
+			ComputeShader,
 			Parameters,
-			ERDGPassFlags::Compute | ERDGPassFlags::NeverCull,
-			[Parameters, ComputeShader, &Work](FRHIComputeCommandList& RHICmdList)
+			[Parameters, &Work]()
 		{
-			const uint32 NumGroups = uint32(Work.ClothScatterGroups.Num());
-			if (NumGroups == 0)
-			{
-				return;
-			}
-
-			Parameters->NumScatterGroups = NumGroups;
-			FComputeShaderUtils::Dispatch(RHICmdList, ComputeShader, *Parameters, FComputeShaderUtils::GetGroupCountWrapped(NumGroups));
+			Parameters->NumScatterGroups = uint32(Work.ClothScatterGroups.Num());
+			return FComputeShaderUtils::GetGroupCountWrapped(int32(Parameters->NumScatterGroups));
 		});
 	}
 
@@ -1023,7 +1013,7 @@ bool FSkinningDeformationInputs::AddPasses(FRDGBuilder& GraphBuilder)
 		GraphBuilder.AddPass(
 			RDG_EVENT_NAME("AccumulateMorphDeltas"),
 			PassParameters,
-			ERDGPassFlags::Compute | ERDGPassFlags::NeverCull,
+			ERDGPassFlags::Compute,
 			[PassParameters, ComputeShader, &Work](FRHIComputeCommandList& RHICmdList)
 		{
 			FAccumulateMorphDeltasCS::FParameters Parameters;

@@ -240,7 +240,7 @@ void UE::SkinningCache::RecomputeTangents::AddGatherPass(
 	GraphBuilder.AddPass(
 		RDG_EVENT_NAME("GatherTangents"),
 		PassParameters,
-		PassFlags | ERDGPassFlags::NeverCull,
+		PassFlags,
 		[PassParameters, ComputeShader, &GatherDispatches](FRHIComputeCommandList& RHICmdList)
 	{
 		FSkinningCacheGatherTangentsCS::FParameters Parameters;

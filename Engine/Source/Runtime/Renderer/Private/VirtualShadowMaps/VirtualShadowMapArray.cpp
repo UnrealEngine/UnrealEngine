@@ -21,6 +21,7 @@
 #include "GPUMessaging.h"
 #include "GPUScene.h"
 #include "GPUSkinCache.h"
+#include "Skinning/SkinningDynamicMeshBounds.h"
 #include "HairStrands/HairStrandsData.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/LowLevelMemTracker.h"
@@ -4233,6 +4234,7 @@ public:
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FVirtualShadowMapUniformParameters, VirtualShadowMap)
 		SHADER_PARAMETER_STRUCT_INCLUDE(ShaderPrint::FShaderParameters, ShaderPrintStruct)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FDynamicMeshBoundsShaderParameters, DynamicBoundsParameters)
+		SHADER_PARAMETER_STRUCT_INCLUDE(UE::SkinningDynamicMeshBounds::FShaderParameters, SkinningDynamicMeshBoundsParameters)
 
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
 
@@ -4434,6 +4436,7 @@ static FCullingResult AddCullingPasses(FRDGBuilder& GraphBuilder,
 		PassParameters->InViews = GraphBuilder.CreateSRV(VirtualShadowViewsRDG);
 		PassParameters->DrawCommandDescs = GraphBuilder.CreateSRV(CreateStructuredBuffer(GraphBuilder, TEXT("Shadow.Virtual.DrawCommandDescs"), DrawCommandDescs));
 		PassParameters->DynamicBoundsParameters = GetDynamicMeshBoundsShaderParameters(GraphBuilder);
+		PassParameters->SkinningDynamicMeshBoundsParameters = UE::SkinningDynamicMeshBounds::GetShaderParameters(GraphBuilder);
 		if (bUseBatchMode)
 		{
 			PassParameters->BatchInfos = GraphBuilder.CreateSRV(CreateStructuredBuffer(GraphBuilder, TEXT("Shadow.Virtual.BatchInfos"), BatchInfos));

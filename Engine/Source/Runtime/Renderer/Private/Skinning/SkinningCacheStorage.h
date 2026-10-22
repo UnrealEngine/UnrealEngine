@@ -63,8 +63,37 @@ namespace UE::SkinningCache
 		virtual void FreeBlock(const FBlock& Block) override;
 		//~ End IBlockSource Interface
 
-		/** [Scene update] Allocates the buffer on first use (before blocks are handed to consumers) and commits memory for every block. */
-		void Update(FRDGBuilder& GraphBuilder);
+		/** The buffer size that the current blocks and the added blocks need. */
+		class FRequiredSize
+		{
+		public:
+			explicit FRequiredSize(uint64 InNumBytes)
+				: NumBytes(InNumBytes)
+			{
+			}
+
+			void AddBlocks(uint32 NumBlocks, uint32 NumBlockBytes)
+			{
+				NumBytes += uint64(NumBlocks) * Align(FMath::Max(NumBlockBytes, 1u), Alignment);
+			}
+
+			uint64 GetNumBytes() const
+			{
+				return NumBytes;
+			}
+
+		private:
+			uint64 NumBytes = 0;
+		};
+
+		/** The size the current blocks need; unset for reserved buffers, which commit memory as blocks are allocated. */
+		TOptional<FRequiredSize> GetRequiredSize() const;
+
+		/**
+		 * [Scene update] Allocates the buffer on first use (before blocks are handed to consumers) and commits memory for every block.
+		 * Sized from RequiredSize when set, instead of the allocator.
+		 */
+		void Update(FRDGBuilder& GraphBuilder, const TOptional<FRequiredSize>& RequiredSize = {});
 
 		/** The RHI buffer never changes (ray tracing geometry may point into it). */
 		bool HasStableBuffer() const
@@ -89,6 +118,11 @@ namespace UE::SkinningCache
 
 		uint64 GetCommittedBytes() const;
 
+		uint64 GetAllocatedBytesEnd() const
+		{
+			return uint64(Allocator.GetMaxSize()) * Alignment;
+		}
+
 		/**
 		 * Once per plan: consolidates the free spans, advances the compaction interval and returns whether the plan compacts the storage
 		 * (mostly holes, or an allocation failed while holes were free). Clears the allocation failure at each decision point.
@@ -96,6 +130,8 @@ namespace UE::SkinningCache
 		bool DecideCompaction();
 
 	private:
+		int32 GetNumNeededWords(uint64 NumAllocatedBytes) const;
+
 		UE::RendererPrivateUtils::Implementation::TPersistentBuffer<uint32, BufferTraits> Buffer;
 		FRDGPooledBuffer* PooledBuffer = nullptr;
 		FSpanAllocator Allocator;
@@ -213,6 +249,13 @@ namespace UE::SkinningCache
 		uint32 GetNumActive() const
 		{
 			return NumActive;
+		}
+
+		/** The entries a plan can allocate when NumInstances instances use NumSlots slots. */
+		uint32 GetMaxNumNewEntries(uint32 NumSlots, uint32 NumInstances) const
+		{
+			const uint32 NumSlotsWithEntry = FMath::Min(NumActive, NumSlots);
+			return FMath::Min(NumSlots - NumSlotsWithEntry, NumInstances);
 		}
 
 		/** The last Apply could not allocate every requested slot (retried after a backoff of up to MaxActivationBackoff plans). */

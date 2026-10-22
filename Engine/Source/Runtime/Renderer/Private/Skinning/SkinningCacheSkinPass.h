@@ -61,5 +61,6 @@ namespace UE::SkinningCache
 		const TArray<UE::HLSL::FClothSectionHeader>& ClothSections,
 		const TArray<FCompressedBoneTransform>& RayTracingTransforms,
 		FRDGBufferRef DeformationInputs,
-		FRDGBufferRef Output);
+		FRDGBufferRef Output,
+		FRDGBufferRef DynamicMeshBounds);
 }

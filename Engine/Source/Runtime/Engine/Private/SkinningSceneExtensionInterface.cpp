@@ -3,6 +3,7 @@
 #include "SkinningSceneExtensionInterface.h"
 #include "HAL/IConsoleManager.h"
 #include "RenderUtils.h"
+#include "SceneInterface.h"
 #include "SkinningCacheEligibility.h"
 
 bool UE::SkinningCache::IsRayTracingCacheActive()
@@ -17,4 +18,15 @@ bool UE::SkinningCache::IsRayTracingCacheActive()
 #else
 	return false;
 #endif
+}
+
+FSkinnedGeometry UE::SkinnedGeometry::GetSkinnedGeometry(FRDGBuilder& GraphBuilder, FSceneInterface* Scene, const FSkeletalMeshObject* MeshObject)
+{
+	ISkinningSceneExtension* SkinningSceneExtension = Scene ? Scene->GetSkinningSceneExtension() : nullptr;
+	if (!SkinningSceneExtension || !MeshObject)
+	{
+		return {};
+	}
+
+	return SkinningSceneExtension->GetSkinnedGeometry(GraphBuilder, *MeshObject);
 }

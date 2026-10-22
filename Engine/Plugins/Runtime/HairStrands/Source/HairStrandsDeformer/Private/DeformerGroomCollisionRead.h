@@ -7,6 +7,7 @@
 #include "HairStrandsInterface.h"
 #include "IOptimusDeformerInstanceAccessor.h"
 #include "ComputeFramework/ComputeDataProvider.h"
+#include "SkinnedGeometryShaderParameters.h"
 #include "DeformerGroomCollisionRead.generated.h"
 
 class FOptimusGroomCollisionReadParameters;
@@ -90,6 +91,7 @@ private:
 		int32 TriangleOffset = 0;
 		int32 NumVertices = 0;
 		int32 NumTriangles = 0;
+		UE::SkinnedGeometry::FShaderParameters SkinnedGeometry;
 	};
 	
 	/**List of collision resources per invocations */

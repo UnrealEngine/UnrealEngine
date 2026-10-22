@@ -40,7 +40,7 @@ FSkinningCacheInput LoadSkinningCacheInput(FVertexFactoryIntermediatesCommon Int
 	if (SkinningCache.bCached)
 	{
 		const uint VertexIndex = LocalVF.VertexFetch_Parameters[VF_VertexOffset] + VertexId;
-		SkinningCache.Vertex = LoadSkinningCacheVertex(State, LocalVF.Flags, VertexIndex);
+		SkinningCache.Vertex = LoadSkinningCacheVertex(Scene.Skinning.SkinningCacheVertexBuffer, State, LocalVF.Flags, VertexIndex);
 	}
 
 	return SkinningCache;

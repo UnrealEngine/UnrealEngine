@@ -6,6 +6,7 @@
 #include "PrimitiveComponentId.h"
 #include "RenderGraphResources.h"
 #include "SkeletalRenderPublic.h"
+#include "SkinnedGeometry.h"
 
 class FRDGBuffer;
 class FRDGExternalAccessQueue;
@@ -72,6 +73,9 @@ public:
 
 	/** Returns the allocated writable color buffer if one has been allocated */	
 	ENGINE_API static FRDGBuffer* GetAllocatedColorBuffer(FRDGBuilder& GraphBuilder, FSkeletalMeshObject* InMeshObject, int32 InLodIndex);
+
+	/** The current LOD's mesh deformer outputs, or an invalid geometry when no mesh deformer writes them. */
+	ENGINE_API static FSkinnedGeometry GetSkinnedGeometry(FRDGBuilder& GraphBuilder, FSkeletalMeshObject const* InMeshObject);
 
 	/** Returns the index of the first section that is not disabled */
 	ENGINE_API static int32 GetIndexOfFirstAvailableSection(FSkeletalMeshObject* InMeshObject, int32 InLodIndex);

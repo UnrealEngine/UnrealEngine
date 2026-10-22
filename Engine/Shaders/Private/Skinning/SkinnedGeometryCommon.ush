@@ -1,0 +1,91 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "/Engine/Shared/InstanceLODOverrideDefinitions.h"
+#include "SkinningCacheVertex.ush"
+
+#define SKINNED_GEOMETRY_SOURCE_NONE 0
+#define SKINNED_GEOMETRY_SOURCE_SKINNING_CACHE 1
+#define SKINNED_GEOMETRY_SOURCE_MESH_DEFORMER 2
+
+struct FSkinnedGeometry
+{
+	uint Source;
+	uint State;
+};
+
+struct FSkinnedVertex
+{
+	float3 Position;
+	float3 PreviousPosition;
+	float3 TangentX;
+	float4 TangentZ;
+};
+
+// Source is SKINNED_GEOMETRY_SOURCE_NONE when this frame's geometry is not available,
+// for example a skinning cache entry evicted by budget overflow.
+FSkinnedGeometry GetSkinnedGeometryFrom(ByteAddressBuffer States, uint NumStateRanges, uint FirstStateWord, uint Source, uint PrimitiveId, uint LODIndex)
+{
+	FSkinnedGeometry Geometry;
+	Geometry.Source = Source;
+	Geometry.State = 0u;
+
+	if (Source == SKINNED_GEOMETRY_SOURCE_SKINNING_CACHE)
+	{
+		const uint InstanceIndex = 0u;
+		uint State = 0u;
+		bool bIsServed = false;
+		if (TryGetInstanceLODOverrideStateFrom(States, NumStateRanges, FirstStateWord, PrimitiveId, InstanceIndex, State))
+		{
+			bIsServed = HasSkinningCacheEntry(State) && GetInstanceLODOverrideLOD(State) == LODIndex;
+		}
+
+		Geometry.State = State;
+		Geometry.Source = bIsServed ? SKINNED_GEOMETRY_SOURCE_SKINNING_CACHE : SKINNED_GEOMETRY_SOURCE_NONE;
+	}
+
+	return Geometry;
+}
+
+bool HasSkinnedGeometry(FSkinnedGeometry Geometry)
+{
+	return Geometry.Source != SKINNED_GEOMETRY_SOURCE_NONE;
+}
+
+FSkinnedVertex LoadSkinnedVertexFrom(
+	FSkinnedGeometry Geometry,
+	ByteAddressBuffer Vertices,
+	Buffer<float> Positions,
+	Buffer<float> PreviousPositions,
+	Buffer<SNORM float4> Tangents,
+	uint VertexFactoryFlags,
+	uint bHasTangents,
+	uint VertexIndex)
+{
+	FSkinnedVertex Vertex = (FSkinnedVertex)0;
+
+	BRANCH
+	if (Geometry.Source == SKINNED_GEOMETRY_SOURCE_SKINNING_CACHE)
+	{
+		const FSkinningCacheVertex CacheVertex = LoadSkinningCacheVertex(Vertices, Geometry.State, VertexFactoryFlags, VertexIndex);
+		Vertex.Position = CacheVertex.Position;
+		Vertex.PreviousPosition = CacheVertex.PreviousPosition;
+		Vertex.TangentX = CacheVertex.TangentX;
+		Vertex.TangentZ = CacheVertex.TangentZ;
+	}
+	else if (Geometry.Source == SKINNED_GEOMETRY_SOURCE_MESH_DEFORMER)
+	{
+		const uint PositionIndex = VertexIndex * 3u;
+		Vertex.Position = float3(Positions[PositionIndex], Positions[PositionIndex + 1u], Positions[PositionIndex + 2u]);
+		Vertex.PreviousPosition = float3(PreviousPositions[PositionIndex], PreviousPositions[PositionIndex + 1u], PreviousPositions[PositionIndex + 2u]);
+
+		if (bHasTangents != 0u)
+		{
+			Vertex.TangentX = Tangents[VertexIndex * 2u].xyz;
+			Vertex.TangentZ = Tangents[VertexIndex * 2u + 1u];
+		}
+	}
+
+	return Vertex;
+}

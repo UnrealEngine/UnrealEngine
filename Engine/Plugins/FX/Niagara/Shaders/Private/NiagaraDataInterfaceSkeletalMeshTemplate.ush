@@ -54,6 +54,18 @@ uint			{ParameterName}_EnabledFeatures;
 Buffer<float>	{ParameterName}_DeformedCurrPositionBuffer;
 Buffer<float>	{ParameterName}_DeformedPrevPositionBuffer;
 Buffer<float4>	{ParameterName}_DeformedTangentBuffer;
+ByteAddressBuffer		{ParameterName}_SkinnedGeometryVertices;
+ByteAddressBuffer		{ParameterName}_SkinnedGeometryStates;
+Buffer<float>			{ParameterName}_SkinnedGeometryPositions;
+Buffer<float>			{ParameterName}_SkinnedGeometryPreviousPositions;
+Buffer<SNORM float4>	{ParameterName}_SkinnedGeometryTangents;
+uint					{ParameterName}_SkinnedGeometrySource;
+uint					{ParameterName}_SkinnedGeometryPrimitiveId;
+uint					{ParameterName}_SkinnedGeometryLODIndex;
+uint					{ParameterName}_SkinnedGeometryVertexFactoryFlags;
+uint					{ParameterName}_SkinnedGeometryNumStateRanges;
+uint					{ParameterName}_SkinnedGeometryFirstStateWord;
+uint					{ParameterName}_SkinnedGeometryHasTangents;
 #endif
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -208,12 +220,45 @@ FDISkelMeshSkinnedVertex GetSkinnedVertex_{ParameterName}(uint VertexIndex)
 
 	VertexIndex = clamp(VertexIndex, 0, {ParameterName}_MeshVertexCount - 1);
 
+#if DISKELMESH_ALLOW_DEFORMED
+	const FSkinnedGeometry SkinnedGeometry = GetSkinnedGeometryFrom(
+		{ParameterName}_SkinnedGeometryStates,
+		{ParameterName}_SkinnedGeometryNumStateRanges,
+		{ParameterName}_SkinnedGeometryFirstStateWord,
+		{ParameterName}_SkinnedGeometrySource,
+		{ParameterName}_SkinnedGeometryPrimitiveId,
+		{ParameterName}_SkinnedGeometryLODIndex);
+
+	const bool bHasSkinnedGeometry = HasSkinnedGeometry(SkinnedGeometry);
+	const bool bHasSkinnedTangents = bHasSkinnedGeometry && ({ParameterName}_SkinnedGeometryHasTangents != 0u);
+
+	FSkinnedVertex SkinnedGeometryVertex = (FSkinnedVertex)0;
+	if (bHasSkinnedGeometry)
+	{
+		SkinnedGeometryVertex = LoadSkinnedVertexFrom(
+			SkinnedGeometry,
+			{ParameterName}_SkinnedGeometryVertices,
+			{ParameterName}_SkinnedGeometryPositions,
+			{ParameterName}_SkinnedGeometryPreviousPositions,
+			{ParameterName}_SkinnedGeometryTangents,
+			{ParameterName}_SkinnedGeometryVertexFactoryFlags,
+			{ParameterName}_SkinnedGeometryHasTangents,
+			VertexIndex);
+	}
+#endif
+
 	// Read Positions For Skinning
 	bool bNeedsSkinPositions = true;
 	float3 CurrPosition = 0;
 	float3 PrevPosition = 0;
 #if DISKELMESH_ALLOW_DEFORMED
-	if (UseDeformedPositions_{ParameterName}())
+	if (bHasSkinnedGeometry)
+	{
+		bNeedsSkinPositions = false;
+		CurrPosition = SkinnedGeometryVertex.Position;
+		PrevPosition = SkinnedGeometryVertex.PreviousPosition;
+	}
+	else if (UseDeformedPositions_{ParameterName}())
 	{
 		bNeedsSkinPositions = false;
 		CurrPosition = float3({ParameterName}_DeformedCurrPositionBuffer[VertexIndex * 3], {ParameterName}_DeformedCurrPositionBuffer[VertexIndex * 3 + 1], {ParameterName}_DeformedCurrPositionBuffer[VertexIndex * 3 + 2]);
@@ -231,7 +276,13 @@ FDISkelMeshSkinnedVertex GetSkinnedVertex_{ParameterName}(uint VertexIndex)
 	float3 TangentX = 0;
 	float4 TangentZ = 0;
 #if DISKELMESH_ALLOW_DEFORMED
-	if (UseDeformedTangents_{ParameterName}())
+	if (bHasSkinnedTangents)
+	{
+		bNeedsSkinTangents = false;
+		TangentX = SkinnedGeometryVertex.TangentX;
+		TangentZ = SkinnedGeometryVertex.TangentZ;
+	}
+	else if (UseDeformedTangents_{ParameterName}())
 	{
 		bNeedsSkinTangents = false;
 		TangentX = TangentBias({ParameterName}_DeformedTangentBuffer[VertexIndex * 2    ].xyz);

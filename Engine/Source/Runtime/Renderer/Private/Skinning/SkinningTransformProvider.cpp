@@ -17,6 +17,7 @@ void FSkinningTransformProvider::RegisterProvider(const FSkinningTransformProvid
 {
 	const bool bReportsActiveSlots = ActiveSlotsMode == ESkinningActiveSlotsMode::Reported;
 	checkf(!bReportsActiveSlots || (!bUsesSkeletonBatches && Phase == ESkinningProviderPhase::SceneUpdate), TEXT("Active slots are only reported by primitive providers in the SceneUpdate phase."));
+	checkf(bUsesSkeletonBatches || Phase == ESkinningProviderPhase::SceneUpdate, TEXT("Primitive providers run in the SceneUpdate phase."));
 
 #if DO_CHECK
 	for (const FTransformProvider& ProviderCheck : Providers)

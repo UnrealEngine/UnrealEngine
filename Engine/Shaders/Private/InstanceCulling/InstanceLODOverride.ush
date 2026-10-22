@@ -32,12 +32,7 @@ FInstanceLODOverride GetInstanceLODOverride(uint PrimitiveId, uint InstanceIndex
 	LODOverride.bOverridden = false;
 
 #if INSTANCE_LOD_OVERRIDES
-	if (PrimitiveId < InstanceLODOverrideNumStateRanges)
-	{
-		const uint2 StateRange = InstanceLODOverrideStateData.Load2(PrimitiveId * 8u);
-		LODOverride.bOverridden = InstanceIndex < StateRange.y;
-		LODOverride.StateIndex = StateRange.x + InstanceIndex;
-	}
+	LODOverride.bOverridden = TryGetInstanceLODOverrideStateIndexFrom(InstanceLODOverrideStateData, InstanceLODOverrideNumStateRanges, PrimitiveId, InstanceIndex, LODOverride.StateIndex);
 #endif
 	return LODOverride;
 }
@@ -47,21 +42,15 @@ uint LoadInstanceLODOverrideState(uint StateIndex)
 	return InstanceLODOverrideStateData.Load((InstanceLODOverrideFirstStateWord + StateIndex) * 4u);
 }
 
-uint GetInstanceLODOverrideLOD(uint State)
-{
-	return State >> INSTANCE_LOD_OVERRIDE_LOD_SHIFT;
-}
-
 // OutState is 0 when the instance is not overridden.
 bool TryGetInstanceLODOverrideState(uint PrimitiveId, uint InstanceIndex, out uint OutState)
 {
+#if INSTANCE_LOD_OVERRIDES
+	return TryGetInstanceLODOverrideStateFrom(InstanceLODOverrideStateData, InstanceLODOverrideNumStateRanges, InstanceLODOverrideFirstStateWord, PrimitiveId, InstanceIndex, OutState);
+#else
 	OutState = 0u;
-	const FInstanceLODOverride LODOverride = GetInstanceLODOverride(PrimitiveId, InstanceIndex);
-	if (LODOverride.bOverridden)
-	{
-		OutState = LoadInstanceLODOverrideState(LODOverride.StateIndex);
-	}
-	return LODOverride.bOverridden;
+	return false;
+#endif
 }
 
 // One bit per state: the instance was drawn in a view or into a shadow page this frame.

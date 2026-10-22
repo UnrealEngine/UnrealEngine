@@ -609,6 +609,13 @@ public:
 			return (RasterLODMask & (1u << LODIndex)) != 0;
 		}
 
+		/** The skinning cache's dynamic mesh bounds index for the LOD's mesh batches, or INDEX_NONE. */
+		int32 GetDynamicMeshBoundsIndex(int32 LODIndex) const
+		{
+			const bool bHasBounds = bUseRasterSkinningCache && (FirstDynamicMeshBoundsIndex != INDEX_NONE) && IsRasterCacheLOD(LODIndex);
+			return bHasBounds ? FirstDynamicMeshBoundsIndex + LODIndex : INDEX_NONE;
+		}
+
 	private:
 		friend class FSkinningSceneExtension;
 		friend class FInstancedSkeletalMeshObject;
@@ -617,6 +624,7 @@ public:
 
 		const FSkeletalMeshObject* PreviousMeshObject = nullptr;
 		int32 CachedPrimitiveIndex = INDEX_NONE;
+		int32 FirstDynamicMeshBoundsIndex = INDEX_NONE;
 		bool bUseRasterSkinningCache = false;
 		bool bHasSceneDeformationInputs = false;
 		ESkinningCacheEligibility SkinningCacheEligibility = ESkinningCacheEligibility::None;

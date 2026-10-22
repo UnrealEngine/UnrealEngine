@@ -1,0 +1,36 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "SkinnedGeometryCommon.ush"
+
+ByteAddressBuffer SkinnedGeometryVertices;
+ByteAddressBuffer SkinnedGeometryStates;
+Buffer<float> SkinnedGeometryPositions;
+Buffer<float> SkinnedGeometryPreviousPositions;
+Buffer<SNORM float4> SkinnedGeometryTangents;
+uint SkinnedGeometrySource;
+uint SkinnedGeometryPrimitiveId;
+uint SkinnedGeometryLODIndex;
+uint SkinnedGeometryVertexFactoryFlags;
+uint SkinnedGeometryNumStateRanges;
+uint SkinnedGeometryFirstStateWord;
+uint SkinnedGeometryHasTangents;
+
+FSkinnedGeometry GetSkinnedGeometry()
+{
+	return GetSkinnedGeometryFrom(SkinnedGeometryStates, SkinnedGeometryNumStateRanges, SkinnedGeometryFirstStateWord, SkinnedGeometrySource, SkinnedGeometryPrimitiveId, SkinnedGeometryLODIndex);
+}
+
+FSkinnedVertex LoadSkinnedVertex(FSkinnedGeometry Geometry, uint VertexIndex)
+{
+	return LoadSkinnedVertexFrom(
+		Geometry,
+		SkinnedGeometryVertices,
+		SkinnedGeometryPositions,
+		SkinnedGeometryPreviousPositions,
+		SkinnedGeometryTangents,
+		SkinnedGeometryVertexFactoryFlags,
+		SkinnedGeometryHasTangents,
+		VertexIndex);
+}

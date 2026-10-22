@@ -109,6 +109,9 @@ END_SHADER_PARAMETER_STRUCT()
 // Get the dynamic mesh bounds assigned by GPU skin cache on this graph builder, or dummy values otherwise.
 ENGINE_API FDynamicMeshBoundsShaderParameters GetDynamicMeshBoundsShaderParameters(FRDGBuilder& GraphBuilder);
 
+// Whether shaders on the platform compile dynamic mesh bounds support (r.SkinCache.DynamicMeshBounds).
+ENGINE_API bool DoesPlatformSupportDynamicMeshBounds(EShaderPlatform ShaderPlatform);
+
 // Set required shader defines for any shader using the dynamic mesh bounds (through FDynamicMeshBoundsShaderParameters), 
 // without this the operations are compiled out as well as if r.SkinCache.DynamicMeshBounds is off.
 ENGINE_API void DynamicMeshBoundsModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment);

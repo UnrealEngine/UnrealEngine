@@ -7,7 +7,6 @@
 #include "Misc/AutomationTest.h"
 #include "SceneManagement.h"
 #include "Skinning/SkinningCache.h"
-#include "Skinning/SkinningCacheTypes.h"
 
 namespace UE::SkinningRayTracingBudgetTests
 {

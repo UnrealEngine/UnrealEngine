@@ -18,13 +18,12 @@ class FSkinningDeformationInputs;
  * Runs the skinning cache in the frame. Every scene update removes primitives and invalidates descriptors; the scene update of each render
  * with views launches tasks in that render's graph: registration, instance LOD selection and the LOD range write relevance reads once the
  * headers are allocated (LaunchSelection), then the plan once the transform providers wrote their active slots (LaunchPlan).
- * The frame's first renderer commits and dispatches the plan, and the ray tracing gather waits for it (UE::SkinningCache::GetPlanTask).
+ * The frame's first scene update commits and dispatches the plan, and the ray tracing gather waits for it (UE::SkinningCache::GetPlanTask).
  * Owns the cache and the state that lives across scene updates; an update's own data lives in its graph.
  */
 class FSkinningCacheScheduler
 {
 public:
-	using FViewSnapshots = TArray<UE::SkinningCache::Views::FViewSnapshot, TInlineAllocator<4>>;
 	using FDescribePrimitive = TFunction<TOptional<UE::SkinningCache::FPrimitiveDesc>(int32 ScenePrimitiveId)>;
 	using FGetSingleMeshPose = TFunction<UE::SkinningCache::FSingleMeshPose(int32 ScenePrimitiveId)>;
 
@@ -56,10 +55,13 @@ public:
 	 * Launches registration, instance LOD selection for Views and the LOD range write in this graph, once HeadersReady completed.
 	 * The poses of single meshes (read once HeadersReady completed) set their LODs and which of them skin.
 	 */
-	void LaunchSelection(FRDGBuilder& GraphBuilder, FViewSnapshots Views, const UE::Tasks::FTask& HeadersReady, bool bRunAsync);
+	void LaunchSelection(FRDGBuilder& GraphBuilder, UE::SkinningCache::Views::FViewSnapshots Views, const UE::Tasks::FTask& HeadersReady, bool bRunAsync);
 
 	/** A selection was launched in this graph (its transform providers write active slots for the plan). */
 	bool IsUpdating(FRDGBuilder& GraphBuilder) const;
+
+	/** A selection was launched in this graph and its entries are not dispatched yet. */
+	bool IsDispatchPending(FRDGBuilder& GraphBuilder) const;
 
 	/** The bits a transform provider sets for the slots it animates (only while IsUpdating). */
 	TBitArray<SceneRenderingBitArrayAllocator>* AllocateActiveSlots(FRDGBuilder& GraphBuilder, int32 ScenePrimitiveId, uint32 NumSlots);
@@ -86,6 +88,7 @@ private:
 	FScene& Scene;
 	FDescribePrimitive DescribePrimitive;
 	FGetSingleMeshPose GetSingleMeshPose;
+	TSharedRef<FSkinningDynamicMeshBounds> DynamicMeshBounds;
 	// Shared so the ray tracing dynamic geometry manager can hold a weak reference.
 	TSharedRef<FSkinningCache> Cache;
 	UE::SkinningCache::RecomputeTangents::FAdjacencyRegistry Adjacencies;
@@ -99,9 +102,3 @@ private:
 	uint32 LastProviderSerial = 0;
 	bool bAreAllPrimitivesInvalidated = false;
 };
-
-namespace UE::SkinningCache
-{
-	/** The plan launched in this graph (the frame's first renderer); an empty task in other graphs. */
-	UE::Tasks::FTask GetPlanTask(FRDGBuilder& GraphBuilder);
-}

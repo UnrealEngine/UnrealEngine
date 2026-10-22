@@ -5,11 +5,25 @@
 #include "CoreMinimal.h"
 #include "RendererPrivateUtils.h"
 #include "RHIGPUReadback.h"
+#include "Skinning/SkinningCacheAlgorithms.h"
 #include "Skinning/SkinningCacheTypes.h"
 #include "SpanAllocator.h"
 
 class FInstanceSceneDataBuffers;
 class FRDGBuilder;
+
+namespace UE::SkinningCache::Private
+{
+	/** A primitive's instances in FSkinningCacheInstances, and their LOD selection rules. */
+	struct FInstanceRange
+	{
+		uint32 FirstInstance = 0;
+		uint32 NumInstances = 0;
+		uint32 LayoutGeneration = 0;
+		TArray<float, TInlineAllocator<8>> LODScreenSizes;
+		TArray<float, TInlineAllocator<8>> LODHysteresis;
+	};
+}
 
 namespace UE::SkinningInstanceLOD
 {
@@ -22,7 +36,7 @@ namespace UE::SkinningInstanceLOD
  *
  * Ranges: the cache's registration sets a range's LOD rules, resizes it and frees it.
  * Frame:  [render thread] ApplyVisibilityFeedback -> [selection task] SelectLODs -> [plan] PublishStates / UnpublishStates
- *         -> [first renderer] Upload -> [every render] instance culling reads GetStateBuffers and marks GetVisibilityFeedbackBuffer
+ *         -> [first scene update] Upload -> [every render] instance culling reads GetStateBuffers and marks GetVisibilityFeedbackBuffer
  *         -> [end of render] CaptureVisibilityFeedback, applied by a later frame.
  */
 class FSkinningCacheInstances
@@ -95,20 +109,20 @@ public:
 
 	static uint32 PackState(int32 LODIndex);
 
-	int32 GetNumStatesBound() const
+	int32 GetMaxNumStates() const
 	{
 		return StateAllocator.GetMaxSize();
 	}
 
-	// 4. The frame's first renderer
+	// 4. The frame's first scene update
 
-	struct FLayoutBounds
+	struct FStateCapacities
 	{
 		uint32 NumStateRanges = 0;
 		int32 NumStates = 0;
 	};
 
-	UE::Tasks::FTask Upload(FRDGBuilder& GraphBuilder, const FLayoutBounds& Bounds, const UE::Tasks::FTask& FillTask);
+	UE::Tasks::FTask Upload(FRDGBuilder& GraphBuilder, const FStateCapacities& Capacities, const UE::Tasks::FTask& FillTask);
 
 	// 5. Every render
 

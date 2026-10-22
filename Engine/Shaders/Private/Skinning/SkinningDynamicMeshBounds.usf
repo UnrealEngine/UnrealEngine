@@ -1,0 +1,22 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "/Engine/Private/Common.ush"
+#include "/Engine/Private/Skinning/SkinningDynamicMeshBounds.ush"
+
+Buffer<uint> Clears;
+uint NumClears;
+
+[numthreads(THREADGROUP_SIZE, 1, 1)]
+void ClearDynamicMeshBoundsCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	if (DispatchThreadId.x >= NumClears)
+	{
+		return;
+	}
+
+	const uint MinIndex = Clears[DispatchThreadId.x] * SKINNING_DYNAMIC_MESH_BOUNDS_NUM_ELEMENTS_PER_SLOT;
+	const int MaxInt32 = 0x7fffffff;
+	const int MinInt32 = 0x80000000;
+	OutDynamicMeshBounds[MinIndex] = int4(MaxInt32, MaxInt32, MaxInt32, 0);
+	OutDynamicMeshBounds[MinIndex + 1u] = int4(MinInt32, MinInt32, MinInt32, 0);
+}

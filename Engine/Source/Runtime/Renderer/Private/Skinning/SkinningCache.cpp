@@ -1,10 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Skinning/SkinningCache.h"
-#include "Skinning/SkinningCacheAdjacencyRegistry.h"
-#include "Skinning/SkinningCacheTypes.h"
-#include "Skinning/SkinningDeformationInputs.h"
 
+#include "GPUSkinCache.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
@@ -21,29 +19,11 @@
 #include "RenderUtils.h"
 #endif
 
-DECLARE_GPU_STAT(SkinningRasterCache);
-
 #if RHI_RAYTRACING
 DECLARE_DWORD_COUNTER_STAT(TEXT("Ray Tracing: Initial Build Triangles"), STAT_SkinningCacheRayTracing_InitialBuildTriangles, STATGROUP_SkinningCache);
 DECLARE_DWORD_COUNTER_STAT(TEXT("Ray Tracing: Refit Candidates"), STAT_SkinningCacheRayTracing_RefitCandidates, STATGROUP_SkinningCache);
 DECLARE_DWORD_COUNTER_STAT(TEXT("Ray Tracing: Refits Granted"), STAT_SkinningCacheRayTracing_RefitsGranted, STATGROUP_SkinningCache);
 DECLARE_DWORD_COUNTER_STAT(TEXT("Ray Tracing: Refits Skipped"), STAT_SkinningCacheRayTracing_RefitsSkipped, STATGROUP_SkinningCache);
-#endif
-
-static int32 GSkinningRasterCacheAsyncCompute = 0;
-static FAutoConsoleVariableRef CVarSkinningRasterCacheAsyncCompute(
-	TEXT("r.Skinning.Cache.Raster.AsyncCompute"),
-	GSkinningRasterCacheAsyncCompute,
-	TEXT("Skins cache entries on the async compute queue when the platform supports efficient async compute."),
-	ECVF_RenderThreadSafe);
-
-#if !UE_BUILD_SHIPPING
-static int32 GSkinningCacheValidateHistory = 0;
-static FAutoConsoleVariableRef CVarSkinningCacheValidateHistory(
-	TEXT("r.Skinning.Cache.ValidateHistory"),
-	GSkinningCacheValidateHistory,
-	TEXT("Reads back both poses of a few raster entries every frame and logs an error when the alternating history is wrong (a skin must keep the last frame's pose as the previous one, a hold must leave no motion)."),
-	ECVF_RenderThreadSafe);
 #endif
 
 UE::SkinningCache::FLODSourceKey UE::SkinningCache::MakeLODSourceKey(const FSkeletalMeshLODRenderData& LODData, const FSkinWeightVertexBufferInfo& SkinWeights)
@@ -99,20 +79,9 @@ void UE::SkinningCache::FLODSources::Release(int32 Handle)
 	Entries.RemoveAt(Handle);
 }
 
-bool FSkinningCache::IsAsyncPlanSupported() const
-{
-#if !UE_BUILD_SHIPPING
-	if (GSkinningCacheValidateHistory != 0 || UE::SkinningInstanceLOD::IsValidationEnabled())
-	{
-		return false;
-	}
-#endif
-
-	return Storage->HasStableBuffer();
-}
-
-FSkinningCache::FSkinningCache(TSharedRef<FStorage> InStorage)
+FSkinningCache::FSkinningCache(TSharedRef<FStorage> InStorage, TSharedRef<FSkinningDynamicMeshBounds> InDynamicMeshBounds)
 	: Storage(MoveTemp(InStorage))
+	, DynamicMeshBounds(MoveTemp(InDynamicMeshBounds))
 {
 	UE::SkinningCache::Private::AddCacheOnScreenMessage();
 }
@@ -123,7 +92,7 @@ FSkinningCache::~FSkinningCache()
 	UE::SkinningCache::Private::RemoveCacheOnScreenMessage();
 }
 
-void FSkinningCache::UpdatePrimitive(int32 PrimitiveIndex, const FPrimitiveDesc& Desc)
+void FSkinningCache::UpdatePrimitive(int32 PrimitiveIndex, const FPrimitiveDesc& Desc, FSkinningDynamicMeshBounds::FAllocator& DynamicMeshBoundsAllocator)
 {
 	using namespace UE::SkinningCache;
 	using namespace UE::SkinningCache::Private;
@@ -133,6 +102,9 @@ void FSkinningCache::UpdatePrimitive(int32 PrimitiveIndex, const FPrimitiveDesc&
 
 	// Hand-off keys apply to a primitive's first registration since it entered the scene.
 	const bool bFirstRegistration = !RegisteredPrimitives.IsValidIndex(PrimitiveIndex) || !RegisteredPrimitives[PrimitiveIndex];
+
+	// The mesh object keeps its bounds index until a draw mode change, so a record replaced for the same mesh object passes its slots on.
+	UE::SkinningDynamicMeshBounds::FRange KeptDynamicMeshBounds;
 
 	if (FPrimitive* Primitive = FindPrimitive(PrimitiveIndex))
 	{
@@ -153,7 +125,19 @@ void FSkinningCache::UpdatePrimitive(int32 PrimitiveIndex, const FPrimitiveDesc&
 			return;
 		}
 
+		if (Primitive->MeshObject == Desc.MeshObject)
+		{
+			KeptDynamicMeshBounds = Primitive->Raster.DynamicMeshBounds;
+			Primitive->Raster.DynamicMeshBounds = {};
+		}
+
 		RemovePrimitiveRecord(PrimitiveIndex);
+	}
+
+	const bool bHasDynamicMeshBounds = FSkinningDynamicMeshBounds::IsSupported() && (Desc.MeshKind == EMeshKind::Single) && EnumHasAnyFlags(Use, EUse::Raster);
+	if (!bHasDynamicMeshBounds)
+	{
+		DynamicMeshBounds->Free(KeptDynamicMeshBounds);
 	}
 
 	if (!Desc.MeshObject || (Use == EUse::None && !Desc.bUseRasterSkinningCache))
@@ -202,6 +186,7 @@ void FSkinningCache::UpdatePrimitive(int32 PrimitiveIndex, const FPrimitiveDesc&
 
 	if (HandOffIndex != INDEX_NONE)
 	{
+		check(!KeptDynamicMeshBounds.IsSet());
 		TUniquePtr<FPrimitive> AdoptedPrimitive = MoveTemp(HandOffPrimitives[HandOffIndex]);
 		HandOffPrimitives.RemoveAtSwap(HandOffIndex, EAllowShrinking::No);
 		++NumHandOffs;
@@ -230,6 +215,15 @@ void FSkinningCache::UpdatePrimitive(int32 PrimitiveIndex, const FPrimitiveDesc&
 	NewPrimitive->Raster.DrawMode = DrawMode;
 	NewPrimitive->Raster.LODMask = Desc.RasterLODMask;
 	FSkinningCacheInstances::InitLODRules(NewPrimitive->Instances, *Desc.MeshObject);
+
+	if (KeptDynamicMeshBounds.IsSet())
+	{
+		NewPrimitive->Raster.DynamicMeshBounds = KeptDynamicMeshBounds;
+	}
+	else if (bHasDynamicMeshBounds && NewPrimitive->MaxLOD != INDEX_NONE)
+	{
+		NewPrimitive->Raster.DynamicMeshBounds = DynamicMeshBoundsAllocator.Allocate(NewPrimitive->MaxLOD + 1);
+	}
 
 	FPrimitive& Primitive = *Primitives[AddPrimitiveRecord(PrimitiveIndex, MoveTemp(NewPrimitive))];
 	ResizePrimitive(Primitive, (Use != EUse::None) ? Desc.NumSlots : 0);
@@ -289,6 +283,7 @@ void FSkinningCache::ReleaseHandOffPrimitives()
 	for (const TUniquePtr<FPrimitive>& Primitive : HandOffPrimitives)
 	{
 		Instances.FreeRange(Primitive->Instances);
+		DynamicMeshBounds->Free(Primitive->Raster.DynamicMeshBounds);
 
 		for (FLODTable& LODTable : EnumerateLODTables(*Primitive))
 		{
@@ -480,119 +475,6 @@ void FSkinningCache::PrepareStorage(FRDGBuilder& GraphBuilder)
 	Storage->Update(GraphBuilder);
 }
 
-void FSkinningCache::CommitPlan(FRDGBuilder& GraphBuilder, FUpdatePacket& Packet)
-{
-	Storage->Update(GraphBuilder);
-	Packet.StateUploadTask = Instances.Upload(GraphBuilder, Packet.StateLayoutBounds, Packet.PlanTask);
-
-#if !UE_BUILD_SHIPPING
-	if (UE::SkinningInstanceLOD::IsValidationEnabled())
-	{
-		// Validation turns the async plan off; the upload task fills the words compared here.
-		Packet.StateUploadTask.Wait();
-
-		// Only words of tracked instances are compared; free ranges hold stale words.
-		const TConstArrayView<uint32> UploadedWords = Instances.GetUploadedStateWords();
-		TBitArray<> Tracked(false, UploadedWords.Num());
-
-		for (const TUniquePtr<FPrimitive>& Primitive : Primitives)
-		{
-			const UE::SkinningCache::Private::FInstanceRange& Range = Primitive->Instances;
-			if (Range.NumInstances > 0)
-			{
-				Tracked.SetRange(int32(Range.FirstInstance), int32(Range.NumInstances), true);
-			}
-		}
-
-		StateValidation.Validate(GraphBuilder, UploadedWords, Tracked, Instances.GetStateDataBuffer(), Instances.GetUploadedFirstStateWord());
-	}
-	else
-	{
-		StateValidation.Reset(GraphBuilder.RHICmdList);
-	}
-#endif
-}
-
-void FSkinningCache::Dispatch(FRDGBuilder& GraphBuilder, const UE::SkinningCache::FSceneInputs& SceneInputs, FUpdatePacket& Packet)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(SkinningCache::Dispatch);
-
-	if (Packet.bIsSkinPassAdded)
-	{
-		return;
-	}
-
-	Packet.bIsSkinPassAdded = true;
-
-	FRDGBufferRef StorageBuffer = Storage->Register(GraphBuilder);
-	if (!StorageBuffer)
-	{
-		return;
-	}
-
-	RDG_EVENT_SCOPE_STAT(GraphBuilder, SkinningRasterCache, "SkinningCache");
-
-	const bool bUsesAsyncCompute = (GSkinningRasterCacheAsyncCompute != 0) && GSupportsEfficientAsyncCompute;
-	const ERDGPassFlags PassFlags = bUsesAsyncCompute ? ERDGPassFlags::AsyncCompute : ERDGPassFlags::Compute;
-
-	// The plan may still be filling the slot write dispatches and slot writes: the pass reads them when it executes.
-	FRDGBufferRef DeformationInputs = Packet.DeformationInputs ? Packet.DeformationInputs->RegisterStorage(GraphBuilder) : nullptr;
-	FRDGBufferRef SlotWriteBuffer = UE::SkinningCache::AddSkinPass(GraphBuilder, PassFlags, SceneInputs, Packet.SlotWriteDispatches, Packet.SlotWrites, Packet.ClothSections, Packet.RayTracingTransforms, DeformationInputs, StorageBuffer);
-
-	if (Packet.Adjacencies)
-	{
-		UE::SkinningCache::RecomputeTangents::AddGatherPass(GraphBuilder, PassFlags, Packet.GatherDispatches, Packet.BuiltAdjacencies, SlotWriteBuffer, StorageBuffer);
-	}
-
-#if !UE_BUILD_SHIPPING
-	ValidateHistory(GraphBuilder, Packet, StorageBuffer);
-#endif
-}
-
-#if !UE_BUILD_SHIPPING
-void FSkinningCache::ValidateHistory(FRDGBuilder& GraphBuilder, const FUpdatePacket& Packet, FRDGBufferRef StorageBuffer)
-{
-	if (GSkinningCacheValidateHistory == 0)
-	{
-		HistoryValidation.Reset(GraphBuilder.RHICmdList);
-		return;
-	}
-
-	// Validation turns the async plan off, so the plan's slot writes are complete.
-	TArray<FSkinningCacheHistoryValidation::FSample, TInlineAllocator<FSkinningCacheHistoryValidation::MaxSamplesPerFrame>> Samples;
-
-	for (const UE::SkinningCache::FSlotWriteDispatch& SlotWriteDispatch : Packet.SlotWriteDispatches)
-	{
-		if (!SlotWriteDispatch.bHasPreviousPositions)
-		{
-			continue;
-		}
-
-		const uint32 NumPoseBytes = SlotWriteDispatch.Source.NumPoseBytes;
-		const uint32 EndSlotWrite = SlotWriteDispatch.FirstSlotWrite + SlotWriteDispatch.NumSlotWrites;
-
-		for (uint32 SlotWriteIndex = SlotWriteDispatch.FirstSlotWrite; SlotWriteIndex < EndSlotWrite; ++SlotWriteIndex)
-		{
-			if (Samples.Num() == FSkinningCacheHistoryValidation::MaxSamplesPerFrame)
-			{
-				break;
-			}
-
-			const UE::SkinningCache::Layout::FSlotWrite SlotWrite = UE::SkinningCache::Layout::GetSlotWrite(Packet.SlotWrites, SlotWriteIndex);
-			Samples.Add(
-			{
-				  .EntryOffset = SlotWrite.EntryOffset
-				, .NumVertices = SlotWriteDispatch.Source.NumVertices
-				, .NumPoseBytes = NumPoseBytes
-				, .SlotWriteFlags = SlotWrite.Flags
-			});
-		}
-	}
-
-	HistoryValidation.Validate(GraphBuilder, StorageBuffer, Samples);
-}
-#endif
-
 bool FSkinningCache::HasRasterEntriesForDraws(int32 PrimitiveIndex) const
 {
 	const FPrimitive* Primitive = FindPrimitive(PrimitiveIndex);
@@ -697,7 +579,7 @@ void FSkinningCache::AddDispatchPasses(
 
 	checkf(BuildRequests.Num() == RayTracingBuilds.Initial.Num(), TEXT("The dynamic geometry manager builds every requested initial build."));
 
-	// The frame's skin pass wrote the entries (the first renderer's graph); the builds read the storage.
+	// The frame's skin pass wrote the entries (the first scene update's graph); the builds read the storage.
 	if (!BuildRequests.IsEmpty() || !GrantedRefitRequests.IsEmpty())
 	{
 		OutBuildInputs.Add(Storage->Register(GraphBuilder));

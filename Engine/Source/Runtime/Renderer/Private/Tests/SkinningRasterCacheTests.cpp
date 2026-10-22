@@ -5,7 +5,8 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Misc/AutomationTest.h"
-#include "Skinning/SkinningCacheTypes.h"
+#include "SkeletalRenderPublic.h"
+#include "Skinning/SkinningCache.h"
 #include "SkinningCacheDefinitions.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningRasterSlotWriteTest,
@@ -24,7 +25,7 @@ bool FSkinningRasterSlotWriteTest::RunTest(const FString& Parameters)
 	{
 		const Layout::FSlotWriteDecision Decision = Layout::DecideSlotWrite(Entry, Inputs);
 		Entry.CurrentPoseHalf = Decision.CurrentPoseHalf;
-		Entry.bWasSkinnedLastPlan = (Decision.Action == Layout::ESlotWriteAction::Skin);
+		Entry.bWasSkinnedLastPlan = Decision.bWasSkinnedLastPlan;
 		Entry.bHasPose = true;
 		return Decision;
 	};
@@ -34,11 +35,12 @@ bool FSkinningRasterSlotWriteTest::RunTest(const FString& Parameters)
 		return (Decision.SlotWriteFlags & SKINNING_CACHE_SLOT_WRITE_CURRENT_POSE_HALF) != 0;
 	};
 
-	const Layout::FSlotWriteInputs Unchanged = { .bHasPreviousPositions = true };
-	const Layout::FSlotWriteInputs Changed = { .bHasPreviousPositions = true, .bPoseChanged = true };
-	const Layout::FSlotWriteInputs ChangedWithReset = { .bHasPreviousPositions = true, .bPoseChanged = true, .bResetsHistory = true };
-	const Layout::FSlotWriteInputs UnchangedWithReset = { .bHasPreviousPositions = true, .bResetsHistory = true };
-	const Layout::FSlotWriteInputs OnePose = {};
+	const Layout::FSlotWriteInputs Unchanged = { .bHasPreviousPositions = true, .bIsFirstPlanOfFrame = true };
+	const Layout::FSlotWriteInputs UnchangedLaterPlan = { .bHasPreviousPositions = true };
+	const Layout::FSlotWriteInputs Changed = { .bHasPreviousPositions = true, .bPoseChanged = true, .bIsFirstPlanOfFrame = true };
+	const Layout::FSlotWriteInputs ChangedWithReset = { .bHasPreviousPositions = true, .bPoseChanged = true, .bIsFirstPlanOfFrame = true, .PoseUpdate = EPoseUpdate::ResetsHistory };
+	const Layout::FSlotWriteInputs UnchangedWithReset = { .bHasPreviousPositions = true, .bIsFirstPlanOfFrame = true, .PoseUpdate = EPoseUpdate::ResetsHistory };
+	const Layout::FSlotWriteInputs OnePose = { .bIsFirstPlanOfFrame = true };
 
 	{
 		const Layout::FSlotWriteDecision Decision = Plan(Unchanged);
@@ -53,6 +55,36 @@ bool FSkinningRasterSlotWriteTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Steady skin: the current pose moves to the other half (the old one is the previous pose)"), Entry.CurrentPoseHalf == 0 && !IsCurrentPoseHalfOne(Decision));
 		Plan(Changed);
 		TestEqual(TEXT("Steady skins alternate halves"), uint32(Entry.CurrentPoseHalf), 1u);
+	}
+
+	{
+		const Layout::FSlotWriteDecision Decision = Plan(UnchangedLaterPlan);
+		TestTrue(TEXT("Later plan of the frame: the frame's skin stays, no hold"), Decision.Action == Layout::ESlotWriteAction::None);
+		TestTrue(TEXT("Later plan of the frame: the entry still counts as skinned this frame"), Entry.bWasSkinnedLastPlan && Entry.CurrentPoseHalf == 1);
+	}
+
+	{
+		const Layout::FSlotWriteInputs AnimatedLaterPlan = { .bHasPreviousPositions = true, .bIsAnimated = true };
+		TestTrue(TEXT("Animated: a later plan of a skinned frame does not skin again"), Plan(AnimatedLaterPlan).Action == Layout::ESlotWriteAction::None);
+
+		FSlotTable::FEntry AnimatedEntry = Entry;
+		AnimatedEntry.bWasSkinnedLastPlan = false;
+		const Layout::FSlotWriteInputs AnimatedFirstPlan = { .bHasPreviousPositions = true, .bIsAnimated = true, .bIsFirstPlanOfFrame = true };
+		TestTrue(TEXT("Animated: the frame's first plan skins without a pose change"), Layout::DecideSlotWrite(AnimatedEntry, AnimatedFirstPlan).Action == Layout::ESlotWriteAction::Skin);
+		TestTrue(TEXT("Animated: a later plan skins an entry the frame has not skinned"), Layout::DecideSlotWrite(AnimatedEntry, AnimatedLaterPlan).Action == Layout::ESlotWriteAction::Skin);
+		TestFalse(TEXT("Repeated skin: a later plan's first skin of an entry is not repeated"), Layout::DecideSlotWrite(AnimatedEntry, AnimatedLaterPlan).bIsRepeatedSkin);
+
+		const Layout::FSlotWriteInputs ChangedLaterPlan = { .bHasPreviousPositions = true, .bPoseChanged = true };
+		TestTrue(TEXT("Repeated skin: a later plan skinning an entry the frame skinned is repeated"), Layout::DecideSlotWrite(Entry, ChangedLaterPlan).bIsRepeatedSkin);
+
+		const Layout::FSlotWriteInputs UpdatedLaterPlan = { .bHasPreviousPositions = true, .bPoseChanged = true, .PoseUpdate = EPoseUpdate::Changed };
+		TestTrue(TEXT("Pose updated between renderers: a later plan skins the new pose"), Layout::DecideSlotWrite(Entry, UpdatedLaterPlan).Action == Layout::ESlotWriteAction::Skin);
+		TestFalse(TEXT("Pose updated between renderers: not a repeated skin"), Layout::DecideSlotWrite(Entry, UpdatedLaterPlan).bIsRepeatedSkin);
+
+		const Layout::FSlotWriteInputs AnimatedUpdatedLaterPlan = { .bHasPreviousPositions = true, .bIsAnimated = true, .PoseUpdate = EPoseUpdate::Changed };
+		TestTrue(TEXT("Pose updated between renderers: an animated entry the frame skinned skins the new pose"), Layout::DecideSlotWrite(Entry, AnimatedUpdatedLaterPlan).Action == Layout::ESlotWriteAction::Skin);
+		TestFalse(TEXT("Pose updated between renderers: an animated skin of the new pose is not repeated"), Layout::DecideSlotWrite(Entry, AnimatedUpdatedLaterPlan).bIsRepeatedSkin);
+		TestFalse(TEXT("Repeated skin: the frame's first plan never repeats"), Layout::DecideSlotWrite(Entry, Changed).bIsRepeatedSkin);
 	}
 
 	{
@@ -451,6 +483,68 @@ bool FSkinningCacheLODSourcesTest::RunTest(const FString& Parameters)
 
 	const int32 ReaddedHandle = Sources.Add(AssetKey, FLODSource(), UE::SkinningCache::RecomputeTangents::FSource());
 	TestTrue(TEXT("A freed key can be added again"), Sources.GetKey(ReaddedHandle) == AssetKey && Sources.Num() == 2);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningPrimitiveDescTest,
+	"System.Renderer.SkinningCache.PrimitiveDesc",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FSkinningPrimitiveDescTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::SkinningCache;
+
+	FPrimitiveDescInputs Single;
+	Single.MeshKind = EMeshKind::Single;
+	Single.RasterLODMask = 0x5;
+	Single.Eligibility = ESkinningCacheEligibility::Raster | ESkinningCacheEligibility::RayTracing;
+	Single.bUseRasterSkinningCache = true;
+
+	FPrimitiveDescInputs Instanced;
+	Instanced.MeshKind = EMeshKind::Instanced;
+	Instanced.NumUniqueAnimations = 7;
+	Instanced.Eligibility = ESkinningCacheEligibility::Raster | ESkinningCacheEligibility::RayTracing;
+	Instanced.bRequired = true;
+	Instanced.bReportsActiveSlots = true;
+
+	{
+		const FPrimitiveDesc Desc = MakePrimitiveDesc(Single);
+		TestTrue(TEXT("Single: raster and ray tracing use"), Desc.Use == (EUse::Raster | EUse::RayTracing));
+		TestEqual(TEXT("Single: one slot"), Desc.NumSlots, 1u);
+		TestTrue(TEXT("Single: kind"), Desc.MeshKind == EMeshKind::Single);
+		TestEqual(TEXT("Single: raster LOD mask"), Desc.RasterLODMask, uint16(0x5));
+		TestTrue(TEXT("Single: raster skinning cache flag"), Desc.bUseRasterSkinningCache);
+	}
+
+	{
+		FPrimitiveDescInputs Inputs = Single;
+		Inputs.Eligibility = ESkinningCacheEligibility::RayTracing;
+		TestTrue(TEXT("Single ray tracing only"), MakePrimitiveDesc(Inputs).Use == EUse::RayTracing);
+
+		Inputs.Eligibility = ESkinningCacheEligibility::None;
+		const FPrimitiveDesc Desc = MakePrimitiveDesc(Inputs);
+		TestTrue(TEXT("Single not eligible: no use"), Desc.Use == EUse::None);
+		TestEqual(TEXT("Single not eligible: no slots"), Desc.NumSlots, 0u);
+	}
+
+	{
+		const FPrimitiveDesc Desc = MakePrimitiveDesc(Instanced);
+		TestTrue(TEXT("Instanced: raster and ray tracing use"), Desc.Use == (EUse::Raster | EUse::RayTracing));
+		TestEqual(TEXT("Instanced: one slot per unique animation"), Desc.NumSlots, 7u);
+		TestTrue(TEXT("Instanced: kind"), Desc.MeshKind == EMeshKind::Instanced);
+		TestTrue(TEXT("Instanced: required"), Desc.bRequired);
+		TestTrue(TEXT("Instanced: reports active slots"), Desc.bReportsActiveSlots);
+	}
+
+	{
+		FPrimitiveDescInputs Inputs = Instanced;
+		Inputs.bIsBatched = true;
+		const FPrimitiveDesc Desc = MakePrimitiveDesc(Inputs);
+		TestTrue(TEXT("Instanced batched: no use"), Desc.Use == EUse::None);
+		TestEqual(TEXT("Instanced batched: no slots"), Desc.NumSlots, 0u);
+		TestTrue(TEXT("Instanced batched: keeps required"), Desc.bRequired);
+	}
 
 	return true;
 }

@@ -6,7 +6,7 @@
 
 #include "Misc/AutomationTest.h"
 #include "RenderingThread.h"
-#include "Skinning/SkinningCacheTypes.h"
+#include "Skinning/SkinningCache.h"
 #include "Skinning/SkinningCacheInstances.h"
 #include "InstanceLODOverrideDefinitions.h"
 

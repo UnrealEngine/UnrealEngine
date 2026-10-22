@@ -16,6 +16,7 @@
 #include "RenderGraphDefinitions.h"
 #include "HairStrandsDefinitions.h"
 #include "CachedGeometry.h"
+#include "SkinnedGeometry.h"
 #include "Serialization/BulkData.h"
 
 class UTexture2D;
@@ -440,6 +441,12 @@ public:
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // Transient resources 
 // Resources are indexed by hair instance's registered index
+/** The mesh LOD hair is bound to. A valid skinned geometry replaces the sections' position and tangent buffers. */
+struct FHairMeshLODData : public FCachedGeometry
+{
+	FSkinnedGeometry SkinnedGeometry;
+};
+
 struct FHairTransientResources
 {
 	inline uint32 GetClusterOffset(uint32 InRegisterIndex) const { return ClusterAABBOffetAndCounts.IsValidIndex(InRegisterIndex) ? ClusterAABBOffetAndCounts[InRegisterIndex].X : 0u; }
@@ -463,9 +470,9 @@ struct FHairTransientResources
 	FRDGBufferSRVRef IndirectDispatchArgsSRV = nullptr;
 
 	// Mesh data
-	TArray<FCachedGeometry> SimMeshDatas;
-	TArray<FCachedGeometry> RenMeshDatas;
-	const FCachedGeometry& GetMeshLODData(uint32 InRegisteredIndex, bool bSim) const { if (bSim) { check(SimMeshDatas.IsValidIndex(InRegisteredIndex)); return SimMeshDatas[InRegisteredIndex]; } else {check(RenMeshDatas.IsValidIndex(InRegisteredIndex)); return RenMeshDatas[InRegisteredIndex];} }
+	TArray<FHairMeshLODData> SimMeshDatas;
+	TArray<FHairMeshLODData> RenMeshDatas;
+	const FHairMeshLODData& GetMeshLODData(uint32 InRegisteredIndex, bool bSim) const { if (bSim) { check(SimMeshDatas.IsValidIndex(InRegisteredIndex)); return SimMeshDatas[InRegisteredIndex]; } else {check(RenMeshDatas.IsValidIndex(InRegisteredIndex)); return RenMeshDatas[InRegisteredIndex];} }
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

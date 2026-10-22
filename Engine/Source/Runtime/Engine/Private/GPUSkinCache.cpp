@@ -1084,7 +1084,7 @@ FDynamicMeshBoundsShaderParameters GetDynamicMeshBoundsShaderParameters(FRDGBuil
 	return ShaderParameters;
 }
 
-static bool DoesPlatformSupportDynamicMeshBounds(EShaderPlatform ShaderPlatform)
+bool DoesPlatformSupportDynamicMeshBounds(EShaderPlatform ShaderPlatform)
 {
 	return GSkinCacheDynamicMeshBounds == 1 
 		|| (GSkinCacheDynamicMeshBounds == 2 && DoesPlatformSupportNanite(ShaderPlatform));

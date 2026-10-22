@@ -32,6 +32,10 @@
 #define DISKELMESH_ALLOW_DEFORMED	0
 #endif
 
+#if DISKELMESH_ALLOW_DEFORMED
+#include "/Engine/Private/Skinning/SkinnedGeometryCommon.ush"
+#endif
+
 //-TODO: We need to consolodate the random interface inside NiagaraEmitterInstanceShader.usf it's a bit messy at the moment but should follow what FNDIRandomHelper does
 float DISKelMesh_Random(uint S1, uint S2, uint S3)
 {

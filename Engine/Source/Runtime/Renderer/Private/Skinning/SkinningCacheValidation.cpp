@@ -12,6 +12,7 @@
 #include "RenderGraphUtils.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Skinning/SkinningCache.h"
+#include "Skinning/SkinningCacheTypes.h"
 #include "SkinningCacheDefinitions.h"
 #include "SkinningDefinitions.h"
 
@@ -284,6 +285,9 @@ void FSkinningCache::ReadBackPoses(
 		return;
 	}
 
+	// Readbacks locate entries the frame's plan allocates.
+	UE::SkinningCache::GetPlanTask(GraphBuilder).Wait();
+
 	FRDGBufferRef StorageBuffer = Storage->Register(GraphBuilder);
 	FRDGBufferRef BoneBuffer = TransformBuffer ? GraphBuilder.RegisterExternalBuffer(TransformBuffer) : nullptr;
 	const FSkinningCacheInstances::FStateBuffers StateBuffers = Instances.GetStateBuffers(GraphBuilder);
@@ -375,6 +379,13 @@ void FSkinningCache::ReadBackPoses(
 		}
 #endif
 
+		const FPrimitive* Primitive = FindPrimitive(Source.PrimitiveIndex);
+		const bool bHasBounds = Primitive && Primitive->Raster.DynamicMeshBounds.IsSet();
+		if (!Request.bRayTracing && bHasBounds)
+		{
+			Pending.BoundsReadback = DynamicMeshBounds->ReadBack(GraphBuilder, Primitive->Raster.DynamicMeshBounds.GetSlot(Location.LODIndex));
+		}
+
 		if (!Request.bRayTracing && StateBuffer)
 		{
 			Pending.NumStateBytes = StateBuffer->Desc.GetSize();
@@ -395,9 +406,11 @@ void FSkinningCache::CompletePoseReadbacks()
 		FPendingPoseReadback& Pending = PendingPoseReadbacks[PendingIndex];
 		const bool bHasBoneReadback = Pending.BoneReadback.IsValid();
 		const bool bHasStateReadback = Pending.StateReadback.IsValid();
+		const bool bHasBoundsReadback = Pending.BoundsReadback.IsValid();
 		const bool bIsReady = Pending.PoseReadback->IsReady()
 			&& (!bHasBoneReadback || Pending.BoneReadback->IsReady())
-			&& (!bHasStateReadback || Pending.StateReadback->IsReady());
+			&& (!bHasStateReadback || Pending.StateReadback->IsReady())
+			&& (!bHasBoundsReadback || Pending.BoundsReadback->IsReady());
 		if (!bIsReady)
 		{
 			continue;
@@ -455,6 +468,11 @@ void FSkinningCache::CompletePoseReadbacks()
 			Pending.BoneReadback->Unlock();
 		}
 
+		if (bHasBoundsReadback)
+		{
+			Result.DynamicMeshBounds = Pending.BoundsReadback->GetBounds();
+		}
+
 		if (!Pending.bRayTracing)
 		{
 			int32 DrawnLODIndex = INDEX_NONE;
@@ -496,6 +514,7 @@ void FSkinningCache::CompletePoseReadbacks()
 
 		Result.NumMissingAdjacencies = NumMissingAdjacencies;
 		Result.NumMissingRayTracingViews = NumMissingRayTracingViews;
+		Result.NumRepeatedSkins = NumRepeatedSkins;
 		Pending.OnReadback(MoveTemp(Result));
 
 		const EAllowShrinking AllowShrinking = EAllowShrinking::No;

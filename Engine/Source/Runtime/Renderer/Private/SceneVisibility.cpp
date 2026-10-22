@@ -7,7 +7,7 @@
 #include "IndirectLightingSceneExtension.h"
 #include "StaticMeshes/StaticMeshSceneExtension.h"
 #include "InstanceCulling/InstanceLODOverrides.h"
-#include "Skinning/SkinningCacheScheduler.h"
+#include "Skinning/SkinningCacheTypes.h"
 #include "CoreMinimal.h"
 #include "ComputeWorkerInterface.h"
 #include "HAL/ThreadSafeCounter.h"

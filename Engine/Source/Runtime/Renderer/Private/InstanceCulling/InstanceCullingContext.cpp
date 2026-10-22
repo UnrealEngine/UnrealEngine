@@ -26,6 +26,7 @@
 #include "MaterialShared.h"
 #include "ViewData.h"
 #include "GPUSkinCache.h"
+#include "Skinning/SkinningDynamicMeshBounds.h"
 #include "SceneCulling/SceneCullingRenderer.h"
 #include "InstanceCulling/InstanceLODOverrides.h"
 
@@ -644,6 +645,7 @@ public:
 		SHADER_PARAMETER_STRUCT_INCLUDE(FInstanceProcessingGPULoadBalancer::FShaderParameters, LoadBalancerParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(RendererViewData::FCullingShaderParameters, ViewDataCullingParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FDynamicMeshBoundsShaderParameters, DynamicBoundsParameters )
+		SHADER_PARAMETER_STRUCT_INCLUDE(UE::SkinningDynamicMeshBounds::FShaderParameters, SkinningDynamicMeshBoundsParameters)
 
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer< FUintVector2 >, DrawCommandDescs)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer< FInstanceCullingContext::FPayloadData >, InstanceCullingPayloads)
@@ -965,6 +967,7 @@ void FInstanceCullingContext::BuildRenderingCommandsInternal(
 #endif 
 	}
 	PassParametersTmp.DynamicBoundsParameters = GetDynamicMeshBoundsShaderParameters(GraphBuilder);
+	PassParametersTmp.SkinningDynamicMeshBoundsParameters = UE::SkinningDynamicMeshBounds::GetShaderParameters(GraphBuilder);
 	PassParametersTmp.NumViewIds = ViewIds.Num();
 	// only one of these will be used in the shader
 	PassParametersTmp.InstanceIdsBufferOut = InstanceIdsBufferUAV;
@@ -1343,6 +1346,7 @@ FInstanceCullingDeferredContext *FInstanceCullingContext::CreateDeferredContext(
 		PassParametersTmp.ViewDataCullingParameters = InstanceCullingManager.ViewDataManager.GetCullingParameters(GraphBuilder);
 	}
 	PassParametersTmp.DynamicBoundsParameters = GetDynamicMeshBoundsShaderParameters(GraphBuilder);
+	PassParametersTmp.SkinningDynamicMeshBoundsParameters = UE::SkinningDynamicMeshBounds::GetShaderParameters(GraphBuilder);
 
 	// Compaction parameters
 	PassParametersTmp.DrawCommandCompactionData = DrawCommandCompactionDataSRV;

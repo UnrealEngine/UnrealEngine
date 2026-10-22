@@ -32,6 +32,8 @@
 #include "ShaderCore.h"
 #include "CachedGeometry.h"
 #include "SkeletalRenderPublic.h"
+#include "SkinningSceneExtensionInterface.h"
+#include "SkinnedGeometryShaderParameters.h"
 
 #if WITH_EDITOR
 #include "ScopedTransaction.h"
@@ -168,6 +170,7 @@ namespace NDISkelMeshLocal
 		SHADER_PARAMETER_SRV(Buffer<float>,		DeformedCurrPositionBuffer)
 		SHADER_PARAMETER_SRV(Buffer<float>,		DeformedPrevPositionBuffer)
 		SHADER_PARAMETER_SRV(Buffer<float4>,	DeformedTangentBuffer)
+		SHADER_PARAMETER_STRUCT_INCLUDE(UE::SkinnedGeometry::FShaderParameters, SkinnedGeometry)
 	END_SHADER_PARAMETER_STRUCT()
 
 	int32 GetProbAliasDWORDSize(int32 TriangleCount)
@@ -3782,11 +3785,22 @@ void UNiagaraDataInterfaceSkeletalMesh::SetShaderParameters(const FNiagaraDataIn
 		ShaderParameters->DeformedPrevPositionBuffer = FNiagaraRenderer::GetDummyFloatBuffer();
 		ShaderParameters->DeformedTangentBuffer = FNiagaraRenderer::GetDummyFloat4Buffer();
 
+		FSkinnedGeometry SkinnedGeometry;
 		if (InstanceData->bReadDeformedGeometry)
 		{
 			USkinnedMeshComponent* SkinnedComponent = Cast<USkinnedMeshComponent>(StaticBuffers->GetSceneComponent());
 			FSkeletalMeshObject* SkelMeshObject = SkinnedComponent ? SkinnedComponent->MeshObject : nullptr;
 			if (SkelMeshObject)
+			{
+				SkinnedGeometry = UE::SkinnedGeometry::GetSkinnedGeometry(Context.GetGraphBuilder(), SkinnedComponent->GetScene(), SkelMeshObject);
+
+				if (SkinnedGeometry.LODIndex != StaticBuffers->GetLODIndex())
+				{
+					SkinnedGeometry = FSkinnedGeometry();
+				}
+			}
+
+			if (SkelMeshObject && !SkinnedGeometry.IsValid())
 			{
 				FCachedGeometry CacheGeometry;
 				bool bCacheValid = SkelMeshObject->GetCachedGeometry(Context.GetGraphBuilder(), CacheGeometry);
@@ -3808,6 +3822,8 @@ void UNiagaraDataInterfaceSkeletalMesh::SetShaderParameters(const FNiagaraDataIn
 				}
 			}
 		}
+
+		ShaderParameters->SkinnedGeometry = UE::SkinnedGeometry::GetShaderParameters(Context.GetGraphBuilder(), SkinnedGeometry);
 
 		FSkeletalMeshGpuDynamicBufferProxy* DynamicBuffers = InstanceData->DynamicBuffer;
 		check(DynamicBuffers);
@@ -3953,6 +3969,7 @@ void UNiagaraDataInterfaceSkeletalMesh::SetShaderParameters(const FNiagaraDataIn
 		ShaderParameters->DeformedCurrPositionBuffer = FNiagaraRenderer::GetDummyFloatBuffer();
 		ShaderParameters->DeformedPrevPositionBuffer = FNiagaraRenderer::GetDummyFloatBuffer();
 		ShaderParameters->DeformedTangentBuffer = FNiagaraRenderer::GetDummyFloat4Buffer();
+		ShaderParameters->SkinnedGeometry = UE::SkinnedGeometry::GetShaderParameters(Context.GetGraphBuilder(), FSkinnedGeometry());
 	}
 }
 

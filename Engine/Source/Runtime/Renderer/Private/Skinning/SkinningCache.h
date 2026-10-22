@@ -4,18 +4,36 @@
 
 #include "CoreMinimal.h"
 #include "Containers/BitArray.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 #include "RenderGraphDefinitions.h"
+#include "Rendering/SkeletalMeshRenderData.h"
 #include "RHIDefinitions.h"
 #include "SceneRenderingAllocator.h"
-#include "Skinning/SkinningCacheTypes.h"
+#include "SkeletalRenderPublic.h"
+#include "Skinning/SkinningCacheAlgorithms.h"
 #include "Skinning/SkinningCacheInstances.h"
 #include "Skinning/SkinningCacheRecomputeTangents.h"
+#include "Skinning/SkinningCacheSkinPass.h"
+#include "Skinning/SkinningCacheStorage.h"
+#include "Skinning/SkinningCacheTypes.h"
 #include "Skinning/SkinningCacheValidation.h"
+#include "Skinning/SkinningDynamicMeshBounds.h"
 #include "Skinning/SkinningTransformProvider.h"
+#include "SkinningCacheDefinitions.h"
+#include "SkinningSceneExtensionInterface.h"
+#include "Stats/Stats.h"
 #include "Tasks/Task.h"
 
 #if RHI_RAYTRACING
+#include "LocalVertexFactory.h"
 #include "RayTracingDynamicGeometryUpdateManager.h"
+#include "Skinning/SkinningCacheRayTracingGeometry.h"
+#endif
+
+DECLARE_STATS_GROUP(TEXT("SkinningCache"), STATGROUP_SkinningCache, STATCAT_Advanced);
+CSV_DECLARE_CATEGORY_EXTERN(SkinningRasterCache);
+#if RHI_RAYTRACING
+CSV_DECLARE_CATEGORY_EXTERN(SkinningCache);
 #endif
 
 class FInstanceSceneDataBuffers;
@@ -24,43 +42,395 @@ class FRDGBuilder;
 class FScene;
 class FSceneUniformParameters;
 class FViewInfo;
-
-namespace UE::SkinningCache::RecomputeTangents
-{
-	class FAdjacencyRegistry;
-}
+class FSkinningCache;
 
 namespace UE::SkinningCache
 {
-	/** The work of the scene update that drives a frame, handed to that frame's first renderer through the RDG blackboard. */
+	namespace RecomputeTangents
+	{
+		class FAdjacencyRegistry;
+	}
+
+	struct FLODSourceKey
+	{
+		const FSkeletalMeshLODRenderData* LODRenderData = nullptr;
+		const FRHIBuffer* SkinWeights = nullptr;
+
+		bool operator==(const FLODSourceKey& Other) const = default;
+	};
+
+	inline uint32 GetTypeHash(const FLODSourceKey& Key)
+	{
+		return HashCombineFast(PointerHash(Key.LODRenderData), PointerHash(Key.SkinWeights));
+	}
+
+	FLODSourceKey MakeLODSourceKey(const FSkeletalMeshLODRenderData& LODData, const FSkinWeightVertexBufferInfo& SkinWeights);
+
+	class FLODSources
+	{
+	public:
+		int32 AddReference(const FLODSourceKey& Key);
+
+		int32 Add(const FLODSourceKey& Key, FLODSource&& Source, RecomputeTangents::FSource&& RecomputeTangents);
+
+		void Release(int32 Handle);
+
+		const FLODSource& operator[](int32 Handle) const
+		{
+			return Entries[Handle].Source;
+		}
+
+		const FLODSourceKey& GetKey(int32 Handle) const
+		{
+			return Entries[Handle].Key;
+		}
+
+		const RecomputeTangents::FSource& GetRecomputeTangents(int32 Handle) const
+		{
+			return Entries[Handle].RecomputeTangents;
+		}
+
+		int32 Num() const
+		{
+			return Entries.Num();
+		}
+
+		int32 GetMaxIndex() const
+		{
+			return Entries.GetMaxIndex();
+		}
+
+	private:
+		struct FEntry
+		{
+			FLODSource Source;
+			RecomputeTangents::FSource RecomputeTangents;
+			FLODSourceKey Key;
+			uint32 NumReferences = 0;
+		};
+
+		TSparseArray<FEntry> Entries;
+		TMap<FLODSourceKey, int32> Handles;
+	};
+
+	enum class EVisualizeMode : uint8
+	{
+		EntryState = 1,
+		LOD = 2,
+		RayTracingUse = 3,
+	};
+
+	struct FVisualizationDraw
+	{
+		const FSkeletalMeshLODRenderData* LODData = nullptr;
+		int32 LODIndex = 0;
+		uint32 FirstInstance = 0;
+		uint32 NumInstances = 0;
+		RecomputeTangents::EMode RecomputeMode = RecomputeTangents::EMode::Off;
+		TArray<UE::HLSL::FClothSectionHeader> ClothSections;
+	};
+
+	struct FPlanCapacities
+	{
+		FSkinningCacheInstances::FStateCapacities States;
+		TOptional<FStorage::FRequiredSize> RequiredStorageSize;
+		uint32 NumDynamicMeshBoundsSlots = 0;
+	};
+
 	struct FUpdatePacket
 	{
-		/** Registration, instance LOD selection and the LOD range write. Empty when RDG ran the work inline (no parallel setup). */
+		explicit FUpdatePacket(FSkinningDynamicMeshBounds& DynamicMeshBounds)
+			: DynamicMeshBoundsAllocator(DynamicMeshBounds)
+		{
+		}
+
 		UE::Tasks::FTask SelectTask;
 		UE::Tasks::FTask PlanTask;
-		/** Fills the instance state upload once the plan has written the state words. */
 		UE::Tasks::FTask StateUploadTask;
-		FSkinningCacheInstances::FLayoutBounds StateLayoutBounds;
+		FPlanCapacities Capacities;
 
-		/** Slots transform providers animated this frame (graph allocated bits). */
 		TArray<TPair<int32, TBitArray<SceneRenderingBitArrayAllocator>*>, SceneRenderingAllocator> ActiveSlots;
-		/** By primitive handle: single meshes' pose updates of this scene update. */
 		TArray<UE::SkinningCache::EPoseUpdate, SceneRenderingAllocator> PoseUpdates;
 		TArray<FSlotWriteDispatch> SlotWriteDispatches;
 		TArray<uint32> SlotWrites;
 		TArray<UE::HLSL::FClothSectionHeader> ClothSections;
-		/** Bone transforms of own ray tracing entries that skin another LOD than the primitive draws. */
 		TArray<FCompressedBoneTransform> RayTracingTransforms;
+		FSkinningDynamicMeshBounds::FAllocator DynamicMeshBoundsAllocator;
 		TArray<RecomputeTangents::FGatherDispatch> GatherDispatches;
-		/** Adjacency buffers built by this graph, read by the gather pass. */
 		TArray<FRDGBufferRef, SceneRenderingAllocator> BuiltAdjacencies;
 		const FSkinningDeformationInputs* DeformationInputs = nullptr;
-		/** Null while tangent recomputation is off. */
 		const RecomputeTangents::FAdjacencyRegistry* Adjacencies = nullptr;
 
+		bool bIsFirstPlanOfFrame = false;
 		bool bIsPlanned = false;
 		bool bIsCommitted = false;
 		bool bIsSkinPassAdded = false;
+	};
+
+	/** r.Skinning.Cache.Visualize. */
+	bool IsVisualizationEnabled();
+
+	/**
+	 * Replaces the view in Output with the instances drawing from the cache, drawn from their entries: colored by entry state (mode 1) or by
+	 * the LOD they draw (mode 2), with a legend of the colors. In mode 1, morphed and cloth vertices of skinned entries get their own colors.
+	 */
+	void AddVisualizationPass(
+		FRDGBuilder& GraphBuilder,
+		const FViewInfo& View,
+		FRDGTextureRef Output,
+		const FSkinningCache& Cache,
+		const FSkinningDeformationInputs* DeformationInputs,
+		const FScene& Scene);
+}
+
+/** The cache's registry records (persistent across frames). */
+namespace UE::SkinningCache::Private
+{
+	void AddCacheOnScreenMessage();
+	void RemoveCacheOnScreenMessage();
+
+#if RHI_RAYTRACING
+	struct FRayTracingSlotGeometry
+	{
+		int32 Geometry = INDEX_NONE;
+		uint32 VertexOffset = 0;
+		EBLASState State = EBLASState::None;
+	};
+
+	struct FRayTracingEntries
+	{
+		explicit FRayTracingEntries(uint32 NumPoseBytes)
+			: Entries(NumPoseBytes)
+		{
+		}
+
+		FSlotTable Entries;
+		FRayTracingGeometryPool Geometries;
+		TArray<FRayTracingSlotGeometry> Slots;
+	};
+
+	struct FRayTracingSlot
+	{
+		int8 AdmittedLOD = INDEX_NONE;
+		int8 RayTracedLOD = INDEX_NONE;
+	};
+#endif
+
+	struct FLODTable
+	{
+		explicit FLODTable(uint32 InNumPoseBytes)
+			: RasterEntries(Layout::GetNumRasterEntryBytes(InNumPoseBytes))
+			, NumPoseBytes(InNumPoseBytes)
+		{
+		}
+
+		FSlotTable RasterEntries;
+		int32 SourceHandle = INDEX_NONE;
+		int32 Handle = INDEX_NONE;
+		int32 PrimitiveHandle = INDEX_NONE;
+		int32 LODIndex = INDEX_NONE;
+		uint32 NumPoseBytes = 0;
+		RecomputeTangents::EMode RecomputeMode = RecomputeTangents::EMode::Off;
+		bool bHasDeformationInputs = false;
+#if RHI_RAYTRACING
+		TUniquePtr<FRayTracingEntries> RayTracing;
+		FRayTracingGeometryInitializer RayTracingGeometryTemplate;
+		TUniformBufferRef<FLocalVertexFactoryUniformShaderParameters> RayTracingUniformBuffer;
+		uint64 RayTracingBLASBytesPerSlot = 0;
+		uint32 RayTracingTrianglesPerSlot = 0;
+		bool bRayTracingPending = false;
+
+		bool SupportsRayTracing() const
+		{
+			return RayTracingTrianglesPerSlot > 0;
+		}
+
+		const FSlotTable& GetRayTracedEntries(bool bSharesRasterEntries) const
+		{
+			return bSharesRasterEntries ? RasterEntries : RayTracing->Entries;
+		}
+#endif
+
+		bool HasEntries() const
+		{
+			bool bHasRayTracingEntries = false;
+#if RHI_RAYTRACING
+			bHasRayTracingEntries = RayTracing && (RayTracing->Entries.GetNumActive() != 0);
+#endif
+			return (RasterEntries.GetNumActive() != 0) || bHasRayTracingEntries;
+		}
+	};
+
+	enum class EDrawMode : uint8
+	{
+		Inline,
+		Cache,
+	};
+
+	struct FRasterState
+	{
+		bool IsCachedLOD(int32 LODIndex) const
+		{
+			return (LODMask & (1u << LODIndex)) != 0;
+		}
+
+		UE::SkinningDynamicMeshBounds::FRange DynamicMeshBounds;
+		uint16 LODMask = MAX_uint16;
+		EDrawMode DrawMode = EDrawMode::Inline;
+		bool bDrawsReadEntries = false;
+	};
+
+#if RHI_RAYTRACING
+	struct FRayTracingState
+	{
+		TArray<FRayTracingSlot> Slots;
+		TBitArray<> ProviderActiveSlots;
+		TArray<uint32> InstanceIndices;
+		TArray<uint32> SlotOffsets;
+
+		static uint32 GetInvalidSlotGroup(uint32 NumSlots)
+		{
+			return NumSlots;
+		}
+
+		static int32 GetNumSlotOffsets(uint32 NumSlots)
+		{
+			return int32(GetInvalidSlotGroup(NumSlots)) + 2;
+		}
+
+		bool HasSlotGroups(uint32 NumSlots) const
+		{
+			return SlotOffsets.Num() == GetNumSlotOffsets(NumSlots);
+		}
+
+		TConstArrayView<uint32> GetGroupInstances(uint32 Group) const
+		{
+			const uint32 FirstInstance = SlotOffsets[Group];
+			return MakeArrayView(InstanceIndices).Slice(FirstInstance, SlotOffsets[Group + 1] - FirstInstance);
+		}
+
+		TArray<FSkinningRayTracingSlot> RayTracedSlots;
+		TArray<uint32> StaticPoseInstanceIndices;
+		uint32 NumPlansSinceRelevant = 0;
+		bool bSharesRasterEntries = false;
+		bool bHasBuiltSlots = false;
+	};
+#endif
+
+	struct FPrimitive
+	{
+		bool UsesRaster() const
+		{
+			return EnumHasAnyFlags(Use, EUse::Raster);
+		}
+
+		bool UsesRayTracing() const
+		{
+			return EnumHasAnyFlags(Use, EUse::RayTracing);
+		}
+
+		FHandOffKey GetHandOffKey() const
+		{
+			return
+			{
+				   .MeshObject = MeshObject
+				,  .RenderData = RenderData
+				,  .NumSlots = NumSlots
+				,  .Use = uint8(Use)
+				,  .bRequired = bRequired
+				,  .bReportsActiveSlots = bReportsActiveSlots
+			};
+		}
+
+		const FSkeletalMeshObject* MeshObject = nullptr;
+		const FSkeletalMeshRenderData* RenderData = nullptr;
+
+		TArray<int32, TInlineAllocator<8>> LODTablesByLOD;
+		FInstanceRange Instances;
+#if RHI_RAYTRACING
+		FRayTracingState RayTracing;
+#endif
+
+		int32 PrimitiveIndex = INDEX_NONE;
+		int32 Handle = INDEX_NONE;
+		uint32 NumSlots = 0;
+		int32 MaxLOD = 0;
+		FLODRange ResidentLODs;
+		FLODRange SelectableLODs;
+		TOptional<uint32> SelectedPoseRevision;
+
+		FRasterState Raster;
+		EUse Use = EUse::None;
+		EMeshKind MeshKind = EMeshKind::Instanced;
+
+		bool bRequired = false;
+		bool bReportsActiveSlots = false;
+		bool bAreInstancesDirty = true;
+	};
+
+	/** A primitive's existing LOD tables, most detailed first: for (FLODTable& LODTable : FLODTableRange(Primitive.LODTablesByLOD, LODTables)). */
+	class FLODTableRange
+	{
+	public:
+		class FIterator
+		{
+		public:
+			FIterator(const FLODTableRange& InRange, int32 InLODIndex)
+				: Range(InRange)
+				, LODIndex(InLODIndex)
+			{
+				SkipMissing();
+			}
+
+			FLODTable& operator*() const
+			{
+				return *Range.LODTables[Range.LODTablesByLOD[LODIndex]];
+			}
+
+			FIterator& operator++()
+			{
+				++LODIndex;
+				SkipMissing();
+				return *this;
+			}
+
+			bool operator!=(const FIterator& Other) const
+			{
+				return LODIndex != Other.LODIndex;
+			}
+
+		private:
+			void SkipMissing()
+			{
+				while (LODIndex < Range.LODTablesByLOD.Num() && Range.LODTablesByLOD[LODIndex] == INDEX_NONE)
+				{
+					++LODIndex;
+				}
+			}
+
+			const FLODTableRange& Range;
+			int32 LODIndex;
+		};
+
+		FLODTableRange(TConstArrayView<int32> InLODTablesByLOD, TSparseArray<TUniquePtr<FLODTable>>& InLODTables)
+			: LODTablesByLOD(InLODTablesByLOD)
+			, LODTables(InLODTables)
+		{
+		}
+
+		FIterator begin() const
+		{
+			return FIterator(*this, 0);
+		}
+
+		FIterator end() const
+		{
+			return FIterator(*this, LODTablesByLOD.Num());
+		}
+
+	private:
+		TConstArrayView<int32> LODTablesByLOD;
+		TSparseArray<TUniquePtr<FLODTable>>& LODTables;
 	};
 }
 
@@ -98,12 +468,12 @@ class FSkinningCache final
 #endif
 
 public:
-	explicit FSkinningCache(TSharedRef<FStorage> InStorage);
+	FSkinningCache(TSharedRef<FStorage> InStorage, TSharedRef<FSkinningDynamicMeshBounds> InDynamicMeshBounds);
 	~FSkinningCache();
 
 	// Registration (any scene update, render thread)
 
-	void UpdatePrimitive(int32 PrimitiveIndex, const FPrimitiveDesc& Desc);
+	void UpdatePrimitive(int32 PrimitiveIndex, const FPrimitiveDesc& Desc, FSkinningDynamicMeshBounds::FAllocator& DynamicMeshBoundsAllocator);
 
 	void RemovePrimitive(int32 PrimitiveIndex);
 
@@ -120,9 +490,9 @@ public:
 	/**
 	 * [Task, after registration] Sizes and groups the instances of primitives marked dirty, bounds each primitive's instance LODs by streaming,
 	 * selects every instance's LOD and visibility for Views (kept when empty) and the LOD ranges relevance reads.
-	 * Returns the bounds of the instance state layout: the plan only frees states.
+	 * Returns the bounds of the instance state layout (the plan only frees states) and of the storage the plan allocates.
 	 */
-	FSkinningCacheInstances::FLayoutBounds SelectInstanceLODs(
+	UE::SkinningCache::FPlanCapacities SelectInstanceLODs(
 		TConstArrayView<UE::SkinningCache::Views::FViewSnapshot> Views,
 		TFunctionRef<const FInstanceSceneDataBuffers*(int32 PrimitiveIndex)> GetInstanceData,
 		TFunctionRef<UE::SkinningCache::FSingleMeshPose(int32 PrimitiveIndex)> GetSingleMeshPose,
@@ -150,10 +520,10 @@ public:
 	/** Before the plan: the storage buffer exists (ray tracing geometry points at it). */
 	void PrepareStorage(FRDGBuilder& GraphBuilder);
 
-	/** The frame's first renderer commits the plan: the storage commit and the instance state upload take the plan's results when the graph compiles. */
+	/** The frame's first scene update commits the plan: the instance state upload takes the plan's results when the graph compiles. */
 	void CommitPlan(FRDGBuilder& GraphBuilder, FUpdatePacket& Packet);
 
-	/** The plan can still run while CommitPlan and Dispatch add their passes: reserved storage, and no validation of plan results. */
+	/** The plan can still run while CommitPlan and Dispatch add their passes: no validation of plan results. */
 	bool IsAsyncPlanSupported() const;
 
 	/** Instance state buffers (instance culling, cache vertex shaders) and the seen bits renders write. */
@@ -172,6 +542,7 @@ public:
 	{
 		const FSkeletalMeshObject* MeshObject = nullptr;
 		int32 PrimitiveIndex = INDEX_NONE;
+		int32 DynamicMeshBoundsIndex = INDEX_NONE;
 		bool bUseRasterSkinningCache = false;
 	};
 
@@ -186,7 +557,7 @@ public:
 		return Storage->Register(GraphBuilder);
 	}
 
-	/** Skins the vertices of the entries the frame's plan scheduled: raster entries and ray tracing entries alike (the frame's first renderer). */
+	/** Skins the vertices of the entries the frame's plan scheduled: raster entries and ray tracing entries alike (the frame's first scene update). */
 	void Dispatch(FRDGBuilder& GraphBuilder, const UE::SkinningCache::FSceneInputs& SceneInputs, FUpdatePacket& Packet);
 
 	/** Primitives are registered or waiting to hand off their resources. */
@@ -266,6 +637,7 @@ private:
 		int64 HeldEntries = 0;
 		int64 RejectedPrimitives = 0;
 		int64 MissingAdjacencies = 0;
+		int64 RepeatedSkins = 0;
 	};
 
 	struct FRayTracingStats
@@ -305,6 +677,7 @@ private:
 
 	UE::SkinningCache::Private::FLODTableRange EnumerateLODTables(const FPrimitive& Primitive);
 	const FLODTable* FindLODTable(const FPrimitive& Primitive, int32 LODIndex) const;
+	void AddToRequiredStorage(TOptional<FStorage::FRequiredSize>& RequiredStorageSize, const FPrimitive& Primitive, const UE::SkinningCache::FLODRange& LODs) const;
 #if RHI_RAYTRACING
 	UE::SkinningCache::EBLASState GetBLASState(const FPrimitive& Primitive, int32 LODIndex, uint32 Slot) const;
 	void CancelInitialBuilds();
@@ -343,6 +716,7 @@ private:
 		TUniquePtr<FRHIGPUBufferReadback> PoseReadback;
 		TUniquePtr<FRHIGPUBufferReadback> BoneReadback;
 		TUniquePtr<FRHIGPUBufferReadback> StateReadback;
+		TUniquePtr<FSkinningDynamicMeshBounds::FReadback> BoundsReadback;
 		FPoseReadback Result;
 
 		uint32 CurrentPoseOffset = 0;
@@ -370,6 +744,7 @@ private:
 #endif
 
 	TSharedRef<FStorage> Storage;
+	TSharedRef<FSkinningDynamicMeshBounds> DynamicMeshBounds;
 	FSkinningCacheInstances Instances;
 	TArray<FPrimitiveLODRange> LODRanges;
 #if !UE_BUILD_SHIPPING
@@ -380,6 +755,7 @@ private:
 	uint64 LastPoseReadbackFrame = 0;
 	uint64 NumMissingAdjacencies = 0;
 	uint64 NumMissingRayTracingViews = 0;
+	uint64 NumRepeatedSkins = 0;
 #endif
 
 	TSparseArray<TUniquePtr<FPrimitive>> Primitives;
@@ -415,21 +791,3 @@ private:
 	int32 NumHandOffs = 0;
 	bool bReportedAllocationFailure = false;
 };
-
-namespace UE::SkinningCache
-{
-	/** r.Skinning.Cache.Visualize. */
-	bool IsVisualizationEnabled();
-
-	/**
-	 * Replaces the view in Output with the instances drawing from the cache, drawn from their entries: colored by entry state (mode 1) or by
-	 * the LOD they draw (mode 2), with a legend of the colors. In mode 1, morphed and cloth vertices of skinned entries get their own colors.
-	 */
-	void AddVisualizationPass(
-		FRDGBuilder& GraphBuilder,
-		const FViewInfo& View,
-		FRDGTextureRef Output,
-		const FSkinningCache& Cache,
-		const FSkinningDeformationInputs* DeformationInputs,
-		const FScene& Scene);
-}

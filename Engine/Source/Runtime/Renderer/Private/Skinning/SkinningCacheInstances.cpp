@@ -382,31 +382,31 @@ void FSkinningCacheInstances::ApplyVisibilityFeedback(TConstArrayView<const FIns
 	}
 }
 
-UE::Tasks::FTask FSkinningCacheInstances::Upload(FRDGBuilder& GraphBuilder, const FLayoutBounds& Bounds, const UE::Tasks::FTask& FillTask)
+UE::Tasks::FTask FSkinningCacheInstances::Upload(FRDGBuilder& GraphBuilder, const FStateCapacities& Capacities, const UE::Tasks::FTask& FillTask)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SkinningCacheInstances::Upload);
 
-	const uint32 NumStateRangesBound = Bounds.NumStateRanges;
-	const int32 NumStatesBound = Bounds.NumStates;
+	const uint32 MaxNumStateRanges = Capacities.NumStateRanges;
+	const int32 MaxNumStates = Capacities.NumStates;
 
 	// One buffer: each primitive's state range (two words), then the state words. The ranges' capacity only grows (powers of two); when it
 	// grows the states move up, so everything is uploaded again.
-	const uint32 RangeCapacity = FMath::Max(UploadedRangeCapacity, FMath::RoundUpToPowerOfTwo(FMath::Max(NumStateRangesBound, 64u)));
+	const uint32 RangeCapacity = FMath::Max(UploadedRangeCapacity, FMath::RoundUpToPowerOfTwo(FMath::Max(MaxNumStateRanges, 64u)));
 	const bool bUploadsAll = (RangeCapacity != UploadedRangeCapacity);
 	const int32 FirstStateWord = int32(2u * RangeCapacity);
 	const uint32 NumPreviousStateRanges = NumUploadedStateRanges;
 
 	UploadedRangeCapacity = RangeCapacity;
-	NumUploadedStateRanges = NumStateRangesBound;
+	NumUploadedStateRanges = MaxNumStateRanges;
 
 	// Every range below the bound holds its value (zero when unpublished): instance culling reads up to the bound.
 	TAsyncByteAddressBufferScatterUploader<uint32>* Uploader = TAsyncByteAddressBufferScatterUploader<uint32>::Allocate(GraphBuilder);
 
-	const UE::Tasks::FTask UploadTask = GraphBuilder.AddSetupTask([this, Uploader, NumStateRangesBound, NumStatesBound, NumPreviousStateRanges, FirstStateWord, bUploadsAll]()
+	const UE::Tasks::FTask UploadTask = GraphBuilder.AddSetupTask([this, Uploader, MaxNumStateRanges, MaxNumStates, NumPreviousStateRanges, FirstStateWord, bUploadsAll]()
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(SkinningCacheInstances::FillUpload);
 
-		const int32 NumRanges = int32(NumStateRangesBound);
+		const int32 NumRanges = int32(MaxNumStateRanges);
 		StateRanges.SetNumZeroed(FMath::Max(StateRanges.Num(), NumRanges), EAllowShrinking::No);
 		UploadedStateRanges.SetNumZeroed(NumRanges, EAllowShrinking::No);
 
@@ -425,7 +425,7 @@ UE::Tasks::FTask FSkinningCacheInstances::Upload(FRDGBuilder& GraphBuilder, cons
 
 		const int32 NumRangeScatters = Uploader->GetNumScatters();
 
-		for (int32 StateIndex = 0; StateIndex < NumStatesBound; ++StateIndex)
+		for (int32 StateIndex = 0; StateIndex < MaxNumStates; ++StateIndex)
 		{
 			if (!bUploadsAll && !StatesToUpload[StateIndex] && UploadedStateWords[StateIndex] == StateWords[StateIndex])
 			{
@@ -440,15 +440,15 @@ UE::Tasks::FTask FSkinningCacheInstances::Upload(FRDGBuilder& GraphBuilder, cons
 		CSV_CUSTOM_STAT(SkinningVisibility, UploadedStates, Uploader->GetNumScatters() - NumRangeScatters, ECsvCustomStatOp::Set);
 		CSV_CUSTOM_STAT(SkinningVisibility, TrackedInstances, StateAllocator.GetSparselyAllocatedSize(), ECsvCustomStatOp::Set);
 
-		NumUploadedStates = NumStatesBound;
+		NumUploadedStates = MaxNumStates;
 		UploadedLayoutGeneration = LayoutGeneration;
 
 	}, MakeArrayView({ FillTask }));
 
-	Uploader->ResizeAndUploadToAsync(GraphBuilder, StateDataBuffer, FirstStateWord + FMath::Max(NumStatesBound, 1));
+	Uploader->ResizeAndUploadToAsync(GraphBuilder, StateDataBuffer, FirstStateWord + FMath::Max(MaxNumStates, 1));
 
 	// One seen bit per state; a size change starts a new buffer (cleared).
-	const uint32 NumSeenWords = FMath::Max(uint32(FMath::DivideAndRoundUp(NumStatesBound, 32)), 1u);
+	const uint32 NumSeenWords = FMath::Max(uint32(FMath::DivideAndRoundUp(MaxNumStates, 32)), 1u);
 
 	if (!VisibilityFeedbackBuffer || VisibilityFeedbackBuffer->Desc.NumElements != NumSeenWords)
 	{

@@ -5,17 +5,26 @@
 #include "CoreMinimal.h"
 #include "BoneIndices.h"
 #include "Containers/BitArray.h"
-#include "ConvexVolume.h"
 #include "SceneRenderingAllocator.h"
 #include "SkinningCacheDefinitions.h"
 #include "SkinningDefinitions.h"
 #include "Skinning/SkinningCacheStorage.h"
+#include "Skinning/SkinningCacheTypes.h"
+
+enum class ESkinningCacheEligibility : uint8;
 
 class FSkeletalMeshRenderData;
 
 /** Value types and utilities the skinning cache's plan and tests share. */
 namespace UE::SkinningCache
 {
+	enum class EPoseUpdate : uint8
+	{
+		None,
+		Changed,
+		ResetsHistory,
+	};
+
 	/** The indices of a bit array's set bits: for (const uint32 Slot : EnumerateSetBits(Bits)). */
 	template <typename AllocatorType>
 	class TSetBitRange
@@ -111,25 +120,28 @@ namespace UE::SkinningCache
 		bool bReportsActiveSlots = false;
 	};
 
+	/** What the scene knows about a primitive when it registers with the cache. */
+	struct FPrimitiveDescInputs
+	{
+		const FSkeletalMeshObject* MeshObject = nullptr;
+		const FSkeletalMeshObject* PreviousMeshObject = nullptr;
+
+		uint32 NumUniqueAnimations = 0;
+		uint16 RasterLODMask = MAX_uint16;
+		EMeshKind MeshKind = EMeshKind::Instanced;
+		ESkinningCacheEligibility Eligibility = {};
+
+		bool bIsBatched = false;
+		bool bRequired = false;
+		bool bUseRasterSkinningCache = false;
+		bool bReportsActiveSlots = false;
+	};
+
+	/** The cache's view of a primitive. */
+	FPrimitiveDesc MakePrimitiveDesc(const FPrimitiveDescInputs& Inputs);
+
 	/** The registration replaces the removed primitive's mesh object, with the same render data, slot count and cache use. */
 	bool CanHandOff(const FHandOffKey& Removed, const FHandOffKey& Registered);
-
-	enum class EPoseUpdate : uint8
-	{
-		None,
-		Changed,
-		ResetsHistory,
-	};
-
-	/** The latest pose of a single mesh: Revision counts its bone updates, HistoryResetRevision is the revision of its latest history reset. */
-	struct FSingleMeshPose
-	{
-		uint32 Revision = 0;
-		uint32 HistoryResetRevision = 0;
-		float ScreenRadiusSquared = 0.0f;
-
-		int8 LODIndex = 0;
-	};
 
 	/**
 	 * The pose update of a single mesh whose previous selection saw SelectedRevision (unset before its first selection). More than one
@@ -200,6 +212,7 @@ namespace UE::SkinningCache::Layout
 		uint32 ClothSections = 0;
 		uint32 PreviousMorphDeltaOffset = SKINNING_CACHE_NO_MORPH_DELTAS;
 		uint32 RayTracingTransformOffset = SKINNING_CACHE_SCENE_BONE_TRANSFORMS;
+		uint32 DynamicMeshBoundsSlot = SKINNING_NO_DYNAMIC_MESH_BOUNDS;
 	};
 
 	inline void AppendSlotWrite(TArray<uint32>& SlotWrites, const FSlotWrite& SlotWrite)
@@ -211,6 +224,7 @@ namespace UE::SkinningCache::Layout
 		SlotWrites.Add(SlotWrite.ClothSections);
 		SlotWrites.Add(SlotWrite.PreviousMorphDeltaOffset);
 		SlotWrites.Add(SlotWrite.RayTracingTransformOffset);
+		SlotWrites.Add(SlotWrite.DynamicMeshBoundsSlot);
 	}
 
 	inline FSlotWrite GetSlotWrite(TConstArrayView<uint32> SlotWrites, uint32 SlotWriteIndex)
@@ -228,6 +242,7 @@ namespace UE::SkinningCache::Layout
 			, .ClothSections = SlotWrites[FirstWord + 4]
 			, .PreviousMorphDeltaOffset = SlotWrites[FirstWord + 5]
 			, .RayTracingTransformOffset = SlotWrites[FirstWord + 6]
+			, .DynamicMeshBoundsSlot = SlotWrites[FirstWord + 7]
 		};
 	}
 
@@ -251,19 +266,25 @@ namespace UE::SkinningCache::Layout
 
 		uint8 CurrentPoseHalf = 0;
 		ESlotWriteAction Action = ESlotWriteAction::None;
+		bool bWasSkinnedLastPlan = false;
+		bool bIsRepeatedSkin = false;
 	};
 
 	/**
 	 * Entries with previous positions hold two poses and alternate the current one. A skin writes the other half, so the old current
 	 * pose becomes the previous one. Restarting history (no pose yet, or a history reset) also skins the previous pose into the old
-	 * half. The first plan without a skin copies the current half over the other one, so a held pose has no motion. Entries without
-	 * previous positions hold one pose, skinned in place.
+	 * half. The first frame without a skin copies the current half over the other one in its first plan, so a held pose has no motion;
+	 * later plans of a frame keep its poses. Animated entries skin once per frame, and again when the pose was updated. Entries without previous
+	 * positions hold one pose, skinned in place. A later plan skinning an entry the frame already skinned is a repeated skin, unless
+	 * the pose was updated since.
 	 */
 	struct FSlotWriteInputs
 	{
 		bool bHasPreviousPositions = false;
 		bool bPoseChanged = false;
-		bool bResetsHistory = false;
+		bool bIsAnimated = false;
+		bool bIsFirstPlanOfFrame = false;
+		EPoseUpdate PoseUpdate = EPoseUpdate::None;
 	};
 
 	FSlotWriteDecision DecideSlotWrite(const FSlotTable::FEntry& Entry, const FSlotWriteInputs& Inputs);
@@ -276,15 +297,6 @@ namespace UE::SkinningCache::Layout
 /** Instance bounds measured against the views the frame selects for: screen sizes and visibility. */
 namespace UE::SkinningCache::Views
 {
-	struct FViewSnapshot
-	{
-		FMatrix ViewToClip = FMatrix::Identity;
-		FVector ViewOrigin = FVector::ZeroVector;
-		FConvexVolume Frustum;
-		bool bRayTraced = false;
-		bool bSelectsLOD = true;
-	};
-
 	struct FScreenRadii
 	{
 		float LOD = 0.0f;

@@ -6,6 +6,7 @@
 #include "Algo/StableSort.h"
 #include "SceneManagement.h"
 #include "Rendering/SkeletalMeshRenderData.h"
+#include "SkeletalRenderPublic.h"
 #include "SkinningCacheDefinitions.h"
 #include "Templates/Greater.h"
 
@@ -16,6 +17,46 @@ namespace UE::SkinningCache
 		return Registered.MeshObject != nullptr && Removed.MeshObject == Registered.MeshObject && Removed.RenderData == Registered.RenderData
 			&& Removed.NumSlots == Registered.NumSlots && Removed.Use == Registered.Use && Removed.bRequired == Registered.bRequired
 			&& Removed.bReportsActiveSlots == Registered.bReportsActiveSlots;
+	}
+
+	FPrimitiveDesc MakePrimitiveDesc(const FPrimitiveDescInputs& Inputs)
+	{
+		FPrimitiveDesc Desc;
+		Desc.MeshObject = Inputs.MeshObject;
+		Desc.bUseRasterSkinningCache = Inputs.bUseRasterSkinningCache;
+
+		const bool bIsRasterEligible = EnumHasAnyFlags(Inputs.Eligibility, ESkinningCacheEligibility::Raster);
+		const bool bIsRayTracingEligible = EnumHasAnyFlags(Inputs.Eligibility, ESkinningCacheEligibility::RayTracing);
+		const EUse Use = (bIsRasterEligible ? EUse::Raster : EUse::None) | (bIsRayTracingEligible ? EUse::RayTracing : EUse::None);
+
+		if (Inputs.MeshKind == EMeshKind::Single)
+		{
+			if (Use == EUse::None)
+			{
+				return Desc;
+			}
+
+			Desc.NumSlots = 1;
+			Desc.MeshKind = EMeshKind::Single;
+			Desc.RasterLODMask = Inputs.RasterLODMask;
+		}
+		else
+		{
+			Desc.bRequired = Inputs.bRequired;
+
+			// Batched primitives share transforms across primitives.
+			if (Inputs.bIsBatched)
+			{
+				return Desc;
+			}
+
+			Desc.NumSlots = Inputs.NumUniqueAnimations;
+			Desc.bReportsActiveSlots = Inputs.bReportsActiveSlots;
+		}
+
+		Desc.Use = Use;
+		Desc.PreviousMeshObject = Inputs.PreviousMeshObject;
+		return Desc;
 	}
 
 	EPoseUpdate DecideSingleMeshPoseUpdate(const TOptional<uint32>& SelectedRevision, const FSingleMeshPose& Pose)
@@ -71,7 +112,12 @@ namespace UE::SkinningCache::Layout
 		FSlotWriteDecision Decision;
 		Decision.CurrentPoseHalf = Entry.CurrentPoseHalf;
 
-		const bool bSkins = Inputs.bPoseChanged || !Entry.bHasPose;
+		const bool bIsSkinnedThisFrame = !Inputs.bIsFirstPlanOfFrame && Entry.bWasSkinnedLastPlan;
+		const bool bWasSkinnedLastFrame = Inputs.bIsFirstPlanOfFrame && Entry.bWasSkinnedLastPlan;
+		const bool bHasPoseUpdate = (Inputs.PoseUpdate != EPoseUpdate::None);
+		const bool bSkins = Inputs.bPoseChanged || !Entry.bHasPose || (Inputs.bIsAnimated && (!bIsSkinnedThisFrame || bHasPoseUpdate));
+		Decision.bWasSkinnedLastPlan = bSkins || bIsSkinnedThisFrame;
+		Decision.bIsRepeatedSkin = bSkins && bIsSkinnedThisFrame && !bHasPoseUpdate;
 
 		if (!Inputs.bHasPreviousPositions)
 		{
@@ -81,13 +127,13 @@ namespace UE::SkinningCache::Layout
 
 		if (bSkins)
 		{
-			const bool bRestartsHistory = !Entry.bHasPose || Inputs.bResetsHistory;
+			const bool bRestartsHistory = !Entry.bHasPose || (Inputs.PoseUpdate == EPoseUpdate::ResetsHistory);
 
 			Decision.Action = ESlotWriteAction::Skin;
 			Decision.CurrentPoseHalf = uint8(Entry.CurrentPoseHalf ^ 1u);
 			Decision.SlotWriteFlags = bRestartsHistory ? SKINNING_CACHE_SLOT_WRITE_SKIN_PREVIOUS : 0u;
 		}
-		else if (Entry.bWasSkinnedLastPlan)
+		else if (bWasSkinnedLastFrame)
 		{
 			Decision.Action = ESlotWriteAction::Hold;
 			Decision.SlotWriteFlags = SKINNING_CACHE_SLOT_WRITE_HOLD;

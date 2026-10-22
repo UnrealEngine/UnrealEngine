@@ -1,0 +1,36 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "/Engine/Shared/SkinningDefinitions.h"
+
+RWStructuredBuffer<int4> OutDynamicMeshBounds;
+
+// Grows the slot's bounds to contain Position. All active lanes of the wave must write the same slot.
+void WriteDynamicMeshBounds(uint Slot, float3 Position)
+{
+	const int3 LaneMin = int3(floor(Position));
+	const int3 LaneMax = int3(ceil(Position));
+
+#if COMPILER_SUPPORTS_WAVE_VOTE
+	const int3 BoundsMin = WaveActiveMin(LaneMin);
+	const int3 BoundsMax = WaveActiveMax(LaneMax);
+	const bool bWritesBounds = WaveIsFirstLane();
+#else
+	const int3 BoundsMin = LaneMin;
+	const int3 BoundsMax = LaneMax;
+	const bool bWritesBounds = true;
+#endif
+
+	if (bWritesBounds)
+	{
+		const uint MinIndex = Slot * SKINNING_DYNAMIC_MESH_BOUNDS_NUM_ELEMENTS_PER_SLOT;
+		const uint MaxIndex = MinIndex + 1u;
+		InterlockedMin(OutDynamicMeshBounds[MinIndex].x, BoundsMin.x);
+		InterlockedMin(OutDynamicMeshBounds[MinIndex].y, BoundsMin.y);
+		InterlockedMin(OutDynamicMeshBounds[MinIndex].z, BoundsMin.z);
+		InterlockedMax(OutDynamicMeshBounds[MaxIndex].x, BoundsMax.x);
+		InterlockedMax(OutDynamicMeshBounds[MaxIndex].y, BoundsMax.y);
+		InterlockedMax(OutDynamicMeshBounds[MaxIndex].z, BoundsMax.z);
+	}
+}

@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Skinning/SkinningCache.h"
-#include "Skinning/SkinningCacheTypes.h"
 #include "Skinning/SkinningDeformationInputs.h"
 
 #include "CanvasTypes.h"

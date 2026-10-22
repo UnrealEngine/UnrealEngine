@@ -914,10 +914,18 @@ void FSkeletalMeshSceneProxy::GetStaticMeshBatch(
 	OutMeshBatch.SegmentIndex = SectionIndex;
 	OutMeshBatch.MeshIdInPrimitive = SectionIndex;
 
-	int32 DynamicBoundsStartOffset = MeshObject->GetDynamicBoundsStartOffset(LODIndex);
-	if (bAllowDynamicMeshBounds && DynamicBoundsStartOffset >= 0)
+	if (bAllowDynamicMeshBounds)
 	{
-		OutMeshBatch.DynamicMeshBoundsIndex = DynamicBoundsStartOffset + SectionIndex;
+		const int32 SkinningCacheBoundsIndex = MeshObject->SkinningSceneExtensionPrivateData.GetDynamicMeshBoundsIndex(LODIndex);
+		const int32 DynamicBoundsStartOffset = MeshObject->GetDynamicBoundsStartOffset(LODIndex);
+		if (SkinningCacheBoundsIndex != INDEX_NONE)
+		{
+			OutMeshBatch.DynamicMeshBoundsIndex = SkinningCacheBoundsIndex;
+		}
+		else if (DynamicBoundsStartOffset >= 0)
+		{
+			OutMeshBatch.DynamicMeshBoundsIndex = DynamicBoundsStartOffset + SectionIndex;
+		}
 	}
 
 	BatchElement.PrimitiveUniformBuffer = GetUniformBuffer();

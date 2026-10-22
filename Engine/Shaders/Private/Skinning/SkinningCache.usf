@@ -4,6 +4,7 @@
 #include "/Engine/Private/Skinning/SkinningDataDecode.ush"
 #include "/Engine/Shared/SkinningDefinitions.h"
 #include "/Engine/Shared/SkinningCacheDefinitions.h"
+#include "/Engine/Private/Skinning/SkinningDynamicMeshBounds.ush"
 
 ByteAddressBuffer SkinningHeaders;
 FCompressedBoneTransformBuffer BoneTransforms;
@@ -313,6 +314,7 @@ struct FSlotWrite
 	uint ClothSections;
 	uint PreviousMorphDeltaOffset;
 	uint RayTracingTransformOffset;
+	uint DynamicMeshBoundsSlot;
 	uint CurrentPoseHalf;
 	bool bHolds;
 	bool bSkinsPreviousPose;
@@ -331,6 +333,7 @@ FSlotWrite LoadSlotWrite(uint SlotWriteIndex)
 	SlotWrite.ClothSections = SlotWrites[FirstWord + 4];
 	SlotWrite.PreviousMorphDeltaOffset = SlotWrites[FirstWord + 5];
 	SlotWrite.RayTracingTransformOffset = SlotWrites[FirstWord + 6];
+	SlotWrite.DynamicMeshBoundsSlot = SlotWrites[FirstWord + 7];
 	SlotWrite.CurrentPoseHalf = (SlotAndFlags & SKINNING_CACHE_SLOT_WRITE_CURRENT_POSE_HALF) != 0u ? 1u : 0u;
 	SlotWrite.bHolds = (SlotAndFlags & SKINNING_CACHE_SLOT_WRITE_HOLD) != 0u;
 	SlotWrite.bSkinsPreviousPose = (SlotAndFlags & SKINNING_CACHE_SLOT_WRITE_SKIN_PREVIOUS) != 0u;
@@ -387,6 +390,11 @@ void SkinningCacheSkinCS(uint3 GroupId : SV_GroupID, uint3 DispatchThreadId : SV
 		}
 	}
 
+	if (SlotWrite.DynamicMeshBoundsSlot != SKINNING_NO_DYNAMIC_MESH_BOUNDS)
+	{
+		WriteDynamicMeshBounds(SlotWrite.DynamicMeshBoundsSlot, Vertex.Position);
+	}
+
 	OutVertices.Store3(CurrentPositionAddress, asuint(Vertex.Position));
 	StoreTangents(GetSkinningCacheTangentAddress(CurrentPoseAddress, NumPoseBytes, bHasHighPrecisionTangents != 0u, VertexIndex), Vertex.TangentX, Vertex.TangentZ);
 
@@ -405,4 +413,3 @@ void SkinningCacheSkinCS(uint3 GroupId : SV_GroupID, uint3 DispatchThreadId : SV
 		OutVertices.Store3(OtherPositionAddress, asuint(PreviousPosition));
 	}
 }
-

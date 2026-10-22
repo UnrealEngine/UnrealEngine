@@ -8,6 +8,7 @@
 #include "SceneRenderingAllocator.h"
 #include "Skinning/SkinningCacheSkinPass.h"
 #include "Skinning/SkinningCacheStorage.h"
+#include "Skinning/SkinningCacheTypes.h"
 #include "SkinningSceneExtensionInterface.h"
 #include "Tasks/Task.h"
 
@@ -19,14 +20,6 @@ struct FExternalMorphSet;
 
 namespace UE::DeformationInputs
 {
-	struct FMeshObjectUpdate
-	{
-		const FSkeletalMeshObject* MeshObject = nullptr;
-		int32 PrimitiveIndex = INDEX_NONE;
-	};
-
-	using FMeshObjectUpdates = TArray<FMeshObjectUpdate, FSceneRenderingArrayAllocator>;
-
 	/** The morph scale for one accumulation: ints = round(delta * weight * Scale), floats = ints * InvScale. */
 	struct FMorphScale
 	{

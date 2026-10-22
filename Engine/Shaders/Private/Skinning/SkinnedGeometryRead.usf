@@ -1,0 +1,40 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "../Common.ush"
+#include "SkinnedGeometry.ush"
+
+uint NumVertices;
+RWStructuredBuffer<float> Output;
+
+[numthreads(THREADGROUP_SIZE, 1, 1)]
+void ReadSkinnedGeometryCS(uint VertexIndex : SV_DispatchThreadID)
+{
+	if (VertexIndex >= NumVertices)
+	{
+		return;
+	}
+
+	const FSkinnedGeometry Geometry = GetSkinnedGeometry();
+	const uint Base = VertexIndex * NUM_READ_FLOATS_PER_VERTEX;
+	Output[Base] = float(Geometry.Source);
+
+	if (!HasSkinnedGeometry(Geometry))
+	{
+		return;
+	}
+
+	const FSkinnedVertex Vertex = LoadSkinnedVertex(Geometry, VertexIndex);
+	Output[Base + 1u] = Vertex.Position.x;
+	Output[Base + 2u] = Vertex.Position.y;
+	Output[Base + 3u] = Vertex.Position.z;
+	Output[Base + 4u] = Vertex.PreviousPosition.x;
+	Output[Base + 5u] = Vertex.PreviousPosition.y;
+	Output[Base + 6u] = Vertex.PreviousPosition.z;
+	Output[Base + 7u] = Vertex.TangentX.x;
+	Output[Base + 8u] = Vertex.TangentX.y;
+	Output[Base + 9u] = Vertex.TangentX.z;
+	Output[Base + 10u] = Vertex.TangentZ.x;
+	Output[Base + 11u] = Vertex.TangentZ.y;
+	Output[Base + 12u] = Vertex.TangentZ.z;
+	Output[Base + 13u] = Vertex.TangentZ.w;
+}

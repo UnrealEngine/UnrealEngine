@@ -35,6 +35,7 @@ public:
 		SHADER_PARAMETER_SRV(Buffer<uint>, Weights)
 		SHADER_PARAMETER_SRV(Buffer<uint>, WeightLookup)
 		SHADER_PARAMETER_UAV(RWByteAddressBuffer, OutVertices)
+		SHADER_PARAMETER_UAV(RWStructuredBuffer<int4>, OutDynamicMeshBounds)
 		SHADER_PARAMETER(uint32, NumVertices)
 		SHADER_PARAMETER(uint32, FirstSlotWrite)
 		SHADER_PARAMETER(uint32, NumPoseBytes)
@@ -71,6 +72,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FSkinningCacheSkinPassParameters, )
 	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float2>, ClothPoses)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FClothSectionHeader>, ClothSections)
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, OutVertices)
+	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<int4>, OutDynamicMeshBounds)
 END_SHADER_PARAMETER_STRUCT()
 
 bool UE::SkinningCache::FLODSource::Init(FRHICommandListBase& RHICmdList, const FSkeletalMeshLODRenderData& LODData, const FSkinWeightVertexBufferInfo& SkinWeights)
@@ -114,7 +116,8 @@ FRDGBufferRef UE::SkinningCache::AddSkinPass(
 	const TArray<UE::HLSL::FClothSectionHeader>& ClothSections,
 	const TArray<FCompressedBoneTransform>& RayTracingTransforms,
 	FRDGBufferRef DeformationInputs,
-	FRDGBufferRef Output)
+	FRDGBufferRef Output,
+	FRDGBufferRef DynamicMeshBounds)
 {
 	FRDGBufferRef SlotWriteBuffer = UE::SkinningCache::CreateDeferredUploadBuffer(GraphBuilder, TEXT("SkinningCache.SlotWrites"), SlotWrites);
 	FRDGBufferRef ClothSectionBuffer = UE::SkinningCache::CreateDeferredStructuredUploadBuffer(GraphBuilder, TEXT("SkinningCache.ClothSections"), ClothSections);
@@ -131,13 +134,14 @@ FRDGBufferRef UE::SkinningCache::AddSkinPass(
 	PassParameters->ClothSections = GraphBuilder.CreateSRV(ClothSectionBuffer);
 	PassParameters->RayTracingTransforms = GetCompressedBoneTransformSRV(GraphBuilder, RayTracingTransformBuffer);
 	PassParameters->OutVertices = GraphBuilder.CreateUAV(Output);
+	PassParameters->OutDynamicMeshBounds = GraphBuilder.CreateUAV(DynamicMeshBounds);
 
 	TShaderMapRef<FSkinningCacheSkinCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 
 	GraphBuilder.AddPass(
 		RDG_EVENT_NAME("Skin"),
 		PassParameters,
-		PassFlags | ERDGPassFlags::NeverCull,
+		PassFlags,
 		[PassParameters, ComputeShader, &SlotWriteDispatches](FRHIComputeCommandList& RHICmdList)
 	{
 		if (SlotWriteDispatches.IsEmpty())
@@ -155,6 +159,7 @@ FRDGBufferRef UE::SkinningCache::AddSkinPass(
 		Parameters.ClothPoses = PassParameters->ClothPoses->GetRHI();
 		Parameters.ClothSections = PassParameters->ClothSections->GetRHI();
 		Parameters.OutVertices = PassParameters->OutVertices->GetRHI();
+		Parameters.OutDynamicMeshBounds = PassParameters->OutDynamicMeshBounds->GetRHI();
 
 		for (const UE::SkinningCache::FSlotWriteDispatch& SlotWriteDispatch : SlotWriteDispatches)
 		{
