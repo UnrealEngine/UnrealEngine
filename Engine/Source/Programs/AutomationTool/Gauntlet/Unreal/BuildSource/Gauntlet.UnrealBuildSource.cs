@@ -447,7 +447,7 @@ namespace Gauntlet
 		/// </summary>
 		/// <param name="InPlatform"></param>
 		/// <returns></returns>
-		bool HaveDiscoveredBuilds(UnrealTargetPlatform InPlatform)
+		protected bool HaveDiscoveredBuilds(UnrealTargetPlatform InPlatform)
 		{
 			return DiscoveredBuilds.ContainsKey(InPlatform);
 		}
