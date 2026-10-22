@@ -2,17 +2,28 @@
 
 #include "UAF/Workspace/SDebugObjectSelector.h"
 
+#include "Editor/EditorEngineDelegates.h"
 #include "EditorModeManager.h"
+#include "HAL/PlatformTime.h"
 #include "Widgets/Input/STextComboBox.h"
 
 #define LOCTEXT_NAMESPACE "UE::UAF::Editor::SDebugObjectSelector"
 
 namespace UE::UAF::Editor
 {
+	namespace Private
+	{
+		static constexpr float ReattachRetryIntervalSeconds = 0.25f;
+		static constexpr double ReattachTimeoutSeconds = 5.0;
+	}
+
 	void SDebugObjectSelector::Construct(const FArguments& InArgs)
 	{
 		GetDebugObjectsDelegate = InArgs._GetDebugObjects;
 		ClearDebugObjectItem = MakeShared<FDebugObjectIdentifier>();
+
+		UE::Editor::PIE::OnPostStarted.AddSP(this, &SDebugObjectSelector::HandlePIEStarted);
+		UE::Editor::PIE::OnEnd.AddSP(this, &SDebugObjectSelector::HandlePIEEnded);
 
 		ChildSlot
 		[
@@ -35,6 +46,13 @@ namespace UE::UAF::Editor
 				})
 			]
 		];
+	}
+
+	SDebugObjectSelector::~SDebugObjectSelector()
+	{
+		StopReattach();
+		UE::Editor::PIE::OnPostStarted.RemoveAll(this);
+		UE::Editor::PIE::OnEnd.RemoveAll(this);
 	}
 
 	TSharedRef<SWidget> SDebugObjectSelector::ComboBox_OnGenerateWidget(TSharedPtr<FDebugObjectIdentifier> InItem)
@@ -61,6 +79,7 @@ namespace UE::UAF::Editor
 
 	void SDebugObjectSelector::ComboBox_OnSelectionChanged(TSharedPtr<FDebugObjectIdentifier> NewSelection, ESelectInfo::Type SelectInfo)
 	{
+		StopReattach();
 		Selected = NewSelection == ClearDebugObjectItem ? TSharedPtr<FDebugObjectIdentifier>() : NewSelection;
 		OnDebugObjectChangedDelegate.Broadcast();
 	}
@@ -77,23 +96,6 @@ namespace UE::UAF::Editor
 		
 		DebugObjects.Empty();
 
-		// SComboBox tracks its selection by shared pointer identity, so the entry standing for the current selection
-		// has to be the retained one rather than a fresh copy of it - otherwise the combo loses its selection.
-		auto IsSelected = [this](const FDebugObjectIdentifier& DebugObject)
-		{
-			if (!Selected.IsValid())
-			{
-				return false;
-			}
-
-			if (DebugObject.TraceId != 0 || Selected->TraceId != 0)
-			{
-				return DebugObject.TraceId == Selected->TraceId;
-			}
-
-			return DebugObject.Object.IsValid() && DebugObject.Object == Selected->Object;
-		};
-		
 		const FDebugObjectIdentifier* SelectedId = nullptr;
 		
 		// try to find current selection in list:
@@ -154,7 +156,90 @@ namespace UE::UAF::Editor
 		DebugObjects.Add(ClearDebugObjectItem);
 		for (const FDebugObjectIdentifier& DebugObject : NewDebugObjects)
 		{
+			// SComboBox tracks its selection by shared pointer identity, so the entry standing for the current selection
+			// has to be the retained one rather than a fresh copy of it - otherwise the combo loses its selection.
 			DebugObjects.Add(&DebugObject == SelectedId ? Selected : MakeShared<FDebugObjectIdentifier>(DebugObject));
+		}
+	}
+
+	void SDebugObjectSelector::HandlePIEStarted(const bool bIsSimulating)
+	{
+		StopReattach();
+
+		if (!Selected.IsValid())
+		{
+			return;
+		}
+
+		if (TryReattach())
+		{
+			return;
+		}
+
+		ReattachDeadline = FPlatformTime::Seconds() + Private::ReattachTimeoutSeconds;
+		ReattachTickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateSP(this, &SDebugObjectSelector::TickReattach), Private::ReattachRetryIntervalSeconds);
+	}
+
+	void SDebugObjectSelector::HandlePIEEnded(const bool bIsSimulating)
+	{
+		// The selection is kept while stopped so the next session can reattach to it
+		StopReattach();
+	}
+
+	bool SDebugObjectSelector::TickReattach(float InDeltaTime)
+	{
+		if (!Selected.IsValid() || TryReattach())
+		{
+			ReattachTickerHandle.Reset();
+			return false;
+		}
+
+		if (FPlatformTime::Seconds() < ReattachDeadline)
+		{
+			return true;
+		}
+
+		ReattachTickerHandle.Reset();
+		Selected.Reset();
+		RegenerateDebugObjects();
+		OnDebugObjectChangedDelegate.Broadcast();
+		return false;
+	}
+
+	bool SDebugObjectSelector::TryReattach()
+	{
+		if (Selected->Label.IsEmpty())
+		{
+			return false;
+		}
+
+		TArray<FDebugObjectIdentifier> Candidates;
+		GetDebugObjectsDelegate.ExecuteIfBound(Candidates);
+
+		// A live object is required: a Rewind Debugger session left over from the previous run still lists the old
+		// objects under the same labels, but they no longer resolve to anything
+		const FDebugObjectIdentifier* Match = Candidates.FindByPredicate([this](const FDebugObjectIdentifier& InCandidate)
+		{
+			return InCandidate.Object.IsValid() && InCandidate.Label == Selected->Label;
+		});
+
+		if (Match == nullptr)
+		{
+			return false;
+		}
+
+		*Selected = *Match;
+		RegenerateDebugObjects();
+		OnDebugObjectChangedDelegate.Broadcast();
+		return true;
+	}
+
+	void SDebugObjectSelector::StopReattach()
+	{
+		if (ReattachTickerHandle.IsValid())
+		{
+			FTSTicker::RemoveTicker(ReattachTickerHandle);
+			ReattachTickerHandle.Reset();
 		}
 	}
 	
@@ -165,7 +250,9 @@ namespace UE::UAF::Editor
 
 	void SDebugObjectSelector::SetDebugObject(const FDebugObjectIdentifier& InDebugObject)
 	{
-		const bool bIsEmpty = !InDebugObject.Object.IsValid() && InDebugObject.TraceId == 0 && InDebugObject.Label.IsEmpty();
+		StopReattach();
+
+		const bool bIsEmpty =!InDebugObject.Object.IsValid() && InDebugObject.TraceId == 0 && InDebugObject.Label.IsEmpty();
 		Selected = bIsEmpty ? TSharedPtr<FDebugObjectIdentifier>() : MakeShared<FDebugObjectIdentifier>(InDebugObject);
 
 		// Re-resolve against the current candidates so the combo list holds the new selection's shared pointer

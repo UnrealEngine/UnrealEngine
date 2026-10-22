@@ -53,6 +53,10 @@ public:
 
 	UAFEDITOR_API TSharedPtr<UE::UAF::Editor::IDebugObjectSelector> GetDebugObjectSelector();
 
+	// Selects the debug object with the supplied trace id, if it is one of the selectable candidates.
+	// Returns whether it was found.
+	bool SetDebugObjectByTraceId(uint64 InTraceId);
+
 	bool IsAutoCompileChecked() const;
 
 private:
