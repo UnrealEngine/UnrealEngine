@@ -16,7 +16,7 @@ class UUAFSystem;
 struct FMovieSceneAnimNextInjectionTarget;
 
 /** How the mixer's result reaches a UAF system. */
-UENUM()
+UENUM(meta=(PythonType))
 enum class EMovieSceneAnimMixerUAFRoute : uint8
 {
 	/** Picked from what the system supports. A target may ask for this, but a resolved route is never automatic. */

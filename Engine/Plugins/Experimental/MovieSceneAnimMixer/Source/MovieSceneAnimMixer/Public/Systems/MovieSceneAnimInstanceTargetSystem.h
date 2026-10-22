@@ -19,7 +19,7 @@ struct FAnimNextEvaluationTask;
 /**
  * Declaring a unique target for targeting a custom anim instance on the skeletal mesh component. Doesn't need additional metadata.
  */
-USTRUCT(meta=(DisplayName="Custom Anim Instance"))
+USTRUCT(meta=(DisplayName="Custom Anim Instance", PythonType))
 struct MOVIESCENEANIMMIXER_API FMovieSceneAnimInstanceTarget : public FMovieSceneMixedAnimationTarget
 {
 	GENERATED_BODY() 
