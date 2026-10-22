@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "CompileProtocol.h"
 #include "ASDFiles/SODBFile.h"
+#include "Commands/ASDToolCommands.h"   // LogASDTool
 #include "Dom/JsonObject.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
@@ -253,6 +254,34 @@ void FCompileReport::AddOutcome(TConstArrayView<uint8> Key, int32 Hr, ECompileOu
 		++NumFailed;
 	}
 	Outcomes.Add({GroupKeyToString(Key), Hr, Outcome});
+}
+
+void FCompileReport::AddMissingObjectCode(TConstArrayView<FString> MissingKeys, const TCHAR* BackendLabel,
+	const FString& AdapterFamily, uint64 ABI)
+{
+	if (MissingKeys.IsEmpty())
+	{
+		return;
+	}
+
+	constexpr int32 NoObjectCodeHResult = static_cast<int32>(HRESULT_FROM_WIN32(ERROR_NO_DATA));
+	for (const FString& Key : MissingKeys)
+	{
+		Outcomes.Add({Key, NoObjectCodeHResult, ECompileOutcome::CompilerFailure});
+	}
+	NumFailed += MissingKeys.Num();
+
+	constexpr int32 MaxLoggedKeys = 16;
+	UE_LOGF(LogASDTool, Warning, "  [Compile:%ls] %d key(s) reported as compiled have no object code [%ls, ABI %llu]; recorded as compiler failures (hr=0x%08X) and omitted from the PSDB.",
+		BackendLabel, MissingKeys.Num(), *AdapterFamily, (unsigned long long)ABI, (uint32)NoObjectCodeHResult);
+	for (int32 KeyIndex = 0; KeyIndex < FMath::Min(MissingKeys.Num(), MaxLoggedKeys); ++KeyIndex)
+	{
+		UE_LOGF(LogASDTool, Warning, "    no object code: %ls", *MissingKeys[KeyIndex]);
+	}
+	if (MissingKeys.Num() > MaxLoggedKeys)
+	{
+		UE_LOGF(LogASDTool, Warning, "    ... and %d more", MissingKeys.Num() - MaxLoggedKeys);
+	}
 }
 
 bool WriteCompileReport(const FString& Path, const FCompileReport& Report)

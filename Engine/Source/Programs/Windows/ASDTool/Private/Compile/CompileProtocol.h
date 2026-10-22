@@ -49,6 +49,13 @@ struct FCompileReport
 	TArray<FCompileOutcomeRecord> Outcomes;
 
 	void AddOutcome(TConstArrayView<uint8> Key, int32 Hr, ECompileOutcome Outcome);
+
+	// The compiler can report success for a key without storing object code for it (seen with
+	// AMD preview drivers on partial programs). Records such keys as deterministic compiler
+	// failures, so the rest of the job still publishes, and names them in a warning. Callers
+	// that already counted these keys as succeeded must take them back out of NumSucceeded.
+	void AddMissingObjectCode(TConstArrayView<FString> MissingKeys, const TCHAR* BackendLabel,
+		const FString& AdapterFamily, uint64 ABI);
 };
 
 bool WriteCompileReport(const FString& Path, const FCompileReport& Report);
