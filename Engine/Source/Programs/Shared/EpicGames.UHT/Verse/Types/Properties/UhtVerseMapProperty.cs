@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.Text;
+using EpicGames.UHT.Types;
 
 namespace EpicGames.UHT.Verse.Types.Properties;
 
@@ -22,5 +23,19 @@ public sealed class UhtVerseMapProperty(UhtVerseProperty keyProperty, UhtVersePr
 		builder.Append("TMap<");
 		KeyProperty.AppendCppType(builder).Append(", ");
 		return ValueProperty.AppendCppType(builder).Append('>');
+	}
+
+	/// <inheritdoc/>
+	public override bool IsExpectedProperty(UhtProperty property)
+	{
+		return property is UhtMapProperty mapProperty && KeyProperty.IsExpectedProperty(mapProperty.KeyProperty) && ValueProperty.IsExpectedProperty(mapProperty.ValueProperty);
+	}
+
+	/// <inheritdoc/>
+	public override UhtProperty? CreateProperty(UhtType outer, string sourceName)
+	{
+		UhtProperty? keyProperty = KeyProperty.CreateProperty(outer, sourceName);
+		UhtProperty? valueProperty = ValueProperty.CreateProperty(outer, sourceName);
+		return keyProperty != null && valueProperty != null ? new UhtMapProperty(CreatePropertySettings(outer, sourceName), keyProperty, valueProperty) : null;
 	}
 }

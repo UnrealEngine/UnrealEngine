@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
 using System.Collections.Generic;
 using System.Text;
+using EpicGames.UHT.Types;
 
 namespace EpicGames.UHT.Verse.Types.Properties;
 
@@ -55,6 +57,35 @@ public sealed class UhtVerseVerseFunctionProperty(UhtVerseEffects effects, UhtVe
 		}
 		return builder.Append(")>");
 	}
+
+	/// <inheritdoc/>
+	/// <remarks>The parameters and return value of the signature are compared.  The effects are not.</remarks>
+	public override bool IsExpectedProperty(UhtProperty property)
+	{
+		if (property is not UhtVerseFunctionProperty functionProperty)
+		{
+			return false;
+		}
+
+		UhtFunction signature = functionProperty.SignatureDelegate;
+		ReadOnlySpan<UhtProperty> parameterProperties = signature.ParameterProperties.Span;
+		if (parameterProperties.Length != Parameters.Count)
+		{
+			return false;
+		}
+		for (int index = 0; index < parameterProperties.Length; index++)
+		{
+			if (!Parameters[index].IsExpectedProperty(parameterProperties[index]))
+			{
+				return false;
+			}
+		}
+
+		UhtProperty? returnProperty = signature.ReturnProperty;
+		return ReturnProperty == null ? returnProperty == null : returnProperty != null && ReturnProperty.IsExpectedProperty(returnProperty);
+	}
+
+	// Creating the property requires creating the anonymous signature function, so CreateProperty is not supported.
 
 	private StringBuilder AppendReturnType(StringBuilder builder)
 	{

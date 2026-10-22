@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.Text;
+using EpicGames.UHT.Types;
 
 namespace EpicGames.UHT.Verse.Types.Properties;
 
@@ -12,4 +13,14 @@ public sealed class UhtVerseOptionalProperty(UhtVerseProperty valueProperty) : U
 {
 	/// <inheritdoc/>
 	public override StringBuilder AppendCppType(StringBuilder builder) => ValueProperty.AppendCppType(builder.Append("TOptional<")).Append('>');
+
+	/// <inheritdoc/>
+	public override bool IsExpectedProperty(UhtProperty property) => property is UhtOptionalProperty optionalProperty && ValueProperty.IsExpectedProperty(optionalProperty.ValueProperty);
+
+	/// <inheritdoc/>
+	public override UhtProperty? CreateProperty(UhtType outer, string sourceName)
+	{
+		UhtProperty? valueProperty = ValueProperty.CreateProperty(outer, sourceName);
+		return valueProperty != null ? new UhtOptionalProperty(CreatePropertySettings(outer, sourceName), valueProperty) : null;
+	}
 }

@@ -32,11 +32,30 @@ public sealed class UhtVerseVerseClassProperty(UhtObjectCppForm cppForm, UhtVers
 			UhtObjectCppForm.VerseCastableType => builder.Append("verse::castable_type"),
 			UhtObjectCppForm.VerseConcreteType => builder.Append("verse::concrete_type"),
 			UhtObjectCppForm.VerseCastableConcreteType => builder.Append("verse::castable_concrete_type"),
-			UhtObjectCppForm.VerseSubtype => builder.Append("verse::subtype<").Append(Class!.Name).Append('>'),
-			UhtObjectCppForm.VerseCastableSubtype => builder.Append("verse::castable_subtype<").Append(Class!.Name).Append('>'),
-			UhtObjectCppForm.VerseConcreteSubtype => builder.Append("verse::concrete_subtype<").Append(Class!.Name).Append('>'),
-			UhtObjectCppForm.VerseCastableConcreteSubtype => builder.Append("verse::castable_concrete_subtype<").Append(Class!.Name).Append('>'),
+			UhtObjectCppForm.VerseSubtype => builder.Append("verse::subtype<").Append(Class!.UEFieldSourceName).Append('>'),
+			UhtObjectCppForm.VerseCastableSubtype => builder.Append("verse::castable_subtype<").Append(Class!.UEFieldSourceName).Append('>'),
+			UhtObjectCppForm.VerseConcreteSubtype => builder.Append("verse::concrete_subtype<").Append(Class!.UEFieldSourceName).Append('>'),
+			UhtObjectCppForm.VerseCastableConcreteSubtype => builder.Append("verse::castable_concrete_subtype<").Append(Class!.UEFieldSourceName).Append('>'),
 			_ => throw new UhtIceException($"Unexpected Verse class form {CppForm}"),
 		};
+	}
+
+	/// <inheritdoc/>
+	public override bool IsExpectedProperty(UhtProperty property)
+	{
+		if (property is not UhtVerseClassProperty classProperty || classProperty.CppForm != CppForm)
+		{
+			return false;
+		}
+
+		// The non-subtype forms always reference UObject
+		return Class == null || (Class.UEFieldType != null && classProperty.ReferencedClass == Class.UEFieldType);
+	}
+
+	/// <inheritdoc/>
+	public override UhtProperty? CreateProperty(UhtType outer, string sourceName)
+	{
+		UhtClass? referencedClass = Class == null ? outer.Session.UObject : Class.UEFieldType as UhtClass;
+		return referencedClass != null ? new UhtVerseClassProperty(CreatePropertySettings(outer, sourceName), CppForm, referencedClass) : null;
 	}
 }

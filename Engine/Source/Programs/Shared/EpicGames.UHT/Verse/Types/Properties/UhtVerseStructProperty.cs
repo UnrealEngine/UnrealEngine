@@ -23,5 +23,17 @@ public sealed class UhtVerseStructProperty(UhtStructCppForm cppForm, UhtVerseCla
 	public UhtVerseClass Class { get; } = classObj;
 
 	/// <inheritdoc/>
-	public override StringBuilder AppendCppType(StringBuilder builder) => builder.Append(Class.Name);
+	public override StringBuilder AppendCppType(StringBuilder builder) => builder.Append(Class.UEFieldSourceName);
+
+	/// <inheritdoc/>
+	public override bool IsExpectedProperty(UhtProperty property)
+	{
+		return property is UhtStructProperty structProperty && structProperty.CppForm == CppForm && Class.UEFieldType != null && structProperty.ScriptStruct == Class.UEFieldType;
+	}
+
+	/// <inheritdoc/>
+	public override UhtProperty? CreateProperty(UhtType outer, string sourceName)
+	{
+		return Class.UEFieldType is UhtScriptStruct scriptStruct ? new UhtStructProperty(CreatePropertySettings(outer, sourceName), CppForm, scriptStruct) : null;
+	}
 }

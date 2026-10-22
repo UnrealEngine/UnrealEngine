@@ -18,4 +18,10 @@ public sealed class UhtVerseIntProperty(UhtIntProperty.UhtIntCppForm cppForm) : 
 
 	/// <inheritdoc/>
 	public override StringBuilder AppendCppType(StringBuilder builder) => builder.Append(CppForm == UhtIntProperty.UhtIntCppForm.Utf32Char ? "verse::char32" : "int32");
+
+	/// <inheritdoc/>
+	public override bool IsExpectedProperty(UhtProperty property) => property is UhtIntProperty intProperty && intProperty.CppForm == CppForm;
+
+	/// <inheritdoc/>
+	public override UhtProperty? CreateProperty(UhtType outer, string sourceName) => new UhtIntProperty(CreatePropertySettings(outer, sourceName), CppForm);
 }

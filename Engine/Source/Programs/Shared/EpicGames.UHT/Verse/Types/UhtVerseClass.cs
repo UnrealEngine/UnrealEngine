@@ -3,6 +3,8 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using EpicGames.UHT.Types;
+using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Verse.Types;
 
@@ -87,6 +89,44 @@ public sealed class UhtVerseClass(UhtVerseType outer, string name, int lineNumbe
 		_ => throw new NotImplementedException("Unexpected class kind"),
 	};
 
+	#region UE type binding support
+	/// <inheritdoc/>
+	public override string? GetUEBindingSourceName()
+	{
+		string? ueSourceName = base.GetUEBindingSourceName();
+		if (ueSourceName != null)
+		{
+			// Interface names in UHT need to have the U prefix since the ueSourceName is the name of the proxy interface and
+			// not the actual UE name.
+			if (ClassKind == UhtVerseClassKind.Interface)
+			{
+				ReadOnlySpan<char> span = ueSourceName.AsSpan();
+				int namespaceSeparator = span.LastIndexOf("::");
+				namespaceSeparator = namespaceSeparator < 0 ? 0 : namespaceSeparator + 2;
+				ueSourceName = $"{span[..namespaceSeparator]}U{span[namespaceSeparator..]}";
+			}
+		}
+		return ueSourceName;
+	}
+
+	/// <inheritdoc/>
+	protected override void ResolveTypeSpecificBindings(IUhtSourceSymbolTable sourceSymbolTable, IUhtVerseSymbolTable verseSymbolTable, UhtPackage? package)
+	{
+		base.ResolveTypeSpecificBindings(sourceSymbolTable, verseSymbolTable, package);
+		if (TypeParameters != null)
+		{
+			foreach (UhtVerseParameter parameter in TypeParameters)
+			{
+				if (!String.IsNullOrEmpty(parameter.Name))
+				{
+					parameter.NameIndex = verseSymbolTable.AddName(parameter.Name);
+				}
+			}
+		}
+	}
+	#endregion
+
+	#region Diagnostics support
 	/// <inheritdoc/>
 	protected override void AppendDetails(StringBuilder builder)
 	{
@@ -115,4 +155,5 @@ public sealed class UhtVerseClass(UhtVerseType outer, string name, int lineNumbe
 			}
 		}
 	}
+	#endregion
 }

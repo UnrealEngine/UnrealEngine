@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.Text;
+using EpicGames.Core;
 using EpicGames.UHT.Types;
 
 namespace EpicGames.UHT.Verse.Types.Properties;
@@ -33,8 +34,40 @@ public sealed class UhtVerseObjectProperty(UhtObjectCppForm cppForm, UhtVerseCla
 	{
 		if (CppForm == UhtObjectCppForm.TInterfaceInstance)
 		{
-			return builder.Append("TInterfaceInstance<").Append(Class.Name).Append('>');
+			return builder.Append("TInterfaceInstance<").Append(Class.UEFieldSourceName).Append('>');
 		}
-		return IsNonNullable ? builder.Append("TNonNullPtr<").Append(Class.Name).Append('>') : builder.Append(Class.Name).Append('*');
+		return IsNonNullable ? builder.Append("TNonNullPtr<").Append(Class.UEFieldSourceName).Append('>') : builder.Append(Class.UEFieldSourceName).Append('*');
+	}
+
+	/// <inheritdoc/>
+	public override bool IsExpectedProperty(UhtProperty property)
+	{
+		if (property is not UhtObjectProperty objectProperty || objectProperty.CppForm != CppForm || Class.UEFieldType == null || objectProperty.ReferencedClass != Class.UEFieldType)
+		{
+			return false;
+		}
+		return CppForm == UhtObjectCppForm.TInterfaceInstance || IsNonNullable == objectProperty.PropertyFlags.HasAnyFlags(EPropertyFlags.NonNullable);
+	}
+
+	/// <inheritdoc/>
+	public override UhtProperty? CreateProperty(UhtType outer, string sourceName)
+	{
+		if (Class.UEFieldType is not UhtClass classObj)
+		{
+			return null;
+		}
+
+		UhtPropertySettings settings = CreatePropertySettings(outer, sourceName);
+		if (CppForm == UhtObjectCppForm.NativeObject)
+		{
+			// TNonNullPtr<c> only contributes flags to the native pointer to the class
+			settings.PointerType = UhtPointerType.Native;
+			if (IsNonNullable)
+			{
+				settings.PropertyFlags |= EPropertyFlags.NonNullable;
+				settings.PropertyExportFlags |= UhtPropertyExportFlags.TNonNullPtr;
+			}
+		}
+		return new UhtObjectProperty(settings, CppForm, classObj);
 	}
 }

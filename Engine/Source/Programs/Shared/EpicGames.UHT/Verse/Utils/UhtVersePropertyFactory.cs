@@ -438,6 +438,59 @@ static class UhtVersePropertyFactory
 		}
 
 		/// <summary>
+		/// Parse the type of a type parameter (i.e. "type" in success_result(success_type:type)) and return the property
+		/// for a value of that parameter.  This matches VNI, which uses the positive type of the parameter's type
+		/// (TypeVariable.GetPositiveType()->CTypeType.PositiveType() in FNativeInterfaceWriter::WriteCppTypeStr):
+		/// <list type="bullet">
+		/// <item><description>type, castable_type, concrete_type, castable_concrete_type: any value, so FVerseValue</description></item>
+		/// <item><description>subtype(t), castable_subtype(t), concrete_subtype(t), castable_concrete_subtype(t): a value of t</description></item>
+		/// </list>
+		/// </summary>
+		/// <returns>The property or null if a referenced type could not be found</returns>
+		public UhtVerseProperty? ParseTypeParameterBound()
+		{
+			UhtVerseToken token = _tokenReader.GetToken();
+			if (!token.IsIdentifier())
+			{
+				throw Error(token, $"expected the type of a type parameter but found {token.Describe()}");
+			}
+
+			UhtVerseProperty? property;
+			switch (token.Value.ToString())
+			{
+				case "type":
+				case "castable_type":
+				case "concrete_type":
+				case "castable_concrete_type":
+					if (_tokenReader.PeekToken().IsSymbol('{'))
+					{
+						throw Error(token, "type parameters constrained by a type macro are not supported");
+					}
+					property = new UhtVerseVerseValueProperty();
+					break;
+
+				case "subtype":
+				case "castable_subtype":
+				case "concrete_subtype":
+				case "castable_concrete_subtype":
+					_tokenReader.Require('(');
+					property = ParseType();
+					_tokenReader.Require(')');
+					break;
+
+				default:
+					throw Error(token, $"the type of a type parameter must be a type or subtype but found \"{token.Value}\"");
+			}
+
+			ref UhtVerseToken trailingToken = ref _tokenReader.PeekToken();
+			if (!trailingToken.IsEndOfFile())
+			{
+				throw Error(trailingToken, $"unexpected {trailingToken.Describe()}");
+			}
+			return property;
+		}
+
+		/// <summary>
 		/// Create the property for a reference to a class, interface, structure or enumeration
 		/// </summary>
 		private UhtVerseProperty? CreateNamedProperty(UhtVerseTokenList tokenList)
@@ -450,16 +503,12 @@ static class UhtVersePropertyFactory
 				int nameIndex = verseSymbolTable.FindName(tokenList.Tokens[^1].Value.ToString());
 				if (nameIndex >= 0)
 				{
-					if (TryFindParameter(nameIndex, out UhtVerseType? foundType, out UhtVerseParameter? foundParameter))
+					if (TryFindParameter(nameIndex, out UhtVerseType? foundType, out UhtVerseParameter? foundParameter) && foundParameter.Type != null)
 					{
-						if (foundParameter.Type != null)
-						{
-							UhtVerseProperty? property = CreateProperty(foundParameter.Type.Value, verseSymbolTable, foundType);
-							if (property != null)
-							{
-								return property;
-							}
-						}
+						// The name is a type parameter (i.e. success_type in success_result(success_type:type)).  Like VNI,
+						// a value of a type parameter uses the upper bound of the parameter's type and not the type itself.
+						TypeParser boundParser = new(foundParameter.Type.Value, verseSymbolTable, foundType);
+						return boundParser.ParseTypeParameterBound();
 					}
 				}
 			}

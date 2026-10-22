@@ -6,10 +6,8 @@ using System.Linq;
 using System.Text.Json.Serialization;
 using System.Threading;
 using EpicGames.Core;
-using EpicGames.UHT.Tokenizer;
 using EpicGames.UHT.Utils;
 using EpicGames.UHT.Verse.Types;
-using EpicGames.UHT.Verse.Utils;
 using UnrealBuildBase;
 
 namespace EpicGames.UHT.Types
@@ -670,186 +668,11 @@ namespace EpicGames.UHT.Types
 			// Bind all the native verse types to 
 			foreach (UhtVerseSourceFile sourceFile in _verseFiles)
 			{
-				if (sourceFile.RootModulePart != null)
-				{
-					ResolveBindings(sourceSymbolTable, verseSymbolTable, package, sourceFile.RootModulePart);
-				}
+				sourceFile.RootModulePart?.ResolveBindings(sourceSymbolTable, verseSymbolTable, package);
 			}
 
 			// Bind all the module
-			ResolveModuleBinding(sourceSymbolTable, package, VerseRootModule);
-		}
-
-		/// <summary>
-		/// Enumerate through all types that reference a UE source name (@cpp_name or @import_as)
-		/// </summary>
-		/// <param name="sourceSymbolTable">Source name symbol table used to locate types</param>
-		/// <param name="verseSymbolTable"> Verse symbol table</param>
-		/// <param name="package">Containing UE package</param>
-		/// <param name="type">Verse type being resolved</param>
-		public void ResolveBindings(IUhtSourceSymbolTable sourceSymbolTable, IUhtVerseSymbolTable verseSymbolTable, UhtPackage? package, UhtVerseType type)
-		{
-			if (type is UhtVerseUsing verseUsing)
-			{
-				verseUsing.NameIndices = UhtVerseNameIndices.FromAddedVerseName(verseSymbolTable, verseUsing, verseUsing.Name);
-			}
-			else 
-			{
-				string? ueSourceName = type.UESourceName;
-				if (ueSourceName != null)
-				{
-					ResolveBinding(sourceSymbolTable, package, type, ueSourceName);
-				}
-
-				// This will only add types that can be found (i.e. a UhtVerseFindOptions of not None)
-				type.NameIndex = verseSymbolTable.AddName(type.Name);
-				verseSymbolTable.AddType(type, type.NameIndex);
-
-				// If this is a class, add each of the parameter names
-				if (type is UhtVerseClass verseClass)
-				{
-					if (verseClass.TypeParameters != null)
-					{
-						foreach (UhtVerseParameter parameter in verseClass.TypeParameters)
-						{
-							if (!String.IsNullOrEmpty(parameter.Name))
-							{
-								parameter.NameIndex = verseSymbolTable.AddName(parameter.Name);
-							}
-						}
-					}
-				}
-			}
-
-			foreach (UhtVerseType child in type.Children)
-			{
-				ResolveBindings(sourceSymbolTable, verseSymbolTable, package, child);
-			}
-		}
-
-		/// <summary>
-		/// Resolve the binding for the composite modules (instead of the module parts)
-		/// </summary>
-		/// <param name="sourceSymbolTable">Source name symbol table used to locate types</param>
-		/// <param name="package">Destination VNI package</param>
-		/// <param name="module">Module to bind</param>
-		void ResolveModuleBinding(IUhtSourceSymbolTable sourceSymbolTable, UhtPackage? package, UhtVerseModule module)
-		{
-			if (module.RequiresModuleDefinition())
-			{
-				ResolveBinding(sourceSymbolTable, package, module, module.GetVerseModuleCppName());
-			}
-
-			foreach (UhtVerseType child in module.Children)
-			{
-				if (child is UhtVerseModule childModule)
-				{
-					ResolveModuleBinding(sourceSymbolTable, package, childModule);
-				}
-			}
-		}
-
-		void ResolveBinding(IUhtSourceSymbolTable sourceSymbolTable, UhtPackage? package, UhtVerseType verseType, string ueSourceName)
-		{
-			const UhtFindOptions FindOptions = UhtFindOptions.SelfOnly | UhtFindOptions.Class | UhtFindOptions.ScriptStruct | UhtFindOptions.Enum;
-
-			// Try to get the referenced type
-			UhtType? ueType = null;
-			if (package != null)
-			{
-				UhtTokenList tokens = UhtTokenList.FromQualifiedName(verseType, ueSourceName);
-				ueType = sourceSymbolTable.FindType(null, package, FindOptions, tokens, null);
-			}
-
-			// If we couldn't find a UE type for the verse types
-			if (ueType == null)
-			{
-				verseType.LogError($"Verse definition \"{verseType.Name}\" references the UE type \"{ueSourceName}\" that doesn't exist the module \"{ShortName}\"");
-				return;
-			}
-
-			UhtField? fieldObj = ueType as UhtField;
-			if (fieldObj == null || !fieldObj.IsVerseField)
-			{
-				verseType.LogError($"Verse definition \"{verseType.Name}\" references the UE type \"{ueSourceName}\" that isn't a UCLASS, USTRUCT, or UENUM or isn't marked as a verse type");
-				return;
-			}
-
-			if (ApplyVerseTypes)
-			{
-				UhtVerseTypeKind typeKind = verseType.TypeKind;
-
-				fieldObj.VerseType = verseType;
-				fieldObj.VerseName = verseType.Name;
-				fieldObj.VerseModuleWithSlashes = verseType.Path;
-				if (typeKind == UhtVerseTypeKind.RootModule)
-				{
-					((UhtClass)fieldObj).ClassExportFlags |= UhtClassExportFlags.VerseIsRootModule;
-				}
-				fieldObj.EngineName = GetVerseTypeEngineName(verseType, fieldObj);
-
-				if (typeKind == UhtVerseTypeKind.Class || typeKind == UhtVerseTypeKind.Interface || typeKind == UhtVerseTypeKind.Struct ||
-					typeKind == UhtVerseTypeKind.Module || typeKind == UhtVerseTypeKind.PackageModule || typeKind == UhtVerseTypeKind.RootModule)
-				{
-					fieldObj.MetaData.Add(UhtNames.DisplayName, verseType.Name);
-				}
-
-				foreach (UhtType child in fieldObj.Children)
-				{
-					if (child is UhtProperty property)
-					{
-						property.OnOwnersVerseEngineNameChanged();
-					}
-				}
-			}
-			else if (ValidateVerseTypes)
-			{
-				string modulePath = verseType.Path;
-				if (!String.IsNullOrEmpty(fieldObj.VerseName) && !fieldObj.VerseName.Equals(verseType.Name, StringComparison.Ordinal))
-				{
-					verseType.LogError($"Verse definition \"{verseType.Name}\" references the UE type \"{ueSourceName}\" but it has the wrong verse name of \"{fieldObj.VerseName}\" instead of \"{verseType.Name}\"");
-				}
-				if (!String.IsNullOrEmpty(fieldObj.VerseModuleWithSlashes) && !fieldObj.VerseModuleWithSlashes.Equals(modulePath, StringComparison.Ordinal))
-				{
-					verseType.LogError($"Verse definition \"{verseType.Name}\" references the UE type \"{ueSourceName}\" but it has the wrong verse module of \"{fieldObj.VerseModuleWithSlashes}\" instead of \"{modulePath}\"");
-				}
-				if (fieldObj.VerseType != null)
-				{
-					//verseType.LogInfo($"Duplicate type match for \"{verseType.Name}\"");
-				}
-				fieldObj.VerseType = verseType;
-				fieldObj.VerseModuleWithSlashes = modulePath;
-
-				// Check the VerseIrRootModule flag
-				bool hasIsRootModule = fieldObj is UhtClass classObj && classObj.ClassExportFlags.HasAnyFlags(UhtClassExportFlags.VerseIsRootModule);
-				bool needsIsRootModule = verseType.TypeKind == UhtVerseTypeKind.RootModule;
-				if (hasIsRootModule != needsIsRootModule)
-				{
-					fieldObj.LogError($"Root module flag differs between Verse definition \"{verseType.Name}\" and UE type \"{fieldObj.SourceName}\".  Get \"{hasIsRootModule}\" but expected \"{needsIsRootModule}\"");
-				}
-
-				// Generate the engine name.  Verse forces a 'E' prefix on enum names...
-				string engineName = GetVerseTypeEngineName(verseType, fieldObj);
-				if (!engineName.Equals(fieldObj.EngineName, StringComparison.Ordinal))
-				{
-					fieldObj.LogError($"Engine name differs between Verse definition \"{verseType.Name}\" and UE type \"{fieldObj.SourceName}\".  Got \"{fieldObj.EngineName}\" but expected \"{engineName}\"");
-				}
-			}
-		}
-
-		private static string GetVerseTypeEngineName(UhtVerseType verseType, UhtField fieldObj)
-		{
-			if (verseType.TypeKind == UhtVerseTypeKind.RootModule)
-			{
-				return "_Root";
-			}
-
-			string engineName = verseType.TypeKind == UhtVerseTypeKind.Enum ? $"E{verseType.Name}" : verseType.Name;
-			if (!String.IsNullOrEmpty(fieldObj.VerseModuleWithUnderscores))
-			{
-				engineName = $"{fieldObj.VerseModuleWithUnderscores}_{engineName}";
-			}
-			return engineName;
+			VerseRootModule?.ResolveBindings(sourceSymbolTable, verseSymbolTable, package);
 		}
 	}
 }

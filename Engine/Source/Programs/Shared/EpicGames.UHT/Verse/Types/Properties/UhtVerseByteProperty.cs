@@ -18,4 +18,10 @@ public sealed class UhtVerseByteProperty(UhtByteCppForm cppForm) : UhtVersePrope
 
 	/// <inheritdoc/>
 	public override StringBuilder AppendCppType(StringBuilder builder) => builder.Append(CppForm == UhtByteCppForm.Utf8Char ? "verse::char8" : "uint8");
+
+	/// <inheritdoc/>
+	public override bool IsExpectedProperty(UhtProperty property) => property is UhtByteProperty byteProperty && byteProperty.CppForm == CppForm && byteProperty.Enum == null;
+
+	/// <inheritdoc/>
+	public override UhtProperty? CreateProperty(UhtType outer, string sourceName) => new UhtByteProperty(CreatePropertySettings(outer, sourceName), CppForm);
 }
