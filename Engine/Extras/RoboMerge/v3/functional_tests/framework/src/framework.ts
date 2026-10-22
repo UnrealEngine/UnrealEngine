@@ -149,7 +149,6 @@ type RobomergeBranchOptions = {
 	isDefaultBot: boolean
 	emailOnBlockage: boolean // if present, completely overrides BotConfig
 
-	notify: string[]
 	flowsTo: string[]
 	forceFlowTo: string[]
 	defaultFlow: string[]

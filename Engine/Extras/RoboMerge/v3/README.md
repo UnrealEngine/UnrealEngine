@@ -116,7 +116,6 @@ for both node and edge.
 |`lastGoodCLPath`           |e |            | |'Gate' file to read to find CIS-approved CL| |
 |`waitingForCISLink`        |e |            | |URL to link to for waiting for CIS messages| |
 |`workspaceNameOverride`    |e |            | |User specified workspace name for commits| |
-|`notify`                   |e |            | |Additional people to email on blockages  |Also `globalNotify`|
 |`resolver`                 |e |            | |Single designated resolver               |Currently applies to both source and target nodes|
 
 ##### Integration window examples
