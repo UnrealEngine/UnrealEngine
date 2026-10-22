@@ -254,7 +254,7 @@ bool UInstancedActorsModifierVolumeComponent::TryRunPendingModifiers(AInstancedA
 	bool bRanAllPendingModifiers = true;
 	for (TBitArray<>::FIterator PendingModifierIt(InOutPendingModifiers); PendingModifierIt; ++PendingModifierIt)
 	{
-		if (PendingModifierIt)
+		if (PendingModifierIt.GetValue())
 		{
 			const int32 ModifierIndex = PendingModifierIt.GetIndex();
 			if (ensure(Modifiers.IsValidIndex(ModifierIndex)))

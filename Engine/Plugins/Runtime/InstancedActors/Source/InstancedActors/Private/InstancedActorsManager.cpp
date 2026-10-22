@@ -1559,7 +1559,7 @@ void AInstancedActorsManager::TryRunPendingModifiers()
 {
 	for (TBitArray<>::FIterator PendingModifierVolumeIt(PendingModifierVolumes); PendingModifierVolumeIt; ++PendingModifierVolumeIt)
 	{
-		if (PendingModifierVolumeIt)
+		if (PendingModifierVolumeIt.GetValue())
 		{
 			const int32 ModifierVolumeIndex = PendingModifierVolumeIt.GetIndex();
 			check(ModifierVolumes.IsValidIndex(ModifierVolumeIndex));
