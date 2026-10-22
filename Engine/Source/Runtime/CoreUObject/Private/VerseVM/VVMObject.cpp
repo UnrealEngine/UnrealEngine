@@ -45,19 +45,19 @@ FOpResult VObject::LoadField(FAllocationContext Context, VEmergentType& Emergent
 		{
 			VValue FieldValue = Field->Value.Follow();
 
-			// Self is passed in as a separate parameter because it may be a placeholder for a partially-constructed
-			// native object. In this case, don't populate the inline cache- subsequent runs will use the wrong Self.
+			// Self may be a placeholder for a native object under construction.
+			// Only cache when Self is this object, since cache hits bind to it.
 			if (Self.IsUninitialized())
 			{
 				Self = *this;
 			}
-			else
+			else if (Self != VValue(*this))
 			{
 				OutCacheCase = nullptr;
 			}
 
-			// Bind methods and accessors to Self- they are stored without it to enable more shape sharing.
-			// Ignore function which are already bound, which are just fields of function type.
+			// Bind methods and accessors to Self; they omit it so shapes can be shared.
+			// Already-bound functions are ordinary field values.
 			if (VFunction* Function = FieldValue.DynamicCast<VFunction>(); Function && !Function->HasSelf())
 			{
 				if (OutCacheCase)
