@@ -816,27 +816,6 @@ void FCurlHttpRequest::SetMethod(const EHttpMethod InMethod)
 	UE_CLOGFMT(!IsIdle(), LogHttp, Fatal, "{Method} {Uri}: {FunctionName} requires the request to be idle.",
 		LexToString(Method), Uri, "SetMethod");
 	Method = InMethod;
-	switch (Method)
-	{
-	case EHttpMethod::Get:
-		curl_easy_setopt(Curl, CURLOPT_HTTPGET, 1L);
-		break;
-	case EHttpMethod::Put:
-		curl_easy_setopt(Curl, CURLOPT_UPLOAD, 1L);
-		break;
-	case EHttpMethod::Post:
-		curl_easy_setopt(Curl, CURLOPT_POST, 1L);
-		break;
-	case EHttpMethod::Head:
-		curl_easy_setopt(Curl, CURLOPT_NOBODY, 1L);
-		break;
-	case EHttpMethod::Delete:
-		curl_easy_setopt(Curl, CURLOPT_CUSTOMREQUEST, "DELETE");
-		break;
-	default:
-		checkNoEntry();
-		break;
-	}
 }
 
 void FCurlHttpRequest::SetBody(const FCompositeBuffer& InBody)
@@ -880,23 +859,44 @@ FCurlHttpResponse* FCurlHttpRequest::CreateResponse(TNotNull<IHttpReceiver*> Rec
 {
 	BodyOffset = 0;
 
-	if (const uint64 BodySize = Body.GetSize(); BodySize > 0)
+	// The request may be sent multiple times between calls to Reset, with a different method or body each time.
+	// CURLOPT_HTTPGET replaces the method selected by any previous CURLOPT_UPLOAD, CURLOPT_POST, or CURLOPT_NOBODY.
+	curl_easy_setopt(Curl, CURLOPT_HTTPGET, 1L);
+	curl_easy_setopt(Curl, CURLOPT_CUSTOMREQUEST, nullptr);
+
+	const uint64 BodySize = Body.GetSize();
+	switch (Method)
 	{
-		switch (Method)
+	case EHttpMethod::Get:
+		break;
+	case EHttpMethod::Put:
+		curl_easy_setopt(Curl, CURLOPT_UPLOAD, 1L);
+		curl_easy_setopt(Curl, CURLOPT_INFILESIZE_LARGE, curl_off_t(BodySize));
+		break;
+	case EHttpMethod::Post:
+		curl_easy_setopt(Curl, CURLOPT_POST, 1L);
+		curl_easy_setopt(Curl, CURLOPT_POSTFIELDSIZE_LARGE, curl_off_t(BodySize));
+		break;
+	case EHttpMethod::Head:
+		curl_easy_setopt(Curl, CURLOPT_NOBODY, 1L);
+		break;
+	case EHttpMethod::Delete:
+		// CURLOPT_CUSTOMREQUEST only replaces the method string. POST mode is required to send a body.
+		curl_easy_setopt(Curl, CURLOPT_CUSTOMREQUEST, "DELETE");
+		if (BodySize > 0)
 		{
-		case EHttpMethod::Put:
-			curl_easy_setopt(Curl, CURLOPT_INFILESIZE_LARGE, curl_off_t(BodySize));
-			break;
-		case EHttpMethod::Post:
-		case EHttpMethod::Delete:
+			curl_easy_setopt(Curl, CURLOPT_POST, 1L);
 			curl_easy_setopt(Curl, CURLOPT_POSTFIELDSIZE_LARGE, curl_off_t(BodySize));
-			break;
-		default:
-			checkf(false, TEXT("%s"), *WriteToString<256>(TEXTVIEW("Method "), LexToString(Method),
-				TEXTVIEW(" must not include a body but a body of "), BodySize, TEXTVIEW(" bytes was provided.")));
-			break;
 		}
+		break;
+	default:
+		checkNoEntry();
+		break;
 	}
+
+	checkf(BodySize == 0 || (Method != EHttpMethod::Get && Method != EHttpMethod::Head), TEXT("%s"),
+		*WriteToString<256>(TEXTVIEW("Method "), LexToString(Method),
+		TEXTVIEW(" must not include a body but a body of "), BodySize, TEXTVIEW(" bytes was provided.")));
 
 	curl_easy_setopt(Curl, CURLOPT_HTTPHEADER, Headers.GetList());
 
