@@ -7,7 +7,11 @@
 #include "Templates/SharedPointer.h"
 
 class FRHITexture;
-namespace GaussianSplat { class FInverseToneCurveLUTCache; }
+namespace GaussianSplat
+{
+    class FInverseToneCurveLUTCache;
+    class FRenderStats;
+}
 
 class FGaussianSplatSceneViewExtensionModule : public IModuleInterface
 {
@@ -22,6 +26,9 @@ public:
 	// still in flight (or the cache is unavailable). Render-thread only; gate the post-blend pass on non-null.
 	FRHITexture* GetInverseToneCurveLUTRHI_RenderThread(bool bInvertExpandGamut);
 
+	GaussianSplat::FRenderStats& GetRenderStats_RenderThread() { return *RenderStats; }
+
 private:
 	TSharedPtr<GaussianSplat::FInverseToneCurveLUTCache, ESPMode::ThreadSafe> InverseToneCurveLUTCache;
+	TUniquePtr<GaussianSplat::FRenderStats> RenderStats;
 };

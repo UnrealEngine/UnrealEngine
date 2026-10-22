@@ -13,6 +13,7 @@
 #include "PostProcess/PostProcessMaterialInputs.h"
 #include "GaussianSplatComponent.h"
 #include "GaussianSplatInverseToneCurveLUT.h"
+#include "GaussianSplatRenderStats.h"
 #include "GaussianSplatSceneViewExtensionModule.h"
 #include "GaussianSplatSubsystem.h"
 #include "Engine/World.h"
@@ -90,6 +91,11 @@ FGaussianSplatRenderProxy* CreateRenderProxy(const UGaussianSplatComponent* Comp
 
 void FGaussianSplatViewExtension::SetupViewFamily(FSceneViewFamily& InViewFamily)
 {
+	ENQUEUE_RENDER_COMMAND(FUpdateGaussianSplatStatsRegistration)([](FRHICommandList&)
+	{
+		FModuleManager::GetModuleChecked<FGaussianSplatSceneViewExtensionModule>("GaussianSplatSceneViewExtension").GetRenderStats_RenderThread().UpdateRegistration();
+	});
+
 	// Update render-thread transform data
 	for (const UGaussianSplatComponent* Component : RegisteredComponents)
 	{
@@ -274,7 +280,8 @@ void FGaussianSplatViewExtension::Render(FRDGBuilder& GraphBuilder, const FScene
 		RenderItems.Add({ RenderProxy, ProxyLUTRHI });
 	}
 
-	GaussianSplat::Render(GraphBuilder, View, RenderItems, Output, SceneDepthTexture, SceneVelocityTexture);
+	GaussianSplat::FRenderStats& RenderStats = Module.GetRenderStats_RenderThread();
+	GaussianSplat::Render(GraphBuilder, View, RenderItems, RenderStats, Output, SceneDepthTexture, SceneVelocityTexture);
 }
 
 void FGaussianSplatViewExtension::RegisterComponent(const UGaussianSplatComponent* Component)
