@@ -2,6 +2,7 @@
 
 #include "ViewModels/NiagaraEmitterHandleViewModel.h"
 
+#include "AssetOperations/NiagaraSystemAssetOperations.h"
 #include "NiagaraTrace.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "NiagaraSystem.h"
@@ -58,6 +59,7 @@ void FNiagaraEmitterHandleViewModel::Cleanup()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraEmitterHandleViewModel::Cleanup, NiagaraChannel);
 
+	UE::Niagara::AssetOperations::OnEmitterRenamed().RemoveAll(this);
 	EmitterViewModel->Cleanup();
 	if (EmitterStackViewModel != nullptr)
 	{
@@ -138,12 +140,15 @@ void FNiagaraEmitterHandleViewModel::Initialize(TSharedRef<FNiagaraSystemViewMod
 	EmitterViewModel->Initialize(Emitter, InSimulation);
 	EmitterViewModel->OnEmitterSelectionRequested().BindSP(this, &FNiagaraEmitterHandleViewModel::RequestEmitterSelection);
 	EmitterStackViewModel->InitializeWithViewModels(InOwningSystemViewModel, this->AsShared(), FNiagaraStackViewModelOptions(false, true));
+	UE::Niagara::AssetOperations::OnEmitterRenamed().RemoveAll(this);
+	UE::Niagara::AssetOperations::OnEmitterRenamed().AddSP(this, &FNiagaraEmitterHandleViewModel::OnSystemEmitterRenamed);
 }
 
 void FNiagaraEmitterHandleViewModel::Reset()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraEmitterHandleViewModel::Reset, NiagaraChannel);
 
+	UE::Niagara::AssetOperations::OnEmitterRenamed().RemoveAll(this);
 	EmitterStackViewModel->Reset();
 	OwningSystemViewModelWeak.Reset();
 	EmitterHandleIndex = INDEX_NONE;
@@ -225,10 +230,16 @@ void FNiagaraEmitterHandleViewModel::SetName(FName InName)
 
 	if (EmitterHandle)
 	{
-		FScopedTransaction ScopedTransaction(NSLOCTEXT("NiagaraEmitterEditor", "EditEmitterNameTransaction", "Edit emitter name"));
 		UNiagaraSystem& System = GetOwningSystemViewModel()->GetSystem();
-		System.Modify();
-		EmitterHandle->SetName(InName, System);
+		UE::Niagara::AssetOperations::RenameEmitter(System, EmitterHandle->GetId(), InName);
+	}
+}
+
+void FNiagaraEmitterHandleViewModel::OnSystemEmitterRenamed(UNiagaraSystem& System, FGuid EmitterHandleId)
+{
+	TSharedPtr<FNiagaraSystemViewModel> SystemViewModel = OwningSystemViewModelWeak.Pin();
+	if (SystemViewModel.IsValid() && &SystemViewModel->GetSystem() == &System && IsValid() && GetId() == EmitterHandleId)
+	{
 		OnPropertyChangedDelegate.Broadcast();
 		OnNameChangedDelegate.Broadcast();
 	}
