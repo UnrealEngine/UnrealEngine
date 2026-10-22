@@ -581,7 +581,15 @@ bool FStructProperty::LoadTypeName(UE::FPropertyTypeName Type, const FPropertyTa
 	// payload really is a native/binary stream the tagged parse fails and
 	// SerializeTaggedProperty's bounded recovery (UE_INTERNAL_LINKER_BOUNDS) skips the value
 	// cleanly - no worse than refusing here, and tagged payloads survive into the IDO.
-	if (Tag && Tag->SerializeType == EPropertyTagSerializeType::BinaryOrNative)
+	//
+	// Unknown also reaches here from two places. FPropertyPathNameTree::FNode::SetTag resets the
+	// stored SerializeType to Unknown, so every tag CreateInstanceDataObjectStructRec hands back
+	// from the unknown-property tree is Unknown and would otherwise be refused, dropping the
+	// property and everything nested in it from the IDO. Tags read without a full type name
+	// (pre PROPERTY_TAG_COMPLETE_TYPE_NAME assets) are Unknown at read time too. In both cases the
+	// value, if any, is parsed later under the same bounded recovery as BinaryOrNative above.
+	if (Tag && (Tag->SerializeType == EPropertyTagSerializeType::BinaryOrNative
+		|| Tag->SerializeType == EPropertyTagSerializeType::Unknown))
 	{
 		Struct = GetFallbackStruct();
 		SetMetaData(UE::NAME_OriginalType, *WriteToString<256>(TypePath));
