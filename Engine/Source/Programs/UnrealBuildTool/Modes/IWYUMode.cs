@@ -57,14 +57,24 @@ namespace UnrealBuildTool
 		public string Printable { get; set; } = "";
 
 		/// <summary>
-		/// All symbols that caused this header to be included.
+		/// All symbols that caused this header to be included. Read from the .wio only for -ExportMetadata.
 		/// </summary>
-		public List<string> Reasons { get; set; } = [];
+		public IReadOnlyList<string> Reasons { get; set; } = [];
 
 		/// <summary>
 		/// Reference to file info. Not populated from the .wio file
 		/// </summary>
 		public IWYUInfo? Resolved;
+
+		/// <summary>
+		/// For a file without a record of its own, what it includes in the translation units' include graphs
+		/// </summary>
+		public List<IWYUIncludeEntry>? UnrecordedIncludes;
+
+		/// <summary>
+		/// For a kept include of a file without a record, the seen closure of UnrecordedIncludes
+		/// </summary>
+		public (HashSet<string> Includes, HashSet<string> ForwardDeclarations)? UnrecordedSeenClosure;
 
 		/// <summary>
 		/// Decides if printable should be #include quote or angle bracket
@@ -75,6 +85,36 @@ namespace UnrealBuildTool
 		/// If true #include was found inside a declaration such as a namespace or class/struct/function
 		/// </summary>
 		public bool InsideDecl { get; set; }
+
+		/// <summary>
+		/// 1-based line of the first use of what this kept include delivers when an #include sits on or after it, else 0; the include stays above it
+		/// </summary>
+		public int RequiredBeforeLine { get; set; }
+
+		/// <summary>
+		/// 1-based #if/#ifdef/#ifndef/#elif/#else lines, outermost first, enclosing every use of this include; empty when any use is unconditional
+		/// </summary>
+		public int[] ConditionLines { get; set; } = [];
+
+		/// <summary>
+		/// The condition lines of each separate conditional block holding uses; ConditionLines is their common prefix
+		/// </summary>
+		public int[][] ConditionChains { get; set; } = [];
+
+		/// <summary>
+		/// 1-based line of the #include this seen include is, 0 when the .wio does not state it
+		/// </summary>
+		public int Line { get; set; }
+
+		/// <summary>
+		/// The file's other needs that export this one
+		/// </summary>
+		public string[] Facades { get; set; } = [];
+
+		/// <summary>
+		/// The file's other needs this one must precede
+		/// </summary>
+		public string[] Before { get; set; } = [];
 
 		public bool InPath(string path)
 		{
@@ -112,6 +152,11 @@ namespace UnrealBuildTool
 		/// True if forward declaration has already been seen in the file
 		/// </summary>
 		public bool Present { get; set; }
+
+		/// <summary>
+		/// Files of the translation unit that declare or define the entity before the use
+		/// </summary>
+		public string[] Providers { get; set; }
 	}
 
 	/// <summary>
@@ -191,14 +236,34 @@ namespace UnrealBuildTool
 		public bool bMonolithicHeader;
 
 		/// <summary>
+		/// True if the .wio states needs and seen include lines (schema revision 63): <see cref="Includes"/> are then the needs, and only seen includes are removed
+		/// </summary>
+		public bool bHasNeeds;
+
+		/// <summary>
 		/// True if a rewritten file recommends this one, the only case where <see cref="SeenTransitiveIncludes"/> is read.
 		/// </summary>
 		public bool NeedsSeenClosure;
 
 		/// <summary>
+		/// For a rewritten cpp, the seen include of its matching header when no recommended include names it; always kept
+		/// </summary>
+		public IWYUIncludeEntry? SeenMatchingHeader;
+
+		/// <summary>
 		/// Full paths of seen includes UpdateFiles would remove but keeps, because a file that is not rewritten reaches a provider it needs only through them.
 		/// </summary>
 		public HashSet<string>? KeptForDependents;
+
+		/// <summary>
+		/// Includes a generated source inlined into this file needs and the file does not include, mapped to that generated source
+		/// </summary>
+		public Dictionary<string, string>? GeneratedSourceNeeds;
+
+		/// <summary>
+		/// ThirdParty/toolchain includes the .wio keeps that this file does not spell, kept out of <see cref="Includes"/>
+		/// </summary>
+		public List<IWYUIncludeEntry>? UnspelledExternalIncludes;
 
 		/// <summary>
 		/// Which .wio file that produced this info. Note, it might be null for some special cases (like .generated.h files)
@@ -242,15 +307,16 @@ namespace UnrealBuildTool
 		public string? Name;
 
 		/// <summary>
-		/// Reads the .wio record WhyInclude writes for one action (through WhyInclude.Ubt.dll, see WhyIncludeLibrary.cs):
-		/// the files in order (the main file last) with their includes, forward declarations, seen and missing includes.
-		/// Throws InvalidDataException when the record cannot be read.
+		/// Reads the .wio record of one action through WhyInclude.Ubt.dll: its files in order (main file last) with their includes, forward
+		/// declarations, seen and missing includes, and reasons when bReadReasons is set. The include graph goes into includeGraph.
 		/// </summary>
-		public static IWYUFile FromWio(string wioPath)
+		public static IWYUFile FromWio(string wioPath, bool bReadReasons, ConcurrentDictionary<string, ConcurrentDictionary<string, byte>> includeGraph)
 		{
 			IWYUFile result = new() { Name = wioPath };
 			IWYUInfo? info = null;
 			List<string>? reasons = null;
+			Dictionary<IWYUInfo, List<IWYUIncludeEntry>> needs = [];
+			bool bStatesLines = false;
 			WhyIncludeLibrary.ReadWio(wioPath,
 				file =>
 				{
@@ -261,12 +327,75 @@ namespace UnrealBuildTool
 					info.MissingIncludes.Capacity = file.missingCount;
 					result.Files.Add(info);
 				},
-				include => (include.list == 0 ? info!.Includes : info!.IncludesSeenInFile)
-					.Add(new IWYUIncludeEntry { Full = include.fullPath, Printable = include.printable, Reasons = reasons = [], System = include.bAngled, InsideDecl = include.bInsideDeclaration }),
-				reason => reasons!.Add(reason),
-				forward => info!.ForwardDeclarations.Add(new IWYUForwardEntry { Printable = forward.printable, Present = forward.bPresent }),
-				missing => info!.MissingIncludes.Add(new IWYUMissingInclude { Full = missing }));
+				include =>
+				{
+					bStatesLines |= include.line > 0;
+					(include.list == 0 ? info!.Includes : info!.IncludesSeenInFile)
+						.Add(new IWYUIncludeEntry { Full = include.fullPath, Printable = include.printable, Reasons = bReadReasons ? reasons = [] : [], System = include.bAngled, InsideDecl = include.bInsideDeclaration, RequiredBeforeLine = include.requiredBeforeLine, ConditionLines = include.conditionLines ?? [], ConditionChains = include.conditionChains ?? [], Line = include.line });
+				},
+				bReadReasons ? reason => reasons!.Add(reason) : null,
+				forward => info!.ForwardDeclarations.Add(new IWYUForwardEntry { Printable = forward.printable, Present = forward.bPresent, Providers = forward.providers }),
+				missing => info!.MissingIncludes.Add(new IWYUMissingInclude { Full = missing }),
+				(includer, included) =>
+				{
+					// Every unit repeats the edges of the headers it shares, so look before taking a lock.
+					ConcurrentDictionary<string, byte> includedFiles = includeGraph.GetOrAdd(includer, _ => new());
+					if (!includedFiles.ContainsKey(included))
+					{
+						includedFiles.TryAdd(included, 0);
+					}
+				},
+				need =>
+				{
+					if (!needs.TryGetValue(info!, out List<IWYUIncludeEntry>? fileNeeds))
+					{
+						needs[info!] = fileNeeds = [];
+					}
+					fileNeeds.Add(new IWYUIncludeEntry { Full = need.fullPath, Printable = need.printable, System = need.bAngled, RequiredBeforeLine = need.requiredBeforeLine, ConditionLines = need.conditionLines, ConditionChains = need.conditionChains ?? [], Facades = need.facades, Before = need.before ?? [] });
+				});
+			// A record that states lines or needs states every file's needs, so a file without one needs nothing
+			if (bStatesLines || needs.Count != 0)
+			{
+				foreach (IWYUInfo file in result.Files)
+				{
+					UseNeeds(file, needs.GetValueOrDefault(file) ?? []);
+				}
+			}
 			return result;
+		}
+
+		/// <summary>
+		/// Makes a file's needs its Includes, keeping the reasons and spelling of a kept include of the same file; a kept include inside a
+		/// declaration stays a need.
+		/// </summary>
+		internal static void UseNeeds(IWYUInfo info, List<IWYUIncludeEntry> needs)
+		{
+			Dictionary<string, IWYUIncludeEntry> kept = [];
+			foreach (IWYUIncludeEntry include in info.Includes)
+			{
+				kept.TryAdd(include.Full, include);
+			}
+			HashSet<string> needed = [];
+			foreach (IWYUIncludeEntry need in needs)
+			{
+				needed.Add(need.Full);
+				if (kept.TryGetValue(need.Full, out IWYUIncludeEntry? include))
+				{
+					need.Reasons = include.Reasons;
+					need.InsideDecl = include.InsideDecl;
+					need.Printable = include.Printable;
+					need.System = include.System;
+				}
+			}
+			foreach (IWYUIncludeEntry include in info.Includes)
+			{
+				if (include.InsideDecl && needed.Add(include.Full))
+				{
+					needs.Add(include);
+				}
+			}
+			info.Includes = needs;
+			info.bHasNeeds = true;
 		}
 	}
 
@@ -949,24 +1078,26 @@ namespace UnrealBuildTool
 		public string PrintInfo = "";
 
 		/// <summary>
+		/// For development: logs every need's decision and excusing chain for files whose path contains one of these ';'-separated texts
+		/// </summary>
+		[CommandLine("-ExplainFile=")]
+		public string ExplainFile = "";
+
+		/// <summary>
 		/// Export resolved IWYU metadata to a JSON file for external tools.
 		/// </summary>
 		[CommandLine("-ExportMetadata=")]
 		public string? ExportMetadataPath;
 
-		private string? GetModuleToUpdateName(TargetDescriptor descriptor)
+		// Without -ModuleToUpdate every -Module is updated (-Module=A+B builds and updates both)
+		internal static List<string> GetModuleToUpdateNames(string? moduleToUpdate, IEnumerable<string> onlyModuleNames)
 		{
-			if (!String.IsNullOrEmpty(ModuleToUpdate))
+			if (!String.IsNullOrEmpty(moduleToUpdate))
 			{
-				return ModuleToUpdate;
+				return [moduleToUpdate];
 			}
 
-			if (descriptor.OnlyModuleNames.Count > 0)
-			{
-				return descriptor.OnlyModuleNames.First();
-			}
-
-			return null;
+			return [.. onlyModuleNames];
 		}
 
 		private static string AdjustModulePathForMatching(string modulePath)
@@ -1015,18 +1146,12 @@ namespace UnrealBuildTool
 
 			targetDescriptors[0].IntermediateEnvironment = UnrealIntermediateEnvironment.IWYU;
 
-			string? moduleToUpdateName = GetModuleToUpdateName(targetDescriptors[0]);
+			List<string> moduleToUpdateNames = GetModuleToUpdateNames(ModuleToUpdate, targetDescriptors[0].OnlyModuleNames);
 
-			if (!String.IsNullOrEmpty(moduleToUpdateName))
+			if (!String.IsNullOrEmpty(ModuleToUpdate) && targetDescriptors[0].OnlyModuleNames.Count > 0 && !targetDescriptors[0].OnlyModuleNames.Contains(ModuleToUpdate))
 			{
-				foreach (string onlyModuleName in targetDescriptors[0].OnlyModuleNames)
-				{
-					if (!String.Equals(onlyModuleName, moduleToUpdateName, StringComparison.OrdinalIgnoreCase))
-					{
-						Logger.LogError("ModuleToUpdate '{ModuleToUpdate}' was not in list of specified modules: {Modules}", moduleToUpdateName, String.Join(", ", targetDescriptors[0].OnlyModuleNames));
-						return -1;
-					}
-				}
+				Logger.LogError("ModuleToUpdate '{ModuleToUpdate}' was not in list of specified modules: {Modules}", ModuleToUpdate, String.Join(", ", targetDescriptors[0].OnlyModuleNames));
+				return -1;
 			}
 
 			string[] pathToUpdateList = [];
@@ -1064,7 +1189,7 @@ namespace UnrealBuildTool
 			bool bManifestOnly = false;
 			// Bringing the whole target's .wio up to date needs the target only to write its WhyInclude.json, so the target is only created
 			// once the makefile is known, and not at all when the manifest on disk is the one this makefile gives (see FindReusableManifest)
-			bool bDeferTarget = String.IsNullOrEmpty(moduleToUpdateName) && pathToUpdateList.Length == 0
+			bool bDeferTarget = moduleToUpdateNames.Count == 0 && pathToUpdateList.Length == 0
 				&& WriteActionsYaml == null && String.IsNullOrEmpty(ExportMetadataPath) && !ReadToc;
 			if (bDeferTarget)
 			{
@@ -1119,20 +1244,21 @@ namespace UnrealBuildTool
 
 				Logger.LogInformation($"Calculating file filter for IWYU...");
 
-				UEBuildModule? ueModuleToUpdate = null;
+				List<UEBuildModule> ueModulesToUpdate = [];
 
-				// Turn provided module string into UEBuildModule reference
-				if (!String.IsNullOrEmpty(moduleToUpdateName))
+				// Turn provided module strings into UEBuildModule references
+				foreach (string moduleToUpdateName in moduleToUpdateNames)
 				{
-					ueModuleToUpdate = target.GetModuleByName(moduleToUpdateName);
+					UEBuildModule? ueModuleToUpdate = target.GetModuleByName(moduleToUpdateName);
 					if (ueModuleToUpdate == null)
 					{
 						Logger.LogError("Can't find module with name {ModuleToUpdate}", moduleToUpdateName);
 						return -1;
 					}
+					ueModulesToUpdate.Add(ueModuleToUpdate);
 				}
 
-				if (pathToUpdateList.Length == 0 && ueModuleToUpdate == null)
+				if (pathToUpdateList.Length == 0 && ueModulesToUpdate.Count == 0)
 				{
 					if (WriteActionsYaml != null)
 					{
@@ -1180,10 +1306,12 @@ namespace UnrealBuildTool
 
 				Queue<UEBuildModule> toUpdateQueue = [];
 				HashSet<UEBuildModule> toUpdateHandled = [];
-				if (ueModuleToUpdate != null)
+				foreach (UEBuildModule ueModuleToUpdate in ueModulesToUpdate)
 				{
-					toUpdateQueue.Enqueue(ueModuleToUpdate);
-					toUpdateHandled.Add(ueModuleToUpdate);
+					if (toUpdateHandled.Add(ueModuleToUpdate))
+					{
+						toUpdateQueue.Enqueue(ueModuleToUpdate);
+					}
 				}
 
 				foreach (UEBuildModule module in nameToModule.Values)
@@ -1286,6 +1414,7 @@ namespace UnrealBuildTool
 			// Only appended to by the single threaded registration pass below, so a plain list is enough and
 			// keeps the order the entries are processed in stable from run to run.
 			List<(IWYUInfo, List<IWYUIncludeEntry>)> generatedCppInfos = [];
+			ConcurrentDictionary<string, ConcurrentDictionary<string, byte>> includeGraph = new(StringComparer.Ordinal);
 
 			using (ISourceFileWorkingSet workingSet = new EmptySourceFileWorkingSet())
 			{
@@ -1366,6 +1495,7 @@ namespace UnrealBuildTool
 					{
 						// With -WriteActionsYaml the makefile is cut down to the header generating actions, which are the only ones built here
 						List<LinkedAction>? actionsForYaml = WriteActionsYaml != null ? SplitOutHeaderGeneratingActions(descriptor, makefile, Logger) : null;
+
 						try
 						{
 							await BuildMode.BuildAsync([(descriptor, makefile)], buildConfiguration, BuildOptions.None, null, dependencyCache, Logger, executor: recorder);
@@ -1466,32 +1596,33 @@ namespace UnrealBuildTool
 				}
 
 				// First parse all .wio files and add main entry to lookup (that is the last entry in each file)
-				Logger.LogInformation("Parsing {IWYUFileCount} .wio files...", tocContent.Count);
-				using TelemetrySpan parsingIwyu = UbtTracer.StartActiveSpan("ParsingIwyu");
+				Logger.LogInformation("Parsing {WioFileCount} .wio files...", tocContent.Count);
+				using TelemetrySpan parsingWio = UbtTracer.StartActiveSpan("ParsingWio");
 
 				// Sort the toc to maintain determinism across runs.
 				tocContent.Sort(StringComparer.Ordinal);
 
 				IWYUFile?[] parsedFiles = new IWYUFile?[tocContent.Count];
+				bool bReadReasons = !String.IsNullOrEmpty(ExportMetadataPath);
 				Parallel2.For(0, tocContent.Count, (index) =>
 				{
-					string iwyuFilePath = tocContent[index];
+					string wioFilePath = tocContent[index];
 					try
 					{
-						IWYUFile iwyuFile = IWYUFile.FromWio(iwyuFilePath);
-						if (iwyuFile.Files.Count == 0)
+						IWYUFile wioFile = IWYUFile.FromWio(wioFilePath, bReadReasons, includeGraph);
+						if (wioFile.Files.Count == 0)
 						{
-							Logger.LogError("No files found in {IWYUFilePath}", iwyuFilePath);
+							Logger.LogError("No files found in {WioFilePath}", wioFilePath);
 							Interlocked.Exchange(ref readSuccess, 0);
 							return;
 						}
 
-						iwyuFile.Name = iwyuFilePath;
-						parsedFiles[index] = iwyuFile;
+						wioFile.Name = wioFilePath;
+						parsedFiles[index] = wioFile;
 					}
 					catch (Exception e)
 					{
-						Logger.LogError(e, "Failed to parse {IWYUFilePath}: {Message} - File will be deleted", iwyuFilePath, e.Message);
+						Logger.LogError(e, "Failed to parse {WioFilePath}: {Message} - File will be deleted", wioFilePath, e.Message);
 						//File.Delete(IWYUFilePath);
 						Interlocked.Exchange(ref readSuccess, 0);
 						return;
@@ -1521,7 +1652,7 @@ namespace UnrealBuildTool
 						Logger.LogWarning("Found {IWYUFilePath} multiple times, keeping first entry", mainInfo.File);
 					}
 				}
-				parsingIwyu.End();
+				parsingWio.End();
 
 				List<(IWYUInfo mainInfo, List<IWYUInfo> generatedHeaders)> generatedHeadersToFixup = [];
 
@@ -1887,7 +2018,15 @@ namespace UnrealBuildTool
 				// We don't want to mess around with third party includes.. since we can't see the hierarchy we just assumes that they are optimally included
 				info.Includes.RemoveAll(entry =>
 				{
-					return entry.Full.Contains("/ThirdParty/", StringComparison.Ordinal) || IsToolchainInclude(entry, systemPaths);
+					if (!entry.Full.Contains("/ThirdParty/", StringComparison.Ordinal) && !IsToolchainInclude(entry, systemPaths))
+					{
+						return false;
+					}
+					if (!info.IncludesSeenInFile.Exists(seen => seen.Full == entry.Full))
+					{
+						(info.UnspelledExternalIncludes ??= []).Add(entry);
+					}
+					return true;
 				});
 
 				foreach (IWYUIncludeEntry entry in info.IncludesSeenInFile)
@@ -1980,24 +2119,29 @@ namespace UnrealBuildTool
 			}
 			parsingSkipped.End();
 
+			Dictionary<string, List<IWYUIncludeEntry>> unrecordedIncludes = ResolveUnrecordedIncludes(includeGraph, infos);
+			includeGraph.Clear();
+
 			// Must finish for every file first; the seen walk reads this state on each file it crosses.
 			Parallel2.ForEach(infos.Values, info =>
 			{
-				// Resolve every seen include; an unresolved entry ends the seen walk.
+				// Resolve every seen include; a file without a record continues the walk through the include graphs.
 				foreach (IWYUIncludeEntry seen in info.IncludesSeenInFile)
 				{
-					if (seen.Resolved == null)
+					if (seen.Resolved == null && !infos.TryGetValue(seen.Full, out seen.Resolved))
 					{
-						infos.TryGetValue(seen.Full, out seen.Resolved);
+						seen.UnrecordedIncludes = unrecordedIncludes.GetValueOrDefault(seen.Full);
+					}
+				}
+				foreach (IWYUIncludeEntry include in info.Includes)
+				{
+					if (include.Resolved == null)
+					{
+						include.UnrecordedIncludes = unrecordedIncludes.GetValueOrDefault(include.Full);
 					}
 				}
 
 				info.RewrittenThisPass = WillBeRewritten(info, validPaths);
-				info.RecommendedIncludePaths.EnsureCapacity(info.Includes.Count);
-				foreach (IWYUIncludeEntry recommended in info.Includes)
-				{
-					info.RecommendedIncludePaths.Add(recommended.Full);
-				}
 			});
 
 			// Once per monolithic header that would otherwise be rewritten, in path order.
@@ -2015,19 +2159,6 @@ namespace UnrealBuildTool
 				Logger.LogInformation("{IWYUFilePath} - Not rewritten: its .wio marks it a monolithic header (FILES flag MonolithicHeader, project option monolithicHeaderMacros); the files including it are rewritten instead", monolithicHeader);
 			}
 
-			// The seen closure is costly per file, so only build it where UpdateFile will read it.
-			Parallel2.ForEach(infos.Values, info =>
-			{
-				if (!info.RewrittenThisPass)
-				{
-					return;
-				}
-				foreach (IWYUIncludeEntry recommended in info.Includes)
-				{
-					recommended.Resolved?.NeedsSeenClosure = true;
-				}
-			});
-
 			Logger.LogInformation($"Generating transitive include lists and forward declaration lists...");
 			using (TelemetrySpan generateTransitive = UbtTracer.StartActiveSpan("GenerateTransitiveIncludeLists"))
 			{
@@ -2035,10 +2166,6 @@ namespace UnrealBuildTool
 				{
 					info.TransitiveIncludes.EnsureCapacity(300);
 					CalculateTransitive(info, info, info.TransitiveIncludes, null, false, false);
-					if (info.NeedsSeenClosure)
-					{
-						CalculateTransitive(info, info, info.SeenTransitiveIncludes, info.SeenTransitiveForwardDeclarations, true, true);
-					}
 				});
 			}
 
@@ -2125,24 +2252,70 @@ namespace UnrealBuildTool
 					}
 				}
 
+				bool bInlined = generatedCpp.Source.Files.Count != 1;
 				foreach (IWYUIncludeEntry include in neededIncludes)
 				{
+					bool isExcluded = include.Full.Contains("/ThirdParty/", StringComparison.Ordinal) || IsToolchainInclude(include, systemPaths);
+					if (bInlined && !isExcluded && !generatedCpp.TransitiveIncludes.Contains(include.Full))
+					{
+						includerInfo.GeneratedSourceNeeds ??= new(StringComparer.Ordinal);
+						includerInfo.GeneratedSourceNeeds.TryAdd(include.Full, generatedCpp.File);
+					}
+
 					// If file included by .gen.cpp (or file .gen.cpp is inlined into) does not see needed include, then we need to add it
 					if (includerInfo.TransitiveIncludes.Contains(include.Full))
 					{
 						continue;
 					}
 
-					bool isExcluded = include.Full.Contains("/ThirdParty/", StringComparison.Ordinal) || IsToolchainInclude(include, systemPaths);
 					if (!isExcluded)
 					{
 						if (include.Resolved == null)
 						{
 							infos.TryGetValue(include.Full, out include.Resolved);
 						}
-						includerInfo.Includes.Add(include);
+						includerInfo.Includes.Add(WithSpellingSeenInFile(include, includerInfo));
 					}
 				}
+			}
+
+			// Built only once the include lists are final, since promoted and transferred includes are written too.
+			Parallel2.ForEach(infos.Values, info =>
+			{
+				info.RecommendedIncludePaths.EnsureCapacity(info.Includes.Count);
+				foreach (IWYUIncludeEntry recommended in info.Includes)
+				{
+					info.RecommendedIncludePaths.Add(recommended.Full);
+				}
+			});
+
+			// Costly, so only built where UpdateFile reads it.
+			Parallel2.ForEach(infos.Values, info =>
+			{
+				if (!info.RewrittenThisPass)
+				{
+					return;
+				}
+				info.SeenMatchingHeader = FindSeenMatchingHeader(info);
+				foreach (IWYUIncludeEntry recommended in GetExcusingIncludes(info, !RemoveRedundantIncludes))
+				{
+					recommended.Resolved?.NeedsSeenClosure = true;
+				}
+			});
+
+			using (TelemetrySpan generateSeenTransitive = UbtTracer.StartActiveSpan("GenerateSeenTransitiveIncludeLists"))
+			{
+				Parallel2.ForEach(infos.Values, info =>
+				{
+					if (info.NeedsSeenClosure)
+					{
+						CalculateTransitive(info, info, info.SeenTransitiveIncludes, info.SeenTransitiveForwardDeclarations, true, true);
+					}
+					if (info.RewrittenThisPass)
+					{
+						CalculateUnrecordedSeenClosures(info, !RemoveRedundantIncludes);
+					}
+				});
 			}
 
 			if (!String.IsNullOrEmpty(PrintInfo))
@@ -2366,6 +2539,50 @@ namespace UnrealBuildTool
 			}
 
 			return [];
+		}
+
+		/// <summary>
+		/// What each file without an info includes in the include graphs, resolved to infos. An info parsed from header text also gets the
+		/// graphs' includes, since the text misses #include_next and macro spellings.
+		/// </summary>
+		internal static Dictionary<string, List<IWYUIncludeEntry>> ResolveUnrecordedIncludes(IReadOnlyDictionary<string, ConcurrentDictionary<string, byte>> includeGraph, Dictionary<string, IWYUInfo> infos)
+		{
+			Dictionary<string, List<IWYUIncludeEntry>> unrecordedIncludes = new(StringComparer.Ordinal);
+			List<IWYUIncludeEntry> textParsedIncludes = [];
+			foreach ((string includer, ConcurrentDictionary<string, byte> includedFiles) in includeGraph)
+			{
+				if (infos.TryGetValue(includer, out IWYUInfo? info))
+				{
+					if (info.Source == null)
+					{
+						HashSet<string> seenFiles = info.IncludesSeenInFile.Select(seen => seen.Full).ToHashSet(StringComparer.Ordinal);
+						foreach (string included in includedFiles.Keys.Order(StringComparer.Ordinal))
+						{
+							if (seenFiles.Add(included))
+							{
+								IWYUIncludeEntry seen = new() { Full = included, Printable = included, Resolved = infos.GetValueOrDefault(included) };
+								info.IncludesSeenInFile.Add(seen);
+								textParsedIncludes.Add(seen);
+							}
+						}
+					}
+					continue;
+				}
+				List<IWYUIncludeEntry> includes = new(includedFiles.Count);
+				foreach (string included in includedFiles.Keys.Order(StringComparer.Ordinal))
+				{
+					includes.Add(new IWYUIncludeEntry { Full = included, Printable = included, Resolved = infos.GetValueOrDefault(included) });
+				}
+				unrecordedIncludes.Add(includer, includes);
+			}
+			foreach (IWYUIncludeEntry include in unrecordedIncludes.Values.SelectMany(includes => includes).Concat(textParsedIncludes))
+			{
+				if (include.Resolved == null)
+				{
+					include.UnrecordedIncludes = unrecordedIncludes.GetValueOrDefault(include.Full);
+				}
+			}
+			return unrecordedIncludes;
 		}
 
 		static void ParseSkippedHeaders(Dictionary<string, IWYUInfo> skippedHeaders, Dictionary<string, IWYUInfo> infos, Dictionary<string, UEBuildModule> pathToModule, Dictionary<string, UEBuildModule> nameToModule, string platformHeaderName)
@@ -2870,12 +3087,24 @@ namespace UnrealBuildTool
 
 			uint filesParseCount = 0;
 			int processSuccess = 1;
+			string[] explainFiles = ExplainFile.Replace('\\', '/').Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
 			// With Plans set, only records which seen includes the rewrite would remove and which includes it would add.
 			void UpdateFile(IWYUInfo info, ConcurrentDictionary<IWYUInfo, PlannedIncludeEdits>? plans)
 			{
+				StringBuilder? explain = null;
+				if (explainFiles.Any(e => info.File.Contains(e, StringComparison.OrdinalIgnoreCase)))
+				{
+					explain = new();
+					explain.AppendLine($"--- explain {info.File} --- RewrittenThisPass={info.RewrittenThisPass} Phase={(plans != null ? "plan" : "write")}");
+				}
+
 				if (!WillBeRewritten(info, validPaths))
 				{
+					if (explain != null)
+					{
+						logger.LogInformation("{Explain}", explain.Append("  outcome not-rewritten").ToString());
+					}
 					return;
 				}
 
@@ -2898,11 +3127,15 @@ namespace UnrealBuildTool
 				SortedSet<string> cleanedupIncludes = [];
 				Dictionary<string, string> cleanedupIncludePaths = [];
 				SortedSet<string> forwardDeclarationsToAdd = [];
+				Dictionary<string, int>? requiredBeforeLines = null;
 
 				// Includes still going to be written; only these may excuse another, so nothing is skipped in favor of a header that is itself skipped.
 				// A suppressed include is covered by whichever live include excused it, since that include's closure contains its own.
+				// A suppressed include that stays spelled anyway as a redundant seen include stays live.
 				HashSet<string> liveIncludePaths = [];
-				foreach (IWYUIncludeEntry recommended in info.Includes)
+				List<IWYUIncludeEntry> excusingIncludes = GetExcusingIncludes(info, !RemoveRedundantIncludes);
+				HashSet<string>? deliveredByNeeds = null;
+				foreach (IWYUIncludeEntry recommended in excusingIncludes)
 				{
 					bool skipped = info.File == recommended.Full || (isCpp && recommended.Full.EndsWith(".generated.h", StringComparison.Ordinal));
 					if (!skipped)
@@ -2910,8 +3143,214 @@ namespace UnrealBuildTool
 						liveIncludePaths.Add(recommended.Full);
 					}
 				}
+				Dictionary<string, IWYUIncludeEntry>? needsByFull = null;
+				if (info.bHasNeeds)
+				{
+					needsByFull = [];
+					foreach (IWYUIncludeEntry need in info.Includes)
+					{
+						needsByFull.TryAdd(need.Full, need);
+					}
+				}
 
-				foreach (IWYUIncludeEntry include in info.Includes)
+				// Read all lines of the header/source file
+				string[] existingLines = File.ReadAllLines(info.File);
+
+				if (existingLines.Length > 1 && existingLines[0].Contains("automatically generated", StringComparison.Ordinal))
+				{
+					if (explain != null)
+					{
+						logger.LogInformation("{Explain}", explain.Append("  outcome skipped-automatically-generated").ToString());
+					}
+					return;
+				}
+
+				string[] directiveLines = MaskBlockCommentLines(existingLines);
+				Dictionary<string, int> spelledLines = GetSpelledIncludeLines(directiveLines, info.IncludesSeenInFile);
+				int firstCodeLine = GetFirstCodeLine(existingLines);
+				int includeBlockCodeLine = GetIncludeBlockCodeLine(existingLines, directiveLines, firstCodeLine);
+				int[] conditionalBlocks = GetConditionalBlocks(directiveLines, out List<int> blockParents);
+				int codeBlock = GetCodeEnclosingBlock(existingLines, conditionalBlocks, blockParents);
+				int addedBlock = GetAddedIncludeBlock(spelledLines, conditionalBlocks, includeBlockCodeLine);
+				Dictionary<string, int>? generatedSourceRequiredLines = GetGeneratedSourceRequiredLines(info, directiveLines, spelledLines);
+				// An excuser stays above the excused one's required line too, so only an include placed above that can excuse it in turn.
+				Dictionary<string, int>? excusedRequiredLines = null;
+				int RequiredBeforeLineOf(IWYUIncludeEntry entry)
+				{
+					return GetExcuserRequiredBeforeLine(GetRequiredBeforeLine(entry, generatedSourceRequiredLines, spelledLines), excusedRequiredLines?.GetValueOrDefault(entry.Full) ?? 0);
+				}
+				void NoteExcused(IWYUIncludeEntry excuser, IWYUIncludeEntry excused)
+				{
+					int excuserLine = RequiredBeforeLineOf(excuser);
+					int line = GetExcuserRequiredBeforeLine(excuserLine, RequiredBeforeLineOf(excused));
+					if (line != excuserLine)
+					{
+						(excusedRequiredLines ??= [])[excuser.Full] = line;
+					}
+				}
+				Dictionary<string, int>? conditionalAddBlocks = null;
+				int AddedBlockOf(IWYUIncludeEntry entry) => conditionalAddBlocks != null && conditionalAddBlocks.TryGetValue(entry.Full, out int block) ? block
+					: GetAddedIncludeBlock(directiveLines, conditionalBlocks, RequiredBeforeLineOf(entry), addedBlock);
+				int BlockOf(IWYUIncludeEntry entry) => spelledLines.TryGetValue(entry.Full, out int line) ? conditionalBlocks[line - 1] : AddedBlockOf(entry);
+				// An include in a branch whose condition every use of an add meets excuses the add
+				Dictionary<int, (ConditionElement[]? Chain, int OpeningLine)>? blockChains = null;
+				Dictionary<IWYUIncludeEntry, (ConditionElement[]? Chain, int LastConditionLine)>? useChains = null;
+				bool ExcusesFrom(IWYUIncludeEntry excuser, IWYUIncludeEntry excused)
+				{
+					int excuserBlock = BlockOf(excuser);
+					bool excusedIsSpelled = spelledLines.ContainsKey(excused.Full);
+					if (ExcusesFromBlock(excuserBlock, BlockOf(excused), excusedIsSpelled, codeBlock, blockParents))
+					{
+						// A spelled include dropped for an excuser in its own branch must stay excused, or the next run adds it back
+						return !excusedIsSpelled || excuserBlock == 0 || ExcusesFromBlock(excuserBlock, AddedBlockOf(excused), false, codeBlock, blockParents)
+							|| ExcusesUsesFromBranch(excuserBlock, excused);
+					}
+					return !excusedIsSpelled && excuserBlock != 0 && ExcusesUsesFromBranch(excuserBlock, excused);
+				}
+				bool ExcusesUsesFromBranch(int excuserBlock, IWYUIncludeEntry excused)
+				{
+					if (excused.ConditionLines.Length == 0 && excused.ConditionChains.Length <= 1)
+					{
+						return false;
+					}
+					blockChains ??= [];
+					if (!blockChains.TryGetValue(excuserBlock, out (ConditionElement[]? Chain, int OpeningLine) block))
+					{
+						ConditionElement[]? chain = GetBlockConditionChain(directiveLines, conditionalBlocks, blockParents, excuserBlock, out int openingLine);
+						blockChains[excuserBlock] = block = (chain, openingLine);
+					}
+					if (block.Chain == null)
+					{
+						return false;
+					}
+					useChains ??= new(ReferenceEqualityComparer.Instance);
+					if (!useChains.TryGetValue(excused, out (ConditionElement[]? Chain, int LastConditionLine) use))
+					{
+						ConditionElement[]? chain = GetAddConditionChain(directiveLines, conditionalBlocks, blockParents, 0, excused.ConditionLines, excused.ConditionChains, out int lastConditionLine);
+						useChains[excused] = use = (chain, lastConditionLine);
+					}
+					return (use.Chain != null && IsConditionImpliedByUse(directiveLines, block.Chain, block.OpeningLine, use.Chain, use.LastConditionLine))
+						|| IsConditionImpliedByEveryUse(directiveLines, conditionalBlocks, blockParents, block.Chain, block.OpeningLine, excused.ConditionChains);
+				}
+				HashSet<string> unplacedIncludes = [];
+				foreach ((string full, int line) in spelledLines)
+				{
+					if (line >= firstCodeLine || !IsSameOrNestedBlock(codeBlock, conditionalBlocks[line - 1], blockParents))
+					{
+						unplacedIncludes.Add(full);
+					}
+				}
+
+				// An add whose every use is conditional goes into a branch with the same condition chain, and is unplaced like a spelled one
+				Dictionary<string, ConditionalIncludePlacement>? conditionalPlacements = null;
+				if (info.Includes.Exists(include => include.ConditionLines.Length != 0 || include.ConditionChains.Length > 1))
+				{
+					Dictionary<string, (ConditionElement[] Chain, string Key, int RequiredBeforeLine, int LastConditionLine)> conditionalAdds = [];
+					HashSet<string> unconditionalAdds = [];
+					foreach (IWYUIncludeEntry include in info.Includes)
+					{
+						if (spelledLines.ContainsKey(include.Full) || unconditionalAdds.Contains(include.Full))
+						{
+							continue;
+						}
+						ConditionElement[]? chain = GetAddConditionChain(directiveLines, conditionalBlocks, blockParents, codeBlock, include.ConditionLines, include.ConditionChains, out int lastConditionLine);
+						string? key = chain is { Length: > 0 } ? GetConditionChainKey(chain) : null;
+						int requiredBeforeLine = RequiredBeforeLineOf(include);
+						bool hasOther = conditionalAdds.TryGetValue(include.Full, out (ConditionElement[] Chain, string Key, int RequiredBeforeLine, int LastConditionLine) other);
+						if (key == null || (hasOther && other.Key != key))
+						{
+							unconditionalAdds.Add(include.Full);
+							conditionalAdds.Remove(include.Full);
+							continue;
+						}
+						if (hasOther && other.RequiredBeforeLine > 0 && (requiredBeforeLine == 0 || other.RequiredBeforeLine < requiredBeforeLine))
+						{
+							requiredBeforeLine = other.RequiredBeforeLine;
+						}
+						conditionalAdds[include.Full] = (chain!, key, requiredBeforeLine, Math.Max(hasOther ? other.LastConditionLine : 0, lastConditionLine));
+					}
+
+					if (conditionalAdds.Count != 0)
+					{
+						Dictionary<string, ConditionalIncludeBranch> conditionalBranches = GetConditionalIncludeBranches(directiveLines, conditionalBlocks, blockParents, codeBlock, includeBlockCodeLine);
+						Dictionary<(int Anchor, string Key), int> groupBlocks = [];
+						conditionalPlacements = [];
+						conditionalAddBlocks = [];
+						GetLastConfigurationLineInFirstIncludeBlock(directiveLines, out int firstIncludeBlockEnd);
+						foreach ((string full, (ConditionElement[] chain, _, int requiredBeforeLine, int lastConditionLine)) in conditionalAdds)
+						{
+							ConditionalIncludePlacement placement = GetConditionalIncludePlacement(directiveLines, conditionalBlocks, blockParents, chain, conditionalBranches, requiredBeforeLine, addedBlock);
+							if (placement.Opened.Length != 0 && !IsConditionChainStableFrom(directiveLines, chain, placement.Anchor == AfterIncludeBlockAnchor ? firstIncludeBlockEnd - 1 : placement.Anchor, lastConditionLine))
+							{
+								continue;
+							}
+							int block = placement.Block;
+							if (placement.Opened.Length != 0 && !groupBlocks.TryGetValue((placement.Anchor, placement.Key), out block))
+							{
+								blockParents.Add(placement.Block);
+								block = blockParents.Count - 1;
+								groupBlocks[(placement.Anchor, placement.Key)] = block;
+							}
+							conditionalPlacements[full] = placement;
+							conditionalAddBlocks[full] = block;
+							if (!IsSameOrNestedBlock(codeBlock, block, blockParents))
+							{
+								unplacedIncludes.Add(full);
+							}
+						}
+					}
+				}
+
+				// An unconditional add takes the required line of the include it excuses unless that moves it to another block. Only an add kept
+				// for its own need does, or it would be pulled above the spelled include that excuses it
+				int matchingHeaderLine = -1;
+				int addGroupBlockEnd = -1;
+				HashSet<string> keptIncludePaths = [];
+				bool IsWrittenAboveRequiredLine(IWYUIncludeEntry excuser, IWYUIncludeEntry excused, bool addTakesRequiredLine = true)
+				{
+					int excuserLine = RequiredBeforeLineOf(excuser);
+					int excusedLine = RequiredBeforeLineOf(excused);
+					int spelledLine = spelledLines.GetValueOrDefault(excuser.Full);
+					if (IsPlacedAboveRequiredLine(excuserLine, spelledLine, excusedLine, includeBlockCodeLine))
+					{
+						return true;
+					}
+					if (!addTakesRequiredLine || !keptIncludePaths.Contains(excuser.Full))
+					{
+						return false;
+					}
+					if (matchingHeaderLine == -1)
+					{
+						matchingHeaderLine = isCpp ? GetMatchingHeaderLine(spelledLines, matchingH) : 0;
+					}
+					// A conditional add never takes another's required line; it is written after its placement's anchor
+					if (conditionalPlacements != null && conditionalPlacements.TryGetValue(excuser.Full, out ConditionalIncludePlacement? placement))
+					{
+						if (placement.Anchor == AfterIncludeBlockAnchor && addGroupBlockEnd == -1)
+						{
+							GetLastConfigurationLineInFirstIncludeBlock(directiveLines, out addGroupBlockEnd);
+						}
+						return IsConditionalAddWrittenAboveRequiredLine(placement.Anchor, addGroupBlockEnd, excusedLine, matchingHeaderLine);
+					}
+					return IsAddWrittenAboveRequiredLine(spelledLine, conditionalAddBlocks?.ContainsKey(excuser.Full) == true, excusedLine, matchingHeaderLine)
+						&& BlockOf(excuser) == GetAddedIncludeBlock(directiveLines, conditionalBlocks, GetExcuserRequiredBeforeLine(excuserLine, excusedLine), addedBlock);
+				}
+
+				List<(string Full, string Quoted, string Decision, List<string> Details)>? explainNeeds = explain != null ? [] : null;
+				Dictionary<string, string>? explainKeptBy = explain != null ? [] : null;
+				Dictionary<string, string>? explainSpelledKeeps = explain != null ? [] : null;
+				void ExplainStage(string stage)
+				{
+					if (explainKeptBy != null)
+					{
+						foreach (string kept in cleanedupIncludes)
+						{
+							explainKeptBy.TryAdd(kept, stage);
+						}
+					}
+				}
+
+				foreach (IWYUIncludeEntry include in ExcusersFirst(info.Includes))
 				{
 					// We never remove header with name matching cpp
 					string nameWithoutPath = include.Printable;
@@ -2921,51 +3360,136 @@ namespace UnrealBuildTool
 						nameWithoutPath = nameWithoutPath.Substring(lastSlash + 1);
 					}
 
+					string quotedPrintable = include.System ? $"<{include.Printable}>" : $"\"{include.Printable}\"";
+
 					if (isCpp && include.Full.EndsWith(".generated.h", StringComparison.Ordinal))
 					{
+						explainNeeds?.Add((include.Full, quotedPrintable, "skipped-generated-h", []));
 						continue;
 					}
 
-					string quotedPrintable = include.System ? $"<{include.Printable}>" : $"\"{include.Printable}\"";
-
 					bool keep = true;
+					string? explainDecision = null;
+					List<string>? explainDetails = explainNeeds != null ? [] : null;
 					if (info.File == include.Full) // Sometimes WhyInclude outputs include to the same file if .gen.cpp is inlined and includes file with slightly different path. just skip those
 					{
 						keep = false;
+						explainDecision = "skipped-self-include";
 					}
 					else if (isCpp && matchingH == nameWithoutPath)
 					{
 						keep = true;
+						explainDecision = "matching-header";
 					}
 					else if (!NoTransitiveIncludes)
 					{
-						foreach (IWYUIncludeEntry include2 in info.Includes)
+						// An add only takes over the required line of a need no include already written above that line excuses
+						for (int pass = 0; pass < 2 && keep; pass++)
 						{
-							if (include2.Resolved != null && include2.Full != include.Full
-								&& liveIncludePaths.Contains(include2.Full))
+							bool addTakesRequiredLine = pass == 1;
+							// A need exported by another live need of the file is supplied by it, whatever either one's own cleanup drops
+							foreach (string facadeFull in include.Facades)
 							{
-								string key = include.Full;
-								if (include2.Resolved.SeenTransitiveIncludes!.Contains(key))
+								if (needsByFull != null && needsByFull.TryGetValue(facadeFull, out IWYUIncludeEntry? facade) && facade.Full != include.Full
+									&& liveIncludePaths.Contains(facade.Full) && IsWrittenAboveRequiredLine(facade, include, addTakesRequiredLine)
+									&& ExcusesFrom(facade, include))
 								{
 									if (sortedLog != null)
 									{
-										// HashSet drops the provenance chain; the immediate includer is enough for the diagnostic log.
-										transitivelyIncluded.TryAdd(quotedPrintable, include2.Printable);
+										transitivelyIncluded.TryAdd(quotedPrintable, facade.Printable);
 									}
-
 									keep = false;
-									liveIncludePaths.Remove(include.Full);
+									NoteExcused(facade, include);
+									if (RemoveRedundantIncludes || !spelledLines.ContainsKey(include.Full) || !(deliveredByNeeds ??= GetDeliveredByNeeds(info)).Contains(include.Full))
+									{
+										liveIncludePaths.Remove(include.Full);
+									}
+									explainDecision = $"excused-by-facade {facade.Full}";
 									break;
+								}
+							}
+							foreach (IWYUIncludeEntry include2 in keep ? excusingIncludes : [])
+							{
+								if (include2.Full != include.Full
+									&& liveIncludePaths.Contains(include2.Full) && IsWrittenAboveRequiredLine(include2, include, addTakesRequiredLine)
+									&& ExcusesFrom(include2, include))
+								{
+									string key = include.Full;
+									if (SeenClosureOf(include2, false)?.Contains(key) == true)
+									{
+										if (sortedLog != null)
+										{
+											// HashSet drops the provenance chain; the immediate includer is enough for the diagnostic log.
+											transitivelyIncluded.TryAdd(quotedPrintable, include2.Printable);
+										}
+
+										keep = false;
+										NoteExcused(include2, include);
+										if (RemoveRedundantIncludes || !spelledLines.ContainsKey(include.Full) || !(deliveredByNeeds ??= GetDeliveredByNeeds(info)).Contains(include.Full))
+										{
+											liveIncludePaths.Remove(include.Full);
+										}
+										if (explainDetails != null)
+										{
+											explainDecision = $"excused-by {include2.Full}";
+											List<string>? chain = FindSeenClosurePath(info, include2, key);
+											explainDetails.Add(chain != null ? $"chain {String.Join(" > ", chain)}" : "chain not-found");
+											explainDetails.Add($"via {(include2.Resolved != null ? "seen-transitive" : include2.UnrecordedSeenClosure != null ? "unrecorded-seen-closure" : "none")}, excuser {(spelledLines.ContainsKey(include2.Full) ? "spelled" : "unspelled")}, needed {(liveIncludePaths.Contains(include.Full) ? "stays-live" : "dead")}");
+										}
+										break;
+									}
+								}
+							}
+						}
+						if (keep && explainDetails != null)
+						{
+							foreach (IWYUIncludeEntry include2 in excusingIncludes)
+							{
+								if (include2.Full != include.Full && SeenClosureOf(include2, false)?.Contains(include.Full) == true)
+								{
+									string rejected = !liveIncludePaths.Contains(include2.Full) ? "not-live"
+										: !IsWrittenAboveRequiredLine(include2, include) ? "not-above-required-line"
+										: "block";
+									explainDetails.Add($"not-excused-by {include2.Full} ({rejected})");
 								}
 							}
 						}
 					}
+					explainNeeds?.Add((include.Full, quotedPrintable, explainDecision ?? "needed", explainDetails!));
 					if (keep)
 					{
+						keptIncludePaths.Add(include.Full);
 						cleanedupIncludes.Add(quotedPrintable);
 						cleanedupIncludePaths.TryAdd(quotedPrintable, include.Full);
+						int requiredBeforeLine = RequiredBeforeLineOf(include);
+						if (requiredBeforeLine > 0)
+						{
+							requiredBeforeLines ??= [];
+							requiredBeforeLines[quotedPrintable] = requiredBeforeLines.TryGetValue(quotedPrintable, out int other) ? Math.Min(other, requiredBeforeLine) : requiredBeforeLine;
+						}
 					}
 				}
+				// An include kept before it excused a later one takes that one's required line too
+				if (excusedRequiredLines != null)
+				{
+					foreach ((string quoted, string full) in cleanedupIncludePaths)
+					{
+						if (excusedRequiredLines.TryGetValue(full, out int excusedLine))
+						{
+							requiredBeforeLines ??= [];
+							requiredBeforeLines[quoted] = requiredBeforeLines.TryGetValue(quoted, out int other) ? Math.Min(other, excusedLine) : excusedLine;
+						}
+					}
+				}
+				ExplainStage("needed");
+
+				if (info.SeenMatchingHeader != null)
+				{
+					string quotedMatchingHeader = info.SeenMatchingHeader.System ? $"<{info.SeenMatchingHeader.Printable}>" : $"\"{info.SeenMatchingHeader.Printable}\"";
+					cleanedupIncludes.Add(quotedMatchingHeader);
+					cleanedupIncludePaths.TryAdd(quotedMatchingHeader, info.SeenMatchingHeader.Full);
+				}
+				ExplainStage("seen-matching-header");
 
 				// We don't remove seen includes that are redundant because they are included through other includes that are needed.
 				if (!RemoveRedundantIncludes)
@@ -2974,44 +3498,42 @@ namespace UnrealBuildTool
 					foreach (IWYUIncludeEntry seen in info.IncludesSeenInFile)
 					{
 						string quotedPrintable = seen.System ? $"<{seen.Printable}>" : $"\"{seen.Printable}\"";
-						if (!cleanedupIncludes.Contains(quotedPrintable) && info.TransitiveIncludes.Contains(seen.Full))
+						if (!cleanedupIncludes.Contains(quotedPrintable) && (deliveredByNeeds ??= GetDeliveredByNeeds(info)).Contains(seen.Full))
 						{
 							cleanedupIncludes.Add(quotedPrintable);
 							cleanedupIncludePaths.TryAdd(quotedPrintable, seen.Full);
 						}
 					}
 				}
+				ExplainStage("redundant-seen");
 
-				// Ignore forward declarations for cpp files. They are very rarely needed and we let the user add them manually instead
-				if (!isCpp)
+				if (info.UnspelledExternalIncludes != null)
 				{
-					foreach (IWYUForwardEntry forwardDeclaration in info.ForwardDeclarations)
+					foreach (IWYUIncludeEntry external in info.UnspelledExternalIncludes)
 					{
-						bool add = forwardDeclaration.Present == false;
-						if (!NoTransitiveIncludes)
-						{
-							foreach (IWYUIncludeEntry include2 in info.Includes)
-							{
-								if (include2.Resolved != null && include2.Resolved.SeenTransitiveForwardDeclarations.Contains(forwardDeclaration.Printable))
-								{
-									add = false;
-									break;
-								}
-							}
-						}
-						if (add)
-						{
-							forwardDeclarationsToAdd.Add(forwardDeclaration.Printable);
-						}
+						KeepUnspelledExternalInclude(info, external, cleanedupIncludes, cleanedupIncludePaths);
+						ExplainStage($"unspelled-external {external.Full}");
 					}
 				}
 
-				// Read all lines of the header/source file
-				string[] existingLines = File.ReadAllLines(info.File);
-
-				if (existingLines.Length > 1 && existingLines[0].Contains("automatically generated", StringComparison.Ordinal))
+				// A cpp keeps the seen include that supplies a needed declaration, and gets the forward declaration only when none does.
+				foreach (IWYUForwardEntry forwardDeclaration in info.ForwardDeclarations)
 				{
-					return;
+					bool add = forwardDeclaration.Present == false;
+					if (add && (!NoTransitiveIncludes || isCpp))
+					{
+						add = !IsSuppliedByKeptInclude(info, forwardDeclaration.Printable, true, unplacedIncludes) && !IsProvidedByKeptInclude(info, forwardDeclaration, unplacedIncludes);
+					}
+					if (add && isCpp)
+					{
+						add = !KeepSeenCarrier(info, forwardDeclaration.Printable, true, cleanedupIncludes, cleanedupIncludePaths, unplacedIncludes) &&
+							!KeepSeenProvider(info, forwardDeclaration, cleanedupIncludes, cleanedupIncludePaths, unplacedIncludes);
+					}
+					if (add)
+					{
+						forwardDeclarationsToAdd.Add(forwardDeclaration.Printable);
+					}
+					ExplainStage($"forward-declaration {forwardDeclaration.Printable}");
 				}
 
 				SortedDictionary<string, string> linesToRemove = [];
@@ -3034,6 +3556,9 @@ namespace UnrealBuildTool
 					seenIncludes.Add(quotedSeen);
 					seenIncludePaths.TryAdd(quotedSeen, seenInclude.Full);
 				}
+				// Seen includes sit on their stated lines only; the same spelling elsewhere is in a branch the build did not take
+				HashSet<int>? seenLines = info.bHasNeeds ? [.. info.IncludesSeenInFile.Where(seen => seen.Line > 0).Select(seen => seen.Line)] : null;
+				bool IsRemovedLine(int index) => linesToRemove.ContainsKey(existingLines[index]) && (seenLines == null || seenLines.Contains(index + 1));
 
 				bool forceKeepScope = false;
 				bool errorOnMoreIncludes = false;
@@ -3051,12 +3576,13 @@ namespace UnrealBuildTool
 				}
 
 				int includeCounter = 0;
+				int matchingHeaderLineIndex = -1;
 				// Traverse all lines in file and figure out which includes that should be added or removed
 				foreach (string line in existingLines)
 				{
 					++lineIndex;
 
-					ReadOnlySpan<char> lineSpan = line.AsSpan().Trim();
+					ReadOnlySpan<char> lineSpan = directiveLines[lineIndex].AsSpan().Trim();
 					bool startsWithHash = lineSpan.Length > 0 && lineSpan[0] == '#';
 					if (startsWithHash)
 					{
@@ -3065,8 +3591,8 @@ namespace UnrealBuildTool
 
 					if (!startsWithHash || !lineSpan.StartsWith("include"))
 					{
-						// Might be forward declaration.. 
-						if (forwardDeclarationsToAdd.Remove(line)) // Skip adding the ones that already exists
+						// Might be forward declaration..
+						if (forwardDeclarationsToAdd.Remove(directiveLines[lineIndex])) // Skip adding the ones that already exists
 						{
 							firstForwardDeclareLine ??= line;
 						}
@@ -3086,6 +3612,10 @@ namespace UnrealBuildTool
 						// File is autogenerated by some tool, don't mess with it
 						if (line.Contains("AUTO GENERATED CONTENT, DO NOT MODIFY", StringComparison.Ordinal))
 						{
+							if (explain != null)
+							{
+								logger.LogInformation("{Explain}", explain.Append("  outcome skipped-auto-generated-content").ToString());
+							}
 							return;
 						}
 
@@ -3156,17 +3686,34 @@ namespace UnrealBuildTool
 					}
 
 					string include = includeSpan.ToString();
+					if (isCpp && matchingHeaderLineIndex == -1 && IsMatchingHeader(include, matchingH))
+					{
+						matchingHeaderLineIndex = lineIndex;
+					}
 
 					// If Include is not seen it means that it is probably inside a #if/#endif with condition false. These includes we can't touch
-					if (!seenIncludes.Contains(include))
+					if (!seenIncludes.Contains(include) || (seenLines != null && !seenLines.Contains(lineIndex + 1)))
 					{
 						continue;
 					}
 
 					bool bKeptForDependents = info.KeptForDependents != null && seenIncludePaths.TryGetValue(include, out string? seenPath) && info.KeptForDependents.Contains(seenPath);
-					if (!forceKeep && !forceKeepScope && !bKeptForDependents && !cleanedupIncludes.Contains(include))
+					if (explainSpelledKeeps != null && !cleanedupIncludes.Contains(include))
+					{
+						explainSpelledKeeps.TryAdd(include, forceKeep || forceKeepScope ? "pragma-keep" : bKeptForDependents ? "kept-for-dependents" : lineIndex == matchingHeaderLineIndex ? "matching-header-line" : "unneeded");
+					}
+					// UBT requires the cpp's matching header first even when the cpp uses nothing from it
+					if (!forceKeep && !forceKeepScope && !bKeptForDependents && !cleanedupIncludes.Contains(include) && lineIndex != matchingHeaderLineIndex)
 					{
 						linesToRemove.TryAdd(line, include);
+					}
+					else if (requiredBeforeLines != null && requiredBeforeLines.TryGetValue(include, out int requiredBeforeLine) && lineIndex > requiredBeforeLine - 1 && requiredBeforeLine - 1 > matchingHeaderLineIndex && lineIndex + 1 < firstCodeLine && includesToAdd.Contains(include))
+					{
+						// Spelled below its first use, it moves above it; spelled after code, it completes that code and stays; a use at or above the matching header leaves it
+						if (!forceKeep && !forceKeepScope)
+						{
+							linesToRemove.TryAdd(line, include);
+						}
 					}
 					else
 					{
@@ -3189,9 +3736,57 @@ namespace UnrealBuildTool
 					}
 				}
 
+				void FlushExplain(string outcome)
+				{
+					if (explain == null)
+					{
+						return;
+					}
+					HashSet<string> removedValues = [.. linesToRemove.Values];
+					string FinalState(string quoted) => includesToAdd.Contains(quoted) ? (removedValues.Contains(quoted) ? "moved" : "added")
+						: removedValues.Contains(quoted) ? "removed" : seenIncludes.Contains(quoted) ? "spelled" : "absent";
+					foreach ((string full, string quoted, string decision, List<string> details) in explainNeeds!)
+					{
+						string state = FinalState(quoted);
+						explain.AppendLine(decision == "needed" ? $"  need {full} -> {state}" : $"  need {full} -> {decision} [final {state}]");
+						foreach (string detail in details)
+						{
+							explain.AppendLine($"    {detail}");
+						}
+					}
+					foreach (string quoted in cleanedupIncludes)
+					{
+						explain.AppendLine($"  kept {quoted} {FinalState(quoted)} ({explainKeptBy!.GetValueOrDefault(quoted, "?")})");
+					}
+					foreach ((string quoted, string reason) in explainSpelledKeeps!)
+					{
+						if (!removedValues.Contains(quoted))
+						{
+							explain.AppendLine($"  kept {quoted} spelled ({reason})");
+						}
+					}
+					foreach (string quoted in includesToAdd)
+					{
+						explain.AppendLine($"  {(removedValues.Contains(quoted) ? "moved" : "added")} {quoted}");
+					}
+					foreach (string quoted in removedValues)
+					{
+						if (!includesToAdd.Contains(quoted))
+						{
+							explain.AppendLine($"  removed {quoted}");
+						}
+					}
+					foreach (string forwardDeclaration in forwardDeclarationsToAdd)
+					{
+						explain.AppendLine($"  fwd+ {forwardDeclaration}");
+					}
+					logger.LogInformation("{Explain}", explain.Append($"  outcome {outcome}").ToString());
+				}
+
 				// Nothing has changed! early out of this file
 				if (includesToAdd.Count == 0 && linesToRemove.Count == 0 && forwardDeclarationsToAdd.Count == 0)
 				{
+					FlushExplain("unchanged");
 					return;
 				}
 
@@ -3206,16 +3801,19 @@ namespace UnrealBuildTool
 						{
 							Interlocked.Increment(ref outOfDateCount);
 						}
+						FlushExplain("out-of-date");
 						return;
 					}
 				}
+
+				FlushExplain(plans != null ? "planned" : "rewritten");
 
 				if (plans != null)
 				{
 					PlannedIncludeEdits plan = new();
 					foreach (string removedInclude in linesToRemove.Values)
 					{
-						if (seenIncludePaths.TryGetValue(removedInclude, out string? removedPath))
+						if (!includesToAdd.Contains(removedInclude) && seenIncludePaths.TryGetValue(removedInclude, out string? removedPath))
 						{
 							plan.Removed.Add(removedPath);
 						}
@@ -3274,6 +3872,19 @@ namespace UnrealBuildTool
 					}
 				}
 
+				List<(string Line, ConditionalIncludePlacement Placement)>? conditionalLines = null;
+				if (conditionalPlacements != null)
+				{
+					foreach (string includeToAdd in includesToAdd)
+					{
+						if (cleanedupIncludePaths.TryGetValue(includeToAdd, out string? addedPath) && conditionalPlacements.TryGetValue(addedPath, out ConditionalIncludePlacement? placement)
+							&& linesToAdd.Remove("#include " + includeToAdd))
+						{
+							(conditionalLines ??= []).Add(("#include " + includeToAdd, placement));
+						}
+					}
+				}
+
 				List<string> newLines = new(existingLines.Length);
 				SortedSet<string> linesRemoved = [];
 
@@ -3285,7 +3896,7 @@ namespace UnrealBuildTool
 						newLines.Add(oldLine);
 						++lineIndex;
 
-						if (!oldLine.TrimStart().StartsWith("#pragma", StringComparison.Ordinal))
+						if (!directiveLines[lineIndex - 1].TrimStart().StartsWith("#pragma", StringComparison.Ordinal))
 						{
 							continue;
 						}
@@ -3294,6 +3905,11 @@ namespace UnrealBuildTool
 						foreach (string line in linesToAdd)
 						{
 							newLines.Add(line);
+						}
+						if (conditionalLines != null)
+						{
+							List<string> groups = GetConditionalIncludeLines(conditionalLines.Select(add => (add.Line, add.Placement with { Anchor = AfterIncludeBlockAnchor, Opened = add.Placement.Chain })))[AfterIncludeBlockAnchor];
+							newLines.AddRange(linesToAdd.Count == 0 ? groups.Skip(1) : groups);
 						}
 
 						newLines.AddRange(existingLines.Skip(lineIndex));
@@ -3310,14 +3926,82 @@ namespace UnrealBuildTool
 					bool isInFirstIncludeBlock = true;
 					int lastSeenIncludeBeforeCode = -1;
 					int firstForwardDeclareLineIndex = -1;
-					int lastConfigurationLineIndex = GetLastConfigurationLineInFirstIncludeBlock(existingLines, out int firstIncludeBlockEnd);
-					int configuredIncludeLineIndex = GetConfiguredIncludeAfterFirstIncludeBlock(existingLines, firstIncludeBlockEnd, line => linesToRemove.ContainsKey(line));
+					int lastConfigurationLineIndex = GetLastConfigurationLineInFirstIncludeBlock(directiveLines, out int firstIncludeBlockEnd);
+					int configuredIncludeLineIndex = GetConfiguredIncludeAfterFirstIncludeBlock(directiveLines, firstIncludeBlockEnd, line => linesToRemove.ContainsKey(line));
 					int configuredIncludeNewIndex = -1;
 
+					// An include whose use comes before a later #include goes where nothing between it and that use can hide it
+					Dictionary<int, SortedSet<string>>? requiredLinesByAnchor = null;
+					if (requiredBeforeLines != null)
+					{
+						foreach ((string requiredInclude, int requiredBeforeLine) in requiredBeforeLines)
+						{
+							string requiredLine = "#include " + requiredInclude;
+							if (linesToAdd.Remove(requiredLine))
+							{
+								int anchor = Math.Max(GetRequiredIncludeAnchor(directiveLines, requiredBeforeLine), matchingHeaderLineIndex);
+								requiredLinesByAnchor ??= [];
+								if (!requiredLinesByAnchor.TryGetValue(anchor, out SortedSet<string>? anchored))
+								{
+									requiredLinesByAnchor[anchor] = anchored = [];
+								}
+								anchored.Add(requiredLine);
+							}
+						}
+					}
+
+					// A conditional add follows the same rule: nothing goes above the matching header
+					Dictionary<int, List<string>>? conditionalLinesByAnchor = null;
+					List<string>? conditionalGroupLines = null;
+					if (conditionalLines != null)
+					{
+						conditionalLinesByAnchor = GetConditionalIncludeLines(conditionalLines.Select(add => add.Placement.Anchor == AfterIncludeBlockAnchor || add.Placement.Anchor >= matchingHeaderLineIndex ? add
+							: (add.Line, GetAnchoredConditionalIncludePlacement(conditionalBlocks, blockParents, add.Placement.Chain, add.Placement.Key, matchingHeaderLineIndex))));
+						conditionalLinesByAnchor.Remove(AfterIncludeBlockAnchor, out conditionalGroupLines);
+					}
+
+					bool AddRequiredLines(int anchor)
+					{
+						SortedSet<string>? anchored = null;
+						bool added = requiredLinesByAnchor != null && requiredLinesByAnchor.Remove(anchor, out anchored);
+						if (added)
+						{
+							newLines.AddRange(anchored!);
+						}
+						if (conditionalLinesByAnchor != null && conditionalLinesByAnchor.Remove(anchor, out List<string>? conditional))
+						{
+							newLines.AddRange(conditional);
+						}
+						return added;
+					}
+
+					if (AddRequiredLines(-1))
+					{
+						lastSeenIncludeBeforeCode = newLines.Count - 1;
+					}
+
+					bool[] removedLines = new bool[existingLines.Length];
+					for (int index = 0; index < existingLines.Length; ++index)
+					{
+						ReadOnlySpan<char> directive = directiveLines[index].AsSpan().TrimStart();
+						removedLines[index] = directive.Length > 0 && directive[0] == '#' && directive.Slice(1).TrimStart().StartsWith("include") && IsRemovedLine(index);
+					}
+					ICollection<int>? addAnchors = requiredLinesByAnchor?.Keys;
+					if (conditionalLinesByAnchor != null && conditionalLinesByAnchor.Count != 0)
+					{
+						HashSet<int> anchors = [.. conditionalLinesByAnchor.Keys];
+						anchors.UnionWith(addAnchors ?? []);
+						addAnchors = anchors;
+					}
+					bool[] emptiedLines = GetEmptiedConditionalLines(existingLines, directiveLines, removedLines, addAnchors);
+
+					int[] braceDepths = GetBraceDepths(directiveLines);
+					int forwardDeclarationAnchor = GetForwardDeclarationAnchor(directiveLines, conditionalBlocks, braceDepths, firstCodeLine, codeBlock);
+					int forwardDeclarationAnchorNewIndex = -1;
 					for (int oldLineIndex = 0; oldLineIndex < existingLines.Length; ++oldLineIndex)
 					{
 						string oldLine = existingLines[oldLineIndex];
-						ReadOnlySpan<char> oldLineSpan = oldLine.AsSpan().TrimStart();
+						ReadOnlySpan<char> oldLineSpan = directiveLines[oldLineIndex].AsSpan().TrimStart();
 						bool startsWithHash = oldLineSpan.Length > 0 && oldLineSpan[0] == '#';
 						if (startsWithHash)
 						{
@@ -3326,7 +4010,7 @@ namespace UnrealBuildTool
 
 						bool isInclude = startsWithHash && oldLineSpan.StartsWith("include");
 
-						string oldLineTrimmedStart = oldLine.TrimStart();
+						string oldLineTrimmedStart = directiveLines[oldLineIndex].TrimStart();
 
 						if (!isInclude)
 						{
@@ -3356,20 +4040,37 @@ namespace UnrealBuildTool
 								}
 							}
 
-							newLines.Add(oldLine);
+							if (!emptiedLines[oldLineIndex])
+							{
+								newLines.Add(oldLine);
+							}
+							if (AddRequiredLines(oldLineIndex) && isInFirstIncludeBlock)
+							{
+								lastSeenIncludeBeforeCode = newLines.Count - 1;
+							}
+							if (oldLineIndex == forwardDeclarationAnchor)
+							{
+								forwardDeclarationAnchorNewIndex = newLines.Count - 1;
+							}
 							continue;
 						}
 
 						contiguousNonIncludeLineCount = 0;
+						if (braceDepths[oldLineIndex] > 0)
+						{
+							isInFirstIncludeBlock = false;
+						}
 
-						if (!linesToRemove.ContainsKey(oldLine))
+						if (!IsRemovedLine(oldLineIndex))
 						{
 							// If we find #include SOME_DEFINE we assume that should be last and "end" the include block with that
 							if (!oldLineTrimmedStart.Contains('\"', StringComparison.Ordinal) && !oldLineTrimmedStart.Contains('<', StringComparison.Ordinal))
 							{
 								isInFirstIncludeBlock = false;
 							}
-							else if (linesToAdd.Count != 0 && isInFirstIncludeBlock && configuredIncludeLineIndex == -1 && oldLineIndex > lastConfigurationLineIndex && (!isCpp || lastSeenIncludeBeforeCode != -1))
+							// An add can carry the use a pending required include has to precede, so adds wait until every required include is placed
+							else if (linesToAdd.Count != 0 && isInFirstIncludeBlock && configuredIncludeLineIndex == -1 && oldLineIndex > lastConfigurationLineIndex && (!isCpp || lastSeenIncludeBeforeCode != -1)
+								&& (requiredLinesByAnchor == null || requiredLinesByAnchor.Count == 0))
 							{
 								string lineToAdd = linesToAdd.First();
 								if (String.Compare(lineToAdd, oldLine, StringComparison.Ordinal) < 0)
@@ -3388,7 +4089,15 @@ namespace UnrealBuildTool
 						else
 						{
 							firstForwardDeclareLineIndex = -1; // This should never happen, but just in case, reset since lines have changed
-							linesRemoved.Add(oldLine);
+							if (!includesToAdd.Contains(linesToRemove[oldLine]))
+							{
+								linesRemoved.Add(oldLine);
+							}
+						}
+						AddRequiredLines(oldLineIndex);
+						if (oldLineIndex == forwardDeclarationAnchor)
+						{
+							forwardDeclarationAnchorNewIndex = newLines.Count - 1;
 						}
 
 						if (isInFirstIncludeBlock)
@@ -3397,7 +4106,8 @@ namespace UnrealBuildTool
 						}
 					}
 
-					if (linesToAdd.Count > 0 && configuredIncludeNewIndex != -1)
+					List<string> trailingLines = [.. linesToAdd, .. conditionalGroupLines ?? []];
+					if (trailingLines.Count > 0 && configuredIncludeNewIndex != -1)
 					{
 						// The .generated.h has to stay the last include, as in the branch below
 						int insertPos = configuredIncludeNewIndex + 1;
@@ -3406,24 +4116,28 @@ namespace UnrealBuildTool
 							--insertPos;
 						}
 
-						newLines.InsertRange(insertPos, linesToAdd);
+						newLines.InsertRange(insertPos, trailingLines);
+						if (forwardDeclarationAnchorNewIndex != -1 && forwardDeclarationAnchorNewIndex >= insertPos - 1)
+						{
+							forwardDeclarationAnchorNewIndex += trailingLines.Count;
+						}
 						if (lastSeenIncludeBeforeCode >= insertPos)
 						{
-							lastSeenIncludeBeforeCode += linesToAdd.Count;
+							lastSeenIncludeBeforeCode += trailingLines.Count;
 						}
 						// Forward declarations go after the new includes, which end at the configured include's new index (it moved past them if it
 						// is the .generated.h), and not in an existing forward declaration block that comes before them
-						lastSeenIncludeBeforeCode = Math.Max(lastSeenIncludeBeforeCode, configuredIncludeNewIndex + linesToAdd.Count);
+						lastSeenIncludeBeforeCode = Math.Max(lastSeenIncludeBeforeCode, configuredIncludeNewIndex + trailingLines.Count);
 						if (firstForwardDeclareLineIndex >= insertPos)
 						{
-							firstForwardDeclareLineIndex += linesToAdd.Count;
+							firstForwardDeclareLineIndex += trailingLines.Count;
 						}
 						else
 						{
 							firstForwardDeclareLineIndex = -1;
 						}
 					}
-					else if (linesToAdd.Count > 0)
+					else if (trailingLines.Count > 0)
 					{
 						if (lastSeenIncludeBeforeCode == -1)
 						{
@@ -3435,34 +4149,23 @@ namespace UnrealBuildTool
 							--insertPos;
 						}
 
-						newLines.InsertRange(insertPos, linesToAdd);
-						lastSeenIncludeBeforeCode += linesToAdd.Count;
+						newLines.InsertRange(insertPos, trailingLines);
+						lastSeenIncludeBeforeCode += trailingLines.Count;
+						if (forwardDeclarationAnchorNewIndex != -1 && forwardDeclarationAnchorNewIndex >= insertPos - 1)
+						{
+							forwardDeclarationAnchorNewIndex += trailingLines.Count;
+						}
 
 						if (firstForwardDeclareLineIndex != -1 && firstForwardDeclareLineIndex > lastSeenIncludeBeforeCode)
 						{
-							firstForwardDeclareLineIndex += linesToAdd.Count;
+							firstForwardDeclareLineIndex += trailingLines.Count;
 						}
 					}
 
 					if (forwardDeclarationsToAdd.Count > 0)
 					{
 						// TODO: Need to make sure we are not in #if/#endif
-
-						int insertPos;
-						if (firstForwardDeclareLineIndex == -1)
-						{
-							insertPos = lastSeenIncludeBeforeCode + 1;
-							if (!String.IsNullOrEmpty(newLines[insertPos]))
-							{
-								newLines.Insert(insertPos++, "");
-							}
-							newLines.Insert(insertPos + 1, "");
-						}
-						else
-						{
-							insertPos = firstForwardDeclareLineIndex;
-						}
-						newLines.InsertRange(insertPos + 1, forwardDeclarationsToAdd);
+						InsertForwardDeclarations(newLines, Math.Max(lastSeenIncludeBeforeCode, forwardDeclarationAnchorNewIndex), firstForwardDeclareLineIndex, forwardDeclarationsToAdd);
 					}
 				}
 
@@ -3624,9 +4327,28 @@ namespace UnrealBuildTool
 			}
 
 			List<Process> p4Processes = [];
+			bool p4Success = true;
+			const int MaxP4Processes = 32;
+
+			void WaitForOldestP4()
+			{
+				Process p4Process = p4Processes[0];
+				p4Processes.RemoveAt(0);
+				p4Process.WaitForExit();
+				if (p4Process.ExitCode != 0)
+				{
+					p4Success = false;
+					logger.LogError("p4 edit failed - {P4Arguments}", p4Process.StartInfo.Arguments);
+				}
+				p4Process.Close();
+			}
 
 			void AddP4Process(string arguments)
 			{
+				if (p4Processes.Count >= MaxP4Processes)
+				{
+					WaitForOldestP4();
+				}
 				Process process = new();
 				process.StartInfo.WindowStyle = ProcessWindowStyle.Hidden;
 				process.StartInfo.CreateNoWindow = true;
@@ -3638,19 +4360,13 @@ namespace UnrealBuildTool
 
 			bool WaitForP4()
 			{
-				bool p4Success = true;
-				foreach (Process p4Process in p4Processes)
+				while (p4Processes.Count > 0)
 				{
-					p4Process.WaitForExit();
-					if (p4Process.ExitCode != 0)
-					{
-						p4Success = false;
-						logger.LogError("p4 edit failed - {P4Arguments}", p4Process.StartInfo.Arguments);
-					}
-					p4Process.Close();
+					WaitForOldestP4();
 				}
-				p4Processes.Clear();
-				return p4Success;
+				bool success = p4Success;
+				p4Success = true;
+				return success;
 			}
 
 			if (!NoP4)
@@ -3723,7 +4439,7 @@ namespace UnrealBuildTool
 
 				try
 				{
-					File.WriteAllLines(info.File, newLines);
+					WriteAllLinesRetrying(info.File, newLines, logger);
 				}
 				catch (Exception e)
 				{
@@ -3751,12 +4467,30 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// What the needs supply through their own closures; holds a need only when another need reaches it
+		/// </summary>
+		internal static HashSet<string> GetDeliveredByNeeds(IWYUInfo info)
+		{
+			HashSet<string> delivered = [];
+			foreach (IWYUIncludeEntry include in info.Includes)
+			{
+				if (include.Resolved != null && include.Resolved != info)
+				{
+					CalculateTransitive(info, include.Resolved, delivered, null, false, false);
+				}
+			}
+			return delivered;
+		}
+
+		/// <summary>
 		/// Calculate all indirect transitive includes for a file. This list contains does not contain itself and will handle circular dependencies
 		/// </summary>
-		static void CalculateTransitive(IWYUInfo root, IWYUInfo info, HashSet<string> transitiveIncludes, HashSet<string>? transitiveForwardDeclarations, bool useSeenIncludes, bool skipPendingRemovals)
+		internal static void CalculateTransitive(IWYUInfo root, IWYUInfo info, HashSet<string> transitiveIncludes, HashSet<string>? transitiveForwardDeclarations, bool useSeenIncludes, bool skipPendingRemovals)
 		{
 			List<IWYUIncludeEntry> includes = useSeenIncludes ? info.IncludesSeenInFile : info.Includes;
-			foreach (IWYUIncludeEntry include in includes)
+			// A file rewritten this pass also supplies what it adds: every recommended include is spelled there or reached through one that is.
+			IEnumerable<IWYUIncludeEntry> walked = useSeenIncludes && skipPendingRemovals && info.RewrittenThisPass ? includes.Concat(info.Includes) : includes;
+			foreach (IWYUIncludeEntry include in walked)
 			{
 				string key = include.Full;
 
@@ -3776,6 +4510,10 @@ namespace UnrealBuildTool
 				{
 					CalculateTransitive(root, include.Resolved, transitiveIncludes, transitiveForwardDeclarations, useSeenIncludes, skipPendingRemovals);
 				}
+				else if (useSeenIncludes && include.UnrecordedIncludes != null)
+				{
+					CalculateTransitiveUnrecorded(root, include.UnrecordedIncludes, transitiveIncludes, transitiveForwardDeclarations, skipPendingRemovals);
+				}
 			}
 
 			if (transitiveForwardDeclarations == null)
@@ -3785,12 +4523,1744 @@ namespace UnrealBuildTool
 
 			foreach (IWYUForwardEntry forwardDeclaration in info.ForwardDeclarations)
 			{
-				// A not-present entry is a declaration this file needs, not one it supplies.
-				if (forwardDeclaration.Present)
+				// A rewritten file also supplies the declarations it needs
+				if (forwardDeclaration.Present || (useSeenIncludes && skipPendingRemovals && info.RewrittenThisPass))
 				{
 					transitiveForwardDeclarations.Add(forwardDeclaration.Printable);
 				}
 			}
+		}
+
+		/// <summary>
+		/// For -ExplainFile: the first include path, breadth first, from a kept include to the target over the edges of <see cref="SeenClosureOf"/>
+		/// </summary>
+		internal static List<string>? FindSeenClosurePath(IWYUInfo file, IWYUIncludeEntry from, string target)
+		{
+			IWYUInfo root = from.Resolved ?? file;
+			Dictionary<string, IWYUIncludeEntry?> parents = new(StringComparer.Ordinal) { [from.Full] = null };
+			Queue<IWYUIncludeEntry> queue = new();
+			queue.Enqueue(from);
+			while (queue.Count != 0)
+			{
+				IWYUIncludeEntry current = queue.Dequeue();
+				IEnumerable<IWYUIncludeEntry> next;
+				if (current.Resolved != null)
+				{
+					IWYUInfo node = current.Resolved;
+					next = node.RewrittenThisPass ? node.IncludesSeenInFile.Concat(node.Includes).Where(entry => node.RecommendedIncludePaths.Contains(entry.Full)) : node.IncludesSeenInFile;
+				}
+				else
+				{
+					next = current.UnrecordedIncludes ?? [];
+				}
+				foreach (IWYUIncludeEntry entry in next)
+				{
+					if (entry.Resolved == root || parents.ContainsKey(entry.Full))
+					{
+						continue;
+					}
+					parents[entry.Full] = current;
+					if (entry.Full == target)
+					{
+						List<string> path = [];
+						for (IWYUIncludeEntry? step = entry; step != null; step = parents[step.Full])
+						{
+							path.Add(step.Full);
+						}
+						path.Reverse();
+						return path;
+					}
+					queue.Enqueue(entry);
+				}
+			}
+			return null;
+		}
+
+		/// <summary>
+		/// Gives each kept include without a record the seen closure of what the graphs show it including
+		/// </summary>
+		internal static void CalculateUnrecordedSeenClosures(IWYUInfo info, bool keepsRedundantSeen)
+		{
+			foreach (IWYUIncludeEntry include in GetExcusingIncludes(info, keepsRedundantSeen))
+			{
+				if (include.Resolved == null && include.UnrecordedIncludes != null)
+				{
+					(HashSet<string> Includes, HashSet<string> ForwardDeclarations) closure = (new(StringComparer.Ordinal), new(StringComparer.Ordinal));
+					CalculateTransitiveUnrecorded(info, include.UnrecordedIncludes, closure.Includes, closure.ForwardDeclarations, true);
+					include.UnrecordedSeenClosure = closure;
+				}
+			}
+		}
+
+		private static void CalculateTransitiveUnrecorded(IWYUInfo root, List<IWYUIncludeEntry> includes,HashSet<string> transitiveIncludes, HashSet<string>? transitiveForwardDeclarations, bool skipPendingRemovals)
+		{
+			foreach (IWYUIncludeEntry include in includes)
+			{
+				if (include.Resolved == root || !transitiveIncludes.Add(include.Full))
+				{
+					continue;
+				}
+				if (include.Resolved != null)
+				{
+					CalculateTransitive(root, include.Resolved, transitiveIncludes, transitiveForwardDeclarations, true, skipPendingRemovals);
+				}
+				else if (include.UnrecordedIncludes != null)
+				{
+					CalculateTransitiveUnrecorded(root, include.UnrecordedIncludes, transitiveIncludes, transitiveForwardDeclarations, skipPendingRemovals);
+				}
+			}
+		}
+
+		/// <summary>
+		/// The conditional block of the first include block, where added includes go
+		/// </summary>
+		internal static int GetAddedIncludeBlock(IReadOnlyDictionary<string, int> spelledLines, int[] conditionalBlocks, int firstCodeLine)
+		{
+			int firstSpelledLine = spelledLines.Count != 0 ? spelledLines.Values.Min() : 0;
+			return firstSpelledLine != 0 && firstSpelledLine < firstCodeLine ? conditionalBlocks[firstSpelledLine - 1] : 0;
+		}
+
+		/// <summary>
+		/// The conditional block an add required before requiredBeforeLine lands in, after its required-include anchor; addedBlock without one
+		/// </summary>
+		internal static int GetAddedIncludeBlock(IReadOnlyList<string> directiveLines, int[] conditionalBlocks, int requiredBeforeLine, int addedBlock)
+		{
+			if (requiredBeforeLine <= 0)
+			{
+				return addedBlock;
+			}
+			int anchor = GetRequiredIncludeAnchor(directiveLines, requiredBeforeLine);
+			return anchor >= 0 && anchor < conditionalBlocks.Length ? conditionalBlocks[anchor] : 0;
+		}
+
+		/// <summary>
+		/// The first code line below the first include block, where added includes are written. The block runs from the first include over
+		/// at most ten code lines between includes and ends at an #if, an include inside braces or a macro #include.
+		/// </summary>
+		internal static int GetIncludeBlockCodeLine(string[] lines, string[] directiveLines, int firstCodeLine)
+		{
+			int lastInclude = GetFirstIncludeBlockLastInclude(directiveLines);
+			if (lastInclude == -1 || lastInclude + 1 < firstCodeLine)
+			{
+				return firstCodeLine;
+			}
+			int codeLine = GetFirstCodeLine(new ArraySegment<string>(lines, lastInclude + 1, lines.Length - lastInclude - 1));
+			return codeLine == Int32.MaxValue ? codeLine : lastInclude + 1 + codeLine;
+		}
+
+		/// <summary>
+		/// Index of the last include of the first include block as UpdateFile walks it, or -1 when there is none.
+		/// </summary>
+		internal static int GetFirstIncludeBlockLastInclude(string[] directiveLines)
+		{
+			int[] braceDepths = GetBraceDepths(directiveLines);
+			int contiguousNonIncludeLineCount = 0;
+			int lastInclude = -1;
+			for (int index = 0; index < directiveLines.Length; ++index)
+			{
+				string trimmed = directiveLines[index].TrimStart();
+				ReadOnlySpan<char> directive = trimmed.AsSpan();
+				bool isInclude = directive.Length > 0 && directive[0] == '#' && directive.Slice(1).TrimStart().StartsWith("include");
+				if (!isInclude)
+				{
+					if (trimmed.Length != 0)
+					{
+						++contiguousNonIncludeLineCount;
+					}
+					if (lastInclude != -1 && (contiguousNonIncludeLineCount > 10 || trimmed.StartsWith("#if", StringComparison.Ordinal)))
+					{
+						break;
+					}
+					continue;
+				}
+				contiguousNonIncludeLineCount = 0;
+				if (braceDepths[index] > 0 || (!trimmed.Contains('\"', StringComparison.Ordinal) && !trimmed.Contains('<', StringComparison.Ordinal)))
+				{
+					break;
+				}
+				lastInclude = index;
+			}
+			return lastInclude;
+		}
+
+		/// <summary>
+		/// Per line, the id of the innermost #if/#elif/#else branch it sits in, or 0 outside any; an #ifndef/#define include guard is no branch.
+		/// </summary>
+		internal static int[] GetConditionalBlocks(IReadOnlyList<string> lines) => GetConditionalBlocks(lines, out _);
+
+		/// <summary>
+		/// GetConditionalBlocks, with the id of the block each block sits in: parents[id], 0 for a block outside any.
+		/// </summary>
+		internal static int[] GetConditionalBlocks(IReadOnlyList<string> lines, out List<int> parents)
+		{
+			int[] result = new int[lines.Count];
+			Stack<int> open = new();
+			int nextId = 0;
+			parents = [0];
+			List<int> parentOf = parents;
+			int Open()
+			{
+				parentOf.Add(open.Count > 0 ? open.Peek() : 0);
+				return ++nextId;
+			}
+			string? guard = null;
+			bool firstDirective = true;
+			for (int index = 0; index < lines.Count; ++index)
+			{
+				ReadOnlySpan<char> span = lines[index].AsSpan().Trim();
+				if (span.Length != 0 && span[0] == '#')
+				{
+					span = span.Slice(1).TrimStart();
+					if (firstDirective)
+					{
+						firstDirective = false;
+						if (span.StartsWith("ifndef", StringComparison.Ordinal))
+						{
+							guard = span.Slice("ifndef".Length).Trim().ToString();
+							continue;
+						}
+					}
+					else if (guard != null)
+					{
+						bool isGuard = span.StartsWith("define", StringComparison.Ordinal) && span.Slice("define".Length).Trim().ToString() == guard;
+						open.Push(isGuard ? 0 : Open());
+						guard = null;
+						if (isGuard)
+						{
+							continue;
+						}
+					}
+
+					if (span.StartsWith("if", StringComparison.Ordinal))
+					{
+						open.Push(Open());
+					}
+					else if (span.StartsWith("el", StringComparison.Ordinal) && open.Count > 0)
+					{
+						open.Pop();
+						open.Push(Open());
+					}
+					else if (span.StartsWith("endif", StringComparison.Ordinal) && open.Count > 0)
+					{
+						open.Pop();
+						result[index] = open.Count > 0 ? open.Peek() : 0;
+						continue;
+					}
+				}
+				result[index] = open.Count > 0 ? open.Peek() : 0;
+			}
+			return result;
+		}
+
+		/// <summary>
+		/// Per line, whether it belongs to an #if ... #endif block that removals left with only blank lines, nested ones included, or is a
+		/// blank line after such a block that would double the one before it
+		/// </summary>
+		internal static bool[] GetEmptiedConditionalLines(IReadOnlyList<string> lines, IReadOnlyList<string> directiveLines, IReadOnlyList<bool> removed, ICollection<int>? anchors)
+		{
+			bool[] result = new bool[lines.Count];
+			Stack<(int Start, bool HasContent, bool HasRemoved)> open = new();
+			for (int index = 0; index < lines.Count; ++index)
+			{
+				ReadOnlySpan<char> span = directiveLines[index].AsSpan().Trim();
+				bool isDirective = span.Length != 0 && span[0] == '#';
+				if (isDirective)
+				{
+					span = span.Slice(1).TrimStart();
+				}
+
+				if (isDirective && span.StartsWith("if", StringComparison.Ordinal))
+				{
+					open.Push((index, false, false));
+				}
+				else if (isDirective && span.StartsWith("endif", StringComparison.Ordinal) && open.Count > 0)
+				{
+					(int start, bool hasContent, bool hasRemoved) = open.Pop();
+					bool emptied = !hasContent && hasRemoved;
+					if (emptied)
+					{
+						Array.Fill(result, true, start, index - start + 1);
+					}
+					if (open.Count > 0)
+					{
+						(int Start, bool HasContent, bool HasRemoved) parent = open.Pop();
+						open.Push(emptied ? (parent.Start, parent.HasContent, true) : (parent.Start, true, parent.HasRemoved));
+					}
+				}
+				else if (!(isDirective && span.StartsWith("el", StringComparison.Ordinal)) && open.Count > 0)
+				{
+					(int Start, bool HasContent, bool HasRemoved) frame = open.Pop();
+					if (removed[index])
+					{
+						frame.HasRemoved = true;
+					}
+					else if (!String.IsNullOrWhiteSpace(lines[index]))
+					{
+						frame.HasContent = true;
+					}
+					open.Push(frame);
+				}
+
+				if (anchors != null && open.Count > 0 && anchors.Contains(index))
+				{
+					(int Start, bool HasContent, bool HasRemoved) frame = open.Pop();
+					open.Push((frame.Start, true, frame.HasRemoved));
+				}
+			}
+
+			int lastKept = -1;
+			bool afterEmptied = false;
+			for (int index = 0; index < lines.Count; ++index)
+			{
+				if (result[index])
+				{
+					afterEmptied = true;
+				}
+				else if (!removed[index])
+				{
+					if (afterEmptied && lastKept != -1 && String.IsNullOrWhiteSpace(lines[index]) && String.IsNullOrWhiteSpace(lines[lastKept]))
+					{
+						result[index] = true;
+					}
+					else
+					{
+						lastKept = index;
+					}
+					afterEmptied = false;
+				}
+			}
+			return result;
+		}
+
+		/// <summary>
+		/// The innermost conditional block holding every code line, or 0 when some code is outside any block; lone forward declarations do not count
+		/// </summary>
+		internal static int GetCodeEnclosingBlock(IReadOnlyList<string> lines, int[] conditionalBlocks, IReadOnlyList<int> parents)
+		{
+			int common = -1;
+			bool inBlockComment = false;
+			for (int i = 0; i < lines.Count; ++i)
+			{
+				ReadOnlySpan<char> line = lines[i].AsSpan().Trim();
+				bool isCode = false;
+				while (!line.IsEmpty && !isCode)
+				{
+					if (inBlockComment)
+					{
+						int end = line.IndexOf("*/", StringComparison.Ordinal);
+						if (end == -1)
+						{
+							break;
+						}
+						inBlockComment = false;
+						line = line.Slice(end + 2).TrimStart();
+					}
+					else if (line.StartsWith("/*", StringComparison.Ordinal))
+					{
+						inBlockComment = true;
+						line = line.Slice(2);
+					}
+					else if (line.StartsWith("//", StringComparison.Ordinal) || line[0] == '#' || IsLoneForwardDeclaration(line))
+					{
+						break;
+					}
+					else
+					{
+						isCode = true;
+					}
+				}
+				if (!isCode)
+				{
+					continue;
+				}
+
+				int block = conditionalBlocks[i];
+				if (common == -1)
+				{
+					common = block;
+				}
+				while (common != block)
+				{
+					if (common > block)
+					{
+						common = parents[common];
+					}
+					else
+					{
+						block = parents[block];
+					}
+				}
+				if (common == 0)
+				{
+					return 0;
+				}
+			}
+			return Math.Max(common, 0);
+		}
+
+		/// <summary>
+		/// True if block inner is block outer or sits in it, directly or through nested blocks; every block sits in block 0.
+		/// </summary>
+		internal static bool IsSameOrNestedBlock(int inner, int outer, IReadOnlyList<int> parents)
+		{
+			for (; inner > outer; inner = parents[inner])
+			{
+			}
+			return inner == outer;
+		}
+
+		/// <summary>
+		/// True if an include in excuserBlock supplies one in excusedBlock: the excuser is outside any block, in the same one, or in the
+		/// block holding all code (codeBlock). The last never drops an include in a block enclosing the excuser's, which serves the lines outside it.
+		/// </summary>
+		internal static bool ExcusesFromBlock(int excuserBlock, int excusedBlock, bool excusedIsSpelled, int codeBlock, IReadOnlyList<int> parents)
+		{
+			return excuserBlock == excusedBlock || (!(excusedIsSpelled && IsSameOrNestedBlock(excuserBlock, excusedBlock, parents)) && IsSameOrNestedBlock(codeBlock, excuserBlock, parents));
+		}
+
+		/// <summary>
+		/// Writes the file in its original encoding, retrying while another process holds it open
+		/// </summary>
+		internal static void WriteAllLinesRetrying(string path, List<string> lines, ILogger logger)
+		{
+			const int MaxAttempts = 20;
+			for (int attempt = 1; ; ++attempt)
+			{
+				try
+				{
+					File.WriteAllLines(path, lines, new UTF8Encoding(HasUtf8ByteOrderMark(path)));
+					return;
+				}
+				catch (IOException e) when (attempt < MaxAttempts)
+				{
+					logger.LogDebug("Retrying write of {IWYUFilePath} ({Attempt}/{MaxAttempts}): {Message}", path, attempt, MaxAttempts, e.Message);
+					Thread.Sleep(250 * attempt);
+				}
+			}
+		}
+
+		internal static bool HasUtf8ByteOrderMark(string path)
+		{
+			Span<byte> head = stackalloc byte[3];
+			using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+			return stream.ReadAtLeast(head, 3, throwOnEndOfStream: false) == 3 && head[0] == 0xEF && head[1] == 0xBB && head[2] == 0xBF;
+		}
+
+		/// <summary>
+		/// Index of the last #include or #endif above the first code line in the block holding all code, else of that block's opening
+		/// directive, or -1. Added forward declarations go after it.
+		/// </summary>
+		internal static int GetForwardDeclarationAnchor(IReadOnlyList<string> directiveLines, int[] conditionalBlocks, int[] braceDepths, int firstCodeLine, int codeBlock)
+		{
+			for (int index = Math.Min(firstCodeLine - 1, directiveLines.Count) - 1; index >= 0; --index)
+			{
+				ReadOnlySpan<char> span = directiveLines[index].AsSpan().TrimStart();
+				if (conditionalBlocks[index] != codeBlock || braceDepths[index] > 0 || span.Length == 0 || span[0] != '#')
+				{
+					continue;
+				}
+				span = span.Slice(1).TrimStart();
+				if (span.StartsWith("include", StringComparison.Ordinal) || span.StartsWith("endif", StringComparison.Ordinal)
+					|| (codeBlock != 0 && (span.StartsWith("if", StringComparison.Ordinal) || span.StartsWith("el", StringComparison.Ordinal))))
+				{
+					return index;
+				}
+			}
+			return -1;
+		}
+
+		/// <summary>
+		/// A need transferred from a generated source, spelled the way the file already includes that header
+		/// </summary>
+		internal static IWYUIncludeEntry WithSpellingSeenInFile(IWYUIncludeEntry need, IWYUInfo owner)
+		{
+			IWYUIncludeEntry? spelled = null;
+			foreach (IWYUIncludeEntry seen in owner.IncludesSeenInFile)
+			{
+				if (seen.Full == need.Full && (spelled == null || (seen.Line > 0 && (spelled.Line == 0 || seen.Line < spelled.Line))))
+				{
+					spelled = seen;
+				}
+			}
+			if (spelled == null || (spelled.Printable == need.Printable && spelled.System == need.System))
+			{
+				return need;
+			}
+			return new IWYUIncludeEntry
+			{
+				Full = need.Full, Printable = spelled.Printable, System = spelled.System, Reasons = need.Reasons, Resolved = need.Resolved, InsideDecl = need.InsideDecl,
+				RequiredBeforeLine = need.RequiredBeforeLine, ConditionLines = need.ConditionLines, ConditionChains = need.ConditionChains, Facades = need.Facades, Before = need.Before,
+			};
+		}
+
+		/// <summary>
+		/// 1-based line of the first #include spelling each seen include, keyed by full path; a line the .wio states wins
+		/// </summary>
+		internal static Dictionary<string, int> GetSpelledIncludeLines(IReadOnlyList<string> lines, IEnumerable<IWYUIncludeEntry> seenInFile)
+		{
+			Dictionary<string, int> result = [];
+			Dictionary<string, string> seenPaths = [];
+			foreach (IWYUIncludeEntry seen in seenInFile)
+			{
+				if (seen.Line > 0 && seen.Line <= lines.Count)
+				{
+					result[seen.Full] = result.TryGetValue(seen.Full, out int other) ? Math.Min(other, seen.Line) : seen.Line;
+				}
+				else
+				{
+					seenPaths.TryAdd(seen.System ? $"<{seen.Printable}>" : $"\"{seen.Printable}\"", seen.Full);
+				}
+			}
+			if (seenPaths.Count == 0)
+			{
+				return result;
+			}
+
+			for (int index = 0; index < lines.Count; ++index)
+			{
+				ReadOnlySpan<char> span = lines[index].AsSpan().Trim();
+				if (span.Length == 0 || span[0] != '#')
+				{
+					continue;
+				}
+				span = span.Slice(1).TrimStart();
+				if (!span.StartsWith("include", StringComparison.Ordinal))
+				{
+					continue;
+				}
+				span = span.Slice("include".Length).TrimStart();
+				if (span.Length == 0 || (span[0] != '"' && span[0] != '<'))
+				{
+					continue;
+				}
+				int close = span.Slice(1).IndexOf(span[0] == '"' ? '"' : '>');
+				if (close != -1 && seenPaths.TryGetValue(span.Slice(0, close + 2).ToString(), out string? full))
+				{
+					result.TryAdd(full, index + 1);
+				}
+			}
+			return result;
+		}
+
+		/// <summary>
+		/// True if the excusing include is written above every line the excused one is required before. One spelled at or after
+		/// firstCodeLine never moves; one added with no required line only excuses one with none either.
+		/// </summary>
+		internal static bool IsPlacedAboveRequiredLine(IWYUIncludeEntry excuser, int excuserSpelledLine, IWYUIncludeEntry excused, int firstCodeLine)
+		{
+			return IsPlacedAboveRequiredLine(excuser.RequiredBeforeLine, excuserSpelledLine, excused.RequiredBeforeLine, firstCodeLine);
+		}
+
+		internal static bool IsPlacedAboveRequiredLine(int excuserRequiredBeforeLine, int excuserSpelledLine, int excusedRequiredBeforeLine, int firstCodeLine)
+		{
+			return (excusedRequiredBeforeLine == 0 && excuserSpelledLine < firstCodeLine)
+				||(excuserSpelledLine != 0 && excuserSpelledLine < excusedRequiredBeforeLine)
+				|| (excuserRequiredBeforeLine != 0 && excuserRequiredBeforeLine <= excusedRequiredBeforeLine && (excuserSpelledLine == 0 || excuserSpelledLine < firstCodeLine));
+		}
+
+		/// <summary>
+		/// Required line of an include once it excuses another: the earlier of its own and the excused one's, 0 meaning anywhere.
+		/// </summary>
+		internal static int GetExcuserRequiredBeforeLine(int excuserRequiredBeforeLine, int excusedRequiredBeforeLine)
+		{
+			return excusedRequiredBeforeLine != 0 && (excuserRequiredBeforeLine == 0 || excusedRequiredBeforeLine < excuserRequiredBeforeLine) ? excusedRequiredBeforeLine : excuserRequiredBeforeLine;
+		}
+
+		/// <summary>
+		/// True if an unconditional add is written above the excused one's required line once it takes that line: after the last include
+		/// above it, never above the matching header at matchingHeaderLine (0 when none).
+		/// </summary>
+		internal static bool IsAddWrittenAboveRequiredLine(int excuserSpelledLine, bool excuserConditionalAdd, int excusedRequiredBeforeLine, int matchingHeaderLine)
+		{
+			return excuserSpelledLine == 0 && !excuserConditionalAdd && excusedRequiredBeforeLine > 0 && matchingHeaderLine < excusedRequiredBeforeLine;
+		}
+
+		/// <summary>
+		/// True if a conditional add placed after anchor is written above the excused one's required line; it never takes that line.
+		/// </summary>
+		internal static bool IsConditionalAddWrittenAboveRequiredLine(int anchor, int firstIncludeBlockEnd, int excusedRequiredBeforeLine, int matchingHeaderLine)
+		{
+			int writtenAfter = anchor == AfterIncludeBlockAnchor ? firstIncludeBlockEnd - 1 : Math.Max(anchor, matchingHeaderLine - 1);
+			return excusedRequiredBeforeLine > 0 && writtenAfter + 1 < excusedRequiredBeforeLine;
+		}
+
+		/// <summary>
+		/// 1-based line of the first spelled include naming the cpp's matching header, 0 when there is none.
+		/// </summary>
+		internal static int GetMatchingHeaderLine(IReadOnlyDictionary<string, int> spelledLines, string matchingH)
+		{
+			int result = 0;
+			foreach ((string full, int line) in spelledLines)
+			{
+				if ((result == 0 || line < result) && IsMatchingHeader($"\"{full}\"", matchingH))
+				{
+					result = line;
+				}
+			}
+			return result;
+		}
+
+		/// <summary>
+		/// 1-based line of the #include of a generated source inlined into the file, spelled as a path or through UE_INLINE_GENERATED_CPP_BY_NAME; 0 when there is none.
+		/// </summary>
+		internal static int GetGeneratedSourceIncludeLine(IReadOnlyList<string> lines, IReadOnlyDictionary<string, int> spelledLines, string generatedSource)
+		{
+			if (spelledLines.TryGetValue(generatedSource, out int spelledLine))
+			{
+				return spelledLine;
+			}
+			if (!generatedSource.EndsWith(".gen.cpp", StringComparison.Ordinal))
+			{
+				return 0;
+			}
+			int nameStart = generatedSource.LastIndexOf('/') + 1;
+			string name = generatedSource.Substring(nameStart, generatedSource.Length - nameStart - ".gen.cpp".Length);
+			for (int index = 0; index < lines.Count; ++index)
+			{
+				ReadOnlySpan<char> span = lines[index].AsSpan().Trim();
+				if (span.Length == 0 || span[0] != '#')
+				{
+					continue;
+				}
+				span = span.Slice(1).TrimStart();
+				if (!span.StartsWith("include", StringComparison.Ordinal))
+				{
+					continue;
+				}
+				span = span.Slice("include".Length).TrimStart();
+				if (!span.StartsWith("UE_INLINE_GENERATED_CPP_BY_NAME", StringComparison.Ordinal))
+				{
+					continue;
+				}
+				int open = span.IndexOf('(');
+				int close = span.IndexOf(')');
+				if (open != -1 && close > open && span.Slice(open + 1, close - open - 1).Trim().SequenceEqual(name))
+				{
+					return index + 1;
+				}
+			}
+			return 0;
+		}
+
+		/// <summary>
+		/// The 1-based line an include must stay above: the first of its RequiredBeforeLine, the #include of a generated source needing it
+		/// and the lines of the needs it precedes; 0 when none
+		/// </summary>
+		internal static int GetRequiredBeforeLine(IWYUIncludeEntry entry, IReadOnlyDictionary<string, int>? generatedSourceRequiredLines, IReadOnlyDictionary<string, int> spelledLines)
+		{
+			int requiredBeforeLine = entry.RequiredBeforeLine;
+			if (generatedSourceRequiredLines != null && generatedSourceRequiredLines.TryGetValue(entry.Full, out int generatedLine) && (requiredBeforeLine == 0 || generatedLine < requiredBeforeLine))
+			{
+				requiredBeforeLine = generatedLine;
+			}
+			foreach (string before in entry.Before)
+			{
+				if (before != entry.Full && spelledLines.TryGetValue(before, out int beforeLine) && (requiredBeforeLine == 0 || beforeLine < requiredBeforeLine))
+				{
+					requiredBeforeLine = beforeLine;
+				}
+			}
+			return requiredBeforeLine;
+		}
+
+		/// <summary>
+		/// For each need of an inlined generated source, the kept include that must stay above that source's #include: the first kept
+		/// include above it delivering the need, else the need itself, else the first kept include reaching it. Maps it to that #include's line.
+		/// </summary>
+		internal static Dictionary<string, int>? GetGeneratedSourceRequiredLines(IWYUInfo info, IReadOnlyList<string> lines, IReadOnlyDictionary<string, int> spelledLines)
+		{
+			if (info.GeneratedSourceNeeds == null)
+			{
+				return null;
+			}
+			Dictionary<string, int>? result = null;
+			foreach ((string needed, string generatedSource) in info.GeneratedSourceNeeds.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+			{
+				int generatedLine = GetGeneratedSourceIncludeLine(lines, spelledLines, generatedSource);
+				if (generatedLine == 0)
+				{
+					continue;
+				}
+				IWYUIncludeEntry? carrier = null;
+				foreach (IWYUIncludeEntry include in info.Includes)
+				{
+					if (include.Full == info.File || include.Full == generatedSource || (include.Full != needed && SeenClosureOf(include, false)?.Contains(needed) != true))
+					{
+						continue;
+					}
+					int spelledLine = spelledLines.GetValueOrDefault(include.Full);
+					if (spelledLine != 0 && spelledLine < generatedLine)
+					{
+						carrier = include;
+						break;
+					}
+					if (carrier == null || (include.Full == needed && carrier.Full != needed))
+					{
+						carrier = include;
+					}
+				}
+				if (carrier != null)
+				{
+					result ??= new(StringComparer.Ordinal);
+					result[carrier.Full] = result.TryGetValue(carrier.Full, out int other) ? Math.Min(other, generatedLine) : generatedLine;
+				}
+			}
+			return result;
+		}
+
+		/// <summary>
+		/// 1-based first line that is not blank, a comment, a directive or a lone forward declaration; int.MaxValue when none
+		/// </summary>
+		internal static int GetFirstCodeLine(IReadOnlyList<string> lines)
+		{
+			bool inBlockComment = false;
+			for (int i = 0; i < lines.Count; ++i)
+			{
+				ReadOnlySpan<char> line = lines[i].AsSpan().Trim();
+				while (!line.IsEmpty)
+				{
+					if (inBlockComment)
+					{
+						int end = line.IndexOf("*/", StringComparison.Ordinal);
+						if (end == -1)
+						{
+							break;
+						}
+						inBlockComment = false;
+						line = line.Slice(end + 2).TrimStart();
+					}
+					else if (line.StartsWith("/*", StringComparison.Ordinal))
+					{
+						inBlockComment = true;
+						line = line.Slice(2);
+					}
+					else if (line.StartsWith("//", StringComparison.Ordinal) || line[0] == '#' || IsLoneForwardDeclaration(line))
+					{
+						break;
+					}
+					else
+					{
+						return i + 1;
+					}
+				}
+			}
+			return Int32.MaxValue;
+		}
+
+		/// <summary>
+		/// True for a trimmed "class Name;" or "struct Name;", optionally in one-line namespaces and with a trailing line comment
+		/// </summary>
+		internal static bool IsLoneForwardDeclaration(ReadOnlySpan<char> line)
+		{
+			int comment = line.IndexOf("//", StringComparison.Ordinal);
+			if (comment != -1)
+			{
+				line = line.Slice(0, comment).TrimEnd();
+			}
+			while (line.StartsWith("namespace ", StringComparison.Ordinal))
+			{
+				int open = line.IndexOf('{');
+				if (open == -1 || line[^1] != '}')
+				{
+					return false;
+				}
+				line = line.Slice(open + 1, line.Length - open - 2).Trim();
+			}
+			if (line.StartsWith("class ", StringComparison.Ordinal))
+			{
+				line = line.Slice("class ".Length).TrimStart();
+			}
+			else if (line.StartsWith("struct ", StringComparison.Ordinal))
+			{
+				line = line.Slice("struct ".Length).TrimStart();
+			}
+			else
+			{
+				return false;
+			}
+			if (line.Length < 2 || line[^1] != ';')
+			{
+				return false;
+			}
+			foreach (char c in line.Slice(0, line.Length - 1).TrimEnd())
+			{
+				if (!Char.IsAsciiLetterOrDigit(c) && c != '_')
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+
+		/// <summary>
+		/// The lines with each one starting inside a /* */ comment turned into a // comment, so a commented #include is no directive
+		/// </summary>
+		internal static string[] MaskBlockCommentLines(IReadOnlyList<string> lines)
+		{
+			string[] result = new string[lines.Count];
+			bool inBlockComment = false;
+			for (int index = 0; index < lines.Count; ++index)
+			{
+				string line = lines[index];
+				result[index] = inBlockComment && !String.IsNullOrWhiteSpace(line) ? "//" + line : line;
+				for (int i = 0; i < line.Length; ++i)
+				{
+					bool slashNext = i + 1 < line.Length && line[i + 1] == '/';
+					if (inBlockComment)
+					{
+						if (line[i] == '*' && slashNext)
+						{
+							inBlockComment = false;
+							++i;
+						}
+					}
+					else if (line[i] == '/' && slashNext)
+					{
+						break;
+					}
+					else if (line[i] == '/' && i + 1 < line.Length && line[i + 1] == '*')
+					{
+						inBlockComment = true;
+						++i;
+					}
+					else if (line[i] == '"' || (line[i] == '\'' && (i == 0 || !Char.IsLetterOrDigit(line[i - 1]))))
+					{
+						char quote = line[i];
+						for (++i; i < line.Length && line[i] != quote; ++i)
+						{
+							if (line[i] == '\\')
+							{
+								++i;
+							}
+						}
+					}
+				}
+			}
+			return result;
+		}
+
+		/// <summary>
+		/// True if the quoted or angled include names the cpp's matching header, which UBT requires as the cpp's first include.
+		/// </summary>
+		internal static bool IsMatchingHeader(string include, string matchingH)
+		{
+			if (matchingH.Length == 0 || include.Length < 2)
+			{
+				return false;
+			}
+			ReadOnlySpan<char> name = include.AsSpan(1, include.Length - 2);
+			return name.Slice(name.LastIndexOf('/') + 1).Equals(matchingH, StringComparison.OrdinalIgnoreCase);
+		}
+
+		/// <summary>
+		/// The first seen include of a cpp naming its matching header, always kept; null for a header or when a recommended include names it
+		/// </summary>
+		internal static IWYUIncludeEntry? FindSeenMatchingHeader(IWYUInfo info)
+		{
+			if (!info.IsCpp)
+			{
+				return null;
+			}
+			int lastSlash = info.File.LastIndexOf('/') + 1;
+			string matchingH = info.File.Substring(lastSlash, info.File.Length - lastSlash - 4) + ".h";
+			bool Names(IWYUIncludeEntry entry) => entry.Full != info.File && IsMatchingHeader(entry.System ? $"<{entry.Printable}>" : $"\"{entry.Printable}\"", matchingH);
+			return info.Includes.Exists(Names) ? null : info.IncludesSeenInFile.Find(Names);
+		}
+
+		/// <summary>
+		/// Includes of the rewritten file that may excuse another: the recommended ones, the kept matching header and, unless redundant
+		/// includes are removed, the spelled includes they reach
+		/// </summary>
+		internal static List<IWYUIncludeEntry> GetExcusingIncludes(IWYUInfo info, bool keepsRedundantSeen)
+		{
+			List<IWYUIncludeEntry> excusing = info.SeenMatchingHeader == null ? info.Includes : [.. info.Includes, info.SeenMatchingHeader];
+			if (!keepsRedundantSeen)
+			{
+				return excusing;
+			}
+			HashSet<string>? listed = null;
+			List<IWYUIncludeEntry>? remaining = null;
+			foreach (IWYUIncludeEntry seen in info.IncludesSeenInFile)
+			{
+				if (seen.Full != info.File && info.TransitiveIncludes.Contains(seen.Full))
+				{
+					listed ??= excusing.Select(entry => entry.Full).ToHashSet(StringComparer.Ordinal);
+					if (listed.Add(seen.Full))
+					{
+						(remaining ??= []).Add(seen);
+					}
+				}
+			}
+			return remaining == null ? excusing : [.. excusing, .. remaining];
+		}
+
+		/// <summary>
+		/// Brace depth at the start of each line, skipping directives, line comments and literals; an #include inside braces is in no
+		/// include block. Cached per lines instance, since it is asked once per add.
+		/// </summary>
+		internal static int[] GetBraceDepths(IReadOnlyList<string> lines)
+		{
+			return s_braceDepths.GetValue(lines, CalculateBraceDepths);
+		}
+
+		static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IReadOnlyList<string>, int[]> s_braceDepths = [];
+
+		static int[] CalculateBraceDepths(IReadOnlyList<string> lines)
+		{
+			int[] depths = new int[lines.Count];
+			int depth = 0;
+			for (int index = 0; index < lines.Count; ++index)
+			{
+				depths[index] = depth;
+				string line = lines[index];
+				if (line.AsSpan().TrimStart().StartsWith("#"))
+				{
+					continue;
+				}
+				char quote = '\0';
+				for (int i = 0; i < line.Length; ++i)
+				{
+					char c = line[i];
+					if (quote != '\0')
+					{
+						if (c == '\\')
+						{
+							++i;
+						}
+						else if (c == quote)
+						{
+							quote = '\0';
+						}
+					}
+					else if (c == '"' || (c == '\'' && (i == 0 || !Char.IsAsciiHexDigit(line[i - 1]))))
+					{
+						quote = c;
+					}
+					else if (c == '/' && i + 1 < line.Length && line[i + 1] == '/')
+					{
+						break;
+					}
+					else if (c == '{')
+					{
+						++depth;
+					}
+					else if (c == '}' && depth > 0)
+					{
+						--depth;
+					}
+				}
+			}
+			return depths;
+		}
+
+		/// <summary>
+		/// Index of the line an include required before requiredBeforeLine is written after: the last #include above it whose #if blocks
+		/// enclose it, else the last top-level #pragma once, else the line above. Never after a .generated.h or .gen.h include.
+		/// </summary>
+		internal static int GetRequiredIncludeAnchor(IReadOnlyList<string> lines, int requiredBeforeLine)
+		{
+			int useIndex = Math.Min(requiredBeforeLine, lines.Count + 1) - 1;
+			List<int> blocks = [];
+			int nextBlock = 0;
+			List<(int Index, int[] Blocks)> includes = [];
+			int lastPragmaOnce = -1;
+			int generatedInclude = -1;
+			int[] braceDepths = GetBraceDepths(lines);
+			for (int index = 0; index < useIndex; ++index)
+			{
+				ReadOnlySpan<char> directive = lines[index].AsSpan().TrimStart();
+				if (directive.Length == 0 || directive[0] != '#')
+				{
+					continue;
+				}
+				directive = directive.Slice(1).TrimStart();
+				if (directive.StartsWith("include"))
+				{
+					if (generatedInclude == -1 && (directive.Contains(".generated.h", StringComparison.Ordinal) || directive.Contains(".gen.h", StringComparison.Ordinal)))
+					{
+						generatedInclude = index;
+					}
+					if (generatedInclude == -1 && braceDepths[index] == 0)
+					{
+						includes.Add((index, [.. blocks]));
+					}
+				}
+				else if (directive.StartsWith("endif"))
+				{
+					if (blocks.Count > 0)
+					{
+						blocks.RemoveAt(blocks.Count - 1);
+					}
+				}
+				else if (directive.StartsWith("if"))
+				{
+					blocks.Add(nextBlock++);
+				}
+				else if (directive.StartsWith("el"))
+				{
+					if (blocks.Count > 0)
+					{
+						blocks[^1] = nextBlock++;
+					}
+				}
+				else if (blocks.Count == 0 && directive.StartsWith("pragma") && directive.Slice("pragma".Length).TrimStart().StartsWith("once"))
+				{
+					lastPragmaOnce = index;
+				}
+			}
+			for (int include = includes.Count - 1; include >= 0; --include)
+			{
+				int[] includeBlocks = includes[include].Blocks;
+				if (includeBlocks.Length <= blocks.Count && includeBlocks.SequenceEqual(blocks.Take(includeBlocks.Length)))
+				{
+					return includes[include].Index;
+				}
+			}
+			int anchor = lastPragmaOnce != -1 ? lastPragmaOnce : useIndex - 1;
+			return generatedInclude != -1 ? Math.Min(anchor, generatedInclude - 1) : anchor;
+		}
+
+		/// <summary>
+		/// A conditional branch: the block it opens and its normalized #if, preceding #elif and own #elif/#else directives
+		/// </summary>
+		internal sealed record ConditionElement(int Block, string[] Directives);
+
+		/// <summary>
+		/// Where a conditional add is written: after line index Anchor, into Block when Opened is empty, else as a new group opening Opened
+		/// </summary>
+		internal sealed record ConditionalIncludePlacement(int Anchor, int Block, string Key, ConditionElement[] Chain, ConditionElement[] Opened);
+
+		/// <summary>
+		/// A branch holding #include lines above code: its block and the index of its last #include there.
+		/// </summary>
+		internal readonly record struct ConditionalIncludeBranch(int Block, int LastInclude);
+
+		/// <summary>
+		/// Anchor of a conditional add written as a new group where unconditional adds go, after the first include block.
+		/// </summary>
+		internal const int AfterIncludeBlockAnchor = Int32.MinValue;
+
+		/// <summary>
+		/// The directive at index with continuations joined, comments stripped and whitespace collapsed, or null for no directive
+		/// </summary>
+		internal static string? NormalizeDirective(IReadOnlyList<string> lines, int index)
+		{
+			StringBuilder joined = new();
+			for (int line = index; line < lines.Count; ++line)
+			{
+				string text = lines[line].TrimEnd();
+				bool continued = text.EndsWith('\\');
+				joined.Append(continued ? text.AsSpan(0, text.Length - 1) : text).Append(' ');
+				if (!continued)
+				{
+					break;
+				}
+			}
+
+			StringBuilder result = new();
+			bool space = false;
+			for (int i = 0; i < joined.Length; ++i)
+			{
+				char c = joined[i];
+				if (c == '/' && i + 1 < joined.Length && joined[i + 1] == '/')
+				{
+					break;
+				}
+				if (c == '/' && i + 1 < joined.Length && joined[i + 1] == '*')
+				{
+					int end = joined.ToString(i + 2, joined.Length - i - 2).IndexOf("*/", StringComparison.Ordinal);
+					if (end == -1)
+					{
+						break;
+					}
+					i += end + 3;
+					space = true;
+					continue;
+				}
+				if (Char.IsWhiteSpace(c))
+				{
+					space = true;
+					continue;
+				}
+				if (space && result.Length != 0 && !(result.Length == 1 && result[0] == '#'))
+				{
+					result.Append(' ');
+				}
+				space = false;
+				result.Append(c);
+			}
+			return result.Length != 0 && result[0] == '#' ? result.ToString() : null;
+		}
+
+		/// <summary>
+		/// The normalized directives selecting the branch the directive at index opens, or null when it opens none
+		/// </summary>
+		internal static string[]? GetBranchDirectives(IReadOnlyList<string> lines, int index)
+		{
+			string? own = NormalizeDirective(lines, index);
+			if (own == null)
+			{
+				return null;
+			}
+			if (own.StartsWith("#if", StringComparison.Ordinal))
+			{
+				return [own];
+			}
+			if (!own.StartsWith("#el", StringComparison.Ordinal))
+			{
+				return null;
+			}
+
+			List<string> directives = [own];
+			int depth = 0;
+			for (int line = index - 1; line >= 0; --line)
+			{
+				ReadOnlySpan<char> span = lines[line].AsSpan().Trim();
+				if (span.Length == 0 || span[0] != '#')
+				{
+					continue;
+				}
+				span = span.Slice(1).TrimStart();
+				if (span.StartsWith("endif", StringComparison.Ordinal))
+				{
+					++depth;
+				}
+				else if (span.StartsWith("if", StringComparison.Ordinal))
+				{
+					if (depth == 0)
+					{
+						directives.Add(NormalizeDirective(lines, line)!);
+						directives.Reverse();
+						return [.. directives];
+					}
+					--depth;
+				}
+				else if (depth == 0 && span.StartsWith("elif", StringComparison.Ordinal))
+				{
+					directives.Add(NormalizeDirective(lines, line)!);
+				}
+			}
+			return null;
+		}
+
+		/// <summary>
+		/// The condition chain of conditionLines (1-based, outermost first) without the leading elements enclosing all code; null when a
+		/// line opens no branch or is not nested in the one before it
+		/// </summary>
+		internal static ConditionElement[]? GetConditionChain(IReadOnlyList<string> lines, int[] conditionalBlocks, IReadOnlyList<int> parents, int codeBlock, IReadOnlyList<int> conditionLines)
+		{
+			List<ConditionElement> chain = [];
+			int outer = 0;
+			foreach (int conditionLine in conditionLines)
+			{
+				if (conditionLine < 1 || conditionLine > lines.Count)
+				{
+					return null;
+				}
+				string[]? directives = GetBranchDirectives(lines, conditionLine - 1);
+				int block = conditionalBlocks[conditionLine - 1];
+				if (directives == null || (block == outer && block != 0) || !IsSameOrNestedBlock(block, outer, parents))
+				{
+					return null;
+				}
+				outer = block;
+				if (chain.Count != 0 || !IsSameOrNestedBlock(codeBlock, block, parents))
+				{
+					chain.Add(new ConditionElement(block, GetSelectingDirectives(directives)));
+				}
+			}
+			return [.. chain];
+		}
+
+		/// <summary>
+		/// The condition chain an add for uses under each of conditionChains goes into: their longest shared leading chain when it
+		/// selects the same branches, else the chain of conditionLines
+		/// </summary>
+		internal static ConditionElement[]? GetAddConditionChain(IReadOnlyList<string> lines, int[] conditionalBlocks, IReadOnlyList<int> parents, int codeBlock, int[] conditionLines, int[][] conditionChains, out int lastConditionLine)
+		{
+			if (conditionChains.Length > 1)
+			{
+				int minLength = conditionChains.Min(c => c.Length);
+				for (int length = minLength; length > 0; --length)
+				{
+					ConditionElement[]? shared = null;
+					string? sharedKey = null;
+					lastConditionLine = 0;
+					foreach (int[] chainLines in conditionChains)
+					{
+						ConditionElement[]? chain = GetConditionChain(lines, conditionalBlocks, parents, codeBlock, chainLines[..length]);
+						string? key = chain is { Length: > 0 } ? GetConditionChainKey(chain) : null;
+						if (key == null || (sharedKey != null && key != sharedKey))
+						{
+							shared = null;
+							break;
+						}
+						shared ??= chain;
+						sharedKey = key;
+						lastConditionLine = Math.Max(lastConditionLine, chainLines[length - 1]);
+					}
+					if (shared != null)
+					{
+						return shared;
+					}
+				}
+			}
+			lastConditionLine = conditionLines.Length != 0 ? conditionLines.Max() : 0;
+			return conditionLines.Length != 0 ? GetConditionChain(lines, conditionalBlocks, parents, codeBlock, conditionLines) : null;
+		}
+
+		/// <summary>
+		/// An #else of an #if group without #elif as the negated #if ("#else" of "#if !WITH_EDITOR" is "#if WITH_EDITOR"); other branches as they are
+		/// </summary>
+		internal static string[] GetSelectingDirectives(string[] directives)
+		{
+			if (directives.Length != 2 || directives[1] != "#else")
+			{
+				return directives;
+			}
+			string head = directives[0];
+			if (head.StartsWith("#ifdef ", StringComparison.Ordinal))
+			{
+				return [$"#ifndef {head[7..]}"];
+			}
+			if (head.StartsWith("#ifndef ", StringComparison.Ordinal))
+			{
+				return [$"#ifdef {head[8..]}"];
+			}
+			if (!head.StartsWith("#if ", StringComparison.Ordinal))
+			{
+				return directives;
+			}
+			string condition = head[4..];
+			if (condition.StartsWith('!') && IsSimpleCondition(condition[1..].TrimStart()))
+			{
+				return [$"#if {condition[1..].TrimStart()}"];
+			}
+			return [IsSimpleCondition(condition) ? $"#if !{condition}" : $"#if !({condition})"];
+		}
+
+		/// <summary>
+		/// Whether a normalized #if condition is one name or one defined(name), which a leading ! negates as a whole.
+		/// </summary>
+		static bool IsSimpleCondition(string condition)
+		{
+			string name = condition.StartsWith("defined(", StringComparison.Ordinal) && condition.EndsWith(')') ? condition[8..^1].Trim() : condition;
+			return name.Length != 0 && (Char.IsLetter(name[0]) || name[0] == '_') && name.All(c => Char.IsLetterOrDigit(c) || c == '_');
+		}
+
+		/// <summary>
+		/// The text two condition chains share exactly when they select the same branches.
+		/// </summary>
+		internal static string GetConditionChainKey(IEnumerable<ConditionElement> chain)
+		{
+			return String.Join('\n', chain.SelectMany(element => element.Directives));
+		}
+
+		/// <summary>
+		/// Whether a condition chain written after line index anchor reads the same macro state as at its last condition line: no
+		/// #include, nor #define or #undef of its names, in between
+		/// </summary>
+		internal static bool IsConditionChainStableFrom(IReadOnlyList<string> lines, ConditionElement[] chain, int anchor, int lastConditionLine, bool includesKeepMacros = false)
+		{
+			HashSet<string> names = [];
+			foreach (string directive in chain.SelectMany(element => element.Directives))
+			{
+				for (int start = 0; start < directive.Length; ++start)
+				{
+					if (Char.IsLetter(directive[start]) || directive[start] == '_')
+					{
+						int end = start + 1;
+						while (end < directive.Length && (Char.IsLetterOrDigit(directive[end]) || directive[end] == '_'))
+						{
+							++end;
+						}
+						names.Add(directive[start..end]);
+						start = end;
+					}
+				}
+			}
+
+			for (int index = Math.Max(anchor + 1, 0); index < lastConditionLine - 1 && index < lines.Count; ++index)
+			{
+				ReadOnlySpan<char> span = lines[index].AsSpan().TrimStart();
+				if (span.Length == 0 || span[0] != '#')
+				{
+					continue;
+				}
+				span = span[1..].TrimStart();
+				if (span.StartsWith("include", StringComparison.Ordinal))
+				{
+					if (includesKeepMacros)
+					{
+						continue;
+					}
+					return false;
+				}
+				int keyword = span.StartsWith("define", StringComparison.Ordinal) ? "define".Length : span.StartsWith("undef", StringComparison.Ordinal) ? "undef".Length : 0;
+				if (keyword != 0)
+				{
+					ReadOnlySpan<char> name = span[keyword..].TrimStart();
+					int length = 0;
+					while (length < name.Length && (Char.IsLetterOrDigit(name[length]) || name[length] == '_'))
+					{
+						++length;
+					}
+					if (names.Contains(name[..length].ToString()))
+					{
+						return false;
+					}
+				}
+			}
+			return true;
+		}
+
+		/// <summary>
+		/// The whole condition chain of a block the file opens, with its 1-based opening line; null for the top level or a block only an add opens
+		/// </summary>
+		internal static ConditionElement[]? GetBlockConditionChain(IReadOnlyList<string> lines, int[] conditionalBlocks, IReadOnlyList<int> parents, int block, out int openingLine)
+		{
+			openingLine = 0;
+			if (block <= 0 || block >= parents.Count)
+			{
+				return null;
+			}
+			List<int> chainLines = [];
+			for (int outer = block; outer != 0; outer = parents[outer])
+			{
+				int opening = Array.IndexOf(conditionalBlocks, outer) + 1;
+				if (opening == 0)
+				{
+					return null;
+				}
+				chainLines.Insert(0, opening);
+			}
+			openingLine = chainLines[^1];
+			return GetConditionChain(lines, conditionalBlocks, parents, 0, chainLines);
+		}
+
+		/// <summary>
+		/// Whether an include in chain, opened at openingLine, is active wherever a use under useChain needs it: every conjunct of chain
+		/// is one of useChain's, with no #define or #undef of its names in between
+		/// </summary>
+		internal static bool IsConditionImpliedByUse(IReadOnlyList<string> lines, ConditionElement[] chain, int openingLine, ConditionElement[] useChain, int lastConditionLine)
+		{
+			return chain.Length != 0 && useChain.Length != 0 && openingLine > 0 && openingLine < lastConditionLine
+				&& GetConditionConjuncts(chain).IsSubsetOf(GetConditionConjuncts(useChain))
+				&& IsConditionChainStableFrom(lines, chain, openingLine - 1, lastConditionLine, includesKeepMacros: true);
+		}
+
+		/// <summary>
+		/// IsConditionImpliedByUse for each of the separate use chains conditionChains; an unconditional use's empty chain is never implied
+		/// </summary>
+		internal static bool IsConditionImpliedByEveryUse(IReadOnlyList<string> lines, int[] conditionalBlocks, IReadOnlyList<int> parents, ConditionElement[] chain, int openingLine, int[][] conditionChains)
+		{
+			return conditionChains.Length > 1 && conditionChains.All(chainLines => chainLines.Length != 0
+				&& GetConditionChain(lines, conditionalBlocks, parents, 0, chainLines) is { } useChain
+				&& IsConditionImpliedByUse(lines, chain, openingLine, useChain, chainLines.Max()));
+		}
+
+		/// <summary>
+		/// The conjuncts a chain requires: each #if split at top-level &amp;&amp; unless it has a top-level ||, #ifdef/#ifndef X as
+		/// (!)defined(X), and an #elif or #else branch as its whole directive list
+		/// </summary>
+		internal static HashSet<string> GetConditionConjuncts(IEnumerable<ConditionElement> chain)
+		{
+			HashSet<string> result = [];
+			foreach (ConditionElement element in chain)
+			{
+				string? directive = element.Directives.Length == 1 ? element.Directives[0] : null;
+				if (directive != null && directive.StartsWith("#if ", StringComparison.Ordinal))
+				{
+					string condition = directive[4..];
+					List<int> ands = [];
+					bool hasOr = false;
+					int depth = 0;
+					for (int index = 0; index + 1 < condition.Length; ++index)
+					{
+						char c = condition[index];
+						depth += c == '(' ? 1 : c == ')' ? -1 : 0;
+						if (depth == 0 && (c == '&' || c == '|') && condition[index + 1] == c)
+						{
+							hasOr |= c == '|';
+							ands.Add(index);
+							++index;
+						}
+					}
+					int start = 0;
+					foreach (int and in hasOr ? [] : ands)
+					{
+						result.Add(GetConditionConjunct(condition[start..and]));
+						start = and + 2;
+					}
+					result.Add(GetConditionConjunct(condition[start..]));
+				}
+				else if (directive != null && directive.StartsWith("#ifdef ", StringComparison.Ordinal))
+				{
+					result.Add($"defined({directive[7..].Trim()})");
+				}
+				else if (directive != null && directive.StartsWith("#ifndef ", StringComparison.Ordinal))
+				{
+					result.Add($"!defined({directive[8..].Trim()})");
+				}
+				else
+				{
+					result.Add(String.Join('\n', element.Directives));
+				}
+			}
+			return result;
+		}
+
+		static string GetConditionConjunct(string term)
+		{
+			string conjunct = String.Concat(term.Where(c => !Char.IsWhiteSpace(c)));
+			while (conjunct.Length > 1 && conjunct[0] == '(' && conjunct[^1] == ')')
+			{
+				int depth = 0;
+				int index = 0;
+				for (; index < conjunct.Length - 1; ++index)
+				{
+					depth += conjunct[index] == '(' ? 1 : conjunct[index] == ')' ? -1 : 0;
+					if (depth == 0)
+					{
+						break;
+					}
+				}
+				if (index != conjunct.Length - 1)
+				{
+					break;
+				}
+				conjunct = conjunct[1..^1];
+			}
+			return conjunct;
+		}
+
+		/// <summary>
+		/// Per condition chain key, the first branch with #include lines outside braces above includeBlockCodeLine, with its last one;
+		/// .generated.h/.gen.h includes and blocks enclosing all code mark none
+		/// </summary>
+		internal static Dictionary<string, ConditionalIncludeBranch> GetConditionalIncludeBranches(IReadOnlyList<string> lines, int[] conditionalBlocks, IReadOnlyList<int> parents, int codeBlock, int includeBlockCodeLine)
+		{
+			Dictionary<string, ConditionalIncludeBranch> branches = [];
+			int[] openingLines = new int[parents.Count];
+			for (int index = conditionalBlocks.Length - 1; index >= 0; --index)
+			{
+				openingLines[conditionalBlocks[index]] = index + 1;
+			}
+
+			Dictionary<int, string?> keys = [];
+			int[] braceDepths = GetBraceDepths(lines);
+			for (int index = 0; index < lines.Count && index + 1 < includeBlockCodeLine; ++index)
+			{
+				ReadOnlySpan<char> span = lines[index].AsSpan().Trim();
+				if (span.Length == 0 || span[0] != '#' || braceDepths[index] > 0)
+				{
+					continue;
+				}
+				span = span.Slice(1).TrimStart();
+				if (!span.StartsWith("include", StringComparison.Ordinal))
+				{
+					continue;
+				}
+				span = span.Slice("include".Length).TrimStart();
+				int block = conditionalBlocks[index];
+				if (span.Length == 0 || (span[0] != '"' && span[0] != '<') || span.Contains(".generated.h", StringComparison.Ordinal) || span.Contains(".gen.h", StringComparison.Ordinal)
+					|| IsSameOrNestedBlock(codeBlock, block, parents))
+				{
+					continue;
+				}
+
+				if (!keys.TryGetValue(block, out string? key))
+				{
+					List<int> chainLines = [];
+					for (int outer = block; outer != 0; outer = parents[outer])
+					{
+						chainLines.Insert(0, openingLines[outer]);
+					}
+					ConditionElement[]? chain = GetConditionChain(lines, conditionalBlocks, parents, codeBlock, chainLines);
+					keys[block] = key = chain is { Length: > 0 } ? GetConditionChainKey(chain) : null;
+				}
+				if (key != null && (!branches.TryGetValue(key, out ConditionalIncludeBranch branch) || branch.Block == block))
+				{
+					branches[key] = new ConditionalIncludeBranch(block, index);
+				}
+			}
+			return branches;
+		}
+
+		/// <summary>
+		/// Where a conditional add goes: after the last #include of the branch with the same chain, else as a new group after the first
+		/// include block. One with a required line uses that branch only when its last #include is above the line, else a new group at its anchor.
+		/// </summary>
+		internal static ConditionalIncludePlacement GetConditionalIncludePlacement(IReadOnlyList<string> lines, int[] conditionalBlocks, IReadOnlyList<int> parents, ConditionElement[] chain, IReadOnlyDictionary<string, ConditionalIncludeBranch> branches, int requiredBeforeLine, int addedBlock)
+		{
+			string key = GetConditionChainKey(chain);
+			if (branches.TryGetValue(key, out ConditionalIncludeBranch branch) && (requiredBeforeLine <= 0 || branch.LastInclude + 1 < requiredBeforeLine))
+			{
+				return new ConditionalIncludePlacement(branch.LastInclude, branch.Block, key, chain, []);
+			}
+			if (requiredBeforeLine <= 0)
+			{
+				return new ConditionalIncludePlacement(AfterIncludeBlockAnchor, addedBlock, key, chain, chain);
+			}
+			return GetAnchoredConditionalIncludePlacement(conditionalBlocks, parents, chain, key, GetRequiredIncludeAnchor(lines, requiredBeforeLine));
+		}
+
+		/// <summary>
+		/// A conditional add written after old line index anchor, opening the elements of its chain that do not already enclose the anchor.
+		/// </summary>
+		internal static ConditionalIncludePlacement GetAnchoredConditionalIncludePlacement(int[] conditionalBlocks, IReadOnlyList<int> parents, ConditionElement[] chain, string key, int anchor)
+		{
+			int anchorBlock = anchor >= 0 && anchor < conditionalBlocks.Length ? conditionalBlocks[anchor] : 0;
+			int opened = 0;
+			while (opened < chain.Length && IsSameOrNestedBlock(anchorBlock, chain[opened].Block, parents))
+			{
+				++opened;
+			}
+			return new ConditionalIncludePlacement(anchor, anchorBlock, key, chain, chain[opened..]);
+		}
+
+		/// <summary>
+		/// The lines conditional adds write after each anchor: the adds into existing branches, then per chain one group of directives, includes and #endifs
+		/// </summary>
+		internal static Dictionary<int, List<string>> GetConditionalIncludeLines(IEnumerable<(string Line, ConditionalIncludePlacement Placement)> adds)
+		{
+			Dictionary<int, List<string>> result = [];
+			foreach (IGrouping<int, (string Line, ConditionalIncludePlacement Placement)> anchored in adds.GroupBy(add => add.Placement.Anchor))
+			{
+				List<string> lines = [];
+				foreach (IGrouping<string, (string Line, ConditionalIncludePlacement Placement)> group in anchored.GroupBy(add => add.Placement.Opened.Length == 0 ? "" : add.Placement.Key).OrderBy(group => group.Key, StringComparer.Ordinal))
+				{
+					ConditionElement[] opened = group.First().Placement.Opened;
+					if (opened.Length != 0)
+					{
+						lines.Add("");
+						lines.AddRange(opened.SelectMany(element => element.Directives));
+					}
+					lines.AddRange(group.Select(add => add.Line).Distinct().Order(StringComparer.Ordinal));
+					lines.AddRange(Enumerable.Repeat("#endif", opened.Length));
+				}
+				result[anchored.Key] = lines;
+			}
+			return result;
+		}
+
+		/// <summary>
+		/// Inserts the forward declarations after an existing forward declaration, else as their own block after the last include before code
+		/// </summary>
+		internal static void InsertForwardDeclarations(List<string> newLines, int lastSeenIncludeBeforeCode, int firstForwardDeclareLineIndex, IEnumerable<string> forwardDeclarationsToAdd)
+		{
+			int insertPos;
+			if (firstForwardDeclareLineIndex == -1)
+			{
+				insertPos = lastSeenIncludeBeforeCode + 1;
+				if (insertPos >= newLines.Count || !String.IsNullOrEmpty(newLines[insertPos]))
+				{
+					newLines.Insert(insertPos, "");
+				}
+				newLines.Insert(insertPos + 1, "");
+			}
+			else
+			{
+				insertPos = firstForwardDeclareLineIndex;
+			}
+			newLines.InsertRange(insertPos + 1, forwardDeclarationsToAdd);
+		}
+
+		/// <summary>
+		/// True if the seen closure of a kept include reaches the include target or supplies the forward declaration target. Unplaced
+		/// includes (after code or in a conditional) supply no forward declaration.
+		/// </summary>
+		internal static bool IsSuppliedByKeptInclude(IWYUInfo info, string target, bool forwardDeclaration, IReadOnlySet<string>? unplaced = null)
+		{
+			foreach (IWYUIncludeEntry include in info.Includes)
+			{
+				if (unplaced != null && unplaced.Contains(include.Full))
+				{
+					continue;
+				}
+				if (SeenClosureOf(include, forwardDeclaration)?.Contains(target) == true)
+				{
+					return true;
+				}
+			}
+			return false;
+		}
+
+		/// <summary>
+		/// The seen includes or forward declarations a kept include supplies: its record's seen closure, else its include graph closure
+		/// </summary>
+		internal static HashSet<string>? SeenClosureOf(IWYUIncludeEntry include, bool forwardDeclaration)
+		{
+			if (include.Resolved != null)
+			{
+				return forwardDeclaration ? include.Resolved.SeenTransitiveForwardDeclarations : include.Resolved.SeenTransitiveIncludes;
+			}
+			return forwardDeclaration ? include.UnrecordedSeenClosure?.ForwardDeclarations : include.UnrecordedSeenClosure?.Includes;
+		}
+
+		/// <summary>
+		/// The needs in decision order: a need whose closure supplies another comes first, so the result never depends on record order
+		/// </summary>
+		internal static List<IWYUIncludeEntry> ExcusersFirst(List<IWYUIncludeEntry> needs)
+		{
+			return [.. needs.OrderByDescending(need => SeenClosureOf(need, false)?.Count ?? 0)];
+		}
+
+		/// <summary>
+		/// True if a kept include of the file is, or reaches in its seen closure, a file that declares the forward declaration's entity before the use.
+		/// </summary>
+		internal static bool IsProvidedByKeptInclude(IWYUInfo info, IWYUForwardEntry forwardDeclaration, IReadOnlySet<string>? unplaced = null)
+		{
+			if (forwardDeclaration.Providers == null)
+			{
+				return false;
+			}
+			foreach (string provider in forwardDeclaration.Providers)
+			{
+				if (info.Includes.Exists(include => include.Full == provider && (unplaced == null || !unplaced.Contains(include.Full))) || IsSuppliedByKeptInclude(info, provider, false, unplaced))
+				{
+					return true;
+				}
+			}
+			return false;
+		}
+
+		/// <summary>
+		/// Keeps the first seen include that is or reaches, after this pass's removals, a file declaring the forward declaration's entity; false if none
+		/// </summary>
+		internal static bool KeepSeenProvider(IWYUInfo info, IWYUForwardEntry forwardDeclaration, SortedSet<string> cleanedupIncludes, Dictionary<string, string> cleanedupIncludePaths, IReadOnlySet<string>? unplaced = null)
+		{
+			if (forwardDeclaration.Providers == null)
+			{
+				return false;
+			}
+			foreach (string provider in forwardDeclaration.Providers)
+			{
+				IWYUIncludeEntry? seen = info.IncludesSeenInFile.Find(entry => entry.Full == provider && (unplaced == null || !unplaced.Contains(entry.Full)));
+				if (seen != null)
+				{
+					string quotedPrintable = seen.System ? $"<{seen.Printable}>" : $"\"{seen.Printable}\"";
+					cleanedupIncludes.Add(quotedPrintable);
+					cleanedupIncludePaths.TryAdd(quotedPrintable, seen.Full);
+					return true;
+				}
+				if (KeepSeenCarrier(info, provider, false, cleanedupIncludes, cleanedupIncludePaths, unplaced))
+				{
+					return true;
+				}
+			}
+			return false;
+		}
+
+		/// <summary>
+		/// Keeps the first seen include whose closure, after this pass's removals, reaches the include target or supplies the forward declaration; false if none
+		/// </summary>
+		internal static bool KeepSeenCarrier(IWYUInfo info, string target, bool forwardDeclaration, SortedSet<string> cleanedupIncludes, Dictionary<string, string> cleanedupIncludePaths, IReadOnlySet<string>? unplaced = null)
+		{
+			HashSet<object> visited = [info];
+			foreach (IWYUIncludeEntry seen in info.IncludesSeenInFile)
+			{
+				if (unplaced != null && unplaced.Contains(seen.Full))
+				{
+					continue;
+				}
+				if ((seen.Resolved != null && CarriesThroughSeen(seen.Resolved, target, forwardDeclaration, visited)) ||
+					(seen.UnrecordedIncludes != null && CarriesThroughUnrecorded(seen.UnrecordedIncludes, target, forwardDeclaration, visited)))
+				{
+					string quotedPrintable = seen.System ? $"<{seen.Printable}>" : $"\"{seen.Printable}\"";
+					cleanedupIncludes.Add(quotedPrintable);
+					cleanedupIncludePaths.TryAdd(quotedPrintable, seen.Full);
+					return true;
+				}
+			}
+			return false;
+		}
+
+		/// <summary>
+		/// A kept ThirdParty/toolchain include the file does not spell keeps the seen include it arrives through. One arriving through a
+		/// header without a .wio is added once such a header is no longer reached.
+		/// </summary>
+		internal static void KeepUnspelledExternalInclude(IWYUInfo info, IWYUIncludeEntry external, SortedSet<string> cleanedupIncludes, Dictionary<string, string> cleanedupIncludePaths)
+		{
+			if (IsSuppliedByKeptInclude(info, external.Full, false) || KeepSeenCarrier(info, external.Full, false, cleanedupIncludes, cleanedupIncludePaths))
+			{
+				return;
+			}
+
+			HashSet<string> before = [];
+			CollectHeadersWithoutWio(info.IncludesSeenInFile, false, before, [info]);
+			HashSet<string> after = [];
+			HashSet<IWYUInfo> visited = [info];
+			CollectHeadersWithoutWio(info.Includes, true, after, visited);
+			CollectHeadersWithoutWio(info.IncludesSeenInFile.FindAll(seen => cleanedupIncludePaths.ContainsValue(seen.Full)), true, after, visited);
+			if (before.IsSubsetOf(after))
+			{
+				return;
+			}
+
+			string quotedPrintable = external.System ? $"<{external.Printable}>" : $"\"{external.Printable}\"";
+			cleanedupIncludes.Add(quotedPrintable);
+			cleanedupIncludePaths.TryAdd(quotedPrintable, external.Full);
+		}
+
+		private static void CollectHeadersWithoutWio(List<IWYUIncludeEntry> includes, bool afterPass, HashSet<string> headers, HashSet<IWYUInfo> visited)
+		{
+			foreach (IWYUIncludeEntry include in includes)
+			{
+				if (include.Resolved == null)
+				{
+					headers.Add(include.Full);
+				}
+				else if (visited.Add(include.Resolved))
+				{
+					IWYUInfo included = include.Resolved;
+					List<IWYUIncludeEntry> next = afterPass && included.RewrittenThisPass ? [.. included.IncludesSeenInFile.Where(entry => included.RecommendedIncludePaths.Contains(entry.Full)), .. included.Includes] : included.IncludesSeenInFile;
+					CollectHeadersWithoutWio(next, afterPass, headers, visited);
+				}
+			}
+		}
+
+		private static bool CarriesThroughSeen(IWYUInfo info, string target, bool forwardDeclaration, HashSet<object> visited)
+		{
+			if (!visited.Add(info))
+			{
+				return false;
+			}
+			if (forwardDeclaration && info.ForwardDeclarations.Exists(entry => (entry.Present || info.RewrittenThisPass) && entry.Printable == target))
+			{
+				return true;
+			}
+			IEnumerable<IWYUIncludeEntry> walked = info.RewrittenThisPass ? info.IncludesSeenInFile.Concat(info.Includes) : info.IncludesSeenInFile;
+			foreach (IWYUIncludeEntry include in walked)
+			{
+				if (info.RewrittenThisPass && !info.RecommendedIncludePaths.Contains(include.Full))
+				{
+					continue;
+				}
+				if ((!forwardDeclaration && include.Full == target) || (include.Resolved != null && CarriesThroughSeen(include.Resolved, target, forwardDeclaration, visited)) ||
+					(include.UnrecordedIncludes != null && CarriesThroughUnrecorded(include.UnrecordedIncludes, target, forwardDeclaration, visited)))
+				{
+					return true;
+				}
+			}
+			return false;
+		}
+
+		private static bool CarriesThroughUnrecorded(List<IWYUIncludeEntry> includes, string target, bool forwardDeclaration, HashSet<object> visited)
+		{
+			if (!visited.Add(includes))
+			{
+				return false;
+			}
+			foreach (IWYUIncludeEntry include in includes)
+			{
+				if ((!forwardDeclaration && include.Full == target) || (include.Resolved != null && CarriesThroughSeen(include.Resolved, target, forwardDeclaration, visited)) ||
+					(include.UnrecordedIncludes != null && CarriesThroughUnrecorded(include.UnrecordedIncludes, target, forwardDeclaration, visited)))
+				{
+					return true;
+				}
+			}
+			return false;
 		}
 
 		private static int CompareFiles(Dictionary<string, IWYUInfo> infos, HashSet<string> validPaths, Dictionary<string, UEBuildModule> pathToModule, Dictionary<string, UEBuildModule> nameToModule, string platformHeaderName, ILogger logger)

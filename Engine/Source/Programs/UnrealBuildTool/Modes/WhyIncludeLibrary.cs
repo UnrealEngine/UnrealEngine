@@ -6,11 +6,8 @@ using System.Runtime.Loader;
 namespace UnrealBuildTool
 {
 	/// <summary>
-	/// WhyInclude.Ubt.dll reads the .wio records WhyInclude writes, writes the target's WhyInclude.json that WhyIncludeService loads and
-	/// tells a service serving it which records changed. It ships in Engine/Extras/WhyInclude next to WhyIncludeService, built from the same
-	/// WhyInclude source as Engine/Binaries/&lt;HostPlatform&gt;/WhyInclude/WhyInclude.exe. UnrealBuildTool does not compile against it: it is
-	/// loaded when IWYU mode starts and its entry points are bound by name to the delegates below; a missing or mismatched dll stops IWYU mode
-	/// with <see cref="LoadError"/>. Only BCL types cross; the dll logs through (level, text) callbacks, level 0 information, 1 warning.
+	/// WhyInclude.Ubt.dll reads .wio records, writes the target's WhyInclude.json for WhyIncludeService and notifies a running service.
+	/// It ships in Engine/Extras/WhyInclude and is loaded by IWYU mode, its entry points bound by name; only BCL types cross.
 	/// </summary>
 	static class WhyIncludeLibrary
 	{
@@ -23,8 +20,7 @@ namespace UnrealBuildTool
 		/// Version of the dll's API the delegates below match; the dll states its own as WhyInclude.Ubt.UbtEntry.ApiVersion.
 		/// 2: ReadWio's OnFile states whether the file is a monolithic header (.wio schema revision 56)
 		/// 3: WriteManifest's modules carry UnrecordedSources
-		/// An entry point bound only when the dll has it (WriteManifestWithPch, WriteManifestWithPchDependencies) comes without a new version; without
-		/// them the manifest has no PCH decisions, without the second no PCH dependency files.
+		/// Entry points the dll may lack are bound when present, without a version bump; without one, the facts it reads stay empty or 0.
 		/// </summary>
 		public const int ApiVersion = 3;
 
@@ -32,20 +28,26 @@ namespace UnrealBuildTool
 
 		/// <summary>
 		/// A file of a .wio record, with the number of includes, forward declarations, seen and missing includes that follow it, and whether
-		/// the record marks it a monolithic header (FILES flag MonolithicHeader: it expands a macro the project option monolithicHeaderMacros lists)
+		/// it is a monolithic header
 		/// </summary>
 		public readonly record struct WioFile(string file, int includeCount, int forwardCount, int seenCount, int missingCount, bool bMonolithicHeader);
 
 		/// <summary>
-		/// An include of the last WioFile: List is 0 for its includes and 1 for the includes seen in it. Paths are spelled as on disk; an include
-		/// is angled as the including file writes it.
+		/// An include of the last WioFile: List is 0 for its includes and 1 for its seen includes. RequiredBeforeLine, ConditionLines and
+		/// ConditionChains are as in IWYUIncludeEntry; Line is its own #include's line, 0 when not stated.
 		/// </summary>
-		public readonly record struct WioInclude(int list, string fullPath, string printable, bool bAngled, bool bInsideDeclaration);
+		public readonly record struct WioInclude(int list, string fullPath, string printable, bool bAngled, bool bInsideDeclaration, int requiredBeforeLine = 0, int[]? conditionLines = null, int line = 0, int[][]? conditionChains = null);
 
 		/// <summary>
-		/// A forward declaration of the last WioFile
+		/// A full dependency of the last WioFile's own text: the header, its spelling, its placement facts as in WioInclude, the facades,
+		/// the needs that export it and the needs it must precede.
 		/// </summary>
-		public readonly record struct WioForward(string printable, bool bPresent);
+		public readonly record struct WioNeed(string fullPath, string printable, bool bAngled, int requiredBeforeLine, int[] conditionLines, string[] facades, int[][]? conditionChains = null, string[]? before = null);
+
+		/// <summary>
+		/// A forward declaration of the last WioFile. Providers are the translation unit's files declaring the entity before the use.
+		/// </summary>
+		public readonly record struct WioForward(string printable, bool bPresent, string[] providers);
 
 		/// <summary>
 		/// A manifest FindReusableManifest found: its path, length, last write ticks, module count and unresolved unit count
@@ -63,16 +65,13 @@ namespace UnrealBuildTool
 		public record ManifestBinary(string file, string type, bool bAllowExports, string[] modules);
 
 		/// <summary>
-		/// A module of the target. Dependencies are the public, public include path, private, private include path and dynamically loaded modules.
-		/// UnrecordedSources are the source files the module compiles in a normal build that IWYU mode does not compile, so no .wio records them
-		/// (a module without IWYU support).
+		/// A module of the target. UnrecordedSources are the sources a normal build compiles that IWYU mode does not, so no .wio records them.
 		/// </summary>
 		public record ManifestModule(string name, string type, string? hostType, string? plugin, string directory, string intermediateDirectory, string[] apiMacros, string? generatedCodeDirectory, string? binary, bool bCPlusPlus, string[][] dependencies, string[] circularlyReferenced, string[] unrecordedSources);
 
 		/// <summary>
-		/// A module's precompiled header decisions in a normal build of the target: its PCH usage mode, the private PCH header it compiles with, the shared
-		/// PCH header it provides, the module whose shared PCH it compiles with and that instance's variant suffix (eg. ".Cpp20"), the dependency files
-		/// a normal build in PCHDependenciesConfiguration wrote for the private PCH and for the provided shared PCH. Null when there is none.
+		/// A module's precompiled header decisions in a normal build: PCH usage, private and shared PCH headers, the shared PCH it uses and
+		/// its variant suffix, and the dependency files of both PCHs. Null when there is none.
 		/// </summary>
 		public record ManifestPch(string module, string? pchUsage, string? privatePCH, string? sharedPCH, string? usesSharedPCH, string? pchVariant,
 			string? privatePCHDependencies, string? sharedPCHDependencies, string? pchDependenciesConfiguration);
@@ -84,6 +83,17 @@ namespace UnrealBuildTool
 
 		// The dll's entry points. Only BCL types cross, so records travel as tuples and the ReadWio callbacks as positional arguments.
 		delegate void ReadWioEntry(string path, Action<string, int, int, int, int, bool> onFile, Action<int, string, string, bool, bool> onInclude, Action<string> onReason, Action<string, bool> onForward, Action<string> onMissing);
+		delegate void ReadWioWithoutReasonsEntry(string path, Action<string, int, int, int, int, bool> onFile, Action<int, string, string, bool, bool> onInclude, Action<string, bool> onForward, Action<string> onMissing);
+		delegate void ReadWioWithRequiredBeforeLinesEntry(string path, Action<string, int, int, int, int, bool> onFile, Action<int, string, string, bool, bool, int> onInclude, Action<string> onReason, Action<string, bool> onForward, Action<string> onMissing);
+		delegate void ReadWioWithoutReasonsWithRequiredBeforeLinesEntry(string path, Action<string, int, int, int, int, bool> onFile, Action<int, string, string, bool, bool, int> onInclude, Action<string, bool> onForward, Action<string> onMissing);
+		delegate void ReadWioWithProvidersAndEdgesEntry(string path, Action<string, int, int, int, int, bool> onFile, Action<int, string, string, bool, bool, int> onInclude, Action<string> onReason, Action<string, bool, string[]> onForward, Action<string> onMissing, Action<string, string> onEdge);
+		delegate void ReadWioWithoutReasonsWithProvidersAndEdgesEntry(string path, Action<string, int, int, int, int, bool> onFile, Action<int, string, string, bool, bool, int> onInclude, Action<string, bool, string[]> onForward, Action<string> onMissing, Action<string, string> onEdge);
+		delegate void ReadWioWithConditionLinesEntry(string path, Action<string, int, int, int, int, bool> onFile, Action<int, string, string, bool, bool, int, int[]> onInclude, Action<string> onReason, Action<string, bool, string[]> onForward, Action<string> onMissing, Action<string, string> onEdge);
+		delegate void ReadWioWithoutReasonsWithConditionLinesEntry(string path, Action<string, int, int, int, int, bool> onFile, Action<int, string, string, bool, bool, int, int[]> onInclude, Action<string, bool, string[]> onForward, Action<string> onMissing, Action<string, string> onEdge);
+		delegate void ReadWioWithNeedsEntry(string path, Action<string, int, int, int, int, bool> onFile, Action<int, string, string, bool, bool, int, int[], int> onInclude, Action<string> onReason, Action<string, bool, string[]> onForward, Action<string> onMissing, Action<string, string, bool, int, int[], string[]> onNeed, Action<string, string> onEdge);
+		delegate void ReadWioWithNeedRowsEntry(string path, Action<string, int, int, int, int, bool> onFile, Action<int, string, string, bool, bool, int, int[][], int> onInclude, Action<string> onReason, Action<string, bool, string[]> onForward, Action<string> onMissing, Action<string, string, bool, int, int[][], string[], string[]> onNeed, Action<string, string> onEdge);
+		delegate void ReadWioWithoutReasonsWithNeedRowsEntry(string path, Action<string, int, int, int, int, bool> onFile, Action<int, string, string, bool, bool, int, int[][], int> onInclude, Action<string, bool, string[]> onForward, Action<string> onMissing, Action<string, string, bool, int, int[][], string[], string[]> onNeed, Action<string, string> onEdge);
+		delegate void ReadWioWithoutReasonsWithNeedsEntry(string path, Action<string, int, int, int, int, bool> onFile, Action<int, string, string, bool, bool, int, int[], int> onInclude, Action<string, bool, string[]> onForward, Action<string> onMissing, Action<string, string, bool, int, int[], string[]> onNeed, Action<string, string> onEdge);
 		delegate Task<double?> NotifyAsyncEntry(string manifest, string[] changedWio, bool bManifestChanged, double timeoutSeconds, Action<int, string> log);
 		delegate (string Manifest, long Length, long LastWriteTicks, int Modules, int Unresolved)? FindReusableManifestEntry(string directory, string keyHeader);
 		delegate bool IsManifestUnchangedEntry((string Manifest, long Length, long LastWriteTicks, int Modules, int Unresolved) found, int unitCount, Action<int, string> log);
@@ -109,6 +119,17 @@ namespace UnrealBuildTool
 			Action<int, string> log);
 
 		static ReadWioEntry s_boundReadWio = null!;
+		static ReadWioWithoutReasonsEntry? s_boundReadWioWithoutReasons;
+		static ReadWioWithRequiredBeforeLinesEntry? s_boundReadWioWithRequiredBeforeLines;
+		static ReadWioWithoutReasonsWithRequiredBeforeLinesEntry? s_boundReadWioWithoutReasonsWithRequiredBeforeLines;
+		static ReadWioWithProvidersAndEdgesEntry? s_boundReadWioWithProvidersAndEdges;
+		static ReadWioWithoutReasonsWithProvidersAndEdgesEntry? s_boundReadWioWithoutReasonsWithProvidersAndEdges;
+		static ReadWioWithConditionLinesEntry? s_boundReadWioWithConditionLines;
+		static ReadWioWithoutReasonsWithConditionLinesEntry? s_boundReadWioWithoutReasonsWithConditionLines;
+		static ReadWioWithNeedsEntry? s_boundReadWioWithNeeds;
+		static ReadWioWithoutReasonsWithNeedsEntry? s_boundReadWioWithoutReasonsWithNeeds;
+		static ReadWioWithNeedRowsEntry? s_boundReadWioWithNeedRows;
+		static ReadWioWithoutReasonsWithNeedRowsEntry? s_boundReadWioWithoutReasonsWithNeedRows;
 		static NotifyAsyncEntry s_boundNotifyAsync = null!;
 		static FindReusableManifestEntry s_boundFindReusableManifest = null!;
 		static IsManifestUnchangedEntry s_boundIsManifestUnchanged = null!;
@@ -122,17 +143,105 @@ namespace UnrealBuildTool
 		public static bool bWritesPch => s_boundWriteManifestWithPch != null || s_boundWriteManifestWithPchDependencies != null;
 
 		/// <summary>
-		/// Reads a .wio: every file in order, each followed by its includes (each followed by its reasons), forward declarations and missing
-		/// includes (full paths). Throws InvalidDataException naming the file and both versions when the record cannot be read.
+		/// The condition lines every chain starts with, outermost first; empty when there is no chain or one is unconditional
 		/// </summary>
-		public static void ReadWio(string path, Action<WioFile> onFile, Action<WioInclude> onInclude, Action<string> onReason, Action<WioForward> onForward, Action<string> onMissing)
+		internal static int[] GetCommonConditionPrefix(int[][]? conditionChains)
 		{
-			s_boundReadWio(path,
-				(file, includeCount, forwardCount, seenCount, missingCount, bMonolithicHeader) => onFile(new WioFile(file, includeCount, forwardCount, seenCount, missingCount, bMonolithicHeader)),
-				(list, fullPath, printable, bAngled, bInsideDeclaration) => onInclude(new WioInclude(list, fullPath, printable, bAngled, bInsideDeclaration)),
-				onReason,
-				(printable, bPresent) => onForward(new WioForward(printable, bPresent)),
-				onMissing);
+			if (conditionChains == null || conditionChains.Length == 0)
+			{
+				return [];
+			}
+			int length = conditionChains[0].Length;
+			for (int chain = 1; chain < conditionChains.Length; chain++)
+			{
+				int common = 0;
+				while (common < length && common < conditionChains[chain].Length && conditionChains[chain][common] == conditionChains[0][common])
+				{
+					common++;
+				}
+				length = common;
+			}
+			return length == conditionChains[0].Length ? conditionChains[0] : conditionChains[0][..length];
+		}
+
+		/// <summary>
+		/// Reads a .wio: every file in order with its includes (and reasons unless onReason is null), forward declarations, missing includes
+		/// and needs (when onNeed is set), and the include graph edges. Throws InvalidDataException when the record cannot be read.
+		/// </summary>
+		public static void ReadWio(string path, Action<WioFile> onFile, Action<WioInclude> onInclude, Action<string>? onReason, Action<WioForward> onForward, Action<string> onMissing, Action<string, string> onEdge, Action<WioNeed>? onNeed = null)
+		{
+			Action<string, int, int, int, int, bool> onFileEntry = (file, includeCount, forwardCount, seenCount, missingCount, bMonolithicHeader) => onFile(new WioFile(file, includeCount, forwardCount, seenCount, missingCount, bMonolithicHeader));
+			if (s_boundReadWioWithNeedRows != null)
+			{
+				Action<int, string, string, bool, bool, int, int[][], int> onIncludeRowsEntry = (list, fullPath, printable, bAngled, bInsideDeclaration, requiredBeforeLine, conditionChains, line) => onInclude(new WioInclude(list, fullPath, printable, bAngled, bInsideDeclaration, requiredBeforeLine, GetCommonConditionPrefix(conditionChains), line, conditionChains));
+				Action<string, bool, string[]> onForwardRowsEntry = (printable, bPresent, providers) => onForward(new WioForward(printable, bPresent, providers));
+				Action<string, string, bool, int, int[][], string[], string[]> onNeedRowsEntry = onNeed != null ? (fullPath, printable, bAngled, requiredBeforeLine, conditionChains, facades, before) => onNeed(new WioNeed(fullPath, printable, bAngled, requiredBeforeLine, GetCommonConditionPrefix(conditionChains), facades, conditionChains, before)) : (_, _, _, _, _, _, _) => { };
+				if (onReason == null && s_boundReadWioWithoutReasonsWithNeedRows != null)
+				{
+					s_boundReadWioWithoutReasonsWithNeedRows(path, onFileEntry, onIncludeRowsEntry, onForwardRowsEntry, onMissing, onNeedRowsEntry, onEdge);
+				}
+				else
+				{
+					s_boundReadWioWithNeedRows(path, onFileEntry, onIncludeRowsEntry, onReason ?? (_ => { }), onForwardRowsEntry, onMissing, onNeedRowsEntry, onEdge);
+				}
+				return;
+			}
+			if (s_boundReadWioWithNeeds != null)
+			{
+				Action<int, string, string, bool, bool, int, int[], int> onIncludeNeedsEntry = (list, fullPath, printable, bAngled, bInsideDeclaration, requiredBeforeLine, conditionLines, line) => onInclude(new WioInclude(list, fullPath, printable, bAngled, bInsideDeclaration, requiredBeforeLine, conditionLines, line));
+				Action<string, bool, string[]> onForwardEntry2 = (printable, bPresent, providers) => onForward(new WioForward(printable, bPresent, providers));
+				Action<string, string, bool, int, int[], string[]> onNeedEntry = onNeed != null ? (fullPath, printable, bAngled, requiredBeforeLine, conditionLines, facades) => onNeed(new WioNeed(fullPath, printable, bAngled, requiredBeforeLine, conditionLines, facades)) : (_, _, _, _, _, _) => { };
+				if (onReason == null && s_boundReadWioWithoutReasonsWithNeeds != null)
+				{
+					s_boundReadWioWithoutReasonsWithNeeds(path, onFileEntry, onIncludeNeedsEntry, onForwardEntry2, onMissing, onNeedEntry, onEdge);
+				}
+				else
+				{
+					s_boundReadWioWithNeeds(path, onFileEntry, onIncludeNeedsEntry, onReason ?? (_ => { }), onForwardEntry2, onMissing, onNeedEntry, onEdge);
+				}
+				return;
+			}
+			Action<int, string, string, bool, bool> onIncludeEntry = (list, fullPath, printable, bAngled, bInsideDeclaration) => onInclude(new WioInclude(list, fullPath, printable, bAngled, bInsideDeclaration));
+			Action<string, bool> onForwardEntry = (printable, bPresent) => onForward(new WioForward(printable, bPresent, []));
+			Action<int, string, string, bool, bool, int> onIncludeLineEntry = (list, fullPath, printable, bAngled, bInsideDeclaration, requiredBeforeLine) => onInclude(new WioInclude(list, fullPath, printable, bAngled, bInsideDeclaration, requiredBeforeLine));
+			Action<string, bool, string[]> onForwardProvidersEntry = (printable, bPresent, providers) => onForward(new WioForward(printable, bPresent, providers));
+			Action<int, string, string, bool, bool, int, int[]> onIncludeConditionEntry = (list, fullPath, printable, bAngled, bInsideDeclaration, requiredBeforeLine, conditionLines) => onInclude(new WioInclude(list, fullPath, printable, bAngled, bInsideDeclaration, requiredBeforeLine, conditionLines));
+			if (onReason == null && s_boundReadWioWithoutReasonsWithConditionLines != null)
+			{
+				s_boundReadWioWithoutReasonsWithConditionLines(path, onFileEntry, onIncludeConditionEntry, onForwardProvidersEntry, onMissing, onEdge);
+				return;
+			}
+			if (s_boundReadWioWithConditionLines != null)
+			{
+				s_boundReadWioWithConditionLines(path, onFileEntry, onIncludeConditionEntry, onReason ?? (_ => { }), onForwardProvidersEntry, onMissing, onEdge);
+				return;
+			}
+			if (onReason == null && s_boundReadWioWithoutReasonsWithProvidersAndEdges != null)
+			{
+				s_boundReadWioWithoutReasonsWithProvidersAndEdges(path, onFileEntry, onIncludeLineEntry, onForwardProvidersEntry, onMissing, onEdge);
+				return;
+			}
+			if (s_boundReadWioWithProvidersAndEdges != null)
+			{
+				s_boundReadWioWithProvidersAndEdges(path, onFileEntry, onIncludeLineEntry, onReason ?? (_ => { }), onForwardProvidersEntry, onMissing, onEdge);
+				return;
+			}
+			if (onReason == null && s_boundReadWioWithoutReasonsWithRequiredBeforeLines != null)
+			{
+				s_boundReadWioWithoutReasonsWithRequiredBeforeLines(path, onFileEntry, onIncludeLineEntry, onForwardEntry, onMissing);
+				return;
+			}
+			if (s_boundReadWioWithRequiredBeforeLines != null)
+			{
+				s_boundReadWioWithRequiredBeforeLines(path, onFileEntry, onIncludeLineEntry, onReason ?? (_ => { }), onForwardEntry, onMissing);
+				return;
+			}
+			if (onReason == null && s_boundReadWioWithoutReasons != null)
+			{
+				s_boundReadWioWithoutReasons(path, onFileEntry, onIncludeEntry, onForwardEntry, onMissing);
+				return;
+			}
+			s_boundReadWio(path, onFileEntry, onIncludeEntry, onReason ?? (_ => { }), onForwardEntry, onMissing);
 		}
 
 		/// <summary>
@@ -164,9 +273,8 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
-		/// Writes the manifest if its bytes differ, then the key file beside it, and logs where it is. Paths may use either separator and lists
-		/// any order but the dependency lists'; the dll sorts. A unit belongs to the module whose intermediate directory is nearest above its .wio.
-		/// Returns whether the manifest's bytes changed.
+		/// Writes the manifest if its bytes differ, then the key file beside it. A unit belongs to the module whose intermediate directory
+		/// is nearest above its .wio. Returns whether the manifest changed.
 		/// </summary>
 		/// <param name="manifest">Path of the manifest</param>
 		/// <param name="keyHeader">UnrealBuildTool's part of the key</param>
@@ -245,6 +353,7 @@ namespace UnrealBuildTool
 
 			string? error = null;
 			ReadWioEntry? readWioMethod = Bind<ReadWioEntry>(entryType, nameof(ReadWio), ref error);
+			ReadWioWithoutReasonsEntry? readWioWithoutReasonsMethod = BindOptional<ReadWioWithoutReasonsEntry>(entryType, "ReadWioWithoutReasons", ref error);
 			NotifyAsyncEntry? notifyAsyncMethod = Bind<NotifyAsyncEntry>(entryType, nameof(NotifyAsync), ref error);
 			FindReusableManifestEntry? findReusableManifestMethod = Bind<FindReusableManifestEntry>(entryType, nameof(FindReusableManifest), ref error);
 			IsManifestUnchangedEntry? isManifestUnchangedMethod = Bind<IsManifestUnchangedEntry>(entryType, nameof(IsManifestUnchanged), ref error);
@@ -257,6 +366,17 @@ namespace UnrealBuildTool
 			}
 
 			s_boundReadWio = readWioMethod!;
+			s_boundReadWioWithoutReasons = readWioWithoutReasonsMethod;
+			s_boundReadWioWithRequiredBeforeLines = BindOptional<ReadWioWithRequiredBeforeLinesEntry>(entryType, "ReadWioWithRequiredBeforeLines", ref error);
+			s_boundReadWioWithoutReasonsWithRequiredBeforeLines = BindOptional<ReadWioWithoutReasonsWithRequiredBeforeLinesEntry>(entryType, "ReadWioWithoutReasonsWithRequiredBeforeLines", ref error);
+			s_boundReadWioWithProvidersAndEdges = BindOptional<ReadWioWithProvidersAndEdgesEntry>(entryType, "ReadWioWithProvidersAndEdges", ref error);
+			s_boundReadWioWithoutReasonsWithProvidersAndEdges = BindOptional<ReadWioWithoutReasonsWithProvidersAndEdgesEntry>(entryType, "ReadWioWithoutReasonsWithProvidersAndEdges", ref error);
+			s_boundReadWioWithConditionLines = BindOptional<ReadWioWithConditionLinesEntry>(entryType, "ReadWioWithConditionLines", ref error);
+			s_boundReadWioWithoutReasonsWithConditionLines = BindOptional<ReadWioWithoutReasonsWithConditionLinesEntry>(entryType, "ReadWioWithoutReasonsWithConditionLines", ref error);
+			s_boundReadWioWithNeeds = BindOptional<ReadWioWithNeedsEntry>(entryType, "ReadWioWithNeeds", ref error);
+			s_boundReadWioWithoutReasonsWithNeeds = BindOptional<ReadWioWithoutReasonsWithNeedsEntry>(entryType, "ReadWioWithoutReasonsWithNeeds", ref error);
+			s_boundReadWioWithNeedRows = BindOptional<ReadWioWithNeedRowsEntry>(entryType, "ReadWioWithNeedRows", ref error);
+			s_boundReadWioWithoutReasonsWithNeedRows = BindOptional<ReadWioWithoutReasonsWithNeedRowsEntry>(entryType, "ReadWioWithoutReasonsWithNeedRows", ref error);
 			s_boundNotifyAsync = notifyAsyncMethod!;
 			s_boundFindReusableManifest = findReusableManifestMethod!;
 			s_boundIsManifestUnchanged = isManifestUnchangedMethod!;
