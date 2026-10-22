@@ -1,4 +1,4 @@
-WhyInclude.Ubt: WhyInclude commit bb1c62de09f27e05ae1f0d8bd6d9ff9e2f041a4a
+WhyInclude.Ubt: WhyInclude commit 2c01b1237737f8a0aeda30330a98c24fe39e88e3
 WhyIncludeService: WhyInclude commit f29dd337d0a4521a674839cb2e12d184b496d260 (its whyincludeservice/WhyIncludeService sources are the same at bb1c62de0)
 .NET SDK 10.0.402; run on Engine/Binaries/ThirdParty/DotNet/10.0/<platform>/dotnet by WhyIncludeService.bat / .sh
 WhyIncludeService: dotnet publish whyincludeservice/WhyIncludeService/WhyIncludeService.csproj -c Release --no-self-contained -p:UseAppHost=false -o <staging>
@@ -6,8 +6,8 @@ WhyInclude.Ubt: dotnet publish whyincludeservice/WhyInclude.Ubt/WhyInclude.Ubt.c
 
 a766a49339cb0757a45923e40ede2eb7fb82a87ab9b31bfb9f7d825f28ac7e24       4852  README.txt
 cea6795cf9f7b139b2215ff6de794a6f6e44e78640fb30fa4c0d5fa8472df8e5      56104  System.IO.Hashing.dll
-314a57c1c318511e204ffcca6081dcedfc9d12c6d9e7b27a7dd50179f70ca07c     325632  WhyInclude.Ubt.dll
-c1ec16ed5e10e775cefb5bb4e083aad3e225a852d38605d330965beafcf26498      54952  WhyInclude.Ubt.pdb
+759b7a4a4d9906b657428a7f4358dc7457fc1ef2ab8c2f2466e9e39b4c1a98f9     326144  WhyInclude.Ubt.dll
+f805f1dc13f29e8d5966a1cad6978301b11b6f275d0483216d496285f9501012      55240  WhyInclude.Ubt.pdb
 f471dbb0fdacf68c00242f057c74b9125ae89afde85f5392647a0ac0fe0a6be4       1190  WhyIncludeService.bat
 2d9d3a12cd4e90c92f645e6ad25363d5ac1382bbf7c6c4084a34c9a4d8997922       1079  WhyIncludeService.deps.json
 f9dc9d146f438237e318797b4fc7ca736427143cee78f3336479ae19101ccbb1    8417280  WhyIncludeService.dll
