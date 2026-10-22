@@ -1093,7 +1093,7 @@ void ExportProperties_Overrides
 			const bool bStaticArray = Property->ArrayDim > 1;
 			FOverridablePropertyPathScope ScopePath(Property, bStaticArray ? PropertyArrayIndex : INDEX_NONE, bStaticArray ? EPropertyVisitorInfoType::StaticArrayIndex : EPropertyVisitorInfoType::None);
 
-			uint8* DiffData = (DiffStruct && Property->IsInContainer(DiffStruct->GetPropertiesSize())) ? Diff : NULL;
+			uint8* DiffData = (DiffStruct && Property->IsInContainer(DiffStruct)) ? Diff : NULL;
 			if (Property->ExportText_InContainer(PropertyArrayIndex, Value, ValuePtr, DiffData, Parent, ExportFlags, ExportRootScope))
 			{
 				uint8* PropertyValue = Property->ContainerPtrToValuePtr<uint8>(ValuePtr, PropertyArrayIndex);
@@ -1272,7 +1272,7 @@ void ExportProperties_NoOverrides
 				FString	Value;
 				// Export single element.
 
-				uint8* DiffData = (DiffClass && Property->IsInContainer(DiffClass->GetPropertiesSize())) ? Diff : NULL;
+				uint8* DiffData = (DiffClass && Property->IsInContainer(DiffClass)) ? Diff : NULL;
 				if( Property->ExportText_InContainer( PropertyArrayIndex, Value, Object, DiffData, Parent, ExportFlags, ExportRootScope ) )
 				{
 					if ( ExportObjectProp )

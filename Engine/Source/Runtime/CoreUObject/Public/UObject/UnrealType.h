@@ -872,11 +872,11 @@ public:
 	{
 		return Offset_Internal + GetSize() <= ContainerSize;
 	}
-	/** See if the offset of this property is below the supplied container size */
-	UE_FORCEINLINE_HINT bool IsInContainer(const UStruct* ContainerClass) const
-	{
-		return Offset_Internal + GetSize() <= (ContainerClass ? ContainerClass->GetPropertiesSize() : MAX_int32);
-	}
+	
+	/** See if this property lies within the memory of the supplied container. A class with partials allocates them in front of the object, at negative offsets, and counts them in PropertiesSize */
+	COREUOBJECT_API bool IsInContainer(const UClass* ContainerClass) const;
+	COREUOBJECT_API bool IsInContainer(const UScriptStruct* ContainerStruct) const;
+	COREUOBJECT_API bool IsInContainer(const UStruct* ContainerStruct) const;
 
 	/**
 	 * Copy the value for a single element of this property.

@@ -1363,6 +1363,30 @@ bool FProperty::SameType(const FProperty* Other) const
 	return Other && (GetClass() == Other->GetClass());
 }
 
+bool FProperty::IsInContainer(const UClass* ContainerClass) const
+{
+	if (!ContainerClass)
+	{
+		return true;
+	}
+	const int32 StartOffset = ContainerClass->GetPropertiesStartOffset();
+	return Offset_Internal >= StartOffset && Offset_Internal + GetSize() <= ContainerClass->GetPropertiesSize() + StartOffset;
+}
+
+bool FProperty::IsInContainer(const UScriptStruct* ContainerStruct) const
+{
+	return !ContainerStruct || IsInContainer(ContainerStruct->GetPropertiesSize());
+}
+
+bool FProperty::IsInContainer(const UStruct* ContainerStruct) const
+{
+	if (const UClass* ContainerAsClass = Cast<UClass>(ContainerStruct))
+	{
+		return IsInContainer(ContainerAsClass);
+	}
+	return !ContainerStruct || IsInContainer(ContainerStruct->GetPropertiesSize());
+}
+
 void* FProperty::AllocateAndInitializeValue() const
 {
 	void* Memory = (uint8*)FMemory::MallocZeroed(GetSize(), GetMinAlignment());

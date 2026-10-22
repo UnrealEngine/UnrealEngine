@@ -1154,6 +1154,31 @@ TEST_CASE("Partials RuntimeSubclass", "[CoreUObject][Partials]")
 		CHECK(Obj->GetPartial<FTestAccessPartial>().GetPrivateValue() == 11);
 	}
 
+	SECTION("Only properties within the memory of a super class are in its container")
+	{
+		UClass* DerivedClass = UDerivedTestPartialObject::StaticClass();
+		FProperty* PartialProp = NativeClass->FindPropertyByName(FName("PartialValue"));
+		FProperty* DerivedPartialProp = DerivedClass->FindPropertyByName(FName("DerivedPartialValue"));
+		REQUIRE(PartialProp != nullptr);
+		REQUIRE(DerivedPartialProp != nullptr);
+		REQUIRE(RuntimeProp->GetOffset_ForInternal() + RuntimeProp->GetSize() <= NativeClass->GetPropertiesSize()); // Otherwise this doesn't test anything
+
+		CHECK(PartialProp->IsInContainer(NativeClass));
+		CHECK(PartialProp->IsInContainer(RuntimeClass));
+		CHECK(RuntimeProp->IsInContainer(RuntimeClass));
+		CHECK(!RuntimeProp->IsInContainer(NativeClass));
+		CHECK(!RuntimeSubProp->IsInContainer(RuntimeClass));
+
+		// Partials of a derived class are allocated in front of the partials of its super class
+		CHECK(DerivedPartialProp->IsInContainer(DerivedClass));
+		CHECK(!DerivedPartialProp->IsInContainer(NativeClass));
+
+		// Loading the CDO of a runtime subclass takes the defaults from the CDO of its super class
+		UObject* NativeCDO = NativeClass->GetDefaultObject();
+		CHECK(PartialProp->ContainerPtrToValuePtrForDefaults<uint8>(NativeClass, NativeCDO) != nullptr);
+		CHECK(RuntimeProp->ContainerPtrToValuePtrForDefaults<uint8>(NativeClass, NativeCDO) == nullptr);
+	}
+
 	SECTION("Partial BeginDestroy and destructor run when GC destroys a runtime subclass instance")
 	{
 		CollectGarbage(RF_NoFlags);
