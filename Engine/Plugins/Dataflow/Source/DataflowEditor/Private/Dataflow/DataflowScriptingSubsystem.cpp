@@ -813,6 +813,23 @@ namespace UE::DataflowScripting::Private
 }
 
 
+void UDataflowScriptingSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+	ToolsetRegistration = MakeUnique<UE::Toolset::FToolsetRegistration>(StaticClass());
+}
+
+void UDataflowScriptingSubsystem::Deinitialize()
+{
+	ToolsetRegistration.Reset();
+	Super::Deinitialize();
+}
+
+UObject* UDataflowScriptingSubsystem::ResolveToolDispatchTarget() const
+{
+	return GEditor ? GEditor->GetEditorSubsystem<UDataflowScriptingSubsystem>() : nullptr;
+}
+
 UDataflow* UDataflowScriptingSubsystem::CreateDataflow(const FString& AssetPath)
 {
 	using namespace UE::DataflowScripting::Private;

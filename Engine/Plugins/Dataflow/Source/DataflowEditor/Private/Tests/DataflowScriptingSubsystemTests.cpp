@@ -21,6 +21,7 @@
 #include "Misc/ScopeExit.h"
 #include "ObjectTools.h"
 #include "UObject/Package.h"
+#include "UObject/UnrealType.h"
 
 namespace UE::DataflowScripting::Tests
 {
@@ -929,6 +930,38 @@ bool FDataflowScriptingAttachmentsTest::RunTest(const FString& Parameters)
 	TestNull(TEXT("CreateAssetWithDataflow refuses a class a graph is only attached to"), Subsystem->CreateAssetWithDataflow(USkeletalMesh::StaticClass(), TEXT("/Game/Unused"), TEXT("")));
 	AddExpectedErrorPlain(TEXT("[InvalidArgument:Asset]"));
 	Subsystem->SetDataflowFromTemplate(NewObject<UDataflow>(GetTransientPackage()), TEXT(""));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDataflowScriptingToolsetTest, "Plugins.Dataflow.Scripting.Toolset", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDataflowScriptingToolsetTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::DataflowScripting::Tests;
+
+	UDataflowScriptingSubsystem* Subsystem = GetSubsystem();
+	if (!TestNotNull(TEXT("Subsystem"), Subsystem))
+	{
+		return false;
+	}
+
+	// The toolset registry asks the class default object, which must hand tool calls to the live subsystem.
+	const IToolsetProvider* Provider = GetDefault<UDataflowScriptingSubsystem>();
+	TestTrue(TEXT("Tools dispatch on an instance"), Provider->UsesInstanceDispatch());
+	TestEqual(TEXT("Tools dispatch on the live subsystem"), Provider->ResolveToolDispatchTarget(), static_cast<UObject*>(Subsystem));
+
+	int32 NumPythonCallable = 0;
+	for (TFieldIterator<UFunction> It(UDataflowScriptingSubsystem::StaticClass(), EFieldIteratorFlags::ExcludeSuper); It; ++It)
+	{
+		const UFunction* Function = *It;
+		if (Function->HasMetaData(TEXT("PythonCallable")))
+		{
+			++NumPythonCallable;
+			TestTrue(FString::Printf(TEXT("%s is an MCP tool with an access mode"), *Function->GetName()),
+				Function->HasMetaData(TEXT("AICallable")) && Function->HasMetaData(TEXT("AIAccessMode")));
+		}
+	}
+	TestTrue(TEXT("The subsystem has PythonCallable functions"), NumPythonCallable > 0);
 	return true;
 }
 

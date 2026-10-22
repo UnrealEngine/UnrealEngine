@@ -93,6 +93,7 @@ namespace UnrealBuildTool.Rules
 					"SlateCore",
 					"StaticMeshDescription",
 					"ToolMenus",
+					"ToolsetCore",
 					"ToolWidgets",
 					"TypedElementRuntime",
 					"TypedElementFramework",
