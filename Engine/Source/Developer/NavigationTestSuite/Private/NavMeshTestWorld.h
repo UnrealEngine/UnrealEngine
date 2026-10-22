@@ -43,6 +43,13 @@ struct FNavMeshTestEnvironment
 
 	/** Advances the frame counter and ticks NavSys once; deferred nav data registration and pending bounds updates run on that tick. */
 	void TickNavigationSystem();
+
+	/** Puts NavSys in invoker mode after the full build, the way UNavigationSystemV1 applies it to a registered navmesh,
+	 *  so tiles exist to activate. */
+	void EnableInvokerMode();
+
+	/** Ticks NavSys once after moving world time past ActiveTilesUpdateInterval, so UpdateInvokers passes its interval gate. */
+	void TickPastActiveTilesUpdateInterval();
 };
 
 } // namespace UE::Navigation::NavMeshTestUtils

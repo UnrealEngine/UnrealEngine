@@ -137,7 +137,8 @@ public:
 
 	/**
 	 * Reports the navigation invokers driving tile generation. On invoker-driven maps navmesh
-	 * only exists near a registered invoker.
+	 * only exists near a registered invoker or near a raw record supplied through
+	 * UNavigationSystemV1::SetRawInvokers (listed with the registered invokers, with no actor).
 	 * @param World Target world; null resolves to the best play world.
 	 * @return The invoker report; the invoker list caps at 256 with bTruncated set.
 	 */

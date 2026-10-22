@@ -111,16 +111,22 @@ struct FNavigationInvokerRaw
 	FNavAgentSelector SupportedAgents;
 	ENavigationInvokerPriority Priority;
 
-	FNavigationInvokerRaw(const FVector& InLocation, float Min, float Max, const FNavAgentSelector& InSupportedAgents, ENavigationInvokerPriority InPriority);
+	NAVIGATIONSYSTEM_API FNavigationInvokerRaw(const FVector& InLocation, float Min, float Max, const FNavAgentSelector& InSupportedAgents
+		, ENavigationInvokerPriority InPriority);
 };
 
 class AActor;
 
 struct FNavigationInvoker
 {
-	/** The Invoker source should be either an Actor or an Object. Thus only 1 of those member should be set. We'll use IsExplicitlyNull to know which one to use */
+	/** Exactly one source is set, and GetName/GetLocation pick it with IsExplicitlyNull: Actor, Object, or RawSetOwner. RawSetOwner is
+	 *  the object that supplied the record through UNavigationSystemV1::SetRawInvokers; only the transient records
+	 *  ForEachNavigationInvoker builds carry it, their location is RawLocation and their name ends in [RawIndex]. */
 	TWeakObjectPtr<AActor> Actor;
 	TWeakInterfacePtr<INavigationInvokerInterface> Object;
+	TWeakObjectPtr<const UObject> RawSetOwner;
+	FVector RawLocation = FVector::ZeroVector;
+	int32 RawIndex = INDEX_NONE;
 
 	/** tiles GenerationRadius away or close will be generated if they're not already present */
 	float GenerationRadius;
@@ -138,6 +144,9 @@ struct FNavigationInvoker
 	FNavigationInvoker();
 	FNavigationInvoker(AActor& InActor, float InGenerationRadius, float InRemovalRadius, const FNavAgentSelector& InSupportedAgents, ENavigationInvokerPriority InPriority);
 	FNavigationInvoker(INavigationInvokerInterface& InObject, float InGenerationRadius, float InRemovalRadius, const FNavAgentSelector& InSupportedAgents, ENavigationInvokerPriority InPriority);
+
+	/** Builds the record for one raw invoker; InRawSetOwner must not be null. */
+	FNavigationInvoker(const UObject* InRawSetOwner, int32 InRawIndex, const FNavigationInvokerRaw& InRawInvoker);
 
 	NAVIGATIONSYSTEM_API FString GetName() const;
 	NAVIGATIONSYSTEM_API bool GetLocation(FVector& OutLocation) const;

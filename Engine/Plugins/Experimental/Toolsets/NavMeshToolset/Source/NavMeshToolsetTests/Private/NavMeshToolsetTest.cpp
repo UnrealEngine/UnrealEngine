@@ -525,6 +525,47 @@ void FNavMeshToolsetSpec::Define()
 			ExpectNoException();
 		});
 
+		It(TEXT("ListNavInvokers lists raw records with the registered invokers"), [this]()
+		{
+			if (SkipWithoutEnvironment())
+			{
+				return;
+			}
+
+			UNavigationSystemV1* const NavSys = Environment->NavSys.Get();
+			if (!TestNotNull(TEXT("Nav system alive"), NavSys))
+			{
+				return;
+			}
+
+			ExceptionHandler->CaptureErrorsIn([this, NavSys]()
+			{
+				// Any live UObject can own a raw set; the world stands in for the Mass processor that owns one in a game.
+				const UObject* const Owner = Environment->World.Get();
+				const FVector Origin = Environment->WalkableOrigin;
+				const TArray<FNavigationInvokerRaw> Records =
+				{
+					FNavigationInvokerRaw(Origin, 1000.f, 2000.f, FNavAgentSelector(), ENavigationInvokerPriority::Default)
+					, FNavigationInvokerRaw(Origin + FVector(500.f, 0.f, 0.f), 1000.f, 2000.f, FNavAgentSelector(), ENavigationInvokerPriority::High)
+				};
+				NavSys->SetRawInvokers(Owner, Records);
+				const FNavMeshToolsetInvokersReport Report = UNavMeshToolset::ListNavInvokers(Environment->World.Get());
+				NavSys->RemoveRawInvokers(Owner);
+
+				const FString RecordPrefix = Owner->GetName() + TEXT("[");
+				const TArray<FNavMeshToolsetInvokerInfo> RawEntries = Report.Invokers.FilterByPredicate(
+					[&RecordPrefix](const FNavMeshToolsetInvokerInfo& Entry) { return Entry.InvokerName.StartsWith(RecordPrefix); });
+				if (TestEqual(TEXT("Both raw records listed with the registered invokers"), RawEntries.Num(), 2))
+				{
+					TestNull(TEXT("Raw record has no actor"), RawEntries[0].Actor.Get());
+					TestTrue(TEXT("Raw record location valid"), RawEntries[0].bLocationValid);
+					TestEqual(TEXT("Raw record generation radius"), RawEntries[0].GenerationRadius, 1000.f);
+					TestEqual(TEXT("Raw record priority"), RawEntries[1].Priority, ENavigationInvokerPriority::High);
+				}
+			});
+			ExpectNoException();
+		});
+
 		It(TEXT("GetActorNavInfo reports a modifier volume actor as a volume"), [this]()
 		{
 			if (SkipWithoutEnvironment())

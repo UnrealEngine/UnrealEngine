@@ -23,7 +23,8 @@ namespace UnrealBuildTool.Rules
 					"MassSpawner",
 					"MassMovement",
 					"MassNavigation",
-					"NavCorridor"
+					"NavCorridor",
+					"NavigationSystem"
 				}
 			);
 		}

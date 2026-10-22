@@ -226,10 +226,7 @@ bool FNavMeshTileDebugOverview_InvokerTilesReadActive::RunTest(const FString& Pa
 		return false;
 	}
 
-	// Invoker mode after the full build, the way UNavigationSystemV1 applies it to a registered navmesh, so tiles exist to activate.
-	// RestrictBuildingToActiveTiles is public on ANavigationData; ARecastNavMesh overrides it as protected.
-	Environment.NavSys->SetGenerateNavigationOnlyAroundNavigationInvokers(true);
-	static_cast<ANavigationData&>(*Environment.NavMesh).RestrictBuildingToActiveTiles(true);
+	Environment.EnableInvokerMode();
 
 	// A root component so SetActorLocation moves the actor, a tile and a half from the origin so the test leaves the origin tile.
 	const float TileSize = Environment.NavMesh->GetTileSizeUU();

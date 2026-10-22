@@ -233,6 +233,19 @@ void FNavMeshTestEnvironment::TickNavigationSystem()
 	NavSys->Tick(0.01f);
 }
 
+void FNavMeshTestEnvironment::EnableInvokerMode()
+{
+	// RestrictBuildingToActiveTiles is public on ANavigationData; ARecastNavMesh overrides it as protected.
+	NavSys->SetGenerateNavigationOnlyAroundNavigationInvokers(true);
+	static_cast<ANavigationData&>(*NavMesh).RestrictBuildingToActiveTiles(true);
+}
+
+void FNavMeshTestEnvironment::TickPastActiveTilesUpdateInterval()
+{
+	World->TimeSeconds += NavSys->GetActiveTilesUpdateInterval() + 1.;
+	TickNavigationSystem();
+}
+
 bool FNavMeshTestEnvironment::IsPointOnNavMesh(const FVector& Point) const
 {
 	if (!NavMesh)

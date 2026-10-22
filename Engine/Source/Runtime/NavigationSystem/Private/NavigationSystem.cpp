@@ -520,9 +520,27 @@ FNavigationInvoker::FNavigationInvoker(INavigationInvokerInterface& InObject, fl
 {
 }
 
+FNavigationInvoker::FNavigationInvoker(const UObject* InRawSetOwner, int32 InRawIndex, const FNavigationInvokerRaw& InRawInvoker)
+: Actor(nullptr)
+, Object(nullptr)
+, RawSetOwner(InRawSetOwner)
+, RawLocation(InRawInvoker.Location)
+, RawIndex(InRawIndex)
+, GenerationRadius(InRawInvoker.RadiusMin)
+, RemovalRadius(InRawInvoker.RadiusMax)
+, SupportedAgents(InRawInvoker.SupportedAgents)
+, Priority(InRawInvoker.Priority)
+{
+	check(InRawSetOwner);
+}
+
 FString FNavigationInvoker::GetName() const
 {
-	/** We are using IsExplicitlyNull to know which one of the Actor or the Object was set at construction */
+	if (!RawSetOwner.IsExplicitlyNull())
+	{
+		return FString::Printf(TEXT("%s[%d]"), *GetNameSafe(RawSetOwner.Get()), RawIndex);
+	}
+
 	if (!Actor.IsExplicitlyNull())
 	{
 		return GetNameSafe(Actor.Get());
@@ -535,7 +553,12 @@ FString FNavigationInvoker::GetName() const
 
 bool FNavigationInvoker::GetLocation(FVector& OutLocation) const
 {
-	/** We are using IsExplicitlyNull to know which one of the Actor or the Object was set at construction */
+	if (!RawSetOwner.IsExplicitlyNull())
+	{
+		OutLocation = RawLocation;
+		return RawSetOwner.IsValid();
+	}
+
 	if (!Actor.IsExplicitlyNull())
 	{
 		if (const AActor* ActorPtr = Actor.Get())
@@ -6010,6 +6033,33 @@ void UNavigationSystemV1::SetGeometryGatheringMode(ENavDataGatheringModeConfig N
 
 namespace UE::Navigation::Private
 {
+	/** Applies the radius rule RegisterInvoker(AActor&) and SetRawInvokers share: generation at least zero, removal at least generation. */
+	void ClampInvokerRadii(float& InOutGenerationRadius, float& InOutRemovalRadius)
+	{
+		InOutGenerationRadius = FMath::Clamp(InOutGenerationRadius, 0.f, BIG_NUMBER);
+		InOutRemovalRadius = FMath::Clamp(InOutRemovalRadius, InOutGenerationRadius, BIG_NUMBER);
+	}
+
+	/** True when some seed lies within MaximumDistanceFromSeed + GenerationRadius of Location. When false, OutClosestDistanceSq has been
+	 *  lowered to the nearest seed's squared distance, so pass DBL_MAX to read that distance back. */
+	bool IsNearAnySeed(TConstArrayView<FVector> SeedLocations, double MaximumDistanceFromSeed, const FVector& Location, float GenerationRadius
+		, double& OutClosestDistanceSq)
+	{
+		const double CheckDistanceSq = FMath::Square(MaximumDistanceFromSeed + GenerationRadius);
+		for (const FVector& SeedLocation : SeedLocations)
+		{
+			const double InvokerDistanceToSeedSq = FVector::DistSquared(SeedLocation, Location);
+			if (InvokerDistanceToSeedSq <= CheckDistanceSq)
+			{
+				return true;
+			}
+
+			OutClosestDistanceSq = FMath::Min(InvokerDistanceToSeedSq, OutClosestDistanceSq);
+		}
+
+		return false;
+	}
+
 	void LogNavInvokerRegistration(const UNavigationSystemV1& NavSystem, const FNavigationInvoker& Data)
 	{
 		UE_SUPPRESS(LogNavInvokers, Log,
@@ -6046,8 +6096,7 @@ void UNavigationSystemV1::RegisterInvoker(AActor& Invoker, float TileGenerationR
 		, TEXT("Trying to register %s as invoker, but NavigationSystem is not set up for invoker-centric generation. See GenerateNavigationOnlyAroundNavigationInvokers in NavigationSystem's properties")
 		, *Invoker.GetName());
 
-	TileGenerationRadius = FMath::Clamp(TileGenerationRadius, 0.f, BIG_NUMBER);
-	TileRemovalRadius = FMath::Clamp(TileRemovalRadius, TileGenerationRadius, BIG_NUMBER);
+	UE::Navigation::Private::ClampInvokerRadii(TileGenerationRadius, TileRemovalRadius);
 
 	FNavigationInvoker& Data = Invokers.FindOrAdd(&Invoker);
 	Data.Actor = &Invoker;
@@ -6100,6 +6149,47 @@ void UNavigationSystemV1::UnregisterInvoker_Internal(const UObject& Invoker)
 	Invokers.Remove(&Invoker);
 }
 
+void UNavigationSystemV1::SetRawInvokers(const UObject* Owner, TConstArrayView<FNavigationInvokerRaw> InInvokers)
+{
+	check(IsInGameThread());
+	if (Owner == nullptr)
+	{
+		UE_LOGF(LogNavInvokers, Warning, "SetRawInvokers ignored %d raw invokers supplied with a null owner.", InInvokers.Num());
+		return;
+	}
+
+	TArray<FNavigationInvokerRaw>* RawInvokers = RawInvokersByOwner.Find(Owner);
+	if (RawInvokers == nullptr)
+	{
+		UE_CVLOG(bGenerateNavigationOnlyAroundNavigationInvokers == false, this, LogNavInvokers, Warning
+			, TEXT("Trying to set raw invokers owned by %s, but NavigationSystem is not set up for invoker-centric generation. ")
+			TEXT("See GenerateNavigationOnlyAroundNavigationInvokers in NavigationSystem's properties")
+			, *Owner->GetName());
+
+		RawInvokers = &RawInvokersByOwner.Add(Owner);
+	}
+
+	RawInvokers->Reset(InInvokers.Num());
+	for (const FNavigationInvokerRaw& InInvoker : InInvokers)
+	{
+		FNavigationInvokerRaw& RawInvoker = RawInvokers->Add_GetRef(InInvoker);
+		UE::Navigation::Private::ClampInvokerRadii(RawInvoker.RadiusMin, RawInvoker.RadiusMax);
+		RawInvoker.SupportedAgents.MarkInitialized();
+	}
+}
+
+void UNavigationSystemV1::RemoveRawInvokers(const UObject* Owner)
+{
+	check(IsInGameThread());
+	if (Owner == nullptr)
+	{
+		UE_LOGF(LogNavInvokers, Warning, "RemoveRawInvokers called with a null owner; nothing was removed.");
+		return;
+	}
+
+	RawInvokersByOwner.Remove(Owner);
+}
+
 void UNavigationSystemV1::ForEachNavigationInvoker(TFunctionRef<void(const FNavigationInvoker&)> Function) const
 {
 	check(IsInGameThread());
@@ -6107,6 +6197,20 @@ void UNavigationSystemV1::ForEachNavigationInvoker(TFunctionRef<void(const FNavi
 	for (const TPair<UObject*, FNavigationInvoker>& InvokerPair : Invokers)
 	{
 		Function(InvokerPair.Value);
+	}
+
+	for (const TPair<TWeakObjectPtr<const UObject>, TArray<FNavigationInvokerRaw>>& RawSet : RawInvokersByOwner)
+	{
+		const UObject* Owner = RawSet.Key.Get();
+		if (Owner == nullptr)
+		{
+			continue;
+		}
+
+		for (int32 Index = 0; Index < RawSet.Value.Num(); ++Index)
+		{
+			Function(FNavigationInvoker(Owner, Index, RawSet.Value[Index]));
+		}
 	}
 }
 
@@ -6229,7 +6333,21 @@ void UNavigationSystemV1::UpdateInvokers()
 		InvokerLocations.Reset();
 		InvokersSeedBounds.Reset();
 
-		if (Invokers.Num() > 0)
+		// Drop the sets whose owner is gone and count the records that stay.
+		int32 NumRawInvokers = 0;
+		for (auto RawSetIterator = RawInvokersByOwner.CreateIterator(); RawSetIterator; ++RawSetIterator)
+		{
+			if (RawSetIterator->Key.IsValid())
+			{
+				NumRawInvokers += RawSetIterator->Value.Num();
+			}
+			else
+			{
+				RawSetIterator.RemoveCurrent();
+			}
+		}
+
+		if (Invokers.Num() > 0 || NumRawInvokers > 0)
 		{
 			QUICK_SCOPE_CYCLE_COUNTER(STAT_NavSys_Clusterize);
 
@@ -6252,7 +6370,7 @@ void UNavigationSystemV1::UpdateInvokers()
 			const double StartTime = FPlatformTime::Seconds();
 #endif // ENABLE_VISUAL_LOG
 
-			InvokerLocations.Reserve(Invokers.Num());
+			InvokerLocations.Reserve(Invokers.Num() + NumRawInvokers);
 
 			for (auto ItemIterator = Invokers.CreateIterator(); ItemIterator; ++ItemIterator)
 			{
@@ -6264,29 +6382,10 @@ void UNavigationSystemV1::UpdateInvokers()
 				}
 
 				const float GenerationRadius = ItemIterator->Value.GenerationRadius;
-				bool bKeep = !bCheckMaximumDistanceFromSeeds;
-
 				double ClosestDistanceSq = DBL_MAX;
-				if (bCheckMaximumDistanceFromSeeds)
-				{
-					const double CheckDistanceSq = FMath::Square(InvokersMaximumDistanceFromSeed + GenerationRadius);
-
-					// Check if the invoker is close enough
-					for (const FVector SeedLocation : SeedLocations)
-					{
-						const double InvokerDistanceToSeedSq = FVector::DistSquared(SeedLocation, InvokerLocation);
-						if (InvokerDistanceToSeedSq <= CheckDistanceSq)
-						{
-							bKeep = true;
-							break;
-						}
-						else
-						{
-							ClosestDistanceSq = FMath::Min(InvokerDistanceToSeedSq, ClosestDistanceSq);
-						}
-					}
-				}
-
+				const bool bKeep = !bCheckMaximumDistanceFromSeeds
+					|| UE::Navigation::Private::IsNearAnySeed(SeedLocations, InvokersMaximumDistanceFromSeed, InvokerLocation
+						, GenerationRadius, ClosestDistanceSq);
 				if (bKeep)
 				{
 					InvokerLocations.Add(FNavigationInvokerRaw(InvokerLocation, GenerationRadius, ItemIterator->Value.RemovalRadius,
@@ -6296,6 +6395,27 @@ void UNavigationSystemV1::UpdateInvokers()
 				{
 					UE_LOGF(LogNavInvokers, Verbose, "Invoker %ls ignored because it's too far from any seed location. Closest seed at %.0f.",
 						*ItemIterator->Value.GetName(), FMath::Sqrt(ClosestDistanceSq));
+				}
+			}
+
+			for (const TPair<TWeakObjectPtr<const UObject>, TArray<FNavigationInvokerRaw>>& RawSet : RawInvokersByOwner)
+			{
+				for (int32 Index = 0; Index < RawSet.Value.Num(); ++Index)
+				{
+					const FNavigationInvokerRaw& RawInvoker = RawSet.Value[Index];
+					double ClosestDistanceSq = DBL_MAX;
+					const bool bKeep = !bCheckMaximumDistanceFromSeeds
+						|| UE::Navigation::Private::IsNearAnySeed(SeedLocations, InvokersMaximumDistanceFromSeed, RawInvoker.Location
+							, RawInvoker.RadiusMin, ClosestDistanceSq);
+					if (bKeep)
+					{
+						InvokerLocations.Add(RawInvoker);
+					}
+					else
+					{
+						UE_LOGF(LogNavInvokers, Verbose, "Invoker %ls ignored because it's too far from any seed location. Closest seed at %.0f."
+							, *FNavigationInvoker(RawSet.Key.Get(), Index, RawInvoker).GetName(), FMath::Sqrt(ClosestDistanceSq));
+					}
 				}
 			}
 
@@ -6311,6 +6431,7 @@ void UNavigationSystemV1::UpdateInvokers()
 #endif // ENABLE_VISUAL_LOG
 		}
 
+		NumInvokersFarAway = Invokers.Num() + NumRawInvokers - InvokerLocations.Num();
 		UpdateNavDataActiveTiles();
 
 		// once per second
@@ -6344,7 +6465,7 @@ void UNavigationSystemV1::UpdateInvokers()
 				FCsvProfiler::RecordCustomStat(*StatName, CSV_CATEGORY_INDEX(NavInvokers), InvokerCounts[NavDataIndex], ECsvCustomStatOp::Set);
 			}
 
-			FCsvProfiler::RecordCustomStat(TEXT("InvokersFarAway"), CSV_CATEGORY_INDEX(NavInvokers), Invokers.Num() - InvokerLocations.Num(), ECsvCustomStatOp::Set);
+			FCsvProfiler::RecordCustomStat(TEXT("InvokersFarAway"), CSV_CATEGORY_INDEX(NavInvokers), NumInvokersFarAway, ECsvCustomStatOp::Set);
 		}		
 	}
 #endif // CSV_PROFILER_STATS
@@ -6354,7 +6475,7 @@ void UNavigationSystemV1::UpdateInvokers()
 #if !UE_BUILD_SHIPPING
 void UNavigationSystemV1::DebugLogInvokers(FOutputDevice& OutputDevice) const
 {
-	OutputDevice.Logf(ELogVerbosity::Log, TEXT("Logging %d Invokers:"), Invokers.Num());
+	OutputDevice.Logf(ELogVerbosity::Log, TEXT("Logging %d Invokers and %d raw invoker sets:"), Invokers.Num(), RawInvokersByOwner.Num());
 	for (auto It = Invokers.CreateConstIterator(); It; ++It)
 	{
 		const FNavigationInvoker& Invoker = It.Value();
@@ -6364,6 +6485,17 @@ void UNavigationSystemV1::DebugLogInvokers(FOutputDevice& OutputDevice) const
 			*FString::SanitizeFloat(Invoker.RemovalRadius),
 			Invoker.SupportedAgents.GetAgentBits(),
 			*UEnum::GetValueAsString(Invoker.Priority));
+	}
+
+	for (const TPair<TWeakObjectPtr<const UObject>, TArray<FNavigationInvokerRaw>>& RawSet : RawInvokersByOwner)
+	{
+		OutputDevice.Logf(ELogVerbosity::Log, TEXT("- %s: %d raw invokers"), *GetNameSafe(RawSet.Key.Get()), RawSet.Value.Num());
+		for (const FNavigationInvokerRaw& RawInvoker : RawSet.Value)
+		{
+			OutputDevice.Logf(ELogVerbosity::Log, TEXT("  - %s: Radius[Generation:%s Removal:%s] Agents:%d Priority:%s")
+				, *RawInvoker.Location.ToString(), *FString::SanitizeFloat(RawInvoker.RadiusMin), *FString::SanitizeFloat(RawInvoker.RadiusMax)
+				, RawInvoker.SupportedAgents.GetAgentBits(), *UEnum::GetValueAsString(RawInvoker.Priority));
+		}
 	}
 }
 #endif // !UE_BUILD_SHIPPING
