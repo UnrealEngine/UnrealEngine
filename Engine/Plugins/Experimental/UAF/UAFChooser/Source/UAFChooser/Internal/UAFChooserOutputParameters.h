@@ -82,3 +82,19 @@ struct FUAFObjectOutputParameter : public FChooserParameterObjectBase
 	virtual bool HasCompileErrors(FText& OutMessage) const override;
 	virtual bool SetValue(FChooserEvaluationContext& Context, const FSoftObjectPath& Value) const override;
 };
+
+USTRUCT(DisplayName = "UAF Gameplay Tag Output")
+struct FUAFGameplayTagOutputParameter : public FChooserParameterGameplayTagBase
+{
+	GENERATED_BODY()
+
+	FUAFGameplayTagOutputParameter();
+
+	UPROPERTY(EditAnywhere, Category = "Output")
+	FBindableOutputStruct Output;
+
+	virtual bool SetValue(FChooserEvaluationContext& Context, const FGameplayTagContainer& Value) const override;
+	virtual void GetDisplayName(FText& OutName) const override;
+	virtual void GetContainerName(IHasContextClass* Owner, FText& OutName) const override;
+	virtual bool HasCompileErrors(FText& OutMessage) const override;
+};

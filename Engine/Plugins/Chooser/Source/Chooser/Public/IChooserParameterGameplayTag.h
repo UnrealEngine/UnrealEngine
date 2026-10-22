@@ -29,7 +29,7 @@ USTRUCT()
 struct FChooserParameterGameplayTagBase : public FChooserParameterBase
 {
 	GENERATED_BODY()
-	virtual bool GetValue(FChooserEvaluationContext& Context, const FGameplayTagContainer*& OutResult) const { return false; }
+	virtual bool GetValue(FChooserEvaluationContext& Context, FGameplayTagContainer& OutResult) const { return false; }
 	virtual bool SetValue(FChooserEvaluationContext& Context, const FGameplayTagContainer& Value) const { return false; }
 };
 

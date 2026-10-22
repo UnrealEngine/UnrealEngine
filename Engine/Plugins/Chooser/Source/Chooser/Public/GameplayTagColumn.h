@@ -26,7 +26,7 @@ public:
 	UPROPERTY(EditAnywhere, NoClear, Meta = (BindingType = "FGameplayTagContainer", BindingColor = "StructPinTypeColor"), Category = "Binding")
 	FChooserPropertyBinding Binding;
 
-	UE_API virtual bool GetValue(FChooserEvaluationContext& Context, const FGameplayTagContainer*& OutResult) const override;
+	UE_API virtual bool GetValue(FChooserEvaluationContext& Context, FGameplayTagContainer& OutResult) const override;
 	UE_API virtual bool SetValue(FChooserEvaluationContext& Context, const FGameplayTagContainer& Value) const override;
 
 	virtual void PostLoad() override

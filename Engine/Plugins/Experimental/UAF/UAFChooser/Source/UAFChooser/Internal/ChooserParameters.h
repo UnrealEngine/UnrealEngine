@@ -8,6 +8,7 @@
 #include "ChooserParameterName.h"
 #include "IChooserParameterRandomize.h"
 #include "IChooserParameterObject.h"
+#include "IChooserParameterGameplayTag.h"
 #include "IChooserParameterProxyTable.h"
 #include "IChooserParameterStruct.h"
 #include "BindableValue/UAFBindableOutputTypes.h"
@@ -347,4 +348,42 @@ struct TStructOpsTypeTraits<FProxyTableAnimProperty> : public TStructOpsTypeTrai
 		WithPostSerialize = true,
 	};
 #endif
+};
+
+USTRUCT(DisplayName = "Gameplay Tag Anim Param")
+struct FGameplayTagAnimProperty : public FChooserParameterGameplayTagBase
+{
+	GENERATED_BODY()
+public:
+
+	FGameplayTagAnimProperty();
+
+	UPROPERTY(DisplayName = "Value", EditAnywhere, Category="Value")
+	FBindableStruct Value;
+
+	virtual bool GetValue(FChooserEvaluationContext& Context, FGameplayTagContainer& OutResult) const override;
+	virtual bool SetValue(FChooserEvaluationContext& Context, const FGameplayTagContainer& InValue) const override;
+
+	virtual void GetDisplayName(FText& OutName) const override;
+	virtual void GetContainerName(IHasContextClass* Owner, FText& OutName) const override;
+	virtual void AddSearchNames(FStringBuilderBase& Builder) const override;
+};
+
+USTRUCT(DisplayName = "Gameplay Tag Query Anim Param")
+struct FGameplayTagQueryAnimProperty : public FChooserParameterGameplayTagQueryBase
+{
+	GENERATED_BODY()
+public:
+
+	FGameplayTagQueryAnimProperty();
+
+	UPROPERTY(DisplayName = "Output", EditAnywhere, Category="Output")
+	FBindableOutputStruct Output;
+
+	virtual bool SetValue(FChooserEvaluationContext& Context, const FGameplayTagQuery& InValue) const override;
+
+	virtual void GetDisplayName(FText& OutName) const override;
+	virtual void GetContainerName(IHasContextClass* Owner, FText& OutName) const override;
+	virtual void AddSearchNames(FStringBuilderBase& Builder) const override;
+	virtual bool HasCompileErrors(FText& OutMessage) const override;
 };
