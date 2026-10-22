@@ -29,6 +29,7 @@
 class UAnimSequence;
 class USkeletalMeshComponent;
 struct FKeyDataOptimizationParams;
+struct FMovieSceneRootEvaluationTemplateInstance;
 
 namespace UE::MovieScene
 {
@@ -68,6 +69,32 @@ namespace UE::MovieScene
 		FName ControlName;
 		int32 IndexWithinControl;
 		uint32 EntitySystemID;
+	};
+
+	/**
+	 * Interrogates the control rig track that owns SectionToKey at Time, reusing the result while a FScopedControlRigInterrogationCache is active.
+	 *
+	 * @param SectionToKey     The section being keyed; its outer track is interrogated
+	 * @param BindingOverride  The bound object to interrogate for
+	 * @param Time             The time to interrogate at
+	 * @param TickResolution   The tick resolution of Time
+	 * @param RootTemplate     The template whose actuators are copied into the interrogation
+	 */
+	CONTROLRIG_API TSharedRef<const FMovieSceneInterrogationData> InterrogateControlRigSection(UMovieSceneSection* SectionToKey, UObject* BindingOverride, FFrameNumber Time, FFrameRate TickResolution, const FMovieSceneRootEvaluationTemplateInstance& RootTemplate);
+
+	/**
+	 * Caches InterrogateControlRigSection results per section to key, bound object and time while in scope.
+	 * Game thread only; nested scopes share the outermost cache.
+	 */
+	struct FScopedControlRigInterrogationCache
+	{
+		CONTROLRIG_API FScopedControlRigInterrogationCache();
+		CONTROLRIG_API ~FScopedControlRigInterrogationCache();
+
+	private:
+		UE_NONCOPYABLE(FScopedControlRigInterrogationCache);
+
+		bool bIsOutermost = false;
 	};
 
 } // namespace UE::MovieScene
