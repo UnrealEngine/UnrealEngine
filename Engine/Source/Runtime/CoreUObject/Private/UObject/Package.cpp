@@ -18,6 +18,7 @@
 #include "UObject/LinkerSave.h"
 #include "UObject/LinkerManager.h"
 #include "UObject/MetaData.h"
+#include "UObject/ObjectRedirector.h"
 #include "UObject/PackageResourceManager.h"
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectThreadContext.h"
@@ -279,29 +280,35 @@ UObject* UPackage::FindAssetInPackage(EObjectFlags RequiredTopLevelFlags) const
 {
 	UObject* Asset = nullptr;
 	bool bAssetValid = false;
+	bool bAssetIsRedirector = false;
 
-	ForEachObjectWithPackage(this, [&Asset, &bAssetValid, RequiredTopLevelFlags](UObject* Object)
+	ForEachObjectWithPackage(this, [&Asset, &bAssetValid, &bAssetIsRedirector, RequiredTopLevelFlags](UObject* Object)
 		{
 			if (Object->IsAsset() && !UE::AssetRegistry::FFiltering::ShouldSkipAsset(Object) &&
 				(RequiredTopLevelFlags == RF_NoFlags || Object->HasAnyFlags(RequiredTopLevelFlags)))
 			{
 				const bool bIsValid = IsValid(Object);
 				const bool bIsUAsset = FAssetData::IsUAsset(Object);
+				// A redirector left in a package next to another asset (for example after a rename) must not be chosen over
+				// that asset, otherwise which one is returned depends on the order the objects are iterated in.
+				const bool bIsRedirector = Object->IsA<UObjectRedirector>();
 
 				if (!Asset)
 				{
 					Asset = Object;
 					bAssetValid = bIsValid;
+					bAssetIsRedirector = bIsRedirector;
 					// stop iterating if Asset is valid and also a UAsset
 					return !(bIsValid && bIsUAsset);
 				}
 				else if(bIsValid)
 				{
-					// Overwrite found asset if previous was invalid or new one is a UAsset
-					if (!bAssetValid || bIsUAsset)
+					// Overwrite found asset if previous was invalid, new one is a UAsset, or previous was a redirector and the new one is not
+					if (!bAssetValid || bIsUAsset || (bAssetIsRedirector && !bIsRedirector))
 					{
 						Asset = Object;
 						bAssetValid = true;
+						bAssetIsRedirector = bIsRedirector;
 					}
 					// stop iterating if found asset is a UAsset
 					return !bIsUAsset;
