@@ -360,8 +360,8 @@ namespace UnrealBuildTool
 				IEnumerable<VisualStudioInstallation> installations = MicrosoftPlatformSDK.FindVisualStudioInstallations(Logger)
 					.Where(x => WindowsPlatform.HasCompiler(x.Compiler, UnrealArch.X64, Logger));
 
-				// Get the corresponding project file format
-				VCProjectFileFormat format = VCProjectFileFormat.Default;
+				// Get the corresponding project file format, defaulted to 2026 if none are found
+				VCProjectFileFormat format = VCProjectFileFormat.VisualStudio2026;
 				foreach (VisualStudioInstallation installation in installations)
 				{
 					if (installation.Compiler == WindowsCompiler.VisualStudio2022)
