@@ -31,19 +31,12 @@ public:
 	/** The name of the operation holding the lock; empty when the lock is free. */
 	UE_API const FString& GetHolderName() const;
 
-	/** Records that a script used one of the asset's tools, so whoever owns the lock can tell an idle asset from a busy one. */
-	UE_API void MarkUsed();
-
-	/** When a script last used one of the asset's tools, in FPlatformTime::Seconds; 0 if never. */
-	UE_API double GetLastUseTime() const;
-
 private:
 	friend class FCharacterEditOperation;
 
 	TWeakObjectPtr<UObject> Asset;
 	FString HolderName;
 	bool bIsHeld = false;
-	double LastUseTime = 0.0;
 };
 
 /**

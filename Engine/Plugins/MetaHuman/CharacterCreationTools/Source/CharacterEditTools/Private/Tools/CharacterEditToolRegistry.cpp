@@ -11,22 +11,8 @@
 
 bool UCharacterEditToolRegistry::Register(UCharacterEditToolBase* InTool)
 {
-	if (!InTool)
+	if (!InTool || !ensure(!InTool->ToolName.IsNone()))
 	{
-		return false;
-	}
-
-	const TObjectPtr<UCharacterEditToolBase>* Registered = Tools.Find(InTool->ToolName);
-	if (Registered && *Registered == InTool)
-	{
-		return true;
-	}
-
-	// A refused tool is shut down here, since callers often ignore the result and ShutdownAll will never reach it.
-	if (!ensure(!InTool->ToolName.IsNone())
-		|| !ensureMsgf(!Registered, TEXT("A tool named %s is already registered."), *InTool->ToolName.ToString()))
-	{
-		InTool->Shutdown();
 		return false;
 	}
 
