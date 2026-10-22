@@ -245,7 +245,7 @@ bool SMHTechContourViewer::ContainsData() const
 {
 	bool bContainsData = false;
 
-	const UMHTechContourState* ContourData = CurveDataController.IsValid() ? CurveDataController->GetContourData() : nullptr;
+	const UMHTechContourState* ContourData = CurveDataController.IsValid() ? CurveDataController->GetContourData().Get() : nullptr;
 	if (ContourData)
 	{
 		bContainsData = ContourData->FrameTrackingContourData.ContainsData();

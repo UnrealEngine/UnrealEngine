@@ -524,6 +524,12 @@ bool FMHTechContourDragDensityTest::RunTest(const FString&)
 {
 	for (const int32 PointCount : { 2, 3, 26 })
 	{
+		if (PointCount < 2)
+		{
+			AddError(TEXT("Contour drag fixture requires at least two dense points"));
+			return false;
+		}
+
 		FFrameTrackingContourData TrackingData;
 		FTrackingContour Curve;
 		Curve.StartPointName = TEXT("Start");
