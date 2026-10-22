@@ -41,7 +41,7 @@ void FCookLocalizationChunkDataGenerator::BeginGenerateChunkDataFiles(FBeginGene
 
 	UE_CLOGF(ChunkDataGenerator.IsSet() && ChunksToProcess != 0, LogCook, Error,
 		"Concurrency error: %d of the chunk(s) staged by the previous BeginGenerateChunkDataFiles were not generated - their localization data will be missing.", ChunksToProcess);
-	ChunkDataGenerator.Emplace(CatchAllChunkId, MoveTemp(Targets), AllCulturesToCook);
+	ChunkDataGenerator.Emplace(CatchAllChunkId, MoveTemp(Targets), AllCulturesToCook, Context.GetAllChunks());
 	ChunksToProcess = Context.GetCurrentChunkIds().Num();
 
 	// Nothing will call GenerateChunkDataFiles, so the countdown below would never reach the finalize step. Warning

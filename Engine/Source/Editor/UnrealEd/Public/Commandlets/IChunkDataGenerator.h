@@ -4,6 +4,7 @@
 
 #include "CoreTypes.h"
 #include "Containers/Array.h"
+#include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Containers/UnrealString.h"
 #include "Templates/Function.h"
@@ -37,15 +38,26 @@ public:
 		 * exist on disk from previous cooks, and should be deleted.
 		 */
 		TConstArrayView<int32> GetCurrentChunkIds();
+		/** Get the map from each ChunkId referenced by the current cook to the names of the packages in that chunk. */
+		const TMap<int32, TSet<FName>>& GetAllChunks();
 		/** The TargetPlatform for which chunks are being generated. */
 		const ITargetPlatform* GetTargetPlatform();
 		/** The sandbox location that staging data for this chunks should be written to. */
 		FSandboxPlatformFile* GetSandboxFile();
 
 	private:
+		FBeginGenerateContext(TConstArrayView<int32> InCurrentChunkIds, const TMap<int32, TSet<FName>>& InAllChunks, const ITargetPlatform* InTargetPlatform, FSandboxPlatformFile* InSandboxFile)
+			: CurrentChunkIds(InCurrentChunkIds)
+			, AllChunks(InAllChunks)
+			, TargetPlatform(InTargetPlatform)
+			, SandboxFile(InSandboxFile)
+		{
+		}
+
 		TConstArrayView<int32> CurrentChunkIds;
-		const ITargetPlatform* TargetPlatform = nullptr;
-		FSandboxPlatformFile* SandboxFile = nullptr;
+		const TMap<int32, TSet<FName>>& AllChunks;
+		const ITargetPlatform* TargetPlatform;
+		FSandboxPlatformFile* SandboxFile;
 
 		friend FAssetRegistryGenerator;
 	};
@@ -88,6 +100,10 @@ private:
 inline TConstArrayView<int32> IChunkDataGenerator::FBeginGenerateContext::GetCurrentChunkIds()
 {
 	return CurrentChunkIds;
+}
+inline const TMap<int32, TSet<FName>>& IChunkDataGenerator::FBeginGenerateContext::GetAllChunks()
+{
+	return AllChunks;
 }
 inline const ITargetPlatform* IChunkDataGenerator::FBeginGenerateContext::GetTargetPlatform()
 {

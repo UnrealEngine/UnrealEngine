@@ -641,6 +641,7 @@ bool FAssetRegistryGenerator::GenerateStreamingInstallManifest(int64 InOverrideC
 
 	FDefaultPakFileRules DefaultPakFileRules;
 	TArray<int32> ReferencedChunkIds;
+	TMap<int32, TSet<FName>> AllChunks;
 	TArray<bool> FinalChunkIsReferenced;
 	FinalChunkIsReferenced.SetNum(FinalChunkManifests.Num());
 	ReferencedChunkIds.Reserve(FinalChunkManifests.Num());
@@ -678,16 +679,23 @@ bool FAssetRegistryGenerator::GenerateStreamingInstallManifest(int64 InOverrideC
 
 		FinalChunkIsReferenced[PakchunkIndex] = true;
 		ReferencedChunkIds.Add(PakchunkIndex);
+
+		if (ChunkDataGenerators.Num() > 0)
+		{
+			TSet<FName>& PackagesInChunk = AllChunks.Emplace(PakchunkIndex);
+			PackagesInChunk.Reserve(Manifest->Num());
+			for (const auto& ChunkManifestPair : *Manifest)
+			{
+				PackagesInChunk.Add(ChunkManifestPair.Key);
+			}
+		}
 	}
 	// TOOD: Need to make a public interface for FCookSandbox and pass it into GenerateChunkDataFiles instead of the
 	// internal FSandboxPlatformFile, in case any of the generators need to correctly map files in remapped plugins
 	FSandboxPlatformFile& SandboxPlatformFile = InSandboxFile.GetSandboxPlatformFile();
 	if (ChunkDataGenerators.Num() > 0)
 	{
-		IChunkDataGenerator::FBeginGenerateContext BeginContext;
-		BeginContext.CurrentChunkIds = ReferencedChunkIds;
-		BeginContext.TargetPlatform = TargetPlatform;
-		BeginContext.SandboxFile = &SandboxPlatformFile;
+		IChunkDataGenerator::FBeginGenerateContext BeginContext(ReferencedChunkIds, AllChunks, TargetPlatform, &SandboxPlatformFile);
 		for (const TSharedRef<IChunkDataGenerator>& ChunkDataGenerator : ChunkDataGenerators)
 		{
 			ChunkDataGenerator->BeginGenerateChunkDataFiles(BeginContext);
@@ -805,13 +813,7 @@ bool FAssetRegistryGenerator::GenerateStreamingInstallManifest(int64 InOverrideC
 			// Allow the extra data generation steps to run and add their output to the manifest
 			if (ChunkDataGenerators.Num() > 0 && SubChunkIndex == 0)
 			{
-				TSet<FName> PackagesInChunk;
-				PackagesInChunk.Reserve(Manifest->Num());
-				for (const auto& ChunkManifestPair : *Manifest)
-				{
-					PackagesInChunk.Add(ChunkManifestPair.Key);
-				}
-
+				const TSet<FName>& PackagesInChunk = AllChunks.FindChecked(PakchunkIndex);
 				for (const TSharedRef<IChunkDataGenerator>& ChunkDataGenerator : ChunkDataGenerators)
 				{
 					ChunkDataGenerator->GenerateChunkDataFiles(PakchunkIndex, PackagesInChunk, TargetPlatform, &SandboxPlatformFile, ChunkFilenames);

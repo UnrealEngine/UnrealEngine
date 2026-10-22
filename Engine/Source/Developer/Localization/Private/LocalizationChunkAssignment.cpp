@@ -104,10 +104,9 @@ int32 GenerateLocalizationByChunk(const FString& CookOutputDir, const FString& P
 		return FChunkedLocalizationTarget::MakeProjectTarget(TargetName, LocalizationContentRoot, LocalizationMetadataRoot);
 	});
 
-	FLocalizationChunkDataGenerator Generator(CatchAllChunkId, MoveTemp(Targets), MoveTemp(AllCulturesToCook));
 	// Containers sharing a chunk id (pakchunkN alongside its optional/ondemand/named variants) are merged first,
 	// so a later container cannot stomp the LocRes an earlier one generated for that id.
-	TMap<int32, TArray<FName>> ChunkIntegerToPackages;
+	TMap<int32, TSet<FName>> AllChunks;
 	int32 UnresolvedContainers = 0;
 	for (const TPair<FString, TArray<FName>>& Entry : ChunkPackages)
 	{
@@ -117,23 +116,23 @@ int32 GenerateLocalizationByChunk(const FString& CookOutputDir, const FString& P
 			++UnresolvedContainers;
 			continue;
 		}
-		TArray<FName>& Packages = ChunkIntegerToPackages.FindOrAdd(ChunkId);
+		TSet<FName>& Packages = AllChunks.FindOrAdd(ChunkId);
 		Packages.Reserve(Packages.Num() + Entry.Value.Num());
 		Packages.Append(Entry.Value);
 	}
-	for (const TPair<int32, TArray<FName>>& Entry : ChunkIntegerToPackages)
+
+	FLocalizationChunkDataGenerator Generator(CatchAllChunkId, MoveTemp(Targets), MoveTemp(AllCulturesToCook), AllChunks);
+	for (const TPair<int32, TSet<FName>>& Entry : AllChunks)
 	{
-		const int32 ChunkId = Entry.Key;
-		const TSet<FName> PackageSet(Entry.Value);
 		TArray<FString> OutFiles;
-		Generator.GenerateChunkData(ChunkId, PackageSet, OutFiles);
+		Generator.GenerateChunkData(Entry.Key, Entry.Value, OutFiles);
 	}
 
 	// Every chunk has been generated, so each target's primary LocMeta can now declare the chunks it was split across
 	const bool bAllTargetsSucceed = Generator.FinalizeGeneratedChunks();
 
 	UE_LOGF(LogLocalizationChunking, Display, "GenerateLocalizationByChunk complete: %d container(s) resolved to %d chunk id(s); %d container(s) skipped",
-		ChunkPackages.Num() - UnresolvedContainers, ChunkIntegerToPackages.Num(), UnresolvedContainers);
+		ChunkPackages.Num() - UnresolvedContainers, AllChunks.Num(), UnresolvedContainers);
 
 	if (!bAllTargetsSucceed)
 	{
