@@ -173,9 +173,9 @@ void FAIAssistantUserSettingsTest::Define()
 		{
 			// The config path does not fail closed the way an unrecognized wire value does:
 			// an unparseable name leaves the property at whatever it held, which for a user
-			// who never touched it is the Write member initializer, not None. LoadConfig is
-			// what makes the typo visible, so the error it logs is the contract here and is
-			// expected rather than incidental.
+			// who never touched it is the member initializer in the header, not None.
+			// LoadConfig is what makes the typo visible, so the error it logs is the contract
+			// here and is expected rather than incidental.
 			AddExpectedErrorPlain(
 				TEXT("import failed for DefaultToolAccessPreference"),
 				EAutomationExpectedErrorFlags::Contains);

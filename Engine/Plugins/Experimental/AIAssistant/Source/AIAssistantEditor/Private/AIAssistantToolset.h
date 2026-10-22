@@ -30,7 +30,7 @@ public:
 	/// editor only advertises the value; enforcement lives with the assistant service.
 	UPROPERTY(Config, EditAnywhere, Category="Epic Developer Assistant")
 	EAIAssistantToolAccessPreference DefaultToolAccessPreference =
-		EAIAssistantToolAccessPreference::Write;
+		EAIAssistantToolAccessPreference::Auto;
 
 	virtual void OverrideConfigSection(FString& InOutSectionName) override { InOutSectionName = TEXT("/Script/AIAssistant.AIAssistantContextUser"); }
 };
