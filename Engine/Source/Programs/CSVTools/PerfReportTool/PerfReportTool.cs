@@ -24,7 +24,7 @@ namespace PerfReportTool
 	class Version
 	{
 		// Format: Major.Minor.Bugfix
-		private static string VersionString = "4.287.1";
+		private static string VersionString = "4.287.2";
 
 		public static string Get() { return VersionString; }
 	};
@@ -320,7 +320,10 @@ namespace PerfReportTool
 				);
 
 			bool cleanupTempCsv = false;
-			string tempCsv = Path.GetTempPath() + "dummy.csv";
+			// Unique directory so concurrent runs don't share the file; the filename stays fixed because
+			// it keys dumped variables when the metadata has no csvid.
+			string tempCsvDir = Path.Combine(Path.GetTempPath(), "PerfReportTool_" + Guid.NewGuid().ToString("N"));
+			string tempCsv = Path.Combine(tempCsvDir, "dummy.csv");
 			string csvDir = null;
 
 			bool bBulkMode = false;
@@ -444,8 +447,8 @@ namespace PerfReportTool
 
 						csvFilenames = new string[] { tempCsv };
 						string[] lines = { fakeValues, metaDataString };
-						File.Delete(csvFilenames[0]);
-						File.AppendAllLines(csvFilenames[0], lines);
+						Directory.CreateDirectory(tempCsvDir);
+						File.WriteAllLines(csvFilenames[0], lines);
 						cleanupTempCsv = true;
 					}
 					else
@@ -833,6 +836,12 @@ namespace PerfReportTool
 				}
 			}
 
+			// Before the fast-mode early return below.
+			if (cleanupTempCsv)
+			{
+				Directory.Delete(tempCsvDir, true);
+			}
+
 			if (variableDumpBuilder != null)
 			{
 				variableDumpBuilder.Dump();
@@ -844,11 +853,6 @@ namespace PerfReportTool
 					perfLog.LogTotalTiming();
 					return;
 				}
-			}
-
-			if (cleanupTempCsv)
-			{
-				File.Delete(tempCsv);
 			}
 
 			if (summaryTableJsonHelper != null)

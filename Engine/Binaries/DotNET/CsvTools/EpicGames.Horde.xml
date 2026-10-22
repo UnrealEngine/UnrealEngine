@@ -12880,6 +12880,46 @@
             The server's global config version number. Maps to the ConfigVersion enum on the server.
             </summary>
         </member>
+        <member name="P:EpicGames.Horde.Dashboard.GetDashboardConfigResponse.Holidays">
+            <summary>
+            Configured holiday events, in config order. Image bytes are served by a separate endpoint.
+            </summary>
+        </member>
+        <member name="T:EpicGames.Horde.Dashboard.GetDashboardHolidayResponse">
+            <summary>
+            Describes a holiday event shown on the dashboard
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Dashboard.GetDashboardHolidayResponse.Id">
+            <summary>
+            Unique identifier of the event
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Dashboard.GetDashboardHolidayResponse.Name">
+            <summary>
+            Display name of the event
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Dashboard.GetDashboardHolidayResponse.Start">
+            <summary>
+            First day of the event, inclusive: <c>yyyy-MM-dd</c>, for a one-off event or <c>MM-dd</c> for one that recurs every year
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Dashboard.GetDashboardHolidayResponse.End">
+            <summary>
+            Last day of the event, inclusive, in the same form as <see cref="P:EpicGames.Horde.Dashboard.GetDashboardHolidayResponse.Start"/>
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Dashboard.GetDashboardHolidayResponse.HasLogo">
+            <summary>
+            Whether the event has a logo image to fetch
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Dashboard.GetDashboardHolidayResponse.HasHeaderImage">
+            <summary>
+            Whether the event has a header image to fetch
+            </summary>
+        </member>
         <member name="T:EpicGames.Horde.Dashboard.GetDashboardArtifactTypeResponse">
             <summary>
             Describes an artifact type
@@ -17639,6 +17679,9 @@
         <member name="P:EpicGames.Horde.Jobs.ChangeQueryMessage.TemplateId">
             <inheritdoc/>
         </member>
+        <member name="P:EpicGames.Horde.Jobs.ChangeQueryMessage.TemplateIds">
+            <inheritdoc cref="P:EpicGames.Horde.Jobs.Templates.IChangeQuery.TemplateIds"/>
+        </member>
         <member name="P:EpicGames.Horde.Jobs.ChangeQueryMessage.Target">
             <inheritdoc/>
         </member>
@@ -19999,6 +20042,11 @@
         <member name="P:EpicGames.Horde.Jobs.Templates.IChangeQuery.TemplateId">
             <summary>
             The template id to query
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.Templates.IChangeQuery.TemplateIds">
+            <summary>
+            Additional template ids to query, each searched like TemplateId, up to ChangeQueryMaxTemplates in total. The highest change found wins, ignoring jobs older than ChangeQueryTemplateIdsMaxAgeDays.
             </summary>
         </member>
         <member name="P:EpicGames.Horde.Jobs.Templates.IChangeQuery.Target">
