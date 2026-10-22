@@ -26,6 +26,8 @@
 #include "HAL/PlatformOutputDevices.h"
 #include "HAL/PlatformProperties.h"
 #include "Interfaces/IPluginManager.h"
+#include "IPythonScriptPlugin.h"
+#include "NativeClassIndex.h"
 #include "ModuleDescriptor.h"
 #include "PluginDescriptor.h"
 #include "PluginReferenceDescriptor.h"
@@ -62,6 +64,7 @@
 #include "ToolsetCore/ToolsetProvider.h"
 #include "Virtualization/VirtualizationSystem.h"
 #include "ToolsetRegistry/ToolsetDefinition.h"
+#include "UObject/CoreRedirects.h"
 #include "UObject/Package.h"
 #include "UObject/PackageResourceManager.h"
 #include "UObject/UObjectBase.h"
@@ -105,6 +108,230 @@ static void PrewarmGameThreadOnlySingletons(TArray<FTimingEntry>& StartupTimings
 	// never sees it only because UEngine::Init logs the texture-streaming state first.
 	IStreamingManager::Get();
 	LOG_TIME("streaming manager");
+}
+
+// Start the runtime modules of the plugins Plugin depends on, recursively, as boot would have before Plugin's own
+// modules: code commonly assumes them up (UGameFeaturesSubsystem::Get() dereferences an engine subsystem that only
+// exists once the GameFeatures module has started). Editor-type modules are left alone: they tend to assume a full
+// editor (RewindDebugger's startup requires LevelEditor already loaded).
+static void LoadPluginDependencyModules(const IPlugin& Plugin, TSet<FString>& Visited)
+{
+	for (const FPluginReferenceDescriptor& Dependency : Plugin.GetDescriptor().Plugins)
+	{
+		// A disabled reference mustn't mark the plugin visited: another plugin may depend on it enabled
+		if (!Dependency.bEnabled)
+		{
+			continue;
+		}
+		bool bAlreadyVisited = false;
+		Visited.Add(Dependency.Name, &bAlreadyVisited);
+		if (bAlreadyVisited)
+		{
+			continue;
+		}
+		if (TSharedPtr<IPlugin> DependencyPlugin = IPluginManager::Get().FindPlugin(Dependency.Name))
+		{
+			LoadPluginDependencyModules(*DependencyPlugin, Visited);
+			for (const FModuleDescriptor& Module : DependencyPlugin->GetDescriptor().Modules)
+			{
+				const bool bRuntimeModule = Module.Type == EHostType::Runtime || Module.Type == EHostType::RuntimeNoCommandlet || Module.Type == EHostType::RuntimeAndProgram;
+				if (bRuntimeModule && Module.IsLoadedInCurrentConfiguration() && !FModuleManager::Get().IsModuleLoaded(Module.Name))
+				{
+					FModuleManager::Get().LoadModule(Module.Name);
+				}
+			}
+		}
+	}
+}
+
+// Starts Module for a Python lookup. Editor modules are fair game here, unlike in LoadPluginDependencyModules: this
+// is the module the script named, and modules that assume a full editor get fixed as they turn up. Ones the plugin
+// says this host shouldn't load at all (server- or program-only, other platforms) are skipped, and ones that failed
+// to load are not retried. Called on the game thread only.
+static bool StartModuleForPythonName(FName Module, const FString& PythonName)
+{
+	if (FModuleManager::Get().IsModuleLoaded(Module))
+	{
+		return true;
+	}
+
+	static TSet<FName> FailedModules;
+	if (FailedModules.Contains(Module))
+	{
+		return false;
+	}
+
+	if (TSharedPtr<IPlugin> OwnerPlugin = IPluginManager::Get().GetModuleOwnerPlugin(Module))
+	{
+		const FModuleDescriptor* Descriptor = OwnerPlugin->GetDescriptor().Modules.FindByPredicate([Module](const FModuleDescriptor& Candidate) { return Candidate.Name == Module; });
+		if (Descriptor && !Descriptor->IsLoadedInCurrentConfiguration())
+		{
+			return false;
+		}
+		TSet<FString> Visited = { OwnerPlugin->GetName() };
+		LoadPluginDependencyModules(*OwnerPlugin, Visited);
+	}
+
+	if (FModuleManager::Get().LoadModule(Module))
+	{
+		UE_LOGF(LogUnrealConsole, Display, "Loaded module '%ls' for Python unreal.%ls", *Module.ToString(), *PythonName);
+		return true;
+	}
+	UE_LOGF(LogUnrealConsole, Warning, "Failed to load module '%ls' for Python unreal.%ls; not retrying it", *Module.ToString(), *PythonName);
+	FailedModules.Add(Module);
+	return false;
+}
+
+// The paths within a /Script package that a type Python calls PythonName may have. A ScriptName, current or
+// deprecated, names its type directly, and a type that has one is exposed under nothing else - not its engine name
+// nor its redirected old names. Otherwise Python uses the engine name, dropping an enum's E prefix
+// (unreal.SpriteCollisionMode for ESpriteCollisionMode) but keeping the C++ prefix of one that starts with a digit
+// (unreal.U3DThing for U3DThing), and a core redirect's old name is a deprecated name. Python names a delegate
+// signature Foo for FFoo, and flattens one declared in a class into Owner_Foo under the owner's Python name; a
+// top-level delegate's own name can contain '_', so every split is a candidate.
+static TArray<FString> GetPythonNameObjectPaths(const FString& PythonName)
+{
+	using namespace UE::UnrealConsole;
+
+	TArray<FString> Paths;
+	NativeClassIndex::FindEngineNamesForScriptName(PythonName, Paths);
+
+	auto AddEngineName = [&Paths](const FString& EngineName)
+	{
+		if (!NativeClassIndex::HasScriptName(EngineName))
+		{
+			Paths.AddUnique(EngineName);
+		}
+	};
+	AddEngineName(PythonName);
+	AddEngineName(TEXT("E") + PythonName);
+	if (PythonName.Len() > 1 && FCString::Strchr(TEXT("UAF"), PythonName[0]) && FChar::IsDigit(PythonName[1]))
+	{
+		AddEngineName(PythonName.Mid(1));
+	}
+
+	auto AddRedirected = [&Paths](ECoreRedirectFlags Type, const FString& OldName, const FString& OldOuter)
+	{
+		// A name nothing has created can't be a redirect's old name, and script names shouldn't grow the name table
+		const FName OldFName(*OldName, FNAME_Find);
+		const FName OldOuterFName = OldOuter.IsEmpty() ? NAME_None : FName(*OldOuter, FNAME_Find);
+		if (OldFName.IsNone() || (!OldOuter.IsEmpty() && OldOuterFName.IsNone()))
+		{
+			return;
+		}
+		const FCoreRedirectObjectName OldObjectName(OldFName, OldOuterFName, NAME_None);
+		const FCoreRedirectObjectName NewObjectName = FCoreRedirects::GetRedirectedName(Type, OldObjectName, ECoreRedirectMatchFlags::AllowPartialMatch);
+		if (NewObjectName.ObjectName == OldObjectName.ObjectName && NewObjectName.OuterName == OldObjectName.OuterName)
+		{
+			return;
+		}
+		const FString NewName = NewObjectName.ObjectName.ToString();
+		if (NewObjectName.OuterName.IsNone())
+		{
+			if (!NativeClassIndex::HasScriptName(NewName))
+			{
+				Paths.AddUnique(NewName);
+			}
+		}
+		else
+		{
+			Paths.AddUnique(NewObjectName.OuterName.ToString() + TEXT(":") + NewName);
+		}
+	};
+	AddRedirected(ECoreRedirectFlags::Type_Class, PythonName, FString());
+	AddRedirected(ECoreRedirectFlags::Type_Struct, PythonName, FString());
+	AddRedirected(ECoreRedirectFlags::Type_Enum, PythonName, FString());
+	AddRedirected(ECoreRedirectFlags::Type_Enum, TEXT("E") + PythonName, FString());
+
+	const TCHAR* DelegateSuffix = TEXT("__DelegateSignature");
+	Paths.AddUnique(PythonName + DelegateSuffix);
+	AddRedirected(ECoreRedirectFlags::Type_Function, PythonName + DelegateSuffix, FString());
+	TArray<FString> Owners;
+	for (int32 Index = PythonName.Find(TEXT("_"), ESearchCase::CaseSensitive); Index != INDEX_NONE; Index = PythonName.Find(TEXT("_"), ESearchCase::CaseSensitive, ESearchDir::FromStart, Index + 1))
+	{
+		const FString OwnerPythonName = PythonName.Left(Index);
+		const FString Delegate = PythonName.Mid(Index + 1) + DelegateSuffix;
+		Owners.Reset();
+		NativeClassIndex::FindEngineNamesForScriptName(OwnerPythonName, Owners);
+		if (!NativeClassIndex::HasScriptName(OwnerPythonName))
+		{
+			Owners.AddUnique(OwnerPythonName);
+		}
+		if (OwnerPythonName.Len() > 1 && FCString::Strchr(TEXT("UA"), OwnerPythonName[0]) && FChar::IsDigit(OwnerPythonName[1]))
+		{
+			Owners.AddUnique(OwnerPythonName.Mid(1));
+		}
+		for (const FString& Owner : Owners)
+		{
+			Paths.AddUnique(Owner + TEXT(":") + Delegate);
+			AddRedirected(ECoreRedirectFlags::Type_Function, Delegate, Owner);
+		}
+	}
+	return Paths;
+}
+
+// Python asked for unreal.<Name> and the module doesn't have it: find the type it would expose under that name,
+// starting the module that defines it if this host never did, and hand it back for Python to wrap.
+static const UField* ResolveMissingPythonName(const FString& PythonName)
+{
+	const TArray<FString> Paths = GetPythonNameObjectPaths(PythonName);
+
+	// The index only lists modules that aren't loaded. Python attribute lookup is case-sensitive, so only an exact
+	// match may start a module. Names it has nothing for are remembered (capped) so probes in a loop don't repeat
+	// the lookups.
+	struct FCaseSensitiveKeyFuncs : DefaultKeyFuncs<FString>
+	{
+		static bool Matches(const FString& A, const FString& B) { return A.Equals(B, ESearchCase::CaseSensitive); }
+		static uint32 GetKeyHash(const FString& Key) { return FCrc::StrCrc32(*Key); }
+	};
+	static TSet<FString, FCaseSensitiveKeyFuncs> NamesNotInIndex;
+	if (!NamesNotInIndex.Contains(PythonName))
+	{
+		TArray<FName> Modules;
+		for (const FString& Path : Paths)
+		{
+			UE::UnrealConsole::NativeClassIndex::FindModulesForType(Path, Modules, ESearchCase::CaseSensitive);
+		}
+		if (Modules.IsEmpty() && NamesNotInIndex.Num() < 4096)
+		{
+			NamesNotInIndex.Add(PythonName);
+		}
+		for (FName Module : Modules)
+		{
+			StartModuleForPythonName(Module, PythonName);
+		}
+	}
+
+	// A type can also be registered without its module started, when its DLL is only loaded as another module's
+	// import. Returning it unstarted would leave that module's subsystems uncreated.
+	TArray<UObject*> Candidates;
+	for (const FString& Path : Paths)
+	{
+		int32 LeafStart = INDEX_NONE;
+		Path.FindLastChar(TEXT(':'), LeafStart);
+		const FName LeafName(*Path.Mid(LeafStart + 1), FNAME_Find);
+		if (LeafName.IsNone())
+		{
+			continue;
+		}
+
+		Candidates.Reset();
+		StaticFindAllObjectsFast(Candidates, UField::StaticClass(), LeafName);
+		for (UObject* Candidate : Candidates)
+		{
+			const UPackage* Package = Candidate->GetPackage();
+			FNameBuilder PackageName(Package->GetFName());
+			if (!FPackageName::IsScriptPackage(PackageName.ToView()) || !Candidate->GetPathName(Package).Equals(Path, ESearchCase::CaseSensitive))
+			{
+				continue;
+			}
+			if (StartModuleForPythonName(FPackageName::GetShortFName(Package->GetFName()), PythonName))
+			{
+				return CastChecked<UField>(Candidate);
+			}
+		}
+	}
+	return nullptr;
 }
 
 // Phase names are compile-time literals with no characters JSON would escape, so they are written
@@ -367,6 +594,24 @@ void FUnrealConsole::Startup(const FString& InCmdLine, UE::UnrealConsole::EUnrea
 	// now redundant-but-harmless safety passes.
 	FModuleManager::Get().StartProcessingNewlyLoadedObjects();
 	LOG_TIME("start processing newly-loaded objects");
+
+	// Python's unreal.<Name> misses can start modules from here on; not before, for the reason above
+	IPythonScriptPlugin* Python = IPythonScriptPlugin::Get();
+	if (Python != nullptr)
+	{
+		FOnPythonResolveMissingUnrealName& Resolver = Python->OnResolveMissingUnrealName();
+		if (ensureMsgf(!Resolver.IsBound(), TEXT("Another resolver already owns OnResolveMissingUnrealName")))
+		{
+			Resolver.BindStatic(&ResolveMissingPythonName);
+			UE::UnrealConsole::AddShutdownCleanup(TEXT("Python resolver"), []()
+			{
+				if (IPythonScriptPlugin* PythonAtShutdown = IPythonScriptPlugin::Get())
+				{
+					PythonAtShutdown->OnResolveMissingUnrealName().Unbind();
+				}
+			});
+		}
+	}
 
 	const TCHAR* McpStartupCmdLine = FCommandLine::Get();
 	if (FParse::Param(McpStartupCmdLine, TEXT("mcp")) && !FParse::Param(McpStartupCmdLine, TEXT("interactive")))
