@@ -4,9 +4,9 @@
 #include "Cache/AudioInsightsCacheManager.h"
 #include "IAudioInsightsModule.h"
 #include "Messages/BookmarkTraceMessages.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Trace/Analyzer.h"
 #include "TraceServices/Model/AnalysisSession.h"
-#include "TraceServices/Utils.h"
 
 namespace UE::Audio::Insights
 {
@@ -22,6 +22,23 @@ namespace UE::Audio::Insights
 	FName FBookmarkTraceProvider::GetName_Static()
 	{
 		return "AudioInsightsBookmarkProvider";
+	}
+
+	TArray<FAudioInsightsBookmark> FBookmarkTraceProvider::FindBookmarks(const double InStartTime, const double InEndTime) const
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FBookmarkTraceProvider::FindBookmarks);
+
+		const int32 PrefixLength = FCString::Strlen(AudioInsightsBookmarkPrefix);
+		TArray<FAudioInsightsBookmark> Bookmarks;
+
+		const FAudioInsightsCacheManager& CacheManager = IAudioInsightsModule::GetChecked().GetCacheManager();
+
+		CacheManager.IterateOverRange<FBookmarkTraceMessage>(BookmarkMessageNames::Bookmark, InStartTime, InEndTime, [&Bookmarks, PrefixLength](const FBookmarkTraceMessage& InMessage)
+		{
+			Bookmarks.Add(FAudioInsightsBookmark{ .Time = InMessage.Timestamp, .Label = InMessage.Label.RightChop(PrefixLength) });
+		});
+
+		return Bookmarks;
 	}
 
 	UE::Trace::IAnalyzer* FBookmarkTraceProvider::ConstructAnalyzer(TraceServices::IAnalysisSession& InSession)
@@ -52,24 +69,11 @@ namespace UE::Audio::Insights
 					return OnEventFailure(RouteId, Style, Context);
 				}
 
-				const uint64 Cycle = Context.EventData.GetValue<uint64>("Cycle");
-				const double Timestamp = Context.EventTime.AsSeconds(Cycle);
-
-				// Decode FormatArgs the same way the engine's FBookmarksAnalyzer decodes this same event; "Legacy" only refers to its fallback to the event attachment for old traces
-				const TArrayView<const uint8> FormatArgs = TraceServices::FTraceAnalyzerUtils::LegacyAttachmentArray("FormatArgs", Context);
-
-				// All Audio Insights bookmarks carry the full label as a single string argument ("%s"),
-				// both from TraceAudioInsightsBookmark and from the Trace.Bookmark console command, so the
-				// label can be decoded without the Misc/BookmarkSpec format string. Bookmarks emitted with
-				// any other format decode to a non-matching string and are filtered out below.
-				TCHAR Label[1024];
-				TCHAR Temp[1024];
-				TraceServices::StringFormat(Label, UE_ARRAY_COUNT(Label) - 1, Temp, UE_ARRAY_COUNT(Temp) - 1, TEXT("%s"), FormatArgs.GetData());
-
 				// Only cache bookmarks that originate from Audio Insights
-				if (FStringView(Label).StartsWith(AudioInsightsBookmarkPrefix, ESearchCase::CaseSensitive))
+				FBookmarkTraceMessage Message(Context);
+				if (FStringView(Message.Label).StartsWith(AudioInsightsBookmarkPrefix, ESearchCase::CaseSensitive))
 				{
-					CacheManager.AddMessageToCache(MakeShared<FBookmarkTraceMessage>(Timestamp, FString(Label)));
+					CacheManager.AddMessageToCache(MakeShared<FBookmarkTraceMessage>(MoveTemp(Message)));
 				}
 
 				return OnEventSuccess(RouteId, Style, Context);

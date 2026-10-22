@@ -1,0 +1,87 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#pragma once
+
+#include <atomic>
+
+#include "Containers/Array.h"
+#include "Containers/Ticker.h"
+#include "Containers/UnrealString.h"
+#include "Delegates/IDelegateInstance.h"
+#include "EditorSubsystem.h"
+#include "Queries/AudioInsightsQueryTypes.h"
+#include "UObject/ObjectPtr.h"
+
+#include "AudioInsightsQuerySubsystem.generated.h"
+
+#define UE_API AUDIOINSIGHTSEDITOR_API
+
+class UAsyncFunctionResultVoid;
+
+// Script entry point for Audio Insights queries. Plugins attach their own queries as ScriptMethod functions that take this subsystem first.
+// Queries read the running trace analysis on the game thread. Methods raise script errors for caller mistakes (reversed time range,
+// unknown device) and while analysis is not running, never for an empty result.
+UCLASS(MinimalAPI)
+class UAudioInsightsQuerySubsystem : public UEditorSubsystem
+{
+	GENERATED_BODY()
+
+public:
+	// UEditorSubsystem interface overrides
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	virtual void Deinitialize() override;
+
+	UFUNCTION(BlueprintCallable, Category = "Audio Insights|Queries")
+	UE_API bool IsAnalysisActive() const;
+
+	// Starts trace analysis the way the Audio Insights tab does, selecting the tab's default device if none is selected.
+	// Completes once the analysis session has begun, immediately if it already has.
+	// The subsystem keeps the result alive until it completes, so callers don't need to hold a reference to it.
+	UFUNCTION(BlueprintCallable, Category = "Audio Insights|Queries")
+	UE_API UAsyncFunctionResultVoid* StartAnalysis();
+
+	// Stops trace analysis started by Audio Insights. Raises for a trace started elsewhere, which keeps running.
+	UFUNCTION(BlueprintCallable, Category = "Audio Insights|Queries")
+	UE_API void StopAnalysis();
+
+	// Every audio device; bIsSelected marks the one the UI world filter shows.
+	UFUNCTION(BlueprintCallable, Category = "Audio Insights|Queries")
+	UE_API TArray<FAudioInsightsAudioDevice> GetAudioDevices() const;
+
+	UFUNCTION(BlueprintCallable, Category = "Audio Insights|Queries")
+	UE_API FAudioInsightsTimeInfo GetTimeInfo() const;
+
+	// Emits an Audio Insights bookmark and returns its approximate trace time. FindBookmarks returns the exact time once the bookmark is analyzed.
+	UFUNCTION(BlueprintCallable, Category = "Audio Insights|Queries")
+	UE_API double AddBookmark(const FString& Label);
+
+	UFUNCTION(BlueprintCallable, Category = "Audio Insights|Queries")
+	UE_API TArray<FAudioInsightsBookmark> FindBookmarks(double StartTime, double EndTime) const;
+
+	// Checks shared by every hub method and by plugin ScriptMethod libraries. Each raises a script error and returns false when it fails.
+	UE_API bool RequireAnalysisActive() const;
+	
+	UE_API bool RequireKnownDevice(const int64 InDeviceId) const;
+	
+	// For history queries, which also accept ids of destroyed devices, e.g. a PIE device after PIE ends; the cache keeps their data.
+	UE_API bool RequireDeviceIdInRange(const int64 InDeviceId) const;
+	
+	UE_API bool RequireTimeRange(const double InStartTime, const double InEndTime) const;
+
+private:
+	void OnAnalysisStarting(const double InTimestamp);
+	bool TickPendingStart(float InDeltaTime);
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAsyncFunctionResultVoid> PendingStart;
+
+	FTSTicker::FDelegateHandle PendingStartTickerHandle;
+	FDelegateHandle OnAnalysisStartingHandle;
+
+	double PendingStartRequestTime = 0.0;
+	uint32 PendingStartGeneration  = 0;
+
+	// Bumped each time an analysis session begins; the trace module broadcasts it from the analysis thread.
+	std::atomic<uint32> AnalysisGeneration { 0 };
+};
+
+#undef UE_API

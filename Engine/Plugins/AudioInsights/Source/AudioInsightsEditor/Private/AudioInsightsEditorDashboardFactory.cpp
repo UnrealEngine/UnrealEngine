@@ -451,6 +451,25 @@ namespace UE::Audio::Insights
 		return ActiveDeviceId;
 	}
 
+	void FEditorDashboardFactory::InitDefaultDevice()
+	{
+		using namespace EditorDashboardFactoryPrivate;
+
+		FAudioDeviceManager* const DeviceManager = FAudioDeviceManager::Get();
+
+		if (DeviceManager && !DeviceManager->IsValidAudioDevice(ActiveDeviceId))
+		{
+			ActiveDeviceId = GetDefaultWorldFilterDeviceId(*DeviceManager);
+
+			OnActiveAudioDeviceChanged.Broadcast();
+		}
+	}
+
+	FText FEditorDashboardFactory::GetDeviceDisplayName(const ::Audio::FDeviceId InDeviceId)
+	{
+		return EditorDashboardFactoryPrivate::GetDebugNameFromDeviceId(InDeviceId);
+	}
+
 	FEditorDashboardFactory::FEditorDashboardFactory()
 	{
 		FDashboardAssetCommands::Register();

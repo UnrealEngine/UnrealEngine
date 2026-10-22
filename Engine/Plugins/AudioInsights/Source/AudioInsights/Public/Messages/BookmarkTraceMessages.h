@@ -25,6 +25,9 @@ namespace UE::Audio::Insights
 	{
 		UE_API FBookmarkTraceMessage(double InTimestamp, const FString& InLabel);
 
+		// Decodes a Misc/Bookmark event. The label is only meaningful for bookmarks that carry it as a single "%s" argument (see FBookmarkTraceProvider).
+		UE_API FBookmarkTraceMessage(const Trace::IAnalyzer::FOnEventContext& InContext);
+
 		virtual uint64 GetID() const override { return 0; }
 		virtual const FName GetMessageName() const override { return BookmarkMessageNames::Bookmark; }
 		virtual UE_API uint32 GetSizeOf() const override;

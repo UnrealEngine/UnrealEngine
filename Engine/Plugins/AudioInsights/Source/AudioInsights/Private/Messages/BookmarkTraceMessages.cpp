@@ -4,6 +4,7 @@
 #include "ProfilingDebugging/FormatArgsTrace.h"
 #include "ProfilingDebugging/MiscTrace.h"
 #include "Trace/TraceWriter.h"
+#include "TraceServices/Utils.h"
 #include "TraceWriter/CacheWriteHandler.h"
 
 #if !WITH_EDITOR
@@ -40,6 +41,25 @@ namespace UE::Audio::Insights
 		: Label(InLabel)
 	{
 		Timestamp = InTimestamp;
+	}
+
+	FBookmarkTraceMessage::FBookmarkTraceMessage(const Trace::IAnalyzer::FOnEventContext& InContext)
+	{
+		const uint64 Cycle = InContext.EventData.GetValue<uint64>("Cycle");
+		Timestamp = InContext.EventTime.AsSeconds(Cycle);
+
+		// Decode FormatArgs the same way the engine's FBookmarksAnalyzer decodes this same event; "Legacy" only refers to its fallback to the event attachment for old traces
+		const TArrayView<const uint8> FormatArgs = TraceServices::FTraceAnalyzerUtils::LegacyAttachmentArray("FormatArgs", InContext);
+
+		// All Audio Insights bookmarks carry the full label as a single string argument ("%s"),
+		// both from TraceAudioInsightsBookmark and from the Trace.Bookmark console command, so the
+		// label can be decoded without the Misc/BookmarkSpec format string. Bookmarks emitted with
+		// any other format decode to a non-matching string and are filtered out by the provider.
+		TCHAR DecodedLabel[1024];
+		TCHAR Temp[1024];
+		TraceServices::StringFormat(DecodedLabel, UE_ARRAY_COUNT(DecodedLabel) - 1, Temp, UE_ARRAY_COUNT(Temp) - 1, TEXT("%s"), FormatArgs.GetData());
+
+		Label = DecodedLabel;
 	}
 
 	uint32 FBookmarkTraceMessage::GetSizeOf() const
