@@ -3527,6 +3527,12 @@ void UNiagaraComponent::AppendToClassSchema(FAppendToClassSchemaContext& Context
 		const FGuid DataInterfaceNamingVersion(0x5D67173D, 0xE8F740FA, 0x8DB9CDF8, 0x3F50993E);
 		Context.Update(&DataInterfaceNamingVersion, sizeof(FGuid));
 	}
+
+	// Override data interfaces are named with MakeOverrideStoreDataInterfaceName or keep the name they were loaded with, and child
+	// templates and level instances import them by name from other packages. Change this guid whenever that naming changes so every
+	// package with a Niagara component recooks together.
+	constexpr FGuid OverrideDataInterfaceNamingGuid(0x8C3E61B2, 0x4A0D4F95, 0xB27E15C9, 0xD4F0A836);
+	Context.Update(&OverrideDataInterfaceNamingGuid, sizeof(OverrideDataInterfaceNamingGuid));
 }
 
 void UNiagaraComponent::DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass)
@@ -3538,16 +3544,6 @@ void UNiagaraComponent::DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutC
 	{
 		OutConstructClasses.Add(FTopLevelAssetPath(DataInterfaceClass));
 	}
-}
-
-void UNiagaraComponent::AppendToClassSchema(FAppendToClassSchemaContext& Context)
-{
-	Super::AppendToClassSchema(Context);
-	// Override data interfaces are named with MakeOverrideStoreDataInterfaceName or keep the name they were loaded with, and child
-	// templates and level instances import them by name from other packages. Change this guid whenever that naming changes so every
-	// package with a Niagara component recooks together.
-	constexpr FGuid OverrideDataInterfaceNamingGuid(0x8C3E61B2, 0x4A0D4F95, 0xB27E15C9, 0xD4F0A836);
-	Context.Update(&OverrideDataInterfaceNamingGuid, sizeof(OverrideDataInterfaceNamingGuid));
 }
 #endif
 
