@@ -6,6 +6,7 @@
 #include "Logging/LogMacros.h"
 #include "Templates/Function.h"
 
+class FObjectPreSaveContext;
 class IProcessSentinel;
 
 // Forward-declared (fixed underlying type) to keep this widely-included header light — the definition lives
@@ -57,6 +58,12 @@ private:
 	int RunDaemon(const FString& StartupCommandLine);
 	int RunInteractive(const FString& StartupCommandLine);
 	int RunMcpIdle();
+
+	// OnObjectPreSave handler that loads WorldPartitionEditor, which owns the world partition class descriptor
+	// registry, on the first world or actor (CDOs included) save. See UnrealConsoleStartup.cpp.
+	void LoadWorldPartitionEditorOnFirstLevelSave(UObject* InObject, FObjectPreSaveContext InSaveContext);
+
+	FDelegateHandle WorldPartitionEditorPreSaveHandle;
 
 	// Sentinel marker for -mcp mode: a file other processes (the asset skills) read to
 	// discover the live server's port/url/pid. Held for the process lifetime; the OS

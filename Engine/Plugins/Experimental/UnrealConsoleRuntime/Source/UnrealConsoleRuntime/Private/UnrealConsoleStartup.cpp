@@ -18,7 +18,9 @@
 #include "DerivedDataCache.h"
 #include "Editor.h"
 #include "Elements/Framework/EngineElements.h"
+#include "Engine/World.h"
 #include "ForeignContentMount.h"
+#include "GameFramework/Actor.h"
 #include "GameplayTagsManager.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
@@ -38,6 +40,7 @@
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/CoreDelegates.h"
 #include "Misc/CoreMisc.h"
 #include "Misc/DelayedAutoRegister.h"
 #include "Misc/EngineVersion.h"
@@ -65,6 +68,7 @@
 #include "Virtualization/VirtualizationSystem.h"
 #include "ToolsetRegistry/ToolsetDefinition.h"
 #include "UObject/CoreRedirects.h"
+#include "UObject/ObjectSaveContext.h"
 #include "UObject/Package.h"
 #include "UObject/PackageResourceManager.h"
 #include "UObject/UObjectBase.h"
@@ -334,6 +338,28 @@ static const UField* ResolveMissingPythonName(const FString& PythonName)
 	return nullptr;
 }
 
+// Saving level content or an actor Blueprint reads the world partition class descriptor registry (UWorld,
+// external actor and actor Blueprint GetAssetRegistryTags build actor descriptors - for a Blueprint, from its
+// actor CDO - which assert IsInitialized()). WorldPartitionEditor owns it: its StartupModule initializes it
+// unconditionally and its ShutdownModule tears it down after the exit purge. So this host loads that module rather
+// than initializing the registry itself - loading a partitioned map loads the module anyway, and a registry
+// already initialized here would trip its Initialize. Loading it costs ~190ms (mostly RegisterClasses), so it is
+// deferred to the first world or actor PreSave, CDOs included, instead of every boot.
+// OnObjectPreSave rather than UPackage::PreSavePackageWithContextEvent: only UEditorEngine::SavePackage
+// broadcasts the latter, and without -minimalengine this host saves through UPackage::SavePackage directly.
+void FUnrealConsole::LoadWorldPartitionEditorOnFirstLevelSave(UObject* InObject, FObjectPreSaveContext InSaveContext)
+{
+	if (!InObject->IsA<UWorld>() && !InObject->IsA<AActor>())
+	{
+		return;
+	}
+
+	FCoreUObjectDelegates::OnObjectPreSave.Remove(WorldPartitionEditorPreSaveHandle);
+	WorldPartitionEditorPreSaveHandle.Reset();
+
+	FModuleManager::LoadModuleChecked<IModuleInterface>(TEXT("WorldPartitionEditor"));
+}
+
 // Phase names are compile-time literals with no characters JSON would escape, so they are written
 // verbatim. The boot mode is recorded because the editor host skips the standalone prologue, leaving the
 // two modes with different phase sets that a consumer has to reconcile.
@@ -534,6 +560,14 @@ void FUnrealConsole::Startup(const FString& InCmdLine, UE::UnrealConsole::EUnrea
 	// and crashes in PostLoad (UCurveLinearColorAtlas::UpdateTextures). Runs for both boot modes.
 	FModuleManager::Get().LoadModule(TEXT("Virtualization"));
 	LOG_TIME("engine modules");
+
+	// FEngineLoop::PreInit fills the scalability CVar cache, and this boot skips it. Saving a loaded level
+	// registers its components (ULevel::PreSaveFromRoot), and primitive registration reads the cache through
+	// GetCachedScalabilityCVars(), which asserts bInitialized. With -minimalengine, UEngine::PreExit unregisters
+	// the sink; without an engine it stays registered, which is harmless since it is a static function.
+	extern ENGINE_API void InitializeRenderingCVarsCaching();
+	InitializeRenderingCVarsCaching();
+	LOG_TIME("rendering cvars cache");
 
 	if (FParse::Param(FCommandLine::Get(), TEXT("p4")))
 	{
@@ -736,6 +770,14 @@ void FUnrealConsole::Startup(const FString& InCmdLine, UE::UnrealConsole::EUnrea
 	GIsEditor = true;
 	GIsImportingT3D = true;
 	LOG_TIME("editor flags");
+
+	WorldPartitionEditorPreSaveHandle = FCoreUObjectDelegates::OnObjectPreSave.AddRaw(this, &FUnrealConsole::LoadWorldPartitionEditorOnFirstLevelSave);
+	// The binding is raw, so it must not outlive this instance. A no-op if a save already removed it.
+	UE::UnrealConsole::AddShutdownCleanup(TEXT("world partition editor pre-save"), [this]()
+	{
+		FCoreUObjectDelegates::OnObjectPreSave.Remove(WorldPartitionEditorPreSaveHandle);
+		WorldPartitionEditorPreSaveHandle.Reset();
+	});
 
 	// Matches the original UnrealConsole startup; needed for UStaticMesh::Build / UProceduralMeshComponent.
 	// (Earlier ruled out as the OnPostEngineInit broadcast crash, so restored.)
