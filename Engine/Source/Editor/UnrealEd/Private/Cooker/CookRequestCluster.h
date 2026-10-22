@@ -152,7 +152,12 @@ private:
 		FIncrementalCookAttachments CookAttachments;
 		bool bSchedulerThreadFetchCompleted = false;
 		bool bExploreRequested = false;
-		bool bExploreCompleted = false;
+		/**
+		 * The EReachability bits Explore has been run for. A vertex explored for TargetCooked still needs
+		 * exploring if it later becomes TargetStaged. Value initialized to {} (aka 0 aka EReachability::None)
+		 * because EReachability is only forward-declared.
+		 */
+		EReachability ExploreCompleteForReachability = {};
 		bool bIncrementallyUnmodifiedRequested = false;
 		bool bTransitiveBuildDependenciesResolvedAsNotModified = false;
 		bool bIncrementallyModifiedInstigated = false;
@@ -408,6 +413,8 @@ private:
 			void CalculateDeclaredDependenciesPlatformAgnostic();
 			void CalculateDependenciesAndIncrementallySkippable();
 			void QueueVisitsOfDependencies();
+			/** The reachability this vertex propagates to its dependencies for the given platform. */
+			EReachability GetPropagatingReachability(const FPackagePlatformData& ReferencerPlatformData) const;
 			void MarkExploreComplete();
 
 			void AddPlatformDependency(FName DependencyName, int32 PlatformIndex, EInstigator InstigatorType);
@@ -547,7 +554,11 @@ private:
 	void RemoveFromCluster(FVertexData& Vertex);
 	void SetSuppressReason(FVertexData& Vertex, ESuppressCookReason Reason);
 	void SetWasMarkedSkipped(FVertexData& Vertex, bool bWasMarkedSkipped);
-	void FetchPackageNames(const FCookerTimer& CookerTimer, bool& bOutComplete);
+	/**
+	 * Called for Clusters created from ExternalPackageNames; reentrantly creates/finds the PackageData
+	 * for each PackageName and marks them as input packages of the cook, automatically StagedReachable.
+	 */
+	void CreateExternalRequestPackageDatas(const FCookerTimer& CookerTimer, bool& bOutComplete);
 	void PumpExploration(const FCookerTimer& CookerTimer, bool& bOutComplete);
 	void StartAsync(const FCookerTimer& CookerTimer, bool& bOutComplete);
 	bool IsIncrementalCook() const;
@@ -599,7 +610,7 @@ private:
 	int32 NumFetchPlatforms = 0;
 	bool bAllowHardDependencies = true;
 	bool bAllowSoftDependencies = true;
-	bool bPackageNamesComplete = false;
+	bool bCreateExternalPackageDatasComplete = false;
 	bool bDependenciesComplete = false;
 	bool bStartAsyncComplete = false;
 	bool bAllowIncrementalResults = false;

@@ -530,7 +530,7 @@ void FRequestCluster::Process(const FCookerTimer& CookerTimer, bool& bOutComplet
 {
 	bOutComplete = true;
 
-	FetchPackageNames(CookerTimer, bOutComplete);
+	CreateExternalRequestPackageDatas(CookerTimer, bOutComplete);
 	if (!bOutComplete)
 	{
 		return;
@@ -543,12 +543,18 @@ void FRequestCluster::Process(const FCookerTimer& CookerTimer, bool& bOutComplet
 	StartAsync(CookerTimer, bOutComplete);
 }
 
-void FRequestCluster::FetchPackageNames(const FCookerTimer& CookerTimer, bool& bOutComplete)
+void FRequestCluster::CreateExternalRequestPackageDatas(const FCookerTimer& CookerTimer, bool& bOutComplete)
 {
-	if (bPackageNamesComplete)
+	if (bCreateExternalPackageDatasComplete)
 	{
 		return;
 	}
+
+	// Packages provided to the cooker as ExternalRequests are source vertices of the cook's graph search
+	// and are automatically TargetCooked (and if applicable to RequiredReachability, TargetStaged) reachable.
+	const EReachability ExternalRequestInputReachability =
+		COTFS.RequiredReachability == ERequiredReachability::TargetPlatform
+		? EReachability::TargetAll : EReachability::TargetCooked;
 
 	check(TraversalMarkCookable() || FilePlatformRequests.IsEmpty());
 	constexpr int32 TimerCheckPeriod = 100; // Do not incur the cost of checking the timer on every package
@@ -582,9 +588,10 @@ void FRequestCluster::FetchPackageNames(const FCookerTimer& CookerTimer, bool& b
 		}
 
 		// If it has new reachable platforms for this cluster's reachability we definitely need to explore it
-		if (!PackageData->IsReachableAllPlatformsAllReachability(EReachability::TargetCooked, Request.GetPlatforms()))
+		if (!PackageData->IsReachableAllPlatformsAllReachability(ExternalRequestInputReachability,
+			Request.GetPlatforms()))
 		{
-			PackageData->AddReachablePlatforms(*this, EReachability::TargetCooked, Request.GetPlatforms(),
+			PackageData->AddReachablePlatforms(*this, ExternalRequestInputReachability, Request.GetPlatforms(),
 				MoveTemp(Request.GetInstigator()));
 			FVertexData& Vertex = FindOrAddVertex(*PackageData);
 			AddToCluster(Vertex);
@@ -627,7 +634,7 @@ void FRequestCluster::FetchPackageNames(const FCookerTimer& CookerTimer, bool& b
 	}
 
 	FilePlatformRequests.Empty();
-	bPackageNamesComplete = true;
+	bCreateExternalPackageDatasComplete = true;
 }
 
 void FRequestCluster::ReserveInitialRequests(int32 RequestNum)
@@ -1955,14 +1962,19 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::CalculatePlatformsToPr
 		{
 			continue;
 		}
+		const FPackagePlatformData& PackagePlatformData =
+			PackageData->FindOrAddPlatformData(GraphSearch.FetchPlatforms[PlatformIndex].Platform);
 		bool bIncrementallyUnmodifiedNeeded = false;
 		if (PlatformIndex != CookerLoadingPlatformIndex)
 		{
-			const ITargetPlatform* TargetPlatform = GraphSearch.FetchPlatforms[PlatformIndex].Platform;
-			const FPackagePlatformData& PackagePlatformData = PackageData->FindOrAddPlatformData(TargetPlatform);
 			bIncrementallyUnmodifiedNeeded = !PackagePlatformData.IsIncrementallyUnmodifiedSet();
 		}
-		bool bExploreNeeded = !QueryPlatformData.bExploreCompleted && QueryPlatformData.bExploreRequested;
+		// Per-platform: a vertex can propagate TargetStaged for one platform and not another, so Explore has
+		// to be tracked as complete per platform as well as per reachability.
+		// AllFlags, not AnyFlags: a vertex explored only for TargetCooked has not covered TargetStaged, and must
+		// be explored again once it starts propagating both.
+		bool bExploreNeeded = !EnumHasAllFlags(QueryPlatformData.ExploreCompleteForReachability,
+			GetPropagatingReachability(PackagePlatformData)) && QueryPlatformData.bExploreRequested;
 		if (!bIncrementallyUnmodifiedNeeded && !bExploreNeeded)
 		{
 			continue;
@@ -2529,6 +2541,10 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::DecideWhetherToSkip(in
 
 		if (bShouldIncrementallySkip)
 		{
+			// A package can reach this point more than once for the same platform: it can be pulled into more than
+			// one cluster, and within a cluster it is explored once per reachability. Only the first skip is a new
+			// package for the count.
+			const bool bWasAlreadyIncrementallySkipped = PackagePlatformData.IsIncrementallySkipped();
 			if (Cluster.TraversalMarkCookable())
 			{
 				// Call SetPlatformCooked instead of just PackagePlatformData.SetCookResults because we might also need
@@ -2545,7 +2561,8 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::DecideWhetherToSkip(in
 					ParentGenerationHelper->MarkPackageIncrementallySkipped(*PackageData, TargetPlatform,
 						true /* bIncrementallySkipped */);
 				}
-				if (PlatformIndex == FirstSessionPlatformIndex && CookResult == ECookResult::Succeeded)
+				if (PlatformIndex == FirstSessionPlatformIndex && CookResult == ECookResult::Succeeded
+					&& !bWasAlreadyIncrementallySkipped)
 				{
 					COOK_STAT(++DetailedCookStats::NumPackagesIncrementallySkipped);
 				}
@@ -2571,6 +2588,7 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::DecideWhetherToSkip(in
 			{
 				// Mark the package as already committed.
 				PackagePlatformData.SetCommitted(true);
+				PackagePlatformData.SetIncrementallySkipped(true);
 			}
 
 			bOutWasSkipped = true;
@@ -2744,6 +2762,40 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::ProcessBuildDependenci
 	}
 }
 
+EReachability FRequestCluster::FGraphSearch::FExploreEdgesContext::GetPropagatingReachability(
+	const FPackagePlatformData& ReferencerPlatformData) const
+{
+	// Only a TargetCooked search upgrades; a Build search keeps Build reachability, and TargetStaged has no
+	// need to upgrade.
+	//
+	// Only incrementally skipped vertices upgrade, and only during RequiredReachability::TargetPlatform;
+	// that is the only case where (1) the references are pulled from the oplog and (2) the oplog includes only
+	// the TargetPlatform-required runtime dependencies that are what TargetStaged reachability requires.
+	//
+	// Both conditions are per-platform: a vertex can be skipped for one platform and recooked for another, and
+	// the recooked platform carries declared dependencies that TargetStaged must not follow.
+	const EReachability ClusterReachability = Cluster.GetClusterReachability();
+	// Anything propagating TargetStaged propagates TargetCooked with it, so report both bits. Callers can then
+	// test coverage of the whole set rather than of one bit.
+	//
+	// A TargetStaged cluster can hold a referencer that is TargetStaged reachable on some platforms but only
+	// TargetCooked reachable on others. We need to downgrade Propagating reachability to TargetCooked for those
+	// platforms.
+	if (ClusterReachability == EReachability::TargetStaged)
+	{
+		return ReferencerPlatformData.IsReachable(EReachability::TargetStaged)
+			? EReachability::TargetAll : EReachability::TargetCooked;
+	}
+	if (ClusterReachability == EReachability::TargetCooked
+		&& Cluster.COTFS.RequiredReachability == ERequiredReachability::TargetPlatform
+		&& ReferencerPlatformData.IsReachable(EReachability::TargetStaged)
+		&& ReferencerPlatformData.IsIncrementallySkipped())
+	{
+		return EReachability::TargetAll;
+	}
+	return ClusterReachability;
+}
+
 void FRequestCluster::FGraphSearch::FExploreEdgesContext::QueueVisitsOfDependencies()
 {
 	if (PlatformDependencyMap.IsEmpty())
@@ -2751,22 +2803,7 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::QueueVisitsOfDependenc
 		return;
 	}
 
-	const EReachability ClusterReachability = Cluster.GetClusterReachability();
-	const EReachability HandlingReachability = ClusterReachability == EReachability::TargetStaged ?
-		EReachability::TargetAll : ClusterReachability;
 	TArray<EReachability, TInlineAllocator<2>> ReachabilitiesToHandle;
-	if (HandlingReachability == ClusterReachability)
-	{
-		ReachabilitiesToHandle.Add(ClusterReachability);
-	}
-	else
-	{
-		// We hardcode this case so we don't have to write an iterator over every set bit
-		check(HandlingReachability == EReachability::TargetAll);
-		ReachabilitiesToHandle.Add(EReachability::TargetCooked);
-		ReachabilitiesToHandle.Add(EReachability::TargetStaged);
-	}
-
 	TArray<FPackageData*>* Edges = nullptr;
 	TRefCountPtr<FGenerationHelper> GenerationHelper = PackageData->GetGenerationHelper();
 	for (TPair<FName, FScratchPlatformDependencyBits>& PlatformDependencyPair : PlatformDependencyMap)
@@ -2813,13 +2850,28 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::QueueVisitsOfDependenc
 			FFetchPlatformData& FetchPlatformData = GraphSearch.FetchPlatforms[PlatformIndex];
 			const ITargetPlatform* TargetPlatform = FetchPlatformData.Platform;
 			FPackagePlatformData& PlatformData = DependencyPackageData.FindOrAddPlatformData(TargetPlatform);
+			FPackagePlatformData& ReferencerPlatformData = PackageData->FindOrAddPlatformData(TargetPlatform);
+
+			// PropagatingReachabiliity is computed per platform, because a vertex can propagate TargetStaged for one
+			// platform and not another.
+			const EReachability PropagatingReachability = GetPropagatingReachability(ReferencerPlatformData);
+			ReachabilitiesToHandle.Reset();
+			if (PropagatingReachability == EReachability::TargetAll)
+			{
+				// We hardcode this case so we don't have to write an iterator over every set bit
+				ReachabilitiesToHandle.Add(EReachability::TargetCooked);
+				ReachabilitiesToHandle.Add(EReachability::TargetStaged);
+			}
+			else
+			{
+				ReachabilitiesToHandle.Add(PropagatingReachability);
+			}
 
 			if (HasRuntimePlatformByIndex[PlatformIndex]
-				&& EnumHasAnyFlags(ClusterReachability, EReachability::TargetAll))
+				&& EnumHasAnyFlags(PropagatingReachability, EReachability::TargetAll))
 			{
 				// RuntimeDependencies only cause edges and reachability in target clusters.
 
-				FPackagePlatformData& ReferencerPlatformData = PackageData->FindOrAddPlatformData(TargetPlatform);
 				if (TargetPlatform != CookerLoadingPlatformKey && ForceExplorableByIndex[PlatformIndex])
 				{
 					// This package was possibly previously marked as not explorable, but now the referencer wants to
@@ -2846,30 +2898,26 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::QueueVisitsOfDependenc
 
 				for (EReachability ReachabilityToQuery : ReachabilitiesToHandle)
 				{
-					// Mark the bit this cluster's search owns; a guessed cluster marks TargetCooked and a target
-					// cluster marks TargetStaged.
-					bool bTargetIsReachable = (HandlingReachability == ClusterReachability)
-						|| ReferencerPlatformData.IsReachable(ReachabilityToQuery);
-					if (bTargetIsReachable)
+					// GetPropagatingReachability guarantees that it only returns reachabilities for which both the
+					// referencer is reachable and its edges propagate that reachability.
+					check(ReferencerPlatformData.IsReachable(ReachabilityToQuery));
+					if (!PlatformData.IsReachable(ReachabilityToQuery))
 					{
-						if (!PlatformData.IsReachable(ReachabilityToQuery))
+						PlatformData.AddReachability(Cluster.COTFS, ReachabilityToQuery);
+						if (InstigatorType != EInstigator::InvalidCategory
+							&& !DependencyPackageData.HasInstigatorAny(ReachabilityToQuery)
+							&& TargetPlatform != CookerLoadingPlatformKey)
 						{
-							PlatformData.AddReachability(Cluster.COTFS, ReachabilityToQuery);
-							if (InstigatorType != EInstigator::InvalidCategory
-								&& !DependencyPackageData.HasInstigatorAny(ReachabilityToQuery)
-								&& TargetPlatform != CookerLoadingPlatformKey)
-							{
-								DependencyPackageData.SetInstigator(Cluster, ReachabilityToQuery,
-									FInstigator(InstigatorType, PackageName));
-							}
+							DependencyPackageData.SetInstigator(Cluster, ReachabilityToQuery,
+								FInstigator(InstigatorType, PackageName));
 						}
-						if (!PlatformData.IsVisitedByCluster(ReachabilityToQuery))
+					}
+					if (!PlatformData.IsVisitedByCluster(ReachabilityToQuery))
+					{
+						bAddToVisitVertexQueue = true;
+						if (ReachabilityToQuery == EReachability::TargetCooked)
 						{
-							bAddToVisitVertexQueue = true;
-							if (ReachabilityToQuery == EReachability::TargetCooked)
-							{
-								bTakeOwnershipWhenAdded = true;
-							}
+							bTakeOwnershipWhenAdded = true;
 						}
 					}
 				}
@@ -2895,7 +2943,7 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::QueueVisitsOfDependenc
 							FInstigator(BuildInstigatorType, PackageName));
 					}
 				}
-				if (ClusterReachability == EReachability::Build)
+				if (PropagatingReachability == EReachability::Build)
 				{
 					// Being Reachable for EReachability::Build does not necessarily mean that it needs to be visited by
 					// a cluster, as it does for the target reachabilities. We only need to visit BuildDependencies that
@@ -2923,7 +2971,11 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::MarkExploreComplete()
 {
 	for (int32 PlatformIndex : PlatformsToExplore)
 	{
-		Vertex->GetPlatformData()[PlatformIndex].bExploreCompleted = true;
+		// The reachability that we explored (i.e. propagated along the edges from this vertex) can vary per platform.
+		const FPackagePlatformData& PackagePlatformData =
+			PackageData->FindOrAddPlatformData(GraphSearch.FetchPlatforms[PlatformIndex].Platform);
+		Vertex->GetPlatformData()[PlatformIndex].ExploreCompleteForReachability |=
+			GetPropagatingReachability(PackagePlatformData);
 	}
 }
 
