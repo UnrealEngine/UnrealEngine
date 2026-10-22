@@ -54,6 +54,17 @@ physics_replication_component<native><epic_internal> := class<epic_internal><fin
     var VerseReplicatedMovement<epic_internal><native>:VerseRepMovement = VerseRepMovement{}
     OnRep_VerseReplicatedMovement<private><native>():void
 
+    # Local scale of the entity. VerseRepMovement has no scale and transform_component replication is
+    # disabled while dynamic, so without this a scale change on a dynamic body never reaches clients.
+    @replicated("RepNotify")
+    var ReplicatedScale<epic_internal><native>:vector3 = vector3{Forward:=1.0, Left:=1.0, Up:=1.0}
+    OnRep_ReplicatedScale<private><native>():void
+
+    # True while dynamic. When false, transform_component replication owns scale and ReplicatedScale is ignored.
+    @replicated("RepNotify")
+    var bReplicatedScaleValid<epic_internal><native>:logic = false
+    OnRep_bReplicatedScaleValid<private><native>():void
+
 ############################
 # Entity Networked Physics Replication 
 ############################

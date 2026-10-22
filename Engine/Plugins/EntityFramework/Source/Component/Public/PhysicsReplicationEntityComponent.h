@@ -98,6 +98,21 @@ namespace verse {
 		verse::VerseRepMovement TempRepMovement;
 		verse::TPtr<verse::VerseRepMovement> VerseReplicatedMovement;
 
+		/** ReplicatedScale replication event. Applies the server's local scale to the client transform. */
+		UE_API void OnRep_ReplicatedScale();
+
+		/** Local scale of the entity, replicated while dynamic since VerseRepMovement carries no scale. */
+		verse::TPtr<FVVector3> ReplicatedScale;
+
+		/** bReplicatedScaleValid replication event. Applies ReplicatedScale when it becomes valid. */
+		UE_API void OnRep_bReplicatedScaleValid();
+
+		/** True while dynamic. When false, transform_component replication owns scale and ReplicatedScale is ignored. */
+		verse::TPtr<bool> bReplicatedScaleValid;
+
+		/** Client: applies ReplicatedScale to the local transform if it is valid and the entity is initialized. */
+		void ApplyReplicatedScale();
+
 		// TODO: We need a way of reading the quantization levels from Entities should we choose to expose them.
 		struct FRepMovement ReplicatedMovement_Converted;
 

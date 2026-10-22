@@ -194,6 +194,8 @@ namespace verse
 		// FortniteGame uses this to conditionally add PT user data for impulse device interactions.
 		if (IsValid(Entity.Get()))
 		{
+			const bool bIsServerWorld = UE::Net::EntityReplicationUtil::IsServerWorld(Entity.Get());
+
 			if (verse::mesh_component* MC = Entity->GetComponentByType<verse::mesh_component>())
 			{
 				if (FVerseRigidBody* Body = MC->GetVerseRigidBody())
@@ -209,10 +211,15 @@ namespace verse
 					// chance to register: PostNetReceive runs before the entity is in the scene, so
 					// GetWorld() is null there. The condition is a per-world role question, not a
 					// build-time one: the server tracks IsDynamic (set above), the client bRepPhysics.
-					const bool bIsServerWorld = UE::Net::EntityReplicationUtil::IsServerWorld(Entity.Get());
 					const bool bShouldRegisterForQuantization = bIsServerWorld ? static_cast<bool>(bSavedDynamic) : bSavedbRepPhysics;
 					UpdatePhysicsReplicationQuantizationRegistration(this, bShouldRegisterForQuantization);
 				}
+			}
+
+			// OnRep_ReplicatedScale may have run before the entity was initialized, so apply it now.
+			if (bIsServerWorld == false)
+			{
+				ApplyReplicatedScale();
 			}
 		}
 	}
@@ -283,6 +290,9 @@ namespace verse
 						TransformComponent->EnableTransformReplication();
 					}
 				}
+				// transform_component is the source of truth for scale again, so late joiners must not apply
+				// the last dynamic scale over the replicated transform.
+				bReplicatedScaleValid.Set(false, this);
 				bPendingDisableTransformReplication = false;
 				SetTickableTickType(ETickableTickType::Never);
 				UpdatePreTickFlushRegistration(/*bShouldBeRegistered*/false);
@@ -498,6 +508,20 @@ namespace verse
 			bWasRepMovementModified = true;
 		}
 
+		// Transform replication is disabled while dynamic, so scale has to travel with the physics data.
+		if (const verse::transform_component* TransformComponent = Entity->GetComponentByType<verse::transform_component>())
+		{
+			const FVector LocalScale = TransformComponent->GetLocalFTransform().GetScale3D();
+			if (VerseSpatialMath::ToScalarFVector(ReplicatedScale.Get()).Equals(LocalScale, UE_KINDA_SMALL_NUMBER) == false)
+			{
+				ReplicatedScale.Set(VerseSpatialMath::FromScalarFVector(LocalScale), this);
+			}
+			if (bReplicatedScaleValid.Get() == false)
+			{
+				bReplicatedScaleValid.Set(true, this);
+			}
+		}
+
 		//if (bPrevRepPhysics != VerseReplicatedMovement.Get().bRepPhysics)
 		//{
 		//	UpdateReplicatePhysicsCondition();
@@ -545,6 +569,37 @@ namespace verse
 		{
 			// Meat and potatoes. After we get a state from the server send it to the Physics Replication system to determine if we need to resim.
 			PostNetReceivePhysicsState();
+		}
+	}
+
+	void physics_replication_component::OnRep_ReplicatedScale()
+	{
+		ApplyReplicatedScale();
+	}
+
+	void physics_replication_component::OnRep_bReplicatedScaleValid()
+	{
+		ApplyReplicatedScale();
+	}
+
+	void physics_replication_component::ApplyReplicatedScale()
+	{
+		// Initial replication arrives before the entity is in the scene; OnBeginSimulationInternal applies it then.
+		if (bReplicatedScaleValid.Get() == false || IsValid(Entity.Get()) == false || Entity->IsInitialized() == false)
+		{
+			return;
+		}
+
+		const FVector Scale = VerseSpatialMath::ToScalarFVector(ReplicatedScale.Get());
+
+		// The ETransformElements mask on SetLocalFTransform is only honored for editor authoring data;
+		// at runtime the full transform is applied. Keep the current translation/rotation explicitly
+		// (OnPostPhysicsTick keeps them in sync with the body).
+		FTransform LocalTransform = UE::SceneGraphAPI::GetLocalFTransform(Entity.Get());
+		if (LocalTransform.GetScale3D().Equals(Scale, UE_KINDA_SMALL_NUMBER) == false)
+		{
+			LocalTransform.SetScale3D(Scale);
+			UE::SceneGraphAPI::SetLocalFTransform(Entity.Get(), LocalTransform);
 		}
 	}
 
