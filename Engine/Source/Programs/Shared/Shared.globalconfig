@@ -1615,7 +1615,7 @@ dotnet_diagnostic.SA1300.severity = none
 dotnet_diagnostic.SA1301.severity = none
 
 # SA1302: Interface names should begin with I
-dotnet_diagnostic.SA1302.severity = none
+dotnet_diagnostic.SA1302.severity = warning
 
 # SA1303: Const field names should begin with upper-case letter
 dotnet_diagnostic.SA1303.severity = none

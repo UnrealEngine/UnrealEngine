@@ -3,8 +3,6 @@
 using System;
 using System.Collections.Generic;
 
-#pragma warning disable CA1715 // Identifiers should have correct prefix
-
 namespace EpicGames.Core
 {
 
@@ -15,7 +13,7 @@ namespace EpicGames.Core
 	/// in EpicGames.MsBuild.  If they are, there is a strong chance of running into an issue 
 	/// gathering types (Assembly.GetTypes()) on EpicGames.Build.  
 	/// </summary>
-	public interface CsProjBuildHook : IMsBuildRegistration
+	public interface ICsProjBuildHook : IMsBuildRegistration
 	{
 		/// <summary>
 		/// Test the cache for a given file to get the last write time of the given file 

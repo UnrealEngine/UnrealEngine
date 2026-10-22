@@ -27,7 +27,7 @@ namespace EpicGames.MsBuild
 	/// </summary>
 	public static class CsProjBuilder
 	{
-		static FileReference ConstructBuildRecordPath(CsProjBuildHook hook, FileReference projectPath, IEnumerable<DirectoryReference> baseDirectories)
+		static FileReference ConstructBuildRecordPath(ICsProjBuildHook hook, FileReference projectPath, IEnumerable<DirectoryReference> baseDirectories)
 		{
 			DirectoryReference? basePath = null;
 
@@ -62,7 +62,7 @@ namespace EpicGames.MsBuild
 		/// <param name="customGlobalProperties">Additional MSBuild global properties to set while building projects. Each value is joined into a semicolon-delimited property value.</param>
 		/// <param name="logger">Destination logger</param>
 		public static Dictionary<FileReference, CsProjBuildRecordEntry> Build(HashSet<FileReference> foundProjects,
-			bool bForceCompile, out bool bBuildSuccess, CsProjBuildHook hook, IEnumerable<DirectoryReference> baseDirectories,
+			bool bForceCompile, out bool bBuildSuccess, ICsProjBuildHook hook, IEnumerable<DirectoryReference> baseDirectories,
 			IReadOnlyDictionary<string, IEnumerable<string>> customGlobalProperties, ILogger logger)
 		{
 			// Register the MS build path prior to invoking the internal routine.  By not having the internal routine
@@ -83,7 +83,7 @@ namespace EpicGames.MsBuild
 		/// <param name="customGlobalProperties">Additional MSBuild global properties to set while building projects. Each value is joined into a semicolon-delimited property value.</param>
 		/// <param name="logger">Destination logger</param>
 		private static Dictionary<FileReference, CsProjBuildRecordEntry> BuildInternal(HashSet<FileReference> foundProjects,
-			bool bForceCompile, out bool bBuildSuccess, CsProjBuildHook hook, IEnumerable<DirectoryReference> baseDirectories,
+			bool bForceCompile, out bool bBuildSuccess, ICsProjBuildHook hook, IEnumerable<DirectoryReference> baseDirectories,
 			IReadOnlyDictionary<string, IEnumerable<string>> customGlobalProperties, ILogger logger)
 		{
 			Stopwatch stopwatch = Stopwatch.StartNew();
@@ -547,7 +547,7 @@ namespace EpicGames.MsBuild
 		/// It references none of its dependencies' output assemblies to prevent version conflicts from being
 		/// reported spuriously.
 		/// </remarks>
-		private static async Task<FileReference> WriteScriptBuildProjectAsync(IEnumerable<FileReference> projects, CsProjBuildHook hook, CancellationToken cancellationToken)
+		private static async Task<FileReference> WriteScriptBuildProjectAsync(IEnumerable<FileReference> projects, ICsProjBuildHook hook, CancellationToken cancellationToken)
 		{
 			FileReference projectPath = FileReference.Combine(hook.WritableEngineDirectory, "Intermediate", "Build",
 				$"EpicGames.ScriptBuild.{GetEngineDirectoryHash(hook)}", "EpicGames.ScriptBuild.csproj");
@@ -590,7 +590,7 @@ namespace EpicGames.MsBuild
 			return projectPath;
 		}
 
-		private static async Task<bool> RunDotnetAsync(IEnumerable<string> arguments, CsProjBuildHook hook, ILogger logger, CancellationToken cancellationToken)
+		private static async Task<bool> RunDotnetAsync(IEnumerable<string> arguments, ICsProjBuildHook hook, ILogger logger, CancellationToken cancellationToken)
 		{
 			ProcessStartInfo startInfo = new()
 			{
@@ -640,7 +640,7 @@ namespace EpicGames.MsBuild
 		/// <param name="hook">Interface to fetch data about the building environment</param>
 		/// <param name="customGlobalProperties">Additional MSBuild global properties. Each value is joined into a semicolon-delimited property value.</param>
 		internal static Dictionary<string, string> CreateGlobalProperties(
-			CsProjBuildHook hook,
+			ICsProjBuildHook hook,
 			IReadOnlyDictionary<string, IEnumerable<string>> customGlobalProperties)
 		{
 			FileReference csharpTargetsFile = FileReference.Combine(hook.EngineDirectory, "Source", "Programs", "Shared", "UnrealEngine.CSharp.targets");
@@ -675,7 +675,7 @@ namespace EpicGames.MsBuild
 		/// </summary>
 		/// <param name="hook">Interface to fetch data about the building environment</param>
 		/// <returns>The file written, or null if the host has no deps.json</returns>
-		private static FileReference? WriteHostAssembliesFile(CsProjBuildHook hook)
+		private static FileReference? WriteHostAssembliesFile(ICsProjBuildHook hook)
 		{
 			string? hostLocation = Assembly.GetEntryAssembly()?.Location;
 			if (String.IsNullOrEmpty(hostLocation))
@@ -783,7 +783,7 @@ namespace EpicGames.MsBuild
 		/// engine's projects at once
 		/// </summary>
 		/// <param name="hook">Interface to fetch data about the building environment</param>
-		internal static string GetBuildMutexName(CsProjBuildHook hook)
+		internal static string GetBuildMutexName(ICsProjBuildHook hook)
 		{
 			return $"Global\\CsProj_{GetEngineDirectoryHash(hook)}";
 		}
@@ -793,12 +793,12 @@ namespace EpicGames.MsBuild
 		/// engine's writable directory is shared with every other installed engine.
 		/// </summary>
 		/// <param name="hook">Interface to fetch data about the building environment</param>
-		private static string GetEngineDirectoryHash(CsProjBuildHook hook)
+		private static string GetEngineDirectoryHash(ICsProjBuildHook hook)
 		{
 			return $"{XxHash3.HashToUInt64(MemoryMarshal.AsBytes(hook.EngineDirectory.FullName.AsSpan())):x16}";
 		}
 
-		private static async Task<bool> RunDotnetBuildAsync(IEnumerable<FileReference> projects, Dictionary<string, string> globalProperties, CsProjBuildHook hook, ILogger logger, CancellationToken cancellationToken)
+		private static async Task<bool> RunDotnetBuildAsync(IEnumerable<FileReference> projects, Dictionary<string, string> globalProperties, ICsProjBuildHook hook, ILogger logger, CancellationToken cancellationToken)
 		{
 			if (!projects.Any())
 			{
@@ -850,7 +850,7 @@ namespace EpicGames.MsBuild
 			return result;
 		}
 
-		private static async Task<bool> RunDotnetBuildAttemptAsync(IEnumerable<string> arguments, CsProjBuildHook hook, ILogger logger, CancellationToken cancellationToken)
+		private static async Task<bool> RunDotnetBuildAttemptAsync(IEnumerable<string> arguments, ICsProjBuildHook hook, ILogger logger, CancellationToken cancellationToken)
 		{
 			bool result = false;
 			CaptureLogger captureLogger = new();

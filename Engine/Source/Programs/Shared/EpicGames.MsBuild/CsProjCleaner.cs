@@ -30,7 +30,7 @@ public static class CsProjCleaner
 	/// <returns>True if every project was evaluated and every directory to be deleted was deleted</returns>
 	public static bool Clean(
 		IEnumerable<FileReference> projects,
-		CsProjBuildHook hook,
+		ICsProjBuildHook hook,
 		IReadOnlyDictionary<string, IEnumerable<string>> customGlobalProperties,
 		IEnumerable<DirectoryReference> protectedDirectories,
 		ILogger logger)
@@ -122,7 +122,7 @@ public static class CsProjCleaner
 	[MethodImpl(MethodImplOptions.NoInlining)]
 	private static bool CleanInternal(
 		IEnumerable<FileReference> projects,
-		CsProjBuildHook hook,
+		ICsProjBuildHook hook,
 		IReadOnlyDictionary<string, IEnumerable<string>> customGlobalProperties,
 		IEnumerable<DirectoryReference> protectedDirectories,
 		ILogger logger)

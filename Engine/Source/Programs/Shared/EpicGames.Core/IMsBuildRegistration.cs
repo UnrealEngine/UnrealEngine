@@ -3,7 +3,7 @@
 namespace EpicGames.Core;
 
 /// <summary>
-/// See <see cref="CsProjBuildHook"/>.
+/// See <see cref="ICsProjBuildHook"/>.
 /// </summary>
 public interface IMsBuildRegistration
 {

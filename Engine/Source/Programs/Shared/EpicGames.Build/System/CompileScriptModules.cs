@@ -55,7 +55,7 @@ namespace UnrealBuildBase
 			ForceCompile = 1 << 3,
 		}
 
-		class Hook : CsProjBuildHook
+		class Hook : ICsProjBuildHook
 		{
 			private readonly ILogger _logger;
 			private readonly ConcurrentDictionary<string, DateTime> _writeTimes = [];
@@ -121,15 +121,15 @@ namespace UnrealBuildBase
 				_invalidBuildRecords = new(records.Where(x => x.Value.Status == CsProjBuildRecordStatus.Invalid));
 			}
 
-			IReadOnlyDictionary<FileReference, CsProjBuildRecordEntry> CsProjBuildHook.ValidBuildRecords => _validBuildRecords;
+			IReadOnlyDictionary<FileReference, CsProjBuildRecordEntry> ICsProjBuildHook.ValidBuildRecords => _validBuildRecords;
 
-			IReadOnlyDictionary<FileReference, CsProjBuildRecordEntry> CsProjBuildHook.ReusableBuildRecords => _reusableBuildRecords;
+			IReadOnlyDictionary<FileReference, CsProjBuildRecordEntry> ICsProjBuildHook.ReusableBuildRecords => _reusableBuildRecords;
 
-			IReadOnlyDictionary<FileReference, CsProjBuildRecordEntry> CsProjBuildHook.InvalidBuildRecords => _invalidBuildRecords;
+			IReadOnlyDictionary<FileReference, CsProjBuildRecordEntry> ICsProjBuildHook.InvalidBuildRecords => _invalidBuildRecords;
 
-			DirectoryReference CsProjBuildHook.EngineDirectory => Unreal.EngineDirectory;
+			DirectoryReference ICsProjBuildHook.EngineDirectory => Unreal.EngineDirectory;
 
-			DirectoryReference CsProjBuildHook.WritableEngineDirectory => Unreal.WritableEngineDirectory;
+			DirectoryReference ICsProjBuildHook.WritableEngineDirectory => Unreal.WritableEngineDirectory;
 
 			DirectoryReference IMsBuildRegistration.DotnetDirectory => Unreal.DotnetDirectory;
 
@@ -350,7 +350,7 @@ namespace UnrealBuildBase
 		/// <returns>True if all of the projects are up to date</returns>
 		public static bool AreScriptModulesUpToDate(Rules.RulesFileType rulesFileType, HashSet<FileReference> foundProjects, List<DirectoryReference> baseDirectories, ILogger logger)
 		{
-			CsProjBuildHook hook = new Hook(logger, rulesFileType);
+			ICsProjBuildHook hook = new Hook(logger, rulesFileType);
 
 			// Load existing build records, validating them only if (re)compiling script projects is an option
 			Dictionary<FileReference, CsProjBuildRecordEntry> buildRecords = LoadExistingBuildRecords(hook, baseDirectories, logger);
@@ -379,7 +379,7 @@ namespace UnrealBuildBase
 			HashSet<FileReference> foundProjects, IEnumerable<DirectoryReference> baseDirectories, IReadOnlyDictionary<string, IEnumerable<string>>? customGlobalProperties,
 			BuildFlags buildFlags, out bool buildSuccess, ILogger logger)
 		{
-			CsProjBuildHook hook = new Hook(logger, rulesFileType);
+			ICsProjBuildHook hook = new Hook(logger, rulesFileType);
 
 			// Load existing build records, validating them only if (re)compiling script projects is an option
 			Dictionary<FileReference, CsProjBuildRecordEntry> buildRecords = LoadExistingBuildRecords(hook, baseDirectories, logger);
@@ -493,7 +493,7 @@ namespace UnrealBuildBase
 		/// </summary>
 		[MethodImpl(MethodImplOptions.NoInlining)]
 		static Dictionary<FileReference, CsProjBuildRecordEntry> Build(HashSet<FileReference> foundProjects,
-			bool forceCompile, out bool buildSuccess, CsProjBuildHook hook, IEnumerable<DirectoryReference> baseDirectories,
+			bool forceCompile, out bool buildSuccess, ICsProjBuildHook hook, IEnumerable<DirectoryReference> baseDirectories,
 			IReadOnlyDictionary<string, IEnumerable<string>>? customGlobalProperties, ILogger logger)
 		{
 			return CsProjBuilder.Build(foundProjects, forceCompile, out buildSuccess, hook, baseDirectories, customGlobalProperties ?? ImmutableDictionary<string, IEnumerable<string>>.Empty, logger);
@@ -507,7 +507,7 @@ namespace UnrealBuildBase
 		[MethodImpl(MethodImplOptions.NoInlining)]
 		static bool Clean(
 			HashSet<FileReference> foundProjects,
-			CsProjBuildHook hook,
+			ICsProjBuildHook hook,
 			IEnumerable<DirectoryReference> protectedDirectories,
 			ILogger logger)
 		{
@@ -521,7 +521,7 @@ namespace UnrealBuildBase
 		/// <param name="baseDirectories"></param>
 		/// <param name="logger"></param>
 		/// <returns></returns>
-		static Dictionary<FileReference, CsProjBuildRecordEntry> LoadExistingBuildRecords(CsProjBuildHook hook, IEnumerable<DirectoryReference> baseDirectories, ILogger logger)
+		static Dictionary<FileReference, CsProjBuildRecordEntry> LoadExistingBuildRecords(ICsProjBuildHook hook, IEnumerable<DirectoryReference> baseDirectories, ILogger logger)
 		{
 			Dictionary<FileReference, CsProjBuildRecordEntry> loadedBuildRecords = [];
 
@@ -629,7 +629,7 @@ namespace UnrealBuildBase
 			return newFiles.Count == 0;
 		}
 
-		private static bool ValidateBuildRecord(CsProjBuildRecord buildRecord, DirectoryReference projectDirectory, out string validationFailureMessage, CsProjBuildHook hook)
+		private static bool ValidateBuildRecord(CsProjBuildRecord buildRecord, DirectoryReference projectDirectory, out string validationFailureMessage, ICsProjBuildHook hook)
 		{
 			if (buildRecord.Version != CsProjBuildRecord.CurrentVersion)
 			{
@@ -716,7 +716,7 @@ namespace UnrealBuildBase
 
 		static void ValidateBuildRecordRecursively(
 			Dictionary<FileReference, CsProjBuildRecordEntry> buildRecords,
-			FileReference projectPath, CsProjBuildHook hook, ILogger logger)
+			FileReference projectPath, ICsProjBuildHook hook, ILogger logger)
 		{
 			// Was a build record loaded for this project path? (relevant when considering referenced projects)
 			if (!buildRecords.TryGetValue(projectPath, out CsProjBuildRecordEntry? entry))
