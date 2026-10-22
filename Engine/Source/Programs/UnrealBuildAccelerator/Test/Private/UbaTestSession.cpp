@@ -5,6 +5,7 @@
 #include "UbaEvent.h"
 #include "UbaFileAccessor.h"
 #include "UbaNetworkBackendTcp.h"
+#include "UbaObjectFile.h"
 #include "UbaProcess.h"
 #include "UbaScheduler.h"
 #include "UbaSessionServer.h"
@@ -13,6 +14,7 @@
 #include "UbaStorageClient.h"
 #include "UbaCompressedFileHeader.h"
 #include "UbaTest.h"
+#include "UbaTestObjectFile.h"
 
 UBA_DEFINE_TEST_GROUP(Session, 150)
 
@@ -702,6 +704,56 @@ namespace uba
 		Config config;
 		config.AddTable(TC("Session")).AddValue(TC("StoreIntermediateFilesCompressed"), true);
 		return RunRemote(logger, testRootDir, config, RunCompressedIntermediateFileWrite, 0);
+	}
+
+	// Run as "ispc" to get rules that extract symbols from .o. The test app writes the object in place, so it is a memory
+	// output whose backed name is a handle rather than a path.
+	bool RunExtractExportsFromMemoryOutput(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess, uintptr_t extraData)
+	{
+		Vector<u8> obj = MakeDirectiveObj("/EXPORT:TestExport");
+		StringBuffer<MaxPath> sourceFile;
+		sourceFile.Append(workingDir).Append(TCV("Source.bin"));
+		{
+			FileAccessor fa(logger, sourceFile.data);
+			CHECK_TRUE(fa.CreateWrite());
+			CHECK_TRUE(fa.Write(obj.data(), obj.size()));
+			CHECK_TRUE(fa.Close());
+		}
+
+		StringBuffer<> testApp;
+		GetTestAppPath(logger, testApp);
+		StringBuffer<MaxPath> ispcApp;
+		ispcApp.Append(workingDir).Append(TCV("ispc"));
+		CHECK_TRUE(CopyFileW(testApp.data, ispcApp.data, false));
+
+		ProcessStartInfo processInfo;
+		processInfo.application = ispcApp.data;
+		processInfo.workingDir = workingDir;
+		processInfo.arguments = TC("copy=Source.bin,Code.o /extractexports4");
+		processInfo.logLineFunc = [](void* userData, const tchar* line, u32 length, LogEntryType type)
+			{
+				LoggerWithWriter(g_consoleLogWriter, TC("")).Info(line);
+			};
+		ProcessHandle process = runProcess(processInfo);
+		CHECK_TRUEF(process.IsValid(), TC("Failed to run UbaTestApp"));
+		CHECK_TRUEF(process.WaitForExit(GetTimeoutTime()), TC("UbaTestApp timed out"));
+		u32 exitCode = process.GetExitCode();
+		CHECK_TRUEF(exitCode == 0, TC("UbaTestApp returned exit code %u"), exitCode);
+
+		StringBuffer<MaxPath> exportsFile;
+		exportsFile.Append(workingDir).Append(TCV("Code.exi"));
+		SymbolFile symbolFile;
+		CHECK_TRUEF(symbolFile.ParseFile(logger, exportsFile.data), TC("Failed to parse %s"), exportsFile.data);
+		const char exportName[] = "TestExport";
+		CHECK_TRUE(symbolFile.explicitExports.find(ToStringKeyRaw(exportName, sizeof(exportName) - 1)) != symbolFile.explicitExports.end());
+		return true;
+	}
+
+	UBA_TEST_IF(Session, ExtractExportsFromMemoryOutput, IsLinux)
+	{
+		Config config;
+		config.AddTable(TC("Session")).AddValue(TC("StoreIntermediateFilesCompressed"), true);
+		return RunLocal(logger, testRootDir, config, RunExtractExportsFromMemoryOutput);
 	}
 
 	// Written locally, read remotely after the mapping has been evicted so the remote gets it from the compressed file on disk.

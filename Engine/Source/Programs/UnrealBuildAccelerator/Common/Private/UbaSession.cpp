@@ -4645,6 +4645,7 @@ namespace uba
 
 		u8* mem = nullptr;
 		Vector<u8> gatheredMemory;
+		SharedMemoryBuffer readBuffer; // Must outlive objectFile, which points into its mapping
 
 		FileAccessor objFile(m_logger, readName);
 
@@ -4652,7 +4653,6 @@ namespace uba
 		{
 			if (!fileSize)
 				return true;
-			SharedMemoryBuffer readBuffer;
 			if (!m_sharedMemory.GetMemoryBuffer(readBuffer, memoryHandle, 0, fileSize))
 				return false;
 			mem = const_cast<u8*>(readBuffer.GetMemory(0, fileSize));
@@ -4698,7 +4698,7 @@ namespace uba
 		// this is identical to exportsFile; on remote it lands in the agent's actual disk location and is what
 		// SendFile reads from when shipping the .exi back to the host.
 		StringBuffer<> exportsBackedFile;
-		if (backedName && *backedName)
+		if (backedName && *backedName && backedName[0] != WrittenMemoryHandleChar) // A written memory handle name is not a path
 		{
 			if (const tchar* lastDotBacked = TStrrchr(backedName, '.'))
 				exportsBackedFile.Append(backedName, lastDotBacked - backedName).Append(TCV(".exi"));

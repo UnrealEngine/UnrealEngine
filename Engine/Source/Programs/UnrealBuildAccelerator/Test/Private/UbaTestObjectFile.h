@@ -58,4 +58,6 @@ namespace uba
 	{
 		memcpy(data.data() + offset, &value, sizeof(value));
 	}
+
+	Vector<u8> MakeDirectiveObj(const char* directives);
 }

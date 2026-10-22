@@ -9,34 +9,34 @@ namespace uba
 {
 	UBA_DEFINE_TEST_GROUP(ObjectFile, 8);
 
+	Vector<u8> MakeDirectiveObj(const char* directives)
+	{
+		u32 directivesSize = u32(strlen(directives));
+		u32 rawOffset = sizeof(TestCoffHeader) + sizeof(TestCoffSection);
+		u32 symbolTableOffset = rawOffset + directivesSize + 1; // Terminator after the directives, the parser scans them as a C string
+		Vector<u8> data;
+		data.resize(symbolTableOffset + 4); // No symbols, just the size field of an empty string table
+
+		TestCoffHeader header;
+		header.sectionCount = 1;
+		header.symbolTableOffset = symbolTableOffset;
+		WriteTest(data, 0, header);
+
+		TestCoffSection section;
+		memcpy(section.name, ".drectve", 8);
+		section.rawOffset = rawOffset;
+		section.rawSize = directivesSize;
+		section.flags = 0x00100A00; // IMAGE_SCN_LNK_INFO | IMAGE_SCN_LNK_REMOVE | IMAGE_SCN_ALIGN_1BYTES
+		WriteTest(data, sizeof(header), section);
+
+		memcpy(data.data() + rawOffset, directives, directivesSize);
+		u32 stringTableSize = 4;
+		WriteTest(data, symbolTableOffset, stringTableSize);
+		return data;
+	}
+
 	namespace
 	{
-		Vector<u8> MakeDirectiveObj(const char* directives)
-		{
-			u32 directivesSize = u32(strlen(directives));
-			u32 rawOffset = sizeof(TestCoffHeader) + sizeof(TestCoffSection);
-			u32 symbolTableOffset = rawOffset + directivesSize + 1; // Terminator after the directives, the parser scans them as a C string
-			Vector<u8> data;
-			data.resize(symbolTableOffset + 4); // No symbols, just the size field of an empty string table
-
-			TestCoffHeader header;
-			header.sectionCount = 1;
-			header.symbolTableOffset = symbolTableOffset;
-			WriteTest(data, 0, header);
-
-			TestCoffSection section;
-			memcpy(section.name, ".drectve", 8);
-			section.rawOffset = rawOffset;
-			section.rawSize = directivesSize;
-			section.flags = 0x00100A00; // IMAGE_SCN_LNK_INFO | IMAGE_SCN_LNK_REMOVE | IMAGE_SCN_ALIGN_1BYTES
-			WriteTest(data, sizeof(header), section);
-
-			memcpy(data.data() + rawOffset, directives, directivesSize);
-			u32 stringTableSize = 4;
-			WriteTest(data, symbolTableOffset, stringTableSize);
-			return data;
-		}
-
 		const ExportInfo* FindExport(const UnorderedExports& exports, const char* name)
 		{
 			auto findIt = exports.find(ToStringKeyRaw(name, strlen(name)));
