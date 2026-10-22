@@ -40,6 +40,7 @@ extern RHI_API bool GRHIValidateBufferSourceCopy;
 class FValidationComputeContext;
 class FValidationContext;
 struct FRayTracingShaderBindings;
+struct FRHIRayTracingAccelerationStructureCopyParams;
 
 class FValidationRHI : public FDynamicRHI
 {
@@ -76,6 +77,9 @@ public:
 	// Encountering an opacity micromap from a pipeline created without bAllowOpacityMicromaps is undefined behavior rather than a silently ignored optimization, 
 	// so reject a dispatch that binds a scene instancing such geometry from a pipeline that opted out.
 	static RHI_API void ValidateRayTracingPipelineOpacityMicromaps(FRHIRayTracingPipelineState* Pipeline, FRHIRayTracingShader* RayGenShader, const FRayTracingShaderBindings& GlobalResourceBindings);
+
+	// Shared by FValidationComputeContext and FValidationContext.
+	static RHI_API void ValidateCopyAccelerationStructures(TConstArrayView<FRHIRayTracingAccelerationStructureCopyParams> Params);
 
 	virtual void Init() override final
 	{

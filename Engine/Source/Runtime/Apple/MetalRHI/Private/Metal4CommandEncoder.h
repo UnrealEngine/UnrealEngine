@@ -290,6 +290,7 @@ public:
 	void RefitAccelerationStructure(MTL::AccelerationStructure* SourceAccelerationStructure, MTL::AccelerationStructureDescriptor* Descriptor, MTL::AccelerationStructure* DestinationAccelerationStructure, MTL::Buffer* ScratchBuffer, NS::UInteger ScratchBufferOffset);
 	void WriteCompactedAccelerationStructureSize(MTL::AccelerationStructure* AccelerationStructure, MTL::Buffer* Buffer, NS::UInteger Offset);
 	void CopyAndCompactAccelerationStructure(MTL::AccelerationStructure* SourceAccelerationStructure, MTL::AccelerationStructure* DestinationAccelerationStructure);
+	void CopyAccelerationStructure(MTL::AccelerationStructure* SourceAccelerationStructure, MTL::AccelerationStructure* DestinationAccelerationStructure);
 
 	void BuildAccelerationStructureMTL4(MTL::AccelerationStructure* AccelerationStructure, MTL4::AccelerationStructureDescriptor* Descriptor, MTL::Buffer* ScratchBuffer, NS::UInteger ScratchBufferOffset);
 	void RefitAccelerationStructureMTL4(MTL::AccelerationStructure* SourceAccelerationStructure, MTL4::AccelerationStructureDescriptor* Descriptor, MTL::AccelerationStructure* DestinationAccelerationStructure, MTL::Buffer* ScratchBuffer, NS::UInteger ScratchBufferOffset);

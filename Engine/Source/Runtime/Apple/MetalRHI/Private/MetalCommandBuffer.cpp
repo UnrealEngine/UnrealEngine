@@ -212,6 +212,7 @@ const TCHAR* FMetalTraceEntry::GetCommandTypeName(EMetalTraceCommandType Type)
 		TEXT("BuildAccelerationStructure"),
 		TEXT("RefitAccelerationStructure"),
 		TEXT("CopyAndCompactAccelerationStructure"),
+		TEXT("CopyAccelerationStructure"),
 		TEXT("WriteCompactedAccelerationStructureSize"),
 
 		// Synchronization

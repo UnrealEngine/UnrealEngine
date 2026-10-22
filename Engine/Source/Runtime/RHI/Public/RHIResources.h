@@ -3743,6 +3743,11 @@ public:
 #endif
 };
 
+// Returns whether an acceleration structure built from one initializer can be used (e.g. cloned and then updated) by a geometry created
+// from the other: same geometry type, primitive layout and build flags. Vertex buffers may differ. Index buffers may be different objects,
+// but their contents must match, which can't be checked here.
+RHI_API bool RHIIsRayTracingGeometryTopologyEquivalent(const FRayTracingGeometryInitializer& A, const FRayTracingGeometryInitializer& B);
+
 #if DO_CHECK
 inline bool operator==(const FRayTracingGeometryInitializer& LHS, const FRayTracingGeometryInitializer& RHS)
 {

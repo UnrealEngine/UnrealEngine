@@ -2357,6 +2357,17 @@ FRHICOMMAND_UNNAMED(FRHICommandBuildAccelerationStructures)
 	RHI_EXECUTE_API void Execute(FRHICommandListBase& CmdList);
 };
 
+FRHICOMMAND_UNNAMED(FRHICommandCopyAccelerationStructures)
+{
+	TConstArrayView<FRHIRayTracingAccelerationStructureCopyParams> Params;
+
+	explicit FRHICommandCopyAccelerationStructures(TConstArrayView<FRHIRayTracingAccelerationStructureCopyParams> InParams)
+		: Params(InParams)
+	{}
+
+	RHI_EXECUTE_API void Execute(FRHICommandListBase& CmdList);
+};
+
 FRHICOMMAND_UNNAMED(FRHICommandBuildOpacityMicromapArrays)
 {
 	TConstArrayView<FRHIOpacityMicromapBuildParams> Params;
@@ -3498,6 +3509,22 @@ public:
 				}
 			}
 			ALLOC_COMMAND(FRHICommandBuildAccelerationStructures)(MakeArrayView(InlineParams, Params.Num()), ScratchBufferRange);
+
+			RHIThreadFence(true);
+		}
+	}
+
+	// Copies built acceleration structures into other geometries (see ERHIRayTracingAccelerationStructureCopyMode for the requirements on Dst).
+	// The caller must keep Dst and Src alive until the command has executed.
+	inline void CopyAccelerationStructures(TConstArrayView<FRHIRayTracingAccelerationStructureCopyParams> Params)
+	{
+		if (Bypass())
+		{
+			GetComputeContext().RHICopyAccelerationStructures(Params);
+		}
+		else
+		{
+			ALLOC_COMMAND(FRHICommandCopyAccelerationStructures)(AllocArray(Params));
 
 			RHIThreadFence(true);
 		}

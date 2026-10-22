@@ -32,6 +32,7 @@ struct FRayTracingGeometryBuildParams;
 struct FRHIOpacityMicromapBuildParams;
 struct FRayTracingClusterOperationParams;
 struct FRayTracingSceneBuildParams;
+struct FRHIRayTracingAccelerationStructureCopyParams;
 struct FRayTracingLocalShaderBindings;
 enum class ERayTracingBindingType : uint8;
 enum class EAsyncComputeBudget;
@@ -490,6 +491,11 @@ public:
 		checkNoEntry();
 	}
 
+	virtual void RHICopyAccelerationStructures(TConstArrayView<FRHIRayTracingAccelerationStructureCopyParams> Params)
+	{
+		checkNoEntry();
+	}
+
 	virtual void RHIBindAccelerationStructureMemory(FRHIRayTracingScene* Scene, FRHIBuffer* Buffer, uint32 BufferOffset)
 	{
 		checkNoEntry();
@@ -598,6 +604,24 @@ struct FRayTracingGeometryBuildParams
 	// Optional array of geometry segments that can be used to change per-segment vertex buffers.
 	// Only fields related to vertex buffer are used. If empty, then geometry vertex buffers are not changed.
 	TConstArrayView<FRayTracingGeometrySegment> Segments;
+};
+
+enum class ERHIRayTracingAccelerationStructureCopyMode : uint8
+{
+	// Dst must be a geometry whose initializer is topology-equivalent to the one of Src (see RHIIsRayTracingGeometryTopologyEquivalent).
+	// After the copy, Dst can be bound for rendering and updated with its own vertex buffers, independently of Src.
+	Clone,
+};
+
+struct FRHIRayTracingAccelerationStructureCopyParams
+{
+	// See ERHIRayTracingAccelerationStructureCopyMode for the requirements on Dst.
+	FRHIRayTracingGeometry* Dst = nullptr;
+
+	// Must be a built geometry.
+	FRHIRayTracingGeometry* Src = nullptr;
+
+	ERHIRayTracingAccelerationStructureCopyMode Mode = ERHIRayTracingAccelerationStructureCopyMode::Clone;
 };
 
 struct FRHIOpacityMicromapBuildParams

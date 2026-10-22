@@ -1307,6 +1307,14 @@ void FMetal3CommandEncoder::CopyAndCompactAccelerationStructure(MTL::Acceleratio
 	Encoder->copyAndCompactAccelerationStructure(SourceAccelerationStructure, DestinationAccelerationStructure);
 }
 
+void FMetal3CommandEncoder::CopyAccelerationStructure(MTL::AccelerationStructure* SourceAccelerationStructure, MTL::AccelerationStructure* DestinationAccelerationStructure)
+{
+	METAL_TRACE_CMD_SIMPLE(CommandBuffer, CopyAccelerationStructure);
+	MTL::AccelerationStructureCommandEncoder* Encoder = GetAccelerationStructureCommandEncoder();
+	check(Encoder);
+	Encoder->copyAccelerationStructure(SourceAccelerationStructure, DestinationAccelerationStructure);
+}
+
 #endif // METAL_RHI_RAYTRACING
 
 void FMetal3CommandEncoder::DrawPrimitives(MTL::PrimitiveType PrimitiveType, uint64 VertexStart, uint64 VertexCount, uint64 InstanceCount, uint64 BaseInstance, bool bBindless)

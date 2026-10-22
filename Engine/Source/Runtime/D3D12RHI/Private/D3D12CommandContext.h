@@ -761,6 +761,7 @@ public:
 	virtual void RHIBuildAccelerationStructures(TConstArrayView<FRHIOpacityMicromapBuildParams> Params, const FRHIBufferRange& ScratchBufferRange) final override;
 #endif // D3D12RHI_SUPPORTS_OPACITY_MICROMAPS
 	virtual void RHIBuildAccelerationStructures(TConstArrayView<FRayTracingSceneBuildParams> Params) final override;
+	virtual void RHICopyAccelerationStructures(TConstArrayView<FRHIRayTracingAccelerationStructureCopyParams> Params) final override;
 	virtual void RHICommitShaderBindingTable(FRHIShaderBindingTable* SBT, FRHIBuffer* InlineBindingDataBuffer) final override;
 
 	virtual void RHIRayTraceDispatch(FRHIRayTracingPipelineState* RayTracingPipelineState, FRHIRayTracingShader* RayGenShader,
@@ -1127,6 +1128,11 @@ public:
 	virtual void RHIBuildAccelerationStructures(TConstArrayView<FRayTracingSceneBuildParams> Params) final override
 	{
 		ContextRedirect(RHIBuildAccelerationStructures(Params));
+	}
+
+	virtual void RHICopyAccelerationStructures(TConstArrayView<FRHIRayTracingAccelerationStructureCopyParams> Params) final override
+	{
+		ContextRedirect(RHICopyAccelerationStructures(Params));
 	}
 
 	virtual void RHIRayTraceDispatch(FRHIRayTracingPipelineState* RayTracingPipelineState, FRHIRayTracingShader* RayGenShader,

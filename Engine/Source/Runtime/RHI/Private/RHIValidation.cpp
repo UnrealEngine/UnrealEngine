@@ -592,6 +592,33 @@ static FRHIRayTracingScene* GetRayTracingSceneFromView(FRHIShaderResourceView* S
 	return ViewDesc.Buffer.SRV.RayTracingScene;
 }
 
+void FValidationRHI::ValidateCopyAccelerationStructures(TConstArrayView<FRHIRayTracingAccelerationStructureCopyParams> Params)
+{
+	for (const FRHIRayTracingAccelerationStructureCopyParams& P : Params)
+	{
+		RHI_VALIDATION_CHECK(P.Dst && P.Src, TEXT("RHICopyAccelerationStructures requires valid Dst and Src geometries."));
+
+		if (P.Dst == nullptr || P.Src == nullptr)
+		{
+			continue;
+		}
+
+		const FRayTracingGeometryInitializer& DstInitializer = P.Dst->GetInitializer();
+		const FRayTracingGeometryInitializer& SrcInitializer = P.Src->GetInitializer();
+
+		RHI_VALIDATION_CHECK(DstInitializer.Type == ERayTracingGeometryInitializerType::Rendering,
+			*FString::Printf(TEXT("RHICopyAccelerationStructures: Dst geometry '%s' must be a Rendering geometry."), *DstInitializer.DebugName.ToString()));
+		RHI_VALIDATION_CHECK(SrcInitializer.Type != ERayTracingGeometryInitializerType::StreamingDestination,
+			*FString::Printf(TEXT("RHICopyAccelerationStructures: Src geometry '%s' must own a built acceleration structure."), *SrcInitializer.DebugName.ToString()));
+		RHI_VALIDATION_CHECK(RHIIsRayTracingGeometryTopologyEquivalent(DstInitializer, SrcInitializer),
+			*FString::Printf(TEXT("RHICopyAccelerationStructures: Dst geometry '%s' must have an initializer topology-equivalent to the one of Src geometry '%s' (see RHIIsRayTracingGeometryTopologyEquivalent)."),
+				*DstInitializer.DebugName.ToString(), *SrcInitializer.DebugName.ToString()));
+		RHI_VALIDATION_CHECK(P.Dst->GetSizeInfo().ResultSize >= P.Src->GetSizeInfo().ResultSize,
+			*FString::Printf(TEXT("RHICopyAccelerationStructures: Dst geometry '%s' (%llu bytes) is smaller than clone source '%s' (%llu bytes)."),
+				*DstInitializer.DebugName.ToString(), P.Dst->GetSizeInfo().ResultSize, *SrcInitializer.DebugName.ToString(), P.Src->GetSizeInfo().ResultSize));
+	}
+}
+
 void FValidationRHI::ValidateRayTracingPipelineOpacityMicromaps(FRHIRayTracingPipelineState* Pipeline, FRHIRayTracingShader* RayGenShader, const FRayTracingShaderBindings& GlobalResourceBindings)
 {
 	if (Pipeline == nullptr || Pipeline->AllowsOpacityMicromaps())

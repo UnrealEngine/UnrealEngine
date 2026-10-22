@@ -1326,6 +1326,37 @@ void FVulkanCommandListContext::RHIBuildAccelerationStructures(TConstArrayView<F
 	}
 }
 
+void FVulkanCommandListContext::RHICopyAccelerationStructures(TConstArrayView<FRHIRayTracingAccelerationStructureCopyParams> Params)
+{
+	FVulkanCommandBuffer* const CmdBuffer = GetActiveCmdBuffer();
+
+	// Sources may have been built earlier in this command list
+	AddAccelerationStructureBuildBarrier(CmdBuffer->GetHandle());
+
+	for (const FRHIRayTracingAccelerationStructureCopyParams& P : Params)
+	{
+		FVulkanRayTracingGeometry* const Dst = ResourceCast(P.Dst);
+		FVulkanRayTracingGeometry* const Src = ResourceCast(P.Src);
+
+		checkf(RHIIsRayTracingGeometryTopologyEquivalent(Dst->Initializer, Src->Initializer),
+			TEXT("RHICopyAccelerationStructures: Dst geometry '%s' must be topology-equivalent to Src geometry '%s'."), *Dst->DebugName.ToString(), *Src->DebugName.ToString());
+		checkf(Src->Handle != VK_NULL_HANDLE, TEXT("RHICopyAccelerationStructures: Src geometry '%s' must be a built geometry."), *Src->DebugName.ToString());
+		checkf(Dst->Handle != VK_NULL_HANDLE, TEXT("RHICopyAccelerationStructures: Dst geometry '%s' must own an acceleration structure."), *Dst->DebugName.ToString());
+
+		VkCopyAccelerationStructureInfoKHR CopyInfo;
+		ZeroVulkanStruct(CopyInfo, VK_STRUCTURE_TYPE_COPY_ACCELERATION_STRUCTURE_INFO_KHR);
+		CopyInfo.src = Src->Handle;
+		CopyInfo.dst = Dst->Handle;
+		CopyInfo.mode = VK_COPY_ACCELERATION_STRUCTURE_MODE_CLONE_KHR;
+		VulkanDynamicAPI::vkCmdCopyAccelerationStructureKHR(CmdBuffer->GetHandle(), &CopyInfo);
+
+		// The clone replaces a build of Dst: set up its hit group parameters like RHIBuildAccelerationStructures does
+		Dst->SetupHitGroupSystemParameters();
+	}
+
+	AddAccelerationStructureBuildBarrier(CmdBuffer->GetHandle());
+}
+
 void FVulkanCommandListContext::RHIBuildAccelerationStructures(TConstArrayView<FRayTracingSceneBuildParams> Params)
 {
 	for (const FRayTracingSceneBuildParams& SceneBuildParams : Params)

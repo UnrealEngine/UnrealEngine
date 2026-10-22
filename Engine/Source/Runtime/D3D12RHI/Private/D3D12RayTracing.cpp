@@ -5498,6 +5498,55 @@ void FD3D12CommandContext::RHIBuildAccelerationStructures(TConstArrayView<FRayTr
 	AddGlobalBarrier(ED3D12Access::BVHWrite, ED3D12Access::BVHRead);
 }
 
+void FD3D12CommandContext::RHICopyAccelerationStructures(TConstArrayView<FRHIRayTracingAccelerationStructureCopyParams> Params)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(CopyAccelerationStructures);
+	LLM_SCOPE_BYNAME(TEXT("FD3D12RT/CopyBLAS"));
+
+	const uint32 GPUIndex = GetGPUIndex();
+
+	// Sources may have been built earlier in this command list
+	AddGlobalBarrier(ED3D12Access::BVHWrite, ED3D12Access::BVHRead);
+
+	// Must flush barriers before making a direct call to a D3D API
+	FlushResourceBarriers();
+
+	for (const FRHIRayTracingAccelerationStructureCopyParams& P : Params)
+	{
+		FD3D12RayTracingGeometry* Dst = FD3D12DynamicRHI::ResourceCast(P.Dst);
+		FD3D12RayTracingGeometry* Src = FD3D12DynamicRHI::ResourceCast(P.Src);
+
+		checkf(RHIIsRayTracingGeometryTopologyEquivalent(Dst->Initializer, Src->Initializer),
+			TEXT("RHICopyAccelerationStructures: Dst geometry '%s' must be topology-equivalent to Src geometry '%s'."), *Dst->DebugName.ToString(), *Src->DebugName.ToString());
+		checkf(!Src->IsDirty(GPUIndex), TEXT("RHICopyAccelerationStructures: Src geometry '%s' must be a built geometry."), *Src->DebugName.ToString());
+
+		FD3D12Buffer* DstBuffer = Dst->PerGPUData[GPUIndex].AccelerationStructureBuffer;
+		FD3D12Buffer* SrcBuffer = Src->PerGPUData[GPUIndex].AccelerationStructureBuffer;
+		check(DstBuffer && SrcBuffer);
+
+		UpdateResidency(SrcBuffer->GetResource());
+		UpdateResidency(DstBuffer->GetResource());
+
+		RayTracingCommandList()->CopyRaytracingAccelerationStructure(
+			DstBuffer->ResourceLocation.GetGPUVirtualAddress(),
+			SrcBuffer->ResourceLocation.GetGPUVirtualAddress(),
+			D3D12_RAYTRACING_ACCELERATION_STRUCTURE_COPY_MODE_CLONE);
+
+		// The clone replaces a build of Dst: do the same bookkeeping as RHIBuildAccelerationStructures so that Dst can be bound and updated with its own buffers.
+		Dst->UnregisterAsRenameListener(GPUIndex);
+		Dst->RegisterAsRenameListener(GPUIndex);
+		Dst->SetupHitGroupSystemParameters(GPUIndex);
+		Dst->UpdateResidency(*this);
+		Dst->SetDirty(GetGPUMask(), false);
+
+#if ENABLE_RESIDENCY_MANAGEMENT
+		++Dst->ResourceGeneration;
+#endif
+	}
+
+	AddGlobalBarrier(ED3D12Access::BVHWrite, ED3D12Access::BVHRead);
+}
+
 #if D3D12RHI_SUPPORTS_OPACITY_MICROMAPS
 void FD3D12CommandContext::RHIBuildAccelerationStructures(TConstArrayView<FRHIOpacityMicromapBuildParams> Params, const FRHIBufferRange& ScratchBufferRange)
 {

@@ -2976,6 +2976,48 @@ void TMetalRHICommandContext<TEnc>::RHIBuildAccelerationStructures(TConstArrayVi
 	}
 }
 
+template<typename TEnc>
+void TMetalRHICommandContext<TEnc>::RHICopyAccelerationStructures(TConstArrayView<FRHIRayTracingAccelerationStructureCopyParams> Params)
+{
+	MTL_SCOPED_AUTORELEASE_POOL;
+
+	for (const FRHIRayTracingAccelerationStructureCopyParams& P : Params)
+	{
+		FMetalRayTracingGeometry* const Dst = ResourceCast(P.Dst);
+		FMetalRayTracingGeometry* const Src = ResourceCast(P.Src);
+
+		checkf(RHIIsRayTracingGeometryTopologyEquivalent(Dst->Initializer, Src->Initializer),
+			TEXT("RHICopyAccelerationStructures: Dst geometry '%s' must be topology-equivalent to Src geometry '%s'."), *Dst->Initializer.DebugName.ToString(), *Src->Initializer.DebugName.ToString());
+		checkf(Src->GetAccelerationStructure(), TEXT("RHICopyAccelerationStructures: Src geometry '%s' must be a built geometry."), *Src->Initializer.DebugName.ToString());
+		checkf(Dst->GetAccelerationStructure(), TEXT("RHICopyAccelerationStructures: Dst geometry '%s' must own an acceleration structure."), *Dst->Initializer.DebugName.ToString());
+
+		MTLAccelerationStructurePtr SrcBLAS = Src->GetAccelerationStructure()->GetAccelerationStructure();
+		MTLAccelerationStructurePtr DstBLAS = Dst->GetAccelerationStructure()->GetAccelerationStructure();
+
+		if (!Encoder.GetCommandBuffer())
+		{
+			StartCommandBuffer();
+			check(Encoder.GetCommandBuffer());
+		}
+
+		if (!Encoder.IsAccelerationStructureCommandEncoderActive())
+		{
+			StateCache.ClearPreviousComputeState();
+			if (Encoder.IsAnyCommandEncoderActive())
+			{
+				Encoder.EndEncoding();
+			}
+
+			Encoder.BeginAccelerationStructureCommandEncoding();
+		}
+
+		Encoder.CopyAccelerationStructure(SrcBLAS.get(), DstBLAS.get());
+
+		// The clone replaces a build of Dst: set up its hit group parameters like RHIBuildAccelerationStructures does
+		Dst->SetupHitGroupSystemParameters();
+	}
+}
+
 void FMetalRHICommandContext::RHIBindAccelerationStructureMemory(FRHIRayTracingScene* InScene, FRHIBuffer* InBuffer, uint32 InBufferOffset)
 {
 	FMetalRayTracingScene* MetalScene = ResourceCast(InScene);
@@ -3378,6 +3420,7 @@ void FMetalDevice::CleanUpRayTracing()
 	template void TMetalRHICommandContext<TEnc>::RefitAccelerationStructure(FMetalRayTracingGeometry*, MTLAccelerationStructurePtr, MTL::Buffer*, uint32); \
 	template void TMetalRHICommandContext<TEnc>::RHIBuildAccelerationStructures(TConstArrayView<FRayTracingGeometryBuildParams>, const FRHIBufferRange&); \
 	template void TMetalRHICommandContext<TEnc>::RHIBuildAccelerationStructures(TConstArrayView<FRayTracingSceneBuildParams>); \
+	template void TMetalRHICommandContext<TEnc>::RHICopyAccelerationStructures(TConstArrayView<FRHIRayTracingAccelerationStructureCopyParams>); \
 	template void TMetalRHICommandContext<TEnc>::RHIRayTraceDispatch(FRHIRayTracingPipelineState*, FRHIRayTracingShader*, FRHIShaderBindingTable*, const FRayTracingShaderBindings&, uint32, uint32); \
 	template void TMetalRHICommandContext<TEnc>::RHIRayTraceDispatchIndirect(FRHIRayTracingPipelineState*, FRHIRayTracingShader*, FRHIShaderBindingTable*, const FRayTracingShaderBindings&, FRHIBuffer*, uint32); \
 	template void TMetalRHICommandContext<TEnc>::DispatchRays(const FRayTracingShaderBindings&, FMetalRayShader*, const FMetalRayTracingPipelineState*, const IRDispatchRaysDescriptor&, FMetalBufferPtr, uint32);

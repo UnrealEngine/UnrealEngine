@@ -554,6 +554,57 @@ static FAutoConsoleVariableRef CVarRHIUniformBufferContentMapEnable(
 #endif
 	ECVF_Default);
 
+bool RHIIsRayTracingGeometryTopologyEquivalent(const FRayTracingGeometryInitializer& A, const FRayTracingGeometryInitializer& B)
+{
+	if (A.GeometryType != B.GeometryType
+		|| A.TotalPrimitiveCount != B.TotalPrimitiveCount
+		|| (A.IndexBuffer != nullptr) != (B.IndexBuffer != nullptr)
+		|| A.IndexBufferOffset != B.IndexBufferOffset
+		|| A.GetIndexBufferStride() != B.GetIndexBufferStride()
+		|| A.bFastBuild != B.bFastBuild
+		|| A.bAllowUpdate != B.bAllowUpdate
+		|| A.bAllowCompaction != B.bAllowCompaction
+		|| A.Segments.Num() != B.Segments.Num()
+		|| A.SegmentsOpacityMicromaps.Num() != B.SegmentsOpacityMicromaps.Num())
+	{
+		return false;
+	}
+
+	for (int32 SegmentIndex = 0; SegmentIndex < A.Segments.Num(); ++SegmentIndex)
+	{
+		const FRayTracingGeometrySegment& SegmentA = A.Segments[SegmentIndex];
+		const FRayTracingGeometrySegment& SegmentB = B.Segments[SegmentIndex];
+
+		if (SegmentA.VertexBufferElementType != SegmentB.VertexBufferElementType
+			|| SegmentA.MaxVertices != SegmentB.MaxVertices
+			|| SegmentA.FirstPrimitive != SegmentB.FirstPrimitive
+			|| SegmentA.NumPrimitives != SegmentB.NumPrimitives
+			|| SegmentA.bForceOpaque != SegmentB.bForceOpaque
+			|| SegmentA.bAllowDuplicateAnyHitShaderInvocation != SegmentB.bAllowDuplicateAnyHitShaderInvocation
+			|| SegmentA.bEnabled != SegmentB.bEnabled)
+		{
+			return false;
+		}
+	}
+
+	for (int32 SegmentIndex = 0; SegmentIndex < A.SegmentsOpacityMicromaps.Num(); ++SegmentIndex)
+	{
+		const FRHIRayTracingGeometryOpacityMicromapLink& LinkA = A.SegmentsOpacityMicromaps[SegmentIndex];
+		const FRHIRayTracingGeometryOpacityMicromapLink& LinkB = B.SegmentsOpacityMicromaps[SegmentIndex];
+
+		if (LinkA.MicromapArray != LinkB.MicromapArray
+			|| LinkA.IndexBuffer != LinkB.IndexBuffer
+			|| LinkA.IndexBufferOffset != LinkB.IndexBufferOffset
+			|| LinkA.IndexFormat != LinkB.IndexFormat
+			|| LinkA.BaseLocation != LinkB.BaseLocation)
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
 void FRHIRayTracingScene::SetReferencedResources(TConstArrayView<FRHIRayTracingGeometry*> InReferencedGeometries, TConstArrayView<FRHIBuffer*> InReferencedBuffers)
 {
 	ReferencedGeometries.Empty(InReferencedGeometries.Num());

@@ -1751,6 +1751,19 @@ void FMetal4CommandEncoder::CopyAndCompactAccelerationStructure(MTL::Acceleratio
 	BarrierAfterStages(MTL::StageAccelerationStructure, MTL::StageAll, MTL4::VisibilityOptionDevice);
 }
 
+void FMetal4CommandEncoder::CopyAccelerationStructure(MTL::AccelerationStructure* SourceAccelerationStructure, MTL::AccelerationStructure* DestinationAccelerationStructure)
+{
+	METAL_TRACE_CMD_SIMPLE(CommandBuffer, CopyAccelerationStructure);
+	EnsureComputeEncoderForBlit();
+
+	FlushBarriers();
+
+	ComputeCommandEncoder->copyAccelerationStructure(SourceAccelerationStructure, DestinationAccelerationStructure);
+
+	InvalidateBatchedBarriers();
+	BarrierAfterStages(MTL::StageAccelerationStructure, MTL::StageAll, MTL4::VisibilityOptionDevice);
+}
+
 #endif // METAL_RHI_RAYTRACING
 
 #if METAL_USE_METAL_SHADER_CONVERTER
