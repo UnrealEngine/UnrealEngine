@@ -4,6 +4,15 @@
 #include "Fonts/FontCache.h"
 #include "SlateRHIRenderingPolicy.h"
 #include "SlateRHIRendererSettings.h"
+
+// Lets the Slate post render targets be (re)allocated without the "Shared" flag their assets carry.
+// Checked at every (re)allocation so the value can change at runtime.
+static TAutoConsoleVariable<int32> CVarSlateForceNonSharedPostRenderTargets(
+	TEXT("Slate.ForceNonSharedPostRenderTargets"),
+	0,
+	TEXT("When set to 1, the Slate post render targets are (re)allocated with bGPUSharedFlag off. Shared textures cannot be fast cleared reliably on some platforms."),
+	ECVF_Default);
+
 #include "Misc/ScopeExit.h"
 #include "Misc/ScopeLock.h"
 #include "Modules/ModuleManager.h"
@@ -1852,6 +1861,11 @@ void FSlateRHIRenderer::DrawWindows_Private(FSlateDrawBuffer& WindowDrawBuffer)
 					if (RenderTarget->SizeX != TargetSize.X || RenderTarget->SizeY != TargetSize.Y || RenderTarget->GetFormat() != AppViewportSceneFormat)
 					{
 						TRACE_CPUPROFILER_EVENT_SCOPE(AllocatePostProcessTexture);
+						// The flag is read when InitCustomFormat recreates the RHI texture, so override it here.
+						if (CVarSlateForceNonSharedPostRenderTargets.GetValueOnGameThread() != 0)
+						{
+							RenderTarget->bGPUSharedFlag = false;
+						}
 						RenderTarget->InitCustomFormat(TargetSize.X, TargetSize.Y, AppViewportSceneFormat, true);
 					}
 					PostProcessRenderTargets.LastUsedFrameCounter[(int32)Bit] = GFrameCounter;
