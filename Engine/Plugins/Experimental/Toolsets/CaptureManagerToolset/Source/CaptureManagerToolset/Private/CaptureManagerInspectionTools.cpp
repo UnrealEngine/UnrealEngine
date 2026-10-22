@@ -12,6 +12,7 @@
 #include "Sound/SoundWave.h"
 #include "Async/Async.h"
 #include "Async/TaskGraphInterfaces.h"
+#include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
 #include "HAL/FileManager.h"
 #include "Misc/Paths.h"
 #include "UObject/Package.h"
@@ -1224,26 +1225,23 @@ UCaptureManagerFrameReadAsyncResult* UCaptureManagerInspectionTools::ReadFootage
 	int32 FrameIndex,
 	int32 MaxEdgePixels)
 {
-	UCaptureManagerFrameReadAsyncResult* Result = NewObject<UCaptureManagerFrameReadAsyncResult>();
+	using namespace UE::AsyncFunctionResult;
 
 	if (CaptureData == nullptr)
 	{
-		Result->SetError(TEXT("InvalidCaptureData: A valid UFootageCaptureData asset is required."));
-		return Result;
+		return MakeErrorResult<UCaptureManagerFrameReadAsyncResult>(TEXT("InvalidCaptureData: A valid UFootageCaptureData asset is required."));
 	}
 
 	if (!CaptureData->ImageSequences.IsValidIndex(CameraIndex))
 	{
-		Result->SetError(FString::Printf(TEXT("CameraIndexOutOfRange: CameraIndex %d is invalid. Asset has %d camera image sequence(s)."),
+		return MakeErrorResult<UCaptureManagerFrameReadAsyncResult>(FString::Printf(TEXT("CameraIndexOutOfRange: CameraIndex %d is invalid. Asset has %d camera image sequence(s)."),
 			CameraIndex, CaptureData->ImageSequences.Num()));
-		return Result;
 	}
 
 	const TObjectPtr<UImgMediaSource>& Sequence = CaptureData->ImageSequences[CameraIndex];
 	if (Sequence == nullptr)
 	{
-		Result->SetError(FString::Printf(TEXT("InvalidImageSequence: Image sequence at camera index %d is null."), CameraIndex));
-		return Result;
+		return MakeErrorResult<UCaptureManagerFrameReadAsyncResult>(FString::Printf(TEXT("InvalidImageSequence: Image sequence at camera index %d is null."), CameraIndex));
 	}
 
 	const FString SequencePath = Sequence->GetFullPath();
@@ -1254,6 +1252,7 @@ UCaptureManagerFrameReadAsyncResult* UCaptureManagerInspectionTools::ReadFootage
 	const int32 ClampedMaxEdge = FMath::Clamp(MaxEdgePixels, 128, 2048);
 	const FString CameraName = UE::CaptureManager::Private::BuildImageSequenceCameraNames(*CaptureData)[CameraIndex];
 
+	UCaptureManagerFrameReadAsyncResult* Result = NewObject<UCaptureManagerFrameReadAsyncResult>();
 	TStrongObjectPtr<UCaptureManagerFrameReadAsyncResult> LifetimeGuard(Result);
 
 	using FResult = TValueOrError<FCaptureManagerFrameReadValue, FString>;

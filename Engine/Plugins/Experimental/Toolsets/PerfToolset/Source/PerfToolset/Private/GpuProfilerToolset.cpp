@@ -3,6 +3,7 @@
 #include "GpuProfilerToolset.h"
 
 #include "Async/Async.h"
+#include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
 #include "Containers/UnrealString.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
@@ -318,10 +319,10 @@ namespace
 
 UGpuProfileResult* UGpuProfilerToolset::TriggerGPUProfile(float MinInclusiveMs)
 {
+#if WITH_PROFILEGPU
 	UGpuProfileResult* Result = NewObject<UGpuProfileResult>();
 	TStrongObjectPtr<UGpuProfileResult> StrongResult(Result);
 
-#if WITH_PROFILEGPU
 	// Suppress the ProfileGPU visualizer pop-up for our capture. The CVar is
 	// restored when the guard's last reference dies — held by the query state
 	// below, so it survives across deferred frames and retries.
@@ -337,16 +338,17 @@ UGpuProfileResult* UGpuProfilerToolset::TriggerGPUProfile(float MinInclusiveMs)
 	// by a few rendered frames, then deletes itself once the async result
 	// is filled in.
 	new FGpuQueryState(MoveTemp(StrongResult), MoveTemp(ShowUIGuard), FMath::Max(0.f, MinInclusiveMs));
-#else
-	// Preserve the async-result contract: resolve on the next game-thread
-	// tick rather than synchronously inside this call.
-	AsyncTask(ENamedThreads::GameThread,
-		[StrongResult]() mutable
-		{
-			StrongResult->SetValue(MakeShared<FJsonValueArray>(TArray<TSharedPtr<FJsonValue>>()));
-			StrongResult.Reset();
-		});
-#endif // WITH_PROFILEGPU
 
 	return Result;
+#else
+	using namespace UE::AsyncFunctionResult;
+
+	// Preserve the async-result contract: resolve on the next game-thread
+	// tick rather than synchronously inside this call.
+	return RunOnNextTick<UGpuProfileResult>(
+		[](const TStrongObjectPtr<UGpuProfileResult>& StrongResult)
+		{
+			StrongResult->SetValue(MakeShared<FJsonValueArray>(TArray<TSharedPtr<FJsonValue>>()));
+		});
+#endif // WITH_PROFILEGPU
 }

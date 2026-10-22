@@ -2,6 +2,7 @@
 
 #include "AutomationTestToolset.h"
 
+#include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
 #include "AutomationControllerSettings.h"
 #include "AutomationGroupFilter.h"
 #include "AutomationState.h"
@@ -182,11 +183,11 @@ UObject* UAutomationTestToolset::ResolveToolDispatchTarget() const
 // and yields any added or removed test methods.
 UAsyncFunctionResultBool* UAutomationTestToolset::DiscoverTests(bool bForceRediscover)
 {
+	using namespace UE::AsyncFunctionResult;
+
 	if (bIsDeinitializing)
 	{
-		UAsyncFunctionResultBool* ErrorResult = NewObject<UAsyncFunctionResultBool>();
-		ErrorResult->SetError(TEXT("Subsystem shutting down"));
-		return ErrorResult;
+		return MakeErrorResult<UAsyncFunctionResultBool>(TEXT("Subsystem shutting down"));
 	}
 
 	if (!bForceRediscover && AutomationController.IsValid() && AutomationController->GetFilteredReports().Num() > 0)
@@ -253,25 +254,21 @@ FAutomationTestListResult UAutomationTestToolset::ListTests(const FString& NameF
 
 UToolCallAsyncResultAutomationTestRun* UAutomationTestToolset::RunTests(const TArray<FString>& TestNames)
 {
+	using namespace UE::AsyncFunctionResult;
+
 	if (bIsDeinitializing)
 	{
-		UToolCallAsyncResultAutomationTestRun* ErrorResult = NewObject<UToolCallAsyncResultAutomationTestRun>();
-		ErrorResult->SetError(TEXT("Subsystem shutting down"));
-		return ErrorResult;
+		return MakeErrorResult<UToolCallAsyncResultAutomationTestRun>(TEXT("Subsystem shutting down"));
 	}
 
 	if (!AutomationController.IsValid())
 	{
-		UToolCallAsyncResultAutomationTestRun* ErrorResult = NewObject<UToolCallAsyncResultAutomationTestRun>();
-		ErrorResult->SetError(TEXT("Automation controller is not available"));
-		return ErrorResult;
+		return MakeErrorResult<UToolCallAsyncResultAutomationTestRun>(TEXT("Automation controller is not available"));
 	}
 
 	if (TestNames.IsEmpty())
 	{
-		UToolCallAsyncResultAutomationTestRun* ErrorResult = NewObject<UToolCallAsyncResultAutomationTestRun>();
-		ErrorResult->SetError(TEXT("No test names provided"));
-		return ErrorResult;
+		return MakeErrorResult<UToolCallAsyncResultAutomationTestRun>(TEXT("No test names provided"));
 	}
 
 	AutomationController->StopTests();
@@ -290,25 +287,21 @@ UToolCallAsyncResultAutomationTestRun* UAutomationTestToolset::RunTests(const TA
 
 UToolCallAsyncResultAutomationTestRun* UAutomationTestToolset::RunTestsByFilter(const FString& FilterExpression)
 {
+	using namespace UE::AsyncFunctionResult;
+
 	if (bIsDeinitializing)
 	{
-		UToolCallAsyncResultAutomationTestRun* ErrorResult = NewObject<UToolCallAsyncResultAutomationTestRun>();
-		ErrorResult->SetError(TEXT("Subsystem shutting down"));
-		return ErrorResult;
+		return MakeErrorResult<UToolCallAsyncResultAutomationTestRun>(TEXT("Subsystem shutting down"));
 	}
 
 	if (!AutomationController.IsValid())
 	{
-		UToolCallAsyncResultAutomationTestRun* ErrorResult = NewObject<UToolCallAsyncResultAutomationTestRun>();
-		ErrorResult->SetError(TEXT("Automation controller is not available"));
-		return ErrorResult;
+		return MakeErrorResult<UToolCallAsyncResultAutomationTestRun>(TEXT("Automation controller is not available"));
 	}
 
 	if (FilterExpression.IsEmpty())
 	{
-		UToolCallAsyncResultAutomationTestRun* ErrorResult = NewObject<UToolCallAsyncResultAutomationTestRun>();
-		ErrorResult->SetError(TEXT("Filter expression is empty"));
-		return ErrorResult;
+		return MakeErrorResult<UToolCallAsyncResultAutomationTestRun>(TEXT("Filter expression is empty"));
 	}
 
 	// Parse the filter expression. Syntax mirrors AutomationCommandline.cpp's
@@ -356,9 +349,7 @@ UToolCallAsyncResultAutomationTestRun* UAutomationTestToolset::RunTestsByFilter(
 			}
 			if (!bFoundGroup)
 			{
-				UToolCallAsyncResultAutomationTestRun* ErrorResult = NewObject<UToolCallAsyncResultAutomationTestRun>();
-				ErrorResult->SetError(FString::Printf(TEXT("No matching automation test group named '%s'"), *GroupName));
-				return ErrorResult;
+				return MakeErrorResult<UToolCallAsyncResultAutomationTestRun>(FString::Printf(TEXT("No matching automation test group named '%s'"), *GroupName));
 			}
 		}
 		else
@@ -381,9 +372,7 @@ UToolCallAsyncResultAutomationTestRun* UAutomationTestToolset::RunTestsByFilter(
 
 	if (FiltersList.IsEmpty())
 	{
-		UToolCallAsyncResultAutomationTestRun* ErrorResult = NewObject<UToolCallAsyncResultAutomationTestRun>();
-		ErrorResult->SetError(TEXT("Filter expression yielded no filters"));
-		return ErrorResult;
+		return MakeErrorResult<UToolCallAsyncResultAutomationTestRun>(TEXT("Filter expression yielded no filters"));
 	}
 
 	AutomationController->StopTests();
@@ -417,9 +406,7 @@ UToolCallAsyncResultAutomationTestRun* UAutomationTestToolset::RunTestsByFilter(
 		AutomationController->SetFilter(EmptyFilters);
 		AutomationController->SetVisibleTestsEnabled(true);
 
-		UToolCallAsyncResultAutomationTestRun* ErrorResult = NewObject<UToolCallAsyncResultAutomationTestRun>();
-		ErrorResult->SetError(FString::Printf(TEXT("No automation tests matched filter '%s'"), *FilterExpression));
-		return ErrorResult;
+		return MakeErrorResult<UToolCallAsyncResultAutomationTestRun>(FString::Printf(TEXT("No automation tests matched filter '%s'"), *FilterExpression));
 	}
 
 	UToolCallAsyncResultAutomationTestRun* Result = NewObject<UToolCallAsyncResultAutomationTestRun>();

@@ -2,6 +2,7 @@
 
 #include "InputToolset.h"
 
+#include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
 #include "AsyncFunctionResult/AsyncFunctionResultVoid.h"
 #include "Containers/Ticker.h"
 #include "Engine/Engine.h"
@@ -227,29 +228,27 @@ void UInputToolset::Deinitialize()
 
 UAsyncFunctionResultVoid* UInputToolset::ApplyInput(const TArray<FInputToolsetEntry>& Entries, float DurationSeconds)
 {
-	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
+	using namespace UE::AsyncFunctionResult;
 
 	if (Entries.IsEmpty())
 	{
-		Result->SetError(TEXT("Entries must not be empty."));
-		return Result;
+		return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("Entries must not be empty."));
 	}
-	if (!ValidateEntries(Entries, [Result](const FString& Error) { Result->SetError(Error); }))
+	FString EntriesError;
+	if (!ValidateEntries(Entries, [&EntriesError](const FString& Error) { EntriesError = Error; }))
 	{
-		return Result;
+		return MakeErrorResult<UAsyncFunctionResultVoid>(EntriesError);
 	}
 	if (DurationSeconds < 0.0f)
 	{
-		Result->SetError(TEXT("DurationSeconds must not be negative."));
-		return Result;
+		return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("DurationSeconds must not be negative."));
 	}
 	for (int32 Index = 0; Index < Entries.Num(); ++Index)
 	{
 		if (HasZeroValue(Entries[Index]))
 		{
-			Result->SetError(FString::Printf(
+			return MakeErrorResult<UAsyncFunctionResultVoid>(FString::Printf(
 				TEXT("Entries[%d] has a zero Value, which has no effect. Set a nonzero Value, or omit this entry."), Index));
-			return Result;
 		}
 	}
 
@@ -257,15 +256,13 @@ UAsyncFunctionResultVoid* UInputToolset::ApplyInput(const TArray<FInputToolsetEn
 	APlayerController* PC = LocalPlayer ? LocalPlayer->GetPlayerController(nullptr) : nullptr;
 	if (!PC)
 	{
-		Result->SetError(TEXT("No local player controller found. Start a Play In Editor or standalone session first."));
-		return Result;
+		return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("No local player controller found. Start a Play In Editor or standalone session first."));
 	}
 
 	UPlayerInput* Input = PC->PlayerInput;
 	if (!Input)
 	{
-		Result->SetError(TEXT("The local player has no player input."));
-		return Result;
+		return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("The local player has no player input."));
 	}
 
 	// Only Action entries need Enhanced Input; a Key-only call works off PC->PlayerInput alone.
@@ -274,8 +271,7 @@ UAsyncFunctionResultVoid* UInputToolset::ApplyInput(const TArray<FInputToolsetEn
 		bHasAnyAction ? LocalPlayer->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>() : nullptr;
 	if (bHasAnyAction && !Subsystem)
 	{
-		Result->SetError(TEXT("The local player has no Enhanced Input subsystem. Is the Enhanced Input plugin enabled?"));
-		return Result;
+		return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("The local player has no Enhanced Input subsystem. Is the Enhanced Input plugin enabled?"));
 	}
 
 	TArray<UInputModifier*> Modifiers;
@@ -299,6 +295,7 @@ UAsyncFunctionResultVoid* UInputToolset::ApplyInput(const TArray<FInputToolsetEn
 	TWeakObjectPtr<UEnhancedInputLocalPlayerSubsystem> WeakSubsystem(Subsystem);
 	TWeakObjectPtr<APlayerController> WeakPC(PC);
 	TWeakObjectPtr<UPlayerInput> WeakInput(Input);
+	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
 	TWeakPtr<FDelayedHoldWatcher> Watcher = FDelayedHoldWatcher::Start(Result, DurationSeconds, PC->GetWorld(),
 		[WeakSubsystem, WeakPC, WeakInput, WeakActions, Keys]()
 		{

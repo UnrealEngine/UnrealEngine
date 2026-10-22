@@ -5,6 +5,7 @@
 #include "FileSystemToolsetUtils.h"
 
 #include "Async/Async.h"
+#include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
 #include "HAL/FileManager.h"
 #include "Misc/Guid.h"
 #include "Misc/MountPoint.h"
@@ -207,29 +208,27 @@ FString UFileSystemToolset::ResolvePath(const FString& Path)
 
 UToolCallAsyncResultFileSystemDirectoryList* UFileSystemToolset::ListDirectory(const FString& Path, int32 FirstEntry, int32 MaximumEntries)
 {
-	UToolCallAsyncResultFileSystemDirectoryList* Result = NewObject<UToolCallAsyncResultFileSystemDirectoryList>();
+	using namespace UE::AsyncFunctionResult;
+
 	if (FirstEntry < 1)
 	{
-		Result->SetError(TEXT("FileSystemToolset: FirstEntry must be at least 1."));
-		return Result;
+		return MakeErrorResult<UToolCallAsyncResultFileSystemDirectoryList>(TEXT("FileSystemToolset: FirstEntry must be at least 1."));
 	}
 	if (MaximumEntries < 1 || MaximumEntries > UE::FileSystemToolset::Private::MaximumListedEntryCount)
 	{
-		Result->SetError(FString::Printf(TEXT("FileSystemToolset: MaximumEntries must be from 1 through %d."), UE::FileSystemToolset::Private::MaximumListedEntryCount));
-		return Result;
+		return MakeErrorResult<UToolCallAsyncResultFileSystemDirectoryList>(FString::Printf(TEXT("FileSystemToolset: MaximumEntries must be from 1 through %d."), UE::FileSystemToolset::Private::MaximumListedEntryCount));
 	}
 	FString FullPath;
 	if (!UE::FileSystemToolset::Private::TryResolvePath(Path, false, FullPath))
 	{
-		Result->SetError(TEXT("FileSystemToolset: Path is invalid."));
-		return Result;
+		return MakeErrorResult<UToolCallAsyncResultFileSystemDirectoryList>(TEXT("FileSystemToolset: Path is invalid."));
 	}
 	TSharedPtr<UE::FileSystemToolset::Private::FTrackedAsyncWork, ESPMode::ThreadSafe> Work = UE::FileSystemToolset::Private::BeginTrackedAsyncWork();
 	if (!Work.IsValid())
 	{
-		Result->SetError(TEXT("FileSystemToolset: File system work is shutting down."));
-		return Result;
+		return MakeErrorResult<UToolCallAsyncResultFileSystemDirectoryList>(TEXT("FileSystemToolset: File system work is shutting down."));
 	}
+	UToolCallAsyncResultFileSystemDirectoryList* Result = NewObject<UToolCallAsyncResultFileSystemDirectoryList>();
 	TSharedRef<TStrongObjectPtr<UToolCallAsyncResultFileSystemDirectoryList>, ESPMode::ThreadSafe> StrongResult = MakeShared<TStrongObjectPtr<UToolCallAsyncResultFileSystemDirectoryList>, ESPMode::ThreadSafe>(Result);
 	Async(EAsyncExecution::ThreadPool, [Path, FullPath = MoveTemp(FullPath), FirstEntry, MaximumEntries, StrongResult, Work = MoveTemp(Work)]()
 	{

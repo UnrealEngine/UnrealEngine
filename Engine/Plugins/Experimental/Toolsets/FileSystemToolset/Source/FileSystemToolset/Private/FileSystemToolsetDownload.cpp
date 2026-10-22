@@ -7,6 +7,7 @@
 #include "AddressInfoTypes.h"
 #include "Algo/AllOf.h"
 #include "Async/Async.h"
+#include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
 #include "Containers/StringConv.h"
 #include "Containers/Ticker.h"
 #include "HAL/CriticalSection.h"
@@ -522,38 +523,34 @@ bool PollRequestCancellation(const TSharedRef<std::atomic<bool>, ESPMode::Thread
 
 UAsyncFunctionResultVoid* UFileSystemToolset::DownloadUrl(const FString& Url, const FString& DestinationPath, bool bOverwrite)
 {
-	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
+	using namespace UE::AsyncFunctionResult;
+
 	FString FullPath;
 	if (!UE::FileSystemToolset::Private::TryResolvePath(DestinationPath, true, FullPath))
 	{
-		Result->SetError(TEXT("Destination path is invalid."));
-		return Result;
+		return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("Destination path is invalid."));
 	}
 	if (!bOverwrite && IFileManager::Get().FileExists(*FullPath))
 	{
-		Result->SetError(FString::Printf(TEXT("File '%s' already exists. Set bOverwrite to true to replace it."), *FullPath));
-		return Result;
+		return MakeErrorResult<UAsyncFunctionResultVoid>(FString::Printf(TEXT("File '%s' already exists. Set bOverwrite to true to replace it."), *FullPath));
 	}
 	if (!Url.StartsWith(TEXT("https://"), ESearchCase::IgnoreCase))
 	{
-		Result->SetError(TEXT("URL must use HTTPS."));
-		return Result;
+		return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("URL must use HTTPS."));
 	}
 
 	const FString Host = UE::FileSystemToolset::Private::GetUrlHost(Url);
 	const FString HostNameError = UE::FileSystemToolset::Private::ValidateHostName(Host);
 	if (!HostNameError.IsEmpty())
 	{
-		Result->SetError(HostNameError);
-		return Result;
+		return MakeErrorResult<UAsyncFunctionResultVoid>(HostNameError);
 	}
 
 	// ISocketSubsystem::Get() can load the Sockets module, so call it on the game thread before asynchronous resolution.
 	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
 	if (!SocketSubsystem)
 	{
-		Result->SetError(TEXT("The socket subsystem is unavailable."));
-		return Result;
+		return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("The socket subsystem is unavailable."));
 	}
 	// inet_pton is called directly because ISocketSubsystem::GetAddressFromString translates whatever socket
 	// error happens to be pending when the parse fails, and an unrelated error hits check(0) on Windows.
@@ -564,33 +561,31 @@ UAsyncFunctionResultVoid* UFileSystemToolset::DownloadUrl(const FString& Url, co
 		uint8 AddressBytes[16] = {};
 		if (inet_pton(bIPv6 ? AF_INET6 : AF_INET, TCHAR_TO_ANSI(*Host), AddressBytes) != 1)
 		{
-			Result->SetError(FString::Printf(TEXT("Could not resolve URL host '%s'."), *Host));
-			return Result;
+			return MakeErrorResult<UAsyncFunctionResultVoid>(FString::Printf(TEXT("Could not resolve URL host '%s'."), *Host));
 		}
 		if (UE::FileSystemToolset::Private::IsBlockedAddressBytes(MakeArrayView(AddressBytes, bIPv6 ? 16 : 4)))
 		{
-			Result->SetError(TEXT("URL host resolves to a blocked address."));
-			return Result;
+			return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("URL host resolves to a blocked address."));
 		}
-		TSharedRef<TStrongObjectPtr<UAsyncFunctionResultVoid>, ESPMode::ThreadSafe> StrongResult = MakeShared<TStrongObjectPtr<UAsyncFunctionResultVoid>, ESPMode::ThreadSafe>(Result);
 		TSharedPtr<UE::FileSystemToolset::Private::FTrackedAsyncWork, ESPMode::ThreadSafe> Work = UE::FileSystemToolset::Private::BeginTrackedAsyncWork();
 		if (!Work.IsValid() || !UE::FileSystemToolset::Private::bDownloadHttpClientInitialized.load())
 		{
-			Result->SetError(TEXT("File system work is shutting down."));
-			return Result;
+			return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("File system work is shutting down."));
 		}
+		UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
+		TSharedRef<TStrongObjectPtr<UAsyncFunctionResultVoid>, ESPMode::ThreadSafe> StrongResult = MakeShared<TStrongObjectPtr<UAsyncFunctionResultVoid>, ESPMode::ThreadSafe>(Result);
 		UE::FileSystemToolset::Private::FDownloadOperation::Start(Url, FullPath, bOverwrite, StrongResult, Work.ToSharedRef());
 		return Result;
 	}
 
 	// The resolver callback must dispatch to the game thread before touching UObject or HTTP state.
-	TSharedRef<TStrongObjectPtr<UAsyncFunctionResultVoid>, ESPMode::ThreadSafe> StrongResult = MakeShared<TStrongObjectPtr<UAsyncFunctionResultVoid>, ESPMode::ThreadSafe>(Result);
 	TSharedPtr<UE::FileSystemToolset::Private::FTrackedAsyncWork, ESPMode::ThreadSafe> Work = UE::FileSystemToolset::Private::BeginTrackedAsyncWork();
 	if (!Work.IsValid())
 	{
-		Result->SetError(TEXT("File system work is shutting down."));
-		return Result;
+		return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("File system work is shutting down."));
 	}
+	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
+	TSharedRef<TStrongObjectPtr<UAsyncFunctionResultVoid>, ESPMode::ThreadSafe> StrongResult = MakeShared<TStrongObjectPtr<UAsyncFunctionResultVoid>, ESPMode::ThreadSafe>(Result);
 	TSharedRef<std::atomic<bool>, ESPMode::ThreadSafe> CompletionClaimed = MakeShared<std::atomic<bool>, ESPMode::ThreadSafe>(false);
 	const double AddressResolutionDeadline = FPlatformTime::Seconds() + UE::FileSystemToolset::Private::DownloadTimeoutSeconds;
 	Work->SetTickerHandle(FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([CompletionClaimed, AddressResolutionDeadline, StrongResult, Work](float)

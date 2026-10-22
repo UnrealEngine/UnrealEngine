@@ -14,6 +14,7 @@
 #include "ToolsetRegistry/ToolsetRegistry.h"
 #include "ToolsetRegistry/Toolset.h"
 #include "AsyncFunctionResult/AsyncFunctionResultString.h"
+#include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
 
 using UE::ToolsetRegistry::FFunctionLibraryToolset;
 using UE::ToolsetRegistry::FToolDescriptor;
@@ -147,14 +148,12 @@ UAsyncFunctionResultString* UToolsetRegistry::ExecuteTool(
 	const FString& ToolsetName, const FString& ToolName, const FString& JsonInput,
 	UAsyncFunctionResult* ParentCall)
 {
-	TStrongObjectPtr<UAsyncFunctionResultString> AsyncResult =
-		TStrongObjectPtr(NewObject<UAsyncFunctionResultString>());
+	using namespace UE::AsyncFunctionResult;
 
 	FToolsetRegistry* Registry = FToolsetRegistry::Get();
 	if (!Registry)
 	{
-		AsyncResult->SetError(TEXT("ToolsetRegistry unavailable"));
-		return AsyncResult.Get();
+		return MakeErrorResult<UAsyncFunctionResultString>(TEXT("ToolsetRegistry unavailable"));
 	}
 
 	// This tool call entry point never mints a context of its own as it is called from within 
@@ -168,6 +167,8 @@ UAsyncFunctionResultString* UToolsetRegistry::ExecuteTool(
 	{
 		MaybeContext.Emplace(*ParentContext);
 	}
+	TStrongObjectPtr<UAsyncFunctionResultString> AsyncResult =
+		TStrongObjectPtr(NewObject<UAsyncFunctionResultString>());
 	// Installed on the returned handle too, so a caller polling it sees what the tool sees.
 	AsyncResult->SetToolCallContext(MaybeContext);
 

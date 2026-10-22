@@ -2,6 +2,8 @@
 
 #include "ModularTestToolset.h"
 
+#include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
+
 #if WITH_MODULAR_TEST_RUNNER
 
 #include "HAL/FileManager.h"
@@ -371,13 +373,12 @@ FModularTestFrameworkPluginLayout UModularTestToolset::GetPluginLayout(const FSt
 
 UAsyncFunctionResultBool* UModularTestToolset::RefreshTests(const FString& TestCompanionPluginName)
 {
-	UAsyncFunctionResultBool* Result = NewObject<UAsyncFunctionResultBool>();
+	using namespace UE::AsyncFunctionResult;
 
 	// RegisterWithAutomation releases the prior registration, so refreshing mid-run abandons that run.
 	if (FModularTestRunner::GetLiveRunStatus().bRunning || FModularTestRunner::IsDiscovering())
 	{
-		Result->SetError(TEXT("A test run or discovery is already in progress; try again after it completes."));
-		return Result;
+		return MakeErrorResult<UAsyncFunctionResultBool>(TEXT("A test run or discovery is already in progress; try again after it completes."));
 	}
 
 	FModularTestRunParams RunParams;
@@ -394,6 +395,7 @@ UAsyncFunctionResultBool* UModularTestToolset::RefreshTests(const FString& TestC
 		RunParams.PluginNames = { FModularTestUnresolvedPluginRef(TestCompanionPluginName) };
 	}
 
+	UAsyncFunctionResultBool* Result = NewObject<UAsyncFunctionResultBool>();
 	FModularTestRunner::RegisterWithAutomation(MoveTemp(RunParams),
 		[StrongResult = TStrongObjectPtr<UAsyncFunctionResultBool>(Result)](TArray<FString> RegisteredParents)
 		{
@@ -535,10 +537,9 @@ FModularTestFrameworkPluginLoadability UModularTestToolset::GetPluginLoadability
 // Errored rather than default-constructed: an awaitable that never completes would hang its caller.
 UAsyncFunctionResultBool* UModularTestToolset::RefreshTests(const FString&)
 {
-	UAsyncFunctionResultBool* Result = NewObject<UAsyncFunctionResultBool>();
-	Result->SetError(TEXT("The Modular Test Runner is not compiled into this build."));
+	using namespace UE::AsyncFunctionResult;
 
-	return Result;
+	return MakeErrorResult<UAsyncFunctionResultBool>(TEXT("The Modular Test Runner is not compiled into this build."));
 }
 
 FModularTestFrameworkClassApi UModularTestToolset::GetModularTestSuiteApi() { return {}; }

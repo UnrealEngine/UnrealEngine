@@ -2,6 +2,7 @@
 
 #include "TextureToolset.h"
 
+#include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
 #include "BlueprintMaterialTextureNodesBPLibrary.h"
 #include "Editor.h"
 #include "Engine/Canvas.h"
@@ -26,6 +27,8 @@
 
 UAsyncImportResult* UTextureToolset::ImportFile(const FString& FolderPath, const FString& AssetName, const FString& SourceFile)
 {
+	using namespace UE::AsyncFunctionResult;
+
 	// Validate via TextureFactory without pinning the import task's factory; pinning bypasses
 	// the Interchange path, which the legacy UTextureFactory mishandles.
 	UTextureFactory* ValidationFactory = NewObject<UTextureFactory>();
@@ -37,9 +40,7 @@ UAsyncImportResult* UTextureToolset::ImportFile(const FString& FolderPath, const
 	});
 	if (!bSupported)
 	{
-		UAsyncImportResult* Result = NewObject<UAsyncImportResult>();
-		Result->SetError(ExceptionHandler.GetException());
-		return Result;
+		return MakeErrorResult<UAsyncImportResult>(ExceptionHandler.GetException());
 	}
 
 	// Interchange's normal-map heuristic false-positives on ordinary saturated colors; disable

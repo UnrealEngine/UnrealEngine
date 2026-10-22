@@ -2,6 +2,7 @@
 
 #include "LiveCodingToolset.h"
 
+#include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
 #include "Editor.h"
 #include "HAL/IConsoleManager.h"
 #include "Logging/LogMacros.h"
@@ -198,7 +199,7 @@ bool ULiveCodingToolset::TryTimeout(UAsyncFunctionResultString& AsyncResult)
 
 UAsyncFunctionResultString* ULiveCodingToolset::CompileLiveCoding()
 {
-	UAsyncFunctionResultString* AsyncResult = NewObject<UAsyncFunctionResultString>();
+	using namespace UE::AsyncFunctionResult;
 
 #if WITH_LIVE_CODING
 	UE_LOGF(LogLiveCodingToolset, Log, "CompileLiveCoding: entry");
@@ -207,14 +208,12 @@ UAsyncFunctionResultString* ULiveCodingToolset::CompileLiveCoding()
 	if (!LiveCoding)
 	{
 		UE_LOGF(LogLiveCodingToolset, Warning, "CompileLiveCoding: Live Coding module is not loaded");
-		AsyncResult->SetError(TEXT("Error: Live Coding module is not loaded. Ensure Live Coding is enabled in Editor Preferences."));
-		return AsyncResult;
+		return MakeErrorResult<UAsyncFunctionResultString>(TEXT("Error: Live Coding module is not loaded. Ensure Live Coding is enabled in Editor Preferences."));
 	}
 	if (!LiveCoding->IsEnabledForSession())
 	{
 		UE_LOGF(LogLiveCodingToolset, Warning, "CompileLiveCoding: Live Coding is not enabled for this session");
-		AsyncResult->SetError(TEXT("Error: Live Coding is not enabled for this session. Enable it in Editor Preferences."));
-		return AsyncResult;
+		return MakeErrorResult<UAsyncFunctionResultString>(TEXT("Error: Live Coding is not enabled for this session. Enable it in Editor Preferences."));
 	}
 
 	// Snapshot the UBT Log.txt modification time before compile. UBT backs up and
@@ -235,6 +234,7 @@ UAsyncFunctionResultString* ULiveCodingToolset::CompileLiveCoding()
 	// blocking wait and modal Slate dialog that WaitForCompletion would otherwise pump.
 	ELiveCodingCompileResult ImmediateResult = ELiveCodingCompileResult::NotStarted;
 	const bool bStarted = LiveCoding->Compile(ELiveCodingCompileFlags::None, &ImmediateResult);
+	UAsyncFunctionResultString* AsyncResult = NewObject<UAsyncFunctionResultString>();
 	if (!bStarted)
 	{
 		GLog->RemoveOutputDevice(&OutputCollector.Get());
@@ -315,12 +315,12 @@ UAsyncFunctionResultString* ULiveCodingToolset::CompileLiveCoding()
 			UE_LOGF(LogLiveCodingToolset, Warning, "CompileLiveCoding: timed out waiting for a result");
 			return false;
 		}), CompileTimeoutSeconds);
-#else
-	UE_LOGF(LogLiveCodingToolset, Warning, "CompileLiveCoding: Live Coding is not available in this build configuration");
-	AsyncResult->SetError(TEXT("Error: Live Coding is not available in this build configuration."));
-#endif // WITH_LIVE_CODING
 
 	return AsyncResult;
+#else
+	UE_LOGF(LogLiveCodingToolset, Warning, "CompileLiveCoding: Live Coding is not available in this build configuration");
+	return MakeErrorResult<UAsyncFunctionResultString>(TEXT("Error: Live Coding is not available in this build configuration."));
+#endif // WITH_LIVE_CODING
 }
 
 bool ULiveCodingToolset::IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const

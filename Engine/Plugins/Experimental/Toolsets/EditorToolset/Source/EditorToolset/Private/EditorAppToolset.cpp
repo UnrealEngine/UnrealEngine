@@ -5,6 +5,7 @@
 #include "Animation/AnimationAsset.h"
 #include "Animation/Skeleton.h"
 #include "AssetRegistry/IAssetRegistry.h"
+#include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
 #include "CollectionManagerModule.h"
 #include "CollectionManagerTypes.h"
 #include "ContentBrowserModule.h"
@@ -441,36 +442,32 @@ namespace
 
 UToolCallAsyncResultImage* UEditorAppToolset::CaptureAssetImage(const FString& AssetPath)
 {
-	TObjectPtr<UToolCallAsyncResultImage> Result = NewObject<UToolCallAsyncResultImage>();
+	using namespace UE::AsyncFunctionResult;
+
 	const FString ObjectPath = NormalizeAssetPath(AssetPath).ToString();
 	const FAssetData AssetData =
 		IAssetRegistry::GetChecked().GetAssetByObjectPath(FSoftObjectPath(ObjectPath));
 	if (!AssetData.IsValid())
 	{
-		Result->SetError(FString::Printf(TEXT("Asset not found: %s"), *ObjectPath));
-		return Result.Get();
+		return MakeErrorResult<UToolCallAsyncResultImage>(FString::Printf(TEXT("Asset not found: %s"), *ObjectPath));
 	}
-	else if (AssetData.IsInstanceOf<UWorld>())
+	if (AssetData.IsInstanceOf<UWorld>())
 	{
-		Result->SetError(FString::Printf(
+		return MakeErrorResult<UToolCallAsyncResultImage>(FString::Printf(
 			TEXT("CaptureAssetImage does not support levels; use SceneCaptureToolset.CaptureEditorViewport for the current level: %s"),
 			*ObjectPath));
 	}
-	else if (!AssetData.IsInstanceOf<UAnimationAsset>() &&
+	if (!AssetData.IsInstanceOf<UAnimationAsset>() &&
 		!AssetData.IsInstanceOf<USkeleton>() &&
 		!AssetData.IsInstanceOf<UStaticMesh>() &&
 		!AssetData.IsInstanceOf<USkeletalMesh>() &&
 		!AssetData.IsInstanceOf<UTexture>() &&
 		!AssetData.IsInstanceOf<UMaterialInterface>())
 	{
-		Result->SetError(FString::Printf(
+		return MakeErrorResult<UToolCallAsyncResultImage>(FString::Printf(
 			TEXT("Asset type does not support image capture: %s"), *ObjectPath));
 	}
-	else
-	{
-		Result = FAssetThumbnailCapture::Start(ObjectPath).Get();
-	}
-	return Result.Get();
+	return FAssetThumbnailCapture::Start(ObjectPath).Get();
 }
 
 UToolCallAsyncResultImageArray* UEditorAppToolset::GetAssetThumbnails(const TArray<FString>& AssetPaths)
@@ -1832,37 +1829,37 @@ namespace
 
 UAsyncFunctionResultVoid* UEditorAppToolset::StartPIE(const FPIESessionOptions& Options)
 {
-	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
+	using namespace UE::AsyncFunctionResult;
+
 	if (!GEditor)
 	{
-		Result->SetError(TEXT("Editor not found."));
-		return Result;
+		return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("Editor not found."));
 	}
 	// Reject duplicates during active and queued startup.
 	if (GEditor->IsPlaySessionInProgress())
 	{
-		Result->SetError(TEXT("A play session is already running."));
-		return Result;
+		return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("A play session is already running."));
 	}
 
+	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
 	StartPlaySession(Result, Options);
 	return Result;
 }
 
 UAsyncFunctionResultVoid* UEditorAppToolset::StopPIE()
 {
-	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
+	using namespace UE::AsyncFunctionResult;
+
 	if (!GEditor)
 	{
-		Result->SetError(TEXT("Editor not found."));
-		return Result;
+		return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("Editor not found."));
 	}
 	if (!GEditor->IsPlayingSessionInEditor())
 	{
-		Result->SetError(TEXT("A play session is not currently running."));
-		return Result;
+		return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("A play session is not currently running."));
 	}
 
+	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
 	FPIEShutdownWatcher::Start(Result, /*TimeoutSeconds=*/30.0);
 	GEditor->RequestEndPlayMap();
 	return Result;

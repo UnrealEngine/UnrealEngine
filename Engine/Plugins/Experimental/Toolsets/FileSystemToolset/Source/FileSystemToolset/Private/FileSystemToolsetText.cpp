@@ -5,6 +5,7 @@
 #include "FileSystemToolsetUtils.h"
 
 #include "Async/Async.h"
+#include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
 #include "Containers/StringConv.h"
 #include "HAL/FileManager.h"
 #include "HAL/UnrealMemory.h"
@@ -701,29 +702,27 @@ namespace UE::FileSystemToolset::Private
 
 UToolCallAsyncResultFileSystemTextRead* UFileSystemToolset::ReadTextFile(const FString& Path, int32 FirstLine, int32 MaximumLines)
 {
-	UToolCallAsyncResultFileSystemTextRead* Result = NewObject<UToolCallAsyncResultFileSystemTextRead>();
+	using namespace UE::AsyncFunctionResult;
+
 	if (FirstLine < 1)
 	{
-		Result->SetError(TEXT("FileSystemToolset: FirstLine must be at least 1."));
-		return Result;
+		return MakeErrorResult<UToolCallAsyncResultFileSystemTextRead>(TEXT("FileSystemToolset: FirstLine must be at least 1."));
 	}
 	if (MaximumLines < 1 || MaximumLines > UE::FileSystemToolset::Private::MaximumReadLineCount)
 	{
-		Result->SetError(FString::Printf(TEXT("FileSystemToolset: MaximumLines must be from 1 through %d."), UE::FileSystemToolset::Private::MaximumReadLineCount));
-		return Result;
+		return MakeErrorResult<UToolCallAsyncResultFileSystemTextRead>(FString::Printf(TEXT("FileSystemToolset: MaximumLines must be from 1 through %d."), UE::FileSystemToolset::Private::MaximumReadLineCount));
 	}
 	FString FullPath;
 	if (!UE::FileSystemToolset::Private::TryResolvePath(Path, false, FullPath))
 	{
-		Result->SetError(TEXT("FileSystemToolset: Path is invalid."));
-		return Result;
+		return MakeErrorResult<UToolCallAsyncResultFileSystemTextRead>(TEXT("FileSystemToolset: Path is invalid."));
 	}
 	TSharedPtr<UE::FileSystemToolset::Private::FTrackedAsyncWork, ESPMode::ThreadSafe> Work = UE::FileSystemToolset::Private::BeginTrackedAsyncWork();
 	if (!Work.IsValid())
 	{
-		Result->SetError(TEXT("FileSystemToolset: File system work is shutting down."));
-		return Result;
+		return MakeErrorResult<UToolCallAsyncResultFileSystemTextRead>(TEXT("FileSystemToolset: File system work is shutting down."));
 	}
+	UToolCallAsyncResultFileSystemTextRead* Result = NewObject<UToolCallAsyncResultFileSystemTextRead>();
 	TSharedRef<TStrongObjectPtr<UToolCallAsyncResultFileSystemTextRead>, ESPMode::ThreadSafe> StrongResult = MakeShared<TStrongObjectPtr<UToolCallAsyncResultFileSystemTextRead>, ESPMode::ThreadSafe>(Result);
 	Async(EAsyncExecution::ThreadPool, [FullPath = MoveTemp(FullPath), FirstLine, MaximumLines, StrongResult, Work = MoveTemp(Work)]()
 	{

@@ -2,6 +2,7 @@
 
 #include "LevelSequenceEditorSubsystem.h"
 
+#include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
 #include "AsyncFunctionResult/AsyncFunctionResultVoid.h"
 #include "HAL/PlatformTime.h"
 #include "ISequencer.h"
@@ -235,12 +236,13 @@ UAsyncFunctionResultVoid* ULevelSequenceEditorSubsystem::PlayToFrameAsync(int32 
 
 UAsyncFunctionResultVoid* ULevelSequenceEditorSubsystem::FocusLevelSequenceAsync(UMovieSceneSubSection* SubSection)
 {
-	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
+	using namespace UE::AsyncFunctionResult;
+
 	if (!SubSection || !SubSection->GetSequence())
 	{
-		Result->SetError(TEXT("A sub-section referencing a sequence is required."));
-		return Result;
+		return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("A sub-section referencing a sequence is required."));
 	}
+	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
 	const TSharedPtr<ISequencer> Sequencer = UE::Sequencer::Private::RequireReadableSequencer(Result);
 	if (Sequencer && UE::Sequencer::Private::RequireReadableSequence(Result, SubSection->GetSequence(), TEXT("sub-sequence")))
 	{

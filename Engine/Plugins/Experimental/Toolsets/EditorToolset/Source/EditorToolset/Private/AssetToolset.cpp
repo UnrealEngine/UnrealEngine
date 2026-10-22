@@ -6,6 +6,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryHelpers.h"
 #include "AssetRegistry/IAssetRegistry.h"
+#include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
 #include "Containers/Ticker.h"
 #include "Editor.h"
 #include "EditorValidatorSubsystem.h"
@@ -375,6 +376,8 @@ namespace
 
 UToolCallAsyncResultAssetPaths* UAssetToolset::FindAssets(const FAssetSearchFilter& Filter)
 {
+	using namespace UE::AsyncFunctionResult;
+
 	FAssetSearchFilter QueryFilter = Filter;
 	bool bMissingIfNothingVisible = false;
 	if (Filter.FolderPath == TEXT("/"))
@@ -392,9 +395,8 @@ UToolCallAsyncResultAssetPaths* UAssetToolset::FindAssets(const FAssetSearchFilt
 		}
 		else if (!RequireValidPath(FolderPath, EAssetPathExistence::Folder))
 		{
-			UToolCallAsyncResultAssetPaths* Result = NewObject<UToolCallAsyncResultAssetPaths>();
-			Result->SetError(FString::Printf(TEXT("Asset or folder does not exist: %s"), *Filter.FolderPath));
-			return Result;
+			return MakeErrorResult<UToolCallAsyncResultAssetPaths>(
+				FString::Printf(TEXT("Asset or folder does not exist: %s"), *Filter.FolderPath));
 		}
 	}
 	return FFindAssetsQuery::Start(QueryFilter, bMissingIfNothingVisible).Get();

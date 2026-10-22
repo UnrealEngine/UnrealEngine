@@ -6,6 +6,7 @@
 #include "NiagaraExternalSystemEditorUtilities.h"
 #include "NiagaraSystem.h"
 
+#include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
 #include "Containers/Ticker.h"
 #include "Engine/Engine.h"
 #include "Engine/EngineTypes.h"
@@ -561,13 +562,14 @@ namespace
 
 UNiagaraToolset_AsyncSystemCompileState* UNiagaraToolset_System::GetSystemCompileState(UNiagaraSystem* System)
 {
-	UNiagaraToolset_AsyncSystemCompileState* Result = NewObject<UNiagaraToolset_AsyncSystemCompileState>();
+	using namespace UE::AsyncFunctionResult;
 
 	if (System == nullptr)
 	{
-		Result->SetError(TEXT("System is null."));
-		return Result;
+		return MakeErrorResult<UNiagaraToolset_AsyncSystemCompileState>(TEXT("System is null."));
 	}
+
+	UNiagaraToolset_AsyncSystemCompileState* Result = NewObject<UNiagaraToolset_AsyncSystemCompileState>();
 
 	TStrongObjectPtr<UNiagaraToolset_AsyncSystemCompileState> StrongResult(Result);
 
@@ -597,13 +599,14 @@ UNiagaraToolset_AsyncSystemCompileState* UNiagaraToolset_System::GetSystemCompil
 
 UNiagaraToolset_AsyncStackIssues* UNiagaraToolset_System::GetStackIssues(UNiagaraSystem* System)
 {
-	UNiagaraToolset_AsyncStackIssues* Result = NewObject<UNiagaraToolset_AsyncStackIssues>();
+	using namespace UE::AsyncFunctionResult;
 
 	if (System == nullptr)
 	{
-		Result->SetError(TEXT("System is null."));
-		return Result;
+		return MakeErrorResult<UNiagaraToolset_AsyncStackIssues>(TEXT("System is null."));
 	}
+
+	UNiagaraToolset_AsyncStackIssues* Result = NewObject<UNiagaraToolset_AsyncStackIssues>();
 
 	TStrongObjectPtr<UNiagaraToolset_AsyncStackIssues> StrongResult(Result);
 
@@ -633,13 +636,14 @@ UNiagaraToolset_AsyncStackIssues* UNiagaraToolset_System::GetStackIssues(UNiagar
 
 UNiagaraToolset_AsyncApplyStackIssueFixResult* UNiagaraToolset_System::ApplyStackIssueFix(UNiagaraSystem* System, FString IssueId, FString FixId)
 {
-	UNiagaraToolset_AsyncApplyStackIssueFixResult* Result = NewObject<UNiagaraToolset_AsyncApplyStackIssueFixResult>();
+	using namespace UE::AsyncFunctionResult;
 
 	if (System == nullptr)
 	{
-		Result->SetError(TEXT("System is null."));
-		return Result;
+		return MakeErrorResult<UNiagaraToolset_AsyncApplyStackIssueFixResult>(TEXT("System is null."));
 	}
+
+	UNiagaraToolset_AsyncApplyStackIssueFixResult* Result = NewObject<UNiagaraToolset_AsyncApplyStackIssueFixResult>();
 
 	TStrongObjectPtr<UNiagaraToolset_AsyncApplyStackIssueFixResult> StrongResult(Result);
 

@@ -3,6 +3,7 @@
 #include "StatsToolset.h"
 
 #include "Async/Async.h"
+#include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #if WITH_EDITOR
@@ -473,9 +474,8 @@ FFrameTimings UStatsToolset::GetFrameTimings()
 
 UStatsFrameTreeResult* UStatsToolset::GetFrameTree(float MinInclusiveMs, int32 MaxDepth, const FString& PathFilter)
 {
-	UStatsFrameTreeResult* Result = NewObject<UStatsFrameTreeResult>();
-
 #if STATS
+	UStatsFrameTreeResult* Result = NewObject<UStatsFrameTreeResult>();
 	TStrongObjectPtr<UStatsFrameTreeResult> StrongResult(Result);
 	const float ClampedMinMs = FMath::Max(0.f, MinInclusiveMs);
 	// Each stat level adds two JSON containers (node object plus Children
@@ -499,14 +499,16 @@ UStatsFrameTreeResult* UStatsToolset::GetFrameTree(float MinInclusiveMs, int32 M
 			StrongResult->SetValue(MoveTemp(Tree));
 			StrongResult.Reset();
 		});
+
+	return Result;
 #else
+	using namespace UE::AsyncFunctionResult;
+
 	(void)MinInclusiveMs;
 	(void)MaxDepth;
 	(void)PathFilter;
-	Result->SetError(TEXT("Frame tree capture requires the STATS system, which is not compiled in this build."));
+	return MakeErrorResult<UStatsFrameTreeResult>(TEXT("Frame tree capture requires the STATS system, which is not compiled in this build."));
 #endif // STATS
-
-	return Result;
 }
 
 TArray<FString> UStatsToolset::ListStatGroups()
@@ -528,9 +530,8 @@ TArray<FString> UStatsToolset::ListStatGroups()
 
 UStatCountersResult* UStatsToolset::GetStatCounters(const FString& GroupName, bool bIncludeZero)
 {
-	UStatCountersResult* Result = NewObject<UStatCountersResult>();
-
 #if STATS
+	UStatCountersResult* Result = NewObject<UStatCountersResult>();
 	TStrongObjectPtr<UStatCountersResult> StrongResult(Result);
 	const FName GroupFName(*GroupName);
 	// Enable the group so stats registered against it start emitting.
@@ -607,11 +608,13 @@ UStatCountersResult* UStatsToolset::GetStatCounters(const FString& GroupName, bo
 			StrongResult.Reset();
 		},
 		GroupFName);
-#else
-	(void)GroupName;
-	(void)bIncludeZero;
-	Result->SetError(TEXT("Stat counter sampling requires the STATS system, which is not compiled in this build."));
-#endif // STATS
 
 	return Result;
+#else
+	using namespace UE::AsyncFunctionResult;
+
+	(void)GroupName;
+	(void)bIncludeZero;
+	return MakeErrorResult<UStatCountersResult>(TEXT("Stat counter sampling requires the STATS system, which is not compiled in this build."));
+#endif // STATS
 }

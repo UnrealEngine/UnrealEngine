@@ -25,6 +25,7 @@
 #include "Job/JobBatch.h"
 #include "Model/ModelObject.h"
 #include "Model/Mix/MixUpdateCycle.h"
+#include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
 #include "AsyncFunctionResult/AsyncFunctionResultVoid.h"
 #include "ToolsetRegistry/ToolsetLibrary.h"
 #include "UObject/StrongObjectPtr.h"
@@ -946,22 +947,19 @@ bool UTextureGraphTools::SetOutputSettings(UTG_Node* OutputNode, FName BaseName,
 
 UAsyncFunctionResultVoid* UTextureGraphTools::ExportTextureGraph(UTextureGraph* Graph, const FString& OutputFolder)
 {
-	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
+	using namespace UE::AsyncFunctionResult;
 
 	if (!Graph)
 	{
-		Result->SetError(TEXT("Graph must not be null."));
-		return Result;
+		return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("Graph must not be null."));
 	}
 	if (OutputFolder.IsEmpty())
 	{
-		Result->SetError(TEXT("OutputFolder must not be empty."));
-		return Result;
+		return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("OutputFolder must not be empty."));
 	}
 	if (!Graph->TextureGraph)
 	{
-		Result->SetError(TEXT("Graph has no internal UTG_Graph (was it constructed?)."));
-		return Result;
+		return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("Graph has no internal UTG_Graph (was it constructed?)."));
 	}
 
 	// The TG editor calls InitTargets on asset open; without it the mix has no targets registered
@@ -970,6 +968,7 @@ UAsyncFunctionResultVoid* UTextureGraphTools::ExportTextureGraph(UTextureGraph* 
 
 	const int32 ExpectedCount = CollectOutputTitleNames(Graph->TextureGraph).Num();
 
+	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
 	TStrongObjectPtr<UAsyncFunctionResultVoid> ResultPin(Result);
 	TStrongObjectPtr<UTextureGraph> GraphPin(Graph);
 

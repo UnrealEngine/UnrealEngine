@@ -8,6 +8,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AssetToolsModule.h"
+#include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
 #include "Dom/JsonObject.h"
 #include "Editor.h"
 #include "Factories/Factory.h"
@@ -179,10 +180,12 @@ namespace UE::ToolsetRegistry
 		const FString& FolderPath, const FString& AssetName, const FString& SourceFile,
 		UFactory* Factory, UObject* Options)
 	{
-		UAsyncImportResult* Result = NewObject<UAsyncImportResult>();
+		using namespace UE::AsyncFunctionResult;
 
 		if (Factory)
 		{
+			UAsyncImportResult* Result = NewObject<UAsyncImportResult>();
+
 			// No async entry point for the legacy factory-based import path; import
 			// synchronously and complete the result immediately.
 			FToolCallExceptionHandler ExceptionHandler;
@@ -239,8 +242,7 @@ namespace UE::ToolsetRegistry
 		});
 		if (!bValid)
 		{
-			Result->SetError(ValidationHandler.GetException());
-			return Result;
+			return MakeErrorResult<UAsyncImportResult>(ValidationHandler.GetException());
 		}
 
 		UInterchangeSourceData* SourceData =
@@ -258,6 +260,7 @@ namespace UE::ToolsetRegistry
 		const UE::Interchange::FAssetImportResultRef ImportResult =
 			UInterchangeManager::GetInterchangeManager().ImportAssetAsync(ResolvedFolderPath, SourceData, Params);
 
+		UAsyncImportResult* Result = NewObject<UAsyncImportResult>();
 		// Keeps Result alive for the duration of the async import: nothing else references it
 		// once this function returns, until the caller's own handling of the returned pointer
 		// (e.g. the tool-call dispatcher) takes over - which only happens after OnDone fires.

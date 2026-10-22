@@ -2,6 +2,7 @@
 
 #include "MovieSceneRootMotionDecorationExtensions.h"
 
+#include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
 #include "AsyncFunctionResult/AsyncFunctionResultVoid.h"
 #include "Containers/UnrealString.h"
 #include "MovieSceneAnimationMixerTrack.h"
@@ -24,30 +25,27 @@ UAsyncFunctionResultVoid* UMovieSceneRootMotionDecorationExtensions::SetBoneMatc
 	bool bMatchRotationZ,
 	EBoneMatchRotationReference RotationReference)
 {
-	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
+	using namespace UE::AsyncFunctionResult;
 	if (!Settings || !TargetSection || BoneName.IsNone())
 	{
-		Result->SetError(TEXT("SetBoneMatch requires settings, a target section, and a non-empty bone name."));
-		return Result;
+		return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("SetBoneMatch requires settings, a target section, and a non-empty bone name."));
 	}
 	if (FString AccessError; !UE::MovieSceneAnimMixerScripting::Private::IsDecorationObjectAccessible(Settings, true, AccessError)
 		|| !UE::MovieSceneAnimMixerScripting::Private::IsDecorationObjectAccessible(TargetSection, true, AccessError)
 		|| (ReferenceSection && !UE::MovieSceneAnimMixerScripting::Private::IsDecorationObjectAccessible(ReferenceSection, false, AccessError)))
 	{
-		Result->SetError(AccessError);
-		return Result;
+		return MakeErrorResult<UAsyncFunctionResultVoid>(AccessError);
 	}
 	if (Settings->GetTypedOuter<UMovieSceneSection>() != TargetSection)
 	{
-		Result->SetError(TEXT("SetBoneMatch: Settings must be the Root Motion Settings decoration of TargetSection"));
-		return Result;
+		return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("SetBoneMatch: Settings must be the Root Motion Settings decoration of TargetSection"));
 	}
 	if (FString MatchError; !UE::MovieSceneAnimMixerScripting::Private::TrySetBoneMatch(Settings, TargetSection, BoneName, ReferenceSection,
 		TimeMode, bMatchLocationX, bMatchLocationY, bMatchLocationZ, bMatchRotationX, bMatchRotationY, bMatchRotationZ, RotationReference, MatchError))
 	{
-		Result->SetError(MatchError);
-		return Result;
+		return MakeErrorResult<UAsyncFunctionResultVoid>(MatchError);
 	}
+	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
 	UE::Sequencer::CompleteAfterWorldTick(Result);
 	return Result;
 }
@@ -56,28 +54,25 @@ UAsyncFunctionResultVoid* UMovieSceneRootMotionDecorationExtensions::ClearBoneMa
 	UMovieSceneRootMotionSettingsDecoration* Settings,
 	UMovieSceneSection* Section)
 {
-	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
+	using namespace UE::AsyncFunctionResult;
 	if (!Settings || !Section)
 	{
-		Result->SetError(TEXT("ClearBoneMatch requires settings and a section."));
-		return Result;
+		return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("ClearBoneMatch requires settings and a section."));
 	}
 	if (FString AccessError; !UE::MovieSceneAnimMixerScripting::Private::IsDecorationObjectAccessible(Settings, true, AccessError)
 		|| !UE::MovieSceneAnimMixerScripting::Private::IsDecorationObjectAccessible(Section, true, AccessError))
 	{
-		Result->SetError(AccessError);
-		return Result;
+		return MakeErrorResult<UAsyncFunctionResultVoid>(AccessError);
 	}
 	if (Settings->GetTypedOuter<UMovieSceneSection>() != Section)
 	{
-		Result->SetError(TEXT("ClearBoneMatch: Settings must be the Root Motion Settings decoration of Section"));
-		return Result;
+		return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("ClearBoneMatch: Settings must be the Root Motion Settings decoration of Section"));
 	}
 	if (FString ClearError; !UE::MovieSceneAnimMixerScripting::Private::TryClearBoneMatch(Settings, Section, ClearError))
 	{
-		Result->SetError(ClearError);
-		return Result;
+		return MakeErrorResult<UAsyncFunctionResultVoid>(ClearError);
 	}
+	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
 	UE::Sequencer::CompleteAfterWorldTick(Result);
 	return Result;
 }
@@ -86,28 +81,25 @@ UAsyncFunctionResultVoid* UMovieSceneRootMotionDecorationExtensions::RecenterRoo
 	UMovieSceneRootMotionSettingsDecoration* Settings,
 	UMovieSceneSection* Section)
 {
-	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
+	using namespace UE::AsyncFunctionResult;
 	if (!Settings || !Section)
 	{
-		Result->SetError(TEXT("RecenterRootTransform requires settings and a section."));
-		return Result;
+		return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("RecenterRootTransform requires settings and a section."));
 	}
 	if (FString AccessError; !UE::MovieSceneAnimMixerScripting::Private::IsDecorationObjectAccessible(Settings, true, AccessError)
 		|| !UE::MovieSceneAnimMixerScripting::Private::IsDecorationObjectAccessible(Section, true, AccessError))
 	{
-		Result->SetError(AccessError);
-		return Result;
+		return MakeErrorResult<UAsyncFunctionResultVoid>(AccessError);
 	}
 	if (Settings->GetTypedOuter<UMovieSceneSection>() != Section)
 	{
-		Result->SetError(TEXT("RecenterRootTransform: Settings must be the Root Motion Settings decoration of Section"));
-		return Result;
+		return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("RecenterRootTransform: Settings must be the Root Motion Settings decoration of Section"));
 	}
 	if (FString RecenterError; !UE::MovieSceneAnimMixerScripting::Private::TryRecenterRootTransform(Settings, Section, RecenterError))
 	{
-		Result->SetError(RecenterError);
-		return Result;
+		return MakeErrorResult<UAsyncFunctionResultVoid>(RecenterError);
 	}
+	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
 	UE::Sequencer::CompleteAfterWorldTick(Result);
 	return Result;
 }
@@ -125,17 +117,15 @@ UMovieSceneBoneMatchDiagnosticsAsyncResult* UMovieSceneRootMotionDecorationExten
 	bool bMatchRotationZ,
 	EBoneMatchRotationReference RotationReference)
 {
-	UMovieSceneBoneMatchDiagnosticsAsyncResult* Result = NewObject<UMovieSceneBoneMatchDiagnosticsAsyncResult>();
+	using namespace UE::AsyncFunctionResult;
 	if (!TargetSection || BoneName.IsNone())
 	{
-		Result->SetError(TEXT("ComputeBoneMatchDiagnostics requires a target section and a non-empty bone name."));
-		return Result;
+		return MakeErrorResult<UMovieSceneBoneMatchDiagnosticsAsyncResult>(TEXT("ComputeBoneMatchDiagnostics requires a target section and a non-empty bone name."));
 	}
 	if (FString AccessError; !UE::MovieSceneAnimMixerScripting::Private::IsDecorationObjectAccessible(TargetSection, false, AccessError)
 		|| (ReferenceSection && !UE::MovieSceneAnimMixerScripting::Private::IsDecorationObjectAccessible(ReferenceSection, false, AccessError)))
 	{
-		Result->SetError(AccessError);
-		return Result;
+		return MakeErrorResult<UMovieSceneBoneMatchDiagnosticsAsyncResult>(AccessError);
 	}
 	// Validates now so an unusable request fails immediately; the value itself is computed after the world tick,
 	// once edits made before this call have reached the evaluated state.
@@ -144,13 +134,13 @@ UMovieSceneBoneMatchDiagnosticsAsyncResult* UMovieSceneRootMotionDecorationExten
 		ReferenceSection, TimeMode, bMatchLocationX, bMatchLocationY, bMatchLocationZ, bMatchRotationX, bMatchRotationY, bMatchRotationZ,
 		RotationReference, Validation, EvaluationError))
 	{
-		Result->SetError(EvaluationError);
-		return Result;
+		return MakeErrorResult<UMovieSceneBoneMatchDiagnosticsAsyncResult>(EvaluationError);
 	}
 	// An invalid match is a completed diagnostic: its validity flags and partial transforms describe why.
 	const TWeakObjectPtr<UMovieSceneSection> WeakTargetSection(TargetSection);
 	const TWeakObjectPtr<UMovieSceneSection> WeakReferenceSection(ReferenceSection);
 	const bool bHasReferenceSection = ReferenceSection != nullptr;
+	UMovieSceneBoneMatchDiagnosticsAsyncResult* Result = NewObject<UMovieSceneBoneMatchDiagnosticsAsyncResult>();
 	UE::Sequencer::AfterWorldTick(Result,
 		[Result, WeakTargetSection, WeakReferenceSection, bHasReferenceSection, BoneName, TimeMode, bMatchLocationX, bMatchLocationY, bMatchLocationZ,
 			bMatchRotationX, bMatchRotationY, bMatchRotationZ, RotationReference]() -> UE::Sequencer::FAsyncCompletion
@@ -196,21 +186,18 @@ UMovieSceneMixerPoseAsyncResult* UMovieSceneRootMotionDecorationExtensions::Eval
 	int32 MaxRow,
 	bool bSkipRootMotionConversion)
 {
-	UMovieSceneMixerPoseAsyncResult* Result = NewObject<UMovieSceneMixerPoseAsyncResult>();
+	using namespace UE::AsyncFunctionResult;
 	if (!Track)
 	{
-		Result->SetError(TEXT("EvaluateMixerPose requires a mixer track."));
-		return Result;
+		return MakeErrorResult<UMovieSceneMixerPoseAsyncResult>(TEXT("EvaluateMixerPose requires a mixer track."));
 	}
 	if (FString AccessError; !UE::MovieSceneAnimMixerScripting::Private::IsTrackAccessible(Track, false, AccessError))
 	{
-		Result->SetError(AccessError);
-		return Result;
+		return MakeErrorResult<UMovieSceneMixerPoseAsyncResult>(AccessError);
 	}
 	if (IncludeOnlySections.Contains(nullptr))
 	{
-		Result->SetError(TEXT("EvaluateMixerPose: IncludeOnlySections contains a null section"));
-		return Result;
+		return MakeErrorResult<UMovieSceneMixerPoseAsyncResult>(TEXT("EvaluateMixerPose: IncludeOnlySections contains a null section"));
 	}
 	// Validates now so an unusable request fails immediately; the pose itself is evaluated after the world tick,
 	// once edits made before this call have reached the evaluated state.
@@ -218,8 +205,7 @@ UMovieSceneMixerPoseAsyncResult* UMovieSceneRootMotionDecorationExtensions::Eval
 	if (FString EvaluationError; !UE::MovieSceneAnimMixerScripting::Private::TryEvaluateMixerPose(Track, Frame, BoneNames,
 		IncludeOnlySections, ExcludeSections, MaxRow, bSkipRootMotionConversion, Validation, EvaluationError))
 	{
-		Result->SetError(EvaluationError);
-		return Result;
+		return MakeErrorResult<UMovieSceneMixerPoseAsyncResult>(EvaluationError);
 	}
 	// An empty evaluation is a completed result with bIsValid false.
 	const TWeakObjectPtr<UMovieSceneAnimationMixerTrack> WeakTrack(Track);
@@ -239,6 +225,7 @@ UMovieSceneMixerPoseAsyncResult* UMovieSceneRootMotionDecorationExtensions::Eval
 			WeakExcludeSections.Add(Section);
 		}
 	}
+	UMovieSceneMixerPoseAsyncResult* Result = NewObject<UMovieSceneMixerPoseAsyncResult>();
 	UE::Sequencer::AfterWorldTick(Result,
 		[Result, WeakTrack, Frame, BoneNames, WeakIncludeOnlySections = MoveTemp(WeakIncludeOnlySections),
 			WeakExcludeSections = MoveTemp(WeakExcludeSections), MaxRow, bSkipRootMotionConversion]() -> UE::Sequencer::FAsyncCompletion

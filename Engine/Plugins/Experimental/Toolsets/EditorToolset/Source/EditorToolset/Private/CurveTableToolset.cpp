@@ -2,6 +2,7 @@
 
 #include "CurveTableToolset.h"
 
+#include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
 #include "Curves/SimpleCurve.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
@@ -16,13 +17,13 @@ UAsyncImportResult* UCurveTableToolset::ImportFile(
 	const FString& FolderPath, const FString& AssetName, const FString& SourceFile,
 	ERichCurveInterpMode InterpMode)
 {
+	using namespace UE::AsyncFunctionResult;
+
 	if (InterpMode != RCIM_Linear && InterpMode != RCIM_Constant)
 	{
-		UAsyncImportResult* Result = NewObject<UAsyncImportResult>();
-		Result->SetError(TEXT(
+		return MakeErrorResult<UAsyncImportResult>(TEXT(
 			"InterpMode is not supported. Use RCIM_Linear or RCIM_Constant; cubic interpolation "
 			"produces a RichCurves table that the rest of CurveTableToolset cannot edit."));
-		return Result;
 	}
 
 	UCSVImportFactory* Factory = NewObject<UCSVImportFactory>();

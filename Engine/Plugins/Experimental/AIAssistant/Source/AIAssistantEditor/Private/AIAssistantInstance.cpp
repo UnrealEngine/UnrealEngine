@@ -4,6 +4,7 @@
 #include "AIAssistantInstanceState.h"
 
 #include "Async/Future.h"
+#include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/Optional.h"
 #include "Templates/SharedPointer.h"
@@ -149,12 +150,11 @@ namespace
 	}
 
 	// Build a UAsyncFunctionResultString that has already failed with `Error`.
-	TStrongObjectPtr<UAsyncFunctionResultString> MakeImmediateErrorResult(FString Error)
+	TStrongObjectPtr<UAsyncFunctionResultString> MakeImmediateErrorResult(const FString& Error)
 	{
-		TStrongObjectPtr<UAsyncFunctionResultString> Result(
-			NewObject<UAsyncFunctionResultString>());
-		Result->SetError(MoveTemp(Error));
-		return Result;
+		using namespace UE::AsyncFunctionResult;
+
+		return TStrongObjectPtr<UAsyncFunctionResultString>(MakeErrorResult<UAsyncFunctionResultString>(Error));
 	}
 
 	FAddMessageToConversationOptions BuildUserSendOptions(

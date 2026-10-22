@@ -3,6 +3,7 @@
 #include "SourceControlToolset.h"
 
 #include "AssetRegistry/IAssetRegistry.h"
+#include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
 #include "Containers/Ticker.h"
 #include "DiffUtils.h"
 #include "Editor.h"
@@ -234,32 +235,30 @@ FAssetSourceControlState USourceControlToolset::GetAssetSourceControlState(const
 UAsyncFunctionResultString* USourceControlToolset::LoadAssetRevision(
 	const FString& AssetPath, const FString& Revision)
 {
-	UAsyncFunctionResultString* AsyncResult = NewObject<UAsyncFunctionResultString>();
+	using namespace UE::AsyncFunctionResult;
 
 	if (!ValidateAssetPath(AssetPath))
 	{
-		AsyncResult->SetError(FString::Printf(
+		return MakeErrorResult<UAsyncFunctionResultString>(FString::Printf(
 			TEXT("Asset does not exist: '%s'"), *AssetPath));
-		return AsyncResult;
 	}
 
 	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
 	if (!Provider.IsEnabled() || !Provider.IsAvailable())
 	{
-		AsyncResult->SetError(TEXT(
+		return MakeErrorResult<UAsyncFunctionResultString>(TEXT(
 			"LoadAssetRevision: source control is not enabled or available"));
-		return AsyncResult;
 	}
 
 	const FString LocalFilePath = USourceControlHelpers::PackageFilename(AssetPath);
 	if (LocalFilePath.IsEmpty())
 	{
-		AsyncResult->SetError(FString::Printf(
+		return MakeErrorResult<UAsyncFunctionResultString>(FString::Printf(
 			TEXT("LoadAssetRevision: cannot resolve content path to file: %s"),
 			*AssetPath));
-		return AsyncResult;
 	}
 
+	UAsyncFunctionResultString* AsyncResult = NewObject<UAsyncFunctionResultString>();
 	// Hold a strong ref so the AsyncResult survives until the completion delegate fires.
 	TStrongObjectPtr<UAsyncFunctionResultString> ResultRef(AsyncResult);
 
@@ -338,33 +337,31 @@ UAsyncFunctionResultString* USourceControlToolset::LoadAssetRevision(
 UToolCallAsyncResultAssetRevisions* USourceControlToolset::ListAssetRevisions(
 	const FString& AssetPath)
 {
-	UToolCallAsyncResultAssetRevisions* AsyncResult =
-		NewObject<UToolCallAsyncResultAssetRevisions>();
+	using namespace UE::AsyncFunctionResult;
 
 	if (!ValidateAssetPath(AssetPath))
 	{
-		AsyncResult->SetError(FString::Printf(
+		return MakeErrorResult<UToolCallAsyncResultAssetRevisions>(FString::Printf(
 			TEXT("Asset does not exist: '%s'"), *AssetPath));
-		return AsyncResult;
 	}
 
 	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
 	if (!Provider.IsEnabled() || !Provider.IsAvailable())
 	{
-		AsyncResult->SetError(TEXT(
+		return MakeErrorResult<UToolCallAsyncResultAssetRevisions>(TEXT(
 			"ListAssetRevisions: source control is not enabled or available"));
-		return AsyncResult;
 	}
 
 	const FString LocalFilePath = USourceControlHelpers::PackageFilename(AssetPath);
 	if (LocalFilePath.IsEmpty())
 	{
-		AsyncResult->SetError(FString::Printf(
+		return MakeErrorResult<UToolCallAsyncResultAssetRevisions>(FString::Printf(
 			TEXT("ListAssetRevisions: cannot resolve content path to file: %s"),
 			*AssetPath));
-		return AsyncResult;
 	}
 
+	UToolCallAsyncResultAssetRevisions* AsyncResult =
+		NewObject<UToolCallAsyncResultAssetRevisions>();
 	TStrongObjectPtr<UToolCallAsyncResultAssetRevisions> ResultRef(AsyncResult);
 
 	TSharedRef<FUpdateStatus, ESPMode::ThreadSafe> UpdateOp =
@@ -432,20 +429,18 @@ UToolCallAsyncResultAssetRevisions* USourceControlToolset::ListAssetRevisions(
 UAsyncFunctionResultString* USourceControlToolset::CreateChangelist(
 	const TArray<FString>& AssetPaths, const FString& Description)
 {
-	UAsyncFunctionResultString* AsyncResult = NewObject<UAsyncFunctionResultString>();
+	using namespace UE::AsyncFunctionResult;
 
 	if (Description.IsEmpty())
 	{
-		AsyncResult->SetError(TEXT("CreateChangelist: description must not be empty"));
-		return AsyncResult;
+		return MakeErrorResult<UAsyncFunctionResultString>(TEXT("CreateChangelist: description must not be empty"));
 	}
 
 	FString ProviderError;
 	ISourceControlProvider* ProviderPtr = GetChangelistProvider(ProviderError);
 	if (!ProviderPtr)
 	{
-		AsyncResult->SetError(FString::Printf(TEXT("CreateChangelist: %s"), *ProviderError));
-		return AsyncResult;
+		return MakeErrorResult<UAsyncFunctionResultString>(FString::Printf(TEXT("CreateChangelist: %s"), *ProviderError));
 	}
 	ISourceControlProvider& Provider = *ProviderPtr;
 
@@ -453,10 +448,10 @@ UAsyncFunctionResultString* USourceControlToolset::CreateChangelist(
 	FString FilesError;
 	if (!ResolvePendingFiles(AssetPaths, TEXT("CreateChangelist"), LocalFiles, FilesError))
 	{
-		AsyncResult->SetError(FilesError);
-		return AsyncResult;
+		return MakeErrorResult<UAsyncFunctionResultString>(FilesError);
 	}
 
+	UAsyncFunctionResultString* AsyncResult = NewObject<UAsyncFunctionResultString>();
 	TStrongObjectPtr<UAsyncFunctionResultString> ResultRef(AsyncResult);
 
 	TSharedRef<FNewChangelist, ESPMode::ThreadSafe> NewOp =
@@ -708,38 +703,35 @@ TArray<FChangelistFileInfo> USourceControlToolset::GetChangelistFiles(const FStr
 UAsyncFunctionResultVoid* USourceControlToolset::MoveFilesToChangelist(
 	const FString& ChangelistId, const TArray<FString>& Files)
 {
-	UAsyncFunctionResultVoid* AsyncResult = NewObject<UAsyncFunctionResultVoid>();
+	using namespace UE::AsyncFunctionResult;
 
 	if (Files.IsEmpty())
 	{
-		AsyncResult->SetError(TEXT("MoveFilesToChangelist: at least one file required"));
-		return AsyncResult;
+		return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("MoveFilesToChangelist: at least one file required"));
 	}
 
 	FString ProviderError;
 	ISourceControlProvider* Provider = GetChangelistProvider(ProviderError);
 	if (!Provider)
 	{
-		AsyncResult->SetError(FString::Printf(TEXT("MoveFilesToChangelist: %s"), *ProviderError));
-		return AsyncResult;
+		return MakeErrorResult<UAsyncFunctionResultVoid>(FString::Printf(TEXT("MoveFilesToChangelist: %s"), *ProviderError));
 	}
 
 	FString ChangelistError;
 	FSourceControlChangelistPtr Changelist = FindChangelist(*Provider, ChangelistId, ChangelistError);
 	if (!Changelist.IsValid())
 	{
-		AsyncResult->SetError(FString::Printf(TEXT("MoveFilesToChangelist: %s"), *ChangelistError));
-		return AsyncResult;
+		return MakeErrorResult<UAsyncFunctionResultVoid>(FString::Printf(TEXT("MoveFilesToChangelist: %s"), *ChangelistError));
 	}
 
 	TArray<FString> LocalFiles;
 	FString FilesError;
 	if (!ResolvePendingFiles(Files, TEXT("MoveFilesToChangelist"), LocalFiles, FilesError))
 	{
-		AsyncResult->SetError(FilesError);
-		return AsyncResult;
+		return MakeErrorResult<UAsyncFunctionResultVoid>(FilesError);
 	}
 
+	UAsyncFunctionResultVoid* AsyncResult = NewObject<UAsyncFunctionResultVoid>();
 	TStrongObjectPtr<UAsyncFunctionResultVoid> ResultRef(AsyncResult);
 
 	TSharedRef<FMoveToChangelist, ESPMode::ThreadSafe> MoveOp =
@@ -771,28 +763,25 @@ UAsyncFunctionResultVoid* USourceControlToolset::MoveFilesToChangelist(
 UAsyncFunctionResultVoid* USourceControlToolset::EditChangelistDescription(
 	const FString& ChangelistId, const FString& Description)
 {
-	UAsyncFunctionResultVoid* AsyncResult = NewObject<UAsyncFunctionResultVoid>();
+	using namespace UE::AsyncFunctionResult;
 
 	if (Description.IsEmpty())
 	{
-		AsyncResult->SetError(TEXT("EditChangelistDescription: description must not be empty"));
-		return AsyncResult;
+		return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("EditChangelistDescription: description must not be empty"));
 	}
 
 	FString ProviderError;
 	ISourceControlProvider* Provider = GetChangelistProvider(ProviderError);
 	if (!Provider)
 	{
-		AsyncResult->SetError(FString::Printf(TEXT("EditChangelistDescription: %s"), *ProviderError));
-		return AsyncResult;
+		return MakeErrorResult<UAsyncFunctionResultVoid>(FString::Printf(TEXT("EditChangelistDescription: %s"), *ProviderError));
 	}
 
 	FString ChangelistError;
 	FSourceControlChangelistPtr Changelist = FindChangelist(*Provider, ChangelistId, ChangelistError);
 	if (!Changelist.IsValid())
 	{
-		AsyncResult->SetError(FString::Printf(TEXT("EditChangelistDescription: %s"), *ChangelistError));
-		return AsyncResult;
+		return MakeErrorResult<UAsyncFunctionResultVoid>(FString::Printf(TEXT("EditChangelistDescription: %s"), *ChangelistError));
 	}
 
 	// Mirror the Changelists window, which cannot edit the description of changelists that don't
@@ -801,12 +790,12 @@ UAsyncFunctionResultVoid* USourceControlToolset::EditChangelistDescription(
 		Provider->GetState(Changelist.ToSharedRef(), EStateCacheUsage::Use);
 	if (ChangelistState.IsValid() && !ChangelistState->SupportsPersistentDescription())
 	{
-		AsyncResult->SetError(FString::Printf(
+		return MakeErrorResult<UAsyncFunctionResultVoid>(FString::Printf(
 			TEXT("EditChangelistDescription: changelist %s cannot hold a description; create a changelist with CreateChangelist and move its files into it with MoveFilesToChangelist (list them with GetChangelistFiles)"),
 			*ChangelistId));
-		return AsyncResult;
 	}
 
+	UAsyncFunctionResultVoid* AsyncResult = NewObject<UAsyncFunctionResultVoid>();
 	TStrongObjectPtr<UAsyncFunctionResultVoid> ResultRef(AsyncResult);
 
 	TSharedRef<FEditChangelist, ESPMode::ThreadSafe> EditOp =

@@ -15,6 +15,7 @@
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
 #include "AsyncFunctionResult/AsyncFunctionResultBool.h"
+#include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
 #include "UObject/StrongObjectPtr.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GameFeaturesToolset)
@@ -116,14 +117,6 @@ namespace UE::GameFeaturesToolset::Private
 				UE_LOGF(LogGameFeaturesToolset, Error, "%ls", *Message);
 				StrongResult->SetError(Message);
 			});
-	}
-
-	// A result already completed with a failure, for the paths that cannot start a transition at all.
-	static UAsyncFunctionResultBool* MakeFailedResult(const FString& Error)
-	{
-		TStrongObjectPtr<UAsyncFunctionResultBool> Result(NewObject<UAsyncFunctionResultBool>());
-		Result->SetError(Error);
-		return Result.Get();
 	}
 
 	// Find an IPlugin by name and confirm it is a Game Feature Plugin. Raises on
@@ -389,13 +382,14 @@ UGameFeaturesToolset::GetGameFeatureState(const FString& PluginName)
 
 UAsyncFunctionResultBool* UGameFeaturesToolset::RequestActivateGameFeature(const FString& PluginName)
 {
+	using namespace UE::AsyncFunctionResult;
 	using namespace UE::GameFeaturesToolset::Private;
 	UGameFeaturesSubsystem* Subsystem = nullptr;
 	FString ResolveError;
 	FString PluginURL = ResolvePluginURL(PluginName, Subsystem, ResolveError);
 	if (PluginURL.IsEmpty())
 	{
-		return MakeFailedResult(ResolveError);
+		return MakeErrorResult<UAsyncFunctionResultBool>(ResolveError);
 	}
 	check(Subsystem);
 
@@ -409,13 +403,14 @@ UAsyncFunctionResultBool* UGameFeaturesToolset::RequestActivateGameFeature(const
 
 UAsyncFunctionResultBool* UGameFeaturesToolset::RequestLoadGameFeature(const FString& PluginName)
 {
+	using namespace UE::AsyncFunctionResult;
 	using namespace UE::GameFeaturesToolset::Private;
 	UGameFeaturesSubsystem* Subsystem = nullptr;
 	FString ResolveError;
 	FString PluginURL = ResolvePluginURL(PluginName, Subsystem, ResolveError);
 	if (PluginURL.IsEmpty())
 	{
-		return MakeFailedResult(ResolveError);
+		return MakeErrorResult<UAsyncFunctionResultBool>(ResolveError);
 	}
 	check(Subsystem);
 
@@ -430,13 +425,14 @@ UAsyncFunctionResultBool* UGameFeaturesToolset::RequestLoadGameFeature(const FSt
 UAsyncFunctionResultBool* UGameFeaturesToolset::RequestDeactivateGameFeature(
 	const FString& PluginName)
 {
+	using namespace UE::AsyncFunctionResult;
 	using namespace UE::GameFeaturesToolset::Private;
 	UGameFeaturesSubsystem* Subsystem = nullptr;
 	FString ResolveError;
 	FString PluginURL = ResolvePluginURL(PluginName, Subsystem, ResolveError);
 	if (PluginURL.IsEmpty())
 	{
-		return MakeFailedResult(ResolveError);
+		return MakeErrorResult<UAsyncFunctionResultBool>(ResolveError);
 	}
 	check(Subsystem);
 
@@ -452,13 +448,14 @@ UAsyncFunctionResultBool* UGameFeaturesToolset::RequestUnloadGameFeature(
 	const FString& PluginName,
 	bool bKeepRegistered)
 {
+	using namespace UE::AsyncFunctionResult;
 	using namespace UE::GameFeaturesToolset::Private;
 	UGameFeaturesSubsystem* Subsystem = nullptr;
 	FString ResolveError;
 	FString PluginURL = ResolvePluginURL(PluginName, Subsystem, ResolveError);
 	if (PluginURL.IsEmpty())
 	{
-		return MakeFailedResult(ResolveError);
+		return MakeErrorResult<UAsyncFunctionResultBool>(ResolveError);
 	}
 	check(Subsystem);
 

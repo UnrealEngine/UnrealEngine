@@ -6,6 +6,7 @@
 #include "AgentCapability.h"
 
 #include "Async/Async.h"
+#include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
 #include "Containers/Array.h"
 #include "HAL/CriticalSection.h"
 #include "Misc/Paths.h"
@@ -136,15 +137,16 @@ bool UToolCallAsyncResultAgentPluginCapabilityDetails::SetValue(const FAgentPlug
 
 UToolCallAsyncResultAgentPluginCapabilityList* UAgentPluginToolset::ListCapabilities()
 {
-	UToolCallAsyncResultAgentPluginCapabilityList* Result = NewObject<UToolCallAsyncResultAgentPluginCapabilityList>();
+	using namespace UE::AsyncFunctionResult;
+
 	UE::AgentCapability::FDiscoverySettings Settings = UE::AgentPluginToolset::Private::CaptureDiscoverySettings();
-	TSharedRef<TStrongObjectPtr<UToolCallAsyncResultAgentPluginCapabilityList>, ESPMode::ThreadSafe> StrongResult = MakeShared<TStrongObjectPtr<UToolCallAsyncResultAgentPluginCapabilityList>, ESPMode::ThreadSafe>(Result);
 	TSharedPtr<UE::AgentPluginToolset::Private::FTrackedAsyncWork, ESPMode::ThreadSafe> TrackedWork = UE::AgentPluginToolset::Private::BeginTrackedAsyncWork();
 	if (!TrackedWork.IsValid())
 	{
-		Result->SetError(TEXT("Capability discovery is shutting down."));
-		return Result;
+		return MakeErrorResult<UToolCallAsyncResultAgentPluginCapabilityList>(TEXT("Capability discovery is shutting down."));
 	}
+	UToolCallAsyncResultAgentPluginCapabilityList* Result = NewObject<UToolCallAsyncResultAgentPluginCapabilityList>();
+	TSharedRef<TStrongObjectPtr<UToolCallAsyncResultAgentPluginCapabilityList>, ESPMode::ThreadSafe> StrongResult = MakeShared<TStrongObjectPtr<UToolCallAsyncResultAgentPluginCapabilityList>, ESPMode::ThreadSafe>(Result);
 	UE::AgentPluginToolset::Private::ScheduleCapabilityDiscoveryTimeout(TrackedWork.ToSharedRef(), *Result);
 	Async(EAsyncExecution::ThreadPool, [Settings = MoveTemp(Settings), StrongResult, TrackedWork = MoveTemp(TrackedWork)]()
 	{

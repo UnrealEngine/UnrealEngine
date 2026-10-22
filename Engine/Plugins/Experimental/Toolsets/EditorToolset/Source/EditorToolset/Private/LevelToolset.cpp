@@ -3,6 +3,7 @@
 #include "LevelToolset.h"
 
 #include "ActorEditorUtils.h"
+#include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
 #include "Blueprint/ScriptExceptionCapture.h"
 #include "DataLayer/DataLayerEditorSubsystem.h"
 #include "DataLayer/DataLayerFactory.h"
@@ -1095,24 +1096,24 @@ bool ULevelInstanceAsyncResult::SetValue(ALevelInstance* InValue)
 ULevelInstanceAsyncResult* ULevelToolset::CreateLevelInstance(
 	const FString& LevelPath, const FString& Name, const FTransform& Xform, AActor* Parent)
 {
-	ULevelInstanceAsyncResult* Result = NewObject<ULevelInstanceAsyncResult>();
+	using namespace UE::AsyncFunctionResult;
+
 	// Checked before the asset lookups below, which log errors while PIE is active.
 	if (IsPie())
 	{
-		Result->SetError(TEXT("Cannot create actors while PIE is active."));
-		return Result;
+		return MakeErrorResult<ULevelInstanceAsyncResult>(TEXT("Cannot create actors while PIE is active."));
 	}
 	if (!UE::ToolsetRegistry::AssetExists(LevelPath))
 	{
-		Result->SetError(FString::Printf(TEXT("Cannot create level instance: %s does not exist."), *LevelPath));
-		return Result;
+		return MakeErrorResult<ULevelInstanceAsyncResult>(
+			FString::Printf(TEXT("Cannot create level instance: %s does not exist."), *LevelPath));
 	}
 	UObject* WorldObject = LoadAssetAtPath(LevelPath);
 	UWorld* WorldAsset = Cast<UWorld>(WorldObject);
 	if (!WorldAsset)
 	{
-		Result->SetError(FString::Printf(TEXT("Could not load level asset at path: %s"), *LevelPath));
-		return Result;
+		return MakeErrorResult<ULevelInstanceAsyncResult>(
+			FString::Printf(TEXT("Could not load level asset at path: %s"), *LevelPath));
 	}
 	// AddActor raises its own errors; report them on the result instead of raising them here.
 	FScopedScriptExceptionCapture AddActorErrors;
@@ -1121,18 +1122,19 @@ ULevelInstanceAsyncResult* ULevelToolset::CreateLevelInstance(
 	if (!Actor)
 	{
 		const FString AddActorError = AddActorErrors.GetCapturedMessage();
-		Result->SetError(AddActorError.IsEmpty()
+		return MakeErrorResult<ULevelInstanceAsyncResult>(AddActorError.IsEmpty()
 			? FString::Printf(TEXT("Failed to create a level instance actor named %s."), *Name)
 			: AddActorError);
-		return Result;
 	}
 	ALevelInstance* LevelInstanceActor = CastChecked<ALevelInstance>(Actor);
 	if (!LevelInstanceActor->SetWorldAsset(TSoftObjectPtr<UWorld>(WorldAsset)))
 	{
 		Eas()->DestroyActor(Actor);
-		Result->SetError(FString::Printf(TEXT("Failed to assign level %s to the level instance."), *LevelPath));
-		return Result;
+		return MakeErrorResult<ULevelInstanceAsyncResult>(
+			FString::Printf(TEXT("Failed to assign level %s to the level instance."), *LevelPath));
 	}
+
+	ULevelInstanceAsyncResult* Result = NewObject<ULevelInstanceAsyncResult>();
 
 	// Nothing to wait for if loading is disabled; the level instance simply stays unloaded.
 	if (!LevelInstanceActor->IsLoadingEnabled())
@@ -1301,18 +1303,19 @@ namespace
 
 UAsyncFunctionResultVoid* ULevelToolset::LoadLevelInstance(AActor* LevelInstance)
 {
-	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
+	using namespace UE::AsyncFunctionResult;
+
 	if (IsPie())
 	{
-		Result->SetError(TEXT("Cannot load level instances while PIE is active."));
-		return Result;
+		return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("Cannot load level instances while PIE is active."));
 	}
 	ILevelInstanceInterface* Interface = Cast<ILevelInstanceInterface>(LevelInstance);
 	if (!Interface)
 	{
-		Result->SetError(TEXT("LevelInstance must be a non-null actor that implements LevelInstanceInterface."));
-		return Result;
+		return MakeErrorResult<UAsyncFunctionResultVoid>(
+			TEXT("LevelInstance must be a non-null actor that implements LevelInstanceInterface."));
 	}
+	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
 	if (Interface->IsInAnyEditMode())
 	{
 		Result->SetCompleted();
@@ -1343,28 +1346,28 @@ UAsyncFunctionResultVoid* ULevelToolset::LoadLevelInstance(AActor* LevelInstance
 
 UAsyncFunctionResultVoid* ULevelToolset::UnloadLevelInstance(AActor* LevelInstance)
 {
-	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
+	using namespace UE::AsyncFunctionResult;
+
 	if (IsPie())
 	{
-		Result->SetError(TEXT("Cannot unload level instances while PIE is active."));
-		return Result;
+		return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("Cannot unload level instances while PIE is active."));
 	}
 	ILevelInstanceInterface* Interface = Cast<ILevelInstanceInterface>(LevelInstance);
 	if (!Interface)
 	{
-		Result->SetError(TEXT("LevelInstance must be a non-null actor that implements LevelInstanceInterface."));
-		return Result;
+		return MakeErrorResult<UAsyncFunctionResultVoid>(
+			TEXT("LevelInstance must be a non-null actor that implements LevelInstanceInterface."));
 	}
 	// Checked first because an instance being edited reports as not loaded.
 	if (Interface->IsInAnyEditMode() || Interface->HasChildEdit() || Interface->HasDirtyChildren())
 	{
-		Result->SetError(FString::Printf(
+		return MakeErrorResult<UAsyncFunctionResultVoid>(FString::Printf(
 			TEXT("Cannot unload level instance '%s' while it, or a level instance inside it, is being edited."),
 			*LevelInstance->GetName()));
-		return Result;
 	}
 	// Requested even when not loaded, which cancels a load that hasn't run yet.
 	Interface->UnloadLevelInstance();
+	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
 	if (IsLevelInstanceUnloaded(LevelInstance, *Interface))
 	{
 		Result->SetCompleted();
