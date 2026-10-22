@@ -2,6 +2,7 @@
 
 #include "RootMotionSettingsDecorationEditor.h"
 
+#include "AnimMixerRootTransformMode.h"
 #include "MovieSceneAnimMixerEditorStyle.h"
 #include "AnimMixerBakeEvaluation.h"
 #include "AnimMixerFocusedInstance.h"
@@ -503,9 +504,7 @@ void FRootMotionSettingsDecorationEditor::PopulateRootTransformMenu(
 			UMovieSceneSection* Section = WeakSection.Get();
 			if (Settings && Section)
 			{
-				Settings->InvalidateDecorationChannelProxy();
-				Settings->Modify();
-				Settings->TransformMode.SetDefault((uint8)Mode);
+				AnimMixerRootMotion::SetRootTransformMode(*Settings, Mode);
 				if (TSharedPtr<ISequencer> SequencerPtr = Sequencer.Pin())
 				{
 					SequencerPtr->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
@@ -997,10 +996,7 @@ TSharedPtr<SWidget> FRootMotionSettingsDecorationEditor::CreateKeyEditor(
 				}
 
 				FScopedTransaction Transaction(LOCTEXT("SetTransformMode", "Set Transform Mode"));
-				// Invalidate channel proxy before Modify() so listeners see the dirty flag.
-				Settings->InvalidateDecorationChannelProxy();
-				Settings->Modify();
-				Settings->TransformMode.SetDefault((uint8)Selection);
+				AnimMixerRootMotion::SetRootTransformMode(*Settings, (EMovieSceneRootMotionTransformMode)Selection);
 				if (TSharedPtr<ISequencer> SequencerPtr = InSequencer.Pin())
 				{
 					SequencerPtr->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
