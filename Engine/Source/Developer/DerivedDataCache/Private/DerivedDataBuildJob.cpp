@@ -402,7 +402,8 @@ void FBuildJob::CreateContext()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FBuildJob::CreateContext);
 
-	const IBuildFunction* Function = BuildSystem.GetFunctionRegistry().FindFunction(FunctionName);
+	const IBuildFunctionRegistry& FunctionRegistry = BuildSystem.GetFunctionRegistry();
+	const IBuildFunction* Function = FunctionRegistry.FindFunction(FunctionName, Action.Get().GetFunctionVersion());
 	if (BuildSystem.GetVersion() != Action.Get().GetBuildSystemVersion())
 	{
 		return CompleteWithError(WriteToUtf8String<192>(ANSITEXTVIEW("Failed because the build system is version "),
@@ -411,19 +412,27 @@ void FBuildJob::CreateContext()
 	}
 	else if (!Function)
 	{
-		return CompleteWithError(WriteToUtf8String<128>(ANSITEXTVIEW("Failed because the function "), FunctionName,
-			ANSITEXTVIEW(" was not found.")));
+		TUtf8StringBuilder<128> Versions;
+		FunctionRegistry.IterateFunctionVersions([this, &Versions](FUtf8StringView NameIt, const FGuid& VersionIt)
+		{
+			if (NameIt.Equals(MakeStringView(FunctionName), ESearchCase::IgnoreCase))
+			{
+				Versions << (Versions.Len() ? ANSITEXTVIEW(", ") : ANSITEXTVIEW("")) << VersionIt;
+			}
+		});
+		if (Versions.Len() == 0)
+		{
+			return CompleteWithError(WriteToUtf8String<128>(ANSITEXTVIEW("Failed because the function "), FunctionName,
+				ANSITEXTVIEW(" was not found.")));
+		}
+		return CompleteWithError(WriteToUtf8String<256>(ANSITEXTVIEW("Failed because the function "), FunctionName,
+			ANSITEXTVIEW(" is version "), Versions, ANSITEXTVIEW(" when version "),
+			Action.Get().GetFunctionVersion(), ANSITEXTVIEW(" is expected.")));
 	}
 	else if (!Function->GetVersion().IsValid())
 	{
 		return CompleteWithError(WriteToUtf8String<128>(ANSITEXTVIEW("Failed because the function "), FunctionName,
 			ANSITEXTVIEW(" has a version of zero.")));
-	}
-	else if (Function->GetVersion() != Action.Get().GetFunctionVersion())
-	{
-		return CompleteWithError(WriteToUtf8String<192>(ANSITEXTVIEW("Failed because the function "), FunctionName,
-			ANSITEXTVIEW(" is version "), Function->GetVersion(), ANSITEXTVIEW(" when version "),
-			Action.Get().GetFunctionVersion(), ANSITEXTVIEW(" is expected.")));
 	}
 	else
 	{

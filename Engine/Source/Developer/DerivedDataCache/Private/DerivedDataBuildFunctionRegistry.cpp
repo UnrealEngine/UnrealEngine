@@ -2,20 +2,28 @@
 
 #include "DerivedDataBuildFunctionRegistry.h"
 
+#include "Algo/Find.h"
+#include "Async/SharedLock.h"
+#include "Async/SharedMutex.h"
+#include "Async/UniqueLock.h"
+#include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Containers/SharedString.h"
 #include "DerivedDataBuildFunction.h"
 #include "DerivedDataBuildFunctionFactory.h"
 #include "DerivedDataBuildPrivate.h"
 #include "Features/IModularFeatures.h"
-#include "HAL/CriticalSection.h"
 #include "Misc/AsciiSet.h"
 #include "Misc/Guid.h"
-#include "Misc/ScopeRWLock.h"
 #include "Misc/StringBuilder.h"
 
 namespace UE::DerivedData::Private
 {
+
+static FGuid GetFactoryFunctionVersion(const IBuildFunctionFactory* Factory)
+{
+	return Factory->GetFunction().GetVersion();
+}
 
 class FBuildFunctionRegistry : public IBuildFunctionRegistry
 {
@@ -24,6 +32,7 @@ public:
 	~FBuildFunctionRegistry();
 
 	const IBuildFunction* FindFunction(FUtf8StringView Function) const;
+	const IBuildFunction* FindFunction(FUtf8StringView Function, const FGuid& Version) const;
 	FGuid FindFunctionVersion(FUtf8StringView Function) const;
 	void IterateFunctionVersions(TFunctionRef<void(FUtf8StringView Function, const FGuid& Version)> Visitor) const;
 
@@ -35,8 +44,8 @@ private:
 	void RemoveFunction(IBuildFunctionFactory* Factory);
 
 private:
-	mutable FRWLock Lock;
-	TMap<FUtf8SharedString, IBuildFunctionFactory*> Functions;
+	mutable FSharedMutex Mutex;
+	TMap<FUtf8SharedString, TArray<IBuildFunctionFactory*, TInlineAllocator<1>>> Functions;
 };
 
 FBuildFunctionRegistry::FBuildFunctionRegistry()
@@ -61,7 +70,7 @@ void FBuildFunctionRegistry::OnModularFeatureRegistered(const FName& Type, IModu
 {
 	if (Type == IBuildFunctionFactory::FeatureName)
 	{
-		FWriteScopeLock WriteLock(Lock);
+		TUniqueLock Lock(Mutex);
 		AddFunctionNoLock(static_cast<IBuildFunctionFactory*>(ModularFeature));
 	}
 }
@@ -81,37 +90,61 @@ void FBuildFunctionRegistry::AddFunctionNoLock(IBuildFunctionFactory* Factory)
 	const uint32 FunctionHash = GetTypeHash(FunctionName);
 	UE_CLOGF(!Function.GetVersion().IsValid(), LogDerivedDataBuild, Error,
 		"Version of zero is not allowed in build function with the name %s.", *FunctionName);
-	UE_CLOGF(Functions.FindByHash(FunctionHash, FunctionName), LogDerivedDataBuild, Error,
-		"More than one build function has been registered with the name %s.", *FunctionName);
-	Functions.EmplaceByHash(FunctionHash, FunctionName, Factory);
+	TArray<IBuildFunctionFactory*, TInlineAllocator<1>>& Factories = Functions.FindOrAddByHash(FunctionHash, FunctionName);
+	UE_CLOGF(Algo::FindBy(Factories, Function.GetVersion(), GetFactoryFunctionVersion), LogDerivedDataBuild, Error,
+		"More than one build function has been registered with the name %s and version %s.",
+		*FunctionName, *WriteToAnsiString<64>(Function.GetVersion()));
+	Factories.Add(Factory);
 }
 
 void FBuildFunctionRegistry::RemoveFunction(IBuildFunctionFactory* Factory)
 {
 	const FUtf8SharedString& Function = Factory->GetFunction().GetName();
 	const uint32 FunctionHash = GetTypeHash(Function);
-	FWriteScopeLock WriteLock(Lock);
-	Functions.RemoveByHash(FunctionHash, Function);
+	TUniqueLock Lock(Mutex);
+	if (TArray<IBuildFunctionFactory*, TInlineAllocator<1>>* Factories = Functions.FindByHash(FunctionHash, Function))
+	{
+		Factories->RemoveSingle(Factory);
+		if (Factories->IsEmpty())
+		{
+			Functions.RemoveByHash(FunctionHash, Function);
+		}
+	}
 }
 
 const IBuildFunction* FBuildFunctionRegistry::FindFunction(FUtf8StringView Function) const
 {
 	const uint32 FunctionHash = GetTypeHash(Function);
-	FReadScopeLock ReadLock(Lock);
-	if (IBuildFunctionFactory* const* Factory = Functions.FindByHash(FunctionHash, Function))
+	TSharedLock Lock(Mutex);
+	if (const TArray<IBuildFunctionFactory*, TInlineAllocator<1>>* Factories = Functions.FindByHash(FunctionHash, Function))
 	{
-		return &(**Factory).GetFunction();
+		if (Factories->Num() == 1)
+		{
+			return &(*Factories)[0]->GetFunction();
+		}
+	}
+	return nullptr;
+}
+
+const IBuildFunction* FBuildFunctionRegistry::FindFunction(FUtf8StringView Function, const FGuid& Version) const
+{
+	const uint32 FunctionHash = GetTypeHash(Function);
+	TSharedLock Lock(Mutex);
+	if (const TArray<IBuildFunctionFactory*, TInlineAllocator<1>>* Factories = Functions.FindByHash(FunctionHash, Function))
+	{
+		if (IBuildFunctionFactory* const* Factory = Algo::FindBy(*Factories, Version, GetFactoryFunctionVersion))
+		{
+			return &(**Factory).GetFunction();
+		}
 	}
 	return nullptr;
 }
 
 FGuid FBuildFunctionRegistry::FindFunctionVersion(FUtf8StringView Function) const
 {
-	const uint32 FunctionHash = GetTypeHash(Function);
-	FReadScopeLock ReadLock(Lock);
-	if (IBuildFunctionFactory* const* Factory = Functions.FindByHash(FunctionHash, Function))
+	if (const IBuildFunction* BuildFunction = FindFunction(Function))
 	{
-		return (**Factory).GetFunction().GetVersion();
+		return BuildFunction->GetVersion();
 	}
 	return FGuid();
 }
@@ -120,11 +153,14 @@ void FBuildFunctionRegistry::IterateFunctionVersions(TFunctionRef<void(FUtf8Stri
 {
 	TArray<TPair<FUtf8SharedString, FGuid>> FunctionVersions;
 	{
-		FReadScopeLock ReadLock(Lock);
+		TSharedLock Lock(Mutex);
 		FunctionVersions.Reserve(Functions.Num());
-		for (const TPair<FUtf8SharedString, IBuildFunctionFactory*>& Function : Functions)
+		for (const TPair<FUtf8SharedString, TArray<IBuildFunctionFactory*, TInlineAllocator<1>>>& Function : Functions)
 		{
-			FunctionVersions.Emplace(Function.Key, Function.Value->GetFunction().GetVersion());
+			for (IBuildFunctionFactory* Factory : Function.Value)
+			{
+				FunctionVersions.Emplace(Function.Key, Factory->GetFunction().GetVersion());
+			}
 		}
 	}
 

@@ -164,7 +164,7 @@ bool FBuildWorkerProgram::ReportVersions()
 	IBuild& BuildSystem = GetBuild();
 	FGuid BuildSystemVersion = BuildSystem.GetVersion();
 	IBuildFunctionRegistry& BuildFunctionRegistry = BuildSystem.GetFunctionRegistry();
-	TMap<FString, FGuid> Functions;
+	TArray<TPair<FString, FGuid>> Functions;
 	BuildFunctionRegistry.IterateFunctionVersions([&Functions](FUtf8StringView Function, const FGuid& Version)
 	{
 		Functions.Emplace(Function, Version);
