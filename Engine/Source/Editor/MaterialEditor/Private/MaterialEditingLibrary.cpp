@@ -1723,6 +1723,7 @@ bool UMaterialEditingLibrary::SetMaterialInstanceScalarParameterValue(UMaterialI
 	{
 		Instance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(ParameterName, Association, Association == EMaterialParameterAssociation::LayerParameter ? 0 : INDEX_NONE), Value);
 		UMaterialEditingLibrary::UpdateMaterialInstance(Instance);
+		bResult = true;
 	}
 	return bResult;
 }
@@ -1745,6 +1746,7 @@ bool UMaterialEditingLibrary::SetMaterialInstanceTextureParameterValue(UMaterial
 	{
 		Instance->SetTextureParameterValueEditorOnly(FMaterialParameterInfo(ParameterName, Association, Association == EMaterialParameterAssociation::LayerParameter ? 0 : INDEX_NONE), Value);
 		UMaterialEditingLibrary::UpdateMaterialInstance(Instance);
+		bResult = true;
 	}
 	return bResult;
 }
@@ -1767,6 +1769,7 @@ bool UMaterialEditingLibrary::SetMaterialInstanceRuntimeVirtualTextureParameterV
 	{
 		Instance->SetRuntimeVirtualTextureParameterValueEditorOnly(FMaterialParameterInfo(ParameterName, Association, Association == EMaterialParameterAssociation::LayerParameter ? 0 : INDEX_NONE), Value);
 		UMaterialEditingLibrary::UpdateMaterialInstance(Instance);
+		bResult = true;
 	}
 	return bResult;
 }
@@ -1789,6 +1792,7 @@ bool UMaterialEditingLibrary::SetMaterialInstanceSparseVolumeTextureParameterVal
 	{
 		Instance->SetSparseVolumeTextureParameterValueEditorOnly(FMaterialParameterInfo(ParameterName, Association, Association == EMaterialParameterAssociation::LayerParameter ? 0 : INDEX_NONE), Value);
 		UMaterialEditingLibrary::UpdateMaterialInstance(Instance);
+		bResult = true;
 	}
 	return bResult;
 }
@@ -1834,6 +1838,7 @@ bool UMaterialEditingLibrary::SetMaterialInstanceVectorParameterValue(UMaterialI
 	{
 		Instance->SetVectorParameterValueEditorOnly(FMaterialParameterInfo(ParameterName, Association, Association == EMaterialParameterAssociation::LayerParameter ? 0 : INDEX_NONE), Value);
 		UMaterialEditingLibrary::UpdateMaterialInstance(Instance);
+		bResult = true;
 	}
 	return bResult;
 }
@@ -1866,6 +1871,7 @@ bool UMaterialEditingLibrary::SetMaterialInstanceStaticSwitchParameterValue(UMat
 		{
 			UMaterialEditingLibrary::UpdateMaterialInstance(Instance);
 		}
+		bResult = true;
 	}
 	return bResult;
 }
