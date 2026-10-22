@@ -62,6 +62,15 @@ public:
 		return TToolTarget::TargetType;
 	}
 
+	virtual bool BeginTool(FEditorViewportClient* ViewportClient, const FLandscapeToolTarget& InTarget, const FVector& InHitLocation) override
+	{
+		if (!ensure((TToolTarget::TargetType != ELandscapeToolTargetType::Weightmap) || InTarget.LayerInfo.IsValid()))
+		{
+			return false;
+		}
+		return Super::BeginTool(ViewportClient, InTarget, InHitLocation);
+	}
+
 	virtual ELandscapeTargetLayerActionType GetTargetLayerActionType(const FLandscapeTool::FGetTargetLayerActionParams& InParams) const override
 	{
 		// By default, consider that all tools deriving from FLandscapeToolPaintBase will affect this layer if it's in the list of targeted layers :

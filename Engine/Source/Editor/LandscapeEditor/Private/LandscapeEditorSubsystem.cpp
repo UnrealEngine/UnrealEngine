@@ -120,9 +120,8 @@ namespace UE::Landscape::EditorSubsystem::Private
 	}
 
 	/**
-	 * Makes the edit layer at EditLayerIndex the active one. If Landscape mode is editing this landscape, selects it through the mode
-	 * and rebuilds the mode's target list, the same two calls the Edit Layers panel makes. Otherwise sets the landscape's selected
-	 * edit layer index and requests an editing update of the layers content.
+	 * Makes the edit layer at EditLayerIndex the active one. If Landscape mode is editing this landscape, selects it through the mode.
+	 * Otherwise sets the landscape's selected edit layer index and requests an editing update of the layers content.
 	 */
 	void SelectEditLayer(ALandscape* Landscape, int32 EditLayerIndex)
 	{
@@ -130,8 +129,6 @@ namespace UE::Landscape::EditorSubsystem::Private
 		if (LandscapeEdMode && LandscapeEdMode->GetLandscape() == Landscape)
 		{
 			LandscapeEdMode->SetSelectedEditLayer(EditLayerIndex);
-			// Each target list entry stores the selected edit layer index it was built with.
-			LandscapeEdMode->UpdateTargetList();
 		}
 		else
 		{

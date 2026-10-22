@@ -80,10 +80,9 @@ struct FLandscapeTargetListInfo
 	TWeakObjectPtr<class ALandscapeProxy> Owner;					// ignored for heightmap
 	TWeakObjectPtr<class UMaterialInstanceConstant> ThumbnailMIC;	// ignored for heightmap
 	int32 DebugColorChannel = -1;									// ignored for heightmap
-	int32 LayerIndex = INDEX_NONE;
 	bool bIsLayerReferencedByMaterial = false;
 
-	FLandscapeTargetListInfo(FText InTargetLayerDisplayName, ELandscapeToolTargetType InTargetType, const FLandscapeInfoLayerSettings& InLayerSettings, int32 InLayerIndex, bool bInIsLayerReferencedByMaterial)
+	FLandscapeTargetListInfo(FText InTargetLayerDisplayName, ELandscapeToolTargetType InTargetType, const FLandscapeInfoLayerSettings& InLayerSettings, bool bInIsLayerReferencedByMaterial)
 		: TargetLayerDisplayName(InTargetLayerDisplayName)
 		, TargetType(InTargetType)
 		, LandscapeInfo(InLayerSettings.Owner->GetLandscapeInfo())
@@ -92,12 +91,11 @@ struct FLandscapeTargetListInfo
 		, Owner(InLayerSettings.Owner)
 		, ThumbnailMIC(InLayerSettings.ThumbnailMIC)
 		, DebugColorChannel(InLayerSettings.DebugColorChannel)
-		, LayerIndex(InLayerIndex)
 		, bIsLayerReferencedByMaterial(bInIsLayerReferencedByMaterial)
 	{
 	}
 
-	FLandscapeTargetListInfo(FText InTargetLayerDisplayName, ELandscapeToolTargetType InTargetType, ULandscapeInfo* InLandscapeInfo, int32 InLayerIndex, bool bInIsLayerReferencedByMaterial)
+	FLandscapeTargetListInfo(FText InTargetLayerDisplayName, ELandscapeToolTargetType InTargetType, ULandscapeInfo* InLandscapeInfo, bool bInIsLayerReferencedByMaterial)
 		: TargetLayerDisplayName(InTargetLayerDisplayName)
 		, TargetType(InTargetType)
 		, LandscapeInfo(InLandscapeInfo)
@@ -105,7 +103,6 @@ struct FLandscapeTargetListInfo
 		, LayerName(NAME_None)
 		, Owner(nullptr)
 		, ThumbnailMIC(nullptr)
-		, LayerIndex(InLayerIndex)
 		, bIsLayerReferencedByMaterial(bInIsLayerReferencedByMaterial)
 	{
 	}
@@ -552,6 +549,13 @@ public:
 	bool GetEffectiveNeighboringToolIndex(const FName& InToolName, ENeighborToolDirection InDirection, int32& OutNeighboringToolIndex) const;
 
 	void SetCurrentTargetLayer(const FName TargetLayerName, TWeakObjectPtr<ULandscapeLayerInfoObject> LayerInfo);
+
+	/**
+	 * Sets the current target type and selects the first target of that type, in display order. Targets are picked by order of preference: the one named InPreferredLayerName,
+	 * then visible ones with a valid layer info, then visible ones, then any. Clears the target layer selection if no target of that type exists.
+	 */
+	void SelectDefaultTarget(ELandscapeToolTargetType InTargetType, FName InPreferredLayerName = NAME_None);
+
 
 	void SetCurrentBrushSet(const FName BrushSetName);
 	void SetCurrentBrushSet(const int32 BrushSetIndex);

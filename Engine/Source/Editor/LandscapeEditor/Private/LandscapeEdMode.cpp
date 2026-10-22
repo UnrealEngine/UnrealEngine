@@ -5,6 +5,7 @@
 #include "Algo/Accumulate.h"
 #include "Algo/Transform.h"
 #include "Algo/Find.h"
+#include "Algo/Sort.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "SceneView.h"
@@ -2151,7 +2152,7 @@ bool FEdModeLandscape::InputKey(FEditorViewportClient* ViewportClient, FViewport
 					 (LandscapeEditorControlType == ELandscapeFoliageEditorControlType::RequireCtrl   && IsCtrlDown(Viewport)) ||
 					 (LandscapeEditorControlType == ELandscapeFoliageEditorControlType::RequireNoCtrl && !IsCtrlDown(Viewport)))))
 			{
-				if (CurrentTool && (CurrentTool->GetSupportedTargetType() == ELandscapeToolTargetType::Invalid || CurrentToolTarget.TargetType != ELandscapeToolTargetType::Invalid))
+				if (CurrentTool)
 				{
 					FVector HitLocation;
 					if (LandscapeMouseTrace(ViewportClient, HitLocation))
@@ -2352,22 +2353,9 @@ void FEdModeLandscape::SetCurrentTool(const FName InToolName, const FName InTarg
 	}
 	else
 	{
-		if (CurrentTool->GetSupportedTargetType() != CurrentToolTarget.TargetType)
+		if ((CurrentTool->GetSupportedTargetType() != CurrentToolTarget.TargetType) || !CurrentToolTarget.HasTargetLayer())
 		{
-			const ELandscapeToolTargetType TargetType = CurrentTool->GetSupportedTargetType();
-			auto Filter = [TargetType, InTargetLayerName](const TSharedRef<FLandscapeTargetListInfo>& Target) { return (Target->TargetType == TargetType) && (InTargetLayerName == NAME_None || InTargetLayerName == Target->LayerName); };
-			const TSharedRef<FLandscapeTargetListInfo>* Target = LandscapeTargetList.FindByPredicate(Filter);
-			if (Target != nullptr)
-			{
-				check(CurrentToolTarget.LandscapeInfo == (*Target)->LandscapeInfo);
-				CurrentToolTarget.TargetType = (*Target)->TargetType;
-				SetCurrentTargetLayer((*Target)->LayerName, (*Target)->LayerInfoObj);
-			}
-			else // can happen with for example paint tools if there are no paint layers defined
-			{
-				CurrentToolTarget.TargetType = ELandscapeToolTargetType::Invalid;
-				SetCurrentTargetLayer(NAME_None, nullptr);
-			}
+			SelectDefaultTarget(CurrentTool->GetSupportedTargetType(), InTargetLayerName);
 		}
 	}
 
@@ -2504,6 +2492,47 @@ void FEdModeLandscape::SetCurrentTargetLayer(const FName TargetLayerName, TWeakO
 	}
 	CurrentToolTarget.LayerName = TargetLayerName;
 	CurrentToolTarget.LayerInfo = LayerInfo;
+}
+
+void FEdModeLandscape::SelectDefaultTarget(ELandscapeToolTargetType InTargetType, FName InPreferredLayerName)
+{
+	CurrentToolTarget.TargetType = InTargetType;
+
+	// Candidate target layers are only those whose whose type matches the requested one :
+	TArray<TSharedRef<FLandscapeTargetListInfo>> Candidates = LandscapeTargetList.FilterByPredicate([InTargetType](const TSharedRef<FLandscapeTargetListInfo>& InTarget) { return (InTarget->TargetType == InTargetType); });
+	if (const TArray<FName>* TargetDisplayOrderList = GetTargetDisplayOrderList())
+	{
+		// Sort the visible ones first :
+		Algo::SortBy(Candidates, [TargetDisplayOrderList](const TSharedRef<FLandscapeTargetListInfo>& InTarget) { return TargetDisplayOrderList->Find(InTarget->GetLayerName()); });
+	}
+
+	const TSharedRef<FLandscapeTargetListInfo>* Target = nullptr;
+	if (!InPreferredLayerName.IsNone())
+	{
+		Target = Candidates.FindByPredicate([InPreferredLayerName](const TSharedRef<FLandscapeTargetListInfo>& InTarget) { return (InTarget->LayerName == InPreferredLayerName); });
+	}
+	if (Target == nullptr)
+	{
+		Target = Candidates.FindByPredicate([this](const TSharedRef<FLandscapeTargetListInfo>& InTarget) { return ShouldShowLayer(InTarget) && InTarget->LayerInfoObj.IsValid(); });
+	}
+	if (Target == nullptr)
+	{
+		Target = Candidates.FindByPredicate([this](const TSharedRef<FLandscapeTargetListInfo>& InTarget) { return ShouldShowLayer(InTarget); });
+	}
+	if ((Target == nullptr) && !Candidates.IsEmpty())
+	{
+		Target = &Candidates[0];
+	}
+
+	if (Target != nullptr)
+	{
+		check(CurrentToolTarget.LandscapeInfo == (*Target)->LandscapeInfo);
+		SetCurrentTargetLayer((*Target)->LayerName, (*Target)->LayerInfoObj);
+	}
+	else
+	{
+		SetCurrentTargetLayer(NAME_None, nullptr);
+	}
 }
 
 void FEdModeLandscape::RefreshDetailPanel()
@@ -2815,11 +2844,10 @@ void FEdModeLandscape::UpdateTargetList(bool bRegenerateThumbnails)
 		if (Landscape != nullptr)
 		{
 			CachedLandscapeMaterial = Landscape->GetLandscapeMaterial();
-			const int32 SelectedEditLayerIndex = GetSelectedEditLayerIndex();
 			bool bFoundSelected = false;
 
 			// Add heightmap
-			LandscapeTargetList.Add(MakeShareable(new FLandscapeTargetListInfo(LOCTEXT("Heightmap", "Heightmap"), ELandscapeToolTargetType::Heightmap, CurrentToolTarget.LandscapeInfo.Get(), SelectedEditLayerIndex, /* bIsLayerReferencedByMaterial=*/ false)));
+			LandscapeTargetList.Add(MakeShareable(new FLandscapeTargetListInfo(LOCTEXT("Heightmap", "Heightmap"), ELandscapeToolTargetType::Heightmap, CurrentToolTarget.LandscapeInfo.Get(), /* bIsLayerReferencedByMaterial=*/ false)));
 
 			if (CurrentToolTarget.TargetType == ELandscapeToolTargetType::Heightmap)
 			{
@@ -2828,7 +2856,7 @@ void FEdModeLandscape::UpdateTargetList(bool bRegenerateThumbnails)
 
 			// Add visibility
 			FLandscapeInfoLayerSettings VisibilitySettings(ALandscapeProxy::VisibilityLayer, Landscape);
-			LandscapeTargetList.Add(MakeShareable(new FLandscapeTargetListInfo(LOCTEXT("Visibility", "Visibility"), ELandscapeToolTargetType::Visibility, VisibilitySettings, SelectedEditLayerIndex, /* bIsLayerReferencedByMaterial=*/ false)));
+			LandscapeTargetList.Add(MakeShareable(new FLandscapeTargetListInfo(LOCTEXT("Visibility", "Visibility"), ELandscapeToolTargetType::Visibility, VisibilitySettings, /* bIsLayerReferencedByMaterial=*/ false)));
 
 			if (CurrentToolTarget.TargetType == ELandscapeToolTargetType::Visibility)
 			{
@@ -2837,10 +2865,10 @@ void FEdModeLandscape::UpdateTargetList(bool bRegenerateThumbnails)
 
 			// Add layers
 			TargetLayerStartingIndex = LandscapeTargetList.Num();
-			TSet<FName> LayerNames;
+			TSet<FName> LayerNamesFoundInMaterials;
 			CurrentToolTarget.LandscapeInfo->ForEachLandscapeProxy([&](ALandscapeProxy* Proxy)
 				{
-					LayerNames.Append(Proxy->RetrieveTargetLayerNamesFromMaterials(/*bIncludeVisibilityLayer =*/false));
+					LayerNamesFoundInMaterials.Append(Proxy->RetrieveTargetLayerNamesFromMaterials(/*bIncludeVisibilityLayer =*/false));
 					return true;
 				});
 
@@ -2860,10 +2888,10 @@ void FEdModeLandscape::UpdateTargetList(bool bRegenerateThumbnails)
 
 				if (!bFoundSelected &&
 					CurrentToolTarget.TargetType == ELandscapeToolTargetType::Weightmap &&
-					CurrentToolTarget.LayerInfo == LayerSettings.LayerInfoObj &&
 					CurrentToolTarget.LayerName == LayerSettings.LayerName)
 				{
 					bFoundSelected = true;
+					SetCurrentTargetLayer(LayerSettings.LayerName, LayerSettings.LayerInfoObj);
 				}
 
 				// Ensure thumbnails are built 
@@ -2873,18 +2901,18 @@ void FEdModeLandscape::UpdateTargetList(bool bRegenerateThumbnails)
 				}
 
 				// Add the layer
-				LandscapeTargetList.Add(MakeShareable(new FLandscapeTargetListInfo(FText::FromName(LayerName), ELandscapeToolTargetType::Weightmap, LayerSettings, SelectedEditLayerIndex, /* bIsLayerReferencedByMaterial=*/ LayerNames.Contains(LayerName))));
-			}
-
-			if (!bFoundSelected)
-			{
-				CurrentToolTarget.TargetType = ELandscapeToolTargetType::Invalid;
-				SetCurrentTargetLayer(NAME_None, nullptr);
+				LandscapeTargetList.Add(MakeShareable(new FLandscapeTargetListInfo(FText::FromName(LayerName), ELandscapeToolTargetType::Weightmap, LayerSettings, /*bIsLayerReferencedByMaterial = */ LayerNamesFoundInMaterials.Contains(LayerName))));
 			}
 
 			UISettings->TargetDisplayOrder = Landscape->TargetDisplayOrder;
 
 			UpdateTargetLayerDisplayOrder(UISettings->TargetDisplayOrder, UISettings->bTargetDisplayOrdersAscending);
+
+			// The selected target layer may have disappeared (e.g. deleted or undone) : pick another one so that the user can keep painting
+			if (!bFoundSelected)
+			{
+				SelectDefaultTarget(CurrentTool ? CurrentTool->GetSupportedTargetType() : ELandscapeToolTargetType::Invalid);
+			}
 		}
 	}
 
@@ -4547,6 +4575,14 @@ bool FEdModeLandscape::CanEditLayer(FText* Reason /*=nullptr*/, const ULandscape
 
 bool FEdModeLandscape::CanEditSelectedTargetLayer(FText* Reason /*=nullptr*/, const ULandscapeEditLayerBase* InLayer /*= nullptr*/)
 {
+	if (!CurrentToolTarget.HasTargetLayer())
+	{
+		if (CanEditLayer(Reason, InLayer) && Reason)
+		{
+			*Reason = NSLOCTEXT("UnrealEd", "LandscapeNoTargetLayerSelected", "No target layer is selected. You must create or select a target layer before you can paint.");
+		}
+		return false;
+	}
 	return CanEditTargetLayer(Reason, CurrentToolTarget.LayerInfo.Get(), InLayer);
 }
 

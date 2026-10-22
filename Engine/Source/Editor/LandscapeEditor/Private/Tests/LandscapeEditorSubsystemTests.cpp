@@ -2,7 +2,6 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-#include "Algo/AllOf.h"
 #include "Blueprint/ScriptExceptionCapture.h"
 #include "CQTest.h"
 #include "Editor.h"
@@ -367,13 +366,6 @@ TEST_CLASS_WITH_FLAGS(LandscapeEditorSubsystem, "Editor.Landscape.Scripting",
 		ASSERT_THAT(AreEqual(InitialQueueLength + 1, GEditor->Trans->GetQueueLength(), TEXT("Create and reorder must be one transaction.")));
 	}
 
-	TEST_METHOD(CreateEditLayer_InsertsAtIndexUpdatingLandscapeModeTargetList)
-	{
-		CreateEditLayer(TEXT("Bottom"), nullptr, 0);
-		ASSERT_THAT(IsTrue(IsLandscapeModeTargetListOnEditLayer(TEXT("Layer")),
-			TEXT("The Landscape mode target list must follow the active edit layer to its new index.")));
-	}
-
 	TEST_METHOD(CreateEditLayer_InsertsAtIndexKeepingActiveEditLayerWithLandscapeModeClosed)
 	{
 		ASSERT_THAT(IsTrue(CloseLandscapeMode()));
@@ -510,17 +502,7 @@ TEST_CLASS_WITH_FLAGS(LandscapeEditorSubsystem, "Editor.Landscape.Scripting",
 		GEditor->UndoTransaction();
 		ASSERT_THAT(IsTrue(GetEditLayerNames() == TArray<FName>({ TEXT("Layer"), TEXT("Middle"), TEXT("Top") }),
 			TEXT("Undo should restore the deleted edit layer.")));
-	}
-
-	TEST_METHOD(DeleteEditLayer_UpdatesLandscapeModeTargetList)
-	{
-		CreateEditLayer(TEXT("Middle"), nullptr, INDEX_NONE);
-		CreateEditLayer(TEXT("Top"), nullptr, INDEX_NONE);
-		SetActiveEditLayer(TEXT("Top"));
-
-		DeleteEditLayer(TEXT("Middle"));
-		ASSERT_THAT(IsTrue(IsLandscapeModeTargetListOnEditLayer(TEXT("Top")),
-			TEXT("The Landscape mode target list must follow the active edit layer to its new index.")));
+		ASSERT_THAT(IsTrue(GetActiveEditLayer() == TEXT("Top"), TEXT("Undo should keep the same edit layer active.")));
 	}
 
 	TEST_METHOD(DeleteEditLayer_DeletesKeepingActiveEditLayerWithLandscapeModeClosed)
@@ -584,17 +566,7 @@ TEST_CLASS_WITH_FLAGS(LandscapeEditorSubsystem, "Editor.Landscape.Scripting",
 		GEditor->UndoTransaction();
 		ASSERT_THAT(IsTrue(GetEditLayerNames() == TArray<FName>({ TEXT("Layer"), TEXT("B"), TEXT("C") }),
 			TEXT("Undo should restore the old order.")));
-	}
-
-	TEST_METHOD(MoveEditLayer_UpdatesLandscapeModeTargetList)
-	{
-		CreateEditLayer(TEXT("B"), nullptr, INDEX_NONE);
-		CreateEditLayer(TEXT("C"), nullptr, INDEX_NONE);
-		SetActiveEditLayer(TEXT("B"));
-
-		MoveEditLayer(TEXT("C"), 0);
-		ASSERT_THAT(IsTrue(IsLandscapeModeTargetListOnEditLayer(TEXT("B")),
-			TEXT("The Landscape mode target list must follow the active edit layer to its new index.")));
+		ASSERT_THAT(IsTrue(GetActiveEditLayer() == TEXT("B"), TEXT("Undo should keep the same edit layer active.")));
 	}
 
 	TEST_METHOD(MoveEditLayer_ReordersKeepingActiveEditLayerWithLandscapeModeClosed)
@@ -775,14 +747,6 @@ TEST_CLASS_WITH_FLAGS(LandscapeEditorSubsystem, "Editor.Landscape.Scripting",
 		ASSERT_THAT(AreEqual(InitialQueueLength, GEditor->Trans->GetQueueLength(), TEXT("Selecting an edit layer creates no undo entry.")));
 	}
 
-	TEST_METHOD(SetActiveEditLayer_UpdatesLandscapeModeTargetList)
-	{
-		CreateEditLayer(TEXT("Other"), nullptr, INDEX_NONE);
-		SetActiveEditLayer(TEXT("Other"));
-		ASSERT_THAT(IsTrue(IsLandscapeModeTargetListOnEditLayer(TEXT("Other")),
-			TEXT("The Landscape mode target list must be rebuilt for the newly selected edit layer.")));
-	}
-
 	TEST_METHOD(SetActiveEditLayer_SelectsEditLayerWithLandscapeModeClosed)
 	{
 		CreateEditLayer(TEXT("Other"), nullptr, INDEX_NONE);
@@ -941,27 +905,6 @@ TEST_CLASS_WITH_FLAGS(LandscapeEditorSubsystem, "Editor.Landscape.Scripting",
 	bool SetActiveEditLayer(FName EditLayerName)
 	{
 		return ExpectNotRaised([this, EditLayerName] { Subsystem->SetActiveEditLayer(Landscape, EditLayerName); });
-	}
-
-	/**
-	 * Whether Landscape mode is editing the test landscape and every entry of its target list was built for the named edit layer.
-	 * Each FLandscapeTargetListInfo stores the selected edit layer index from when the list was last rebuilt.
-	 */
-	bool IsLandscapeModeTargetListOnEditLayer(FName EditLayerName) const
-	{
-		const FEdModeLandscape* LandscapeEdMode =
-			static_cast<const FEdModeLandscape*>(GLevelEditorModeTools().GetActiveMode(FBuiltinEditorModes::EM_Landscape));
-		if (LandscapeEdMode == nullptr || LandscapeEdMode->GetLandscape() != Landscape || LandscapeEdMode->GetTargetList().IsEmpty())
-		{
-			return false;
-		}
-
-		const int32 EditLayerIndex = Landscape->GetLayerIndex(EditLayerName);
-		return EditLayerIndex != INDEX_NONE
-			&& Algo::AllOf(LandscapeEdMode->GetTargetList(), [EditLayerIndex](const TSharedRef<FLandscapeTargetListInfo>& Target)
-				{
-					return Target->LayerIndex == EditLayerIndex;
-				});
 	}
 
 	/** Leaves Landscape mode, as a Python script running with the mode closed would find the editor. Returns whether it is closed. */

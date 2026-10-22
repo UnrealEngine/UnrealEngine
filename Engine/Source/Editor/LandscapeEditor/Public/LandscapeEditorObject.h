@@ -899,9 +899,10 @@ public:
 
 	float GetFlattenTarget(bool bInReturnPreviewValueIfActive) const;
 
-private:
-
+	/** Returns true if the current tool uses the weightmap (paint) settings rather than the heightmap (sculpt) ones. This includes target-agnostic tools. */
 	bool IsWeightmapTarget() const;
+
+private:
 
 	static bool LoadAlphaTextureSourceData(UTexture2D* InTexture, TArray<uint8>& OutSourceData, int32& OutSourceDataSizeX, int32& OutSourceDataSizeY, ELandscapeTextureColorChannel& InOutTextureChannel);
 };
