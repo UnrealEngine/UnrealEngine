@@ -42,7 +42,7 @@ namespace EpicGames.Core
 			public uint dwThreadId;
 		}
 
-		[StructLayout(LayoutKind.Sequential)]
+		[StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
 		class STARTUPINFO
 		{
 			public int cb;
@@ -100,7 +100,7 @@ namespace EpicGames.Core
 		}
 
 #pragma warning disable CA1838 // Avoid 'StringBuilder' parameters for P/Invokes
-		[DllImport("kernel32.dll", SetLastError = true)]
+		[DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
 		static extern int CreateProcess(/*[MarshalAs(UnmanagedType.LPTStr)]*/ string? lpApplicationName, StringBuilder lpCommandLine, IntPtr lpProcessAttributes, IntPtr lpThreadAttributes, bool bInheritHandles, ProcessCreationFlags dwCreationFlags, IntPtr lpEnvironment, /*[MarshalAs(UnmanagedType.LPTStr)]*/ string? lpCurrentDirectory, STARTUPINFOEX lpStartupInfo, PROCESS_INFORMATION lpProcessInformation);
 #pragma warning restore CA1838 // Avoid 'StringBuilder' parameters for P/Invokes
 

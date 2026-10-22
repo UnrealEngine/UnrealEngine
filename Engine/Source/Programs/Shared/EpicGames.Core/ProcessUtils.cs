@@ -29,7 +29,7 @@ namespace EpicGames.Core
 		[return: MarshalAs(UnmanagedType.Bool)]
 		static extern bool TerminateProcess(SafeProcessHandle hProcess, uint uExitCode);
 
-		[DllImport("kernel32.dll", SetLastError = true)]
+		[DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
 #pragma warning disable CA1838 // Avoid 'StringBuilder' parameters for P/Invokes
 		static extern int QueryFullProcessImageName([In] SafeProcessHandle hProcess, [In] int dwFlags, [Out] StringBuilder lpExeName, ref int lpdwSize);
 #pragma warning restore CA1838 // Avoid 'StringBuilder' parameters for P/Invokes
