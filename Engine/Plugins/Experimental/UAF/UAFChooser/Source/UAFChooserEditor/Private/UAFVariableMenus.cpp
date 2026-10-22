@@ -27,6 +27,7 @@
 #include "RigVMCore/RigVMGraphFunctionDefinition.h"
 #include "UncookedOnlyUtils.h"
 #include "Variables/IAnimNextRigVMVariableInterface.h"
+#include "Variables/UAFNativeInputVariables.h"
 #include "Variables/UAFVariableScope.h"
 
 #define LOCTEXT_NAMESPACE "UAFVariableMenus"
@@ -34,20 +35,24 @@
 namespace UE::UAF::ChooserEditor
 {
 
-	void CollectSharedVariablesRecursive(TObjectPtr<const UUAFRigVMAsset> SharedVariables, TArray<TObjectPtr<const UUAFRigVMAsset>>& SharedVariablesList)
+	// The asset and every variable source it references (already flattened by compile): assets and native structs.
+	// RigVM assets are skipped, as their variables don't live in UAF property bags.
+	void CollectVariableProviders(const UUAFRigVMAsset* InAsset, TArray<const UObject*>& OutVariableProviders)
 	{
-		if (SharedVariables)
+		if (InAsset == nullptr)
 		{
-			if (!SharedVariablesList.Contains(SharedVariables))
-			{
-				SharedVariablesList.Add(SharedVariables);
-
-				for(auto& SharedVariablesRef : SharedVariables->GetReferencedVariableAssets())
-				{
-					CollectSharedVariablesRecursive(SharedVariablesRef, SharedVariablesList);
-				}
-			}
+			return;
 		}
+
+		OutVariableProviders.AddUnique(InAsset);
+		InAsset->VisitReferencedVariableSources([&OutVariableProviders](const UObject* InReferencedVariableSource)
+		{
+			if (Cast<UUAFRigVMAsset>(InReferencedVariableSource) || Cast<UScriptStruct>(InReferencedVariableSource))
+			{
+				OutVariableProviders.AddUnique(InReferencedVariableSource);
+			}
+			return true;
+		});
 	}
 
 	// Polymorphic input bindables carry the bound enum, class or struct, which the chooser uses
@@ -147,36 +152,47 @@ namespace UE::UAF::ChooserEditor
 			}
 
 
-			TArray<TObjectPtr<const UUAFRigVMAsset>> SharedVariablesList;
-
-			for(int ContextIndex = 0; ContextIndex < ContextData.Num(); ContextIndex++)
+			TArray<const UObject*> VariableProviders;
+			for (const FInstancedStruct& ContextEntry : ContextData)
 			{
-				const FInstancedStruct &ContextEntry = ContextData[ContextIndex];
 				if (const FUAFSharedVariablesContext* UAFSharedVariablesContext = ContextEntry.GetPtr<FUAFSharedVariablesContext>())
 				{
-					for (const TObjectPtr<UUAFSharedVariables>& SharedVariables : UAFSharedVariablesContext->SharedVariablesAssets)
+					for (const TObjectPtr<UUAFSharedVariables>& SharedVariablesAsset : UAFSharedVariablesContext->SharedVariablesAssets)
 					{
-						CollectSharedVariablesRecursive(SharedVariables, SharedVariablesList);
+						CollectVariableProviders(SharedVariablesAsset, VariableProviders);
 					}
 				}
 			}
 
-
-			for (const TObjectPtr<const UUAFRigVMAsset>& SharedVariables : SharedVariablesList)
+			for (const UObject* VariableProvider : VariableProviders)
 			{
-				if (SharedVariables)
+				const UUAFRigVMAsset* SharedVariables = Cast<UUAFRigVMAsset>(VariableProvider);
+				const UScriptStruct* NativeStruct = Cast<UScriptStruct>(VariableProvider);
 				{
-					// Internal/Local and Input variables compile into separate bags.
-					const UStruct* InternalStructConst = SharedVariables->GetInternalVariableDefaults().GetPropertyBagStruct();
-					const UStruct* InputStructConst = SharedVariables->GetInputVariableDefaults().GetPropertyBagStruct();
-					UStruct* InternalStruct = const_cast<UStruct*>(InternalStructConst);
-					UStruct* InputStruct = const_cast<UStruct*>(InputStructConst);
-					UStruct* OutputStruct = const_cast<UStruct*>(static_cast<const UStruct*>(SharedVariables->GetOutputVariableDefaults().GetPropertyBagStruct()));
+					// Internal/Local and Input variables compile into separate bags. A native struct's members are all
+					// Input or all Internal, depending on its base.
+					UStruct* InternalStruct = nullptr;
+					UStruct* InputStruct = nullptr;
+					UStruct* OutputStruct = nullptr;
+					if (SharedVariables)
+					{
+						InternalStruct = const_cast<UStruct*>(static_cast<const UStruct*>(SharedVariables->GetInternalVariableDefaults().GetPropertyBagStruct()));
+						InputStruct = const_cast<UStruct*>(static_cast<const UStruct*>(SharedVariables->GetInputVariableDefaults().GetPropertyBagStruct()));
+						OutputStruct = const_cast<UStruct*>(static_cast<const UStruct*>(SharedVariables->GetOutputVariableDefaults().GetPropertyBagStruct()));
+					}
+					else if (UE::UAF::IsNativeInputVariablesStruct(NativeStruct))
+					{
+						InputStruct = const_cast<UScriptStruct*>(NativeStruct);
+					}
+					else
+					{
+						InternalStruct = const_cast<UScriptStruct*>(NativeStruct);
+					}
 
 					// Show struct properties.
 					MenuBuilder.AddSubMenu(
-						SNew(STextBlock).Text(FText::FromName(SharedVariables->GetFName())),
-						FNewMenuDelegate::CreateLambda([TypeFilter, AlternateTypeFilter, TargetType, TransactionObject, InternalStruct, InputStruct, OutputStruct, Parameter, ContextClassOwner, SharedVariables, BindingChanged, bRequireWritableScope](FMenuBuilder& MenuBuilder)
+						SNew(STextBlock).Text(FText::FromName(VariableProvider->GetFName())),
+						FNewMenuDelegate::CreateLambda([TypeFilter, AlternateTypeFilter, TargetType, TransactionObject, InternalStruct, InputStruct, OutputStruct, Parameter, ContextClassOwner, SharedVariables, VariableProvider, BindingChanged, bRequireWritableScope](FMenuBuilder& MenuBuilder)
 							{
 								// Make first chain element representing the index in the context array.
 								TArray<TSharedPtr<FBindingChainElement>> BindingChain;
@@ -208,7 +224,7 @@ namespace UE::UAF::ChooserEditor
 										// variables are private to it. Offering one creates a binding that never resolves at runtime.
 										if (Property != nullptr)
 										{
-											if (const UUAFRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData(SharedVariables.Get()))
+											if (const UUAFRigVMAssetEditorData* EditorData = SharedVariables ? UE::UAF::UncookedOnly::FUtils::GetEditorData(SharedVariables) : nullptr)
 											{
 												const FName RootName = InBindingChain.Num() > 1 ? InBindingChain[1].Field.GetFName() : Property->GetFName();
 												if (const IUAFRigVMVariableInterface* VariableInterface = Cast<IUAFRigVMVariableInterface>(EditorData->FindEntry(RootName)))
@@ -338,7 +354,7 @@ namespace UE::UAF::ChooserEditor
 
 
 								Args.OnAddBinding = FOnAddBinding::CreateLambda(
-									[Parameter, TransactionObject, ContextClassOwner, SharedVariables, BindingChanged](FName InPropertyName, const TArray<FBindingChainElement>& InBindingChain)
+									[Parameter, TransactionObject, ContextClassOwner, VariableProvider, BindingChanged](FName InPropertyName, const TArray<FBindingChainElement>& InBindingChain)
 									{
 										// The first element is the context index, the second the variable, and any further
 										// elements a path to a member of it.
@@ -355,7 +371,7 @@ namespace UE::UAF::ChooserEditor
 											{
 												FieldPath.Add(InBindingChain[Index].Field.GetFName());
 											}
-											OutputBinding = FUAFOutputPropertyBinding::Make(FAnimNextVariableReference::FromName(InBindingChain[1].Field.GetFName(), SharedVariables), FieldPath);
+											OutputBinding = FUAFOutputPropertyBinding::Make(FAnimNextVariableReference::FromName(InBindingChain[1].Field.GetFName(), VariableProvider), FieldPath);
 											// Reject before the transaction so a failed pick leaves the existing parameter alone.
 											decltype(PropertyType::Output) Scratch;
 											if (!FBindableOutputBase::SetResolvedBinding(decltype(PropertyType::Output)::StaticStruct(), Scratch, OutputBinding))
@@ -380,7 +396,7 @@ namespace UE::UAF::ChooserEditor
 										else
 										{
 											FUAFPropertyBinding Binding;
-											Binding.SourceVariable = FAnimNextVariableReference::FromName(InBindingChain[1].Field.GetFName(), SharedVariables);
+											Binding.SourceVariable = FAnimNextVariableReference::FromName(InBindingChain[1].Field.GetFName(), VariableProvider);
 											Binding.SourceType = InBindingChain.Num() > 2 ? EUAFBindingSourceType::SubProperty : EUAFBindingSourceType::Variable;
 											for (int32 Index = 2; Index < InBindingChain.Num(); ++Index)
 											{
@@ -425,7 +441,7 @@ namespace UE::UAF::ChooserEditor
 								if constexpr (!bOutput)
 								{
 									TArray<FRigVMGraphFunctionHeader> FunctionHeaders;
-									GetBindableFunctions(SharedVariables.Get(), TargetType, TypeFilter, FunctionHeaders);
+									GetBindableFunctions(SharedVariables, TargetType, TypeFilter, FunctionHeaders);
 									if (FunctionHeaders.Num() > 0)
 									{
 										MenuBuilder.AddSubMenu(
@@ -456,7 +472,7 @@ namespace UE::UAF::ChooserEditor
 
 																	FUAFPropertyBinding Binding;
 																	Binding.SourceType = EUAFBindingSourceType::Function;
-																	Binding.FunctionCall = FUAFFunctionCall(FAnimNextFunctionReference::FromHeader(Header, SharedVariables.Get()));
+																	Binding.FunctionCall = FUAFFunctionCall(FAnimNextFunctionReference::FromHeader(Header, SharedVariables));
 
 																	PropertyType& Property = Parameter->GetMutable<PropertyType>();
 																	ApplyBoundType(Property.Value, UncookedOnly::BindingPropertyUtils::Validation::GetFunctionReturnType(Header));
