@@ -9,6 +9,7 @@ import { OperationReturnType } from './ipc'
 import { dispatchTool, MCPContext } from './mcp-dispatch'
 import { handleJsonRpc, MCP_PROTOCOL_VERSION, mcpJsonResult, mcpOffResult, serveMcpRequest } from './mcp-jsonrpc'
 import { __mcpRouteForTest } from './roboserver'
+import { Session } from './session'
 
 const colors = require('colors')
 colors.enable()
@@ -376,6 +377,8 @@ export async function runTests(parentLogger: ContextualLogger) {
 	assert(lastCall === null, 'whoami must not make an IPC call')
 	assert(who.data.user === 'test.user', 'whoami returns the session user')
 	assert(who.data.tags.join(',') === 'fte', 'whoami returns the resolved tags')
+	assert(Session.getBotGroupKeys(new Set(['fte'])) === undefined, 'group keys must be hidden from a non-admin')
+	assert(Array.isArray(Session.getBotGroupKeys(new Set(['admin']))), 'group keys are shown to an admin')
 
 	testName = 'dispatch rejects bad arguments before calling IPC'
 	lastCall = null

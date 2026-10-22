@@ -131,7 +131,7 @@ export const MCP_TOOLS: MCPTool[] = [
 	},
 	{
 		name: 'whoami',
-		description: 'Return the calling user\'s RoboMerge identity: username, display name, the RoboMerge tags their Okta groups resolved to, and the tag keys RoboMerge knows about. Use this to diagnose why a branch or operation is not visible.',
+		description: 'Return the calling user\'s RoboMerge identity: username, display name, the RoboMerge tags their Okta groups resolved to, and (admins only) the group keys RoboMerge knows about. Use this to diagnose why a branch or operation is not visible.',
 		inputSchema: {type: 'object', properties: {}, additionalProperties: false},
 		annotations: READ
 	},

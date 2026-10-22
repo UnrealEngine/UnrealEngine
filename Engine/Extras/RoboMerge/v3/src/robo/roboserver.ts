@@ -734,7 +734,6 @@ class RoboWebApp implements AppInterface {
 			at: new Date().toISOString(),
 			method: 'okta',
 			oktaGroups: groups,
-			knownKeys: Session.getBotGroupKeys(),
 			resolvedTags: [...tags]
 		})
 
@@ -816,9 +815,9 @@ class RoboWebApp implements AppInterface {
 	}
 
 	// Self-service auth diagnosis: returns only the caller's own identity, resolved
-	// tags, and (from their most recent sign-in) the raw groups vs the configured
-	// keys. Any authenticated user may call it -- no requiredTags -- so a user who
-	// resolved to zero tags can still see why.
+	// tags, and the raw groups from their most recent sign-in. Any authenticated user
+	// may call it -- no requiredTags -- so a user who resolved to zero tags can still
+	// see why. knownKeys is admin-only (see Session.getBotGroupKeys).
 	@SecureHandler('GET', '/api/whoami')
 	async whoami() {
 		if (!this.authData) {
@@ -829,7 +828,7 @@ class RoboWebApp implements AppInterface {
 			user: this.authData.user,
 			displayName: this.authData.displayName,
 			tags: [...this.authData.tags],
-			knownKeys: Session.getBotGroupKeys(),
+			knownKeys: Session.getBotGroupKeys(this.authData.tags),
 			lastLogin: lastLoginDiagByUser.get(this.authData.user) || null
 		}
 
@@ -857,7 +856,7 @@ class RoboWebApp implements AppInterface {
 			user: this.authData.user,
 			displayName: this.authData.displayName,
 			tags: this.authData.tags,
-			knownKeys: Session.getBotGroupKeys(),
+			knownKeys: Session.getBotGroupKeys(this.authData.tags),
 			sendMessage: (msg: string, args?: any[]) => this.sendMessage(msg, args)
 		}
 
@@ -1368,7 +1367,6 @@ class RoboWebApp implements AppInterface {
 			at: new Date().toISOString(),
 			method: 'bearer',
 			oktaGroups: groups,
-			knownKeys: Session.getBotGroupKeys(),
 			resolvedTags: [...tags]
 		})
 
