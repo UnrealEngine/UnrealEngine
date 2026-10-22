@@ -35,6 +35,9 @@ namespace JobDriver.Tests
 			Assert.AreEqual(new MWO { MinScratchSpace = 444 }, GetMwOptions("name=managedWorkspace&minScratchSpace=444", 10));
 			Assert.AreEqual(new MWO { NumParallelSyncThreads = 111 }, GetMwOptions("name=managedWorkspace&numParallelSyncThreads=111"));
 			Assert.AreEqual(new MWO { MaxFileConcurrency = 222 }, GetMwOptions("name=managedWorkspace&maxFileConcurrency=222"));
+			Assert.AreEqual(new MWO { MaxFileScanConcurrency = 555 }, GetMwOptions("name=managedWorkspace&maxFileScanConcurrency=555"));
+			Assert.AreEqual(defaultOptions, GetMwOptions("name=managedWorkspace&maxFileScanConcurrency=notanumber"));
+			Assert.AreEqual(new MWO { MaxFileConcurrency = 8, MaxFileScanConcurrency = 16 }, GetMwOptions("name=managedWorkspace&maxFileConcurrency=8&maxFileScanConcurrency=16"));
 			Assert.AreEqual(new MWO { MinScratchSpace = 333 }, GetMwOptions("name=managedWorkspace&minScratchSpace=333"));
 			Assert.AreEqual(new MWO { UseHaveTable = false }, GetMwOptions("name=managedWorkspace&useHaveTable=false"));
 			Assert.AreEqual(new MWO { UseHaveTable = false }, GetMwOptions("name=managedWorkspace&useHaveTable=FalSe"));

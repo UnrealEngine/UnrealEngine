@@ -326,7 +326,7 @@ namespace JobDriver.Utility
 					{
 						options = options with { MaxFileConcurrency = v };
 					}
-					if (Int32.TryParse(MaxFileScanConcurrencyKey, out v))
+					if (Int32.TryParse(nameValues[MaxFileScanConcurrencyKey], out v))
 					{
 						options = options with { MaxFileScanConcurrency = v };
 					}
