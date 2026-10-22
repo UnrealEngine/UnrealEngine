@@ -14,15 +14,15 @@ import { GetStompVerificationResult, MergeConflictAdditionalInformation, MergeAc
 import { resolveBranchArg, ResolveResultAdditionalInfo, StompedRevision, StompVerification, StompVerificationFile, UnlockVerification }  from './branch-interfaces';
 import { Conflicts, normalizeForFingerprint } from './conflicts';
 import { EdgeBot, EdgeIntegrationDetails, EdgeMergeResults } from './edgebot';
-import { BotEventTriggers } from './events';
+import { BotEventTriggers, UserNotificationEvent } from './events';
 import { GraphBot } from './graphbot';
 import { Session } from './session';
-import { makeClLink, postToRobomergeAlerts, SlackMessages, swarmURLForBranch } from './notifications';
+import { makeClLink, makePlainClLink, slackEscape, postToRobomergeAlerts, SlackMessages, swarmURLForBranch } from './notifications';
 import { PerforceStatefulBot } from './perforce-stateful-bot';
 import { RoboArgs } from './roboargs';
 import { BlockageNodeOpUrls, OperationUrlHelper } from './roboserver';
 import { Context } from './settings';
-import { SlackFile, SlackMessage, SlackMessageField, SlackMessageStyles } from './slack';
+import { SlackMessage, SlackMessageField, SlackMessageStyles } from './slack';
 import { PauseState } from './state-interfaces';
 import { newTickJournal, TickJournal } from './tick-journal';
 import { changelistFilters, combineMacros, computeTargets, descriptionParsers, ignoreUnknownTargetsFor, Membership, parseDescription, processOtherBotTargets, getIntegrationOwner, getNodeBotFullName, getNodeBotFullNameForLogging } from './targets';
@@ -32,6 +32,7 @@ import { GraphAPI } from './graph';
  * Bot monitoring a single stream
  **********************************/
 
+export const ERROR_EMAIL_INTRO = 'RoboMerge needs your help:'
 const DEFAULT_NAG_SCHEDULE = [10, 20, 30, 60]
 const DEFAULT_ACKNOWLEDGED_NAG_SCHEDULE = [30, 30, 60]
 const DEFAULT_ACKNOWLEDGED_NAG_LEEWAY = 15
@@ -2065,25 +2066,25 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 	onAlreadyIntegrated(event: AlreadyIntegrated) {
 		this.conflicts.onAlreadyIntegrated(event)
 
-		if (event.change.userRequest && this.slackMessages) {
-			let message: string
+		if (event.change.userRequest && event.change.owner) {
+			const clName = `Change ${event.change.cl}`
 			const swarmLink = this.p4.swarmURL
-				? `<${this.p4.swarmURL}/changes/${event.change.cl}|Change ${event.change.cl}>`
-				: `Change ${event.change.cl}`
-			if (event.reason === 'no_files') {
-				message = `${swarmLink} contains no files in ${event.change.branch.name} that map to ${event.action.branch.name}. Verify the changelist is from the correct stream.`
-			}
-			else {
-				message = `${swarmLink} was not necessary in ${event.action.branch.name}`
-			}
-			let dm: SlackMessage = {
-				text: message,
-				style: SlackMessageStyles.WARNING,
-				channel: '',
-				mrkdwn: true
-			}
-			
-			this.slackMessages.postDM(this.findEmail(event.change.owner!), event.change.cl, this.branch, dm, false)
+				? `<${this.p4.swarmURL}/changes/${event.change.cl}|${clName}>`
+				: clName
+			const explanation = event.reason === 'no_files'
+				? `contains no files in ${event.change.branch.name} that map to ${event.action.branch.name}. Verify the changelist is from the correct stream.`
+				: `was not necessary in ${event.action.branch.name}`
+
+			this.notifyUser({
+				who: event.change.owner,
+				cl: event.change.cl,
+				subject: `${clName} ${event.reason === 'no_files' ? 'has no files for' : 'was not needed in'} ${event.action.branch.name}`,
+				slackText: `${swarmLink} ${explanation}`,
+				slackStyle: SlackMessageStyles.WARNING,
+				emailIntro: `${clName} ${explanation}`,
+				emailBody: `Reconsider requested on ${this.fullName}.` +
+					(this.p4.swarmURL ? `\n${this.p4.swarmURL}/changes/${event.change.cl}` : '')
+			}).catch(err => this.nodeBotLogger.printException(err, `Error notifying ${event.change.owner} that CL ${event.change.cl} was already integrated`))
 		}
 	}
 
@@ -2141,33 +2142,20 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		let showStillBlockedMessage = pendingChange.change.forceCreateAShelf && pendingChange.action.mergeMode !== 'manual'
 			&& !pendingChange.change.skipAfterShelf
 
-		if (this.slackMessages) {
-			let dm: SlackMessage = {
-				text: `Robomerge has created shelf CL ${pendingChange.newCl} in workspace ${pendingChange.change.targetWorkspaceForShelf} ` +
-				`for merging source CL ${pendingChange.change.source_cl} (${this.fullName}).\n` +
-				`\`\`\`${pendingChange.change.description}\`\`\`` +
-				(showStillBlockedMessage	?
-					'\n\n*Creating a shelf does not skip or unblock robomerge. It is still time sensitive that you resolve the conflict and submit, or skip the conflict.*'
-					: ''),
-				channel: '',
-				mrkdwn: true
-			}
-			
-			let emailAddress = await this.findEmail(owner)
-			this.slackMessages.postDM(emailAddress, pendingChange.newCl, this.branch, dm, false)
-		}
-		else
-	 	{
-			this._sendGenericEmail(
-				new Recipients(owner),
-				`Robomerge created Shelf CL ${pendingChange.newCl} in ${pendingChange.change.targetWorkspaceForShelf}`,
-				`Robomerge has created shelf CL ${pendingChange.newCl} in workspace ${pendingChange.change.targetWorkspaceForShelf} ` +
-					`for merging source CL ${pendingChange.change.source_cl} (${this.fullName}).` +
-					(showStillBlockedMessage
-					? '\n\nCreating a shelf does not skip or unblock robomerge. It is still time sensitive that you resolve the conflict and submit, or skip the conflict.'
-					: ''),
-				`${pendingChange.change.source_cl}:\n${pendingChange.change.description}`)
-		}
+		const created = `Robomerge has created shelf CL ${pendingChange.newCl} in workspace ${pendingChange.change.targetWorkspaceForShelf} ` +
+			`for merging source CL ${pendingChange.change.source_cl} (${this.fullName}).`
+		const stillBlocked = 'Creating a shelf does not skip or unblock robomerge. It is still time sensitive that you resolve the conflict and submit, or skip the conflict.'
+
+		await this.notifyUser({
+			who: owner,
+			cl: pendingChange.newCl,
+			subject: `Robomerge created Shelf CL ${pendingChange.newCl} in ${pendingChange.change.targetWorkspaceForShelf}`,
+			// a backtick run in the description would end the code block early and let it inject Slack markup
+			slackText: `${created}\n\`\`\`\n${slackEscape(pendingChange.change.description).replace(/`{3,}/g, "'''")}\n\`\`\`` +
+				(showStillBlockedMessage ? `\n\n*${stillBlocked}*` : ''),
+			emailIntro: created + (showStillBlockedMessage ? `\n\n${stillBlocked}` : ''),
+			emailBody: `${pendingChange.change.source_cl}:\n${pendingChange.change.description}`
+		})
 	}
 
 	// Called by the edge bot when a 'Shelve & Skip' request could not create its shelf. The skip
@@ -2187,35 +2175,51 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		const targetName = pendingChange.action.branch.name
 		this.nodeBotLogger.info(`Sending 'Shelve & Skip' failure notification to ${owner} for source CL ${pendingChange.change.source_cl} -> ${targetName}`)
 
+		const text = (bold: (s: string) => string) =>
+			`Robomerge could not create a shelf for source CL ${pendingChange.change.source_cl} merging to ${bold(targetName)} (${this.fullName}), ` +
+			`so the merge was ${bold('not')} skipped and the edge to ${targetName} remains blocked.\n` +
+			`Please retry, resolve the conflict manually, or contact Robomerge support.`
+
 		await this.sendErrorNotificationToUser(
 			owner,
 			pendingChange.change.source_cl,
 			`Robomerge could not Shelve & Skip CL ${pendingChange.change.source_cl} to ${targetName}`,
-			`Robomerge could not create a shelf for source CL ${pendingChange.change.source_cl} merging to *${targetName}* (${this.fullName}), ` +
-			`so the merge was *not* skipped and the edge to ${targetName} remains blocked.\n` +
-			`Please retry, resolve the conflict manually, or contact Robomerge support.`
+			text(s => `*${s}*`),
+			text(s => s)
 		)
 	}
 
-	private async sendErrorNotificationToUser(who: string, cl: number, emailSubject: string, messageText: string) {
-		if (this.slackMessages) {
-			const dm: SlackMessage = {
-				text: messageText,
-				style: SlackMessageStyles.DANGER,
-				channel: '',
-				mrkdwn: true
-			}
+	// emailText only needs passing when messageText has Slack markup
+	private async sendErrorNotificationToUser(who: string, cl: number, emailSubject: string, messageText: string, emailText = messageText) {
+		await this.notifyUser({
+			who,
+			cl,
+			subject: emailSubject,
+			slackText: messageText,
+			slackStyle: SlackMessageStyles.DANGER,
+			emailIntro: ERROR_EMAIL_INTRO,
+			emailBody: emailText
+		})
+	}
 
-			let emailAddress = await this.findEmail(who)
-			this.slackMessages.postDM(emailAddress, cl, this.branch, dm, false)
+	// Tell a user something. BotNotifications picks Slack DM or email; this never throws.
+	// It returns after the email lookup and hand-off; delivery (up to the 2 minute DM timeout) is not awaited.
+	async notifyUser(notification: Omit<UserNotificationEvent, 'sourceBranch' | 'whoEmail'>) {
+		let whoEmail: string | null = null
+		try {
+			whoEmail = (await this.findEmail(notification.who)) || null
 		}
-		else {
-			this.sendErrorEmail(
-				new Recipients(who),
-				emailSubject,
-				messageText
-			)
+		catch (err) {
+			this.nodeBotLogger.printException(err, `Failed to look up email for ${notification.who}`)
 		}
+		this.eventTriggers.reportUserNotification({ ...notification, sourceBranch: this.branch, whoEmail })
+	}
+
+	// Email half of notifyUser, called by BotNotifications when no Slack DM was confirmed
+	async emailUserNotification(notification: UserNotificationEvent) {
+		const recipients = new Recipients(notification.who)
+		const body = notification.details ? `${notification.emailBody}\n\n${notification.details}` : notification.emailBody
+		await this._sendGenericEmail(recipients, notification.subject, notification.emailIntro, body)
 	}
 
 	private async getChangeAuthor(change: Change) {
@@ -2570,9 +2574,10 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		return buttonHtml
 	}
 	private _sendGenericEmail(recipients: Recipients, subject: string, intro: string, message: string) {
-		const params : MailParams = { intro, message, botname: this.graphBotName, 
+		// intro and message can quote CL descriptions, so they must be escaped
+		const params : MailParams = { intro: { value: intro }, message: { value: message }, botname: this.graphBotName,
 			robomergeRootUrl: { value: this.externalRobomergeUrl, noEscape: true } }
-		this.mailer.sendEmail('generic-email-template', recipients, subject, params, this.findEmail)
+		return this.mailer.sendEmail('generic-email-template', recipients, subject, params, this.findEmail)
 	}
 	private _sendBlockageEmail(blockage: Blockage) {
 		const recipients = new Recipients(blockage.owner)
@@ -2624,10 +2629,12 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		return this.mailer.sendEmail('new-blockage', recipients, subject, params, this.findEmail)
 	}
 
-	sendErrorEmail(recipients: Recipients, subject: string, message: string, errorPreface='RoboMerge needs your help:'): void {
-		// log to STDERR
-		this.nodeBotLogger.error(`${subject}\n${message}\n\n`);
-		this._sendGenericEmail(recipients, subject, errorPreface, message);
+	// Email-only: just the blockage nag now; everything else goes through notifyUser
+	private sendErrorEmail(recipients: Recipients, subject: string, message: string): void {
+		// Subject only: the body can quote CL descriptions and p4 output
+		this.nodeBotLogger.error(subject);
+		this._sendGenericEmail(recipients, subject, ERROR_EMAIL_INTRO, message)
+			.catch(err => this.nodeBotLogger.printException(err, 'Error sending nag email'))
 	}
 
 	private async parseChange(change: Change, optTargetBranch?: Branch | null): Promise<ChangeInfo> {
@@ -3013,22 +3020,16 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		const owner: string = change.owner || change.author
 
 		if (change.userRequest) {
-			this.nodeBotLogger.info(shortMessage + ` (reconsider triggered by ${change.owner}):\n${message}.`)
-			if (this.slackMessages) {
-
-				let dm: SlackMessage = {
-					text: message,
-					style: SlackMessageStyles.DANGER,
-					channel: '',
-					mrkdwn: true
-				}
-				
-				let emailAddress = await this.findEmail(owner)
-				this.slackMessages.postDM(emailAddress, change.cl, this.branch, dm, false)
-			}
-			else {
-				this.sendErrorEmail(new Recipients(owner), shortMessage, message + '\nFull CL description:\n\n' + originalCommitMessage)
-			}
+			this.nodeBotLogger.info(shortMessage + ` (reconsider triggered by ${change.owner})`)
+			await this.notifyUser({
+				who: owner,
+				cl: change.cl,
+				subject: shortMessage,
+				slackText: message,
+				slackStyle: SlackMessageStyles.DANGER,
+				emailIntro: ERROR_EMAIL_INTRO,
+				emailBody: `${message}\nFull CL description:\n\n${originalCommitMessage}`
+			})
 		}
 		else {
 			// see if we've already sent a notification for this one
@@ -3069,52 +3070,42 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 
 		const owner = getIntegrationOwner(pending) || pending.change.author
 		if (pending.change.userRequest) {
-			this.nodeBotLogger.info(shortMessage + ` (reconsider triggered by ${pending.change.owner}):\n${failure.description}.`)
+			this.nodeBotLogger.info(shortMessage + ` (reconsider triggered by ${pending.change.owner})`)
 
-			const clLink = makeClLink(pending.change.cl, swarmURLForBranch(pending.change.branch), `Change ${pending.change.cl}`)
-			let message = `While reconsidering ${clLink}`
+			// Slack gets mrkdwn links and bold, the email gets plain text
+			const compose = (slack: boolean) => {
+				const link = slack ? makeClLink : makePlainClLink
+				let message = `While reconsidering ${link(pending.change.cl, swarmURLForBranch(pending.change.branch), `Change ${pending.change.cl}`)}`
 
-			// details are sent separately, so still say what kind of failure it was
-			message += '\n' + (failure.details ? `${failure.kind} merging to ${targetBranch.name}` : failure.description)
+				// details are sent separately, so still say what kind of failure it was
+				message += '\n' + (failure.details ? `${failure.kind} merging to ${targetBranch.name}` : failure.description)
 
-			if (postIntegrate && pending.change.targetWorkspaceForShelf) {
-				const workspace = pending.change.targetWorkspaceForShelf
-				message += `\n\nShelved ${makeClLink(pending.newCl, swarmURLForBranch(pending.action.branch))} in workspace ${workspace}`
+				if (postIntegrate && pending.change.targetWorkspaceForShelf) {
+					const workspace = pending.change.targetWorkspaceForShelf
+					message += `\n\nShelved ${link(pending.newCl, swarmURLForBranch(pending.action.branch))} in workspace ${workspace}`
 
-				const workspaceStream = pending.change.targetWorkspaceStream
-				const targetStream = targetBranch.stream
-				if (workspaceStream && targetStream && workspaceStream.toLowerCase() != targetStream.toLowerCase()) {
-					message += `\n\n*NOTE: The shelved files are for ${targetStream}, but ${workspace} is on ${workspaceStream}. `
-					message += `The files are likely outside that workspace's view, so unshelving there may fail. Switch `
-					message += `${workspace} to ${targetStream}, or create a workspace on ${targetStream} and reconsider again.*`
-				}
-			}
-
-			if (this.slackMessages) {
-
-				let dm: SlackMessage = {
-					text: message,
-					style: SlackMessageStyles.WARNING,
-					channel: '',
-					mrkdwn: true
-				}
-				
-				let emailAddress = await this.findEmail(owner)
-				const dmTimestamp = await this.slackMessages.postDM(emailAddress, pending.newCl, this.branch, dm, false)
-
-				if (failure.details) {
-					let file: SlackFile = {
-						content: failure.details,
-						channels: "",
-						filename: "failuredetails.txt",
-						thread_ts: dmTimestamp
+					const workspaceStream = pending.change.targetWorkspaceStream
+					const targetStream = targetBranch.stream
+					if (workspaceStream && targetStream && workspaceStream.toLowerCase() != targetStream.toLowerCase()) {
+						const note = `NOTE: The shelved files are for ${targetStream}, but ${workspace} is on ${workspaceStream}. ` +
+							`The files are likely outside that workspace's view, so unshelving there may fail. Switch ` +
+							`${workspace} to ${targetStream}, or create a workspace on ${targetStream} and reconsider again.`
+						message += `\n\n${slack ? `*${note}*` : note}`
 					}
-					this.slackMessages.postFileToDM(emailAddress, pending.newCl, file)
 				}
+				return message
 			}
-			else {
-				this.sendErrorEmail(new Recipients(owner), shortMessage, failure.details ? `${message}\n\n${failure.details}` : message)
-			}
+
+			await this.notifyUser({
+				who: owner,
+				cl: pending.newCl,
+				subject: shortMessage,
+				slackText: compose(true),
+				slackStyle: SlackMessageStyles.WARNING,
+				emailIntro: ERROR_EMAIL_INTRO,
+				emailBody: compose(false),
+				details: failure.details
+			})
 			return false
 		}
 

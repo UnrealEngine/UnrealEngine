@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { AlreadyIntegrated, Blockage, ChangeInfo, ForcedCl, PauseEvent, PendingChange, TemporaryGateEvent } from './branch-interfaces';
+import { SlackMessageStyles } from './slack';
+import { AlreadyIntegrated, Blockage, Branch, ChangeInfo, ForcedCl, PauseEvent, PendingChange, TemporaryGateEvent } from './branch-interfaces';
 import { BeginIntegratingToGateEvent, EndIntegratingToGateEvent, NagBlockageEvent } from './branch-interfaces';
 import { BotConfig } from './branchdefs';
 import { PersistentConflict } from './conflict-interfaces';
@@ -27,6 +28,26 @@ export interface BlockageStatusChangedEvent {
 }
 type OnBlockageStatusChanged = (arg: BlockageStatusChangedEvent) => void
 
+/** A message for one user, independent of where it ends up (Slack DM, email, ...) */
+export interface UserNotificationEvent {
+	/** Node that raised it; the email fallback is routed back to this node */
+	sourceBranch: Branch
+	who: string
+	whoEmail: string | null
+	/** Keys the Slack DM */
+	cl: number
+	subject: string
+	slackText: string
+	slackStyle?: SlackMessageStyles
+	/** Email only: first line of the email */
+	emailIntro: string
+	/** Email only: main text; slackText is the DM equivalent */
+	emailBody: string
+	/** Sent as a file in the DM thread, or appended to the email body */
+	details?: string
+}
+type OnUserNotification = (arg: UserNotificationEvent) => void
+
 export interface BotEventHandler {
 	onChangeParsed?: OnChangeParsed
 	onBlockage?: OnBlockage
@@ -44,6 +65,7 @@ export interface BotEventHandler {
 	onBeginIntegratingToGate?: OnBeginIntegratingToGate
 	onEndIntegratingToGate?: OnEndIntegratingToGate
 	onBlockageStatusChanged?: OnBlockageStatusChanged
+	onUserNotification?: OnUserNotification
 }
 
 /** Bindings for bot events */
@@ -124,6 +146,11 @@ export class BotEvents {
 		this.blockageStatusChangedListeners.push(listener)
 	}
 
+	// Fired when a user should be told something; the listener picks the destination
+	onUserNotification(listener: OnUserNotification) {
+		this.userNotificationListeners.push(listener)
+	}
+
 	// register an object to handle some or all of the above
 	registerHandler(handler: BotEventHandler) {
 		const proto = handler.constructor.prototype
@@ -146,6 +173,7 @@ export class BotEvents {
 				case 'onBeginIntegratingToGate': this.beginIntegratingToGateListeners.push(arg => prop.call(handler, arg)); break
 				case 'onEndIntegratingToGate': this.endIntegratingToGateListeners.push(arg => prop.call(handler, arg)); break
 			case 'onBlockageStatusChanged': this.blockageStatusChangedListeners.push(arg => prop.call(handler, arg)); break
+				case 'onUserNotification': this.userNotificationListeners.push(arg => prop.call(handler, arg)); break
 			}
 		}
 	}
@@ -166,6 +194,7 @@ export class BotEvents {
 	protected readonly beginIntegratingToGateListeners: OnBeginIntegratingToGate[] = []
 	protected readonly endIntegratingToGateListeners: OnEndIntegratingToGate[] = []
 	protected readonly blockageStatusChangedListeners: OnBlockageStatusChanged[] = []
+	protected readonly userNotificationListeners: OnUserNotification[] = []
 }
 
 /** API for firing bot events */
@@ -262,6 +291,12 @@ export class BotEventTriggers extends BotEvents {
 
 	reportBlockageStatusChanged(arg: BlockageStatusChangedEvent) {
 		for (const listener of this.blockageStatusChangedListeners) {
+			listener(arg)
+		}
+	}
+
+	reportUserNotification(arg: UserNotificationEvent) {
+		for (const listener of this.userNotificationListeners) {
 			listener(arg)
 		}
 	}

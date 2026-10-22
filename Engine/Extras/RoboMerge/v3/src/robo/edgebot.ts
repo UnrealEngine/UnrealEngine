@@ -3,7 +3,6 @@
 import * as p4util from '../common/p4util';
 
 import { ContextualLogger, sanitizeError } from "../common/logger";
-import { Recipients } from "../common/mailer";
 import { Change, coercePerforceWorkspace, ConflictedResolveNFile, EdgeServer, EditChangeOpts, ExclusiveFileDetails, EXCLUSIVE_CHECKOUT_REGEX } from "../common/perforce";
 import { getRootDirectoryForBranch, IntegrationSource, IntegrationTarget, isExecP4Error, PerforceContext } from "../common/perforce";
 import { VersionReader } from "../common/version";
@@ -16,7 +15,7 @@ import { EdgeOptions, IntegrationMethod } from "./branchdefs";
 import { PersistentConflict } from "./conflict-interfaces";
 import { BotEventTriggers } from "./events";
 import { Gate } from "./gate";
-import { NodeBot } from "./nodebot";
+import { ERROR_EMAIL_INTRO, NodeBot } from "./nodebot";
 import { isUserAKnownBot, postMessageToChannel } from "./notifications";
 import { PerforceStatefulBot } from "./perforce-stateful-bot";
 import { RoboArgs } from "./roboargs";
@@ -693,8 +692,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 				catch (openErr) {
 					openCount = `unknown (${openErr})`
 				}
-				const firstLine = ('' + (cl.desc || '')).split('\n')[0]
-				this.edgeBotLogger.warn(sanitizeError(`[integrate-diag]   CL ${cl.change}: ${openCount} open file(s) -- "${firstLine}"`))
+				this.edgeBotLogger.warn(sanitizeError(`[integrate-diag]   CL ${cl.change}: ${openCount} open file(s)`))
 			}
 		}
 		catch (err) {
@@ -1496,8 +1494,6 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		const owner = getIntegrationOwner(pending) || pending.change.author
 		this._log_action(`Shelving CL ${changenum} (change owned by ${owner})`)
 
-		const recipients = new Recipients(owner)
-
 		// make final edits to the desc
 		let final_desc = ""
 		if (reason) {
@@ -1541,7 +1537,18 @@ class EdgeBotImpl extends PerforceStatefulBot {
 			// Shelve & Skip sends its own failure notification (notifyShelveAndSkipFailed), so skip
 			// the generic shelve-failure email in that mode to avoid a duplicate.
 			if (!pending.change.skipAfterShelf) {
-				this.sourceNode.sendErrorEmail(recipients, `Error merging ${pending.change.source_cl} to ${this.targetBranch.name}`, final_desc)
+				const subject = `Error merging ${pending.change.source_cl} to ${this.targetBranch.name}`
+				const message = `Robomerge could not create a shelf for source CL ${pending.change.source_cl} (${this.fullName}).`
+				await this.sourceNode.notifyUser({
+					who: owner,
+					cl: pending.change.source_cl,
+					subject,
+					slackText: message,
+					slackStyle: SlackMessageStyles.DANGER,
+					emailIntro: ERROR_EMAIL_INTRO,
+					emailBody: message,
+					details: final_desc
+				})
 			}
 			return
 		}

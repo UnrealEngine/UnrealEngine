@@ -2,11 +2,11 @@
 
 import { Badge } from '../common/badge';
 import { Random, setDefault } from '../common/helper';
-import { ContextualLogger } from '../common/logger';
+import { ContextualLogger, sanitizeError } from '../common/logger';
 import { ExclusiveFileDetails, PerforceContext } from '../common/perforce';
 import { Blockage, Branch, BranchArg, BranchGraphInterface, EditableBranch, ExclusiveLockInfo, ForcedCl, MergeAction, NagBlockageEvent, NodeOpUrlGenerator, PauseEvent, TemporaryGateEvent, resolveBranchArg, getDisplayNameFromBranchArg } from './branch-interfaces';
 import { PersistentConflict, Resolution } from './conflict-interfaces';
-import { BlockageStatusChangedEvent, BotEventHandler, BotEvents } from './events';
+import { BlockageStatusChangedEvent, BotEventHandler, BotEvents, UserNotificationEvent } from './events';
 import { NodeBot } from './nodebot';
 import { PersistedSlackMessage, PersistedSlackMessages } from './persistedmessages';
 import { RoboArgs } from './roboargs';
@@ -535,6 +535,18 @@ export function makeSwarmLink(cl: number, swarmURL: string | undefined, alias?: 
 	return url ? `<${url}/changes/${cl}|${text}>` : `${text}`
 }
 
+/** Slack only treats & < > as special, so user-supplied text needs just those escaped */
+export function slackEscape(s: string) {
+	return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+}
+
+/** For emails, which are plain text: no mrkdwn link */
+export function makePlainClLink(cl: number, swarmURL: string | undefined, alias?: string) {
+	const url = swarmURL ?? PerforceContext.getServerConfig()?.swarmURL
+	const text = alias ? alias : cl
+	return url ? `${text} (${url}/changes/${cl})` : `${text}`
+}
+
 export function makeClLink(cl: number, swarmURL: string | undefined, alias?: string) {
 	const swarmLink = makeSwarmLink(cl, swarmURL, alias)
 	const trackUrl = RoboArgs.externalUrl ? `${RoboArgs.externalUrl}/trackchange/${cl}` : null
@@ -545,9 +557,11 @@ export function swarmURLForBranch(branch?: Branch): string | undefined {
 }
 
 export type BlockageEmailer = (blockage: Blockage) => Promise<void>
+export type UserNotificationEmailer = (notification: UserNotificationEvent) => Promise<void>
 
-// Slack requests have no timeout, so a hung Slack call must not hold back the blockage email
-const BLOCKAGE_EMAIL_FALLBACK_SECONDS = 120
+// Slack requests have no timeout, so a hung Slack call must not hold back the email.
+// If the DM does land after the timeout, the user gets both.
+const DM_EMAIL_FALLBACK_SECONDS = 120
 
 export class BotNotifications implements BotEventHandler {
 	private readonly externalRobomergeUrl : string;
@@ -558,7 +572,8 @@ export class BotNotifications implements BotEventHandler {
 	constructor(private botname: string, slackChannel: string, externalUrl: string,
 		blockageUrlGenerator: NodeOpUrlGenerator, parentLogger: ContextualLogger,
 		slackMessages?: SlackMessages, slackChannelOverrides?: [Branch, Branch, string, boolean][],
-		private branchGraph?: BranchGraphInterface, private emailBlockageOwner?: BlockageEmailer) {
+		private branchGraph?: BranchGraphInterface, private emailBlockageOwner?: BlockageEmailer,
+			private emailUser?: UserNotificationEmailer) {
 		this.botNotificationsLogger = parentLogger.createChild('Notifications')
 		// Hacky way to dynamically change the URL for notifications
 		this.externalRobomergeUrl = externalUrl
@@ -649,7 +664,7 @@ export class BotNotifications implements BotEventHandler {
 			.finally(() => resolveDm(false))
 
 		if (isNew && this.emailBlockageOwner) {
-			const timeout = new Promise<boolean>(resolve => setTimeout(resolve, BLOCKAGE_EMAIL_FALLBACK_SECONDS * 1000, false))
+			const timeout = new Promise<boolean>(resolve => setTimeout(resolve, DM_EMAIL_FALLBACK_SECONDS * 1000, false))
 			if (!await Promise.race([dmDelivered, timeout])) {
 				await this.emailBlockageOwner(blockage)
 					.catch(err => this.botNotificationsLogger.printException(err, `Error emailing owner of blockage for CL ${blockage.change.cl}`))
@@ -657,6 +672,70 @@ export class BotNotifications implements BotEventHandler {
 		}
 
 		await posting
+	}
+
+	/** Tell one user something: Slack DM first, email to them if the DM is not confirmed. Never throws. */
+	async onUserNotification(n: UserNotificationEvent) {
+		if (this.slackMessages) {
+			let noDmReason: string | undefined
+			try {
+				noDmReason = await this.sendUserDM(this.slackMessages, n)
+			}
+			catch (err) {
+				this.botNotificationsLogger.printException(err, `Error sending Slack DM to ${n.who} for CL ${n.cl}`)
+				noDmReason = 'the Slack post failed'
+			}
+			if (!noDmReason) {
+				return
+			}
+			this.botNotificationsLogger.info(sanitizeError(`No Slack DM for ${n.who} (CL ${n.cl}) because ${noDmReason}, emailing: ${n.subject}`))
+		}
+		await this.sendUserEmail(n)
+	}
+
+	private async sendUserEmail(n: UserNotificationEvent) {
+		if (!this.emailUser) {
+			this.botNotificationsLogger.warn(sanitizeError(`No way to email about: ${n.subject}`))
+			return
+		}
+		try {
+			await this.emailUser(n)
+		}
+		catch (err) {
+			this.botNotificationsLogger.printException(err, `Error emailing about CL ${n.cl}`)
+		}
+	}
+
+	// Undefined if the DM was posted (or an earlier DM for this CL was edited) within the timeout, otherwise
+	// why it wasn't. A DM that lands after the timeout can still arrive after the email.
+	private async sendUserDM(slackMessages: SlackMessages, n: UserNotificationEvent): Promise<string | undefined> {
+		if (!n.whoEmail) {
+			return 'there is no email address to find the Slack user by'
+		}
+		const whoEmail = n.whoEmail
+
+		const post = async () => {
+			const dm: SlackMessage = { text: n.slackText, style: n.slackStyle, channel: '', mrkdwn: true }
+			const timestamp = await slackMessages.postDM(whoEmail, n.cl, n.sourceBranch, dm, false)
+			if (!timestamp) {
+				return 'the user was not found in Slack or the post failed'
+			}
+			if (n.details) {
+				const file: SlackFile = { content: n.details, channels: '', filename: 'failuredetails.txt', thread_ts: timestamp }
+				slackMessages.postFileToDM(whoEmail, n.cl, file)
+					.catch(err => this.botNotificationsLogger.printException(err, `Error attaching details to DM for ${n.who}`))
+			}
+			return undefined
+		}
+
+		let timer: NodeJS.Timeout | undefined
+		const timeout = new Promise<string>(resolve => timer = setTimeout(resolve, DM_EMAIL_FALLBACK_SECONDS * 1000, `Slack did not answer within ${DM_EMAIL_FALLBACK_SECONDS}s`))
+		try {
+			return await Promise.race([post(), timeout])
+		}
+		finally {
+			clearTimeout(timer)
+		}
 	}
 
 	private async postBlockage(blockage: Blockage, isNew: boolean, onDmResult: (dmDelivered: boolean) => void) {
@@ -1591,7 +1670,8 @@ export class BotNotifications implements BotEventHandler {
 }
 
 export function bindBotNotifications(events: BotEvents, slackChannelOverrides: [Branch, Branch, string, boolean][], persistence: PersistedSlackMessages, blockageUrlGenerator: NodeOpUrlGenerator,
-	externalUrl: string, logger: ContextualLogger, branchGraph?: BranchGraphInterface, emailBlockageOwner?: BlockageEmailer) {
+	externalUrl: string, logger: ContextualLogger, branchGraph?: BranchGraphInterface, emailBlockageOwner?: BlockageEmailer,
+	emailUser?: UserNotificationEmailer) {
 
 	let slackMessages
 
@@ -1602,12 +1682,56 @@ export function bindBotNotifications(events: BotEvents, slackChannelOverrides: [
 		slackMessages = new SlackMessages(new Slack({id: events.botConfig.slackChannel, botToken, userToken}, RoboArgs.args.slackDomain, logger), persistence, logger)
 	}
 		
-	events.registerHandler(new BotNotifications(events.botname, events.botConfig.slackChannel, externalUrl, blockageUrlGenerator, logger, slackMessages, slackChannelOverrides, branchGraph, emailBlockageOwner))
+	events.registerHandler(new BotNotifications(events.botname, events.botConfig.slackChannel, externalUrl, blockageUrlGenerator, logger, slackMessages, slackChannelOverrides, branchGraph, emailBlockageOwner, emailUser))
 
 	return slackMessages
 }
 
-export function runTests(parentLogger: ContextualLogger) {
+// DM-then-email routing for onUserNotification, with fake Slack and emailer (no timeout case: it waits 2 minutes)
+async function testUserNotificationRouting(unitTestLogger: ContextualLogger) {
+	const baseEvent = {
+		sourceBranch: {} as Branch, who: 'u', whoEmail: 'u@example.com', cl: 1, subject: 's',
+		slackText: 't', emailIntro: 'i', emailBody: 'b'
+	}
+	// dm: what the fake postDM does (timestamp returned, undefined for 'not in Slack', or throws)
+	const cases: {name: string, event: Partial<UserNotificationEvent>, dm: 'posted' | 'none' | 'throws', expectDmCall: boolean, expectEmails: number, expectFile: boolean}[] = [
+		{ name: 'DM delivered', event: {}, dm: 'posted', expectDmCall: true, expectEmails: 0, expectFile: false },
+		{ name: 'DM delivered, details', event: { details: 'd' }, dm: 'posted', expectDmCall: true, expectEmails: 0, expectFile: true },
+		{ name: 'user not in Slack', event: {}, dm: 'none', expectDmCall: true, expectEmails: 1, expectFile: false },
+		{ name: 'DM throws', event: { details: 'd' }, dm: 'throws', expectDmCall: true, expectEmails: 1, expectFile: false },
+		{ name: 'no email address', event: { whoEmail: null }, dm: 'posted', expectDmCall: false, expectEmails: 1, expectFile: false },
+	]
+
+	let failed = 0
+	for (const c of cases) {
+		let dmCalls = 0
+		let files = 0
+		let emails = 0
+		const fakeSlack = {
+			postDM: async () => {
+				++dmCalls
+				if (c.dm === 'throws') {
+					throw new Error('slack down')
+				}
+				return c.dm === 'posted' ? '1' : undefined
+			},
+			postFileToDM: async () => { ++files }
+		} as unknown as SlackMessages
+		const notifications = new BotNotifications('bot', 'chan', 'http://x', {} as any, unitTestLogger, fakeSlack, undefined, undefined, undefined,
+			async () => { ++emails })
+
+		await notifications.onUserNotification({...baseEvent, ...c.event})
+
+		if (dmCalls !== (c.expectDmCall ? 1 : 0) || files !== (c.expectFile ? 1 : 0) || emails !== c.expectEmails) {
+			++failed
+			unitTestLogger.error(`User notification '${c.name}' mismatch: dmCalls=${dmCalls} files=${files} emails=[${emails}]`)
+		}
+	}
+	unitTestLogger.info(`User notification routing: ${cases.length - failed} out of ${cases.length} correct`)
+	return failed
+}
+
+export async function runTests(parentLogger: ContextualLogger) {
 	const unitTestLogger = parentLogger.createChild('Notifications')
 	const conf: PersistentConflict = {
 		blockedBranchName: 'from',
@@ -1656,5 +1780,5 @@ export function runTests(parentLogger: ContextualLogger) {
 	}
 
 	unitTestLogger.info(`Resolution format: ${passed} out of ${tests.length} correct`)
-	return tests.length - passed
+	return tests.length - passed + await testUserNotificationRouting(unitTestLogger)
 }
