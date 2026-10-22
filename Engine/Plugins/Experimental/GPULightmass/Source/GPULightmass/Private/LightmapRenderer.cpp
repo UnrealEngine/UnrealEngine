@@ -2179,6 +2179,7 @@ void FLightmapRenderer::Finalize(FRDGBuilder& GraphBuilder)
 		InstanceCullingUniforms->InstanceIdsBuffer = GraphBuilder.CreateSRV(InstanceIdsIdentityBuffer);
 		// Note redundant, but must have non-null reference even if not used it would seem
 		InstanceCullingUniforms->PageInfoBuffer = GraphBuilder.CreateSRV(InstanceIdsIdentityBuffer);
+		InstanceCullingUniforms->DrawCommandDescs = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(FUintVector2)));
 		InstanceCullingUniforms->BufferCapacity = 0;
 		InstanceCullingUniforms->BatchedPrimitiveData = GUniformBlockDummyBuffer->GetSRV(GraphBuilder);
 		InstanceCullingUniforms->BatchedInstanceData = InstanceCullingUniforms->BatchedPrimitiveData;
