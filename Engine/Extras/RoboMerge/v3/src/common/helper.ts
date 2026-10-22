@@ -74,6 +74,17 @@ export async function closeSentry(logger: ContextualLogger) {
 export const _nextTick = promisify(process.nextTick);
 export const _setTimeout = promisify(setTimeout);
 
+// Like Promise.all, but waits for every promise to settle before rethrowing the first error
+export async function allSettledOrThrow<T>(promises: Promise<T>[]): Promise<T[]> {
+	const results = await Promise.allSettled(promises)
+	for (const result of results) {
+		if (result.status === 'rejected') {
+			throw result.reason
+		}
+	}
+	return results.map(result => (result as PromiseFulfilledResult<T>).value)
+}
+
 export function setDefault<K, V>(map: Map<K, V>, key: K, def: V): V {
 	const val = map.get(key)
 	if (val) {

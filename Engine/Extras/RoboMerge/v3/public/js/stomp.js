@@ -186,7 +186,8 @@ function stompVerify() {
     }).fail(function(jqXHR, textStatus, errMsg) {
         try {
             transitionDisplayStompResults()
-            stompFailure(`${textStatus}: ${errMsg}`)
+            // the server's reason (e.g. someone else already stomped), not just the HTTP status
+            stompFailure(jqXHR.responseText || `${textStatus}: ${errMsg}`)
         }
         catch (err) {
             stompFailure(`Error encountered displaying stomp changes failure: ${err}`)
