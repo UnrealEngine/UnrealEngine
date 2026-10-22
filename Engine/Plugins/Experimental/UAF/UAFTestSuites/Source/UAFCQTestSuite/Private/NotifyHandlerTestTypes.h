@@ -282,13 +282,39 @@ namespace UE::UAF
 
 	struct FUAFTestNotifySpawnedModifierNode;
 
-	// Desc for the notify-spawned test modifier below.
+	// Desc for the notify-spawned test modifier below. Each instance records itself while it lives, so that the node
+	// can check that the injection site keeps its desc alive.
 	USTRUCT()
 	struct FUAFTestNotifySpawnedModifierNodeDesc : public FUAFModifierAnimNodeDesc
 	{
 		GENERATED_BODY()
 
+		FUAFTestNotifySpawnedModifierNodeDesc()
+		{
+			GetLiveDescs().Add(this);
+		}
+
+		FUAFTestNotifySpawnedModifierNodeDesc(const FUAFTestNotifySpawnedModifierNodeDesc& Other)
+			: FUAFModifierAnimNodeDesc(Other)
+		{
+			GetLiveDescs().Add(this);
+		}
+
+		FUAFTestNotifySpawnedModifierNodeDesc& operator=(const FUAFTestNotifySpawnedModifierNodeDesc& Other) = default;
+
+		virtual ~FUAFTestNotifySpawnedModifierNodeDesc() override
+		{
+			GetLiveDescs().Remove(this);
+		}
+
 		virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
+
+		// Never destroyed, because a desc can be destroyed after the static objects at shutdown
+		static TSet<const FUAFTestNotifySpawnedModifierNodeDesc*>& GetLiveDescs()
+		{
+			static TSet<const FUAFTestNotifySpawnedModifierNodeDesc*>* LiveDescs = new TSet<const FUAFTestNotifySpawnedModifierNodeDesc*>();
+			return *LiveDescs;
+		}
 	};
 
 	// Modifier spawned by UUAFTestSpawnModifierNotifyState. Records lifetime / update counts via
@@ -297,6 +323,7 @@ namespace UE::UAF
 	{
 		FUAFTestNotifySpawnedModifierNode(FUAFAnimGraphUpdateContext& Context, const FUAFTestNotifySpawnedModifierNodeDesc& InData)
 			: FUAFModifierAnimNode(Context)
+			, Desc(InData)
 		{
 			InitializeAs<FUAFTestNotifySpawnedModifierNode>(Context);
 			InitializeModifier(Context, InData);
@@ -307,11 +334,13 @@ namespace UE::UAF
 
 		virtual ~FUAFTestNotifySpawnedModifierNode() override
 		{
+			CheckDescIsAlive();
 			--AliveCount;
 		}
 
 		virtual void PostUpdate(FUAFAnimGraphUpdateContext& /*Context*/) override
 		{
+			CheckDescIsAlive();
 			++UpdateCount;
 		}
 
@@ -319,13 +348,27 @@ namespace UE::UAF
 		{
 			AliveCount = 0;
 			UpdateCount = 0;
+			DeadDescCount = 0;
 			FUAFTestPassthroughAnimOp::EvalCount = 0;
 		}
 
 		inline static int32 AliveCount = 0;
 		inline static int32 UpdateCount = 0;
 
+		// The number of times that the node found its desc destroyed
+		inline static int32 DeadDescCount = 0;
+
 	private:
+		// A node can keep a reference to its desc, as an overlay modifier does
+		void CheckDescIsAlive() const
+		{
+			if (!FUAFTestNotifySpawnedModifierNodeDesc::GetLiveDescs().Contains(&Desc))
+			{
+				++DeadDescCount;
+			}
+		}
+
+		const FUAFTestNotifySpawnedModifierNodeDesc& Desc;
 		FUAFTestPassthroughAnimOp PassthroughOp;
 	};
 
