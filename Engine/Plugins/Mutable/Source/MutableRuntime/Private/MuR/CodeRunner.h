@@ -33,26 +33,28 @@ namespace  UE::Mutable::Private
 		struct FPrivateToken { explicit FPrivateToken() = default; };
 
 	public:
-		static TSharedRef<CodeRunner> Create(
+		/**
+		 * Creates a runner that computes all Roots in a single run. Each root gets one hit, the caller must load it or
+		 * release the hit once the run has finished, see StartRun.
+		 * Roots must be unique and have ExecutionIndex 0. An ImageDesc run takes a single root, the image desc
+		 * intermediate results are not tracked per root.
+		 */
+		[[nodiscard]] static TSharedRef<CodeRunner> Create(
 				const TSharedRef<FLiveInstance>& InLiveInstance,
-				const FSettings& InSettings, 
-				FSystem& InSystem, 
+				const FSettings& InSettings,
+				const TSharedRef<FSystem>& InSystem,
 				EExecutionStrategy,
-				FOperation::ADDRESS At,
-				uint16 ExecutionOptions,
-				FScheduledOp::EType Type);
+				TConstArrayView<FCacheAddress> Roots);
 
     	// Private constructor to prevent stack allocation. In general we can not call AsShared() if the lifetime is
 		// bounded.
 		explicit CodeRunner(
-			const TSharedRef<FLiveInstance>& InLiveInstance,	
-			FPrivateToken, 
-			const FSettings& InSettings, 
-			FSystem& InSystem, 
+			const TSharedRef<FLiveInstance>& InLiveInstance,
+			FPrivateToken,
+			const FSettings& InSettings,
+			const TSharedRef<FSystem>& InSystem,
 			EExecutionStrategy,
-			FOperation::ADDRESS At,
-			uint16 ExecutionOptions,
-			FScheduledOp::EType Type);
+			TConstArrayView<FCacheAddress> Roots);
 
     protected:
 		struct FProfileContext
@@ -188,15 +190,16 @@ namespace  UE::Mutable::Private
 		
 		/** Image descriptor intermediate results. */
 		TMap<FOperation::ADDRESS, FExtendedImageDesc> ImageDescResults;
-		TArray<int32> ImageDescConstantImages; 
 
-		void Run(TUniquePtr<FProfileContext>&& ProfileContext, bool bForceInlineExecution);
+		void Run(TUniquePtr<FProfileContext>&& ProfileContext);
 	public:
 
-		void StartRun(bool bForceInlineExecution);
-
-		/** */
-		FExtendedImageDesc GetImageDescResult(FOperation::ADDRESS ResultAddres);
+		/**
+		 * Starts computing the roots. Never blocks, must be called inside a task: whenever the run has to wait it
+		 * reschedules itself in a task nested in the calling one, so the calling task completes once every root is
+		 * computed or aborted. Then, for each root, the caller must load it, or release its hit if it was aborted.
+		 */
+		void StartRun();
 
 		const FProgramCache& GetMemory() const;
 		FProgramCache& GetMemory();
@@ -654,8 +657,8 @@ namespace  UE::Mutable::Private
 		*/
 		bool bUnrecoverableError = false;
 
-		FSystem& System;
-    	
+		const TSharedRef<FSystem> System;
+
     	// Dereference optimization. LiveInstance keeps them alive.
 		FModel& Model;
 		const FProgram& Program;
@@ -678,7 +681,7 @@ namespace  UE::Mutable::Private
     	
     	bool EnsureBudgetBelow( uint64 AdditionalMemory ) const
 	    {
-    		return System.WorkingMemoryManager.EnsureBudgetBelow(AdditionalMemory, LiveInstance);
+    		return System->WorkingMemoryManager.EnsureBudgetBelow(AdditionalMemory, LiveInstance);
     	}
     	
 		void AddChildren(TArrayView<const FScheduledOp> Deps);
@@ -695,14 +698,6 @@ namespace  UE::Mutable::Private
 
 		/** */
 		void LaunchIssuedTask(const TSharedPtr<FIssuedTask>& TaskToIssue, bool& bOutFailed);
-    	
-    private:
-    	
-    	FOperation::ADDRESS RootOPAddress = 0;
-    	
-    	uint8 RootOpExecutionOptions;
-    	
-    	FScheduledOp::EType RootOpType;
     };
 
 

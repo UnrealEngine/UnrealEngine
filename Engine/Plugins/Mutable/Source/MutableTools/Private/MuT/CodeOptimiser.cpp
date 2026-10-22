@@ -28,6 +28,10 @@
 #include "MuR/MutableRuntimeModule.h"
 
 #include "Tasks/Task.h"
+#include "Async/Fundamental/Scheduler.h"
+#include "Async/Mutex.h"
+#include "Async/UniqueLock.h"
+#include "Containers/Deque.h"
 #include "Math/NumericLimits.h"
 
 namespace UE::Mutable::Private
@@ -131,7 +135,7 @@ namespace UE::Mutable::Private
 	}
 
 
-	class FConstantTask 
+	class FConstantTask : public TSharedFromThis<FConstantTask>
 	{
 	public:
 
@@ -159,7 +163,11 @@ namespace UE::Mutable::Private
 			ReferencedImageResourceProvider = InOptions->OptimisationOptions.ReferencedImageResourceProvider;
 		}
 
-		void Run(FImageOperator ImOp)
+		/**
+		 * Evaluates SourceCloned, the returned task completes once Result is set. Result stays null for unsupported types
+		 * and for meshes, images or layouts that failed or evaluated to null. A failed bool or color gets the default value.
+		 */
+		UE::Tasks::FTask LaunchBuild(FImageOperator ImOp)
 		{
 			MUTABLE_CPUPROFILER_SCOPE(ConstantTask_Run);
 
@@ -204,74 +212,102 @@ namespace UE::Mutable::Private
 			{
 				MUTABLE_CPUPROFILER_SCOPE(ConstantMesh);
 
-				TManagedPtr<const FMesh> MeshBuild = System->BuildMesh(TempLiveInstance, at, EMeshContentFlags::AllFlags);
+				UE::Tasks::TTask<TGetResult<TManagedPtr<const FMesh>>> MeshTask = System->GetMesh(UE::Tasks::FTask(), TempLiveInstance, at, EMeshContentFlags::AllFlags);
 
-				if (MeshBuild)
-				{
-					UE::Mutable::Private::Ptr<ASTOpConstantResource> ConstantOp = new ASTOpConstantResource();
-					ConstantOp->SourceDataDescriptor = SourceDataDescriptor;
-					ConstantOp->Type = EOpType::ME_CONSTANT;
-					ConstantOp->SetValue(MeshBuild);
-					Result = ConstantOp;
-				}
-				break;
+				return UE::Tasks::Launch(TEXT("MutableConstantMesh"),
+					[Task = AsShared(), MeshTask, SourceDataDescriptor]() mutable
+					{
+						if (TManagedPtr<const FMesh> MeshBuild = MeshTask.GetResult().Value)
+						{
+							UE::Mutable::Private::Ptr<ASTOpConstantResource> ConstantOp = new ASTOpConstantResource();
+							ConstantOp->SourceDataDescriptor = SourceDataDescriptor;
+							ConstantOp->Type = EOpType::ME_CONSTANT;
+							ConstantOp->SetValue(MeshBuild);
+							Task->Result = ConstantOp;
+						}
+					},
+					UE::Tasks::Prerequisites(MeshTask),
+					UE::Tasks::ETaskPriority::Inherit,
+					UE::Tasks::EExtendedTaskPriority::Inline);
 			}
 
 			case EDataType::Image:
 			{
 				MUTABLE_CPUPROFILER_SCOPE(ConstantImage);
 
-				TManagedPtr<const FImage> ImageResult = System->BuildImage(TempLiveInstance, at, 0);
+				UE::Tasks::TTask<TGetResult<TManagedPtr<const FImage>>> ImageTask = System->GetImage(UE::Tasks::FTask(), TempLiveInstance, at, 0);
 
-				if (ImageResult)
-				{
-					UE::Mutable::Private::Ptr<ASTOpConstantResource> ConstantOp = new ASTOpConstantResource();
-					ConstantOp->SourceDataDescriptor = SourceDataDescriptor;
-					ConstantOp->Type = EOpType::IM_CONSTANT;
-					ConstantOp->SetValue(ImageResult);
-					Result = ConstantOp;
-				}
-				break;
+				return UE::Tasks::Launch(TEXT("MutableConstantImage"),
+					[Task = AsShared(), ImageTask, SourceDataDescriptor]() mutable
+					{
+						if (TManagedPtr<const FImage> ImageResult = ImageTask.GetResult().Value)
+						{
+							UE::Mutable::Private::Ptr<ASTOpConstantResource> ConstantOp = new ASTOpConstantResource();
+							ConstantOp->SourceDataDescriptor = SourceDataDescriptor;
+							ConstantOp->Type = EOpType::IM_CONSTANT;
+							ConstantOp->SetValue(ImageResult);
+							Task->Result = ConstantOp;
+						}
+					},
+					UE::Tasks::Prerequisites(ImageTask),
+					UE::Tasks::ETaskPriority::Inherit,
+					UE::Tasks::EExtendedTaskPriority::Inline);
 			}
 
 			case EDataType::Layout:
 			{
 				MUTABLE_CPUPROFILER_SCOPE(ConstantLayout);
 
-				TManagedPtr<const FLayout> LayoutResult = System->BuildLayout(TempLiveInstance, at);
+				UE::Tasks::TTask<TGetResult<TManagedPtr<const FLayout>>> LayoutTask = System->GetLayout(UE::Tasks::FTask(), TempLiveInstance, at);
 
-				if (LayoutResult)
-				{
-					UE::Mutable::Private::Ptr<ASTOpConstantResource> ConstantOp = new ASTOpConstantResource();
-					ConstantOp->Type = EOpType::LA_CONSTANT;
-					ConstantOp->SetValue(LayoutResult);
-					Result = ConstantOp;
-				}
-				break;
+				return UE::Tasks::Launch(TEXT("MutableConstantLayout"),
+					[Task = AsShared(), LayoutTask]() mutable
+					{
+						if (TManagedPtr<const FLayout> LayoutResult = LayoutTask.GetResult().Value)
+						{
+							UE::Mutable::Private::Ptr<ASTOpConstantResource> ConstantOp = new ASTOpConstantResource();
+							ConstantOp->Type = EOpType::LA_CONSTANT;
+							ConstantOp->SetValue(LayoutResult);
+							Task->Result = ConstantOp;
+						}
+					},
+					UE::Tasks::Prerequisites(LayoutTask),
+					UE::Tasks::ETaskPriority::Inherit,
+					UE::Tasks::EExtendedTaskPriority::Inline);
 			}
 
 			case EDataType::Bool:
 			{
 				MUTABLE_CPUPROFILER_SCOPE(ConstantBool);
 
-				bool value = System->BuildBool(TempLiveInstance, at);
-				Result = new ASTOpConstantBool(value);
-				break;
+				UE::Tasks::TTask<TGetResult<bool>> BoolTask = System->GetBool(UE::Tasks::FTask(), TempLiveInstance, at);
+
+				return UE::Tasks::Launch(TEXT("MutableConstantBool"),
+					[Task = AsShared(), BoolTask]() mutable
+					{
+						Task->Result = new ASTOpConstantBool(BoolTask.GetResult().Value);
+					},
+					UE::Tasks::Prerequisites(BoolTask),
+					UE::Tasks::ETaskPriority::Inherit,
+					UE::Tasks::EExtendedTaskPriority::Inline);
 			}
 
 			case EDataType::Color:
 			{
-				MUTABLE_CPUPROFILER_SCOPE(ConstantBool);
+				MUTABLE_CPUPROFILER_SCOPE(ConstantColor);
 
-				FVector4f ResultColor(0, 0, 0, 0);
-				ResultColor = System->BuildColor(TempLiveInstance, at);
+				UE::Tasks::TTask<TGetResult<FVector4f>> ColorTask = System->GetColor(UE::Tasks::FTask(), TempLiveInstance, at);
 
-				{
-					UE::Mutable::Private::Ptr<ASTOpConstantColor> ConstantOp = new ASTOpConstantColor();
-					ConstantOp->Value = ResultColor;
-					Result = ConstantOp;
-				}
-				break;
+				return UE::Tasks::Launch(TEXT("MutableConstantColor"),
+					[Task = AsShared(), ColorTask]() mutable
+					{
+						UE::Mutable::Private::Ptr<ASTOpConstantColor> ConstantOp = new ASTOpConstantColor();
+						ConstantOp->Value = ColorTask.GetResult().Value;
+						Task->Result = ConstantOp;
+					},
+					UE::Tasks::Prerequisites(ColorTask),
+					UE::Tasks::ETaskPriority::Inherit,
+					UE::Tasks::EExtendedTaskPriority::Inline);
 			}
 
 			case EDataType::Int:
@@ -280,7 +316,7 @@ namespace UE::Mutable::Private
 			case EDataType::Projector:
 				// TODO
 				break;
-				
+
 			case EDataType::LOD:
 			case EDataType::SkeletalMesh:
 				// TODO Constants not implemented.
@@ -289,7 +325,81 @@ namespace UE::Mutable::Private
 			default:
 				break;
 			}
+
+			return UE::Tasks::MakeCompletedTask<void>();
 		}
+	};
+
+
+	/**
+	 * Limits how many constants are evaluated at once. Evaluations are async and don't hold a worker, so this is the only
+	 * bound on their working memory: each one holds a linked model and its intermediate results until it completes.
+	 * Blocking runs used to limit them to the number of workers.
+	 */
+	class FConstantBuildLimiter
+	{
+	public:
+
+		explicit FConstantBuildLimiter(int32 InMaxInFlight)
+			: MaxInFlight(FMath::Max(1, InMaxInFlight))
+		{
+		}
+
+		/**
+		 * Like UE::Tasks::Launch, but the task is only scheduled once a slot is free, and it holds the slot until it completes,
+		 * nested tasks included. The slot is only requested after Prerequisites, so it is never held while waiting for other
+		 * constants, which could deadlock. The returned task completes once the slot is released.
+		 */
+		template<typename TaskBodyType, typename PrerequisitesCollectionType>
+		UE::Tasks::FTask Launch(const TCHAR* DebugName, TaskBodyType&& TaskBody, PrerequisitesCollectionType&& Prerequisites, UE::Tasks::ETaskPriority Priority)
+		{
+			UE::Tasks::FTaskEvent SlotAcquired(TEXT("MutableConstantSlotAcquired"));
+
+			UE::Tasks::Launch(TEXT("MutableConstantAcquire"), [this, SlotAcquired]() mutable
+				{
+					UE::TUniqueLock Lock(Mutex);
+					if (NumInFlight < MaxInFlight)
+					{
+						++NumInFlight;
+						SlotAcquired.Trigger();
+					}
+					else
+					{
+						Pending.EmplaceLast(SlotAcquired);
+					}
+				},
+				Forward<PrerequisitesCollectionType>(Prerequisites),
+				UE::Tasks::ETaskPriority::Inherit,
+				UE::Tasks::EExtendedTaskPriority::Inline);
+
+			UE::Tasks::FTask Task = UE::Tasks::Launch(DebugName, Forward<TaskBodyType>(TaskBody), SlotAcquired, Priority);
+
+			// Hands the slot to the oldest pending task, if any. Its start is scheduled, so tasks don't chain on the stack.
+			return UE::Tasks::Launch(TEXT("MutableConstantRelease"), [this]()
+				{
+					UE::TUniqueLock Lock(Mutex);
+					if (Pending.IsEmpty())
+					{
+						--NumInFlight;
+						return;
+					}
+
+					Pending.First().Trigger();
+					Pending.PopFirst();
+				},
+				Task,
+				UE::Tasks::ETaskPriority::Inherit,
+				UE::Tasks::EExtendedTaskPriority::Inline);
+		}
+
+	private:
+
+		UE::FMutex Mutex;
+		int32 NumInFlight = 0;
+		const int32 MaxInFlight;
+
+		/** Slots of the evaluations waiting for one, in the order they became ready. */
+		TDeque<UE::Tasks::FTaskEvent> Pending;
 	};
 
 
@@ -509,6 +619,9 @@ namespace UE::Mutable::Private
 		};
 
 
+		// Shared by all the constant generations, as the worker pool was.
+		static FConstantBuildLimiter Limiter(int32(LowLevelTasks::FScheduler::Get().GetNumWorkers()));
+
 		// Launch the tasks.
 		UE::Tasks::FTask LaunchTask = UE::Tasks::Launch(TEXT("ConstantGeneratorLaunchTasks"),
 			[&ConstantSubgraphs, &GetRequisites, Pass, InOptions]()
@@ -640,21 +753,27 @@ namespace UE::Mutable::Private
 						TArray< UE::Tasks::FTask, TInlineAllocator<8> > Requisites;
 						GetRequisites(SubgraphRoot, Requisites);
 
-						TUniquePtr<FConstantTask> Task(new FConstantTask(SubgraphRoot, InOptions, Pass));
+						TSharedRef<FConstantTask> Task = MakeShared<FConstantTask>(SubgraphRoot, InOptions, Pass);
 
-						// Launch the preparation on the AST-modification pipe
-						UE::Tasks::FTask CompleteTask = UE::Tasks::Launch(TEXT("MutableConstant"), [TaskPtr = MoveTemp(Task), ImOp]()
+						UE::Tasks::FTask CompleteTask = Limiter.Launch(TEXT("MutableConstant"), [Task, ImOp]()
 							{
 								MUTABLE_CPUPROFILER_SCOPE(MutableConstantPrepare);
 
 								// We need the clone because linking modifies ASTOp state and also to be safe for concurrency.
-								TaskPtr->SourceCloned = ASTOp::DeepClone(TaskPtr->Source);
+								Task->SourceCloned = ASTOp::DeepClone(Task->Source);
 
-								TaskPtr->Run(ImOp);
+								UE::Tasks::FTask BuildTask = Task->LaunchBuild(ImOp);
 
-								ASTOp::Replace(TaskPtr->Source, TaskPtr->Result);
-								TaskPtr->Result = nullptr;
-								TaskPtr->Source = nullptr;
+								// The subgraph and its slot complete once Source is replaced, which drops everything the evaluation holds.
+								UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("MutableConstantReplace"), [Task]()
+									{
+										ASTOp::Replace(Task->Source, Task->Result);
+										Task->Result = nullptr;
+										Task->Source = nullptr;
+										Task->SourceCloned = nullptr;
+									},
+									BuildTask,
+									LowLevelTasks::ETaskPriority::BackgroundHigh));
 							},
 							Requisites,
 							LowLevelTasks::ETaskPriority::BackgroundHigh);

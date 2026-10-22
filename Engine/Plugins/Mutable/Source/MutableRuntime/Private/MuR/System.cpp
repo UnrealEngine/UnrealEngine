@@ -28,6 +28,7 @@
 #include "MuR/Serialisation.h"
 #include "MuR/MutableRuntimeModule.h"
 #include "MuR/RomManager.h"
+#include "Templates/Invoke.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/Tuple.h"
 #include "ProfilingDebugging/CountersTrace.h"
@@ -230,27 +231,147 @@ namespace UE::Mutable::Private
 	}
 
 	
-    TManagedPtr<const FInstance> FSystem::BeginUpdate_MutableThread(const TSharedRef<FLiveInstance>& LiveInstance, bool bClearCacheLayer1)
+	namespace
+	{
+		/** State of a finished single root run, see LaunchCodeRun. */
+		struct FCodeRunCompletion
+		{
+			FProgramCache& Cache;
+			FCacheAddress Root;
+
+			/** False if the root was aborted: its hit is already released and it must not be loaded. */
+			bool bRootComputed = false;
+
+			/** The root was computed without unrecoverable errors. */
+			bool bSuccess = false;
+		};
+
+
+		/** Heleper to return Result once Prerequisite completes. Used as the continuation tasks when we early-out. */
+		template<typename ResultType>
+		UE::Tasks::TTask<ResultType> LaunchResultAfter(const TCHAR* DebugName, const UE::Tasks::FTask& Prerequisite, ResultType Result)
+		{
+			return UE::Tasks::Launch(DebugName,
+				[Result = MoveTemp(Result)]() mutable -> ResultType
+				{
+					return MoveTemp(Result);
+				},
+				UE::Tasks::Prerequisites(Prerequisite),
+				UE::Tasks::ETaskPriority::Inherit,
+				UE::Tasks::EExtendedTaskPriority::Inline);
+		}
+
+
+		/**
+		 * Computes Root once Prerequisite completes, then OnCompleted(const FCodeRunCompletion&) returns the result.
+		 * OnCompleted must load the root if it was computed. It runs right after the run, possibly in the Game Thread,
+		 * keep it cheap.
+		 */
+		template<typename ResultType, typename OnCompletedType>
+		UE::Tasks::TTask<ResultType> LaunchCodeRun(
+			const TCHAR* DebugName,
+			const UE::Tasks::FTask& Prerequisite,
+			const TSharedRef<FSystem>& System,
+			const TSharedRef<FLiveInstance>& LiveInstance,
+			FCacheAddress Root,
+			OnCompletedType&& OnCompleted)
+		{
+			struct FContext
+			{
+				TSharedPtr<CodeRunner> Runner;
+			};
+			TSharedRef<FContext> Context = MakeShared<FContext>();
+
+			UE::Tasks::FTask RunnerTask = UE::Tasks::Launch(DebugName,
+				[Context, System, LiveInstance, Root]()
+				{
+					Context->Runner = CodeRunner::Create(LiveInstance, System->Settings, System, EExecutionStrategy::MinimizeMemory, MakeConstArrayView(&Root, 1));
+					Context->Runner->StartRun();
+				},
+				UE::Tasks::Prerequisites(Prerequisite),
+				UE::Tasks::ETaskPriority::Inherit);
+
+			return UE::Tasks::Launch(DebugName,
+				[Context, LiveInstance, Root, OnCompleted = Forward<OnCompletedType>(OnCompleted)]() mutable -> ResultType
+				{
+					FProgramCache& Cache = *LiveInstance->Cache;
+
+					// An aborted root will not be loaded, balance the hit added by the runner.
+					const bool bRootComputed = !Cache.IsAborted(Root);
+					if (!bRootComputed)
+					{
+						Cache.UpdateHitCount(Root, -1);
+					}
+
+					const bool bSuccess = bRootComputed && !Context->Runner->bUnrecoverableError;
+					return OnCompleted(FCodeRunCompletion{ Cache, Root, bRootComputed, bSuccess });
+				},
+				UE::Tasks::Prerequisites(RunnerTask),
+				UE::Tasks::ETaskPriority::Inherit,
+				UE::Tasks::EExtendedTaskPriority::Inline);
+		}
+
+
+		/** Evaluates Root, which must have the given data type. The value stays default unless the run succeeded. */
+		template<typename ValueType>
+		UE::Tasks::TTask<TGetResult<ValueType>> LaunchGetValue(
+			const TCHAR* DebugName,
+			const UE::Tasks::FTask& Prerequisite,
+			const TSharedRef<FSystem>& System,
+			const TSharedRef<FLiveInstance>& LiveInstance,
+			FCacheAddress Root,
+			EDataType DataType,
+			ValueType (FProgramCache::*Load)(FCacheAddress),
+			const ValueType& DefaultValue = ValueType())
+		{
+			if (GetOpDataType(LiveInstance->Model->GetProgram().GetOpType(Root.At)) != DataType)
+			{
+				return LaunchResultAfter(DebugName, Prerequisite, TGetResult<ValueType>{ DefaultValue, false });
+			}
+
+			return LaunchCodeRun<TGetResult<ValueType>>(DebugName, Prerequisite, System, LiveInstance, Root,
+				[Load, DefaultValue](const FCodeRunCompletion& Completion)
+				{
+					TGetResult<ValueType> Result { DefaultValue, false };
+
+					if (Completion.bRootComputed)
+					{
+						ValueType Value = Invoke(Load, Completion.Cache, Completion.Root);
+						if (Completion.bSuccess)
+						{
+							Result.Value = MoveTemp(Value);
+							Result.bWasOperationSuccessful = true;
+						}
+					}
+
+					return Result;
+				});
+		}
+	}
+
+
+    UE::Tasks::TTask<TManagedPtr<const FInstance>> FSystem::BeginUpdate_MutableThread(const TSharedRef<FLiveInstance>& LiveInstance, bool bClearCacheLayer1)
     {
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		MUTABLE_CPUPROFILER_SCOPE(BeginUpdate_MutableThread);
 		TRACE_COUNTER_INCREMENT(MutableRuntime_Updates);
 
+		// In case of failure return an empty instance, to prevent following code to have to check it every time.
 		if (!LiveInstance->Parameters)
 		{
 			LiveInstance->UpdateLogger->LogUpdateMessage(TEXT("Invalid parameters in mutable update."));
-			return nullptr;
+			return UE::Tasks::MakeCompletedTask<TManagedPtr<const FInstance>>(MakeManaged<FInstance>());
 		}
 
 		const FProgram& Program = LiveInstance->Model->GetProgram();
 
     	const int32 LiveInstanceState = LiveInstance->State;
-    	
+
 		const bool bValidState = LiveInstanceState >= 0 && LiveInstanceState < (int32)Program.States.Num();
 		if (!bValidState)
 		{
 			LiveInstance->UpdateLogger->LogUpdateMessage(TEXT("Invalid state in mutable update."));
-			return nullptr;
+			return UE::Tasks::MakeCompletedTask<TManagedPtr<const FInstance>>(MakeManaged<FInstance>());
 		}
 
 		// This may free resources that allow us to use less memory.
@@ -277,54 +398,31 @@ namespace UE::Mutable::Private
 			}
     	}
 
-    	
-    	TManagedPtr<const FInstance> Result;
-		{
-			const FOperation::ADDRESS RootAt = Program.States[LiveInstanceState].Root;
-			
-			if (RunCodeInline(LiveInstance, RootAt, 0))
+		const FCacheAddress Root(Program.States[LiveInstanceState].Root, 0, 0);
+
+		return LaunchCodeRun<TManagedPtr<const FInstance>>(TEXT("FSystem::BeginUpdate_MutableThread"), UE::Tasks::FTask(), AsShared(), LiveInstance, Root,
+			[LiveInstance](const FCodeRunCompletion& Completion)
 			{
-				Result = LiveInstance->Cache->LoadInstance(FCacheAddress(RootAt, 0, 0));
-			}
+				TManagedPtr<const FInstance> Result;
+				if (Completion.bRootComputed)
+				{
+					Result = Completion.Cache.LoadInstance(Completion.Root);
+				}
 
-			// Debug check to see if we managed the op-hit-counts correctly
-			LiveInstance->Instance = Result;
+				if (!Completion.bSuccess)
+				{
+					Result = nullptr;
+				}
 
-			if (!Result)
-			{
-				// In case of failure return an empty instance, to prevent following code to have to check it every time
-				Result = MakeManaged<FInstance>();
-			}
-		}
-		return Result;
-	}
+				LiveInstance->Instance = Result;
 
+				if (!Result)
+				{
+					Result = MakeManaged<FInstance>();
+				}
 
-    TManagedRef<FImage> BlackImage()
-    {
-    	return MakeManaged<FImage>(16, 16, 1, EImageFormat::RGBA_UByte, EInitializationType::Black);
-    }
-	
-
-	TManagedPtr<const FImage> FSystem::GetImageInline(const TSharedRef<FLiveInstance>& LiveInstance, const FImageId& ImageId, int32 MipsToSkip)
-	{
-		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
-		MUTABLE_CPUPROFILER_SCOPE(SystemGetImage);
-
-    	if (!ImageId)
-    	{
-			return BlackImage();
-    	}
-
-		FOperation::ADDRESS RootAddress = ImageId.GetKey()->Address;
-		TManagedPtr<const FImage> Result = BuildImage(LiveInstance, RootAddress, MipsToSkip);
-
-		if (!Result)
-		{
-			Result = BlackImage();
-		}
-    	
-		return Result;
+				return Result;
+			});
 	}
 
 	UE::Tasks::TTask<FGetImageResult> FSystem::GetImage(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FImageId& ImageId, int32 MipsToSkip)
@@ -332,135 +430,38 @@ namespace UE::Mutable::Private
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		MUTABLE_CPUPROFILER_SCOPE(SystemGetImage);
 
-    	if (!ImageId)
-    	{
-    		return UE::Tasks::Launch(TEXT("FSystem::GetImageInvalid"),
-			[]() -> FGetImageResult
-			{
-				FGetImageResult Output;
-				Output.bWasOperationSuccessful = false;
-				Output.MutableImage = MakeManaged<FImage>();
-				return Output;
-			},
-			UE::Tasks::Prerequisites(Prerequisite),
-			UE::Tasks::ETaskPriority::Inherit,
-			UE::Tasks::EExtendedTaskPriority::Inline);
-    	}
-
-    	FOperation::ADDRESS RootAddress = ImageId.GetKey()->Address;
-    	
-    	EOpType OpType = LiveInstance->Model->GetProgram().GetOpType(RootAddress);
-    	if (GetOpDataType(OpType) != EDataType::Image)
-    	{
-    		return UE::Tasks::Launch(TEXT("FSystem::GetImageInvalid"),
-			[]() -> FGetImageResult
-			{
-				FGetImageResult Output;
-				Output.bWasOperationSuccessful = false;
-				Output.MutableImage = MakeManaged<FImage>();
-				return Output;
-			},
-			UE::Tasks::Prerequisites(Prerequisite),
-			UE::Tasks::ETaskPriority::Inherit,
-			UE::Tasks::EExtendedTaskPriority::Inline);
-    	}
-
-    	struct FContext
-    	{
-    		TSharedPtr<CodeRunner> Runner;
-    	};
-    	TSharedRef<FContext> Context = MakeShared<FContext>();
-
-    	UE::Tasks::FTask RunnerTask = UE::Tasks::Launch(TEXT("FSystem::GetImage"),
-		[Context, System = this, RootAddress, LiveInstance, MipsToSkip]()
+		const bool bIsValidImage = ImageId && GetOpDataType(LiveInstance->Model->GetProgram().GetOpType(ImageId.GetKey()->Address)) == EDataType::Image;
+		if (!bIsValidImage)
 		{
-			Context->Runner = CodeRunner::Create(
-				LiveInstance,
-				System->Settings,
-				*System,
-				EExecutionStrategy::MinimizeMemory,
-				RootAddress,
-				MipsToSkip,
-				FScheduledOp::EType::Full);
-				
-			constexpr bool bForceInlineExecution = false;
-			Context->Runner->StartRun(bForceInlineExecution);
-		},
-		UE::Tasks::Prerequisites(Prerequisite),
-		UE::Tasks::ETaskPriority::Inherit);
-    	
-		return UE::Tasks::Launch(TEXT("FSystem::GetImageResultTask"),
-		[Context, System = this, RootAddress, MipsToSkip, LiveInstance]() -> FGetImageResult
-		{
-			TManagedPtr<const FImage> Result;
-
-			const FCacheAddress RootCacheAddress = FCacheAddress(RootAddress, 0, MipsToSkip);
-			const bool bAborted = LiveInstance->Cache->IsAborted(RootCacheAddress);
-			
-			if (!bAborted)
-			{
-				Result = LiveInstance->Cache->LoadImage(RootCacheAddress);
-			}
-
-			if (!Result)
-			{
-				Result = MakeManaged<FImage>(16, 16, 1, EImageFormat::RGBA_UByte, EInitializationType::Black);
-			}
-			
 			FGetImageResult Output;
-			Output.MutableImage = Result;
-			Output.bWasOperationSuccessful = !Context->Runner->bUnrecoverableError && !bAborted;
-			Output.EndEvents = LiveInstance->Cache->GetPendingLoads();
-				
-			return Output;
-		},
-		UE::Tasks::Prerequisites(RunnerTask),
-		UE::Tasks::ETaskPriority::Inherit,
-		UE::Tasks::EExtendedTaskPriority::Inline);
-	}
-	
-	
-	FExtendedImageDesc FSystem::GetImageDescInline(const TSharedRef<FLiveInstance>& LiveInstance, const FImageId& ImageId)
-	{
-		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
-		MUTABLE_CPUPROFILER_SCOPE(SystemGetImageDesc);
-
-		if (!ImageId)
-		{
-			return {};
+			Output.bWasOperationSuccessful = false;
+			Output.MutableImage = MakeManaged<FImage>();
+			return LaunchResultAfter(TEXT("FSystem::GetImageInvalid"), Prerequisite, MoveTemp(Output));
 		}
-		
-		FExtendedImageDesc Result;
 
-		FOperation::ADDRESS RootAddress = ImageId.GetKey()->Address;
+		const FCacheAddress Root(ImageId.GetKey()->Address, 0, MipsToSkip);
 
-		const UE::Mutable::Private::FModel* Model = LiveInstance->Model.Get();
-		const UE::Mutable::Private::FProgram& Program = Model->GetProgram();
+		return LaunchCodeRun<FGetImageResult>(TEXT("FSystem::GetImage"), Prerequisite, AsShared(), LiveInstance, Root,
+			[](const FCodeRunCompletion& Completion)
+			{
+				TManagedPtr<const FImage> Result;
+				if (Completion.bRootComputed)
+				{
+					Result = Completion.Cache.LoadImage(Completion.Root);
+				}
 
-		UE::Mutable::Private::EOpType OpType = Program.GetOpType(RootAddress);
-		if (GetOpDataType(OpType) == EDataType::Image)
-		{
-			// GetImageDesc may call normal execution paths where meshes are computed.
-					
-			uint16 ExecutionOptions = 0;
-			TSharedRef<CodeRunner> Runner = CodeRunner::Create(
-					LiveInstance,
-					Settings,
-					*this,
-					EExecutionStrategy::MinimizeMemory,
-					RootAddress,
-					ExecutionOptions,
-					FScheduledOp::EType::ImageDesc);
-			
-			constexpr bool bForceInlineExecution = true;
-			Runner->StartRun(bForceInlineExecution);
+				if (!Result)
+				{
+					Result = MakeManaged<FImage>(16, 16, 1, EImageFormat::RGBA_UByte, EInitializationType::Black);
+				}
 
-			Result = Runner->GetImageDescResult(RootAddress);
-			
-			LiveInstance->Cache->Clear(FProgramCache::EClearFlags::ImageDesc);
-		}
-		
-		return Result;
+				FGetImageResult Output;
+				Output.MutableImage = Result;
+				Output.bWasOperationSuccessful = Completion.bSuccess;
+				Output.EndEvents = Completion.Cache.GetPendingLoads();
+
+				return Output;
+			});
 	}
 
 
@@ -469,151 +470,72 @@ namespace UE::Mutable::Private
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		MUTABLE_CPUPROFILER_SCOPE(SystemGetImageDesc);
 
-		if (!ImageId)
+		const bool bIsValidImage = ImageId && GetOpDataType(LiveInstance->Model->GetProgram().GetOpType(ImageId.GetKey()->Address)) == EDataType::Image;
+		if (!bIsValidImage)
 		{
-			return UE::Tasks::Launch(TEXT("FSystem::GetImageDescInvalid"),
-			[]()
-			{
-				return FGetImageDescResult();
-			},
-			UE::Tasks::Prerequisites(Prerequisite),
-			UE::Tasks::ETaskPriority::Inherit,
-			UE::Tasks::EExtendedTaskPriority::Inline);
-		}
-		
-		FOperation::ADDRESS RootAddress = ImageId.GetKey()->Address;
-		
-		EOpType OpType = LiveInstance->Model->GetProgram().GetOpType(RootAddress);
-		if (GetOpDataType(OpType) != EDataType::Image)
-		{
-			return UE::Tasks::Launch(TEXT("FSystem::GetImageDescInvalid"),
-			[]()
-			{
-				return FGetImageDescResult();
-			},
-			UE::Tasks::Prerequisites(Prerequisite),
-			UE::Tasks::ETaskPriority::Inherit,
-			UE::Tasks::EExtendedTaskPriority::Inline);
+			return LaunchResultAfter(TEXT("FSystem::GetImageDescInvalid"), Prerequisite, FGetImageDescResult());
 		}
 
-		struct FContext
-		{
-			TSharedPtr<CodeRunner> Runner;
-		};
-		TSharedRef<FContext> Context = MakeShared<FContext>();
-		
-		uint16 ExecutionOptions = 0;
-		UE::Tasks::FTask RunnerTask = UE::Tasks::Launch(TEXT("FSystem::GetImageDesc"),
-		[Context, System = this, LiveInstance, RootAddress, ExecutionOptions]()
-		{
-			// GetImageDesc may call normal execution paths where meshes are computed.
-			Context->Runner = CodeRunner::Create(
-			LiveInstance,
-				System->Settings,
-				*System,
-				EExecutionStrategy::MinimizeMemory,
-				RootAddress,
-				ExecutionOptions,
-				FScheduledOp::EType::ImageDesc);
+		// GetImageDesc may call normal execution paths where meshes are computed.
+		const FCacheAddress Root(ImageId.GetKey()->Address, 0, 0, FScheduledOp::EType::ImageDesc);
 
-			constexpr bool bForceInlineExecution = false;
-			Context->Runner->StartRun(bForceInlineExecution);
-		}, 
-		UE::Tasks::Prerequisites(Prerequisite),
-		UE::Tasks::ETaskPriority::Inherit);
-		
-		return UE::Tasks::Launch(TEXT("FSystem::GetImageDescResultTask"),
-		[Context, System = this, RootAddress, LiveInstance, ExecutionOptions]() -> FGetImageDescResult
-		{
-			FGetImageDescResult Result;
-			Result.ImageDesc = Context->Runner->LoadImageDesc(FCacheAddress(RootAddress, 0, ExecutionOptions, FScheduledOp::EType::ImageDesc));
-			Result.EndEvents = LiveInstance->Cache->GetPendingLoads();
+		return LaunchCodeRun<FGetImageDescResult>(TEXT("FSystem::GetImageDesc"), Prerequisite, AsShared(), LiveInstance, Root,
+			[](const FCodeRunCompletion& Completion)
+			{
+				FGetImageDescResult Result;
+				if (Completion.bRootComputed)
+				{
+					// ConstantImagesNeededToGenerate stays empty on purpose, filling it would enable the high quality mips
+					// prefetch in the mip data provider.
+					Result.ImageDesc = Completion.Cache.LoadImageDesc(Completion.Root);
+				}
+				Result.EndEvents = Completion.Cache.GetPendingLoads();
 
-			LiveInstance->Cache->Clear(FProgramCache::EClearFlags::ImageDesc);
+				Completion.Cache.Clear(FProgramCache::EClearFlags::ImageDesc);
 
-			return Result;
-		},
-		UE::Tasks::Prerequisites(RunnerTask),
-		UE::Tasks::ETaskPriority::Inherit,
-		UE::Tasks::EExtendedTaskPriority::Inline);
-	}	
-	
-	
+				return Result;
+			});
+	}
+
+
 	UE::Tasks::TTask<FGetSkeletalMeshResult> FSystem::GetSkeletalMesh(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, FOperation::ADDRESS RootAddress, uint16 ExecutionOptions)
     {
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		MUTABLE_CPUPROFILER_SCOPE(SystemGetSkeletalMesh);
-		
 
 		UE::Mutable::Private::EOpType OpType = LiveInstance->Model->GetProgram().GetOpType(RootAddress);
 		if (GetOpDataType(OpType) != EDataType::SkeletalMesh)
 		{
-			return UE::Tasks::Launch(TEXT("FSystem::GetSkeletalMeshInvalid"),
-				[]() -> FGetSkeletalMeshResult
-				{
-					FGetSkeletalMeshResult Output;
-					Output.MutableSkeletalMesh = MakeManaged<FSkeletalMesh>();
-					Output.bWasOperationSuccessful = false;
-					return Output;
-				},
-				UE::Tasks::Prerequisites(Prerequisite),
-				UE::Tasks::ETaskPriority::Inherit,
-				UE::Tasks::EExtendedTaskPriority::Inline);
+			FGetSkeletalMeshResult Output;
+			Output.MutableSkeletalMesh = MakeManaged<FSkeletalMesh>();
+			Output.bWasOperationSuccessful = false;
+			return LaunchResultAfter(TEXT("FSystem::GetSkeletalMeshInvalid"), Prerequisite, MoveTemp(Output));
 		}
 
-		struct FContext
-		{
-			TSharedPtr<CodeRunner> Runner;
-		};
-		TSharedRef<FContext> Context = MakeShared<FContext>();
-		
-		UE::Tasks::FTask RunnerTask = UE::Tasks::Launch(TEXT("FSystem::GetSkeletalMesh"),
-		[Context, System = this, RootAddress, LiveInstance, ExecutionOptions]()
-		{
-			Context->Runner = CodeRunner::Create(
-			LiveInstance,
-					System->Settings,
-					*System, 
-					EExecutionStrategy::MinimizeMemory, 
-					RootAddress, 
-					ExecutionOptions, 
-					FScheduledOp::EType::Full);
+		const FCacheAddress Root(RootAddress, 0, ExecutionOptions);
 
-			constexpr bool bForceInlineExecution = false;
-			Context->Runner->StartRun(bForceInlineExecution);
-		},
-		UE::Tasks::Prerequisites(Prerequisite),
-		UE::Tasks::ETaskPriority::Inherit);
-		
-		return UE::Tasks::Launch(TEXT("FSystem::GetSkeletalMeshResultTask"),
-		[Context, System = this, RootAddress, ExecutionOptions, LiveInstance]() -> FGetSkeletalMeshResult
-		{
-			TManagedPtr<const FSkeletalMesh> Result;
-
-			FCacheAddress RootCacheAddress = FCacheAddress(RootAddress, 0, ExecutionOptions);
-
-			bool bAborted = LiveInstance->Cache->IsAborted(RootCacheAddress);
-			if (!bAborted)
+		return LaunchCodeRun<FGetSkeletalMeshResult>(TEXT("FSystem::GetSkeletalMesh"), Prerequisite, AsShared(), LiveInstance, Root,
+			[](const FCodeRunCompletion& Completion)
 			{
-				check(LiveInstance->Cache->IsSet(RootCacheAddress));
-				Result = LiveInstance->Cache->LoadSkeletalMesh(RootCacheAddress);
-			}
-				
-			if (!Result)
-			{
-				Result = MakeManaged<FSkeletalMesh>();
-			}
-				
-			FGetSkeletalMeshResult Output;
-			Output.MutableSkeletalMesh = Result;
-			Output.bWasOperationSuccessful = !Context->Runner->bUnrecoverableError && !bAborted;
-			Output.EndEvents = LiveInstance->Cache->GetPendingLoads();
-				
-			return Output;
-		},
-		UE::Tasks::Prerequisites(RunnerTask),
-		UE::Tasks::ETaskPriority::Inherit,
-		UE::Tasks::EExtendedTaskPriority::Inline);
+				TManagedPtr<const FSkeletalMesh> Result;
+				if (Completion.bRootComputed)
+				{
+					check(Completion.Cache.IsSet(Completion.Root));
+					Result = Completion.Cache.LoadSkeletalMesh(Completion.Root);
+				}
+
+				if (!Result)
+				{
+					Result = MakeManaged<FSkeletalMesh>();
+				}
+
+				FGetSkeletalMeshResult Output;
+				Output.MutableSkeletalMesh = Result;
+				Output.bWasOperationSuccessful = Completion.bSuccess;
+				Output.EndEvents = Completion.Cache.GetPendingLoads();
+
+				return Output;
+			});
 	}
 
 	UE::Tasks::TTask<FGetSkeletalMeshResult> FSystem::GetSkeletalMesh(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FSkeletalMeshGeometryId& SkeletalMeshGeometryId, const uint16 ExecutionOptions)
@@ -623,17 +545,10 @@ namespace UE::Mutable::Private
 
 		if (!SkeletalMeshGeometryId)
 		{
-			return UE::Tasks::Launch(TEXT("FSystem::GetSkeletalMeshInvalid"),
-			[]() -> FGetSkeletalMeshResult
-			{
-				FGetSkeletalMeshResult Output;
-				Output.MutableSkeletalMesh = MakeManaged<FSkeletalMesh>();
-				Output.bWasOperationSuccessful = false;
-				return Output;
-			},
-			UE::Tasks::Prerequisites(Prerequisite),
-			UE::Tasks::ETaskPriority::Inherit,
-			UE::Tasks::EExtendedTaskPriority::Inline);
+			FGetSkeletalMeshResult Output;
+			Output.MutableSkeletalMesh = MakeManaged<FSkeletalMesh>();
+			Output.bWasOperationSuccessful = false;
+			return LaunchResultAfter(TEXT("FSystem::GetSkeletalMeshInvalid"), Prerequisite, MoveTemp(Output));
 		}
 
 		FOperation::ADDRESS RootAddress = SkeletalMeshGeometryId.GetKey()->Address;
@@ -646,94 +561,39 @@ namespace UE::Mutable::Private
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		MUTABLE_CPUPROFILER_SCOPE(SystemGetAnimClass);
 
-		if (!AnimClassId)
+		const bool bIsValidAnimClass = AnimClassId && GetOpDataType(LiveInstance->Model->GetProgram().GetOpType(AnimClassId.GetKey()->Address)) == EDataType::AnimClass;
+		if (!bIsValidAnimClass)
 		{
-			return UE::Tasks::Launch(TEXT("FSystem::GetAnimClassInvalid"),
-			[]() -> FGetAnimClassResult
-			{
-				FGetAnimClassResult Output;
-				Output.MutableAnimClass = MakeManaged<FAnimClass>();
-				Output.bWasOperationSuccessful = false;
-				return Output;
-			},
-			UE::Tasks::Prerequisites(Prerequisite),
-			UE::Tasks::ETaskPriority::Inherit,
-			UE::Tasks::EExtendedTaskPriority::Inline);
-		}
-
-		FOperation::ADDRESS RootAddress = AnimClassId.GetKey()->Address;
-
-		UE::Mutable::Private::EOpType OpType = LiveInstance->Model->GetProgram().GetOpType(RootAddress);
-		if (GetOpDataType(OpType) != EDataType::AnimClass)
-		{
-			return UE::Tasks::Launch(TEXT("FSystem::GetAnimClassInvalid"),
-				[]() -> FGetAnimClassResult
-				{
-					FGetAnimClassResult Output;
-					Output.MutableAnimClass = MakeManaged<FAnimClass>();
-					Output.bWasOperationSuccessful = false;
-					return Output;
-				},
-				UE::Tasks::Prerequisites(Prerequisite),
-				UE::Tasks::ETaskPriority::Inherit,
-				UE::Tasks::EExtendedTaskPriority::Inline);
-		}
-
-		struct FContext
-		{
-			TSharedPtr<CodeRunner> Runner;
-		};
-		TSharedRef<FContext> Context = MakeShared<FContext>();
-
-		UE::Tasks::FTask RunnerTask = UE::Tasks::Launch(TEXT("FSystem::GetAnimClass"),
-		[Context, System = this, RootAddress, LiveInstance]()
-		{
-			constexpr uint16 ExecutionOptions = 0;
-			Context->Runner = CodeRunner::Create(
-			LiveInstance,
-					System->Settings,
-					*System,
-					EExecutionStrategy::MinimizeMemory,
-					RootAddress,
-					ExecutionOptions,
-					FScheduledOp::EType::Full);
-
-			constexpr bool bForceInlineExecution = false;
-			Context->Runner->StartRun(bForceInlineExecution);
-		},
-		UE::Tasks::Prerequisites(Prerequisite),
-		UE::Tasks::ETaskPriority::Inherit);
-
-		return UE::Tasks::Launch(TEXT("FSystem::GetAnimClassResultTask"),
-		[Context, System = this, RootAddress, LiveInstance]() -> FGetAnimClassResult
-		{
-			TManagedPtr<const FAnimClass> Result;
-
-			constexpr uint16 ExecutionOptions = 0;
-			FCacheAddress RootCacheAddress = FCacheAddress(RootAddress, 0, ExecutionOptions);
-
-			bool bAborted = LiveInstance->Cache->IsAborted(RootCacheAddress);
-			if (!bAborted)
-			{
-				check(LiveInstance->Cache->IsSet(RootCacheAddress));
-				Result = LiveInstance->Cache->LoadAnimClass(RootCacheAddress);
-			}
-
-			if (!Result)
-			{
-				Result = MakeManaged<FAnimClass>();
-			}
-
 			FGetAnimClassResult Output;
-			Output.MutableAnimClass = Result;
-			Output.bWasOperationSuccessful = !Context->Runner->bUnrecoverableError && !bAborted;
-			Output.EndEvents = LiveInstance->Cache->GetPendingLoads();
+			Output.MutableAnimClass = MakeManaged<FAnimClass>();
+			Output.bWasOperationSuccessful = false;
+			return LaunchResultAfter(TEXT("FSystem::GetAnimClassInvalid"), Prerequisite, MoveTemp(Output));
+		}
 
-			return Output;
-		},
-		UE::Tasks::Prerequisites(RunnerTask),
-		UE::Tasks::ETaskPriority::Inherit,
-		UE::Tasks::EExtendedTaskPriority::Inline);
+		const FCacheAddress Root(AnimClassId.GetKey()->Address, 0, 0);
+
+		return LaunchCodeRun<FGetAnimClassResult>(TEXT("FSystem::GetAnimClass"), Prerequisite, AsShared(), LiveInstance, Root,
+			[](const FCodeRunCompletion& Completion)
+			{
+				TManagedPtr<const FAnimClass> Result;
+				if (Completion.bRootComputed)
+				{
+					check(Completion.Cache.IsSet(Completion.Root));
+					Result = Completion.Cache.LoadAnimClass(Completion.Root);
+				}
+
+				if (!Result)
+				{
+					Result = MakeManaged<FAnimClass>();
+				}
+
+				FGetAnimClassResult Output;
+				Output.MutableAnimClass = Result;
+				Output.bWasOperationSuccessful = Completion.bSuccess;
+				Output.EndEvents = Completion.Cache.GetPendingLoads();
+
+				return Output;
+			});
 	}
 
 
@@ -741,94 +601,97 @@ namespace UE::Mutable::Private
 	{
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		MUTABLE_CPUPROFILER_SCOPE(SystemGetMaterial);
-		
-		if (!MaterialId)
-		{
-			return UE::Tasks::Launch(TEXT("FSystem::GetMaterialInvalid"),
-			[]() -> FGetMaterialResult
-			{
-				FGetMaterialResult Output;
-				Output.MutableMaterial = MakeManaged<FMaterial>();
-				Output.bWasOperationSuccessful = false;
-				return Output;
-			},
-			UE::Tasks::Prerequisites(Prerequisite),
-			UE::Tasks::ETaskPriority::Inherit,
-			UE::Tasks::EExtendedTaskPriority::Inline);
-		}
-		
-		FOperation::ADDRESS RootAddress = MaterialId.GetKey()->Address;
-	
-		EOpType OpType = LiveInstance->Model->GetProgram().GetOpType(RootAddress);
-		if (GetOpDataType(OpType) != EDataType::Material)
-		{
-			return UE::Tasks::Launch(TEXT("FSystem::GetMaterialInvalid"),
-			[]() -> FGetMaterialResult
-			{
-				FGetMaterialResult Output;
-				Output.MutableMaterial = MakeManaged<FMaterial>();
-				Output.bWasOperationSuccessful = false;
-				return Output;
-			},
-			UE::Tasks::Prerequisites(Prerequisite),
-			UE::Tasks::ETaskPriority::Inherit,
-			UE::Tasks::EExtendedTaskPriority::Inline);
-		}
 
-		struct FContext
+		const bool bIsValidMaterial = MaterialId && GetOpDataType(LiveInstance->Model->GetProgram().GetOpType(MaterialId.GetKey()->Address)) == EDataType::Material;
+		if (!bIsValidMaterial)
 		{
-			TSharedPtr<CodeRunner> Runner;
-		};
-		TSharedRef<FContext> Context = MakeShared<FContext>();
-		
-		UE::Tasks::FTask RunnerTask = UE::Tasks::Launch(TEXT("FSystem::GetMaterial"),
-		[Context, System = this, RootAddress, LiveInstance]()
-		{
-			Context->Runner = CodeRunner::Create(
-			LiveInstance,
-					System->Settings,
-					*System, 
-					EExecutionStrategy::MinimizeMemory, 
-					RootAddress, 
-					0,
-					FScheduledOp::EType::Full);
-
-			constexpr bool bForceInlineExecution = false;
-			Context->Runner->StartRun(bForceInlineExecution);
-		},
-		UE::Tasks::Prerequisites(Prerequisite),
-		UE::Tasks::ETaskPriority::Inherit);
-		
-		return UE::Tasks::Launch(TEXT("FSystem::GetMaterialResultTask"),
-		[Context, System = this, RootAddress, LiveInstance]() -> FGetMaterialResult
-		{
-			TManagedPtr<const FMaterial> Result;
-
-			FCacheAddress RootCacheAddress = FCacheAddress(RootAddress, 0, 0);
-
-			const bool bAborted = LiveInstance->Cache->IsAborted(RootCacheAddress);
-			if (!bAborted)
-			{
-				Result = Context->Runner->LoadMaterial(RootCacheAddress);
-			}
-			
-			if (!Result)
-			{
-				Result = MakeManaged<FMaterial>();
-			}
-				
 			FGetMaterialResult Output;
-			Output.MutableMaterial = Result;
-			Output.bWasOperationSuccessful = !Context->Runner->bUnrecoverableError && !bAborted;
-			Output.EndEvents = LiveInstance->Cache->GetPendingLoads();
-						
-			return Output;
-		},
-		UE::Tasks::Prerequisites(RunnerTask),
-		UE::Tasks::ETaskPriority::Inherit,
-		UE::Tasks::EExtendedTaskPriority::Inline);
+			Output.MutableMaterial = MakeManaged<FMaterial>();
+			Output.bWasOperationSuccessful = false;
+			return LaunchResultAfter(TEXT("FSystem::GetMaterialInvalid"), Prerequisite, MoveTemp(Output));
+		}
+
+		const FCacheAddress Root(MaterialId.GetKey()->Address, 0, 0);
+
+		return LaunchCodeRun<FGetMaterialResult>(TEXT("FSystem::GetMaterial"), Prerequisite, AsShared(), LiveInstance, Root,
+			[](const FCodeRunCompletion& Completion)
+			{
+				TManagedPtr<const FMaterial> Result;
+				if (Completion.bRootComputed)
+				{
+					Result = Completion.Cache.LoadMaterial(Completion.Root);
+				}
+
+				if (!Result)
+				{
+					Result = MakeManaged<FMaterial>();
+				}
+
+				FGetMaterialResult Output;
+				Output.MutableMaterial = Result;
+				Output.bWasOperationSuccessful = Completion.bSuccess;
+				Output.EndEvents = Completion.Cache.GetPendingLoads();
+
+				return Output;
+			});
 	}
-	
+
+
+	UE::Tasks::TTask<TGetResult<bool>> FSystem::GetBool(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, FOperation::ADDRESS Address)
+	{
+		return LaunchGetValue(TEXT("FSystem::GetBool"), Prerequisite, AsShared(), LiveInstance, FCacheAddress(Address, 0, 0), EDataType::Bool, &FProgramCache::LoadBool);
+	}
+
+
+	UE::Tasks::TTask<TGetResult<int32>> FSystem::GetInt(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, FOperation::ADDRESS Address)
+	{
+		return LaunchGetValue(TEXT("FSystem::GetInt"), Prerequisite, AsShared(), LiveInstance, FCacheAddress(Address, 0, 0), EDataType::Int, &FProgramCache::LoadInt);
+	}
+
+
+	UE::Tasks::TTask<TGetResult<float>> FSystem::GetScalar(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, FOperation::ADDRESS Address)
+	{
+		return LaunchGetValue(TEXT("FSystem::GetScalar"), Prerequisite, AsShared(), LiveInstance, FCacheAddress(Address, 0, 0), EDataType::Scalar, &FProgramCache::LoadScalar);
+	}
+
+
+	UE::Tasks::TTask<TGetResult<FVector4f>> FSystem::GetColor(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, FOperation::ADDRESS Address)
+	{
+		return LaunchGetValue(TEXT("FSystem::GetColor"), Prerequisite, AsShared(), LiveInstance, FCacheAddress(Address, 0, 0), EDataType::Color, &FProgramCache::LoadColor, FVector4f(0, 0, 0, 1));
+	}
+
+
+	UE::Tasks::TTask<TGetResult<FProjector>> FSystem::GetProjector(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, FOperation::ADDRESS Address)
+	{
+		return LaunchGetValue(TEXT("FSystem::GetProjector"), Prerequisite, AsShared(), LiveInstance, FCacheAddress(Address, 0, 0), EDataType::Projector, &FProgramCache::LoadProjector);
+	}
+
+
+	UE::Tasks::TTask<TGetResult<TManagedPtr<const String>>> FSystem::GetString(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, FOperation::ADDRESS Address)
+	{
+		return LaunchGetValue(TEXT("FSystem::GetString"), Prerequisite, AsShared(), LiveInstance, FCacheAddress(Address, 0, 0), EDataType::String, &FProgramCache::LoadString);
+	}
+
+
+	UE::Tasks::TTask<TGetResult<TManagedPtr<const FLayout>>> FSystem::GetLayout(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, FOperation::ADDRESS Address)
+	{
+		return LaunchGetValue(TEXT("FSystem::GetLayout"), Prerequisite, AsShared(), LiveInstance, FCacheAddress(Address, 0, 0), EDataType::Layout, &FProgramCache::LoadLayout);
+	}
+
+
+	UE::Tasks::TTask<TGetResult<TManagedPtr<const FMesh>>> FSystem::GetMesh(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, FOperation::ADDRESS Address, EMeshContentFlags MeshContentFilter)
+	{
+		const FCacheAddress Root(Address, 0, static_cast<uint16>(MeshContentFilter));
+		return LaunchGetValue(TEXT("FSystem::GetMesh"), Prerequisite, AsShared(), LiveInstance, Root, EDataType::Mesh, &FProgramCache::LoadMesh);
+	}
+
+
+	UE::Tasks::TTask<TGetResult<TManagedPtr<const FImage>>> FSystem::GetImage(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, FOperation::ADDRESS Address, int32 MipsToSkip)
+	{
+		const FCacheAddress Root(Address, 0, MipsToSkip);
+		return LaunchGetValue(TEXT("FSystem::GetImageFromAddress"), Prerequisite, AsShared(), LiveInstance, Root, EDataType::Image, &FProgramCache::LoadImage);
+	}
+
 
 	void FSystem::EndUpdate(const TSharedRef<FLiveInstance>& LiveInstance, bool bClearRoms, bool bFreeCache)
 	{
@@ -866,21 +729,80 @@ namespace UE::Mutable::Private
 	
 
     //---------------------------------------------------------------------------------------------
-    class RelevantParameterVisitor : public UniqueDiscreteCoveredCodeVisitor<>
+    class FParameterRelevancyVisitor : public UniqueDiscreteCoveredCodeVisitor<>, public TSharedFromThis<FParameterRelevancyVisitor>
     {
     public:
 
-        RelevantParameterVisitor(
-                FSystem* InSystem,
-				const TSharedRef<FLiveInstance>& InLiveInstance,
-                TArray<uint32>& OutRelevantParameters) :
-				UniqueDiscreteCoveredCodeVisitor<>(InSystem, InLiveInstance),
-		    	RelevantParameters(OutRelevantParameters)
+        FParameterRelevancyVisitor(const TSharedRef<FSystem>& InSystem, const TSharedRef<FLiveInstance>& InLiveInstance)
+			: UniqueDiscreteCoveredCodeVisitor<>(InLiveInstance)
+			, System(InSystem)
         {
-			const FOperation::ADDRESS At = InLiveInstance->Model->GetProgram().States[0].Root;
-
-            Run(At);
         }
+
+		/**
+		 * Visits until every path waits for a selector, then evaluates all of them in a single run and resumes once they
+		 * are known. Must be called inside a task, the next steps are nested in it.
+		 */
+		void Step()
+		{
+			MUTABLE_CPUPROFILER_SCOPE(ParameterRelevancy);
+
+			const TArray<FOperation::ADDRESS> Selectors = Continue();
+			if (Selectors.IsEmpty())
+			{
+				// Every wave has loaded or released its roots, any hit left means the counts went out of balance.
+				checkSlow(!bHitCountsClearedAtBegin || LiveInstance->Cache->CheckHitCountsCleared());
+				return;
+			}
+
+			TArray<FCacheAddress> Roots;
+			Roots.Reserve(Selectors.Num());
+			for (FOperation::ADDRESS Selector : Selectors)
+			{
+				Roots.Emplace(Selector, 0, 0);
+			}
+
+			TSharedRef<FParameterRelevancyVisitor> Visitor = AsShared();
+
+			UE::Tasks::FTask RunnerTask = UE::Tasks::Launch(TEXT("FSystem::GetParameterRelevancySelectors"),
+				[Visitor, Roots]()
+				{
+					CodeRunner::Create(Visitor->LiveInstance, Visitor->System->Settings, Visitor->System, EExecutionStrategy::MinimizeMemory, Roots)->StartRun();
+				},
+				UE::Tasks::ETaskPriority::Inherit);
+
+			UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("FSystem::GetParameterRelevancyStep"),
+				[Visitor, Roots = MoveTemp(Roots)]()
+				{
+					FProgramCache& Cache = *Visitor->LiveInstance->Cache;
+					const FProgram& Program = Visitor->Model->GetProgram();
+
+					for (const FCacheAddress& Root : Roots)
+					{
+						// Checked per selector, the run-wide error flag would also fail the unrelated ones. A failed
+						// selector reads as false or 0.
+						int32 Value = 0;
+						if (Cache.IsAborted(Root))
+						{
+							Cache.UpdateHitCount(Root, -1);
+						}
+						else if (GetOpDataType(Program.GetOpType(Root.At)) == EDataType::Bool)
+						{
+							Value = Cache.LoadBool(Root);
+						}
+						else
+						{
+							Value = Cache.LoadInt(Root);
+						}
+
+						Visitor->SetSelectorValue(Root.At, Value);
+					}
+
+					Visitor->Step();
+				},
+				UE::Tasks::Prerequisites(RunnerTask),
+				UE::Tasks::ETaskPriority::Inherit));
+		}
 
         bool Visit(FOperation::ADDRESS At, const FProgram& Program) override
         {
@@ -908,16 +830,43 @@ namespace UE::Mutable::Private
             return UniqueDiscreteCoveredCodeVisitor<>::Visit( At, Program );
         }
 
+		TArray<uint32> RelevantParameters;
+
+		/** The cache is shared with earlier runs, their leftover hits must not be blamed on the relevancy runs. */
+		bool bHitCountsClearedAtBegin = false;
+
     private:
-        TArray<uint32>& RelevantParameters;
+		TSharedRef<FSystem> System;
     };
 
-	
-    void FSystem::GetParameterRelevancy(const TSharedRef<FLiveInstance>& LiveInstance, TArray<uint32>& OutRelevantParameters)
+
+    UE::Tasks::TTask<TArray<uint32>> FSystem::GetParameterRelevancy(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance)
     {
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
-    	
-		RelevantParameterVisitor visitor(this, LiveInstance, OutRelevantParameters);
+		MUTABLE_CPUPROFILER_SCOPE(SystemGetParameterRelevancy);
+
+		TSharedRef<FParameterRelevancyVisitor> Visitor = MakeShared<FParameterRelevancyVisitor>(AsShared(), LiveInstance);
+
+		UE::Tasks::FTask TraverseTask = UE::Tasks::Launch(TEXT("FSystem::GetParameterRelevancy"),
+			[Visitor, LiveInstance]()
+			{
+#if DO_GUARD_SLOW
+				Visitor->bHitCountsClearedAtBegin = LiveInstance->Cache->CheckHitCountsCleared();
+#endif
+				Visitor->Begin(LiveInstance->Model->GetProgram().States[0].Root);
+				Visitor->Step();
+			},
+			UE::Tasks::Prerequisites(Prerequisite),
+			UE::Tasks::ETaskPriority::Inherit);
+
+		return UE::Tasks::Launch(TEXT("FSystem::GetParameterRelevancyResult"),
+			[Visitor]()
+			{
+				return MoveTemp(Visitor->RelevantParameters);
+			},
+			UE::Tasks::Prerequisites(TraverseTask),
+			UE::Tasks::ETaskPriority::Inherit,
+			UE::Tasks::EExtendedTaskPriority::Inline);
     }
 
 	
@@ -954,204 +903,6 @@ namespace UE::Mutable::Private
         return bFullBuild;
     }
 
-
-	bool FSystem::RunCodeInline(
-		const TSharedRef<FLiveInstance>& InLiveInstance,
-		FOperation::ADDRESS InCodeRoot,
-		uint16 ExecutionOptions)
-	{
-		TSharedRef<CodeRunner> Runner = CodeRunner::Create(
-			InLiveInstance,
-			Settings,
-			*this,
-			EExecutionStrategy::MinimizeMemory,
-			InCodeRoot,
-			ExecutionOptions,
-			FScheduledOp::EType::Full);
-    	
-		constexpr bool bForceInlineExecution = true;
-		Runner->StartRun(bForceInlineExecution);
-
-    	// The runner will display an unrecoverable error if one was found during the run operation or if the cache reports that the operation was marked as aborted
-    	const bool bWasRunSuccessful = !Runner->bUnrecoverableError;
-    	return bWasRunSuccessful;
-	}
-	
-	
-	bool FSystem::BuildBool(const TSharedRef<FLiveInstance>& InLiveInstance, FOperation::ADDRESS InAddress)
-    {
-    	bool bResult = false;
-    	if (RunCodeInline(InLiveInstance, InAddress))
-    	{
-    		bResult = InLiveInstance->Cache->LoadBool(FCacheAddress(InAddress, 0, 0));
-    	}
-	
-    	return bResult;    
-    }
-	
-	
-	int32 FSystem::BuildInt(const TSharedRef<FLiveInstance>& InLiveInstance, FOperation::ADDRESS InAddress)
-	{
-		int32 Result = 0;
-		if (RunCodeInline(InLiveInstance, InAddress))
-		{
-			Result = InLiveInstance->Cache->LoadInt(FCacheAddress(InAddress, 0, 0));
-		}
-
-		return Result;
-	}
-
-	
-	float FSystem::BuildScalar(const TSharedRef<FLiveInstance>& InLiveInstance, FOperation::ADDRESS InAddress)
-	{
-    	float Result = 0.0f;		
-    	if (RunCodeInline(InLiveInstance, InAddress))
-    	{
-    		Result = InLiveInstance->Cache->LoadScalar(FCacheAddress(InAddress, 0, 0));
-    	}
-
-    	return Result;
-	}
-
-
-	FVector4f FSystem::BuildColor(const TSharedRef<FLiveInstance>& InLiveInstance, FOperation::ADDRESS InAddress)
-	{
-		FVector4f Result(0,0,0,1);
-    	
-		UE::Mutable::Private::EOpType OpType = InLiveInstance->Model->GetProgram().GetOpType(InAddress);
-		if (GetOpDataType(OpType) == EDataType::Color)
-		{
-			if (RunCodeInline(InLiveInstance, InAddress))
-			{
-				Result = InLiveInstance->Cache->LoadColor(FCacheAddress(InAddress, 0, 0));
-			}
-		}
-
-		return Result;
-	}
-
-	
-	FProjector FSystem::BuildProjector(const TSharedRef<FLiveInstance>& InLiveInstance, FOperation::ADDRESS InAddress)
-	{
-		FProjector Result;
-		if (RunCodeInline(InLiveInstance, InAddress))
-		{
-			Result = InLiveInstance->Cache->LoadProjector(FCacheAddress(InAddress, 0, 0));
-		}
-
-		return Result;
-	}
-
-
-	TManagedPtr<const FImage> FSystem::BuildImage(const TSharedRef<FLiveInstance>& InLiveInstance, FOperation::ADDRESS InAddress, int32 MipsToSkip)
-	{
-		TManagedPtr<const FImage> Result;
-    	
-		UE::Mutable::Private::EOpType OpType = InLiveInstance->Model->GetProgram().GetOpType(InAddress);
-		if (GetOpDataType(OpType) == EDataType::Image)
-		{
-			if (RunCodeInline(InLiveInstance, InAddress, uint8(MipsToSkip)))
-			{
-				Result = InLiveInstance->Cache->LoadImage(FCacheAddress(InAddress, 0, MipsToSkip));
-			}			
-		}
-
-		return Result;
-	}
-
-
-	TManagedPtr<const FMesh> FSystem::BuildMesh(const TSharedRef<FLiveInstance>& InLiveInstance, FOperation::ADDRESS InRootAddress, EMeshContentFlags MeshContentFilter)
-	{
-		TManagedPtr<const FMesh> Result;
-    	
-		UE::Mutable::Private::EOpType OpType = InLiveInstance->Model->GetProgram().GetOpType(InRootAddress);
-		if (GetOpDataType(OpType) == EDataType::Mesh)
-		{
-			const uint16 ExecutionOptions = static_cast<uint16>(MeshContentFilter);
-			if (RunCodeInline(InLiveInstance, InRootAddress, ExecutionOptions))
-			{
-				Result = InLiveInstance->Cache->LoadMesh(FCacheAddress(InRootAddress, 0, ExecutionOptions));
-			}
-		}
-
-		return Result;
-	}
-
-	
-	TManagedPtr<const FSkeletalMesh> FSystem::BuildSkeletalMesh(const TSharedRef<FLiveInstance>& InLiveInstance, FOperation::ADDRESS InRootAddress,
-		const uint16 ExecutionOptions)
-	{
-    	TManagedPtr<const FSkeletalMesh> Result;
-    	
-    	const UE::Mutable::Private::EOpType OpType = InLiveInstance->Model->GetProgram().GetOpType(InRootAddress);
-    	if (GetOpDataType(OpType) == EDataType::SkeletalMesh)
-    	{
-    		if (RunCodeInline(InLiveInstance, InRootAddress, ExecutionOptions))
-    		{
-    			Result = InLiveInstance->Cache->LoadSkeletalMesh(FCacheAddress(InRootAddress, 0, ExecutionOptions));
-    		}
-    	}
-
-    	return Result;
-	}
-
-
-	TManagedPtr<const FInstance> FSystem::BuildInstance(const TSharedRef<FLiveInstance>& InLiveInstance, FOperation::ADDRESS InAddress)
-	{
-		TManagedPtr<const FInstance> Result;
-    	
-		UE::Mutable::Private::EOpType OpType = InLiveInstance->Model->GetProgram().GetOpType(InAddress);
-		if (GetOpDataType(OpType) == EDataType::Instance)
-		{
-			if (RunCodeInline(InLiveInstance, InAddress))
-			{
-				Result = InLiveInstance->Cache->LoadInstance(FCacheAddress(InAddress, 0, 0));
-			}
-		}
-
-		return Result;
-	}
-
-
-	TManagedPtr<const FLayout> FSystem::BuildLayout(const TSharedRef<FLiveInstance>& InLiveInstance, FOperation::ADDRESS InAddress)
-	{
-		TManagedPtr<const FLayout> Result;
-    	
-		if (InLiveInstance->Model->GetProgram().States[0].Root)
-		{
-			UE::Mutable::Private::EOpType OpType = InLiveInstance->Model->GetProgram().GetOpType(InAddress);
-			if (GetOpDataType(OpType) == EDataType::Layout)
-			{
-				if (RunCodeInline(InLiveInstance, InAddress))
-				{
-					Result = InLiveInstance->Cache->LoadLayout(FCacheAddress(InAddress, 0, 0));
-				}
-			}
-		}
-
-		return Result;
-	}
-
-
-	TManagedPtr<const String> FSystem::BuildString(const TSharedRef<FLiveInstance>& InLiveInstance, FOperation::ADDRESS InAddress)
-	{
-		TManagedPtr<const String> Result;
-    	
-		if (InLiveInstance->Model->GetProgram().States[0].Root)
-		{
-			UE::Mutable::Private::EOpType OpType = InLiveInstance->Model->GetProgram().GetOpType(InAddress);
-			if (GetOpDataType(OpType) == EDataType::String)
-			{
-				if (RunCodeInline(InLiveInstance, InAddress))
-				{
-					Result = InLiveInstance->Cache->LoadString(FCacheAddress(InAddress, 0, 0));
-				}
-			}
-		}
-
-		return Result;
-	}
-	
 
 	void FSystem::UpdateStats()
 	{

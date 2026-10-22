@@ -362,10 +362,20 @@ namespace UE::Mutable::Private
 		/** Passthrough object loads of the instance still pending when the result was produced. The result is not fully usable until they are completed. */
 		TArray<UE::Tasks::FTask> EndEvents;
 	};
-		
-	
-    /** Main system class to load models and build instances. */
-	class FSystem
+
+	/** Result of evaluating a single operation address, see FSystem::GetBool and similar. */
+	template<typename ValueType>
+	struct TGetResult
+	{
+		/** Default value unless bWasOperationSuccessful. */
+		ValueType Value {};
+
+		bool bWasOperationSuccessful = false;
+	};
+
+
+    /** Main system class to load models and build instances. Must be created with MakeShared, runs keep it alive. */
+	class FSystem : public TSharedFromThis<FSystem>
 	{
     public:
         //! This constant can be used in place of the lodMask in methods like BeginUpdate
@@ -430,8 +440,13 @@ namespace UE::Mutable::Private
 		//! Very fast. Can be called in the Game Thread.
 		UE_API void BeginUpdate_GameThread(const TSharedRef<FLiveInstance>& LiveInstance, uint32 LodMask);
 
-		/** Potentially expensive. Must be called in the Mutable Thread. */
-		UE_API TManagedPtr<const FInstance> BeginUpdate_MutableThread(const TSharedRef<FLiveInstance>& LiveInstance, bool bClearCacheLayer1);
+		/**
+		 * Builds the instance of the current state. Potentially expensive, but never blocks. Must be called in the Mutable
+		 * Thread, from a task with no other run in flight on LiveInstance: the cache is prepared before returning. Nest
+		 * the returned task in the calling one.
+		 * @return The instance, never null: an empty one on failure. LiveInstance->Instance is set once the task completes.
+		 */
+		UE_API UE::Tasks::TTask<TManagedPtr<const FInstance>> BeginUpdate_MutableThread(const TSharedRef<FLiveInstance>& LiveInstance, bool bClearCacheLayer1);
 		
 		//! Only valid between BeginUpdate and EndUpdate
 		//! Calculate the description of an image, without generating it.
@@ -448,17 +463,24 @@ namespace UE::Mutable::Private
 
 		UE_API UE::Tasks::TTask<FGetAnimClassResult> GetAnimClass(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FAnimClassId& AnimClassId);
 
-		//! Only valid between BeginUpdate and EndUpdate
-		//! Calculate the description of an image, without generating it.
-		UE_API FExtendedImageDesc GetImageDescInline(const TSharedRef<FLiveInstance>& LiveInstance, const FImageId& ImageId);
-
-		//! Only valid between BeginUpdate and EndUpdate
-		//! \param MipsToSkip Number of mips to skip compared from the full image.
-		//! If 0, all mip levels will be generated. If more levels than possible to discard are specified, 
-		//! the image will still contain a minimum number of mips specified at model compile time.
-		UE_API TManagedPtr<const FImage> GetImageInline(const TSharedRef<FLiveInstance>& LiveInstance, const FImageId& ImageId, int32 MipsToSkip = 0);
-		
 		UE_API UE::Tasks::TTask<FGetMaterialResult> GetMaterial(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FMaterialId& MaterialId);
+
+		/**
+		 * Evaluate the operation at Address. Only valid between BeginUpdate and EndUpdate, or with a build instance.
+		 * Like every run on a live instance, they must be chained through Prerequisite. The result is not successful
+		 * if the operation does not have the requested data type.
+		 */
+		UE_API UE::Tasks::TTask<TGetResult<bool>> GetBool(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, FOperation::ADDRESS Address);
+		UE_API UE::Tasks::TTask<TGetResult<int32>> GetInt(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, FOperation::ADDRESS Address);
+		UE_API UE::Tasks::TTask<TGetResult<float>> GetScalar(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, FOperation::ADDRESS Address);
+		UE_API UE::Tasks::TTask<TGetResult<FVector4f>> GetColor(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, FOperation::ADDRESS Address);
+		UE_API UE::Tasks::TTask<TGetResult<FProjector>> GetProjector(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, FOperation::ADDRESS Address);
+		UE_API UE::Tasks::TTask<TGetResult<TManagedPtr<const String>>> GetString(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, FOperation::ADDRESS Address);
+		UE_API UE::Tasks::TTask<TGetResult<TManagedPtr<const FLayout>>> GetLayout(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, FOperation::ADDRESS Address);
+		UE_API UE::Tasks::TTask<TGetResult<TManagedPtr<const FMesh>>> GetMesh(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, FOperation::ADDRESS Address, EMeshContentFlags MeshContentFilter);
+
+		/** Unlike the FImageId overload, the image is null on failure. */
+		UE_API UE::Tasks::TTask<TGetResult<TManagedPtr<const FImage>>> GetImage(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, FOperation::ADDRESS Address, int32 MipsToSkip);
 		
         //! Invalidate and free the last Instance data returned by a call to BeginUpdate with
         //! the same instance index. After a call to this method, that Instance cannot be used any
@@ -469,7 +491,8 @@ namespace UE::Mutable::Private
 		//! Calculate the relevancy of every parameter. Some parameters may be unused depending on
 		//! the values of other parameters. This is useful to hide irrelevant parameters in
 		//! dynamic user interfaces.
-        UE_API void GetParameterRelevancy(const TSharedRef<FLiveInstance>& LiveInstance, TArray<uint32>& OutRelevantParameters);
+		//! Only valid between BeginUpdate and EndUpdate. Returns the indices of the relevant parameters.
+        UE_API UE::Tasks::TTask<TArray<uint32>> GetParameterRelevancy(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance);
 		
 		UE_API static FImageId GetImageId(const TSharedPtr<FImageIdRegistry>& Registry, const FModel& Model, const FParameters& Params, FOperation::ADDRESS RootAt);
 
@@ -488,20 +511,7 @@ namespace UE::Mutable::Private
 		FSystem& operator=( const FSystem& ) = delete;
         FSystem( FSystem&& ) = delete;
         FSystem& operator=( FSystem&& ) = delete;
-		
-		MUTABLERUNTIME_API bool BuildBool(const TSharedRef<FLiveInstance>& InLiveInstance, FOperation::ADDRESS InAddress) ;
-		MUTABLERUNTIME_API int32 BuildInt(const TSharedRef<FLiveInstance>& InLiveInstance, FOperation::ADDRESS InAddress) ;
-		MUTABLERUNTIME_API float BuildScalar(const TSharedRef<FLiveInstance>& InLiveInstance, FOperation::ADDRESS InAddress) ;
-		MUTABLERUNTIME_API FVector4f BuildColor(const TSharedRef<FLiveInstance>& InLiveInstance, FOperation::ADDRESS InAddress) ;
-		MUTABLERUNTIME_API TManagedPtr<const String> BuildString(const TSharedRef<FLiveInstance>& InLiveInstance, FOperation::ADDRESS InAddress) ;
-		MUTABLERUNTIME_API TManagedPtr<const FImage> BuildImage(const TSharedRef<FLiveInstance>& InLiveInstance, FOperation::ADDRESS InAddress, int32 MipsToSkip);
-		MUTABLERUNTIME_API TManagedPtr<const FMesh> BuildMesh(const TSharedRef<FLiveInstance>& InLiveInstance, FOperation::ADDRESS InRootAddress, EMeshContentFlags MeshContentFilter);
-		MUTABLERUNTIME_API TManagedPtr<const FSkeletalMesh> BuildSkeletalMesh(const TSharedRef<FLiveInstance>& InLiveInstance, FOperation::ADDRESS InRootAddress, const uint16 ExecutionOptions);
-		MUTABLERUNTIME_API TManagedPtr<const FInstance> BuildInstance(const TSharedRef<FLiveInstance>& InLiveInstance, FOperation::ADDRESS InAddress);
-		MUTABLERUNTIME_API TManagedPtr<const FLayout> BuildLayout(const TSharedRef<FLiveInstance>& InLiveInstance, FOperation::ADDRESS InAddress) ;
-		MUTABLERUNTIME_API FProjector BuildProjector(const TSharedRef<FLiveInstance>& InLiveInstance, FOperation::ADDRESS InAddress) ;
-		
-		
+
         FSettings Settings;
 
         //! Data streaming interface, if any.
@@ -519,14 +529,6 @@ namespace UE::Mutable::Private
 		static std::atomic<uint32> RomTick;
 		
 		MUTABLERUNTIME_API static bool CheckForUpdatedParameters(const TSharedRef<FLiveInstance>& LiveInstance, const TSharedPtr<const FParameters>& InOldParameters);
-		
-		/** Runs the mutable code 
-		 * @return true if the execution was successful and false otherwise
-		 */
-		bool RunCodeInline(
-			const TSharedRef<FLiveInstance>& InLiveInstance,
-			FOperation::ADDRESS,
-			uint16 ExecutionOptions = 0);
 
 		//! Update some mutable core unreal stats.
 		void UpdateStats();

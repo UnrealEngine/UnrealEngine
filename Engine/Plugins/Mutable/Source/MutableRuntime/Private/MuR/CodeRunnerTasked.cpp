@@ -4,6 +4,7 @@
 #include "Async/TaskGraphInterfaces.h"
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
+#include "HAL/LowLevelMemTracker.h"
 #include "HAL/PlatformCrt.h"
 #include "HAL/UnrealMemory.h"
 #include "Logging/LogCategory.h"
@@ -46,12 +47,6 @@
 #if MUTABLE_DEBUG_CODERUNNER_TASK_SCHEDULE_CALLSTACK
 #include "GenericPlatform/GenericPlatformStackWalk.h"
 #endif
-
-static TAutoConsoleVariable<bool> CVarCodeRunnerForceInline(
-	TEXT("mutable.CodeRunnerForceInline"),
-	false,
-	TEXT("If true, force all Code Runners to be inline (do not split them into tasks)."),
-	ECVF_Default);
 
 static TAutoConsoleVariable<float> CVarRomLoadFailureRate(
 	TEXT("mutable.RomLoadFailureRate"),
@@ -98,7 +93,7 @@ namespace UE::Mutable::Private
 		else
 		{
 			// We could wait. Let's see if we have enough memory to issue tasks anyway.
-			bool bHaveEnoughMemory = !System.WorkingMemoryManager.IsMemoryBudgetFull();
+			bool bHaveEnoughMemory = !System->WorkingMemoryManager.IsMemoryBudgetFull();
 			if (bHaveEnoughMemory)
 			{
 				return true;
@@ -148,37 +143,16 @@ namespace UE::Mutable::Private
 		IssuedTasks.Add(TaskToIssue);
 	}
 
-	void CodeRunner::StartRun(bool bForceInlineExecution)
+	void CodeRunner::StartRun()
 	{
-		if (CVarCodeRunnerForceInline.GetValueOnAnyThread())
-		{
-			bForceInlineExecution = true;
-		}
-		
 		bUnrecoverableError = false;
 
 		HeapData.SetNum(0, EAllowShrinking::No);
 		ImageDescResults.Reset();
-		ImageDescConstantImages.Reset();
-		
+
 		constexpr bool bProfile = false;
 		TUniquePtr<FProfileContext> ProfileContext = bProfile ? MakeUnique<FProfileContext>() : nullptr;
-		Run(MoveTemp(ProfileContext), bForceInlineExecution);
-		
-		if (bForceInlineExecution)
-		{
-			FCacheAddress CacheAddress = FCacheAddress(RootOPAddress, 0, RootOpExecutionOptions, RootOpType);
-
-			// In case of aborted the value will not be read, decrease root address hit count
-			// to balance the ophit added at runner creation.
-			const bool bAborted = GetMemory().IsAborted(CacheAddress);
-			if (bAborted)
-			{
-				GetMemory().UpdateHitCount(CacheAddress, -1);
-			}
-		
-			bUnrecoverableError = bUnrecoverableError || bAborted;
-		}
+		Run(MoveTemp(ProfileContext));
 	}
 
 	void CodeRunner::LaunchWaitForOthersTask(Tasks::FTaskEvent RunnerRestartEvent, uint64 ReentryCounter)
@@ -217,8 +191,10 @@ namespace UE::Mutable::Private
 		UE::Tasks::ETaskPriority::Inherit);
 	}
 
-    void CodeRunner::Run(TUniquePtr<FProfileContext>&& ProfileContext, bool bForceInlineExecution)
+    void CodeRunner::Run(TUniquePtr<FProfileContext>&& ProfileContext)
     {
+		// Runs are resumed in new tasks, which don't inherit the LLM tag of the code that started the run.
+		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		MUTABLE_CPUPROFILER_SCOPE(CodeRunner_Run);
 
 		// TODO: Move MaxAllowedTime somewhere else more accessible, maybe a cvar.
@@ -403,8 +379,7 @@ namespace UE::Mutable::Private
 				UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("CoderRunnerFromWaitForOtherRunners"),
 				[Runner = AsShared(), ProfileContext = MoveTemp(ProfileContext)]() mutable
 				{
-					constexpr bool bForceInlineExecution = false;
-					Runner->Run(MoveTemp(ProfileContext), bForceInlineExecution);
+					Runner->Run(MoveTemp(ProfileContext));
 				},
 				UE::Tasks::Prerequisites(WaitForOtherScheduleEvent),
 				UE::Tasks::ETaskPriority::Inherit));
@@ -415,63 +390,42 @@ namespace UE::Mutable::Private
 			// If at this point there is no open op and we haven't finished, we need to wait for an issued op to complete.
 			if (OpenTasks.IsEmpty() && !IssuedTasks.IsEmpty())
 			{
-				if (!bForceInlineExecution)
+				TArray<UE::Tasks::FTask, TInlineAllocator<8>> IssuedTasksCompletionEvents;
+				IssuedTasksCompletionEvents.Reserve(IssuedTasks.Num());
+
+				for (TSharedPtr<FIssuedTask>& IssuedTask : IssuedTasks)
 				{
-					TArray<UE::Tasks::FTask, TInlineAllocator<8>> IssuedTasksCompletionEvents;
-					IssuedTasksCompletionEvents.Reserve(IssuedTasks.Num());
-
-					for (TSharedPtr<FIssuedTask>& IssuedTask : IssuedTasks)
+					if (IssuedTask->Event.IsValid())
 					{
-						if (IssuedTask->Event.IsValid())
-						{
-							IssuedTasksCompletionEvents.Add(IssuedTask->Event);
-						}
-					}
-
-					GetMemory().TriggerWaitEvents();
-
-					UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("CodeRunnerFromIssuedTasksTask"),
-						[Runner = AsShared(), ProfileContext = MoveTemp(ProfileContext)]() mutable
-						{
-							constexpr bool bForceInlineExecution = false;
-							Runner->Run(MoveTemp(ProfileContext), bForceInlineExecution);
-						},
-						UE::Tasks::Prerequisites(UE::Tasks::Any(IssuedTasksCompletionEvents)),
-						UE::Tasks::ETaskPriority::Inherit));
-					
-					return;
-				}	
-				else
-				{
-					MUTABLE_CPUPROFILER_SCOPE(CodeRunner_WaitIssued);
-					for (int32 IssuedIndex = 0; IssuedIndex < IssuedTasks.Num(); ++IssuedIndex)
-					{
-						if (IssuedTasks[IssuedIndex]->Event.IsValid())
-						{
-							IssuedTasks[IssuedIndex]->Event.Wait();
-
-							break;
-						}
+						IssuedTasksCompletionEvents.Add(IssuedTask->Event);
 					}
 				}
+
+				GetMemory().TriggerWaitEvents();
+
+				UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("CodeRunnerFromIssuedTasksTask"),
+					[Runner = AsShared(), ProfileContext = MoveTemp(ProfileContext)]() mutable
+					{
+						Runner->Run(MoveTemp(ProfileContext));
+					},
+					UE::Tasks::Prerequisites(UE::Tasks::Any(IssuedTasksCompletionEvents)),
+					UE::Tasks::ETaskPriority::Inherit));
+
+				return;
 			}
 
-			if (!bForceInlineExecution)
+			if (FTimespan::FromSeconds(FPlatformTime::Seconds()) > TimeOut)
 			{
-				if (FTimespan::FromSeconds(FPlatformTime::Seconds()) > TimeOut)
-				{
-					GetMemory().TriggerWaitEvents();
+				GetMemory().TriggerWaitEvents();
 
-					UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("CodeRunnerFromTimeoutTask"),
-						[Runner = AsShared(), ProfileContext = MoveTemp(ProfileContext)]() mutable
-						{
-							constexpr bool bForceInlineExecution = false;
-							Runner->Run(MoveTemp(ProfileContext), bForceInlineExecution);
-						},
-						UE::Tasks::ETaskPriority::Inherit));
-					
-					return;
-				}
+				UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("CodeRunnerFromTimeoutTask"),
+					[Runner = AsShared(), ProfileContext = MoveTemp(ProfileContext)]() mutable
+					{
+						Runner->Run(MoveTemp(ProfileContext));
+					},
+					UE::Tasks::ETaskPriority::Inherit));
+
+				return;
 			}
 		}
 
@@ -511,15 +465,6 @@ namespace UE::Mutable::Private
     }
 
 	
-	/** */
-	FExtendedImageDesc CodeRunner::GetImageDescResult(FOperation::ADDRESS ResultAddress)
-	{
-		FExtendedImageDesc Result = GetMemory().LoadImageDesc(FCacheAddress(ResultAddress, 0, 0, FScheduledOp::EType::ImageDesc));
-		Result.ConstantImagesNeededToGenerate = ImageDescConstantImages;
-
-		return Result;
-	}
-
 	//---------------------------------------------------------------------------------------------
 	//---------------------------------------------------------------------------------------------
 	//---------------------------------------------------------------------------------------------
@@ -1909,7 +1854,7 @@ namespace UE::Mutable::Private
 
 			const int32 RomIndex = CurrentIndex.Index;
 
-			Tasks::TTask<TManagedPtr<const FMesh>> Task = Runner->Model.RomManager.GetRom<FMesh>(RomIndex, Runner->System.StreamInterface.ToSharedRef());
+			Tasks::TTask<TManagedPtr<const FMesh>> Task = Runner->Model.RomManager.GetRom<FMesh>(RomIndex, Runner->System->StreamInterface.ToSharedRef());
 			ReadCompleteEvents.Add(Task);
 			RomsStreamed.Add(RomIndex, Task);
 
@@ -2012,7 +1957,7 @@ namespace UE::Mutable::Private
 
 			int32 RomIndex = ImageConstantResourceIndex.Index;
 			
-			Tasks::TTask<TManagedPtr<const FImage>> Task = Runner->Model.RomManager.GetRom<FImage>(RomIndex, Runner->System.StreamInterface.ToSharedRef());
+			Tasks::TTask<TManagedPtr<const FImage>> Task = Runner->Model.RomManager.GetRom<FImage>(RomIndex, Runner->System->StreamInterface.ToSharedRef());
 			RomsStreamed.Add(RomIndex, Task);
 			ReadCompleteEvents.Add(Task);
 			

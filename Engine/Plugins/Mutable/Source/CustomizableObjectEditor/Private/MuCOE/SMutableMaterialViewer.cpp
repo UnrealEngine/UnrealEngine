@@ -103,20 +103,15 @@ public:
 		}
 		
 		
-		// Try showing the evaluated Image. This will currently fail and produce a blank image
+		// TODO: Show the evaluated image. It never worked here, the removed inline BuildImage produced a blank image.
+		// Mirror SMutableCodeViewer::PreviewRequest, the Game Thread must never wait for the evaluation:
+		//  1. Launch FSystem::GetImage for the row's image address (the FCacheAddress in RowItem->Value.ImageParameter) on
+		//     a build instance of the code viewer model and parameters.
+		//  2. Return an empty SMutableImageViewer right away.
+		//  3. Poll the task in Tick and push the result with SMutableImageViewer::SetImage once it completes.
+		//  4. Discard the result if the row, the address or the code viewer parameters changed in the meantime.
 		if (InColumnName == MutableMaterialParameterColumns::ParameterImageID)
 		{
-			if (TSharedPtr<SMutableCodeViewer> PinnedCodeViewer = MutableCodeViewer.Pin())
-			{
-				if (const UE::Mutable::Private::FCacheAddress* ImageAddress = RowItem->Value.ImageParameter.TryGet<UE::Mutable::Private::FCacheAddress>())
-				{
-					UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage> GeneratedImage = PinnedCodeViewer->BuildImage(ImageAddress->At);
-					return 
-						SNew(SMutableImageViewer)
-						.Image(GeneratedImage);
-				}
-			}
-			
 			return SNullWidget::NullWidget;
 		}
 

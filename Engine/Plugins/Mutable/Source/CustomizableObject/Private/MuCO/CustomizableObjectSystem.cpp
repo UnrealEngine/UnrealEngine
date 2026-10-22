@@ -1674,12 +1674,16 @@ namespace impl
 		check(UCustomizableObjectSystem::GetInstance()->GetPrivate() != nullptr);
 
 		// Update the parameter relevancy.
-		{
-			MUTABLE_CPUPROFILER_SCOPE(ParameterRelevancy)
-			OperationData->MutableSystem->GetParameterRelevancy(OperationData->LiveInstance.ToSharedRef(), OperationData->RelevantParameters);
-		}
+		UE::Tasks::TTask<TArray<uint32>> RelevancyTask = OperationData->MutableSystem->GetParameterRelevancy(UE::Tasks::FTask(), OperationData->LiveInstance.ToSharedRef());
 
-		OperationData->TaskGetMeshesTime = FPlatformTime::Seconds() - OperationData->TaskGetMeshesTimeStart;
+		UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("UpdateParameterRelevancyResult"), [OperationData, RelevancyTask]() mutable
+		{
+			OperationData->RelevantParameters = MoveTemp(RelevancyTask.GetResult());
+
+			OperationData->TaskGetMeshesTime = FPlatformTime::Seconds() - OperationData->TaskGetMeshesTimeStart;
+		},
+		RelevancyTask,
+		LowLevelTasks::ETaskPriority::Inherit));
 	}
 	
 	
@@ -2008,148 +2012,155 @@ namespace impl
 			OperationData->LiveInstance->Cache->Clear(UE::Mutable::Private::FProgramCache::EClearFlags::Full);
 		}
 		
-		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FInstance> Instance = OperationData->MutableSystem->BeginUpdate_MutableThread(
+		UE::Tasks::TTask<UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FInstance>> BeginUpdateTask = OperationData->MutableSystem->BeginUpdate_MutableThread(
 			OperationData->LiveInstance.ToSharedRef(),
 			OperationData->bClearCacheLayer1);
-		
-		OperationData->MutableInstance = Instance;
-		
-		OperationData->ExtensionData = Instance->ExtensionData;
-		
-		UE::Tasks::FTask LastTask;
-		
-		const int32 NumComponents = OperationData->MutableInstance->GetComponentCount();
-		
-		OperationData->InstanceUpdateData.Components.Reserve(NumComponents);
-		for (int32 ComponentIndex = 0; ComponentIndex < NumComponents; ++ComponentIndex)
+
+		UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("Task_Mutable_GetSkeletalMeshesComponents"), [OperationData, BeginUpdateTask]() mutable
 		{
-			TSharedRef<FInstanceUpdateData::FComponent>& Component = OperationData->InstanceUpdateData.Components.Add_GetRef(MakeShared<FInstanceUpdateData::FComponent>());
-			UE::Mutable::Private::FComponentId MutableComponentId = Instance->GetComponentId(ComponentIndex);
-			Component->Id = MutableComponentId;
-			
-			// Anim Class (only present if the component has one connected).
-			Component->AnimClassId = Instance->GetAnimClassId(ComponentIndex);
-			if (Component->AnimClassId)
-			{
-				UE::Tasks::TTask<UE::Mutable::Private::FGetAnimClassResult> GetAnimClassTask = OperationData->MutableSystem->GetAnimClass(LastTask, OperationData->LiveInstance.ToSharedRef(), Component->AnimClassId);
-				UE::Tasks::AddNested(GetAnimClassTask);
-				LastTask = GetAnimClassTask;
+			const UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FInstance> Instance = BeginUpdateTask.GetResult();
 
-				UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("GetAnimClassResult"), [=]() mutable
+			OperationData->MutableInstance = Instance;
+		
+			OperationData->ExtensionData = Instance->ExtensionData;
+		
+			UE::Tasks::FTask LastTask;
+		
+			const int32 NumComponents = OperationData->MutableInstance->GetComponentCount();
+		
+			OperationData->InstanceUpdateData.Components.Reserve(NumComponents);
+			for (int32 ComponentIndex = 0; ComponentIndex < NumComponents; ++ComponentIndex)
+			{
+				TSharedRef<FInstanceUpdateData::FComponent>& Component = OperationData->InstanceUpdateData.Components.Add_GetRef(MakeShared<FInstanceUpdateData::FComponent>());
+				UE::Mutable::Private::FComponentId MutableComponentId = Instance->GetComponentId(ComponentIndex);
+				Component->Id = MutableComponentId;
+			
+				// Anim Class (only present if the component has one connected).
+				Component->AnimClassId = Instance->GetAnimClassId(ComponentIndex);
+				if (Component->AnimClassId)
 				{
-					UE::Mutable::Private::FGetAnimClassResult& Result = GetAnimClassTask.GetResult();
-					check(Result.MutableAnimClass);
-					Component->AnimClass = Result.MutableAnimClass;
-					OperationData->AddPassthroughLoadEvents(MoveTemp(Result.EndEvents));
-				},
-				GetAnimClassTask,
-				LowLevelTasks::ETaskPriority::Inherit));
-			}
+					UE::Tasks::TTask<UE::Mutable::Private::FGetAnimClassResult> GetAnimClassTask = OperationData->MutableSystem->GetAnimClass(LastTask, OperationData->LiveInstance.ToSharedRef(), Component->AnimClassId);
+					UE::Tasks::AddNested(GetAnimClassTask);
+					LastTask = GetAnimClassTask;
 
-			if (UE::Mutable::Private::FMaterialId MaterialId = Instance->GetOverlayMaterialId(ComponentIndex))
-			{
-				Component->OverlayMaterialIndex = OperationData->InstanceUpdateData.Materials.Num();
-				TSharedRef<FInstanceUpdateData::FMaterial> Material = OperationData->InstanceUpdateData.Materials.Add_GetRef(MakeShared<FInstanceUpdateData::FMaterial>());
-				Material->MaterialId = MaterialId;
-			}
-			
-			// OVERLAY MATERIALS
-			const int32 OverlayMaterialCount = Instance->GetOverlayMaterialCount(ComponentIndex);
-			Component->FirstOverlayMaterial = OperationData->InstanceUpdateData.OverlayMaterials.Num();
-			for (int32 MaterialIndex = 0; MaterialIndex < OverlayMaterialCount; ++MaterialIndex)
-			{
-				if (UE::Mutable::Private::FMaterialId SlotMaterialId = Instance->GetOverlayMaterialId(ComponentIndex, MaterialIndex))
+					UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("GetAnimClassResult"), [=]() mutable
+					{
+						UE::Mutable::Private::FGetAnimClassResult& Result = GetAnimClassTask.GetResult();
+						check(Result.MutableAnimClass);
+						Component->AnimClass = Result.MutableAnimClass;
+						OperationData->AddPassthroughLoadEvents(MoveTemp(Result.EndEvents));
+					},
+					GetAnimClassTask,
+					LowLevelTasks::ETaskPriority::Inherit));
+				}
+
+				if (UE::Mutable::Private::FMaterialId MaterialId = Instance->GetOverlayMaterialId(ComponentIndex))
 				{
-					FInstanceUpdateData::FOverlayMaterial& OverlayMaterial = OperationData->InstanceUpdateData.OverlayMaterials.AddDefaulted_GetRef();
-					++Component->OverlayMaterialCount;
-					OverlayMaterial.SlotName = Instance->GetOverlayMaterialSlotSlotName(ComponentIndex, MaterialIndex);
-					
-					OverlayMaterial.MaterialIndex = OperationData->InstanceUpdateData.Materials.Num();
-					TSharedRef<FInstanceUpdateData::FMaterial> Material = OperationData->InstanceUpdateData.Materials.Add_GetRef(MakeShared<FInstanceUpdateData::FMaterial>());
-					Material->MaterialId = SlotMaterialId;
-				}	
-			}
-			
-			// OVERRIDE MATERIALS
-			const int32 OverrideMaterialCount = Instance->GetOverrideMaterialCount(ComponentIndex);
-			Component->FirstOverrideMaterial = OperationData->InstanceUpdateData.OverrideMaterials.Num();
-			for (int32 MaterialIndex = 0; MaterialIndex < OverrideMaterialCount; ++MaterialIndex)
-			{
-				if (UE::Mutable::Private::FMaterialId MaterialId = Instance->GetOverrideMaterialId(ComponentIndex, MaterialIndex))
-				{
-					FInstanceUpdateData::FOverrideMaterial& OverrideMaterial = OperationData->InstanceUpdateData.OverrideMaterials.AddDefaulted_GetRef();
-					++Component->OverrideMaterialCount;
-					OverrideMaterial.SlotName = Instance->GetOverrideMaterialSlotSlotName(ComponentIndex, MaterialIndex);
-					
-					OverrideMaterial.MaterialIndex = OperationData->InstanceUpdateData.Materials.Num();
+					Component->OverlayMaterialIndex = OperationData->InstanceUpdateData.Materials.Num();
 					TSharedRef<FInstanceUpdateData::FMaterial> Material = OperationData->InstanceUpdateData.Materials.Add_GetRef(MakeShared<FInstanceUpdateData::FMaterial>());
 					Material->MaterialId = MaterialId;
-				}	
-			}
+				}
 			
-			Component->SkeletalMeshId = Instance->GetSkeletalMeshId(ComponentIndex);
-			Component->SkeletalMeshGeometryId = Instance->GetSkeletalMeshGeometryId(ComponentIndex);
-
-			FGeneratedResourceCache& ResourceCache = *OperationData->ResourceCache;
-
-			const FGeneratedResourceCache::FSkeletalMeshKey SkeletalMeshKey(Component->SkeletalMeshId, !!OperationData->bNeverStreamMips, !!OperationData->bStreamMeshLODs, !!OperationData->bBake);
-			const FGeneratedResourceCache::FGeometryKey GeometryKey(Component->SkeletalMeshGeometryId, !!OperationData->bNeverStreamMips, !!OperationData->bStreamMeshLODs, !!OperationData->bBake);
-
-			if (OperationData->bUseCaches)
-			{
-				TStrongObjectPtr<USkeletalMesh> SkeletalMesh = ResourceCache.FindShared(SkeletalMeshKey, OperationData->Instance);
-				if (SkeletalMesh)
+				// OVERLAY MATERIALS
+				const int32 OverlayMaterialCount = Instance->GetOverlayMaterialCount(ComponentIndex);
+				Component->FirstOverlayMaterial = OperationData->InstanceUpdateData.OverlayMaterials.Num();
+				for (int32 MaterialIndex = 0; MaterialIndex < OverlayMaterialCount; ++MaterialIndex)
 				{
-					Component->SkeletalMeshObject = SkeletalMesh;
-					continue;
+					if (UE::Mutable::Private::FMaterialId SlotMaterialId = Instance->GetOverlayMaterialId(ComponentIndex, MaterialIndex))
+					{
+						FInstanceUpdateData::FOverlayMaterial& OverlayMaterial = OperationData->InstanceUpdateData.OverlayMaterials.AddDefaulted_GetRef();
+						++Component->OverlayMaterialCount;
+						OverlayMaterial.SlotName = Instance->GetOverlayMaterialSlotSlotName(ComponentIndex, MaterialIndex);
+					
+						OverlayMaterial.MaterialIndex = OperationData->InstanceUpdateData.Materials.Num();
+						TSharedRef<FInstanceUpdateData::FMaterial> Material = OperationData->InstanceUpdateData.Materials.Add_GetRef(MakeShared<FInstanceUpdateData::FMaterial>());
+						Material->MaterialId = SlotMaterialId;
+					}	
 				}
-			}
-
-			if (OperationData->bUseSkeletalMeshCache)
-			{
-				// Shared: the mesh stays published, so its materials are not ours to touch. BuildResources puts them in
-				// the component override list instead of in the mesh.
-				TStrongObjectPtr<USkeletalMesh> SkeletalMesh = ResourceCache.FindShared(GeometryKey, OperationData->Instance);
-				if (SkeletalMesh)
-				{
-					// TODO GMT Even though we had a hit, we are still requesting geometry
-					Component->SkeletalMeshObjectReuse = SkeletalMesh;
-				}
-			}
-
-			if (OperationData->bUseCaches)
-			{
-				// Exclusive: nobody else can reach the mesh any more, so its geometry can be rebuilt in place.
-				if (TStrongObjectPtr<USkeletalMesh> SkeletalMesh = ResourceCache.AcquireExclusive(GeometryKey, OperationData->Instance))
-				{
-					Component->SkeletalMeshObjectReuse = SkeletalMesh;
-				}
-			}
 			
-			const uint16 ExecutionOptions = UE::Mutable::Private::SkeletalMeshObjectOptionsPack(true, OperationData->bStreamMeshLODs, MAX_uint8);
-			UE::Tasks::TTask<UE::Mutable::Private::FGetSkeletalMeshResult> GetSkeletalMeshTask = OperationData->MutableSystem->GetSkeletalMesh(LastTask, OperationData->LiveInstance.ToSharedRef(), Component->SkeletalMeshGeometryId, ExecutionOptions);
-			UE::Tasks::AddNested(GetSkeletalMeshTask);
-			LastTask = GetSkeletalMeshTask;
-			
-			UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("GetSkeletalMeshResult"), [=]() mutable
-			{
-				UE::Mutable::Private::FGetSkeletalMeshResult& Result = GetSkeletalMeshTask.GetResult();
-				// Components without geometry have a null id and always report failure. Not an error, GetLODs skips them.
-				if (!Result.bWasOperationSuccessful && Component->SkeletalMeshGeometryId)
+				// OVERRIDE MATERIALS
+				const int32 OverrideMaterialCount = Instance->GetOverrideMaterialCount(ComponentIndex);
+				Component->FirstOverrideMaterial = OperationData->InstanceUpdateData.OverrideMaterials.Num();
+				for (int32 MaterialIndex = 0; MaterialIndex < OverrideMaterialCount; ++MaterialIndex)
 				{
-					UE_LOGF(LogMutable, Verbose, "Mutable failed to generate skeletal mesh, aborting update.");
-					OperationData->bIsUpdateAborted = true;
-					return;
+					if (UE::Mutable::Private::FMaterialId MaterialId = Instance->GetOverrideMaterialId(ComponentIndex, MaterialIndex))
+					{
+						FInstanceUpdateData::FOverrideMaterial& OverrideMaterial = OperationData->InstanceUpdateData.OverrideMaterials.AddDefaulted_GetRef();
+						++Component->OverrideMaterialCount;
+						OverrideMaterial.SlotName = Instance->GetOverrideMaterialSlotSlotName(ComponentIndex, MaterialIndex);
+					
+						OverrideMaterial.MaterialIndex = OperationData->InstanceUpdateData.Materials.Num();
+						TSharedRef<FInstanceUpdateData::FMaterial> Material = OperationData->InstanceUpdateData.Materials.Add_GetRef(MakeShared<FInstanceUpdateData::FMaterial>());
+						Material->MaterialId = MaterialId;
+					}	
+				}
+			
+				Component->SkeletalMeshId = Instance->GetSkeletalMeshId(ComponentIndex);
+				Component->SkeletalMeshGeometryId = Instance->GetSkeletalMeshGeometryId(ComponentIndex);
+
+				FGeneratedResourceCache& ResourceCache = *OperationData->ResourceCache;
+
+				const FGeneratedResourceCache::FSkeletalMeshKey SkeletalMeshKey(Component->SkeletalMeshId, !!OperationData->bNeverStreamMips, !!OperationData->bStreamMeshLODs, !!OperationData->bBake);
+				const FGeneratedResourceCache::FGeometryKey GeometryKey(Component->SkeletalMeshGeometryId, !!OperationData->bNeverStreamMips, !!OperationData->bStreamMeshLODs, !!OperationData->bBake);
+
+				if (OperationData->bUseCaches)
+				{
+					TStrongObjectPtr<USkeletalMesh> SkeletalMesh = ResourceCache.FindShared(SkeletalMeshKey, OperationData->Instance);
+					if (SkeletalMesh)
+					{
+						Component->SkeletalMeshObject = SkeletalMesh;
+						continue;
+					}
 				}
 
-				check(Result.MutableSkeletalMesh);
+				if (OperationData->bUseSkeletalMeshCache)
+				{
+					// Shared: the mesh stays published, so its materials are not ours to touch. BuildResources puts them in
+					// the component override list instead of in the mesh.
+					TStrongObjectPtr<USkeletalMesh> SkeletalMesh = ResourceCache.FindShared(GeometryKey, OperationData->Instance);
+					if (SkeletalMesh)
+					{
+						// TODO GMT Even though we had a hit, we are still requesting geometry
+						Component->SkeletalMeshObjectReuse = SkeletalMesh;
+					}
+				}
 
-				Component->SkeletalMesh = Result.MutableSkeletalMesh;
-				OperationData->AddPassthroughLoadEvents(MoveTemp(Result.EndEvents));
-			},
-			GetSkeletalMeshTask,
-			LowLevelTasks::ETaskPriority::Inherit));
-		}
+				if (OperationData->bUseCaches)
+				{
+					// Exclusive: nobody else can reach the mesh any more, so its geometry can be rebuilt in place.
+					if (TStrongObjectPtr<USkeletalMesh> SkeletalMesh = ResourceCache.AcquireExclusive(GeometryKey, OperationData->Instance))
+					{
+						Component->SkeletalMeshObjectReuse = SkeletalMesh;
+					}
+				}
+			
+				const uint16 ExecutionOptions = UE::Mutable::Private::SkeletalMeshObjectOptionsPack(true, OperationData->bStreamMeshLODs, MAX_uint8);
+				UE::Tasks::TTask<UE::Mutable::Private::FGetSkeletalMeshResult> GetSkeletalMeshTask = OperationData->MutableSystem->GetSkeletalMesh(LastTask, OperationData->LiveInstance.ToSharedRef(), Component->SkeletalMeshGeometryId, ExecutionOptions);
+				UE::Tasks::AddNested(GetSkeletalMeshTask);
+				LastTask = GetSkeletalMeshTask;
+			
+				UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("GetSkeletalMeshResult"), [=]() mutable
+				{
+					UE::Mutable::Private::FGetSkeletalMeshResult& Result = GetSkeletalMeshTask.GetResult();
+					// Components without geometry have a null id and always report failure. Not an error, GetLODs skips them.
+					if (!Result.bWasOperationSuccessful && Component->SkeletalMeshGeometryId)
+					{
+						UE_LOGF(LogMutable, Verbose, "Mutable failed to generate skeletal mesh, aborting update.");
+						OperationData->bIsUpdateAborted = true;
+						return;
+					}
+
+					check(Result.MutableSkeletalMesh);
+
+					Component->SkeletalMesh = Result.MutableSkeletalMesh;
+					OperationData->AddPassthroughLoadEvents(MoveTemp(Result.EndEvents));
+				},
+				GetSkeletalMeshTask,
+				LowLevelTasks::ETaskPriority::Inherit));
+			}
+		},
+		BeginUpdateTask,
+		LowLevelTasks::ETaskPriority::Inherit));
 	}
 	
 	

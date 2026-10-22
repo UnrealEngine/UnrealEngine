@@ -3111,6 +3111,25 @@ void SMutableCodeViewer::Tick(const FGeometry& AllottedGeometry, const double In
 		}
 	}
 	
+	if (PreviewRequest)
+	{
+		if (!PreviewRequest->Task.IsCompleted())
+		{
+			return;
+		}
+
+		const bool bIsResultStale = bIsPreviewPendingUpdate
+			|| PreviewRequest->Address != SelectedOperationAddress
+			|| PreviewRequest->MipsToSkip != MipsToSkip;
+
+		if (!bIsResultStale)
+		{
+			PreviewRequest->ApplyResult();
+		}
+
+		PreviewRequest.Reset();
+	}
+
 	if (!bIsPreviewPendingUpdate)
 	{
 		return;
@@ -3127,40 +3146,57 @@ void SMutableCodeViewer::Tick(const FGeometry& AllottedGeometry, const double In
 
 	System->SetStreamingInterface(ModelReader);
 	TSharedRef<UE::Mutable::Private::FLiveInstance> TempLiveInstance = System->NewBuildInstance(MutableModel, PreviewParameters, ExternalResourceProvider);
-	
+
+	// The evaluation keeps the system and the live instance alive.
+	FPreviewRequest Request;
+	Request.Address = SelectedOperationAddress;
+	Request.MipsToSkip = MipsToSkip;
+
 	switch (OperationDataType)
 	{
 	case UE::Mutable::Private::EDataType::Layout:
 	{
 		check(PreviewLayoutViewer);
-		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FLayout> MutableLayout = System->BuildLayout(TempLiveInstance, SelectedOperationAddress);
-		PreviewLayoutViewer->SetLayout(MutableLayout);
+		UE::Tasks::TTask<UE::Mutable::Private::TGetResult<UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FLayout>>> Task = System->GetLayout(UE::Tasks::FTask(), TempLiveInstance, SelectedOperationAddress);
+		Request.Task = Task;
+		Request.ApplyResult = [Viewer = PreviewLayoutViewer, Task]() mutable
+		{
+			Viewer->SetLayout(Task.GetResult().Value);
+		};
 		break;
 	}
 
 	case UE::Mutable::Private::EDataType::Image:
 	{
 		check(PreviewImageViewer);
-		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage> MutableImage = System->BuildImage(TempLiveInstance, SelectedOperationAddress, MipsToSkip);
-		PreviewImageViewer->SetImage(MutableImage, 0);
+		UE::Tasks::TTask<UE::Mutable::Private::TGetResult<UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage>>> Task = System->GetImage(UE::Tasks::FTask(), TempLiveInstance, SelectedOperationAddress, MipsToSkip);
+		Request.Task = Task;
+		Request.ApplyResult = [Viewer = PreviewImageViewer, Task]() mutable
+		{
+			Viewer->SetImage(Task.GetResult().Value, 0);
+		};
 		break;
 	}
 
 	case UE::Mutable::Private::EDataType::Mesh:
 	{
 		check(PreviewMeshViewer);
-		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh> MutableMesh = System->BuildMesh(TempLiveInstance, SelectedOperationAddress, UE::Mutable::Private::EMeshContentFlags::AllFlags);
-		PreviewMeshViewer->SetMesh(MutableMesh);
+		UE::Tasks::TTask<UE::Mutable::Private::TGetResult<UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh>>> Task = System->GetMesh(UE::Tasks::FTask(), TempLiveInstance, SelectedOperationAddress, UE::Mutable::Private::EMeshContentFlags::AllFlags);
+		Request.Task = Task;
+		Request.ApplyResult = [Viewer = PreviewMeshViewer, Task]() mutable
+		{
+			Viewer->SetMesh(Task.GetResult().Value);
+		};
 		break;
 	}
-	
+
 	case UE::Mutable::Private::EDataType::SkeletalMesh:
 	{
 		check(PreviewSkeletalMeshViewer);
-			
+
 		// Here we can have a couple of paths that will, in the end, conduct us to having a SKM.
-		const UE::Mutable::Private::EOpType OpType = TempLiveInstance->Model->GetProgram().GetOpType(SelectedOperationAddress);  	
-		
+		const UE::Mutable::Private::EOpType OpType = TempLiveInstance->Model->GetProgram().GetOpType(SelectedOperationAddress);
+
 		uint16 ExecutionOptions = 0;
 		if (OpType == UE::Mutable::Private::EOpType::SKO_CONVERT)
 		{
@@ -3170,58 +3206,87 @@ void SMutableCodeViewer::Tick(const FGeometry& AllottedGeometry, const double In
 		{
 			ExecutionOptions = UE::Mutable::Private::SkeletalMeshOptionsPack(true, MAX_uint8, 0, 0, MUTABLE_MAX_LOD_COUNT);
 		}
-			
-		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FSkeletalMesh> MutableMesh = System->BuildSkeletalMesh(TempLiveInstance, SelectedOperationAddress, ExecutionOptions);
-		PreviewSkeletalMeshViewer->SetSkeletalMesh(MutableMesh);
+
+		UE::Tasks::TTask<UE::Mutable::Private::FGetSkeletalMeshResult> Task = System->GetSkeletalMesh(UE::Tasks::FTask(), TempLiveInstance, SelectedOperationAddress, ExecutionOptions);
+		Request.Task = Task;
+		Request.ApplyResult = [Viewer = PreviewSkeletalMeshViewer, Task]() mutable
+		{
+			const UE::Mutable::Private::FGetSkeletalMeshResult& Result = Task.GetResult();
+			Viewer->SetSkeletalMesh(Result.bWasOperationSuccessful ? Result.MutableSkeletalMesh : nullptr);
+		};
 		break;
 	}
-	
+
 	case UE::Mutable::Private::EDataType::Bool:
 	{
 		check(PreviewBoolViewer);
-		const bool MutableBool = System->BuildBool(TempLiveInstance, SelectedOperationAddress);
-		PreviewBoolViewer->SetBool(MutableBool);
+		UE::Tasks::TTask<UE::Mutable::Private::TGetResult<bool>> Task = System->GetBool(UE::Tasks::FTask(), TempLiveInstance, SelectedOperationAddress);
+		Request.Task = Task;
+		Request.ApplyResult = [Viewer = PreviewBoolViewer, Task]() mutable
+		{
+			Viewer->SetBool(Task.GetResult().Value);
+		};
 		break;
 	}
 
 	case UE::Mutable::Private::EDataType::Int:
 	{
 		check(PreviewIntViewer);
-		const int32 MutableInt = System->BuildInt(TempLiveInstance, SelectedOperationAddress);
-		PreviewIntViewer->SetInt(MutableInt);
+		UE::Tasks::TTask<UE::Mutable::Private::TGetResult<int32>> Task = System->GetInt(UE::Tasks::FTask(), TempLiveInstance, SelectedOperationAddress);
+		Request.Task = Task;
+		Request.ApplyResult = [Viewer = PreviewIntViewer, Task]() mutable
+		{
+			Viewer->SetInt(Task.GetResult().Value);
+		};
 		break;
 	}
 
 	case UE::Mutable::Private::EDataType::Scalar:
 	{
 		check(PreviewScalarViewer);
-		const float MutableScalar = System->BuildScalar(TempLiveInstance, SelectedOperationAddress);
-		PreviewScalarViewer->SetScalar(MutableScalar);
+		UE::Tasks::TTask<UE::Mutable::Private::TGetResult<float>> Task = System->GetScalar(UE::Tasks::FTask(), TempLiveInstance, SelectedOperationAddress);
+		Request.Task = Task;
+		Request.ApplyResult = [Viewer = PreviewScalarViewer, Task]() mutable
+		{
+			Viewer->SetScalar(Task.GetResult().Value);
+		};
 		break;
 	}
 
 	case UE::Mutable::Private::EDataType::String:
 	{
 		check(PreviewStringViewer);
-		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::String> MutableString = System->BuildString(TempLiveInstance, SelectedOperationAddress);
-		const FText MutableText = FText::FromString(FString(MutableString->GetValue()));
-		PreviewStringViewer->SetString(MutableText);
+		UE::Tasks::TTask<UE::Mutable::Private::TGetResult<UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::String>>> Task = System->GetString(UE::Tasks::FTask(), TempLiveInstance, SelectedOperationAddress);
+		Request.Task = Task;
+		Request.ApplyResult = [Viewer = PreviewStringViewer, Task]() mutable
+		{
+			const UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::String>& MutableString = Task.GetResult().Value;
+			Viewer->SetString(MutableString ? FText::FromString(FString(MutableString->GetValue())) : FText::GetEmpty());
+		};
 		break;
 	}
 
 	case UE::Mutable::Private::EDataType::Color:
 	{
 		check(PreviewColorViewer);
-		FVector4f Color = System->BuildColor(TempLiveInstance, SelectedOperationAddress);
-		PreviewColorViewer->SetColor(Color);
+		UE::Tasks::TTask<UE::Mutable::Private::TGetResult<FVector4f>> Task = System->GetColor(UE::Tasks::FTask(), TempLiveInstance, SelectedOperationAddress);
+		Request.Task = Task;
+		Request.ApplyResult = [Viewer = PreviewColorViewer, Task]() mutable
+		{
+			Viewer->SetColor(Task.GetResult().Value);
+		};
 		break;
 	}
 
 	case UE::Mutable::Private::EDataType::Projector:
 	{
 		check (PreviewProjectorViewer);
-		UE::Mutable::Private::FProjector Projector = System->BuildProjector(TempLiveInstance, SelectedOperationAddress);
-		PreviewProjectorViewer->SetProjector(Projector);
+		UE::Tasks::TTask<UE::Mutable::Private::TGetResult<UE::Mutable::Private::FProjector>> Task = System->GetProjector(UE::Tasks::FTask(), TempLiveInstance, SelectedOperationAddress);
+		Request.Task = Task;
+		Request.ApplyResult = [Viewer = PreviewProjectorViewer, Task]() mutable
+		{
+			Viewer->SetProjector(Task.GetResult().Value);
+		};
 		break;
 	}
 	
@@ -3241,18 +3306,11 @@ void SMutableCodeViewer::Tick(const FGeometry& AllottedGeometry, const double In
 		// There is no viewer for this type.
 		break;
 	}
-}
 
-
-UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage> SMutableCodeViewer::BuildImage(UE::Mutable::Private::FOperation::ADDRESS TargetOpAddress) const
-{
-	UE::Mutable::Private::FSettings Settings;
-	const TSharedPtr<UE::Mutable::Private::FSystem> System = MakeShared<UE::Mutable::Private::FSystem>(Settings);
-	
-	TSharedRef<UE::Mutable::Private::FLiveInstance> TempLiveInstance = System->NewBuildInstance(MutableModel, PreviewParameters, ExternalResourceProvider);
-	
-	UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage> MutableImage = System->BuildImage(TempLiveInstance, TargetOpAddress, 0);	
-	return MutableImage;
+	if (Request.Task.IsValid())
+	{
+		PreviewRequest = MoveTemp(Request);
+	}
 }
 
 
@@ -3314,7 +3372,7 @@ void SMutableCodeViewer::PrepareMaterialViewer()
 	{
 		PreviewMaterialViewer = 
 			SNew(SMutableMaterialViewer)
-			.HostCodeViewer(TWeakPtr<SMutableCodeViewer>(SharedThis(this)));		// So it can invoke the BuildImage member method WIP
+			.HostCodeViewer(TWeakPtr<SMutableCodeViewer>(SharedThis(this)));
 	}
 	
 	PreviewBorder->SetContent(PreviewMaterialViewer.ToSharedRef());

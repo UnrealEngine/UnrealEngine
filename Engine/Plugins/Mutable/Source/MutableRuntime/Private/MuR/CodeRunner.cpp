@@ -177,26 +177,22 @@ namespace UE::Mutable::Private
 	TSharedRef<CodeRunner> CodeRunner::Create(
 		const TSharedRef<FLiveInstance>& InLiveInstance,
 		const FSettings& InSettings,
-		FSystem& InSystem,
+		const TSharedRef<FSystem>& InSystem,
 		EExecutionStrategy InExecutionStrategy,
-		FOperation::ADDRESS At,
-		uint16 ExecutionOptions,
-		FScheduledOp::EType Type)
+		TConstArrayView<FCacheAddress> Roots)
 	{
 		return MakeShared<CodeRunner>(InLiveInstance, FPrivateToken {},
-				InSettings, InSystem, InExecutionStrategy, At, ExecutionOptions, Type);
+				InSettings, InSystem, InExecutionStrategy, Roots);
 	}
 
 
     CodeRunner::CodeRunner(
 		const TSharedRef<FLiveInstance>& InLiveInstance,
-    	FPrivateToken PrivateToken, 
+    	FPrivateToken PrivateToken,
 		const FSettings& InSettings,
-		FSystem& InSystem,
+		const TSharedRef<FSystem>& InSystem,
 		EExecutionStrategy InExecutionStrategy,
-		FOperation::ADDRESS At,
-		uint16 ExecutionOptions,
-		FScheduledOp::EType Type)
+		TConstArrayView<FCacheAddress> Roots)
 		: Settings(InSettings)
 		, LiveInstance(InLiveInstance)
 		, ExecutionStrategy(InExecutionStrategy)
@@ -207,25 +203,24 @@ namespace UE::Mutable::Private
 		, ExternalResourceProvider(InLiveInstance->ExternalResourceProvider)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(CodeRunner_Create)
-		
-		RootOPAddress = At;
-		RootOpExecutionOptions = ExecutionOptions;
-		RootOpType = Type;
-		
-		if (Type == FScheduledOp::EType::ImageDesc)
+
+		check(!Roots.IsEmpty());
+
+		for (int32 RootIndex = 0; RootIndex < Roots.Num(); ++RootIndex)
 		{
-			ImageDescConstantImages.Reserve(32);
+			const FCacheAddress& Root = Roots[RootIndex];
+
+			check(Root.ExecutionIndex == 0);
+			check(Roots.Num() == 1 || Root.Type == static_cast<uint16>(FScheduledOp::EType::Full));
+
+			// A root added twice would be executed twice, it is pushed without scheduling.
+			checkSlow(!MakeConstArrayView(Roots.GetData(), RootIndex).Contains(Root));
+
+			// We will read this in the end, so make sure we keep it.
+			GetMemory().UpdateHitCount(Root, 1);
+
+			AddOp(FScheduledOp(Root));
 		}
-	
-		// We will read this in the end, so make sure we keep it.
-		GetMemory().UpdateHitCount(FCacheAddress(At, 0, ExecutionOptions, Type), 1);
-		
-		// Push the root operation
-		FScheduledOp RootOp;
-		RootOp.At = At;
-		RootOp.ExecutionOptions = ExecutionOptions;
-		RootOp.Type = static_cast<uint16>(Type);
-		AddOp(RootOp);
 	}
 
 	const FProgramCache& CodeRunner::GetMemory() const
@@ -9014,8 +9009,6 @@ namespace UE::Mutable::Private
 				// LODCount means no mip is available, including the tail.
 				Result.FirstLODAvailable = LODIndex <= FirstTailLOD ? LODIndex : Result.m_lods;
 			}
-
-			ImageDescConstantImages.Add(ImageIndex);
 
 			StoreImageDesc(Item, Result);
 			break;

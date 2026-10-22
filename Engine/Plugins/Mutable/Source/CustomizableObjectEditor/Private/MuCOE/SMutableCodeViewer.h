@@ -2,8 +2,11 @@
 
 #pragma once
 
+#include "Misc/Optional.h"
 #include "MuR/Model.h"
 #include "MuT/TypeInfo.h"
+#include "Tasks/Task.h"
+#include "Templates/Function.h"
 #include "UObject/GCObject.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Input/SSearchBox.h"
@@ -67,15 +70,7 @@ public:
 	
 	/** Clear the selected operation of the tree view.*/
 	void ClearSelectedTreeRow() const;
-	
-	/**
-	 * Evaluates the graph starting at the TargetOPAddress and returns an FImage resulting from that
-	 * @param TargetOpAddress The OP Address to use as the root to be computed.
-	 * @return A pointer to the FImage generated. May be null if the operation does not evaluate to an FImage
-	 * @note This method is experimental and should not be used as example
-	 */
-	UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage>  BuildImage(UE::Mutable::Private::FOperation::ADDRESS TargetOpAddress) const;
-	
+
 private:
 	TStrongObjectPtr<UCustomizableObject> Object;
 	TStrongObjectPtr<UCustomizableObjectInstance> Instance;
@@ -93,7 +88,7 @@ private:
 	UE::Mutable::Private::FOperation::ADDRESS SelectedOperationAddress = 0;
 
 	/** Mutable parameters used in the preview. */
-	TSharedPtr<UE::Mutable::Private::FParameters> PreviewParameters;
+	TSharedPtr<const UE::Mutable::Private::FParameters> PreviewParameters;
 
 	/** Widget showing the parameters that affect the current preview. */
 	TSharedPtr<SMutableParametersWidget> ParametersWidget;
@@ -103,6 +98,25 @@ private:
 
 	/** If true, the parameters have changed and we need to update the preview. */
 	bool bIsPreviewPendingUpdate = false;
+
+	/** Evaluation of the preview in flight. */
+	struct FPreviewRequest
+	{
+		/**
+		 * Preview inputs at launch time. The result is discarded if any of them changed. Parameter changes are tracked
+		 * by bIsPreviewPendingUpdate.
+		 */
+		UE::Mutable::Private::FOperation::ADDRESS Address = 0;
+		int32 MipsToSkip = 0;
+
+		UE::Tasks::FTask Task;
+
+		/** Pushes the result to the preview widget. Call it in the Game Thread once Task has completed. */
+		TUniqueFunction<void()> ApplyResult;
+	};
+
+	/** Polled in Tick, the Game Thread never waits for the evaluation. */
+	TOptional<FPreviewRequest> PreviewRequest;
 
 	/** Widget container where different previews will be created. */
 	TSharedPtr<SBorder> PreviewBorder;
