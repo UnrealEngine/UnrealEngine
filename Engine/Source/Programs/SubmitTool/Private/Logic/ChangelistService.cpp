@@ -116,7 +116,11 @@ void FChangelistService::FetchChangelistDataAsync()
 		
 		// Run a sync "where" query inside this task using the collected depot paths to 
 		// build a mapping to local filenames
-		TMap<FString, FString> DepotFileToLocalFile = RunWhereCommandSync(DepotFiles.Array());
+		TMap<FString, FString> DepotFileToLocalFile;
+		if (!RunWhereCommandSync(DepotFiles.Array(), DepotFileToLocalFile))
+		{
+			return FChangelistData{};
+		}
 
 		return FChangelistData::Parse(CLID, *DescribeCmd, *OpenedCmd, DepotFileToLocalFile);
 	}, Prerequisites(OpenedTask, DescribeTask));
@@ -344,6 +348,14 @@ void FChangelistService::UpdateCachedChangelistData()
 	TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::UpdateCachedChangelistData);
 	check(ParseChangelistTask.IsCompleted());
 	FChangelistData NewChangelist = ParseChangelistTask.GetResult();
+
+	// Comparing a partial fetch against the cache would report every file as changed and reset validation.
+	if (!NewChangelist.bIsValid)
+	{
+		UE_LOGF(LogSubmitToolP4, Warning, "Couldn't refresh CL %ls from P4, keeping the previous changelist data.", *GetCLID());
+		BroadcastRefreshChangeType.Emplace(ETaskArea::None);
+		return;
+	}
 
 	ETaskArea ChangeType = ETaskArea::None;
 
@@ -888,7 +900,8 @@ TArray<FSCFileRef> FChangelistService::ParseShelvedFilesFromP4(const FSCCommand&
 
 	if (WhereFiles.Num() > 0)
 	{
-		TMap<FString, FString> WhereResults = RunWhereCommandSync(MoveTemp(WhereFiles));
+		TMap<FString, FString> WhereResults;
+		RunWhereCommandSync(MoveTemp(WhereFiles), WhereResults);
 
 		for (const TPair<FString, FString>& WhereEntry : WhereResults)
 		{
@@ -911,32 +924,36 @@ TArray<FSCFileRef> FChangelistService::ParseShelvedFilesFromP4(const FSCCommand&
 	return NewShelvedFiles;
 }
 
-TMap<FString, FString> FChangelistService::RunWhereCommandSync(TArray<FString>&& InDepotPaths)
+bool FChangelistService::RunWhereCommandSync(TArray<FString>&& InDepotPaths, TMap<FString, FString>& OutDepotFileToLocalFile)
 {
-	TMap<FString, FString> DepotFileToLocalFile;
-
 	// An argument-less "p4 where" maps the client root instead of erroring, so an empty
 	// input would come back with a record that doesn't correspond to any changelist file.
 	if (InDepotPaths.IsEmpty())
 	{
-		return DepotFileToLocalFile;
+		return true;
 	}
 
-	FSCCommand WhereCmd = SourceControlService->RunSyncCommand(TEXT("where"), MoveTemp(InDepotPaths));
-	if (WhereCmd.bSuccess)
+	FSCCommandConfig AdditionalConfig;
+	AdditionalConfig.bCanCancel = false;
+	FSCCommand WhereCmd = SourceControlService->RunSyncCommand(TEXT("where"), MoveTemp(InDepotPaths), AdditionalConfig);
+	// Paths outside the client view come back as warnings, which fail the command but leave the other records usable.
+	const bool bCommandUsable = WhereCmd.bSuccess || (!WhereCmd.bDroppedConnection && WhereCmd.Values.Num() > 0);
+	if (!bCommandUsable)
 	{
-		for (const TMap<FString, FString>& Record : WhereCmd.Values)
+		return false;
+	}
+
+	for (const TMap<FString, FString>& Record : WhereCmd.Values)
+	{
+		const FString* DepotFile = Record.Find(TEXT("depotFile"));
+		const FString* Path = Record.Find(TEXT("path"));
+		if (DepotFile && Path)
 		{
-			const FString* DepotFile = Record.Find(TEXT("depotFile"));
-			const FString* Path = Record.Find(TEXT("path"));
-			if (DepotFile && Path)
-			{
-				DepotFileToLocalFile.Add(*DepotFile, *Path);
-			}
+			OutDepotFileToLocalFile.Add(*DepotFile, *Path);
 		}
 	}
 
-	return DepotFileToLocalFile;
+	return true;
 }
 void FChangelistService::WaitForChangelistData()
 {

@@ -195,7 +195,7 @@ private:
 	void CompleteShelfQuery(bool bQuerySucceeded, TArray<FString>&& InFilesWithChanges);
 	void IncludeMoveCounterparts(TArray<FString>& InOutFiles) const;
 	TArray<FSCFileRef> ParseShelvedFilesFromP4(const FSCCommand& InCmd);
-	TMap<FString, FString> RunWhereCommandSync(TArray<FString>&& InDepotPaths);
+	bool RunWhereCommandSync(TArray<FString>&& InDepotPaths, TMap<FString, FString>& OutDepotFileToLocalFile);
 };
 
 Expose_TNameOf(FChangelistService);

@@ -916,12 +916,28 @@ void FModelInterface::StartSubmitProcess(bool bSkipShelfDialog)
 					}
 				}
 			}
+		}
 
-			ChangeState(ESubmitToolAppState::Submitting, IsIntegrationRequired() && LockdownStatus.bIsAllowlisted);
+		const ESubmitToolAppState PreviousState = SubmitToolState;
+		ChangeState(ESubmitToolAppState::Submitting, IsIntegrationRequired() && LockdownStatus.bIsAllowlisted);
+		if (PreviousState == ESubmitToolAppState::Submitting || SubmitToolState != ESubmitToolAppState::Submitting)
+		{
+			UE_LOGF(LogSubmitTool, Warning, "Cannot submit CL %ls from state '%ls'. Aborting submit.", *GetCLID(), *StaticEnum<ESubmitToolAppState>()->GetNameStringByValue(static_cast<int64>(PreviousState)));
+			return;
+		}
+
+		if (HasShelvedFiles())
+		{
 			ChangelistService->DeleteShelvedFiles(
 				[this](const FSCCommand& InCmd) {
-					check(SubmitToolState == ESubmitToolAppState::Submitting);
-					if (InCmd.bSuccess)
+					// A changelist refresh that lands while the delete is in flight can move the state off Submitting.
+					if (SubmitToolState != ESubmitToolAppState::Submitting)
+					{
+						UE_LOGF(LogSubmitTool, Warning, "CL %ls changed while its shelf was being deleted. Aborting submit.", *GetCLID());
+						bShelfDeletedForSubmit = InCmd.bSuccess;
+						RestoreShelfAfterFailedSubmit();
+					}
+					else if (InCmd.bSuccess)
 					{
 						bShelfDeletedForSubmit = true;
 						Submit();
@@ -935,7 +951,6 @@ void FModelInterface::StartSubmitProcess(bool bSkipShelfDialog)
 		}
 		else
 		{
-			ChangeState(ESubmitToolAppState::Submitting, IsIntegrationRequired() && LockdownStatus.bIsAllowlisted);
 			Submit();
 		}
 	}
