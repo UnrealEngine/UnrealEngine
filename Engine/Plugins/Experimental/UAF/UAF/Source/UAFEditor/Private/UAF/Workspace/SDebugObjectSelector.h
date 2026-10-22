@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Containers/Ticker.h"
 #include "UObject/WeakObjectPtr.h"
 #include "UAF/Workspace/IDebugObjectSelector.h"
 #include "Widgets/SCompoundWidget.h"
@@ -22,6 +23,8 @@ namespace UE::UAF::Editor
     
 		void Construct(const FArguments& InArgs);
 
+		virtual ~SDebugObjectSelector() override;
+
 		// IDebugObjectSelector
     	virtual FDebugObjectIdentifier GetDebugObject() const override;
 		virtual void SetDebugObject(const FDebugObjectIdentifier& InDebugObject) override;
@@ -35,6 +38,15 @@ namespace UE::UAF::Editor
 		
 		void RegenerateDebugObjects();
 
+		// A new PIE session replaces every object, so the selection can only carry over by its label. Candidates can
+		// appear after the session starts (networked clients, late spawns, trace analysis), so matching is retried for a
+		// short while before the selection is given up and cleared.
+		void HandlePIEStarted(const bool bIsSimulating);
+		void HandlePIEEnded(const bool bIsSimulating);
+		bool TickReattach(float InDeltaTime);
+		bool TryReattach();
+		void StopReattach();
+
 		FOnDebugObjectChanged OnDebugObjectChangedDelegate;
 		FGetDebugObjects GetDebugObjectsDelegate;
 		
@@ -43,5 +55,10 @@ namespace UE::UAF::Editor
 
 		// Sentinel option listed first in the combo that clears the selection when picked
 		TSharedPtr<FDebugObjectIdentifier> ClearDebugObjectItem;
+
+		FTSTicker::FDelegateHandle ReattachTickerHandle;
+
+		// FPlatformTime::Seconds() after which a pending reattach clears the selection
+		double ReattachDeadline = 0.0;
 	};
 }

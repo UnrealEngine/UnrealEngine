@@ -683,4 +683,30 @@ TSharedPtr<UE::UAF::Editor::IDebugObjectSelector> UAnimNextWorkspaceEditorMode::
 	return DebugObjectSelector;
 }
 
+bool UAnimNextWorkspaceEditorMode::SetDebugObjectByTraceId(uint64 InTraceId)
+{
+	if (!DebugObjectSelector.IsValid() || InTraceId == 0)
+	{
+		return false;
+	}
+
+	// Resolved through the selector's own candidate list so the selection carries the same label and path it would
+	// have if picked from the combo
+	TArray<UE::UAF::Editor::FDebugObjectIdentifier> Candidates;
+	GetDebugObjects(Candidates);
+
+	const UE::UAF::Editor::FDebugObjectIdentifier* Match = Candidates.FindByPredicate([InTraceId](const UE::UAF::Editor::FDebugObjectIdentifier& InCandidate)
+	{
+		return InCandidate.TraceId == InTraceId;
+	});
+
+	if (Match == nullptr)
+	{
+		return false;
+	}
+
+	DebugObjectSelector->SetDebugObject(*Match);
+	return true;
+}
+
 #undef LOCTEXT_NAMESPACE
