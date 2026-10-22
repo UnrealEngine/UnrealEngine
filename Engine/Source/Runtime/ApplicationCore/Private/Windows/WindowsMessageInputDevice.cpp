@@ -63,6 +63,24 @@ FAutoConsoleVariableRef CVarEnableFirstTouchEvent(
 	TEXT("Enable FirstTouch Event which prevents small pop on some touch input devices")
 );
 
+namespace UE::WindowsMessageInput
+{
+	static bool bProcessKeyboard = true;
+	FAutoConsoleVariableRef CVarProcessKeyboard(
+		TEXT("WindowsApplication.MessageInput.ProcessKeyboard"),
+		bProcessKeyboard,
+		TEXT("Emit keyboard events (key down/up, characters) from native Windows messages and raw input. Turn off when another input source, e.g. GameInput, owns the keyboard so a key press is not reported twice."
+			" Window-level handling (Alt+F4, the system menu, modifier key tracking) keeps working while off.")
+	);
+
+	static bool bProcessMouse = true;
+	FAutoConsoleVariableRef CVarProcessMouse(
+		TEXT("WindowsApplication.MessageInput.ProcessMouse"),
+		bProcessMouse,
+		TEXT("Emit mouse events (buttons, movement, wheel, raw input) from native Windows messages. Turn off when another input source, e.g. GameInput, owns the mouse so a click or move is not reported twice.")
+	);
+}
+
 #if !UE_BUILD_SHIPPING
 static int32 EnableRawInputSimulationOverRDP = true;
 FAutoConsoleVariableRef CVarEnableRawInputSimulationOverRDP(
@@ -421,6 +439,9 @@ FWindowsMessageInputDevice::FWindowsMessageInputDevice(FWindowsApplication& InWi
 	WindowsApplication.OnSetHighPrecisionMouseMode.BindRaw(this, &FWindowsMessageInputDevice::HandleSetHighPrecisionMouseMode);
 	WindowsApplication.OnPostPumpMessages.BindRaw(this, &FWindowsMessageInputDevice::HandlePostPumpMessages);
 
+	bEmittingKeyboard = UE::WindowsMessageInput::bProcessKeyboard;
+	bEmittingMouse = UE::WindowsMessageInput::bProcessMouse;
+
 	QueryConnectedKeyboards();
 }
 
@@ -477,6 +498,8 @@ bool FWindowsMessageInputDevice::ProcessMessage(HWND hwnd, uint32 msg, WPARAM wP
 {
 	OutResult = 0;
 
+	SyncEmissionWithInputOwnership();
+
 	// Broadcast to every top-level window, so it is not tied to the input window lookup below. Never consumed.
 	if (msg == WM_DEVICECHANGE)
 	{
@@ -499,8 +522,9 @@ bool FWindowsMessageInputDevice::ProcessMessage(HWND hwnd, uint32 msg, WPARAM wP
 	case WM_SYSKEYUP:
 	case WM_KEYUP:
 		// "Disabled" windows (e.g. behind a modal) consume input without emitting it, but still keep the cached
-		// key state fresh since we may have just swallowed a key transition.
-		if (!MessageHandler->ShouldProcessUserInputMessages(Window))
+		// key state fresh since we may have just swallowed a key transition. The same goes for every key while
+		// another source owns the keyboard.
+		if (!MessageHandler->ShouldProcessUserInputMessages(Window) || !UE::WindowsMessageInput::bProcessKeyboard)
 		{
 			WindowsApplication.UpdateAllModifierKeyStates();
 			return true;
@@ -515,7 +539,7 @@ bool FWindowsMessageInputDevice::ProcessMessage(HWND hwnd, uint32 msg, WPARAM wP
 
 	case WM_SYSKEYDOWN:
 		// Always let DefWindowProc see it (Alt+F4, system menu), so never consume — return false.
-		if (MessageHandler->ShouldProcessUserInputMessages(Window))
+		if (MessageHandler->ShouldProcessUserInputMessages(Window) && UE::WindowsMessageInput::bProcessKeyboard)
 		{
 			// Alt+F4 is never reported as a key event (DefWindowProc closes the window), and Alt+Space is
 			// only reported when the application consumes it instead of letting the system menu open.
@@ -550,7 +574,7 @@ bool FWindowsMessageInputDevice::ProcessMessage(HWND hwnd, uint32 msg, WPARAM wP
 	case WM_MBUTTONUP:
 	case WM_RBUTTONUP:
 	case WM_XBUTTONUP:
-		if (MessageHandler->ShouldProcessUserInputMessages(Window))
+		if (MessageHandler->ShouldProcessUserInputMessages(Window) && UE::WindowsMessageInput::bProcessMouse)
 		{
 			ProcessMouseButtonMessage(msg, hwnd, wParam, lParam, Window);
 		}
@@ -558,7 +582,7 @@ bool FWindowsMessageInputDevice::ProcessMessage(HWND hwnd, uint32 msg, WPARAM wP
 
 	case WM_NCMOUSEMOVE:
 	case WM_MOUSEMOVE:
-		if (MessageHandler->ShouldProcessUserInputMessages(Window))
+		if (MessageHandler->ShouldProcessUserInputMessages(Window) && UE::WindowsMessageInput::bProcessMouse)
 		{
 			FVector2D PreviousPosition;
 			const EMouseMoveSource Source = ResolveMouseMoveSource(hwnd, msg, lParam, PreviousPosition);
@@ -591,7 +615,7 @@ bool FWindowsMessageInputDevice::ProcessMessage(HWND hwnd, uint32 msg, WPARAM wP
 		return true;
 
 	case WM_MOUSEWHEEL:
-		if (MessageHandler->ShouldProcessUserInputMessages(Window))
+		if (MessageHandler->ShouldProcessUserInputMessages(Window) && UE::WindowsMessageInput::bProcessMouse)
 		{
 			ProcessMouseWheel(wParam, lParam);
 		}
@@ -882,15 +906,26 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	if (bMouseUp)
 	{
+		bMouseButtonDown[MouseButton] = false;
+		if (bSuppressNextMouseUp[MouseButton])
+		{
+			bSuppressNextMouseUp[MouseButton] = false;
+			return;
+		}
 		MessageHandler->OnMouseUp(MouseButton, CursorPos);
-	}
-	else if (bDoubleClick)
-	{
-		MessageHandler->OnMouseDoubleClick(Window, MouseButton, CursorPos);
 	}
 	else
 	{
-		MessageHandler->OnMouseDown(Window, MouseButton, CursorPos);
+		bMouseButtonDown[MouseButton] = true;
+		bSuppressNextMouseUp[MouseButton] = false;
+		if (bDoubleClick)
+		{
+			MessageHandler->OnMouseDoubleClick(Window, MouseButton, CursorPos);
+		}
+		else
+		{
+			MessageHandler->OnMouseDown(Window, MouseButton, CursorPos);
+		}
 	}
 }
 
@@ -1169,6 +1204,11 @@ void FWindowsMessageInputDevice::ProcessRawInput(HWND hwnd, WPARAM wParam, LPARA
 
 	if (Raw->header.dwType == RIM_TYPEMOUSE)
 	{
+		if (!UE::WindowsMessageInput::bProcessMouse)
+		{
+			return;
+		}
+
 		FRawMouseInputResult Result;
 		ProcessRawMouseInput(Raw->data.mouse, Result);
 
@@ -1245,7 +1285,18 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			break;
 		}
 
-		if (ActualKey < UE_ARRAY_COUNT(bRawKeyDown))
+		if (ActualKey < UE_ARRAY_COUNT(bRawKeyDown) && !UE::WindowsMessageInput::bProcessKeyboard)
+		{
+			// Another source reports the key, but Alt+F4 still has to close the window. The tracking keeps an
+			// auto-repeat from closing it again and is reset when the keyboard is taken back.
+			const bool bIsNewPress = bKeyDown && !bRawKeyDown[ActualKey];
+			bRawKeyDown[ActualKey] = bKeyDown;
+			if (bIsNewPress)
+			{
+				CloseWindowForRawAltF4(hwnd, ActualKey);
+			}
+		}
+		else if (ActualKey < UE_ARRAY_COUNT(bRawKeyDown))
 		{
 			// Raw input reports auto-repeats as fresh key-makes; only the first press emits a key-down. The raw
 			// path never synthesizes OnKeyChar (no WM_CHAR while RIDEV_NOLEGACY is active).
@@ -1266,15 +1317,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 					MessageHandler->OnKeyDown(ActualKey, CharCode, false);
 
-					// Close the window for Alt+F4 (raw keyboard uses RIDEV_NOLEGACY, so there is no DefWindowProc to do this).
-					if ((ActualKey == VK_F4) &&
-						(WindowsApplication.GetModifierKeyState(FWindowsApplication::EModifierKey::LeftAlt) || WindowsApplication.GetModifierKeyState(FWindowsApplication::EModifierKey::RightAlt)) &&
-						!WindowsApplication.GetModifierKeyState(FWindowsApplication::EModifierKey::LeftControl) &&
-						!WindowsApplication.GetModifierKeyState(FWindowsApplication::EModifierKey::RightControl))
-					{
-						UE_LOGF(LogWindowsMessageInput, Log, "Alt-F4 pressed during raw keyboard input");
-						::PostMessageW(hwnd, WM_CLOSE, 0, 0);
-					}
+					CloseWindowForRawAltF4(hwnd, ActualKey);
 				}
 			}
 			else
@@ -1295,6 +1338,19 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			checkNoEntry();
 		}
+	}
+}
+
+void FWindowsMessageInputDevice::CloseWindowForRawAltF4(HWND hwnd, int32 ActualKey)
+{
+	// Raw keyboard uses RIDEV_NOLEGACY, so there is no DefWindowProc to do this.
+	if ((ActualKey == VK_F4) &&
+		(WindowsApplication.GetModifierKeyState(FWindowsApplication::EModifierKey::LeftAlt) || WindowsApplication.GetModifierKeyState(FWindowsApplication::EModifierKey::RightAlt)) &&
+		!WindowsApplication.GetModifierKeyState(FWindowsApplication::EModifierKey::LeftControl) &&
+		!WindowsApplication.GetModifierKeyState(FWindowsApplication::EModifierKey::RightControl))
+	{
+		UE_LOGF(LogWindowsMessageInput, Log, "Alt-F4 pressed during raw keyboard input");
+		::PostMessageW(hwnd, WM_CLOSE, 0, 0);
 	}
 }
 
@@ -1440,10 +1496,18 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		Swap(PrimaryMouseButton, SecondaryMouseButton);
 	}
 
+	// The queue is always drained so it cannot grow while another source owns the mouse; only the emission is skipped.
+	const bool bEmitMouseEvents = UE::WindowsMessageInput::bProcessMouse;
+
 	for (uint32 InputIndex = 0, InputCount = UE::WindowsMessageInput::RawInputThread::FWindowsRawInputRunnable::TakeMouseInputCount(); InputIndex < InputCount; ++InputIndex)
 	{
 		RAWMOUSE Mouse;
 		UE::WindowsMessageInput::RawInputThread::FWindowsRawInputRunnable::PopMouseInput(Mouse);
+		if (!bEmitMouseEvents)
+		{
+			continue;
+		}
+
 		FRawMouseInputResult Result;
 		ProcessRawMouseInput(Mouse, Result);
 
@@ -1523,6 +1587,9 @@ void FWindowsMessageInputDevice::ProcessMouseButton(double CurrentTime, const TS
 	{
 		constexpr float MouseDoubleClickDelay = 0.5f;
 
+		bMouseButtonDown[MouseButton] = true;
+		bSuppressNextMouseUp[MouseButton] = false;
+
 		const bool bHasDoubleClick = (CurrentTime <= RepeatTime[MouseButton]);
 		if (bHasDoubleClick)
 		{
@@ -1537,7 +1604,88 @@ void FWindowsMessageInputDevice::ProcessMouseButton(double CurrentTime, const TS
 	}
 	else if (ButtonFlags & UpFlag)
 	{
+		bMouseButtonDown[MouseButton] = false;
+		if (bSuppressNextMouseUp[MouseButton])
+		{
+			bSuppressNextMouseUp[MouseButton] = false;
+			return;
+		}
 		MessageHandler->OnMouseUp(MouseButton);
+	}
+}
+
+void FWindowsMessageInputDevice::SyncEmissionWithInputOwnership()
+{
+	const bool bProcessKeyboard = UE::WindowsMessageInput::bProcessKeyboard;
+	if (bEmittingKeyboard != bProcessKeyboard)
+	{
+		bEmittingKeyboard = bProcessKeyboard;
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		FInputDeviceScope InputScope(nullptr, WindowsMessageInputClassName, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice().GetId(), KBMInputHardwareName);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		for (int32 KeyCode = 0; KeyCode < UE_ARRAY_COUNT(bRawKeyDown); ++KeyCode)
+		{
+			const bool bWasReportedDown = bRawKeyDown[KeyCode];
+			bRawKeyDown[KeyCode] = false;
+			if (bProcessKeyboard)
+			{
+				// The press of a key held across the takeback was never reported here, so neither is its release.
+				bSuppressNextKeyUp[KeyCode] = (::GetAsyncKeyState(KeyCode) & 0x8000) != 0;
+			}
+			else
+			{
+				bSuppressNextKeyUp[KeyCode] = false;
+				if (bWasReportedDown)
+				{
+					MessageHandler->OnKeyUp(KeyCode, ::MapVirtualKey(KeyCode, MAPVK_VK_TO_CHAR), false);
+				}
+			}
+		}
+	}
+
+	const bool bProcessMouse = UE::WindowsMessageInput::bProcessMouse;
+	if (bEmittingMouse != bProcessMouse)
+	{
+		bEmittingMouse = bProcessMouse;
+
+		// GetAsyncKeyState reads the physical buttons, before the primary/secondary swap.
+		const bool bSwapButtons = ::GetSystemMetrics(SM_SWAPBUTTON) != 0;
+		struct FMouseButtonKeyCode
+		{
+			EMouseButtons::Type MouseButton;
+			int32 KeyCode;
+		};
+		const FMouseButtonKeyCode MouseButtonKeyCodes[] =
+		{
+			{ EMouseButtons::Left, bSwapButtons ? VK_RBUTTON : VK_LBUTTON },
+			{ EMouseButtons::Right, bSwapButtons ? VK_LBUTTON : VK_RBUTTON },
+			{ EMouseButtons::Middle, VK_MBUTTON },
+			{ EMouseButtons::Thumb01, VK_XBUTTON1 },
+			{ EMouseButtons::Thumb02, VK_XBUTTON2 },
+		};
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		FInputDeviceScope InputScope(nullptr, WindowsMessageInputClassName, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice().GetId(), KBMInputHardwareName);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		for (const FMouseButtonKeyCode& MouseButtonKeyCode : MouseButtonKeyCodes)
+		{
+			const EMouseButtons::Type MouseButton = MouseButtonKeyCode.MouseButton;
+			const bool bWasReportedDown = bMouseButtonDown[MouseButton];
+			bMouseButtonDown[MouseButton] = false;
+			if (bProcessMouse)
+			{
+				bSuppressNextMouseUp[MouseButton] = (::GetAsyncKeyState(MouseButtonKeyCode.KeyCode) & 0x8000) != 0;
+			}
+			else
+			{
+				bSuppressNextMouseUp[MouseButton] = false;
+				if (bWasReportedDown)
+				{
+					MessageHandler->OnMouseUp(MouseButton);
+				}
+			}
+		}
 	}
 }
 
@@ -1551,6 +1699,11 @@ void FWindowsMessageInputDevice::CheckForShiftUpEvents(int32 KeyCode)
 	{
 		WindowsApplication.SetModifierKeyState(ModifierKeyIndex, false);
 		bRawKeyDown[KeyCode] = false;
+
+		if (!UE::WindowsMessageInput::bProcessKeyboard)
+		{
+			return;
+		}
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		FInputDeviceScope InputScope(nullptr, WindowsMessageInputClassName, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice().GetId(), KBMInputHardwareName);
@@ -1599,6 +1752,11 @@ void FWindowsMessageInputDevice::ClearReleasedModifierKeys()
 			WindowsApplication.SetModifierKeyState(ModifierKeyCode.ModifierKey, false);
 			bRawKeyDown[ModifierKeyCode.KeyCode] = false;
 			bSuppressNextKeyUp[ModifierKeyCode.KeyCode] = true;
+
+			if (!UE::WindowsMessageInput::bProcessKeyboard)
+			{
+				continue;
+			}
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			FInputDeviceScope InputScope(nullptr, WindowsMessageInputClassName, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice().GetId(), KBMInputHardwareName);
@@ -1680,6 +1838,8 @@ void FWindowsMessageInputDevice::SendPlatformInputEvents()
 	// FSlateApplication::PollGameDeviceState, ahead of FinishedInputThisFrame and the world tick.
 	// Refresh the worker-thread-vs-game-thread raw input registration if the CVar changed, then drain
 	// whatever raw mouse input the worker thread has accumulated.
+	SyncEmissionWithInputOwnership();
+
 	if (WindowsApplication.IsUsingHighPrecisionMouseMode() &&
 		(bCachedUseWorkerThreadForRawInput != UE::WindowsMessageInput::RawInputThread::ShouldUseWorkerThread()))
 	{
@@ -1692,6 +1852,9 @@ void FWindowsMessageInputDevice::SendPlatformInputEvents()
 
 void FWindowsMessageInputDevice::HandlePostPumpMessages()
 {
+	// Also runs inside Slate modal loops, where SendPlatformInputEvents does not.
+	SyncEmissionWithInputOwnership();
+
 	// Poll for a missed shift key-up. VK_SHIFT does not generate a WM_KEYUP if the other shift key is still
 	// held. Polled here (every message pump, including inside Slate modal loops) rather than from
 	// SendPlatformInputEvents: the device poll does not run while a modal window is open, and a stuck shift

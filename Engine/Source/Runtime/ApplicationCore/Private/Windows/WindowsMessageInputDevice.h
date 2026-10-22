@@ -20,7 +20,10 @@ class FGenericWindow;
  *
  * Created and owned by FWindowsApplication (gated by the WindowsApplication.EnableMessageInput CVar, so a
  * project whose keyboard/mouse comes from another source — e.g. GameInput — can turn message-based input
- * off and avoid double-processing). Implements IInputDevice (registered as an external input device, so the
+ * off and avoid double-processing; WindowsApplication.MessageInput.ProcessKeyboard / ProcessMouse do the same
+ * at runtime while keeping the window-level handling, modifier tracking and touch/pen alive, which is how a
+ * GameInput keyboard/mouse takeover is switched on and off without recreating the application). Implements
+ * IInputDevice (registered as an external input device, so the
  * engine polls and propagates message handlers to it like any other input device) and IWindowsMessageHandler
  * (so it receives the raw WM_* messages from FWindowsApplication, the same seam the RawInput plugin uses).
  * Owns all interpretation and emission of native Windows input — keyboard VK translation, mouse
@@ -124,6 +127,9 @@ private:
 	/** WM_INPUT: parse the raw mouse/keyboard packet and emit directly (no deferral). */
 	void ProcessRawInput(HWND hwnd, WPARAM wParam, LPARAM lParam);
 
+	/** Posts WM_CLOSE when a raw keyboard press completes Alt+F4. */
+	void CloseWindowForRawAltF4(HWND hwnd, int32 ActualKey);
+
 	/** Re-reads the cached modifier state if a raw input packet swallowed by a disabled window was a keyboard packet. */
 	void RefreshModifierKeysForSwallowedRawInput(LPARAM lParam);
 
@@ -145,6 +151,13 @@ private:
 	/** Flush raw mouse input gathered on the raw-input worker thread (called from the Platform-channel
 	    device poll, SendPlatformInputEvents, and as a final flush from UnregisterHighPrecisionMouseMode). */
 	void ProcessWorkerInputs();
+
+	/**
+	 * Applies a change of WindowsApplication.MessageInput.ProcessKeyboard / ProcessMouse before anything else is emitted,
+	 * so every reported press keeps a matching release: handing a kind over releases each key or button reported down,
+	 * and taking it back suppresses the release of anything already held, whose press this device never reported.
+	 */
+	void SyncEmissionWithInputOwnership();
 
 	/** Polls for a missed shift key-up (VK_SHIFT does not generate an up message if the other shift is held). */
 	void CheckForShiftUpEvents(int32 KeyCode);
@@ -195,6 +208,14 @@ private:
 
 	/** Suppress a late real release after synthesizing one for a missed modifier release. */
 	bool bSuppressNextKeyUp[255] = {};
+
+	/** The ProcessKeyboard / ProcessMouse values SyncEmissionWithInputOwnership last applied. */
+	bool bEmittingKeyboard = true;
+	bool bEmittingMouse = true;
+
+	/** Which mouse buttons are currently reported down, and which releases to drop (see SyncEmissionWithInputOwnership). */
+	bool bMouseButtonDown[EMouseButtons::Invalid] = {};
+	bool bSuppressNextMouseUp[EMouseButtons::Invalid] = {};
 
 	/** RDP raw-input simulation state (absolute-to-relative cursor wrapping). */
 	bool bSimulatingHighPrecisionMouseInputForRDP = false;
