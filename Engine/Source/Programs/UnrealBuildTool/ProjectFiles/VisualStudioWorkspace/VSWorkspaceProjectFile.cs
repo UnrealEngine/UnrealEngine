@@ -254,7 +254,7 @@ namespace UnrealBuildTool
 			foreach (UEBuildBinary binary in target.Binaries)
 			{
 				CppCompileEnvironment binaryCompileEnvironment = binary.CreateBinaryCompileEnvironment(globalCompileEnvironment);
-				IEnumerable<UEBuildModuleCPP> candidateModules = binary.Modules.Where(x => x is UEBuildModuleCPP).Cast<UEBuildModuleCPP>();
+				IEnumerable<UEBuildModuleCPP> candidateModules = binary.Modules.OfType<UEBuildModuleCPP>();
 
 				foreach (UEBuildModuleCPP moduleCpp in candidateModules)
 				{

@@ -180,6 +180,9 @@ dotnet_diagnostic.IDE0080.severity = warning
 # IDE0083: Use pattern matching
 dotnet_diagnostic.IDE0083.severity = warning
 
+# IDE0121: Simplify LINQ type check and cast
+dotnet_diagnostic.IDE0121.severity = warning
+
 # IDE0150: Prefer 'null' check over type check
 dotnet_diagnostic.IDE0150.severity = warning
 
