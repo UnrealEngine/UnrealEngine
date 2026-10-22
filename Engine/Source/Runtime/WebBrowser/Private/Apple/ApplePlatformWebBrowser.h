@@ -39,7 +39,17 @@ class SWebBrowserView;
 #if !PLATFORM_TVOS
 @class WebViewCloseButton;
 
+#if PLATFORM_MAC
+struct FAppleWebBrowserDownloadPaths
+{
+	FString FinalPath;
+	FString TempPath;
+};
+
+@interface AppleWebViewWrapper : NSObject <WKUIDelegate, WKNavigationDelegate, WKScriptMessageHandler, WKDownloadDelegate>
+#else
 @interface AppleWebViewWrapper : NSObject <WKUIDelegate, WKNavigationDelegate, WKScriptMessageHandler>
+#endif
 #else
 @interface AppleWebViewWrapper : NSObject
 #endif
@@ -57,6 +67,10 @@ class SWebBrowserView;
 	// callbacks
 	std::atomic<bool> bShuttingDown;
 	bool bReadyToAddToNativeLayer;
+#if PLATFORM_MAC
+	// Downloads are written to a temp file and moved to the final path on completion
+	TMap<WKDownload*, FAppleWebBrowserDownloadPaths> PendingDownloads;
+#endif
 }
 #if !PLATFORM_TVOS
 @property(strong) WKWebView* WebView;

@@ -18,6 +18,8 @@
 #include "Widgets/SLeafWidget.h"
 #include "PlatformHttp.h"
 #include "HAL/PlatformProcess.h"
+#include "Misc/CoreDelegates.h"
+#include "IDesktopPlatform.h"
 
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Commands/GenericCommands.h"
@@ -964,9 +966,6 @@ private:
 	CGRect WindowFrame;
 };
 
-
-
-
 @implementation AppleWebViewWrapper
 
 #if !PLATFORM_TVOS
@@ -1007,16 +1006,16 @@ private:
 	dispatch_async(dispatch_get_main_queue(), ^
 	{
 		#if PLATFORM_IOS
-		self.WebViewContainer = [[UIView alloc]initWithFrame:CGRectMake(1, 1, 100, 100)];
+		self.WebViewContainer = [[[UIView alloc]initWithFrame:CGRectMake(1, 1, 100, 100)] autorelease];
 		[self.WebViewContainer setOpaque : NO];
 		[self.WebViewContainer setBackgroundColor : [UIColor clearColor]];
 		#else
-		self.WebViewContainer = [[NSView alloc]initWithFrame:CGRectMake(1, 1, 100, 100)];
+		self.WebViewContainer = [[[NSView alloc]initWithFrame:CGRectMake(1, 1, 100, 100)] autorelease];
 		#endif
 
 		WKWebViewConfiguration* theConfiguration = [[WKWebViewConfiguration alloc] init];
 
-		self.UserContentController = [[WKUserContentController alloc] init];
+		self.UserContentController = [[[WKUserContentController alloc] init] autorelease];
 		
 		theConfiguration.websiteDataStore = FAppleCookieManager::GetAssiciatedWebsiteDataStore();
 		
@@ -1029,7 +1028,7 @@ private:
 		theConfiguration.applicationNameForUserAgent = UserAgentApplication;
 		theConfiguration.userContentController = self.UserContentController;
 
-		self.WebView = [[WKWebView alloc]initWithFrame:CGRectMake(1, 1, 100, 100)configuration : theConfiguration];
+		self.WebView = [[[WKWebView alloc]initWithFrame:CGRectMake(1, 1, 100, 100)configuration : theConfiguration] autorelease];
 #if !UE_BUILD_SHIPPING
 		self.WebView.inspectable = Inspectable;
 #endif
@@ -1098,9 +1097,7 @@ private:
 	{
 		[self.UserContentController removeAllScriptMessageHandlers];
 		[self.UserContentController removeAllUserScripts];
-		
-		[self.UserContentController release];
- 
+
 		self.UserContentController = nil;
 	}
 	
@@ -1118,9 +1115,6 @@ private:
 		
 		[self.WebView removeFromSuperview];
 		[self.WebViewContainer removeFromSuperview];
-		
-		[self.WebView release];
-		[self.WebViewContainer release];
 		
 		self.WebView = nil;
 		self.WebViewContainer = nil;
@@ -1175,6 +1169,12 @@ private:
 	NextContent = nil;
 	[NextURL release];
 	NextURL = nil;
+#if !PLATFORM_TVOS
+	self.WebViewContainer = nil;
+#endif
+#if PLATFORM_MAC
+	self.GameWindowView = nil;
+#endif
 
 	[super dealloc];
 }
@@ -1734,6 +1734,16 @@ private:
 {
 	if(IWebBrowserModule::IsAvailable() && !bShuttingDown)
 	{
+#if PLATFORM_MAC
+		// e.g. <a download href="blob:..."> - allowing this as a navigation would replace the current page with the file contents
+		// which would cause problems, e.g. for EDA
+		if (InNavigationAction.shouldPerformDownload)
+		{
+			InDecisionHandler(WKNavigationActionPolicyDownload);
+			return;
+		}
+#endif
+
 		NSURLRequest *request = InNavigationAction.request;
 		FString UrlStr([[request URL] absoluteString]);
 
@@ -1757,6 +1767,140 @@ private:
 		InDecisionHandler(WKNavigationActionPolicyCancel);
 	}
 }
+
+#if PLATFORM_MAC
+- (void)webView:(WKWebView*)InWebView decidePolicyForNavigationResponse : (WKNavigationResponse*)InNavigationResponse decisionHandler : (void(^)(WKNavigationResponsePolicy))InDecisionHandler
+{
+	if(IWebBrowserModule::IsAvailable() && !bShuttingDown)
+	{
+		InDecisionHandler(InNavigationResponse.canShowMIMEType ? WKNavigationResponsePolicyAllow : WKNavigationResponsePolicyDownload);
+	}
+	else
+	{
+		UE_LOGF(LogAppleWebBrowser, Warning,
+			   "ApplePlatformWebBrowser received decidePolicyForNavigationResponse callback during or after module shutdown, preventing navigation");
+		InDecisionHandler(WKNavigationResponsePolicyCancel);
+	}
+}
+
+- (void)webView:(WKWebView*)InWebView navigationAction : (WKNavigationAction*)InNavigationAction didBecomeDownload : (WKDownload*)InDownload
+{
+	InDownload.delegate = self;
+}
+
+- (void)webView:(WKWebView*)InWebView navigationResponse : (WKNavigationResponse*)InNavigationResponse didBecomeDownload : (WKDownload*)InDownload
+{
+	InDownload.delegate = self;
+}
+
+- (void)download:(WKDownload*)InDownload decideDestinationUsingResponse : (NSURLResponse*)InResponse suggestedFilename : (NSString*)InSuggestedFilename completionHandler : (void(^)(NSURL*))InCompletionHandler
+{
+	if (!IWebBrowserModule::IsAvailable() || bShuttingDown)
+	{
+		UE_LOGF(LogAppleWebBrowser, Warning,
+			   "ApplePlatformWebBrowser received download callback during or after module shutdown, cancelling download");
+		InCompletionHandler(nil);
+		return;
+	}
+
+	NSSavePanel* SavePanel = [NSSavePanel savePanel];
+	SavePanel.nameFieldStringValue = InSuggestedFilename;
+	SavePanel.directoryURL = [[NSFileManager defaultManager] URLsForDirectory:NSDownloadsDirectory inDomains:NSUserDomainMask].firstObject;
+
+	if (MacApplication)
+	{
+		MacApplication->SystemModalMode(true);
+	}
+
+	void (^OnSavePanelClosed)(NSModalResponse) = ^(NSModalResponse Result)
+	{
+		if (MacApplication)
+		{
+			MacApplication->SystemModalMode(false);
+		}
+
+		if (Result != NSModalResponseOK || SavePanel.URL == nil)
+		{
+			InCompletionHandler(nil);
+			return;
+		}
+
+		// WKDownload fails if its destination already exists, and a failed download must not destroy an existing file the user
+		// agreed to overwrite, so download to a temp file next to the destination and move it into place once complete.
+		NSURL* FinalUrl = SavePanel.URL;
+		// Filenames are limited to 255 bytes. The suffix is 45 bytes and a UTF-16 unit is at most 3 UTF-8 bytes, so 64 units always fit
+		const NSUInteger MaxBaseNameLength = 64;
+		NSString* TempSuffix = [NSString stringWithFormat:@".%@.partial", [[NSUUID UUID] UUIDString]];
+		NSString* BaseName = FinalUrl.lastPathComponent;
+		if (BaseName.length > MaxBaseNameLength)
+		{
+			BaseName = [BaseName substringToIndex:[BaseName rangeOfComposedCharacterSequenceAtIndex:MaxBaseNameLength].location];
+		}
+		NSString* TempFilename = [BaseName stringByAppendingString:TempSuffix];
+		NSURL* TempUrl = [[FinalUrl URLByDeletingLastPathComponent] URLByAppendingPathComponent:TempFilename];
+		PendingDownloads.Add(InDownload, { FString(FinalUrl.path), FString(TempUrl.path) });
+		InCompletionHandler(TempUrl);
+	};
+
+	NSWindow* ParentWindow = self.WebView.window;
+	if (ParentWindow != nil)
+	{
+		[SavePanel beginSheetModalForWindow:ParentWindow completionHandler:OnSavePanelClosed];
+	}
+	else
+	{
+		OnSavePanelClosed([SavePanel runModal]);
+	}
+}
+
+- (void)downloadDidFinish:(WKDownload*)InDownload
+{
+	FAppleWebBrowserDownloadPaths Paths;
+	if (PendingDownloads.RemoveAndCopyValue(InDownload, Paths))
+	{
+		NSURL* FinalUrl = [NSURL fileURLWithPath:Paths.FinalPath.GetNSString()];
+		NSURL* TempUrl = [NSURL fileURLWithPath:Paths.TempPath.GetNSString()];
+		NSFileManager* FileManager = [NSFileManager defaultManager];
+		NSError* MoveError = nil;
+		BOOL bMoved = NO;
+		if ([FileManager fileExistsAtPath:FinalUrl.path])
+		{
+			bMoved = [FileManager replaceItemAtURL:FinalUrl withItemAtURL:TempUrl backupItemName:nil options:0 resultingItemURL:nil error:&MoveError];
+		}
+		else
+		{
+			bMoved = [FileManager moveItemAtURL:TempUrl toURL:FinalUrl error:&MoveError];
+		}
+
+		if (!bMoved)
+		{
+			UE_LOGF(LogAppleWebBrowser, Error, "ApplePlatformWebBrowser failed to move downloaded file '%ls' to '%ls': %ls (domain %ls, code %d)",
+				*FString(TempUrl.path), *FString(FinalUrl.path), *FString(MoveError.localizedDescription), *FString(MoveError.domain), (int32)MoveError.code);
+			[FileManager removeItemAtURL:TempUrl error:nil];
+			return;
+		}
+	}
+
+	UE_LOGF(LogAppleWebBrowser, Log, "ApplePlatformWebBrowser download finished: %ls", *FString(InDownload.originalRequest.URL.absoluteString));
+}
+
+- (void)download:(WKDownload*)InDownload didFailWithError : (NSError*)InError resumeData : (NSData*)InResumeData
+{
+	UE_LOGF(LogAppleWebBrowser, Error, "ApplePlatformWebBrowser download failed: %ls", *FString(InError.localizedDescription));
+
+	FAppleWebBrowserDownloadPaths Paths;
+	if (PendingDownloads.RemoveAndCopyValue(InDownload, Paths))
+	{
+		NSURL* TempUrl = [NSURL fileURLWithPath:Paths.TempPath.GetNSString()];
+		NSError* RemoveError = nil;
+		if (![[NSFileManager defaultManager] removeItemAtURL:TempUrl error:&RemoveError] && !(RemoveError.domain == NSCocoaErrorDomain && RemoveError.code == NSFileNoSuchFileError))
+		{
+			UE_LOGF(LogAppleWebBrowser, Warning, "ApplePlatformWebBrowser failed to remove partial download '%ls': %ls (domain %ls, code %d)",
+				*FString(TempUrl.path), *FString(RemoveError.localizedDescription), *FString(RemoveError.domain), (int32)RemoveError.code);
+		}
+	}
+}
+#endif
 
 -(void)webView:(WKWebView *)InWebView didCommitNavigation : (WKNavigation *)InNavigation
 {
