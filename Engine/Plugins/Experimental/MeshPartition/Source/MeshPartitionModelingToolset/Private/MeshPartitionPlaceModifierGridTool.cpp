@@ -413,11 +413,12 @@ void UPlaceModifierGridTool::Shutdown(EToolShutdownType InShutdownType)
 						ModifierComponent->SetPriority(SubPriority);
 					}
 
-					// Set EditExtents to cover the cell area (extents are half-sizes)
+					// Set edit extents of both projection methods to cover the cell volume (extents are half-sizes)
 					if (UProjectMeshLayersModifier* const SculptLayersModifier = Cast<UProjectMeshLayersModifier>(ModifierComponent))
 					{
 						SculptLayersModifier->SetEditExtents(FVector2d(CellSizeX * 0.5, CellSizeY * 0.5));
 						SculptLayersModifier->SetVerticalExtents(HalfHeight, HalfHeight);
+						SculptLayersModifier->SetEditVolumeExtents(FVector3d(CellSizeX * 0.5, CellSizeY * 0.5, HalfHeight));
 					}
 
 					ModifierComponent->PostEditChange();
