@@ -75,6 +75,12 @@ public:
 		return Sequencer;
 	}
 
+	/** The world and playback client this editor's Sequencer evaluates in. */
+	TSharedPtr<FLevelSequencePlaybackContext> GetPlaybackContext() const
+	{
+		return PlaybackContext;
+	}
+
 public:
 
 	//~ FAssetEditorToolkit interface

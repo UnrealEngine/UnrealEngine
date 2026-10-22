@@ -21,7 +21,11 @@
 #define UE_API LEVELSEQUENCEEDITOR_API
 
 class UAsyncFunctionResultVoid;
+class AActor;
+class FLevelSequencePlaybackContext;
+class IMovieScenePlaybackClient;
 class ULevelSequence;
+class UWorld;
 class UMovieSceneSubSection;
 class FUICommandList;
 class ISequencer;
@@ -43,6 +47,25 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnLevelSequenceStopEvent);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnLevelSequenceRecordEvent);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnLevelSequenceBeginScrubbingEvent);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnLevelSequenceEndScrubbingEvent);
+
+/** A world the Level Sequence editor's Sequencer can evaluate in, and the actor it previews through there. */
+USTRUCT(BlueprintType, MinimalAPI)
+struct FLevelSequencePlaybackContextOption
+{
+	GENERATED_BODY()
+
+	/** An editor world, or a PIE world (a client or server when playing with networking). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Level Sequence Editor")
+	TObjectPtr<UWorld> World = nullptr;
+
+	/** The actor that can preview the sequence in World, such as a Level Sequence Actor, or None for the world itself. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Level Sequence Editor")
+	TObjectPtr<AActor> Client = nullptr;
+
+	/** As the world picker shows it, such as "Map (Client 1) (no actor)". */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Level Sequence Editor")
+	FString Description;
+};
 
 class ACineCameraActor;
 class FExtender;
@@ -235,6 +258,26 @@ public:
 	/** Wait for a complete editor world tick after this call. TimeoutSeconds must be positive. */
 	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
 	UE_API UAsyncFunctionResultVoid* WaitForEvaluationAsync(double TimeoutSeconds = 10.0);
+
+	/** List the worlds and actors the open Level Sequence editor can evaluate in, as its world picker does. Raises when no Level Sequence editor is open. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Read"))
+	UE_API TArray<FLevelSequencePlaybackContextOption> GetPlaybackContextOptions();
+
+	/** Get the world and actor the open Level Sequence editor currently evaluates in. Raises when no Level Sequence editor is open. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Read"))
+	UE_API FLevelSequencePlaybackContextOption GetPlaybackContext();
+
+	/**
+	 * Evaluate the open Level Sequence editor in World, previewing through Client, which must match one of
+	 * GetPlaybackContextOptions. The choice lasts until PIE starts or ends, the map changes, or a world is added or
+	 * removed; then the editor chooses automatically again. It applies from the next evaluation (see WaitForEvaluationAsync).
+	 */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	UE_API void SetPlaybackContext(UWorld* World, AActor* Client = nullptr);
+
+	/** Let the open Level Sequence editor choose its world automatically again, from the auto-bind to PIE and Simulate settings. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	UE_API void ResetPlaybackContext();
 
 	/** Open a sequence and wait for its first editor world evaluation. Fails for sequences hidden from scripting in this editor. */
 	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
@@ -598,7 +641,12 @@ private:
 	UE_API void OnTrackRowMetadataMenuBeingDestroyed(const TSharedRef<IMenu>& Menu, TSharedRef<IDetailsView> DetailsView);
 
 	UE_API TSharedPtr<ISequencer> GetActiveSequencer();
-	
+
+	/** The playback context of the active Level Sequence editor, or null after raising a scripting error. */
+	TSharedPtr<FLevelSequencePlaybackContext> GetActivePlaybackContext();
+
+	FLevelSequencePlaybackContextOption MakePlaybackContextOption(UWorld* World, IMovieScenePlaybackClient* Client) const;
+
 	UE_API void RebindComponentInternal(const FName& ComponentName);
 
 	UE_API void AddBindingPropertiesMenu(FMenuBuilder& MenuBuilder);

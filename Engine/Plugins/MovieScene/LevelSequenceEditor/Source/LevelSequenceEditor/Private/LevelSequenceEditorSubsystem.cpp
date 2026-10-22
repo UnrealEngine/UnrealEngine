@@ -4,6 +4,9 @@
 #include "MovieSceneCommonHelpers.h"
 #include "LevelSequenceEditorBlueprintLibrary.h"
 #include "LevelSequenceEditorScriptingAccess.h"
+#include "LevelSequenceEditorToolkit.h"
+#include "Misc/LevelSequencePlaybackContext.h"
+#include "IMovieScenePlaybackClient.h"
 #include "Editor.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
@@ -899,6 +902,108 @@ TSharedPtr<ISequencer> ULevelSequenceEditorSubsystem::GetActiveSequencer()
 	}
 
 	return nullptr;
+}
+
+TSharedPtr<FLevelSequencePlaybackContext> ULevelSequenceEditorSubsystem::GetActivePlaybackContext()
+{
+	const TSharedPtr<ISequencer> Sequencer = GetActiveSequencer();
+	TSharedPtr<FLevelSequencePlaybackContext> PlaybackContext;
+	if (Sequencer)
+	{
+		FLevelSequenceEditorToolkit::IterateOpenToolkits([&Sequencer, &PlaybackContext](FLevelSequenceEditorToolkit& Toolkit)
+		{
+			if (Toolkit.GetSequencer() == Sequencer)
+			{
+				PlaybackContext = Toolkit.GetPlaybackContext();
+				return false;
+			}
+			return true;
+		});
+	}
+
+	if (!PlaybackContext)
+	{
+		RaiseScriptingError(TEXT("No Level Sequence editor is open"));
+		return nullptr;
+	}
+	if (!GetScriptableMovieScene(PlaybackContext->GetLevelSequence(), false, TEXT("open level sequence")))
+	{
+		return nullptr;
+	}
+	return PlaybackContext;
+}
+
+FLevelSequencePlaybackContextOption ULevelSequenceEditorSubsystem::MakePlaybackContextOption(UWorld* World, IMovieScenePlaybackClient* Client) const
+{
+	FLevelSequencePlaybackContextOption Option;
+	Option.World = World;
+	Option.Client = Cast<AActor>(Client);
+	Option.Description = FLevelSequencePlaybackContext::GetContextAndClientDescription(World, Client).ToString();
+	return Option;
+}
+
+TArray<FLevelSequencePlaybackContextOption> ULevelSequenceEditorSubsystem::GetPlaybackContextOptions()
+{
+	const TSharedPtr<FLevelSequencePlaybackContext> PlaybackContext = GetActivePlaybackContext();
+	if (!PlaybackContext)
+	{
+		return {};
+	}
+
+	TArray<FLevelSequencePlaybackContextOption> Options;
+	for (const FLevelSequencePlaybackContext::FContextAndClient& ContextAndClient : FLevelSequencePlaybackContext::GetAvailableContextsAndClients(PlaybackContext->GetLevelSequence()))
+	{
+		Options.Add(MakePlaybackContextOption(ContextAndClient.Key, ContextAndClient.Value));
+	}
+	return Options;
+}
+
+FLevelSequencePlaybackContextOption ULevelSequenceEditorSubsystem::GetPlaybackContext()
+{
+	const TSharedPtr<FLevelSequencePlaybackContext> PlaybackContext = GetActivePlaybackContext();
+	if (!PlaybackContext)
+	{
+		return FLevelSequencePlaybackContextOption();
+	}
+
+	const FLevelSequencePlaybackContext::FContextAndClient ContextAndClient = PlaybackContext->GetPlaybackContextAndClient();
+	return MakePlaybackContextOption(ContextAndClient.Key, ContextAndClient.Value);
+}
+
+void ULevelSequenceEditorSubsystem::SetPlaybackContext(UWorld* World, AActor* Client)
+{
+	const TSharedPtr<FLevelSequencePlaybackContext> PlaybackContext = GetActivePlaybackContext();
+	if (!PlaybackContext)
+	{
+		return;
+	}
+	if (!World)
+	{
+		RaiseScriptingError(TEXT("A world is required; use ResetPlaybackContext to choose automatically"));
+		return;
+	}
+
+	// Only the world picker's choices are accepted, so the world is an editor or PIE world and the client can preview this sequence.
+	for (const FLevelSequencePlaybackContext::FContextAndClient& ContextAndClient : FLevelSequencePlaybackContext::GetAvailableContextsAndClients(PlaybackContext->GetLevelSequence()))
+	{
+		if (ContextAndClient.Key == World && Cast<AActor>(ContextAndClient.Value) == Client)
+		{
+			PlaybackContext->OverrideWith(ContextAndClient.Key, ContextAndClient.Value);
+			return;
+		}
+	}
+
+	RaiseScriptingError(Client
+		? FString::Printf(TEXT("'%s' cannot preview the sequence in world '%s'; see GetPlaybackContextOptions"), *Client->GetPathName(), *World->GetPathName())
+		: FString::Printf(TEXT("World '%s' is not an option for the sequence; see GetPlaybackContextOptions"), *World->GetPathName()));
+}
+
+void ULevelSequenceEditorSubsystem::ResetPlaybackContext()
+{
+	if (const TSharedPtr<FLevelSequencePlaybackContext> PlaybackContext = GetActivePlaybackContext())
+	{
+		PlaybackContext->OverrideWith(nullptr, nullptr);
+	}
 }
 
 USequencerModuleScriptingLayer* ULevelSequenceEditorSubsystem::GetScriptingLayer()
