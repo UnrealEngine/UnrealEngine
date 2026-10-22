@@ -216,9 +216,10 @@ namespace HordeServer.Storage
 				GetGcRepairTotalAdmissionBucket(),
 			];
 			cancellationToken.ThrowIfCancellationRequested();
+			// A timed-out admission may still be applied; replaying it keeps the original queue scores.
 			RedisResult scriptResult = await _redisService.GetDatabase()
 				.ScriptEvaluateAsync(AdmitGcRepairCandidatesScript, keys, arguments)
-				.WaitAsync(cancellationToken);
+				.WaitAsync(s_gcRepairQueryTimeout, cancellationToken);
 			RedisResult[] values = ((RedisResult[]?)scriptResult)!;
 			long queueDepth = (long)values[1];
 			if ((long)values[0] != 0)

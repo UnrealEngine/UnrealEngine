@@ -1063,6 +1063,9 @@ namespace HordeServer.Storage
 		public string? LastCompletedBlobId { get; set; }
 		public DateTime? NextRetryAtUtc { get; set; }
 		public string? Reason { get; set; }
+		public int ConsecutiveFailures { get; set; }
+		public DateTime? LastFailureAtUtc { get; set; }
+		public string? LastFailure { get; set; }
 		public GcRepairTuning Tuning { get; set; } = new();
 		public GcRepairCounters Totals { get; set; } = new();
 		public Dictionary<string, GcRepairCounters> Namespaces { get; set; } = new();
@@ -1085,6 +1088,9 @@ namespace HordeServer.Storage
 				LastCompletedBlobId = run.LastCompletedBlobId?.ToString(),
 				NextRetryAtUtc = run.NextRetryAtUtc,
 				Reason = run.Reason,
+				ConsecutiveFailures = run.ConsecutiveFailures,
+				LastFailureAtUtc = run.LastFailureAtUtc,
+				LastFailure = run.LastFailure,
 				Tuning = run.Tuning,
 				Totals = run.Totals,
 				Namespaces = run.Namespaces.ToDictionary(x => x.NamespaceId.ToString(), x => x.Counters),

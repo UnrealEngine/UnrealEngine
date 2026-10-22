@@ -173,6 +173,10 @@ namespace HordeServer.Storage
 		public ObjectId? LastCompletedBlobId { get; set; }
 		public DateTime? NextRetryAtUtc { get; set; }
 		public string? Reason { get; set; }
+		/// <summary>Failures since the last checkpoint. Transient failures are retried with backoff until this reaches the configured limit.</summary>
+		public int ConsecutiveFailures { get; set; }
+		public DateTime? LastFailureAtUtc { get; set; }
+		public string? LastFailure { get; set; }
 		public GcRepairTuning Tuning { get; set; } = new GcRepairTuning();
 		public List<GcRepairNamespaceSummary> Namespaces { get; set; } = new List<GcRepairNamespaceSummary>();
 
@@ -200,6 +204,7 @@ namespace HordeServer.Storage
 	{
 		internal const int MaxNamespaceEntries = 512;
 		internal const int MaxSerializedBytes = 1024 * 1024;
+		static readonly TimeSpan s_queryTimeout = TimeSpan.FromSeconds(15);
 		readonly IMongoCollection<GcRepairRunDocument> _runs;
 
 		/// <summary>Uses Mongo's built-in unique document id to hold exactly one current or last run.</summary>
@@ -208,11 +213,17 @@ namespace HordeServer.Storage
 
 		internal IMongoCollection<GcRepairRunDocument> Collection => _runs;
 
-		internal Task<GcRepairRunDocument?> FindCurrentAsync(CancellationToken cancellationToken)
-			=> _runs.Find(x => x.Id == "current").FirstOrDefaultAsync(cancellationToken)!;
+		internal async Task<GcRepairRunDocument?> FindCurrentAsync(CancellationToken cancellationToken)
+		{
+			using CancellationTokenSource query = CreateQueryCancellation(cancellationToken);
+			return await _runs.Find(x => x.Id == "current", new FindOptions { MaxTime = s_queryTimeout }).FirstOrDefaultAsync(query.Token);
+		}
 
-		internal Task<GcRepairRunDocument?> FindAsync(ObjectId id, CancellationToken cancellationToken)
-			=> _runs.Find(x => x.Id == "current" && x.RunId == id).FirstOrDefaultAsync(cancellationToken)!;
+		internal async Task<GcRepairRunDocument?> FindAsync(ObjectId id, CancellationToken cancellationToken)
+		{
+			using CancellationTokenSource query = CreateQueryCancellation(cancellationToken);
+			return await _runs.Find(x => x.Id == "current" && x.RunId == id, new FindOptions { MaxTime = s_queryTimeout }).FirstOrDefaultAsync(query.Token);
+		}
 
 		internal async Task<GcRepairRunDocument> CreateAsync(GcRepairRunDocument run, CancellationToken cancellationToken)
 		{
@@ -260,9 +271,11 @@ namespace HordeServer.Storage
 			try
 			{
 				EnsureBounded(run);
+				// On a timeout the write may still have been applied; callers reload the run rather than trusting it.
+				using CancellationTokenSource query = CreateQueryCancellation(cancellationToken);
 				ReplaceOneResult result = await _runs.ReplaceOneAsync(
 					x => x.Id == "current" && x.RunId == run.RunId && x.Revision == revision,
-					run, cancellationToken: cancellationToken);
+					run, cancellationToken: query.Token);
 				return replaced = result.ModifiedCount == 1;
 			}
 			finally
@@ -278,10 +291,18 @@ namespace HordeServer.Storage
 		internal async Task FailInvalidAsync(GcRepairRunDocument run, string reason, DateTime utcNow, CancellationToken cancellationToken)
 		{
 			// Update only lifecycle fields so malformed payloads do not prevent stopping the run.
+			using CancellationTokenSource query = CreateQueryCancellation(cancellationToken);
 			await _runs.UpdateOneAsync(x => x.Id == "current" && x.RunId == run.RunId && x.Revision == run.Revision,
 				Builders<GcRepairRunDocument>.Update.Set(x => x.Status, GcRepairRunStatus.Failed)
 					.Set(x => x.Reason, reason).Set(x => x.FinishedAtUtc, utcNow).Set(x => x.UpdatedAtUtc, utcNow)
-					.Set(x => x.NextRetryAtUtc, null).Inc(x => x.Revision, 1), cancellationToken: cancellationToken);
+					.Set(x => x.NextRetryAtUtc, null).Inc(x => x.Revision, 1), cancellationToken: query.Token);
+		}
+
+		static CancellationTokenSource CreateQueryCancellation(CancellationToken cancellationToken)
+		{
+			CancellationTokenSource source = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+			source.CancelAfter(s_queryTimeout);
+			return source;
 		}
 
 		internal static bool IsTerminal(GcRepairRunStatus status)

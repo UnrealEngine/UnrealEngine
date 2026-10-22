@@ -2,12 +2,14 @@
 
 using System.Diagnostics;
 using System.Globalization;
+using System.Net.Sockets;
 using System.Text;
 using EpicGames.Horde.Storage;
 using Microsoft.Extensions.Logging;
 using MongoDB.Bson;
 using MongoDB.Bson.Serialization.Attributes;
 using MongoDB.Driver;
+using StackExchange.Redis;
 
 namespace HordeServer.Storage
 {
@@ -42,6 +44,7 @@ namespace HordeServer.Storage
 		const int MaxGcRepairReasonLength = 512;
 		DateTime _nextGcRepairThrottleLogUtc;
 		static readonly TimeSpan s_gcRepairQueryTimeout = TimeSpan.FromSeconds(15);
+		static readonly TimeSpan s_gcRepairPageBudget = TimeSpan.FromSeconds(60);
 		[BsonIgnoreExtraElements]
 		sealed class GcRepairBlobRecord
 		{
@@ -187,6 +190,10 @@ namespace HordeServer.Storage
 					return run;
 				}
 				ClearGcRepairWaits(run);
+				if (status == GcRepairRunStatus.Running)
+				{
+					ClearGcRepairFailures(run);
+				}
 				run.Status = status;
 				if (status == GcRepairRunStatus.Cancelled)
 				{
@@ -214,6 +221,7 @@ namespace HordeServer.Storage
 				if (run.Status != GcRepairRunStatus.Paused)
 				{
 					ClearGcRepairWaits(run);
+					ClearGcRepairFailures(run);
 				}
 				if (await _gcRepairRuns.TryReplaceAsync(run, _clock.UtcNow, cancellationToken))
 				{
@@ -266,7 +274,7 @@ namespace HordeServer.Storage
 				await ReplaceGcRepairRunAsync(run, cancellationToken);
 				Stopwatch elapsed = Stopwatch.StartNew();
 				DateTime started = _clock.UtcNow;
-				// Finish the current bounded page on a normal slice boundary. Query deadlines and host cancellation still apply.
+				// Finish the current page on a normal slice boundary. Per-call deadlines, the page budget and host cancellation still apply.
 				while (elapsed.Elapsed < TimeSpan.FromSeconds(30))
 				{
 					DateTime now = _clock.UtcNow > started + elapsed.Elapsed ? _clock.UtcNow : started + elapsed.Elapsed;
@@ -280,9 +288,7 @@ namespace HordeServer.Storage
 						await Task.Delay(delay, cancellationToken);
 					}
 					await CheckGcRepairControlAsync(run, cancellationToken);
-					using CancellationTokenSource page = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-					page.CancelAfter(TimeSpan.FromSeconds(30));
-					if (!await ProcessGcRepairPageAsync(run, page.Token))
+					if (!await ProcessGcRepairPageAsync(run, cancellationToken))
 					{
 						return;
 					}
@@ -298,15 +304,72 @@ namespace HordeServer.Storage
 			}
 			catch (Exception ex)
 			{
-				_logger.LogError(ex, "Pausing storage GC repair run {RunId}", run.RunId);
-				GcRepairRunDocument? latest = await _gcRepairRuns.FindAsync(run.RunId, cancellationToken);
-				if (latest?.Revision == run.Revision && latest.Status != GcRepairRunStatus.Paused && !GcRepairRunCollection.IsTerminal(latest.Status))
-				{
-					ClearGcRepairWaits(latest);
-					latest.Status = GcRepairRunStatus.Paused;
-					latest.Reason = TruncateGcRepairText(ex.Message, MaxGcRepairReasonLength);
-					await _gcRepairRuns.TryReplaceAsync(latest, _clock.UtcNow, cancellationToken);
-				}
+				await HandleGcRepairFailureAsync(run.RunId, ex, cancellationToken);
+			}
+		}
+
+		async Task HandleGcRepairFailureAsync(ObjectId runId, Exception ex, CancellationToken cancellationToken)
+		{
+			// Update the stored run, not the in-memory one: a write that timed out on the client may still have been applied,
+			// and only the stored counters match what was committed. If the run was paused or stopped meanwhile, that wins.
+			GcRepairRunDocument? latest = await _gcRepairRuns.FindAsync(runId, cancellationToken);
+			if (latest == null || latest.Status == GcRepairRunStatus.Paused || GcRepairRunCollection.IsTerminal(latest.Status))
+			{
+				_logger.LogInformation(ex, "Storage GC repair run {RunId} failed after it was stopped", runId);
+				return;
+			}
+
+			StorageConfig config = _storageConfig.CurrentValue;
+			DateTime now = _clock.UtcNow;
+			int failures = latest.ConsecutiveFailures + 1;
+			int maxFailures = config.GcRepairMaxConsecutiveFailures;
+			latest.ConsecutiveFailures = failures;
+			latest.LastFailureAtUtc = now;
+			latest.LastFailure = TruncateGcRepairText(ex.Message, MaxGcRepairReasonLength);
+			bool transient = IsTransientGcRepairFailure(ex, cancellationToken);
+			if (transient && failures < maxFailures)
+			{
+				latest.NextRetryAtUtc = now + GetGcRepairRetryDelay(failures, config);
+				latest.Reason = TruncateGcRepairText($"Retrying after transient failure {failures}/{maxFailures}: {ex.Message}", MaxGcRepairReasonLength);
+				_logger.LogWarning(ex, "Storage GC repair run {RunId} hit transient failure {Attempt}/{Max}, retrying at {RetryAt}", runId, failures, maxFailures, latest.NextRetryAtUtc);
+			}
+			else
+			{
+				_logger.LogError(ex, "Pausing storage GC repair run {RunId} after failure {Failures} (transient: {Transient})", runId, failures, transient);
+				ClearGcRepairWaits(latest);
+				latest.Status = GcRepairRunStatus.Paused;
+				latest.Reason = transient
+					? TruncateGcRepairText($"Paused after {failures} consecutive transient failures: {ex.Message}", MaxGcRepairReasonLength)
+					: latest.LastFailure;
+			}
+			// Losing this race is fine: the next tick reloads the run.
+			await _gcRepairRuns.TryReplaceAsync(latest, now, cancellationToken);
+		}
+
+		static TimeSpan GetGcRepairRetryDelay(int failures, StorageConfig config)
+		{
+			double seconds = Math.Min(config.GcRepairRetryBaseDelaySecs * Math.Pow(2.0, Math.Min(failures - 1, 30)), config.GcRepairRetryMaxDelaySecs);
+			return TimeSpan.FromSeconds(seconds * (0.8 + (0.4 * Random.Shared.NextDouble())));
+		}
+
+		/// <summary>
+		/// Whether a failure is a timeout or connection error that may succeed on retry. Anything unrecognized is not
+		/// transient, so it pauses the run.
+		/// </summary>
+		internal static bool IsTransientGcRepairFailure(Exception ex, CancellationToken hostToken)
+		{
+			switch (ex)
+			{
+				case AggregateException aggregate:
+					return aggregate.InnerExceptions.Count > 0 && aggregate.InnerExceptions.All(x => IsTransientGcRepairFailure(x, hostToken));
+				case OperationCanceledException:
+					// Host shutdown is not a failure; any other cancellation is one of our own deadlines.
+					return !hostToken.IsCancellationRequested;
+				case TimeoutException or MongoExecutionTimeoutException or MongoConnectionException or MongoNotPrimaryException
+					or MongoNodeIsRecoveringException or MongoConnectionPoolPausedException or RedisConnectionException or IOException or SocketException:
+					return true;
+				default:
+					return ex.InnerException != null && IsTransientGcRepairFailure(ex.InnerException, hostToken);
 			}
 		}
 
@@ -338,6 +401,7 @@ namespace HordeServer.Storage
 				return false;
 			}
 
+			Stopwatch pageTimer = Stopwatch.StartNew();
 			List<GcRepairEvaluation> evaluations = await EvaluateGcRepairPageAsync(run, page, cancellationToken);
 			for (int offset = 0; offset < page.Count;)
 			{
@@ -398,8 +462,15 @@ namespace HordeServer.Storage
 					run.LastCompletedBlobPath = page[offset + count - 1].Path;
 				}
 				run.Reason = null;
+				ClearGcRepairFailures(run);
 				await ReplaceGcRepairRunAsync(run, cancellationToken);
 				offset += count;
+				if (offset < page.Count && pageTimer.Elapsed > s_gcRepairPageBudget)
+				{
+					// Every segment ends in a checkpoint, so a slow page can stop here and continue on the next tick.
+					_logger.LogDebug("Storage GC repair run {RunId} stopped a slow page after {RowCount} of {PageCount} rows", run.RunId, offset, page.Count);
+					return false;
+				}
 			}
 			_logger.LogDebug("Storage GC repair run {RunId} completed page of {RowCount} rows; prefix {BlobPrefix}, last path {LastCompletedBlobPath}, last id {LastCompletedBlobId}",
 				run.RunId, page.Count, TruncateGcRepairText(run.BlobPrefix ?? String.Empty, MaxGcRepairReasonLength),
@@ -602,6 +673,7 @@ namespace HordeServer.Storage
 		static void CompleteGcRepairRun(GcRepairRunDocument run, DateTime utcNow)
 		{
 			ClearGcRepairWaits(run);
+			ClearGcRepairFailures(run);
 			run.Status = GcRepairRunStatus.Completed;
 			run.FinishedAtUtc = utcNow;
 		}
@@ -645,7 +717,7 @@ namespace HordeServer.Storage
 				(run.BlobPrefix == null ? run.LastCompletedBlobPath != null :
 					run.LastCompletedBlobId != null || (run.LastCompletedBlobPath is string path &&
 						(!IsValidGcRepairPath(path) || !path.StartsWith(run.BlobPrefix, StringComparison.Ordinal)))) ||
-				run.StartId >= run.EndId ||
+				run.StartId >= run.EndId || run.ConsecutiveFailures < 0 ||
 				(run.LastCompletedBlobId is ObjectId last && (last < run.StartId || last >= run.EndId)))
 			{
 				return false;
@@ -674,6 +746,13 @@ namespace HordeServer.Storage
 		{
 			run.NextRetryAtUtc = null;
 			run.Reason = null;
+		}
+
+		static void ClearGcRepairFailures(GcRepairRunDocument run)
+		{
+			run.ConsecutiveFailures = 0;
+			run.LastFailureAtUtc = null;
+			run.LastFailure = null;
 		}
 
 		void ValidateGcRepairRunConfiguration(GcRepairRunDocument run, StorageConfig config)

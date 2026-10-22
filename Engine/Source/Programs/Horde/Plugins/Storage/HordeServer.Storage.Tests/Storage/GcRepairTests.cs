@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.Collections.Concurrent;
+using System.Net;
 using EpicGames.Horde.Storage;
 using HordeServer.Server;
 using HordeServer.Storage;
@@ -8,7 +9,11 @@ using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Bson.Serialization;
 using MongoDB.Driver;
+using MongoDB.Driver.Core.Clusters;
+using MongoDB.Driver.Core.Configuration;
+using MongoDB.Driver.Core.Connections;
 using MongoDB.Driver.Core.Events;
+using MongoDB.Driver.Core.Servers;
 using Moq;
 using StackExchange.Redis;
 
@@ -558,16 +563,286 @@ namespace HordeServer.Tests.Storage
 			Assert.AreEqual(blob.Id, completed.LastCompletedBlobId);
 		}
 
-		StorageService CreateObservedStorageService(ConcurrentQueue<BsonDocument> commands)
+		[TestMethod]
+		public async Task TransientFailureSchedulesRetryWithoutPausingAsync()
 		{
-			MongoClientSettings settings = MongoService.GetClient().Settings.Clone();
-			settings.ClusterConfigurator = builder => builder.Subscribe<CommandStartedEvent>(x =>
+			await SetupRepairAsync();
+			DateTime time = FloorToSecond(Clock.UtcNow - TimeSpan.FromDays(1));
+			StorageService.BlobInfo first = CreateBlob(time, 1, NamespaceId, "transient/first", 1);
+			StorageService.BlobInfo second = CreateBlob(time, 2, NamespaceId, "transient/second", 1);
+			await StorageService.BlobCollection.InsertManyAsync([first, second]);
+			GcRepairRunDocument created = await CreateRunAsync(GcRepairMode.Report, GcRepairReferenceFilter.None, [first.Id, second.Id]);
+			int pageReadFailures = 1;
+			await using StorageService faulty = CreateFaultyStorageService(command =>
+				IsPageRead(command) && Interlocked.Decrement(ref pageReadFailures) >= 0 ? MongoFault.BeforeSend : MongoFault.None);
+
+			await faulty.TickGcRepairAsync(CancellationToken.None);
+			GcRepairRunDocument waiting = await GetRunAsync(created.RunId);
+			Assert.AreEqual(GcRepairRunStatus.Running, waiting.Status);
+			Assert.AreEqual(1, waiting.ConsecutiveFailures);
+			Assert.IsTrue((Clock.UtcNow - waiting.LastFailureAtUtc!.Value).Duration() < TimeSpan.FromMilliseconds(1));
+			Assert.IsNotNull(waiting.LastFailure);
+			Assert.IsTrue(waiting.Reason!.StartsWith("Retrying after transient failure 1/12", StringComparison.Ordinal));
+			AssertRetryDelay(waiting, TimeSpan.FromSeconds(30));
+			Assert.AreEqual(0L, waiting.Totals.Examined);
+			Assert.IsNull(waiting.LastCompletedBlobId);
+
+			await faulty.TickGcRepairAsync(CancellationToken.None);
+			Assert.AreEqual(waiting.Revision, (await GetRunAsync(created.RunId)).Revision);
+
+			Clock.UtcNow = waiting.NextRetryAtUtc!.Value;
+			await faulty.TickGcRepairAsync(CancellationToken.None);
+			GcRepairRunDocument completed = await GetRunAsync(created.RunId);
+			Assert.AreEqual(GcRepairRunStatus.Completed, completed.Status);
+			Assert.AreEqual(2L, completed.Totals.Examined);
+			Assert.AreEqual(0, completed.ConsecutiveFailures);
+			Assert.IsNull(completed.LastFailure);
+		}
+
+		[TestMethod]
+		public async Task RepeatedTransientFailuresPauseAfterLimitAsync()
+		{
+			await SetupRepairAsync(config =>
+			{
+				config.GcRepairRetryBaseDelaySecs = 30.0;
+				config.GcRepairRetryMaxDelaySecs = 60.0;
+				config.GcRepairMaxConsecutiveFailures = 4;
+			});
+			StorageService.BlobInfo blob = CreateBlob(FloorToSecond(Clock.UtcNow - TimeSpan.FromDays(1)), 1, NamespaceId, "repeated/blob", 1);
+			await StorageService.BlobCollection.InsertOneAsync(blob);
+			GcRepairRunDocument created = await CreateRunAsync(GcRepairMode.Report, GcRepairReferenceFilter.None, [blob.Id]);
+			await using StorageService faulty = CreateFaultyStorageService(command => IsPageRead(command) ? MongoFault.BeforeSend : MongoFault.None);
+
+			double[] expectedDelays = [30.0, 60.0, 60.0];
+			for (int attempt = 1; attempt <= expectedDelays.Length; attempt++)
+			{
+				await faulty.TickGcRepairAsync(CancellationToken.None);
+				GcRepairRunDocument waiting = await GetRunAsync(created.RunId);
+				Assert.AreEqual(GcRepairRunStatus.Running, waiting.Status);
+				Assert.AreEqual(attempt, waiting.ConsecutiveFailures);
+				AssertRetryDelay(waiting, TimeSpan.FromSeconds(expectedDelays[attempt - 1]));
+				Clock.UtcNow = waiting.NextRetryAtUtc!.Value;
+			}
+
+			await faulty.TickGcRepairAsync(CancellationToken.None);
+			GcRepairRunDocument paused = await GetRunAsync(created.RunId);
+			Assert.AreEqual(GcRepairRunStatus.Paused, paused.Status);
+			Assert.AreEqual(4, paused.ConsecutiveFailures);
+			Assert.IsTrue(paused.Reason!.StartsWith("Paused after 4 consecutive transient failures", StringComparison.Ordinal));
+			Assert.IsNull(paused.NextRetryAtUtc);
+			Assert.AreEqual(0L, paused.Totals.Examined);
+		}
+
+		[TestMethod]
+		public async Task TransientFailureAfterAmbiguousWriteKeepsServerStateAsync()
+		{
+			await SetupRepairAsync(config => config.Namespaces.Add(new NamespaceConfig { Id = s_secondNamespaceId, Backend = BackendId }));
+			DateTime time = FloorToSecond(Clock.UtcNow - TimeSpan.FromDays(1));
+			StorageService.BlobInfo first = CreateBlob(time, 1, NamespaceId, "ambiguous/first", 11);
+			StorageService.BlobInfo second = CreateBlob(time, 2, s_secondNamespaceId, "ambiguous/second", 13);
+			await StorageService.BlobCollection.InsertManyAsync([first, second]);
+			GcRepairRunDocument created = await CreateRunAsync(GcRepairMode.Enqueue, GcRepairReferenceFilter.None, [first.Id, second.Id]);
+			// The first run write marks the run as running; the second is the checkpoint after admitting the first segment.
+			int runWrites = 0;
+			await using StorageService faulty = CreateFaultyStorageService(command =>
+				IsRunWrite(command) && Interlocked.Increment(ref runWrites) == 2 ? MongoFault.AfterReply : MongoFault.None);
+
+			await faulty.TickGcRepairAsync(CancellationToken.None);
+			GcRepairRunDocument waiting = await GetRunAsync(created.RunId);
+			Assert.AreEqual(GcRepairRunStatus.Running, waiting.Status);
+			Assert.AreEqual(1, waiting.ConsecutiveFailures);
+			Assert.IsNotNull(waiting.NextRetryAtUtc);
+			Assert.AreEqual(first.Id, waiting.LastCompletedBlobId);
+			Assert.AreEqual(1L, waiting.Totals.Examined);
+			Assert.AreEqual(1L, waiting.Totals.Enqueued);
+			Assert.IsNull(await GetCheckScoreAsync(second.Id));
+
+			Clock.UtcNow = waiting.NextRetryAtUtc!.Value;
+			await faulty.TickGcRepairAsync(CancellationToken.None);
+			GcRepairRunDocument completed = await GetRunAsync(created.RunId);
+			Assert.AreEqual(GcRepairRunStatus.Completed, completed.Status);
+			Assert.AreEqual(2L, completed.Totals.Examined);
+			Assert.AreEqual(2L, completed.Totals.Enqueued);
+			Assert.AreEqual(24L, completed.Totals.EnqueuedBytes);
+			Assert.AreEqual(0, completed.ConsecutiveFailures);
+		}
+
+		[TestMethod]
+		public async Task AdminPauseDuringBackoffWinsAsync()
+		{
+			await SetupRepairAsync();
+			StorageService.BlobInfo blob = CreateBlob(FloorToSecond(Clock.UtcNow - TimeSpan.FromDays(1)), 1, NamespaceId, "admin/blob", 1);
+			await StorageService.BlobCollection.InsertOneAsync(blob);
+			GcRepairRunDocument created = await CreateRunAsync(GcRepairMode.Enqueue, GcRepairReferenceFilter.None, [blob.Id]);
+			bool pauseDuringRead = true;
+			int pageReadFailures = 2;
+			await using StorageService faulty = CreateFaultyStorageService(command =>
+			{
+				if (!IsPageRead(command) || Interlocked.Decrement(ref pageReadFailures) < 0)
+				{
+					return MongoFault.None;
+				}
+				if (pauseDuringRead)
+				{
+					pauseDuringRead = false;
+					StorageService.PauseGcRepairRunAsync(created.RunId, CancellationToken.None).GetAwaiter().GetResult();
+				}
+				return MongoFault.BeforeSend;
+			});
+
+			// An administrator pauses while the failing page is in flight; the failure must not overwrite the pause.
+			await faulty.TickGcRepairAsync(CancellationToken.None);
+			GcRepairRunDocument paused = await GetRunAsync(created.RunId);
+			Assert.AreEqual(GcRepairRunStatus.Paused, paused.Status);
+			Assert.AreEqual(0, paused.ConsecutiveFailures);
+			Assert.IsNull(paused.NextRetryAtUtc);
+
+			await StorageService.ResumeGcRepairRunAsync(created.RunId, CancellationToken.None);
+			await faulty.TickGcRepairAsync(CancellationToken.None);
+			GcRepairRunDocument waiting = await GetRunAsync(created.RunId);
+			Assert.AreEqual(GcRepairRunStatus.Running, waiting.Status);
+			Assert.AreEqual(1, waiting.ConsecutiveFailures);
+
+			// Pausing during the backoff keeps the failure state for diagnosis and stops the retry.
+			await StorageService.PauseGcRepairRunAsync(created.RunId, CancellationToken.None);
+			Clock.UtcNow = waiting.NextRetryAtUtc!.Value;
+			await faulty.TickGcRepairAsync(CancellationToken.None);
+			paused = await GetRunAsync(created.RunId);
+			Assert.AreEqual(GcRepairRunStatus.Paused, paused.Status);
+			Assert.AreEqual(1, paused.ConsecutiveFailures);
+			Assert.IsNotNull(paused.LastFailure);
+			Assert.IsNull(paused.NextRetryAtUtc);
+			Assert.AreEqual(0L, paused.Totals.Examined);
+			Assert.IsNull(await GetCheckScoreAsync(blob.Id));
+
+			GcRepairRunDocument resumed = await StorageService.ResumeGcRepairRunAsync(created.RunId, CancellationToken.None);
+			Assert.AreEqual(0, resumed.ConsecutiveFailures);
+			Assert.IsNull(resumed.LastFailure);
+			Assert.IsNull(resumed.LastFailureAtUtc);
+			await faulty.TickGcRepairAsync(CancellationToken.None);
+			GcRepairRunDocument completed = await GetRunAsync(created.RunId);
+			Assert.AreEqual(GcRepairRunStatus.Completed, completed.Status);
+			Assert.AreEqual(1L, completed.Totals.Enqueued);
+		}
+
+		[TestMethod]
+		public async Task TransientCheckpointFailureRetriesAndReplaysWithOriginalScoresAsync()
+		{
+			await SetupRepairAsync();
+			DateTime time = FloorToSecond(Clock.UtcNow - TimeSpan.FromDays(1));
+			StorageService.BlobInfo first = CreateBlob(time, 1, NamespaceId, "replay/first", 11);
+			StorageService.BlobInfo second = CreateBlob(time, 2, NamespaceId, "replay/second", 13);
+			await StorageService.BlobCollection.InsertManyAsync([first, second]);
+			GcRepairRunDocument created = await CreateRunAsync(GcRepairMode.Enqueue, GcRepairReferenceFilter.None, [first.Id, second.Id]);
+			// Fail the checkpoint after publication, before it reaches the server.
+			int runWrites = 0;
+			await using StorageService faulty = CreateFaultyStorageService(command =>
+				IsRunWrite(command) && Interlocked.Increment(ref runWrites) == 2 ? MongoFault.BeforeSend : MongoFault.None);
+
+			await faulty.TickGcRepairAsync(CancellationToken.None);
+			GcRepairRunDocument waiting = await GetRunAsync(created.RunId);
+			Assert.AreEqual(GcRepairRunStatus.Running, waiting.Status);
+			Assert.AreEqual(1, waiting.ConsecutiveFailures);
+			Assert.IsNull(waiting.LastCompletedBlobId);
+			Assert.AreEqual(0L, waiting.Totals.Examined);
+			double firstScore = await GetRequiredCheckScoreAsync(first.Id);
+			double secondScore = await GetRequiredCheckScoreAsync(second.Id);
+
+			Clock.UtcNow = waiting.NextRetryAtUtc!.Value;
+			await faulty.TickGcRepairAsync(CancellationToken.None);
+			GcRepairRunDocument completed = await GetRunAsync(created.RunId);
+			Assert.AreEqual(GcRepairRunStatus.Completed, completed.Status);
+			Assert.AreEqual(2L, completed.Totals.Examined);
+			Assert.AreEqual(2L, completed.Totals.Enqueued);
+			Assert.AreEqual(firstScore, await GetRequiredCheckScoreAsync(first.Id));
+			Assert.AreEqual(secondScore, await GetRequiredCheckScoreAsync(second.Id));
+		}
+
+		[TestMethod]
+		public void ClassifiesTransientFailures()
+		{
+			using CancellationTokenSource cancelled = new CancellationTokenSource();
+			cancelled.Cancel();
+			Assert.IsTrue(StorageService.IsTransientGcRepairFailure(new OperationCanceledException(), CancellationToken.None));
+			Assert.IsFalse(StorageService.IsTransientGcRepairFailure(new OperationCanceledException(), cancelled.Token));
+			Assert.IsTrue(StorageService.IsTransientGcRepairFailure(new TimeoutException(), CancellationToken.None));
+			Assert.IsTrue(StorageService.IsTransientGcRepairFailure(new RedisTimeoutException("timeout", CommandStatus.Sent), CancellationToken.None));
+			Assert.IsTrue(StorageService.IsTransientGcRepairFailure(new RedisConnectionException(ConnectionFailureType.SocketFailure, "socket"), CancellationToken.None));
+			Assert.IsTrue(StorageService.IsTransientGcRepairFailure(new MongoExecutionTimeoutException(new ConnectionId(new ServerId(new ClusterId(), new DnsEndPoint("localhost", 27017))), "maxTimeMS"), CancellationToken.None));
+			Assert.IsTrue(StorageService.IsTransientGcRepairFailure(new AggregateException(new TimeoutException(), new IOException()), CancellationToken.None));
+			Assert.IsTrue(StorageService.IsTransientGcRepairFailure(new MongoClientException("wrapped", new System.Net.Sockets.SocketException()), CancellationToken.None));
+			Assert.IsFalse(StorageService.IsTransientGcRepairFailure(new AggregateException(new TimeoutException(), new InvalidOperationException()), CancellationToken.None));
+			Assert.IsFalse(StorageService.IsTransientGcRepairFailure(new RedisServerException("ERR"), CancellationToken.None));
+			Assert.IsFalse(StorageService.IsTransientGcRepairFailure(new GcRepairConflictException("conflict"), CancellationToken.None));
+			Assert.IsFalse(StorageService.IsTransientGcRepairFailure(new GcRepairValidationException("invalid"), CancellationToken.None));
+			Assert.IsFalse(StorageService.IsTransientGcRepairFailure(new OverflowException(), CancellationToken.None));
+			Assert.IsFalse(StorageService.IsTransientGcRepairFailure(new InvalidOperationException(), CancellationToken.None));
+		}
+
+		enum MongoFault
+		{
+			None,
+			/// <summary>Fails the command before it reaches the server.</summary>
+			BeforeSend,
+			/// <summary>Applies the command on the server, then fails it on the client, as a timeout after a write can.</summary>
+			AfterReply,
+		}
+
+		static bool IsPageRead(BsonDocument command)
+			=> command.GetValue("aggregate", "") == "Storage.Blobs";
+
+		static bool IsRunWrite(BsonDocument command)
+			=> command.GetValue("update", "") == "Storage.GcRepair";
+
+		void AssertRetryDelay(GcRepairRunDocument run, TimeSpan expected)
+		{
+			Assert.IsNotNull(run.NextRetryAtUtc);
+			TimeSpan delay = run.NextRetryAtUtc.Value - Clock.UtcNow;
+			Assert.IsTrue(delay >= expected * 0.8 && delay <= expected * 1.2);
+		}
+
+		/// <summary>Creates a service whose Mongo commands, including run-document reads and writes, can fail on demand.</summary>
+		StorageService CreateFaultyStorageService(Func<BsonDocument, MongoFault> selectFault)
+		{
+			ConcurrentDictionary<long, bool> failAfterReply = new();
+			return CreateStorageService(builder => builder
+				.Subscribe<CommandStartedEvent>(x =>
+				{
+					if (!x.DatabaseNamespace.Equals(MongoService.Database.DatabaseNamespace))
+					{
+						return;
+					}
+					switch (selectFault(BsonSerializer.Deserialize<BsonDocument>(x.Command.ToBson())))
+					{
+						case MongoFault.BeforeSend:
+							throw new OperationCanceledException("Injected failure before send.");
+						case MongoFault.AfterReply:
+							failAfterReply[x.RequestId] = true;
+							break;
+					}
+				})
+				.Subscribe<CommandSucceededEvent>(x =>
+				{
+					if (failAfterReply.TryRemove(x.RequestId, out _))
+					{
+						throw new OperationCanceledException("Injected failure after reply.");
+					}
+				}), true);
+		}
+
+		StorageService CreateObservedStorageService(ConcurrentQueue<BsonDocument> commands)
+			=> CreateStorageService(builder => builder.Subscribe<CommandStartedEvent>(x =>
 			{
 				if (x.DatabaseNamespace.Equals(MongoService.Database.DatabaseNamespace))
 				{
 					commands.Enqueue(BsonSerializer.Deserialize<BsonDocument>(x.Command.ToBson()));
 				}
-			});
+			}), false);
+
+		StorageService CreateStorageService(Action<ClusterBuilder> configureCluster, bool includeRuns)
+		{
+			MongoClientSettings settings = MongoService.GetClient().Settings.Clone();
+			settings.ClusterConfigurator = configureCluster;
 			IMongoDatabase database = new MongoClient(settings).GetDatabase(MongoService.Database.DatabaseNamespace.DatabaseName);
 			Mock<IMongoService> mongo = new(MockBehavior.Strict);
 			mongo.SetupGet(x => x.Database).Returns(database);
@@ -575,7 +850,13 @@ namespace HordeServer.Tests.Storage
 				.Returns(database.GetCollection<StorageService.BlobInfo>("Storage.Blobs"));
 			mongo.Setup(x => x.GetCollection<StorageService.RefInfo>("Storage.Refs", It.IsAny<IEnumerable<MongoIndex<StorageService.RefInfo>>>()))
 				.Returns(database.GetCollection<StorageService.RefInfo>("Storage.Refs"));
-			return ActivatorUtilities.CreateInstance<StorageService>(ServiceProvider, mongo.Object);
+			if (!includeRuns)
+			{
+				return ActivatorUtilities.CreateInstance<StorageService>(ServiceProvider, mongo.Object);
+			}
+			mongo.Setup(x => x.GetCollection<GcRepairRunDocument>("Storage.GcRepair"))
+				.Returns(database.GetCollection<GcRepairRunDocument>("Storage.GcRepair"));
+			return ActivatorUtilities.CreateInstance<StorageService>(ServiceProvider, mongo.Object, new GcRepairRunCollection(mongo.Object));
 		}
 
 		async Task SetupRepairAsync(Action<StorageConfig>? configure = null)

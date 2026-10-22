@@ -111,6 +111,22 @@ namespace HordeServer.Storage
 		public GcRepairTuning GcRepairDefaults { get; set; } = new GcRepairTuning();
 
 		/// <summary>
+		/// Delay before a GC repair run retries after a transient failure (a database or Redis timeout or connection error).
+		/// Doubles with each consecutive failure up to <see cref="GcRepairRetryMaxDelaySecs"/>, with +/-20% jitter.
+		/// </summary>
+		public double GcRepairRetryBaseDelaySecs { get; set; } = 30.0;
+
+		/// <summary>
+		/// Maximum delay between GC repair retries after transient failures.
+		/// </summary>
+		public double GcRepairRetryMaxDelaySecs { get; set; } = 600.0;
+
+		/// <summary>
+		/// Number of consecutive failures without progress at which a GC repair run pauses instead of retrying.
+		/// </summary>
+		public int GcRepairMaxConsecutiveFailures { get; set; } = 12;
+
+		/// <summary>
 		/// List of storage backends
 		/// </summary>
 		public List<BackendConfig> Backends { get; set; } = new List<BackendConfig>();
@@ -141,6 +157,10 @@ namespace HordeServer.Storage
 			catch (ArgumentException ex)
 			{
 				throw new InvalidDataException("GcRepairDefaults contains invalid settings.", ex);
+			}
+			if (!(GcRepairRetryBaseDelaySecs > 0.0) || !(GcRepairRetryMaxDelaySecs >= GcRepairRetryBaseDelaySecs) || GcRepairMaxConsecutiveFailures < 1)
+			{
+				throw new InvalidDataException("GC repair retry settings require a positive base delay, a maximum delay at least as large, and at least one failure before pausing.");
 			}
 
 			// Create a lookup for backend configs, allowing later entries to override previous ones
