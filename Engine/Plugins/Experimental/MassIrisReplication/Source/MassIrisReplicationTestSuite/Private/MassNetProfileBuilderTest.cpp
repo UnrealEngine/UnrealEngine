@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AITestsCommon.h"
+#include "Mass/EntityElementTypes.h"
 #include "Mass/EntityManager.h"
 #include "MassEntityTestTypes.h"
 #include "MassNetFragments.h"
@@ -683,6 +684,62 @@ struct FReplicatedOnce_ParseExcludedFragmentPicker : FAITestBase
 	}
 };
 IMPLEMENT_AI_INSTANT_TEST(FReplicatedOnce_ParseExcludedFragmentPicker, "System.Mass.IrisReplication.ProfileBuilder.ReplicatedOnce.ParseExcludedFragmentPicker");
+
+
+// ExcludedFragments entries that are not Mass fragment types (config text and script edits bypass the
+// editor picker's BaseStruct filter) are dropped with a warning; FMassFragment itself is rejected, as in
+// the picker, and a real fragment next to them still resolves.
+struct FReplicatedOnce_ParseDropsNonFragmentTypes : FAITestBase
+{
+	virtual bool InstantTest() override
+	{
+		GetTestRunner().AddExpectedErrorPlain(TEXT("is not a type derived from FMassFragment"), EAutomationExpectedErrorFlags::Contains, 2);
+
+		const UScriptStruct* Fragment = FReplicatedOnceTestFragment_Mixed::StaticStruct();
+
+		UMassIrisReplicationSettings* Settings = NewObject<UMassIrisReplicationSettings>();
+		Settings->ExcludedFragments.Empty();
+		Settings->ExcludedProperties.Empty();
+		Settings->ReplicateOnceProperties.Empty();
+
+		FInstancedStruct NotAFragment;
+		NotAFragment.InitializeAs(TBaseStructure<FVector>::Get());
+		FInstancedStruct BaseFragment;
+		BaseFragment.InitializeAs(FMassFragment::StaticStruct());
+		FInstancedStruct RealFragment;
+		RealFragment.InitializeAs(Fragment);
+		Settings->ExcludedFragments.Add(NotAFragment);
+		Settings->ExcludedFragments.Add(BaseFragment);
+		Settings->ExcludedFragments.Add(RealFragment);
+
+		const FMassNetResolvedExclusions Parsed = FMassNetReplicationExclusions::Parse(*Settings);
+
+		AITEST_EQUAL("Only the real fragment is expected to be excluded", Parsed.ExcludedFragments.Num(), 1);
+		AITEST_TRUE("The real fragment is expected to be excluded", Parsed.IsFragmentExcluded(Fragment));
+		AITEST_FALSE("A non-fragment struct must not be excluded"
+			, Parsed.ExcludedFragments.Contains(FName(*TBaseStructure<FVector>::Get()->GetPathName())));
+		AITEST_FALSE("FMassFragment itself must not be excluded"
+			, Parsed.ExcludedFragments.Contains(FName(*FMassFragment::StaticStruct()->GetPathName())));
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FReplicatedOnce_ParseDropsNonFragmentTypes, "System.Mass.IrisReplication.ProfileBuilder.ReplicatedOnce.ParseDropsNonFragmentTypes");
+
+#if WITH_METADATA
+// Scripts edit the settings through the class default object, so the class must be a Python type. Pins this
+// class's own flags: PythonType set and BlueprintType not set on it (a parent's flags are not checked).
+struct FSettings_PythonTypeWithoutBlueprintType : FAITestBase
+{
+	virtual bool InstantTest() override
+	{
+		const UClass* SettingsClass = UMassIrisReplicationSettings::StaticClass();
+		AITEST_TRUE("UMassIrisReplicationSettings is expected to be a Python type", SettingsClass->HasMetaData(TEXT("PythonType")));
+		AITEST_FALSE("UMassIrisReplicationSettings is not expected to be a Blueprint type", SettingsClass->GetBoolMetaData(TEXT("BlueprintType")));
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FSettings_PythonTypeWithoutBlueprintType, "System.Mass.IrisReplication.Settings.PythonTypeWithoutBlueprintType");
+#endif // WITH_METADATA
 
 
 // A property listed in BOTH ExcludedProperties and ReplicateOnceProperties: Parse records both, and

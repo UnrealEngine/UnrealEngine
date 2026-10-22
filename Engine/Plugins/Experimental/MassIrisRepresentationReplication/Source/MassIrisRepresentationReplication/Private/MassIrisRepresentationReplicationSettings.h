@@ -15,7 +15,7 @@
  *
  * Auto-registers under Project Settings > Mass (UMassModuleSettings), backed by DefaultMass.ini.
  */
-UCLASS(config = Mass, defaultconfig, DisplayName = "Mass Iris Representation Replication")
+UCLASS(config = Mass, defaultconfig, DisplayName = "Mass Iris Representation Replication", meta = (PythonType))
 class UMassIrisRepresentationReplicationSettings : public UMassModuleSettings
 {
 	GENERATED_BODY()

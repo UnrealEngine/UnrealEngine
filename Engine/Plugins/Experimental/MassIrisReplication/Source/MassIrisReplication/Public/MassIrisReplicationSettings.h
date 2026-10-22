@@ -17,7 +17,9 @@
  * The exclusion / ReplicateOnce lists let a project opt fragments and fragment properties out of
  * replication - or mark them ReplicateOnce - WITHOUT editing the fragment source, which is the
  * only way to special-case core engine fragments (e.g. FTransformFragment) a project does not own.
- * See Docs/ReplicationExclusions.md.
+ * The lists are parsed once per process, at the first profile build (see MassNetReplicationExclusions.cpp);
+ * later edits take effect after a restart. In the editor that means restarting the editor: every PIE session
+ * reuses the first snapshot.
  *
  * IMPORTANT: the exclusion lists are part of the replication wire contract. They change the
  * auto-built schema layout, hence the SchemaId; server and client MUST share the same values. A
@@ -25,7 +27,7 @@
  *
  * Auto-registers under Project Settings > Mass (UMassModuleSettings), backed by DefaultMass.ini.
  */
-UCLASS(MinimalAPI, config = Mass, defaultconfig, DisplayName = "Mass Iris Replication")
+UCLASS(MinimalAPI, config = Mass, defaultconfig, DisplayName = "Mass Iris Replication", meta = (PythonType))
 class UMassIrisReplicationSettings : public UMassModuleSettings
 {
 	GENERATED_BODY()
@@ -38,7 +40,8 @@ public:
 	 *
 	 * Picked by type from a base-filtered dropdown of FMassFragment derivatives (FMassFragment itself excluded).
 	 * Sparse fragments are selectable but currently have no effect: archetype creation strips sparse elements, so they never reach the schema.
-	 * Only the chosen struct type is used - these entries hold no instance data. Empty/unset entries are ignored.
+	 * Only the chosen struct type is used - these entries hold no instance data. Empty/unset entries are ignored;
+	 * entries of any other struct type are ignored with a warning.
 	 */
 	UPROPERTY(EditAnywhere, config, Category = "Replication Exclusions"
 		, meta = (BaseStruct = "/Script/MassCore.MassFragment", ExcludeBaseStruct))

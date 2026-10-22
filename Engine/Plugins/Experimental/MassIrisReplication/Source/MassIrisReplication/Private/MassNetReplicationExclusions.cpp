@@ -16,6 +16,12 @@ namespace UE::MassNetExclusions::Private
 	 */
 	static bool bProjectDefaultBuilt = false;
 
+	/** Matches the ExcludedFragments picker filter (BaseStruct = MassFragment, ExcludeBaseStruct). */
+	static bool IsExcludableFragmentType(const UScriptStruct& FragmentType)
+	{
+		return &FragmentType != FMassFragment::StaticStruct() && FragmentType.IsChildOf(FMassFragment::StaticStruct());
+	}
+
 	/**
 	 * Strip a single leading UE type prefix (U/A/F/S/I) when followed by an uppercase letter, returning
 	 * the prefix-less form; a name with no such prefix is returned unchanged ("FFoo" -> "Foo", "Foo" ->
@@ -234,7 +240,17 @@ FMassNetResolvedExclusions FMassNetReplicationExclusions::Parse(const UMassIrisR
 		// IsFragmentExcluded for why path, not short name). No string normalization needed.
 		if (const UScriptStruct* FragmentType = Entry.GetScriptStruct())
 		{
-			Result.ExcludedFragments.Add(FName(*FragmentType->GetPathName()));
+			// The editor picker enforces this, but config text and script edits bypass it.
+			if (IsExcludableFragmentType(*FragmentType))
+			{
+				Result.ExcludedFragments.Add(FName(*FragmentType->GetPathName()));
+			}
+			else
+			{
+				UE_LOGF(LogMassIrisReplication, Warning
+					, "[Exclusions] ExcludedFragments entry '%ls' is not a type derived from FMassFragment - ignored."
+					, *FragmentType->GetPathName());
+			}
 		}
 		else
 		{
