@@ -1,8 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "TSRColorSpace.ush"
-#include "../CircleDOFCommon.ush"
-#include "../TSROutlinePacking.ush"
 #include "TSRReprojectionField.ush"
 #if TSR_SUPPORT_LENS_DISTORTION
 	#include "../LensDistortion.ush"
@@ -46,9 +44,6 @@ float MaxHistorySampleCount;
 float OutputToHistoryResolutionFractionSquare;
 float FlickeringFramePeriod;
 float ExposureOffsetFactor;
-uint bOutlineVisualize;
-float OutlineMovingSilhouetteThreshold;
-float OutlineFocusFadeRadius;
 
 Texture2D<float2>    PrevDistortingDisplacementTexture;
 Texture2D<float2>    ResurrectedDistortingDisplacementTexture;
@@ -63,16 +58,11 @@ Texture2D<uint>      ReprojectionJacobianTexture;
 Texture2D<uint>      ReprojectionVectorTexture;
 Texture2D<tsr_ushort_resource> IsMovingMaskTexture;
 Texture2D<tsr_ushort_resource> ThinGeometryTexture;
-Texture2D<tsr_half4_resource> DecimateMaskTexture;
+Texture2D<tsr_half2_resource> DecimateMaskTexture;
 Texture2D<tsr_half4_resource> HistoryRejectionTexture;
 Texture2D<tsr_half4_resource> MoireHistoryTexture;
 Texture2D<tsr_ushort_resource> AntiAliasMaskTexture;
 Texture2D<tsr_half4_resource> HistoryMetadataTexture;
-Texture2DArray<tsr_half2_resource> HistoryOutlineTexture;
-Texture2DArray<tsr_half_resource> HistoryOutlineValidityTexture;
-Texture2D<uint>      OutlineInputTexture;
-Texture2DArray<tsr_half_resource> PrevHistoryOutlineValidityTexture;
-Texture2DArray<float> OutlineDepthTexture;
 Texture2D<tsr_half3_resource> ResurrectedHistoryColorTexture;
 
 RWTexture2D<tsr_half4_resource> Output;
@@ -176,7 +166,7 @@ FDecimateMaskSample SampleDecimateMask(FContext Ctx)
 {
 	FDecimateMaskSample Decimate;
 
-	tsr_half2 DecimateMask = tsr_half2(DecimateMaskTexture[Ctx.InputPixelPos].rg);
+	tsr_half2 DecimateMask = tsr_half2(DecimateMaskTexture[Ctx.InputPixelPos]);
 	
 	tsr_ushort BitMask = tsr_ushort(DecimateMask.r * tsr_half(255.0));
 	Decimate.bIsOffScreen            = (BitMask & tsr_ushort(0x01)) != tsr_ushort(0);
@@ -227,97 +217,6 @@ tsr_half3 DisplayThinGeometry(FContext Ctx)
 	Color = select(bCameraCut == 0, Color, kPink);
 
 	return SampleTSROutputColor(Ctx) * Color;   
-}
-
-tsr_half3 DisplayOutline(FContext Ctx)
-{
-	tsr_half3 Gray = SampleTSROutputGray(Ctx);
-	if (bOutlineVisualize == 0)
-	{
-		return Gray * tsr_half(0.5);
-	}
-	FOutlineSideOutput Side = UnpackOutlineSideOutput(OutlineInputTexture[Ctx.InputPixelPos]);
-	tsr_half M = tsr_half(Side.M);
-	bool bResponsive = Side.bResponsive;
-	tsr_ushort Flags = tsr_ushort(round(HistoryRejectionTexture.SampleLevel(GlobalPointClampedSampler, Ctx.InputUV, 0).a * tsr_half(255.0)));
-	bool bValid = (Flags & tsr_ushort(OUTLINE_REJECTION_VALID)) != tsr_ushort(0);
-	bool bRing = (Flags & tsr_ushort(OUTLINE_REJECTION_RING)) != tsr_ushort(0);
-	bool bSilhouette = (Flags & tsr_ushort(OUTLINE_REJECTION_SILHOUETTE)) != tsr_ushort(0);
-	bResponsive = bResponsive || (Flags & tsr_ushort(OUTLINE_REJECTION_RESPONSIVE)) != tsr_ushort(0);
-
-	tsr_half3 Color = kWhite;
-	Color = select(bResponsive, kGreen, Color);
-	Color = select(bSilhouette, kCyan, Color);
-	Color = select(bRing, kOrange, Color);
-	Color = select(!bValid, kRed, Color);
-	Color = select(bCameraCut == 0, Color, kPink);
-	return Gray * Color * lerp(tsr_half(0.15), tsr_half(1.0), M);
-}
-
-tsr_half3 DisplayOutlineHistory(FContext Ctx)
-{
-	if (bOutlineVisualize == 0)
-	{
-		return SampleTSROutputGray(Ctx) * tsr_half(0.5);
-	}
-	float2 HistoryUV = ApplyScreenTransform(Ctx.ScreenPos, ScreenPosToHistoryUV);
-	HistoryUV = fastClamp(HistoryUV, HistoryInfo_UVViewportBilinearMin, HistoryInfo_UVViewportBilinearMax);
-	tsr_half M = tsr_half(HistoryOutlineTexture.SampleLevel(GlobalBilinearClampedSampler, float3(HistoryUV, 0.0), 0).x);
-	if (OutlineFocusFadeRadius > 0.0)
-	{
-		float SceneDepth = ConvertFromDeviceZ(OutlineDepthTexture[uint3(uint2(Ctx.InputPixelPos), 0)]);
-		tsr_half Defocused = saturate(tsr_half(abs(DepthToCoc(SceneDepth)) * 2.0 / OutlineFocusFadeRadius));
-		M = lerp(M, tsr_half(1.0), Defocused);
-	}
-	return M.xxx;
-}
-
-tsr_half3 DisplayOutlineDeltaV(FContext Ctx)
-{
-	tsr_half3 Gray = SampleTSROutputGray(Ctx);
-	if (bOutlineVisualize == 0)
-	{
-		return Gray * tsr_half(0.5);
-	}
-	tsr_half4 DecimateMask = tsr_half4(DecimateMaskTexture[Ctx.InputPixelPos]);
-	tsr_ushort Bits = tsr_ushort(round(DecimateMask.r * tsr_half(255.0)));
-	bool bMark = (Bits & tsr_ushort(OUTLINE_DECIMATE_MARK)) != tsr_ushort(0);
-	bool bInvalid = (Bits & tsr_ushort(OUTLINE_DECIMATE_INVALID)) != tsr_ushort(0);
-	float DeltaV = float(DecimateMask.b);
-	const bool bDeltaVMode = OutlineMovingSilhouetteThreshold >= 0.0;
-	bool bMoving = bDeltaVMode ? DeltaV > OutlineDecimateThreshold(OutlineMovingSilhouetteThreshold) : DecimateMask.g < tsr_half(1.0);
-	tsr_half3 Color = kWhite;
-	Color = select(bDeltaVMode && DeltaV > OutlineDecimateThreshold(0.5 * OutlineMovingSilhouetteThreshold), kYellow, Color);
-	Color = select(bMoving, kOrange, Color);
-	Color = select(bMark, kCyan, Color);
-	Color = select(bMark && bMoving, kRed, Color);
-	Color = select(bInvalid && !bMark, kBlue, Color);
-	Color = select(bCameraCut == 0, Color, kPink);
-	return Gray * Color;
-}
-
-tsr_half3 DisplayOutlineValidityFlip(FContext Ctx)
-{
-	tsr_half3 Gray = SampleTSROutputGray(Ctx);
-	if (bOutlineVisualize == 0)
-	{
-		return Gray * tsr_half(0.5);
-	}
-	float2 HistoryUV = ApplyScreenTransform(Ctx.ScreenPos, ScreenPosToHistoryUV);
-	HistoryUV = fastClamp(HistoryUV, HistoryInfo_UVViewportBilinearMin, HistoryInfo_UVViewportBilinearMax);
-	tsr_half CurrentM = tsr_half(HistoryOutlineTexture.SampleLevel(GlobalBilinearClampedSampler, float3(HistoryUV, 0.0), 0).x);
-	tsr_half Validity = tsr_half(HistoryOutlineValidityTexture.SampleLevel(GlobalBilinearClampedSampler, float3(HistoryUV, 0.0), 0).x);
-	FReprojectionFieldSample Reprojection = SampleReprojectionField(Ctx);
-	float2 PrevHistoryUV = ApplyScreenTransform(Reprojection.PrevScreenPos, ScreenPosToPrevHistoryBufferUV);
-	PrevHistoryUV = fastClamp(PrevHistoryUV, PrevHistoryInfo_UVViewportBilinearMin, PrevHistoryInfo_UVViewportBilinearMax);
-	tsr_half PrevValidity = tsr_half(PrevHistoryOutlineValidityTexture.SampleLevel(GlobalBilinearClampedSampler, float3(PrevHistoryUV, 0.0), 0).x);
-	PrevValidity = select(Reprojection.bIsOffScreen, tsr_half(0.0), PrevValidity);
-	tsr_half3 Color = kWhite;
-	Color = select(Validity < tsr_half(254.5 / 255.0), kGreen, Color);
-	Color = select(Validity < PrevValidity - tsr_half(0.5 / 255.0), kOrange, Color);
-	Color = select(Validity <= tsr_half(0.5 / 255.0) && PrevValidity > tsr_half(0.5), kRed, Color);
-	Color = select(bCameraCut == 0, Color, kPink);
-	return Gray * Color * lerp(tsr_half(0.15), tsr_half(1.0), CurrentM);
 }
 
 tsr_half3 DisplayHistoryRejection(FContext Ctx)
@@ -680,22 +579,6 @@ void VisualizeCS(
 	else if (VisualizeId == 15)
 	{
 		OutputColor = DisplayThinGeometry(Ctx);
-	}
-	else if (VisualizeId == 16)
-	{
-		OutputColor = DisplayOutline(Ctx);
-	}
-	else if (VisualizeId == 17)
-	{
-		OutputColor = DisplayOutlineHistory(Ctx);
-	}
-	else if (VisualizeId == 18)
-	{
-		OutputColor = DisplayOutlineDeltaV(Ctx);
-	}
-	else if (VisualizeId == 19)
-	{
-		OutputColor = DisplayOutlineValidityFlip(Ctx);
 	}
 
 	{

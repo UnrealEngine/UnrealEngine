@@ -20,7 +20,6 @@
 #include "Materials/MaterialExpressionFirstPersonOutput.h"
 #include "Materials/MaterialExpressionTemporalResponsivenessOutput.h"
 #include "Materials/MaterialExpressionMotionVectorWorldOffsetOutput.h"
-#include "Materials/MaterialExpressionOutlineLerp.h"
 #include "Materials/MaterialGrassDataProvider.h"
 #include "Materials/MaterialExpressionSetMaterialAttributes.h"
 #include "Materials/MaterialExpressionMaterialAttributeLayers.h"
@@ -104,7 +103,6 @@ FMaterialCachedExpressionData::FMaterialCachedExpressionData()
 	, bHasCustomizedUVs(false)
 	, bHasMeshPaintTexture(false)
 	, bHasWorldPosition(false)
-	, bHasOutlineLerp(false)
 {
 	QualityLevelsUsed.AddDefaulted(EMaterialQualityLevel::Num);
 #if WITH_EDITORONLY_DATA
@@ -732,17 +730,6 @@ void FMaterialCachedExpressionData::UpdateForExpressions(const FMaterialCachedEx
 		else if (Expression->IsA(UMaterialExpressionActorPositionWS::StaticClass()))
 		{
 			bHasWorldPosition = true;
-		}
-		else if (UMaterialExpressionOutlineLerp* OutlineLerp = Cast<UMaterialExpressionOutlineLerp>(Expression))
-		{
-			bHasOutlineLerp = true;
-			OutlineLerpParameters.SetNumZeroed(int32(EOutlineLerpCachedParameter::Num));
-			OutlineLerpParameters[int32(EOutlineLerpCachedParameter::LuminanceFactorR)] = OutlineLerp->LuminanceFactors.R;
-			OutlineLerpParameters[int32(EOutlineLerpCachedParameter::LuminanceFactorG)] = OutlineLerp->LuminanceFactors.G;
-			OutlineLerpParameters[int32(EOutlineLerpCachedParameter::LuminanceFactorB)] = OutlineLerp->LuminanceFactors.B;
-			OutlineLerpParameters[int32(EOutlineLerpCachedParameter::DesaturationFraction)] = OutlineLerp->DesaturationFraction;
-			OutlineLerpParameters[int32(EOutlineLerpCachedParameter::LineScaleMax)] = OutlineLerp->LineScaleMax;
-			OutlineLerpParameters[int32(EOutlineLerpCachedParameter::FocusFadeRadius)] = OutlineLerp->FocusFadeRadius;
 		}
 		else if (UMaterialExpressionMaterialAttributeLayers* LayersExpression = Cast<UMaterialExpressionMaterialAttributeLayers>(Expression))
 		{

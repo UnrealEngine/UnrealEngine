@@ -8,7 +8,6 @@
 #include "NeuralPostProcess.h"
 
 class UMaterialInterface;
-class FMaterial;
 struct FPostProcessMaterialInputs;
 class FViewInfo;
 
@@ -36,8 +35,6 @@ BEGIN_SHADER_PARAMETER_STRUCT(FPostProcessMaterialParameters, )
 	SHADER_PARAMETER(uint32, ManualStencilReferenceValue)
 	SHADER_PARAMETER(uint32, ManualStencilTestMask)
 	SHADER_PARAMETER(uint32, UserSceneTextureSceneColorInput)
-	SHADER_PARAMETER(uint32, bOutlineLerpSideOutput)
-	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, OutlineLerpOutput)
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
 
@@ -70,9 +67,6 @@ struct FHighResolutionScreenshotMaskInputs
 	UMaterialInterface* MaskMaterial = nullptr;
 	UMaterialInterface* CaptureRegionMaterial = nullptr;
 };
-
-/** The material the post process material pass draws for this interface, or nullptr. */
-const FMaterial* GetPostProcessMaterialToRender(const FViewInfo& View, bool bManualStencilTest, const UMaterialInterface* MaterialInterface);
 
 bool IsHighResolutionScreenshotMaskEnabled(const FViewInfo& View);
 bool IsPathTracingVarianceTextureRequiredInPostProcessMaterial(const FViewInfo& View);

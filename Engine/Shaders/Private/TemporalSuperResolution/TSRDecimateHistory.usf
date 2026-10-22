@@ -23,15 +23,12 @@
 /** Whether to compile the thin geometry coverage reprojection.*/
 #define CONFIG_THIN_GEOMETRY_COVERAGE_REPROJECTION (DIM_THIN_GEOMETRY_COVERAGE_REPROJECTION)
 
-#define CONFIG_OUTLINE (DIM_OUTLINE)
-#define OUTLINE_DECIMATE_HISTORY 1
-
 //------------------------------------------------------- PARAMETERS
 
 float4x4 RotationalClipToPrevClip;
 
 Texture2D<uint> DilatedReprojectionVectorTexture;
-#if CONFIG_RESURRECTION_REPROJECTION || CONFIG_OUTLINE
+#if CONFIG_RESURRECTION_REPROJECTION
 	Texture2D<float2> ClosestDepthTexture;
 #else
 	Texture2D<float> ClosestDepthTexture;
@@ -75,17 +72,7 @@ RWTexture2DArray<tsr_half4_resource> ReprojectedHistoryMoireOutput;
     RWTexture2DArray<tsr_half_resource> ReprojectedHistoryCoverageOutput;
 #endif
 RWTexture2DArray<uint> ReprojectionFieldOutput;
-#if CONFIG_OUTLINE
-RWTexture2D<tsr_half4_resource> DecimateMaskOutput;
-#else
 RWTexture2D<tsr_half2_resource> DecimateMaskOutput;
-#endif
-
-#if CONFIG_OUTLINE
-	RWTexture2DArray<float> DepthHistoryOutput;
-#endif
-
-#include "TSROutline.ush"
 
 
 //------------------------------------------------------- DEBUG
@@ -293,10 +280,6 @@ void DecimateHistoryCS(
 #endif
 	bool bHasReprojectionOffset;
 	tsr_half ReprojectionEdge;
-	#if CONFIG_OUTLINE
-		float OutlineMaxDeltaV = 0.0;
-		float OutlineObjectMotionPx = 0.0;
-	#endif
 	ISOLATE
 	{
 		uint EncodedReprojectionVectorNeighborhood[CONFIG_BUTTERFLY_SAMPLES];
@@ -321,11 +304,7 @@ void DecimateHistoryCS(
 					DeviceZ = DeviceZAndPrevDeviceZ.g;
 				#endif
 			#else
-				#if CONFIG_OUTLINE
-					float DeviceZAndPrevDeviceZ = ClosestDepthTexture[InputPixelPos].r;
-				#else
-					float DeviceZAndPrevDeviceZ = ClosestDepthTexture[InputPixelPos];
-				#endif
+				float DeviceZAndPrevDeviceZ = ClosestDepthTexture[InputPixelPos];
 				DeviceZ = 0.0;
 			#endif
 			
@@ -355,9 +334,6 @@ void DecimateHistoryCS(
 			ComputePixelVelocityNeighborhood(EncodedReprojectionVectorNeighborhood, /* out */ PixelVelocityNeighborhood);
 
 			ReprojectionEdge = ComputeReprojectionEdge(PixelVelocityNeighborhood);
-			#if CONFIG_OUTLINE
-				OutlineMaxDeltaV = OutlineMaxDeltaVelocity(PixelVelocityNeighborhood);
-			#endif
 			ReprojectionEdge = select(PremilinaryReprojectionEdge > tsr_half(0.9), PremilinaryReprojectionEdge, ReprojectionEdge);
 			ReprojectionEdge = select(bHasReprojectionOffset, ReprojectionEdge, tsr_half(1.0));
 		}
@@ -417,9 +393,6 @@ void DecimateHistoryCS(
 	tsr_half  ReprojectedHistoryGuideUncertainty;
 	bool bIsParallaxDisocclusion;
 	bool bReprojectionHollFill;
-	#if CONFIG_OUTLINE
-		uint GeometryEncodedReprojectionVector = 0;
-	#endif
 	//ISOLATE
 	{
 		#if CONFIG_SCENE_COLOR_ALPHA
@@ -463,9 +436,6 @@ void DecimateHistoryCS(
 
 		float2 ScreenPos = ApplyScreenTransform(float2(InputPixelPos), InputPixelPosToScreenPos);
 		float2 ScreenVelocity = DecodeReprojectionVector(DilatedEncodedReprojectionVector);
-		#if CONFIG_OUTLINE
-			GeometryEncodedReprojectionVector = DilatedEncodedReprojectionVector;
-		#endif
 		
 		// Compute the parralax rejection mask
 		float2 HoleFillingPixelVelocity;
@@ -511,37 +481,6 @@ void DecimateHistoryCS(
 #endif
 		select(bIsResurrectionOffScreen, tsr_ushort(0x10), tsr_ushort(0x0));
 
-	#if CONFIG_OUTLINE
-	{
-		tsr_ushort2 InputPixelPos = (
-			Map8x8Tile2x2Lane(GroupThreadIndex) +
-			(tsr_ushort2(InputInfo_ViewportMin) + tsr_ushort2(GroupId) * tsr_ushort2(TILE_SIZE, TILE_SIZE)));
-
-		float2 ScreenPos = ApplyScreenTransform(float2(InputPixelPos), InputPixelPosToScreenPos);
-		float2 ScreenVelocity = DecodeReprojectionVector(GeometryEncodedReprojectionVector);
-		float ClosestDeviceZ = abs(ClosestDepthTexture[InputPixelPos].g);
-
-		bool bGeometryInvalid;
-		bool bDilationMark;
-		OutlineGeometricValidation(
-			InputPixelPos, ScreenPos, ScreenVelocity, PrevDeviceZ, ClosestDeviceZ, DeviceZError,
-			bIsOffScreen, bIsParallaxDisocclusion,
-			/* out */ bGeometryInvalid,
-			/* out */ bDilationMark);
-
-		DecimateBitMask |=
-			select(bGeometryInvalid, tsr_ushort(OUTLINE_DECIMATE_INVALID), tsr_ushort(0x0)) |
-			select(bDilationMark,    tsr_ushort(OUTLINE_DECIMATE_MARK),    tsr_ushort(0x0));
-
-		{
-			float4 PrevClip = mul(float4(ScreenPos, ClosestDeviceZ, 1.0), View.ClipToPrevClip);
-			float2 StaticPrevScreenPos = PrevClip.xy / PrevClip.w;
-			float2 ObjectMotion = ((ScreenPos - ScreenVelocity) - StaticPrevScreenPos) * (0.5 * InputInfo_ViewportSize);
-			OutlineObjectMotionPx = length(ObjectMotion);
-		}
-	}
-	#endif
-
 	// Output full res
 	ISOLATE
 	{
@@ -586,11 +525,7 @@ void DecimateHistoryCS(
 		}
 		#endif
 		
-		#if CONFIG_OUTLINE
-			DecimateMaskOutput[OutputPixelPos] = tsr_half4(tsr_half(DecimateBitMask) * rcp(tsr_half(255.0)), ReprojectionEdge, tsr_half(saturate(OutlineMaxDeltaV / OUTLINE_DECIMATE_DELTAV_SCALE)), tsr_half(saturate(OutlineObjectMotionPx / OUTLINE_DECIMATE_DELTAV_SCALE)));
-		#else
-			DecimateMaskOutput[OutputPixelPos] = tsr_half2(tsr_half(DecimateBitMask) * rcp(tsr_half(255.0)), ReprojectionEdge);
-		#endif
+		DecimateMaskOutput[OutputPixelPos] = tsr_half2(tsr_half(DecimateBitMask) * rcp(tsr_half(255.0)), ReprojectionEdge);
 
 		// Selectively overwrite the reprojection field
 		{

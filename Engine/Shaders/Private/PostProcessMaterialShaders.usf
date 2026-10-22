@@ -161,11 +161,6 @@ FMaterialVertexParameters GetPostProcessMaterialVSParameters(float2 UV)
 
 #if (FEATURE_LEVEL > FEATURE_LEVEL_ES3_1)
 
-#include "TSROutlinePacking.ush"
-
-uint bOutlineLerpSideOutput;
-RWTexture2D<uint> OutlineLerpOutput;
-
 #if VERTEXSHADER
 
 void MainVS(
@@ -378,15 +373,6 @@ void MainPS(
   #endif
 	EmissiveColor = GetMaterialEmissive(PixelMaterialInputs);
 #endif // SUBSTRATE_ENABLED
-
-#if HAVE_GetOutlineLerpOutput0
-	BRANCH
-	if (bOutlineLerpSideOutput)
-	{
-		EmissiveColor = GetOutlineLerpOutput0(Parameters);
-		OutlineLerpOutput[uint2(SvPosition.xy)] = PackOutlineSideOutput(GetOutlineLerpOutput1(Parameters), GetOutlineLerpOutput2(Parameters), GetOutlineLerpOutput3(Parameters));
-	}
-#endif
 
 #ifdef POST_PROCESS_PROPAGATE_ALPHA_INPUT
 	Alpha = SceneTextureLookup(float2(0,0), PPI_PropagatedAlpha, false).r;
@@ -606,4 +592,4 @@ void MainPS(
 #endif
 	OutColor = FullSceneColor;
 }
-#endif // FEATURE_LEVEL > FEATURE_LEVEL_ES3_1
+#endif // FEATURE_LEVEL > FEATURE_LEVEL_ES3_1

@@ -820,9 +820,6 @@ struct FTSRHistory
 	TRefCountPtr<IPooledRenderTarget> GuideUncertaintyArray;
 	TRefCountPtr<IPooledRenderTarget> MoireArray;
 	TRefCountPtr<IPooledRenderTarget> CoverageArray;
-	TRefCountPtr<IPooledRenderTarget> DepthArray;
-	TRefCountPtr<IPooledRenderTarget> OutlineArray;
-	TRefCountPtr<IPooledRenderTarget> OutlineValidityArray;
 
 	// Frame's input and output resolution.
 	FIntRect InputViewportRect;
