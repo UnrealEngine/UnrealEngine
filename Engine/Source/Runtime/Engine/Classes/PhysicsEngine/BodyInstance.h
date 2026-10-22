@@ -362,15 +362,15 @@ struct FBodyInstance : public FBodyInstanceCore
 	int16 InstanceBoneIndex;
 
 	/** Override the project-settings position iteration count for this body (if bOverrideIterationCounts is set). Increasing this will be more CPU intensive, but better stabilized. 0 will lead to unresolved penetration and no static friction. */
-	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category=Physics, meta = (editcondition = "bOverrideIterationCounts", InlineEditConditionToggle, ClampMin = "0", UIMin = "0"))
+	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category=Physics, meta = (editcondition = "bOverrideIterationCounts", ClampMin = "0", UIMin = "0"))
 	uint8 PositionSolverIterationCount;
 
 	/** Override the project-settings velocity iteration count for this body (if bOverrideIterationCounts is set). Increasing this will be more CPU intensive, but better stabilized. 0 will lead to unresolved restitution and lower quality dynamic friction. */
-	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category = Physics, meta = (editcondition = "bOverrideIterationCounts", InlineEditConditionToggle, ClampMin = "0", UIMin = "0"))
+	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category = Physics, meta = (editcondition = "bOverrideIterationCounts", ClampMin = "0", UIMin = "0"))
 	uint8 VelocitySolverIterationCount;
 
 	/** Override the project-settings projection iteration count for this body (if bOverrideIterationCounts is set). Usually 0 or 1. */
-	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category = Physics, meta = (editcondition = "bOverrideIterationCounts", InlineEditConditionToggle, ClampMin = "0", UIMin = "0"))
+	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category = Physics, meta = (editcondition = "bOverrideIterationCounts", ClampMin = "0", UIMin = "0"))
 	uint8 ProjectionSolverIterationCount;
 
 private:
@@ -1100,6 +1100,9 @@ public:
 
 	// Enable or disable the use of iteration count overrides
 	ENGINE_API void SetOverrideIterationCounts(bool bOverride);
+
+	// Whether the per-body iteration counts are used
+	bool GetOverrideIterationCounts() const { return bOverrideIterationCounts != 0; }
 
 	// Get the per-body position iterations (or -1 if bOverrideIterationCounts is false)
 	int32 GetPositionSolverIterationCount() const { return (!!bOverrideIterationCounts) ? PositionSolverIterationCount : -1; }

@@ -1039,10 +1039,14 @@ void USkeletalMeshComponent::InstantiatePhysicsAssetBodies_Internal(const UPhysi
 
 			BodyInst->bStartAwake = UseRootBodyIndex >= 0 ? BodyInstance.bStartAwake : true;	//We don't allow customization here. Just use whatever the component is set to
 
-			//Copying code from BodyInstance here, every body instance get same iteration count
-			BodyInst->PositionSolverIterationCount = BodyInstance.PositionSolverIterationCount;
-			BodyInst->VelocitySolverIterationCount = BodyInstance.VelocitySolverIterationCount;
-			BodyInst->ProjectionSolverIterationCount = BodyInstance.ProjectionSolverIterationCount;
+			// An iteration count override on the component applies to every body. Without one, each body keeps the override from its physics asset body.
+			if(BodyInstance.GetOverrideIterationCounts())
+			{
+				BodyInst->PositionSolverIterationCount = BodyInstance.PositionSolverIterationCount;
+				BodyInst->VelocitySolverIterationCount = BodyInstance.VelocitySolverIterationCount;
+				BodyInst->ProjectionSolverIterationCount = BodyInstance.ProjectionSolverIterationCount;
+				BodyInst->SetOverrideIterationCounts(true);
+			}
 
 			if(BodyIdx == UseRootBodyIndex)
 			{
