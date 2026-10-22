@@ -17,6 +17,11 @@
 	"EnabledByDefault": false,
 	"Modules": [
 		{
+			"Name": "MetaHumanTechLandmarkTracking",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
+		},
+		{
 			"Name": "MetaHumanTechEditState",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"
@@ -33,6 +38,14 @@
 		}
 	],
 	"Plugins": [
+		{
+			"Name": "NNERuntimeORT",
+			"Enabled": true
+		},
+		{
+			"Name": "MetaHumanTrackingContent",
+			"Enabled": true
+		},
 		{
 			"Name": "RigLogic",
 			"Enabled": true

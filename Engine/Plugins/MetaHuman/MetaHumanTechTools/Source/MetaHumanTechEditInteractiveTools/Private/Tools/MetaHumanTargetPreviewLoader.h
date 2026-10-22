@@ -73,7 +73,6 @@ public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnRemoved, FName);
 	FOnRemoved OnRemoved;
 private:
-	friend class FMetaHumanTargetPreviewLoaderTest;
 	struct FRequest
 	{
 		FMetaHumanTargetPreviewSelection Selection;

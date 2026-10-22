@@ -12,6 +12,7 @@ public class MetaHumanTechEditState : ModuleRules
 		{
 			"Core",
 			"CoreUObject",
+			"Engine",
 			"MetaHumanSDKRuntime",
 		});
 	}

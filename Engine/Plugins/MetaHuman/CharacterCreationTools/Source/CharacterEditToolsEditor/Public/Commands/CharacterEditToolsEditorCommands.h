@@ -56,6 +56,9 @@ public:
 	/** Activates the Conform From Template tool. */
 	TSharedPtr<FUICommandInfo> BeginConformFromTemplateTool;
 
+	/** Activates the head-only custom mesh preview and editing tool. */
+	TSharedPtr<FUICommandInfo> BeginConformFromCustomMeshTool;
+
 	/** Loads the Head & Body palette. */
 	TSharedPtr<FUICommandInfo> LoadHeadAndBodyTools;
 
@@ -93,6 +96,8 @@ protected:
 		REGISTER_CHARACTER_TOOL_COMMAND(LoadImportTools, "Import", "Import external mesh or data to drive your character's head and body shape.", "Import", RadioButton);
 
 		REGISTER_CHARACTER_TOOL_COMMAND(BeginConformFromTemplateTool, "From Template", "Conform the character's head, and its body where it has one, to a template mesh.", "ConformFromTemplate", ToggleButton);
+
+		REGISTER_CHARACTER_TOOL_COMMAND(BeginConformFromCustomMeshTool, "From Custom Mesh", "Preview a custom head mesh and edit its fitting inputs.", "ConformFromCustomMesh", ToggleButton);
 
 		REGISTER_CHARACTER_TOOL_COMMAND(LoadHeadAndBodyTools, "Head & Body", "Main editing workspace for sculpting the head shape, blending features, and configuring body proportions.", "HeadAndBody", RadioButton);
 

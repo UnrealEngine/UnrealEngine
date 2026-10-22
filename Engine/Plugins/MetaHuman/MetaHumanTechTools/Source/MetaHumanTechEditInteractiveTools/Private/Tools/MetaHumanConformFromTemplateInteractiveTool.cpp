@@ -1,8 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Tools/MetaHumanConformFromTemplateInteractiveTool.h"
-#include "Tools/MetaHumanConformTargetScene.h"
-#include "Tools/MetaHumanTargetPreviewLoader.h"
+#include "Tools/MetaHumanConformPreview.h"
 #include "Tools/MetaHumanConformTargetPreviewMaterialConfig.h"
 
 // AssetRegistry
@@ -237,6 +236,7 @@ void UMetaHumanConformFromTemplateInteractiveTool::Setup()
 
 	SetToolDisplayName(DisplayName);
 
+	UCharacterPreviewMaterialTool* PreviewMaterialTool = nullptr;
 	if (const UCharacterEditToolRegistry* Registry =
 			GetToolManager()->GetContextObjectStore()->FindContext<UCharacterEditToolRegistry>())
 	{
@@ -247,15 +247,6 @@ void UMetaHumanConformFromTemplateInteractiveTool::Setup()
 	Properties = NewObject<UMetaHumanConformFromTemplateInteractiveToolProperties>(this);
 	AddToolPropertySource(Properties);
 	Properties->RestoreProperties(this);
-	Properties->bHasGrayAppearance = PreviewMaterialTool.IsValid()
-		&& PreviewMaterialTool->HasAppearance(GrayAppearanceName);
-	Properties->bUseGrayMaterialOnMetaHuman &= Properties->bHasGrayAppearance;
-	if (PreviewMaterialTool.IsValid())
-	{
-		PreviewAppearanceChangedHandle = PreviewMaterialTool->OnChanged.AddUObject(
-			this, &UMetaHumanConformFromTemplateInteractiveTool::HandlePreviewAppearanceChanged);
-	}
-	UpdateCharacterAppearance();
 
 	// Stamped after the restore so they describe this character, not a cached value from the last one.
 	Properties->bHasBodyModel = HasBodyModel();
@@ -264,80 +255,54 @@ void UMetaHumanConformFromTemplateInteractiveTool::Setup()
 
 	const IToolsContextQueriesAPI* ContextQueries = GetToolManager()->GetContextQueriesAPI();
 	UWorld* PreviewWorld = ContextQueries ? ContextQueries->GetCurrentEditingWorld() : nullptr;
-	if (IsValid(PreviewWorld))
-	{
-		TargetScene = NewObject<UMetaHumanConformTargetScene>(this);
-		TargetScene->Initialize(PreviewWorld);
-		UContextObjectStore* Store = GetToolManager()->GetContextObjectStore();
-		UMetaHumanTargetPreviewCache* Cache = Store->FindContext<UMetaHumanTargetPreviewCache>();
-		if (!Cache)
+	Preview = NewObject<UMetaHumanConformPreview>(this);
+	Preview->Initialize(PreviewWorld, GetToolManager()->GetContextObjectStore(), Properties, PreviewMaterialTool, GrayAppearanceName,
+		FSimpleDelegate::CreateWeakLambda(this, [this]()
 		{
-			Cache = NewObject<UMetaHumanTargetPreviewCache>(Store);
-			Store->AddContextObject(Cache);
-		}
-		TargetPreviewLoader = NewObject<UMetaHumanTargetPreviewLoader>(this);
-		TargetPreviewLoader->Initialize(Cache);
-		TargetPreviewLoader->OnRemoved.AddWeakLambda(this, [this](FName Slot) { TargetScene->RemoveSlot(Slot); });
-		TargetPreviewLoader->OnReady.AddWeakLambda(this, [this](FName Slot, UObject* Asset, UMaterialInterface* Material,
-			TSharedPtr<const UE::MetaHuman::TargetPreview::FBuildResult, ESPMode::ThreadSafe> Result)
-		{
-			TargetScene->ReplaceSlot(Slot, Asset, Material, *Result);
-			TargetScene->SetMeshLocation(Properties->TargetMeshOffset);
-			UpdateTargetAppearance();
-		});
-		UpdateTargetScene();
-	}
+			OnPropertyModifiedDirectlyByTool.Broadcast(Properties);
+		}));
+	UpdateTargetScene();
 }
 
 void UMetaHumanConformFromTemplateInteractiveTool::OnTick(float DeltaTime)
 {
 	Super::OnTick(DeltaTime);
-	if (TargetPreviewLoader) { TargetPreviewLoader->Tick(); }
+	if (Preview)
+	{
+		Preview->Tick();
+	}
 }
 
 bool UMetaHumanConformFromTemplateInteractiveTool::IsTargetPreviewBusy() const
 {
-	return TargetPreviewLoader && TargetPreviewLoader->IsBusy();
+	return Preview && Preview->IsBusy();
 }
 
 FText UMetaHumanConformFromTemplateInteractiveTool::GetTargetPreviewStatus() const
 {
-	return TargetPreviewLoader ? TargetPreviewLoader->GetStatus() : FText::GetEmpty();
+	return Preview ? Preview->GetStatus() : FText::GetEmpty();
 }
 
 void UMetaHumanConformFromTemplateInteractiveTool::CancelTargetPreview()
 {
-	if (TargetPreviewLoader) { TargetPreviewLoader->Cancel(); }
+	if (Preview)
+	{
+		Preview->Cancel();
+	}
 }
 
 void UMetaHumanConformFromTemplateInteractiveTool::Shutdown(EToolShutdownType ShutdownType)
 {
-	if (TargetPreviewLoader)
-	{
-		TargetPreviewLoader->Shutdown();
-		TargetPreviewLoader = nullptr;
-	}
-	if (TargetScene)
-	{
-		TargetScene->Shutdown();
-		TargetScene = nullptr;
-	}
-
 	if (IsValid(Properties))
 	{
 		Properties->SaveProperties(this);
 	}
 	Properties = nullptr;
-	if (PreviewMaterialTool.IsValid())
+	if (Preview)
 	{
-		PreviewMaterialTool->OnChanged.Remove(PreviewAppearanceChangedHandle);
-		if (PreviewMaterialTool->GetPreviewAppearance() == GrayAppearanceName)
-		{
-			PreviewMaterialTool->ClearPreviewAppearance();
-		}
+		Preview->Shutdown();
+		Preview = nullptr;
 	}
-	PreviewAppearanceChangedHandle.Reset();
-	PreviewMaterialTool.Reset();
 
 	EditTool.Reset();
 
@@ -352,15 +317,8 @@ void UMetaHumanConformFromTemplateInteractiveTool::OnPropertyModified(UObject* P
 	{
 		return;
 	}
-	if (Property->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanConformFromTemplateInteractiveToolProperties, bUseGrayMaterialOnMetaHuman)
-		|| Property->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanConformFromTemplateInteractiveToolProperties, MetaHumanMeshColor)
-		|| Property->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanConformFromTemplateInteractiveToolProperties, MetaHumanOpacity))
+	if (Preview && Preview->HandlePropertyModified(Property->GetFName()))
 	{
-		UpdateCharacterAppearance();
-		if (Property->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanConformFromTemplateInteractiveToolProperties, bUseGrayMaterialOnMetaHuman))
-		{
-			UpdateTargetAppearance();
-		}
 		return;
 	}
 
@@ -380,23 +338,16 @@ void UMetaHumanConformFromTemplateInteractiveTool::OnPropertyModified(UObject* P
 	}
 	else if (Property->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanConformFromTemplateInteractiveToolProperties, TargetMeshOffset))
 	{
-		if (TargetScene)
+		if (Preview)
 		{
-			TargetScene->SetMeshLocation(Properties->TargetMeshOffset);
+			Preview->UpdatePlacement();
 		}
-	}
-	else if (Property->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanConformFromTemplateInteractiveToolProperties, bUsePreviewMaterial)
-		|| Property->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanConformFromTemplateInteractiveToolProperties, TargetMeshOpacity)
-		|| Property->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanConformFromTemplateInteractiveToolProperties, TargetMeshColor)
-		|| Property->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanConformFromTemplateInteractiveToolProperties, Overlay))
-	{
-		UpdateTargetAppearance();
 	}
 }
 
 void UMetaHumanConformFromTemplateInteractiveTool::UpdateTargetScene()
 {
-	if (!TargetScene || !IsValid(Properties))
+	if (!Preview || !Preview->GetScene() || !IsValid(Properties))
 	{
 		return;
 	}
@@ -423,93 +374,7 @@ void UMetaHumanConformFromTemplateInteractiveTool::UpdateTargetScene()
 			AddSelection(PartSlot.Mesh, PartSlot.PartName);
 		}
 	}
-	TargetPreviewLoader->SetSelections(MoveTemp(Selections));
-	TargetScene->SetMeshLocation(Properties->TargetMeshOffset);
-	UpdateTargetAppearance();
-}
-
-void UMetaHumanConformFromTemplateInteractiveTool::UpdateTargetAppearance()
-{
-	if (!TargetScene || !IsValid(Properties))
-	{
-		return;
-	}
-
-	if (!Properties->bUsePreviewMaterial)
-	{
-		TargetScene->SetTargetMaterialsFromMeshes();
-		return;
-	}
-
-	if (!TargetScene->SetTargetTranslucentMaterial())
-	{
-		TargetScene->SetTargetMaterialsFromMeshes();
-		UE_LOGF(LogMetaHumanTechEditInteractiveTools, Warning,
-			"The conform target preview material could not be loaded; source materials remain in use");
-		return;
-	}
-
-	TargetScene->SetMaterialOpacity(Properties->TargetMeshOpacity);
-	TargetScene->SetMaterialColor(Properties->TargetMeshColor);
-	constexpr float OverlayOffset = 100.0f;
-	if (!Properties->bUseGrayMaterialOnMetaHuman)
-	{
-		TargetScene->SetMeshDepthOffset(0.0f);
-		return;
-	}
-	switch (Properties->Overlay)
-	{
-	case EMetaHumanConformTargetOverlay::OverlayTarget:
-		TargetScene->SetMeshDepthOffset(-OverlayOffset);
-		break;
-	case EMetaHumanConformTargetOverlay::OverlayCharacter:
-		TargetScene->SetMeshDepthOffset(OverlayOffset);
-		break;
-	case EMetaHumanConformTargetOverlay::NoOverlay:
-	default:
-		TargetScene->SetMeshDepthOffset(0.0f);
-		break;
-	}
-}
-
-void UMetaHumanConformFromTemplateInteractiveTool::UpdateCharacterAppearance()
-{
-	if (!PreviewMaterialTool.IsValid() || !IsValid(Properties))
-	{
-		return;
-	}
-	if (Properties->bUseGrayMaterialOnMetaHuman)
-	{
-		// Seed parameters before activating so observers see only the final material instances.
-		PreviewMaterialTool->SetPreviewMaterialParameters(GrayAppearanceName, Properties->MetaHumanMeshColor,
-			Properties->MetaHumanOpacity);
-		if (PreviewMaterialTool->GetPreviewAppearance() != GrayAppearanceName)
-		{
-			if (!PreviewMaterialTool->SetPreviewAppearance(GrayAppearanceName))
-			{
-				Properties->bUseGrayMaterialOnMetaHuman = false;
-				OnPropertyModifiedDirectlyByTool.Broadcast(Properties);
-			}
-		}
-	}
-	else if (PreviewMaterialTool->GetPreviewAppearance() == GrayAppearanceName)
-	{
-		PreviewMaterialTool->ClearPreviewAppearance();
-	}
-}
-
-void UMetaHumanConformFromTemplateInteractiveTool::HandlePreviewAppearanceChanged()
-{
-	if (IsValid(Properties) && PreviewMaterialTool.IsValid())
-	{
-		const bool bIsGray = PreviewMaterialTool->GetPreviewAppearance() == GrayAppearanceName;
-		if (Properties->bUseGrayMaterialOnMetaHuman != bIsGray)
-		{
-			Properties->bUseGrayMaterialOnMetaHuman = bIsGray;
-			OnPropertyModifiedDirectlyByTool.Broadcast(Properties);
-			UpdateTargetAppearance();
-		}
-	}
+	Preview->SetSelections(MoveTemp(Selections));
 }
 
 void UMetaHumanConformFromTemplateInteractiveTool::RefreshHeadMeshClass()

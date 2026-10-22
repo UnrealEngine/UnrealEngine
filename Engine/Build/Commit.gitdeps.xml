@@ -97763,6 +97763,7 @@
     <File Name="Engine/Plugins/MetaHuman/CharacterCreationTools/Content/UI/Icons/Tool_Materials_Makeup.svg" Hash="7fa2b11dbfb6a0e1e3a197195291b6db47378094" />
     <File Name="Engine/Plugins/MetaHuman/CharacterCreationTools/Content/UI/Icons/Tool_Materials_Skin.svg" Hash="eb5a56329afbebddaec6117ba47f9f112b0bda02" />
     <File Name="Engine/Plugins/MetaHuman/CharacterCreationTools/Content/UI/Icons/Tool_Wardrobe_Active.svg" Hash="d07779e2bfac7f1c9ed55b51ca4420a2e5f23d24" />
+    <File Name="Engine/Plugins/MetaHuman/CharacterCreationTools/Content/UI/Icons/Tools_Import_FromCustomMesh.svg" Hash="9ac43c0f9935557f3a50f97b4fd26ba76c07e256" />
     <File Name="Engine/Plugins/MetaHuman/CharacterCreationTools/Content/UI/Icons/Tools_Import_FromTemplate.svg" Hash="7843312bee997e73dff9aa92762d71d75b6d9bfe" />
     <File Name="Engine/Plugins/MetaHuman/CharacterCreationTools/Content/Viewport/DA_DefaultViewportConfig.uasset" Hash="4d9b07d1395f403b06dc9d342b64e05bec0c9013" />
     <File Name="Engine/Plugins/MetaHuman/CharacterCreationTools/Resources/Icon128.png" Hash="83aa95e34ac71c85763bcdb49e15e748be70feba" />

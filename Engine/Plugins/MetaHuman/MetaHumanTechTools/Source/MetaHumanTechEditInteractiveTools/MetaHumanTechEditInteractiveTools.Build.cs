@@ -15,30 +15,34 @@ public class MetaHumanTechEditInteractiveTools : ModuleRules
 			"Engine",
 			"DeveloperSettings",
 			"InteractiveToolsFramework",
-			"CharacterEditTools",
 			"CharacterEditInteractiveTools",
-			"MetaHumanTechEditTools",
 			"MetaHumanCoreTechLib",
+			"MetaHumanTechEditState",
+			"Slate",
+			"SlateCore",
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
-			"EditorInteractiveToolsFramework",
+			"CharacterEditTools",
+			"MetaHumanTechEditTools",
+			"GeometryCore",
 			"InputCore",
 			"UnrealEd",
 			"PropertyEditor",
 			"AssetRegistry",
 			"AssetTools",
-			"ContentBrowser",
-			"GeometryCore",
 			"GeometryFramework",
 			"MeshConversion",
 			"MeshDescription",
 			"StaticMeshDescription",
 			"ModelingComponents",
 			"RigLogicModule",
-			"Slate",
-			"SlateCore",
+			"MetaHumanTechLandmarkTracking",
+			"NNE",
+			"MetaHumanImageViewer",
+			"RHI",
+			"MetaHumanCoreTech",
 		});
 	}
 }

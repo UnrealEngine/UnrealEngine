@@ -1,0 +1,705 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "MHTechCurveController.h"
+
+#include "Algo/AllOf.h"
+#include "MHTechContourState.h"
+#include "Polygon2.h"
+
+#define LOCTEXT_NAMESPACE "MHTechCurveController"
+
+FMHTechCurveController::FMHTechCurveController(TObjectPtr<UMHTechContourState> InCurveData, EMHTechCurveDisplayMode InMode)
+	: ContourData(InCurveData.Get()), DisplayMode(InMode)
+{
+}
+
+void FMHTechCurveController::InitializeContoursFromConfig(const FFrameTrackingContourData& InDefaultContourData, const FString& InConfigVersion)
+{
+	ContourData->ContourDataConfigVersion = InConfigVersion;
+	ContourData->FrameTrackingContourData = InDefaultContourData;
+	GenerateCurveDataPostTrackingDataChange();
+}
+
+void FMHTechCurveController::UpdateFromContourData(const FFrameTrackingContourData& InTrackingData, bool bUpdateVisibility)
+{
+	for (const TPair<FString, FTrackingContour>& Contour : InTrackingData.TrackingContours)
+	{
+		const FString& Name = Contour.Key;
+		FTrackingContour* TrackingContour = ContourData->FrameTrackingContourData.TrackingContours.Find(Name);
+
+		if (TrackingContour)
+		{
+			TrackingContour->DensePoints = Contour.Value.DensePoints;
+			TrackingContour->DensePointsConfidence = Contour.Value.DensePointsConfidence;
+
+			if (bUpdateVisibility)
+			{
+				TrackingContour->State.bVisible = true;
+				TrackingContour->State.bActive = true;
+				ContourData->ManuallyModifiedCurves.Remove(Name);
+			}
+		}
+	}
+
+	GenerateCurveDataPostTrackingDataChange();
+	UpdateContourDelegate.Broadcast();
+}
+
+void FMHTechCurveController::UpdateIndividualCurves(const FFrameTrackingContourData& InTrackingData)
+{
+	for (const TPair<FString, FTrackingContour>& Contour : InTrackingData.TrackingContours)
+	{
+		const FString& Name = Contour.Key;
+		FTrackingContour* TrackingContour = ContourData->FrameTrackingContourData.TrackingContours.Find(Name);
+
+		if (TrackingContour)
+		{
+			TrackingContour->DensePoints = Contour.Value.DensePoints;
+			TrackingContour->DensePointsConfidence = Contour.Value.DensePointsConfidence;
+		}
+
+		if (ContourData->ReducedContourData.Contains(Name))
+		{
+			ContourData->ReducedContourData[Name] = GetReducedContourForTrackingContour(Contour);
+		}
+	}
+
+	RecreateControlVertexIds();
+	GenerateDrawDataForDensePoints();
+	GenerateCurvesFromControlVertices();
+	UpdateContourDelegate.Broadcast();
+}
+
+void FMHTechCurveController::RecreateCurvesFromReducedData()
+{
+	GenerateCurvesFromControlVertices();
+	UpdateContourDelegate.Broadcast();
+}
+
+void FMHTechCurveController::SetCurveSelection(const TSet<FString>& InSelectedCurves, bool bClearPointSelection)
+{
+	ClearCurveSelection();
+
+	for (const FString& SelectedContour : InSelectedCurves)
+	{
+		FTrackingContour* Contour = ContourData->FrameTrackingContourData.TrackingContours.Find(SelectedContour);
+		if (Contour)
+		{
+			Contour->State.bSelected = true;
+		}
+	}
+
+	OnCurvesSelectedDelegate.Broadcast(bClearPointSelection);
+}
+
+void FMHTechCurveController::ResolveCurveSelectionFromSelectedPoints(const TSet<int32>& InSelectedPoints)
+{
+	TSet<FString> AllCurveNamesFromSelection;
+	TSet<FString> SelectedCurves;
+
+	for (const int32 Id : InSelectedPoints)
+	{
+		const FMHTechControlVertex* Vert = ContourData->GetControlVertexFromPointId(Id);
+		if (Vert)
+		{
+			AllCurveNamesFromSelection.Append(Vert->CurveNames);
+		}
+	}
+
+	for (const FString& Name : AllCurveNamesFromSelection)
+	{
+		TArray<int32> Ids = ContourData->GetPointIdsWithEndpointsForCurve(Name);
+		bool bAllVerticesSelected = Algo::AllOf(Ids, [&InSelectedPoints](const int32& Id) { return InSelectedPoints.Contains(Id); });
+
+		if (bAllVerticesSelected)
+		{
+			SelectedCurves.Add(Name);
+		}
+	}
+
+	SetCurveSelection(SelectedCurves, false);
+}
+
+TPair<bool, bool> FMHTechCurveController::GetCurveSelectedAndActiveStatus(const FString& InCurve)
+{
+	TPair<bool, bool> SelectedAndActiveStatus = { false, false };
+	FTrackingContour* Contour = ContourData->FrameTrackingContourData.TrackingContours.Find(InCurve);
+	if (Contour)
+	{
+		SelectedAndActiveStatus = { Contour->State.bSelected, Contour->State.bActive };
+	}
+
+	return SelectedAndActiveStatus;
+}
+
+void FMHTechCurveController::GenerateCurvesFromControlVertices()
+{
+	TMap<FString, TArray<FVector2D>> MHTechShapeAnnotationGeneratedCurves = MHTechShapeAnnotationWrapper.GetDrawingSplinesFromContourData(ContourData.Get());
+	ContourData->SetContourDataForDrawing(MHTechShapeAnnotationGeneratedCurves);
+}
+
+void FMHTechCurveController::GenerateDrawDataForDensePoints()
+{
+	TMap<FString, TArray<FVector2D>> TrackingCurves;
+	for (const TPair<FString, FTrackingContour>& Contour : ContourData->FrameTrackingContourData.TrackingContours)
+	{
+		TArray<FVector2D> Points = Contour.Value.DensePoints;
+		// End points and single point curves are drawn as control vertices
+		if (Points.Num() > 1)
+		{
+			TrackingCurves.Add(Contour.Key, Points);
+		}
+	}
+
+	ContourData->SetFullCurveContourDataForDrawing(TrackingCurves);
+}
+
+void FMHTechCurveController::ClearCurveSelection()
+{
+	for (TPair<FString, FTrackingContour>& Contour : ContourData->FrameTrackingContourData.TrackingContours)
+	{
+		Contour.Value.State.bSelected = false;
+	}
+}
+
+void FMHTechCurveController::GenerateCurveDataPostTrackingDataChange()
+{
+	CreateControlVertices();
+	GenerateDrawDataForDensePoints();
+
+	if (DisplayMode == EMHTechCurveDisplayMode::Editing)
+	{
+		GenerateCurvesFromControlVertices();
+	}
+}
+
+void FMHTechCurveController::ModifyViewportEndPointSelectionForCurveVisibility(const FString& InCurveName, const FString& InEndPointName)
+{
+	TSet<int32>& ViewportSelection = ViewportPointSelectionRetrieverDelegate().Execute();
+	if (const FTrackingContour* CurveData = ContourData->FrameTrackingContourData.TrackingContours.Find(InCurveName))
+	{
+		const TArray<FMHTechControlVertex> EndPointVertices = ContourData->GetControlVerticesForCurve(InEndPointName);
+		if (EndPointVertices.IsEmpty())
+		{
+			return;
+		}
+		const FMHTechControlVertex& EndPointVertex = EndPointVertices.Last();
+		TArray<FMHTechControlVertex> OtherEndpointCurvePoints;
+		for (const FString& Curve : EndPointVertex.CurveNames)
+		{
+			const FTrackingContour* EndpointCurve = ContourData->FrameTrackingContourData.TrackingContours.Find(Curve);
+			if (Curve != InCurveName && EndpointCurve && EndpointCurve->State.bVisible)
+			{
+				OtherEndpointCurvePoints.Append(ContourData->GetControlVerticesForCurve(Curve));
+			}
+		}
+
+		// Check if any vertex is selected on any other curve endpoint might be on to make sure we don't de-select it
+		if (Algo::NoneOf(
+				OtherEndpointCurvePoints, [ViewportSelection](const FMHTechControlVertex& InVert) { return ViewportSelection.Contains(InVert.PointId); }))
+		{
+			ViewportSelection.Remove(EndPointVertex.PointId);
+		}
+	}
+}
+
+void FMHTechCurveController::ClearContourData()
+{
+	ContourData->FrameTrackingContourData.TrackingContours.Empty();
+}
+
+void FMHTechCurveController::OffsetSelectedPoints(const TSet<int32>& InSelectedPoints, const FVector2D& InOffset)
+{
+	for (const int32 PointId : InSelectedPoints)
+	{
+		FMHTechControlVertex* Vertex = ContourData->GetControlVertexFromPointId(PointId);
+		if (Vertex && ContourData->ControlVertexIsVisible(*Vertex))
+		{
+			Vertex->PointPosition -= InOffset;
+			ContourData->ManuallyModifiedCurves.Append(Vertex->CurveNames);
+		}
+	}
+
+	GenerateCurvesFromControlVertices();
+}
+
+void FMHTechCurveController::MoveSelectedPoint(const FVector2D& InNewPosition, const int32 InPointId)
+{
+	FMHTechControlVertex* Vertex = ContourData->GetControlVertexFromPointId(InPointId);
+	if (Vertex)
+	{
+		Vertex->PointPosition = InNewPosition;
+		GenerateCurvesFromControlVertices();
+
+		ContourData->ManuallyModifiedCurves.Append(Vertex->CurveNames);
+	}
+}
+
+void FMHTechCurveController::UpdateDensePointsAfterDragging(const TSet<int32>& InDraggedIds)
+{
+	TSet<FString> ModifiedCurves;
+	for (const int32 Id : InDraggedIds)
+	{
+		const FMHTechControlVertex* Vertex = ContourData->GetControlVertexFromPointId(Id);
+		if (Vertex)
+		{
+			ModifiedCurves.Append(Vertex->CurveNames);
+		}
+		if (Vertex && Vertex->bIsSinglePointCurve && !Vertex->CurveNames.IsEmpty())
+		{
+			const FString CurveName = Vertex->CurveNames.Last();
+			FTrackingContour* Contour = ContourData->FrameTrackingContourData.TrackingContours.Find(CurveName);
+			if (Contour)
+			{
+				Contour->DensePoints = { Vertex->PointPosition };
+			}
+		}
+	}
+
+	TMap<FString, TArray<FVector2D>> MHTechShapeAnnotationGeneratedCurves = MHTechShapeAnnotationWrapper.GetDrawingSplinesFromContourData(ContourData.Get());
+
+	for (TPair<FString, TArray<FVector2D>>& GeneratedCurve : MHTechShapeAnnotationGeneratedCurves)
+	{
+		if (!ModifiedCurves.Contains(GeneratedCurve.Key))
+		{
+			continue;
+		}
+		FTrackingContour* Contour = ContourData->FrameTrackingContourData.TrackingContours.Find(GeneratedCurve.Key);
+		if (Contour && Contour->DensePoints.Num() > 1)
+		{
+			Contour->DensePoints = GeneratedCurve.Value;
+		}
+	}
+
+	ClearCurveSelection();
+
+	constexpr bool bClearPoints = true;
+	OnCurvesSelectedDelegate.Broadcast(bClearPoints);
+}
+
+void FMHTechCurveController::HandleUndoOperation()
+{
+	bool bClearPoints = true;
+	RecreateCurvesFromReducedData();
+	GenerateDrawDataForDensePoints();
+	OnCurvesSelectedDelegate.Broadcast(bClearPoints);
+}
+
+void FMHTechCurveController::ClearDrawData()
+{
+	ContourData->ClearGeneratedDrawData();
+	UpdateContourDelegate.Broadcast();
+}
+
+void FMHTechCurveController::ResolvePointSelectionOnCurveVisibilityChanged(const TArray<FString>& InCurveNames, bool bInSingleCurve, bool bInIsHiding)
+{
+	if (bInIsHiding && ViewportPointSelectionRetrieverDelegate().IsBound() && !InCurveNames.IsEmpty())
+	{
+		TSet<int32>& ViewportSelection = ViewportPointSelectionRetrieverDelegate().Execute();
+		if (bInSingleCurve)
+		{
+			// If hiding individual curves we need to make sure end-points remain selected if adjacent curves have selection
+			FString CurveName = InCurveNames.Last();
+			if (const FTrackingContour* CurveData = ContourData->FrameTrackingContourData.TrackingContours.Find(CurveName))
+			{
+				for (const FMHTechControlVertex& ControlVert : ContourData->GetControlVerticesForCurve(CurveName))
+				{
+					ViewportSelection.Remove(ControlVert.PointId);
+				}
+
+				if (!CurveData->StartPointName.IsEmpty())
+				{
+					ModifyViewportEndPointSelectionForCurveVisibility(CurveName, CurveData->StartPointName);
+				}
+
+				if (!CurveData->EndPointName.IsEmpty())
+				{
+					ModifyViewportEndPointSelectionForCurveVisibility(CurveName, CurveData->EndPointName);
+				}
+			}
+		}
+		else
+		{
+			// If hiding a group or entire frame just hide all control points & endpoints
+			for (const FString& CurveName : InCurveNames)
+			{
+				for (const int32 Id : GetPointIdsWithEndPointsForCurve(CurveName))
+				{
+					ViewportSelection.Remove(Id);
+				}
+			}
+		}
+	}
+
+	OnCurvesSelectedDelegate.Broadcast(false);
+}
+
+bool FMHTechCurveController::AddRemoveKey(const FVector2D& InPointPosition, const FString& InCurveName, bool bInAdd)
+{
+	bool bSuccess = false;
+	FMHTechReducedContour* ContourKeys = ContourData->ReducedContourData.Find(InCurveName);
+	if (!ContourKeys)
+	{
+		return false;
+	}
+	int32 ClosestIndex = INDEX_NONE;
+	float ToClosestPoint = GetDistanceToNearestVertex(InPointPosition, InCurveName, ClosestIndex);
+	bool bProceed = bInAdd ? ToClosestPoint > CurveAddRemoveThreshold : ToClosestPoint < CurveAddRemoveThreshold;
+
+	if (bProceed)
+	{
+		if (bInAdd)
+		{
+			FMHTechControlVertex AddVertex;
+			AddVertex.PointPosition = InPointPosition;
+			AddVertex.CurveNames = { InCurveName };
+			int32 Index = GetCurveInsertionIndex(InPointPosition, InCurveName);
+			int32 ControlVertNumber = ContourKeys->ControlVertices.Num(); // Does not contain end points
+			if (Index != INDEX_NONE && Index <= ControlVertNumber + 1)
+			{
+				if (Index > ControlVertNumber)
+				{
+					ContourKeys->ControlVertices.Add(AddVertex);
+				}
+				else
+				{
+					ContourKeys->ControlVertices.EmplaceAt(Index, AddVertex);
+				}
+				bSuccess = true;
+			}
+		}
+		else
+		{
+			int32 NumberOfPoints = ContourKeys->ControlVertices.Num();
+			if (NumberOfPoints > 1 && ClosestIndex != INDEX_NONE)
+			{
+				ContourKeys->ControlVertices.RemoveAt(ClosestIndex);
+				bSuccess = true;
+			}
+		}
+	}
+
+	if (bSuccess)
+	{
+		ContourData->ManuallyModifiedCurves.Add(InCurveName);
+		RecreateControlVertexIds();
+		GenerateCurvesFromControlVertices();
+	}
+
+	return bSuccess;
+}
+
+TArray<FString> FMHTechCurveController::GetCurveNamesForPointId(const int32 InPointId)
+{
+	TArray<FString> CurveNames;
+	const FMHTechControlVertex* Vertex = ContourData->GetControlVertexFromPointId(InPointId);
+	if (Vertex)
+	{
+		CurveNames = Vertex->CurveNames;
+	}
+
+	return CurveNames;
+}
+
+TArray<int32> FMHTechCurveController::GetPointIdsWithEndPointsForCurve(const FString& InCurveName) const
+{
+	return ContourData->GetPointIdsWithEndpointsForCurve(InCurveName);
+}
+
+bool FMHTechCurveController::CurveIsVisible(const FString& InCurveName) const
+{
+	FTrackingContour* TrackingContour = ContourData->FrameTrackingContourData.TrackingContours.Find(InCurveName);
+	if (TrackingContour && TrackingContour->State.bVisible)
+	{
+		return true;
+	}
+
+	return false;
+}
+
+int32 FMHTechCurveController::GetCurveInsertionIndex(const FVector2D& InInsertionPos, const FString& InCurveName)
+{
+	const FTrackingContour* Contour = ContourData->FrameTrackingContourData.TrackingContours.Find(InCurveName);
+	const FMHTechReducedContour* ControlVertData = ContourData->ReducedContourData.Find(InCurveName);
+
+	if (Contour && !Contour->StartPointName.IsEmpty() && ControlVertData)
+	{
+		int32 NInternal = ControlVertData->ControlVertices.Num();
+		TArray<FMHTechControlVertex> StartPointVertex = ContourData->GetControlVerticesForCurve(Contour->StartPointName);
+		if (StartPointVertex.IsEmpty())
+		{
+			return INDEX_NONE;
+		}
+		FVector2D StartPointPos = StartPointVertex.Last().PointPosition;
+		if (InInsertionPos == StartPointPos)
+		{
+			// A point at the start has no direction for the angular test and precedes all internal controls.
+			return 0;
+		}
+
+		FVector2D ToStartPoint = InInsertionPos - StartPointPos;
+		ToStartPoint.Normalize();
+
+		for (int32 Ctr = 0; Ctr < NInternal; ++Ctr)
+		{
+
+			FVector2D ToCurrentPoint = InInsertionPos - ControlVertData->ControlVertices[Ctr].PointPosition;
+			ToCurrentPoint.Normalize();
+
+			const float VectorAngle = acosf(FVector2D::DotProduct(ToStartPoint, ToCurrentPoint));
+
+			if (VectorAngle > PI / 2.0f)
+			{
+				return Ctr;
+			}
+
+			ToStartPoint = ToCurrentPoint;
+		}
+
+		return NInternal + 1;
+	}
+
+	return INDEX_NONE;
+}
+
+float FMHTechCurveController::GetDistanceToNearestVertex(const FVector2D& InPosition, const FString& InCurveName, int32& outIndex)
+{
+	float BestDistance = TNumericLimits<float>::Max();
+	int32 IndexCounter = 0;
+	if (FMHTechReducedContour* ContourKeys = ContourData->ReducedContourData.Find(InCurveName))
+	{
+		for (const FMHTechControlVertex& Vertex : ContourKeys->ControlVertices)
+		{
+			float Distance = FVector2D::Distance(InPosition, Vertex.PointPosition);
+			if (Distance < BestDistance)
+			{
+				BestDistance = Distance;
+				outIndex = IndexCounter;
+			}
+
+			++IndexCounter;
+		}
+	}
+
+	return BestDistance;
+}
+
+TMap<FString, TArray<FVector2D>> FMHTechCurveController::GetDensePointsForVisibleCurves() const
+{
+	TMap<FString, TArray<FVector2D>> DisplayData;
+
+	if (DisplayMode == EMHTechCurveDisplayMode::Editing)
+	{
+		DisplayData = GetCurveDisplayDataForEditing();
+	}
+	else if (DisplayMode == EMHTechCurveDisplayMode::Visualization)
+	{
+		DisplayData = GetCurveDisplayDataForVisualization();
+	}
+
+	return DisplayData;
+}
+
+TMap<FString, TArray<FVector2D>> FMHTechCurveController::GetFullSplineDataForVisibleCurves() const
+{
+	TMap<FString, TArray<FVector2D>> VisibleCurves;
+
+	for (const TPair<FString, TArray<FVector2D>>& Curve : ContourData->GetTrackingContourDataForDrawing())
+	{
+		if (CurveIsVisible(Curve.Key))
+		{
+			VisibleCurves.Add(Curve);
+		}
+	}
+
+	return VisibleCurves;
+}
+
+void FMHTechCurveController::CreateControlVertices()
+{
+	int32 PointID = 0;
+	ContourData->ReducedContourData.Empty();
+	ContourData->ManuallyModifiedCurves.Empty();
+
+	for (const TPair<FString, FTrackingContour>& Contour : ContourData->FrameTrackingContourData.TrackingContours)
+	{
+		const TArray<FVector2D>& DensePoints = Contour.Value.DensePoints;
+		const FString& ContourName = Contour.Key;
+		TArray<FMHTechControlVertex> ControlVertsForCurve;
+
+		if (DensePoints.Num() == 1)
+		{
+			FMHTechControlVertex ControlVertex;
+			ControlVertex.PointPosition = DensePoints.Last();
+			ControlVertex.PointId = ++PointID;
+
+			TArray<FString> CurveNamesForEndPoints = GetCurveNamesForEndPoints(Contour.Key);
+			if (!CurveNamesForEndPoints.IsEmpty())
+			{
+				ControlVertex.CurveNames = CurveNamesForEndPoints;
+			}
+			else
+			{
+				ControlVertex.CurveNames = { Contour.Key };
+				ControlVertex.bIsSinglePointCurve = true;
+			}
+
+			ControlVertsForCurve.Add(ControlVertex);
+		}
+		else
+		{
+			const TArray<FVector2D>& ControlPoints = MHTechShapeAnnotationWrapper.GetControlVerticesForCurve(DensePoints, ContourName, DisplayMode);
+
+			for (const FVector2D& ControlPoint : ControlPoints)
+			{
+				FMHTechControlVertex ControlVertex;
+				ControlVertex.PointPosition = ControlPoint;
+				ControlVertex.PointId = ++PointID;
+				ControlVertex.CurveNames.Add(ContourName);
+				ControlVertsForCurve.Add(ControlVertex);
+			}
+		}
+
+		FMHTechReducedContour ReducedContour = { ControlVertsForCurve };
+		ContourData->ReducedContourData.Add(ContourName, ReducedContour);
+	}
+}
+
+void FMHTechCurveController::RecreateControlVertexIds()
+{
+	int32 IdCounter = 0;
+
+	for (TPair<FString, FMHTechReducedContour>& ControlVertData : ContourData->ReducedContourData)
+	{
+		for (FMHTechControlVertex& Vertx : ControlVertData.Value.ControlVertices)
+		{
+			Vertx.PointId = ++IdCounter;
+		}
+	}
+
+	OnCurvesSelectedDelegate.Broadcast(true);
+}
+
+TArray<FMHTechControlVertex> FMHTechCurveController::GetAllVisibleControlVertices()
+{
+	TArray<FMHTechControlVertex> ControlVerts;
+	for (const TPair<FString, FTrackingContour>& Contour : ContourData->FrameTrackingContourData.TrackingContours)
+	{
+		if (Contour.Value.State.bVisible)
+		{
+			ControlVerts.Append(ContourData->GetControlVerticesForCurve(Contour.Key));
+		}
+	}
+
+	return ControlVerts;
+}
+
+TArray<FString> FMHTechCurveController::GetCurveNamesForEndPoints(const FString& InEndPointName) const
+{
+	TArray<FString> CurveNames;
+	for (const TPair<FString, FTrackingContour>& Contour : ContourData->FrameTrackingContourData.TrackingContours)
+	{
+		if (Contour.Value.StartPointName == InEndPointName || Contour.Value.EndPointName == InEndPointName)
+		{
+			CurveNames.Add(Contour.Key);
+		}
+	}
+
+	return CurveNames;
+}
+
+TMap<FString, TArray<FVector2D>> FMHTechCurveController::GetCurveDisplayDataForEditing() const
+{
+	TMap<FString, TArray<FVector2D>> VisibleCurves;
+	const TMap<FString, TArray<FVector2D>>& ReducedData = ContourData->GetReducedDataForDrawing();
+
+	for (const TPair<FString, TArray<FVector2D>>& Curve : ContourData->GetTrackingContourDataForDrawing())
+	{
+		if (CurveIsVisible(Curve.Key))
+		{
+			if (ContourData->ManuallyModifiedCurves.Contains(Curve.Key))
+			{
+				if (const TArray<FVector2D>* ReducedCurve = ReducedData.Find(Curve.Key))
+				{
+					VisibleCurves.Add(Curve.Key, *ReducedCurve);
+					continue;
+				}
+			}
+			// Keep tracking points visible if edited splines could not be generated.
+			VisibleCurves.Add(Curve);
+		}
+	}
+
+	return VisibleCurves;
+}
+
+TMap<FString, TArray<FVector2D>> FMHTechCurveController::GetCurveDisplayDataForVisualization() const
+{
+	TMap<FString, TArray<FVector2D>> VisibleCurves;
+
+	for (const TPair<FString, TArray<FVector2D>>& Curve : ContourData->GetTrackingContourDataForDrawing())
+	{
+		if (CurveIsVisible(Curve.Key))
+		{
+			VisibleCurves.Add(Curve);
+		}
+	}
+
+	return VisibleCurves;
+}
+
+FMHTechReducedContour FMHTechCurveController::GetReducedContourForTrackingContour(const TPair<FString, FTrackingContour>& InContour)
+{
+	const TArray<FVector2D>& DensePoints = InContour.Value.DensePoints;
+	const FString& ContourName = InContour.Key;
+	TArray<FMHTechControlVertex> ControlVertsForCurve;
+
+	if (DensePoints.Num() == 1)
+	{
+		FMHTechControlVertex ControlVertex;
+		ControlVertex.PointPosition = DensePoints.Last();
+
+		TArray<FString> CurveNamesForEndPoints = GetCurveNamesForEndPoints(InContour.Key);
+		if (!CurveNamesForEndPoints.IsEmpty())
+		{
+			ControlVertex.CurveNames = CurveNamesForEndPoints;
+		}
+		else
+		{
+			ControlVertex.CurveNames = { InContour.Key };
+			ControlVertex.bIsSinglePointCurve = true;
+		}
+
+		ControlVertsForCurve.Add(ControlVertex);
+	}
+	else
+	{
+		const TArray<FVector2D>& ControlPoints = MHTechShapeAnnotationWrapper.GetControlVerticesForCurve(DensePoints, ContourName, DisplayMode);
+
+		for (const FVector2D& ControlPoint : ControlPoints)
+		{
+			FMHTechControlVertex ControlVertex;
+			ControlVertex.PointPosition = ControlPoint;
+			ControlVertex.CurveNames.Add(ContourName);
+			ControlVertsForCurve.Add(ControlVertex);
+		}
+	}
+
+	FMHTechReducedContour ReducedContour = { ControlVertsForCurve };
+	return ReducedContour;
+}
+
+TArray<FVector2D> FMHTechCurveController::GetPointAtPosition(const FVector2D& InScreenPosition) const
+{
+	const UE::Geometry::TPolygon2<float> Poly = UE::Geometry::FPolygon2f::MakeCircle(PointSize, LinesPerCircle);
+	TArray<FVector2D> Point;
+	Point.Reserve(Poly.GetVertices().Num());
+	for (const UE::Math::TVector2<float>& Vert : Poly.GetVertices())
+	{
+		Point.Add(FVector2D(Vert.X, Vert.Y) + InScreenPosition);
+	}
+
+	return Point;
+}
+
+#undef LOCTEXT_NAMESPACE

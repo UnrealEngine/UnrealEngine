@@ -25,6 +25,9 @@ public class MetaHumanTechEditTools : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
+			"MetaHumanTechLandmarkTracking",
+			"UnrealEd",
+			"RHI",
 			"InterchangeDNA",
 			"AssetRegistry",
 			"AssetTools",

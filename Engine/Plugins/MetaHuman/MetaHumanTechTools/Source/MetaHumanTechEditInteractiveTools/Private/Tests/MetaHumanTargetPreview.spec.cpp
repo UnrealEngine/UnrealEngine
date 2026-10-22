@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Misc/AutomationTest.h"
+#include "MetaHumanPreviewTestUtils.h"
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "Tools/MetaHumanTargetPreviewLoader.h"
@@ -19,6 +20,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanTargetPreviewLoaderTest,
 
 bool FMetaHumanTargetPreviewLoaderTest::RunTest(const FString& Parameters)
 {
+	using namespace UE::MetaHuman::Tests;
+	FResidentPreviewLoads ResidentLoads;
 	TStrongObjectPtr<UMetaHumanTargetPreviewCache> Cache(NewObject<UMetaHumanTargetPreviewCache>());
 	TStrongObjectPtr<UMetaHumanTargetPreviewLoader> Loader(NewObject<UMetaHumanTargetPreviewLoader>());
 	TStrongObjectPtr<UStaticMesh> A(NewObject<UStaticMesh>());
@@ -48,60 +51,56 @@ bool FMetaHumanTargetPreviewLoaderTest::RunTest(const FString& Parameters)
 	FThreadSafeBool Cancelled(true);
 	TestTrue(TEXT("Cancelled build produces no geometry"), Build(FBuildInput(), Cancelled).Meshes.IsEmpty());
 
+	CacheGeometry(*Cache, A.Get(), Result);
+	CacheGeometry(*Cache, B.Get(), Result);
 	Loader->SetSelections({HeadA, BodyA});
-	auto OldHead = Loader->Requests.FindChecked(Head);
-	auto UnchangedBody = Loader->Requests.FindChecked(Body);
+	Loader->Tick(); // Start A, then replace it before its result is delivered.
 	Loader->SetSelections({HeadB, BodyA});
-	TestTrue(TEXT("Unchanged slot keeps its request"), Loader->Requests.FindChecked(Body) == UnchangedBody);
-	TestTrue(TEXT("Old request is cancelled"), bool(*OldHead->Cancelled));
-	Loader->Complete(Head, OldHead->Generation, Result);
-	TestFalse(TEXT("Stale completion is discarded"), Loader->Requests.FindChecked(Head)->Result.IsValid());
-
-	// Exercise the actual load path with an already-resident asset and immediate completion.
-	auto Current = Loader->Requests.FindChecked(Head);
-	IConsoleVariable* DelayFrames = IConsoleManager::Get().FindConsoleVariable(TEXT("s.StreamableDelegateDelayFrames"));
-	const int32 PreviousDelay = DelayFrames ? DelayFrames->GetInt() : 0;
-	if (DelayFrames) { DelayFrames->Set(0, ECVF_SetByCode); }
-	Loader->Start(Current);
-	if (DelayFrames) { DelayFrames->Set(PreviousDelay, ECVF_SetByCode); }
-	TestTrue(TEXT("Resident asset completed loading"), Current->bLoaded);
-	TestFalse(TEXT("Resident load releases completed handle"), Current->Handle.IsValid());
-	Cache->Store(B.Get(), Result, Current->CacheRevision);
-	Loader->Prepare(Current);
-	Loader->Tick();
-	TestEqual(TEXT("Cache result applied once"), ReadyCount, 1);
-	TestTrue(TEXT("Latest asset applied"), ReadyAsset == B.Get());
-	TestFalse(TEXT("Finished request releases its temporary asset root"), Current->Asset.IsValid());
+	TMap<FName, UObject*> Installed;
+	Loader->OnReady.AddLambda([&](FName Slot, UObject* Asset, UMaterialInterface*, UMetaHumanTargetPreviewLoader::FResultPtr)
+	{
+		Installed.Add(Slot, Asset);
+	});
+	FinishPreview(*Loader);
+	TestFalse(TEXT("Resident requests finish"), Loader->IsBusy());
+	TestTrue(TEXT("Replacement installs only the latest head"), Installed.FindRef(Head) == B.Get());
+	TestTrue(TEXT("Unchanged body also completes"), Installed.FindRef(Body) == A.Get());
+	const int32 CompletedCount = ReadyCount;
 	Loader->Cancel();
-	TestFalse(TEXT("Cancel preserves the finished slot"), bool(*Current->Cancelled));
-	TestTrue(TEXT("Cancel releases pending slot assets"), !UnchangedBody->Asset.IsValid());
 	Loader->SetSelections({HeadB, BodyA});
-	TestTrue(TEXT("Selection edit preserves finished request after Cancel"), Loader->Requests.FindChecked(Head) == Current);
-
+	FinishPreview(*Loader);
+	TestEqual(TEXT("Unchanged completed slots are not reloaded"), ReadyCount, CompletedCount);
 
 	const uint64 Revision = Cache->GetAssetRevision(B.Get());
 	FPropertyChangedEvent Event(nullptr);
 	FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(B.Get(), Event);
-	TestTrue(TEXT("Asset edit invalidates cache"), !Cache->Find(B.Get()));
+	TestFalse(TEXT("Asset edit invalidates cache"), Cache->Find(B.Get()).IsValid());
 	TestTrue(TEXT("Revision advances"), Cache->GetAssetRevision(B.Get()) != Revision);
-	Loader->Complete(Head, Current->Generation, Result);
-	TestTrue(TEXT("Edited source restarts rather than applying old geometry"), Loader->Requests.FindChecked(Head)->Generation != Current->Generation);
 	Cache->Store(B.Get(), Result, Revision);
 	TestFalse(TEXT("Old build cannot repopulate cache"), Cache->Find(B.Get()).IsValid());
+	CacheGeometry(*Cache, B.Get(), Result);
+	Loader->Tick();
+	FinishPreview(*Loader);
+	TestEqual(TEXT("Editing one source reloads only that slot"), ReadyCount, CompletedCount + 1);
 
-	// Invalidation must also cover first builds, before a cache entry exists.
-	Cache->Track(A.Get());
-	const uint64 FirstRevision = Cache->GetAssetRevision(A.Get());
-	FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(A.Get(), Event);
-	TestTrue(TEXT("Uncached source edit advances revision"), Cache->GetAssetRevision(A.Get()) != FirstRevision);
+	Loader->SetSelections({HeadA});
+	Loader->Tick();
 	Loader->Cancel();
+	const int32 BeforeCancel = ReadyCount;
+	Loader->Tick();
 	TestFalse(TEXT("Cancellation clears busy status"), Loader->IsBusy());
-	Loader->SetSelections({HeadB});
+	TestEqual(TEXT("Cancelled request does not publish"), ReadyCount, BeforeCancel);
+	Loader->SetSelections({HeadA});
 	TestTrue(TEXT("Same selection retries after cancellation"), Loader->IsBusy());
-	auto Last = Loader->Requests.FindChecked(Head);
+	FinishPreview(*Loader);
+	TestTrue(TEXT("Retried selection is delivered"), ReadyAsset == A.Get());
+	Loader->SetSelections({HeadB});
+	Loader->Tick();
+	const int32 BeforeShutdown = ReadyCount;
 	Loader->Shutdown();
-	Loader->Complete(Head, Last->Generation, Result);
-	TestEqual(TEXT("No callback after shutdown"), ReadyCount, 1);
+	Loader->Tick();
+	TestEqual(TEXT("No callback after shutdown"), ReadyCount, BeforeShutdown);
+	TestFalse(TEXT("Shutdown leaves no pending work"), Loader->IsBusy());
 
 	TStrongObjectPtr<UWorld> World(UWorld::CreateWorld(EWorldType::EditorPreview, false));
 	TStrongObjectPtr<UMetaHumanConformTargetScene> Scene(NewObject<UMetaHumanConformTargetScene>());

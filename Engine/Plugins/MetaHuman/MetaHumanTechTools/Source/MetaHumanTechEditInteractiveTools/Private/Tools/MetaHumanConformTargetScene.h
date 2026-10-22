@@ -11,6 +11,8 @@
 
 #include "MetaHumanConformTargetScene.generated.h"
 
+#define UE_API METAHUMANTECHEDITINTERACTIVETOOLS_API
+
 class AInternalToolFrameworkActor;
 class UDynamicMeshComponent;
 class UMaterialInterface;
@@ -30,38 +32,51 @@ struct FMetaHumanConformTargetHitResult
 };
 
 /** Renderable conform targets and matching spatial data in the editing world. */
-UCLASS()
+UCLASS(MinimalAPI)
 class UMetaHumanConformTargetScene : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	void Initialize(UWorld* InWorld);
-	void Shutdown();
-	void ClearTargetMeshes();
+	UE_API void Initialize(UWorld* InWorld);
+	UE_API void Shutdown();
+	UE_API void ClearTargetMeshes();
 
-	void RemoveSlot(FName InSlot);
-	void ReplaceSlot(FName InSlot, UObject* InAsset, UMaterialInterface* InMaterial,
+	UE_API void RemoveSlot(FName InSlot);
+	UE_API void ReplaceSlot(FName InSlot, UObject* InAsset, UMaterialInterface* InMaterial,
 		const UE::MetaHuman::TargetPreview::FBuildResult& InResult);
 	/** Also accepts generated geometry, so callers need not own a mesh asset. */
-	bool AddTargetMesh(UE::Geometry::FDynamicMesh3&& InMesh, UObject* InSourceAsset = nullptr,
+	UE_API bool AddTargetMesh(UE::Geometry::FDynamicMesh3&& InMesh, UObject* InSourceAsset = nullptr,
 		UMaterialInterface* InPreviewMaterial = nullptr, FName InSlot = NAME_None,
 		TSharedPtr<const UE::MetaHuman::TargetPreview::FPreparedMesh, ESPMode::ThreadSafe> InPrepared = nullptr);
 
-	bool HitTestMesh(const FRay& InRay, bool bSelectClosestVertex, FMetaHumanConformTargetHitResult& OutHitResult) const;
-	FBox GetTargetMeshBounds() const;
-	void SetMeshLocation(const FVector& InLocation);
-	void SetMeshTransform(const FTransform& InTransform);
+	UE_API bool HitTestMesh(const FRay& InRay, bool bSelectClosestVertex, FMetaHumanConformTargetHitResult& OutHitResult) const;
+	UE_API FBox GetTargetMeshBounds() const;
+	const FTransform& GetMeshTransform() const
+	{
+		return MeshTransform;
+	}
+	int32 GetNumTargetMeshes() const
+	{
+		return MeshComponents.Num();
+	}
+	UDynamicMeshComponent* GetTargetMeshComponent(int32 Index) const
+	{
+		return MeshComponents.IsValidIndex(Index) ? MeshComponents[Index].Get() : nullptr;
+	}
+	UE_API void SetMeshLocation(const FVector& InLocation);
+	UE_API void SetMeshTransform(const FTransform& InTransform);
 
 	/** Switches between source materials and parameterized preview materials. */
-	void SetTargetMaterialsFromMeshes();
+	UE_API void SetTargetMaterialsFromMeshes();
 	/** A null override uses each mesh's supplied preview material, falling back to its source materials. */
-	bool SetTargetTranslucentMaterial(UMaterialInterface* InOverrideMaterial = nullptr);
-	void SetMaterialOpacity(float InOpacity);
-	void SetMaterialColor(const FLinearColor& InColor);
-	void SetMeshDepthOffset(float InDepthOffset);
+	UE_API bool SetTargetTranslucentMaterial(UMaterialInterface* InOverrideMaterial = nullptr);
+	UE_API void SetMaterialOpacity(float InOpacity);
+	UE_API void SetMaterialColor(const FLinearColor& InColor);
+	UE_API void SetMeshDepthOffset(float InDepthOffset);
 
 private:
+
 	void ApplyMaterialToComponent(int32 InComponentIndex);
 
 	UPROPERTY()
@@ -95,3 +110,5 @@ private:
 	FLinearColor MaterialColor = FLinearColor(0.3f, 0.4f, 1.0f, 1.0f);
 	float MeshDepthOffset = 0.0f;
 };
+
+#undef UE_API
