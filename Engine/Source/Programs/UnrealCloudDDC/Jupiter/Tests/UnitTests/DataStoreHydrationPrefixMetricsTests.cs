@@ -110,7 +110,7 @@ public class DataStoreHydrationPrefixMetricsTests
 	}
 
 	[TestMethod]
-	public async Task HashPartitionWaitsIdentifyPrefixesAsync()
+	public async Task HashPartitionWaitsOmitPrefixesAsync()
 	{
 		using Probe probe = new();
 		TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -128,8 +128,8 @@ public class DataStoreHydrationPrefixMetricsTests
 			{
 				Measurement[] measurements = probe.Measurements.Where(m => m.Name == name).ToArray();
 				Assert.AreEqual(2, measurements.Length);
-				Assert.AreEqual("ab", measurements.Single(m => Equals(m.Tags["datastore.table_type"], "Blob")).Tags["datastore.prefix"]);
-				Assert.AreEqual("cd", measurements.Single(m => Equals(m.Tags["datastore.table_type"], "Cid")).Tags["datastore.prefix"]);
+				CollectionAssert.AreEquivalent(new[] { "Blob", "Cid" }, measurements.Select(m => m.Tags["datastore.table_type"]).ToArray());
+				Assert.IsTrue(measurements.All(m => !m.Tags.ContainsKey("datastore.prefix")));
 			}
 			Assert.IsFalse(probe.Measurements.Where(m => m.Name == "datastore.partition.load.duration").Any(m => m.Tags.ContainsKey("datastore.prefix")));
 		}
@@ -141,7 +141,7 @@ public class DataStoreHydrationPrefixMetricsTests
 	}
 
 	[TestMethod]
-	public void StartupExportsMoreThanTwoThousandPrefixesSeparately()
+	public void StartupAggregatesExcessHydrationPrefixesIntoOverflow()
 	{
 		IConfiguration configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
 		{
@@ -171,7 +171,8 @@ public class DataStoreHydrationPrefixMetricsTests
 		Assert.IsTrue(reader.Collect());
 		foreach (string name in new[] { Encounters, SlowWaits, Duration })
 		{
-			Assert.AreEqual(2100, exporter.Prefixes[name].Count, name);
+			Assert.AreEqual(2000, exporter.Prefixes[name].Count, "The default cardinality limit allows 2,000 attributed series: " + name);
+			Assert.IsTrue(exporter.OverflowMetrics.Contains(name), name);
 		}
 	}
 
@@ -234,6 +235,7 @@ public class DataStoreHydrationPrefixMetricsTests
 	private sealed class PrefixExporter : BaseExporter<Metric>
 	{
 		public Dictionary<string, HashSet<string>> Prefixes { get; } = new();
+		public HashSet<string> OverflowMetrics { get; } = new();
 
 		public override ExportResult Export(in Batch<Metric> batch)
 		{
@@ -251,6 +253,10 @@ public class DataStoreHydrationPrefixMetricsTests
 						if (tag.Key == "datastore.prefix" && tag.Value is string prefix)
 						{
 							prefixes.Add(prefix);
+						}
+						if (tag.Key == "otel.metric.overflow" && tag.Value is true)
+						{
+							OverflowMetrics.Add(metric.Name);
 						}
 					}
 				}

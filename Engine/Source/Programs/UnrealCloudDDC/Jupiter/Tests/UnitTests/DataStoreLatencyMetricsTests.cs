@@ -195,7 +195,7 @@ namespace Jupiter.Tests.Unit
 			Assert.AreEqual(1L, probe.ColdEncounters);
 			Assert.AreEqual(1, probe.Waits.Length);
 			Assert.AreEqual("joiner", probe.Waits[0].Tags["datastore.hydration.role"]);
-			CollectionAssert.AreEquivalent(new[] { "datastore.table_type", "datastore.keyspace", "datastore.prefix", "datastore.hydration.role", "datastore.hydration.outcome" }, probe.Waits[0].Tags.Keys.ToArray());
+			CollectionAssert.AreEquivalent(new[] { "datastore.table_type", "datastore.keyspace", "datastore.hydration.role", "datastore.hydration.outcome" }, probe.Waits[0].Tags.Keys.ToArray());
 			Assert.AreEqual(1, probe.SlowWaits.Length, "background hydration and warm reads must not increment slow request waits");
 			Assert.AreEqual(1.0, probe.SlowWaits[0].Value);
 			CollectionAssert.AreEquivalent(probe.Waits[0].Tags.ToArray(), probe.SlowWaits[0].Tags.ToArray());

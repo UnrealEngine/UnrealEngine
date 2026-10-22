@@ -381,8 +381,6 @@ namespace Jupiter
 						// Always exported. OTEL_TRACE_DATASTORE_REQUESTS gates the per operation spans only, since those are
 						// far too expensive to leave on at our volume - but the store still has to be monitorable without them.
 						.AddMeter("DataStore")
-						// Hydration waits identify prefixes, which can exceed the default 2,000 tag combinations.
-						.AddView("datastore.partition.hydration.*", new MetricStreamConfiguration { CardinalityLimit = 20000 })
 						.AddOtlpExporter()
 						.AddAspNetCoreInstrumentation()
 						.AddHttpClientInstrumentation()

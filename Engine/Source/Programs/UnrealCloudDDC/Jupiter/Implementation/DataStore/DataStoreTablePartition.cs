@@ -853,7 +853,10 @@ internal partial class DataStoreTablePartition<TObjectType> : IDisposable where 
 		if (measureRequestWait)
 		{
 			waitTags = new TagList(_metricTags);
-			waitTags.Add("datastore.prefix", _prefix);
+			if (_type == TableType.Ref)
+			{
+				waitTags.Add("datastore.prefix", _prefix);
+			}
 			s_partitionHydrationWaits!.Add(1, waitTags);
 		}
 
