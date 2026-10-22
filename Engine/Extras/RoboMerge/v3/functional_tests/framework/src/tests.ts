@@ -71,7 +71,7 @@ import { ShelveAndSkipDisallowed } from './tests/shelve-and-skip-disallowed'
 import { ResolveAfterSkip } from './tests/resolve-after-skip'
 import { RespectStreamPath } from './tests/respect-stream-path'
 import { SkipIfUnchanged } from './tests/skip-if-unchanged'
-import { StompBackoutRestoreAddAdd, StompBackoutRestoreBinary, StompBackoutRestoreBlocked, StompBackoutRestoreFollowupMerge, StompBackoutRestoreManual, StompBackoutRestoreMove, StompBackoutRestoreOriginalMissing, StompBackoutRestoreOversized, StompBackoutRestoreReconsiderRevisit, StompBackoutRestoreSkipBackout, StompBackoutRestoreSourceDelete, StompBackoutRestoreTargetDelete } from './tests/stomp-backout-restore'
+import { StompBackoutRestoreAddAdd, StompBackoutRestoreBinary, StompBackoutRestoreBlocked, StompBackoutRestoreFollowupMerge, StompBackoutRestoreManual, StompBackoutRestoreMove, StompBackoutRestoreOriginalMissing, StompBackoutRestoreOversized, StompBackoutRestoreReconsiderRevisit, StompBackoutRestoreSkipBackout, StompBackoutRestoreSourceDelete, StompBackoutRestoreTargetDelete, StompBackoutRestoreTrackChange } from './tests/stomp-backout-restore'
 import { StompForwardingCommands } from './tests/stomp-forwarding-commands'
 import { StompWithAdd } from './tests/stomp-with-add'
 import { StompWithBranch } from './tests/stomp-with-branch'
@@ -360,7 +360,8 @@ async function go() {
 		new SlowMergeNoRetry(p4),
 		new SlowMergeNoRetryBotLevel(p4),
 		new NagWhenPaused(p4),
-		new BackoutRequiresAcknowledgement(p4)
+		new BackoutRequiresAcknowledgement(p4),
+		new StompBackoutRestoreTrackChange(p4)
 	]
 
 	const TARGET_TEST_DEFS: [string[], string | null][] = [

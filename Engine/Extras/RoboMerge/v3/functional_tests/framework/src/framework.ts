@@ -776,6 +776,16 @@ export abstract class FunctionalTest {
 		return result
 	}
 
+	// CLs the track-changes page finds by walking forward from `cl`, as strings
+	async trackChangeCLs(cl: number): Promise<string[]> {
+		const get = bent('GET', 'json', 200, 400, 500, 503)
+		const result = await get(`${ROBOMERGE_DOMAIN}/trackchange?cl=${cl}`) as any
+		if (!result?.data?.changes) {
+			throw new Error(`trackchange for CL ${cl} returned no changes: ${JSON.stringify(result)}`)
+		}
+		return Object.keys(result.data.changes)
+	}
+
 	async verifyBackoutRequest(cl: number, serverId?: string) {
 		let url = `${ROBOMERGE_DOMAIN}/api/backout/verify?cl=${cl}`
 		if (serverId) {

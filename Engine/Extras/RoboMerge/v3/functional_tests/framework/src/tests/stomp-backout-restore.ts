@@ -1318,3 +1318,29 @@ export class StompBackoutRestoreOversized extends FunctionalTest {
 		}
 	}
 }
+
+// ============================================================================
+// Track changes must follow the backout through the stomp-restore hop. The
+// DevC restore CL has no integration record, so track changes finds it by
+// matching the #ROBOMERGE-SOURCE tag, two hops from the CL being tracked.
+// ============================================================================
+
+export class StompBackoutRestoreTrackChange extends StompBackoutRestoreBinary {
+
+	async verify() {
+		await super.verify()
+
+		const headCL = async (stream: string) => (await this.getClient(stream).changes(1))[0]!.change
+
+		const mainBackoutCL = await headCL('Main')
+		const devBCL = await headCL('DevB')
+		const devCCL = await headCL('DevC')
+
+		const tracked = await this.trackChangeCLs(mainBackoutCL)
+		for (const [stream, cl] of [['Main', mainBackoutCL], ['DevB', devBCL], ['DevC', devCCL]] as const) {
+			if (!tracked.includes(String(cl))) {
+				throw new Error(`Track changes from Main CL ${mainBackoutCL} is missing ${stream} CL ${cl}. Found: ${tracked.join(', ')}`)
+			}
+		}
+	}
+}
