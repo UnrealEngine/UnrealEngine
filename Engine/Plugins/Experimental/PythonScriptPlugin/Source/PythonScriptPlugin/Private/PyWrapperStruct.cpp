@@ -1090,7 +1090,33 @@ PyTypeObject InitializePyWrapperStructType()
 				return PyGenUtil::EGeneratedWrappedOperatorType::Equal;
 			};
 
-			return FPyWrapperStruct::CallOperator_Impl(InSelf, InOther, PythonCmpOpToWrapperOp());
+			PyObject* PyResult = FPyWrapperStruct::CallOperator_Impl(InSelf, InOther, PythonCmpOpToWrapperOp());
+
+			// In the absence of a registered (in)equality ScriptOperator, Python falls back to object identity,
+			// leading to equal copies comparing unequal, even when they hash equal. WithIdentical(ViaEquality)
+			// is an opt-in trait asserting C++ defines value equality semantics, which CompareScriptStruct uses.
+			// Otherwise, it resorts to field iteration; correct for UserDefinedStructs, but risks missing relevant
+			// unreflected members for native structs. For that reason, we prefer to keep the false inequality of
+			// object identity, as opposed to risking the more surprising false equality of incomplete comparison.
+			const bool bHasValueEquality = (InSelf->ScriptStruct->StructFlags & STRUCT_IdenticalNative) || InSelf->ScriptStruct->IsA<UUserDefinedStruct>();
+			if (PyResult == Py_NotImplemented && (InOp == Py_EQ || InOp == Py_NE) && bHasValueEquality && PyObject_TypeCheck(InOther, &PyWrapperStructType))
+			{
+				FPyWrapperStruct* PyOther = (FPyWrapperStruct*)InOther;
+				if (!FPyWrapperStruct::ValidateInternalState(PyOther))
+				{
+					Py_DECREF(PyResult);
+					return nullptr;
+				}
+
+				if (PyOther->ScriptStruct == InSelf->ScriptStruct)
+				{
+					Py_DECREF(PyResult);
+					const bool bIsEqual = InSelf->ScriptStruct->CompareScriptStruct(InSelf->StructInstance, PyOther->StructInstance, PPF_None);
+					return PyBool_FromLong(bIsEqual == (InOp == Py_EQ));
+				}
+			}
+
+			return PyResult;
 		}
 
 		static PyUtil::FPyHashType Hash(FPyWrapperStruct* InSelf)

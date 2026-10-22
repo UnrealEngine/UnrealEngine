@@ -265,6 +265,15 @@ struct FPyTestHashableStruct
 	}
 };
 
+template<>
+struct TStructOpsTypeTraits<FPyTestHashableStruct> : public TStructOpsTypeTraitsBase2<FPyTestHashableStruct>
+{
+	enum
+	{
+		WithIdenticalViaEquality = true,
+	};
+};
+
 /**
  * Function library containing methods that should be hoisted onto the test struct in Python.
  */
