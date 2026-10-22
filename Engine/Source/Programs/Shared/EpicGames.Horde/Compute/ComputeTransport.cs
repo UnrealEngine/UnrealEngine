@@ -46,7 +46,7 @@ namespace EpicGames.Horde.Compute
 			int read = 0;
 			while (read < buffer.Length)
 			{
-				int partialRead = await RecvAsync(buffer.Slice(read, buffer.Length - read), cancellationToken);
+				int partialRead = await RecvAsync(buffer.Slice(read), cancellationToken);
 				if (partialRead == 0)
 				{
 					throw new EndOfStreamException();

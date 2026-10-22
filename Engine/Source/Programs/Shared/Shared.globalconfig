@@ -591,6 +591,9 @@ dotnet_diagnostic.CA1512.severity = warning
 # CA1513: Use ObjectDisposedException throw helper
 dotnet_diagnostic.CA1513.severity = warning
 
+# CA1514: Avoid redundant length argument
+dotnet_diagnostic.CA1514.severity = warning
+
 # CA1516: Use cross-platform intrinsics
 dotnet_diagnostic.CA1516.severity = warning
 

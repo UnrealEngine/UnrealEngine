@@ -262,7 +262,7 @@ namespace EpicGames.Core
 						{
 							continue;
 						}
-						value = define.Substring(length + 1, define.Length - length - 1);
+						value = define.Substring(length + 1);
 					}
 					return true;
 				}
