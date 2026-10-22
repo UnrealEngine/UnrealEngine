@@ -1764,7 +1764,7 @@ namespace UnrealBuildTool
 
 		internal static class Windows
 		{
-			[DllImport("Kernel32.dll", CharSet = CharSet.Auto, SetLastError = true)]
+			[DllImport("Kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
 			public static extern bool CreateHardLink(string lpFileName, string lpExistingFileName, [Optional] nuint lpSecurityAttributes);
 
 			[StructLayout(LayoutKind.Sequential)]

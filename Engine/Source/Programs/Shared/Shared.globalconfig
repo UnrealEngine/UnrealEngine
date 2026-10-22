@@ -832,7 +832,7 @@ dotnet_diagnostic.CA2025.severity = warning
 dotnet_diagnostic.CA2100.severity = warning
 
 # CA2101: Specify marshaling for P/Invoke string arguments
-dotnet_diagnostic.CA2101.severity = none
+dotnet_diagnostic.CA2101.severity = warning
 
 # CA2119: Seal methods that satisfy private interfaces
 dotnet_diagnostic.CA2119.severity = warning

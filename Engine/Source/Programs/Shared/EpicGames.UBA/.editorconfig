@@ -1,0 +1,6 @@
+# UbaHost's exports take tchar strings, which are UTF-16 on Windows and UTF-8 on other platforms. CharSet.Auto marshals strings
+# that way, so every import here uses it, but CA2101 only accepts UTF-16.
+[*.cs]
+
+# CA2101: Specify marshaling for P/Invoke string arguments
+dotnet_diagnostic.CA2101.severity = none

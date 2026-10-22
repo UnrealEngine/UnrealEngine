@@ -1455,11 +1455,13 @@ namespace EpicGames.Core
 			public ulong st_qspare2;
 		}
 
+#pragma warning disable CA2101 // libc takes UTF-8 paths, which is what the default marshalling gives outside Windows
 		[DllImport("libSystem.dylib")]
 		static extern int stat64(string pathname, stat64_t stat);
 
 		[DllImport("libSystem.dylib")]
 		static extern int chmod(string path, ushort mode);
+#pragma warning restore CA2101
 
 #pragma warning restore IDE1006
 #pragma warning restore CS0649
@@ -1491,12 +1493,14 @@ namespace EpicGames.Core
 			public long glibc_reserved2;
 		};
 
+#pragma warning disable CA2101 // libc takes UTF-8 paths, which is what the default marshalling gives outside Windows
 		/* stat tends to get compiled to another symbol and libc doesnt directly have that entry point */
 		[DllImport("libc", EntryPoint = "__xstat64")]
 		static extern int stat64_linux(int ver, string pathname, stat64_linux_t stat);
 
 		[DllImport("libc", EntryPoint = "chmod")]
 		static extern int chmod_linux(string path, ushort mode);
+#pragma warning restore CA2101
 
 #pragma warning restore IDE1006
 #pragma warning restore CS0649

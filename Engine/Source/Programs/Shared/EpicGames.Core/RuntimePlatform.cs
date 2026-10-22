@@ -63,11 +63,13 @@ namespace EpicGames.Core
 		/// </summary>
 		public static readonly string ExeExtension = OperatingSystem.IsWindows() ? ".exe" : "";
 
-		[DllImport("kernel32.dll", CharSet = CharSet.Auto)]
+		[DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
 		private static extern IntPtr GetModuleHandle(string lpModuleName);
 
+#pragma warning disable CA2101 // GetProcAddress only takes ANSI names
 		[DllImport("kernel32.dll", CharSet = CharSet.Ansi)]
 		private static extern IntPtr GetProcAddress(IntPtr hModule, string procName);
+#pragma warning restore CA2101
 
 		/// <summary>
 		/// The current runtime platform is Windows but we're running on Wine

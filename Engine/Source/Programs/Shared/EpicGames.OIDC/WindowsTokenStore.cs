@@ -307,7 +307,7 @@ namespace EpicGames.OIDC
 		[
 			DllImport("Crypt32.dll",
 				SetLastError = true,
-				CharSet = CharSet.Auto)
+				CharSet = CharSet.Unicode)
 		]
 		[return: MarshalAs(UnmanagedType.Bool)]
 		private static extern bool CryptProtectData(
@@ -323,7 +323,7 @@ namespace EpicGames.OIDC
 		[
 			DllImport("Crypt32.dll",
 				SetLastError = true,
-				CharSet = CharSet.Auto)
+				CharSet = CharSet.Unicode)
 		]
 		[return: MarshalAs(UnmanagedType.Bool)]
 		private static extern bool CryptUnprotectData(

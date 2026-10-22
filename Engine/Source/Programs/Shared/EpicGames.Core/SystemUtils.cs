@@ -34,6 +34,7 @@ public static class SystemUtils
 	static extern bool GetLogicalProcessorInformationEx(LogicalProcessorRelationship relationshipType, IntPtr buffer, ref uint returnedLength);
 
 	// int sysctlbyname(const char *name, void *oldp, size_t *oldlenp, void *newp, size_t newlen); // from man page
+#pragma warning disable CA2101 // libc takes UTF-8 strings, which is what the default marshalling gives outside Windows
 	[SupportedOSPlatform("macos")]
 	[DllImport("libc")]
 	static extern int sysctlbyname(string name, out int oldp, ref ulong oldlenp, IntPtr newp, ulong newlen);
@@ -41,6 +42,7 @@ public static class SystemUtils
 	[SupportedOSPlatform("macos")]
 	[DllImport("libc")]
 	static extern int sysctlbyname(string name, out ulong oldp, ref ulong oldlenp, IntPtr newp, ulong newlen);
+#pragma warning restore CA2101
 
 	[SupportedOSPlatform("linux")]
 	[DllImport("libc")]
@@ -481,7 +483,7 @@ public static class SystemUtils
 	static extern int PdhOpenQueryW([MarshalAs(UnmanagedType.LPWStr)] string? szDataSource, UIntPtr dwUserData, out IntPtr phQuery);
 
 	[SupportedOSPlatform("windows")]
-	[DllImport("pdh.dll", SetLastError = true, CharSet = CharSet.Auto)]
+	[DllImport("pdh.dll", SetLastError = true, CharSet = CharSet.Unicode)]
 	static extern uint PdhAddCounter(IntPtr hQuery, string szFullCounterPath, IntPtr dwUserData, out IntPtr phCounter);
 
 	[SupportedOSPlatform("windows")]
