@@ -843,7 +843,15 @@ namespace UnrealBuildTool
 
 		sealed class LoopTimings
 		{
-			public double Startup, Target, Makefile, UpToDate, Execute, Build, Manifest, Notify, ServiceBuild;
+			public double Startup;
+			public double Target;
+			public double Makefile;
+			public double UpToDate;
+			public double Execute;
+			public double Build;
+			public double Manifest;
+			public double Notify;
+			public double ServiceBuild;
 			public int ExecutedActions;
 			public bool ManifestWritten;
 
