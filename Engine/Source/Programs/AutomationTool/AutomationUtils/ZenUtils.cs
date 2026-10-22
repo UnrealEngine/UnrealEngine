@@ -593,11 +593,23 @@ namespace AutomationUtils
 			return ExecutableName;
 		}
 
+		// Matches the engine's GetLocalZenRootPath: FPlatformProcess::UserSettingsDir()/UnrealEngine/Common, where the engine installs zenserver and writes zenserver.runcontext.
 		public static string GetZenInstallPath()
 		{
-			const string EpicProductIdentifier = "UnrealEngine";
-			string LocalAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-			return Path.Combine(LocalAppData, EpicProductIdentifier, "Common", "Zen", "Install");
+			string UserSettingsDir;
+			if (OperatingSystem.IsMacOS())
+			{
+				UserSettingsDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Library", "Application Support", "Epic");
+			}
+			else if (OperatingSystem.IsLinux())
+			{
+				UserSettingsDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config", "Epic");
+			}
+			else
+			{
+				UserSettingsDir = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+			}
+			return Path.Combine(UserSettingsDir, "UnrealEngine", "Common", "Zen", "Install");
 		}
 
 		public static string GetZenRunContextFile()
