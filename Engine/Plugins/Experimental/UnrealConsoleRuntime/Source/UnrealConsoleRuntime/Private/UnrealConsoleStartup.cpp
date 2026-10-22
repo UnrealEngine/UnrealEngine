@@ -64,6 +64,7 @@
 #include "ShaderCompilerCore.h"
 #include "ShaderCore.h"
 #include "Styling/StarshipCoreStyle.h"
+#include "Subsystems/SubsystemCollection.h"
 #include "ToolsetCore/ToolsetProvider.h"
 #include "Virtualization/VirtualizationSystem.h"
 #include "ToolsetRegistry/ToolsetDefinition.h"
@@ -594,6 +595,11 @@ void FUnrealConsole::Startup(const FString& InCmdLine, UE::UnrealConsole::EUnrea
 	FModuleManager::Get().LoadModule(TEXT("Virtualization"));
 	LOG_TIME("engine modules");
 
+	// The monolithic host registers every subsystem class it links, whether or not its module started, so without
+	// this every world and editor collection would initialize subsystems against modules that never ran StartupModule.
+	// They arrive when their module starts instead.
+	FSubsystemCollectionBase::SetRequireLoadedModuleForAllSubsystems(true);
+
 	// FEngineLoop::PreInit fills the scalability CVar cache, and this boot skips it. Saving a loaded level
 	// registers its components (ULevel::PreSaveFromRoot), and primitive registration reads the cache through
 	// GetCachedScalabilityCVars(), which asserts bInitialized. UEngine::PreExit unregisters the sink; with
@@ -919,6 +925,11 @@ void FUnrealConsole::Shutdown()
 	// The other way round, every OnPreExit/OnExit listener's teardown would run while the subsystem
 	// collections and the editor world were still standing.
 	UE::UnrealConsole::Private::RunShutdownCleanups();
+
+	// Other modules' ShutdownModule reach AssetTools through FAssetToolsModule::Get(), whose UObject is gone by the
+	// time UnloadModulesAtShutdown runs them. FEngineLoop::Exit unloads it at this point for the same reason, so
+	// those callers see the module as unloaded instead.
+	FModuleManager::Get().UnloadModule("AssetTools", true);
 
 	FCoreDelegates::OnPreExit.Broadcast();
 	FCoreDelegates::OnExit.Broadcast();

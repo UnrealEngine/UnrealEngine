@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Elements/Framework/EngineElements.h"
+#include "Elements/Framework/EngineElementsLibrary.h"
 #include "Elements/Framework/TypedElementRegistry.h"
 
 #include "Elements/Object/ObjectElementData.h"
@@ -93,6 +94,10 @@ void RegisterEngineElements()
 	RegisterEngineActorElements();
 	RegisterEngineComponentElements();
 	RegisterEngineSMInstanceElements();
+
+	// The library's class default object installs the hooks that release the elements of replaced and garbage
+	// collected objects. A host that constructs default objects on first use would otherwise never create it.
+	GetDefault<UEngineElementsLibrary>();
 
 	OnRegisterEngineElementsDelegate.Broadcast();
 }

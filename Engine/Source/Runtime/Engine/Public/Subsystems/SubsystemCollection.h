@@ -73,6 +73,14 @@ public:
 	 */
 	static ENGINE_API void DeactivateExternalSubsystem(UClass* SubsystemClass);
 
+	/**
+	 * Makes every collection behave as if its base type returned true from ShouldRequireModuleLoadedForCreation, so a
+	 * subsystem is only created once its owning module has started. For a host that links in modules it never starts,
+	 * where class registration says nothing about whether a subsystem's module is ready. Affects collections
+	 * initialized afterwards; subsystems still arrive when their module starts later.
+	 */
+	static ENGINE_API void SetRequireLoadedModuleForAllSubsystems(bool bRequire);
+
 	/** Collect references held by this collection */
 	ENGINE_API void AddReferencedObjects(UObject* Referencer, FReferenceCollector& Collector);
 protected:

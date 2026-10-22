@@ -574,13 +574,14 @@ UPackageTools::UPackageTools(const FObjectInitializer& ObjectInitializer)
 						ObjectsToLogRefsFor.Add(Obj);
 					}
 
-					// Asset manager can hold hard references to this object and prevent GC
-					if (UE::UnrealEd::PackageTools_Private::bUnloadPackagesUnloadsPrimaryAssets)
+					// Asset manager can hold hard references to this object and prevent GC. Without one, nothing does.
+					UAssetManager* AssetManager = UAssetManager::GetIfInitialized();
+					if (AssetManager && UE::UnrealEd::PackageTools_Private::bUnloadPackagesUnloadsPrimaryAssets)
 					{
-						const FPrimaryAssetId PrimaryAssetId = UAssetManager::Get().GetPrimaryAssetIdForObject(Obj);
+						const FPrimaryAssetId PrimaryAssetId = AssetManager->GetPrimaryAssetIdForObject(Obj);
 						if (PrimaryAssetId.IsValid())
 						{
-							UAssetManager::Get().UnloadPrimaryAsset(PrimaryAssetId);
+							AssetManager->UnloadPrimaryAsset(PrimaryAssetId);
 						}
 					}
 

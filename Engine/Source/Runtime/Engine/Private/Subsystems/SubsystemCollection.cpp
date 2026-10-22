@@ -47,6 +47,7 @@ FDelegateHandle FSubsystemModuleWatcher::ModulesChangedHandle;
 FDelegateHandle FSubsystemModuleWatcher::CompiledInUObjectsRemovedHandle;
 static TArray<FSubsystemCollectionBase*> GlobalSubsystemCollections;
 static TMap<FName, TArray<UClass*>> GlobalSubsystemModuleMap;
+static bool GRequireLoadedModuleForAllSubsystems = false;
 
 static FSubsystemCollectionBase* FindEngineSubsystemCollection()
 {
@@ -284,7 +285,7 @@ void FSubsystemCollectionBase::Initialize(UObject* NewOuter)
 		GetDerivedClasses(BaseType, SubsystemClasses, true);
 
 		// Class registration alone is not enough, we need to check the owning module has started up.
-		const bool bRequireLoadedModule = BaseType->GetDefaultObject<USubsystem>()->ShouldRequireModuleLoadedForCreation();
+		const bool bRequireLoadedModule = GRequireLoadedModuleForAllSubsystems || BaseType->GetDefaultObject<USubsystem>()->ShouldRequireModuleLoadedForCreation();
 		SubsystemClasses.RemoveAll([bRequireLoadedModule](UClass* SubsystemClass)
 		{
 			if (!FSubsystemModuleWatcher::IsSubsystemClassAvailable(SubsystemClass, bRequireLoadedModule))
@@ -649,6 +650,12 @@ void FSubsystemCollectionBase::RemoveAndDeinitializeSubsystem(USubsystem* Subsys
 	{
 		SubsystemArrayMap.Remove(ClassToRemove);
 	}
+}
+
+void FSubsystemCollectionBase::SetRequireLoadedModuleForAllSubsystems(bool bRequire)
+{
+	check(IsInGameThread());
+	GRequireLoadedModuleForAllSubsystems = bRequire;
 }
 
 void FSubsystemCollectionBase::ActivateExternalSubsystem(UClass* SubsystemClass)
