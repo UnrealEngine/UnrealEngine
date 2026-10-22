@@ -117,8 +117,8 @@ float4 MethodLUTsCommon(float3 LUTEncodedColor)
 	{
 		// "Automatic HDR" using ACES to remap filmic.
 
-		// Rescale to HDR Reference White to match brightness expectations and limit chromaticity skew.
-		const float PeakLuminance = min(UE_HDR_REFERENCE_WHITE_NITS, OutputMaxLuminance);
+		// Use the 100-nit SDR reference for the inverse tone scale.
+		const float PeakLuminance = min(LinearToNitsScale, OutputMaxLuminance);
 
 		// Undo the gamma shaper encode from PostProcessCombineLUTs.usf.
 		const float3 FilmNits = pow(LUTEncodedColor, FilmicHDRLUTGamma) * PeakLuminance;
