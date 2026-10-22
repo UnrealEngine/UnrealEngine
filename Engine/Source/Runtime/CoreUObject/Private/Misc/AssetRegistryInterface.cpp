@@ -4,11 +4,13 @@
 
 #include "Containers/Set.h"
 #include "CoreGlobals.h"
+#include "HAL/PlatformTLS.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ScopeRWLock.h"
 #include "Misc/TransactionallySafeRWLock.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Templates/Casts.h"
+#include "Templates/TypeHash.h"
 #include "UObject/Class.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectMacros.h"
@@ -32,7 +34,48 @@ namespace Private
 }
 
 #if WITH_ENGINE && WITH_EDITOR
-	FTransactionallySafeRWLock SkipClassesLock;
+	// ShouldSkipAsset is called for every asset by all the workers of a parallel asset registry enumeration; with a
+	// single reader-writer lock they all contend on its lock word. Readers take one of several locks picked by their
+	// thread id instead, and writers take all of them.
+	struct FSkipClassesLock
+	{
+		static constexpr uint32 NumShards = 32;
+		struct alignas(PLATFORM_CACHE_LINE_SIZE) FShard
+		{
+			FTransactionallySafeRWLock Lock;
+		};
+		FShard Shards[NumShards];
+
+		void ReadLock()
+		{
+			GetReadShard().Lock.ReadLock();
+		}
+		void ReadUnlock()
+		{
+			GetReadShard().Lock.ReadUnlock();
+		}
+		void WriteLock()
+		{
+			for (FShard& Shard : Shards)
+			{
+				Shard.Lock.WriteLock();
+			}
+		}
+		void WriteUnlock()
+		{
+			for (int32 Index = NumShards - 1; Index >= 0; --Index)
+			{
+				Shards[Index].Lock.WriteUnlock();
+			}
+		}
+
+	private:
+		FShard& GetReadShard()
+		{
+			return Shards[MurmurFinalize32(FPlatformTLS::GetCurrentThreadId()) % NumShards];
+		}
+	};
+	FSkipClassesLock SkipClassesLock;
 	TSet<FTopLevelAssetPath> SkipUncookedClasses;
 	TSet<FTopLevelAssetPath> SkipCookedClasses;
 	bool bInitializedSkipClasses = false;
