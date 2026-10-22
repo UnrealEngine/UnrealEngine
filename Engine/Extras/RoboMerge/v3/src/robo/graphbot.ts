@@ -9,7 +9,7 @@ import { bindBadgeHandler } from './badges';
 import { claimsOn, edgeRecordHasState, loadUnloadedBots, MigrationBot, pendingBotMigrations,
 	unloadedSourcesOf } from './bot-migration';
 import { bindJiraReporter } from './jira';
-import { Bot } from './bot-interfaces';
+import { Bot, QueuedChange } from './bot-interfaces';
 import { Blockage, Branch, BranchArg, formerNames, NodeOpUrlGenerator, resolveBranchArg, visibleToAllViewersOf } from './branch-interfaces';
 import { BotConfig, BranchDefs, BranchGraphDefinition } from './branchdefs';
 import { BranchGraph } from './branchgraph';
@@ -369,14 +369,7 @@ export class GraphBot implements BotEventHandler {
 			if (branch.enabled) {
 				const persistence = this.settings.getContext(branch.upperName)
 				branch.bot = new NodeBot(branch, previewMode, this.mailer, this.slackMessages, this.externalUrl, this.eventTriggers, persistence, ubergraph,
-					async () => {
-						const errPair = await this.handleRequestedIntegrationsForAllNodes()
-						if (errPair) {
-							// can report wrong nodebot (this rather than one that errored)
-							const [_, err] = errPair
-							throw err
-						}
-					}
+					() => this.dispatchQueuedRequests()
 				)
 
 				if (branch.bot.getNumConflicts() > 0) {
@@ -401,6 +394,13 @@ export class GraphBot implements BotEventHandler {
 		}
 
 		this.waitTime = 1000 * this.branchGraph.config.checkIntervalSecs
+
+		// A queued request can crash the bot while a reload is under way: leave it stopped, as
+		// any other crash does, so Restart runs the startup cleanup
+		if (this.lastError) {
+			this.botLogger.info(`Not starting ${this.branchGraph.botname} after reloading branch definitions: it crashed. Use Restart.`)
+			return
+		}
 		this.startBotsAsync()
 	}
 
@@ -408,17 +408,37 @@ export class GraphBot implements BotEventHandler {
 		if (this._runningBots) {
 			throw new Error('Already running!')
 		}
+		if (this.restartInProgress || this.reloadPending || this.shuttingDown) {
+			this.botLogger.info(`${who} asked to restart ${this.branchGraph.botname}, but a restart, reload or shutdown is already under way`)
+			return
+		}
+		this.restartInProgress = true
+		try {
+			// a queued request can crash the bot mid-tick: let the tick and other requests finish
+			// before cleanup reverts the clients' pending changelists
+			await this.tickLoopDone
+			await this.waitForQueuedRequests()
 
-		delete this.lastError
-		GraphBot.crashRequests.delete(this.branchGraph.botname)
+			delete this.lastError
+			GraphBot.crashRequests.delete(this.branchGraph.botname)
 
-		const msg = `${who} restarted bot ${this.branchGraph.botname}`
-		this.botLogger.info(msg)
-		postToRobomergeAlerts(msg)
+			const msg = `${who} restarted bot ${this.branchGraph.botname}`
+			this.botLogger.info(msg)
+			postToRobomergeAlerts(msg)
 
-		this.botLogger.info('Marking workspaces to be recleaned')
-		await p4util.clearCleanedWorkspaces(this.branchGraph.botname)
+			this.botLogger.info('Marking workspaces to be recleaned')
+			await p4util.clearCleanedWorkspaces(this.branchGraph.botname)
 
+			// started while we waited: a reload starts the bots itself, a shutdown must not be undone
+			if (this.reloadPending || this.shuttingDown || this._runningBots) {
+				return
+			}
+		}
+		finally {
+			this.restartInProgress = false
+		}
+
+		// sets _runningBots before its first await, so no second start can slip in
 		await this.startBotsAsync()
 	}
 
@@ -438,26 +458,74 @@ export class GraphBot implements BotEventHandler {
 		GraphBot.crashRequests.set(this.branchGraph.botname, msg)
 	}
 
-	async handleRequestedIntegrationsForAllNodes(): Promise<[NodeBot, Error] | null> {
-		for (const branchName of this.branchGraph.getBranchNames()) {
-			const node = this.findNode(branchName)!
-			for (;;) {
-				const request = node.popRequestedIntegration()
-				if (!request) {
-					break
+	// Queued requests (reconsider, stomp, shelf, approve) start as soon as they are queued rather
+	// than waiting for the tick loop. One user's requests run one at a time in the order they were
+	// queued; EdgeBot.withExclusiveClient keeps any two operations off the same edge client.
+	private dispatchQueuedRequests() {
+		if (!this._runningBots || this._shutdownCb) {
+			return
+		}
+		const toStart: [NodeBot, QueuedChange][] = []
+		for (const branch of this.branchGraph.branches) {
+			const node = branch.bot as NodeBot | undefined
+			for (const request of node ? node.queuedRequests : []) {
+				if (!this.dispatchedRequests.has(request)) {
+					toStart.push([node!, request])
 				}
-				try {
-					node.isActive = true
-					await node.processQueuedChange(request)
-					node.isActive = false
-				}
-				catch(err) {
-					return [node, err as Error]
-				}
-				node.persistQueuedChanges()
 			}
 		}
-		return null
+		// Only matters after a restart, when several nodes have requests waiting. Sort is stable,
+		// so each node's queue order is kept.
+		toStart.sort(([_a, a], [_b, b]) => (a.timestamp || 0) - (b.timestamp || 0))
+
+		for (const [node, request] of toStart) {
+			this.dispatchedRequests.add(request)
+			const user = (request.who || '').toLowerCase()
+			const task = (this.requestsByUser.get(user) || Promise.resolve()).then(() => this.runQueuedRequest(node, request))
+			this.requestsByUser.set(user, task)
+			this.runningRequests.add(task)
+			task.finally(() => {
+				this.runningRequests.delete(task)
+				if (this.requestsByUser.get(user) === task) {
+					this.requestsByUser.delete(user)
+				}
+			})
+		}
+	}
+
+	// Never rejects, so one failure can't break the user's chain
+	private async runQueuedRequest(node: NodeBot, request: QueuedChange) {
+		try {
+			// Stopped or stopping: leave it queued for the next start
+			if (!this._runningBots || this._shutdownCb || !node.queuedRequests.includes(request)) {
+				return
+			}
+			let error: Error | null = null
+			try {
+				await node.processQueuedChange(request)
+			}
+			catch (err) {
+				error = err as Error
+			}
+			node.removeQueuedRequest(request)
+			if (error) {
+				this.handleNodebotError(node, error)
+			}
+			// also on error, so a request that crashed the bot does not run again after a restart
+			node.persistQueuedChanges()
+		}
+		catch (err) {
+			this.botLogger.printException(err, `Failed to finish queued request for CL ${request.cl}`)
+		}
+		finally {
+			this.dispatchedRequests.delete(request)
+		}
+	}
+
+	private async waitForQueuedRequests() {
+		while (this.runningRequests.size > 0) {
+			await Promise.allSettled(this.runningRequests)
+		}
 	}
 
 	// mostly for nodebots, but could also be the auto reloader bot
@@ -492,6 +560,10 @@ export class GraphBot implements BotEventHandler {
 		if (!this.waitTime) {
 			throw new Error('runbots must be called before startBots')
 		}
+		// never undo a shutdown, never run two tick loops
+		if (this.shuttingDown || this.tickLoopRunning) {
+			return
+		}
 
 		this._runningBots = true
 
@@ -509,7 +581,36 @@ export class GraphBot implements BotEventHandler {
 			}
 		}
 
+		this.dispatchQueuedRequests()
+
+		const loop = this.runTickLoop()
+		this.tickLoopDone = loop.then(() => {}, () => {})
+		return loop
+	}
+
+	private async runTickLoop() {
+		this.tickLoopRunning = true
+		try {
+			await this.tickUntilStopped()
+		}
+		finally {
+			this.tickLoopRunning = false
+			// stop() was called but the loop ended on a crash: nothing else will call back
+			const shutdownCb = this._shutdownCb
+			if (shutdownCb) {
+				this._shutdownCb = null
+				shutdownCb()
+			}
+		}
+	}
+
+	private async tickUntilStopped() {
 		while (true) {
+			// a queued request crashed the bot
+			if (!this._runningBots) {
+				return
+			}
+
 			const activity = new Map<string, TickJournal>()
 
 			const startTime = Date.now()
@@ -550,10 +651,10 @@ export class GraphBot implements BotEventHandler {
 					this.handleNodebotError(this.autoUpdater, autoUpdateResult)
 					return
 				}
+				// eventTriggers is left in place: running requests still raise events through it
 				if (this._shutdownCb) {
 					this._shutdownCb()
 					this._runningBots = false
-					delete this.eventTriggers
 					this._shutdownCb = null
 					return
 				}
@@ -575,44 +676,42 @@ export class GraphBot implements BotEventHandler {
 					this.handleNodebotError(bot, result)
 				}
 			}
-			if (botCrashed) {
+			if (botCrashed || !this._runningBots) {
 				return
 			}
 
 			if (this._shutdownCb) {
 				this._shutdownCb()
 				this._runningBots = false
-				delete this.eventTriggers
 				this._shutdownCb = null
-				return
-			}
-
-			const errPair = await this.handleRequestedIntegrationsForAllNodes()
-			if (errPair) {
-				const [bot, err] = errPair
-				this.handleNodebotError(bot, err)
 				return
 			}
 
 			roboAnalytics!.reportActivity(this.branchGraph.botname, activity)
 			roboAnalytics!.reportMemoryUsage('main', process.memoryUsage().heapUsed)
 
-			const duration = Date.now() - startTime;
-			if (duration < this.waitTime!)
-			{
-				await new Promise(done => setTimeout(done, this.waitTime!-duration))
-			}
-
-			// reset tick journals to start counting all events, some of which may happen outside of the bot's tick
+			// reset tick journals to start counting all events, some of which (e.g. queued requests)
+			// happen outside of the bot's tick
 			for (const bot of this.botlist) {
 				if (bot.tickJournal) {
 					(bot as NodeBot).initTickJournal()
 				}
 			}
+
+			const duration = Date.now() - startTime;
+			if (duration < this.waitTime!)
+			{
+				await new Promise(done => setTimeout(done, this.waitTime!-duration))
+			}
 		}
 	}
 
 	stop(callback: Function) {
+		this.shuttingDown = true
+		this.requestStop(callback)
+	}
+
+	private requestStop(callback: Function) {
 		if (this._shutdownCb)
 			throw new Error("already shutting down")
 
@@ -627,7 +726,7 @@ export class GraphBot implements BotEventHandler {
 				}
 			}
 
-			callback()
+			this.waitForQueuedRequests().then(() => callback())
 		}
 
 		// cancel the timeout if we're between checks
@@ -636,12 +735,21 @@ export class GraphBot implements BotEventHandler {
 			this.timeout = null
 			process.nextTick(this._shutdownCb)
 		}
+		// already crashed: no loop is left to call back
+		else if (!this.tickLoopRunning) {
+			const shutdownCb = this._shutdownCb
+			this._shutdownCb = null
+			process.nextTick(shutdownCb)
+		}
 	}
 
+	// Only the branchmap updater calls this, to stop the bots for a reload
 	ensureStopping() {
-		const wasAlreadyStopping = !!this._shutdownCb
+		const wasAlreadyStopping = !!this._shutdownCb || this.reloadPending
 		if (!wasAlreadyStopping) {
-			this.stop(() => {})
+			// set before the reload's first await, so a Restart can't slip in ahead of it
+			this.reloadPending = true
+			this.requestStop(() => {})
 		}
 		return wasAlreadyStopping
 	}
@@ -694,16 +802,30 @@ export class GraphBot implements BotEventHandler {
 	}
 
 	async reinitFromBranchGraphsObject(config: BotConfig, branchGraphs: BranchGraphDefinition) {
-		if (this._runningBots)
-			throw new Error("Can't re-init branch specs while running")
+		try {
+			// in-flight requests hold the old bots' state and persist it when they finish
+			await this.tickLoopDone
+			await this.waitForQueuedRequests()
 
-		this.branchGraph.config = config
-		this.branchGraph._initFromBranchDefInternal(branchGraphs)
-		this.branchmapLoadFailed = false
+			if (this._runningBots)
+				throw new Error("Can't re-init branch specs while running")
 
-		// inform listeners of reload (allows main.js to init workspaces)
-		for (const listener of this.reloadAsyncListeners) {
-			await listener(this, this.botLogger)
+			// a request that finished after the stop may have set a pause timer on the old bots
+			for (const branch of this.branchGraph.branches) {
+				(branch.bot as NodeBot | undefined)?.pauseState.cancelBlockagePauseTimeout()
+			}
+
+			this.branchGraph.config = config
+			this.branchGraph._initFromBranchDefInternal(branchGraphs)
+			this.branchmapLoadFailed = false
+
+			// inform listeners of reload (allows main.js to init workspaces)
+			for (const listener of this.reloadAsyncListeners) {
+				await listener(this, this.botLogger)
+			}
+		}
+		finally {
+			this.reloadPending = false
 		}
 	}
 
@@ -746,6 +868,15 @@ export class GraphBot implements BotEventHandler {
 	private waitTime?: number
 
 	private _runningBots = false
+	private tickLoopDone: Promise<void> = Promise.resolve()
+	private tickLoopRunning = false
+	private restartInProgress = false
+	// set when the branchmap updater stops the bot to reload it, cleared once the reload is done
+	private reloadPending = false
+	private shuttingDown = false
+	private dispatchedRequests = new Set<QueuedChange>()
+	private requestsByUser = new Map<string, Promise<void>>()
+	private runningRequests = new Set<Promise<void>>()
 	private lastError?: {nodeBot: string, error: string}
 	private timeout: ReturnType<typeof setTimeout> | null = null
 	private _shutdownCb: Function | null = null

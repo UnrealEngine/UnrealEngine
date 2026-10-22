@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import * as p4util from '../common/p4util';
+import { allSettledOrThrow } from '../common/helper';
 
 import { ContextualLogger, sanitizeError } from "../common/logger";
 import { Change, coercePerforceWorkspace, ConflictedResolveNFile, EdgeServer, EditChangeOpts, ExclusiveFileDetails, EXCLUSIVE_CHECKOUT_REGEX } from "../common/perforce";
@@ -22,12 +23,15 @@ import { RoboArgs } from "./roboargs";
 import { Context } from "./settings";
 import { SlackMessageStyles } from "./slack";
 import { PauseState } from "./state-interfaces";
-import { BlockagePauseInfo, EdgeStatusFields } from "./status-types";
+import { BlockagePauseInfo, BlockagePauseInfoMinimal, EdgeStatusFields } from "./status-types";
 import { getIntegrationOwner, changelistFilters, ChangelistFilterResult } from "./targets";
 
 const FAILED_CHANGELIST_PAUSE_TIMEOUT_SECONDS = 5 * 60
 const JIRA_REGEX = /^\s*#jira\s+(.*)/i
 const UE_JIRA_REGEX = /(?:^|[^a-z0-9])((?:ue)-\d+)(?=$|[^a-z0-9])/gi
+
+// Keyed by client name rather than edge, so edges whose names collide also queue up
+const clientQueues = new Map<string, Promise<unknown>>()
 
 // type ResolveResultDetail = 'quick' | 'detailed'
 
@@ -106,6 +110,17 @@ class EdgeBotImpl extends PerforceStatefulBot {
 	private activity = ''
 	private activeCount = 0 // ideally we'd only do one thing at a time, but verifyStomp runs in parallel
 	get isActive() { return this.activeCount > 0 }
+
+	// a request merged this blockage CL; only meaningful while still blocked on that CL
+	blockageMerged?: {cl: number, by: string}
+
+	block(blockageInfo: BlockagePauseInfoMinimal, pauseDurationSeconds?: number) {
+		// a new blockage, even on the same CL, has not been merged yet
+		if (!this.isBlocked) {
+			this.blockageMerged = undefined
+		}
+		super.block(blockageInfo, pauseDurationSeconds)
+	}
 
 	constructor(private sourceNode: NodeBot, targetBranch: Branch, defaultLastCl: number, 
 		private options: EdgeOptions,
@@ -512,6 +527,24 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		}
 	}
 
+	// Runs fn once every earlier caller for this edge's client has finished. Ticks and queued
+	// requests run in parallel, and p4 work on one client must never overlap.
+	async withExclusiveClient<T>(fn: () => Promise<T>): Promise<T> {
+		const key = this.clientName(this.p4)
+		const previous = clientQueues.get(key) || Promise.resolve()
+		const run = previous.then(fn)
+		const tail = run.catch(() => {})
+		clientQueues.set(key, tail)
+		try {
+			return await run
+		}
+		finally {
+			if (clientQueues.get(key) === tail) {
+				clientQueues.delete(key)
+			}
+		}
+	}
+
 	public resetIntegrationTimestamp() {
 		this.currentIntegrationStartTimestamp = -1
 	}
@@ -553,12 +586,8 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		this.sourceNode.queueEdgeUnblock(this.targetBranch.upperName)
 	}
 
-	public async getWorkspace(edgeServer?: EdgeServer, p4? : PerforceContext) {
-
-		p4 = p4 || this.p4
-		const edgeServerAddress: string | undefined = edgeServer && edgeServer.address
-
-		// name the workspace
+	// The edge's client name, before any edge-server suffix
+	private clientName(p4: PerforceContext) {
 		let workspaceName = this.options.workspaceNameOverride || ['ROBOMERGE', this.targetBranch.parent.botname, this.targetBranch.name].join('_');
 		if (!this.options.workspaceNameOverride) {
 			let fromName = `_FROM_${(this.targetBranch.parent == this.sourceBranch.parent ? '' : this.sourceBranch.parent.botname)}_${this.sourceBranch.name}`
@@ -574,7 +603,15 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		if (p4username !== 'robomerge') {
 			workspaceName = [p4username!.toUpperCase(), process.platform.toUpperCase(), workspaceName].join('_')
 		}
-		workspaceName = workspaceName.replace(/[\/\.-\s]/g, "_").replace(/_+/g,"_");
+		return workspaceName.replace(/[\/\.-\s]/g, "_").replace(/_+/g,"_");
+	}
+
+	public async getWorkspace(edgeServer?: EdgeServer, p4? : PerforceContext) {
+
+		p4 = p4 || this.p4
+		const edgeServerAddress: string | undefined = edgeServer && edgeServer.address
+
+		let workspaceName = this.clientName(p4)
 		if (edgeServer) {
 			workspaceName += '_' + edgeServer.id.toUpperCase()
 		}
@@ -627,7 +664,8 @@ class EdgeBotImpl extends PerforceStatefulBot {
 
 		const workspace = await this.getWorkspace()
 		const branchSpecToTarget = this.sourceBranch.branchspec.get(this.targetBranch.upperName)
-		const previews = await Promise.all(exts.map(ext => {
+		// one at a time, so a failure can't release the client lock while another preview runs
+		for (const ext of exts) {
 			const source: IntegrationSource = {
 				branchspec: branchSpecToTarget,
 				changelist: cl,
@@ -640,9 +678,12 @@ class EdgeBotImpl extends PerforceStatefulBot {
 				path_to: this.targetBranch.rootPath + '.' + ext,
 				stream: this.targetBranch.stream
 			}
-			return this.p4.integrate(workspace, source, target, {preview: true, maxFiles: 1})
-		}))
-		return previews.some(([mode, files]) => mode === 'integrated' && files.length > 0)
+			const [mode, files] = await this.p4.integrate(workspace, source, target, {preview: true, maxFiles: 1})
+			if (mode === 'integrated' && files.length > 0) {
+				return true
+			}
+		}
+		return false
 	}
 
 	private async SkipIntegration(pending: PendingChange, edgeServerAddress: string|undefined, msg: string, reason?: AlreadyIntegrated['reason'], targetServerP4?: PerforceContext) {
@@ -1214,20 +1255,29 @@ class EdgeBotImpl extends PerforceStatefulBot {
 				const PARALLEL_CHECKS = 25
 				let foundDiff = opened.some(x => x.action !== 'edit' && x.action !== 'integrate')
 				if (!foundDiff) {
+					let checkFailed = false
 					const checkUnchanged = async (startIndex: number) => {
-						for (let i=startIndex; i < opened.length && !foundDiff; i += PARALLEL_CHECKS) {
-							if (await this.p4.hasDiff(pending.change.targetWorkspace, opened[i].depotFile)) {
-								foundDiff = true
-							}
-							else if (!foundDiff) { // abort if another parallel check found a diff to avoid unnecessary work
-								const fstat = (await this.p4.fstat(pending.change.targetWorkspace, opened[i].depotFile, {quiet: true}))[0]
-								if (fstat.headType != fstat.type) {
+						try {
+							for (let i=startIndex; i < opened.length && !foundDiff && !checkFailed; i += PARALLEL_CHECKS) {
+								if (await this.p4.hasDiff(pending.change.targetWorkspace, opened[i].depotFile)) {
 									foundDiff = true
+								}
+								else if (!foundDiff) { // abort if another parallel check found a diff to avoid unnecessary work
+									const fstat = (await this.p4.fstat(pending.change.targetWorkspace, opened[i].depotFile, {quiet: true}))[0]
+									if (fstat.headType != fstat.type) {
+										foundDiff = true
+									}
 								}
 							}
 						}
+						catch (err) {
+							// stop the other checks early; the error is rethrown once they have
+							checkFailed = true
+							throw err
+						}
 					}
-					await Promise.all(Array.from(Array(PARALLEL_CHECKS).keys()).map(n => checkUnchanged(n)))
+					// the caller reverts this CL on error, so every check must have stopped first
+					await allSettledOrThrow(Array.from(Array(PARALLEL_CHECKS).keys()).map(n => checkUnchanged(n)))
 				}
 				
 				if (!foundDiff) {
@@ -1417,6 +1467,12 @@ class EdgeBotImpl extends PerforceStatefulBot {
 
 		// log that this was done
 		this.edgeBotLogger.info(`Submitted CL ${finalCl} to ${this.targetBranch.name}`);
+
+		// A request (e.g. stomp, approve) merged the CL we're blocked on. The edge stays blocked until
+		// the target node parses the merge; until then a late stomp or approve is refused.
+		if (this.pauseState.isBlocked() && this.pauseState.blockagePauseInfo!.change === info.cl) {
+			this.blockageMerged = {cl: info.cl, by: getIntegrationOwner(pending) || info.author}
+		}
 
 		if (pending.backoutRestoreApplied) {
 			recordBackoutRestoreDecision({
@@ -1981,8 +2037,12 @@ export class EdgeBot
 		return this.impl.getWorkspace(edgeServer)
 	}
 
+	withExclusiveClient<T>(fn: () => Promise<T>): Promise<T> {
+		return this.impl.withExclusiveClient(fn)
+	}
+
 	assetsWouldIntegrate(cl: number, exts: string[]): Promise<boolean> {
-		return this.impl.assetsWouldIntegrate(cl, exts)
+		return this.impl.withExclusiveClient(() => this.impl.assetsWouldIntegrate(cl, exts))
 	}
 
 	/* Mirrored Variables */
@@ -1991,6 +2051,7 @@ export class EdgeBot
 	get excludedAuthors() { return this.impl.excludedAuthors }
 	get resolver() { return this.impl.resolver }
 	get isActive() { return this.impl.isActive }
+	get blockageMerged() { return this.impl.blockageMerged }
 	get isAvailable() { return this.impl.isAvailable }
 	get isBlocked() { return this.impl.isBlocked }
 	get isManuallyPaused() { return this.impl.isManuallyPaused }

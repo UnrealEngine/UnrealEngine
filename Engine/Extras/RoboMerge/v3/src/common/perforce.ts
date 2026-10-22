@@ -9,6 +9,7 @@ import { ContextualLogger, NpmLogLevel, sanitizeError } from './logger';
 import { Vault } from '../robo/vault'
 import { VersionReader } from './version';
 import { makeRegexFromPerforcePath } from './p4util';
+import { allSettledOrThrow } from './helper';
 import { buildViewMapper, P4ViewMapper } from './p4-view-mapper';
 
 type Type = 'string' | 'integer' | 'boolean'
@@ -1464,7 +1465,8 @@ export class PerforceContext {
 			}
 		})
 
-		await Promise.all(promises)
+		// these open files in the client, so all must stop before an error releases it
+		await allSettledOrThrow(promises)
 
 		const MAX_PRINT_FAILURES = 10
 		let failedPrints = 0
@@ -1487,7 +1489,8 @@ export class PerforceContext {
 					}
 				}
 			}
-			await Promise.all(Array.from(Array(PARALLEL_PRINTS).keys()).map(n => doPrints(n)))
+			// prints write into the client, so all must stop before an error releases it
+			await allSettledOrThrow(Array.from(Array(PARALLEL_PRINTS).keys()).map(n => doPrints(n)))
 		}
 		if (failedPrints == MAX_PRINT_FAILURES) {
 			failures.push(`Failed p4 print ${MAX_PRINT_FAILURES} times. Aborting. See log for failures.`)
@@ -1680,11 +1683,11 @@ export class PerforceContext {
 
 		// Clobber remaining files after first merge, if requested
 		if (resolution === 'clobber') {
-			// If resolveHelper() returned a string, we have nothing to clobber due to no files remaining or an error being thrown.
-			// Either case is a bad clobber request. Throw an error.
+			// resolveHelper() returns a string when there was nothing to resolve or p4 errored.
+			// Nothing left to resolve means there is nothing to clobber, which is success; anything else is an error.
 			if (typeof fileInfo === 'string') {
-				if (fileInfo === 'success') {
-					return new ResolveResult(null, fileInfo, this.logger)
+				if (fileInfo.startsWith('No file(s) to resolve.')) {
+					return new ResolveResult(null, 'success', this.logger)
 				}
 				throw new Error(`Cannot continue with clobber request -- merge attempt before clobber returned "${fileInfo}"`)
 			}

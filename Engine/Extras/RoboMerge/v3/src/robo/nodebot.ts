@@ -2,7 +2,7 @@
 
 import * as Sentry from '@sentry/node';
 import * as p4util from '../common/p4util';
-import { _nextTick } from '../common/helper';
+import { _nextTick, allSettledOrThrow } from '../common/helper';
 import { ContextualLogger, sanitizeError } from '../common/logger';
 import { Mailer, MailParams, Recipients } from '../common/mailer';
 import { Change, ConflictedResolveNFile, EdgeServer, ExclusiveFileDetails, PerforceContext, RoboWorkspace, coercePerforceWorkspace } from '../common/perforce';
@@ -13,7 +13,7 @@ import { AlreadyIntegrated, Blockage, Branch, BranchArg, BranchGraphInterface, C
 import { GetStompVerificationResult, MergeConflictAdditionalInformation, MergeAction, OperationResult, PendingChange }  from './branch-interfaces';
 import { resolveBranchArg, ResolveResultAdditionalInfo, StompedRevision, StompVerification, StompVerificationFile, UnlockVerification }  from './branch-interfaces';
 import { Conflicts, normalizeForFingerprint } from './conflicts';
-import { EdgeBot, EdgeIntegrationDetails, EdgeMergeResults } from './edgebot';
+import { EdgeBot, EdgeMergeResults } from './edgebot';
 import { BotEventTriggers, UserNotificationEvent } from './events';
 import { GraphBot } from './graphbot';
 import { Session } from './session';
@@ -34,6 +34,8 @@ import { GraphAPI } from './graph';
 
 export const ERROR_EMAIL_INTRO = 'RoboMerge needs your help:'
 const DEFAULT_NAG_SCHEDULE = [10, 20, 30, 60]
+
+const sameUser = (a?: string, b?: string) => (a || '').toLowerCase() === (b || '').toLowerCase()
 const DEFAULT_ACKNOWLEDGED_NAG_SCHEDULE = [30, 30, 60]
 const DEFAULT_ACKNOWLEDGED_NAG_LEEWAY = 15
 const NAG_EMAIL_MIN_TIME_MINUTES = 60
@@ -135,7 +137,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		private readonly eventTriggers: BotEventTriggers,
 		settings: Context,
 		private readonly ubergraph: GraphAPI,
-		private postIntegrate: () => Promise<void>
+		private onRequestQueued: () => void
 	) {
 		// Node initial CL used when creating new (sub-)graph: should be able to set initial CL of source node and have that apply to edges
 		super(settings, reason => this.unblock(reason), branchDef.config.initialCL)
@@ -422,7 +424,10 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			}
 
 			// reset integration timers - easier to do it here than on every integration code path
-			edgeBot.resetIntegrationTimestamp()
+			// skip an edge a queued request is merging on; its timer is in use
+			if (!edgeBot.isActive) {
+				edgeBot.resetIntegrationTimestamp()
+			}
 		}
 		// End Pre-tick
 
@@ -498,7 +503,8 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			else {
 				// make sure the list is sorted in ascending order
 				changes.sort((a, b) => a.change - b.change)
-				await Promise.all(Array.from(availableEdgesAtCL.entries()).map(async ([minCL,edgesAtCL]) => this._processListOfChanges(edgesAtCL, minCL, changes)));
+				// allSettled: a failure must not end the tick while other groups still hold edge client locks
+				await allSettledOrThrow(Array.from(availableEdgesAtCL.entries()).map(async ([minCL,edgesAtCL]) => this._processListOfChanges(edgesAtCL, minCL, changes)));
 			}
 		}
 		this.sendNagNotifications()
@@ -781,7 +787,8 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		this.settings.set('deferredSince', this.deferredSince ? this.deferredSince.getTime() : null)
 	}
 
-	reconsider(instigator: string, changenum: number, additionalArgs?: Partial<ReconsiderArgs>) {
+	// callerReportsDuplicate: the caller tells the requester about a duplicate itself, so no DM
+	reconsider(instigator: string, changenum: number, additionalArgs?: Partial<ReconsiderArgs>, callerReportsDuplicate = false) {
 		const targetBranchName = additionalArgs && additionalArgs.targetBranchName
 		// manually queue
 		let logMessage = `Queueing reconsider of CL ${changenum} on ${this.fullName}, requested by ${instigator}`
@@ -797,12 +804,60 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			}
 		}
 		this.nodeBotLogger.info(logMessage);
+
+		// A repeated click (e.g. double-clicked Stomp) must not queue a second copy of the same request
+		const flagKey = (flags?: string[]) => (flags || []).slice().sort().join(',')
+		// Shelves differ by workspace, so each requester still gets their own. Description is left
+		// out: a stomp's names its requester.
+		const duplicate = this.queuedChanges.find(q => q.cl === changenum
+			&& q.targetBranchName === targetBranchName
+			&& q.workspace === additionalArgs?.workspace
+			&& q.commandOverride === additionalArgs?.commandOverride
+			&& flagKey(q.additionalFlags) === flagKey(additionalArgs?.additionalFlags))
+		if (duplicate) {
+			const firstRequester = duplicate.who || 'someone else'
+			if (!callerReportsDuplicate && !sameUser(firstRequester, instigator)) {
+				const text = `CL ${changenum}${targetBranchName ? ` to ${targetBranchName}` : ''}: ${firstRequester} already requested this, ` +
+					`so your request was not queued. ${firstRequester} will get the result.`
+				this.notifyUser({
+					who: instigator,
+					cl: changenum,
+					subject: `Duplicate request for CL ${changenum}`,
+					slackText: text,
+					slackStyle: SlackMessageStyles.WARNING,
+					emailIntro: text,
+					emailBody: `Requested on ${this.fullName}.`
+				})
+			}
+			return firstRequester
+		}
+
 		this.queuedChanges.push({cl: changenum, who: instigator, timestamp: Date.now(), ...(additionalArgs || {})});
 		this.persistQueuedChanges();
+		this.onRequestQueued()
+		return null
 	}
 
-	popRequestedIntegration() {
-		return this.queuedChanges.shift()
+	// A request already merged the CL this edge is blocked on; the edge unblocks once the
+	// target branch picks up the merge. Callers have checked the edge is blocked on changeCl.
+	private blockageAlreadyMerged(edge: EdgeBot, changeCl: number, targetBranch: Branch) {
+		const merged = edge.blockageMerged
+		if (!merged || merged.cl !== changeCl) {
+			return null
+		}
+		return `CL ${changeCl} was already merged to ${targetBranch.name} by ${merged.by}. The blockage clears once ${targetBranch.name} picks up the merge.`
+	}
+
+	get queuedRequests(): readonly QueuedChange[] {
+		return this.queuedChanges
+	}
+
+	// Removed only once it has run, so the dashboard and dedupe see it until then
+	removeQueuedRequest(request: QueuedChange) {
+		const index = this.queuedChanges.indexOf(request)
+		if (index >= 0) {
+			this.queuedChanges.splice(index, 1)
+		}
 	}
 
 	async createShelf(owner: string, workspace: string, changeCl: number, targetBranchName: string, skipAfterShelf = false, ownerEmail?: string): Promise<OperationResult> {
@@ -903,17 +958,27 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			return this.stompFailureResult(`This bot has no edge for specified branch "${targetBranch.name}" on ${this.fullName}`)
 		}
 
+		// Check the blockage once we hold the edge's client, so a request that ran first is accounted for.
+		// The merge path calls _evaluateConflictForStomp while already holding it.
+		return edge.withExclusiveClient(() => this.verifyStompHoldingClient(edge, changeCl, targetBranch))
+	}
+
+	private async verifyStompHoldingClient(edge: EdgeBot, changeCl: number, targetBranch: Branch) : Promise<StompVerification> {
 		// Ensure we're paused on a non-manual pause blockage
 		if (!edge.isBlocked) {
 			return this.stompFailureResult("Branch needs to have conflict to stomp changes")
 		}
-		
+
 		// Get the pause info of the edge
 		const blockageInfo = edge.pauseState.blockagePauseInfo!
 
 		// We've ensured we're on a blockage now. Make sure the CL is still valid.
 		if (blockageInfo.change !== changeCl) {
 			return this.stompFailureResult(`Requested change CL "${changeCl}" does not match blockage change CL "${blockageInfo.change}"`)
+		}
+		const alreadyMerged = this.blockageAlreadyMerged(edge, changeCl, targetBranch)
+		if (alreadyMerged) {
+			return this.stompFailureResult(alreadyMerged)
 		}
 
 		let conflict = this.conflicts.getConflictByChangeCl(changeCl, targetBranch)
@@ -980,7 +1045,8 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 				for (let i = 0; i < remainingFiles.length; i += batchSize) {
 					chunks.push(remainingFiles.slice(i, i + batchSize))
 				}
-				const allWhereResults = await Promise.all(chunks.map(batch =>
+				// the caller holds the edge's client lock: every call must stop before an error releases it
+				const allWhereResults = await allSettledOrThrow(chunks.map(batch =>
 					this.p4.where(mergeConflictInfo.client, batch.map(f => f.clientFile))))
 
 				const inputToDepot = new Map<string, string>()
@@ -1396,10 +1462,15 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		}
 
 		this.nodeBotLogger.info(`Stomp Request for cl ${changeCl} by ${owner} validated, submitting change through reconsider system`)
-		this.reconsider(owner, changeCl, {
+		const alreadyRequestedBy = this.reconsider(owner, changeCl, {
 			additionalFlags: ['stomp'], targetBranchName,
 			description
-		})
+		}, true)
+		if (alreadyRequestedBy) {
+			return sameUser(alreadyRequestedBy, owner)
+				? { success: true, message: `Your stomp of CL ${changeCl} to ${targetBranchName} is already queued` }
+				: { success: false, message: `${alreadyRequestedBy} already requested a stomp of CL ${changeCl} to ${targetBranchName}` }
+		}
 
 		if (this.tickJournal) {
 			// Add number of successful stomps
@@ -1445,6 +1516,10 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		if (!conflict || conflict.kind !== 'Approval required') {
 			return { success: false, message: `CL ${changeCl} to ${targetBranch.name} is not awaiting approval` }
 		}
+		const alreadyMerged = this.blockageAlreadyMerged(relevantEdge, changeCl, targetBranch)
+		if (alreadyMerged) {
+			return { success: false, message: alreadyMerged }
+		}
 
 		// Resolve the approver to a P4 username. The web op passes a P4 username directly;
 		// the Slack op passes a Slack handle plus the user's email, so map the email to a P4
@@ -1465,8 +1540,19 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			return { success: false, message: `${approver} is not authorized to approve merges to ${targetBranch.name}`, code: 'forbidden' }
 		}
 
+		// again after the awaits above: another approve may have merged the CL meanwhile
+		const mergedMeanwhile = this.blockageAlreadyMerged(relevantEdge, changeCl, targetBranch)
+		if (mergedMeanwhile) {
+			return { success: false, message: mergedMeanwhile }
+		}
+
 		this.nodeBotLogger.info(`Approve & Submit for CL ${changeCl} to ${targetBranch.name} by ${approver}, submitting through reconsider system`)
-		this.reconsider(approver, changeCl, { additionalFlags: ['approved'], targetBranchName })
+		const alreadyRequestedBy = this.reconsider(approver, changeCl, { additionalFlags: ['approved'], targetBranchName }, true)
+		if (alreadyRequestedBy) {
+			return sameUser(alreadyRequestedBy, approver)
+				? { success: true, message: `Your approval of CL ${changeCl} to ${targetBranch.name} is already queued` }
+				: { success: false, message: `${alreadyRequestedBy} already approved CL ${changeCl} to ${targetBranch.name}` }
+		}
 
 		// Post the "approved by" message to the all blockage threads. Done server-side so
 		// the web and Slack approve paths both produce the same public notice.
@@ -2894,6 +2980,11 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			return
 		}
 
+		// Check the edge's state only once we hold its client, so a queued request that ran first is accounted for
+		return targetEdge.withExclusiveClient(() => this._mergeClViaEdgeExclusive(target, targetEdge, availableEdges, info, ignoreEdgePauseState, mergedChanges))
+	}
+
+	private async _mergeClViaEdgeExclusive(target: MergeAction, targetEdge: EdgeBot, availableEdges: Map<string, EdgeBot>, info: ChangeInfo, ignoreEdgePauseState: boolean, mergedChanges: EdgeMergeResults) {
 		// Gate problem: say gate is 15, last integrated on edge was 12, incoming is 17. Edge is available because 12 < 15
 		// Note: good thing about using availability (in theory) - will not fetch loads of revisions repeatedly
 
@@ -2949,23 +3040,13 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 	private async _mergeClViaEdges(availableEdges: Map<string, EdgeBot>, info: ChangeInfo, ignoreEdgePauseState: boolean) : Promise<EdgeMergeResults> {
 
 		const mergedChanges = new EdgeMergeResults()
-		const mergeResults = await Promise.all(info.targets!.map(async (target) => this._mergeClViaEdge(target, availableEdges, {...info}, ignoreEdgePauseState, mergedChanges)))
+		// allSettled: a failure must not return while sibling targets still hold their edge client locks
+		const mergeResults = await allSettledOrThrow(info.targets!.map(async (target) => this._mergeClViaEdge(target, availableEdges, {...info}, ignoreEdgePauseState, mergedChanges)))
 
-		let workDone = false
 		for (const mergeResult of mergeResults) {
 			if (mergeResult instanceof Error) {
 				throw mergeResult
 			}
-			else if (mergeResult instanceof EdgeIntegrationDetails) {
-				if (mergeResult.result !== 'nothing to do') {
-					workDone = true
-				}
-			}
-		}
-
-		// if integration did something, enough time has probably passed to make worth checking to see if any manual requests came in
-		if (workDone) {
-			await this.postIntegrate()
 		}
 
 		return mergedChanges

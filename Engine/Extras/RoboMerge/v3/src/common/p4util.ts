@@ -52,6 +52,18 @@ export async function cleanWorkspace(logger: ContextualLogger, p4: PerforceConte
 	logger.info(`Cleaning ${workspace.name}`)
 	cleanedWorkspaces.set(workspaceID, false)
 	workspacesByBot.set(botName, (workspacesByBot.get(botName) || new Set<string>()).add(workspaceID))
+	try {
+		await cleanPendingChangesAndReset(logger, p4, workspace, workspaceRoot, edgeServerAddress)
+	}
+	catch (err) {
+		// otherwise every later caller waits on this workspace for ever
+		cleanedWorkspaces.delete(workspaceID)
+		throw err
+	}
+	cleanedWorkspaces.set(workspaceID, true)
+}
+
+async function cleanPendingChangesAndReset(logger: ContextualLogger, p4: PerforceContext, workspace: Workspace, workspaceRoot: string, edgeServerAddress?: string) {
 	const changes = await p4.get_pending_changes(workspace.name) as Change[]
 
 	// Diagnostic: a client booting with leftover pending changelists is the fingerprint
@@ -93,8 +105,6 @@ export async function cleanWorkspace(logger: ContextualLogger, p4: PerforceConte
 
 	logger.info(`Resetting workspace ${workspace.name} to revision 0`)
 	await p4.sync(workspace, workspaceRoot + '#0', {edgeServerAddress})
-
-	cleanedWorkspaces.set(workspaceID, true)
 }
 
 export async function getWorkspacesForUser(p4: PerforceContext, user: string) {
