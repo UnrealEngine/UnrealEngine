@@ -18,12 +18,10 @@
 #include <sys/syscall.h>
 #include <time.h>
 #include <unistd.h>
-#endif
-
-#if !(PLATFORM_WINDOWS || PLATFORM_LINUX)
-#include <chrono>
-#include <condition_variable>
-#include <mutex>
+#elif PLATFORM_MAC
+#include <errno.h>
+#include <os/os_sync_wait_on_address.h>
+#include <time.h>
 #endif
 
 namespace uba::ParkingLot::Private
@@ -57,74 +55,42 @@ namespace uba::ParkingLot::Private
 
 		inline void Reset()
 		{
-			#if PLATFORM_WINDOWS || PLATFORM_LINUX
 			state.store(0, std::memory_order_relaxed);
-			#else
-			std::unique_lock selfLock(lock);
-			shouldWait = true;
-			#endif
 		}
 
 		inline bool Poll()
 		{
-			#if PLATFORM_WINDOWS || PLATFORM_LINUX
 			return !!state.load(std::memory_order_acquire);
-			#else
-			std::unique_lock selfLock(lock);
-			return !shouldWait;
-			#endif
 		}
 
 		inline void Wait()
 		{
-			#if PLATFORM_WINDOWS || PLATFORM_LINUX
 			if (!state.load(std::memory_order_acquire))
 				WaitSlow();
-			#else
-			std::unique_lock selfLock(lock);
-			condition.wait(selfLock, [this] { return !shouldWait; });
-			#endif
 		}
 
 		inline bool WaitFor(u32 waitTime)
 		{
-			#if PLATFORM_WINDOWS || PLATFORM_LINUX
 			return state.load(std::memory_order_acquire) || WaitForSlow(waitTime);
-			#else
-			if (waitTime == 0xffffffff)
-				return Wait(), true;
-
-			std::unique_lock selfLock(lock);
-			if (waitTime == 0)
-				return !shouldWait;
-			return condition.wait_for(selfLock, std::chrono::milliseconds(waitTime), [this] { return !shouldWait; });
-			#endif
 		}
 
 		void Notify()
 		{
-			#if PLATFORM_WINDOWS || PLATFORM_LINUX
 			if (state.exchange(1, std::memory_order_release) == 0)
 			{
 				#if PLATFORM_WINDOWS
 				WakeByAddressSingle((void*)&state);
 				#elif PLATFORM_LINUX
 				syscall(SYS_futex, &state, FUTEX_WAKE_PRIVATE, INT_MAX, nullptr, nullptr, 0);
+				#elif PLATFORM_MAC
+				os_sync_wake_by_address_all(&state, sizeof(u32), OS_SYNC_WAKE_BY_ADDRESS_NONE);
 				#else
 				#error
 				#endif
 			}
-			#else
-			// The lock must be held by Notify() until it is finished accessing its members, otherwise a waiting thread
-			// may destroy the event after its wait but before Notify() has finished.
-			std::unique_lock selfLock(lock);
-			shouldWait = false;
-			condition.notify_one();
-			#endif
 		}
 
 	private:
-		#if PLATFORM_WINDOWS || PLATFORM_LINUX
 		UBA_NOINLINE void WaitSlow()
 		{
 			for (;;)
@@ -137,6 +103,8 @@ namespace uba::ParkingLot::Private
 				WaitOnAddress(&state, &localState, sizeof(u32), INFINITE);
 				#elif PLATFORM_LINUX
 				syscall(SYS_futex, &state, FUTEX_WAIT_PRIVATE, 0, nullptr, nullptr, 0);
+				#elif PLATFORM_MAC
+				os_sync_wait_on_address(&state, 0, sizeof(u32), OS_SYNC_WAIT_ON_ADDRESS_NONE);
 				#else
 				#error
 				#endif
@@ -156,6 +124,10 @@ namespace uba::ParkingLot::Private
 			struct timespec waitTimeSpec;
 			const struct timespec* waitTimeSpecPtr = MsToTimeSpec(waitTimeMs, waitTimeSpec);
 			const bool timedOut = syscall(SYS_futex, &state, FUTEX_WAIT_PRIVATE, 0, waitTimeSpecPtr, nullptr, 0) == -1 && errno == ETIMEDOUT;
+			#elif PLATFORM_MAC
+			if (waitTimeMs == 0xffffffff)
+				return WaitSlow(), true;
+			const bool timedOut = os_sync_wait_on_address_with_timeout(&state, 0, sizeof(u32), OS_SYNC_WAIT_ON_ADDRESS_NONE, OS_CLOCK_MACH_ABSOLUTE_TIME, u64(waitTimeMs) * 1'000'000) == -1 && errno == ETIMEDOUT;
 			#else
 			#error
 			#endif
@@ -206,20 +178,29 @@ namespace uba::ParkingLot::Private
 				if (syscall(SYS_futex, &state, FUTEX_WAIT_BITSET_PRIVATE, 0, &waitTimeSpec, nullptr, FUTEX_BITSET_MATCH_ANY) == -1 && errno == ETIMEDOUT)
 					return false;
 			}
+			#elif PLATFORM_MAC
+			// CLOCK_UPTIME_RAW is the mach_absolute_time clock that the kernel uses for the timeout.
+			const u64 endTimeNs = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) + u64(waitTimeMs) * 1'000'000;
+
+			for (;;)
+			{
+				if (state.load(std::memory_order_acquire))
+					return true;
+
+				const u64 curTimeNs = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+				if (endTimeNs <= curTimeNs)
+					return false;
+
+				if (os_sync_wait_on_address_with_timeout(&state, 0, sizeof(u32), OS_SYNC_WAIT_ON_ADDRESS_NONE, OS_CLOCK_MACH_ABSOLUTE_TIME, endTimeNs - curTimeNs) == -1 && errno == ETIMEDOUT)
+					return !!state.load(std::memory_order_acquire);
+			}
 			#else
 			#error
 			#endif
 		}
-		#endif
 
-		#if PLATFORM_WINDOWS || PLATFORM_LINUX
 		// 0 = Reset, 1 = Notified
 		std::atomic<u32> state = 0;
-		#else
-		std::mutex lock;
-		std::condition_variable condition;
-		bool shouldWait = true;
-		#endif
 	};
 } // uba::ParkingLot::Private
 
@@ -235,16 +216,7 @@ namespace uba::ParkingLot
 		// Null until UnlockSlow() has traversed from the tail to fill in next pointers.
 		WordMutexQueueNode* next = nullptr;
 
-		#if PLATFORM_MAC
-		// Reference a thread-local event to avoid creating and destroying an event on every contended lock.
-		Private::PlatformManualResetEvent& event = []() -> Private::PlatformManualResetEvent&
-		{
-			thread_local Private::PlatformManualResetEvent tlsEvent;
-			return tlsEvent;
-		}();
-		#else
 		Private::PlatformManualResetEvent event;
-		#endif
 	};
 
 	bool WordMutex::TryEnter()
