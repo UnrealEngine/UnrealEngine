@@ -4969,9 +4969,8 @@ void ARecastNavMesh::PostEditChangeProperty(FPropertyChangedEvent& PropertyChang
 				// that's not how we use it. It's actually not really supported to 
 				// modify AgentRadius directly on navmesh instance, since such
 				// a navmesh will get discarded during navmesh registration with
-				// the navigation system. 
-				// @todo consider hiding it (we might already have a ticket for that).
-				UE_LOGF(LogNavigation, Warning, "Changing AgentRadius directly on RecastNavMesh instance is unsupported. Please use Project Settings > NavigationSystem > SupportedAgents to change AgentRadius");
+				// the navigation system. Hidden on instances, so this only fires for CDO and Blueprint default edits.
+				UE_LOGF(LogNavigation, Warning, "RecastNavMesh's AgentRadius is overridden by the matching supported agent when a navmesh registers. Please use Project Settings > NavigationSystem > SupportedAgents to change AgentRadius");
 			}
 			else if (PropName == GET_MEMBER_NAME_CHECKED(ARecastNavMesh, TileSizeUU))
 			{

@@ -1005,11 +1005,11 @@ class ARecastNavMesh : public ANavigationData
 	FNavMeshResolutionParam NavMeshResolutionParams[(uint8)ENavigationDataResolution::MAX];
 
 	/** Radius of smallest agent to traverse this navmesh */
-	UPROPERTY(EditAnywhere, Category = Generation, config, meta = (ClampMin = "0.0", ClampMax = "100000.0", UIMin = "0.0", UIMax = "100000.0"))
+	UPROPERTY(EditDefaultsOnly, Category = Generation, config, meta = (ClampMin = "0.0", ClampMax = "100000.0", UIMin = "0.0", UIMax = "100000.0"))
 	float AgentRadius;
 
 	/** Size of the tallest agent that will path with this navmesh. */
-	UPROPERTY(EditAnywhere, Category = Generation, config, meta = (ClampMin = "0.0", ClampMax = "100000.0", UIMin = "0.0", UIMax = "100000.0"))
+	UPROPERTY(EditDefaultsOnly, Category = Generation, config, meta = (ClampMin = "0.0", ClampMax = "100000.0", UIMin = "0.0", UIMax = "100000.0"))
 	float AgentHeight;
 
 	/* The maximum slope (angle) that the agent can move on. */ 
