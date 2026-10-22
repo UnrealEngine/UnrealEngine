@@ -61,7 +61,10 @@ UE::UniversalObjectLocator::FInitializeResult FUniversalEntityComponentLocator::
 		Component = Cast<const verse::component>(ProxyComponent->EntityComponent);
 	}
 
-	check(Component);
+	if (!Component)
+	{
+		return FInitializeResult::Failure();
+	}
 
 	if (verse::entity* Entity = Component->GetEntity())
 	{

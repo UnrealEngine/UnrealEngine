@@ -75,6 +75,12 @@ UE::UniversalObjectLocator::FResolveResult FUniversalEntityLocator::Resolve(cons
 
 	verse::entity* RootEntity = ContextEntity->GetRootEntity();
 
+	// An empty path addresses the root entity itself
+	if (RelativePath.IsEmpty())
+	{
+		return FResolveResultData(RootEntity);
+	}
+
 	UObject* Entity = nullptr;
 	if (!RootEntity->ResolveSubobject(*RelativePath, Entity, false))
 	{
@@ -100,8 +106,14 @@ UE::UniversalObjectLocator::FInitializeResult FUniversalEntityLocator::Initializ
 		TargetEntity = Cast<verse::entity>(Proxy->Entity);
 	}
 
+	if (!TargetEntity)
+	{
+		return FInitializeResult::Failure();
+	}
+
 	// If we have a component, we address relative to its entity
-	if (!ContextEntity)
+	// Context can be null when this fragment is added as the parent of a relative fragment (ie, the parent fragment of any relative locator)
+	if (!ContextEntity && InitializeParams.Context)
 	{
 		if (const verse::component* Component = Cast<verse::component>(InitializeParams.Context))
 		{
@@ -124,17 +136,13 @@ UE::UniversalObjectLocator::FInitializeResult FUniversalEntityLocator::Initializ
 		ContextEntity = TargetEntity;
 	}
 
-	if (!ContextEntity)
-	{
-		return FInitializeResult::Failure();
-	}
-
 	const verse::entity* RootEntity = ContextEntity->GetRootEntity();
 
 #if WITH_EDITORONLY_DATA
 	FullPath = FSoftObjectPath(TargetEntity);
 #endif
-	RelativePath = TargetEntity->GetPathName(RootEntity);
+	// GetPathName returns "None" when the target is the root, so leave the path empty for that case
+	RelativePath = TargetEntity != RootEntity ? TargetEntity->GetPathName(RootEntity) : FString();
 	return FInitializeResult::Absolute();
 }
 
