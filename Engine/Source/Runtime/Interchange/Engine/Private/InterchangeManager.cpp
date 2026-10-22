@@ -329,6 +329,7 @@ void UE::Interchange::FImportAsyncHelper::AddReferencedObjects(FReferenceCollect
 	Collector.AddReferencedObjects(Translators);
 	Collector.AddReferencedObjects(Pipelines);
 	Collector.AddReferencedObjects(CreatedFactories);
+	Collector.AddReferencedObject(ImportPreset);
 }
 
 bool UE::Interchange::FImportAsyncHelper::IsClassImportAllowed(UClass* Class)
@@ -2208,25 +2209,8 @@ UInterchangeManager::ImportInternal(const FString& ContentPath, const UInterchan
 			return nullptr;
 		};
 
-	// Temporary: Use class pointed by CVar 'Interchange.FeatureFlags.Editor.DialogClass' if properly set
-	bool bUsingNewImportDialog = false;
-	if (const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Interchange.FeatureFlags.Editor.DialogClass")))
-	{
-		const FSoftObjectPath ClassPath(CVar->GetString());
-
-		if (ClassPath.IsValid())
-		{
-			ImportDialogClass = TSoftClassPtr<UInterchangePipelineConfigurationBase>(ClassPath);
-			RegisteredPipelineConfiguration = LoadDialogClass();
-			bUsingNewImportDialog = RegisteredPipelineConfiguration != nullptr;
-		}
-	}
-	
-	if (!bUsingNewImportDialog)
-	{
 		ImportDialogClass = UE::Interchange::FPresetAssetUtilities::GetImportDialogClass(bImportScene);
 		RegisteredPipelineConfiguration = LoadDialogClass();
-	}
 #endif
 
 	const bool bSkipImportDialog = AsyncTranslator ? ImportAllWithSamePipelines.Contains(AsyncTranslator->GetClass()) : false;
@@ -2268,9 +2252,7 @@ UInterchangeManager::ImportInternal(const FString& ContentPath, const UInterchan
 			};
 
 #if WITH_EDITORONLY_DATA
-		// Temporary: Use the new import dialog if the console variable, Interchange.FeatureFlags.Editor.DialogClass, was properly set
-		bUsingNewImportDialog = bUsingNewImportDialog && bShowPipelineStacksConfigurationDialog;
-		if(bUsingNewImportDialog)
+		if(UE::Interchange::FPresetAssetUtilities::IsImportPresetEnable() && bShowPipelineStacksConfigurationDialog)
 		{
 			EInterchangePipelineConfigurationDialogResult DialogResult = RegisteredPipelineConfiguration->ShowPipelineConfigurationDialog(AsyncHelper);
 

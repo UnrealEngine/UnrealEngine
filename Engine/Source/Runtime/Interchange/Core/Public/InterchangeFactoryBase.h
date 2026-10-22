@@ -118,6 +118,14 @@ public:
 
 		/** True if the import is a scene import (Import into Level) rather than an asset import in the content browser. */
 		bool bImportScene = false;
+
+		/*
+		 * This represent the async helper unique id in case a factory need to retrieve the asynchelper associate to the import task
+		 *
+		 * TODO create a base class for FAsyncHelper in Interchange/Core so we can reference it here instead of using the unique identifier.
+		 * The asynchelper is currently declare in Interchange/Engine so we can't refer to it here.
+		 */
+		int32 AsyncHelperUid = INDEX_NONE;
 	};
 
 	struct FImportAssetResult

@@ -40,6 +40,7 @@
 class FAsyncTaskNotification;
 class UInterchangeBlueprintPipelineBase;
 class UInterchangeFactoryBaseNode;
+class UInterchangeImportPresetAsset;
 class UInterchangePipelineBase;
 class UInterchangePythonPipelineBase;
 class ULevel;
@@ -306,6 +307,12 @@ namespace UE
 			//The original pipelines asset to save in the asset reimport data. The original pipeline can restore Python class member value.
 			//Python class instanced assets cannot be saved, so we have to serialize in JSON the data to restore it when we do a reimport.
 			TArray<UObject*> OriginalPipelines;
+
+			/**
+			 * The preset shown by the import dialog when the import was requested, user edits included.
+			 * When set, the factories take the build settings of the assets they create from it rather than from the Used Group preset.
+			 */
+			TObjectPtr<UInterchangeImportPresetAsset> ImportPreset = nullptr;
 
 			TArray<uint64> TranslatorTasks;
 			TArray<uint64> PipelineTasks;

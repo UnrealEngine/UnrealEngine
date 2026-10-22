@@ -9,7 +9,6 @@
 #include "InterchangeManager.h"
 #include "InterchangeMeshNode.h"
 #include "InterchangeMeshUtilities.h"
-#include "InterchangePresetProjectSettings.h"
 #include "InterchangeSourceData.h"
 #include "InterchangeStaticMeshFactoryNode.h"
 #include "InterchangeStaticMeshLodDataNode.h"
@@ -761,9 +760,6 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeStaticMeshFactory::EndIm
 	{
 		// Apply all StaticMeshFactoryNode custom attributes to the static mesh asset
 		StaticMeshFactoryNode->ApplyAllCustomAttributeToObject(StaticMesh);
-
-		// Let the Used Group preset's build settings take precedence over the node attributes applied above.
-		UInterchangeMeshUtilities::ApplyStaticMeshBuildSettings(*StaticMesh, Arguments);
 	}
 #if WITH_EDITOR
 	else
@@ -794,6 +790,9 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeStaticMeshFactory::EndIm
 			}
 		}
 	}
+
+	// Build Settings from the import dialog (or the Used Group) takes precedence over the one above.
+	UInterchangeMeshUtilities::ApplyStaticMeshBuildSettings(*StaticMesh, Arguments);
 
 	//Let's now re-generate the previous collisions with their properties, only the extents will be updated	
 	if(bReimport)

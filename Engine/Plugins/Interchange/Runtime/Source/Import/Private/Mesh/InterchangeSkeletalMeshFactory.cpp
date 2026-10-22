@@ -2033,9 +2033,6 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeSkeletalMeshFactory::End
 		// Apply all SkeletalMeshFactoryNode custom attributes to the skeletal mesh asset
 		SkeletalMeshFactoryNode->ApplyAllCustomAttributeToObject(SkeletalMesh);
 
-		// Let the Used Group preset's build settings take precedence over the node attributes applied above.
-		UInterchangeMeshUtilities::ApplySkeletalMeshBuildSettings(*SkeletalMesh, Arguments);
-
 		bool bCreatePhysicsAsset = false;
 		SkeletalMeshFactoryNode->GetCustomCreatePhysicsAsset(bCreatePhysicsAsset);
 
@@ -2062,6 +2059,9 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeSkeletalMeshFactory::End
 		UInterchangeFactoryBaseNode* CurrentNode = UInterchangeFactoryBaseNode::DuplicateWithObject(SkeletalMeshFactoryNode, SkeletalMesh);
 		UE::Interchange::FFactoryCommon::ApplyReimportStrategyToAsset(SkeletalMesh, PreviousNode, CurrentNode, SkeletalMeshFactoryNode);
 	}
+
+	// Build Settings from the import dialog (or the Used Group) takes precedence over the one above.
+	UInterchangeMeshUtilities::ApplySkeletalMeshBuildSettings(*SkeletalMesh, Arguments);
 
 	//For UAnimSequences we also have to check the existance of USkeletalMeshes not just USkeletons.
 	// (USkeletalMesh creation can fail while USkeletons can succeed still)

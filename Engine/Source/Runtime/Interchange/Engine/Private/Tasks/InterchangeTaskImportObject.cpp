@@ -253,6 +253,7 @@ namespace UE::Interchange::Private
 			}
 			CreateAssetParams.ReimportObject = ObjectToReimport;
 			CreateAssetParams.bImportScene = AsyncHelper->TaskData.ImportType == EImportType::ImportType_Scene;
+			CreateAssetParams.AsyncHelperUid = AsyncHelper->UniqueId;
 
 			return FactoryOperationLambda(CreateAssetParams);
 		}
@@ -371,7 +372,7 @@ void UE::Interchange::FTaskImportObject_GameThread::Execute()
 	const bool bRefObjectIsMap = FactoryNode->GetObjectClass()->IsChildOf<UWorld>();
 
 	//If the factory node is disable see if there is an existing UObject for it
-	if (!FactoryNode->IsEnabled())
+	if (!FactoryNode->IsEnabled() || FactoryNode->ShouldSkipNodeImport())
 	{
 		Private::InternalGetPackageName(*AsyncHelper, SourceIndex, PackageBasePath, FactoryNode, PackageName, AssetName);
 		if (bRefObjectIsMap || !FPackageUtils::IsMapPackageAsset(PackageName))
@@ -605,6 +606,8 @@ void UE::Interchange::FTaskImportObject_GameThread::Execute()
 	CreateAssetParams.Translator = AsyncHelper->Translators[SourceIndex];
 	CreateAssetParams.NodeContainer = NodeContainer;
 	CreateAssetParams.ReimportObject = ObjectToReimport;
+	CreateAssetParams.bImportScene = AsyncHelper->TaskData.ImportType == EImportType::ImportType_Scene;
+	CreateAssetParams.AsyncHelperUid = AsyncHelper->UniqueId;
 	//Make sure the asset UObject is created with the correct type on the main thread
 	UInterchangeFactoryBase::FImportAssetResult ImportAssetResult = Factory->BeginImportAsset_GameThread(CreateAssetParams);
 	if (ImportAssetResult.ImportedObject)

@@ -159,6 +159,7 @@ namespace UE::InterchangeTaskParsing::Private
 					ImportAssetObjectParams.NodeContainer = InAsyncHelper->BaseNodeContainers[SourceIndex].Get();
 					ImportAssetObjectParams.SourceData = InAsyncHelper->SourceDatas[SourceIndex];
 					ImportAssetObjectParams.Translator = InAsyncHelper->Translators[SourceIndex];
+					ImportAssetObjectParams.AsyncHelperUid = InAsyncHelper->UniqueId;
 					bool bAsyncPayloads = !InAsyncHelper->bRunSynchronous;
 					if (!ImportAssetObjectParams.Translator || !ImportAssetObjectParams.Translator->IsThreadSafe())
 					{
