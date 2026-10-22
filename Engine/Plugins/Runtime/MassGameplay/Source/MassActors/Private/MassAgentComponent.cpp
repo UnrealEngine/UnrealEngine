@@ -286,12 +286,12 @@ void UMassAgentComponent::SetEntityHandleInternal(const FMassEntityHandle NewHan
 		}
 		else if (IsPuppet() == false)
 		{
-			// Since this component is owned by an actor not owned by Mass (i.e. it's not a "puppet")
-			// we need to manually notify UMassActorSubsystem about this entity-handle-to-actor mapping
+			// A puppet (bSettingPuppetHandle) is an actor spawned by Mass, so it is Mass-owned. Any other actor reaching this point
+			// owns its entity: we need to manually notify UMassActorSubsystem about the entity-handle-to-actor mapping
 			if (FMassActorFragment* ActorInfo = EntitySubsystem->GetEntityManager().GetFragmentDataPtr<FMassActorFragment>(AgentHandle))
 			{
 				checkf(!ActorInfo->IsValid(), TEXT("Expecting ActorInfo fragment to be null"));
-				ActorInfo->SetAndUpdateHandleMap(AgentHandle, GetOwner(), !IsNetSimulating()/*bIsOwnedByMass*/);
+				ActorInfo->SetAndUpdateHandleMap(AgentHandle, GetOwner(), /*bIsOwnedByMass=*/bSettingPuppetHandle);
 			}
 			// @todo consider adding the fragment with an appropriate initialization, if the fragment's missing
 		}
@@ -305,7 +305,10 @@ void UMassAgentComponent::SetPuppetHandle(const FMassEntityHandle NewHandle)
 	DebugCheckStateConsistency();
 
 	checkf(AgentHandle.IsValid() == false, TEXT("Can't set a new puppet handle of top of a regular agent handle. Entities would end up dangling."));
-	SetEntityHandleInternal(NewHandle);
+	{
+		TGuardValue<bool> PuppetGuard(bSettingPuppetHandle, true);
+		SetEntityHandleInternal(NewHandle);
+	}
 
 	if (UMassAgentSubsystem* AgentSubsystem = UWorld::GetSubsystem<UMassAgentSubsystem>(GetWorld()))
 	{

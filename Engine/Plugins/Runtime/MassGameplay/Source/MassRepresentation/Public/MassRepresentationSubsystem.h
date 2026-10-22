@@ -180,6 +180,9 @@ protected:
 	MASSREPRESENTATION_API bool ReleaseTemplateActorInternal(const int16 TemplateActorIndex, AActor* ActorToRelease, bool bImmediate);
 	MASSREPRESENTATION_API bool CancelSpawningInternal(const int16 TemplateActorIndex, FMassActorSpawnRequestHandle& SpawnRequestHandle, bool bImmediateActorRelease = false);
 
+	/** Drops one HandledMassAgents reference for MassAgent after an actor or spawn request got released on its behalf. */
+	void DecrementHandledMassAgent(const FMassEntityHandle MassAgent);
+
 	static MASSREPRESENTATION_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
 public:

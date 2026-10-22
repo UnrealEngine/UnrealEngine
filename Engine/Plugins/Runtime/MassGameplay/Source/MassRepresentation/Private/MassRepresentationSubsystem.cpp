@@ -303,6 +303,23 @@ void UMassRepresentationSubsystem::ReleaseAllResources()
 	}
 }
 
+void UMassRepresentationSubsystem::DecrementHandledMassAgent(const FMassEntityHandle MassAgent)
+{
+	int32* RefCount = HandledMassAgents.Find(MassAgent);
+	if (!ensureMsgf(RefCount, TEXT("Released an actor or spawn request for %s that was never counted in HandledMassAgents. "
+		"Either the actor was not spawned through GetOrRequestSpawnActorFromTemplate or it was already released.")
+		, *MassAgent.DebugGetDescription()))
+	{
+		return;
+	}
+
+	checkf(*RefCount > 0, TEXT("RefCount are expected to be greater than 0"));
+	if (--(*RefCount) == 0)
+	{
+		HandledMassAgents.Remove(MassAgent);
+	}
+}
+
 bool UMassRepresentationSubsystem::ReleaseTemplateActorOrCancelSpawning(const FMassEntityHandle MassAgent, const int16 TemplateActorIndex, AActor* ActorToRelease
 	, FMassActorSpawnRequestHandle& SpawnRequestHandle, const bool bImmediate /*= false*/)
 {
@@ -310,12 +327,7 @@ bool UMassRepresentationSubsystem::ReleaseTemplateActorOrCancelSpawning(const FM
 	if (CancelSpawningInternal(TemplateActorIndex, SpawnRequestHandle, bImmediate) 
 		|| ReleaseTemplateActorInternal(TemplateActorIndex, ActorToRelease, bImmediate))
 	{ 
-		const int32 RefCount = --(HandledMassAgents.FindChecked(MassAgent));
-		checkf(RefCount >= 0, TEXT("RefCount are expected to be greater than or equal to 0"));
-		if (RefCount == 0)
-		{
-			HandledMassAgents.Remove(MassAgent);
-		}
+		DecrementHandledMassAgent(MassAgent);
 		return true;
 	}
 
@@ -326,12 +338,7 @@ bool UMassRepresentationSubsystem::ReleaseTemplateActor(const FMassEntityHandle 
 {
 	if (ReleaseTemplateActorInternal(TemplateActorIndex, ActorToRelease, bImmediate))
 	{
-		const int32 RefCount = --HandledMassAgents.FindChecked(MassAgent);
-		checkf(RefCount >= 0, TEXT("RefCount are expected to be greater than or equal to 0"));
-		if (RefCount == 0)
-		{
-			HandledMassAgents.Remove(MassAgent);
-		}
+		DecrementHandledMassAgent(MassAgent);
 		return true;
 	}
 
@@ -342,12 +349,7 @@ bool UMassRepresentationSubsystem::CancelSpawning(const FMassEntityHandle MassAg
 {
 	if (CancelSpawningInternal(TemplateActorIndex, SpawnRequestHandle))
 	{
-		const int32 RefCount = --HandledMassAgents.FindChecked(MassAgent);
-		checkf(RefCount >= 0, TEXT("RefCount are expected to be greater than or equal to 0"));
-		if (RefCount == 0)
-		{
-			HandledMassAgents.Remove(MassAgent);
-		}
+		DecrementHandledMassAgent(MassAgent);
 		return true;
 	}
 	return false;

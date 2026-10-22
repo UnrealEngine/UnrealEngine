@@ -175,6 +175,12 @@ protected:
 	/** See SetRegistrationPaused. */
 	bool bRegistrationPaused = false;
 
+	/**
+	 * Set for the duration of SetPuppetHandle so SetEntityHandleInternal can tell a Mass-spawned puppet from an actor that owns its entity.
+	 * Doubles as bIsOwnedByMass: SetPuppetHandle is only called by UMassActorSpawnerSubsystem on actors it spawned or pulled from its pool.
+	 */
+	bool bSettingPuppetHandle = false;
+
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(EditAnywhere, Category = "Mass")
 	bool bAutoRegisterInEditorMode;
