@@ -26,6 +26,10 @@
 #define D3D12RHI_USE_D3DDISASSEMBLE 1
 #endif
 
+// PSO creation timings and partial-program counters are development diagnostics.
+#define D3D12_PSO_CREATION_STATS (!(UE_BUILD_SHIPPING || UE_BUILD_TEST))
+#define D3D12_PARTIAL_PROGRAM_STATS (D3D12_SUPPORTS_PARTIAL_PROGRAMS && D3D12_PSO_CREATION_STATS)
+
 // D3D12RHI PSO file cache doesn't work anymore. Use FPipelineFileCacheManager instead
 static TAutoConsoleVariable<int32> CVarPipelineStateDiskCache(
 	TEXT("D3D12.PSO.DiskCache"),
@@ -994,12 +998,217 @@ static void CreateGraphicsPipelineState(ID3D12PipelineState** PSO, FD3D12Adapter
 	}
 }
 
+#if D3D12_PSO_CREATION_STATS
+DEFINE_LOG_CATEGORY_STATIC(LogD3D12PipelineCreation, Log, All);
+#endif
+
+// PSO creation timings, logged at Verbose. Partial-program events go to the same category so the
+// classic path can serve as a baseline.
+static void RecordComputePipelineState(const FD3D12ComputePipelineStateDesc& Desc, bool bSucceeded, uint64 StartCycles, bool bAsync)
+{
+#if D3D12_PSO_CREATION_STATS
+	UE_LOGF(LogD3D12PipelineCreation, Verbose, "ComputePSO CS=%016llX ok=%d %.3f ms tid=%u async=%d",
+		Desc.CSHash.Hash[0], bSucceeded ? 1 : 0, FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - StartCycles),
+		FPlatformTLS::GetCurrentThreadId(), bAsync ? 1 : 0);
+#endif
+}
+
+static void RecordClassicGraphicsPipelineState(const FD3D12LowLevelGraphicsPipelineStateDesc& Desc, bool bSucceeded, uint64 StartCycles, bool bAsync)
+{
+#if D3D12_PSO_CREATION_STATS
+	const ShaderBytecodeHash& PreRasterHash = Desc.UsesMeshShaders() ? Desc.MSHash : Desc.VSHash;
+	UE_LOGF(LogD3D12PipelineCreation, Verbose, "GraphicsPSO %ls=%016llX PS=%016llX ok=%d %.3f ms tid=%u async=%d",
+		Desc.UsesMeshShaders() ? TEXT("MS") : TEXT("VS"), PreRasterHash.Hash[0], Desc.PSHash.Hash[0], bSucceeded ? 1 : 0,
+		FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - StartCycles), FPlatformTLS::GetCurrentThreadId(), bAsync ? 1 : 0);
+#endif
+}
+
 #if D3D12_SUPPORTS_PARTIAL_PROGRAMS
 
-// Returns true if all conditions are met to use the partial program / generic pipeline path.
-// When false the caller falls back to the classic CreatePipelineState path transparently.
-static bool CanUsePartialProgramPath(const GraphicsPipelineCreationArgs_POD* CreationArgs, FD3D12Adapter* Adapter)
+// Why a graphics PSO uses the classic path instead of a generic program linking partial programs.
+enum class EPartialProgramFallback : uint8
 {
+	MeshOrAmplificationShader,
+	NoPixelShader,
+	MissingCollection,
+	NonTriangleTopology,
+	GeometryShader,
+	AlphaToCoverage,
+	DualSourceBlend,
+	ForcedSampleCount,
+	AntialiasedLine,
+	GenericProgramFailed,
+	AsyncCreation,
+	Num
+};
+
+#if D3D12_PARTIAL_PROGRAM_STATS
+// Counts every partial-program collection, generic-program executable and classic-path fallback so
+// totals can be compared with ASD state-object hit/miss telemetry. Summaries are logged at Log.
+static const TCHAR* GetPartialProgramFallbackName(EPartialProgramFallback Reason)
+{
+	switch (Reason)
+	{
+	case EPartialProgramFallback::MeshOrAmplificationShader:	return TEXT("MeshOrAmplificationShader");
+	case EPartialProgramFallback::NoPixelShader:				return TEXT("NoPixelShader");
+	case EPartialProgramFallback::MissingCollection:			return TEXT("MissingCollection");
+	case EPartialProgramFallback::NonTriangleTopology:			return TEXT("NonTriangleTopology");
+	case EPartialProgramFallback::GeometryShader:				return TEXT("GeometryShader");
+	case EPartialProgramFallback::AlphaToCoverage:				return TEXT("AlphaToCoverage");
+	case EPartialProgramFallback::DualSourceBlend:				return TEXT("DualSourceBlend");
+	case EPartialProgramFallback::ForcedSampleCount:			return TEXT("ForcedSampleCount");
+	case EPartialProgramFallback::AntialiasedLine:				return TEXT("AntialiasedLine");
+	case EPartialProgramFallback::GenericProgramFailed:			return TEXT("GenericProgramFailed");
+	case EPartialProgramFallback::AsyncCreation:				return TEXT("AsyncCreation");
+	default:													return TEXT("Unknown");
+	}
+}
+
+struct FPartialProgramStats
+{
+	std::atomic<uint32> CollectionsCreated[2] = {};	// pre-raster, pixel
+	std::atomic<uint32> CollectionsFailed = 0;
+	std::atomic<uint64> CollectionCycles = 0;
+	std::atomic<uint32> GenericProgramsCreated = 0;
+	std::atomic<uint32> GenericProgramsFailed = 0;
+	std::atomic<uint64> GenericProgramCycles = 0;
+	std::atomic<uint32> Fallbacks[(uint32)EPartialProgramFallback::Num] = {};
+	std::atomic<uint32> RootSignatureMismatches = 0;
+	std::atomic<uint32> StateObjectsCreated = 0;
+};
+
+static FPartialProgramStats GPartialProgramStats;
+
+// Summaries are logged every this many state objects so a run can be read without a clean shutdown.
+static constexpr uint32 PartialProgramStatsSummaryInterval = 256;
+
+static void LogPartialProgramStats()
+{
+	const FPartialProgramStats& Stats = GPartialProgramStats;
+	const uint32 PreRasterCollections = Stats.CollectionsCreated[0].load();
+	const uint32 PixelCollections = Stats.CollectionsCreated[1].load();
+	const uint32 GenericPrograms = Stats.GenericProgramsCreated.load();
+
+	UE_LOGF(LogD3D12PipelineCreation, Log,
+		"Stats: state objects %u = collections %u (pre-raster %u, pixel %u, failed %u, %.1f ms) + generic programs %u (failed %u, %.1f ms)",
+		Stats.StateObjectsCreated.load(),
+		PreRasterCollections + PixelCollections + Stats.CollectionsFailed.load(),
+		PreRasterCollections, PixelCollections, Stats.CollectionsFailed.load(),
+		FPlatformTime::ToMilliseconds64(Stats.CollectionCycles.load()),
+		GenericPrograms + Stats.GenericProgramsFailed.load(), Stats.GenericProgramsFailed.load(),
+		FPlatformTime::ToMilliseconds64(Stats.GenericProgramCycles.load()));
+
+	TStringBuilder<512> Fallbacks;
+	for (uint32 Index = 0; Index < (uint32)EPartialProgramFallback::Num; ++Index)
+	{
+		const uint32 Count = Stats.Fallbacks[Index].load();
+		if (Count > 0)
+		{
+			Fallbacks.Appendf(TEXT(" %s=%u"), GetPartialProgramFallbackName((EPartialProgramFallback)Index), Count);
+		}
+	}
+	UE_LOGF(LogD3D12PipelineCreation, Log, "Stats: classic-path fallbacks:%ls (root signature mismatches %u)",
+		Fallbacks.Len() > 0 ? Fallbacks.ToString() : TEXT(" none"), Stats.RootSignatureMismatches.load());
+}
+
+static FAutoConsoleCommand CmdLogPartialProgramStats(
+	TEXT("D3D12.PartialPrograms.LogStats"),
+	TEXT("Logs the partial program, generic program and classic-path fallback counters."),
+	FConsoleCommandDelegate::CreateStatic(&LogPartialProgramStats));
+
+static void CountPartialProgramStateObject()
+{
+	if ((GPartialProgramStats.StateObjectsCreated.fetch_add(1) + 1) % PartialProgramStatsSummaryInterval == 0)
+	{
+		LogPartialProgramStats();
+	}
+}
+#endif // D3D12_PARTIAL_PROGRAM_STATS
+
+void RecordPartialProgramCollection(const wchar_t* ProgramName, const TCHAR* ShaderName, EShaderFrequency Frequency, HRESULT Result, uint64 DurationCycles)
+{
+#if D3D12_PARTIAL_PROGRAM_STATS
+	if (SUCCEEDED(Result))
+	{
+		GPartialProgramStats.CollectionsCreated[Frequency == SF_Pixel ? 1 : 0].fetch_add(1);
+	}
+	else
+	{
+		GPartialProgramStats.CollectionsFailed.fetch_add(1);
+	}
+	GPartialProgramStats.CollectionCycles.fetch_add(DurationCycles);
+
+	UE_LOGF(LogD3D12PipelineCreation, Verbose, "Collection %ls %ls hr=0x%08X %.3f ms tid=%u name=%ls",
+		ProgramName, GetShaderFrequencyString(Frequency, false), (uint32)Result, FPlatformTime::ToMilliseconds64(DurationCycles),
+		FPlatformTLS::GetCurrentThreadId(), ShaderName);
+	CountPartialProgramStateObject();
+#endif
+}
+
+static void RecordGenericProgram(const wchar_t* ProgramName, HRESULT Result, uint64 DurationCycles)
+{
+#if D3D12_PARTIAL_PROGRAM_STATS
+	if (SUCCEEDED(Result))
+	{
+		GPartialProgramStats.GenericProgramsCreated.fetch_add(1);
+	}
+	else
+	{
+		GPartialProgramStats.GenericProgramsFailed.fetch_add(1);
+	}
+	GPartialProgramStats.GenericProgramCycles.fetch_add(DurationCycles);
+
+	UE_LOGF(LogD3D12PipelineCreation, Verbose, "Generic %ls hr=0x%08X %.3f ms tid=%u",
+		ProgramName, (uint32)Result, FPlatformTime::ToMilliseconds64(DurationCycles), FPlatformTLS::GetCurrentThreadId());
+	CountPartialProgramStateObject();
+#endif
+}
+
+void RecordPartialProgramRootSignatureMismatch()
+{
+#if D3D12_PARTIAL_PROGRAM_STATS
+	GPartialProgramStats.RootSignatureMismatches.fetch_add(1);
+#endif
+}
+
+static void RecordPartialProgramFallback(EPartialProgramFallback Reason, const FD3D12LowLevelGraphicsPipelineStateDesc& Desc)
+{
+#if D3D12_PARTIAL_PROGRAM_STATS
+	const uint32 PreviousCount = GPartialProgramStats.Fallbacks[(uint32)Reason].fetch_add(1);
+	const ShaderBytecodeHash& PreRasterHash = Desc.UsesMeshShaders() ? Desc.MSHash : Desc.VSHash;
+
+	// The first fallback of each reason is always visible; the rest only at Verbose.
+	if (PreviousCount == 0)
+	{
+		UE_LOGF(LogD3D12PipelineCreation, Log, "Fallback %ls (first) %ls=%016llX PS=%016llX",
+			GetPartialProgramFallbackName(Reason), Desc.UsesMeshShaders() ? TEXT("MS") : TEXT("VS"),
+			PreRasterHash.Hash[0], Desc.PSHash.Hash[0]);
+	}
+	else
+	{
+		UE_LOGF(LogD3D12PipelineCreation, Verbose, "Fallback %ls %ls=%016llX PS=%016llX",
+			GetPartialProgramFallbackName(Reason), Desc.UsesMeshShaders() ? TEXT("MS") : TEXT("VS"),
+			PreRasterHash.Hash[0], Desc.PSHash.Hash[0]);
+	}
+#else
+	if (Reason == EPartialProgramFallback::MissingCollection)
+	{
+		static bool bLoggedMissingCollections = false;
+		if (!bLoggedMissingCollections)
+		{
+			bLoggedMissingCollections = true;
+			UE_LOGF(LogD3D12RHI, Warning, "Partial program collections unavailable; using classic PSO path.");
+		}
+	}
+#endif
+}
+
+// Returns true if all conditions are met to use the partial program / generic pipeline path.
+// When false the caller falls back to the classic CreatePipelineState path transparently and
+// OutReason says why (left at Num when partial programs are unsupported altogether).
+static bool CanUsePartialProgramPath(const GraphicsPipelineCreationArgs_POD* CreationArgs, FD3D12Adapter* Adapter, EPartialProgramFallback& OutReason)
+{
+	OutReason = EPartialProgramFallback::Num;
 	if (!GRHISupportsPartialPrograms)
 	{
 		return false;
@@ -1011,6 +1220,7 @@ static bool CanUsePartialProgramPath(const GraphicsPipelineCreationArgs_POD* Cre
 	// mesh path fails on supported drivers. Only VS + PS partial programs are enabled.
 	if (Desc.UsesMeshShaders() || Desc.Desc.AS.BytecodeLength > 0)
 	{
+		OutReason = EPartialProgramFallback::MeshOrAmplificationShader;
 		return false;
 	}
 
@@ -1019,6 +1229,7 @@ static bool CanUsePartialProgramPath(const GraphicsPipelineCreationArgs_POD* Cre
 	// built with ExcludePS=TRUE. That path is not yet implemented -- fall back for now.
 	if (Desc.Desc.PS.BytecodeLength == 0)
 	{
+		OutReason = EPartialProgramFallback::NoPixelShader;
 		return false;
 	}
 
@@ -1026,24 +1237,21 @@ static bool CanUsePartialProgramPath(const GraphicsPipelineCreationArgs_POD* Cre
 	// classic PSO path rather than creating a partial lazily during PSO creation.
 	if (!Desc.PreRasterPartial || !Desc.PSPartial)
 	{
-		static bool bLoggedMissingCollections = false;
-		if (!bLoggedMissingCollections)
-		{
-			bLoggedMissingCollections = true;
-			UE_LOGF(LogD3D12RHI, Warning, "Partial program collections unavailable; using classic PSO path.");
-		}
+		OutReason = EPartialProgramFallback::MissingCollection;
 		return false;
 	}
 
 	// Only triangle topology is supported in the vertex-shader pre-raster partial.
 	if (!Desc.UsesMeshShaders() && Desc.Desc.PrimitiveTopologyType != D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE)
 	{
+		OutReason = EPartialProgramFallback::NonTriangleTopology;
 		return false;
 	}
 
 	// Geometry shaders are not supported in partial programs.
 	if (Desc.Desc.GS.BytecodeLength > 0)
 	{
+		OutReason = EPartialProgramFallback::GeometryShader;
 		return false;
 	}
 
@@ -1079,14 +1287,25 @@ static bool CanUsePartialProgramPath(const GraphicsPipelineCreationArgs_POD* Cre
 		}
 	}
 
-	if (PSODesc.BlendState.AlphaToCoverageEnable != 0 ||
-		PSODesc.RasterizerState.ForcedSampleCount != 0 ||
-		/*PSODesc.RasterizerState.MultisampleEnable != false ||*/
-		PSODesc.RasterizerState.AntialiasedLineEnable != false||
-		bDualSourceBlend)
+	// States the generic-program path does not support yet; these take the classic path.
+	if (PSODesc.BlendState.AlphaToCoverageEnable != 0)
 	{
-		// Non-default LineRasterizationMode (when converting RASTERIZER_DESC -> RASTERIZER_DESC2)
-		// would have to match what the PS partial was compiled with. Stub: classic path.
+		OutReason = EPartialProgramFallback::AlphaToCoverage;
+		return false;
+	}
+	if (bDualSourceBlend)
+	{
+		OutReason = EPartialProgramFallback::DualSourceBlend;
+		return false;
+	}
+	if (PSODesc.RasterizerState.ForcedSampleCount != 0)
+	{
+		OutReason = EPartialProgramFallback::ForcedSampleCount;
+		return false;
+	}
+	if (PSODesc.RasterizerState.AntialiasedLineEnable != false)
+	{
+		OutReason = EPartialProgramFallback::AntialiasedLine;
 		return false;
 	}
 	
@@ -1103,11 +1322,11 @@ bool FD3D12PipelineState::CreateGenericPipelineStateWrapper(
 	const FD3D12LowLevelGraphicsPipelineStateDesc& Desc = CreationArgs->Desc;
 	const FD3D12_GRAPHICS_PIPELINE_STATE_DESC& PSODesc = Desc.Desc;
 
-	// Derive program names from bytecode hashes.
+	// Derive program names from bytecode hashes (Hash[0] is the partial program name hash).
 	const ShaderBytecodeHash& PreRasterHash = Desc.UsesMeshShaders() ? Desc.MSHash : Desc.VSHash;
 	wchar_t PreRasterName[32], PSName[32], ProgramName[72];
-	BuildPartialProgramName(PreRasterName, PreRasterHash);
-	BuildPartialProgramName(PSName, Desc.PSHash);
+	BuildPartialProgramName(PreRasterName, PreRasterHash.Hash[0]);
+	BuildPartialProgramName(PSName, Desc.PSHash.Hash[0]);
 	FCStringWide::Sprintf(ProgramName, L"GP_%016llX_%016llX",
 		PreRasterHash.Hash[0], Desc.PSHash.Hash[0]);
 
@@ -1219,7 +1438,9 @@ bool FD3D12PipelineState::CreateGenericPipelineStateWrapper(
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(D3D12::CreateGenericStateObject);
 
+		const uint64 StartCycles = FPlatformTime::Cycles64();
 		const HRESULT HR = Device9->CreateStateObject(&SODesc, IID_PPV_ARGS(NewStateObject.GetInitReference()));
+		RecordGenericProgram(ProgramName, HR, FPlatformTime::Cycles64() - StartCycles);
 		if (FAILED(HR))
 		{
 			UE_LOGF(LogD3D12RHI, Warning,
@@ -1275,7 +1496,9 @@ static void CreateComputePipelineState(ID3D12PipelineState** PSO, FD3D12Adapter*
 void FD3D12PipelineState::Create(const ComputePipelineCreationArgs& InCreationArgs)
 {
 	check(PipelineState.GetReference() == nullptr);
+	const uint64 StartCycles = FPlatformTime::Cycles64();
 	CreateComputePipelineState(PipelineState.GetInitReference(), GetParentAdapter(), &InCreationArgs.Args);
+	RecordComputePipelineState(InCreationArgs.Args.Desc, PipelineState.GetReference() != nullptr, StartCycles, false);
 
 	// Release store, and it must stay the last write in this function. Another thread may have
 	// found this object in the low level cache and be spinning on InitState waiting for the
@@ -1301,9 +1524,14 @@ void FD3D12PipelineState::Create(const GraphicsPipelineCreationArgs& InCreationA
 	// Try the partial program (generic pipeline) path first.
 	// If it succeeds, StateObject + ProgramIdentifier are set (HasStateObject() returns true).
 	// The classic PipelineState remains null in that case.
-	if (CanUsePartialProgramPath(&InCreationArgs.Args, GetParentAdapter()))
+	EPartialProgramFallback FallbackReason = EPartialProgramFallback::Num;
+	if (CanUsePartialProgramPath(&InCreationArgs.Args, GetParentAdapter(), FallbackReason))
 	{
-		if (CreateGenericPipelineStateWrapper(GetParentAdapter(), &InCreationArgs.Args))
+		if (!CreateGenericPipelineStateWrapper(GetParentAdapter(), &InCreationArgs.Args))
+		{
+			FallbackReason = EPartialProgramFallback::GenericProgramFailed;
+		}
+		else
 		{
 			// Release store, sequenced after StateObject and ProgramIdentifier were assigned in
 			// CreateGenericPipelineStateWrapper. A thread waiting on InitState pairs its acquire
@@ -1314,9 +1542,15 @@ void FD3D12PipelineState::Create(const GraphicsPipelineCreationArgs& InCreationA
 		}
 		// Fall through to classic path on failure.
 	}
+	if (FallbackReason != EPartialProgramFallback::Num)
+	{
+		RecordPartialProgramFallback(FallbackReason, InCreationArgs.Args.Desc);
+	}
 #endif
 
+	const uint64 StartCycles = FPlatformTime::Cycles64();
 	CreateGraphicsPipelineState(PipelineState.GetInitReference(), GetParentAdapter(), &InCreationArgs.Args);
+	RecordClassicGraphicsPipelineState(InCreationArgs.Args.Desc, PipelineState.GetReference() != nullptr, StartCycles, false);
 
 	// Release store, and it must stay the last write in this function -- see the compute overload.
 	InitState.store((PipelineState.GetReference() != nullptr) ? PSOInitState::Initialized : PSOInitState::CreationFailed, std::memory_order_release);
@@ -1338,13 +1572,27 @@ void FD3D12PipelineStateWorker::DoWork()
 	{
 		// Async graphics PSO creation currently uses the classic path; partial-program support
 		// remains on the synchronous creation path until collection lifetime is handled here.
+#if D3D12_PARTIAL_PROGRAM_STATS
+		EPartialProgramFallback FallbackReason = EPartialProgramFallback::Num;
+		CanUsePartialProgramPath(CreationArgs.GraphicsArgs, GetParentAdapter(), FallbackReason);
+		if (GRHISupportsPartialPrograms)
+		{
+			// Count eligible PSOs as AsyncCreation; ineligible ones keep their real reason.
+			RecordPartialProgramFallback(FallbackReason == EPartialProgramFallback::Num ? EPartialProgramFallback::AsyncCreation : FallbackReason,
+				CreationArgs.GraphicsArgs->Desc);
+		}
+#endif
+		const uint64 StartCycles = FPlatformTime::Cycles64();
 		CreateGraphicsPipelineState(PSO.GetInitReference(), GetParentAdapter(), CreationArgs.GraphicsArgs);
+		RecordClassicGraphicsPipelineState(CreationArgs.GraphicsArgs->Desc, PSO.GetReference() != nullptr, StartCycles, true);
 		CreationArgs.GraphicsArgs->Destroy();
 		delete CreationArgs.GraphicsArgs;
 	}
 	else
 	{
+		const uint64 StartCycles = FPlatformTime::Cycles64();
 		CreateComputePipelineState(PSO.GetInitReference(), GetParentAdapter(), CreationArgs.ComputeArgs);
+		RecordComputePipelineState(CreationArgs.ComputeArgs->Desc, PSO.GetReference() != nullptr, StartCycles, true);
 		CreationArgs.ComputeArgs->Destroy();
 		delete CreationArgs.ComputeArgs;
 	}

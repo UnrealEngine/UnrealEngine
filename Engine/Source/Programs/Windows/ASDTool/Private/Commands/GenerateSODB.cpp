@@ -665,7 +665,7 @@ static int32 ProcessGraphicsPSO(
 
 	// Build root signature (uses StageBlob, not StageDXBC).
 	TRefCountPtr<ID3DBlob> RootSigBlob;
-	if (!BuildGraphicsShaderRootSignature(StageBlob, D3D12_RESOURCE_BINDING_TIER_3, !Entry.InputElements.IsEmpty(), RootSigBlob))
+	if (!BuildGraphicsShaderRootSignature(StageBlob, D3D12_RESOURCE_BINDING_TIER_3, !Entry.InputElements.IsEmpty(), ED3D12StaticRootSignatureMode::Dynamic, RootSigBlob))
 	{
 		UE_LOGF(LogASDTool, Warning, "  Root sig build failed for graphics PSO (key=%ls)", *PSOKeyHash.ToString());
 		return -1;

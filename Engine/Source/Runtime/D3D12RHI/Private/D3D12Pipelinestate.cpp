@@ -118,6 +118,7 @@ static FD3D12LowLevelGraphicsPipelineStateDesc GetLowLevelGraphicsPipelineStateD
 
 		if (ShaderData->PartialRootSignature != RootSignature)
 		{
+			RecordPartialProgramRootSignatureMismatch();
 			static bool bLoggedPartialRootSignatureMismatch = false;
 			if (!bLoggedPartialRootSignatureMismatch)
 			{

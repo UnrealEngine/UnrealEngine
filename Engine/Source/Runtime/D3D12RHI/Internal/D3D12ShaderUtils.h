@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "D3D12ThirdParty.h"
 #include "RHI.h"
+#include "RHIShaderBindingLayout.h"
 
 /**
  * Build a serialized root signature for a compute shader from its UE shader blob.
@@ -22,12 +23,32 @@ D3D12RHI_API bool BuildComputeShaderRootSignature(
 	TRefCountPtr<ID3DBlob>& OutRootSigBlob,
 	int32& OutNativeBytecodeOffset);
 
+/** Graphics root signature strategy. Values match r.D3D12.StaticRootSignatureMode. */
+enum class ED3D12StaticRootSignatureMode : uint8
+{
+	/** Per-PSO root signature quantized from the shader resource counts. */
+	Dynamic					= 0,
+	/** Shared static root signature with static samplers. */
+	Static					= 1,
+	/** Static plus per-stage root CBVs (b0-b5 as root descriptors). */
+	StaticRootCBVPerStage	= 2,
+};
+
 /**
- * Build a serialized root signature for a graphics PSO from per-stage UE shader blobs.
+ * Flags of the Win64 static root signatures for a static mode. Dynamic returns None.
+ * Shared by the runtime adapter and offline tools so both build identical root signatures.
+ */
+D3D12RHI_API EShaderBindingLayoutFlags GetStaticRootSignatureFlagsForMode(ED3D12StaticRootSignatureMode Mode);
+
+/**
+ * Build a serialized root signature for a graphics PSO or partial program.
  *
  * @param ShaderBlobs           Fixed array of full UE shader blobs indexed by EShaderFrequency
- * @param ResourceBindingTier   Resource binding tier to use for the root signature layout
- * @param bHasInputLayout       Whether the PSO has a vertex input layout
+ * @param ResourceBindingTier   Resource binding tier to use for the root signature layout (unused by static modes)
+ * @param bHasInputLayout       Whether the PSO has a vertex input layout (static modes always allow one)
+ * @param StaticRootSignatureMode  Dynamic builds the per-PSO root signature; static modes build the runtime
+ *                              static graphics root signature (non-bindless), with root constants when any
+ *                              given stage uses them
  * @param OutRootSigBlob        Receives the serialized root signature blob
  * @return true on success
  */
@@ -35,8 +56,48 @@ D3D12RHI_API bool BuildGraphicsShaderRootSignature(
 	const TArray<uint8> ShaderBlobs[SF_NumGraphicsFrequencies],
 	D3D12_RESOURCE_BINDING_TIER ResourceBindingTier,
 	bool bHasInputLayout,
+	ED3D12StaticRootSignatureMode StaticRootSignatureMode,
 	TRefCountPtr<ID3DBlob>& OutRootSigBlob
 	);
+
+/**
+ * Name hash of a partial program and its renamed DXIL export: the first 64 bits of the DXBC container
+ * checksum. The names are part of the state-object description the PSDB lookup matches, so runtime
+ * collections and offline ASD compiles must derive them the same way.
+ *
+ * @return The name hash, or 0 if the bytecode is too small to hold a DXBC checksum
+ */
+inline uint64 GetPartialProgramNameHash(const void* Bytecode, SIZE_T BytecodeSize)
+{
+	constexpr SIZE_T ChecksumOffset = 4;
+	if (Bytecode == nullptr || BytecodeSize < ChecksumOffset + sizeof(uint64))
+	{
+		return 0;
+	}
+
+	uint64 NameHash = 0;
+	FMemory::Memcpy(&NameHash, static_cast<const uint8*>(Bytecode) + ChecksumOffset, sizeof(NameHash));
+	return NameHash;
+}
+
+/** Partial program name: PP_<name hash>. */
+template <uint32 NameCapacity>
+inline void BuildPartialProgramName(wchar_t (&OutName)[NameCapacity], uint64 NameHash)
+{
+	static_assert(NameCapacity >= 20, "Partial program name buffer is too small");
+	FCStringWide::Sprintf(OutName, L"PP_%016llX", NameHash);
+}
+
+/**
+ * Renamed DXIL export of a partial program: EX_<name hash>. It must differ from the program name and from
+ * symbols inside the library (e.g. the entry point), since they share the state object's symbol namespace.
+ */
+template <uint32 NameCapacity>
+inline void BuildPartialProgramExportName(wchar_t (&OutName)[NameCapacity], uint64 NameHash)
+{
+	static_assert(NameCapacity >= 20, "Partial program export name buffer is too small");
+	FCStringWide::Sprintf(OutName, L"EX_%016llX", NameHash);
+}
 
 /**
  * Translate FBlendStateInitializerRHI to D3D12_BLEND_DESC.

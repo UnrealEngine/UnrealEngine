@@ -8,6 +8,7 @@
 #include "D3D12AmdExtensions.h"
 #include "D3D12IntelExtensions.h"
 #include "D3D12NvidiaExtensions.h"
+#include "D3D12ShaderUtils.h"
 #include "WindowsD3D12Adapter.h"
 #include "Modules/ModuleManager.h"
 #include "Windows/WindowsPlatformCrashContext.h"
@@ -2491,13 +2492,9 @@ void FWindowsD3D12Adapter::CreateCommandSignatures()
 
 EShaderBindingLayoutFlags FWindowsD3D12Adapter::GetStaticRootSignatureFlags() const
 {
-	// Win64 static root signatures always support static samplers as well
-	EShaderBindingLayoutFlags Flags = EShaderBindingLayoutFlags::StaticSamplers;
-	if (CVarStaticRootSignatureMode.GetValueOnAnyThread() > 1)
-	{
-		Flags |= EShaderBindingLayoutFlags::RootCBVPerStage;
-	}
-	return Flags;
+	// Static root signatures can also be built in mode 0 (e.g. bindless); they use the mode 1 layout.
+	const int32 Mode = FMath::Clamp(CVarStaticRootSignatureMode.GetValueOnAnyThread(), 1, 2);
+	return GetStaticRootSignatureFlagsForMode(static_cast<ED3D12StaticRootSignatureMode>(Mode));
 }
 
 FD3D12DiagnosticBuffer::FD3D12DiagnosticBuffer(FD3D12Queue& Queue)

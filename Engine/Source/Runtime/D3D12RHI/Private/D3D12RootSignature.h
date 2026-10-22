@@ -47,6 +47,11 @@ enum ERootParameterKeys
 
 class FD3D12RootSignature;
 
+// Fills Creator with the static graphics root signature for InFlags (plus the static sampler table
+// when requested). Shared by the runtime static root signatures and offline tools; the returned
+// desc points into Creator.
+const D3D12_VERSIONED_ROOT_SIGNATURE_DESC& CreateStaticGraphicsRootSignatureDesc(D3D12ShaderUtils::FBinaryRootSignatureCreator& Creator, EShaderBindingLayoutFlags InFlags);
+
 class FD3D12RootSignatureDesc
 {
 public:

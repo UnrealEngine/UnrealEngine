@@ -489,18 +489,20 @@ FD3D12RootSignatureDesc::FD3D12RootSignatureDesc(const FD3D12QuantizedBoundShade
 	}
 }
 
-void FD3D12RootSignature::InitStaticGraphicsRootSignature(EShaderBindingLayoutFlags InFlags)
+const D3D12_VERSIONED_ROOT_SIGNATURE_DESC& CreateStaticGraphicsRootSignatureDesc(D3D12ShaderUtils::FBinaryRootSignatureCreator& Creator, EShaderBindingLayoutFlags InFlags)
 {
-	D3D12ShaderUtils::FBinaryRootSignatureCreator Creator;
 	D3D12ShaderUtils::CreateGfxRootSignature(Creator, InFlags);
 	if (EnumHasAnyFlags(InFlags, EShaderBindingLayoutFlags::StaticSamplers))
 	{
-		Init(Creator.Finalize(UE_ARRAY_COUNT(StaticSamplerDescs), StaticSamplerDescs), RS_Raster);
+		return Creator.Finalize(UE_ARRAY_COUNT(StaticSamplerDescs), StaticSamplerDescs);
 	}
-	else
-	{
-		Init(Creator.Finalize(), RS_Raster);
-	}
+	return Creator.Finalize();
+}
+
+void FD3D12RootSignature::InitStaticGraphicsRootSignature(EShaderBindingLayoutFlags InFlags)
+{
+	D3D12ShaderUtils::FBinaryRootSignatureCreator Creator;
+	Init(CreateStaticGraphicsRootSignatureDesc(Creator, InFlags), RS_Raster);
 
 	for (int32 ParameterSlot = 0; ParameterSlot < Creator.Parameters.Num(); ++ParameterSlot)
 	{

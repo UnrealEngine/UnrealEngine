@@ -231,6 +231,7 @@ TShaderType* InitStandardShader(TShaderType* InShader, TArrayView<const uint8> I
 // on success.
 static bool CreatePartialProgramStateObject(
 	FD3D12ShaderData& Shader,
+	const TCHAR* ShaderName,
 	EShaderFrequency Frequency,
 	const FString& EntryPointName,
 	ID3D12Device9* Device9,
@@ -266,13 +267,13 @@ static bool CreatePartialProgramStateObject(
 		return false;
 	}
 
+	// Hash[0] is the DXBC checksum prefix, the same name hash offline ASD compiles use
+	// (GetPartialProgramNameHash), so the collection matches the PSDB entry.
+	const uint64 NameHash = Shader.GetBytecodeHash().Hash[0];
 	wchar_t ProgramName[32];
 	wchar_t ExportName[32];
-	BuildPartialProgramName(ProgramName, Shader.GetBytecodeHash());
-	// Use a distinct prefix for the DXIL export so it doesn't collide with the partial
-	// program name (PP_<hash>) and doesn't shadow an internally-defined symbol of the same
-	// name as the entry point (e.g. "Main") inside the DXIL library.
-	FCStringWide::Sprintf(ExportName, L"EX_%016llX", Shader.GetBytecodeHash().Hash[0]);
+	BuildPartialProgramName(ProgramName, NameHash);
+	BuildPartialProgramExportName(ExportName, NameHash);
 
 	// Build the collection's state subobjects in declaration order.
 	static constexpr uint32 MaxSubobjects = 8;
@@ -380,7 +381,9 @@ static bool CreatePartialProgramStateObject(
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(D3D12::CreatePartialStateObject);
 
+		const uint64 StartCycles = FPlatformTime::Cycles64();
 		const HRESULT HR = Device9->CreateStateObject(&SODesc, IID_PPV_ARGS(StateObject.GetInitReference()));
+		RecordPartialProgramCollection(ProgramName, ShaderName, Frequency, HR, FPlatformTime::Cycles64() - StartCycles);
 		if (FAILED(HR))
 		{
 			UE_LOGF(LogD3D12RHI, Warning,
@@ -397,6 +400,18 @@ static bool CreatePartialProgramStateObject(
 	return true;
 }
 
+// A collection is only linked into PSOs whose root signature matches, so pick the static root
+// signature the same way FD3D12Adapter::GetRootSignature does per shader (root constants or not).
+// Offline ASD compiles use the same rule (BuildGraphicsShaderRootSignature) to produce matching programs.
+static const FD3D12RootSignature* GetPartialProgramRootSignature(const FD3D12Adapter& Adapter, const FD3D12ShaderData& Shader)
+{
+	if (GRHISupportsShaderRootConstants && Shader.UsesRootConstants())
+	{
+		return Adapter.GetStaticGraphicsWithConstantsRootSignature();
+	}
+	return Adapter.GetStaticGraphicsRootSignature();
+}
+
 #endif // D3D12_SUPPORTS_PARTIAL_PROGRAMS
 
 FVertexShaderRHIRef FD3D12DynamicRHI::RHICreateVertexShader(const FRHICreateShaderDesc& CreateShaderDesc)
@@ -407,10 +422,10 @@ FVertexShaderRHIRef FD3D12DynamicRHI::RHICreateVertexShader(const FRHICreateShad
 	{
 		// Create the collection after shader loading with the static root signature.
 		FD3D12Adapter& Adapter = GetAdapter();
-		const FD3D12RootSignature* RootSig = Adapter.GetStaticGraphicsRootSignature();
+		const FD3D12RootSignature* RootSig = GetPartialProgramRootSignature(Adapter, *Shader);
 		if (RootSig)
 		{
-			CreatePartialProgramStateObject(*Shader, SF_Vertex, Shader->EntryPoint, Adapter.GetD3DDevice9(), RootSig);
+			CreatePartialProgramStateObject(*Shader, Shader->GetShaderName(), SF_Vertex, Shader->EntryPoint, Adapter.GetD3DDevice9(), RootSig);
 		}
 	}
 #endif
@@ -437,10 +452,11 @@ FPixelShaderRHIRef FD3D12DynamicRHI::RHICreatePixelShader(const FRHICreateShader
 	if (Shader && GRHISupportsPartialPrograms)
 	{
 		FD3D12Adapter& Adapter = GetAdapter();
-		const FD3D12RootSignature* RootSig = Adapter.GetStaticGraphicsRootSignature();
+		const FD3D12RootSignature* RootSig = GetPartialProgramRootSignature(Adapter, *Shader);
 		if (RootSig)
 		{
 			CreatePartialProgramStateObject(*Shader,
+				Shader->GetShaderName(),
 				(EShaderFrequency)FD3D12PixelShader::StaticFrequency,
 				Shader->EntryPoint,
 				GetAdapter().GetD3DDevice9(),

@@ -443,7 +443,7 @@ namespace
 			Stages[SF_Pixel] = *PsBlob;
 		}
 		TRefCountPtr<ID3DBlob> RootSigBlob;
-		if (!BuildGraphicsShaderRootSignature(Stages, D3D.GetBindingTier(), /*bHasInputLayout*/ true, RootSigBlob))
+		if (!BuildGraphicsShaderRootSignature(Stages, D3D.GetBindingTier(), /*bHasInputLayout*/ true, ED3D12StaticRootSignatureMode::Dynamic, RootSigBlob))
 		{
 			UE_LOGF(LogNvdbgGenerator, Error, "BuildGraphicsShaderRootSignature failed");
 			return;

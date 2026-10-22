@@ -2019,16 +2019,83 @@ bool BuildComputeShaderRootSignature(const TConstArrayView<uint8>& ShaderCode, D
 	return true;
 }
 
+EShaderBindingLayoutFlags GetStaticRootSignatureFlagsForMode(ED3D12StaticRootSignatureMode Mode)
+{
+	EShaderBindingLayoutFlags Flags = EShaderBindingLayoutFlags::None;
+
+	// Win64 static root signatures always support static samplers as well
+	if (Mode != ED3D12StaticRootSignatureMode::Dynamic)
+	{
+		Flags |= EShaderBindingLayoutFlags::StaticSamplers;
+	}
+	if (Mode == ED3D12StaticRootSignatureMode::StaticRootCBVPerStage)
+	{
+		Flags |= EShaderBindingLayoutFlags::RootCBVPerStage;
+	}
+	return Flags;
+}
+
+static bool SerializeToolRootSignature(const D3D12_VERSIONED_ROOT_SIGNATURE_DESC& Desc, TRefCountPtr<ID3DBlob>& OutRootSigBlob)
+{
+	TRefCountPtr<ID3DBlob> ErrorBlob;
+	HRESULT hr = D3DX12SerializeVersionedRootSignature(
+		&Desc,
+		D3D_ROOT_SIGNATURE_VERSION_1_1,
+		OutRootSigBlob.GetInitReference(),
+		ErrorBlob.GetInitReference());
+
+	if (FAILED(hr))
+	{
+		UE_LOGF(LogD3D12RHI, Error, "BuildGraphicsShaderRootSignature: Failed to serialize root signature: 0x%08X %ls",
+			hr, ErrorBlob ? ANSI_TO_TCHAR((const char*)ErrorBlob->GetBufferPointer()) : TEXT(""));
+		return false;
+	}
+
+	return true;
+}
+
 //--------------------------------------------------------------------------------------------------
-// BuildGraphicsShaderRootSignature -- Build a serialized root signature from multiple UE shader blobs.
-// Calls QuantizeBoundShaderStateCommon per-stage with correct per-stage shader visibility,
-// matching the runtime GetRootSignature path so compiled PSDBs are cache-compatible.
-// Can be called without an initialized D3D12 RHI.
+// BuildGraphicsShaderRootSignature -- Build a serialized graphics root signature in tool context.
+// Dynamic mode calls QuantizeBoundShaderStateCommon per-stage with correct per-stage shader
+// visibility, matching the runtime GetRootSignature path. Static modes build the same root
+// signature as the adapter's static graphics root signatures, picking the root-constant variant
+// when any given stage uses root constants (as GetRootSignature does), so compiled PSDBs are
+// cache-compatible.
+// Serialized as 1.1, the highest version the runtime uses. Can be called without an initialized
+// D3D12 RHI.
 //--------------------------------------------------------------------------------------------------
 
 bool BuildGraphicsShaderRootSignature(const TArray<uint8> ShaderBlobs[SF_NumGraphicsFrequencies],
-	D3D12_RESOURCE_BINDING_TIER ResourceBindingTier, bool bHasInputLayout, TRefCountPtr<ID3DBlob>& OutRootSigBlob)
+	D3D12_RESOURCE_BINDING_TIER ResourceBindingTier, bool bHasInputLayout,
+	ED3D12StaticRootSignatureMode StaticRootSignatureMode, TRefCountPtr<ID3DBlob>& OutRootSigBlob)
 {
+	if (StaticRootSignatureMode != ED3D12StaticRootSignatureMode::Dynamic)
+	{
+		EShaderBindingLayoutFlags Flags = GetStaticRootSignatureFlagsForMode(StaticRootSignatureMode);
+#if PLATFORM_SUPPORTS_MESH_SHADERS
+		// Same platform flag FD3D12Adapter::InitStaticRootSignatures adds
+		EnumAddFlags(Flags, EShaderBindingLayoutFlags::AllowMeshShaders);
+#endif
+		for (int32 Frequency = 0; Frequency < SF_NumGraphicsFrequencies; ++Frequency)
+		{
+			if (ShaderBlobs[Frequency].IsEmpty())
+			{
+				continue;
+			}
+
+			FShaderCodeReader CodeReader(ShaderBlobs[Frequency]);
+			const FShaderCodePackedResourceCounts* PackedCounts = CodeReader.FindOptionalData<FShaderCodePackedResourceCounts>();
+			if (PackedCounts && EnumHasAnyFlags(PackedCounts->UsageFlags, EShaderResourceUsageFlags::RootConstants))
+			{
+				EnumAddFlags(Flags, EShaderBindingLayoutFlags::RootConstants);
+				break;
+			}
+		}
+
+		D3D12ShaderUtils::FBinaryRootSignatureCreator Creator;
+		return SerializeToolRootSignature(CreateStaticGraphicsRootSignatureDesc(Creator, Flags), OutRootSigBlob);
+	}
+
 	struct FStageInfo { EShaderFrequency Freq; EShaderVisibility Visibility; bool bAllowUAVs; };
 	const FStageInfo StageInfos[] =
 	{
@@ -2102,22 +2169,7 @@ bool BuildGraphicsShaderRootSignature(const TArray<uint8> ShaderBlobs[SF_NumGrap
 	}
 
 	FD3D12RootSignatureDesc RootSigDesc(QBSS, ResourceBindingTier);
-
-	TRefCountPtr<ID3DBlob> ErrorBlob;
-	HRESULT hr = D3DX12SerializeVersionedRootSignature(
-		&RootSigDesc.GetDesc(),
-		D3D_ROOT_SIGNATURE_VERSION_1_1,
-		OutRootSigBlob.GetInitReference(),
-		ErrorBlob.GetInitReference());
-
-	if (FAILED(hr))
-	{
-		UE_LOGF(LogD3D12RHI, Error, "BuildGraphicsShaderRootSignature: Failed to serialize root signature: 0x%08X %ls",
-			hr, ErrorBlob ? ANSI_TO_TCHAR((const char*)ErrorBlob->GetBufferPointer()) : TEXT(""));
-		return false;
-	}
-
-	return true;
+	return SerializeToolRootSignature(RootSigDesc.GetDesc(), OutRootSigBlob);
 }
 
 #undef LOCTEXT_NAMESPACE

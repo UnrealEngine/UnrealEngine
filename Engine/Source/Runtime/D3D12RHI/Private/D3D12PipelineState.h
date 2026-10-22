@@ -6,6 +6,7 @@
 
 #include "Async/AsyncWork.h"
 #include "D3D12DiskCache.h"
+#include "D3D12ShaderUtils.h"
 #include "D3D12Shaders.h"
 #include "D3D12Stats.h"
 
@@ -89,6 +90,12 @@ struct FD3D12_GRAPHICS_PIPELINE_STATE_DESC
 #endif
 };
 
+#if D3D12_SUPPORTS_PARTIAL_PROGRAMS
+// Partial-program diagnostics, defined in WindowsD3D12PipelineState.cpp. No-ops in Test and Shipping.
+void RecordPartialProgramCollection(const wchar_t* ProgramName, const TCHAR* ShaderName, EShaderFrequency Frequency, HRESULT Result, uint64 DurationCycles);
+void RecordPartialProgramRootSignatureMismatch();
+#endif // D3D12_SUPPORTS_PARTIAL_PROGRAMS
+
 struct FD3D12LowLevelGraphicsPipelineStateDesc
 {
 	const FD3D12RootSignature *pRootSignature;
@@ -144,16 +151,6 @@ struct FD3D12LowLevelGraphicsPipelineStateDesc
 	void Destroy();
 #endif
 };
-
-#if D3D12_SUPPORTS_PARTIAL_PROGRAMS
-// Build the partial program name (PP_<16 hex chars>) from its bytecode hash.
-template <uint32 NameCapacity>
-FORCEINLINE void BuildPartialProgramName(wchar_t (&OutName)[NameCapacity], const ShaderBytecodeHash& Hash)
-{
-	static_assert(NameCapacity >= 20, "Partial program name buffer is too small");
-	FCStringWide::Sprintf(OutName, L"PP_%016llX", Hash.Hash[0]);
-}
-#endif // D3D12_SUPPORTS_PARTIAL_PROGRAMS
 
 // Compute pipeline struct that represents the latest versions of PSO subobjects currently supported by the RHI.
 struct FD3D12_COMPUTE_PIPELINE_STATE_DESC : public D3D12_COMPUTE_PIPELINE_STATE_DESC
