@@ -803,22 +803,12 @@ public:
 	COREUOBJECT_API void PRIVATE_PatchNewObjectIntoExport(int32 OldExportIndex, UObject* NewObject,
 		FUObjectSerializeContext* InLoadContext = nullptr, bool bHideGarbageObjects = true);
 
-	/** State shared by a batched export patch and the validation that follows it. */
-	struct FExportPatchContext
-	{
-		TMap<const FLinkerLoad*, TMap<int32, TArray<int32>>> ChildExportsByLinker;
-		TMap<const UObject*, TPair<FLinkerLoad*, int32>> OldObjectExports;
-	};
-
 	/**
 	 * Patches old/new object pairs in order, caching export parent relationships for this call.
 	 * Export indices and OuterIndex values must remain stable throughout the batch, including during PostLinkerChange callbacks.
 	 */
 	COREUOBJECT_API static void PRIVATE_PatchNewObjectsIntoExports(TConstArrayView<TPair<UObject*, UObject*>> Replacements,
-		FUObjectSerializeContext* InLoadContext = nullptr, bool bHideGarbageObjects = true, FExportPatchContext* PatchContext = nullptr);
-
-	/** Temporary: compares a fresh scan of OldObject's child exports with the cache built during the batch. */
-	COREUOBJECT_API static void PRIVATE_ValidateBatchedChildExports(FExportPatchContext& PatchContext, const UObject* OldObject);
+		FUObjectSerializeContext* InLoadContext = nullptr, bool bHideGarbageObjects = true);
 
 	/**
 	 * Wraps a call to the package linker's ResolveAllImports().
@@ -887,6 +877,8 @@ private:
 	void ReplaceExportIndexes(const FPackageIndex& OldIndex, const FPackageIndex& NewIndex);
 
 #endif // WITH_EDITOR
+	struct FExportPatchContext;
+
 	/**
 	 * Shared implementation for individual and batched export patches.
 	 */

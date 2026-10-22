@@ -701,11 +701,15 @@ void FLinkerLoad::PRIVATE_PatchNewObjectIntoExport(UObject* OldObject, UObject* 
 	}
 }
 
-void FLinkerLoad::PRIVATE_PatchNewObjectsIntoExports(TConstArrayView<TPair<UObject*, UObject*>> Replacements,
-	FUObjectSerializeContext* InLoadContext, bool bHideGarbageObjects, FExportPatchContext* InPatchContext)
+struct FLinkerLoad::FExportPatchContext
 {
-	FExportPatchContext LocalPatchContext;
-	FExportPatchContext& PatchContext = InPatchContext ? *InPatchContext : LocalPatchContext;
+	TMap<const FLinkerLoad*, TMap<int32, TArray<int32>>> ChildExportsByLinker;
+};
+
+void FLinkerLoad::PRIVATE_PatchNewObjectsIntoExports(TConstArrayView<TPair<UObject*, UObject*>> Replacements,
+	FUObjectSerializeContext* InLoadContext, bool bHideGarbageObjects)
+{
+	FExportPatchContext PatchContext;
 	for (const TPair<UObject*, UObject*>& Replacement : Replacements)
 	{
 		UObject* OldObject = Replacement.Key;
@@ -714,24 +718,9 @@ void FLinkerLoad::PRIVATE_PatchNewObjectsIntoExports(TConstArrayView<TPair<UObje
 		{
 			if (FLinkerLoad* OldObjectLinker = OldObject->GetLinker())
 			{
-				const int32 OldExportIndex = OldObject->GetLinkerIndex();
-				if (InPatchContext)
-				{
-					PatchContext.OldObjectExports.Add(OldObject, { OldObjectLinker, OldExportIndex });
-				}
-				OldObjectLinker->PatchNewObjectIntoExportInternal(OldExportIndex, NewObject, InLoadContext, bHideGarbageObjects, &PatchContext);
+				OldObjectLinker->PatchNewObjectIntoExportInternal(OldObject->GetLinkerIndex(), NewObject, InLoadContext, bHideGarbageObjects, &PatchContext);
 			}
 		}
-	}
-}
-
-void FLinkerLoad::PRIVATE_ValidateBatchedChildExports(FExportPatchContext& PatchContext, const UObject* OldObject)
-{
-	const TPair<FLinkerLoad*, int32>* OldExport = PatchContext.OldObjectExports.Find(OldObject);
-	if (OldExport && PatchContext.ChildExportsByLinker.Contains(OldExport->Key))
-	{
-		TArray<int32> ChildExports;
-		OldExport->Key->FindDirectChildExportsFromExportTable(OldExport->Value, ChildExports, &PatchContext);
 	}
 }
 
@@ -904,17 +893,10 @@ void FLinkerLoad::FindDirectChildExportsFromExportTable(int32 ExportIndex, TArra
 				}
 			}
 		}
-		// Temporarily validate the cache against the original scan and use the uncached result.
-		TArray<int32> UncachedChildExports;
-		FindDirectChildExportsFromExportTable(ExportIndex, UncachedChildExports);
-		const TArray<int32>* Children = ChildExportsByOuter->Find(ExportIndex);
-		const bool bChildExportsMatch = Children ? (*Children == UncachedChildExports) : UncachedChildExports.IsEmpty();
-		if (!bChildExportsMatch)
+		if (const TArray<int32>* Children = ChildExportsByOuter->Find(ExportIndex))
 		{
-			UE_ASSET_LOG(LogLinker, Error, PackagePath, TEXT("Cached child exports differ from the export table for export %d (cached: %d, uncached: %d)."),
-				ExportIndex, Children ? Children->Num() : 0, UncachedChildExports.Num());
+			OutChildExports.Append(*Children);
 		}
-		OutChildExports.Append(UncachedChildExports);
 		return;
 	}
 

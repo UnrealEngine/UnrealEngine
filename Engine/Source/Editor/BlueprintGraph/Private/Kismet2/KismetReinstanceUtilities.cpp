@@ -3168,7 +3168,6 @@ void FBlueprintCompileReinstancer::ReplaceInstancesOfClass_Inner(const TMap<UCla
 	// Batch export patches to avoid repeated export-table scans.
 	// Legacy animation initialization can execute callbacks, so preserve its interleaving with export patches.
 	const bool bBatchExportPatches = !GUseLegacyAnimInstanceReinstancingBehavior;
-	FLinkerLoad::FExportPatchContext ExportPatchContext;
 	if (bBatchExportPatches)
 	{
 		TArray<TPair<UObject*, UObject*>> ExportReplacements;
@@ -3181,7 +3180,7 @@ void FBlueprintCompileReinstancer::ReplaceInstancesOfClass_Inner(const TMap<UCla
 				ExportReplacements.Emplace(Obj, *NewObject);
 			}
 		}
-		FLinkerLoad::PRIVATE_PatchNewObjectsIntoExports(ExportReplacements, nullptr, true, &ExportPatchContext);
+		FLinkerLoad::PRIVATE_PatchNewObjectsIntoExports(ExportReplacements);
 	}
 
 	for (UObject* Obj : ObjectsReplaced)
@@ -3196,11 +3195,6 @@ void FBlueprintCompileReinstancer::ReplaceInstancesOfClass_Inner(const TMap<UCla
 				if (!bBatchExportPatches)
 				{
 					FLinkerLoad::PRIVATE_PatchNewObjectIntoExport(Obj, *NewObject);
-				}
-				else
-				{
-					// Temporary: the unbatched path scanned child exports here, so check that it matches the batch's cache.
-					FLinkerLoad::PRIVATE_ValidateBatchedChildExports(ExportPatchContext, Obj);
 				}
 
 				// In some cases (e.g. reparenting across a hierarchy), the new object may contain subobjects
