@@ -5406,7 +5406,8 @@ AUTORTFM_DISABLE static void DissolveUnreachableClusters(UE::GC::EGatherOptions 
 	for (int32 ClusterIndex : ClustersToDestroy)
 	{
 #if UE_GCCLUSTER_VERBOSE_LOGGING
-		UE_LOGF(LogGarbage, Log, "Destroying cluster (%d) %ls", ClusterRootItem->GetClusterIndex(), *static_cast<UObject*>(ClusterRootItem->Object)->GetFullName());
+		FUObjectItem* ClusterRootItem = GUObjectArray.IndexToObjectUnsafeForGC(GUObjectClusters[ClusterIndex].RootIndex);
+		UE_LOGF(LogGarbage, Log, "Destroying cluster (%d) %ls", ClusterIndex, *static_cast<UObject*>(ClusterRootItem->GetObject())->GetFullName());
 #endif
 		GUObjectClusters.FreeCluster(ClusterIndex);
 	}
