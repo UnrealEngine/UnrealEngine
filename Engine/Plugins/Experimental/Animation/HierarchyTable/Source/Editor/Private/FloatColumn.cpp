@@ -19,6 +19,8 @@ TSharedRef<SWidget> FHierarchyTableColumn_Float::CreateEntryWidget(TObjectPtr<UH
 	return SNew(SSpinBox<float>)
 		.IsEnabled_Lambda([HierarchyTable, EntryIndex]() { return HierarchyTable->GetTableEntry(EntryIndex)->IsOverridden(); })
 		.MinDesiredWidth(100.0f)
+		.MinValue(MinValue)
+		.MaxValue(MaxValue)
 		.Value_Lambda([HierarchyTable, EntryIndex]()
 			{
 				return HierarchyTable->GetTableEntry(EntryIndex)->GetValue<FHierarchyTable_ElementType_Float>()->Value;

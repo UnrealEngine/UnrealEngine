@@ -60,9 +60,9 @@ void SHierarchyTable::Construct(const FArguments& InArgs, TObjectPtr<UHierarchyT
 				)
 		];
 
-	TArray<TSharedPtr<IHierarchyTableColumn>> ElementTypeColumns = HierarchyTableModule.GetElementTypeEditorColumns(InHierarchyTable);
+	Columns = InArgs._Columns.IsEmpty() ? HierarchyTableModule.GetElementTypeEditorColumns(InHierarchyTable) : InArgs._Columns;
 
-	for (TSharedPtr<IHierarchyTableColumn> Column : ElementTypeColumns)
+	for (TSharedPtr<IHierarchyTableColumn> Column : Columns)
 	{
 		HeaderRow->AddColumn(SHeaderRow::Column(Column->GetColumnId())
 			.DefaultLabel(Column->GetColumnLabel())

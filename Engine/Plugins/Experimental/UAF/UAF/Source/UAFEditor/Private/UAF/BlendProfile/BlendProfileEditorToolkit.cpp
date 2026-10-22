@@ -2,6 +2,7 @@
 
 #include "BlendProfileEditorToolkit.h"
 
+#include "FloatColumn.h"
 #include "HierarchyTableEditorModule.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
@@ -73,7 +74,10 @@ void FBlendProfileEditorToolkit::RegisterTabSpawners(const TSharedRef<class FTab
 	{
 		FHierarchyTableEditorModule& HierarchyTableModule = FModuleManager::GetModuleChecked<FHierarchyTableEditorModule>("HierarchyTableEditor");
 
-		TSharedRef<IHierarchyTable> TableWidget = HierarchyTableModule.CreateHierarchyTableWidget(BlendProfile->Table);
+		TSharedRef<IHierarchyTable> TableWidget = HierarchyTableModule.CreateHierarchyTableWidget(BlendProfile->Table,
+			{
+				MakeShared<FHierarchyTableColumn_Float>(UUAFBlendProfile::MinValue, BlendProfile->GetMaxValue()),
+			});
 		HierarchyTableWidgetInterface = TableWidget;
 
 		InTabManager->RegisterTabSpawner("BlendProfileEditorTableTab", FOnSpawnTab::CreateLambda([this, TableWidget](const FSpawnTabArgs&)

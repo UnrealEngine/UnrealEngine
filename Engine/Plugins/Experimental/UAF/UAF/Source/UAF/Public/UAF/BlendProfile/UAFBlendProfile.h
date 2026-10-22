@@ -63,6 +63,13 @@ public:
 	// Will never return EBlendProfileMode::BlendMask.
 	UE_API EBlendProfileMode GetEngineType() const;
 
+	// The smallest value any entry in the table can have.
+	static constexpr float MinValue = 0.0f;
+
+	// Returns the largest value any entry in the table can have, or nothing if there is no limit.
+	// Only time profiles have a limit.
+	TOptional<float> GetMaxValue() const;
+
 	UE_API const FSkeletonBoneWeightArray& GetSkeletonBoneWeights() const;
 	UE_API const FSkeletonCurveWeightArray& GetSkeletonCurveWeights() const;
 	UE_API const FSkeletonAttributeWeightArray& GetSkeletonAttributeWeights() const;
@@ -86,6 +93,8 @@ private:
 	void SetSkeleton(TObjectPtr<USkeleton> InSkeleton);
 
 	void HandleSkeletonHierarchyChanged();
+
+	void ClampTableValues();
 #endif // WITH_EDITOR
 
 	UPROPERTY(VisibleAnywhere, AssetRegistrySearchable, Category = Default)
@@ -94,5 +103,15 @@ private:
 	friend class UUAFBlendProfileFactory;
 	friend class UE::UAF::FBlendProfileEditorToolkit;
 };
+
+inline TOptional<float> UUAFBlendProfile::GetMaxValue() const
+{
+	if (Type == EUAFBlendProfileType::TimeFactor)
+	{
+		return 1.0f;
+	}
+
+	return {};
+}
 
 #undef UE_API

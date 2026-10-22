@@ -238,9 +238,8 @@ namespace UE::UAF
 					FAttributeSetKey Key = BoneTransforms->FindKey(BoneName); // O(log n)
 					if (Key.IsValid())
 					{
-						const float ProfileValue = ProfileBoneWeights[BoneIndex];
-						check(ProfileValue >= 0.0f && ProfileValue <= 1.0f);
-							
+						const float ProfileValue = FMath::Clamp(ProfileBoneWeights[BoneIndex], 0.0f, 1.0f);
+
 						const float BoneLinearWeightB = ProfileValue != 0.0f
 							? FMath::Clamp(GlobalLinearWeightB / ProfileValue, 0.0f, 1.0f)
 							: 1.0f;
@@ -263,9 +262,8 @@ namespace UE::UAF
 					FAttributeSetKey Key = BoneTransforms->FindKey(BoneName); // O(log n)
 					if (Key.IsValid())
 					{
-						const float ProfileValue = ProfileBoneWeights[BoneIndex];
-						check(ProfileValue >= 1.0f);
-							
+						const float ProfileValue = FMath::Max(ProfileBoneWeights[BoneIndex], ZERO_ANIMWEIGHT_THRESH);
+
 						float BoneWeightA = GlobalEasedWeightA / ProfileValue;
 						float BoneWeightB = GlobalEasedWeightB * ProfileValue;
 

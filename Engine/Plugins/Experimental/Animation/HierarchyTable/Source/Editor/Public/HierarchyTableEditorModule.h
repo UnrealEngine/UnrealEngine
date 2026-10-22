@@ -18,7 +18,7 @@ public:
 	
 	virtual void ShutdownModule() override;
 
-	HIERARCHYTABLEEDITOR_API TSharedRef<IHierarchyTable> CreateHierarchyTableWidget(const TObjectPtr<UHierarchyTable> HierarchyTable);
+	HIERARCHYTABLEEDITOR_API TSharedRef<IHierarchyTable> CreateHierarchyTableWidget(const TObjectPtr<UHierarchyTable> HierarchyTable, TArray<TSharedPtr<IHierarchyTableColumn>> Columns = {});
 
 	HIERARCHYTABLEEDITOR_API void RegisterTableType(const UScriptStruct* TableType, const UClass* Handler);
 
