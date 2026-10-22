@@ -179,7 +179,7 @@ public:
 
 	const FGuid& GetChangeId() const { return ChangeId; };
 	void SetChangeId(const FGuid& NewId) { ChangeId = NewId; };
-	void UpdateChangeId() { ChangeId = FGuid::NewGuid(); }; 
+	NIAGARAEDITOR_API void UpdateChangeId();
 
 	const FNiagaraVariant& GetDefaultValueVariant() const { return DefaultValueVariant; };
 

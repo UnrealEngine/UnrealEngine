@@ -7,9 +7,12 @@
 #include "NiagaraCommon.h"
 #include "NiagaraCompileHashVisitor.h"
 #include "NiagaraCustomVersion.h"
+#include "NiagaraDeterministicIds.h"
 #include "NiagaraEditorModule.h"
 #include "NiagaraEditorUtilities.h"
 #include "NiagaraParameterDefinitions.h"
+#include "Misc/StringBuilder.h"
+#include "String/BytesToHex.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraScriptVariable)
 
@@ -52,11 +55,38 @@ void UNiagaraScriptVariable::Init(const FNiagaraVariable& InVar, const FNiagaraV
 
 	if (!Metadata.GetVariableGuid().IsValid())
 	{
-		Metadata.CreateNewGuid();
+		if (UE::Niagara::DeterministicIds::IsEnabled(this))
+		{
+			Metadata.SetVariableGuid(GenerateStableGuid(this));
+		}
+		else
+		{
+			Metadata.CreateNewGuid();
+		}
 	}
 	if (ChangeId.IsValid() == false)
 	{
 		UpdateChangeId();
+	}
+}
+
+void UNiagaraScriptVariable::UpdateChangeId()
+{
+	if (UE::Niagara::DeterministicIds::IsEnabled(this))
+	{
+		TStringBuilder<512> Key;
+		GetPathName(nullptr, Key);
+		Key << TEXT("|ScriptVar|") << ChangeId << TEXT('|');
+		Key << Variable.GetName() << TEXT('|') << Variable.GetType().GetName() << TEXT('|') << static_cast<int32>(DefaultMode) << TEXT('|') << DefaultBinding.GetName() << TEXT('|');
+		if (DefaultValueVariant.GetMode() == ENiagaraVariantMode::Bytes && DefaultValueVariant.GetNumBytes() > 0)
+		{
+			UE::String::BytesToHex(MakeArrayView(DefaultValueVariant.GetBytes(), DefaultValueVariant.GetNumBytes()), Key);
+		}
+		ChangeId = FGuid::NewDeterministicGuid(Key.ToView());
+	}
+	else
+	{
+		ChangeId = FGuid::NewGuid();
 	}
 }
 
