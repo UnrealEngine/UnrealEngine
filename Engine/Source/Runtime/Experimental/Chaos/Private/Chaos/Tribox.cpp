@@ -618,6 +618,28 @@ FTribox::FRealType FTribox::ComputeVolume() const
 
 	return Volume;
 }
+
+FTribox::FRealType FTribox::ComputeMinOrientedBoxVolume() const
+{
+	const FRealType SizeX = MaxDists[0] + MaxDists[1];
+	const FRealType SizeY = MaxDists[2] + MaxDists[3];
+	const FRealType SizeZ = MaxDists[4] + MaxDists[5];
+
+	// Chamfer max distances are already scaled to plane distances by BuildTribox, so each opposite pair is a slab width
+	const FRealType SizeYPlusZ = MaxDists[6] + MaxDists[7];
+	const FRealType SizeYMinusZ = MaxDists[8] + MaxDists[9];
+	const FRealType SizeXPlusZ = MaxDists[10] + MaxDists[11];
+	const FRealType SizeXMinusZ = MaxDists[12] + MaxDists[13];
+	const FRealType SizeXPlusY = MaxDists[14] + MaxDists[15];
+	const FRealType SizeXMinusY = MaxDists[16] + MaxDists[17];
+
+	const FRealType PrincipalVolume = SizeX * SizeY * SizeZ;
+	const FRealType RotatedAroundXVolume = SizeX * SizeYPlusZ * SizeYMinusZ;
+	const FRealType RotatedAroundYVolume = SizeY * SizeXPlusZ * SizeXMinusZ;
+	const FRealType RotatedAroundZVolume = SizeZ * SizeXPlusY * SizeXMinusY;
+
+	return FMath::Min(FMath::Min(PrincipalVolume, RotatedAroundXVolume), FMath::Min(RotatedAroundYVolume, RotatedAroundZVolume));
+}
 	
 FTribox::FVec3Type FTribox::GetCenter() const
 {

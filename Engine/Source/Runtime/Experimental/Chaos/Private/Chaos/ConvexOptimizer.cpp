@@ -39,6 +39,10 @@ namespace CVars
 	bool ChaosConvexUseDirectOverlap = true;
 	FAutoConsoleVariableRef CVarChaosConvexUseDirectOverlap(TEXT("p.Chaos.Convex.UseDirectOverlap"), ChaosConvexUseDirectOverlap, TEXT("Boolean to check if we can use direct overlap test against the bounds"));
 	
+	// Boolean to check if the merging volumes also use the chamfer slabs, so shapes rotated 45 degrees to the union axes aren't measured with an oversized box
+	bool bChaosConvexUseOrientedMergeVolume = true;
+	FAutoConsoleVariableRef CVarChaosConvexUseOrientedMergeVolume(TEXT("p.Chaos.Convex.UseOrientedMergeVolume"), bChaosConvexUseOrientedMergeVolume, TEXT("If true the merging volumes are the smallest of the principal and chamfer aligned boxes of the tribox, otherwise the principal box only"));
+
 	extern int32 ChaosUnionBVHMaxDepth;
 	extern int32 ChaosUnionBVHMinShapes;
 }
@@ -184,6 +188,12 @@ void FConvexOptimizer::SimplifyRootConvexes(const Chaos::FImplicitObjectUnionPtr
 		}
 		BVH = FImplicitBVH::TryMakeFromLeaves(MoveTemp(CollisionObjects->ImplicitObjects), CVars::ChaosUnionBVHMinShapes, CVars::ChaosUnionBVHMaxDepth);
 	}
+}
+
+// Volume used to accumulate and compare node volumes when merging connected shapes
+FORCEINLINE FTribox::FRealType ComputeMergeVolume(const FTribox& Tribox)
+{
+	return CVars::bChaosConvexUseOrientedMergeVolume ? Tribox.ComputeMinOrientedBoxVolume() : Tribox.ComputeVolume();
 }
 
 FORCEINLINE void InvalidateCachedTriboxes(FConvexOptimizer::FTriboxNodes& RootTriboxes)
@@ -450,6 +460,9 @@ void FConvexOptimizer::MergeConnectedShapes(const Chaos::FImplicitObjectUnionPtr
 				MergedNodes.Add({RootTribox->NodeTribox, nullptr, RootTribox->ShapeIndex, RootTribox->NodeVolume});
 				CurrentNode = &MergedNodes.Last();
 
+				// Accumulated separately from NodeVolume, which keeps the principal box volume for the ChaosConvexMinVolume filter in BuildMultipleConvex
+				FTribox::FRealType CurrentMergeVolume = ComputeMergeVolume(RootTribox->NodeTribox);
+
 				while (!NodeQueue.IsEmpty())
 				{
 					const FImplicitObject* NextNode = NodeQueue.Pop(EAllowShrinking::No);
@@ -467,11 +480,13 @@ void FConvexOptimizer::MergeConnectedShapes(const Chaos::FImplicitObjectUnionPtr
 								FTribox LocalTribox = CurrentNode->NodeTribox;
 								LocalTribox += OtherNode->NodeTribox;
 
-								const FTribox::FRealType VolumeRatio = LocalTribox.ComputeVolume() / (CurrentNode->NodeVolume + OtherNode->NodeVolume);
+								const FTribox::FRealType OtherMergeVolume = ComputeMergeVolume(OtherNode->NodeTribox);
+								const FTribox::FRealType VolumeRatio = ComputeMergeVolume(LocalTribox) / (CurrentMergeVolume + OtherMergeVolume);
 								if (VolumeRatio < CVars::ChaosConvexSplittingThreshold)
 								{
 									CurrentNode->NodeTribox += OtherNode->NodeTribox;
 									CurrentNode->NodeVolume += OtherNode->NodeVolume;
+									CurrentMergeVolume += OtherMergeVolume;
 
 									NodeQueue.Add(EdgeOtherNode);
 									OtherNode->bValidNode = false;

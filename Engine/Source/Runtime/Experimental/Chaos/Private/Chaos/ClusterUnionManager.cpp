@@ -1344,6 +1344,10 @@ namespace Chaos
 			{
 				// We have changed the transforms of some children so we must update the bounds
 				ClusterUnion.InternalCluster->UpdateWorldSpaceState(ClusterUnion.InternalCluster->GetTransformPQ(), FVec3(0));
+
+				// The convex optimizer caches root triboxes keyed by the root object pointer. The transformed objects were modified in place above, so the
+				// cache would keep the pre-move triboxes and sim collision would stay at the old location. Drop it so BuildConvexOptimizer rebuilds from scratch.
+				ClusterUnion.InternalCluster->ConvexOptimizer().Reset();
 			}
 		}
 

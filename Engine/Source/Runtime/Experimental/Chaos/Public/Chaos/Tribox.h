@@ -97,6 +97,10 @@ public :
 	// Compute the tribox volume
 	FRealType ComputeVolume() const;
 
+	// Compute the smallest volume of the principal box and the 3 boxes bounded by a pair of chamfer slabs and a principal slab.
+	// Unlike ComputeVolume it stays tight for shapes rotated 45 degrees around a principal axis.
+	FRealType ComputeMinOrientedBoxVolume() const;
+
 	// Create a convex from the Tribox
 	FImplicitObjectPtr MakeConvex() const;
 
