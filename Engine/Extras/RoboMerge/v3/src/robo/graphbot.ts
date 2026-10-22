@@ -14,7 +14,7 @@ import { Blockage, Branch, BranchArg, formerNames, NodeOpUrlGenerator, resolveBr
 import { BotConfig, BranchDefs, BranchGraphDefinition } from './branchdefs';
 import { BranchGraph } from './branchgraph';
 import { PersistentConflict } from './conflict-interfaces';
-import { BotEventHandler, BotEventTriggers } from './events';
+import { BotEventHandler, BotEventTriggers, UserNotificationEvent } from './events';
 import { NodeBot } from './nodebot';
 import { bindBotNotifications, BotNotifications, postMessageToChannel, postToRobomergeAlerts, SlackMessages } from './notifications';
 import { PersistedSlackMessages } from './persistedmessages';
@@ -323,6 +323,13 @@ export class GraphBot implements BotEventHandler {
 		const emailBlockageOwner = async (blockage: Blockage) => {
 			await this.findNode(blockage.change.branch)?.emailBlockageCulprit(blockage)
 		}
+		const emailUser = async (notification: UserNotificationEvent) => {
+			const node = this.findNode(notification.sourceBranch)
+			if (!node) {
+				throw new Error(`No node for branch ${notification.sourceBranch.name}`)
+			}
+			await node.emailUserNotification(notification)
+		}
 
 		// bind handlers to bot events
 		// doing it here ensures that we're using the most up-to-date config, e.g. after a branch spec reload
@@ -338,7 +345,7 @@ export class GraphBot implements BotEventHandler {
 			}
 		}
 
-		this.slackMessages = bindBotNotifications(this.eventTriggers, slackChannelOverrides, PersistedSlackMessages.get(this.settings, this.botLogger), blockageUrlGenerator, this.externalUrl, this.botLogger, this.branchGraph, emailBlockageOwner)
+		this.slackMessages = bindBotNotifications(this.eventTriggers, slackChannelOverrides, PersistedSlackMessages.get(this.settings, this.botLogger), blockageUrlGenerator, this.externalUrl, this.botLogger, this.branchGraph, emailBlockageOwner, emailUser)
 		bindBadgeHandler(this.eventTriggers, this.branchGraph, this.externalUrl, this.botLogger)
 		// When Jira-on-skip files a ticket, reply in the skip's existing Slack thread (if any).
 		bindJiraReporter(this.eventTriggers, this.branchGraph, this.botLogger, info => {

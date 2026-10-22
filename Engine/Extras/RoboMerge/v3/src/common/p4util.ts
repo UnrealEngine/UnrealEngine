@@ -62,7 +62,7 @@ export async function cleanWorkspace(logger: ContextualLogger, p4: PerforceConte
 
 	// revert any pending changes left over from previous runs
 	for (const change of changes) {
-		const changeStr = `CL ${change.change}: ${change.desc}`
+		const changeStr = `CL ${change.change}`
 		if (change.shelved !== undefined) {
 			logger.info(`Attempting to delete shelved files in ${changeStr}`)
 			try {
