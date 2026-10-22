@@ -5,6 +5,7 @@
 #include "Algo/Transform.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
+#include "MetasoundGraphAlgoPrivate.h"
 #include "MetasoundOperatorBuilder.h"
 #include "MetasoundPolymorphic.h"
 #include "Templates/SharedPointer.h"
@@ -92,6 +93,7 @@ namespace Metasound
 		GraphInterface.GetInputInterface().Add(InDestination.Vertex);
 		InputDestinations.Add(MakeDestinationDataVertexKey(InDestination), InDestination);
 		Metadata.DefaultInterface = GraphInterface;
+		ResetTopology();
 	}
 
 	bool FGraph::RemoveInputDataDestination(const FVertexName& InVertexName)
@@ -109,6 +111,8 @@ namespace Metasound
 				bSuccessRemoveFromDestinations = true;
 			}
 		} while(++Iter);
+
+		ResetTopology();
 
 		return bSuccessRemoveFromInterface && bSuccessRemoveFromDestinations;
 	}
@@ -137,6 +141,7 @@ namespace Metasound
 		GraphInterface.GetOutputInterface().Add(InSource.Vertex);
 		OutputSources.Add(MakeSourceDataVertexKey(InSource), InSource);
 		Metadata.DefaultInterface = GraphInterface;
+		ResetTopology();
 	}
 
 	bool FGraph::RemoveOutputDataSource(const FVertexName& InVertexName)
@@ -155,6 +160,8 @@ namespace Metasound
 			}
 		} while(++Iter);
 
+		ResetTopology();
+
 		return bSuccessRemoveFromInterface && bSuccessRemoveFromSources;
 	}
 
@@ -166,6 +173,7 @@ namespace Metasound
 	void FGraph::AddDataEdge(const FDataEdge& InEdge)
 	{
 		Edges.Add(InEdge);
+		ResetTopology();
 	}
 
 	bool FGraph::AddDataEdge(const INode& FromNode, const FVertexName& FromKey, const INode& ToNode, const FVertexName& ToKey)
@@ -193,6 +201,7 @@ namespace Metasound
 		}
 
 		Edges.Add(FDataEdge{FOutputDataSource(FromNode, FromVertex), FInputDataDestination(ToNode, ToVertex)});
+		ResetTopology();
 
 		return true;
 	}
@@ -204,6 +213,7 @@ namespace Metasound
 			return (InEdge.To.Node == &ToNode) && (InEdge.To.Vertex.VertexName == ToVertexKey) && (InEdge.From.Node == &FromNode) && (InEdge.From.Vertex.VertexName == FromVertexKey);
 		};
 		int32 NumRemoved = Edges.RemoveAllSwap(IsTargetDataEdge);
+		ResetTopology();
 
 		return (NumRemoved > 0);
 	}
@@ -215,16 +225,19 @@ namespace Metasound
 			return (InEdge.To.Node == &InNode) || (InEdge.From.Node == &InNode);
 		};
 		Edges.RemoveAllSwap(ContainsNode);
+		ResetTopology();
 	}
 
 	void FGraph::AddNode(const FGuid& InNodeID, TSharedPtr<const INode> InNode)
 	{
 		Nodes.Add(InNodeID, InNode);
+		ResetTopology();
 	}
 
 	void FGraph::AddNode(const FGuid& InNodeID, TUniquePtr<INode> InNode)
 	{
 		Nodes.Add(InNodeID, MoveTemp(InNode));
+		ResetTopology();
 	}
 
 	void FGraph::SetNodeDefaultInput(const FGuid& InNodeID, const FVertexName& InVertexName, const FLiteral& InLiteral)
@@ -368,6 +381,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 		else
 		{
+			ResetTopology();
 			return Nodes.Remove(InNodeID) != 0;
 		}
 	}
@@ -422,6 +436,21 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	TSharedPtr<const IOperatorData> FGraph::GetOperatorData() const
 	{
 		return OperatorData;
+	}
+
+	TSharedPtr<const DirectedGraphAlgo::FGraphTopology> FGraph::GetTopology() const
+	{
+		return Topology;
+	}
+
+	void FGraph::CacheTopology()
+	{
+		Topology = DirectedGraphAlgo::MakeGraphTopology(*this);
+	}
+
+	void FGraph::ResetTopology()
+	{
+		Topology.Reset();
 	}
 
 	FOperatorFactorySharedRef FGraph::GetDefaultOperatorFactory() const 

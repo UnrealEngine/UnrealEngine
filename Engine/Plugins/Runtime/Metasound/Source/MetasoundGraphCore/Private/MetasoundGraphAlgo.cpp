@@ -340,6 +340,37 @@ namespace Metasound
 			return bResult;
 		}
 
+		TSharedPtr<const FGraphTopology> MakeGraphTopology(const IGraph& InGraph)
+		{
+			METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(Metasound::DirectedGraphAlgo::MakeGraphTopology);
+
+			TSharedRef<FGraphTopology> Topology = MakeShared<FGraphTopology>();
+			if (!DepthFirstTopologicalSort(FDirectedGraphAlgoAdapter(InGraph), Topology->NodeOrder))
+			{
+				return nullptr;
+			}
+
+			const int32 NumNodes = Topology->NodeOrder.Num();
+			TMap<const INode*, int32> NodeIndices;
+			NodeIndices.Reserve(NumNodes);
+			for (int32 Index = 0; Index < NumNodes; ++Index)
+			{
+				NodeIndices.Add(Topology->NodeOrder[Index], Index);
+			}
+
+			Topology->OutputConnections.SetNum(NumNodes);
+			for (const FDataEdge& Edge : InGraph.GetDataEdges())
+			{
+				if ((Edge.From.Node != nullptr) && (Edge.To.Node != nullptr))
+				{
+					const int32 FromIndex = NodeIndices.FindChecked(Edge.From.Node);
+					Topology->OutputConnections[FromIndex].FindOrAdd(Edge.From.Vertex.VertexName).Add(FGraphOperatorData::FVertexDestination{GetOperatorID(Edge.To.Node), Edge.To.Vertex.VertexName});
+				}
+			}
+
+			return Topology;
+		}
+
 		bool KahnTopologicalSort(const IGraph& InGraph, TArray<const INode*>& OutNodeOrder)
 		{
 			return KahnTopologicalSort(FDirectedGraphAlgoAdapter(InGraph), OutNodeOrder);

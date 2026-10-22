@@ -6,6 +6,7 @@
 #include "Containers/SortedMap.h"
 #include "MetasoundOperatorInterface.h"
 #include "MetasoundVertexData.h"
+#include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 
 namespace Audio { class FAudioBufferTable; }
@@ -13,6 +14,7 @@ namespace Audio { class FAudioBufferTable; }
 namespace Metasound
 {
 	// Forward Declare
+	class IGraph;
 	class INode;
 
 	namespace DirectedGraphAlgo
@@ -86,6 +88,18 @@ namespace Metasound
 			// Order of node execution
 			TArray<const INode*> NodeOrder;
 		};
+
+		/** The parts of a build that depend only on the graph's connections. */
+		struct FGraphTopology
+		{
+			TArray<const INode*> NodeOrder;
+
+			// Parallel to NodeOrder.
+			TArray<TSortedVertexNameMap<TArray<FGraphOperatorData::FVertexDestination>>> OutputConnections;
+		};
+
+		// Null if the graph contains a cycle.
+		TSharedPtr<const FGraphTopology> MakeGraphTopology(const IGraph& InGraph);
 
 		// Walks the graph audio holders, not every vertex. Rebuilt only after a transform changes
 		// membership.

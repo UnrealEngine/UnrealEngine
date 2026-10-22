@@ -844,6 +844,7 @@ namespace Metasound::Frontend
 
 			if (bSuccess)
 			{
+				BuildGraphContext.Graph->CacheTopology();
 				return MoveTemp(BuildGraphContext.Graph);
 			}
 			else

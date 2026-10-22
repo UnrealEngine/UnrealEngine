@@ -145,8 +145,8 @@ namespace Metasound
 			// Creates FVertexInterfaceData from the IGraph.
 			void InitializeVertexInterfaceData(const IGraph& InGraph, DirectedGraphAlgo::FGraphOperatorData& InOutGraphOperatorData) const;
 
-			// Initialize Operator Info
-			void InitializeOperatorInfo(const IGraph& InGraph ,TArray<const INode*>& InSortedNodes, DirectedGraphAlgo::FGraphOperatorData& InOutGraphOperatorData) const;
+			// Initialize Operator Info. Unless bInShareRouting, each operator gets its own copy of its routing.
+			void InitializeOperatorInfo(const DirectedGraphAlgo::FGraphTopology& InTopology, bool bInShareRouting, DirectedGraphAlgo::FGraphOperatorData& InOutGraphOperatorData) const;
 
 			// Get and route input data references for inputs provided externally to the graph.
 			FBuildStatus GatherExternalInputDataReferences(OperatorBuilder::FBuildContext& InOutContext, const FInputVertexInterfaceData& InExternalInputData) const;
@@ -160,17 +160,17 @@ namespace Metasound
 			// Get all input/output data references for a given graph.
 			FBuildStatus GatherGraphDataReferences(OperatorBuilder::FBuildContext& InOutContext, FVertexInterfaceData& OutVertexData) const;
 
-			// Call the operator factories for the nodes
-			FBuildStatus CreateOperators(OperatorBuilder::FBuildContext& InOutContext, const TArray<const INode*>& InSortedNodes, const FInputVertexInterfaceData& InExternalInputData) const;
+			// Call the operator factories for the nodes. Routes from InSharedRouting when set, otherwise from each operator's info.
+			FBuildStatus CreateOperators(OperatorBuilder::FBuildContext& InOutContext, const TArray<const INode*>& InSortedNodes, const DirectedGraphAlgo::FGraphTopology* InSharedRouting, const FInputVertexInterfaceData& InExternalInputData) const;
 
 			// Creates a graph operator where the set of operators does not change, but the input data can be rebound.
 			TUniquePtr<IOperator> BuildRebindableGraphOperator(const FBuildGraphOperatorParams& InParams, FBuildResults& OutResults) const;
 
-			// Creates a graph operator where teh set of operators is constant and the input data cannot be rebound.
+			// Creates a graph operator where the set of operators is constant and the input data cannot be rebound.
 			TUniquePtr<IOperator> BuildStaticGraphOperator(const FBuildGraphOperatorParams& InParams, FBuildResults& OutResults) const;
 
-			// Builds graph operator data structure. 
-			bool BuildGraphOperatorData(const FBuildGraphOperatorParams& InParams, DirectedGraphAlgo::FGraphOperatorData& OutGraphOperatorData, TArray<const INode*>& OutNodeOrder, FBuildResults& OutResults) const;
+			// Builds graph operator data structure. Static builds pass bInShareRouting to route from the graph topology without copying it.
+			bool BuildGraphOperatorData(const FBuildGraphOperatorParams& InParams, DirectedGraphAlgo::FGraphOperatorData& OutGraphOperatorData, TArray<const INode*>& OutNodeOrder, bool bInShareRouting, FBuildResults& OutResults) const;
 
 			// Access function for retrieving FDynamicGraphOperatorData from an IDynamicGraphInPlaceBuildable.
 			DynamicGraph::FDynamicGraphOperatorData& GetDynamicGraphOperatorData(DynamicGraph::IDynamicGraphInPlaceBuildable& InBuildable) const;

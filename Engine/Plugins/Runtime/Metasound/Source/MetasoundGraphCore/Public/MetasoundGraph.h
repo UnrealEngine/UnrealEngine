@@ -63,6 +63,13 @@ namespace Metasound
 			/** Get vertices which contain output parameters. */
 			UE_API virtual const FOutputDataSourceCollection& GetOutputDataSources() const override;
 
+			/** Null until CacheTopology is called, and again after the nodes, edges, inputs or outputs change. */
+			UE_API virtual TSharedPtr<const DirectedGraphAlgo::FGraphTopology> GetTopology() const override;
+
+			/** Computes the topology once so every later build of this graph skips the sort and routing.
+			 * Call it when the graph is complete; any later change discards it. */
+			UE_API void CacheTopology();
+
 			/** Add an edge to the graph. */
 			UE_API void AddDataEdge(const FDataEdge& InEdge);
 
@@ -94,6 +101,7 @@ namespace Metasound
 			void RemoveDataEdgeByPredicate(const PredicateType& Predicate)
 			{
 				Edges.RemoveAllSwap(Predicate);
+				ResetTopology();
 			}
 
 			/** Removes all edges with connected to the node. */
@@ -233,6 +241,8 @@ namespace Metasound
 			// graph edges can be assured to be consistent. 
 			UE_API INode* FindMutableNode(const FGuid& InNodeID);
 
+			UE_API void ResetTopology();
+
 			class FFactory : public IOperatorFactory
 			{
 			public:
@@ -286,6 +296,8 @@ namespace Metasound
 
 			FInputDataDestinationCollection InputDestinations;
 			FOutputDataSourceCollection OutputSources;
+
+			TSharedPtr<const DirectedGraphAlgo::FGraphTopology> Topology;
 	};
 }
 

@@ -47,7 +47,6 @@ namespace Metasound
 		struct FBuildContext
 		{
 			const IGraph& Graph;
-			const FDirectedGraphAlgoAdapter& AlgoAdapter;
 			const FOperatorSettings& Settings;
 			const FMetasoundEnvironment& Environment;
 			FGraphRenderCost* GraphRenderCost = nullptr;
@@ -57,14 +56,12 @@ namespace Metasound
 
 			FBuildContext(
 				const IGraph& InGraph,
-				const FDirectedGraphAlgoAdapter& InAlgoAdapter,
 				const FOperatorSettings& InSettings,
 				const FMetasoundEnvironment& InEnvironment,
 				FGraphRenderCost* InGraphRenderCost,
 				DirectedGraphAlgo::FGraphOperatorData& InGraphOperatorData,
 				FBuildResults& OutResults)
 			: Graph(InGraph)
-			, AlgoAdapter(InAlgoAdapter)
 			, Settings(InSettings)
 			, Environment(InEnvironment)
 			, GraphRenderCost(InGraphRenderCost)
@@ -80,9 +77,9 @@ namespace Metasound
 		using FBuildErrorPtr = TUniquePtr<IOperatorBuildError>;
 
 		// Convenience function for adding graph cycle build errors
-		void AddBuildErrorsForCycles(const FDirectedGraphAlgoAdapter& InAdapter, TArray<FBuildErrorPtr>& OutErrors)
+		void AddBuildErrorsForCycles(const IGraph& InGraph, TArray<FBuildErrorPtr>& OutErrors)
 		{
-			if (FGraphLinter::ValidateNoCyclesInGraph(InAdapter, OutErrors))
+			if (FGraphLinter::ValidateNoCyclesInGraph(InGraph, OutErrors))
 			{
 				AddBuildError<FInternalError>(OutErrors, __FILE__, __LINE__);
 			}
@@ -119,7 +116,7 @@ namespace Metasound
 
 		TArray<const INode*> NodeOrder;
 		TUniquePtr<FDynamicOperator> GraphOperator = MakeUnique<FDynamicOperator>(InParams.OperatorSettings, InParams.TransformQueue, InParams.OperatorUpdateCallbacks);
-		bool bSuccess = BuildGraphOperatorData(InParams, GetDynamicGraphOperatorData(*GraphOperator), NodeOrder, OutResults);
+		bool bSuccess = BuildGraphOperatorData(InParams, GetDynamicGraphOperatorData(*GraphOperator), NodeOrder, /*bInShareRouting=*/ false, OutResults);
 
 		if (bSuccess)
 		{
@@ -136,7 +133,7 @@ namespace Metasound
 
 		TArray<const INode*> NodeOrder;
 		TUniquePtr<FRebindableGraphOperator> GraphOperator = MakeUnique<FRebindableGraphOperator>(InParams.OperatorSettings);
-		bool bSuccess =  BuildGraphOperatorData(InParams, GetDynamicGraphOperatorData(*GraphOperator), NodeOrder, OutResults);
+		bool bSuccess =  BuildGraphOperatorData(InParams, GetDynamicGraphOperatorData(*GraphOperator), NodeOrder, /*bInShareRouting=*/ false, OutResults);
 
 		if (bSuccess)
 		{
@@ -153,7 +150,7 @@ namespace Metasound
 
 		TUniquePtr<DirectedGraphAlgo::FStaticGraphOperatorData> GraphOperatorData = MakeUnique<DirectedGraphAlgo::FStaticGraphOperatorData>(InParams.OperatorSettings);
 
-		bool bSuccess =  BuildGraphOperatorData(InParams, *GraphOperatorData, GraphOperatorData->NodeOrder, OutResults);
+		bool bSuccess =  BuildGraphOperatorData(InParams, *GraphOperatorData, GraphOperatorData->NodeOrder, /*bInShareRouting=*/ true, OutResults);
 
 		if (bSuccess)
 		{
@@ -171,7 +168,7 @@ namespace Metasound
 		return InBuildable.GetDynamicGraphOperatorData();
 	}
 
-	bool FOperatorBuilder::BuildGraphOperatorData(const FBuildGraphOperatorParams& InParams, DirectedGraphAlgo::FGraphOperatorData& OutGraphOperatorData, TArray<const INode*>& OutNodeOrder, FBuildResults& OutResults) const
+	bool FOperatorBuilder::BuildGraphOperatorData(const FBuildGraphOperatorParams& InParams, DirectedGraphAlgo::FGraphOperatorData& OutGraphOperatorData, TArray<const INode*>& OutNodeOrder, bool bInShareRouting, FBuildResults& OutResults) const
 	{
 		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(Metasound::FOperatorBuilder::BuildGraphOperator);
 
@@ -214,15 +211,6 @@ namespace Metasound
 			return false;
 		}
 
-		// Create algo adapter view of graph to cache graph operations.
-		TPimplPtr<FDirectedGraphAlgoAdapter> AlgoAdapter = DirectedGraphAlgo::CreateDirectedGraphAlgoAdapter(InParams.Graph);
-		
-		if (!AlgoAdapter.IsValid())
-		{
-			AddBuildError<FInternalError>(OutResults.Errors, __FILE__, __LINE__);
-			return false;
-		}
-
 		// Update environment with current graph hierarchy
 		FMetasoundEnvironment NewEnvironment;
 		if (!InParams.Environment.Contains<TArray<FGuid>>(CoreInterface::Environment::GraphHierarchy))
@@ -257,10 +245,24 @@ namespace Metasound
 			}
 		}
 
-		OperatorBuilder::FBuildContext BuildContext(InParams.Graph, *AlgoAdapter, InParams.OperatorSettings, NewEnvironment, InParams.GraphRenderCost, OutGraphOperatorData, OutResults);
+		OperatorBuilder::FBuildContext BuildContext(InParams.Graph, InParams.OperatorSettings, NewEnvironment, InParams.GraphRenderCost, OutGraphOperatorData, OutResults);
 
-		// Sort the nodes in a valid execution order
-		BuildStatus |= DepthFirstTopologicalSort(BuildContext, OutNodeOrder);
+		// Graphs created by the frontend arrive with their topology cached.
+		TSharedPtr<const FGraphTopology> Topology = InParams.Graph.GetTopology();
+		if (!Topology)
+		{
+			Topology = MakeGraphTopology(InParams.Graph);
+		}
+
+		if (Topology)
+		{
+			OutNodeOrder = Topology->NodeOrder;
+		}
+		else
+		{
+			// Only a cycle stops the topology being made; sorting again reports it.
+			BuildStatus |= DepthFirstTopologicalSort(BuildContext, OutNodeOrder);
+		}
 
 		// TODO: Add FindReachableNodesFromVariables in Prune.
 		// TODO: will need to prune edges as well.
@@ -275,7 +277,10 @@ namespace Metasound
 
 		InitializeVertexInterfaceData(InParams.Graph, BuildContext.GraphOperatorData);
 
-		InitializeOperatorInfo(InParams.Graph, OutNodeOrder, BuildContext.GraphOperatorData);
+		// Rebindable and dynamic operators mutate their routing, so they take a copy. Static operators route
+		// straight from the topology.
+		const FGraphTopology* SharedRouting = bInShareRouting ? Topology.Get() : nullptr;
+		InitializeOperatorInfo(*Topology, bInShareRouting, BuildContext.GraphOperatorData);
 
 		// Assign external inputs to various vertex interfaces.
 		BuildStatus |= FOperatorBuilder::GatherExternalInputDataReferences(BuildContext, InParams.InputData);
@@ -287,7 +292,7 @@ namespace Metasound
 		}
 
 		// Create node operators from factories.
-		BuildStatus |= CreateOperators(BuildContext, OutNodeOrder, InParams.InputData);
+		BuildStatus |= CreateOperators(BuildContext, OutNodeOrder, SharedRouting, InParams.InputData);
 
 		if (BuildStatus > GetMaxErrorLevel())
 		{
@@ -315,12 +320,12 @@ namespace Metasound
 		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE_COND(Metasound::FOperatorBuilder::DepthFirstTopologicalSort, bVerboseTraceEvents);
 		using namespace OperatorBuilderPrivate;
 
-		bool bSuccess = DirectedGraphAlgo::DepthFirstTopologicalSort(InOutContext.AlgoAdapter, OutNodes);
+		bool bSuccess = DirectedGraphAlgo::DepthFirstTopologicalSort(InOutContext.Graph, OutNodes);
 
 		if (!bSuccess)
 		{
 			// If there was an error, there is likely a cycle in the graph.
-			AddBuildErrorsForCycles(InOutContext.AlgoAdapter, InOutContext.Results.Errors);
+			AddBuildErrorsForCycles(InOutContext.Graph, InOutContext.Results.Errors);
 
 			return FBuildStatus::FatalError;
 		}
@@ -333,12 +338,12 @@ namespace Metasound
 		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE_COND(Metasound::FOperatorBuilder::KahnsTopologicalSort, bVerboseTraceEvents);
 		using namespace OperatorBuilderPrivate;
 
-		bool bSuccess = DirectedGraphAlgo::KahnTopologicalSort(InOutContext.AlgoAdapter, OutNodes);
+		bool bSuccess = DirectedGraphAlgo::KahnTopologicalSort(InOutContext.Graph, OutNodes);
 
 		if (!bSuccess)
 		{
 			// If there was an error, there is likely a cycle in the graph.
-			AddBuildErrorsForCycles(InOutContext.AlgoAdapter, InOutContext.Results.Errors);
+			AddBuildErrorsForCycles(InOutContext.Graph, InOutContext.Results.Errors);
 
 			return FBuildStatus::FatalError;
 		}
@@ -358,15 +363,15 @@ namespace Metasound
 		switch (BuilderSettings.PruningMode)
 		{
 			case EOperatorBuilderNodePruning::PruneNodesWithoutExternalDependency:
-				DirectedGraphAlgo::FindReachableNodes(InOutContext.AlgoAdapter, ReachableNodes);
+				DirectedGraphAlgo::FindReachableNodes(InOutContext.Graph, ReachableNodes);
 				break;
 
 			case EOperatorBuilderNodePruning::PruneNodesWithoutOutputDependency:
-				DirectedGraphAlgo::FindReachableNodesFromOutput(InOutContext.AlgoAdapter, ReachableNodes);
+				DirectedGraphAlgo::FindReachableNodesFromOutput(InOutContext.Graph, ReachableNodes);
 				break;
 
 			case EOperatorBuilderNodePruning::PruneNodesWithoutInputDependency:
-				DirectedGraphAlgo::FindReachableNodesFromInput(InOutContext.AlgoAdapter, ReachableNodes);
+				DirectedGraphAlgo::FindReachableNodesFromInput(InOutContext.Graph, ReachableNodes);
 				break;
 
 			case EOperatorBuilderNodePruning::None:
@@ -428,7 +433,7 @@ namespace Metasound
 		InOutGraphOperatorData.VertexData = FVertexInterfaceData(InGraph.GetVertexInterface());
 	}
 
-	void FOperatorBuilder::InitializeOperatorInfo(const IGraph& InGraph, TArray<const INode*>& InSortedNodes, DirectedGraphAlgo::FGraphOperatorData& InOutGraphOperatorData) const
+	void FOperatorBuilder::InitializeOperatorInfo(const DirectedGraphAlgo::FGraphTopology& InTopology, bool bInShareRouting, DirectedGraphAlgo::FGraphOperatorData& InOutGraphOperatorData) const
 	{
 		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE_COND(Metasound::FOperatorBuilder::InitializeOperatorInfo, bVerboseTraceEvents);
 		using namespace DirectedGraphAlgo;
@@ -436,32 +441,16 @@ namespace Metasound
 		// Create FOperatorInfos from Nodes
 		TSortedMap<FOperatorID, FGraphOperatorData::FOperatorInfo>& OperatorMap = InOutGraphOperatorData.OperatorMap;
 
-		const int32 NumNodes = InSortedNodes.Num();
+		const int32 NumNodes = InTopology.NodeOrder.Num();
 		OperatorMap.Reserve(OperatorMap.Num() + NumNodes);
 
+		for (int32 Ordinal = 0; Ordinal < NumNodes; ++Ordinal)
 		{
-			METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE_COND(Metasound::FOperatorBuilder::InitializeOperatorInfo::Nodes, bVerboseTraceEvents);
-			int32 Ordinal = 0;
-			for (const INode* Node : InSortedNodes)
+			const INode* Node = InTopology.NodeOrder[Ordinal];
+			FGraphOperatorData::FOperatorInfo& OperatorInfo = OperatorMap.Add(GetOperatorID(Node), FGraphOperatorData::FOperatorInfo{Ordinal, nullptr, Node->GetVertexInterface()});
+			if (!bInShareRouting)
 			{
-				FOperatorID OperatorID = GetOperatorID(Node);
-				OperatorMap.Add(OperatorID, FGraphOperatorData::FOperatorInfo{Ordinal, nullptr, Node->GetVertexInterface()});
-				Ordinal++;
-			}
-		}
-
-		{
-			METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE_COND(Metasound::FOperatorBuilder::InitializeOperatorInfo::OutputDestinations, bVerboseTraceEvents);
-			// Set the output destinations on operator infos
-			for (const FDataEdge& Edge : InGraph.GetDataEdges())
-			{
-				if ((Edge.From.Node != nullptr) && (Edge.To.Node != nullptr))
-				{
-					const FOperatorID FromOperatorID = GetOperatorID(Edge.From.Node);
-					FGraphOperatorData::FOperatorInfo& OperatorInfo = OperatorMap.FindChecked(FromOperatorID);
-
-					OperatorInfo.OutputConnections.FindOrAdd(Edge.From.Vertex.VertexName).Add(FGraphOperatorData::FVertexDestination{GetOperatorID(Edge.To.Node), Edge.To.Vertex.VertexName});
-				}
+				OperatorInfo.OutputConnections = InTopology.OutputConnections[Ordinal];
 			}
 		}
 	}
@@ -556,7 +545,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return BuildStatus;
 	}
 
-	FOperatorBuilder::FBuildStatus FOperatorBuilder::CreateOperators(OperatorBuilder::FBuildContext& InOutContext, const TArray<const INode*>& InSortedNodes, const FInputVertexInterfaceData& InExternalInputData) const
+	FOperatorBuilder::FBuildStatus FOperatorBuilder::CreateOperators(OperatorBuilder::FBuildContext& InOutContext, const TArray<const INode*>& InSortedNodes, const DirectedGraphAlgo::FGraphTopology* InSharedRouting, const FInputVertexInterfaceData& InExternalInputData) const
 	{
 		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(Metasound::FOperatorBuilder::CreateOperators);
 		METASOUND_DEBUG_DECLARE_SCOPE;
@@ -573,8 +562,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		TSet<const void*> CountedConsumerObjects;
 
 		// Call operator factory for each node.
-		for (const INode* Node : InSortedNodes)
+		for (int32 NodeIndex = 0; NodeIndex < InSortedNodes.Num(); ++NodeIndex)
 		{
+			const INode* Node = InSortedNodes[NodeIndex];
 			METASOUND_DEBUG_SET_ACTIVE_NODE_SCOPE(Node);
 			FOperatorID OperatorID = GetOperatorID(Node);
 			FGraphOperatorData::FOperatorInfo& OperatorInfo = OperatorMap.FindChecked(OperatorID);
@@ -652,7 +642,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			// Route outputs of operator to downstream operators' VertexData
 			{
 				METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE_COND(Metasound::FOperatorBuilder::CreateOperators::RouteOutputs, bVerboseTraceEvents);
-				for (const TPair<FVertexName, TArray<FGraphOperatorData::FVertexDestination>>& OutputRouting : OperatorInfo.OutputConnections)
+				const TSortedVertexNameMap<TArray<FGraphOperatorData::FVertexDestination>>& OutputConnections = InSharedRouting ? InSharedRouting->OutputConnections[NodeIndex] : OperatorInfo.OutputConnections;
+				for (const TPair<FVertexName, TArray<FGraphOperatorData::FVertexDestination>>& OutputRouting : OutputConnections)
 				{
 					const FVertexName& VertexName = OutputRouting.Key;
 

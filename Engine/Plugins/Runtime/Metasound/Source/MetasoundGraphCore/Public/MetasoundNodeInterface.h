@@ -32,6 +32,11 @@ namespace Metasound
 	// Forward declare
 	class IOperatorData;
 
+	namespace DirectedGraphAlgo
+	{
+		struct FGraphTopology;
+	}
+
 	extern const FString METASOUNDGRAPHCORE_API PluginAuthor;
 	extern const FText METASOUNDGRAPHCORE_API PluginNodeMissingPrompt;
 
@@ -401,6 +406,10 @@ namespace Metasound
 
 			/** Get vertices which contain output parameters. */
 			virtual const FOutputDataSourceCollection& GetOutputDataSources() const = 0;
+
+			/** Sort order and routing shared by every build of this graph. Null means the builder
+			 * computes them per build. */
+			virtual TSharedPtr<const DirectedGraphAlgo::FGraphTopology> GetTopology() const = 0;
 	};
 
 }
