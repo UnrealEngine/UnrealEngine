@@ -207,23 +207,14 @@ private:
 		if (Track && Sequencer)
 		{
 			FScopedTransaction Transaction(LOCTEXT("SetAnimMixerTarget", "Set Animation Mixer Target"));
-			Track->Modify();
-			TInstancedStruct<FMovieSceneMixedAnimationTarget> PreviousTarget = Track->MixedAnimationTarget;
-			Track->MixedAnimationTarget = MoveTemp(NewTarget);
-
+			FText Error;
+			if (!AnimMixerEditorBusUtils::SetMixedAnimationTarget(*Track, MoveTemp(NewTarget), Sequencer.Get(), &Error))
 			{
-				FAnimMixerBusValidationResult Result = FAnimMixerBusUtils::ValidateBusTopology(
-					AnimMixerEditorBusUtils::GatherMixerTracksForSameObject(Track, *Sequencer));
-				if (Result.HasErrors())
-				{
-					Transaction.Cancel();
-					Track->MixedAnimationTarget = MoveTemp(PreviousTarget);
-
-					FNotificationInfo Info(FText::FromString(Result.Errors[0]));
-					Info.ExpireDuration = 4.0f;
-					FSlateNotificationManager::Get().AddNotification(Info);
-					return;
-				}
+				Transaction.Cancel();
+				FNotificationInfo Info(Error);
+				Info.ExpireDuration = 4.0f;
+				FSlateNotificationManager::Get().AddNotification(Info);
+				return;
 			}
 
 			Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);

@@ -17,6 +17,7 @@
 #include "MovieSceneDecorationContainer.generated.h"
 
 class UMovieScene;
+class UMovieSceneSection;
 
 namespace UE::MovieScene
 {
@@ -462,6 +463,14 @@ public:
 	 * @param InClass - The class of the decorations to remove.
 	 */
 	MOVIESCENE_API void RemoveDecoration(const TSubclassOf<UObject>& InClass);
+
+	/**
+	 * Remove one section hosted by a section-provider decoration on this container. A decoration that hosts
+	 * several sections keeps the others; removing the only section, or a section of a decoration limited to one,
+	 * removes the decoration.
+	 * @return False, changing nothing, when the section is not hosted by a decoration on this container.
+	 */
+	MOVIESCENE_API bool RemoveDecorationSection(UMovieSceneSection& Section);
 
 	/**
 	 * Remove every decoration of a particular type, if any are present. Removing a struct decoration

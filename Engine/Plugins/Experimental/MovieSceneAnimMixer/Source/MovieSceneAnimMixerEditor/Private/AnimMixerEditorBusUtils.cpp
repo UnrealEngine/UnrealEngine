@@ -2,15 +2,23 @@
 
 #include "AnimMixerEditorBusUtils.h"
 
+#include "AnimMixerBusUtils.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "EntitySystem/MovieSceneEntitySystemLinker.h"
+#include "GameFramework/Actor.h"
 #include "ISequencer.h"
+#include "Internationalization/Text.h"
 #include "MovieSceneAnimBusSection.h"
 #include "MovieSceneAnimationMixerTrack.h"
+#include "MovieSceneBinding.h"
 #include "Systems/MovieSceneAnimMixerSystem.h"
 #include "Compilation/MovieSceneCompiledDataManager.h"
 #include "Evaluation/MovieSceneEvaluationTemplateInstance.h"
 #include "Evaluation/MovieSceneSequenceHierarchy.h"
 #include "MovieScene.h"
 #include "MovieSceneSequence.h"
+
+#define LOCTEXT_NAMESPACE "AnimMixerEditorBusUtils"
 
 namespace AnimMixerEditorBusUtils
 {
@@ -237,4 +245,169 @@ TArray<FName> GatherBusNamesFromTracks(TArrayView<UMovieSceneAnimationMixerTrack
 	return Result;
 }
 
+TArray<UMovieSceneAnimationMixerTrack*> GatherMixerTracksForSameObject(
+	UMovieSceneAnimationMixerTrack* Track, ISequencer* Sequencer)
+{
+	if (!Track)
+	{
+		return {};
+	}
+
+	TArray<UMovieSceneAnimationMixerTrack*> Result;
+	if (const UMovieScene* MovieScene = Track->GetTypedOuter<UMovieScene>())
+	{
+		for (const FMovieSceneBinding& Binding : MovieScene->GetBindings())
+		{
+			if (!Binding.GetTracks().Contains(Track))
+			{
+				continue;
+			}
+			for (UMovieSceneTrack* BoundTrack : Binding.GetTracks())
+			{
+				if (UMovieSceneAnimationMixerTrack* MixerTrack = Cast<UMovieSceneAnimationMixerTrack>(BoundTrack))
+				{
+					Result.AddUnique(MixerTrack);
+				}
+			}
+			break;
+		}
+	}
+	Result.AddUnique(Track);
+
+	if (Sequencer)
+	{
+		for (UMovieSceneAnimationMixerTrack* MixerTrack : GatherMixerTracksForSameObject(Track, *Sequencer))
+		{
+			Result.AddUnique(MixerTrack);
+		}
+	}
+	return Result;
+}
+
+UMovieSceneAnimBusSection* AddBusSection(
+	UMovieSceneAnimationMixerTrack* Track,
+	int32 RowIndex,
+	FName BusName,
+	ISequencer* Sequencer,
+	FText* OutError)
+{
+	if (!Track || BusName.IsNone())
+	{
+		return nullptr;
+	}
+
+	if (FAnimMixerBusUtils::WouldBusSectionCreateCycle(BusName, Track, GatherMixerTracksForSameObject(Track, Sequencer)))
+	{
+		if (OutError)
+		{
+			*OutError = FText::Format(LOCTEXT("BusSectionCycle", "Cannot read from bus '{0}': it would create a dependency cycle."), FText::FromName(BusName));
+		}
+		return nullptr;
+	}
+
+	Track->Modify();
+	UMovieSceneAnimBusSection* NewSection = NewObject<UMovieSceneAnimBusSection>(Track, NAME_None, RF_Transactional);
+	NewSection->BusName = BusName;
+
+	int32 NewRowIndex = RowIndex;
+	if (NewRowIndex == INDEX_NONE)
+	{
+		int32 MaxRowIndex = -1;
+		for (UMovieSceneSection* Section : Track->GetAllSections())
+		{
+			MaxRowIndex = FMath::Max(MaxRowIndex, Section->GetRowIndex());
+		}
+		NewRowIndex = FMath::Max(MaxRowIndex + 1, Track->GetNextChildTrackRowIndex());
+	}
+	NewSection->SetRowIndex(NewRowIndex);
+	Track->UMovieSceneTrack::AddSection(*NewSection);
+
+	// Bus root motion is baked back to the root bone in world space, so a bus that carries it is read in world space.
+	const TSharedPtr<UE::MovieScene::FSharedPlaybackState> PlaybackState = Sequencer ? Sequencer->FindSharedPlaybackState() : nullptr;
+	UMovieSceneEntitySystemLinker* Linker = PlaybackState ? PlaybackState->GetLinker() : nullptr;
+	UMovieSceneAnimMixerSystem* MixerSystem = Linker ? Linker->FindSystem<UMovieSceneAnimMixerSystem>() : nullptr;
+	if (Sequencer && MixerSystem)
+	{
+		// Resolve the binding in the track's own sequence, which need not be the focused one when a script adds the section.
+		UMovieScene* TrackMovieScene = Track->GetTypedOuter<UMovieScene>();
+		const UMovieSceneSequence* FocusedSequence = Sequencer->GetFocusedMovieSceneSequence();
+		const FMovieSceneSequenceID TrackSequenceID = FocusedSequence && FocusedSequence->GetMovieScene() == TrackMovieScene
+			? Sequencer->GetFocusedTemplateID()
+			: FindSequenceIDForMovieScene(TrackMovieScene, *Sequencer);
+		TArrayView<TWeakObjectPtr<>> BoundObjects;
+		if (TrackSequenceID != MovieSceneSequenceID::Invalid)
+		{
+			BoundObjects = Sequencer->FindBoundObjects(Track->FindObjectBindingGuid(), TrackSequenceID);
+		}
+		for (const TWeakObjectPtr<>& WeakObject : BoundObjects)
+		{
+			UObject* BoundObject = WeakObject.Get();
+			if (!BoundObject)
+			{
+				continue;
+			}
+			// The mixer system keys bus storage by skeletal mesh component.
+			UObject* StorageKey = BoundObject;
+			if (const AActor* Actor = Cast<AActor>(BoundObject))
+			{
+				if (USkeletalMeshComponent* SkeletalMesh = Actor->FindComponentByClass<USkeletalMeshComponent>())
+				{
+					StorageKey = SkeletalMesh;
+				}
+			}
+			const TSharedPtr<FMovieSceneAnimBusData> BusData = MixerSystem->ReadBusData(FObjectKey(StorageKey), BusName);
+			if (BusData && BusData->bHasRootMotion)
+			{
+				UMovieSceneRootMotionSettingsDecoration* RootMotionSettings = NewObject<UMovieSceneRootMotionSettingsDecoration>(
+					NewSection, UMovieSceneRootMotionSettingsDecoration::StaticClass(), NAME_None, RF_Transactional);
+				RootMotionSettings->RootMotionSpace.SetDefault((uint8)EMovieSceneRootMotionSpace::WorldSpace);
+				NewSection->AddDecoration(RootMotionSettings);
+				break;
+			}
+		}
+	}
+	return NewSection;
+}
+
+bool SetBusSectionBus(UMovieSceneAnimBusSection& Section, FName BusName, ISequencer* Sequencer, FText* OutError)
+{
+	UMovieSceneAnimationMixerTrack* Track = Section.GetTypedOuter<UMovieSceneAnimationMixerTrack>();
+	if (Track && FAnimMixerBusUtils::WouldBusSectionCreateCycle(BusName, Track, GatherMixerTracksForSameObject(Track, Sequencer)))
+	{
+		if (OutError)
+		{
+			*OutError = FText::Format(LOCTEXT("ChangeBusCycle", "Cannot read from bus '{0}': it would create a dependency cycle."), FText::FromName(BusName));
+		}
+		return false;
+	}
+	Section.Modify();
+	Section.BusName = BusName;
+	return true;
+}
+
+bool SetMixedAnimationTarget(
+	UMovieSceneAnimationMixerTrack& Track,
+	TInstancedStruct<FMovieSceneMixedAnimationTarget> Target,
+	ISequencer* Sequencer,
+	FText* OutError)
+{
+	Track.Modify();
+	TInstancedStruct<FMovieSceneMixedAnimationTarget> PreviousTarget = Track.MixedAnimationTarget;
+	Track.MixedAnimationTarget = MoveTemp(Target);
+
+	const FAnimMixerBusValidationResult Result = FAnimMixerBusUtils::ValidateBusTopology(GatherMixerTracksForSameObject(&Track, Sequencer));
+	if (Result.HasErrors())
+	{
+		Track.MixedAnimationTarget = MoveTemp(PreviousTarget);
+		if (OutError)
+		{
+			*OutError = FText::FromString(Result.Errors[0]);
+		}
+		return false;
+	}
+	return true;
+}
+
 } // namespace AnimMixerEditorBusUtils
+
+#undef LOCTEXT_NAMESPACE

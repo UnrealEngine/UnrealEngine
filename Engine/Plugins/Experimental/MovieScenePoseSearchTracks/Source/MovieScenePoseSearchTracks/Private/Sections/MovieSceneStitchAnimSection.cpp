@@ -590,6 +590,34 @@ double FMovieSceneStitchAnimComponentData::MapTimeToSectionSeconds(FFrameTime In
 	return InFrameRate.AsSeconds(InPosition - StartFrame);
 }
 
+namespace UE::MovieScene
+{
+	void AddDefaultStitchRootMotionDecoration(UMovieSceneStitchAnimSection& Section)
+	{
+		UMovieSceneRootMotionSettingsDecoration* RootMotionSettings = NewObject<UMovieSceneRootMotionSettingsDecoration>(
+			&Section, UMovieSceneRootMotionSettingsDecoration::StaticClass(), NAME_None, RF_Transactional);
+		RootMotionSettings->RootMotionSpace.SetDefault((uint8)EMovieSceneRootMotionSpace::WorldSpace);
+		Section.AddDecoration(RootMotionSettings);
+	}
+
+	UMovieSceneStitchAnimSection* MakeMixerStitchSection(UMovieSceneTrack& Track, UPoseSearchDatabase& Database, FFrameNumber StartFrame)
+	{
+		const UMovieScene* MovieScene = Track.GetTypedOuter<UMovieScene>();
+		if (!MovieScene)
+		{
+			return nullptr;
+		}
+
+		// The track is the outer so the section's editor can find the mixer track it belongs to.
+		UMovieSceneStitchAnimSection* Section = NewObject<UMovieSceneStitchAnimSection>(&Track, NAME_None, RF_Transactional);
+		Section->StitchDatabase = &Database;
+		Section->SetRange(TRange<FFrameNumber>(StartFrame,
+			StartFrame + (int32)FMath::FloorToInt(MixerStitchSectionDurationSeconds * MovieScene->GetTickResolution().AsDecimal())));
+		AddDefaultStitchRootMotionDecoration(*Section);
+		return Section;
+	}
+}
+
 #undef LOCTEXT_NAMESPACE
 
 
