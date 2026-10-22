@@ -50,13 +50,13 @@ namespace EpicGames.Horde.Compute.Buffers
 		/// <param name="name">Name of the buffer</param>
 		/// <param name="numChunks">Number of chunks in the buffer</param>
 		/// <param name="chunkLength">Length of each chunk</param>
-		public static unsafe SharedMemoryBuffer CreateNew(string? name, int numChunks, int chunkLength) => new(SharedMemoryBufferDetail.CreateNew(name, numChunks, chunkLength));
+		public static SharedMemoryBuffer CreateNew(string? name, int numChunks, int chunkLength) => new(SharedMemoryBufferDetail.CreateNew(name, numChunks, chunkLength));
 
 		/// <summary>
 		/// Open an existing buffer by name
 		/// </summary>
 		/// <param name="name">Name of the buffer to open</param>
-		public static unsafe SharedMemoryBuffer OpenExisting(string name) => new(SharedMemoryBufferDetail.OpenExisting(name));
+		public static SharedMemoryBuffer OpenExisting(string name) => new(SharedMemoryBufferDetail.OpenExisting(name));
 	}
 
 	/// <summary>

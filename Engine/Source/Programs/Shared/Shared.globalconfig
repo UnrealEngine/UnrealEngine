@@ -219,6 +219,9 @@ dotnet_diagnostic.IDE0306.severity = warning
 # IDE0360: Simplify property accessor
 dotnet_diagnostic.IDE0360.severity = warning
 
+# IDE0380: Remove unnecessary 'unsafe' modifier
+dotnet_diagnostic.IDE0380.severity = warning
+
 # IDE0391: Make method synchronous
 dotnet_diagnostic.IDE0391.severity = warning
 

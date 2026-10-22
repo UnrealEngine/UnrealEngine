@@ -259,7 +259,7 @@ namespace UnrealBuildBase
 		private static extern int RtlNtStatusToDosError(int status);
 
 		[DllImport("ntdll.dll", ExactSpelling = true)]
-		private static extern unsafe int NtCreateFile(
+		private static extern int NtCreateFile(
 			out IntPtr fileHandle,
 			uint desiredAccess,
 			ref OBJECT_ATTRIBUTES objectAttributes,
