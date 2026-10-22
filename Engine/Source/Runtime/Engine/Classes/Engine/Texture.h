@@ -2191,9 +2191,16 @@ public:
 	bool IsPossibleToStream() const;
 
 #if WITH_EDITOR
+	/**
+	 * IsPossibleToStream as seen from an object saving into SavingPackage, eg. a referencing material's cook PreSave.
+	 * The cooker's async save sets PKG_FilterEditorOnly on every package of a save batch before their PreSaves run, so for
+	 * a texture outside SavingPackage this uses its load-time editor-only state instead of that transient package flag.
+	 */
+	bool IsPossibleToStreamWhileSaving(const UPackage* SavingPackage) const;
+
 	/** Called by ULevel::MarkNoStreamableTexturesPrimitiveComponents when cooking level.
-	* Return false for VT. */
-	bool IsCandidateForTextureStreamingOnPlatformDuringCook(const ITargetPlatform* InTargetPlatform) const;
+	* Return false for VT. Pass SavingPackage when calling from another object's save, see IsPossibleToStreamWhileSaving. */
+	bool IsCandidateForTextureStreamingOnPlatformDuringCook(const ITargetPlatform* InTargetPlatform, const UPackage* SavingPackage = nullptr) const;
 
 	/*
 	 * Downsize the 2D Image with the build settings for the texture until all dimensions are <= TargetSize.

@@ -2455,7 +2455,7 @@ void UMaterialInterface::SortTextureStreamingData(bool bForceSort, bool bFinalSo
 			// Note that because we are cooking, UStreamableRenderAsset::bIsStreamable is not reliable here.
 			for (const UTexture* UnfilteredTexture : UnfilteredUsedTextures)
 			{
-				if (UnfilteredTexture && UnfilteredTexture->IsPossibleToStream() )
+				if (UnfilteredTexture && UnfilteredTexture->IsPossibleToStreamWhileSaving(GetPackage()))
 				{
 					UsedTextures.Add(UnfilteredTexture);
 				}

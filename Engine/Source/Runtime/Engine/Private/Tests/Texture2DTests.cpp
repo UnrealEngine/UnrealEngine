@@ -5,6 +5,8 @@
 #include "UObject/Package.h"
 #include "UObject/ReferenceChainSearch.h"
 #include "AssetCompilingManager.h"
+#include "Materials/MaterialInstanceConstant.h"
+#include "Misc/ScopeExit.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -268,6 +270,32 @@ bool FTexture2DMissingPreEditChange::RunTest(const FString& Parameters)
 		DoTest(true  /*bVirtualStreaming*/);
 	}
 
+	return true;
+}
+
+// The cooker's async save sets PKG_FilterEditorOnly on every package of a save batch before their PreSaves run, so the
+// material cook PreSave sort must judge a texture of another package by its load-time editor-only state, not that flag.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTexture2DMaterialCookSortIgnoresOtherPackageFilterEditorOnly,
+	"System.Engine.Texture2D.MaterialCookSortIgnoresOtherPackageFilterEditorOnly",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTexture2DMaterialCookSortIgnoresOtherPackageFilterEditorOnly::RunTest(const FString& Parameters)
+{
+	UPackage* TexturePackage = CreatePackage(TEXT("/Temp/MaterialCookSortTexture"));
+	UTexture2D* Texture = NewObject<UTexture2D>(TexturePackage, NAME_None, RF_Transient);
+	Texture->MipGenSettings = TMGS_NoMipmaps;
+	UMaterialInstanceConstant* Instance = NewObject<UMaterialInstanceConstant>(CreatePackage(TEXT("/Temp/MaterialCookSortInstance")), NAME_None, RF_Transient);
+	Instance->TextureParameterValues.AddDefaulted_GetRef().ParameterValue = Texture;
+	Instance->GetTextureStreamingData().AddDefaulted_GetRef().TextureReference = FSoftObjectPath(Texture);
+	UTEST_TRUE(TEXT("The streaming entry resolves to the texture"), Instance->GetTextureStreamingData()[0].TextureReference.ResolveObject() == Texture);
+
+	TexturePackage->SetPackageFlags(PKG_FilterEditorOnly);
+	ON_SCOPE_EXIT
+	{
+		TexturePackage->ClearPackageFlags(PKG_FilterEditorOnly);
+	};
+	Instance->SortTextureStreamingData(true, true);
+
+	UTEST_TRUE(TEXT("The cook sort drops the NoMipmaps texture of another package"), Instance->GetTextureStreamingData().IsEmpty());
 	return true;
 }
 

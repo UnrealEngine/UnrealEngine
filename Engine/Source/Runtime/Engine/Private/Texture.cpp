@@ -1962,15 +1962,26 @@ bool UTexture::IsPossibleToStream() const
 }
 
 #if WITH_EDITOR
+bool UTexture::IsPossibleToStreamWhileSaving(const UPackage* SavingPackage) const
+{
+	// bIsCookedForEditor is the package's PKG_FilterEditorOnly at load time, which a save batch does not change.
+	const UPackage* Package = GetOutermost();
+	if (Package != SavingPackage && !Package->bIsCookedForEditor && MipGenSettings == TMGS_NoMipmaps)
+	{
+		return false;
+	}
+	return IsPossibleToStream();
+}
+
 // Based on target platform, returns whether texture is candidate to be streamed.
-bool UTexture::IsCandidateForTextureStreamingOnPlatformDuringCook(const ITargetPlatform* InTargetPlatform) const
+bool UTexture::IsCandidateForTextureStreamingOnPlatformDuringCook(const ITargetPlatform* InTargetPlatform, const UPackage* SavingPackage) const
 {
 	const bool bIsVirtualTextureStreaming = IsVirtualTexturingEnabled(InTargetPlatform) ? VirtualTextureStreaming : false;
 	const bool bIsVirtualTextureStreamingWithNoPrefetching = bIsVirtualTextureStreaming && VirtualTexturePrefetchMips == 0;
 	const bool bIsCandidateForTextureStreaming = InTargetPlatform->SupportsFeature(ETargetPlatformFeatures::TextureStreaming) && !bIsVirtualTextureStreamingWithNoPrefetching;
 
 	if (bIsCandidateForTextureStreaming &&
-		IsPossibleToStream())
+		(SavingPackage ? IsPossibleToStreamWhileSaving(SavingPackage) : IsPossibleToStream()))
 	{
 		return true;
 	}
