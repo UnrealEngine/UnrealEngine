@@ -9,7 +9,6 @@
 class ISequencer;
 class UMovieSceneAnimationMixerTrack;
 class UMovieSceneRootMotionSettingsDecoration;
-class USkeletalMeshComponent;
 
 namespace UE::Sequencer
 {
@@ -52,9 +51,6 @@ public:
 	// Set the decorations whose offset channels provide key times (one per section)
 	void SetDecorations(TArray<TWeakObjectPtr<UMovieSceneRootMotionSettingsDecoration>>&& InDecorations);
 
-	// Set the bound skeletal mesh component for world-to-local delta conversion
-	void SetBoundComponent(USkeletalMeshComponent* InComponent);
-
 	// Set the owning hierarchy for synchronous re-bake during key drags
 	void SetHierarchy(FAnimMixerTrailHierarchy* InHierarchy) { OwningHierarchy = InHierarchy; }
 
@@ -72,7 +68,6 @@ private:
 	TWeakObjectPtr<UMovieSceneAnimationMixerTrack> WeakMixerTrack;
 	TWeakPtr<ISequencer> WeakSequencer;
 	TArray<TWeakObjectPtr<UMovieSceneRootMotionSettingsDecoration>> Decorations;
-	TWeakObjectPtr<USkeletalMeshComponent> WeakBoundComponent;
 	FAnimMixerTrailHierarchy* OwningHierarchy = nullptr;
 
 	// Transforms computed by bake evaluation
@@ -95,6 +90,7 @@ private:
 	bool bNeedsSynchronousRebake = false;
 
 	FOffsetDragState DragState;
+	bool bDragMadeChange = false;
 };
 
 } // namespace UE::Sequencer

@@ -89,6 +89,7 @@ struct FBakeEvaluationScope
 	TInstancedStruct<FMovieSceneMixedAnimationTarget> OriginalTarget;
 	TSharedPtr<FTransform> CaptureTarget;
 	TSharedPtr<FTransform> CaptureAccumTarget;
+	TSharedPtr<FMovieSceneMixerRootMotionCapture> CaptureRootMotionTarget;
 
 	// The filter on the bake target, unset until the first SetFilter.
 	TOptional<FBakeFilter> CurrentFilter;

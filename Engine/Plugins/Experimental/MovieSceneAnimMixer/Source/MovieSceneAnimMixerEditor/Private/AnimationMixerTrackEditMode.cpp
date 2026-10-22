@@ -7,6 +7,7 @@
 #include "AnimMixerBakeHelper.h"
 #include "AnimMixerTrailHierarchy.h"
 #include "AnimMixerBoneMatching.h"
+#include "Algo/StableSort.h"
 #include "UAFDataRegistry.h"
 #include "ReferencePose.h"
 #include "Channels/MovieSceneDoubleChannel.h"
@@ -24,6 +25,8 @@
 #include "Framework/Application/SlateApplication.h"
 #include "MovieScene.h"
 #include "MovieSceneAnimationMixerTrack.h"
+#include "MovieSceneRootMotionSection.h"
+#include "MovieSceneRootMotionTargetDecoration.h"
 #include "MovieSceneSequence.h"
 #include "MovieSceneToolHelpers.h"
 #include "SkeletalDebugRendering.h"
@@ -58,19 +61,318 @@ void FOffsetDragState::SnapshotFromDecoration(UMovieSceneRootMotionSettingsDecor
 	if (Decoration->Rotation[2].Evaluate(Time, Val)) { DragStartRotationOffset.Yaw = Val; }
 }
 
-void FOffsetDragState::AccumulateWorldDelta(const FVector& WorldDrag, const FRotator& WorldRot, const FTransform& ComponentTransform, const FQuat& AccumulatedRotation, bool bWorldSpace)
+namespace
 {
-	// In world space the mesh component transform cancels out of the conversion: the
-	// compensation divides by it and the skeleton renders the root bone back through it, and
-	// the actor transform it is conjugated by cancels against the store. That leaves the
-	// accumulated frame alone, so a world drag needs no component-space mapping at all. In
-	// animation space the root bone still renders through the mesh, so unwind that whole
-	// transform - scale included - there.
-	FVector LocalDrag = bWorldSpace ? WorldDrag : ComponentTransform.InverseTransformVector(WorldDrag);
+	// Pseudo-inverse of the symmetric positive semi-definite 3x3 block of Matrix, from its eigen-decomposition by
+	// cyclic Jacobi rotations. Eigenvalues at or below RelativeCutoff times the largest count as zero; bOutFullRank
+	// says whether none did.
+	FMatrix SymmetricPseudoInverse(const FMatrix& Matrix, double RelativeCutoff, bool& bOutFullRank)
+	{
+		double A[3][3];
+		double V[3][3] = { { 1.0, 0.0, 0.0 }, { 0.0, 1.0, 0.0 }, { 0.0, 0.0, 1.0 } };
+		for (int32 Row = 0; Row < 3; ++Row)
+		{
+			for (int32 Column = 0; Column < 3; ++Column)
+			{
+				A[Row][Column] = Matrix.M[Row][Column];
+			}
+		}
 
-	LocalDrag = AccumulatedRotation.UnrotateVector(LocalDrag);
-	AccumulatedLocalDrag += LocalDrag;
+		constexpr int32 Pairs[3][2] = { { 0, 1 }, { 0, 2 }, { 1, 2 } };
+		for (int32 Sweep = 0; Sweep < 50; ++Sweep)
+		{
+			const double OffDiagonal = FMath::Abs(A[0][1]) + FMath::Abs(A[0][2]) + FMath::Abs(A[1][2]);
+			const double Diagonal = FMath::Abs(A[0][0]) + FMath::Abs(A[1][1]) + FMath::Abs(A[2][2]);
+			if (OffDiagonal <= 1.e-15 * Diagonal)
+			{
+				break;
+			}
+
+			for (const int32 (&Pair)[2] : Pairs)
+			{
+				const int32 P = Pair[0];
+				const int32 Q = Pair[1];
+				if (A[P][Q] == 0.0)
+				{
+					continue;
+				}
+
+				// Rotate in the (P, Q) plane so A[P][Q] becomes zero: A = R^T * A * R, V = V * R.
+				const double Theta = (A[Q][Q] - A[P][P]) / (2.0 * A[P][Q]);
+				const double T = (Theta >= 0.0 ? 1.0 : -1.0) / (FMath::Abs(Theta) + FMath::Sqrt(Theta * Theta + 1.0));
+				const double C = 1.0 / FMath::Sqrt(T * T + 1.0);
+				const double S = T * C;
+				for (int32 K = 0; K < 3; ++K)
+				{
+					const double KP = A[K][P];
+					const double KQ = A[K][Q];
+					A[K][P] = C * KP - S * KQ;
+					A[K][Q] = S * KP + C * KQ;
+				}
+				for (int32 K = 0; K < 3; ++K)
+				{
+					const double PK = A[P][K];
+					const double QK = A[Q][K];
+					A[P][K] = C * PK - S * QK;
+					A[Q][K] = S * PK + C * QK;
+				}
+				for (int32 K = 0; K < 3; ++K)
+				{
+					const double KP = V[K][P];
+					const double KQ = V[K][Q];
+					V[K][P] = C * KP - S * KQ;
+					V[K][Q] = S * KP + C * KQ;
+				}
+			}
+		}
+
+		const double Largest = FMath::Max3(A[0][0], A[1][1], A[2][2]);
+		FMatrix Result(EForceInit::ForceInitToZero);
+		Result.M[3][3] = 1.0;
+		bOutFullRank = true;
+		for (int32 Eigen = 0; Eigen < 3; ++Eigen)
+		{
+			const double Value = A[Eigen][Eigen];
+			if (Value <= RelativeCutoff * Largest || Value <= 0.0)
+			{
+				bOutFullRank = false;
+				continue;
+			}
+			for (int32 Row = 0; Row < 3; ++Row)
+			{
+				for (int32 Column = 0; Column < 3; ++Column)
+				{
+					Result.M[Row][Column] += V[Row][Eigen] * V[Column][Eigen] / Value;
+				}
+			}
+		}
+		return Result;
+	}
+}
+
+FVector FOffsetDragState::SolveOffsetDelta(const FMatrix& OffsetToWorld, const FVector& RootDelta)
+{
+	const FMatrix& J = OffsetToWorld;
+	const FMatrix Transposed = J.GetTransposed();
+
+	// The eigenvalues of J^T J are the squares of how far the offset moves the root along each direction. One at or
+	// below this fraction of the largest is a direction moved less than a thousandth as far as the strongest.
+	constexpr double RelativeCutoff = 1.e-6;
+	bool bFullRank = false;
+	const FMatrix PseudoInverse = SymmetricPseudoInverse(Transposed * J, RelativeCutoff, bFullRank);
+
+	// Every direction reachable: the one offset change that moves the root by RootDelta.
+	if (bFullRank)
+	{
+		return J.Inverse().TransformVector(RootDelta);
+	}
+
+	// Otherwise no offset moves the root by RootDelta (an axis the edit cannot move, or two axes that move the root
+	// the same, or nearly the same, way). Take the smallest offset change that comes closest,
+	// Delta = RootDelta * (J^T J)^+ * J^T.
+	return Transposed.TransformVector(PseudoInverse.TransformVector(RootDelta));
+}
+
+void FOffsetDragState::AccumulateWorldDelta(const FVector& WorldDrag, const FRotator& WorldRot, const FOffsetDragMapping& Mapping)
+{
+	const FVector Target = WorldDrag - Mapping.KeyInsertionShift;
+	if (!Target.IsZero())
+	{
+		AccumulatedLocalDrag += SolveOffsetDelta(Mapping.OffsetToWorld, Target);
+	}
 	AccumulatedLocalRot += WorldRot;
+}
+
+FOffsetDragMapping FOffsetDragState::ComputeOffsetToWorld(
+	UMovieSceneSection* Section,
+	UMovieSceneRootMotionSettingsDecoration* Decoration,
+	FFrameNumber KeyTime,
+	const FVector& LocationOffset,
+	bool bShouldAutoKey,
+	const FOffsetDragFrame& Frame,
+	bool bRetangent,
+	uint8 EditedAxes)
+{
+	auto Linear = [](const FTransform& Transform)
+	{
+		return Transform.ToMatrixWithScale().RemoveTranslation();
+	};
+
+	FOffsetDragMapping Mapping;
+	Mapping.OffsetToWorld = Frame.AnimRootToWorld;
+	if (!Section || !Decoration)
+	{
+		return Mapping;
+	}
+
+	// How a change in the offset's translation at a time reaches the anchored root, for each time it reaches it.
+	struct FTerm
+	{
+		FFrameTime Time;
+		FMatrix OffsetToAnimRoot;
+	};
+	TArray<FTerm, TInlineAllocator<4>> Terms;
+	Terms.Add({ FFrameTime(KeyTime), Linear(Frame.AnimSpaceAccumulatedTransform) });
+
+	// The loop anchors the runtime multiplied the root by, when the section accumulates (see the mixer system).
+	UMovieSceneAnimationMixerTrack* MixerTrack = Section->GetTypedOuter<UMovieSceneAnimationMixerTrack>();
+	const UMovieSceneRootMotionTargetDecoration* Target = MixerTrack ? MixerTrack->FindDecoration<UMovieSceneRootMotionTargetDecoration>() : nullptr;
+	const UMovieSceneRootMotionSection* RootMotionSection = Target ? Target->GetRootMotionSection() : nullptr;
+	const UMovieScene* MovieScene = Section->GetTypedOuter<UMovieScene>();
+	const EMovieSceneRootMotionTransformMode Mode = Decoration->GetRootTransformMode();
+	const bool bCrossSection = Mode == EMovieSceneRootMotionTransformMode::AccumulatedOffset;
+	const bool bLoops = Decoration->GetLoopMode() == EMovieSceneAnimLoopMode::Accumulated && Mode != EMovieSceneRootMotionTransformMode::Override;
+	if (RootMotionSection && MovieScene && Section->HasStartFrame() && (bCrossSection || bLoops)
+		&& RootMotionSection->HasApplicableAccumulatedEntry(FFrameTime(Section->GetInclusiveStartFrame()), Section, bCrossSection))
+	{
+		for (const FFrameNumber LoopStart : UMovieSceneRootMotionSection::GetLoopTransitionTicks(Section))
+		{
+			if (LoopStart > KeyTime)
+			{
+				break;
+			}
+
+			const FFrameTime OffsetTime = FFrameTime(LoopStart) - 1;
+			FTransform Previous = RootMotionSection->GetAnimSpaceAccumulatedOffsetForSection(OffsetTime, Section, bCrossSection);
+			if (Previous.Equals(FTransform::Identity))
+			{
+				// As in the cache: with no anchor before the loop, it was built from the initial root.
+				Previous = Decoration->GetInitialRootTransformAtTime(OffsetTime, MovieScene->GetTickResolution());
+			}
+			const FTransform Next = RootMotionSection->GetAnimSpaceAccumulatedOffsetForSection(FFrameTime(LoopStart), Section, bCrossSection);
+
+			FMatrix Term = Linear(Previous);
+			const FMatrix NextLinear = Linear(Next);
+			for (int32 Row = 0; Row < 3; ++Row)
+			{
+				for (int32 Column = 0; Column < 3; ++Column)
+				{
+					Term.M[Row][Column] -= NextLinear.M[Row][Column];
+				}
+			}
+			Terms.Add({ OffsetTime, Term });
+		}
+	}
+
+	auto ValueAt = [](const FMovieSceneDoubleChannel& Channel, FFrameTime Time)
+	{
+		double Value = 0.0;
+		Channel.Evaluate(Time, Value);
+		return Value;
+	};
+
+	// Per term, how much the edit changes each axis's curve per unit of offset, and how much adding the key changes
+	// it before the value moves. The channel is copied as the edit leaves it at the current offset (which adds the
+	// key if the edit would), then edited once more. Without re-tangenting the edit then only moves the key's value,
+	// so the curve is linear in it and a unit change gives the weight exactly. Re-tangented curves flatten around
+	// extremes, so the weight there is the central difference of a small change.
+	TArray<FVector, TInlineAllocator<4>> Weights;
+	TArray<FVector, TInlineAllocator<4>> InsertionChanges;
+	Weights.SetNumZeroed(Terms.Num());
+	InsertionChanges.SetNumZeroed(Terms.Num());
+	const double Step = bRetangent ? 0.01 : 1.0;
+	for (int32 Axis = 0; Axis < 3; ++Axis)
+	{
+		// An axis the edit leaves alone neither moves the root nor shifts it.
+		if (!(EditedAxes & (1 << Axis)))
+		{
+			continue;
+		}
+
+		const double Value = LocationOffset[Axis];
+		FMovieSceneDoubleChannel Keyed = Decoration->Location[Axis];
+		UAnimationMixerTrackEditMode::SetOffsetKey(Keyed, KeyTime, Value, bShouldAutoKey, bRetangent);
+
+		TArray<double, TInlineAllocator<4>> Base;
+		for (int32 Index = 0; Index < Terms.Num(); ++Index)
+		{
+			Base.Add(ValueAt(Keyed, Terms[Index].Time));
+			InsertionChanges[Index][Axis] = Base[Index] - ValueAt(Decoration->Location[Axis], Terms[Index].Time);
+		}
+
+		TArray<double, TInlineAllocator<4>> Above;
+		UAnimationMixerTrackEditMode::SetOffsetKey(Keyed, KeyTime, Value + Step, bShouldAutoKey, bRetangent);
+		for (int32 Index = 0; Index < Terms.Num(); ++Index)
+		{
+			Above.Add(ValueAt(Keyed, Terms[Index].Time));
+		}
+
+		if (bRetangent)
+		{
+			UAnimationMixerTrackEditMode::SetOffsetKey(Keyed, KeyTime, Value - Step, bShouldAutoKey, bRetangent);
+		}
+		for (int32 Index = 0; Index < Terms.Num(); ++Index)
+		{
+			Weights[Index][Axis] = bRetangent
+				? (Above[Index] - ValueAt(Keyed, Terms[Index].Time)) / (2.0 * Step)
+				: (Above[Index] - Base[Index]) / Step;
+		}
+	}
+
+	FMatrix OffsetToAnimRoot(EForceInit::ForceInitToZero);
+	FVector InsertionShiftAnimRoot = FVector::ZeroVector;
+	for (int32 Index = 0; Index < Terms.Num(); ++Index)
+	{
+		// Row Axis of the term carries a change in that axis of the offset.
+		for (int32 Axis = 0; Axis < 3; ++Axis)
+		{
+			for (int32 Column = 0; Column < 3; ++Column)
+			{
+				OffsetToAnimRoot.M[Axis][Column] += Weights[Index][Axis] * Terms[Index].OffsetToAnimRoot.M[Axis][Column];
+			}
+		}
+		InsertionShiftAnimRoot += Terms[Index].OffsetToAnimRoot.TransformVector(InsertionChanges[Index]);
+	}
+	OffsetToAnimRoot.M[3][3] = 1.0;
+
+	Mapping.OffsetToWorld = OffsetToAnimRoot * Frame.AnimRootToWorld;
+	Mapping.KeyInsertionShift = Frame.AnimRootToWorld.TransformVector(InsertionShiftAnimRoot);
+	return Mapping;
+}
+
+FVector FOffsetDragState::SolveKeyedOffsetDelta(
+	UMovieSceneSection* Section,
+	UMovieSceneRootMotionSettingsDecoration* Decoration,
+	FFrameNumber KeyTime,
+	const FVector& LocationOffset,
+	bool bShouldAutoKey,
+	const FOffsetDragFrame& Frame,
+	bool bRetangent,
+	const FVector& RootDelta,
+	uint8& OutEditedAxes)
+{
+	constexpr uint8 AllAxes = 0b111;
+	FOffsetDragMapping Mapping = ComputeOffsetToWorld(Section, Decoration, KeyTime, LocationOffset, bShouldAutoKey, Frame, bRetangent, AllAxes);
+
+	// Which axes the drag moves, from the drag alone: an axis added only to cancel the shift its own new key causes
+	// is not one the drag changes.
+	FVector Delta = SolveOffsetDelta(Mapping.OffsetToWorld, RootDelta);
+
+	constexpr double Unchanged = 1.e-6;
+	uint8 ChangedAxes = 0;
+	for (int32 Axis = 0; Axis < 3; ++Axis)
+	{
+		if (FMath::Abs(Delta[Axis]) > Unchanged)
+		{
+			ChangedAxes |= 1 << Axis;
+		}
+	}
+
+	if (ChangedAxes != AllAxes)
+	{
+		Mapping = ComputeOffsetToWorld(Section, Decoration, KeyTime, LocationOffset, bShouldAutoKey, Frame, bRetangent, ChangedAxes);
+	}
+	Delta = SolveOffsetDelta(Mapping.OffsetToWorld, RootDelta - Mapping.KeyInsertionShift);
+	for (int32 Axis = 0; Axis < 3; ++Axis)
+	{
+		if (!(ChangedAxes & (1 << Axis)))
+		{
+			Delta[Axis] = 0.0;
+		}
+	}
+
+	OutEditedAxes = ChangedAxes;
+	return Delta;
 }
 
 } // namespace UE::Sequencer
@@ -549,17 +851,88 @@ bool UAnimationMixerTrackEditMode::BeginDragInternal()
 	bManipulatorMadeChange = false;
 	if (bIsTransacting)
 	{
-		DragState.Reset();
-		if (SelectedRootData.Num() > 0 && SelectedRootData[0].Decoration.IsValid())
+		DragStates.Reset();
+		if (TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin())
 		{
-			TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
-			if (Sequencer.IsValid())
+			for (const FMixerSelectedRootData& Data : SelectedRootData)
 			{
-				DragState.SnapshotFromDecoration(SelectedRootData[0].Decoration.Get(), Sequencer->GetLocalTime().Time);
+				if (Data.Section.IsValid() && Data.Decoration.IsValid())
+				{
+					DragStates.Add(FObjectKey(Data.Section.Get())).SnapshotFromDecoration(Data.Decoration.Get(), Sequencer->GetLocalTime().Time);
+				}
 			}
 		}
 	}
 	return bIsTransacting;
+}
+
+TArray<FMixerSelectedRootData> UAnimationMixerTrackEditMode::GetDraggedRootsInTimeOrder() const
+{
+	TArray<FMixerSelectedRootData> Roots;
+	for (const FMixerSelectedRootData& Data : SelectedRootData)
+	{
+		if (Data.Section.IsValid() && Data.Decoration.IsValid() && DragStates.Contains(FObjectKey(Data.Section.Get())))
+		{
+			Roots.Add(Data);
+		}
+	}
+	auto StartOf = [](const FMixerSelectedRootData& Data)
+	{
+		return Data.Section->HasStartFrame() ? Data.Section->GetInclusiveStartFrame() : FFrameNumber(TNumericLimits<int32>::Lowest());
+	};
+	Algo::StableSortBy(Roots, StartOf);
+	return Roots;
+}
+
+void UAnimationMixerTrackEditMode::ApplyRootDrag(const FVector& WorldDrag, const FRotator& WorldRot)
+{
+	TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
+	if (!bIsTransacting || !Sequencer || (WorldDrag.IsZero() && WorldRot.IsZero()))
+	{
+		return;
+	}
+
+	if (!bManipulatorMadeChange)
+	{
+		bManipulatorMadeChange = true;
+		GEditor->BeginTransaction(LOCTEXT("MoveMixerRootTransaction", "Move Mixer Root Control"));
+	}
+
+	// Manipulator drag always keys regardless of AutoKey; without a key the channel
+	// has no way to reflect the drag and the gizmo would visually freeze.
+	const bool bShouldAutoKey = true;
+	const FFrameNumber KeyTime = Sequencer->GetLocalTime().Time.GetFrame();
+	const TArray<FMixerSelectedRootData> Roots = GetDraggedRootsInTimeOrder();
+
+	// A section can be anchored where an earlier one ends (AccumulatedOffset), so editing the earlier one moves it
+	// too. Each section moves by the drag from where it was before the step, less what earlier edits moved it.
+	TArray<FVector, TInlineAllocator<4>> Before;
+	if (Roots.Num() > 1 && !WorldDrag.IsZero())
+	{
+		for (const FMixerSelectedRootData& Data : Roots)
+		{
+			Before.Add(EvaluateDragFrame(Sequencer, Data.Section.Get(), KeyTime).RenderedRootLocation);
+		}
+	}
+
+	for (int32 Index = 0; Index < Roots.Num(); ++Index)
+	{
+		const FMixerSelectedRootData& Data = Roots[Index];
+		FOffsetDragState& State = DragStates.FindChecked(FObjectKey(Data.Section.Get()));
+		const FVector SectionDrag = Before.IsEmpty()
+			? WorldDrag
+			: Before[Index] + WorldDrag - EvaluateDragFrame(Sequencer, Data.Section.Get(), KeyTime).RenderedRootLocation;
+		ApplyOffsetDragStep(Sequencer, Data.Section.Get(), Data.Decoration.Get(), KeyTime, State, SectionDrag, WorldRot, bShouldAutoKey);
+	}
+
+	// Request trail rebake so the path redraws during the drag
+	if (TSharedPtr<FAnimMixerTrailHierarchy> Hierarchy = WeakTrailHierarchy.Pin())
+	{
+		Hierarchy->RequestRebakeAll();
+	}
+
+	Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
+	InvalidateAllCachedPoses();
 }
 
 bool UAnimationMixerTrackEditMode::EndDragInternal()
@@ -569,15 +942,36 @@ bool UAnimationMixerTrackEditMode::EndDragInternal()
 		if (bManipulatorMadeChange)
 		{
 			bManipulatorMadeChange = false;
+
+			TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
+			if (Sequencer)
+			{
+				// Where the drag left every root, before settling any: settling a section moves those anchored where
+				// it ends, so they are settled after it, back to where the drag left them.
+				const FFrameNumber KeyTime = Sequencer->GetLocalTime().Time.GetFrame();
+				const TArray<FMixerSelectedRootData> Roots = GetDraggedRootsInTimeOrder();
+				TArray<FVector, TInlineAllocator<4>> Dropped;
+				for (const FMixerSelectedRootData& Data : Roots)
+				{
+					Dropped.Add(EvaluateDragFrame(Sequencer, Data.Section.Get(), KeyTime).RenderedRootLocation);
+				}
+				for (int32 Index = 0; Index < Roots.Num(); ++Index)
+				{
+					SettleOffsetKeys(Sequencer, Roots[Index].Section.Get(), Roots[Index].Decoration.Get(), KeyTime, /*bShouldAutoKey*/ true, Dropped[Index]);
+				}
+			}
+
 			GEditor->EndTransaction();
 
 			InvalidateOffsetCacheForSelection();
+			InvalidateAllCachedPoses();
 
-			if (TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin())
+			if (Sequencer)
 			{
 				Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
 			}
 		}
+		DragStates.Reset();
 		bIsTransacting = false;
 		return true;
 	}
@@ -637,61 +1031,11 @@ bool UAnimationMixerTrackEditMode::InputDelta(FEditorViewportClient* InViewportC
 	{
 		const bool bDoRotation = !InRot.IsZero() && (WidgetMode == UE::Widget::WM_Rotate || WidgetMode == UE::Widget::WM_TranslateRotateZ);
 		const bool bDoTranslation = !InDrag.IsZero() && (WidgetMode == UE::Widget::WM_Translate || WidgetMode == UE::Widget::WM_TranslateRotateZ);
-		// Manipulator drag always keys regardless of AutoKey; without a key the channel
-		// has no way to reflect the drag and the gizmo would visually freeze.
-		const bool bShouldAutoKey = true;
 
 		if (bDoRotation || bDoTranslation)
 		{
-			for (const FMixerSelectedRootData& Data : SelectedRootData)
-			{
-				if (!Data.Section.IsValid() || !Data.Decoration.IsValid())
-				{
-					continue;
-				}
-
-				FTransform ComponentTransform = Data.MeshComp.IsValid()
-					? Data.MeshComp->GetComponentTransform()
-					: FTransform::Identity;
-
-				// Map the world-space drag into the offset's space (see AccumulateWorldDelta),
-				// feeding only the deltas the active widget produced this frame.
-				const bool bWorldSpace = (EMovieSceneRootMotionSpace)Data.Decoration->RootMotionSpace.GetDefault().Get(
-					(uint8)EMovieSceneRootMotionSpace::AnimationSpace) == EMovieSceneRootMotionSpace::WorldSpace;
-
-				const FQuat AccumulatedRotation = GetCachedAnimSpaceAccumulatedRotation(Data.Section.Get());
-
-				DragState.AccumulateWorldDelta(
-					bDoTranslation ? InDrag : FVector::ZeroVector,
-					bDoRotation ? InRot : FRotator::ZeroRotator,
-					ComponentTransform,
-					AccumulatedRotation,
-					bWorldSpace);
-
-				if (!bManipulatorMadeChange)
-				{
-					bManipulatorMadeChange = true;
-					GEditor->BeginTransaction(LOCTEXT("MoveMixerRootTransaction", "Move Mixer Root Control"));
-				}
-
-				KeyOffsetChannels(
-					Data.Decoration.Get(),
-					DragState.GetCurrentLocationOffset(),
-					DragState.GetCurrentRotationOffset(),
-					Sequencer->GetLocalTime().Time.GetFrame(),
-					bShouldAutoKey);
-			}
-
-			InvalidateOffsetCacheForSelection();
-
-			// Request trail rebake so the path redraws during the drag
-			if (TSharedPtr<FAnimMixerTrailHierarchy> Hierarchy = WeakTrailHierarchy.Pin())
-			{
-				Hierarchy->RequestRebakeAll();
-			}
-
-			Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
-			InvalidateAllCachedPoses();
+			// Feed only the deltas the active widget produced this frame.
+			ApplyRootDrag(bDoTranslation ? InDrag : FVector::ZeroVector, bDoRotation ? InRot : FRotator::ZeroRotator);
 			return true;
 		}
 	}
@@ -804,7 +1148,11 @@ void UAnimationMixerTrackEditMode::KeyOffsetChannels(
 	const FVector& LocationOffset,
 	const FRotator& RotationOffset,
 	FFrameNumber KeyTime,
-	const bool bShouldAutoKey)
+	const bool bShouldAutoKey,
+	const bool bKeyLocation,
+	const bool bKeyRotation,
+	const uint8 LocationAxes,
+	const uint8 RotationAxes)
 {
 	if (!Decoration)
 	{
@@ -815,33 +1163,31 @@ void UAnimationMixerTrackEditMode::KeyOffsetChannels(
 
 	auto SetKey = [KeyTime, bShouldAutoKey](FMovieSceneDoubleChannel& Channel, double Value)
 	{
-		TMovieSceneChannelData<FMovieSceneDoubleValue> ChannelData = Channel.GetData();
-		int32 ExistingIndex = ChannelData.FindKey(KeyTime);
-		if (ExistingIndex != INDEX_NONE)
-		{
-			// Always edit an existing key at the playhead - the user is directly adjusting that key's value.
-			ChannelData.GetValues()[ExistingIndex].Value = Value;
-		}
-		else if (bShouldAutoKey && ChannelData.GetTimes().Num() > 0)
-		{
-			FMovieSceneDoubleValue KeyValue(Value);
-			KeyValue.InterpMode = RCIM_Cubic;
-			KeyValue.TangentMode = RCTM_Auto;
-			ChannelData.AddKey(KeyTime, KeyValue);
-			Channel.AutoSetTangents();
-		}
-		else
-		{
-			Channel.SetDefault(Value);
-		}
+		SetOffsetKey(Channel, KeyTime, Value, bShouldAutoKey);
 	};
 
-	SetKey(Decoration->Location[0], LocationOffset.X);
-	SetKey(Decoration->Location[1], LocationOffset.Y);
-	SetKey(Decoration->Location[2], LocationOffset.Z);
-	SetKey(Decoration->Rotation[0], RotationOffset.Roll);
-	SetKey(Decoration->Rotation[1], RotationOffset.Pitch);
-	SetKey(Decoration->Rotation[2], RotationOffset.Yaw);
+	// Adding a key re-tangents the curve around it, so a channel the edit does not change is left alone.
+	if (bKeyLocation)
+	{
+		for (int32 Axis = 0; Axis < 3; ++Axis)
+		{
+			if (LocationAxes & (1 << Axis))
+			{
+				SetKey(Decoration->Location[Axis], LocationOffset[Axis]);
+			}
+		}
+	}
+	if (bKeyRotation)
+	{
+		const double Rotation[3] = { RotationOffset.Roll, RotationOffset.Pitch, RotationOffset.Yaw };
+		for (int32 Axis = 0; Axis < 3; ++Axis)
+		{
+			if (RotationAxes & (1 << Axis))
+			{
+				SetKey(Decoration->Rotation[Axis], Rotation[Axis]);
+			}
+		}
+	}
 
 	// If the current mode is Asset (no offsets), switch to Offset so the keyed values take effect.
 	// All other modes (Offset, Override, AccumulatedOffset, BoneMatch) already apply offsets additively.
@@ -851,13 +1197,171 @@ void UAnimationMixerTrackEditMode::KeyOffsetChannels(
 	}
 }
 
-FQuat UAnimationMixerTrackEditMode::GetCachedAnimSpaceAccumulatedRotation(UMovieSceneSection* Section) const
+void UAnimationMixerTrackEditMode::SetOffsetKey(FMovieSceneDoubleChannel& Channel, FFrameNumber KeyTime, double Value, bool bShouldAutoKey, bool bRetangent)
 {
-	if (const FCachedSectionPose* Cached = CachedSectionPoses.Find(FObjectKey(Section)))
+	TMovieSceneChannelData<FMovieSceneDoubleValue> ChannelData = Channel.GetData();
+	int32 ExistingIndex = ChannelData.FindKey(KeyTime);
+	if (ExistingIndex != INDEX_NONE)
 	{
-		return Cached->AnimSpaceAccumulatedTransform.GetRotation();
+		// Always edit an existing key at the playhead - the user is directly adjusting that key's value.
+		ChannelData.GetValues()[ExistingIndex].Value = Value;
 	}
-	return FQuat::Identity;
+	else if (bShouldAutoKey && ChannelData.GetTimes().Num() > 0)
+	{
+		// Add the key on the curve and set its tangents there, then move it like an existing key. The curve then
+		// depends linearly on the value, which is what a drag maps through (see FOffsetDragState::ComputeOffsetToWorld).
+		double CurrentValue = Value;
+		Channel.Evaluate(FFrameTime(KeyTime), CurrentValue);
+		FMovieSceneDoubleValue KeyValue(CurrentValue);
+		KeyValue.InterpMode = RCIM_Cubic;
+		KeyValue.TangentMode = RCTM_Auto;
+		const int32 NewIndex = ChannelData.AddKey(KeyTime, KeyValue);
+		Channel.AutoSetTangents();
+		ChannelData.GetValues()[NewIndex].Value = Value;
+	}
+	else
+	{
+		Channel.SetDefault(Value);
+	}
+
+	if (bRetangent)
+	{
+		Channel.AutoSetTangents();
+	}
+}
+
+UE::Sequencer::FOffsetDragFrame UAnimationMixerTrackEditMode::EvaluateDragFrame(const TSharedPtr<ISequencer>& Sequencer, UMovieSceneSection* Section, FFrameNumber Frame)
+{
+	UE::Sequencer::FOffsetDragFrame DragFrame;
+	UMovieSceneAnimationMixerTrack* MixerTrack = Section ? Section->GetTypedOuter<UMovieSceneAnimationMixerTrack>() : nullptr;
+	UMovieSceneEntitySystemLinker* Linker = Sequencer ? Sequencer->GetEvaluationTemplate().GetEntitySystemLinker() : nullptr;
+	if (!MixerTrack || !Linker)
+	{
+		return DragFrame;
+	}
+
+	using namespace UE::MovieScene::AnimMixerBakeEvaluation;
+
+	FBakeFilter SoloFilter;
+	SoloFilter.IncludeOnlySections.Add(FObjectKey(Section));
+	const FBakeResult Result = EvaluateAtTime(Linker, UE::Sequencer::GetFocusedBakeSequence(Sequencer), MixerTrack, FFrameTime(Frame), SoloFilter);
+	if (Result.IsValid())
+	{
+		DragFrame.AnimSpaceAccumulatedTransform = Result.AnimSpaceAccumulatedTransform;
+		DragFrame.AnimRootToWorld = Result.AnimRootToWorld;
+		DragFrame.RenderedRootLocation = Result.RenderedRootTransform.GetTranslation();
+	}
+	return DragFrame;
+}
+
+void UAnimationMixerTrackEditMode::ApplyOffsetDragStep(
+	const TSharedPtr<ISequencer>& Sequencer,
+	UMovieSceneSection* Section,
+	UMovieSceneRootMotionSettingsDecoration* Decoration,
+	FFrameNumber KeyTime,
+	FOffsetDragState& DragState,
+	const FVector& WorldDrag,
+	const FRotator& WorldRot,
+	bool bShouldAutoKey)
+{
+	UMovieSceneAnimationMixerTrack* MixerTrack = Section ? Section->GetTypedOuter<UMovieSceneAnimationMixerTrack>() : nullptr;
+	if (!MixerTrack || !Decoration)
+	{
+		return;
+	}
+
+	// Turn first, so the translation below maps through the anchors the turn produces.
+	if (!WorldRot.IsZero())
+	{
+		DragState.AccumulateWorldDelta(FVector::ZeroVector, WorldRot, FOffsetDragMapping());
+		const uint8 TurnedAxes = (WorldRot.Roll != 0.0 ? 0b001 : 0) | (WorldRot.Pitch != 0.0 ? 0b010 : 0) | (WorldRot.Yaw != 0.0 ? 0b100 : 0);
+		KeyOffsetChannels(Decoration, DragState.GetCurrentLocationOffset(), DragState.GetCurrentRotationOffset(), KeyTime, bShouldAutoKey,
+			/*bKeyLocation*/ false, /*bKeyRotation*/ true, /*LocationAxes*/ 0, TurnedAxes);
+		MixerTrack->InvalidateAccumulatedOffsetCache();
+	}
+
+	if (!WorldDrag.IsZero())
+	{
+		// Map the world-space drag into the offset's space through the section evaluated at the keyed frame (see
+		// AccumulateWorldDelta), which rebuilds the anchors the turn above changed.
+		const FOffsetDragFrame Frame = EvaluateDragFrame(Sequencer, Section, KeyTime);
+		uint8 EditedAxes = 0;
+		DragState.AccumulatedLocalDrag += FOffsetDragState::SolveKeyedOffsetDelta(Section, Decoration, KeyTime,
+			DragState.GetCurrentLocationOffset(), bShouldAutoKey, Frame, /*bRetangent*/ false, WorldDrag, EditedAxes);
+		KeyOffsetChannels(Decoration, DragState.GetCurrentLocationOffset(), DragState.GetCurrentRotationOffset(), KeyTime, bShouldAutoKey,
+			/*bKeyLocation*/ true, /*bKeyRotation*/ false, EditedAxes);
+		MixerTrack->InvalidateAccumulatedOffsetCache();
+	}
+}
+
+void UAnimationMixerTrackEditMode::SettleOffsetKeys(
+	const TSharedPtr<ISequencer>& Sequencer,
+	UMovieSceneSection* Section,
+	UMovieSceneRootMotionSettingsDecoration* Decoration,
+	FFrameNumber KeyTime,
+	bool bShouldAutoKey,
+	TOptional<FVector> DroppedRoot)
+{
+	UMovieSceneAnimationMixerTrack* MixerTrack = Section ? Section->GetTypedOuter<UMovieSceneAnimationMixerTrack>() : nullptr;
+	if (!MixerTrack || !Decoration)
+	{
+		return;
+	}
+
+	TArray<FMovieSceneDoubleChannel*, TInlineAllocator<6>> KeyedChannels;
+	for (FMovieSceneDoubleChannel* Channel : { &Decoration->Location[0], &Decoration->Location[1], &Decoration->Location[2],
+		&Decoration->Rotation[0], &Decoration->Rotation[1], &Decoration->Rotation[2] })
+	{
+		if (Channel->GetData().FindKey(KeyTime) != INDEX_NONE)
+		{
+			KeyedChannels.Add(Channel);
+		}
+	}
+	if (KeyedChannels.IsEmpty())
+	{
+		return;
+	}
+
+	// Where the drag left the root.
+	const FVector Target = DroppedRoot.IsSet() ? DroppedRoot.GetValue() : EvaluateDragFrame(Sequencer, Section, KeyTime).RenderedRootLocation;
+
+	Decoration->Modify();
+	for (FMovieSceneDoubleChannel* Channel : KeyedChannels)
+	{
+		Channel->AutoSetTangents();
+	}
+
+	// Re-tangenting reshapes the curves at the loop boundaries before KeyTime, which moves the root there. Solve for
+	// the location keys that put it back: each Newton step maps the remaining error through the re-tangented curves.
+	constexpr int32 MaxSteps = 4;
+	constexpr double Tolerance = 1.e-3;
+	for (int32 StepIndex = 0; StepIndex < MaxSteps; ++StepIndex)
+	{
+		MixerTrack->InvalidateAccumulatedOffsetCache();
+		const FOffsetDragFrame Frame = EvaluateDragFrame(Sequencer, Section, KeyTime);
+		const FVector Error = Target - Frame.RenderedRootLocation;
+		if (Error.Size() <= Tolerance)
+		{
+			break;
+		}
+
+		FVector Offset = FVector::ZeroVector;
+		for (int32 Axis = 0; Axis < 3; ++Axis)
+		{
+			Decoration->Location[Axis].Evaluate(FFrameTime(KeyTime), Offset[Axis]);
+		}
+		uint8 EditedAxes = 0;
+		const FVector Delta = FOffsetDragState::SolveKeyedOffsetDelta(Section, Decoration, KeyTime, Offset, bShouldAutoKey, Frame,
+			/*bRetangent*/ true, Error, EditedAxes);
+		for (int32 Axis = 0; Axis < 3; ++Axis)
+		{
+			if (EditedAxes & (1 << Axis))
+			{
+				SetOffsetKey(Decoration->Location[Axis], KeyTime, Offset[Axis] + Delta[Axis], bShouldAutoKey, /*bRetangent*/ true);
+			}
+		}
+	}
+	MixerTrack->InvalidateAccumulatedOffsetCache();
 }
 
 UAnimationMixerTrackEditMode::FCachedSectionPose& UAnimationMixerTrackEditMode::GetOrEvaluateSectionPose(
@@ -920,7 +1424,8 @@ UAnimationMixerTrackEditMode::FCachedSectionPose& UAnimationMixerTrackEditMode::
 	}
 
 	CachedPose.RootMotionTransform = PoseResult.RootMotionTransform;
-	CachedPose.AnimSpaceAccumulatedTransform = PoseResult.AnimSpaceAccumulatedTransform;
+	CachedPose.RenderedRootTransform = PoseResult.RenderedRootTransform;
+	CachedPose.bComponentSpaceRoot = PoseResult.bComponentSpaceRoot;
 	CachedPose.Pose = MoveTemp(PoseResult.Pose);
 	CachedPose.RefPoseHandle = MoveTemp(RefPoseHandle);
 
@@ -931,33 +1436,13 @@ UAnimationMixerTrackEditMode::FCachedSectionPose& UAnimationMixerTrackEditMode::
 	const int32 NumBones = CachedPose.Pose.LocalTransformsView.Num();
 	if (NumBones > 0)
 	{
-		// Use the bake result's root motion transform as the base for world-space
-		// bone computation. This positions the skeleton at the correct root location
-		// for the evaluated time, which matters for out-of-range sections that are
-		// clamped to their nearest edge rather than drawn at the current playhead.
-		const FTransform ComponentTransform = CachedPose.RootMotionTransform;
-
-		// RootMotionTransform is the world-space root motion; for component-space-root
-		// destinations the runtime instead applies it on the root bone and renders through
-		// the mesh component transform. Reproduce that projection so the drawn root matches
-		// the rendered one for meshes offset from the actor root. Other destinations (and
-		// missing live data) keep the world-space value.
-		FTransform RenderedRootTransform = FTransform::Identity;
-		bool bUseRenderedRoot = false;
-		if (UMovieSceneAnimMixerSystem* AnimMixerSystem = Linker->FindSystem<UMovieSceneAnimMixerSystem>())
-		{
-			if (TSharedPtr<FMovieSceneMixerRootMotionComponentData> RootMotionData =
-					AnimMixerSystem->FindRootMotion(FObjectKey(SkelMeshComp)))
-			{
-				if (RootMotionData->bComponentSpaceRoot)
-				{
-					RenderedRootTransform =
-						RootMotionData->ConvertWorldSpaceRootToComponentSpace(CachedPose.RootMotionTransform)
-						* SkelMeshComp->GetComponentTransform();
-					bUseRenderedRoot = true;
-				}
-			}
-		}
+		// Use where the bake says the root renders as the base for world-space bone
+		// computation. This positions the skeleton at the correct root location for the
+		// evaluated time, which matters for out-of-range sections that are clamped to
+		// their nearest edge rather than drawn at the current playhead. A component-space
+		// root renders as the root bone itself; otherwise the root bone sits under it.
+		const FTransform ComponentTransform = CachedPose.RenderedRootTransform;
+		const bool bUseRenderedRoot = CachedPose.bComponentSpaceRoot;
 
 		const TArrayView<const FBoneIndexType> ParentMap =
 			CachedPose.RefPoseHandle.GetRef<UE::UAF::FReferencePose>()
@@ -987,7 +1472,7 @@ UAnimationMixerTrackEditMode::FCachedSectionPose& UAnimationMixerTrackEditMode::
 
 			if (ParentIdx == INDEX_NONE)
 			{
-				CachedPose.WorldBoneTransforms[BoneIdx] = bUseRenderedRoot ? RenderedRootTransform : LocalTransform * ComponentTransform;
+				CachedPose.WorldBoneTransforms[BoneIdx] = bUseRenderedRoot ? ComponentTransform : LocalTransform * ComponentTransform;
 			}
 			else if (ParentIdx < NumBones)
 			{
@@ -1027,6 +1512,11 @@ void UAnimationMixerTrackEditMode::OnEditorModeIDChanged(const FEditorModeID& Mo
 
 void UAnimationMixerTrackEditMode::EnsureWidgetPriority()
 {
+	if (!Owner)
+	{
+		return;
+	}
+
 	TGuardValue<bool> Guard(bReorderingSelf, true);
 
 	// Deactivate moves us to PendingDeactivateModes; the subsequent Activate finds us

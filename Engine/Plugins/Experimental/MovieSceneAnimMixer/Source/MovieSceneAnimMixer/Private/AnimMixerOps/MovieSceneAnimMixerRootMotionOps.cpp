@@ -801,39 +801,14 @@ void FMovieSceneConvertRootMotionToWorldSpaceAnimOp::EvaluateValues(UE::UAF::FUA
 	{
 		*CaptureAnimSpaceAccumulated = AnimSpaceAccumulatedTransform;
 	}
-
-	if (RootMotionData && EnumHasAnyFlags(Conversions, ESpaceConversions::ComponentToActorRotation))
+	if (CaptureRootMotion.IsValid())
 	{
-		TOptional<FQuat> InverseMeshToActorRotation = RootMotionData->GetInverseMeshToActorRotation();
-		if (InverseMeshToActorRotation.IsSet())
-		{
-			RelativeTransform.SetTranslation(InverseMeshToActorRotation.GetValue() * RelativeTransform.GetTranslation());
-		}
+		*CaptureRootMotion = FAnimNextConvertRootMotionToWorldSpaceTask::MakeRootMotionCapture(
+			Conversions, BoneMatchTransform, TransformOrigin, RootMotionData.Get());
 	}
 
-	if (RootMotionData && EnumHasAnyFlags(Conversions, ESpaceConversions::AnimationToWorld))
-	{
-		RelativeTransform *= RootMotionData->ActorTransform;
-	}
-	else if (EnumHasAnyFlags(Conversions, ESpaceConversions::TransformOriginToWorld))
-	{
-		RelativeTransform *= TransformOrigin;
-	}
-
-	if (EnumHasAnyFlags(Conversions, ESpaceConversions::WorldSpaceComponentTransformCompensation) && RootMotionData)
-	{
-		if (RootMotionData->bComponentSpaceRoot)
-		{
-			// Cancel out the mesh's offset from the actor root so the root motion lands at the
-			// authored transform regardless of how the mesh sits within the actor.
-			RelativeTransform = RelativeTransform * RootMotionData->ActorTransform.Inverse()
-				* RootMotionData->ComponentToActorTransform * RootMotionData->ActorTransform;
-		}
-		else
-		{
-			RelativeTransform = RootMotionData->ComponentToActorTransform * RelativeTransform;
-		}
-	}
+	FMovieSceneMixerRootTransformSteps Steps{ RelativeTransform };
+	FAnimNextConvertRootMotionToWorldSpaceTask::VisitWorldSpaceConversion(Conversions, TransformOrigin, RootMotionData.Get(), Steps);
 
 	RelativeTransform.NormalizeRotation();
 	SetTransformAttribute(*Bundle, RootTransformName(), RelativeTransform);
@@ -1271,6 +1246,7 @@ void FMovieSceneConvertRootMotionToWorldSpaceOpDesc::RefreshOp(UE::UAF::FUAFAnim
 	ConvertOp.Conversions = Settings.Conversions;
 	ConvertOp.CaptureAnimSpaceRoot = Settings.CaptureAnimSpaceRoot;
 	ConvertOp.CaptureAnimSpaceAccumulated = Settings.CaptureAnimSpaceAccumulated;
+	ConvertOp.CaptureRootMotion = Settings.CaptureRootMotion;
 }
 
 TUniquePtr<UE::UAF::FUAFAnimOp> FMovieSceneStoreRootTransformOpDesc::CreateOp() const

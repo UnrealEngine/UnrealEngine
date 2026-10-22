@@ -109,6 +109,9 @@ struct FProgramBuildFilter
 	// When set, the conversion task writes the accumulated/initial-root transform here
 	TSharedPtr<FTransform> CaptureAnimSpaceAccumulated;
 
+	// When set, the conversion task writes how the anchored root reaches the rendered root, and where it renders, here
+	TSharedPtr<FMovieSceneMixerRootMotionCapture> CaptureRootMotion;
+
 	// When true, the program pushes its own reference (bind) base before the
 	// first layer, so it resolves to a self-contained pose without consuming a
 	// base from the stack. Used for bus-target mixers whose programs run inline
@@ -809,6 +812,7 @@ struct FDescTreeEmitter
 		ConvertDesc.Settings.Conversions = SpaceTask.Conversions;
 		ConvertDesc.Settings.CaptureAnimSpaceRoot = SpaceTask.CaptureAnimSpaceRoot;
 		ConvertDesc.Settings.CaptureAnimSpaceAccumulated = SpaceTask.CaptureAnimSpaceAccumulated;
+		ConvertDesc.Settings.CaptureRootMotion = SpaceTask.CaptureRootMotion;
 		ModifyCurrentPose(MoveTemp(ConvertDesc));
 	}
 
@@ -1083,6 +1087,10 @@ static bool BuildProgramFromEntries(
 			{
 				SpaceTask->CaptureAnimSpaceAccumulated = Filter.CaptureAnimSpaceAccumulated;
 			}
+			if (Filter.CaptureRootMotion && SpaceTask.IsSet())
+			{
+				SpaceTask->CaptureRootMotion = Filter.CaptureRootMotion;
+			}
 
 			return Emitter.MakeTransitionOperand(WrapEntry, bNeedsMirror, bNeedsExtraction, SpaceTask);
 		};
@@ -1283,6 +1291,10 @@ static bool BuildProgramFromEntries(
 				if (Filter.CaptureAnimSpaceAccumulated)
 				{
 					SpaceTask->CaptureAnimSpaceAccumulated = Filter.CaptureAnimSpaceAccumulated;
+				}
+				if (Filter.CaptureRootMotion)
+				{
+					SpaceTask->CaptureRootMotion = Filter.CaptureRootMotion;
 				}
 				Emitter.EmitConvertRootMotionToWorldSpace(MoveTemp(SpaceTask.GetValue()));
 			}
@@ -1961,6 +1973,7 @@ namespace UE::MovieScene
 				BuildFilter.bSkipRootMotionConversion = BakeTarget->Filter.bSkipRootMotionConversion;
 				BuildFilter.CaptureAnimSpaceRoot = BakeTarget->Filter.CaptureAnimSpaceRoot;
 				BuildFilter.CaptureAnimSpaceAccumulated = BakeTarget->Filter.CaptureAnimSpaceAccumulated;
+				BuildFilter.CaptureRootMotion = BakeTarget->Filter.CaptureRootMotion;
 			}
 
 			// Build program from entries. Gap entries (null EvalTask) are naturally

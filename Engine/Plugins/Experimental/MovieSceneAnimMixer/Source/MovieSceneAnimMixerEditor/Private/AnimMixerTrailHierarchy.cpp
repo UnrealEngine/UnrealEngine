@@ -12,7 +12,6 @@
 #include "MovieSceneAnimationMixerTrack.h"
 #include "MovieSceneSection.h"
 #include "MovieSceneSequence.h"
-#include "MovieSceneToolHelpers.h"
 #include "Tools/MotionTrailOptions.h"
 
 namespace UE::Sequencer
@@ -415,21 +414,6 @@ void FAnimMixerTrailHierarchy::RebuildTrailsFromSequencer()
 			}
 			NewTrail->SetDecorations(MoveTemp(TrailDecorations));
 
-			// Find the bound skeletal mesh component for world-to-local delta conversion
-			TArrayView<TWeakObjectPtr<UObject>> BoundObjects = Sequencer->FindObjectsInCurrentSequence(Binding.GetObjectGuid());
-			for (TWeakObjectPtr<UObject>& WeakObj : BoundObjects)
-			{
-				if (UObject* Obj = WeakObj.Get())
-				{
-					USkeletalMeshComponent* SkelMeshComp = MovieSceneToolHelpers::AcquireSkeletalMeshFromObject(Obj);
-					if (SkelMeshComp)
-					{
-						NewTrail->SetBoundComponent(SkelMeshComp);
-						break;
-					}
-				}
-			}
-
 			TrackedMixerTrails.Add(MixerTrack, TrailGuid);
 
 			UMotionTrailToolOptions* Settings = UMotionTrailToolOptions::GetTrailOptions();
@@ -552,7 +536,8 @@ void FAnimMixerTrailHierarchy::EvaluateAndSetTransforms()
 
 				using namespace UE::MovieScene::AnimMixerBakeEvaluation;
 				FBakeResult Result = EvaluateAtTime(Linker, BakeSequence, MixerTrack, FFrameTime(Frame));
-				CalcTransforms->Transforms[Index] = Result.RootMotionTransform;
+				// Where the root renders, so a key sits on the character at that frame.
+				CalcTransforms->Transforms[Index] = Result.RenderedRootTransform;
 			}
 		}
 	}
@@ -666,7 +651,7 @@ void FAnimMixerTrailHierarchy::SynchronousRebakeIfNeeded()
 		CalcTransforms->Transforms.SetNum(FrameTimes.NumFrames);
 		for (int32 i = 0; i < Results.Num(); ++i)
 		{
-			CalcTransforms->Transforms[i] = Results[i].RootMotionTransform;
+			CalcTransforms->Transforms[i] = Results[i].RenderedRootTransform;
 		}
 
 		// Copy to drawing array and refresh visual state
