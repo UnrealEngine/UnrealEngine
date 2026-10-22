@@ -1639,17 +1639,27 @@ void FEntityEditorModule::OnPreForceDeleteObjects(const TArray<UObject*>& Object
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FEntityEditorModule::OnPreForceDeleteObjects");
 
 	using namespace UE::Editor::DataStorage::Queries;
-	ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
-	
+
 	// If any of these objects are prefab assets, delete instances of those prefabs in any world
 	TArray<TNotNull<const UClass*>> PrefabBlueprints;
 	for (UObject* Object : Objects)
 	{
-		if (const UEntityPrefab* PrefabAsset = Cast<UEntityPrefab>(Object))
+		const UEntityPrefab* PrefabAsset = Cast<UEntityPrefab>(Object);
+		if (const UClass* PrefabClass = PrefabAsset ? PrefabAsset->GeneratedClass : nullptr)
 		{
-			checkf(PrefabAsset->GeneratedClass != nullptr, TEXT("PrefabAsset must have a generated class!"));
-			PrefabBlueprints.Add(PrefabAsset->GeneratedClass);
+			PrefabBlueprints.Add(PrefabClass);
 		}
+	}
+
+	if (PrefabBlueprints.IsEmpty())
+	{
+		return;
+	}
+
+	ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	if (!DataStorage)
+	{
+		return;
 	}
 
 	// Make a query against all entity instances that are prefabs, collate them
