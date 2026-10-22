@@ -660,12 +660,6 @@ void UBaseIteratePackagesCommandlet::LoadAndSaveOnePackage(const FString& Filena
 		{
 			PackagesConsideredForResave++;
 
-			// Only rebuild static meshes on load for the to be saved package.
-			extern ENGINE_API FName GStaticMeshPackageNameToRebuild;
-			FName PackageFName = PackagePath.GetPackageFName();
-			check(!PackageFName.IsNone());
-			GStaticMeshPackageNameToRebuild = PackageFName;
-
 			if (bPreloadOwnerMapForExternalMapDataPackages && IsExternalMapDataPackage(Filename))
 			{
 				PreloadOwnerMapPackage(Filename);
@@ -1273,10 +1267,6 @@ int32 UBaseIteratePackagesCommandlet::Main( const FString& Params )
 	// Iterate over all packages.
 	for( int32 PackageIndex = 0; PackageIndex < PackageNames.Num(); PackageIndex++ )
 	{
-		// Make sure we don't rebuild SMs that we're not going to save.
-		extern ENGINE_API FName GStaticMeshPackageNameToRebuild;
-		GStaticMeshPackageNameToRebuild = NAME_None;
-
 		const FString& Filename = PackageNames[PackageIndex];
 
 		// skip over packages before the first one allowed, if it was specified

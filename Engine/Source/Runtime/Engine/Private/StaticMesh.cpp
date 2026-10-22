@@ -131,9 +131,6 @@ DECLARE_FLOAT_ACCUMULATOR_STAT(TEXT("UStaticMesh_SerializeParent"), STAT_StaticM
 DECLARE_FLOAT_ACCUMULATOR_STAT(TEXT("UStaticMesh_RenderDataLoad"), STAT_StaticMesh_RenderData, STATGROUP_LoadTime);
 DECLARE_FLOAT_ACCUMULATOR_STAT(TEXT("UStaticMesh_RenderDataFixup"), STAT_StaticMesh_RenderDataFixup, STATGROUP_LoadTime);
 
-/** Package name, that if set will cause only static meshes in that package to be rebuilt based on SM version. */
-ENGINE_API FName GStaticMeshPackageNameToRebuild = NAME_None;
-
 #if WITH_EDITORONLY_DATA
 int32 GUpdateMeshLODGroupSettingsAtLoad = 0;
 static FAutoConsoleVariableRef CVarStaticMeshUpdateMeshLODGroupSettingsAtLoad(
