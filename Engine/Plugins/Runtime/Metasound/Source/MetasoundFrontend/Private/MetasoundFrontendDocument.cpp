@@ -678,6 +678,11 @@ TInstancedStruct<FMetasoundFrontendClassInterface> FMetaSoundFrontendNodeConfigu
 	return TInstancedStruct<FMetasoundFrontendClassInterface>{};
 }
 
+void FMetaSoundFrontendNodeConfiguration::InitializeDefaults(const FMetasoundFrontendClass& InNodeClass)
+{
+	return;
+}
+
 TSharedPtr<const Metasound::IOperatorData> FMetaSoundFrontendNodeConfiguration::GetOperatorData() const
 {
 	return {};

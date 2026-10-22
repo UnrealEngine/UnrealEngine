@@ -1324,6 +1324,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		auto SetNodeConfiguration = [&NodeConfiguration](const INodeClassRegistryEntry& Entry)
 		{
 			NodeConfiguration = Entry.CreateFrontendNodeConfiguration();
+			if (NodeConfiguration.IsValid())
+			{
+				NodeConfiguration.GetMutable().InitializeDefaults(Entry.GetFrontendClass());
+			}
 		};
 
 		AccessNodeEntryThreadSafe(InKey, SetNodeConfiguration);

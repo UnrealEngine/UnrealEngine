@@ -7486,6 +7486,18 @@ bool FMetaSoundFrontendDocumentBuilder::UpdateNodeInterfaceFromConfiguration(con
 
 	auto OnInputTypeChanged = [this, &InNodeID, &PageID](const FMetasoundFrontendVertex& InNodeInput)
 	{
+		// The VertexID is preserved across the retype, so a node-level literal set for the
+		// previous data type would otherwise be applied to the new one. Drop it when it is
+		// not the new data type's preferred literal type.
+		if (const FMetasoundFrontendVertexLiteral* NodeLiteral = FindNodeInputDefault(InNodeID, InNodeInput.VertexID, &PageID))
+		{
+			const Metasound::ELiteralType PreferredLiteralType = IDataTypeRegistry::Get().GetDesiredLiteralType(InNodeInput.TypeName);
+			if (NodeLiteral->Value.GetType() != GetMetasoundFrontendLiteralType(PreferredLiteralType))
+			{
+				RemoveNodeInputDefault(InNodeID, InNodeInput.VertexID, &PageID);
+			}
+		}
+
 		// Drop the upstream edge only if it is no longer castable to the new input type.
 		const FMetasoundFrontendNode* ConnectedOutputNode = nullptr;
 		if (const FMetasoundFrontendVertex* ConnectedOutput = FindNodeOutputConnectedToNodeInput(InNodeID, InNodeInput.VertexID, &ConnectedOutputNode, &PageID))

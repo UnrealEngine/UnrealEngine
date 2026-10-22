@@ -2,9 +2,11 @@
 
 #include "MetasoundDynamicInterfaceNodeConfiguration.h"
 
+#include "MetasoundFrontendDataTypeRegistry.h"
 #include "MetasoundFrontendNodeClassRegistry.h"
 #include "MetasoundFrontendRegistryKey.h"
 #include "MetasoundVertex.h"
+
 
 TInstancedStruct<FMetasoundFrontendClassInterface> FMetaSoundDynamicInterfaceNodeConfiguration::OverrideDefaultInterface(const FMetasoundFrontendClass& InNodeClass) const
 {
@@ -34,6 +36,52 @@ TInstancedStruct<FMetasoundFrontendClassInterface> FMetaSoundDynamicInterfaceNod
 	// configuration mismatch.
 	UE_LOGF(LogMetaSound, Warning, "FMetaSoundDynamicInterfaceNodeConfiguration attached to node class %ls which has no sub-interfaces or variants. Configuration will have no effect.", *NodeClassKey.ToString());
 	return {};
+}
+
+void FMetaSoundDynamicInterfaceNodeConfiguration::InitializeDefaults(const FMetasoundFrontendClass& InNodeClass)
+{
+	Super::InitializeDefaults(InNodeClass);
+
+	using namespace Metasound;
+	using namespace Metasound::Frontend;
+
+	const FNodeClassRegistryKey NodeClassKey(InNodeClass.Metadata);
+
+	// Primary path: look up FClassInterface from the registry
+	FClassInterface ClassInterface;
+	bool bFound = INodeClassRegistry::GetChecked().FindClassInterface(NodeClassKey, ClassInterface);
+
+	if (!bFound)
+	{
+		UE_LOGF(LogMetaSound, Error, "Failed to find interface for node class %ls while attempting to configure interface.", *NodeClassKey.ToString());
+		return;
+	}
+
+	for (const FVariantDescription& Variant : ClassInterface.GetVariantDescriptions())
+	{
+		// Select the first variant if there is currently no variant type chosen
+		if (!Variant.DataTypes.IsEmpty() && !VariantSelections.Contains(Variant.VariantName))
+		{
+			for (const FName& DataTypeName : Variant.DataTypes)
+			{
+				FDataTypeRegistryInfo DataTypeInfo;
+				if (IDataTypeRegistry::Get().GetDataTypeInfo(DataTypeName, DataTypeInfo) && !DataTypeInfo.bIsAbstract)
+				{
+					VariantSelections.Add(Variant.VariantName, DataTypeName);
+					break;
+				}
+			}	
+		}
+	}
+
+	for (const FSubInterfaceDescription& SubInterface : ClassInterface.GetSubInterfaceDescriptions())
+	{
+		// Use the class default instance count if there is currently no count set
+		if (!SubInterfaceCounts.Contains(SubInterface.SubInterfaceName))
+		{
+			SubInterfaceCounts.Add(SubInterface.SubInterfaceName, FMath::Clamp(SubInterface.NumDefault, SubInterface.Min, SubInterface.Max));
+		}
+	}
 }
 
 TSharedPtr<const Metasound::IOperatorData> FMetaSoundDynamicInterfaceNodeConfiguration::GetOperatorData() const

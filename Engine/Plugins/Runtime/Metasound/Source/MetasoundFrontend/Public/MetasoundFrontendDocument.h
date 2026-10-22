@@ -653,6 +653,8 @@ struct FMetaSoundFrontendNodeConfiguration
 	/* Get the current interface for the class based upon the node extension */
 	UE_API virtual TInstancedStruct<FMetasoundFrontendClassInterface> OverrideDefaultInterface(const FMetasoundFrontendClass& InNodeClass) const;
 
+	UE_API virtual void InitializeDefaults(const FMetasoundFrontendClass& InNodeClass);
+
 	/** Provide any data needed by IOperators instantiated from this node. */
 	UE_EXPERIMENTAL(5.6, "Node operator data is still under development")
 	UE_API virtual TSharedPtr<const Metasound::IOperatorData> GetOperatorData() const;
