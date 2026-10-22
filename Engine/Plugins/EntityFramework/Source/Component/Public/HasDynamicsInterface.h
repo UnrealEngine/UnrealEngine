@@ -44,6 +44,11 @@ namespace verse
 		void UE_API ApplyForceAtPositionImpl(::FVVector3 const& Force, ::FVVector3 const& Position);
 		void UE_API GetVelocityAtPositionImpl(::FVVector3 const& Position, ::FVVector3& Out) const;
 		double UE_API GetMassImpl() const;
+		double UE_API GetMaxLinearVelocityImpl() const;
+		void UE_API SetMaxLinearVelocityImpl(double MaxLinearVelocity);
+		double UE_API GetMaxAngularVelocityImpl() const;
+		void UE_API SetMaxAngularVelocityImpl(double MaxAngularVelocity);
+		void UE_API GetCenterOfMassPositionImpl(::FVVector3& Out) const;
 
 		TObjectPtr<mesh_part> GetOwner();
 		const TObjectPtr<mesh_part> GetOwner() const;

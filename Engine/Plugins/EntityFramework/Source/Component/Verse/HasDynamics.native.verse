@@ -174,6 +174,64 @@ has_dynamics<epic_internal><native> := interface<epic_internal>(has_mesh_part_su
             return Part.HasDynamicsImpl.GetMassImpl()
         return NaN
 
+    @doc("Returns the maximum linear velocity of this mesh part's physics bodies, in meters per second. The limit is on the magnitude of the linear velocity.\n{
+         }  * The limit applies to each physics body separately. If the mesh part has more than one body, returns the smallest of their limits.\n{
+         }  * Returns `Inf` if there is no limit. By default there is no limit.\n{
+         }  * Returns `NaN` if the mesh part has no associated physics body.")
+    GetMaxLinearVelocity<epic_internal><final><native_callable>():float =
+        if:
+            Part := mesh_part[Self]
+        then:
+            return Part.HasDynamicsImpl.GetMaxLinearVelocityImpl()
+        return NaN
+
+    @doc("Sets the maximum linear velocity of this mesh part's physics bodies, in meters per second. The limit is on the magnitude of the linear velocity.\n{
+         }  * The limit applies to each physics body separately. It is not a limit on the motion of the aggregate body. When the mesh part rotates, a body that is far from the rotation axis reaches the limit first, and the limit then changes the rotation as well.\n{
+         }  * On each simulation step, the physics simulation reduces the linear speed of a body that is faster than the limit.\n{
+         }  * `0.0` stops all linear motion. `Inf` removes the limit.\n{
+         }  * Also sets the limit on kinematic bodies. It has an effect when they become dynamic.\n{
+         }  * Rejects the call if `MaxLinearVelocity` is `NaN` or negative. A rejected call does not change the limit, and logs a warning.\n{
+         }  * Has no effect if the mesh part has no associated physics body.")
+    SetMaxLinearVelocity<epic_internal><final><native_callable>(MaxLinearVelocity:float):void =
+        if:
+            Part := mesh_part[Self]
+        then:
+            Part.HasDynamicsImpl.SetMaxLinearVelocityImpl(MaxLinearVelocity)
+
+    @doc("Returns the maximum angular velocity of this mesh part's physics bodies, in radians per second. The limit is on the magnitude of the angular velocity.\n{
+         }  * The limit applies to each physics body separately. If the mesh part has more than one body, returns the smallest of their limits.\n{
+         }  * Returns `Inf` if there is no limit. By default, the limit is the value in the physics settings of the project.\n{
+         }  * Returns `NaN` if the mesh part has no associated physics body.")
+    GetMaxAngularVelocity<epic_internal><final><native_callable>():float =
+        if:
+            Part := mesh_part[Self]
+        then:
+            return Part.HasDynamicsImpl.GetMaxAngularVelocityImpl()
+        return NaN
+
+    @doc("Sets the maximum angular velocity of this mesh part's physics bodies, in radians per second. The limit is on the magnitude of the angular velocity.\n{
+         }  * The limit applies to each physics body separately. It is not a limit on the motion of the aggregate body.\n{
+         }  * On each simulation step, the physics simulation reduces the angular speed of a body that is faster than the limit.\n{
+         }  * `0.0` stops all rotation of each body. `Inf` removes the limit.\n{
+         }  * Also sets the limit on kinematic bodies. It has an effect when they become dynamic.\n{
+         }  * Rejects the call if `MaxAngularVelocity` is `NaN` or negative. A rejected call does not change the limit, and logs a warning.\n{
+         }  * Has no effect if the mesh part has no associated physics body.")
+    SetMaxAngularVelocity<epic_internal><final><native_callable>(MaxAngularVelocity:float):void =
+        if:
+            Part := mesh_part[Self]
+        then:
+            Part.HasDynamicsImpl.SetMaxAngularVelocityImpl(MaxAngularVelocity)
+
+    @doc("Returns the position of the center of mass of this mesh part, in world space, in centimeters.\n{
+         }  * If the mesh part has more than one physics body, returns their combined center of mass. Kinematic bodies are included, with the mass that they would have if they were dynamic.\n{
+         }  * Returns `NaN` in all components if the mesh part has no associated physics body, if it has more than one body and their total mass is too small for the physics engine to combine their mass properties, or if the result is not finite.")
+    GetCenterOfMassPosition<epic_internal><final><native_callable>():vector3 =
+        if:
+            Part := mesh_part[Self]
+        then:
+            return Part.HasDynamicsImpl.GetCenterOfMassPositionImpl()
+        return vector3{Left:=NaN,Up:=NaN,Forward:=NaN}
+
 # Temp workaround for no support for <native> interface members:
 @available{MinUploadedAtFNVersion := 4100}
 has_dynamics_impl<epic_internal><native> := class<final><epic_internal>():
@@ -191,6 +249,11 @@ has_dynamics_impl<epic_internal><native> := class<final><epic_internal>():
     ApplyForceAtPositionImpl<epic_internal><native>(Force:vector3, Position:vector3):void
     GetVelocityAtPositionImpl<epic_internal><native>(Position:vector3):vector3
     GetMassImpl<epic_internal><native>():float
+    GetMaxLinearVelocityImpl<epic_internal><native>():float
+    SetMaxLinearVelocityImpl<epic_internal><native>(MaxLinearVelocity:float):void
+    GetMaxAngularVelocityImpl<epic_internal><native>():float
+    SetMaxAngularVelocityImpl<epic_internal><native>(MaxAngularVelocity:float):void
+    GetCenterOfMassPositionImpl<epic_internal><native>():vector3
 
     @replicated("RepNotify")
     var IsDynamicInternal<private><native>:logic = false

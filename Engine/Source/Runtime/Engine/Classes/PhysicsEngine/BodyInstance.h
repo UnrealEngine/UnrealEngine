@@ -490,6 +490,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = Physics, meta = (editcondition = "bSimulatePhysics", InlineEditConditionToggle))
 	uint8 bOverrideMaxAngularVelocity : 1;
 
+	/** Override the default max linear velocity. The default is no limit. */
+	UPROPERTY(EditAnywhere, Category = Physics, meta = (editcondition = "bSimulatePhysics", InlineEditConditionToggle))
+	uint8 bOverrideMaxLinearVelocity : 1;
+
 
 	/** 
 	 * @HACK:
@@ -688,9 +692,21 @@ protected:
 	TObjectPtr<class UPhysicalMaterial> PhysMaterialOverride;
 
 public:
-	/** The maximum angular velocity for this instance [degrees/s]*/
-	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category = Physics, meta = (editcondition = "bOverrideMaxAngularVelocity"))
+	/**
+	 * The maximum angular velocity for this instance [degrees/s]. Used only if bOverrideMaxAngularVelocity is true.
+	 * Otherwise the MaxAngularVelocity project setting is used. A value of zero stops all rotation.
+	 */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category = Physics,
+		meta = (editcondition = "bOverrideMaxAngularVelocity", ClampMin = "0.0", UIMin = "0.0"))
 	float MaxAngularVelocity;
+
+	/**
+	 * The maximum linear velocity for this instance. Used only if bOverrideMaxLinearVelocity is true. Otherwise there
+	 * is no limit. A value of zero stops all linear motion.
+	 */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category = Physics,
+		meta = (editcondition = "bOverrideMaxLinearVelocity", ClampMin = "0.0", UIMin = "0.0"))
+	float MaxLinearVelocity;
 
 
 	/** If the SleepFamily is set to custom, multiply the natural sleep threshold by this amount. A higher number will cause the body to sleep sooner. */
@@ -1033,11 +1049,25 @@ public:
 	/** Set the angular velocity of this body */
 	ENGINE_API void SetAngularVelocityInRadians(const FVector& NewAngVel, bool bAddToCurrent, bool bAutoWake = true);
 
-	/** Set the maximum angular velocity of this body */
+	/**
+	 * Set the maximum angular velocity of this body. A negative result is stored and applied as zero.
+	 */
 	ENGINE_API void SetMaxAngularVelocityInRadians(float NewMaxAngVel, bool bAddToCurrent, bool bUpdateOverrideMaxAngularVelocity = true);
 
 	/** Get the maximum angular velocity of this body */
 	ENGINE_API float GetMaxAngularVelocityInRadians() const;
+
+	/**
+	 * Set the maximum linear velocity of this body. A value of zero stops all linear motion. A value larger than the
+	 * square root of the largest float means no limit. A negative value is stored and applied as zero.
+	 */
+	ENGINE_API void SetMaxLinearVelocity(float NewMaxLinearVelocity, bool bUpdateOverrideMaxLinearVelocity = true);
+
+	/**
+	 * Get the maximum linear velocity of this body. Returns the largest float if bOverrideMaxLinearVelocity is false.
+	 * Any value larger than the square root of the largest float means no limit.
+	 */
+	ENGINE_API float GetMaxLinearVelocity() const;
 
 	/** Are we overriding the MaxDepenetrationVelocity. See SetMaxDepenetrationVelocity */
 	bool GetOverrideMaxDepenetrationVelocity() const { return bOverrideMaxDepenetrationVelocity; }

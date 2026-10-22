@@ -1470,6 +1470,45 @@ namespace FEntityTest
 						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_ApplyForceAtPosition_NonFinite, true, TOptional<FVVector3>());
 						TEST_PHYS_TASK(Task, 10.0f);
 					});
+
+				It("MaxLinearVelocity", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_MaxLinearVelocity, true, TOptional<FVVector3>());
+						TEST_PHYS_TASK(Task, 2.0f);
+					});
+
+				It("MaxAngularVelocityLimit", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_MaxAngularVelocityLimit, true, TOptional<FVVector3>());
+						TEST_PHYS_TASK(Task, 2.0f);
+					});
+
+				It("MaxVelocity_Rejected", [this]()
+					{
+						SERVER_SCOPE();
+
+						// One warning for each invalid value (two negative values and NaN) that the test passes to each
+						// setter
+						AddExpectedMessage(TEXT("SetMaxLinearVelocity on '.*' rejected the input"),
+							ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 3);
+						AddExpectedMessage(TEXT("SetMaxAngularVelocity on '.*' rejected the input"),
+							ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 3);
+
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_MaxVelocity_Rejected, true, TOptional<FVVector3>());
+						TEST_PHYS_TASK(Task, 1.0f);
+					});
+
+				It("GetCenterOfMassPosition", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_GetCenterOfMassPosition, true, TOptional<FVVector3>());
+						TEST_PHYS_TASK(Task, 1.0f);
+					});
 			});
 
 		Describe("has_collision", [this]()

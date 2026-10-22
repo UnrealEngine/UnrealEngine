@@ -57,6 +57,9 @@ TestPhysicsHook<epic_internal> := module:
     # The two ways do the calculation in a different order, so rounding error can make the results different.
     AtPositionVelocityTolerance:float = 0.001
 
+    # UE-400981: tolerance for a speed that the physics simulation has reduced to a limit.
+    MaxVelocityTolerance:float = 0.01
+
     @available{MinUploadedAtFNVersion := 4100}
     physics_test<epic_internal><native> := enum<open>:
         Test_SetDynamic
@@ -116,6 +119,10 @@ TestPhysicsHook<epic_internal> := module:
         Test_GetVelocityAtPosition
         Test_ApplyLinearImpulseAtPosition_NonFinite
         Test_ApplyForceAtPosition_NonFinite
+        Test_MaxLinearVelocity
+        Test_MaxAngularVelocityLimit
+        Test_MaxVelocity_Rejected
+        Test_GetCenterOfMassPosition
 
     # These names key the CVD recording, so they have to stay stable and match the spelling the automation spec uses.
     @available{MinUploadedAtFNVersion := 4100}
@@ -175,6 +182,10 @@ TestPhysicsHook<epic_internal> := module:
             physics_test.Test_GetVelocityAtPosition => "Test_GetVelocityAtPosition"
             physics_test.Test_ApplyLinearImpulseAtPosition_NonFinite => "Test_ApplyLinearImpulseAtPosition_NonFinite"
             physics_test.Test_ApplyForceAtPosition_NonFinite => "Test_ApplyForceAtPosition_NonFinite"
+            physics_test.Test_MaxLinearVelocity => "Test_MaxLinearVelocity"
+            physics_test.Test_MaxAngularVelocityLimit => "Test_MaxAngularVelocityLimit"
+            physics_test.Test_MaxVelocity_Rejected => "Test_MaxVelocity_Rejected"
+            physics_test.Test_GetCenterOfMassPosition => "Test_GetCenterOfMassPosition"
         if:
             String := Mapping[In]
         then:
@@ -659,6 +670,14 @@ TestPhysicsHook<epic_internal> := module:
                     set Result = Test_ApplyLinearImpulseAtPosition_NonFinite()
                 physics_test.Test_ApplyForceAtPosition_NonFinite =>
                     set Result = Test_ApplyForceAtPosition_NonFinite()
+                physics_test.Test_MaxLinearVelocity =>
+                    set Result = Test_MaxLinearVelocity()
+                physics_test.Test_MaxAngularVelocityLimit =>
+                    set Result = Test_MaxAngularVelocityLimit()
+                physics_test.Test_MaxVelocity_Rejected =>
+                    set Result = Test_MaxVelocity_Rejected()
+                physics_test.Test_GetCenterOfMassPosition =>
+                    set Result = Test_GetCenterOfMassPosition()
                 _ =>
                     Print("physics_test wasn't added to RunTest. Cannot be tested in real time.")
 
@@ -1177,6 +1196,22 @@ TestPhysicsHook<epic_internal> := module:
                     BodiesVelocityAtPosition:vector3 = BodiesDyn.GetVelocityAtPosition(LocationOffset)
                     if (not BodiesVelocityAtPosition.IsFinite[]) then return Fail("GetVelocityAtPosition on a mesh part with a body returned {BodiesVelocityAtPosition}. Expected a finite value")
 
+                    # A max velocity can be Inf, so the checks for a mesh part without a body test for NaN explicitly
+                    ShapesMaxLinearVelocity:float = ShapesDyn.GetMaxLinearVelocity()
+                    if (ShapesMaxLinearVelocity.IsFinite[] or ShapesMaxLinearVelocity = Inf) then return Fail("GetMaxLinearVelocity on a mesh part without a body returned {ShapesMaxLinearVelocity}. Expected NaN")
+                    BodiesMaxLinearVelocity:float = BodiesDyn.GetMaxLinearVelocity()
+                    if (BodiesMaxLinearVelocity <> Inf) then return Fail("GetMaxLinearVelocity on a mesh part with a body returned {BodiesMaxLinearVelocity}. Expected Inf, because there is no limit by default")
+
+                    ShapesMaxAngularVelocity:float = ShapesDyn.GetMaxAngularVelocity()
+                    if (ShapesMaxAngularVelocity.IsFinite[] or ShapesMaxAngularVelocity = Inf) then return Fail("GetMaxAngularVelocity on a mesh part without a body returned {ShapesMaxAngularVelocity}. Expected NaN")
+                    BodiesMaxAngularVelocity:float = BodiesDyn.GetMaxAngularVelocity()
+                    if (not (BodiesMaxAngularVelocity.IsFinite[] and BodiesMaxAngularVelocity > 0.0)) then return Fail("GetMaxAngularVelocity on a mesh part with a body returned {BodiesMaxAngularVelocity}. Expected the finite default from the physics settings of the project")
+
+                    ShapesCenterOfMassPosition:vector3 = ShapesDyn.GetCenterOfMassPosition()
+                    if (ShapesCenterOfMassPosition.Left.IsFinite[] or ShapesCenterOfMassPosition.Up.IsFinite[] or ShapesCenterOfMassPosition.Forward.IsFinite[]) then return Fail("GetCenterOfMassPosition on a mesh part without a body returned {ShapesCenterOfMassPosition}. Expected NaN in all components")
+                    BodiesCenterOfMassPosition:vector3 = BodiesDyn.GetCenterOfMassPosition()
+                    if (not BodiesCenterOfMassPosition.IsFinite[]) then return Fail("GetCenterOfMassPosition on a mesh part with a body returned {BodiesCenterOfMassPosition}. Expected a finite value")
+
                     return Succeed()
                 return Fail("Mesh.Shapes or Mesh.Bodies doesn't implement has_dynamics")
             return Fail("Failed to find simulation entity")
@@ -1446,6 +1481,137 @@ TestPhysicsHook<epic_internal> := module:
                     InvalidPositionLinearResult:vector3 = SphereMesh.Body.GetLinearVelocity()
                     InvalidPositionAngularResult:vector3 = SphereMesh.Body.GetAngularVelocity()
                     if (not (IsFiniteAndAlmostEqual[InvalidPositionLinearResult, ZeroVector, UE_KINDA_SMALL_NUMBER] and IsFiniteAndAlmostEqual[InvalidPositionAngularResult, ZeroVector, UE_KINDA_SMALL_NUMBER])) then return Fail("ApplyForceAtPosition({ValidForce}, {InvalidVector}) changed the motion. Velocity {InvalidPositionLinearResult}, angular velocity {InvalidPositionAngularResult}")
+
+                return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        # UE-400981: SetMaxLinearVelocity must limit the linear speed of the body. 0.0 must stop linear motion, and Inf
+        # must remove the limit. By default there is no limit.
+        @experimental
+        Test_MaxLinearVelocity<epic_internal>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                # Init
+                SphereMesh := Init_DynamicSphereWithoutGravity(Sim)
+                Limit:float = 2.0
+                FastVelocity:vector3 = vector3{Left:=0.0,Up:=10.0,Forward:=0.0}
+                FastSpeed:float = FastVelocity.Length()
+                # Run
+                DefaultLimit:float = SphereMesh.Body.GetMaxLinearVelocity()
+                if (DefaultLimit <> Inf) then return Fail("GetMaxLinearVelocity returned {DefaultLimit} by default. Expected Inf")
+
+                SphereMesh.Body.SetMaxLinearVelocity(Limit)
+                LimitResult:float = SphereMesh.Body.GetMaxLinearVelocity()
+                if (not (LimitResult.IsFinite[] and Abs(LimitResult - Limit) <= UE_KINDA_SMALL_NUMBER)) then return Fail("GetMaxLinearVelocity returned {LimitResult} after SetMaxLinearVelocity({Limit})")
+                # The simulation reduces the speed on the next step. Linear damping can then make it slightly smaller.
+                SphereMesh.Body.SetLinearVelocity(FastVelocity)
+                Sleep(NonFiniteApplyWaitSeconds)
+                LimitedSpeed:float = SphereMesh.Body.GetLinearVelocity().Length()
+                if (not (LimitedSpeed <= Limit + MaxVelocityTolerance and LimitedSpeed >= 0.9 * Limit)) then return Fail("With a limit of {Limit}, the speed was {LimitedSpeed}")
+
+                SphereMesh.Body.SetMaxLinearVelocity(0.0)
+                SphereMesh.Body.SetLinearVelocity(FastVelocity)
+                Sleep(NonFiniteApplyWaitSeconds)
+                StoppedSpeed:float = SphereMesh.Body.GetLinearVelocity().Length()
+                if (StoppedSpeed > UE_KINDA_SMALL_NUMBER) then return Fail("With a limit of 0.0, the speed was {StoppedSpeed}")
+
+                SphereMesh.Body.SetMaxLinearVelocity(Inf)
+                NoLimitResult:float = SphereMesh.Body.GetMaxLinearVelocity()
+                if (NoLimitResult <> Inf) then return Fail("GetMaxLinearVelocity returned {NoLimitResult} after SetMaxLinearVelocity(Inf). Expected Inf")
+
+                SphereMesh.Body.SetLinearVelocity(FastVelocity)
+                Sleep(NonFiniteApplyWaitSeconds)
+                UnlimitedSpeed:float = SphereMesh.Body.GetLinearVelocity().Length()
+                if (UnlimitedSpeed < 0.9 * FastSpeed) then return Fail("With no limit, the speed was {UnlimitedSpeed}. Expected about {FastSpeed}")
+
+                return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        # UE-400981: SetMaxAngularVelocity must limit the angular speed of the body. 0.0 must stop rotation, and Inf
+        # must remove the limit. By default the limit is the finite value in the physics settings of the project.
+        @experimental
+        Test_MaxAngularVelocityLimit<epic_internal>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                # Init
+                SphereMesh := Init_DynamicSphereWithoutGravity(Sim)
+                Limit:float = 1.0
+                FastAngularVelocity:vector3 = vector3{Left:=0.0,Up:=5.0,Forward:=0.0}
+                FastAngularSpeed:float = FastAngularVelocity.Length()
+                # Run
+                DefaultLimit:float = SphereMesh.Body.GetMaxAngularVelocity()
+                if (not (DefaultLimit.IsFinite[] and DefaultLimit > 0.0)) then return Fail("GetMaxAngularVelocity returned {DefaultLimit} by default. Expected a finite value greater than zero")
+
+                SphereMesh.Body.SetMaxAngularVelocity(Limit)
+                LimitResult:float = SphereMesh.Body.GetMaxAngularVelocity()
+                if (not (LimitResult.IsFinite[] and Abs(LimitResult - Limit) <= UE_KINDA_SMALL_NUMBER)) then return Fail("GetMaxAngularVelocity returned {LimitResult} after SetMaxAngularVelocity({Limit})")
+                # The simulation reduces the angular speed on the next step
+                SphereMesh.Body.SetAngularVelocity(FastAngularVelocity)
+                Sleep(NonFiniteApplyWaitSeconds)
+                LimitedSpeed:float = SphereMesh.Body.GetAngularVelocity().Length()
+                if (not (LimitedSpeed <= Limit + MaxVelocityTolerance and LimitedSpeed >= 0.9 * Limit)) then return Fail("With a limit of {Limit}, the angular speed was {LimitedSpeed}")
+
+                SphereMesh.Body.SetMaxAngularVelocity(0.0)
+                SphereMesh.Body.SetAngularVelocity(FastAngularVelocity)
+                Sleep(NonFiniteApplyWaitSeconds)
+                StoppedSpeed:float = SphereMesh.Body.GetAngularVelocity().Length()
+                if (StoppedSpeed > UE_KINDA_SMALL_NUMBER) then return Fail("With a limit of 0.0, the angular speed was {StoppedSpeed}")
+
+                SphereMesh.Body.SetMaxAngularVelocity(Inf)
+                NoLimitResult:float = SphereMesh.Body.GetMaxAngularVelocity()
+                if (NoLimitResult <> Inf) then return Fail("GetMaxAngularVelocity returned {NoLimitResult} after SetMaxAngularVelocity(Inf). Expected Inf")
+
+                SphereMesh.Body.SetAngularVelocity(FastAngularVelocity)
+                Sleep(NonFiniteApplyWaitSeconds)
+                UnlimitedSpeed:float = SphereMesh.Body.GetAngularVelocity().Length()
+                if (UnlimitedSpeed < 0.9 * FastAngularSpeed) then return Fail("With no limit, the angular speed was {UnlimitedSpeed}. Expected about {FastAngularSpeed}")
+
+                return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        # UE-400981: SetMaxLinearVelocity and SetMaxAngularVelocity must reject NaN or a negative value and keep the
+        # last valid limit.
+        @experimental
+        Test_MaxVelocity_Rejected<epic_internal>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                # Init
+                SphereMesh := Init_DynamicSphereWithoutGravity(Sim)
+                ValidLinearLimit:float = 3.0
+                ValidAngularLimit:float = 4.0
+                # Run
+                SphereMesh.Body.SetMaxLinearVelocity(ValidLinearLimit)
+                SphereMesh.Body.SetMaxAngularVelocity(ValidAngularLimit)
+                for (Invalid : array{-1.0, -Inf, NaN}):
+                    SphereMesh.Body.SetMaxLinearVelocity(Invalid)
+                    LinearResult:float = SphereMesh.Body.GetMaxLinearVelocity()
+                    if (not (LinearResult.IsFinite[] and Abs(LinearResult - ValidLinearLimit) <= UE_KINDA_SMALL_NUMBER)) then return Fail("SetMaxLinearVelocity({Invalid}) changed the limit. Expected {ValidLinearLimit}, got {LinearResult}")
+
+                    SphereMesh.Body.SetMaxAngularVelocity(Invalid)
+                    AngularResult:float = SphereMesh.Body.GetMaxAngularVelocity()
+                    if (not (AngularResult.IsFinite[] and Abs(AngularResult - ValidAngularLimit) <= UE_KINDA_SMALL_NUMBER)) then return Fail("SetMaxAngularVelocity({Invalid}) changed the limit. Expected {ValidAngularLimit}, got {AngularResult}")
+
+                return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        # UE-400981: GetCenterOfMassPosition must return the center of mass in world space, in centimeters. The test uses
+        # the origin of the sphere entity as the center of mass of the sphere.
+        @experimental
+        Test_GetCenterOfMassPosition<epic_internal>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                # Init
+                SphereMesh := Init_DynamicSphereWithoutGravity(Sim)
+                # Run
+                # Tolerance in centimeters
+                PositionTolerance:float = 0.01
+                Expected:vector3 = SphereMesh.Entity.GetGlobalTransform().Translation
+                Result:vector3 = SphereMesh.Body.GetCenterOfMassPosition()
+                if (not IsFiniteAndAlmostEqual[Result, Expected, PositionTolerance]) then return Fail("GetCenterOfMassPosition returned {Result}. Expected {Expected}")
 
                 return Succeed()
             return Fail("Failed to find simulation entity")

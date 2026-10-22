@@ -29,6 +29,8 @@
 // The functions that change motion calculate the change for the whole aggregate body, but they change only the dynamic
 // bodies. They skip kinematic bodies when they apply impulses, forces and torques, and when they set velocities. So
 // kinematic bodies keep their own motion.
+// These interface functions convert all values from the standard meta-verse units to a common set
+// of units in the engine, so that velocities, forces and impulses are consistent with positions and transforms.
 
 namespace verse
 {
@@ -58,6 +60,46 @@ namespace verse
 		bool IsFiniteVector(const FVVector3& Vector)
 		{
 			return FMath::IsFinite(Vector.Left) && FMath::IsFinite(Vector.Up) && FMath::IsFinite(Vector.Forward);
+		}
+
+		// Returns true if a speed limit in engine units means no limit. The physics interface stores the square of the
+		// limit, so it treats a limit larger than the square root of the largest float as no limit (see
+		// FChaosEngineInterface::SetMaxLinearVelocity_AssumesLocked).
+		bool IsNoSpeedLimit(double EngineLimit)
+		{
+			return EngineLimit > FMath::Sqrt(TNumericLimits<float>::Max());
+		}
+
+		// The engine value that the setters use for no limit. It is larger than the threshold in IsNoSpeedLimit, and
+		// small enough that a conversion between radians and degrees in FBodyInstance stays finite.
+		constexpr float NoSpeedLimitEngineValue = 1e30f;
+
+		// Converts a speed limit from Verse units to engine units. Inf means no limit, and becomes
+		// NoSpeedLimitEngineValue. Returns false, and reports the rejected input, if Limit is NaN or negative.
+		bool ConvertSpeedLimit(
+			const UObject* Owner, const TCHAR* FunctionName, const TCHAR* ParameterName, double Limit,
+			double EngineUnitsPerVerseUnit, float& OutEngineLimit)
+		{
+			if (FMath::IsNaN(Limit) || Limit < 0.0)
+			{
+				PhysicsInputValidation::ReportRejectedInput(Owner, FunctionName,
+					FString::Printf(TEXT("%s (%f) is NaN or negative"), ParameterName, Limit));
+				return false;
+			}
+
+			const double EngineLimit = Limit * EngineUnitsPerVerseUnit;
+			OutEngineLimit = IsNoSpeedLimit(EngineLimit) ? NoSpeedLimitEngineValue : static_cast<float>(EngineLimit);
+			return true;
+		}
+
+		// Converts a speed limit from engine units to Verse units. Returns Inf if the limit means no limit.
+		double ConvertSpeedLimitToVerse(double EngineLimit, double VerseUnitsPerEngineUnit)
+		{
+			if (IsNoSpeedLimit(EngineLimit))
+			{
+				return std::numeric_limits<double>::infinity();
+			}
+			return EngineLimit * VerseUnitsPerEngineUnit;
 		}
 
 		using FAssociatedBodies = TArray<FVerseRigidBody*, TInlineAllocator<InlineBodyCount>>;
@@ -870,6 +912,106 @@ namespace verse
 			return GetterFailureValue;
 		}
 		return TotalMass;
+	}
+
+	double has_dynamics_impl::GetMaxLinearVelocityImpl() const
+	{
+		const FAssociatedBodies Bodies = GetAssociatedBodies(GetOwner());
+		if (Bodies.IsEmpty())
+		{
+			return GetterFailureValue;
+		}
+
+		// The limit applies to each body, so the limit of the mesh part is the smallest one
+		float SmallestLimit = TNumericLimits<float>::Max();
+		for (const FVerseRigidBody* Body : Bodies)
+		{
+			SmallestLimit = FMath::Min(SmallestLimit, Body->GetBodyInstance().GetMaxLinearVelocity());
+		}
+		return ConvertSpeedLimitToVerse(
+			SmallestLimit, FUnitConversion::Convert(1.0f, EUnit::CentimetersPerSecond, EUnit::MetersPerSecond));
+	}
+
+	void has_dynamics_impl::SetMaxLinearVelocityImpl(double MaxLinearVelocity)
+	{
+		float EngineLimit = 0.0f;
+		if (!ConvertSpeedLimit(GetOwner(), TEXT("SetMaxLinearVelocity"), TEXT("MaxLinearVelocity"), MaxLinearVelocity,
+			FUnitConversion::Convert(1.0f, EUnit::MetersPerSecond, EUnit::CentimetersPerSecond), EngineLimit))
+		{
+			return;
+		}
+
+		// The limit is set on kinematic bodies too, so that it is in place if they become dynamic
+		for (FVerseRigidBody* Body : GetAssociatedBodies(GetOwner()))
+		{
+			Body->GetBodyInstance().SetMaxLinearVelocity(EngineLimit);
+		}
+	}
+
+	double has_dynamics_impl::GetMaxAngularVelocityImpl() const
+	{
+		const FAssociatedBodies Bodies = GetAssociatedBodies(GetOwner());
+		if (Bodies.IsEmpty())
+		{
+			return GetterFailureValue;
+		}
+
+		// The limit applies to each body, so the limit of the mesh part is the smallest one
+		float SmallestLimit = TNumericLimits<float>::Max();
+		for (const FVerseRigidBody* Body : Bodies)
+		{
+			SmallestLimit = FMath::Min(SmallestLimit, Body->GetBodyInstance().GetMaxAngularVelocityInRadians());
+		}
+		// Radians per second in both Verse and the engine
+		return ConvertSpeedLimitToVerse(SmallestLimit, 1.0);
+	}
+
+	void has_dynamics_impl::SetMaxAngularVelocityImpl(double MaxAngularVelocity)
+	{
+		// Radians per second in both Verse and the engine
+		float EngineLimit = 0.0f;
+		if (!ConvertSpeedLimit(GetOwner(), TEXT("SetMaxAngularVelocity"), TEXT("MaxAngularVelocity"), MaxAngularVelocity,
+			1.0, EngineLimit))
+		{
+			return;
+		}
+
+		// The limit is set on kinematic bodies too, so that it is in place if they become dynamic
+		for (FVerseRigidBody* Body : GetAssociatedBodies(GetOwner()))
+		{
+			Body->GetBodyInstance().SetMaxAngularVelocityInRadians(EngineLimit, false);
+		}
+	}
+
+	void has_dynamics_impl::GetCenterOfMassPositionImpl(::FVVector3& Out) const
+	{
+		const FAssociatedBodies Bodies = GetAssociatedBodies(GetOwner());
+
+		// With no bodies, the position stays unset. An unset value is used instead of an FVector that contains NaN,
+		// because the NaN diagnostic in FVector reports that as an error.
+		TOptional<FVector> CenterOfMass;
+		if (Bodies.Num() == 1)
+		{
+			CenterOfMass = Bodies[0]->GetGlobalMassTranslation();
+		}
+		else if (Bodies.Num() > 1)
+		{
+			FBodyGroup Group;
+			GatherBodyGroup(Bodies, ERequiredGroupState::Linear, Group);
+			if (Group.State.bHasValidMass)
+			{
+				CenterOfMass = Group.State.CenterOfMass;
+			}
+		}
+
+		if (!CenterOfMass.IsSet() || !IsFiniteVector(CenterOfMass.GetValue()))
+		{
+			Out = MakeGetterFailureVector();
+			return;
+		}
+
+		// Positions are in centimeters in both Verse and the engine
+		Out = VerseSpatialMath::FromFVector(CenterOfMass.GetValue());
 	}
 	
 	TObjectPtr<mesh_part> has_dynamics_impl::GetOwner()

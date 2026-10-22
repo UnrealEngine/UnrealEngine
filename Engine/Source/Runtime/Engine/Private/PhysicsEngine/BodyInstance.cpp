@@ -385,6 +385,7 @@ FBodyInstance::FBodyInstance()
 	, bLockYRotation(false)
 	, bLockZRotation(false)
 	, bOverrideMaxAngularVelocity(false)
+	, bOverrideMaxLinearVelocity(false)
 	, bOverrideMaxDepenetrationVelocity(false)
 	, bOverrideWalkableSlopeOnInstance(false)
 	, bOverrideIterationCounts(false)
@@ -416,6 +417,9 @@ FBodyInstance::FBodyInstance()
 	, BodyInstanceOwner(nullptr)
 {
 	MaxAngularVelocity = UPhysicsSettings::Get()->MaxAngularVelocity;
+	// There is no project setting for the max linear velocity, and by default there is no limit. This value is used
+	// only if bOverrideMaxLinearVelocity is true. Note that a value of zero then stops all linear motion.
+	MaxLinearVelocity = 0.f;
 }
 
 FBodyInstance::~FBodyInstance() = default;
@@ -1329,7 +1333,7 @@ void TInitBodiesHelperBase<InAllocatorType>::CreateActor_AssumesLocked(FBodyInst
 		FPhysicsInterface::SetPartialIslandSleepAllowed_AssumesLocked(ActorHandle, Instance->IsPartialIslandSleepAllowed());
 		FPhysicsInterface::SetIsKinematic_AssumesLocked(ActorHandle, !Instance->ShouldInstanceSimulatingPhysics());
 
-		FPhysicsInterface::SetMaxLinearVelocity_AssumesLocked(ActorHandle, FMath::Sqrt(TNumericLimits<float>::Max()));
+		FPhysicsInterface::SetMaxLinearVelocity_AssumesLocked(ActorHandle, Instance->GetMaxLinearVelocity());
 		FPhysicsInterface::SetSmoothEdgeCollisionsEnabled_AssumesLocked(ActorHandle, Instance->bSmoothEdgeCollisions);
 		FPhysicsInterface::SetInertiaConditioningEnabled_AssumesLocked(ActorHandle, Instance->IsInertiaConditioningEnabled());
 		FPhysicsInterface::SetGyroscopicTorqueEnabled_AssumesLocked(ActorHandle, Instance->bGyroscopicTorqueEnabled);
@@ -3693,6 +3697,10 @@ void FBodyInstance::SetMaxAngularVelocityInRadians(float NewMaxAngVel, bool bAdd
 {
 	float NewMaxInDegrees = FMath::RadiansToDegrees(NewMaxAngVel);
 
+	// The physics interface squares the limit, so a negative value would act as its absolute value while the getter
+	// returned the negative value. A negative result is applied and stored as zero, so the getter matches the applied
+	// limit. With bAddToCurrent, a negative NewMaxAngVel reduces the limit, so the result is clamped after the
+	// addition.
 	FPhysicsCommand::ExecuteWrite(GetPhysicsActor(), [&](const FPhysicsActorHandle& Actor)
 	{
 		if (bAddToCurrent)
@@ -3703,15 +3711,39 @@ void FBodyInstance::SetMaxAngularVelocityInRadians(float NewMaxAngVel, bool bAdd
 			NewMaxInDegrees += OldValueInDegrees;
 		}
 
-		FPhysicsInterface::SetMaxAngularVelocity_AssumesLocked(Actor, NewMaxAngVel);
+		FPhysicsInterface::SetMaxAngularVelocity_AssumesLocked(Actor, FMath::Max(NewMaxAngVel, 0.f));
 	});
 
-	MaxAngularVelocity = NewMaxInDegrees;
+	MaxAngularVelocity = FMath::Max(NewMaxInDegrees, 0.f);
 
 	if(bUpdateOverrideMaxAngularVelocity)
 	{
 		bOverrideMaxAngularVelocity = true;
 	}
+}
+
+float FBodyInstance::GetMaxLinearVelocity() const
+{
+	return bOverrideMaxLinearVelocity ? MaxLinearVelocity : TNumericLimits<float>::Max();
+}
+
+void FBodyInstance::SetMaxLinearVelocity(float NewMaxLinearVelocity, bool bUpdateOverrideMaxLinearVelocity)
+{
+	// The physics interface squares the limit, so a negative value would act as its absolute value while the getter
+	// returned the negative value. Negative values are stored as zero, so the getter matches the applied limit.
+	MaxLinearVelocity = FMath::Max(NewMaxLinearVelocity, 0.f);
+	if (bUpdateOverrideMaxLinearVelocity)
+	{
+		bOverrideMaxLinearVelocity = true;
+	}
+
+	// The requested limit is applied even if the override is not updated, in the same way as
+	// SetMaxAngularVelocityInRadians
+	const float NewLimit = MaxLinearVelocity;
+	FPhysicsCommand::ExecuteWrite(GetPhysicsActor(), [NewLimit](const FPhysicsActorHandle& Actor)
+	{
+		FPhysicsInterface::SetMaxLinearVelocity_AssumesLocked(Actor, NewLimit);
+	});
 }
 
 void FBodyInstance::SetOverrideMaxDepenetrationVelocity(bool bInEnabled)
