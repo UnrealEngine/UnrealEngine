@@ -1471,6 +1471,20 @@ static FConfigCommandStream CalculateDiff(const FConfigFile& First, const FConfi
 	return Diff;
 }
 
+// A patch for when InMemoryFile is rebuilt from FinalCombinedLayers and SavedLayer. A patch can't restore the order of array
+// values, so the saved values come from re-applying SavedLayer and the patch only holds the changes made on top of them.
+static FConfigCommandStream CalculateRebuildPatch(const FConfigBranch& Branch)
+{
+	if (Branch.SavedLayer.Num() == 0)
+	{
+		return CalculateDiff(Branch.FinalCombinedLayers, Branch.InMemoryFile);
+	}
+
+	FConfigFile SavedBaseline = Branch.FinalCombinedLayers;
+	SavedBaseline.ApplyFile(&Branch.SavedLayer);
+	return CalculateDiff(SavedBaseline, Branch.InMemoryFile);
+}
+
 template<typename FileType>
 static bool BuildOutputString(FString& String, const FileType& FileToWrite)
 {
@@ -2008,7 +2022,7 @@ bool FConfigFile::ApplyFile(const FConfigCommandStream* File)
 			// before reading any in (we can't instantly tell if there will be 1 or N instances of the key)
 			if (File->bIsSavedConfigFile && !RemovedKeys.Contains(Key))
 			{
-				TargetSection->Remove(Key);
+				TargetSection->RemoveStable(Key);
 				RemovedKeys.Add(Key);
 				AddUniqueAccel.Invalidate(Key);
 			}
@@ -3321,7 +3335,7 @@ void FConfigFile::SetArray(const TCHAR* SectionName, const TCHAR* Key, const TAr
 {
 	FConfigSection* Section = FindOrAddSectionInternal(SectionName);
 
-	if (Section->Remove(Key) > 0)
+	if (Section->RemoveStable(Key) > 0)
 	{
 		Dirty = true;
 	}
@@ -3353,7 +3367,7 @@ void FConfigFile::SetArray(const TCHAR* SectionName, const TCHAR* Key, const TAr
 bool FConfigFile::SetInSection(const TCHAR* SectionName, FName Key, const FString& Value)
 {
 	FConfigSection* Section = FindOrAddSectionInternal(SectionName);
-	Section->Remove(Key);
+	Section->RemoveStable(Key);
 	Section->Add(Key, FConfigValue(Section, Key, Value));
 	Dirty = true;
 
@@ -3412,7 +3426,7 @@ bool FConfigFile::RemoveKeyFromSection(const TCHAR* SectionName, FName Key)
 		return false;
 	}
 
-	Section->Remove(Key);
+	Section->RemoveStable(Key);
 	Dirty = true;
 	
 	if (ChangeTracker != nullptr)
@@ -3450,7 +3464,7 @@ bool FConfigFile::ResetKeyInSection(const TCHAR* SectionName, FName Key)
 		return false;
 	}
 
-	Section->Remove(Key);
+	Section->RemoveStable(Key);
 
 	if (ChangeTracker != nullptr)
 	{
@@ -3796,10 +3810,6 @@ bool FConfigBranch::AddDynamicLayersToHierarchy(const TArray<FDynamicLayerInfo>&
 
 	// calculate a patch so we don't lose in-memory changes
 	FConfigCommandStream Patch;
-	if (bForceFullDynamicLayerUpdate)
-	{
-		Patch = CalculateDiff(FinalCombinedLayers, InMemoryFile);
-	}
 
 	TArray<FConfigCommandStream*> AddedLayers;
 	// layers the DynamicLayers list won't take ownership of, applied below and then freed on the way out
@@ -3819,12 +3829,6 @@ bool FConfigBranch::AddDynamicLayersToHierarchy(const TArray<FDynamicLayerInfo>&
 		bFoundAFile = true;
 		UE_CLOGF(bDumpIniLoadInfo, LogConfig, Display, "   Found %ls!", *Layer.Filename);
 
-		if (AddedLayers.Num() == 0 && !bForceFullDynamicLayerUpdate)
-		{
-			Patch = CalculateDiff(FinalCombinedLayers, InMemoryFile);
-			UE_LOGF(LogConfig, Verbose, "  .. calculating diff on first file");
-		}
-		
 		// make and read in the layer
 		FConfigCommandStream* DynamicLayer = new FConfigCommandStream;
 		FillFileFromDisk(DynamicLayer, Layer.Filename, true);
@@ -3909,6 +3913,7 @@ bool FConfigBranch::AddDynamicLayersToHierarchy(const TArray<FDynamicLayerInfo>&
 		// since commandline needs to trump the layers, we can't use this optimization if there are overrides
 		if (!bInsertedBeforeEnd && !bForceFullDynamicLayerUpdate && CommandLineOverrides.Num() == 0)
 		{
+			Patch = CalculateDiff(FinalCombinedLayers, InMemoryFile);
 			for (FConfigCommandStream* NewLayer : AddedLayers)
 			{
 				UE_LOGF(LogConfig, Verbose, "  .. reapplying layer with %d sections", NewLayer->Num());
@@ -3918,6 +3923,8 @@ bool FConfigBranch::AddDynamicLayersToHierarchy(const TArray<FDynamicLayerInfo>&
 		}
 		else
 		{
+			Patch = CalculateRebuildPatch(*this);
+
 			// rebuild
 			FinalCombinedLayers = CombinedStaticLayers;
 			UE_LOGF(LogConfig, Verbose, "  .. reapplying all dynamic layers");
@@ -3928,6 +3935,7 @@ bool FConfigBranch::AddDynamicLayersToHierarchy(const TArray<FDynamicLayerInfo>&
 			FinalCombinedLayers.ApplyFile(&CommandLineOverrides);
 			bool bOldSaveAllSections = InMemoryFile.bCanSaveAllSections;
 			InMemoryFile = FinalCombinedLayers;
+			InMemoryFile.ApplyFile(&SavedLayer);
 			InMemoryFile.bCanSaveAllSections = bOldSaveAllSections;
 		}
 
@@ -3957,7 +3965,7 @@ bool FConfigBranch::AddDynamicLayerStringToHierarchy(const FString& Filename, co
 	bool bInsertedAtEnd = false;
 
 	// calculate a patch so we don't lose in-memory changes
-	FConfigCommandStream Patch = CalculateDiff(FinalCombinedLayers, InMemoryFile);
+	FConfigCommandStream Patch;
 
 	FConfigCommandStream* DynamicLayer = nullptr;
 	FConfigCommandStream LocalLayer;
@@ -4024,6 +4032,8 @@ bool FConfigBranch::AddDynamicLayerStringToHierarchy(const FString& Filename, co
 	// then there's a chance of optimization
 	if (!bInsertedAtEnd || CommandLineOverrides.Num() > 0)
 	{
+		Patch = CalculateRebuildPatch(*this);
+
 		// rebuild
 		FinalCombinedLayers = CombinedStaticLayers;
 		for (DynamicLayerList::TIterator Node(DynamicLayers.GetHead()); Node; ++Node)
@@ -4033,10 +4043,12 @@ bool FConfigBranch::AddDynamicLayerStringToHierarchy(const FString& Filename, co
 		FinalCombinedLayers.ApplyFile(&CommandLineOverrides);
 		bool bOldSaveAllSections = InMemoryFile.bCanSaveAllSections;
 		InMemoryFile = FinalCombinedLayers;
+		InMemoryFile.ApplyFile(&SavedLayer);
 		InMemoryFile.bCanSaveAllSections = bOldSaveAllSections;
 	}
 	else
 	{
+		Patch = CalculateDiff(FinalCombinedLayers, InMemoryFile);
 		FinalCombinedLayers.ApplyFile(DynamicLayer);
 		InMemoryFile.ApplyFile(DynamicLayer);
 	}
@@ -4077,7 +4089,7 @@ bool FConfigBranch::RemoveDynamicLayersFromHierarchy(const TArray<FString>& File
 	}
 	
 	// calculate a patch so we don't lose in-memory changes
-	FConfigCommandStream Patch = CalculateDiff(FinalCombinedLayers, InMemoryFile);
+	FConfigCommandStream Patch = CalculateRebuildPatch(*this);
 
 	for (const FString& Filename : Filenames)
 	{
@@ -4109,6 +4121,7 @@ bool FConfigBranch::RemoveDynamicLayersFromHierarchy(const TArray<FString>& File
 	FinalCombinedLayers.ApplyFile(&CommandLineOverrides);
 	bool bOldSaveAllSections = InMemoryFile.bCanSaveAllSections;
 	InMemoryFile = FinalCombinedLayers;
+	InMemoryFile.ApplyFile(&SavedLayer);
 	InMemoryFile.bCanSaveAllSections = bOldSaveAllSections;
 
 	FinalCombinedLayers.Shrink();
@@ -4267,7 +4280,7 @@ void FConfigBranch::ReapplyLayers()
 #endif
 	
 	// calculate a patch so we don't lose in-memory changes
-	FConfigCommandStream Patch = CalculateDiff(FinalCombinedLayers, InMemoryFile);
+	FConfigCommandStream Patch = CalculateRebuildPatch(*this);
 
 	FinalCombinedLayers.Cleanup();
 	InMemoryFile.Cleanup();
@@ -4291,6 +4304,7 @@ void FConfigBranch::ReapplyLayers()
 
 	FinalCombinedLayers.ApplyFile(&CommandLineOverrides);
 	InMemoryFile = FinalCombinedLayers;
+	InMemoryFile.ApplyFile(&SavedLayer);
 	InMemoryFile.ApplyFile(&Patch);
 }
 
