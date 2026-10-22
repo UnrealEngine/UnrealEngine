@@ -3,6 +3,7 @@
 #include "Tools/CharacterEditAssetLock.h"
 
 // Core
+#include "HAL/PlatformTime.h"
 #include "Misc/AssertionMacros.h"
 #include "Templates/UnrealTemplate.h"
 
@@ -27,6 +28,16 @@ bool FCharacterEditAssetLock::IsHeld() const
 const FString& FCharacterEditAssetLock::GetHolderName() const
 {
 	return HolderName;
+}
+
+void FCharacterEditAssetLock::MarkUsed()
+{
+	LastUseTime = FPlatformTime::Seconds();
+}
+
+double FCharacterEditAssetLock::GetLastUseTime() const
+{
+	return LastUseTime;
 }
 
 FCharacterEditOperation::~FCharacterEditOperation()
@@ -73,6 +84,8 @@ void FCharacterEditOperation::Release()
 	if (Lock.IsValid())
 	{
 		check(Lock->bIsHeld);
+		// Finishing counts as use, so an operation longer than an idle timeout doesn't leave the asset looking idle.
+		Lock->MarkUsed();
 		Lock->bIsHeld = false;
 		Lock->HolderName.Reset();
 		Lock.Reset();

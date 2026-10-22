@@ -25,6 +25,9 @@ bool FCharacterEditAssetLockTest::RunTest(const FString& Parameters)
 
 	TestTrue(TEXT("The lock reports its asset"), Lock->GetAsset() == Asset.Get());
 	TestFalse(TEXT("A new lock is free"), Lock->IsHeld());
+	TestEqual(TEXT("A new lock has never been used"), Lock->GetLastUseTime(), 0.0);
+	Lock->MarkUsed();
+	TestTrue(TEXT("MarkUsed records when the asset was last used"), Lock->GetLastUseTime() > 0.0);
 
 	{
 		FCharacterEditOperation First = FCharacterEditOperation::TryBegin(Lock, TEXT("first"));
@@ -49,6 +52,14 @@ bool FCharacterEditAssetLockTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("The lock can be taken again once released"), Scoped.IsAcquired());
 	}
 	TestFalse(TEXT("Destroying an operation frees the lock"), Lock->IsHeld());
+
+	{
+		const TSharedRef<FCharacterEditAssetLock> Fresh = MakeShared<FCharacterEditAssetLock>(Asset.Get());
+		FCharacterEditOperation Operation = FCharacterEditOperation::TryBegin(Fresh, TEXT("timed"));
+		TestEqual(TEXT("Taking the lock alone records no use"), Fresh->GetLastUseTime(), 0.0);
+		Operation.Release();
+		TestTrue(TEXT("Finishing an operation records a use"), Fresh->GetLastUseTime() > 0.0);
+	}
 
 	Asset->MarkAsGarbage();
 	TestNull(TEXT("The lock forgets an asset that has gone"), Lock->GetAsset());

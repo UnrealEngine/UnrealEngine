@@ -47,12 +47,15 @@ UObject* UCharacterEditToolBase::GetEditedAsset() const
 
 bool UCharacterEditToolBase::CheckScriptAttached(const FString& InOperationName) const
 {
-	if (!GetEditedAsset())
+	const TSharedPtr<FCharacterEditAssetLock> Lock = AssetLock.Pin();
+	if (!Lock.IsValid() || !Lock->GetAsset())
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: tool '%s' is no longer attached to an asset; get the tool again from the character editing subsystem."),
 			*InOperationName, *ToolName.ToString()));
 		return false;
 	}
+
+	Lock->MarkUsed();
 	return true;
 }
 

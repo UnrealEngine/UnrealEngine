@@ -26,7 +26,10 @@ class UCharacterEditToolRegistry : public UObject
 	GENERATED_BODY()
 
 public:
-	/** Registers a tool under its ToolName (must be set). Returns false if the tool is null or unnamed. */
+	/**
+	 * Registers a tool under its ToolName (must be set), taking over its shutdown. Returns false if the tool is null,
+	 * unnamed or its name is taken by another tool; a refused tool is shut down at once. Registering a tool again is a no-op.
+	 */
 	UE_API bool Register(UCharacterEditToolBase* InTool);
 
 	/** Finds a registered tool by name, or null if none is registered under that name. */

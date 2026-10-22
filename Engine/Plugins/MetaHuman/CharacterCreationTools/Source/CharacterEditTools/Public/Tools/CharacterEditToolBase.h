@@ -65,7 +65,11 @@ protected:
 	 */
 	UE_API FCharacterEditOperation BeginScriptOperation(const FString& InOperationName) const;
 
-	/** For script-facing queries: raises a script error and returns false when the tool is detached or its asset has gone. */
+	/**
+	 * For script-facing queries: raises a script error and returns false when the tool is detached or its asset has gone.
+	 * Every script entry point must call this or BeginScriptOperation, which also records the use so the asset's session
+	 * doesn't time out while a script holds the tool.
+	 */
 	UE_API bool CheckScriptAttached(const FString& InOperationName) const;
 
 	/** Broadcasts OnChanged only (live edit, no persist). */
