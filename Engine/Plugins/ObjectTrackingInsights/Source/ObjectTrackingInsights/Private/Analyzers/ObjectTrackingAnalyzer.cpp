@@ -22,6 +22,7 @@ void FObjectTrackingAnalyzer::OnAnalysisBegin(const FOnAnalysisContext& Context)
 	Builder.RouteEvent(RouteId_ObjectUpdate, "ObjectTracking", "ObjectUpdate");
 	Builder.RouteEvent(RouteId_ObjectEvent, "ObjectTracking", "ObjectEvent");
 	Builder.RouteEvent(RouteId_ObjectDeactivation, "ObjectTracking", "ObjectDeactivation");
+	Builder.RouteEvent(RouteId_ObjectProperty, "ObjectTracking", "ObjectProperty");
 }
 
 bool FObjectTrackingAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context)
@@ -116,6 +117,29 @@ bool FObjectTrackingAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEve
 		uint64 WorldId = EventData.GetValue<uint64>("WorldId");
 
 		Provider.AppendObjectDeactivation(WorldId, Context.EventTime.AsSeconds(Cycle), ObjectId);
+		break;
+	}
+
+	case RouteId_ObjectProperty:
+	{
+		uint64 ObjectId = EventData.GetValue<uint64>("ObjectId");
+		uint64 Cycle = EventData.GetValue<uint64>("Cycle");
+		uint64 WorldId = EventData.GetValue<uint64>("WorldId");
+
+		FWideStringView Key;
+		EventData.GetString("Key", Key);
+		if (Key.IsEmpty())
+		{
+			UE_LOGF(LogObjectTrackingInsights, Warning, "Malformed ObjectProperty event: empty key. Skipping.");
+			break;
+		}
+
+		FWideStringView Value;
+		EventData.GetString("Value", Value);
+
+		// A null value means the property was cleared.
+		const TCHAR* StoredValue = Value.IsEmpty() ? nullptr : Session.StoreString(Value);
+		Provider.AppendObjectProperty(WorldId, Context.EventTime.AsSeconds(Cycle), ObjectId, Session.StoreString(Key), StoredValue);
 		break;
 	}
 	}

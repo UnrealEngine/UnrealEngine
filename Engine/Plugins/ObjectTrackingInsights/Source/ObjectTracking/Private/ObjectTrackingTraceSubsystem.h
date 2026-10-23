@@ -43,6 +43,8 @@ public:
 	void RecordObjectEvent(uint64 InObjectId, FStringView InEventName, const FVector& InLocation);
 
 	void RecordActorEvent(AActor* InActor, FStringView InEventName, const TOptional<FVector> InLocation);
+
+	void SetObjectProperty(uint64 InObjectId, FStringView InKey, FStringView InValue);
 #endif // UE_TRACE_OBJECT_TRACKING_ENABLED
 
 private:
@@ -56,6 +58,8 @@ private:
 
 	// Emits an ObjectUpdate for the given position.
 	void TraceObjectLocation(uint64 InObjectId, const FVector& InLocation);
+
+	void TraceObjectProperty(uint64 InObjectId, FStringView InKey, FStringView InValue);
 
 	// Schedule an async task to emit identities from the game thread.
 	void ScheduleEmitIdentities();
@@ -95,6 +99,19 @@ private:
 	// All tracked objects and their descriptions. Maintained on the game thread regardless of channel
 	// state, so identities can be re-emitted when the channel turns on or a new connection is established.
 	TMap<uint64, FTrackedObjectDescription> KnownObjects;
+
+	struct FTrackedObjectProperty
+	{
+		FString Key;
+		FString Value;
+	};
+
+	// Last traced properties per object, to only trace changes and to re-emit them on a new connection. Few keys per object,
+	// searched linearly with a case-sensitive compare to match how Insights distinguishes keys.
+	// Kept separately from KnownObjects because properties can be set before the object is registered (e.g. by gameplay
+	// code reacting to a spawn before the actor tracker sees it). Dropped on UnregisterObject, like Insights does on deactivation.
+	// Unlike KnownObjects, only maintained while the channel is on (emptied when it turns off) so properties cost nothing otherwise.
+	TMap<uint64, TArray<FTrackedObjectProperty>> ObjectProperties;
 
 	// Subscriptions driving (re-)push and flush: a new trace connection, a closed connection, and the channel
 	// toggling on/off.

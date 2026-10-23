@@ -27,7 +27,8 @@ private:
 		RouteId_ObjectDescription,
 		RouteId_ObjectUpdate,
 		RouteId_ObjectEvent,
-		RouteId_ObjectDeactivation
+		RouteId_ObjectDeactivation,
+		RouteId_ObjectProperty
 	};
 
 	TraceServices::IAnalysisSession& Session;

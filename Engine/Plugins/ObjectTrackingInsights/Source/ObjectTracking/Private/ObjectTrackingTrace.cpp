@@ -8,6 +8,7 @@
 
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "ObjectTrace.h"
 #include "ObjectTrackingChannel.h"
 #include "Trace/Trace.inl"
 
@@ -86,6 +87,36 @@ void FObjectTrackingTrace::RecordActorEvent(AActor* InActor, FStringView InEvent
 	if (UObjectTrackingTraceSubsystem* Subsystem = GetObjectTrackingSubsystem(InActor))
 	{
 		Subsystem->RecordActorEvent(InActor, InEventName, InLocation);
+	}
+#endif
+}
+
+void FObjectTrackingTrace::SetObjectProperty(const UObject* WorldContextObject, uint64 InObjectId, FStringView InKey, FStringView InValue)
+{
+#if UE_TRACE_OBJECT_TRACKING_ENABLED
+	// Properties are not recorded while the channel is off.
+	if (!IsTracing())
+	{
+		return;
+	}
+	if (UObjectTrackingTraceSubsystem* Subsystem = GetObjectTrackingSubsystem(WorldContextObject))
+	{
+		Subsystem->SetObjectProperty(InObjectId, InKey, InValue);
+	}
+#endif
+}
+
+void FObjectTrackingTrace::SetActorProperty(AActor* InActor, FStringView InKey, FStringView InValue)
+{
+#if UE_TRACE_OBJECT_TRACKING_ENABLED
+	// Properties are not recorded while the channel is off.
+	if (!IsTracing())
+	{
+		return;
+	}
+	if (UObjectTrackingTraceSubsystem* Subsystem = GetObjectTrackingSubsystem(InActor))
+	{
+		Subsystem->SetObjectProperty(FObjectTrace::GetObjectId(InActor), InKey, InValue);
 	}
 #endif
 }

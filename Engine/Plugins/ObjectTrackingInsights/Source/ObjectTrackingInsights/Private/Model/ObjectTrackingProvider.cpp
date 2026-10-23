@@ -116,6 +116,9 @@ void FObjectTrackingProvider::AppendWorldEnd(uint64 InWorldId, double InTimestam
 			}
 		}
 
+		// Like a deactivation: the runtime forgets property values when the channel turns off, so they are unknown until set again.
+		ClearAllObjectProperties(InWorldId, InTimestamp);
+
 		++ChangeSerial;
 	}
 }
@@ -204,6 +207,88 @@ void FObjectTrackingProvider::AppendObjectDeactivation(uint64 InWorldId, double 
 				Record->Spans.Last().End = InTimestamp;
 				++ChangeSerial;
 			}
+		}
+	}
+
+	// The runtime forgets an unregistered object's properties, so they are unknown until set again if it comes back
+	// (e.g. the actor tracker stops then resumes tracking a live actor).
+	ClearObjectProperties(InWorldId, InTimestamp, InObjectId);
+}
+
+void FObjectTrackingProvider::AppendObjectProperty(uint64 InWorldId, double InTimestamp, uint64 InObjectId, const TCHAR* InKey, const TCHAR* InValue)
+{
+	Session.WriteAccessCheck();
+
+	// Keys and values are interned session strings (see the analyzer), so equal strings share the same pointer.
+	TArray<FPropertyTimeline>& Timelines = ObjectPropertiesPerWorld.FindOrAdd(InWorldId).FindOrAdd(InObjectId);
+	FPropertyTimeline* Timeline = Timelines.FindByPredicate([InKey](const FPropertyTimeline& Candidate) { return Candidate.Key == InKey; });
+	if (!Timeline)
+	{
+		Timeline = &Timelines.AddDefaulted_GetRef();
+		Timeline->Key = InKey;
+	}
+
+	checkSlow(Timeline->Changes.Num() == 0 || Timeline->Changes.Last().Timestamp <= InTimestamp);
+	FPropertyChange& Change = Timeline->Changes.AddDefaulted_GetRef();
+	Change.Timestamp = InTimestamp;
+	Change.Value = InValue;
+
+	FPropertyKeyValues* KeyValues = PropertyKeyValues.FindByPredicate(
+		[InKey](const FPropertyKeyValues& Candidate) { return Candidate.Key == InKey; });
+	if (!KeyValues)
+	{
+		KeyValues = &PropertyKeyValues.AddDefaulted_GetRef();
+		KeyValues->Key = InKey;
+		++FilterSetSerial;
+	}
+
+	// Few values per filterable key, and they change rarely: a linear search on the interned pointers is enough.
+	if (InValue && !KeyValues->bTooManyValues && !KeyValues->Values.Contains(InValue))
+	{
+		if (KeyValues->Values.Num() >= MaxFilterableValuesPerKey)
+		{
+			// Not useful as a filter anymore. Stop tracking values so per-object values stay cheap to append.
+			KeyValues->bTooManyValues = true;
+			KeyValues->Values.Empty();
+		}
+		else
+		{
+			KeyValues->Values.Add(InValue);
+		}
+		++FilterSetSerial;
+	}
+
+	++ChangeSerial;
+}
+
+void FObjectTrackingProvider::ClearAllObjectProperties(uint64 InWorldId, double InTimestamp)
+{
+	if (TMap<uint64, TArray<FPropertyTimeline>>* ObjectsProperties = ObjectPropertiesPerWorld.Find(InWorldId))
+	{
+		for (TPair<uint64, TArray<FPropertyTimeline>>& ObjectPair : *ObjectsProperties)
+		{
+			ClearPropertyTimelines(ObjectPair.Value, InTimestamp);
+		}
+	}
+}
+
+void FObjectTrackingProvider::ClearObjectProperties(uint64 InWorldId, double InTimestamp, uint64 InObjectId)
+{
+	TMap<uint64, TArray<FPropertyTimeline>>* ObjectsProperties = ObjectPropertiesPerWorld.Find(InWorldId);
+	if (TArray<FPropertyTimeline>* Timelines = ObjectsProperties ? ObjectsProperties->Find(InObjectId) : nullptr)
+	{
+		ClearPropertyTimelines(*Timelines, InTimestamp);
+	}
+}
+
+void FObjectTrackingProvider::ClearPropertyTimelines(TArray<FPropertyTimeline>& InOutTimelines, double InTimestamp)
+{
+	for (FPropertyTimeline& Timeline : InOutTimelines)
+	{
+		if (Timeline.Changes.Num() > 0 && Timeline.Changes.Last().Value)
+		{
+			// Value defaults to nullptr: cleared.
+			Timeline.Changes.AddDefaulted_GetRef().Timestamp = InTimestamp;
 		}
 	}
 }
@@ -413,5 +498,47 @@ void FObjectTrackingProvider::EnumerateEventsInRange(uint64 InWorldId, double In
 	for (uint64 Index = StartIndex; Index < NumEvents && Events[Index].Timestamp <= InEndTime; ++Index)
 	{
 		InCallback(Events[Index]);
+	}
+}
+
+void FObjectTrackingProvider::EnumerateObjectPropertiesAtTime(uint64 InWorldId, uint64 InObjectId, double InTime,
+	TFunctionRef<void(const FTrackedObjectProperty&)> InCallback) const
+{
+	Session.ReadAccessCheck();
+
+	const TMap<uint64, TArray<FPropertyTimeline>>* ObjectsProperties = ObjectPropertiesPerWorld.Find(InWorldId);
+	const TArray<FPropertyTimeline>* Timelines = ObjectsProperties ? ObjectsProperties->Find(InObjectId) : nullptr;
+	if (!Timelines)
+	{
+		return;
+	}
+
+	for (const FPropertyTimeline& Timeline : *Timelines)
+	{
+		const int32 ChangeIndex = Algo::UpperBoundBy(Timeline.Changes, InTime, [](const FPropertyChange& Change) { return Change.Timestamp; });
+		if (ChangeIndex == 0)
+		{
+			continue; // Not set yet at InTime
+		}
+
+		const FPropertyChange& Change = Timeline.Changes[ChangeIndex - 1];
+		if (!Change.Value)
+		{
+			continue; // Cleared
+		}
+
+		FTrackedObjectProperty Property;
+		Property.Key = Timeline.Key;
+		Property.Value = Change.Value;
+		InCallback(Property);
+	}
+}
+
+void FObjectTrackingProvider::EnumeratePropertyKeys(TFunctionRef<void(const TCHAR*, TConstArrayView<const TCHAR*>, bool)> InCallback) const
+{
+	Session.ReadAccessCheck();
+	for (const FPropertyKeyValues& KeyValues : PropertyKeyValues)
+	{
+		InCallback(KeyValues.Key, KeyValues.Values, KeyValues.bTooManyValues);
 	}
 }

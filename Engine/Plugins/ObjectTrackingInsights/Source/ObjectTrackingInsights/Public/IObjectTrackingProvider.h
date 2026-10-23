@@ -56,6 +56,15 @@ struct FTrackedObjectEvent
 	FVector Location = FVector::ZeroVector;
 };
 
+/** Value of an object's property at a given time. */
+struct FTrackedObjectProperty
+{
+	/** Name of the property. */
+	const TCHAR* Key = nullptr;
+	/** Value of the property. Never empty: cleared properties are not reported. */
+	const TCHAR* Value = nullptr;
+};
+
 /**
  * Interface for tracked-object data recovered from an ObjectTracking trace.
  * All the public methods of this class require the caller to hold a TraceServices::FAnalysisSessionReadScope on the owning analysis session
@@ -93,6 +102,22 @@ public:
 	virtual void EnumerateEventTypes(TFunctionRef<void(const TCHAR*)> InCallback) const = 0;
 	/** Events (across all objects of this world) whose timestamp falls in [InStartTime, InEndTime]. */
 	virtual void EnumerateEventsInRange(uint64 InWorldId, double InStartTime, double InEndTime, TFunctionRef<void(const FTrackedObjectEvent&)> InCallback) const = 0;
+
+	/** Maximum number of distinct values a property key can have and still be listed by EnumeratePropertyKeys. */
+	static constexpr int32 MaxFilterableValuesPerKey = 256;
+
+	/**
+	 * Properties of this object that are set at InTime, in the order their keys were first seen for this object.
+	 * Keys and values are session strings: equal strings share the same pointer, and compare case-sensitively.
+	 */
+	virtual void EnumerateObjectPropertiesAtTime(uint64 InWorldId, uint64 InObjectId, double InTime,
+		TFunctionRef<void(const FTrackedObjectProperty&)> InCallback) const = 0;
+	/**
+	 * Distinct property keys and the distinct values seen for each (for filtering). Keys with more than
+	 * MaxFilterableValuesPerKey values (e.g. per-object names) report no values and bTooManyValues.
+	 */
+	virtual void EnumeratePropertyKeys(
+		TFunctionRef<void(const TCHAR* /*Key*/, TConstArrayView<const TCHAR*> /*Values*/, bool /*bTooManyValues*/)> InCallback) const = 0;
 };
 
 UE_API FName GetObjectTrackingProviderName();

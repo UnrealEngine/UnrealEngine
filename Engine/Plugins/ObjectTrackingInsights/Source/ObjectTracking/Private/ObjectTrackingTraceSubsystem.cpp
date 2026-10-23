@@ -73,6 +73,15 @@ UE_TRACE_EVENT_BEGIN(ObjectTracking, ObjectDeactivation)
 	UE_TRACE_EVENT_FIELD(uint64, WorldId)
 UE_TRACE_EVENT_END()
 
+// New value of an object's property, which holds until the next ObjectProperty with the same Key. An empty Value clears it.
+UE_TRACE_EVENT_BEGIN(ObjectTracking, ObjectProperty)
+	UE_TRACE_EVENT_FIELD(uint64, ObjectId)
+	UE_TRACE_EVENT_FIELD(uint64, Cycle)
+	UE_TRACE_EVENT_FIELD(uint64, WorldId)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Key)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Value)
+UE_TRACE_EVENT_END()
+
 #endif // UE_TRACE_OBJECT_TRACKING_ENABLED
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -255,6 +264,16 @@ void UObjectTrackingTraceSubsystem::EmitIdentities()
 			TraceObjectLocation(Pair.Key, Pair.Value.LastKnownLocation.GetValue());
 		}
 	}
+
+	// A new connection while the channel stays on (e.g. Trace.Send to another destination) would otherwise miss every state
+	// set before it connected. Empty when the channel was just enabled.
+	for (const TPair<uint64, TArray<FTrackedObjectProperty>>& ObjectPair : ObjectProperties)
+	{
+		for (const FTrackedObjectProperty& Property : ObjectPair.Value)
+		{
+			TraceObjectProperty(ObjectPair.Key, Property.Key, Property.Value);
+		}
+	}
 }
 
 void UObjectTrackingTraceSubsystem::OnConnectionClosed()
@@ -294,6 +313,10 @@ void UObjectTrackingTraceSubsystem::ScheduleWorldEnd()
 		if (UObjectTrackingTraceSubsystem* Subsystem = WeakThis.Get())
 		{
 			Subsystem->TraceWorldEnd();
+
+			// Property changes are not tracked while the channel is off (the macros skip the calls), so these values would go
+			// stale. Insights ends every property of this world at the WorldEnd: both sides agree they are unknown until set again.
+			Subsystem->ObjectProperties.Empty();
 		}
 	});
 }
@@ -356,6 +379,9 @@ void UObjectTrackingTraceSubsystem::UnregisterObject(uint64 InObjectId)
 
 	const bool bWasKnown = KnownObjects.Remove(InObjectId) > 0;
 
+	// No need to trace the clears: Insights ends the object's properties on deactivation. Unknown objects aren't drawn.
+	ObjectProperties.Remove(InObjectId);
+
 	if (bWasKnown && UE_TRACE_CHANNELEXPR_IS_ENABLED(ObjectTrackingChannel))
 	{
 		const uint64 Cycle = FPlatformTime::Cycles64();
@@ -417,6 +443,63 @@ void UObjectTrackingTraceSubsystem::RecordActorEvent(AActor* InActor, FStringVie
 	const FVector ActorLocation = InActor->GetActorLocation();
 	UpdateObjectLocation(ObjectId, ActorLocation);
 	RecordObjectEvent(ObjectId, InEventName, InLocation.IsSet() ? InLocation.GetValue() : ActorLocation);
+}
+
+void UObjectTrackingTraceSubsystem::TraceObjectProperty(uint64 InObjectId, FStringView InKey, FStringView InValue)
+{
+	const uint64 Cycle = FPlatformTime::Cycles64();
+	UE_TRACE_LOG(ObjectTracking, ObjectProperty, ObjectTrackingChannel)
+		<< ObjectProperty.ObjectId(InObjectId)
+		<< ObjectProperty.Cycle(Cycle)
+		<< ObjectProperty.WorldId(WorldId)
+		<< ObjectProperty.Key(InKey.GetData(), InKey.Len())
+		<< ObjectProperty.Value(InValue.GetData(), InValue.Len());
+}
+
+void UObjectTrackingTraceSubsystem::SetObjectProperty(uint64 InObjectId, FStringView InKey, FStringView InValue)
+{
+	if (InKey.IsEmpty() || !UE_TRACE_CHANNELEXPR_IS_ENABLED(ObjectTrackingChannel))
+	{
+		return;
+	}
+
+	check(IsInGameThread());
+
+	auto MatchesKey = [InKey](const FTrackedObjectProperty& Candidate) { return InKey.Equals(Candidate.Key, ESearchCase::CaseSensitive); };
+
+	if (InValue.IsEmpty())
+	{
+		TArray<FTrackedObjectProperty>* Properties = ObjectProperties.Find(InObjectId);
+		if (!Properties || Properties->RemoveAllSwap(MatchesKey) == 0)
+		{
+			return; // Wasn't set, nothing to clear
+		}
+		if (Properties->IsEmpty())
+		{
+			ObjectProperties.Remove(InObjectId);
+		}
+	}
+	else
+	{
+		TArray<FTrackedObjectProperty>& Properties = ObjectProperties.FindOrAdd(InObjectId);
+		if (FTrackedObjectProperty* Existing = Properties.FindByPredicate(MatchesKey))
+		{
+			if (InValue.Equals(Existing->Value, ESearchCase::CaseSensitive))
+			{
+				return; // Unchanged, nothing to emit
+			}
+			Existing->Value = FString(InValue);
+		}
+		else
+		{
+			Properties.Add(FTrackedObjectProperty{ FString(InKey), FString(InValue) });
+		}
+	}
+
+	TraceWorldInfo();
+	TraceObjectProperty(InObjectId, InKey, InValue);
+	UE_LOGF(LogObjectTracking, VeryVerbose, "ObjectTracking: property '%.*ls'='%.*ls' for object Id=0x%llX.",
+		InKey.Len(), InKey.GetData(), InValue.Len(), InValue.GetData(), InObjectId);
 }
 
 #endif // UE_TRACE_OBJECT_TRACKING_ENABLED

@@ -62,6 +62,20 @@ public:
 	bool IsEventTypeVisible(const FString& InEventType) const;
 	void SetEventTypeVisible(const FString& InEventType, bool bInVisible);
 
+	/**
+	 * Distinct property keys and their values seen in the trace (for building filter checkboxes). Keys with too many values
+	 * to filter report no values and bTooManyValues.
+	 * Objects whose current value of a key is hidden are not drawn. Objects without that key are unaffected.
+	 * Keys and values are case-sensitive.
+	 */
+	void EnumeratePropertyKeys(
+		TFunctionRef<void(const FString& /*Key*/, const TArray<FString>& /*Values*/, bool /*bTooManyValues*/)> InCallback) const;
+	bool IsPropertyValueVisible(const FString& InKey, const FString& InValue) const;
+	void SetPropertyValueVisible(const FString& InKey, const FString& InValue, bool bInVisible);
+
+	/** Makes every value of this key visible again, e.g. when the key can no longer be filtered. */
+	void SetAllPropertyValuesVisible(const FString& InKey);
+
 	/** Per-category render settings. */
 	const FObjectTrackingCategoryRenderSettings& GetCategoryRenderSettings(const FString& InCategory) const;
 
@@ -80,6 +94,12 @@ public:
 private:
 	bool IsCategoryVisibleByName(const TCHAR* InCategory) const;
 	bool IsEventTypeVisibleByName(const TCHAR* InEventType) const;
+
+	/** Whether an object is drawn at this time: category and property filters. Caller must hold a session read scope. */
+	bool IsObjectVisible(uint64 InWorldId, uint64 InObjectId, const TCHAR* InCategory, double InTime) const;
+
+	/** Calls InCallback for each property of the object behind this marker, if it's an object marker. Acquires its own session read scope. */
+	void EnumerateMarkerProperties(uint64 InMarkerId, TFunctionRef<void(const FTrackedObjectProperty&)> InCallback) const;
 
 	/** Render-settings override for a category by name (no FString allocation), or nullptr when it uses defaults. */
 	const FObjectTrackingCategoryRenderSettings* FindCategoryRenderSettings(const TCHAR* InCategory) const;
@@ -126,6 +146,28 @@ private:
 	// Visibility overrides keyed by string; absence means visible (default on).
 	TMap<FString, bool> CategoryVisibility;
 	TMap<FString, bool> EventTypeVisibility;
+
+	struct FHiddenPropertyValue
+	{
+		FString Key;
+		FString Value;
+	};
+
+	// Hidden property values; anything else is visible. Usually a handful, checked linearly with a case-sensitive compare
+	// to match how the trace distinguishes keys and values.
+	TArray<FHiddenPropertyValue> HiddenPropertyValues;
+
+	struct FMarkerSource
+	{
+		uint64 WorldId = 0;
+		// 0 for event markers.
+		uint64 ObjectId = 0;
+	};
+
+	// Source object of each marker emitted by the last EnumerateMarkers, indexed by Marker.Id - 1, so the tooltip can query
+	// properties on demand instead of every enumeration paying for them. Hit-tested markers come from that same enumeration.
+	TArray<FMarkerSource> MarkerSources;
+	double MarkerSourcesTime = 0.0;
 
 	// Render customization settings for each category (default when not in the map)
 	// Persisted to Insights settings ini

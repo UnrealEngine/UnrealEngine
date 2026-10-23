@@ -18,6 +18,7 @@ public:
 	void AppendObjectUpdate(uint64 InWorldId, double InTimestamp, uint64 InObjectId, FVector InLocation);
 	void AppendObjectEvent(uint64 InWorldId, double InTimestamp, uint64 InObjectId, const TCHAR* InEventName, FVector InLocation);
 	void AppendObjectDeactivation(uint64 InWorldId, double InTimestamp, uint64 InObjectId);
+	void AppendObjectProperty(uint64 InWorldId, double InTimestamp, uint64 InObjectId, const TCHAR* InKey, const TCHAR* InValue);
 
 	//~ Begin IObjectTrackingProvider Interface
 	virtual uint32 GetChangeSerial() const override;
@@ -38,6 +39,10 @@ public:
 	virtual void EnumerateCategories(TFunctionRef<void(const TCHAR*)> InCallback) const override;
 	virtual void EnumerateEventTypes(TFunctionRef<void(const TCHAR*)> InCallback) const override;
 	virtual void EnumerateEventsInRange(uint64 InWorldId, double InStartTime, double InEndTime, TFunctionRef<void(const FTrackedObjectEvent&)> InCallback) const override;
+
+	virtual void EnumerateObjectPropertiesAtTime(uint64 InWorldId, uint64 InObjectId, double InTime,
+		TFunctionRef<void(const FTrackedObjectProperty&)> InCallback) const override;
+	virtual void EnumeratePropertyKeys(TFunctionRef<void(const TCHAR*, TConstArrayView<const TCHAR*>, bool)> InCallback) const override;
 	//~ End IObjectTrackingProvider Interface
 
 private:
@@ -105,4 +110,41 @@ private:
 	// Distinct category / event-type strings (interned session strings), for the filter UI.
 	TArray<const TCHAR*> Categories;
 	TArray<const TCHAR*> EventTypes;
+
+	struct FPropertyChange
+	{
+		double Timestamp = 0.0;
+		// nullptr when the property was cleared.
+		const TCHAR* Value = nullptr;
+	};
+
+	// Chronological changes of one property of one object. Properties change rarely, so these stay small.
+	struct FPropertyTimeline
+	{
+		const TCHAR* Key = nullptr;
+		TArray<FPropertyChange> Changes;
+	};
+
+	// Per world -> per object -> one timeline per key. Separate from ObjectsPerWorld because properties can arrive
+	// before the object's description, and an object without a description must not be enumerated.
+	TMap<uint64, TMap<uint64, TArray<FPropertyTimeline>>> ObjectPropertiesPerWorld;
+
+	struct FPropertyKeyValues
+	{
+		const TCHAR* Key = nullptr;
+		// Distinct values in first-seen order. Emptied once the key has too many values to be filterable.
+		TArray<const TCHAR*> Values;
+		bool bTooManyValues = false;
+	};
+
+	// Distinct non-empty values seen per property key, for the filter UI.
+	TArray<FPropertyKeyValues> PropertyKeyValues;
+
+	// Appends a cleared change to every property of this world that is set, at InTimestamp.
+	void ClearAllObjectProperties(uint64 InWorldId, double InTimestamp);
+
+	// Same for the properties of one object, e.g. on its deactivation.
+	void ClearObjectProperties(uint64 InWorldId, double InTimestamp, uint64 InObjectId);
+
+	static void ClearPropertyTimelines(TArray<FPropertyTimeline>& InOutTimelines, double InTimestamp);
 };

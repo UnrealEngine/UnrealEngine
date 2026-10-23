@@ -35,13 +35,14 @@ private:
 	float GetTrailLength() const;
 	void OnTrailLengthChanged(float InValue);
 
-	// Dynamic category / event filter lists
+	// Dynamic category / event / property filter lists
 	void RebuildDynamicFilters();
 
 	FObjectTrackingSpatialPlotViewExtender* Extender = nullptr;
 
 	TSharedPtr<SVerticalBox> CategoryContainer;
 	TSharedPtr<SVerticalBox> EventContainer;
+	TSharedPtr<SVerticalBox> PropertyContainer;
 
 	// Filter-set serial as of the last rebuild.
 	uint32 CachedFilterSetSerial = 0;

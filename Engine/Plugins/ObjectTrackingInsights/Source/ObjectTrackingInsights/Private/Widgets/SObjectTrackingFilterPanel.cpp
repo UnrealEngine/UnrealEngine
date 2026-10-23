@@ -2,6 +2,7 @@
 
 #include "Widgets/SObjectTrackingFilterPanel.h"
 
+#include "IObjectTrackingProvider.h"
 #include "Styling/AppStyle.h"
 #include "ViewModels/ObjectTrackingSpatialPlotViewExtender.h"
 #include "Widgets/SBoxPanel.h"
@@ -95,6 +96,22 @@ void SObjectTrackingFilterPanel::Construct(const FArguments& InArgs)
 			SAssignNew(EventContainer, SVerticalBox)
 		]
 
+		// Properties section
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.Padding(4.0f, 8.0f, 4.0f, 2.0f)
+		[
+			SNew(STextBlock)
+			.Text(LOCTEXT("PropertiesHeader", "Properties"))
+			.ToolTipText(LOCTEXT("PropertiesHeaderTooltip", "Hide objects whose current value of a property is unchecked"))
+		]
+
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		[
+			SAssignNew(PropertyContainer, SVerticalBox)
+		]
+
 		// Reset all per-category render customizations.
 		+ SVerticalBox::Slot()
 		.AutoHeight()
@@ -129,13 +146,14 @@ void SObjectTrackingFilterPanel::Tick(const FGeometry& AllottedGeometry, const d
 
 void SObjectTrackingFilterPanel::RebuildDynamicFilters()
 {
-	if (!CategoryContainer.IsValid() || !EventContainer.IsValid())
+	if (!CategoryContainer.IsValid() || !EventContainer.IsValid() || !PropertyContainer.IsValid())
 	{
 		return;
 	}
 
 	CategoryContainer->ClearChildren();
 	EventContainer->ClearChildren();
+	PropertyContainer->ClearChildren();
 
 	int32 CategoryCount = 0;
 	CachedFilterSetSerial = Extender->GetFilterSetSerial();
@@ -233,6 +251,68 @@ void SObjectTrackingFilterPanel::RebuildDynamicFilters()
 		.Padding(20.0f, 2.0f, 4.0f, 2.0f)
 		[
 			SNew(STextBlock).Text(LOCTEXT("NoEvents", "(none yet)")).IsEnabled(false)
+		];
+	}
+
+	int32 PropertyKeyCount = 0;
+	Extender->EnumeratePropertyKeys([this, &PropertyKeyCount](const FString& Key, const TArray<FString>& Values, bool bTooManyValues)
+	{
+		++PropertyKeyCount;
+		PropertyContainer->AddSlot()
+		.AutoHeight()
+		.Padding(20.0f, 2.0f, 4.0f, 2.0f)
+		[
+			SNew(STextBlock).Text(FText::FromString(Key))
+		];
+
+		if (bTooManyValues)
+		{
+			// Without checkboxes, values hidden before the key crossed the limit couldn't be shown again.
+			Extender->SetAllPropertyValuesVisible(Key);
+
+			PropertyContainer->AddSlot()
+			.AutoHeight()
+			.Padding(36.0f, 2.0f, 4.0f, 2.0f)
+			[
+				SNew(STextBlock)
+				.Text(LOCTEXT("TooManyPropertyValues", "(too many values to filter)"))
+				.ToolTipText(FText::Format(
+					LOCTEXT("TooManyPropertyValuesTooltip", "This property has more than {0} distinct values. Values are still shown in tooltips."),
+					FText::AsNumber(IObjectTrackingProvider::MaxFilterableValuesPerKey)))
+				.IsEnabled(false)
+			];
+			return;
+		}
+
+		for (const FString& Value : Values)
+		{
+			PropertyContainer->AddSlot()
+			.AutoHeight()
+			.Padding(36.0f, 2.0f, 4.0f, 2.0f)
+			[
+				SNew(SCheckBox)
+				.IsChecked_Lambda([this, Key, Value]()
+				{
+					return Extender->IsPropertyValueVisible(Key, Value) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+				})
+				.OnCheckStateChanged_Lambda([this, Key, Value](ECheckBoxState InState)
+				{
+					Extender->SetPropertyValueVisible(Key, Value, InState == ECheckBoxState::Checked);
+				})
+				[
+					SNew(STextBlock).Text(FText::FromString(Value))
+				]
+			];
+		}
+	});
+
+	if (PropertyKeyCount == 0)
+	{
+		PropertyContainer->AddSlot()
+		.AutoHeight()
+		.Padding(20.0f, 2.0f, 4.0f, 2.0f)
+		[
+			SNew(STextBlock).Text(LOCTEXT("NoProperties", "(none yet)")).IsEnabled(false)
 		];
 	}
 }

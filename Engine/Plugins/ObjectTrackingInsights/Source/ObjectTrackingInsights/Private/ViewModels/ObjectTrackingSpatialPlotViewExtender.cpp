@@ -202,6 +202,8 @@ void FObjectTrackingSpatialPlotViewExtender::OnBeginSession(const TraceServices:
 	TrailLengthSeconds = 10.0f;
 	CategoryVisibility.Empty();
 	EventTypeVisibility.Empty();
+	HiddenPropertyValues.Empty();
+	MarkerSources.Empty();
 
 	// Per-category render customization is persisted for the local user; load it once and keep it across sessions.
 	if (!bRenderSettingsLoaded)
@@ -222,6 +224,8 @@ void FObjectTrackingSpatialPlotViewExtender::OnEndSession()
 	FilterChangeSerial = 0;
 	CategoryVisibility.Empty();
 	EventTypeVisibility.Empty();
+	HiddenPropertyValues.Empty();
+	MarkerSources.Empty();
 }
 
 FName FObjectTrackingSpatialPlotViewExtender::GetLayerName() const
@@ -236,6 +240,9 @@ FText FObjectTrackingSpatialPlotViewExtender::GetLayerDisplayName() const
 
 void FObjectTrackingSpatialPlotViewExtender::EnumerateMarkers(TFunctionRef<void(const UE::Insights::SpatialProfiler::FSpatialPlotMarker&)> InCallback)
 {
+	// Reset keeps the allocation, so rebuilding while scrubbing doesn't reallocate.
+	MarkerSources.Reset();
+
 	if (!ObjectTrackingProvider || !AnalysisSession)
 	{
 		return;
@@ -244,14 +251,13 @@ void FObjectTrackingSpatialPlotViewExtender::EnumerateMarkers(TFunctionRef<void(
 	TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
 
 	const double CurrentTime = CachedCurrentTraceTime;
+	MarkerSourcesTime = CurrentTime;
 
-	// Use a simple counter for Marker.Id for now, it's only used for hover detection.
-	// Could be upgrade to a hash if we need to resolve markers back to their source object/event.
-	uint64 NextMarkerId = 0;
+	// Marker.Id is the marker's index in MarkerSources + 1. It's used for hover detection and to find the marker's object.
 
 	// Draw markers from every world active at the current time.
 	// Future improvement: add option to filter server and client worlds in networked captures (PIE)
-	ObjectTrackingProvider->EnumerateWorldsAtTime(CurrentTime, [this, CurrentTime, &InCallback, &NextMarkerId](const FObjectTrackingWorldInfo& World)
+	ObjectTrackingProvider->EnumerateWorldsAtTime(CurrentTime, [this, CurrentTime, &InCallback](const FObjectTrackingWorldInfo& World)
 	{
 		const uint64 WorldId = World.WorldId;
 
@@ -259,9 +265,9 @@ void FObjectTrackingSpatialPlotViewExtender::EnumerateMarkers(TFunctionRef<void(
 		FRefLocationsCache RefLocationsCache;
 
 		// Object position dots (filtered by category).
-		ObjectTrackingProvider->EnumerateObjectsAtTime(WorldId, CurrentTime, [this, WorldId, CurrentTime, &InCallback, &NextMarkerId, &RefLocationsCache](const FTrackedObjectInfo& Info)
+		ObjectTrackingProvider->EnumerateObjectsAtTime(WorldId, CurrentTime, [this, WorldId, CurrentTime, &InCallback, &RefLocationsCache](const FTrackedObjectInfo& Info)
 		{
-			if (!IsCategoryVisibleByName(Info.Category))
+			if (!IsObjectVisible(WorldId, Info.Id, Info.Category, CurrentTime))
 			{
 				return;
 			}
@@ -273,9 +279,11 @@ void FObjectTrackingSpatialPlotViewExtender::EnumerateMarkers(TFunctionRef<void(
 				return;
 			}
 
+			MarkerSources.Add(FMarkerSource{ WorldId, Info.Id });
+
 			UE::Insights::SpatialProfiler::FSpatialPlotMarker Marker;
-			Marker.Id = ++NextMarkerId;
-			// Pack everything the tooltip/clipboard needs into Label (the host never renders marker labels).
+			Marker.Id = MarkerSources.Num();
+			// Pack the description into Label (the host never renders marker labels). Properties are looked up on hover.
 			Marker.Label = FText::Format(LOCTEXT("ObjectMarkerFmt", "{1}: {0}"), FText::FromString(Info.Name), FText::FromString(Info.Category));
 			Marker.Color = ResolveObjectColor(WorldId, CurrentTime, Info.Id, Info.Category, Location.GetValue(), RefLocationsCache);
 			Marker.Position = FVector2D(Location->X, Location->Y);
@@ -285,7 +293,7 @@ void FObjectTrackingSpatialPlotViewExtender::EnumerateMarkers(TFunctionRef<void(
 
 		// Event markers for events near the current time. EventLingerSeconds makes events display for a duration after they happen so they are easier to see
 		const double EventStartTime = CurrentTime - static_cast<double>(EventLingerSeconds);
-		ObjectTrackingProvider->EnumerateEventsInRange(WorldId, EventStartTime, CurrentTime, [this, &InCallback, &NextMarkerId](const FTrackedObjectEvent& Event)
+		ObjectTrackingProvider->EnumerateEventsInRange(WorldId, EventStartTime, CurrentTime, [this, WorldId, &InCallback](const FTrackedObjectEvent& Event)
 		{
 			if (!IsEventTypeVisibleByName(Event.Name))
 			{
@@ -294,8 +302,10 @@ void FObjectTrackingSpatialPlotViewExtender::EnumerateMarkers(TFunctionRef<void(
 
 			const FString EventName(Event.Name);
 
+			MarkerSources.Add(FMarkerSource{ WorldId, 0 });
+
 			UE::Insights::SpatialProfiler::FSpatialPlotMarker Marker;
-			Marker.Id = ++NextMarkerId;
+			Marker.Id = MarkerSources.Num();
 			// "Event: <name>" so the tooltip/clipboard reads clearly as an event rather than an object.
 			Marker.Label = FText::Format(LOCTEXT("EventMarkerFmt", "Event: {0}"), FText::FromString(EventName));
 			Marker.Color = GetEventColor(Event.Name);
@@ -338,7 +348,7 @@ void FObjectTrackingSpatialPlotViewExtender::EnumeratePolylines(TFunctionRef<voi
 
 		ObjectTrackingProvider->EnumerateObjectsAtTime(WorldId, CurrentTime, [this, WorldId, CurrentTime, TrailStartTime, &InCallback, &RefLocationsCache](const FTrackedObjectInfo& Info)
 		{
-			if (!IsCategoryVisibleByName(Info.Category))
+			if (!IsObjectVisible(WorldId, Info.Id, Info.Category, CurrentTime))
 			{
 				return;
 			}
@@ -474,15 +484,19 @@ TOptional<UE::Insights::SpatialProfiler::FSpatialPlotLegend> FObjectTrackingSpat
 
 bool FObjectTrackingSpatialPlotViewExtender::AppendTooltip(FTooltipDrawState& InOutTooltip, const UE::Insights::SpatialProfiler::FSpatialPlotHitTestResult& InHitTestResult) const
 {
-	// Everything the tooltip shows is packed into the marker at creation time (Label + Position), so this needs no
-	// session access and no id resolution. That also removes the cross-world / duplicate-event id ambiguity that
-	// resolving Marker.Id back to a tracked object suffered from.
+	// The description is packed into the marker at creation time (Label + Position). Properties are resolved through
+	// MarkerSources, filled by the same enumeration as the hit-tested markers, which avoids the cross-world /
+	// duplicate-event id ambiguity of resolving Marker.Id back to a tracked object.
 	bool bAddedContent = false;
 
 	for (const UE::Insights::SpatialProfiler::FSpatialPlotMarker& Marker : InHitTestResult.Markers)
 	{
 		InOutTooltip.AddTitle(Marker.Label.ToString());
 		InOutTooltip.AddNameValueTextLine(LOCTEXT("TooltipPosition", "Position").ToString(), Marker.Position.ToString());
+		EnumerateMarkerProperties(Marker.Id, [&InOutTooltip](const FTrackedObjectProperty& Property)
+		{
+			InOutTooltip.AddNameValueTextLine(Property.Key, Property.Value);
+		});
 		bAddedContent = true;
 	}
 
@@ -491,18 +505,23 @@ bool FObjectTrackingSpatialPlotViewExtender::AppendTooltip(FTooltipDrawState& In
 
 bool FObjectTrackingSpatialPlotViewExtender::ExtendContextMenu(FMenuBuilder& InOutMenuBuilder, const UE::Insights::SpatialProfiler::FSpatialPlotHitTestResult& InHitTestResult) const
 {
-	// Read straight from the hit-tested markers (Label), with no session access or id resolution. Every marker gets
-	// a copy entry; its label already carries the full description.
+	// Every marker gets a copy entry: its label, plus the object's properties resolved through MarkerSources like the tooltip.
 	bool bAddedContent = false;
 
 	for (const UE::Insights::SpatialProfiler::FSpatialPlotMarker& Marker : InHitTestResult.Markers)
 	{
+		FString ClipboardText = Marker.Label.ToString();
+		EnumerateMarkerProperties(Marker.Id, [&ClipboardText](const FTrackedObjectProperty& Property)
+		{
+			ClipboardText.Appendf(TEXT("\n%s: %s"), Property.Key, Property.Value);
+		});
+
 		InOutMenuBuilder.BeginSection(NAME_None, Marker.Label);
 		InOutMenuBuilder.AddMenuEntry(
 			LOCTEXT("CopyMarkerLabel", "Copy Description To Clipboard"),
 			LOCTEXT("CopyMarkerLabelTooltip", "Copy this marker's description into the clipboard"),
 			FSlateIcon(),
-			FUIAction(FExecuteAction::CreateLambda([ClipboardText = Marker.Label.ToString()]() { FPlatformApplicationMisc::ClipboardCopy(*ClipboardText); })),
+			FUIAction(FExecuteAction::CreateLambda([ClipboardText = MoveTemp(ClipboardText)]() { FPlatformApplicationMisc::ClipboardCopy(*ClipboardText); })),
 			NAME_None,
 			EUserInterfaceActionType::Button
 		);
@@ -664,6 +683,108 @@ void FObjectTrackingSpatialPlotViewExtender::SetEventTypeVisible(const FString& 
 {
 	EventTypeVisibility.Add(InEventType, bInVisible);
 	FilterChangeSerial++;
+}
+
+void FObjectTrackingSpatialPlotViewExtender::EnumeratePropertyKeys(TFunctionRef<void(const FString&, const TArray<FString>&, bool)> InCallback) const
+{
+	if (ObjectTrackingProvider && AnalysisSession)
+	{
+		TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
+		ObjectTrackingProvider->EnumeratePropertyKeys([&InCallback](const TCHAR* Key, TConstArrayView<const TCHAR*> Values, bool bTooManyValues)
+		{
+			TArray<FString> ValueStrings;
+			ValueStrings.Reserve(Values.Num());
+			for (const TCHAR* Value : Values)
+			{
+				ValueStrings.Emplace(Value);
+			}
+			InCallback(FString(Key), ValueStrings, bTooManyValues);
+		});
+	}
+}
+
+bool FObjectTrackingSpatialPlotViewExtender::IsPropertyValueVisible(const FString& InKey, const FString& InValue) const
+{
+	return !HiddenPropertyValues.ContainsByPredicate([&InKey, &InValue](const FHiddenPropertyValue& Hidden)
+	{
+		return Hidden.Key.Equals(InKey, ESearchCase::CaseSensitive) && Hidden.Value.Equals(InValue, ESearchCase::CaseSensitive);
+	});
+}
+
+void FObjectTrackingSpatialPlotViewExtender::SetPropertyValueVisible(const FString& InKey, const FString& InValue, bool bInVisible)
+{
+	if (bInVisible)
+	{
+		HiddenPropertyValues.RemoveAllSwap([&InKey, &InValue](const FHiddenPropertyValue& Hidden)
+		{
+			return Hidden.Key.Equals(InKey, ESearchCase::CaseSensitive) && Hidden.Value.Equals(InValue, ESearchCase::CaseSensitive);
+		});
+	}
+	else if (IsPropertyValueVisible(InKey, InValue))
+	{
+		HiddenPropertyValues.Add(FHiddenPropertyValue{ InKey, InValue });
+	}
+	FilterChangeSerial++;
+}
+
+void FObjectTrackingSpatialPlotViewExtender::SetAllPropertyValuesVisible(const FString& InKey)
+{
+	const int32 NumRemoved = HiddenPropertyValues.RemoveAllSwap([&InKey](const FHiddenPropertyValue& Hidden)
+	{
+		return Hidden.Key.Equals(InKey, ESearchCase::CaseSensitive);
+	});
+	if (NumRemoved > 0)
+	{
+		FilterChangeSerial++;
+	}
+}
+
+bool FObjectTrackingSpatialPlotViewExtender::IsObjectVisible(uint64 InWorldId, uint64 InObjectId, const TCHAR* InCategory, double InTime) const
+{
+	if (!IsCategoryVisibleByName(InCategory))
+	{
+		return false;
+	}
+
+	if (HiddenPropertyValues.IsEmpty())
+	{
+		return true;
+	}
+
+	// Hidden when one of the object's current property values is hidden.
+	bool bVisible = true;
+	ObjectTrackingProvider->EnumerateObjectPropertiesAtTime(InWorldId, InObjectId, InTime, [this, &bVisible](const FTrackedObjectProperty& Property)
+	{
+		// Compare against the raw session strings to avoid allocating FStrings
+		const bool bHidden = HiddenPropertyValues.ContainsByPredicate([&Property](const FHiddenPropertyValue& Hidden)
+		{
+			return FCString::Strcmp(*Hidden.Key, Property.Key) == 0 && FCString::Strcmp(*Hidden.Value, Property.Value) == 0;
+		});
+		if (bHidden)
+		{
+			bVisible = false;
+		}
+	});
+	return bVisible;
+}
+
+void FObjectTrackingSpatialPlotViewExtender::EnumerateMarkerProperties(uint64 InMarkerId,
+	TFunctionRef<void(const FTrackedObjectProperty&)> InCallback) const
+{
+	const uint64 SourceIndex = InMarkerId - 1;
+	if (!ObjectTrackingProvider || !AnalysisSession || SourceIndex >= static_cast<uint64>(MarkerSources.Num()))
+	{
+		return;
+	}
+
+	const FMarkerSource& Source = MarkerSources[static_cast<int32>(SourceIndex)];
+	if (Source.ObjectId == 0)
+	{
+		return; // Event marker
+	}
+
+	TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
+	ObjectTrackingProvider->EnumerateObjectPropertiesAtTime(Source.WorldId, Source.ObjectId, MarkerSourcesTime, InCallback);
 }
 
 bool FObjectTrackingSpatialPlotViewExtender::IsCategoryVisibleByName(const TCHAR* InCategory) const
