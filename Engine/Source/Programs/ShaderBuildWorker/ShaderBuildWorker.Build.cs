@@ -20,7 +20,6 @@ public class ShaderBuildWorker : ModuleRules
 				"RHI",
 				"SandboxFile",
 				"ShaderCompilerCommon",
-				"Sockets",
 				"TargetPlatform",
 				"TraceLog",
 			});
