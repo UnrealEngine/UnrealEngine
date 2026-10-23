@@ -508,6 +508,9 @@ void HashMaterialStaticClassDependenciesForCook(FAppendToClassSchemaContext& Con
 
 	FStringView VersionString(MATERIAL_CLASS_INCREMENTALCOOK_VER);
 	Context.Update(VersionString.GetData(), VersionString.Len() * sizeof(VersionString[0]));
+	// Materials and material instances write their cached expression data through SerializeTaggedProperties rather than as a reflected member, so the struct's members are not part of the class schema and a field added to it would change every cooked material without recooking it.
+	const FBlake3Hash& CachedExpressionDataSchemaHash = FMaterialCachedExpressionData::StaticStruct()->GetSchemaHash(true);
+	Context.Update(&CachedExpressionDataSchemaHash, sizeof(CachedExpressionDataSchemaHash));
 }
 
 constexpr int32 HashMaterialDependenciesForCookArgsVersion = 1;
