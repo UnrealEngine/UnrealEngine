@@ -67,6 +67,7 @@ void FWebBrowserModule::StartupModule()
 	bLoadedCEFModule = CEF3Utils::LoadCEF3Modules(true);
 	if (!bLoadedCEFModule)
 	{
+		UE_LOGF(LogWebBrowser, Error, "Failed to load all required CEF3 DLLs!");
 		return;
 	}
 #if PLATFORM_MAC

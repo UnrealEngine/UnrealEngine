@@ -333,98 +333,109 @@ FWebBrowserSingleton::FWebBrowserSingleton(const FWebBrowserInitSettings& WebBro
 		// CEFBrowserApp implements application-level callbacks.
 		CEFBrowserApp = new FCEFBrowserApp;
 
-		// Specify CEF global settings here.
-		CefSettings Settings;
-		Settings.no_sandbox = true;
-		Settings.command_line_args_disabled = true;
-		Settings.external_message_pump = true;
-		//@todo change to threaded version instead of using external_message_pump & OnScheduleMessagePumpWork
-		Settings.multi_threaded_message_loop = false;
-		//Set the default background for browsers to be opaque black, this is used for windowed (not OSR) browsers
-		//  setting it black here prevents the white flash on load
-		Settings.background_color = CefColorSetARGB(255, 0, 0, 0);
-
-#if PLATFORM_LINUX
-		Settings.windowless_rendering_enabled = true;
-#endif
-
-		FString CefLogFile(FPaths::Combine(*FPaths::ProjectLogDir(), TEXT("cef3.log")));
-		CefLogFile = FPaths::ConvertRelativePathToFull(CefLogFile);
-		CefString(&Settings.log_file) = TCHAR_TO_WCHAR(*CefLogFile);
-		Settings.log_severity = bVerboseLogging ? LOGSEVERITY_VERBOSE : LOGSEVERITY_WARNING;
-
-		uint16 DebugPort;
-		if(FParse::Value(FCommandLine::Get(), TEXT("cefdebug="), DebugPort))
-		{
-			Settings.remote_debugging_port = DebugPort;
-		}
-
-		// Specify locale from our settings
-		FString LocaleCode = GetCurrentLocaleCode();
-		CefString(&Settings.locale) = TCHAR_TO_WCHAR(*LocaleCode);
-
-		FString UserAgentProduct = MakeUserAgentProductString(UserAgentApplication);
-		CefString(&Settings.user_agent_product) = TCHAR_TO_WCHAR(*UserAgentProduct);
-
 #if CEF3_DEFAULT_CACHE
 		// First clean up existing cache folders which contain outdated or problematic data
 		ClearOldCacheFolders(ApplicationCacheDir(), TEXT("webcache"));
 
 		// Enable on disk cache
 		const FString CachePathBase(FPaths::Combine(ApplicationCacheDir(), TEXT("webcache")));
-		FString CachePath = FPaths::ConvertRelativePathToFull(GenerateWebCacheFolderName(CachePathBase));
-		CefString(&Settings.cache_path) = TCHAR_TO_WCHAR(*CachePath);
+		FString CachePath;
 #endif
 
-		// Specify path to resources
-		FString ResourcesPath(FPaths::Combine(*FPaths::EngineDir(), CEF3_RESOURCES_DIR));
-		ResourcesPath = FPaths::ConvertRelativePathToFull(ResourcesPath);
-		if (!FPaths::DirectoryExists(ResourcesPath))
+		// Every cef_string_t stores a dtor pointer into the libcef that allocated it, and a failed attempt
+		// below unloads that module before retrying. Populate the settings per attempt so that none of their
+		// strings outlive the libcef owning them.
+		auto PopulateCefSettings = [this, bVerboseLogging, &CachePathBase, &CachePath](CefSettings& OutSettings)
 		{
-			UE_LOGF(LogWebBrowser, Error, "Chromium Resources information not found at: %ls.", *ResourcesPath);
-		}
-		CefString(&Settings.resources_dir_path) = TCHAR_TO_WCHAR(*ResourcesPath);
+			// Specify CEF global settings here.
+			OutSettings.no_sandbox = true;
+			OutSettings.command_line_args_disabled = true;
+			OutSettings.external_message_pump = true;
+			//@todo change to threaded version instead of using external_message_pump & OnScheduleMessagePumpWork
+			OutSettings.multi_threaded_message_loop = false;
+			//Set the default background for browsers to be opaque black, this is used for windowed (not OSR) browsers
+			//  setting it black here prevents the white flash on load
+			OutSettings.background_color = CefColorSetARGB(255, 0, 0, 0);
+
+#if PLATFORM_LINUX
+			OutSettings.windowless_rendering_enabled = true;
+#endif
+
+			FString CefLogFile(FPaths::Combine(*FPaths::ProjectLogDir(), TEXT("cef3.log")));
+			CefLogFile = FPaths::ConvertRelativePathToFull(CefLogFile);
+			CefString(&OutSettings.log_file) = TCHAR_TO_WCHAR(*CefLogFile);
+			OutSettings.log_severity = bVerboseLogging ? LOGSEVERITY_VERBOSE : LOGSEVERITY_WARNING;
+
+			uint16 DebugPort;
+			if(FParse::Value(FCommandLine::Get(), TEXT("cefdebug="), DebugPort))
+			{
+				OutSettings.remote_debugging_port = DebugPort;
+			}
+
+			// Specify locale from our settings
+			FString LocaleCode = GetCurrentLocaleCode();
+			CefString(&OutSettings.locale) = TCHAR_TO_WCHAR(*LocaleCode);
+
+			FString UserAgentProduct = MakeUserAgentProductString(UserAgentApplication);
+			CefString(&OutSettings.user_agent_product) = TCHAR_TO_WCHAR(*UserAgentProduct);
+
+#if CEF3_DEFAULT_CACHE
+			// A retry needs a folder the other instance doesn't already own, and by then the previous
+			// candidate has a detectable lockfile, so this picks the next one up.
+			CachePath = FPaths::ConvertRelativePathToFull(GenerateWebCacheFolderName(CachePathBase));
+			CefString(&OutSettings.cache_path) = TCHAR_TO_WCHAR(*CachePath);
+#endif
+
+			// Specify path to resources
+			FString ResourcesPath(FPaths::Combine(*FPaths::EngineDir(), CEF3_RESOURCES_DIR));
+			ResourcesPath = FPaths::ConvertRelativePathToFull(ResourcesPath);
+			if (!FPaths::DirectoryExists(ResourcesPath))
+			{
+				UE_LOGF(LogWebBrowser, Error, "Chromium Resources information not found at: %ls.", *ResourcesPath);
+			}
+			CefString(&OutSettings.resources_dir_path) = TCHAR_TO_WCHAR(*ResourcesPath);
 
 #if !PLATFORM_MAC
-		// On Mac Chromium ignores custom locales dir. Files need to be stored in Resources folder in the app bundle
-		FString LocalesPath(FPaths::Combine(*ResourcesPath, TEXT("locales")));
-		LocalesPath = FPaths::ConvertRelativePathToFull(LocalesPath);
-		if (!FPaths::DirectoryExists(LocalesPath))
-		{
-			UE_LOGF(LogWebBrowser, Error, "Chromium Locales information not found at: %ls.", *LocalesPath);
-		}
-		CefString(&Settings.locales_dir_path) = TCHAR_TO_WCHAR(*LocalesPath);
-#else
-		// LocaleCode may contain region, which for some languages may make CEF unable to find the locale pak files
-		// In that case use the language name for CEF locale
-		FString LocalePakPath = ResourcesPath + TEXT("/") + LocaleCode.Replace(TEXT("-"), TEXT("_")) + TEXT(".lproj/locale.pak");
-		if (!FPaths::FileExists(LocalePakPath))
-		{
-			FCultureRef Culture = FInternationalization::Get().GetCurrentCulture();
-			LocaleCode = Culture->GetTwoLetterISOLanguageName();
-			LocalePakPath = ResourcesPath + TEXT("/") + LocaleCode + TEXT(".lproj/locale.pak");
-			if (FPaths::FileExists(LocalePakPath))
+			// On Mac Chromium ignores custom locales dir. Files need to be stored in Resources folder in the app bundle
+			FString LocalesPath(FPaths::Combine(*ResourcesPath, TEXT("locales")));
+			LocalesPath = FPaths::ConvertRelativePathToFull(LocalesPath);
+			if (!FPaths::DirectoryExists(LocalesPath))
 			{
-				CefString(&Settings.locale) = TCHAR_TO_WCHAR(*LocaleCode);
+				UE_LOGF(LogWebBrowser, Error, "Chromium Locales information not found at: %ls.", *LocalesPath);
 			}
-		}
+			CefString(&OutSettings.locales_dir_path) = TCHAR_TO_WCHAR(*LocalesPath);
+#else
+			// LocaleCode may contain region, which for some languages may make CEF unable to find the locale pak files
+			// In that case use the language name for CEF locale
+			FString LocalePakPath = ResourcesPath + TEXT("/") + LocaleCode.Replace(TEXT("-"), TEXT("_")) + TEXT(".lproj/locale.pak");
+			if (!FPaths::FileExists(LocalePakPath))
+			{
+				FCultureRef Culture = FInternationalization::Get().GetCurrentCulture();
+				LocaleCode = Culture->GetTwoLetterISOLanguageName();
+				LocalePakPath = ResourcesPath + TEXT("/") + LocaleCode + TEXT(".lproj/locale.pak");
+				if (FPaths::FileExists(LocalePakPath))
+				{
+					CefString(&OutSettings.locale) = TCHAR_TO_WCHAR(*LocaleCode);
+				}
+			}
 
-		// Let CEF know where we have put the framework bundle as it is non-default
-		FString CefFrameworkPath(FPaths::Combine(*FPaths::EngineDir(), CEF3_FRAMEWORK_DIR));
-		CefFrameworkPath = FPaths::ConvertRelativePathToFull(CefFrameworkPath);
-		CefString(&Settings.framework_dir_path) = TCHAR_TO_WCHAR(*CefFrameworkPath);
-		CefString(&Settings.main_bundle_path) = TCHAR_TO_WCHAR(*CefFrameworkPath);
+			// Let CEF know where we have put the framework bundle as it is non-default
+			FString CefFrameworkPath(FPaths::Combine(*FPaths::EngineDir(), CEF3_FRAMEWORK_DIR));
+			CefFrameworkPath = FPaths::ConvertRelativePathToFull(CefFrameworkPath);
+			CefString(&OutSettings.framework_dir_path) = TCHAR_TO_WCHAR(*CefFrameworkPath);
+			CefString(&OutSettings.main_bundle_path) = TCHAR_TO_WCHAR(*CefFrameworkPath);
 #endif
 
-		// Specify path to sub process exe
-		FString SubProcessPath(FPaths::Combine(*FPaths::EngineDir(), CEF3_SUBPROCES_EXE));
-		SubProcessPath = FPaths::ConvertRelativePathToFull(SubProcessPath);
+			// Specify path to sub process exe
+			FString SubProcessPath(FPaths::Combine(*FPaths::EngineDir(), CEF3_SUBPROCES_EXE));
+			SubProcessPath = FPaths::ConvertRelativePathToFull(SubProcessPath);
 
-		if (!IPlatformFile::GetPlatformPhysical().FileExists(*SubProcessPath))
-		{
-			UE_LOGF(LogWebBrowser, Error, "EpicWebHelper.exe not found, check that this program has been built and is placed in: %ls.", *SubProcessPath);
-		}
-		CefString(&Settings.browser_subprocess_path) = TCHAR_TO_WCHAR(*SubProcessPath);
+			if (!IPlatformFile::GetPlatformPhysical().FileExists(*SubProcessPath))
+			{
+				UE_LOGF(LogWebBrowser, Error, "EpicWebHelper.exe not found, check that this program has been built and is placed in: %ls.", *SubProcessPath);
+			}
+			CefString(&OutSettings.browser_subprocess_path) = TCHAR_TO_WCHAR(*SubProcessPath);
+		};
 
 #if PLATFORM_MAC || PLATFORM_LINUX
 		// this class automatically preserves the sigaction handlers we have set
@@ -436,55 +447,66 @@ FWebBrowserSingleton::FWebBrowserSingleton(const FWebBrowserInitSettings& WebBro
 		for (int NumRetries = 0; NumRetries <= CEF3_INIT_MAX_RETRIES; ++NumRetries)
 		{
 		PRAGMA_RESTORE_UNREACHABLE_CODE_WARNINGS
-			bCEFInitialized = CefInitialize(MainArgs, Settings, CEFBrowserApp.get(), nullptr);
-			if (bCEFInitialized)
+			bool bShouldReloadAndRetry = false;
 			{
-				break;
-			}
+				// Scoped so that Settings releases its strings while the libcef that allocated them is still
+				// loaded, which has to happen before the unload below.
+				CefSettings Settings;
+				PopulateCefSettings(Settings);
 
-			const int CefExitCode = CefGetExitCode();
-			// There's a race condition that can occur when two UE instances are started close together:
-			// We check the presence of a lockfile inside the CEF cache dir to detect if that cache is already in use by another UE instance,
-			// but if the second instance checks before the first instance has created the lockfile then we'll incorrectly reuse the same cache.
-			// CEF itself handles this situation by notifying the first instance of the second launch (see FCEFBrowserApp::OnAlreadyRunningAppRelaunch)
-			// and returning CEF_RESULT_CODE_NORMAL_EXIT_PROCESS_NOTIFIED in the second instance for early exit, basically a single-app-instance pattern.
-			// If this happens, we try initializing again with another cache dir.
-			if (CefExitCode == CEF_RESULT_CODE_NORMAL_EXIT_PROCESS_NOTIFIED && NumRetries < CEF3_INIT_MAX_RETRIES)
-			{
-#if PLATFORM_WINDOWS
-				UE_LOGF(LogWebBrowser, Warning, "Detected concurrent CEF initialization for cache dir %ls! Retrying... (%d of %d)", *CachePath, NumRetries + 1, CEF3_INIT_MAX_RETRIES);
-
-				// CEF/Chromium doesn't allow calling CefInitialize multiple times, even if the initialization failed,
-				// we have to fully unload the DLLs then reload them to restart from scratch.
-				// But first we must call __FUnloadDelayLoadedDLL2 to reset the delay-import address table for the symbols
-				// that were already resolved, since the DLL base address may change after the reload.
-				// Note that __FUnloadDelayLoadedDLL2 must be called here because it uses __ImageBase, so calling it from CEF3Utils wouldn't work.
-				TCHAR CEFModuleFileName[MAX_PATH] = {};
-				GetModuleFileName((HMODULE)CEF3Utils::GetCEF3ModuleHandle(), CEFModuleFileName, MAX_PATH);
-				if (!__FUnloadDelayLoadedDLL2(TCHAR_TO_UTF8(*FPaths::GetCleanFilename(CEFModuleFileName))))
+				bCEFInitialized = CefInitialize(MainArgs, Settings, CEFBrowserApp.get(), nullptr);
+				if (!bCEFInitialized)
 				{
-					// Don't attempt reloading if we couldn't clear the delay import address table, or it will result in crashes due to stale entries
-					UE_LOGF(LogWebBrowser, Error, "Unable to cleanly reload CEF DLL, can't retry initialization!");
-					break;
-				}
-
-				CEF3Utils::UnloadCEF3Modules();
-				CEF3Utils::LoadCEF3Modules(true);
-
-				// The cache dir returned should be a different one than previously, as the lockfile will now be detected.
-				// However the same race could be happening with this new cache dir and another UE instance starting,
-				// that's why we keep retrying as long as we get that exit code from CefInitialize.
-				CachePath = FPaths::ConvertRelativePathToFull(GenerateWebCacheFolderName(CachePathBase));
-				CefString(&Settings.cache_path) = TCHAR_TO_WCHAR(*CachePath);
-				continue;
+					const int CefExitCode = CefGetExitCode();
+					// There's a race condition that can occur when two UE instances are started close together:
+					// We check the presence of a lockfile inside the CEF cache dir to detect if that cache is already in use by another UE instance,
+					// but if the second instance checks before the first instance has created the lockfile then we'll incorrectly reuse the same cache.
+					// CEF itself handles this situation by notifying the first instance of the second launch (see FCEFBrowserApp::OnAlreadyRunningAppRelaunch)
+					// and returning CEF_RESULT_CODE_NORMAL_EXIT_PROCESS_NOTIFIED in the second instance for early exit, basically a single-app-instance pattern.
+					// If this happens, we try initializing again with another cache dir.
+					if (CefExitCode == CEF_RESULT_CODE_NORMAL_EXIT_PROCESS_NOTIFIED && NumRetries < CEF3_INIT_MAX_RETRIES)
+					{
+#if PLATFORM_WINDOWS
+						UE_LOGF(LogWebBrowser, Warning, "Detected concurrent CEF initialization for cache dir %ls! Retrying... (%d of %d)", *CachePath, NumRetries + 1, CEF3_INIT_MAX_RETRIES);
+						bShouldReloadAndRetry = true;
 #else
-				// No DLL unload/reload support on Linux or Mac, we have to bail out if CefInitialize reports an already existing instance
-				UE_LOGF(LogWebBrowser, Warning, "Another CEF instance is already running with cache dir %ls! WebBrowser module won't be functional.", *CachePath);
-				break;
+						// No DLL unload/reload support on Linux or Mac, we have to bail out if CefInitialize reports an already existing instance
+						UE_LOGF(LogWebBrowser, Warning, "Another CEF instance is already running with cache dir %ls! WebBrowser module won't be functional.", *CachePath);
 #endif // PLATFORM_WINDOWS
+					}
+					else
+					{
+						UE_LOGF(LogWebBrowser, Error, "CEF initialization for cache dir %ls failed with exit code %d!", *CachePath, CefExitCode);
+					}
+				}
 			}
-			UE_LOGF(LogWebBrowser, Error, "CEF initialization for cache dir %ls failed with exit code %d!", *CachePath, CefExitCode);
-			break;
+
+			if (!bShouldReloadAndRetry)
+			{
+				break;
+			}
+
+#if PLATFORM_WINDOWS
+			// CEF/Chromium doesn't allow calling CefInitialize multiple times, even if the initialization failed,
+			// we have to fully unload the DLLs then reload them to restart from scratch.
+			// But first we must call __FUnloadDelayLoadedDLL2 to reset the delay-import address table for the symbols
+			// that were already resolved, since the DLL base address may change after the reload.
+			// Note that __FUnloadDelayLoadedDLL2 must be called here because it uses __ImageBase, so calling it from CEF3Utils wouldn't work.
+			TCHAR CEFModuleFileName[MAX_PATH] = {};
+			GetModuleFileName((HMODULE)CEF3Utils::GetCEF3ModuleHandle(), CEFModuleFileName, MAX_PATH);
+			if (!__FUnloadDelayLoadedDLL2(TCHAR_TO_UTF8(*FPaths::GetCleanFilename(CEFModuleFileName))))
+			{
+				// Don't attempt reloading if we couldn't clear the delay import address table, or it will result in crashes due to stale entries
+				UE_LOGF(LogWebBrowser, Error, "Unable to cleanly unload CEF DLLs, can't retry initialization!");
+				break;
+			}
+			CEF3Utils::UnloadCEF3Modules();
+			if (!CEF3Utils::LoadCEF3Modules(true))
+			{
+				UE_LOGF(LogWebBrowser, Error, "Unable to cleanly reload CEF DLLs, can't retry initialization!");
+				break;
+			}
+#endif // PLATFORM_WINDOWS
 		}
 		// this will upload a report to our online crash tool so we can find out why the initialization failed
 		ensure(bCEFInitialized);
