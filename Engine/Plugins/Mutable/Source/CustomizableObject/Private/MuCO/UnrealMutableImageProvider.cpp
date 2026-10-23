@@ -618,6 +618,13 @@ UE::Tasks::TTask<TStrongObjectPtr<UObject>> FUnrealMutableResourceProvider::Load
 	MutableTaskGraph.AddGameThreadTask(TEXT("LoadObjectGameThreadTask"),
 		[Result, LoadCompletedEvent, Path = SoftObject.ToSoftObjectPath()]() mutable
 		{
+			if (IsEngineExitRequested())
+			{
+				Result->Reset();
+				LoadCompletedEvent.Trigger();
+				return;
+			}
+
 			const TSharedRef<FMutableStreamableManager>& StreamableManager = 
 					UCustomizableObjectSystem::GetInstanceChecked()->GetPrivate()->StreamableManager;
 
