@@ -199,7 +199,7 @@ void FlattenModifiedOverrides(FOverriddenPropertyNode& Root, FStructSchemaId Id,
 			BindId = UpCast(DeclId.Get());
 			const FStructDeclaration* Decl = Ctx.FindDeclaration(BindId);
 			checkf(Decl, TEXT("'%s' declaration not found"), *Ctx.GetDebug().Print(BindId));
-			for (EPropertyFlags MemberFlag : Ctx.Metadatas.GetMemberFlags(BindId))
+			for (EPropertyFlags MemberFlag : Ctx.Metadata.GetMemberFlags(BindId))
 			{
 				OverriddenCount += !!(MemberFlag & EPropertyFlags::CPF_ExperimentalAlwaysOverriden);
 			}

@@ -335,7 +335,7 @@ void DropStruct(FBindId Id, const UStruct* Struct)
 		UnbindMembers(*Schema, GUE.Schemas.GetDeclaration(Id), Struct);
 
 		GUE.Schemas.DropStruct(Id);
-		GUE.Metadatas.DropMetadata(Id);
+		GUE.Metadata.DropMetadata(Id);
 
 		if (Struct->HasAnyCastFlags(CASTCLASS_UScriptStruct))
 		{

@@ -485,7 +485,7 @@ void FLinkerBatchLoader::RestoreObjectOverrides(UObject* Object, int32 ObjectInd
 {
 	FStructView StructView = GetStructView(ObjectIndex);
 
-	FRestoreContext Ctx{ FDefaultRuntime::MakeBindContext(), GUE.Metadatas, MakeConstArrayView(Batch.LoadStructIds) };
+	FRestoreContext Ctx{ FDefaultRuntime::MakeBindContext(), GUE.Metadata, MakeConstArrayView(Batch.LoadStructIds) };
 
 	RestoreStructOverrides(Object->GetClass(), StructView, Overrides, Ctx);
 }

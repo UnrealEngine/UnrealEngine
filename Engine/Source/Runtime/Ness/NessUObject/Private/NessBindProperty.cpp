@@ -383,7 +383,7 @@ void BindMembers(FBindId Id, EMemberPresence Occupancy, FOptionalDeclId SuperId,
 	}
 
 	GUE.Schemas.BindStruct(Id, Binder.GetMembers(), Binder.Declare());
-	GUE.Metadatas.BindMetadata(Id, Binder.GetMembersFlags());
+	GUE.Metadata.BindMetadata(Id, Binder.GetMembersFlags());
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////

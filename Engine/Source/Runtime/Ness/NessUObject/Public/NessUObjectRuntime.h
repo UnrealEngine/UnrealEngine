@@ -53,26 +53,21 @@ private:
 	TSet<FBindId>	Ids;
 };
 
-struct FMemberMetadata
+struct FStructMetadata
 {
-	bool IsValid() const { return !Flags.IsEmpty(); }
-	void Reset() { Flags.Empty(); }
-
-	TArray<EPropertyFlags> Flags;
-};
-
-struct FMetadataBindings
-{
-	explicit FMetadataBindings(FDebugIds In) : Debug(In) {}
+	explicit FStructMetadata(FDebugIds In);
+	~FStructMetadata();
 
 	void 							BindMetadata(FBindId Id, TConstArrayView<EPropertyFlags> Members);
 	void							DropMetadata(FBindId Id);
 
+	EPropertyFlags					GetStructFlags(FBindId Id) const;
 	TConstArrayView<EPropertyFlags> GetMemberFlags(FBindId Id) const;
 
 private:
-	TArray<FMemberMetadata> Metadatas;
-	FDebugIds				Debug;
+	struct FEntry;
+	TArray<FEntry>	Entries;
+	FDebugIds		Debug;
 };
 
 struct FPropertyBindingFactories;
@@ -84,7 +79,7 @@ struct FGlobals
 
 	FEnumDeclarations			Enums;
 	FSchemaBindings				Schemas;
-	FMetadataBindings 			Metadatas;
+	FStructMetadata 			Metadata;
 	FCustomBindingsBottom		Customs;
 	FDefaultStructs				Defaults;
 	FUnsupportedStructIds		UnsupportedStructs;

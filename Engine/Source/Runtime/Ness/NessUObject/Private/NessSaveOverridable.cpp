@@ -115,7 +115,7 @@ static void SaveSchemaBoundStructOverrides(FMemberBuilder& Out, const void* Stru
 	{
 		if (Declaration.Occupancy == EMemberPresence::AllowSparse)
 		{
-			TConstArrayView<EPropertyFlags> MemberFlags = GUE.Metadatas.GetMemberFlags(StructId);
+			TConstArrayView<EPropertyFlags> MemberFlags = GUE.Metadata.GetMemberFlags(StructId);
 			TConstArrayView<FMemberId> MemberNames = Declaration.GetMemberOrder();
 			for (int32 Index = 0; Index < MemberNames.Num(); ++Index)
 			{

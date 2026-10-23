@@ -15,12 +15,12 @@ struct FOverriddenPropertySet;
 namespace UE::Ness
 {
 
-struct FMetadataBindings;
+struct FStructMetadata;
 struct FStructView;
 
 struct FRestoreContext : FBindContext
 {
-	const FMetadataBindings& Metadatas;
+	const FStructMetadata& Metadata;
 	TConstArrayView<FStructId> RuntimeIds;
 };
 

@@ -228,7 +228,7 @@ const IDynamicIds& GetUEDynamicIds() { return GUEDynamicIds; }
 FGlobals::FGlobals(const FGlobalIds& Ids)
 : Enums(Ids.Debug)
 , Schemas(Ids.Debug)
-, Metadatas(Ids.Debug)
+, Metadata(Ids.Debug)
 , Customs(Ids.Debug)
 , Factories(MakeUnique<FPropertyBindingFactories>())
 {}
@@ -246,26 +246,61 @@ FBindContext FDefaultRuntime::MakeBindContext(const FCustomBindings& Customs)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FMetadataBindings::BindMetadata(FBindId Id, TConstArrayView<EPropertyFlags> Members)
+struct FStructMetadata::FEntry
 {
-	if (Id.Idx >= static_cast<uint32>(Metadatas.Num()))
+	bool IsValid() const
 	{
-		Metadatas.SetNum(Id.Idx + 1);
+		return !MemberFlags.IsEmpty();
 	}
-	checkf(!Metadatas[Id.Idx].IsValid(), TEXT("'%s' metadata already bound"), *Debug.Print(Id));
-	Metadatas[Id.Idx] = FMemberMetadata { .Flags = TArray<EPropertyFlags>(Members) };
+
+	void Reset()
+	{
+		MemberFlags.Empty();
+		StructFlags = CPF_None;
+	}
+
+	EPropertyFlags StructFlags = CPF_None;	// Cached union of MemberFlags
+	TArray<EPropertyFlags> MemberFlags;
+};
+
+FStructMetadata::FStructMetadata(FDebugIds In)
+: Debug(In)
+{}
+
+FStructMetadata::~FStructMetadata() = default;
+
+void FStructMetadata::BindMetadata(FBindId Id, TConstArrayView<EPropertyFlags> Members)
+{
+	if (Id.Idx >= static_cast<uint32>(Entries.Num()))
+	{
+		Entries.SetNum(Id.Idx + 1);
+	}
+	checkf(!Entries[Id.Idx].IsValid(), TEXT("'%s' metadata already bound"), *Debug.Print(Id));
+
+	EPropertyFlags StructFlags = CPF_None;
+	for (EPropertyFlags Flags : Members)
+	{
+		StructFlags |= Flags;
+	}
+	Entries[Id.Idx] = { StructFlags, TArray<EPropertyFlags>(Members) };
 }
 
-void FMetadataBindings::DropMetadata(FBindId Id)
+void FStructMetadata::DropMetadata(FBindId Id)
 {
-	checkf(Id.Idx < (uint32)Metadatas.Num(), TEXT("'%s' is unbound"), *Debug.Print(Id));
-	Metadatas[Id.Idx].Reset();
+	checkf(Id.Idx < (uint32)Entries.Num(), TEXT("'%s' is unbound"), *Debug.Print(Id));
+	Entries[Id.Idx].Reset();
 }
 
-TConstArrayView<EPropertyFlags> FMetadataBindings::GetMemberFlags(FBindId Id) const
+EPropertyFlags FStructMetadata::GetStructFlags(FBindId Id) const
 {
-	checkf(Id.Idx < (uint32)Metadatas.Num(), TEXT("'%s' is unbound"), *Debug.Print(Id));
-	return Metadatas[Id.Idx].Flags;
+	checkf(Id.Idx < (uint32)Entries.Num(), TEXT("'%s' is unbound"), *Debug.Print(Id));
+	return Entries[Id.Idx].StructFlags;
+}
+
+TConstArrayView<EPropertyFlags> FStructMetadata::GetMemberFlags(FBindId Id) const
+{
+	checkf(Id.Idx < (uint32)Entries.Num(), TEXT("'%s' is unbound"), *Debug.Print(Id));
+	return Entries[Id.Idx].MemberFlags;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
