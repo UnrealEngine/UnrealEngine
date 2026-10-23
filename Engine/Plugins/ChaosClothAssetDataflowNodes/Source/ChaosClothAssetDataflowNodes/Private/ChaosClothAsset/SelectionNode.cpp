@@ -668,7 +668,8 @@ void FChaosClothAssetSelectionNode_v2::Evaluate(UE::Dataflow::FContext& Context,
 
 		TSet<int32> LiveIndices;
 		TSet<int32> LiveRemoveIndices;
-		GetIndicesFromActiveSnapshot(Context, LiveIndices, LiveRemoveIndices);
+		const ESnapshotLoadOutcome SnapshotLoadOutcome = LoadIndicesFromActiveSnapshot(Context, LiveIndices, LiveRemoveIndices);
+		ReportSnapshotLoadOutcome(Context, SnapshotLoadOutcome);
 
 		TSet<int32> FinalSet;
 		Private::CalculateFinalSet(InputSelectionSet, FinalSet, SelectionOverrideType, LiveIndices, LiveRemoveIndices);
@@ -871,48 +872,23 @@ void FChaosClothAssetSelectionNode_v2::StoreIndicesInSnapshot(const FManagedArra
 
 void FChaosClothAssetSelectionNode_v2::GetIndicesFromActiveSnapshot(UE::Dataflow::FContext& Context, TSet<int32>& OutIndices, TSet<int32>& OutRemoveIndices) const
 {
+	LoadIndicesFromActiveSnapshot(Context, OutIndices, OutRemoveIndices);
+}
+
+FChaosClothAssetSelectionNode_v2::ESnapshotLoadOutcome FChaosClothAssetSelectionNode_v2::LoadIndicesFromActiveSnapshot(UE::Dataflow::FContext& Context, TSet<int32>& OutIndices, TSet<int32>& OutRemoveIndices) const
+{
+	ESnapshotLoadOutcome Outcome = ESnapshotLoadOutcome::Loaded;
 	if (const FDataflowToolNodeSnapshot* const Snapshot = GetActiveSnapshot(Context))
 	{
 		const FManagedArrayCollection& InCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
-		switch (GetIndicesFromSnapshot(InCollection, *Snapshot, OutIndices, OutRemoveIndices))
+		Outcome = GetIndicesFromSnapshot(InCollection, *Snapshot, OutIndices, OutRemoveIndices);
+		if (Outcome == ESnapshotLoadOutcome::GroupMismatch)
 		{
-		case ESnapshotLoadOutcome::Loaded:
-			break;
-		case ESnapshotLoadOutcome::Transferred:
-			Context.Warning(
-				FText::Format(LOCTEXT("SelectionSnapshotTopologyChangedDetails",
-					"The selection snapshot's stored topology no longer matches the current collection's topology for group \"{0}\". "
-					"The selection has been transferred onto the current topology; open the mesh selection tool and save again to store a fresh snapshot and avoid a data transfer each time the node evaluates."),
-					FText::FromString(Group.Name))
-				, this
-			);
-			break;
-		case ESnapshotLoadOutcome::GroupMismatch:
 			// The snapshot doesn't apply to the current group. Fall back to whatever is on the legacy UPROPERTYs
 			// -- matches the pre-snapshot behavior where changing Group left Indices/RemoveIndices untouched
 			// (the user then re-ran the tool to overwrite them) rather than silently blanking the output.
 			OutIndices = Indices;
 			OutRemoveIndices = RemoveIndices;
-			Context.Warning(
-				FText::Format(LOCTEXT("SelectionSnapshotGroupMismatchDetails",
-					"Selection snapshot cannot be transferred to the current group \"{0}\" (the snapshot was recorded for a different group, or the current group is not a supported group). "
-					"Keeping the previously stored indices; open the mesh selection tool to make a new selection for the current group."),
-					FText::FromString(Group.Name))
-				, this
-			);
-			break;
-		case ESnapshotLoadOutcome::TransferFailed:
-			Context.Warning(
-				FText::Format(LOCTEXT("SelectionSnapshotTransferFailedDetails",
-					"Selection snapshot for group \"{0}\" could not be transferred: the snapshot or the input collection is missing data required for the transfer. "
-					"Open the mesh selection tool to make a new selection for the current group."),
-					FText::FromString(Group.Name))
-				, this
-			);
-			break;
-		default:
-			ensure(false);
-			break;
 		}
 	}
 	else
@@ -920,6 +896,46 @@ void FChaosClothAssetSelectionNode_v2::GetIndicesFromActiveSnapshot(UE::Dataflow
 		// Backward compat: load what's stored on the node from before we added snapshots.
 		OutIndices = Indices;
 		OutRemoveIndices = RemoveIndices;
+	}
+	return Outcome;
+}
+
+void FChaosClothAssetSelectionNode_v2::ReportSnapshotLoadOutcome(UE::Dataflow::FContext& Context, const ESnapshotLoadOutcome Outcome) const
+{
+	switch (Outcome)
+	{
+	case ESnapshotLoadOutcome::Loaded:
+		break;
+	case ESnapshotLoadOutcome::Transferred:
+		Context.Warning(
+			FText::Format(LOCTEXT("SelectionSnapshotTopologyChangedDetails",
+				"The selection snapshot's stored topology no longer matches the current collection's topology for group \"{0}\". "
+				"The selection has been transferred onto the current topology; open the mesh selection tool and save again to store a fresh snapshot and avoid a data transfer each time the node evaluates."),
+				FText::FromString(Group.Name))
+			, this
+		);
+		break;
+	case ESnapshotLoadOutcome::GroupMismatch:
+		Context.Warning(
+			FText::Format(LOCTEXT("SelectionSnapshotGroupMismatchDetails",
+				"Selection snapshot cannot be transferred to the current group \"{0}\" (the snapshot was recorded for a different group, or the current group is not a supported group). "
+				"Keeping the previously stored indices; open the mesh selection tool to make a new selection for the current group."),
+				FText::FromString(Group.Name))
+			, this
+		);
+		break;
+	case ESnapshotLoadOutcome::TransferFailed:
+		Context.Warning(
+			FText::Format(LOCTEXT("SelectionSnapshotTransferFailedDetails",
+				"Selection snapshot for group \"{0}\" could not be transferred: the snapshot or the input collection is missing data required for the transfer. "
+				"Open the mesh selection tool to make a new selection for the current group."),
+				FText::FromString(Group.Name))
+			, this
+		);
+		break;
+	default:
+		ensure(false);
+		break;
 	}
 }
 

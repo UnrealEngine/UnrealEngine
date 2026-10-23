@@ -45,7 +45,7 @@ struct FChaosClothAssetNodeSelectionGroup
 	GENERATED_USTRUCT_BODY()
 
 	UPROPERTY(EditAnywhere, Category = "Selection Group")
-	FString Name = TEXT("SimVertices3D");
+	FString Name;
 };
 
 /** How the sets stored on the SelectionNode should be applied to an existing set. If no set exists, it is treated as empty.*/
@@ -94,7 +94,7 @@ public:
 
 	/** The type of element the selection refers to */
 	UPROPERTY(EditAnywhere, Category = "Selection")
-	FChaosClothAssetNodeSelectionGroup Group;
+	FChaosClothAssetNodeSelectionGroup Group = {UE::Chaos::ClothAsset::ClothCollectionGroup::SimVertices3D.ToString()};
 
 	/** 
 	* Selected element indices - Data stored predates the support for Snapshots
@@ -187,7 +187,14 @@ private:
 	};
 
 	ESnapshotLoadOutcome GetIndicesFromSnapshot(const FManagedArrayCollection& InCollection, const FDataflowToolNodeSnapshot& Snapshot, TSet<int32>& OutIndices, TSet<int32>& OutRemoveIndices) const;
+	ESnapshotLoadOutcome LoadIndicesFromActiveSnapshot(UE::Dataflow::FContext& Context, TSet<int32>& OutIndices, TSet<int32>& OutRemoveIndices) const;
 	void StoreIndicesInSnapshot(const FManagedArrayCollection& InCollection, const TSet<int32>& InIndices, const TSet<int32>& InRemoveIndices, FDataflowToolNodeSnapshot& OutSnapshot) const;
+
+	/**
+	 * Only called from Evaluate, never from a tool reading the snapshot.
+	 * The editor keeps a warning logged outside an evaluation until the node evaluates a second time.
+	 */
+	void ReportSnapshotLoadOutcome(UE::Dataflow::FContext& Context, ESnapshotLoadOutcome Outcome) const;
 
 	//~ Begin FDataflowToolNode implementation
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
@@ -243,7 +250,7 @@ public:
 
 	/** The type of element the selection refers to */
 	UPROPERTY(EditAnywhere, Category = "Selection")
-	FChaosClothAssetNodeSelectionGroup Group;
+	FChaosClothAssetNodeSelectionGroup Group = {UE::Chaos::ClothAsset::ClothCollectionGroup::SimVertices3D.ToString()};
 
 	/** Selected element indices */
 	UPROPERTY(EditAnywhere, Category = "Selection", Meta = (ClampMin = "0"))
@@ -255,7 +262,7 @@ public:
 
 	/** The type of element the secondary selection refers to */
 	UPROPERTY(EditAnywhere, Category = "Secondary Selection")
-	FChaosClothAssetNodeSelectionGroup SecondaryGroup;
+	FChaosClothAssetNodeSelectionGroup SecondaryGroup = {UE::Chaos::ClothAsset::ClothCollectionGroup::SimVertices3D.ToString()};
 
 	/** Secondary set of element indices */
 	UPROPERTY(EditAnywhere, Category = "Secondary Selection", Meta = (ClampMin = "0"))
