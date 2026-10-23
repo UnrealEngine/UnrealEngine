@@ -56,6 +56,9 @@ public:
 
 	~FShaderLibraryInstance();
 
+	/** Moves still-referenced shadermap resources to another library instance or releases them. Game thread only. Safe to call more than once. */
+	void ReleaseOrMoveShaderMapResources();
+
 	FORCEINLINE EShaderPlatform GetPlatform() const { return Library->GetPlatform(); }
 	FORCEINLINE const int32 GetNumResources() const { return Resources.Num(); }
 	FORCEINLINE const int32 GetNumShaders() const { return Library->GetNumShaders(); }

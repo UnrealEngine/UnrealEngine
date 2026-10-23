@@ -1024,6 +1024,9 @@ protected:
 	/** Lock guarding access to the book-keeping info above.*/
 	FRWLock PreloadedShaderGroupsLock;
 
+	/** Set by OnCloseShaderCode under PreloadedShaderGroupsLock. Preload and create refuse once set. */
+	bool bClosed = false;
+
 	/** debug visualizer - in Shipping compiles out to an empty struct with no-op functions */
 	FShaderUsageVisualizer DebugVisualizer;
 

@@ -2864,6 +2864,7 @@ void FIoStoreShaderCodeArchive::OnCloseShaderCode()
 	// Release unpinned shader group data now since the backing IoStore memory is about to be unmounted.
 	// The preload entries themselves are kept alive and will be cleaned up in Teardown().
 	FWriteScopeLock Lock(PreloadedShaderGroupsLock);
+	bClosed = true;
 	for (TMap<int32, FShaderGroupPreloadEntry*>::TIterator Iter(PreloadedShaderGroups); Iter; ++Iter)
 	{
 		FShaderGroupPreloadEntry* PreloadEntry = Iter.Value();
@@ -2948,6 +2949,12 @@ bool FIoStoreShaderCodeArchive::PreloadShaderGroup(int32 ShaderGroupIndex, FGrap
 	};
 
 	FWriteScopeLock Lock(PreloadedShaderGroupsLock);
+
+	if (bClosed)
+	{
+		UE_LOGF(LogShaderLibrary, Warning, "PreloadShaderGroup: group %d requested from closed library '%ls'", ShaderGroupIndex, *GetName());
+		return false;
+	}
 
 	// Pin before a load starts; on failure no entry is created.
 	FIoChunkPinsHandle ChunkPins;

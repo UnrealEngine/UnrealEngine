@@ -166,7 +166,7 @@ FShaderLibraryInstance* FShaderLibraryInstance::Create(EShaderPlatform InShaderP
 	return Instance;
 }
 
-FShaderLibraryInstance::~FShaderLibraryInstance()
+void FShaderLibraryInstance::ReleaseOrMoveShaderMapResources()
 {
 	// Ensure RHI shaders are no longer used before attempting to move them to a new shader library instance
 	checkf(IsInGameThread(), TEXT("Shader library closure is expected to happen only on the game thread, at the \'top\' of the pipeline"));
@@ -178,7 +178,12 @@ FShaderLibraryInstance::~FShaderLibraryInstance()
 #endif
 
 	// release RHI resources on all of the resources (note: this has nothing to do with their own lifetime and refcount)
-	for (FShaderMapResource_SharedCode* Resource : Resources)
+	TArray<FShaderMapResource_SharedCode*> ResourcesSnapshot;
+	{
+		FRWScopeLock Locker(ResourceLock, SLT_ReadOnly);
+		ResourcesSnapshot = Resources;
+	}
+	for (FShaderMapResource_SharedCode* Resource : ResourcesSnapshot)
 	{
 		if (Resource)
 		{
@@ -197,7 +202,12 @@ FShaderLibraryInstance::~FShaderLibraryInstance()
 			if (MovedResource)
 			{
 				// Try to find new shader library instance to take ownership
-				if (!FShaderCodeLibraryInternal::MoveShaderMapResourceOwnership(Resource))
+				const FShaderHash ShaderMapHash = Resource->GetShaderMapHash();
+				if (FShaderCodeLibraryInternal::MoveShaderMapResourceOwnership(Resource))
+				{
+					UE_LOGF(LogShaderLibrary, Display, "Moved shadermap resource '%ls' (Owner='%ls', Refcount=%d) from library '%ls' to '%ls'", *LexToString(ShaderMapHash), *Resource->GetOwnerName().ToString(), Resource->GetNumRefs() - 1, *Library->GetName(), *Resource->GetFriendlyName());
+				}
+				else
 				{
 					UE_LOGF(LogShaderLibrary, Warning, "Failed to move shadermap resource '%ls' (ShaderMapIndex=%d, Owner='%ls') to a new library instance, but its resource is still referenced (Refcount=%d).",
 						*LexToString(Resource->GetShaderMapHash()), Resource->ShaderMapIndex, *Resource->GetOwnerName().ToString(), Resource->GetNumRefs() - 1);
@@ -220,6 +230,7 @@ FShaderLibraryInstance::~FShaderLibraryInstance()
 					// If the reference was leaked, we'll only see the warning above. Otherwise, we'll see another warning or failure later on.
 					// Either way, this resource must be released or it could attempt to create shaders from a library that's being destroyed.
 					BeginReleaseResource(Resource);
+					TryRemoveResource(Resource, true);
 				}
 			}
 			// Otherwise the resource is at zero references with its final release in flight or already approved; that releaser issues BeginReleaseResource and BeginCleanup, so a release here would duplicate it.
@@ -249,6 +260,11 @@ FShaderLibraryInstance::~FShaderLibraryInstance()
 	// if rendering thread is active, the actual teardown may happen later, so flush the rendering commands here.
 	// this will also flush pending deletes
 	FlushRenderingCommands();
+}
+
+FShaderLibraryInstance::~FShaderLibraryInstance()
+{
+	ReleaseOrMoveShaderMapResources();
 
 	// Releasing the resources above can still change this instance's candidates.
 	AddShaderReleaseCandidates(-NumShaderReleaseCandidates.load(std::memory_order_relaxed));

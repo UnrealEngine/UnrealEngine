@@ -3590,6 +3590,23 @@ static void LogShaderLibraryInstanceState(const FShaderLibraryInstance* InLibrar
 		InStateInfo, InLibraryInstance->Library->IsNativeLibrary() ? TEXT("Native Shared") : TEXT("Shared"), InLibraryName);
 }
 
+static void ReleaseOrMoveShaderMapResourcesBeforeClose(FShaderLibraryInstance& Instance)
+{
+	// Same gates as the deferred deleter: no lookup may hold a use on the instance, releasing RHI shaders needs the render state recreate bracket, and nothing runs once exit is requested since the deleter may be leaking instances by then.
+	if (!IsInGameThread() || !Instance.CanTeardown() || IsEngineExitRequested())
+	{
+		return;
+	}
+	if (Instance.HasAnyShaderRHICreated() && UE::ShaderLibrary::GUnloadShaderLibraryWithRenderStateRecreate)
+	{
+		UE::ShaderLibrary::GUnloadShaderLibraryWithRenderStateRecreate([&Instance]() { Instance.ReleaseOrMoveShaderMapResources(); });
+	}
+	else
+	{
+		Instance.ReleaseOrMoveShaderMapResources();
+	}
+}
+
 UE::ShaderLibrary::Private::FNamedShaderLibrary::~FNamedShaderLibrary()
 {
 	// The last reference can be dropped on any thread (e.g. by PakFileStateChangeInternal on a worker thread once
@@ -3600,6 +3617,7 @@ UE::ShaderLibrary::Private::FNamedShaderLibrary::~FNamedShaderLibrary()
 		if (const FShaderLibraryInstance* LibraryInstance = Component.Value.Get())
 		{
 			LogShaderLibraryInstanceState(LibraryInstance, *LibraryInstance->Library->GetName(), TEXT("Released"));
+			ReleaseOrMoveShaderMapResourcesBeforeClose(*Component.Value);
 			LibraryInstance->Library->OnCloseShaderCode();
 		}
 	}
@@ -3755,6 +3773,9 @@ void UE::ShaderLibrary::Private::FNamedShaderLibrary::CloseShaderCode(const FStr
 	if (const FShaderLibraryInstance* LibraryInstance = RemovedComponent.Value.Get())
 	{
 		LogShaderLibraryInstanceState(LibraryInstance, *Library, TEXT("Released"));
+
+		// Move still-referenced shadermap resources to another library before the archive drops its preload data, so a create in the rest of this frame goes to the new library.
+		ReleaseOrMoveShaderMapResourcesBeforeClose(*RemovedComponent.Value);
 
 		// Give the FRHIShaderLibrary an opportunity to do cleanup before we unmount the pak file at the end of the frame.
 		LibraryInstance->Library->OnCloseShaderCode();
