@@ -3,8 +3,11 @@
 #include "InterchangeTranslatorBase.h"
 
 #include "Algo/Find.h"
+#include "Async/Async.h"
+#include "HAL/Platform.h"
 #include "InterchangeLogPrivate.h"
 #include "Misc/ConfigCacheIni.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeTranslatorBase)
 
@@ -170,3 +173,72 @@ bool UInterchangeTranslatorBase::CanImportSourceData(const UInterchangeSourceDat
 	return bExtensionMatches;
 }
 
+void UInterchangeCancellableTranslator::WaitCancellationToComplete()
+{
+#if PLATFORM_DESKTOP
+	if (bCancelRequested.load())
+	{
+		bCancelRequested.wait(true);
+	}
+#endif //PLATFORM_DESKTOP
+}
+
+void UInterchangeCancellableTranslator::ResetCancelRequest()
+{
+	bCancelRequested.store(false);
+#if PLATFORM_DESKTOP
+	bCancelRequested.notify_all();
+#endif //PLATFORM_DESKTOP
+}
+
+TFuture<bool> UInterchangeCancellableTranslator::CancellableTranslate(UInterchangeBaseNodeContainer& BaseNodeContainer)
+{
+	// Lock and unlock on the worker thread that actually runs DoTranslate() below - FCriticalSection
+	// must be released by the same thread that acquired it, so the lock can't be taken here and handed
+	// off to be released elsewhere.
+	TWeakObjectPtr<UInterchangeCancellableTranslator> WeakThis(this);
+	TFunction<bool(void)> AsyncTranslate = [WeakThis, &BaseNodeContainer]() mutable -> bool
+		{
+			// Guard-then-lock, matching FTaskTranslator::ExecuteTranslation()'s off-game-thread order
+			// (GC guard, then TranslationLock via Translate()) - taking them in opposite orders on the
+			// two paths would deadlock. BaseNodeContainer's lifetime is the caller's responsibility (see
+			// CancellableTranslate()'s header doc), not validated here.
+			// Held for the whole DoTranslate() call, however long that takes: RequestCancel() only sets a
+			// flag (it can't force DoTranslate() to return), so a translator that polls
+			// GetCancelRequested() rarely keeps this guard - and the game thread's next GC pass - blocked
+			// until DoTranslate() actually returns, even after CancelTask() has told its caller the
+			// cancel succeeded.
+			// Known, narrow gap not fixed here: a translator driven synchronously on the game thread
+			// while its own earlier CancellableTranslate() is still winding down can deadlock against
+			// this guard-then-lock order, since Translate() takes TranslationLock with no GC guard of its
+			// own and GC on the game thread waits for every outstanding guard regardless of thread. Not
+			// reachable through FTaskTranslator alone (bExecuting serializes it), only if something calls
+			// Translate() directly on a translator already running CancellableTranslate() in the background.
+			FGCScopeGuard GCScopeGuard;
+
+			UInterchangeCancellableTranslator* PinnedThis = WeakThis.Get();
+			if (!PinnedThis)
+			{
+				return false;
+			}
+
+			FScopeLock ScopeLock(&PinnedThis->TranslationLock);
+
+			// Last-chance check: narrows, but can't fully close, the gap between this read and
+			// DoTranslate() starting, where a RequestCancel() (lock-free by design) could land and be
+			// missed by a DoTranslate() that relies on the CancelRequested() hook instead of polling
+			// GetCancelRequested() itself.
+			if (PinnedThis->IsCancelRequested())
+			{
+				return false;
+			}
+
+			return PinnedThis->DoTranslate(BaseNodeContainer);
+		};
+
+	// A dedicated thread, not GThreadPool: translations can run long and block on file/SDK I/O while
+	// holding FGCScopeGuard for their whole duration. GThreadPool is small and shared with the rest of
+	// the engine - queuing long-blocking work on it risks starving unrelated work, and queuing delay
+	// also widens the window before the translate actually starts touching BaseNodeContainer.
+	return Async(EAsyncExecution::Thread, MoveTemp(AsyncTranslate));
+}

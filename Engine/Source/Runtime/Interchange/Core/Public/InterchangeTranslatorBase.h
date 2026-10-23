@@ -2,21 +2,26 @@
 
 #pragma once
 
+#include "Async/Future.h"
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
-#include "CoreMinimal.h"
 #include "CoreTypes.h"
+#include "HAL/CriticalSection.h"
 #include "InterchangeResult.h"
 #include "InterchangeResultsContainer.h"
 #include "InterchangeSourceData.h"
 #include "Misc/AssertionMacros.h"
+#include "Misc/ScopeLock.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
+#include <atomic>
 
 #include "InterchangeTranslatorBase.generated.h"
+
+#define UE_API INTERCHANGECORE_API
 
 class UInterchangeBaseNodeContainer;
 class UInterchangeAnalyticsHandlerBase;
@@ -31,10 +36,10 @@ class UInterchangeTranslatorSettings : public UObject
 
 public:
 	UFUNCTION(BlueprintCallable, Category = "Interchange")
-	INTERCHANGECORE_API void LoadSettings();
+	UE_API void LoadSettings();
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange")
-	INTERCHANGECORE_API void SaveSettings();
+	UE_API void SaveSettings();
 };
 
 UENUM(BlueprintType, Flags, meta = (Bitflags, UseEnumValuesAsMaskValuesInEditor = "true"))
@@ -68,7 +73,7 @@ public:
 
 	/** return true if the translator can translate the given source data. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Translator")
-	INTERCHANGECORE_API virtual bool CanImportSourceData(const UInterchangeSourceData* InSourceData) const;
+	UE_API virtual bool CanImportSourceData(const UInterchangeSourceData* InSourceData) const;
 
 	/**
 	 * Return true if the translator can be instantiate more then one time.
@@ -179,3 +184,106 @@ public:
 
 	TObjectPtr<UInterchangeAnalyticsHandlerBase> AnalyticsHandler = nullptr;
 };
+
+UCLASS(Abstract, MinimalAPI)
+class UInterchangeCancellableTranslator : public UInterchangeTranslatorBase
+{
+	GENERATED_BODY()
+
+public:
+	virtual bool Translate(UInterchangeBaseNodeContainer& BaseNodeContainer) const override final
+	{
+		FScopeLock ScopeLock(&TranslationLock);
+		return DoTranslate(BaseNodeContainer);
+	}
+
+	/**
+	 * Runs DoTranslate() on a dedicated worker thread, returning immediately with a future that resolves
+	 * to DoTranslate()'s result (or false if the translator was collected or a cancel landed before
+	 * DoTranslate() started - see the last-chance check in the .cpp for the latter).
+	 * This translator's own lifetime is protected internally (see the .cpp) - BaseNodeContainer's is not.
+	 * It is taken by reference and used from the worker thread until the returned future completes, with
+	 * no lifetime guarantee of its own; the caller must keep it alive and rooted (or otherwise GC-safe)
+	 * for that whole duration - today guaranteed by FTaskTranslator::CancellableExecute() taking it from
+	 * a TStrongObjectPtr-held array entry. Letting it be destroyed or collected first has DoTranslate()
+	 * write into freed memory.
+	 */
+	UE_API TFuture<bool> CancellableTranslate(UInterchangeBaseNodeContainer& BaseNodeContainer);
+
+	/**
+	 * Request to cancel the on-going translation from any thread. Takes no lock, so it never blocks.
+	 * IsCancelRequested() stays true, and WaitCancellationToComplete() blocks any thread that calls it,
+	 * until ResetCancelRequest() is called. CancelTask()/CancellableExecute() handle that reset
+	 * automatically for an in-flight asynchronous translation, even if this was called directly. A
+	 * caller that requests a cancel with nothing in flight is responsible for calling
+	 * ResetCancelRequest() itself - otherwise the flag silently poisons every later translation on this
+	 * translator, including synchronous ones via Translate(). Do not add a speculative second
+	 * ResetCancelRequest() "just in case": it would race the automatic reset and could clear a newer,
+	 * unrelated cancel request instead.
+	 * A repeat call while a cancel is already pending is a no-op. CancelRequested() below fires exactly
+	 * once per cancellation; a DoTranslate() that only reacts to that hook, rather than polling
+	 * GetCancelRequested() itself, can still miss a cancel that lands before DoTranslate() starts (see
+	 * the last-chance check in CancellableTranslate()).
+	 */
+	void RequestCancel()
+	{
+		if (!bCancelRequested.exchange(true))
+		{
+			CancelRequested();
+		}
+	}
+
+	/**
+	 * Fires at most once per cancellation, synchronously, on whatever thread called RequestCancel() - not
+	 * a substitute for a DoTranslate() override polling GetCancelRequested() during its own work.
+	 * Must not block: CancelTask() calls RequestCancel() (and so this hook) while still holding
+	 * CancelLock, AsyncHelperLock and, off the game thread, an FGCScopeGuard. An override that waits on
+	 * anything risks stalling GC or deadlocking against CancellableExecute()'s completion continuation,
+	 * which takes the same guard and lock in the same order. Signal a stop and return; do teardown
+	 * elsewhere (DoTranslate() noticing the flag, or ReleaseSource(), which holds none of those).
+	 */
+	virtual void CancelRequested()
+	{
+	}
+
+	/**
+	 * Check if a Cancel has been requested
+	 */
+	bool IsCancelRequested() const
+	{
+		return bCancelRequested.load();
+	}
+
+	/**
+	 * Blocks the calling thread until a pending cancel request is cleared by ResetCancelRequest().
+	 * Never call this from DoTranslate() or CancelRequested() (or anything either waits on): that reset
+	 * only happens after the in-flight DoTranslate() returns, so a call from inside that same
+	 * translation deadlocks permanently.
+	 * PLATFORM_DESKTOP only, and not inline: the underlying std::atomic<bool>::wait()/notify_all() are
+	 * C++20 library features not confirmed on every non-desktop SDK this module compiles for; keeping
+	 * them out of the header avoids forcing C++20 on every includer.
+	 * Known gap, currently unreachable (nothing calls this yet): a plain bool can't distinguish "reset,
+	 * then a new cancel requested before this woke up" from "never reset", so a tight reset/re-request
+	 * cycle can leave this blocked past the cancellation it was waiting for. Needs a generation counter
+	 * instead of a bool before this gets a real caller.
+	 */
+	UE_API void WaitCancellationToComplete();
+
+	/**
+	 * Reset Cancel flag and wake up any thread blocked in WaitCancellationToComplete().
+	 * See WaitCancellationToComplete() for why this isn't inline and why the wake-up notification is
+	 * PLATFORM_DESKTOP only.
+	 */
+	UE_API void ResetCancelRequest();
+
+protected:
+	virtual bool DoTranslate(UInterchangeBaseNodeContainer& BaseNodeContainer) const PURE_VIRTUAL(UInterchangeCancellableTranslator::DoTranslate, return false;);
+
+	/** Read-only access to the cancel flag, for a DoTranslate() override to poll from inside a long-running loop or SDK callback. */
+	const std::atomic<bool>* GetCancelRequested() const { return &bCancelRequested; }
+
+private:
+	mutable std::atomic<bool> bCancelRequested{ false };
+	mutable FCriticalSection TranslationLock;
+};
+#undef UE_API 
