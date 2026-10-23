@@ -19,18 +19,18 @@ namespace UnrealBuildTool
 		}
 
 		/// <inheritdoc/>
-		public override bool HasVisualStudioSupport(VSSettings InVSSettings)
+		public override bool HasVisualStudioSupport(VSSettings inVSSettings)
 		{
 			return false;
 		}
 
 		/// <inheritdoc/>
-		public override IList<string> GetSystemIncludePaths(UEBuildTarget InTarget)
+		public override IList<string> GetSystemIncludePaths(UEBuildTarget inTarget)
 		{
 			if (UEBuildPlatform.IsPlatformInGroup(BuildHostPlatform.Current.Platform, UnrealPlatformGroup.Apple))
 			{
 				// Only generate Apple system include paths when host platform is Apple OS
-				return s_appleHelper.GetAppleSystemIncludePaths(InTarget.Architectures.SingleArchitecture, InTarget.Platform, Logger);
+				return s_appleHelper.GetAppleSystemIncludePaths(inTarget.Architectures.SingleArchitecture, inTarget.Platform, Logger);
 			}
 
 			// TODO: Fix case when working with MacOS on Windows host platform

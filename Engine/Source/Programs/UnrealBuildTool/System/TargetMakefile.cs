@@ -77,20 +77,20 @@ namespace UnrealBuildTool
 		}
 
 		/// <inheritdoc/>
-		public void AddAction(IExternalAction Action)
+		public void AddAction(IExternalAction action)
 		{
 			lock (Makefile.Actions)
 			{
-				Makefile.Actions.Add(Action);
+				Makefile.Actions.Add(action);
 			}
 		}
 
 		/// <inheritdoc/>
-		public void CreateIntermediateTextFile(FileItem FileItem, string Contents, bool AllowAsync = true)
+		public void CreateIntermediateTextFile(FileItem fileItem, string contents, bool allowAsync = true)
 		{
-			AddInternalDependency(FileItem);
+			AddInternalDependency(fileItem);
 
-			Task task = FileHashCache.WriteFileIfChangedAsync(FileItem, Contents, _logger, AllowAsync);
+			Task task = FileHashCache.WriteFileIfChangedAsync(fileItem, contents, _logger, allowAsync);
 			if (!task.IsCompletedSuccessfully)
 			{
 				_writeTasks.Add(task);
@@ -98,11 +98,11 @@ namespace UnrealBuildTool
 		}
 
 		/// <inheritdoc/>
-		public void CreateIntermediateTextFile(FileItem FileItem, IEnumerable<string> ContentLines, bool AllowAsync = true)
+		public void CreateIntermediateTextFile(FileItem fileItem, IEnumerable<string> contentLines, bool allowAsync = true)
 		{
-			AddInternalDependency(FileItem);
+			AddInternalDependency(fileItem);
 
-			Task task = FileHashCache.WriteFileIfChangedAsync(FileItem, ContentLines, _logger, AllowAsync);
+			Task task = FileHashCache.WriteFileIfChangedAsync(fileItem, contentLines, _logger, allowAsync);
 			if (!task.IsCompletedSuccessfully)
 			{
 				_writeTasks.Add(task);
@@ -110,68 +110,68 @@ namespace UnrealBuildTool
 		}
 
 		/// <inheritdoc/>
-		public void AddSourceDir(DirectoryItem SourceDir)
+		public void AddSourceDir(DirectoryItem sourceDir)
 		{
 			lock (Makefile.SourceDirectories)
 			{
-				Makefile.SourceDirectories.Add(SourceDir);
+				Makefile.SourceDirectories.Add(sourceDir);
 			}
 		}
 
 		/// <inheritdoc/>
-		public void AddSourceFiles(DirectoryItem SourceDir, FileItem[] SourceFiles)
+		public void AddSourceFiles(DirectoryItem sourceDir, FileItem[] sourceFiles)
 		{
 			lock (Makefile.DirectoryToSourceFiles)
 			{
-				Makefile.DirectoryToSourceFiles[SourceDir] = [.. SourceFiles.Select(fi => new TargetMakefileSourceFileInfo(fi))];
+				Makefile.DirectoryToSourceFiles[sourceDir] = [.. sourceFiles.Select(fi => new TargetMakefileSourceFileInfo(fi))];
 			}
 		}
 
 		/// <inheritdoc/>
-		public virtual void AddHeaderFiles(FileItem[] HeaderFiles)
+		public virtual void AddHeaderFiles(FileItem[] headerFiles)
 		{
 			lock (Makefile.HeaderFiles)
 			{
-				Makefile.HeaderFiles.UnionWith(HeaderFiles);
+				Makefile.HeaderFiles.UnionWith(headerFiles);
 			}
 		}
 
 		/// <inheritdoc/>
-		public void AddDiagnostic(string Message)
+		public void AddDiagnostic(string message)
 		{
 			lock (Makefile.Diagnostics)
 			{
-				if (!Makefile.Diagnostics.Contains(Message))
+				if (!Makefile.Diagnostics.Contains(message))
 				{
-					Makefile.Diagnostics.Add(Message);
+					Makefile.Diagnostics.Add(message);
 				}
 			}
 		}
 
 		/// <inheritdoc/>
-		public void AddFileToWorkingSet(FileItem File)
+		public void AddFileToWorkingSet(FileItem file)
 		{
 			lock (Makefile.WorkingSet)
 			{
-				Makefile.WorkingSet.Add(File);
+				Makefile.WorkingSet.Add(file);
 			}
 		}
 
 		/// <inheritdoc/>
-		public void AddCandidateForWorkingSet(FileItem File)
+		public void AddCandidateForWorkingSet(FileItem file)
 		{
 			lock (Makefile.CandidatesForWorkingSet)
 			{
-				Makefile.CandidatesForWorkingSet.Add(File);
+				Makefile.CandidatesForWorkingSet.Add(file);
 			}
 		}
 
 		/// <inheritdoc/>
-		public void SetOutputItemsForModule(string ModuleName, FileItem[] OutputItems)
+		public void SetOutputItemsForModule(string moduleName, FileItem[] outputItems)
 		{
 			lock (Makefile.ModuleNameToOutputItems)
 			{
-				Makefile.ModuleNameToOutputItems[ModuleName] = OutputItems;
+				Makefile.ModuleNameToOutputItems[moduleName] = outputItems;
 			}
 		}
 

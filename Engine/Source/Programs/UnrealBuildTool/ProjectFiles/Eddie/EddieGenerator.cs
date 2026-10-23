@@ -15,32 +15,32 @@ namespace UnrealBuildTool
 
 		public override string ProjectFileExtension => ".wkst";
 
-		public override void CleanProjectFiles(DirectoryReference InPrimaryProjectDirectory, string InPrimaryProjectName, DirectoryReference InIntermediateProjectFilesPath, ILogger Logger)
+		public override void CleanProjectFiles(DirectoryReference inPrimaryProjectDirectory, string inPrimaryProjectName, DirectoryReference inIntermediateProjectFilesPath, ILogger logger)
 		{
-			FileReference primaryProjDeleteFilename = FileReference.Combine(InPrimaryProjectDirectory, InPrimaryProjectName + ".wkst");
+			FileReference primaryProjDeleteFilename = FileReference.Combine(inPrimaryProjectDirectory, inPrimaryProjectName + ".wkst");
 			if (FileReference.Exists(primaryProjDeleteFilename))
 			{
 				File.Delete(primaryProjDeleteFilename.FullName);
 			}
 
 			// Delete the project files folder
-			if (DirectoryReference.Exists(InIntermediateProjectFilesPath))
+			if (DirectoryReference.Exists(inIntermediateProjectFilesPath))
 			{
 				try
 				{
-					Directory.Delete(InIntermediateProjectFilesPath.FullName, true);
+					Directory.Delete(inIntermediateProjectFilesPath.FullName, true);
 				}
 				catch (Exception ex)
 				{
-					Logger.LogInformation("Error while trying to clean project files path {InIntermediateProjectFilesPath}. Ignored.", InIntermediateProjectFilesPath);
-					Logger.LogInformation("\t{Ex}", ex.Message);
+					logger.LogInformation("Error while trying to clean project files path {InIntermediateProjectFilesPath}. Ignored.", inIntermediateProjectFilesPath);
+					logger.LogInformation("\t{Ex}", ex.Message);
 				}
 			}
 		}
 
-		protected override ProjectFile AllocateProjectFile(FileReference InitFilePath, DirectoryReference BaseDir)
+		protected override ProjectFile AllocateProjectFile(FileReference initFilePath, DirectoryReference baseDir)
 		{
-			return new EddieProjectFile(InitFilePath, BaseDir);
+			return new EddieProjectFile(initFilePath, baseDir);
 		}
 
 		private bool WriteEddieWorkset(ILogger logger)
@@ -85,15 +85,15 @@ namespace UnrealBuildTool
 			return success;
 		}
 
-		protected override bool WritePrimaryProjectFile(ProjectFile? UBTProject, PlatformProjectGeneratorCollection PlatformProjectGenerators, ILogger Logger)
+		protected override bool WritePrimaryProjectFile(ProjectFile? ubtProject, PlatformProjectGeneratorCollection platformProjectGenerators, ILogger logger)
 		{
-			return WriteEddieWorkset(Logger);
+			return WriteEddieWorkset(logger);
 		}
 
-		protected override void ConfigureProjectFileGeneration(string[] Arguments, ref bool IncludeAllPlatforms, ILogger Logger)
+		protected override void ConfigureProjectFileGeneration(string[] arguments, ref bool includeAllPlatforms, ILogger logger)
 		{
 			// Call parent implementation first
-			base.ConfigureProjectFileGeneration(Arguments, ref IncludeAllPlatforms, Logger);
+			base.ConfigureProjectFileGeneration(arguments, ref includeAllPlatforms, logger);
 
 			if (GeneratingGameProjectFiles)
 			{

@@ -229,9 +229,9 @@ namespace UnrealBuildTool
 		public override TelemetryExecutorEvent? GetTelemetryEvent() => _telemetryEvent;
 
 		/// <inheritdoc/>
-		public override Task<bool> ExecuteActionsAsync(IEnumerable<LinkedAction> ActionsToExecute, ILogger Logger)
+		public override Task<bool> ExecuteActionsAsync(IEnumerable<LinkedAction> actionsToExecute, ILogger logger)
 		{
-			return Task.FromResult(ExecuteActions(ActionsToExecute, Logger));
+			return Task.FromResult(ExecuteActions(actionsToExecute, logger));
 		}
 
 		[SupportedOSPlatform("windows")]

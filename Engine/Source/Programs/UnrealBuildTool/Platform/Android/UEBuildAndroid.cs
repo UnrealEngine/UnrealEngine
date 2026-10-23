@@ -141,52 +141,52 @@ namespace UnrealBuildTool
 		{
 		}
 
-		public override void ResetTarget(TargetRules Target)
+		public override void ResetTarget(TargetRules target)
 		{
-			ValidateTarget(Target);
+			ValidateTarget(target);
 
-			Target.bDeployAfterCompile = true;
+			target.bDeployAfterCompile = true;
 		}
 
-		public override void ValidateTarget(TargetRules Target)
+		public override void ValidateTarget(TargetRules target)
 		{
-			base.ValidateTarget(Target);
+			base.ValidateTarget(target);
 
 			if (!String.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("CLANG_STATIC_ANALYZER_MODE")))
 			{
-				Target.StaticAnalyzer = StaticAnalyzer.Default;
-				Target.StaticAnalyzerOutputType = (Environment.GetEnvironmentVariable("CLANG_ANALYZER_OUTPUT")?.Contains("html", StringComparison.OrdinalIgnoreCase) == true) ? StaticAnalyzerOutputType.Html : StaticAnalyzerOutputType.Text;
-				Target.StaticAnalyzerMode = String.Equals(Environment.GetEnvironmentVariable("CLANG_STATIC_ANALYZER_MODE"), "shallow", StringComparison.OrdinalIgnoreCase) ? StaticAnalyzerMode.Shallow : StaticAnalyzerMode.Deep;
+				target.StaticAnalyzer = StaticAnalyzer.Default;
+				target.StaticAnalyzerOutputType = (Environment.GetEnvironmentVariable("CLANG_ANALYZER_OUTPUT")?.Contains("html", StringComparison.OrdinalIgnoreCase) == true) ? StaticAnalyzerOutputType.Html : StaticAnalyzerOutputType.Text;
+				target.StaticAnalyzerMode = String.Equals(Environment.GetEnvironmentVariable("CLANG_STATIC_ANALYZER_MODE"), "shallow", StringComparison.OrdinalIgnoreCase) ? StaticAnalyzerMode.Shallow : StaticAnalyzerMode.Deep;
 			}
-			else if (Target.StaticAnalyzer == StaticAnalyzer.Clang)
+			else if (target.StaticAnalyzer == StaticAnalyzer.Clang)
 			{
-				Target.StaticAnalyzer = StaticAnalyzer.Default;
+				target.StaticAnalyzer = StaticAnalyzer.Default;
 			}
 
 			// Disable linking and ignore build outputs if we're using a static analyzer
-			if (Target.StaticAnalyzer is StaticAnalyzer.Default or StaticAnalyzer.ClangTidy)
+			if (target.StaticAnalyzer is StaticAnalyzer.Default or StaticAnalyzer.ClangTidy)
 			{
-				Target.bDisableLinking = true;
-				Target.bIgnoreBuildOutputs = true;
+				target.bDisableLinking = true;
+				target.bIgnoreBuildOutputs = true;
 
 				// Clang static analysis requires non unity builds
-				Target.bUseUnityBuild = false;
-				if (Target.bStaticAnalyzerIncludeGenerated)
+				target.bUseUnityBuild = false;
+				if (target.bStaticAnalyzerIncludeGenerated)
 				{
-					Target.bAlwaysUseUnityForGeneratedFiles = false;
+					target.bAlwaysUseUnityForGeneratedFiles = false;
 				}
 			}
 
-			Target.bCompileRecast = true;
-			Target.bCompileISPC = true;
+			target.bCompileRecast = true;
+			target.bCompileISPC = true;
 
-			if (Target.StaticAllocator == StaticAllocatorType.None)
+			if (target.StaticAllocator == StaticAllocatorType.None)
 			{
-				Target.StaticAllocator = StaticAllocatorType.Binned3;
+				target.StaticAllocator = StaticAllocatorType.Binned3;
 			}
-			if (Target.AndroidPlatform.bEnableAddressSanitizer || Target.AndroidPlatform.bEnableHWAddressSanitizer)
+			if (target.AndroidPlatform.bEnableAddressSanitizer || target.AndroidPlatform.bEnableHWAddressSanitizer)
 			{
-				Target.StaticAllocator = StaticAllocatorType.Ansi;
+				target.StaticAllocator = StaticAllocatorType.Ansi;
 			}
 		}
 
@@ -214,18 +214,18 @@ namespace UnrealBuildTool
 		}
 
 		/// <inheritdoc/>
-		public override Version GetVersionRequiredForVisualStudio(VCProjectFileFormat Format)
+		public override Version GetVersionRequiredForVisualStudio(VCProjectFileFormat format)
 		{
-			return Format >= VCProjectFileFormat.VisualStudio2026
+			return format >= VCProjectFileFormat.VisualStudio2026
 				? new Version(26, 1, 102)
 				: new Version();
 		}
 
-		public override bool IsBuildProduct(string FileName, string[] NamePrefixes, string[] NameSuffixes)
+		public override bool IsBuildProduct(string fileName, string[] namePrefixes, string[] nameSuffixes)
 		{
-			return IsBuildProductWithArch(FileName, NamePrefixes, NameSuffixes, ".so")
-				|| IsBuildProductWithArch(FileName, NamePrefixes, NameSuffixes, ".apk")
-				|| IsBuildProductWithArch(FileName, NamePrefixes, NameSuffixes, ".a");
+			return IsBuildProductWithArch(fileName, namePrefixes, nameSuffixes, ".so")
+				|| IsBuildProductWithArch(fileName, namePrefixes, nameSuffixes, ".apk")
+				|| IsBuildProductWithArch(fileName, namePrefixes, nameSuffixes, ".a");
 		}
 
 		static bool IsBuildProductWithArch(string name, string[] namePrefixes, string[] nameSuffixes, string extension)
@@ -246,9 +246,9 @@ namespace UnrealBuildTool
 			return false;
 		}
 
-		public override string GetBinaryExtension(UEBuildBinaryType InBinaryType)
+		public override string GetBinaryExtension(UEBuildBinaryType inBinaryType)
 		{
-			switch (InBinaryType)
+			switch (inBinaryType)
 			{
 				case UEBuildBinaryType.DynamicLinkLibrary:
 					return ".so";
@@ -257,25 +257,25 @@ namespace UnrealBuildTool
 				case UEBuildBinaryType.StaticLibrary:
 					return ".a";
 			}
-			return base.GetBinaryExtension(InBinaryType);
+			return base.GetBinaryExtension(inBinaryType);
 		}
 
-		public override string[] GetDebugInfoExtensions(ReadOnlyTargetRules InTarget, UEBuildBinaryType InBinaryType)
+		public override string[] GetDebugInfoExtensions(ReadOnlyTargetRules inTarget, UEBuildBinaryType inBinaryType)
 		{
 			return [];
 		}
 
-		public override void FindAdditionalBuildProductsToClean(ReadOnlyTargetRules Target, List<FileReference> FilesToDelete, List<DirectoryReference> DirectoriesToDelete)
+		public override void FindAdditionalBuildProductsToClean(ReadOnlyTargetRules target, List<FileReference> filesToDelete, List<DirectoryReference> directoriesToDelete)
 		{
-			base.FindAdditionalBuildProductsToClean(Target, FilesToDelete, DirectoriesToDelete);
+			base.FindAdditionalBuildProductsToClean(target, filesToDelete, directoriesToDelete);
 
-			if (Target.ProjectFile != null)
+			if (target.ProjectFile != null)
 			{
-				DirectoriesToDelete.Add(DirectoryReference.Combine(DirectoryReference.FromFile(Target.ProjectFile), "Intermediate", "Android"));
+				directoriesToDelete.Add(DirectoryReference.Combine(DirectoryReference.FromFile(target.ProjectFile), "Intermediate", "Android"));
 			}
 		}
 
-		public override bool HasDefaultBuildConfig(UnrealTargetPlatform Platform, DirectoryReference ProjectPath)
+		public override bool HasDefaultBuildConfig(UnrealTargetPlatform platform, DirectoryReference projectPath)
 		{
 			string[] boolKeys = [
 				"bBuildForArm64", "bBuildForX8664",
@@ -287,17 +287,17 @@ namespace UnrealBuildTool
 			];
 
 			// look up Android specific settings
-			if (!DoProjectSettingsMatchDefault(Platform, ProjectPath, "/Script/AndroidRuntimeSettings.AndroidRuntimeSettings",
+			if (!DoProjectSettingsMatchDefault(platform, projectPath, "/Script/AndroidRuntimeSettings.AndroidRuntimeSettings",
 				boolKeys, null, stringKeys))
 			{
 				return false;
 			}
 
 			// check the base settings
-			return base.HasDefaultBuildConfig(Platform, ProjectPath);
+			return base.HasDefaultBuildConfig(platform, projectPath);
 		}
 
-		public override bool ShouldCompileMonolithicBinary(UnrealTargetPlatform InPlatform)
+		public override bool ShouldCompileMonolithicBinary(UnrealTargetPlatform inPlatform)
 		{
 			// This platform currently always compiles monolithic
 			return true;
@@ -307,47 +307,47 @@ namespace UnrealBuildTool
 		/// Modify the rules for a newly created module, where the target is a different host platform.
 		/// This is not required - but allows for hiding details of a particular platform.
 		/// </summary>
-		/// <param name="ModuleName">The name of the module</param>
-		/// <param name="Rules">The module rules</param>
-		/// <param name="Target">The target being build</param>
-		public override void ModifyModuleRulesForOtherPlatform(string ModuleName, ModuleRules Rules, ReadOnlyTargetRules Target)
+		/// <param name="moduleName">The name of the module</param>
+		/// <param name="rules">The module rules</param>
+		/// <param name="target">The target being build</param>
+		public override void ModifyModuleRulesForOtherPlatform(string moduleName, ModuleRules rules, ReadOnlyTargetRules target)
 		{
 			// don't do any target platform stuff if not available for host and opted in
 			// do not require SDK to build it since we don't necessarily need it for editor building
-			if (!UEBuildPlatform.IsPlatformAvailableForTarget(Platform, Target, ignoreSDKCheck: true))
+			if (!UEBuildPlatform.IsPlatformAvailableForTarget(Platform, target, ignoreSDKCheck: true))
 			{
 				return;
 			}
 
-			if ((Target.Platform == UnrealTargetPlatform.Win64) || (Target.Platform == UnrealTargetPlatform.Mac) || (Target.Platform == UnrealTargetPlatform.Linux))
+			if ((target.Platform == UnrealTargetPlatform.Win64) || (target.Platform == UnrealTargetPlatform.Mac) || (target.Platform == UnrealTargetPlatform.Linux))
 			{
-				bool buildShaderFormats = Target.bForceBuildShaderFormats;
-				if (!Target.bBuildRequiresCookedData && Target.bBuildDeveloperTools)
+				bool buildShaderFormats = target.bForceBuildShaderFormats;
+				if (!target.bBuildRequiresCookedData && target.bBuildDeveloperTools)
 				{
-					if (ModuleName == "Engine")
+					if (moduleName == "Engine")
 					{
-						Rules.DynamicallyLoadedModuleNames.Add("AndroidTargetPlatform");
-						Rules.DynamicallyLoadedModuleNames.Add("AndroidTargetPlatformSettings");
-						Rules.DynamicallyLoadedModuleNames.Add("AndroidTargetPlatformControls");
+						rules.DynamicallyLoadedModuleNames.Add("AndroidTargetPlatform");
+						rules.DynamicallyLoadedModuleNames.Add("AndroidTargetPlatformSettings");
+						rules.DynamicallyLoadedModuleNames.Add("AndroidTargetPlatformControls");
 					}
-					else if (ModuleName == "TargetPlatform")
+					else if (moduleName == "TargetPlatform")
 					{
 						buildShaderFormats = true;
-						Rules.DynamicallyLoadedModuleNames.Add("TextureFormatOodle");
-						Rules.DynamicallyLoadedModuleNames.Add("TextureFormatASTC");
-						Rules.DynamicallyLoadedModuleNames.Add("TextureFormatETC2");  // ETC2 
+						rules.DynamicallyLoadedModuleNames.Add("TextureFormatOodle");
+						rules.DynamicallyLoadedModuleNames.Add("TextureFormatASTC");
+						rules.DynamicallyLoadedModuleNames.Add("TextureFormatETC2");  // ETC2 
 						//Rules.DynamicallyLoadedModuleNames.Add("AudioFormatADPCM");	//@todo android: android audio
 					}
 				}
 
 				// allow standalone tools to use targetplatform modules, without needing Engine
-				if (ModuleName == "TargetPlatform")
+				if (moduleName == "TargetPlatform")
 				{
-					if (Target.bForceBuildTargetPlatforms)
+					if (target.bForceBuildTargetPlatforms)
 					{
-						Rules.DynamicallyLoadedModuleNames.Add("AndroidTargetPlatform");
-						Rules.DynamicallyLoadedModuleNames.Add("AndroidTargetPlatformSettings");
-						Rules.DynamicallyLoadedModuleNames.Add("AndroidTargetPlatformControls");
+						rules.DynamicallyLoadedModuleNames.Add("AndroidTargetPlatform");
+						rules.DynamicallyLoadedModuleNames.Add("AndroidTargetPlatformSettings");
+						rules.DynamicallyLoadedModuleNames.Add("AndroidTargetPlatformControls");
 					}
 
 					if (buildShaderFormats)
@@ -356,27 +356,27 @@ namespace UnrealBuildTool
 					}
 				}
 
-				if (ModuleName == "UnrealEd")
+				if (moduleName == "UnrealEd")
 				{
-					Rules.DynamicallyLoadedModuleNames.Add("AndroidPlatformEditor");
+					rules.DynamicallyLoadedModuleNames.Add("AndroidPlatformEditor");
 				}
 			}
 		}
 
-		public override List<FileReference> FinalizeBinaryPaths(FileReference BinaryName, FileReference? ProjectFile, ReadOnlyTargetRules Target)
+		public override List<FileReference> FinalizeBinaryPaths(FileReference binaryName, FileReference? projectFile, ReadOnlyTargetRules target)
 		{
 			// make multiple output binaries
 			List<FileReference> allBinaries = [];
-			foreach (UnrealArch architecture in Target.Architectures.Architectures)
+			foreach (UnrealArch architecture in target.Architectures.Architectures)
 			{
 				string binaryPath;
-				if (Target.bShouldCompileAsDLL)
+				if (target.bShouldCompileAsDLL)
 				{
-					binaryPath = Path.Combine(BinaryName.Directory.FullName, Target.Configuration.ToString(), "libUnreal.so");
+					binaryPath = Path.Combine(binaryName.Directory.FullName, target.Configuration.ToString(), "libUnreal.so");
 				}
 				else
 				{
-					binaryPath = AndroidToolChain.InlineArchName(BinaryName.FullName, architecture);
+					binaryPath = AndroidToolChain.InlineArchName(binaryName.FullName, architecture);
 				}
 
 				allBinaries.Add(new FileReference(binaryPath));
@@ -385,11 +385,11 @@ namespace UnrealBuildTool
 			return allBinaries;
 		}
 
-		public override void AddExtraModules(ReadOnlyTargetRules Target, List<string> PlatformExtraModules)
+		public override void AddExtraModules(ReadOnlyTargetRules target, List<string> platformExtraModules)
 		{
-			if (Target.Type != TargetType.Program)
+			if (target.Type != TargetType.Program)
 			{
-				PlatformExtraModules.Add("VulkanRHI");
+				platformExtraModules.Add("VulkanRHI");
 			}
 		}
 
@@ -397,14 +397,14 @@ namespace UnrealBuildTool
 		/// Modify the rules for a newly created module, in a target that's being built for this platform.
 		/// This is not required - but allows for hiding details of a particular platform.
 		/// </summary>
-		/// <param name="ModuleName">The name of the module</param>
-		/// <param name="Rules">The module rules</param>
-		/// <param name="Target">The target being build</param>
-		public override void ModifyModuleRulesForActivePlatform(string ModuleName, ModuleRules Rules, ReadOnlyTargetRules Target)
+		/// <param name="moduleName">The name of the module</param>
+		/// <param name="rules">The module rules</param>
+		/// <param name="target">The target being build</param>
+		public override void ModifyModuleRulesForActivePlatform(string moduleName, ModuleRules rules, ReadOnlyTargetRules target)
 		{
-			if (Target.StaticAnalyzer is StaticAnalyzer.Default or StaticAnalyzer.ClangTidy)
+			if (target.StaticAnalyzer is StaticAnalyzer.Default or StaticAnalyzer.ClangTidy)
 			{
-				Rules.StaticAnalyzerDisabledCheckers.UnionWith(["nullability.NullPassedToNonnull"]);
+				rules.StaticAnalyzerDisabledCheckers.UnionWith(["nullability.NullPassedToNonnull"]);
 			}
 		}
 
@@ -413,13 +413,13 @@ namespace UnrealBuildTool
 			return target.AndroidPlatform.bEnableASISPlugin;
 		}
 
-		public virtual void SetUpSpecificEnvironment(ReadOnlyTargetRules Target, CppCompileEnvironment CompileEnvironment, LinkEnvironment LinkEnvironment, ILogger Logger)
+		public virtual void SetUpSpecificEnvironment(ReadOnlyTargetRules target, CppCompileEnvironment compileEnvironment, LinkEnvironment linkEnvironment, ILogger logger)
 		{
 			string ndkPath = Environment.GetEnvironmentVariable("NDKROOT")!;
 			ndkPath = ndkPath.Replace("\"", "", StringComparison.Ordinal);
 
 			// There's some conspicuous static initialization that sets the Clang version
-			_ = new AndroidToolChain(Target.ProjectFile, Logger);
+			_ = new AndroidToolChain(target.ProjectFile, logger);
 
 			// figure out the NDK version
 			string? ndkToolchainVersion = _sdk.GetInstalledVersion();
@@ -427,96 +427,96 @@ namespace UnrealBuildTool
 			_sdk.TryConvertVersionToInt(ndkToolchainVersion, out ndkVersionInt);
 
 			// PLATFORM_ANDROID_NDK_VERSION is in the form 150100, where 15 is major version, 01 is the letter (1 is 'a'), 00 indicates beta revision if letter is 00
-			CompileEnvironment.Definitions.Add(String.Format("PLATFORM_ANDROID_NDK_VERSION={0}", ndkVersionInt));
+			compileEnvironment.Definitions.Add(String.Format("PLATFORM_ANDROID_NDK_VERSION={0}", ndkVersionInt));
 
-			Logger.LogInformation("NDK toolchain: {Version}, NDK version: {NdkVersion}, ClangVersion: {ClangVersion}", ndkToolchainVersion, ndkVersionInt, AndroidToolChain.GetClangVersionString());
+			logger.LogInformation("NDK toolchain: {Version}, NDK version: {NdkVersion}, ClangVersion: {ClangVersion}", ndkToolchainVersion, ndkVersionInt, AndroidToolChain.GetClangVersionString());
 
-			CompileEnvironment.Definitions.Add("PLATFORM_DESKTOP=0");
-			CompileEnvironment.Definitions.Add("PLATFORM_CAN_SUPPORT_EDITORONLY_DATA=0");
+			compileEnvironment.Definitions.Add("PLATFORM_DESKTOP=0");
+			compileEnvironment.Definitions.Add("PLATFORM_CAN_SUPPORT_EDITORONLY_DATA=0");
 
-			CompileEnvironment.Definitions.Add("WITH_OGGVORBIS=1");
+			compileEnvironment.Definitions.Add("WITH_OGGVORBIS=1");
 
-			CompileEnvironment.Definitions.Add("UNICODE");
-			CompileEnvironment.Definitions.Add("_UNICODE");
+			compileEnvironment.Definitions.Add("UNICODE");
+			compileEnvironment.Definitions.Add("_UNICODE");
 
-			CompileEnvironment.Definitions.Add("PLATFORM_ANDROID=1");
-			CompileEnvironment.Definitions.Add("UE_PLATFORM_ANDROID=1");
-			CompileEnvironment.Definitions.Add("ANDROID=1");
+			compileEnvironment.Definitions.Add("PLATFORM_ANDROID=1");
+			compileEnvironment.Definitions.Add("UE_PLATFORM_ANDROID=1");
+			compileEnvironment.Definitions.Add("ANDROID=1");
 
-			CompileEnvironment.Definitions.Add("WITH_EDITOR=0");
-			CompileEnvironment.Definitions.Add("USE_NULL_RHI=0");
+			compileEnvironment.Definitions.Add("WITH_EDITOR=0");
+			compileEnvironment.Definitions.Add("USE_NULL_RHI=0");
 
 			DirectoryReference ndkDir = new(ndkPath);
 			//CompileEnvironment.SystemIncludePaths.Add(DirectoryReference.Combine(NdkDir, "sources/cxx-stl/llvm-libc++/include"));
 
 			// the toolchain will actually filter these out
-			LinkEnvironment.SystemLibraryPaths.Add(DirectoryReference.Combine(ndkDir, "sources/cxx-stl/llvm-libc++/libs/arm64-v8a"));
-			LinkEnvironment.SystemLibraryPaths.Add(DirectoryReference.Combine(ndkDir, "sources/cxx-stl/llvm-libc++/libs/x86_64"));
+			linkEnvironment.SystemLibraryPaths.Add(DirectoryReference.Combine(ndkDir, "sources/cxx-stl/llvm-libc++/libs/arm64-v8a"));
+			linkEnvironment.SystemLibraryPaths.Add(DirectoryReference.Combine(ndkDir, "sources/cxx-stl/llvm-libc++/libs/x86_64"));
 
-			CompileEnvironment.SystemIncludePaths.Add(DirectoryReference.Combine(ndkDir, "sources/android/native_app_glue"));
-			CompileEnvironment.SystemIncludePaths.Add(DirectoryReference.Combine(ndkDir, "sources/android/cpufeatures"));
+			compileEnvironment.SystemIncludePaths.Add(DirectoryReference.Combine(ndkDir, "sources/android/native_app_glue"));
+			compileEnvironment.SystemIncludePaths.Add(DirectoryReference.Combine(ndkDir, "sources/android/cpufeatures"));
 
 			//@TODO: Tegra Gfx Debugger - standardize locations - for now, change the hardcoded paths and force this to return true to test
-			if (UseTegraGraphicsDebugger(Target))
+			if (UseTegraGraphicsDebugger(target))
 			{
 				//LinkEnvironment.LibraryPaths.Add("ThirdParty/NVIDIA/TegraGfxDebugger");
 				//LinkEnvironment.LibraryPaths.Add("F:/NVPACK/android-kk-egl-t124-a32/stub");
 				//LinkEnvironment.AdditionalLibraries.Add("Nvidia_gfx_debugger_stub");
 			}
 
-			if (!UseTegraGraphicsDebugger(Target))
+			if (!UseTegraGraphicsDebugger(target))
 			{
-				LinkEnvironment.SystemLibraries.Add("GLESv3");
-				LinkEnvironment.SystemLibraries.Add("EGL");
+				linkEnvironment.SystemLibraries.Add("GLESv3");
+				linkEnvironment.SystemLibraries.Add("EGL");
 			}
-			LinkEnvironment.SystemLibraries.Add("android");
-			LinkEnvironment.SystemLibraries.Add("OpenSLES");
+			linkEnvironment.SystemLibraries.Add("android");
+			linkEnvironment.SystemLibraries.Add("OpenSLES");
 		}
 
-		public override void SetUpEnvironment(ReadOnlyTargetRules Target, CppCompileEnvironment CompileEnvironment, LinkEnvironment LinkEnvironment)
+		public override void SetUpEnvironment(ReadOnlyTargetRules target, CppCompileEnvironment compileEnvironment, LinkEnvironment linkEnvironment)
 		{
 
-			CompileEnvironment.Definitions.Add("PLATFORM_DESKTOP=0");
-			CompileEnvironment.Definitions.Add("PLATFORM_CAN_SUPPORT_EDITORONLY_DATA=0");
+			compileEnvironment.Definitions.Add("PLATFORM_DESKTOP=0");
+			compileEnvironment.Definitions.Add("PLATFORM_CAN_SUPPORT_EDITORONLY_DATA=0");
 
-			CompileEnvironment.Definitions.Add("WITH_OGGVORBIS=1");
+			compileEnvironment.Definitions.Add("WITH_OGGVORBIS=1");
 
-			CompileEnvironment.Definitions.Add("UNICODE");
-			CompileEnvironment.Definitions.Add("_UNICODE");
+			compileEnvironment.Definitions.Add("UNICODE");
+			compileEnvironment.Definitions.Add("_UNICODE");
 
-			CompileEnvironment.Definitions.Add("PLATFORM_ANDROID=1");
-			CompileEnvironment.Definitions.Add("UE_PLATFORM_ANDROID=1");
-			CompileEnvironment.Definitions.Add("ANDROID=1");
+			compileEnvironment.Definitions.Add("PLATFORM_ANDROID=1");
+			compileEnvironment.Definitions.Add("UE_PLATFORM_ANDROID=1");
+			compileEnvironment.Definitions.Add("ANDROID=1");
 
-			CompileEnvironment.Definitions.Add("WITH_EDITOR=0");
-			CompileEnvironment.Definitions.Add("USE_NULL_RHI=0");
+			compileEnvironment.Definitions.Add("WITH_EDITOR=0");
+			compileEnvironment.Definitions.Add("USE_NULL_RHI=0");
 
-			if (Target.AndroidPlatform.bEnableRayTracing && (Target.AndroidPlatform.bSupportsVulkanSM5 || Target.AndroidPlatform.bSupportsVulkanSM6))
+			if (target.AndroidPlatform.bEnableRayTracing && (target.AndroidPlatform.bSupportsVulkanSM5 || target.AndroidPlatform.bSupportsVulkanSM6))
 			{
 				Logger.LogInformation("Compiling with ray tracing enabled");
-				CompileEnvironment.Definitions.Add("RHI_RAYTRACING=1");
+				compileEnvironment.Definitions.Add("RHI_RAYTRACING=1");
 			}
 
-			if (Target.AndroidPlatform.bEnableASISPlugin)
+			if (target.AndroidPlatform.bEnableASISPlugin)
 			{
 				Logger.LogInformation("Compiling with USE_ANDROID_STANDALONE");
-				CompileEnvironment.Definitions.Add("USE_ANDROID_STANDALONE=1");
+				compileEnvironment.Definitions.Add("USE_ANDROID_STANDALONE=1");
 
 				Logger.LogInformation("Compiling with USE_ANDROID_ALTERNATIVE_SUSPEND");
-				CompileEnvironment.Definitions.Add("USE_ANDROID_ALTERNATIVE_SUSPEND=1");
+				compileEnvironment.Definitions.Add("USE_ANDROID_ALTERNATIVE_SUSPEND=1");
 			}
 
-			CompileEnvironment.Definitions.Add("INT64_T_TYPES_NOT_LONG_LONG=1");
+			compileEnvironment.Definitions.Add("INT64_T_TYPES_NOT_LONG_LONG=1");
 
-			SetUpSpecificEnvironment(Target, CompileEnvironment, LinkEnvironment, Logger);
+			SetUpSpecificEnvironment(target, compileEnvironment, linkEnvironment, Logger);
 
 			// deliberately not linking stl or stdc++ here (c++_shared is default)
-			LinkEnvironment.SystemLibraries.Add("c");
-			LinkEnvironment.SystemLibraries.Add("dl");
-			LinkEnvironment.SystemLibraries.Add("log");
-			LinkEnvironment.SystemLibraries.Add("m");
-			LinkEnvironment.SystemLibraries.Add("z");
-			LinkEnvironment.SystemLibraries.Add("atomic");
+			linkEnvironment.SystemLibraries.Add("c");
+			linkEnvironment.SystemLibraries.Add("dl");
+			linkEnvironment.SystemLibraries.Add("log");
+			linkEnvironment.SystemLibraries.Add("m");
+			linkEnvironment.SystemLibraries.Add("z");
+			linkEnvironment.SystemLibraries.Add("atomic");
 		}
 
 		private static bool UseTegraGraphicsDebugger(ReadOnlyTargetRules _)
@@ -525,9 +525,9 @@ namespace UnrealBuildTool
 			return false;
 		}
 
-		public override bool ShouldCreateDebugInfo(ReadOnlyTargetRules Target)
+		public override bool ShouldCreateDebugInfo(ReadOnlyTargetRules target)
 		{
-			switch (Target.Configuration)
+			switch (target.Configuration)
 			{
 				case UnrealTargetConfiguration.Development:
 				case UnrealTargetConfiguration.Shipping:
@@ -565,28 +565,28 @@ namespace UnrealBuildTool
 			return options;
 		}
 
-		public override UEToolChain CreateToolChain(ReadOnlyTargetRules Target)
+		public override UEToolChain CreateToolChain(ReadOnlyTargetRules target)
 		{
-			ClangToolChainOptions options = CreateToolChainOptions(Target.AndroidPlatform);
-			if (Target.bAllowLTCG && Target.bPreferThinLTO)
+			ClangToolChainOptions options = CreateToolChainOptions(target.AndroidPlatform);
+			if (target.bAllowLTCG && target.bPreferThinLTO)
 			{
 				options |= ClangToolChainOptions.EnableThinLTO;
 			}
-			return new AndroidToolChain(Target.ProjectFile, options, Logger);
+			return new AndroidToolChain(target.ProjectFile, options, Logger);
 		}
-		public virtual UEToolChain CreateTempToolChainForProject(FileReference? ProjectFile)
+		public virtual UEToolChain CreateTempToolChainForProject(FileReference? projectFile)
 		{
 			AndroidTargetRules targetRules = new();
 			new CommandLineArguments(Environment.GetCommandLineArgs()).ApplyTo(targetRules, Logger);
 			ClangToolChainOptions options = CreateToolChainOptions(targetRules);
-			return new AndroidToolChain(ProjectFile, options, Logger);
+			return new AndroidToolChain(projectFile, options, Logger);
 		}
 
 		/// <inheritdoc/>
-		public override void Deploy(TargetReceipt Receipt)
+		public override void Deploy(TargetReceipt receipt)
 		{
 			// do not package data if building via UBT.
-			FileReference? projectFile = Receipt.ProjectFile;
+			FileReference? projectFile = receipt.ProjectFile;
 			if (projectFile == null)
 			{
 				Utils.TryParseProjectFileArgument(new CommandLineArguments(Environment.GetCommandLineArgs()), Logger, out projectFile, MarkArgumentAsUsed: false);
@@ -596,7 +596,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			new UEDeployAndroid(projectFile, false, Logger).PrepTargetForDeployment(Receipt);
+			new UEDeployAndroid(projectFile, false, Logger).PrepTargetForDeployment(receipt);
 		}
 	}
 
@@ -604,12 +604,12 @@ namespace UnrealBuildTool
 	{
 		public override UnrealTargetPlatform TargetPlatform => UnrealTargetPlatform.Android;
 
-		public override void RegisterBuildPlatforms(ILogger Logger)
+		public override void RegisterBuildPlatforms(ILogger logger)
 		{
-			AndroidPlatformSDK sdk = new(Logger);
+			AndroidPlatformSDK sdk = new(logger);
 
 			// Register this build platform
-			UEBuildPlatform.RegisterBuildPlatform(new AndroidPlatform(sdk, Logger), Logger);
+			UEBuildPlatform.RegisterBuildPlatform(new AndroidPlatform(sdk, logger), logger);
 			UEBuildPlatform.RegisterPlatformWithGroup(UnrealTargetPlatform.Android, UnrealPlatformGroup.Android);
 			UEBuildPlatform.RegisterPlatformWithGroup(UnrealTargetPlatform.Android, UnrealPlatformGroup.ThirtyHz);
 		}

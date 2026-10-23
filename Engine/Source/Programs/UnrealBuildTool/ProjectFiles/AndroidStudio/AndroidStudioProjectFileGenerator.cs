@@ -25,19 +25,19 @@ namespace UnrealBuildTool
 
 		public override bool ShouldGenerateIntelliSenseData() => false;
 
-		protected override void ConfigureProjectFileGeneration(string[] Arguments, ref bool IncludeAllPlatforms, ILogger Logger)
+		protected override void ConfigureProjectFileGeneration(string[] arguments, ref bool includeAllPlatforms, ILogger logger)
 		{
 			IncludeEnginePrograms = false;
 			GeneratingGameProjectFiles = true;
 			
-			base.ConfigureProjectFileGeneration(Arguments, ref IncludeAllPlatforms, Logger);
+			base.ConfigureProjectFileGeneration(arguments, ref includeAllPlatforms, logger);
 		}
 		
-		public override void CleanProjectFiles(DirectoryReference InPrimaryProjectDirectory, string InPrimaryProjectName, DirectoryReference InIntermediateProjectFilesDirectory, ILogger Logger)
+		public override void CleanProjectFiles(DirectoryReference inPrimaryProjectDirectory, string inPrimaryProjectName, DirectoryReference inIntermediateProjectFilesDirectory, ILogger logger)
 		{
-			string projectDir = Path.Combine(InPrimaryProjectDirectory.FullName, $"{InPrimaryProjectName}.gradle");
+			string projectDir = Path.Combine(inPrimaryProjectDirectory.FullName, $"{inPrimaryProjectName}.gradle");
 			
-			UEDeployAndroid.DeleteDirectory(projectDir, Logger);
+			UEDeployAndroid.DeleteDirectory(projectDir, logger);
 			try
 			{
 				Directory.Delete(projectDir);
@@ -47,12 +47,12 @@ namespace UnrealBuildTool
 			}
 		}
 
-		protected override ProjectFile AllocateProjectFile(FileReference InitFilePath, DirectoryReference BaseDir)
+		protected override ProjectFile AllocateProjectFile(FileReference initFilePath, DirectoryReference baseDir)
 		{
-			return new AndroidStudioProjectFile(InitFilePath, BaseDir);
+			return new AndroidStudioProjectFile(initFilePath, baseDir);
 		}
 
-		protected override bool WriteProjectFiles(PlatformProjectGeneratorCollection PlatformProjectGenerators, ILogger Logger)
+		protected override bool WriteProjectFiles(PlatformProjectGeneratorCollection platformProjectGenerators, ILogger logger)
 		{
 			TargetRules clientTargetRules = (DefaultProject!.ProjectTargets.FirstOrDefault(project => project.TargetRules!.Type == TargetType.Client) ?? DefaultProject!.ProjectTargets.First(project => project.TargetRules!.Type == TargetType.Game)).TargetRules!;
 			UnrealArchitectures architectures = VCProjectFileGenerator.GetAndroidProjectArchitectures(OnlyGameProject);
@@ -71,13 +71,13 @@ namespace UnrealBuildTool
 			UEDeployAndroid.CopyFileDirectory(Path.Combine(Unreal.EngineDirectory.FullName, "Build", "AndroidStudio"), projectDir, replacements);
 			{
 				string gradlePropertiesContent = $"org.gradle.jvmargs=-XX:MaxHeapSize=4096m -Xmx9216m\nENGINELOCATION={Unreal.EngineDirectory.FullName.Replace('\\', '/')}\nPROJECT_NAME={PrimaryProjectName}\nTARGET_NAME={clientTargetRules.Name}\nCONFIGURATION={clientTargetRules.Configuration}\nUNREAL_ARCH={architecture}\n";
-				WriteFileIfChanged(Path.Combine(projectDir, "gradle.properties"), gradlePropertiesContent, Logger);
+				WriteFileIfChanged(Path.Combine(projectDir, "gradle.properties"), gradlePropertiesContent, logger);
 			}
 
 			return true;
 		}
 
-		protected override bool WritePrimaryProjectFile(ProjectFile? UBTProject, PlatformProjectGeneratorCollection PlatformProjectGenerators, ILogger Logger)
+		protected override bool WritePrimaryProjectFile(ProjectFile? ubtProject, PlatformProjectGeneratorCollection platformProjectGenerators, ILogger logger)
 		{
 			return true;
 		}

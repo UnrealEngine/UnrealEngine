@@ -702,18 +702,18 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Write information about this binary to a JSON file
 		/// </summary>
-		/// <param name="Writer">Writer for this binary's data</param>
-		public virtual void ExportJson(JsonWriter Writer)
+		/// <param name="writer">Writer for this binary's data</param>
+		public virtual void ExportJson(JsonWriter writer)
 		{
-			Writer.WriteValue("File", OutputFilePath.FullName);
-			Writer.WriteValue("Type", Type.ToString());
+			writer.WriteValue("File", OutputFilePath.FullName);
+			writer.WriteValue("Type", Type.ToString());
 
-			Writer.WriteArrayStart("Modules");
+			writer.WriteArrayStart("Modules");
 			foreach (UEBuildModule module in Modules)
 			{
-				Writer.WriteValue(module.Name);
+				writer.WriteValue(module.Name);
 			}
-			Writer.WriteArrayEnd();
+			writer.WriteArrayEnd();
 		}
 
 		// UEBuildBinary interface.

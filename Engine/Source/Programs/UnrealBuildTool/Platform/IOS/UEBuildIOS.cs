@@ -609,81 +609,81 @@ namespace UnrealBuildTool
 		{
 		}
 
-		public override List<FileReference> FinalizeBinaryPaths(FileReference BinaryName, FileReference? ProjectFile, ReadOnlyTargetRules Target)
+		public override List<FileReference> FinalizeBinaryPaths(FileReference binaryName, FileReference? projectFile, ReadOnlyTargetRules target)
 		{
 			List<FileReference> binaryPaths = [];
-			if (Target.bShouldCompileAsDLL)
+			if (target.bShouldCompileAsDLL)
 			{
-				binaryPaths.Add(FileReference.Combine(BinaryName.Directory, Target.Configuration.ToString(), Target.Name + ".framework", Target.Name));
+				binaryPaths.Add(FileReference.Combine(binaryName.Directory, target.Configuration.ToString(), target.Name + ".framework", target.Name));
 			}
 			else
 			{
-				binaryPaths.Add(BinaryName);
+				binaryPaths.Add(binaryName);
 			}
 			return binaryPaths;
 		}
 
-		public override void ResetTarget(TargetRules Target)
+		public override void ResetTarget(TargetRules target)
 		{
-			base.ResetTarget(Target);
+			base.ResetTarget(target);
 			
 			// (IWYU builds produce no binaries, so there is nothing to deploy)
-			Target.bDeployAfterCompile = !Target.bIWYU;
+			target.bDeployAfterCompile = !target.bIWYU;
 
-			Target.IOSPlatform.ProjectSettings = ((IOSPlatform)GetBuildPlatform(Target.Platform)).ReadProjectSettings(Target.ProjectFile);
+			target.IOSPlatform.ProjectSettings = ((IOSPlatform)GetBuildPlatform(target.Platform)).ReadProjectSettings(target.ProjectFile);
 
-			if (AppleExports.CreatingAppOnWindows(Target.ProjectFile))
+			if (AppleExports.CreatingAppOnWindows(target.ProjectFile))
 			{
 				// In apple on windows mode, if we are stripping the executable, or if the project requested it, or if it's a buildmachine, generate the dsym
-				if (Target.IOSPlatform.bStripSymbols || Target.IOSPlatform.ProjectSettings.GenerateDsymFile || Unreal.IsBuildMachine())
+				if (target.IOSPlatform.bStripSymbols || target.IOSPlatform.ProjectSettings.GenerateDsymFile || Unreal.IsBuildMachine())
 				{
-					Target.IOSPlatform.bGeneratedSYM = true;
+					target.IOSPlatform.bGeneratedSYM = true;
 				}
 			}
 
 			// Set bShouldCompileAsDLL when building as a framework
-			Target.bShouldCompileAsDLL = Target.IOSPlatform.ProjectSettings.BuildAsFramework;
+			target.bShouldCompileAsDLL = target.IOSPlatform.ProjectSettings.BuildAsFramework;
 		}
 
-		public override void ValidateTarget(TargetRules Target)
+		public override void ValidateTarget(TargetRules target)
 		{
-			base.ValidateTarget(Target);
+			base.ValidateTarget(target);
 
-			if (Target.bShouldCompileAsDLL)
+			if (target.bShouldCompileAsDLL)
 			{
-				int previousDefinition = Target.GlobalDefinitions.FindIndex(s => s.Contains("BUILD_EMBEDDED_APP", StringComparison.Ordinal));
+				int previousDefinition = target.GlobalDefinitions.FindIndex(s => s.Contains("BUILD_EMBEDDED_APP", StringComparison.Ordinal));
 				if (previousDefinition >= 0)
 				{
-					Target.GlobalDefinitions.RemoveAt(previousDefinition);
+					target.GlobalDefinitions.RemoveAt(previousDefinition);
 				}
 
-				Target.GlobalDefinitions.Add("BUILD_EMBEDDED_APP=1");
+				target.GlobalDefinitions.Add("BUILD_EMBEDDED_APP=1");
 
-				if (Target.Platform == UnrealTargetPlatform.IOS)
+				if (target.Platform == UnrealTargetPlatform.IOS)
 				{
-					Target.ExportPublicHeader = "Headers/PreIOSEmbeddedView.h";
+					target.ExportPublicHeader = "Headers/PreIOSEmbeddedView.h";
 				}
 			}
 
-			Target.bCheckSystemHeadersForModification = false;
+			target.bCheckSystemHeadersForModification = false;
 
-			if (Target.bIWYU && Target.Platform == UnrealTargetPlatform.IOS)
+			if (target.bIWYU && target.Platform == UnrealTargetPlatform.IOS)
 			{
-				IWYUToolChain.ValidateTarget(Target);
+				IWYUToolChain.ValidateTarget(target);
 				// IWYU always takes IOSToolChain's local-SDK arguments, so the portable toolchain's module flags would be mixed in
-				Target.IOSPlatform.bUsePortableToolchain = false;
+				target.IOSPlatform.bUsePortableToolchain = false;
 			}
 
-			if (Target.StaticAllocator == StaticAllocatorType.None)
+			if (target.StaticAllocator == StaticAllocatorType.None)
 			{
 				// Prefer MB2 as MB3 requires extended virtual address space entitlement
-				Target.StaticAllocator = StaticAllocatorType.Binned2;
+				target.StaticAllocator = StaticAllocatorType.Binned2;
 			}
 		}
 
-		public override void ValidateModule(UEBuildModule Module, ReadOnlyTargetRules Target, ILogger Logger)
+		public override void ValidateModule(UEBuildModule module, ReadOnlyTargetRules target, ILogger logger)
 		{
-			base.ValidateModule(Module, Target, Logger);
+			base.ValidateModule(module, target, logger);
 
 			// @todo temporarily disabling due to VisionOS rquiring newer Xcode than this will allow - we may remove this entirely
 #if false
@@ -731,29 +731,29 @@ namespace UnrealBuildTool
 #endif
 		}
 
-		public override AppleTargetRules GetAppleTargetRules(TargetRules Target)
+		public override AppleTargetRules GetAppleTargetRules(TargetRules target)
 		{
-			return Target.IOSPlatform;
+			return target.IOSPlatform;
 		}
 
-		public override ReadOnlyAppleTargetRules GetAppleTargetRules(ReadOnlyTargetRules Target)
+		public override ReadOnlyAppleTargetRules GetAppleTargetRules(ReadOnlyTargetRules target)
 		{
-			return Target.IOSPlatform;
+			return target.IOSPlatform;
 		}
 
 		/// <summary>
 		/// Determines if the given name is a build product for a target.
 		/// </summary>
-		/// <param name="FileName">The name to check</param>
-		/// <param name="NamePrefixes">Target or application names that may appear at the start of the build product name (eg. "UnrealEditor", "ShooterGameEditor")</param>
-		/// <param name="NameSuffixes">Suffixes which may appear at the end of the build product name</param>
+		/// <param name="fileName">The name to check</param>
+		/// <param name="namePrefixes">Target or application names that may appear at the start of the build product name (eg. "UnrealEditor", "ShooterGameEditor")</param>
+		/// <param name="nameSuffixes">Suffixes which may appear at the end of the build product name</param>
 		/// <returns>True if the string matches the name of a build product, false otherwise</returns>
-		public override bool IsBuildProduct(string FileName, string[] NamePrefixes, string[] NameSuffixes)
+		public override bool IsBuildProduct(string fileName, string[] namePrefixes, string[] nameSuffixes)
 		{
-			return base.IsBuildProduct(FileName, NamePrefixes, NameSuffixes)
-				|| IsBuildProductName(FileName, NamePrefixes, NameSuffixes, ".stub")
-				|| IsBuildProductName(FileName, NamePrefixes, NameSuffixes, ".dSYM.zip")
-				|| IsBuildProductName(FileName, NamePrefixes, NameSuffixes, ".o");
+			return base.IsBuildProduct(fileName, namePrefixes, nameSuffixes)
+				|| IsBuildProductName(fileName, namePrefixes, nameSuffixes, ".stub")
+				|| IsBuildProductName(fileName, namePrefixes, nameSuffixes, ".dSYM.zip")
+				|| IsBuildProductName(fileName, namePrefixes, nameSuffixes, ".o");
 		}
 
 		public IOSProjectSettings ReadProjectSettings(FileReference? projectFile, string? bundle = "")
@@ -841,9 +841,9 @@ namespace UnrealBuildTool
 			return false;
 		}
 
-		protected virtual IOSProjectSettings CreateProjectSettings(FileReference? ProjectFile, string? Bundle)
+		protected virtual IOSProjectSettings CreateProjectSettings(FileReference? projectFile, string? bundle)
 		{
-			return new IOSProjectSettings(ProjectFile, Bundle);
+			return new IOSProjectSettings(projectFile, bundle);
 		}
 
 		public IOSProvisioningData ReadProvisioningData(FileReference? projectFile, bool forDistribution = false, string? bundle = "")
@@ -869,16 +869,16 @@ namespace UnrealBuildTool
 			return provisioningData;
 		}
 
-		protected virtual IOSProvisioningData CreateProvisioningData(IOSProjectSettings ProjectSettings, bool forDistribution)
+		protected virtual IOSProvisioningData CreateProvisioningData(IOSProjectSettings projectSettings, bool forDistribution)
 		{
-			return new IOSProvisioningData(ProjectSettings, forDistribution, Logger);
+			return new IOSProvisioningData(projectSettings, forDistribution, Logger);
 		}
 
-		public override string[] GetDebugInfoExtensions(ReadOnlyTargetRules InTarget, UEBuildBinaryType InBinaryType)
+		public override string[] GetDebugInfoExtensions(ReadOnlyTargetRules inTarget, UEBuildBinaryType inBinaryType)
 		{
-			if (InTarget.IOSPlatform.bGeneratedSYM)
+			if (inTarget.IOSPlatform.bGeneratedSYM)
 			{
-				IOSProjectSettings projectSettings = ReadProjectSettings(InTarget.ProjectFile);
+				IOSProjectSettings projectSettings = ReadProjectSettings(inTarget.ProjectFile);
 
 				// which format?
 				if (projectSettings.GenerateDsymBundle)
@@ -920,7 +920,7 @@ namespace UnrealBuildTool
 		/// Check for the default configuration
 		/// return true if the project uses the default build config
 		/// </summary>
-		public override bool HasDefaultBuildConfig(UnrealTargetPlatform Platform, DirectoryReference ProjectDirectoryName)
+		public override bool HasDefaultBuildConfig(UnrealTargetPlatform platform, DirectoryReference projectDirectoryName)
 		{
 			string[] boolKeys = [
 				"bShipForBitcode", "bGeneratedSYMFile",
@@ -934,33 +934,33 @@ namespace UnrealBuildTool
 			];
 
 			// check for custom icons
-			if (HasCustomIcons(ProjectDirectoryName, Logger))
+			if (HasCustomIcons(projectDirectoryName, Logger))
 			{
 				return false;
 			}
 
 			// look up iOS specific settings
-			if (!DoProjectSettingsMatchDefault(Platform, ProjectDirectoryName, "/Script/IOSRuntimeSettings.IOSRuntimeSettings",
+			if (!DoProjectSettingsMatchDefault(platform, projectDirectoryName, "/Script/IOSRuntimeSettings.IOSRuntimeSettings",
 					boolKeys, null, stringKeys))
 			{
 				return false;
 			}
 
 			// check the base settings
-			return base.HasDefaultBuildConfig(Platform, ProjectDirectoryName);
+			return base.HasDefaultBuildConfig(platform, projectDirectoryName);
 		}
 
 		/// <summary>
 		/// Check for the build requirement due to platform requirements
 		/// return true if the project requires a build
 		/// </summary>
-		public override bool RequiresBuild(UnrealTargetPlatform Platform, DirectoryReference ProjectDirectoryName)
+		public override bool RequiresBuild(UnrealTargetPlatform platform, DirectoryReference projectDirectoryName)
 		{
 			// check for custom icons
-			return HasCustomIcons(ProjectDirectoryName, Logger);
+			return HasCustomIcons(projectDirectoryName, Logger);
 		}
 
-		public override bool ShouldCompileMonolithicBinary(UnrealTargetPlatform InPlatform)
+		public override bool ShouldCompileMonolithicBinary(UnrealTargetPlatform inPlatform)
 		{
 			// This platform currently always compiles monolithic
 			return true;
@@ -970,13 +970,13 @@ namespace UnrealBuildTool
 		/// Modify the rules for a newly created module, where the target is a different host platform.
 		/// This is not required - but allows for hiding details of a particular platform.
 		/// </summary>
-		/// <param name="ModuleName">The name of the module</param>
-		/// <param name="Rules">The module rules</param>
-		/// <param name="Target">The target being build</param>
-		public override void ModifyModuleRulesForOtherPlatform(string ModuleName, ModuleRules Rules, ReadOnlyTargetRules Target)
+		/// <param name="moduleName">The name of the module</param>
+		/// <param name="rules">The module rules</param>
+		/// <param name="target">The target being build</param>
+		public override void ModifyModuleRulesForOtherPlatform(string moduleName, ModuleRules rules, ReadOnlyTargetRules target)
 		{
-			bool isPlatformAvailableForTarget = UEBuildPlatform.IsPlatformAvailableForTarget(Platform, Target, ignoreSDKCheck: true);
-			bool isPlatformAvailableForTargetWithSDK = UEBuildPlatform.IsPlatformAvailableForTarget(Platform, Target);
+			bool isPlatformAvailableForTarget = UEBuildPlatform.IsPlatformAvailableForTarget(Platform, target, ignoreSDKCheck: true);
+			bool isPlatformAvailableForTargetWithSDK = UEBuildPlatform.IsPlatformAvailableForTarget(Platform, target);
 
 			// don't do any target platform stuff if SDK is not available
 			if (!isPlatformAvailableForTarget)
@@ -985,106 +985,106 @@ namespace UnrealBuildTool
 			}
 			
 			// no iOS tools on Windows Arm64
-			bool isWindowsArm64 = (Target.Platform == UnrealTargetPlatform.Win64 && Target.Architecture == UnrealArch.Arm64);
+			bool isWindowsArm64 = (target.Platform == UnrealTargetPlatform.Win64 && target.Architecture == UnrealArch.Arm64);
 			if (isWindowsArm64)
 			{
 				return;
 			}		
 
-			AddPlatformStaticShaders(Target, Rules, []);
+			AddPlatformStaticShaders(target, rules, []);
 
-			if (Target.Platform == UnrealTargetPlatform.Win64 || Target.Platform == UnrealTargetPlatform.Mac)
+			if (target.Platform == UnrealTargetPlatform.Win64 || target.Platform == UnrealTargetPlatform.Mac)
 			{
-				bool buildShaderFormats = Target.bForceBuildShaderFormats;
-				if (!Target.bBuildRequiresCookedData && Target.Type != TargetType.Program)
+				bool buildShaderFormats = target.bForceBuildShaderFormats;
+				if (!target.bBuildRequiresCookedData && target.Type != TargetType.Program)
 				{
-					if (ModuleName == "TargetPlatform")
+					if (moduleName == "TargetPlatform")
 					{
 						buildShaderFormats = true;
 					}
 				}
 
-				if (!Target.bBuildRequiresCookedData && Target.bBuildDeveloperTools)
+				if (!target.bBuildRequiresCookedData && target.bBuildDeveloperTools)
 				{
-					if (ModuleName == "Engine")
+					if (moduleName == "Engine")
 					{
-						Rules.DynamicallyLoadedModuleNames.Add("IOSTargetPlatformSettings");
-						Rules.DynamicallyLoadedModuleNames.Add("TVOSTargetPlatformSettings");
+						rules.DynamicallyLoadedModuleNames.Add("IOSTargetPlatformSettings");
+						rules.DynamicallyLoadedModuleNames.Add("TVOSTargetPlatformSettings");
 
 						if (isPlatformAvailableForTargetWithSDK)
 						{
-							Rules.DynamicallyLoadedModuleNames.Add("IOSTargetPlatform");
-							Rules.DynamicallyLoadedModuleNames.Add("IOSTargetPlatformControls");
-							Rules.DynamicallyLoadedModuleNames.Add("TVOSTargetPlatform");
-							Rules.DynamicallyLoadedModuleNames.Add("TVOSTargetPlatformControls");
+							rules.DynamicallyLoadedModuleNames.Add("IOSTargetPlatform");
+							rules.DynamicallyLoadedModuleNames.Add("IOSTargetPlatformControls");
+							rules.DynamicallyLoadedModuleNames.Add("TVOSTargetPlatform");
+							rules.DynamicallyLoadedModuleNames.Add("TVOSTargetPlatformControls");
 						}
 					}
-					else if (ModuleName == "TargetPlatform")
+					else if (moduleName == "TargetPlatform")
 					{
 						if (isPlatformAvailableForTargetWithSDK)
 						{
-							Rules.DynamicallyLoadedModuleNames.Add("TextureFormatASTC");
-							Rules.DynamicallyLoadedModuleNames.Add("TextureFormatETC2");
-							if (Target.bCompileAgainstEngine)
+							rules.DynamicallyLoadedModuleNames.Add("TextureFormatASTC");
+							rules.DynamicallyLoadedModuleNames.Add("TextureFormatETC2");
+							if (target.bCompileAgainstEngine)
 							{
-								Rules.DynamicallyLoadedModuleNames.Add("AudioFormatADPCM");
+								rules.DynamicallyLoadedModuleNames.Add("AudioFormatADPCM");
 							}
 						}
 					}
 				}
 
 				// allow standalone tools to use targetplatform modules, without needing Engine
-				if (ModuleName == "TargetPlatform")
+				if (moduleName == "TargetPlatform")
 				{
-					if (Target.bForceBuildTargetPlatforms)
+					if (target.bForceBuildTargetPlatforms)
 					{
-						Rules.DynamicallyLoadedModuleNames.Add("IOSTargetPlatformSettings");
-						Rules.DynamicallyLoadedModuleNames.Add("TVOSTargetPlatformSettings");
+						rules.DynamicallyLoadedModuleNames.Add("IOSTargetPlatformSettings");
+						rules.DynamicallyLoadedModuleNames.Add("TVOSTargetPlatformSettings");
 
 						if (isPlatformAvailableForTargetWithSDK)
 						{
-							Rules.DynamicallyLoadedModuleNames.Add("IOSTargetPlatform");
-							Rules.DynamicallyLoadedModuleNames.Add("IOSTargetPlatformControls");
-							Rules.DynamicallyLoadedModuleNames.Add("TVOSTargetPlatform");
-							Rules.DynamicallyLoadedModuleNames.Add("TVOSTargetPlatformControls");
+							rules.DynamicallyLoadedModuleNames.Add("IOSTargetPlatform");
+							rules.DynamicallyLoadedModuleNames.Add("IOSTargetPlatformControls");
+							rules.DynamicallyLoadedModuleNames.Add("TVOSTargetPlatform");
+							rules.DynamicallyLoadedModuleNames.Add("TVOSTargetPlatformControls");
 						}
 					}
 
 					if (buildShaderFormats)
 					{
-						Rules.DynamicallyLoadedModuleNames.Add("MetalShaderFormat");
+						rules.DynamicallyLoadedModuleNames.Add("MetalShaderFormat");
 					}
 				}
 
-				if (ModuleName == "UnrealEd" && isPlatformAvailableForTargetWithSDK)
+				if (moduleName == "UnrealEd" && isPlatformAvailableForTargetWithSDK)
 				{
-					Rules.DynamicallyLoadedModuleNames.Add("IOSPlatformEditor");
+					rules.DynamicallyLoadedModuleNames.Add("IOSPlatformEditor");
 				}
 			}
 		}
 
-		public override void ModifyModuleRulesForActivePlatform(string ModuleName, ModuleRules Rules, ReadOnlyTargetRules Target)
+		public override void ModifyModuleRulesForActivePlatform(string moduleName, ModuleRules rules, ReadOnlyTargetRules target)
 		{
-			if (ModuleName == "Launch")
+			if (moduleName == "Launch")
 			{
-				Rules.PrivateDependencyModuleNames.AddRange([
+				rules.PrivateDependencyModuleNames.AddRange([
 					"AudioMixerAudioUnit",
 					"LaunchDaemonMessages",
 				]);
 
-				Rules.DynamicallyLoadedModuleNames.AddRange([
+				rules.DynamicallyLoadedModuleNames.AddRange([
 					"IOSLocalNotification",
 					"IOSRuntimeSettings",
 				]);
 
 				// needed for Metal layer
-				Rules.PublicFrameworks.Add("QuartzCore");
+				rules.PublicFrameworks.Add("QuartzCore");
 
-				IOSProjectSettings projectSettings = ((IOSPlatform)UEBuildPlatform.GetBuildPlatform(Target.Platform)).ReadProjectSettings(Target.ProjectFile);
+				IOSProjectSettings projectSettings = ((IOSPlatform)UEBuildPlatform.GetBuildPlatform(target.Platform)).ReadProjectSettings(target.ProjectFile);
 				if (projectSettings.EnableIOS16DynLinkerBugWAR &&
-					Target.Platform == UnrealTargetPlatform.IOS)
+					target.Platform == UnrealTargetPlatform.IOS)
 				{
-					Rules.PublicDependencyModuleNames.Add("Interpose");
+					rules.PublicDependencyModuleNames.Add("Interpose");
 				}
 			}
 		}
@@ -1092,9 +1092,9 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Whether this platform should create debug information or not
 		/// </summary>
-		/// <param name="Target">The target being built</param>
+		/// <param name="target">The target being built</param>
 		/// <returns>bool    true if debug info should be generated, false if not</returns>
-		public override bool ShouldCreateDebugInfo(ReadOnlyTargetRules Target)
+		public override bool ShouldCreateDebugInfo(ReadOnlyTargetRules target)
 		{
 			return true;
 		}
@@ -1102,152 +1102,152 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Setup the target environment for building
 		/// </summary>
-		/// <param name="Target">Settings for the target being compiled</param>
-		/// <param name="CompileEnvironment">The compile environment for this target</param>
-		/// <param name="LinkEnvironment">The link environment for this target</param>
-		public override void SetUpEnvironment(ReadOnlyTargetRules Target, CppCompileEnvironment CompileEnvironment, LinkEnvironment LinkEnvironment)
+		/// <param name="target">Settings for the target being compiled</param>
+		/// <param name="compileEnvironment">The compile environment for this target</param>
+		/// <param name="linkEnvironment">The link environment for this target</param>
+		public override void SetUpEnvironment(ReadOnlyTargetRules target, CppCompileEnvironment compileEnvironment, LinkEnvironment linkEnvironment)
 		{
-			base.SetUpEnvironment(Target, CompileEnvironment, LinkEnvironment);
+			base.SetUpEnvironment(target, compileEnvironment, linkEnvironment);
 
-			IOSProjectSettings projectSettings = ((IOSPlatform)UEBuildPlatform.GetBuildPlatform(Target.Platform)).ReadProjectSettings(Target.ProjectFile);
+			IOSProjectSettings projectSettings = ((IOSPlatform)UEBuildPlatform.GetBuildPlatform(target.Platform)).ReadProjectSettings(target.ProjectFile);
 			if (!ProjectFileGenerator.GenerateProjectFiles)
 			{
 				Logger.LogInformation("Compiling against OS Version {RuntimeVersion} [minimum allowed at runtime]", projectSettings.RuntimeVersion);
 			}
 
-			CompileEnvironment.Definitions.Add("PLATFORM_IOS=1");
-			CompileEnvironment.Definitions.Add("UE_PLATFORM_IOS=1");
+			compileEnvironment.Definitions.Add("PLATFORM_IOS=1");
+			compileEnvironment.Definitions.Add("UE_PLATFORM_IOS=1");
 			// set a define that is _only_ on iPhones, and not AppleTV, etc
-			if (Target.Platform == UnrealTargetPlatform.IOS)
+			if (target.Platform == UnrealTargetPlatform.IOS)
 			{
-				CompileEnvironment.Definitions.Add("UE_PLATFORM_IOS_ONLY=1");
+				compileEnvironment.Definitions.Add("UE_PLATFORM_IOS_ONLY=1");
 			}
 
-			CompileEnvironment.Definitions.Add("WITH_EDITOR=0");
-			CompileEnvironment.Definitions.Add("USE_NULL_RHI=0");
+			compileEnvironment.Definitions.Add("WITH_EDITOR=0");
+			compileEnvironment.Definitions.Add("USE_NULL_RHI=0");
 
 			if (projectSettings.NotificationsEnabled)
 			{
-				CompileEnvironment.Definitions.Add("NOTIFICATIONS_ENABLED=1");
+				compileEnvironment.Definitions.Add("NOTIFICATIONS_ENABLED=1");
 			}
 			else
 			{
-				CompileEnvironment.Definitions.Add("NOTIFICATIONS_ENABLED=0");
+				compileEnvironment.Definitions.Add("NOTIFICATIONS_ENABLED=0");
 			}
 			if (projectSettings.BackgroundFetchEnabled)
 			{
-				CompileEnvironment.Definitions.Add("BACKGROUNDFETCH_ENABLED=1");
+				compileEnvironment.Definitions.Add("BACKGROUNDFETCH_ENABLED=1");
 			}
 			else
 			{
-				CompileEnvironment.Definitions.Add("BACKGROUNDFETCH_ENABLED=0");
+				compileEnvironment.Definitions.Add("BACKGROUNDFETCH_ENABLED=0");
 			}
 			if (projectSettings.FileSharingEnabled)
 			{
-				CompileEnvironment.Definitions.Add("FILESHARING_ENABLED=1");
+				compileEnvironment.Definitions.Add("FILESHARING_ENABLED=1");
 			}
 			else
 			{
-				CompileEnvironment.Definitions.Add("FILESHARING_ENABLED=0");
+				compileEnvironment.Definitions.Add("FILESHARING_ENABLED=0");
 			}
 
-			CompileEnvironment.Definitions.Add("UE_DISABLE_FORCE_INLINE=" + (projectSettings.DisableForceInline ? "1" : "0"));
+			compileEnvironment.Definitions.Add("UE_DISABLE_FORCE_INLINE=" + (projectSettings.DisableForceInline ? "1" : "0"));
 
-			if (Target.Architecture == UnrealArch.IOSSimulator || Target.Architecture == UnrealArch.TVOSSimulator)
+			if (target.Architecture == UnrealArch.IOSSimulator || target.Architecture == UnrealArch.TVOSSimulator)
 			{
-				CompileEnvironment.Definitions.Add("WITH_IOS_SIMULATOR=1");
+				compileEnvironment.Definitions.Add("WITH_IOS_SIMULATOR=1");
 			}
 			else
 			{
-				CompileEnvironment.Definitions.Add("WITH_IOS_SIMULATOR=0");
+				compileEnvironment.Definitions.Add("WITH_IOS_SIMULATOR=0");
 			}
 
 			if (projectSettings.EnableAdvertisingIdentifier)
 			{
-				CompileEnvironment.Definitions.Add("ENABLE_ADVERTISING_IDENTIFIER=1");
+				compileEnvironment.Definitions.Add("ENABLE_ADVERTISING_IDENTIFIER=1");
 			}
 
 			// if the project has an Oodle compression Dll, enable the decompressor on IOS
-			if (Target.ProjectFile != null)
+			if (target.ProjectFile != null)
 			{
-				DirectoryReference projectDir = Target.ProjectFile.Directory;
+				DirectoryReference projectDir = target.ProjectFile.Directory;
 				string oodleDllPath = DirectoryReference.Combine(projectDir, "Binaries/ThirdParty/Oodle/Mac/libUnrealPakPlugin.dylib").FullName;
 				if (File.Exists(oodleDllPath))
 				{
 					Logger.LogDebug("        Registering custom oodle compressor for {Platform}", UnrealTargetPlatform.IOS.ToString());
-					CompileEnvironment.Definitions.Add("REGISTER_OODLE_CUSTOM_COMPRESSOR=1");
+					compileEnvironment.Definitions.Add("REGISTER_OODLE_CUSTOM_COMPRESSOR=1");
 				}
 			}
 
 			// convert runtime version into standardized integer
-			float targetFloat = Target.IOSPlatform.RuntimeVersion;
+			float targetFloat = target.IOSPlatform.RuntimeVersion;
 			int intPart = (int)targetFloat;
 			int fracPart = (int)((targetFloat - intPart) * 10);
 			int targetNum = intPart * 10000 + fracPart * 100;
-			CompileEnvironment.Definitions.Add("MINIMUM_UE_COMPILED_IOS_VERSION=" + targetNum);
+			compileEnvironment.Definitions.Add("MINIMUM_UE_COMPILED_IOS_VERSION=" + targetNum);
 
-			LinkEnvironment.AdditionalFrameworks.Add(new UEBuildFramework("GameKit"));
-			LinkEnvironment.AdditionalFrameworks.Add(new UEBuildFramework("DeviceCheck"));
+			linkEnvironment.AdditionalFrameworks.Add(new UEBuildFramework("GameKit"));
+			linkEnvironment.AdditionalFrameworks.Add(new UEBuildFramework("DeviceCheck"));
 
 			if (projectSettings.EnableStoreKitSupport)
 			{
-				CompileEnvironment.Definitions.Add("UE_WITH_STORE_KIT=1");
-				LinkEnvironment.AdditionalFrameworks.Add(new UEBuildFramework("StoreKit"));
+				compileEnvironment.Definitions.Add("UE_WITH_STORE_KIT=1");
+				linkEnvironment.AdditionalFrameworks.Add(new UEBuildFramework("StoreKit"));
 			}
 			else
 			{
-				CompileEnvironment.Definitions.Add("UE_WITH_STORE_KIT=0");
+				compileEnvironment.Definitions.Add("UE_WITH_STORE_KIT=0");
 			}
 
-			CompileEnvironment.Definitions.Add("UE_IOS_SCENE_LIFECYCLE=" + (projectSettings.UseSceneBasedLifecycle ? "1" : "0"));
+			compileEnvironment.Definitions.Add("UE_IOS_SCENE_LIFECYCLE=" + (projectSettings.UseSceneBasedLifecycle ? "1" : "0"));
 
-			if (Target.IOSPlatform.bEnableRayTracing && Target.IOSPlatform.bSupportsMetalMobileSM6 && Target.Type != TargetType.Server)
+			if (target.IOSPlatform.bEnableRayTracing && target.IOSPlatform.bSupportsMetalMobileSM6 && target.Type != TargetType.Server)
 			{
-				CompileEnvironment.Definitions.Add("RHI_RAYTRACING=1");
+				compileEnvironment.Definitions.Add("RHI_RAYTRACING=1");
 			}
 
-			if (ShouldIncludeMetalShaderConverterForIOS(Target))
+			if (ShouldIncludeMetalShaderConverterForIOS(target))
 			{
-				CompileEnvironment.Definitions.Add("PLATFORM_SUPPORTS_BINDLESS_RENDERING=1");
+				compileEnvironment.Definitions.Add("PLATFORM_SUPPORTS_BINDLESS_RENDERING=1");
 			}
 		}
 
 		/// <summary>
 		/// Setup the binaries for this specific platform.
 		/// </summary>
-		/// <param name="Target">The target being built</param>
-		/// <param name="ExtraModuleNames"></param>
-		public override void AddExtraModules(ReadOnlyTargetRules Target, List<string> ExtraModuleNames)
+		/// <param name="target">The target being built</param>
+		/// <param name="extraModuleNames"></param>
+		public override void AddExtraModules(ReadOnlyTargetRules target, List<string> extraModuleNames)
 		{
-			if (Target.Type != TargetType.Program)
+			if (target.Type != TargetType.Program)
 			{
-				ExtraModuleNames.Add("IOSPlatformFeatures");
+				extraModuleNames.Add("IOSPlatformFeatures");
 			}
 		}
 
 		/// <summary>
 		/// Creates a toolchain instance for the given platform.
 		/// </summary>
-		/// <param name="Target">The target being built</param>
+		/// <param name="target">The target being built</param>
 		/// <returns>New toolchain instance.</returns>
-		public override UEToolChain CreateToolChain(ReadOnlyTargetRules Target)
+		public override UEToolChain CreateToolChain(ReadOnlyTargetRules target)
 		{
-			ClangToolChainOptions options = GetToolChainOptionsForSanitizers(Target);
-			IOSProjectSettings projectSettings = ReadProjectSettings(Target.ProjectFile);
-			IOSToolChain toolChain = new(Target, projectSettings, options, Logger);
-			if (Target.bIWYU)
+			ClangToolChainOptions options = GetToolChainOptionsForSanitizers(target);
+			IOSProjectSettings projectSettings = ReadProjectSettings(target.ProjectFile);
+			IOSToolChain toolChain = new(target, projectSettings, options, Logger);
+			if (target.bIWYU)
 			{
-				return new IWYUToolChain(Target, toolChain, Logger);
+				return new IWYUToolChain(target, toolChain, Logger);
 			}
 			return toolChain;
 		}
 
 		/// <inheritdoc/>
-		public override void Deploy(TargetReceipt Receipt)
+		public override void Deploy(TargetReceipt receipt)
 		{
-			if (!Receipt.HasValueForAdditionalProperty("CompileAsDll", "true"))
+			if (!receipt.HasValueForAdditionalProperty("CompileAsDll", "true"))
 			{
-				new UEDeployIOS(Logger).PrepTargetForDeployment(Receipt);
+				new UEDeployIOS(Logger).PrepTargetForDeployment(receipt);
 			}
 		}
 	}
@@ -1259,12 +1259,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Register the platform with the UEBuildPlatform class
 		/// </summary>
-		public override void RegisterBuildPlatforms(ILogger Logger)
+		public override void RegisterBuildPlatforms(ILogger logger)
 		{
-			ApplePlatformSDK sdk = new(Logger);
+			ApplePlatformSDK sdk = new(logger);
 
 			// Register this build platform for IOS
-			UEBuildPlatform.RegisterBuildPlatform(new IOSPlatform(sdk, Logger), Logger);
+			UEBuildPlatform.RegisterBuildPlatform(new IOSPlatform(sdk, logger), logger);
 			UEBuildPlatform.RegisterPlatformWithGroup(UnrealTargetPlatform.IOS, UnrealPlatformGroup.Apple);
 			UEBuildPlatform.RegisterPlatformWithGroup(UnrealTargetPlatform.IOS, UnrealPlatformGroup.IOS);
 		}

@@ -439,11 +439,11 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Determines if a file is part of the given module
 		/// </summary>
-		/// <param name="Location">Path to the file</param>
+		/// <param name="location">Path to the file</param>
 		/// <returns>True if the file is part of this module</returns>
-		public virtual bool ContainsFile(FileReference Location)
+		public virtual bool ContainsFile(FileReference location)
 		{
-			return ModuleDirectories.Any(x => Location.IsUnderDirectory(x.Location));
+			return ModuleDirectories.Any(x => location.IsUnderDirectory(x.Location));
 		}
 
 		/// <summary>
@@ -535,18 +535,18 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Add precompile build products from this module to the target
 		/// </summary>
-		/// <param name="ToolChain"></param>
-		/// <param name="BuildProducts"></param>
-		public virtual void GetBuildProducts(UEToolChain ToolChain, Dictionary<FileReference, BuildProductType> BuildProducts)
+		/// <param name="toolChain"></param>
+		/// <param name="buildProducts"></param>
+		public virtual void GetBuildProducts(UEToolChain toolChain, Dictionary<FileReference, BuildProductType> buildProducts)
 		{
 			if (Rules.bPrecompile)
 			{
 				foreach (FileItem natvisSourceFile in NatvisFiles)
 				{
-					FileItem? item = ToolChain.LinkDebuggerVisualizer(natvisSourceFile, IntermediateDirectory);
+					FileItem? item = toolChain.LinkDebuggerVisualizer(natvisSourceFile, IntermediateDirectory);
 					if (item != null)
 					{
-						BuildProducts.Add(item.Location, BuildProductType.BuildResource);
+						buildProducts.Add(item.Location, BuildProductType.BuildResource);
 					}
 				}
 			}
@@ -609,30 +609,30 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Finds all the directories that this folder references when building
 		/// </summary>
-		/// <param name="Directories">Set of directories to add to</param>
-		protected virtual void GetReferencedDirectories(HashSet<DirectoryReference> Directories)
+		/// <param name="directories">Set of directories to add to</param>
+		protected virtual void GetReferencedDirectories(HashSet<DirectoryReference> directories)
 		{
-			Directories.Add(ModuleDirectory);
+			directories.Add(ModuleDirectory);
 
 			foreach (DirectoryReference publicIncludePath in PublicIncludePaths)
 			{
-				Directories.Add(publicIncludePath);
+				directories.Add(publicIncludePath);
 			}
 			foreach (DirectoryReference internalIncludePath in InternalIncludePaths)
 			{
-				Directories.Add(internalIncludePath);
+				directories.Add(internalIncludePath);
 			}
 			foreach (DirectoryReference privateIncludePath in PrivateIncludePaths)
 			{
-				Directories.Add(privateIncludePath);
+				directories.Add(privateIncludePath);
 			}
 			foreach (DirectoryReference publicSystemIncludePath in PublicSystemIncludePaths)
 			{
-				Directories.Add(publicSystemIncludePath);
+				directories.Add(publicSystemIncludePath);
 			}
 			foreach (DirectoryReference publicSystemLibraryPath in PublicSystemLibraryPaths)
 			{
-				Directories.Add(publicSystemLibraryPath);
+				directories.Add(publicSystemLibraryPath);
 			}
 		}
 
@@ -740,46 +740,46 @@ namespace UnrealBuildTool
 		/// Sets up the environment for compiling any module that includes the public interface of this module.
 		/// </summary>
 		public virtual void AddModuleToCompileEnvironment(
-			UEBuildModule? SourceModule,
-			UEBuildBinary? SourceBinary,
-			HashSet<DirectoryReference> IncludePaths,
-			HashSet<DirectoryReference> SystemIncludePaths,
-			HashSet<DirectoryReference> ModuleInterfacePaths,
-			List<string> Definitions,
-			List<UEBuildFramework> AdditionalFrameworks,
-			HashSet<FileItem> AutoRTFMExternalMappingFiles,
-			List<FileItem> AdditionalPrerequisites,
+			UEBuildModule? sourceModule,
+			UEBuildBinary? sourceBinary,
+			HashSet<DirectoryReference> includePaths,
+			HashSet<DirectoryReference> systemIncludePaths,
+			HashSet<DirectoryReference> moduleInterfacePaths,
+			List<string> definitions,
+			List<UEBuildFramework> additionalFrameworks,
+			HashSet<FileItem> autoRTFMExternalMappingFiles,
+			List<FileItem> additionalPrerequisites,
 			bool legacyPublicIncludePaths,
 			bool legacyParentIncludePaths
 			)
 		{
 			// Add this module's public include paths and definitions
-			AddIncludePaths(IncludePaths, PublicIncludePaths);
+			AddIncludePaths(includePaths, PublicIncludePaths);
 
 			// Add the module's parent directory to the include path, so we can root #includes from generated source files to it. Not recommended (Use BuildSetting.V3 or later)
 			if (legacyParentIncludePaths)
 			{
-				AddIncludePaths(IncludePaths, LegacyParentIncludePaths);
-				IncludePaths.Add(ModuleDirectory.ParentDirectory!);
+				AddIncludePaths(includePaths, LegacyParentIncludePaths);
+				includePaths.Add(ModuleDirectory.ParentDirectory!);
 			}
 
 			// Add this module's legacy public include paths. Not recommended (Use BuildSetting.V2 or later)
 			if (legacyPublicIncludePaths)
 			{
-				AddIncludePaths(IncludePaths, LegacyPublicIncludePaths);
+				AddIncludePaths(includePaths, LegacyPublicIncludePaths);
 			}
 
 			// Add this module's internal include paths, only if the scope is the same as the SourceModule's scope or if the source module is an engine module
-			if (SourceModule != null && (Rules.Context.Scope == SourceModule.Rules.Context.Scope || SourceModule.Rules.bTreatAsEngineModule))
+			if (sourceModule != null && (Rules.Context.Scope == sourceModule.Rules.Context.Scope || sourceModule.Rules.bTreatAsEngineModule))
 			{
-				AddIncludePaths(IncludePaths, InternalIncludePaths);
+				AddIncludePaths(includePaths, InternalIncludePaths);
 			}
 
 			// Add this module's public system include paths
-			SystemIncludePaths.UnionWith(PublicSystemIncludePaths);
+			systemIncludePaths.UnionWith(PublicSystemIncludePaths);
 
 			// Add this module's public definitions
-			AddDefinitions(Definitions, PublicDefinitions);
+			AddDefinitions(definitions, PublicDefinitions);
 
 			if (Rules.Type == ModuleRules.ModuleType.CPlusPlus)
 			{
@@ -792,7 +792,7 @@ namespace UnrealBuildTool
 						apiDefinitionIndex = 1;
 					}
 				}
-				else if (Binary == null || (Rules.Target.bMergeModules ? (SourceBinary == null || SourceModule != this) : SourceBinary != Binary))
+				else if (Binary == null || (Rules.Target.bMergeModules ? (sourceBinary == null || sourceModule != this) : sourceBinary != Binary))
 				{
 					apiDefinitionIndex = 2;
 				}
@@ -803,47 +803,47 @@ namespace UnrealBuildTool
 				}
 
 				// Add the import or export declaration for the module
-				Definitions.Add(_moduleApiDefinitionStrings[apiDefinitionIndex]);
-				Definitions.Add(_moduleNonAttributedApiDefinitionStrings[apiDefinitionIndex]);
+				definitions.Add(_moduleApiDefinitionStrings[apiDefinitionIndex]);
+				definitions.Add(_moduleNonAttributedApiDefinitionStrings[apiDefinitionIndex]);
 			}
 
 			// Add the additional frameworks so that the compiler can know about their #include paths
-			AdditionalFrameworks.AddRange(PublicAdditionalFrameworks);
+			additionalFrameworks.AddRange(PublicAdditionalFrameworks);
 
 			// Add any generated type library headers
 			if (Rules.TypeLibraries.Count > 0)
 			{
-				IncludePaths.Add(IntermediateDirectory);
+				includePaths.Add(IntermediateDirectory);
 				foreach (ModuleRules.TypeLibrary typeLibrary in Rules.TypeLibraries)
 				{
-					AdditionalPrerequisites.Add(FileItem.GetItemByFileReference(FileReference.Combine(IntermediateDirectory, typeLibrary.Header)));
+					additionalPrerequisites.Add(FileItem.GetItemByFileReference(FileReference.Combine(IntermediateDirectory, typeLibrary.Header)));
 					if (!String.IsNullOrEmpty(typeLibrary.Include))
 					{
-						AdditionalPrerequisites.Add(FileItem.GetItemByFileReference(FileReference.Combine(IntermediateDirectory, typeLibrary.Include)));
+						additionalPrerequisites.Add(FileItem.GetItemByFileReference(FileReference.Combine(IntermediateDirectory, typeLibrary.Include)));
 					}
 				}
 			}
 
-			AutoRTFMExternalMappingFiles.UnionWith(PublicAutoRTFMExternalMappingFiles);
+			autoRTFMExternalMappingFiles.UnionWith(PublicAutoRTFMExternalMappingFiles);
 		}
 
 		/// <summary>
 		/// Sets up the environment for compiling this module.
 		/// </summary>
 		protected virtual void SetupPrivateCompileEnvironment(
-			HashSet<DirectoryReference> IncludePaths,
-			HashSet<DirectoryReference> SystemIncludePaths,
-			HashSet<DirectoryReference> ModuleInterfacePaths,
-			List<string> Definitions,
-			List<UEBuildFramework> AdditionalFrameworks,
-			HashSet<FileItem> AutoRTFMExternalMappingFiles,
-			List<FileItem> AdditionalPrerequisites,
+			HashSet<DirectoryReference> includePaths,
+			HashSet<DirectoryReference> systemIncludePaths,
+			HashSet<DirectoryReference> moduleInterfacePaths,
+			List<string> definitions,
+			List<UEBuildFramework> additionalFrameworks,
+			HashSet<FileItem> autoRTFMExternalMappingFiles,
+			List<FileItem> additionalPrerequisites,
 			bool withLegacyPublicIncludePaths,
 			bool withLegacyParentIncludePaths
 			)
 		{
 			// Add this module's private include paths and definitions.
-			IncludePaths.UnionWith(PrivateIncludePaths);
+			includePaths.UnionWith(PrivateIncludePaths);
 
 			// Find all the modules that are part of the public compile environment for this module.
 			Dictionary<UEBuildModule, bool> moduleToIncludePathsOnlyFlag = [];
@@ -852,7 +852,7 @@ namespace UnrealBuildTool
 			// Now set up the compile environment for the modules in the original order that we encountered them
 			foreach (UEBuildModule module in moduleToIncludePathsOnlyFlag.Keys)
 			{
-				module.AddModuleToCompileEnvironment(this, Binary, IncludePaths, SystemIncludePaths, ModuleInterfacePaths, Definitions, AdditionalFrameworks, AutoRTFMExternalMappingFiles, AdditionalPrerequisites, withLegacyPublicIncludePaths, withLegacyParentIncludePaths);
+				module.AddModuleToCompileEnvironment(this, Binary, includePaths, systemIncludePaths, moduleInterfacePaths, definitions, additionalFrameworks, autoRTFMExternalMappingFiles, additionalPrerequisites, withLegacyPublicIncludePaths, withLegacyParentIncludePaths);
 			}
 		}
 
@@ -952,41 +952,41 @@ namespace UnrealBuildTool
 		/// Sets up the environment for linking any module that includes the public interface of this module.
 		/// </summary>
 		protected virtual void SetupPublicLinkEnvironment(
-			UEBuildBinary? SourceBinary,
-			List<FileReference> Libraries,
-			List<DirectoryReference> SystemLibraryPaths,
-			List<string> SystemLibraries,
-			List<string> RuntimeLibraryPaths,
-			List<string> Frameworks,
-			List<string> WeakFrameworks,
-			List<UEBuildFramework> AdditionalFrameworks,
-			List<UEBuildBundleResource> AdditionalBundleResources,
-			List<string> DelayLoadDLLs,
-			List<UEBuildBinary> BinaryDependencies,
-			Dictionary<string, HashSet<UnrealArch>> DependenciesToSkip,
-			HashSet<UEBuildModule> VisitedModules,
-			DirectoryReference ExeDir,
-			CppRootPaths RootPaths,
-			ILogger Logger
+			UEBuildBinary? sourceBinary,
+			List<FileReference> libraries,
+			List<DirectoryReference> systemLibraryPaths,
+			List<string> systemLibraries,
+			List<string> runtimeLibraryPaths,
+			List<string> frameworks,
+			List<string> weakFrameworks,
+			List<UEBuildFramework> additionalFrameworks,
+			List<UEBuildBundleResource> additionalBundleResources,
+			List<string> delayLoadDLLs,
+			List<UEBuildBinary> binaryDependencies,
+			Dictionary<string, HashSet<UnrealArch>> dependenciesToSkip,
+			HashSet<UEBuildModule> visitedModules,
+			DirectoryReference exeDir,
+			CppRootPaths rootPaths,
+			ILogger logger
 			)
 		{
 			// There may be circular dependencies in compile dependencies, so we need to avoid reentrance.
-			if (VisitedModules.Add(this))
+			if (visitedModules.Add(this))
 			{
 				// Add this module's binary to the binary dependencies.
 				if (Binary != null
-					&& Binary != SourceBinary
-					&& !BinaryDependencies.Contains(Binary))
+					&& Binary != sourceBinary
+					&& !binaryDependencies.Contains(Binary))
 				{
-					BinaryDependencies.Add(Binary);
+					binaryDependencies.Add(Binary);
 				}
 
-				RootPaths.AddExtraPath(Rules.ExtraRootPath);
+				rootPaths.AddExtraPath(Rules.ExtraRootPath);
 
 				// If this module belongs to a static library that we are not currently building, recursively add the link environment settings for all of its dependencies too.
 				// Keep doing this until we reach a module that is not part of a static library (or external module, since they have no associated binary).
 				// Static libraries do not contain the symbols for their dependencies, so we need to recursively gather them to be linked into other binary types.
-				bool isBuildingAStaticLibrary = (SourceBinary != null && SourceBinary.Type == UEBuildBinaryType.StaticLibrary);
+				bool isBuildingAStaticLibrary = (sourceBinary != null && sourceBinary.Type == UEBuildBinaryType.StaticLibrary);
 				bool isModuleBinaryAStaticLibrary = (Binary != null && Binary.Type == UEBuildBinaryType.StaticLibrary);
 				if (!isBuildingAStaticLibrary && isModuleBinaryAStaticLibrary)
 				{
@@ -997,29 +997,29 @@ namespace UnrealBuildTool
 						bool isInStaticLibrary = (dependencyModule.Binary != null && dependencyModule.Binary.Type == UEBuildBinaryType.StaticLibrary);
 						if (isExternalModule || isInStaticLibrary)
 						{
-							dependencyModule.SetupPublicLinkEnvironment(SourceBinary, Libraries, SystemLibraryPaths, SystemLibraries, RuntimeLibraryPaths, Frameworks, WeakFrameworks,
-								AdditionalFrameworks, AdditionalBundleResources, DelayLoadDLLs, BinaryDependencies, DependenciesToSkip, VisitedModules, ExeDir, RootPaths, Logger);
+							dependencyModule.SetupPublicLinkEnvironment(sourceBinary, libraries, systemLibraryPaths, systemLibraries, runtimeLibraryPaths, frameworks, weakFrameworks,
+								additionalFrameworks, additionalBundleResources, delayLoadDLLs, binaryDependencies, dependenciesToSkip, visitedModules, exeDir, rootPaths, logger);
 						}
 					}
 				}
 
 				// Add this module's public include library paths and additional libraries.
-				Libraries.AddRange(PublicLibraries);
-				SystemLibraryPaths.AddRange(PublicSystemLibraryPaths);
-				SystemLibraries.AddRange(PublicSystemLibraries);
-				RuntimeLibraryPaths.AddRange(ExpandPathVariables(Rules.PublicRuntimeLibraryPaths, SourceBinary?.OutputDir, ExeDir));
-				Frameworks.AddRange(PublicFrameworks);
-				WeakFrameworks.AddRange(PublicWeakFrameworks);
-				AdditionalBundleResources.AddRange(PublicAdditionalBundleResources);
-				AdditionalFrameworks.AddRange(PublicAdditionalFrameworks);
-				DelayLoadDLLs.AddRange(PublicDelayLoadDLLs);
+				libraries.AddRange(PublicLibraries);
+				systemLibraryPaths.AddRange(PublicSystemLibraryPaths);
+				systemLibraries.AddRange(PublicSystemLibraries);
+				runtimeLibraryPaths.AddRange(ExpandPathVariables(Rules.PublicRuntimeLibraryPaths, sourceBinary?.OutputDir, exeDir));
+				frameworks.AddRange(PublicFrameworks);
+				weakFrameworks.AddRange(PublicWeakFrameworks);
+				additionalBundleResources.AddRange(PublicAdditionalBundleResources);
+				additionalFrameworks.AddRange(PublicAdditionalFrameworks);
+				delayLoadDLLs.AddRange(PublicDelayLoadDLLs);
 
 				// merge in to the outgoing dictionary
 				lock (DependenciesToSkipPerArchitecture)
 				{
 					foreach (KeyValuePair<string, List<UnrealArch>> pair in DependenciesToSkipPerArchitecture)
 					{
-						DependenciesToSkip[pair.Key] = DependenciesToSkip.TryGetValue(pair.Key, out HashSet<UnrealArch>? existing) ? [.. existing.Union(pair.Value)] : [.. pair.Value];
+						dependenciesToSkip[pair.Key] = dependenciesToSkip.TryGetValue(pair.Key, out HashSet<UnrealArch>? existing) ? [.. existing.Union(pair.Value)] : [.. pair.Value];
 					}
 				}
 			}
@@ -1029,50 +1029,50 @@ namespace UnrealBuildTool
 		/// Sets up the environment for linking this module.
 		/// </summary>
 		public virtual void SetupPrivateLinkEnvironment(
-			UEBuildBinary SourceBinary,
-			LinkEnvironment LinkEnvironment,
-			List<UEBuildBinary> BinaryDependencies,
-			HashSet<UEBuildModule> VisitedModules,
-			DirectoryReference ExeDir,
-			ILogger Logger
+			UEBuildBinary sourceBinary,
+			LinkEnvironment linkEnvironment,
+			List<UEBuildBinary> binaryDependencies,
+			HashSet<UEBuildModule> visitedModules,
+			DirectoryReference exeDir,
+			ILogger logger
 			)
 		{
 			// Add the private rpaths
-			LinkEnvironment.RuntimeLibraryPaths.AddRange(ExpandPathVariables(Rules.PrivateRuntimeLibraryPaths, SourceBinary.OutputDir, ExeDir));
+			linkEnvironment.RuntimeLibraryPaths.AddRange(ExpandPathVariables(Rules.PrivateRuntimeLibraryPaths, sourceBinary.OutputDir, exeDir));
 
 			// Allow the module's public dependencies to add library paths and additional libraries to the link environment.
-			SetupPublicLinkEnvironment(SourceBinary, LinkEnvironment.Libraries, LinkEnvironment.SystemLibraryPaths, LinkEnvironment.SystemLibraries, LinkEnvironment.RuntimeLibraryPaths, LinkEnvironment.Frameworks, LinkEnvironment.WeakFrameworks,
-				LinkEnvironment.AdditionalFrameworks, LinkEnvironment.AdditionalBundleResources, LinkEnvironment.DelayLoadDLLs, BinaryDependencies, LinkEnvironment.DependenciesToSkipPerArchitecture, VisitedModules, ExeDir, LinkEnvironment.RootPaths, Logger);
+			SetupPublicLinkEnvironment(sourceBinary, linkEnvironment.Libraries, linkEnvironment.SystemLibraryPaths, linkEnvironment.SystemLibraries, linkEnvironment.RuntimeLibraryPaths, linkEnvironment.Frameworks, linkEnvironment.WeakFrameworks,
+				linkEnvironment.AdditionalFrameworks, linkEnvironment.AdditionalBundleResources, linkEnvironment.DelayLoadDLLs, binaryDependencies, linkEnvironment.DependenciesToSkipPerArchitecture, visitedModules, exeDir, linkEnvironment.RootPaths, logger);
 
 			// Also allow the module's public and private dependencies to modify the link environment.
 			foreach (UEBuildModule dependencyModule in PrivateDependencyModules!.Concat(PublicDependencyModules!))
 			{
-				dependencyModule.SetupPublicLinkEnvironment(SourceBinary, LinkEnvironment.Libraries, LinkEnvironment.SystemLibraryPaths, LinkEnvironment.SystemLibraries, LinkEnvironment.RuntimeLibraryPaths, LinkEnvironment.Frameworks, LinkEnvironment.WeakFrameworks,
-					LinkEnvironment.AdditionalFrameworks, LinkEnvironment.AdditionalBundleResources, LinkEnvironment.DelayLoadDLLs, BinaryDependencies, LinkEnvironment.DependenciesToSkipPerArchitecture, VisitedModules, ExeDir, LinkEnvironment.RootPaths, Logger);
+				dependencyModule.SetupPublicLinkEnvironment(sourceBinary, linkEnvironment.Libraries, linkEnvironment.SystemLibraryPaths, linkEnvironment.SystemLibraries, linkEnvironment.RuntimeLibraryPaths, linkEnvironment.Frameworks, linkEnvironment.WeakFrameworks,
+					linkEnvironment.AdditionalFrameworks, linkEnvironment.AdditionalBundleResources, linkEnvironment.DelayLoadDLLs, binaryDependencies, linkEnvironment.DependenciesToSkipPerArchitecture, visitedModules, exeDir, linkEnvironment.RootPaths, logger);
 			}
 
 			// Add all the additional properties
-			LinkEnvironment.AdditionalProperties.AddRange(Rules.AdditionalPropertiesForReceipt.Inner);
+			linkEnvironment.AdditionalProperties.AddRange(Rules.AdditionalPropertiesForReceipt.Inner);
 
 			// this is a link-time property that needs to be accumulated (if any modules contributing to this module is ignoring, all are ignoring)
-			LinkEnvironment.IgnoreUnresolvedSymbols |= Rules.bIgnoreUnresolvedSymbols;
+			linkEnvironment.IgnoreUnresolvedSymbols |= Rules.bIgnoreUnresolvedSymbols;
 		}
 
 		/// <summary>
 		/// Compiles the module, and returns a list of files output by the compiler.
 		/// </summary>
-		public virtual List<FileItem> Compile(ReadOnlyTargetRules Target, UEToolChain ToolChain, CppCompileEnvironment CompileEnvironment, ISourceFileWorkingSet WorkingSet, IActionGraphBuilder Graph, ILogger Logger)
+		public virtual List<FileItem> Compile(ReadOnlyTargetRules target, UEToolChain toolChain, CppCompileEnvironment compileEnvironment, ISourceFileWorkingSet workingSet, IActionGraphBuilder graph, ILogger logger)
 		{
 			if (Rules.TypeLibraries.Count == 0)
 			{
 				return [];
 			}
 
-			CppCompileEnvironment moduleCompileEnvironment = new(CompileEnvironment);
+			CppCompileEnvironment moduleCompileEnvironment = new(compileEnvironment);
 			IEnumerable<DirectoryReference> allIncludePaths = [.. moduleCompileEnvironment.UserIncludePaths, .. moduleCompileEnvironment.SystemIncludePaths];
-			if (Target.ProjectFile != null && (Target.BuildEnvironment != TargetBuildEnvironment.Shared || allIncludePaths.Any(x => x.IsUnderDirectory(Target.ProjectFile.Directory))))
+			if (target.ProjectFile != null && (target.BuildEnvironment != TargetBuildEnvironment.Shared || allIncludePaths.Any(x => x.IsUnderDirectory(target.ProjectFile.Directory))))
 			{
-				moduleCompileEnvironment.RootPaths[CppRootPathFolder.Project] = Target.ProjectFile.Directory;
+				moduleCompileEnvironment.RootPaths[CppRootPathFolder.Project] = target.ProjectFile.Directory;
 			}
 
 			moduleCompileEnvironment.RootPaths.AddExtraPath(Rules.ExtraRootPath);
@@ -1083,7 +1083,7 @@ namespace UnrealBuildTool
 			{
 				FileReference outputFile = FileReference.Combine(IntermediateDirectory, typeLibrary.Header);
 				FileReference? outputInclude = typeLibrary.Include != null ? FileReference.Combine(IntermediateDirectory, typeLibrary.Include) : null;
-				ToolChain.GenerateTypeLibraryHeader(moduleCompileEnvironment, typeLibrary, outputFile, outputInclude, Graph);
+				toolChain.GenerateTypeLibraryHeader(moduleCompileEnvironment, typeLibrary, outputFile, outputInclude, graph);
 			}
 
 			return [];
@@ -1238,7 +1238,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		public delegate UEBuildModule CreateModuleDelegate(string Name, ReferenceChain ReferenceChain);
+		public delegate UEBuildModule CreateModuleDelegate(string name, ReferenceChain referenceChain);
 
 		/// <summary>
 		/// Creates all the modules required for this target
@@ -1557,73 +1557,73 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Write information about this binary to a JSON file
 		/// </summary>
-		/// <param name="BinaryOutputDir">The output directory for the binary containing this module</param>
-		/// <param name="TargetOutputDir">The output directory for the target executable</param>
-		/// <param name="Writer">Writer for this binary's data</param>
-		public virtual void ExportJson(DirectoryReference? BinaryOutputDir, DirectoryReference? TargetOutputDir, JsonWriter Writer)
+		/// <param name="binaryOutputDir">The output directory for the binary containing this module</param>
+		/// <param name="targetOutputDir">The output directory for the target executable</param>
+		/// <param name="writer">Writer for this binary's data</param>
+		public virtual void ExportJson(DirectoryReference? binaryOutputDir, DirectoryReference? targetOutputDir, JsonWriter writer)
 		{
-			Writer.WriteValue("Name", Name);
-			Writer.WriteValue("Type", Rules.Type.ToString());
-			Writer.WriteValue("Directory", ModuleDirectory.FullName);
-			Writer.WriteValue("Rules", RulesFile.FullName);
-			Writer.WriteValue("PCHUsage", Rules.PCHUsage.ToString());
+			writer.WriteValue("Name", Name);
+			writer.WriteValue("Type", Rules.Type.ToString());
+			writer.WriteValue("Directory", ModuleDirectory.FullName);
+			writer.WriteValue("Rules", RulesFile.FullName);
+			writer.WriteValue("PCHUsage", Rules.PCHUsage.ToString());
 
-			ExportJsonStringArray(Writer, "ForceIncludeModules", Rules.ForceIncludeFiles);
+			ExportJsonStringArray(writer, "ForceIncludeModules", Rules.ForceIncludeFiles);
 
 			if (Rules.PrivatePCHHeaderFile != null)
 			{
-				Writer.WriteValue("PrivatePCH", FileReference.Combine(ModuleDirectory, Rules.PrivatePCHHeaderFile).FullName);
+				writer.WriteValue("PrivatePCH", FileReference.Combine(ModuleDirectory, Rules.PrivatePCHHeaderFile).FullName);
 			}
 
 			if (Rules.SharedPCHHeaderFile != null)
 			{
-				Writer.WriteValue("SharedPCH", FileReference.Combine(ModuleDirectory, Rules.SharedPCHHeaderFile).FullName);
+				writer.WriteValue("SharedPCH", FileReference.Combine(ModuleDirectory, Rules.SharedPCHHeaderFile).FullName);
 			}
-			Writer.WriteValue("ChainSharedPCH", Rules.Target.bChainPCHs);
+			writer.WriteValue("ChainSharedPCH", Rules.Target.bChainPCHs);
 
-			ExportJsonModuleArray(Writer, "PublicDependencyModules", PublicDependencyModules);
-			ExportJsonModuleArray(Writer, "PublicIncludePathModules", PublicIncludePathModules);
-			ExportJsonModuleArray(Writer, "PrivateDependencyModules", PrivateDependencyModules);
-			ExportJsonModuleArray(Writer, "PrivateIncludePathModules", PrivateIncludePathModules);
-			ExportJsonModuleArray(Writer, "DynamicallyLoadedModules", DynamicallyLoadedModules);
+			ExportJsonModuleArray(writer, "PublicDependencyModules", PublicDependencyModules);
+			ExportJsonModuleArray(writer, "PublicIncludePathModules", PublicIncludePathModules);
+			ExportJsonModuleArray(writer, "PrivateDependencyModules", PrivateDependencyModules);
+			ExportJsonModuleArray(writer, "PrivateIncludePathModules", PrivateIncludePathModules);
+			ExportJsonModuleArray(writer, "DynamicallyLoadedModules", DynamicallyLoadedModules);
 
-			ExportJsonStringArray(Writer, "PublicSystemIncludePaths", PublicSystemIncludePaths.Select(x => x.FullName));
-			ExportJsonStringArray(Writer, "PublicIncludePaths", PublicIncludePaths.Select(x => x.FullName));
-			ExportJsonStringArray(Writer, "InternalIncludePaths", PublicIncludePaths.Select(x => x.FullName));
-			ExportJsonStringArray(Writer, "PrivateIncludePaths", PrivateIncludePaths.Select(x => x.FullName));
-			ExportJsonStringArray(Writer, "PublicLibraries", PublicLibraries.Select(x => x.FullName));
-			ExportJsonStringArray(Writer, "PublicSystemLibraries", PublicSystemLibraries);
-			ExportJsonStringArray(Writer, "PublicSystemLibraryPaths", PublicSystemLibraryPaths.Select(x => x.FullName));
-			ExportJsonStringArray(Writer, "PublicFrameworks", PublicFrameworks);
-			ExportJsonStringArray(Writer, "PublicWeakFrameworks", PublicWeakFrameworks);
-			ExportJsonStringArray(Writer, "PublicDelayLoadDLLs", PublicDelayLoadDLLs);
-			ExportJsonStringArray(Writer, "PublicDefinitions", PublicDefinitions);
+			ExportJsonStringArray(writer, "PublicSystemIncludePaths", PublicSystemIncludePaths.Select(x => x.FullName));
+			ExportJsonStringArray(writer, "PublicIncludePaths", PublicIncludePaths.Select(x => x.FullName));
+			ExportJsonStringArray(writer, "InternalIncludePaths", PublicIncludePaths.Select(x => x.FullName));
+			ExportJsonStringArray(writer, "PrivateIncludePaths", PrivateIncludePaths.Select(x => x.FullName));
+			ExportJsonStringArray(writer, "PublicLibraries", PublicLibraries.Select(x => x.FullName));
+			ExportJsonStringArray(writer, "PublicSystemLibraries", PublicSystemLibraries);
+			ExportJsonStringArray(writer, "PublicSystemLibraryPaths", PublicSystemLibraryPaths.Select(x => x.FullName));
+			ExportJsonStringArray(writer, "PublicFrameworks", PublicFrameworks);
+			ExportJsonStringArray(writer, "PublicWeakFrameworks", PublicWeakFrameworks);
+			ExportJsonStringArray(writer, "PublicDelayLoadDLLs", PublicDelayLoadDLLs);
+			ExportJsonStringArray(writer, "PublicDefinitions", PublicDefinitions);
 
-			ExportJsonStringArray(Writer, "AutoRTFMExternalMappingFiles", PublicAutoRTFMExternalMappingFiles.Select(x => x.FullName));
+			ExportJsonStringArray(writer, "AutoRTFMExternalMappingFiles", PublicAutoRTFMExternalMappingFiles.Select(x => x.FullName));
 
-			Writer.WriteArrayStart("CircularlyReferencedModules");
+			writer.WriteArrayStart("CircularlyReferencedModules");
 			foreach (string moduleName in Rules.CircularlyReferencedDependentModules)
 			{
-				Writer.WriteValue(moduleName);
+				writer.WriteValue(moduleName);
 			}
-			Writer.WriteArrayEnd();
+			writer.WriteArrayEnd();
 
 			// Don't add runtime dependencies for modules that aren't being linked in. They may reference BinaryOutputDir, which is invalid.
 			if (Binary != null)
 			{
-				Writer.WriteArrayStart("RuntimeDependencies");
+				writer.WriteArrayStart("RuntimeDependencies");
 				foreach (ModuleRules.RuntimeDependency runtimeDependency in Rules.RuntimeDependencies.Inner)
 				{
-					Writer.WriteObjectStart();
-					Writer.WriteValue("Path", ExpandPathVariables(runtimeDependency.Path, BinaryOutputDir, TargetOutputDir));
+					writer.WriteObjectStart();
+					writer.WriteValue("Path", ExpandPathVariables(runtimeDependency.Path, binaryOutputDir, targetOutputDir));
 					if (runtimeDependency.SourcePath != null)
 					{
-						Writer.WriteValue("SourcePath", ExpandPathVariables(runtimeDependency.SourcePath, BinaryOutputDir, TargetOutputDir));
+						writer.WriteValue("SourcePath", ExpandPathVariables(runtimeDependency.SourcePath, binaryOutputDir, targetOutputDir));
 					}
-					Writer.WriteValue("Type", runtimeDependency.Type.ToString());
-					Writer.WriteObjectEnd();
+					writer.WriteValue("Type", runtimeDependency.Type.ToString());
+					writer.WriteObjectEnd();
 				}
-				Writer.WriteArrayEnd();
+				writer.WriteArrayEnd();
 			}
 		}
 

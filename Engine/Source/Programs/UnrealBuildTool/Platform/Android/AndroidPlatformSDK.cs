@@ -239,21 +239,21 @@ namespace UnrealBuildTool
 			return [];
 		}
 
-		protected override bool TryGetEnvironmentForManualSDK(string SelectedSDKVersion, out Dictionary<string, string>? EnvVarValues, out List<string>? PathAdds, out List<string>? PathRemoves)
+		protected override bool TryGetEnvironmentForManualSDK(string selectedSDKVersion, out Dictionary<string, string>? envVarValues, out List<string>? pathAdds, out List<string>? pathRemoves)
 		{
-			PathAdds = null;
-			PathRemoves = null;
+			pathAdds = null;
+			pathRemoves = null;
 			
 			string? currentSdkDir = Environment.GetEnvironmentVariable("ANDROID_HOME");
 			
-			if (String.IsNullOrEmpty(currentSdkDir) || !Directory.Exists(Path.Combine(currentSdkDir, "platforms", GetPlatformSpecificVersion("platforms"))) || GetInstalledSDKVersion() != SelectedSDKVersion)
+			if (String.IsNullOrEmpty(currentSdkDir) || !Directory.Exists(Path.Combine(currentSdkDir, "platforms", GetPlatformSpecificVersion("platforms"))) || GetInstalledSDKVersion() != selectedSDKVersion)
 			{
 				try
 				{
 					string studioSdkDir = GetStudioSdkDir();
-					string ndkDir = Directory.EnumerateDirectories(Path.Combine(studioSdkDir, "ndk")).First(directory => GetNdkNameFromDirectory(directory) == SelectedSDKVersion);
+					string ndkDir = Directory.EnumerateDirectories(Path.Combine(studioSdkDir, "ndk")).First(directory => GetNdkNameFromDirectory(directory) == selectedSDKVersion);
 
-					EnvVarValues = new()
+					envVarValues = new()
 					{
 						["ANDROID_HOME"] = studioSdkDir,
 						["ANDROID_SDK_HOME"] = "",
@@ -280,7 +280,7 @@ namespace UnrealBuildTool
 						javaDir = Path.Combine(javaDir, "Contents", "Home");
 					}
 
-					EnvVarValues["JAVA_HOME"] = javaDir;
+					envVarValues["JAVA_HOME"] = javaDir;
 					return true;
 				}
 				catch (DirectoryNotFoundException)
@@ -291,26 +291,26 @@ namespace UnrealBuildTool
 				}
 			}
 
-			EnvVarValues = null;
+			envVarValues = null;
 			return false;
 		}
 
-		public override bool TryConvertVersionToInt(string? StringValue, out ulong OutValue, string? Hint)
+		public override bool TryConvertVersionToInt(string? stringValue, out ulong outValue, string? hint)
 		{
 			// convert r<num>[letter] to hex
-			if (!String.IsNullOrEmpty(StringValue))
+			if (!String.IsNullOrEmpty(stringValue))
 			{
-				if (String.Equals(Hint, "Software", StringComparison.OrdinalIgnoreCase))
+				if (String.Equals(hint, "Software", StringComparison.OrdinalIgnoreCase))
 				{
 					// returning a version with a format similar to the ndk version.
-					string versionString = String.Format("{0}{1:00}{2:00}", StringValue, 0, 0);
-					if (UInt64.TryParse(versionString, out OutValue))
+					string versionString = String.Format("{0}{1:00}{2:00}", stringValue, 0, 0);
+					if (UInt64.TryParse(versionString, out outValue))
 					{
 						return true;
 					}
 				}
 				
-				Match result = Regex.Match(StringValue, @"^r(\d*)([a-z])?");
+				Match result = Regex.Match(stringValue, @"^r(\d*)([a-z])?");
 
 				if (result.Success)
 				{
@@ -321,11 +321,11 @@ namespace UnrealBuildTool
 						revisionNumber = (result.Groups[2].Value[0] - 'a') + 1;
 					}
 					string versionString = String.Format("{0}{1:00}{2:00}", result.Groups[1], revisionNumber, 0);
-					return UInt64.TryParse(versionString, out OutValue);
+					return UInt64.TryParse(versionString, out outValue);
 				}
 			}
 
-			OutValue = 0;
+			outValue = 0;
 			return false;
 		}
 

@@ -51,13 +51,13 @@ namespace UnrealBuildTool
 			return ProjectFilePath.GetFileNameWithoutExtension();
 		}
 
-		public override SourceFile? AllocSourceFile(FileReference InitFilePath, DirectoryReference? InitProjectSubFolder)
+		public override SourceFile? AllocSourceFile(FileReference initFilePath, DirectoryReference? initProjectSubFolder)
 		{
-			if (InitFilePath.GetFileName().StartsWith('.'))
+			if (initFilePath.GetFileName().StartsWith('.'))
 			{
 				return null;
 			}
-			return new EddieSourceFile(InitFilePath, InitProjectSubFolder);
+			return new EddieSourceFile(initFilePath, initProjectSubFolder);
 		}
 
 		public static EddieFolder? FindFolderByRelativePath(ref Dictionary<string, EddieFolder> groups, string relativePath)
@@ -177,7 +177,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		public override bool WriteProjectFile(List<UnrealTargetPlatform> InPlatforms, List<UnrealTargetConfiguration> InConfigurations, PlatformProjectGeneratorCollection PlatformProjectGenerators, ILogger Logger)
+		public override bool WriteProjectFile(List<UnrealTargetPlatform> inPlatforms, List<UnrealTargetConfiguration> inConfigurations, PlatformProjectGeneratorCollection platformProjectGenerators, ILogger logger)
 		{
 			//string TargetName = ProjectFilePath.GetFileNameWithoutExtension();
 
@@ -197,9 +197,9 @@ namespace UnrealBuildTool
 			projectFileContent.Append("AddWorkset \"" + ToString() + ".wkst\" \"" + ProjectFilePath.FullName + "\"" + ProjectFileGenerator.NewLine);
 
 			ParseSourceFilesIntoGroups();
-			EmitProject(projectFileContent, _folders, Logger);
+			EmitProject(projectFileContent, _folders, logger);
 
-			return ProjectFileGenerator.WriteFileIfChanged(ProjectFilePath.FullName, projectFileContent.ToString(), Logger);
+			return ProjectFileGenerator.WriteFileIfChanged(ProjectFilePath.FullName, projectFileContent.ToString(), logger);
 		}
 	}
 }

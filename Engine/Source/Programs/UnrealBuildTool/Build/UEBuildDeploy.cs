@@ -60,19 +60,19 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Prepare the target for deployment
 		/// </summary>
-		/// <param name="Receipt">Receipt for the target being deployed</param>
+		/// <param name="receipt">Receipt for the target being deployed</param>
 		/// <returns>True if successful, false if not</returns>
-		public virtual bool PrepTargetForDeployment(TargetReceipt Receipt)
+		public virtual bool PrepTargetForDeployment(TargetReceipt receipt)
 		{
 			bool result = true;
-			if (Receipt.IsTestTarget && Receipt.Launch != null)
+			if (receipt.IsTestTarget && receipt.Launch != null)
 			{
-				foreach (ReceiptProperty testResourcesFolder in Receipt.AdditionalProperties.FindAll(prop => prop.Name == "ResourcesFolder"))
+				foreach (ReceiptProperty testResourcesFolder in receipt.AdditionalProperties.FindAll(prop => prop.Name == "ResourcesFolder"))
 				{
 					DirectoryInfo resourceDirectoryInfo = new(testResourcesFolder.Value);
 					if (resourceDirectoryInfo.Exists)
 					{
-						result &= CopyFilesRecursively(testResourcesFolder.Value, Path.Combine(Receipt.Launch.Directory.FullName, resourceDirectoryInfo.Name));
+						result &= CopyFilesRecursively(testResourcesFolder.Value, Path.Combine(receipt.Launch.Directory.FullName, resourceDirectoryInfo.Name));
 					}
 				}
 			}

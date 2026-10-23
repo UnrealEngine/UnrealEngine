@@ -92,21 +92,21 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Prepare the target for deployment. This is done after the executable has been built, including when pressing F5 in Visual Studio.
 		/// </summary>
-		/// <param name="Receipt">Receipt for the target being deployed</param>
+		/// <param name="receipt">Receipt for the target being deployed</param>
 		/// <returns>True if successful, false if not</returns>
-		public override bool PrepTargetForDeployment(TargetReceipt Receipt)
+		public override bool PrepTargetForDeployment(TargetReceipt receipt)
 		{
 			// Limit to only when built via visual studio/MSBuild, and only for targets that can be run as a packaged game
-			if (IsAvailable(Receipt.TargetType))
+			if (IsAvailable(receipt.TargetType))
 			{
-				string baseDirectory = Path.GetFullPath(Path.Combine(Receipt.Launch!.Directory.FullName, "../.."));
-				FileReference? projectFile = GDKContentOnlyProjectSupport.GetProjectFileFromTargetReceipt(Receipt, Logger);
+				string baseDirectory = Path.GetFullPath(Path.Combine(receipt.Launch!.Directory.FullName, "../.."));
+				FileReference? projectFile = GDKContentOnlyProjectSupport.GetProjectFileFromTargetReceipt(receipt, Logger);
 
-				string customConfig = Receipt.AdditionalProperties.FirstOrDefault(x => x.Name == "CustomConfig")?.Value ?? String.Empty;
-				PreparePackageDebuggingAssistance(Receipt, projectFile, customConfig, baseDirectory);
+				string customConfig = receipt.AdditionalProperties.FirstOrDefault(x => x.Name == "CustomConfig")?.Value ?? String.Empty;
+				PreparePackageDebuggingAssistance(receipt, projectFile, customConfig, baseDirectory);
 			}
 
-			return base.PrepTargetForDeployment(Receipt);
+			return base.PrepTargetForDeployment(receipt);
 		}
 
 		private static string GetBuildProductDestinationPath(BuildProduct buildProduct, string baseDirectory, string deployDirectory, FileReference? projectFile)

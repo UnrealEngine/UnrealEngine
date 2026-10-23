@@ -16,7 +16,7 @@ namespace UnrealBuildTool
 			_onlyGameProject = inOnlyGameProject;
 		}
 
-		public override bool WriteProjectFile(List<UnrealTargetPlatform> InPlatforms, List<UnrealTargetConfiguration> InConfigurations, PlatformProjectGeneratorCollection PlatformProjectGenerators, ILogger Logger)
+		public override bool WriteProjectFile(List<UnrealTargetPlatform> inPlatforms, List<UnrealTargetConfiguration> inConfigurations, PlatformProjectGeneratorCollection platformProjectGenerators, ILogger logger)
 		{
 			bool success = false;
 			string projectNameRaw = ProjectFilePath.GetFileNameWithoutExtension();
@@ -212,7 +212,7 @@ namespace UnrealBuildTool
 				XElement codeLiteGlobalSettings = new("GlobalSettings");
 				codeLiteProject.Add(codeLiteGlobalSettings);
 
-				foreach (UnrealTargetConfiguration curConf in InConfigurations)
+				foreach (UnrealTargetConfiguration curConf in inConfigurations)
 				{
 					XElement codeLiteConfiguration = new("Configuration");
 					XAttribute codeLiteConfigurationName = new("Name", curConf.ToString());

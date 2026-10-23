@@ -265,16 +265,16 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 		/// <summary>
 		/// Allocates a generator-specific source file object
 		/// </summary>
-		/// <param name="InitFilePath">Path to the source file on disk</param>
-		/// <param name="InitProjectSubFolder">Optional sub-folder to put the file in.  If empty, this will be determined automatically from the file's path relative to the project file</param>
+		/// <param name="initFilePath">Path to the source file on disk</param>
+		/// <param name="initProjectSubFolder">Optional sub-folder to put the file in.  If empty, this will be determined automatically from the file's path relative to the project file</param>
 		/// <returns>The newly allocated source file object</returns>
-		public override SourceFile? AllocSourceFile(FileReference InitFilePath, DirectoryReference? InitProjectSubFolder)
+		public override SourceFile? AllocSourceFile(FileReference initFilePath, DirectoryReference? initProjectSubFolder)
 		{
-			if (InitFilePath.GetFileName().StartsWith('.'))
+			if (initFilePath.GetFileName().StartsWith('.'))
 			{
 				return null;
 			}
-			return new XcodeSourceFile(InitFilePath, InitProjectSubFolder);
+			return new XcodeSourceFile(initFilePath, initProjectSubFolder);
 		}
 
 		/// <summary>
@@ -1793,7 +1793,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 		}
 
 		/// Implements Project interface
-		public override bool WriteProjectFile(List<UnrealTargetPlatform> InPlatforms, List<UnrealTargetConfiguration> InConfigurations, PlatformProjectGeneratorCollection PlatformProjectGenerators, ILogger Logger)
+		public override bool WriteProjectFile(List<UnrealTargetPlatform> inPlatforms, List<UnrealTargetConfiguration> inConfigurations, PlatformProjectGeneratorCollection platformProjectGenerators, ILogger logger)
 		{
 			bool success = true;
 
@@ -1818,7 +1818,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 			string shellScriptSectionGuid = XcodeProjectFileGenerator.MakeXcodeGuid();
 
 			// Figure out all the desired configurations
-			List<XcodeBuildConfig> buildConfigs = GetSupportedBuildConfigs(InPlatforms, InConfigurations);
+			List<XcodeBuildConfig> buildConfigs = GetSupportedBuildConfigs(inPlatforms, inConfigurations);
 			if (buildConfigs.Count == 0)
 			{
 				return true;
@@ -1901,7 +1901,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 			AppendIndexTargetSection(projectFileContent, indexTargetName, indexTargetGuid, indexTargetConfigListGuid, sourcesBuildPhaseGuid);
 			AppendExtensionTargetSections(projectFileContent, allExtensions);
 			AppendProjectSection(projectFileContent, targetName, targetGuid, buildTargetName, buildTargetGuid, indexTargetName, indexTargetGuid, mainGroupGuid, productRefGroupGuid, projectGuid, projectConfigListGuid, gameProjectPath, allExtensions);
-			AppendXCBuildConfigurationSection(projectFileContent, projectBuildConfigs, targetBuildConfigs, buildTargetBuildConfigs, indexTargetBuildConfigs, gameProjectPath, allExtensions, Logger);
+			AppendXCBuildConfigurationSection(projectFileContent, projectBuildConfigs, targetBuildConfigs, buildTargetBuildConfigs, indexTargetBuildConfigs, gameProjectPath, allExtensions, logger);
 			AppendXCConfigurationListSection(projectFileContent, targetName, buildTargetName, indexTargetName, projectConfigListGuid, projectBuildConfigs,
 				targetConfigListGuid, targetBuildConfigs, buildTargetConfigListGuid, buildTargetBuildConfigs, indexTargetConfigListGuid, indexTargetBuildConfigs, allExtensions);
 			AppendShellScriptSection(projectFileContent, shellScriptSectionGuid, gameProjectPath);
@@ -1913,7 +1913,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 			if (success)
 			{
 				FileReference pbxProjFilePath = ProjectFilePath + "/project.pbxproj";
-				success = ProjectFileGenerator.WriteFileIfChanged(pbxProjFilePath.FullName, projectFileContent.ToString(), Logger);
+				success = ProjectFileGenerator.WriteFileIfChanged(pbxProjFilePath.FullName, projectFileContent.ToString(), logger);
 			}
 
 			bool needScheme = CanBuildProjectLocally();

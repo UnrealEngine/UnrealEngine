@@ -163,10 +163,10 @@ namespace UnrealBuildTool
 			GetLinkArguments_WarningsAndErrors(linkEnvironment, arguments);
 		}
 
-		protected virtual void AddDisableAutoUpgradeDebugInfoFlags(List<string> Arguments)
+		protected virtual void AddDisableAutoUpgradeDebugInfoFlags(List<string> arguments)
 		{
 			// we build everything with the same toolchain, so we don't want to upgrade debug info because it runs validation and is expensive
-			Arguments.Add("-Wl,-mllvm,-disable-auto-upgrade-debug-info");
+			arguments.Add("-Wl,-mllvm,-disable-auto-upgrade-debug-info");
 		}
 	}
 }

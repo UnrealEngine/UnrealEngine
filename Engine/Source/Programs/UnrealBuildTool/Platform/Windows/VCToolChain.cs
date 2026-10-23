@@ -155,77 +155,77 @@ namespace UnrealBuildTool
 		}
 
 		/// <inheritdoc/>
-		public override void GetVersionInfo(List<string> Lines)
+		public override void GetVersionInfo(List<string> lines)
 		{
-			base.GetVersionInfo(Lines);
+			base.GetVersionInfo(lines);
 			if (EnvVars.Compiler == EnvVars.ToolChain)
 			{
-				Lines.Add($"Using {WindowsPlatform.GetCompilerName(EnvVars.Compiler)} {EnvVars.ToolChainVersion} toolchain ({EnvVars.ToolChainDir}) and Windows {EnvVars.WindowsSdkVersion} SDK ({EnvVars.WindowsSdkDir}).");
+				lines.Add($"Using {WindowsPlatform.GetCompilerName(EnvVars.Compiler)} {EnvVars.ToolChainVersion} toolchain ({EnvVars.ToolChainDir}) and Windows {EnvVars.WindowsSdkVersion} SDK ({EnvVars.WindowsSdkDir}).");
 			}
 			else if (EnvVars.Compiler == WindowsCompiler.Intel)
 			{
-				Lines.Add($"Using {WindowsPlatform.GetCompilerName(EnvVars.Compiler)} {EnvVars.CompilerVersion} compiler ({EnvVars.CompilerDir}) based on Clang {MicrosoftPlatformSDK.GetClangVersionForIntelCompiler(EnvVars.CompilerPath)} with {WindowsPlatform.GetCompilerName(EnvVars.ToolChain)} {EnvVars.ToolChainVersion} runtime ({EnvVars.ToolChainDir}) and Windows {EnvVars.WindowsSdkVersion} SDK ({EnvVars.WindowsSdkDir}).");
+				lines.Add($"Using {WindowsPlatform.GetCompilerName(EnvVars.Compiler)} {EnvVars.CompilerVersion} compiler ({EnvVars.CompilerDir}) based on Clang {MicrosoftPlatformSDK.GetClangVersionForIntelCompiler(EnvVars.CompilerPath)} with {WindowsPlatform.GetCompilerName(EnvVars.ToolChain)} {EnvVars.ToolChainVersion} runtime ({EnvVars.ToolChainDir}) and Windows {EnvVars.WindowsSdkVersion} SDK ({EnvVars.WindowsSdkDir}).");
 			}
 			else
 			{
-				Lines.Add($"Using {WindowsPlatform.GetCompilerName(EnvVars.Compiler)} {EnvVars.CompilerVersion} compiler ({EnvVars.CompilerDir}) with {WindowsPlatform.GetCompilerName(EnvVars.ToolChain)} {EnvVars.ToolChainVersion} runtime ({EnvVars.ToolChainDir}) and Windows {EnvVars.WindowsSdkVersion} SDK ({EnvVars.WindowsSdkDir}).");
+				lines.Add($"Using {WindowsPlatform.GetCompilerName(EnvVars.Compiler)} {EnvVars.CompilerVersion} compiler ({EnvVars.CompilerDir}) with {WindowsPlatform.GetCompilerName(EnvVars.ToolChain)} {EnvVars.ToolChainVersion} runtime ({EnvVars.ToolChainDir}) and Windows {EnvVars.WindowsSdkVersion} SDK ({EnvVars.WindowsSdkDir}).");
 			}
 
 			// Sample-based PGO only applies to the Clang compilers; MSVC always uses instrumented PGO.
 			bool sampleBasedPGO = Target.WindowsPlatform.Compiler.IsClang() && Target.WindowsPlatform.bSampleBasedPGO;
 			if (Target.bPGOOptimize)
 			{
-				Lines.Add(sampleBasedPGO
+				lines.Add(sampleBasedPGO
 					? "Using Sample-Based Profile Guided Optimization (PGO)"
 					: "Using Profile Guided Optimization (PGO)");
 				foreach (FileReference pgoInput in Target.PGOProfileDataFiles ?? [])
 				{
-					Lines.Add($"  {pgoInput}");
+					lines.Add($"  {pgoInput}");
 				}
 			}
 			else if (Target.bPGOProfile)
 			{
-				Lines.Add(sampleBasedPGO
+				lines.Add(sampleBasedPGO
 					? "Using Sample-Based Profile Guided Instrumentation (PGI)"
 					: "Using Profile Guided Instrumentation (PGI)");
 			}
 			
 			if (Target.bAllowLTCG)
 			{
-				Lines.Add(EnvVars.Compiler.IsClang()
+				lines.Add(EnvVars.Compiler.IsClang()
 					? "Using Thin Link Time Optimization (ThinLTO). Linking may take a while."
 					: "Using Link Time Code Gen Optimization (LTGC). Linking will take a long time.");
 			}
 
-			DynamicDebuggingInfo(Lines);
+			DynamicDebuggingInfo(lines);
 
 			if (Target.WindowsPlatform.ToolchainVersionWarningLevel == WarningLevel.Warning)
 			{
 				if (!MicrosoftPlatformSDK.IsPreferredVersion(EnvVars.Compiler, EnvVars.CompilerVersion))
 				{
-					Lines.Add($"Warning: {WindowsPlatform.GetCompilerName(EnvVars.Compiler)} compiler {EnvVars.CompilerVersion} is not a preferred version");
+					lines.Add($"Warning: {WindowsPlatform.GetCompilerName(EnvVars.Compiler)} compiler {EnvVars.CompilerVersion} is not a preferred version");
 				}
 
 				if (EnvVars.Compiler != EnvVars.ToolChain && !MicrosoftPlatformSDK.IsPreferredVersion(EnvVars.ToolChain, EnvVars.ToolChainVersion))
 				{
-					Lines.Add($"Notice: {WindowsPlatform.GetCompilerName(EnvVars.ToolChain)} runtime {EnvVars.ToolChainVersion} is not a preferred version");
+					lines.Add($"Notice: {WindowsPlatform.GetCompilerName(EnvVars.ToolChain)} runtime {EnvVars.ToolChainVersion} is not a preferred version");
 				}
 			}
 		}
 
-		public override void GetExternalDependencies(HashSet<FileItem> ExternalDependencies)
+		public override void GetExternalDependencies(HashSet<FileItem> externalDependencies)
 		{
-			base.GetExternalDependencies(ExternalDependencies);
+			base.GetExternalDependencies(externalDependencies);
 
 			UEBuildPlatformSDK? sdk = UEBuildPlatformSDK.GetSDKForPlatform(UnrealTargetPlatform.Win64.ToString());
-			ExternalDependencies.UnionWith(sdk?.ExternalDependencies ?? []);
+			externalDependencies.UnionWith(sdk?.ExternalDependencies ?? []);
 
-			ExternalDependencies.Add(FileItem.GetItemByFileReference(EnvVars.CompilerPath));
-			ExternalDependencies.Add(FileItem.GetItemByFileReference(EnvVars.LinkerPath));
-			ExternalDependencies.Add(FileItem.GetItemByFileReference(EnvVars.ResourceCompilerPath));
+			externalDependencies.Add(FileItem.GetItemByFileReference(EnvVars.CompilerPath));
+			externalDependencies.Add(FileItem.GetItemByFileReference(EnvVars.LinkerPath));
+			externalDependencies.Add(FileItem.GetItemByFileReference(EnvVars.ResourceCompilerPath));
 			if (EnvVars.Compiler != EnvVars.ToolChain)
 			{
-				ExternalDependencies.Add(FileItem.GetItemByFileReference(EnvVars.ToolchainCompilerPath));
+				externalDependencies.Add(FileItem.GetItemByFileReference(EnvVars.ToolchainCompilerPath));
 			}
 		}
 
@@ -435,10 +435,10 @@ namespace UnrealBuildTool
 		}
 
 		[SuppressMessage("Maintainability", "CA1505:Avoid unmaintainable code", Justification = "@TODO Refactor into smaller methods")]
-		protected virtual void AppendCLArguments_Global(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
+		protected virtual void AppendCLArguments_Global(CppCompileEnvironment compileEnvironment, List<string> arguments)
 		{
 			// Prevents the compiler from searching for include files in directories specified in the PATH and INCLUDE environment variables
-			Arguments.Add("/X");
+			arguments.Add("/X");
 
 			// @todo clang: Clang on Windows doesn't respect "#pragma warning (error: ####)", and we're not passing "/WX", so warnings are not
 			// treated as errors when compiling on Windows using Clang right now.
@@ -449,442 +449,442 @@ namespace UnrealBuildTool
 			{
 				// Sync the compatibility version with the MSVC toolchain version (14.xx which maps to advertised
 				// compiler version of 19.xx).
-				Arguments.Add($"-fms-compatibility-version=19.{EnvVars.ToolChainVersion.GetComponent(1)}");
+				arguments.Add($"-fms-compatibility-version=19.{EnvVars.ToolChainVersion.GetComponent(1)}");
 
 				// We have 'this' vs nullptr comparisons that get optimized away for newer versions of Clang, which is undesirable until we refactor these checks.
-				Arguments.Add("-fno-delete-null-pointer-checks");
+				arguments.Add("-fno-delete-null-pointer-checks");
 
 				// The temp files are there to prevent corrupt output files but with uba we don't write output files until process has finished successfully so creating temp files just create wasteful IOPS
-				Arguments.Add("-fno-temp-file");
+				arguments.Add("-fno-temp-file");
 
 				// Prevents clang-cl from reading a few files from installed visual studio folders (that we are not even using)
-				Arguments.Add("-vctoolsdir undefined");
+				arguments.Add("-vctoolsdir undefined");
 
 				if (Target.bWithLiveCoding)
 				{
-					Arguments.Add("-Z7");
-					Arguments.Add("-fms-hotpatch");
-					Arguments.Add("-Gy");
-					Arguments.Add("-Xclang -mno-constructor-aliases");
+					arguments.Add("-Z7");
+					arguments.Add("-fms-hotpatch");
+					arguments.Add("-Gy");
+					arguments.Add("-Xclang -mno-constructor-aliases");
 				}
 
-				if (Target.StaticAnalyzer == StaticAnalyzer.Default && CompileEnvironment.PrecompiledHeaderAction != PrecompiledHeaderAction.Create && !CompileEnvironment.DisableStaticAnalysis)
+				if (Target.StaticAnalyzer == StaticAnalyzer.Default && compileEnvironment.PrecompiledHeaderAction != PrecompiledHeaderAction.Create && !compileEnvironment.DisableStaticAnalysis)
 				{
-					Arguments.Add("-Wno-unused-command-line-argument");
+					arguments.Add("-Wno-unused-command-line-argument");
 
 					// Enable the static analyzer with default checks.
-					Arguments.Add("--analyze");
+					arguments.Add("--analyze");
 
 					// Write out a pretty web page with navigation to understand how the analysis was derived if HTML is enabled.
 #pragma warning disable CA1308 // Normalize strings to uppercase - Clang arg may be case-sensitive
-					Arguments.Add($"-Xclang -analyzer-output={Target.StaticAnalyzerOutputType.ToString().ToLowerInvariant()}");
+					arguments.Add($"-Xclang -analyzer-output={Target.StaticAnalyzerOutputType.ToString().ToLowerInvariant()}");
 #pragma warning restore CA1308
 
 					// Needed for some of the C++ checkers.
-					Arguments.Add("-Xclang -analyzer-config -Xclang aggressive-binary-operation-simplification=true");
+					arguments.Add("-Xclang -analyzer-config -Xclang aggressive-binary-operation-simplification=true");
 
 					// If writing to HTML, use the source filename as a basis for the report filename. 
-					Arguments.Add("-Xclang -analyzer-config -Xclang stable-report-filename=true");
-					Arguments.Add("-Xclang -analyzer-config -Xclang report-in-main-source-file=true");
-					Arguments.Add("-Xclang -analyzer-config -Xclang path-diagnostics-alternate=true");
+					arguments.Add("-Xclang -analyzer-config -Xclang stable-report-filename=true");
+					arguments.Add("-Xclang -analyzer-config -Xclang report-in-main-source-file=true");
+					arguments.Add("-Xclang -analyzer-config -Xclang path-diagnostics-alternate=true");
 
 					// Run shallow analyze if requested.
 					if (Target.StaticAnalyzerMode == StaticAnalyzerMode.Shallow)
 					{
-						Arguments.Add("-Xclang -analyzer-config -Xclang mode=shallow");
+						arguments.Add("-Xclang -analyzer-config -Xclang mode=shallow");
 					}
 
 					HashSet<string> validAnalyzerCheckers = ClangWarnings.ValidAnalyzerCheckers(EnvVars.CompilerPath);
 
-					if (CompileEnvironment.StaticAnalyzerCheckers.Count > 0)
+					if (compileEnvironment.StaticAnalyzerCheckers.Count > 0)
 					{
 						// Disable all default checks
-						Arguments.Add("--analyzer-no-default-checks");
+						arguments.Add("--analyzer-no-default-checks");
 
 						// Only enable specific checks.
-						foreach (string checker in CompileEnvironment.StaticAnalyzerCheckers.Where(validAnalyzerCheckers.Contains))
+						foreach (string checker in compileEnvironment.StaticAnalyzerCheckers.Where(validAnalyzerCheckers.Contains))
 						{
-							Arguments.Add($"-Xclang -analyzer-checker -Xclang {checker}");
+							arguments.Add($"-Xclang -analyzer-checker -Xclang {checker}");
 						}
 					}
 					else
 					{
 						// Disable default checks.
-						foreach (string checker in CompileEnvironment.StaticAnalyzerDisabledCheckers.Where(validAnalyzerCheckers.Contains))
+						foreach (string checker in compileEnvironment.StaticAnalyzerDisabledCheckers.Where(validAnalyzerCheckers.Contains))
 						{
-							Arguments.Add($"-Xclang -analyzer-disable-checker -Xclang {checker}");
+							arguments.Add($"-Xclang -analyzer-disable-checker -Xclang {checker}");
 						}
 						// Enable additional non-default checks.
-						foreach (string checker in CompileEnvironment.StaticAnalyzerAdditionalCheckers.Where(validAnalyzerCheckers.Contains))
+						foreach (string checker in compileEnvironment.StaticAnalyzerAdditionalCheckers.Where(validAnalyzerCheckers.Contains))
 						{
-							Arguments.Add($"-Xclang -analyzer-checker -Xclang {checker}");
+							arguments.Add($"-Xclang -analyzer-checker -Xclang {checker}");
 						}
 					}
 				}
-				else if (Target.StaticAnalyzer == StaticAnalyzer.Default && CompileEnvironment.PrecompiledHeaderAction == PrecompiledHeaderAction.Create)
+				else if (Target.StaticAnalyzer == StaticAnalyzer.Default && compileEnvironment.PrecompiledHeaderAction == PrecompiledHeaderAction.Create)
 				{
-					AddDefinition(Arguments, "__clang_analyzer__");
+					AddDefinition(arguments, "__clang_analyzer__");
 				}
 
-				if (CompileEnvironment.RootPaths.UseVfs)
+				if (compileEnvironment.RootPaths.UseVfs)
 				{
-					Arguments.Add("-fcoverage-compilation-dir=.");
-					Arguments.Add("-fdebug-compilation-dir=.");
-					Arguments.Add("-vctoolsdir=.");
-					Arguments.Add("-winsdkdir=.");
-					Arguments.Add("-winsysroot=.");
-					Arguments.Add("-Xclang -gno-codeview-command-line");
-					Arguments.Add("-fintegrated-cc1");
+					arguments.Add("-fcoverage-compilation-dir=.");
+					arguments.Add("-fdebug-compilation-dir=.");
+					arguments.Add("-vctoolsdir=.");
+					arguments.Add("-winsdkdir=.");
+					arguments.Add("-winsysroot=.");
+					arguments.Add("-Xclang -gno-codeview-command-line");
+					arguments.Add("-fintegrated-cc1");
 				}
 
 				// Resource dir is for built-in includes. We need it for vfs but also for uba include crawler to find includes to transfer
-				AddClangResourceDirArgument(CompileEnvironment, Arguments);
+				AddClangResourceDirArgument(compileEnvironment, arguments);
 
 			}
-			else if (Target.StaticAnalyzer == StaticAnalyzer.Default && !CompileEnvironment.DisableStaticAnalysis)
+			else if (Target.StaticAnalyzer == StaticAnalyzer.Default && !compileEnvironment.DisableStaticAnalysis)
 			{
-				Arguments.Add("/analyze");
+				arguments.Add("/analyze");
 
-				if (CompileEnvironment.StaticAnalyzerExtensions)
+				if (compileEnvironment.StaticAnalyzerExtensions)
 				{
 					FileReference espxEngine = FileReference.Combine(EnvVars.CompilerPath.Directory, "EspXEngine.dll");
-					Arguments.Add($"/analyze:plugin\"{NormalizeCommandLinePath(espxEngine)}\"");
+					arguments.Add($"/analyze:plugin\"{NormalizeCommandLinePath(espxEngine)}\"");
 				}
 
-				foreach (FileReference ruleset in CompileEnvironment.StaticAnalyzerRulesets)
+				foreach (FileReference ruleset in compileEnvironment.StaticAnalyzerRulesets)
 				{
-					Arguments.Add($"/analyze:ruleset\"{NormalizeCommandLinePath(ruleset)}\"");
+					arguments.Add($"/analyze:ruleset\"{NormalizeCommandLinePath(ruleset)}\"");
 				}
 
 				// Ignore warnings in external headers
-				Arguments.Add("/analyze:external-");
+				arguments.Add("/analyze:external-");
 
 				// Report functions that use a LOT of stack space. You can lower this value if you
 				// want more aggressive checking for functions that use a lot of stack memory.
-				Arguments.Add("/analyze:stacksize" + CompileEnvironment.AnalyzeStackSizeWarning);
+				arguments.Add("/analyze:stacksize" + compileEnvironment.AnalyzeStackSizeWarning);
 
 				// Don't bother generating code, only analyze code (may report fewer warnings though.)
 				//Arguments.Add("/analyze:only");
 
 				// Re-evalulate new analysis warnings at a later time
-				Arguments.Add("/wd6031"); // return value ignored: called-function could return unexpected value
+				arguments.Add("/wd6031"); // return value ignored: called-function could return unexpected value
 
-				if (CompileEnvironment.SystemIncludePaths.Concat(CompileEnvironment.SharedSystemIncludePaths).Any(x => x.FullName.Contains("GoogleTest", StringComparison.OrdinalIgnoreCase)))
+				if (compileEnvironment.SystemIncludePaths.Concat(compileEnvironment.SharedSystemIncludePaths).Any(x => x.FullName.Contains("GoogleTest", StringComparison.OrdinalIgnoreCase)))
 				{
-					Arguments.Add("/wd6326"); // Potential comparison of a constant with another constant
+					arguments.Add("/wd6326"); // Potential comparison of a constant with another constant
 				}
 
 				// A lookup table of size 365 isn't sufficient to handle leap years https://learn.microsoft.com/en-us/cpp/code-quality/c6393
-				Arguments.Add("/wd6393");
+				arguments.Add("/wd6393");
 			}
 
 			// Prevents the compiler from displaying its logo for each invocation.
-			Arguments.Add("/nologo");
+			arguments.Add("/nologo");
 
 			// Enable intrinsic functions.
-			Arguments.Add("/Oi");
+			arguments.Add("/Oi");
 
 			// Trace includes
 			if (Target.bShowIncludes)
 			{
 				if (Target.WindowsPlatform.Compiler.IsClang())
 				{
-					Arguments.Add("/clang:--trace-includes");
+					arguments.Add("/clang:--trace-includes");
 				}
 				else if (Target.WindowsPlatform.Compiler.IsMSVC())
 				{
-					Arguments.Add("/showIncludes");
+					arguments.Add("/showIncludes");
 				}
 			}
 
 			// Print absolute paths in diagnostics
 			if (Target.WindowsPlatform.Compiler.IsClang())
 			{
-				Arguments.Add("-fdiagnostics-absolute-paths");
+				arguments.Add("-fdiagnostics-absolute-paths");
 			}
 			else if (Target.WindowsPlatform.Compiler.IsMSVC())
 			{
-				Arguments.Add("/FC");
+				arguments.Add("/FC");
 
 				// Add column (in addition to line) to error messages
-				Arguments.Add("/diagnostics:caret");
+				arguments.Add("/diagnostics:caret");
 			}
 
 			if (Target.WindowsPlatform.Compiler.IsClang() && Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
 			{
 				// Tell the Clang compiler to generate 64-bit code
-				if (CompileEnvironment.Architecture.bIsX64)
+				if (compileEnvironment.Architecture.bIsX64)
 				{
-					Arguments.Add("--target=x86_64-pc-windows-msvc");
+					arguments.Add("--target=x86_64-pc-windows-msvc");
 
 					// UE5 minspec is 4.2
-					Arguments.Add("-msse4.2");
+					arguments.Add("-msse4.2");
 
 					// Use tpause on supported processors.
-					Arguments.Add("-mwaitpkg");
+					arguments.Add("-mwaitpkg");
 
 					// Always allow cmpxchg16b.
 					// MS STL forces "cx16" for std::atomic in <atomic>, so CPU support is already required.
 					// Recent Clang does not support inlining between cx16 and non-cx16 sections,
 					// which was preventing std::atomic from inlining even when cmpxchg16b is not involved.
-					Arguments.Add("-mcx16");
+					arguments.Add("-mcx16");
 				}
-				else if (CompileEnvironment.Architecture == UnrealArch.Arm64)
+				else if (compileEnvironment.Architecture == UnrealArch.Arm64)
 				{
-					Arguments.Add("--target=arm64-pc-windows-msvc");
+					arguments.Add("--target=arm64-pc-windows-msvc");
 				}
-				else if (CompileEnvironment.Architecture == UnrealArch.Arm64ec)
+				else if (compileEnvironment.Architecture == UnrealArch.Arm64ec)
 				{
-					Arguments.Add("--target=arm64ec-pc-windows-msvc");
+					arguments.Add("--target=arm64ec-pc-windows-msvc");
 				}
 			}
 
 			// Compile into an .obj file, and skip linking.
-			if (!Target.WindowsPlatform.Compiler.IsClang() || !CompileEnvironment.PreprocessOnly)
+			if (!Target.WindowsPlatform.Compiler.IsClang() || !compileEnvironment.PreprocessOnly)
 			{
-				Arguments.Add("/c");
+				arguments.Add("/c");
 			}
 
 			// Put symbols into different sections so the linker can remove them.
 			if (Target.WindowsPlatform.bOptimizeGlobalData)
 			{
-				Arguments.Add("/Gw");
+				arguments.Add("/Gw");
 			}
 
 			// Enable syntax check only mode
 			if (Target.WindowsPlatform.bSyntaxCheckOnly)
 			{
-				Arguments.Add("/Zs");
+				arguments.Add("/Zs");
 			}
 
 			// Reduce optimizations for huge functions, may improve compile time a the expense of speed for functions over the threshold
 			if (Target.WindowsPlatform.Compiler.IsMSVC() && Target.WindowsPlatform.bReducedOptimizeHugeFunctions)
 			{
-				Arguments.Add("/d2ReducedOptimizeHugeFunctions");
-				Arguments.Add($"/d2ReducedOptimizeThreshold:{Target.WindowsPlatform.ReducedOptimizeHugeFunctionsThreshold}");
+				arguments.Add("/d2ReducedOptimizeHugeFunctions");
+				arguments.Add($"/d2ReducedOptimizeThreshold:{Target.WindowsPlatform.ReducedOptimizeHugeFunctionsThreshold}");
 			}
 
 			if (IsDynamicDebuggingEnabled)
 			{
-				Arguments.Add("/dynamicdeopt");
+				arguments.Add("/dynamicdeopt");
 			}
 
 			// Separate functions for linker.
-			Arguments.Add("/Gy");
+			arguments.Add("/Gy");
 
 			// Microsoft recommends not passing /Zm except in very limited circumstances, please see:
 			// https://learn.microsoft.com/en-us/cpp/build/reference/zm-specify-precompiled-header-memory-allocation-limit
 			if (Target.WindowsPlatform.PCHMemoryAllocationFactor > 0)
 			{
-				Arguments.Add($"/Zm{Target.WindowsPlatform.PCHMemoryAllocationFactor}");
+				arguments.Add($"/Zm{Target.WindowsPlatform.PCHMemoryAllocationFactor}");
 			}
 
 			// Fix Incredibuild errors with helpers using heterogeneous character sets
-			Arguments.Add("/utf-8");
+			arguments.Add("/utf-8");
 
 			// Disable "The file contains a character that cannot be represented in the current code page" warning for non-US windows.
-			Arguments.Add("/wd4819");
+			arguments.Add("/wd4819");
 
 			// Disable Microsoft extensions on VS2017+ for improved standards compliance.
 			if (Target.WindowsPlatform.bStrictConformanceMode)
 			{
 				// This define is needed to ensure that MSVC static analysis mode doesn't declare attributes that are incompatible with strict conformance mode
-				AddDefinition(Arguments, "SAL_NO_ATTRIBUTE_DECLARATIONS=1");
+				AddDefinition(arguments, "SAL_NO_ATTRIBUTE_DECLARATIONS=1");
 
-				Arguments.Add("/permissive-");
+				arguments.Add("/permissive-");
 				if (Target.WindowsPlatform.Compiler.IsMSVC())
 				{
-					Arguments.Add("/Zc:strictStrings-"); // Have to disable strict const char* semantics due to Windows headers not being compliant.
+					arguments.Add("/Zc:strictStrings-"); // Have to disable strict const char* semantics due to Windows headers not being compliant.
 				}
 			}
 			else if (Target.WindowsPlatform.Compiler.IsMSVC())
 			{
-				Arguments.Add("/Zc:hiddenFriend");
+				arguments.Add("/Zc:hiddenFriend");
 			}
 
 			if (Target.WindowsPlatform.bUpdatedCPPMacro)
 			{
-				Arguments.Add("/Zc:__cplusplus");
+				arguments.Add("/Zc:__cplusplus");
 			}
 
-			if (CompileEnvironment.VcRemoveUnreferencedComdat)
+			if (compileEnvironment.VcRemoveUnreferencedComdat)
 			{
 				// Suppress generation of object code for unreferenced inline functions. Enabling this option is more standards compliant, and causes a big reduction
 				// in object file sizes (and link times) due to the amount of stuff we inline.
-				Arguments.Add("/Zc:inline");
+				arguments.Add("/Zc:inline");
 			}
 
 			if (Target.WindowsPlatform.Compiler.IsMSVC())
 			{
-				Arguments.Add("/Zc:preprocessor");
+				arguments.Add("/Zc:preprocessor");
 			}
 
 			if (Target.WindowsPlatform.bStrictEnumTypesConformance && Target.WindowsPlatform.Compiler.IsMSVC())
 			{
-				Arguments.Add("/Zc:enumTypes");
+				arguments.Add("/Zc:enumTypes");
 			}
 
 			if (Target.WindowsPlatform.bStrictODRViolationConformance && Target.WindowsPlatform.bOptimizeGlobalData && Target.WindowsPlatform.Compiler.IsMSVC())
 			{
-				Arguments.Add("/Zc:checkGwOdr");
+				arguments.Add("/Zc:checkGwOdr");
 			}
 
 			if (Target.WindowsPlatform.bStrictVolatileConformance)
 			{
-				Arguments.Add("/volatile:iso");
+				arguments.Add("/volatile:iso");
 			}
 
 			// Ignore secure CRT warnings on Clang
 			if (Target.WindowsPlatform.Compiler.IsClang())
 			{
-				AddDefinition(Arguments, "_CRT_SECURE_NO_WARNINGS");
+				AddDefinition(arguments, "_CRT_SECURE_NO_WARNINGS");
 			}
 
 			// If compiling as a DLL, set the relevant defines
-			if (CompileEnvironment.IsBuildingDLL)
+			if (compileEnvironment.IsBuildingDLL)
 			{
-				AddDefinition(Arguments, "_WINDLL");
+				AddDefinition(arguments, "_WINDLL");
 			}
 
 			// Maintain the old std::aligned_storage behavior from VS from v15.8 onwards, in case of prebuilt third party libraries are reliant on it
-			AddDefinition(Arguments, "_DISABLE_EXTENDED_ALIGNED_STORAGE");
+			AddDefinition(arguments, "_DISABLE_EXTENDED_ALIGNED_STORAGE");
 
 			// Do not allow inline method expansion if E&C support is enabled or inline expansion has been disabled, 
 			// or if we are compiling in a debug build with `clang-cl`, since this will interfere with debugging capabilities.
-			if (!CompileEnvironment.SupportEditAndContinue && CompileEnvironment.UseInlining
-				&& !(Target.WindowsPlatform.Compiler.IsClang() && CompileEnvironment.Configuration == CppConfiguration.Debug))
+			if (!compileEnvironment.SupportEditAndContinue && compileEnvironment.UseInlining
+				&& !(Target.WindowsPlatform.Compiler.IsClang() && compileEnvironment.Configuration == CppConfiguration.Debug))
 			{
-				Arguments.Add($"/Ob{Math.Clamp(Target.WindowsPlatform.InlineFunctionExpansionLevel, 1, 3)}");
+				arguments.Add($"/Ob{Math.Clamp(Target.WindowsPlatform.InlineFunctionExpansionLevel, 1, 3)}");
 			}
 			else
 			{
 				// Specifically disable inline expansion to override /O1,/O2/ or /Ox if set
-				Arguments.Add("/Ob0");
+				arguments.Add("/Ob0");
 			}
 
 			// Deterministic compile support
-			if (CompileEnvironment.Deterministic)
+			if (compileEnvironment.Deterministic)
 			{
 				if (Target.WindowsPlatform.Compiler.IsMSVC())
 				{
-					Arguments.Add("/experimental:deterministic");
+					arguments.Add("/experimental:deterministic");
 
 					// warning C5049: Embedding a full path may result in machine-dependent output
-					Arguments.Add("/wd5049");
+					arguments.Add("/wd5049");
 				}
 			}
 
 			if (Target.WindowsPlatform.Compiler.IsClang())
 			{
-				Arguments.Add("/Brepro");
+				arguments.Add("/Brepro");
 			}
 
 			if (Target.WindowsPlatform.Compiler.IsMSVC() && Target.WindowsPlatform.bVCFastFail)
 			{
-				Arguments.Add("/fastfail");
+				arguments.Add("/fastfail");
 			}
 
 			if (Target.WindowsPlatform.Compiler.IsMSVC() && Target.WindowsPlatform.bVCExtendedWarningInfo)
 			{
-				Arguments.Add("/d2ExtendedWarningInfo");
+				arguments.Add("/d2ExtendedWarningInfo");
 			}
 
 			if (Target.WindowsPlatform.bEnableInstrumentation)
 			{
-				AddDefinition(Arguments, "USING_INSTRUMENTATION=1");
+				AddDefinition(arguments, "USING_INSTRUMENTATION=1");
 
 				// EpicClang-cl provides instrumentation via -fepictsan.
 				if (Target.WindowsPlatform.Compiler == WindowsCompiler.EpicClang)
 				{
-					Arguments.Add("-fepictsan");
+					arguments.Add("-fepictsan");
 				}
 			}
 
 			// Address sanitizer
 			// TODO(jamal.fanaian): We should probably not make this a global property instead?
-			if (Target.WindowsPlatform.bEnableAddressSanitizer && !CompileEnvironment.DisableDynamicAnalysis)
+			if (Target.WindowsPlatform.bEnableAddressSanitizer && !compileEnvironment.DisableDynamicAnalysis)
 			{
 				// Enable address sanitizer. This also requires companion libraries at link time.
 				// Works for clang too.
-				Arguments.Add("/fsanitize=address");
+				arguments.Add("/fsanitize=address");
 
 				if (Target.WindowsPlatform.Compiler.IsClang())
 				{
 					// Don't check global variables when address sanitizer is enabled. This can lead to false / positive with ASan mixing types of different size in its shadow space
 					// (for instance, null character being shared for char and wchar_t but having different sizes (1 for char and 2 for wchar_t))
-					Arguments.Add("-mllvm -asan-globals=0");
+					arguments.Add("-mllvm -asan-globals=0");
 				}
 
 				if (Target.WindowsPlatform.Compiler.IsMSVC())
 				{
 					// MSVC has no support for __has_feature(address_sanitizer)
-					AddDefinition(Arguments, "USING_ADDRESS_SANITISER=1");
+					AddDefinition(arguments, "USING_ADDRESS_SANITISER=1");
 				}
 
 				// Disabling a couple annotations to workaround an issue related to building third party libraries with different options than the main binary.
 				// This fixes an error that looks like this: error LNK2038: mismatch detected for 'annotate_string': value '0' doesn't match value '1' in Module.Core.XX_of_YY.cpp.obj
-				AddDefinition(Arguments, "_DISABLE_STRING_ANNOTATION=1");
-				AddDefinition(Arguments, "_DISABLE_VECTOR_ANNOTATION=1");
+				AddDefinition(arguments, "_DISABLE_STRING_ANNOTATION=1");
+				AddDefinition(arguments, "_DISABLE_VECTOR_ANNOTATION=1");
 				// UE containers relocate elements with memmove, which reads the payload std::optional poisons while disengaged
-				AddDefinition(Arguments, "_DISABLE_OPTIONAL_ANNOTATION=1");
+				AddDefinition(arguments, "_DISABLE_OPTIONAL_ANNOTATION=1");
 
 				// Currently the ASan headers are not default around. They can be found at this location so lets use this until this is resolved in the toolchain
 				// Jira with some more info and the MSVC bug at UE-144727
-				AddSystemIncludePath(Arguments, DirectoryReference.Combine(EnvVars.CompilerDir, "crt", "src"), Target.WindowsPlatform.Compiler, CompileEnvironment.RootPaths);
+				AddSystemIncludePath(arguments, DirectoryReference.Combine(EnvVars.CompilerDir, "crt", "src"), Target.WindowsPlatform.Compiler, compileEnvironment.RootPaths);
 			}
 
 			if (Target.WindowsPlatform.bEnableUndefinedBehaviorSanitizer)
 			{
 				if (Target.WindowsPlatform.Compiler.IsClang())
 				{
-					Arguments.Add("-fsanitize=undefined");
+					arguments.Add("-fsanitize=undefined");
 				}
 				else
 				{
-					Arguments.Add("/fsanitize=undefined");
+					arguments.Add("/fsanitize=undefined");
 				}
 			}
 
 			if (Target.WindowsPlatform.bEnableAutoRTFMSanitizer)
 			{
-				Arguments.Add("-fsanitize=autortfm");
+				arguments.Add("-fsanitize=autortfm");
 			}
 
 			if (Target.WindowsPlatform.bEnableLibFuzzer)
 			{
 				if (Target.WindowsPlatform.Compiler.IsClang())
 				{
-					Arguments.Add("-fsanitize=fuzzer");
+					arguments.Add("-fsanitize=fuzzer");
 				}
 				else
 				{
-					Arguments.Add("/fsanitize=fuzzer");
+					arguments.Add("/fsanitize=fuzzer");
 				}
 			}
 
 			// Code Coverage Support
-			if (CompileEnvironment.CodeCoverage)
+			if (compileEnvironment.CodeCoverage)
 			{
 				// Clang llvm-cov coverage flags
 				if(Target.WindowsPlatform.Compiler.IsClang())
 				{
 					// /O1 trades coverage precision for a faster binary; see bCodeCoverageOptimized.
-					Arguments.Add(CompileEnvironment.CodeCoverageOptimized ? "/O1" : "/Od");
-					Arguments.Add("/clang:-fprofile-instr-generate");
+					arguments.Add(compileEnvironment.CodeCoverageOptimized ? "/O1" : "/Od");
+					arguments.Add("/clang:-fprofile-instr-generate");
 
-					if (CompileEnvironment.CodeCoverageMethodOnly)
+					if (compileEnvironment.CodeCoverageMethodOnly)
 					{
 						// Skip -fcoverage-mapping: per-function counters only, no line/branch coverage.
 						Log.TraceInformationOnce("Enabling Clang code coverage flags (method-only, no coverage-mapping)");
 					}
 					else
 					{
-						Arguments.Add("/clang:-fcoverage-mapping");
+						arguments.Add("/clang:-fcoverage-mapping");
 
 						// Restrict instrumented files, since bCodeCoverage otherwise covers every linked module.
-						if (!string.IsNullOrEmpty(CompileEnvironment.CodeCoverageFilterFilesListPath))
+						if (!string.IsNullOrEmpty(compileEnvironment.CodeCoverageFilterFilesListPath))
 						{
-							Arguments.Add($"/clang:-fprofile-list=\"{CompileEnvironment.CodeCoverageFilterFilesListPath}\"");
+							arguments.Add($"/clang:-fprofile-list=\"{compileEnvironment.CodeCoverageFilterFilesListPath}\"");
 						}
 
 						Log.TraceInformationOnce("Enabling Clang code coverage flags");
@@ -895,12 +895,12 @@ namespace UnrealBuildTool
 			//
 			//	Debug
 			//
-			if (CompileEnvironment.Configuration == CppConfiguration.Debug)
+			if (compileEnvironment.Configuration == CppConfiguration.Debug)
 			{
 				// Don't clobber the /O1 added above for bCodeCoverageOptimized.
-				if (!(CompileEnvironment.CodeCoverage && CompileEnvironment.CodeCoverageOptimized))
+				if (!(compileEnvironment.CodeCoverage && compileEnvironment.CodeCoverageOptimized))
 				{
-					Arguments.Add("/Od");
+					arguments.Add("/Od");
 				}
 
 				// `/Os` causes `clang-cl` to effectively compile with `-Os` which enables optimizations,
@@ -908,13 +908,13 @@ namespace UnrealBuildTool
 				if (!Target.WindowsPlatform.Compiler.IsClang())
 				{
 					// Favor code size (especially useful for embedded platforms).
-					Arguments.Add("/Os");
+					arguments.Add("/Os");
 				}
 
 				// Runtime checks and ASan are incompatible.
 				if (!Target.WindowsPlatform.bEnableAddressSanitizer)
 				{
-					Arguments.Add("/RTCs");
+					arguments.Add("/RTCs");
 				}
 			}
 			//
@@ -922,12 +922,12 @@ namespace UnrealBuildTool
 			//
 			else
 			{
-				if (!CompileEnvironment.OptimizeCode)
+				if (!compileEnvironment.OptimizeCode)
 				{
 					// Don't clobber the /O1 added above for bCodeCoverageOptimized.
-					if (!(CompileEnvironment.CodeCoverage && CompileEnvironment.CodeCoverageOptimized))
+					if (!(compileEnvironment.CodeCoverage && compileEnvironment.CodeCoverageOptimized))
 					{
-						Arguments.Add("/Od");
+						arguments.Add("/Od");
 					}
 				}
 				else
@@ -935,41 +935,41 @@ namespace UnrealBuildTool
 
 					if (Target.WindowsPlatform.Compiler.IsClang())
 					{
-						switch (CompileEnvironment.OptimizationLevel)
+						switch (compileEnvironment.OptimizationLevel)
 						{
 							case OptimizationMode.Size:
 								{
 									// We use Clang's -Oz here because it produces a smaller binary than /O1
-									Arguments.Add("-Xclang -Oz");
+									arguments.Add("-Xclang -Oz");
 								}
 								break;
 							case OptimizationMode.SizeAndSpeed:
 								{
 									// Typically the Cl compatible /Ox /Os args result in a smaller binary than just -XClang -Os (by 30MB or so in a Dev build)
 									// However, when using PGO, -XClang -Os is the same size but marginally faster
-									if ( CompileEnvironment.PGOProfile || CompileEnvironment.PGOOptimize )
+									if ( compileEnvironment.PGOProfile || compileEnvironment.PGOOptimize )
 									{
-										Arguments.Add("-Xclang -Os");
+										arguments.Add("-Xclang -Os");
 									}
 									else
 									{
-										Arguments.Add("/Ox");
-										Arguments.Add("/Os");
+										arguments.Add("/Ox");
+										arguments.Add("/Os");
 									}
 								}
 								break;
 							case OptimizationMode.Speed:
 								{
-									if ( CompileEnvironment.PGOProfile || CompileEnvironment.PGOOptimize )
+									if ( compileEnvironment.PGOProfile || compileEnvironment.PGOOptimize )
 									{
 										// This is optimal both for speed and size when PGO is enabled
-										Arguments.Add("-Xclang -Os");
+										arguments.Add("-Xclang -Os");
 									}
 									else
 									{
 										// Maximum optimizations. We just use the MSVC flags and let the Clang-Cl driver translate
-										Arguments.Add("/Ox");
-										Arguments.Add("/Ot");
+										arguments.Add("/Ox");
+										arguments.Add("/Ot");
 									}
 								}
 								break;
@@ -978,47 +978,47 @@ namespace UnrealBuildTool
 					else
 					{
 						// Maximum optimizations.
-						Arguments.Add("/Ox");
+						arguments.Add("/Ox");
 
-						if (CompileEnvironment.OptimizationLevel != OptimizationMode.Speed)
+						if (compileEnvironment.OptimizationLevel != OptimizationMode.Speed)
 						{
-							Arguments.Add("/Os");
+							arguments.Add("/Os");
 						}
 						else
 						{
 							// Favor code speed.
-							Arguments.Add("/Ot");
+							arguments.Add("/Ot");
 						}
 					}
 
 					// Coalesce duplicate strings
-					Arguments.Add("/GF");
+					arguments.Add("/GF");
 
 					// Only omit frame pointers on the PC (which is implied by /Ox) if wanted.
-					if (CompileEnvironment.OmitFramePointers == false)
+					if (compileEnvironment.OmitFramePointers == false)
 					{
-						Arguments.Add("/Oy-");
+						arguments.Add("/Oy-");
 					}
 				}
 			}
 
 			// Volatile Metadata is enabled by default and improves x64 emulation on arm64, but may come at a small perfomance cost
-			if (Target.WindowsPlatform.Compiler.IsMSVC() && CompileEnvironment.Architecture == UnrealArch.X64 && Target.WindowsPlatform.bDisableVolatileMetadata)
+			if (Target.WindowsPlatform.Compiler.IsMSVC() && compileEnvironment.Architecture == UnrealArch.X64 && Target.WindowsPlatform.bDisableVolatileMetadata)
 			{
-				Arguments.Add("/volatileMetadata-");
+				arguments.Add("/volatileMetadata-");
 			}
 
 			//
 			// LTCG and PGO
 			//
 			bool enableLTCG =
-				CompileEnvironment.PGOProfile ||
-				CompileEnvironment.PGOOptimize ||
-				CompileEnvironment.AllowLTCG;
+				compileEnvironment.PGOProfile ||
+				compileEnvironment.PGOOptimize ||
+				compileEnvironment.AllowLTCG;
 			if (enableLTCG && !Target.WindowsPlatform.Compiler.IsClang())
 			{
 				// Enable link-time code generation.
-				Arguments.Add("/GL");
+				arguments.Add("/GL");
 			}
 
 			if (Target.WindowsPlatform.Compiler.IsClang())
@@ -1026,55 +1026,55 @@ namespace UnrealBuildTool
 				if (enableLTCG)
 				{
 					// Enable link-time code generation. Requires Clang linker.
-					Arguments.Add("-flto=thin");
+					arguments.Add("-flto=thin");
 				}
 
-				if (CompileEnvironment.PGOProfile)
+				if (compileEnvironment.PGOProfile)
 				{
 					// Generate instrumented code.
 					if (Target.WindowsPlatform.bSampleBasedPGO)
 					{
 						if (Target.WindowsPlatform.Compiler.IsIntel())
 						{
-							Arguments.Add("-fprofile-sample-generate");
-							Arguments.Add($"-fprofile-dwo-dir=\"{CompileEnvironment.PGOProfileFile.Directory}\"");
-							Arguments.Add("-gsplit-dwarf");
+							arguments.Add("-fprofile-sample-generate");
+							arguments.Add($"-fprofile-dwo-dir=\"{compileEnvironment.PGOProfileFile.Directory}\"");
+							arguments.Add("-gsplit-dwarf");
 						}
 						else
 						{
-							Arguments.Add("-gdwarf");
-							Arguments.Add("-gsplit-dwarf");
-							Arguments.Add("-gline-tables-only");
-							Arguments.Add("/clang:-fdebug-info-for-profiling");
-							Arguments.Add("/clang:-funique-internal-linkage-names");
+							arguments.Add("-gdwarf");
+							arguments.Add("-gsplit-dwarf");
+							arguments.Add("-gline-tables-only");
+							arguments.Add("/clang:-fdebug-info-for-profiling");
+							arguments.Add("/clang:-funique-internal-linkage-names");
 						}
 					}
 					else
 					{
-						Arguments.Add("-fprofile-generate");
+						arguments.Add("-fprofile-generate");
 
 						// generate minimal debugging information for profiling
-						Arguments.Add("-gline-tables-only");
+						arguments.Add("-gline-tables-only");
 					}
 				}
-				else if (CompileEnvironment.PGOOptimize)
+				else if (compileEnvironment.PGOOptimize)
 				{
 					// Use a merged profdata file.
-					FileReference profDataFilename = CompileEnvironment.PGOProfileFile;
+					FileReference profDataFilename = compileEnvironment.PGOProfileFile;
 					if (Target.WindowsPlatform.bSampleBasedPGO)
 					{
 						if (Target.WindowsPlatform.Compiler.IsIntel())
 						{
-							Arguments.Add($"-fprofile-sample-use=\"{profDataFilename}\"");
+							arguments.Add($"-fprofile-sample-use=\"{profDataFilename}\"");
 						}
 						else
 						{
-							Arguments.Add($"/clang:-fprofile-sample-use=\"{profDataFilename}\"");
+							arguments.Add($"/clang:-fprofile-sample-use=\"{profDataFilename}\"");
 						}
 					}
 					else
 					{
-						Arguments.Add($"-fprofile-use=\"{profDataFilename}\"");
+						arguments.Add($"-fprofile-use=\"{profDataFilename}\"");
 					}
 				}
 			}
@@ -1082,13 +1082,13 @@ namespace UnrealBuildTool
 			//
 			//	PC
 			//
-			if (CompileEnvironment.Architecture == UnrealArch.X64 && CompileEnvironment.MinCpuArchX64 != MinimumCpuArchitectureX64.None)
+			if (compileEnvironment.Architecture == UnrealArch.X64 && compileEnvironment.MinCpuArchX64 != MinimumCpuArchitectureX64.None)
 			{
-				MinimumCpuArchitectureX64 minCpuArchX64 = CompileEnvironment.MinCpuArchX64;
+				MinimumCpuArchitectureX64 minCpuArchX64 = compileEnvironment.MinCpuArchX64;
 				// Define /arch:AVX[2,512] for the current compilation unit.  Machines without AVX support will crash on any SSE/AVX instructions if they run this compilation unit.
 				if (Target.WindowsPlatform.Compiler.IsMSVC())
 				{
-					Arguments.Add($"/arch:{minCpuArchX64}".Replace('_', '.'));
+					arguments.Add($"/arch:{minCpuArchX64}".Replace('_', '.'));
 				}
 				else if (Target.WindowsPlatform.Compiler.IsClang())
 				{
@@ -1102,13 +1102,13 @@ namespace UnrealBuildTool
 					if (minCpuArchX64 >= MinimumCpuArchitectureX64.AVX)
 					{
 						// Apparently MSVC enables (a subset?) of BMI (bit manipulation instructions) when /arch:AVX is set. Some code relies on this, so mirror it by enabling BMI1
-						Arguments.Add("-mavx");
-						Arguments.Add("-mbmi");
+						arguments.Add("-mavx");
+						arguments.Add("-mbmi");
 					}
 					if (minCpuArchX64 >= MinimumCpuArchitectureX64.AVX2)
 					{
-						Arguments.Add("-mavx2");
-						Arguments.Add("-mfma"); // Matching MSVC which includes FMA with /arch:AVX2
+						arguments.Add("-mavx2");
+						arguments.Add("-mfma"); // Matching MSVC which includes FMA with /arch:AVX2
 					}
 					if (minCpuArchX64 >= MinimumCpuArchitectureX64.AVX512)
 					{
@@ -1116,76 +1116,76 @@ namespace UnrealBuildTool
 						// > The __AVX512F__, __AVX512CD__, __AVX512BW__, __AVX512DQ__ and __AVX512VL__ preprocessor symbols are defined when the /arch:AVX512 compiler option is specified
 						if (minCpuArchX64 < MinimumCpuArchitectureX64.AVX10_1)
 						{
-							Arguments.Add("-mavx512f");
-							Arguments.Add("-mavx512cd");
-							Arguments.Add("-mavx512bw");
-							Arguments.Add("-mavx512dq");
-							Arguments.Add("-mavx512vl");
+							arguments.Add("-mavx512f");
+							arguments.Add("-mavx512cd");
+							arguments.Add("-mavx512bw");
+							arguments.Add("-mavx512dq");
+							arguments.Add("-mavx512vl");
 						}
 					}
 					if (minCpuArchX64 >= MinimumCpuArchitectureX64.AVX10_1)
 					{
-						Arguments.Add("-mavx10.1");
+						arguments.Add("-mavx10.1");
 					}
 					if (minCpuArchX64 >= MinimumCpuArchitectureX64.AVX10_2)
 					{
-						Arguments.Add("-mavx10.2");
+						arguments.Add("-mavx10.2");
 					}
 				}
 
 				// AVX available implies sse4 and sse2 available.
 				// Inform Unreal code that we have sse2, sse4, and AVX, both available to compile and available to run
 				// By setting the ALWAYS_HAS defines, we direct Unreal code to skip cpuid checks to verify that the running hardware supports sse/avx.
-				AddDefinition(Arguments, "PLATFORM_ENABLE_VECTORINTRINSICS=1");
-				AddDefinition(Arguments, "PLATFORM_MAYBE_HAS_AVX=1");
-				AddDefinition(Arguments, "PLATFORM_ALWAYS_HAS_AVX=1");
+				AddDefinition(arguments, "PLATFORM_ENABLE_VECTORINTRINSICS=1");
+				AddDefinition(arguments, "PLATFORM_MAYBE_HAS_AVX=1");
+				AddDefinition(arguments, "PLATFORM_ALWAYS_HAS_AVX=1");
 				if (minCpuArchX64 >= MinimumCpuArchitectureX64.AVX2)
 				{
-					AddDefinition(Arguments, "PLATFORM_ALWAYS_HAS_AVX_2=1");
+					AddDefinition(arguments, "PLATFORM_ALWAYS_HAS_AVX_2=1");
 				}
 				if (minCpuArchX64 >= MinimumCpuArchitectureX64.AVX512)
 				{
-					AddDefinition(Arguments, "PLATFORM_ALWAYS_HAS_AVX_512=1");
+					AddDefinition(arguments, "PLATFORM_ALWAYS_HAS_AVX_512=1");
 				}
 				if (minCpuArchX64 >= MinimumCpuArchitectureX64.AVX10_1)
 				{
-					AddDefinition(Arguments, "PLATFORM_ALWAYS_HAS_AVX_10_1=1");
+					AddDefinition(arguments, "PLATFORM_ALWAYS_HAS_AVX_10_1=1");
 				}
 				if (minCpuArchX64 >= MinimumCpuArchitectureX64.AVX10_2)
 				{
-					AddDefinition(Arguments, "PLATFORM_ALWAYS_HAS_AVX_10_2=1");
+					AddDefinition(arguments, "PLATFORM_ALWAYS_HAS_AVX_10_2=1");
 				}
 			}
 
-			if (CompileEnvironment.Architecture == UnrealArch.X64 && CompileEnvironment.MinCpuArchAPX)
+			if (compileEnvironment.Architecture == UnrealArch.X64 && compileEnvironment.MinCpuArchAPX)
 			{
 				if (Target.WindowsPlatform.Compiler.IsIntel())
 				{
-					Arguments.Add("-mapxf");
+					arguments.Add("-mapxf");
 				}
 				else if (Target.WindowsPlatform.Compiler.IsClang() && EnvVars.CompilerVersion >= new VersionNumber(21))
 				{
-					Arguments.Add("-mapxf");
+					arguments.Add("-mapxf");
 				}
 				else if (Target.WindowsPlatform.Compiler.IsMSVC() && EnvVars.CompilerVersion >= new VersionNumber(14, 51))
 				{
-					Arguments.Add("/feature:APX");
+					arguments.Add("/feature:APX");
 				}
 			}
 
-			if (CompileEnvironment.Architecture == UnrealArch.X64 && CompileEnvironment.MinCpuArchX64 == MinimumCpuArchitectureX64.None && Target.WindowsPlatform.Compiler.IsIntel())
+			if (compileEnvironment.Architecture == UnrealArch.X64 && compileEnvironment.MinCpuArchX64 == MinimumCpuArchitectureX64.None && Target.WindowsPlatform.Compiler.IsIntel())
 			{
 				// Intel oneAPI has /arch switch for sse4.2. Use it when no minimum is set.
-				Arguments.Add("/arch:sse4.2");
+				arguments.Add("/arch:sse4.2");
 			}
 
 			// Prompt the user before reporting internal errors to Microsoft.
-			Arguments.Add("/errorReport:prompt");
+			arguments.Add("/errorReport:prompt");
 
-			AddExceptionArguments(CompileEnvironment, Arguments);
+			AddExceptionArguments(compileEnvironment, arguments);
 
 			// If enabled, create debug information.
-			if (CompileEnvironment.CreateDebugInfo)
+			if (compileEnvironment.CreateDebugInfo)
 			{
 				/*
 				Disabled until we can find a better means to limit the cost of /JMC as it can add considerable runtime overhead
@@ -1200,86 +1200,86 @@ namespace UnrealBuildTool
 				// Store debug info in .pdb files.
 				// @todo clang: PDB files are emited from Clang but do not fully work with Visual Studio yet (breakpoints won't hit due to "symbol read error")
 				// @todo clang (update): as of clang 3.9 breakpoints work with PDBs, and the callstack is correct, so could be used for crash dumps. However debugging is still impossible due to the large amount of unreadable variables and unpredictable breakpoint stepping behaviour
-				if (CompileEnvironment.UsePDBFiles || CompileEnvironment.SupportEditAndContinue)
+				if (compileEnvironment.UsePDBFiles || compileEnvironment.SupportEditAndContinue)
 				{
 					// Create debug info suitable for E&C if wanted.
-					if (CompileEnvironment.SupportEditAndContinue)
+					if (compileEnvironment.SupportEditAndContinue)
 					{
-						Arguments.Add("/ZI");
+						arguments.Add("/ZI");
 					}
 					// Regular PDB debug information.
 					else
 					{
-						Arguments.Add("/Zi");
+						arguments.Add("/Zi");
 					}
 					// We need to add this so VS won't lock the PDB file and prevent synchronous updates. This forces serialization through MSPDBSRV.exe.
 					// See http://msdn.microsoft.com/en-us/library/dn502518.aspx for deeper discussion of /FS switch.
-					if (CompileEnvironment.UseIncrementalLinking)
+					if (compileEnvironment.UseIncrementalLinking)
 					{
-						Arguments.Add("/FS");
+						arguments.Add("/FS");
 					}
 				}
 				// Store C7-format debug info in the .obj files, which is faster.
 				else
 				{
-					Arguments.Add("/Z7");
+					arguments.Add("/Z7");
 				}
 
 				if (Target.WindowsPlatform.Compiler.IsClang())
 				{
 					// https://clang.llvm.org/docs/UsersManual.html#cmdoption-gline-tables-only
-					if (CompileEnvironment.DebugLineTablesOnly)
+					if (compileEnvironment.DebugLineTablesOnly)
 					{
-						Arguments.Add("-gline-tables-only");
+						arguments.Add("-gline-tables-only");
 					}
 
 					// https://clang.llvm.org/docs/UsersManual.html#cmdoption-fstandalone-debug
 					if (Target.WindowsPlatform.bClangStandaloneDebug)
 					{
-						Arguments.Add("-fstandalone-debug");
+						arguments.Add("-fstandalone-debug");
 					}
 
-					if (CompileEnvironment.DebugNoInlineLineTables)
+					if (compileEnvironment.DebugNoInlineLineTables)
 					{
-						Arguments.Add("-Xclang -gno-inline-line-tables");
+						arguments.Add("-Xclang -gno-inline-line-tables");
 					}
 
-					if (CompileEnvironment.DebugSimpleTemplateNames)
+					if (compileEnvironment.DebugSimpleTemplateNames)
 					{
-						Arguments.Add("-Xclang -gsimple-template-names");
+						arguments.Add("-Xclang -gsimple-template-names");
 					}
 
 					// https://clang.llvm.org/docs/UsersManual.html#cmdoption-feliminate-unused-debug-types
 					// Intel ICX 2024.2 does not have this option, so turn it off here
 					// It also doesn't appear to be supported for Windows Arm64
-					if (!Target.WindowsPlatform.Compiler.IsIntel() && !CompileEnvironment.DebugLineTablesOnly && Target.WindowsPlatform.Architecture.bIsX64)
+					if (!Target.WindowsPlatform.Compiler.IsIntel() && !compileEnvironment.DebugLineTablesOnly && Target.WindowsPlatform.Architecture.bIsX64)
 					{
-						Arguments.Add("-fno-eliminate-unused-debug-types");
+						arguments.Add("-fno-eliminate-unused-debug-types");
 					}
 				}
 			}
 
 			// Specify the appropriate runtime library based on the platform and config.
-			if (CompileEnvironment.UseStaticCRT)
+			if (compileEnvironment.UseStaticCRT)
 			{
-				if (CompileEnvironment.UseDebugCRT)
+				if (compileEnvironment.UseDebugCRT)
 				{
-					Arguments.Add("/MTd");
+					arguments.Add("/MTd");
 				}
 				else
 				{
-					Arguments.Add("/MT");
+					arguments.Add("/MT");
 				}
 			}
 			else
 			{
-				if (CompileEnvironment.UseDebugCRT)
+				if (compileEnvironment.UseDebugCRT)
 				{
-					Arguments.Add("/MDd");
+					arguments.Add("/MDd");
 				}
 				else
 				{
-					Arguments.Add("/MD");
+					arguments.Add("/MD");
 				}
 			}
 
@@ -1287,14 +1287,14 @@ namespace UnrealBuildTool
 			{
 				// Allow large object files to avoid hitting the 2^16 section limit when running with -StressTestUnity.
 				// Note: not needed for clang, it implicitly upgrades COFF files to bigobj format when necessary.
-				Arguments.Add("/bigobj");
+				arguments.Add("/bigobj");
 
 				// This flag changes so msvc delay instantiation of virtual methods until they are needed.
 				// This brings msvc behavior closer to clang/gcc and also reduces pch/binary size a bit while increasing obj files a tiny bit (net win)
-				Arguments.Add("/dximplicitlyinstantiatevirtualfunction-");
+				arguments.Add("/dximplicitlyinstantiatevirtualfunction-");
 			}
 
-			FPSemanticsMode fpSemantics = CompileEnvironment.FPSemantics;
+			FPSemanticsMode fpSemantics = compileEnvironment.FPSemantics;
 			if (Target.WindowsPlatform.Compiler.IsClang())
 			{
 				// FMath::Sqrt calls get inlined and when reciprical is taken, turned into an rsqrtss instruction,
@@ -1316,17 +1316,17 @@ namespace UnrealBuildTool
 			switch (fpSemantics)
 			{
 				case FPSemanticsMode.Default: // Default is imprecise FP semantics.
-				case FPSemanticsMode.Imprecise: Arguments.Add("/fp:fast"); break;
+				case FPSemanticsMode.Imprecise: arguments.Add("/fp:fast"); break;
 				case FPSemanticsMode.Precise:
 					if (Target.WindowsPlatform.Compiler.IsClang())
 					{
 						// Clang defaults to -ffp-contract=on even with /fp:precise, which allows fusing multiplications and additions into FMAs.
 						// Passing this alongside /fp:precise emits a warning, but /fp:precise is already the default so it's safe to omit.
-						Arguments.Add("/clang:-ffp-contract=off");
+						arguments.Add("/clang:-ffp-contract=off");
 					}
 					else
 					{
-						Arguments.Add("/fp:precise");
+						arguments.Add("/fp:precise");
 					}
 					break;
 				default:
@@ -1335,47 +1335,47 @@ namespace UnrealBuildTool
 
 			if (Target.WindowsPlatform.Compiler.IsIntel())
 			{
-				Arguments.Add("/Qvec-peel-loops");
-				Arguments.Add("/Qvec-remainder-loops");
-				Arguments.Add("/Qvec-with-mask");
-				Arguments.Add("/Qopt-dynamic-align");
-				Arguments.Add("/Qunroll");
-				Arguments.Add("/Qopt-streaming-stores:auto");
-				Arguments.Add("/Qopt-jump-tables");
-				Arguments.Add("/Qbranches-within-32B-boundaries");
+				arguments.Add("/Qvec-peel-loops");
+				arguments.Add("/Qvec-remainder-loops");
+				arguments.Add("/Qvec-with-mask");
+				arguments.Add("/Qopt-dynamic-align");
+				arguments.Add("/Qunroll");
+				arguments.Add("/Qopt-streaming-stores:auto");
+				arguments.Add("/Qopt-jump-tables");
+				arguments.Add("/Qbranches-within-32B-boundaries");
 
 				VersionNumber clangVersion = MicrosoftPlatformSDK.GetClangVersionForIntelCompiler(EnvVars.CompilerPath);
 
 				// Intel ICX 2025.1 reports ldexpf as part of math library, but comes up as unresolved
 				if (clangVersion >= new VersionNumber(20))
 				{
-					Arguments.Add("-fno-builtin-ldexpf");
+					arguments.Add("-fno-builtin-ldexpf");
 				}
 			}
 
 			// Intel oneAPI compiler does not support /Zo
-			if (CompileEnvironment.OptimizeCode && Target.WindowsPlatform.Compiler != WindowsCompiler.Intel)
+			if (compileEnvironment.OptimizeCode && Target.WindowsPlatform.Compiler != WindowsCompiler.Intel)
 			{
 				// Allow optimized code to be debugged more easily.  This makes PDBs a bit larger, but doesn't noticeably affect
 				// compile times.  The executable code is not affected at all by this switch, only the debugging information.
-				Arguments.Add("/Zo");
+				arguments.Add("/Zo");
 			}
 
 			if (Target.WindowsPlatform.StructMemberAlignment != null)
 			{
-				Arguments.Add($"/Zp{Target.WindowsPlatform.StructMemberAlignment}");
+				arguments.Add($"/Zp{Target.WindowsPlatform.StructMemberAlignment}");
 			}
 
-			if (CompileEnvironment.DefaultWarningLevel == WarningLevel.Error)
+			if (compileEnvironment.DefaultWarningLevel == WarningLevel.Error)
 			{
-				Arguments.Add("/WX");
+				arguments.Add("/WX");
 			}
 
-			if (CompileEnvironment.UseHeaderUnitsForPch)
+			if (compileEnvironment.UseHeaderUnitsForPch)
 			{
 				// This is needed when compiling with header units. By default _CRT_MEMCPY_S_INLINE is "static inline"
 				// "static inline" means that function is private to module which causes compile errors when other windows includes uses memcpy_s and friends
-				AddDefinition(Arguments, "_CRT_MEMCPY_S_INLINE=inline");
+				AddDefinition(arguments, "_CRT_MEMCPY_S_INLINE=inline");
 
 				// Header units don't inherit the engine-wide warning policy: under /exportHeader and
 				// /headerUnit (import), the #pragma warning(disable/error) state from WindowsPlatformCompilerSetup.h
@@ -1384,25 +1384,25 @@ namespace UnrealBuildTool
 				// applies to every header-unit compile - both the .ifc export and every consumer that imports it.
 				FileItem headerUnitSetupFile = FileItem.GetItemByFileReference(
 					FileReference.Combine(Unreal.EngineDirectory, "Source", "Runtime", "Core", "Public", "Windows", "WindowsPlatformCompilerSetup.h"));
-				AddForceIncludeFile(Arguments, headerUnitSetupFile, CompileEnvironment.RootPaths);
+				AddForceIncludeFile(arguments, headerUnitSetupFile, compileEnvironment.RootPaths);
 			}
 
 			// Disable C4702: unreachable code. It is unreliable and Microsoft recommends against relying on it.
-			Arguments.Add("/wd4702"); // unreachable code
+			arguments.Add("/wd4702"); // unreachable code
 
-			AppendCLArguments_CompileWarnings(CompileEnvironment, Arguments);
+			AppendCLArguments_CompileWarnings(compileEnvironment, arguments);
 
-			if (CompileEnvironment.Architecture == UnrealArch.Arm64ec)
+			if (compileEnvironment.Architecture == UnrealArch.Arm64ec)
 			{
-				Arguments.Add("/arm64EC");
+				arguments.Add("/arm64EC");
 				// The latest vc toolchain requires that these be manually set for arm64ec.
-				AddDefinition(Arguments, "_ARM64EC_");
-				AddDefinition(Arguments, "_ARM64EC_WORKAROUND_");
-				AddDefinition(Arguments, "ARM64EC");
-				AddDefinition(Arguments, "AMD64");
-				AddDefinition(Arguments, "_AMD64_");
-				AddDefinition(Arguments, "_WINDOWS");
-				AddDefinition(Arguments, "WIN32");
+				AddDefinition(arguments, "_ARM64EC_");
+				AddDefinition(arguments, "_ARM64EC_WORKAROUND_");
+				AddDefinition(arguments, "ARM64EC");
+				AddDefinition(arguments, "AMD64");
+				AddDefinition(arguments, "_AMD64_");
+				AddDefinition(arguments, "_WINDOWS");
+				AddDefinition(arguments, "WIN32");
 			}
 		}
 
@@ -1443,79 +1443,79 @@ namespace UnrealBuildTool
 			AppendCLArguments_CompileWarnings(compileEnvironment, arguments);
 		}
 
-		internal virtual void AppendCLArguments_H(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
+		internal virtual void AppendCLArguments_H(CppCompileEnvironment compileEnvironment, List<string> arguments)
 		{
-			AppendCLArguments_CPP(CompileEnvironment, Arguments);
+			AppendCLArguments_CPP(compileEnvironment, arguments);
 			
 			if (Target.WindowsPlatform.Compiler.IsClang())
 			{
-				ClangWarnings.GetHeaderDisabledWarnings(Arguments);
+				ClangWarnings.GetHeaderDisabledWarnings(arguments);
 			}
 		}
 
-		internal virtual void AppendCLArguments_CPP(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
+		internal virtual void AppendCLArguments_CPP(CppCompileEnvironment compileEnvironment, List<string> arguments)
 		{
 			// Explicitly compile the file as C++.
-			Arguments.Add("/TP");
+			arguments.Add("/TP");
 
 			if (Target.WindowsPlatform.Compiler.IsClang())
 			{
 				string fileSpecifier = "c++";
-				if (CompileEnvironment.PrecompiledHeaderAction == PrecompiledHeaderAction.Create)
+				if (compileEnvironment.PrecompiledHeaderAction == PrecompiledHeaderAction.Create)
 				{
 					// Tell Clang to generate a PCH header
 					fileSpecifier += "-header";
 				}
 
-				Arguments.Add($"-Xclang -x -Xclang \"{fileSpecifier}\"");
+				arguments.Add($"-Xclang -x -Xclang \"{fileSpecifier}\"");
 			}
 
-			if (!CompileEnvironment.EnableBufferSecurityChecks)
+			if (!compileEnvironment.EnableBufferSecurityChecks)
 			{
 				// This will disable buffer security checks (which are enabled by default) that the MS compiler adds around arrays on the stack,
 				// Which can add some performance overhead, especially in performance intensive code
 				// Only disable this if you know what you are doing, because it will be disabled for the entire module!
-				Arguments.Add("/GS-");
+				arguments.Add("/GS-");
 			}
 
 			// Configure RTTI
-			if (CompileEnvironment.UseRTTI)
+			if (compileEnvironment.UseRTTI)
 			{
 				// Enable C++ RTTI.
-				Arguments.Add("/GR");
+				arguments.Add("/GR");
 			}
 			else
 			{
 				// Disable C++ RTTI.
-				Arguments.Add("/GR-");
+				arguments.Add("/GR-");
 			}
 
 			string clangCppStandard;
-			switch (CompileEnvironment.CppStandard)
+			switch (compileEnvironment.CppStandard)
 			{
 				case CppStandardVersion.Cpp20:
-					Arguments.Add("/std:c++20");
+					arguments.Add("/std:c++20");
 					clangCppStandard = "c++20";
 					break;
 				case CppStandardVersion.Cpp23:
-					Arguments.Add(Target.WindowsPlatform.Compiler.IsMSVC() && EnvVars.CompilerVersion >= new VersionNumber(14, 52) ? "/std:c++23" : "/std:c++23preview");
+					arguments.Add(Target.WindowsPlatform.Compiler.IsMSVC() && EnvVars.CompilerVersion >= new VersionNumber(14, 52) ? "/std:c++23" : "/std:c++23preview");
 					clangCppStandard = "c++23";
 					break;
 				case CppStandardVersion.Cpp26:
 				case CppStandardVersion.Latest:
-					Arguments.Add("/std:c++latest");
+					arguments.Add("/std:c++latest");
 					clangCppStandard = "c++26";
 					break;
 				default:
-					throw new BuildException($"Unsupported C++ standard type set: {CompileEnvironment.CppStandard}");
+					throw new BuildException($"Unsupported C++ standard type set: {compileEnvironment.CppStandard}");
 			}
 
 			if (Target.IntermediateEnvironment == UnrealIntermediateEnvironment.GenerateClangDatabase && Target.WindowsPlatform.Compiler.IsClang())
 			{
-				Arguments.Add($"-Xclang -std={clangCppStandard}");
+				arguments.Add($"-Xclang -std={clangCppStandard}");
 			}
 
-			if (CompileEnvironment.CppStandard >= CppStandardVersion.Cpp20)
+			if (compileEnvironment.CppStandard >= CppStandardVersion.Cpp20)
 			{
 				// warning C5054: operator ___: deprecated between enumerations of different types
 				// re: http://www.open-std.org/jtc1/sc22/wg21/docs/papers/2018/p1120r0.html
@@ -1523,14 +1523,14 @@ namespace UnrealBuildTool
 				// It seems unclear whether the deprecation will be enacted in C++23 or not
 				// e.g. http://www.open-std.org/jtc1/sc22/wg21/docs/papers/2020/p2139r2.html
 				// Until the path forward is clearer, it seems reasonable to leave things as they are.
-				Arguments.Add("/wd5054");
+				arguments.Add("/wd5054");
 			}
 
-			if (CompileEnvironment.EnableCoroutines)
+			if (compileEnvironment.EnableCoroutines)
 			{
 				if (Target.WindowsPlatform.Compiler.IsMSVC())
 				{
-					Arguments.Add("/await:strict");
+					arguments.Add("/await:strict");
 				}
 			}
 
@@ -1542,35 +1542,35 @@ namespace UnrealBuildTool
 					// that CodeView cannot encode ("unknown codeview register Q16_Q17_Q18_Q19", UE-300337).
 					// Emit CodeView line tables without variable locations until the fix is available:
 					// https://github.com/llvm/llvm-project/pull/207861
-					Arguments.Add("-gline-tables-only");
+					arguments.Add("-gline-tables-only");
 				}
 				
 				// Enable codeview ghash for faster lld links with Clang and Intel
-				Arguments.Add("-Xclang -gcodeview-ghash");
+				arguments.Add("-Xclang -gcodeview-ghash");
 
-				if (CompileEnvironment.EnableAutoRTFMInstrumentation)
+				if (compileEnvironment.EnableAutoRTFMInstrumentation)
 				{
-					Arguments.Add("-fautortfm");
+					arguments.Add("-fautortfm");
 
-					if (CompileEnvironment.EnableAutoRTFMVerification)
+					if (compileEnvironment.EnableAutoRTFMVerification)
 					{
-						Arguments.Add("-fautortfm-verify");
+						arguments.Add("-fautortfm-verify");
 					}
 				}
 
-				if (CompileEnvironment.AutoRTFMVerify)
+				if (compileEnvironment.AutoRTFMVerify)
 				{
-					Arguments.Add("-Xclang -mllvm -Xclang -autortfm-verify");
+					arguments.Add("-Xclang -mllvm -Xclang -autortfm-verify");
 				}
 
-				if (CompileEnvironment.AutoRTFMClosedStaticLinkage)
+				if (compileEnvironment.AutoRTFMClosedStaticLinkage)
 				{
-					Arguments.Add("-Xclang -mllvm -Xclang -autortfm-closed-static-linkage");
+					arguments.Add("-Xclang -mllvm -Xclang -autortfm-closed-static-linkage");
 				}
 
-				if (CompileEnvironment.AutoRTFMRedirectionInstrumentation)
+				if (compileEnvironment.AutoRTFMRedirectionInstrumentation)
 				{
-					Arguments.Add("-Xclang -mllvm -Xclang -autortfm-enable-redirection-instrumentation");
+					arguments.Add("-Xclang -mllvm -Xclang -autortfm-enable-redirection-instrumentation");
 				}
 			}
 		}
@@ -1671,7 +1671,7 @@ namespace UnrealBuildTool
 				linkEnvironment.PGOProfile;
 		}
 
-		protected virtual void AppendLinkArguments(LinkEnvironment LinkEnvironment, List<string> Arguments)
+		protected virtual void AppendLinkArguments(LinkEnvironment linkEnvironment, List<string> arguments)
 		{
 			if (Target.WindowsPlatform.Compiler == WindowsCompiler.Clang || Target.WindowsPlatform.Compiler == WindowsCompiler.EpicClang)
 			{
@@ -1681,22 +1681,22 @@ namespace UnrealBuildTool
 				//
 
 				// Only omit frame pointers on the PC (which is implied by /Ox) if wanted.
-				if (!LinkEnvironment.OmitFramePointers)
+				if (!linkEnvironment.OmitFramePointers)
 				{
-					Arguments.Add("--disable-fp-elim");
+					arguments.Add("--disable-fp-elim");
 				}
 			}
 
 			// Don't create a side-by-side manifest file for the executable.
-			if (Target.WindowsPlatform.ManifestFile == null || LinkEnvironment.IsBuildingDLL)
+			if (Target.WindowsPlatform.ManifestFile == null || linkEnvironment.IsBuildingDLL)
 			{
-				Arguments.Add("/MANIFEST:NO");
+				arguments.Add("/MANIFEST:NO");
 			}
 			else
 			{
-				Arguments.Add("/MANIFEST:EMBED");
+				arguments.Add("/MANIFEST:EMBED");
 				FileItem manifestFile = FileItem.GetItemByPath(Target.WindowsPlatform.ManifestFile);
-				Arguments.Add($"/MANIFESTINPUT:\"{NormalizeCommandLinePath(manifestFile, LinkEnvironment.RootPaths)}\"");
+				arguments.Add($"/MANIFESTINPUT:\"{NormalizeCommandLinePath(manifestFile, linkEnvironment.RootPaths)}\"");
 
 				// Embed a dependency on the SxS assembly manifest. this is for dependent runtime DLLs
 				if (!Target.Architecture.bIsX64)
@@ -1704,86 +1704,86 @@ namespace UnrealBuildTool
 #pragma warning disable CA1308 // Normalize strings to uppercase - external argument should use the correct case
 					string assemblyName = Target.Architecture.ToString().ToLowerInvariant();
 #pragma warning restore CA1308
-					Arguments.Add($"/MANIFESTDEPENDENCY:\"name='{assemblyName}' processorArchitecture='arm64' version='1.0.0.0' type='win32'\"");
+					arguments.Add($"/MANIFESTDEPENDENCY:\"name='{assemblyName}' processorArchitecture='arm64' version='1.0.0.0' type='win32'\"");
 				}
 			}
 
 			// Prevents the linker from displaying its logo for each invocation.
-			Arguments.Add("/NOLOGO");
+			arguments.Add("/NOLOGO");
 
 			// On Clang, use DWARF debug info format for sample based PGO profile configs
-			if (UseDwarf(LinkEnvironment))
+			if (UseDwarf(linkEnvironment))
 			{
-				Arguments.Add("/DEBUG:DWARF");
+				arguments.Add("/DEBUG:DWARF");
 			}
 			// Address sanitizer requires debug info for symbolizing callstacks whether
 			// we're building debug or shipping.
-			else if (LinkEnvironment.CreateDebugInfo || Target.WindowsPlatform.bEnableAddressSanitizer)
+			else if (linkEnvironment.CreateDebugInfo || Target.WindowsPlatform.bEnableAddressSanitizer)
 			{
 				// Output debug info for the linked executable.
 				if (Target.WindowsPlatform.Compiler.IsClang())
 				{
-					Arguments.Add("/DEBUG:GHASH");
+					arguments.Add("/DEBUG:GHASH");
 				}
 				else
 				{
-					Arguments.Add("/DEBUG:FULL");
+					arguments.Add("/DEBUG:FULL");
 				}
 			}
 
 			// Prompt the user before reporting internal errors to Microsoft.
 			if (!Target.WindowsPlatform.bAllowRadLinker)
 			{
-				Arguments.Add("/errorReport:prompt");
+				arguments.Add("/errorReport:prompt");
 			}
 
 			//
 			//	PC
 			//
-			if (UseWindowsArchitecture(LinkEnvironment.Platform))
+			if (UseWindowsArchitecture(linkEnvironment.Platform))
 			{
-				Arguments.Add($"/MACHINE:{WindowsExports.GetArchitectureName(Target.WindowsPlatform.Architecture)}");
+				arguments.Add($"/MACHINE:{WindowsExports.GetArchitectureName(Target.WindowsPlatform.Architecture)}");
 				{
-					if (LinkEnvironment.IsBuildingConsoleApplication)
+					if (linkEnvironment.IsBuildingConsoleApplication)
 					{
-						Arguments.Add("/SUBSYSTEM:CONSOLE");
+						arguments.Add("/SUBSYSTEM:CONSOLE");
 					}
 					else
 					{
 						if (Target.WindowsPlatform.bAllowRadLinker) // Suppress Warning(054): RADLINK: /SUBSYSTEM: overriding subystem "windows" with "windows"
 						{
-							Arguments.Add("/rad_ignore:54");
+							arguments.Add("/rad_ignore:54");
 						}
 
-						Arguments.Add("/SUBSYSTEM:WINDOWS");
+						arguments.Add("/SUBSYSTEM:WINDOWS");
 					}
 				}
 
-				if (LinkEnvironment.IsBuildingConsoleApplication && !LinkEnvironment.IsBuildingDLL && !String.IsNullOrEmpty(LinkEnvironment.WindowsEntryPointOverride))
+				if (linkEnvironment.IsBuildingConsoleApplication && !linkEnvironment.IsBuildingDLL && !String.IsNullOrEmpty(linkEnvironment.WindowsEntryPointOverride))
 				{
 					// Use overridden entry point
-					Arguments.Add($"/ENTRY:{LinkEnvironment.WindowsEntryPointOverride}");
+					arguments.Add($"/ENTRY:{linkEnvironment.WindowsEntryPointOverride}");
 				}
 
 				// Allow the OS to load the EXE at different base addresses than its preferred base address.
-				Arguments.Add("/FIXED:No");
+				arguments.Add("/FIXED:No");
 
 				// Explicitly declare that the executable is compatible with Data Execution Prevention.
-				Arguments.Add("/NXCOMPAT");
+				arguments.Add("/NXCOMPAT");
 			}
 
 			// Set the default stack size.
-			if (LinkEnvironment.Platform.IsInGroup(UnrealPlatformGroup.Microsoft))
+			if (linkEnvironment.Platform.IsInGroup(UnrealPlatformGroup.Microsoft))
 			{
-				if (LinkEnvironment.DefaultStackSize > 0)
+				if (linkEnvironment.DefaultStackSize > 0)
 				{
-					if (LinkEnvironment.DefaultStackSizeCommit > 0)
+					if (linkEnvironment.DefaultStackSizeCommit > 0)
 					{
-						Arguments.Add($"/STACK:{LinkEnvironment.DefaultStackSize},{LinkEnvironment.DefaultStackSizeCommit}");
+						arguments.Add($"/STACK:{linkEnvironment.DefaultStackSize},{linkEnvironment.DefaultStackSizeCommit}");
 					}
 					else
 					{
-						Arguments.Add($"/STACK:{LinkEnvironment.DefaultStackSize}");
+						arguments.Add($"/STACK:{linkEnvironment.DefaultStackSize}");
 					}
 				}
 			}
@@ -1791,70 +1791,70 @@ namespace UnrealBuildTool
 			// Allow delay-loaded DLLs to be explicitly unloaded.
 			if (Target.WindowsPlatform.Architecture == UnrealArch.X64)
 			{
-				Arguments.Add("/DELAY:UNLOAD");
+				arguments.Add("/DELAY:UNLOAD");
 			}
 
-			if (LinkEnvironment.IsBuildingDLL)
+			if (linkEnvironment.IsBuildingDLL)
 			{
-				Arguments.Add("/DLL");
+				arguments.Add("/DLL");
 			}
 
 			if (String.IsNullOrEmpty(Target.WindowsPlatform.PdbAlternatePath))
 			{
 				// Don't embed the full PDB path; we want to be able to move binaries elsewhere. They will always be side by side.
-				Arguments.Add("/PDBALTPATH:%_PDB%");
+				arguments.Add("/PDBALTPATH:%_PDB%");
 			}
 			else
 			{
 				// Embed an alternate PDB path into the executable
-				Arguments.Add($"/PDBALTPATH:\"{Target.WindowsPlatform.PdbAlternatePath}\"");
+				arguments.Add($"/PDBALTPATH:\"{Target.WindowsPlatform.PdbAlternatePath}\"");
 			}
 
 			// Deterministic link support
-			if (LinkEnvironment.Deterministic)
+			if (linkEnvironment.Deterministic)
 			{
 				if (Target.WindowsPlatform.Compiler.IsMSVC())
 				{
-					Arguments.Add("/experimental:deterministic");
+					arguments.Add("/experimental:deterministic");
 				}
 			}
 
 			if (Target.WindowsPlatform.Compiler.IsClang() || Target.WindowsPlatform.bAllowRadLinker)
 			{
-				Arguments.Add("/Brepro");
+				arguments.Add("/Brepro");
 			}
 
-			if (Target.WindowsPlatform.Compiler.IsMSVC() && Target.WindowsPlatform.bVCFastFail && !LinkEnvironment.PGOOptimize && !LinkEnvironment.PGOProfile)
+			if (Target.WindowsPlatform.Compiler.IsMSVC() && Target.WindowsPlatform.bVCFastFail && !linkEnvironment.PGOOptimize && !linkEnvironment.PGOProfile)
 			{
-				Arguments.Add("/fastfail");
+				arguments.Add("/fastfail");
 			}
 
 			if (Target.WindowsPlatform.Compiler.IsMSVC() && Target.WindowsPlatform.bVCExtendedWarningInfo && !Target.WindowsPlatform.bAllowRadLinker)
 			{
-				Arguments.Add("/d2:-ExtendedWarningInfo");
+				arguments.Add("/d2:-ExtendedWarningInfo");
 			}
 
 			// Allow for PDBs larger than 4GB
 			if (Target.WindowsPlatform.PdbPageSize.HasValue)
 			{
-				Arguments.Add($"/PDBPAGESIZE:{System.Numerics.BitOperations.RoundUpToPowerOf2(Target.WindowsPlatform.PdbPageSize.Value)}");
+				arguments.Add($"/PDBPAGESIZE:{System.Numerics.BitOperations.RoundUpToPowerOf2(Target.WindowsPlatform.PdbPageSize.Value)}");
 				//Arguments.Add("/PDBCompress"); // Do not turn this on, it makes link times almost 2x slower. This is _only_ to save local disk space. Will _not_ make actual file smaller for network transfer
 			}
 
 			// Reduce optimizations for huge functions, may improve compile time a the expense of speed for functions over the threshold
 			if (Target.WindowsPlatform.Compiler.IsMSVC() && Target.WindowsPlatform.bReducedOptimizeHugeFunctions)
 			{
-				Arguments.Add("/d2:\"-ReducedOptimizeHugeFunctions\"");
-				Arguments.Add($"/d2:\"-ReducedOptimizeThreshold:{Target.WindowsPlatform.ReducedOptimizeHugeFunctionsThreshold}\"");
+				arguments.Add("/d2:\"-ReducedOptimizeHugeFunctions\"");
+				arguments.Add($"/d2:\"-ReducedOptimizeThreshold:{Target.WindowsPlatform.ReducedOptimizeHugeFunctionsThreshold}\"");
 			}
 
 			//
 			//	Shipping & LTCG
 			//
-			if (LinkEnvironment.AllowLTCG)
+			if (linkEnvironment.AllowLTCG)
 			{
 				// Use link-time code generation.
-				Arguments.Add("/LTCG");
+				arguments.Add("/LTCG");
 
 				// This is where we add in the PGO-Lite linkorder.txt if we are using PGO-Lite
 				//Result += " /ORDER:@linkorder.txt";
@@ -1862,54 +1862,54 @@ namespace UnrealBuildTool
 			}
 
 			// Avoid /INCREMENTAL getting ignored (LNK4075) due to /LTCG, /RELEASE, /OPT:ICF, and /DYNAMICDEOPT
-			bool useIncrementalLinking = LinkEnvironment.UseIncrementalLinking &&
-				LinkEnvironment.Configuration != CppConfiguration.Shipping &&
+			bool useIncrementalLinking = linkEnvironment.UseIncrementalLinking &&
+				linkEnvironment.Configuration != CppConfiguration.Shipping &&
 				!Target.WindowsPlatform.bMergeIdenticalCOMDATs &&
-				!LinkEnvironment.AllowLTCG &&
+				!linkEnvironment.AllowLTCG &&
 				!IsDynamicDebuggingEnabled &&
 				Target.WindowsPlatform.Architecture == UnrealArch.X64;
 
 			// Generate an image checksum. Always for Shipping, and for other non-incremental links if enabled (see bSetImageChecksum)
-			if (LinkEnvironment.Configuration == CppConfiguration.Shipping || (Target.WindowsPlatform.bSetImageChecksum && !useIncrementalLinking))
+			if (linkEnvironment.Configuration == CppConfiguration.Shipping || (Target.WindowsPlatform.bSetImageChecksum && !useIncrementalLinking))
 			{
-				Arguments.Add("/RELEASE");
+				arguments.Add("/RELEASE");
 			}
 
 			// Eliminate unreferenced symbols.
 			if (Target.WindowsPlatform.bStripUnreferencedSymbols)
 			{
-				Arguments.Add("/OPT:REF");
+				arguments.Add("/OPT:REF");
 			}
 			else
 			{
-				Arguments.Add("/OPT:NOREF");
+				arguments.Add("/OPT:NOREF");
 			}
 
 			// Identical COMDAT folding. Prevent Identical Code Folding when instrumentation is enabled to avoid thunks to all be folded together and prevent hotpatching.
-			if (Target.WindowsPlatform.bMergeIdenticalCOMDATs && !(Target.WindowsPlatform.Compiler.IsClang() && Target.WindowsPlatform.bSampleBasedPGO && LinkEnvironment.PGOProfile) && !Target.WindowsPlatform.bEnableInstrumentation)
+			if (Target.WindowsPlatform.bMergeIdenticalCOMDATs && !(Target.WindowsPlatform.Compiler.IsClang() && Target.WindowsPlatform.bSampleBasedPGO && linkEnvironment.PGOProfile) && !Target.WindowsPlatform.bEnableInstrumentation)
 			{
-				Arguments.Add("/OPT:ICF");
+				arguments.Add("/OPT:ICF");
 			}
 			else
 			{
-				Arguments.Add("/OPT:NOICF");
+				arguments.Add("/OPT:NOICF");
 			}
 
 			// Enable incremental linking if wanted.
 			if (useIncrementalLinking)
 			{
-				Arguments.Add("/INCREMENTAL");
-				Arguments.Add("/verbose:incr");
+				arguments.Add("/INCREMENTAL");
+				arguments.Add("/verbose:incr");
 			}
 			else
 			{
-				Arguments.Add("/INCREMENTAL:NO");
+				arguments.Add("/INCREMENTAL:NO");
 			}
 
 			// Add any extra options from the target
 			if (!String.IsNullOrEmpty(Target.WindowsPlatform.AdditionalLinkerOptions))
 			{
-				Arguments.Add(Target.WindowsPlatform.AdditionalLinkerOptions);
+				arguments.Add(Target.WindowsPlatform.AdditionalLinkerOptions);
 			}
 
 			// Disable
@@ -1917,16 +1917,16 @@ namespace UnrealBuildTool
 			// type warning as we leverage the DelayLoad option to put third-party DLLs into a
 			// non-standard location. This requires the module(s) that use said DLL to ensure that it
 			// is loaded prior to using it.
-			Arguments.Add("/ignore:4199");
+			arguments.Add("/ignore:4199");
 
 			// Suppress warnings about missing PDB files for statically linked libraries.  We often don't want to distribute
 			// PDB files for these libraries.
-			Arguments.Add("/ignore:4099");      // warning LNK4099: PDB '<file>' was not found with '<file>'
+			arguments.Add("/ignore:4099");      // warning LNK4099: PDB '<file>' was not found with '<file>'
 
 			// Workaround for linker errors when linking against static libraries that were compiled with an older msvc
 			// https://github.com/microsoft/STL/issues/2655
-			Arguments.Add("/ALTERNATENAME:__imp___std_init_once_begin_initialize=__imp_InitOnceBeginInitialize");
-			Arguments.Add("/ALTERNATENAME:__imp___std_init_once_complete=__imp_InitOnceComplete");
+			arguments.Add("/ALTERNATENAME:__imp___std_init_once_begin_initialize=__imp_InitOnceBeginInitialize");
+			arguments.Add("/ALTERNATENAME:__imp___std_init_once_complete=__imp_InitOnceComplete");
 
 			if (Target.WindowsPlatform.bEnableAddressSanitizer)
 			{
@@ -1954,7 +1954,7 @@ namespace UnrealBuildTool
 						FileReference.Combine(asanRuntimeDir, Target.bDebugBuildsActuallyUseDebugCRT ? asanDebugRuntimeLib : asanRuntimeLib),
 						FileReference.Combine(asanRuntimeDir, $"clang_rt.asan_dynamic_runtime_thunk{asanArchSuffix}.lib")
 					];
-					LinkEnvironment.Libraries.InsertRange(0, asanLibraries);
+					linkEnvironment.Libraries.InsertRange(0, asanLibraries);
 				}
 			}
 
@@ -1976,11 +1976,11 @@ namespace UnrealBuildTool
 						throw new BuildException("Unsupported build architecture for Undefined Behavior Sanitizer");
 					}
 					string ubsanRuntimeLib = $"clang_rt.ubsan_standalone{ubsanArchSuffix}.lib";
-					LinkEnvironment.Libraries.Add(FileReference.Combine(ubsanRuntimeDir, ubsanRuntimeLib));
+					linkEnvironment.Libraries.Add(FileReference.Combine(ubsanRuntimeDir, ubsanRuntimeLib));
 				}
 			}
 			
-			if (LinkEnvironment.CodeCoverage)
+			if (linkEnvironment.CodeCoverage)
 			{
 				// Link the clang profile runtime.
 				if (Target.WindowsPlatform.Compiler.IsClang())
@@ -2000,43 +2000,43 @@ namespace UnrealBuildTool
 						throw new BuildException("Unsupported build architecture for Code Coverage");
 					}
 					string profileRuntimeLib = $"clang_rt.profile{profileArchSuffix}.lib";
-					LinkEnvironment.Libraries.Add(FileReference.Combine(profileRuntimeDir, profileRuntimeLib));
+					linkEnvironment.Libraries.Add(FileReference.Combine(profileRuntimeDir, profileRuntimeLib));
 
 					// Export the LLVM profile entry points so the exe can flush each DLL's profile.
-					if (LinkEnvironment.IsBuildingDLL)
+					if (linkEnvironment.IsBuildingDLL)
 					{
-						Arguments.Add("/EXPORT:__llvm_profile_write_file");
-						Arguments.Add("/EXPORT:__llvm_profile_set_filename");
-						Arguments.Add("/EXPORT:__llvm_profile_reset_counters");
-						Arguments.Add("/EXPORT:__llvm_profile_begin_counters");
-						Arguments.Add("/EXPORT:__llvm_profile_end_counters");
+						arguments.Add("/EXPORT:__llvm_profile_write_file");
+						arguments.Add("/EXPORT:__llvm_profile_set_filename");
+						arguments.Add("/EXPORT:__llvm_profile_reset_counters");
+						arguments.Add("/EXPORT:__llvm_profile_begin_counters");
+						arguments.Add("/EXPORT:__llvm_profile_end_counters");
 					}
 				}
 			}
 		}
 
-		protected virtual void AppendLibArguments(LinkEnvironment LinkEnvironment, List<string> Arguments)
+		protected virtual void AppendLibArguments(LinkEnvironment linkEnvironment, List<string> arguments)
 		{
 			// Prevents the linker from displaying its logo for each invocation.
-			Arguments.Add("/NOLOGO");
+			arguments.Add("/NOLOGO");
 
 			// Prompt the user before reporting internal errors to Microsoft.
-			Arguments.Add("/errorReport:prompt");
+			arguments.Add("/errorReport:prompt");
 
 			//
 			//	PC
 			//
-			if (UseWindowsArchitecture(LinkEnvironment.Platform))
+			if (UseWindowsArchitecture(linkEnvironment.Platform))
 			{
-				Arguments.Add($"/MACHINE:{WindowsExports.GetArchitectureName(Target.WindowsPlatform.Architecture)}");
+				arguments.Add($"/MACHINE:{WindowsExports.GetArchitectureName(Target.WindowsPlatform.Architecture)}");
 				{
-					if (LinkEnvironment.IsBuildingConsoleApplication)
+					if (linkEnvironment.IsBuildingConsoleApplication)
 					{
-						Arguments.Add("/SUBSYSTEM:CONSOLE");
+						arguments.Add("/SUBSYSTEM:CONSOLE");
 					}
 					else
 					{
-						Arguments.Add("/SUBSYSTEM:WINDOWS");
+						arguments.Add("/SUBSYSTEM:WINDOWS");
 					}
 				}
 			}
@@ -2044,16 +2044,16 @@ namespace UnrealBuildTool
 			//
 			//	Shipping & LTCG
 			//
-			if (LinkEnvironment.AllowLTCG || LinkEnvironment.Configuration == CppConfiguration.Shipping)
+			if (linkEnvironment.AllowLTCG || linkEnvironment.Configuration == CppConfiguration.Shipping)
 			{
 				// Use link-time code generation.
-				Arguments.Add("/LTCG");
+				arguments.Add("/LTCG");
 			}
 
 			// Always build import libraries in deterministic mode, as no codegen is run this does not add any additional time
 			if (!EnvVars.Compiler.IsClang())
 			{
-				Arguments.Add("/experimental:deterministic");
+				arguments.Add("/experimental:deterministic");
 			}
 		}
 
@@ -2197,45 +2197,45 @@ namespace UnrealBuildTool
 			return baseCompileAction;
 		}
 
-		public override FileItem? CopyDebuggerVisualizer(FileItem SourceFile, DirectoryReference IntermediateDirectory, IActionGraphBuilder Graph)
+		public override FileItem? CopyDebuggerVisualizer(FileItem sourceFile, DirectoryReference intermediateDirectory, IActionGraphBuilder graph)
 		{
-			if (SourceFile.HasExtension(".natvis") || SourceFile.HasExtension(".natstepfilter") || SourceFile.HasExtension(".natjmc"))
+			if (sourceFile.HasExtension(".natvis") || sourceFile.HasExtension(".natstepfilter") || sourceFile.HasExtension(".natjmc"))
 			{
-				FileReference intermediateFile = FileReference.Combine(IntermediateDirectory, SourceFile.Name);
+				FileReference intermediateFile = FileReference.Combine(intermediateDirectory, sourceFile.Name);
 				if (!Unreal.IsFileInstalled(intermediateFile))
 				{
 					FileItem item = FileItem.GetItemByFileReference(intermediateFile);
-					Graph.CreateCopyAction(SourceFile, item);
+					graph.CreateCopyAction(sourceFile, item);
 					return item; // Only return the item if we are responsible for copying it, for addition to makefile/manifests
 				}
 			}
 			return null;
 		}
 
-		public override FileItem? LinkDebuggerVisualizer(FileItem SourceFile, DirectoryReference IntermediateDirectory)
+		public override FileItem? LinkDebuggerVisualizer(FileItem sourceFile, DirectoryReference intermediateDirectory)
 		{
-			if (SourceFile.HasExtension(".natvis") || SourceFile.HasExtension(".natstepfilter") || SourceFile.HasExtension(".natjmc"))
+			if (sourceFile.HasExtension(".natvis") || sourceFile.HasExtension(".natstepfilter") || sourceFile.HasExtension(".natjmc"))
 			{
-				FileItem intermediateFile = FileItem.GetItemByFileReference(FileReference.Combine(IntermediateDirectory, SourceFile.Name));
+				FileItem intermediateFile = FileItem.GetItemByFileReference(FileReference.Combine(intermediateDirectory, sourceFile.Name));
 				return intermediateFile;
 			}
 			return null;
 		}
 
-		protected override CPPOutput CompileCPPFiles(CppCompileEnvironment CompileEnvironment, IEnumerable<FileItem> InputFiles, DirectoryReference OutputDir, string ModuleName, IActionGraphBuilder Graph)
+		protected override CPPOutput CompileCPPFiles(CppCompileEnvironment compileEnvironment, IEnumerable<FileItem> inputFiles, DirectoryReference outputDir, string moduleName, IActionGraphBuilder graph)
 		{
 			CPPOutput result = new();
 
-			if (Target.StaticAnalyzer != StaticAnalyzer.None && CompileEnvironment.DisableStaticAnalysis)
+			if (Target.StaticAnalyzer != StaticAnalyzer.None && compileEnvironment.DisableStaticAnalysis)
 			{
 				return result;
 			}
 
-			VCCompileAction baseCompileAction = CreateBaseCompileAction(CompileEnvironment);
+			VCCompileAction baseCompileAction = CreateBaseCompileAction(compileEnvironment);
 
 			// Create a compile action for each source file.
 			List<VCCompileAction> actions = [];
-			foreach (FileItem sourceFile in InputFiles)
+			foreach (FileItem sourceFile in inputFiles)
 			{
 				VCCompileAction compileAction = new(baseCompileAction);
 				compileAction.SourceFile = sourceFile;
@@ -2243,78 +2243,78 @@ namespace UnrealBuildTool
 				bool isPlainCFile = Path.GetExtension(sourceFile.AbsolutePath).Equals(".C", StringComparison.OrdinalIgnoreCase);
 				bool isHeaderFile = Path.GetExtension(sourceFile.AbsolutePath).Equals(".H", StringComparison.OrdinalIgnoreCase);
 
-				if (CompileEnvironment.PrecompiledHeaderAction == PrecompiledHeaderAction.Create)
+				if (compileEnvironment.PrecompiledHeaderAction == PrecompiledHeaderAction.Create)
 				{
 					// Generate a CPP File that just includes the precompiled header.
-					string precompiledHeaderIncludeFilenameString = CompileEnvironment.PrecompiledHeaderIncludeFilename!.GetFileName();
+					string precompiledHeaderIncludeFilenameString = compileEnvironment.PrecompiledHeaderIncludeFilename!.GetFileName();
 					List<string> pchCppFileContents = [
 						"// Generated by UnrealBuildTool (VCToolChain.cs)",
 						$"// Compiler: {(EnvVars.Compiler.IsMSVC() ? $"MSVC {EnvVars.CompilerVersion}" : $"{EnvVars.Compiler} {EnvVars.CompilerVersion}, MSVC {EnvVars.ToolChainVersion}")}",
 						$"#include \"{precompiledHeaderIncludeFilenameString}\""
 					];
-					compileAction.SourceFile = FileItem.GetItemByFileReference(CompileEnvironment.PrecompiledHeaderIncludeFilename!.ChangeExtension(".cpp"));
-					Graph.CreateIntermediateTextFile(compileAction.SourceFile, pchCppFileContents);
+					compileAction.SourceFile = FileItem.GetItemByFileReference(compileEnvironment.PrecompiledHeaderIncludeFilename!.ChangeExtension(".cpp"));
+					graph.CreateIntermediateTextFile(compileAction.SourceFile, pchCppFileContents);
 
 					// Add the precompiled header file to the produced items list.
-					string pchExtension = CompileEnvironment.UseHeaderUnitsForPch ? ".ifc" : ".pch";
-					compileAction.CreatePchFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, sourceFile.Location.GetFileName() + pchExtension));
-					compileAction.PchThroughHeaderFile = FileItem.GetItemByFileReference(CompileEnvironment.PrecompiledHeaderIncludeFilename);
+					string pchExtension = compileEnvironment.UseHeaderUnitsForPch ? ".ifc" : ".pch";
+					compileAction.CreatePchFile = FileItem.GetItemByFileReference(FileReference.Combine(outputDir, sourceFile.Location.GetFileName() + pchExtension));
+					compileAction.PchThroughHeaderFile = FileItem.GetItemByFileReference(compileEnvironment.PrecompiledHeaderIncludeFilename);
 
-					if (Target.WindowsPlatform.Compiler.IsMSVC() && !CompileEnvironment.UseHeaderUnitsForPch && Target.StaticAnalyzer == StaticAnalyzer.Default && !CompileEnvironment.DisableStaticAnalysis)
+					if (Target.WindowsPlatform.Compiler.IsMSVC() && !compileEnvironment.UseHeaderUnitsForPch && Target.StaticAnalyzer == StaticAnalyzer.Default && !compileEnvironment.DisableStaticAnalysis)
 					{
-						compileAction.AdditionalProducedItems.Add(FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, sourceFile.Location.GetFileName() + pchExtension + "ast")));
+						compileAction.AdditionalProducedItems.Add(FileItem.GetItemByFileReference(FileReference.Combine(outputDir, sourceFile.Location.GetFileName() + pchExtension + "ast")));
 					}
 
 					// If we're creating a PCH that will be used to compile source files for a library, we need
 					// the compiled modules to retain a reference to PCH's module, so that debugging information
 					// will be included in the library.  This is also required to avoid linker warning "LNK4206"
 					// when linking an application that uses this library.
-					if (CompileEnvironment.IsBuildingLibrary)
+					if (compileEnvironment.IsBuildingLibrary)
 					{
 						// NOTE: The symbol name we use here is arbitrary, and all that matters is that it is
 						// unique per PCH module used in our library
-						string fakeUniquePCHSymbolName = CompileEnvironment.PrecompiledHeaderIncludeFilename.GetFileNameWithoutExtension();
+						string fakeUniquePCHSymbolName = compileEnvironment.PrecompiledHeaderIncludeFilename.GetFileNameWithoutExtension();
 						compileAction.Arguments.Add($"/Yl{fakeUniquePCHSymbolName}");
 					}
 
-					if (CompileEnvironment.UseHeaderUnitsForPch)
+					if (compileEnvironment.UseHeaderUnitsForPch)
 					{
-						string ifcPath = NormalizeCommandLinePath(CompileEnvironment.PrecompiledHeaderIncludeFilename!, CompileEnvironment.RootPaths);
+						string ifcPath = NormalizeCommandLinePath(compileEnvironment.PrecompiledHeaderIncludeFilename!, compileEnvironment.RootPaths);
 						string tomlString =
 							$"[[header-unit]]\r\n" +
 							$"name = [\"quote\", '{ifcPath.Replace('/', '\\')}']\r\n" +
-							$"ifc = \"{CompileEnvironment.PrecompiledHeaderIncludeFilename!.FullName.Replace('\\', '/') + ".ifc"}\"\r\n";
-						FileReference tomlFileRef = FileReference.Combine(OutputDir, sourceFile.Location.GetFileName() + ".toml");
-						FileItem tomlFile = Graph.CreateIntermediateTextFile(tomlFileRef, tomlString);
+							$"ifc = \"{compileEnvironment.PrecompiledHeaderIncludeFilename!.FullName.Replace('\\', '/') + ".ifc"}\"\r\n";
+						FileReference tomlFileRef = FileReference.Combine(outputDir, sourceFile.Location.GetFileName() + ".toml");
+						FileItem tomlFile = graph.CreateIntermediateTextFile(tomlFileRef, tomlString);
 						compileAction.AdditionalPrerequisiteItems.Add(tomlFile);
 						result.ObjectFiles.Add(tomlFile);
 					}
 				}
 
 				string fileName = sourceFile.Name;
-				if (CompileEnvironment.CollidingNames != null && CompileEnvironment.CollidingNames.Contains(sourceFile))
+				if (compileEnvironment.CollidingNames != null && compileEnvironment.CollidingNames.Contains(sourceFile))
 				{
 					string hashString = ContentHash.MD5(sourceFile.AbsolutePath.Substring(Unreal.RootDirectory.FullName.Length)).GetHashCode().ToString("X4");
 					fileName = Path.GetFileNameWithoutExtension(fileName) + "_" + hashString + Path.GetExtension(fileName);
 				}
 
-				if (CompileEnvironment.PreprocessOnly)
+				if (compileEnvironment.PreprocessOnly)
 				{
-					compileAction.PreprocessedFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, fileName + ".i"));
+					compileAction.PreprocessedFile = FileItem.GetItemByFileReference(FileReference.Combine(outputDir, fileName + ".i"));
 					compileAction.ResponseFile = FileItem.GetItemByFileReference(GetResponseFileName(compileAction.PreprocessedFile));
 				}
-				else if (Target.WindowsPlatform.Compiler.IsClang() && Target.StaticAnalyzer == StaticAnalyzer.Default && CompileEnvironment.PrecompiledHeaderAction != PrecompiledHeaderAction.Create)
+				else if (Target.WindowsPlatform.Compiler.IsClang() && Target.StaticAnalyzer == StaticAnalyzer.Default && compileEnvironment.PrecompiledHeaderAction != PrecompiledHeaderAction.Create)
 				{
 					// Clang analysis does not actually create an object, use the dependency list as the response filename
 					string dependencyListFilename = fileName + ".d";
-					FileItem dependencyListFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, dependencyListFilename));
+					FileItem dependencyListFile = FileItem.GetItemByFileReference(FileReference.Combine(outputDir, dependencyListFilename));
 					compileAction.ResponseFile = FileItem.GetItemByFileReference(GetResponseFileName(dependencyListFile));
 				}
 				else
 				{
 					// Add the object file to the produced item list.
 					string objectLeafFilename = fileName + ".obj";
-					FileItem objectFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, objectLeafFilename));
+					FileItem objectFile = FileItem.GetItemByFileReference(FileReference.Combine(outputDir, objectLeafFilename));
 
 					compileAction.ObjectFile = objectFile;
 					compileAction.ResponseFile = FileItem.GetItemByFileReference(GetResponseFileName(objectFile));
@@ -2329,16 +2329,16 @@ namespace UnrealBuildTool
 
 					if (IsDynamicDebuggingEnabled)
 					{
-						compileAction.AdditionalProducedItems.Add(FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, fileName + ".alt.obj")));
+						compileAction.AdditionalProducedItems.Add(FileItem.GetItemByFileReference(FileReference.Combine(outputDir, fileName + ".alt.obj")));
 					}
 
-					if (Target.WindowsPlatform.Compiler.IsMSVC() && CompileEnvironment.WithAssembly && sourceFile.HasExtension(".cpp"))
+					if (Target.WindowsPlatform.Compiler.IsMSVC() && compileEnvironment.WithAssembly && sourceFile.HasExtension(".cpp"))
 					{
-						compileAction.AssemblyFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, fileName + ".asm"));
+						compileAction.AssemblyFile = FileItem.GetItemByFileReference(FileReference.Combine(outputDir, fileName + ".asm"));
 					}
 
 					// Experimental: support for JSON output of timing data
-					if (Target.WindowsPlatform.Compiler.IsClang() && CompileEnvironment.PrintTimingInfo)
+					if (Target.WindowsPlatform.Compiler.IsClang() && compileEnvironment.PrintTimingInfo)
 					{
 						compileAction.Arguments.Add("-ftime-trace");
 						compileAction.AdditionalProducedItems.Add(FileItem.GetItemByFileReference(objectFile.Location.ChangeExtension(".json")));
@@ -2348,7 +2348,7 @@ namespace UnrealBuildTool
 				{
 					compileAction.ArtifactMode = ArtifactMode.Enabled;
 
-					if (CompileEnvironment.PrecompiledHeaderAction != PrecompiledHeaderAction.None)
+					if (compileEnvironment.PrecompiledHeaderAction != PrecompiledHeaderAction.None)
 					{
 						if (!Target.bUseVFS)
 						{
@@ -2365,21 +2365,21 @@ namespace UnrealBuildTool
 				}
 
 				// Create PDB files if we were configured to do that.
-				if (CompileEnvironment.UsePDBFiles || CompileEnvironment.SupportEditAndContinue)
+				if (compileEnvironment.UsePDBFiles || compileEnvironment.SupportEditAndContinue)
 				{
 					FileReference pdbLocation;
-					if (CompileEnvironment.PrecompiledHeaderAction == PrecompiledHeaderAction.Include)
+					if (compileEnvironment.PrecompiledHeaderAction == PrecompiledHeaderAction.Include)
 					{
 						// All files using the same PCH are required to share the same PDB that was used when compiling the PCH
-						pdbLocation = CompileEnvironment.PrecompiledHeaderFile!.Location.ChangeExtension(".pdb");
+						pdbLocation = compileEnvironment.PrecompiledHeaderFile!.Location.ChangeExtension(".pdb");
 
 						// Enable synchronous file writes, since we'll be modifying the existing PDB
 						compileAction.Arguments.Add("/FS");
 					}
-					else if (CompileEnvironment.PrecompiledHeaderAction == PrecompiledHeaderAction.Create)
+					else if (compileEnvironment.PrecompiledHeaderAction == PrecompiledHeaderAction.Create)
 					{
 						// Files creating a PCH use a PDB per file.
-						pdbLocation = FileReference.Combine(OutputDir, CompileEnvironment.PrecompiledHeaderIncludeFilename!.GetFileName() + ".pdb");
+						pdbLocation = FileReference.Combine(outputDir, compileEnvironment.PrecompiledHeaderIncludeFilename!.GetFileName() + ".pdb");
 
 						// Enable synchronous file writes, since we'll be modifying the existing PDB
 						compileAction.Arguments.Add("/FS");
@@ -2387,16 +2387,16 @@ namespace UnrealBuildTool
 					else if (!isPlainCFile)
 					{
 						// Ungrouped C++ files use a PDB per file.
-						pdbLocation = FileReference.Combine(OutputDir, fileName + ".pdb");
+						pdbLocation = FileReference.Combine(outputDir, fileName + ".pdb");
 					}
 					else
 					{
 						// Group all plain C files that doesn't use PCH into the same PDB
-						pdbLocation = FileReference.Combine(OutputDir, "MiscPlainC.pdb");
+						pdbLocation = FileReference.Combine(outputDir, "MiscPlainC.pdb");
 					}
 
 					// Specify the PDB file that the compiler should write to.
-					compileAction.Arguments.Add($"/Fd\"{NormalizeCommandLinePath(pdbLocation, CompileEnvironment.RootPaths)}\"");
+					compileAction.Arguments.Add($"/Fd\"{NormalizeCommandLinePath(pdbLocation, compileEnvironment.RootPaths)}\"");
 
 					// Don't allow remote execution when PDB files are enabled; we need to modify the same files. XGE works around this by generating separate
 					// PDB files per agent, but this functionality is only available with the Visual C++ extension package (via the VCCompiler=true tool option).
@@ -2406,41 +2406,41 @@ namespace UnrealBuildTool
 				// Add C or C++ specific compiler arguments.
 				if (isPlainCFile)
 				{
-					AppendCLArguments_C(CompileEnvironment, compileAction.Arguments);
+					AppendCLArguments_C(compileEnvironment, compileAction.Arguments);
 				}
 				else if (isHeaderFile)
 				{
-					AppendCLArguments_H(CompileEnvironment, compileAction.Arguments);
+					AppendCLArguments_H(compileEnvironment, compileAction.Arguments);
 				}
 				else
 				{
-					AppendCLArguments_CPP(CompileEnvironment, compileAction.Arguments);
+					AppendCLArguments_CPP(compileEnvironment, compileAction.Arguments);
 				}
 
 				// Add additional arguments to the argument list, must be the final arguments added
-				if (!String.IsNullOrEmpty(CompileEnvironment.AdditionalArguments))
+				if (!String.IsNullOrEmpty(compileEnvironment.AdditionalArguments))
 				{
-					compileAction.Arguments.Add(CompileEnvironment.AdditionalArguments);
+					compileAction.Arguments.Add(compileEnvironment.AdditionalArguments);
 				}
 
-				AddAutoRTFMArguments(CompileEnvironment, compileAction);
+				AddAutoRTFMArguments(compileEnvironment, compileAction);
 
-				if (CompileEnvironment.FileInlineSourceMap.TryGetValue(sourceFile, out HashSet<FileItem>? inlinedFiles))
+				if (compileEnvironment.FileInlineSourceMap.TryGetValue(sourceFile, out HashSet<FileItem>? inlinedFiles))
 				{
 					compileAction.AdditionalPrerequisiteItems.AddRange(inlinedFiles);
 				}
 
-				compileAction.AdditionalPrerequisiteItems.AddRange(CompileEnvironment.AdditionalPrerequisites);
+				compileAction.AdditionalPrerequisiteItems.AddRange(compileEnvironment.AdditionalPrerequisites);
 
 				if (sourceFile.HasExtension(".ixx"))
 				{
-					FileItem ifcFile = FileItem.GetItemByFileReference(FileReference.Combine(GetModuleInterfaceDir(OutputDir), sourceFile.Location.ChangeExtension(".ifc").GetFileName()));
+					FileItem ifcFile = FileItem.GetItemByFileReference(FileReference.Combine(GetModuleInterfaceDir(outputDir), sourceFile.Location.ChangeExtension(".ifc").GetFileName()));
 					DirectoryReference.CreateDirectory(ifcFile.Directory.Location);
 					compileAction.Arguments.Add("/interface");
 					compileAction.Arguments.Add($"/ifcOutput \"{ifcFile.Location}\"");
 					compileAction.CompiledModuleInterfaceFile = ifcFile;
 
-					FileItem ifcDepsFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, fileName + ".md.json"));
+					FileItem ifcDepsFile = FileItem.GetItemByFileReference(FileReference.Combine(outputDir, fileName + ".md.json"));
 
 					VCCompileAction compileDepsAction = new(compileAction);
 					compileDepsAction.ActionType = ActionType.GatherModuleDependencies;
@@ -2449,13 +2449,13 @@ namespace UnrealBuildTool
 					compileDepsAction.DependencyListFile = ifcDepsFile;
 					compileDepsAction.Arguments.Add($"/sourceDependencies:directives \"{ifcDepsFile.Location}\"");
 					compileDepsAction.AdditionalPrerequisiteItems.Add(sourceFile);
-					compileDepsAction.AdditionalPrerequisiteItems.AddRange(CompileEnvironment.AdditionalPrerequisites);
+					compileDepsAction.AdditionalPrerequisiteItems.AddRange(compileEnvironment.AdditionalPrerequisites);
 					compileDepsAction.AdditionalProducedItems.Add(ifcDepsFile);
-					Graph.AddAction(compileDepsAction);
+					graph.AddAction(compileDepsAction);
 
 					if (!ProjectFileGenerator.GenerateProjectFiles)
 					{
-						compileDepsAction.WriteResponseFile(Graph);
+						compileDepsAction.WriteResponseFile(graph);
 					}
 
 					compileAction.ActionType = ActionType.CompileModuleInterface;
@@ -2464,44 +2464,44 @@ namespace UnrealBuildTool
 					compileAction.CompiledModuleInterfaceFile = ifcFile;
 				}
 
-				if (CompileEnvironment.PrintTimingInfo && Target.WindowsPlatform.Compiler.IsMSVC())
+				if (compileEnvironment.PrintTimingInfo && Target.WindowsPlatform.Compiler.IsMSVC())
 				{
-					compileAction.TimingFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, $"{fileName}.timing"));
-					GenerateParseTimingInfoAction(sourceFile, compileAction.TimingFile, Graph);
+					compileAction.TimingFile = FileItem.GetItemByFileReference(FileReference.Combine(outputDir, $"{fileName}.timing"));
+					GenerateParseTimingInfoAction(sourceFile, compileAction.TimingFile, graph);
 				}
 
 				if (Target.WindowsPlatform.Compiler.IsMSVC())
 				{
-					compileAction.DependencyListFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, $"{fileName}.dep.json"));
+					compileAction.DependencyListFile = FileItem.GetItemByFileReference(FileReference.Combine(outputDir, $"{fileName}.dep.json"));
 				}
 				else if (Target.WindowsPlatform.Compiler.IsClang())
 				{
-					compileAction.DependencyListFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, $"{fileName}.d"));
+					compileAction.DependencyListFile = FileItem.GetItemByFileReference(FileReference.Combine(outputDir, $"{fileName}.d"));
 				}
 
 				// Write cl errors and warnings to a file
 				if (Target.WindowsPlatform.Compiler.IsMSVC() && Target.WindowsPlatform.bWriteSarif)
 				{
-					if (Target.StaticAnalyzer == StaticAnalyzer.Default && !CompileEnvironment.DisableStaticAnalysis)
+					if (Target.StaticAnalyzer == StaticAnalyzer.Default && !compileEnvironment.DisableStaticAnalysis)
 					{
-						compileAction.AnalyzeLogFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, $"{fileName}.sa.sarif"));
+						compileAction.AnalyzeLogFile = FileItem.GetItemByFileReference(FileReference.Combine(outputDir, $"{fileName}.sa.sarif"));
 					}
 
-					compileAction.ExperimentalLogFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, $"{fileName}.sarif"));
+					compileAction.ExperimentalLogFile = FileItem.GetItemByFileReference(FileReference.Combine(outputDir, $"{fileName}.sarif"));
 				}
 
 				// Pch are not compatible between different architectures (msvc pch is just a memory dump)
-				if (Target.WindowsPlatform.Compiler.IsMSVC() && CompileEnvironment.PrecompiledHeaderAction != PrecompiledHeaderAction.None)
+				if (Target.WindowsPlatform.Compiler.IsMSVC() && compileEnvironment.PrecompiledHeaderAction != PrecompiledHeaderAction.None)
 				{
 					compileAction.CanExecuteInUBACrossArchitecture = false;
 				}
 
 				// Allow derived toolchains to make further changes
-				ModifyFinalCompileAction(compileAction, CompileEnvironment, sourceFile, OutputDir, ModuleName);
+				ModifyFinalCompileAction(compileAction, compileEnvironment, sourceFile, outputDir, moduleName);
 
 				if (!ProjectFileGenerator.GenerateProjectFiles)
 				{
-					compileAction.WriteResponseFile(Graph);
+					compileAction.WriteResponseFile(graph);
 				}
 
 				// Must be added after the response file is created so it remains on the command line.
@@ -2514,15 +2514,15 @@ namespace UnrealBuildTool
 				if (Target.bMergeModules)
 				{
 					compileAction.Arguments.Add(MergeModulesAdditionalOptions);
-					FileItem symFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, fileName + ".exi"));
+					FileItem symFile = FileItem.GetItemByFileReference(FileReference.Combine(outputDir, fileName + ".exi"));
 					compileAction.AdditionalProducedItems.Add(symFile);
 				}
 
-				compileAction.IsAnalyzing = Target.StaticAnalyzer != StaticAnalyzer.None && !CompileEnvironment.DisableStaticAnalysis && !(Target.WindowsPlatform.Compiler.IsClang() && CompileEnvironment.PrecompiledHeaderAction == PrecompiledHeaderAction.Create);
-				compileAction.WarningsAsErrors = CompileEnvironment.WarningsAsErrors;
+				compileAction.IsAnalyzing = Target.StaticAnalyzer != StaticAnalyzer.None && !compileEnvironment.DisableStaticAnalysis && !(Target.WindowsPlatform.Compiler.IsClang() && compileEnvironment.PrecompiledHeaderAction == PrecompiledHeaderAction.Create);
+				compileAction.WarningsAsErrors = compileEnvironment.WarningsAsErrors;
 
 				// Update the output
-				Graph.AddAction(compileAction);
+				graph.AddAction(compileAction);
 				actions.Add(compileAction);
 			}
 
@@ -2598,7 +2598,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		protected virtual void ModifyFinalCompileAction(VCCompileAction CompileAction, CppCompileEnvironment CompileEnvironment, FileItem SourceFile, DirectoryReference OutputDir, string ModuleName)
+		protected virtual void ModifyFinalCompileAction(VCCompileAction compileAction, CppCompileEnvironment compileEnvironment, FileItem sourceFile, DirectoryReference outputDir, string moduleName)
 		{
 		}
 
@@ -2618,29 +2618,29 @@ namespace UnrealBuildTool
 			return parseTimingInfoAction;
 		}
 
-		public override void FinalizeOutput(ReadOnlyTargetRules Target, TargetMakefileBuilder MakefileBuilder, DirectoryReference ExeDir)
+		public override void FinalizeOutput(ReadOnlyTargetRules target, TargetMakefileBuilder makefileBuilder, DirectoryReference exeDir)
 		{
-			base.FinalizeOutput(Target, MakefileBuilder, ExeDir);
+			base.FinalizeOutput(target, makefileBuilder, exeDir);
 
-			if (Target.bPGOOptimize && Target.PGOProfileDataFiles is { Count: > 0 } profileData)
+			if (target.bPGOOptimize && target.PGOProfileDataFiles is { Count: > 0 } profileData)
 			{
-				profileData.ForEach(x => MakefileBuilder.AddInternalDependency(FileItem.GetItemByFileReference(x)));
+				profileData.ForEach(x => makefileBuilder.AddInternalDependency(FileItem.GetItemByFileReference(x)));
 				FileReference compilerInfoFile = WindowsPGOMetadata.GetCompilerInfoFileForRead(profileData.First());
-				MakefileBuilder.AddInternalDependency(FileItem.GetItemByFileReference(compilerInfoFile));
+				makefileBuilder.AddInternalDependency(FileItem.GetItemByFileReference(compilerInfoFile));
 			}
 
-			if (Target.bPrintToolChainTimingInfo)
+			if (target.bPrintToolChainTimingInfo)
 			{
-				TargetMakefile makefile = MakefileBuilder.Makefile;
+				TargetMakefile makefile = makefileBuilder.Makefile;
 
 				List<FileItem> timingJsonFiles = [];
 
-				if (Target.WindowsPlatform.Compiler.IsMSVC())
+				if (target.WindowsPlatform.Compiler.IsMSVC())
 				{
 					List<IExternalAction> parseTimingActions = [.. makefile.Actions.Where(x => x.ActionType == ActionType.ParseTimingInfo)];
 					timingJsonFiles = [.. parseTimingActions.SelectMany(a => a.ProducedItems.Where(i => i.HasExtension(".cta")))];
 				}
-				else if (Target.WindowsPlatform.Compiler.IsClang())
+				else if (target.WindowsPlatform.Compiler.IsClang())
 				{
 					List<IExternalAction> compileActions = [.. makefile.Actions.Where(x => x.ActionType == ActionType.Compile && x.ProducedItems.Any(i => i.HasExtension(".json")))];
 					timingJsonFiles = [.. compileActions.SelectMany(a => a.ProducedItems.Where(i => i.HasExtension(".json")))];
@@ -2657,34 +2657,34 @@ namespace UnrealBuildTool
 						DirectoryReference.CreateDirectory(makefile.ProjectIntermediateDirectory);
 					}
 
-					if (Target.WindowsPlatform.Compiler.IsMSVC())
+					if (target.WindowsPlatform.Compiler.IsMSVC())
 					{
-						FileReference manifestFile = FileReference.Combine(makefile.ProjectIntermediateDirectory, $"{Target.Name}TimingManifest.txt");
+						FileReference manifestFile = FileReference.Combine(makefile.ProjectIntermediateDirectory, $"{target.Name}TimingManifest.txt");
 						File.WriteAllLines(manifestFile.FullName, timingJsonFiles.Select(f => f.AbsolutePath));
 
-						FileReference expectedCompileTimeFile = new(Path.Combine(makefile.ProjectIntermediateDirectory.FullName, $"{Target.Name}.json"));
+						FileReference expectedCompileTimeFile = new(Path.Combine(makefile.ProjectIntermediateDirectory.FullName, $"{target.Name}.json"));
 						List<string> actionArgs =
 						[
-							$"-Name={Target.Name}",
+							$"-Name={target.Name}",
 							$"-ManifestFile={manifestFile.FullName}",
 							$"-CompileTimingFile={expectedCompileTimeFile}",
 						];
 
-						Action aggregateTimingInfoAction = MakefileBuilder.CreateRecursiveAction<AggregateParsedTimingInfo>(ActionType.ParseTimingInfo, String.Join(" ", actionArgs));
+						Action aggregateTimingInfoAction = makefileBuilder.CreateRecursiveAction<AggregateParsedTimingInfo>(ActionType.ParseTimingInfo, String.Join(" ", actionArgs));
 						aggregateTimingInfoAction.StatusDescription = $"Aggregating {timingJsonFiles.Count} Timing File(s)";
 						aggregateTimingInfoAction.PrerequisiteItems.UnionWith(timingJsonFiles);
 
-						FileItem aggregateOutputFile = FileItem.GetItemByFileReference(FileReference.Combine(makefile.ProjectIntermediateDirectory, $"{Target.Name}.cta"));
+						FileItem aggregateOutputFile = FileItem.GetItemByFileReference(FileReference.Combine(makefile.ProjectIntermediateDirectory, $"{target.Name}.cta"));
 						aggregateTimingInfoAction.ProducedItems.Add(aggregateOutputFile);
 						makefile.OutputItems.Add(aggregateOutputFile);
 					}
-					else if (Target.WindowsPlatform.Compiler.IsClang())
+					else if (target.WindowsPlatform.Compiler.IsClang())
 					{
-						FileReference manifestFile = FileReference.Combine(makefile.ProjectIntermediateDirectory, $"{Target.Name}TimingManifest.csv");
+						FileReference manifestFile = FileReference.Combine(makefile.ProjectIntermediateDirectory, $"{target.Name}TimingManifest.csv");
 						File.WriteAllLines(manifestFile.FullName, timingJsonFiles.Select(f => f.FullName.Remove(f.FullName.Length - ".json".Length)));
 
-						FileItem aggregateOutputFile = FileItem.GetItemByFileReference(FileReference.Combine(makefile.ProjectIntermediateDirectory, $"{Target.Name}.trace.csv"));
-						FileItem headersOutputFile = FileItem.GetItemByFileReference(FileReference.Combine(makefile.ProjectIntermediateDirectory, $"{Target.Name}.headers.csv"));
+						FileItem aggregateOutputFile = FileItem.GetItemByFileReference(FileReference.Combine(makefile.ProjectIntermediateDirectory, $"{target.Name}.trace.csv"));
+						FileItem headersOutputFile = FileItem.GetItemByFileReference(FileReference.Combine(makefile.ProjectIntermediateDirectory, $"{target.Name}.headers.csv"));
 						List<string> aggregateActionArgs =
 						[
 							$"-ManifestFile={manifestFile.FullName}",
@@ -2692,7 +2692,7 @@ namespace UnrealBuildTool
 							$"-HeadersFile={headersOutputFile.FullName}",
 						];
 
-						Action aggregateTimingInfoAction = MakefileBuilder.CreateRecursiveAction<AggregateClangTimingInfo>(ActionType.ParseTimingInfo, String.Join(" ", aggregateActionArgs));
+						Action aggregateTimingInfoAction = makefileBuilder.CreateRecursiveAction<AggregateClangTimingInfo>(ActionType.ParseTimingInfo, String.Join(" ", aggregateActionArgs));
 						aggregateTimingInfoAction.StatusDescription = $"Aggregating {timingJsonFiles.Count} Timing File(s)";
 						aggregateTimingInfoAction.PrerequisiteItems.UnionWith(timingJsonFiles);
 
@@ -2700,14 +2700,14 @@ namespace UnrealBuildTool
 						aggregateTimingInfoAction.ProducedItems.Add(headersOutputFile);
 						makefile.OutputItems.AddRange(aggregateTimingInfoAction.ProducedItems);
 
-						FileItem archiveOutputFile = FileItem.GetItemByFileReference(FileReference.Combine(makefile.ProjectIntermediateDirectory, $"{Target.Name}.traces.zip"));
+						FileItem archiveOutputFile = FileItem.GetItemByFileReference(FileReference.Combine(makefile.ProjectIntermediateDirectory, $"{target.Name}.traces.zip"));
 						List<string> archiveActionArgs =
 						[
 							$"-ManifestFile={manifestFile.FullName}",
 							$"-ArchiveFile={archiveOutputFile.FullName}",
 						];
 
-						Action archiveTimingInfoAction = MakefileBuilder.CreateRecursiveAction<AggregateClangTimingInfo>(ActionType.ParseTimingInfo, String.Join(" ", archiveActionArgs));
+						Action archiveTimingInfoAction = makefileBuilder.CreateRecursiveAction<AggregateClangTimingInfo>(ActionType.ParseTimingInfo, String.Join(" ", archiveActionArgs));
 						archiveTimingInfoAction.StatusDescription = $"Archiving {timingJsonFiles.Count} Timing File(s)";
 						archiveTimingInfoAction.PrerequisiteItems.UnionWith(timingJsonFiles);
 
@@ -2718,9 +2718,9 @@ namespace UnrealBuildTool
 						FileReference scoreDataExtractor = FileReference.Combine(Unreal.RootDirectory, "Engine", "Extras", "ThirdPartyNotUE", "CompileScore", "ScoreDataExtractor.exe");
 						if (OperatingSystem.IsWindows() && FileReference.Exists(scoreDataExtractor))
 						{
-							FileItem compileScoreOutput = FileItem.GetItemByFileReference(FileReference.Combine(makefile.ProjectIntermediateDirectory, $"{Target.Name}.scor"));
+							FileItem compileScoreOutput = FileItem.GetItemByFileReference(FileReference.Combine(makefile.ProjectIntermediateDirectory, $"{target.Name}.scor"));
 
-							Action compileScoreExtractorAction = MakefileBuilder.CreateAction(ActionType.ParseTimingInfo);
+							Action compileScoreExtractorAction = makefileBuilder.CreateAction(ActionType.ParseTimingInfo);
 							compileScoreExtractorAction.WorkingDirectory = Unreal.EngineSourceDirectory;
 							compileScoreExtractorAction.StatusDescription = $"Extracting CompileScore";
 							compileScoreExtractorAction.CanExecuteRemotely = false;
@@ -2731,16 +2731,16 @@ namespace UnrealBuildTool
 							compileScoreExtractorAction.CommandArguments = $"-clang -verbosity 0 -timelinepack 1000000 -extract -i \"{NormalizeCommandLinePath(makefile.ProjectIntermediateDirectory)}\" -o \"{NormalizeCommandLinePath(compileScoreOutput)}\"";
 
 							compileScoreExtractorAction.ProducedItems.Add(compileScoreOutput);
-							compileScoreExtractorAction.ProducedItems.Add(FileItem.GetItemByFileReference(FileReference.Combine(makefile.ProjectIntermediateDirectory, $"{Target.Name}.scor.gbl")));
-							compileScoreExtractorAction.ProducedItems.Add(FileItem.GetItemByFileReference(FileReference.Combine(makefile.ProjectIntermediateDirectory, $"{Target.Name}.scor.incl")));
-							compileScoreExtractorAction.ProducedItems.Add(FileItem.GetItemByFileReference(FileReference.Combine(makefile.ProjectIntermediateDirectory, $"{Target.Name}.scor.t0000")));
+							compileScoreExtractorAction.ProducedItems.Add(FileItem.GetItemByFileReference(FileReference.Combine(makefile.ProjectIntermediateDirectory, $"{target.Name}.scor.gbl")));
+							compileScoreExtractorAction.ProducedItems.Add(FileItem.GetItemByFileReference(FileReference.Combine(makefile.ProjectIntermediateDirectory, $"{target.Name}.scor.incl")));
+							compileScoreExtractorAction.ProducedItems.Add(FileItem.GetItemByFileReference(FileReference.Combine(makefile.ProjectIntermediateDirectory, $"{target.Name}.scor.t0000")));
 							makefile.OutputItems.AddRange(compileScoreExtractorAction.ProducedItems);
 						}
 					}
 				}
 			}
 
-			OptionalUpdateSxSManifest(Target, MakefileBuilder, ExeDir);
+			OptionalUpdateSxSManifest(target, makefileBuilder, exeDir);
 		}
 
 		private static readonly ConcurrentDictionary<FileReference, Lock> s_manifestLocks = [];
@@ -2808,7 +2808,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		public override void PrepareRuntimeDependencies(List<RuntimeDependency> RuntimeDependencies, Dictionary<FileReference, FileReference> TargetFileToSourceFile, DirectoryReference ExeDir)
+		public override void PrepareRuntimeDependencies(List<RuntimeDependency> runtimeDependencies, Dictionary<FileReference, FileReference> targetFileToSourceFile, DirectoryReference exeDir)
 		{
 			// If ASan is enabled we need to copy the companion helper libraries from the MSVC tools bin folder to the
 			// target executable folder.
@@ -2837,12 +2837,12 @@ namespace UnrealBuildTool
 				string asanRuntimeDLL = $"clang_rt.asan_dynamic{asanArchSuffix}.dll";
 				string asanDebugRuntimeDLL = $"clang_rt.asan_dbg_dynamic{asanArchSuffix}.dll";
 
-				RuntimeDependencies.Add(new RuntimeDependency(FileReference.Combine(ExeDir, asanRuntimeDLL), StagedFileType.NonUFS));
-				TargetFileToSourceFile[FileReference.Combine(ExeDir, asanRuntimeDLL)] = FileReference.Combine(asanRuntimeDir, asanRuntimeDLL);
+				runtimeDependencies.Add(new RuntimeDependency(FileReference.Combine(exeDir, asanRuntimeDLL), StagedFileType.NonUFS));
+				targetFileToSourceFile[FileReference.Combine(exeDir, asanRuntimeDLL)] = FileReference.Combine(asanRuntimeDir, asanRuntimeDLL);
 				if (Target.bDebugBuildsActuallyUseDebugCRT)
 				{
-					RuntimeDependencies.Add(new RuntimeDependency(FileReference.Combine(ExeDir, asanDebugRuntimeDLL), StagedFileType.NonUFS));
-					TargetFileToSourceFile[FileReference.Combine(ExeDir, asanDebugRuntimeDLL)] = FileReference.Combine(asanRuntimeDir, asanDebugRuntimeDLL);
+					runtimeDependencies.Add(new RuntimeDependency(FileReference.Combine(exeDir, asanDebugRuntimeDLL), StagedFileType.NonUFS));
+					targetFileToSourceFile[FileReference.Combine(exeDir, asanDebugRuntimeDLL)] = FileReference.Combine(asanRuntimeDir, asanDebugRuntimeDLL);
 				}
 			}
 
@@ -2857,10 +2857,10 @@ namespace UnrealBuildTool
 
 				// Non-x64 files are placed in sub-directories. A manifest is used to load DLLs from this directory,
 				// and the EXEs just need to not stomp each other when building multiple architectures at once.
-				DirectoryReference dstDir = ExeDir;
+				DirectoryReference dstDir = exeDir;
 				if (!Target.Architecture.bIsX64)
 				{
-					dstDir = DirectoryReference.Combine(ExeDir, Target.Architecture.ToString());
+					dstDir = DirectoryReference.Combine(exeDir, Target.Architecture.ToString());
 				}
 
 				foreach (string pgoFile in pgoFiles)
@@ -2869,8 +2869,8 @@ namespace UnrealBuildTool
 						? FileReference.Combine(EnvVars.ToolChainDir, "bin", "Hostx64", "x64", pgoFile)
 						: FileReference.Combine(EnvVars.ToolChainDir, "bin", "arm64", pgoFile);
 					FileReference dstFile = FileReference.Combine(dstDir, pgoFile);
-					TargetFileToSourceFile[dstFile] = srcFile;
-					RuntimeDependencies.Add(new RuntimeDependency(dstFile, StagedFileType.NonUFS));
+					targetFileToSourceFile[dstFile] = srcFile;
+					runtimeDependencies.Add(new RuntimeDependency(dstFile, StagedFileType.NonUFS));
 				}
 			}
 
@@ -2880,66 +2880,66 @@ namespace UnrealBuildTool
 #pragma warning disable CA1308 // Normalize strings to uppercase - file path should use the correct case
 				string assemblyName = Target.Architecture.ToString().ToLowerInvariant();
 #pragma warning restore CA1308
-				FileReference srcFile = GetSxSIntermediateManifest(Target, ExeDir);
-				FileReference dstFile = FileReference.Combine(ExeDir, assemblyName, assemblyName + ".manifest");
+				FileReference srcFile = GetSxSIntermediateManifest(Target, exeDir);
+				FileReference dstFile = FileReference.Combine(exeDir, assemblyName, assemblyName + ".manifest");
 
-				TargetFileToSourceFile[dstFile] = srcFile;
-				RuntimeDependencies.Add(new RuntimeDependency(dstFile, StagedFileType.NonUFS));
+				targetFileToSourceFile[dstFile] = srcFile;
+				runtimeDependencies.Add(new RuntimeDependency(dstFile, StagedFileType.NonUFS));
 			}
 
 			if (Target.WindowsPlatform.Compiler.IsIntel())
 			{
 				FileReference srcFile = FileReference.Combine(EnvVars.CompilerDir, "bin", "libmmd.dll");
-				FileReference dstFile = FileReference.Combine(ExeDir, "libmmd.dll");
+				FileReference dstFile = FileReference.Combine(exeDir, "libmmd.dll");
 
-				TargetFileToSourceFile[dstFile] = srcFile;
-				RuntimeDependencies.Add(new RuntimeDependency(dstFile, StagedFileType.NonUFS));
+				targetFileToSourceFile[dstFile] = srcFile;
+				runtimeDependencies.Add(new RuntimeDependency(dstFile, StagedFileType.NonUFS));
 			}
 		}
 
-		public virtual FileReference GetApplicationIcon(FileReference? ProjectFile)
+		public virtual FileReference GetApplicationIcon(FileReference? projectFile)
 		{
 			if (Target.WindowsPlatform.ApplicationIcon != null)
 			{
 				return new FileReference(Target.WindowsPlatform.ApplicationIcon);
 			}
-			return WindowsPlatform.GetWindowsApplicationIcon(ProjectFile);
+			return WindowsPlatform.GetWindowsApplicationIcon(projectFile);
 		}
 
-		protected virtual bool UseWindowsArchitecture(UnrealTargetPlatform Platform)
+		protected virtual bool UseWindowsArchitecture(UnrealTargetPlatform platform)
 		{
-			return Platform.IsInGroup(UnrealPlatformGroup.Windows);
+			return platform.IsInGroup(UnrealPlatformGroup.Windows);
 		}
 
-		public override CPPOutput CompileRCFiles(CppCompileEnvironment CompileEnvironment, IEnumerable<FileItem> InputFiles, DirectoryReference OutputDir, IActionGraphBuilder Graph)
+		public override CPPOutput CompileRCFiles(CppCompileEnvironment compileEnvironment, IEnumerable<FileItem> inputFiles, DirectoryReference outputDir, IActionGraphBuilder graph)
 		{
-			if (!InputFiles.Any())
+			if (!inputFiles.Any())
 			{
 				return new();
 			}
 
 			CPPOutput result = new();
-			CppRootPaths rootPaths = CompileEnvironment.RootPaths;
+			CppRootPaths rootPaths = compileEnvironment.RootPaths;
 
-			foreach (FileItem rcFile in InputFiles)
+			foreach (FileItem rcFile in inputFiles)
 			{
-				Action compileAction = Graph.CreateAction(ActionType.Compile);
-				compileAction.RootPaths = CompileEnvironment.RootPaths;
-				compileAction.CommandDescription = $"Compile Resource [{CompileEnvironment.Architecture.WindowsName}]";
+				Action compileAction = graph.CreateAction(ActionType.Compile);
+				compileAction.RootPaths = compileEnvironment.RootPaths;
+				compileAction.CommandDescription = $"Compile Resource [{compileEnvironment.Architecture.WindowsName}]";
 				compileAction.WorkingDirectory = Unreal.EngineSourceDirectory;
 				compileAction.CommandPath = EnvVars.ResourceCompilerPath;
 				compileAction.StatusDescription = Path.GetFileName(rcFile.AbsolutePath);
 				compileAction.PrerequisiteItems.UnionWith([
-					.. CompileEnvironment.ForceIncludeFiles,
-					.. CompileEnvironment.AdditionalPrerequisites,
+					.. compileEnvironment.ForceIncludeFiles,
+					.. compileEnvironment.AdditionalPrerequisites,
 					// track known included headers as resource compiler does not support writing input dependencies to a file
 					FileItem.GetItemByFileReference(FileReference.Combine(Unreal.EngineSourceDirectory, "Runtime", "Core", "Public", "HAL", "PreprocessorHelpers.h")),
 					FileItem.GetItemByFileReference(FileReference.Combine(Unreal.EngineSourceDirectory, "Runtime", "Launch", "Resources", "Windows", "resource.h")),
 					FileItem.GetItemByFileReference(FileReference.Combine(Unreal.EngineSourceDirectory, "Runtime", "Launch", "Resources", "Version.h")),
 				]);
-				compileAction.PrerequisiteItems.UnionWith(CompileEnvironment.AdditionalPrerequisites);
+				compileAction.PrerequisiteItems.UnionWith(compileEnvironment.AdditionalPrerequisites);
 				compileAction.ArtifactMode = ArtifactMode.Enabled;
-				compileAction.CacheBucket = GetCacheBucket(Target, CompileEnvironment);
+				compileAction.CacheBucket = GetCacheBucket(Target, compileEnvironment);
 
 				// Resource tool can run remotely if possible
 				compileAction.CanExecuteRemotely = true;
@@ -2958,13 +2958,13 @@ namespace UnrealBuildTool
 				arguments.Add("/l 0x409");
 
 				// Include paths. Don't use AddIncludePath() here, since it uses the full path and exceeds the max command line length.
-				foreach (DirectoryReference includePath in CompileEnvironment.UserIncludePaths)
+				foreach (DirectoryReference includePath in compileEnvironment.UserIncludePaths)
 				{
 					arguments.Add($"/I \"{NormalizeCommandLinePath(includePath, rootPaths)}\"");
 				}
 
 				// System include paths.
-				foreach (DirectoryReference systemIncludePath in CompileEnvironment.SystemIncludePaths)
+				foreach (DirectoryReference systemIncludePath in compileEnvironment.SystemIncludePaths)
 				{
 					arguments.Add($"/I \"{NormalizeCommandLinePath(systemIncludePath, rootPaths)}\"");
 				}
@@ -2974,7 +2974,7 @@ namespace UnrealBuildTool
 				}
 
 				// Preprocessor definitions.
-				foreach (string definition in CompileEnvironment.Definitions)
+				foreach (string definition in compileEnvironment.Definitions)
 				{
 					if (!definition.Contains("_API", StringComparison.Ordinal))
 					{
@@ -3002,7 +3002,7 @@ namespace UnrealBuildTool
 				if (Target.WindowsPlatform.bDefineIconResource)
 				{
 					// Figure the icon to use. We can only use a custom icon when compiling to a project-specific intermediate directory (and not for the shared editor executable, for example).
-					FileItem iconFile = FileItem.GetItemByFileReference(GetApplicationIcon(!CompileEnvironment.UseSharedBuildEnvironment ? Target.ProjectFile : null));
+					FileItem iconFile = FileItem.GetItemByFileReference(GetApplicationIcon(!compileEnvironment.UseSharedBuildEnvironment ? Target.ProjectFile : null));
 					compileAction.PrerequisiteItems.Add(iconFile);
 
 					// Setup the compile environment, setting the icon to use via a macro. This is used in Default.rc2.
@@ -3010,7 +3010,7 @@ namespace UnrealBuildTool
 				}
 
 				// Apply the target settings for the resources
-				if (!CompileEnvironment.UseSharedBuildEnvironment)
+				if (!compileEnvironment.UseSharedBuildEnvironment)
 				{
 					if (!String.IsNullOrEmpty(Target.WindowsPlatform.CompanyName))
 					{
@@ -3034,7 +3034,7 @@ namespace UnrealBuildTool
 				}
 
 				// Add the RES file to the produced item list.
-				FileItem compiledResourceFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, $"{Path.GetFileName(rcFile.AbsolutePath)}.res"));
+				FileItem compiledResourceFile = FileItem.GetItemByFileReference(FileReference.Combine(outputDir, $"{Path.GetFileName(rcFile.AbsolutePath)}.res"));
 				compileAction.ProducedItems.Add(compiledResourceFile);
 				arguments.Add($"/fo \"{NormalizeCommandLinePath(compiledResourceFile, rootPaths)}\"");
 				result.ObjectFiles.Add(compiledResourceFile);
@@ -3044,7 +3044,7 @@ namespace UnrealBuildTool
 
 				// Create a response file for the resource compilier for informational purposes as it cannot be used
 				FileItem responseFile = FileItem.GetItemByFileReference(GetResponseFileName(compiledResourceFile));
-				Graph.CreateIntermediateTextFile(responseFile, arguments);
+				graph.CreateIntermediateTextFile(responseFile, arguments);
 				compileAction.PrerequisiteItems.Add(responseFile);
 
 				compileAction.CommandArguments = String.Join(' ', arguments);
@@ -3056,61 +3056,61 @@ namespace UnrealBuildTool
 			return result;
 		}
 
-		public override CPPOutput ConvertRCFiles(LinkEnvironment LinkEnvironment, IEnumerable<FileItem> InputFiles, DirectoryReference OutputDir, IActionGraphBuilder Graph)
+		public override CPPOutput ConvertRCFiles(LinkEnvironment linkEnvironment, IEnumerable<FileItem> inputFiles, DirectoryReference outputDir, IActionGraphBuilder graph)
 		{
 			CPPOutput result = new();
 
 			// Do not convert resource files if the input list is empty, compiling an application, or of shared resource files are not in use
 			// Converting resource files to objects when using the clang linker is not supported
-			if (!InputFiles.Any()
-				|| !(LinkEnvironment.IsBuildingDLL || LinkEnvironment.IsBuildingLibrary)
+			if (!inputFiles.Any()
+				|| !(linkEnvironment.IsBuildingDLL || linkEnvironment.IsBuildingLibrary)
 				|| !Target.WindowsPlatform.bSharedResourceFiles
 				|| EnvVars.Compiler.IsClang())
 			{
-				result.ObjectFiles.AddRange(InputFiles);
+				result.ObjectFiles.AddRange(inputFiles);
 				return result;
 			}
 
-			FileItem convertedResourceObjectFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, $"{InputFiles.First().Name}.obj"));
+			FileItem convertedResourceObjectFile = FileItem.GetItemByFileReference(FileReference.Combine(outputDir, $"{inputFiles.First().Name}.obj"));
 
 			List<string> convertArguments = [
 				"/nologo",
 				"/folddups",
-				$"/machine:{LinkEnvironment.Architecture.WindowsName}",
-				$"/out:\"{NormalizeCommandLinePath(convertedResourceObjectFile, LinkEnvironment.RootPaths)}\"",
-				.. InputFiles.Select(x => $"\"{NormalizeCommandLinePath(x, LinkEnvironment.RootPaths)}\"")
+				$"/machine:{linkEnvironment.Architecture.WindowsName}",
+				$"/out:\"{NormalizeCommandLinePath(convertedResourceObjectFile, linkEnvironment.RootPaths)}\"",
+				.. inputFiles.Select(x => $"\"{NormalizeCommandLinePath(x, linkEnvironment.RootPaths)}\"")
 			];
 
-			Action convertAction = Graph.CreateAction(ActionType.Compile);
-			convertAction.RootPaths = LinkEnvironment.RootPaths;
-			convertAction.CommandDescription = $"Convert Resource [{LinkEnvironment.Architecture.WindowsName}]";
+			Action convertAction = graph.CreateAction(ActionType.Compile);
+			convertAction.RootPaths = linkEnvironment.RootPaths;
+			convertAction.CommandDescription = $"Convert Resource [{linkEnvironment.Architecture.WindowsName}]";
 			convertAction.WorkingDirectory = Unreal.EngineSourceDirectory;
 			convertAction.CommandPath = EnvVars.ResourceToObjectConverterPath;
 			convertAction.CommandArguments = String.Join(' ', convertArguments);
-			convertAction.StatusDescription = Path.GetFileName(InputFiles.First().AbsolutePath);
-			convertAction.PrerequisiteItems.UnionWith(InputFiles);
+			convertAction.StatusDescription = Path.GetFileName(inputFiles.First().AbsolutePath);
+			convertAction.PrerequisiteItems.UnionWith(inputFiles);
 			convertAction.ProducedItems.Add(convertedResourceObjectFile);
 			convertAction.ArtifactMode = ArtifactMode.Enabled;
-			convertAction.CacheBucket = GetCacheBucket(Target, LinkEnvironment);
+			convertAction.CacheBucket = GetCacheBucket(Target, linkEnvironment);
 
 			// Convert Resource tool can run remotely if possible
 			convertAction.CanExecuteRemotely = true;
 			convertAction.CanExecuteRemotelyWithSNDBS = false; // no tool template for SN-DBS results in warnings
 
 			// Create a response file for the resource converter arguments for informational purposes as it cannot be used
-			FileItem responseFile = FileItem.GetItemByFileReference(GetResponseFileName(LinkEnvironment, convertedResourceObjectFile));
-			Graph.CreateIntermediateTextFile(responseFile, convertArguments);
+			FileItem responseFile = FileItem.GetItemByFileReference(GetResponseFileName(linkEnvironment, convertedResourceObjectFile));
+			graph.CreateIntermediateTextFile(responseFile, convertArguments);
 			convertAction.PrerequisiteItems.Add(responseFile);
 
 			result.ObjectFiles.Add(convertedResourceObjectFile);
 			return result;
 		}
 
-		public override void GenerateTypeLibraryHeader(CppCompileEnvironment CompileEnvironment, ModuleRules.TypeLibrary TypeLibrary, FileReference OutputFile, FileReference? OutputHeader, IActionGraphBuilder Graph)
+		public override void GenerateTypeLibraryHeader(CppCompileEnvironment compileEnvironment, ModuleRules.TypeLibrary typeLibrary, FileReference outputFile, FileReference? outputHeader, IActionGraphBuilder graph)
 		{
-			CppRootPaths rootPaths = CompileEnvironment.RootPaths;
+			CppRootPaths rootPaths = compileEnvironment.RootPaths;
 
-			FileItem typeLibraryFile = FileItem.GetItemByPath(TypeLibrary.FileName);
+			FileItem typeLibraryFile = FileItem.GetItemByPath(typeLibrary.FileName);
 
 			// Create the input file
 			StringBuilder contents = new();
@@ -3119,17 +3119,17 @@ namespace UnrealBuildTool
 			contents.AppendLine();
 
 			contents.AppendFormat("#import \"{0}\"", NormalizeCommandLinePath(typeLibraryFile, rootPaths).Replace('\\', '/'));
-			if (!String.IsNullOrEmpty(TypeLibrary.Attributes))
+			if (!String.IsNullOrEmpty(typeLibrary.Attributes))
 			{
 				contents.Append(' ');
-				contents.Append(TypeLibrary.Attributes);
+				contents.Append(typeLibrary.Attributes);
 			}
 			contents.AppendLine();
 
-			FileItem inputFile = Graph.CreateIntermediateTextFile(OutputFile.ChangeExtension(".cpp"), contents.ToString(), false);
+			FileItem inputFile = graph.CreateIntermediateTextFile(outputFile.ChangeExtension(".cpp"), contents.ToString(), false);
 
 			// Build the argument list for the compiler
-			FileItem objectFile = FileItem.GetItemByFileReference(OutputFile.ChangeExtension(".obj"));
+			FileItem objectFile = FileItem.GetItemByFileReference(outputFile.ChangeExtension(".obj"));
 
 			List<string> arguments =
 			[
@@ -3139,17 +3139,17 @@ namespace UnrealBuildTool
 				$"/Fo\"{NormalizeCommandLinePath(objectFile, rootPaths)}\""
 			];
 
-			AddIncludePathArguments(CompileEnvironment, EnvVars.ToolChain, arguments);
+			AddIncludePathArguments(compileEnvironment, EnvVars.ToolChain, arguments);
 
 			// Create the batch file action that will compile then touch the output file
-			Action compileAction = Graph.CreateAction(ActionType.Compile);
+			Action compileAction = graph.CreateAction(ActionType.Compile);
 			compileAction.ResponseFileContents = [.. arguments];
-			FileItem responseFile = Graph.CreateIntermediateTextFile(OutputFile.ChangeExtension(ResponseExt), compileAction.ResponseFileContents, false);
+			FileItem responseFile = graph.CreateIntermediateTextFile(outputFile.ChangeExtension(ResponseExt), compileAction.ResponseFileContents, false);
 
 			// Build the command for touching the output file(s) to update the time stamp
-			string outfileTlhFullName = NormalizeCommandLinePath(OutputFile, rootPaths).Replace('/', '\\'); // Must be backward slash
+			string outfileTlhFullName = NormalizeCommandLinePath(outputFile, rootPaths).Replace('/', '\\'); // Must be backward slash
 			string touchTlhActionCommand = $"if exist \"{outfileTlhFullName}\" ( copy /b \"{outfileTlhFullName}\" + NUL \"{outfileTlhFullName}\">nul )";
-			string outfileTliFullName = NormalizeCommandLinePath(OutputFile.ChangeExtension(".tli"), rootPaths).Replace('/', '\\'); // Must be backward slash
+			string outfileTliFullName = NormalizeCommandLinePath(outputFile.ChangeExtension(".tli"), rootPaths).Replace('/', '\\'); // Must be backward slash
 			string touchTliActionCommand = $"if exist \"{outfileTliFullName}\" ( copy /b \"{outfileTliFullName}\" + NUL \"{outfileTliFullName}\">nul )";
 
 			// Build the batch file
@@ -3159,7 +3159,7 @@ namespace UnrealBuildTool
 			batchFileContents.AppendLine(touchTlhActionCommand);
 			batchFileContents.AppendLine(touchTliActionCommand);
 
-			FileItem batchFile = Graph.CreateIntermediateTextFile(OutputFile.ChangeExtension(".bat"), batchFileContents.ToString(), false);
+			FileItem batchFile = graph.CreateIntermediateTextFile(outputFile.ChangeExtension(".bat"), batchFileContents.ToString(), false);
 
 			compileAction.CommandDescription = "GenerateTLH";
 			compileAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(EnvVars.ToolchainCompilerPath));
@@ -3168,15 +3168,15 @@ namespace UnrealBuildTool
 			compileAction.PrerequisiteItems.Add(responseFile);
 			compileAction.PrerequisiteItems.Add(batchFile);
 			compileAction.ProducedItems.Add(objectFile);
-			compileAction.ProducedItems.Add(FileItem.GetItemByFileReference(OutputFile));
-			if (OutputHeader != null)
+			compileAction.ProducedItems.Add(FileItem.GetItemByFileReference(outputFile));
+			if (outputHeader != null)
 			{
-				compileAction.ProducedItems.Add(FileItem.GetItemByFileReference(OutputHeader));
+				compileAction.ProducedItems.Add(FileItem.GetItemByFileReference(outputHeader));
 			}
 
-			compileAction.DeleteItems.Add(FileItem.GetItemByFileReference(OutputFile));
-			compileAction.DeleteItems.Add(FileItem.GetItemByFileReference(OutputFile.ChangeExtension(".tli"))); // May not be created, depending on Attributes
-			compileAction.StatusDescription = TypeLibrary.Header;
+			compileAction.DeleteItems.Add(FileItem.GetItemByFileReference(outputFile));
+			compileAction.DeleteItems.Add(FileItem.GetItemByFileReference(outputFile.ChangeExtension(".tli"))); // May not be created, depending on Attributes
+			compileAction.StatusDescription = typeLibrary.Header;
 			compileAction.WorkingDirectory = Unreal.EngineSourceDirectory;
 			compileAction.CommandPath = BuildHostPlatform.Current.Shell;
 			compileAction.CommandArguments = $"/C \"{batchFile}\"";
@@ -3187,39 +3187,39 @@ namespace UnrealBuildTool
 			}
 			compileAction.ShouldOutputStatusDescription = false;
 			compileAction.CanExecuteRemotely = false; // Incompatible with remote distribution
-			compileAction.RootPaths = CompileEnvironment.RootPaths;
+			compileAction.RootPaths = compileEnvironment.RootPaths;
 			compileAction.ArtifactMode = ArtifactMode.Enabled;
-			compileAction.CacheBucket = GetCacheBucket(Target, CompileEnvironment);
+			compileAction.CacheBucket = GetCacheBucket(Target, compileEnvironment);
 		}
 
-		public override IEnumerable<string> GetGlobalCommandLineArgs(CppCompileEnvironment CompileEnvironment)
+		public override IEnumerable<string> GetGlobalCommandLineArgs(CppCompileEnvironment compileEnvironment)
 		{
 			List<string> arguments = [];
 			
-			AppendCLArguments_Global(new(CompileEnvironment), arguments);
+			AppendCLArguments_Global(new(compileEnvironment), arguments);
 			return arguments;
 		}
 
-		public override IEnumerable<string> GetCPPCommandLineArgs(CppCompileEnvironment CompileEnvironment)
+		public override IEnumerable<string> GetCPPCommandLineArgs(CppCompileEnvironment compileEnvironment)
 		{
 			List<string> arguments = [];
 
-			AppendCLArguments_CPP(CompileEnvironment, arguments);
+			AppendCLArguments_CPP(compileEnvironment, arguments);
 
 			return arguments;
 		}
 
-		public override IEnumerable<string> GetCCommandLineArgs(CppCompileEnvironment CompileEnvironment)
+		public override IEnumerable<string> GetCCommandLineArgs(CppCompileEnvironment compileEnvironment)
 		{
 			List<string> arguments = [];
 
-			AppendCLArguments_C(CompileEnvironment, arguments);
+			AppendCLArguments_C(compileEnvironment, arguments);
 			return arguments;
 		}
 
-		public override CppCompileEnvironment CreateSharedResponseFile(CppCompileEnvironment CompileEnvironment, FileReference OutResponseFile, IActionGraphBuilder Graph)
+		public override CppCompileEnvironment CreateSharedResponseFile(CppCompileEnvironment compileEnvironment, FileReference outResponseFile, IActionGraphBuilder graph)
 		{
-			CppCompileEnvironment newCompileEnvironment = new(CompileEnvironment);
+			CppCompileEnvironment newCompileEnvironment = new(compileEnvironment);
 			List<string> arguments = [];
 
 			AppendCLArguments_Global(newCompileEnvironment, arguments);
@@ -3234,8 +3234,8 @@ namespace UnrealBuildTool
 			newCompileEnvironment.UserIncludePaths.Clear();
 			newCompileEnvironment.SystemIncludePaths.Clear();
 
-			FileItem fileItem = FileItem.GetItemByFileReference(OutResponseFile);
-			Graph.CreateIntermediateTextFile(fileItem, arguments);
+			FileItem fileItem = FileItem.GetItemByFileReference(outResponseFile);
+			graph.CreateIntermediateTextFile(fileItem, arguments);
 
 			newCompileEnvironment.AdditionalResponseFiles.Add(fileItem);
 			newCompileEnvironment.HasSharedResponseFile = true;
@@ -3243,19 +3243,19 @@ namespace UnrealBuildTool
 			return newCompileEnvironment;
 		}
 
-		public override void CreateSpecificFileAction(CppCompileEnvironment CompileEnvironment, DirectoryReference SourceDir, DirectoryReference OutputDir, IActionGraphBuilder Graph)
+		public override void CreateSpecificFileAction(CppCompileEnvironment compileEnvironment, DirectoryReference sourceDir, DirectoryReference outputDir, IActionGraphBuilder graph)
 		{
 			// This is not supported for now.. If someone wants it we can implement it
-			if (CompileEnvironment.Architectures.bIsMultiArch)
+			if (compileEnvironment.Architectures.bIsMultiArch)
 			{
 				return;
 			}
 
-			VCCompileAction baseCompileAction = CreateBaseCompileAction(CompileEnvironment);
-			AppendCLArguments_CPP(CompileEnvironment, baseCompileAction.Arguments);
-			AddAutoRTFMArguments(CompileEnvironment, baseCompileAction);
-			baseCompileAction.AdditionalPrerequisiteItems.AddRange(CompileEnvironment.AdditionalPrerequisites); // Primarily for ispc.generated.h files
-			Graph.AddAction(new VcSpecificFileAction(SourceDir, OutputDir, baseCompileAction, CompileEnvironment));
+			VCCompileAction baseCompileAction = CreateBaseCompileAction(compileEnvironment);
+			AppendCLArguments_CPP(compileEnvironment, baseCompileAction.Arguments);
+			AddAutoRTFMArguments(compileEnvironment, baseCompileAction);
+			baseCompileAction.AdditionalPrerequisiteItems.AddRange(compileEnvironment.AdditionalPrerequisites); // Primarily for ispc.generated.h files
+			graph.AddAction(new VcSpecificFileAction(sourceDir, outputDir, baseCompileAction, compileEnvironment));
 		}
 
 		/// <summary>
@@ -3277,47 +3277,47 @@ namespace UnrealBuildTool
 			return result.ToString();
 		}
 
-		public override FileItem[] LinkImportLibrary(LinkEnvironment LinkEnvironment, IActionGraphBuilder Graph)
+		public override FileItem[] LinkImportLibrary(LinkEnvironment linkEnvironment, IActionGraphBuilder graph)
 		{
 			if (Target.bMergeModules) // export action in merged modules writes import lib too
 			{
 				return [];
 			}
 
-			if (LinkEnvironment.IsCrossReferenced)
+			if (linkEnvironment.IsCrossReferenced)
 			{
 				// Windows Resource files can be excluded from import libraries
-				LinkEnvironment crossReferencedLinkEnvironment = new(LinkEnvironment);
+				LinkEnvironment crossReferencedLinkEnvironment = new(linkEnvironment);
 				crossReferencedLinkEnvironment.InputFiles.RemoveAll(x => x.Name.EndsWith(".res", StringComparison.OrdinalIgnoreCase) || x.Name.EndsWith(".res.obj", StringComparison.OrdinalIgnoreCase));
-				return LinkAllFiles(crossReferencedLinkEnvironment, true, Graph);
+				return LinkAllFiles(crossReferencedLinkEnvironment, true, graph);
 			}
 			// by default do nothing
 			return [];
 		}
 
-		public override FileItem LinkFiles(LinkEnvironment LinkEnvironment, bool buildImportLibraryOnly, IActionGraphBuilder Graph)
+		public override FileItem LinkFiles(LinkEnvironment linkEnvironment, bool buildImportLibraryOnly, IActionGraphBuilder graph)
 		{
-			CppRootPaths rootPaths = LinkEnvironment.RootPaths;
+			CppRootPaths rootPaths = linkEnvironment.RootPaths;
 
-			if (LinkEnvironment.IsBuildingDotNetAssembly)
+			if (linkEnvironment.IsBuildingDotNetAssembly)
 			{
-				return FileItem.GetItemByFileReference(LinkEnvironment.OutputFilePath);
+				return FileItem.GetItemByFileReference(linkEnvironment.OutputFilePath);
 			}
 
-			bool isBuildingLibraryOrImportLibrary = LinkEnvironment.IsBuildingLibrary || buildImportLibraryOnly;
+			bool isBuildingLibraryOrImportLibrary = linkEnvironment.IsBuildingLibrary || buildImportLibraryOnly;
 
 			// Get link arguments.
 			List<string> arguments = [];
 			if (isBuildingLibraryOrImportLibrary)
 			{
-				AppendLibArguments(LinkEnvironment, arguments);
+				AppendLibArguments(linkEnvironment, arguments);
 			}
 			else
 			{
-				AppendLinkArguments(LinkEnvironment, arguments);
+				AppendLinkArguments(linkEnvironment, arguments);
 			}
 
-			if (Target.WindowsPlatform.Compiler.IsMSVC() && LinkEnvironment.PrintTimingInfo)
+			if (Target.WindowsPlatform.Compiler.IsMSVC() && linkEnvironment.PrintTimingInfo)
 			{
 				arguments.Add("/time+");
 			}
@@ -3342,7 +3342,7 @@ namespace UnrealBuildTool
 				}
 
 				// Speeds up linking. We don't want this enabled on shipping since it will affect security
-				if (!LinkEnvironment.IsBuildingDLL && !LinkEnvironment.IsBuildingLibrary && LinkEnvironment.Configuration != CppConfiguration.Shipping)
+				if (!linkEnvironment.IsBuildingDLL && !linkEnvironment.IsBuildingLibrary && linkEnvironment.Configuration != CppConfiguration.Shipping)
 				{
 					arguments.Add("/fixed");
 				}
@@ -3355,7 +3355,7 @@ namespace UnrealBuildTool
 				arguments.Add("/DEF");
 
 				// Ensure that the import library references the correct filename for the linked binary.
-				arguments.Add($"/NAME:\"{LinkEnvironment.OutputFilePath.GetFileName()}\"");
+				arguments.Add($"/NAME:\"{linkEnvironment.OutputFilePath.GetFileName()}\"");
 
 				// Ignore warnings about object files with no public symbols.
 				arguments.Add("/IGNORE:4221");
@@ -3369,15 +3369,15 @@ namespace UnrealBuildTool
 			if (!isBuildingLibraryOrImportLibrary)
 			{
 				// Delay-load these DLLs.
-				foreach (string delayLoadDLLName in LinkEnvironment.DelayLoadDLLs.Select(x => Path.GetFileName(x)).Distinct())
+				foreach (string delayLoadDLLName in linkEnvironment.DelayLoadDLLs.Select(x => Path.GetFileName(x)).Distinct())
 				{
 					arguments.Add($"/DELAYLOAD:\"{delayLoadDLLName}\"");
 				}
 
 				// Pass the module definition file to the linker if we have one
-				if (LinkEnvironment.ModuleDefinitionFile != null && LinkEnvironment.ModuleDefinitionFile.Length > 0)
+				if (linkEnvironment.ModuleDefinitionFile != null && linkEnvironment.ModuleDefinitionFile.Length > 0)
 				{
-					arguments.Add($"/DEF:\"{LinkEnvironment.ModuleDefinitionFile}\"");
+					arguments.Add($"/DEF:\"{linkEnvironment.ModuleDefinitionFile}\"");
 				}
 			}
 
@@ -3388,10 +3388,10 @@ namespace UnrealBuildTool
 				// We shouldn't need them to generate exports.
 				arguments.Add("/NODEFAULTLIB");
 			}
-			else if (!LinkEnvironment.IsBuildingLibrary)
+			else if (!linkEnvironment.IsBuildingLibrary)
 			{
 				// Add the library paths to the argument list.
-				foreach (DirectoryReference libraryPath in LinkEnvironment.SystemLibraryPaths)
+				foreach (DirectoryReference libraryPath in linkEnvironment.SystemLibraryPaths)
 				{
 					arguments.Add($"/LIBPATH:\"{NormalizeCommandLinePath(libraryPath, rootPaths)}\"");
 				}
@@ -3401,7 +3401,7 @@ namespace UnrealBuildTool
 				}
 
 				// Add the excluded default libraries to the argument list.
-				foreach (string excludedLibrary in LinkEnvironment.ExcludedLibraries)
+				foreach (string excludedLibrary in linkEnvironment.ExcludedLibraries)
 				{
 					arguments.Add($"/NODEFAULTLIB:\"{excludedLibrary}\"");
 				}
@@ -3422,10 +3422,10 @@ namespace UnrealBuildTool
 			// (UbaObjTool /L, same path via GetMergedModulesImportLibPath), so the main link step must not also
 			// emit it - otherwise two actions produce the same .lib and the action graph is invalid. Treat it like
 			// the cross-referenced case here and suppress the link step's import lib output.
-			bool mergedModulesOwnsImportLib = Target.bMergeModules && LinkEnvironment.IsBuildingDLL && !buildImportLibraryOnly;
+			bool mergedModulesOwnsImportLib = Target.bMergeModules && linkEnvironment.IsBuildingDLL && !buildImportLibraryOnly;
 
 			FileReference? importLibraryFilePath = null;
-			if ((LinkEnvironment.IsCrossReferenced || mergedModulesOwnsImportLib) && !buildImportLibraryOnly)
+			if ((linkEnvironment.IsCrossReferenced || mergedModulesOwnsImportLib) && !buildImportLibraryOnly)
 			{
 				arguments.Add("/NOIMPLIB");
 				if (!Target.WindowsPlatform.Compiler.IsClang())
@@ -3435,11 +3435,11 @@ namespace UnrealBuildTool
 			}
 			else if (Target.bShouldCompileAsDLL)
 			{
-				importLibraryFilePath = FileReference.Combine(LinkEnvironment.OutputDirectory!, LinkEnvironment.OutputFilePath.GetFileNameWithoutExtension() + ".lib");
+				importLibraryFilePath = FileReference.Combine(linkEnvironment.OutputDirectory!, linkEnvironment.OutputFilePath.GetFileNameWithoutExtension() + ".lib");
 			}
 			else
 			{
-				importLibraryFilePath = FileReference.Combine(LinkEnvironment.IntermediateDirectory!, LinkEnvironment.OutputFilePath.GetFileNameWithoutExtension() + ".lib");
+				importLibraryFilePath = FileReference.Combine(linkEnvironment.IntermediateDirectory!, linkEnvironment.OutputFilePath.GetFileNameWithoutExtension() + ".lib");
 			}
 
 			FileItem outputFile;
@@ -3449,7 +3449,7 @@ namespace UnrealBuildTool
 			}
 			else
 			{
-				outputFile = FileItem.GetItemByFileReference(LinkEnvironment.OutputFilePath);
+				outputFile = FileItem.GetItemByFileReference(linkEnvironment.OutputFilePath);
 			}
 
 			List<FileItem> producedItems = [outputFile];
@@ -3458,12 +3458,12 @@ namespace UnrealBuildTool
 
 			// Add the input files to a response file, and pass the response file on the command-line.
 			List<string> inputFileNames = [];
-			foreach (FileItem inputFile in LinkEnvironment.InputFiles)
+			foreach (FileItem inputFile in linkEnvironment.InputFiles)
 			{
 				if (inputFile.HasExtension(".toml"))
 				{
 					// We don't want the toml file for import lib creation
-					if (!LinkEnvironment.IsBuildingDLL || !isBuildingLibraryOrImportLibrary)
+					if (!linkEnvironment.IsBuildingDLL || !isBuildingLibraryOrImportLibrary)
 					{
 						arguments.Add("/ifcDebugRecords");
 						arguments.Add($"/ifcMap:\"{NormalizeCommandLinePath(inputFile, rootPaths)}\"");
@@ -3479,12 +3479,12 @@ namespace UnrealBuildTool
 
 			if (!isBuildingLibraryOrImportLibrary)
 			{
-				foreach (FileReference library in LinkEnvironment.Libraries)
+				foreach (FileReference library in linkEnvironment.Libraries)
 				{
 					inputFileNames.Add($"\"{NormalizeCommandLinePath(library, rootPaths)}\"");
 					prerequisiteItems.Add(FileItem.GetItemByFileReference(library));
 				}
-				foreach (string systemLibrary in LinkEnvironment.SystemLibraries)
+				foreach (string systemLibrary in linkEnvironment.SystemLibraries)
 				{
 					if (Path.IsPathFullyQualified(systemLibrary))
 					{
@@ -3498,13 +3498,13 @@ namespace UnrealBuildTool
 					}
 				}
 
-				foreach (FileItem natvisFile in LinkEnvironment.DebuggerVisualizerFiles)
+				foreach (FileItem natvisFile in linkEnvironment.DebuggerVisualizerFiles)
 				{
 					prerequisiteItems.Add(natvisFile);
 					arguments.Add($"/NATVIS:\"{NormalizeCommandLinePath(natvisFile, rootPaths)}\"");
 				}
 
-				if (Target.WindowsPlatform.ManifestFile != null && !LinkEnvironment.IsBuildingDLL)
+				if (Target.WindowsPlatform.ManifestFile != null && !linkEnvironment.IsBuildingDLL)
 				{
 					prerequisiteItems.Add(FileItem.GetItemByPath(Target.WindowsPlatform.ManifestFile));
 				}
@@ -3518,25 +3518,25 @@ namespace UnrealBuildTool
 			if (!isBuildingLibraryOrImportLibrary)
 			{
 				// There is anything to export
-				if (LinkEnvironment.HasExports && !LinkEnvironment.IsBuildingLibrary && !LinkEnvironment.IsCrossReferenced && !mergedModulesOwnsImportLib)
+				if (linkEnvironment.HasExports && !linkEnvironment.IsBuildingLibrary && !linkEnvironment.IsCrossReferenced && !mergedModulesOwnsImportLib)
 				{
 					// Write the import library to the output directory for nFringe support.
 					FileItem importLibraryFile = FileItem.GetItemByFileReference(importLibraryFilePath!);
 					arguments.Add($"/IMPLIB:\"{NormalizeCommandLinePath(importLibraryFilePath!, rootPaths!)}\"");
 
 					// Like the export file above, don't add the import library as a produced item when it's cross referenced.
-					if (!LinkEnvironment.IsCrossReferenced)
+					if (!linkEnvironment.IsCrossReferenced)
 					{
 						producedItems.Add(importLibraryFile);
 					}
 				}
 
-				if (LinkEnvironment.CreateDebugInfo)
+				if (linkEnvironment.CreateDebugInfo)
 				{
 					// Write the PDB file to the output directory.
-					if (!UseDwarf(LinkEnvironment))
+					if (!UseDwarf(linkEnvironment))
 					{
-						FileReference? pdbFilePath = FileReference.Combine(LinkEnvironment.OutputDirectory!, Path.GetFileNameWithoutExtension(outputFile.AbsolutePath) + ".pdb");
+						FileReference? pdbFilePath = FileReference.Combine(linkEnvironment.OutputDirectory!, Path.GetFileNameWithoutExtension(outputFile.AbsolutePath) + ".pdb");
 
 						// If stripping private symbols, write the full pdb as .full.pdb
 						if (Target.WindowsPlatform.bStripPrivateSymbols)
@@ -3545,7 +3545,7 @@ namespace UnrealBuildTool
 							arguments.Add($"/PDBSTRIPPED:\"{NormalizeCommandLinePath(strippedPDBFile, rootPaths)}\"");
 							producedItems.Add(strippedPDBFile);
 
-							pdbFilePath = FileReference.Combine(LinkEnvironment.OutputDirectory!, Path.GetFileNameWithoutExtension(outputFile.AbsolutePath) + ".full.pdb");
+							pdbFilePath = FileReference.Combine(linkEnvironment.OutputDirectory!, Path.GetFileNameWithoutExtension(outputFile.AbsolutePath) + ".full.pdb");
 						}
 
 						FileItem pdbFile = FileItem.GetItemByFileReference(pdbFilePath);
@@ -3554,51 +3554,51 @@ namespace UnrealBuildTool
 					}
 
 					// Write the MAP file to the output directory.
-					if (LinkEnvironment.CreateMapFile)
+					if (linkEnvironment.CreateMapFile)
 					{
-						FileReference mapFilePath = FileReference.Combine(LinkEnvironment.OutputDirectory!, Path.GetFileNameWithoutExtension(outputFile.AbsolutePath) + ".map");
+						FileReference mapFilePath = FileReference.Combine(linkEnvironment.OutputDirectory!, Path.GetFileNameWithoutExtension(outputFile.AbsolutePath) + ".map");
 						FileItem mapFile = FileItem.GetItemByFileReference(mapFilePath);
 						arguments.Add($"/MAP:\"{NormalizeCommandLinePath(mapFilePath, rootPaths)}\"");
 						producedItems.Add(mapFile);
 
 						// Export a list of object file paths, so we can locate the object files referenced by the map file
-						ExportObjectFilePaths(LinkEnvironment, Path.ChangeExtension(mapFilePath.FullName, ".objpaths"), EnvVars);
+						ExportObjectFilePaths(linkEnvironment, Path.ChangeExtension(mapFilePath.FullName, ".objpaths"), EnvVars);
 					}
 				}
 
 				// Add the additional arguments specified by the environment.
-				if (!String.IsNullOrEmpty(LinkEnvironment.AdditionalArguments))
+				if (!String.IsNullOrEmpty(linkEnvironment.AdditionalArguments))
 				{
-					arguments.Add(LinkEnvironment.AdditionalArguments.Trim());
+					arguments.Add(linkEnvironment.AdditionalArguments.Trim());
 				}
 			}
 
 			// Add any forced references to functions
-			foreach (string includeFunction in LinkEnvironment.IncludeFunctions)
+			foreach (string includeFunction in linkEnvironment.IncludeFunctions)
 			{
 				arguments.Add($"/INCLUDE:{includeFunction}");
 			}
 
 			// Allow the toolchain to adjust/process the link arguments
-			ModifyFinalLinkArguments(LinkEnvironment, arguments, buildImportLibraryOnly);
+			ModifyFinalLinkArguments(linkEnvironment, arguments, buildImportLibraryOnly);
 
 			// Stage the MSVC PGO training data (.pgd + .pgc) into the link output dir
-			if (EnvVars.Compiler.IsMSVC() && LinkEnvironment.PGOOptimize && LinkEnvironment.OutputFilePath.FullName.EndsWith(".exe", StringComparison.Ordinal))
+			if (EnvVars.Compiler.IsMSVC() && linkEnvironment.PGOOptimize && linkEnvironment.OutputFilePath.FullName.EndsWith(".exe", StringComparison.Ordinal))
 			{
-				string outBase = LinkEnvironment.OutputFilePath.GetFileNameWithoutExtension();
+				string outBase = linkEnvironment.OutputFilePath.GetFileNameWithoutExtension();
 				int pgcIndex = 0;
-				foreach (FileReference src in LinkEnvironment.PGOProfileData)
+				foreach (FileReference src in linkEnvironment.PGOProfileData)
 				{
 					FileReference dest = src.HasExtension(".pgd")
-						? FileReference.Combine(LinkEnvironment.OutputDirectory!, $"{outBase}.pgd")
-						: FileReference.Combine(LinkEnvironment.OutputDirectory!, $"{outBase}!{++pgcIndex}.pgc");
-					prerequisiteItems.Add(Graph.CreateCopyAction(src, dest));
+						? FileReference.Combine(linkEnvironment.OutputDirectory!, $"{outBase}.pgd")
+						: FileReference.Combine(linkEnvironment.OutputDirectory!, $"{outBase}!{++pgcIndex}.pgc");
+					prerequisiteItems.Add(graph.CreateCopyAction(src, dest));
 				}
 			}
 
-			if (EnvVars.Compiler.IsMSVC() && LinkEnvironment.PGOProfile && LinkEnvironment.OutputFilePath.FullName.EndsWith(".exe", StringComparison.Ordinal))
+			if (EnvVars.Compiler.IsMSVC() && linkEnvironment.PGOProfile && linkEnvironment.OutputFilePath.FullName.EndsWith(".exe", StringComparison.Ordinal))
 			{
-				producedItems.Add(FileItem.GetItemByFileReference(FileReference.Combine(LinkEnvironment.OutputDirectory!, $"{LinkEnvironment.OutputFilePath.GetFileNameWithoutExtension()}.pgd")));
+				producedItems.Add(FileItem.GetItemByFileReference(FileReference.Combine(linkEnvironment.OutputDirectory!, $"{linkEnvironment.OutputFilePath.GetFileNameWithoutExtension()}.pgd")));
 			}
 
 			if (IsDynamicDebuggingEnabled)
@@ -3611,19 +3611,19 @@ namespace UnrealBuildTool
 			}
 
 			// Create an action that invokes the linker.
-			Action linkAction = Graph.CreateAction(ActionType.Link);
+			Action linkAction = graph.CreateAction(ActionType.Link);
 
 			// Create a response file for the linker, unless we're generating IntelliSense data
-			FileReference responseFileName = GetResponseFileName(LinkEnvironment, outputFile);
+			FileReference responseFileName = GetResponseFileName(linkEnvironment, outputFile);
 			if (!ProjectFileGenerator.GenerateProjectFiles)
 			{
 				linkAction.ResponseFileContents = [.. arguments];
-				FileItem responseFile = Graph.CreateIntermediateTextFile(responseFileName, linkAction.ResponseFileContents);
+				FileItem responseFile = graph.CreateIntermediateTextFile(responseFileName, linkAction.ResponseFileContents);
 				prerequisiteItems.Add(responseFile);
 			}
 
-			linkAction.RootPaths = LinkEnvironment.RootPaths;
-			string readableArch = UnrealArchitectureConfig.ForPlatform(LinkEnvironment.Platform).ConvertToReadableArchitecture(LinkEnvironment.Architecture);
+			linkAction.RootPaths = linkEnvironment.RootPaths;
+			string readableArch = UnrealArchitectureConfig.ForPlatform(linkEnvironment.Platform).ConvertToReadableArchitecture(linkEnvironment.Architecture);
 			linkAction.CommandDescription += $"Link [{readableArch}]";
 			linkAction.WorkingDirectory = Unreal.EngineSourceDirectory;
 			if (isBuildingLibraryOrImportLibrary)
@@ -3644,30 +3644,30 @@ namespace UnrealBuildTool
 			linkAction.ArtifactMode = ArtifactMode.Enabled;
 
 			// VS 15.3+ does not touch lib files if they do not contain any modifications, but we need to ensure the timestamps are updated to avoid repeatedly building them.
-			if (buildImportLibraryOnly || (LinkEnvironment.HasExports && !isBuildingLibraryOrImportLibrary))
+			if (buildImportLibraryOnly || (linkEnvironment.HasExports && !isBuildingLibraryOrImportLibrary))
 			{
 				linkAction.DeleteItems.UnionWith(linkAction.ProducedItems.Where(x => x.Location.HasExtension(".lib") || x.Location.HasExtension(".exp")));
 			}
 
 			// Delete PDB files for all produced items, since incremental updates are slower than full ones.
-			if (!LinkEnvironment.UseIncrementalLinking)
+			if (!linkEnvironment.UseIncrementalLinking)
 			{
 				linkAction.DeleteItems.UnionWith(linkAction.ProducedItems.Where(x => x.Location.HasExtension(".pdb") || x.Location.HasExtension(".full.pdb")));
 			}
 
 			// Tell the action that we're building an import library here and it should conditionally be
 			// ignored as a prerequisite for other actions
-			linkAction.ProducesImportLibrary = buildImportLibraryOnly || LinkEnvironment.IsBuildingDLL;
+			linkAction.ProducesImportLibrary = buildImportLibraryOnly || linkEnvironment.IsBuildingDLL;
 
 			// Allow remote linking. Note that this may be overriden by the executor (eg. XGE.bAllowRemoteLinking)
-			if (linkAction.ProducesImportLibrary || LinkEnvironment.IsBuildingDLL)
+			if (linkAction.ProducesImportLibrary || linkEnvironment.IsBuildingDLL)
 			{
 				linkAction.CanExecuteRemotely = true;
 			}
 
 			if (Target.WindowsPlatform.Compiler.IsClang() &&
 				(Target.LinkType == TargetLinkType.Monolithic) &&
-				(Unreal.IsBuildMachine() || LinkEnvironment.AllowLTCG || LinkEnvironment.PGOOptimize || LinkEnvironment.PGOProfile))
+				(Unreal.IsBuildMachine() || linkEnvironment.AllowLTCG || linkEnvironment.PGOOptimize || linkEnvironment.PGOProfile))
 			{
 				// Set the weight to number of logical cores as lld can max out the available cores
 				linkAction.Weight = SystemUtils.GetLogicalProcessorCount();
@@ -3676,9 +3676,9 @@ namespace UnrealBuildTool
 				linkAction.CanExecuteRemotely = false;
 			}
 
-			if (EnvVars.Compiler.IsClang() && Target.WindowsPlatform.bSampleBasedPGO && LinkEnvironment.PGOOptimize)
+			if (EnvVars.Compiler.IsClang() && Target.WindowsPlatform.bSampleBasedPGO && linkEnvironment.PGOOptimize)
 			{
-				linkAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(LinkEnvironment.PGOProfileFile));
+				linkAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(linkEnvironment.PGOProfileFile));
 			}
 
 			// Create link repro if requested, this argument is intentionally not added to the response file
@@ -3698,7 +3698,7 @@ namespace UnrealBuildTool
 				linkAction.CommandVersion = $"{linkAction.CommandVersion} Compressed";
 			}
 
-			linkAction.CacheBucket = GetCacheBucket(Target, LinkEnvironment);
+			linkAction.CacheBucket = GetCacheBucket(Target, linkEnvironment);
 
 			return outputFile;
 		}
@@ -3730,10 +3730,10 @@ namespace UnrealBuildTool
 		// scales with binary count for fully modular builds. Consider writing them once per target instead.
 		private static readonly Lock s_pgoMetadataLock = new();
 
-		protected virtual void AddPGOLinkArguments(LinkEnvironment LinkEnvironment, List<string> Arguments)
+		protected virtual void AddPGOLinkArguments(LinkEnvironment linkEnvironment, List<string> arguments)
 		{
-			bool pgoOptimize = LinkEnvironment.PGOOptimize;
-			bool pgoProfile = LinkEnvironment.PGOProfile;
+			bool pgoOptimize = linkEnvironment.PGOOptimize;
+			bool pgoProfile = linkEnvironment.PGOProfile;
 
 			// Write the compiler and version used to generate the PGO profile data
 			// We may want to use this to ensure compatibility
@@ -3741,7 +3741,7 @@ namespace UnrealBuildTool
 			{
 				VersionNumber compilerVersion = EnvVars.Compiler.IsIntel() ? MicrosoftPlatformSDK.GetClangVersionForIntelCompiler(EnvVars.CompilerPath) : EnvVars.CompilerVersion;
 				string[] compilerVersionLines = [EnvVars.Compiler.ToString(), compilerVersion.ToString()];
-				FileReference compilerVersionFile = WindowsPGOMetadata.GetCompilerInfoFile(LinkEnvironment.PGOProfileFile);
+				FileReference compilerVersionFile = WindowsPGOMetadata.GetCompilerInfoFile(linkEnvironment.PGOProfileFile);
 				lock (s_pgoMetadataLock)
 				{
 					Utils.WriteFileIfChanged(compilerVersionFile, compilerVersionLines, Logger);
@@ -3753,10 +3753,10 @@ namespace UnrealBuildTool
 				if (pgoOptimize || pgoProfile)
 				{
 					// serialize the linker arguments for comparing /USEPROFILE and /GENPROFILE
-					IEnumerable<string> pgoArguments = RemovePGOIgnoredSwitches(Arguments);
+					IEnumerable<string> pgoArguments = RemovePGOIgnoredSwitches(arguments);
 					FileReference pgoProfileLinkArgsFile = pgoProfile
-						? WindowsPGOMetadata.GetLinkArgsFile(LinkEnvironment.PGOProfileFile)
-						: WindowsPGOMetadata.GetLinkArgsFileForRead(LinkEnvironment.PGOProfileFile);
+						? WindowsPGOMetadata.GetLinkArgsFile(linkEnvironment.PGOProfileFile)
+						: WindowsPGOMetadata.GetLinkArgsFileForRead(linkEnvironment.PGOProfileFile);
 
 					if (pgoProfile)
 					{
@@ -3799,56 +3799,56 @@ namespace UnrealBuildTool
 				}
 
 				// If PGO was requested, apply Link-time code generation even if PGO was disabled due to mismatched args
-				if (LinkEnvironment.PGOOptimize || LinkEnvironment.PGOProfile)
+				if (linkEnvironment.PGOOptimize || linkEnvironment.PGOProfile)
 				{
-					if (!Arguments.Contains("/LTCG"))
+					if (!arguments.Contains("/LTCG"))
 					{
-						Arguments.Add("/LTCG");
+						arguments.Add("/LTCG");
 					}
 				}
 
 				if (pgoOptimize)
 				{
-					Arguments.Add("/USEPROFILE");
+					arguments.Add("/USEPROFILE");
 				}
 				else if (pgoProfile)
 				{
 					if (Target.WindowsPlatform.bUseFastGenProfile)
 					{
-						Arguments.Add("/FASTGENPROFILE");
+						arguments.Add("/FASTGENPROFILE");
 					}
 					else
 					{
 						if (Target.WindowsPlatform.bPGONoExtraCounters)
 						{
-							Arguments.Add("/GENPROFILE:NOTRACKEH");
+							arguments.Add("/GENPROFILE:NOTRACKEH");
 						}
 						else
 						{
-							Arguments.Add("/GENPROFILE");
+							arguments.Add("/GENPROFILE");
 						}
 					}
 				}
 			}
 			else // Clang
 			{
-				if (LinkEnvironment.AllowLTCG || pgoProfile || pgoOptimize)
+				if (linkEnvironment.AllowLTCG || pgoProfile || pgoOptimize)
 				{
 					// lld should consider logical cores when determining how many threads to use
-					Arguments.Add("/opt:lldltojobs=all");
+					arguments.Add("/opt:lldltojobs=all");
 
 					// we build everything with the same toolchain, so we don't want to upgrade debug info because it runs validation and is expensive
-					Arguments.Add("-mllvm:-disable-auto-upgrade-debug-info");
+					arguments.Add("-mllvm:-disable-auto-upgrade-debug-info");
 
 					// ThinLTO incremental cache
-					DirectoryReference? thinLTOCacheDir = DirectoryReference.FromString(LinkEnvironment.ThinLTOCacheDirectory);
+					DirectoryReference? thinLTOCacheDir = DirectoryReference.FromString(linkEnvironment.ThinLTOCacheDirectory);
 					if (thinLTOCacheDir != null)
 					{
-						Arguments.Add($"/lldltocache:\"{thinLTOCacheDir}\"");
-						string? thinLTOCachePruningArgs = LinkEnvironment.ThinLTOCachePruningArguments;
+						arguments.Add($"/lldltocache:\"{thinLTOCacheDir}\"");
+						string? thinLTOCachePruningArgs = linkEnvironment.ThinLTOCachePruningArguments;
 						if (thinLTOCachePruningArgs != null)
 						{
-							Arguments.Add($"/lldltocachepolicy:{thinLTOCachePruningArgs}");
+							arguments.Add($"/lldltocachepolicy:{thinLTOCachePruningArgs}");
 						}
 					}
 
@@ -3866,15 +3866,15 @@ namespace UnrealBuildTool
 								// lld only requests loop interchange from LLVM 23, where the pipeline enables it by default.
 								remoteCompilerArguments.Add("/clang:-floop-interchange");
 							}
-							AddThinLTODistributorArguments(Arguments, EnvVars.CompilerPath, LinkEnvironment.RootPaths, lldLink: true, remoteCompilerArguments);
+							AddThinLTODistributorArguments(arguments, EnvVars.CompilerPath, linkEnvironment.RootPaths, lldLink: true, remoteCompilerArguments);
 
 							if (Target.bMergeModules)
 							{
 								// DTLTO backends keep dllimport (__imp_) references to symbols that resolve within the merged
 								// image, and lld-link /OPT:REF strips such locally-imported definitions, zeroing their import
 								// slots. The last /OPT wins, so this overrides the /OPT:REF added earlier.
-								Arguments.Add("/OPT:NOREF");
-								Arguments.Add("/ignore:4217"); // locally defined symbol imported
+								arguments.Add("/OPT:NOREF");
+								arguments.Add("/ignore:4217"); // locally defined symbol imported
 							}
 						}
 						else
@@ -3889,17 +3889,17 @@ namespace UnrealBuildTool
 				{
 					if (Target.WindowsPlatform.bSampleBasedPGO)
 					{
-						Arguments.Add($"/dwodir:\"{LinkEnvironment.PGOProfileFile.Directory}\"");
+						arguments.Add($"/dwodir:\"{linkEnvironment.PGOProfileFile.Directory}\"");
 
-						if (LinkEnvironment.AllowLTCG)
+						if (linkEnvironment.AllowLTCG)
 						{
 							// Use a merged profdata file.
-							Arguments.Add($"/lto-sample-profile:\"{LinkEnvironment.PGOProfileFile}\"");
+							arguments.Add($"/lto-sample-profile:\"{linkEnvironment.PGOProfileFile}\"");
 						}
 
 						if (Target.WindowsPlatform.Compiler.IsIntel())
 						{
-							Arguments.Add($"-fprofile-sample-use=\"{LinkEnvironment.PGOProfileFile}\"");
+							arguments.Add($"-fprofile-sample-use=\"{linkEnvironment.PGOProfileFile}\"");
 						}
 					}
 				}
@@ -3909,30 +3909,30 @@ namespace UnrealBuildTool
 					{
 						if (Target.WindowsPlatform.Compiler.IsIntel())
 						{
-							Arguments.Add("-profile-sample-generate");
+							arguments.Add("-profile-sample-generate");
 						}
 
-						Arguments.Add($"/dwodir:\"{LinkEnvironment.PGOProfileFile.Directory}\"");
+						arguments.Add($"/dwodir:\"{linkEnvironment.PGOProfileFile.Directory}\"");
 					}
 				}
 			}
 		}
 
-		protected virtual void ModifyFinalLinkArguments(LinkEnvironment LinkEnvironment, List<string> Arguments, bool buildImportLibraryOnly)
+		protected virtual void ModifyFinalLinkArguments(LinkEnvironment linkEnvironment, List<string> arguments, bool buildImportLibraryOnly)
 		{
 			// do not strip the PDB path from the executable if we want to remotely debug it (otherwise VS can't find the symbols)
-			if (LinkEnvironment.CreateDebugInfo &&
+			if (linkEnvironment.CreateDebugInfo &&
 				Target.Type != TargetType.Editor &&
 				Target.Configuration != UnrealTargetConfiguration.Shipping &&
 				Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
 			{
-				Arguments.Remove("/PDBALTPATH:%_PDB%");
+				arguments.Remove("/PDBALTPATH:%_PDB%");
 			}
 
 			// IMPLEMENT_MODULE_ is not required - it only exists to ensure developers add an IMPLEMENT_MODULE() declaration in code. These are always removed for PGO so that adding/removing a module won't invalidate PGC data.
-			Arguments.RemoveAll(argument => argument.StartsWith("/INCLUDE:IMPLEMENT_MODULE_", StringComparison.Ordinal));
+			arguments.RemoveAll(argument => argument.StartsWith("/INCLUDE:IMPLEMENT_MODULE_", StringComparison.Ordinal));
 
-			AddPGOLinkArguments(LinkEnvironment, Arguments);
+			AddPGOLinkArguments(linkEnvironment, arguments);
 		}
 
 		private static void ExportObjectFilePaths(LinkEnvironment linkEnvironment, string fileName, VCEnvironment envVars)
@@ -3994,35 +3994,35 @@ namespace UnrealBuildTool
 			return FileReference.Combine(intermediateDirectory, $"{output.GetFileNameWithoutExtension()}.lib");
 		}
 
-		public override bool ShouldEnableAutoRTFM(ReadOnlyTargetRules Target)
+		public override bool ShouldEnableAutoRTFM(ReadOnlyTargetRules target)
 		{
-			return Target.bUseAutoRTFMCompiler && EnvVars.Compiler == WindowsCompiler.EpicClang;
+			return target.bUseAutoRTFMCompiler && EnvVars.Compiler == WindowsCompiler.EpicClang;
 		}
 
-		public override void SetUpGlobalEnvironment(ReadOnlyTargetRules Target, CppCompileEnvironment GlobalCompileEnvironment, LinkEnvironment GlobalLinkEnvironment)
+		public override void SetUpGlobalEnvironment(ReadOnlyTargetRules target, CppCompileEnvironment globalCompileEnvironment, LinkEnvironment globalLinkEnvironment)
 		{
-			base.SetUpGlobalEnvironment(Target, GlobalCompileEnvironment, GlobalLinkEnvironment);
+			base.SetUpGlobalEnvironment(target, globalCompileEnvironment, globalLinkEnvironment);
 
-			GlobalCompileEnvironment.RootPaths.AddFolderName(CppRootPathFolder.Compiler, EnvVars.Compiler.IsMSVC() ? "MSVC" : EnvVars.Compiler.ToString());
-			GlobalLinkEnvironment.RootPaths.AddFolderName(CppRootPathFolder.Compiler, EnvVars.Compiler.IsMSVC() ? "MSVC" : EnvVars.Compiler.ToString());
+			globalCompileEnvironment.RootPaths.AddFolderName(CppRootPathFolder.Compiler, EnvVars.Compiler.IsMSVC() ? "MSVC" : EnvVars.Compiler.ToString());
+			globalLinkEnvironment.RootPaths.AddFolderName(CppRootPathFolder.Compiler, EnvVars.Compiler.IsMSVC() ? "MSVC" : EnvVars.Compiler.ToString());
 
-			GlobalCompileEnvironment.RootPaths[CppRootPathFolder.Compiler] = EnvVars.CompilerDir;
-			GlobalLinkEnvironment.RootPaths[CppRootPathFolder.Compiler] = EnvVars.CompilerDir;
+			globalCompileEnvironment.RootPaths[CppRootPathFolder.Compiler] = EnvVars.CompilerDir;
+			globalLinkEnvironment.RootPaths[CppRootPathFolder.Compiler] = EnvVars.CompilerDir;
 			if (EnvVars.CompilerDir != EnvVars.ToolChainDir)
 			{
-				GlobalCompileEnvironment.RootPaths.AddFolderName(CppRootPathFolder.Toolchain, EnvVars.ToolChain.IsMSVC() ? "MSVC" : EnvVars.ToolChain.ToString());
-				GlobalLinkEnvironment.RootPaths.AddFolderName(CppRootPathFolder.Toolchain, EnvVars.ToolChain.IsMSVC() ? "MSVC" : EnvVars.ToolChain.ToString());
+				globalCompileEnvironment.RootPaths.AddFolderName(CppRootPathFolder.Toolchain, EnvVars.ToolChain.IsMSVC() ? "MSVC" : EnvVars.ToolChain.ToString());
+				globalLinkEnvironment.RootPaths.AddFolderName(CppRootPathFolder.Toolchain, EnvVars.ToolChain.IsMSVC() ? "MSVC" : EnvVars.ToolChain.ToString());
 
-				GlobalCompileEnvironment.RootPaths[CppRootPathFolder.Toolchain] = EnvVars.ToolChainDir;
-				GlobalLinkEnvironment.RootPaths[CppRootPathFolder.Toolchain] = EnvVars.ToolChainDir;
+				globalCompileEnvironment.RootPaths[CppRootPathFolder.Toolchain] = EnvVars.ToolChainDir;
+				globalLinkEnvironment.RootPaths[CppRootPathFolder.Toolchain] = EnvVars.ToolChainDir;
 			}
-			GlobalCompileEnvironment.RootPaths[CppRootPathFolder.WinSDK] = EnvVars.WindowsSdkDir;
-			GlobalLinkEnvironment.RootPaths[CppRootPathFolder.WinSDK] = EnvVars.WindowsSdkDir;
+			globalCompileEnvironment.RootPaths[CppRootPathFolder.WinSDK] = EnvVars.WindowsSdkDir;
+			globalLinkEnvironment.RootPaths[CppRootPathFolder.WinSDK] = EnvVars.WindowsSdkDir;
 
-			if (Target.WindowsPlatform.LinkReproDir != null)
+			if (target.WindowsPlatform.LinkReproDir != null)
 			{
-				DirectoryReference linkReproRoot = new(Target.WindowsPlatform.LinkReproDir);
-				GlobalLinkEnvironment.RootPaths.AddExtraPath(("LinkRepro", linkReproRoot.FullName));
+				DirectoryReference linkReproRoot = new(target.WindowsPlatform.LinkReproDir);
+				globalLinkEnvironment.RootPaths.AddExtraPath(("LinkRepro", linkReproRoot.FullName));
 			}
 
 			// This is used by uba to create one input key for all files under dirs
@@ -4033,50 +4033,50 @@ namespace UnrealBuildTool
 				EpicGames.UBA.Utils.RegisterPathHash(EnvVars.ToolChainDir, EnvVars.ToolChainVersion.ToString());
 			}
 
-			if (!String.IsNullOrEmpty(Target.WindowsPlatform.DiaSdkDir))
+			if (!String.IsNullOrEmpty(target.WindowsPlatform.DiaSdkDir))
 			{
-				EpicGames.UBA.Utils.RegisterPathHash(new(Target.WindowsPlatform.DiaSdkDir), EnvVars.ToolChainVersion.ToString());
+				EpicGames.UBA.Utils.RegisterPathHash(new(target.WindowsPlatform.DiaSdkDir), EnvVars.ToolChainVersion.ToString());
 			}
 		}
 
-		public override void ModifyBuildProducts(ReadOnlyTargetRules Target, UEBuildBinary Binary, IEnumerable<string> Libraries, IEnumerable<UEBuildBundleResource> BundleResources, Dictionary<FileReference, BuildProductType> BuildProducts)
+		public override void ModifyBuildProducts(ReadOnlyTargetRules target, UEBuildBinary binary, IEnumerable<string> libraries, IEnumerable<UEBuildBundleResource> bundleResources, Dictionary<FileReference, BuildProductType> buildProducts)
 		{
-			if (Binary.Type == UEBuildBinaryType.DynamicLinkLibrary)
+			if (binary.Type == UEBuildBinaryType.DynamicLinkLibrary)
 			{
-				if (Target.bShouldCompileAsDLL)
+				if (target.bShouldCompileAsDLL)
 				{
-					BuildProducts.Add(FileReference.Combine(Binary.OutputDir, Binary.OutputFilePath.GetFileNameWithoutExtension() + ".lib"), BuildProductType.SymbolFile);
-					if (Target.WindowsPlatform.Compiler.IsMSVC() && !Target.WindowsPlatform.bAllowRadLinker)
+					buildProducts.Add(FileReference.Combine(binary.OutputDir, binary.OutputFilePath.GetFileNameWithoutExtension() + ".lib"), BuildProductType.SymbolFile);
+					if (target.WindowsPlatform.Compiler.IsMSVC() && !target.WindowsPlatform.bAllowRadLinker)
 					{
-						BuildProducts.Add(FileReference.Combine(Binary.OutputDir, Binary.OutputFilePath.GetFileNameWithoutExtension() + ".exp"), BuildProductType.SymbolFile);
+						buildProducts.Add(FileReference.Combine(binary.OutputDir, binary.OutputFilePath.GetFileNameWithoutExtension() + ".exp"), BuildProductType.SymbolFile);
 					}
 				}
 				else
 				{
-					BuildProducts.Add(FileReference.Combine(Binary.IntermediateDirectory, Binary.OutputFilePath.GetFileNameWithoutExtension() + ".lib"), BuildProductType.BuildResource);
+					buildProducts.Add(FileReference.Combine(binary.IntermediateDirectory, binary.OutputFilePath.GetFileNameWithoutExtension() + ".lib"), BuildProductType.BuildResource);
 				}
 			}
-			if (Binary.Type == UEBuildBinaryType.Executable && Target.bCreateMapFile)
+			if (binary.Type == UEBuildBinaryType.Executable && target.bCreateMapFile)
 			{
-				foreach (FileReference outputFilePath in Binary.OutputFilePaths)
+				foreach (FileReference outputFilePath in binary.OutputFilePaths)
 				{
-					BuildProducts.Add(FileReference.Combine(outputFilePath.Directory, outputFilePath.GetFileNameWithoutExtension() + ".map"), BuildProductType.MapFile);
-					BuildProducts.Add(FileReference.Combine(outputFilePath.Directory, outputFilePath.GetFileNameWithoutExtension() + ".objpaths"), BuildProductType.MapFile);
+					buildProducts.Add(FileReference.Combine(outputFilePath.Directory, outputFilePath.GetFileNameWithoutExtension() + ".map"), BuildProductType.MapFile);
+					buildProducts.Add(FileReference.Combine(outputFilePath.Directory, outputFilePath.GetFileNameWithoutExtension() + ".objpaths"), BuildProductType.MapFile);
 				}
 			}
 
 			if (IsDynamicDebuggingEnabled)
 			{
-				foreach (KeyValuePair<FileReference, BuildProductType> item in BuildProducts.ToList())
+				foreach (KeyValuePair<FileReference, BuildProductType> item in buildProducts.ToList())
 				{
-					BuildProducts.Add(item.Key.ChangeExtension($".alt{item.Key.GetExtension()}"), item.Value);
+					buildProducts.Add(item.Key.ChangeExtension($".alt{item.Key.GetExtension()}"), item.Value);
 				}
 			}
 
-			if (Target.WindowsPlatform.ManifestFile != null && Binary.Type == UEBuildBinaryType.Executable && !Target.Architecture.bIsX64)
+			if (target.WindowsPlatform.ManifestFile != null && binary.Type == UEBuildBinaryType.Executable && !target.Architecture.bIsX64)
 			{
-				FileReference intermediateManifest = GetSxSIntermediateManifest(Target, Binary.OutputDir);
-				BuildProducts.TryAdd(intermediateManifest, BuildProductType.BuildResource);
+				FileReference intermediateManifest = GetSxSIntermediateManifest(target, binary.OutputDir);
+				buildProducts.TryAdd(intermediateManifest, BuildProductType.BuildResource);
 			}
 		}
 

@@ -1043,20 +1043,20 @@ namespace UnrealBuildTool
 		/// Generates a Visual Studio solution file and Visual C++ project files for all known engine and game targets.
 		/// Does not actually build anything.
 		/// </summary>
-		/// <param name="PlatformProjectGenerators">The registered platform project generators</param>
-		/// <param name="Arguments">Command-line arguments</param>
-		/// <param name="Logger">Logger for output</param>
-		public virtual async Task<bool> GenerateProjectFilesAsync(PlatformProjectGeneratorCollection PlatformProjectGenerators, string[] Arguments, ILogger Logger)
+		/// <param name="platformProjectGenerators">The registered platform project generators</param>
+		/// <param name="arguments">Command-line arguments</param>
+		/// <param name="logger">Logger for output</param>
+		public virtual async Task<bool> GenerateProjectFilesAsync(PlatformProjectGeneratorCollection platformProjectGenerators, string[] arguments, ILogger logger)
 		{
 			bool success = true;
 
 			// Parse project generator options
 			bool includeAllPlatforms = true;
-			ConfigureProjectFileGeneration(Arguments, ref includeAllPlatforms, Logger);
+			ConfigureProjectFileGeneration(arguments, ref includeAllPlatforms, logger);
 
 			if (GeneratingGameProjectFiles || Unreal.IsEngineInstalled())
 			{
-				Logger.LogInformation("Discovering modules, targets and source code for project...");
+				logger.LogInformation("Discovering modules, targets and source code for project...");
 
 				PrimaryProjectPath = OnlyGameProject!.Directory;
 
@@ -1143,34 +1143,34 @@ namespace UnrealBuildTool
 			}
 
 			_fileHashCache = new(warnOnNoPartition: false, backupModifiedFiles: false);
-			_fileHashCache.MountAll(IntermediateProjectFilesPath, Logger);
+			_fileHashCache.MountAll(IntermediateProjectFilesPath, logger);
 
 			// Write out the name of the primary project file and it's path, so the runtime knows to use it
 			FileReference primaryProjectNameLocation = FileReference.Combine(Unreal.EngineDirectory, "Intermediate", "ProjectFiles", "PrimaryProjectName.txt");
-			await _fileHashCache.WriteFileIfChangedAsync(FileItem.GetItemByFileReference(primaryProjectNameLocation), PrimaryProjectName, Logger, false);
+			await _fileHashCache.WriteFileIfChangedAsync(FileItem.GetItemByFileReference(primaryProjectNameLocation), PrimaryProjectName, logger, false);
 			FileReference primaryProjectPathLocation = FileReference.Combine(Unreal.EngineDirectory, "Intermediate", "ProjectFiles", "PrimaryProjectPath.txt");
-			await _fileHashCache.WriteFileIfChangedAsync(FileItem.GetItemByFileReference(primaryProjectPathLocation), DirectoryReference.Combine(PrimaryProjectPath, PrimaryProjectName).FullName.Replace("\\", "/", StringComparison.InvariantCultureIgnoreCase), Logger, false);
+			await _fileHashCache.WriteFileIfChangedAsync(FileItem.GetItemByFileReference(primaryProjectPathLocation), DirectoryReference.Combine(PrimaryProjectPath, PrimaryProjectName).FullName.Replace("\\", "/", StringComparison.InvariantCultureIgnoreCase), logger, false);
 
-			bool cleanProjectFiles = Arguments.Any(x => x.Equals("-CleanProjects", StringComparison.OrdinalIgnoreCase));
+			bool cleanProjectFiles = arguments.Any(x => x.Equals("-CleanProjects", StringComparison.OrdinalIgnoreCase));
 			if (cleanProjectFiles)
 			{
 				using TelemetrySpan cleanTimer = UbtTracer.StartActiveSpan("CleanProjectFiles");
-				CleanProjectFiles(PrimaryProjectPath, PrimaryProjectName, IntermediateProjectFilesPath, Logger);
+				CleanProjectFiles(PrimaryProjectPath, PrimaryProjectName, IntermediateProjectFilesPath, logger);
 			}
 
 			// Figure out which platforms we should generate project files for.
 			string supportedPlatformNames;
-			SetupSupportedPlatformsAndConfigurations(IncludeAllPlatforms: includeAllPlatforms, Logger: Logger, SupportedPlatformNames: out supportedPlatformNames);
+			SetupSupportedPlatformsAndConfigurations(includeAllPlatforms: includeAllPlatforms, logger: logger, supportedPlatformNames: out supportedPlatformNames);
 
-			Logger.LogDebug("Detected supported platforms: {Platforms}", supportedPlatformNames);
+			logger.LogDebug("Detected supported platforms: {Platforms}", supportedPlatformNames);
 
 			// Build the list of games to generate projects for
-			List<FileReference> allGameProjects = FindGameProjects(Logger);
+			List<FileReference> allGameProjects = FindGameProjects(logger);
 
 			// Run automation after setup but before we start adding C++ projects.
-			if (!Arguments.Any(arg => arg.Equals("-NOAUTOMATION", StringComparison.OrdinalIgnoreCase)))
+			if (!arguments.Any(arg => arg.Equals("-NOAUTOMATION", StringComparison.OrdinalIgnoreCase)))
 			{
-				GenerateAutomationProjectFiles(allGameProjects, PlatformProjectGenerators, Logger);
+				GenerateAutomationProjectFiles(allGameProjects, platformProjectGenerators, logger);
 			}
 
 			// before we detect targets, if we allow hybrid content only projects, look for hybrid projects and create .Target.cs files as needed
@@ -1178,7 +1178,7 @@ namespace UnrealBuildTool
 			{
 				foreach (FileReference gameUProjectFile in allGameProjects)
 				{
-					NativeProjects.ConditionalMakeTempTargetForHybridProject(gameUProjectFile, Logger);
+					NativeProjects.ConditionalMakeTempTargetForHybridProject(gameUProjectFile, logger);
 				}
 
 				// they are created in a temp location, which we need to scan
@@ -1187,7 +1187,7 @@ namespace UnrealBuildTool
 
 			// Find all of the target files.  This will filter out any modules or targets that don't
 			// belong to platforms we're generating project files for.
-			List<FileReference> allTargetFiles = DiscoverTargets(allGameProjects, Logger, OnlyGameProject, SupportedPlatforms, IncludeEngineSource, IncludeTempTargets);
+			List<FileReference> allTargetFiles = DiscoverTargets(allGameProjects, logger, OnlyGameProject, SupportedPlatforms, IncludeEngineSource, IncludeTempTargets);
 
 			// if we only want one target, remove the others (keeping the UnrealGame targets, as some code expects it to exist0
 			if (SingleTargetName != null)
@@ -1237,10 +1237,10 @@ namespace UnrealBuildTool
 			if (IncludeCppSource)
 			{
 				// Setup buildable projects for all targets
-				Logger.LogInformation("Adding projects for all targets...");
+				logger.LogInformation("Adding projects for all targets...");
 				using (UbtTracer.StartActiveSpan("Adding projects for all targets"))
 				{
-					AddProjectsForAllTargets(PlatformProjectGenerators, allGameProjects, allTargetFiles, Arguments, engineProjects, gameProjects, projectFileToUProjectFile, programProjects, rulesAssemblies, Logger);
+					AddProjectsForAllTargets(platformProjectGenerators, allGameProjects, allTargetFiles, arguments, engineProjects, gameProjects, projectFileToUProjectFile, programProjects, rulesAssemblies, logger);
 				}
 
 				Task gameTask = Task.Run(() =>
@@ -1332,7 +1332,7 @@ namespace UnrealBuildTool
 
 							if (IncludeShaderSource)
 							{
-								Logger.LogDebug("Adding shader source code...");
+								logger.LogDebug("Adding shader source code...");
 
 								// Find shader source files and generate stub project
 								AddEngineShaderSource(engineProject);
@@ -1340,17 +1340,17 @@ namespace UnrealBuildTool
 
 							if (_includeBuildSystemFiles)
 							{
-								Logger.LogDebug("Adding build system files...");
+								logger.LogDebug("Adding build system files...");
 
 								AddEngineBuildFiles(engineProject);
 							}
 
 							if (IncludeDocumentation)
 							{
-								AddEngineDocumentation(engineProject, Logger);
+								AddEngineDocumentation(engineProject, logger);
 							}
 
-							List<Tuple<ProjectFile, string>>? newProjectFiles = engineProject.WriteDebugProjectFiles(SupportedPlatforms, SupportedConfigurations, PlatformProjectGenerators, Logger);
+							List<Tuple<ProjectFile, string>>? newProjectFiles = engineProject.WriteDebugProjectFiles(SupportedPlatforms, SupportedConfigurations, platformProjectGenerators, logger);
 
 							if (newProjectFiles != null)
 							{
@@ -1394,7 +1394,7 @@ namespace UnrealBuildTool
 						RootFolder.AddSubFolder("Games").AddSubFolder(unrealProjectFile.GetFileNameWithoutExtension()).ChildProjects.Add(curGameProject);
 					}
 
-					List<Tuple<ProjectFile, string>>? newProjectFiles = curGameProject.WriteDebugProjectFiles(SupportedPlatforms, SupportedConfigurations, PlatformProjectGenerators, Logger);
+					List<Tuple<ProjectFile, string>>? newProjectFiles = curGameProject.WriteDebugProjectFiles(SupportedPlatforms, SupportedConfigurations, platformProjectGenerators, logger);
 
 					if (newProjectFiles != null)
 					{
@@ -1439,11 +1439,11 @@ namespace UnrealBuildTool
 			// Setup "stub" projects for all modules
 			using (UbtTracer.StartActiveSpan("Adding projects for all modules"))
 			{
-				AddProjectsForAllModules(allGameProjects, projectFileToUProjectFile, programProjects, modProjects, allModuleFiles, additionalSearchPaths, _gatherThirdPartySource, Logger);
+				AddProjectsForAllModules(allGameProjects, projectFileToUProjectFile, programProjects, modProjects, allModuleFiles, additionalSearchPaths, _gatherThirdPartySource, logger);
 			}
 
 			{
-				AddDotnetProjects(allGameProjects, rulesAssemblies, Logger);
+				AddDotnetProjects(allGameProjects, rulesAssemblies, logger);
 
 				// Eliminate all redundant project folders.  E.g., folders which contain only one project and that project
 				// has the same name as the folder itself.  To the user, projects "feel like" folders already in the IDE, so we
@@ -1501,33 +1501,33 @@ namespace UnrealBuildTool
 				}
 
 				// write out any additional debug information for the solution (such as UnrealVS configuration)
-				WriteDebugSolutionFiles(PlatformProjectGenerators, IntermediateProjectFilesPath, Logger);
+				WriteDebugSolutionFiles(platformProjectGenerators, IntermediateProjectFilesPath, logger);
 
 				// add any native project information for all Targets we are generating
-				AddAdditionalNativeTargetInformation(PlatformProjectGenerators, allProjectTargetFiles, Logger);
+				AddAdditionalNativeTargetInformation(platformProjectGenerators, allProjectTargetFiles, logger);
 
 				// Generate IntelliSense data if we need to.  This involves having UBT simulate the action compilation of
 				// the targets so that we can extra the compiler defines, include paths, etc.
-				GenerateIntelliSenseData(Arguments, intelliSenseTargetFiles, Logger);
+				GenerateIntelliSenseData(arguments, intelliSenseTargetFiles, logger);
 
 				// Write the project files
 				using (UbtTracer.StartActiveSpan("Writing project files"))
 				{
-					WriteProjectFiles(PlatformProjectGenerators, Logger);
+					WriteProjectFiles(platformProjectGenerators, logger);
 				}
 
-				await _fileHashCache.SaveAllAsync(Logger);
+				await _fileHashCache.SaveAllAsync(logger);
 				_fileHashCache = null;
 
-				Logger.LogDebug("Project generation complete ({GeneratedProjectFilesCount} generated, {OtherProjectFilesCount} imported)", GeneratedProjectFiles.Count, OtherProjectFiles.Count);
+				logger.LogDebug("Project generation complete ({GeneratedProjectFilesCount} generated, {OtherProjectFilesCount} imported)", GeneratedProjectFiles.Count, OtherProjectFiles.Count);
 			}
 			return success;
 		}
 
 		protected virtual void GenerateAutomationProjectFiles(
-			List<FileReference> AllGameProjects,
-			PlatformProjectGeneratorCollection PlatformProjectGenerators,
-			ILogger Logger)
+			List<FileReference> allGameProjects,
+			PlatformProjectGeneratorCollection platformProjectGenerators,
+			ILogger logger)
 		{
 			// Currently only implemented for Visual Studio.
 		}
@@ -1837,19 +1837,19 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Clean project files
 		/// </summary>
-		/// <param name="InPrimaryProjectDirectory">The primary project directory</param>
-		/// <param name="InPrimaryProjectName">The name of the primary project</param>
-		/// <param name="InIntermediateProjectFilesDirectory">The intermediate path of project files</param>
-		/// <param name="Logger">Logger for output</param>
-		public abstract void CleanProjectFiles(DirectoryReference InPrimaryProjectDirectory, string InPrimaryProjectName, DirectoryReference InIntermediateProjectFilesDirectory, ILogger Logger);
+		/// <param name="inPrimaryProjectDirectory">The primary project directory</param>
+		/// <param name="inPrimaryProjectName">The name of the primary project</param>
+		/// <param name="inIntermediateProjectFilesDirectory">The intermediate path of project files</param>
+		/// <param name="logger">Logger for output</param>
+		public abstract void CleanProjectFiles(DirectoryReference inPrimaryProjectDirectory, string inPrimaryProjectName, DirectoryReference inIntermediateProjectFilesDirectory, ILogger logger);
 
 		/// <summary>
 		/// Configures project generator based on command-line options
 		/// </summary>
-		/// <param name="Arguments">Arguments passed into the program</param>
-		/// <param name="IncludeAllPlatforms">True if all platforms should be included</param>
-		/// <param name="Logger">Logger for output</param>
-		protected virtual void ConfigureProjectFileGeneration(string[] Arguments, ref bool IncludeAllPlatforms, ILogger Logger)
+		/// <param name="arguments">Arguments passed into the program</param>
+		/// <param name="includeAllPlatforms">True if all platforms should be included</param>
+		/// <param name="logger">Logger for output</param>
+		protected virtual void ConfigureProjectFileGeneration(string[] arguments, ref bool includeAllPlatforms, ILogger logger)
 		{
 			if (_platformNames != null)
 			{
@@ -1863,7 +1863,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			foreach (string curArgument in Arguments)
+			foreach (string curArgument in arguments)
 			{
 				if (curArgument.StartsWith('-'))
 				{
@@ -1897,7 +1897,7 @@ namespace UnrealBuildTool
 							}
 							else
 							{
-								Logger.LogWarning("ProjectFiles invalid platform specified: {PlatformString}", platformString);
+								logger.LogWarning("ProjectFiles invalid platform specified: {PlatformString}", platformString);
 							}
 
 							// Append the platform suffix to the solution name
@@ -1909,11 +1909,11 @@ namespace UnrealBuildTool
 						switch (curArgument.ToUpperInvariant())
 						{
 							case "-ALLPLATFORMS":
-								IncludeAllPlatforms = true;
+								includeAllPlatforms = true;
 								break;
 
 							case "-CURRENTPLATFORM":
-								IncludeAllPlatforms = false;
+								includeAllPlatforms = false;
 								break;
 
 							case "-THIRDPARTY":
@@ -2135,12 +2135,12 @@ namespace UnrealBuildTool
 		}
 
 		/// Adds all engine extras files to the specified project
-		protected virtual void AddEngineExtrasFiles(ProjectFile EngineProject)
+		protected virtual void AddEngineExtrasFiles(ProjectFile engineProject)
 		{
 		}
 
 		/// Adds additional files from the platform extensions folder
-		protected virtual void AddEngineExtensionFiles(ProjectFile EngineProject)
+		protected virtual void AddEngineExtensionFiles(ProjectFile engineProject)
 		{
 			List<string> subdirectoryNamesToExclude = [
 				"AutomationTool", //automation files are added separately to the AutomationTool project
@@ -2155,9 +2155,9 @@ namespace UnrealBuildTool
 				if (extensionDir != Unreal.EngineDirectory)
 				{
 					List<FileReference> files = SourceFileSearch.FindFiles(extensionDir, subdirectoryNamesToExclude);
-					lock (EngineProject)
+					lock (engineProject)
 					{
-						EngineProject.AddFilesToProject(files, Unreal.EngineDirectory);
+						engineProject.AddFilesToProject(files, Unreal.EngineDirectory);
 					}
 				}
 			});
@@ -2386,50 +2386,50 @@ namespace UnrealBuildTool
 		/// Validate the specified Folder. Default implementation requires
 		/// for project file names to be unique!
 		/// </summary>
-		/// <param name="Folder">Folder.</param>
-		/// <param name="PrimaryProjectFolderPath">Parent primary project folder path.</param>
-		protected virtual void Validate(PrimaryProjectFolder Folder, string PrimaryProjectFolderPath)
+		/// <param name="folder">Folder.</param>
+		/// <param name="primaryProjectFolderPath">Parent primary project folder path.</param>
+		protected virtual void Validate(PrimaryProjectFolder folder, string primaryProjectFolderPath)
 		{
-			foreach (ProjectFile curChildProject in Folder.ChildProjects)
+			foreach (ProjectFile curChildProject in folder.ChildProjects)
 			{
-				foreach (ProjectFile otherChildProject in Folder.ChildProjects)
+				foreach (ProjectFile otherChildProject in folder.ChildProjects)
 				{
 					if (curChildProject != otherChildProject)
 					{
 						if (curChildProject.ProjectFilePath.GetFileName().Equals(otherChildProject.ProjectFilePath.GetFileNameWithoutExtension(), StringComparison.OrdinalIgnoreCase))
 						{
-							throw new BuildException("Detected collision between two project files with the same path in the same primary project folder, " + otherChildProject.ProjectFilePath.FullName + " and " + curChildProject.ProjectFilePath.FullName + " (primary project folder: " + PrimaryProjectFolderPath + ")");
+							throw new BuildException("Detected collision between two project files with the same path in the same primary project folder, " + otherChildProject.ProjectFilePath.FullName + " and " + curChildProject.ProjectFilePath.FullName + " (primary project folder: " + primaryProjectFolderPath + ")");
 						}
 					}
 				}
 			}
 
-			foreach (PrimaryProjectFolder subFolder in Folder.SubFolders)
+			foreach (PrimaryProjectFolder subFolder in folder.SubFolders)
 			{
 				// If the parent folder already has a child project or file item with the same name as this sub-folder, then
 				// that's considered an error (it should never have been allowed to have a folder name that collided
 				// with project file names or file items, as that's not supported in Visual Studio.)
-				foreach (ProjectFile curChildProject in Folder.ChildProjects)
+				foreach (ProjectFile curChildProject in folder.ChildProjects)
 				{
 					if (curChildProject.ProjectFilePath.GetFileNameWithoutExtension().Equals(subFolder.FolderName, StringComparison.OrdinalIgnoreCase))
 					{
-						throw new BuildException("Detected collision between a primary project sub-folder " + subFolder.FolderName + " and a project within the outer folder " + curChildProject.ProjectFilePath + " (primary project folder: " + PrimaryProjectFolderPath + ")");
+						throw new BuildException("Detected collision between a primary project sub-folder " + subFolder.FolderName + " and a project within the outer folder " + curChildProject.ProjectFilePath + " (primary project folder: " + primaryProjectFolderPath + ")");
 					}
 				}
-				foreach (string curFile in Folder.Files)
+				foreach (string curFile in folder.Files)
 				{
 					if (Path.GetFileName(curFile).Equals(subFolder.FolderName, StringComparison.OrdinalIgnoreCase))
 					{
-						throw new BuildException("Detected collision between a primary project sub-folder " + subFolder.FolderName + " and a file within the outer folder " + curFile + " (primary project folder: " + PrimaryProjectFolderPath + ")");
+						throw new BuildException("Detected collision between a primary project sub-folder " + subFolder.FolderName + " and a file within the outer folder " + curFile + " (primary project folder: " + primaryProjectFolderPath + ")");
 					}
 				}
-				foreach (PrimaryProjectFolder curFolder in Folder.SubFolders)
+				foreach (PrimaryProjectFolder curFolder in folder.SubFolders)
 				{
 					if (curFolder != subFolder)
 					{
 						if (curFolder.FolderName.Equals(subFolder.FolderName, StringComparison.OrdinalIgnoreCase))
 						{
-							throw new BuildException("Detected collision between a primary project sub-folder " + subFolder.FolderName + " and a sibling folder " + curFolder.FolderName + " (primary project folder: " + PrimaryProjectFolderPath + ")");
+							throw new BuildException("Detected collision between a primary project sub-folder " + subFolder.FolderName + " and a sibling folder " + curFolder.FolderName + " (primary project folder: " + primaryProjectFolderPath + ")");
 						}
 					}
 				}
@@ -2747,12 +2747,12 @@ namespace UnrealBuildTool
 		}
 
 		[Obsolete("Deprecated in UE5.8. Replace with 3 paramater version of AddTargetForIntellisense")]
-		protected virtual void AddTargetForIntellisense(UEBuildTarget Target, ILogger Logger)
+		protected virtual void AddTargetForIntellisense(UEBuildTarget target, ILogger logger)
 		{
-			AddTargetForIntellisense(Target, [], Logger);
+			AddTargetForIntellisense(target, [], logger);
 		}
 
-		protected virtual void AddTargetForIntellisense(UEBuildTarget Target, IEnumerable<(UEBuildModuleCPP, CppCompileEnvironment)> Modules, ILogger Logger)
+		protected virtual void AddTargetForIntellisense(UEBuildTarget target, IEnumerable<(UEBuildModuleCPP, CppCompileEnvironment)> modules, ILogger logger)
 		{
 
 		}
@@ -2760,10 +2760,10 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Selects which platforms and build configurations we want in the project file
 		/// </summary>
-		/// <param name="IncludeAllPlatforms">True if we should include ALL platforms that are supported on this machine.  Otherwise, only desktop platforms will be included.</param>
-		/// <param name="Logger"></param>
-		/// <param name="SupportedPlatformNames">Output string for supported platforms, returned as comma-separated values.</param>
-		protected virtual void SetupSupportedPlatformsAndConfigurations(bool IncludeAllPlatforms, ILogger Logger, out string SupportedPlatformNames)
+		/// <param name="includeAllPlatforms">True if we should include ALL platforms that are supported on this machine.  Otherwise, only desktop platforms will be included.</param>
+		/// <param name="logger"></param>
+		/// <param name="supportedPlatformNames">Output string for supported platforms, returned as comma-separated values.</param>
+		protected virtual void SetupSupportedPlatformsAndConfigurations(bool includeAllPlatforms, ILogger logger, out string supportedPlatformNames)
 		{
 			StringBuilder supportedPlatformsString = new();
 
@@ -2776,7 +2776,7 @@ namespace UnrealBuildTool
 				bool isRequiredPlatform = (IsValidDesktopPlatform(platform) || ProjectPlatforms.Count > 0);
 
 				// Only include desktop platforms unless we were explicitly asked to include all platforms or restricted to a single platform.
-				if (inProjectPlatformsList && (IncludeAllPlatforms || isRequiredPlatform))
+				if (inProjectPlatformsList && (includeAllPlatforms || isRequiredPlatform))
 				{
 					// If there is a build platform present, add it to the SupportedPlatforms list
 					if (UEBuildPlatform.TryGetBuildPlatform(platform, out _))
@@ -2812,7 +2812,7 @@ namespace UnrealBuildTool
 					}
 					catch (Exception)
 					{
-						Logger.LogWarning("Invalid entry found in Configurations: {ConfigName}. Must be a member of UnrealTargetConfiguration", configName);
+						logger.LogWarning("Invalid entry found in Configurations: {ConfigName}. Must be a member of UnrealTargetConfiguration", configName);
 						continue;
 					}
 				}
@@ -2830,7 +2830,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			SupportedPlatformNames = supportedPlatformsString.ToString();
+			supportedPlatformNames = supportedPlatformsString.ToString();
 		}
 
 		/// <summary>
@@ -3804,11 +3804,11 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Gets the location for a project file
 		/// </summary>
-		/// <param name="BaseName">The base name for the project file</param>
+		/// <param name="baseName">The base name for the project file</param>
 		/// <returns>Full path to the project file</returns>
-		protected virtual FileReference GetProjectLocation(string BaseName)
+		protected virtual FileReference GetProjectLocation(string baseName)
 		{
-			return FileReference.Combine(IntermediateProjectFilesPath, BaseName + ProjectFileExtension);
+			return FileReference.Combine(IntermediateProjectFilesPath, baseName + ProjectFileExtension);
 		}
 
 		/// Adds shader source code to the specified project
@@ -3945,10 +3945,10 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Allocates a generator-specific project file object
 		/// </summary>
-		/// <param name="InitFilePath">Path to the project file</param>
-		/// <param name="BaseDir">The base directory for files within this project</param>
+		/// <param name="initFilePath">Path to the project file</param>
+		/// <param name="baseDir">The base directory for files within this project</param>
 		/// <returns>The newly allocated project file object</returns>
-		protected abstract ProjectFile AllocateProjectFile(FileReference InitFilePath, DirectoryReference BaseDir);
+		protected abstract ProjectFile AllocateProjectFile(FileReference initFilePath, DirectoryReference baseDir);
 
 		/// <summary>
 		/// Returns a list of all the known project files
@@ -3980,9 +3980,9 @@ namespace UnrealBuildTool
 		/// Writes the project files to disk
 		/// </summary>
 		/// <returns>True if successful</returns>
-		protected virtual bool WriteProjectFiles(PlatformProjectGeneratorCollection PlatformProjectGenerators, ILogger Logger)
+		protected virtual bool WriteProjectFiles(PlatformProjectGeneratorCollection platformProjectGenerators, ILogger logger)
 		{
-			using (ProgressWriter progress = new("Writing project files...", true, Logger))
+			using (ProgressWriter progress = new("Writing project files...", true, logger))
 			{
 				int totalProjectFileCount = GeneratedProjectFiles.Count + 1;    // +1 for the primary project file, which we'll save next
 
@@ -3999,7 +3999,7 @@ namespace UnrealBuildTool
 
 					using TelemetrySpan _ = UbtTracer.StartActiveSpan(curProject.ProjectFilePath.GetFileName());
 
-					if (!curProject.WriteProjectFile(SupportedPlatforms, SupportedConfigurations, PlatformProjectGenerators, Logger))
+					if (!curProject.WriteProjectFile(SupportedPlatforms, SupportedConfigurations, platformProjectGenerators, logger))
 					{
 						projectCreationFailed = true;
 						return;
@@ -4013,7 +4013,7 @@ namespace UnrealBuildTool
 					return false;
 				}
 
-				WritePrimaryProjectFile(UBTProject, PlatformProjectGenerators, Logger);
+				WritePrimaryProjectFile(UBTProject, platformProjectGenerators, logger);
 				progress.Write(totalProjectFileCount, totalProjectFileCount);
 			}
 
@@ -4023,29 +4023,29 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Writes the primary project file (e.g. Visual Studio Solution file)
 		/// </summary>
-		/// <param name="UBTProject">The UnrealBuildTool project</param>
-		/// <param name="PlatformProjectGenerators">The platform project file generators</param>
-		/// <param name="Logger"></param>
+		/// <param name="ubtProject">The UnrealBuildTool project</param>
+		/// <param name="platformProjectGenerators">The platform project file generators</param>
+		/// <param name="logger"></param>
 		/// <returns>True if successful</returns>
-		protected abstract bool WritePrimaryProjectFile(ProjectFile? UBTProject, PlatformProjectGeneratorCollection PlatformProjectGenerators, ILogger Logger);
+		protected abstract bool WritePrimaryProjectFile(ProjectFile? ubtProject, PlatformProjectGeneratorCollection platformProjectGenerators, ILogger logger);
 
 		/// <summary>
 		/// Writes any additional solution-wide debug files (e.g. UnrealVS hints)
 		/// </summary>
-		/// <param name="PlatformProjectGenerators">The platform project generators</param>
-		/// <param name="IntermediateProjectFilesPath">Intermediate project files folder</param>
-		/// <param name="Logger">Logger for output</param>
-		protected virtual void WriteDebugSolutionFiles(PlatformProjectGeneratorCollection PlatformProjectGenerators, DirectoryReference IntermediateProjectFilesPath, ILogger Logger)
+		/// <param name="platformProjectGenerators">The platform project generators</param>
+		/// <param name="intermediateProjectFilesPath">Intermediate project files folder</param>
+		/// <param name="logger">Logger for output</param>
+		protected virtual void WriteDebugSolutionFiles(PlatformProjectGeneratorCollection platformProjectGenerators, DirectoryReference intermediateProjectFilesPath, ILogger logger)
 		{
 		}
 
 		/// <summary>
 		/// Allows the generator to get additional info as needed, currently only used by Xcode projects for finding frameworks/dylibs/bundles
 		/// </summary>
-		/// <param name="PlatformProjectGenerators"></param>
-		/// <param name="Targets"></param>
-		/// <param name="Logger"></param>
-		protected virtual void AddAdditionalNativeTargetInformation(PlatformProjectGeneratorCollection PlatformProjectGenerators, List<(ProjectFile, ProjectTarget)> Targets, ILogger Logger)
+		/// <param name="platformProjectGenerators"></param>
+		/// <param name="targets"></param>
+		/// <param name="logger"></param>
+		protected virtual void AddAdditionalNativeTargetInformation(PlatformProjectGeneratorCollection platformProjectGenerators, List<(ProjectFile, ProjectTarget)> targets, ILogger logger)
 		{
 		}
 
@@ -4325,7 +4325,7 @@ namespace UnrealBuildTool
 			return value;
 		}
 
-		public virtual string[] GetTargetArguments(string[] Arguments)
+		public virtual string[] GetTargetArguments(string[] arguments)
 		{
 			// by default we do not forward any arguments to the targets
 			return [];

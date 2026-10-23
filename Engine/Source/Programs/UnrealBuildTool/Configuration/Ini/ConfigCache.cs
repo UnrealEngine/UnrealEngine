@@ -17,9 +17,9 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Delegate to add a value to an ICollection in a target object
 		/// </summary>
-		/// <param name="TargetObject">The object containing the field to be modified</param>
-		/// <param name="ValueObject">The value to add</param>
-		delegate void AddElementDelegate(object TargetObject, object? ValueObject);
+		/// <param name="targetObject">The object containing the field to be modified</param>
+		/// <param name="valueObject">The value to add</param>
+		delegate void AddElementDelegate(object targetObject, object? valueObject);
 
 		/// <summary>
 		/// Caches information about a member with a [ConfigFile] attribute in a type
@@ -204,11 +204,11 @@ namespace UnrealBuildTool
 			/// <summary>
 			/// Test whether this key is equal to another object
 			/// </summary>
-			/// <param name="Other">The object to compare against</param>
+			/// <param name="obj">The object to compare against</param>
 			/// <returns>True if the objects match, false otherwise</returns>
-			public override bool Equals(object? Other)
+			public override bool Equals(object? obj)
 			{
-				ConfigHierarchyKey? otherKey = Other as ConfigHierarchyKey;
+				ConfigHierarchyKey? otherKey = obj as ConfigHierarchyKey;
 				return otherKey != null &&
 					otherKey.Type == Type &&
 					otherKey.ProjectDir == ProjectDir &&

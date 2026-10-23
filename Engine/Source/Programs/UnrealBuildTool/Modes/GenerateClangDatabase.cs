@@ -61,17 +61,17 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Execute the command
 		/// </summary>
-		/// <param name="Arguments">Command line arguments</param>
+		/// <param name="arguments">Command line arguments</param>
 		/// <returns>Exit code</returns>
-		/// <param name="Logger"></param>
-		public async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
+		/// <param name="logger"></param>
+		public async Task<int> ExecuteAsync(CommandLineArguments arguments, ILogger logger)
 		{
-			Arguments.ApplyTo(this);
+			arguments.ApplyTo(this);
 
 			// Create the build configuration object, and read the settings
 			BuildConfiguration buildConfiguration = new();
 			XmlConfig.ApplyTo(buildConfiguration);
-			Arguments.ApplyTo(buildConfiguration);
+			arguments.ApplyTo(buildConfiguration);
 
 			// If we have specific rules on what to include, exclude anything not covered by such a rule.
 			// Otherwise, include everything not covered by explicit Exclude rules
@@ -89,7 +89,7 @@ namespace UnrealBuildTool
 			UEBuildModuleCPP.ForceAddGeneratedCodeIncludePath = true;
 
 			// Parse all the target descriptors
-			List<TargetDescriptor> targetDescriptors = TargetDescriptor.ParseCommandLine(Arguments, buildConfiguration, Logger);
+			List<TargetDescriptor> targetDescriptors = TargetDescriptor.ParseCommandLine(arguments, buildConfiguration, logger);
 
 			// Generate the compile DB for each target
 			using (ISourceFileWorkingSet workingSet = new EmptySourceFileWorkingSet())
@@ -109,14 +109,14 @@ namespace UnrealBuildTool
 					}
 
 					// Create a makefile for the target
-					Logger.LogInformation("Creating target...");
-					UEBuildTarget target = UEBuildTarget.Create(targetDescriptor, buildConfiguration, Logger);
-					UEToolChain targetToolChain = target.CreateToolchain(target.Platform, Logger);
+					logger.LogInformation("Creating target...");
+					UEBuildTarget target = UEBuildTarget.Create(targetDescriptor, buildConfiguration, logger);
+					UEToolChain targetToolChain = target.CreateToolchain(target.Platform, logger);
 
 					// Create the makefile
-					TargetMakefile makefile = await target.BuildAsync(buildConfiguration, workingSet, targetDescriptor, Logger);
+					TargetMakefile makefile = await target.BuildAsync(buildConfiguration, workingSet, targetDescriptor, logger);
 					List<LinkedAction> actions = makefile.Actions.ConvertAll(x => new LinkedAction(x, targetDescriptor));
-					ActionGraph.Link(actions, Logger);
+					ActionGraph.Link(actions, logger);
 
 					if (ExecCodeGenActions)
 					{
@@ -124,18 +124,18 @@ namespace UnrealBuildTool
 						HashSet<FileItem> prerequisiteItems = [.. makefile.Actions.SelectMany(x => x.ProducedItems).Where(x => x.HasExtension(".h") || x.HasExtension(".cpp") || x.HasExtension(".cc") || x.HasExtension(".cxx") || x.HasExtension(".c"))];
 						List<LinkedAction> prerequisiteActions = ActionGraph.GatherPrerequisiteActions(actions, prerequisiteItems);
 
-						Utils.ExecuteCustomBuildSteps(makefile.PreBuildScripts, Logger);
+						Utils.ExecuteCustomBuildSteps(makefile.PreBuildScripts, logger);
 
 						// Execute code generation actions
 						if (prerequisiteActions.Count != 0)
 						{
-							Logger.LogInformation("Executing actions that produce source files...");
+							logger.LogInformation("Executing actions that produce source files...");
 							ActionGraph.CreateDirectoriesForProducedItems(prerequisiteActions);
-							await ActionGraph.ExecuteActionsAsync(buildConfiguration, prerequisiteActions, [targetDescriptor], Logger);
+							await ActionGraph.ExecuteActionsAsync(buildConfiguration, prerequisiteActions, [targetDescriptor], logger);
 						}
 					}
 
-					Logger.LogInformation("Filtering compile actions...");
+					logger.LogInformation("Filtering compile actions...");
 
 					IEnumerable<IExternalAction> compileActions = actions
 						.Where(x => x.ActionType == ActionType.Compile)
@@ -175,7 +175,7 @@ namespace UnrealBuildTool
 					}
 				}
 
-				Logger.LogInformation("Writing database...");
+				logger.LogInformation("Writing database...");
 
 				// Write the compile database
 				DirectoryReference databaseDirectory = new(OutputDir);
@@ -194,7 +194,7 @@ namespace UnrealBuildTool
 					}
 					writer.WriteArrayEnd();
 				}
-				Logger.LogInformation("ClangDatabase written to {DatabasePath}", databaseFile.FullName);
+				logger.LogInformation("ClangDatabase written to {DatabasePath}", databaseFile.FullName);
 
 			}
 

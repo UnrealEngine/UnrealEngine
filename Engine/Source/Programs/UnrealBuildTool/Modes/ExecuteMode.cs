@@ -22,12 +22,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Main entry point
 		/// </summary>
-		/// <param name="Arguments">Command-line arguments</param>
+		/// <param name="arguments">Command-line arguments</param>
 		/// <returns>One of the values of ECompilationResult</returns>
-		/// <param name="Logger"></param>
-		public async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
+		/// <param name="logger"></param>
+		public async Task<int> ExecuteAsync(CommandLineArguments arguments, ILogger logger)
 		{
-			Arguments.ApplyTo(this);
+			arguments.ApplyTo(this);
 
 			// Read the XML configuration files
 			XmlConfig.ApplyTo(this);
@@ -35,7 +35,7 @@ namespace UnrealBuildTool
 			// Create the build configuration object, and read the settings
 			BuildConfiguration buildConfiguration = new();
 			XmlConfig.ApplyTo(buildConfiguration);
-			Arguments.ApplyTo(buildConfiguration);
+			arguments.ApplyTo(buildConfiguration);
 
 			// Read the actions file
 			List<LinkedAction> actions;
@@ -47,15 +47,15 @@ namespace UnrealBuildTool
 			// Link the action graph
 			using (UbtTracer.StartActiveSpan("ActionGraph.Link()"))
 			{
-				ActionGraph.Link(actions, Logger);
+				ActionGraph.Link(actions, logger);
 			}
 
 			// Execute the actions
 			using (UbtTracer.StartActiveSpan("ActionGraph.ExecuteActions()", initialAttributes: UbaTraceProcessor.HideFromUba))
 			{
-				List<TargetDescriptor> targetDescriptors = TargetDescriptor.ParseCommandLine(Arguments, buildConfiguration, Logger);
+				List<TargetDescriptor> targetDescriptors = TargetDescriptor.ParseCommandLine(arguments, buildConfiguration, logger);
 				ActionGraph.CreateDirectoriesForProducedItems(actions);
-				await ActionGraph.ExecuteActionsAsync(buildConfiguration, actions, targetDescriptors, Logger);
+				await ActionGraph.ExecuteActionsAsync(buildConfiguration, actions, targetDescriptors, logger);
 			}
 
 			return 0;

@@ -890,10 +890,10 @@ namespace UnrealBuildTool.GDK
 #pragma warning restore IDE0044
 
 		/// <inheritdoc/>
-		public Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
+		public Task<int> ExecuteAsync(CommandLineArguments arguments, ILogger logger)
 		{
-			Arguments.ApplyTo(this);
-			Arguments.CheckAllArgumentsUsed();
+			arguments.ApplyTo(this);
+			arguments.CheckAllArgumentsUsed();
 
 			List<AppXManifestExecutable> executables;
 			if (_executable == null || _configuration == null)
@@ -905,7 +905,7 @@ namespace UnrealBuildTool.GDK
 				executables = [ new (_configuration!.Value, _executable!, _architecture ) ];
 			}
 
-			GDKGameConfigGenerator.Create((UnrealTargetPlatform)_platform!, Logger, _outputDirectory!, _targetName, _projectFile, executables, CustomConfig: _customConfig);
+			GDKGameConfigGenerator.Create((UnrealTargetPlatform)_platform!, logger, _outputDirectory!, _targetName, _projectFile, executables, CustomConfig: _customConfig);
 
 			return Task.FromResult(0);
 		}

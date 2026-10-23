@@ -47,17 +47,17 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Execute the command
 		/// </summary>
-		/// <param name="Arguments">Command line arguments</param>
+		/// <param name="arguments">Command line arguments</param>
 		/// <returns>Exit code</returns>
-		/// <param name="Logger"></param>
-		public async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
+		/// <param name="logger"></param>
+		public async Task<int> ExecuteAsync(CommandLineArguments arguments, ILogger logger)
 		{
-			Arguments.ApplyTo(this);
+			arguments.ApplyTo(this);
 
 			// Create the build configuration object, and read the settings
 			BuildConfiguration buildConfiguration = new();
 			XmlConfig.ApplyTo(buildConfiguration);
-			Arguments.ApplyTo(buildConfiguration);
+			arguments.ApplyTo(buildConfiguration);
 
 			// Parse the filter argument
 			FileFilter? fileFilter = null;
@@ -85,7 +85,7 @@ namespace UnrealBuildTool
 			UEBuildModuleCPP.ForceAddGeneratedCodeIncludePath = true;
 
 			// Parse all the target descriptors
-			List<TargetDescriptor> targetDescriptors = TargetDescriptor.ParseCommandLine(Arguments, buildConfiguration, Logger);
+			List<TargetDescriptor> targetDescriptors = TargetDescriptor.ParseCommandLine(arguments, buildConfiguration, logger);
 
 			// Generate the compile DB for each target
 			using (ISourceFileWorkingSet workingSet = new EmptySourceFileWorkingSet())
@@ -97,7 +97,7 @@ namespace UnrealBuildTool
 				foreach (TargetDescriptor targetDescriptor in targetDescriptors)
 				{
 					// Create a makefile for the target
-					UEBuildTarget target = UEBuildTarget.Create(targetDescriptor, buildConfiguration, Logger);
+					UEBuildTarget target = UEBuildTarget.Create(targetDescriptor, buildConfiguration, logger);
 
 					// Get InputLists and build Include Filter if necessary
 					HashSet<FileReference> includeFileList = [];
@@ -106,7 +106,7 @@ namespace UnrealBuildTool
 					{
 						foreach (UEBuildModuleCPP module in binary.Modules.OfType<UEBuildModuleCPP>())
 						{
-							UEBuildModuleCPP.InputFileCollection inputFileCollection = module.FindInputFiles(target.Platform, [], Logger);
+							UEBuildModuleCPP.InputFileCollection inputFileCollection = module.FindInputFiles(target.Platform, [], logger);
 							List<FileItem> inputFiles =
 							[
 								.. inputFileCollection.HeaderFiles,
@@ -145,7 +145,7 @@ namespace UnrealBuildTool
 					int total = allModules.Count;
 
 					// Create the global compile environment for this target
-					CppCompileEnvironment globalCompileEnvironment = target.CreateCompileEnvironmentForProjectFiles(Logger);
+					CppCompileEnvironment globalCompileEnvironment = target.CreateCompileEnvironmentForProjectFiles(logger);
 
 					// Create all the binaries and modules
 					foreach (UEBuildBinary binary in target.Binaries)
@@ -157,7 +157,7 @@ namespace UnrealBuildTool
 							List<FileReference> fileList = moduleToFiles[module];
 
 							Dictionary<string, string?> preferredPathCache = [];
-							CppCompileEnvironment env = module.CreateCompileEnvironmentForIntellisense(target.Rules, binaryCompileEnvironment, Logger);
+							CppCompileEnvironment env = module.CreateCompileEnvironmentForIntellisense(target.Rules, binaryCompileEnvironment, logger);
 
 							foreach (FileReference inputFile in fileList)
 							{
@@ -177,13 +177,13 @@ namespace UnrealBuildTool
 										char pathSep = System.IO.Path.DirectorySeparatorChar;
 										if (include.Contains("/Private/", StringComparison.Ordinal) && s_publicDirectories.Any(dir => inputFile.FullName.Contains($"{pathSep}{dir}{pathSep}", StringComparison.Ordinal)))
 										{
-											Logger.LogError("{FileName}({LineNumber}): Can not update #include '{Include}' in the public file because it may break external code that uses it.", inputFile.FullName, lineNumber, include);
+											logger.LogError("{FileName}({LineNumber}): Can not update #include '{Include}' in the public file because it may break external code that uses it.", inputFile.FullName, lineNumber, include);
 											continue;
 										}
 
 										if (include.Contains("..", StringComparison.Ordinal))
 										{
-											Logger.LogError("{FileName}({LineNumber}): Can not update #include '{Include}', relative pathing is not currently handled.", inputFile.FullName, lineNumber, include);
+											logger.LogError("{FileName}({LineNumber}): Can not update #include '{Include}', relative pathing is not currently handled.", inputFile.FullName, lineNumber, include);
 											continue;
 										}
 
@@ -215,7 +215,7 @@ namespace UnrealBuildTool
 
 											if (foundIncludeFile != null && !includeFileList.Contains(foundIncludeFile))
 											{
-												Logger.LogInformation("{FileName}({LineNumber}): Skipping '{Include}' because it is filtered out.", inputFile.FullName, lineNumber, include);
+												logger.LogInformation("{FileName}({LineNumber}): Skipping '{Include}' because it is filtered out.", inputFile.FullName, lineNumber, include);
 												preferredInclude = include;
 												preferredPathCache[include] = preferredInclude;
 												continue;
@@ -226,7 +226,7 @@ namespace UnrealBuildTool
 												string fullPath = foundIncludeFile.FullName.Replace('\\', '/');
 												if (fullPath.Contains("ThirdParty", StringComparison.Ordinal))
 												{
-													Logger.LogInformation("{FileName}({LineNumber}): Skipping '{Include}' because it is a third party header.", inputFile.FullName, lineNumber, include);
+													logger.LogInformation("{FileName}({LineNumber}): Skipping '{Include}' because it is a third party header.", inputFile.FullName, lineNumber, include);
 													preferredInclude = include;
 													preferredPathCache[include] = preferredInclude;
 													continue;
@@ -236,14 +236,14 @@ namespace UnrealBuildTool
 												if (String.Equals(System.IO.Directory.GetParent(fullPath)?.FullName, System.IO.Directory.GetParent(inputFile.FullName)?.FullName, StringComparison.OrdinalIgnoreCase) &&
 													String.Equals(include, System.IO.Path.GetFileName(fullPath), StringComparison.OrdinalIgnoreCase))
 												{
-													Logger.LogInformation("{FileName}({LineNumber}): Using '{Include}' because it is in the same directory.", inputFile.FullName, lineNumber, include);
+													logger.LogInformation("{FileName}({LineNumber}): Using '{Include}' because it is in the same directory.", inputFile.FullName, lineNumber, include);
 													preferredInclude = include;
 												}
 												else
 												{
 													if (!fullPath.Contains(s_unrealRootDirectory, StringComparison.Ordinal))
 													{
-														Logger.LogInformation("{FileName}({LineNumber}): Skipping '{Include}' because it isn't under the Unreal root directory.", inputFile.FullName, lineNumber, include);
+														logger.LogInformation("{FileName}({LineNumber}): Skipping '{Include}' because it isn't under the Unreal root directory.", inputFile.FullName, lineNumber, include);
 													}
 													else
 													{
@@ -256,7 +256,7 @@ namespace UnrealBuildTool
 															// Is the current include a shortened version of the preferred include path?
 															if (preferredInclude != include && preferredInclude.Contains(include, StringComparison.Ordinal))
 															{
-																Logger.LogInformation("{FileName}({LineNumber}): Using '{Include}' because it is shorter than '{PreferredInclude}'.", inputFile.FullName, lineNumber, include, preferredInclude);
+																logger.LogInformation("{FileName}({LineNumber}): Using '{Include}' because it is shorter than '{PreferredInclude}'.", inputFile.FullName, lineNumber, include, preferredInclude);
 																preferredInclude = include;
 															}
 														}
@@ -293,14 +293,14 @@ namespace UnrealBuildTool
 
 											if (preferredInclude == null)
 											{
-												Logger.LogInformation("{FileName}({LineNumber}): Could not find path to '{IncludePath}'", inputFile.FullName, lineNumber, include);
+												logger.LogInformation("{FileName}({LineNumber}): Could not find path to '{IncludePath}'", inputFile.FullName, lineNumber, include);
 												continue;
 											}
 										}
 
 										if (ForceUpdate || (preferredInclude != null && include != preferredInclude))
 										{
-											Logger.LogInformation("{FileName}({LineNumber}): Updated '{OldInclude}' -> '{NewInclude}'", inputFile.FullName, lineNumber, include, preferredInclude);
+											logger.LogInformation("{FileName}({LineNumber}): Updated '{OldInclude}' -> '{NewInclude}'", inputFile.FullName, lineNumber, include, preferredInclude);
 											text[i] = line.Replace(include, preferredInclude, StringComparison.Ordinal);
 											updatedText = true;
 											linesUpdated.Add(i);
@@ -317,7 +317,7 @@ namespace UnrealBuildTool
 
 									if (!NoOutput)
 									{
-										Logger.LogInformation("Updating {IncludePath}", inputFile.FullName);
+										logger.LogInformation("Updating {IncludePath}", inputFile.FullName);
 										try
 										{
 											if (CheckoutWithP4)
@@ -333,13 +333,13 @@ namespace UnrealBuildTool
 										}
 										catch (Exception ex)
 										{
-											Logger.LogWarning("Failed to write to file: {Exception}", ex);
+											logger.LogWarning("Failed to write to file: {Exception}", ex);
 										}
 									}
 								}
 							}
 
-							Logger.LogInformation("[{Index}/{Total}] Processed Module {Name} ({Files} files)", ++index, total, module.Name, fileList.Count);
+							logger.LogInformation("[{Index}/{Total}] Processed Module {Name} ({Files} files)", ++index, total, module.Name, fileList.Count);
 
 							scannedModules.Add(module);
 						}

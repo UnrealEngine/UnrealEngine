@@ -18,16 +18,16 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Read the action from an archive
 		/// </summary>
-		/// <param name="Reader">Reader for the action</param>
+		/// <param name="reader">Reader for the action</param>
 		/// <returns>New action</returns>
-		IExternalAction Read(BinaryArchiveReader Reader);
+		IExternalAction Read(BinaryArchiveReader reader);
 
 		/// <summary>
 		/// Writes an action to an archive
 		/// </summary>
-		/// <param name="Writer">Writer for the archive</param>
-		/// <param name="Action">The action to write</param>
-		void Write(BinaryArchiveWriter Writer, IExternalAction Action);
+		/// <param name="writer">Writer for the archive</param>
+		/// <param name="action">The action to write</param>
+		void Write(BinaryArchiveWriter writer, IExternalAction action);
 	}
 
 	/// <summary>
@@ -40,24 +40,24 @@ namespace UnrealBuildTool
 		public Type Type => typeof(TAction);
 
 		/// <inheritdoc/>
-		IExternalAction IActionSerializer.Read(BinaryArchiveReader Reader) => Read(Reader);
+		IExternalAction IActionSerializer.Read(BinaryArchiveReader reader) => Read(reader);
 
 		/// <inheritdoc/>
-		void IActionSerializer.Write(BinaryArchiveWriter Writer, IExternalAction Action) => Write(Writer, (TAction)Action);
+		void IActionSerializer.Write(BinaryArchiveWriter writer, IExternalAction action) => Write(writer, (TAction)action);
 
 		/// <summary>
 		/// Read the action from an archive
 		/// </summary>
-		/// <param name="Reader">Reader for the action</param>
+		/// <param name="reader">Reader for the action</param>
 		/// <returns>New action</returns>
-		public abstract TAction Read(BinaryArchiveReader Reader);
+		public abstract TAction Read(BinaryArchiveReader reader);
 
 		/// <summary>
 		/// Writes an action to an archive
 		/// </summary>
-		/// <param name="Writer">Writer for the archive</param>
-		/// <param name="Action">The action to write</param>
-		public abstract void Write(BinaryArchiveWriter Writer, TAction Action);
+		/// <param name="writer">Writer for the archive</param>
+		/// <param name="action">The action to write</param>
+		public abstract void Write(BinaryArchiveWriter writer, TAction action);
 	}
 
 	/// <summary>

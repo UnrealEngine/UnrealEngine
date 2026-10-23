@@ -41,32 +41,32 @@ namespace UnrealBuildTool
 			return null;
 		}
 
-		public override bool TryConvertVersionToInt(string? StringValue, out ulong OutValue, string? Hint)
+		public override bool TryConvertVersionToInt(string? stringValue, out ulong outValue, string? hint)
 		{
-			OutValue = 0;
+			outValue = 0;
 
-			if (StringValue == null)
+			if (stringValue == null)
 			{
 				return false;
 			}
 
-			Match result = Regex.Match(StringValue, @"^(\d+).(\d+).(\d+)");
+			Match result = Regex.Match(stringValue, @"^(\d+).(\d+).(\d+)");
 			if (result.Success)
 			{
 				// 8 bits for major, 8 for minor, 16 for build - we ignore patch (ie the 1234 in 10.0.14031.1234)
-				OutValue |= UInt64.Parse(result.Groups[1].Value) << 24;
-				OutValue |= UInt64.Parse(result.Groups[2].Value) << 16;
-				OutValue |= UInt64.Parse(result.Groups[3].Value) << 0;
+				outValue |= UInt64.Parse(result.Groups[1].Value) << 24;
+				outValue |= UInt64.Parse(result.Groups[2].Value) << 16;
+				outValue |= UInt64.Parse(result.Groups[3].Value) << 0;
 
 				return true;
 			}
 
-			result = Regex.Match(StringValue, @"^(\d+).(\d+)");
+			result = Regex.Match(stringValue, @"^(\d+).(\d+)");
 			if (result.Success)
 			{
 				// 8 bits for major, 8 for minor - ignore build and patch
-				OutValue |= UInt64.Parse(result.Groups[1].Value) << 24;
-				OutValue |= UInt64.Parse(result.Groups[2].Value) << 16;
+				outValue |= UInt64.Parse(result.Groups[1].Value) << 24;
+				outValue |= UInt64.Parse(result.Groups[2].Value) << 16;
 
 				return true;
 			}

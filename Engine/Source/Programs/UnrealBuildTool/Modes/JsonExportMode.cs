@@ -23,23 +23,23 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Execute this command
 		/// </summary>
-		/// <param name="Arguments">Command line arguments</param>
+		/// <param name="arguments">Command line arguments</param>
 		/// <returns>Exit code (always zero)</returns>
-		/// <param name="Logger"></param>
-		public async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
+		/// <param name="logger"></param>
+		public async Task<int> ExecuteAsync(CommandLineArguments arguments, ILogger logger)
 		{
-			Arguments.ApplyTo(this);
+			arguments.ApplyTo(this);
 
 			// Create the build configuration object, and read the settings
 			BuildConfiguration buildConfiguration = new();
 			XmlConfig.ApplyTo(buildConfiguration);
-			Arguments.ApplyTo(buildConfiguration);
+			arguments.ApplyTo(buildConfiguration);
 
-			List<TargetDescriptor> targetDescriptors = TargetDescriptor.ParseCommandLine(Arguments, buildConfiguration, Logger);
+			List<TargetDescriptor> targetDescriptors = TargetDescriptor.ParseCommandLine(arguments, buildConfiguration, logger);
 			foreach (TargetDescriptor targetDescriptor in targetDescriptors)
 			{
 				// Create the target
-				UEBuildTarget target = UEBuildTarget.Create(targetDescriptor, buildConfiguration, Logger);
+				UEBuildTarget target = UEBuildTarget.Create(targetDescriptor, buildConfiguration, logger);
 
 				// Get the output file
 				FileReference? outputFile = targetDescriptor.AdditionalArguments.GetFileReferenceOrDefault("-OutputFile=", null);
@@ -56,9 +56,9 @@ namespace UnrealBuildTool
 #pragma warning restore CA2000
 					{
 						// Create the makefile
-						TargetMakefile makefile = await target.BuildAsync(buildConfiguration, workingSet, targetDescriptor, Logger);
+						TargetMakefile makefile = await target.BuildAsync(buildConfiguration, workingSet, targetDescriptor, logger);
 						List<LinkedAction> actions = makefile.Actions.ConvertAll(x => new LinkedAction(x, targetDescriptor));
-						ActionGraph.Link(actions, Logger);
+						ActionGraph.Link(actions, logger);
 
 						// Filter all the actions to execute
 						HashSet<FileItem> prerequisiteItems = [.. makefile.Actions.SelectMany(x => x.ProducedItems).Where(x => x.HasExtension(".h") || x.HasExtension(".cpp"))];
@@ -67,15 +67,15 @@ namespace UnrealBuildTool
 						// Execute these actions
 						if (prerequisiteActions.Count > 0)
 						{
-							Logger.LogInformation("Executing actions that produce source files...");
+							logger.LogInformation("Executing actions that produce source files...");
 							ActionGraph.CreateDirectoriesForProducedItems(prerequisiteActions);
-							await ActionGraph.ExecuteActionsAsync(buildConfiguration, prerequisiteActions, [targetDescriptor], Logger);
+							await ActionGraph.ExecuteActionsAsync(buildConfiguration, prerequisiteActions, [targetDescriptor], logger);
 						}
 					}
 				}
 
 				// Write the output file
-				Logger.LogInformation("Writing {OutputFile}...", outputFile);
+				logger.LogInformation("Writing {OutputFile}...", outputFile);
 				target.ExportJson(outputFile);
 			}
 			return 0;

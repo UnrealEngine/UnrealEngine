@@ -119,11 +119,11 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Writes the primary project file (e.g. Visual Studio Solution file)
 		/// </summary>
-		/// <param name="UBTProject">The UnrealBuildTool project</param>
-		/// <param name="PlatformProjectGenerators">The registered platform project generators</param>
+		/// <param name="ubtProject">The UnrealBuildTool project</param>
+		/// <param name="platformProjectGenerators">The registered platform project generators</param>
 		/// <returns>True if successful</returns>
-		/// <param name="Logger"></param>
-		protected override bool WritePrimaryProjectFile(ProjectFile? UBTProject, PlatformProjectGeneratorCollection PlatformProjectGenerators, ILogger Logger)
+		/// <param name="logger"></param>
+		protected override bool WritePrimaryProjectFile(ProjectFile? ubtProject, PlatformProjectGeneratorCollection platformProjectGenerators, ILogger logger)
 		{
 			return true;
 		}
@@ -634,9 +634,9 @@ namespace UnrealBuildTool
 
 		#region ProjectFileGenerator implementation
 
-		protected override bool WriteProjectFiles(PlatformProjectGeneratorCollection PlatformProjectGenerators, ILogger Logger)
+		protected override bool WriteProjectFiles(PlatformProjectGeneratorCollection platformProjectGenerators, ILogger logger)
 		{
-			return WriteCMakeLists(Logger);
+			return WriteCMakeLists(logger);
 		}
 
 		/// <summary>
@@ -654,11 +654,11 @@ namespace UnrealBuildTool
 		/// </summary>
 		protected bool IncludeTVOSTargets = false;
 
-		protected override void ConfigureProjectFileGeneration(string[] Arguments, ref bool IncludeAllPlatforms, ILogger Logger)
+		protected override void ConfigureProjectFileGeneration(string[] arguments, ref bool includeAllPlatforms, ILogger logger)
 		{
-			base.ConfigureProjectFileGeneration(Arguments, ref IncludeAllPlatforms, Logger);
+			base.ConfigureProjectFileGeneration(arguments, ref includeAllPlatforms, logger);
 			// Check for minimal build targets to speed up cmake processing
-			foreach (string curArgument in Arguments)
+			foreach (string curArgument in arguments)
 			{
 				switch (curArgument.ToUpperInvariant())
 				{
@@ -678,92 +678,92 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Allocates a generator-specific project file object
 		/// </summary>
-		/// <param name="InitFilePath">Path to the project file</param>
-		/// <param name="BaseDir">The base directory for files within this project</param>
+		/// <param name="initFilePath">Path to the project file</param>
+		/// <param name="baseDir">The base directory for files within this project</param>
 		/// <returns>The newly allocated project file object</returns>
-		protected override ProjectFile AllocateProjectFile(FileReference InitFilePath, DirectoryReference BaseDir)
+		protected override ProjectFile AllocateProjectFile(FileReference initFilePath, DirectoryReference baseDir)
 		{
-			return new CMakefileProjectFile(InitFilePath, BaseDir);
+			return new CMakefileProjectFile(initFilePath, baseDir);
 		}
 
-		public override void CleanProjectFiles(DirectoryReference InPrimaryProjectDirectory, string InPrimaryProjectName, DirectoryReference InIntermediateProjectFilesDirectory, ILogger Logger)
+		public override void CleanProjectFiles(DirectoryReference inPrimaryProjectDirectory, string inPrimaryProjectName, DirectoryReference inIntermediateProjectFilesDirectory, ILogger logger)
 		{
 			// Remove Project File
-			FileReference primaryProjectFile = FileReference.Combine(InPrimaryProjectDirectory, ProjectFileName);
+			FileReference primaryProjectFile = FileReference.Combine(inPrimaryProjectDirectory, ProjectFileName);
 			if (FileReference.Exists(primaryProjectFile))
 			{
 				FileReference.Delete(primaryProjectFile);
 			}
 
 			// Remove Headers Files
-			FileReference engineHeadersFile = FileReference.Combine(InIntermediateProjectFilesDirectory, CMakeEngineHeadersFileName);
+			FileReference engineHeadersFile = FileReference.Combine(inIntermediateProjectFilesDirectory, CMakeEngineHeadersFileName);
 			if (FileReference.Exists(engineHeadersFile))
 			{
 				FileReference.Delete(engineHeadersFile);
 			}
-			FileReference projectHeadersFile = FileReference.Combine(InIntermediateProjectFilesDirectory, CMakeProjectHeadersFileName);
+			FileReference projectHeadersFile = FileReference.Combine(inIntermediateProjectFilesDirectory, CMakeProjectHeadersFileName);
 			if (FileReference.Exists(projectHeadersFile))
 			{
 				FileReference.Delete(projectHeadersFile);
 			}
 
 			// Remove Sources Files
-			FileReference engineSourcesFile = FileReference.Combine(InIntermediateProjectFilesDirectory, CMakeEngineSourcesFileName);
+			FileReference engineSourcesFile = FileReference.Combine(inIntermediateProjectFilesDirectory, CMakeEngineSourcesFileName);
 			if (FileReference.Exists(engineSourcesFile))
 			{
 				FileReference.Delete(engineSourcesFile);
 			}
-			FileReference projectSourcesFile = FileReference.Combine(InIntermediateProjectFilesDirectory, CMakeProjectSourcesFileName);
+			FileReference projectSourcesFile = FileReference.Combine(inIntermediateProjectFilesDirectory, CMakeProjectSourcesFileName);
 			if (FileReference.Exists(projectSourcesFile))
 			{
 				FileReference.Delete(projectSourcesFile);
 			}
 
 			// Remove Includes File
-			FileReference includeFile = FileReference.Combine(InIntermediateProjectFilesDirectory, CMakeIncludesFileName);
+			FileReference includeFile = FileReference.Combine(inIntermediateProjectFilesDirectory, CMakeIncludesFileName);
 			if (FileReference.Exists(includeFile))
 			{
 				FileReference.Delete(includeFile);
 			}
 
 			// Remove CSharp Files
-			FileReference engineCSFile = FileReference.Combine(InIntermediateProjectFilesDirectory, CMakeEngineCSFileName);
+			FileReference engineCSFile = FileReference.Combine(inIntermediateProjectFilesDirectory, CMakeEngineCSFileName);
 			if (FileReference.Exists(engineCSFile))
 			{
 				FileReference.Delete(engineCSFile);
 			}
-			FileReference projectCSFile = FileReference.Combine(InIntermediateProjectFilesDirectory, CMakeProjectCSFileName);
+			FileReference projectCSFile = FileReference.Combine(inIntermediateProjectFilesDirectory, CMakeProjectCSFileName);
 			if (FileReference.Exists(projectCSFile))
 			{
 				FileReference.Delete(projectCSFile);
 			}
 
 			// Remove Config Files
-			FileReference engineConfigFile = FileReference.Combine(InIntermediateProjectFilesDirectory, CMakeEngineConfigsFileName);
+			FileReference engineConfigFile = FileReference.Combine(inIntermediateProjectFilesDirectory, CMakeEngineConfigsFileName);
 			if (FileReference.Exists(engineConfigFile))
 			{
 				FileReference.Delete(engineConfigFile);
 			}
-			FileReference projectConfigsFile = FileReference.Combine(InIntermediateProjectFilesDirectory, CMakeProjectConfigsFileName);
+			FileReference projectConfigsFile = FileReference.Combine(inIntermediateProjectFilesDirectory, CMakeProjectConfigsFileName);
 			if (FileReference.Exists(projectConfigsFile))
 			{
 				FileReference.Delete(projectConfigsFile);
 			}
 
 			// Remove Config Files
-			FileReference engineShadersFile = FileReference.Combine(InIntermediateProjectFilesDirectory, CMakeEngineShadersFileName);
+			FileReference engineShadersFile = FileReference.Combine(inIntermediateProjectFilesDirectory, CMakeEngineShadersFileName);
 			if (FileReference.Exists(engineShadersFile))
 			{
 				FileReference.Delete(engineShadersFile);
 			}
-			FileReference projectShadersFile = FileReference.Combine(InIntermediateProjectFilesDirectory, CMakeProjectShadersFileName);
+			FileReference projectShadersFile = FileReference.Combine(inIntermediateProjectFilesDirectory, CMakeProjectShadersFileName);
 			if (FileReference.Exists(projectShadersFile))
 			{
 				FileReference.Delete(projectShadersFile);
 			}
 
 			// Remove Definitions File
-			FileReference definitionsFile = FileReference.Combine(InIntermediateProjectFilesDirectory, CMakeDefinitionsFileName);
+			FileReference definitionsFile = FileReference.Combine(inIntermediateProjectFilesDirectory, CMakeDefinitionsFileName);
 			if (FileReference.Exists(definitionsFile))
 			{
 				FileReference.Delete(definitionsFile);

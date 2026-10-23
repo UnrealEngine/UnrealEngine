@@ -70,44 +70,44 @@ namespace UnrealBuildTool
 		}
 
 		/// <inheritdoc/>
-		public override string GetVisualStudioPlatformName(VSSettings InVSSettings)
+		public override string GetVisualStudioPlatformName(VSSettings inVSSettings)
 		{
-			if (InVSSettings.Platform == UnrealTargetPlatform.Win64)
+			if (inVSSettings.Platform == UnrealTargetPlatform.Win64)
 			{
-				if (InVSSettings.Architecture == UnrealArch.Arm64)
+				if (inVSSettings.Architecture == UnrealArch.Arm64)
 				{
 					return "arm64";
 				}
-				else if (InVSSettings.Architecture == UnrealArch.Arm64ec)
+				else if (inVSSettings.Architecture == UnrealArch.Arm64ec)
 				{
 					return "arm64ec";
 				}
 				return "x64";
 			}
-			return InVSSettings.Platform.ToString();
+			return inVSSettings.Platform.ToString();
 		}
 
 		/// <inheritdoc/>
-		public override string GetVisualStudioUserFileStrings(VisualStudioUserFileSettings VCUserFileSettings, VSSettings InVSSettings, string InConditionString, TargetRules InTargetRules, FileReference TargetRulesPath, FileReference ProjectFilePath, FileReference? NMakeOutputPath, string ProjectName, string UProjectPath, string? ForeignUProjectPath)
+		public override string GetVisualStudioUserFileStrings(VisualStudioUserFileSettings vcUserFileSettings, VSSettings inVSSettings, string inConditionString, TargetRules inTargetRules, FileReference targetRulesPath, FileReference projectFilePath, FileReference? nMakeOutputPath, string projectName, string uProjectPath, string? foreignUProjectPath)
 		{
 			StringBuilder vcUserFileContent = new();
 
-			string localOrRemoteString = InVSSettings.Architecture == null || (InVSSettings.Architecture.Value.bIsX64 == UnrealArch.Host.Value.bIsX64)
+			string localOrRemoteString = inVSSettings.Architecture == null || (inVSSettings.Architecture.Value.bIsX64 == UnrealArch.Host.Value.bIsX64)
 				? "Local" : "Remote";
 
-			vcUserFileContent.AppendLine("  <PropertyGroup {0}>", InConditionString);
-			if (InTargetRules.Type != TargetType.Game)
+			vcUserFileContent.AppendLine("  <PropertyGroup {0}>", inConditionString);
+			if (inTargetRules.Type != TargetType.Game)
 			{
 				string debugOptions = "";
 
-				if (ForeignUProjectPath != null)
+				if (foreignUProjectPath != null)
 				{
-					debugOptions += ForeignUProjectPath;
+					debugOptions += foreignUProjectPath;
 					debugOptions += " -skipcompile";
 				}
-				else if (InTargetRules.Type == TargetType.Editor && InTargetRules.ProjectFile != null)
+				else if (inTargetRules.Type == TargetType.Editor && inTargetRules.ProjectFile != null)
 				{
-					debugOptions += ProjectName;
+					debugOptions += projectName;
 				}
 
 				vcUserFileContent.AppendLine($"    <{localOrRemoteString}DebuggerCommandArguments>{debugOptions}</{localOrRemoteString}DebuggerCommandArguments>");
@@ -120,45 +120,45 @@ namespace UnrealBuildTool
 		}
 
 		/// <inheritdoc/>
-		public override void GetVisualStudioPathsEntries(VSSettings InVSSettings, TargetType TargetType, FileReference TargetRulesPath, FileReference ProjectFilePath, FileReference NMakeOutputPath, StringBuilder ProjectFileBuilder)
+		public override void GetVisualStudioPathsEntries(VSSettings inVSSettings, TargetType targetType, FileReference targetRulesPath, FileReference projectFilePath, FileReference nMakeOutputPath, StringBuilder projectFileBuilder)
 		{
-			base.GetVisualStudioPathsEntries(InVSSettings, TargetType, TargetRulesPath, ProjectFilePath, NMakeOutputPath, ProjectFileBuilder);
+			base.GetVisualStudioPathsEntries(inVSSettings, targetType, targetRulesPath, projectFilePath, nMakeOutputPath, projectFileBuilder);
 
 			if (ConfigureVSRemoteDebugger && 
-				(TargetType == TargetType.Game || TargetType == TargetType.Client || TargetType == TargetType.Server) &&
-				GetRemoteDebugProperties(InVSSettings, out string? remoteDebugMachine))
+				(targetType == TargetType.Game || targetType == TargetType.Client || targetType == TargetType.Server) &&
+				GetRemoteDebugProperties(inVSSettings, out string? remoteDebugMachine))
 			{			
-				string targetName = TargetRulesPath.GetFileNameWithoutAnyExtensions();
-				string remoteDeployFolder = (InVSSettings.Platform == UnrealTargetPlatform.Win64) ? targetName : $"{targetName}_{InVSSettings.Platform}";
-				DirectoryReference baseDir = DirectoryReference.Combine(NMakeOutputPath.Directory, @"..\..\..");
+				string targetName = targetRulesPath.GetFileNameWithoutAnyExtensions();
+				string remoteDeployFolder = (inVSSettings.Platform == UnrealTargetPlatform.Win64) ? targetName : $"{targetName}_{inVSSettings.Platform}";
+				DirectoryReference baseDir = DirectoryReference.Combine(nMakeOutputPath.Directory, @"..\..\..");
 
 				DirectoryReference remoteWorkingDir = DirectoryReference.Combine( new DirectoryReference(RemoteWinRoot), remoteDeployFolder);
-				FileReference remoteDebugCommand = FileReference.Combine(remoteWorkingDir, NMakeOutputPath.Directory.MakeRelativeTo(baseDir), NMakeOutputPath.GetFileName());
+				FileReference remoteDebugCommand = FileReference.Combine(remoteWorkingDir, nMakeOutputPath.Directory.MakeRelativeTo(baseDir), nMakeOutputPath.GetFileName());
 				string remoteAuthentication = RemoteDebuggerAuthentication ? "RemoteWithAuthentication" : "RemoteWithoutAuthentication";
 				string outDir = ProjectFile.NormalizeProjectPath(baseDir); // need to override OutDir for remote debugging so that VS deploys the executable relative to the project root, not the engine root
 
-				ProjectFileBuilder.AppendLine($"    <OutDir>{outDir}</OutDir>");
-				ProjectFileBuilder.AppendLine($"    <DeploymentDirectory>{remoteWorkingDir}</DeploymentDirectory>");
-				ProjectFileBuilder.AppendLine($"    <RemoteDebuggerCommand>{remoteDebugCommand}</RemoteDebuggerCommand>");
-				ProjectFileBuilder.AppendLine($"    <RemoteDebuggerWorkingDirectory>{remoteDebugCommand.Directory}</RemoteDebuggerWorkingDirectory>");
-				ProjectFileBuilder.AppendLine($"    <RemoteDebuggerServerName>{remoteDebugMachine}</RemoteDebuggerServerName>");
-				ProjectFileBuilder.AppendLine($"    <RemoteDebuggerDebuggerType>NativeOnly</RemoteDebuggerDebuggerType>");
-				ProjectFileBuilder.AppendLine($"    <RemoteDebuggerDeployCppRuntime>false</RemoteDebuggerDeployCppRuntime>");
-				ProjectFileBuilder.AppendLine($"    <RemoteDebuggerConnection>{remoteAuthentication}</RemoteDebuggerConnection>");
+				projectFileBuilder.AppendLine($"    <OutDir>{outDir}</OutDir>");
+				projectFileBuilder.AppendLine($"    <DeploymentDirectory>{remoteWorkingDir}</DeploymentDirectory>");
+				projectFileBuilder.AppendLine($"    <RemoteDebuggerCommand>{remoteDebugCommand}</RemoteDebuggerCommand>");
+				projectFileBuilder.AppendLine($"    <RemoteDebuggerWorkingDirectory>{remoteDebugCommand.Directory}</RemoteDebuggerWorkingDirectory>");
+				projectFileBuilder.AppendLine($"    <RemoteDebuggerServerName>{remoteDebugMachine}</RemoteDebuggerServerName>");
+				projectFileBuilder.AppendLine($"    <RemoteDebuggerDebuggerType>NativeOnly</RemoteDebuggerDebuggerType>");
+				projectFileBuilder.AppendLine($"    <RemoteDebuggerDeployCppRuntime>false</RemoteDebuggerDeployCppRuntime>");
+				projectFileBuilder.AppendLine($"    <RemoteDebuggerConnection>{remoteAuthentication}</RemoteDebuggerConnection>");
 
 				// default to remote debugging for other architectures
-				if (InVSSettings.Architecture != null && InVSSettings.Architecture.Value.bIsX64 != UnrealArch.Host.Value.bIsX64)
+				if (inVSSettings.Architecture != null && inVSSettings.Architecture.Value.bIsX64 != UnrealArch.Host.Value.bIsX64)
 				{
-					ProjectFileBuilder.AppendLine($"    <DebuggerFlavor>WindowsRemoteDebugger</DebuggerFlavor>");
+					projectFileBuilder.AppendLine($"    <DebuggerFlavor>WindowsRemoteDebugger</DebuggerFlavor>");
 				}
 			}
 		}
 
 		/// <inheritdoc/>
-		public override bool GetVisualStudioDeploymentEnabled(VSSettings InVSSettings)
+		public override bool GetVisualStudioDeploymentEnabled(VSSettings inVSSettings)
 		{
 			// remote debugging requires deployment
-			if (ConfigureVSRemoteDebugger && GetRemoteDebugProperties(InVSSettings, out _))
+			if (ConfigureVSRemoteDebugger && GetRemoteDebugProperties(inVSSettings, out _))
 			{
 				return true;
 			}
@@ -173,10 +173,10 @@ namespace UnrealBuildTool
 		}
 
 		/// <inheritdoc/>
-		public override IList<string> GetSystemIncludePaths(UEBuildTarget InTarget)
+		public override IList<string> GetSystemIncludePaths(UEBuildTarget inTarget)
 		{
 			List<string> result = [];
-			foreach (DirectoryReference path in InTarget.Rules.WindowsPlatform.Environment!.IncludePaths)
+			foreach (DirectoryReference path in inTarget.Rules.WindowsPlatform.Environment!.IncludePaths)
 			{
 				result.Add(path.FullName);
 			}
@@ -184,7 +184,7 @@ namespace UnrealBuildTool
 			return result;
 		}
 
-		protected virtual bool GetRemoteDebugProperties(VSSettings InVSSettings, [NotNullWhen(true)] out string? remoteDebugMachine)
+		protected virtual bool GetRemoteDebugProperties(VSSettings inVSSettings, [NotNullWhen(true)] out string? remoteDebugMachine)
 		{
 			remoteDebugMachine = null;
 
@@ -195,9 +195,9 @@ namespace UnrealBuildTool
 			}
 
 			// check for the default remote device for the current architecture
-			if (InVSSettings.Architecture != null)
+			if (inVSSettings.Architecture != null)
 			{
-				if (((UnrealArch)InVSSettings.Architecture).bIsX64)
+				if (((UnrealArch)inVSSettings.Architecture).bIsX64)
 				{
 					remoteDebugMachine = RemoteDebugMachineX64;
 				}
@@ -212,7 +212,7 @@ namespace UnrealBuildTool
 			{
 				// read device names from the engine ini. must already be paired
 				// best place is %LOCALAPPDATA%\Unreal Engine\Engine\Config\UserEngine.ini
-				ConfigHierarchy engineConfig = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, null, InVSSettings.Platform);
+				ConfigHierarchy engineConfig = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, null, inVSSettings.Platform);
 				if (engineConfig.GetArray("RemoteWin", "DeviceNames", out List<string>? deviceNames) && deviceNames != null && deviceNames.Count > 0)
 				{
 					remoteDebugMachine = deviceNames[0];

@@ -635,10 +635,10 @@ namespace UnrealBuildTool.Modes
 		/// <summary>
 		/// Execute the command
 		/// </summary>
-		/// <param name="Arguments">Command line arguments</param>
+		/// <param name="arguments">Command line arguments</param>
 		/// <returns>Exit code</returns>
-		/// <param name="Logger"></param>
-		public async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
+		/// <param name="logger"></param>
+		public async Task<int> ExecuteAsync(CommandLineArguments arguments, ILogger logger)
 		{
 			try
 			{
@@ -655,16 +655,16 @@ namespace UnrealBuildTool.Modes
 				UhtTables tables = new();
 
 				// Initialize the config
-				UhtConfigImpl config = new(Arguments);
+				UhtConfigImpl config = new(arguments);
 
 				// Parse the global options
-				UhtGlobalOptions options = new(Arguments);
+				UhtGlobalOptions options = new(arguments);
 				int targetArgumentIndex = -1;
-				if (Arguments.GetPositionalArgumentCount() == 0)
+				if (arguments.GetPositionalArgumentCount() == 0)
 				{
-					for (int index = 0; index < Arguments.Count; ++index)
+					for (int index = 0; index < arguments.Count; ++index)
 					{
-						if (Arguments[index].StartsWith("-Target", StringComparison.OrdinalIgnoreCase))
+						if (arguments[index].StartsWith("-Target", StringComparison.OrdinalIgnoreCase))
 						{
 							targetArgumentIndex = index;
 							break;
@@ -672,7 +672,7 @@ namespace UnrealBuildTool.Modes
 					}
 				}
 				int requiredArgCount = targetArgumentIndex >= 0 ? 0 : 2;
-				if (Arguments.GetPositionalArgumentCount() != requiredArgCount || options.GetHelp)
+				if (arguments.GetPositionalArgumentCount() != requiredArgCount || options.GetHelp)
 				{
 					PrintUsage(tables.ExporterTable, config);
 					return options.GetHelp ? (int)CompilationResult.Succeeded : (int)CompilationResult.OtherCompilationError;
@@ -686,26 +686,26 @@ namespace UnrealBuildTool.Modes
 					// Create the build configuration object, and read the settings
 					BuildConfiguration buildConfiguration = new();
 					XmlConfig.ApplyTo(buildConfiguration);
-					Arguments.ApplyTo(buildConfiguration);
+					arguments.ApplyTo(buildConfiguration);
 
-					CommandLineArguments localArguments = new([Arguments[targetArgumentIndex]]);
-					List<TargetDescriptor> targetDescriptors = TargetDescriptor.ParseCommandLine(localArguments, buildConfiguration, Logger);
+					CommandLineArguments localArguments = new([arguments[targetArgumentIndex]]);
+					List<TargetDescriptor> targetDescriptors = TargetDescriptor.ParseCommandLine(localArguments, buildConfiguration, logger);
 					if (targetDescriptors.Count == 0)
 					{
-						Logger.LogError("No target descriptors found.");
+						logger.LogError("No target descriptors found.");
 						return (int)CompilationResult.OtherCompilationError;
 					}
 
 					TargetDescriptor targetDesc = targetDescriptors[0];
 
 					// Create the target
-					UEBuildTarget target = UEBuildTarget.Create(targetDesc, buildConfiguration, Logger);
+					UEBuildTarget target = UEBuildTarget.Create(targetDesc, buildConfiguration, logger);
 
 					// Create the makefile for the target and export the module information
 					using ISourceFileWorkingSet workingSet = new EmptySourceFileWorkingSet();
 
 					// Create the makefile
-					TargetMakefile makefile = await target.BuildAsync(buildConfiguration, workingSet, targetDesc, Logger, true);
+					TargetMakefile makefile = await target.BuildAsync(buildConfiguration, workingSet, targetDesc, logger, true);
 
 					FileReference moduleInfoFileName = UHTExecution.GetUHTModuleInfoFileName(makefile, target.TargetName);
 					FileReference depsFileName = UHTExecution.GetUHTDepsFileName(moduleInfoFileName);
@@ -719,14 +719,14 @@ namespace UnrealBuildTool.Modes
 				}
 				else
 				{
-					projectFile = Arguments.GetPositionalArguments()[0];
-					manifestPath = Arguments.GetPositionalArguments()[1];
+					projectFile = arguments.GetPositionalArguments()[0];
+					manifestPath = arguments.GetPositionalArguments()[1];
 				}
 
 				string? projectPath = projectFile != null ? Path.GetDirectoryName(projectFile) : null;
 				config.ProjectSpecificConfigs(projectPath);
 
-				UhtSession session = new(Logger)
+				UhtSession session = new(logger)
 				{
 					Tables = tables,
 					Config = config,
@@ -770,7 +770,7 @@ namespace UnrealBuildTool.Modes
 				}
 
 				// Read and parse
-				session.Run(manifestPath!, Arguments);
+				session.Run(manifestPath!, arguments);
 				session.LogMessages();
 
 				// Generate summary message
@@ -785,7 +785,7 @@ namespace UnrealBuildTool.Modes
 					int outputFilesHashed = fileManager?.OutputFilesHashed ?? 0;
 					if (session.EnableInputCacheRead || session.EnableInputCacheWrite)
 					{
-						Logger.Log(level,
+						logger.Log(level,
 							"UHT processed {TargetName} in {Time} seconds, Generated Files: {FilesWritten}, Unchanged Files (skipped/hashed): {OutputsUnchanged}/{OutputFilesHashed}, Source Files Read (disk/cache): {FilesRead}/{FileCacheRead}, Cache Files (written/read): {CacheFilesWritten}/{CacheFilesRead}, Cache Skipped (fnf/version/assembly/config/corrupted) {CacheFilesSkippedFNF}/{CacheFilesSkippedVersion}/{CacheFilesSkippedAssemblyDateTime}/{CacheFilesSkippedConfigChanged}/{CacheFilesSkippedCorrupted}",
 							actualTargetName, stopwatch.Elapsed.TotalSeconds, session.FilesWritten.Count, outputsUnchanged, outputFilesHashed, session.FilesRead.Count, session.FilesCacheRead.Count,
 							session.CacheFilesWritten.Count, session.CacheFilesRead.Count, session.CacheFilesSkippedFNF.Count, session.CacheFilesSkippedVersion.Count,
@@ -793,13 +793,13 @@ namespace UnrealBuildTool.Modes
 					}
 					else
 					{
-						Logger.Log(level, "UHT processed {TargetName} in {Time} seconds ({TotalFilesWritten} generated files written, {OutputsUnchanged} unchanged files skipped, {OutputFilesHashed} hashed)",
+						logger.Log(level, "UHT processed {TargetName} in {Time} seconds ({TotalFilesWritten} generated files written, {OutputsUnchanged} unchanged files skipped, {OutputFilesHashed} hashed)",
 							actualTargetName, stopwatch.Elapsed.TotalSeconds, session.FilesWritten.Count, outputsUnchanged, outputFilesHashed);
 					}
 				}
 				if (session.FilesCacheReadErrors.Count != 0 || session.FilesCacheWriteErrors.Count != 0)
 				{
-					Logger.Log(level, "UHT input cache had errors ({TotalFilesCacheReadErrors} file failed deserialization, {TotalFilesCacheReadErrors} files failed serialization)",
+					logger.Log(level, "UHT input cache had errors ({TotalFilesCacheReadErrors} file failed deserialization, {TotalFilesCacheReadErrors} files failed serialization)",
 						session.FilesCacheReadErrors.Count, session.FilesCacheWriteErrors.Count);
 				}
 
@@ -808,8 +808,8 @@ namespace UnrealBuildTool.Modes
 			catch (Exception ex)
 			{
 				// Unhandled exception.
-				Logger.LogError(ex, "Unhandled exception: {Ex}", ExceptionUtils.FormatException(ex));
-				Logger.LogDebug(ex, "Unhandled exception: {Ex}", ExceptionUtils.FormatExceptionDetails(ex));
+				logger.LogError(ex, "Unhandled exception: {Ex}", ExceptionUtils.FormatException(ex));
+				logger.LogDebug(ex, "Unhandled exception: {Ex}", ExceptionUtils.FormatExceptionDetails(ex));
 				return (int)CompilationResult.OtherCompilationError;
 			}
 		}

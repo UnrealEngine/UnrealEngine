@@ -36,16 +36,16 @@ namespace UnrealBuildTool
 			return GenerateIntelliSenseData;
 		}
 
-		protected override void ConfigureProjectFileGeneration(string[] Arguments, ref bool IncludeAllPlatforms, ILogger Logger)
+		protected override void ConfigureProjectFileGeneration(string[] arguments, ref bool includeAllPlatforms, ILogger logger)
 		{
-			base.ConfigureProjectFileGeneration(Arguments, ref IncludeAllPlatforms, Logger);
+			base.ConfigureProjectFileGeneration(arguments, ref includeAllPlatforms, logger);
 			IncludeEnginePrograms = true;
 		}
 
 		/// File extension for project files we'll be generating (e.g. ".vcxproj")
 		public override string ProjectFileExtension => ".mk";
 
-		protected override bool WritePrimaryProjectFile(ProjectFile? UBTProject, PlatformProjectGeneratorCollection PlatformProjectGenerators, ILogger Logger)
+		protected override bool WritePrimaryProjectFile(ProjectFile? ubtProject, PlatformProjectGeneratorCollection platformProjectGenerators, ILogger logger)
 		{
 			bool success = true;
 			return success;
@@ -154,25 +154,25 @@ namespace UnrealBuildTool
 
 		/// ProjectFileGenerator interface
 		//protected override bool WritePrimaryProjectFile( ProjectFile UBTProject )
-		protected override bool WriteProjectFiles(PlatformProjectGeneratorCollection PlatformProjectGenerators, ILogger Logger)
+		protected override bool WriteProjectFiles(PlatformProjectGeneratorCollection platformProjectGenerators, ILogger logger)
 		{
-			return WriteMakefile(Logger);
+			return WriteMakefile(logger);
 		}
 
 		/// ProjectFileGenerator interface
 		/// <summary>
 		/// Allocates a generator-specific project file object
 		/// </summary>
-		/// <param name="InitFilePath">Path to the project file</param>
-		/// <param name="BaseDir">The base directory for files within this project</param>
+		/// <param name="initFilePath">Path to the project file</param>
+		/// <param name="baseDir">The base directory for files within this project</param>
 		/// <returns>The newly allocated project file object</returns>
-		protected override ProjectFile AllocateProjectFile(FileReference InitFilePath, DirectoryReference BaseDir)
+		protected override ProjectFile AllocateProjectFile(FileReference initFilePath, DirectoryReference baseDir)
 		{
-			return new MakefileProjectFile(InitFilePath, BaseDir);
+			return new MakefileProjectFile(initFilePath, baseDir);
 		}
 
 		/// ProjectFileGenerator interface
-		public override void CleanProjectFiles(DirectoryReference InPrimaryProjectDirectory, string InPrimaryProjectName, DirectoryReference InIntermediateProjectFilesDirectory, ILogger Logger)
+		public override void CleanProjectFiles(DirectoryReference inPrimaryProjectDirectory, string inPrimaryProjectName, DirectoryReference inIntermediateProjectFilesDirectory, ILogger logger)
 		{
 		}
 	}

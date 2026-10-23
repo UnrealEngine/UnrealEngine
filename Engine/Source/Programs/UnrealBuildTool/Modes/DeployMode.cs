@@ -22,18 +22,18 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Execute the tool mode
 		/// </summary>
-		/// <param name="Arguments">Command line arguments</param>
+		/// <param name="arguments">Command line arguments</param>
 		/// <returns>Exit code</returns>
-		/// <param name="Logger"></param>
-		public Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
+		/// <param name="logger"></param>
+		public Task<int> ExecuteAsync(CommandLineArguments arguments, ILogger logger)
 		{
 			// Apply the arguments
-			Arguments.ApplyTo(this);
-			Arguments.CheckAllArgumentsUsed();
+			arguments.ApplyTo(this);
+			arguments.CheckAllArgumentsUsed();
 
 			// Execute the deploy
 			TargetReceipt receipt = TargetReceipt.Read(ReceiptFile!);
-			Logger.LogInformation("Deploying {ReceiptTargetName} {ReceiptPlatform} {ReceiptConfiguration}...", receipt.TargetName, receipt.Platform, receipt.Configuration);
+			logger.LogInformation("Deploying {ReceiptTargetName} {ReceiptPlatform} {ReceiptConfiguration}...", receipt.TargetName, receipt.Platform, receipt.Configuration);
 			UEBuildPlatform.GetBuildPlatform(receipt.Platform).Deploy(receipt);
 
 			return Task.FromResult((int)CompilationResult.Succeeded);

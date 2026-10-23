@@ -47,22 +47,22 @@ namespace UnrealBuildTool
 
 		public DirectoryReference RootDirectory => _sourceDir;
 
-		public IExternalAction? CreateAction(FileItem SourceFile, ILogger Logger)
+		public IExternalAction? CreateAction(FileItem sourceFile, ILogger logger)
 		{
 			DirectoryReference intermediateDirectory = DirectoryReference.Combine(_outputDir, "SingleFile");
 			// Keep track of all specific files, so the output file can be renamed if there's a naming conflict
-			string filename = SourceFile.Name;
-			if (!_singleFiles.ContainsKey(SourceFile.Name))
+			string filename = sourceFile.Name;
+			if (!_singleFiles.ContainsKey(sourceFile.Name))
 			{
-				_singleFiles[SourceFile.Name] = [];
+				_singleFiles[sourceFile.Name] = [];
 			}
 			else
 			{
-				filename = $"{Path.GetFileNameWithoutExtension(SourceFile.Name)}{_singleFiles[filename].Count}{Path.GetExtension(SourceFile.Name)}";
+				filename = $"{Path.GetFileNameWithoutExtension(sourceFile.Name)}{_singleFiles[filename].Count}{Path.GetExtension(sourceFile.Name)}";
 			}
-			_singleFiles[SourceFile.Name].Add(SourceFile);
+			_singleFiles[sourceFile.Name].Add(sourceFile);
 
-			if (!SourceFile.HasExtension(".cpp") && !SourceFile.HasExtension(".h"))
+			if (!sourceFile.HasExtension(".cpp") && !sourceFile.HasExtension(".h"))
 			{
 				return null;
 			}
@@ -70,22 +70,22 @@ namespace UnrealBuildTool
 			DirectoryReference.CreateDirectory(intermediateDirectory);
 			VCCompileAction action = new(_baseAction);
 			action.ArtifactMode = ArtifactMode.None;
-			action.SourceFile = SourceFile;
-			if (SourceFile.HasExtension(".h"))
+			action.SourceFile = sourceFile;
+			if (sourceFile.HasExtension(".h"))
 			{
 				if (_baseAction.CompilerType.IsClang())
 				{
 					ClangWarnings.GetHeaderDisabledWarnings(action.Arguments);
 				}
 
-				string includeFileString = SourceFile.AbsolutePath;
-				if (SourceFile.Location.IsUnderDirectory(Unreal.RootDirectory))
+				string includeFileString = sourceFile.AbsolutePath;
+				if (sourceFile.Location.IsUnderDirectory(Unreal.RootDirectory))
 				{
-					includeFileString = SourceFile.Location.MakeRelativeTo(Unreal.EngineSourceDirectory);
+					includeFileString = sourceFile.Location.MakeRelativeTo(Unreal.EngineSourceDirectory);
 				}
 
-				List<string> generatedHeaderCppContents = UEBuildModuleCPP.GenerateHeaderCpp(SourceFile.Name, includeFileString);
-				action.SourceFile = FileItem.GetItemByFileReference(FileReference.Combine(intermediateDirectory, $"{SourceFile.Name}.cpp"));
+				List<string> generatedHeaderCppContents = UEBuildModuleCPP.GenerateHeaderCpp(sourceFile.Name, includeFileString);
+				action.SourceFile = FileItem.GetItemByFileReference(FileReference.Combine(intermediateDirectory, $"{sourceFile.Name}.cpp"));
 				File.WriteAllLines(action.SourceFile.FullName, generatedHeaderCppContents);
 			}
 			
@@ -121,15 +121,15 @@ namespace UnrealBuildTool
 	class VcSpecificFileActionSerializer : ActionSerializerBase<VcSpecificFileAction>
 	{
 		/// <inheritdoc/>
-		public override VcSpecificFileAction Read(BinaryArchiveReader Reader)
+		public override VcSpecificFileAction Read(BinaryArchiveReader reader)
 		{
-			return new VcSpecificFileAction(Reader);
+			return new VcSpecificFileAction(reader);
 		}
 
 		/// <inheritdoc/>
-		public override void Write(BinaryArchiveWriter Writer, VcSpecificFileAction Action)
+		public override void Write(BinaryArchiveWriter writer, VcSpecificFileAction action)
 		{
-			Action.Write(Writer);
+			action.Write(writer);
 		}
 	}
 }

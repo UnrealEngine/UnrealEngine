@@ -29,7 +29,7 @@ namespace UnrealBuildTool
 		/// File extension for project files we'll be generating (e.g. ".vcxproj")
 		public override string ProjectFileExtension => ".pro";
 
-		protected override bool WritePrimaryProjectFile(ProjectFile? UBTProject, PlatformProjectGeneratorCollection PlatformProjectGenerators, ILogger Logger)
+		protected override bool WritePrimaryProjectFile(ProjectFile? ubtProject, PlatformProjectGeneratorCollection platformProjectGenerators, ILogger logger)
 		{
 			bool success = true;
 			return success;
@@ -434,25 +434,25 @@ namespace UnrealBuildTool
 
 		/// ProjectFileGenerator interface
 		//protected override bool WritePrimaryProjectFile( ProjectFile UBTProject )
-		protected override bool WriteProjectFiles(PlatformProjectGeneratorCollection PlatformProjectGenerators, ILogger Logger)
+		protected override bool WriteProjectFiles(PlatformProjectGeneratorCollection platformProjectGenerators, ILogger logger)
 		{
-			return WriteQMakePro(Logger);
+			return WriteQMakePro(logger);
 		}
 
 		/// ProjectFileGenerator interface
 		/// <summary>
 		/// Allocates a generator-specific project file object
 		/// </summary>
-		/// <param name="InitFilePath">Path to the project file</param>
-		/// <param name="BaseDir">The base directory for files within this project</param>
+		/// <param name="initFilePath">Path to the project file</param>
+		/// <param name="baseDir">The base directory for files within this project</param>
 		/// <returns>The newly allocated project file object</returns>
-		protected override ProjectFile AllocateProjectFile(FileReference InitFilePath, DirectoryReference BaseDir)
+		protected override ProjectFile AllocateProjectFile(FileReference initFilePath, DirectoryReference baseDir)
 		{
-			return new QMakefileProjectFile(InitFilePath, BaseDir);
+			return new QMakefileProjectFile(initFilePath, baseDir);
 		}
 
 		/// ProjectFileGenerator interface
-		public override void CleanProjectFiles(DirectoryReference InPrimaryProjectDirectory, string InPrimaryProjectName, DirectoryReference InIntermediateProjectFilesDirectory, ILogger Logger)
+		public override void CleanProjectFiles(DirectoryReference inPrimaryProjectDirectory, string inPrimaryProjectName, DirectoryReference inIntermediateProjectFilesDirectory, ILogger logger)
 		{
 		}
 	}

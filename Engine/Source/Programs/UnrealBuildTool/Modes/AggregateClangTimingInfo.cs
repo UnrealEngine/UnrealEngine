@@ -177,18 +177,18 @@ namespace UnrealBuildTool
 
 		private readonly ConcurrentDictionary<FileReference, ClangTrace> _clangTraceCache = new();
 
-		public async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
+		public async Task<int> ExecuteAsync(CommandLineArguments arguments, ILogger logger)
 		{
-			FileReference manifestFile = Arguments.GetFileReference("-ManifestFile=");
+			FileReference manifestFile = arguments.GetFileReference("-ManifestFile=");
 			IEnumerable<FileReference> sourceFiles = (await FileReference.ReadAllLinesAsync(manifestFile)).Select(x => new FileReference(x));
 
 			// Create aggregate summary.
-			FileReference? aggregateFile = Arguments.GetFileReferenceOrDefault("-AggregateFile=", null);
-			FileReference? headersFile = Arguments.GetFileReferenceOrDefault("-HeadersFile=", null);
+			FileReference? aggregateFile = arguments.GetFileReferenceOrDefault("-AggregateFile=", null);
+			FileReference? headersFile = arguments.GetFileReferenceOrDefault("-HeadersFile=", null);
 
 			if (aggregateFile != null)
 			{
-				Task<TraceData[]> tasks = Task.WhenAll(sourceFiles.Select(x => GetTraceDataAsync(x, Logger)));
+				Task<TraceData[]> tasks = Task.WhenAll(sourceFiles.Select(x => GetTraceDataAsync(x, logger)));
 				TraceData[] rawTraceData = await tasks;
 				List<TraceData> traceDatas = [.. rawTraceData.OrderBy(x => x.Module).ThenBy(x => x.Name)];
 
@@ -206,7 +206,7 @@ namespace UnrealBuildTool
 
 			if (headersFile != null)
 			{
-				Task<ClangTrace[]> tasks = Task.WhenAll(sourceFiles.Select(x => ParseTimingDataFileAsync(x, Logger)));
+				Task<ClangTrace[]> tasks = Task.WhenAll(sourceFiles.Select(x => ParseTimingDataFileAsync(x, logger)));
 				ClangTrace[] rawTraceData = await tasks;
 				List<ClangTrace> clangTraces = [.. rawTraceData];
 
@@ -239,10 +239,10 @@ namespace UnrealBuildTool
 			}
 
 			// Write out aggregate archive if requested.
-			FileReference? archiveFile = Arguments.GetFileReferenceOrDefault("-ArchiveFile=", null);
+			FileReference? archiveFile = arguments.GetFileReferenceOrDefault("-ArchiveFile=", null);
 			if (archiveFile != null)
 			{
-				Logger.LogDebug("Writing {OutputFile} Archive", archiveFile);
+				logger.LogDebug("Writing {OutputFile} Archive", archiveFile);
 				string tempFilePath = Path.Join(Path.GetTempPath(), archiveFile.GetFileName() + ".tmp");
 				using (ZipArchive zipArchive = new(File.Open(tempFilePath, FileMode.Create), ZipArchiveMode.Create))
 				{

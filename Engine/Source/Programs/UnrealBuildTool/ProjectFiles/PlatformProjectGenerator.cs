@@ -29,13 +29,13 @@ namespace UnrealBuildTool
 		/// </summary>
 		public abstract IEnumerable<UnrealTargetPlatform> GetPlatforms();
 
-		public virtual void GenerateGameProjectStub(ProjectFileGenerator InGenerator, string InTargetName, string InTargetFilepath, TargetRules InTargetRules,
-			List<UnrealTargetPlatform> InPlatforms, List<UnrealTargetConfiguration> InConfigurations)
+		public virtual void GenerateGameProjectStub(ProjectFileGenerator inGenerator, string inTargetName, string inTargetFilepath, TargetRules inTargetRules,
+			List<UnrealTargetPlatform> inPlatforms, List<UnrealTargetConfiguration> inConfigurations)
 		{
 			// Do nothing
 		}
 
-		public virtual void GenerateGameProperties(UnrealTargetConfiguration Configuration, StringBuilder VCProjectFileContent, TargetType TargetType, DirectoryReference RootDirectory, FileReference TargetFilePath)
+		public virtual void GenerateGameProperties(UnrealTargetConfiguration configuration, StringBuilder vcProjectFileContent, TargetType targetType, DirectoryReference rootDirectory, FileReference targetFilePath)
 		{
 			// Do nothing
 		}
@@ -66,22 +66,22 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Checks the local VS install directories to see if the platform is supported.
 		/// </summary>
-		/// <param name="InVSSettings">The ProjectFileSettings that contains the project platform/configuration/etc info being built</param>
+		/// <param name="inVSSettings">The ProjectFileSettings that contains the project platform/configuration/etc info being built</param>
 		/// <returns>bool true if native VisualStudio support (or custom VSI) is available</returns>
-		public virtual bool HasVisualStudioSupport(VSSettings InVSSettings)
+		public virtual bool HasVisualStudioSupport(VSSettings inVSSettings)
 		{
 			int hashResult = 691;
-			hashResult *= InVSSettings.Platform.ToString().GetHashCode(StringComparison.Ordinal);
-			hashResult *= InVSSettings.Configuration.ToString().GetHashCode(StringComparison.Ordinal);
-			hashResult *= InVSSettings.ProjectFileFormat.ToString().GetHashCode(StringComparison.Ordinal);
-			hashResult *= InVSSettings.Architecture != null ? InVSSettings.Architecture.ToString()!.GetHashCode(StringComparison.Ordinal) : 1;
+			hashResult *= inVSSettings.Platform.ToString().GetHashCode(StringComparison.Ordinal);
+			hashResult *= inVSSettings.Configuration.ToString().GetHashCode(StringComparison.Ordinal);
+			hashResult *= inVSSettings.ProjectFileFormat.ToString().GetHashCode(StringComparison.Ordinal);
+			hashResult *= inVSSettings.Architecture != null ? inVSSettings.Architecture.ToString()!.GetHashCode(StringComparison.Ordinal) : 1;
 
 			return _foundVSISupportDict.GetOrAdd(hashResult, _ =>
 			{
 				WindowsCompiler vsCompiler;
 				string vcVersion;
 
-				switch (InVSSettings.ProjectFileFormat)
+				switch (inVSSettings.ProjectFileFormat)
 				{
 					case VCProjectFileFormat.VisualStudio2022:
 						vsCompiler = WindowsCompiler.VisualStudio2022;
@@ -101,7 +101,7 @@ namespace UnrealBuildTool
 				{
 					foreach (DirectoryReference vsInstallDir in installDirs)
 					{
-						DirectoryReference platformsPath = new(System.IO.Path.Combine(vsInstallDir.FullName, "MSBuild\\Microsoft\\VC\\", vcVersion, "Platforms", GetVisualStudioPlatformName(InVSSettings)));
+						DirectoryReference platformsPath = new(System.IO.Path.Combine(vsInstallDir.FullName, "MSBuild\\Microsoft\\VC\\", vcVersion, "Platforms", GetVisualStudioPlatformName(inVSSettings)));
 						if (DirectoryReference.Exists(platformsPath))
 						{
 							return true;
@@ -115,20 +115,20 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Return the VisualStudio platform name for this build platform
 		/// </summary>
-		/// <param name="InVSSettings">The ProjectFileSettings that contains the project platform/configuration/etc info being built</param>
+		/// <param name="inVSSettings">The ProjectFileSettings that contains the project platform/configuration/etc info being built</param>
 		/// <returns>string    The name of the platform that VisualStudio recognizes</returns>
-		public virtual string GetVisualStudioPlatformName(VSSettings InVSSettings)
+		public virtual string GetVisualStudioPlatformName(VSSettings inVSSettings)
 		{
 			// By default, return the platform string
-			return InVSSettings.Platform.ToString();
+			return inVSSettings.Platform.ToString();
 		}
 
 		/// <summary>
 		/// Return whether we need a distinct platform name - for cases where there are two targets of the same VS solution platform
 		/// </summary>
-		/// <param name="InVSSettings">The ProjectFileSettings that contains the project platform/configuration/etc info being built</param>
+		/// <param name="inVSSettings">The ProjectFileSettings that contains the project platform/configuration/etc info being built</param>
 		/// <returns>bool</returns>
-		public virtual bool RequiresDistinctVisualStudioConfigurationName(VSSettings InVSSettings)
+		public virtual bool RequiresDistinctVisualStudioConfigurationName(VSSettings inVSSettings)
 		{
 			return false;
 		}
@@ -136,50 +136,50 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Return project configuration settings that must be included before the default props file for all configurations
 		/// </summary>
-		/// <param name="InPlatform">The UnrealTargetPlatform being built</param>
-		/// <param name="ProjectFileBuilder">String builder for the project file</param>
+		/// <param name="inPlatform">The UnrealTargetPlatform being built</param>
+		/// <param name="projectFileBuilder">String builder for the project file</param>
 		/// <returns>string    The custom configuration section for the project file; Empty string if it doesn't require one</returns>
-		public virtual void GetVisualStudioPreDefaultString(UnrealTargetPlatform InPlatform, StringBuilder ProjectFileBuilder)
+		public virtual void GetVisualStudioPreDefaultString(UnrealTargetPlatform inPlatform, StringBuilder projectFileBuilder)
 		{
 		}
 
 		/// <summary>
 		/// Return project configuration settings that must be included before the default props file
 		/// </summary>
-		/// <param name="InPlatform">The UnrealTargetPlatform being built</param>
-		/// <param name="InConfiguration">The UnrealTargetConfiguration being built</param>
-		/// <param name="ProjectFileBuilder">String builder for the project file</param>
+		/// <param name="inPlatform">The UnrealTargetPlatform being built</param>
+		/// <param name="inConfiguration">The UnrealTargetConfiguration being built</param>
+		/// <param name="projectFileBuilder">String builder for the project file</param>
 		/// <returns>string    The custom configuration section for the project file; Empty string if it doesn't require one</returns>
-		public virtual void GetVisualStudioPreDefaultString(UnrealTargetPlatform InPlatform, UnrealTargetConfiguration InConfiguration, StringBuilder ProjectFileBuilder)
+		public virtual void GetVisualStudioPreDefaultString(UnrealTargetPlatform inPlatform, UnrealTargetConfiguration inConfiguration, StringBuilder projectFileBuilder)
 		{
 		}
 
 		/// <summary>
 		/// Return the platform toolset string to write into the project configuration
 		/// </summary>
-		/// <param name="InVSSettings">The ProjectFileSettings that contains the project platform/configuration/etc info being built</param>
-		/// <param name="ProjectFileBuilder">String builder for the project file</param>
+		/// <param name="inVSSettings">The ProjectFileSettings that contains the project platform/configuration/etc info being built</param>
+		/// <param name="projectFileBuilder">String builder for the project file</param>
 		/// <returns>string    The custom configuration section for the project file; Empty string if it doesn't require one</returns>
-		public virtual void GetVisualStudioPlatformToolsetString(VSSettings InVSSettings, StringBuilder ProjectFileBuilder)
+		public virtual void GetVisualStudioPlatformToolsetString(VSSettings inVSSettings, StringBuilder projectFileBuilder)
 		{
 		}
 
 		/// <summary>
 		/// Return any custom property group lines
 		/// </summary>
-		/// <param name="InVSSettings">The ProjectFileSettings that contains the project platform/configuration/etc info being built</param>
-		/// <param name="ProjectFileBuilder">String builder for the project file</param>
+		/// <param name="inVSSettings">The ProjectFileSettings that contains the project platform/configuration/etc info being built</param>
+		/// <param name="projectFileBuilder">String builder for the project file</param>
 		/// <returns>string    The custom property import lines for the project file; Empty string if it doesn't require one</returns>
-		public virtual void GetAdditionalVisualStudioPropertyGroups(VSSettings InVSSettings, StringBuilder ProjectFileBuilder)
+		public virtual void GetAdditionalVisualStudioPropertyGroups(VSSettings inVSSettings, StringBuilder projectFileBuilder)
 		{
 		}
 
 		/// <summary>
 		/// Return any custom property group lines
 		/// </summary>
-		/// <param name="InVSSettings">The ProjectFileSettings that contains the project platform/configuration/etc info being built</param>
+		/// <param name="inVSSettings">The ProjectFileSettings that contains the project platform/configuration/etc info being built</param>
 		/// <returns>string    The platform configuration type.  Defaults to "Makefile" unless overridden</returns>
-		public virtual string GetVisualStudioPlatformConfigurationType(VSSettings InVSSettings)
+		public virtual string GetVisualStudioPlatformConfigurationType(VSSettings inVSSettings)
 		{
 			return DefaultPlatformConfigurationType;
 		}
@@ -188,58 +188,58 @@ namespace UnrealBuildTool
 		/// Return any custom paths for VisualStudio this platform requires
 		/// This include ReferencePath, LibraryPath, LibraryWPath, IncludePath and ExecutablePath.
 		/// </summary>
-		/// <param name="InVSSettings">The ProjectFileSettings that contains the project platform/configuration/etc info being built</param>
-		/// <param name="TargetType">The type of target (game or program)</param>
-		/// <param name="TargetRulesPath">Path to the .target.cs file</param>
-		/// <param name="ProjectFilePath"></param>
-		/// <param name="NMakeOutputPath"></param>
-		/// <param name="ProjectFileBuilder">String builder for the project file</param>
+		/// <param name="inVSSettings">The ProjectFileSettings that contains the project platform/configuration/etc info being built</param>
+		/// <param name="targetType">The type of target (game or program)</param>
+		/// <param name="targetRulesPath">Path to the .target.cs file</param>
+		/// <param name="projectFilePath"></param>
+		/// <param name="nMakeOutputPath"></param>
+		/// <param name="projectFileBuilder">String builder for the project file</param>
 		/// <returns>The custom path lines for the project file; Empty string if it doesn't require one</returns>
-		public virtual void GetVisualStudioPathsEntries(VSSettings InVSSettings, TargetType TargetType, FileReference TargetRulesPath, FileReference ProjectFilePath, FileReference NMakeOutputPath, StringBuilder ProjectFileBuilder)
+		public virtual void GetVisualStudioPathsEntries(VSSettings inVSSettings, TargetType targetType, FileReference targetRulesPath, FileReference projectFilePath, FileReference nMakeOutputPath, StringBuilder projectFileBuilder)
 		{
 		}
 
 		/// <summary>
 		/// Return any custom property settings. These will be included in the ImportGroup section
 		/// </summary>
-		/// <param name="InVSSettings">The ProjectFileSettings that contains the project platform/configuration/etc info being built</param>
-		/// <param name="ProjectFileBuilder">String builder for the project file</param>
+		/// <param name="inVSSettings">The ProjectFileSettings that contains the project platform/configuration/etc info being built</param>
+		/// <param name="projectFileBuilder">String builder for the project file</param>
 		/// <returns>string    The custom property import lines for the project file; Empty string if it doesn't require one</returns>
-		public virtual void GetVisualStudioImportGroupProperties(VSSettings InVSSettings, StringBuilder ProjectFileBuilder)
+		public virtual void GetVisualStudioImportGroupProperties(VSSettings inVSSettings, StringBuilder projectFileBuilder)
 		{
 		}
 
 		/// <summary>
 		/// Return any custom property settings. These will be included right after Global properties to make values available to all other imports.
 		/// </summary>
-		/// <param name="InVSSettings">The ProjectFileSettings that contains the project platform/configuration/etc info being built</param>
-		/// <param name="ProjectFileBuilder">String builder for the project file</param>
+		/// <param name="inVSSettings">The ProjectFileSettings that contains the project platform/configuration/etc info being built</param>
+		/// <param name="projectFileBuilder">String builder for the project file</param>
 		/// <returns>string    The custom property import lines for the project file; Empty string if it doesn't require one</returns>
-		public virtual void GetVisualStudioGlobalProperties(VSSettings InVSSettings, StringBuilder ProjectFileBuilder)
+		public virtual void GetVisualStudioGlobalProperties(VSSettings inVSSettings, StringBuilder projectFileBuilder)
 		{
 		}
 
 		/// <summary>
 		/// Return any custom target overrides. These will be included last in the project file so they have the opportunity to override any existing settings.
 		/// </summary>
-		/// <param name="InVSSettings">The ProjectFileSettings that contains the project platform/configuration/etc info being built</param>
-		/// <param name="ProjectFileBuilder">String builder for the project file</param>
+		/// <param name="inVSSettings">The ProjectFileSettings that contains the project platform/configuration/etc info being built</param>
+		/// <param name="projectFileBuilder">String builder for the project file</param>
 		/// <returns>string    The custom property import lines for the project file; Empty string if it doesn't require one</returns>
-		public virtual void GetVisualStudioTargetOverrides(VSSettings InVSSettings, StringBuilder ProjectFileBuilder)
+		public virtual void GetVisualStudioTargetOverrides(VSSettings inVSSettings, StringBuilder projectFileBuilder)
 		{
 		}
 
 		/// <summary>
 		/// Return any custom layout directory sections
 		/// </summary>
-		/// <param name="InVSSettings">The ProjectFileSettings that contains the project platform/configuration/etc info being built</param>
-		/// <param name="InConditionString"></param>
-		/// <param name="TargetType">The type of target (game or program)</param>
-		/// <param name="NMakeOutputPath"></param>
-		/// <param name="ProjectFilePath"></param>
-		/// <param name="TargetRulesPath"></param>
+		/// <param name="inVSSettings">The ProjectFileSettings that contains the project platform/configuration/etc info being built</param>
+		/// <param name="inConditionString"></param>
+		/// <param name="targetType">The type of target (game or program)</param>
+		/// <param name="nMakeOutputPath"></param>
+		/// <param name="projectFilePath"></param>
+		/// <param name="targetRulesPath"></param>
 		/// <returns>string    The custom property import lines for the project file; Empty string if it doesn't require one</returns>
-		public virtual string GetVisualStudioLayoutDirSection(VSSettings InVSSettings, string InConditionString, TargetType TargetType, FileReference TargetRulesPath, FileReference ProjectFilePath, FileReference NMakeOutputPath)
+		public virtual string GetVisualStudioLayoutDirSection(VSSettings inVSSettings, string inConditionString, TargetType targetType, FileReference targetRulesPath, FileReference projectFilePath, FileReference nMakeOutputPath)
 		{
 			return "";
 		}
@@ -247,12 +247,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Get the output manifest section, if required
 		/// </summary>
-		/// <param name="InVSSettings">The ProjectFileSettings that contains the project platform/configuration/etc info being built</param>
-		/// <param name="TargetType">The type of the target being built</param>
-		/// <param name="TargetRulesPath">Path to the .target.cs file</param>
-		/// <param name="ProjectFilePath">Path to the project file</param>
+		/// <param name="inVSSettings">The ProjectFileSettings that contains the project platform/configuration/etc info being built</param>
+		/// <param name="targetType">The type of the target being built</param>
+		/// <param name="targetRulesPath">Path to the .target.cs file</param>
+		/// <param name="projectFilePath">Path to the project file</param>
 		/// <returns>The output manifest section for the project file; Empty string if it doesn't require one</returns>
-		public virtual string GetVisualStudioOutputManifestSection(VSSettings InVSSettings, TargetType TargetType, FileReference TargetRulesPath, FileReference ProjectFilePath)
+		public virtual string GetVisualStudioOutputManifestSection(VSSettings inVSSettings, TargetType targetType, FileReference targetRulesPath, FileReference projectFilePath)
 		{
 			return "";
 		}
@@ -261,7 +261,7 @@ namespace UnrealBuildTool
 		/// Get whether this platform deploys
 		/// </summary>
 		/// <returns>bool  true if the 'Deploy' option should be enabled</returns>
-		public virtual bool GetVisualStudioDeploymentEnabled(VSSettings InVSSettings)
+		public virtual bool GetVisualStudioDeploymentEnabled(VSSettings inVSSettings)
 		{
 			return false;
 		}
@@ -310,18 +310,18 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Get the text to insert into the user file for the given platform/configuration/target
 		/// </summary>
-		/// <param name="VCUserFileSettings">Configuration for user file creation/patching/etc.</param>
-		/// <param name="InVSSettings">The ProjectFileSettings that contains the project platform/configuration/etc info being built</param>
-		/// <param name="InConditionString">The condition string </param>
-		/// <param name="InTargetRules">The target rules </param>
-		/// <param name="TargetRulesPath">The target rules path</param>
-		/// <param name="ProjectFilePath">The project file path</param>
-		/// <param name="NMakeOutputPath">Output path for NMake</param>
-		/// <param name="ProjectName">The name of the project</param>
-		/// <param name="UProjectPath">Path to the project .uproject file</param>
-		/// <param name="ForeignUProjectPath">Path to foreign .uproject file, if any</param>
+		/// <param name="vcUserFileSettings">Configuration for user file creation/patching/etc.</param>
+		/// <param name="inVSSettings">The ProjectFileSettings that contains the project platform/configuration/etc info being built</param>
+		/// <param name="inConditionString">The condition string </param>
+		/// <param name="inTargetRules">The target rules </param>
+		/// <param name="targetRulesPath">The target rules path</param>
+		/// <param name="projectFilePath">The project file path</param>
+		/// <param name="nMakeOutputPath">Output path for NMake</param>
+		/// <param name="projectName">The name of the project</param>
+		/// <param name="uProjectPath">Path to the project .uproject file</param>
+		/// <param name="foreignUProjectPath">Path to foreign .uproject file, if any</param>
 		/// <returns>The string to append to the user file</returns>
-		public virtual string GetVisualStudioUserFileStrings(VisualStudioUserFileSettings VCUserFileSettings, VSSettings InVSSettings, string InConditionString, TargetRules InTargetRules, FileReference TargetRulesPath, FileReference ProjectFilePath, FileReference? NMakeOutputPath, string ProjectName, string UProjectPath, string? ForeignUProjectPath)
+		public virtual string GetVisualStudioUserFileStrings(VisualStudioUserFileSettings vcUserFileSettings, VSSettings inVSSettings, string inConditionString, TargetRules inTargetRules, FileReference targetRulesPath, FileReference projectFilePath, FileReference? nMakeOutputPath, string projectName, string uProjectPath, string? foreignUProjectPath)
 		{
 			return String.Empty;
 		}
@@ -336,17 +336,17 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// For additional Project files (ex. *PROJECTNAME*-AndroidRun.androidproj.user) that needs to be written out.  This is currently used only on Android. 
 		/// </summary>
-		/// <param name="ProjectFile">Project file this will be related to</param>
-		public virtual void WriteAdditionalProjUserFile(ProjectFile ProjectFile)
+		/// <param name="projectFile">Project file this will be related to</param>
+		public virtual void WriteAdditionalProjUserFile(ProjectFile projectFile)
 		{
 		}
 
 		/// <summary>
 		/// For additional Project files (ex. *PROJECTNAME*-AndroidRun.androidproj) that needs to be written out.  This is currently used only on Android. 
 		/// </summary>
-		/// <param name="ProjectFile">Project file this will be related to</param>
+		/// <param name="projectFile">Project file this will be related to</param>
 		/// <returns>Project file written out, Solution folder it should be put in</returns>
-		public virtual Tuple<ProjectFile, string>? WriteAdditionalProjFile(ProjectFile ProjectFile)
+		public virtual Tuple<ProjectFile, string>? WriteAdditionalProjFile(ProjectFile projectFile)
 		{
 			return null;
 		}
@@ -354,15 +354,15 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Gets the text to insert into the UnrealVS configuration file
 		/// </summary>
-		public virtual void GetUnrealVSConfigurationEntries(StringBuilder UnrealVSContent)
+		public virtual void GetUnrealVSConfigurationEntries(StringBuilder unrealVSContent)
 		{
 		}
 
 		/// <summary>
 		/// Gets the text to insert into the Project files as additional build arguments for given platform/configuration
 		/// </summary>
-		/// <param name="InVSSettings">The ProjectFileSettings that contains the project platform/configuration/etc info being built</param>
-		public virtual string GetExtraBuildArguments(VSSettings InVSSettings)
+		/// <param name="inVSSettings">The ProjectFileSettings that contains the project platform/configuration/etc info being built</param>
+		public virtual string GetExtraBuildArguments(VSSettings inVSSettings)
 		{
 			return "";
 		}
@@ -372,10 +372,10 @@ namespace UnrealBuildTool
 		/// Functionally, it's fine to return true and not return any additional text in GetVisualStudioTargetsString, but doing
 		/// so may incur additional cost of preparing data for generation.
 		/// </summary>
-		/// <param name="InPlatform">The platform being added</param>
+		/// <param name="inPlatform">The platform being added</param>
 		/// <returns>True if Targets will be generate, false otherwise. If true is returned, GetVisualStudioTargetsString will be called next.</returns>
 		/// <seealso cref="GetVisualStudioTargetsString"/>
-		public virtual bool HasVisualStudioTargets(UnrealTargetPlatform InPlatform)
+		public virtual bool HasVisualStudioTargets(UnrealTargetPlatform inPlatform)
 		{
 			return false;
 		}
@@ -383,19 +383,19 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Get the text to insert into the Project files as additional build targets for the given platform.
 		/// </summary>
-		/// <param name="InPlatform">The platform being added</param>
-		/// <param name="InPlatformConfigurations">List of build configurations for the platform</param>
-		/// <param name="ProjectFileBuilder">String builder for the project file</param>
-		public virtual void GetVisualStudioTargetsString(UnrealTargetPlatform InPlatform, List<ProjectBuildConfiguration> InPlatformConfigurations, StringBuilder ProjectFileBuilder)
+		/// <param name="inPlatform">The platform being added</param>
+		/// <param name="inPlatformConfigurations">List of build configurations for the platform</param>
+		/// <param name="projectFileBuilder">String builder for the project file</param>
+		public virtual void GetVisualStudioTargetsString(UnrealTargetPlatform inPlatform, List<ProjectBuildConfiguration> inPlatformConfigurations, StringBuilder projectFileBuilder)
 		{
 		}
 
 		/// <summary>
 		/// Get include paths to system headers (STL, SDK, ...) needed for coding assistance features in IDE
 		/// </summary>
-		/// <param name="InTarget">Target for which include paths shall be returned</param>
+		/// <param name="inTarget">Target for which include paths shall be returned</param>
 		/// <returns>The list of include paths</returns>
-		public virtual IList<string> GetSystemIncludePaths(UEBuildTarget InTarget)
+		public virtual IList<string> GetSystemIncludePaths(UEBuildTarget inTarget)
 		{
 			return [];
 		}

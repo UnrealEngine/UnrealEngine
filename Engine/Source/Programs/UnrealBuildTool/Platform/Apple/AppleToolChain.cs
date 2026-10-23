@@ -59,7 +59,7 @@ namespace UnrealBuildTool
 		
 		protected AppleToolChainSettings Settings => _toolChainSettings.Value;
 
-		public abstract ReadOnlyAppleTargetRules GetAppleTargetRules(ReadOnlyTargetRules Target);
+		public abstract ReadOnlyAppleTargetRules GetAppleTargetRules(ReadOnlyTargetRules target);
 
 		/// <summary>
 		/// The SDK version being used to compile with the toolchain
@@ -95,13 +95,13 @@ namespace UnrealBuildTool
 			InitializePortableToolchain(target);
 		}
 
-		public override void GetVersionInfo(List<string> Lines)
+		public override void GetVersionInfo(List<string> lines)
 		{
-			base.GetVersionInfo(Lines);
+			base.GetVersionInfo(lines);
 
 			if (PortableToolchain != null)
 			{
-				Lines.Add($"Using Portable toolchain {PortableToolchain.SDKVersion} ({PortableToolchain.ClangPath})");
+				lines.Add($"Using Portable toolchain {PortableToolchain.SDKVersion} ({PortableToolchain.ClangPath})");
 			}
 		}
 
@@ -134,19 +134,19 @@ namespace UnrealBuildTool
 		}
 
 		/// <inheritdoc/>
-		public override void SetUpGlobalEnvironment(ReadOnlyTargetRules Target, CppCompileEnvironment GlobalCompileEnvironment, LinkEnvironment GlobalLinkEnvironment)
+		public override void SetUpGlobalEnvironment(ReadOnlyTargetRules target, CppCompileEnvironment globalCompileEnvironment, LinkEnvironment globalLinkEnvironment)
 		{
-			base.SetUpGlobalEnvironment(Target, GlobalCompileEnvironment, GlobalLinkEnvironment);
+			base.SetUpGlobalEnvironment(target, globalCompileEnvironment, globalLinkEnvironment);
 
 			DirectoryReference xcodeDeveloperDir = ApplePlatformSDK.DeveloperDir;
 			DirectoryReference? xcodeAppDir = xcodeDeveloperDir.ParentDirectory?.ParentDirectory;
 
 			if (xcodeAppDir != null)
 			{
-				GlobalCompileEnvironment.RootPaths.AddFolderName(CppRootPathFolder.PlatformSDK, "Xcode.app");
-				GlobalLinkEnvironment.RootPaths.AddFolderName(CppRootPathFolder.PlatformSDK, "Xcode.app");
-				GlobalCompileEnvironment.RootPaths[CppRootPathFolder.PlatformSDK] = xcodeAppDir;
-				GlobalLinkEnvironment.RootPaths[CppRootPathFolder.PlatformSDK] = xcodeAppDir;
+				globalCompileEnvironment.RootPaths.AddFolderName(CppRootPathFolder.PlatformSDK, "Xcode.app");
+				globalLinkEnvironment.RootPaths.AddFolderName(CppRootPathFolder.PlatformSDK, "Xcode.app");
+				globalCompileEnvironment.RootPaths[CppRootPathFolder.PlatformSDK] = xcodeAppDir;
+				globalLinkEnvironment.RootPaths[CppRootPathFolder.PlatformSDK] = xcodeAppDir;
 
 				EpicGames.UBA.Utils.RegisterPathHash(xcodeAppDir, ApplePlatformSDK.InstalledXcodeVersion.Value ?? "0");
 
@@ -157,8 +157,8 @@ namespace UnrealBuildTool
 			if (PortableToolchain != null)
 			{
 				// In the current setup, the parent directory of the clang binary, contains both clang, and apple oss header directories 
-				GlobalCompileEnvironment.RootPaths.AddExtraPath(("PortableToolchain", PortableToolchain.ClangBasePath!.ParentDirectory!.FullName));
-				GlobalLinkEnvironment.RootPaths.AddExtraPath(("PortableToolchain", PortableToolchain.ClangBasePath!.ParentDirectory!.FullName));
+				globalCompileEnvironment.RootPaths.AddExtraPath(("PortableToolchain", PortableToolchain.ClangBasePath!.ParentDirectory!.FullName));
+				globalLinkEnvironment.RootPaths.AddExtraPath(("PortableToolchain", PortableToolchain.ClangBasePath!.ParentDirectory!.FullName));
 				
 				EpicGames.UBA.Utils.RegisterPathHash(PortableToolchain.ClangBasePath!.ParentDirectory!, PortableToolchain.SDKVersion!);
 			}
@@ -185,35 +185,35 @@ namespace UnrealBuildTool
 			return Unreal.EngineSourceDirectory;
 		}
 
-		protected override CPPOutput CompileCPPFiles(CppCompileEnvironment CompileEnvironment, IEnumerable<FileItem> InputFiles, DirectoryReference OutputDir, string ModuleName, IActionGraphBuilder Graph)
+		protected override CPPOutput CompileCPPFiles(CppCompileEnvironment compileEnvironment, IEnumerable<FileItem> inputFiles, DirectoryReference outputDir, string moduleName, IActionGraphBuilder graph)
 		{
-			if (ShouldSkipCompile(CompileEnvironment))
+			if (ShouldSkipCompile(compileEnvironment))
 			{
 				return new CPPOutput();
 			}
 
-			bool usePortableToolchain = PortableToolchain != null && !CompileEnvironment.RequiresPlatformSDK;
+			bool usePortableToolchain = PortableToolchain != null && !compileEnvironment.RequiresPlatformSDK;
 
-			Log.TraceInformationOnce($"Compiling with {CompileEnvironment.Platform} SDK {Settings.SDKVersion}, minimum Target OS version {Settings.GetTargetVersionForTargetType(Target!.Type)}");
+			Log.TraceInformationOnce($"Compiling with {compileEnvironment.Platform} SDK {Settings.SDKVersion}, minimum Target OS version {Settings.GetTargetVersionForTargetType(Target!.Type)}");
 
-			List<FileItem> frameworkTokenFiles = ExtractZippedFrameworks(CompileEnvironment, Graph);
+			List<FileItem> frameworkTokenFiles = ExtractZippedFrameworks(compileEnvironment, graph);
 			
 			List<string> globalArguments = [];
 
 			if (usePortableToolchain)
 			{
-				GetCompileArguments_PortableToolchain(CompileEnvironment, globalArguments);
+				GetCompileArguments_PortableToolchain(compileEnvironment, globalArguments);
 			}
 			else
 			{
-				GetCompileArguments_Global(CompileEnvironment, globalArguments);
+				GetCompileArguments_Global(compileEnvironment, globalArguments);
 			}
 
 			CPPOutput result = new();
 			// Create a compile action for each source file.
 			List<FileItem> swiftFiles = [];
 
-			foreach (FileItem sourceFile in InputFiles)
+			foreach (FileItem sourceFile in inputFiles)
 			{
 				if (sourceFile.HasExtension(".swift"))
 				{
@@ -221,7 +221,7 @@ namespace UnrealBuildTool
 				}
 				else
 				{
-					Action compileAction = CompileCPPFile(CompileEnvironment, sourceFile, OutputDir, ModuleName, Graph, globalArguments, result);
+					Action compileAction = CompileCPPFile(compileEnvironment, sourceFile, outputDir, moduleName, graph, globalArguments, result);
 					compileAction.PrerequisiteItems.UnionWith(frameworkTokenFiles);
 
 					if (usePortableToolchain)
@@ -237,7 +237,7 @@ namespace UnrealBuildTool
 			}
 			if (swiftFiles.Count != 0)
 			{
-				Action compileAction = CompileSwiftFiles(CompileEnvironment, swiftFiles, OutputDir, ModuleName, Graph, result);
+				Action compileAction = CompileSwiftFiles(compileEnvironment, swiftFiles, outputDir, moduleName, graph, result);
 				compileAction.PrerequisiteItems.UnionWith(frameworkTokenFiles);
 
 				// swiftc always comes from the local Xcode, so no other kind of helper can run it
@@ -394,19 +394,19 @@ namespace UnrealBuildTool
 		}
 
 		/// <inheritdoc/>
-		protected override string EscapePreprocessorDefinition(string Definition)
+		protected override string EscapePreprocessorDefinition(string definition)
 		{
-			return Definition.Contains('"', StringComparison.Ordinal) ? Definition.Replace("\"", "\\\"", StringComparison.Ordinal) : Definition;
+			return definition.Contains('"', StringComparison.Ordinal) ? definition.Replace("\"", "\\\"", StringComparison.Ordinal) : definition;
 		}
 
-		protected override void GetCppStandardCompileArgument(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
+		protected override void GetCppStandardCompileArgument(CppCompileEnvironment compileEnvironment, List<string> arguments)
 		{
-			if (CompileEnvironment.EnableObjCAutomaticReferenceCounting)
+			if (compileEnvironment.EnableObjCAutomaticReferenceCounting)
 			{
-				Arguments.Add("-fobjc-arc");
+				arguments.Add("-fobjc-arc");
 			}
 
-			base.GetCppStandardCompileArgument(CompileEnvironment, Arguments);
+			base.GetCppStandardCompileArgument(compileEnvironment, arguments);
 		}
 
 		protected static void GetCompileArguments_ClangModules(List<string> arguments)
@@ -417,66 +417,66 @@ namespace UnrealBuildTool
 			arguments.Add("-Wno-module-import-in-extern-c");
 		}
 
-		protected override void GetCompileArguments_CPP(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
+		protected override void GetCompileArguments_CPP(CppCompileEnvironment compileEnvironment, List<string> arguments)
 		{
-			Arguments.Add("-x objective-c++");
-			GetCppStandardCompileArgument(CompileEnvironment, Arguments);
-			Arguments.Add("-stdlib=libc++");
+			arguments.Add("-x objective-c++");
+			GetCppStandardCompileArgument(compileEnvironment, arguments);
+			arguments.Add("-stdlib=libc++");
 
-			bool usesPortableToolchain = CompileEnvironment.RequiresPlatformSDK && PortableToolchain != null;
+			bool usesPortableToolchain = compileEnvironment.RequiresPlatformSDK && PortableToolchain != null;
 			if (usesPortableToolchain)
 			{
-				GetCompileArguments_ClangModules(Arguments);
+				GetCompileArguments_ClangModules(arguments);
 			}
 		}
 
-		protected override void GetCompileArguments_MM(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
+		protected override void GetCompileArguments_MM(CppCompileEnvironment compileEnvironment, List<string> arguments)
 		{
-			Arguments.Add("-x objective-c++");
-			GetCppStandardCompileArgument(CompileEnvironment, Arguments);
-			Arguments.Add("-stdlib=libc++");
+			arguments.Add("-x objective-c++");
+			GetCppStandardCompileArgument(compileEnvironment, arguments);
+			arguments.Add("-stdlib=libc++");
 		}
 
-		protected override void GetCompileArguments_M(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
+		protected override void GetCompileArguments_M(CppCompileEnvironment compileEnvironment, List<string> arguments)
 		{
-			Arguments.Add("-x objective-c");
-			GetCppStandardCompileArgument(CompileEnvironment, Arguments);
-			Arguments.Add("-stdlib=libc++");
+			arguments.Add("-x objective-c");
+			GetCppStandardCompileArgument(compileEnvironment, arguments);
+			arguments.Add("-stdlib=libc++");
 		}
 
-		protected override void GetCompileArguments_PCH(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
+		protected override void GetCompileArguments_PCH(CppCompileEnvironment compileEnvironment, List<string> arguments)
 		{
-			Arguments.Add("-x objective-c++-header");
-			GetCppStandardCompileArgument(CompileEnvironment, Arguments);
-			Arguments.Add("-stdlib=libc++");
-			Arguments.Add("-fpch-instantiate-templates");
+			arguments.Add("-x objective-c++-header");
+			GetCppStandardCompileArgument(compileEnvironment, arguments);
+			arguments.Add("-stdlib=libc++");
+			arguments.Add("-fpch-instantiate-templates");
 		}
 
 		/// <inheritdoc/>
-		protected override void GetCompileArguments_WarningsAndErrors(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
+		protected override void GetCompileArguments_WarningsAndErrors(CppCompileEnvironment compileEnvironment, List<string> arguments)
 		{
-			base.GetCompileArguments_WarningsAndErrors(CompileEnvironment, Arguments);
+			base.GetCompileArguments_WarningsAndErrors(compileEnvironment, arguments);
 
-			Arguments.Add("-Wno-unknown-warning-option");
-			Arguments.Add("-Wno-range-loop-analysis");
-			Arguments.Add("-Wno-single-bit-bitfield-constant-conversion");
+			arguments.Add("-Wno-unknown-warning-option");
+			arguments.Add("-Wno-range-loop-analysis");
+			arguments.Add("-Wno-single-bit-bitfield-constant-conversion");
 
 			// Various new warning from Xcode16.3. Disable for now.
 			// "implicit conversion loses integer precision:" in many files
-			Arguments.Add("-Wno-shorten-64-to-32");
+			arguments.Add("-Wno-shorten-64-to-32");
 
 			// clang17 is detecting some uses of cxx-extensions,
 			// such as: "error: variable length arrays in C++ are a Clang extension"
-			Arguments.Add("-Wno-vla-extension");
+			arguments.Add("-Wno-vla-extension");
 
 			// From Engine/Plugins/Runtime/Metasound/Source/MetasoundFrontend/Public/MetasoundPrimitives/Time/AudioBuffers.h
-			Arguments.Add("-Wno-extra-qualification");
+			arguments.Add("-Wno-extra-qualification");
 		}
 
 		/// <inheritdoc/>
-		protected override void GetCompileArguments_Optimizations(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
+		protected override void GetCompileArguments_Optimizations(CppCompileEnvironment compileEnvironment, List<string> arguments)
 		{
-			base.GetCompileArguments_Optimizations(CompileEnvironment, Arguments);
+			base.GetCompileArguments_Optimizations(compileEnvironment, arguments);
 
 			bool staticAnalysis = false;
 			string? staticAnalysisMode = Environment.GetEnvironmentVariable("CLANG_STATIC_ANALYZER_MODE");
@@ -486,86 +486,86 @@ namespace UnrealBuildTool
 			}
 
 			// Optimize non- debug builds.
-			if (CompileEnvironment.OptimizeCode && !staticAnalysis)
+			if (compileEnvironment.OptimizeCode && !staticAnalysis)
 			{
 				// Don't over optimise if using AddressSanitizer or you'll get false positive errors due to erroneous optimisation of necessary AddressSanitizer instrumentation.
 				if (Options.HasFlag(ClangToolChainOptions.EnableAddressSanitizer))
 				{
-					Arguments.Add("-O1");
-					Arguments.Add("-g");
-					Arguments.Add("-fno-optimize-sibling-calls");
-					Arguments.Add("-fno-omit-frame-pointer");
+					arguments.Add("-O1");
+					arguments.Add("-g");
+					arguments.Add("-fno-optimize-sibling-calls");
+					arguments.Add("-fno-omit-frame-pointer");
 				}
 				else if (Options.HasFlag(ClangToolChainOptions.EnableThreadSanitizer))
 				{
-					Arguments.Add("-O1");
-					Arguments.Add("-g");
+					arguments.Add("-O1");
+					arguments.Add("-g");
 				}
-				else if (CompileEnvironment.OptimizationLevel == OptimizationMode.Size)
+				else if (compileEnvironment.OptimizationLevel == OptimizationMode.Size)
 				{
-					Arguments.Add("-Oz");
+					arguments.Add("-Oz");
 				}
-				else if (CompileEnvironment.OptimizationLevel == OptimizationMode.SizeAndSpeed)
+				else if (compileEnvironment.OptimizationLevel == OptimizationMode.SizeAndSpeed)
 				{
-					Arguments.Add("-Os");
+					arguments.Add("-Os");
 
-					if (CompileEnvironment.Architecture == UnrealArch.Arm64)
+					if (compileEnvironment.Architecture == UnrealArch.Arm64)
 					{
-						Arguments.Add("-moutline");
+						arguments.Add("-moutline");
 					}
 				}
 				else
 				{
-					Arguments.Add("-O3");
+					arguments.Add("-O3");
 				}
 			}
 			else
 			{
-				Arguments.Add("-O0");
+				arguments.Add("-O0");
 			}
 		}
 
 		/// <inheritdoc/>
-		protected override void GetCompileArguments_Debugging(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
+		protected override void GetCompileArguments_Debugging(CppCompileEnvironment compileEnvironment, List<string> arguments)
 		{
-			base.GetCompileArguments_Debugging(CompileEnvironment, Arguments);
+			base.GetCompileArguments_Debugging(compileEnvironment, arguments);
 
 			// Create DWARF format debug info if wanted,
-			if (CompileEnvironment.CreateDebugInfo)
+			if (compileEnvironment.CreateDebugInfo)
 			{
-				Arguments.Add("-gdwarf-4");
+				arguments.Add("-gdwarf-4");
 
-				if (CompileEnvironment.DebugLineTablesOnly)
+				if (compileEnvironment.DebugLineTablesOnly)
 				{
-					Arguments.Add("-gline-tables-only");
+					arguments.Add("-gline-tables-only");
 				}
 			}
 		}
 
 		/// <inheritdoc/>
-		protected override void GetCompileArguments_Analyze(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
+		protected override void GetCompileArguments_Analyze(CppCompileEnvironment compileEnvironment, List<string> arguments)
 		{
-			base.GetCompileArguments_Analyze(CompileEnvironment, Arguments);
+			base.GetCompileArguments_Analyze(compileEnvironment, arguments);
 
-			bool usePortableToolchain = PortableToolchain != null && !CompileEnvironment.RequiresPlatformSDK;
+			bool usePortableToolchain = PortableToolchain != null && !compileEnvironment.RequiresPlatformSDK;
 			if (!usePortableToolchain)
 			{
 				// Disable all clang tidy checks
-				Arguments.Add($"-Xclang -analyzer-tidy-checker=-*");
+				arguments.Add($"-Xclang -analyzer-tidy-checker=-*");
 			}
 		}
 
 		/// <inheritdoc/>
-		protected override void GetCompileArguments_Global(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
+		protected override void GetCompileArguments_Global(CppCompileEnvironment compileEnvironment, List<string> arguments)
 		{
-			base.GetCompileArguments_Global(CompileEnvironment, Arguments);
+			base.GetCompileArguments_Global(compileEnvironment, arguments);
 
-			Arguments.Add(GetRTTIFlag(CompileEnvironment));
+			arguments.Add(GetRTTIFlag(compileEnvironment));
 
-			Arguments.Add("-fmessage-length=0");
-			Arguments.Add("-fpascal-strings");
+			arguments.Add("-fmessage-length=0");
+			arguments.Add("-fpascal-strings");
 
-			Arguments.Add($"-target {_toolChainSettings.Value.GetTargetTuple(CompileEnvironment.Architecture, Target!.Platform, Target!.Type)}");
+			arguments.Add($"-target {_toolChainSettings.Value.GetTargetTuple(compileEnvironment.Architecture, Target!.Platform, Target!.Type)}");
 		}
 
 		/// <summary>
@@ -629,12 +629,12 @@ namespace UnrealBuildTool
 		/// Used for distributed compilation of non-Apple SDK files on Linux workers.
 		/// Must be implemented by derived classes (IOSToolChain, MacToolChain).
 		/// </summary>
-		protected abstract void GetCompileArguments_PortableToolchain(CppCompileEnvironment CompileEnvironment, List<string> Arguments);
+		protected abstract void GetCompileArguments_PortableToolchain(CppCompileEnvironment compileEnvironment, List<string> arguments);
 
-		public override CppCompileEnvironment CreateSharedResponseFile(CppCompileEnvironment CompileEnvironment, FileReference OutResponseFile, IActionGraphBuilder Graph)
+		public override CppCompileEnvironment CreateSharedResponseFile(CppCompileEnvironment compileEnvironment, FileReference outResponseFile, IActionGraphBuilder graph)
 		{
 			// Temporarily turn of shared response files for apple toolchains
-			return CompileEnvironment;
+			return compileEnvironment;
 		}
 
 		private List<FileItem> ExtractZippedFrameworks(CppCompileEnvironment compileEnvironment, IActionGraphBuilder graph)
@@ -850,41 +850,41 @@ namespace UnrealBuildTool
 			return headerAction;
 		}
 
-		public override ICollection<FileItem> PostBuild(ReadOnlyTargetRules Target, FileItem Executable, LinkEnvironment BinaryLinkEnvironment, IActionGraphBuilder Graph)
+		public override ICollection<FileItem> PostBuild(ReadOnlyTargetRules target, FileItem executable, LinkEnvironment binaryLinkEnvironment, IActionGraphBuilder graph)
 		{
-			List<FileItem> outputFiles = [.. base.PostBuild(Target, Executable, BinaryLinkEnvironment, Graph)];
+			List<FileItem> outputFiles = [.. base.PostBuild(target, executable, binaryLinkEnvironment, graph)];
 
-			bool isBuildingAppBundle = !BinaryLinkEnvironment.IsBuildingDLL && !BinaryLinkEnvironment.IsBuildingLibrary && !BinaryLinkEnvironment.IsBuildingConsoleApplication;
-			if (!AppleExports.CreatingAppOnWindows(Target.ProjectFile) && isBuildingAppBundle)
+			bool isBuildingAppBundle = !binaryLinkEnvironment.IsBuildingDLL && !binaryLinkEnvironment.IsBuildingLibrary && !binaryLinkEnvironment.IsBuildingConsoleApplication;
+			if (!AppleExports.CreatingAppOnWindows(target.ProjectFile) && isBuildingAppBundle)
 			{
-				Action postBuildAction = ApplePostBuildSyncMode.CreatePostBuildSyncAction(Target, Executable, BinaryLinkEnvironment.IntermediateDirectory!, Graph, AppleExports.ForceNoEntitlements());
+				Action postBuildAction = ApplePostBuildSyncMode.CreatePostBuildSyncAction(target, executable, binaryLinkEnvironment.IntermediateDirectory!, graph, AppleExports.ForceNoEntitlements());
 
 				postBuildAction.PrerequisiteItems.UnionWith(outputFiles);
 				outputFiles.AddRange(postBuildAction.ProducedItems);
 
-				outputFiles.Add(UpdateVersionFile(BinaryLinkEnvironment, FileItem.GetItemByFileReference(BinaryLinkEnvironment.OutputFilePath), Graph));
+				outputFiles.Add(UpdateVersionFile(binaryLinkEnvironment, FileItem.GetItemByFileReference(binaryLinkEnvironment.OutputFilePath), graph));
 			}
 			
-			ReadOnlyAppleTargetRules appleTargetRules = GetAppleTargetRules(Target);
-			if (!BinaryLinkEnvironment.IsBuildingLibrary && (appleTargetRules.bStripSymbols || Target.Configuration == UnrealTargetConfiguration.Shipping))
+			ReadOnlyAppleTargetRules appleTargetRules = GetAppleTargetRules(target);
+			if (!binaryLinkEnvironment.IsBuildingLibrary && (appleTargetRules.bStripSymbols || target.Configuration == UnrealTargetConfiguration.Shipping))
 			{
 				// Generate the standard strip command. Should our default strip command ever change, we have a centralized place to update it.
-				ProcessStartInfo stripProcessInfo = CreateStripSymbolsProcessInfo(Executable.Location, AppleToolChainSettings.ToolchainDir);
+				ProcessStartInfo stripProcessInfo = CreateStripSymbolsProcessInfo(executable.Location, AppleToolChainSettings.ToolchainDir);
 
 				// If building a framework, we can only strip local symbols and we need to leave global in place (-x argument)
 				// We also preserve global in binaries on IOS/TVOS as we expose operators new/delete.
-				bool preserveGlobalSymbols = BinaryLinkEnvironment.IsBuildingDLL || (Target.Platform == UnrealTargetPlatform.IOS || Target.Platform == UnrealTargetPlatform.TVOS);
+				bool preserveGlobalSymbols = binaryLinkEnvironment.IsBuildingDLL || (target.Platform == UnrealTargetPlatform.IOS || target.Platform == UnrealTargetPlatform.TVOS);
 				string addedArguments = preserveGlobalSymbols ? " -x" : "";
 				// Determine all of the arguments we're passing to the strip command (the process info plus arguments above)
 				string stripCommandArguments = $"{stripProcessInfo.Arguments}{addedArguments}";
 
 				// Convert the process info to an action graph entry
-				Action stripAction = Graph.CreateAction(ActionType.CreateAppBundle);
+				Action stripAction = graph.CreateAction(ActionType.CreateAppBundle);
 				stripAction.WorkingDirectory = GetMacDevSrcRoot();
 				stripAction.CommandPath = BuildHostPlatform.Current.Shell;
-				stripAction.PrerequisiteItems.Add(Executable);
+				stripAction.PrerequisiteItems.Add(executable);
 				stripAction.PrerequisiteItems.UnionWith(outputFiles);
-				stripAction.StatusDescription = $"Stripping symbols from {Executable.AbsolutePath}";
+				stripAction.StatusDescription = $"Stripping symbols from {executable.AbsolutePath}";
 				stripAction.CanExecuteRemotely = false;
 				
 				// Construct the strip command we want to execute
@@ -900,7 +900,7 @@ namespace UnrealBuildTool
 				if (appleTargetRules.bCreateStripFlagFile)
 				{
 					// Determine the name & location of the strip flag file
-					FileItem stripCompleteFile = FileItem.GetItemByFileReference(FileReference.Combine(BinaryLinkEnvironment.IntermediateDirectory!, Executable.Location.GetFileName() + ".stripped"));
+					FileItem stripCompleteFile = FileItem.GetItemByFileReference(FileReference.Combine(binaryLinkEnvironment.IntermediateDirectory!, executable.Location.GetFileName() + ".stripped"));
 					
 					// Create this strip flag file as part of the command we are executing
 					command += $" && touch \"{stripCompleteFile.FullName}\"";
@@ -913,12 +913,12 @@ namespace UnrealBuildTool
 				{
 					// Copy the binary to a .stripped sibling, then strip the copy. The original is left unstripped.
 					// This preserves an unstripped binary alongside the stripped distribution binary.
-					FileReference strippedRef = new(Executable.Location.FullName + ".stripped");
+					FileReference strippedRef = new(executable.Location.FullName + ".stripped");
 					FileItem strippedFile = FileItem.GetItemByFileReference(strippedRef);
 					ProcessStartInfo strippedInfo = CreateStripSymbolsProcessInfo(strippedRef, AppleToolChainSettings.ToolchainDir);
-					command = $"cp -f \"{Executable.Location.FullName}\" \"{strippedRef.FullName}\" && " +
+					command = $"cp -f \"{executable.Location.FullName}\" \"{strippedRef.FullName}\" && " +
 					          $"\"{strippedInfo.FileName}\" {strippedInfo.Arguments}{addedArguments}";
-					stripAction.StatusDescription = $"Copying {Executable.Name} and stripping symbols from copy";
+					stripAction.StatusDescription = $"Copying {executable.Name} and stripping symbols from copy";
 					stripAction.ProducedItems.Add(strippedFile);
 					outputFiles.Add(strippedFile);
 				}
@@ -926,7 +926,7 @@ namespace UnrealBuildTool
 				{
 					// If we're not creating a stripped flag file, nor creating a stripped copy
 					// we're stripping the actual target file, so we need to add that as an output from this process
-					outputFiles.Add(Executable);
+					outputFiles.Add(executable);
 				}
 				
 				// Additional escaping for backslashes and quotes since we are executing a shell and passing in our command as a quoted string
@@ -956,26 +956,26 @@ namespace UnrealBuildTool
 			}
 		}
 
-		protected override void GetLinkArguments_Global(LinkEnvironment LinkEnvironment, List<string> Arguments)
+		protected override void GetLinkArguments_Global(LinkEnvironment linkEnvironment, List<string> arguments)
 		{
-			base.GetLinkArguments_Global(LinkEnvironment, Arguments);
+			base.GetLinkArguments_Global(linkEnvironment, arguments);
 
-			Arguments.Add($"-isysroot \"{NormalizeCommandLinePath(Settings.GetSDKPath(LinkEnvironment.Architecture), LinkEnvironment.RootPaths)}\"");
+			arguments.Add($"-isysroot \"{NormalizeCommandLinePath(Settings.GetSDKPath(linkEnvironment.Architecture), linkEnvironment.RootPaths)}\"");
 
-			if (!LinkEnvironment.IsBuildingDLL)
+			if (!linkEnvironment.IsBuildingDLL)
 			{
-				string platformName = LinkEnvironment.Architecture == UnrealArch.IOSSimulator ? Settings.SimulatorPlatformDirName : Settings.PlatformDirName;
+				string platformName = linkEnvironment.Architecture == UnrealArch.IOSSimulator ? Settings.SimulatorPlatformDirName : Settings.PlatformDirName;
 				DirectoryReference libSwiftDir = DirectoryReference.Combine(ApplePlatformSDK.GetToolchainDirectory(), "..", "lib", "swift", platformName);
-				Arguments.Add($"-L\"{NormalizeCommandLinePath(libSwiftDir, LinkEnvironment.RootPaths)}\"");
+				arguments.Add($"-L\"{NormalizeCommandLinePath(libSwiftDir, linkEnvironment.RootPaths)}\"");
 			}
 
-			Arguments.Add("-L\"/usr/lib/swift\"");
+			arguments.Add("-L\"/usr/lib/swift\"");
 
 			// Pass through architecture and OS info		
-			Arguments.Add(FormatArchitectureArg(LinkEnvironment.Architectures));
-			Arguments.Add($"-target {Settings.GetTargetTuple(LinkEnvironment.Architecture, Target!.Platform, Target!.Type)}");
+			arguments.Add(FormatArchitectureArg(linkEnvironment.Architectures));
+			arguments.Add($"-target {Settings.GetTargetTuple(linkEnvironment.Architecture, Target!.Platform, Target!.Type)}");
 
-			Arguments.Add("-dead_strip");
+			arguments.Add("-dead_strip");
 		}
 
 		/// <summary>
@@ -1005,10 +1005,10 @@ namespace UnrealBuildTool
 			arguments.Add($"-Xlinker -object_path_lto -Xlinker \"{NormalizeCommandLinePath(ltoObjectDir, linkEnvironment.RootPaths)}\"");
 		}
 
-		protected override void GetArchiveArguments_Global(LinkEnvironment LinkEnvironment, List<string> Arguments)
+		protected override void GetArchiveArguments_Global(LinkEnvironment linkEnvironment, List<string> arguments)
 		{
-			base.GetArchiveArguments_Global(LinkEnvironment, Arguments);
-			Arguments.Add("-static");
+			base.GetArchiveArguments_Global(linkEnvironment, arguments);
+			arguments.Add("-static");
 		}
 
 		#region Stub Xcode Projects
@@ -1286,10 +1286,10 @@ namespace UnrealBuildTool
 		[CommandLine("-noEntitlements")]
 		public bool NoEntitlements;
 
-		public async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
+		public async Task<int> ExecuteAsync(CommandLineArguments arguments, ILogger logger)
 		{
-			Arguments.ApplyTo(this);
-			Arguments.CheckAllArgumentsUsed();
+			arguments.ApplyTo(this);
+			arguments.CheckAllArgumentsUsed();
 
 			// Run the PostBuildSync command
 			ApplePostBuildSyncTarget target;
@@ -1299,7 +1299,7 @@ namespace UnrealBuildTool
 				target = maybeTarget ?? throw new BuildLogEventException("Post-build sync target file '{FilePath}' was invalid", InputFile!);
 			}
 
-			return PostBuildSync(target, Logger);
+			return PostBuildSync(target, logger);
 		}
 
 		private static int PostBuildSync(ApplePostBuildSyncTarget target, ILogger logger)

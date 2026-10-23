@@ -46,22 +46,22 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Main entry point
 		/// </summary>
-		/// <param name="Arguments">Command-line arguments</param>
+		/// <param name="arguments">Command-line arguments</param>
 		/// <returns>One of the values of ECompilationResult</returns>
-		/// <param name="Logger"></param>
-		public Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
+		/// <param name="logger"></param>
+		public Task<int> ExecuteAsync(CommandLineArguments arguments, ILogger logger)
 		{
-			Arguments.ApplyTo(this);
+			arguments.ApplyTo(this);
 
 			// Create the build configuration object, and read the settings
 			BuildConfiguration buildConfiguration = new();
 			XmlConfig.ApplyTo(buildConfiguration);
-			Arguments.ApplyTo(buildConfiguration);
+			arguments.ApplyTo(buildConfiguration);
 
 			// Parse all the targets being built
-			List<TargetDescriptor> targetDescriptors = TargetDescriptor.ParseCommandLine(Arguments, buildConfiguration, Logger);
+			List<TargetDescriptor> targetDescriptors = TargetDescriptor.ParseCommandLine(arguments, buildConfiguration, logger);
 
-			Clean(targetDescriptors, buildConfiguration, Logger);
+			Clean(targetDescriptors, buildConfiguration, logger);
 
 			return Task.FromResult(0);
 		}

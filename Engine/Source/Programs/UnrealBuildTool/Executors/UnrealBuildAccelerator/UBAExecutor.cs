@@ -123,7 +123,7 @@ namespace UnrealBuildTool
 
 		public static bool IsAvailable() => EpicGames.UBA.Utils.IsAvailable();
 
-		public delegate void SessionCreatedDelegate(ISessionServer Session);
+		public delegate void SessionCreatedDelegate(ISessionServer session);
 
 		// Event invoked when ISessionServer is created. Can be used to for example register virtual files etc
 		public event SessionCreatedDelegate? OnSessionCreated;

@@ -73,10 +73,10 @@ namespace UnrealBuildTool
 
 		public override bool ShouldGenerateIntelliSenseData() => true;
 
-		public override void CleanProjectFiles(DirectoryReference InPrimaryProjectDirectory, string InPrimaryProjectName,
-			DirectoryReference InIntermediateProjectFilesDirectory, ILogger Logger)
+		public override void CleanProjectFiles(DirectoryReference inPrimaryProjectDirectory, string inPrimaryProjectName,
+			DirectoryReference inIntermediateProjectFilesDirectory, ILogger logger)
 		{
-			DirectoryReference.Delete(InPrimaryProjectDirectory);
+			DirectoryReference.Delete(inPrimaryProjectDirectory);
 		}
 
 		private void ConfigureProjectFileGeneration()
@@ -91,21 +91,21 @@ namespace UnrealBuildTool
 			IncludeEnginePrograms = true; // It's true by default, but I like to have things explicit
 		}
 
-		protected override ProjectFile AllocateProjectFile(FileReference InitFilePath, DirectoryReference BaseDir)
+		protected override ProjectFile AllocateProjectFile(FileReference initFilePath, DirectoryReference baseDir)
 		{
-			RiderProjectFile projectFile = new(InitFilePath, BaseDir, rootPath: InitFilePath.Directory,
+			RiderProjectFile projectFile = new(initFilePath, baseDir, rootPath: initFilePath.Directory,
 				arguments: _arguments, targetTypes: _targetTypes);
 			return projectFile;
 		}
 
-		protected override bool WriteProjectFiles(PlatformProjectGeneratorCollection PlatformProjectGenerators, ILogger Logger)
+		protected override bool WriteProjectFiles(PlatformProjectGeneratorCollection platformProjectGenerators, ILogger logger)
 		{
 			if (_onlyPrimaryProjectFile)
 			{
 				return true;
 			}
 
-			using (ProgressWriter progress = new("Writing project files...", true, Logger))
+			using (ProgressWriter progress = new("Writing project files...", true, logger))
 			{
 				List<ProjectFile> projectsToGenerate = [.. GeneratedProjectFiles];
 				if (_projectNames.Count != 0)
@@ -135,10 +135,10 @@ namespace UnrealBuildTool
 						return true;
 					}
 
-					Logger.LogWarning(
+					logger.LogWarning(
 						"Platform {Platform} is not a valid platform to build. Check that the SDK is installed properly",
 						it);
-					Logger.LogWarning("Platform will be ignored in project file generation");
+					logger.LogWarning("Platform will be ignored in project file generation");
 					return false;
 				})];
 
@@ -154,7 +154,7 @@ namespace UnrealBuildTool
 					if (curProject != null)
 					{
 						if (!curProject.WriteProjectFile(filteredPlatforms, [.. configurationsToGenerate],
-							PlatformProjectGenerators, _minimize, Logger))
+							platformProjectGenerators, _minimize, logger))
 						{
 							return false;
 						}
@@ -430,7 +430,7 @@ namespace UnrealBuildTool
 			SetupSupportedPlatformsAndConfigurations(true, logger, out _);
 		}
 
-		public override Task<bool> GenerateProjectFilesAsync(PlatformProjectGeneratorCollection PlatformProjectGenerators, string[] arguments, ILogger Logger)
+		public override Task<bool> GenerateProjectFilesAsync(PlatformProjectGeneratorCollection platformProjectGenerators, string[] arguments, ILogger logger)
 		{
 			ConfigureProjectFileGeneration();
 
@@ -461,18 +461,18 @@ namespace UnrealBuildTool
 					DirectoryReference.Combine(PrimaryProjectPath, "Intermediate", "ProjectFiles");
 			}
 
-			SetupSupportedPlatformsAndConfigurations(Logger);
+			SetupSupportedPlatformsAndConfigurations(logger);
 
-			Logger.LogDebug("Detected supported platforms: {Platforms}", SupportedPlatforms);
+			logger.LogDebug("Detected supported platforms: {Platforms}", SupportedPlatforms);
 
-			List<FileReference> allGameProjects = FindGameProjects(Logger);
+			List<FileReference> allGameProjects = FindGameProjects(logger);
 
-			GatherProjects(PlatformProjectGenerators, allGameProjects, Logger);
+			GatherProjects(platformProjectGenerators, allGameProjects, logger);
 
-			WritePrimaryProjectFile(UBTProject, PlatformProjectGenerators, Logger);
+			WritePrimaryProjectFile(UBTProject, platformProjectGenerators, logger);
 			if (!_onlyPrimaryProjectFile)
 			{
-				WriteProjectFiles(PlatformProjectGenerators, Logger);
+				WriteProjectFiles(platformProjectGenerators, logger);
 			}
 
 			// Generate all necessary .props files for C# projects
@@ -480,7 +480,7 @@ namespace UnrealBuildTool
 			AddRulesModules(Rules.RulesFileType.AutomationModule, "Automation", AutomationProjectFiles, allGameProjects, RootFolder, programsFolder);
 			AddRulesModules(Rules.RulesFileType.UbtPlugin, "UnrealBuildTool.Plugins", UbtPluginProjectFiles, allGameProjects, RootFolder, programsFolder);
 
-			Logger.LogDebug("Project generation complete ({NumGenerated} generated, {NumImported} imported)", GeneratedProjectFiles.Count,
+			logger.LogDebug("Project generation complete ({NumGenerated} generated, {NumImported} imported)", GeneratedProjectFiles.Count,
 				OtherProjectFiles.Count);
 
 			return Task.FromResult(true);
@@ -512,8 +512,8 @@ namespace UnrealBuildTool
 			}
 		}
 
-		protected override bool WritePrimaryProjectFile(ProjectFile? ProjectFile,
-			PlatformProjectGeneratorCollection PlatformProjectGenerators, ILogger Logger)
+		protected override bool WritePrimaryProjectFile(ProjectFile? projectFile,
+			PlatformProjectGeneratorCollection platformProjectGenerators, ILogger logger)
 		{
 			try
 			{
@@ -542,7 +542,7 @@ namespace UnrealBuildTool
 			}
 			catch (Exception ex)
 			{
-				Logger.LogWarning("Exception while writing Rider root project file: {Ex}", ex.ToString());
+				logger.LogWarning("Exception while writing Rider root project file: {Ex}", ex.ToString());
 			}
 
 			return true;

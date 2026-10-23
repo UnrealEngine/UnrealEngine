@@ -187,21 +187,21 @@ namespace UnrealBuildTool
 			return toolchains;
 		}
 
-		public abstract AppleTargetRules GetAppleTargetRules(TargetRules Target);
+		public abstract AppleTargetRules GetAppleTargetRules(TargetRules target);
 
-		public abstract ReadOnlyAppleTargetRules GetAppleTargetRules(ReadOnlyTargetRules Target);
+		public abstract ReadOnlyAppleTargetRules GetAppleTargetRules(ReadOnlyTargetRules target);
 
-		public override void GetExternalBuildMetadata(FileReference? ProjectFile, StringBuilder Metadata)
+		public override void GetExternalBuildMetadata(FileReference? projectFile, StringBuilder metadata)
 		{
-			base.GetExternalBuildMetadata(ProjectFile, Metadata);
-			Metadata.AppendLine("xcode-select: {0}", ApplePlatformSDK.DeveloperDir);
+			base.GetExternalBuildMetadata(projectFile, metadata);
+			metadata.AppendLine("xcode-select: {0}", ApplePlatformSDK.DeveloperDir);
 		}
 
-		public override bool IsBuildProduct(string FileName, string[] NamePrefixes, string[] NameSuffixes)
+		public override bool IsBuildProduct(string fileName, string[] namePrefixes, string[] nameSuffixes)
 		{
-			return IsBuildProductName(FileName, NamePrefixes, NameSuffixes, "")
-			       || IsBuildProductName(FileName, NamePrefixes, NameSuffixes, ".dylib")
-			       || IsBuildProductName(FileName, NamePrefixes, NameSuffixes, ".dSYM");
+			return IsBuildProductName(fileName, namePrefixes, nameSuffixes, "")
+			       || IsBuildProductName(fileName, namePrefixes, nameSuffixes, ".dylib")
+			       || IsBuildProductName(fileName, namePrefixes, nameSuffixes, ".dSYM");
 		}
 
 		public override bool CanUseFASTBuild()
@@ -209,79 +209,79 @@ namespace UnrealBuildTool
 			return true;
 		}
 
-		public override void ResetTarget(TargetRules Target)
+		public override void ResetTarget(TargetRules target)
 		{
-			base.ResetTarget(Target);
+			base.ResetTarget(target);
 
 			// always strip in shipping configuration (commandline could have set it also)
-			if (Target.Configuration == UnrealTargetConfiguration.Shipping)
+			if (target.Configuration == UnrealTargetConfiguration.Shipping)
 			{
-				GetAppleTargetRules(Target).bStripSymbols = true;
+				GetAppleTargetRules(target).bStripSymbols = true;
 			}
 		}
 
-		public override void ValidateTarget(TargetRules Target)
+		public override void ValidateTarget(TargetRules target)
 		{
-			base.ValidateTarget(Target);
+			base.ValidateTarget(target);
 			
 			if (!String.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("CLANG_STATIC_ANALYZER_MODE")))
 			{
-				Target.StaticAnalyzer = StaticAnalyzer.Default;
-				Target.StaticAnalyzerOutputType = (Environment.GetEnvironmentVariable("CLANG_ANALYZER_OUTPUT")?.Contains("html", StringComparison.OrdinalIgnoreCase) == true) ? StaticAnalyzerOutputType.Html : StaticAnalyzerOutputType.Text;
-				Target.StaticAnalyzerMode = String.Equals(Environment.GetEnvironmentVariable("CLANG_STATIC_ANALYZER_MODE"), "shallow", StringComparison.OrdinalIgnoreCase) ? StaticAnalyzerMode.Shallow : StaticAnalyzerMode.Deep;
+				target.StaticAnalyzer = StaticAnalyzer.Default;
+				target.StaticAnalyzerOutputType = (Environment.GetEnvironmentVariable("CLANG_ANALYZER_OUTPUT")?.Contains("html", StringComparison.OrdinalIgnoreCase) == true) ? StaticAnalyzerOutputType.Html : StaticAnalyzerOutputType.Text;
+				target.StaticAnalyzerMode = String.Equals(Environment.GetEnvironmentVariable("CLANG_STATIC_ANALYZER_MODE"), "shallow", StringComparison.OrdinalIgnoreCase) ? StaticAnalyzerMode.Shallow : StaticAnalyzerMode.Deep;
 			}
-			else if (Target.StaticAnalyzer == StaticAnalyzer.Clang)
+			else if (target.StaticAnalyzer == StaticAnalyzer.Clang)
 			{
-				Target.StaticAnalyzer = StaticAnalyzer.Default;
+				target.StaticAnalyzer = StaticAnalyzer.Default;
 			}
 
 			// Disable linking and ignore build outputs if we're using a static analyzer
-			if (Target.StaticAnalyzer is StaticAnalyzer.Default or StaticAnalyzer.ClangTidy)
+			if (target.StaticAnalyzer is StaticAnalyzer.Default or StaticAnalyzer.ClangTidy)
 			{
-				Target.bDisableLinking = true;
-				Target.bIgnoreBuildOutputs = true;
+				target.bDisableLinking = true;
+				target.bIgnoreBuildOutputs = true;
 
 				// Clang static analysis requires non unity builds
-				Target.bUseUnityBuild = false;
-				if (Target.bStaticAnalyzerIncludeGenerated)
+				target.bUseUnityBuild = false;
+				if (target.bStaticAnalyzerIncludeGenerated)
 				{
-					Target.bAlwaysUseUnityForGeneratedFiles = false;
+					target.bAlwaysUseUnityForGeneratedFiles = false;
 				}
 
 				// Disable chaining PCHs for the moment because it is crashing clang
-				Target.bChainPCHs = false;
+				target.bChainPCHs = false;
 			}
 
-			if (Target.bCompileAgainstEngine)
+			if (target.bCompileAgainstEngine)
 			{
-				Target.GlobalDefinitions.Add("HAS_METAL=1");
-				Target.ExtraModuleNames.Add("MetalRHI");
+				target.GlobalDefinitions.Add("HAS_METAL=1");
+				target.ExtraModuleNames.Add("MetalRHI");
 			}
 			else
 			{
-				Target.GlobalDefinitions.Add("HAS_METAL=0");
+				target.GlobalDefinitions.Add("HAS_METAL=0");
 			}
 			
 			// Force using the ANSI allocator if ASan is enabled
-			if (GetAppleTargetRules(Target).bEnableAddressSanitizer)
+			if (GetAppleTargetRules(target).bEnableAddressSanitizer)
 			{
-				Target.StaticAllocator = StaticAllocatorType.Ansi;
+				target.StaticAllocator = StaticAllocatorType.Ansi;
 			}
 
-			if (Target.bPGOOptimize || Target.bPGOProfile)
+			if (target.bPGOOptimize || target.bPGOProfile)
 			{
-				Target.bAllowLTCG = true;
+				target.bAllowLTCG = true;
 			}
 		}
 
 		/// <summary>
 		/// Get the extension to use for the given binary type
 		/// </summary>
-		/// <param name="InBinaryType"> The binary type being built</param>
+		/// <param name="inBinaryType"> The binary type being built</param>
 		/// <returns>string    The binary extenstion (ie 'exe' or 'dll')</returns>
-		public override string GetBinaryExtension(UEBuildBinaryType InBinaryType)
+		public override string GetBinaryExtension(UEBuildBinaryType inBinaryType)
 		{
-			switch (InBinaryType)
+			switch (inBinaryType)
 			{
 				case UEBuildBinaryType.DynamicLinkLibrary:
 					return ".dylib";
@@ -291,29 +291,29 @@ namespace UnrealBuildTool
 					return ".a";
 			}
 
-			return base.GetBinaryExtension(InBinaryType);
+			return base.GetBinaryExtension(inBinaryType);
 		}
 
-		public override void SetUpEnvironment(ReadOnlyTargetRules Target, CppCompileEnvironment CompileEnvironment, LinkEnvironment LinkEnvironment)
+		public override void SetUpEnvironment(ReadOnlyTargetRules target, CppCompileEnvironment compileEnvironment, LinkEnvironment linkEnvironment)
 		{
 			// shared stuff for all apple platforms
 			
-			CompileEnvironment.Definitions.Add("PLATFORM_APPLE=1");
-			CompileEnvironment.Definitions.Add("UE_PLATFORM_APPLE=1");
-			int clampedMaxNumTLSSlots = Math.Max(0, Target.MacPlatform.MaxNumTlsSlots);
-			int clampedThreadsWithTlsSlotsMax = Math.Max(0, Target.MacPlatform.ThreadsWithTlsSlotsMax);
-			int clampedThreadsWithTlsSlotsInitial = Math.Max(0, Target.MacPlatform.ThreadsWithTlsSlotsInitial);
-			int clampedThreadsWithTlsSlotsBatchSize = Math.Max(0, Target.MacPlatform.ThreadsWithTlsSlotsBatchSize);
-			CompileEnvironment.Definitions.Add("PLATFORM_MAX_NUM_TLS_SLOTS=" + clampedMaxNumTLSSlots.ToString());
-			CompileEnvironment.Definitions.Add("PLATFORM_THREADS_WITH_TLS_SLOTS_MAX=" + clampedThreadsWithTlsSlotsMax.ToString());
-			CompileEnvironment.Definitions.Add("PLATFORM_THREADS_WITH_TLS_SLOTS_INITIAL=" + clampedThreadsWithTlsSlotsInitial.ToString());
-			CompileEnvironment.Definitions.Add("PLATFORM_THREADS_WITH_TLS_SLOTS_BATCHSIZE=" + clampedThreadsWithTlsSlotsBatchSize.ToString());
+			compileEnvironment.Definitions.Add("PLATFORM_APPLE=1");
+			compileEnvironment.Definitions.Add("UE_PLATFORM_APPLE=1");
+			int clampedMaxNumTLSSlots = Math.Max(0, target.MacPlatform.MaxNumTlsSlots);
+			int clampedThreadsWithTlsSlotsMax = Math.Max(0, target.MacPlatform.ThreadsWithTlsSlotsMax);
+			int clampedThreadsWithTlsSlotsInitial = Math.Max(0, target.MacPlatform.ThreadsWithTlsSlotsInitial);
+			int clampedThreadsWithTlsSlotsBatchSize = Math.Max(0, target.MacPlatform.ThreadsWithTlsSlotsBatchSize);
+			compileEnvironment.Definitions.Add("PLATFORM_MAX_NUM_TLS_SLOTS=" + clampedMaxNumTLSSlots.ToString());
+			compileEnvironment.Definitions.Add("PLATFORM_THREADS_WITH_TLS_SLOTS_MAX=" + clampedThreadsWithTlsSlotsMax.ToString());
+			compileEnvironment.Definitions.Add("PLATFORM_THREADS_WITH_TLS_SLOTS_INITIAL=" + clampedThreadsWithTlsSlotsInitial.ToString());
+			compileEnvironment.Definitions.Add("PLATFORM_THREADS_WITH_TLS_SLOTS_BATCHSIZE=" + clampedThreadsWithTlsSlotsBatchSize.ToString());
 
-			AppleExports.GetSwiftIntegrationSettings(Target.ProjectFile, Target.Type, Platform, out bool useSwiftUIMain, out _);
-			CompileEnvironment.Definitions.Add("UE_USE_SWIFT_UI_MAIN=" + (useSwiftUIMain ? "1" : "0"));
+			AppleExports.GetSwiftIntegrationSettings(target.ProjectFile, target.Type, Platform, out bool useSwiftUIMain, out _);
+			compileEnvironment.Definitions.Add("UE_USE_SWIFT_UI_MAIN=" + (useSwiftUIMain ? "1" : "0"));
 
-			CompileEnvironment.Definitions.Add("WITH_TTS=0");
-			CompileEnvironment.Definitions.Add("WITH_SPEECH_RECOGNITION=0");
+			compileEnvironment.Definitions.Add("WITH_TTS=0");
+			compileEnvironment.Definitions.Add("WITH_SPEECH_RECOGNITION=0");
 		}
 		
 		protected ClangToolChainOptions GetToolChainOptionsForSanitizers(ReadOnlyTargetRules target)

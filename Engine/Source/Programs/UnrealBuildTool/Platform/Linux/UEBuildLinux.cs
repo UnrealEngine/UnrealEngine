@@ -268,9 +268,9 @@ namespace UnrealBuildTool
 			}
 		}
 
-		public override void ResetTarget(TargetRules Target)
+		public override void ResetTarget(TargetRules target)
 		{
-			ValidateTarget(Target);
+			ValidateTarget(target);
 		}
 
 		public static bool IsLTOEnabled(ReadOnlyTargetRules target)
@@ -279,32 +279,32 @@ namespace UnrealBuildTool
 			return target.bAllowLTCG || target.bPGOOptimize || target.bPGOProfile;
 		}
 
-		public override void ValidateTarget(TargetRules Target)
+		public override void ValidateTarget(TargetRules target)
 		{
-			base.ValidateTarget(Target);
+			base.ValidateTarget(target);
 
 			if (!String.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("CLANG_STATIC_ANALYZER_MODE")))
 			{
-				Target.StaticAnalyzer = StaticAnalyzer.Default;
-				Target.StaticAnalyzerOutputType = (Environment.GetEnvironmentVariable("CLANG_ANALYZER_OUTPUT")?.Contains("html", StringComparison.OrdinalIgnoreCase) == true) ? StaticAnalyzerOutputType.Html : StaticAnalyzerOutputType.Text;
-				Target.StaticAnalyzerMode = String.Equals(Environment.GetEnvironmentVariable("CLANG_STATIC_ANALYZER_MODE"), "shallow", StringComparison.OrdinalIgnoreCase) ? StaticAnalyzerMode.Shallow : StaticAnalyzerMode.Deep;
+				target.StaticAnalyzer = StaticAnalyzer.Default;
+				target.StaticAnalyzerOutputType = (Environment.GetEnvironmentVariable("CLANG_ANALYZER_OUTPUT")?.Contains("html", StringComparison.OrdinalIgnoreCase) == true) ? StaticAnalyzerOutputType.Html : StaticAnalyzerOutputType.Text;
+				target.StaticAnalyzerMode = String.Equals(Environment.GetEnvironmentVariable("CLANG_STATIC_ANALYZER_MODE"), "shallow", StringComparison.OrdinalIgnoreCase) ? StaticAnalyzerMode.Shallow : StaticAnalyzerMode.Deep;
 			}
-			else if (Target.StaticAnalyzer == StaticAnalyzer.Clang)
+			else if (target.StaticAnalyzer == StaticAnalyzer.Clang)
 			{
-				Target.StaticAnalyzer = StaticAnalyzer.Default;
+				target.StaticAnalyzer = StaticAnalyzer.Default;
 			}
 
 			// Disable linking and ignore build outputs if we're using a static analyzer
-			if (Target.StaticAnalyzer is StaticAnalyzer.Default or StaticAnalyzer.ClangTidy)
+			if (target.StaticAnalyzer is StaticAnalyzer.Default or StaticAnalyzer.ClangTidy)
 			{
-				Target.bDisableLinking = true;
-				Target.bIgnoreBuildOutputs = true;
+				target.bDisableLinking = true;
+				target.bIgnoreBuildOutputs = true;
 
 				// Clang static analysis requires non unity builds
-				Target.bUseUnityBuild = false;
-				if (Target.bStaticAnalyzerIncludeGenerated)
+				target.bUseUnityBuild = false;
+				if (target.bStaticAnalyzerIncludeGenerated)
 				{
-					Target.bAlwaysUseUnityForGeneratedFiles = false;
+					target.bAlwaysUseUnityForGeneratedFiles = false;
 				}
 			}
 
@@ -313,68 +313,68 @@ namespace UnrealBuildTool
 			// BuildVersion string is not set at this point so we can avoid setting a Sanitizer suffix if this is the first ResetTarget
 			// with an unset TargetType. This avoids creating UnrealEditor-ASan.target while the binary is UnrealEditor.
 			// These need to be promoted to higher level concepts vs this hacky solution
-			if (!Target.IsNameOverriden() && !String.IsNullOrEmpty(Target.BuildVersion) && Target.Type != TargetType.Editor)
+			if (!target.IsNameOverriden() && !String.IsNullOrEmpty(target.BuildVersion) && target.Type != TargetType.Editor)
 			{
 				string? sanitizerSuffix = null;
 
-				if (Target.LinuxPlatform.bEnableAddressSanitizer)
+				if (target.LinuxPlatform.bEnableAddressSanitizer)
 				{
 					sanitizerSuffix = "ASan";
 				}
-				else if (Target.LinuxPlatform.bEnableThreadSanitizer)
+				else if (target.LinuxPlatform.bEnableThreadSanitizer)
 				{
 					sanitizerSuffix = "TSan";
 				}
-				else if (Target.LinuxPlatform.bEnableUndefinedBehaviorSanitizer)
+				else if (target.LinuxPlatform.bEnableUndefinedBehaviorSanitizer)
 				{
 					sanitizerSuffix = "UBSan";
 				}
-				else if (Target.LinuxPlatform.bEnableMemorySanitizer)
+				else if (target.LinuxPlatform.bEnableMemorySanitizer)
 				{
 					sanitizerSuffix = "MSan";
 				}
-				if (Target.LinuxPlatform.bEnableAutoRTFMSanitizer)
+				if (target.LinuxPlatform.bEnableAutoRTFMSanitizer)
 				{
 					sanitizerSuffix += "AutoRTFMSan";
 				}
-				if (Target.LinuxPlatform.bEnableLibFuzzer)
+				if (target.LinuxPlatform.bEnableLibFuzzer)
 				{
 					sanitizerSuffix += "LibFuzzer";
 				}
 
 				if (!String.IsNullOrEmpty(sanitizerSuffix))
 				{
-					Target.Name = Target.Name + "-" + sanitizerSuffix;
+					target.Name = target.Name + "-" + sanitizerSuffix;
 				}
 			}
 
-			if (Target.GlobalDefinitions.Contains("USE_NULL_RHI=1"))
+			if (target.GlobalDefinitions.Contains("USE_NULL_RHI=1"))
 			{
-				Target.bCompileCEF3 = false;
+				target.bCompileCEF3 = false;
 			}
 
 			// check if OS update invalidated our build
-			Target.bCheckSystemHeadersForModification = (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Linux);
+			target.bCheckSystemHeadersForModification = (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Linux);
 
 			// The Mac ISPC compiler cannot target Linux, so disable ISPC when cross-compiling Linux from a Mac host.
-			Target.bCompileISPC = BuildHostPlatform.Current.Platform != UnrealTargetPlatform.Mac;
+			target.bCompileISPC = BuildHostPlatform.Current.Platform != UnrealTargetPlatform.Mac;
 
-			if (Target.bIWYU)
+			if (target.bIWYU)
 			{
-				IWYUToolChain.ValidateTarget(Target);
+				IWYUToolChain.ValidateTarget(target);
 			}
 
 			// Disable chaining PCHs for the moment because it is crashing clang
-			Target.bChainPCHs = false;
+			target.bChainPCHs = false;
 
-			if (Target.StaticAllocator == StaticAllocatorType.None)
+			if (target.StaticAllocator == StaticAllocatorType.None)
 			{
 				// default to FMallocBinned2 as it uses less Virtual Memory Areas
-				Target.StaticAllocator = StaticAllocatorType.Binned2;
+				target.StaticAllocator = StaticAllocatorType.Binned2;
 			}
-			if (Target.LinuxPlatform.bEnableAddressSanitizer || Target.LinuxPlatform.bEnableThreadSanitizer || Target.LinuxPlatform.bEnableMemorySanitizer)
+			if (target.LinuxPlatform.bEnableAddressSanitizer || target.LinuxPlatform.bEnableThreadSanitizer || target.LinuxPlatform.bEnableMemorySanitizer)
 			{
-				Target.StaticAllocator = StaticAllocatorType.Ansi;
+				target.StaticAllocator = StaticAllocatorType.Ansi;
 			}
 		}
 
@@ -397,37 +397,37 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Determines if the given name is a build product for a target.
 		/// </summary>
-		/// <param name="FileName">The name to check</param>
-		/// <param name="NamePrefixes">Target or application names that may appear at the start of the build product name (eg. "UnrealEditor", "ShooterGameEditor")</param>
-		/// <param name="NameSuffixes">Suffixes which may appear at the end of the build product name</param>
+		/// <param name="fileName">The name to check</param>
+		/// <param name="namePrefixes">Target or application names that may appear at the start of the build product name (eg. "UnrealEditor", "ShooterGameEditor")</param>
+		/// <param name="nameSuffixes">Suffixes which may appear at the end of the build product name</param>
 		/// <returns>True if the string matches the name of a build product, false otherwise</returns>
-		public override bool IsBuildProduct(string FileName, string[] NamePrefixes, string[] NameSuffixes)
+		public override bool IsBuildProduct(string fileName, string[] namePrefixes, string[] nameSuffixes)
 		{
-			if (FileName.StartsWith("lib", StringComparison.Ordinal))
+			if (fileName.StartsWith("lib", StringComparison.Ordinal))
 			{
-				return IsBuildProductName(FileName, 3, FileName.Length - 3, NamePrefixes, NameSuffixes, ".a")
-					|| IsBuildProductName(FileName, 3, FileName.Length - 3, NamePrefixes, NameSuffixes, ".so")
-					|| IsBuildProductName(FileName, 3, FileName.Length - 3, NamePrefixes, NameSuffixes, ".sym")
-					|| IsBuildProductName(FileName, 3, FileName.Length - 3, NamePrefixes, NameSuffixes, ".debug");
+				return IsBuildProductName(fileName, 3, fileName.Length - 3, namePrefixes, nameSuffixes, ".a")
+					|| IsBuildProductName(fileName, 3, fileName.Length - 3, namePrefixes, nameSuffixes, ".so")
+					|| IsBuildProductName(fileName, 3, fileName.Length - 3, namePrefixes, nameSuffixes, ".sym")
+					|| IsBuildProductName(fileName, 3, fileName.Length - 3, namePrefixes, nameSuffixes, ".debug");
 			}
 			else
 			{
-				return IsBuildProductName(FileName, NamePrefixes, NameSuffixes, "")
-					|| IsBuildProductName(FileName, NamePrefixes, NameSuffixes, ".so")
-					|| IsBuildProductName(FileName, NamePrefixes, NameSuffixes, ".a")
-					|| IsBuildProductName(FileName, NamePrefixes, NameSuffixes, ".sym")
-					|| IsBuildProductName(FileName, NamePrefixes, NameSuffixes, ".debug");
+				return IsBuildProductName(fileName, namePrefixes, nameSuffixes, "")
+					|| IsBuildProductName(fileName, namePrefixes, nameSuffixes, ".so")
+					|| IsBuildProductName(fileName, namePrefixes, nameSuffixes, ".a")
+					|| IsBuildProductName(fileName, namePrefixes, nameSuffixes, ".sym")
+					|| IsBuildProductName(fileName, namePrefixes, nameSuffixes, ".debug");
 			}
 		}
 
 		/// <summary>
 		/// Get the extension to use for the given binary type
 		/// </summary>
-		/// <param name="InBinaryType"> The binary type being built</param>
+		/// <param name="inBinaryType"> The binary type being built</param>
 		/// <returns>string    The binary extension (i.e. 'exe' or 'dll')</returns>
-		public override string GetBinaryExtension(UEBuildBinaryType InBinaryType)
+		public override string GetBinaryExtension(UEBuildBinaryType inBinaryType)
 		{
-			switch (InBinaryType)
+			switch (inBinaryType)
 			{
 				case UEBuildBinaryType.DynamicLinkLibrary:
 					return ".so";
@@ -436,22 +436,22 @@ namespace UnrealBuildTool
 				case UEBuildBinaryType.StaticLibrary:
 					return ".a";
 			}
-			return base.GetBinaryExtension(InBinaryType);
+			return base.GetBinaryExtension(inBinaryType);
 		}
 
 		/// <summary>
 		/// Get the extensions to use for debug info for the given binary type
 		/// </summary>
-		/// <param name="InTarget">Rules for the target being built</param>
-		/// <param name="InBinaryType"> The binary type being built</param>
+		/// <param name="inTarget">Rules for the target being built</param>
+		/// <param name="inBinaryType"> The binary type being built</param>
 		/// <returns>string[]    The debug info extensions (i.e. 'pdb')</returns>
-		public override string[] GetDebugInfoExtensions(ReadOnlyTargetRules InTarget, UEBuildBinaryType InBinaryType)
+		public override string[] GetDebugInfoExtensions(ReadOnlyTargetRules inTarget, UEBuildBinaryType inBinaryType)
 		{
-			switch (InBinaryType)
+			switch (inBinaryType)
 			{
 				case UEBuildBinaryType.DynamicLinkLibrary:
 				case UEBuildBinaryType.Executable:
-					if (InTarget.LinuxPlatform.bPreservePSYM)
+					if (inTarget.LinuxPlatform.bPreservePSYM)
 					{
 						return [".psym", ".sym", ".debug"];
 					}
@@ -467,44 +467,44 @@ namespace UnrealBuildTool
 		/// Modify the rules for a newly created module, where the target is a different host platform.
 		/// This is not required - but allows for hiding details of a particular platform.
 		/// </summary>
-		/// <param name="ModuleName">The name of the module</param>
-		/// <param name="Rules">The module rules</param>
-		/// <param name="Target">The target being build</param>
-		public override void ModifyModuleRulesForOtherPlatform(string ModuleName, ModuleRules Rules, ReadOnlyTargetRules Target)
+		/// <param name="moduleName">The name of the module</param>
+		/// <param name="rules">The module rules</param>
+		/// <param name="target">The target being build</param>
+		public override void ModifyModuleRulesForOtherPlatform(string moduleName, ModuleRules rules, ReadOnlyTargetRules target)
 		{
 			// don't do any target platform stuff if SDK is not available
-			if (!UEBuildPlatform.IsPlatformAvailableForTarget(Platform, Target, ignoreSDKCheck: true))
+			if (!UEBuildPlatform.IsPlatformAvailableForTarget(Platform, target, ignoreSDKCheck: true))
 			{
 				return;
 			}
 
-			if (Target.Platform == UnrealTargetPlatform.Win64)
+			if (target.Platform == UnrealTargetPlatform.Win64)
 			{
-				if (!Target.bBuildRequiresCookedData)
+				if (!target.bBuildRequiresCookedData)
 				{
-					if (ModuleName == "Engine")
+					if (moduleName == "Engine")
 					{
-						if (Target.bBuildDeveloperTools)
+						if (target.bBuildDeveloperTools)
 						{
-							Rules.DynamicallyLoadedModuleNames.Add("LinuxTargetPlatformSettings");
-							Rules.DynamicallyLoadedModuleNames.Add("LinuxTargetPlatformControls");
-							Rules.DynamicallyLoadedModuleNames.Add("LinuxTargetPlatform");
-							Rules.DynamicallyLoadedModuleNames.Add("LinuxArm64TargetPlatformSettings");
-							Rules.DynamicallyLoadedModuleNames.Add("LinuxArm64TargetPlatformControls");
-							Rules.DynamicallyLoadedModuleNames.Add("LinuxArm64TargetPlatform");
+							rules.DynamicallyLoadedModuleNames.Add("LinuxTargetPlatformSettings");
+							rules.DynamicallyLoadedModuleNames.Add("LinuxTargetPlatformControls");
+							rules.DynamicallyLoadedModuleNames.Add("LinuxTargetPlatform");
+							rules.DynamicallyLoadedModuleNames.Add("LinuxArm64TargetPlatformSettings");
+							rules.DynamicallyLoadedModuleNames.Add("LinuxArm64TargetPlatformControls");
+							rules.DynamicallyLoadedModuleNames.Add("LinuxArm64TargetPlatform");
 						}
 					}
 				}
 
 				// allow standalone tools to use targetplatform modules, without needing Engine
-				if (Target.bForceBuildTargetPlatforms && ModuleName == "TargetPlatform")
+				if (target.bForceBuildTargetPlatforms && moduleName == "TargetPlatform")
 				{
-					Rules.DynamicallyLoadedModuleNames.Add("LinuxTargetPlatformSettings");
-					Rules.DynamicallyLoadedModuleNames.Add("LinuxTargetPlatformControls");
-					Rules.DynamicallyLoadedModuleNames.Add("LinuxTargetPlatform");
-					Rules.DynamicallyLoadedModuleNames.Add("LinuxArm64TargetPlatformSettings");
-					Rules.DynamicallyLoadedModuleNames.Add("LinuxArm64TargetPlatformControls");
-					Rules.DynamicallyLoadedModuleNames.Add("LinuxArm64TargetPlatform");
+					rules.DynamicallyLoadedModuleNames.Add("LinuxTargetPlatformSettings");
+					rules.DynamicallyLoadedModuleNames.Add("LinuxTargetPlatformControls");
+					rules.DynamicallyLoadedModuleNames.Add("LinuxTargetPlatform");
+					rules.DynamicallyLoadedModuleNames.Add("LinuxArm64TargetPlatformSettings");
+					rules.DynamicallyLoadedModuleNames.Add("LinuxArm64TargetPlatformControls");
+					rules.DynamicallyLoadedModuleNames.Add("LinuxArm64TargetPlatform");
 				}
 			}
 		}
@@ -513,139 +513,139 @@ namespace UnrealBuildTool
 		/// Modify the rules for a newly created module, in a target that's being built for this platform.
 		/// This is not required - but allows for hiding details of a particular platform.
 		/// </summary>
-		/// <param name="ModuleName">The name of the module</param>
-		/// <param name="Rules">The module rules</param>
-		/// <param name="Target">The target being build</param>
-		public override void ModifyModuleRulesForActivePlatform(string ModuleName, ModuleRules Rules, ReadOnlyTargetRules Target)
+		/// <param name="moduleName">The name of the module</param>
+		/// <param name="rules">The module rules</param>
+		/// <param name="target">The target being build</param>
+		public override void ModifyModuleRulesForActivePlatform(string moduleName, ModuleRules rules, ReadOnlyTargetRules target)
 		{
-			bool buildShaderFormats = Target.bForceBuildShaderFormats;
+			bool buildShaderFormats = target.bForceBuildShaderFormats;
 
 			// Shader format modules require editor-only data
-			if (!Target.bBuildRequiresCookedData && Target.bBuildWithEditorOnlyData)
+			if (!target.bBuildRequiresCookedData && target.bBuildWithEditorOnlyData)
 			{
-				if (ModuleName == "TargetPlatform")
+				if (moduleName == "TargetPlatform")
 				{
 					buildShaderFormats = true;
 				}
 			}
 
 			// allow standalone tools to use target platform modules, without needing Engine
-			if (ModuleName == "TargetPlatform")
+			if (moduleName == "TargetPlatform")
 			{
-				if (Target.bForceBuildTargetPlatforms)
+				if (target.bForceBuildTargetPlatforms)
 				{
-					Rules.DynamicallyLoadedModuleNames.Add("LinuxTargetPlatformSettings");
-					Rules.DynamicallyLoadedModuleNames.Add("LinuxTargetPlatformControls");
-					Rules.DynamicallyLoadedModuleNames.Add("LinuxTargetPlatform");
-					Rules.DynamicallyLoadedModuleNames.Add("LinuxArm64TargetPlatformSettings");
-					Rules.DynamicallyLoadedModuleNames.Add("LinuxArm64TargetPlatformControls");
-					Rules.DynamicallyLoadedModuleNames.Add("LinuxArm64TargetPlatform");
+					rules.DynamicallyLoadedModuleNames.Add("LinuxTargetPlatformSettings");
+					rules.DynamicallyLoadedModuleNames.Add("LinuxTargetPlatformControls");
+					rules.DynamicallyLoadedModuleNames.Add("LinuxTargetPlatform");
+					rules.DynamicallyLoadedModuleNames.Add("LinuxArm64TargetPlatformSettings");
+					rules.DynamicallyLoadedModuleNames.Add("LinuxArm64TargetPlatformControls");
+					rules.DynamicallyLoadedModuleNames.Add("LinuxArm64TargetPlatform");
 				}
 
 				if (buildShaderFormats)
 				{
-					Rules.DynamicallyLoadedModuleNames.Add("ShaderFormatOpenGL");
-					Rules.DynamicallyLoadedModuleNames.Add("VulkanShaderFormat");
-					Rules.DynamicallyLoadedModuleNames.Add("ShaderFormatVectorVM");
+					rules.DynamicallyLoadedModuleNames.Add("ShaderFormatOpenGL");
+					rules.DynamicallyLoadedModuleNames.Add("VulkanShaderFormat");
+					rules.DynamicallyLoadedModuleNames.Add("ShaderFormatVectorVM");
 				}
 			}
 		}
 
-		public virtual void SetUpSpecificEnvironment(ReadOnlyTargetRules Target, CppCompileEnvironment CompileEnvironment, LinkEnvironment LinkEnvironment)
+		public virtual void SetUpSpecificEnvironment(ReadOnlyTargetRules target, CppCompileEnvironment compileEnvironment, LinkEnvironment linkEnvironment)
 		{
-			CompileEnvironment.Definitions.Add("PLATFORM_LINUX=1");
-			CompileEnvironment.Definitions.Add("PLATFORM_UNIX=1");
-			CompileEnvironment.Definitions.Add("UE_PLATFORM_LINUX=1");
-			CompileEnvironment.Definitions.Add("UE_PLATFORM_UNIX=1");
+			compileEnvironment.Definitions.Add("PLATFORM_LINUX=1");
+			compileEnvironment.Definitions.Add("PLATFORM_UNIX=1");
+			compileEnvironment.Definitions.Add("UE_PLATFORM_LINUX=1");
+			compileEnvironment.Definitions.Add("UE_PLATFORM_UNIX=1");
 
-			CompileEnvironment.Definitions.Add("LINUX=1"); // For libOGG
+			compileEnvironment.Definitions.Add("LINUX=1"); // For libOGG
 
 			// this define does not set jemalloc as default, just indicates its support
-			CompileEnvironment.Definitions.Add("PLATFORM_SUPPORTS_JEMALLOC=1");
+			compileEnvironment.Definitions.Add("PLATFORM_SUPPORTS_JEMALLOC=1");
 
 			// LinuxArm64 uses only Linux header files
-			CompileEnvironment.Definitions.Add("OVERRIDE_PLATFORM_HEADER_NAME=Linux");
+			compileEnvironment.Definitions.Add("OVERRIDE_PLATFORM_HEADER_NAME=Linux");
 
-			CompileEnvironment.Definitions.Add("PLATFORM_LINUXARM64=" +
-				(Target.Platform == UnrealTargetPlatform.LinuxArm64 ? "1" : "0"));
+			compileEnvironment.Definitions.Add("PLATFORM_LINUXARM64=" +
+				(target.Platform == UnrealTargetPlatform.LinuxArm64 ? "1" : "0"));
 		}
 
 		/// <inheritdoc/>
-		public override void SetUpEnvironment(ReadOnlyTargetRules Target, CppCompileEnvironment CompileEnvironment, LinkEnvironment LinkEnvironment)
+		public override void SetUpEnvironment(ReadOnlyTargetRules target, CppCompileEnvironment compileEnvironment, LinkEnvironment linkEnvironment)
 		{
 			// During the native builds, check the system includes as well (check toolchain when cross-compiling?)
-			DirectoryReference? baseLinuxPath = SDK.GetBaseLinuxPathForArchitecture(Target.Architecture);
+			DirectoryReference? baseLinuxPath = SDK.GetBaseLinuxPathForArchitecture(target.Architecture);
 			if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Linux && baseLinuxPath == null)
 			{
-				CompileEnvironment.SystemIncludePaths.Add(new DirectoryReference("/usr/include"));
+				compileEnvironment.SystemIncludePaths.Add(new DirectoryReference("/usr/include"));
 			}
 
-			if (CompileEnvironment.PGOOptimize != LinkEnvironment.PGOOptimize)
+			if (compileEnvironment.PGOOptimize != linkEnvironment.PGOOptimize)
 			{
 				throw new BuildException("Inconsistency between PGOOptimize settings in Compile ({0}) and Link ({1}) environments",
-					CompileEnvironment.PGOOptimize,
-					LinkEnvironment.PGOOptimize
+					compileEnvironment.PGOOptimize,
+					linkEnvironment.PGOOptimize
 				);
 			}
 
-			if (CompileEnvironment.PGOProfile != LinkEnvironment.PGOProfile)
+			if (compileEnvironment.PGOProfile != linkEnvironment.PGOProfile)
 			{
 				throw new BuildException("Inconsistency between PGOProfile settings in Compile ({0}) and Link ({1}) environments",
-					CompileEnvironment.PGOProfile,
-					LinkEnvironment.PGOProfile
+					compileEnvironment.PGOProfile,
+					linkEnvironment.PGOProfile
 				);
 			}
 
-			LinkEnvironment.CodeCoverage = CompileEnvironment.CodeCoverage;
+			linkEnvironment.CodeCoverage = compileEnvironment.CodeCoverage;
 
 			// For consistency with other platforms, also enable LTO whenever doing profile-guided optimizations.
 			// Obviously both PGI (instrumented) and PGO (optimized) binaries need to have that
-			if (CompileEnvironment.PGOProfile || CompileEnvironment.PGOOptimize)
+			if (compileEnvironment.PGOProfile || compileEnvironment.PGOOptimize)
 			{
-				CompileEnvironment.AllowLTCG = true;
-				LinkEnvironment.AllowLTCG = true;
+				compileEnvironment.AllowLTCG = true;
+				linkEnvironment.AllowLTCG = true;
 			}
 
-			if (CompileEnvironment.AllowLTCG != LinkEnvironment.AllowLTCG)
+			if (compileEnvironment.AllowLTCG != linkEnvironment.AllowLTCG)
 			{
 				throw new BuildException("Inconsistency between LTCG settings in Compile ({0}) and Link ({1}) environments",
-					CompileEnvironment.AllowLTCG,
-					LinkEnvironment.AllowLTCG
+					compileEnvironment.AllowLTCG,
+					linkEnvironment.AllowLTCG
 				);
 			}
 
-			CompileEnvironment.Definitions.Add("INT64_T_TYPES_NOT_LONG_LONG=1");
+			compileEnvironment.Definitions.Add("INT64_T_TYPES_NOT_LONG_LONG=1");
 			
-			if (Target.LinuxPlatform.RayTracingMode != LinuxRayTracingRuntimeMode.Disabled && Target.Type != TargetType.Server)
+			if (target.LinuxPlatform.RayTracingMode != LinuxRayTracingRuntimeMode.Disabled && target.Type != TargetType.Server)
 			{
-				CompileEnvironment.Definitions.Add("RHI_RAYTRACING=1");
+				compileEnvironment.Definitions.Add("RHI_RAYTRACING=1");
 			}
 
 			// link with Linux libraries.
-			LinkEnvironment.SystemLibraries.Add("pthread");
+			linkEnvironment.SystemLibraries.Add("pthread");
 
-			if (Target.bUseAutoRTFMCompiler)
+			if (target.bUseAutoRTFMCompiler)
 			{
 				// #jira SOL-9041: Sections prefixes cause relocation errors and thus we avoid using them.
 				string disableSectionsGuidedSectionPrefix = "-bbsections-guided-section-prefix=0";
 				string disableProfileGuidedSectionPrefix = "-profile-guided-section-prefix=0";
 
-				CompileEnvironment.AdditionalArguments += $" -Xclang -mllvm -Xclang {disableSectionsGuidedSectionPrefix} -Xclang -mllvm -Xclang {disableProfileGuidedSectionPrefix}";
-				LinkEnvironment.AdditionalArguments += $" -Wl,-mllvm -Wl,{disableSectionsGuidedSectionPrefix} -Wl,-mllvm -Wl,{disableProfileGuidedSectionPrefix}";
+				compileEnvironment.AdditionalArguments += $" -Xclang -mllvm -Xclang {disableSectionsGuidedSectionPrefix} -Xclang -mllvm -Xclang {disableProfileGuidedSectionPrefix}";
+				linkEnvironment.AdditionalArguments += $" -Wl,-mllvm -Wl,{disableSectionsGuidedSectionPrefix} -Wl,-mllvm -Wl,{disableProfileGuidedSectionPrefix}";
 			}
 
 			// let this class or a sub class do settings specific to that class
-			SetUpSpecificEnvironment(Target, CompileEnvironment, LinkEnvironment);
+			SetUpSpecificEnvironment(target, compileEnvironment, linkEnvironment);
 		}
 
 		/// <summary>
 		/// Whether this platform should create debug information or not
 		/// </summary>
-		/// <param name="Target">The target being built</param>
+		/// <param name="target">The target being built</param>
 		/// <returns>bool    true if debug info should be generated, false if not</returns>
-		public override bool ShouldCreateDebugInfo(ReadOnlyTargetRules Target)
+		public override bool ShouldCreateDebugInfo(ReadOnlyTargetRules target)
 		{
-			switch (Target.Configuration)
+			switch (target.Configuration)
 			{
 				case UnrealTargetConfiguration.Development:
 				case UnrealTargetConfiguration.Shipping:
@@ -659,102 +659,102 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Creates a toolchain instance for the given platform.
 		/// </summary>
-		/// <param name="Target">The target being built</param>
+		/// <param name="target">The target being built</param>
 		/// <returns>New toolchain instance.</returns>
-		public override UEToolChain CreateToolChain(ReadOnlyTargetRules Target)
+		public override UEToolChain CreateToolChain(ReadOnlyTargetRules target)
 		{
 			ClangToolChainOptions options = ClangToolChainOptions.None;
 
-			if (Target.LinuxPlatform.bEnableAddressSanitizer)
+			if (target.LinuxPlatform.bEnableAddressSanitizer)
 			{
 				options |= ClangToolChainOptions.EnableAddressSanitizer;
 
-				if (Target.LinkType != TargetLinkType.Monolithic)
+				if (target.LinkType != TargetLinkType.Monolithic)
 				{
 					options |= ClangToolChainOptions.EnableSharedSanitizer;
 				}
 			}
-			if (Target.LinuxPlatform.bEnableThreadSanitizer)
+			if (target.LinuxPlatform.bEnableThreadSanitizer)
 			{
 				options |= ClangToolChainOptions.EnableThreadSanitizer;
 
-				if (Target.LinkType != TargetLinkType.Monolithic)
+				if (target.LinkType != TargetLinkType.Monolithic)
 				{
 					throw new BuildException("Thread Sanitizer (TSan) unsupported for non-monolithic builds");
 				}
 			}
-			if (Target.LinuxPlatform.bEnableUndefinedBehaviorSanitizer)
+			if (target.LinuxPlatform.bEnableUndefinedBehaviorSanitizer)
 			{
 				options |= ClangToolChainOptions.EnableUndefinedBehaviorSanitizer;
 
-				if (Target.LinkType != TargetLinkType.Monolithic)
+				if (target.LinkType != TargetLinkType.Monolithic)
 				{
 					options |= ClangToolChainOptions.EnableSharedSanitizer;
 				}
 			}
-			if (Target.LinuxPlatform.bEnableMemorySanitizer)
+			if (target.LinuxPlatform.bEnableMemorySanitizer)
 			{
 				options |= ClangToolChainOptions.EnableMemorySanitizer;
 
-				if (Target.LinkType != TargetLinkType.Monolithic)
+				if (target.LinkType != TargetLinkType.Monolithic)
 				{
 					throw new BuildException("Memory Sanitizer (MSan) unsupported for non-monolithic builds");
 				}
 			}
-			if (Target.LinuxPlatform.bEnableAutoRTFMSanitizer)
+			if (target.LinuxPlatform.bEnableAutoRTFMSanitizer)
 			{
 				options |= ClangToolChainOptions.EnableAutoRTFMSanitizer;
 			}
-			if (Target.LinuxPlatform.bDisableDumpSyms)
+			if (target.LinuxPlatform.bDisableDumpSyms)
 			{
 				options |= ClangToolChainOptions.DisableDumpSyms;
 			}
-			if (Target.LinuxPlatform.bDisableStripSymbols)
+			if (target.LinuxPlatform.bDisableStripSymbols)
 			{
 				options |= ClangToolChainOptions.DisableStripSymbols;
 			}
-			if (Target.LinuxPlatform.bEnableLibFuzzer)
+			if (target.LinuxPlatform.bEnableLibFuzzer)
 			{
 				options |= ClangToolChainOptions.EnableLibFuzzer;
 
-				if (Target.LinkType != TargetLinkType.Monolithic)
+				if (target.LinkType != TargetLinkType.Monolithic)
 				{
 					throw new BuildException("LibFuzzer is unsupported for non-monolithic builds.");
 				}
 			}
 
-			if (IsLTOEnabled(Target))
+			if (IsLTOEnabled(target))
 			{
 				options |= ClangToolChainOptions.EnableLinkTimeOptimization;
 
 				// Prefer Thin LTO for PGO builds, even if it's not explicitly specified
-				if (Target.bPreferThinLTO || Target.bPGOOptimize || Target.bPGOProfile)
+				if (target.bPreferThinLTO || target.bPGOOptimize || target.bPGOProfile)
 				{
 					options |= ClangToolChainOptions.EnableThinLTO;
 				}
 			}
 
-			if (Target.LinuxPlatform.bLinuxSampleBasedPGO)
+			if (target.LinuxPlatform.bLinuxSampleBasedPGO)
 			{
 				options |= ClangToolChainOptions.SampleBasedPGO;
 			}
 
-			if (Target.bUseAutoRTFMCompiler)
+			if (target.bUseAutoRTFMCompiler)
 			{
 				options |= ClangToolChainOptions.UseAutoRTFMCompiler;
 			}
 
-			if (Target.bCompressDebugFile)
+			if (target.bCompressDebugFile)
 			{
 				options |= ClangToolChainOptions.CompressDebugFile;
 			}
 
-			if (Target.LinuxPlatform.bTuneDebugInfoForLLDB)
+			if (target.LinuxPlatform.bTuneDebugInfoForLLDB)
 			{
 				options |= ClangToolChainOptions.TuneDebugInfoForLLDB;
 			}
 
-			if (Target.LinuxPlatform.bPreservePSYM)
+			if (target.LinuxPlatform.bPreservePSYM)
 			{
 				options |= ClangToolChainOptions.PreservePSYM;
 			}
@@ -765,20 +765,20 @@ namespace UnrealBuildTool
 				Log.ColorConsoleOutput = false;
 			}
 
-			LinuxToolChain toolChain = new(Target.Architecture, SDK, options, Logger);
+			LinuxToolChain toolChain = new(target.Architecture, SDK, options, Logger);
 
-			if (Target.bIWYU)
+			if (target.bIWYU)
 			{
-				return new IWYUToolChain(Target, toolChain, Logger);
+				return new IWYUToolChain(target, toolChain, Logger);
 			}
 
 			return toolChain;
 		}
 
 		/// <inheritdoc/>
-		public override void Deploy(TargetReceipt Receipt)
+		public override void Deploy(TargetReceipt receipt)
 		{
-			new UEDeployLinux(Logger).PrepTargetForDeployment(Receipt);
+			new UEDeployLinux(Logger).PrepTargetForDeployment(receipt);
 		}
 	}
 
@@ -789,9 +789,9 @@ namespace UnrealBuildTool
 		{
 		}
 
-		public override bool PrepTargetForDeployment(TargetReceipt Receipt)
+		public override bool PrepTargetForDeployment(TargetReceipt receipt)
 		{
-			return base.PrepTargetForDeployment(Receipt);
+			return base.PrepTargetForDeployment(receipt);
 		}
 	}
 
@@ -802,19 +802,19 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Register the platform with the UEBuildPlatform class
 		/// </summary>
-		public override void RegisterBuildPlatforms(ILogger Logger)
+		public override void RegisterBuildPlatforms(ILogger logger)
 		{
-			LinuxPlatformSDK sdk = new(Logger);
-			LinuxPlatformSDK sdkArm64 = new(Logger);
+			LinuxPlatformSDK sdk = new(logger);
+			LinuxPlatformSDK sdkArm64 = new(logger);
 
 			// Register this build platform for Linux x86-64 and Arm64
-			UEBuildPlatform.RegisterBuildPlatform(new LinuxPlatform(UnrealTargetPlatform.Linux, sdk, Logger), Logger);
+			UEBuildPlatform.RegisterBuildPlatform(new LinuxPlatform(UnrealTargetPlatform.Linux, sdk, logger), logger);
 			UEBuildPlatform.RegisterPlatformWithGroup(UnrealTargetPlatform.Linux, UnrealPlatformGroup.Linux);
 			UEBuildPlatform.RegisterPlatformWithGroup(UnrealTargetPlatform.Linux, UnrealPlatformGroup.Unix);
 			UEBuildPlatform.RegisterPlatformWithGroup(UnrealTargetPlatform.Linux, UnrealPlatformGroup.Desktop);
 			UEBuildPlatform.RegisterPlatformWithGroup(UnrealTargetPlatform.Linux, UnrealPlatformGroup.PosixOS);
 
-			UEBuildPlatform.RegisterBuildPlatform(new LinuxPlatform(UnrealTargetPlatform.LinuxArm64, sdkArm64, Logger), Logger);
+			UEBuildPlatform.RegisterBuildPlatform(new LinuxPlatform(UnrealTargetPlatform.LinuxArm64, sdkArm64, logger), logger);
 			UEBuildPlatform.RegisterPlatformWithGroup(UnrealTargetPlatform.LinuxArm64, UnrealPlatformGroup.Linux);
 			UEBuildPlatform.RegisterPlatformWithGroup(UnrealTargetPlatform.LinuxArm64, UnrealPlatformGroup.Unix);
 			UEBuildPlatform.RegisterPlatformWithGroup(UnrealTargetPlatform.LinuxArm64, UnrealPlatformGroup.Desktop);

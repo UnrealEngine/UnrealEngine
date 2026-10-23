@@ -95,26 +95,26 @@ namespace UnrealBuildTool
 		[GeneratedRegex(@"^(\d+).(\d+)(.(\d+))?(.(\d+))?(.(\d+))?$")]
 		private static partial Regex VersionToIntRegex();
 
-		public override bool TryConvertVersionToInt(string? StringValue, out ulong OutValue, string? Hint)
+		public override bool TryConvertVersionToInt(string? stringValue, out ulong outValue, string? hint)
 		{
-			OutValue = 0;
+			outValue = 0;
 
-			if (StringValue == null)
+			if (stringValue == null)
 			{
 				return false;
 			}
 
-			Match result = VersionToIntRegex().Match(StringValue);
+			Match result = VersionToIntRegex().Match(stringValue);
 			if (result.Success)
 			{
-				OutValue = UInt64.Parse(result.Groups[1].Value) << 24 | UInt64.Parse(result.Groups[2].Value) << 16;
+				outValue = UInt64.Parse(result.Groups[1].Value) << 24 | UInt64.Parse(result.Groups[2].Value) << 16;
 				if (result.Groups[4].Success)
 				{
-					OutValue |= UInt64.Parse(result.Groups[4].Value) << 8;
+					outValue |= UInt64.Parse(result.Groups[4].Value) << 8;
 				}
 				if (result.Groups[6].Success)
 				{
-					OutValue |= UInt64.Parse(result.Groups[6].Value) << 0;
+					outValue |= UInt64.Parse(result.Groups[6].Value) << 0;
 				}
 				return true;
 			}

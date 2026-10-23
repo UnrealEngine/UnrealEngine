@@ -181,12 +181,12 @@ internal class VCSharpProjectFile : MSBuildProjectFile
 
 	/// <inheritdoc/>
 	public override MSBuildProjectContext? GetMatchingProjectContext(
-		VisualStudioPrimarySolutionProjectParams SolutionCombination,
-		PlatformProjectGeneratorCollection PlatformProjectGenerators,
-		ILogger Logger)
+		VisualStudioPrimarySolutionProjectParams solutionCombination,
+		PlatformProjectGeneratorCollection platformProjectGenerators,
+		ILogger logger)
 	{
-		bool preferBuildByDefault = SolutionCombination.ProjectTargetType is TargetType.Game or TargetType.Editor;
-		return GetMatchingProjectContextForCSharp(preferBuildByDefault, SolutionCombination.SolutionConfiguration);
+		bool preferBuildByDefault = solutionCombination.ProjectTargetType is TargetType.Game or TargetType.Editor;
+		return GetMatchingProjectContextForCSharp(preferBuildByDefault, solutionCombination.SolutionConfiguration);
 	}
 
 	public MSBuildProjectContext GetMatchingProjectContextForCSharp(
@@ -229,12 +229,12 @@ internal class VCSharpProjectFile : MSBuildProjectFile
 	/// <summary>
 	/// Basic csproj file support. Generates C# library project with one build config.
 	/// </summary>
-	/// <param name="InPlatforms">Not used.</param>
-	/// <param name="InConfigurations">Not Used.</param>
-	/// <param name="PlatformProjectGenerators">Set of platform project generators</param>
-	/// <param name="Logger"></param>
+	/// <param name="inPlatforms">Not used.</param>
+	/// <param name="inConfigurations">Not Used.</param>
+	/// <param name="platformProjectGenerators">Set of platform project generators</param>
+	/// <param name="logger"></param>
 	/// <returns>true if the opration was successful, false otherwise</returns>
-	public override bool WriteProjectFile(List<UnrealTargetPlatform> InPlatforms, List<UnrealTargetConfiguration> InConfigurations, PlatformProjectGeneratorCollection PlatformProjectGenerators, ILogger Logger)
+	public override bool WriteProjectFile(List<UnrealTargetPlatform> inPlatforms, List<UnrealTargetConfiguration> inConfigurations, PlatformProjectGeneratorCollection platformProjectGenerators, ILogger logger)
 	{
 		throw new BuildException("Support for writing C# projects from UnrealBuildTool has been removed.");
 	}

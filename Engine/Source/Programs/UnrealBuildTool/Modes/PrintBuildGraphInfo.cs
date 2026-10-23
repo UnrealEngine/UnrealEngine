@@ -17,20 +17,20 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Execute the command
 		/// </summary>
-		/// <param name="Arguments">Command line arguments</param>
+		/// <param name="arguments">Command line arguments</param>
 		/// <returns>Exit code</returns>
-		/// <param name="Logger"></param>
-		public Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
+		/// <param name="logger"></param>
+		public Task<int> ExecuteAsync(CommandLineArguments arguments, ILogger logger)
 		{
-			Arguments.ApplyTo(this);
+			arguments.ApplyTo(this);
 
 			// Create the build configuration object, and read the settings
 			BuildConfiguration buildConfiguration = new();
 			XmlConfig.ApplyTo(buildConfiguration);
-			Arguments.ApplyTo(buildConfiguration);
+			arguments.ApplyTo(buildConfiguration);
 
 			// Parse all the target descriptors
-			List<TargetDescriptor> targetDescriptors = TargetDescriptor.ParseCommandLine(Arguments, buildConfiguration, Logger);
+			List<TargetDescriptor> targetDescriptors = TargetDescriptor.ParseCommandLine(arguments, buildConfiguration, logger);
 
 			using (ISourceFileWorkingSet workingSet = new EmptySourceFileWorkingSet())
 			{
@@ -38,12 +38,12 @@ namespace UnrealBuildTool
 				Dictionary<FileReference, string> fileToCommand = [];
 				foreach (TargetDescriptor targetDescriptor in targetDescriptors)
 				{
-					Logger.LogInformation("------------------------");
-					Logger.LogInformation("Target: {TargetName}", targetDescriptor.Name);
-					Logger.LogInformation("------------------------");
+					logger.LogInformation("------------------------");
+					logger.LogInformation("Target: {TargetName}", targetDescriptor.Name);
+					logger.LogInformation("------------------------");
 
 					// Create a makefile for the target
-					UEBuildTarget target = UEBuildTarget.Create(targetDescriptor, buildConfiguration, Logger);
+					UEBuildTarget target = UEBuildTarget.Create(targetDescriptor, buildConfiguration, logger);
 
 					List<UEBuildModule> noUnityModules = [];
 					List<UEBuildModule> notOptimizedModules = [];
@@ -52,7 +52,7 @@ namespace UnrealBuildTool
 					List<UEBuildModule> sharedPCHWithPrivateHeaderModules = [];
 
 					// Figure out all the modules referenced by this target. This includes all the modules that are referenced, not just the ones compiled into binaries.
-					CppCompileEnvironment globalCompileEnvironment = target.CreateCompileEnvironmentForProjectFiles(Logger);
+					CppCompileEnvironment globalCompileEnvironment = target.CreateCompileEnvironmentForProjectFiles(logger);
 					HashSet<UEBuildModule> modules = [];
 					foreach (UEBuildBinary binary in target.Binaries)
 					{
@@ -61,7 +61,7 @@ namespace UnrealBuildTool
 						{
 							if (module is UEBuildModuleCPP moduleCPP)
 							{
-								moduleCPP.CreateCompileEnvironmentForIntellisense(target.Rules, binaryCompileEnvironment, Logger);
+								moduleCPP.CreateCompileEnvironmentForIntellisense(target.Rules, binaryCompileEnvironment, logger);
 							}
 
 							modules.Add(module);
@@ -97,89 +97,89 @@ namespace UnrealBuildTool
 
 					if (noUnityModules.Count != 0)
 					{
-						Logger.LogInformation("Modules not using unity files:");
+						logger.LogInformation("Modules not using unity files:");
 						noUnityModules.SortBy(module => module.Name);
 						foreach (UEBuildModule module in noUnityModules)
 						{
-							Logger.LogInformation(" {ModuleName}", module.Name);
+							logger.LogInformation(" {ModuleName}", module.Name);
 						}
 					}
 
 					if (notOptimizedModules.Count != 0)
 					{
-						Logger.LogInformation("Modules not optimized:");
+						logger.LogInformation("Modules not optimized:");
 						notOptimizedModules.SortBy(module => module.Name);
 						foreach (UEBuildModule module in notOptimizedModules)
 						{
-							Logger.LogInformation(" {ModuleName}", module.Name);
+							logger.LogInformation(" {ModuleName}", module.Name);
 						}
 					}
 
 					if (sharedPCHWithPrivateHeaderModules.Count != 0)
 					{
-						Logger.LogInformation("Modules using a shared PCH and private PCH header:");
-						Logger.LogInformation(" Note these might not compile properly when PCHs are disabled.");
+						logger.LogInformation("Modules using a shared PCH and private PCH header:");
+						logger.LogInformation(" Note these might not compile properly when PCHs are disabled.");
 						sharedPCHWithPrivateHeaderModules.SortBy(module => module.Name);
 						foreach (UEBuildModule module in sharedPCHWithPrivateHeaderModules)
 						{
-							Logger.LogInformation("  {ModuleName}", module.Name);
+							logger.LogInformation("  {ModuleName}", module.Name);
 						}
 					}
 
-					Logger.LogInformation("PCH Usage:");
+					logger.LogInformation("PCH Usage:");
 
 					if (noPCHModules.Count != 0)
 					{
-						Logger.LogInformation(" Modules not using PCHs:");
+						logger.LogInformation(" Modules not using PCHs:");
 						noPCHModules.SortBy(module => module.Name);
 						foreach (UEBuildModule module in noPCHModules)
 						{
-							Logger.LogInformation("  {ModuleName}", module.Name);
+							logger.LogInformation("  {ModuleName}", module.Name);
 						}
 					}
 
 					if (privatePCHModules.Count != 0)
 					{
-						Logger.LogInformation(" Modules using private PCHs:");
+						logger.LogInformation(" Modules using private PCHs:");
 						privatePCHModules.SortBy(module => module.Name);
 						foreach (UEBuildModule module in privatePCHModules)
 						{
-							Logger.LogInformation("  {ModuleName}", module.Name);
+							logger.LogInformation("  {ModuleName}", module.Name);
 						}
 					}
 
 					Dictionary<UEBuildModule, PrecompiledHeaderTemplate> modulesUsingSharedPCHs = [];
 					if (globalCompileEnvironment.SharedPCHs.Count != 0)
 					{
-						Logger.LogInformation(" Shared PCHs:");
+						logger.LogInformation(" Shared PCHs:");
 						List<PrecompiledHeaderTemplate> sortedSharedPCHs = [.. globalCompileEnvironment.SharedPCHs];
 						sortedSharedPCHs.SortBy(sharedPCH => sharedPCH.Module.Name);
 						foreach (PrecompiledHeaderTemplate template in sortedSharedPCHs)
 						{
-							Logger.LogInformation("  Module {ModuleName} - {TimesUsed} Permutations:", template.Module.Name, template.Instances.Count);
+							logger.LogInformation("  Module {ModuleName} - {TimesUsed} Permutations:", template.Module.Name, template.Instances.Count);
 							List<PrecompiledHeaderInstance> sortedInstances = [.. template.Instances];
 							sortedInstances.SortBy(instance => instance.HeaderFile.Name);
 							foreach (PrecompiledHeaderInstance instance in sortedInstances)
 							{
-								Logger.LogInformation("   {InstanceName} - Used by {TimesUsed} modules:", instance.HeaderFile, instance.Modules.Count);
+								logger.LogInformation("   {InstanceName} - Used by {TimesUsed} modules:", instance.HeaderFile, instance.Modules.Count);
 								if (instance.ParentPCHInstance != null)
 								{
-									Logger.LogInformation("    ParentPCH: {ParentInstanceName}", instance.ParentPCHInstance.HeaderFile);
+									logger.LogInformation("    ParentPCH: {ParentInstanceName}", instance.ParentPCHInstance.HeaderFile);
 								}
 
 								List<UEBuildModuleCPP> sortedModules = [.. instance.Modules];
 								sortedModules.SortBy(module => module.Name);
 								foreach (UEBuildModuleCPP module in sortedModules)
 								{
-									Logger.LogInformation("    {ModuleName}", module.Name);
+									logger.LogInformation("    {ModuleName}", module.Name);
 									modulesUsingSharedPCHs.Add(module, template);
 								}
 							}
 						}
 					}
 
-					Logger.LogInformation("Circular Dependencies that are not declared.");
-					Logger.LogInformation("NOTE: Anything prefixed with a '!!!' means that the circular dependency could possibly create linker errors.");
+					logger.LogInformation("Circular Dependencies that are not declared.");
+					logger.LogInformation("NOTE: Anything prefixed with a '!!!' means that the circular dependency could possibly create linker errors.");
 					foreach (UEBuildModule module in modules)
 					{
 						List<Stack<UEBuildModule>> moduleDepStacks = [];
@@ -187,7 +187,7 @@ namespace UnrealBuildTool
 						if (moduleDepStacks.Count != 0)
 						{
 							bool usesSharedPCH = modulesUsingSharedPCHs.ContainsKey(module);
-							Logger.LogInformation(" {ModuleName} - {DepCount}", module.Name, moduleDepStacks.Count);
+							logger.LogInformation(" {ModuleName} - {DepCount}", module.Name, moduleDepStacks.Count);
 							foreach (Stack<UEBuildModule> depModuleStack in moduleDepStacks)
 							{
 								StringBuilder dependencies = new();
@@ -206,7 +206,7 @@ namespace UnrealBuildTool
 										dependencies.Append(" -> ");
 									}
 								}
-								Logger.LogInformation("   {Dependencies}", dependencies);
+								logger.LogInformation("   {Dependencies}", dependencies);
 							}
 						}
 					}

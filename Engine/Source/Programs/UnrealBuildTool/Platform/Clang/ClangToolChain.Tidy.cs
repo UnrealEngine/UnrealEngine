@@ -78,32 +78,32 @@ internal abstract partial class ClangToolChain : ISPCToolChain
 	/// <summary>
 	/// Arguments for clang-tidy itself, which precede the -- separator and the compiler arguments.
 	/// </summary>
-	/// <param name="CompileEnvironment">Compile environment of the file being analyzed</param>
-	/// <param name="SourceFile">The file to analyze</param>
-	/// <param name="Arguments">List the arguments are added to</param>
-	protected virtual void GetClangTidyArguments(CppCompileEnvironment CompileEnvironment, FileItem SourceFile, List<string> Arguments)
+	/// <param name="compileEnvironment">Compile environment of the file being analyzed</param>
+	/// <param name="sourceFile">The file to analyze</param>
+	/// <param name="arguments">List the arguments are added to</param>
+	protected virtual void GetClangTidyArguments(CppCompileEnvironment compileEnvironment, FileItem sourceFile, List<string> arguments)
 	{
-		Arguments.Add(GetSourceFileArgument(SourceFile, CompileEnvironment));
-		Arguments.Add("--quiet");
+		arguments.Add(GetSourceFileArgument(sourceFile, compileEnvironment));
+		arguments.Add("--quiet");
 
-		bool usesConfigFile = CompileEnvironment.StaticAnalyzerClangTidyConfigFile != null;
+		bool usesConfigFile = compileEnvironment.StaticAnalyzerClangTidyConfigFile != null;
 		if (usesConfigFile)
 		{
-			Arguments.Add($"--config-file=\"{NormalizeCommandLinePath(CompileEnvironment.StaticAnalyzerClangTidyConfigFile!, CompileEnvironment.RootPaths)}\"");
+			arguments.Add($"--config-file=\"{NormalizeCommandLinePath(compileEnvironment.StaticAnalyzerClangTidyConfigFile!, compileEnvironment.RootPaths)}\"");
 		}
 
 		if (StaticAnalyzerClangTidyFix)
 		{
-			Arguments.Add("--fix");
+			arguments.Add("--fix");
 		}
 
 		IEnumerable<string> ToClangTidyChecks(IEnumerable<string> checkers, string prefix) => checkers.Select(checker => $"clang-analyzer-{checker}").Where(Info.ValidClangTidyChecks.Contains).Select(check => prefix + check);
 
 		List<string> checks = [];
-		if (CompileEnvironment.StaticAnalyzerCheckers.Count > 0)
+		if (compileEnvironment.StaticAnalyzerCheckers.Count > 0)
 		{
 			checks.Add("-clang-analyzer-*");
-			checks.AddRange(ToClangTidyChecks(CompileEnvironment.StaticAnalyzerCheckers, ""));
+			checks.AddRange(ToClangTidyChecks(compileEnvironment.StaticAnalyzerCheckers, ""));
 		}
 		else
 		{
@@ -111,37 +111,37 @@ internal abstract partial class ClangToolChain : ISPCToolChain
 			if (!usesConfigFile)
 			{
 				checks.Add("-clang-analyzer-*");
-				checks.AddRange(ToClangTidyChecks(GetDefaultAnalyzerCheckers(CompileEnvironment), ""));
+				checks.AddRange(ToClangTidyChecks(GetDefaultAnalyzerCheckers(compileEnvironment), ""));
 			}
-			checks.AddRange(ToClangTidyChecks(CompileEnvironment.StaticAnalyzerDisabledCheckers, "-"));
-			checks.AddRange(ToClangTidyChecks(CompileEnvironment.StaticAnalyzerAdditionalCheckers, ""));
+			checks.AddRange(ToClangTidyChecks(compileEnvironment.StaticAnalyzerDisabledCheckers, "-"));
+			checks.AddRange(ToClangTidyChecks(compileEnvironment.StaticAnalyzerAdditionalCheckers, ""));
 		}
-		checks.AddRange(CompileEnvironment.StaticAnalyzerClangTidyChecks.Where(Info.IsValidClangTidyCheck));
+		checks.AddRange(compileEnvironment.StaticAnalyzerClangTidyChecks.Where(Info.IsValidClangTidyCheck));
 
 		if (checks.Count > 0)
 		{
-			Arguments.Add($"--checks=\"{String.Join(',', checks)}\"");
+			arguments.Add($"--checks=\"{String.Join(',', checks)}\"");
 		}
 
 		// A config file and the checks can disable every check, which clang-tidy otherwise reports as an error
-		Arguments.Add("--allow-no-checks");
+		arguments.Add("--allow-no-checks");
 	}
 
 	/// <summary>
 	/// Compile arguments for running clang-tidy.
 	/// </summary>
-	/// <param name="CompileEnvironment">Compile environment of the file being analyzed</param>
-	/// <param name="Arguments">List the arguments are added to</param>
-	protected virtual void GetCompileArguments_Tidy(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
+	/// <param name="compileEnvironment">Compile environment of the file being analyzed</param>
+	/// <param name="arguments">List the arguments are added to</param>
+	protected virtual void GetCompileArguments_Tidy(CppCompileEnvironment compileEnvironment, List<string> arguments)
 	{
-		Arguments.Add("-Wno-unused-command-line-argument");
+		arguments.Add("-Wno-unused-command-line-argument");
 
 		// clang-tidy applies these to its static analyzer the same way clang --analyze does
-		Arguments.Add("-Xclang -analyzer-config -Xclang aggressive-binary-operation-simplification=true");
-		Arguments.Add("-Xclang -analyzer-config -Xclang report-in-main-source-file=true");
+		arguments.Add("-Xclang -analyzer-config -Xclang aggressive-binary-operation-simplification=true");
+		arguments.Add("-Xclang -analyzer-config -Xclang report-in-main-source-file=true");
 		if (StaticAnalyzerMode == StaticAnalyzerMode.Shallow)
 		{
-			Arguments.Add("-Xclang -analyzer-config -Xclang mode=shallow");
+			arguments.Add("-Xclang -analyzer-config -Xclang mode=shallow");
 		}
 	}
 }

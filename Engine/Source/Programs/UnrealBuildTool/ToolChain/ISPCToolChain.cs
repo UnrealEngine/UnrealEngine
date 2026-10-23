@@ -22,63 +22,63 @@ namespace UnrealBuildTool
 		protected static string MergeModulesAdditionalOptions = "/EXTRACTEXPORTS4";
 
 		/// <inheritdoc/>
-		public override void GetVersionInfo(List<string> Lines)
+		public override void GetVersionInfo(List<string> lines)
 		{
-			base.GetVersionInfo(Lines);
+			base.GetVersionInfo(lines);
 
 			if (TargetRules?.bCompileISPC == true)
 			{
 				string version = GetISPCHostCompilerVersion(BuildHostPlatform.Current.Platform).ReplaceLineEndings(" ");
 				string path = GetISPCHostCompilerPath(BuildHostPlatform.Current.Platform);
-				Lines.Add($"Using ISPC compiler ({path})");
-				Lines.Add($"  {version}");
+				lines.Add($"Using ISPC compiler ({path})");
+				lines.Add($"  {version}");
 			}
 		}
 
-		public override void SetUpGlobalEnvironment(ReadOnlyTargetRules Target, CppCompileEnvironment GlobalCompileEnvironment, LinkEnvironment GlobalLinkEnvironment)
+		public override void SetUpGlobalEnvironment(ReadOnlyTargetRules target, CppCompileEnvironment globalCompileEnvironment, LinkEnvironment globalLinkEnvironment)
 		{
-			base.SetUpGlobalEnvironment(Target, GlobalCompileEnvironment, GlobalLinkEnvironment);
-			ProjectFile = Target.ProjectFile;
-			MergeModules = Target.bMergeModules;
-			AllowUbaCompression = Target.bAllowUbaCompression;
-			TargetRules = Target;
+			base.SetUpGlobalEnvironment(target, globalCompileEnvironment, globalLinkEnvironment);
+			ProjectFile = target.ProjectFile;
+			MergeModules = target.bMergeModules;
+			AllowUbaCompression = target.bAllowUbaCompression;
+			TargetRules = target;
 		}
 
-		public override void GetExternalDependencies(HashSet<FileItem> ExternalDependencies)
+		public override void GetExternalDependencies(HashSet<FileItem> externalDependencies)
 		{
-			base.GetExternalDependencies(ExternalDependencies);
+			base.GetExternalDependencies(externalDependencies);
 
-			ExternalDependencies.Add(FileItem.GetItemByPath(GetISPCHostCompilerPath(BuildHostPlatform.Current.Platform)));
+			externalDependencies.Add(FileItem.GetItemByPath(GetISPCHostCompilerPath(BuildHostPlatform.Current.Platform)));
 			string? ispcHostBytecodeCompilerPath = GetISPCHostBytecodeCompilerPath(BuildHostPlatform.Current.Platform);
 			if (ispcHostBytecodeCompilerPath != null)
 			{
-				ExternalDependencies.Add(FileItem.GetItemByPath(ispcHostBytecodeCompilerPath));
+				externalDependencies.Add(FileItem.GetItemByPath(ispcHostBytecodeCompilerPath));
 			}
 
 			if (TargetRules != null)
 			{
 				UEBuildPlatformSDK? sdk = UEBuildPlatformSDK.GetSDKForPlatform(TargetRules.Platform.ToString());
-				ExternalDependencies.UnionWith(sdk?.ExternalDependencies ?? []);
+				externalDependencies.UnionWith(sdk?.ExternalDependencies ?? []);
 			}
 		}
 
 		/// <summary>
 		/// Get CPU Instruction set targets for ISPC.
 		/// </summary>
-		/// <param name="Platform">Which OS platform to target.</param>
-		/// <param name="Arch">Which architecture inside an OS platform to target. Only used for Android currently.</param>
+		/// <param name="platform">Which OS platform to target.</param>
+		/// <param name="arch">Which architecture inside an OS platform to target. Only used for Android currently.</param>
 		/// <returns>List of instruction set targets passed to ISPC compiler</returns>
-		public virtual List<string> GetISPCCompileTargets(UnrealTargetPlatform Platform, UnrealArch Arch)
+		public virtual List<string> GetISPCCompileTargets(UnrealTargetPlatform platform, UnrealArch arch)
 		{
 			List<string> ispcTargets = [];
 
-			if (UEBuildPlatform.IsPlatformInGroup(Platform, UnrealPlatformGroup.Windows) ||
-				UEBuildPlatform.IsPlatformInGroup(Platform, UnrealPlatformGroup.Unix) ||
-				UEBuildPlatform.IsPlatformInGroup(Platform, UnrealPlatformGroup.Apple))
+			if (UEBuildPlatform.IsPlatformInGroup(platform, UnrealPlatformGroup.Windows) ||
+				UEBuildPlatform.IsPlatformInGroup(platform, UnrealPlatformGroup.Unix) ||
+				UEBuildPlatform.IsPlatformInGroup(platform, UnrealPlatformGroup.Apple))
 			{
-				if (Arch.bIsX64 || Arch == UnrealArch.Arm64ec)
+				if (arch.bIsX64 || arch == UnrealArch.Arm64ec)
 				{
-					MinimumCpuArchitectureX64 minCpuArch = Arch.bIsX64 ? (TargetRules?.MinCpuArchX64 ?? MinimumCpuArchitectureX64.Default) : MinimumCpuArchitectureX64.Default;
+					MinimumCpuArchitectureX64 minCpuArch = arch.bIsX64 ? (TargetRules?.MinCpuArchX64 ?? MinimumCpuArchitectureX64.Default) : MinimumCpuArchitectureX64.Default;
 
 					ispcTargets.Add("avx512skx-i32x8");
 
@@ -110,13 +110,13 @@ namespace UnrealBuildTool
 					ispcTargets.Add("neon");
 				}
 			}
-			else if (Platform == UnrealTargetPlatform.Android)
+			else if (platform == UnrealTargetPlatform.Android)
 			{
-				if (Arch == UnrealArch.X64)
+				if (arch == UnrealArch.X64)
 				{
 					ispcTargets.Add("sse4");
 				}
-				else if (Arch == UnrealArch.Arm64)
+				else if (arch == UnrealArch.Arm64)
 				{
 					ispcTargets.Add("neon");
 				}
@@ -136,27 +136,27 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Get OS target for ISPC.
 		/// </summary>
-		/// <param name="Platform">Which OS platform to target.</param>
+		/// <param name="platform">Which OS platform to target.</param>
 		/// <returns>OS string passed to ISPC compiler</returns>
-		public virtual string GetISPCOSTarget(UnrealTargetPlatform Platform)
+		public virtual string GetISPCOSTarget(UnrealTargetPlatform platform)
 		{
-			if (UEBuildPlatform.IsPlatformInGroup(Platform, UnrealPlatformGroup.Windows))
+			if (UEBuildPlatform.IsPlatformInGroup(platform, UnrealPlatformGroup.Windows))
 			{
 				return "windows";
 			}
-			else if (UEBuildPlatform.IsPlatformInGroup(Platform, UnrealPlatformGroup.Unix))
+			else if (UEBuildPlatform.IsPlatformInGroup(platform, UnrealPlatformGroup.Unix))
 			{
 				return "linux";
 			}
-			else if (UEBuildPlatform.IsPlatformInGroup(Platform, UnrealPlatformGroup.Android))
+			else if (UEBuildPlatform.IsPlatformInGroup(platform, UnrealPlatformGroup.Android))
 			{
 				return "android";
 			}
-			else if (UEBuildPlatform.IsPlatformInGroup(Platform, UnrealPlatformGroup.IOS))
+			else if (UEBuildPlatform.IsPlatformInGroup(platform, UnrealPlatformGroup.IOS))
 			{
 				return "ios";
 			}
-			else if (Platform == UnrealTargetPlatform.Mac)
+			else if (platform == UnrealTargetPlatform.Mac)
 			{
 				return "macos";
 			}
@@ -168,17 +168,17 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Get CPU architecture target for ISPC.
 		/// </summary>
-		/// <param name="Platform">Which OS platform to target.</param>
-		/// <param name="Arch">Which architecture inside an OS platform to target. Only used for Android currently.</param>
+		/// <param name="platform">Which OS platform to target.</param>
+		/// <param name="arch">Which architecture inside an OS platform to target. Only used for Android currently.</param>
 		/// <returns>Arch string passed to ISPC compiler</returns>
-		public virtual string GetISPCArchTarget(UnrealTargetPlatform Platform, UnrealArch Arch)
+		public virtual string GetISPCArchTarget(UnrealTargetPlatform platform, UnrealArch arch)
 		{
-			if (UEBuildPlatform.IsPlatformInGroup(Platform, UnrealPlatformGroup.Windows) ||
-				UEBuildPlatform.IsPlatformInGroup(Platform, UnrealPlatformGroup.Unix) ||
-				UEBuildPlatform.IsPlatformInGroup(Platform, UnrealPlatformGroup.Apple) ||
-				UEBuildPlatform.IsPlatformInGroup(Platform, UnrealPlatformGroup.Android))
+			if (UEBuildPlatform.IsPlatformInGroup(platform, UnrealPlatformGroup.Windows) ||
+				UEBuildPlatform.IsPlatformInGroup(platform, UnrealPlatformGroup.Unix) ||
+				UEBuildPlatform.IsPlatformInGroup(platform, UnrealPlatformGroup.Apple) ||
+				UEBuildPlatform.IsPlatformInGroup(platform, UnrealPlatformGroup.Android))
 			{
-				if (Arch.bIsX64 || Arch == UnrealArch.Arm64ec)
+				if (arch.bIsX64 || arch == UnrealArch.Arm64ec)
 				{
 					return "x86-64";
 				}
@@ -192,9 +192,9 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Get CPU target for ISPC.
 		/// </summary>
-		/// <param name="Platform">Which OS platform to target.</param>
+		/// <param name="platform">Which OS platform to target.</param>
 		/// <returns>CPU string passed to ISPC compiler</returns>
-		public virtual string? GetISPCCpuTarget(UnrealTargetPlatform Platform)
+		public virtual string? GetISPCCpuTarget(UnrealTargetPlatform platform)
 		{
 			return null;  // no specific CPU selected
 		}
@@ -202,24 +202,24 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Get host compiler path for ISPC.
 		/// </summary>
-		/// <param name="HostPlatform">Which OS build platform is running on.</param>
+		/// <param name="hostPlatform">Which OS build platform is running on.</param>
 		/// <returns>Path to ISPC compiler</returns>
-		public virtual string GetISPCHostCompilerPath(UnrealTargetPlatform HostPlatform)
+		public virtual string GetISPCHostCompilerPath(UnrealTargetPlatform hostPlatform)
 		{
 			string ispcCompilerPathCommon = Path.Combine(Unreal.EngineSourceDirectory.FullName, "ThirdParty", "Intel", "ISPC", "bin");
 			string ispcArchitecturePath = "";
 			string exeExtension = ".exe";
 
-			if (UEBuildPlatform.IsPlatformInGroup(HostPlatform, UnrealPlatformGroup.Windows))
+			if (UEBuildPlatform.IsPlatformInGroup(hostPlatform, UnrealPlatformGroup.Windows))
 			{
 				ispcArchitecturePath = "Windows";
 			}
-			else if (HostPlatform == UnrealTargetPlatform.Linux)
+			else if (hostPlatform == UnrealTargetPlatform.Linux)
 			{
 				ispcArchitecturePath = "Linux";
 				exeExtension = "";
 			}
-			else if (HostPlatform == UnrealTargetPlatform.Mac)
+			else if (hostPlatform == UnrealTargetPlatform.Mac)
 			{
 				ispcArchitecturePath = "Mac";
 				exeExtension = "";
@@ -235,9 +235,9 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Get the host bytecode-to-obj compiler path for ISPC. Only used for platforms that support compiling ISPC to LLVM bytecode
 		/// </summary>
-		/// <param name="HostPlatform">Which OS build platform is running on.</param>
+		/// <param name="hostPlatform">Which OS build platform is running on.</param>
 		/// <returns>Path to bytecode to obj compiler</returns>
-		public virtual string? GetISPCHostBytecodeCompilerPath(UnrealTargetPlatform HostPlatform)
+		public virtual string? GetISPCHostBytecodeCompilerPath(UnrealTargetPlatform hostPlatform)
 		{
 			// Return null if the platform toolchain doesn't support separate bytecode to obj compilation
 			return null;
@@ -249,9 +249,9 @@ namespace UnrealBuildTool
 		/// defaults to the HOST instead, so it must be told the target explicitly or codegen runs for
 		/// the host architecture.
 		/// </summary>
-		/// <param name="CompileEnvironment">The compile environment being built for</param>
+		/// <param name="compileEnvironment">The compile environment being built for</param>
 		/// <returns>Additional arguments to pass to the bytecode-to-obj compiler</returns>
-		public virtual IEnumerable<string> GetISPCHostBytecodeCompilerArgs(CppCompileEnvironment CompileEnvironment)
+		public virtual IEnumerable<string> GetISPCHostBytecodeCompilerArgs(CppCompileEnvironment compileEnvironment)
 		{
 			return [];
 		}
@@ -284,14 +284,14 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Get object file format for ISPC.
 		/// </summary>
-		/// <param name="Platform">Which OS build platform is running on.</param>
+		/// <param name="platform">Which OS build platform is running on.</param>
 		/// <returns>Object file suffix</returns>
-		public virtual string GetISPCObjectFileFormat(UnrealTargetPlatform Platform)
+		public virtual string GetISPCObjectFileFormat(UnrealTargetPlatform platform)
 		{
-			if (UEBuildPlatform.IsPlatformInGroup(Platform, UnrealPlatformGroup.Windows) ||
-				UEBuildPlatform.IsPlatformInGroup(Platform, UnrealPlatformGroup.Unix) ||
-				UEBuildPlatform.IsPlatformInGroup(Platform, UnrealPlatformGroup.Apple) ||
-				UEBuildPlatform.IsPlatformInGroup(Platform, UnrealPlatformGroup.Android))
+			if (UEBuildPlatform.IsPlatformInGroup(platform, UnrealPlatformGroup.Windows) ||
+				UEBuildPlatform.IsPlatformInGroup(platform, UnrealPlatformGroup.Unix) ||
+				UEBuildPlatform.IsPlatformInGroup(platform, UnrealPlatformGroup.Apple) ||
+				UEBuildPlatform.IsPlatformInGroup(platform, UnrealPlatformGroup.Android))
 			{
 				return "obj";
 			}
@@ -303,17 +303,17 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Get object file suffix for ISPC.
 		/// </summary>
-		/// <param name="Platform">Which OS build platform is running on.</param>
+		/// <param name="platform">Which OS build platform is running on.</param>
 		/// <returns>Object file suffix</returns>
-		public virtual string GetISPCObjectFileSuffix(UnrealTargetPlatform Platform)
+		public virtual string GetISPCObjectFileSuffix(UnrealTargetPlatform platform)
 		{
-			if (UEBuildPlatform.IsPlatformInGroup(Platform, UnrealPlatformGroup.Windows))
+			if (UEBuildPlatform.IsPlatformInGroup(platform, UnrealPlatformGroup.Windows))
 			{
 				return ".obj";
 			}
-			else if (UEBuildPlatform.IsPlatformInGroup(Platform, UnrealPlatformGroup.Unix) ||
-				UEBuildPlatform.IsPlatformInGroup(Platform, UnrealPlatformGroup.Apple) ||
-				UEBuildPlatform.IsPlatformInGroup(Platform, UnrealPlatformGroup.Android))
+			else if (UEBuildPlatform.IsPlatformInGroup(platform, UnrealPlatformGroup.Unix) ||
+				UEBuildPlatform.IsPlatformInGroup(platform, UnrealPlatformGroup.Apple) ||
+				UEBuildPlatform.IsPlatformInGroup(platform, UnrealPlatformGroup.Android))
 			{
 				return ".o";
 			}
@@ -557,31 +557,31 @@ namespace UnrealBuildTool
 			return CreateCacheBucket(strings);
 		}
 
-		protected override CPPOutput GenerateISPCHeaders(CppCompileEnvironment CompileEnvironment, IEnumerable<FileItem> InputFiles, DirectoryReference OutputDir, IActionGraphBuilder Graph)
+		protected override CPPOutput GenerateISPCHeaders(CppCompileEnvironment compileEnvironment, IEnumerable<FileItem> inputFiles, DirectoryReference outputDir, IActionGraphBuilder graph)
 		{
 			CPPOutput result = new();
 
-			if (!CompileEnvironment.CompileISPC)
+			if (!compileEnvironment.CompileISPC)
 			{
 				return result;
 			}
 
-			CppRootPaths rootPaths = CompileEnvironment.RootPaths;
+			CppRootPaths rootPaths = compileEnvironment.RootPaths;
 
-			List<string> compileTargets = GetISPCCompileTargets(CompileEnvironment.Platform, CompileEnvironment.Architecture);
+			List<string> compileTargets = GetISPCCompileTargets(compileEnvironment.Platform, compileEnvironment.Architecture);
 
 			List<string> globalArguments = [];
 
 			// Build target string. No comma on last
 			string targetString = String.Join(',', compileTargets);
 
-			string ispcArch = GetISPCArchTarget(CompileEnvironment.Platform, CompileEnvironment.Architecture);
+			string ispcArch = GetISPCArchTarget(compileEnvironment.Platform, compileEnvironment.Architecture);
 
 			// Build target triplet
-			globalArguments.Add($"--target-os={GetISPCOSTarget(CompileEnvironment.Platform)}");
+			globalArguments.Add($"--target-os={GetISPCOSTarget(compileEnvironment.Platform)}");
 			globalArguments.Add($"--arch={ispcArch}");
 			globalArguments.Add($"--target={targetString}");
-			globalArguments.Add($"--emit-{GetISPCObjectFileFormat(CompileEnvironment.Platform)}");
+			globalArguments.Add($"--emit-{GetISPCObjectFileFormat(compileEnvironment.Platform)}");
 			if (TargetRules != null &&
 				(TargetRules.Type == TargetType.Editor || TargetRules.Type == TargetType.Program))
 			{
@@ -590,36 +590,36 @@ namespace UnrealBuildTool
 				globalArguments.Add("--opt=disable-fma");
 			}
 
-			string? cpuTarget = GetISPCCpuTarget(CompileEnvironment.Platform);
+			string? cpuTarget = GetISPCCpuTarget(compileEnvironment.Platform);
 			if (!String.IsNullOrEmpty(cpuTarget))
 			{
 				globalArguments.Add($"--cpu={cpuTarget}");
 			}
 
 			// PIC is needed for modular builds except on Microsoft platforms, and for android
-			if ((CompileEnvironment.IsBuildingDLL ||
-				CompileEnvironment.IsBuildingLibrary) &&
-				!UEBuildPlatform.IsPlatformInGroup(CompileEnvironment.Platform, UnrealPlatformGroup.Microsoft) ||
-				UEBuildPlatform.IsPlatformInGroup(CompileEnvironment.Platform, UnrealPlatformGroup.Android))
+			if ((compileEnvironment.IsBuildingDLL ||
+				compileEnvironment.IsBuildingLibrary) &&
+				!UEBuildPlatform.IsPlatformInGroup(compileEnvironment.Platform, UnrealPlatformGroup.Microsoft) ||
+				UEBuildPlatform.IsPlatformInGroup(compileEnvironment.Platform, UnrealPlatformGroup.Android))
 			{
 				globalArguments.Add("--pic");
 			}
 
 			// Include paths. Don't use AddIncludePath() here, since it uses the full path and exceeds the max command line length.
 			// Because ISPC response files don't support white space in arguments, paths with white space need to be passed to the command line directly.
-			foreach (DirectoryReference includePath in CompileEnvironment.UserIncludePaths)
+			foreach (DirectoryReference includePath in compileEnvironment.UserIncludePaths)
 			{
 				globalArguments.Add($"-I\"{NormalizeCommandLinePath(includePath, rootPaths)}\"");
 			}
 
 			// System include paths.
-			foreach (DirectoryReference systemIncludePath in CompileEnvironment.SystemIncludePaths)
+			foreach (DirectoryReference systemIncludePath in compileEnvironment.SystemIncludePaths)
 			{
 				globalArguments.Add($"-I\"{NormalizeCommandLinePath(systemIncludePath, rootPaths)}\"");
 			}
 
 			// Preprocessor definitions.
-			foreach (string definition in CompileEnvironment.Definitions)
+			foreach (string definition in compileEnvironment.Definitions)
 			{
 				// TODO: Causes ISPC compiler to generate a spurious warning about the universal character set
 				if (!definition.Contains("\\\\U", StringComparison.Ordinal) && !definition.Contains("\\\\u", StringComparison.Ordinal))
@@ -628,10 +628,10 @@ namespace UnrealBuildTool
 				}
 			}
 
-			foreach (FileItem ispcFile in InputFiles)
+			foreach (FileItem ispcFile in inputFiles)
 			{
-				Action compileAction = Graph.CreateAction(ActionType.Compile);
-				compileAction.RootPaths = CompileEnvironment.RootPaths;
+				Action compileAction = graph.CreateAction(ActionType.Compile);
+				compileAction.RootPaths = compileEnvironment.RootPaths;
 
 				compileAction.CommandDescription = $"Generate Header [{ispcArch}]";
 				compileAction.WorkingDirectory = Unreal.EngineSourceDirectory;
@@ -639,7 +639,7 @@ namespace UnrealBuildTool
 				compileAction.StatusDescription = Path.GetFileName(ispcFile.AbsolutePath);
 				compileAction.CommandVersion = GetISPCHostCompilerVersion(BuildHostPlatform.Current.Platform);
 				compileAction.ArtifactMode = ArtifactMode.Enabled;
-				compileAction.CacheBucket = GetISPCCacheBucket(TargetRules, CompileEnvironment);
+				compileAction.CacheBucket = GetISPCCacheBucket(TargetRules, compileEnvironment);
 
 				compileAction.CanExecuteRemotely = true;
 				compileAction.CanExecuteInUBACrossArchitecture = false;
@@ -665,7 +665,7 @@ namespace UnrealBuildTool
 				// Add the ISPC h file to the produced item list.
 				FileItem ispcIncludeHeaderFile = FileItem.GetItemByFileReference(
 					FileReference.Combine(
-						OutputDir,
+						outputDir,
 						Path.GetFileName(ispcFile.AbsolutePath) + ".generated.dummy.h"
 						)
 					);
@@ -689,7 +689,7 @@ namespace UnrealBuildTool
 
 						FileItem ispcTargetIncludeHeaderFile = FileItem.GetItemByFileReference(
 							FileReference.Combine(
-								OutputDir,
+								outputDir,
 								Path.GetFileName(ispcFile.AbsolutePath) + ".generated.dummy_" + headerTarget + ".h"
 								)
 							);
@@ -701,7 +701,7 @@ namespace UnrealBuildTool
 				arguments.Add($"-h \"{NormalizeCommandLinePath(ispcIncludeHeaderFile, rootPaths)}\"");
 
 				// Generate the included header dependency list
-				FileItem dependencyListFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, Path.GetFileName(ispcFile.AbsolutePath) + ".txt"));
+				FileItem dependencyListFile = FileItem.GetItemByFileReference(FileReference.Combine(outputDir, Path.GetFileName(ispcFile.AbsolutePath) + ".txt"));
 				arguments.Add($"-MMM \"{NormalizeCommandLinePath(dependencyListFile, rootPaths)}\"");
 				compileAction.DependencyListFile = dependencyListFile;
 				compileAction.ProducedItems.Add(dependencyListFile);
@@ -710,7 +710,7 @@ namespace UnrealBuildTool
 
 				FileReference responseFileName = GetResponseFileName(ispcIncludeHeaderFile);
 				compileAction.ResponseFileContents = [.. arguments.Select(x => Utils.ExpandVariables(x))];
-				FileItem responseFileItem = Graph.CreateIntermediateTextFile(responseFileName, compileAction.ResponseFileContents);
+				FileItem responseFileItem = graph.CreateIntermediateTextFile(responseFileName, compileAction.ResponseFileContents);
 				compileAction.CommandArguments = $"@\"{NormalizeCommandLinePath(responseFileName, rootPaths)}\"";
 				compileAction.PrerequisiteItems.Add(responseFileItem);
 
@@ -719,13 +719,13 @@ namespace UnrealBuildTool
 
 				FileItem ispcFinalHeaderFile = FileItem.GetItemByFileReference(
 					FileReference.Combine(
-						OutputDir,
+						outputDir,
 						Path.GetFileName(ispcFile.AbsolutePath) + ".generated.h"
 						)
 					);
 
 				// Fix interrupted build issue by copying header after generation completes
-				Action copyAction = Graph.CreateCopyAction(ispcIncludeHeaderFile, ispcFinalHeaderFile);
+				Action copyAction = graph.CreateCopyAction(ispcIncludeHeaderFile, ispcFinalHeaderFile);
 				copyAction.CommandDescription = $"{copyAction.CommandDescription} [{ispcArch}]";
 				copyAction.DeleteItems.Clear();
 				copyAction.PrerequisiteItems.Add(ispcFile);
@@ -737,18 +737,18 @@ namespace UnrealBuildTool
 			return result;
 		}
 
-		protected override CPPOutput CompileISPCFiles(CppCompileEnvironment CompileEnvironment, IEnumerable<FileItem> InputFiles, DirectoryReference OutputDir, IActionGraphBuilder Graph)
+		protected override CPPOutput CompileISPCFiles(CppCompileEnvironment compileEnvironment, IEnumerable<FileItem> inputFiles, DirectoryReference outputDir, IActionGraphBuilder graph)
 		{
 			CPPOutput result = new();
 
-			if (!CompileEnvironment.CompileISPC)
+			if (!compileEnvironment.CompileISPC)
 			{
 				return result;
 			}
 
-			CppRootPaths rootPaths = CompileEnvironment.RootPaths;
+			CppRootPaths rootPaths = compileEnvironment.RootPaths;
 
-			List<string> compileTargets = GetISPCCompileTargets(CompileEnvironment.Platform, CompileEnvironment.Architecture);
+			List<string> compileTargets = GetISPCCompileTargets(compileEnvironment.Platform, compileEnvironment.Architecture);
 
 			List<string> globalArguments = [];
 
@@ -767,10 +767,10 @@ namespace UnrealBuildTool
 			}
 
 			// Build target triplet
-			string platformObjectFileFormat = GetISPCObjectFileFormat(CompileEnvironment.Platform);
-			string ispcArch = GetISPCArchTarget(CompileEnvironment.Platform, CompileEnvironment.Architecture);
+			string platformObjectFileFormat = GetISPCObjectFileFormat(compileEnvironment.Platform);
+			string ispcArch = GetISPCArchTarget(compileEnvironment.Platform, compileEnvironment.Architecture);
 
-			globalArguments.Add($"--target-os={GetISPCOSTarget(CompileEnvironment.Platform)}");
+			globalArguments.Add($"--target-os={GetISPCOSTarget(compileEnvironment.Platform)}");
 			globalArguments.Add($"--arch={ispcArch}");
 			globalArguments.Add($"--target={targetString}");
 			globalArguments.Add($"--emit-{platformObjectFileFormat}");
@@ -782,7 +782,7 @@ namespace UnrealBuildTool
 				globalArguments.Add("--opt=disable-fma");
 			}
 
-			string? cpuTarget = GetISPCCpuTarget(CompileEnvironment.Platform);
+			string? cpuTarget = GetISPCCpuTarget(compileEnvironment.Platform);
 			if (!String.IsNullOrEmpty(cpuTarget))
 			{
 				globalArguments.Add($"--cpu={cpuTarget}");
@@ -791,9 +791,9 @@ namespace UnrealBuildTool
 			bool byteCodeOutput = (platformObjectFileFormat == "llvm");
 
 			List<string> commonArgs = [];
-			if (CompileEnvironment.Configuration == CppConfiguration.Debug)
+			if (compileEnvironment.Configuration == CppConfiguration.Debug)
 			{
-				if (CompileEnvironment.Platform == UnrealTargetPlatform.Mac)
+				if (compileEnvironment.Platform == UnrealTargetPlatform.Mac)
 				{
 					// Turn off debug symbols on Mac due to dsym generation issue
 					commonArgs.Add("-O0");
@@ -814,28 +814,28 @@ namespace UnrealBuildTool
 			globalArguments.AddRange(commonArgs);
 
 			// PIC is needed for modular builds except on Microsoft platforms, and for android
-			if ((CompileEnvironment.IsBuildingDLL ||
-				CompileEnvironment.IsBuildingLibrary) &&
-				!UEBuildPlatform.IsPlatformInGroup(CompileEnvironment.Platform, UnrealPlatformGroup.Microsoft) ||
-				UEBuildPlatform.IsPlatformInGroup(CompileEnvironment.Platform, UnrealPlatformGroup.Android))
+			if ((compileEnvironment.IsBuildingDLL ||
+				compileEnvironment.IsBuildingLibrary) &&
+				!UEBuildPlatform.IsPlatformInGroup(compileEnvironment.Platform, UnrealPlatformGroup.Microsoft) ||
+				UEBuildPlatform.IsPlatformInGroup(compileEnvironment.Platform, UnrealPlatformGroup.Android))
 			{
 				globalArguments.Add("--pic");
 			}
 
 			// Include paths. Don't use AddIncludePath() here, since it uses the full path and exceeds the max command line length.
-			foreach (DirectoryReference includePath in CompileEnvironment.UserIncludePaths)
+			foreach (DirectoryReference includePath in compileEnvironment.UserIncludePaths)
 			{
 				globalArguments.Add($"-I\"{NormalizeCommandLinePath(includePath, rootPaths)}\"");
 			}
 
 			// System include paths.
-			foreach (DirectoryReference systemIncludePath in CompileEnvironment.SystemIncludePaths)
+			foreach (DirectoryReference systemIncludePath in compileEnvironment.SystemIncludePaths)
 			{
 				globalArguments.Add($"-I\"{NormalizeCommandLinePath(systemIncludePath, rootPaths)}\"");
 			}
 
 			// Preprocessor definitions.
-			foreach (string definition in CompileEnvironment.Definitions)
+			foreach (string definition in compileEnvironment.Definitions)
 			{
 				// TODO: Causes ISPC compiler to generate a spurious warning about the universal character set
 				if (!definition.Contains("\\\\U", StringComparison.Ordinal) && !definition.Contains("\\\\u", StringComparison.Ordinal))
@@ -844,9 +844,9 @@ namespace UnrealBuildTool
 				}
 			}
 
-			foreach (FileItem ispcFile in InputFiles)
+			foreach (FileItem ispcFile in inputFiles)
 			{
-				Action compileAction = Graph.CreateAction(ActionType.Compile);
+				Action compileAction = graph.CreateAction(ActionType.Compile);
 				compileAction.RootPaths = rootPaths;
 				compileAction.CommandDescription = $"Compile [{ispcArch}]";
 				compileAction.WorkingDirectory = Unreal.EngineSourceDirectory;
@@ -874,7 +874,7 @@ namespace UnrealBuildTool
 				compileAction.CanExecuteRemotelyWithSNDBS = false;
 
 				compileAction.ArtifactMode = ArtifactMode.Enabled;
-				compileAction.CacheBucket = GetISPCCacheBucket(TargetRules, CompileEnvironment);
+				compileAction.CacheBucket = GetISPCCacheBucket(TargetRules, compileEnvironment);
 
 				List<string> arguments =
 				[
@@ -886,7 +886,7 @@ namespace UnrealBuildTool
 
 				string fileName = Path.GetFileName(ispcFile.AbsolutePath);
 
-				string compiledISPCObjFileSuffix = byteCodeOutput ? ".bc" : GetISPCObjectFileSuffix(CompileEnvironment.Platform);
+				string compiledISPCObjFileSuffix = byteCodeOutput ? ".bc" : GetISPCObjectFileSuffix(compileEnvironment.Platform);
 				foreach (string target in compileTargets)
 				{
 					string objTarget = target;
@@ -903,7 +903,7 @@ namespace UnrealBuildTool
 					{
 						compiledISPCObjFile = FileItem.GetItemByFileReference(
 						FileReference.Combine(
-							OutputDir,
+							outputDir,
 							fileName + "_" + objTarget + compiledISPCObjFileSuffix
 							)
 						);
@@ -912,7 +912,7 @@ namespace UnrealBuildTool
 					{
 						compiledISPCObjFile = FileItem.GetItemByFileReference(
 						FileReference.Combine(
-							OutputDir,
+							outputDir,
 							fileName + compiledISPCObjFileSuffix
 							)
 						);
@@ -925,7 +925,7 @@ namespace UnrealBuildTool
 				// Add the common ISPC obj file to the produced item list if it's not already in it
 				FileItem compiledISPCObjFileNoISA = FileItem.GetItemByFileReference(
 					FileReference.Combine(
-						OutputDir,
+						outputDir,
 						fileName + compiledISPCObjFileSuffix
 						)
 					);
@@ -939,7 +939,7 @@ namespace UnrealBuildTool
 				arguments.Add($"-o \"{NormalizeCommandLinePath(compiledISPCObjFileNoISA, rootPaths)}\"");
 
 				// Generate the timing info
-				if (CompileEnvironment.PrintTimingInfo)
+				if (compileEnvironment.PrintTimingInfo)
 				{
 					FileItem traceFile = FileItem.GetItemByFileReference(new($"{compiledISPCObjFileNoISA}.json"));
 					arguments.Add("--time-trace");
@@ -949,7 +949,7 @@ namespace UnrealBuildTool
 				arguments.AddRange(globalArguments);
 
 				// Consume the included header dependency list
-				FileItem dependencyListFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, fileName + ".txt"));
+				FileItem dependencyListFile = FileItem.GetItemByFileReference(FileReference.Combine(outputDir, fileName + ".txt"));
 				compileAction.DependencyListFile = dependencyListFile;
 				compileAction.PrerequisiteItems.Add(dependencyListFile);
 
@@ -957,7 +957,7 @@ namespace UnrealBuildTool
 
 				FileReference responseFileName = GetResponseFileName(compiledISPCObjFileNoISA);
 				compileAction.ResponseFileContents = [.. arguments.Select(x => Utils.ExpandVariables(x))];
-				FileItem responseFileItem = Graph.CreateIntermediateTextFile(responseFileName, compileAction.ResponseFileContents);
+				FileItem responseFileItem = graph.CreateIntermediateTextFile(responseFileName, compileAction.ResponseFileContents);
 
 				string additionalArguments = "";
 				// Must be added after response file is created just to make sure it ends up on the command line and not in the response file
@@ -965,7 +965,7 @@ namespace UnrealBuildTool
 				{
 					// EXTRACTEXPORTS can only be interpreted by UBA.. so this action won't build outside uba
 					additionalArguments = $" {MergeModulesAdditionalOptions}";
-					compileAction.ProducedItems.Add(FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, fileName + ".exi")));
+					compileAction.ProducedItems.Add(FileItem.GetItemByFileReference(FileReference.Combine(outputDir, fileName + ".exi")));
 
 					foreach (FileItem file in compiledISPCObjFiles)
 					{
@@ -973,7 +973,7 @@ namespace UnrealBuildTool
 					}
 				}
 
-				if (TargetRules != null && TargetRules.WindowsPlatform.bAllowRadObj && UEBuildPlatform.IsPlatformInGroup(CompileEnvironment.Platform, UnrealPlatformGroup.Windows))
+				if (TargetRules != null && TargetRules.WindowsPlatform.bAllowRadObj && UEBuildPlatform.IsPlatformInGroup(compileEnvironment.Platform, UnrealPlatformGroup.Windows))
 				{
 					additionalArguments += " /radobj";
 				}
@@ -996,12 +996,12 @@ namespace UnrealBuildTool
 							string fileNameWithoutExtension = Path.GetFileNameWithoutExtension(compiledBytecodeObjFile.AbsolutePath);
 							FileItem finalCompiledISPCObjFile = FileItem.GetItemByFileReference(
 								FileReference.Combine(
-									OutputDir,
-									fileNameWithoutExtension + GetISPCObjectFileSuffix(CompileEnvironment.Platform)
+									outputDir,
+									fileNameWithoutExtension + GetISPCObjectFileSuffix(compileEnvironment.Platform)
 									)
 								);
 
-							Action postCompileAction = Graph.CreateAction(ActionType.Compile);
+							Action postCompileAction = graph.CreateAction(ActionType.Compile);
 
 							List<string> postCompileArgs =
 							[
@@ -1009,7 +1009,7 @@ namespace UnrealBuildTool
 								"-c",
 								.. commonArgs,
 								// Multi-target bytecode compilers default to the host, not the target.
-								.. GetISPCHostBytecodeCompilerArgs(CompileEnvironment),
+								.. GetISPCHostBytecodeCompilerArgs(compileEnvironment),
 								// ispc emits one monolithic .text per object, so --gc-sections cannot drop
 								// unreferenced kernels (notably the internal ___un_3C_ twin of every exported
 								// kernel). Splitting the bytecode-to-object step into per-function/per-datum
@@ -1023,13 +1023,13 @@ namespace UnrealBuildTool
 							{
 								// EXTRACTEXPORTS can only be interpreted by UBA.. so this action won't build outside uba
 								additionalArguments = $" {MergeModulesAdditionalOptions}";
-								postCompileAction.ProducedItems.Add(FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, fileNameWithoutExtension + ".exi")));
+								postCompileAction.ProducedItems.Add(FileItem.GetItemByFileReference(FileReference.Combine(outputDir, fileNameWithoutExtension + ".exi")));
 							}
 
 							// Write the args to a response file
 							FileReference postCompileResponseFileName = GetResponseFileName(finalCompiledISPCObjFile);
 							postCompileAction.ResponseFileContents = [.. postCompileArgs.Select(x => Utils.ExpandVariables(x))];
-							FileItem postCompileResponseFileItem = Graph.CreateIntermediateTextFile(postCompileResponseFileName, postCompileAction.ResponseFileContents);
+							FileItem postCompileResponseFileItem = graph.CreateIntermediateTextFile(postCompileResponseFileName, postCompileAction.ResponseFileContents);
 							postCompileAction.CommandArguments = $"@\"{NormalizeCommandLinePath(postCompileResponseFileName, rootPaths)}\"{additionalArguments}";
 							postCompileAction.PrerequisiteItems.Add(postCompileResponseFileItem);
 
@@ -1047,7 +1047,7 @@ namespace UnrealBuildTool
 
 							postCompileAction.RootPaths = rootPaths;
 							postCompileAction.ArtifactMode = ArtifactMode.Enabled;
-							postCompileAction.CacheBucket = GetISPCCacheBucket(TargetRules, CompileEnvironment);
+							postCompileAction.CacheBucket = GetISPCCacheBucket(TargetRules, compileEnvironment);
 
 							// Disable remote execution to workaround mismatched case on XGE
 							postCompileAction.CanExecuteRemotelyWithXGE = false;

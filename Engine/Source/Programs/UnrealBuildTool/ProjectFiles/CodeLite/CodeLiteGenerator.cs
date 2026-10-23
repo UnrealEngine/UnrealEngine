@@ -37,7 +37,7 @@ namespace UnrealBuildTool
 		// Returns CodeLite's project filename extension.
 		//
 		public override string ProjectFileExtension => ".project";
-		protected override bool WritePrimaryProjectFile(ProjectFile? UBTProject, PlatformProjectGeneratorCollection PlatformProjectGenerators, ILogger Logger)
+		protected override bool WritePrimaryProjectFile(ProjectFile? ubtProject, PlatformProjectGeneratorCollection platformProjectGenerators, ILogger logger)
 		{
 			string solutionFileName = PrimaryProjectName + SolutionExtension;
 			string codeCompletionFile = PrimaryProjectName + CodeCompletionFileName;
@@ -274,21 +274,21 @@ namespace UnrealBuildTool
 			return true;
 		}
 
-		protected override ProjectFile AllocateProjectFile(FileReference InitFilePath, DirectoryReference BaseDir)
+		protected override ProjectFile AllocateProjectFile(FileReference initFilePath, DirectoryReference baseDir)
 		{
-			return new CodeLiteProject(InitFilePath, BaseDir, OnlyGameProject);
+			return new CodeLiteProject(initFilePath, baseDir, OnlyGameProject);
 		}
 
-		public override void CleanProjectFiles(DirectoryReference InPrimaryProjectDirectory, string InPrimaryProjectName, DirectoryReference InIntermediateProjectFilesDirectory, ILogger Logger)
+		public override void CleanProjectFiles(DirectoryReference inPrimaryProjectDirectory, string inPrimaryProjectName, DirectoryReference inIntermediateProjectFilesDirectory, ILogger logger)
 		{
 			// TODO Delete all files here. Not finished yet.
-			string solutionFileName = InPrimaryProjectName + SolutionExtension;
-			string codeCompletionFile = InPrimaryProjectName + CodeCompletionFileName;
-			string codeCompletionPreProcessorFile = InPrimaryProjectName + CodeCompletionPreProcessorFileName;
+			string solutionFileName = inPrimaryProjectName + SolutionExtension;
+			string codeCompletionFile = inPrimaryProjectName + CodeCompletionFileName;
+			string codeCompletionPreProcessorFile = inPrimaryProjectName + CodeCompletionPreProcessorFileName;
 
-			FileReference fullCodeLitePrimaryFile = FileReference.Combine(InPrimaryProjectDirectory, solutionFileName);
-			FileReference fullCodeLiteCodeCompletionFile = FileReference.Combine(InPrimaryProjectDirectory, codeCompletionFile);
-			FileReference fullCodeLiteCodeCompletionPreProcessorFile = FileReference.Combine(InPrimaryProjectDirectory, codeCompletionPreProcessorFile);
+			FileReference fullCodeLitePrimaryFile = FileReference.Combine(inPrimaryProjectDirectory, solutionFileName);
+			FileReference fullCodeLiteCodeCompletionFile = FileReference.Combine(inPrimaryProjectDirectory, codeCompletionFile);
+			FileReference fullCodeLiteCodeCompletionPreProcessorFile = FileReference.Combine(inPrimaryProjectDirectory, codeCompletionPreProcessorFile);
 
 			if (FileReference.Exists(fullCodeLitePrimaryFile))
 			{
@@ -304,16 +304,16 @@ namespace UnrealBuildTool
 			}
 
 			// Delete the project files folder
-			if (DirectoryReference.Exists(InIntermediateProjectFilesDirectory))
+			if (DirectoryReference.Exists(inIntermediateProjectFilesDirectory))
 			{
 				try
 				{
-					Directory.Delete(InIntermediateProjectFilesDirectory.FullName, true);
+					Directory.Delete(inIntermediateProjectFilesDirectory.FullName, true);
 				}
 				catch (Exception ex)
 				{
-					Logger.LogInformation("Error while trying to clean project files path {InIntermediateProjectFilesDirectory}. Ignored.", InIntermediateProjectFilesDirectory);
-					Logger.LogInformation("\t{Ex}", ex.Message);
+					logger.LogInformation("Error while trying to clean project files path {InIntermediateProjectFilesDirectory}. Ignored.", inIntermediateProjectFilesDirectory);
+					logger.LogInformation("\t{Ex}", ex.Message);
 				}
 			}
 		}

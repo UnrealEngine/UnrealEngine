@@ -30,47 +30,47 @@ namespace UnrealBuildTool
 
 		public override string ProjectFileExtension => ".vproject";
 
-		public override void CleanProjectFiles(DirectoryReference InPrimaryProjectDirectory, string InPrimaryProjectName, DirectoryReference InIntermediateProjectFilesPath, ILogger Logger)
+		public override void CleanProjectFiles(DirectoryReference inPrimaryProjectDirectory, string inPrimaryProjectName, DirectoryReference inIntermediateProjectFilesPath, ILogger logger)
 		{
 		}
 
-		public override Task<bool> GenerateProjectFilesAsync(PlatformProjectGeneratorCollection PlatformProjectGenerators, string[] Arguments, ILogger Logger)
+		public override Task<bool> GenerateProjectFilesAsync(PlatformProjectGeneratorCollection platformProjectGenerators, string[] arguments, ILogger logger)
 		{
 			// Force the -UseVerse flag on since we are specifically interested in Verse here
-			return base.GenerateProjectFilesAsync(PlatformProjectGenerators, [.. Arguments, "-UseVerse"], Logger);
+			return base.GenerateProjectFilesAsync(platformProjectGenerators, [.. arguments, "-UseVerse"], logger);
 		}
 
 		public override bool ShouldGenerateIntelliSenseData() => true;
 		public override bool ShouldGenerateIntelliSenseCompileEnvironments() => false;
 		public override bool ShouldTargetRulesTogglePlugins() => false;
 
-		protected override void AddTargetForIntellisense(UEBuildTarget Target, IEnumerable<(UEBuildModuleCPP, CppCompileEnvironment)> Modules, ILogger Logger)
+		protected override void AddTargetForIntellisense(UEBuildTarget target, IEnumerable<(UEBuildModuleCPP, CppCompileEnvironment)> modules, ILogger logger)
 		{
-			_buildTargets.Add(Target);
+			_buildTargets.Add(target);
 		}
 
-		protected override ProjectFile AllocateProjectFile(FileReference InitFilePath, DirectoryReference BaseDir)
+		protected override ProjectFile AllocateProjectFile(FileReference initFilePath, DirectoryReference baseDir)
 		{
-			return new VProject(InitFilePath, BaseDir);
+			return new VProject(initFilePath, baseDir);
 		}
 
-		protected override bool WriteProjectFiles(PlatformProjectGeneratorCollection PlatformProjectGenerators, ILogger Logger)
+		protected override bool WriteProjectFiles(PlatformProjectGeneratorCollection platformProjectGenerators, ILogger logger)
 		{
 			// Generate project files and VSCode workspaces
-			GenerateVSCodeWorkspaces(Logger);
+			GenerateVSCodeWorkspaces(logger);
 			return true;
 		}
 
-		protected override bool WritePrimaryProjectFile(ProjectFile? UBTProject, PlatformProjectGeneratorCollection PlatformProjectGenerators, ILogger Logger)
+		protected override bool WritePrimaryProjectFile(ProjectFile? ubtProject, PlatformProjectGeneratorCollection platformProjectGenerators, ILogger logger)
 		{
 			// No need to create a primary project file
 			return true;
 		}
 
-		protected override void ConfigureProjectFileGeneration(string[] Arguments, ref bool IncludeAllPlatforms, ILogger Logger)
+		protected override void ConfigureProjectFileGeneration(string[] arguments, ref bool includeAllPlatforms, ILogger logger)
 		{
 			// Prep system - does a lot more than is needed for a .vproject
-			base.ConfigureProjectFileGeneration(Arguments, ref IncludeAllPlatforms, Logger);
+			base.ConfigureProjectFileGeneration(arguments, ref includeAllPlatforms, logger);
 		}
 
 		enum VersePackageRole

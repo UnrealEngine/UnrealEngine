@@ -1085,7 +1085,7 @@ namespace UnrealBuildTool
 	/// Information about a particular Visual Studio installation
 	/// </summary>
 	[DebuggerDisplay("{BaseDir}")]
-	record VisualStudioInstallation(WindowsCompiler Compiler, VersionNumber Version, DirectoryReference BaseDir, bool community, WindowsCompilerChannel ReleaseChannel, IDictionary<string, VisualStudioPackage> Packages)
+	record VisualStudioInstallation(WindowsCompiler Compiler, VersionNumber Version, DirectoryReference BaseDir, bool Community, WindowsCompilerChannel ReleaseChannel, IDictionary<string, VisualStudioPackage> Packages)
 	{
 		/// <summary>
 		/// Compiler type
@@ -1105,7 +1105,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Whether it's a community edition of Visual Studio.
 		/// </summary>
-		public bool Community { get; } = community;
+		public bool Community { get; } = Community;
 
 		/// <summary>
 		/// The release channel of this installation
@@ -1177,177 +1177,177 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Reset a target's settings to the default
 		/// </summary>
-		/// <param name="Target"></param>
-		public override void ResetTarget(TargetRules Target)
+		/// <param name="target"></param>
+		public override void ResetTarget(TargetRules target)
 		{
-			base.ResetTarget(Target);
+			base.ResetTarget(target);
 		}
 
 		/// <summary>
 		/// Creates the VCEnvironment object used to control compiling and other tools. Virtual to allow other platforms to override behavior
 		/// </summary>
-		/// <param name="Target">Stanard target object</param>
+		/// <param name="target">Stanard target object</param>
 		/// <returns></returns>
 		[SupportedOSPlatform("windows")]
-		protected virtual VCEnvironment CreateVCEnvironment(TargetRules Target)
+		protected virtual VCEnvironment CreateVCEnvironment(TargetRules target)
 		{
-			return VCEnvironment.Create(Target.WindowsPlatform.Compiler, Target.WindowsPlatform.ToolChain, Platform, Target.WindowsPlatform.Architecture, Target.WindowsPlatform.CompilerVersion, Target.WindowsPlatform.ToolchainVersion, Target.WindowsPlatform.WindowsSdkVersion, null, Target.WindowsPlatform.bUseCPPWinRT, Target.WindowsPlatform.bAllowRadLinker, Target.WindowsPlatform.bAllowRadObj, Logger);
+			return VCEnvironment.Create(target.WindowsPlatform.Compiler, target.WindowsPlatform.ToolChain, Platform, target.WindowsPlatform.Architecture, target.WindowsPlatform.CompilerVersion, target.WindowsPlatform.ToolchainVersion, target.WindowsPlatform.WindowsSdkVersion, null, target.WindowsPlatform.bUseCPPWinRT, target.WindowsPlatform.bAllowRadLinker, target.WindowsPlatform.bAllowRadObj, Logger);
 		}
 
 		/// <summary>
 		/// Validate a target's settings
 		/// </summary>
-		public override void ValidateTarget(TargetRules Target)
+		public override void ValidateTarget(TargetRules target)
 		{
-			base.ValidateTarget(Target);
+			base.ValidateTarget(target);
 
 			if (Platform == UnrealTargetPlatform.Win64)
 			{
-				Target.WindowsPlatform.Architecture = Target.Architecture;
+				target.WindowsPlatform.Architecture = target.Architecture;
 
-				bool compilingForArm = !Target.Architecture.bIsX64;
-				if (compilingForArm && Target.Name != "UnrealHeaderTool")
+				bool compilingForArm = !target.Architecture.bIsX64;
+				if (compilingForArm && target.Name != "UnrealHeaderTool")
 				{
 					// VTune does not support ARM
-					Target.GlobalDefinitions.Add("UE_EXTERNAL_PROFILING_ENABLED=0");
+					target.GlobalDefinitions.Add("UE_EXTERNAL_PROFILING_ENABLED=0");
 				}
 
 				// Win64 targets don't deploy by default, but package debugging assistance happens in the deploy step
-				if (MSGamingDeploy.IsAvailable(Target.Type))
+				if (MSGamingDeploy.IsAvailable(target.Type))
 				{
-					Target.bDeployAfterCompile = true;
+					target.bDeployAfterCompile = true;
 				}
 			}
 
 			// Disable Simplygon support if compiling against the NULL RHI.
-			if (Target.GlobalDefinitions.Contains("USE_NULL_RHI=1"))
+			if (target.GlobalDefinitions.Contains("USE_NULL_RHI=1"))
 			{
-				Target.bCompileCEF3 = false;
+				target.bCompileCEF3 = false;
 			}
 
 			// Intel compiler only supports x64
-			if (Target.WindowsPlatform.Compiler.IsIntel() && !Target.Architecture.bIsX64)
+			if (target.WindowsPlatform.Compiler.IsIntel() && !target.Architecture.bIsX64)
 			{
-				Target.WindowsPlatform.Compiler = WindowsCompiler.Default;
+				target.WindowsPlatform.Compiler = WindowsCompiler.Default;
 			}
 
-			if (Target.bUseAutoRTFMCompiler)
+			if (target.bUseAutoRTFMCompiler)
 			{
 				// We check the static analyzer, and only allow using the Auto-RTFM compiler if
 				// we are not doing static analysis, or are explicitly wanting to use clang.
-				switch (Target.StaticAnalyzer)
+				switch (target.StaticAnalyzer)
 				{
 					// All other analysis cases should use the EpicClang compiler as requested
 					default:
-						Target.WindowsPlatform.Compiler = WindowsCompiler.EpicClang;
+						target.WindowsPlatform.Compiler = WindowsCompiler.EpicClang;
 						break;
 				}
 			}
 
-			if (Target.WindowsPlatform.bEnableUndefinedBehaviorSanitizer)
+			if (target.WindowsPlatform.bEnableUndefinedBehaviorSanitizer)
 			{
 				// UBSan currently requires a clang toolchain
-				if (!Target.WindowsPlatform.Compiler.IsClang())
+				if (!target.WindowsPlatform.Compiler.IsClang())
 				{
-					Target.WindowsPlatform.Compiler = WindowsCompiler.Clang;
+					target.WindowsPlatform.Compiler = WindowsCompiler.Clang;
 				}
 			}
 
-			if (Target.WindowsPlatform.bEnableAutoRTFMSanitizer)
+			if (target.WindowsPlatform.bEnableAutoRTFMSanitizer)
 			{
-				Target.WindowsPlatform.Compiler = WindowsCompiler.EpicClang;
+				target.WindowsPlatform.Compiler = WindowsCompiler.EpicClang;
 			}
 
-			if (Target.WindowsPlatform.bEnableInstrumentation)
+			if (target.WindowsPlatform.bEnableInstrumentation)
 			{
-				Target.WindowsPlatform.Compiler = WindowsCompiler.EpicClang;
+				target.WindowsPlatform.Compiler = WindowsCompiler.EpicClang;
 
 				// The race detector needs ISO semantics, otherwise /volatile:ms hides races that are real on every other platform.
-				Target.WindowsPlatform.bStrictVolatileConformance = true;
+				target.WindowsPlatform.bStrictVolatileConformance = true;
 			}
 
 			// Set the compiler version if necessary
-			if (Target.WindowsPlatform.Compiler == WindowsCompiler.Default)
+			if (target.WindowsPlatform.Compiler == WindowsCompiler.Default)
 			{
-				Target.WindowsPlatform.Compiler = GetDefaultCompiler(Target, Target.WindowsPlatform.Architecture, Logger, !Platform.IsInGroup(UnrealPlatformGroup.Microsoft));
+				target.WindowsPlatform.Compiler = GetDefaultCompiler(target, target.WindowsPlatform.Architecture, Logger, !Platform.IsInGroup(UnrealPlatformGroup.Microsoft));
 			}
 
 			// Set the toolchain version if necessary
-			if (Target.WindowsPlatform.ToolChain == WindowsCompiler.Default)
+			if (target.WindowsPlatform.ToolChain == WindowsCompiler.Default)
 			{
-				Target.WindowsPlatform.ToolChain = GetDefaultToolchain(Target, Target.WindowsPlatform.Architecture, Logger, !Platform.IsInGroup(UnrealPlatformGroup.Microsoft));
+				target.WindowsPlatform.ToolChain = GetDefaultToolchain(target, target.WindowsPlatform.Architecture, Logger, !Platform.IsInGroup(UnrealPlatformGroup.Microsoft));
 			}
 
-			if (Target.StaticAnalyzer == StaticAnalyzer.VisualCpp
-				|| (Target.StaticAnalyzer == StaticAnalyzer.Default && Target.WindowsPlatform.Compiler.IsMSVC()))
+			if (target.StaticAnalyzer == StaticAnalyzer.VisualCpp
+				|| (target.StaticAnalyzer == StaticAnalyzer.Default && target.WindowsPlatform.Compiler.IsMSVC()))
 			{
 				// VisualCpp static analysis requires MSVC
-				if (!Target.WindowsPlatform.Compiler.IsMSVC())
+				if (!target.WindowsPlatform.Compiler.IsMSVC())
 				{
-					Target.WindowsPlatform.Compiler = WindowsCompiler.VisualStudio;
+					target.WindowsPlatform.Compiler = WindowsCompiler.VisualStudio;
 				}
-				Target.StaticAnalyzer = StaticAnalyzer.Default;
+				target.StaticAnalyzer = StaticAnalyzer.Default;
 			}
-			else if (Target.StaticAnalyzer == StaticAnalyzer.Clang
-				|| (Target.StaticAnalyzer == StaticAnalyzer.Default && Target.WindowsPlatform.Compiler.IsClang()))
+			else if (target.StaticAnalyzer == StaticAnalyzer.Clang
+				|| (target.StaticAnalyzer == StaticAnalyzer.Default && target.WindowsPlatform.Compiler.IsClang()))
 			{
 				// Clang static analysis requires a clang toolchain
-				if (!Target.WindowsPlatform.Compiler.IsClang())
+				if (!target.WindowsPlatform.Compiler.IsClang())
 				{
-					Target.WindowsPlatform.Compiler = WindowsCompiler.Clang;
+					target.WindowsPlatform.Compiler = WindowsCompiler.Clang;
 				}
-				Target.StaticAnalyzer = StaticAnalyzer.Default;
+				target.StaticAnalyzer = StaticAnalyzer.Default;
 
 				// Clang static analysis requires non unity builds
-				Target.bUseUnityBuild = false;
-				if (Target.bStaticAnalyzerIncludeGenerated)
+				target.bUseUnityBuild = false;
+				if (target.bStaticAnalyzerIncludeGenerated)
 				{
-					Target.bAlwaysUseUnityForGeneratedFiles = false;
+					target.bAlwaysUseUnityForGeneratedFiles = false;
 				}
 			}
-			else if (Target.StaticAnalyzer == StaticAnalyzer.PVSStudio)
+			else if (target.StaticAnalyzer == StaticAnalyzer.PVSStudio)
 			{
 				// Disable PCHs for PVS studio analyzer.
-				Target.bUsePCHFiles = false;
+				target.bUsePCHFiles = false;
 			}
 
 			// VS2022 IDE is supported but compiler is not
-			if (Target.WindowsPlatform.Compiler == WindowsCompiler.VisualStudio2022)
+			if (target.WindowsPlatform.Compiler == WindowsCompiler.VisualStudio2022)
 			{
-				Target.WindowsPlatform.Compiler = WindowsCompiler.VisualStudio;
+				target.WindowsPlatform.Compiler = WindowsCompiler.VisualStudio;
 			}
-			if (Target.WindowsPlatform.ToolChain == WindowsCompiler.VisualStudio2022)
+			if (target.WindowsPlatform.ToolChain == WindowsCompiler.VisualStudio2022)
 			{
-				Target.WindowsPlatform.ToolChain = WindowsCompiler.VisualStudio;
+				target.WindowsPlatform.ToolChain = WindowsCompiler.VisualStudio;
 			}
 
 			// Disable linking and ignore build outputs if we're using a static analyzer
-			if (Target.StaticAnalyzer != StaticAnalyzer.None)
+			if (target.StaticAnalyzer != StaticAnalyzer.None)
 			{
-				if (Target.StaticAnalyzer == StaticAnalyzer.ClangTidy)
+				if (target.StaticAnalyzer == StaticAnalyzer.ClangTidy)
 				{
 					throw new BuildLogEventException("StaticAnalyzer.ClangTidy is not currently supported for {Platform}.", Platform);
 				}
 
-				Target.bDisableLinking = true;
-				Target.bIgnoreBuildOutputs = true;
+				target.bDisableLinking = true;
+				target.bIgnoreBuildOutputs = true;
 
 				// Enable extended warnings when analyzing
-				Target.WindowsPlatform.bVCExtendedWarningInfo = true;
+				target.WindowsPlatform.bVCExtendedWarningInfo = true;
 
 				// Disable Dynamic Debugging when analyzing
-				Target.WindowsPlatform.bDynamicDebugging = false;
+				target.WindowsPlatform.bDynamicDebugging = false;
 			}
 
 			// Disable chaining PCH files
-			Target.bChainPCHs = false;
+			target.bChainPCHs = false;
 
 			// E&C support.
-			if (Target.bSupportEditAndContinue || Target.bAdaptiveUnityEnablesEditAndContinue)
+			if (target.bSupportEditAndContinue || target.bAdaptiveUnityEnablesEditAndContinue)
 			{
-				Target.bUseIncrementalLinking = true;
+				target.bUseIncrementalLinking = true;
 			}
-			if (Target.bAdaptiveUnityEnablesEditAndContinue && !Target.bAdaptiveUnityDisablesPCH && !Target.bAdaptiveUnityCreatesDedicatedPCH)
+			if (target.bAdaptiveUnityEnablesEditAndContinue && !target.bAdaptiveUnityDisablesPCH && !target.bAdaptiveUnityCreatesDedicatedPCH)
 			{
 				throw new BuildException("bAdaptiveUnityEnablesEditAndContinue requires bAdaptiveUnityDisablesPCH or bAdaptiveUnityCreatesDedicatedPCH");
 			}
@@ -1355,109 +1355,109 @@ namespace UnrealBuildTool
 			// for monolithic or merged module editor builds, add the PDBPAGESIZE option, (VS 16.11, VC toolchain 14.29.30133), but the pdb will be too large without this
 			// some monolithic game builds could be too large as well, but they can be added in a .Target.cs with:
 			// TargetRules.WindowsPlatform.PdbPageSize = 8192;
-			if (!Target.WindowsPlatform.PdbPageSize.HasValue && (Target.LinkType == TargetLinkType.Monolithic || Target.bMergeModules) && Target.Type == TargetType.Editor)
+			if (!target.WindowsPlatform.PdbPageSize.HasValue && (target.LinkType == TargetLinkType.Monolithic || target.bMergeModules) && target.Type == TargetType.Editor)
 			{
-				Target.WindowsPlatform.PdbPageSize = 16384;
+				target.WindowsPlatform.PdbPageSize = 16384;
 			}
 
 			// If we're using PDB files and PCHs, the generated code needs to be compiled with the same options as the PCH.
-			if ((Target.bUsePDBFiles || Target.bSupportEditAndContinue) && Target.bUsePCHFiles)
+			if ((target.bUsePDBFiles || target.bSupportEditAndContinue) && target.bUsePCHFiles)
 			{
-				Target.bDisableDebugInfoForGeneratedCode = false;
+				target.bDisableDebugInfoForGeneratedCode = false;
 			}
 
-			if (Target.WindowsPlatform.bDynamicDebugging)
+			if (target.WindowsPlatform.bDynamicDebugging)
 			{
 				// Monolithic or merged module targets always require increasing the pdb page size with Dynamic Debugging or linking may fail
-				if ((Target.LinkType == TargetLinkType.Monolithic || Target.bMergeModules) && (Target.WindowsPlatform.PdbPageSize ?? 0) < 16384)
+				if ((target.LinkType == TargetLinkType.Monolithic || target.bMergeModules) && (target.WindowsPlatform.PdbPageSize ?? 0) < 16384)
 				{
-					Target.WindowsPlatform.PdbPageSize = 16384;
+					target.WindowsPlatform.PdbPageSize = 16384;
 				}
 
 				// '/DYNAMICDEOPT' combined with '/OPT:ICF' has a degraded debugging experience;
-				if (Target.WindowsPlatform.bMergeIdenticalCOMDATs)
+				if (target.WindowsPlatform.bMergeIdenticalCOMDATs)
 				{
-					Target.WindowsPlatform.bMergeIdenticalCOMDATs = false;
+					target.WindowsPlatform.bMergeIdenticalCOMDATs = false;
 				}
 			}
 
 			// RadLink does not support linking LTCG targets (todo is to implement llvm ltcg but not supported yet. msvc format is not open)
-			if (Target.bAllowLTCG || Target.bPGOProfile || Target.bPGOOptimize || !Target.Architecture.bIsX64)
+			if (target.bAllowLTCG || target.bPGOProfile || target.bPGOOptimize || !target.Architecture.bIsX64)
 			{
-				Target.WindowsPlatform.bAllowRadObj = false;
-				Target.WindowsPlatform.bAllowRadLinker = false;
+				target.WindowsPlatform.bAllowRadObj = false;
+				target.WindowsPlatform.bAllowRadLinker = false;
 			}
 
 			// If using rad obj files we always need to use radlinker too
-			if (Target.WindowsPlatform.bAllowRadObj)
+			if (target.WindowsPlatform.bAllowRadObj)
 			{
-				Target.WindowsPlatform.bAllowRadLinker = true;
+				target.WindowsPlatform.bAllowRadLinker = true;
 			}
 
-			Target.bCompileISPC = true;
+			target.bCompileISPC = true;
 
 			if (OperatingSystem.IsWindows())
 			{
 				// CompilerVersion is replaced with the concrete value below, so record whether a version was requested
-				string? requestedCompilerVersion = Target.WindowsPlatform.CompilerVersion;
+				string? requestedCompilerVersion = target.WindowsPlatform.CompilerVersion;
 
 				// Initialize the VC environment for the target, and set all the version numbers to the concrete values we chose
-				Target.WindowsPlatform._environment = CreateVCEnvironment(Target);
+				target.WindowsPlatform._environment = CreateVCEnvironment(target);
 
 				// pull some things from it
-				Target.WindowsPlatform.Compiler = Target.WindowsPlatform._environment.Compiler;
-				Target.WindowsPlatform.CompilerVersion = Target.WindowsPlatform._environment.CompilerVersion.ToString();
-				Target.WindowsPlatform.ToolChain = Target.WindowsPlatform._environment.ToolChain;
-				Target.WindowsPlatform.ToolchainVersion = Target.WindowsPlatform._environment.ToolChainVersion.ToString();
-				Target.WindowsPlatform.WindowsSdkVersion = Target.WindowsPlatform._environment.WindowsSdkVersion.ToString();
+				target.WindowsPlatform.Compiler = target.WindowsPlatform._environment.Compiler;
+				target.WindowsPlatform.CompilerVersion = target.WindowsPlatform._environment.CompilerVersion.ToString();
+				target.WindowsPlatform.ToolChain = target.WindowsPlatform._environment.ToolChain;
+				target.WindowsPlatform.ToolchainVersion = target.WindowsPlatform._environment.ToolChainVersion.ToString();
+				target.WindowsPlatform.WindowsSdkVersion = target.WindowsPlatform._environment.WindowsSdkVersion.ToString();
 
-				ValidateToolchainVersion(Target, requestedCompilerVersion);
+				ValidateToolchainVersion(target, requestedCompilerVersion);
 
 				VersionNumber headerUnitsVersion = new(14, 51, 36246);
-				if (Target.bUseHeaderUnitsForPch && Target.WindowsPlatform.Compiler.IsClang())
+				if (target.bUseHeaderUnitsForPch && target.WindowsPlatform.Compiler.IsClang())
 				{
 					Logger.LogInformation("Header units can only be used with the MSVC toolchain");
-					Target.bUseHeaderUnitsForPch = false;
+					target.bUseHeaderUnitsForPch = false;
 				}
-				else if (Target.bUseHeaderUnitsForPch && Target.WindowsPlatform._environment.CompilerVersion < headerUnitsVersion)
+				else if (target.bUseHeaderUnitsForPch && target.WindowsPlatform._environment.CompilerVersion < headerUnitsVersion)
 				{
-					Logger.LogInformation("Compiler {Compiler} version {CompilerVersion} is too old to enable header units (requires {HeaderUnitsVersion} or newer)", Target.WindowsPlatform.Compiler, Target.WindowsPlatform._environment.CompilerVersion, headerUnitsVersion);
-					Target.bUseHeaderUnitsForPch = false;
+					Logger.LogInformation("Compiler {Compiler} version {CompilerVersion} is too old to enable header units (requires {HeaderUnitsVersion} or newer)", target.WindowsPlatform.Compiler, target.WindowsPlatform._environment.CompilerVersion, headerUnitsVersion);
+					target.bUseHeaderUnitsForPch = false;
 				}
-				else if (Target.bUseHeaderUnitsForPch && Target.bAllowLTCG)
+				else if (target.bUseHeaderUnitsForPch && target.bAllowLTCG)
 				{
-					Logger.LogInformation("Compiler {Compiler} does not currently support combining header units and LTCG", Target.WindowsPlatform.Compiler);
-					Target.bUseHeaderUnitsForPch = false;
+					Logger.LogInformation("Compiler {Compiler} does not currently support combining header units and LTCG", target.WindowsPlatform.Compiler);
+					target.bUseHeaderUnitsForPch = false;
 				}
 			}
 
-			if (Target.StaticAllocator == StaticAllocatorType.None)
+			if (target.StaticAllocator == StaticAllocatorType.None)
 			{
-				Target.StaticAllocator = StaticAllocatorType.Binned3;
+				target.StaticAllocator = StaticAllocatorType.Binned3;
 			}
-			if (Target.WindowsPlatform.bEnableAddressSanitizer)
+			if (target.WindowsPlatform.bEnableAddressSanitizer)
 			{
-				Target.StaticAllocator = StaticAllocatorType.Ansi;
+				target.StaticAllocator = StaticAllocatorType.Ansi;
 			}
 
-			if (Target.WindowsPlatform.ManifestFile == null)
+			if (target.WindowsPlatform.ManifestFile == null)
 			{
-				string suffix = Target.Platform.ToString();
-				switch (Target.Type)
+				string suffix = target.Platform.ToString();
+				switch (target.Type)
 				{
 					case TargetType.Game:
 					case TargetType.Client:
-						if (Target.WindowsPlatform.bForceHighDPIInGameMode)
+						if (target.WindowsPlatform.bForceHighDPIInGameMode)
 						{
 							suffix += "-dpiaware";
 						}
 						break;
 				}
-				if (Target.Platform == UnrealTargetPlatform.Win64 && !Target.Architecture.bIsX64)
+				if (target.Platform == UnrealTargetPlatform.Win64 && !target.Architecture.bIsX64)
 				{
 					suffix += "-arm64";
 				}
-				Target.WindowsPlatform.ManifestFile = FileReference.Combine(Unreal.EngineDirectory, "Build", "Windows", "Resources", String.Format("Default-{0}.manifest", suffix)).FullName;
+				target.WindowsPlatform.ManifestFile = FileReference.Combine(Unreal.EngineDirectory, "Build", "Windows", "Resources", String.Format("Default-{0}.manifest", suffix)).FullName;
 			}
 		}
 
@@ -1784,11 +1784,11 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Determines if the given name is a build product for a target.
 		/// </summary>
-		/// <param name="FileName">The name to check</param>
-		/// <param name="NamePrefixes">Target or application names that may appear at the start of the build product name (eg. "UnrealEditor", "ShooterGameEditor")</param>
-		/// <param name="NameSuffixes">Suffixes which may appear at the end of the build product name</param>
+		/// <param name="fileName">The name to check</param>
+		/// <param name="namePrefixes">Target or application names that may appear at the start of the build product name (eg. "UnrealEditor", "ShooterGameEditor")</param>
+		/// <param name="nameSuffixes">Suffixes which may appear at the end of the build product name</param>
 		/// <returns>True if the string matches the name of a build product, false otherwise</returns>
-		public override bool IsBuildProduct(string FileName, string[] NamePrefixes, string[] NameSuffixes)
+		public override bool IsBuildProduct(string fileName, string[] namePrefixes, string[] nameSuffixes)
 		{
 			IEnumerable<string> extensions = [
 				".exe",
@@ -1807,19 +1807,19 @@ namespace UnrealBuildTool
 				".natjmc"
 			];
 
-			return extensions.Any(x => IsBuildProductName(FileName, NamePrefixes, NameSuffixes, x))
-				|| extensions.Select(x => $".alt{x}").Any(x => IsBuildProductName(FileName, NamePrefixes, NameSuffixes, x));
+			return extensions.Any(x => IsBuildProductName(fileName, namePrefixes, nameSuffixes, x))
+				|| extensions.Select(x => $".alt{x}").Any(x => IsBuildProductName(fileName, namePrefixes, nameSuffixes, x));
 
 		}
 
 		/// <summary>
 		/// Get the extension to use for the given binary type
 		/// </summary>
-		/// <param name="InBinaryType"> The binrary type being built</param>
+		/// <param name="inBinaryType"> The binrary type being built</param>
 		/// <returns>string    The binary extenstion (ie 'exe' or 'dll')</returns>
-		public override string GetBinaryExtension(UEBuildBinaryType InBinaryType)
+		public override string GetBinaryExtension(UEBuildBinaryType inBinaryType)
 		{
-			switch (InBinaryType)
+			switch (inBinaryType)
 			{
 				case UEBuildBinaryType.DynamicLinkLibrary:
 					return ".dll";
@@ -1828,18 +1828,18 @@ namespace UnrealBuildTool
 				case UEBuildBinaryType.StaticLibrary:
 					return ".lib";
 			}
-			return base.GetBinaryExtension(InBinaryType);
+			return base.GetBinaryExtension(inBinaryType);
 		}
 
 		/// <summary>
 		/// Get the extensions to use for debug info for the given binary type
 		/// </summary>
-		/// <param name="Target">The target being built</param>
-		/// <param name="InBinaryType"> The binary type being built</param>
+		/// <param name="target">The target being built</param>
+		/// <param name="inBinaryType"> The binary type being built</param>
 		/// <returns>string[]    The debug info extensions (i.e. 'pdb')</returns>
-		public override string[] GetDebugInfoExtensions(ReadOnlyTargetRules Target, UEBuildBinaryType InBinaryType)
+		public override string[] GetDebugInfoExtensions(ReadOnlyTargetRules target, UEBuildBinaryType inBinaryType)
 		{
-			switch (InBinaryType)
+			switch (inBinaryType)
 			{
 				case UEBuildBinaryType.DynamicLinkLibrary:
 				case UEBuildBinaryType.Executable:
@@ -1848,20 +1848,20 @@ namespace UnrealBuildTool
 			return [];
 		}
 
-		public override bool HasDefaultBuildConfig(UnrealTargetPlatform Platform, DirectoryReference ProjectPath)
+		public override bool HasDefaultBuildConfig(UnrealTargetPlatform platform, DirectoryReference projectPath)
 		{
 			// check the base settings
-			return base.HasDefaultBuildConfig(Platform, ProjectPath);
+			return base.HasDefaultBuildConfig(platform, projectPath);
 		}
 
 		/// <summary>
 		/// Modify the rules for a newly created module, where the target is a different host platform.
 		/// This is not required - but allows for hiding details of a particular platform.
 		/// </summary>
-		/// <param name="ModuleName">The name of the module</param>
-		/// <param name="Rules">The module rules</param>
-		/// <param name="Target">The target being build</param>
-		public override void ModifyModuleRulesForOtherPlatform(string ModuleName, ModuleRules Rules, ReadOnlyTargetRules Target)
+		/// <param name="moduleName">The name of the module</param>
+		/// <param name="rules">The module rules</param>
+		/// <param name="target">The target being build</param>
+		public override void ModifyModuleRulesForOtherPlatform(string moduleName, ModuleRules rules, ReadOnlyTargetRules target)
 		{
 		}
 
@@ -1889,128 +1889,128 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Gets the application icon for a given project
 		/// </summary>
-		/// <param name="ProjectFile">The project file</param>
+		/// <param name="projectFile">The project file</param>
 		/// <returns>The icon to use for this project</returns>
-		public virtual FileReference GetApplicationIcon(FileReference ProjectFile)
+		public virtual FileReference GetApplicationIcon(FileReference projectFile)
 		{
-			return GetWindowsApplicationIcon(ProjectFile);
+			return GetWindowsApplicationIcon(projectFile);
 		}
 
 		/// <summary>
 		/// Modify the rules for a newly created module, in a target that's being built for this platform.
 		/// This is not required - but allows for hiding details of a particular platform.
 		/// </summary>
-		/// <param name="ModuleName">The name of the module</param>
-		/// <param name="Rules">The module rules</param>
-		/// <param name="Target">The target being build</param>
-		public override void ModifyModuleRulesForActivePlatform(string ModuleName, ModuleRules Rules, ReadOnlyTargetRules Target)
+		/// <param name="moduleName">The name of the module</param>
+		/// <param name="rules">The module rules</param>
+		/// <param name="target">The target being build</param>
+		public override void ModifyModuleRulesForActivePlatform(string moduleName, ModuleRules rules, ReadOnlyTargetRules target)
 		{
-			bool buildShaderFormats = Target.bForceBuildShaderFormats;
+			bool buildShaderFormats = target.bForceBuildShaderFormats;
 
-			if (!Target.bBuildRequiresCookedData && Target.Type != TargetType.Program)
+			if (!target.bBuildRequiresCookedData && target.Type != TargetType.Program)
 			{
-				if (ModuleName == "TargetPlatform")
+				if (moduleName == "TargetPlatform")
 				{
 					buildShaderFormats = true;
 				}
 			}
 
 			// If instrumentation is active, we need to inject the instrumentation module in every other module
-			if (Target.WindowsPlatform.bEnableInstrumentation && ModuleName != "Instrumentation")
+			if (target.WindowsPlatform.bEnableInstrumentation && moduleName != "Instrumentation")
 			{
-				Rules.PrivateDependencyModuleNames.Add("Instrumentation");
+				rules.PrivateDependencyModuleNames.Add("Instrumentation");
 			}
 
 			// allow standalone tools to use target platform modules, without needing Engine
-			if (ModuleName == "TargetPlatform")
+			if (moduleName == "TargetPlatform")
 			{
-				if (Target.bForceBuildTargetPlatforms)
+				if (target.bForceBuildTargetPlatforms)
 				{
-					Rules.DynamicallyLoadedModuleNames.Add("WindowsTargetPlatform");
-					Rules.DynamicallyLoadedModuleNames.Add("WindowsTargetPlatformSettings");
-					Rules.DynamicallyLoadedModuleNames.Add("WindowsTargetPlatformControls");
+					rules.DynamicallyLoadedModuleNames.Add("WindowsTargetPlatform");
+					rules.DynamicallyLoadedModuleNames.Add("WindowsTargetPlatformSettings");
+					rules.DynamicallyLoadedModuleNames.Add("WindowsTargetPlatformControls");
 				}
 
 				if (buildShaderFormats)
 				{
-					Rules.DynamicallyLoadedModuleNames.Add("ShaderFormatD3D");
-					Rules.DynamicallyLoadedModuleNames.Add("ShaderFormatOpenGL");
-					Rules.DynamicallyLoadedModuleNames.Add("ShaderFormatVectorVM");
+					rules.DynamicallyLoadedModuleNames.Add("ShaderFormatD3D");
+					rules.DynamicallyLoadedModuleNames.Add("ShaderFormatOpenGL");
+					rules.DynamicallyLoadedModuleNames.Add("ShaderFormatVectorVM");
 
-					Rules.DynamicallyLoadedModuleNames.Remove("VulkanRHI");
-					Rules.DynamicallyLoadedModuleNames.Add("VulkanShaderFormat");
+					rules.DynamicallyLoadedModuleNames.Remove("VulkanRHI");
+					rules.DynamicallyLoadedModuleNames.Add("VulkanShaderFormat");
 				}
 			}
 
 			// Delay-load D3D12 so we can use the latest features and still run on downlevel versions of the OS
-			Rules.PublicDelayLoadDLLs.Add("d3d12.dll");
+			rules.PublicDelayLoadDLLs.Add("d3d12.dll");
 		}
 
 		/// <summary>
 		/// Setup the target environment for building
 		/// </summary>
-		/// <param name="Target">Settings for the target being compiled</param>
-		/// <param name="CompileEnvironment">The compile environment for this target</param>
-		/// <param name="LinkEnvironment">The link environment for this target</param>
-		public override void SetUpEnvironment(ReadOnlyTargetRules Target, CppCompileEnvironment CompileEnvironment, LinkEnvironment LinkEnvironment)
+		/// <param name="target">Settings for the target being compiled</param>
+		/// <param name="compileEnvironment">The compile environment for this target</param>
+		/// <param name="linkEnvironment">The link environment for this target</param>
+		public override void SetUpEnvironment(ReadOnlyTargetRules target, CppCompileEnvironment compileEnvironment, LinkEnvironment linkEnvironment)
 		{
-			if (Target.WindowsPlatform.bEnableInstrumentation) 
+			if (target.WindowsPlatform.bEnableInstrumentation) 
 			{
-				CompileEnvironment.Definitions.Add("USING_INSTRUMENTATION=1");
+				compileEnvironment.Definitions.Add("USING_INSTRUMENTATION=1");
 			}
 
 			// @todo Remove this hack to work around broken includes
-			CompileEnvironment.Definitions.Add("NDIS_MINIPORT_MAJOR_VERSION=0");
+			compileEnvironment.Definitions.Add("NDIS_MINIPORT_MAJOR_VERSION=0");
 
-			CompileEnvironment.Definitions.Add("WIN32=1");
+			compileEnvironment.Definitions.Add("WIN32=1");
 
-			CompileEnvironment.Definitions.Add(String.Format("_WIN32_WINNT=0x{0:X4}", Target.WindowsPlatform.TargetWindowsVersion));
-			CompileEnvironment.Definitions.Add(String.Format("WINVER=0x{0:X4}", Target.WindowsPlatform.TargetWindowsVersion));
-			CompileEnvironment.Definitions.Add(String.Format("NTDDI_VERSION=0x{0:X8}", Target.WindowsPlatform.TargetWindowsMinorVersion));
+			compileEnvironment.Definitions.Add(String.Format("_WIN32_WINNT=0x{0:X4}", target.WindowsPlatform.TargetWindowsVersion));
+			compileEnvironment.Definitions.Add(String.Format("WINVER=0x{0:X4}", target.WindowsPlatform.TargetWindowsVersion));
+			compileEnvironment.Definitions.Add(String.Format("NTDDI_VERSION=0x{0:X8}", target.WindowsPlatform.TargetWindowsMinorVersion));
 
-			CompileEnvironment.Definitions.Add("PLATFORM_WINDOWS=1");
-			CompileEnvironment.Definitions.Add("PLATFORM_MICROSOFT=1");
-			CompileEnvironment.Definitions.Add("UE_PLATFORM_WINDOWS=1");
-			CompileEnvironment.Definitions.Add("UE_PLATFORM_MICROSOFT=1");
+			compileEnvironment.Definitions.Add("PLATFORM_WINDOWS=1");
+			compileEnvironment.Definitions.Add("PLATFORM_MICROSOFT=1");
+			compileEnvironment.Definitions.Add("UE_PLATFORM_WINDOWS=1");
+			compileEnvironment.Definitions.Add("UE_PLATFORM_MICROSOFT=1");
 
 			string? overridePlatformHeaderName = GetOverridePlatformHeaderName();
 			if (!String.IsNullOrEmpty(overridePlatformHeaderName))
 			{
-				CompileEnvironment.Definitions.Add(String.Format("OVERRIDE_PLATFORM_HEADER_NAME={0}", overridePlatformHeaderName));
+				compileEnvironment.Definitions.Add(String.Format("OVERRIDE_PLATFORM_HEADER_NAME={0}", overridePlatformHeaderName));
 			}
 
-			if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows) && Target.WindowsPlatform.RayTracingMode != WindowsRayTracingRuntimeMode.Disabled && Target.Type != TargetType.Server)
+			if (target.IsInPlatformGroup(UnrealPlatformGroup.Windows) && target.WindowsPlatform.RayTracingMode != WindowsRayTracingRuntimeMode.Disabled && target.Type != TargetType.Server)
 			{
-				CompileEnvironment.Definitions.Add("RHI_RAYTRACING=1");
+				compileEnvironment.Definitions.Add("RHI_RAYTRACING=1");
 			}
 
 			// Explicitly exclude the MS C++ runtime libraries we're not using, to ensure other libraries we link with use the same
 			// runtime library as the engine.
-			bool useDebugCRT = Target.Configuration == UnrealTargetConfiguration.Debug && Target.bDebugBuildsActuallyUseDebugCRT;
-			if (!Target.bUseStaticCRT || useDebugCRT)
+			bool useDebugCRT = target.Configuration == UnrealTargetConfiguration.Debug && target.bDebugBuildsActuallyUseDebugCRT;
+			if (!target.bUseStaticCRT || useDebugCRT)
 			{
-				LinkEnvironment.ExcludedLibraries.Add("LIBCMT");
-				LinkEnvironment.ExcludedLibraries.Add("LIBCPMT");
+				linkEnvironment.ExcludedLibraries.Add("LIBCMT");
+				linkEnvironment.ExcludedLibraries.Add("LIBCPMT");
 			}
-			if (!Target.bUseStaticCRT || !useDebugCRT)
+			if (!target.bUseStaticCRT || !useDebugCRT)
 			{
-				LinkEnvironment.ExcludedLibraries.Add("LIBCMTD");
-				LinkEnvironment.ExcludedLibraries.Add("LIBCPMTD");
+				linkEnvironment.ExcludedLibraries.Add("LIBCMTD");
+				linkEnvironment.ExcludedLibraries.Add("LIBCPMTD");
 			}
-			if (Target.bUseStaticCRT || useDebugCRT)
+			if (target.bUseStaticCRT || useDebugCRT)
 			{
-				LinkEnvironment.ExcludedLibraries.Add("MSVCRT");
-				LinkEnvironment.ExcludedLibraries.Add("MSVCPRT");
+				linkEnvironment.ExcludedLibraries.Add("MSVCRT");
+				linkEnvironment.ExcludedLibraries.Add("MSVCPRT");
 			}
-			if (Target.bUseStaticCRT || !useDebugCRT)
+			if (target.bUseStaticCRT || !useDebugCRT)
 			{
-				LinkEnvironment.ExcludedLibraries.Add("MSVCRTD");
-				LinkEnvironment.ExcludedLibraries.Add("MSVCPRTD");
+				linkEnvironment.ExcludedLibraries.Add("MSVCRTD");
+				linkEnvironment.ExcludedLibraries.Add("MSVCPRTD");
 			}
-			LinkEnvironment.ExcludedLibraries.Add("LIBC");
-			LinkEnvironment.ExcludedLibraries.Add("LIBCP");
-			LinkEnvironment.ExcludedLibraries.Add("LIBCD");
-			LinkEnvironment.ExcludedLibraries.Add("LIBCPD");
+			linkEnvironment.ExcludedLibraries.Add("LIBC");
+			linkEnvironment.ExcludedLibraries.Add("LIBCP");
+			linkEnvironment.ExcludedLibraries.Add("LIBCD");
+			linkEnvironment.ExcludedLibraries.Add("LIBCPD");
 
 			//@todo ATL: Currently, only VSAccessor requires ATL (which is only used in editor builds)
 			// When compiling games, we do not want to include ATL - and we can't when compiling games
@@ -2018,94 +2018,94 @@ namespace UnrealBuildTool
 			// If more modules end up requiring ATL, this should be refactored into a BuildTarget flag (bNeedsATL)
 			// that is set by the modules the target includes to allow for easier tracking.
 			// Alternatively, if VSAccessor is modified to not require ATL than we should always exclude the libraries.
-			if (Target.LinkType == TargetLinkType.Monolithic &&
-				(Target.Type == TargetType.Game || Target.Type == TargetType.Client || Target.Type == TargetType.Server))
+			if (target.LinkType == TargetLinkType.Monolithic &&
+				(target.Type == TargetType.Game || target.Type == TargetType.Client || target.Type == TargetType.Server))
 			{
-				LinkEnvironment.ExcludedLibraries.Add("atl");
-				LinkEnvironment.ExcludedLibraries.Add("atls");
-				LinkEnvironment.ExcludedLibraries.Add("atlsd");
-				LinkEnvironment.ExcludedLibraries.Add("atlsn");
-				LinkEnvironment.ExcludedLibraries.Add("atlsnd");
+				linkEnvironment.ExcludedLibraries.Add("atl");
+				linkEnvironment.ExcludedLibraries.Add("atls");
+				linkEnvironment.ExcludedLibraries.Add("atlsd");
+				linkEnvironment.ExcludedLibraries.Add("atlsn");
+				linkEnvironment.ExcludedLibraries.Add("atlsnd");
 			}
 
 			// Add the library used for the delayed loading of DLLs.
-			LinkEnvironment.SystemLibraries.Add("delayimp.lib");
+			linkEnvironment.SystemLibraries.Add("delayimp.lib");
 
 			//@todo - remove once FB implementation uses Http module
-			if (Target.bCompileAgainstEngine)
+			if (target.bCompileAgainstEngine)
 			{
 				// link against wininet (used by FBX and Facebook)
-				LinkEnvironment.SystemLibraries.Add("wininet.lib");
+				linkEnvironment.SystemLibraries.Add("wininet.lib");
 			}
 
 			// Compile and link with Win32 API libraries.
-			LinkEnvironment.SystemLibraries.Add("rpcrt4.lib");
+			linkEnvironment.SystemLibraries.Add("rpcrt4.lib");
 			//LinkEnvironment.AdditionalLibraries.Add("wsock32.lib");
-			LinkEnvironment.SystemLibraries.Add("ws2_32.lib");
-			LinkEnvironment.SystemLibraries.Add("dbghelp.lib");
-			LinkEnvironment.SystemLibraries.Add("comctl32.lib");
-			LinkEnvironment.SystemLibraries.Add("Winmm.lib");
-			LinkEnvironment.SystemLibraries.Add("kernel32.lib");
-			LinkEnvironment.SystemLibraries.Add("user32.lib");
-			LinkEnvironment.SystemLibraries.Add("gdi32.lib");
-			LinkEnvironment.SystemLibraries.Add("winspool.lib");
-			LinkEnvironment.SystemLibraries.Add("comdlg32.lib");
-			LinkEnvironment.SystemLibraries.Add("advapi32.lib");
-			LinkEnvironment.SystemLibraries.Add("shell32.lib");
-			LinkEnvironment.SystemLibraries.Add("ole32.lib");
-			LinkEnvironment.SystemLibraries.Add("oleaut32.lib");
-			LinkEnvironment.SystemLibraries.Add("uuid.lib");
-			LinkEnvironment.SystemLibraries.Add("odbc32.lib");
-			LinkEnvironment.SystemLibraries.Add("odbccp32.lib");
-			LinkEnvironment.SystemLibraries.Add("netapi32.lib");
-			LinkEnvironment.SystemLibraries.Add("iphlpapi.lib");
-			LinkEnvironment.SystemLibraries.Add("setupapi.lib"); //  Required for access monitor device enumeration
-			LinkEnvironment.SystemLibraries.Add("synchronization.lib"); // Required for WaitOnAddress and WakeByAddressSingle
+			linkEnvironment.SystemLibraries.Add("ws2_32.lib");
+			linkEnvironment.SystemLibraries.Add("dbghelp.lib");
+			linkEnvironment.SystemLibraries.Add("comctl32.lib");
+			linkEnvironment.SystemLibraries.Add("Winmm.lib");
+			linkEnvironment.SystemLibraries.Add("kernel32.lib");
+			linkEnvironment.SystemLibraries.Add("user32.lib");
+			linkEnvironment.SystemLibraries.Add("gdi32.lib");
+			linkEnvironment.SystemLibraries.Add("winspool.lib");
+			linkEnvironment.SystemLibraries.Add("comdlg32.lib");
+			linkEnvironment.SystemLibraries.Add("advapi32.lib");
+			linkEnvironment.SystemLibraries.Add("shell32.lib");
+			linkEnvironment.SystemLibraries.Add("ole32.lib");
+			linkEnvironment.SystemLibraries.Add("oleaut32.lib");
+			linkEnvironment.SystemLibraries.Add("uuid.lib");
+			linkEnvironment.SystemLibraries.Add("odbc32.lib");
+			linkEnvironment.SystemLibraries.Add("odbccp32.lib");
+			linkEnvironment.SystemLibraries.Add("netapi32.lib");
+			linkEnvironment.SystemLibraries.Add("iphlpapi.lib");
+			linkEnvironment.SystemLibraries.Add("setupapi.lib"); //  Required for access monitor device enumeration
+			linkEnvironment.SystemLibraries.Add("synchronization.lib"); // Required for WaitOnAddress and WakeByAddressSingle
 
 			// Windows 7 Desktop Windows Manager API for Slate Windows Compliance
-			LinkEnvironment.SystemLibraries.Add("dwmapi.lib");
+			linkEnvironment.SystemLibraries.Add("dwmapi.lib");
 
 			// IME
-			LinkEnvironment.SystemLibraries.Add("imm32.lib");
+			linkEnvironment.SystemLibraries.Add("imm32.lib");
 
 			// For 64-bit builds, we'll forcibly ignore a linker warning with DirectInput.  This is
 			// Microsoft's recommended solution as they don't have a fixed .lib for us.
-			LinkEnvironment.AdditionalArguments += " /ignore:4078";
+			linkEnvironment.AdditionalArguments += " /ignore:4078";
 
 			// Set up default stack size
-			LinkEnvironment.DefaultStackSize = Target.WindowsPlatform.DefaultStackSize;
-			LinkEnvironment.DefaultStackSizeCommit = Target.WindowsPlatform.DefaultStackSizeCommit;
+			linkEnvironment.DefaultStackSize = target.WindowsPlatform.DefaultStackSize;
+			linkEnvironment.DefaultStackSizeCommit = target.WindowsPlatform.DefaultStackSizeCommit;
 
-			LinkEnvironment.ModuleDefinitionFile = Target.WindowsPlatform.ModuleDefinitionFile;
+			linkEnvironment.ModuleDefinitionFile = target.WindowsPlatform.ModuleDefinitionFile;
 
-			int clampedMaxNumTLSSlots = Math.Max(0, Target.WindowsPlatform.MaxNumTlsSlots);
-			int clampedThreadsWithTlsSlotsMax = Math.Max(0, Target.WindowsPlatform.ThreadsWithTlsSlotsMax);
-			int clampedThreadsWithTlsSlotsInitial = Math.Max(0, Target.WindowsPlatform.ThreadsWithTlsSlotsInitial);
-			int clampedThreadsWithTlsSlotsBatchSize = Math.Max(0, Target.WindowsPlatform.ThreadsWithTlsSlotsBatchSize);
-			CompileEnvironment.Definitions.Add("PLATFORM_MAX_NUM_TLS_SLOTS=" + clampedMaxNumTLSSlots.ToString());
-			CompileEnvironment.Definitions.Add("PLATFORM_THREADS_WITH_TLS_SLOTS_MAX=" + clampedThreadsWithTlsSlotsMax.ToString());
-			CompileEnvironment.Definitions.Add("PLATFORM_THREADS_WITH_TLS_SLOTS_INITIAL=" + clampedThreadsWithTlsSlotsInitial.ToString());
-			CompileEnvironment.Definitions.Add("PLATFORM_THREADS_WITH_TLS_SLOTS_BATCHSIZE=" + clampedThreadsWithTlsSlotsBatchSize.ToString());
+			int clampedMaxNumTLSSlots = Math.Max(0, target.WindowsPlatform.MaxNumTlsSlots);
+			int clampedThreadsWithTlsSlotsMax = Math.Max(0, target.WindowsPlatform.ThreadsWithTlsSlotsMax);
+			int clampedThreadsWithTlsSlotsInitial = Math.Max(0, target.WindowsPlatform.ThreadsWithTlsSlotsInitial);
+			int clampedThreadsWithTlsSlotsBatchSize = Math.Max(0, target.WindowsPlatform.ThreadsWithTlsSlotsBatchSize);
+			compileEnvironment.Definitions.Add("PLATFORM_MAX_NUM_TLS_SLOTS=" + clampedMaxNumTLSSlots.ToString());
+			compileEnvironment.Definitions.Add("PLATFORM_THREADS_WITH_TLS_SLOTS_MAX=" + clampedThreadsWithTlsSlotsMax.ToString());
+			compileEnvironment.Definitions.Add("PLATFORM_THREADS_WITH_TLS_SLOTS_INITIAL=" + clampedThreadsWithTlsSlotsInitial.ToString());
+			compileEnvironment.Definitions.Add("PLATFORM_THREADS_WITH_TLS_SLOTS_BATCHSIZE=" + clampedThreadsWithTlsSlotsBatchSize.ToString());
 		}
 
 		/// <inheritdoc/>
-		protected override string? GetStalePGOProfileDataReason(ReadOnlyTargetRules Target)
+		protected override string? GetStalePGOProfileDataReason(ReadOnlyTargetRules target)
 		{
-			if (base.GetStalePGOProfileDataReason(Target) is string baseReason)
+			if (base.GetStalePGOProfileDataReason(target) is string baseReason)
 			{
 				return baseReason;
 			}
 
 			// A non-merged MSVC .pgd is unusable without .pgc files
-			if (Target.WindowsPlatform.Compiler.IsMSVC() && String.IsNullOrEmpty(Target.WindowsPlatform.PreMergedPgdFilename)
-				&& Target.PGOProfileDataFiles is { Count: > 0 } deps
+			if (target.WindowsPlatform.Compiler.IsMSVC() && String.IsNullOrEmpty(target.WindowsPlatform.PreMergedPgdFilename)
+				&& target.PGOProfileDataFiles is { Count: > 0 } deps
 				&& !DirectoryReference.EnumerateFiles(deps.First().Directory, $"{deps.First().GetFileNameWithoutExtension()}!*.pgc").Any())
 			{
-				return $"Profile Guided Optimization (PGO) was requested for \"{Target.Name} {Target.Platform} {Target.Configuration}\" but the .pgd \"{deps.First()}\" has no matching .pgc count files; generate them or specify a pre-merged .pgd (-PGOMergedPGD).";
+				return $"Profile Guided Optimization (PGO) was requested for \"{target.Name} {target.Platform} {target.Configuration}\" but the .pgd \"{deps.First()}\" has no matching .pgc count files; generate them or specify a pre-merged .pgd (-PGOMergedPGD).";
 			}
 
 			// -IgnoreStalePGOData opts into detecting stale data early instead of failing the link with LNK1268.
-			if (!Target.WindowsPlatform.bIgnoreStalePGOData || Target.WindowsPlatform.Environment == null || Target.PGOProfileDataFiles is not { Count: > 0 } profileData)
+			if (!target.WindowsPlatform.bIgnoreStalePGOData || target.WindowsPlatform.Environment == null || target.PGOProfileDataFiles is not { Count: > 0 } profileData)
 			{
 				return null;
 			}
@@ -2121,25 +2121,25 @@ namespace UnrealBuildTool
 				|| !Enum.TryParse(lines[0].Trim(), false, out WindowsCompiler profileCompiler)
 				|| !VersionNumber.TryParse(lines[1].Trim(), out VersionNumber? profileVersion))
 			{
-				return $"Profile Guided Optimization (PGO) was requested for \"{Target.Name} {Target.Platform} {Target.Configuration}\" but the profile toolchain record \"{compilerVersionFile}\" is malformed; regenerate the profile data.";
+				return $"Profile Guided Optimization (PGO) was requested for \"{target.Name} {target.Platform} {target.Configuration}\" but the profile toolchain record \"{compilerVersionFile}\" is malformed; regenerate the profile data.";
 			}
 
-			VersionNumber compilerVersion = Target.WindowsPlatform.Compiler.IsIntel()
-				? MicrosoftPlatformSDK.GetClangVersionForIntelCompiler(Target.WindowsPlatform.Environment.CompilerPath)
-				: Target.WindowsPlatform.Environment.CompilerVersion;
+			VersionNumber compilerVersion = target.WindowsPlatform.Compiler.IsIntel()
+				? MicrosoftPlatformSDK.GetClangVersionForIntelCompiler(target.WindowsPlatform.Environment.CompilerPath)
+				: target.WindowsPlatform.Environment.CompilerVersion;
 
-			if (Target.WindowsPlatform.Compiler.IsClang())
+			if (target.WindowsPlatform.Compiler.IsClang())
 			{
 				if (profileCompiler.IsClang() && profileVersion.Components[0] > compilerVersion.Components[0])
 				{
-					return $"PGO Profile major LLVM version ({profileCompiler} {profileVersion}) is newer than the PGO Optimize LLVM major version ({Target.WindowsPlatform.Compiler} {compilerVersion}) for {Target.Configuration}; new PGO Profile data must be generated.";
+					return $"PGO Profile major LLVM version ({profileCompiler} {profileVersion}) is newer than the PGO Optimize LLVM major version ({target.WindowsPlatform.Compiler} {compilerVersion}) for {target.Configuration}; new PGO Profile data must be generated.";
 				}
 			}
-			else if (Target.WindowsPlatform.Compiler.IsMSVC())
+			else if (target.WindowsPlatform.Compiler.IsMSVC())
 			{
 				if (!profileCompiler.IsMSVC() || profileVersion != compilerVersion)
 				{
-					return $"PGO Profile was generated with {profileCompiler} {profileVersion} but the PGO Optimize toolchain is {Target.WindowsPlatform.Compiler} {compilerVersion} for {Target.Configuration}; new PGO Profile data must be generated.";
+					return $"PGO Profile was generated with {profileCompiler} {profileVersion} but the PGO Optimize toolchain is {target.WindowsPlatform.Compiler} {compilerVersion} for {target.Configuration}; new PGO Profile data must be generated.";
 				}
 			}
 
@@ -2149,12 +2149,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Setup the configuration environment for building
 		/// </summary>
-		/// <param name="Target"> The target being built</param>
-		/// <param name="GlobalCompileEnvironment">The global compile environment</param>
-		/// <param name="GlobalLinkEnvironment">The global link environment</param>
-		public override void SetUpConfigurationEnvironment(ReadOnlyTargetRules Target, CppCompileEnvironment GlobalCompileEnvironment, LinkEnvironment GlobalLinkEnvironment)
+		/// <param name="target"> The target being built</param>
+		/// <param name="globalCompileEnvironment">The global compile environment</param>
+		/// <param name="globalLinkEnvironment">The global link environment</param>
+		public override void SetUpConfigurationEnvironment(ReadOnlyTargetRules target, CppCompileEnvironment globalCompileEnvironment, LinkEnvironment globalLinkEnvironment)
 		{
-			base.SetUpConfigurationEnvironment(Target, GlobalCompileEnvironment, GlobalLinkEnvironment);
+			base.SetUpConfigurationEnvironment(target, globalCompileEnvironment, globalLinkEnvironment);
 
 			// NOTE: Even when debug info is turned off, we currently force the linker to generate debug info
 			//       anyway on Visual C++ platforms.  This will cause a PDB file to be generated with symbols
@@ -2162,25 +2162,25 @@ namespace UnrealBuildTool
 			//       useful call stacks, even though compiler-generate debug info may be disabled.  This gives
 			//       us much of the build-time savings of fully-disabled debug info, without giving up call
 			//       data completely.
-			if (!Target.WindowsPlatform.bNoLinkerDebugInfo)
+			if (!target.WindowsPlatform.bNoLinkerDebugInfo)
 			{
-				GlobalLinkEnvironment.CreateDebugInfo = true;
+				globalLinkEnvironment.CreateDebugInfo = true;
 			}
 		}
 
 		/// <summary>
 		/// Whether this platform should create debug information or not
 		/// </summary>
-		/// <param name="Target">The target being built</param>
+		/// <param name="target">The target being built</param>
 		/// <returns>bool    true if debug info should be generated, false if not</returns>
-		public override bool ShouldCreateDebugInfo(ReadOnlyTargetRules Target)
+		public override bool ShouldCreateDebugInfo(ReadOnlyTargetRules target)
 		{
-			switch (Target.Configuration)
+			switch (target.Configuration)
 			{
 				case UnrealTargetConfiguration.Development:
 				case UnrealTargetConfiguration.Shipping:
 				case UnrealTargetConfiguration.Test:
-					return !Target.bOmitPCDebugInfoInDevelopment;
+					return !target.bOmitPCDebugInfoInDevelopment;
 				case UnrealTargetConfiguration.DebugGame:
 				case UnrealTargetConfiguration.Debug:
 				default:
@@ -2191,18 +2191,18 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Creates a toolchain instance for the given platform.
 		/// </summary>
-		/// <param name="Target">The target being built</param>
+		/// <param name="target">The target being built</param>
 		/// <returns>New toolchain instance.</returns>
-		public override UEToolChain CreateToolChain(ReadOnlyTargetRules Target)
+		public override UEToolChain CreateToolChain(ReadOnlyTargetRules target)
 		{
-			VCToolChain toolchain = new(Target, Logger);
-			if (Target.StaticAnalyzer == StaticAnalyzer.PVSStudio)
+			VCToolChain toolchain = new(target, Logger);
+			if (target.StaticAnalyzer == StaticAnalyzer.PVSStudio)
 			{
-				return new PVSToolChain(Target, toolchain, Logger);
+				return new PVSToolChain(target, toolchain, Logger);
 			}
-			else if (Target.bIWYU)
+			else if (target.bIWYU)
 			{
-				return new IWYUToolChain(Target, toolchain, Logger);
+				return new IWYUToolChain(target, toolchain, Logger);
 			}
 				
 			return toolchain;
@@ -2211,31 +2211,31 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Allows the platform to return various build metadata that is not tracked by other means. If the returned string changes, the makefile will be invalidated.
 		/// </summary>
-		/// <param name="ProjectFile">The project file being built</param>
-		/// <param name="Metadata">String builder to contain build metadata</param>
-		public override void GetExternalBuildMetadata(FileReference? ProjectFile, StringBuilder Metadata)
+		/// <param name="projectFile">The project file being built</param>
+		/// <param name="metadata">String builder to contain build metadata</param>
+		public override void GetExternalBuildMetadata(FileReference? projectFile, StringBuilder metadata)
 		{
-			base.GetExternalBuildMetadata(ProjectFile, Metadata);
+			base.GetExternalBuildMetadata(projectFile, metadata);
 
-			if (ProjectFile != null)
+			if (projectFile != null)
 			{
-				Metadata.AppendLine("ICON: {0}", GetApplicationIcon(ProjectFile));
+				metadata.AppendLine("ICON: {0}", GetApplicationIcon(projectFile));
 			}
 		}
 
 		/// <summary>
 		/// Deploys the given target
 		/// </summary>
-		/// <param name="Receipt">Receipt for the target being deployed</param>
-		public override void Deploy(TargetReceipt Receipt)
+		/// <param name="receipt">Receipt for the target being deployed</param>
+		public override void Deploy(TargetReceipt receipt)
 		{
-			if (MSGamingDeploy.IsAvailable(Receipt.TargetType))
+			if (MSGamingDeploy.IsAvailable(receipt.TargetType))
 			{
-				new MSGamingDeploy(Logger).PrepTargetForDeployment(Receipt);
+				new MSGamingDeploy(Logger).PrepTargetForDeployment(receipt);
 				return;
 			}
 
-			new UEDeployWindows(Logger).PrepTargetForDeployment(Receipt);
+			new UEDeployWindows(Logger).PrepTargetForDeployment(receipt);
 		}
 
 		/// <summary>
@@ -2322,9 +2322,9 @@ omp_min_threads=1",
 		{
 		}
 
-		public override bool PrepTargetForDeployment(TargetReceipt Receipt)
+		public override bool PrepTargetForDeployment(TargetReceipt receipt)
 		{
-			return base.PrepTargetForDeployment(Receipt);
+			return base.PrepTargetForDeployment(receipt);
 		}
 	}
 
@@ -2335,12 +2335,12 @@ omp_min_threads=1",
 		/// <summary>
 		/// Register the platform with the UEBuildPlatform class
 		/// </summary>
-		public override void RegisterBuildPlatforms(ILogger Logger)
+		public override void RegisterBuildPlatforms(ILogger logger)
 		{
-			MicrosoftPlatformSDK sdk = new(Logger);
+			MicrosoftPlatformSDK sdk = new(logger);
 
 			// Register this build platform for Win64 (no more Win32)
-			UEBuildPlatform.RegisterBuildPlatform(new WindowsPlatform(UnrealTargetPlatform.Win64, sdk, Logger), Logger);
+			UEBuildPlatform.RegisterBuildPlatform(new WindowsPlatform(UnrealTargetPlatform.Win64, sdk, logger), logger);
 			UEBuildPlatform.RegisterPlatformWithGroup(UnrealTargetPlatform.Win64, UnrealPlatformGroup.Windows);
 			UEBuildPlatform.RegisterPlatformWithGroup(UnrealTargetPlatform.Win64, UnrealPlatformGroup.Microsoft);
 			UEBuildPlatform.RegisterPlatformWithGroup(UnrealTargetPlatform.Win64, UnrealPlatformGroup.Desktop);

@@ -39,29 +39,29 @@ namespace UnrealBuildTool
 			return sdkVersionString;
 		}
 
-		public override bool TryConvertVersionToInt(string? StringValue, out ulong OutValue, string? Hint)
+		public override bool TryConvertVersionToInt(string? stringValue, out ulong outValue, string? hint)
 		{
-			if (StringValue != null)
+			if (stringValue != null)
 			{
 				// if it doesnt start with a v (for an SDK version), assume its a valid version
 				// which will be used for devices. If a messed up toolchain ends up not having a v<num>
 				// 1 will be an invalid range number to pass which will fail the SDK range check
-				if (StringValue[0] != 'v')
+				if (stringValue[0] != 'v')
 				{
-					OutValue = 1;
+					outValue = 1;
 					return true;
 				}
 
 				// Example: v11_clang-5.0.0-centos7
 				string fullVersionPattern = @"^v([0-9]+)_.*$";
-				Match result = Regex.Match(StringValue, fullVersionPattern);
+				Match result = Regex.Match(stringValue, fullVersionPattern);
 				if (result.Success)
 				{
-					return UInt64.TryParse(result.Groups[1].Value, out OutValue);
+					return UInt64.TryParse(result.Groups[1].Value, out outValue);
 				}
 			}
 
-			OutValue = 0;
+			outValue = 0;
 			return false;
 		}
 
@@ -70,7 +70,7 @@ namespace UnrealBuildTool
 			return true;
 		}
 
-		protected override bool DoesHookRequireAdmin(SDKHookType Hook)
+		protected override bool DoesHookRequireAdmin(SDKHookType hook)
 		{
 			return false;
 		}
@@ -205,7 +205,7 @@ namespace UnrealBuildTool
 		/// WARNING: Do not cache this value - it may be changed after sourcing OutputEnvVars.txt
 		/// </summary>
 		/// <returns>Valid SDK DirectoryReference</returns>
-		public virtual DirectoryReference? GetBaseLinuxPathForArchitecture(UnrealArch Architecture)
+		public virtual DirectoryReference? GetBaseLinuxPathForArchitecture(UnrealArch architecture)
 		{
 			// if new multi-arch toolchain is used, prefer it
 			DirectoryReference? multiArchRoot = GetSDKLocation();
@@ -213,7 +213,7 @@ namespace UnrealBuildTool
 
 			if (multiArchRoot != null)
 			{
-				baseLinuxPath = DirectoryReference.Combine(multiArchRoot, Architecture.LinuxName);
+				baseLinuxPath = DirectoryReference.Combine(multiArchRoot, architecture.LinuxName);
 			}
 			else
 			{

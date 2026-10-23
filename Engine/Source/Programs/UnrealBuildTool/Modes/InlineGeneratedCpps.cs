@@ -49,17 +49,17 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Execute the command
 		/// </summary>
-		/// <param name="Arguments">Command line arguments</param>
+		/// <param name="arguments">Command line arguments</param>
 		/// <returns>Exit code</returns>
-		/// <param name="Logger"></param>
-		public async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
+		/// <param name="logger"></param>
+		public async Task<int> ExecuteAsync(CommandLineArguments arguments, ILogger logger)
 		{
-			Arguments.ApplyTo(this);
+			arguments.ApplyTo(this);
 
 			// Create the build configuration object, and read the settings
 			BuildConfiguration buildConfiguration = new();
 			XmlConfig.ApplyTo(buildConfiguration);
-			Arguments.ApplyTo(buildConfiguration);
+			arguments.ApplyTo(buildConfiguration);
 
 			// Parse the filter argument
 			FileFilter? fileFilter = null;
@@ -76,7 +76,7 @@ namespace UnrealBuildTool
 			UEBuildModuleCPP.ForceAddGeneratedCodeIncludePath = true;
 
 			// Parse all the target descriptors
-			List<TargetDescriptor> targetDescriptors = TargetDescriptor.ParseCommandLine(Arguments, buildConfiguration, Logger);
+			List<TargetDescriptor> targetDescriptors = TargetDescriptor.ParseCommandLine(arguments, buildConfiguration, logger);
 
 			// Generate the compile DB for each target
 			using (ISourceFileWorkingSet workingSet = new EmptySourceFileWorkingSet())
@@ -86,17 +86,17 @@ namespace UnrealBuildTool
 				foreach (TargetDescriptor targetDescriptor in targetDescriptors)
 				{
 					// Create a makefile for the target
-					UEBuildTarget target = UEBuildTarget.Create(targetDescriptor, buildConfiguration, Logger);
+					UEBuildTarget target = UEBuildTarget.Create(targetDescriptor, buildConfiguration, logger);
 
 					// Create all the binaries and modules
-					CppCompileEnvironment globalCompileEnvironment = target.CreateCompileEnvironmentForProjectFiles(Logger);
+					CppCompileEnvironment globalCompileEnvironment = target.CreateCompileEnvironmentForProjectFiles(logger);
 					foreach (UEBuildBinary binary in target.Binaries)
 					{
 						CppCompileEnvironment binaryCompileEnvironment = binary.CreateBinaryCompileEnvironment(globalCompileEnvironment);
 
 						foreach (UEBuildModuleCPP module in binary.Modules.OfType<UEBuildModuleCPP>())
 						{
-							UEBuildModuleCPP.InputFileCollection inputFileCollection = module.FindInputFiles(target.Platform, [], Logger);
+							UEBuildModuleCPP.InputFileCollection inputFileCollection = module.FindInputFiles(target.Platform, [], logger);
 
 							List<FileItem> fileList = [];
 							foreach (FileItem inputFile in inputFileCollection.CPPFiles)
@@ -109,7 +109,7 @@ namespace UnrealBuildTool
 
 							if (fileList.Count != 0)
 							{
-								CppCompileEnvironment env = module.CreateCompileEnvironmentForIntellisense(target.Rules, binaryCompileEnvironment, Logger);
+								CppCompileEnvironment env = module.CreateCompileEnvironmentForIntellisense(target.Rules, binaryCompileEnvironment, logger);
 
 								foreach (FileItem inputFile in fileList)
 								{
@@ -225,7 +225,7 @@ namespace UnrealBuildTool
 											textLines.Insert(lastLineOfInclude + 1, String.Empty);
 										}
 
-										Logger.LogInformation("Updating {IncludePath}", inputFile.FullName);
+										logger.LogInformation("Updating {IncludePath}", inputFile.FullName);
 
 										if (!NoOutput)
 										{
@@ -243,7 +243,7 @@ namespace UnrealBuildTool
 									}
 									catch (Exception ex)
 									{
-										Logger.LogWarning("Failed to write to file: {Exception}", ex);
+										logger.LogWarning("Failed to write to file: {Exception}", ex);
 									}
 								}
 							}

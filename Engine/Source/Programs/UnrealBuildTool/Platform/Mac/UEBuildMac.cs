@@ -235,82 +235,82 @@ namespace UnrealBuildTool
 		{
 		}
 
-		public override void ValidateTarget(TargetRules Target)
+		public override void ValidateTarget(TargetRules target)
 		{
-			base.ValidateTarget(Target);
+			base.ValidateTarget(target);
 
-				if (Target.bStaticAnalyzerIncludeGenerated)
+				if (target.bStaticAnalyzerIncludeGenerated)
 				{
-					Target.bAlwaysUseUnityForGeneratedFiles = false;
+					target.bAlwaysUseUnityForGeneratedFiles = false;
 				}
 
 			if (BuildHostPlatform.Current.Platform != UnrealTargetPlatform.Mac)
 			{
 				// @todo: Temporarily disable precompiled header files when building remotely due to errors
-				Target.bUsePCHFiles = false;
+				target.bUsePCHFiles = false;
 			}
 
-			if (Target.StaticAllocator == StaticAllocatorType.None)
+			if (target.StaticAllocator == StaticAllocatorType.None)
 			{
-				Target.StaticAllocator = StaticAllocatorType.Binned3;
+				target.StaticAllocator = StaticAllocatorType.Binned3;
 			}
 
-			Target.GlobalDefinitions.Add("GL_SILENCE_DEPRECATION=1");
+			target.GlobalDefinitions.Add("GL_SILENCE_DEPRECATION=1");
 
-			if (Target.bIWYU)
+			if (target.bIWYU)
 			{
-				IWYUToolChain.ValidateTarget(Target);
+				IWYUToolChain.ValidateTarget(target);
 				// IWYU always takes MacToolChain's local-SDK arguments, so the portable toolchain's module flags would be mixed in
-				Target.MacPlatform.bUsePortableToolchain = false;
+				target.MacPlatform.bUsePortableToolchain = false;
 			}
 
-			Target.bUsePDBFiles = Target.DebugInfo != DebugInfoMode.None && ShouldCreateDebugInfo(new ReadOnlyTargetRules(Target));
-			Target.bUsePDBFiles &= Target.MacPlatform.bUseDSYMFiles;
+			target.bUsePDBFiles = target.DebugInfo != DebugInfoMode.None && ShouldCreateDebugInfo(new ReadOnlyTargetRules(target));
+			target.bUsePDBFiles &= target.MacPlatform.bUseDSYMFiles;
 
 			// we always deploy - the build machines need to be able to copy the files back, which needs the full bundle
 			// (IWYU builds produce no binaries, so there is nothing to deploy)
-			Target.bDeployAfterCompile = !Target.bIWYU;
+			target.bDeployAfterCompile = !target.bIWYU;
 
-			Target.bCheckSystemHeadersForModification = BuildHostPlatform.Current.Platform != UnrealTargetPlatform.Mac;
+			target.bCheckSystemHeadersForModification = BuildHostPlatform.Current.Platform != UnrealTargetPlatform.Mac;
 		}
 
-		public override AppleTargetRules GetAppleTargetRules(TargetRules Target)
+		public override AppleTargetRules GetAppleTargetRules(TargetRules target)
 		{
-			return Target.MacPlatform;
+			return target.MacPlatform;
 		}
 
-		public override ReadOnlyAppleTargetRules GetAppleTargetRules(ReadOnlyTargetRules Target)
+		public override ReadOnlyAppleTargetRules GetAppleTargetRules(ReadOnlyTargetRules target)
 		{
-			return Target.MacPlatform;
+			return target.MacPlatform;
 		}
 
 		/// <summary>
 		/// Determines if the given name is a build product for a target.
 		/// </summary>
-		/// <param name="FileName">The name to check</param>
-		/// <param name="NamePrefixes">Target or application names that may appear at the start of the build product name (eg. "UnrealEditor", "ShooterGameEditor")</param>
-		/// <param name="NameSuffixes">Suffixes which may appear at the end of the build product name</param>
+		/// <param name="fileName">The name to check</param>
+		/// <param name="namePrefixes">Target or application names that may appear at the start of the build product name (eg. "UnrealEditor", "ShooterGameEditor")</param>
+		/// <param name="nameSuffixes">Suffixes which may appear at the end of the build product name</param>
 		/// <returns>True if the string matches the name of a build product, false otherwise</returns>
-		public override bool IsBuildProduct(string FileName, string[] NamePrefixes, string[] NameSuffixes)
+		public override bool IsBuildProduct(string fileName, string[] namePrefixes, string[] nameSuffixes)
 		{
-			return base.IsBuildProduct(FileName, NamePrefixes, NameSuffixes)
-				|| IsBuildProductName(FileName, NamePrefixes, NameSuffixes, ".a")
-				|| IsBuildProductName(FileName, NamePrefixes, NameSuffixes, ".app");
+			return base.IsBuildProduct(fileName, namePrefixes, nameSuffixes)
+				|| IsBuildProductName(fileName, namePrefixes, nameSuffixes, ".a")
+				|| IsBuildProductName(fileName, namePrefixes, nameSuffixes, ".app");
 		}
 
 		/// <summary>
 		/// Get the extensions to use for debug info for the given binary type
 		/// </summary>
-		/// <param name="Target">Rules for the target being built</param>
-		/// <param name="InBinaryType"> The binary type being built</param>
+		/// <param name="target">Rules for the target being built</param>
+		/// <param name="inBinaryType"> The binary type being built</param>
 		/// <returns>string[]    The debug info extensions (i.e. 'pdb')</returns>
-		public override string[] GetDebugInfoExtensions(ReadOnlyTargetRules Target, UEBuildBinaryType InBinaryType)
+		public override string[] GetDebugInfoExtensions(ReadOnlyTargetRules target, UEBuildBinaryType inBinaryType)
 		{
-			switch (InBinaryType)
+			switch (inBinaryType)
 			{
 				case UEBuildBinaryType.DynamicLinkLibrary:
 				case UEBuildBinaryType.Executable:
-					return Target.bUsePDBFiles ? [".dSYM"] : [];
+					return target.bUsePDBFiles ? [".dSYM"] : [];
 				case UEBuildBinaryType.StaticLibrary:
 				default:
 					return [];
@@ -321,43 +321,43 @@ namespace UnrealBuildTool
 		/// Modify the rules for a newly created module, where the target is a different host platform.
 		/// This is not required - but allows for hiding details of a particular platform.
 		/// </summary>
-		/// <param name="ModuleName">The name of the module</param>
-		/// <param name="Rules">The module rules</param>
-		/// <param name="Target">The target being build</param>
-		public override void ModifyModuleRulesForOtherPlatform(string ModuleName, ModuleRules Rules, ReadOnlyTargetRules Target)
+		/// <param name="moduleName">The name of the module</param>
+		/// <param name="rules">The module rules</param>
+		/// <param name="target">The target being build</param>
+		public override void ModifyModuleRulesForOtherPlatform(string moduleName, ModuleRules rules, ReadOnlyTargetRules target)
 		{
 			// don't do any target platform stuff if SDK is not available
-			bool isPlatformAvailableForTarget = UEBuildPlatform.IsPlatformAvailableForTarget(Platform, Target, ignoreSDKCheck: true);
-			bool isPlatformAvailableForTargetWithSDK = UEBuildPlatform.IsPlatformAvailableForTarget(Platform, Target);
+			bool isPlatformAvailableForTarget = UEBuildPlatform.IsPlatformAvailableForTarget(Platform, target, ignoreSDKCheck: true);
+			bool isPlatformAvailableForTargetWithSDK = UEBuildPlatform.IsPlatformAvailableForTarget(Platform, target);
 
 			if (!isPlatformAvailableForTarget)
 			{
 				return;
 			}
 
-			if (Target.Platform == UnrealTargetPlatform.Win64 && Target.Type == TargetType.Editor)
+			if (target.Platform == UnrealTargetPlatform.Win64 && target.Type == TargetType.Editor)
 			{
 				// because remote IOS building needs the new XcodeProject Settings to show up in the editor, we bring in the Mac bits that expose it
-				if (ModuleName == "Engine")
+				if (moduleName == "Engine")
 				{
-					Rules.DynamicallyLoadedModuleNames.Add("MacTargetPlatformSettings");
+					rules.DynamicallyLoadedModuleNames.Add("MacTargetPlatformSettings");
 					if (isPlatformAvailableForTargetWithSDK)
 					{
-						Rules.DynamicallyLoadedModuleNames.AddAll("MacTargetPlatform", "MacTargetPlatformControls", "MacPlatformEditor");
+						rules.DynamicallyLoadedModuleNames.AddAll("MacTargetPlatform", "MacTargetPlatformControls", "MacPlatformEditor");
 					}
 				}
 			}
 		}
 
-		public override DirectoryReference? GetBundleDirectory(ReadOnlyTargetRules Rules, List<FileReference> OutputFiles)
+		public override DirectoryReference? GetBundleDirectory(ReadOnlyTargetRules rules, List<FileReference> outputFiles)
 		{
-			if (Rules.bIsBuildingConsoleApplication)
+			if (rules.bIsBuildingConsoleApplication)
 			{
 				return null;
 			}
 			else
 			{
-				return OutputFiles[0].Directory.ParentDirectory!.ParentDirectory;
+				return outputFiles[0].Directory.ParentDirectory!.ParentDirectory;
 			}
 		}
 
@@ -365,12 +365,12 @@ namespace UnrealBuildTool
 		/// For platforms that need to output multiple files per binary (ie Android "fat" binaries)
 		/// this will emit multiple paths. By default, it simply makes an array from the input
 		/// </summary>
-		public override List<FileReference> FinalizeBinaryPaths(FileReference BinaryName, FileReference? ProjectFile, ReadOnlyTargetRules Target)
+		public override List<FileReference> FinalizeBinaryPaths(FileReference binaryName, FileReference? projectFile, ReadOnlyTargetRules target)
 		{
 			// Xcode now builds binary outside of .app, instead Xcode will be responsible of generating .app
 			List<FileReference> binaryPaths =
 			[
-				BinaryName
+				binaryName
 			];
 			
 			return binaryPaths;
@@ -380,41 +380,41 @@ namespace UnrealBuildTool
 		/// Modify the rules for a newly created module, in a target that's being built for this platform.
 		/// This is not required - but allows for hiding details of a particular platform.
 		/// </summary>
-		/// <param name="ModuleName">The name of the module</param>
-		/// <param name="Rules">The module rules</param>
-		/// <param name="Target">The target being build</param>
-		public override void ModifyModuleRulesForActivePlatform(string ModuleName, ModuleRules Rules, ReadOnlyTargetRules Target)
+		/// <param name="moduleName">The name of the module</param>
+		/// <param name="rules">The module rules</param>
+		/// <param name="target">The target being build</param>
+		public override void ModifyModuleRulesForActivePlatform(string moduleName, ModuleRules rules, ReadOnlyTargetRules target)
 		{
-			bool buildShaderFormats = Target.bForceBuildShaderFormats;
+			bool buildShaderFormats = target.bForceBuildShaderFormats;
 
 			// Shader format modules require editor-only data
-			if (!Target.bBuildRequiresCookedData && Target.bBuildWithEditorOnlyData)
+			if (!target.bBuildRequiresCookedData && target.bBuildWithEditorOnlyData)
 			{
-				if (ModuleName == "TargetPlatform")
+				if (moduleName == "TargetPlatform")
 				{
 					buildShaderFormats = true;
 				}
 			}
 
 			// allow standalone tools to use target platform modules, without needing Engine
-			if (ModuleName == "TargetPlatform")
+			if (moduleName == "TargetPlatform")
 			{
-				if (Target.bForceBuildTargetPlatforms)
+				if (target.bForceBuildTargetPlatforms)
 				{
-					Rules.DynamicallyLoadedModuleNames.Add("MacTargetPlatform");
-					Rules.DynamicallyLoadedModuleNames.Add("MacTargetPlatformSettings");
-					Rules.DynamicallyLoadedModuleNames.Add("MacTargetPlatformControls");
+					rules.DynamicallyLoadedModuleNames.Add("MacTargetPlatform");
+					rules.DynamicallyLoadedModuleNames.Add("MacTargetPlatformSettings");
+					rules.DynamicallyLoadedModuleNames.Add("MacTargetPlatformControls");
 				}
 
 				if (buildShaderFormats)
 				{
 					// Rules.DynamicallyLoadedModuleNames.Add("ShaderFormatD3D");
-					Rules.DynamicallyLoadedModuleNames.Add("ShaderFormatOpenGL");
-					Rules.DynamicallyLoadedModuleNames.Add("MetalShaderFormat");
-					Rules.DynamicallyLoadedModuleNames.Add("ShaderFormatVectorVM");
+					rules.DynamicallyLoadedModuleNames.Add("ShaderFormatOpenGL");
+					rules.DynamicallyLoadedModuleNames.Add("MetalShaderFormat");
+					rules.DynamicallyLoadedModuleNames.Add("ShaderFormatVectorVM");
 
-					Rules.DynamicallyLoadedModuleNames.Remove("VulkanRHI");
-					Rules.DynamicallyLoadedModuleNames.Add("VulkanShaderFormat");
+					rules.DynamicallyLoadedModuleNames.Remove("VulkanRHI");
+					rules.DynamicallyLoadedModuleNames.Add("VulkanShaderFormat");
 				}
 			}
 		}
@@ -422,38 +422,38 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Setup the target environment for building
 		/// </summary>
-		/// <param name="Target">Settings for the target being compiled</param>
-		/// <param name="CompileEnvironment">The compile environment for this target</param>
-		/// <param name="LinkEnvironment">The link environment for this target</param>
-		public override void SetUpEnvironment(ReadOnlyTargetRules Target, CppCompileEnvironment CompileEnvironment, LinkEnvironment LinkEnvironment)
+		/// <param name="target">Settings for the target being compiled</param>
+		/// <param name="compileEnvironment">The compile environment for this target</param>
+		/// <param name="linkEnvironment">The link environment for this target</param>
+		public override void SetUpEnvironment(ReadOnlyTargetRules target, CppCompileEnvironment compileEnvironment, LinkEnvironment linkEnvironment)
 		{
-			base.SetUpEnvironment(Target, CompileEnvironment, LinkEnvironment);
+			base.SetUpEnvironment(target, compileEnvironment, linkEnvironment);
 
-			CompileEnvironment.Definitions.Add("PLATFORM_MAC=1");
-			CompileEnvironment.Definitions.Add("UE_PLATFORM_MAC=1");
+			compileEnvironment.Definitions.Add("PLATFORM_MAC=1");
+			compileEnvironment.Definitions.Add("UE_PLATFORM_MAC=1");
 
-			if (Target.MacPlatform.bEnableRayTracing && Target.Type != TargetType.Server)
+			if (target.MacPlatform.bEnableRayTracing && target.Type != TargetType.Server)
 			{
-				CompileEnvironment.Definitions.Add("RHI_RAYTRACING=1");
+				compileEnvironment.Definitions.Add("RHI_RAYTRACING=1");
 			}
 		}
 
 		/// <summary>
 		/// Whether this platform should create debug information or not
 		/// </summary>
-		/// <param name="Target">The target being built</param>
+		/// <param name="target">The target being built</param>
 		/// <returns>true if debug info should be generated, false if not</returns>
-		public override bool ShouldCreateDebugInfo(ReadOnlyTargetRules Target)
+		public override bool ShouldCreateDebugInfo(ReadOnlyTargetRules target)
 		{
 			// Always generate debug symbols on the build machines.
 			bool isBuildMachine = Unreal.IsBuildMachine();
 
-			switch (Target.Configuration)
+			switch (target.Configuration)
 			{
 				case UnrealTargetConfiguration.Development:
 				case UnrealTargetConfiguration.Shipping:
 				case UnrealTargetConfiguration.Test:
-					return !Target.bOmitPCDebugInfoInDevelopment || isBuildMachine;
+					return !target.bOmitPCDebugInfoInDevelopment || isBuildMachine;
 				case UnrealTargetConfiguration.DebugGame:
 				case UnrealTargetConfiguration.Debug:
 				default:
@@ -464,28 +464,28 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Creates a toolchain instance for the given platform.
 		/// </summary>
-		/// <param name="Target">The target being built</param>
+		/// <param name="target">The target being built</param>
 		/// <returns>New toolchain instance.</returns>
-		public override UEToolChain CreateToolChain(ReadOnlyTargetRules Target)
+		public override UEToolChain CreateToolChain(ReadOnlyTargetRules target)
 		{
-			ClangToolChainOptions options = GetToolChainOptionsForSanitizers(Target);
-			if (Target.bShouldCompileAsDLL)
+			ClangToolChainOptions options = GetToolChainOptionsForSanitizers(target);
+			if (target.bShouldCompileAsDLL)
 			{
 				options |= ClangToolChainOptions.OutputDylib;
 			}
 
-			MacToolChain toolChain = new(Target, options, Logger);
-			if (Target.bIWYU)
+			MacToolChain toolChain = new(target, options, Logger);
+			if (target.bIWYU)
 			{
-				return new IWYUToolChain(Target, toolChain, Logger);
+				return new IWYUToolChain(target, toolChain, Logger);
 			}
 			return toolChain;
 		}
 
 		/// <inheritdoc/>
-		public override void Deploy(TargetReceipt Receipt)
+		public override void Deploy(TargetReceipt receipt)
 		{
-			new UEDeployMac(Logger).PrepTargetForDeployment(Receipt);
+			new UEDeployMac(Logger).PrepTargetForDeployment(receipt);
 		}
 	}
 
@@ -496,12 +496,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Register the platform with the UEBuildPlatform class
 		/// </summary>
-		public override void RegisterBuildPlatforms(ILogger Logger)
+		public override void RegisterBuildPlatforms(ILogger logger)
 		{
-			ApplePlatformSDK sdk = new(Logger);
+			ApplePlatformSDK sdk = new(logger);
 
 			// Register this build platform for Mac
-			UEBuildPlatform.RegisterBuildPlatform(new MacPlatform(sdk, Logger), Logger);
+			UEBuildPlatform.RegisterBuildPlatform(new MacPlatform(sdk, logger), logger);
 			UEBuildPlatform.RegisterPlatformWithGroup(UnrealTargetPlatform.Mac, UnrealPlatformGroup.Apple);
 			UEBuildPlatform.RegisterPlatformWithGroup(UnrealTargetPlatform.Mac, UnrealPlatformGroup.Desktop);
 			UEBuildPlatform.RegisterPlatformWithGroup(UnrealTargetPlatform.Mac, UnrealPlatformGroup.PosixOS);

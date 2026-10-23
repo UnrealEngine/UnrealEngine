@@ -12,10 +12,10 @@ namespace UnrealBuildTool
 		{
 		}
 
-		public override bool PrepTargetForDeployment(TargetReceipt Receipt)
+		public override bool PrepTargetForDeployment(TargetReceipt receipt)
 		{
 			Logger.LogInformation("Deploying now!");
-			return base.PrepTargetForDeployment(Receipt);
+			return base.PrepTargetForDeployment(receipt);
 		}
 
 		public static bool GeneratePList(string projectDirectory, bool isUnrealGame, string gameName, string projectName, string inEngineDir, string exeName, TargetType targetType)

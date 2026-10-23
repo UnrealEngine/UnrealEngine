@@ -450,7 +450,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// The version required to support Visual Studio
 		/// </summary>
-		public virtual Version GetVersionRequiredForVisualStudio(VCProjectFileFormat Format)
+		public virtual Version GetVersionRequiredForVisualStudio(VCProjectFileFormat format)
 		{
 			return new Version();
 		}
@@ -507,10 +507,10 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Enumerates any additional directories needed to clean this target
 		/// </summary>
-		/// <param name="Target">The target to clean</param>
-		/// <param name="FilesToDelete">Receives a list of files to be removed</param>
-		/// <param name="DirectoriesToDelete">Receives a list of directories to be removed</param>
-		public virtual void FindAdditionalBuildProductsToClean(ReadOnlyTargetRules Target, List<FileReference> FilesToDelete, List<DirectoryReference> DirectoriesToDelete)
+		/// <param name="target">The target to clean</param>
+		/// <param name="filesToDelete">Receives a list of files to be removed</param>
+		/// <param name="directoriesToDelete">Receives a list of directories to be removed</param>
+		public virtual void FindAdditionalBuildProductsToClean(ReadOnlyTargetRules target, List<FileReference> filesToDelete, List<DirectoryReference> directoriesToDelete)
 		{
 		}
 
@@ -532,11 +532,11 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Determines if the given name is a build product for a target.
 		/// </summary>
-		/// <param name="FileName">The name to check</param>
-		/// <param name="NamePrefixes">Target or application names that may appear at the start of the build product name (eg. "UnrealEditor", "ShooterGameEditor")</param>
-		/// <param name="NameSuffixes">Suffixes which may appear at the end of the build product name</param>
+		/// <param name="fileName">The name to check</param>
+		/// <param name="namePrefixes">Target or application names that may appear at the start of the build product name (eg. "UnrealEditor", "ShooterGameEditor")</param>
+		/// <param name="nameSuffixes">Suffixes which may appear at the end of the build product name</param>
 		/// <returns>True if the string matches the name of a build product, false otherwise</returns>
-		public abstract bool IsBuildProduct(string FileName, string[] NamePrefixes, string[] NameSuffixes);
+		public abstract bool IsBuildProduct(string fileName, string[] namePrefixes, string[] nameSuffixes);
 
 		/// <summary>
 		/// Determines if a string is in the canonical name of a UE build product, with a specific extension (eg. "UnrealEditor-Win64-Debug.exe" or "UnrealEditor-ModuleName-Win64-Debug.dll"). 
@@ -611,17 +611,17 @@ namespace UnrealBuildTool
 			return false;
 		}
 
-		public virtual void PostBuildSync(UEBuildTarget Target)
+		public virtual void PostBuildSync(UEBuildTarget target)
 		{
 		}
 
 		/// <summary>
 		/// Get the bundle directory for the shared link environment
 		/// </summary>
-		/// <param name="Rules">The target rules</param>
-		/// <param name="OutputFiles">List of executable output files</param>
+		/// <param name="rules">The target rules</param>
+		/// <param name="outputFiles">List of executable output files</param>
 		/// <returns>Path to the bundle directory</returns>
-		public virtual DirectoryReference? GetBundleDirectory(ReadOnlyTargetRules Rules, List<FileReference> OutputFiles)
+		public virtual DirectoryReference? GetBundleDirectory(ReadOnlyTargetRules rules, List<FileReference> outputFiles)
 		{
 			return null;
 		}
@@ -1038,18 +1038,18 @@ namespace UnrealBuildTool
 		/// A reason string when the resolved profile data (PGOProfileDataFiles[0]) is stale/incompatible, or
 		/// null. Only called once the data is present. Default: no staleness detection.
 		/// </summary>
-		protected virtual string? GetStalePGOProfileDataReason(ReadOnlyTargetRules Target)
+		protected virtual string? GetStalePGOProfileDataReason(ReadOnlyTargetRules target)
 		{
-			if (Target.PGOProfileDataFiles is { Count: > 0 } profileData)
+			if (target.PGOProfileDataFiles is { Count: > 0 } profileData)
 			{
 				FileItem primary = FileItem.GetItemByFileReference(profileData.First());
 				if (!primary.Exists)
 				{
-					return $"Profile Guided Optimization (PGO) was requested for \"{Target.Name} {Target.Platform} {Target.Configuration}\" but profile data {profileData.First()} does not exist.";
+					return $"Profile Guided Optimization (PGO) was requested for \"{target.Name} {target.Platform} {target.Configuration}\" but profile data {profileData.First()} does not exist.";
 				}
 				if (primary.Length == 0)
 				{
-					return $"Profile Guided Optimization (PGO) was requested for \"{Target.Name} {Target.Platform} {Target.Configuration}\" but profile data {profileData.First()} is a zero byte file.";
+					return $"Profile Guided Optimization (PGO) was requested for \"{target.Name} {target.Platform} {target.Configuration}\" but profile data {profileData.First()} is a zero byte file.";
 				}
 			}
 			return null;
@@ -1130,55 +1130,55 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Set all the platform-specific defaults for a new target
 		/// </summary>
-		public virtual void ResetTarget(TargetRules Target)
+		public virtual void ResetTarget(TargetRules target)
 		{
 		}
 
 		/// <summary>
 		/// Validate a target's settings
 		/// </summary>
-		public virtual void ValidateTarget(TargetRules Target)
+		public virtual void ValidateTarget(TargetRules target)
 		{
-			if (Target.bMergeModules)
+			if (target.bMergeModules)
 			{
-				ValidateMergedTarget(Target);
+				ValidateMergedTarget(target);
 			}
 		}
 
 		/// <summary>
 		/// Validate a target's settings for merged modules
 		/// </summary>
-		public virtual void ValidateMergedTarget(TargetRules Target)
+		public virtual void ValidateMergedTarget(TargetRules target)
 		{
 		}
 
 		/// <summary>
 		/// Validate a plugin's settings
 		/// </summary>
-		public virtual void ValidatePlugin(UEBuildPlugin Plugin, ReadOnlyTargetRules Target)
+		public virtual void ValidatePlugin(UEBuildPlugin plugin, ReadOnlyTargetRules target)
 		{
 		}
 
 		/// <summary>
 		/// Validate a UEBuildModule before it's processed
-		/// <param name="Module">The UEBuildModule that needs to be validated</param>
-		/// <param name="Target">Options for the target being built</param>
-		/// <param name="Logger">The logger for output</param>
+		/// <param name="module">The UEBuildModule that needs to be validated</param>
+		/// <param name="target">Options for the target being built</param>
+		/// <param name="logger">The logger for output</param>
 		/// </summary>
-		public virtual void ValidateModule(UEBuildModule Module, ReadOnlyTargetRules Target, ILogger Logger)
+		public virtual void ValidateModule(UEBuildModule module, ReadOnlyTargetRules target, ILogger logger)
 		{
 		}
 
 		/// <summary>
 		/// Validate a UEBuildModule's include paths before it's processed
 		/// </summary>
-		/// <param name="Module">The UEBuildModule that needs to be validated</param>
-		/// <param name="Target">Options for the target being built</param>
-		/// <param name="AllModules">Other modules to validate against, if needed</param>
-		/// <param name="Logger">The logger for output</param>
-		public virtual bool ValidateModuleIncludePaths(UEBuildModule Module, ReadOnlyTargetRules Target, IEnumerable<UEBuildModule> AllModules, ILogger Logger)
+		/// <param name="module">The UEBuildModule that needs to be validated</param>
+		/// <param name="target">Options for the target being built</param>
+		/// <param name="allModules">Other modules to validate against, if needed</param>
+		/// <param name="logger">The logger for output</param>
+		public virtual bool ValidateModuleIncludePaths(UEBuildModule module, ReadOnlyTargetRules target, IEnumerable<UEBuildModule> allModules, ILogger logger)
 		{
-			CppCompileWarnings moduleWarningSettings = Module.Rules.CppCompileWarningSettings;
+			CppCompileWarnings moduleWarningSettings = module.Rules.CppCompileWarningSettings;
 			if (moduleWarningSettings.ModuleIncludePathWarningLevel <= WarningLevel.Off
 				&& moduleWarningSettings.ModuleIncludePrivateWarningLevel <= WarningLevel.Off
 				&& moduleWarningSettings.ModuleIncludeSubdirectoryWarningLevel <= WarningLevel.Off)
@@ -1192,11 +1192,11 @@ namespace UnrealBuildTool
 			{
 				if (moduleWarningSettings.ModuleIncludePathWarningLevel == WarningLevel.Warning)
 				{
-					Logger.LogWarning($"Warning: {message}", args);
+					logger.LogWarning($"Warning: {message}", args);
 				}
 				else if (moduleWarningSettings.ModuleIncludePathWarningLevel == WarningLevel.Error)
 				{
-					Logger.LogError($"Error: {message}", args);
+					logger.LogError($"Error: {message}", args);
 					anyErrors = true;
 				}
 			}
@@ -1205,11 +1205,11 @@ namespace UnrealBuildTool
 			{
 				if (moduleWarningSettings.ModuleIncludePrivateWarningLevel == WarningLevel.Warning)
 				{
-					Logger.LogWarning($"Warning: {message}", args);
+					logger.LogWarning($"Warning: {message}", args);
 				}
 				else if (moduleWarningSettings.ModuleIncludePrivateWarningLevel == WarningLevel.Error)
 				{
-					Logger.LogError($"Error: {message}", args);
+					logger.LogError($"Error: {message}", args);
 					anyErrors = true;
 				}
 			}
@@ -1218,180 +1218,180 @@ namespace UnrealBuildTool
 			{
 				if (moduleWarningSettings.ModuleIncludeSubdirectoryWarningLevel == WarningLevel.Warning)
 				{
-					Logger.LogWarning($"Warning: {message}", args);
+					logger.LogWarning($"Warning: {message}", args);
 				}
 				else if (moduleWarningSettings.ModuleIncludeSubdirectoryWarningLevel == WarningLevel.Error)
 				{
-					Logger.LogError($"Error: {message}", args);
+					logger.LogError($"Error: {message}", args);
 					anyErrors = true;
 				}
 			}
 #pragma warning restore CA2254
 
-			IOrderedEnumerable<DirectoryReference> publicIncludePaths = Module.Rules.PublicIncludePaths.Select(x => DirectoryReference.FromString(x)!).OrderBy(x => x.FullName);
-			IOrderedEnumerable<DirectoryReference> privateIncludePaths = Module.Rules.PrivateIncludePaths.Select(x => DirectoryReference.FromString(x)!).OrderBy(x => x.FullName);
-			IOrderedEnumerable<DirectoryReference> internalIncludePaths = Module.Rules.InternalIncludePaths.Select(x => DirectoryReference.FromString(x)!).OrderBy(x => x.FullName);
-			IOrderedEnumerable<DirectoryReference> publicSystemIncludePaths = Module.Rules.PublicSystemIncludePaths.Select(x => DirectoryReference.FromString(x)!).OrderBy(x => x.FullName);
-			IOrderedEnumerable<UEBuildModule> otherModules = AllModules.Where(x => x != Module).OrderBy(x => x.Name);
+			IOrderedEnumerable<DirectoryReference> publicIncludePaths = module.Rules.PublicIncludePaths.Select(x => DirectoryReference.FromString(x)!).OrderBy(x => x.FullName);
+			IOrderedEnumerable<DirectoryReference> privateIncludePaths = module.Rules.PrivateIncludePaths.Select(x => DirectoryReference.FromString(x)!).OrderBy(x => x.FullName);
+			IOrderedEnumerable<DirectoryReference> internalIncludePaths = module.Rules.InternalIncludePaths.Select(x => DirectoryReference.FromString(x)!).OrderBy(x => x.FullName);
+			IOrderedEnumerable<DirectoryReference> publicSystemIncludePaths = module.Rules.PublicSystemIncludePaths.Select(x => DirectoryReference.FromString(x)!).OrderBy(x => x.FullName);
+			IOrderedEnumerable<UEBuildModule> otherModules = allModules.Where(x => x != module).OrderBy(x => x.Name);
 
-			if (Module is UEBuildModuleExternal)
+			if (module is UEBuildModuleExternal)
 			{
 				foreach (DirectoryReference path in publicIncludePaths)
 				{
-					LoggerFunc("External module '{Name}' is adding '{Path}' to PublicIncludePaths. This path should be added to PublicSystemIncludePaths.", Module.Name, path.MakeRelativeTo(Module.ModuleDirectory));
+					LoggerFunc("External module '{Name}' is adding '{Path}' to PublicIncludePaths. This path should be added to PublicSystemIncludePaths.", module.Name, path.MakeRelativeTo(module.ModuleDirectory));
 				}
 
-				foreach (DirectoryReference path in publicSystemIncludePaths.Where(x => !x.IsUnderDirectory(Module.ModuleDirectory)))
+				foreach (DirectoryReference path in publicSystemIncludePaths.Where(x => !x.IsUnderDirectory(module.ModuleDirectory)))
 				{
 					UEBuildModule? otherModule = otherModules.FirstOrDefault(x => path.IsUnderDirectory(x.ModuleDirectory));
 					if (otherModule is UEBuildModuleExternal)
 					{
-						LoggerFunc("External module '{Name}' is adding '{Path}' from external module '{OtherModule}' to PublicSystemIncludePaths. Did you intend to add a public reference?", Module.Name, path, otherModule.Name);
+						LoggerFunc("External module '{Name}' is adding '{Path}' from external module '{OtherModule}' to PublicSystemIncludePaths. Did you intend to add a public reference?", module.Name, path, otherModule.Name);
 					}
 					else if (otherModule is UEBuildModuleCPP)
 					{
-						LoggerFunc("External module '{Name}' is adding '{Path}' from module '{OtherModule}' to PublicSystemIncludePaths. This is not allowed.", Module.Name, path, otherModule.Name);
+						LoggerFunc("External module '{Name}' is adding '{Path}' from module '{OtherModule}' to PublicSystemIncludePaths. This is not allowed.", module.Name, path, otherModule.Name);
 					}
 				}
 
 				foreach (DirectoryReference path in privateIncludePaths)
 				{
-					LoggerFunc("External module '{Name}' is adding '{Path}' to PrivateIncludePaths. This path is unused.", Module.Name, path);
+					LoggerFunc("External module '{Name}' is adding '{Path}' to PrivateIncludePaths. This path is unused.", module.Name, path);
 				}
 
 				foreach (DirectoryReference path in internalIncludePaths)
 				{
-					LoggerFunc("External module '{Name}' is adding '{Path}' to InternalIncludePaths. This path is unused.", Module.Name, path);
+					LoggerFunc("External module '{Name}' is adding '{Path}' to InternalIncludePaths. This path is unused.", module.Name, path);
 				}
 			}
-			else if (Module is UEBuildModuleCPP)
+			else if (module is UEBuildModuleCPP)
 			{
 				foreach (DirectoryReference path in publicIncludePaths)
 				{
-					if (path.IsUnderDirectory(Module.ModuleDirectory))
+					if (path.IsUnderDirectory(module.ModuleDirectory))
 					{
 						// Warn on the root module directory being added, except for plugins as there are some plugins with a single module directly in the Source directory
-						if (path == Module.ModuleDirectory && (Module.Rules._plugin == null || Module.ModuleDirectory.ParentDirectory != Module.Rules._plugin.Directory))
+						if (path == module.ModuleDirectory && (module.Rules._plugin == null || module.ModuleDirectory.ParentDirectory != module.Rules._plugin.Directory))
 						{
-							LoggerFunc("Module '{Name}' is adding root directory to PublicIncludePaths. This is not allowed.", Module.Name);
+							LoggerFunc("Module '{Name}' is adding root directory to PublicIncludePaths. This is not allowed.", module.Name);
 						}
-						else if (path.IsUnderDirectory(DirectoryReference.Combine(Module.ModuleDirectory, "Private"))
-							|| path.IsUnderDirectory(DirectoryReference.Combine(Module.ModuleDirectory, "Internal")))
+						else if (path.IsUnderDirectory(DirectoryReference.Combine(module.ModuleDirectory, "Private"))
+							|| path.IsUnderDirectory(DirectoryReference.Combine(module.ModuleDirectory, "Internal")))
 						{
-							LoggerFuncPrivate("Module '{Name}' is adding subdirectory '{Path}' to PublicIncludePaths. This is not allowed.", Module.Name, path.MakeRelativeTo(Module.ModuleDirectory));
+							LoggerFuncPrivate("Module '{Name}' is adding subdirectory '{Path}' to PublicIncludePaths. This is not allowed.", module.Name, path.MakeRelativeTo(module.ModuleDirectory));
 						}
-						else if (path.IsUnderDirectory(DirectoryReference.Combine(Module.ModuleDirectory, "Public"))
-							|| path.IsUnderDirectory(DirectoryReference.Combine(Module.ModuleDirectory, "Classes")))
+						else if (path.IsUnderDirectory(DirectoryReference.Combine(module.ModuleDirectory, "Public"))
+							|| path.IsUnderDirectory(DirectoryReference.Combine(module.ModuleDirectory, "Classes")))
 						{
-							LoggerFuncSubDir("Module '{Name}' is adding subdirectory '{Path}' to PublicIncludePaths. This is not necessary.", Module.Name, path.MakeRelativeTo(Module.ModuleDirectory));
+							LoggerFuncSubDir("Module '{Name}' is adding subdirectory '{Path}' to PublicIncludePaths. This is not necessary.", module.Name, path.MakeRelativeTo(module.ModuleDirectory));
 						}
 					}
 
 					UEBuildModule? otherModule = otherModules.FirstOrDefault(x => path.IsUnderDirectory(x.ModuleDirectory));
 					if (otherModule is UEBuildModuleExternal)
 					{
-						LoggerFunc("Module '{Name}' is adding '{Path}' from external module '{OtherModule}' to PublicIncludePaths. Did you intend to add a public reference?", Module.Name, path, otherModule.Name);
+						LoggerFunc("Module '{Name}' is adding '{Path}' from external module '{OtherModule}' to PublicIncludePaths. Did you intend to add a public reference?", module.Name, path, otherModule.Name);
 					}
 					else if (otherModule is UEBuildModuleCPP)
 					{
 						if (path == otherModule.ModuleDirectory)
 						{
-							LoggerFuncPrivate("Module '{Name}' is adding root directory from '{OtherModule}' to PublicIncludePaths. This is not allowed.", Module.Name, otherModule.Name);
+							LoggerFuncPrivate("Module '{Name}' is adding root directory from '{OtherModule}' to PublicIncludePaths. This is not allowed.", module.Name, otherModule.Name);
 						}
 						else if (path.IsUnderDirectory(DirectoryReference.Combine(otherModule.ModuleDirectory, "Private"))
 							| path.IsUnderDirectory(DirectoryReference.Combine(otherModule.ModuleDirectory, "Internal")))
 						{
-							LoggerFuncPrivate("Module '{Name}' is adding '{Path}' from module '{OtherModule}' to PublicIncludePaths. This is not allowed.", Module.Name, path, otherModule.Name);
+							LoggerFuncPrivate("Module '{Name}' is adding '{Path}' from module '{OtherModule}' to PublicIncludePaths. This is not allowed.", module.Name, path, otherModule.Name);
 						}
 						else if (path.IsUnderDirectory(DirectoryReference.Combine(otherModule.ModuleDirectory, "Public"))
 							|| path.IsUnderDirectory(DirectoryReference.Combine(otherModule.ModuleDirectory, "Classes")))
 						{
-							LoggerFunc("Module '{Name}' is adding '{Path}' from module '{OtherModule}' to PublicIncludePaths. Did you intend to add a public reference?", Module.Name, path, otherModule.Name);
+							LoggerFunc("Module '{Name}' is adding '{Path}' from module '{OtherModule}' to PublicIncludePaths. Did you intend to add a public reference?", module.Name, path, otherModule.Name);
 						}
 					}
 				}
 
 				foreach (DirectoryReference path in privateIncludePaths)
 				{
-					if (path.IsUnderDirectory(Module.ModuleDirectory))
+					if (path.IsUnderDirectory(module.ModuleDirectory))
 					{
-						if (path == Module.ModuleDirectory)
+						if (path == module.ModuleDirectory)
 						{
-							LoggerFunc("Module '{Name}' is adding root directory to PrivateIncludePaths. This is not recommended.", Module.Name);
+							LoggerFunc("Module '{Name}' is adding root directory to PrivateIncludePaths. This is not recommended.", module.Name);
 						}
-						else if (path.IsUnderDirectory(DirectoryReference.Combine(Module.ModuleDirectory, "Private"))
-							|| path.IsUnderDirectory(DirectoryReference.Combine(Module.ModuleDirectory, "Internal"))
-							|| path.IsUnderDirectory(DirectoryReference.Combine(Module.ModuleDirectory, "Public"))
-							|| path.IsUnderDirectory(DirectoryReference.Combine(Module.ModuleDirectory, "Classes")))
+						else if (path.IsUnderDirectory(DirectoryReference.Combine(module.ModuleDirectory, "Private"))
+							|| path.IsUnderDirectory(DirectoryReference.Combine(module.ModuleDirectory, "Internal"))
+							|| path.IsUnderDirectory(DirectoryReference.Combine(module.ModuleDirectory, "Public"))
+							|| path.IsUnderDirectory(DirectoryReference.Combine(module.ModuleDirectory, "Classes")))
 						{
-							LoggerFuncSubDir("Module '{Name}' is adding subdirectory '{Path}' to PrivateIncludePaths. This is not necessary.", Module.Name, path.MakeRelativeTo(Module.ModuleDirectory));
+							LoggerFuncSubDir("Module '{Name}' is adding subdirectory '{Path}' to PrivateIncludePaths. This is not necessary.", module.Name, path.MakeRelativeTo(module.ModuleDirectory));
 						}
 					}
 
 					UEBuildModule? otherModule = otherModules.FirstOrDefault(x => path.IsUnderDirectory(x.ModuleDirectory));
 					if (otherModule is UEBuildModuleExternal)
 					{
-						LoggerFunc("Module '{Name}' is adding '{Path}' from external module '{OtherModule}' to PrivateIncludePaths. Did you intend to add a private reference?", Module.Name, path, otherModule.Name);
+						LoggerFunc("Module '{Name}' is adding '{Path}' from external module '{OtherModule}' to PrivateIncludePaths. Did you intend to add a private reference?", module.Name, path, otherModule.Name);
 					}
 					else if (otherModule is UEBuildModuleCPP)
 					{
 						if (path == otherModule.ModuleDirectory)
 						{
-							LoggerFuncPrivate("Module '{Name}' is adding root directory from '{OtherModule}' to PrivateIncludePaths. This is not allowed.", Module.Name, otherModule.Name);
+							LoggerFuncPrivate("Module '{Name}' is adding root directory from '{OtherModule}' to PrivateIncludePaths. This is not allowed.", module.Name, otherModule.Name);
 						}
 						else if (path.IsUnderDirectory(DirectoryReference.Combine(otherModule.ModuleDirectory, "Private"))
 							| path.IsUnderDirectory(DirectoryReference.Combine(otherModule.ModuleDirectory, "Internal")))
 						{
-							LoggerFuncPrivate("Module '{Name}' is adding '{Path}' from module '{OtherModule}' to PrivateIncludePaths. This is not allowed.", Module.Name, path, otherModule.Name);
+							LoggerFuncPrivate("Module '{Name}' is adding '{Path}' from module '{OtherModule}' to PrivateIncludePaths. This is not allowed.", module.Name, path, otherModule.Name);
 						}
 						else if (path.IsUnderDirectory(DirectoryReference.Combine(otherModule.ModuleDirectory, "Public"))
 							|| path.IsUnderDirectory(DirectoryReference.Combine(otherModule.ModuleDirectory, "Classes")))
 						{
-							LoggerFunc("Module '{Name}' is adding '{Path}' from module '{OtherModule}' to PrivateIncludePaths. Did you intend to add a private reference?", Module.Name, path, otherModule.Name);
+							LoggerFunc("Module '{Name}' is adding '{Path}' from module '{OtherModule}' to PrivateIncludePaths. Did you intend to add a private reference?", module.Name, path, otherModule.Name);
 						}
 					}
 				}
 
 				foreach (DirectoryReference path in internalIncludePaths)
 				{
-					if (path.IsUnderDirectory(Module.ModuleDirectory))
+					if (path.IsUnderDirectory(module.ModuleDirectory))
 					{
-						if (path == Module.ModuleDirectory)
+						if (path == module.ModuleDirectory)
 						{
-							LoggerFunc("Module '{Name}' is adding root directory to InternalIncludePaths. This is not allowed.", Module.Name);
+							LoggerFunc("Module '{Name}' is adding root directory to InternalIncludePaths. This is not allowed.", module.Name);
 						}
-						else if (path.IsUnderDirectory(DirectoryReference.Combine(Module.ModuleDirectory, "Private"))
-						|| path.IsUnderDirectory(DirectoryReference.Combine(Module.ModuleDirectory, "Internal")))
+						else if (path.IsUnderDirectory(DirectoryReference.Combine(module.ModuleDirectory, "Private"))
+						|| path.IsUnderDirectory(DirectoryReference.Combine(module.ModuleDirectory, "Internal")))
 						{
-							LoggerFunc("Module '{Name}' is adding subdirectory '{Path}' to InternalIncludePaths. This is not allowed.", Module.Name, path.MakeRelativeTo(Module.ModuleDirectory));
+							LoggerFunc("Module '{Name}' is adding subdirectory '{Path}' to InternalIncludePaths. This is not allowed.", module.Name, path.MakeRelativeTo(module.ModuleDirectory));
 						}
-						else if (path.IsUnderDirectory(DirectoryReference.Combine(Module.ModuleDirectory, "Public"))
-							|| path.IsUnderDirectory(DirectoryReference.Combine(Module.ModuleDirectory, "Classes")))
+						else if (path.IsUnderDirectory(DirectoryReference.Combine(module.ModuleDirectory, "Public"))
+							|| path.IsUnderDirectory(DirectoryReference.Combine(module.ModuleDirectory, "Classes")))
 						{
-							LoggerFuncSubDir("Module '{Name}' is adding subdirectory '{Path}' to InternalIncludePaths. This is not necessary.", Module.Name, path.MakeRelativeTo(Module.ModuleDirectory));
+							LoggerFuncSubDir("Module '{Name}' is adding subdirectory '{Path}' to InternalIncludePaths. This is not necessary.", module.Name, path.MakeRelativeTo(module.ModuleDirectory));
 						}
 					}
 
 					UEBuildModule? otherModule = otherModules.FirstOrDefault(x => path.IsUnderDirectory(x.ModuleDirectory));
 					if (otherModule is UEBuildModuleExternal)
 					{
-						LoggerFunc("Module '{Name}' is adding '{Path}' from external module '{OtherModule}' to InternalIncludePaths. Did you intend to add a public reference?", Module.Name, path, otherModule.Name);
+						LoggerFunc("Module '{Name}' is adding '{Path}' from external module '{OtherModule}' to InternalIncludePaths. Did you intend to add a public reference?", module.Name, path, otherModule.Name);
 					}
 					else if (otherModule is UEBuildModuleCPP)
 					{
 						if (path == otherModule.ModuleDirectory)
 						{
-							LoggerFunc("Module '{Name}' is adding root directory from '{OtherModule}' to InternalIncludePaths. This is not allowed.", Module.Name, otherModule.Name);
+							LoggerFunc("Module '{Name}' is adding root directory from '{OtherModule}' to InternalIncludePaths. This is not allowed.", module.Name, otherModule.Name);
 						}
 						else if (path.IsUnderDirectory(DirectoryReference.Combine(otherModule.ModuleDirectory, "Private"))
 							| path.IsUnderDirectory(DirectoryReference.Combine(otherModule.ModuleDirectory, "Internal")))
 						{
-							LoggerFunc("Module '{Name}' is adding '{Path}' from module '{OtherModule}' to InternalIncludePaths. This is not allowed.", Module.Name, path, otherModule.Name);
+							LoggerFunc("Module '{Name}' is adding '{Path}' from module '{OtherModule}' to InternalIncludePaths. This is not allowed.", module.Name, path, otherModule.Name);
 						}
 						else if (path.IsUnderDirectory(DirectoryReference.Combine(otherModule.ModuleDirectory, "Public"))
 							|| path.IsUnderDirectory(DirectoryReference.Combine(otherModule.ModuleDirectory, "Classes")))
 						{
-							LoggerFunc("Module '{Name}' is adding '{Path}' from module '{OtherModule}' to InternalIncludePaths. Did you intend to add a public reference?", Module.Name, path, otherModule.Name);
+							LoggerFunc("Module '{Name}' is adding '{Path}' from module '{OtherModule}' to InternalIncludePaths. Did you intend to add a public reference?", module.Name, path, otherModule.Name);
 						}
 					}
 				}
@@ -1421,28 +1421,28 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Get the extension to use for the given binary type
 		/// </summary>
-		/// <param name="InBinaryType"> The binary type being built</param>
+		/// <param name="inBinaryType"> The binary type being built</param>
 		/// <returns>string    The binary extension (i.e. 'exe' or 'dll')</returns>
-		public virtual string GetBinaryExtension(UEBuildBinaryType InBinaryType)
+		public virtual string GetBinaryExtension(UEBuildBinaryType inBinaryType)
 		{
-			throw new BuildException("GetBinaryExtensiton for {0} not handled in {1}", InBinaryType.ToString(), ToString());
+			throw new BuildException("GetBinaryExtensiton for {0} not handled in {1}", inBinaryType.ToString(), ToString());
 		}
 
 		/// <summary>
 		/// Get the extensions to use for debug info for the given binary type
 		/// </summary>
-		/// <param name="InTarget">Options for the target being built</param>
-		/// <param name="InBinaryType"> The binary type being built</param>
+		/// <param name="inTarget">Options for the target being built</param>
+		/// <param name="inBinaryType"> The binary type being built</param>
 		/// <returns>string[]    The debug info extensions (i.e. 'pdb')</returns>
-		public virtual string[] GetDebugInfoExtensions(ReadOnlyTargetRules InTarget, UEBuildBinaryType InBinaryType)
+		public virtual string[] GetDebugInfoExtensions(ReadOnlyTargetRules inTarget, UEBuildBinaryType inBinaryType)
 		{
-			throw new BuildException("GetDebugInfoExtensions for {0} not handled in {1}", InBinaryType.ToString(), ToString());
+			throw new BuildException("GetDebugInfoExtensions for {0} not handled in {1}", inBinaryType.ToString(), ToString());
 		}
 
 		/// <summary>
 		/// Whether this platform should build a monolithic binary
 		/// </summary>
-		public virtual bool ShouldCompileMonolithicBinary(UnrealTargetPlatform InPlatform)
+		public virtual bool ShouldCompileMonolithicBinary(UnrealTargetPlatform inPlatform)
 		{
 			return false;
 		}
@@ -1451,10 +1451,10 @@ namespace UnrealBuildTool
 		/// Modify the rules for a newly created module, where the target is a different host platform.
 		/// This is not required - but allows for hiding details of a particular platform.
 		/// </summary>
-		/// <param name="ModuleName">The name of the module</param>
-		/// <param name="Rules">The module rules</param>
-		/// <param name="Target">The target being build</param>
-		public virtual void ModifyModuleRulesForOtherPlatform(string ModuleName, ModuleRules Rules, ReadOnlyTargetRules Target)
+		/// <param name="moduleName">The name of the module</param>
+		/// <param name="rules">The module rules</param>
+		/// <param name="target">The target being build</param>
+		public virtual void ModifyModuleRulesForOtherPlatform(string moduleName, ModuleRules rules, ReadOnlyTargetRules target)
 		{
 		}
 
@@ -1462,9 +1462,9 @@ namespace UnrealBuildTool
 		/// For platforms that need to output multiple files per binary (ie Android "fat" binaries)
 		/// this will emit multiple paths. By default, it simply makes an array from the input
 		/// </summary>
-		public virtual List<FileReference> FinalizeBinaryPaths(FileReference BinaryName, FileReference? ProjectFile, ReadOnlyTargetRules Target)
+		public virtual List<FileReference> FinalizeBinaryPaths(FileReference binaryName, FileReference? projectFile, ReadOnlyTargetRules target)
 		{
-			List<FileReference> tempList = [BinaryName];
+			List<FileReference> tempList = [binaryName];
 			return tempList;
 		}
 
@@ -1472,7 +1472,7 @@ namespace UnrealBuildTool
 		/// Return all valid configurations for this platform
 		/// Typically, this is always Debug, Development, and Shipping - but Test is a likely future addition for some platforms
 		/// </summary>
-		public virtual List<UnrealTargetConfiguration> GetConfigurations(UnrealTargetPlatform InUnrealTargetPlatform, bool includeDebug)
+		public virtual List<UnrealTargetConfiguration> GetConfigurations(UnrealTargetPlatform inUnrealTargetPlatform, bool includeDebug)
 		{
 			List<UnrealTargetConfiguration> configurations =
 			[
@@ -1545,7 +1545,7 @@ namespace UnrealBuildTool
 		/// Check for the default configuration
 		/// return true if the project uses the default build config
 		/// </summary>
-		public virtual bool HasDefaultBuildConfig(UnrealTargetPlatform Platform, DirectoryReference ProjectDirectoryName)
+		public virtual bool HasDefaultBuildConfig(UnrealTargetPlatform platform, DirectoryReference projectDirectoryName)
 		{
 			string[] boolKeys = [
 				"bCompileApex", "bCompileICU",
@@ -1554,7 +1554,7 @@ namespace UnrealBuildTool
 				"bCompileForSize", "bCompileCEF3", "bCompileCustomSQLitePlatform"
 			];
 
-			return DoProjectSettingsMatchDefault(Platform, ProjectDirectoryName, "/Script/BuildSettings.BuildSettings",
+			return DoProjectSettingsMatchDefault(platform, projectDirectoryName, "/Script/BuildSettings.BuildSettings",
 				boolKeys, null, null);
 		}
 
@@ -1562,7 +1562,7 @@ namespace UnrealBuildTool
 		/// Check for whether we require a build for platform reasons
 		/// return true if the project requires a build
 		/// </summary>
-		public virtual bool RequiresBuild(UnrealTargetPlatform Platform, DirectoryReference ProjectDirectoryName)
+		public virtual bool RequiresBuild(UnrealTargetPlatform platform, DirectoryReference projectDirectoryName)
 		{
 			return false;
 		}
@@ -1571,9 +1571,9 @@ namespace UnrealBuildTool
 		/// Get a list of extra modules the platform requires.
 		/// This is to allow undisclosed platforms to add modules they need without exposing information about the platform.
 		/// </summary>
-		/// <param name="Target">The target being build</param>
-		/// <param name="ExtraModuleNames">List of extra modules the platform needs to add to the target</param>
-		public virtual void AddExtraModules(ReadOnlyTargetRules Target, List<string> ExtraModuleNames)
+		/// <param name="target">The target being build</param>
+		/// <param name="extraModuleNames">List of extra modules the platform needs to add to the target</param>
+		public virtual void AddExtraModules(ReadOnlyTargetRules target, List<string> extraModuleNames)
 		{
 		}
 
@@ -1581,61 +1581,61 @@ namespace UnrealBuildTool
 		/// Modify the rules for a newly created module, in a target that's being built for this platform.
 		/// This is not required - but allows for hiding details of a particular platform.
 		/// </summary>
-		/// <param name="ModuleName">The name of the module</param>
-		/// <param name="Rules">The module rules</param>
-		/// <param name="Target">The target being build</param>
-		public virtual void ModifyModuleRulesForActivePlatform(string ModuleName, ModuleRules Rules, ReadOnlyTargetRules Target)
+		/// <param name="moduleName">The name of the module</param>
+		/// <param name="rules">The module rules</param>
+		/// <param name="target">The target being build</param>
+		public virtual void ModifyModuleRulesForActivePlatform(string moduleName, ModuleRules rules, ReadOnlyTargetRules target)
 		{
 		}
 
 		/// <summary>
 		/// Setup the target environment for building
 		/// </summary>
-		/// <param name="Target">Settings for the target being compiled</param>
-		/// <param name="CompileEnvironment">The compile environment for this target</param>
-		/// <param name="LinkEnvironment">The link environment for this target</param>
-		public abstract void SetUpEnvironment(ReadOnlyTargetRules Target, CppCompileEnvironment CompileEnvironment, LinkEnvironment LinkEnvironment);
+		/// <param name="target">Settings for the target being compiled</param>
+		/// <param name="compileEnvironment">The compile environment for this target</param>
+		/// <param name="linkEnvironment">The link environment for this target</param>
+		public abstract void SetUpEnvironment(ReadOnlyTargetRules target, CppCompileEnvironment compileEnvironment, LinkEnvironment linkEnvironment);
 
 		/// <summary>
 		/// Setup the configuration environment for building
 		/// </summary>
-		/// <param name="Target">The target being built</param>
-		/// <param name="GlobalCompileEnvironment">The global compile environment</param>
-		/// <param name="GlobalLinkEnvironment">The global link environment</param>
-		public virtual void SetUpConfigurationEnvironment(ReadOnlyTargetRules Target, CppCompileEnvironment GlobalCompileEnvironment, LinkEnvironment GlobalLinkEnvironment)
+		/// <param name="target">The target being built</param>
+		/// <param name="globalCompileEnvironment">The global compile environment</param>
+		/// <param name="globalLinkEnvironment">The global link environment</param>
+		public virtual void SetUpConfigurationEnvironment(ReadOnlyTargetRules target, CppCompileEnvironment globalCompileEnvironment, LinkEnvironment globalLinkEnvironment)
 		{
-			if (GlobalCompileEnvironment.UseDebugCRT)
+			if (globalCompileEnvironment.UseDebugCRT)
 			{
-				GlobalCompileEnvironment.Definitions.Add("_DEBUG=1"); // the engine doesn't use this, but lots of 3rd party stuff does
+				globalCompileEnvironment.Definitions.Add("_DEBUG=1"); // the engine doesn't use this, but lots of 3rd party stuff does
 			}
 			else
 			{
-				GlobalCompileEnvironment.Definitions.Add("NDEBUG=1"); // the engine doesn't use this, but lots of 3rd party stuff does
+				globalCompileEnvironment.Definitions.Add("NDEBUG=1"); // the engine doesn't use this, but lots of 3rd party stuff does
 			}
 
-			switch (Target.Configuration)
+			switch (target.Configuration)
 			{
 				default:
 				case UnrealTargetConfiguration.Debug:
-					GlobalCompileEnvironment.Definitions.Add("UE_BUILD_DEBUG=1");
+					globalCompileEnvironment.Definitions.Add("UE_BUILD_DEBUG=1");
 					break;
 				case UnrealTargetConfiguration.DebugGame:
 				// Individual game modules can be switched to be compiled in debug as necessary. By default, everything is compiled in development.
 				case UnrealTargetConfiguration.Development:
-					GlobalCompileEnvironment.Definitions.Add("UE_BUILD_DEVELOPMENT=1");
+					globalCompileEnvironment.Definitions.Add("UE_BUILD_DEVELOPMENT=1");
 					break;
 				case UnrealTargetConfiguration.Shipping:
-					GlobalCompileEnvironment.Definitions.Add("UE_BUILD_SHIPPING=1");
+					globalCompileEnvironment.Definitions.Add("UE_BUILD_SHIPPING=1");
 					break;
 				case UnrealTargetConfiguration.Test:
-					GlobalCompileEnvironment.Definitions.Add("UE_BUILD_TEST=1");
+					globalCompileEnvironment.Definitions.Add("UE_BUILD_TEST=1");
 					break;
 			}
 
 			// Create debug info based on the heuristics specified by the user.
-			GlobalCompileEnvironment.CreateDebugInfo =
-				Target.DebugInfo != DebugInfoMode.None && ShouldCreateDebugInfo(Target);
-			GlobalLinkEnvironment.CreateDebugInfo = GlobalCompileEnvironment.CreateDebugInfo;
+			globalCompileEnvironment.CreateDebugInfo =
+				target.DebugInfo != DebugInfoMode.None && ShouldCreateDebugInfo(target);
+			globalLinkEnvironment.CreateDebugInfo = globalCompileEnvironment.CreateDebugInfo;
 		}
 
 		/// <summary>
@@ -1653,21 +1653,21 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Allows the platform to return various build metadata that is not tracked by other means. If the returned string changes, the makefile will be invalidated.
 		/// </summary>
-		/// <param name="ProjectFile">The project file being built</param>
-		/// <param name="Metadata">String builder to contain build metadata</param>
-		public virtual void GetExternalBuildMetadata(FileReference? ProjectFile, StringBuilder Metadata)
+		/// <param name="projectFile">The project file being built</param>
+		/// <param name="metadata">String builder to contain build metadata</param>
+		public virtual void GetExternalBuildMetadata(FileReference? projectFile, StringBuilder metadata)
 		{
 		}
 
 		/// <summary>
 		/// Allows the platform to modify the binary link environment before the binary is built
 		/// </summary>
-		/// <param name="BinaryLinkEnvironment">The binary link environment being created</param>
-		/// <param name="BinaryCompileEnvironment">The binary compile environment being used</param>
-		/// <param name="Target">The target rules in use</param>
-		/// <param name="ToolChain">The toolchain being used</param>
-		/// <param name="Graph">Action graph that is used to build the binary</param>
-		public virtual void ModifyBinaryLinkEnvironment(LinkEnvironment BinaryLinkEnvironment, CppCompileEnvironment BinaryCompileEnvironment, ReadOnlyTargetRules Target, UEToolChain ToolChain, IActionGraphBuilder Graph)
+		/// <param name="binaryLinkEnvironment">The binary link environment being created</param>
+		/// <param name="binaryCompileEnvironment">The binary compile environment being used</param>
+		/// <param name="target">The target rules in use</param>
+		/// <param name="toolChain">The toolchain being used</param>
+		/// <param name="graph">Action graph that is used to build the binary</param>
+		public virtual void ModifyBinaryLinkEnvironment(LinkEnvironment binaryLinkEnvironment, CppCompileEnvironment binaryCompileEnvironment, ReadOnlyTargetRules target, UEToolChain toolChain, IActionGraphBuilder graph)
 		{
 		}
 
@@ -1678,9 +1678,9 @@ namespace UnrealBuildTool
 		/// all its dependencies first.
 		/// As such, this file is only needed in modular builds on some platforms (depending on the way they implement dynamic modules such as DLLs).
 		/// </summary>
-		/// <param name="Target">The target rules in use</param>
+		/// <param name="target">The target rules in use</param>
 		/// <returns>True if .loadorder file should be generated</returns>
-		public virtual bool RequiresLoadOrderManifest(ReadOnlyTargetRules Target)
+		public virtual bool RequiresLoadOrderManifest(ReadOnlyTargetRules target)
 		{
 			return false;
 		}
@@ -1724,23 +1724,23 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Whether this platform should create debug information or not
 		/// </summary>
-		/// <param name="Target">The target being built</param>
+		/// <param name="target">The target being built</param>
 		/// <returns>bool    true if debug info should be generated, false if not</returns>
-		public abstract bool ShouldCreateDebugInfo(ReadOnlyTargetRules Target);
+		public abstract bool ShouldCreateDebugInfo(ReadOnlyTargetRules target);
 
 		/// <summary>
 		/// Creates a toolchain instance for this platform. There should be a single toolchain instance per-target, as their may be
 		/// state data and configuration cached between calls.
 		/// </summary>
-		/// <param name="Target">The target being built</param>
+		/// <param name="target">The target being built</param>
 		/// <returns>New toolchain instance.</returns>
-		public abstract UEToolChain CreateToolChain(ReadOnlyTargetRules Target);
+		public abstract UEToolChain CreateToolChain(ReadOnlyTargetRules target);
 
 		/// <summary>
 		/// Deploys the given target
 		/// </summary>
-		/// <param name="Receipt">Receipt for the target being deployed</param>
-		public abstract void Deploy(TargetReceipt Receipt);
+		/// <param name="receipt">Receipt for the target being deployed</param>
+		public abstract void Deploy(TargetReceipt receipt);
 
 		/// <summary>
 		/// Struct used to add platform static shaders

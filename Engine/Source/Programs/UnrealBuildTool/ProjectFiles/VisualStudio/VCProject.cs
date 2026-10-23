@@ -170,14 +170,14 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Get the project context for the given solution context
 		/// </summary>
-		/// <param name="SolutionProjectParams">The solution project params to get a context for</param>
-		/// <param name="PlatformProjectGenerators">Set of platform project generators</param>
-		/// <param name="Logger">Logger for output</param>
+		/// <param name="solutionProjectParams">The solution project params to get a context for</param>
+		/// <param name="platformProjectGenerators">Set of platform project generators</param>
+		/// <param name="logger">Logger for output</param>
 		/// <returns>Project context matching the given solution context</returns>
 		public abstract MSBuildProjectContext? GetMatchingProjectContext(
-			VisualStudioPrimarySolutionProjectParams SolutionProjectParams,
-			PlatformProjectGeneratorCollection PlatformProjectGenerators,
-			ILogger Logger);
+			VisualStudioPrimarySolutionProjectParams solutionProjectParams,
+			PlatformProjectGeneratorCollection platformProjectGenerators,
+			ILogger logger);
 
 		/// <summary>
 		/// Checks to see if the specified solution platform and configuration is able to map to this project
@@ -323,9 +323,9 @@ namespace UnrealBuildTool
 
 		/// <inheritdoc/>
 		public override MSBuildProjectContext? GetMatchingProjectContext(
-			VisualStudioPrimarySolutionProjectParams ProjectParams,
-			PlatformProjectGeneratorCollection PlatformProjectGenerators,
-			ILogger Logger)
+			VisualStudioPrimarySolutionProjectParams projectParams,
+			PlatformProjectGeneratorCollection platformProjectGenerators,
+			ILogger logger)
 		{
 			// Stub projects always build in the same configuration
 			if (IsStubProject)
@@ -349,12 +349,12 @@ namespace UnrealBuildTool
 			bool isProgramProject = ProjectTargets.Count != 0 && ProjectTargets[0].TargetRules != null && ProjectTargets[0].TargetRules!.Type == TargetType.Program;
 			{
 				// Get the target type we expect to find for this project
-				TargetType targetConfigurationName = ProjectParams.ProjectTargetType;
+				TargetType targetConfigurationName = projectParams.ProjectTargetType;
 				if (isProgramProject)
 				{
 					targetConfigurationName = TargetType.Program;
 				}
-				else if (ProjectParams.ProjectTargetType == TargetType.Program)
+				else if (projectParams.ProjectTargetType == TargetType.Program)
 				{
 					targetConfigurationName = TargetType.Game;
 				}
@@ -364,7 +364,7 @@ namespace UnrealBuildTool
 				List<Project> matchingProjectTargets = [];
 				foreach (Project projectTarget in ProjectTargets)
 				{
-					if (VCProjectFile.IsValidProjectPlatformAndConfiguration(projectTarget, ProjectParams.ProjectPlatform, ProjectParams.ProjectConfiguration))
+					if (VCProjectFile.IsValidProjectPlatformAndConfiguration(projectTarget, projectParams.ProjectPlatform, projectParams.ProjectConfiguration))
 					{
 						if (projectTarget.TargetRules != null)
 						{
@@ -384,7 +384,7 @@ namespace UnrealBuildTool
 				}
 
 				// Always allow SCW and UnrealLighmass to build in editor configurations
-				if (matchingProjectTargets.Count == 0 && ProjectParams.ProjectTargetType == TargetType.Editor && ProjectParams.ProjectPlatform == UnrealTargetPlatform.Win64)
+				if (matchingProjectTargets.Count == 0 && projectParams.ProjectTargetType == TargetType.Editor && projectParams.ProjectPlatform == UnrealTargetPlatform.Win64)
 				{
 					foreach (Project projectTarget in ProjectTargets)
 					{
@@ -403,9 +403,9 @@ namespace UnrealBuildTool
 					throw new BuildException(
 						"Not expecting more than one target for project {0} to match solution configuration {1} {2} {3}",
 						ProjectFilePath,
-						ProjectParams.ProjectTargetType,
-						ProjectParams.ProjectConfiguration,
-						ProjectParams.ProjectPlatform);
+						projectParams.ProjectTargetType,
+						projectParams.ProjectConfiguration,
+						projectParams.ProjectPlatform);
 				}
 
 				// If we found a matching project, get matching configuration
@@ -415,14 +415,14 @@ namespace UnrealBuildTool
 					Project matchingProjectTarget = matchingProjectTargets[0];
 
 					// If the project wants to always build in "Development", regardless of what the solution configuration is set to, then we'll do that here.
-					UnrealTargetConfiguration projectConfiguration = ProjectParams.ProjectConfiguration;
-					if (matchingProjectTarget.ForceDevelopmentConfiguration && ProjectParams.ProjectTargetType != TargetType.Game)
+					UnrealTargetConfiguration projectConfiguration = projectParams.ProjectConfiguration;
+					if (matchingProjectTarget.ForceDevelopmentConfiguration && projectParams.ProjectTargetType != TargetType.Game)
 					{
 						projectConfiguration = UnrealTargetConfiguration.Development;
 					}
 
 					// Get the matching project configuration
-					UnrealTargetPlatform projectPlatform = ProjectParams.ProjectPlatform;
+					UnrealTargetPlatform projectPlatform = projectParams.ProjectPlatform;
 					if (IsStubProject)
 					{
 						if (projectConfiguration != UnrealTargetConfiguration.Unknown)
@@ -440,7 +440,7 @@ namespace UnrealBuildTool
 						}
 
 						ProjectConfigAndTargetCombination? combination = _projectConfigAndTargetCombinations.FirstOrDefault(
-							projectPlatform == UnrealTargetPlatform.Android && ProjectParams.ProjectArchitecture == null ?
+							projectPlatform == UnrealTargetPlatform.Android && projectParams.ProjectArchitecture == null ?
 								// Match first preferred Architecture if none is provided
 								combination =>
 									combination.Platform == projectPlatform &&
@@ -450,7 +450,7 @@ namespace UnrealBuildTool
 									combination.Platform == projectPlatform &&
 									combination.Configuration == projectConfiguration &&
 									combination.ProjectTarget == matchingProjectTarget &&
-									combination.Architecture == ProjectParams.ProjectArchitecture);
+									combination.Architecture == projectParams.ProjectArchitecture);
 
 						if (combination == null)
 						{
@@ -475,13 +475,13 @@ namespace UnrealBuildTool
 						{
 							supportedPlatforms = [.. matchingProjectTarget.SupportedPlatforms];
 						}
-						if (supportedPlatforms == null || supportedPlatforms.Contains(ProjectParams.ProjectPlatform))
+						if (supportedPlatforms == null || supportedPlatforms.Contains(projectParams.ProjectPlatform))
 						{
 							buildByDefault = true;
 
-							PlatformProjectGenerator? projGen = PlatformProjectGenerators.GetPlatformProjectGenerator(ProjectParams.ProjectPlatform, true);
+							PlatformProjectGenerator? projGen = platformProjectGenerators.GetPlatformProjectGenerator(projectParams.ProjectPlatform, true);
 							if (matchingProjectTarget.ProjectDeploys ||
-								((projGen != null) && (projGen.GetVisualStudioDeploymentEnabled(new VSSettings(projectPlatform, projectConfiguration, _projectFileFormat, ProjectParams.ProjectArchitecture)) == true)))
+								((projGen != null) && (projGen.GetVisualStudioDeploymentEnabled(new VSSettings(projectPlatform, projectConfiguration, _projectFileFormat, projectParams.ProjectArchitecture)) == true)))
 							{
 								deployByDefault = true;
 							}
@@ -521,22 +521,22 @@ namespace UnrealBuildTool
 		}
 
 		/// <inheritdoc/>
-		public override void AddModuleForIntelliSense(UEBuildModuleCPP Module, CppCompileEnvironment CompileEnvironment)
+		public override void AddModuleForIntelliSense(UEBuildModuleCPP module, CppCompileEnvironment compileEnvironment)
 		{
-			base.AddModuleForIntelliSense(Module, CompileEnvironment);
+			base.AddModuleForIntelliSense(module, compileEnvironment);
 
 			if (_settings.UsePerFileIntellisense)
 			{
-				foreach (DirectoryItem moduleDirectory in Module.ModuleDirectories)
+				foreach (DirectoryItem moduleDirectory in module.ModuleDirectories)
 				{
-					List<string> forceIncludePaths = [.. CompileEnvironment.ForceIncludeFiles.Select(x => InsertPathVariables(x.Location))];
-					if (CompileEnvironment.PrecompiledHeaderIncludeFilename != null)
+					List<string> forceIncludePaths = [.. compileEnvironment.ForceIncludeFiles.Select(x => InsertPathVariables(x.Location))];
+					if (compileEnvironment.PrecompiledHeaderIncludeFilename != null)
 					{
-						string pchHeaderFile = InsertPathVariables(CompileEnvironment.PrecompiledHeaderIncludeFilename);
+						string pchHeaderFile = InsertPathVariables(compileEnvironment.PrecompiledHeaderIncludeFilename);
 						forceIncludePaths.Insert(0, pchHeaderFile);
-						_moduleDirToPchHeaderFile[Module.ModuleDirectory] = pchHeaderFile;
+						_moduleDirToPchHeaderFile[module.ModuleDirectory] = pchHeaderFile;
 					}
-					_moduleDirToForceIncludePaths[Module.ModuleDirectory] = String.Join(";", forceIncludePaths);
+					_moduleDirToForceIncludePaths[module.ModuleDirectory] = String.Join(";", forceIncludePaths);
 				}
 			}
 		}
@@ -800,14 +800,14 @@ namespace UnrealBuildTool
 		/// If found writes a debug project file to disk
 		/// </summary>
 		/// <returns>True on success</returns>
-		public override List<Tuple<ProjectFile, string>> WriteDebugProjectFiles(List<UnrealTargetPlatform> InPlatforms, List<UnrealTargetConfiguration> InConfigurations, PlatformProjectGeneratorCollection PlatformProjectGenerators, ILogger Logger)
+		public override List<Tuple<ProjectFile, string>> WriteDebugProjectFiles(List<UnrealTargetPlatform> inPlatforms, List<UnrealTargetConfiguration> inConfigurations, PlatformProjectGeneratorCollection platformProjectGenerators, ILogger logger)
 		{
 			//string ProjectName = ProjectFilePath.GetFileNameWithoutExtension();
 
 			List<UnrealTargetPlatform> projectPlatforms = [];
 			List<Tuple<ProjectFile, string>> projectFiles = [];
 
-			BuildProjectConfigAndTargetCombinations(InPlatforms, InConfigurations, PlatformProjectGenerators);
+			BuildProjectConfigAndTargetCombinations(inPlatforms, inConfigurations, platformProjectGenerators);
 
 			foreach (ProjectConfigAndTargetCombination combination in _projectConfigAndTargetCombinations!)
 			{
@@ -822,7 +822,7 @@ namespace UnrealBuildTool
 			{
 				foreach (UnrealTargetPlatform platform in projectPlatforms)
 				{
-					PlatformProjectGenerator? projGenerator = PlatformProjectGenerators.GetPlatformProjectGenerator(platform, true);
+					PlatformProjectGenerator? projGenerator = platformProjectGenerators.GetPlatformProjectGenerator(platform, true);
 					if (projGenerator != null)
 					{
 						//write out additional prop file
@@ -932,7 +932,7 @@ namespace UnrealBuildTool
 
 		/// Implements Project interface
 		[SuppressMessage("Maintainability", "CA1505:Avoid unmaintainable code", Justification = "@TODO Refactor into smaller methods")]
-		public override bool WriteProjectFile(List<UnrealTargetPlatform> InPlatforms, List<UnrealTargetConfiguration> InConfigurations, PlatformProjectGeneratorCollection PlatformProjectGenerators, ILogger Logger)
+		public override bool WriteProjectFile(List<UnrealTargetPlatform> inPlatforms, List<UnrealTargetConfiguration> inConfigurations, PlatformProjectGeneratorCollection platformProjectGenerators, ILogger logger)
 		{
 			string projectName = ProjectFilePath.GetFileNameWithoutExtension();
 
@@ -952,14 +952,14 @@ namespace UnrealBuildTool
 			vcProjectFileContent.AppendLine("<?xml version=\"1.0\" encoding=\"utf-8\"?>");
 			vcProjectFileContent.AppendLine("<Project DefaultTargets=\"Build\" ToolsVersion=\"{0}\" xmlns=\"http://schemas.microsoft.com/developer/msbuild/2003\">", VCProjectFileGenerator.GetProjectFileToolVersionString(_projectFileFormat));
 
-			bool generateUserFileContent = PlatformProjectGenerators.PlatformRequiresVSUserFileGeneration(InPlatforms);
+			bool generateUserFileContent = platformProjectGenerators.PlatformRequiresVSUserFileGeneration(inPlatforms);
 			if (generateUserFileContent)
 			{
 				vcUserFileContent.AppendLine("<?xml version=\"1.0\" encoding=\"utf-8\"?>");
 				vcUserFileContent.AppendLine("<Project ToolsVersion=\"{0}\" xmlns=\"http://schemas.microsoft.com/developer/msbuild/2003\">", VCProjectFileGenerator.GetProjectFileToolVersionString(_projectFileFormat));
 			}
 
-			BuildProjectConfigAndTargetCombinations(InPlatforms, InConfigurations, PlatformProjectGenerators);
+			BuildProjectConfigAndTargetCombinations(inPlatforms, inConfigurations, platformProjectGenerators);
 
 			vcProjectFileContent.AppendLine("  <ItemGroup Label=\"ProjectConfigurations\">");
 
@@ -1037,7 +1037,7 @@ namespace UnrealBuildTool
 			{
 				foreach (UnrealTargetPlatform platform in projectPlatforms)
 				{
-					PlatformProjectGenerator? projGenerator = PlatformProjectGenerators.GetPlatformProjectGenerator(platform, true);
+					PlatformProjectGenerator? projGenerator = platformProjectGenerators.GetPlatformProjectGenerator(platform, true);
 					VSSettings vsSettings = new(platform, UnrealTargetConfiguration.Development, _projectFileFormat, null);
 					if (projGenerator != null && projGenerator.HasVisualStudioSupport(vsSettings))
 					{
@@ -1076,7 +1076,7 @@ namespace UnrealBuildTool
 				foreach (UnrealTargetPlatform platform in projectPlatforms)
 				{
 					VSSettings vsSettings = new(platform, UnrealTargetConfiguration.Development, _projectFileFormat, null);
-					PlatformProjectGenerator? projGenerator = PlatformProjectGenerators.GetPlatformProjectGenerator(platform, true);
+					PlatformProjectGenerator? projGenerator = platformProjectGenerators.GetPlatformProjectGenerator(platform, true);
 					if (projGenerator != null && projGenerator.HasVisualStudioSupport(vsSettings))
 					{
 						projGenerator.GetVisualStudioGlobalProperties(vsSettings, vcProjectFileContent);
@@ -1091,7 +1091,7 @@ namespace UnrealBuildTool
 				if (combination.Platform != null)
 				{
 					UnrealTargetPlatform targetPlatform = combination.Platform.Value;
-					PlatformProjectGenerator? projGenerator = PlatformProjectGenerators.GetPlatformProjectGenerator(targetPlatform, true);
+					PlatformProjectGenerator? projGenerator = platformProjectGenerators.GetPlatformProjectGenerator(targetPlatform, true);
 					if (projGenerator != null)
 					{
 						bool projectPlatformRequiresConfigurationName = false;
@@ -1147,7 +1147,7 @@ namespace UnrealBuildTool
 					string projectPlatformName = platformTuple.Item1;
 					UnrealTargetPlatform targetPlatform = platformTuple.Item2;
 
-					PlatformProjectGenerator? projGenerator = PlatformProjectGenerators.GetPlatformProjectGenerator(targetPlatform, true);
+					PlatformProjectGenerator? projGenerator = platformProjectGenerators.GetPlatformProjectGenerator(targetPlatform, true);
 					if (projGenerator == null)
 					{
 						continue;
@@ -1455,7 +1455,7 @@ namespace UnrealBuildTool
 					tmpVCProjectFileContent[index] = new StringBuilder();
 					tmpVCUserFileContent[index] = new StringBuilder();
 
-					WriteConfiguration(projectName, _projectConfigAndTargetCombinations[index], tmpVCProjectFileContent[index], PlatformProjectGenerators, generateUserFileContent ? tmpVCUserFileContent[index] : null, generateUserFileContent ? vcUserFileSettings : null);
+					WriteConfiguration(projectName, _projectConfigAndTargetCombinations[index], tmpVCProjectFileContent[index], platformProjectGenerators, generateUserFileContent ? tmpVCUserFileContent[index] : null, generateUserFileContent ? vcUserFileSettings : null);
 				});
 
 				for (int index = 0; index < _projectConfigAndTargetCombinations.Count; index++)
@@ -1736,7 +1736,7 @@ namespace UnrealBuildTool
 				foreach (UnrealTargetPlatform platform in projectPlatforms)
 				{
 					VSSettings vsSettings = new(platform, UnrealTargetConfiguration.Development, _projectFileFormat, null);
-					PlatformProjectGenerator? projGenerator = PlatformProjectGenerators.GetPlatformProjectGenerator(platform, true);
+					PlatformProjectGenerator? projGenerator = platformProjectGenerators.GetPlatformProjectGenerator(platform, true);
 					if (projGenerator != null && projGenerator.HasVisualStudioSupport(vsSettings))
 					{
 						// @todo projectfiles: Serious hacks here because we are trying to emit one-time platform-specific sections that need information
@@ -1785,14 +1785,14 @@ namespace UnrealBuildTool
 			else if (vsTestRunSettingsFiles.Length > 1)
 			{
 				string files = String.Join(", ", vsTestRunSettingsFiles.Select(file => file!.FullName));
-				Logger.LogWarning("Inconsistent VSTest run settings files for project '{ProjectFilePath}': {Files}", ProjectFilePath, files);
+				logger.LogWarning("Inconsistent VSTest run settings files for project '{ProjectFilePath}': {Files}", ProjectFilePath, files);
 			}
 
 			if (!IsStubProject)
 			{
 				foreach (UnrealTargetPlatform platform in projectPlatforms)
 				{
-					PlatformProjectGenerator? projGenerator = PlatformProjectGenerators.GetPlatformProjectGenerator(platform, true);
+					PlatformProjectGenerator? projGenerator = platformProjectGenerators.GetPlatformProjectGenerator(platform, true);
 					VSSettings vsSettings = new(platform, UnrealTargetConfiguration.Development, _projectFileFormat, null);
 					if (projGenerator != null && projGenerator.HasVisualStudioSupport(vsSettings))
 					{
@@ -1803,7 +1803,7 @@ namespace UnrealBuildTool
 			vcProjectFileContent.AppendLine("  <ImportGroup Label=\"ExtensionTargets\">");
 			vcProjectFileContent.AppendLine("  </ImportGroup>");
 
-			WriteTargets(projectPlatforms, PlatformProjectGenerators, vcProjectFileContent);
+			WriteTargets(projectPlatforms, platformProjectGenerators, vcProjectFileContent);
 
 			vcProjectFileContent.AppendLine("</Project>");
 
@@ -1817,7 +1817,7 @@ namespace UnrealBuildTool
 			// Save the project file
 			if (success)
 			{
-				success = ProjectFileGenerator.WriteFileIfChanged(ProjectFilePath.FullName, vcProjectFileContent.ToString(), Logger);
+				success = ProjectFileGenerator.WriteFileIfChanged(ProjectFilePath.FullName, vcProjectFileContent.ToString(), logger);
 			}
 
 			// Save the filters file
@@ -1827,11 +1827,11 @@ namespace UnrealBuildTool
 				string vcFiltersFilePath = ProjectFilePath.FullName + ".filters";
 				if (filtersFileIsNeeded)
 				{
-					success = ProjectFileGenerator.WriteFileIfChanged(vcFiltersFilePath, vcFiltersFileContent.ToString(), Logger);
+					success = ProjectFileGenerator.WriteFileIfChanged(vcFiltersFilePath, vcFiltersFileContent.ToString(), logger);
 				}
 				else
 				{
-					Logger.LogDebug("Deleting Visual C++ filters file which is no longer needed: {File}", vcFiltersFilePath);
+					logger.LogDebug("Deleting Visual C++ filters file which is no longer needed: {File}", vcFiltersFilePath);
 
 					// Delete the filters file, if one exists.  We no longer need it
 					try
@@ -1840,7 +1840,7 @@ namespace UnrealBuildTool
 					}
 					catch (Exception)
 					{
-						Logger.LogInformation("Error deleting filters file (file may not be writable): {File}", vcFiltersFilePath);
+						logger.LogInformation("Error deleting filters file (file may not be writable): {File}", vcFiltersFilePath);
 					}
 				}
 			}
@@ -1853,11 +1853,11 @@ namespace UnrealBuildTool
 				// Never overwrite the existing user path as it will cause them to lose their settings
 				if (ProjectFileGenerator.ForceUpdateAllFiles || File.Exists(vcUserFilePath) == false)
 				{
-					success = ProjectFileGenerator.WriteFileIfChanged(vcUserFilePath, vcUserFileContent.ToString(), Logger);
+					success = ProjectFileGenerator.WriteFileIfChanged(vcUserFilePath, vcUserFileContent.ToString(), logger);
 				}
 				else
 				{
-					success = PatchVCUserFile(vcUserFilePath, vcUserFileContent.ToString(), vcUserFileSettings, Logger);
+					success = PatchVCUserFile(vcUserFilePath, vcUserFileContent.ToString(), vcUserFileSettings, logger);
 				}
 			}
 
@@ -1911,13 +1911,13 @@ namespace UnrealBuildTool
 			// Create dictionaries with key == Condition of each <PropertyGroup> and value == <PropertyGroup> XElement itself for both current and new document.
 			Dictionary<string, XElement> currentPropertyGroups = currentContent
 				.Descendants(ns + "PropertyGroup")
-				.Select(Element => (Attribute: Element.Attribute("Condition"), Element))
+				.Select(element => (Attribute: element.Attribute("Condition"), Element: element))
 				.Where(pair => pair.Attribute != null)
 				.ToDictionary(pair => pair.Attribute!.Value, pair => pair.Element);
 
 			Dictionary<string, XElement> newPropertyGroups = newContent
 				.Descendants(ns + "PropertyGroup")
-				.Select(Element => (Attribute: Element.Attribute("Condition"), Element))
+				.Select(element => (Attribute: element.Attribute("Condition"), Element: element))
 				.Where(pair => pair.Attribute != null)
 				.ToDictionary(pair => pair.Attribute!.Value, pair => pair.Element);
 

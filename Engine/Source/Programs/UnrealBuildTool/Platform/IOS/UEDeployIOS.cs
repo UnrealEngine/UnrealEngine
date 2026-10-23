@@ -16,7 +16,7 @@ namespace UnrealBuildTool
 		}
 
 		protected UnrealPluginLanguage? UPL = null;
-		public delegate bool FilenameFilter(string InFilename);
+		public delegate bool FilenameFilter(string inFilename);
 
 		public bool ForDistribution
 		{
@@ -604,30 +604,30 @@ namespace UnrealBuildTool
 			return GeneratePList(projectFile, config, projectDirectory, isUnrealGame, gameName, isClient, projectName, inEngineDir, appDirectory, uplScripts, "", buildAsFramework);
 		}
 
-		public virtual bool GeneratePList(FileReference? ProjectFile, UnrealTargetConfiguration Config, string ProjectDirectory, bool isUnrealGame, string GameName, bool isClient, string ProjectName, string InEngineDir, string AppDirectory, List<string> UPLScripts, string? BundleID, bool buildAsFramework)
+		public virtual bool GeneratePList(FileReference? projectFile, UnrealTargetConfiguration config, string projectDirectory, bool isUnrealGame, string gameName, bool isClient, string projectName, string inEngineDir, string appDirectory, List<string> uplScripts, string? bundleID, bool buildAsFramework)
 		{
 			// remember name with -IOS-Shipping, etc
 			// string ExeName = GameName;
 
 			// strip out the markup
-			GameName = GameName.Split("-".ToCharArray())[0];
+			gameName = gameName.Split("-".ToCharArray())[0];
 
 			List<(string UEArch, string NativeArch)> projectArches = [("None", "None")];
 
-			string uplBuildDir = Path.Combine(ProjectDirectory, "Intermediate", "IOS", "UPLBuild");
+			string uplBuildDir = Path.Combine(projectDirectory, "Intermediate", "IOS", "UPLBuild");
 
-			if(AppleExports.CreatingAppOnWindows(ProjectFile))
+			if(AppleExports.CreatingAppOnWindows(projectFile))
 			{
 				// get the receipt
 				if (isUnrealGame)
 				{
 					//               ReceiptFilename = TargetReceipt.GetDefaultPath(Unreal.EngineDirectory, "UnrealGame", UnrealTargetPlatform.IOS, Config, "");
-					uplBuildDir = Path.Combine(Unreal.EngineDirectory.ToString(), "Intermediate", "IOS-Deploy", "UnrealGame", Config.ToString(), "Payload", "UnrealGame.app");
+					uplBuildDir = Path.Combine(Unreal.EngineDirectory.ToString(), "Intermediate", "IOS-Deploy", "UnrealGame", config.ToString(), "Payload", "UnrealGame.app");
 				}
 				else
 				{
 					//                ReceiptFilename = TargetReceipt.GetDefaultPath(new DirectoryReference(ProjectDirectory), GameName, UnrealTargetPlatform.IOS, Config, "");
-					uplBuildDir = AppDirectory;//Path.Combine(ProjectDirectory, "Binaries", "IOS", "Payload", ProjectName + ".app");
+					uplBuildDir = appDirectory;//Path.Combine(ProjectDirectory, "Binaries", "IOS", "Payload", ProjectName + ".app");
 				}
 			}
 			else
@@ -637,12 +637,12 @@ namespace UnrealBuildTool
 
 			string relativeEnginePath = Unreal.EngineDirectory.MakeRelativeTo(DirectoryReference.GetCurrentDirectory());
 
-			UnrealPluginLanguage upl = new(ProjectFile, UPLScripts, projectArches, null, UnrealTargetPlatform.IOS, Logger);
+			UnrealPluginLanguage upl = new(projectFile, uplScripts, projectArches, null, UnrealTargetPlatform.IOS, Logger);
 
 			// Passing in true for distribution is not ideal here but given the way that ios packaging happens and this call chain it seems unavoidable for now, maybe there is a way to correctly pass it in that I can't find?
-			upl.Init(projectArches.Select(x => x.NativeArch), true, relativeEnginePath, uplBuildDir, ProjectDirectory, Config.ToString(), false);
+			upl.Init(projectArches.Select(x => x.NativeArch), true, relativeEnginePath, uplBuildDir, projectDirectory, config.ToString(), false);
 
-			return GenerateIOSPList(ProjectFile, Config, ProjectDirectory, isUnrealGame, GameName, isClient, ProjectName, InEngineDir, AppDirectory, upl, BundleID, buildAsFramework, Logger);
+			return GenerateIOSPList(projectFile, config, projectDirectory, isUnrealGame, gameName, isClient, projectName, inEngineDir, appDirectory, upl, bundleID, buildAsFramework, Logger);
 		}
 
 		public bool PrepForUATPackageOrDeploy(UnrealTargetConfiguration config, FileReference projectFile, string inProjectName, string inProjectDirectory, FileReference executable, string inEngineDir, bool createStubIPA, TargetReceipt receipt)
@@ -686,11 +686,11 @@ namespace UnrealBuildTool
 			return false;
 		}
 
-		public override bool PrepTargetForDeployment(TargetReceipt Receipt)
+		public override bool PrepTargetForDeployment(TargetReceipt receipt)
 		{
-			List<string> uplScripts = CollectPluginDataPaths(Receipt.AdditionalProperties, Logger);
-			bool buildAsFramework = GetCompileAsDll(Receipt);
-			return PrepTargetForDeployment(Receipt.ProjectFile, Receipt.TargetName, Receipt.BuildProducts.First(x => x.Type == BuildProductType.Executable).Path, Receipt.Configuration, uplScripts, false, "", buildAsFramework);
+			List<string> uplScripts = CollectPluginDataPaths(receipt.AdditionalProperties, Logger);
+			bool buildAsFramework = GetCompileAsDll(receipt);
+			return PrepTargetForDeployment(receipt.ProjectFile, receipt.TargetName, receipt.BuildProducts.First(x => x.Type == BuildProductType.Executable).Path, receipt.Configuration, uplScripts, false, "", buildAsFramework);
 		}
 
 		public bool PrepTargetForDeployment(FileReference? projectFile, string targetName, FileReference executable, UnrealTargetConfiguration configuration, List<string> uplScripts, bool createStubIPA, string? bundleID, bool buildAsFramework)

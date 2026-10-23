@@ -15,82 +15,82 @@ namespace UnrealBuildTool
 		{
 		}
 
-		public override void GetVersionInfo(List<string> Lines)
+		public override void GetVersionInfo(List<string> lines)
 		{
-			base.GetVersionInfo(Lines);
+			base.GetVersionInfo(lines);
 
 			string? gdkEdition = GDKExports.GetSDKVersion();
 			if (gdkEdition != null)
 			{
 				string currentGDKDir = GDKExports.GetCurrentGSDKDir();
-				Lines.Add($"Using GDK version {gdkEdition} ({currentGDKDir}).");
+				lines.Add($"Using GDK version {gdkEdition} ({currentGDKDir}).");
 			}
 			else
 			{
-				Lines.Add("GameDKCoreLatest or GameDKLatest environment variable not found - is the GDK installed?");
+				lines.Add("GameDKCoreLatest or GameDKLatest environment variable not found - is the GDK installed?");
 			}
 		}
 
-		protected override void AppendLinkArguments(LinkEnvironment LinkEnvironment, List<string> Arguments)
+		protected override void AppendLinkArguments(LinkEnvironment linkEnvironment, List<string> arguments)
 		{
-			base.AppendLinkArguments(LinkEnvironment, Arguments);
+			base.AppendLinkArguments(linkEnvironment, arguments);
 
 			// do not strip the PDB path from the executable if we want to debug it (otherwise it can't find the symbols when attempting to debug an installed package build)
-			if (LinkEnvironment.CreateDebugInfo && LinkEnvironment.Configuration != CppConfiguration.Shipping)
+			if (linkEnvironment.CreateDebugInfo && linkEnvironment.Configuration != CppConfiguration.Shipping)
 			{
-				Arguments.Remove("/PDBALTPATH:%_PDB%");
+				arguments.Remove("/PDBALTPATH:%_PDB%");
 			}
 		}
 
-		public override void FinalizeOutput(ReadOnlyTargetRules Target, TargetMakefileBuilder MakefileBuilder, DirectoryReference ExeDir)
+		public override void FinalizeOutput(ReadOnlyTargetRules target, TargetMakefileBuilder makefileBuilder, DirectoryReference exeDir)
 		{
-			base.FinalizeOutput(Target, MakefileBuilder, ExeDir);
+			base.FinalizeOutput(target, makefileBuilder, exeDir);
 
 			// Look up the project
-			FileReference? projectFile = Target.ProjectFile;
+			FileReference? projectFile = target.ProjectFile;
 			if (SupportsContentOnlyProjects)
 			{
-				projectFile = GDKContentOnlyProjectSupport.GetProjectFileFromTarget(Target, Logger) ?? projectFile;
+				projectFile = GDKContentOnlyProjectSupport.GetProjectFileFromTarget(target, Logger) ?? projectFile;
 			}
 
 			// Create a placeholder MicrosoftGame.config to be used during F5 debugging, and for Program targets. It does not reference executables because it could be shared between several configurations.
 			// This allows the game to run while using assets from the Saved/Cooked folder, without needing -basedir= to point to a Staged build
-			if ((Environment.CommandLine.Contains("-frommsbuild", StringComparison.OrdinalIgnoreCase) && projectFile != null) || Target.Type == TargetType.Program)
+			if ((Environment.CommandLine.Contains("-frommsbuild", StringComparison.OrdinalIgnoreCase) && projectFile != null) || target.Type == TargetType.Program)
 			{
-				DirectoryReference executableDirectory = MakefileBuilder.Makefile.ExecutableFile.Directory;
-				Action genAction = GDKGameConfigGeneratorMode.CreateAction(MakefileBuilder, Target.Platform, executableDirectory, Target.Name, projectFile, customConfig:Target.CustomConfig);
+				DirectoryReference executableDirectory = makefileBuilder.Makefile.ExecutableFile.Directory;
+				Action genAction = GDKGameConfigGeneratorMode.CreateAction(makefileBuilder, target.Platform, executableDirectory, target.Name, projectFile, customConfig:target.CustomConfig);
 				genAction.CommandDescription = "Generate MicrosoftGame.config";
 				genAction.CanExecuteInUBA = false; // TODO: Fails with some missing file, revisit
 			}
 		}
 
-		protected override void ModifyFinalLinkArguments(LinkEnvironment LinkEnvironment, List<string> Arguments, bool buildImportLibraryOnly)
+		protected override void ModifyFinalLinkArguments(LinkEnvironment linkEnvironment, List<string> arguments, bool buildImportLibraryOnly)
 		{
-			base.ModifyFinalLinkArguments(LinkEnvironment, Arguments, buildImportLibraryOnly);
+			base.ModifyFinalLinkArguments(linkEnvironment, arguments, buildImportLibraryOnly);
 
 			// optionally audit the GDK editions of any libs we link to
-			GDKEditionAudit.VerifyLinkEnvironment(EnvVars, LinkEnvironment, buildImportLibraryOnly, Logger);
+			GDKEditionAudit.VerifyLinkEnvironment(EnvVars, linkEnvironment, buildImportLibraryOnly, Logger);
 		}
 
-		public override void PrepareRuntimeDependencies(List<RuntimeDependency> RuntimeDependencies, Dictionary<FileReference, FileReference> TargetFileToSourceFile, DirectoryReference ExeDir)
+		public override void PrepareRuntimeDependencies(List<RuntimeDependency> runtimeDependencies, Dictionary<FileReference, FileReference> targetFileToSourceFile, DirectoryReference exeDir)
 		{
-			base.PrepareRuntimeDependencies(RuntimeDependencies, TargetFileToSourceFile, ExeDir);
+			base.PrepareRuntimeDependencies(runtimeDependencies, targetFileToSourceFile, exeDir);
 
 			// optionally audit the GDK editions of any libs we depend on
-			GDKEditionAudit.VerifyRuntimeDependencies(EnvVars, Target.Platform, TargetFileToSourceFile.Values.Distinct(), Logger);
+			GDKEditionAudit.VerifyRuntimeDependencies(EnvVars, Target.Platform, targetFileToSourceFile.Values.Distinct(), Logger);
 		}
 
-		public override void SetUpGlobalEnvironment(ReadOnlyTargetRules Target, CppCompileEnvironment GlobalCompileEnvironment, LinkEnvironment GlobalLinkEnvironment)
+		public override void SetUpGlobalEnvironment(ReadOnlyTargetRules target, CppCompileEnvironment globalCompileEnvironment, LinkEnvironment globalLinkEnvironment)
 		{
-			base.SetUpGlobalEnvironment(Target, GlobalCompileEnvironment, GlobalLinkEnvironment);
+			base.SetUpGlobalEnvironment(target, globalCompileEnvironment, globalLinkEnvironment);
 
 			DirectoryReference? platformGDK = GDKExports.GetCurrentGSDKDirectory();
 			if (platformGDK != null)
 			{
-				GlobalCompileEnvironment.RootPaths.AddFolderName(CppRootPathFolder.PlatformSDK, $"{Target.Platform}SDK");
-				GlobalLinkEnvironment.RootPaths.AddFolderName(CppRootPathFolder.PlatformSDK, $"{Target.Platform}SDK");
-				GlobalCompileEnvironment.RootPaths[CppRootPathFolder.PlatformSDK] = platformGDK;
-				GlobalLinkEnvironment.RootPaths[CppRootPathFolder.PlatformSDK] = platformGDK;
+				globalCompileEnvironment.RootPaths.AddFolderName(CppRootPathFolder.PlatformSDK, $"{target.Platform}SDK");
+				globalLinkEnvironment.RootPaths.AddFolderName(CppRootPathFolder.PlatformSDK, $"{target.Platform}SDK");
+				globalCompileEnvironment.RootPaths[CppRootPathFolder.PlatformSDK] = platformGDK;
+				globalLinkEnvironment.RootPaths[CppRootPathFolder.PlatformSDK] = platformGDK;
 
 				// the directory name is the GDK edition
 				EpicGames.UBA.Utils.RegisterPathHash(platformGDK, platformGDK.GetDirectoryName());

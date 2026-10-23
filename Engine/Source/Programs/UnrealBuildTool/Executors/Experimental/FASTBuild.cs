@@ -488,29 +488,29 @@ namespace UnrealBuildTool
 
 		/// <inheritdoc/>
 		[SupportedOSPlatform("windows")]
-		public override async Task<bool> ExecuteActionsAsync(IEnumerable<LinkedAction> Actions, ILogger Logger)
+		public override async Task<bool> ExecuteActionsAsync(IEnumerable<LinkedAction> actions, ILogger logger)
 		{
-			if (!Actions.Any())
+			if (!actions.Any())
 			{
 				return true;
 			}
 
-			IEnumerable<LinkedAction> compileActions = Actions.Where(action => action.ActionType == ActionType.Compile && action.CanExecuteRemotely && action.CanExecuteRemotelyWithSNDBS);
-			if (compileActions.Any() && DetectBuildType(compileActions, Logger))
+			IEnumerable<LinkedAction> compileActions = actions.Where(action => action.ActionType == ActionType.Compile && action.CanExecuteRemotely && action.CanExecuteRemotelyWithSNDBS);
+			if (compileActions.Any() && DetectBuildType(compileActions, logger))
 			{
 				DateTime startTimeUTC = DateTime.UtcNow;
 				string fastBuildFilePath = Path.Combine(Unreal.EngineDirectory.FullName, "Intermediate", "Build", "fbuild.bff");
-				if (!CreateBffFile(Actions, fastBuildFilePath, Logger))
+				if (!CreateBffFile(actions, fastBuildFilePath, logger))
 				{
 					return false;
 				}
 
-				bool result = ExecuteBffFile(fastBuildFilePath, Logger);
-				_telemetryEvent = new TelemetryExecutorEvent(Name, startTimeUTC, result, Actions.Count(), -1, -1, 0, 0, DateTime.UtcNow, 0, 0);
+				bool result = ExecuteBffFile(fastBuildFilePath, logger);
+				_telemetryEvent = new TelemetryExecutorEvent(Name, startTimeUTC, result, actions.Count(), -1, -1, 0, 0, DateTime.UtcNow, 0, 0);
 				return result;
 			}
 
-			return await _localExecutor.ExecuteActionsAsync(Actions, Logger);
+			return await _localExecutor.ExecuteActionsAsync(actions, logger);
 		}
 
 		private void AddText(string stringToWrite)

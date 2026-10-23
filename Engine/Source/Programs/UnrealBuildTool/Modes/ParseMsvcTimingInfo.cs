@@ -17,14 +17,14 @@ namespace UnrealBuildTool
 
 		const string TimingDataRegex = @"^\t\t(?<Indent>\t*)(?<Name>[^\t]+):\s*(?<Duration>[0-9\.]+)s$";
 
-		public async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
+		public async Task<int> ExecuteAsync(CommandLineArguments arguments, ILogger logger)
 		{
-			FileReference inputFile = Arguments.GetFileReference("-TimingFile=");
+			FileReference inputFile = arguments.GetFileReference("-TimingFile=");
 			string[] allLines = await FileReference.ReadAllLinesAsync(inputFile);
 
 			// If the tracing argument was passed, hand off to the logic to generate a JSON file compatible with 
 			// chrome://tracing
-			if (Arguments.HasOption("-Tracing"))
+			if (arguments.HasOption("-Tracing"))
 			{
 				ParseTimingDataToTracingFiles(inputFile, allLines);
 			}

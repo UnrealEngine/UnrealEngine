@@ -62,10 +62,10 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Entry point for this command.
 		/// </summary>
-		/// <param name="Arguments">List of command line arguments</param>
-		/// <param name="Logger"></param>
+		/// <param name="arguments">List of command line arguments</param>
+		/// <param name="logger"></param>
 		/// <returns>Exit code for the process</returns>
-		abstract Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger);
+		abstract Task<int> ExecuteAsync(CommandLineArguments arguments, ILogger logger);
 	}
 
 	/// <summary>

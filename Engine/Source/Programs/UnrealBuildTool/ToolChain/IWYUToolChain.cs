@@ -82,46 +82,46 @@ namespace UnrealBuildTool
 		private bool IsAppleTarget => _targetPlatform == UnrealTargetPlatform.Mac || _targetPlatform == UnrealTargetPlatform.IOS;
 		private AppleToolChain AppleInnerToolChain => (AppleToolChain)_innerToolChain;
 
-		public override void SetUpGlobalEnvironment(ReadOnlyTargetRules Target, CppCompileEnvironment GlobalCompileEnvironment, LinkEnvironment GlobalLinkEnvironment)
+		public override void SetUpGlobalEnvironment(ReadOnlyTargetRules target, CppCompileEnvironment globalCompileEnvironment, LinkEnvironment globalLinkEnvironment)
 		{
-			base.SetUpGlobalEnvironment(Target, GlobalCompileEnvironment, GlobalLinkEnvironment);
+			base.SetUpGlobalEnvironment(target, globalCompileEnvironment, globalLinkEnvironment);
 			if (IsAppleTarget)
 			{
 				// The Apple toolchain builds the compile arguments, so it needs its own global state too (and registers the Xcode root path)
-				_innerToolChain.SetUpGlobalEnvironment(Target, GlobalCompileEnvironment, GlobalLinkEnvironment);
+				_innerToolChain.SetUpGlobalEnvironment(target, globalCompileEnvironment, globalLinkEnvironment);
 			}
 		}
 
-		public override CppCompileEnvironment CreateSharedResponseFile(CppCompileEnvironment CompileEnvironment, FileReference OutResponseFile, IActionGraphBuilder Graph)
+		public override CppCompileEnvironment CreateSharedResponseFile(CppCompileEnvironment compileEnvironment, FileReference outResponseFile, IActionGraphBuilder graph)
 		{
 			// Apple compiles each architecture separately below this point, so the per-architecture -arch/-target/-isysroot
 			// can't go in a shared file (and building them for a multi-architecture environment throws)
-			if (IsAppleTarget && CompileEnvironment.Architectures.bIsMultiArch)
+			if (IsAppleTarget && compileEnvironment.Architectures.bIsMultiArch)
 			{
-				return CompileEnvironment;
+				return compileEnvironment;
 			}
-			return base.CreateSharedResponseFile(CompileEnvironment, OutResponseFile, Graph);
+			return base.CreateSharedResponseFile(compileEnvironment, outResponseFile, graph);
 		}
 
-		protected override CPPOutput CompileCPPFiles(CppCompileEnvironment CompileEnvironment, IEnumerable<FileItem> InputFiles, DirectoryReference OutputDir, string ModuleName, IActionGraphBuilder Graph)
+		protected override CPPOutput CompileCPPFiles(CppCompileEnvironment compileEnvironment, IEnumerable<FileItem> inputFiles, DirectoryReference outputDir, string moduleName, IActionGraphBuilder graph)
 		{
 			if (!IsAppleTarget)
 			{
-				return base.CompileCPPFiles(CompileEnvironment, InputFiles, OutputDir, ModuleName, Graph);
+				return base.CompileCPPFiles(compileEnvironment, inputFiles, outputDir, moduleName, graph);
 			}
 
 			// Zipped frameworks (MarketplaceKit's, for one) must be extracted before anything compiles against their headers
-			List<FileItem> frameworkTokenFiles = AppleInnerToolChain.ExtractZippedFrameworksIWYU(CompileEnvironment, Graph);
-			CppCompileEnvironment appleCompileEnvironment = new(CompileEnvironment);
+			List<FileItem> frameworkTokenFiles = AppleInnerToolChain.ExtractZippedFrameworksIWYU(compileEnvironment, graph);
+			CppCompileEnvironment appleCompileEnvironment = new(compileEnvironment);
 			appleCompileEnvironment.AdditionalPrerequisites.AddRange(frameworkTokenFiles);
 
 			// WhyInclude has nothing to analyze in Swift and would read it as C++, but the module's C++ includes the
 			// <Module>-Swift.h that swiftc generates from it, so only that header is generated
-			List<FileItem> swiftFiles = [.. InputFiles.Where(x => x.HasExtension(".swift"))];
-			CPPOutput result = base.CompileCPPFiles(appleCompileEnvironment, InputFiles.Where(x => !x.HasExtension(".swift")), OutputDir, ModuleName, Graph);
+			List<FileItem> swiftFiles = [.. inputFiles.Where(x => x.HasExtension(".swift"))];
+			CPPOutput result = base.CompileCPPFiles(appleCompileEnvironment, inputFiles.Where(x => !x.HasExtension(".swift")), outputDir, moduleName, graph);
 			if (swiftFiles.Count > 0)
 			{
-				AppleInnerToolChain.GenerateSwiftBridgingHeaderIWYU(CompileEnvironment, swiftFiles, frameworkTokenFiles, OutputDir, ModuleName, Graph, result);
+				AppleInnerToolChain.GenerateSwiftBridgingHeaderIWYU(compileEnvironment, swiftFiles, frameworkTokenFiles, outputDir, moduleName, graph, result);
 			}
 			return result;
 		}
@@ -157,38 +157,38 @@ namespace UnrealBuildTool
 			return new ClangToolChainInfo(s_whyIncludePath.Directory, s_whyIncludePath, s_whyIncludePath, Logger);
 		}
 
-		protected override bool TrackCompilerAsPrerequisite(CppCompileEnvironment CompileEnvironment)
+		protected override bool TrackCompilerAsPrerequisite(CppCompileEnvironment compileEnvironment)
 		{
 			return true;
 		}
 
-		protected override string GetFileNameFromExtension(string AbsolutePath, string Extension)
+		protected override string GetFileNameFromExtension(string absolutePath, string extension)
 		{
-			string fileName = Path.GetFileName(AbsolutePath);
+			string fileName = Path.GetFileName(absolutePath);
 
-			if (Extension == ".o")
+			if (extension == ".o")
 			{
 				// WhyInclude writes a .wio record (read through Modes/WhyIncludeLibrary.cs)
-				Extension = ".wio";
+				extension = ".wio";
 			}
 
-			return fileName + Extension;
+			return fileName + extension;
 		}
 
         /// <inheritdoc/>
-        public override string NormalizeCommandLinePath(FileSystemReference Reference, CppRootPaths RootPath)
+        public override string NormalizeCommandLinePath(FileSystemReference reference, CppRootPaths rootPath)
 		{
-			if (RootPath.GetVfsOverlayPath(Reference, out string? vfsPath))
+			if (rootPath.GetVfsOverlayPath(reference, out string? vfsPath))
 			{
 				return vfsPath;
 			}
-			return Reference.FullName.Replace('\\', '/');
+			return reference.FullName.Replace('\\', '/');
 		}
 
 		/// <inheritdoc/>
-		public override string NormalizeCommandLinePath(FileItem Item, CppRootPaths RootPath)
+		public override string NormalizeCommandLinePath(FileItem item, CppRootPaths rootPath)
 		{
-			return NormalizeCommandLinePath(Item.Location, RootPath);
+			return NormalizeCommandLinePath(item.Location, rootPath);
 		}
 
 		// Code below here is mostly copy-pasted from LinuxToolChain.
@@ -205,263 +205,263 @@ namespace UnrealBuildTool
 			return false;
 		}
 
-		protected override void GetCompileArguments_Global(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
+		protected override void GetCompileArguments_Global(CppCompileEnvironment compileEnvironment, List<string> arguments)
 		{
-			if (CompileEnvironment.HasSharedResponseFile)
+			if (compileEnvironment.HasSharedResponseFile)
 			{
 				return;
 			}
 
-			Arguments.Add(GetPreprocessorDefinitionArgument("UE_DIRECT_HEADER_COMPILE=1"));
-			Arguments.Add(GetPreprocessorDefinitionArgument("PLATFORM_COMPILER_IWYU=1"));
+			arguments.Add(GetPreprocessorDefinitionArgument("UE_DIRECT_HEADER_COMPILE=1"));
+			arguments.Add(GetPreprocessorDefinitionArgument("PLATFORM_COMPILER_IWYU=1"));
 
-			Arguments.Add("-Xiwyu --mapping_file=" + _iwyuMappingFile);
-			Arguments.Add("-Xiwyu --no_default_mappings");
-			Arguments.Add("-Xiwyu --prefix_header_includes=keep");
-			Arguments.Add("-Xiwyu --cxx17ns");
-			Arguments.Add("-Xiwyu --expand_reasons");
+			arguments.Add("-Xiwyu --mapping_file=" + _iwyuMappingFile);
+			arguments.Add("-Xiwyu --no_default_mappings");
+			arguments.Add("-Xiwyu --prefix_header_includes=keep");
+			arguments.Add("-Xiwyu --cxx17ns");
+			arguments.Add("-Xiwyu --expand_reasons");
 			// The .wio carries the service-level data WhyIncludeService reads besides what IWYUMode reads; its reasons are
 			// filtered to the ones the service shows. --project_options goes per action (GetCompileArguments_FileType).
-			Arguments.Add("-Xiwyu --service_data");
-			Arguments.Add("-Xiwyu --reason_filter=service");
-			Arguments.Add($"-Xiwyu --wio_format={WioFormatVersion}");
+			arguments.Add("-Xiwyu --service_data");
+			arguments.Add("-Xiwyu --reason_filter=service");
+			arguments.Add($"-Xiwyu --wio_format={WioFormatVersion}");
 
-			CompileEnvironment.CppCompileWarnings.UnusedWarningLevel = WarningLevel.Off;
+			compileEnvironment.CppCompileWarnings.UnusedWarningLevel = WarningLevel.Off;
 
-			Arguments.Add("-Wno-delete-incomplete");
-			Arguments.Add("-Wno-unknown-warning-option");
+			arguments.Add("-Wno-delete-incomplete");
+			arguments.Add("-Wno-unknown-warning-option");
 
 			// clang's MSVC driver only suppresses its default -fdelayed-template-parsing when /std: is spelled exactly like an
 			// entry in its HaveCxx20 list, which has "c++23" but not the "c++23preview" that Cpp23 emits. Delayed parsing leaves
 			// the body of any template this translation unit never instantiates unparsed, so WhyInclude cannot see the uses inside it
 			// and will not count them towards keeping an include.
 			// Drop this once the driver recognises the spelling (Clang 22+), or once Cpp23 stops emitting the preview form.
-			Arguments.Add("-fno-delayed-template-parsing");
+			arguments.Add("-fno-delayed-template-parsing");
 
 			if (_targetPlatform == UnrealTargetPlatform.Win64)
 			{
-				Arguments.Add("--driver-mode=cl");
+				arguments.Add("--driver-mode=cl");
 				VCToolChain vcToolChain = (VCToolChain)_innerToolChain;
-				vcToolChain.AppendCLArguments_GlobalIWYU(CompileEnvironment, Arguments);
+				vcToolChain.AppendCLArguments_GlobalIWYU(compileEnvironment, arguments);
 			}
 			else if (IsAppleTarget)
 			{
 				// Everything an Apple compile gets (includes, definitions, warnings, exceptions, target triple, -isysroot, -F),
 				// built by the Apple toolchain itself so it can't drift from a real build
-				CompileEnvironment.CppCompileWarnings.ShadowVariableWarningLevel = WarningLevel.Off;
+				compileEnvironment.CppCompileWarnings.ShadowVariableWarningLevel = WarningLevel.Off;
 				// Unreachable code says nothing about includes, and IOS-only paths after noreturn calls trip it
-				CompileEnvironment.CppCompileWarnings.UnreachableCodeWarningLevel = WarningLevel.Off;
-				AppleInnerToolChain.AppendCompileArguments_GlobalIWYU(CompileEnvironment, Arguments);
-				Arguments.Add("-Wno-undefined-bool-conversion");
-				Arguments.Add("-Wno-deprecated-anon-enum-enum-conversion");
-				Arguments.Add("-Wno-ambiguous-reversed-operator");
+				compileEnvironment.CppCompileWarnings.UnreachableCodeWarningLevel = WarningLevel.Off;
+				AppleInnerToolChain.AppendCompileArguments_GlobalIWYU(compileEnvironment, arguments);
+				arguments.Add("-Wno-undefined-bool-conversion");
+				arguments.Add("-Wno-deprecated-anon-enum-enum-conversion");
+				arguments.Add("-Wno-ambiguous-reversed-operator");
 				// Headers are compiled through .h.cpp wrappers, which take the .cpp arguments, so add these globally as Linux does
-				ClangWarnings.GetHeaderDisabledWarnings(Arguments);
+				ClangWarnings.GetHeaderDisabledWarnings(arguments);
 
 				// The driver picks its mode from the executable name, which WhyInclude doesn't map to one
-				Arguments.Add("--driver-mode=g++");
+				arguments.Add("--driver-mode=g++");
 
 				// WhyInclude stops after analysis, so -c and friends would warn on every action
-				Arguments.Add("-Qunused-arguments");
+				arguments.Add("-Qunused-arguments");
 			}
 			else
 			{
-				base.GetCompileArguments_Global(CompileEnvironment, Arguments);
+				base.GetCompileArguments_Global(compileEnvironment, arguments);
 
 				if (_targetPlatform == UnrealTargetPlatform.Linux)
 				{
-					Arguments.Add("-DUSE_EVENT_LOGGING=0");
+					arguments.Add("-DUSE_EVENT_LOGGING=0");
 
 					// The driver picks its mode from the executable name, which WhyInclude doesn't map to one
-					Arguments.Add("--driver-mode=g++");
+					arguments.Add("--driver-mode=g++");
 
 					// WhyInclude stops after analysis, so -c and friends would warn on every action
-					Arguments.Add("-Qunused-arguments");
+					arguments.Add("-Qunused-arguments");
 
-					if (CompileEnvironment.Architecture == UnrealArch.X64)
+					if (compileEnvironment.Architecture == UnrealArch.X64)
 					{
-						Arguments.Add("-mssse3");
+						arguments.Add("-mssse3");
 					}
 
 					if (ShouldUseLibcxx())
 					{
-						Arguments.Add("-nostdinc++");
+						arguments.Add("-nostdinc++");
 
 						LinuxPlatformSDK platformSDK = new(Logger);
-						DirectoryReference? baseLinuxPath = platformSDK.GetBaseLinuxPathForArchitecture(CompileEnvironment.Architecture);
+						DirectoryReference? baseLinuxPath = platformSDK.GetBaseLinuxPathForArchitecture(compileEnvironment.Architecture);
 						if (baseLinuxPath != null)
 						{
-							Arguments.Add(GetSystemIncludePathArgument(DirectoryReference.Combine(baseLinuxPath, "include"), CompileEnvironment));
-							Arguments.Add(GetSystemIncludePathArgument(DirectoryReference.Combine(baseLinuxPath, "include", "c++", "v1"), CompileEnvironment));
+							arguments.Add(GetSystemIncludePathArgument(DirectoryReference.Combine(baseLinuxPath, "include"), compileEnvironment));
+							arguments.Add(GetSystemIncludePathArgument(DirectoryReference.Combine(baseLinuxPath, "include", "c++", "v1"), compileEnvironment));
 						}
 					}
 
-					Arguments.Add("-fno-math-errno");               // do not assume that math ops have side effects
+					arguments.Add("-fno-math-errno");               // do not assume that math ops have side effects
 
-					Arguments.Add(GetRTTIFlag(CompileEnvironment)); // flag for run-time type info
+					arguments.Add(GetRTTIFlag(compileEnvironment)); // flag for run-time type info
 
 					if (true)//CrossCompiling())
 					{
-						Arguments.Add($"-target {CompileEnvironment.Architecture.LinuxName}");        // Set target triple
-						Arguments.AddRange(_crossCompilingArguments);
+						arguments.Add($"-target {compileEnvironment.Architecture.LinuxName}");        // Set target triple
+						arguments.AddRange(_crossCompilingArguments);
 					}
 
-					if (CompileEnvironment.HideSymbolsByDefault)
+					if (compileEnvironment.HideSymbolsByDefault)
 					{
-						Arguments.Add("-fvisibility-ms-compat");
-						Arguments.Add("-fvisibility-inlines-hidden");
+						arguments.Add("-fvisibility-ms-compat");
+						arguments.Add("-fvisibility-inlines-hidden");
 					}
 				}
 			}
 		}
 
-		protected override void GetCompileArguments_WarningsAndErrors(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
+		protected override void GetCompileArguments_WarningsAndErrors(CppCompileEnvironment compileEnvironment, List<string> arguments)
 		{
 			if (_targetPlatform == UnrealTargetPlatform.Linux)
 			{
-				CompileEnvironment.CppCompileWarnings.ShadowVariableWarningLevel = WarningLevel.Off;
-				base.GetCompileArguments_WarningsAndErrors(CompileEnvironment, Arguments);
-				Arguments.Add("-Wno-undefined-bool-conversion");
-				Arguments.Add("-Wno-deprecated-anon-enum-enum-conversion");
-				Arguments.Add("-Wno-ambiguous-reversed-operator");
-				ClangWarnings.GetHeaderDisabledWarnings(Arguments);
+				compileEnvironment.CppCompileWarnings.ShadowVariableWarningLevel = WarningLevel.Off;
+				base.GetCompileArguments_WarningsAndErrors(compileEnvironment, arguments);
+				arguments.Add("-Wno-undefined-bool-conversion");
+				arguments.Add("-Wno-deprecated-anon-enum-enum-conversion");
+				arguments.Add("-Wno-ambiguous-reversed-operator");
+				ClangWarnings.GetHeaderDisabledWarnings(arguments);
 			}
 		}
 
 		// IWYU can't link
-		public override FileItem LinkFiles(LinkEnvironment LinkEnvironment, bool buildImportLibraryOnly, IActionGraphBuilder Graph)
+		public override FileItem LinkFiles(LinkEnvironment linkEnvironment, bool buildImportLibraryOnly, IActionGraphBuilder graph)
 		{
 			throw new BuildException("Unable to link with IWYU toolchain.");
 		}
 
-		protected override void GetCompileArguments_H(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
+		protected override void GetCompileArguments_H(CppCompileEnvironment compileEnvironment, List<string> arguments)
 		{
 			if (_targetPlatform == UnrealTargetPlatform.Linux)
 			{
-				base.GetCompileArguments_H(CompileEnvironment, Arguments);
+				base.GetCompileArguments_H(compileEnvironment, arguments);
 			}
 			else if (IsAppleTarget)
 			{
-				AppleInnerToolChain.AppendCompileArguments_HIWYU(CompileEnvironment, Arguments);
+				AppleInnerToolChain.AppendCompileArguments_HIWYU(compileEnvironment, arguments);
 			}
 			else
 			{
-				((VCToolChain)_innerToolChain).AppendCLArguments_H(CompileEnvironment, Arguments);
+				((VCToolChain)_innerToolChain).AppendCLArguments_H(compileEnvironment, arguments);
 			}
 		}
 
-		protected override void GetCompileArguments_CPP(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
+		protected override void GetCompileArguments_CPP(CppCompileEnvironment compileEnvironment, List<string> arguments)
 		{
 			if (_targetPlatform == UnrealTargetPlatform.Linux)
 			{
-				base.GetCompileArguments_CPP(CompileEnvironment, Arguments);
+				base.GetCompileArguments_CPP(compileEnvironment, arguments);
 			}
 			else if (IsAppleTarget)
 			{
-				AppleInnerToolChain.AppendCompileArguments_CPPIWYU(CompileEnvironment, Arguments);
+				AppleInnerToolChain.AppendCompileArguments_CPPIWYU(compileEnvironment, arguments);
 			}
 			else
 			{
-				((VCToolChain)_innerToolChain).AppendCLArguments_CPP(CompileEnvironment, Arguments);
+				((VCToolChain)_innerToolChain).AppendCLArguments_CPP(compileEnvironment, arguments);
 			}
 		}
 
-		protected override void GetCompileArguments_C(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
+		protected override void GetCompileArguments_C(CppCompileEnvironment compileEnvironment, List<string> arguments)
 		{
 			if (_targetPlatform == UnrealTargetPlatform.Linux)
 			{
-				base.GetCompileArguments_C(CompileEnvironment, Arguments);
+				base.GetCompileArguments_C(compileEnvironment, arguments);
 			}
 			else if (IsAppleTarget)
 			{
-				AppleInnerToolChain.AppendCompileArguments_CIWYU(CompileEnvironment, Arguments);
+				AppleInnerToolChain.AppendCompileArguments_CIWYU(compileEnvironment, arguments);
 			}
 			else
 			{
-				((VCToolChain)_innerToolChain).AppendCLArguments_C(CompileEnvironment, Arguments);
+				((VCToolChain)_innerToolChain).AppendCLArguments_C(compileEnvironment, arguments);
 			}
 		}
 
-		protected override void GetCompileArguments_MM(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
+		protected override void GetCompileArguments_MM(CppCompileEnvironment compileEnvironment, List<string> arguments)
 		{
 			if (IsAppleTarget)
 			{
-				AppleInnerToolChain.AppendCompileArguments_MMIWYU(CompileEnvironment, Arguments);
+				AppleInnerToolChain.AppendCompileArguments_MMIWYU(compileEnvironment, arguments);
 			}
 			else
 			{
-				base.GetCompileArguments_MM(CompileEnvironment, Arguments);
+				base.GetCompileArguments_MM(compileEnvironment, arguments);
 			}
 		}
 
-		protected override void GetCompileArguments_M(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
+		protected override void GetCompileArguments_M(CppCompileEnvironment compileEnvironment, List<string> arguments)
 		{
 			if (IsAppleTarget)
 			{
-				AppleInnerToolChain.AppendCompileArguments_MIWYU(CompileEnvironment, Arguments);
+				AppleInnerToolChain.AppendCompileArguments_MIWYU(compileEnvironment, arguments);
 			}
 			else
 			{
-				base.GetCompileArguments_M(CompileEnvironment, Arguments);
+				base.GetCompileArguments_M(compileEnvironment, arguments);
 			}
 		}
 
-		protected override void GetCompileArguments_AdditionalArgs(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
+		protected override void GetCompileArguments_AdditionalArgs(CppCompileEnvironment compileEnvironment, List<string> arguments)
 		{
 			if (IsAppleTarget)
 			{
 				// MacToolChain re-quotes -D values in the module's additional arguments, so the Apple toolchain builds these too
-				AppleInnerToolChain.AppendCompileArguments_AdditionalArgsIWYU(CompileEnvironment, Arguments);
+				AppleInnerToolChain.AppendCompileArguments_AdditionalArgsIWYU(compileEnvironment, arguments);
 			}
 			else
 			{
-				base.GetCompileArguments_AdditionalArgs(CompileEnvironment, Arguments);
+				base.GetCompileArguments_AdditionalArgs(compileEnvironment, arguments);
 			}
 		}
 
-		protected override string GetForceIncludeFileArgument(FileReference ForceIncludeFile, CppCompileEnvironment CompileEnvironment)
+		protected override string GetForceIncludeFileArgument(FileReference forceIncludeFile, CppCompileEnvironment compileEnvironment)
 		{
 			if (_targetPlatform == UnrealTargetPlatform.Linux || IsAppleTarget)
 			{
-				return base.GetForceIncludeFileArgument(ForceIncludeFile, CompileEnvironment);
+				return base.GetForceIncludeFileArgument(forceIncludeFile, compileEnvironment);
 			}
 			else
 			{
-				return $"/FI\"{NormalizeCommandLinePath(ForceIncludeFile, CompileEnvironment.RootPaths)}\"";
+				return $"/FI\"{NormalizeCommandLinePath(forceIncludeFile, compileEnvironment.RootPaths)}\"";
 			}
 		}
 
-		protected override FileItem GetCompileArguments_FileType(CppCompileEnvironment CompileEnvironment, FileItem SourceFile, DirectoryReference OutputDir, List<string> Arguments, Action CompileAction, CPPOutput CompileResult)
+		protected override FileItem GetCompileArguments_FileType(CppCompileEnvironment compileEnvironment, FileItem sourceFile, DirectoryReference outputDir, List<string> arguments, Action compileAction, CPPOutput compileResult)
 		{
-			FileItem fileItem = base.GetCompileArguments_FileType(CompileEnvironment, SourceFile, OutputDir, Arguments, CompileAction, CompileResult);
+			FileItem fileItem = base.GetCompileArguments_FileType(compileEnvironment, sourceFile, outputDir, arguments, compileAction, compileResult);
 
-			CompileAction.PrerequisiteItems.Add(_iwyuMappingFileItem);
+			compileAction.PrerequisiteItems.Add(_iwyuMappingFileItem);
 
-			Arguments.Add($"-Xiwyu --write_json_path=\"{fileItem.AbsolutePath.Replace('\\', '/')}\"");
+			arguments.Add($"-Xiwyu --write_json_path=\"{fileItem.AbsolutePath.Replace('\\', '/')}\"");
 			// Per action, not in the shared response file, so tools that rewrite an action's response file see it
-			Arguments.Add("-Xiwyu --project_options=whyinclude:unreal.json");
-			bool isHeaderCpp = SourceFile.HasExtension(".cpp") && SourceFile.Name.EndsWith(".h.cpp", StringComparison.Ordinal);
-			if (SourceFile.HasExtension(".cpp") && !isHeaderCpp)
+			arguments.Add("-Xiwyu --project_options=whyinclude:unreal.json");
+			bool isHeaderCpp = sourceFile.HasExtension(".cpp") && sourceFile.Name.EndsWith(".h.cpp", StringComparison.Ordinal);
+			if (sourceFile.HasExtension(".cpp") && !isHeaderCpp)
 			{
-				if (CompileEnvironment.FileInlineSourceMap.TryGetValue(SourceFile, out HashSet<FileItem>? inlinedFiles))
+				if (compileEnvironment.FileInlineSourceMap.TryGetValue(sourceFile, out HashSet<FileItem>? inlinedFiles))
 				{
 					foreach (FileItem inlinedFile in inlinedFiles)
 					{
-						Arguments.Add($"-Xiwyu --check_also=\"{inlinedFile.FullName.Replace('\\', '/')}\"");
+						arguments.Add($"-Xiwyu --check_also=\"{inlinedFile.FullName.Replace('\\', '/')}\"");
 					}
 				}
 
 				// Module.<Module>.gen.<N>.cpp unity blobs are written asynchronously while the makefile is
 				// still being created, so reading their includes here can throw FileNotFoundException.
 				// Skipping them costs nothing: every include in such a blob is itself a .gen.cpp.
-				bool isUnityFile = SourceFile.Name.StartsWith(Unity.ModulePrefix, StringComparison.Ordinal);
-				if (SourceFile.Name != "SingleFile.cpp" && !isUnityFile && !SourceFile.Name.EndsWith(".gen.cpp", StringComparison.Ordinal))
+				bool isUnityFile = sourceFile.Name.StartsWith(Unity.ModulePrefix, StringComparison.Ordinal);
+				if (sourceFile.Name != "SingleFile.cpp" && !isUnityFile && !sourceFile.Name.EndsWith(".gen.cpp", StringComparison.Ordinal))
 				{
-					foreach (string include in CompileEnvironment.MetadataCache.GetHeaderIncludes(SourceFile))
+					foreach (string include in compileEnvironment.MetadataCache.GetHeaderIncludes(sourceFile))
 					{
 						if (include.EndsWith(".ipp", StringComparison.Ordinal))
 						{
-							Arguments.Add($"-Xiwyu --check_also=*/{include.Replace('\\', '/')}");
+							arguments.Add($"-Xiwyu --check_also=*/{include.Replace('\\', '/')}");
 						}
 					}
 				}
@@ -469,20 +469,20 @@ namespace UnrealBuildTool
 			else
 			{
 				// We want to build header files (and .h.cpp wrappers) first
-				CompileAction.IsHighPriority = true;
-				Arguments.Add($"-Xiwyu --check_also=*/{SourceFile.Location.GetFileNameWithoutAnyExtensions()}.generated.h");
-				if (CompileEnvironment.HeaderCppGeneratedCppMap != null && CompileEnvironment.HeaderCppGeneratedCppMap.TryGetValue(SourceFile, out FileItem? generatedCppFile))
+				compileAction.IsHighPriority = true;
+				arguments.Add($"-Xiwyu --check_also=*/{sourceFile.Location.GetFileNameWithoutAnyExtensions()}.generated.h");
+				if (compileEnvironment.HeaderCppGeneratedCppMap != null && compileEnvironment.HeaderCppGeneratedCppMap.TryGetValue(sourceFile, out FileItem? generatedCppFile))
 				{
-					Arguments.Add($"-Xiwyu --include_for=\"{generatedCppFile.FullName.Replace('\\', '/')}\"");
+					arguments.Add($"-Xiwyu --include_for=\"{generatedCppFile.FullName.Replace('\\', '/')}\"");
 				}
 			}
 			// The returned item only names the response file (<X>.iwyu.rsp); the output is <X>.wio
 			return FileItem.GetItemByFileReference(fileItem.Location.ChangeExtension(".iwyu"));
 		}
 
-		protected override string GetDepencenciesListFileArgument(FileItem DependencyListFile, CppCompileEnvironment CompileEnvironment)
+		protected override string GetDepencenciesListFileArgument(FileItem dependencyListFile, CppCompileEnvironment compileEnvironment)
 		{
-			string result = base.GetDepencenciesListFileArgument(DependencyListFile, CompileEnvironment);
+			string result = base.GetDepencenciesListFileArgument(dependencyListFile, compileEnvironment);
 
 			if (_targetPlatform == UnrealTargetPlatform.Win64)
 			{
@@ -492,13 +492,13 @@ namespace UnrealBuildTool
 		}
 
 		public override void SetEnvironmentVariables() => _innerToolChain.SetEnvironmentVariables();
-		public override void GenerateTypeLibraryHeader(CppCompileEnvironment CompileEnvironment, ModuleRules.TypeLibrary TypeLibrary, FileReference OutputFile, FileReference? OutputHeader, IActionGraphBuilder Graph) => _innerToolChain.GenerateTypeLibraryHeader(CompileEnvironment, TypeLibrary, OutputFile, OutputHeader, Graph);
-		public override List<string> GetISPCCompileTargets(UnrealTargetPlatform Platform, UnrealArch Arch) => _innerToolChain.GetISPCCompileTargets(Platform, Arch);
-		public override string GetISPCOSTarget(UnrealTargetPlatform Platform) => _innerToolChain.GetISPCOSTarget(Platform);
-		public override string GetISPCArchTarget(UnrealTargetPlatform Platform, UnrealArch Arch) => _innerToolChain.GetISPCArchTarget(Platform, Arch);
-		public override string? GetISPCCpuTarget(UnrealTargetPlatform Platform) => _innerToolChain.GetISPCCpuTarget(Platform);
-		public override string GetISPCObjectFileFormat(UnrealTargetPlatform Platform) => _innerToolChain.GetISPCObjectFileFormat(Platform);
-		public override string GetISPCObjectFileSuffix(UnrealTargetPlatform Platform) => _innerToolChain.GetISPCObjectFileSuffix(Platform);
+		public override void GenerateTypeLibraryHeader(CppCompileEnvironment compileEnvironment, ModuleRules.TypeLibrary typeLibrary, FileReference outputFile, FileReference? outputHeader, IActionGraphBuilder graph) => _innerToolChain.GenerateTypeLibraryHeader(compileEnvironment, typeLibrary, outputFile, outputHeader, graph);
+		public override List<string> GetISPCCompileTargets(UnrealTargetPlatform platform, UnrealArch arch) => _innerToolChain.GetISPCCompileTargets(platform, arch);
+		public override string GetISPCOSTarget(UnrealTargetPlatform platform) => _innerToolChain.GetISPCOSTarget(platform);
+		public override string GetISPCArchTarget(UnrealTargetPlatform platform, UnrealArch arch) => _innerToolChain.GetISPCArchTarget(platform, arch);
+		public override string? GetISPCCpuTarget(UnrealTargetPlatform platform) => _innerToolChain.GetISPCCpuTarget(platform);
+		public override string GetISPCObjectFileFormat(UnrealTargetPlatform platform) => _innerToolChain.GetISPCObjectFileFormat(platform);
+		public override string GetISPCObjectFileSuffix(UnrealTargetPlatform platform) => _innerToolChain.GetISPCObjectFileSuffix(platform);
 		public override string GetExtraLinkFileExtension() => _innerToolChain.GetExtraLinkFileExtension();
 	}
 }

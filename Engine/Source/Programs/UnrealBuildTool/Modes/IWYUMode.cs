@@ -239,12 +239,12 @@ namespace UnrealBuildTool
 		/// True if its .wio marks it a monolithic header (FILES flag MonolithicHeader: it expands a macro the project option monolithicHeaderMacros
 		/// lists). UpdateFiles never rewrites it; the files including it are rewritten instead.
 		/// </summary>
-		public bool bMonolithicHeader;
+		public bool MonolithicHeader;
 
 		/// <summary>
 		/// True if the .wio states needs and seen include lines (schema revision 63): <see cref="Includes"/> are then the needs, and only seen includes are removed
 		/// </summary>
-		public bool bHasNeeds;
+		public bool HasNeeds;
 
 		/// <summary>
 		/// True if a rewritten file recommends this one, the only case where <see cref="SeenTransitiveIncludes"/> is read.
@@ -314,33 +314,33 @@ namespace UnrealBuildTool
 
 		/// <summary>
 		/// Reads the .wio record of one action through WhyInclude.Ubt.dll: its files in order (main file last) with their includes, forward
-		/// declarations, seen and missing includes, and reasons when bReadReasons is set. The include graph goes into includeGraph.
+		/// declarations, seen and missing includes, and reasons when readReasons is set. The include graph goes into includeGraph.
 		/// </summary>
-		public static IWYUFile FromWio(string wioPath, bool bReadReasons, ConcurrentDictionary<string, ConcurrentDictionary<string, byte>> includeGraph)
+		public static IWYUFile FromWio(string wioPath, bool readReasons, ConcurrentDictionary<string, ConcurrentDictionary<string, byte>> includeGraph)
 		{
 			IWYUFile result = new() { Name = wioPath };
 			IWYUInfo? info = null;
 			List<string>? reasons = null;
 			Dictionary<IWYUInfo, List<IWYUIncludeEntry>> needs = [];
-			bool bStatesLines = false;
+			bool statesLines = false;
 			WhyIncludeLibrary.ReadWio(wioPath,
 				file =>
 				{
-					info = new() { File = file.file, bMonolithicHeader = file.bMonolithicHeader };
-					info.Includes.Capacity = file.includeCount;
-					info.ForwardDeclarations.Capacity = file.forwardCount;
-					info.IncludesSeenInFile.Capacity = file.seenCount;
-					info.MissingIncludes.Capacity = file.missingCount;
+					info = new() { File = file.File, MonolithicHeader = file.MonolithicHeader };
+					info.Includes.Capacity = file.IncludeCount;
+					info.ForwardDeclarations.Capacity = file.ForwardCount;
+					info.IncludesSeenInFile.Capacity = file.SeenCount;
+					info.MissingIncludes.Capacity = file.MissingCount;
 					result.Files.Add(info);
 				},
 				include =>
 				{
-					bStatesLines |= include.line > 0;
-					(include.list == 0 ? info!.Includes : info!.IncludesSeenInFile)
-						.Add(new IWYUIncludeEntry { Full = include.fullPath, Printable = include.printable, Reasons = bReadReasons ? reasons = [] : [], System = include.bAngled, InsideDecl = include.bInsideDeclaration, RequiredBeforeLine = include.requiredBeforeLine, ConditionLines = include.conditionLines ?? [], ConditionChains = include.conditionChains ?? [], Line = include.line });
+					statesLines |= include.Line > 0;
+					(include.List == 0 ? info!.Includes : info!.IncludesSeenInFile)
+						.Add(new IWYUIncludeEntry { Full = include.FullPath, Printable = include.Printable, Reasons = readReasons ? reasons = [] : [], System = include.Angled, InsideDecl = include.InsideDeclaration, RequiredBeforeLine = include.RequiredBeforeLine, ConditionLines = include.ConditionLines ?? [], ConditionChains = include.ConditionChains ?? [], Line = include.Line });
 				},
-				bReadReasons ? reason => reasons!.Add(reason) : null,
-				forward => info!.ForwardDeclarations.Add(new IWYUForwardEntry { Printable = forward.printable, Present = forward.bPresent, Providers = forward.providers, ConditionChains = forward.conditionChains }),
+				readReasons ? reason => reasons!.Add(reason) : null,
+				forward => info!.ForwardDeclarations.Add(new IWYUForwardEntry { Printable = forward.Printable, Present = forward.Present, Providers = forward.Providers, ConditionChains = forward.ConditionChains }),
 				missing => info!.MissingIncludes.Add(new IWYUMissingInclude { Full = missing }),
 				(includer, included) =>
 				{
@@ -357,10 +357,10 @@ namespace UnrealBuildTool
 					{
 						needs[info!] = fileNeeds = [];
 					}
-					fileNeeds.Add(new IWYUIncludeEntry { Full = need.fullPath, Printable = need.printable, System = need.bAngled, RequiredBeforeLine = need.requiredBeforeLine, ConditionLines = need.conditionLines, ConditionChains = need.conditionChains ?? [], Facades = need.facades, Before = need.before ?? [] });
+					fileNeeds.Add(new IWYUIncludeEntry { Full = need.FullPath, Printable = need.Printable, System = need.Angled, RequiredBeforeLine = need.RequiredBeforeLine, ConditionLines = need.ConditionLines, ConditionChains = need.ConditionChains ?? [], Facades = need.Facades, Before = need.Before ?? [] });
 				});
 			// A record that states lines or needs states every file's needs, so a file without one needs nothing
-			if (bStatesLines || needs.Count != 0)
+			if (statesLines || needs.Count != 0)
 			{
 				foreach (IWYUInfo file in result.Files)
 				{
@@ -401,7 +401,7 @@ namespace UnrealBuildTool
 				}
 			}
 			info.Includes = needs;
-			info.bHasNeeds = true;
+			info.HasNeeds = true;
 		}
 	}
 
@@ -499,7 +499,7 @@ namespace UnrealBuildTool
 		/// Does not tell a WhyIncludeService serving the target's WhyInclude.json which .wio files this run rewrote
 		/// </summary>
 		[CommandLine("-NoWhyIncludeNotify")]
-		public bool bNoWhyIncludeNotify = false;
+		public bool NoWhyIncludeNotify = false;
 
 		/// <summary>
 		/// Seconds to wait for a WhyIncludeService to answer from the rewritten .wio files before warning that it may be stale
@@ -510,14 +510,14 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Tells the WhyIncludeService serving <paramref name="manifest"/>, if one listens, which .wio files changed, and waits until it answers from them
 		/// </summary>
-		async Task NotifyWhyIncludeServiceAsync(FileReference manifest, IReadOnlyCollection<string> changedWio, bool bManifestChanged, ILogger logger)
+		async Task NotifyWhyIncludeServiceAsync(FileReference manifest, IReadOnlyCollection<string> changedWio, bool manifestChanged, ILogger logger)
 		{
-			if (bNoWhyIncludeNotify)
+			if (NoWhyIncludeNotify)
 			{
 				logger.LogInformation("Not notifying WhyIncludeService (-NoWhyIncludeNotify)");
 				return;
 			}
-			double? buildSeconds = await WhyIncludeLibrary.NotifyAsync(manifest.FullName, [.. changedWio], bManifestChanged, Math.Max(1, WhyIncludeNotifyTimeout), WhyIncludeLog(logger));
+			double? buildSeconds = await WhyIncludeLibrary.NotifyAsync(manifest.FullName, [.. changedWio], manifestChanged, Math.Max(1, WhyIncludeNotifyTimeout), WhyIncludeLog(logger));
 			_loopTimes.ServiceBuild = buildSeconds ?? 0.0;
 		}
 
@@ -564,8 +564,8 @@ namespace UnrealBuildTool
 					{
 						// The same test as IWYUToolChain's, limited to sources UBT itself wrote
 						FileItem? source = FindWhyIncludeSourceFile(action, producedItem);
-						bool bHeaderCheck = source != null && source.Name.EndsWith(".h.cpp", StringComparison.Ordinal) && makefile.InternalDependencies.Contains(source);
-						units.Add(new WhyIncludeLibrary.Unit(producedItem.AbsolutePath, source?.AbsolutePath, bHeaderCheck));
+						bool headerCheck = source != null && source.Name.EndsWith(".h.cpp", StringComparison.Ordinal) && makefile.InternalDependencies.Contains(source);
+						units.Add(new WhyIncludeLibrary.Unit(producedItem.AbsolutePath, source?.AbsolutePath, headerCheck));
 					}
 				}
 			}
@@ -641,7 +641,7 @@ namespace UnrealBuildTool
 			// Modules with UObjects, which UHT generates code for (the makefile knows this, the target does not until UHT has run)
 			Dictionary<string, DirectoryReference> moduleToGeneratedCodeDir = makefile.UObjectModules.ToDictionary(x => x.ModuleName, x => x.GeneratedCodeDirectory.Location, StringComparer.Ordinal);
 
-			List<WhyIncludeLibrary.ManifestPch>? pch = WhyIncludeLibrary.bWritesPch ? GetWhyIncludePchDecisions(descriptor, buildConfiguration, logger) : null;
+			List<WhyIncludeLibrary.ManifestPch>? pch = WhyIncludeLibrary.WritesPch ? GetWhyIncludePchDecisions(descriptor, buildConfiguration, logger) : null;
 
 			return WhyIncludeLibrary.WriteManifest(GetWhyIncludeManifestLocation(makefile, target).FullName, GetWhyIncludeKeyHeader(makefile, units, descriptor),
 				new WhyIncludeLibrary.ManifestTarget(target.TargetName, target.TargetType.ToString(), target.Platform.ToString(), target.Configuration.ToString(), target.Architectures.ToString(), IWYUToolChain.WioFormatVersion,
@@ -918,10 +918,10 @@ namespace UnrealBuildTool
 			public override bool VerifyOutputs => _inner?.VerifyOutputs ?? true;
 
 			/// <inheritdoc/>
-			public override async Task<bool> ExecuteActionsAsync(IEnumerable<LinkedAction> ActionsToExecute, ILogger Logger)
+			public override async Task<bool> ExecuteActionsAsync(IEnumerable<LinkedAction> actionsToExecute, ILogger logger)
 			{
 				StartTimestamp = Stopwatch.GetTimestamp();
-				List<LinkedAction> actions = [.. ActionsToExecute];
+				List<LinkedAction> actions = [.. actionsToExecute];
 				ExecutedActionCount = actions.Count;
 				foreach (LinkedAction action in actions)
 				{
@@ -945,7 +945,7 @@ namespace UnrealBuildTool
 						_inner = Executors.ExecutorFactory.Instance.GetExecutor(_buildConfiguration, actions.Count, _targetDescriptors, _logger);
 					}
 					// A precreated executor also gets an empty list, which stops its startup (eg. UBA's Horde connect) as in a plain build
-					return await _inner.ExecuteActionsAsync(actions, Logger);
+					return await _inner.ExecuteActionsAsync(actions, logger);
 				}
 				finally
 				{
@@ -1124,34 +1124,34 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Execute the command
 		/// </summary>
-		/// <param name="Arguments">Command line arguments</param>
+		/// <param name="arguments">Command line arguments</param>
 		/// <returns>Exit code</returns>
-		/// <param name="Logger"></param>
+		/// <param name="logger"></param>
 		[SuppressMessage("Maintainability", "CA1505:Avoid unmaintainable code", Justification = "@TODO Refactor into smaller methods")]
-		public async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
+		public async Task<int> ExecuteAsync(CommandLineArguments arguments, ILogger logger)
 		{
-			Arguments.ApplyTo(this);
+			arguments.ApplyTo(this);
 			_loopTimes.Startup = (DateTime.Now - Process.GetCurrentProcess().StartTime).TotalSeconds;
 			long phaseStart = Stopwatch.GetTimestamp();
 
-			Logger.LogInformation($"====================================================");
-			Logger.LogInformation("Running IWYU. {PreviewMode}", Write ? "" : "(Preview mode. Add -Write to write modifications to files)");
-			Logger.LogInformation($"====================================================");
+			logger.LogInformation($"====================================================");
+			logger.LogInformation("Running IWYU. {PreviewMode}", Write ? "" : "(Preview mode. Add -Write to write modifications to files)");
+			logger.LogInformation($"====================================================");
 			IWYUToolChain.LoadWhyInclude();
 
 			// Create the build configuration object, and read the settings
-			CommandLineArguments buildArguments = Arguments.Append(["-IWYU"]); // Add in case it is not added (it is needed for the IWYU toolchain)
+			CommandLineArguments buildArguments = arguments.Append(["-IWYU"]); // Add in case it is not added (it is needed for the IWYU toolchain)
 			BuildConfiguration buildConfiguration = new();
 			XmlConfig.ApplyTo(buildConfiguration);
 			buildArguments.ApplyTo(buildConfiguration);
 			buildConfiguration.MaxNestedPathLength = 220; // For now since the path is slightly longer
 
 			// Parse all the target descriptors
-			List<TargetDescriptor> targetDescriptors = TargetDescriptor.ParseCommandLine(buildArguments, buildConfiguration, Logger);
+			List<TargetDescriptor> targetDescriptors = TargetDescriptor.ParseCommandLine(buildArguments, buildConfiguration, logger);
 
 			if (targetDescriptors.Count != 1)
 			{
-				Logger.LogError("IWYUMode can only handle command lines that produce one target (Cmdline: {CommandLine})", Arguments);
+				logger.LogError("IWYUMode can only handle command lines that produce one target (Cmdline: {CommandLine})", arguments);
 				return -1;
 			}
 
@@ -1161,7 +1161,7 @@ namespace UnrealBuildTool
 
 			if (!String.IsNullOrEmpty(ModuleToUpdate) && targetDescriptors[0].OnlyModuleNames.Count > 0 && !targetDescriptors[0].OnlyModuleNames.Contains(ModuleToUpdate))
 			{
-				Logger.LogError("ModuleToUpdate '{ModuleToUpdate}' was not in list of specified modules: {Modules}", ModuleToUpdate, String.Join(", ", targetDescriptors[0].OnlyModuleNames));
+				logger.LogError("ModuleToUpdate '{ModuleToUpdate}' was not in list of specified modules: {Modules}", ModuleToUpdate, String.Join(", ", targetDescriptors[0].OnlyModuleNames));
 				return -1;
 			}
 
@@ -1197,22 +1197,22 @@ namespace UnrealBuildTool
 			// The target's modules go into its WhyInclude.json once the makefile is built
 			UEBuildTarget? manifestTarget = null;
 			// Set when no module or path is given: build and write the WhyInclude.json, update nothing
-			bool bManifestOnly = false;
+			bool manifestOnly = false;
 			// Bringing the whole target's .wio up to date needs the target only to write its WhyInclude.json, so the target is only created
 			// once the makefile is known, and not at all when the manifest on disk is the one this makefile gives (see FindReusableManifest)
-			bool bDeferTarget = moduleToUpdateNames.Count == 0 && pathToUpdateList.Length == 0
+			bool deferTarget = moduleToUpdateNames.Count == 0 && pathToUpdateList.Length == 0
 				&& WriteActionsYaml == null && String.IsNullOrEmpty(ExportMetadataPath) && !ReadToc;
-			if (bDeferTarget)
+			if (deferTarget)
 			{
-				bManifestOnly = true;
-				Logger.LogInformation("No -ModuleToUpdate or -PathToUpdate specified. Will bring every .wio of the target up to date and write its WhyInclude.json.");
+				manifestOnly = true;
+				logger.LogInformation("No -ModuleToUpdate or -PathToUpdate specified. Will bring every .wio of the target up to date and write its WhyInclude.json.");
 			}
 			else
 			{
 				using TelemetrySpan _ = UbtTracer.StartActiveSpan("CreatingTargets");
 				// Create target to be able to traverse all existing modules
-				Logger.LogInformation("Creating BuildTarget for {Target}...", targetName);
-				UEBuildTarget target = UEBuildTarget.Create(targetDescriptors[0], buildConfiguration, Logger);
+				logger.LogInformation("Creating BuildTarget for {Target}...", targetName);
+				UEBuildTarget target = UEBuildTarget.Create(targetDescriptors[0], buildConfiguration, logger);
 				_loopTimes.Target = LoopTimings.Lap(ref phaseStart);
 				manifestTarget = target;
 
@@ -1234,7 +1234,7 @@ namespace UnrealBuildTool
 				else if (targetDescriptors[0].Platform == UnrealTargetPlatform.Linux)
 				{
 					// The sysroot holds libc, libc++ and clang's resource directory
-					DirectoryReference? baseLinuxPath = new LinuxPlatformSDK(Logger).GetBaseLinuxPathForArchitecture(target.Architectures.SingleArchitecture);
+					DirectoryReference? baseLinuxPath = new LinuxPlatformSDK(logger).GetBaseLinuxPathForArchitecture(target.Architectures.SingleArchitecture);
 					if (baseLinuxPath != null)
 					{
 						systemPaths.Add(baseLinuxPath.FullName.Replace('\\', '/'));
@@ -1253,7 +1253,7 @@ namespace UnrealBuildTool
 					systemPaths.Add(IWYUToolChain.WhyIncludeDirectory.FullName);
 				}
 
-				Logger.LogInformation($"Calculating file filter for IWYU...");
+				logger.LogInformation($"Calculating file filter for IWYU...");
 
 				List<UEBuildModule> ueModulesToUpdate = [];
 
@@ -1263,7 +1263,7 @@ namespace UnrealBuildTool
 					UEBuildModule? ueModuleToUpdate = target.GetModuleByName(moduleToUpdateName);
 					if (ueModuleToUpdate == null)
 					{
-						Logger.LogError("Can't find module with name {ModuleToUpdate}", moduleToUpdateName);
+						logger.LogError("Can't find module with name {ModuleToUpdate}", moduleToUpdateName);
 						return -1;
 					}
 					ueModulesToUpdate.Add(ueModuleToUpdate);
@@ -1274,18 +1274,18 @@ namespace UnrealBuildTool
 					if (WriteActionsYaml != null)
 					{
 						// The yaml holds every action of the target whatever the filter, it only matters for the -NoCompile run
-						Logger.LogInformation("No -ModuleToUpdate or -PathToUpdate specified. Will only write the actions yaml.");
+						logger.LogInformation("No -ModuleToUpdate or -PathToUpdate specified. Will only write the actions yaml.");
 					}
 					else if (String.IsNullOrEmpty(ExportMetadataPath))
 					{
 						// WhyIncludeService reads the target's .wio files through its WhyInclude.json, so the whole target is brought up to date
-						bManifestOnly = true;
-						Logger.LogInformation("No -ModuleToUpdate or -PathToUpdate specified. Will bring every .wio of the target up to date and write its WhyInclude.json.");
+						manifestOnly = true;
+						logger.LogInformation("No -ModuleToUpdate or -PathToUpdate specified. Will bring every .wio of the target up to date and write its WhyInclude.json.");
 					}
 					else
 					{
 						// When exporting metadata without a module/path filter, include all modules
-						Logger.LogInformation("No -ModuleToUpdate or -PathToUpdate specified. Will analyze all modules for metadata export.");
+						logger.LogInformation("No -ModuleToUpdate or -PathToUpdate specified. Will analyze all modules for metadata export.");
 					}
 				}
 
@@ -1410,11 +1410,11 @@ namespace UnrealBuildTool
 					{
 						validPaths.Add(path);
 					}
-					Logger.LogInformation("Will update files matching {PathToUpdate}. Note, path is case sensitive", PathToUpdate);
+					logger.LogInformation("Will update files matching {PathToUpdate}. Note, path is case sensitive", PathToUpdate);
 				}
 				else
 				{
-					Logger.LogInformation(
+					logger.LogInformation(
 						"Will update {ModulesToUpdateCount} module(s) using IWYU. ({ModulesSkippedCount} skipped because of bEnforceIWYU=false)...",
 						modulesToUpdateCount,
 						modulesSkippedCount);
@@ -1436,7 +1436,7 @@ namespace UnrealBuildTool
 				{
 					string tocName = targetName + ".txt";
 					FileReference tocReference = FileReference.Combine(Unreal.EngineDirectory, "Intermediate", "IWYU", tocName);
-					Logger.LogInformation("Reading TOC from {TOCPath}...", tocReference.FullName);
+					logger.LogInformation("Reading TOC from {TOCPath}...", tocReference.FullName);
 					if (FileReference.Exists(tocReference))
 					{
 						tocContent = [.. await FileReference.ReadAllLinesAsync(tocReference)];
@@ -1448,7 +1448,7 @@ namespace UnrealBuildTool
 					TargetDescriptor descriptor = targetDescriptors.First();
 
 					// Create the make file that contains all the actions we will use to find .wio files.
-					Logger.LogInformation($"Creating MakeFile for target...");
+					logger.LogInformation($"Creating MakeFile for target...");
 					// Use the make file to build unless -NoCompile is set. -WriteActionsYaml builds only the generated headers and writes the rest to the yaml.
 					// The dependency cache is mounted while creating the makefile, which knows the target's own intermediate folder (eg. FortniteClientIWYU
 					// rather than UnrealClientIWYU for targets with a unique build environment).
@@ -1458,14 +1458,14 @@ namespace UnrealBuildTool
 					// creating and checking the makefile. The recording executor owns it from the start.
 					// With WhyInclude the executor records the .wio files of the actions that run: BuildAsync hands it exactly the outdated
 					// actions, after deleting their outputs, so those are the .wio a WhyIncludeService must re-read (even when an action fails)
-					bool bWhyInclude = manifestTarget != null || bDeferTarget;
-					using RecordingExecutor? recorder = bWhyInclude && dependencyCache != null && WriteActionsYaml == null
-						? new(buildConfiguration, targetDescriptors, Executors.ExecutorFactory.Instance.PrecreateExecutor(buildConfiguration, targetDescriptors, Logger), Logger) : null;
+					bool whyInclude = manifestTarget != null || deferTarget;
+					using RecordingExecutor? recorder = whyInclude && dependencyCache != null && WriteActionsYaml == null
+						? new(buildConfiguration, targetDescriptors, Executors.ExecutorFactory.Instance.PrecreateExecutor(buildConfiguration, targetDescriptors, logger), logger) : null;
 
 					TargetMakefile makefile;
 					try
 					{
-						makefile = await BuildMode.CreateMakefileAsync(buildConfiguration, descriptor, workingSet, Logger, dependencyCache);
+						makefile = await BuildMode.CreateMakefileAsync(buildConfiguration, descriptor, workingSet, logger, dependencyCache);
 					}
 					finally
 					{
@@ -1474,7 +1474,7 @@ namespace UnrealBuildTool
 					_loopTimes.Makefile = LoopTimings.Lap(ref phaseStart);
 
 					// Every compile unit goes into the WhyInclude.json, whatever is built or filtered below
-					List<WhyIncludeLibrary.Unit>? manifestUnits = bWhyInclude ? FindWhyIncludeUnits(makefile) : null;
+					List<WhyIncludeLibrary.Unit>? manifestUnits = whyInclude ? FindWhyIncludeUnits(makefile) : null;
 					// The manifest on disk when it is what writing it again gives; a deferred target is then never needed
 					WhyIncludeLibrary.ReusableManifest? reusableManifest = manifestUnits != null
 						? WhyIncludeLibrary.FindReusableManifest(makefile.ProjectIntermediateDirectory.FullName, GetWhyIncludeKeyHeader(makefile, manifestUnits, descriptor)) : null;
@@ -1483,12 +1483,12 @@ namespace UnrealBuildTool
 						if (manifestTarget == null)
 						{
 							using TelemetrySpan creatingTargetsSpan = UbtTracer.StartActiveSpan("CreatingTargets");
-							Logger.LogInformation("Creating BuildTarget for {Target}...", targetName);
-							manifestTarget = UEBuildTarget.Create(targetDescriptors[0], buildConfiguration, Logger);
+							logger.LogInformation("Creating BuildTarget for {Target}...", targetName);
+							manifestTarget = UEBuildTarget.Create(targetDescriptors[0], buildConfiguration, logger);
 						}
 						return manifestTarget;
 					}
-					if (bDeferTarget)
+					if (deferTarget)
 					{
 						if (reusableManifest == null)
 						{
@@ -1498,25 +1498,25 @@ namespace UnrealBuildTool
 						_loopTimes.Target += LoopTimings.Lap(ref phaseStart);
 					}
 					FileReference? manifestLocation = manifestTarget != null ? GetWhyIncludeManifestLocation(makefile, manifestTarget)
-						: reusableManifest != null ? new FileReference(reusableManifest.manifest) : null;
+						: reusableManifest != null ? new FileReference(reusableManifest.Manifest) : null;
 
 					// The .wio files the build rewrote or deleted, null when nothing was built
 					List<string>? changedWio = null;
 					if (dependencyCache != null)
 					{
 						// With -WriteActionsYaml the makefile is cut down to the header generating actions, which are the only ones built here
-						List<LinkedAction>? actionsForYaml = WriteActionsYaml != null ? SplitOutHeaderGeneratingActions(descriptor, makefile, Logger) : null;
+						List<LinkedAction>? actionsForYaml = WriteActionsYaml != null ? SplitOutHeaderGeneratingActions(descriptor, makefile, logger) : null;
 
 						try
 						{
-							await BuildMode.BuildAsync([(descriptor, makefile)], buildConfiguration, BuildOptions.None, null, dependencyCache, Logger, executor: recorder);
+							await BuildMode.BuildAsync([(descriptor, makefile)], buildConfiguration, BuildOptions.None, null, dependencyCache, logger, executor: recorder);
 						}
 						catch when (recorder != null && manifestLocation != null)
 						{
 							// The failed actions' .wio are gone or rewritten; the service must not keep answering from the deleted ones. The manifest
 							// is still written: it lists every unit, and a service answers from the .wio the build did write.
-							bool bManifestChanged = WriteWhyIncludeManifest(GetManifestTarget, targetDescriptors[0], buildConfiguration, makefile, manifestUnits!, reusableManifest, Logger);
-							await NotifyWhyIncludeServiceAsync(manifestLocation, recorder.ChangedWio, bManifestChanged, Logger);
+							bool manifestChanged = WriteWhyIncludeManifest(GetManifestTarget, targetDescriptors[0], buildConfiguration, makefile, manifestUnits!, reusableManifest, logger);
+							await NotifyWhyIncludeServiceAsync(manifestLocation, recorder.ChangedWio, manifestChanged, logger);
 							throw;
 						}
 						finally
@@ -1537,16 +1537,16 @@ namespace UnrealBuildTool
 						if (WriteActionsYaml != null && actionsForYaml != null)
 						{
 							// Linking the remaining actions on their own drops the dependencies on the headers that were just generated
-							ActionGraph.Link(actionsForYaml, Logger);
+							ActionGraph.Link(actionsForYaml, logger);
 							ActionGraph.CreateDirectoriesForProducedItems(actionsForYaml);
-							await UBAExecutor.WriteActionsYamlAsync(WriteActionsYaml.FullName, actionsForYaml, UBAExecutor.GetAppliedConfig([descriptor]), Logger);
-							Logger.LogInformation("Wrote {ActionCount} action(s) to {WriteActionsYaml}", actionsForYaml.Count, WriteActionsYaml);
-							Logger.LogInformation("Run {WriteActionsYaml} with UbaCli, then run IWYU mode again with -NoCompile", WriteActionsYaml);
-							if (bWhyInclude)
+							await UBAExecutor.WriteActionsYamlAsync(WriteActionsYaml.FullName, actionsForYaml, UBAExecutor.GetAppliedConfig([descriptor]), logger);
+							logger.LogInformation("Wrote {ActionCount} action(s) to {WriteActionsYaml}", actionsForYaml.Count, WriteActionsYaml);
+							logger.LogInformation("Run {WriteActionsYaml} with UbaCli, then run IWYU mode again with -NoCompile", WriteActionsYaml);
+							if (whyInclude)
 							{
-								WriteWhyIncludeManifest(GetManifestTarget, targetDescriptors[0], buildConfiguration, makefile, manifestUnits!, reusableManifest, Logger);
+								WriteWhyIncludeManifest(GetManifestTarget, targetDescriptors[0], buildConfiguration, makefile, manifestUnits!, reusableManifest, logger);
 								// No .wio was produced yet; the -NoCompile run after UbaCli tells the service
-								Logger.LogInformation("Not notifying WhyIncludeService: the .wio files are produced by the actions yaml");
+								logger.LogInformation("Not notifying WhyIncludeService: the .wio files are produced by the actions yaml");
 							}
 							return 0;
 						}
@@ -1559,19 +1559,19 @@ namespace UnrealBuildTool
 						}
 					}
 
-					if (bWhyInclude)
+					if (whyInclude)
 					{
-						bool bManifestChanged = WriteWhyIncludeManifest(GetManifestTarget, targetDescriptors[0], buildConfiguration, makefile, manifestUnits!, reusableManifest, Logger);
+						bool manifestChanged = WriteWhyIncludeManifest(GetManifestTarget, targetDescriptors[0], buildConfiguration, makefile, manifestUnits!, reusableManifest, logger);
 						_loopTimes.Manifest = LoopTimings.Lap(ref phaseStart);
-						_loopTimes.ManifestWritten = bManifestChanged;
+						_loopTimes.ManifestWritten = manifestChanged;
 						// Without a build (-NoCompile, eg. after running the actions yaml with UbaCli) this run does not know which .wio changed, so the
 						// service compares them all. An empty list still waits for the refreshes already queued, so the reply means the service is current.
-						await NotifyWhyIncludeServiceAsync(manifestLocation!, changedWio ?? manifestUnits!.ConvertAll(x => x.wio), bManifestChanged, Logger);
+						await NotifyWhyIncludeServiceAsync(manifestLocation!, changedWio ?? manifestUnits!.ConvertAll(x => x.Wio), manifestChanged, logger);
 						_loopTimes.Notify = LoopTimings.Lap(ref phaseStart);
-						_loopTimes.Log(Logger);
+						_loopTimes.Log(logger);
 					}
 
-					if (bManifestOnly)
+					if (manifestOnly)
 					{
 						return 0;
 					}
@@ -1607,23 +1607,23 @@ namespace UnrealBuildTool
 				}
 
 				// First parse all .wio files and add main entry to lookup (that is the last entry in each file)
-				Logger.LogInformation("Parsing {WioFileCount} .wio files...", tocContent.Count);
+				logger.LogInformation("Parsing {WioFileCount} .wio files...", tocContent.Count);
 				using TelemetrySpan parsingWio = UbtTracer.StartActiveSpan("ParsingWio");
 
 				// Sort the toc to maintain determinism across runs.
 				tocContent.Sort(StringComparer.Ordinal);
 
 				IWYUFile?[] parsedFiles = new IWYUFile?[tocContent.Count];
-				bool bReadReasons = !String.IsNullOrEmpty(ExportMetadataPath);
+				bool readReasons = !String.IsNullOrEmpty(ExportMetadataPath);
 				Parallel2.For(0, tocContent.Count, (index) =>
 				{
 					string wioFilePath = tocContent[index];
 					try
 					{
-						IWYUFile wioFile = IWYUFile.FromWio(wioFilePath, bReadReasons, includeGraph);
+						IWYUFile wioFile = IWYUFile.FromWio(wioFilePath, readReasons, includeGraph);
 						if (wioFile.Files.Count == 0)
 						{
-							Logger.LogError("No files found in {WioFilePath}", wioFilePath);
+							logger.LogError("No files found in {WioFilePath}", wioFilePath);
 							Interlocked.Exchange(ref readSuccess, 0);
 							return;
 						}
@@ -1633,7 +1633,7 @@ namespace UnrealBuildTool
 					}
 					catch (Exception e)
 					{
-						Logger.LogError(e, "Failed to parse {WioFilePath}: {Message} - File will be deleted", wioFilePath, e.Message);
+						logger.LogError(e, "Failed to parse {WioFilePath}: {Message} - File will be deleted", wioFilePath, e.Message);
 						//File.Delete(IWYUFilePath);
 						Interlocked.Exchange(ref readSuccess, 0);
 						return;
@@ -1659,8 +1659,8 @@ namespace UnrealBuildTool
 					else
 					{
 						// Any record marking the file monolithic marks the kept entry.
-						infos[mainInfo.File].bMonolithicHeader |= mainInfo.bMonolithicHeader;
-						Logger.LogWarning("Found {IWYUFilePath} multiple times, keeping first entry", mainInfo.File);
+						infos[mainInfo.File].MonolithicHeader |= mainInfo.MonolithicHeader;
+						logger.LogWarning("Found {IWYUFilePath} multiple times, keeping first entry", mainInfo.File);
 					}
 				}
 				parsingWio.End();
@@ -1668,7 +1668,7 @@ namespace UnrealBuildTool
 				List<(IWYUInfo mainInfo, List<IWYUInfo> generatedHeaders)> generatedHeadersToFixup = [];
 
 				// Now traverse main infos and find additional infos and fix them up
-				Logger.LogInformation($"Adding additional infos...");
+				logger.LogInformation($"Adding additional infos...");
 
 				// Normalizing an info only writes to infos owned by the same .wio file, and no two .wio files
 				// share an info, so this pass is safe to run in parallel. The pass after it is not: it registers
@@ -1742,7 +1742,7 @@ namespace UnrealBuildTool
 						if (!infos.TryAdd(info.File, info))
 						{
 							// Any record marking the file monolithic marks the kept entry.
-							infos[info.File].bMonolithicHeader |= info.bMonolithicHeader;
+							infos[info.File].MonolithicHeader |= info.MonolithicHeader;
 							if (isHeader && !isGeneratedHeader)
 							{
 								headerInCpp = info;
@@ -1874,7 +1874,7 @@ namespace UnrealBuildTool
 
 				if (WriteToc)
 				{
-					Logger.LogInformation($"Writing TOC that references all .wio files ");
+					logger.LogInformation($"Writing TOC that references all .wio files ");
 					DirectoryReference tocDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Intermediate", "IWYU");
 					DirectoryReference.CreateDirectory(tocDir);
 					string tocName = targetName + ".txt";
@@ -1979,9 +1979,9 @@ namespace UnrealBuildTool
 				}
 			}
 			*/
-			Logger.LogInformation("Found {IWYUEntryCount} IWYU entries...", infos.Count);
+			logger.LogInformation("Found {IWYUEntryCount} IWYU entries...", infos.Count);
 
-			Logger.LogInformation($"Resolving Includes...");
+			logger.LogInformation($"Resolving Includes...");
 			using TelemetrySpan resolvingIncludes = UbtTracer.StartActiveSpan("ResolvingIncludes");
 
 			ConcurrentDictionary<IWYUInfo, IWYUInfo> includedInsideDecl = new();
@@ -2117,15 +2117,15 @@ namespace UnrealBuildTool
 
 			using TelemetrySpan parsingSkipped = UbtTracer.StartActiveSpan("ParsingSkippedHeaders");
 			int infosCount = infos.Count;
-			Logger.LogInformation($"Parsing included headers not supporting being compiled...");
+			logger.LogInformation($"Parsing included headers not supporting being compiled...");
 			ParseSkippedHeaders(skippedHeaders, infos, pathToModule, nameToModule, platformHeaderName);
-			Logger.LogInformation("Added {IWYUEntryCount} more read-only IWYU entries...", infos.Count - infosCount);
+			logger.LogInformation("Added {IWYUEntryCount} more read-only IWYU entries...", infos.Count - infosCount);
 
 			foreach ((IWYUInfo info, IWYUInfo from) in includedInsideDecl.OrderBy(kvp => kvp.Key.File, StringComparer.Ordinal))
 			{
 				if (info.IncludesSeenInFile.Count != 0)
 				{
-					Logger.LogWarning("{IWYUFilePath} - Included inside declaration in {FromIWYUFilePath} but has includes itself.", info.File, from.File);
+					logger.LogWarning("{IWYUFilePath} - Included inside declaration in {FromIWYUFilePath} but has includes itself.", info.File, from.File);
 				}
 			}
 			parsingSkipped.End();
@@ -2159,7 +2159,7 @@ namespace UnrealBuildTool
 			List<string> monolithicHeaders = [];
 			foreach (IWYUInfo info in infos.Values)
 			{
-				if (info.bMonolithicHeader && IsValidForUpdate(info, validPaths, true))
+				if (info.MonolithicHeader && IsValidForUpdate(info, validPaths, true))
 				{
 					monolithicHeaders.Add(info.File);
 				}
@@ -2167,10 +2167,10 @@ namespace UnrealBuildTool
 			monolithicHeaders.Sort(StringComparer.Ordinal);
 			foreach (string monolithicHeader in monolithicHeaders)
 			{
-				Logger.LogInformation("{IWYUFilePath} - Not rewritten: its .wio marks it a monolithic header (FILES flag MonolithicHeader, project option monolithicHeaderMacros); the files including it are rewritten instead", monolithicHeader);
+				logger.LogInformation("{IWYUFilePath} - Not rewritten: its .wio marks it a monolithic header (FILES flag MonolithicHeader, project option monolithicHeaderMacros); the files including it are rewritten instead", monolithicHeader);
 			}
 
-			Logger.LogInformation($"Generating transitive include lists and forward declaration lists...");
+			logger.LogInformation($"Generating transitive include lists and forward declaration lists...");
 			using (TelemetrySpan generateTransitive = UbtTracer.StartActiveSpan("GenerateTransitiveIncludeLists"))
 			{
 				Parallel2.ForEach(infos.Values, info =>
@@ -2182,7 +2182,7 @@ namespace UnrealBuildTool
 
 			// Promote missing includes. This has to run after the transitive lists exist, because it skips
 			// an include that the file already gets transitively.
-			Logger.LogInformation($"Promoting missing includes...");
+			logger.LogInformation($"Promoting missing includes...");
 			using (TelemetrySpan promoteMissing = UbtTracer.StartActiveSpan("PromoteMissingIncludes"))
 			{
 				Parallel2.ForEach(infos.Values, info =>
@@ -2214,7 +2214,7 @@ namespace UnrealBuildTool
 
 			// If we have built .gen.cpp it means that it is not inlined in another cpp file
 			// And we need to promote the includes needed to the header since we can never modify the .gen.cpp file
-			Logger.LogInformation($"Transferring needed includes from .gen.cpp to owning file...");
+			logger.LogInformation($"Transferring needed includes from .gen.cpp to owning file...");
 
 			// Calculate transitive includes for .gen.cpp/ipp files because they are not in Infos.Values list.
 			// This walks the include lists of the infos it reaches, so it has to be complete before the
@@ -2263,11 +2263,11 @@ namespace UnrealBuildTool
 					}
 				}
 
-				bool bInlined = generatedCpp.Source.Files.Count != 1;
+				bool inlined = generatedCpp.Source.Files.Count != 1;
 				foreach (IWYUIncludeEntry include in neededIncludes)
 				{
 					bool isExcluded = include.Full.Contains("/ThirdParty/", StringComparison.Ordinal) || IsToolchainInclude(include, systemPaths);
-					if (bInlined && !isExcluded && !generatedCpp.TransitiveIncludes.Contains(include.Full))
+					if (inlined && !isExcluded && !generatedCpp.TransitiveIncludes.Contains(include.Full))
 					{
 						includerInfo.GeneratedSourceNeeds ??= new(StringComparer.Ordinal);
 						includerInfo.GeneratedSourceNeeds.TryAdd(include.Full, generatedCpp.File);
@@ -2338,11 +2338,11 @@ namespace UnrealBuildTool
 				{
 					if (info.File.Contains(PrintInfo, StringComparison.OrdinalIgnoreCase))
 					{
-						Logger.LogInformation("--- {IWYUFilePath} ---", info.File);
-						Logger.LogInformation($"  Transitive includes");
+						logger.LogInformation("--- {IWYUFilePath} ---", info.File);
+						logger.LogInformation($"  Transitive includes");
 						foreach (string transitiveInclude in info.TransitiveIncludes.Order(StringComparer.Ordinal))
 						{
-							Logger.LogInformation("    {TransitiveInclude}", transitiveInclude);
+							logger.LogInformation("    {TransitiveInclude}", transitiveInclude);
 						}
 						found = true;
 					}
@@ -2352,7 +2352,7 @@ namespace UnrealBuildTool
 					return 0;
 				}
 
-				Logger.LogError("PrintInfo file not found ({PrintInfoPath})", PrintInfo);
+				logger.LogError("PrintInfo file not found ({PrintInfoPath})", PrintInfo);
 				return 1;
 			}
 
@@ -2360,7 +2360,7 @@ namespace UnrealBuildTool
 			{
 				using TelemetrySpan exportEvent = UbtTracer.StartActiveSpan("ExportMetadata");
 				ExportMetadata(ExportMetadataPath, infos, nameToModule, systemPaths, targetDescriptors[0], HeaderDeprecationTag);
-				Logger.LogInformation("Exported IWYU metadata to {Path}", Path.GetFullPath(ExportMetadataPath));
+				logger.LogInformation("Exported IWYU metadata to {Path}", Path.GetFullPath(ExportMetadataPath));
 
 				// If only exporting metadata (no -Write or -Compare), skip the update/compare step
 				if (!Write && !Compare)
@@ -2372,12 +2372,12 @@ namespace UnrealBuildTool
 			if (Compare)
 			{
 				using TelemetrySpan compareFiles = UbtTracer.StartActiveSpan("CompareFiles");
-				return CompareFiles(infos, validPaths, pathToModule, nameToModule, platformHeaderName, Logger);
+				return CompareFiles(infos, validPaths, pathToModule, nameToModule, platformHeaderName, logger);
 			}
 			else
 			{
 				using TelemetrySpan updateFiles = UbtTracer.StartActiveSpan("UpdateFiles");
-				return UpdateFiles(infos, validPaths, platformHeaderName, Logger);
+				return UpdateFiles(infos, validPaths, platformHeaderName, logger);
 			}
 		}
 
@@ -2743,7 +2743,7 @@ namespace UnrealBuildTool
 			}
 
 			// A monolithic header keeps its includes as written; its includers get the exact providers instead.
-			if (info.bMonolithicHeader)
+			if (info.MonolithicHeader)
 			{
 				return false;
 			}
@@ -2845,7 +2845,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			// Edges of the include graph after the planned edits; bRemoved marks a seen include the rewrite removes and nothing keeps
+			// Edges of the include graph after the planned edits; removed marks a seen include the rewrite removes and nothing keeps
 			void ForEachInclude(string includerFile, Action<string, bool> visit)
 			{
 				if (!infos.TryGetValue(includerFile, out IWYUInfo? info))
@@ -2855,8 +2855,8 @@ namespace UnrealBuildTool
 				plansByFile.TryGetValue(includerFile, out PlannedIncludeEdits? plan);
 				foreach (IWYUIncludeEntry seen in info.IncludesSeenInFile)
 				{
-					bool bRemoved = plan != null && plan.Removed.Contains(seen.Full) && !(info.KeptForDependents?.Contains(seen.Full) ?? false);
-					visit(seen.Full, bRemoved);
+					bool removed = plan != null && plan.Removed.Contains(seen.Full) && !(info.KeptForDependents?.Contains(seen.Full) ?? false);
+					visit(seen.Full, removed);
 				}
 				if (plan != null)
 				{
@@ -2879,9 +2879,9 @@ namespace UnrealBuildTool
 				toVisit.Enqueue(info.File);
 				while (toVisit.TryDequeue(out string? reachedFile))
 				{
-					ForEachInclude(reachedFile, (target, bRemoved) =>
+					ForEachInclude(reachedFile, (target, removed) =>
 					{
-						if (!bRemoved && reached.Add(target))
+						if (!removed && reached.Add(target))
 						{
 							toVisit.Enqueue(target);
 						}
@@ -2902,7 +2902,7 @@ namespace UnrealBuildTool
 				{
 					// 0-1 breadth first search over the graph as it is today, where taking a planned removal costs one
 					Dictionary<string, int> distance = new(StringComparer.Ordinal) { [info.File] = 0 };
-					Dictionary<string, (string From, bool bRemoved)> parent = new(StringComparer.Ordinal);
+					Dictionary<string, (string From, bool Removed)> parent = new(StringComparer.Ordinal);
 					LinkedList<string> toVisit = new();
 					toVisit.AddFirst(info.File);
 					while (toVisit.Count > 0)
@@ -2914,14 +2914,14 @@ namespace UnrealBuildTool
 							break;
 						}
 						int fileDistance = distance[visitedFile];
-						ForEachInclude(visitedFile, (target, bRemoved) =>
+						ForEachInclude(visitedFile, (target, removed) =>
 						{
-							int targetDistance = fileDistance + (bRemoved ? 1 : 0);
+							int targetDistance = fileDistance + (removed ? 1 : 0);
 							if (!distance.TryGetValue(target, out int known) || targetDistance < known)
 							{
 								distance[target] = targetDistance;
-								parent[target] = (visitedFile, bRemoved);
-								if (bRemoved)
+								parent[target] = (visitedFile, removed);
+								if (removed)
 								{
 									toVisit.AddLast(target);
 								}
@@ -2938,8 +2938,8 @@ namespace UnrealBuildTool
 					}
 					for (string node = provider; node != info.File && parent.ContainsKey(node);)
 					{
-						(string from, bool bRemoved) = parent[node];
-						if (bRemoved)
+						(string from, bool removed) = parent[node];
+						if (removed)
 						{
 							IWYUInfo includer = infos[from];
 							includer.KeptForDependents ??= new(StringComparer.Ordinal);
@@ -2967,29 +2967,29 @@ namespace UnrealBuildTool
 			int result = -1;
 			int pendingConfigurationLine = -1;
 			int contiguousNonIncludeLineCount = 0;
-			bool bSeenInclude = false;
+			bool seenInclude = false;
 			for (int index = 0; index < lines.Length; ++index)
 			{
 				ReadOnlySpan<char> trimmedLine = lines[index].AsSpan().TrimStart();
 				ReadOnlySpan<char> directive = trimmedLine;
-				bool bStartsWithHash = directive.Length > 0 && directive[0] == '#';
-				if (bStartsWithHash)
+				bool startsWithHash = directive.Length > 0 && directive[0] == '#';
+				if (startsWithHash)
 				{
 					directive = directive.Slice(1).TrimStart();
 				}
 
-				if (!bStartsWithHash || !directive.StartsWith("include", StringComparison.Ordinal))
+				if (!startsWithHash || !directive.StartsWith("include", StringComparison.Ordinal))
 				{
 					if (!trimmedLine.IsEmpty)
 					{
 						++contiguousNonIncludeLineCount;
 					}
-					if (bSeenInclude && (contiguousNonIncludeLineCount > 10 || trimmedLine.StartsWith("#if", StringComparison.Ordinal)))
+					if (seenInclude && (contiguousNonIncludeLineCount > 10 || trimmedLine.StartsWith("#if", StringComparison.Ordinal)))
 					{
 						firstIncludeBlockEnd = index;
 						break;
 					}
-					if (bStartsWithHash && (directive.StartsWith("define", StringComparison.Ordinal) || directive.StartsWith("undef", StringComparison.Ordinal)))
+					if (startsWithHash && (directive.StartsWith("define", StringComparison.Ordinal) || directive.StartsWith("undef", StringComparison.Ordinal)))
 					{
 						pendingConfigurationLine = index;
 					}
@@ -2997,7 +2997,7 @@ namespace UnrealBuildTool
 				}
 
 				contiguousNonIncludeLineCount = 0;
-				bSeenInclude = true;
+				seenInclude = true;
 				result = pendingConfigurationLine;
 				ReadOnlySpan<char> includeSpan = directive.Slice("include".Length).TrimStart();
 				if (includeSpan.IsEmpty || (includeSpan[0] != '"' && includeSpan[0] != '<'))
@@ -3021,7 +3021,7 @@ namespace UnrealBuildTool
 			List<int> openBranches = [];
 			int nextBranch = 1;
 			int firstIncludeBranch = -1;
-			bool bConfigured = false;
+			bool configured = false;
 			for (int index = 0; index < lines.Length; ++index)
 			{
 				ReadOnlySpan<char> trimmedLine = lines[index].AsSpan().Trim();
@@ -3051,21 +3051,21 @@ namespace UnrealBuildTool
 						int branch = openBranches.Count > 0 ? openBranches[^1] : 0;
 						firstIncludeBranch = firstIncludeBranch == -1 ? branch : firstIncludeBranch;
 						ReadOnlySpan<char> includeSpan = directive.Slice("include".Length).TrimStart();
-						bool bQuotedOrAngled = !includeSpan.IsEmpty && (includeSpan[0] == '"' || includeSpan[0] == '<');
-						if (index >= firstIncludeBlockEnd && bConfigured && bQuotedOrAngled && branch == firstIncludeBranch && !isRemoved(lines[index]))
+						bool quotedOrAngled = !includeSpan.IsEmpty && (includeSpan[0] == '"' || includeSpan[0] == '<');
+						if (index >= firstIncludeBlockEnd && configured && quotedOrAngled && branch == firstIncludeBranch && !isRemoved(lines[index]))
 						{
 							result = index;
 						}
 					}
 					else if (index >= firstIncludeBlockEnd && (directive.StartsWith("define", StringComparison.Ordinal) || directive.StartsWith("undef", StringComparison.Ordinal)))
 					{
-						bConfigured = true;
+						configured = true;
 					}
 					continue;
 				}
 
-				bool bComment = trimmedLine.StartsWith("//", StringComparison.Ordinal) || trimmedLine.StartsWith("/*", StringComparison.Ordinal) || trimmedLine.StartsWith("*", StringComparison.Ordinal);
-				if (index >= firstIncludeBlockEnd && !bComment && trimmedLine.IndexOfAny(';', '{', '}') != -1)
+				bool comment = trimmedLine.StartsWith("//", StringComparison.Ordinal) || trimmedLine.StartsWith("/*", StringComparison.Ordinal) || trimmedLine.StartsWith("*", StringComparison.Ordinal);
+				if (index >= firstIncludeBlockEnd && !comment && trimmedLine.IndexOfAny(';', '{', '}') != -1)
 				{
 					break;
 				}
@@ -3155,7 +3155,7 @@ namespace UnrealBuildTool
 					}
 				}
 				Dictionary<string, IWYUIncludeEntry>? needsByFull = null;
-				if (info.bHasNeeds)
+				if (info.HasNeeds)
 				{
 					needsByFull = [];
 					foreach (IWYUIncludeEntry need in info.Includes)
@@ -3569,7 +3569,7 @@ namespace UnrealBuildTool
 					seenIncludePaths.TryAdd(quotedSeen, seenInclude.Full);
 				}
 				// Seen includes sit on their stated lines only; the same spelling elsewhere is in a branch the build did not take
-				HashSet<int>? seenLines = info.bHasNeeds ? [.. info.IncludesSeenInFile.Where(seen => seen.Line > 0).Select(seen => seen.Line)] : null;
+				HashSet<int>? seenLines = info.HasNeeds ? [.. info.IncludesSeenInFile.Where(seen => seen.Line > 0).Select(seen => seen.Line)] : null;
 				bool IsRemovedLine(int index) => linesToRemove.ContainsKey(existingLines[index]) && (seenLines == null || seenLines.Contains(index + 1));
 
 				bool forceKeepScope = false;
@@ -3709,13 +3709,13 @@ namespace UnrealBuildTool
 						continue;
 					}
 
-					bool bKeptForDependents = info.KeptForDependents != null && seenIncludePaths.TryGetValue(include, out string? seenPath) && info.KeptForDependents.Contains(seenPath);
+					bool keptForDependents = info.KeptForDependents != null && seenIncludePaths.TryGetValue(include, out string? seenPath) && info.KeptForDependents.Contains(seenPath);
 					if (explainSpelledKeeps != null && !cleanedupIncludes.Contains(include))
 					{
-						explainSpelledKeeps.TryAdd(include, forceKeep || forceKeepScope ? "pragma-keep" : bKeptForDependents ? "kept-for-dependents" : lineIndex == matchingHeaderLineIndex ? "matching-header-line" : "unneeded");
+						explainSpelledKeeps.TryAdd(include, forceKeep || forceKeepScope ? "pragma-keep" : keptForDependents ? "kept-for-dependents" : lineIndex == matchingHeaderLineIndex ? "matching-header-line" : "unneeded");
 					}
 					// UBT requires the cpp's matching header first even when the cpp uses nothing from it
-					if (!forceKeep && !forceKeepScope && !bKeptForDependents && !cleanedupIncludes.Contains(include) && lineIndex != matchingHeaderLineIndex)
+					if (!forceKeep && !forceKeepScope && !keptForDependents && !cleanedupIncludes.Contains(include) && lineIndex != matchingHeaderLineIndex)
 					{
 						linesToRemove.TryAdd(line, include);
 					}

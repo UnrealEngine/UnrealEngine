@@ -54,10 +54,10 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Execute the given actions
 		/// </summary>
-		/// <param name="ActionsToExecute">Actions to be executed</param>
-		/// <param name="Logger">Logger for output</param>
+		/// <param name="actionsToExecute">Actions to be executed</param>
+		/// <param name="logger">Logger for output</param>
 		/// <returns>True if the build succeeded, false otherwise</returns>
-		public abstract Task<bool> ExecuteActionsAsync(IEnumerable<LinkedAction> ActionsToExecute, ILogger Logger);
+		public abstract Task<bool> ExecuteActionsAsync(IEnumerable<LinkedAction> actionsToExecute, ILogger logger);
 
 		/// <summary>
 		/// When completed, get a populated telemetry event for this executor

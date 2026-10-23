@@ -24,62 +24,62 @@ class ForwardingActionGraphBuilder : IActionGraphBuilder
 	}
 
 	/// <inheritdoc/>
-	public virtual void AddAction(IExternalAction Action)
+	public virtual void AddAction(IExternalAction action)
 	{
-		_inner.AddAction(Action);
+		_inner.AddAction(action);
 	}
 
 	/// <inheritdoc/>
-	public virtual void CreateIntermediateTextFile(FileItem FileItem, string Contents, bool AllowAsync = true)
+	public virtual void CreateIntermediateTextFile(FileItem fileItem, string contents, bool allowAsync = true)
 	{
-		_inner.CreateIntermediateTextFile(FileItem, Contents, AllowAsync);
+		_inner.CreateIntermediateTextFile(fileItem, contents, allowAsync);
 	}
 
 	/// <inheritdoc/>
-	public virtual void CreateIntermediateTextFile(FileItem FileItem, IEnumerable<string> ContentLines, bool AllowAsync = true)
+	public virtual void CreateIntermediateTextFile(FileItem fileItem, IEnumerable<string> contentLines, bool allowAsync = true)
 	{
-		_inner.CreateIntermediateTextFile(FileItem, ContentLines, AllowAsync);
+		_inner.CreateIntermediateTextFile(fileItem, contentLines, allowAsync);
 	}
 
 	/// <inheritdoc/>
-	public virtual void AddSourceDir(DirectoryItem SourceDir)
+	public virtual void AddSourceDir(DirectoryItem sourceDir)
 	{
-		_inner.AddSourceDir(SourceDir);
+		_inner.AddSourceDir(sourceDir);
 	}
 
 	/// <inheritdoc/>
-	public virtual void AddSourceFiles(DirectoryItem SourceDir, FileItem[] SourceFiles)
+	public virtual void AddSourceFiles(DirectoryItem sourceDir, FileItem[] sourceFiles)
 	{
-		_inner.AddSourceFiles(SourceDir, SourceFiles);
+		_inner.AddSourceFiles(sourceDir, sourceFiles);
 	}
 
 	/// <inheritdoc/>
-	public virtual void AddHeaderFiles(FileItem[] HeaderFiles)
+	public virtual void AddHeaderFiles(FileItem[] headerFiles)
 	{
-		_inner.AddHeaderFiles(HeaderFiles);
+		_inner.AddHeaderFiles(headerFiles);
 	}
 
 	/// <inheritdoc/>
-	public virtual void AddFileToWorkingSet(FileItem File)
+	public virtual void AddFileToWorkingSet(FileItem file)
 	{
-		_inner.AddFileToWorkingSet(File);
+		_inner.AddFileToWorkingSet(file);
 	}
 
 	/// <inheritdoc/>
-	public virtual void AddCandidateForWorkingSet(FileItem File)
+	public virtual void AddCandidateForWorkingSet(FileItem file)
 	{
-		_inner.AddCandidateForWorkingSet(File);
+		_inner.AddCandidateForWorkingSet(file);
 	}
 
 	/// <inheritdoc/>
-	public virtual void AddDiagnostic(string Message)
+	public virtual void AddDiagnostic(string message)
 	{
-		_inner.AddDiagnostic(Message);
+		_inner.AddDiagnostic(message);
 	}
 
 	/// <inheritdoc/>
-	public virtual void SetOutputItemsForModule(string ModuleName, FileItem[] OutputItems)
+	public virtual void SetOutputItemsForModule(string moduleName, FileItem[] outputItems)
 	{
-		_inner.SetOutputItemsForModule(ModuleName, OutputItems);
+		_inner.SetOutputItemsForModule(moduleName, outputItems);
 	}
 }

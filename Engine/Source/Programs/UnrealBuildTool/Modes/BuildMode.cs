@@ -100,12 +100,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Main entry point
 		/// </summary>
-		/// <param name="Arguments">Command-line arguments</param>
+		/// <param name="arguments">Command-line arguments</param>
 		/// <returns>One of the values of ECompilationResult</returns>
-		/// <param name="Logger"></param>
-		public async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
+		/// <param name="logger"></param>
+		public async Task<int> ExecuteAsync(CommandLineArguments arguments, ILogger logger)
 		{
-			Arguments.ApplyTo(this);
+			arguments.ApplyTo(this);
 
 			// Grab the environment.
 			UnrealBuildTool.InitialEnvironment = Environment.GetEnvironmentVariables();
@@ -120,18 +120,18 @@ namespace UnrealBuildTool
 			// Apply to architecture configs that need to read commandline arguments and didn't have the Arguments passed in during construction
 			foreach (UnrealArchitectureConfig config in UnrealArchitectureConfig.AllConfigs())
 			{
-				Arguments.ApplyTo(config);
+				arguments.ApplyTo(config);
 			}
 
 			// Create the build configuration object, and read the settings
 			BuildConfiguration buildConfiguration = new();
 			XmlConfig.ApplyTo(buildConfiguration);
-			Arguments.ApplyTo(buildConfiguration);
+			arguments.ApplyTo(buildConfiguration);
 
 			// Check the root path length isn't too long
 			if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64 && Unreal.RootDirectory.FullName.Length > buildConfiguration.MaxRootPathLength)
 			{
-				Logger.LogWarning("Running from a path with a long directory name (\"{Path}\" = {NumChars} characters). Root paths shorter than {MaxChars} characters are recommended to avoid exceeding maximum path lengths on Windows.", Unreal.RootDirectory, Unreal.RootDirectory.FullName.Length, buildConfiguration.MaxRootPathLength);
+				logger.LogWarning("Running from a path with a long directory name (\"{Path}\" = {NumChars} characters). Root paths shorter than {MaxChars} characters are recommended to avoid exceeding maximum path lengths on Windows.", Unreal.RootDirectory, Unreal.RootDirectory.FullName.Length, buildConfiguration.MaxRootPathLength);
 			}
 
 			// now that we know the available platforms, we can delete other platforms' junk. if we're only building specific modules from the editor, don't touch anything else (it may be in use).
@@ -139,7 +139,7 @@ namespace UnrealBuildTool
 			{
 				using (UbtTracer.StartActiveSpan("DeleteJunk()"))
 				{
-					JunkDeleter.DeleteJunk(Logger);
+					JunkDeleter.DeleteJunk(logger);
 				}
 			}
 
@@ -161,7 +161,7 @@ namespace UnrealBuildTool
 				// Parse all the target descriptors
 				using (UbtTracer.StartActiveSpan("TargetDescriptor.ParseCommandLine()"))
 				{
-					targetDescriptors = TargetDescriptor.ParseCommandLine(Arguments, buildConfiguration, Logger);
+					targetDescriptors = TargetDescriptor.ParseCommandLine(arguments, buildConfiguration, logger);
 
 					// Handle BuildConfiguration arguments nested inside -Target= args
 					targetDescriptors.ForEach(x => x.AdditionalArguments.ApplyTo(buildConfiguration));
@@ -172,13 +172,13 @@ namespace UnrealBuildTool
 				{
 					CleanMode cleanMode = new();
 					cleanMode.SkipPreBuildTargets = SkipPreBuildTargets;
-					cleanMode.Clean([.. targetDescriptors.Where(d => d.Rebuild)], buildConfiguration, Logger);
+					cleanMode.Clean([.. targetDescriptors.Where(d => d.Rebuild)], buildConfiguration, logger);
 				}
 
 				// If we're using the UBA executor (very likely), we want to get a headstart on creating it, so it'll be ready when it needs it.
 				// Based on not-particularly-rigorous profiling, this saves maybe ~0.4s per execution of UBT by doing this here -
 				// enough to justify this slightly ugly pre-creation logic.
-				executor = ExecutorFactory.Instance.PrecreateExecutor(buildConfiguration, targetDescriptors, Logger);
+				executor = ExecutorFactory.Instance.PrecreateExecutor(buildConfiguration, targetDescriptors, logger);
 
 				// Handle remote builds
 				for (int idx = 0; idx < targetDescriptors.Count; ++idx)
@@ -191,8 +191,8 @@ namespace UnrealBuildTool
 
 						int remoteIniIndex = targetDesc.AdditionalArguments.FindIndex(x => x.StartsWith("-remoteini=", StringComparison.OrdinalIgnoreCase));
 						string? remoteIni = remoteIniIndex == -1 ? null : new string(targetDesc.AdditionalArguments[remoteIniIndex].Substring(11));
-						RemoteMac remoteMac = new(targetDesc.ProjectFile, Logger, remoteIni);
-						if (!remoteMac.Build(targetDesc, remoteLogFile, SkipPreBuildTargets, Logger))
+						RemoteMac remoteMac = new(targetDesc.ProjectFile, logger, remoteIni);
+						if (!remoteMac.Build(targetDesc, remoteLogFile, SkipPreBuildTargets, logger))
 						{
 							return (int)CompilationResult.Unknown;
 						}
@@ -235,9 +235,9 @@ namespace UnrealBuildTool
 					}
 
 					// Create the working set provider per group.
-					using (ISourceFileWorkingSet workingSet = SourceFileWorkingSet.Create(Unreal.RootDirectory, projectDirs, Logger))
+					using (ISourceFileWorkingSet workingSet = SourceFileWorkingSet.Create(Unreal.RootDirectory, projectDirs, logger))
 					{
-						List<List<(TargetDescriptor, TargetMakefile)>> targetsPasses = CreateMakefiles(buildConfiguration, targetDescriptors, workingSet, Logger, true, false, tasks, cppDependencyCache, fileHashCache);
+						List<List<(TargetDescriptor, TargetMakefile)>> targetsPasses = CreateMakefiles(buildConfiguration, targetDescriptors, workingSet, logger, true, false, tasks, cppDependencyCache, fileHashCache);
 						if (fileHashCache.HasErrors)
 						{
 							throw new BuildException("FileHashCache had errors");
@@ -250,10 +250,10 @@ namespace UnrealBuildTool
 							if (usedExecutor)
 							{
 								executor?.Dispose();
-								executor = ExecutorFactory.Instance.PrecreateExecutor(buildConfiguration, targetDescriptors, Logger);
+								executor = ExecutorFactory.Instance.PrecreateExecutor(buildConfiguration, targetDescriptors, logger);
 							}
 
-							await BuildAsync(pass, buildConfiguration, options, WriteOutdatedActionsFile, cppDependencyCache, Logger, ActionTypeFilter, executor);
+							await BuildAsync(pass, buildConfiguration, options, WriteOutdatedActionsFile, cppDependencyCache, logger, ActionTypeFilter, executor);
 							usedExecutor = true;
 						}
 					}
@@ -264,14 +264,14 @@ namespace UnrealBuildTool
 				executor?.Dispose();
 
 				// Check if anything failed during our run, and act accordingly.
-				ProcessCoreDumps(SaveCrashDumpDirectory, Logger);
+				ProcessCoreDumps(SaveCrashDumpDirectory, logger);
 
 				await Task.WhenAll([.. tasks]);
 
 				// Save all the caches
 				using (UbtTracer.StartActiveSpan("Saving caches"))
 				{
-					await fileHashCache.SaveAllAsync(Logger);
+					await fileHashCache.SaveAllAsync(logger);
 					SourceFileMetadataCache.SaveAll();
 					cppDependencyCache.SaveAll();
 				}

@@ -374,7 +374,7 @@ public class IWYUModeTests
 	[TestMethod]
 	public void TestCppForwardDeclarationKeepsTheSeenIncludeThatSuppliesIt()
 	{
-		const string declaration = "extern bool bValidity;";
+		const string Declaration = "extern bool bValidity;";
 		IWYUInfo actor = Info("Actor.cpp");
 		IWYUInfo unrelated = Info("Unrelated.h");
 		IWYUInfo utility = Info("Utility.h");
@@ -383,33 +383,33 @@ public class IWYUModeTests
 		Sees(actor, utility, "Utility.h");
 		Sees(utility, prop, "Prop.h");
 		Sees(prop, actor, "Actor.cpp");
-		prop.ForwardDeclarations.Add(new IWYUForwardEntry { Printable = declaration, Present = true });
+		prop.ForwardDeclarations.Add(new IWYUForwardEntry { Printable = Declaration, Present = true });
 
-		(SortedSet<string> includes, _, bool carried) = Carry(actor, declaration, true);
+		(SortedSet<string> includes, _, bool carried) = Carry(actor, Declaration, true);
 		Assert.IsTrue(carried);
 		CollectionAssert.AreEqual(new[] { "\"Utility.h\"" }, includes.ToArray());
 		Assert.IsFalse(Carry(actor, "class FMissing;", true).Kept);
 
 		IWYUIncludeEntry keptEntry = new() { Full = unrelated.File, Printable = "Unrelated.h", Resolved = unrelated };
 		actor.Includes.Add(keptEntry);
-		Assert.IsFalse(IWYUMode.IsSuppliedByKeptInclude(actor, declaration, true));
-		unrelated.SeenTransitiveForwardDeclarations.Add(declaration);
-		Assert.IsTrue(IWYUMode.IsSuppliedByKeptInclude(actor, declaration, true));
+		Assert.IsFalse(IWYUMode.IsSuppliedByKeptInclude(actor, Declaration, true));
+		unrelated.SeenTransitiveForwardDeclarations.Add(Declaration);
+		Assert.IsTrue(IWYUMode.IsSuppliedByKeptInclude(actor, Declaration, true));
 	}
 
 	[TestMethod]
 	public void TestForwardDeclarationIsNotExcusedByAnIncludeSpelledAfterCode()
 	{
-		const string declaration = "class UObject;";
+		const string Declaration = "class UObject;";
 		IWYUInfo utils = Info("FortEngineUtils.h");
 		IWYUInfo evo = Info("EvoEngineUtils.h");
 		utils.Includes.Add(Sees(utils, evo, "EvoEngineUtils.h"));
-		evo.SeenTransitiveForwardDeclarations.Add(declaration);
+		evo.SeenTransitiveForwardDeclarations.Add(Declaration);
 		HashSet<string> unplaced = [evo.File];
 
-		Assert.IsTrue(IWYUMode.IsSuppliedByKeptInclude(utils, declaration, true));
-		Assert.IsFalse(IWYUMode.IsSuppliedByKeptInclude(utils, declaration, true, unplaced));
-		Assert.IsFalse(IWYUMode.KeepSeenCarrier(utils, declaration, true, [], [], unplaced));
+		Assert.IsTrue(IWYUMode.IsSuppliedByKeptInclude(utils, Declaration, true));
+		Assert.IsFalse(IWYUMode.IsSuppliedByKeptInclude(utils, Declaration, true, unplaced));
+		Assert.IsFalse(IWYUMode.KeepSeenCarrier(utils, Declaration, true, [], [], unplaced));
 
 		IWYUIncludeEntry anywhere = new() { Printable = "CoreTypes.h" };
 		Assert.IsTrue(IWYUMode.IsPlacedAboveRequiredLine(anywhere, 10, anywhere, 13));
@@ -436,15 +436,15 @@ public class IWYUModeTests
 			"#include \"EditorOnly.h\"",
 			"#endif",
 		];
-		const string spawn = "d:/p/SpawnLocation.h";
-		const string editor = "d:/p/EditorOnly.h";
+		const string Spawn = "d:/p/SpawnLocation.h";
+		const string Editor = "d:/p/EditorOnly.h";
 		int[] blocks = IWYUMode.GetConditionalBlocks(lines, out List<int> parents);
-		Dictionary<string, int> spelled = new() { [spawn] = 4, [editor] = 13 };
-		HashSet<string> unplaced = [spawn, editor];
+		Dictionary<string, int> spelled = new() { [Spawn] = 4, [Editor] = 13 };
+		HashSet<string> unplaced = [Spawn, Editor];
 		int firstCodeLine = IWYUMode.GetFirstCodeLine(lines);
 		IReadOnlySet<string> Unplaced(int[][]? useChains) => IWYUMode.GetUnplacedForForward(lines, blocks, parents, spelled, firstCodeLine, unplaced, useChains);
 
-		CollectionAssert.AreEquivalent(new[] { editor }, Unplaced([[9]]).ToArray());
+		CollectionAssert.AreEquivalent(new[] { Editor }, Unplaced([[9]]).ToArray());
 		Assert.AreSame(unplaced, Unplaced(null));
 		Assert.AreSame(unplaced, Unplaced([[9], []]));
 		Assert.AreSame(unplaced, Unplaced([[12]]));
@@ -772,16 +772,16 @@ public class IWYUModeTests
 		IWYUIncludeEntry requiredAt2 = new() { Printable = "CoreTypes.h", RequiredBeforeLine = 2 };
 		IWYUIncludeEntry requiredAt5 = new() { Printable = "Misc/Build.h", RequiredBeforeLine = 5 };
 
-		const int noCode = int.MaxValue;
-		Assert.IsFalse(IWYUMode.IsPlacedAboveRequiredLine(anywhere, 0, requiredAt3, noCode));
-		Assert.IsTrue(IWYUMode.IsPlacedAboveRequiredLine(anywhere, 2, requiredAt3, noCode));
-		Assert.IsFalse(IWYUMode.IsPlacedAboveRequiredLine(anywhere, 4, requiredAt3, noCode));
-		Assert.IsTrue(IWYUMode.IsPlacedAboveRequiredLine(requiredAt2, 0, requiredAt3, noCode));
-		Assert.IsTrue(IWYUMode.IsPlacedAboveRequiredLine(requiredAt3, 0, requiredAt3, noCode));
-		Assert.IsFalse(IWYUMode.IsPlacedAboveRequiredLine(requiredAt5, 0, requiredAt3, noCode));
-		Assert.IsTrue(IWYUMode.IsPlacedAboveRequiredLine(requiredAt5, 1, requiredAt3, noCode));
-		Assert.IsTrue(IWYUMode.IsPlacedAboveRequiredLine(requiredAt3, 0, anywhere, noCode));
-		Assert.IsTrue(IWYUMode.IsPlacedAboveRequiredLine(requiredAt2, 6, requiredAt3, noCode));
+		const int NoCode = int.MaxValue;
+		Assert.IsFalse(IWYUMode.IsPlacedAboveRequiredLine(anywhere, 0, requiredAt3, NoCode));
+		Assert.IsTrue(IWYUMode.IsPlacedAboveRequiredLine(anywhere, 2, requiredAt3, NoCode));
+		Assert.IsFalse(IWYUMode.IsPlacedAboveRequiredLine(anywhere, 4, requiredAt3, NoCode));
+		Assert.IsTrue(IWYUMode.IsPlacedAboveRequiredLine(requiredAt2, 0, requiredAt3, NoCode));
+		Assert.IsTrue(IWYUMode.IsPlacedAboveRequiredLine(requiredAt3, 0, requiredAt3, NoCode));
+		Assert.IsFalse(IWYUMode.IsPlacedAboveRequiredLine(requiredAt5, 0, requiredAt3, NoCode));
+		Assert.IsTrue(IWYUMode.IsPlacedAboveRequiredLine(requiredAt5, 1, requiredAt3, NoCode));
+		Assert.IsTrue(IWYUMode.IsPlacedAboveRequiredLine(requiredAt3, 0, anywhere, NoCode));
+		Assert.IsTrue(IWYUMode.IsPlacedAboveRequiredLine(requiredAt2, 6, requiredAt3, NoCode));
 		Assert.IsFalse(IWYUMode.IsPlacedAboveRequiredLine(requiredAt2, 6, requiredAt3, 4));
 	}
 
@@ -789,11 +789,11 @@ public class IWYUModeTests
 	public void TestExcuserKeepsTheRequiredLineOfTheIncludeItExcused()
 	{
 		// World.h (spelled 4, needed by 76) excuses IConsoleManager.h (needed by 10), so BuildingActor.h spelled at 27 can no longer excuse World.h
-		const int firstCodeLine = 9;
+		const int FirstCodeLine = 9;
 		int worldLine = IWYUMode.GetExcuserRequiredBeforeLine(76, 10);
 		Assert.AreEqual(10, worldLine);
-		Assert.IsTrue(IWYUMode.IsPlacedAboveRequiredLine(0, 27, 76, firstCodeLine));
-		Assert.IsFalse(IWYUMode.IsPlacedAboveRequiredLine(0, 27, worldLine, firstCodeLine));
+		Assert.IsTrue(IWYUMode.IsPlacedAboveRequiredLine(0, 27, 76, FirstCodeLine));
+		Assert.IsFalse(IWYUMode.IsPlacedAboveRequiredLine(0, 27, worldLine, FirstCodeLine));
 
 		Assert.AreEqual(10, IWYUMode.GetExcuserRequiredBeforeLine(0, 10));
 		Assert.AreEqual(10, IWYUMode.GetExcuserRequiredBeforeLine(10, 76));
@@ -816,10 +816,10 @@ public class IWYUModeTests
 			"",
 			"static TAutoConsoleVariable<bool> CVarFilter(TEXT(\"Compete.Filter\"), true, TEXT(\"\"));",
 		];
-		const int firstCodeLine = 8;
+		const int FirstCodeLine = 8;
 		int matchingHeaderLine = IWYUMode.GetMatchingHeaderLine(new Dictionary<string, int> { ["D:/Compete/Public/FortCompeteTournamentsFilter.h"] = 3, ["D:/Core/Public/Containers/List.h"] = 5 }, "FortCompeteTournamentsFilter.h");
 		Assert.AreEqual(3, matchingHeaderLine);
-		Assert.IsFalse(IWYUMode.IsPlacedAboveRequiredLine(77, 0, 8, firstCodeLine));
+		Assert.IsFalse(IWYUMode.IsPlacedAboveRequiredLine(77, 0, 8, FirstCodeLine));
 		Assert.IsTrue(IWYUMode.IsAddWrittenAboveRequiredLine(0, false, 8, matchingHeaderLine));
 		int excuserLine = IWYUMode.GetExcuserRequiredBeforeLine(77, 8);
 		Assert.AreEqual(5, IWYUMode.GetRequiredIncludeAnchor(lines, excuserLine));
@@ -914,7 +914,7 @@ public class IWYUModeTests
 	}
 
 	// Round 1 writes a forward declaration above the #if WITH_EDITOR includes; round 2 must keep them above the code
-	private static readonly string[] JunoGenerateTile =
+	private static readonly string[] s_junoGenerateTile =
 	[
 		"#include \"JunoGenerateTileCommandlet.h\"",
 		"#include \"Engine/Engine.h\"",
@@ -936,15 +936,15 @@ public class IWYUModeTests
 	[TestMethod]
 	public void TestForwardDeclarationsAboveNestedIncludesKeepThemExcusing()
 	{
-		const string carrier = "#include \"Selection.h\"";
-		int anchor = ForwardDeclarationAnchor(JunoGenerateTile);
+		const string Carrier = "#include \"Selection.h\"";
+		int anchor = ForwardDeclarationAnchor(s_junoGenerateTile);
 		Assert.AreEqual(3, anchor);
-		List<string> rewritten = [.. JunoGenerateTile];
+		List<string> rewritten = [.. s_junoGenerateTile];
 		IWYUMode.InsertForwardDeclarations(rewritten, System.Math.Max(2, anchor), -1, ["class FSlateRenderer;"]);
 		string[] secondPass = [.. rewritten];
-		Assert.AreEqual(IWYUMode.GetFirstCodeLine(JunoGenerateTile) + rewritten.Count - JunoGenerateTile.Length, IWYUMode.GetFirstCodeLine(secondPass));
-		Assert.AreEqual(IWYUMode.GetCodeEnclosingBlock(JunoGenerateTile, IWYUMode.GetConditionalBlocks(JunoGenerateTile, out List<int> firstParents), firstParents), IWYUMode.GetCodeEnclosingBlock(secondPass, IWYUMode.GetConditionalBlocks(secondPass, out List<int> parents), parents));
-		int carrierLine = rewritten.IndexOf(carrier) + 1;
+		Assert.AreEqual(IWYUMode.GetFirstCodeLine(s_junoGenerateTile) + rewritten.Count - s_junoGenerateTile.Length, IWYUMode.GetFirstCodeLine(secondPass));
+		Assert.AreEqual(IWYUMode.GetCodeEnclosingBlock(s_junoGenerateTile, IWYUMode.GetConditionalBlocks(s_junoGenerateTile, out List<int> firstParents), firstParents), IWYUMode.GetCodeEnclosingBlock(secondPass, IWYUMode.GetConditionalBlocks(secondPass, out List<int> parents), parents));
+		int carrierLine = rewritten.IndexOf(Carrier) + 1;
 		Assert.IsTrue(IWYUMode.IsPlacedAboveRequiredLine(0, carrierLine, 0, IWYUMode.GetIncludeBlockCodeLine(secondPass, secondPass, IWYUMode.GetFirstCodeLine(secondPass))));
 	}
 
@@ -1041,7 +1041,7 @@ public class IWYUModeTests
 		info.Includes.Add(new() { Printable = "P.h", Full = "D:/Mod/Public/P.h", Reasons = ["use P"] });
 		info.Includes.Add(new() { Printable = "Body.inl", Full = "D:/Mod/Public/Body.inl", InsideDecl = true });
 		IWYUFile.UseNeeds(info, [new() { Printable = "P.h", Full = "D:/Mod/Public/P.h" }, new() { Printable = "Q.h", Full = "D:/Mod/Public/Q.h", Facades = ["D:/Mod/Public/P.h"] }]);
-		Assert.IsTrue(info.bHasNeeds);
+		Assert.IsTrue(info.HasNeeds);
 		CollectionAssert.AreEqual(new[] { "D:/Mod/Public/P.h", "D:/Mod/Public/Q.h", "D:/Mod/Public/Body.inl" }, info.Includes.Select(include => include.Full).ToArray());
 		CollectionAssert.AreEqual(new[] { "use P" }, info.Includes[0].Reasons.ToArray());
 		CollectionAssert.AreEqual(new[] { "D:/Mod/Public/P.h" }, info.Includes[1].Facades);
@@ -1123,7 +1123,7 @@ public class IWYUModeTests
 		Assert.IsTrue(Carry(consumer, "class UWidget;", true).Kept);
 	}
 
-	private static readonly string[] HiredGuardModule =
+	private static readonly string[] s_hiredGuardModule =
 	[
 		"// Copyright Epic Games, Inc. All Rights Reserved.",
 		"",
@@ -1139,8 +1139,8 @@ public class IWYUModeTests
 	public void TestGeneratedSourceIncludeLine()
 	{
 		Dictionary<string, int> spelled = new() { ["d:/p/HiredGuardCommands.HiredGuardCommands.gen.ipp"] = 6 };
-		Assert.AreEqual(6, IWYUMode.GetGeneratedSourceIncludeLine(HiredGuardModule, spelled, "d:/p/HiredGuardCommands.HiredGuardCommands.gen.ipp"));
-		Assert.AreEqual(0, IWYUMode.GetGeneratedSourceIncludeLine(HiredGuardModule, spelled, "d:/p/Other.gen.ipp"));
+		Assert.AreEqual(6, IWYUMode.GetGeneratedSourceIncludeLine(s_hiredGuardModule, spelled, "d:/p/HiredGuardCommands.HiredGuardCommands.gen.ipp"));
+		Assert.AreEqual(0, IWYUMode.GetGeneratedSourceIncludeLine(s_hiredGuardModule, spelled, "d:/p/Other.gen.ipp"));
 
 		string[] cpp =
 		[
@@ -1166,23 +1166,23 @@ public class IWYUModeTests
 		cpp.Includes.Add(new() { Full = ipp, Printable = "HiredGuardCommands.HiredGuardCommands.gen.ipp" });
 		Dictionary<string, int> spelled = new() { [header.File] = 3, [moduleManager.File] = 4, [ipp] = 6 };
 
-		Assert.IsNull(IWYUMode.GetGeneratedSourceRequiredLines(cpp, HiredGuardModule, spelled));
+		Assert.IsNull(IWYUMode.GetGeneratedSourceRequiredLines(cpp, s_hiredGuardModule, spelled));
 
 		cpp.GeneratedSourceNeeds = new() { [statics.File] = ipp };
-		Dictionary<string, int>? required = IWYUMode.GetGeneratedSourceRequiredLines(cpp, HiredGuardModule, spelled);
+		Dictionary<string, int>? required = IWYUMode.GetGeneratedSourceRequiredLines(cpp, s_hiredGuardModule, spelled);
 		Assert.IsNotNull(required);
 		Assert.AreEqual(1, required.Count);
 		Assert.AreEqual(6, required[statics.File]);
-		Assert.AreEqual(3, IWYUMode.GetRequiredIncludeAnchor(HiredGuardModule, required[statics.File]));
+		Assert.AreEqual(3, IWYUMode.GetRequiredIncludeAnchor(s_hiredGuardModule, required[statics.File]));
 
 		moduleManager.SeenTransitiveIncludes.Add(statics.File);
-		required = IWYUMode.GetGeneratedSourceRequiredLines(cpp, HiredGuardModule, spelled);
+		required = IWYUMode.GetGeneratedSourceRequiredLines(cpp, s_hiredGuardModule, spelled);
 		Assert.IsNotNull(required);
 		Assert.AreEqual(1, required.Count);
 		Assert.AreEqual(6, required[moduleManager.File]);
 	}
 
-	private static readonly string[] PyUtils =
+	private static readonly string[] s_pyUtils =
 	[
 		"// Copyright Epic Games, Inc. All Rights Reserved.",
 		"",
@@ -1204,15 +1204,15 @@ public class IWYUModeTests
 	[TestMethod]
 	public void TestIncludeInTheBlockHoldingAllCodeExcusesAnAddedInclude()
 	{
-		int[] blocks = IWYUMode.GetConditionalBlocks(PyUtils, out List<int> parents);
+		int[] blocks = IWYUMode.GetConditionalBlocks(s_pyUtils, out List<int> parents);
 		CollectionAssert.AreEqual(new[] { 0, 0 }, parents);
-		int codeBlock = IWYUMode.GetCodeEnclosingBlock(PyUtils, blocks, parents);
+		int codeBlock = IWYUMode.GetCodeEnclosingBlock(s_pyUtils, blocks, parents);
 		Assert.AreEqual(1, codeBlock);
 		Assert.AreEqual(1, blocks[7]);
 		Assert.IsTrue(IWYUMode.ExcusesFromBlock(blocks[7], 0, false, codeBlock, parents));
 		Assert.IsTrue(IWYUMode.IsSameOrNestedBlock(codeBlock, blocks[7], parents));
 
-		string[] codeAfter = [.. PyUtils, "void Foo() {}"];
+		string[] codeAfter = [.. s_pyUtils, "void Foo() {}"];
 		blocks = IWYUMode.GetConditionalBlocks(codeAfter, out parents);
 		codeBlock = IWYUMode.GetCodeEnclosingBlock(codeAfter, blocks, parents);
 		Assert.AreEqual(0, codeBlock);
@@ -1220,7 +1220,7 @@ public class IWYUModeTests
 		Assert.IsTrue(IWYUMode.ExcusesFromBlock(0, blocks[7], true, codeBlock, parents));
 		Assert.IsTrue(IWYUMode.ExcusesFromBlock(blocks[7], blocks[6], true, codeBlock, parents));
 
-		string[] nested = [.. PyUtils[..14], "#if WITH_EDITOR", "void Bar() {}", "#endif", "#endif"];
+		string[] nested = [.. s_pyUtils[..14], "#if WITH_EDITOR", "void Bar() {}", "#endif", "#endif"];
 		blocks = IWYUMode.GetConditionalBlocks(nested, out parents);
 		CollectionAssert.AreEqual(new[] { 0, 0, 1 }, parents);
 		Assert.AreEqual(2, blocks[15]);
@@ -1234,7 +1234,7 @@ public class IWYUModeTests
 		Assert.AreEqual(0, IWYUMode.GetCodeEnclosingBlock(commentsOnly, blocks, parents));
 	}
 
-	private static readonly string[] AnalyticsStats =
+	private static readonly string[] s_analyticsStats =
 	[
 		"// Copyright Epic Games, Inc. All Rights Reserved.",
 		"",
@@ -1260,8 +1260,8 @@ public class IWYUModeTests
 	[TestMethod]
 	public void TestIncludeOutsideEveryConditionalIsNotExcusedByTheBlockHoldingAllCode()
 	{
-		int[] blocks = IWYUMode.GetConditionalBlocks(AnalyticsStats, out List<int> parents);
-		int codeBlock = IWYUMode.GetCodeEnclosingBlock(AnalyticsStats, blocks, parents);
+		int[] blocks = IWYUMode.GetConditionalBlocks(s_analyticsStats, out List<int> parents);
+		int codeBlock = IWYUMode.GetCodeEnclosingBlock(s_analyticsStats, blocks, parents);
 		Assert.AreEqual(1, codeBlock);
 		int topLevel = blocks[4];
 		int ticker = blocks[11];
@@ -1272,7 +1272,7 @@ public class IWYUModeTests
 		Assert.IsTrue(IWYUMode.ExcusesFromBlock(topLevel, topLevel, true, codeBlock, parents));
 		Assert.IsTrue(IWYUMode.ExcusesFromBlock(ticker, topLevel, false, codeBlock, parents));
 
-		string[] nested = [.. AnalyticsStats[..13], "#if WITH_EDITOR", "struct FInner {};", "#endif", "#endif"];
+		string[] nested = [.. s_analyticsStats[..13], "#if WITH_EDITOR", "struct FInner {};", "#endif", "#endif"];
 		blocks = IWYUMode.GetConditionalBlocks(nested, out parents);
 		codeBlock = IWYUMode.GetCodeEnclosingBlock(nested, blocks, parents);
 		Assert.AreEqual(2, codeBlock);
@@ -1282,7 +1282,7 @@ public class IWYUModeTests
 		Assert.IsTrue(IWYUMode.ExcusesFromBlock(0, blocks[11], true, codeBlock, parents));
 	}
 
-	private static readonly string[] DelilahShop =
+	private static readonly string[] s_delilahShop =
 	[
 		"// Copyright Epic Games, Inc. All Rights Reserved.",
 		"",
@@ -1337,9 +1337,9 @@ public class IWYUModeTests
 	[TestMethod]
 	public void TestAddedForwardDeclarationsGoBelowTheGeneratedHeader()
 	{
-		string[] shop = [.. DelilahShop, "UCLASS()", "class UFortDelilahShop : public UObject", "{", "};"];
+		string[] shop = [.. s_delilahShop, "UCLASS()", "class UFortDelilahShop : public UObject", "{", "};"];
 		int firstCodeLine = IWYUMode.GetFirstCodeLine(shop);
-		Assert.AreEqual(DelilahShop.Length + 1, firstCodeLine);
+		Assert.AreEqual(s_delilahShop.Length + 1, firstCodeLine);
 		int anchor = ForwardDeclarationAnchor(shop);
 		Assert.AreEqual(18, anchor);
 
@@ -1354,7 +1354,7 @@ public class IWYUModeTests
 		Assert.AreEqual(-1, ForwardDeclarationAnchor(none));
 	}
 
-	private static readonly string[] CellTransformer =
+	private static readonly string[] s_cellTransformer =
 	[
 		"// Copyright Epic Games, Inc. All Rights Reserved.",
 		"",
@@ -1378,15 +1378,15 @@ public class IWYUModeTests
 	[TestMethod]
 	public void TestForwardDeclarationsAddedBelowAConditionalKeepTheNextPassExcused()
 	{
-		int anchor = ForwardDeclarationAnchor(CellTransformer);
+		int anchor = ForwardDeclarationAnchor(s_cellTransformer);
 		Assert.AreEqual(10, anchor);
 
 		string[] forwards = ["class AActor;", "class ULevel;", "template <typename T> class TSubclassOf;"];
-		CollectionAssert.AreEqual(new[] { "#include \"FNCellTransformerInstance.h\"" }, UnplacedAfterInsertingForwards(CellTransformer, System.Math.Max(4, anchor), forwards));
-		CollectionAssert.Contains(UnplacedAfterInsertingForwards(CellTransformer, 4, forwards), "#include \"WorldPartition/WorldPartitionRuntimeCellTransformer.h\"");
+		CollectionAssert.AreEqual(new[] { "#include \"FNCellTransformerInstance.h\"" }, UnplacedAfterInsertingForwards(s_cellTransformer, System.Math.Max(4, anchor), forwards));
+		CollectionAssert.Contains(UnplacedAfterInsertingForwards(s_cellTransformer, 4, forwards), "#include \"WorldPartition/WorldPartitionRuntimeCellTransformer.h\"");
 	}
 
-	private static readonly string[] DynamicXpTests =
+	private static readonly string[] s_dynamicXpTests =
 	[
 		"// Copyright Epic Games, Inc. All Rights Reserved.",
 		"",
@@ -1432,20 +1432,20 @@ public class IWYUModeTests
 	[TestMethod]
 	public void TestForwardDeclarationsAddedToCodeInAConditionalKeepTheNextPassExcused()
 	{
-		const string carrier = "#include \"DynamicXp/FortDynamicXpCalculatorData.h\"";
-		Assert.IsTrue(SpelledCarrierExcusesAnAddedInclude(DynamicXpTests, carrier));
+		const string Carrier = "#include \"DynamicXp/FortDynamicXpCalculatorData.h\"";
+		Assert.IsTrue(SpelledCarrierExcusesAnAddedInclude(s_dynamicXpTests, Carrier));
 
-		int anchor = ForwardDeclarationAnchor(DynamicXpTests);
+		int anchor = ForwardDeclarationAnchor(s_dynamicXpTests);
 		Assert.AreEqual(8, anchor);
-		List<string> rewritten = [.. DynamicXpTests];
+		List<string> rewritten = [.. s_dynamicXpTests];
 		IWYUMode.InsertForwardDeclarations(rewritten, System.Math.Max(2, anchor), -1, ["class IDynamicXpDistributorInterface;"]);
 
 		string[] secondPass = [.. rewritten];
-		Assert.AreEqual(IWYUMode.GetFirstCodeLine(DynamicXpTests) + rewritten.Count - DynamicXpTests.Length, IWYUMode.GetFirstCodeLine(secondPass));
+		Assert.AreEqual(IWYUMode.GetFirstCodeLine(s_dynamicXpTests) + rewritten.Count - s_dynamicXpTests.Length, IWYUMode.GetFirstCodeLine(secondPass));
 		int[] blocks = IWYUMode.GetConditionalBlocks(secondPass, out List<int> parents);
-		Assert.AreEqual(IWYUMode.GetCodeEnclosingBlock(DynamicXpTests, IWYUMode.GetConditionalBlocks(DynamicXpTests, out List<int> firstParents), firstParents), IWYUMode.GetCodeEnclosingBlock(secondPass, blocks, parents));
-		Assert.IsTrue(SpelledCarrierExcusesAnAddedInclude(secondPass, carrier));
-		Assert.AreEqual(0, UnplacedAfterInsertingForwards(DynamicXpTests, System.Math.Max(2, anchor), "class IDynamicXpDistributorInterface;").Count);
+		Assert.AreEqual(IWYUMode.GetCodeEnclosingBlock(s_dynamicXpTests, IWYUMode.GetConditionalBlocks(s_dynamicXpTests, out List<int> firstParents), firstParents), IWYUMode.GetCodeEnclosingBlock(secondPass, blocks, parents));
+		Assert.IsTrue(SpelledCarrierExcusesAnAddedInclude(secondPass, Carrier));
+		Assert.AreEqual(0, UnplacedAfterInsertingForwards(s_dynamicXpTests, System.Math.Max(2, anchor), "class IDynamicXpDistributorInterface;").Count);
 
 		string[] noIncludeInBlock = ["#include \"A.h\"", "", "#if WITH_FOO", "void Foo();", "#endif"];
 		Assert.AreEqual(2, ForwardDeclarationAnchor(noIncludeInBlock));
@@ -1575,7 +1575,7 @@ public class IWYUModeTests
 		Assert.IsTrue(IWYUMode.IsConditionChainStableFrom(["#include \"A.h\"", "#define OTHER 1", "#if WITH_CHEAT_MANAGER", "#endif"], placement.Chain, 0, 3));
 	}
 
-	private static readonly string[] EditorRefresh =
+	private static readonly string[] s_editorRefresh =
 	[
 		"#include \"Widget.h\"",
 		"#include \"Engine/World.h\"",
@@ -1594,13 +1594,13 @@ public class IWYUModeTests
 	[TestMethod]
 	public void TestConditionalAddGoesIntoTheMatchingBranch()
 	{
-		IWYUMode.ConditionalIncludePlacement placement = PlaceConditionalAdd(EditorRefresh, [9]);
+		IWYUMode.ConditionalIncludePlacement placement = PlaceConditionalAdd(s_editorRefresh, [9]);
 		Assert.AreEqual(3, placement.Anchor);
 		Assert.AreEqual(0, placement.Opened.Length);
-		Assert.AreEqual(IWYUMode.GetConditionalBlocks(EditorRefresh)[3], placement.Block);
+		Assert.AreEqual(IWYUMode.GetConditionalBlocks(s_editorRefresh)[3], placement.Block);
 		CollectionAssert.AreEqual(new[] { "#include \"UnrealEdGlobals.h\"" }, IWYUMode.GetConditionalIncludeLines([("#include \"UnrealEdGlobals.h\"", placement)])[3]);
 
-		string[] written = WriteConditionalAdds(EditorRefresh, 1, ("#include \"UnrealEdGlobals.h\"", placement));
+		string[] written = WriteConditionalAdds(s_editorRefresh, 1, ("#include \"UnrealEdGlobals.h\"", placement));
 		Assert.AreEqual("#include \"UnrealEdGlobals.h\"", written[4]);
 		Assert.AreEqual("#endif", written[5]);
 		AssertConditionalAddStable(written, 4, [10]);
@@ -1819,23 +1819,23 @@ public class IWYUModeTests
 	public void TestUnconditionalAddKeepsItsPlacement()
 	{
 		Assert.AreEqual(0, new IWYUIncludeEntry().ConditionLines.Length);
-		int[] blocks = IWYUMode.GetConditionalBlocks(EditorRefresh, out List<int> parents);
-		int codeBlock = IWYUMode.GetCodeEnclosingBlock(EditorRefresh, blocks, parents);
-		Assert.AreEqual(0, IWYUMode.GetConditionChain(EditorRefresh, blocks, parents, codeBlock, [])!.Length);
-		Assert.IsNull(IWYUMode.GetConditionChain(EditorRefresh, blocks, parents, codeBlock, [6]));
-		Assert.IsNull(IWYUMode.GetConditionChain(EditorRefresh, blocks, parents, codeBlock, [EditorRefresh.Length + 1]));
+		int[] blocks = IWYUMode.GetConditionalBlocks(s_editorRefresh, out List<int> parents);
+		int codeBlock = IWYUMode.GetCodeEnclosingBlock(s_editorRefresh, blocks, parents);
+		Assert.AreEqual(0, IWYUMode.GetConditionChain(s_editorRefresh, blocks, parents, codeBlock, [])!.Length);
+		Assert.IsNull(IWYUMode.GetConditionChain(s_editorRefresh, blocks, parents, codeBlock, [6]));
+		Assert.IsNull(IWYUMode.GetConditionChain(s_editorRefresh, blocks, parents, codeBlock, [s_editorRefresh.Length + 1]));
 	}
 
 	[TestMethod]
 	public void TestConditionalAddRequiredAboveItsBranchOpensAGroupAtItsAnchor()
 	{
-		IWYUMode.ConditionalIncludePlacement placement = PlaceConditionalAdd(EditorRefresh, [9], 3);
+		IWYUMode.ConditionalIncludePlacement placement = PlaceConditionalAdd(s_editorRefresh, [9], 3);
 		Assert.AreEqual(1, placement.Anchor);
 		Assert.AreEqual(1, placement.Opened.Length);
-		string[] written = WriteConditionalAdds(EditorRefresh, 1, ("#include \"UnrealEdGlobals.h\"", placement));
+		string[] written = WriteConditionalAdds(s_editorRefresh, 1, ("#include \"UnrealEdGlobals.h\"", placement));
 		CollectionAssert.AreEqual(new[] { "", "#if WITH_EDITOR", "#include \"UnrealEdGlobals.h\"", "#endif" }, written[2..6]);
 
-		Assert.AreEqual(3, PlaceConditionalAdd(EditorRefresh, [9], 6).Anchor);
+		Assert.AreEqual(3, PlaceConditionalAdd(s_editorRefresh, [9], 6).Anchor);
 	}
 
 	[TestMethod]

@@ -33,15 +33,15 @@ namespace UnrealBuildTool
 		{
 		}
 
-		public override void ValidateTarget(TargetRules Target)
+		public override void ValidateTarget(TargetRules target)
 		{
-			base.ValidateTarget(Target);
+			base.ValidateTarget(target);
 
 			// make sure we add Metal, in case base class got it wrong
-			if (Target.GlobalDefinitions.Remove("HAS_METAL=0"))
+			if (target.GlobalDefinitions.Remove("HAS_METAL=0"))
 			{
-				Target.GlobalDefinitions.Add("HAS_METAL=1");
-				Target.ExtraModuleNames.Add("MetalRHI");
+				target.GlobalDefinitions.Add("HAS_METAL=1");
+				target.ExtraModuleNames.Add("MetalRHI");
 			}
 		}
 
@@ -50,9 +50,9 @@ namespace UnrealBuildTool
 			return (TVOSProjectSettings)base.ReadProjectSettings(projectFile, bundle);
 		}
 
-		protected override IOSProjectSettings CreateProjectSettings(FileReference? ProjectFile, string? Bundle)
+		protected override IOSProjectSettings CreateProjectSettings(FileReference? projectFile, string? bundle)
 		{
-			return new TVOSProjectSettings(ProjectFile, Bundle);
+			return new TVOSProjectSettings(projectFile, bundle);
 		}
 
 		public TVOSProvisioningData ReadProvisioningData(TVOSProjectSettings projectSettings, bool forDistribution = false)
@@ -60,25 +60,25 @@ namespace UnrealBuildTool
 			return (TVOSProvisioningData)base.ReadProvisioningData(projectSettings, forDistribution);
 		}
 
-		protected override IOSProvisioningData CreateProvisioningData(IOSProjectSettings ProjectSettings, bool forDistribution)
+		protected override IOSProvisioningData CreateProvisioningData(IOSProjectSettings projectSettings, bool forDistribution)
 		{
-			return new TVOSProvisioningData((TVOSProjectSettings)ProjectSettings, forDistribution, Logger);
+			return new TVOSProvisioningData((TVOSProjectSettings)projectSettings, forDistribution, Logger);
 		}
 
-		public override void ModifyModuleRulesForOtherPlatform(string ModuleName, ModuleRules Rules, ReadOnlyTargetRules Target)
+		public override void ModifyModuleRulesForOtherPlatform(string moduleName, ModuleRules rules, ReadOnlyTargetRules target)
 		{
-			base.ModifyModuleRulesForOtherPlatform(ModuleName, Rules, Target);
+			base.ModifyModuleRulesForOtherPlatform(moduleName, rules, target);
 
 			// don't do any target platform stuff if SDK is not available
-			if (!UEBuildPlatform.IsPlatformAvailableForTarget(Platform, Target))
+			if (!UEBuildPlatform.IsPlatformAvailableForTarget(Platform, target))
 			{
 				return;
 			}
 
-			if ((Target.Platform == UnrealTargetPlatform.Win64) || (Target.Platform == UnrealTargetPlatform.Mac))
+			if ((target.Platform == UnrealTargetPlatform.Win64) || (target.Platform == UnrealTargetPlatform.Mac))
 			{
 				// allow standalone tools to use targetplatform modules, without needing Engine
-				if (Target.bForceBuildTargetPlatforms)
+				if (target.bForceBuildTargetPlatforms)
 				{
 					// @todo tvos: Make the module
 					// InModule.AddPlatformSpecificDynamicallyLoadedModule("TVOSTargetPlatform");
@@ -89,34 +89,34 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Setup the target environment for building
 		/// </summary>
-		/// <param name="Target">Settings for the target being compiled</param>
-		/// <param name="CompileEnvironment">The compile environment for this target</param>
-		/// <param name="LinkEnvironment">The link environment for this target</param>
-		public override void SetUpEnvironment(ReadOnlyTargetRules Target, CppCompileEnvironment CompileEnvironment, LinkEnvironment LinkEnvironment)
+		/// <param name="target">Settings for the target being compiled</param>
+		/// <param name="compileEnvironment">The compile environment for this target</param>
+		/// <param name="linkEnvironment">The link environment for this target</param>
+		public override void SetUpEnvironment(ReadOnlyTargetRules target, CppCompileEnvironment compileEnvironment, LinkEnvironment linkEnvironment)
 		{
-			base.SetUpEnvironment(Target, CompileEnvironment, LinkEnvironment);
-			CompileEnvironment.Definitions.Add("PLATFORM_TVOS=1");
-			CompileEnvironment.Definitions.Add("UE_PLATFORM_TVOS=1");
+			base.SetUpEnvironment(target, compileEnvironment, linkEnvironment);
+			compileEnvironment.Definitions.Add("PLATFORM_TVOS=1");
+			compileEnvironment.Definitions.Add("UE_PLATFORM_TVOS=1");
 
 			// TVOS uses only IOS header files, so use it's platform headers
-			CompileEnvironment.Definitions.Add("OVERRIDE_PLATFORM_HEADER_NAME=IOS");
+			compileEnvironment.Definitions.Add("OVERRIDE_PLATFORM_HEADER_NAME=IOS");
 
 		}
 
 		/// <summary>
 		/// Creates a toolchain instance for the given platform.
 		/// </summary>
-		/// <param name="Target">The target being built</param>
+		/// <param name="target">The target being built</param>
 		/// <returns>New toolchain instance.</returns>
-		public override UEToolChain CreateToolChain(ReadOnlyTargetRules Target)
+		public override UEToolChain CreateToolChain(ReadOnlyTargetRules target)
 		{
-			TVOSProjectSettings projectSettings = ((TVOSPlatform)UEBuildPlatform.GetBuildPlatform(UnrealTargetPlatform.TVOS)).ReadProjectSettings(Target.ProjectFile);
-			return new TVOSToolChain(Target, projectSettings, Logger);
+			TVOSProjectSettings projectSettings = ((TVOSPlatform)UEBuildPlatform.GetBuildPlatform(UnrealTargetPlatform.TVOS)).ReadProjectSettings(target.ProjectFile);
+			return new TVOSToolChain(target, projectSettings, Logger);
 		}
 
-		public override void Deploy(TargetReceipt Receipt)
+		public override void Deploy(TargetReceipt receipt)
 		{
-			new UEDeployTVOS(Logger).PrepTargetForDeployment(Receipt);
+			new UEDeployTVOS(Logger).PrepTargetForDeployment(receipt);
 		}
 	}
 
@@ -127,12 +127,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Register the platform with the UEBuildPlatform class
 		/// </summary>
-		public override void RegisterBuildPlatforms(ILogger Logger)
+		public override void RegisterBuildPlatforms(ILogger logger)
 		{
-			ApplePlatformSDK sdk = new(Logger);
+			ApplePlatformSDK sdk = new(logger);
 
 			// Register this build platform for IOS
-			UEBuildPlatform.RegisterBuildPlatform(new TVOSPlatform(sdk, Logger), Logger);
+			UEBuildPlatform.RegisterBuildPlatform(new TVOSPlatform(sdk, logger), logger);
 			UEBuildPlatform.RegisterPlatformWithGroup(UnrealTargetPlatform.TVOS, UnrealPlatformGroup.Apple);
 			UEBuildPlatform.RegisterPlatformWithGroup(UnrealTargetPlatform.TVOS, UnrealPlatformGroup.IOS);
 		}

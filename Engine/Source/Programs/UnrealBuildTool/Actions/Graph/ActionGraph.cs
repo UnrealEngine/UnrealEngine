@@ -170,53 +170,53 @@ namespace UnrealBuildTool
 
 		private class LogActionActionTypeConverter : JsonConverter<ActionType>
 		{
-			public override ActionType Read(ref Utf8JsonReader Reader, Type TypeToConvert, JsonSerializerOptions Options)
+			public override ActionType Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
 			{
 				throw new NotImplementedException();
 			}
 
-			public override void Write(Utf8JsonWriter Writer, ActionType Value, JsonSerializerOptions Options)
+			public override void Write(Utf8JsonWriter writer, ActionType value, JsonSerializerOptions options)
 			{
-				Writer.WriteStringValue(Value.ToString());
+				writer.WriteStringValue(value.ToString());
 			}
 		}
 
 		private class LogActionFileItemConverter : JsonConverter<FileItem>
 		{
-			public override FileItem Read(ref Utf8JsonReader Reader, Type TypeToConvert, JsonSerializerOptions Options)
+			public override FileItem Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
 			{
 				throw new NotImplementedException();
 			}
 
-			public override void Write(Utf8JsonWriter Writer, FileItem Value, JsonSerializerOptions Options)
+			public override void Write(Utf8JsonWriter writer, FileItem value, JsonSerializerOptions options)
 			{
-				Writer.WriteStringValue(Value.FullName);
+				writer.WriteStringValue(value.FullName);
 			}
 		}
 
 		private class LogActionDirectoryReferenceConverter : JsonConverter<DirectoryReference>
 		{
-			public override DirectoryReference Read(ref Utf8JsonReader Reader, Type TypeToConvert, JsonSerializerOptions Options)
+			public override DirectoryReference Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
 			{
 				throw new NotImplementedException();
 			}
 
-			public override void Write(Utf8JsonWriter Writer, DirectoryReference Value, JsonSerializerOptions Options)
+			public override void Write(Utf8JsonWriter writer, DirectoryReference value, JsonSerializerOptions options)
 			{
-				Writer.WriteStringValue(Value.FullName);
+				writer.WriteStringValue(value.FullName);
 			}
 		}
 
 		private class LogActionFileReferenceConverter : JsonConverter<FileReference>
 		{
-			public override FileReference Read(ref Utf8JsonReader Reader, Type TypeToConvert, JsonSerializerOptions Options)
+			public override FileReference Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
 			{
 				throw new NotImplementedException();
 			}
 
-			public override void Write(Utf8JsonWriter Writer, FileReference Value, JsonSerializerOptions Options)
+			public override void Write(Utf8JsonWriter writer, FileReference value, JsonSerializerOptions options)
 			{
-				Writer.WriteStringValue(Value.FullName);
+				writer.WriteStringValue(value.FullName);
 			}
 		}
 

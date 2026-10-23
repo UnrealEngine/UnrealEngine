@@ -82,21 +82,21 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Tests whether this key is equal to another object
 		/// </summary>
-		/// <param name="Other">The object to compare to</param>
+		/// <param name="obj">The object to compare to</param>
 		/// <returns>True if the keys are equal, false otherwise</returns>
-		public override bool Equals(object? Other)
+		public override bool Equals(object? obj)
 		{
-			return (Other is ConfigDependencyKey key) && Equals(key);
+			return (obj is ConfigDependencyKey key) && Equals(key);
 		}
 
 		/// <summary>
 		/// Tests whether this key is equal to another key
 		/// </summary>
-		/// <param name="Other">The key to compare to</param>
+		/// <param name="other">The key to compare to</param>
 		/// <returns>True if the keys are equal, false otherwise</returns>
-		public bool Equals(ConfigDependencyKey? Other)
+		public bool Equals(ConfigDependencyKey? other)
 		{
-			return Other is not null && Type == Other.Type && ProjectDir == Other.ProjectDir && Platform == Other.Platform && SectionName == Other.SectionName && KeyName == Other.KeyName;
+			return other is not null && Type == other.Type && ProjectDir == other.ProjectDir && Platform == other.Platform && SectionName == other.SectionName && KeyName == other.KeyName;
 		}
 
 		/// <summary>

@@ -25,17 +25,17 @@ namespace UnrealBuildTool
 		private readonly ConcurrentBag<TimingData> _aggregateFunctions = [];
 		private readonly Lock _addFileLock = new();
 
-		public async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
+		public async Task<int> ExecuteAsync(CommandLineArguments arguments, ILogger logger)
 		{
-			FileReference manifestFile = Arguments.GetFileReference("-ManifestFile=");
+			FileReference manifestFile = arguments.GetFileReference("-ManifestFile=");
 			string[] parsedFileNames = await FileReference.ReadAllLinesAsync(manifestFile);
 
 			// Load all the file timing data and summarize them for the aggregate.
 			_fileTimingData = new TimingData("Files", TimingDataType.Summary);
-			Parallel.ForEach(parsedFileNames, new ParallelOptions() { MaxDegreeOfParallelism = 4 }, x => ParseTimingDataFile(x, Logger));
+			Parallel.ForEach(parsedFileNames, new ParallelOptions() { MaxDegreeOfParallelism = 4 }, x => ParseTimingDataFile(x, logger));
 
 			// Create aggregate summary. Duration is the duration of the files in the aggregate.
-			string aggregateName = Arguments.GetString("-Name=");
+			string aggregateName = arguments.GetString("-Name=");
 			TimingData aggregateData = new(aggregateName, TimingDataType.Aggregate);
 			aggregateData.AddChild(_fileTimingData);
 
@@ -46,7 +46,7 @@ namespace UnrealBuildTool
 
 			// Write out aggregate summary.
 			string outputFile = Path.Combine(manifestFile.Directory.FullName, String.Format("{0}.cta", aggregateName));
-			Logger.LogDebug("Writing {OutputFile}", outputFile);
+			logger.LogDebug("Writing {OutputFile}", outputFile);
 			using (BinaryWriter writer = new(File.Open(outputFile, FileMode.Create)))
 			{
 				// Write out the aggregate data.
@@ -71,9 +71,9 @@ namespace UnrealBuildTool
 				}
 			}
 
-			if (Arguments.HasValue("-CompileTimingFile="))
+			if (arguments.HasValue("-CompileTimingFile="))
 			{
-				FileReference compileTimingFile = Arguments.GetFileReference("-CompileTimingFile=");
+				FileReference compileTimingFile = arguments.GetFileReference("-CompileTimingFile=");
 				Dictionary<string, double> compileTimes = [];
 				foreach (KeyValuePair<string, TimingData> timingData in _fileTimingData.Children)
 				{

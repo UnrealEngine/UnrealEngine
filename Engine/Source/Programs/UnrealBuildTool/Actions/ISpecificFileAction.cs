@@ -20,5 +20,5 @@ internal interface ISpecificFileAction
 	/// <summary>
 	/// Creates an action for a specific file. It can return null if for example file extension is not handled
 	/// </summary>
-	IExternalAction? CreateAction(FileItem SourceFile, ILogger Logger);
+	IExternalAction? CreateAction(FileItem sourceFile, ILogger logger);
 }

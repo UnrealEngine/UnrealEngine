@@ -799,8 +799,8 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		/// <summary>
 		/// Abstract function the individual node classes must override to write out the node to the project file
 		/// </summary>
-		/// <param name="Content"></param>
-		public abstract void Write(StringBuilder Content);
+		/// <param name="content"></param>
+		public abstract void Write(StringBuilder content);
 
 		/// <summary>
 		/// Walks the references of the given node to find all nodes of the given type. 
@@ -837,7 +837,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			project.FileCollection.AddFileReference(Xcconfig.Guid, Xcconfig.FileRef.MakeRelativeTo(xcodeProjectDirectory), "explicitFileType", "test.xcconfig", "\"<group>\"", "Xcconfigs");
 		}
 
-		public virtual void WriteXcconfigFile(ILogger Logger)
+		public virtual void WriteXcconfigFile(ILogger logger)
 		{
 
 		}
@@ -882,26 +882,26 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			References.Add(target);
 		}
 
-		public override void Write(StringBuilder Content)
+		public override void Write(StringBuilder content)
 		{
-			Content.WriteLine("/* Begin PBXContainerItemProxy section */");
-			Content.WriteLine($"\t\t{ProxyGuid} /* PBXContainerItemProxy */ = {{");
-			Content.WriteLine("\t\t\tisa = PBXContainerItemProxy;");
-			Content.WriteLine($"\t\t\tcontainerPortal = {ProjectGuid} /* Project object */;");
-			Content.WriteLine("\t\t\tproxyType = 1;");
-			Content.WriteLine($"\t\t\tremoteGlobalIDString = {Target.Guid};");
-			Content.WriteLine($"\t\t\tremoteInfo = \"{Target.Name}\";");
-			Content.WriteLine("\t\t};");
-			Content.WriteLine("/* End PBXContainerItemProxy section */");
-			Content.WriteLine("");
+			content.WriteLine("/* Begin PBXContainerItemProxy section */");
+			content.WriteLine($"\t\t{ProxyGuid} /* PBXContainerItemProxy */ = {{");
+			content.WriteLine("\t\t\tisa = PBXContainerItemProxy;");
+			content.WriteLine($"\t\t\tcontainerPortal = {ProjectGuid} /* Project object */;");
+			content.WriteLine("\t\t\tproxyType = 1;");
+			content.WriteLine($"\t\t\tremoteGlobalIDString = {Target.Guid};");
+			content.WriteLine($"\t\t\tremoteInfo = \"{Target.Name}\";");
+			content.WriteLine("\t\t};");
+			content.WriteLine("/* End PBXContainerItemProxy section */");
+			content.WriteLine("");
 
-			Content.WriteLine("/* Begin PBXTargetDependency section */");
-			Content.WriteLine($"\t\t{Guid} /* PBXTargetDependency */ = {{");
-			Content.WriteLine("\t\t\tisa = PBXTargetDependency;");
-			Content.WriteLine($"\t\t\ttarget = {Target.Guid} /* {Target.Name} */;");
-			Content.WriteLine($"\t\t\ttargetProxy = {ProxyGuid} /* PBXContainerItemProxy */;");
-			Content.WriteLine("\t\t};");
-			Content.WriteLine("/* End PBXTargetDependency section */");
+			content.WriteLine("/* Begin PBXTargetDependency section */");
+			content.WriteLine($"\t\t{Guid} /* PBXTargetDependency */ = {{");
+			content.WriteLine("\t\t\tisa = PBXTargetDependency;");
+			content.WriteLine($"\t\t\ttarget = {Target.Guid} /* {Target.Name} */;");
+			content.WriteLine($"\t\t\ttargetProxy = {ProxyGuid} /* PBXContainerItemProxy */;");
+			content.WriteLine("\t\t};");
+			content.WriteLine("/* End PBXTargetDependency section */");
 		}
 	}
 
@@ -919,26 +919,26 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			IsAType = isAType;
 		}
 
-		public override void Write(StringBuilder Content)
+		public override void Write(StringBuilder content)
 		{
-			Content.WriteLine($"/* Begin {IsAType} section */");
-			Content.WriteLine(2, $"{Guid} = {{");
-			Content.WriteLine(3, $"isa = {IsAType};");
-			Content.WriteLine(3, "buildActionMask = 2147483647;");
-			Content.WriteLine(3, "files = (");
+			content.WriteLine($"/* Begin {IsAType} section */");
+			content.WriteLine(2, $"{Guid} = {{");
+			content.WriteLine(3, $"isa = {IsAType};");
+			content.WriteLine(3, "buildActionMask = 2147483647;");
+			content.WriteLine(3, "files = (");
 			foreach (XcodeSourceFile file in FileItems)
 			{
-				Content.WriteLine(4, $"{file.FileGuid} /* {file.Reference.GetFileName()} in {Name} */,");
+				content.WriteLine(4, $"{file.FileGuid} /* {file.Reference.GetFileName()} in {Name} */,");
 			}
-			Content.WriteLine(3, ");");
+			content.WriteLine(3, ");");
 
 			foreach (string line in MiscItems)
 			{
-				Content.WriteLine(3, line);
+				content.WriteLine(3, line);
 			}
 
-			Content.WriteLine(2, "};");
-			Content.WriteLine($"/* End {IsAType} section */");
+			content.WriteLine(2, "};");
+			content.WriteLine($"/* End {IsAType} section */");
 		}
 	}
 
@@ -1107,31 +1107,31 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			_includeAllPlatforms = includeAllPlatforms;
 		}
 
-		public override void Write(StringBuilder Content)
+		public override void Write(StringBuilder content)
 		{
-			Content.WriteLine(2, $"{Guid} /* {Info.DisplayName} */ = {{");
-			Content.WriteLine(3, "isa = XCBuildConfiguration;");
+			content.WriteLine(2, $"{Guid} /* {Info.DisplayName} */ = {{");
+			content.WriteLine(3, "isa = XCBuildConfiguration;");
 			if (Xcconfig != null)
 			{
-				Content.WriteLine(3, $"baseConfigurationReference = {Xcconfig.Guid} /* {Xcconfig.Name}.xcconfig */;");
+				content.WriteLine(3, $"baseConfigurationReference = {Xcconfig.Guid} /* {Xcconfig.Name}.xcconfig */;");
 			}
-			Content.WriteLine(3, "buildSettings = {");
-			Content.WriteLine(4, "SWIFT_VERSION = 5.0;");
+			content.WriteLine(3, "buildSettings = {");
+			content.WriteLine(4, "SWIFT_VERSION = 5.0;");
 			if (_includeAllPlatforms)
 			{
-				Content.WriteLine(4, $"SUPPORTED_PLATFORMS = \"macosx iphoneos appletvos xros xrsimulator\";");
-				Content.WriteLine(4, $"ONLY_ACTIVE_ARCH = YES;");
+				content.WriteLine(4, $"SUPPORTED_PLATFORMS = \"macosx iphoneos appletvos xros xrsimulator\";");
+				content.WriteLine(4, $"ONLY_ACTIVE_ARCH = YES;");
 
 				if (Info.SupportsMac)
 				{
 					string supportedMacArchitectures = String.Join(" ", XcodeUtils.GetSupportedMacArchitectures(Info.BuildTarget, Info.ProjectTarget?.UnrealProjectFilePath).Architectures.Select(x => x.AppleName));
-					Content.WriteLine(4, $"\"VALID_ARCHS[sdk=macos*]\" = \"{supportedMacArchitectures}\";");
+					content.WriteLine(4, $"\"VALID_ARCHS[sdk=macos*]\" = \"{supportedMacArchitectures}\";");
 				}
 			}
 
-			Content.WriteLine(3, "};");
-			Content.WriteLine(3, $"name = \"{Info.DisplayName}\";");
-			Content.WriteLine(2, "};");
+			content.WriteLine(3, "};");
+			content.WriteLine(3, $"name = \"{Info.DisplayName}\";");
+			content.WriteLine(2, "};");
 		}
 	}
 
@@ -1173,7 +1173,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			References.AddRange(BuildConfigs);
 		}
 
-		public override void Write(StringBuilder Content)
+		public override void Write(StringBuilder content)
 		{
 			// figure out the default configuration to use
 			string defaultValue = "Development";
@@ -1182,17 +1182,17 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				defaultValue = "Development Editor";
 			}
 
-			Content.WriteLine(2, $"{Guid} /* Build configuration list for target {TargetName} */ = {{");
-			Content.WriteLine(3, "isa = XCConfigurationList;");
-			Content.WriteLine(3, "buildConfigurations = (");
+			content.WriteLine(2, $"{Guid} /* Build configuration list for target {TargetName} */ = {{");
+			content.WriteLine(3, "isa = XCConfigurationList;");
+			content.WriteLine(3, "buildConfigurations = (");
 			foreach (XcodeBuildConfig config in BuildConfigs)
 			{
-				Content.WriteLine(4, $"{config.Guid} /* {config.Info.DisplayName} */,");
+				content.WriteLine(4, $"{config.Guid} /* {config.Info.DisplayName} */,");
 			}
-			Content.WriteLine(3, ");");
-			Content.WriteLine(3, "defaultConfigurationIsVisible = 0;");
-			Content.WriteLine(3, $"defaultConfigurationName = \"{defaultValue}\";");
-			Content.WriteLine(2, "};");
+			content.WriteLine(3, ");");
+			content.WriteLine(3, "defaultConfigurationIsVisible = 0;");
+			content.WriteLine(3, $"defaultConfigurationName = \"{defaultValue}\";");
+			content.WriteLine(2, "};");
 		}
 	}
 
@@ -1286,14 +1286,14 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			References.Add(dependency);
 		}
 
-		public override void Write(StringBuilder Content)
+		public override void Write(StringBuilder content)
 		{
-			Content.WriteLine($"/* Begin PBXNativeTarget section ({_targetType}) */");
+			content.WriteLine($"/* Begin PBXNativeTarget section ({_targetType}) */");
 
-			Content.WriteLine(2, $"{Guid} /* {Name} */ = {{");
-			Content.WriteLine(3, $"isa = {_targetTypeName};");
+			content.WriteLine(2, $"{Guid} /* {Name} */ = {{");
+			content.WriteLine(3, $"isa = {_targetTypeName};");
 
-			Content.WriteLine(3, $"buildConfigurationList = {BuildConfigList!.Guid} /* Build configuration list for {_targetTypeName} \"{Name}\" */;");
+			content.WriteLine(3, $"buildConfigurationList = {BuildConfigList!.Guid} /* Build configuration list for {_targetTypeName} \"{Name}\" */;");
 
 			if (_targetType == Type.Build)
 			{
@@ -1303,35 +1303,35 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				string buildToolPath = ueDir + "/Engine/Build/BatchFiles/Mac/XcodeBuild.sh";
 
 				// insert elements to call UBT when building
-				Content.WriteLine(3, $"buildArgumentsString = \"$(ACTION) {UnrealTargetName} $(PLATFORM_NAME) $(CONFIGURATION) \\\"{uprojectParam}\\\"\";");
-				Content.WriteLine(3, $"buildToolPath = \"{buildToolPath}\";");
-				Content.WriteLine(3, $"buildWorkingDirectory = \"{ueDir}\";");
+				content.WriteLine(3, $"buildArgumentsString = \"$(ACTION) {UnrealTargetName} $(PLATFORM_NAME) $(CONFIGURATION) \\\"{uprojectParam}\\\"\";");
+				content.WriteLine(3, $"buildToolPath = \"{buildToolPath}\";");
+				content.WriteLine(3, $"buildWorkingDirectory = \"{ueDir}\";");
 			}
-			Content.WriteLine(3, "buildPhases = (");
+			content.WriteLine(3, "buildPhases = (");
 			foreach (XcodeBuildPhase buildPhase in BuildPhases)
 			{
-				Content.WriteLine(4, $"{buildPhase.Guid} /* {buildPhase.Name} */,");
+				content.WriteLine(4, $"{buildPhase.Guid} /* {buildPhase.Name} */,");
 			}
-			Content.WriteLine(3, ");");
-			Content.WriteLine(3, "dependencies = (");
+			content.WriteLine(3, ");");
+			content.WriteLine(3, "dependencies = (");
 			foreach (XcodeDependency dependency in Dependencies)
 			{
-				Content.WriteLine(4, $"{dependency.Guid} /* {dependency.Target.Name} */,");
+				content.WriteLine(4, $"{dependency.Guid} /* {dependency.Target.Name} */,");
 			}
-			Content.WriteLine(3, ");");
-			Content.WriteLine(3, $"name = \"{Name}\";");
-			Content.WriteLine(3, "passBuildSettingsInEnvironment = 1;");
-			Content.WriteLine(3, $"productType = \"{_productType}\";");
-			WriteExtraTargetProperties(Content);
-			Content.WriteLine(2, "};");
+			content.WriteLine(3, ");");
+			content.WriteLine(3, $"name = \"{Name}\";");
+			content.WriteLine(3, "passBuildSettingsInEnvironment = 1;");
+			content.WriteLine(3, $"productType = \"{_productType}\";");
+			WriteExtraTargetProperties(content);
+			content.WriteLine(2, "};");
 
-			Content.WriteLine($"/* End PBXNativeTarget section ({_targetType})*/");
+			content.WriteLine($"/* End PBXNativeTarget section ({_targetType})*/");
 		}
 
 		/// <summary>
 		/// Let subclasses add extra properties into this target section
 		/// </summary>
-		protected virtual void WriteExtraTargetProperties(StringBuilder Content)
+		protected virtual void WriteExtraTargetProperties(StringBuilder content)
 		{
 			// nothing by default
 		}
@@ -2036,10 +2036,10 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			}
 		}
 
-		protected override void WriteExtraTargetProperties(StringBuilder Content)
+		protected override void WriteExtraTargetProperties(StringBuilder content)
 		{
-			Content.WriteLine($"\t\t\tproductReference = {_productGuid};");
-			Content.WriteLine($"\t\t\tproductName = \"{_unrealData.ProductName}\";");
+			content.WriteLine($"\t\t\tproductReference = {_productGuid};");
+			content.WriteLine($"\t\t\tproductName = \"{_unrealData.ProductName}\";");
 		}
 
 		private string? CopyAndWriteEntitlements(ref MetadataItem? entitlementsMetadata, string configDisplayName, bool useEntitlementsForPrograms, DirectoryReference projectOrEngineDir)
@@ -2077,7 +2077,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			return entitlementsMetadata?.XcodeProjectRelative;
 		}
 
-		public override void WriteXcconfigFile(ILogger Logger)
+		public override void WriteXcconfigFile(ILogger logger)
 		{
 			// gather general, all-platform, data we are doing to put into the configs
 			UnrealBuildConfig buildConfig = BuildConfigList!.BuildConfigs[0].Info;
@@ -2366,7 +2366,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 						// only use profile on IOS
 						if (!String.IsNullOrEmpty(provisioningProfile))
 						{
-							string signingName = GetPlistSigningName(provisioningProfile, _unrealData, Logger);
+							string signingName = GetPlistSigningName(provisioningProfile, _unrealData, logger);
 							Xcconfig.AppendLine($"PROVISIONING_PROFILE_SPECIFIER = {signingName}");
 						}
 						if (signingIdentity != null)
@@ -2627,7 +2627,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			References.Add(frameworkPhase);
 		}
 		
-		public override void WriteXcconfigFile(ILogger Logger)
+		public override void WriteXcconfigFile(ILogger logger)
 		{
 			// gather general, all-platform, data we are doing to put into the configs
 			UnrealBuildConfig buildConfig = BuildConfigList!.BuildConfigs[0].Info;
@@ -2895,7 +2895,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 						// only use profile on IOS
 						if (!String.IsNullOrEmpty(provisioningProfile))
 						{
-							string signingName = GetPlistSigningName(provisioningProfile, _unrealData, Logger);
+							string signingName = GetPlistSigningName(provisioningProfile, _unrealData, logger);
 							Xcconfig.AppendLine($"PROVISIONING_PROFILE_SPECIFIER = {signingName}");
 						}
 						if (signingIdentity != null)
@@ -3018,10 +3018,10 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		}
 		
 
-		protected override void WriteExtraTargetProperties(StringBuilder Content)
+		protected override void WriteExtraTargetProperties(StringBuilder content)
 		{
-			Content.WriteLine($"\t\t\tproductReference = {_appGuid};");
-			Content.WriteLine($"\t\t\tproductName = \"{_targetName}\";");
+			content.WriteLine($"\t\t\tproductReference = {_appGuid};");
+			content.WriteLine($"\t\t\tproductName = \"{_targetName}\";");
 		}
 	}
 
@@ -3067,7 +3067,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			}
 		}
 
-		public override void WriteXcconfigFile(ILogger Logger)
+		public override void WriteXcconfigFile(ILogger logger)
 		{
 			// write out settings that for compiling natively
 			Xcconfig!.AppendLine("CLANG_CXX_LANGUAGE_STANDARD = c++20");
@@ -3156,54 +3156,54 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			}
 		}
 
-		public override void Write(StringBuilder Content)
+		public override void Write(StringBuilder content)
 		{
-			Content.WriteLine("/* Begin PBXProject section */");
+			content.WriteLine("/* Begin PBXProject section */");
 
-			Content.WriteLine(2, $"{Guid} /* Project object */ = {{");
-			Content.WriteLine(3, "isa = PBXProject;");
-			Content.WriteLine(3, "attributes = {");
-			Content.WriteLine(4, "LastUpgradeCheck = 2000;");
-			Content.WriteLine(4, "ORGANIZATIONNAME = \"Epic Games, Inc.\";");
-			Content.WriteLine(4, "TargetAttributes = {");
+			content.WriteLine(2, $"{Guid} /* Project object */ = {{");
+			content.WriteLine(3, "isa = PBXProject;");
+			content.WriteLine(3, "attributes = {");
+			content.WriteLine(4, "LastUpgradeCheck = 2000;");
+			content.WriteLine(4, "ORGANIZATIONNAME = \"Epic Games, Inc.\";");
+			content.WriteLine(4, "TargetAttributes = {");
 			foreach (XcodeRunTarget runTarget in RunTargets)
 			{
-				Content.WriteLine(5, $"{runTarget.Guid} = {{");
-				Content.WriteLine(6, $"ProvisioningStyle = {_provisioningStyle};");
-				Content.WriteLine(5, "};");
+				content.WriteLine(5, $"{runTarget.Guid} = {{");
+				content.WriteLine(6, $"ProvisioningStyle = {_provisioningStyle};");
+				content.WriteLine(5, "};");
 			}
 			foreach (XcodeAppExtRunTarget runTarget in AppExtRunTargets)
 			{
-				Content.WriteLine(5, $"{runTarget.Guid} = {{");
-				Content.WriteLine(6, $"ProvisioningStyle = {_provisioningStyle};");
-				Content.WriteLine(5, "};");
+				content.WriteLine(5, $"{runTarget.Guid} = {{");
+				content.WriteLine(6, $"ProvisioningStyle = {_provisioningStyle};");
+				content.WriteLine(5, "};");
 			}
-			Content.WriteLine(4, "};");
-			Content.WriteLine(3, "};");
-			Content.WriteLine(3, $"buildConfigurationList = {ProjectBuildConfigs.Guid} /* Build configuration list for PBXProject \"{ProjectBuildConfigs.TargetName}\" */;");
-			Content.WriteLine(3, "compatibilityVersion = \"Xcode 8.0\";");
-			Content.WriteLine(3, "developmentRegion = English;");
-			Content.WriteLine(3, "hasScannedForEncodings = 0;");
-			Content.WriteLine(3, "knownRegions = (");
-			Content.WriteLine(4, "en");
-			Content.WriteLine(3, ");");
-			Content.WriteLine(3, $"mainGroup = {FileCollection.MainGroupGuid};");
+			content.WriteLine(4, "};");
+			content.WriteLine(3, "};");
+			content.WriteLine(3, $"buildConfigurationList = {ProjectBuildConfigs.Guid} /* Build configuration list for PBXProject \"{ProjectBuildConfigs.TargetName}\" */;");
+			content.WriteLine(3, "compatibilityVersion = \"Xcode 8.0\";");
+			content.WriteLine(3, "developmentRegion = English;");
+			content.WriteLine(3, "hasScannedForEncodings = 0;");
+			content.WriteLine(3, "knownRegions = (");
+			content.WriteLine(4, "en");
+			content.WriteLine(3, ");");
+			content.WriteLine(3, $"mainGroup = {FileCollection.MainGroupGuid};");
 			// for stub editor projects, we don't have a run target, so we don't have a product folder
 			if (RunTargets.Count > 0 || AppExtRunTargets.Count > 0)
 			{
-				Content.WriteLine(3, $"productRefGroup = {FileCollection.GetProductGroupGuid()};");
+				content.WriteLine(3, $"productRefGroup = {FileCollection.GetProductGroupGuid()};");
 			}
-			Content.WriteLine(3, "projectDirPath = \"\";");
-			Content.WriteLine(3, "projectRoot = \"\";");
-			Content.WriteLine(3, "targets = (");
+			content.WriteLine(3, "projectDirPath = \"\";");
+			content.WriteLine(3, "projectRoot = \"\";");
+			content.WriteLine(3, "targets = (");
 			foreach (XcodeTarget target in XcodeProjectNode.GetNodesOfType<XcodeTarget>(this))
 			{
-				Content.WriteLine(4, $"{target.Guid} /* {target.Name} */,");
+				content.WriteLine(4, $"{target.Guid} /* {target.Name} */,");
 			}
-			Content.WriteLine(3, ");");
-			Content.WriteLine(2, "};");
+			content.WriteLine(3, ");");
+			content.WriteLine(2, "};");
 
-			Content.WriteLine("/* End PBXProject section */");
+			content.WriteLine("/* End PBXProject section */");
 		}
 	}
 
@@ -3255,16 +3255,16 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		/// <summary>
 		/// Allocates a generator-specific source file object
 		/// </summary>
-		/// <param name="InitFilePath">Path to the source file on disk</param>
-		/// <param name="InitProjectSubFolder">Optional sub-folder to put the file in.  If empty, this will be determined automatically from the file's path relative to the project file</param>
+		/// <param name="initFilePath">Path to the source file on disk</param>
+		/// <param name="initProjectSubFolder">Optional sub-folder to put the file in.  If empty, this will be determined automatically from the file's path relative to the project file</param>
 		/// <returns>The newly allocated source file object</returns>
-		public override SourceFile? AllocSourceFile(FileReference InitFilePath, DirectoryReference? InitProjectSubFolder)
+		public override SourceFile? AllocSourceFile(FileReference initFilePath, DirectoryReference? initProjectSubFolder)
 		{
-			if (InitFilePath.GetFileName().StartsWith('.'))
+			if (initFilePath.GetFileName().StartsWith('.'))
 			{
 				return null;
 			}
-			return new XcodeSourceFile(InitFilePath, InitProjectSubFolder);
+			return new XcodeSourceFile(initFilePath, initProjectSubFolder);
 		}
 
 		public void ConditionalCreateLegacyProject()
@@ -3290,17 +3290,17 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			}
 		}
 
-		public override void AddModuleForIntelliSense(UEBuildModuleCPP Module, CppCompileEnvironment CompileEnvironment)
+		public override void AddModuleForIntelliSense(UEBuildModuleCPP module, CppCompileEnvironment compileEnvironment)
 		{
 			ConditionalCreateLegacyProject();
 
 			if (_legacyProjectFile != null)// && Module.Rules.Target.Platform == UnrealTargetPlatform.Mac)
 			{
-				_legacyProjectFile.AddModuleForIntelliSense(Module, CompileEnvironment);
+				_legacyProjectFile.AddModuleForIntelliSense(module, compileEnvironment);
 				return;
 			}
 
-			UnrealData.AddModuleForIntelliSense(Module, CompileEnvironment);
+			UnrealData.AddModuleForIntelliSense(module, compileEnvironment);
 		}
 
 		/// <summary>
@@ -3374,7 +3374,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		}
 
 		/// Implements Project interface
-		public override bool WriteProjectFile(List<UnrealTargetPlatform> InPlatforms, List<UnrealTargetConfiguration> InConfigurations, PlatformProjectGeneratorCollection PlatformProjectGenerators, ILogger Logger)
+		public override bool WriteProjectFile(List<UnrealTargetPlatform> inPlatforms, List<UnrealTargetConfiguration> inConfigurations, PlatformProjectGeneratorCollection platformProjectGenerators, ILogger logger)
 		{
 			// if we don't want this one, just skip
 			if (_singleTargetName != null && !ProjectFilePath.GetFileNameWithoutAnyExtensions().Equals(_singleTargetName, StringComparison.OrdinalIgnoreCase))
@@ -3386,10 +3386,10 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 			if (_legacyProjectFile != null)
 			{
-				return _legacyProjectFile.WriteProjectFile(InPlatforms, InConfigurations, PlatformProjectGenerators, Logger);
+				return _legacyProjectFile.WriteProjectFile(inPlatforms, inConfigurations, platformProjectGenerators, logger);
 			}
 
-			if (UnrealData.Initialize(this, InConfigurations, Logger) == false)
+			if (UnrealData.Initialize(this, inConfigurations, logger) == false)
 			{
 				// if we failed to initialize, we silently return to move on (it's not an error, it's a project with nothing to do)
 				return true;
@@ -3420,7 +3420,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 				// now create the xcodeproject elements (project -> target -> buildconfigs, etc)
 				FileCollection = new XcodeFileCollection(_sharedFileCollection);
-				XcodeProject rootProject = new(platform, UnrealData, FileCollection, this, addStubEditor, Logger);
+				XcodeProject rootProject = new(platform, UnrealData, FileCollection, this, addStubEditor, logger);
 				RootProjects[rootProject] = platform;
 
 				if (FileReference.Exists(templateProject))
@@ -3447,14 +3447,14 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 					FileCollection.Write(content, platform);
 
 					// now write out the project node and its recursive dependent nodes
-					XcodeProjectNode.WriteNodeAndReferences(content, rootProject, Logger);
+					XcodeProjectNode.WriteNodeAndReferences(content, rootProject, logger);
 
 					content.WriteLine(1, "};");
 					content.WriteLine(1, $"rootObject = {rootProject.Guid} /* Project object */;");
 					content.WriteLine(0, "}");
 
 					// finally write out the pbxproj file!
-					success = ProjectFileGenerator.WriteFileIfChanged(pbxFilePath.FullName, content.ToString(), Logger) && success;
+					success = ProjectFileGenerator.WriteFileIfChanged(pbxFilePath.FullName, content.ToString(), logger) && success;
 				}
 
 				bool needScheme = !addStubEditor && XcodeUtils.ShouldIncludeProjectInWorkspace(this);

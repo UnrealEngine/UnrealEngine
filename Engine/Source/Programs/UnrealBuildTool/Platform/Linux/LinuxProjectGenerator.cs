@@ -33,21 +33,21 @@ namespace UnrealBuildTool
 		}
 
 		/// <inheritdoc/>
-		public override bool HasVisualStudioSupport(VSSettings InVSSettings)
+		public override bool HasVisualStudioSupport(VSSettings inVSSettings)
 		{
 			return false;
 		}
 
 		/// <inheritdoc/>
-		public override IList<string> GetSystemIncludePaths(UEBuildTarget InTarget)
+		public override IList<string> GetSystemIncludePaths(UEBuildTarget inTarget)
 		{
 			List<string> result = [];
 			string? useLibcxxEnvVarOverride = Environment.GetEnvironmentVariable("UE_LINUX_USE_LIBCXX");
 			bool shouldUseLibcxx = String.IsNullOrEmpty(useLibcxxEnvVarOverride) || useLibcxxEnvVarOverride == "1";
 
-			UnrealArch targetArchitecture = InTarget.Architectures.SingleArchitecture;
+			UnrealArch targetArchitecture = inTarget.Architectures.SingleArchitecture;
 
-			UEBuildPlatformSDK buildPlatformSdk = UEBuildPlatform.GetSDK(InTarget.Platform)!;
+			UEBuildPlatformSDK buildPlatformSdk = UEBuildPlatform.GetSDK(inTarget.Platform)!;
 			LinuxPlatformSDK? linuxPlatformSdk = buildPlatformSdk as LinuxPlatformSDK;
 			string? internalSdkPath = buildPlatformSdk.GetInternalSDKPath();
 			string? baseLinuxPath = internalSdkPath ?? linuxPlatformSdk?.GetBaseLinuxPathForArchitecture(targetArchitecture)?.FullName;

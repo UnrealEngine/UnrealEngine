@@ -71,27 +71,27 @@ namespace UnrealBuildTool.Modes
 		/// <summary>
 		/// Execute the command
 		/// </summary>
-		/// <param name="Arguments">Command line arguments</param>
-		/// <param name="Logger"></param>
+		/// <param name="arguments">Command line arguments</param>
+		/// <param name="logger"></param>
 		/// <returns>Exit code</returns>
-		public Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
+		public Task<int> ExecuteAsync(CommandLineArguments arguments, ILogger logger)
 		{
 			// HACK: This env var must be cleared or it carries into python subprocesses and python sys.executable detection breaking venvs
 			Environment.SetEnvironmentVariable("PYTHONEXECUTABLE", null);
 
-			Arguments.ApplyTo(this);
+			arguments.ApplyTo(this);
 
 			// Create the build configuration object, and read the settings
 			BuildConfiguration buildConfiguration = new();
 			XmlConfig.ApplyTo(buildConfiguration);
-			Arguments.ApplyTo(buildConfiguration);
+			arguments.ApplyTo(buildConfiguration);
 
 			// Parse all the target descriptors
-			List<TargetDescriptor> targetDescriptors = TargetDescriptor.ParseCommandLine(Arguments, buildConfiguration.UsePrecompiled, buildConfiguration.SkipRulesCompile, buildConfiguration.ForceRulesCompile, Logger);
+			List<TargetDescriptor> targetDescriptors = TargetDescriptor.ParseCommandLine(arguments, buildConfiguration.UsePrecompiled, buildConfiguration.SkipRulesCompile, buildConfiguration.ForceRulesCompile, logger);
 			foreach (TargetDescriptor targetDescriptor in targetDescriptors)
 			{
 				//Logger.LogInformation("Pip Installer: {TargetDescriptor}", TargetDescriptor);
-				int retcode = PipInstallProjectDependencies(targetDescriptor, buildConfiguration, Logger);
+				int retcode = PipInstallProjectDependencies(targetDescriptor, buildConfiguration, logger);
 				if (retcode != 0)
 				{
 					return Task.FromResult(retcode);
@@ -762,14 +762,14 @@ namespace UnrealBuildTool.Modes
 	/// </summary>
 	interface IBaseCmdProgressLogger : IDisposable
 	{
-		public void OutputData(DataReceivedEventArgs DataLine);
-		public void ErrorData(DataReceivedEventArgs ErrorLine);
+		public void OutputData(DataReceivedEventArgs dataLine);
+		public void ErrorData(DataReceivedEventArgs errorLine);
 		public void FinishProgress();
 	}
 
 	interface IBaseProgressLogFactory
 	{
-		public IBaseCmdProgressLogger Create(string Message, int GuessSteps);
+		public IBaseCmdProgressLogger Create(string message, int guessSteps);
 	}
 
 	/// <summary>
@@ -780,7 +780,7 @@ namespace UnrealBuildTool.Modes
 		private readonly ILogger _logger;
 
 		public SimpleCmdLogCreator(ILogger inLogger) { _logger = inLogger; }
-		public IBaseCmdProgressLogger Create(string Message, int GuessSteps)
+		public IBaseCmdProgressLogger Create(string message, int guessSteps)
 		{
 			return new SimpleCmdLogger(_logger);
 		}
@@ -791,9 +791,9 @@ namespace UnrealBuildTool.Modes
 		private readonly ILogger _logger;
 
 		public PipProgressLogCreator(ILogger inLogger) { _logger = inLogger; }
-		public IBaseCmdProgressLogger Create(string Message, int GuessSteps)
+		public IBaseCmdProgressLogger Create(string message, int guessSteps)
 		{
-			return new PipProgressLogger(_logger, Message, GuessSteps);
+			return new PipProgressLogger(_logger, message, guessSteps);
 		}
 	}
 
@@ -807,23 +807,23 @@ namespace UnrealBuildTool.Modes
 		{
 			_logger = inLogger;
 		}
-		public void OutputData(DataReceivedEventArgs DataLine)
+		public void OutputData(DataReceivedEventArgs dataLine)
 		{
-			if (String.IsNullOrEmpty(DataLine.Data))
+			if (String.IsNullOrEmpty(dataLine.Data))
 			{
 				return;
 			}
 
-			_logger.LogInformation("  {Data}", DataLine.Data);
+			_logger.LogInformation("  {Data}", dataLine.Data);
 		}
-		public void ErrorData(DataReceivedEventArgs ErrorLine)
+		public void ErrorData(DataReceivedEventArgs errorLine)
 		{
-			if (String.IsNullOrEmpty(ErrorLine.Data))
+			if (String.IsNullOrEmpty(errorLine.Data))
 			{
 				return;
 			}
 
-			_logger.LogError("{ErrorData}", ErrorLine.Data);
+			_logger.LogError("{ErrorData}", errorLine.Data);
 		}
 
 		public void Dispose() { }
@@ -841,27 +841,27 @@ namespace UnrealBuildTool.Modes
 		{
 			_logger = inLogger;
 		}
-		public void OutputData(DataReceivedEventArgs DataLine)
+		public void OutputData(DataReceivedEventArgs dataLine)
 		{
 			// NOTE: By default python's logging functionality writes to stderr (at least on windows)
 			//       but we run this code for both stdout/stderr anyway
-			if (String.IsNullOrEmpty(DataLine.Data))
+			if (String.IsNullOrEmpty(dataLine.Data))
 			{
 				return;
 			}
 
-			HandleLogging(DataLine.Data);
+			HandleLogging(dataLine.Data);
 		}
-		public void ErrorData(DataReceivedEventArgs ErrorLine)
+		public void ErrorData(DataReceivedEventArgs errorLine)
 		{
 			// NOTE: By default python's logging functionality writes to stderr (at least on windows)
 			//       but we run this code for both stdout/stderr anyway
-			if (String.IsNullOrEmpty(ErrorLine.Data))
+			if (String.IsNullOrEmpty(errorLine.Data))
 			{
 				return;
 			}
 
-			HandleLogging(ErrorLine.Data);
+			HandleLogging(errorLine.Data);
 		}
 
 		public void Dispose() { }
@@ -929,23 +929,23 @@ namespace UnrealBuildTool.Modes
 			_logger = inLogger;
 			_textWriter = new StreamWriter(inTargetFile.ToString());
 		}
-		public void OutputData(DataReceivedEventArgs DataLine)
+		public void OutputData(DataReceivedEventArgs dataLine)
 		{
-			if (String.IsNullOrEmpty(DataLine.Data))
+			if (String.IsNullOrEmpty(dataLine.Data))
 			{
 				return;
 			}
 
-			_textWriter.WriteLine(DataLine.Data.Trim());
+			_textWriter.WriteLine(dataLine.Data.Trim());
 		}
-		public void ErrorData(DataReceivedEventArgs ErrorLine)
+		public void ErrorData(DataReceivedEventArgs errorLine)
 		{
-			if (String.IsNullOrEmpty(ErrorLine.Data))
+			if (String.IsNullOrEmpty(errorLine.Data))
 			{
 				return;
 			}
 
-			_logger.LogError("{ErrorData}", ErrorLine.Data);
+			_logger.LogError("{ErrorData}", errorLine.Data);
 		}
 
 		public void Dispose()
@@ -1008,15 +1008,15 @@ namespace UnrealBuildTool.Modes
 			return checkStr;
 		}
 
-		public void OutputData(DataReceivedEventArgs DataLine)
+		public void OutputData(DataReceivedEventArgs dataLine)
 		{
 			// Currently we assume only one pip command so it should be finished on (null)
-			if (String.IsNullOrEmpty(DataLine.Data))
+			if (String.IsNullOrEmpty(dataLine.Data))
 			{
 				return;
 			}
 
-			string checkStr = DataLine.Data.Trim();
+			string checkStr = dataLine.Data.Trim();
 			bool shouldUpdate = CheckUpdateStr(checkStr);
 			if (shouldUpdate)
 			{
@@ -1046,14 +1046,14 @@ namespace UnrealBuildTool.Modes
 			_writer.Write(_stepsDone, _totalSteps);
 		}
 
-		public void ErrorData(DataReceivedEventArgs ErrorLine)
+		public void ErrorData(DataReceivedEventArgs errorLine)
 		{
-			if (String.IsNullOrEmpty(ErrorLine.Data))
+			if (String.IsNullOrEmpty(errorLine.Data))
 			{
 				return;
 			}
 
-			_logger.LogError("PipInstall: {ErrorData}", ErrorLine.Data);
+			_logger.LogError("PipInstall: {ErrorData}", errorLine.Data);
 		}
 	}
 }

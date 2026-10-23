@@ -53,23 +53,23 @@ namespace UnrealBuildTool
 			}
 
 			/// <inheritdoc/>
-			public IDisposable? BeginScope<TState>(TState State) where TState : notnull
+			public IDisposable? BeginScope<TState>(TState state) where TState : notnull
 			{
-				return _inner.BeginScope(State);
+				return _inner.BeginScope(state);
 			}
 
 			/// <inheritdoc/>
-			public bool IsEnabled(LogLevel LogLevel)
+			public bool IsEnabled(LogLevel logLevel)
 			{
-				return _inner.IsEnabled(LogLevel);
+				return _inner.IsEnabled(logLevel);
 			}
 
 			/// <inheritdoc/>
-			public void Log<TState>(LogLevel LogLevel, EventId EventId, TState State, Exception? Exception, Func<TState, Exception?, string> Formatter)
+			public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
 			{
-				if (State != null)
+				if (state != null)
 				{
-					string? logText = State.ToString();
+					string? logText = state.ToString();
 					if (!String.IsNullOrEmpty(logText))
 					{
 						// Console.WriteLine(LogText);
@@ -107,17 +107,17 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Execute the command
 		/// </summary>
-		/// <param name="Arguments">Command line arguments</param>
+		/// <param name="arguments">Command line arguments</param>
 		/// <returns>Exit code</returns>
-		/// <param name="Logger"></param>
-		public async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
+		/// <param name="logger"></param>
+		public async Task<int> ExecuteAsync(CommandLineArguments arguments, ILogger logger)
 		{
-			Arguments.ApplyTo(this);
+			arguments.ApplyTo(this);
 
 			// Create the build configuration object, and read the settings
 			BuildConfiguration buildConfiguration = new();
 			XmlConfig.ApplyTo(buildConfiguration);
-			Arguments.ApplyTo(buildConfiguration);
+			arguments.ApplyTo(buildConfiguration);
 
 			// Parse the filter argument
 			FileFilter? fileFilter = null;
@@ -134,7 +134,7 @@ namespace UnrealBuildTool
 			UEBuildModuleCPP.ForceAddGeneratedCodeIncludePath = true;
 
 			// Parse all the target descriptors
-			List<TargetDescriptor> targetDescriptors = TargetDescriptor.ParseCommandLine(Arguments, buildConfiguration, Logger);
+			List<TargetDescriptor> targetDescriptors = TargetDescriptor.ParseCommandLine(arguments, buildConfiguration, logger);
 
 			foreach (TargetDescriptor targetDescriptor in targetDescriptors)
 			{
@@ -143,7 +143,7 @@ namespace UnrealBuildTool
 				targetDescriptor.AdditionalArguments = targetDescriptor.AdditionalArguments.Append(["-NoSNDBS", "-NoXGE"]);
 
 				// Create a makefile for the target
-				TimingLogger timingLogger = new(Logger);
+				TimingLogger timingLogger = new(logger);
 				UEBuildTarget target = UEBuildTarget.Create(targetDescriptor, buildConfiguration, timingLogger);
 				UEToolChain targetToolChain = target.CreateToolchain(target.Platform, timingLogger);
 
@@ -168,7 +168,7 @@ namespace UnrealBuildTool
 				moduleList.SortBy(module => module.Name);
 				foreach (UEBuildModule module in moduleList)
 				{
-					await CompileModuleAsync(buildConfiguration, targetDescriptor, target, module, Logger);
+					await CompileModuleAsync(buildConfiguration, targetDescriptor, target, module, logger);
 				}
 			}
 

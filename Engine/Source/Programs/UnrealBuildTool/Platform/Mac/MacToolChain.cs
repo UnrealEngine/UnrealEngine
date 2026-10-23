@@ -124,34 +124,34 @@ namespace UnrealBuildTool
 			return null;
 		}
 
-		public override ReadOnlyAppleTargetRules GetAppleTargetRules(ReadOnlyTargetRules InTarget)
+		public override ReadOnlyAppleTargetRules GetAppleTargetRules(ReadOnlyTargetRules inTarget)
 		{
-			return InTarget.MacPlatform;
+			return inTarget.MacPlatform;
 		}
 
 		/// <inheritdoc/>
-		protected override void GetCompileArguments_WarningsAndErrors(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
+		protected override void GetCompileArguments_WarningsAndErrors(CppCompileEnvironment compileEnvironment, List<string> arguments)
 		{
-			base.GetCompileArguments_WarningsAndErrors(CompileEnvironment, Arguments);
+			base.GetCompileArguments_WarningsAndErrors(compileEnvironment, arguments);
 
 			//Arguments.Add("-Wsign-compare"); // fed up of not seeing the signed/unsigned warnings we get on Windows - lets enable them here too.
 		}
 
 		/// <inheritdoc/>
-		protected override void GetCompileArguments_Debugging(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
+		protected override void GetCompileArguments_Debugging(CppCompileEnvironment compileEnvironment, List<string> arguments)
 		{
-			base.GetCompileArguments_Debugging(CompileEnvironment, Arguments);
+			base.GetCompileArguments_Debugging(compileEnvironment, arguments);
 
 			// TODO: Mac always enables exceptions, is this correct?
-			if (!CompileEnvironment.EnableExceptions)
+			if (!compileEnvironment.EnableExceptions)
 			{
-				Arguments.Remove("-fno-exceptions");
-				Arguments.Remove("-DPLATFORM_EXCEPTIONS_DISABLED=1");
+				arguments.Remove("-fno-exceptions");
+				arguments.Remove("-DPLATFORM_EXCEPTIONS_DISABLED=1");
 			}
-			Arguments.Add("-fexceptions");
-			Arguments.Add("-DPLATFORM_EXCEPTIONS_DISABLED=0");
+			arguments.Add("-fexceptions");
+			arguments.Add("-DPLATFORM_EXCEPTIONS_DISABLED=0");
 
-			if (CompileEnvironment.HideSymbolsByDefault)
+			if (compileEnvironment.HideSymbolsByDefault)
 			{
 				// With merge modules we use -exported_symbols_list to control visibility instead.
 				// Apple ld64 / ld-prime cannot promote private_extern (hidden) symbols back to default
@@ -159,19 +159,19 @@ namespace UnrealBuildTool
 				// visibility for -exported_symbols_list to keep them exported in the merged dylib.
 				if (!MergeModules)
 				{
-					Arguments.Add("-fvisibility-ms-compat");
+					arguments.Add("-fvisibility-ms-compat");
 				}
-				Arguments.Add("-fvisibility-inlines-hidden");
+				arguments.Add("-fvisibility-inlines-hidden");
 			}
 		}
 
 		/// <inheritdoc/>
-		protected override void GetCompileArguments_AdditionalArgs(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
+		protected override void GetCompileArguments_AdditionalArgs(CppCompileEnvironment compileEnvironment, List<string> arguments)
 		{
-			if (!String.IsNullOrWhiteSpace(CompileEnvironment.AdditionalArguments))
+			if (!String.IsNullOrWhiteSpace(compileEnvironment.AdditionalArguments))
 			{
 				string escapedAdditionalArgs = String.Empty;
-				foreach (string additionalArg in CompileEnvironment.AdditionalArguments.Split([' '], StringSplitOptions.RemoveEmptyEntries))
+				foreach (string additionalArg in compileEnvironment.AdditionalArguments.Split([' '], StringSplitOptions.RemoveEmptyEntries))
 				{
 					Match definitionMatch = Regex.Match(additionalArg, "-D\"?(?<Name>.*)=(?<Value>.*)\"?");
 					if (definitionMatch.Success)
@@ -186,16 +186,16 @@ namespace UnrealBuildTool
 
 				if (!String.IsNullOrWhiteSpace(escapedAdditionalArgs))
 				{
-					Arguments.Add(escapedAdditionalArgs);
+					arguments.Add(escapedAdditionalArgs);
 				}
 			}
 		}
 
 		/// <inheritdoc/>
-		protected override void GetCompileArguments_Global(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
+		protected override void GetCompileArguments_Global(CppCompileEnvironment compileEnvironment, List<string> arguments)
 		{
 			bool isUsingPortableSDK = false;
-			GetCompileArguments_Global(CompileEnvironment, Arguments, isUsingPortableSDK);
+			GetCompileArguments_Global(compileEnvironment, arguments, isUsingPortableSDK);
 		}
 
 		private void GetCompileArguments_Global(CppCompileEnvironment compileEnvironment, List<string> arguments, bool isUsingPortableSDK)
@@ -236,10 +236,10 @@ namespace UnrealBuildTool
 			}
 		}
 
-		protected override void GetCompileArguments_PortableToolchain(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
+		protected override void GetCompileArguments_PortableToolchain(CppCompileEnvironment compileEnvironment, List<string> arguments)
 		{
 			bool isUsingPortableSDK = true;
-			GetCompileArguments_Global(CompileEnvironment, Arguments, isUsingPortableSDK);
+			GetCompileArguments_Global(compileEnvironment, arguments, isUsingPortableSDK);
 		}
 
 		void AddFrameworkToLinkCommand(LinkEnvironment linkEnvironment, List<string> linkArguments, string frameworkName, string arg = "-framework")
@@ -266,23 +266,23 @@ namespace UnrealBuildTool
 			}
 		}
 
-		protected override void GetLinkArguments_Global(LinkEnvironment LinkEnvironment, List<string> Arguments)
+		protected override void GetLinkArguments_Global(LinkEnvironment linkEnvironment, List<string> arguments)
 		{
-			base.GetLinkArguments_Global(LinkEnvironment, Arguments);
+			base.GetLinkArguments_Global(linkEnvironment, arguments);
 
-			if (LinkEnvironment.IsBuildingDLL)
+			if (linkEnvironment.IsBuildingDLL)
 			{
-				Arguments.Add("-dynamiclib");
+				arguments.Add("-dynamiclib");
 			}
 
-			if (LinkEnvironment.Configuration == CppConfiguration.Debug)
+			if (linkEnvironment.Configuration == CppConfiguration.Debug)
 			{
 				// Apple's Clang is not supposed to run the de-duplication pass when linking in debug configs. Xcode adds this flag automatically, we need it as well, otherwise linking would take very long
-				Arguments.Add("-Wl,-no_deduplicate");
+				arguments.Add("-Wl,-no_deduplicate");
 			}
 
 			// Needed to make sure install_name_tool will be able to update paths in Mach-O headers
-			Arguments.Add("-headerpad_max_install_names");
+			arguments.Add("-headerpad_max_install_names");
 		}
 
 		public static string LoadEngineDisplayVersion(bool ignorePatchVersion = false)
@@ -413,25 +413,25 @@ namespace UnrealBuildTool
 			}
 		}
 
-		public override FileItem[] LinkImportLibrary(LinkEnvironment LinkEnvironment, IActionGraphBuilder Graph)
+		public override FileItem[] LinkImportLibrary(LinkEnvironment linkEnvironment, IActionGraphBuilder graph)
 		{
 			// we actually create Actions for every dylib, but we never return a FileItem. Instead depend on a Link action
 			// linking to the stub dylib to make thie action take place. If we returned FileItems here, UBT would link a 
 			// stub lib for every dylub even if not needed by anything
-			if (LinkEnvironment.IsBuildingDLL)
+			if (linkEnvironment.IsBuildingDLL)
 			{
-				LinkAllFiles(LinkEnvironment, true, Graph);
+				LinkAllFiles(linkEnvironment, true, graph);
 			}
 
 			return [];
 		}
 
-		public override FileItem? LinkFiles(LinkEnvironment LinkEnvironment, bool buildImportLibraryOnly, IActionGraphBuilder Graph)
+		public override FileItem? LinkFiles(LinkEnvironment linkEnvironment, bool buildImportLibraryOnly, IActionGraphBuilder graph)
 		{
 			return null;
 		}
 
-		public override FileItem[] LinkAllFiles(LinkEnvironment LinkEnvironment, bool buildImportLibraryOnly, IActionGraphBuilder Graph)
+		public override FileItem[] LinkAllFiles(LinkEnvironment linkEnvironment, bool buildImportLibraryOnly, IActionGraphBuilder graph)
 		{
 			List<FileItem> outputFiles = [];
 			// To solve the problem with cross dependencies, for now we create a broken dylib that does not link with other engine dylibs.
@@ -439,22 +439,22 @@ namespace UnrealBuildTool
 			// we gather the list of engine dylibs.
 			List<string> engineAndGameLibraries = [];
 
-			bool isBuildingLibrary = LinkEnvironment.IsBuildingLibrary || buildImportLibraryOnly;
-			bool isBuildingAppBundle = !LinkEnvironment.IsBuildingDLL && !LinkEnvironment.IsBuildingLibrary && !LinkEnvironment.IsBuildingConsoleApplication;
+			bool isBuildingLibrary = linkEnvironment.IsBuildingLibrary || buildImportLibraryOnly;
+			bool isBuildingAppBundle = !linkEnvironment.IsBuildingDLL && !linkEnvironment.IsBuildingLibrary && !linkEnvironment.IsBuildingConsoleApplication;
 			FileReference linkerPath = isBuildingLibrary ? Info.Archiver : Info.Clang;
 
-			if (LinkEnvironment.Architectures.bIsMultiArch)
+			if (linkEnvironment.Architectures.bIsMultiArch)
 			{
 				List<FileItem> perArchOutputFiles = [];
-				foreach (UnrealArch arch in LinkEnvironment.Architectures.Architectures)
+				foreach (UnrealArch arch in linkEnvironment.Architectures.Architectures)
 				{
-					LinkEnvironment archEnvironment = new(LinkEnvironment, arch);
+					LinkEnvironment archEnvironment = new(linkEnvironment, arch);
 					if (!buildImportLibraryOnly)
 					{
-						archEnvironment.OutputFilePaths = [.. LinkEnvironment.OutputFilePaths.Select(x => new FileReference($"{LinkEnvironment.IntermediateDirectory}/{Path.GetFileName(x.FullName)}_{arch}"))];
+						archEnvironment.OutputFilePaths = [.. linkEnvironment.OutputFilePaths.Select(x => new FileReference($"{linkEnvironment.IntermediateDirectory}/{Path.GetFileName(x.FullName)}_{arch}"))];
 					}
 
-					perArchOutputFiles.Add(LinkArchitectureFiles(archEnvironment, LinkEnvironment.OutputFilePath, buildImportLibraryOnly, Graph));
+					perArchOutputFiles.Add(LinkArchitectureFiles(archEnvironment, linkEnvironment.OutputFilePath, buildImportLibraryOnly, graph));
 				}
 
 				if (buildImportLibraryOnly)
@@ -462,10 +462,10 @@ namespace UnrealBuildTool
 					return [.. perArchOutputFiles];
 				}
 
-				FileItem outputFileItem = FileItem.GetItemByFileReference(LinkEnvironment.OutputFilePath);
+				FileItem outputFileItem = FileItem.GetItemByFileReference(linkEnvironment.OutputFilePath);
 				outputFiles.Add(outputFileItem);
 
-				Action lipoAction = Graph.CreateAction(ActionType.Link);
+				Action lipoAction = graph.CreateAction(ActionType.Link);
 				lipoAction.PrerequisiteItems.UnionWith(perArchOutputFiles);
 				lipoAction.ProducedItems.Add(outputFileItem);
 				lipoAction.WorkingDirectory = GetMacDevSrcRoot();
@@ -478,12 +478,12 @@ namespace UnrealBuildTool
 			}
 			else
 			{
-				outputFiles.Add(LinkArchitectureFiles(LinkEnvironment, LinkEnvironment.OutputFilePath, buildImportLibraryOnly, Graph));
+				outputFiles.Add(LinkArchitectureFiles(linkEnvironment, linkEnvironment.OutputFilePath, buildImportLibraryOnly, graph));
 			}
 
-			if (!DirectoryReference.Exists(LinkEnvironment.IntermediateDirectory!))
+			if (!DirectoryReference.Exists(linkEnvironment.IntermediateDirectory!))
 			{
-				DirectoryReference.CreateDirectory(LinkEnvironment.IntermediateDirectory!);
+				DirectoryReference.CreateDirectory(linkEnvironment.IntermediateDirectory!);
 			}
 
 			return [.. outputFiles];
@@ -905,13 +905,13 @@ namespace UnrealBuildTool
 
 		private static readonly Dictionary<ReadOnlyTargetRules, DirectoryReference> s_bundleContentsDirectories = [];
 
-		public override void ModifyBuildProducts(ReadOnlyTargetRules Target, UEBuildBinary Binary, IEnumerable<string> Libraries, IEnumerable<UEBuildBundleResource> BundleResources, Dictionary<FileReference, BuildProductType> BuildProducts)
+		public override void ModifyBuildProducts(ReadOnlyTargetRules target, UEBuildBinary binary, IEnumerable<string> libraries, IEnumerable<UEBuildBundleResource> bundleResources, Dictionary<FileReference, BuildProductType> buildProducts)
 		{
-			base.ModifyBuildProducts(Target, Binary, Libraries, BundleResources, BuildProducts);
+			base.ModifyBuildProducts(target, binary, libraries, bundleResources, buildProducts);
 
-			if (Target.bUsePDBFiles == true)
+			if (target.bUsePDBFiles == true)
 			{
-				KeyValuePair<FileReference, BuildProductType>[] buildProductsArray = [.. BuildProducts];
+				KeyValuePair<FileReference, BuildProductType>[] buildProductsArray = [.. buildProducts];
 
 				foreach (KeyValuePair<FileReference, BuildProductType> buildProductPair in buildProductsArray)
 				{
@@ -919,10 +919,10 @@ namespace UnrealBuildTool
 					switch (buildProductPair.Value)
 					{
 						case BuildProductType.Executable:
-							debugExtensions = UEBuildPlatform.GetBuildPlatform(Target.Platform).GetDebugInfoExtensions(Target, UEBuildBinaryType.Executable);
+							debugExtensions = UEBuildPlatform.GetBuildPlatform(target.Platform).GetDebugInfoExtensions(target, UEBuildBinaryType.Executable);
 							break;
 						case BuildProductType.DynamicLibrary:
-							debugExtensions = UEBuildPlatform.GetBuildPlatform(Target.Platform).GetDebugInfoExtensions(Target, UEBuildBinaryType.DynamicLinkLibrary);
+							debugExtensions = UEBuildPlatform.GetBuildPlatform(target.Platform).GetDebugInfoExtensions(target, UEBuildBinaryType.DynamicLinkLibrary);
 							break;
 					}
 					string? dsymExtension = Array.Find(debugExtensions, element => element == ".dSYM");
@@ -938,21 +938,21 @@ namespace UnrealBuildTool
 							binaryPath = Path.Combine(binaryPath, buildProductPair.Key.GetFileName());
 							binaryPath = Path.ChangeExtension(binaryPath, dsymExtension);
 							FileReference binaryFile = new(binaryPath);
-							BuildProducts[binaryFile] = BuildProductType.SymbolFile;
+							buildProducts[binaryFile] = BuildProductType.SymbolFile;
 						}
 					}
 					else if (buildProductPair.Value == BuildProductType.SymbolFile && buildProductPair.Key.FullName.Contains(".app", StringComparison.Ordinal))
 					{
-						BuildProducts.Remove(buildProductPair.Key);
+						buildProducts.Remove(buildProductPair.Key);
 					}
-					if (buildProductPair.Value == BuildProductType.DynamicLibrary && Target.bCreateMapFile)
+					if (buildProductPair.Value == BuildProductType.DynamicLibrary && target.bCreateMapFile)
 					{
-						BuildProducts.Add(new FileReference(buildProductPair.Key.FullName + ".map"), BuildProductType.MapFile);
+						buildProducts.Add(new FileReference(buildProductPair.Key.FullName + ".map"), BuildProductType.MapFile);
 					}
 				}
 			}
 
-			if (Target.bIsBuildingConsoleApplication)
+			if (target.bIsBuildingConsoleApplication)
 			{
 				return;
 			}
@@ -960,20 +960,20 @@ namespace UnrealBuildTool
 			DirectoryReference? bundleContentsDirectory;
 			lock (s_bundleContentsDirectories)
 			{
-				if (!s_bundleContentsDirectories.ContainsKey(Target) && Binary.Type == UEBuildBinaryType.Executable)
+				if (!s_bundleContentsDirectories.ContainsKey(target) && binary.Type == UEBuildBinaryType.Executable)
 				{
 					// For Mac binary executables, we may build it outside of app, but expect it to be inside of .app after modern Xcode does its thing
 					// We still keep the executable outside of app as RequiredResource, so that Horde will copy in-between agents
-					FileReference finalBinaryPath = Binary.OutputFilePath;
+					FileReference finalBinaryPath = binary.OutputFilePath;
 					if (!finalBinaryPath.Directory.FullName.EndsWith(".app/Contents/MacOS", StringComparison.OrdinalIgnoreCase))
 					{
 						finalBinaryPath = FileReference.Combine(finalBinaryPath.Directory, finalBinaryPath.GetFileName() + ".app", "Contents", "MacOS", finalBinaryPath.GetFileName());
-						BuildProducts[Binary.OutputFilePath] = BuildProductType.RequiredResource;
-						BuildProducts.Add(finalBinaryPath, BuildProductType.Executable);
+						buildProducts[binary.OutputFilePath] = BuildProductType.RequiredResource;
+						buildProducts.Add(finalBinaryPath, BuildProductType.Executable);
 					}
-					s_bundleContentsDirectories.Add(Target, finalBinaryPath.Directory.ParentDirectory!);
+					s_bundleContentsDirectories.Add(target, finalBinaryPath.Directory.ParentDirectory!);
 				}
-				bundleContentsDirectory = s_bundleContentsDirectories.GetValueOrDefault(Target);
+				bundleContentsDirectory = s_bundleContentsDirectories.GetValueOrDefault(target);
 			}
 
 			if (bundleContentsDirectory == null)
@@ -982,15 +982,15 @@ namespace UnrealBuildTool
 			}
 
 			// We need to know what third party dylibs would be copied to the bundle
-			if (Binary.Type != UEBuildBinaryType.StaticLibrary)
+			if (binary.Type != UEBuildBinaryType.StaticLibrary)
 			{
-				foreach (UEBuildBundleResource resource in BundleResources)
+				foreach (UEBuildBundleResource resource in bundleResources)
 				{
 					if (Directory.Exists(resource.ResourcePath))
 					{
 						foreach (string resourceFile in Directory.GetFiles(resource.ResourcePath, "*", SearchOption.AllDirectories))
 						{
-							BuildProducts.Add(
+							buildProducts.Add(
 								FileReference.Combine(bundleContentsDirectory!, resource.BundleContentsSubdir!,
 									resourceFile.Substring(Path.GetDirectoryName(resource.ResourcePath)!.Length + 1)),
 								BuildProductType.RequiredResource);
@@ -998,33 +998,33 @@ namespace UnrealBuildTool
 					}
 					else
 					{
-						BuildProducts.Add(
+						buildProducts.Add(
 							FileReference.Combine(bundleContentsDirectory, resource.BundleContentsSubdir!,
 								Path.GetFileName(resource.ResourcePath)!), BuildProductType.RequiredResource);
 					}
 				}
 			}
 
-			if (Binary.Type == UEBuildBinaryType.Executable)
+			if (binary.Type == UEBuildBinaryType.Executable)
 			{
 				// And we also need all the resources
-				BuildProducts.Add(FileReference.Combine(bundleContentsDirectory!, "Info.plist"), BuildProductType.RequiredResource);
-				BuildProducts.Add(FileReference.Combine(bundleContentsDirectory!, "PkgInfo"), BuildProductType.RequiredResource);
+				buildProducts.Add(FileReference.Combine(bundleContentsDirectory!, "Info.plist"), BuildProductType.RequiredResource);
+				buildProducts.Add(FileReference.Combine(bundleContentsDirectory!, "PkgInfo"), BuildProductType.RequiredResource);
 
 				// when we codesign, we need to copy the signature around on build machines, etc. this will put the CodeResources (that were created by post-build signing)
 				// is in the .target receipt file
-				BuildProducts.Add(FileReference.Combine(bundleContentsDirectory!, "_CodeSignature", "CodeResources"),
+				buildProducts.Add(FileReference.Combine(bundleContentsDirectory!, "_CodeSignature", "CodeResources"),
 					BuildProductType.RequiredResource);
 			}
 		}
 
 		private readonly ConcurrentBag<FileItem> _debugInfoFiles = [];
 
-		public override void FinalizeOutput(ReadOnlyTargetRules Target, TargetMakefileBuilder MakefileBuilder, DirectoryReference ExeDir)
+		public override void FinalizeOutput(ReadOnlyTargetRules target, TargetMakefileBuilder makefileBuilder, DirectoryReference exeDir)
 		{
-			base.FinalizeOutput(Target, MakefileBuilder, ExeDir);
+			base.FinalizeOutput(target, makefileBuilder, exeDir);
 
-			TargetMakefile makefile = MakefileBuilder.Makefile;
+			TargetMakefile makefile = makefileBuilder.Makefile;
 
 			// Re-add any .dSYM files that may have been stripped out.
 			List<string> outputFiles = [.. makefile.OutputItems.Select(item => Path.ChangeExtension(item.FullName, ".dSYM")).Distinct()];
@@ -1037,23 +1037,23 @@ namespace UnrealBuildTool
 			}
 		}
 
-		public override ICollection<FileItem> PostBuild(ReadOnlyTargetRules Target, FileItem Executable, LinkEnvironment BinaryLinkEnvironment, IActionGraphBuilder Graph)
+		public override ICollection<FileItem> PostBuild(ReadOnlyTargetRules target, FileItem executable, LinkEnvironment binaryLinkEnvironment, IActionGraphBuilder graph)
 		{
-			ICollection<FileItem> outputFiles = base.PostBuild(Target, Executable, BinaryLinkEnvironment, Graph);
+			ICollection<FileItem> outputFiles = base.PostBuild(target, executable, binaryLinkEnvironment, graph);
 
-			if (BinaryLinkEnvironment.IsBuildingLibrary)
+			if (binaryLinkEnvironment.IsBuildingLibrary)
 			{
 				return outputFiles;
 			}
 
 			// For Mac, generate the dSYM file if the config file is set to do so
-			if (BinaryLinkEnvironment.UsePDBFiles == true)
+			if (binaryLinkEnvironment.UsePDBFiles == true)
 			{
-				_debugInfoFiles.Add(GenerateDebugInfo(Executable, BinaryLinkEnvironment, Graph));
+				_debugInfoFiles.Add(GenerateDebugInfo(executable, binaryLinkEnvironment, graph));
 			}
 
-			if ((BinaryLinkEnvironment.IsBuildingDLL && (Options & ClangToolChainOptions.OutputDylib) == 0) ||
-				(BinaryLinkEnvironment.IsBuildingConsoleApplication && Executable.Name.EndsWith("-Cmd", StringComparison.Ordinal)))
+			if ((binaryLinkEnvironment.IsBuildingDLL && (Options & ClangToolChainOptions.OutputDylib) == 0) ||
+				(binaryLinkEnvironment.IsBuildingConsoleApplication && executable.Name.EndsWith("-Cmd", StringComparison.Ordinal)))
 			{
 				return outputFiles;
 			}

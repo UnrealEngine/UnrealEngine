@@ -6257,25 +6257,25 @@ popd
 			return pluginExtras;
 		}
 
-		public override bool PrepTargetForDeployment(TargetReceipt Receipt)
+		public override bool PrepTargetForDeployment(TargetReceipt receipt)
 		{
 			//Logger.LogInformation("$$$$$$$$$$$$$$ PrepTargetForDeployment $$$$$$$$$$$$$$$$$");
 
 			DirectoryReference projectDirectory = DirectoryReference.FromFile(ProjectFile) ?? Unreal.EngineDirectory;
-			string targetName = (ProjectFile == null ? Receipt.TargetName : ProjectFile.GetFileNameWithoutAnyExtensions());
+			string targetName = (ProjectFile == null ? receipt.TargetName : ProjectFile.GetFileNameWithoutAnyExtensions());
 
-			AndroidToolChain toolChain = (AndroidToolChain)((AndroidPlatform)UEBuildPlatform.GetBuildPlatform(Receipt.Platform)).CreateTempToolChainForProject(ProjectFile);
+			AndroidToolChain toolChain = (AndroidToolChain)((AndroidPlatform)UEBuildPlatform.GetBuildPlatform(receipt.Platform)).CreateTempToolChainForProject(ProjectFile);
 
 			// get the receipt
-			SetAndroidPluginData(Receipt.Architectures, CollectPluginDataPaths(Receipt));
+			SetAndroidPluginData(receipt.Architectures, CollectPluginDataPaths(receipt));
 
-			bool shouldCompileAsDll = Receipt.HasValueForAdditionalProperty("CompileAsDll", "true");
+			bool shouldCompileAsDll = receipt.HasValueForAdditionalProperty("CompileAsDll", "true");
 
-			SavePackageInfo(targetName, projectDirectory.FullName, Receipt.TargetType, shouldCompileAsDll);
+			SavePackageInfo(targetName, projectDirectory.FullName, receipt.TargetType, shouldCompileAsDll);
 
 			// Get the output paths
 			BuildProductType productType = shouldCompileAsDll ? BuildProductType.DynamicLibrary : BuildProductType.Executable;
-			List<FileReference> outputPaths = [.. Receipt.BuildProducts.Where(x => x.Type == productType).Select(x => x.Path)];
+			List<FileReference> outputPaths = [.. receipt.BuildProducts.Where(x => x.Type == productType).Select(x => x.Path)];
 			if (outputPaths.Count < 1)
 			{
 				throw new BuildException("Target file does not contain either executable or dynamic library .so");
@@ -6287,7 +6287,7 @@ popd
 			// make an apk at the end of compiling, so that we can run without packaging (debugger, cook on the fly, etc)
 			string relativeEnginePath = Unreal.EngineDirectory.MakeRelativeTo(DirectoryReference.GetCurrentDirectory());
 
-			MakeApk(toolChain, targetName, Receipt.TargetType, projectDirectory.FullName, baseSoName, relativeEnginePath, forDistribution: false, cookFlavor: "", configuration: Receipt.Configuration,
+			MakeApk(toolChain, targetName, receipt.TargetType, projectDirectory.FullName, baseSoName, relativeEnginePath, forDistribution: false, cookFlavor: "", configuration: receipt.Configuration,
 				makeSeparateApks: ShouldMakeSeparateApks(), disallowPackagingDataInApk: false, disallowExternalFilesDir: true, skipGradleBuild: shouldCompileAsDll, isArchive: false, isFromUAT: false);
 
 			// if we made any non-standard .apk files, the generated debugger settings may be wrong

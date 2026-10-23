@@ -60,90 +60,90 @@ namespace UnrealBuildTool
 			return new AppleToolChainInfo(UnrealTargetPlatform.IOS, ApplePlatformSDK.DeveloperDir, compilerPath, archiverPath, Logger);
 		}
 
-		public override void ModifyBuildProducts(ReadOnlyTargetRules Target, UEBuildBinary Binary, IEnumerable<string> Libraries, IEnumerable<UEBuildBundleResource> BundleResources, Dictionary<FileReference, BuildProductType> BuildProducts)
+		public override void ModifyBuildProducts(ReadOnlyTargetRules target, UEBuildBinary binary, IEnumerable<string> libraries, IEnumerable<UEBuildBundleResource> bundleResources, Dictionary<FileReference, BuildProductType> buildProducts)
 		{
-			base.ModifyBuildProducts(Target, Binary, Libraries, BundleResources, BuildProducts);
+			base.ModifyBuildProducts(target, binary, libraries, bundleResources, buildProducts);
 
-			if (Target.IOSPlatform.bCreateStubIPA && Binary.Type != UEBuildBinaryType.StaticLibrary)
+			if (target.IOSPlatform.bCreateStubIPA && binary.Type != UEBuildBinaryType.StaticLibrary)
 			{
-				FileReference stubFile = FileReference.Combine(Binary.OutputFilePath.Directory, Binary.OutputFilePath.GetFileNameWithoutExtension() + ".stub");
-				BuildProducts.Add(stubFile, BuildProductType.Package);
+				FileReference stubFile = FileReference.Combine(binary.OutputFilePath.Directory, binary.OutputFilePath.GetFileNameWithoutExtension() + ".stub");
+				buildProducts.Add(stubFile, BuildProductType.Package);
 			}
-			if (Target.IOSPlatform.bGeneratedSYM && ProjectSettings.GenerateCrashReportSymbols && Binary.Type == UEBuildBinaryType.StaticLibrary)
+			if (target.IOSPlatform.bGeneratedSYM && ProjectSettings.GenerateCrashReportSymbols && binary.Type == UEBuildBinaryType.StaticLibrary)
 			{
-				FileReference debugFile = FileReference.Combine(Binary.OutputFilePath.Directory, Binary.OutputFilePath.GetFileNameWithoutExtension() + ".udebugsymbols");
-				BuildProducts.Add(debugFile, BuildProductType.SymbolFile);
+				FileReference debugFile = FileReference.Combine(binary.OutputFilePath.Directory, binary.OutputFilePath.GetFileNameWithoutExtension() + ".udebugsymbols");
+				buildProducts.Add(debugFile, BuildProductType.SymbolFile);
 			}
 		}
 
 		/// <summary>
 		/// Adds a build product and its associated debug file to a receipt.
 		/// </summary>
-		/// <param name="OutputFile">Build product to add</param>
-		/// <param name="OutputType">Type of build product</param>
-		public override bool ShouldAddDebugFileToReceipt(FileReference OutputFile, BuildProductType OutputType)
+		/// <param name="outputFile">Build product to add</param>
+		/// <param name="outputType">Type of build product</param>
+		public override bool ShouldAddDebugFileToReceipt(FileReference outputFile, BuildProductType outputType)
 		{
-			return OutputType == BuildProductType.Executable || OutputType == BuildProductType.DynamicLibrary;
+			return outputType == BuildProductType.Executable || outputType == BuildProductType.DynamicLibrary;
 		}
 
-		public override FileReference GetDebugFile(FileReference OutputFile, string DebugExtension)
+		public override FileReference GetDebugFile(FileReference outputFile, string debugExtension)
 		{
-			if (OutputFile.FullName.Contains(".framework", StringComparison.Ordinal))
+			if (outputFile.FullName.Contains(".framework", StringComparison.Ordinal))
 			{
 				// need to put the debug info outside of the framework
-				return FileReference.Combine(OutputFile.Directory.ParentDirectory!, OutputFile.ChangeExtension(DebugExtension).GetFileName());
+				return FileReference.Combine(outputFile.Directory.ParentDirectory!, outputFile.ChangeExtension(debugExtension).GetFileName());
 			}
 			//  by default, just change the extension to the debug extension
-			return OutputFile.ChangeExtension(DebugExtension);
+			return outputFile.ChangeExtension(debugExtension);
 		}
 
-		public override ReadOnlyAppleTargetRules GetAppleTargetRules(ReadOnlyTargetRules InTarget)
+		public override ReadOnlyAppleTargetRules GetAppleTargetRules(ReadOnlyTargetRules inTarget)
 		{
-			return InTarget.IOSPlatform;
+			return inTarget.IOSPlatform;
 		}
 
 		/// <inheritdoc/>
-		protected override void GetCompileArguments_WarningsAndErrors(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
+		protected override void GetCompileArguments_WarningsAndErrors(CppCompileEnvironment compileEnvironment, List<string> arguments)
 		{
-			base.GetCompileArguments_WarningsAndErrors(CompileEnvironment, Arguments);
+			base.GetCompileArguments_WarningsAndErrors(compileEnvironment, arguments);
 
 			// fix for Xcode 8.3 enabling nonportable include checks, but p4 has some invalid cases in it
 			if (Settings.SDKVersionFloat >= 10.3)
 			{
-				Arguments.Add("-Wno-nonportable-include-path");
+				arguments.Add("-Wno-nonportable-include-path");
 			}
 		}
 
 		/// <inheritdoc/>
-		protected override void GetCompileArguments_Debugging(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
+		protected override void GetCompileArguments_Debugging(CppCompileEnvironment compileEnvironment, List<string> arguments)
 		{
-			base.GetCompileArguments_Debugging(CompileEnvironment, Arguments);
+			base.GetCompileArguments_Debugging(compileEnvironment, arguments);
 
-			Arguments.Add("-fvisibility=hidden");
-			Arguments.Add("-fvisibility-inlines-hidden");
+			arguments.Add("-fvisibility=hidden");
+			arguments.Add("-fvisibility-inlines-hidden");
 		}
 
 		/// <inheritdoc/>
-		protected override void GetCompilerArguments_Sanitizers(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
+		protected override void GetCompilerArguments_Sanitizers(CppCompileEnvironment compileEnvironment, List<string> arguments)
 		{
-			base.GetCompilerArguments_Sanitizers(CompileEnvironment, Arguments);
+			base.GetCompilerArguments_Sanitizers(compileEnvironment, arguments);
 
 			if (Options.HasFlag(ClangToolChainOptions.EnableAddressSanitizer))
 			{
-				Arguments.Add("-fno-omit-frame-pointer");
+				arguments.Add("-fno-omit-frame-pointer");
 			}
 
 			if (Options.HasFlag(ClangToolChainOptions.EnableUndefinedBehaviorSanitizer))
 			{
-				Arguments.Add("-fno-sanitize=bounds,enum,return,float-divide-by-zero");
+				arguments.Add("-fno-sanitize=bounds,enum,return,float-divide-by-zero");
 			}
 		}
 
 		/// <inheritdoc/>
-		protected override void GetCompileArguments_Global(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
+		protected override void GetCompileArguments_Global(CppCompileEnvironment compileEnvironment, List<string> arguments)
 		{
 			bool isUsingPortableSDK = false;
-			GetCompileArguments_Global(CompileEnvironment, Arguments, isUsingPortableSDK);
+			GetCompileArguments_Global(compileEnvironment, arguments, isUsingPortableSDK);
 		}
 
 		private void GetCompileArguments_Global(CppCompileEnvironment compileEnvironment, List<string> arguments, bool isUsingPortableSDK)
@@ -198,22 +198,22 @@ namespace UnrealBuildTool
 			}
 		}
 
-		protected override void GetCompileArguments_PortableToolchain(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
+		protected override void GetCompileArguments_PortableToolchain(CppCompileEnvironment compileEnvironment, List<string> arguments)
 		{
 			bool isUsingPortableSDK = true;
-			GetCompileArguments_Global(CompileEnvironment, Arguments, isUsingPortableSDK);
+			GetCompileArguments_Global(compileEnvironment, arguments, isUsingPortableSDK);
 		}
 
 		/// <inheritdoc/>
-		protected override FileItem GetCompileArguments_FileType(CppCompileEnvironment CompileEnvironment, FileItem SourceFile, DirectoryReference OutputDir, List<string> Arguments, Action CompileAction, CPPOutput CompileResult)
+		protected override FileItem GetCompileArguments_FileType(CppCompileEnvironment compileEnvironment, FileItem sourceFile, DirectoryReference outputDir, List<string> arguments, Action compileAction, CPPOutput compileResult)
 		{
-			FileItem targetFile = base.GetCompileArguments_FileType(CompileEnvironment, SourceFile, OutputDir, Arguments, CompileAction, CompileResult);
+			FileItem targetFile = base.GetCompileArguments_FileType(compileEnvironment, sourceFile, outputDir, arguments, compileAction, compileResult);
 
-			string extension = Path.GetExtension(SourceFile.AbsolutePath).ToUpperInvariant();
+			string extension = Path.GetExtension(sourceFile.AbsolutePath).ToUpperInvariant();
 
 			if (!extension.Equals(".C", StringComparison.Ordinal) && !extension.Equals(".SWIFT", StringComparison.Ordinal))
 			{
-				Arguments.Add(GetObjCExceptionsFlag(CompileEnvironment));
+				arguments.Add(GetObjCExceptionsFlag(compileEnvironment));
 			}
 
 			return targetFile;
@@ -268,57 +268,57 @@ namespace UnrealBuildTool
 			}
 		}
 
-		protected override void GetLinkArguments_Global(LinkEnvironment LinkEnvironment, List<string> Arguments)
+		protected override void GetLinkArguments_Global(LinkEnvironment linkEnvironment, List<string> arguments)
 		{
-			base.GetLinkArguments_Global(LinkEnvironment, Arguments);
+			base.GetLinkArguments_Global(linkEnvironment, arguments);
 
-			if (!LinkEnvironment.IsBuildingLibrary && !LinkEnvironment.IsBuildingDLL)
+			if (!linkEnvironment.IsBuildingLibrary && !linkEnvironment.IsBuildingDLL)
 			{
 				// We explicitly export our operators new/delete in binaries, so
 				// dynamic linker can correctly redirect those from libc++ and
 				// any other dynamic library we load.
 				
 				// _operator new(unsigned long)
-				Arguments.Add("-Wl,-exported_symbol,__Znwm");
+				arguments.Add("-Wl,-exported_symbol,__Znwm");
 				// _operator new(unsigned long, std::nothrow_t const&)
-				Arguments.Add("-Wl,-exported_symbol,__ZnwmRKSt9nothrow_t");
+				arguments.Add("-Wl,-exported_symbol,__ZnwmRKSt9nothrow_t");
 				// _operator delete(void*)
-				Arguments.Add("-Wl,-exported_symbol,__ZdlPv");
+				arguments.Add("-Wl,-exported_symbol,__ZdlPv");
 				// _operator delete(void*, std::nothrow_t const&)
-				Arguments.Add("-Wl,-exported_symbol,__ZdlPvRKSt9nothrow_t");
+				arguments.Add("-Wl,-exported_symbol,__ZdlPvRKSt9nothrow_t");
 				// _operator new[](unsigned long)
-				Arguments.Add("-Wl,-exported_symbol,__Znam");
+				arguments.Add("-Wl,-exported_symbol,__Znam");
 				// _operator new[](unsigned long, std::nothrow_t const&)
-				Arguments.Add("-Wl,-exported_symbol,__ZnamRKSt9nothrow_t");
+				arguments.Add("-Wl,-exported_symbol,__ZnamRKSt9nothrow_t");
 				// _operator delete[](void*)
-				Arguments.Add("-Wl,-exported_symbol,__ZdaPv");
+				arguments.Add("-Wl,-exported_symbol,__ZdaPv");
 				// _operator delete[](void*, std::nothrow_t const&)		
-				Arguments.Add("-Wl,-exported_symbol,__ZdaPvRKSt9nothrow_t");
+				arguments.Add("-Wl,-exported_symbol,__ZdaPvRKSt9nothrow_t");
 			}
 
-			Arguments.Add("-Wl-no_pie");
-			Arguments.Add("-stdlib=libc++");
-			Arguments.Add("-ObjC");
+			arguments.Add("-Wl-no_pie");
+			arguments.Add("-stdlib=libc++");
+			arguments.Add("-ObjC");
 			// Arguments.Add("-v");
 
 			//Arguments.Add("-Wl,-O3");
 
 			// need to tell where to load Framework dylibs
-			Arguments.Add("-rpath @executable_path/Frameworks");
+			arguments.Add("-rpath @executable_path/Frameworks");
 
-			Arguments.Add(GetAdditionalLinkerFlags(LinkEnvironment.Configuration));
+			arguments.Add(GetAdditionalLinkerFlags(linkEnvironment.Configuration));
 
 			// link in the frameworks
-			foreach (string framework in LinkEnvironment.Frameworks)
+			foreach (string framework in linkEnvironment.Frameworks)
 			{
 				if (framework != "ARKit" || Settings.SDKVersionFloat >= 11.0f)
 				{
-					Arguments.Add($"-framework {framework}");
+					arguments.Add($"-framework {framework}");
 				}
 			}
-			foreach (UEBuildFramework framework in LinkEnvironment.AdditionalFrameworks)
+			foreach (UEBuildFramework framework in linkEnvironment.AdditionalFrameworks)
 			{
-				DirectoryReference? frameworkDirectory = framework.GetFrameworkDirectory(LinkEnvironment.Platform, LinkEnvironment.Architecture, Logger);
+				DirectoryReference? frameworkDirectory = framework.GetFrameworkDirectory(linkEnvironment.Platform, linkEnvironment.Architecture, Logger);
 				if (frameworkDirectory != null)
 				{
 					// If this framework has a directory specified, we'll need to setup the path as well
@@ -329,56 +329,56 @@ namespace UnrealBuildTool
 					{
 						frameworkDirectory = frameworkDirectory.ParentDirectory!;
 					}
-					Arguments.Add($"-F\"{NormalizeCommandLinePath(frameworkDirectory, LinkEnvironment.RootPaths)}\"");
+					arguments.Add($"-F\"{NormalizeCommandLinePath(frameworkDirectory, linkEnvironment.RootPaths)}\"");
 				}
 
-				Arguments.Add($"-framework {framework.Name}");
+				arguments.Add($"-framework {framework.Name}");
 			}
-			foreach (string framework in LinkEnvironment.WeakFrameworks)
+			foreach (string framework in linkEnvironment.WeakFrameworks)
 			{
-				Arguments.Add($"-weak_framework {framework}");
+				arguments.Add($"-weak_framework {framework}");
 			}
 		}
 
-		public override FileItem LinkFiles(LinkEnvironment LinkEnvironment, bool buildImportLibraryOnly, IActionGraphBuilder Graph)
+		public override FileItem LinkFiles(LinkEnvironment linkEnvironment, bool buildImportLibraryOnly, IActionGraphBuilder graph)
 		{
-			FileReference linkerPath = LinkEnvironment.IsBuildingLibrary ? Info.Archiver : Info.Clang;
+			FileReference linkerPath = linkEnvironment.IsBuildingLibrary ? Info.Archiver : Info.Clang;
 
 			// Create an action that invokes the linker.
-			Action linkAction = Graph.CreateAction(ActionType.Link);
-			string arch = UnrealArchitectureConfig.ForPlatform(LinkEnvironment.Platform).ConvertToReadableArchitecture(LinkEnvironment.Architecture);
+			Action linkAction = graph.CreateAction(ActionType.Link);
+			string arch = UnrealArchitectureConfig.ForPlatform(linkEnvironment.Platform).ConvertToReadableArchitecture(linkEnvironment.Architecture);
 			linkAction.CommandPath = linkerPath;
 			linkAction.CommandDescription = $"{(buildImportLibraryOnly ? "LinkStub" : "Link")} [{arch}]";
 			linkAction.CommandVersion = Info.ClangVersionString;
-			linkAction.ProducesImportLibrary = buildImportLibraryOnly || LinkEnvironment.IsBuildingDLL;
+			linkAction.ProducesImportLibrary = buildImportLibraryOnly || linkEnvironment.IsBuildingDLL;
 			linkAction.CanExecuteInUBA = true;
-			linkAction.CacheBucket = GetCacheBucket(Target, LinkEnvironment);
+			linkAction.CacheBucket = GetCacheBucket(Target, linkEnvironment);
 			linkAction.ArtifactMode = ArtifactMode.Enabled;
 			// Cached links restore only declared outputs, which don't include the retained LTO objects.
-			if (RetainsLTOObjects(LinkEnvironment, buildImportLibraryOnly))
+			if (RetainsLTOObjects(linkEnvironment, buildImportLibraryOnly))
 			{
 				linkAction.ArtifactMode = ArtifactMode.None;
 			}
-			linkAction.RootPaths = LinkEnvironment.RootPaths;
+			linkAction.RootPaths = linkEnvironment.RootPaths;
 			// RPC utility parameters are in terms of the Mac side
 			linkAction.WorkingDirectory = GetMacDevSrcRoot();
 
 			// build this up over the rest of the function
 			List<string> linkArguments = [];
-			if (LinkEnvironment.IsBuildingLibrary)
+			if (linkEnvironment.IsBuildingLibrary)
 			{
-				GetArchiveArguments_Global(LinkEnvironment, linkArguments);
+				GetArchiveArguments_Global(linkEnvironment, linkArguments);
 			}
 			else
 			{
-				GetLinkArguments_Global(LinkEnvironment, linkArguments);
+				GetLinkArguments_Global(linkEnvironment, linkArguments);
 			}
-			if (LinkEnvironment.IsBuildingDLL)
+			if (linkEnvironment.IsBuildingDLL)
 			{
 				// @todo roll this put into GetLinkArguments_Global
 				linkArguments.Add("-dynamiclib -Xlinker -export_dynamic -Xlinker -no_deduplicate");
 
-				string installName = LinkEnvironment.InstallName ?? $"@executable_path/Frameworks/{LinkEnvironment.OutputFilePath.MakeRelativeTo(LinkEnvironment.OutputFilePath.Directory.ParentDirectory!)}";
+				string installName = linkEnvironment.InstallName ?? $"@executable_path/Frameworks/{linkEnvironment.OutputFilePath.MakeRelativeTo(linkEnvironment.OutputFilePath.Directory.ParentDirectory!)}";
 				linkArguments.Add($"-Xlinker -install_name -Xlinker {installName}");
 
 				// GetLinkArguments_Global already added @executable_path/Frameworks, and a DLL is never a
@@ -386,20 +386,20 @@ namespace UnrealBuildTool
 				linkArguments.Add("-Xlinker -rpath -Xlinker @loader_path/Frameworks");
 			}
 
-			if (!LinkEnvironment.IsBuildingLibrary)
+			if (!linkEnvironment.IsBuildingLibrary)
 			{
 				// Add the library paths to the argument list.
-				foreach (DirectoryReference libraryPath in LinkEnvironment.SystemLibraryPaths)
+				foreach (DirectoryReference libraryPath in linkEnvironment.SystemLibraryPaths)
 				{
-					linkArguments.Add($"-L\"{NormalizeCommandLinePath(libraryPath, LinkEnvironment.RootPaths)}\"");
+					linkArguments.Add($"-L\"{NormalizeCommandLinePath(libraryPath, linkEnvironment.RootPaths)}\"");
 				}
 
 				// Add the additional libraries to the argument list.
-				foreach (string additionalLibrary in LinkEnvironment.SystemLibraries)
+				foreach (string additionalLibrary in linkEnvironment.SystemLibraries)
 				{
 					if (additionalLibrary.Contains(".framework/", StringComparison.Ordinal))
 					{
-						linkArguments.Add($"-l\"{NormalizeCommandLinePath(new FileReference(additionalLibrary), LinkEnvironment.RootPaths)}\"");
+						linkArguments.Add($"-l\"{NormalizeCommandLinePath(new FileReference(additionalLibrary), linkEnvironment.RootPaths)}\"");
 					}
 					else if (String.IsNullOrEmpty(Path.GetDirectoryName(additionalLibrary)) && String.IsNullOrEmpty(Path.GetExtension(additionalLibrary)))
 					{
@@ -408,57 +408,57 @@ namespace UnrealBuildTool
 					else
 					{
 						FileReference libraryPath = new(additionalLibrary);
-						linkArguments.Add($"-l\"{NormalizeCommandLinePath(libraryPath, LinkEnvironment.RootPaths)}\"");
+						linkArguments.Add($"-l\"{NormalizeCommandLinePath(libraryPath, linkEnvironment.RootPaths)}\"");
 					}
 				}
 
-				foreach (FileReference libraryPath in LinkEnvironment.Libraries)
+				foreach (FileReference libraryPath in linkEnvironment.Libraries)
 				{
 					// for absolute library paths, convert to remote filename
 					// add it to the prerequisites to make sure it's built first (this should be the case of non-system libraries)
 					linkAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(libraryPath));
 
 					// and add to the commandline
-					linkArguments.Add($"\"{NormalizeCommandLinePath(libraryPath, LinkEnvironment.RootPaths)}\"");
+					linkArguments.Add($"\"{NormalizeCommandLinePath(libraryPath, linkEnvironment.RootPaths)}\"");
 				}
 			}
 
 			// Handle additional framework assets that might need to be shadowed
-			foreach (UEBuildFramework framework in LinkEnvironment.AdditionalFrameworks)
+			foreach (UEBuildFramework framework in linkEnvironment.AdditionalFrameworks)
 			{
 				if (framework.ZipFile != null)
 				{
-					FileItem extractedTokenFile = ExtractFramework(framework, LinkEnvironment.RootPaths, Graph);
+					FileItem extractedTokenFile = ExtractFramework(framework, linkEnvironment.RootPaths, graph);
 					linkAction.PrerequisiteItems.Add(extractedTokenFile);
 				}
 			}
 
 			// Add the output file as a production of the link action.
-			FileItem outputFile = FileItem.GetItemByFileReference(LinkEnvironment.OutputFilePath);
+			FileItem outputFile = FileItem.GetItemByFileReference(linkEnvironment.OutputFilePath);
 			linkAction.ProducedItems.Add(outputFile);
 
 			// Add arguments to generate a map file too
-			if ((!LinkEnvironment.IsBuildingLibrary || LinkEnvironment.IsBuildingDLL) && LinkEnvironment.CreateMapFile)
+			if ((!linkEnvironment.IsBuildingLibrary || linkEnvironment.IsBuildingDLL) && linkEnvironment.CreateMapFile)
 			{
 				FileItem mapFile = FileItem.GetItemByFileReference(new FileReference(outputFile.Location.FullName + ".map"));
-				linkArguments.Add($"-Wl,-map,\"{NormalizeCommandLinePath(mapFile, LinkEnvironment.RootPaths)}\"");
+				linkArguments.Add($"-Wl,-map,\"{NormalizeCommandLinePath(mapFile, linkEnvironment.RootPaths)}\"");
 				linkAction.ProducedItems.Add(mapFile);
 			}
 
 			// Add the input files to a response file, and pass the response file on the command-line.
-			foreach (FileItem inputFile in LinkEnvironment.InputFiles)
+			foreach (FileItem inputFile in linkEnvironment.InputFiles)
 			{
-				linkArguments.Add($"\"{NormalizeCommandLinePath(inputFile, LinkEnvironment.RootPaths)}\"");
+				linkArguments.Add($"\"{NormalizeCommandLinePath(inputFile, linkEnvironment.RootPaths)}\"");
 				linkAction.PrerequisiteItems.Add(inputFile);
 			}
 
-			GetLinkArguments_LTOObjectPath(LinkEnvironment, outputFile, buildImportLibraryOnly, linkArguments);
+			GetLinkArguments_LTOObjectPath(linkEnvironment, outputFile, buildImportLibraryOnly, linkArguments);
 
 			// Add the output file to the command-line.
-			linkArguments.Add($"-o \"{NormalizeCommandLinePath(outputFile, LinkEnvironment.RootPaths)}\"");
+			linkArguments.Add($"-o \"{NormalizeCommandLinePath(outputFile, linkEnvironment.RootPaths)}\"");
 
 			// Add the additional arguments specified by the environment.
-			linkArguments.Add(LinkEnvironment.AdditionalArguments);
+			linkArguments.Add(linkEnvironment.AdditionalArguments);
 
 			FileReference responseFileName;
 			if (buildImportLibraryOnly)
@@ -467,12 +467,12 @@ namespace UnrealBuildTool
 			}
 			else
 			{
-				responseFileName = GetResponseFileName(LinkEnvironment, outputFile);
+				responseFileName = GetResponseFileName(linkEnvironment, outputFile);
 			}
 
 			linkAction.ResponseFileContents = [.. linkArguments];
-			FileItem responseFileItem = Graph.CreateIntermediateTextFile(responseFileName, linkAction.ResponseFileContents);
-			string responseFileArgument = GetResponseFileArgument(responseFileItem, LinkEnvironment.RootPaths);
+			FileItem responseFileItem = graph.CreateIntermediateTextFile(responseFileName, linkAction.ResponseFileContents);
+			string responseFileArgument = GetResponseFileArgument(responseFileItem, linkEnvironment.RootPaths);
 
 			linkAction.PrerequisiteItems.Add(responseFileItem);
 
@@ -483,7 +483,7 @@ namespace UnrealBuildTool
 
 			linkAction.StatusDescription = outputFile.Location.GetFileName();
 
-			if (LinkEnvironment.Configuration == CppConfiguration.Shipping && Path.GetExtension(outputFile.AbsolutePath) != ".a")
+			if (linkEnvironment.Configuration == CppConfiguration.Shipping && Path.GetExtension(outputFile.AbsolutePath) != ".a")
 			{
 				// When building a shipping package, symbols are stripped from the exe as the last build step. This is a problem
 				// when re-packaging and no source files change because the linker skips symbol generation and dsymutil will 
@@ -916,26 +916,26 @@ namespace UnrealBuildTool
 			return new DirectoryReference(resourcesDir);
 		}
 
-		public override ICollection<FileItem> PostBuild(ReadOnlyTargetRules Target, FileItem Executable, LinkEnvironment BinaryLinkEnvironment, IActionGraphBuilder Graph)
+		public override ICollection<FileItem> PostBuild(ReadOnlyTargetRules target, FileItem executable, LinkEnvironment binaryLinkEnvironment, IActionGraphBuilder graph)
 		{
-			List<FileItem> outputFiles = [.. base.PostBuild(Target, Executable, BinaryLinkEnvironment, Graph)];
+			List<FileItem> outputFiles = [.. base.PostBuild(target, executable, binaryLinkEnvironment, graph)];
 
-			if (BinaryLinkEnvironment.IsBuildingLibrary)
+			if (binaryLinkEnvironment.IsBuildingLibrary)
 			{
 				return outputFiles;
 			}
 
 			// For IOS/tvOS, generate the dSYM file if needed or requested
-			if (Target!.IOSPlatform.bGeneratedSYM)
+			if (target!.IOSPlatform.bGeneratedSYM)
 			{
-				List<FileItem> files = GenerateDebugInfo(Executable, Graph, Logger);
+				List<FileItem> files = GenerateDebugInfo(executable, graph, Logger);
 				foreach (FileItem item in files)
 				{
 					outputFiles.Add(item);
 				}
 				if (ProjectSettings.GenerateCrashReportSymbols)
 				{
-					outputFiles.Add(GeneratePseudoPDB(Executable, Graph));
+					outputFiles.Add(GeneratePseudoPDB(executable, graph));
 				}
 			}
 
@@ -948,11 +948,11 @@ namespace UnrealBuildTool
 			StripSymbolsWithXcode(sourceFile, targetFile, AppleToolChainSettings.ToolchainDir);
 		}
 
-		public override void SetupBundleDependencies(ReadOnlyTargetRules Target, IEnumerable<UEBuildBinary> Binaries, string GameName)
+		public override void SetupBundleDependencies(ReadOnlyTargetRules target, IEnumerable<UEBuildBinary> binaries, string gameName)
 		{
-			base.SetupBundleDependencies(Target, Binaries, GameName);
+			base.SetupBundleDependencies(target, binaries, gameName);
 
-			foreach (UEBuildBinary binary in Binaries)
+			foreach (UEBuildBinary binary in binaries)
 			{
 				s_bundleDependencies.Add(FileItem.GetItemByFileReference(binary.OutputFilePath));
 			}

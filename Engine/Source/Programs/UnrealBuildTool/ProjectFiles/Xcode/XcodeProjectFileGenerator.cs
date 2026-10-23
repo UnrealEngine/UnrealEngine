@@ -185,24 +185,24 @@ namespace UnrealBuildTool
 
 		/// <summary>
 		/// </summary>
-		public override void CleanProjectFiles(DirectoryReference InPrimaryProjectDirectory, string InPrimaryProjectName, DirectoryReference InIntermediateProjectFilesPath, ILogger Logger)
+		public override void CleanProjectFiles(DirectoryReference inPrimaryProjectDirectory, string inPrimaryProjectName, DirectoryReference inIntermediateProjectFilesPath, ILogger logger)
 		{
-			foreach (DirectoryReference projectFile in DirectoryReference.EnumerateDirectories(InPrimaryProjectDirectory, $"{InPrimaryProjectName}*.xcworkspace"))
+			foreach (DirectoryReference projectFile in DirectoryReference.EnumerateDirectories(inPrimaryProjectDirectory, $"{inPrimaryProjectName}*.xcworkspace"))
 			{
 				DirectoryReference.Delete(projectFile, true);
 			}
 
 			// Delete the project files folder
-			if (DirectoryReference.Exists(InIntermediateProjectFilesPath))
+			if (DirectoryReference.Exists(inIntermediateProjectFilesPath))
 			{
 				try
 				{
-					DirectoryReference.Delete(InIntermediateProjectFilesPath, true);
+					DirectoryReference.Delete(inIntermediateProjectFilesPath, true);
 				}
 				catch (Exception ex)
 				{
-					Logger.LogInformation("Error while trying to clean project files path {InIntermediateProjectFilesPath}. Ignored.", InIntermediateProjectFilesPath);
-					Logger.LogInformation("\t{Ex}", ex.Message);
+					logger.LogInformation("Error while trying to clean project files path {InIntermediateProjectFilesPath}. Ignored.", inIntermediateProjectFilesPath);
+					logger.LogInformation("\t{Ex}", ex.Message);
 				}
 			}
 		}
@@ -210,16 +210,16 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Allocates a generator-specific project file object
 		/// </summary>
-		/// <param name="InitFilePath">Path to the project file</param>
-		/// <param name="BaseDir">The base directory for files within this project</param>
+		/// <param name="initFilePath">Path to the project file</param>
+		/// <param name="baseDir">The base directory for files within this project</param>
 		/// <returns>The newly allocated project file object</returns>
-		protected override ProjectFile AllocateProjectFile(FileReference InitFilePath, DirectoryReference BaseDir)
+		protected override ProjectFile AllocateProjectFile(FileReference initFilePath, DirectoryReference baseDir)
 		{
 			// this may internally (later) make a Legacy project object if the unreal project wants old behavior
 			// unfortunately, we can't read the project configs now because we don't have enough information to 
 			// find the .uproject file for that would make this project (we could change the high level to pass it 
 			// down but it would touch all project generators - not worth it if we end up removing the legacy)
-			return new XcodeProjectXcconfig.XcodeProjectFile(InitFilePath, BaseDir, _forDistribution, _noEntitlements, _bundleIdentifier, _appName, MakeProjectPerTarget, SingleTargetName);
+			return new XcodeProjectXcconfig.XcodeProjectFile(initFilePath, baseDir, _forDistribution, _noEntitlements, _bundleIdentifier, _appName, MakeProjectPerTarget, SingleTargetName);
 		}
 
 		private static bool WriteWorkspaceSettingsFile(string path, ILogger logger)
@@ -458,16 +458,16 @@ namespace UnrealBuildTool
 			return success;
 		}
 
-		protected override bool WritePrimaryProjectFile(ProjectFile? UBTProject, PlatformProjectGeneratorCollection PlatformProjectGenerators, ILogger Logger)
+		protected override bool WritePrimaryProjectFile(ProjectFile? ubtProject, PlatformProjectGeneratorCollection platformProjectGenerators, ILogger logger)
 		{
-			return WriteXcodeWorkspace(Logger);
+			return WriteXcodeWorkspace(logger);
 		}
 
 		/// <inheritdoc/>
-		protected override void ConfigureProjectFileGeneration(string[] Arguments, ref bool IncludeAllPlatforms, ILogger Logger)
+		protected override void ConfigureProjectFileGeneration(string[] arguments, ref bool includeAllPlatforms, ILogger logger)
 		{
 			// Call parent implementation first
-			base.ConfigureProjectFileGeneration(Arguments, ref IncludeAllPlatforms, Logger);
+			base.ConfigureProjectFileGeneration(arguments, ref includeAllPlatforms, logger);
 
 			// reset some statics in case it runs twice
 			XcodeProjectFileGenerator.XcodePlatforms.Clear();
@@ -503,7 +503,7 @@ namespace UnrealBuildTool
 				WorkspacePlatforms = NullPlatformList;
 			}
 
-			foreach (string curArgument in Arguments)
+			foreach (string curArgument in arguments)
 			{
 				if (curArgument.Contains("-iOSDeployOnly", StringComparison.InvariantCultureIgnoreCase) ||
 					curArgument.Contains("-tvOSDeployOnly", StringComparison.InvariantCultureIgnoreCase) ||
@@ -530,7 +530,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		protected override void AddAdditionalNativeTargetInformation(PlatformProjectGeneratorCollection PlatformProjectGenerators, List<(ProjectFile, ProjectTarget)> Targets, ILogger Logger)
+		protected override void AddAdditionalNativeTargetInformation(PlatformProjectGeneratorCollection platformProjectGenerators, List<(ProjectFile, ProjectTarget)> targets, ILogger logger)
 		{
 			using TelemetrySpan timer = UbtTracer.StartActiveSpan("Adding additional Xcode project info");
 			DateTime mainStart = DateTime.UtcNow;
@@ -539,7 +539,7 @@ namespace UnrealBuildTool
 			{
 				//MaxDegreeOfParallelism=1,
 			};
-			Parallel.ForEach(Targets, options, targetPair =>
+			Parallel.ForEach(targets, options, targetPair =>
 			{
 				// don't bother if we aren't interested in this target
 				if (SingleTargetName != null && !targetPair.Item2.Name.Equals(SingleTargetName, StringComparison.OrdinalIgnoreCase))
@@ -576,13 +576,13 @@ namespace UnrealBuildTool
 					try
 					{
 						// Create the target
-						UEBuildTarget target = UEBuildTarget.Create(targetDesc, true, false, UsePrecompiled, Logger);
+						UEBuildTarget target = UEBuildTarget.Create(targetDesc, true, false, UsePrecompiled, logger);
 
 						List<UEBuildFramework> frameworks = [];
 						List<UEBuildBundleResource> bundles = [];
 						List<ModuleRules.RuntimeDependency> dylibs = [];
 						// Generate a compile environment for each module in the binary, and cache the one per Target, since that is the slowest one
-						CppCompileEnvironment globalCompileEnvironment = target.CreateCompileEnvironmentForProjectFiles(Logger);
+						CppCompileEnvironment globalCompileEnvironment = target.CreateCompileEnvironmentForProjectFiles(logger);
 						string cacheKey = MakeGlobalCompileEnvironmentCacheKey(curTarget.UnrealProjectFilePath, curTarget.Name, platform, NativeInfoConfiguration, new UnrealArchitectures(arch));
 						GlobalCompileEnvironmentCache.TryAdd(cacheKey, globalCompileEnvironment);
 
@@ -591,7 +591,7 @@ namespace UnrealBuildTool
 							CppCompileEnvironment binaryCompileEnvironment = binary.CreateBinaryCompileEnvironment(globalCompileEnvironment);
 							foreach (UEBuildModuleCPP module in binary.Modules.OfType<UEBuildModuleCPP>())
 							{
-								CppCompileEnvironment compileEnvironment = module.CreateModuleCompileEnvironment(target.Rules, binaryCompileEnvironment, Logger);
+								CppCompileEnvironment compileEnvironment = module.CreateModuleCompileEnvironment(target.Rules, binaryCompileEnvironment, logger);
 								frameworks.AddRange(compileEnvironment.AdditionalFrameworks);
 							}
 							// walk over CPP and External modules looking for dylibs that need to be copied into the .app directly (not in a framework)
@@ -627,10 +627,10 @@ namespace UnrealBuildTool
 					}
 					catch (Exception ex)
 					{
-						Logger.LogDebug("Failed to build target {Target} for {Platform}. Skipping it for GettingNativeInfo. Exception:\n{Exception}", targetProjectFile.ProjectFilePath.GetFileNameWithoutAnyExtensions(), platform, ex.Message);
+						logger.LogDebug("Failed to build target {Target} for {Platform}. Skipping it for GettingNativeInfo. Exception:\n{Exception}", targetProjectFile.ProjectFilePath.GetFileNameWithoutAnyExtensions(), platform, ex.Message);
 					}
 
-					Logger.LogDebug("GettingNativeInfo [{Project} / {Platform}] {TimeMs}ms", targetProjectFile.ProjectFilePath.GetFileNameWithoutAnyExtensions(), platform, (DateTime.UtcNow - start).TotalMilliseconds);
+					logger.LogDebug("GettingNativeInfo [{Project} / {Platform}] {TimeMs}ms", targetProjectFile.ProjectFilePath.GetFileNameWithoutAnyExtensions(), platform, (DateTime.UtcNow - start).TotalMilliseconds);
 				}
 			});
 		}

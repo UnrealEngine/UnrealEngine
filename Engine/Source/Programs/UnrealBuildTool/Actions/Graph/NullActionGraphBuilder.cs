@@ -23,70 +23,70 @@ internal sealed class NullActionGraphBuilder : IActionGraphBuilder
 	}
 
 	/// <inheritdoc/>
-	public void AddAction(IExternalAction Action)
+	public void AddAction(IExternalAction action)
 	{
 	}
 
 	/// <inheritdoc/>
-	public void CreateIntermediateTextFile(FileItem FileItem, string Contents, bool AllowAsync = true)
-	{
-		if (_fileHashCache != null)
-		{
-			// API is silly, we can discard the task because we pass `allowAsync: false`.
-			_ = _fileHashCache.WriteFileIfChangedAsync(FileItem, Contents, _logger, allowAsync: false);
-		}
-		else
-		{
-			Utils.WriteFileIfChanged(FileItem, Contents, _logger);
-		}
-	}
-
-	/// <inheritdoc/>
-	public void CreateIntermediateTextFile(FileItem FileItem, IEnumerable<string> ContentLines, bool AllowAsync = true)
+	public void CreateIntermediateTextFile(FileItem fileItem, string contents, bool allowAsync = true)
 	{
 		if (_fileHashCache != null)
 		{
 			// API is silly, we can discard the task because we pass `allowAsync: false`.
-			_ = _fileHashCache.WriteFileIfChangedAsync(FileItem, ContentLines, _logger, allowAsync: false);
+			_ = _fileHashCache.WriteFileIfChangedAsync(fileItem, contents, _logger, allowAsync: false);
 		}
 		else
 		{
-			Utils.WriteFileIfChanged(FileItem, ContentLines, _logger);
+			Utils.WriteFileIfChanged(fileItem, contents, _logger);
 		}
 	}
 
 	/// <inheritdoc/>
-	public void AddSourceDir(DirectoryItem SourceDir)
+	public void CreateIntermediateTextFile(FileItem fileItem, IEnumerable<string> contentLines, bool allowAsync = true)
+	{
+		if (_fileHashCache != null)
+		{
+			// API is silly, we can discard the task because we pass `allowAsync: false`.
+			_ = _fileHashCache.WriteFileIfChangedAsync(fileItem, contentLines, _logger, allowAsync: false);
+		}
+		else
+		{
+			Utils.WriteFileIfChanged(fileItem, contentLines, _logger);
+		}
+	}
+
+	/// <inheritdoc/>
+	public void AddSourceDir(DirectoryItem sourceDir)
 	{
 	}
 
 	/// <inheritdoc/>
-	public void AddSourceFiles(DirectoryItem SourceDir, FileItem[] SourceFiles)
+	public void AddSourceFiles(DirectoryItem sourceDir, FileItem[] sourceFiles)
 	{
 	}
 
 	/// <inheritdoc/>
-	public void AddHeaderFiles(FileItem[] HeaderFiles)
+	public void AddHeaderFiles(FileItem[] headerFiles)
 	{
 	}
 
 	/// <inheritdoc/>
-	public void AddFileToWorkingSet(FileItem File)
+	public void AddFileToWorkingSet(FileItem file)
 	{
 	}
 
 	/// <inheritdoc/>
-	public void AddCandidateForWorkingSet(FileItem File)
+	public void AddCandidateForWorkingSet(FileItem file)
 	{
 	}
 
 	/// <inheritdoc/>
-	public void AddDiagnostic(string Message)
+	public void AddDiagnostic(string message)
 	{
 	}
 
 	/// <inheritdoc/>
-	public void SetOutputItemsForModule(string ModuleName, FileItem[] OutputItems)
+	public void SetOutputItemsForModule(string moduleName, FileItem[] outputItems)
 	{
 	}
 }

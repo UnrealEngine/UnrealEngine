@@ -41,21 +41,21 @@ namespace UnrealBuildTool
 
 		public DirectoryReference RootDirectory => _sourceDir;
 
-		public IExternalAction? CreateAction(FileItem SourceFile, ILogger Logger)
+		public IExternalAction? CreateAction(FileItem sourceFile, ILogger logger)
 		{
 			DirectoryReference.CreateDirectory(DirectoryReference.Combine(_outputDir, "SingleFile"));
 
 			// Keep track of all specific files, so the output file can be renamed if there's a naming conflict
-			string filename = $"SingleFile/{SourceFile.Name}";
-			if (!_singleFiles.TryGetValue(SourceFile.Name, out List<FileItem>? value))
+			string filename = $"SingleFile/{sourceFile.Name}";
+			if (!_singleFiles.TryGetValue(sourceFile.Name, out List<FileItem>? value))
 			{
-				_singleFiles[SourceFile.Name] = [];
+				_singleFiles[sourceFile.Name] = [];
 			}
 			else
 			{
-				filename = $"SingleFile/{Path.GetFileNameWithoutExtension(SourceFile.Name)}{value.Count}{Path.GetExtension(SourceFile.Name)}";
+				filename = $"SingleFile/{Path.GetFileNameWithoutExtension(sourceFile.Name)}{value.Count}{Path.GetExtension(sourceFile.Name)}";
 			}
-			_singleFiles[SourceFile.Name].Add(SourceFile);
+			_singleFiles[sourceFile.Name].Add(sourceFile);
 
 			string dummyName = "SingleFile.cpp";
 			string uniqueDummyName = filename;
@@ -68,19 +68,19 @@ namespace UnrealBuildTool
 
 			List<string> newRspLines = [];
 
-			if (SourceFile.HasExtension(".h"))
+			if (sourceFile.HasExtension(".h"))
 			{
 				ClangWarnings.GetHeaderDisabledWarnings(newRspLines);
 
-				string includeFileString = SourceFile.AbsolutePath;
-				if (SourceFile.Location.IsUnderDirectory(Unreal.RootDirectory))
+				string includeFileString = sourceFile.AbsolutePath;
+				if (sourceFile.Location.IsUnderDirectory(Unreal.RootDirectory))
 				{
-					includeFileString = SourceFile.Location.MakeRelativeTo(Unreal.EngineSourceDirectory);
+					includeFileString = sourceFile.Location.MakeRelativeTo(Unreal.EngineSourceDirectory);
 				}
 
-				List<string> generatedHeaderCppContents = UEBuildModuleCPP.GenerateHeaderCpp(SourceFile.Name, includeFileString);
-				SourceFile = FileItem.GetItemByFileReference(FileReference.Combine(_outputDir, $"{uniqueDummyName}.cpp"));
-				File.WriteAllLines(SourceFile.FullName, generatedHeaderCppContents);
+				List<string> generatedHeaderCppContents = UEBuildModuleCPP.GenerateHeaderCpp(sourceFile.Name, includeFileString);
+				sourceFile = FileItem.GetItemByFileReference(FileReference.Combine(_outputDir, $"{uniqueDummyName}.cpp"));
+				File.WriteAllLines(sourceFile.FullName, generatedHeaderCppContents);
 			}
 
 			foreach (string l in ResponseFileContents)
@@ -96,7 +96,7 @@ namespace UnrealBuildTool
 				}
 				else
 				{
-					line = line.Replace(dummyPath, SourceFile.FullName.Replace('\\', '/'), System.StringComparison.Ordinal);
+					line = line.Replace(dummyPath, sourceFile.FullName.Replace('\\', '/'), System.StringComparison.Ordinal);
 				}
 				newRspLines.Add(line);
 			}
@@ -107,7 +107,7 @@ namespace UnrealBuildTool
 				// The response file name extends the source name, while the source file argument ends with its closing quote
 				commandArguments = CommandArguments
 					.Replace($"{dummyName}.", $"{uniqueDummyName}.", System.StringComparison.Ordinal)
-					.Replace($"{dummyPath}\"", $"{SourceFile.FullName.Replace('\\', '/')}\"", System.StringComparison.Ordinal);
+					.Replace($"{dummyPath}\"", $"{sourceFile.FullName.Replace('\\', '/')}\"", System.StringComparison.Ordinal);
 			}
 			else
 			{
@@ -122,7 +122,7 @@ namespace UnrealBuildTool
 			Action action = new(this);
 			action.CommandArguments = commandArguments;
 			action.DependencyListFile = null;
-			action.StatusDescription = SourceFile.Name;
+			action.StatusDescription = sourceFile.Name;
 
 			// We have to add a produced item so this action is not skipped.
 			// Note we on purpose use a different extension than what the compiler produce because otherwise up-to-date checker might see it as up-to-date
@@ -151,15 +151,15 @@ namespace UnrealBuildTool
 	class ClangSpecificFileActionSerializer : ActionSerializerBase<ClangSpecificFileAction>
 	{
 		/// <inheritdoc/>
-		public override ClangSpecificFileAction Read(BinaryArchiveReader Reader)
+		public override ClangSpecificFileAction Read(BinaryArchiveReader reader)
 		{
-			return new ClangSpecificFileAction(Reader);
+			return new ClangSpecificFileAction(reader);
 		}
 
 		/// <inheritdoc/>
-		public override void Write(BinaryArchiveWriter Writer, ClangSpecificFileAction Action)
+		public override void Write(BinaryArchiveWriter writer, ClangSpecificFileAction action)
 		{
-			Action.Write(Writer);
+			action.Write(writer);
 		}
 	}
 
@@ -168,7 +168,7 @@ namespace UnrealBuildTool
 		public ClangSpecificFileActionGraphBuilder(ILogger logger) : base(new NullActionGraphBuilder(logger))
 		{
 		}
-		public override void CreateIntermediateTextFile(FileItem Location, IEnumerable<string> ContentLines, bool AllowAsync = true)
+		public override void CreateIntermediateTextFile(FileItem location, IEnumerable<string> contentLines, bool allowAsync = true)
 		{
 			// The template's response file is never written; CreateAction writes one for each file from the template's ResponseFileContents
 		}

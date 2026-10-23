@@ -36,14 +36,14 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Executes the tool with the given arguments
 		/// </summary>
-		/// <param name="Arguments">Command line arguments</param>
+		/// <param name="arguments">Command line arguments</param>
 		/// <returns>Exit code</returns>
-		/// <param name="Logger"></param>
-		public Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
+		/// <param name="logger"></param>
+		public Task<int> ExecuteAsync(CommandLineArguments arguments, ILogger logger)
 		{
 			// Output a message if there are any arguments that are still unused
-			Arguments.ApplyTo(this);
-			Arguments.CheckAllArgumentsUsed();
+			arguments.ApplyTo(this);
+			arguments.CheckAllArgumentsUsed();
 
 			// If the -AllPlatforms argument is specified, add all the known platforms into the list
 			if (_allPlatforms)
@@ -75,16 +75,16 @@ namespace UnrealBuildTool
 
 				if (buildPlatform != null && buildPlatform.HasRequiredSDKsInstalled() == SDKStatus.Valid)
 				{
-					Logger.LogInformation("##PlatformValidate: {Platform} VALID {PlatformSdkString}", platform.ToString(), platformSDKString);
+					logger.LogInformation("##PlatformValidate: {Platform} VALID {PlatformSdkString}", platform.ToString(), platformSDKString);
 				}
 				else
 				{
-					Logger.LogInformation("##PlatformValidate: {Platform} INVALID {PlatformSdkString}", platform.ToString(), platformSDKString);
+					logger.LogInformation("##PlatformValidate: {Platform} INVALID {PlatformSdkString}", platform.ToString(), platformSDKString);
 				}
 			}
 			foreach (string message in exceptionMessages)
 			{
-				Logger.LogInformation("{Message}", message);
+				logger.LogInformation("{Message}", message);
 			}
 			return Task.FromResult(0);
 		}

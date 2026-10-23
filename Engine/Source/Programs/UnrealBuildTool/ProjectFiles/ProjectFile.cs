@@ -250,15 +250,15 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Adds information about a module to this project file
 		/// </summary>
-		/// <param name="Module">The module to add</param>
-		/// <param name="CompileEnvironment">Compile environment for this module</param>
-		public virtual void AddModuleForIntelliSense(UEBuildModuleCPP Module, CppCompileEnvironment CompileEnvironment)
+		/// <param name="module">The module to add</param>
+		/// <param name="compileEnvironment">Compile environment for this module</param>
+		public virtual void AddModuleForIntelliSense(UEBuildModuleCPP module, CppCompileEnvironment compileEnvironment)
 		{
-			AddIntelliSensePreprocessorDefinitions(CompileEnvironment.Definitions);
-			AddIntelliSenseIncludePaths(_systemIncludePaths, CompileEnvironment.SystemIncludePaths);
-			AddIntelliSenseIncludePaths(_userIncludePaths, CompileEnvironment.UserIncludePaths);
+			AddIntelliSensePreprocessorDefinitions(compileEnvironment.Definitions);
+			AddIntelliSenseIncludePaths(_systemIncludePaths, compileEnvironment.SystemIncludePaths);
+			AddIntelliSenseIncludePaths(_userIncludePaths, compileEnvironment.UserIncludePaths);
 
-			foreach (DirectoryItem baseDir in Module.ModuleDirectories)
+			foreach (DirectoryItem baseDir in module.ModuleDirectories)
 			{
 				BuildEnvironment? buildEnvironment;
 				if (!BaseDirToBuildEnvironment.TryGetValue(baseDir.Location, out buildEnvironment))
@@ -267,12 +267,12 @@ namespace UnrealBuildTool
 					BaseDirToBuildEnvironment.Add(baseDir.Location, buildEnvironment);
 				}
 
-				AddIntelliSenseIncludePaths(buildEnvironment.SystemIncludePaths, CompileEnvironment.SystemIncludePaths);
-				AddIntelliSenseIncludePaths(buildEnvironment.UserIncludePaths, CompileEnvironment.UserIncludePaths);
+				AddIntelliSenseIncludePaths(buildEnvironment.SystemIncludePaths, compileEnvironment.SystemIncludePaths);
+				AddIntelliSenseIncludePaths(buildEnvironment.UserIncludePaths, compileEnvironment.UserIncludePaths);
 			}
 
-			SetIntelliSenseEnableCoroutines(CompileEnvironment.EnableCoroutines);
-			SetIntelliSenseCppVersion(Module.Rules.CppStandard ?? CompileEnvironment.CppStandard);
+			SetIntelliSenseEnableCoroutines(compileEnvironment.EnableCoroutines);
+			SetIntelliSenseCppVersion(module.Rules.CppStandard ?? compileEnvironment.CppStandard);
 		}
 
 		/// <summary>
@@ -363,12 +363,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Writes a project file to disk
 		/// </summary>
-		/// <param name="InPlatforms">The platforms to write the project files for</param>
-		/// <param name="InConfigurations">The configurations to add to the project files</param>
-		/// <param name="PlatformProjectGenerators">The registered platform project generators</param>
-		/// <param name="Logger">Logger for output</param>
+		/// <param name="inPlatforms">The platforms to write the project files for</param>
+		/// <param name="inConfigurations">The configurations to add to the project files</param>
+		/// <param name="platformProjectGenerators">The registered platform project generators</param>
+		/// <param name="logger">Logger for output</param>
 		/// <returns>True on success</returns>
-		public virtual bool WriteProjectFile(List<UnrealTargetPlatform> InPlatforms, List<UnrealTargetConfiguration> InConfigurations, PlatformProjectGeneratorCollection PlatformProjectGenerators, ILogger Logger)
+		public virtual bool WriteProjectFile(List<UnrealTargetPlatform> inPlatforms, List<UnrealTargetConfiguration> inConfigurations, PlatformProjectGeneratorCollection platformProjectGenerators, ILogger logger)
 		{
 			throw new BuildException("UnrealBuildTool cannot automatically generate this project type because WriteProjectFile() was not overridden.");
 		}
@@ -376,12 +376,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// If found writes a debug project file to disk
 		/// </summary>
-		/// <param name="InPlatforms">The platforms to write the project files for</param>
-		/// <param name="InConfigurations">The configurations to add to the project files</param>
-		/// <param name="PlatformProjectGenerators">The registered platform project generators</param>
-		/// <param name="Logger">Logger for output</param>
+		/// <param name="inPlatforms">The platforms to write the project files for</param>
+		/// <param name="inConfigurations">The configurations to add to the project files</param>
+		/// <param name="platformProjectGenerators">The registered platform project generators</param>
+		/// <param name="logger">Logger for output</param>
 		/// <returns>List of project files written</returns>
-		public virtual List<Tuple<ProjectFile, string>>? WriteDebugProjectFiles(List<UnrealTargetPlatform> InPlatforms, List<UnrealTargetConfiguration> InConfigurations, PlatformProjectGeneratorCollection PlatformProjectGenerators, ILogger Logger)
+		public virtual List<Tuple<ProjectFile, string>>? WriteDebugProjectFiles(List<UnrealTargetPlatform> inPlatforms, List<UnrealTargetConfiguration> inConfigurations, PlatformProjectGeneratorCollection platformProjectGenerators, ILogger logger)
 		{
 			return null;
 		}
@@ -393,12 +393,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Allocates a generator-specific source file object
 		/// </summary>
-		/// <param name="InitFilePath">Path to the source file on disk</param>
-		/// <param name="InitProjectSubFolder">Optional sub-folder to put the file in.  If empty, this will be determined automatically from the file's path relative to the project file</param>
+		/// <param name="initFilePath">Path to the source file on disk</param>
+		/// <param name="initProjectSubFolder">Optional sub-folder to put the file in.  If empty, this will be determined automatically from the file's path relative to the project file</param>
 		/// <returns>The newly allocated source file object</returns>
-		public virtual SourceFile? AllocSourceFile(FileReference InitFilePath, DirectoryReference? InitProjectSubFolder = null)
+		public virtual SourceFile? AllocSourceFile(FileReference initFilePath, DirectoryReference? initProjectSubFolder = null)
 		{
-			return new SourceFile(InitFilePath, InitProjectSubFolder);
+			return new SourceFile(initFilePath, initProjectSubFolder);
 		}
 
 		/// <summary>

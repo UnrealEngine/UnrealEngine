@@ -20,6 +20,6 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Register the platform with the UEBuildPlatform class
 		/// </summary>
-		public abstract void RegisterBuildPlatforms(ILogger Logger);
+		public abstract void RegisterBuildPlatforms(ILogger logger);
 	}
 }

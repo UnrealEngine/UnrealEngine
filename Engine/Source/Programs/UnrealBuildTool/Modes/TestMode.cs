@@ -74,19 +74,19 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Main entry point
 		/// </summary>
-		/// <param name="Arguments">Command-line arguments</param>
-		/// <param name="Logger"></param>
-		public async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
+		/// <param name="arguments">Command-line arguments</param>
+		/// <param name="logger"></param>
+		public async Task<int> ExecuteAsync(CommandLineArguments arguments, ILogger logger)
 		{
-			Arguments.ApplyTo(this);
+			arguments.ApplyTo(this);
 
 			// Create the build configuration object, and read the settings
 			BuildConfiguration buildConfiguration = new();
-			Arguments.ApplyTo(buildConfiguration);
+			arguments.ApplyTo(buildConfiguration);
 			XmlConfig.ApplyTo(buildConfiguration);
 
 			string? generateFor;
-			Arguments.TryGetValue("-GenerateFor=", out generateFor);
+			arguments.TryGetValue("-GenerateFor=", out generateFor);
 			List<string> moduleNames = [];
 			if (generateFor != null)
 			{
@@ -95,30 +95,30 @@ namespace UnrealBuildTool
 
 			if (_generateMetadata)
 			{
-				Logger.LogInformation("Retrieving rules...");
+				logger.LogInformation("Retrieving rules...");
 
 				RulesAssembly rulesAssembly;
 
 				if (_projectFile != null)
 				{
-					rulesAssembly = RulesCompiler.CreateProjectRulesAssembly(_projectFile, buildConfiguration.UsePrecompiled, buildConfiguration.SkipRulesCompile, buildConfiguration.ForceRulesCompile, Logger);
+					rulesAssembly = RulesCompiler.CreateProjectRulesAssembly(_projectFile, buildConfiguration.UsePrecompiled, buildConfiguration.SkipRulesCompile, buildConfiguration.ForceRulesCompile, logger);
 				}
 				else
 				{
-					rulesAssembly = RulesCompiler.CreateEngineRulesAssembly(buildConfiguration.UsePrecompiled, buildConfiguration.SkipRulesCompile, buildConfiguration.ForceRulesCompile, Logger);
+					rulesAssembly = RulesCompiler.CreateEngineRulesAssembly(buildConfiguration.UsePrecompiled, buildConfiguration.SkipRulesCompile, buildConfiguration.ForceRulesCompile, logger);
 				}
-				GenerateMetadataForTestsInAssembly(rulesAssembly, moduleNames, Logger);
+				GenerateMetadataForTestsInAssembly(rulesAssembly, moduleNames, logger);
 				if (_projectFile == null && rulesAssembly.Parent != null)
 				{
 					// Non-program rules (includes plugins)
-					GenerateMetadataForTestsInAssembly(rulesAssembly.Parent, moduleNames, Logger);
+					GenerateMetadataForTestsInAssembly(rulesAssembly.Parent, moduleNames, logger);
 				}
 
 				return 0;
 			}
 
 			// Parse all the targets being built
-			List<TargetDescriptor> targetDescriptors = TargetDescriptor.ParseCommandLine(Arguments, buildConfiguration, Logger);
+			List<TargetDescriptor> targetDescriptors = TargetDescriptor.ParseCommandLine(arguments, buildConfiguration, logger);
 
 			if (targetDescriptors.Count > 1)
 			{
@@ -128,7 +128,7 @@ namespace UnrealBuildTool
 			TargetDescriptor testTargetDescriptor = targetDescriptors.First();
 
 			// Analyzing dependency graph before any build commands to automatically set compilation flags.
-			AnalyzeDependencyGraph(testTargetDescriptor, buildConfiguration, Logger);
+			AnalyzeDependencyGraph(testTargetDescriptor, buildConfiguration, logger);
 
 			// Reset arguments and add a dummy argument that will invalidate the makefile if a build had been done outside of test mode
 			List<string> additionalArgs = [.. testTargetDescriptor.AdditionalArguments.AsEnumerable(), "-TestMode"];
@@ -154,23 +154,23 @@ namespace UnrealBuildTool
 				testTargetDescriptor.IsTestsTarget = true;
 			}
 
-			using (ISourceFileWorkingSet workingSet = SourceFileWorkingSet.Create(Unreal.RootDirectory, new HashSet<DirectoryReference>(), Logger))
+			using (ISourceFileWorkingSet workingSet = SourceFileWorkingSet.Create(Unreal.RootDirectory, new HashSet<DirectoryReference>(), logger))
 			{
 				if (_cleanTests)
 				{
-					Logger.LogInformation("Cleaning tests for target {Target}...", testTargetDescriptor.Name);
-					new CleanMode().Clean(targetDescriptors, buildConfiguration, Logger);
+					logger.LogInformation("Cleaning tests for target {Target}...", testTargetDescriptor.Name);
+					new CleanMode().Clean(targetDescriptors, buildConfiguration, logger);
 				}
 				else if (_rebuildTests)
 				{
-					Logger.LogInformation("Rebuilding tests for target {Target}...", testTargetDescriptor.Name);
-					new CleanMode().Clean(targetDescriptors, buildConfiguration, Logger);
-					await BuildMode.BuildAsync(targetDescriptors, buildConfiguration, workingSet, BuildOptions.None, null, new(), Logger);
+					logger.LogInformation("Rebuilding tests for target {Target}...", testTargetDescriptor.Name);
+					new CleanMode().Clean(targetDescriptors, buildConfiguration, logger);
+					await BuildMode.BuildAsync(targetDescriptors, buildConfiguration, workingSet, BuildOptions.None, null, new(), logger);
 				}
 				else
 				{
-					Logger.LogInformation("Building tests for target {Target}...", testTargetDescriptor.Name);
-					await BuildMode.BuildAsync(targetDescriptors, buildConfiguration, workingSet, BuildOptions.None, null, new(), Logger);
+					logger.LogInformation("Building tests for target {Target}...", testTargetDescriptor.Name);
+					await BuildMode.BuildAsync(targetDescriptors, buildConfiguration, workingSet, BuildOptions.None, null, new(), logger);
 				}
 			}
 			return 0;

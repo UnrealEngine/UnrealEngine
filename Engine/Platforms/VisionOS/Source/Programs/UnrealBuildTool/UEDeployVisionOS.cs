@@ -187,9 +187,9 @@ namespace UnrealBuildTool
 			return skipDefaultPNGs;
 		}
 
-		public override bool GeneratePList(FileReference? ProjectFile, UnrealTargetConfiguration Config, string ProjectDirectory, bool isUnrealGame, string GameName, bool isClient, string ProjectName, string InEngineDir, string AppDirectory, List<string> UPLScripts, string? BundleID, bool buildAsFramework)
+		public override bool GeneratePList(FileReference? projectFile, UnrealTargetConfiguration config, string projectDirectory, bool isUnrealGame, string gameName, bool isClient, string projectName, string inEngineDir, string appDirectory, List<string> uplScripts, string? bundleID, bool buildAsFramework)
 		{
-			return GenerateVisionOSPList(ProjectDirectory, isUnrealGame, GameName, isClient, ProjectName, InEngineDir, AppDirectory, null, BundleID);
+			return GenerateVisionOSPList(projectDirectory, isUnrealGame, gameName, isClient, projectName, inEngineDir, appDirectory, null, bundleID);
 		}
 	}
 }

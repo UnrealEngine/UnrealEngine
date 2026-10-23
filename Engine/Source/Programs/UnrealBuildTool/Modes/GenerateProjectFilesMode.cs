@@ -56,13 +56,13 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Execute the tool mode
 		/// </summary>
-		/// <param name="Arguments">Command line arguments</param>
+		/// <param name="arguments">Command line arguments</param>
 		/// <returns>Exit code</returns>
-		/// <param name="Logger"></param>
-		public async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
+		/// <param name="logger"></param>
+		public async Task<int> ExecuteAsync(CommandLineArguments arguments, ILogger logger)
 		{
 			// Apply any command line arguments to this class
-			Arguments.ApplyTo(this);
+			arguments.ApplyTo(this);
 
 			// Apply the XML config to this class
 			XmlConfig.ApplyTo(this);
@@ -70,15 +70,15 @@ namespace UnrealBuildTool
 			// Apply to architecture configs that need to read commandline arguments and didn't have the Arguments passed in during construction
 			foreach (UnrealArchitectureConfig config in UnrealArchitectureConfig.AllConfigs())
 			{
-				Arguments.ApplyTo(config);
+				arguments.ApplyTo(config);
 			}
 
 			// Parse rocket-specific arguments.
 			FileReference? projectFile;
-			Utils.TryParseProjectFileArgument(Arguments, Logger, out projectFile);
+			Utils.TryParseProjectFileArgument(arguments, logger, out projectFile);
 
 			// Apply the XML config again with a project specific BuildConfiguration.xml 
-			XmlConfig.ReadConfigFiles(null, projectFile?.Directory, Logger);
+			XmlConfig.ReadConfigFiles(null, projectFile?.Directory, logger);
 			XmlConfig.ApplyTo(this);
 
 			// Warn if there are explicit project file formats specified
@@ -100,7 +100,7 @@ namespace UnrealBuildTool
 				}
 				configuration.Append("  </ProjectFileGenerator>\n");
 				configuration.Append("</Configuration>\n");
-				Logger.LogWarning("{Configuration}", configuration.ToString());
+				logger.LogWarning("{Configuration}", configuration.ToString());
 			}
 
 			// If there aren't any formats set, read the default project file format from the config file
@@ -109,7 +109,7 @@ namespace UnrealBuildTool
 				// Read from the XML config
 				if (!String.IsNullOrEmpty(ProjectFileGeneratorSettings.Format))
 				{
-					_projectFileFormats.UnionWith(ProjectFileGeneratorSettings.ParseFormatList(ProjectFileGeneratorSettings.Format, Logger));
+					_projectFileFormats.UnionWith(ProjectFileGeneratorSettings.ParseFormatList(ProjectFileGeneratorSettings.Format, logger));
 				}
 
 				// Read from the editor config
@@ -126,7 +126,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			ValidateProjectFileFormats(Logger);
+			ValidateProjectFileFormats(logger);
 
 			// Register all the platform project generators
 			PlatformProjectGeneratorCollection platformProjectGenerators = new();
@@ -134,13 +134,13 @@ namespace UnrealBuildTool
 			{
 				if (checkType.IsClass && !checkType.IsAbstract && checkType.IsSubclassOf(typeof(PlatformProjectGenerator)))
 				{
-					PlatformProjectGenerator generator = (PlatformProjectGenerator)Activator.CreateInstance(checkType, Arguments, Logger)!;
+					PlatformProjectGenerator generator = (PlatformProjectGenerator)Activator.CreateInstance(checkType, arguments, logger)!;
 					foreach (UnrealTargetPlatform platform in generator.GetPlatforms())
 					{
 						if (_disablePlatformProjectGenerators == null || !_disablePlatformProjectGenerators.Any(x => x.Equals(platform.ToString(), StringComparison.OrdinalIgnoreCase)))
 						{
-							Logger.LogDebug("Registering project generator {CheckType} for {Platform}", checkType, platform);
-							platformProjectGenerators.RegisterPlatformProjectGenerator(platform, generator, Logger);
+							logger.LogDebug("Registering project generator {CheckType} for {Platform}", checkType, platform);
+							platformProjectGenerators.RegisterPlatformProjectGenerator(platform, generator, logger);
 						}
 					}
 				}
@@ -148,7 +148,7 @@ namespace UnrealBuildTool
 
 			// print out any errors to the log
 			List<string> badPlatformNames = [];
-			Logger.LogDebug("\n---   SDK INFO START   ---");
+			logger.LogDebug("\n---   SDK INFO START   ---");
 			foreach (string platformName in UnrealTargetPlatform.GetValidPlatformNames())
 			{
 				UEBuildPlatformSDK? sdk = UEBuildPlatformSDK.GetSDKForPlatform(platformName);
@@ -165,19 +165,19 @@ namespace UnrealBuildTool
 			if (badPlatformNames.Count > 0)
 			{
 				Log.TraceInformationOnce("\nSome Platforms were skipped due to invalid SDK setup: {0}.\nSee the log file for detailed information\n\n", String.Join(", ", badPlatformNames));
-				Logger.LogInformation("");
+				logger.LogInformation("");
 			}
-			Logger.LogDebug("---   SDK INFO END   ---");
-			Logger.LogDebug("");
+			logger.LogDebug("---   SDK INFO END   ---");
+			logger.LogDebug("");
 
 			// look for a single target name param
 			string? singleTargetName = null;
-			if (Arguments.HasValue("-SingleTarget="))
+			if (arguments.HasValue("-SingleTarget="))
 			{
-				singleTargetName = Arguments.GetString("-SingleTarget=");
+				singleTargetName = arguments.GetString("-SingleTarget=");
 			}
 
-			CSharpProjectCache csharpProjCache = new(Logger);
+			CSharpProjectCache csharpProjCache = new(logger);
 
 			// Create each project generator and run it
 			Dictionary<ProjectFileFormat, ProjectFileGenerator> generators = [];
@@ -199,19 +199,19 @@ namespace UnrealBuildTool
 						generator = new KDevelopGenerator(projectFile, csharpProjCache);
 						break;
 					case ProjectFileFormat.CodeLite:
-						generator = new CodeLiteGenerator(projectFile, csharpProjCache, Arguments);
+						generator = new CodeLiteGenerator(projectFile, csharpProjCache, arguments);
 						break;
 					case ProjectFileFormat.VisualStudio:
-						generator = new VCProjectFileGenerator(projectFile, csharpProjCache, VCProjectFileFormat.Default, Arguments);
+						generator = new VCProjectFileGenerator(projectFile, csharpProjCache, VCProjectFileFormat.Default, arguments);
 						break;
 					case ProjectFileFormat.VisualStudio2022:
-						generator = new VCProjectFileGenerator(projectFile, csharpProjCache, VCProjectFileFormat.VisualStudio2022, Arguments);
+						generator = new VCProjectFileGenerator(projectFile, csharpProjCache, VCProjectFileFormat.VisualStudio2022, arguments);
 						break;
 					case ProjectFileFormat.VisualStudio2026:
-						generator = new VCProjectFileGenerator(projectFile, csharpProjCache, VCProjectFileFormat.VisualStudio2026, Arguments);
+						generator = new VCProjectFileGenerator(projectFile, csharpProjCache, VCProjectFileFormat.VisualStudio2026, arguments);
 						break;
 					case ProjectFileFormat.XCode:
-						generator = new XcodeProjectFileGenerator(projectFile, csharpProjCache, Arguments);
+						generator = new XcodeProjectFileGenerator(projectFile, csharpProjCache, arguments);
 						break;
 					case ProjectFileFormat.Eddie:
 						generator = new EddieProjectFileGenerator(projectFile, csharpProjCache);
@@ -220,13 +220,13 @@ namespace UnrealBuildTool
 						generator = new VSCodeProjectFileGenerator(projectFile, csharpProjCache);
 						break;
 					case ProjectFileFormat.VisualStudioWorkspace:
-						generator = new VSWorkspaceProjectFileGenerator(projectFile, csharpProjCache, Arguments);
+						generator = new VSWorkspaceProjectFileGenerator(projectFile, csharpProjCache, arguments);
 						break;
 					case ProjectFileFormat.CLion:
 						generator = new CLionGenerator(projectFile, csharpProjCache);
 						break;
 					case ProjectFileFormat.Rider:
-						generator = new RiderProjectFileGenerator(projectFile, csharpProjCache, Arguments);
+						generator = new RiderProjectFileGenerator(projectFile, csharpProjCache, arguments);
 						break;
 					case ProjectFileFormat.AndroidStudio:
 						generator = new AndroidStudioFileGenerator(projectFile, csharpProjCache);
@@ -253,12 +253,12 @@ namespace UnrealBuildTool
 			foreach (KeyValuePair<ProjectFileFormat, ProjectFileGenerator> pair in generators)
 			{
 				using TelemetrySpan executeScope = UbtTracer.StartActiveSpan($"Generating {pair.Key} project files");
-				Logger.LogInformation("");
-				Logger.LogInformation("Generating {ProjectFormat} project files:", pair.Key);
+				logger.LogInformation("");
+				logger.LogInformation("Generating {ProjectFormat} project files:", pair.Key);
 
 				ProjectFileGenerator.Current = pair.Value;
-				Arguments.ApplyTo(pair.Value);
-				generateSuccess = await pair.Value.GenerateProjectFilesAsync(platformProjectGenerators, Arguments.GetRawArray(), Logger);
+				arguments.ApplyTo(pair.Value);
+				generateSuccess = await pair.Value.GenerateProjectFilesAsync(platformProjectGenerators, arguments.GetRawArray(), logger);
 				ProjectFileGenerator.Current = null;
 
 				if (!generateSuccess)
@@ -268,7 +268,7 @@ namespace UnrealBuildTool
 			}
 			if (generateSuccess && generators.Count > 0)
 			{
-				generators.First().Value.GenerateQueryTargetsDataForEditor(Arguments.GetRawArray(), Logger);
+				generators.First().Value.GenerateQueryTargetsDataForEditor(arguments.GetRawArray(), logger);
 			}
 			return generateSuccess ? (int)CompilationResult.Succeeded : (int)CompilationResult.OtherCompilationError;
 		}

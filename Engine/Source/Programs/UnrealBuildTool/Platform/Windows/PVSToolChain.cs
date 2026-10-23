@@ -637,38 +637,38 @@ namespace UnrealBuildTool
 		}
 
 		/// <inheritdoc/>
-		public override void GetVersionInfo(List<string> Lines)
+		public override void GetVersionInfo(List<string> lines)
 		{
-			_innerToolChain.GetVersionInfo(Lines);
+			_innerToolChain.GetVersionInfo(lines);
 
 			ReadOnlyPVSTargetSettings settings = _target.WindowsPlatform.PVS;
-			Lines.Add($"Using PVS-Studio {_analyzerVersion} at {_analyzerFile} with analysis mode {(uint)settings.ModeFlags} ({settings.ModeFlags})");
+			lines.Add($"Using PVS-Studio {_analyzerVersion} at {_analyzerFile} with analysis mode {(uint)settings.ModeFlags} ({settings.ModeFlags})");
 		}
 
-		public override void GetExternalDependencies(HashSet<FileItem> ExternalDependencies)
+		public override void GetExternalDependencies(HashSet<FileItem> externalDependencies)
 		{
-			_innerToolChain.GetExternalDependencies(ExternalDependencies);
-			ExternalDependencies.Add(FileItem.GetItemByFileReference(FileReference.Combine(new DirectoryReference(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData)), "PVS-Studio", "Settings.xml")));
-			ExternalDependencies.Add(FileItem.GetItemByFileReference(_analyzerFile));
+			_innerToolChain.GetExternalDependencies(externalDependencies);
+			externalDependencies.Add(FileItem.GetItemByFileReference(FileReference.Combine(new DirectoryReference(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData)), "PVS-Studio", "Settings.xml")));
+			externalDependencies.Add(FileItem.GetItemByFileReference(_analyzerFile));
 		}
 
-		public override bool ShouldEnableAutoRTFM(ReadOnlyTargetRules Target) => _innerToolChain.ShouldEnableAutoRTFM(Target);
+		public override bool ShouldEnableAutoRTFM(ReadOnlyTargetRules target) => _innerToolChain.ShouldEnableAutoRTFM(target);
 
-		public override void SetUpGlobalEnvironment(ReadOnlyTargetRules Target, CppCompileEnvironment GlobalCompileEnvironment, LinkEnvironment GlobalLinkEnvironment)
+		public override void SetUpGlobalEnvironment(ReadOnlyTargetRules target, CppCompileEnvironment globalCompileEnvironment, LinkEnvironment globalLinkEnvironment)
 		{
-			base.SetUpGlobalEnvironment(Target, GlobalCompileEnvironment, GlobalLinkEnvironment);
-			_innerToolChain.SetUpGlobalEnvironment(Target, GlobalCompileEnvironment, GlobalLinkEnvironment);
+			base.SetUpGlobalEnvironment(target, globalCompileEnvironment, globalLinkEnvironment);
+			_innerToolChain.SetUpGlobalEnvironment(target, globalCompileEnvironment, globalLinkEnvironment);
 
 			if (!_analyzerFile.IsUnderDirectory(Unreal.RootDirectory))
 			{
-				GlobalCompileEnvironment.RootPaths.AddExtraPath(("PVSAnalyzer", _analyzerFile.Directory.FullName));
-				GlobalLinkEnvironment.RootPaths.AddExtraPath(("PVSAnalyzer", _analyzerFile.Directory.FullName));
+				globalCompileEnvironment.RootPaths.AddExtraPath(("PVSAnalyzer", _analyzerFile.Directory.FullName));
+				globalLinkEnvironment.RootPaths.AddExtraPath(("PVSAnalyzer", _analyzerFile.Directory.FullName));
 			}
 
 			if (_licenseFile != null && !_licenseFile.IsUnderDirectory(Unreal.RootDirectory))
 			{
-				GlobalCompileEnvironment.RootPaths.AddExtraPath(("PVSLicense", _licenseFile.Directory.FullName));
-				GlobalLinkEnvironment.RootPaths.AddExtraPath(("PVSLicense", _licenseFile.Directory.FullName));
+				globalCompileEnvironment.RootPaths.AddExtraPath(("PVSLicense", _licenseFile.Directory.FullName));
+				globalLinkEnvironment.RootPaths.AddExtraPath(("PVSLicense", _licenseFile.Directory.FullName));
 			}
 		}
   
@@ -724,17 +724,17 @@ namespace UnrealBuildTool
 
 		class ActionGraphCapture(IActionGraphBuilder inner, List<IExternalAction> actions, Dictionary<FileItem, IReadOnlyList<string>> textFileLines) : ForwardingActionGraphBuilder(inner)
 		{
-			public override void AddAction(IExternalAction Action)
+			public override void AddAction(IExternalAction action)
 			{
-				base.AddAction(Action);
-				actions.Add(Action);
+				base.AddAction(action);
+				actions.Add(action);
 			}
 
-			public override void CreateIntermediateTextFile(FileItem FileItem, IEnumerable<string> ContentLines, bool AllowAsync = true)
+			public override void CreateIntermediateTextFile(FileItem fileItem, IEnumerable<string> contentLines, bool allowAsync = true)
 			{
-				List<string> lines = [.. ContentLines];
-				base.CreateIntermediateTextFile(FileItem, lines, AllowAsync);
-				textFileLines[FileItem] = lines;
+				List<string> lines = [.. contentLines];
+				base.CreateIntermediateTextFile(fileItem, lines, allowAsync);
+				textFileLines[fileItem] = lines;
 			}
 		}
 
@@ -1067,7 +1067,7 @@ namespace UnrealBuildTool
 			throw new BuildException("Unable to link with PVS toolchain.");
 		}
 
-		public override void FinalizeOutput(ReadOnlyTargetRules target, TargetMakefileBuilder makefileBuilder, DirectoryReference ExeDir)
+		public override void FinalizeOutput(ReadOnlyTargetRules target, TargetMakefileBuilder makefileBuilder, DirectoryReference exeDir)
 		{
 			string outputFileExtension = OutputFileExtension;
 			FileReference outputFile = target.ProjectFile == null
@@ -1157,17 +1157,17 @@ namespace UnrealBuildTool
 			return null;
 		}
 
-		public override List<string> GetISPCCompileTargets(UnrealTargetPlatform Platform, UnrealArch Arch) => _innerToolChain.GetISPCCompileTargets(Platform, Arch);
+		public override List<string> GetISPCCompileTargets(UnrealTargetPlatform platform, UnrealArch arch) => _innerToolChain.GetISPCCompileTargets(platform, arch);
 
-		public override string GetISPCOSTarget(UnrealTargetPlatform Platform) => _innerToolChain.GetISPCOSTarget(Platform);
+		public override string GetISPCOSTarget(UnrealTargetPlatform platform) => _innerToolChain.GetISPCOSTarget(platform);
 
-		public override string GetISPCArchTarget(UnrealTargetPlatform Platform, UnrealArch Arch) => _innerToolChain.GetISPCArchTarget(Platform, Arch);
+		public override string GetISPCArchTarget(UnrealTargetPlatform platform, UnrealArch arch) => _innerToolChain.GetISPCArchTarget(platform, arch);
 
-		public override string? GetISPCCpuTarget(UnrealTargetPlatform Platform) => _innerToolChain.GetISPCCpuTarget(Platform);
+		public override string? GetISPCCpuTarget(UnrealTargetPlatform platform) => _innerToolChain.GetISPCCpuTarget(platform);
 
-		public override string GetISPCObjectFileFormat(UnrealTargetPlatform Platform) => _innerToolChain.GetISPCObjectFileFormat(Platform);
+		public override string GetISPCObjectFileFormat(UnrealTargetPlatform platform) => _innerToolChain.GetISPCObjectFileFormat(platform);
 
-		public override string GetISPCObjectFileSuffix(UnrealTargetPlatform Platform) => _innerToolChain.GetISPCObjectFileSuffix(Platform);
+		public override string GetISPCObjectFileSuffix(UnrealTargetPlatform platform) => _innerToolChain.GetISPCObjectFileSuffix(platform);
 
 	}
 }

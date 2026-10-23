@@ -85,28 +85,28 @@ namespace UnrealBuildTool
 
 		public override bool ShouldGenerateIntelliSenseData() => true;
 
-		public override void CleanProjectFiles(DirectoryReference InPrimaryProjectDirectory, string InPrimaryProjectName,
-			DirectoryReference InIntermediateProjectFilesDirectory, ILogger Logger)
+		public override void CleanProjectFiles(DirectoryReference inPrimaryProjectDirectory, string inPrimaryProjectName,
+			DirectoryReference inIntermediateProjectFilesDirectory, ILogger logger)
 		{
-			DirectoryReference.Delete(InPrimaryProjectDirectory);
+			DirectoryReference.Delete(inPrimaryProjectDirectory);
 		}
 
-		protected override void ConfigureProjectFileGeneration(string[] Arguments, ref bool IncludeAllPlatforms, ILogger Logger)
+		protected override void ConfigureProjectFileGeneration(string[] arguments, ref bool includeAllPlatforms, ILogger logger)
 		{
-			base.ConfigureProjectFileGeneration(Arguments, ref IncludeAllPlatforms, Logger);
+			base.ConfigureProjectFileGeneration(arguments, ref includeAllPlatforms, logger);
 		}
 
-		protected override ProjectFile AllocateProjectFile(FileReference InitFilePath, DirectoryReference BaseDir)
+		protected override ProjectFile AllocateProjectFile(FileReference initFilePath, DirectoryReference baseDir)
 		{
-			VSWorkspaceProjectFile projectFile = new(InitFilePath, BaseDir, rootPath: InitFilePath.Directory,
+			VSWorkspaceProjectFile projectFile = new(initFilePath, baseDir, rootPath: initFilePath.Directory,
 				arguments: _arguments, targetTypes: _targetTypes);
 			return projectFile;
 		}
 
-		protected override bool WriteProjectFiles(PlatformProjectGeneratorCollection PlatformProjectGenerators, ILogger Logger)
+		protected override bool WriteProjectFiles(PlatformProjectGeneratorCollection platformProjectGenerators, ILogger logger)
 		{
 			Dictionary<string, AvailableConfiguration>? projectGenerationDescriptionData = ReadProjectGenerateDescriptionFilePath()?.Targets;
-			using ProgressWriter progress = new("Writing project files...", true, Logger);
+			using ProgressWriter progress = new("Writing project files...", true, logger);
 			List<ProjectFile> projectsToGenerate = [.. GeneratedProjectFiles];
 			if (_projectNames.Count != 0)
 			{
@@ -135,7 +135,7 @@ namespace UnrealBuildTool
 			}
 
 			List<UnrealTargetConfiguration> configurations = [.. configurationsToGenerate];
-			VCProjectFileFormat vcFormat = GetVCProjectFileFormat(Logger);
+			VCProjectFileFormat vcFormat = GetVCProjectFileFormat(logger);
 			bool wroteVCProjectFiles = false;
 
 			for (int projectFileIndex = 0; projectFileIndex < projectsToGenerate.Count; ++projectFileIndex)
@@ -145,7 +145,7 @@ namespace UnrealBuildTool
 					return false;
 				}
 
-				if (!currentProject.WriteProjectFile(filteredPlatforms, configurations, PlatformProjectGenerators, _minimize, Logger, projectGenerationDescriptionData, vcFormat))
+				if (!currentProject.WriteProjectFile(filteredPlatforms, configurations, platformProjectGenerators, _minimize, logger, projectGenerationDescriptionData, vcFormat))
 				{
 					return false;
 				}
@@ -155,7 +155,7 @@ namespace UnrealBuildTool
 					if (_targetTypes.Count == 0 || (target.TargetRules != null && _targetTypes.Contains(target.TargetRules.Type)))
 					{
 						// Ignore errors.
-						WriteVCProjectFileForTarget(currentProject.RootPath, target, vcFormat, filteredPlatforms, configurations, PlatformProjectGenerators, projectGenerationDescriptionData, Logger);
+						WriteVCProjectFileForTarget(currentProject.RootPath, target, vcFormat, filteredPlatforms, configurations, platformProjectGenerators, projectGenerationDescriptionData, logger);
 						wroteVCProjectFiles = true;
 					}
 				}
@@ -165,7 +165,7 @@ namespace UnrealBuildTool
 
 			if (wroteVCProjectFiles)
 			{
-				WriteVCProjectCommonPropsFile(DirectoryReference.Combine(IntermediateProjectFilesPath, ProjectFilesFolder), vcFormat, Logger);
+				WriteVCProjectCommonPropsFile(DirectoryReference.Combine(IntermediateProjectFilesPath, ProjectFilesFolder), vcFormat, logger);
 			}
 
 			progress.Write(totalProjectFileCount, totalProjectFileCount);
@@ -206,22 +206,22 @@ namespace UnrealBuildTool
 			return true;
 		}
 
-		public override Task<bool> GenerateProjectFilesAsync(PlatformProjectGeneratorCollection PlatformProjectGenerators, string[] Arguments, ILogger Logger)
+		public override Task<bool> GenerateProjectFilesAsync(PlatformProjectGeneratorCollection platformProjectGenerators, string[] arguments, ILogger logger)
 		{
 			if (_showVersionInfo)
 			{
-				Logger.LogInformation("Workspace Generator Version: {WorkspaceGeneratorVersion}", WorkspaceGeneratorVersion);
+				logger.LogInformation("Workspace Generator Version: {WorkspaceGeneratorVersion}", WorkspaceGeneratorVersion);
 				return Task.FromResult(true);
 			}
 
-			WriteVsConfigFile(Logger, OnlyGameProject!.Directory);
+			WriteVsConfigFile(logger, OnlyGameProject!.Directory);
 			if (_generateVsConfigOnly)
 			{
 				return Task.FromResult(true);
 			}
 
 			bool includeAllPlatforms = true;
-			ConfigureProjectFileGeneration(Arguments, ref includeAllPlatforms, Logger);
+			ConfigureProjectFileGeneration(arguments, ref includeAllPlatforms, logger);
 
 			if (GeneratingGameProjectFiles || Unreal.IsEngineInstalled())
 			{
@@ -232,16 +232,16 @@ namespace UnrealBuildTool
 					DirectoryReference.Combine(PrimaryProjectPath, "Intermediate", "ProjectFiles");
 			}
 
-			SetupSupportedPlatformsAndConfigurations(IncludeAllPlatforms: true, Logger, out string supportedPlatformNames);
-			Logger.LogDebug("Supported platforms: {Platforms}", supportedPlatformNames);
+			SetupSupportedPlatformsAndConfigurations(includeAllPlatforms: true, logger, out string supportedPlatformNames);
+			logger.LogDebug("Supported platforms: {Platforms}", supportedPlatformNames);
 
-			List<FileReference> allGames = FindGameProjects(Logger);
+			List<FileReference> allGames = FindGameProjects(logger);
 
 			{
 				// Find all of the target files.
 				List<FileReference> allTargetFiles = DiscoverTargets(
 					allGames,
-					Logger,
+					logger,
 					OnlyGameProject,
 					SupportedPlatforms,
 					includeEngineSource: IncludeEngineSource,
@@ -258,16 +258,16 @@ namespace UnrealBuildTool
 				Dictionary<ProjectFile, FileReference> projectFileToUProjectFile = [];
 
 				AddProjectsForAllTargets(
-					PlatformProjectGenerators,
+					platformProjectGenerators,
 					allGames,
 					allTargetFiles,
-					Arguments,
+					arguments,
 					engineProjects,
 					gameProjects,
 					projectFileToUProjectFile,
 					programProjects,
 					rulesAssemblies,
-					Logger);
+					logger);
 
 				AddAllGameProjects(gameProjects);
 			}
@@ -277,15 +277,15 @@ namespace UnrealBuildTool
 				return Task.FromResult(WriteAvailableConfigurations());
 			}
 
-			WriteProjectFiles(PlatformProjectGenerators, Logger);
-			WritePrimaryProjectFile(UBTProject, PlatformProjectGenerators, Logger);
+			WriteProjectFiles(platformProjectGenerators, logger);
+			WritePrimaryProjectFile(UBTProject, platformProjectGenerators, logger);
 
 			return Task.FromResult(true);
 		}
 
-		protected override bool WritePrimaryProjectFile(ProjectFile? UBTProject,
-			PlatformProjectGeneratorCollection PlatformProjectGenerators,
-			ILogger Logger)
+		protected override bool WritePrimaryProjectFile(ProjectFile? ubtProject,
+			PlatformProjectGeneratorCollection platformProjectGenerators,
+			ILogger logger)
 		{
 			try
 			{
@@ -322,7 +322,7 @@ namespace UnrealBuildTool
 			}
 			catch (Exception ex)
 			{
-				Logger.LogWarning(ex, "Failed to write root project file");
+				logger.LogWarning(ex, "Failed to write root project file");
 				return false;
 			}
 
@@ -330,9 +330,9 @@ namespace UnrealBuildTool
 		}
 
 		/// <inheritdoc />
-		protected override FileReference GetProjectLocation(string BaseName)
+		protected override FileReference GetProjectLocation(string baseName)
 		{
-			return FileReference.Combine(IntermediateProjectFilesPath, ProjectFilesFolder, BaseName + ProjectFileExtension);
+			return FileReference.Combine(IntermediateProjectFilesPath, ProjectFilesFolder, baseName + ProjectFileExtension);
 		}
 
 		private AvailableTargetsConfigurations? ReadProjectGenerateDescriptionFilePath()

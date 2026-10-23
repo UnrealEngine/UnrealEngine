@@ -16,7 +16,7 @@ namespace UnrealBuildTool
 		{
 		}
 
-		public override bool WriteProjectFile(List<UnrealTargetPlatform> InPlatforms, List<UnrealTargetConfiguration> InConfigurations, PlatformProjectGeneratorCollection PlatformProjectGenerators, ILogger Logger)
+		public override bool WriteProjectFile(List<UnrealTargetPlatform> inPlatforms, List<UnrealTargetConfiguration> inConfigurations, PlatformProjectGeneratorCollection platformProjectGenerators, ILogger logger)
 		{
 			return true;
 		}
@@ -247,7 +247,7 @@ namespace UnrealBuildTool
 
 		public override string ProjectFileExtension => ".vscode";
 
-		public override void CleanProjectFiles(DirectoryReference InPrimaryProjectDirectory, string InPrimaryProjectName, DirectoryReference InIntermediateProjectFilesPath, ILogger Logger)
+		public override void CleanProjectFiles(DirectoryReference inPrimaryProjectDirectory, string inPrimaryProjectName, DirectoryReference inIntermediateProjectFilesPath, ILogger logger)
 		{
 		}
 
@@ -256,12 +256,12 @@ namespace UnrealBuildTool
 			return !_noCompileCommands && !_useVSCodeExtension;
 		}
 
-		protected override ProjectFile AllocateProjectFile(FileReference InitFilePath, DirectoryReference BaseDir)
+		protected override ProjectFile AllocateProjectFile(FileReference initFilePath, DirectoryReference baseDir)
 		{
-			return new VSCodeProject(InitFilePath, BaseDir);
+			return new VSCodeProject(initFilePath, baseDir);
 		}
 
-		protected override bool WritePrimaryProjectFile(ProjectFile? UBTProject, PlatformProjectGeneratorCollection PlatformProjectGenerators, ILogger Logger)
+		protected override bool WritePrimaryProjectFile(ProjectFile? ubtProject, PlatformProjectGeneratorCollection platformProjectGenerators, ILogger logger)
 		{
 			DirectoryReference vsCodeDir = DirectoryReference.Combine(PrimaryProjectPath, ".vscode");
 			DirectoryReference.CreateDirectory(vsCodeDir);
@@ -332,11 +332,11 @@ namespace UnrealBuildTool
 			}
 		}
 
-		protected override void AddTargetForIntellisense(UEBuildTarget Target, IEnumerable<(UEBuildModuleCPP, CppCompileEnvironment)> Modules, ILogger Logger)
+		protected override void AddTargetForIntellisense(UEBuildTarget target, IEnumerable<(UEBuildModuleCPP, CppCompileEnvironment)> modules, ILogger logger)
 		{
-			base.AddTargetForIntellisense(Target, Modules, Logger);
+			base.AddTargetForIntellisense(target, modules, logger);
 
-			if (!Modules.Any())
+			if (!modules.Any())
 			{
 				return;
 			}
@@ -346,13 +346,13 @@ namespace UnrealBuildTool
 			DirectoryReference? sysRootPath = null;
 			if (OperatingSystem.IsWindows())
 			{
-				VCEnvironment environment = VCEnvironment.Create(WindowsPlatform.GetDefaultCompiler(null, Target.Rules.WindowsPlatform.Architecture, Logger, true), WindowsCompiler.Default, Target.Platform, Target.Rules.WindowsPlatform.Architecture, null, null, Target.Rules.WindowsPlatform.WindowsSdkVersion, null, Target.Rules.WindowsPlatform.bUseCPPWinRT, Target.Rules.WindowsPlatform.bAllowRadLinker, Target.Rules.WindowsPlatform.bAllowRadObj, Logger);
+				VCEnvironment environment = VCEnvironment.Create(WindowsPlatform.GetDefaultCompiler(null, target.Rules.WindowsPlatform.Architecture, logger, true), WindowsCompiler.Default, target.Platform, target.Rules.WindowsPlatform.Architecture, null, null, target.Rules.WindowsPlatform.WindowsSdkVersion, null, target.Rules.WindowsPlatform.bUseCPPWinRT, target.Rules.WindowsPlatform.bAllowRadLinker, target.Rules.WindowsPlatform.bAllowRadObj, logger);
 				compilerPath = environment.CompilerPath;
 				usingClang = false;
 			}
 			else if (OperatingSystem.IsLinux())
 			{
-				string? clangPath = LinuxCommon.WhichClang(Logger);
+				string? clangPath = LinuxCommon.WhichClang(logger);
 				if (clangPath == null)
 				{
 					return;
@@ -366,7 +366,7 @@ namespace UnrealBuildTool
 			}
 			else if (OperatingSystem.IsMacOS())
 			{
-				MacToolChainSettings settings = new(false, Logger);
+				MacToolChainSettings settings = new(false, logger);
 				compilerPath = FileReference.Combine(MacToolChainSettings.ToolchainDir, "clang++");
 				sysRootPath = settings.GetSDKPath(UnrealArch.Host.Value);
 			}
@@ -379,7 +379,7 @@ namespace UnrealBuildTool
 			Dictionary<DirectoryReference, string> moduleDirectoryToCompileCommand = [];
 
 			CppStandardVersion cppStandard = CppStandardVersion.EngineDefault;
-			foreach ((UEBuildModuleCPP module, CppCompileEnvironment moduleCompileEnvironment) in Modules)
+			foreach ((UEBuildModuleCPP module, CppCompileEnvironment moduleCompileEnvironment) in modules)
 			{
 				List<FileReference> forceIncludePaths = [.. moduleCompileEnvironment.ForceIncludeFiles.Select(x => x.Location)];
 				if (moduleCompileEnvironment.PrecompiledHeaderIncludeFilename != null)
@@ -413,7 +413,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			_buildTargets.Add(new BuildTarget(Target.TargetName, Target.TargetType, Target.Platform, Target.Configuration, cppStandard, compilerPath, sysRootPath, moduleDirectoryToCompileCommand));
+			_buildTargets.Add(new BuildTarget(target.TargetName, target.TargetType, target.Platform, target.Configuration, cppStandard, compilerPath, sysRootPath, moduleDirectoryToCompileCommand));
 		}
 
 		private class ProjectData

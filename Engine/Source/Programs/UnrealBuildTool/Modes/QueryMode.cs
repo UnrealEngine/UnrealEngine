@@ -118,12 +118,12 @@ namespace UnrealBuildTool
 
 		private readonly BuildConfiguration _buildConfiguration = new();
 
-		public Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
+		public Task<int> ExecuteAsync(CommandLineArguments arguments, ILogger logger)
 		{
-			Arguments.ApplyTo(this);
+			arguments.ApplyTo(this);
 
 			XmlConfig.ApplyTo(_buildConfiguration);
-			Arguments.ApplyTo(_buildConfiguration);
+			arguments.ApplyTo(_buildConfiguration);
 
 			// TODO: Document this hack 
 			ProjectFileGenerator.GenerateProjectFiles = true;
@@ -141,20 +141,20 @@ namespace UnrealBuildTool
 			switch (Query)
 			{
 				case QueryType.Capabilities:
-					Logger.LogInformation("QueryCapabilities");
-					return QueryCapabilitiesAsync(Logger, responseOptions);
+					logger.LogInformation("QueryCapabilities");
+					return QueryCapabilitiesAsync(logger, responseOptions);
 				case QueryType.AvailableTargets:
-					Logger.LogInformation("QueryAvailableTargets");
-					return QueryAvailableTargetsAsync(Arguments, Logger, responseOptions);
+					logger.LogInformation("QueryAvailableTargets");
+					return QueryAvailableTargetsAsync(arguments, logger, responseOptions);
 				case QueryType.TargetDetails:
-					Logger.LogInformation("QueryTargetDetails");
-					return QueryTargetDetailsAsync(Arguments, Logger, responseOptions);
+					logger.LogInformation("QueryTargetDetails");
+					return QueryTargetDetailsAsync(arguments, logger, responseOptions);
 				case QueryType.TargetModuleReferences:
-					Logger.LogInformation("QueryTargetModuleReferences");
-					return QueryTargetModuleReferencesAsync(Arguments, Logger, responseOptions);
+					logger.LogInformation("QueryTargetModuleReferences");
+					return QueryTargetModuleReferencesAsync(arguments, logger, responseOptions);
 				case QueryType.CompileDetails:
-					Logger.LogInformation("QueryCompileDetails");
-					return QueryCompileDetailsAsync(Arguments, Logger, responseOptions);
+					logger.LogInformation("QueryCompileDetails");
+					return QueryCompileDetailsAsync(arguments, logger, responseOptions);
 			}
 
 			return Task.FromResult(0);
