@@ -286,7 +286,8 @@ void FAnimNode_LinkedAnimGraph::ReinitializeLinkedAnimInstance(const UAnimInstan
 	// Full reinit, kill old instances
 	TeardownInstance(InOwningAnimInstance);
 
-	if(*InstanceClass || InNewAnimInstance)
+	const bool bCanCreateInstance = *InstanceClass && !InOwningAnimInstance->ShouldSkipLinkedAnimGraphInstances();
+	if(bCanCreateInstance || InNewAnimInstance)
 	{
 		USkeletalMeshComponent* MeshComp = InOwningAnimInstance->GetSkelMeshComponent();
 		check(MeshComp);

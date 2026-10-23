@@ -226,7 +226,9 @@ UAnimInstance::UAnimInstance(const FObjectInitializer& ObjectInitializer)
 	bReceiveNotifiesFromLinkedInstances = false;
 	bPropagateNotifiesToLinkedInstances = false;
 	bUseMainInstanceMontageEvaluationData = false;
-	
+	DedicatedServerMode = EAnimInstanceDedicatedServerMode::Full;
+	bSkipLinkedAnimGraphInstances = false;
+
 	bUninitialized = true;
 	
 	bUpdateAnimationEnabled = true;
@@ -1695,6 +1697,7 @@ void UAnimInstance::Serialize(FArchive& Ar)
 		BitFields |= (bUninitialized << 1);
 		BitFields |= (bHasDispatchedAnimGraphNotifiesThisTick << 2);
 		BitFields |= (bHasDispatchedMontageNotifiesThisTick << 3);
+		BitFields |= (bSkipLinkedAnimGraphInstances << 4);
 
 		Ar << BitFields;
 
@@ -1704,7 +1707,11 @@ void UAnimInstance::Serialize(FArchive& Ar)
 			bUninitialized 							= (BitFields & (1 << 1)) ? 1 : 0;
 			bHasDispatchedAnimGraphNotifiesThisTick = (BitFields & (1 << 2)) ? 1 : 0;
 			bHasDispatchedMontageNotifiesThisTick 	= (BitFields & (1 << 3)) ? 1 : 0;
+			bSkipLinkedAnimGraphInstances 			= (BitFields & (1 << 4)) ? 1 : 0;
 		}
+
+		// Transient, so property serialization skips it
+		Ar << DedicatedServerStandInForClass;
 
 		// These are guard flags, so don't serialize them
 		//Ar << bInitializing;
@@ -2228,6 +2235,16 @@ void UAnimInstance::TriggerSingleAnimNotify(FAnimNotifyEventReference& EventRefe
 						{
 							// Actor has event, but with different parameters. Print warning
 							UE_LOGF(LogAnimNotify, Warning, "Anim notifier named %ls, but the parameter number does not match or not of the correct type", *FuncName.ToString());
+						}
+					}
+					else if (const UClass* StandInForClass = InAnimInstance->GetDedicatedServerStandInForClass())
+					{
+						// Only the Anim Blueprint this instance stands in for can implement the handler
+						static TSet<FName> WarnedFuncNames;
+						if (StandInForClass->FindFunctionByName(FuncName) && !WarnedFuncNames.Contains(FuncName))
+						{
+							WarnedFuncNames.Add(FuncName);
+							UE_LOGF(LogAnimNotify, Warning, "%ls handles notify %ls, but its dedicated server stand-in %ls cannot run the handler", *GetNameSafe(StandInForClass), *FuncName.ToString(), *GetNameSafe(InAnimInstance->GetClass()));
 						}
 					}
 				}
@@ -4268,10 +4285,21 @@ void UAnimInstance::LinkAnimClassLayers(TSubclassOf<UAnimInstance> InClass)
 		}
 	};
 
-	if (GetSkelMeshComponent()->IsRegistered())
+	if (GetSkelMeshComponent()->IsRegistered() && !ShouldSkipLinkedAnimGraphInstances())
 	{
 		PerformLinkedLayerOverlayOperation(InClass, SelectResolvedClassIfValid);
 	}
+}
+
+EAnimInstanceDedicatedServerMode UAnimInstance::GetDedicatedServerMode(const USkeletalMeshComponent& Component) const
+{
+	return DedicatedServerMode;
+}
+
+void UAnimInstance::SetDedicatedServerModeFlags(EAnimInstanceDedicatedServerMode InResolvedMode, UClass* InAnimClass)
+{
+	DedicatedServerStandInForClass = (InResolvedMode == EAnimInstanceDedicatedServerMode::NativeAncestor) ? InAnimClass : nullptr;
+	bSkipLinkedAnimGraphInstances = (InResolvedMode == EAnimInstanceDedicatedServerMode::NoLinkedAnimGraphs);
 }
 
 void UAnimInstance::UnlinkAnimClassLayers(TSubclassOf<UAnimInstance> InClass)
@@ -4318,7 +4346,7 @@ void UAnimInstance::InitializeGroupedLayers(bool bInDeferSubGraphInitialization)
 		}
 	};
 
-	if (GetSkelMeshComponent()->IsRegistered())
+	if (GetSkelMeshComponent()->IsRegistered() && !ShouldSkipLinkedAnimGraphInstances())
 	{
 		PerformLinkedLayerOverlayOperation(nullptr, SelectResolvedClassIfValid, bInDeferSubGraphInitialization);
 	}

@@ -100,6 +100,54 @@ static FAutoConsoleVariableRef CVarUninitializeSingleNodeInstanceOnNewInstance(
 	bCVarUninitializeInstanceOnNewSingleNodeInstance,
 	TEXT("Whether the current anim instance (if any) should be uninitialized before being assigned a new instance."));
 
+static bool bCVarEnableDedicatedServerAnimInstanceModes = false;
+static FAutoConsoleVariableRef CVarEnableDedicatedServerAnimInstanceModes(
+	TEXT("a.AnimInstance.EnableDedicatedServerModes"),
+	bCVarEnableDedicatedServerAnimInstanceModes,
+	TEXT("When true, dedicated servers build main anim instances according to each anim class's DedicatedServerMode, for example its nearest native ancestor instead of an Anim Blueprint. Applies to instances created after it changes."));
+
+namespace UE::SkeletalMeshComponent::Private
+{
+	/** Returns the class to instantiate as Component's main anim instance for InAnimClass, and the dedicated server mode it resolved to. */
+	UClass* ResolveMainAnimInstanceClass(const USkeletalMeshComponent& Component, UClass* InAnimClass, EAnimInstanceDedicatedServerMode& OutMode)
+	{
+		OutMode = EAnimInstanceDedicatedServerMode::Full;
+		if (!bCVarEnableDedicatedServerAnimInstanceModes || InAnimClass == nullptr || !Component.IsNetMode(NM_DedicatedServer))
+		{
+			return InAnimClass;
+		}
+
+		const UAnimInstance* AnimClassDefaults = InAnimClass->GetDefaultObject<UAnimInstance>();
+		OutMode = AnimClassDefaults->GetDedicatedServerMode(Component);
+		if (OutMode != EAnimInstanceDedicatedServerMode::NativeAncestor)
+		{
+			return InAnimClass;
+		}
+
+		// Blended montage root motion is weighted by the Slot nodes playing it, and a graph-less instance has none, so it would extract no root motion
+		if (AnimClassDefaults->RootMotionMode == ERootMotionMode::RootMotionFromEverything)
+		{
+			OutMode = EAnimInstanceDedicatedServerMode::Full;
+			return InAnimClass;
+		}
+
+		UClass* NativeAncestor = InAnimClass;
+		while (NativeAncestor != nullptr && !NativeAncestor->HasAnyClassFlags(CLASS_Native))
+		{
+			NativeAncestor = NativeAncestor->GetSuperClass();
+		}
+
+		// An abstract native ancestor cannot be instantiated. Keep the full instance rather than climbing further, since game code may rely on that native class.
+		if (NativeAncestor == nullptr || NativeAncestor == InAnimClass || NativeAncestor->HasAnyClassFlags(CLASS_Abstract))
+		{
+			OutMode = EAnimInstanceDedicatedServerMode::Full;
+			return InAnimClass;
+		}
+
+		return NativeAncestor;
+	}
+}
+
 // Deprecated. Please switch to ANIM_SKINNED_ASSET_ISPC_ENABLED_DEFAULT and "a.SkinnedAsset.ISPC", see SkinnedAsset.cpp.
 #if !defined(ANIM_SKELETAL_MESH_ISPC_ENABLED_DEFAULT)
 #define ANIM_SKELETAL_MESH_ISPC_ENABLED_DEFAULT 1
@@ -970,7 +1018,7 @@ bool USkeletalMeshComponent::NeedToSpawnAnimScriptInstance() const
 		// - Could be NULL (in the case of 'standard' first-time initialization)
 		// - Could have a different class (in the case where the active anim BP has changed)
 		// - Could have a different outer (in the case where an actor has been spawned using an existing actor as a template, as the component is shallow copied directly from the template)
-		if ( (AnimScriptInstance == nullptr) || (AnimScriptInstance->GetClass() != AnimClass) || AnimScriptInstance->GetOuter() != this )
+		if ( (AnimScriptInstance == nullptr) || !AnimScriptInstance->IsBuiltForAnimClass(AnimClass) || AnimScriptInstance->GetOuter() != this )
 		{
 			return true;
 		}
@@ -1008,7 +1056,7 @@ bool USkeletalMeshComponent::NeedToSpawnPostPhysicsInstance(bool bForceReinit) c
 
 bool USkeletalMeshComponent::IsAnimBlueprintInstanced() const
 {
-	return (AnimScriptInstance && AnimScriptInstance->GetClass() == AnimClass);
+	return (AnimScriptInstance && AnimScriptInstance->IsBuiltForAnimClass(AnimClass));
 }	
 
 bool USkeletalMeshComponent::AreBoneTransformsValid() const
@@ -1184,7 +1232,7 @@ void USkeletalMeshComponent::InitAnim(bool bForceReinit)
 		HandleExistingParallelEvaluationTask(bBlockOnTask, bPerformPostAnimEvaluation);
 
 		bool bBlueprintMismatch = (AnimClass != nullptr) &&
-			(AnimScriptInstance != nullptr) && (AnimScriptInstance->GetClass() != AnimClass);
+			(AnimScriptInstance != nullptr) && !AnimScriptInstance->IsBuiltForAnimClass(AnimClass);
 
 		const USkeleton* AnimSkeleton = (AnimScriptInstance)? AnimScriptInstance->CurrentSkeleton : nullptr;
 
@@ -1284,10 +1332,18 @@ bool USkeletalMeshComponent::InitializeAnimScriptInstance(bool bForceReinit, boo
 		if (NeedToSpawnAnimScriptInstance())
 		{
 			SCOPE_CYCLE_COUNTER(STAT_AnimSpawnTime);
-			AnimScriptInstance = NewObject<UAnimInstance>(this, AnimClass);
+			EAnimInstanceDedicatedServerMode DedicatedServerMode;
+			UClass* ClassToSpawn = UE::SkeletalMeshComponent::Private::ResolveMainAnimInstanceClass(*this, AnimClass, DedicatedServerMode);
+			// A stand-in starts from the Anim Blueprint's class defaults, so native properties it overrides (RootMotionMode, for example) still apply
+			UObject* Template = (DedicatedServerMode == EAnimInstanceDedicatedServerMode::NativeAncestor) ? AnimClass->GetDefaultObject() : nullptr;
+			AnimScriptInstance = NewObject<UAnimInstance>(this, ClassToSpawn, NAME_None, RF_NoFlags, Template);
 
 			if (AnimScriptInstance)
 			{
+				AnimScriptInstance->SetDedicatedServerModeFlags(DedicatedServerMode, AnimClass);
+				UE_CLOGF(DedicatedServerMode != EAnimInstanceDedicatedServerMode::Full, LogAnimation, Verbose, "%ls: dedicated server built %ls for %ls (DedicatedServerMode %ls)",
+					*GetPathName(), *GetNameSafe(ClassToSpawn), *GetNameSafe(AnimClass), *UEnum::GetValueAsString(DedicatedServerMode));
+
 				// If we have any linked instances left we need to clear them out now, we're about to have a new leader instance
 				ResetLinkedAnimInstances();
 

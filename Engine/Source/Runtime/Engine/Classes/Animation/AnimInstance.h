@@ -75,6 +75,26 @@ enum class EMontagePlayReturnType : uint8
 	Duration,
 };
 
+/** What a dedicated server builds when a skeletal mesh component instantiates a class as its main anim instance. Only honored when a.AnimInstance.EnableDedicatedServerModes is set. */
+UENUM()
+enum class EAnimInstanceDedicatedServerMode : uint8
+{
+	/** Build the full instance, including its anim graph and linked anim graphs. */
+	Full,
+	/**
+	 * Build the class's nearest native ancestor instead, with no anim graph or linked anim graphs. It starts from the Anim Blueprint's
+	 * class defaults, so native properties the Blueprint overrides still apply. Montage time, root motion, and notify and notify state
+	 * objects on the montage's own notify track still work. Named notifies and named branching points do not, since their AnimNotify_
+	 * and MontageBranchingPoint_ handlers only exist on the Anim Blueprint. Notifies on sequences inside montage slot tracks do not fire,
+	 * since no Slot node registers their slots, and montages do not pose the skeleton.
+	 * Root motion only works with RootMotionFromMontagesOnly: RootMotionFromEverything blends montage root motion by Slot node weight,
+	 * so a class using it always gets the full instance. Switching a stand-in to it at runtime (SetRootMotionMode) extracts no root motion.
+	 */
+	NativeAncestor,
+	/** Build the full instance but never instantiate its linked anim graphs or layers. */
+	NoLinkedAnimGraphs,
+};
+
 DECLARE_DELEGATE_OneParam(FOnMontageStarted, UAnimMontage*)
 DECLARE_DELEGATE_TwoParams(FOnMontageEnded, UAnimMontage*, bool /*bInterrupted*/)
 DECLARE_DELEGATE_TwoParams(FOnMontageBlendingOutStarted, UAnimMontage*, bool /*bInterrupted*/)
@@ -404,7 +424,57 @@ class UAnimInstance : public UObject
 	UPROPERTY(EditDefaultsOnly, Category = "Montage")
 	uint8 bUseMainInstanceMontageEvaluationData: 1;
 
+	/**
+	 * What a dedicated server builds when a skeletal mesh component uses this class as its main anim instance. Lets servers skip
+	 * the cost of constructing a large graph they never evaluate. Ignored unless a.AnimInstance.EnableDedicatedServerModes is set.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = "Dedicated Server")
+	EAnimInstanceDedicatedServerMode DedicatedServerMode;
+
+	/** True when this instance stands in for an Anim Blueprint on a dedicated server (EAnimInstanceDedicatedServerMode::NativeAncestor). */
+	bool IsDedicatedServerStandIn() const
+	{
+		return DedicatedServerStandInForClass != nullptr;
+	}
+
+	/** The Anim Blueprint class this instance stands in for on a dedicated server, or null when it isn't a stand-in. */
+	UClass* GetDedicatedServerStandInForClass() const
+	{
+		return DedicatedServerStandInForClass;
+	}
+
+	/**
+	 * True when this instance is the main anim instance built for InAnimClass: an instance of that class, or a dedicated server
+	 * stand-in for it. The dedicated server mode is decided once, when the instance is spawned, so this doesn't change with game state.
+	 */
+	bool IsBuiltForAnimClass(const UClass* InAnimClass) const
+	{
+		return DedicatedServerStandInForClass ? DedicatedServerStandInForClass == InAnimClass : GetClass() == InAnimClass;
+	}
+
+	/** True when this instance must not instantiate linked anim graphs or layers (EAnimInstanceDedicatedServerMode::NoLinkedAnimGraphs). */
+	bool ShouldSkipLinkedAnimGraphInstances() const
+	{
+		return bSkipLinkedAnimGraphInstances != 0;
+	}
+
+	/**
+	 * What a dedicated server builds when Component instantiates this class as its main anim instance. Called on the class default
+	 * object. Override to decide per component, for example to keep the full instance for owners that animate on the server.
+	 */
+	ENGINE_API virtual EAnimInstanceDedicatedServerMode GetDedicatedServerMode(const USkeletalMeshComponent& Component) const;
+
+	/** Called by the owning component before InitializeAnimation() to apply the dedicated server mode it resolved for InAnimClass. */
+	ENGINE_API void SetDedicatedServerModeFlags(EAnimInstanceDedicatedServerMode InResolvedMode, UClass* InAnimClass);
+
 private:
+	/** See GetDedicatedServerStandInForClass(). */
+	UPROPERTY(Transient)
+	TObjectPtr<UClass> DedicatedServerStandInForClass;
+
+	/** See ShouldSkipLinkedAnimGraphInstances(). */
+	uint8 bSkipLinkedAnimGraphInstances : 1;
+
 	// Should UpdateAnimation be called
 	uint8 bUpdateAnimationEnabled : 1;
 
