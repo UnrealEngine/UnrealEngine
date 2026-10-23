@@ -13306,18 +13306,28 @@ float UEngine::DrawOnscreenDebugMessages(UWorld* World, FViewport* Viewport, FCa
 		UE::TScopeLock ScopeLock(GOnScreenMessageCS);
 
 		// Calculate the final amount of vertices for the batch or else we will end up resizing many times as the batching system only reserves the first draw call.
+		// Only count the messages the loops below will draw: they stop at MaxYPos, and reserving for every queued message makes this buffer tens of MB when thousands are queued.
 		TSharedPtr<FSlateFontCache> FontCache = FEngineFontServices::Get().GetFontCache();
 		if (FontCache.IsValid() && FontCache->GetNumAtlasPages() > 0)
 		{
+			// Messages are only measured when drawn, so estimate each line's advance from the font height, with the same 1.15 spacing as the loops below.
+			const float LineHeight = GetSmallFont()->GetMaxCharHeight() * 1.15f;
+			int32 EstimatedYPos = YPos;
 			int32 TotalCharacterCount = 0;
-			for (const FScreenMessageString& Message : PriorityScreenMessages)
+			const auto CountMessage = [&EstimatedYPos, &TotalCharacterCount, LineHeight](const FScreenMessageString& Message)
 			{
 				TotalCharacterCount += Message.ScreenMessage.Len();
+				EstimatedYPos += FMath::TruncToInt(LineHeight * Message.TextScale.Y);
+			};
+
+			for (int32 PrioIndex = PriorityScreenMessages.Num() - 1; PrioIndex >= 0 && EstimatedYPos < MaxYPos; PrioIndex--)
+			{
+				CountMessage(PriorityScreenMessages[PrioIndex]);
 			}
 
-			for (const TTuple<int32, FScreenMessageString>& Tuple : ScreenMessages)
+			for (TMap<int32, FScreenMessageString>::TConstIterator MsgIt(ScreenMessages); MsgIt && EstimatedYPos < MaxYPos; ++MsgIt)
 			{
-				TotalCharacterCount += Tuple.Value.ScreenMessage.Len();
+				CountMessage(MsgIt.Value());
 			}
 
 			ISlateFontTexture* SlateFontTexture = FontCache->GetFontTexture(0);
