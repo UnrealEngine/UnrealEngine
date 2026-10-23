@@ -194,6 +194,10 @@ TOptional<UE::DerivedData::FBuildWorker> FTargetReceiptBuildWorkerBuilder::Build
 			// uproject files are not needed by build workers.
 			continue;
 		}
+		if (!Params.bIncludeDebug && RuntimeDependency.Type == TEXTVIEW("DebugNonUFS"))
+		{
+			continue;
+		}
 		if (!TryAddFile(RuntimeDependency.Path))
 		{
 			return {};

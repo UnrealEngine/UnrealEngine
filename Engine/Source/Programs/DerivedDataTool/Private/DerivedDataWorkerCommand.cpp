@@ -34,6 +34,7 @@ inline static FCommand MakeWorkerPackageCommand()
 		.AddSwitch("ListFiles", "List the files in the build worker package.")
 		.AddSwitch("NoCompress", "Package the build worker without compression.")
 		.AddSwitch("Symbols", "Package the build worker with its symbol files.")
+		.AddSwitch("Debug", "Package the build worker with its debug runtime dependencies.")
 		.AddSwitch("Force", "Package the build worker even if it is up-to-date.")
 		.OnExecute(PackageWorker);
 }
@@ -59,6 +60,7 @@ inline static FCommand MakeWorkerDisplayCommand()
 		.AddSwitch("ListFiles", "List the files in the build worker package.")
 		.AddSwitch("NoCompress", "Package the build worker without compression. Only for -Target.")
 		.AddSwitch("Symbols", "Package the build worker with its symbol files. Only for -Target.")
+		.AddSwitch("Debug", "Package the build worker with its debug runtime dependencies. Only for -Target.")
 		.OnExecute(DisplayWorker);
 }
 
@@ -230,6 +232,7 @@ int32 PackageWorker(const TCHAR* Tokens, const TCHAR* Options)
 	const bool bListFiles = FParse::Param(Options, TEXT("-ListFiles"));
 	const bool bNoCompress = FParse::Param(Options, TEXT("-NoCompress"));
 	const bool bSymbols = FParse::Param(Options, TEXT("-Symbols"));
+	const bool bDebug = FParse::Param(Options, TEXT("-Debug"));
 	const bool bForce = FParse::Param(Options, TEXT("-Force"));
 
 	const FTargetReceiptBuildWorkerParams Params
@@ -237,6 +240,7 @@ int32 PackageWorker(const TCHAR* Tokens, const TCHAR* Options)
 		.WorkerPackagePath = WorkerPath,
 		.bAlwaysBuild = bForce,
 		.bIncludeSymbols = bSymbols,
+		.bIncludeDebug = bDebug,
 		.bSkipCompression = bNoCompress,
 	};
 
@@ -321,6 +325,7 @@ int32 DisplayWorker(const TCHAR* Tokens, const TCHAR* Options)
 	const bool bListFiles = FParse::Param(Options, TEXT("-ListFiles"));
 	const bool bNoCompress = FParse::Param(Options, TEXT("-NoCompress"));
 	const bool bSymbols = FParse::Param(Options, TEXT("-Symbols"));
+	const bool bDebug = FParse::Param(Options, TEXT("-Debug"));
 	const bool bForce = FParse::Param(Options, TEXT("-Force"));
 
 	for (const FString& WorkerPath : WorkerPaths)
@@ -341,7 +346,7 @@ int32 DisplayWorker(const TCHAR* Tokens, const TCHAR* Options)
 
 	for (const FString& TargetPath : TargetPaths)
 	{
-		const FTargetReceiptBuildWorkerParams Params{.bIncludeSymbols = bSymbols, .bSkipCompression = bNoCompress};
+		const FTargetReceiptBuildWorkerParams Params{.bIncludeSymbols = bSymbols, .bIncludeDebug = bDebug, .bSkipCompression = bNoCompress};
 		if (TOptional<FBuildWorker> Worker = CreateBuildWorkerFromTargetReceipt(TargetPath, GetBuild().GetWorkerRegistry(), Params))
 		{
 			DisplayWorker(*Worker, bListFiles);

@@ -25,6 +25,8 @@ struct FTargetReceiptBuildWorkerParams
 	bool bAlwaysBuild = false;
 	/** When true, include symbol files in the build worker package. */
 	bool bIncludeSymbols = false;
+	/** When true, include debug runtime dependencies in the build worker package. */
+	bool bIncludeDebug = false;
 	/** When true, skips compression of the build worker package attachments. */
 	bool bSkipCompression = false;
 };
