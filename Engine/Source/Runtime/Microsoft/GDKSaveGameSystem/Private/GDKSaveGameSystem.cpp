@@ -7,6 +7,7 @@
 #include "GDKThreadCheck.h"
 #include "GameDelegates.h"
 #include "Async/Async.h"
+#include "Async/TaskGraphInterfaces.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/DateTime.h"
@@ -37,6 +38,14 @@ static FAutoConsoleVariableRef CVarGDKSaveGameSyncOnDemand(
 	TEXT("GDK.SaveGame.UseSyncOnDemand"),
 	GGDKSaveGameSyncOnDemand,
 	TEXT("Sync saves on demand. Only necessary for games with a lot of very large containers. See the GDK documentation for details."),
+	ECVF_Default
+);
+
+static float GGDKSaveGameShutdownWaitSeconds = 5.0f;
+static FAutoConsoleVariableRef CVarGDKSaveGameShutdownWaitSeconds(
+	TEXT("GDK.SaveGame.ShutdownWaitSeconds"),
+	GGDKSaveGameShutdownWaitSeconds,
+	TEXT("How long to wait for in-flight and queued save game tasks to finish when the save game system is destroyed. 0 does not wait."),
 	ECVF_Default
 );
 
@@ -88,6 +97,13 @@ FGDKSaveGameSystem::~FGDKSaveGameSystem()
 
 	XUserUnregisterForChangeEvent(UserChangeCallbackToken, true);
 
+	// queued tasks capture this pointer so give them some time to finish. Not using WaitForAsyncTask, as pumping messages during shutdown could run handlers in systems that are already destroyed
+	if (GGDKSaveGameShutdownWaitSeconds > 0.0f && FTaskGraphInterface::IsRunning()
+		&& !AsyncTaskPipe.WaitUntilEmpty(FTimespan::FromSeconds(GGDKSaveGameShutdownWaitSeconds)))
+	{
+		UE_LOGF(LogGDKSaveGame, Warning, "Timed out waiting for save game tasks to finish during shutdown");
+	}
+
 	for (auto Itr : PerUserSaveProviders)
 	{
 		XGameSaveCloseProvider(Itr.Value);
@@ -100,16 +116,23 @@ void FGDKSaveGameSystem::OnUserChange(XUserLocalId UserLocalId, XUserChangeEvent
 	// if the user signs out, remove them from the map - otherwise we risk E_GS_HANDLE_EXPIRED
 	if (Event == XUserChangeEvent::SignedOut)
 	{
-		GDK_SCOPE_NOT_TIME_SENSITIVE(); // XUserFindUserByLocalId and XGameSaveCloseProvider are not safe to call on a time-sensitive thread
-	
-		FGDKUserHandle UserHandle;
-		XUserFindUserByLocalId(UserLocalId, UserHandle.GetInitReference());
+		// PerUserSaveProviders is only modified by tasks serialised on AsyncTaskPipe (the provider init continuation is a nested task of one), so this cannot race with the resume reset or an in-flight init
+		AsyncTaskPipe.Launch(UE_SOURCE_LOCATION,
+			[this, UserLocalId]
+			{
+				GDK_SCOPE_NOT_TIME_SENSITIVE(); // XUserFindUserByLocalId and XGameSaveCloseProvider are not safe to call on a time-sensitive thread
 
-		XGameSaveProviderHandle Provider = nullptr;
-		if (PerUserSaveProviders.RemoveAndCopyValue(UserHandle, Provider))
-		{
-			XGameSaveCloseProvider(Provider);
-		}
+				FGDKUserHandle UserHandle;
+				XUserFindUserByLocalId(UserLocalId, UserHandle.GetInitReference());
+
+				XGameSaveProviderHandle Provider = nullptr;
+				if (PerUserSaveProviders.RemoveAndCopyValue(UserHandle, Provider))
+				{
+					XGameSaveCloseProvider(Provider);
+				}
+			},
+			UE::Tasks::ETaskPriority::High
+		);
 	}
 }
 
