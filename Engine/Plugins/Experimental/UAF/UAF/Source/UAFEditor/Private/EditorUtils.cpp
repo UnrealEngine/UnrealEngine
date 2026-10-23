@@ -21,6 +21,7 @@
 #include "Widgets/SNullWidget.h"
 #include "Common/GraphEditorSchemaActions.h"
 #include "UObject/UnrealType.h"
+#include "Framework/PropertyViewer/FieldIconFinder.h"
 
 #define LOCTEXT_NAMESPACE "AnimNextEditorUtils"
 
@@ -38,6 +39,38 @@ void FUtils::GetAllEntryNames(const UUAFRigVMAssetEditorData* InEditorData, TSet
 FText FUtils::GetFriendlyTypeName(const FAnimNextParamType& InType)
 {
 	return UEdGraphSchema_K2::TypeToText(UE::UAF::UncookedOnly::FUtils::GetPinTypeFromParamType(InType));
+}
+
+UE::PropertyViewer::FFieldColorSettings FUtils::GetPinTypeFieldColorSettings()
+{
+	const UEdGraphSchema_K2* Schema = GetDefault<UEdGraphSchema_K2>();
+	const auto GetPinColor = [Schema](const FName InPinCategory, UObject* InPinSubCategoryObject = nullptr)
+	{
+		FEdGraphPinType PinType;
+		PinType.PinCategory = InPinCategory;
+		PinType.PinSubCategoryObject = InPinSubCategoryObject;
+		return Schema->GetPinTypeColor(PinType);
+	};
+
+	UE::PropertyViewer::FFieldColorSettings Settings;
+	Settings.DefaultTypeColor = GetPinColor(NAME_None);
+	Settings.BooleanTypeColor = GetPinColor(UEdGraphSchema_K2::PC_Boolean);
+	Settings.ClassTypeColor = GetPinColor(UEdGraphSchema_K2::PC_Class);
+	Settings.EnumTypeColor = GetPinColor(UEdGraphSchema_K2::PC_Byte);
+	Settings.IntTypeColor = GetPinColor(UEdGraphSchema_K2::PC_Int);
+	Settings.FloatTypeColor = GetPinColor(UEdGraphSchema_K2::PC_Real);
+	Settings.NameTypeColor = GetPinColor(UEdGraphSchema_K2::PC_Name);
+	Settings.DelegateTypeColor = GetPinColor(UEdGraphSchema_K2::PC_Delegate);
+	Settings.ObjectTypeColor = GetPinColor(UEdGraphSchema_K2::PC_Object);
+	Settings.InterfaceTypeColor = GetPinColor(UEdGraphSchema_K2::PC_Interface);
+	Settings.StringTypeColor = GetPinColor(UEdGraphSchema_K2::PC_String);
+	Settings.TextTypeColor = GetPinColor(UEdGraphSchema_K2::PC_Text);
+	Settings.DefaultStructTypeColor = GetPinColor(UEdGraphSchema_K2::PC_Struct);
+	for (UScriptStruct* Struct : { TBaseStructure<FVector>::Get(), TBaseStructure<FRotator>::Get(), TBaseStructure<FTransform>::Get() })
+	{
+		Settings.StructColors.Add(Struct->GetStructPathName().ToString(), GetPinColor(UEdGraphSchema_K2::PC_Struct, Struct));
+	}
+	return Settings;
 }
 
 namespace
