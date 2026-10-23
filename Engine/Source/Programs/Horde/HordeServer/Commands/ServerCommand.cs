@@ -11,6 +11,7 @@ using System.Threading.Tasks;
 using EpicGames.Core;
 using EpicGames.Horde.Utilities;
 using HordeServer.Server;
+using HordeServer.Utilities;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Extensions.Configuration;
@@ -55,6 +56,7 @@ namespace HordeServer.Commands
 			
 			using X509Certificate2? grpcCertificate = ReadGrpcCertificate(_hordeSettings);
 			using IHost host = CreateHostBuilderWithCert(_args, _config, _hordeSettings, grpcCertificate).Build();
+			OpenTelemetryHelper.InitializeTracing(host.Services);
 			
 			if (_hordeSettings.MongoMigrationsEnabled)
 			{

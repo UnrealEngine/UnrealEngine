@@ -73,6 +73,16 @@ public static class OpenTelemetryHelper
 			.WithMetrics(builder => ConfigureMetrics(builder, settings));
 	}
 
+	/// <summary>
+	/// Initializes tracing before hosted services and their Redis consumers are constructed, so reverse DI disposal
+	/// keeps Redis instrumentation alive until those consumers finish their shutdown commands, including after failed startup.
+	/// </summary>
+	/// <param name="services">Host service provider</param>
+	internal static void InitializeTracing(IServiceProvider services)
+	{
+		_ = services.GetService<TracerProvider>();
+	}
+
 	private static void ConfigureTracing(TracerProviderBuilder builder, OpenTelemetrySettings settings)
 	{
 		void DatadogHttpRequestEnricher(Activity activity, HttpRequestMessage message)
