@@ -64,7 +64,11 @@ int DebugMode;
 
 		if (DebugMode == 1)
 		{
+#if OPENGL_PROFILE
+			color = EdgeTex.Sample(View.SharedBilinearClampedSampler, IUV);
+#else
 			color = EdgeTex.Sample(LinearSampler, IUV);
+#endif
 		}
 		else if (DebugMode == 2)
 		{
@@ -88,7 +92,11 @@ int DebugMode;
 			// Is there any blending weight with a value greater than 0.0?
 			if (dot(a, float4(1.0, 1.0, 1.0, 1.0)) < 1e-5)
 			{
+#if OPENGL_PROFILE
+				color = Input_Texture.SampleLevel(Input_Sampler, IUV, 0);
+#else
 				color = Input_Texture.SampleLevel(LinearSampler, IUV, 0);
+#endif
 			}
 			else
 			{

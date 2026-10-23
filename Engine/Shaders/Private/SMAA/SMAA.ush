@@ -604,6 +604,26 @@ SamplerState PointSampler;// { Filter = MIN_MAG_MIP_POINT; AddressU = Clamp; Add
 #define SMAASampleMMV(tex, coord, index) SMAASample(tex, coord)
 #endif
 
+// OpenGL needs distinct sampler bindings for each combined texture slot. Reuse
+// the pass input and view samplers, leaving LinearSampler for the area/blend texture.
+#if OPENGL_PROFILE
+#if MOBILE_MULTI_VIEW
+#define SMAASampleInputLevelZeroMMV(tex, coord, index) tex.SampleLevel(Input_Sampler, float3(coord, index), 0)
+#define SMAASampleInputLevelZeroOffsetMMV(tex, coord, offset, index) tex.SampleLevel(Input_Sampler, float3(coord, index), 0, offset)
+#define SMAASampleInputMMV(tex, coord, index) tex.Sample(Input_Sampler, float3(coord, index))
+#else
+#define SMAASampleInputLevelZeroMMV(tex, coord, index) tex.SampleLevel(Input_Sampler, coord, 0)
+#define SMAASampleInputLevelZeroOffsetMMV(tex, coord, offset, index) tex.SampleLevel(Input_Sampler, coord, 0, offset)
+#define SMAASampleInputMMV(tex, coord, index) tex.Sample(Input_Sampler, coord)
+#endif
+#define SMAASampleSearchLevelZero(tex, coord) tex.SampleLevel(View.SharedBilinearClampedSampler, coord, 0)
+#else
+#define SMAASampleInputLevelZeroMMV(tex, coord, index) SMAASampleLevelZeroMMV(tex, coord, index)
+#define SMAASampleInputLevelZeroOffsetMMV(tex, coord, offset, index) SMAASampleLevelZeroOffsetMMV(tex, coord, offset, index)
+#define SMAASampleInputMMV(tex, coord, index) SMAASampleMMV(tex, coord, index)
+#define SMAASampleSearchLevelZero(tex, coord) SMAASampleLevelZero(tex, coord)
+#endif
+
 #if !defined(SMAA_HLSL_3) && !defined(SMAA_HLSL_4) && !defined(SMAA_HLSL_4_1) && !defined(SMAA_GLSL_3) && !defined(SMAA_GLSL_4) && !defined(SMAA_CUSTOM_SL)
 #error you must define the shading language: SMAA_HLSL_*, SMAA_GLSL_* or SMAA_CUSTOM_SL
 #endif
@@ -885,7 +905,7 @@ float2 SMAASearchDiag1(SMAATexture2DMMV(edgesTex), float2 texcoord, float2 dir, 
     while (coord.z < float(SMAA_MAX_SEARCH_STEPS_DIAG - 1) &&
            coord.w > 0.9) {
         coord.xyz = mad(t, float3(dir, 1.0), coord.xyz);
-        e = SMAASampleLevelZeroMMV(edgesTex, coord.xy, ArrayIndex).rg;
+        e = SMAASampleInputLevelZeroMMV(edgesTex, coord.xy, ArrayIndex).rg;
         coord.w = dot(e, float2(0.5, 0.5));
     }
     return coord.zw;
@@ -901,12 +921,12 @@ float2 SMAASearchDiag2(SMAATexture2DMMV(edgesTex), float2 texcoord, float2 dir, 
 
         // @SearchDiag2Optimization
         // Fetch both edges at once using bilinear filtering:
-        e = SMAASampleLevelZeroMMV(edgesTex, coord.xy, ArrayIndex).rg;
+        e = SMAASampleInputLevelZeroMMV(edgesTex, coord.xy, ArrayIndex).rg;
         e = SMAADecodeDiagBilinearAccess(e);
 
         // Non-optimized version:
-        // e.g = SMAASampleLevelZeroMMV(edgesTex, coord.xy, ArrayIndex).g;
-        // e.r = SMAASampleLevelZeroOffsetMMV(edgesTex, coord.xy, int2(1, 0), ArrayIndex).r;
+        // e.g = SMAASampleInputLevelZeroMMV(edgesTex, coord.xy, ArrayIndex).g;
+        // e.r = SMAASampleInputLevelZeroOffsetMMV(edgesTex, coord.xy, int2(1, 0), ArrayIndex).r;
 
         coord.w = dot(e, float2(0.5, 0.5));
     }
@@ -954,17 +974,17 @@ float2 SMAACalculateDiagWeights(SMAATexture2DMMV(edgesTex), SMAATexture2D(areaTe
         // Fetch the crossing edges:
         float4 coords = mad(float4(-d.x + 0.25, d.x, d.y, -d.y - 0.25), SMAA_RT_METRICS.xyxy, texcoord.xyxy);
         float4 c;
-        c.xy = SMAASampleLevelZeroOffsetMMV(edgesTex, coords.xy, int2(-1,  0), ArrayIndex).rg;
-        c.zw = SMAASampleLevelZeroOffsetMMV(edgesTex, coords.zw, int2( 1,  0), ArrayIndex).rg;
+        c.xy = SMAASampleInputLevelZeroOffsetMMV(edgesTex, coords.xy, int2(-1,  0), ArrayIndex).rg;
+        c.zw = SMAASampleInputLevelZeroOffsetMMV(edgesTex, coords.zw, int2( 1,  0), ArrayIndex).rg;
         c.yxwz = SMAADecodeDiagBilinearAccess(c.xyzw);
 
         // Non-optimized version:
         // float4 coords = mad(float4(-d.x, d.x, d.y, -d.y), SMAA_RT_METRICS.xyxy, texcoord.xyxy);
         // float4 c;
-        // c.x = SMAASampleLevelZeroOffsetMMV(edgesTex, coords.xy, int2(-1,  0), ArrayIndex).g;
-        // c.y = SMAASampleLevelZeroOffsetMMV(edgesTex, coords.xy, int2( 0,  0), ArrayIndex).r;
-        // c.z = SMAASampleLevelZeroOffsetMMV(edgesTex, coords.zw, int2( 1,  0), ArrayIndex).g;
-        // c.w = SMAASampleLevelZeroOffsetMMV(edgesTex, coords.zw, int2( 1, -1), ArrayIndex).r;
+        // c.x = SMAASampleInputLevelZeroOffsetMMV(edgesTex, coords.xy, int2(-1,  0), ArrayIndex).g;
+        // c.y = SMAASampleInputLevelZeroOffsetMMV(edgesTex, coords.xy, int2( 0,  0), ArrayIndex).r;
+        // c.z = SMAASampleInputLevelZeroOffsetMMV(edgesTex, coords.zw, int2( 1,  0), ArrayIndex).g;
+        // c.w = SMAASampleInputLevelZeroOffsetMMV(edgesTex, coords.zw, int2( 1, -1), ArrayIndex).r;
 
         // Merge crossing edges at each side into a single value:
         float2 cc = mad(float2(2.0, 2.0), c.xz, c.yw);
@@ -978,7 +998,7 @@ float2 SMAACalculateDiagWeights(SMAATexture2DMMV(edgesTex), SMAATexture2D(areaTe
 
     // Search for the line ends:
     d.xz = SMAASearchDiag2(SMAATexturePass2D(edgesTex), texcoord, float2(-1.0, -1.0), end, ArrayIndex);
-    if (SMAASampleLevelZeroOffsetMMV(edgesTex, texcoord, int2(1, 0), ArrayIndex).r > 0.0) {
+    if (SMAASampleInputLevelZeroOffsetMMV(edgesTex, texcoord, int2(1, 0), ArrayIndex).r > 0.0) {
         d.yw = SMAASearchDiag2(SMAATexturePass2D(edgesTex), texcoord, float2(1.0, 1.0), end, ArrayIndex);
         d.y += float(end.y > 0.9);
     } else
@@ -989,9 +1009,9 @@ float2 SMAACalculateDiagWeights(SMAATexture2DMMV(edgesTex), SMAATexture2D(areaTe
         // Fetch the crossing edges:
         float4 coords = mad(float4(-d.x, -d.x, d.y, d.y), SMAA_RT_METRICS.xyxy, texcoord.xyxy);
         float4 c;
-        c.x  = SMAASampleLevelZeroOffsetMMV(edgesTex, coords.xy, int2(-1,  0), ArrayIndex).g;
-        c.y  = SMAASampleLevelZeroOffsetMMV(edgesTex, coords.xy, int2( 0, -1), ArrayIndex).r;
-        c.zw = SMAASampleLevelZeroOffsetMMV(edgesTex, coords.zw, int2( 1,  0), ArrayIndex).gr;
+        c.x  = SMAASampleInputLevelZeroOffsetMMV(edgesTex, coords.xy, int2(-1,  0), ArrayIndex).g;
+        c.y  = SMAASampleInputLevelZeroOffsetMMV(edgesTex, coords.xy, int2( 0, -1), ArrayIndex).r;
+        c.zw = SMAASampleInputLevelZeroOffsetMMV(edgesTex, coords.zw, int2( 1,  0), ArrayIndex).gr;
         float2 cc = mad(float2(2.0, 2.0), c.xz, c.yw);
 
         // Remove the crossing edge if we didn't found the end of the line:
@@ -1030,7 +1050,7 @@ float SMAASearchLength(SMAATexture2D(searchTex), float2 e, float offset) {
     bias *= 1.0 / SMAA_SEARCHTEX_PACKED_SIZE;
 
     // Lookup the search texture:
-    return SMAA_SEARCHTEX_SELECT(SMAASampleLevelZero(searchTex, mad(scale, e, bias)));
+    return SMAA_SEARCHTEX_SELECT(SMAASampleSearchLevelZero(searchTex, mad(scale, e, bias)));
 }
 
 /**
@@ -1048,7 +1068,7 @@ float SMAASearchXLeft(SMAATexture2DMMV(edgesTex), SMAATexture2D(searchTex), floa
     while (texcoord.x > end && 
            e.g > 0.8281 && // Is there some edge not activated?
            e.r == 0.0) { // Or is there a crossing edge that breaks the line?
-        e = SMAASampleLevelZeroMMV(edgesTex, texcoord, ArrayIndex).rg;
+        e = SMAASampleInputLevelZeroMMV(edgesTex, texcoord, ArrayIndex).rg;
         texcoord = mad(-float2(2.0, 0.0), SMAA_RT_METRICS.xy, texcoord);
     }
 
@@ -1073,7 +1093,7 @@ float SMAASearchXRight(SMAATexture2DMMV(edgesTex), SMAATexture2D(searchTex), flo
     while (texcoord.x < end && 
            e.g > 0.8281 && // Is there some edge not activated?
            e.r == 0.0) { // Or is there a crossing edge that breaks the line?
-        e = SMAASampleLevelZeroMMV(edgesTex, texcoord, ArrayIndex).rg;
+        e = SMAASampleInputLevelZeroMMV(edgesTex, texcoord, ArrayIndex).rg;
         texcoord = mad(float2(2.0, 0.0), SMAA_RT_METRICS.xy, texcoord);
     }
     float offset = mad(-(255.0 / 127.0), SMAASearchLength(SMAATexturePass2D(searchTex), e, 0.5), 3.25);
@@ -1085,7 +1105,7 @@ float SMAASearchYUp(SMAATexture2DMMV(edgesTex), SMAATexture2D(searchTex), float2
     while (texcoord.y > end && 
            e.r > 0.8281 && // Is there some edge not activated?
            e.g == 0.0) { // Or is there a crossing edge that breaks the line?
-        e = SMAASampleLevelZeroMMV(edgesTex, texcoord, ArrayIndex).rg;
+        e = SMAASampleInputLevelZeroMMV(edgesTex, texcoord, ArrayIndex).rg;
         texcoord = mad(-float2(0.0, 2.0), SMAA_RT_METRICS.xy, texcoord);
     }
     float offset = mad(-(255.0 / 127.0), SMAASearchLength(SMAATexturePass2D(searchTex), e.gr, 0.0), 3.25);
@@ -1097,7 +1117,7 @@ float SMAASearchYDown(SMAATexture2DMMV(edgesTex), SMAATexture2D(searchTex), floa
     while (texcoord.y < end && 
            e.r > 0.8281 && // Is there some edge not activated?
            e.g == 0.0) { // Or is there a crossing edge that breaks the line?
-        e = SMAASampleLevelZeroMMV(edgesTex, texcoord, ArrayIndex).rg;
+        e = SMAASampleInputLevelZeroMMV(edgesTex, texcoord, ArrayIndex).rg;
         texcoord = mad(float2(0.0, 2.0), SMAA_RT_METRICS.xy, texcoord);
     }
     float offset = mad(-(255.0 / 127.0), SMAASearchLength(SMAATexturePass2D(searchTex), e.gr, 0.5), 3.25);
@@ -1133,10 +1153,10 @@ void SMAADetectHorizontalCornerPattern(SMAATexture2DMMV(edgesTex), inout float2 
     rounding /= leftRight.x + leftRight.y; // Reduce blending for pixels in the center of a line.
 
     float2 factor = float2(1.0, 1.0);
-    factor.x -= rounding.x * SMAASampleLevelZeroOffsetMMV(edgesTex, texcoord.xy, int2(0,  1), ArrayIndex).r;
-    factor.x -= rounding.y * SMAASampleLevelZeroOffsetMMV(edgesTex, texcoord.zw, int2(1,  1), ArrayIndex).r;
-    factor.y -= rounding.x * SMAASampleLevelZeroOffsetMMV(edgesTex, texcoord.xy, int2(0, -2), ArrayIndex).r;
-    factor.y -= rounding.y * SMAASampleLevelZeroOffsetMMV(edgesTex, texcoord.zw, int2(1, -2), ArrayIndex).r;
+    factor.x -= rounding.x * SMAASampleInputLevelZeroOffsetMMV(edgesTex, texcoord.xy, int2(0,  1), ArrayIndex).r;
+    factor.x -= rounding.y * SMAASampleInputLevelZeroOffsetMMV(edgesTex, texcoord.zw, int2(1,  1), ArrayIndex).r;
+    factor.y -= rounding.x * SMAASampleInputLevelZeroOffsetMMV(edgesTex, texcoord.xy, int2(0, -2), ArrayIndex).r;
+    factor.y -= rounding.y * SMAASampleInputLevelZeroOffsetMMV(edgesTex, texcoord.zw, int2(1, -2), ArrayIndex).r;
 
     weights *= saturate(factor);
     #endif
@@ -1150,10 +1170,10 @@ void SMAADetectVerticalCornerPattern(SMAATexture2DMMV(edgesTex), inout float2 we
     rounding /= leftRight.x + leftRight.y;
 
     float2 factor = float2(1.0, 1.0);
-    factor.x -= rounding.x * SMAASampleLevelZeroOffsetMMV(edgesTex, texcoord.xy, int2( 1, 0), ArrayIndex).g;
-    factor.x -= rounding.y * SMAASampleLevelZeroOffsetMMV(edgesTex, texcoord.zw, int2( 1, 1), ArrayIndex).g;
-    factor.y -= rounding.x * SMAASampleLevelZeroOffsetMMV(edgesTex, texcoord.xy, int2(-2, 0), ArrayIndex).g;
-    factor.y -= rounding.y * SMAASampleLevelZeroOffsetMMV(edgesTex, texcoord.zw, int2(-2, 1), ArrayIndex).g;
+    factor.x -= rounding.x * SMAASampleInputLevelZeroOffsetMMV(edgesTex, texcoord.xy, int2( 1, 0), ArrayIndex).g;
+    factor.x -= rounding.y * SMAASampleInputLevelZeroOffsetMMV(edgesTex, texcoord.zw, int2( 1, 1), ArrayIndex).g;
+    factor.y -= rounding.x * SMAASampleInputLevelZeroOffsetMMV(edgesTex, texcoord.xy, int2(-2, 0), ArrayIndex).g;
+    factor.y -= rounding.y * SMAASampleInputLevelZeroOffsetMMV(edgesTex, texcoord.zw, int2(-2, 1), ArrayIndex).g;
 
     weights *= saturate(factor);
     #endif
@@ -1172,7 +1192,7 @@ float4 SMAABlendingWeightCalculationPS(float2 texcoord,
 									   int ArrayIndex) { 
     float4 weights = float4(0.0, 0.0, 0.0, 0.0);
 
-    float2 e = SMAASampleMMV(edgesTex, texcoord, ArrayIndex).rg;
+    float2 e = SMAASampleInputMMV(edgesTex, texcoord, ArrayIndex).rg;
 
     SMAA_BRANCH
     if (e.g > 0.0) { // Edge at north
@@ -1198,7 +1218,7 @@ float4 SMAABlendingWeightCalculationPS(float2 texcoord,
         // Now fetch the left crossing edges, two at a time using bilinear
         // filtering. Sampling at -0.25 (see @CROSSING_OFFSET) enables to
         // discern what value each edge has:
-        float e1 = SMAASampleLevelZeroMMV(edgesTex, coords.xy, ArrayIndex).r;
+        float e1 = SMAASampleInputLevelZeroMMV(edgesTex, coords.xy, ArrayIndex).r;
 
         // Find the distance to the right:
         coords.z = SMAASearchXRight(SMAATexturePass2D(edgesTex), SMAATexturePass2D(searchTex), offset[0].zw, offset[2].y, ArrayIndex);
@@ -1213,7 +1233,7 @@ float4 SMAABlendingWeightCalculationPS(float2 texcoord,
         float2 sqrt_d = sqrt(d);
 
         // Fetch the right crossing edges:
-        float e2 = SMAASampleLevelZeroOffsetMMV(edgesTex, coords.zy, int2(1, 0), ArrayIndex).r;
+        float e2 = SMAASampleInputLevelZeroOffsetMMV(edgesTex, coords.zy, int2(1, 0), ArrayIndex).r;
 
         // Ok, we know how this pattern looks like, now it is time for getting
         // the actual area:
@@ -1240,7 +1260,7 @@ float4 SMAABlendingWeightCalculationPS(float2 texcoord,
         d.x = coords.y;
 
         // Fetch the top crossing edges:
-        float e1 = SMAASampleLevelZeroMMV(edgesTex, coords.xy, ArrayIndex).g;
+        float e1 = SMAASampleInputLevelZeroMMV(edgesTex, coords.xy, ArrayIndex).g;
 
         // Find the distance to the bottom:
         coords.z = SMAASearchYDown(SMAATexturePass2D(edgesTex), SMAATexturePass2D(searchTex), offset[1].zw, offset[2].w, ArrayIndex);
@@ -1254,7 +1274,7 @@ float4 SMAABlendingWeightCalculationPS(float2 texcoord,
         float2 sqrt_d = sqrt(d);
 
         // Fetch the bottom crossing edges:
-        float e2 = SMAASampleLevelZeroOffsetMMV(edgesTex, coords.xz, int2(0, 1), ArrayIndex).g;
+        float e2 = SMAASampleInputLevelZeroOffsetMMV(edgesTex, coords.xz, int2(0, 1), ArrayIndex).g;
 
         // Get the area for this direction:
         weights.ba = SMAAArea(SMAATexturePass2D(areaTex), sqrt_d, e1, e2, subsampleIndices.x);
@@ -1288,7 +1308,7 @@ float4 SMAANeighborhoodBlendingPS(float2 texcoord,
     // Is there any blending weight with a value greater than 0.0?
     SMAA_BRANCH
     if (dot(a, float4(1.0, 1.0, 1.0, 1.0)) < 1e-5) {
-        float4 color = SMAASampleLevelZeroMMV(colorTex, texcoord, ArrayIndex);
+        float4 color = SMAASampleInputLevelZeroMMV(colorTex, texcoord, ArrayIndex);
 
         #if SMAA_REPROJECTION && !MOBILE_MULTI_VIEW
         float2 velocity = SMAA_DECODE_VELOCITY(SMAASampleLevelZero(velocityTex, texcoord));
@@ -1313,8 +1333,8 @@ float4 SMAANeighborhoodBlendingPS(float2 texcoord,
 
         // We exploit bilinear filtering to mix current pixel with the chosen
         // neighbor:
-        float4 color = blendingWeight.x * SMAASampleLevelZeroMMV(colorTex, blendingCoord.xy, ArrayIndex);
-        color += blendingWeight.y * SMAASampleLevelZeroMMV(colorTex, blendingCoord.zw, ArrayIndex);
+        float4 color = blendingWeight.x * SMAASampleInputLevelZeroMMV(colorTex, blendingCoord.xy, ArrayIndex);
+        color += blendingWeight.y * SMAASampleInputLevelZeroMMV(colorTex, blendingCoord.zw, ArrayIndex);
 
         #if SMAA_REPROJECTION && !MOBILE_MULTI_VIEW
         // Antialias velocity for proper reprojection in a later stage:
