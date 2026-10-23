@@ -81,7 +81,16 @@ namespace UE::DownlinkBandwidthAllocator::Tests
 		TEXT("net.DLBW.SimulatedPacketLoss"),
 		TEXT("net.DLBW.SimulatedPingVarianceAvg"),
 		TEXT("net.DLBW.SimulatedBaselinePing"),
-		TEXT("net.DLBW.SimulatedVariance") };
+		TEXT("net.DLBW.SimulatedVariance"),
+		TEXT("net.DLBW.EnableReactiveGameplayProtection"),
+		TEXT("net.DLBW.ReactiveGameplayWindowCount"),
+		TEXT("net.DLBW.ReactiveGameplayWindowTimeSeconds"),
+		TEXT("net.DLBW.ReactiveGameplayNumRatingSegments"),
+		TEXT("net.DLBW.ReactiveGameplayLowestRatingSegmentKbps"),
+		TEXT("net.DLBW.ReactiveGameplayThresholdRatingExponent"),
+		TEXT("net.DLBW.ReactiveGameplayPingDiffMinimumMs"),
+		TEXT("net.DLBW.ReactiveGameplayPingDiffProportion"),
+		TEXT("net.DLBW.ReactiveGameplayPacketLossThreshold") };
 
 	/**
 	 * Tags every console variable a fixture writes, so one call pops them all on destruction.
@@ -324,6 +333,110 @@ namespace UE::DownlinkBandwidthAllocator::Tests
 		TArray<UE::BandwidthManager::FServiceHandleID> OwnedServiceIds;
 		TMap<UE::BandwidthManager::FServiceHandleID, TSharedRef<FServiceResponseData>> ServiceResponses;
 	};
+
+	/** Reaches the protected and private state of the manager singleton, including the Reactive Gameplay Protection state. */
+	struct FDownlinkBandwidthManagerTestAccessor
+	{
+		/** The manager singleton, which the module creates at startup. */
+		static FDownlinkBandwidthManager& GetManager()
+		{
+			FDownlinkBandwidthManager* Manager = FDownlinkBandwidthManager::Get();
+			check(Manager);
+			return *Manager;
+		}
+
+		static void SetIncomingBandwidthCap(int32 Kbps)
+		{
+			GetManager().SetIncomingBandwidthCap(Kbps);
+		}
+
+		static void UpdateDefinedConfigFromCVars()
+		{
+			GetManager().UpdateDefinedConfigFromCVars();
+		}
+
+		static void UpdateDefinedConfigFromDynamicConfig()
+		{
+			GetManager().UpdateDefinedConfigFromDynamicConfig();
+		}
+
+		static const FBandwidthAllocatorDefinedConfig& GetDefinedConfig()
+		{
+			return GetManager().GetDefinedConfig();
+		}
+
+		static FBandwidthAllocatorTelemetry GetTelemetrySnapshot()
+		{
+			return GetManager().GetTelemetrySnapshot();
+		}
+
+		/** Sets the bandwidth usage the reactive windows average, in Kbps, in place of the usage the services report. */
+		static void SetBandwidthUsageKbps(double UsageKbps)
+		{
+			GetManager().CurrentBandwidthUsageKbps = UsageKbps;
+		}
+
+		static void CalculateReactiveGameplayBandwidth(float Ping, float PacketLoss, double Time)
+		{
+			GetManager().CalculateReactiveGameplayBandwidth(Ping, PacketLoss, Time);
+		}
+
+		static UE::BandwidthManager::EReactiveGameplayProtectionProbeStateDirection GetProbeDirection()
+		{
+			return GetManager().CurrentWindowProbeStateDirection;
+		}
+
+		static int32 GetRatingSegment()
+		{
+			return GetManager().CurrentWindowProbeStateBandwidthRatingSegment;
+		}
+
+		static const TArray<int32>& GetRatingThresholds()
+		{
+			return GetManager().BandwidthRatingThresholdKbpsList;
+		}
+
+		static double GetReactiveLimitKbps()
+		{
+			return GetManager().ReactiveProtectionBandwidthLimitKbps;
+		}
+
+		/** The window completed most recently, or nullptr before the first window completes. */
+		static const UE::BandwidthManager::FReactiveBandwidthWindowMeasurement* GetPreviousWindow()
+		{
+			const FDownlinkBandwidthManager& Manager = GetManager();
+			return Manager.ReactiveBandwidthWindowList.IsValidIndex(Manager.PrevWindowIndex) ? &Manager.ReactiveBandwidthWindowList[Manager.PrevWindowIndex] : nullptr;
+		}
+
+		static void SetProbeState(int32 Segment, UE::BandwidthManager::EReactiveGameplayProtectionProbeStateDirection Direction)
+		{
+			FDownlinkBandwidthManager& Manager = GetManager();
+			Manager.CurrentWindowProbeStateBandwidthRatingSegment = Segment;
+			Manager.CurrentWindowProbeStateDirection = Direction;
+		}
+	};
+
+	/**
+	 * Feeds one reactive window of constant ping and packet loss, then completes it.
+	 * Assumes a window length of 1 second. Each window also averages in the sample that completed the window before it.
+	 */
+	inline void CompleteReactiveWindow(double& Time, float Ping, float PacketLoss)
+	{
+		for (int32 SampleIndex = 0; SampleIndex < 10; ++SampleIndex)
+		{
+			Time += 0.05;
+			FDownlinkBandwidthManagerTestAccessor::CalculateReactiveGameplayBandwidth(Ping, PacketLoss, Time);
+		}
+
+		Time += 1.0;
+		FDownlinkBandwidthManagerTestAccessor::CalculateReactiveGameplayBandwidth(Ping, PacketLoss, Time);
+	}
+
+	/** Sets the bandwidth usage the reactive windows average, in Kbps. */
+	inline void SetReactiveBandwidthUsageKbps(double UsageKbps)
+	{
+		FDownlinkBandwidthManagerTestAccessor::SetBandwidthUsageKbps(UsageKbps);
+	}
 }
 
 #endif // WITH_AUTOMATION_TESTS

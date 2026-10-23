@@ -18,6 +18,13 @@ namespace CBDV
 {
 	static FName GDebugCategoryName = "ClientBandwidth";
 
+	static float GDebugDisplayYPosOverride = -1.0f;
+	static FAutoConsoleVariableRef CVarDebugDisplayYPosOverride(
+		TEXT("net.Debug.DisplayYPosOverride"),
+		GDebugDisplayYPosOverride,
+		TEXT("If not -1, the client bandwidth debug display starts drawing at this vertical position instead of below the other debug categories."),
+		ECVF_Cheat);
+
 	// Command to Cycle Debug Categories
 	FAutoConsoleCommand FCycleDebugCategory(
 		TEXT("net.Debug.Cycle"),
@@ -171,6 +178,11 @@ void UClientBandwidthDebugVisualizer::ClearCategory(const FStringView& CategoryN
 
 void UClientBandwidthDebugVisualizer::DisplayDebugInformation(AHUD* HUD, UCanvas* Canvas, const FDebugDisplayInfo& DisplayInfo, float& YL, float& YPos)
 {
+	if (CBDV::GDebugDisplayYPosOverride != -1.0f)
+	{
+		YPos = CBDV::GDebugDisplayYPosOverride;
+	}
+
 	if (DisplayInfo.IsDisplayOn(CBDV::GDebugCategoryName))
 	{
 		constexpr float TextPadding = 5.0f;

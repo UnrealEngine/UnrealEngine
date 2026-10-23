@@ -18,6 +18,7 @@
 #include <random>
 
 DEFINE_LOG_CATEGORY(LogDownlinkBandwidthManager);
+DEFINE_LOG_CATEGORY(LogDownlinkBandwidthManagerReactiveGameplay);
 
 #if CSV_PROFILER_STATS
 CSV_DEFINE_CATEGORY_MODULE(DOWNLINKBANDWIDTHMANAGER_API, BandwidthAllocator, true);
@@ -270,6 +271,105 @@ namespace DLBW
 		}),
 		ECVF_Default);
 
+	static bool GEnableReactiveGameplayProtection = true;
+	static FAutoConsoleVariableRef CVarDLBWEnableReactiveGameplayProtection(
+		TEXT("net.DLBW.EnableReactiveGameplayProtection"),
+		GEnableReactiveGameplayProtection,
+		TEXT("If true, use the Reactive protection algorithm instead of the Adaptive Gameplay approach."),
+		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Variable)
+		{
+			bDefinedConfigNeedsUpdating = true;
+		}),
+		ECVF_Default);
+
+	static int32 GReactiveGameplayWindowCount = 6;
+	static FAutoConsoleVariableRef CVarDLBWReactiveGameplayWindowCount(
+		TEXT("net.DLBW.ReactiveGameplayWindowCount"),
+		GReactiveGameplayWindowCount,
+		TEXT("Number of reactive gameplay windows to measure bandwidth over. The total time covered by these windows is this value multiplied by GReactiveGameplayWindowTimeSeconds. Must be 2 or more."),
+		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Variable)
+		{
+			bDefinedConfigNeedsUpdating = true;
+		}),
+		ECVF_Default);
+
+	static float GReactiveGameplayWindowTimeSeconds = 5.0f;
+	static FAutoConsoleVariableRef CVarDLBWReactiveGameplayWindowTimeSeconds(
+		TEXT("net.DLBW.ReactiveGameplayWindowTimeSeconds"),
+		GReactiveGameplayWindowTimeSeconds,
+		TEXT("Number of seconds in between reactive gameplay windows. A lower value means a faster adjustment of Target Bandwidth, but makes for less accurate ping averages"),
+		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Variable)
+		{
+			bDefinedConfigNeedsUpdating = true;
+		}),
+		ECVF_Default);
+
+	static int32 GReactiveGameplayNumRatingSegments = 10;
+	static FAutoConsoleVariableRef CVarDLBWReactiveGameplayNumRatingSegments(
+		TEXT("net.DLBW.ReactiveGameplayNumRatingSegments"),
+		GReactiveGameplayNumRatingSegments,
+		TEXT("Number of reactive gameplay rating segments that define the different target bandwidth values that it moves up and down between. Must be 2 or more."),
+		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Variable)
+		{
+			bDefinedConfigNeedsUpdating = true;
+		}),
+		ECVF_Default);	
+
+	static int32 GReactiveGameplayLowestRatingSegmentKbps = 4000;
+	static FAutoConsoleVariableRef CVarDLBWReactiveGameplayLowestRatingSegmentKbps(
+		TEXT("net.DLBW.ReactiveGameplayLowestRatingSegmentKbps"),
+		GReactiveGameplayLowestRatingSegmentKbps,
+		TEXT("The bottom most rating bucket will start at this value in Kbps. The reactive system will not try to throttle lower than this value"),
+		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Variable)
+		{
+			bDefinedConfigNeedsUpdating = true;
+		}),
+		ECVF_Default);
+
+	static float GReactiveGameplayThresholdRatingExponent = 2.0f;
+	static FAutoConsoleVariableRef CVarDLBWReactiveGameplayThresholdRatingExponent(
+		TEXT("net.DLBW.ReactiveGameplayThresholdRatingExponent"),
+		GReactiveGameplayThresholdRatingExponent,
+		TEXT("When calculating the bucket ratings (amount of bandwidth per bucket) what exponent is used to divide up the buckets. Higher values give more buckets to the low end bandwidth."),
+		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Variable)
+		{
+			bDefinedConfigNeedsUpdating = true;
+		}),
+		ECVF_Default);
+
+	static float GReactiveGameplayPingDiffMinimumMs = 5.0f;
+	static FAutoConsoleVariableRef CVarDLBWReactiveGameplayPingDiffMinimumMs(
+		TEXT("net.DLBW.ReactiveGameplayPingDiffMinimumMs"),
+		GReactiveGameplayPingDiffMinimumMs,
+		TEXT("When calculating whether a window has better/worse ping than before, the diff needs to be at least this much in Milliseconds."),
+		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Variable)
+		{
+			bDefinedConfigNeedsUpdating = true;
+		}),
+		ECVF_Default);
+
+	static float GReactiveGameplayPingDiffProportion = 0.05f;
+	static FAutoConsoleVariableRef CVarDLBWReactiveGameplayPingDiffProportion(
+		TEXT("net.DLBW.ReactiveGameplayPingDiffProportion"),
+		GReactiveGameplayPingDiffProportion,
+		TEXT("When calculating whether a window has better/worse ping than before, the diff needs to be at least this much, as a proportion of the AvgPing (e.g 0.05 would be at least 5% of the current ping)"),
+		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Variable)
+		{
+			bDefinedConfigNeedsUpdating = true;
+		}),
+		ECVF_Default);
+
+	static float GReactiveGameplayPacketLossThreshold = 0.05f;
+	static FAutoConsoleVariableRef CVarDLBWReactiveGameplayPacketLossThreshold(
+		TEXT("net.DLBW.ReactiveGameplayPacketLossThreshold"),
+		GReactiveGameplayPacketLossThreshold,
+		TEXT("When calculating whether a window has better/worse PacketLoss than before, the diff needs to be at least this much in PacketLossPercent"),
+		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Variable)
+		{
+			bDefinedConfigNeedsUpdating = true;
+		}),
+		ECVF_Default);
+
 	// Command to print logging information
 	FAutoConsoleCommand FDLBWShowBandwidthTelemetry(
 		TEXT("net.DLBW.PrintTelemetry"),
@@ -302,6 +402,19 @@ FString LexToString(UE::BandwidthManager::EBandwidthPriority Value)
 		return TEXT("Low Priority");
 	default:
 		return TEXT("When Available");
+	}
+}
+
+FString LexToString(UE::BandwidthManager::EReactiveGameplayProtectionProbeStateDirection Value)
+{
+	switch (Value)
+	{
+	case UE::BandwidthManager::EReactiveGameplayProtectionProbeStateDirection::DecreasingBandwidth:
+		return TEXT("Decreasing");
+	case UE::BandwidthManager::EReactiveGameplayProtectionProbeStateDirection::IncreasingBandwidth:
+		return TEXT("Increasing");
+	default:
+		return TEXT("Holding");
 	}
 }
 
@@ -386,7 +499,6 @@ void BroadcastCVarSubscription()
 /// Member Functions
 FDownlinkBandwidthManager::FDownlinkBandwidthManager()
 {
-
 }
 
 FDownlinkBandwidthManager::~FDownlinkBandwidthManager()
@@ -416,6 +528,17 @@ void FDownlinkBandwidthManager::UpdateDefinedConfigFromCVars()
 	DefinedConfig.GameplayQualityScoringDelta = DLBW::GGameplayQualityScoringDelta;
 	DefinedConfig.GameplayProtectionRecoveryTimeInSeconds = DLBW::GGameplayProtectionRecoveryTimeInSeconds;
 	DefinedConfig.GameplayQualityPaddingStepExp = DLBW::GGameplayQualityPaddingStepExp;
+	DefinedConfig.EnableReactiveGameplayProtection = DLBW::GEnableReactiveGameplayProtection;
+	DefinedConfig.ReactiveGameplayWindowCount = DLBW::GReactiveGameplayWindowCount;
+	DefinedConfig.ReactiveGameplayWindowTimeSeconds = DLBW::GReactiveGameplayWindowTimeSeconds;
+	DefinedConfig.ReactiveGameplayNumRatingSegments = DLBW::GReactiveGameplayNumRatingSegments;
+	DefinedConfig.ReactiveGameplayLowestRatingSegmentKbps = DLBW::GReactiveGameplayLowestRatingSegmentKbps;
+	DefinedConfig.ReactiveGameplayThresholdRatingExponent = DLBW::GReactiveGameplayThresholdRatingExponent;
+	DefinedConfig.ReactiveGameplayPingDiffMinimumMs = DLBW::GReactiveGameplayPingDiffMinimumMs;
+	DefinedConfig.ReactiveGameplayPingDiffProportion = DLBW::GReactiveGameplayPingDiffProportion;
+	DefinedConfig.ReactiveGameplayPacketLossThreshold = DLBW::GReactiveGameplayPacketLossThreshold;
+
+	UpdateReactiveRatingThresholds();
 
 	//Update bandwidth as proportions may have changed
 	{
@@ -493,6 +616,44 @@ void FDownlinkBandwidthManager::UpdateDefinedConfigFromDynamicConfig()
 	{
 		DefinedConfig.GameplayQualityPaddingStepExp = CachedDynamicConfig.GameplayQualityPaddingStepExp.GetValue();
 	}
+	if (CachedDynamicConfig.EnableReactiveGameplayProtection.IsSet())
+	{
+		DefinedConfig.EnableReactiveGameplayProtection = CachedDynamicConfig.EnableReactiveGameplayProtection.GetValue();
+	}
+	if (CachedDynamicConfig.ReactiveGameplayWindowCount.IsSet())
+	{
+		DefinedConfig.ReactiveGameplayWindowCount = CachedDynamicConfig.ReactiveGameplayWindowCount.GetValue();
+	}
+	if (CachedDynamicConfig.ReactiveGameplayWindowTimeSeconds.IsSet())
+	{
+		DefinedConfig.ReactiveGameplayWindowTimeSeconds = CachedDynamicConfig.ReactiveGameplayWindowTimeSeconds.GetValue();
+	}
+	if (CachedDynamicConfig.ReactiveGameplayNumRatingSegments.IsSet())
+	{
+		DefinedConfig.ReactiveGameplayNumRatingSegments = CachedDynamicConfig.ReactiveGameplayNumRatingSegments.GetValue();
+	}
+	if (CachedDynamicConfig.ReactiveGameplayLowestRatingSegmentKbps.IsSet())
+	{
+		DefinedConfig.ReactiveGameplayLowestRatingSegmentKbps = CachedDynamicConfig.ReactiveGameplayLowestRatingSegmentKbps.GetValue();
+	}
+	if (CachedDynamicConfig.ReactiveGameplayThresholdRatingExponent.IsSet())
+	{
+		DefinedConfig.ReactiveGameplayThresholdRatingExponent = CachedDynamicConfig.ReactiveGameplayThresholdRatingExponent.GetValue();
+	}
+	if (CachedDynamicConfig.ReactiveGameplayPingDiffMinimumMs.IsSet())
+	{
+		DefinedConfig.ReactiveGameplayPingDiffMinimumMs = CachedDynamicConfig.ReactiveGameplayPingDiffMinimumMs.GetValue();
+	}
+	if (CachedDynamicConfig.ReactiveGameplayPingDiffProportion.IsSet())
+	{
+		DefinedConfig.ReactiveGameplayPingDiffProportion = CachedDynamicConfig.ReactiveGameplayPingDiffProportion.GetValue();
+	}
+	if (CachedDynamicConfig.ReactiveGameplayPacketLossThreshold.IsSet())
+	{
+		DefinedConfig.ReactiveGameplayPacketLossThreshold = CachedDynamicConfig.ReactiveGameplayPacketLossThreshold.GetValue();
+	}
+
+	UpdateReactiveRatingThresholds();
 
 	//Update bandwidth as proportions may have changed
 	{
@@ -515,6 +676,8 @@ void FDownlinkBandwidthManager::Initialize()
 	}
 
 	UpdateDefinedConfigFromCVars();
+
+	ResetReactiveState();
 
 	std::random_device Device;
 	std::mt19937 Generator(Device());
@@ -609,6 +772,9 @@ void FDownlinkBandwidthManager::ResetInternalState()
 		CurrentGameplayPerformanceProportion = 0.0f;
 		CurrentGameplayScoringDelta = 0.0f;
 
+		ResetReactiveState();
+		CurrentBandwidthUsageKbps = 0.0;
+
 		CurrentGameplayPriorityState = UE::BandwidthManager::EBandwidthDistributionPriorityState::IdleGameplay;
 
 		TelemetryDecisionCount = 0;
@@ -620,6 +786,7 @@ void FDownlinkBandwidthManager::ResetInternalState()
 		TelemetryGameplaySampleCount = 0;
 		TelemetryGameplayPaddingActiveCount = 0;
 		TelemetryGameplayScoreDeltaSampleCount = 0;
+		ResetReactiveTelemetryCounters();
 
 		bCanPriorityBucketBandwidthCapErrorLog = true;
 
@@ -641,6 +808,30 @@ void FDownlinkBandwidthManager::ResetInternalState()
 	}
 
 	UpdateDefinedConfigFromCVars();
+}
+
+void FDownlinkBandwidthManager::ResetForNewServerConnection()
+{
+	{
+		UE::TScopeLock Lock(Mutex);
+
+		GameplayBandwidthQualityPaddingKbps = 0;
+		GameplayPaddingReductionStartTime = 0.0f;
+		CurrentGameplayNetworkingScore = UE::BandwidthManager::FGameplayBandwidthProtectionScoring{};
+		PreviousGameplayPerformanceProportion = 0.0f;
+		CurrentGameplayPerformanceProportion = 0.0f;
+		CurrentGameplayScoringDelta = 0.0f;
+
+		ResetReactiveState();
+	}
+
+	// The reactive limit is cleared, so the next Tick must recalculate the available bandwidth
+	{
+		UE::TScopeLock BandwidthLock(BandwidthChangedMutex);
+		bAvailableBandwidthChanged = true;
+	}
+
+	UE_LOGF(LogDownlinkBandwidthManager, Log, "Reset gameplay protection state for a new server connection");
 }
 
 IBandwidthMeasurementToolFeature* FDownlinkBandwidthManager::GetMeasurementToolFeature() const
@@ -673,6 +864,299 @@ void FDownlinkBandwidthManager::HandleModularFeatureRegistered(const FName& Type
 		});
 }
 
+void FDownlinkBandwidthManager::CalculateReactiveGameplayBandwidth(float CurrentPing, float CurrentPacketLoss, double CurrentTime)
+{
+	using namespace UE::BandwidthManager;
+
+	// The Reactive Gameplay Algorithm calculates Delay Windows similar to the LEDBAT algorithm, except that we use Ping and Packet Loss
+	// as our Network Quality Metrics. Each Window measures the network quality metrics for a set period (e.g 5 seconds), and then quality
+	// is assessed against the 'best' Window seen in the ReactiveBandwidthWindowList. Then if quality is regressed in comparison to this 'best'
+	// measured quality, bandwidth allocation to services is reduced down to the next BandwidthRatingSegment, and quality is remeasured.
+	// If quality is holding steady, the algorithm will attempt to raise the BandwidthRatingSegment so that it doesn't get stuck at a low Rating
+	// even if network quality improves.
+
+	// If there are no windows yet, set up a new one and wait until the next frame to count up average ping etc
+	if (ReactiveBandwidthWindowList.Num() == 0)
+	{
+		FReactiveBandwidthWindowMeasurement NewWindow;
+		NewWindow.StartTimestamp = CurrentTime;
+		NewWindow.AvgPing = CurrentPing;
+		NewWindow.BaselinePing = CurrentPing;
+		NewWindow.AvgPacketLoss = CurrentPacketLoss;
+		NewWindow.AvgBandwidthUsageKbps = CurrentBandwidthUsageKbps;
+		NewWindow.SampleCount = 1;
+		ReactiveBandwidthWindowList.Add(NewWindow);
+		CurrentWindowIndex = 0;
+
+		return;
+	}
+
+	if (!ensure(BandwidthRatingThresholdKbpsList.Num() > 0))
+	{
+		return;
+	}
+
+	// Push latest data into the newest Window in the list
+	CurrentWindowIndex = CurrentWindowIndex % ReactiveBandwidthWindowList.Num();
+	FReactiveBandwidthWindowMeasurement& CurrentWindow = ReactiveBandwidthWindowList[CurrentWindowIndex];
+	CurrentWindow.SampleCount++;
+	CurrentWindow.AvgPing = ((CurrentWindow.AvgPing * (CurrentWindow.SampleCount - 1)) + CurrentPing) / CurrentWindow.SampleCount;
+	CurrentWindow.AvgPacketLoss = ((CurrentWindow.AvgPacketLoss * (CurrentWindow.SampleCount - 1)) + CurrentPacketLoss) / CurrentWindow.SampleCount;
+	CurrentWindow.BaselinePing = FMath::Min(CurrentWindow.BaselinePing, CurrentPing);
+	CurrentWindow.AvgBandwidthUsageKbps = ((CurrentWindow.AvgBandwidthUsageKbps * (CurrentWindow.SampleCount - 1)) + CurrentBandwidthUsageKbps) / CurrentWindow.SampleCount;
+
+	// After the required time has passed, process the current window and move onto the next one
+	const float TimeBetweenWindowsSeconds = DefinedConfig.ReactiveGameplayWindowTimeSeconds;
+	if (CurrentTime > CurrentWindow.StartTimestamp + TimeBetweenWindowsSeconds)
+	{
+		//Calculate 'ActualBandwidthRating' by matching the average bandwidth usage against the calculated threshold for each Rating
+		if (BandwidthRatingThresholdKbpsList.Num() > 0)
+		{
+			CurrentWindow.ActualBandwidthRating = 0;
+			for (int32 i = 0; i < BandwidthRatingThresholdKbpsList.Num(); i++)
+			{
+				if (CurrentWindow.AvgBandwidthUsageKbps > BandwidthRatingThresholdKbpsList[i])
+				{
+					CurrentWindow.ActualBandwidthRating = i;
+				}
+			}
+		}
+
+		// We've finished capturing this Window, so assess it and start a new one
+		UE_LOGF(LogDownlinkBandwidthManagerReactiveGameplay, Verbose, "Completed Window at [%i] CurrentTime: %f, AvgPing: %f, BaselinePing: %f, AvgBandwidthUsage: %f, BandwidthRating: %i, TargetBandwidthRating: %i", CurrentWindowIndex, CurrentTime, CurrentWindow.AvgPing, CurrentWindow.BaselinePing, CurrentWindow.AvgBandwidthUsageKbps, CurrentWindow.ActualBandwidthRating, CurrentWindow.TargetBandwidthRating);
+
+		// Assess whether this window was better or worse than the last one in terms of latency
+		EReactiveGameplayProtectionProbeStateDirection NewWindowProbeStateDirection = EReactiveGameplayProtectionProbeStateDirection::HoldingBandwidth;
+		int32 NewTargetBandwidthRating = CurrentWindowProbeStateBandwidthRatingSegment;
+		bool bPingDiffEvaluated = false;
+		bool bDecreasedForWorseQuality = false;
+		if (PrevWindowIndex >= 0 && PrevWindowIndex != CurrentWindowIndex && ensure(ReactiveBandwidthWindowList.Num() > 0))
+		{
+			// Find best average ping from the set of windows we have
+			BestAvgPing = TNumericLimits<float>::Max();
+			BestAvgPacketLoss = TNumericLimits<float>::Max();
+			if (ReactiveBandwidthWindowList.Num() >  1)
+			{
+				for (int32 i = 0; i < ReactiveBandwidthWindowList.Num(); i++)
+				{
+					FReactiveBandwidthWindowMeasurement& Window = ReactiveBandwidthWindowList[i];
+					if (i != CurrentWindowIndex && Window.StartTimestamp > 0.0f)
+					{
+						BestAvgPing = FMath::Min(BestAvgPing, Window.AvgPing);
+						BestAvgPacketLoss = FMath::Min(BestAvgPacketLoss, Window.AvgPacketLoss);
+					}
+				}
+			}
+			
+			UE_LOGF(LogDownlinkBandwidthManagerReactiveGameplay, Verbose, "BestAvgPing %.2f", BestAvgPing);
+			
+			const ENetworkQualityDifference NetworkQualityChange = CalculateNetworkQualityChange(CurrentWindow, BestAvgPing, BestAvgPacketLoss);
+			bPingDiffEvaluated = true;
+			CurrentWindowProbeStateBandwidthRatingSegment = FMath::Clamp(CurrentWindowProbeStateBandwidthRatingSegment, 0, BandwidthRatingThresholdKbpsList.Num() - 1);
+			const bool bWasBandwidthUsageSignificantlyLowerThanBudget = CurrentWindow.AvgBandwidthUsageKbps < BandwidthRatingThresholdKbpsList[CurrentWindowProbeStateBandwidthRatingSegment] * 0.6;
+			const bool bWasBandwidthUsageAlmostZero = CurrentWindow.AvgBandwidthUsageKbps < (DefinedConfig.ReactiveGameplayLowestRatingSegmentKbps / 2);
+			const int32 PrevWindowProbeStateBandwidthRating = CurrentWindowProbeStateBandwidthRatingSegment;
+
+			if (bWasBandwidthUsageAlmostZero)
+			{
+				//Keep existing bandwidth amount whilst the services are using little bandwidth
+				NewWindowProbeStateDirection = EReactiveGameplayProtectionProbeStateDirection::HoldingBandwidth;
+				UE_LOGF(LogDownlinkBandwidthManagerReactiveGameplay, VeryVerbose, "DECISION: BandwidthUsageAlmostZero %ls", *LexToString(NewWindowProbeStateDirection));
+			}
+			else if (bWasBandwidthUsageSignificantlyLowerThanBudget && NetworkQualityChange == QualityIsWorse)
+			{
+				// Decrease bandwidth to get closer to matching actual usage
+				bDecreasedForWorseQuality = true;
+				CurrentWindowProbeStateBandwidthRatingSegment = FMath::Clamp(CurrentWindowProbeStateBandwidthRatingSegment - 1, 0, BandwidthRatingThresholdKbpsList.Num() - 1);
+				NewWindowProbeStateDirection = CurrentWindowProbeStateBandwidthRatingSegment < PrevWindowProbeStateBandwidthRating ? EReactiveGameplayProtectionProbeStateDirection::DecreasingBandwidth : EReactiveGameplayProtectionProbeStateDirection::HoldingBandwidth;
+				UE_LOGF(LogDownlinkBandwidthManagerReactiveGameplay, VeryVerbose, "DECISION: LowerThanBudget %ls", *LexToString(NewWindowProbeStateDirection));
+			}
+			else // Bandwidth Usage similar to budget
+			{
+				if (NetworkQualityChange == QualityIsWorse) //Ping is worse than before
+				{
+					//Keep decreasing bandwidth
+					bDecreasedForWorseQuality = true;
+					CurrentWindowProbeStateBandwidthRatingSegment = FMath::Clamp(CurrentWindowProbeStateBandwidthRatingSegment - 1, 0, BandwidthRatingThresholdKbpsList.Num() - 1);
+					NewWindowProbeStateDirection = CurrentWindowProbeStateBandwidthRatingSegment < PrevWindowProbeStateBandwidthRating ? EReactiveGameplayProtectionProbeStateDirection::DecreasingBandwidth : EReactiveGameplayProtectionProbeStateDirection::HoldingBandwidth;
+					UE_LOGF(LogDownlinkBandwidthManagerReactiveGameplay, VeryVerbose, "DECISION: PingIsWorse %ls", *LexToString(NewWindowProbeStateDirection));
+				}
+				else if (NetworkQualityChange == QualityIsBetter) //Ping is better than before
+				{
+					if (CurrentWindowProbeStateDirection == EReactiveGameplayProtectionProbeStateDirection::DecreasingBandwidth)
+					{
+						//Keep decreasing bandwidth amount for a Period as there may be further latency improvements with less bandwidth
+						CurrentWindowProbeStateBandwidthRatingSegment = FMath::Clamp(CurrentWindowProbeStateBandwidthRatingSegment - 1, 0, BandwidthRatingThresholdKbpsList.Num() - 1);
+						NewWindowProbeStateDirection = CurrentWindowProbeStateBandwidthRatingSegment < PrevWindowProbeStateBandwidthRating ? EReactiveGameplayProtectionProbeStateDirection::DecreasingBandwidth : EReactiveGameplayProtectionProbeStateDirection::HoldingBandwidth;
+						UE_LOGF(LogDownlinkBandwidthManagerReactiveGameplay, VeryVerbose, "DECISION: PingIsBetterAndDecreasing %ls", *LexToString(NewWindowProbeStateDirection));
+					}
+					else
+					{
+						//If we were increasing or holding bandwidth, but Ping is better, then raise the BandwidthToUse
+						CurrentWindowProbeStateBandwidthRatingSegment = FMath::Clamp(CurrentWindowProbeStateBandwidthRatingSegment + 1, 0, BandwidthRatingThresholdKbpsList.Num() - 1);
+						NewWindowProbeStateDirection = CurrentWindowProbeStateBandwidthRatingSegment > PrevWindowProbeStateBandwidthRating ? EReactiveGameplayProtectionProbeStateDirection::IncreasingBandwidth : EReactiveGameplayProtectionProbeStateDirection::HoldingBandwidth;
+						UE_LOGF(LogDownlinkBandwidthManagerReactiveGameplay, VeryVerbose, "DECISION: PingIsBetterAndIncreasingOrHolding %ls", *LexToString(NewWindowProbeStateDirection));
+					}
+				}
+				else //Ping is roughly equal to before
+				{
+					if (CurrentWindowProbeStateDirection == EReactiveGameplayProtectionProbeStateDirection::DecreasingBandwidth)
+					{
+						//Keep existing bandwidth amount for a Period to confirm latency is stable
+						NewWindowProbeStateDirection = EReactiveGameplayProtectionProbeStateDirection::HoldingBandwidth;
+						UE_LOGF(LogDownlinkBandwidthManagerReactiveGameplay, VeryVerbose, "DECISION: PingIsEqualAndDecreasing %ls", *LexToString(NewWindowProbeStateDirection));
+					}
+					else
+					{
+						//If we were increasing or holding bandwidth, we can try raising the BandwidthToUse
+						CurrentWindowProbeStateBandwidthRatingSegment = FMath::Clamp(CurrentWindowProbeStateBandwidthRatingSegment + 1, 0, BandwidthRatingThresholdKbpsList.Num() - 1);
+						NewWindowProbeStateDirection = CurrentWindowProbeStateBandwidthRatingSegment > PrevWindowProbeStateBandwidthRating ? EReactiveGameplayProtectionProbeStateDirection::IncreasingBandwidth : EReactiveGameplayProtectionProbeStateDirection::HoldingBandwidth;
+						UE_LOGF(LogDownlinkBandwidthManagerReactiveGameplay, VeryVerbose, "DECISION: PingIsEqualAndIncreasingOrHolding %ls", *LexToString(NewWindowProbeStateDirection));
+					}
+				}
+			}
+			
+			NewTargetBandwidthRating = CurrentWindowProbeStateBandwidthRatingSegment;
+			CurrentWindowProbeStateDirection = NewWindowProbeStateDirection;
+			UE_LOGF(LogDownlinkBandwidthManagerReactiveGameplay, VeryVerbose, "DECISION: NewTargetBandwidthRating: %i CurrentWindowProbeStateDirection: %ls", NewTargetBandwidthRating, *LexToString(CurrentWindowProbeStateDirection));
+		}
+
+		// Must run before the window list grows, since growing it can invalidate CurrentWindow
+		AccumulateReactiveProtectionTelemetry(CurrentWindow, bPingDiffEvaluated, bDecreasedForWorseQuality);
+
+		// Add a new Window up to the max
+		int32 MaxWindowCount = FMath::Max(2, DefinedConfig.ReactiveGameplayWindowCount);
+		if (ReactiveBandwidthWindowList.Num() < MaxWindowCount)
+		{
+			ReactiveBandwidthWindowList.Add(FReactiveBandwidthWindowMeasurement());
+		}
+		// Increment current window index, but overwrite oldest if we're at the max
+		PrevWindowIndex = CurrentWindowIndex;
+		CurrentWindowIndex = (CurrentWindowIndex + 1) % MaxWindowCount;
+
+		FReactiveBandwidthWindowMeasurement& NewWindow = ReactiveBandwidthWindowList[CurrentWindowIndex];
+		NewWindow.StartTimestamp = CurrentTime;
+		NewWindow.AvgPing = CurrentPing;
+		NewWindow.BaselinePing = CurrentPing;
+		NewWindow.AvgPacketLoss = CurrentPacketLoss;
+		NewWindow.AvgBandwidthUsageKbps = CurrentBandwidthUsageKbps;
+		NewWindow.TargetBandwidthRating = NewTargetBandwidthRating;
+		NewWindow.SampleCount = 1;
+
+		if (ensure(BandwidthRatingThresholdKbpsList.IsValidIndex(NewTargetBandwidthRating)))
+		{
+			// During Gameplay, this will be used to work out the safe budget proportion allocated to services
+			ReactiveProtectionBandwidthLimitKbps = BandwidthRatingThresholdKbpsList[NewTargetBandwidthRating];
+		}
+
+		UE_LOGF(LogDownlinkBandwidthManagerReactiveGameplay, Verbose, "New Window added at [%i] CurrentTime: %f, CurrentPing: %f, BaselinePing: %f, AvgBandwidthUsage: %f", CurrentWindowIndex, CurrentTime, CurrentPing, CurrentPing, CurrentBandwidthUsageKbps);
+	}
+}
+
+UE::BandwidthManager::ENetworkQualityDifference FDownlinkBandwidthManager::CalculateNetworkQualityChange(UE::BandwidthManager::FReactiveBandwidthWindowMeasurement& CurrentWindow, float InBestAvgPing, float InBestAvgPacketLoss)
+{
+	using namespace UE::BandwidthManager;
+
+	const float AvgPingDiffAgainstBest = CurrentWindow.AvgPing - InBestAvgPing;
+	const float AvgPacketLossAgainstBest = CurrentWindow.AvgPacketLoss - InBestAvgPacketLoss;
+	const float PingDiffThreshold = FMath::Max(FMath::Max((DefinedConfig.ReactiveGameplayPingDiffMinimumMs), (CurrentWindow.AvgPing * DefinedConfig.ReactiveGameplayPingDiffProportion)), 0);//At least 5ms or 5% - whichever is a bigger improvement
+	const float PacketLossDiffThreshold = DefinedConfig.ReactiveGameplayPacketLossThreshold;
+
+	CurrentWindow.AvgPingDiff = AvgPingDiffAgainstBest;
+	CurrentWindow.AvgPacketLossDiff = AvgPacketLossAgainstBest;
+	
+	// Packet Loss takes precedent if it's worsened, no amount of latency improvement will result in better network quality
+	if (AvgPacketLossAgainstBest > PacketLossDiffThreshold)
+	{
+		return ENetworkQualityDifference::QualityIsWorse;
+	}
+
+	if (AvgPingDiffAgainstBest > PingDiffThreshold)
+	{
+		return ENetworkQualityDifference::QualityIsWorse;
+	}
+
+	if (AvgPingDiffAgainstBest < -PingDiffThreshold)
+	{
+		return ENetworkQualityDifference::QualityIsBetter;
+	}
+
+	return ENetworkQualityDifference::QualityIsEqual;
+}
+
+void FDownlinkBandwidthManager::ResetReactiveState()
+{
+	ReactiveBandwidthWindowList.Reset();
+	CurrentWindowIndex = 0;
+	PrevWindowIndex = -1;
+	CurrentWindowProbeStateDirection = UE::BandwidthManager::EReactiveGameplayProtectionProbeStateDirection::DecreasingBandwidth;
+	CurrentWindowProbeStateBandwidthRatingSegment = FMath::Max(0, DefinedConfig.ReactiveGameplayNumRatingSegments - 1);
+	ReactiveProtectionBandwidthLimitKbps = 0.0;
+	BestAvgPing = 0.0f;
+	BestAvgPacketLoss = 0.0f;
+}
+
+void FDownlinkBandwidthManager::AccumulateReactiveProtectionTelemetry(const UE::BandwidthManager::FReactiveBandwidthWindowMeasurement& CompletedWindow, bool bPingDiffEvaluated, bool bDecreasedForWorseQuality)
+{
+	UE::TScopeLock Lock(Mutex);
+
+	if (CurrentGameplayPriorityState != UE::BandwidthManager::EBandwidthDistributionPriorityState::InGameplay || !DefinedConfig.EnableReactiveGameplayProtection)
+	{
+		return;
+	}
+
+	// The first window after a reset has no target, and no reactive limit applied during it
+	const int32 Rating = CompletedWindow.TargetBandwidthRating;
+	if (!BandwidthRatingThresholdKbpsList.IsValidIndex(Rating))
+	{
+		return;
+	}
+
+	const int32 TargetKbps = BandwidthRatingThresholdKbpsList[Rating];
+
+	++TelemetryReactiveWindowCount;
+	TelemetryReactiveTargetKbpsSum += TargetKbps;
+
+	if (CapKbps > 0)
+	{
+		TelemetryReactiveTargetCapPercentSum += static_cast<double>(TargetKbps) / static_cast<double>(CapKbps) * 100.0;
+		++TelemetryReactiveTargetCapPercentSampleCount;
+	}
+
+	if (Rating == BandwidthRatingThresholdKbpsList.Num() - 1)
+	{
+		++TelemetryReactiveMaxRatingCount;
+	}
+	if (Rating == 0)
+	{
+		++TelemetryReactiveMinRatingCount;
+	}
+
+	if (TelemetryReactiveRatingWindowCounts.Num() <= Rating)
+	{
+		TelemetryReactiveRatingWindowCounts.SetNumZeroed(Rating + 1);
+	}
+	++TelemetryReactiveRatingWindowCounts[Rating];
+
+	const bool bLowBandwidthUsage = CompletedWindow.AvgBandwidthUsageKbps <= TargetKbps * 0.1;
+	if (bLowBandwidthUsage)
+	{
+		TelemetryReactiveLowUsagePingSum += CompletedWindow.AvgPing;
+		++TelemetryReactiveLowUsageWindowCount;
+	}
+	else if (bPingDiffEvaluated)
+	{
+		TelemetryReactivePingDiffSum += CompletedWindow.AvgPingDiff;
+		++TelemetryReactivePingDiffSampleCount;
+	}
+
+	if (bDecreasedForWorseQuality)
+	{
+		TelemetryReactiveWorseQualityPingSum += CompletedWindow.AvgPing;
+		++TelemetryReactiveWorseQualityWindowCount;
+	}
+}
+
 void FDownlinkBandwidthManager::RecordGameplayBandwidthProtectionScoring(const UE::BandwidthManager::FGameplayBandwidthProtectionScoring& NewGameplayBandwidthScoring)
 {
 	const float PacketLossSimVariationRange = DLBW::GProtectionSimulationVarianceProportion;
@@ -689,6 +1173,8 @@ void FDownlinkBandwidthManager::RecordGameplayBandwidthProtectionScoring(const U
 	const bool bShouldUseSimulationValue = DLBW::GSimulateGameplayProtectionPacketLossProportion > 0.0f || bIsSimulatingLatency;
 
 	CurrentGameplayNetworkingScore = (bShouldUseSimulationValue) ? SimulationScore : NewGameplayBandwidthScoring;
+
+	CalculateReactiveGameplayBandwidth(NewGameplayBandwidthScoring.LocalExactPing, NewGameplayBandwidthScoring.PacketLossProportion, FPlatformTime::Seconds());
 }
 
 void FDownlinkBandwidthManager::SetIncomingBandwidthCap(int32 InKbps)
@@ -706,6 +1192,31 @@ void FDownlinkBandwidthManager::SetIncomingBandwidthCap(int32 InKbps)
 
 		// a change to the cap value means we need to perform a full re-distribution
 		GeneratePriorityBucketMap();
+
+		UpdateReactiveRatingThresholds();
+	}
+}
+
+void FDownlinkBandwidthManager::UpdateReactiveRatingThresholds()
+{
+	// Calculate BandwidthRatings based on existing Cap
+	const int32 NumRatingSegments = FMath::Max(2, DefinedConfig.ReactiveGameplayNumRatingSegments);
+	BandwidthRatingThresholdKbpsList.Init(0, NumRatingSegments);
+	const int32 BottomRatingSegmentKbps = FMath::Min(DefinedConfig.ReactiveGameplayLowestRatingSegmentKbps, FMath::Max(CapKbps, 0));
+	const int32 CapKbpsMinusMinimum = FMath::Max(CapKbps - BottomRatingSegmentKbps, 0);
+	for (int32 i = 0; i < NumRatingSegments; i++)
+	{
+		float Factor = static_cast<float>(i) / static_cast<float>(NumRatingSegments-1);
+		BandwidthRatingThresholdKbpsList[i] = BottomRatingSegmentKbps + ((CapKbpsMinusMinimum) * FMath::Pow(Factor, DefinedConfig.ReactiveGameplayThresholdRatingExponent));
+		UE_LOGF(LogDownlinkBandwidthManagerReactiveGameplay, Log, "BandwidthRating[%i] = %i", i, BandwidthRatingThresholdKbpsList[i]);
+	}
+
+	CurrentWindowProbeStateBandwidthRatingSegment = FMath::Min(CurrentWindowProbeStateBandwidthRatingSegment, NumRatingSegments - 1);
+
+	// Zero means no window has completed yet, so there is no limit to refresh
+	if (ReactiveProtectionBandwidthLimitKbps > 0.0)
+	{
+		ReactiveProtectionBandwidthLimitKbps = BandwidthRatingThresholdKbpsList[CurrentWindowProbeStateBandwidthRatingSegment];
 	}
 }
 
@@ -781,8 +1292,21 @@ void FDownlinkBandwidthManager::UpdateServiceUtilizationBandwidth(const UE::Band
 		if (NewUtilizationAmountKbps >= 0)
 		{
 			Service->BandwidthUtilizedByServiceKbps = NewUtilizationAmountKbps;
+			RecalculateCurrentBandwidthUsage();
 		}
 	}
+}
+
+// TODO: include the actual gameplay bandwidth in the usage, as well as the services
+void FDownlinkBandwidthManager::RecalculateCurrentBandwidthUsage()
+{
+	int64 TotalUtilizationKbps = 0;
+	for (const TPair<UE::BandwidthManager::FServiceHandleID, FManagedService>& ServicePair : TrackedServices)
+	{
+		TotalUtilizationKbps += ServicePair.Value.BandwidthUtilizedByServiceKbps;
+	}
+
+	CurrentBandwidthUsageKbps = static_cast<double>(TotalUtilizationKbps);
 }
 
 UE::BandwidthManager::FServiceHandleID FDownlinkBandwidthManager::RegisterMonitoredService(
@@ -829,6 +1353,7 @@ void FDownlinkBandwidthManager::UnregisterMonitoredService(UE::BandwidthManager:
 	{
 		ServiceID = UE_INVALID_BANDWIDTH_SERVICE_HANDLE;
 		GeneratePriorityBucketMap();
+		RecalculateCurrentBandwidthUsage();
 	}
 }
 
@@ -1121,6 +1646,12 @@ int32 FDownlinkBandwidthManager::GetCurrentMaxAvailableBandwidthInBytes()
 	}
 
 	AvailableBandwidthKbps = CapKbps - ReductionToUse;
+
+	if (DefinedConfig.EnableReactiveGameplayProtection && ReactiveProtectionBandwidthLimitKbps > 0 && CurrentGameplayPriorityState == UE::BandwidthManager::EBandwidthDistributionPriorityState::InGameplay)
+	{
+		AvailableBandwidthKbps = FMath::Max( MinReservedGameplayBandwidthKbps, ReactiveProtectionBandwidthLimitKbps - ReservedGameplayBandwidthInKbpsToUse);
+		UE_LOGF(LogDownlinkBandwidthManagerReactiveGameplay, VeryVerbose, "Setting AvailableBandwidthKbps: %i", AvailableBandwidthKbps);
+	}
 
 	// Overflow and negative value protection for byte conversion
 	constexpr int32 IntMax = TNumericLimits<int32>::Max(); 
@@ -1665,6 +2196,118 @@ void FDownlinkBandwidthManager::Log(bool bPrint)
 
 		UE_LOGF(LogDownlinkBandwidthManager, Log, "FDownlinkBandwidthManager Logging Complete.");
 	}
+
+	LogReactiveGameplayProtection(bPrint);
+}
+
+void FDownlinkBandwidthManager::LogReactiveGameplayProtection(bool bPrint)
+{
+	using namespace UE::BandwidthManager;
+
+	constexpr const FStringView CategoryName = TEXT("Reactive Gameplay Protection");
+	constexpr const float CategoryScale = 1.75f;
+	constexpr const float EntryScale = 1.0f;
+	const FColor CategoryColor = FColor::Emerald;
+	const FColor EntryColor = FColor::Cyan;
+	const FColor HighlightColor = FColor::Yellow;
+	TArray<FString> LogText;
+
+	auto WriteLogEntry = [bPrint, &LogText, &CategoryName](const FString& Message, float Scale, FColor Color, bool bIsSubHeader = false)
+		{
+			IClientBandwidthGlobalDelegates::AddTextToDebugDisplay(CategoryName, Message, Scale, Color, bIsSubHeader);
+			if (bPrint)
+			{
+				LogText.Add(Message);
+			}
+		};
+
+	auto GetDirectionColor = [](EReactiveGameplayProtectionProbeStateDirection Direction)
+		{
+			switch (Direction)
+			{
+			case EReactiveGameplayProtectionProbeStateDirection::DecreasingBandwidth:
+				return FColor::Red;
+			case EReactiveGameplayProtectionProbeStateDirection::IncreasingBandwidth:
+				return FColor::Green;
+			default:
+				return FColor::Yellow;
+			}
+		};
+
+	const double CurrentTime = FPlatformTime::Seconds();
+
+	auto WriteWindowEntries = [&](const FReactiveBandwidthWindowMeasurement& Window, int32 WindowIndex)
+		{
+			WriteLogEntry(FString::Printf(TEXT("Window Index: %i, Age: %.1f s, Samples: %i"), WindowIndex, CurrentTime - Window.StartTimestamp, Window.SampleCount), EntryScale, EntryColor);
+			WriteLogEntry(FString::Printf(TEXT("Avg Ping: %.2f ms, Baseline Ping: %.2f ms"), Window.AvgPing, Window.BaselinePing), EntryScale, EntryColor);
+			WriteLogEntry(FString::Printf(TEXT("Avg Ping Diff: %.2f ms"), Window.AvgPingDiff), EntryScale, EntryColor);
+			WriteLogEntry(FString::Printf(TEXT("Avg Packet Loss: %.2f%%, Avg Packet Loss Diff: %+.2f%%"), Window.AvgPacketLoss * 100.0f, Window.AvgPacketLossDiff * 100.0f), EntryScale, EntryColor);
+			WriteLogEntry(FString::Printf(TEXT("Avg Bandwidth Usage: %.0f Kbps"), Window.AvgBandwidthUsageKbps), EntryScale, EntryColor);
+			WriteLogEntry(FString::Printf(TEXT("Target Rating: %i, Actual Rating: %i"), Window.TargetBandwidthRating, Window.ActualBandwidthRating), EntryScale, EntryColor);
+		};
+
+	IClientBandwidthGlobalDelegates::ClearDebugInfoForTick(CategoryName);
+
+	WriteLogEntry(TEXT("Reactive Gameplay Protection State:"), CategoryScale, CategoryColor, true);
+
+	WriteLogEntry(FString::Printf(TEXT("Enabled: %ls"), DefinedConfig.EnableReactiveGameplayProtection ? TEXT("True") : TEXT("False")), EntryScale, EntryColor);
+	WriteLogEntry(FString::Printf(TEXT("Bandwidth Direction: %ls"), *LexToString(CurrentWindowProbeStateDirection)), EntryScale, GetDirectionColor(CurrentWindowProbeStateDirection));
+	WriteLogEntry(FString::Printf(TEXT("Current Bandwidth Rating: %i, Current Usage: %.0f Kbps"), CurrentWindowProbeStateBandwidthRatingSegment, CurrentBandwidthUsageKbps), EntryScale, EntryColor);
+	WriteLogEntry(FString::Printf(TEXT("Bandwidth Limit: %.0f Kbps"), ReactiveProtectionBandwidthLimitKbps), EntryScale, EntryColor);
+	WriteLogEntry(FString::Printf(TEXT("Packet Loss Diff Threshold: %.2f%%"), DefinedConfig.ReactiveGameplayPacketLossThreshold * 100.0f), EntryScale, EntryColor);
+	WriteLogEntry(FString::Printf(TEXT("BestAvgPing: %.2f BestAvgPacketLoss: %.2f%%"), BestAvgPing, BestAvgPacketLoss), EntryScale, EntryColor);
+
+	WriteLogEntry(TEXT("Bandwidth Ratings:"), CategoryScale, CategoryColor, true);
+
+	if (BandwidthRatingThresholdKbpsList.IsEmpty())
+	{
+		WriteLogEntry(TEXT("No ratings, bandwidth cap is not set"), EntryScale, EntryColor);
+	}
+
+	for (int32 Index = 0; Index < BandwidthRatingThresholdKbpsList.Num(); ++Index)
+	{
+		const bool bIsCurrentRating = Index == CurrentWindowProbeStateBandwidthRatingSegment;
+		WriteLogEntry(FString::Printf(TEXT("%ls Rating %i: %i Kbps"), bIsCurrentRating ? TEXT(">") : TEXT(" "), Index, BandwidthRatingThresholdKbpsList[Index]), EntryScale, bIsCurrentRating ? HighlightColor : EntryColor);
+	}
+
+	WriteLogEntry(TEXT("Current Window:"), CategoryScale, CategoryColor, true);
+
+	if (ReactiveBandwidthWindowList.IsValidIndex(CurrentWindowIndex))
+	{
+		WriteWindowEntries(ReactiveBandwidthWindowList[CurrentWindowIndex], CurrentWindowIndex);
+	}
+	else
+	{
+		WriteLogEntry(TEXT("No window recorded"), EntryScale, EntryColor);
+	}
+
+	WriteLogEntry(TEXT("Previous Window:"), CategoryScale, CategoryColor, true);
+
+	if (ReactiveBandwidthWindowList.IsValidIndex(PrevWindowIndex) && PrevWindowIndex != CurrentWindowIndex)
+	{
+		WriteWindowEntries(ReactiveBandwidthWindowList[PrevWindowIndex], PrevWindowIndex);
+
+		if (ReactiveBandwidthWindowList.IsValidIndex(CurrentWindowIndex))
+		{
+			const float BestAvgPingDiff = ReactiveBandwidthWindowList[CurrentWindowIndex].AvgPing - BestAvgPing;
+			WriteLogEntry(FString::Printf(TEXT("Best Avg Ping Change (Current - Best): %+.2f ms"), BestAvgPingDiff), EntryScale, EntryColor);
+
+			const float BestAvgPacketLossDiff = ReactiveBandwidthWindowList[CurrentWindowIndex].AvgPacketLoss - BestAvgPacketLoss;
+			WriteLogEntry(FString::Printf(TEXT("Best Avg Packet Loss Change (Current - Best): %+.2f%%"), BestAvgPacketLossDiff * 100.0f), EntryScale, EntryColor);
+		}
+	}
+	else
+	{
+		WriteLogEntry(TEXT("No window recorded"), EntryScale, EntryColor);
+	}
+
+	if (bPrint)
+	{
+		for (const FString& Text : LogText)
+		{
+			UE_LOGF(LogDownlinkBandwidthManager, Log, "%ls", *Text);
+		}
+	}
 }
 
 int32 FDownlinkBandwidthManager::GetNumRegisteredServices() const
@@ -1708,6 +2351,54 @@ FBandwidthAllocatorTelemetry FDownlinkBandwidthManager::GetTelemetrySnapshot() c
 			const double InvDeltaSampleCount = 1.0 / static_cast<double>(TelemetryGameplayScoreDeltaSampleCount);
 			Telemetry.AverageGameplayNetworkingScoreDeltaPercentage = static_cast<float>(TelemetryGameplayScoreDeltaSum * InvDeltaSampleCount * 100.0);
 		}
+
+		// Windows have a fixed length, so the proportion of windows is the proportion of gameplay time
+		Telemetry.ReactiveWindowCount = TelemetryReactiveWindowCount;
+		if (TelemetryReactiveWindowCount > 0)
+		{
+			const double InvWindowCount = 1.0 / static_cast<double>(TelemetryReactiveWindowCount);
+			Telemetry.ReactiveAverageTargetBandwidthKbps = static_cast<int32>(TelemetryReactiveTargetKbpsSum * InvWindowCount);
+			Telemetry.ReactivePercentageTimeAtMaxRating = static_cast<float>(TelemetryReactiveMaxRatingCount * InvWindowCount * 100.0);
+			Telemetry.ReactivePercentageTimeAtMinRating = static_cast<float>(TelemetryReactiveMinRatingCount * InvWindowCount * 100.0);
+
+			// Ties go to the lowest rating
+			int32 MostCommonRatingCount = 0;
+			for (int32 Rating = 0; Rating < TelemetryReactiveRatingWindowCounts.Num(); ++Rating)
+			{
+				if (TelemetryReactiveRatingWindowCounts[Rating] > MostCommonRatingCount)
+				{
+					MostCommonRatingCount = TelemetryReactiveRatingWindowCounts[Rating];
+					Telemetry.ReactiveMostCommonRating = Rating;
+				}
+			}
+		}
+
+		if (TelemetryReactiveTargetCapPercentSampleCount > 0)
+		{
+			Telemetry.ReactiveAverageTargetCapPercentage = static_cast<float>(TelemetryReactiveTargetCapPercentSum / static_cast<double>(TelemetryReactiveTargetCapPercentSampleCount));
+		}
+
+		if (TelemetryReactivePingDiffSampleCount > 0)
+		{
+			Telemetry.ReactiveAveragePingDiffMs = static_cast<float>(TelemetryReactivePingDiffSum / static_cast<double>(TelemetryReactivePingDiffSampleCount));
+		}
+
+		Telemetry.ReactiveLowUsageWindowCount = TelemetryReactiveLowUsageWindowCount;
+		if (TelemetryReactiveLowUsageWindowCount > 0)
+		{
+			Telemetry.ReactiveAveragePingLowUsageMs = static_cast<float>(TelemetryReactiveLowUsagePingSum / static_cast<double>(TelemetryReactiveLowUsageWindowCount));
+		}
+
+		Telemetry.ReactiveWorseQualityWindowCount = TelemetryReactiveWorseQualityWindowCount;
+		if (TelemetryReactiveWorseQualityWindowCount > 0)
+		{
+			Telemetry.ReactiveAveragePingWorseQualityMs = static_cast<float>(TelemetryReactiveWorseQualityPingSum / static_cast<double>(TelemetryReactiveWorseQualityWindowCount));
+		}
+
+		if (TelemetryReactiveLowUsageWindowCount > 0 && TelemetryReactiveWorseQualityWindowCount > 0)
+		{
+			Telemetry.ReactivePingImprovementUnderLowBandwidthMs = Telemetry.ReactiveAveragePingWorseQualityMs - Telemetry.ReactiveAveragePingLowUsageMs;
+		}
 	}
 	
 	Telemetry.bEnforcing = HasValueEnforcementPassed();
@@ -1722,6 +2413,8 @@ FBandwidthAllocatorTelemetry FDownlinkBandwidthManager::GetTelemetrySnapshot() c
 	Telemetry.PingVarianceHardPercentage = DefinedConfig.GameplayQualityPaddingLatencyUpper * 100.0f;
 
 	Telemetry.GameplayNetworkingScoreDeltaPercentage = DefinedConfig.GameplayQualityScoringDelta * 100.0f;
+
+	Telemetry.bIsReactiveGameplayProtectionEnabled = DefinedConfig.EnableReactiveGameplayProtection;
 
 	IBandwidthMeasurementToolFeature* MeasurementTool = GetMeasurementToolFeature();
 	if (LastMeasurementTimeSec > 0.0 && MeasurementTool)
@@ -1807,6 +2500,24 @@ void FDownlinkBandwidthManager::ResetTelemetryCounters()
 	TelemetryGameplaySampleCount = 0;
 	TelemetryGameplayPaddingActiveCount = 0;
 	TelemetryGameplayScoreDeltaSampleCount = 0;
+
+	ResetReactiveTelemetryCounters();
 }
 
+void FDownlinkBandwidthManager::ResetReactiveTelemetryCounters()
+{
+	TelemetryReactiveWindowCount = 0;
+	TelemetryReactiveTargetCapPercentSum = 0.0;
+	TelemetryReactiveTargetCapPercentSampleCount = 0;
+	TelemetryReactiveTargetKbpsSum = 0.0;
+	TelemetryReactiveMaxRatingCount = 0;
+	TelemetryReactiveMinRatingCount = 0;
+	TelemetryReactiveRatingWindowCounts.Reset();
+	TelemetryReactivePingDiffSum = 0.0;
+	TelemetryReactivePingDiffSampleCount = 0;
+	TelemetryReactiveLowUsagePingSum = 0.0;
+	TelemetryReactiveLowUsageWindowCount = 0;
+	TelemetryReactiveWorseQualityPingSum = 0.0;
+	TelemetryReactiveWorseQualityWindowCount = 0;
+}
 

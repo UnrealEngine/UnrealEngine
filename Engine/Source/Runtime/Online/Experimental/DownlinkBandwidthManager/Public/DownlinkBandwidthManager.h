@@ -9,6 +9,7 @@
 #include "ProfilingDebugging/CsvProfilerConfig.h"
 
 UE_API DECLARE_LOG_CATEGORY_EXTERN(LogDownlinkBandwidthManager, Log, All);
+UE_API DECLARE_LOG_CATEGORY_EXTERN(LogDownlinkBandwidthManagerReactiveGameplay, Log, All);
 
 #if CSV_PROFILER_STATS
 #include "ProfilingDebugging/CsvProfiler.h"
@@ -27,6 +28,7 @@ namespace UE::DownlinkBandwidthAllocator::Tests
 {
 	struct FBandwidthAllocatorTestFixture;
 	struct FEngineTestBandwidthAllocatorTestFixture;
+	struct FDownlinkBandwidthManagerTestAccessor;
 }
 
 namespace UE::BandwidthManager
@@ -43,6 +45,20 @@ namespace UE::BandwidthManager
 	{
 		InGameplay,
 		IdleGameplay
+	};
+
+	enum EReactiveGameplayProtectionProbeStateDirection : uint8
+	{
+		DecreasingBandwidth = 0,
+		HoldingBandwidth = 1,
+		IncreasingBandwidth = 2
+	};
+
+	enum ENetworkQualityDifference : uint8
+	{
+		QualityIsWorse = 0,
+		QualityIsEqual = 1,
+		QualityIsBetter = 2
 	};
 
 	typedef int32 FServiceHandleID;
@@ -83,6 +99,21 @@ namespace UE::BandwidthManager
 		float PacketLossProportion = 0.0f;
 		float BaselinePingMS = 0.0f;
 		float AveragePingVarianceMS = 0.0f;
+		float LocalExactPing = 0.0f;
+	};
+
+	struct FReactiveBandwidthWindowMeasurement
+	{
+		double StartTimestamp = 0.0;
+		float AvgPing = 0.0f;
+		float AvgPingDiff = 0.0f;
+		float BaselinePing = 0.0f;
+		float AvgPacketLoss = 0.0f;
+		float AvgPacketLossDiff = 0.0f;
+		float AvgBandwidthUsageKbps = 0.0f;
+		int32 SampleCount = 0;
+		int32 TargetBandwidthRating = -1;
+		int32 ActualBandwidthRating = -1;
 	};
 
 	struct FPriorityBucket
@@ -129,6 +160,15 @@ namespace UE::BandwidthManager
 		TypeWrapper<float> GameplayQualityScoringDelta{};
 		TypeWrapper<float> GameplayProtectionRecoveryTimeInSeconds{};
 		TypeWrapper<float> GameplayQualityPaddingStepExp{};
+		TypeWrapper<bool> EnableReactiveGameplayProtection{};
+		TypeWrapper<int32> ReactiveGameplayWindowCount{};
+		TypeWrapper<float> ReactiveGameplayWindowTimeSeconds{};
+		TypeWrapper<int32> ReactiveGameplayNumRatingSegments{};
+		TypeWrapper<int32> ReactiveGameplayLowestRatingSegmentKbps{};
+		TypeWrapper<float> ReactiveGameplayThresholdRatingExponent{};
+		TypeWrapper<float> ReactiveGameplayPingDiffMinimumMs{};
+		TypeWrapper<float> ReactiveGameplayPingDiffProportion{};
+		TypeWrapper<float> ReactiveGameplayPacketLossThreshold{};
 	};
 }
 
@@ -189,6 +229,25 @@ struct FBandwidthAllocatorTelemetry
 	float GameplayNetworkingScoreDeltaPercentage = 0.0f;
 	int32 AdditionalGameplayBandwidthPaddingKbps = 0;
 	float PercentageTimeActivePadding = 0.0f;
+
+	// Reactive Gameplay Protection Metrics, averaged over the reactive windows completed during gameplay
+	bool bIsReactiveGameplayProtectionEnabled = false;
+	int32 ReactiveWindowCount = 0;
+	float ReactiveAverageTargetCapPercentage = 0.0f;
+	int32 ReactiveAverageTargetBandwidthKbps = 0;
+	float ReactivePercentageTimeAtMaxRating = 0.0f;
+	float ReactivePercentageTimeAtMinRating = 0.0f;
+	int32 ReactiveMostCommonRating = -1;
+	// Current window minus best window, only counted for windows whose bandwidth usage exceeded 10% of the target bandwidth
+	float ReactiveAveragePingDiffMs = 0.0f;
+	// Windows whose bandwidth usage was at most 10% of the target bandwidth
+	int32 ReactiveLowUsageWindowCount = 0;
+	float ReactiveAveragePingLowUsageMs = 0.0f;
+	// Windows where network quality was worse and the decision stepped the rating down, including windows already at the lowest rating
+	int32 ReactiveWorseQualityWindowCount = 0;
+	float ReactiveAveragePingWorseQualityMs = 0.0f;
+	// Worse quality average minus low usage average, so a positive value means ping was lower under low bandwidth usage. Only set when both counts are non-zero.
+	float ReactivePingImprovementUnderLowBandwidthMs = 0.0f;
 
 	// Measurement quality
 	bool bMeasurementSuccess = false;
@@ -252,6 +311,12 @@ protected:
 	 * Unregisters every registered service as well
 	 */
 	UE_API void ResetInternalState();
+
+	/**
+	 * Clears the gameplay protection state that depends on the connected server, both adaptive and reactive.
+	 * Keeps registered services, the cap, config, measurements, the current bandwidth usage, and telemetry.
+	 */
+	UE_API void ResetForNewServerConnection();
 
 	// Service Initialization and registration with Distribution Manager, FOnBandwidthUpdate will report back in Kbps 
 	UE_API UE::BandwidthManager::FServiceHandleID RegisterMonitoredService(
@@ -381,11 +446,17 @@ private:
 	// Sorts TrackedServices in ascending priority for the current gameplay priority state. Expects Mutex to be held.
 	void SortTrackedServicesByPriority();
 
+	// Sets CurrentBandwidthUsageKbps to the sum of the utilization each tracked service reported. Expects Mutex to be held.
+	void RecalculateCurrentBandwidthUsage();
+
 	// Source of Bandwidth Assignment
 	void DistributeBandwidth(int32 CurrentBandwidthBudgetInBytes);
 
 	// Called when services are altered to maintain PriorityBucketMapping
 	void GeneratePriorityBucketMap();
+
+	// Calculates the bandwidth limits for each Reactive Bucket
+	void UpdateReactiveRatingThresholds();
 
 	// Helper function to get priority based on CurrentGameplayPriority
 	UE::BandwidthManager::EBandwidthPriority GetPriorityValueForService(const FManagedService& MonitoredService) const;
@@ -408,6 +479,13 @@ private:
 	// Adds one sample to the gameplay protection telemetry averages.
 	void AccumulateGameplayProtectionTelemetry();
 
+	// Adds one completed reactive window to the reactive protection telemetry. bPingDiffEvaluated is false when the window skipped the network quality comparison.
+	// bDecreasedForWorseQuality is true when the comparison found worse quality and the decision stepped the rating down.
+	void AccumulateReactiveProtectionTelemetry(const UE::BandwidthManager::FReactiveBandwidthWindowMeasurement& CompletedWindow, bool bPingDiffEvaluated, bool bDecreasedForWorseQuality);
+
+	// Zeroes the reactive protection telemetry. The caller must hold Mutex.
+	void ResetReactiveTelemetryCounters();
+
 	// Maps Packet loss to thresholds for scoring
 	float ScorePacketLossAccordingToThresholds() const;
 
@@ -419,6 +497,19 @@ private:
 
 	// Binds for completed measurements as soon as a measurement tool registers itself
 	void HandleModularFeatureRegistered(const FName& Type, IModularFeature* Feature);
+
+	// Adds one ping and packet loss sample to the current reactive window, and completes the window once its time has passed. CurrentTime is in FPlatformTime::Seconds.
+	// Exported so the automation tests can drive it with a controlled time.
+	UE_API void CalculateReactiveGameplayBandwidth(float CurrentPing, float CurrentPacketLoss, double CurrentTime);
+
+	// Returns the reactive windows and probe state to how Initialize leaves them
+	void ResetReactiveState();
+
+	// Writes the Reactive Gameplay Protection ratings, windows, and probe direction to their own debug display category
+	void LogReactiveGameplayProtection(bool bPrint);
+
+	// Compare the CurrentWindow's Ping/PacketLoss stats against Best and determine if the network quality is better, worse or equal. Updates the Diff stats in CurrentWindow.
+	UE::BandwidthManager::ENetworkQualityDifference CalculateNetworkQualityChange(UE::BandwidthManager::FReactiveBandwidthWindowMeasurement& CurrentWindow, float InBestAvgPing, float InBestAvgPacketLoss);
 
 	mutable FTransactionallySafeCriticalSection Mutex;
 
@@ -441,6 +532,18 @@ private:
 
 	// The most current scoring metrics from the local player to average against for threshold comparison
 	UE::BandwidthManager::FGameplayBandwidthProtectionScoring CurrentGameplayNetworkingScore;
+
+	// Reactive Bandwidth Window Measurements
+	TArray<UE::BandwidthManager::FReactiveBandwidthWindowMeasurement> ReactiveBandwidthWindowList;
+	int32 CurrentWindowIndex = 0;
+	int32 PrevWindowIndex = -1;
+	UE::BandwidthManager::EReactiveGameplayProtectionProbeStateDirection CurrentWindowProbeStateDirection = UE::BandwidthManager::EReactiveGameplayProtectionProbeStateDirection::DecreasingBandwidth;
+	int32 CurrentWindowProbeStateBandwidthRatingSegment = 0;
+	TArray<int32> BandwidthRatingThresholdKbpsList;
+	double ReactiveProtectionBandwidthLimitKbps = 0.0;
+	double CurrentBandwidthUsageKbps = 0.0;
+	float BestAvgPing = 0.0f;
+	float BestAvgPacketLoss = 0.0f;
 
 	// The last frames 0-1 evaluation of gameplay performance to determine GameplayBandwidthQualityPaddingKbps
 	float PreviousGameplayPerformanceProportion = 0.0f;
@@ -483,6 +586,21 @@ private:
 	int32 TelemetryGameplaySampleCount = 0;
 	int32 TelemetryGameplayPaddingActiveCount = 0; //Count where additional gameplay padding is greater than 0
 	int32 TelemetryGameplayScoreDeltaSampleCount = 0; // Count where ScoreDelta is non-zero
+
+	// Running sums for the reactive protection averages (accumulated between analytics flushes, one sample per completed gameplay window)
+	int32 TelemetryReactiveWindowCount = 0;
+	double TelemetryReactiveTargetCapPercentSum = 0.0;
+	int32 TelemetryReactiveTargetCapPercentSampleCount = 0; // Count where CapKbps was set
+	double TelemetryReactiveTargetKbpsSum = 0.0;
+	int32 TelemetryReactiveMaxRatingCount = 0;
+	int32 TelemetryReactiveMinRatingCount = 0;
+	TArray<int32> TelemetryReactiveRatingWindowCounts; // Indexed by rating
+	double TelemetryReactivePingDiffSum = 0.0;
+	int32 TelemetryReactivePingDiffSampleCount = 0;
+	double TelemetryReactiveLowUsagePingSum = 0.0;
+	int32 TelemetryReactiveLowUsageWindowCount = 0;
+	double TelemetryReactiveWorseQualityPingSum = 0.0;
+	int32 TelemetryReactiveWorseQualityWindowCount = 0;
 
 	// Timestamp of the last completed measurement (FPlatformTime::Seconds)
 	double LastMeasurementTimeSec = 0.0;
@@ -529,6 +647,7 @@ private:
 	friend class UDownlinkBandwidthAllocatorSubsystem;
 	friend struct UE::DownlinkBandwidthAllocator::Tests::FBandwidthAllocatorTestFixture;
 	friend struct UE::DownlinkBandwidthAllocator::Tests::FEngineTestBandwidthAllocatorTestFixture;
+	friend struct UE::DownlinkBandwidthAllocator::Tests::FDownlinkBandwidthManagerTestAccessor;
 };
 
 #undef UE_API

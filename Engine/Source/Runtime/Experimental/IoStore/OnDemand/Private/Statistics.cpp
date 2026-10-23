@@ -21,6 +21,7 @@
 #include "Logging/StructuredLog.h"
 #include "OnDemandHttpIoDispatcher.h"
 #include "Templates/Requires.h"
+#include "DownlinkBandwidthAllocatorInterface.h"
 
 LLM_DEFINE_TAG(Ias);
 
@@ -1310,6 +1311,15 @@ void FOnDemandIoBackendStats::UpdateHttpThroughputStats()
 
 	GHttpThroughputBytes.Add(Bytes);
 	GHttpThroughputTimeMs.Add(TimeMs);
+
+#if !UE_SERVER
+	if (FDownlinkBandwidthAllocatorInterface* BAInterface = FDownlinkBandwidthAllocatorInterface::GetInterface())
+	{
+		const double ThroughputRateBPS = TimeMs > 0 ? static_cast<double>(Bytes) / (static_cast<double>(TimeMs) / 1000.0) : 0.0;
+		const int32 ThroughputRateKbps = FMath::RoundToInt32(ThroughputRateBPS / UE::BandwidthAllocatorInterface::KilobitsToBytesConversionValue);
+		BAInterface->ReportBandwidthUtilizationKbps(TEXT("HttpDispatcher"), ThroughputRateKbps);
+	}
+#endif // !UE_SERVER
 }
 
 void FOnDemandIoBackendStats::PrintPeriodicLogging()

@@ -2,8 +2,11 @@
 
 #include "DownlinkBandwidthAllocatorSubsystem.h"
 #include "DownlinkBandwidthServiceConfig.h"
+#include "Engine/Engine.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/GameInstance.h"
+#include "Engine/NetworkDelegates.h"
+#include "Engine/PendingNetGame.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "Misc/App.h"
@@ -60,6 +63,8 @@ void UDownlinkBandwidthAllocatorSubsystem::Initialize(FSubsystemCollectionBase& 
 	check(IsInGameThread());
 
 	RegisteredInstances.Add(this);
+	PendingNetGameConnectionCreatedHandle = FNetDelegates::OnPendingNetGameConnectionCreated.AddUObject(this, &ThisClass::HandlePendingNetGameConnectionCreated);
+
 	if (!ActiveInstance.IsValid())
 	{
 		AcquireOwnership();
@@ -68,6 +73,9 @@ void UDownlinkBandwidthAllocatorSubsystem::Initialize(FSubsystemCollectionBase& 
 
 void UDownlinkBandwidthAllocatorSubsystem::Deinitialize()
 {
+	FNetDelegates::OnPendingNetGameConnectionCreated.Remove(PendingNetGameConnectionCreatedHandle);
+	PendingNetGameConnectionCreatedHandle.Reset();
+
 	RegisteredInstances.RemoveAll([this](const TWeakObjectPtr<ThisClass>& P) { return !P.IsValid() || P.Get() == this; });
 
 	if (bIsOwner)
@@ -502,4 +510,26 @@ void UDownlinkBandwidthAllocatorSubsystem::Tick()
 {
 	// This needs to be set before tick so gameplay allocations correctly reserve for replication
 	SetReservedGameplayBandwidthCap();
+}
+
+void UDownlinkBandwidthAllocatorSubsystem::HandlePendingNetGameConnectionCreated(UPendingNetGame* PendingNetGame)
+{
+	// The manager is shared by every game instance in the process, so only the owner resets it
+	if (!bIsOwner)
+	{
+		return;
+	}
+
+	// The delegate is global, so ignore connections that other game instances start in PIE
+	const FWorldContext* WorldContext = GEngine ? GEngine->GetWorldContextFromPendingNetGame(PendingNetGame) : nullptr;
+	if (WorldContext == nullptr || WorldContext->OwningGameInstance != GetGameInstance())
+	{
+		return;
+	}
+
+	if (FDownlinkBandwidthManager* DBManager = FDownlinkBandwidthManager::Get())
+	{
+		UE_LOGF(LogDownlinkBandwidthAllocator, Log, "Connecting to %ls, resetting per-server bandwidth state", *PendingNetGame->URL.ToString());
+		DBManager->ResetForNewServerConnection();
+	}
 }

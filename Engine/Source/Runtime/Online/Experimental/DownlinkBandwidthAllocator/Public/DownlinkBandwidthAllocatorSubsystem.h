@@ -14,6 +14,8 @@
 
 #define UE_API DOWNLINKBANDWIDTHALLOCATOR_API
 
+class UPendingNetGame;
+
 UE_API DECLARE_LOG_CATEGORY_EXTERN(LogDownlinkBandwidthAllocator, Log, All);
 
 /**
@@ -75,6 +77,9 @@ protected:
 	// Queries for the local player controller and sets the reserved gameplay bandwidth for BA
 	void SetReservedGameplayBandwidthCap();
 
+	// Resets the per-server state on the manager when the owning game instance starts to connect to a server
+	void HandlePendingNetGameConnectionCreated(UPendingNetGame* PendingNetGame);
+
 	// Called when this instance becomes the owner, after process-level allocator initialization has completed
 	virtual void OnAllocatorInitialized() {}
 
@@ -103,6 +108,9 @@ private:
 
 	// Delegate handle for tracking this instance's pre-tick handle
 	FDelegateHandle PreTickHandle;
+
+	// Delegate handle for this instance's FNetDelegates::OnPendingNetGameConnectionCreated binding
+	FDelegateHandle PendingNetGameConnectionCreatedHandle;
 
 	// Since PIE can potentially have multiple instances of the subsystem, this value denotes if this subsystem is the owner of the interface and manager interactions
 	bool bIsOwner = false;

@@ -346,8 +346,8 @@ public:
 		OnAllocatorReadyCheck.Remove(Handle);
 	}
 
-	// Passes bandwidth utilization value for a service back up to the allocator
-	void ReportBackBandwidthUtilization(const FString& ServiceName, const int32& BandwidthUsedInKbps)
+	// Passes a service's bandwidth utilization, in kilobits per second, to the allocator
+	void ReportBandwidthUtilizationKbps(const FString& ServiceName, int32 BandwidthUsedKbps)
 	{
 		// thread safe execution
 		TSharedPtr<UE::BandwidthAllocatorInterface::FOnReportServiceBandwidthUtilization> Local;
@@ -358,7 +358,7 @@ public:
 
 		if (Local.IsValid())
 		{
-			Local.Get()->ExecuteIfBound(ServiceName, BandwidthUsedInKbps);
+			Local.Get()->ExecuteIfBound(ServiceName, BandwidthUsedKbps);
 		}
 	}
 
