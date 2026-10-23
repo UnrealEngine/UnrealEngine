@@ -4,16 +4,17 @@
 
 namespace UE::AsyncFunctionResult
 {
-	FString FormatFailure(const TCHAR* FunctionName, bool bCanceled, const FText& FailReason)
+	FString FormatFailure(const TCHAR* FunctionName, FStringView FailReason)
 	{
-		if (bCanceled)
-		{
-			return FString::Printf(TEXT("%s: the operation was canceled."), FunctionName);
-		}
 		if (FailReason.IsEmpty())
 		{
 			return FString::Printf(TEXT("%s: the operation failed; see the log for details."), FunctionName);
 		}
-		return FString::Printf(TEXT("%s: %s"), FunctionName, *FailReason.ToString());
+		return FString::Printf(TEXT("%s: %.*s"), FunctionName, FailReason.Len(), FailReason.GetData());
+	}
+
+	FString FormatCanceled(const TCHAR* FunctionName)
+	{
+		return FString::Printf(TEXT("%s: the operation was canceled."), FunctionName);
 	}
 }

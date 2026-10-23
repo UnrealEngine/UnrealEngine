@@ -74,22 +74,36 @@ void FAsyncFunctionResultUtilsSpec::Define()
 			It(TEXT("gives the reason after the function name."), [this]()
 				{
 					TestEqual(TEXT("Reason"),
-						UE::AsyncFunctionResult::FormatFailure(TEXT("Tool"), false, FText::FromString(TEXT("no such file"))),
+						UE::AsyncFunctionResult::FormatFailure(TEXT("Tool"), TEXT("no such file")),
 						FString(TEXT("Tool: no such file")));
 				});
 
-			It(TEXT("says the operation was canceled, whatever the reason."), [this]()
+			It(TEXT("gives the whole reason when it is a view into a longer string."), [this]()
 				{
-					TestEqual(TEXT("Canceled"),
-						UE::AsyncFunctionResult::FormatFailure(TEXT("Tool"), true, FText::FromString(TEXT("ignored"))),
-						FString(TEXT("Tool: the operation was canceled.")));
+					const FStringView Reason = FStringView(TEXT("no such file; trailing text")).Left(12);
+					TestEqual(TEXT("ViewReason"),
+						UE::AsyncFunctionResult::FormatFailure(TEXT("Tool"), Reason),
+						FString(TEXT("Tool: no such file")));
 				});
 
 			It(TEXT("points at the log when there is no reason."), [this]()
 				{
 					TestEqual(TEXT("NoReason"),
-						UE::AsyncFunctionResult::FormatFailure(TEXT("Tool"), false, FText::GetEmpty()),
+						UE::AsyncFunctionResult::FormatFailure(TEXT("Tool")),
 						FString(TEXT("Tool: the operation failed; see the log for details.")));
+					TestEqual(TEXT("EmptyReason"),
+						UE::AsyncFunctionResult::FormatFailure(TEXT("Tool"), FString()),
+						FString(TEXT("Tool: the operation failed; see the log for details.")));
+				});
+		});
+
+	Describe(TEXT("FormatCanceled"), [this]()
+		{
+			It(TEXT("says the operation was canceled."), [this]()
+				{
+					TestEqual(TEXT("Canceled"),
+						UE::AsyncFunctionResult::FormatCanceled(TEXT("Tool")),
+						FString(TEXT("Tool: the operation was canceled.")));
 				});
 		});
 }

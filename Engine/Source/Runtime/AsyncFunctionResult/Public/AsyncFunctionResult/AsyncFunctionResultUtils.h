@@ -3,9 +3,9 @@
 #pragma once
 
 #include "Concepts/DerivedFrom.h"
+#include "Containers/StringView.h"
 #include "Containers/Ticker.h"
 #include "Containers/UnrealString.h"
-#include "Internationalization/Text.h"
 #include "Templates/Function.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/StrongObjectPtr.h"
@@ -46,9 +46,12 @@ namespace UE::AsyncFunctionResult
 		return Result;
 	}
 
-	/// Returns the error of an operation that did not succeed: "<FunctionName>: <FailReason>", or a
-	/// fixed message when the operation was canceled or gave no reason.
-	UE_API FString FormatFailure(const TCHAR* FunctionName, bool bCanceled, const FText& FailReason);
+	/// Returns the error of an operation that failed: "<FunctionName>: <FailReason>", or
+	/// "<FunctionName>: the operation failed; see the log for details." when FailReason is empty.
+	UE_API FString FormatFailure(const TCHAR* FunctionName, FStringView FailReason = {});
+
+	/// Returns the error of an operation that was canceled: "<FunctionName>: the operation was canceled."
+	UE_API FString FormatCanceled(const TCHAR* FunctionName);
 }
 
 #undef UE_API
