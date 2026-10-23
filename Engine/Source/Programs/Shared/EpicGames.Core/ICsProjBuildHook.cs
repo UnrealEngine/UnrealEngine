@@ -40,6 +40,14 @@ namespace EpicGames.Core
 		ulong GetFileHash(string basePath, string relativeFilePath);
 
 		/// <summary>
+		/// Content hash (XxHash3) of the running host's deps.json, if the project is a script module or UBT plugin, which
+		/// leaves the host's assemblies out of its output and deps.json
+		/// </summary>
+		/// <param name="projectFile">Project file</param>
+		/// <returns>The hash, or null if the project is not a plugin or the host has no deps.json</returns>
+		ulong? GetHostDepsFileHash(FileReference projectFile);
+
+		/// <summary>
 		/// Return the build record directory for the given base path (i.e. engine dir or project dir)
 		/// </summary>
 		/// <param name="basePath">The base path for the directory</param>

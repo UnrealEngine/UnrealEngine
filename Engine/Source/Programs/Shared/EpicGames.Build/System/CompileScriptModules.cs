@@ -8,6 +8,7 @@ using System.IO.Hashing;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using EpicGames.Core;
@@ -65,6 +66,18 @@ namespace UnrealBuildBase
 			private Dictionary<FileReference, CsProjBuildRecordEntry> _reusableBuildRecords = [];
 			private Dictionary<FileReference, CsProjBuildRecordEntry> _invalidBuildRecords = [];
 
+			// The running host's deps.json, which CsProjBuilder lists the host's assemblies from
+			private static readonly Lazy<ulong?> s_hostDepsFileHash = new(() =>
+			{
+				string? hostLocation = Assembly.GetEntryAssembly()?.Location;
+				if (String.IsNullOrEmpty(hostLocation))
+				{
+					return null;
+				}
+				string depsFile = Path.ChangeExtension(hostLocation, ".deps.json");
+				return File.Exists(depsFile) ? XxHash3.HashToUInt64(File.ReadAllBytes(depsFile)) : (ulong?)null;
+			});
+
 			public Hook(ILogger inLogger, Rules.RulesFileType inRulesFileType)
 			{
 				_logger = inLogger;
@@ -102,6 +115,14 @@ namespace UnrealBuildBase
 					hasher.Append(stream);
 					return hasher.GetCurrentHashAsUInt64();
 				});
+			}
+
+			public ulong? GetHostDepsFileHash(FileReference projectFile)
+			{
+				// The projects UnrealEngine.CSharp.targets marks IsUnrealPluginProject, the ones it leaves the host's assemblies out of
+				bool isPluginProject = projectFile.FullName.EndsWith(".automation.csproj", StringComparison.OrdinalIgnoreCase)
+					|| projectFile.FullName.EndsWith(".ubtplugin.csproj", StringComparison.OrdinalIgnoreCase);
+				return isPluginProject ? s_hostDepsFileHash.Value : null;
 			}
 
 			public DirectoryReference GetBuildRecordDirectory(DirectoryReference basePath)
@@ -629,8 +650,10 @@ namespace UnrealBuildBase
 			return newFiles.Count == 0;
 		}
 
-		private static bool ValidateBuildRecord(CsProjBuildRecord buildRecord, DirectoryReference projectDirectory, out string validationFailureMessage, ICsProjBuildHook hook)
+		private static bool ValidateBuildRecord(CsProjBuildRecord buildRecord, FileReference projectFile, out string validationFailureMessage, ICsProjBuildHook hook)
 		{
+			DirectoryReference projectDirectory = projectFile.Directory;
+
 			if (buildRecord.Version != CsProjBuildRecord.CurrentVersion)
 			{
 				validationFailureMessage =
@@ -649,6 +672,15 @@ namespace UnrealBuildBase
 			{
 				validationFailureMessage =
 					$"recorded target configuration ({buildRecord.TargetConfiguration}) does not match ({CsProjBuildRecord.CurrentConfiguration})";
+				return false;
+			}
+
+			// The host's assemblies are left out of a plugin's output and deps.json through a file that is not a dependency
+			ulong? hostDepsFileHash = hook.GetHostDepsFileHash(projectFile);
+			if (buildRecord.HostDepsFileHash != hostDepsFileHash)
+			{
+				validationFailureMessage =
+					$"recorded host deps.json hash ({buildRecord.HostDepsFileHash?.ToString("x16") ?? "none"}) does not match the running host's ({hostDepsFileHash?.ToString("x16") ?? "none"})";
 				return false;
 			}
 
@@ -742,7 +774,7 @@ namespace UnrealBuildBase
 			}
 
 			// Is this particular build record valid?
-			if (!ValidateBuildRecord(entry.BuildRecord, projectPath.Directory, out string validationFailureMessage, hook))
+			if (!ValidateBuildRecord(entry.BuildRecord, projectPath, out string validationFailureMessage, hook))
 			{
 				string projectRelativePath = Path.GetRelativePath(Unreal.EngineDirectory.FullName, projectPath.FullName);
 				logger.LogTrace("[{ProjectRelativePath}] {ValidationFailureMessage}", projectRelativePath, validationFailureMessage);

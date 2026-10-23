@@ -42,7 +42,7 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Version number making it possible to quickly invalidate written records.
 		/// </summary>
-		public static readonly int CurrentVersion = 8;
+		public static readonly int CurrentVersion = 9;
 
 		/// <summary>
 		/// Build configuration for valid written records
@@ -84,6 +84,13 @@ namespace EpicGames.Core
 		/// The build configuration for the target assembly when built
 		/// </summary>
 		public string TargetConfiguration { get; set; } = CurrentConfiguration;
+
+		/// <summary>
+		/// Content hash (XxHash3) of the deps.json of the host the project was last built by, whose assemblies are left out
+		/// of the outputs of script modules and UBT plugins (see <see cref="ICsProjBuildHook.GetHostDepsFileHash"/>). Null
+		/// for other projects, and until a build succeeds.
+		/// </summary>
+		public ulong? HostDepsFileHash { get; set; }
 
 		// all following paths are relative to the project directory, the directory containing ProjectPath 
 

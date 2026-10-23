@@ -460,6 +460,13 @@ namespace EpicGames.MsBuild
 						}
 					}
 				}
+
+				// Which host's assemblies a plugin left out, also only after a successful build, so that a plugin that failed to
+				// build for a changed host is built again
+				if (bBuildSuccessLocal)
+				{
+					entry.BuildRecord.HostDepsFileHash = hook.GetHostDepsFileHash(entry.ProjectFile);
+				}
 			});
 
 			// Update the project reference target times
