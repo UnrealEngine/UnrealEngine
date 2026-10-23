@@ -32,10 +32,16 @@ struct FAttenuationListenerData;
  */
 struct FAttenuationFocusData
 {
-	/** Azimuth of the active sound relative to the listener. Used by sound  focus. */
+	/**
+	 * Angle in degrees, from 0 to 180, between the listener's forward axis and the direction to the active sound. Elevation counts.
+	 * Despite the name this is not an azimuth. It is what sound focus is evaluated against.
+	 */
 	float Azimuth = 0.0f;
 
-	/** Absolute azimuth of the active sound relative to the listener. Used for 3d audio calculations. */
+	/**
+	 * Azimuth in degrees of the active sound relative to the listener, in [0, 360).
+	 * (0 front, 90 right, 180 behind, 270 left). Elevation is ignored.
+	 */
 	float AbsoluteAzimuth = 0.0f;
 
 	/** Value used to allow smooth interpolation in/out of focus */

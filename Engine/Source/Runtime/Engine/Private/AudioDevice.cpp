@@ -114,6 +114,15 @@ FAutoConsoleVariableRef CVarEnforceWaveInstanceSourceBinding(
 	TEXT("0: Legacy behaviour, 1: Enforce the binding."),
 	ECVF_Default);
 
+static int32 UseLegacyAzimuthCvar = 0;
+FAutoConsoleVariableRef CVarUseLegacyAzimuth(
+	TEXT("au.UseLegacyAzimuth"),
+	UseLegacyAzimuthCvar,
+	TEXT("Just for rollback if needed; this is expected to be removed soon.\n")
+	TEXT("0: Compute azimuth with Atan2, which is correct for sources exactly to the left of or behind the listener, and treat a source at the listener's position as straight ahead.\n")
+	TEXT("1: Legacy behaviour, which mislabels sources exactly to the left (90 instead of 270) or behind (0 instead of 180), and reports 90 for a source at the listener's position."),
+	ECVF_Default);
+
 static int32 BakedAnalysisEnabledCVar = 1;
 FAutoConsoleVariableRef CVarBakedAnalysisEnabledCVar(
 	TEXT("au.BakedAnalysisEnabled"),
@@ -6564,10 +6573,10 @@ void FAudioDevice::GetMaxDistanceAndFocusFactor(USoundBase* Sound, const UWorld*
 			// Now scale the max distance based on the focus settings in the attenuation settings
 			FAttenuationListenerData ListenerData = FAttenuationListenerData::Create(*this, ClosestListenerIndex, SoundTransform, *AttenuationSettingsToApply);
 
+			float AngleFromForward = 0.0f;
 			float Azimuth = 0.0f;
-			float AbsoluteAzimuth = 0.0f;
-			GetAzimuth(ListenerData, Azimuth, AbsoluteAzimuth);
-			OutFocusFactor = GetFocusFactor(Azimuth, *AttenuationSettingsToApply);
+			GetListenerRelativeAngles(ListenerData, AngleFromForward, Azimuth);
+			OutFocusFactor = GetFocusFactor(AngleFromForward, *AttenuationSettingsToApply);
 		}
 	}
 	else
@@ -6738,30 +6747,66 @@ void FAudioDevice::UnlinkActiveSoundFromComponent(const FActiveSound& InActiveSo
 	}
 }
 
-void FAudioDevice::GetAzimuth(const FAttenuationListenerData& ListenerData, float& OutAzimuth, float& OutAbsoluteAzimuth) const
+void FAudioDevice::GetListenerRelativeAngles(const FAttenuationListenerData& ListenerData, float& OutAngleFromForward, float& OutAzimuth) const
 {
 	const FVector& ListenerForwardDir = ListenerData.ListenerTransform.GetUnitAxis(EAxis::X);
+	const FVector& ListenerRightDir = ListenerData.ListenerTransform.GetUnitAxis(EAxis::Y);
 
 	const float SoundToListenerForwardDotProduct = FVector::DotProduct(ListenerForwardDir, ListenerData.ListenerToSoundDir);
-	const float SoundListenerAngleRadians = FMath::Acos(SoundToListenerForwardDotProduct);
-
-	// Normal azimuth only goes to 180 (0 is in front, 180 is behind).
-	OutAzimuth = FMath::RadiansToDegrees(SoundListenerAngleRadians);
-
-	const FVector& ListenerRightDir = ListenerData.ListenerTransform.GetUnitAxis(EAxis::Y);
 	const float SoundToListenerRightDotProduct = FVector::DotProduct(ListenerRightDir, ListenerData.ListenerToSoundDir);
 
-	// Absolute azimuth runs clockwise from straight ahead (0 front, 90 right, 180 behind, 270 left).
+	if (UseLegacyAzimuthCvar != 0)
+	{
+		const float SoundListenerAngleRadians = FMath::Acos(SoundToListenerForwardDotProduct);
+
+		// Normal azimuth only goes to 180 (0 is in front, 180 is behind).
+		OutAngleFromForward = FMath::RadiansToDegrees(SoundListenerAngleRadians);
+
+		FVector AbsAzimuthVector2D = FVector(SoundToListenerForwardDotProduct, SoundToListenerRightDotProduct, 0.0f);
+		AbsAzimuthVector2D.Normalize();
+
+		OutAzimuth = FMath::IsNearlyZero(AbsAzimuthVector2D.X) ? UE_HALF_PI : FMath::Atan(AbsAzimuthVector2D.Y / AbsAzimuthVector2D.X);
+		OutAzimuth = FMath::RadiansToDegrees(OutAzimuth);
+		OutAzimuth = FMath::Abs(OutAzimuth);
+
+		if (AbsAzimuthVector2D.X > 0.0f && AbsAzimuthVector2D.Y < 0.0f)
+		{
+			OutAzimuth = 360.0f - OutAzimuth;
+		}
+		else if (AbsAzimuthVector2D.X < 0.0f && AbsAzimuthVector2D.Y < 0.0f)
+		{
+			OutAzimuth += 180.0f;
+		}
+		else if (AbsAzimuthVector2D.X < 0.0f && AbsAzimuthVector2D.Y > 0.0f)
+		{
+			OutAzimuth = 180.0f - OutAzimuth;
+		}
+		return;
+	}
+
+	// The azimuth runs clockwise from straight ahead (0 front, 90 right, 180 behind, 270 left).
 	// Atan2 resolves the quadrant from the signs, including sources exactly on an axis, and returns 0
 	// (straight ahead) when the sound is at the listener's position.
-	OutAbsoluteAzimuth = FMath::RadiansToDegrees(FMath::Atan2(SoundToListenerRightDotProduct, SoundToListenerForwardDotProduct));
-	if (OutAbsoluteAzimuth < 0.0f)
+	OutAzimuth = FMath::RadiansToDegrees(FMath::Atan2(SoundToListenerRightDotProduct, SoundToListenerForwardDotProduct));
+	if (OutAzimuth < 0.0f)
 	{
-		OutAbsoluteAzimuth += 360.0f;
+		OutAzimuth += 360.0f;
 	}
+
+	// The angle from forward only goes to 180 (0 is in front, 180 is behind), and unlike the azimuth it includes
+	// elevation. The part of the direction that is off the forward axis is whatever the forward component leaves
+	// of its length. Atan2 of that and the forward component avoids the trouble Acos has near 0 and 180 degrees,
+	// and returns 0 when the sound is at the listener's position.
+	const float OffAxisSizeSquared = FMath::Max(0.0f, ListenerData.ListenerToSoundDir.SizeSquared() - FMath::Square(SoundToListenerForwardDotProduct));
+	OutAngleFromForward = FMath::RadiansToDegrees(FMath::Atan2(FMath::Sqrt(OffAxisSizeSquared), SoundToListenerForwardDotProduct));
 }
 
-float FAudioDevice::GetFocusFactor(const float Azimuth, const FSoundAttenuationSettings& AttenuationSettings) const
+void FAudioDevice::GetAzimuth(const FAttenuationListenerData& ListenerData, float& OutAngleFromForward, float& OutAzimuth) const
+{
+	GetListenerRelativeAngles(ListenerData, OutAngleFromForward, OutAzimuth);
+}
+
+float FAudioDevice::GetFocusFactor(const float AngleFromForward, const FSoundAttenuationSettings& AttenuationSettings) const
 {
 	// 0.0f means we are in focus, 1.0f means we are out of focus
 	float FocusFactor = 0.0f;
@@ -6771,10 +6816,10 @@ float FAudioDevice::GetFocusFactor(const float Azimuth, const FSoundAttenuationS
 
 	if (FocusAzimuth != NonFocusAzimuth)
 	{
-		FocusFactor = (Azimuth - FocusAzimuth) / (NonFocusAzimuth - FocusAzimuth);
+		FocusFactor = (AngleFromForward - FocusAzimuth) / (NonFocusAzimuth - FocusAzimuth);
 		FocusFactor = FMath::Clamp(FocusFactor, 0.0f, 1.0f);
 	}
-	else if (Azimuth >= FocusAzimuth)
+	else if (AngleFromForward >= FocusAzimuth)
 	{
 		FocusFactor = 1.0f;
 	}

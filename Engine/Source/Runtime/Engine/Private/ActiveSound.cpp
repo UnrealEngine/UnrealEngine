@@ -2044,7 +2044,7 @@ void FActiveSound::UpdateFocusData(float DeltaTime, const FAttenuationListenerDa
 {
 	FAttenuationFocusData* FocusDataToUpdate = OutFocusData ? OutFocusData : &FocusData;
 
-	AudioDevice->GetAzimuth(ListenerData, FocusDataToUpdate->Azimuth, FocusDataToUpdate->AbsoluteAzimuth);
+	AudioDevice->GetListenerRelativeAngles(ListenerData, FocusDataToUpdate->Azimuth, FocusDataToUpdate->AbsoluteAzimuth);
 
 	FocusDataToUpdate->DistanceScale = 1.0f;
 	FocusDataToUpdate->PriorityScale = 1.0f;

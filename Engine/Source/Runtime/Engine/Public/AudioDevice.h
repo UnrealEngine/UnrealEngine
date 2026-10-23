@@ -1246,11 +1246,24 @@ public:
 
 	ENGINE_API void SetDeviceMuted(bool bMuted);
 
-	/** Returns the azimuth angle of the sound relative to the sound's nearest listener. Used for 3d audio calculations. */
-	ENGINE_API void GetAzimuth(const FAttenuationListenerData& OutListenerData, float& OutAzimuth, float& AbsoluteAzimuth) const;
+	/**
+	 * Returns the direction of the sound relative to the sound's nearest listener, as two angles in degrees.
+	 * A sound at the listener's position has no direction, and is treated as straight ahead (0 for both).
+	 * @param OutAngleFromForward The angle between the listener's forward axis and the direction to the sound, from 0 to 180.
+	 *                            Elevation counts: 0 is straight ahead, 90 is directly to either side or straight up or down, and 180 is directly behind.
+	 *                            Used for focus.
+	 * @param OutAzimuth The horizontal bearing of the sound, from 0 up to but not including 360, clockwise from the listener's forward axis:
+	 *                   0 is front, 90 is right, 180 is behind, and 270 is left. Elevation is ignored, so a sound directly above or below reports 0.
+	 *                   Used for 3d audio calculations such as panning.
+	 */
+	ENGINE_API void GetListenerRelativeAngles(const FAttenuationListenerData& ListenerData, float& OutAngleFromForward, float& OutAzimuth) const;
 
-	/** Returns the focus factor of a sound based on its position and listener data. */
-	ENGINE_API float GetFocusFactor(const float Azimuth, const FSoundAttenuationSettings& AttenuationSettings) const;
+	/** Returns the angle from the forward axis and the azimuth of the sound relative to the sound's nearest listener. */
+	UE_DEPRECATED(6.0, "Use GetListenerRelativeAngles. The first output was named Azimuth but is the angle from the listener's forward axis (0 to 180), and the second was named AbsoluteAzimuth but is the azimuth (0 to 360).")
+	ENGINE_API void GetAzimuth(const FAttenuationListenerData& ListenerData, float& OutAngleFromForward, float& OutAzimuth) const;
+
+	/** Returns the focus factor of a sound based on its position and listener data. AngleFromForward is in degrees, from 0 to 180. */
+	ENGINE_API float GetFocusFactor(const float AngleFromForward, const FSoundAttenuationSettings& AttenuationSettings) const;
 
 	/** Gets the max distance and focus factor of a sound. */
 	ENGINE_API void GetMaxDistanceAndFocusFactor(USoundBase* Sound, const UWorld* World, const FVector& Location, const FSoundAttenuationSettings* AttenuationSettingsToApply, float& OutMaxDistance, float& OutFocusFactor);
