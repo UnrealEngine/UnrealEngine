@@ -40,7 +40,7 @@ rect_light_component<native><public> := class<final>(light_component, bounded):
     GetIntensity<private><native>(:accessor)<transacts>:float
     SetIntensity<private><native>(:accessor, InIntensity:float)<transacts>:void
 
-    @editable
+    @editable{EditorIgnoreAccessSpecifiers := true}
     @tool_tip("Set the visible light intensity emitted in SI unit Candela.")
     @display_name("Intensity")
     @replicated("RepNotify")
@@ -54,7 +54,7 @@ rect_light_component<native><public> := class<final>(light_component, bounded):
     GetAttenuationRadius<private><native>(:accessor)<transacts>:?float
     SetAttenuationRadius<private><native>(:accessor, InAttenuationRadius:?float)<transacts>:void
 
-    @editable
+    @editable{EditorIgnoreAccessSpecifiers := true}
     @tool_tip("The bounds of the light's visible influence, in centimeters.")
     @display_name("AttenuationRadius")
     @replicated("RepNotify")
@@ -68,7 +68,7 @@ rect_light_component<native><public> := class<final>(light_component, bounded):
     GetSourceWidth<private><native>(:accessor)<transacts>:float
     SetSourceWidth<private><native>(:accessor, InSourceWidth:float)<transacts>:void
 
-    @editable
+    @editable{EditorIgnoreAccessSpecifiers := true}
     @tool_tip("The width of the light source rect, in centimeters.")
     @display_name("SourceWidth")
     @replicated("RepNotify")
@@ -88,7 +88,7 @@ rect_light_component<native><public> := class<final>(light_component, bounded):
     GetSourceHeight<private><native>(:accessor)<transacts>:float
     SetSourceHeight<private><native>(:accessor, InSourceHeight:float)<transacts>:void
 
-    @editable
+    @editable{EditorIgnoreAccessSpecifiers := true}
     @tool_tip("The height of the light source rect, in centimeters.")
     @display_name("SourceHeight")
     @replicated("RepNotify")
@@ -103,6 +103,7 @@ rect_light_component<native><public> := class<final>(light_component, bounded):
     SetBarnDoorAngleDegrees<private><native>(:accessor, InBarnDoorAngleDegrees:float)<transacts>:void
 
     @editable_slider(float):
+        EditorIgnoreAccessSpecifiers := true
         MinValue := option{ 0.0 }
         MaxValue := option{ 90.0 }
     @tool_tip("The angle of the barn door in degrees attached to the light source rect.")
@@ -118,7 +119,7 @@ rect_light_component<native><public> := class<final>(light_component, bounded):
     GetBarnDoorLength<private><native>(:accessor)<transacts>:float
     SetBarnDoorLength<private><native>(:accessor, InBarnDoorLength:float)<transacts>:void
 
-    @editable
+    @editable{EditorIgnoreAccessSpecifiers := true}
     @tool_tip("The length of the barn door attached to the light source rect, in centimeters.")
     @display_name("BarnDoorLength")
     @replicated("RepNotify")

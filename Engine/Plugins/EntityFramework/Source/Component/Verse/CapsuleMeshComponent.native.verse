@@ -28,7 +28,7 @@ capsule_mesh_component<native><epic_internal> := class<final_super><epic_interna
     var Offset<epic_internal><getter(GetOffset)><setter(SetOffset)>:vector3 = external{}
 
     # Radius internals
-    @editable
+    @editable{EditorIgnoreAccessSpecifiers := true}
     @tool_tip("Radius of the capsule in centimeters, measured around the local Z axis.")
     @display_name("Radius")
     @replicated("RepNotify")
@@ -36,7 +36,7 @@ capsule_mesh_component<native><epic_internal> := class<final_super><epic_interna
     OnRep__Radius<private><native>():void
 
     # Height internals
-    @editable
+    @editable{EditorIgnoreAccessSpecifiers := true}
     @tool_tip("Length of the cylindrical section in centimeters, excluding the hemispherical caps.")
     @display_name("Height")
     @replicated("RepNotify")
@@ -44,7 +44,7 @@ capsule_mesh_component<native><epic_internal> := class<final_super><epic_interna
     OnRep__Height<private><native>():void
 
     # Offset internals
-    @editable
+    @editable{EditorIgnoreAccessSpecifiers := true}
     @tool_tip("Translation applied to the capsule in local space, in centimeters.")
     @display_name("Offset")
     @replicated("RepNotify")

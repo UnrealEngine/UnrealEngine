@@ -27,7 +27,7 @@ sphere_light_component<native><public> := class<final>(light_component, bounded)
     GetIntensity<private><native>(:accessor)<transacts>:float
     SetIntensity<private><native>(:accessor, InIntensity:float)<transacts>:void
 
-    @editable
+    @editable{EditorIgnoreAccessSpecifiers := true}
     @tool_tip("Set the visible light intensity emitted in SI unit Candela.")
     @display_name("Intensity")
     @replicated("RepNotify")
@@ -41,7 +41,7 @@ sphere_light_component<native><public> := class<final>(light_component, bounded)
     GetAttenuationRadius<private><native>(:accessor)<transacts>:?float
     SetAttenuationRadius<private><native>(:accessor, InAttenuationRadius:?float)<transacts>:void
 
-    @editable
+    @editable{EditorIgnoreAccessSpecifiers := true}
     @tool_tip("The bounds of the light's visible influence, in centimeters.")
     @display_name("AttenuationRadius")
     @replicated("RepNotify")
@@ -55,7 +55,7 @@ sphere_light_component<native><public> := class<final>(light_component, bounded)
     GetSourceRadius<private><native>(:accessor)<transacts>:float
     SetSourceRadius<private><native>(:accessor, InSourceRadius:float)<transacts>:void
 
-    @editable
+    @editable{EditorIgnoreAccessSpecifiers := true}
     @tool_tip("Radius of the source shape, in centimeters.")
     @display_name("SourceRadius")
     @replicated("RepNotify")

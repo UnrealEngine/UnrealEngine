@@ -39,7 +39,7 @@ physics_component<native><epic_internal> := class<final><final_super>(component,
     @doc("Succeeds if the component is enabled, fails if it’s disabled.")
     IsEnabled<native><override>()<decides><transacts>:void
 
-    @editable
+    @editable{EditorIgnoreAccessSpecifiers := true}
     # Need a replicated property to indicate to the client whether this is enabled
     @replicated("RepNotify")
     @experimental

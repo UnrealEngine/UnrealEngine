@@ -15,7 +15,7 @@ icon_component<public><native> := class<final_super>(component, has_icon):
 
     var Icon<override><getter(GetIcon)><setter(SetIcon)>:texture = external {}
 
-    @editable
+    @editable{EditorIgnoreAccessSpecifiers := true}
     @display_name("Icon")
     @replicated("")
     var IconPrivate<private><native>:texture = texture {}

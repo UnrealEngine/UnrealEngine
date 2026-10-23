@@ -31,6 +31,7 @@ collision_volume<public><native> := class<abstract><predicts>():
     # Begin Collidable implementation
     #CollidableToolTip<private><localizes>:message = "Enable/disable collision on this volume."
     @editable:
+        EditorIgnoreAccessSpecifiers := true
     #    ToolTip := CollidableToolTip
     @display_name("Collidable")
     @replicated("RepNotify")
@@ -48,6 +49,7 @@ collision_volume<public><native> := class<abstract><predicts>():
     # Begin Queryable implementation
     #QueryableToolTip<private><localizes>:message = "Enable/disable spatial queries against this volume."
     @editable:
+        EditorIgnoreAccessSpecifiers := true
     #    ToolTip := QueryableToolTip
     @display_name("Queryable")
     @replicated("RepNotify")
@@ -65,6 +67,7 @@ collision_volume<public><native> := class<abstract><predicts>():
     # Begin LocalTransform implementation
     #LocalTransformToolTip<private><localizes>:message = "The transform of this volume relative to its owner."
     @editable:
+        EditorIgnoreAccessSpecifiers := true
     #    ToolTip := LocalTransformToolTip
     @display_name("RepNotify=OnRep_LocalTransform")
     @replicated("RepNotify")
@@ -94,6 +97,7 @@ collision_element<public><native> := class<abstract><predicts>(collision_volume)
     # Begin CollisionProfile implementation
     #CollisionProfileToolTip<private><localizes>:message = "The collision_profile for this volume."
     @editable:
+        EditorIgnoreAccessSpecifiers := true
     #    ToolTip := CollisionProfileToolTip
     @display_name("CollisionProfile")
     @replicated("RepNotify")
@@ -120,6 +124,7 @@ collision_capsule<public><native> := class(collision_element):
     # Begin Radius implementation
     #RadiusToolTip<private><localizes>:message = "The capsule radius."
     @editable:
+        EditorIgnoreAccessSpecifiers := true
     #    ToolTip := RadiusToolTip
     @display_name("Radius")
     @replicated("RepNotify")
@@ -141,6 +146,7 @@ collision_capsule<public><native> := class(collision_element):
     # Begin Length implementation
     #LengthToolTip<private><localizes>:message = "The capsule length."
     @editable:
+        EditorIgnoreAccessSpecifiers := true
     #    ToolTip := LengthToolTip
     @display_name("Length")
     @replicated("RepNotify")
@@ -168,6 +174,7 @@ collision_sphere<public><native> := class<predicts>(collision_element):
     # Begin Radius implementation
     #RadiusToolTip<private><localizes>:message = "The sphere radius."
     @editable:
+        EditorIgnoreAccessSpecifiers := true
     #    ToolTip := RadiusToolTip
     @display_name("Radius")
     @replicated("RepNotify")
@@ -198,6 +205,7 @@ collision_box<public><native> := class(collision_element):
     # Begin Extents implementation
     #ExtentsToolTip<private><localizes>:message = "The box extents (half the size)."
     @editable:
+        EditorIgnoreAccessSpecifiers := true
     #    ToolTip := ExtentsToolTip
     @display_name("Extents")
     @replicated("RepNotify")

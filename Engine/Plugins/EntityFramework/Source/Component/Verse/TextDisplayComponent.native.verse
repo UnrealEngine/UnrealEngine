@@ -45,7 +45,7 @@ text_display_component<native><epic_internal> := class<final_super>(component, e
     @doc("Succeeds if the component is enabled, fails if it is disabled.")
     IsEnabled<native><override>()<decides><transacts>:void
  
-    @editable
+    @editable{EditorIgnoreAccessSpecifiers := true}
     @doc("Whether or not to display text.")
     @replicated("RepNotify")
     var Enabled<private><native>:logic=true
@@ -57,7 +57,7 @@ text_display_component<native><epic_internal> := class<final_super>(component, e
     var Message<public><native>:message = EmptyMessage
 
     @experimental
-    @editable
+    @editable{EditorIgnoreAccessSpecifiers := true}
     @doc("The font with which to display the text.")
     @replicated("RepNotify")
     var Font<native>:font = MakeAsset(font, "/Engine/EngineFonts/RobotoDistanceField.RobotoDistanceField")
@@ -67,7 +67,7 @@ text_display_component<native><epic_internal> := class<final_super>(component, e
     @replicated("RepNotify")
     var Color<public><native>:color = color{R:=1.0, G:=1.0, B:=1.0}
  
-    @editable
+    @editable{EditorIgnoreAccessSpecifiers := true}
     @doc("Whether or not to display text.")
     @replicated("RepNotify")
     var VisibleDistance<private><native>:float_range = float_range{Minimum:=100.0, Maximum:=1000.0}

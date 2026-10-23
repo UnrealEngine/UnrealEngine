@@ -25,7 +25,7 @@ post_fx_settings_component<native><epic_internal> := class<epic_internal><final_
     Enable<native><override>():void
     Disable<native><override>():void
     IsEnabled<native><override>()<decides><transacts>:void
-    @editable
+    @editable{EditorIgnoreAccessSpecifiers := true}
 	@display_name("Is Enabled")
 	var _IsEnabled<private><native>:logic = true
 
@@ -40,6 +40,7 @@ post_fx_settings_component<native><epic_internal> := class<epic_internal><final_
     GetFilmGrainIntensity<private><native>(:accessor)<transacts>:?float
     SetFilmGrainIntensity<private><native>(:accessor, InValue:?float)<transacts>:void
     @editable_option(float):
+        EditorIgnoreAccessSpecifiers := true
         EpicOnly := true
         DefaultValue := option{0.0}
     @editable_slider(float):
@@ -60,6 +61,7 @@ post_fx_settings_component<native><epic_internal> := class<epic_internal><final_
     GetFilmGrainScale<private><native>(:accessor)<transacts>:?vector2
     SetFilmGrainScale<private><native>(:accessor, InValue:?vector2)<transacts>:void
     @editable_option(vector2):
+        EditorIgnoreAccessSpecifiers := true
         EpicOnly := true
         #DefaultValue := option{(1.0,1.0)}
     #@editable_slider(vector2):
@@ -80,6 +82,7 @@ post_fx_settings_component<native><epic_internal> := class<epic_internal><final_
     GetFilmGrainTexture<private><native>(:accessor)<transacts>:?texture
     SetFilmGrainTexture<private><native>(:accessor, InValue:?texture)<transacts>:void
     @editable_option(texture):
+        EditorIgnoreAccessSpecifiers := true
         EpicOnly := true
         #DefaultValue := option{}
     @tool_tip("The noise texture that is used to simulate Film Grain")
@@ -98,6 +101,7 @@ post_fx_settings_component<native><epic_internal> := class<epic_internal><final_
     GetBloomIntensity<private><native>(:accessor)<transacts>:?float
     SetBloomIntensity<private><native>(:accessor, InValue:?float)<transacts>:void
     @editable_option(float):
+        EditorIgnoreAccessSpecifiers := true
         EpicOnly := true
         DefaultValue := option{1.0}
     @editable_slider(float):
@@ -120,6 +124,7 @@ post_fx_settings_component<native><epic_internal> := class<epic_internal><final_
     GetChromaticAbberationIntensity<private><native>(:accessor)<transacts>:?float
     SetChromaticAbberationIntensity<private><native>(:accessor, InValue:?float)<transacts>:void
     @editable_option(float):
+        EditorIgnoreAccessSpecifiers := true
         EpicOnly := true
         DefaultValue := option{0.0}
     @editable_slider(float):
@@ -140,6 +145,7 @@ post_fx_settings_component<native><epic_internal> := class<epic_internal><final_
     GetDepthOfFieldEnabled<private><native>(:accessor)<transacts>:?logic
     SetDepthOfFieldEnabled<private><native>(:accessor, InValue:?logic)<transacts>:void
     @editable_option(logic):
+        EditorIgnoreAccessSpecifiers := true
         EpicOnly := true
         DefaultValue := option{false}
     @tool_tip("When enabled, a postprocess effect is applied to simulate the blur of out-of-focus areas as seen in physical lenses.")
@@ -158,6 +164,7 @@ post_fx_settings_component<native><epic_internal> := class<epic_internal><final_
     GetLensFlareIntensity<private><native>(:accessor)<transacts>:?float
     SetLensFlareIntensity<private><native>(:accessor, InValue:?float)<transacts>:void
     @editable_option(float):
+        EditorIgnoreAccessSpecifiers := true
         EpicOnly := true
         DefaultValue := option{1.0}
     @editable_slider(float):
@@ -179,6 +186,7 @@ post_fx_settings_component<native><epic_internal> := class<epic_internal><final_
     GetVignetteIntensity<private><native>(:accessor)<transacts>:?float
     SetVignetteIntensity<private><native>(:accessor, InValue:?float)<transacts>:void
     @editable_option(float):
+        EditorIgnoreAccessSpecifiers := true
         EpicOnly := true
         DefaultValue := option{1.0}
     @editable_slider(float):
@@ -199,6 +207,7 @@ post_fx_settings_component<native><epic_internal> := class<epic_internal><final_
     GetVignetteColor<private><native>(:accessor)<transacts>:?color
     SetVignetteColor<private><native>(:accessor, InValue:?color)<transacts>:void
     @editable_option(color):
+        EditorIgnoreAccessSpecifiers := true
         EpicOnly := true
     @tool_tip("Tint of the vignette effect. Typically set to black, but can be adjusted for artistic effects.")
     @category("Epic Internal|Vignette")
@@ -216,6 +225,7 @@ post_fx_settings_component<native><epic_internal> := class<epic_internal><final_
     GetSharpenIntensity<private><native>(:accessor)<transacts>:?float
     SetSharpenIntensity<private><native>(:accessor, InValue:?float)<transacts>:void
     @editable_option(float):
+        EditorIgnoreAccessSpecifiers := true
         EpicOnly := true
         DefaultValue := option{1.0}
     @editable_slider(float):

@@ -20,7 +20,7 @@ render_settings_volume_component<native><epic_internal> := class<epic_internal><
     Enable<native><override>():void
     Disable<native><override>():void
     IsEnabled<native><override>()<decides><transacts>:void
-	@editable
+	@editable{EditorIgnoreAccessSpecifiers := true}
 	@display_name("Is Enabled")
 	var _IsEnabled<private><native>:logic = true
     
@@ -32,6 +32,7 @@ render_settings_volume_component<native><epic_internal> := class<epic_internal><
     GetPriority<private><native>(:accessor)<transacts>:rational
     SetPriority<private><native>(:accessor, InValue:rational)<transacts>:void
     @editable:
+        EditorIgnoreAccessSpecifiers := true
         EpicOnly := true
     @tool_tip("In the case of overlapping volumes the one with the highest priority overrides the lower priority ones. The order is undefined if two or more overlapping volumes have the same priority.")
     @category("Epic Internal")
@@ -48,6 +49,7 @@ render_settings_volume_component<native><epic_internal> := class<epic_internal><
     GetBlendRadius<private><native>(:accessor)<transacts>:float
     SetBlendRadius<private><native>(:accessor, InValue:float)<transacts>:void
     @editable_slider(float):
+        EditorIgnoreAccessSpecifiers := true
         EpicOnly := true
         MinValue := option{0.0}
     @tool_tip("World space radius around the volume that is used for blending. If the volume is not bounded (global), this parameter has no effect.")
@@ -66,6 +68,7 @@ render_settings_volume_component<native><epic_internal> := class<epic_internal><
     GetBlendWeight<private><native>(:accessor)<transacts>:float
     SetBlendWeight<private><native>(:accessor, InValue:float)<transacts>:void
     @editable_slider(float):
+        EditorIgnoreAccessSpecifiers := true
         EpicOnly := true
         MinValue := option{0.0}
         MaxValue := option{1.0}

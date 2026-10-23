@@ -17,7 +17,7 @@ test_material_component<native><epic_internal> := class<final_super>(component):
     SubobjectMaterial<native>:test_material = test_material{}
 
     @replicated("")
-    @editable
+    @editable{EditorIgnoreAccessSpecifiers := true}
     EditableMaterial<native>:material = material{}
 
     OnBeginSimulation<override>():void=
@@ -46,7 +46,7 @@ test_material<native><epic_internal> := class(material):
 
     MaterialPath<override>:string = "/EntityFrameworkTests/MaterialsTest/Material_MaterialsTest.Material_MaterialsTest"
 
-    @editable
+    @editable{EditorIgnoreAccessSpecifiers := true}
     @replicated("RepNotify")
     var BaseColor:color = NamedColors.Red
 

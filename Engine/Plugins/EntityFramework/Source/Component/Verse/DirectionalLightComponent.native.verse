@@ -24,7 +24,7 @@ directional_light_component<native><public> := class<final>(light_component):
     GetIlluminance<private><native>(:accessor)<transacts>:float
     SetIlluminance<private><native>(:accessor, InIlluminance:float)<transacts>:void
 
-    @editable
+    @editable{EditorIgnoreAccessSpecifiers := true}
     @tool_tip("Intensity of the light hitting the surface. In Lux (Lumen per square meter).")
     @display_name("Illuminance")
     @replicated("RepNotify")
@@ -37,7 +37,7 @@ directional_light_component<native><public> := class<final>(light_component):
     GetSourceAngleDegrees<private><native>(:accessor)<transacts>:float
     SetSourceAngleDegrees<private><native>(:accessor, InSourceAngleDegrees:float)<transacts>:void
 
-    @editable
+    @editable{EditorIgnoreAccessSpecifiers := true}
     @ui_min("0.0")
     @ui_max("5.0")
     @tool_tip("Angle subtended by light source in degrees (also known as angular diameter).")

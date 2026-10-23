@@ -53,7 +53,7 @@ light_component<native><public> := class<abstract><epic_internal><final_super>(c
 
     # enableable internals
 
-    @editable
+    @editable{EditorIgnoreAccessSpecifiers := true}
     @tool_tip("Whether or not the light should render.")
     @display_priority("1")
     @replicated("RepNotify")
@@ -66,7 +66,7 @@ light_component<native><public> := class<abstract><epic_internal><final_super>(c
     GetCastShadows<private><native>(:accessor)<transacts>:logic
     SetCastShadows<private><native>(:accessor, InCastShadows:logic)<transacts>:void
 
-    @editable
+    @editable{EditorIgnoreAccessSpecifiers := true}
     @tool_tip("Whether the light should cast any shadows.")
     @display_priority("2")
     @display_name("CastShadows")
@@ -96,7 +96,7 @@ light_component<native><public> := class<abstract><epic_internal><final_super>(c
             _ =>
         set ColorFilter = NewColor
 
-    @editable
+    @editable{EditorIgnoreAccessSpecifiers := true}
     @tool_tip("Set the filter color of the light. This acts as a colored filter in front of the light source.")
     @display_priority("3")
     @display_name("ColorFilter")
@@ -111,6 +111,7 @@ light_component<native><public> := class<abstract><epic_internal><final_super>(c
     SetSpecularScale<private><native>(:accessor, InSpecularScale:float)<transacts>:void
 
     @editable_slider(float):
+        EditorIgnoreAccessSpecifiers := true
         MinValue := option{ 0.0 }
         MaxValue := option{ 1.0 }
     @tool_tip("Multiplier on specular highlights. Can be used to artistically remove highlights mimicking polarizing filters or photo touch up. Any value besides 1.0 is not physical.")
@@ -127,6 +128,7 @@ light_component<native><public> := class<abstract><epic_internal><final_super>(c
     SetDiffuseScale<private><native>(:accessor, InDiffuseScale:float)<transacts>:void
 
     @editable_slider(float):
+        EditorIgnoreAccessSpecifiers := true
         MinValue := option{ 0.0 }
         MaxValue := option{ 1.0 }
     @tool_tip("Multiplier on diffuse lighting. Any value besides 1.0 is not physical.")

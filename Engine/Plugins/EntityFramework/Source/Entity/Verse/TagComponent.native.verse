@@ -34,7 +34,7 @@ tag_component<native><internal> := class<final><final_super>(component, has_tags
     @doc("Succeeds if any of the types in `tag_types` is found in this container, fails otherwise.")
     ContainsAnyTag<native><override>(tag_types:[]castable_subtype(tag))<decides><reads>:void
 
-    @editable
+    @editable{EditorIgnoreAccessSpecifiers := true}
     @display_name("Tags")
     @doc("Internal container for the actual `tag` instances.")
     var InternalTags<private><native>:tag_instance_container := tag_instance_container{}

@@ -61,7 +61,7 @@ mesh_component<native><public> := class<epic_internal><final_super>(component, e
     var bWantsImplementation<private><native>:logic=true
 
     @doc("If the mesh should be rendered.")
-    @editable
+    @editable{EditorIgnoreAccessSpecifiers := true}
     # Need a replicated property to indicate to the client whether this is enabled
     @replicated("RepNotify")
     var Enabled<private><native>:logic=true
@@ -122,6 +122,7 @@ mesh_component<native><public> := class<epic_internal><final_super>(component, e
 
     # Begin Collidable implementation
     @editable:
+        EditorIgnoreAccessSpecifiers := true
         ToolTip := CollidableMeshToolTip
     @display_name("Collidable")
     @replicated("RepNotify")
@@ -133,6 +134,7 @@ mesh_component<native><public> := class<epic_internal><final_super>(component, e
 
     # Begin Queryable implementation
     @editable:
+        EditorIgnoreAccessSpecifiers := true
         ToolTip := QueryableMeshToolTip
     @display_name("Queryable")
     @replicated("RepNotify")
@@ -144,6 +146,7 @@ mesh_component<native><public> := class<epic_internal><final_super>(component, e
 
     # Begin Visible implementation
     @editable:
+        EditorIgnoreAccessSpecifiers := true
         ToolTip := VisibleMeshToolTip
     @display_name("Visible")
     @replicated("RepNotify")
@@ -159,6 +162,7 @@ mesh_component<native><public> := class<epic_internal><final_super>(component, e
 
     # Begin CanAffectNavigation implementation
     @editable:
+        EditorIgnoreAccessSpecifiers := true
         ToolTip := CanAffectNavigationToolTip
     @display_name("CanAffectNavigation")
     var CanAffectNavigationInternal<private><native>:logic = true

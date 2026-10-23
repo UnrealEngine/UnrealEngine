@@ -20,7 +20,7 @@ rarity_component<public><native> := class<final_super>(component):
     @doc("The rarity of this entity. An entity can have only one rarity.")
     var Rarity<public><getter(GetRarity)><setter(SetRarity)>:rarity = external{}
     
-    @editable
+    @editable{EditorIgnoreAccessSpecifiers := true}
     @display_name("Rarity")
     var RarityPrivate<private><native>:rarity = rarity{}
     var<private> HasChangedFields<epic_internal><native>:logic = false

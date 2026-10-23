@@ -45,6 +45,7 @@ rigid_body_component<epic_internal><native> := class<final><epic_internal><final
     # Begin Dynamic implementation
     @experimental
     @editable:
+        EditorIgnoreAccessSpecifiers := true
         ToolTip := DynamicBodyToolTip
     @display_name("Dynamic")
     @replicated("RepNotify")
@@ -57,6 +58,7 @@ rigid_body_component<epic_internal><native> := class<final><epic_internal><final
     # Begin Mass implementation
     @experimental
     @editable:
+        EditorIgnoreAccessSpecifiers := true
         ToolTip := MassToolTip
     @display_name("Mass")
     @replicated("RepNotify")
@@ -69,6 +71,7 @@ rigid_body_component<epic_internal><native> := class<final><epic_internal><final
     # Begin GravityGroupIndex implementation
     @experimental
     @editable:
+        EditorIgnoreAccessSpecifiers := true
         ToolTip := GravityGroupIndexToolTip
     @display_name("GravityGroupIndex")
     @replicated("RepNotify")
@@ -81,6 +84,7 @@ rigid_body_component<epic_internal><native> := class<final><epic_internal><final
     # Begin Max Angular Velocity implementation
     @experimental
     @editable:
+        EditorIgnoreAccessSpecifiers := true
         ToolTip := MaxAngularVelocityToolTip
     @display_name("MaxAngularVelocity")
     @replicated("RepNotify")

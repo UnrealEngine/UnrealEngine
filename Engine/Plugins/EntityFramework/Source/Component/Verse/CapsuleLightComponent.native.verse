@@ -30,7 +30,7 @@ capsule_light_component<native><public> := class<final>(light_component, bounded
     GetIntensity<private><native>(:accessor)<transacts>:float
     SetIntensity<private><native>(:accessor, InIntensity:float)<transacts>:void
 
-    @editable
+    @editable{EditorIgnoreAccessSpecifiers := true}
     @tool_tip("Set the visible light intensity emitted in SI unit Candela.")
     @display_name("Intensity")
     @replicated("RepNotify")
@@ -44,7 +44,7 @@ capsule_light_component<native><public> := class<final>(light_component, bounded
     GetAttenuationRadius<private><native>(:accessor)<transacts>:?float
     SetAttenuationRadius<private><native>(:accessor, InAttenuationRadius:?float)<transacts>:void
 
-    @editable
+    @editable{EditorIgnoreAccessSpecifiers := true}
     @tool_tip("The bounds of the light's visible influence, in centimeters.")
     @display_name("AttenuationRadius")
     @replicated("RepNotify")
@@ -58,7 +58,7 @@ capsule_light_component<native><public> := class<final>(light_component, bounded
     GetSourceRadius<private><native>(:accessor)<transacts>:float
     SetSourceRadius<private><native>(:accessor, InSourceRadius:float)<transacts>:void
 
-    @editable
+    @editable{EditorIgnoreAccessSpecifiers := true}
     @tool_tip("Radius of the source capsule shape in centimeters around the local Z axis.")
     @display_name("SourceRadius")
     @replicated("RepNotify")
@@ -72,7 +72,7 @@ capsule_light_component<native><public> := class<final>(light_component, bounded
     GetSourceLength<private><native>(:accessor)<transacts>:float
     SetSourceLength<private><native>(:accessor, InSourceLength:float)<transacts>:void
 
-    @editable
+    @editable{EditorIgnoreAccessSpecifiers := true}
     @tool_tip("Length of the source capsule shape in centimeters along the local Z axis.")
     @display_name("SourceLength")
     @replicated("RepNotify")

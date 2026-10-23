@@ -80,6 +80,7 @@ transform_component<native><public> := class<final><final_super>(component):
     var LocalTransform<public><getter(GetLocalTransform)><setter(SetLocalTransform)>:transform = external{}
 
     @editable:
+        EditorIgnoreAccessSpecifiers := true
     # TODO uncomment when SOL-7938 is resolved
     #    ToolTip := LocalTransformToolTip
     @display_name("LocalTransform")
@@ -152,6 +153,7 @@ transform_component<native><public> := class<final><final_super>(component):
     var Origin<public><getter(GetOrigin)><setter(SetOrigin)>:?origin = external{}
 
     @editable:
+        EditorIgnoreAccessSpecifiers := true
     # TODO uncomment when SOL-7938 is resolved
     #    ToolTip := OriginToolTip
     @display_name("Origin")

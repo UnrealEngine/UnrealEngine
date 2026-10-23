@@ -28,7 +28,7 @@ replication_component<native><epic_internal> := class<final_super>(component):
 	@doc("Internal only - The distance at which an entity with a transform_component will no longer be relevant")
 	@category("Epic Internal")
 	@display_name("NetCullDistance")
-	@editable
+	@editable{EditorIgnoreAccessSpecifiers := true}
     var NetCullDistanceInternal<private><native>:float = 15000.0
 
 	SetNetCullDistanceOverride<epic_internal><native>(Override:float)<transacts>:void

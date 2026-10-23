@@ -19,6 +19,7 @@ test_rootobject_component<native><epic_internal> := class<final_super>(component
 test_rootobject<native><epic_internal> := class(test_rootobject_native):
 
 	@editable:
+		EditorIgnoreAccessSpecifiers := true
 	@display_name("ReplicatedInt")
     @replicated("")
     var<public> ReplicatedInt<native>:int = 0

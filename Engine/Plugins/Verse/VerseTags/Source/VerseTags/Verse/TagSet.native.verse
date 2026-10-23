@@ -33,7 +33,7 @@ tag_set<native><epic_internal> := class(has_tags, diagnosable):
     @doc("Returns a human readable version of this `tag_set`.")
     GetDiagnostic<override><native>()<reads>:diagnostic
 
-    @editable
+    @editable{EditorIgnoreAccessSpecifiers := true}
     @display_name("Tags")
     @doc("Internal container for the actual `tag` instances.")
     var InternalTags<private><native>:tag_instance_container := tag_instance_container{}

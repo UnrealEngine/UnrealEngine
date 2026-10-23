@@ -34,7 +34,7 @@ spot_light_component<native><public> := class<final>(light_component, bounded):
     GetIntensity<private><native>(:accessor)<transacts>:float
     SetIntensity<private><native>(:accessor, InIntensity:float)<transacts>:void
 
-    @editable
+    @editable{EditorIgnoreAccessSpecifiers := true}
     @tool_tip("Set the visible light intensity emitted in SI unit Candela.")
     @display_name("Intensity")
     @replicated("RepNotify")
@@ -48,7 +48,7 @@ spot_light_component<native><public> := class<final>(light_component, bounded):
     GetAttenuationRadius<private><native>(:accessor)<transacts>:?float
     SetAttenuationRadius<private><native>(:accessor, InAttenuationRadius:?float)<transacts>:void
 
-    @editable
+    @editable{EditorIgnoreAccessSpecifiers := true}
     @tool_tip("The bounds of the light's visible influence, in centimeters.")
     @display_name("AttenuationRadius")
     @replicated("RepNotify")
@@ -62,7 +62,7 @@ spot_light_component<native><public> := class<final>(light_component, bounded):
     GetSourceRadius<private><native>(:accessor)<transacts>:float
     SetSourceRadius<private><native>(:accessor, InSourceRadius:float)<transacts>:void
 
-    @editable
+    @editable{EditorIgnoreAccessSpecifiers := true}
     @tool_tip("Radius of the source shape, in centimeters.")
     @display_name("SourceRadius")
     @replicated("RepNotify")
@@ -77,6 +77,7 @@ spot_light_component<native><public> := class<final>(light_component, bounded):
     SetInnerConeAngleDegrees<private><native>(:accessor, InInnerConeAngleDegrees:float)<transacts>:void
 
     @editable_slider(float):
+        EditorIgnoreAccessSpecifiers := true
         MinValue := option{ 0.0 }
         MaxValue := option{ 80.0 }
     @tool_tip("The light's inner cone shaped angle in degrees.")
@@ -93,6 +94,7 @@ spot_light_component<native><public> := class<final>(light_component, bounded):
     SetOuterConeAngleDegrees<private><native>(:accessor, InOuterConeAngleDegrees:float)<transacts>:void
 
     @editable_slider(float):
+        EditorIgnoreAccessSpecifiers := true
         MinValue := option{ 1.0 }
         MaxValue := option{ 80.0 }
     @tool_tip("The light's outer cone shaped angle in degrees.")

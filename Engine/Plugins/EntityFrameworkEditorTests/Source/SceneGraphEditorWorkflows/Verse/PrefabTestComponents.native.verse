@@ -13,11 +13,11 @@ hidden_in_editor_prefab_test_component<native><epic_internal> := class<final_sup
 # One editable property of each tag property type, for details-panel copy/paste tests.
 @hide_in_editor
 tag_paste_test_component<native><epic_internal> := class<final_super>(component):
-    @editable
+    @editable{EditorIgnoreAccessSpecifiers := true}
     PasteTagTypeInfo:tag_type_info = tag_type_info{}
 
-    @editable
+    @editable{EditorIgnoreAccessSpecifiers := true}
     PasteTagTypeInfoContainer:tag_type_info_container = tag_type_info_container{}
 
-    @editable
+    @editable{EditorIgnoreAccessSpecifiers := true}
     PasteTagInstanceContainer:tag_instance_container = tag_instance_container{}

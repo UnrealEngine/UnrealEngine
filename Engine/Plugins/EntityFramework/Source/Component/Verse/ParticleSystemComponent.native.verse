@@ -50,7 +50,7 @@ particle_system_component<native><public> := class<final_super><epic_internal>(c
 
     @doc("Controls if the `particle_system_component` should run a simulation preview in UEFN. This is {
          }separate from `AutoPlay` so users can control what starts in the game separately from the editor.")
-    @editable
+    @editable{EditorIgnoreAccessSpecifiers := true}
     AutoPlayInEditor<private><native>:logic = true
     # End Playable implementation
 
