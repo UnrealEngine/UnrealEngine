@@ -58,6 +58,21 @@ public:
 		UE::Sequencer::FCommonAnimationTrackEditor& TrackEditor) = 0;
 
 	/**
+	 * Same as GetOrCreateLinkedAnimTrack, but links the given pre-created anim sequence instead of prompting the user to create one.
+	 * The anim sequence is not baked now, so it behaves like a freshly supplied one that the queued auto-bake fills in later.
+	 * An existing link item for the binding is updated to it only if that item was made with the same export options, otherwise a
+	 * second link is added. Ignored if the binding already has a linked anim track.
+	 * The default implementation does not support this and returns nullptr, so providers that want to support it must override it.
+	 * @param InExistingAnimSequence The anim sequence to link.
+	 * @return The UMovieSceneTrack containing the linked anim, or nullptr on failure or if unsupported.
+	 */
+	virtual UMovieSceneTrack* GetOrCreateLinkedAnimTrackForAnimSequence(
+		const TWeakPtr<ISequencer>& InSequencer,
+		FGuid BindingID,
+		UE::Sequencer::FCommonAnimationTrackEditor& TrackEditor,
+		UAnimSequence* InExistingAnimSequence) { return nullptr; }
+
+	/**
 	 * Isolate or un-isolate the linked animation track.
 	 * When isolating: enables the linked anim track and disables other animation/control rig tracks.
 	 * When un-isolating: restores the previous evaluation state.

@@ -27,6 +27,7 @@ class FMenuBuilder;
 class FSequencerSectionPainter;
 class SHorizontalBox;
 class UAnimSeqExportOption;
+class UAnimSequence;
 class UAnimSequenceBase;
 class UMovieSceneCommonAnimationTrack;
 class UMovieSceneSkeletalAnimationSection;
@@ -130,6 +131,14 @@ protected:
 	/** Callback to Creae the Animation Asset after getting the name*/
 	UE_API bool CreateAnimationSequence(const TArray<UObject*> NewAssets,USkeletalMeshComponent* SkelMeshComp, FGuid Binding, bool bCreateSoftLink);
 
+	/**
+	 * Optionally bake the binding into the anim sequence and, if bCreateSoftLink is set, link the anim sequence to the focused level sequence.
+	 * The link records the current export options, so they are what later auto-bakes use.
+	 * @param bBake Whether to bake the binding into the anim sequence now. If false the anim sequence is only linked.
+	 * @param bShowExportOptionsWindow Whether to let the user edit the export options before baking. Returns false if they cancel.
+	 */
+	bool BakeAndLinkAnimSequence(UAnimSequence* AnimSequence, USkeletalMeshComponent* SkelMeshComp, FGuid Binding, bool bCreateSoftLink, bool bBake, bool bShowExportOptionsWindow);
+
 	/** Open the linked Anim Sequence*/
 	UE_API void OpenLinkedAnimSequence(FGuid Binding);
 
@@ -158,8 +167,12 @@ protected:
 
 public:
 
-	/** Create a linked animation sequence for the binding. Used by linked anim track providers. */
-	UE_API void CreateLinkedAnimationSequence(USkeletalMeshComponent* SkelMeshComp, USkeleton* Skeleton, FGuid Binding, bool bCreateSoftLink);
+	/**
+	 * Create a linked animation sequence for the binding. Used by linked anim track providers.
+	 * If InExistingAnimSequence is set it is only linked, with no asset creation or export options dialogs and no bake (the
+	 * queued auto-bake fills it in), and the return value is whether that worked. Otherwise the user is prompted and this always returns true.
+	 */
+	UE_API bool CreateLinkedAnimationSequence(USkeletalMeshComponent* SkelMeshComp, USkeleton* Skeleton, FGuid Binding, bool bCreateSoftLink, UAnimSequence* InExistingAnimSequence = nullptr);
 
 	/** Remove the bidirectional link between an AnimSequence and its owning LevelSequence. */
 	UE_API static bool UnlinkLinkedAnimSequence(UAnimSequence* AnimSequence);
@@ -177,9 +190,10 @@ public:
 	UE_API static void UpdateLinkedAnimSectionRange(const TWeakPtr<ISequencer>& InSequencer, FGuid BindingID);
 
 	/** Find or create the linked animation track for the given binding. If none exists, creates the
-	 *  necessary track structure, linked anim sequence, section, and disables evaluation on the track. */
+	 *  necessary track structure, linked anim sequence, section, and disables evaluation on the track.
+	 *  If InExistingAnimSequence is set it is used as the linked anim sequence instead of prompting the user to create one. */
 	UE_API static UMovieSceneTrack* GetOrCreateLinkedAnimTrack(
-		const TWeakPtr<ISequencer>& InSequencer, FGuid BindingID);
+		const TWeakPtr<ISequencer>& InSequencer, FGuid BindingID, UAnimSequence* InExistingAnimSequence = nullptr);
 
 	/** Find the first linked anim track provider that can handle this binding. */
 	UE_API static IMovieSceneLinkedAnimTrackProvider* FindProviderForBinding(const TWeakPtr<ISequencer>& InSequencer, FGuid BindingID);
@@ -187,8 +201,13 @@ public:
 	/** If bIsolate is true it will activate any linked and autobaked anim tracks, and deactivate control rig or non linked anim tracks, if false does opposite */
 	UE_API static  bool IsolateLinkedAnimTracks(const TWeakPtr<ISequencer>& InSequencer, TArray<FGuid> Bindings, bool bIsolate);
 
-	/** Set up auto-bake recorders for any linked anim sequences on the given bindings. */
-	UE_API static void ConfigureAutoBake(const TWeakPtr<ISequencer>& InSequencer, TArray<FGuid> Bindings);
+	/**
+	 * Set up auto-bake recorders for any linked anim sequences on the given bindings.
+	 * If InAnimSequences is not empty it must be the same length as Bindings, and each non-null entry is the existing
+	 * anim sequence to link for the matching binding, without baking it, instead of prompting the user to create one.
+	 * A null entry skips that binding entirely, it does not fall back to prompting.
+	 */
+	UE_API static void ConfigureAutoBake(const TWeakPtr<ISequencer>& InSequencer, TArray<FGuid> Bindings, const TArray<UAnimSequence*>& InAnimSequences = TArray<UAnimSequence*>());
 
 	/** Show a modal dialog for editing animation sequence export options. Returns true if the user confirmed (Export). */
 	UE_API static bool ShowAnimSequenceExportOptionsWindow(UAnimSeqExportOption* const InExportOptions
