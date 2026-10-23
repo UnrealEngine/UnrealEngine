@@ -1728,7 +1728,7 @@ public:
 #endif // #if WITH_EDITORONLY_DATA
 
 	int32 GetResourceSize() const { return ResourceSize; }
-	const uint8* GetResourceData() const { return ResourceData.GetView().GetData(); }
+	const uint8* GetResourceData() const { return ResourceMapping ? static_cast<const uint8*>(ResourceMapping->GetPointer()) : ResourceData.GetView().GetData(); }
 	uint32 GetNumChannels() { return NumChannels; }
 
 	void SetSampleRate(const int32 InSampleRate) { SampleRate = static_cast<float>(InSampleRate); }
@@ -1768,6 +1768,8 @@ private:
 	mutable FFormatContainer CompressedFormatData;
 
 	FBulkDataBuffer<uint8> ResourceData;
+
+	TUniquePtr<FOwnedBulkDataPtr> ResourceMapping;
 
 	ESoundWaveLoadingBehavior LoadingBehavior = ESoundWaveLoadingBehavior::Uninitialized;
 	ESoundAssetCompressionType SoundAssetCompressionType = ESoundAssetCompressionType::BinkAudio;

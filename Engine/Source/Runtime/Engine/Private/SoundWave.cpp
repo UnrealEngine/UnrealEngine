@@ -2877,7 +2877,7 @@ void USoundWave::InitAudioResource(FByteBulkData& CompressedData)
 			CompressedData.GetCopy((void**)&TempDataPtr, true);
 			GetWorkingSoundWaveData()->ResourceData.Reset(TempDataPtr, GetWorkingSoundWaveData()->ResourceSize);
 #else
-			if (GetWorkingSoundWaveData()->ResourceData.GetView().GetData())
+			if (GetWorkingSoundWaveData()->GetResourceData())
 			{
 				UE_LOGF(LogAudio, Display, "Soundwave '%ls' Has already had InitAudioResource() called, and taken ownership of it's compressed data."
 					, *GetFullName());
@@ -2888,13 +2888,20 @@ void USoundWave::InitAudioResource(FByteBulkData& CompressedData)
 			}
 
 			uint8* TempDataPtr = nullptr;
-			// Non-mapped data is transferred out (discard); memory-mapped keeps its mapping. GetCopy owns the copy either way.
-			CompressedData.GetCopy((void**)&TempDataPtr, !CompressedData.IsDataMemoryMapped());
-			GetWorkingSoundWaveData()->ResourceData.Reset(TempDataPtr, GetWorkingSoundWaveData()->ResourceSize);
-			if (!TempDataPtr)
+			if (CompressedData.IsDataMemoryMapped())
+			{
+				GetWorkingSoundWaveData()->ResourceMapping.Reset(CompressedData.StealFileMapping());
+			}
+			else
+			{
+				CompressedData.GetCopy((void**)&TempDataPtr, true);
+				GetWorkingSoundWaveData()->ResourceData.Reset(TempDataPtr, GetWorkingSoundWaveData()->ResourceSize);
+			}
+			if (!GetWorkingSoundWaveData()->GetResourceData())
 			{
 				UE_LOGF(LogAudio, Error, "Soundwave '%ls' was not loaded when it should have been, forcing a sync load.", *GetFullName());
 
+				GetWorkingSoundWaveData()->ResourceMapping.Reset();
 				CompressedData.ForceBulkDataResident();
 				CompressedData.GetCopy((void**)&TempDataPtr, !CompressedData.IsDataMemoryMapped());
 
@@ -2953,6 +2960,7 @@ void USoundWave::RemoveAudioResource()
 {
 	GetWorkingSoundWaveData()->ResourceSize = 0;
 	GetWorkingSoundWaveData()->ResourceData.Empty();
+	GetWorkingSoundWaveData()->ResourceMapping.Reset();
 }
 
 #if WITH_EDITOR
