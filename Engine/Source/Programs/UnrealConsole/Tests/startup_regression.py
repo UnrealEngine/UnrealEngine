@@ -250,6 +250,16 @@ def _():
     return world.get_class().get_name()
 
 
+@check("load.plugin_blueprint_unstarted_module")
+def _():
+    # The parent class lives in AnimationModifiers, which the host doesn't start at boot; loading the Blueprint has to
+    # start it, or the generated class comes back null
+    blueprint = load("/AnimationLocomotionLibrary/AnimModifiers/SyncMarkerAnimModifier.SyncMarkerAnimModifier")
+    generated = blueprint.generated_class()
+    require(generated is not None, "the Blueprint loaded without its generated class")
+    return {"generated": generated.get_name(), "is_modifier": unreal.MathLibrary.class_is_child_of(generated, unreal.AnimationModifier)}
+
+
 # --- Imports --------------------------------------------------------------------------------------------------
 
 @check("import.generate_sources")

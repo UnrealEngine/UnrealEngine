@@ -6,6 +6,7 @@
 #include "Modules/ModuleManager.h"
 #include "UObject/UObjectHash.h"
 #include "UObject/Package.h"
+#include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "Materials/MaterialInterface.h"
 #include "LandscapeComponent.h"
@@ -259,7 +260,15 @@ void FLandscapeModule::StartupModule()
 		&WorldDuplicateEventFunction
 	);
 
-	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FLandscapeModule::OnPostEngineInit);
+	// A module loaded after the engine initialized, such as on demand, has missed the broadcast
+	if (GEngine && GEngine->IsInitialized())
+	{
+		OnPostEngineInit();
+	}
+	else
+	{
+		FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FLandscapeModule::OnPostEngineInit);
+	}
 	FCoreDelegates::OnEnginePreExit.AddRaw(this, &FLandscapeModule::OnEnginePreExit);
 
 	// Bind material events

@@ -30,6 +30,7 @@
 #include "Interfaces/IPluginManager.h"
 #include "IPythonScriptPlugin.h"
 #include "NativeClassIndex.h"
+#include "OnDemandModules.h"
 #include "ModuleDescriptor.h"
 #include "PluginDescriptor.h"
 #include "PluginReferenceDescriptor.h"
@@ -148,78 +149,6 @@ static void PrewarmGameThreadOnlySingletons(TArray<FTimingEntry>& StartupTimings
 	LOG_TIME("shader hash cache");
 }
 
-// Start the runtime modules of the plugins Plugin depends on, recursively, as boot would have before Plugin's own
-// modules: code commonly assumes them up (UGameFeaturesSubsystem::Get() dereferences an engine subsystem that only
-// exists once the GameFeatures module has started). Editor-type modules are left alone: they tend to assume a full
-// editor (RewindDebugger's startup requires LevelEditor already loaded).
-static void LoadPluginDependencyModules(const IPlugin& Plugin, TSet<FString>& Visited)
-{
-	for (const FPluginReferenceDescriptor& Dependency : Plugin.GetDescriptor().Plugins)
-	{
-		// A disabled reference mustn't mark the plugin visited: another plugin may depend on it enabled
-		if (!Dependency.bEnabled)
-		{
-			continue;
-		}
-		bool bAlreadyVisited = false;
-		Visited.Add(Dependency.Name, &bAlreadyVisited);
-		if (bAlreadyVisited)
-		{
-			continue;
-		}
-		if (TSharedPtr<IPlugin> DependencyPlugin = IPluginManager::Get().FindPlugin(Dependency.Name))
-		{
-			LoadPluginDependencyModules(*DependencyPlugin, Visited);
-			for (const FModuleDescriptor& Module : DependencyPlugin->GetDescriptor().Modules)
-			{
-				const bool bRuntimeModule = Module.Type == EHostType::Runtime || Module.Type == EHostType::RuntimeNoCommandlet || Module.Type == EHostType::RuntimeAndProgram;
-				if (bRuntimeModule && Module.IsLoadedInCurrentConfiguration() && !FModuleManager::Get().IsModuleLoaded(Module.Name))
-				{
-					FModuleManager::Get().LoadModule(Module.Name);
-				}
-			}
-		}
-	}
-}
-
-// Starts Module for a Python lookup. Editor modules are fair game here, unlike in LoadPluginDependencyModules: this
-// is the module the script named, and modules that assume a full editor get fixed as they turn up. Ones the plugin
-// says this host shouldn't load at all (server- or program-only, other platforms) are skipped, and ones that failed
-// to load are not retried. Called on the game thread only.
-static bool StartModuleForPythonName(FName Module, const FString& PythonName)
-{
-	if (FModuleManager::Get().IsModuleLoaded(Module))
-	{
-		return true;
-	}
-
-	static TSet<FName> FailedModules;
-	if (FailedModules.Contains(Module))
-	{
-		return false;
-	}
-
-	if (TSharedPtr<IPlugin> OwnerPlugin = IPluginManager::Get().GetModuleOwnerPlugin(Module))
-	{
-		const FModuleDescriptor* Descriptor = OwnerPlugin->GetDescriptor().Modules.FindByPredicate([Module](const FModuleDescriptor& Candidate) { return Candidate.Name == Module; });
-		if (Descriptor && !Descriptor->IsLoadedInCurrentConfiguration())
-		{
-			return false;
-		}
-		TSet<FString> Visited = { OwnerPlugin->GetName() };
-		LoadPluginDependencyModules(*OwnerPlugin, Visited);
-	}
-
-	if (FModuleManager::Get().LoadModule(Module))
-	{
-		UE_LOGF(LogUnrealConsole, Display, "Loaded module '%ls' for Python unreal.%ls", *Module.ToString(), *PythonName);
-		return true;
-	}
-	UE_LOGF(LogUnrealConsole, Warning, "Failed to load module '%ls' for Python unreal.%ls; not retrying it", *Module.ToString(), *PythonName);
-	FailedModules.Add(Module);
-	return false;
-}
-
 // The paths within a /Script package that a type Python calls PythonName may have. A ScriptName, current or
 // deprecated, names its type directly, and a type that has one is exposed under nothing else - not its engine name
 // nor its redirected old names. Otherwise Python uses the engine name, dropping an enum's E prefix
@@ -336,7 +265,7 @@ static const UField* ResolveMissingPythonName(const FString& PythonName)
 		}
 		for (FName Module : Modules)
 		{
-			StartModuleForPythonName(Module, PythonName);
+			UE::UnrealConsole::OnDemandModules::StartModule(Module, *(TEXT("Python unreal.") + PythonName));
 		}
 	}
 
@@ -363,13 +292,34 @@ static const UField* ResolveMissingPythonName(const FString& PythonName)
 			{
 				continue;
 			}
-			if (StartModuleForPythonName(FPackageName::GetShortFName(Package->GetFName()), PythonName))
+			if (UE::UnrealConsole::OnDemandModules::StartModule(FPackageName::GetShortFName(Package->GetFName()), *(TEXT("Python unreal.") + PythonName)))
 			{
 				return CastChecked<UField>(Candidate);
 			}
 		}
 	}
 	return nullptr;
+}
+
+// Whether the virtualization backend graph in use stores payloads in revision control. That's the graph the
+// virtualization manager picks: the command line's, else the config's, from the legacy section first.
+// EnablePayloadVirtualization isn't consulted - it only gates pushing, and pulls happen regardless.
+static bool VirtualizationUsesRevisionControl()
+{
+	FString GraphName;
+	if (!FParse::Value(FCommandLine::Get(), TEXT("-VABackendGraph="), GraphName)
+		&& !FParse::Value(FCommandLine::Get(), TEXT("-VA-BackendGraph="), GraphName)
+		&& !GConfig->GetString(TEXT("Core.ContentVirtualization"), TEXT("BackendGraph"), GraphName, GEngineIni)
+		&& !GConfig->GetString(TEXT("Core.VirtualizationModule"), TEXT("BackendGraph"), GraphName, GEngineIni))
+	{
+		return false;
+	}
+	bool bUsesRevisionControl = false;
+	GConfig->ForEachValueInSection(*GraphName, GEngineIni, [&bUsesRevisionControl](FName Key, const FString& Value)
+	{
+		bUsesRevisionControl |= Value.Contains(TEXT("Type=P4SourceControl"));
+	});
+	return bUsesRevisionControl;
 }
 
 // Saving level content or an actor Blueprint reads the world partition class descriptor registry (UWorld,
@@ -608,18 +558,29 @@ void FUnrealConsole::Startup(const FString& InCmdLine, UE::UnrealConsole::EUnrea
 	InitializeRenderingCVarsCaching();
 	LOG_TIME("rendering cvars cache");
 
-	if (FParse::Param(FCommandLine::Get(), TEXT("p4")))
+	// A project whose virtualized payloads live in revision control needs the Perforce provider available when a pull
+	// first misses the caches. That connection is lazy (LazyInitConnections), but it is made on a pull worker thread,
+	// where modules can't be loaded, and the backend refuses unless the plugin counts as enabled - which the curated
+	// boot, skipping ConfigureEnabledPlugins, never marks. So for such a project, enable the plugin and start the two
+	// modules here, without connecting. -p4 connects source control at boot below, which needs the same.
+	const bool bConnectSourceControl = FParse::Param(FCommandLine::Get(), TEXT("p4"));
+	if (bConnectSourceControl || VirtualizationUsesRevisionControl())
 	{
-		// The curated boot skips ConfigureEnabledPlugins, so plugins the project enables (PerforceSourceControl
-		// is Editor-only enabled in FortniteGame.uproject) never get bEnabled, and the virtualization Perforce
-		// backend refuses to connect unless IPlugin::IsEnabled() is true. Force-enable it directly — fast, and
-		// bypasses the TargetAllowList/project-descriptor gating the curated boot can't satisfy.
-		if (!IPluginManager::Get().EnableSingleDiscoveredCodePlugin(TEXT("PerforceSourceControl")))
+		if (IPluginManager::Get().EnableSingleDiscoveredCodePlugin(TEXT("PerforceSourceControl")))
 		{
-			UE_LOGF(LogUnrealConsole, Error, "Could not enable the PerforceSourceControl plugin; the virtualization "
-				"Perforce backend will refuse to connect and virtualized payloads will not pull.");
+			FModuleManager::Get().LoadModule(TEXT("SourceControl"));
+			FModuleManager::Get().LoadModule(TEXT("PerforceSourceControl"));
 		}
+		else
+		{
+			UE_LOGF(LogUnrealConsole, Warning, "Could not enable the PerforceSourceControl plugin; virtualized payloads "
+				"stored in revision control will not pull.");
+		}
+	}
+	LOG_TIME("virtualization revision control");
 
+	if (bConnectSourceControl)
+	{
 		FModuleManager::Get().LoadModule(TEXT("SourceControl"));
 		FModuleManager::Get().LoadModule(TEXT("PerforceSourceControl"));
 		ISourceControlModule::Get().SetProvider(FName(TEXT("Perforce")));
@@ -667,6 +628,9 @@ void FUnrealConsole::Startup(const FString& InCmdLine, UE::UnrealConsole::EUnrea
 	// now redundant-but-harmless safety passes.
 	FModuleManager::Get().StartProcessingNewlyLoadedObjects();
 	LOG_TIME("start processing newly-loaded objects");
+
+	// Loading a package starts the modules its classes come from, from here on; not before, for the reason above
+	UE::UnrealConsole::OnDemandModules::StartModulesForPackageLoads();
 
 	// Python's unreal.<Name> misses can start modules from here on; not before, for the reason above
 	IPythonScriptPlugin* Python = IPythonScriptPlugin::Get();
