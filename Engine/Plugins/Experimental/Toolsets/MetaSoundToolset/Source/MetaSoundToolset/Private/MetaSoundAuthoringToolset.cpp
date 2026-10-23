@@ -883,6 +883,14 @@ FString UMetaSoundAuthoringToolset::CommitBuilderToAsset(const FString& BuilderN
 		UKismetSystemLibrary::RaiseScriptError(Error);
 		return FString();
 	}
+
+	UObject* OwningAsset = LiveBuilder->GetBuilder().GetMetasoundAsset().GetOwningAsset();
+	UMetaSoundEditorSubsystem* EditorSubsystem = GEditor
+		? GEditor->GetEditorSubsystem<UMetaSoundEditorSubsystem>() : nullptr;
+	if (OwningAsset && EditorSubsystem)
+	{
+		EditorSubsystem->RegisterGraphWithFrontend(*OwningAsset);
+	}
 	return AssetPath;
 }
 

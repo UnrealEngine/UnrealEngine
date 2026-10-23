@@ -136,8 +136,8 @@ public:
 		const FString& PackagePath, const FString& Author);
 
 	/**
-	 * Saves an attached builder's edits back to its source asset. Returns the asset's path.
-	 * Only valid for an attached builder.
+	 * Saves an attached builder's edits back to its source asset and re-registers its graph, so the
+	 * next play of the asset hears them. Returns the asset's path. Only valid for an attached builder.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "MetaSoundAuthoringToolset")
 	static FString CommitBuilderToAsset(const FString& BuilderName);
