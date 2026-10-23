@@ -42,7 +42,8 @@ namespace PixelInspector
 		TickSinceLastCreateRequest = 0;
 
 		OnLevelActorDeletedDelegateHandle = GEngine->OnLevelActorDeleted().AddRaw(this, &SPixelInspector::OnLevelActorDeleted);
-		OnEditorCloseHandle = GEditor->OnEditorClose().AddRaw(this, &SPixelInspector::ReleaseRessource);
+		OnEditorCloseHandle = GEditor->OnEditorClose().AddRaw(this, &SPixelInspector::ReleaseResources);
+		OnEditorPreExitHandle = FEditorDelegates::OnEditorPreExit.AddRaw(this, &SPixelInspector::ReleaseResources);
 
 		FLevelEditorModule& LevelEditor = FModuleManager::GetModuleChecked<FLevelEditorModule>(FName(TEXT("LevelEditor")));
 		OnRedrawViewportHandle = LevelEditor.OnRedrawLevelEditingViewports().AddRaw(this, &SPixelInspector::OnRedrawViewport);
@@ -54,7 +55,7 @@ namespace PixelInspector
 
 	SPixelInspector::~SPixelInspector()
 	{
-		ReleaseRessource();
+		ReleaseResources();
 	}
 	
 	void SPixelInspector::OnApplicationPreInputKeyDownListener(const FKeyEvent& InKeyEvent)
@@ -77,50 +78,29 @@ namespace PixelInspector
 		}
 	}
 	
-	void SPixelInspector::ReleaseRessource()
+	void SPixelInspector::ReleaseResources()
 	{
-		SetPixelInspectorState(false);
-
-		if (DisplayResult != nullptr)
+		if (bResourcesReleased)
 		{
-			DisplayResult->RemoveFromRoot();
-			DisplayResult->ClearFlags(RF_Standalone);
-			DisplayResult = nullptr;
+			return;
 		}
+		bResourcesReleased = true;
+		bIsPixelInspectorEnable = false;
+
+		GEngine->OnLevelActorDeleted().Remove(OnLevelActorDeletedDelegateHandle);
+		GEditor->OnEditorClose().Remove(OnEditorCloseHandle);
+		FEditorDelegates::OnEditorPreExit.Remove(OnEditorPreExitHandle);
+
+		FLevelEditorModule& LevelEditor = FModuleManager::GetModuleChecked<FLevelEditorModule>(FName(TEXT("LevelEditor")));
+		LevelEditor.OnRedrawLevelEditingViewports().Remove(OnRedrawViewportHandle);
+
+		FSlateApplication::Get().OnApplicationPreInputKeyDownListener().Remove(OnApplicationPreInputKeyDownListenerHandle);
 
 		ReleaseAllRequests();
 		Sampler.Reset();
 
-		if (OnLevelActorDeletedDelegateHandle.IsValid())
-		{
-			GEngine->OnLevelActorDeleted().Remove(OnLevelActorDeletedDelegateHandle);
-			OnLevelActorDeletedDelegateHandle = FDelegateHandle();
-		}
-
-		if (OnEditorCloseHandle.IsValid())
-		{
-			GEditor->OnEditorClose().Remove(OnEditorCloseHandle);
-			OnEditorCloseHandle = FDelegateHandle();
-		}
-
-		if (OnRedrawViewportHandle.IsValid())
-		{
-			FLevelEditorModule& LevelEditor = FModuleManager::GetModuleChecked<FLevelEditorModule>(FName(TEXT("LevelEditor")));
-			LevelEditor.OnRedrawLevelEditingViewports().Remove(OnRedrawViewportHandle);
-			OnRedrawViewportHandle = FDelegateHandle();
-		}
-
-		if (OnApplicationPreInputKeyDownListenerHandle.IsValid())
-		{
-			FSlateApplication::Get().OnApplicationPreInputKeyDownListener().Remove(OnApplicationPreInputKeyDownListenerHandle);
-			OnApplicationPreInputKeyDownListenerHandle = FDelegateHandle();
-		}
-
-		if (DisplayDetailsView.IsValid())
-		{
-			DisplayDetailsView->SetObject(nullptr);
-			DisplayDetailsView = nullptr;
-		}
+		ChildSlot.DetachWidget();
+		DisplayDetailsView.Reset();
 	}
 
 	void SPixelInspector::CancelPendingRequest()
@@ -436,6 +416,11 @@ namespace PixelInspector
 
 	void SPixelInspector::SetPixelInspectorState(bool bInIsPixelInspectorEnabled)
 	{
+		if (bResourcesReleased)
+		{
+			return;
+		}
+
 		bIsPixelInspectorEnable = bInIsPixelInspectorEnabled;
 		if (bIsPixelInspectorEnable)
 		{
