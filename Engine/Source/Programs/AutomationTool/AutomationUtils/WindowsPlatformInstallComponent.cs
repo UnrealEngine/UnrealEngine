@@ -33,6 +33,8 @@ public class WindowsPlatformInstallComponent
 
 	// Config section prefix for component definitions, followed by the component name
 	private const string InstallComponentSectionPrefix = "WindowsPlatformInstallComponent ";
+	// Written by the chunk assigner to the generated install bundle config, see ChunkAssignerShared.WriteGeneratedInstallBundleIni
+	private const string GeneratedInstallBundleSettingsSection = "GeneratedInstallBundleSettings";
 
 	// Appended to errors caused by how bundles are assigned to components or depend on each other
 	private const string BundleListHint = "Double check the bundle dependency chain and the WindowsPlatformInstallComponent bundle lists";
@@ -50,6 +52,9 @@ public class WindowsPlatformInstallComponent
 	/// Other selective download option IDs that also request this component's tags, e.g. hidden options that duplicate it to stand in for
 	/// option dependencies, which EGL doesn't support. Only set for optional base install components.
 	public IReadOnlyList<string> AdditionalSelectiveDownloadComponentIds { get; private set; }
+
+	/// Chunk assigner a build must use for this component to exist. Other builds skip the component. Only set for modular DLC.
+	public string RequiredChunkAssigner { get; private set; }
 
 	/// Direct and indirect component dependencies, derived from the bundle dependencies
 	public IReadOnlySet<string> Dependencies => DependencySet;
@@ -154,6 +159,7 @@ public class WindowsPlatformInstallComponent
 		out IReadOnlyDictionary<string, WindowsPlatformInstallComponent> Components)
 	{
 		Dictionary<string, WindowsPlatformInstallComponent> ComponentsLookup = new Dictionary<string, WindowsPlatformInstallComponent>(StringComparer.OrdinalIgnoreCase);
+		BundleConfig.GetString(GeneratedInstallBundleSettingsSection, "ChunkAssigner", out string BuildChunkAssigner);
 		// Sections merge case insensitively across config layers, but SectionNames lists each casing separately
 		foreach (string SectionName in BundleConfig.SectionNames.Distinct(StringComparer.OrdinalIgnoreCase))
 		{
@@ -170,7 +176,14 @@ public class WindowsPlatformInstallComponent
 			{
 				throw new AutomationException($"There is already a registered Windows install component under the name '{Name}'.");
 			}
-			ComponentsLookup.Add(Name, LoadComponent(BundleConfig, SectionName, Name));
+			WindowsPlatformInstallComponent Component = LoadComponent(BundleConfig, SectionName, Name);
+			if (!string.IsNullOrEmpty(Component.RequiredChunkAssigner) && !string.Equals(Component.RequiredChunkAssigner, BuildChunkAssigner, StringComparison.OrdinalIgnoreCase))
+			{
+				// Its bundles go to the other components as if the section didn't exist, the runtime skips it the same way
+				Log.Logger.LogInformation("Skipping install component {Component}, it requires chunk assigner {RequiredChunkAssigner} but this build used '{BuildChunkAssigner}'", Name, Component.RequiredChunkAssigner, BuildChunkAssigner ?? "");
+				continue;
+			}
+			ComponentsLookup.Add(Name, Component);
 		}
 
 		ValidateComponents(ComponentsLookup);
@@ -248,6 +261,16 @@ public class WindowsPlatformInstallComponent
 		else if (bHasSelectiveDownloadId || AdditionalSdComponentIds.Count > 0)
 		{
 			throw new AutomationException($"Install component {Name} is {Type} but has selective download component IDs. Only base install types are part of the base game selective download config");
+		}
+
+		if (BundleConfig.GetString(SectionName, "RequiredChunkAssigner", out string RequiredChunkAssigner) && !string.IsNullOrWhiteSpace(RequiredChunkAssigner))
+		{
+			// Only modular DLC can come and go between builds without changing the base game selective download config
+			if (!Component.IsModularDLC)
+			{
+				throw new AutomationException($"Install component {Name} is {Type} but has a RequiredChunkAssigner. Only modular DLC can be limited to a chunk assigner");
+			}
+			Component.RequiredChunkAssigner = RequiredChunkAssigner;
 		}
 
 		Component.BundleNames = GetArrayOrEmpty(BundleConfig, SectionName, "BundleNames").ToHashSet(StringComparer.OrdinalIgnoreCase);

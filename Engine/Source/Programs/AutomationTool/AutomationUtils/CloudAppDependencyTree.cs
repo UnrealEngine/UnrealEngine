@@ -159,6 +159,37 @@ public class CloudAppDependencyTree
 	}
 
 	/// <summary>
+	/// Removes a cloud app from the tree. Entries that depended on it inherit its dependencies, so they still reach the base app.
+	/// </summary>
+	/// <param name="CloudAppName">The name/alias of the cloud app to remove.</param>
+	/// <exception cref="ArgumentException">If the specified cloud app does not exist in this tree, or is the base app.</exception>
+	public void RemoveCloudApp(string CloudAppName)
+	{
+		if (!Aliases.TryGetValue(CloudAppName, out string ArtifactId))
+		{
+			throw new ArgumentException($"Cannot remove cloud app '{CloudAppName}' because it does not exist in this tree.");
+		}
+		if (!Entries.TryGetValue(ArtifactId, out Entry RemovedEntry) || RemovedEntry.Dependencies.Count == 0)
+		{
+			throw new ArgumentException($"Cannot remove cloud app '{CloudAppName}' because it is the base app or has no entry in this tree.");
+		}
+		if (Aliases.Count(Alias => Alias.Value == ArtifactId) > 1)
+		{
+			throw new ArgumentException($"Cannot remove cloud app '{CloudAppName}' because its artifact ID '{ArtifactId}' is shared with other aliases.");
+		}
+
+		Entries.Remove(ArtifactId);
+		Aliases.Remove(CloudAppName);
+		foreach (Entry Node in Entries.Values)
+		{
+			if (Node.Dependencies.Remove(ArtifactId))
+			{
+				Node.Dependencies.UnionWith(RemovedEntry.Dependencies);
+			}
+		}
+	}
+
+	/// <summary>
 	/// Creates a dependency tree containing placeholder values for the artifact ID, catalog ID, and namespace on each entry. For production use please
 	/// update the values of the generated tree for each cloud app by using the UpdateCloudAppIdValues function.
 	/// </summary>
