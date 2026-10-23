@@ -59,6 +59,13 @@ protected:
 	 */
 	void StopWorkerThread();
 
+	/**
+	 * Tells the owner this client is gone, once. A subclass destructor must call this after StopWorkerThread and before
+	 * destroying its transport, so a listener that sends to the connection never races the transport teardown. The base
+	 * destructor calls it again, which does nothing.
+	 */
+	void NotifyClientDisconnected();
+
 	/** True once Stop has been called. Transports whose blocking wait cannot be interrupted from another thread poll this between slices. */
 	bool IsStopRequested() const { return bStopRequested; }
 
@@ -105,6 +112,9 @@ private:
 	TAtomic<bool> bRunning{ true };
 	FRunnableThread* WorkerThread = nullptr;
 	bool bClientConnectedBroadcasted = false;
+
+	/** Set once the handshake response has been sent. Nothing else may be sent before it, the client reads the response first. */
+	TAtomic<bool> bHandshakeComplete{ false };
 
 	FString ZenProjectId;
 	FString ZenHostName;

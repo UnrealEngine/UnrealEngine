@@ -26,6 +26,7 @@ public:
 	{
 		// The worker may be mid-send on this socket, for example answering a request cancelled by shutdown.
 		StopWorkerThread();
+		NotifyClientDisconnected();
 		ISocketSubsystem::Get()->DestroySocket(Socket);
 	}
 

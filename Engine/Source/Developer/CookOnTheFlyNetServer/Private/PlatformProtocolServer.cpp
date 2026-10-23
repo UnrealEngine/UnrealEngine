@@ -63,6 +63,7 @@ public:
 	{
 		// Stopping the worker closes the connection, which unblocks its receive, and then waits for it to return.
 		StopWorkerThread();
+		NotifyClientDisconnected();
 		CloseConnectionOnce();
 		Socket = nullptr;
 	}

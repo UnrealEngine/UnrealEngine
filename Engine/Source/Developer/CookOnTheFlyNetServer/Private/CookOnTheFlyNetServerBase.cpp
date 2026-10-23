@@ -16,7 +16,18 @@ FCookOnTheFlyClientConnectionBase::FCookOnTheFlyClientConnectionBase(FCookOnTheF
 FCookOnTheFlyClientConnectionBase::~FCookOnTheFlyClientConnectionBase()
 {
 	StopWorkerThread();
-	if (bClientConnectedBroadcasted && Owner.ClientDisconnectedEvent.IsBound())
+	NotifyClientDisconnected();
+}
+
+void FCookOnTheFlyClientConnectionBase::NotifyClientDisconnected()
+{
+	if (!bClientConnectedBroadcasted)
+	{
+		return;
+	}
+	bClientConnectedBroadcasted = false;
+
+	if (Owner.ClientDisconnectedEvent.IsBound())
 	{
 		Owner.ClientDisconnectedEvent.Broadcast(*this);
 	}
@@ -130,6 +141,7 @@ bool FCookOnTheFlyClientConnectionBase::Initialize()
 	{
 		return false;
 	}
+	bHandshakeComplete = true;
 
 #if UE_BUILD_DEBUG
 	// this thread needs more space in debug builds as it tries to log messages and such
@@ -175,6 +187,13 @@ bool FCookOnTheFlyClientConnectionBase::ProcessPayload(FArchive& Payload)
 
 bool FCookOnTheFlyClientConnectionBase::SendMessage(const UE::Cook::FCookOnTheFlyMessage& Message)
 {
+	// The connected event fires before the handshake response is sent, so a listener can reach here while the response is still
+	// being written. A message sent then would be read by the client as the response.
+	if (!bHandshakeComplete)
+	{
+		return false;
+	}
+
 	FBufferArchive Payload;
 	Payload.Reserve(IntCastChecked<int32>(Message.TotalSize()));
 	Payload << const_cast<UE::Cook::FCookOnTheFlyMessage&>(Message);
