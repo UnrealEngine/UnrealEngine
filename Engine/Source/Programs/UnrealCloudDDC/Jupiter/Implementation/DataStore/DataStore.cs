@@ -121,7 +121,7 @@ public class BlockPartitionSettings
 	public long MaintenanceBytes { get; set; } = 256L * 1024 * 1024;
 	public int MaintenanceConcurrency { get; set; } = 1;
 	/// <summary>Per-partition pending payload allowance, including admitted but unpublished writes.</summary>
-	public long PendingBytes { get; set; } = 64L * 1024 * 1024;
+	public long PendingBytes { get; set; } = 128L * 1024 * 1024;
 	public int PendingEntries { get; set; } = 65536;
 	public bool HasValidLimits() => MaintenanceBytes >= 16L * 1024 * 1024 && MaintenanceConcurrency > 0
 		&& PendingBytes > 0 && PendingBytes < long.MaxValue && PendingEntries > 0 && PayloadPaging.HasValidLimits();

@@ -460,7 +460,7 @@ These are the current compiled defaults. Apply deployment-specific values in the
 | `BlockPartitions.Enabled` | `false` | Experimental Block representation for all compatible tables when CompactPartitionsEnabled is true; restart required. |
 | `BlockPartitions.MaintenanceBytes` | `268435456` (256 MiB) | Shared scratch and reader-retained allowance; minimum 16 MiB, restart required. |
 | `BlockPartitions.MaintenanceConcurrency` | `1` | Maximum admitted maintenance operations sharing that allowance; restart required. |
-| `BlockPartitions.PendingBytes` | `67108864` (64 MiB) | Finite positive per-partition pending payload limit, including reserved foreground writes; restart required. |
+| `BlockPartitions.PendingBytes` | `134217728` (128 MiB) | Finite positive per-partition pending payload limit, including reserved foreground writes; restart required. |
 | `BlockPartitions.PendingEntries` | `65536` | Per-partition pending entry limit, including reserved foreground writes; restart required. |
 | `PartitionMergeDeltaBytesBudget` | `536870912` | Pending-write byte budget before folding a compact partition; zero or less disables this byte bound. |
 | `PartitionMergeMaxEntries` | `131072` | Pending-entry ceiling before a compact partition fold. |
