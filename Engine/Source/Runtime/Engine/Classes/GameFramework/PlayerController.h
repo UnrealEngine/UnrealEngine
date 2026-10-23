@@ -49,6 +49,7 @@ class UPrimitiveComponent;
 namespace EControllerAnalogStick { enum Type : int; }
 struct FActiveForceFeedbackEffect;
 struct FActiveHapticFeedbackEffect;
+struct FAsyncPhysicsTimestamp;
 struct FCollisionQueryParams;
 struct FForceFeedbackEffectHistoryEntry;
 struct FInputKeyParams;
@@ -2396,7 +2397,7 @@ public:
 	ENGINE_API FAsyncPhysicsTimestamp GetPhysicsTimestamp();
 
 	UE_DEPRECATED(5.7, "Deprecated, use the GetPhysicsTimestamp() without the DeltaSeconds parameter, it will return the upcoming frame as intended.")
-	FAsyncPhysicsTimestamp GetPhysicsTimestamp(float DeltaSeconds) { return GetPhysicsTimestamp(); }
+	ENGINE_API FAsyncPhysicsTimestamp GetPhysicsTimestamp(float DeltaSeconds);
 
 	/** Get the physics frame number offset between Local and Server, recommended is to use GetPhysicsTimestamp() which takes this offset into account on the client for the ServerFrame value */
 	int32 GetNetworkPhysicsTickOffset() const { return NetworkPhysicsTickOffset; }

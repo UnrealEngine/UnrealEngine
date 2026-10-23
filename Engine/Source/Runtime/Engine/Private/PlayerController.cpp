@@ -6728,6 +6728,11 @@ FAsyncPhysicsTimestamp APlayerController::GetPhysicsTimestamp()
 	return Timestamp;
 }
 
+FAsyncPhysicsTimestamp APlayerController::GetPhysicsTimestamp(float DeltaSeconds)
+{
+	return GetPhysicsTimestamp();
+}
+
 uint32 APlayerController::GetClientHandshakeId() const
 {
 	return ClientHandshakeId;
