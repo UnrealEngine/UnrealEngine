@@ -16,6 +16,8 @@
 #include "BuildSettings.h"
 #include <atomic>
 #include "Tasks/Task.h"
+#include <errno.h>
+#include <stdlib.h>
 #include <string.h>
 #include <dlfcn.h>
 #include <sys/statfs.h>
@@ -30,8 +32,11 @@
 #include "Android/AndroidJavaMessageBox.h"
 #include "GenericPlatform/GenericPlatformChunkInstall.h"
 
+#include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Misc/ScopeExit.h"
+#include "Misc/StringBuilder.h"
+#include "String/ParseTokens.h"
 #include "Internationalization/Regex.h"
 
 #include <android/trace.h>
@@ -371,10 +376,104 @@ namespace FAndroidAppEntry
 	extern void PlatformInit();
 }
 
+// Validates Name as an environment variable name, then sets Name=Value.
+static bool SetProcessEnvironmentVariable(FStringView Name, FStringView Value, const TCHAR* Source)
+{
+	bool bValidName = !Name.IsEmpty() && !(Name[0] >= TEXT('0') && Name[0] <= TEXT('9'));
+	for (const TCHAR Char : Name)
+	{
+		bValidName = bValidName && ((Char >= TEXT('A') && Char <= TEXT('Z')) || (Char >= TEXT('a') && Char <= TEXT('z'))
+			|| (Char >= TEXT('0') && Char <= TEXT('9')) || Char == TEXT('_'));
+	}
+	if (!bValidName)
+	{
+		UE_LOGF(LogAndroid, Warning, "%ls: ignoring invalid variable name '%.*ls'", Source, Name.Len(), Name.GetData());
+		return false;
+	}
+
+	FPlatformMisc::SetEnvironmentVar(*WriteToString<64>(Name), *WriteToString<256>(Value));
+	UE_LOGF(LogAndroid, Display, "%ls: %.*ls=%.*ls", Source, Name.Len(), Name.GetData(), Value.Len(), Value.GetData());
+	return true;
+}
+
+// See Android.EnvironmentVariables.
+static void OnAndroidEnvironmentVariablesChanged(IConsoleVariable* Var)
+{
+	const FString Requested = Var->GetString();
+	if (Requested.IsEmpty())
+	{
+		return;
+	}
+	if (!GConfig)
+	{
+		UE_LOGF(LogAndroid, Warning, "Android.EnvironmentVariables: config not ready, ignoring '%ls'", *Requested);
+		return;
+	}
+
+	TArray<FString> Allowed;
+	GConfig->GetArray(TEXT("AndroidEnvironmentVariables"), TEXT("Allowed"), Allowed, GEngineIni);
+
+	TArray<FStringView> Entries;
+	UE::String::ParseTokens(Requested, TEXT(';'), Entries, UE::String::EParseTokensOptions::SkipEmpty);
+	for (FStringView Entry : Entries)
+	{
+		Entry.TrimStartAndEndInline();
+		int32 EqualsIndex;
+		if (!Entry.FindChar(TEXT('='), EqualsIndex))
+		{
+			UE_LOGF(LogAndroid, Warning, "Android.EnvironmentVariables: ignoring '%.*ls', expected NAME=value", Entry.Len(), Entry.GetData());
+			continue;
+		}
+		if (!Allowed.ContainsByPredicate([Entry](const FString& AllowedEntry) { return Entry.Equals(AllowedEntry, ESearchCase::CaseSensitive); }))
+		{
+			UE_LOGF(LogAndroid, Warning, "Android.EnvironmentVariables: '%.*ls' was NOT set (not in [AndroidEnvironmentVariables] Allowed)", Entry.Len(), Entry.GetData());
+			continue;
+		}
+		SetProcessEnvironmentVariable(Entry.Left(EqualsIndex), Entry.RightChop(EqualsIndex + 1), TEXT("Android.EnvironmentVariables"));
+	}
+}
+
+static TAutoConsoleVariable<FString> CVarAndroidEnvironmentVariables(
+	TEXT("Android.EnvironmentVariables"),
+	TEXT(""),
+	TEXT("Environment variables to set, as NAME=value;NAME2=value. A pair is set only if it appears exactly\n")
+	TEXT("in [AndroidEnvironmentVariables] Allowed= in the engine ini."),
+	FConsoleVariableDelegate::CreateStatic(&OnAndroidEnvironmentVariablesChanged),
+	ECVF_Default);
+
+#if !UE_BUILD_SHIPPING
+// Sets environment variables from -AndroidEnvVars="NAME=value;NAME2=value2".
+// Pairs are delimited with ';' so values may contain commas.
+static void ApplyCommandLineEnvironmentVariables()
+{
+	FString EnvVars;
+	if (!FParse::Value(FCommandLine::Get(), TEXT("AndroidEnvVars="), EnvVars, false))
+	{
+		return;
+	}
+
+	TArray<FStringView> Entries;
+	UE::String::ParseTokens(EnvVars, TEXT(';'), Entries, UE::String::EParseTokensOptions::SkipEmpty);
+	for (FStringView Entry : Entries)
+	{
+		int32 EqualsIndex;
+		if (!Entry.FindChar(TEXT('='), EqualsIndex))
+		{
+			UE_LOGF(LogAndroid, Warning, "AndroidEnvVars: ignoring '%.*ls', expected NAME=value", Entry.Len(), Entry.GetData());
+			continue;
+		}
+		SetProcessEnvironmentVariable(Entry.Left(EqualsIndex).TrimStartAndEnd(), Entry.RightChop(EqualsIndex + 1), TEXT("AndroidEnvVars"));
+	}
+}
+#endif // !UE_BUILD_SHIPPING
+
 void FAndroidMisc::PlatformPreInit()
 {
 	FAndroidCrashContext::Initialize();
 	FGenericPlatformMisc::PlatformPreInit();
+#if !UE_BUILD_SHIPPING
+	ApplyCommandLineEnvironmentVariables();
+#endif
 	EstablishVulkanDeviceSupport();
 	FAndroidAppEntry::PlatformInit();
 #if USE_ANDROID_JNI
@@ -692,6 +791,18 @@ FString FAndroidMisc::GetEnvironmentVariable(const TCHAR* VariableName)
 {
 	// @todo Android : get environment variable.
 	return FString();
+}
+
+// similar to other platforms, an empty or null Value removes the variable.
+void FAndroidMisc::SetEnvironmentVar(const TCHAR* VariableName, const TCHAR* Value)
+{
+	const int Result = (Value == nullptr || Value[0] == TEXT('\0'))
+		? unsetenv(TCHAR_TO_UTF8(VariableName))
+		: setenv(TCHAR_TO_UTF8(VariableName), TCHAR_TO_UTF8(Value), 1);
+	if (Result != 0)
+	{
+		UE_LOGF(LogAndroid, Warning, "SetEnvironmentVar %ls failed: %hs", VariableName, strerror(errno));
+	}
 }
 
 const TCHAR* FAndroidMisc::GetSystemErrorMessage(TCHAR* OutBuffer, int32 BufferCount, int32 Error)
