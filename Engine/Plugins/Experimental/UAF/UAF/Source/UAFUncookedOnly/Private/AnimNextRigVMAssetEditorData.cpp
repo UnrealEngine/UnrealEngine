@@ -3128,12 +3128,12 @@ bool UUAFRigVMAssetEditorData::RemoveEdGraph(URigVMGraph* InModel)
 }
 
 UAnimNextVariableEntry* UUAFRigVMAssetLibrary::AddVariable(UUAFRigVMAsset* InAsset, FName InName, EPropertyBagPropertyType InValueType,
-	EPropertyBagContainerType InContainerType, const UObject* InValueTypeObject, const FString& InDefaultValue, bool bSetupUndoRedo, bool bPrintPythonCommand)
+	EPropertyBagContainerType InContainerType, const UObject* InValueTypeObject, const FString& InDefaultValue, bool bSetupUndoRedo, bool bPrintPythonCommand, EUAFVariableScope InScope)
 {
-	return UE::UAF::UncookedOnly::FUtils::GetEditorData(InAsset)->AddVariable(InName, FAnimNextParamType(InValueType, InContainerType, InValueTypeObject), InDefaultValue, bSetupUndoRedo, bPrintPythonCommand);
+	return UE::UAF::UncookedOnly::FUtils::GetEditorData(InAsset)->AddVariable(InName, FAnimNextParamType(InValueType, InContainerType, InValueTypeObject), InDefaultValue, bSetupUndoRedo, bPrintPythonCommand, InScope);
 }
 
-UAnimNextVariableEntry* UUAFRigVMAssetEditorData::AddVariable(FName InName, FAnimNextParamType InType, const FString& InDefaultValue, bool bSetupUndoRedo, bool bPrintPythonCommand)
+UAnimNextVariableEntry* UUAFRigVMAssetEditorData::AddVariable(FName InName, FAnimNextParamType InType, const FString& InDefaultValue, bool bSetupUndoRedo, bool bPrintPythonCommand, EUAFVariableScope InScope)
 {
 	using namespace UE::UAF::UncookedOnly;
 
@@ -3158,6 +3158,12 @@ UAnimNextVariableEntry* UUAFRigVMAssetEditorData::AddVariable(FName InName, FAni
 	if (InType.ToRigVMTemplateArgument().IsUnknownType() || InType.ToRigVMTemplateArgument().IsWildCard())
 	{
 		ReportError(*FString::Printf(TEXT("UUAFRigVMAssetEditorData::AddVariable: Cannot add a variable to this asset - type (%s) is not supported by RigVM."), *InType.ToString()));
+		return nullptr;
+	}
+
+	if (!CanDeclareVariableScope(InScope))
+	{
+		ReportError(*FString::Printf(TEXT("UUAFRigVMAssetEditorData::AddVariable: Cannot add a variable to this asset - scope (%s) is not allowed on this asset type."), *UEnum::GetValueAsString(InScope)));
 		return nullptr;
 	}
 
@@ -3193,7 +3199,7 @@ UAnimNextVariableEntry* UUAFRigVMAssetEditorData::AddVariable(FName InName, FAni
 		NewEntry->SetVariableName(NewParameterName, false);
 		NewEntry->SetType(InType, false);
 		// Input is opt-in per variable
-		NewEntry->SetVariableScope(EUAFVariableScope::Internal, false);
+		NewEntry->SetVariableScope(InScope, false);
 		if(InDefaultValue.Len() > 0)
 		{
 			NewEntry->SetDefaultValueFromString(InDefaultValue, false);
@@ -3212,6 +3218,9 @@ UAnimNextVariableEntry* UUAFRigVMAssetEditorData::AddVariable(FName InName, FAni
 
 	CustomizeNewAssetEntry(NewEntry);
 
+	// the requested scope overrides any default scope the asset type applied in CustomizeNewAssetEntry
+	NewEntry->SetVariableScope(InScope, false);
+
 	BroadcastModified(EAnimNextEditorDataNotifType::EntryAdded, NewEntry);
 
 	if (bPrintPythonCommand)
@@ -3219,13 +3228,18 @@ UAnimNextVariableEntry* UUAFRigVMAssetEditorData::AddVariable(FName InName, FAni
 		const FString ValueTypeString = InType.GetValueTypeObject() ?
 				FString::Printf(TEXT("unreal.%s.static_%s()"), *InType.GetValueTypeObject()->GetName(), InType.GetValueTypeObject()->IsA<UScriptStruct>() ? TEXT("struct") : TEXT("class"))
 				: TEXT("None");
-		RigVMPythonUtils::Print(GetName(), 
-							FString::Printf(TEXT("asset.add_variable('%s', %s, %s, %s, '%s')"),
+		// the scope is only printed when it isn't the default
+		const FString ScopeString = InScope != EUAFVariableScope::Internal ?
+				FString::Printf(TEXT(", scope=%s"), *RigVMPythonUtils::EnumValueToPythonString<EUAFVariableScope>(static_cast<int64>(InScope)))
+				: FString();
+		RigVMPythonUtils::Print(GetName(),
+							FString::Printf(TEXT("asset.add_variable('%s', %s, %s, %s, '%s'%s)"),
 											*InName.ToString(),
 											*RigVMPythonUtils::EnumValueToPythonString<EPropertyBagPropertyType>(static_cast<int64>(InType.GetValueType())),
 											*RigVMPythonUtils::EnumValueToPythonString<EPropertyBagContainerType>(static_cast<int64>(InType.GetContainerType())),
 											*ValueTypeString,
-											*InDefaultValue));
+											*InDefaultValue,
+											*ScopeString));
 	}
 
 	return NewEntry;
