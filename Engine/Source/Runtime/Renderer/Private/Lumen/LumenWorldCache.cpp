@@ -58,10 +58,10 @@ static TAutoConsoleVariable<float> CVarLumenWorldCacheCellDensity(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<int32> CVarLumenWorldCachePathTileSize(
-	TEXT("r.Lumen.WorldCache.PathTileSize"),
+static TAutoConsoleVariable<int32> CVarLumenWorldCachePathDownsampleFactor(
+	TEXT("r.Lumen.WorldCache.PathDownsampleFactor"),
 	8,
-	TEXT("Size of the screen tile in pixels from which one random pixel traces a path every frame in order to discover and fill world cache entries.\n")
+	TEXT("Downsample factor for the screen tiles which seed world cache paths. One random pixel per NxN tile traces a path every frame in order to discover and fill world cache entries.\n")
 	TEXT("Lower values improve cache quality, but also make it more expensive to update."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
@@ -292,7 +292,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FLumenWorldCacheUpdateParameters, )
 	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWPathStateThroughput)
 	SHADER_PARAMETER(uint32, LumenWorldCacheFrameIndex)
 	SHADER_PARAMETER(float, LumenWorldCacheMaxRayIntensity)
-	SHADER_PARAMETER(uint32, PathTileSize)
+	SHADER_PARAMETER(uint32, PathDownsampleFactor)
 	SHADER_PARAMETER(FIntPoint, NumPathTiles)
 	SHADER_PARAMETER(float, LumenWorldCacheMaxTraceDistance)
 	SHADER_PARAMETER(FVector2f, GBufferRayBias)
@@ -725,15 +725,15 @@ void FDeferredShadingSceneRenderer::RenderLumenWorldCache(
 		TracingParameters.WorldCache.LumenWorldCacheHeader = nullptr;
 		TracingParameters.WorldCache.LumenWorldCacheLighting = nullptr;
 
-		const int32 PathTileSize = FMath::Clamp(CVarLumenWorldCachePathTileSize.GetValueOnRenderThread(), 1, 1024);
-		const FIntPoint NumPathTiles = FIntPoint::DivideAndRoundUp(View.ViewRect.Size(), PathTileSize);
+		const int32 PathDownsampleFactor = FMath::Clamp(CVarLumenWorldCachePathDownsampleFactor.GetValueOnRenderThread(), 1, 1024);
+		const FIntPoint NumPathTiles = FIntPoint::DivideAndRoundUp(View.ViewRect.Size(), PathDownsampleFactor);
 		const int32 MaxBounces = FMath::Clamp(CVarLumenWorldCacheMaxBounces.GetValueOnRenderThread(), 1, 32);
 
 		// Path state between per bounce dispatches
-		const ETextureCreateFlags PathStateFlags = TexCreate_ShaderResource | TexCreate_UAV;
-		FRDGTextureRef PathStateRay = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(NumPathTiles, PF_R32G32B32A32_UINT, FClearValueBinding::None, PathStateFlags), TEXT("Lumen.WorldCache.PathStateRay"));
-		FRDGTextureRef PathStateVertex = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(NumPathTiles, PF_R32_UINT, FClearValueBinding::None, PathStateFlags), TEXT("Lumen.WorldCache.PathStateVertex"));
-		FRDGTextureRef PathStateThroughput = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(NumPathTiles, PF_FloatRGBA, FClearValueBinding::None, PathStateFlags), TEXT("Lumen.WorldCache.PathStateThroughput"));
+		const FIntPoint PathStateBufferSize = FIntPoint::DivideAndRoundUp(SceneTextures.Config.Extent, PathDownsampleFactor);
+		FRDGTextureRef PathStateRay = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(PathStateBufferSize, PF_R32G32B32A32_UINT, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV), TEXT("Lumen.WorldCache.PathStateRay"));
+		FRDGTextureRef PathStateVertex = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(PathStateBufferSize, PF_R32_UINT, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV), TEXT("Lumen.WorldCache.PathStateVertex"));
+		FRDGTextureRef PathStateThroughput = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(PathStateBufferSize, PF_FloatRGBA, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV), TEXT("Lumen.WorldCache.PathStateThroughput"));
 
 		FLumenWorldCacheUpdateParameters UpdateParameters;
 		UpdateParameters.RWLumenWorldCacheHashTable = GraphBuilder.CreateUAV(ViewContext.HashTable);
@@ -745,7 +745,7 @@ void FDeferredShadingSceneRenderer::RenderLumenWorldCache(
 		UpdateParameters.RWPathStateThroughput = GraphBuilder.CreateUAV(PathStateThroughput);
 		UpdateParameters.LumenWorldCacheFrameIndex = FrameIndex;
 		UpdateParameters.LumenWorldCacheMaxRayIntensity = FMath::Max(CVarLumenWorldCacheMaxRayIntensity.GetValueOnRenderThread(), 0.0f);
-		UpdateParameters.PathTileSize = PathTileSize;
+		UpdateParameters.PathDownsampleFactor = PathDownsampleFactor;
 		UpdateParameters.NumPathTiles = NumPathTiles;
 		UpdateParameters.LumenWorldCacheMaxTraceDistance = Lumen::GetMaxTraceDistance(View);
 		UpdateParameters.GBufferRayBias.X = CVarLumenWorldCacheGBufferRayBias.GetValueOnRenderThread();

@@ -40,7 +40,7 @@ RWStructuredBuffer<uint> RWInstanceHitCountBuffer;
 
 uint MaxTraversalIterations;
 uint MeshSectionVisibilityTest;
-uint PathTileSize;
+uint PathDownsampleFactor;
 uint2 NumPathTiles;
 uint BounceIndex;
 float LumenWorldCacheMaxTraceDistance;
@@ -165,7 +165,7 @@ void AddPreviousVertexIndirectLighting(FWorldCachePathState PathState, float3 Co
 FDebugContext InitWorldCacheDebugContext(uint2 TileCoord)
 {
 	const int2 CursorPosition = View.CursorPosition.x >= 0 ? int2(View.CursorPosition * View.ViewResolutionFraction) : int2(View.ViewRectMinAndSize.zw / 2);
-	const bool bDebugPath = all(CursorPosition >= 0) && all(TileCoord == uint2(CursorPosition) / PathTileSize);
+	const bool bDebugPath = all(CursorPosition >= 0) && all(TileCoord == uint2(CursorPosition) / PathDownsampleFactor);
 	return InitDebugContext(bDebugPath, float2(0.05, 0.05));
 }
 
@@ -463,8 +463,8 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenWorldCacheTracePaths)
 	{
 		// First bounce from GBuffer
 		const float2 PixelInTileE = BlueNoiseVec2(TileCoord, LumenWorldCacheFrameIndex);
-		const uint2 PixelInTile = min(uint2(PixelInTileE * PathTileSize), PathTileSize - 1);
-		const uint2 ScreenCoord = (uint2)View.ViewRectMinAndSize.xy + min(TileCoord * PathTileSize + PixelInTile, (uint2)View.ViewRectMinAndSize.zw - 1);
+		const uint2 PixelInTile = min(uint2(PixelInTileE * PathDownsampleFactor), PathDownsampleFactor - 1);
+		const uint2 ScreenCoord = (uint2)View.ViewRectMinAndSize.xy + min(TileCoord * PathDownsampleFactor + PixelInTile, (uint2)View.ViewRectMinAndSize.zw - 1);
 		const float2 ScreenUV = (ScreenCoord + 0.5f) * View.BufferSizeAndInvSize.zw;
 
 		const FLumenMaterialData Material = ReadMaterialData(GetLumenMaterialCoord(ScreenCoord, /*InClosureIndex*/ 0), MaxRoughnessToTrace);
