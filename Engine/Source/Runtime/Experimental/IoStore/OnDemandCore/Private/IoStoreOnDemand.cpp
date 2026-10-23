@@ -213,6 +213,85 @@ static void DefragInstallCache(const TArray<FString>& Args)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+static void ResizeInstallCacheWithArgs(FOnDemandResizeArgs&& ResizeArgs)
+{
+	if (UE::IoStore::IOnDemandIoStore* IoStore = UE::IoStore::TryGetOnDemandIoStore())
+	{
+		const EOnDemandInstallCasType CasType = ResizeArgs.CasType;
+		UE_LOGF(LogIoStoreOnDemand, Display, "Resizing on demand install cache %ls", LexToString(CasType));
+		IoStore->Resize(MoveTemp(ResizeArgs), [CasType](const FOnDemandResizeResult& Result)
+		{
+			if (Result.IsOk())
+			{
+				UE_LOGF(LogIoStoreOnDemand, Display, "Resized on demand install cache %ls from %.2lf MiB to %.2lf MiB",
+					LexToString(CasType), double(Result.OldDiskQuota) / 1024.0 / 1024.0, double(Result.NewDiskQuota) / 1024.0 / 1024.0);
+			}
+			else
+			{
+				UE_LOGF(LogIoStoreOnDemand, Error, "Failed to resize on demand install cache %ls, disk quota is %.2lf MiB (was %.2lf MiB): %ls",
+					LexToString(CasType), double(Result.NewDiskQuota) / 1024.0 / 1024.0, double(Result.OldDiskQuota) / 1024.0 / 1024.0, *LexToString(Result.Error.GetValue()));
+			}
+		});
+	}
+	else
+	{
+		UE_LOGF(LogIoStoreOnDemand, Error, "Resize install cache failed, reason 'I/O store on-demand module not initialized'");
+	}
+}
+
+static void ResizeInstallCache(const TArray<FString>& Args)
+{
+	// The quota persists, so reject anything unrecognized rather than resize the default CAS
+	FOnDemandResizeArgs ResizeArgs;
+	for (const FString& Arg : Args)
+	{
+		EOnDemandInstallCasType CasType = EOnDemandInstallCasType::None;
+		uint64 DiskQuota = 0;
+		if (LexFromString(CasType, Arg); CasType != EOnDemandInstallCasType::None)
+		{
+			ResizeArgs.CasType = CasType;
+		}
+		else if (UE::String::IsNumericOnlyDigits(Arg) && LexTryParseString(DiskQuota, *Arg))
+		{
+			ResizeArgs.DiskQuota = DiskQuota;
+		}
+		else
+		{
+			UE_LOGF(LogIoStoreOnDemand, Error, "Unrecognized argument '%ls'. Usage: iostore.ResizeInstallCache [CasType] <DiskQuotaBytes>", *Arg);
+			return;
+		}
+	}
+
+	if (ResizeArgs.DiskQuota.IsSet() == false)
+	{
+		UE_LOGF(LogIoStoreOnDemand, Error, "Usage: iostore.ResizeInstallCache [CasType] <DiskQuotaBytes>");
+		return;
+	}
+
+	ResizeInstallCacheWithArgs(MoveTemp(ResizeArgs));
+}
+
+static void ResetInstallCacheSize(const TArray<FString>& Args)
+{
+	FOnDemandResizeArgs ResizeArgs;
+	for (const FString& Arg : Args)
+	{
+		EOnDemandInstallCasType CasType = EOnDemandInstallCasType::None;
+		if (LexFromString(CasType, Arg); CasType != EOnDemandInstallCasType::None)
+		{
+			ResizeArgs.CasType = CasType;
+		}
+		else
+		{
+			UE_LOGF(LogIoStoreOnDemand, Error, "Unrecognized argument '%ls'. Usage: iostore.ResetInstallCacheSize [CasType]", *Arg);
+			return;
+		}
+	}
+
+	ResizeInstallCacheWithArgs(MoveTemp(ResizeArgs));
+}
+
+////////////////////////////////////////////////////////////////////////////////
 static void PrintCacheUsage(const TArray<FString>& InArgs)
 {
 	if (UE::IoStore::IOnDemandIoStore* IoStore = UE::IoStore::TryGetOnDemandIoStore())
@@ -430,6 +509,57 @@ static void InstallPackage(const TArray<FString>& Args)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+static void InstallTags(const TArray<FString>& Args)
+{
+	UE::IoStore::IOnDemandIoStore* IoStore = UE::IoStore::TryGetOnDemandIoStore();
+	if (IoStore == nullptr)
+	{
+		UE_LOGF(LogIoStoreOnDemand, Error, "Failed to load I/O store on-demand module.");
+		return;
+	}
+
+	FOnDemandInstallArgs InstallArgs;
+	for (const FString& Arg : Args)
+	{
+		if (FString MountId; FParse::Value(*Arg, TEXT("MountId="), MountId))
+		{
+			InstallArgs.MountId = MoveTemp(MountId);
+		}
+		else
+		{
+			InstallArgs.TagSets.Add(Arg.TrimQuotes());
+		}
+	}
+
+	if (InstallArgs.TagSets.IsEmpty())
+	{
+		UE_LOGF(LogIoStoreOnDemand, Error, "Usage: iostore.InstallTags [MountId=<MountId>] <Tag> [Tag...]");
+		return;
+	}
+
+	static FOnDemandContentHandle DefaultContentHandle = FOnDemandContentHandle::Create(UE::FSharedString(TEXT("ConsoleCommand")));
+
+	FString Tags = FString::Join(InstallArgs.TagSets, TEXT(" "));
+	InstallArgs.ContentHandle = DefaultContentHandle;
+	InstallArgs.Options = EOnDemandInstallOptions::InstallSoftReferences;
+
+	IoStore->Install(
+		MoveTemp(InstallArgs),
+		[Tags = MoveTemp(Tags)](FOnDemandInstallResult InstallResult)
+		{
+			if (InstallResult.IsOk())
+			{
+				UE_LOGF(LogIoStoreOnDemand, Log, "Successfully installed tags '%ls'", *Tags);
+			}
+			else
+			{
+				UE_LOGF(LogIoStoreOnDemand, Error, "Failed to install tags '%ls', reason '%ls'",
+					*Tags, *LexToString(InstallResult.Error.GetValue()));
+			}
+		});
+}
+
+////////////////////////////////////////////////////////////////////////////////
 static void VerifyCache()
 {
 	UE::IoStore::IOnDemandIoStore* IoStore = UE::IoStore::TryGetOnDemandIoStore();
@@ -466,6 +596,18 @@ static FAutoConsoleCommand DefragCacheCommand(
 	FConsoleCommandWithArgsDelegate::CreateStatic(DefragInstallCache),
 	ECVF_Cheat);
 
+static FAutoConsoleCommand ResizeCacheCommand(
+	TEXT("iostore.ResizeInstallCache"),
+	TEXT("[CasType] <DiskQuotaBytes> - Set and persist the disk quota of an On Demand Install Cache, at least the MinDiskQuota iostore.CacheUsage reports. Replaces the configured DiskQuota, including -Iad.<Cache>.DiskQuota=, until iostore.ResetInstallCacheSize"),
+	FConsoleCommandWithArgsDelegate::CreateStatic(ResizeInstallCache),
+	ECVF_Cheat);
+
+static FAutoConsoleCommand ResetCacheSizeCommand(
+	TEXT("iostore.ResetInstallCacheSize"),
+	TEXT("[CasType] - Return an On Demand Install Cache to its configured disk quota (MinDiskQuota in iostore.CacheUsage) and persist it"),
+	FConsoleCommandWithArgsDelegate::CreateStatic(ResetInstallCacheSize),
+	ECVF_Cheat);
+
 static FAutoConsoleCommand PrintCacheUsageCommand(
 	TEXT("iostore.CacheUsage"),
 	TEXT("print cache usage"),
@@ -487,6 +629,11 @@ static FAutoConsoleCommand InstallPackageCommand(
 	TEXT("<PackageName>"),
 	FConsoleCommandWithArgsDelegate::CreateStatic(InstallPackage));
 
+static FAutoConsoleCommand InstallTagsCommand(
+	TEXT("iostore.InstallTags"),
+	TEXT("[MountId=<MountId>] <Tag> [Tag...] - Install the packages in these tag sets of the mounted containers, or of the containers mounted with MountId"),
+	FConsoleCommandWithArgsDelegate::CreateStatic(InstallTags));
+
 static FAutoConsoleCommand VerifyCacheCommand(
 	TEXT("iostore.VerifyCache"),
 	TEXT("Verifies the cache chunks against the mounted container TOCs"),
@@ -506,13 +653,15 @@ FUtf8StringBuilderBase& operator<<(FUtf8StringBuilderBase& Sb, const FOnDemandIn
 		return Sb;
 	}
 
-	Sb.Appendf("CAS=%ls, MaxSize=%.2lf MiB, TotalSize=%.2lf MiB, ReferencedBlockSize=%.2lf MiB, ReferencedSize=%.2lf MiB, FragmentedChunksSize=%.2lf MiB",
+	Sb.Appendf("CAS=%ls, MaxSize=%.2lf MiB, TotalSize=%.2lf MiB, ReferencedBlockSize=%.2lf MiB, ReferencedSize=%.2lf MiB, FragmentedChunksSize=%.2lf MiB, DiskQuota=%.2lf MiB, MinDiskQuota=%.2lf MiB",
 		LexToString(CasUsage.CasType),
 		double(CasUsage.MaxSize) / 1024.0 / 1024.0,
 		double(CasUsage.TotalSize) / 1024.0 / 1024.0,
 		double(CasUsage.ReferencedBlockSize) / 1024.0 / 1024.0,
 		double(CasUsage.ReferencedSize) / 1024.0 / 1024.0,
-		double(CasUsage.FragmentedChunksSize) / 1024.0 / 1024.0);
+		double(CasUsage.FragmentedChunksSize) / 1024.0 / 1024.0,
+		double(CasUsage.DiskQuota) / 1024.0 / 1024.0,
+		double(CasUsage.MinDiskQuota) / 1024.0 / 1024.0);
 
 	return Sb;
 }

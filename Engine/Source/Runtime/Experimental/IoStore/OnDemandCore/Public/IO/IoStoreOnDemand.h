@@ -444,6 +444,47 @@ struct FOnDemandDefragResult
 /** Defrag completion callback */
 using FOnDemandDefragCompleted = TUniqueFunction<void(FOnDemandDefragResult)>;
 
+/** Options for controlling the behavior of the resize request. */
+enum class EOnDemandResizeOptions : uint8
+{
+	/** No additional options. */
+	None = 0,
+	/** Trigger callback on game thread. */
+	CallbackOnGameThread = 1 << 0,
+};
+ENUM_CLASS_FLAGS(EOnDemandResizeOptions)
+
+/** Arguments for changing the disk quota of an install cache. */
+struct FOnDemandResizeArgs
+{
+	/** Cas to resize */
+	EOnDemandInstallCasType CasType = EOnDemandInstallCasType::General;
+	/** Resize options. */
+	EOnDemandResizeOptions Options = EOnDemandResizeOptions::None;
+	/** The new disk quota, raised to the CAS's configured quota (FOnDemandInstallCacheUsage::FCasUsage::MinDiskQuota) if below it. If not set, resizes to the configured quota. */
+	TOptional<uint64> DiskQuota;
+};
+
+/** Holds information about a resize request */
+struct FOnDemandResizeResult
+{
+	/** Returns True if the request succeeded. */
+	bool IsOk() const { return Error.IsSet() == false; }
+	/** Duration in seconds. */
+	double DurationInSeconds = 0.0;
+	/**
+	 * Disk quota before and after the request. NewDiskQuota is the quota in effect, which is above the requested one if
+	 * purging could not free enough, and equal to OldDiskQuota if the new quota could not be persisted.
+	 */
+	uint64 OldDiskQuota = 0;
+	uint64 NewDiskQuota = 0;
+	/** Error information about the request. */
+	TOptional<UE::UnifiedError::FError> Error;
+};
+
+/** Resize completion callback */
+using FOnDemandResizeCompleted = TUniqueFunction<void(FOnDemandResizeResult)>;
+
 /** Options for controlling the behavior of the install size request. */
 enum class EOnDemandGetInstallSizeOptions : uint8
 {
@@ -553,6 +594,10 @@ struct FOnDemandInstallCacheUsage
 		uint64 ReferencedBlockSize = 0;
 		uint64 ReferencedSize = 0;
 		uint64 FragmentedChunksSize = 0;
+		/** Disk quota in effect, MaxSize plus one block kept free for defrag. */
+		uint64 DiskQuota = 0;
+		/** Configured disk quota, the smallest IOnDemandIoStore::Resize can set. */
+		uint64 MinDiskQuota = 0;
 		EOnDemandInstallCasType CasType = EOnDemandInstallCasType::None;
 
 		bool IsValid() const { return CasType != EOnDemandInstallCasType::None && MaxSize != 0; }
@@ -788,6 +833,13 @@ public:
 	 * @param	OnComplete	Completion callback.
 	 */
 	virtual void Defrag(FOnDemandDefragArgs&& Args, FOnDemandDefragCompleted&& OnCompleted) = 0;
+	/**
+	 * Change the disk quota of an install cache. The quota is persisted and replaces the configured DiskQuota on later starts.
+	 * Shrinking purges unreferenced blocks and defrags down to the new quota.
+	 * @param	Args		The resize arguments.
+	 * @param	OnComplete	Completion callback.
+	 */
+	virtual void Resize(FOnDemandResizeArgs&& Args, FOnDemandResizeCompleted&& OnCompleted) = 0;
 	/**
 	 * Verify the install cache.
 	 * @param	OnComplete	Completion callback.

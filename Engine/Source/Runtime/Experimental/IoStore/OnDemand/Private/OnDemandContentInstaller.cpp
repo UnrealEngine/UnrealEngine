@@ -1303,6 +1303,11 @@ void FOnDemandContentInstaller::EnqueueVerifyRequest(FOnDemandVerifyCacheComplet
 	EnqueueRequest<FOnDemandVerifyCacheResult>(TEXT("Verify"), MoveTemp(OnCompleted));
 }
 
+void FOnDemandContentInstaller::EnqueueResizeRequest(FOnDemandResizeArgs&& Args, FOnDemandResizeCompleted&& OnCompleted)
+{
+	EnqueueRequest<FOnDemandResizeResult>(TEXT("Resize"), MoveTemp(OnCompleted), MoveTemp(Args));
+}
+
 void FOnDemandContentInstaller::ReleaseContent(FOnDemandInternalContentHandle& ContentHandle)
 {
 	UE_ONDEMAND_UNTRACK_CONTENT(ContentHandle);
@@ -1603,6 +1608,11 @@ void FOnDemandContentInstaller::ExecuteRequest(FRequest& Request)
 		void operator()(FRequest::FVerify&)
 		{
 			Installer.ExecuteVerifyRequest(Request);
+		}
+
+		void operator()(FRequest::FResize&)
+		{
+			Installer.ExecuteResizeRequest(Request);
 		}
 
 		FOnDemandContentInstaller&	Installer;
@@ -2240,6 +2250,32 @@ void FOnDemandContentInstaller::ExecuteVerifyRequest(FRequest& Request)
 	}
 
 	CompleteVerifyRequest(Request); 
+}
+
+void FOnDemandContentInstaller::ExecuteResizeRequest(FRequest& Request)
+{
+	check(Request.IsResize());
+	check(bShuttingDown || (RunningRequests.Num() == 1 && RunningRequests.Contains(&Request)));
+
+	FRequest::FResize& ResizeRequest		= Request.AsResize();
+	const EOnDemandInstallCasType CasType	= ResizeRequest.Args.CasType;
+
+	UE_LOGF(LogIoStoreOnDemand, Log, "Executing resize request, CasType=%ls, DiskQuota=%lld",
+		LexToString(CasType), ResizeRequest.Args.DiskQuota.IsSet() ? int64(ResizeRequest.Args.DiskQuota.GetValue()) : -1);
+
+	// Report the current quota if the request is cancelled before it changes anything. SetDiskQuota fails for a CAS
+	// that isn't configured.
+	const uint64 DiskQuota		= IoStore.GetInstallCacheForWrite()->GetDiskQuota(CasType).Get(0);
+	ResizeRequest.OldDiskQuota	= DiskQuota;
+	ResizeRequest.NewDiskQuota	= DiskQuota;
+
+	if (Request.IsCancelled() == false)
+	{
+		Request.Result = IoStore.GetInstallCacheForWrite()->SetDiskQuota(
+			CasType, ResizeRequest.Args.DiskQuota, ResizeRequest.OldDiskQuota, ResizeRequest.NewDiskQuota);
+	}
+
+	CompleteResizeRequest(Request);
 }
 
 EOnDemandInstallCasType FOnDemandContentInstaller::GetCasType(EIoChunkType ChunkType, const FOnDemandContainer& Container) const
@@ -2914,6 +2950,53 @@ void FOnDemandContentInstaller::CompleteDefragRequest(FRequest& Request)
 	else
 	{
 		OnCompleted(MoveTemp(DefragResult));
+	}
+}
+
+void FOnDemandContentInstaller::CompleteResizeRequest(FRequest& Request)
+{
+	check(bShuttingDown || (RunningRequests.Num() == 1 && RunningRequests.Contains(&Request)));
+
+	const double DurationInSeconds = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - Request.StartTimeCycles);
+
+	UE_LOGF(LogIoStoreOnDemand, Log, "Resize request completed, Result='%ls', Duration=%d ms",
+		*Request.GetErrorString(), Private::SecondsToMillicseconds(DurationInSeconds));
+
+	FRequest::FResize& ResizeRequest = Request.AsResize();
+
+	FOnDemandResizeResult ResizeResult;
+	ResizeResult.DurationInSeconds	= DurationInSeconds;
+	ResizeResult.OldDiskQuota		= ResizeRequest.OldDiskQuota;
+	ResizeResult.NewDiskQuota		= ResizeRequest.NewDiskQuota;
+	ResizeResult.Error				= Request.ConsumeError();
+
+	const bool bCallbackOnGameThread		= EnumHasAnyFlags(ResizeRequest.Args.Options, EOnDemandResizeOptions::CallbackOnGameThread);
+	FOnDemandResizeCompleted OnCompleted	= MoveTemp(ResizeRequest.OnCompleted);
+	{
+		TUniqueLock Lock(Mutex);
+		RunningRequests.RemoveSingleSwap(&Request);
+	}
+	DestroyRequest(Request);
+
+	TryExecuteNextRequest();
+
+	if (!OnCompleted)
+	{
+		return;
+	}
+
+	if (bCallbackOnGameThread)
+	{
+		ExecuteOnGameThread(
+			UE_SOURCE_LOCATION,
+			[OnCompleted = MoveTemp(OnCompleted), ResizeResult = MoveTemp(ResizeResult)]() mutable
+			{
+				OnCompleted(MoveTemp(ResizeResult));
+			});
+	}
+	else
+	{
+		OnCompleted(MoveTemp(ResizeResult));
 	}
 }
 

@@ -480,6 +480,8 @@ TIoStatusOr<FOnDemandInstallCacheConfig> TryParseInstallCacheConfig(const TCHAR*
 			OutConfig.DiskQuota = DiskQuota;
 		}
 
+		GConfig->GetString(TEXT("OnDemandInstall"), *FString::Printf(TEXT("%s.StorageCategory"), ConfigPrefix), OutConfig.StorageCategory, GEngineIni);
+
 		const int64 MinBlockSize = [ConfigPrefix, CommandLine]
 		{
 			const FString Param = FString::Printf(TEXT("-Iad.%s.MinBlockSize="), ConfigPrefix);

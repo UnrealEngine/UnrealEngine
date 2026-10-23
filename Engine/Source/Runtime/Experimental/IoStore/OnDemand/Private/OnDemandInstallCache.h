@@ -66,6 +66,16 @@ public:
 	virtual FResult								Purge(const FInstallCachePurgeHandle& Handle) = 0;
 	virtual FResult								PurgeAllUnreferenced(EOnDemandInstallCasType CasType, bool bDefrag, const uint64* BytesToPurge = nullptr) = 0;
 	virtual FResult								DefragAll(EOnDemandInstallCasType CasType, const uint64* BytesToFree = nullptr) = 0;
+	/**
+	 * Set the disk quota, at least the configured DiskQuota, and persist it so it replaces the configured one on later starts.
+	 * Shrinking purges and defrags down to the new quota first. If referenced blocks keep the cache above it, the quota is
+	 * set just large enough to hold them and the purge error is returned.
+	 * @param DiskQuota			The new quota, or unset for the configured DiskQuota.
+	 * @param OutNewDiskQuota	The quota in effect afterwards, unchanged if it could not be persisted.
+	 */
+	virtual FResult								SetDiskQuota(EOnDemandInstallCasType CasType, TOptional<uint64> DiskQuota, uint64& OutOldDiskQuota, uint64& OutNewDiskQuota) = 0;
+	/** The disk quota in effect, or unset if the CAS is not configured. */
+	virtual TOptional<uint64>					GetDiskQuota(EOnDemandInstallCasType CasType) const = 0;
 	virtual FResult								EagerDefrag(FInstallCacheHandle& Handle) = 0;
 	virtual bool								IsEagerDefragRequired(FInstallCacheHandle& Handle) = 0;
 	virtual FResult								ConditionallyFlushInstall(FInstallCacheHandle& Handle) = 0;
@@ -77,7 +87,11 @@ struct FOnDemandInstallCasConfig
 {
 	EOnDemandInstallCasType Type = EOnDemandInstallCasType::None;
 	FString CasSubdirectory;
+	// Starting disk quota, and the smallest that can be set at runtime
 	uint64	DiskQuota = 1ull << 30;
+	// Persistent storage category whose optional quota follows the disk quotas of the CAS that name it. The General CAS's
+	// category also counts the journal, which is in the cache root.
+	FString	StorageCategory;
 	uint64	MinBlockSize = 32 << 19;
 	uint64	MaxBlockSize = 32 << 20;
 	uint32	EagerDefragBlockCount = 0;

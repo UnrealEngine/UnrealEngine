@@ -18,6 +18,7 @@
 #include "Async/AsyncFileHandle.h"
 #include "Containers/UnrealString.h"
 #include "HAL/FileManager.h"
+#include "HAL/IPlatformFileManagedStorageWrapper.h"
 #include "HAL/PlatformFile.h"
 #include "HAL/PlatformFileManager.h"
 #include "HAL/PlatformProcess.h"
@@ -231,6 +232,9 @@ static int16 EncodeChunkCreationDelta(int64 ChunkCreationTicks, int64 BlockCreat
 
 static constexpr const int16 InvalidChunkCreationDelta = std::numeric_limits<int16>::min();
 
+// Largest disk quota that can be set at runtime (1 PiB), far beyond any disk
+static constexpr uint64 MaxRuntimeDiskQuota = 1ull << 50;
+
 static int64 DecodeChunkCreationDelta(int16 Units, int64 BlockCreationTicks, int64 TicksPerUnit)
 {
 	if (TicksPerUnit <= 0)
@@ -401,6 +405,8 @@ struct FCasJournal
 		AddGfpCacheType,
 		// Entries may use EOnDemandInstallCasType::GfpSharedCache. Older builds must reject the journal rather than index by it.
 		AddGfpSharedCacheType,
+		// Entries may set a CAS's disk quota. Older builds must reject the journal rather than keep the configured quota.
+		AddDiskQuota,
 
 		LatestPlusOne,
 		Latest = LatestPlusOne - 1
@@ -449,6 +455,7 @@ struct FCasJournal
 			BlockAccess,
 			CriticalError,
 			BlockModification,
+			DiskQuota,
 			// New values must be added at the end
 		};
 
@@ -493,11 +500,23 @@ struct FCasJournal
 		};
 		static_assert(sizeof(FCriticalError) == 24);
 
+		/** A disk quota set at runtime, which replaces the configured DiskQuota on the next start. 0 returns to the configured one. */
+		struct FDiskQuota
+		{
+			EType					Type = EType::DiskQuota;
+			EOnDemandInstallCasType	CasType = EOnDemandInstallCasType::General;
+			uint8					Pad[6] = { 0 };
+			uint64					DiskQuota = 0;
+			uint8					Pad1[8] = { 0 };
+		};
+		static_assert(sizeof(FDiskQuota) == 24);
+
 		union
 		{
 			FChunkLocation	ChunkLocation;
 			FBlockOperation	BlockOperation;
 			FCriticalError	CriticalError;
+			FDiskQuota		DiskQuota;
 		};
 
 		EType			Type() const { return *reinterpret_cast<const EType*>(this); }
@@ -518,6 +537,7 @@ struct FCasJournal
 		void			BlockCreated(FCasBlockId BlockId, int64 UtcTicks, FEntry::EBlockFlags Flags = FEntry::EBlockFlags::CurrentBlock);
 		void			BlockDeleted(FCasBlockId BlockId, int64 UtcTicks);
 		void			CriticalError(FCasJournal::EErrorCode ErrorCode);
+		void			DiskQuota(uint64 InDiskQuota);
 
 		int32			EntryCount() const { return IntCastChecked<int32>(EntryData.Num() / FEntry::Size()); }
 
@@ -966,6 +986,16 @@ void FCasJournal::FTransaction::CriticalError(FCasJournal::EErrorCode ErrorCode)
 	});
 }
 
+void FCasJournal::FTransaction::DiskQuota(uint64 InDiskQuota)
+{
+	AddEntry(FEntry::FDiskQuota
+	{
+		.Type = FEntry::EType::DiskQuota,
+		.CasType = CasType,
+		.DiskQuota = InDiskQuota
+	});
+}
+
 ///////////////////////////////////////////////////////////////////////////////
 struct FCasSnapshot
 {
@@ -984,6 +1014,8 @@ struct FCasSnapshot
 		AddGfpCacheType,
 		// CAS states may use EOnDemandInstallCasType::GfpSharedCache. Older builds must reject the snapshot rather than index by it.
 		AddGfpSharedCacheType,
+		// CAS states may hold a disk quota set at runtime. Older builds must reject the snapshot rather than keep the configured quota.
+		AddDiskQuota,
 
 		LatestPlusOne,
 		Latest = LatestPlusOne - 1
@@ -1075,6 +1107,11 @@ struct FCasSnapshot
 				}
 			}
 
+			if (Ar.CustomVer(FCasSnapshot::CustomVersionGuid) >= static_cast<int32>(EVersion::AddDiskQuota))
+			{
+				Ar << InCasState.DiskQuota;
+			}
+
 			return Ar;
 		}
 
@@ -1083,6 +1120,8 @@ struct FCasSnapshot
 		TArray<FChunkMetadata>				ChunkMetadata;
 		FCasBlockId							CurrentBlockId;
 		EOnDemandInstallCasType				CasType{ EOnDemandInstallCasType::None };
+		/** Disk quota set at runtime, 0 if the configured DiskQuota applies. */
+		uint64								DiskQuota = 0;
 	};
 
 	static TResult<FCasSnapshot>		FromJournal(const FString& JournalFile, FCasSnapshot&& BaseSnapshot);
@@ -1216,7 +1255,7 @@ struct FCas
 	{
 		return MinBlockSize;
 	}
-	uint32						GetMaxBlockSize()
+	uint32						GetMaxBlockSize() const
 	{
 		return MaxBlockSize;
 	}
@@ -1290,9 +1329,15 @@ TResult<FCasSnapshot> FCasSnapshot::FromJournal(const FString& JournalFile, FCas
 	TOptional<FCas::FMetadataLookup>		CasMetadataLookupByType[EOnDemandInstallCasType::Count];
 	TOptional<TMap<FCasBlockId, FBlock>>	BlockMapByType[EOnDemandInstallCasType::Count];
 	TOptional<FCasBlockId>					CurrentBlockIdByType[EOnDemandInstallCasType::Count];
+	TOptional<uint64>						DiskQuotaByType[EOnDemandInstallCasType::Count];
 
 	for (FCasState& BaseState : BaseSnapshot.CasState)
 	{
+		if (BaseState.DiskQuota > 0)
+		{
+			DiskQuotaByType[BaseState.CasType] = BaseState.DiskQuota;
+		}
+
 		FCas::FLookup&				CasLookup = CasLookupByType[BaseState.CasType].Emplace();
 		FCas::FMetadataLookup&		CasMetadataLookup = CasMetadataLookupByType[BaseState.CasType].Emplace();
 		TMap<FCasBlockId, FBlock>&	BlockMap = BlockMapByType[BaseState.CasType].Emplace();
@@ -1321,7 +1366,7 @@ TResult<FCasSnapshot> FCasSnapshot::FromJournal(const FString& JournalFile, FCas
 
 	FResult ReplayResult = FCasJournal::Replay(
 		JournalFile,
-		[&JournalFile, &CasLookupByType, &CasMetadataLookupByType, &BlockMapByType, &CurrentBlockIdByType](const FCasJournal::FEntry& JournalEntry) -> FResult
+		[&JournalFile, &CasLookupByType, &CasMetadataLookupByType, &BlockMapByType, &CurrentBlockIdByType, &DiskQuotaByType](const FCasJournal::FEntry& JournalEntry) -> FResult
 		{
 			EOnDemandInstallCasType		CasType = JournalEntry.CasType();
 			if (CasType >= EOnDemandInstallCasType::Count)
@@ -1392,6 +1437,11 @@ TResult<FCasSnapshot> FCasSnapshot::FromJournal(const FString& JournalFile, FCas
 				// Older journals may still contain these entries.
 				break;
 			}
+			case FCasJournal::FEntry::EType::DiskQuota:
+			{
+				DiskQuotaByType[CasType] = JournalEntry.DiskQuota.DiskQuota;
+				break;
+			}
 			};
 
 			return MakeValue();
@@ -1424,6 +1474,11 @@ TResult<FCasSnapshot> FCasSnapshot::FromJournal(const FString& JournalFile, FCas
 		if (CurrentBlockIdByType[CasType].IsSet())
 		{
 			Snapshot.FindOrAddCasState(CasType).CurrentBlockId = CurrentBlockIdByType[CasType].GetValue();
+		}
+
+		if (DiskQuotaByType[CasType].IsSet())
+		{
+			Snapshot.FindOrAddCasState(CasType).DiskQuota = DiskQuotaByType[CasType].GetValue();
 		}
 	}
 
@@ -2735,6 +2790,11 @@ FResult FCas::ApplyJournalEntry(const FCasJournal::FEntry& JournalEntry)
 		// Noop, kept for backwards compatibility
 		break;
 	}
+	case FCasJournal::FEntry::EType::DiskQuota:
+	{
+		// Applied by FOnDemandInstallCache, the CAS does not enforce its quota
+		break;
+	}
 	};
 
 	return MakeValue();
@@ -2936,11 +2996,23 @@ private:
 		FPendingChunks				PendingChunks;
 		std::atomic<FCasBlockId>	CurrentBlock{ FCasBlockId::Invalid };
 		FSharedMutex				PurgeDefragMutex;
-		uint64						MaxCacheSize{ 0 };
+		// Use GetDiskQuota and StoreDiskQuota
+		std::atomic<uint64>			DiskQuota{ 0 };
+		// Configured DiskQuota. The starting quota, the smallest that can be set at runtime, and the quota after a reset.
+		uint64						MinDiskQuota{ 0 };
 		uint32						EagerDefragBlockCount{ 0 };
+		FString						StorageCategory;
 #if UE_ONDEMANDINSTALLCACHE_EXCLUSIVE_WRITE
 		FMutex						CurrentBlockWriteMutex;
 #endif // UE_ONDEMANDINSTALLCACHE_EXCLUSIVE_WRITE
+
+		// The quota is only written by one thread at a time, on startup, reset or a resize, and no other data is published
+		// through it, so readers on other threads only need an untorn value
+		uint64						GetDiskQuota() const { return DiskQuota.load(std::memory_order_relaxed); }
+		void						StoreDiskQuota(uint64 InDiskQuota) { DiskQuota.store(InDiskQuota, std::memory_order_relaxed); }
+		// The disk quota less one MaxBlockSize kept free for defrag
+		uint64						GetMaxCacheSize() const { return GetMaxCacheSize(GetDiskQuota()); }
+		uint64						GetMaxCacheSize(uint64 InDiskQuota) const { return InDiskQuota - Cas.GetMaxBlockSize(); }
 	};
 
 	/** What writing one dedicated CAS block cost. Populated even when the write fails part way through. */
@@ -2989,6 +3061,8 @@ public:
 	virtual FResult								Purge(const FInstallCachePurgeHandle& Handle) override;
 	virtual FResult								PurgeAllUnreferenced(EOnDemandInstallCasType CasType, bool bDefrag, const uint64* BytesToPurge = nullptr) override;
 	virtual FResult								DefragAll(EOnDemandInstallCasType CasType, const uint64* BytesToFree = nullptr) override;
+	virtual FResult								SetDiskQuota(EOnDemandInstallCasType CasType, TOptional<uint64> DiskQuota, uint64& OutOldDiskQuota, uint64& OutNewDiskQuota) override;
+	virtual TOptional<uint64>					GetDiskQuota(EOnDemandInstallCasType CasType) const override;
 	virtual FResult								EagerDefrag(FInstallCacheHandle& Handle) override;
 	virtual bool								IsEagerDefragRequired(FInstallCacheHandle& Handle) override;
 	virtual FResult								ConditionallyFlushInstall(FInstallCacheHandle& Handle) override;
@@ -3032,6 +3106,8 @@ private:
 	FResult										PurgeInternal(EOnDemandInstallCasType CasType, uint64 BytesToInstall, bool* bOutDidDefrag = nullptr);
 	FResult										EagerDefragInternal(EOnDemandInstallCasType CasType, TConstArrayView<FEagerDefragChunkList> ChunkHahses);
 	FResult										PutChunkInternal(EOnDemandInstallCasType CasType, FIoBuffer&& Chunk, const FCasAddr& ChunkAddr, int64 ChunkCreationTime);
+	static void									ApplyDiskQuota(FCacheState& CacheState, uint64 DiskQuota);
+	void										UpdateStorageCategoryQuotas() const;
 	UE::IoStore::OnDemand::FInstallCacheErrorState MakeInstallCacheErrorState(FCacheState& CacheState, uint64 TotalCachedBytes = 0, uint64 RequestedBytes = 0, uint32 LineNo = __builtin_LINE());
 	void										HandleSignatureError(FCacheState& CacheState, FIoRequestImpl& DispatcherRequest, uint32 BlockId);
 
@@ -3080,8 +3156,6 @@ FOnDemandInstallCache::FOnDemandInstallCache(const FOnDemandInstallCacheConfig& 
 		FCacheState& CacheState = CacheStates.Emplace_GetRef(CasConfig.Type);
 		FOnDemandInstallCacheStats::OnCasConfigured(CasConfig.Type);
 
-		CacheState.MaxCacheSize = CasConfig.DiskQuota;
-
 		InitResult = CacheState.Cas.Configure(CasConfig);
 		if (InitResult.HasError())
 		{
@@ -3089,21 +3163,18 @@ FOnDemandInstallCache::FOnDemandInstallCache(const FOnDemandInstallCacheConfig& 
 			return;
 		}
 
-		CacheState.PendingChunks.Configure(FMath::Min(Config.MemoryQuota, CasConfig.DiskQuota), CacheState.Cas.IsChunkCreationTimeEnabled());
+		CacheState.PendingChunks.Configure(Config.MemoryQuota, CacheState.Cas.IsChunkCreationTimeEnabled());
 
-		UE_LOGF(LogIoStoreOnDemand, Log, "Initializing install cache CAS %ls, MaxMemoryCacheSize=%.2lf MiB, MaxCacheSize=%.2lf MiB, MaxJournalSize=%.2lf KiB, MaxBlockSize=%.2lf MiB, MinBlockSize=%.2lf MiB",
-			LexToString(CasConfig.Type), ToMiB(CacheState.PendingChunks.MaxSize), ToMiB(CacheState.MaxCacheSize), ToKiB(MaxJournalSize), ToMiB(CacheState.Cas.GetMaxBlockSize()), ToMiB(CacheState.Cas.GetMinBlockSize()));
+		UE_LOGF(LogIoStoreOnDemand, Log, "Initializing install cache CAS %ls, MaxMemoryCacheSize=%.2lf MiB, DiskQuota=%.2lf MiB, MaxJournalSize=%.2lf KiB, MaxBlockSize=%.2lf MiB, MinBlockSize=%.2lf MiB",
+			LexToString(CasConfig.Type), ToMiB(CacheState.PendingChunks.MaxSize), ToMiB(CasConfig.DiskQuota), ToKiB(MaxJournalSize), ToMiB(CacheState.Cas.GetMaxBlockSize()), ToMiB(CacheState.Cas.GetMinBlockSize()));
 
-		const uint64 MinDiskQuota = 2 * CacheState.Cas.GetMaxBlockSize();
-		if (CacheState.MaxCacheSize < MinDiskQuota)
+		// One block of the quota is reserved for defragmentation overhead
+		const uint64 SmallestDiskQuota = 2 * CacheState.Cas.GetMaxBlockSize();
+		if (CasConfig.DiskQuota < SmallestDiskQuota)
 		{
-			UE_LOGF(LogIoStoreOnDemand, Fatal, "Failed to initialize install cache CAS %ls - disk quota must be at least %.2lf MiB", LexToString(CasConfig.Type), ToMiB(MinDiskQuota));
+			UE_LOGF(LogIoStoreOnDemand, Fatal, "Failed to initialize install cache CAS %ls - disk quota must be at least %.2lf MiB", LexToString(CasConfig.Type), ToMiB(SmallestDiskQuota));
 			return;
 		}
-
-		// Reserve one block of space for defragmentation overhead
-		CacheState.MaxCacheSize -= CacheState.Cas.GetMaxBlockSize();
-		UE_LOGF(LogIoStoreOnDemand, Log, "Effective MaxCacheSize for CAS %ls without defragmentation space is MaxCacheSize=%.2lf MiB", LexToString(CasConfig.Type), ToMiB(CacheState.MaxCacheSize));
 
 		TStringBuilder<256> CasDirectory;
 		FPathViews::Append(CasDirectory, CacheDirectory, CasConfig.CasSubdirectory);
@@ -3111,7 +3182,7 @@ FOnDemandInstallCache::FOnDemandInstallCache(const FOnDemandInstallCacheConfig& 
 		CacheState.EagerDefragBlockCount = CasConfig.EagerDefragBlockCount;
 		const int32 CVarEagerDefragBlockCount = CVarEagerDefragBlockCountByType[CasConfig.Type];
 
-		const uint64 MaxBlockCount = CacheState.MaxCacheSize / CasConfig.MaxBlockSize;
+		const uint64 MaxBlockCount = (CasConfig.DiskQuota - CacheState.Cas.GetMaxBlockSize()) / CasConfig.MaxBlockSize;
 		if (CVarEagerDefragBlockCount >= 0)
 		{
 			if (MaxBlockCount <= CVarEagerDefragBlockCount)
@@ -3129,6 +3200,11 @@ FOnDemandInstallCache::FOnDemandInstallCache(const FOnDemandInstallCacheConfig& 
 			UE_LOGF(LogIoStoreOnDemand, Fatal, "Failed to initialize install cache CAS %ls - EagerDefragBlockCount must be less than the maximum number of blocks the cache can accomodate", LexToString(CasConfig.Type));
 			return;
 		}
+
+		// Runtime quotas can only grow from here, so the checks above hold for all of them
+		CacheState.MinDiskQuota = CasConfig.DiskQuota;
+		CacheState.StorageCategory = CasConfig.StorageCategory;
+		ApplyDiskQuota(CacheState, CacheState.MinDiskQuota);
 
 		InitResult = CacheState.Cas.Open(CasDirectory);
 		if (InitResult.HasError())
@@ -3203,6 +3279,10 @@ FOnDemandInstallCache::FOnDemandInstallCache(const FOnDemandInstallCacheConfig& 
 						LexToString(CacheState.Cas.GetType()), SnapshotCasState->Blocks.Num(), SnapshotCasState->ChunkLocations.Num());
 
 					CacheState.CurrentBlock = SnapshotCasState->CurrentBlockId;
+					if (SnapshotCasState->DiskQuota > 0)
+					{
+						ApplyDiskQuota(CacheState, SnapshotCasState->DiskQuota);
+					}
 					CacheState.Cas.LoadSnapshot(MoveTemp(*SnapshotCasState));
 				}
 			}
@@ -3259,6 +3339,11 @@ FOnDemandInstallCache::FOnDemandInstallCache(const FOnDemandInstallCacheConfig& 
 				const FCasJournal::FEntry::FBlockOperation& Op = JournalEntry.BlockOperation;
 				FCasBlockId MaybeCurrentBlock = Op.BlockId;
 				CacheState->CurrentBlock.compare_exchange_strong(MaybeCurrentBlock, FCasBlockId::Invalid);
+				break;
+			}
+			case FCasJournal::FEntry::EType::DiskQuota:
+			{
+				ApplyDiskQuota(*CacheState, JournalEntry.DiskQuota.DiskQuota);
 				break;
 			}
 			};
@@ -3318,7 +3403,10 @@ FOnDemandInstallCache::FOnDemandInstallCache(const FOnDemandInstallCacheConfig& 
 		for (FCacheState& CacheState : CacheStates)
 		{
 			CacheState.Cas.Compact();
+			UE_LOGF(LogIoStoreOnDemand, Log, "Install cache CAS %ls DiskQuota=%.2lf MiB, MaxCacheSize=%.2lf MiB without defragmentation space",
+				LexToString(CacheState.Cas.GetType()), ToMiB(CacheState.GetDiskQuota()), ToMiB(CacheState.GetMaxCacheSize()));
 		}
+		UpdateStorageCategoryQuotas();
 	}
 	else
 	{
@@ -4249,21 +4337,21 @@ FResult FOnDemandInstallCache::PurgeInternal(EOnDemandInstallCasType CasType, ui
 	}
 
 	FOnDemandInstallCacheStats::OnCacheUsage(
-		CacheState->Cas.GetType(), CacheState->MaxCacheSize, TotalCachedBytes, TotalReferencedBlockBytes, ReferencedBytes, FragmentedBytes);
+		CacheState->Cas.GetType(), CacheState->GetMaxCacheSize(), TotalCachedBytes, TotalReferencedBlockBytes, ReferencedBytes, FragmentedBytes);
 
 	const uint64 TotalUncachedBytes = BytesToInstall + CacheState->PendingChunks.TotalSize;
 	const uint64 TotalRequiredBytes = TotalCachedBytes + TotalUncachedBytes;
-	if (TotalRequiredBytes <= CacheState->MaxCacheSize)
+	if (TotalRequiredBytes <= CacheState->GetMaxCacheSize())
 	{
 		UE_LOGF(LogIoStoreOnDemand, Verbose, "Skipping cache purge for %ls, MaxCacheSize=%.2lf MiB, CacheSize=%.2lf MiB, ReferencedBlockSize=%.2lf MiB, ReferencedSize=%.2lf MiB, FragmentedBytes=%.2lf MiB, UncachedSize=%.2lf MiB",
-			LexToString(CacheState->Cas.GetType()), ToMiB(CacheState->MaxCacheSize), ToMiB(TotalCachedBytes), ToMiB(TotalReferencedBlockBytes), ToMiB(ReferencedBytes), ToMiB(FragmentedBytes), ToMiB(TotalUncachedBytes));
+			LexToString(CacheState->Cas.GetType()), ToMiB(CacheState->GetMaxCacheSize()), ToMiB(TotalCachedBytes), ToMiB(TotalReferencedBlockBytes), ToMiB(ReferencedBytes), ToMiB(FragmentedBytes), ToMiB(TotalUncachedBytes));
 		return MakeValue();
 	}
 
 	UE_LOGF(LogIoStoreOnDemand, Log, "Purging install cache %ls, MaxCacheSize=%.2lf MiB, CacheSize=%.2lf MiB, ReferencedBlockSize=%.2lf MiB, ReferencedSize=%.2lf MiB, FragmentedBytes=%.2lf MiB, UncachedSize=%.2lf MiB",
-		LexToString(CacheState->Cas.GetType()), ToMiB(CacheState->MaxCacheSize), ToMiB(TotalCachedBytes), ToMiB(TotalReferencedBlockBytes), ToMiB(ReferencedBytes), ToMiB(FragmentedBytes), ToMiB(TotalUncachedBytes));
+		LexToString(CacheState->Cas.GetType()), ToMiB(CacheState->GetMaxCacheSize()), ToMiB(TotalCachedBytes), ToMiB(TotalReferencedBlockBytes), ToMiB(ReferencedBytes), ToMiB(FragmentedBytes), ToMiB(TotalUncachedBytes));
 
-	const uint64	TotalBytesToPurge	= TotalRequiredBytes - CacheState->MaxCacheSize;
+	const uint64	TotalBytesToPurge	= TotalRequiredBytes - CacheState->GetMaxCacheSize();
 	uint64			TotalPurgedBytes	= 0;
 	FResult			Result				= PurgeInternal(*CacheState, BlockInfo, TotalBytesToPurge, TotalPurgedBytes);
 
@@ -4274,9 +4362,9 @@ FResult FOnDemandInstallCache::PurgeInternal(EOnDemandInstallCasType CasType, ui
 	}
 
 	const uint64 NewCachedBytes = TotalCachedBytes - TotalPurgedBytes;
-	UE_CLOGF(NewCachedBytes > CacheState->MaxCacheSize,
+	UE_CLOGF(NewCachedBytes > CacheState->GetMaxCacheSize(),
 		LogIoStoreOnDemand, Warning, "Max install cache size exceeded by %.2lf MiB (%.2lf%%) for cache %ls",
-			ToMiB(NewCachedBytes - CacheState->MaxCacheSize), 100.0 * (double(NewCachedBytes - CacheState->MaxCacheSize) / double(CacheState->MaxCacheSize)), LexToString(CacheState->Cas.GetType()));
+			ToMiB(NewCachedBytes - CacheState->GetMaxCacheSize()), 100.0 * (double(NewCachedBytes - CacheState->GetMaxCacheSize()) / double(CacheState->GetMaxCacheSize())), LexToString(CacheState->Cas.GetType()));
 
 	uint64 DefragPurgedBytes = 0;
 	if (Result.HasError() == false && TotalPurgedBytes < TotalBytesToPurge)
@@ -4298,7 +4386,7 @@ FResult FOnDemandInstallCache::PurgeInternal(EOnDemandInstallCasType CasType, ui
 		}
 	}
 
-	FOnDemandInstallCacheStats::OnPurge(CacheState->Cas.GetType(), Result, CacheState->MaxCacheSize, NewCachedBytes, TotalBytesToPurge, TotalPurgedBytes + DefragPurgedBytes);
+	FOnDemandInstallCacheStats::OnPurge(CacheState->Cas.GetType(), Result, CacheState->GetMaxCacheSize(), NewCachedBytes, TotalBytesToPurge, TotalPurgedBytes + DefragPurgedBytes);
 	return Result;
 }
 
@@ -4332,10 +4420,10 @@ FResult FOnDemandInstallCache::PurgeAllUnreferenced(EOnDemandInstallCasType CasT
 		uint64(0));
 
 	UE_LOGF(LogIoStoreOnDemand, Log, "Purging install cache %ls, MaxCacheSize=%.2lf MiB, CacheSize=%.2lf MiB, ReferencedBytes=%.2lf MiB",
-		LexToString(CacheState->Cas.GetType()), ToMiB(CacheState->MaxCacheSize), ToMiB(TotalCachedBytes), ToMiB(TotalReferencedBytes));
+		LexToString(CacheState->Cas.GetType()), ToMiB(CacheState->GetMaxCacheSize()), ToMiB(TotalCachedBytes), ToMiB(TotalReferencedBytes));
 
 	// TODO: should probably default to TotalCachedBytes and not MaxCacheSize
-	const uint64	TotalBytesToPurge	= BytesToPurge ? *BytesToPurge : CacheState->MaxCacheSize;
+	const uint64	TotalBytesToPurge	= BytesToPurge ? *BytesToPurge : CacheState->GetMaxCacheSize();
 	uint64			TotalPurgedBytes	= 0;
 	FResult			Result				= PurgeInternal(*CacheState, BlockInfo, TotalBytesToPurge, TotalPurgedBytes);
 
@@ -4346,11 +4434,15 @@ FResult FOnDemandInstallCache::PurgeAllUnreferenced(EOnDemandInstallCasType CasT
 	}
 
 	const uint64 NewCachedBytes = TotalCachedBytes - TotalPurgedBytes;
-	UE_CLOGF(NewCachedBytes > CacheState->MaxCacheSize,
+	UE_CLOGF(NewCachedBytes > CacheState->GetMaxCacheSize(),
 		LogIoStoreOnDemand, Warning, "Max install cache size exceeded by %.2lf MiB (%.2lf%%) for cache %ls",
-			ToMiB(NewCachedBytes - CacheState->MaxCacheSize), 100.0 * (double(NewCachedBytes - CacheState->MaxCacheSize) / double(CacheState->MaxCacheSize)), LexToString(CacheState->Cas.GetType()));
+			ToMiB(NewCachedBytes - CacheState->GetMaxCacheSize()), 100.0 * (double(NewCachedBytes - CacheState->GetMaxCacheSize()) / double(CacheState->GetMaxCacheSize())), LexToString(CacheState->Cas.GetType()));
 
-	if (BytesToPurge)
+	// Keep a purge error rather than replace it. BlockInfo still lists a block that failed to delete, so don't defrag from it.
+	if (Result.HasError())
+	{
+	}
+	else if (BytesToPurge)
 	{
 		if (bDefrag)
 		{
@@ -4369,7 +4461,7 @@ FResult FOnDemandInstallCache::PurgeAllUnreferenced(EOnDemandInstallCasType CasT
 		Result = Defrag(*CacheState, Containers, ChunkEntryIndices, BlockInfo);
 	}
 
-	FOnDemandInstallCacheStats::OnPurge(CacheState->Cas.GetType(), Result, CacheState->MaxCacheSize, NewCachedBytes, TotalBytesToPurge, TotalPurgedBytes);
+	FOnDemandInstallCacheStats::OnPurge(CacheState->Cas.GetType(), Result, CacheState->GetMaxCacheSize(), NewCachedBytes, TotalBytesToPurge, TotalPurgedBytes);
 	return Result;
 }
 
@@ -4403,9 +4495,137 @@ FResult FOnDemandInstallCache::DefragAll(EOnDemandInstallCasType CasType, const 
 		uint64(0));
 
 	UE_LOGF(LogIoStoreOnDemand, Log, "Defragmenting install cache %ls, MaxCacheSize=%.2lf MiB, CacheSize=%.2lf MiB, ReferencedBlockSize=%.2lf MiB, ReferencedSize=%.2lf MiB",
-		LexToString(CacheState->Cas.GetType()), ToMiB(CacheState->MaxCacheSize), ToMiB(TotalCachedBytes), ToMiB(TotalReferencedBlockBytes), ToMiB(ReferencedBytes));
+		LexToString(CacheState->Cas.GetType()), ToMiB(CacheState->GetMaxCacheSize()), ToMiB(TotalCachedBytes), ToMiB(TotalReferencedBlockBytes), ToMiB(ReferencedBytes));
 
 	return Defrag(*CacheState, Containers, ChunkEntryIndices, BlockInfo, BytesToFree);
+}
+
+void FOnDemandInstallCache::ApplyDiskQuota(FCacheState& CacheState, uint64 DiskQuota)
+{
+	CacheState.StoreDiskQuota(FMath::Clamp(DiskQuota, CacheState.MinDiskQuota, MaxRuntimeDiskQuota));
+}
+
+void FOnDemandInstallCache::UpdateStorageCategoryQuotas() const
+{
+#if PLATFORM_USE_PLATFORM_FILE_MANAGED_STORAGE_WRAPPER
+	if (FPersistentStorageManager::IsReady() == false)
+	{
+		return;
+	}
+
+	// Optional quotas are int64, so saturate rather than overflow with very large quotas or journal limits
+	auto AddToQuota = [](int64& Quota, uint64 Bytes)
+	{
+		Quota += int64(FMath::Min(Bytes, uint64(MAX_int64 - Quota)));
+	};
+
+	// Several CAS can share a category. The journal is in the cache root, which holds the General CAS, so it is counted
+	// in the General CAS's category.
+	TMap<FString, int64, TInlineSetAllocator<EOnDemandInstallCasType::Count>> QuotaByCategory;
+	for (const FCacheState& CacheState : CacheStates)
+	{
+		if (CacheState.StorageCategory.IsEmpty())
+		{
+			continue;
+		}
+
+		int64& Quota = QuotaByCategory.FindOrAdd(CacheState.StorageCategory, 0);
+		AddToQuota(Quota, CacheState.GetDiskQuota());
+		if (CacheState.Cas.GetType() == EOnDemandInstallCasType::General)
+		{
+			AddToQuota(Quota, MaxJournalSize);
+		}
+	}
+
+	for (const TPair<FString, int64>& Kv : QuotaByCategory)
+	{
+		const bool bFound = FPersistentStorageManager::Get().SetCategoryOptionalQuota(Kv.Key, Kv.Value);
+		UE_CLOGF(!bFound, LogIoStoreOnDemand, Warning, "Install cache StorageCategory '%ls' is not a persistent storage category", *Kv.Key);
+	}
+#endif // PLATFORM_USE_PLATFORM_FILE_MANAGED_STORAGE_WRAPPER
+}
+
+FResult FOnDemandInstallCache::SetDiskQuota(EOnDemandInstallCasType CasType, TOptional<uint64> DiskQuota, uint64& OutOldDiskQuota, uint64& OutNewDiskQuota)
+{
+	using namespace UE::IoStore::OnDemand;
+
+	FCacheState* CacheState = GetCacheState(CasType);
+	if (CacheState == nullptr)
+	{
+		return MakeCasError<void>(
+			CasType, ECasErrorCode::None, EIoErrorCode::InvalidParameter, FString::Printf(TEXT("CAS %s is not configured"), LexToString(CasType)));
+	}
+
+	OutOldDiskQuota = CacheState->GetDiskQuota();
+	OutNewDiskQuota = OutOldDiskQuota;
+
+	uint64 NewDiskQuota = DiskQuota.Get(CacheState->MinDiskQuota);
+	if (NewDiskQuota > MaxRuntimeDiskQuota)
+	{
+		UE_LOGF(LogIoStoreOnDemand, Error, "Requested disk quota %.2lf MiB for CAS %ls is above the maximum %.2lf MiB",
+			ToMiB(NewDiskQuota), LexToString(CasType), ToMiB(MaxRuntimeDiskQuota));
+		NewDiskQuota = MaxRuntimeDiskQuota;
+	}
+	else if (NewDiskQuota < CacheState->MinDiskQuota)
+	{
+		UE_LOGF(LogIoStoreOnDemand, Display, "Requested disk quota %.2lf MiB for CAS %ls is below its configured quota %.2lf MiB",
+			ToMiB(NewDiskQuota), LexToString(CasType), ToMiB(CacheState->MinDiskQuota));
+		NewDiskQuota = CacheState->MinDiskQuota;
+	}
+
+	// Purge before lowering the quota. Defrag fails, and marks the cache for a reset, if the cache is over its MaxCacheSize,
+	// so purge under a limit that holds the whole cache even if it is already over the current one.
+	// Chunks waiting in the pending buffer need room in the quota too. Nothing adds to the buffer while a resize runs.
+	FResult PurgeResult = MakeValue();
+	const uint64 MaxBlockSize = CacheState->Cas.GetMaxBlockSize();
+	const uint64 PendingSize = CacheState->PendingChunks.TotalSize;
+	if (const uint64 TotalBlockSize = CacheState->Cas.GetTotalBlockSize(); TotalBlockSize + PendingSize + MaxBlockSize > NewDiskQuota)
+	{
+		if (TotalBlockSize > CacheState->GetMaxCacheSize())
+		{
+			ApplyDiskQuota(*CacheState, TotalBlockSize + MaxBlockSize);
+		}
+
+		const uint64 BytesToPurge = TotalBlockSize + PendingSize + MaxBlockSize - NewDiskQuota;
+		const bool bDefrag = true;
+		PurgeResult = PurgeAllUnreferenced(CasType, bDefrag, &BytesToPurge);
+	}
+
+	// Never set a quota the cache is already over, so referenced blocks that could not be purged keep the quota above the request
+	if (const uint64 RequiredDiskQuota = CacheState->Cas.GetTotalBlockSize() + PendingSize + MaxBlockSize; RequiredDiskQuota > NewDiskQuota)
+	{
+		UE_LOGF(LogIoStoreOnDemand, Warning, "Disk quota for CAS %ls is %.2lf MiB instead of the requested %.2lf MiB, the cache still holds %.2lf MiB it could not purge",
+			LexToString(CasType), ToMiB(RequiredDiskQuota), ToMiB(NewDiskQuota), ToMiB(RequiredDiskQuota - MaxBlockSize));
+		NewDiskQuota = RequiredDiskQuota;
+	}
+
+	// Returning to the configured quota persists 0, so later starts follow the configured DiskQuota even if it changes
+	const bool bFollowConfiguredQuota = DiskQuota.IsSet() == false && NewDiskQuota == CacheState->MinDiskQuota;
+	FCasJournal::FTransaction Transaction = FCasJournal::Begin(CasType, GetJournalFilename());
+	Transaction.DiskQuota(bFollowConfiguredQuota ? 0 : NewDiskQuota);
+	if (FResult Result = FCasJournal::Commit(MoveTemp(Transaction)); Result.HasError())
+	{
+		ApplyDiskQuota(*CacheState, OutOldDiskQuota);
+		return Result;
+	}
+
+	ApplyDiskQuota(*CacheState, NewDiskQuota);
+	UpdateStorageCategoryQuotas();
+	OutNewDiskQuota = NewDiskQuota;
+
+	UE_LOGF(LogIoStoreOnDemand, Log, "Set disk quota for CAS %ls from %.2lf MiB to %.2lf MiB, MaxCacheSize=%.2lf MiB",
+		LexToString(CasType), ToMiB(OutOldDiskQuota), ToMiB(OutNewDiskQuota), ToMiB(CacheState->GetMaxCacheSize()));
+
+	return PurgeResult;
+}
+
+TOptional<uint64> FOnDemandInstallCache::GetDiskQuota(EOnDemandInstallCasType CasType) const
+{
+	if (const FCacheState* CacheState = GetCacheState(CasType))
+	{
+		return CacheState->GetDiskQuota();
+	}
+	return TOptional<uint64>();
 }
 
 FResult FOnDemandInstallCache::EagerDefrag(FInstallCacheHandle& InHandle)
@@ -5102,7 +5322,10 @@ FResult FOnDemandInstallCache::Reset()
 		}
 
 		CacheState.CurrentBlock = FCasBlockId::Invalid;
+		// The persisted quota was deleted with the journal and snapshot
+		ApplyDiskQuota(CacheState, CacheState.MinDiskQuota);
 	}
+	UpdateStorageCategoryQuotas();
 
 	const FString JournalFile = GetJournalFilename();
 	if (FResult Result = FCasJournal::Create(JournalFile); Result.HasError())
@@ -5157,13 +5380,13 @@ FResult FOnDemandInstallCache::InitialVerify()
 			FCasBlockInfoMap	BlockInfo;
 			uint64				CacheSize = CacheState.Cas.GetBlockInfo(BlockInfo);
 
-			if (CacheSize > CacheState.MaxCacheSize)
+			if (CacheSize > CacheState.GetMaxCacheSize())
 			{
-				const uint64	TotalBytesToPurge = CacheSize - CacheState.MaxCacheSize;
+				const uint64	TotalBytesToPurge = CacheSize - CacheState.GetMaxCacheSize();
 				uint64			TotalPurgedBytes = 0;
 
 				UE_LOGF(LogIoStoreOnDemand, Warning, "Cache size is greater than disk quota for CAS %ls - Purging install cache, MaxCacheSize=%.2lf MiB, TotalSize=%.2lf MiB, TotalBytesToPurge=%.2lf MiB",
-					LexToString(CacheState.Cas.GetType()), ToMiB(CacheState.MaxCacheSize), ToMiB(CacheSize), ToMiB(TotalBytesToPurge));
+					LexToString(CacheState.Cas.GetType()), ToMiB(CacheState.GetMaxCacheSize()), ToMiB(CacheSize), ToMiB(TotalBytesToPurge));
 
 				if (FResult Result = PurgeInternal(CacheState, BlockInfo, TotalBytesToPurge, TotalPurgedBytes); Result.HasError())
 				{
@@ -5689,11 +5912,11 @@ FResult FOnDemandInstallCache::Defrag(
 	UE_LOGF(LogIoStoreOnDemand, Display, "Defrag found %" UINT64_FMT " fragmented bytes of %" UINT64_FMT " total bytes in %i blocks.", 
 		BlocksToDefragFragmentedSize, BlocksToDefragTotalSize, BlocksToDefrag.Num()); 
 
-	if (TotalCachedBytes > CacheState.MaxCacheSize)
+	if (TotalCachedBytes > CacheState.GetMaxCacheSize())
 	{
 		// Ruh-Roh! There's not enough of the disk quota left to run a defrag!
 		FInstallCacheErrorState State = MakeInstallCacheErrorState(CacheState, TotalCachedBytes, TotalBytesToFree ? *TotalBytesToFree : TotalFragmentedBytes);
-		FResult Result = MakeError(InstallCacheDefragError_OverQuota(CacheState.Cas.GetType(), CacheState.MaxCacheSize, MoveTemp(State)));
+		FResult Result = MakeError(InstallCacheDefragError_OverQuota(CacheState.Cas.GetType(), CacheState.GetMaxCacheSize(), MoveTemp(State)));
 		UE_LOGFMT(LogIoStoreOnDemand, Error, "{Result}", Result.GetError());
 
 		// Append a critical error entry to clear the cache at next startup
@@ -6004,11 +6227,15 @@ FOnDemandInstallCacheUsage FOnDemandInstallCache::GetCacheUsage()
 			}
 		}
 
-		CasUsage.MaxSize = CacheState->MaxCacheSize;
+		// Read the quota once so MaxSize matches it while a resize is applying a new quota
+		const uint64 DiskQuota = CacheState->GetDiskQuota();
+		CasUsage.MaxSize = CacheState->GetMaxCacheSize(DiskQuota);
 		CasUsage.TotalSize = TotalCachedBytes;
 		CasUsage.ReferencedBlockSize = ReferencedBlockBytes;
 		CasUsage.ReferencedSize = ReferencedBytes;
 		CasUsage.FragmentedChunksSize = FragmentedBytes;
+		CasUsage.DiskQuota = DiskQuota;
+		CasUsage.MinDiskQuota = CacheState->MinDiskQuota;
 	}
 
 	return CacheUsage;
@@ -6017,7 +6244,7 @@ FOnDemandInstallCacheUsage FOnDemandInstallCache::GetCacheUsage()
 FResult FOnDemandInstallCache::FlushPendingChunks(FCacheState& CacheState, FPendingChunks& Chunks)
 {
 	const uint64 TotalBlockSize = CacheState.Cas.GetTotalBlockSize();
-	if (TotalBlockSize + Chunks.TotalSize > CacheState.MaxCacheSize)
+	if (TotalBlockSize + Chunks.TotalSize > CacheState.GetMaxCacheSize())
 	{
 		// Special error for a full cache so the calling code can decide what to do
 		return MakeError(OnDemand::InstallerCacheFullError(CacheState.Cas.GetType()));
@@ -6652,7 +6879,7 @@ UE::IoStore::OnDemand::FInstallCacheErrorState FOnDemandInstallCache::MakeInstal
 	const FString CachRootDirectory = CacheState.Cas.GetRootDirectory();
 	OutState.CasType				= LexToString(CacheState.Cas.GetType());
 	OutState.bDiskQuerySucceeded	= FPlatformMisc::GetDiskTotalAndFreeSpace(CachRootDirectory, OutState.DiskTotalBytes, OutState.DiskFreeBytes);
-	OutState.MaxCacheSize			= CacheState.MaxCacheSize;
+	OutState.MaxCacheSize			= CacheState.GetMaxCacheSize();
 	OutState.CacheSize				= TotalCachedBytes;
 	OutState.RequestedSize			= RequestedBytes;
 	OutState.LineNo					= LineNo;
@@ -7319,6 +7546,56 @@ TEST_CASE("IoStore::OnDemand::InstallCache::Snapshot", "[IoStoreOnDemand][Instal
 		CHECK(LoadResult.HasError());
 	}
 
+	SECTION("DiskQuotaRoundtrip")
+	{
+		// Arrange
+		FScopedTemporaryDirectory _(TestBaseDir);
+		const FString JournalFile = TestBaseDir / TEXT("test.jrn");
+		const FString SnapshotFile = TestBaseDir / TEXT("test.snp");
+
+		FResult Result = FCasJournal::Create(JournalFile);
+		CHECK(Result.HasValue());
+
+		{
+			FCasJournal::FTransaction Tx = FCasJournal::Begin(EOnDemandInstallCasType::GfpSharedCache, JournalFile);
+			Tx.BlockCreated(FCasBlockId(1), FDateTime::UtcNow().GetTicks());
+			Tx.DiskQuota(2ull << 30);
+			Tx.DiskQuota(3ull << 30);
+			Result = FCasJournal::Commit(MoveTemp(Tx));
+			CHECK(Result.HasValue());
+		}
+		{
+			FCasJournal::FTransaction Tx = FCasJournal::Begin(EOnDemandInstallCasType::General, JournalFile);
+			Tx.BlockCreated(FCasBlockId(1), FDateTime::UtcNow().GetTicks());
+			Result = FCasJournal::Commit(MoveTemp(Tx));
+			CHECK(Result.HasValue());
+		}
+
+		// Act
+		TResult<FCasSnapshot> FromJournalResult = FCasSnapshot::FromJournal(JournalFile, FCasSnapshot());
+		REQUIRE(FromJournalResult.HasValue());
+		TResult<int64> SaveResult = FCasSnapshot::Save(FromJournalResult.GetValue(), SnapshotFile);
+		CHECK(SaveResult.HasValue());
+		FCasSnapshot Snapshot = FCasSnapshot::Load(SnapshotFile).StealValue();
+
+		// Assert
+		const FCasSnapshot::FCasState* SharedState = Algo::FindBy(Snapshot.CasState, EOnDemandInstallCasType::GfpSharedCache, &FCasSnapshot::FCasState::CasType);
+		const FCasSnapshot::FCasState* GeneralState = Algo::FindBy(Snapshot.CasState, EOnDemandInstallCasType::General, &FCasSnapshot::FCasState::CasType);
+		REQUIRE(SharedState != nullptr);
+		REQUIRE(GeneralState != nullptr);
+		CHECK(SharedState->DiskQuota == (3ull << 30));
+		CHECK(GeneralState->DiskQuota == 0);
+
+		// A journal without a quota entry keeps the quota from the base snapshot
+		Result = FCasJournal::Create(JournalFile);
+		CHECK(Result.HasValue());
+		FromJournalResult = FCasSnapshot::FromJournal(JournalFile, MoveTemp(Snapshot));
+		REQUIRE(FromJournalResult.HasValue());
+		SharedState = Algo::FindBy(FromJournalResult.GetValue().CasState, EOnDemandInstallCasType::GfpSharedCache, &FCasSnapshot::FCasState::CasType);
+		REQUIRE(SharedState != nullptr);
+		CHECK(SharedState->DiskQuota == (3ull << 30));
+	}
+
 	SECTION("CreateFromJournalWithMetadata")
 	{
 		// Arrange — write chunks to two blocks where every other chunk has valid metadata,
@@ -7785,6 +8062,253 @@ TEST_CASE("IoStore::OnDemand::InstallCache::ErrorHandling", "[IoStoreOnDemand][I
 			FError Error = InstallCachePurgeError(FInstallCacheErrorState{}).PushErrorContext(FInstallCacheErrorContext{}, EDetailFilter::All);
 			UE_LOGFMT(LogIoStoreOnDemand, Display, "{Error}", Error);
 		}
+	}
+}
+
+
+TEST_CASE("IoStore::OnDemand::InstallCache::DiskQuota", "[IoStoreOnDemand][InstallCache]")
+{
+	// Never throttles, so chunks are written as soon as the pending buffer fills
+	class FUnthrottledDiskCacheGovernor final
+		: public IDiskCacheGovernor
+	{
+	public:
+		virtual void	ConfigureStreamingCache(const FConfig& Config) override { }
+		virtual int32	TryBeginWriteToStreamingCache(uint32 DemandPercent, uint32 MinAllowanceBytes, uint32 MaxAllowanceBytes) override { return MAX_int32; }
+		virtual int32	EndWriteToStreamingCache(uint32 UnusedAllowance, uint32 PostFlushDemand, uint32 FlushJournalBytes) override { return 0; }
+		virtual void	OnInstallCacheFlushed(uint64 ByteCount, uint32 OpCount) override { }
+		virtual int32	TryBeginWriteToInstallCache(uint32 DemandPercent, uint32 MinAllowanceBytes, uint32 MaxAllowanceBytes) override { return MAX_int32; }
+		virtual int32	EndWriteToInstallCache(uint32 UnusedAllowance, uint32 PostFlushDemand, uint32 FlushJournalBytes) override { return 0; }
+	};
+
+	constexpr EOnDemandInstallCasType CasType	= EOnDemandInstallCasType::General;
+	constexpr uint64 MaxBlockSize				= 1ull << 20;
+	// Also the smallest quota that can be set, so tests grow the cache before shrinking it
+	constexpr uint64 ConfiguredDiskQuota		= 4 * MaxBlockSize;
+	constexpr uint64 ChunkSize					= MaxBlockSize / 2;
+
+	const FString TestBaseDir	= TEXT("TestTmpDir");
+	const FString CacheDir		= TestBaseDir / TEXT("InstallCache");
+	FScopedTemporaryDirectory _(TestBaseDir);
+
+	TSharedRef<FOnDemandIoStore>	IoStore = MakeShared<FOnDemandIoStore>();
+	FUnthrottledDiskCacheGovernor	Governor;
+
+	FOnDemandInstallCacheConfig Config;
+	Config.MemoryQuota = MaxBlockSize;
+	FOnDemandInstallCasConfig& CasConfig = Config.CasConfig.AddDefaulted_GetRef();
+	CasConfig.Type				= CasType;
+	CasConfig.CasSubdirectory	= TEXT("cas");
+	CasConfig.DiskQuota			= ConfiguredDiskQuota;
+	CasConfig.MinBlockSize		= 0;
+	CasConfig.MaxBlockSize		= MaxBlockSize;
+
+	// Shuts the cache down when it goes out of scope, which flushes and closes it and unregisters its console commands
+	struct FScopedInstallCache
+	{
+		TSharedPtr<IOnDemandInstallCache> Cache;
+
+		explicit FScopedInstallCache(TSharedPtr<IOnDemandInstallCache> InCache) : Cache(MoveTemp(InCache)) { }
+		FScopedInstallCache(FScopedInstallCache&&) = default;
+		FScopedInstallCache(const FScopedInstallCache&) = delete;
+
+		~FScopedInstallCache()
+		{
+			if (Cache.IsValid())
+			{
+				Cache->Shutdown();
+			}
+		}
+
+		IOnDemandInstallCache* operator->() const	{ return Cache.Get(); }
+		IOnDemandInstallCache& operator*() const	{ return *Cache; }
+	};
+
+	auto OpenCache = [&]()
+	{
+		FScopedInstallCache ScopedCache(MakeOnDemandInstallCache(*IoStore, Config, CacheDir, Governor));
+		REQUIRE(ScopedCache.Cache.IsValid());
+		return ScopedCache;
+	};
+
+	auto GetUsage = [](IOnDemandInstallCache& Cache)
+	{
+		return Cache.GetCacheUsage().CasUsage[CasType];
+	};
+
+	// Leaves the last chunks in the pending buffer, so check the size on disk with GetUsage
+	auto PutChunks = [](IOnDemandInstallCache& Cache, uint32 ChunkCount, uint32 FirstChunk = 0)
+	{
+		for (uint32 Idx = FirstChunk; Idx < FirstChunk + ChunkCount; ++Idx)
+		{
+			FIoBuffer Chunk(ChunkSize);
+			FMemory::Memset(Chunk.GetData(), uint8(Idx), ChunkSize);
+			REQUIRE(Cache.PutChunk(CasType, MoveTemp(Chunk), CreateCasTestAddr(Idx + 1)).HasValue());
+		}
+	};
+
+	auto SetDiskQuota = [](IOnDemandInstallCache& Cache, TOptional<uint64> DiskQuota)
+	{
+		uint64 OldDiskQuota = 0, NewDiskQuota = 0;
+		REQUIRE(Cache.SetDiskQuota(CasType, DiskQuota, OldDiskQuota, NewDiskQuota).HasValue());
+		return NewDiskQuota;
+	};
+
+	SECTION("ConfiguredQuotaApplies")
+	{
+		FScopedInstallCache Cache = OpenCache();
+		const FOnDemandInstallCacheUsage::FCasUsage Usage = GetUsage(*Cache);
+		CHECK(Usage.DiskQuota == ConfiguredDiskQuota);
+		CHECK(Usage.MaxSize == ConfiguredDiskQuota - MaxBlockSize);
+		CHECK(Usage.MinDiskQuota == ConfiguredDiskQuota);
+	}
+
+	SECTION("GrowKeepsCachedData")
+	{
+		FScopedInstallCache Cache = OpenCache();
+		PutChunks(*Cache, 4);
+		const uint64 TotalSize = GetUsage(*Cache).TotalSize;
+		REQUIRE(TotalSize > 0);
+
+		uint64 OldDiskQuota = 0, NewDiskQuota = 0;
+		CHECK(Cache->SetDiskQuota(CasType, 2 * ConfiguredDiskQuota, OldDiskQuota, NewDiskQuota).HasValue());
+		CHECK(OldDiskQuota == ConfiguredDiskQuota);
+		CHECK(NewDiskQuota == 2 * ConfiguredDiskQuota);
+
+		const FOnDemandInstallCacheUsage::FCasUsage Usage = GetUsage(*Cache);
+		CHECK(Usage.DiskQuota == 2 * ConfiguredDiskQuota);
+		CHECK(Usage.MaxSize == 2 * ConfiguredDiskQuota - MaxBlockSize);
+		CHECK(Usage.TotalSize == TotalSize);
+	}
+
+	SECTION("ShrinkPurgesDownToTheNewQuota")
+	{
+		FScopedInstallCache Cache = OpenCache();
+		REQUIRE(SetDiskQuota(*Cache, 4 * ConfiguredDiskQuota) == 4 * ConfiguredDiskQuota);
+		PutChunks(*Cache, 24);
+		REQUIRE(GetUsage(*Cache).TotalSize > 2 * ConfiguredDiskQuota);
+
+		CHECK(SetDiskQuota(*Cache, 2 * ConfiguredDiskQuota) == 2 * ConfiguredDiskQuota);
+
+		const FOnDemandInstallCacheUsage::FCasUsage Usage = GetUsage(*Cache);
+		CHECK(Usage.DiskQuota == 2 * ConfiguredDiskQuota);
+		CHECK(Usage.TotalSize <= Usage.MaxSize);
+	}
+
+	SECTION("UnsetQuotaRestoresTheConfiguredQuota")
+	{
+		FScopedInstallCache Cache = OpenCache();
+		REQUIRE(SetDiskQuota(*Cache, 4 * ConfiguredDiskQuota) == 4 * ConfiguredDiskQuota);
+		PutChunks(*Cache, 16);
+		REQUIRE(GetUsage(*Cache).TotalSize > ConfiguredDiskQuota);
+
+		CHECK(SetDiskQuota(*Cache, TOptional<uint64>()) == ConfiguredDiskQuota);
+
+		const FOnDemandInstallCacheUsage::FCasUsage Usage = GetUsage(*Cache);
+		CHECK(Usage.DiskQuota == ConfiguredDiskQuota);
+		CHECK(Usage.TotalSize <= Usage.MaxSize);
+	}
+
+	SECTION("ShrinkLeavesRoomForPendingChunks")
+	{
+		FScopedInstallCache Cache = OpenCache();
+		REQUIRE(SetDiskQuota(*Cache, 4 * ConfiguredDiskQuota) == 4 * ConfiguredDiskQuota);
+		// An even count leaves a full MemoryQuota of chunks in the pending buffer
+		PutChunks(*Cache, 24);
+		REQUIRE(GetUsage(*Cache).TotalSize > ConfiguredDiskQuota);
+
+		CHECK(SetDiskQuota(*Cache, TOptional<uint64>()) == ConfiguredDiskQuota);
+
+		// The next chunk flushes the pending buffer, which fails with a full cache if the shrink didn't leave room for it
+		PutChunks(*Cache, 1, 24);
+		CHECK(GetUsage(*Cache).TotalSize <= GetUsage(*Cache).MaxSize);
+	}
+
+	SECTION("QuotaBelowTheConfiguredQuotaIsRaised")
+	{
+		FScopedInstallCache Cache = OpenCache();
+		REQUIRE(SetDiskQuota(*Cache, 2 * ConfiguredDiskQuota) == 2 * ConfiguredDiskQuota);
+
+		CHECK(SetDiskQuota(*Cache, 1) == ConfiguredDiskQuota);
+		CHECK(GetUsage(*Cache).DiskQuota == ConfiguredDiskQuota);
+	}
+
+	SECTION("QuotaAboveTheMaximumIsLowered")
+	{
+		FScopedInstallCache Cache = OpenCache();
+
+		uint64 OldDiskQuota = 0, NewDiskQuota = 0;
+		CHECK(Cache->SetDiskQuota(CasType, MAX_uint64, OldDiskQuota, NewDiskQuota).HasValue());
+		CHECK(NewDiskQuota == MaxRuntimeDiskQuota);
+		CHECK(GetUsage(*Cache).DiskQuota == MaxRuntimeDiskQuota);
+	}
+
+	SECTION("QuotaPersistsAcrossRestarts")
+	{
+		// Any journal is over this, so every start folds the journal into the snapshot
+		Config.JournalMaxSize = 1;
+		{
+			FScopedInstallCache Cache = OpenCache();
+			uint64 OldDiskQuota = 0, NewDiskQuota = 0;
+			REQUIRE(Cache->SetDiskQuota(CasType, 3 * ConfiguredDiskQuota, OldDiskQuota, NewDiskQuota).HasValue());
+		}
+
+		// The first restart folds the journal entry into the snapshot, the second reads the quota back from it
+		const FString SnapshotFile = CacheDir / TEXT("cas.snp");
+		REQUIRE_FALSE(IFileManager::Get().FileExists(*SnapshotFile));
+		for (int32 Restart = 0; Restart < 2; ++Restart)
+		{
+			FScopedInstallCache Cache = OpenCache();
+			CHECK(IFileManager::Get().FileExists(*SnapshotFile));
+			CHECK(GetUsage(*Cache).DiskQuota == 3 * ConfiguredDiskQuota);
+		}
+	}
+
+	SECTION("ResizedQuotaReplacesALowerConfiguredQuota")
+	{
+		{
+			FScopedInstallCache Cache = OpenCache();
+			REQUIRE(SetDiskQuota(*Cache, 3 * ConfiguredDiskQuota) == 3 * ConfiguredDiskQuota);
+		}
+
+		CasConfig.DiskQuota = ConfiguredDiskQuota / 2;
+		FScopedInstallCache Cache = OpenCache();
+		CHECK(GetUsage(*Cache).DiskQuota == 3 * ConfiguredDiskQuota);
+	}
+
+	SECTION("UnsetQuotaFollowsTheConfiguredQuotaOnLaterStarts")
+	{
+		{
+			FScopedInstallCache Cache = OpenCache();
+			REQUIRE(SetDiskQuota(*Cache, 3 * ConfiguredDiskQuota) == 3 * ConfiguredDiskQuota);
+			REQUIRE(SetDiskQuota(*Cache, TOptional<uint64>()) == ConfiguredDiskQuota);
+		}
+
+		// Through the journal, then through the snapshot the first restart folds it into
+		CasConfig.DiskQuota = ConfiguredDiskQuota / 2;
+		Config.JournalMaxSize = 1;
+		for (int32 Restart = 0; Restart < 2; ++Restart)
+		{
+			FScopedInstallCache Cache = OpenCache();
+			CHECK(GetUsage(*Cache).DiskQuota == ConfiguredDiskQuota / 2);
+		}
+	}
+
+	SECTION("ResetRestoresTheConfiguredQuota")
+	{
+		{
+			FScopedInstallCache Cache = OpenCache();
+			uint64 OldDiskQuota = 0, NewDiskQuota = 0;
+			REQUIRE(Cache->SetDiskQuota(CasType, 3 * ConfiguredDiskQuota, OldDiskQuota, NewDiskQuota).HasValue());
+		}
+
+		// A critical error makes the next start reset the cache
+		FCasJournal::FTransaction Transaction = FCasJournal::Begin(CasType, CacheDir / TEXT("cas.jrn"));
+		Transaction.CriticalError(FCasJournal::EErrorCode::Simulated);
+		REQUIRE(FCasJournal::Commit(MoveTemp(Transaction)).HasValue());
+
+		FScopedInstallCache Cache = OpenCache();
+		CHECK(GetUsage(*Cache).DiskQuota == ConfiguredDiskQuota);
 	}
 }
 

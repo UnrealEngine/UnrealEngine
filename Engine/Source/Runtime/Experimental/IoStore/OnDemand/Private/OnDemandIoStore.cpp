@@ -809,6 +809,30 @@ void FOnDemandIoStore::Defrag(FOnDemandDefragArgs&& Args, FOnDemandDefragComplet
 	Installer->EnqueueDefragRequest(MoveTemp(Args), MoveTemp(OnCompleted));
 }
 
+void FOnDemandIoStore::Resize(FOnDemandResizeArgs&& Args, FOnDemandResizeCompleted&& OnCompleted)
+{
+	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore"));
+	if (!Installer.IsValid())
+	{
+		UE_LOGF(LogIoStoreOnDemand, Warning, "FOnDemandIoStore::Resize called before Installer was initialized; ignoring.");
+		if (OnCompleted)
+		{
+			FOnDemandResizeResult Result;
+			Result.Error = OnDemand::InstallCacheNotInitializedError();
+			OnCompleted(MoveTemp(Result));
+		}
+		return;
+	}
+
+	if (IsInstallCacheEnabled() == false)
+	{
+		CompleteDisabledOnGameThread<FOnDemandResizeResult>(MoveTemp(OnCompleted));
+		return;
+	}
+
+	Installer->EnqueueResizeRequest(MoveTemp(Args), MoveTemp(OnCompleted));
+}
+
 void FOnDemandIoStore::Verify(FOnDemandVerifyCacheCompleted&& OnCompleted)
 {
 	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore"));
