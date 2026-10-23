@@ -100,7 +100,7 @@ FString FDiagnosticLocus::ToString() const
 	{
 		return "Unknown source location.";
 	}
-	return FString::Printf(TEXT("%s(%d,%d, %d,%d)"),
+	return FString::Printf(TEXT("%s(%d,%d,%d,%d)"),
 		*FilePath,
 		RowSpan.X,
 		ColSpan.X,

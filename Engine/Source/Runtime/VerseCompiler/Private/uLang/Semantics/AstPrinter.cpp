@@ -105,7 +105,7 @@ struct SPrintAstVisitor : public SAstVisitor
     virtual void VisitImmediate(const char* FieldName, const Verse::Vst::Node& VstNode) override
     {
         AppendNewline();
-        _StringBuilder.AppendFormat("%s := %s(%d,%d, %d,%d)",
+        _StringBuilder.AppendFormat("%s := %s(%d,%d,%d,%d)",
             FieldName,
             VstNode.GetElementName(),
             VstNode.Whence().BeginRow() + 1,

@@ -9422,8 +9422,8 @@ TOptional<EVerseTrue> TestRuntimeErrorHasValidCallstack()
     ErrorRequested: A runtime error was explicitly raised from user code. (User Message: 'Runtime error for callstack test')
 
     Truncated callstack follows:
-	    (/Verse.org/VerseTests:)RaiseRuntimeErrorForCallstackTest	(Source: RuntimeErrorCallstack.versetest(7,8, 8,9))
-	    _TestScript:(/Verse.org/VerseTests/__TestScript:)assert0 (Unknown source)	(Source: Unknown(0,0, 0,0))
+	    (/Verse.org/VerseTests:)RaiseRuntimeErrorForCallstackTest	(Source: RuntimeErrorCallstack.versetest(7,8,8,9))
+	    _TestScript:(/Verse.org/VerseTests/__TestScript:)assert0 (Unknown source)	(Source: Unknown(0,0,0,0))
     */
 
     bool bIsValid = ErrorText.Contains(TEXT("ErrorRequested: A runtime error was explicitly raised from user code. (User Message: 'Runtime error for callstack test')"));
@@ -9438,7 +9438,7 @@ TOptional<EVerseTrue> TestRuntimeErrorHasValidCallstack()
 
     // The source positions change slightly when --qualify-identifiers is used, so we don't assert on them here.
     bIsValid &= ErrorText.Contains(TEXT("(/Verse.org/VerseTests:)RaiseRuntimeErrorForCallstackTest\t(Source: RuntimeErrorCallstack.versetest("));
-    bIsValid &= ErrorText.Contains(TEXT("_TestScript:(/Verse.org/VerseTests/__TestScript:)assert0 (Unknown source)\t(Source: Unknown(0,0, 0,0))"));
+    bIsValid &= ErrorText.Contains(TEXT("_TestScript:(/Verse.org/VerseTests/__TestScript:)assert0 (Unknown source)\t(Source: Unknown(0,0,0,0))"));
 #endif
 
     // clang-format on
@@ -9467,9 +9467,9 @@ TOptional<EVerseTrue> TestComputationLimitHasValidCallstack()
     ErrRuntime_InfiniteLoop: The runtime terminated prematurely because Verse code was running in an infinite loop. (Runaway loop detected ...)
 
     Truncated callstack follows:
-	    (/Verse.org/VerseTests:)SpinForCallstackTest	(Source: ComputationLimit.versetest(11,5, 12,6))
-	    (/Verse.org/VerseTests:)HangForCallstackTest	(Source: ComputationLimit.versetest(16,25, 17,26))
-	    _TestScript:(/Verse.org/VerseTests/__TestScript:)assert0 (Unknown source)	(Source: Unknown(0,0, 0,0))
+	    (/Verse.org/VerseTests:)SpinForCallstackTest	(Source: ComputationLimit.versetest(11,5,12,6))
+	    (/Verse.org/VerseTests:)HangForCallstackTest	(Source: ComputationLimit.versetest(16,25,17,26))
+	    _TestScript:(/Verse.org/VerseTests/__TestScript:)assert0 (Unknown source)	(Source: Unknown(0,0,0,0))
     */
 
 #if WITH_VERSE_VM
@@ -9487,7 +9487,7 @@ TOptional<EVerseTrue> TestComputationLimitHasValidCallstack()
     // The source positions change slightly when --qualify-identifiers is used, so we don't assert on them here.
     bIsValid &= ErrorText.Contains(TEXT("(/Verse.org/VerseTests:)SpinForCallstackTest\t(Source: ComputationLimit.versetest("));
     bIsValid &= ErrorText.Contains(TEXT("(/Verse.org/VerseTests:)HangForCallstackTest\t(Source: ComputationLimit.versetest("));
-    bIsValid &= ErrorText.Contains(TEXT("_TestScript:(/Verse.org/VerseTests/__TestScript:)assert0 (Unknown source)\t(Source: Unknown(0,0, 0,0))"));
+    bIsValid &= ErrorText.Contains(TEXT("_TestScript:(/Verse.org/VerseTests/__TestScript:)assert0 (Unknown source)\t(Source: Unknown(0,0,0,0))"));
 #endif
 
     // clang-format on

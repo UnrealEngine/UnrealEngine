@@ -103,7 +103,7 @@ SGlitchLocus::SGlitchLocus(const CAstNode* AstNode)
 CUTF8String SGlitchLocus::AsFormattedString() const
 {
     return CUTF8String(
-        "%s(%d,%d, %d,%d)",
+        "%s(%d,%d,%d,%d)",
         _SnippetPath.AsCString(),
         _Range.BeginRow() + 1, _Range.BeginColumn() + 1,
         _Range.EndRow() + 1, _Range.EndColumn() + 1);
@@ -125,7 +125,7 @@ CUTF8String SGlitch::FormattedString(const char* Message, const char* Path, cons
 
     return bUseRefCode
         ? CUTF8String(
-            "%s(%d,%d, %d,%d): %s V%d: %s",
+            "%s(%d,%d,%d,%d): %s V%d: %s",
             Path,
             Range.BeginRow() + 1, Range.BeginColumn() + 1,
             Range.EndRow() + 1, Range.EndColumn() + 1,
@@ -133,7 +133,7 @@ CUTF8String SGlitch::FormattedString(const char* Message, const char* Path, cons
             GetDiagnosticInfo(Diagnostic).ReferenceCode,
             Message)
         : CUTF8String(
-            "%s(%d,%d, %d,%d): %s: %s",
+            "%s(%d,%d,%d,%d): %s: %s",
             Path,
             Range.BeginRow() + 1, Range.BeginColumn() + 1,
             Range.EndRow() + 1, Range.EndColumn() + 1,

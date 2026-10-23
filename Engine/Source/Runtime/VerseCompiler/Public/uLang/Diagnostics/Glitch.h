@@ -392,7 +392,7 @@ struct SGlitchLocus
      * filename(line#,column#, line#,column#])
      *
      * Example:
-     * C:\sourcefile.Verse(134,10, 134,16)
+     * C:\sourcefile.Verse(134,10,134,16)
      **/
     VERSECOMPILER_API CUTF8String AsFormattedString() const;
 };
@@ -423,7 +423,7 @@ struct SGlitch : public CSharedMix
          * {filename(line#,column#, line#,column#]) | toolname} : [ any text ] {error | warning} code+number:localizable string [ any text ]
          *
          * Example:
-         * C:\sourcefile.Verse(134,10, 134,16): Verse compile error V3510: The return value of `SomeClass.some_function` is of type `int` which is incompatible with the expected type `string`.
+         * C:\sourcefile.Verse(134,10,134,16): Verse compile error V3510: The return value of `SomeClass.some_function` is of type `int` which is incompatible with the expected type `string`.
          **/
                      CUTF8String        AsFormattedString() const  { return FormattedString(_Result._Message.AsCString(), _Locus._SnippetPath.AsCString(), _Locus._Range, _Result.GetInfo().Severity, _Result._Id); }
         VERSECOMPILER_API static CUTF8String FormattedString(const char* Message, const char* Path, const STextRange& Range, EDiagnosticSeverity Severity = EDiagnosticSeverity::Error, EDiagnostic Diagnostic = EDiagnostic::Ok);

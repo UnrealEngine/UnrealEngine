@@ -107,7 +107,7 @@ static bool SolBuildNotifications_Impl::DiagnosticsToRichText(const TArray<FSolD
 
 		const FSolDiagnosticLocus& DiagnosticLoc = Diagnostic.Location;
 
-		FString LocusString = FString::Printf(TEXT("%s(%d,%d, %d,%d)"),
+		FString LocusString = FString::Printf(TEXT("%s(%d,%d,%d,%d)"),
 			*FPaths::GetCleanFilename(DiagnosticLoc.FilePath),
 			DiagnosticLoc.RowSpan.X,
 			DiagnosticLoc.ColSpan.X,
