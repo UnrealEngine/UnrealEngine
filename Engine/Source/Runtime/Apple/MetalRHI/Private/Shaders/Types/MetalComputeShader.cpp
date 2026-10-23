@@ -36,24 +36,13 @@ FMetalComputeShader::FMetalComputeShader(FMetalDevice& Device, const FRHICreateS
 	NumThreadsZ = FMath::Max((int32)Header.NumThreadsZ, 1);
 }
 
-FMetalComputeShader::~FMetalComputeShader()
-{
-	Pipelines.Empty();
-}
-
-void FMetalComputeShader::ReleaseMetalObjects()
-{
-	Pipelines.Empty();
-	TMetalBaseShader::ReleaseMetalObjects();
-}
-
 FMetalShaderPipelinePtr FMetalComputeShader::GetPipeline(const FSpecializationContainerType& SpecConstants)
 {
-	FScopeLock Lock(&PipelineCS);
+	FScopeLock Lock(&Objects->ComputePipelinesLock);
 
 	const uint64 SpecConstHash = GetMetalSpecializationConstantsHash(SpecConstants);
 
-	FMetalShaderPipelinePtr& Pipeline = Pipelines.FindOrAdd(SpecConstHash);
+	FMetalShaderPipelinePtr& Pipeline = Objects->ComputePipelines.FindOrAdd(SpecConstHash);
 	if (!Pipeline)
 	{
 		MTL_SCOPED_AUTORELEASE_POOL;

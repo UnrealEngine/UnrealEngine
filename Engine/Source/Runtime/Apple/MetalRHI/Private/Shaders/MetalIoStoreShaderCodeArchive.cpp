@@ -13,25 +13,25 @@ FMetalIoStoreShaderCodeArchive::FMetalIoStoreShaderCodeArchive(EShaderPlatform I
 {
 }
 
-void FMetalIoStoreShaderCodeArchive::ReleaseMetalObjectsForShader(FRHIShader* Shader)
+void FMetalIoStoreShaderCodeArchive::ForEachShaderObjects(FRHIShader* Shader, TFunctionRef<void(const TSharedRef<FMetalShaderObjects>&)> Visitor)
 {
 	switch (Shader->GetFrequency())
 	{
-	case SF_Vertex:        static_cast<FMetalVertexShader*>(Shader)->ReleaseMetalObjects(); break;
-	case SF_Pixel:         static_cast<FMetalPixelShader*>(Shader)->ReleaseMetalObjects(); break;
-	case SF_Compute:       static_cast<FMetalComputeShader*>(Shader)->ReleaseMetalObjects(); break;
+	case SF_Vertex:        Visitor(static_cast<FMetalVertexShader*>(Shader)->Objects); break;
+	case SF_Pixel:         Visitor(static_cast<FMetalPixelShader*>(Shader)->Objects); break;
+	case SF_Compute:       Visitor(static_cast<FMetalComputeShader*>(Shader)->Objects); break;
 #if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
-	case SF_Geometry:      static_cast<FMetalGeometryShader*>(Shader)->ReleaseMetalObjects(); break;
+	case SF_Geometry:      Visitor(static_cast<FMetalGeometryShader*>(Shader)->Objects); break;
 #endif
 #if PLATFORM_SUPPORTS_MESH_SHADERS
-	case SF_Mesh:          static_cast<FMetalMeshShader*>(Shader)->ReleaseMetalObjects(); break;
-	case SF_Amplification: static_cast<FMetalAmplificationShader*>(Shader)->ReleaseMetalObjects(); break;
+	case SF_Mesh:          Visitor(static_cast<FMetalMeshShader*>(Shader)->Objects); break;
+	case SF_Amplification: Visitor(static_cast<FMetalAmplificationShader*>(Shader)->Objects); break;
 #endif
 #if METAL_RHI_RAYTRACING
 	case SF_RayGen:
 	case SF_RayMiss:
 	case SF_RayHitGroup:
-	case SF_RayCallable:   static_cast<FMetalRayShader*>(Shader)->ReleaseMetalObjects(); break;
+	case SF_RayCallable:   static_cast<FMetalRayShader*>(Shader)->ForEachShaderObjects(Visitor); break;
 #endif
 	default: break;
 	}
@@ -42,7 +42,10 @@ TRefCountPtr<FRHIShader> FMetalIoStoreShaderCodeArchive::CreateShader(int32 Inde
 	TRefCountPtr<FRHIShader> Shader = FIoStoreShaderCodeArchive::CreateShader(Index, bRequired);
 	if (Shader)
 	{
-		CreatedShaders.Enqueue(Shader);
+		ForEachShaderObjects(Shader.GetReference(), [this](const TSharedRef<FMetalShaderObjects>& Objects)
+		{
+			CreatedShaderObjects.Enqueue(Objects);
+		});
 	}
 	return Shader;
 }
@@ -89,10 +92,13 @@ void FMetalIoStoreShaderCodeArchive::OnShaderGroupDataOwnerReleased()
 void FMetalIoStoreShaderCodeArchive::ReleaseMetalObjectsAndWait()
 {
 	{
-		TRefCountPtr<FRHIShader> Shader;
-		while (CreatedShaders.Dequeue(Shader))
+		TWeakPtr<FMetalShaderObjects> WeakObjects;
+		while (CreatedShaderObjects.Dequeue(WeakObjects))
 		{
-			ReleaseMetalObjectsForShader(Shader.GetReference());
+			if (const TSharedPtr<FMetalShaderObjects> Objects = WeakObjects.Pin())
+			{
+				Objects->Release();
+			}
 		}
 	}
 	WaitForPendingDispatchDataDestructors();

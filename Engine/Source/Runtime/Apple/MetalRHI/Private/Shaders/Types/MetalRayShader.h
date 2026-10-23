@@ -13,6 +13,7 @@
 #include "Shaders/Types/Templates/MetalBaseShader.h"
 #include "RHIResources.h"
 #include "ShaderCore.h"
+#include "Templates/Function.h"
 
 template<typename BaseResourceType, int32 ShaderType>
 class FMetalBaseRayShader : public TMetalBaseShader<BaseResourceType, ShaderType>
@@ -56,8 +57,8 @@ public:
 	FMetalRayShader(FMetalDevice& Device, const FRHICreateShaderDesc& CreateShaderDesc, EShaderFrequency InFrequency, MTLLibraryPtr InLibrary = nullptr);
 	virtual ~FMetalRayShader();
 
-	// Releases MTLFunction and MTLLibrary references on all sub-shaders.
-	void ReleaseMetalObjects();
+	/** Calls Visitor with the Metal objects of each sub-shader. */
+	void ForEachShaderObjects(TFunctionRef<void(const TSharedRef<FMetalShaderObjects>&)> Visitor) const;
 
 	inline IRRootSignature *GetGlobalRootSignature() const { return GlobalRootSignature; }
 	inline IRRootSignature *GetLocalRootSignature() const { return LocalRootSignature; }

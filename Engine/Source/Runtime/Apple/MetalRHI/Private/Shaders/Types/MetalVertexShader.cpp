@@ -28,20 +28,22 @@ FMetalVertexShader::FMetalVertexShader(FMetalDevice& MetalDevice, const FRHICrea
 #if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
 MTLFunctionPtr FMetalVertexShader::GetObjectFunctionForGeometryEmulation()
 {
-    return GetCompiledFunction(false, 0);
+	return GetCompiledFunction(false, 0);
 }
 
 NS::String* FMetalVertexShader::GetObjectFunctionNameNS() const
 {
-    // Object function for geometry emulation is at index 0 in the library
-    if (Library.get() != nullptr)
-    {
-        NS::Array* FunctionNames = Library->functionNames();
-        if (FunctionNames && FunctionNames->count() > 0)
-        {
-            return (NS::String*)FunctionNames->object(0);
-        }
-    }
-    return nullptr;
+	// Object function for geometry emulation is at index 0 in the library
+	FReadScopeLock ReadLock(Objects->Lock);
+	if (Objects->Library.get() != nullptr)
+	{
+		NS::Array* FunctionNames = Objects->Library->functionNames();
+		if (FunctionNames && FunctionNames->count() > 0)
+		{
+			// Autoreleased so the name outlives a concurrent Release of the library.
+			return ((NS::String*)FunctionNames->object(0))->retain()->autorelease();
+		}
+	}
+	return nullptr;
 }
 #endif
