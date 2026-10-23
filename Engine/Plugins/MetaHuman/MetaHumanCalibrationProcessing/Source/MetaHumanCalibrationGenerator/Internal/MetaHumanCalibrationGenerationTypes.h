@@ -3,11 +3,9 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "AsyncFunctionResult/AsyncFunctionResult.h"
+#include "CaptureCancellableAsyncResult.h"
 #include "Templates/Function.h"
 #include "UObject/SoftObjectPath.h"
-
-#include <atomic>
 
 #include "MetaHumanCalibrationGenerationTypes.generated.h"
 
@@ -171,51 +169,16 @@ struct FMetaHumanProposeFramesResult
 	int32 FrameCount = 0;
 };
 
-//~ Lifecycle: the work runs on a thread pool worker and this object is returned immediately. Nothing else is
-//~ guaranteed to keep it alive across the async gap, so it roots itself in Start() and unroots in Finish().
-//~ Completion is first-wins (base class). Kept as a plain comment so it stays out of the model-visible schema.
-/** Shared lifecycle, progress and cancellation for the calibration async results. */
-UCLASS(Abstract, MinimalAPI)
-class UMetaHumanCalibrationAsyncResultBase : public UAsyncFunctionResult
-{
-	GENERATED_BODY()
-
-public:
-
-	/** Asks the running operation to stop; it then settles with an Error beginning [Canceled]. A request that
-	 *  arrives while the calibration asset is being created is too late and has no effect. */
-	UFUNCTION(meta = (PythonCallable), Category = "MetaHuman|Calibration")
-	void Cancel();
-
-	/** Fraction of the current stage done, 0 to 1; -1 until the stage's frame count is known. Automatic frame
-	 *  selection and chessboard detection are separate stages, so progress restarts from 0 when detection begins. */
-	UFUNCTION(meta = (PythonCallable), Category = "MetaHuman|Calibration")
-	float GetProgress() const;
-
-	/** Whether cancellation was requested through Cancel() or through the calling tool's cancellation token. Any thread. */
-	bool ShouldCancel() const;
-
-	/** Records progress. Any thread. */
-	void SetTotalFrames(int32 InTotalFrames);
-	void SetCompletedFrames(int32 InCompletedFrames);
-
-	/** Roots this object for the duration of the async call. Game thread. */
-	void Start();
-
-	/** Releases the root taken in Start(). Any thread; idempotent. */
-	void Finish();
-
-private:
-
-	bool bRooted = false;
-	std::atomic_bool bCancelRequested = false;
-	std::atomic<int32> TotalFrames = 0;
-	std::atomic<int32> CompletedFrames = 0;
-};
-
-/** Async result for GenerateCalibration. */
+//~ Lifecycle (root across the async gap, first-completion-wins), Cancel() and GetProgress() come from
+//~ UCaptureCancellableAsyncResult. Kept as a plain comment so it stays out of the model-visible schema.
+/**
+ * Pending result of GenerateCalibration. Cancel() stops the run, which then settles with an Error beginning [Canceled];
+ * a cancel that arrives while the calibration asset is being created is too late and has no effect. GetProgress() is
+ * the fraction of the current stage, -1 until its frame count is known: automatic frame selection and chessboard
+ * detection are separate stages, so progress restarts from 0 when detection begins.
+ */
 UCLASS(MinimalAPI)
-class UMetaHumanCalibrateAsyncResult : public UMetaHumanCalibrationAsyncResultBase
+class UMetaHumanCalibrateAsyncResult : public UCaptureCancellableAsyncResult
 {
 	GENERATED_BODY()
 
@@ -230,9 +193,12 @@ public:
 	bool SetValue(FMetaHumanCalibrateResult&& InValue);
 };
 
-/** Async result for ProposeCalibrationFrames. */
+/**
+ * Pending result of ProposeCalibrationFrames. Cancel() stops the run, which then settles with an Error beginning
+ * [Canceled]. GetProgress() is the fraction of frames examined, -1 until their count is known.
+ */
 UCLASS(MinimalAPI)
-class UMetaHumanProposeFramesAsyncResult : public UMetaHumanCalibrationAsyncResultBase
+class UMetaHumanProposeFramesAsyncResult : public UCaptureCancellableAsyncResult
 {
 	GENERATED_BODY()
 

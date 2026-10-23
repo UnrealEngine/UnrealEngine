@@ -14,7 +14,8 @@ public class MetaHumanCalibrationGenerator : ModuleRules
 			"Engine",
 			"CaptureDataCore",
 			"ToolsetCore",
-			"AsyncFunctionResult"
+			"AsyncFunctionResult",
+			"CaptureUtilsEditor" // UCaptureCancellableAsyncResult, base of the async results in MetaHumanCalibrationGenerationTypes.h
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[] {
@@ -39,7 +40,6 @@ public class MetaHumanCalibrationGenerator : ModuleRules
 			"SettingsEditor",
 			"OpenCVHelper",
 			"OpenCV",
-			"CaptureUtilsEditor",
 			"CameraCalibrationCore", // ULensFile, saved with the created calibration
 		});
 

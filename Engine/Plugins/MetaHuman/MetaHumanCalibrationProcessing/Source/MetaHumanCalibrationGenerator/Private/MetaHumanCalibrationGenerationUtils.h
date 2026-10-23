@@ -8,7 +8,6 @@
 #include "MetaHumanAreaOfInterest.h"
 #include "MetaHumanCalibrationGenerationTypes.h"
 
-class FCaptureProgressNotifier;
 class UFootageCaptureData;
 class UMetaHumanCalibrationGeneratorConfig;
 class UMetaHumanCalibrationGeneratorOptions;
@@ -89,11 +88,15 @@ FString ClassifyGeneratorError(const FMetaHumanCalibrationGeneratorError& InErro
 /** Converts a normalized region into the pixel area of interest the generator expects. */
 FMetaHumanAreaOfInterest PixelizeRegion(const FMetaHumanCalibrationRegionOfInterest& InRegion, const FIntVector2& InImageSize);
 
+/** The progress toast wording for GenerateCalibration / ProposeCalibrationFrames, for UCaptureCancellableAsyncResult::OpenProgressToast. */
+FCaptureProgressNotifier::FFormatConfig MakeProgressToastFormat();
+
 /**
- * Opens the progress toast for a GenerateCalibration / ProposeCalibrationFrames call, with a Cancel button wired to
- * InResult. Returns null for commandlets and unattended runs. Game thread only.
+ * Callbacks that report frame progress to InResult and to InToast (null-safe) and cancel when InResult asks. Each
+ * OnInitialized starts a new stage at 0; reports from parallel workers never move progress back. InResult must outlive
+ * the callbacks. Add OnStageChanged as needed.
  */
-TSharedPtr<FCaptureProgressNotifier> OpenProgressToast(const FText& InTitle, UMetaHumanCalibrationAsyncResultBase* InResult);
+FMetaHumanCalibrationCallbacks MakeProgressCallbacks(UCaptureCancellableAsyncResult* InResult, const TSharedPtr<FCaptureProgressNotifier>& InToast);
 
 /** Points the toast at a new stage, restarting its frame count. Any thread; null-safe. */
 void SetProgressToastStage(const TSharedPtr<FCaptureProgressNotifier>& InToast, const FText& InTitle);

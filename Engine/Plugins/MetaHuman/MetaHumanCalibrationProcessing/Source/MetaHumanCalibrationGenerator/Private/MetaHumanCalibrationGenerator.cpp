@@ -818,7 +818,7 @@ UMetaHumanCalibrateAsyncResult* UMetaHumanCalibrationGenerator::GenerateCalibrat
 	const FText ToastTitle = FText::Format(LOCTEXT("GenerateToastTitleFmt", "Generating calibration for {0}"), CaptureName);
 
 	Result->Start();
-	TSharedPtr<FCaptureProgressNotifier> Toast = OpenProgressToast(ToastTitle, Result);
+	TSharedPtr<FCaptureProgressNotifier> Toast = Result->OpenProgressToast(ToastTitle, MakeProgressToastFormat());
 
 	Async(EAsyncExecution::ThreadPool,
 		[Result, Toast, CaptureName, ToastTitle, CaptureRef, ConfigRef, OptionsRef, GeneratorRef, SelectorRef, bSaveAssets = Params.bAutoSaveAssets]()
@@ -837,27 +837,7 @@ UMetaHumanCalibrateAsyncResult* UMetaHumanCalibrationGenerator::GenerateCalibrat
 			const FString CanceledMessage = FormatError(ErrorLabel::Canceled,
 				TEXT("Calibration was canceled before it finished. No calibration asset was created and the capture is unchanged. Do not retry unless asked."));
 
-			FMetaHumanCalibrationCallbacks Callbacks;
-			Callbacks.OnInitialized = [Result, Toast](int32 InTotal)
-			{
-				Result->SetTotalFrames(InTotal);
-				if (Toast)
-				{
-					Toast->SetTotal(static_cast<float>(InTotal));
-				}
-			};
-			Callbacks.OnProgress = [Result, Toast](int32 InCompleted)
-			{
-				Result->SetCompletedFrames(InCompleted);
-				if (Toast)
-				{
-					Toast->UpdateProgress(static_cast<float>(InCompleted));
-				}
-			};
-			Callbacks.ShouldCancel = [Result]()
-			{
-				return Result->ShouldCancel();
-			};
+			FMetaHumanCalibrationCallbacks Callbacks = MakeProgressCallbacks(Result, Toast);
 			Callbacks.OnStageChanged = [Toast, CaptureName](EMetaHumanCalibrationStage InStage)
 			{
 				switch (InStage)

@@ -534,20 +534,30 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCalibrationGeneration_ResultProgress,
 
 bool FCalibrationGeneration_ResultProgress::RunTest(const FString& Parameters)
 {
+	using namespace UE::MetaHuman::CalibrationGeneration;
+
 	UMetaHumanProposeFramesAsyncResult* Result = NewObject<UMetaHumanProposeFramesAsyncResult>();
+	const FMetaHumanCalibrationCallbacks Callbacks = MakeProgressCallbacks(Result, nullptr);
 	TestEqual(TEXT("Unknown before the frame count is reported"), Result->GetProgress(), -1.0f);
 
-	Result->SetTotalFrames(10);
+	Callbacks.OnInitialized(10);
 	TestEqual(TEXT("Zero once the frame count is known"), Result->GetProgress(), 0.0f);
 
-	Result->SetCompletedFrames(5);
+	Callbacks.OnProgress(5);
 	TestEqual(TEXT("Half way"), Result->GetProgress(), 0.5f);
 
-	Result->SetCompletedFrames(12);
+	Callbacks.OnProgress(3);
+	TestEqual(TEXT("A late report from another worker does not move it back"), Result->GetProgress(), 0.5f);
+
+	Callbacks.OnProgress(12);
 	TestEqual(TEXT("Clamped to 1"), Result->GetProgress(), 1.0f);
 
-	Result->SetTotalFrames(4);
+	Callbacks.OnInitialized(4);
 	TestEqual(TEXT("A new stage restarts progress"), Result->GetProgress(), 0.0f);
+
+	TestFalse(TEXT("Not canceled initially"), Callbacks.ShouldCancel());
+	Result->Cancel();
+	TestTrue(TEXT("Cancel() reaches the callbacks"), Callbacks.ShouldCancel());
 	return true;
 }
 
@@ -651,6 +661,20 @@ bool FCalibrationGeneration_ApiContract::RunTest(const FString& Parameters)
 
 	CheckEntryPoint(UMetaHumanCalibrationGenerator::StaticClass(), TEXT("GenerateCalibration"));
 	CheckEntryPoint(UMetaHumanCalibrationAutoFrameSelector::StaticClass(), TEXT("ProposeCalibrationFrames"));
+
+	for (const UClass* ResultClass : { UMetaHumanCalibrateAsyncResult::StaticClass(), UMetaHumanProposeFramesAsyncResult::StaticClass() })
+	{
+		TestTrue(FString::Printf(TEXT("%s derives from UCaptureCancellableAsyncResult"), *ResultClass->GetName()), ResultClass->IsChildOf(UCaptureCancellableAsyncResult::StaticClass()));
+		for (const TCHAR* FunctionName : { TEXT("Cancel"), TEXT("GetProgress") })
+		{
+			const UFunction* Function = ResultClass->FindFunctionByName(FunctionName);
+#if WITH_EDITORONLY_DATA
+			TestTrue(FString::Printf(TEXT("%s::%s is PythonCallable"), *ResultClass->GetName(), FunctionName), Function && Function->HasMetaData(TEXT("PythonCallable")));
+#else
+			TestNotNull(FString::Printf(TEXT("%s::%s exists"), *ResultClass->GetName(), FunctionName), Function);
+#endif
+		}
+	}
 
 	CheckStillBlueprintCallable(UMetaHumanCalibrationGenerator::StaticClass(),
 		{ TEXT("Init"), TEXT("ConfigureCameras"), TEXT("Process"), TEXT("GetLastRMSError"), TEXT("GetLastError"), TEXT("GetLastErrorStruct"), TEXT("ExportCalibration") });

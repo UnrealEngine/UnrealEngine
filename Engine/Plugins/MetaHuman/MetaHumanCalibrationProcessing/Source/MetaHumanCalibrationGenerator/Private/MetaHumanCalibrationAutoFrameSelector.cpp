@@ -386,7 +386,7 @@ UMetaHumanProposeFramesAsyncResult* UMetaHumanCalibrationAutoFrameSelector::Prop
 	const FText ToastTitle = FText::Format(LOCTEXT("ProposeToastTitleFmt", "Selecting calibration frames for {0}"), CaptureName);
 
 	Result->Start();
-	TSharedPtr<FCaptureProgressNotifier> Toast = OpenProgressToast(ToastTitle, Result);
+	TSharedPtr<FCaptureProgressNotifier> Toast = Result->OpenProgressToast(ToastTitle, MakeProgressToastFormat());
 
 	Async(EAsyncExecution::ThreadPool,
 		[Result, Toast, CaptureName, ToastTitle, CaptureRef, ConfigRef, OptionsRef, SelectorRef]()
@@ -402,27 +402,7 @@ UMetaHumanProposeFramesAsyncResult* UMetaHumanCalibrationAutoFrameSelector::Prop
 				FinishProgressToast(Toast, InError, FText::GetEmpty(), ToastTitle);
 			};
 
-			FMetaHumanCalibrationCallbacks Callbacks;
-			Callbacks.OnInitialized = [Result, Toast](int32 InTotal)
-			{
-				Result->SetTotalFrames(InTotal);
-				if (Toast)
-				{
-					Toast->SetTotal(static_cast<float>(InTotal));
-				}
-			};
-			Callbacks.OnProgress = [Result, Toast](int32 InCompleted)
-			{
-				Result->SetCompletedFrames(InCompleted);
-				if (Toast)
-				{
-					Toast->UpdateProgress(static_cast<float>(InCompleted));
-				}
-			};
-			Callbacks.ShouldCancel = [Result]()
-			{
-				return Result->ShouldCancel();
-			};
+			const FMetaHumanCalibrationCallbacks Callbacks = MakeProgressCallbacks(Result, Toast);
 
 			TValueOrError<TArray<int32>, FMetaHumanCalibrationGeneratorError> Selection =
 				SelectorRef->Run(CaptureRef.Get(), ConfigRef.Get(), OptionsRef.Get(), Callbacks);

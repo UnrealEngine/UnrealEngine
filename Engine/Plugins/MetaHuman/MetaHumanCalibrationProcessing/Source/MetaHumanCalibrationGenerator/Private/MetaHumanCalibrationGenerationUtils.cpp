@@ -24,32 +24,50 @@ DEFINE_LOG_CATEGORY_STATIC(LogMetaHumanCalibrationGeneration, Log, All);
 namespace UE::MetaHuman::CalibrationGeneration
 {
 
-TSharedPtr<FCaptureProgressNotifier> OpenProgressToast(const FText& InTitle, UMetaHumanCalibrationAsyncResultBase* InResult)
+FCaptureProgressNotifier::FFormatConfig MakeProgressToastFormat()
 {
-	check(IsInGameThread());
-
-	if (IsRunningCommandlet() || FApp::IsUnattended())
-	{
-		return nullptr;
-	}
-
-	FCaptureProgressNotifier::FButtonInfo CancelButton =
-	{
-		.Text = LOCTEXT("CancelCalibration", "Cancel"),
-		.Delegate = FSimpleDelegate::CreateWeakLambda(InResult, [InResult]()
-		{
-			InResult->Cancel();
-		})
-	};
-
 	FCaptureProgressNotifier::FFormatConfig FormatConfig;
 	FormatConfig.StartingSubText = LOCTEXT("CalibrationStarting", "Starting...");
 	FormatConfig.ProgressRatioFormat = LOCTEXT("CalibrationProgressRatioFmt", "Processed {0} / {1} frames...");
 	FormatConfig.ProgressFormat = LOCTEXT("CalibrationProgressFmt", "Processed {0} frames...");
 	FormatConfig.ElapsedFormat = LOCTEXT("CalibrationElapsedFmt", "Finished in {1}s.");
 	FormatConfig.AbandonedText = LOCTEXT("CalibrationAbandoned", "Calibration ended without reporting a result.");
+	return FormatConfig;
+}
 
-	return FCaptureProgressNotifier::Attach(InTitle, MoveTemp(CancelButton), FormatConfig);
+FMetaHumanCalibrationCallbacks MakeProgressCallbacks(UCaptureCancellableAsyncResult* InResult, const TSharedPtr<FCaptureProgressNotifier>& InToast)
+{
+	check(InResult);
+
+	// Shared by the callbacks, which may outlive this call and run on different threads.
+	const TSharedRef<std::atomic<int32>> TotalFrames = MakeShared<std::atomic<int32>>(0);
+
+	FMetaHumanCalibrationCallbacks Callbacks;
+	Callbacks.OnInitialized = [Progress = InResult->GetProgressState(), InToast, TotalFrames](int32 InTotal)
+	{
+		*TotalFrames = InTotal;
+		Progress->Set(InTotal > 0 ? 0.0f : -1.0f);
+		if (InToast)
+		{
+			InToast->SetTotal(static_cast<float>(InTotal));
+		}
+	};
+	Callbacks.OnProgress = [Progress = InResult->GetProgressState(), InToast, TotalFrames](int32 InCompleted)
+	{
+		if (const int32 Total = TotalFrames->load(); Total > 0)
+		{
+			Progress->Raise(static_cast<float>(InCompleted) / static_cast<float>(Total));
+		}
+		if (InToast)
+		{
+			InToast->UpdateProgress(static_cast<float>(InCompleted));
+		}
+	};
+	Callbacks.ShouldCancel = [InResult]()
+	{
+		return InResult->ShouldCancel();
+	};
+	return Callbacks;
 }
 
 void SetProgressToastStage(const TSharedPtr<FCaptureProgressNotifier>& InToast, const FText& InTitle)
