@@ -22,6 +22,9 @@
 
 UCustomizableObjectLayout::UCustomizableObjectLayout()
 {
+	// Layout edits must be undoable: the layout editor modifies the layout, not its node
+	SetFlags(RF_Transactional);
+
 	GridSize = FIntPoint(4, 4);
 	MaxGridSize = FIntPoint(4, 4);
 

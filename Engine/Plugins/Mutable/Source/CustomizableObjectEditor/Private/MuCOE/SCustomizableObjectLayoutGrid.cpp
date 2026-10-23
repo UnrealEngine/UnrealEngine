@@ -17,6 +17,7 @@
 #include "Engine/Texture2D.h"
 #include "TextureResource.h"
 #include "RenderGraphBuilder.h"
+#include "ScopedTransaction.h"
 #include "MuCO/LoadUtils.h"
 
 class FExtender;
@@ -611,6 +612,7 @@ FReply SCustomizableObjectLayoutGrid::OnMouseButtonUp( const FGeometry& MyGeomet
 	{
 		bIsDragging = false;
 		bIsResizing = false;
+		DragTransaction.Reset();
 
 		// Left Shif is pressed for multi selection
 		bool bLeftShift = MouseEvent.GetModifierKeys().IsLeftShiftDown();
@@ -793,6 +795,13 @@ FReply SCustomizableObjectLayoutGrid::OnMouseMove( const FGeometry& MyGeometry, 
 			{
 				bHasDragged = true;
 
+				if (!DragTransaction)
+				{
+					DragTransaction = MakeUnique<FScopedTransaction>(bIsResizing
+						? LOCTEXT("ResizeLayoutBlock", "Resize Block")
+						: LOCTEXT("MoveLayoutBlocks", "Move Blocks"));
+				}
+
 				const TArray<FCustomizableObjectLayoutBlock>& CurrentBlocks = Blocks.Get();
 
 				if (!bIsResizing)
@@ -951,6 +960,7 @@ FReply SCustomizableObjectLayoutGrid::OnMouseMove( const FGeometry& MyGeometry, 
 	{
 		bIsSelecting = false;
 		bIsDragging = false;
+		DragTransaction.Reset();
 
 		if (bIsResizing)
 		{
@@ -1001,6 +1011,15 @@ FReply SCustomizableObjectLayoutGrid::OnMouseWheel(const FGeometry& MyGeometry, 
 
 		return FReply::Handled().SetUserFocus(SharedThis(this), EFocusCause::Mouse, true);
 	}
+}
+
+
+void SCustomizableObjectLayoutGrid::OnMouseLeave(const FPointerEvent& MouseEvent)
+{
+	// The grid gets no mouse up outside of it, so a drag's undo step ends here. Coming back still dragging starts a new one.
+	DragTransaction.Reset();
+
+	SCompoundWidget::OnMouseLeave(MouseEvent);
 }
 
 
