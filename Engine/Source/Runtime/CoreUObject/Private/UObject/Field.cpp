@@ -427,8 +427,9 @@ void FField::Serialize(FArchive& Ar)
 #if WITH_METADATA	
 	if (!Ar.IsCooking())
 	{
+		// Duplication may cross between cooked and non-cooked packages, so must always include the metadata block to keep the writer and reader in sync
 		UPackage* Package = GetOutermost();
-		if (!Package || !Package->HasAnyPackageFlags(PKG_Cooked))
+		if (!Package || !Package->HasAnyPackageFlags(PKG_Cooked) || Ar.HasAnyPortFlags(PPF_Duplicate))
 		{
 			bool bHasMetaData = false;
 			if (Ar.IsLoading())
