@@ -246,6 +246,7 @@ public:
 	virtual void										CancelAllRequests(FIoFileHandle FileHandle) = 0;
 	/** Delete the request. Must be called after the completion callback has been triggered. */ 
 	virtual void										DeleteRequest(FIoFileReadRequest Request) = 0;
+	virtual void										DeleteRequests(TConstArrayView<FIoFileReadRequest> Requests) = 0;
 };
 
 class FPlatformIoDispatcher

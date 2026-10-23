@@ -1232,10 +1232,11 @@ FIoRequestImpl* FFileIoDispatcherBackend::GetCompletedIoRequests()
 		CompletedDispatcherRequests = FIoRequestList();
 	}
 
+	TArray<FIoFileReadRequest, TInlineAllocator<64>> PlatformRequestsToDelete;
 	for (FIoRequestImpl& DispatcherRequest : LocalCompletedDispatcherRequests)
 	{
 		FResolvedRequest& ResolvedRequest = FResolvedRequest::Get(DispatcherRequest);
-		FPlatformIoDispatcher::Get().DeleteRequest(ResolvedRequest.PlatformRequest);
+		PlatformRequestsToDelete.Add(ResolvedRequest.PlatformRequest);
 		check(ResolvedRequest.ChunkInfo.GetContainer().ActiveReadCount > 0);
 		ResolvedRequest.ChunkInfo.GetContainer().ActiveReadCount.fetch_sub(1, std::memory_order_relaxed);
 
@@ -1252,6 +1253,7 @@ FIoRequestImpl* FFileIoDispatcherBackend::GetCompletedIoRequests()
 		RequestAllocator.Destroy(&ResolvedRequest);
 		DispatcherRequest.BackendData = nullptr;
 	}
+	FPlatformIoDispatcher::Get().DeleteRequests(PlatformRequestsToDelete);
 
 	IoStore.Tick();
 

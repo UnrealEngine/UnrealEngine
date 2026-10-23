@@ -501,6 +501,7 @@ public:
 	virtual void						CancelRequest(FIoFileReadRequest Request) override;
 	virtual void						CancelAllRequests(FIoFileHandle FileHandle) override;
 	virtual void						DeleteRequest(FIoFileReadRequest Request) override;
+	virtual void						DeleteRequests(TConstArrayView<FIoFileReadRequest> Requests) override;
 
 protected:
 										FPlatformIoDispatcherBase(FPlatformIoDispatcherCreateParams&& Params);

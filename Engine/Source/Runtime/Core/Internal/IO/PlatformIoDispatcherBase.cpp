@@ -1261,6 +1261,23 @@ void FPlatformIoDispatcherBase::DeleteRequest(FIoFileReadRequest Request)
 	}
 }
 
+void FPlatformIoDispatcherBase::DeleteRequests(TConstArrayView<FIoFileReadRequest> Requests)
+{
+	if (Requests.IsEmpty())
+	{
+		return;
+	}
+
+	TUniqueLock Lock(RequestMgr);
+	for (FIoFileReadRequest Request : Requests)
+	{
+		if (Request.IsValid())
+		{
+			RequestMgr.Destroy(*reinterpret_cast<FIoPlatformReadRequest*>(Request.Value()));
+		}
+	}
+}
+
 FIoStatus FPlatformIoDispatcherBase::OnInitialize()
 {
 	return FIoStatus::Ok;
