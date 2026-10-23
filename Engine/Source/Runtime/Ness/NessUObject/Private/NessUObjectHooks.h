@@ -27,6 +27,7 @@ public:
 							FLoadingHooks(FArchive& Loader, FState&& State);
 							FLoadingHooks(FUObjectPacket InPacket, FState&& State);
 							FLoadingHooks(FUObjectPacket&& InPacket, FUObjectBatch&& InBatch, FState&& State);
+	void					Prepare();
 	bool					OnSerializeProperties(FArchive& Archive, UObject* Object);
 	bool					OnSerializeObject(FArchive& Archive, UObject* Object);
 

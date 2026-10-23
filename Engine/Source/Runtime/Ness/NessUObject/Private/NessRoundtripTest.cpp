@@ -1088,7 +1088,9 @@ FLoadingHooks* FLinkerSandbox::EnsureBegin(UObject* Object)
 	};
 	TUniquePtr<FLoadingHooks> NewHooks = MakeUnique<FLoadingHooks>(LinkerLoad, MoveTemp(State), PacketOffset);
 	check(NewHooks->GetPacket().IsValid());
-	return LoadingNessPackages.Add(PackageName, MoveTemp(NewHooks)).Get();
+	FLoadingHooks* Hooks = LoadingNessPackages.Add(PackageName, MoveTemp(NewHooks)).Get();
+	Hooks->Prepare();
+	return Hooks;
 }
 
 // see SerializeObject in NessUObjectHooks

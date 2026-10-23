@@ -64,6 +64,11 @@ FLoadingHooks::FLoadingHooks(FUObjectPacket&& InPacket, FUObjectBatch&& InBatch,
 	GetUObjectLoadStats().NumHookedPackages.fetch_add(1, std::memory_order_relaxed);
 }
 
+void FLoadingHooks::Prepare()
+{
+	BatchLoader.Prepare();
+}
+
 bool FLoadingHooks::OnSerializeProperties(FArchive& Archive, UObject* Object)
 {
 	FUObjectSerializeContext& SerializeContext = *FUObjectThreadContext::Get().GetSerializeContext();
@@ -233,7 +238,26 @@ static FLoadingHooks* BeginHooks(UPTRINT Key)
 	};
 	FLoadingHooks* Hooks = new FLoadingHooks(MoveTemp(Packet), MoveTemp(Batch), MoveTemp(State));
 
-	GHooksMap.Add(Key, Hooks);	
+	GHooksMap.Add(Key, Hooks);
+	return Hooks;
+}
+
+static FLoadingHooks* FindOrInstallHooks(UPTRINT Key)
+{
+	FScopeLock Lock(&GHooksMapLock);
+
+	if (FLoadingHooks** Lookup = GHooksMap.Find(Key))
+	{
+		return *Lookup;
+	}
+
+	FLoadingHooks* Hooks = BeginHooks(Key);
+	Lock.Unlock();
+
+	if (Hooks)
+	{
+		Hooks->Prepare();
+	}
 	return Hooks;
 }
 
@@ -253,15 +277,7 @@ static bool SerializeProperties(const FSerializeOverrideContext& Context)
 		return false;
 	}
 
-	UPTRINT Key = UPTRINT(Linker);
-	FLoadingHooks* Hooks;
-
-	FScopeLock Lock(&GHooksMapLock);
-
-	FLoadingHooks** Lookup = GHooksMap.Find(Key);	
-	Hooks = (Lookup == nullptr) ? BeginHooks(Key) : *Lookup;
-	Lock.Unlock();
-
+	FLoadingHooks* Hooks = FindOrInstallHooks(UPTRINT(Linker));
 	if (Hooks == nullptr)
 	{
 		return false;
@@ -288,12 +304,7 @@ static bool SerializeObject(const FSerializeOverrideContext& Context)
 		return false;
 	}
 
-	FScopeLock Lock(&GHooksMapLock);
-
-	UPTRINT Key = UPTRINT(Linker);
-	FLoadingHooks** Lookup = GHooksMap.Find(Key);
-	FLoadingHooks* Hooks = (Lookup == nullptr) ? BeginHooks(Key) : *Lookup;
-	Lock.Unlock();
+	FLoadingHooks* Hooks = FindOrInstallHooks(UPTRINT(Linker));
 
 	// hooks not in use?
 	if (Hooks == nullptr)

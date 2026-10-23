@@ -177,9 +177,10 @@ bool MatchBatchSchemas(const FSchemaBatch& TranslatedSchemas, TConstArrayView<FS
 class FLinkerBatchLoader
 {
 public:
-	// Packet must outlive this loader: the decoded Objects/DefaultInstanceViews are byte views into it.
+	// Packet must outlive this loader: the decoded Objects/DefaultInstanceViews/PropertyBagViews are byte views into it.
 	FLinkerBatchLoader(FLinkerPropertyBindings& InBatchCustoms, FUObjectBatch&& InBatch, const FUObjectPacket& Packet);
 	~FLinkerBatchLoader();
+	void Prepare();
 	EObjectPayloadType GetObjectPayloadType(int32 ObjectIndex) const { return ObjectPayloadTypes[ObjectIndex]; }
 	void LoadObject(UObject* Dst, int32 ObjectIndex);
 	[[nodiscard]] bool LoadProperties(UObject* Dst, int32 ObjectIndex);
@@ -189,7 +190,7 @@ private:
 	bool ShouldLoadProperties(int32 ObjectIndex) const;
 	void IdentifyMetaTypes(FMetaSchemasArray& OutEnumSchemas, FMetaSchemasArray& OutStructSchemas, FMetaSchemasArray& OutPropertySchemas);
 	void CacheParametricPropertySchemas(TConstArrayView<FStructSchemaId> PropertySchemas);
-	void LoadAndBindPropertyBags(FByteReader& It);
+	void LoadAndBindPropertyBags();
 	void LoadMetaEnum(UEnum* Enum, int32 ObjectIndex);
 	void LoadMetaStruct(UStruct* Struct, int32 ObjectIndex);
 	void LoadObject(UObject* Dst, FStructView StructView);
@@ -205,6 +206,7 @@ private:
 	TConstArrayView<uint32>							ObjectMap;
 	TConstArrayView<EObjectPayloadType>				ObjectPayloadTypes;
 	TMap<int32, FStructView>						DefaultInstanceViews;
+	TArray<FStructView>								PropertyBagViews;
 	FLoadBatchPtr									Plans;
 };
 

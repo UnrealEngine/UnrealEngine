@@ -229,6 +229,21 @@ FLinkerBatchLoader::FLinkerBatchLoader(FLinkerPropertyBindings& InBatchCustoms, 
 		}
 	}
 
+	// Read property bags
+	{
+		FByteReader It(Packet.GetPropertyBagStream());
+		while (uint64 NumBytes = It.GrabVarIntU())
+		{
+			FByteReader PropertyBagIt(It.GrabSlice(NumBytes));
+			const FStructSchemaId Id = { PropertyBagIt.Grab<uint32>() };
+			check(FBindId(Batch.LoadStructIds[Id.Idx]) == GUEIds.Structs.PropertyBagMeta);
+			PropertyBagViews.Add({ { Id, Batch.MountedBatch }, PropertyBagIt });
+		}
+	}
+}
+
+void FLinkerBatchLoader::Prepare()
+{
 	// Todo: loading all identified meta type exports up front requires access to export table information for object creation
 	FMetaSchemasArray EnumSchemas;     // debug only
 	FMetaSchemasArray StructSchemas;   // debug only
@@ -242,10 +257,7 @@ FLinkerBatchLoader::FLinkerBatchLoader(FLinkerPropertyBindings& InBatchCustoms, 
 	Plans = CreateLoadPlans(Batch.MountedBatch, Bindings, Batch.LoadStructIds, ESchemaFormat::StableNames);
 
 	// Load and bind property bags before any export is loaded
-	{
-		FByteReader It(Packet.GetPropertyBagStream());
-		LoadAndBindPropertyBags(It);
-	}
+	LoadAndBindPropertyBags();
 }
 
 FLinkerBatchLoader::~FLinkerBatchLoader()
@@ -339,18 +351,14 @@ void FLinkerBatchLoader::CacheParametricPropertySchemas(TConstArrayView<FStructS
 	}
 }
 
-void FLinkerBatchLoader::LoadAndBindPropertyBags(FByteReader& It)
+void FLinkerBatchLoader::LoadAndBindPropertyBags()
 {
 	bool bBoundAny = false;
 	[[maybe_unused]] int32 ExpectedIndex = 0;
-	while (uint64 NumBytes = It.GrabVarIntU())
+	for (const FStructView& PropertyBagView : PropertyBagViews)
 	{
-		FByteReader PropertyBagIt(It.GrabSlice(NumBytes));
-		const FStructSchemaId Id = { PropertyBagIt.Grab<uint32>() };
-		check(FBindId(Batch.LoadStructIds[Id.Idx]) == GUEIds.Structs.PropertyBagMeta);
-
 		FPropertyBagMeta Meta;
-		LoadStruct(&Meta, PropertyBagIt, Id, *Plans);
+		LoadStruct(&Meta, PropertyBagView.Values, PropertyBagView.Schema.Id, *Plans);
 		GetUObjectLoadStats().NumLoadedPropertyBags.fetch_add(1, std::memory_order_relaxed);
 
 		const UPropertyBag* PropertyBag = UPropertyBag::GetOrCreateFromDescs(Meta.Descs);
