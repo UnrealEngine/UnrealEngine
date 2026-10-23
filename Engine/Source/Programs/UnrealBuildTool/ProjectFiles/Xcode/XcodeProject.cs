@@ -541,7 +541,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			// verify all configs share the same TargetRules
 			if (!AllConfigs.All(x => x.ProjectTarget!.TargetRules == AllConfigs[0].ProjectTarget!.TargetRules))
 			{
-				throw new BuildException("All Configs must share a TargetRules. This indicates bMakeProjectPerTarget is returning false");
+				throw new BuildException("All Configs must share a TargetRules. This indicates MakeProjectPerTarget is returning false");
 			}
 
 			_targetRules = AllConfigs[0].ProjectTarget!.TargetRules;
@@ -815,7 +815,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			nodes.AddLast(node);
 
 			// pull off the front of the "deque" amd add its references to the back, gather
-			List<XcodeProjectNode> Return = [];
+			List<XcodeProjectNode> result = [];
 			while (nodes.Count > 0)
 			{
 				XcodeProjectNode head = nodes.First();
@@ -823,11 +823,11 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				head.References.ForEach(x => nodes.AddLast(x));
 
 				// remember them all 
-				Return.AddRange(head.References);
+				result.AddRange(head.References);
 			}
 
 			// filter down
-			return Return.OfType<T>();
+			return result.OfType<T>();
 		}
 
 		public void CreateXcconfigFile(XcodeProject project, UnrealTargetPlatform? platform, string name)
@@ -1176,10 +1176,10 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		public override void Write(StringBuilder Content)
 		{
 			// figure out the default configuration to use
-			string Default = "Development";
+			string defaultValue = "Development";
 			if (!_unrealData.MakeProjectPerTarget && BuildConfigs.Any(x => x.Info.DisplayName.Contains(" Editor", StringComparison.Ordinal)))
 			{
-				Default = "Development Editor";
+				defaultValue = "Development Editor";
 			}
 
 			Content.WriteLine(2, $"{Guid} /* Build configuration list for target {TargetName} */ = {{");
@@ -1191,7 +1191,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			}
 			Content.WriteLine(3, ");");
 			Content.WriteLine(3, "defaultConfigurationIsVisible = 0;");
-			Content.WriteLine(3, $"defaultConfigurationName = \"{Default}\";");
+			Content.WriteLine(3, $"defaultConfigurationName = \"{defaultValue}\";");
 			Content.WriteLine(2, "};");
 		}
 	}

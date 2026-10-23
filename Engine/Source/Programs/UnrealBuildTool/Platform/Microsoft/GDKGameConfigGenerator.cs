@@ -922,7 +922,7 @@ namespace UnrealBuildTool.GDK
 			genAction.ProducedItems.Add(FileItem.GetItemByFileReference(FileReference.Combine(outputDirectory, "MicrosoftGame.config")));
 			genAction.ProducedItems.Add(FileItem.GetItemByFileReference(FileReference.Combine(outputDirectory, "resources.pri")));
 			genAction.DeleteItems.UnionWith(genAction.ProducedItems);
-			genAction.bCanExecuteRemotely = false;
+			genAction.CanExecuteRemotely = false;
 
 			if (configuration != null && executableFileName != null)
 			{

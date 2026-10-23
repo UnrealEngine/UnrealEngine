@@ -97,7 +97,7 @@ namespace UnrealBuildTool
 
 		public override string Name => ExecutorName;
 
-		public static bool TryGetXgConsoleExecutable([NotNullWhen(true)] out string? OutXgConsoleExe)
+		public static bool TryGetXgConsoleExecutable([NotNullWhen(true)] out string? outXgConsoleExe)
 		{
 			// Try to get the path from the registry
 			if (OperatingSystem.IsWindows())
@@ -105,12 +105,12 @@ namespace UnrealBuildTool
 				string? xgConsoleExe;
 				if (TryGetXgConsoleExecutableFromRegistry(RegistryView.Registry32, out xgConsoleExe))
 				{
-					OutXgConsoleExe = xgConsoleExe;
+					outXgConsoleExe = xgConsoleExe;
 					return true;
 				}
 				if (TryGetXgConsoleExecutableFromRegistry(RegistryView.Registry64, out xgConsoleExe))
 				{
-					OutXgConsoleExe = xgConsoleExe;
+					outXgConsoleExe = xgConsoleExe;
 					return true;
 				}
 			}
@@ -137,7 +137,7 @@ namespace UnrealBuildTool
 						string potentialPath = Path.Combine(searchPath, xgConsole);
 						if (File.Exists(potentialPath))
 						{
-							OutXgConsoleExe = potentialPath;
+							outXgConsoleExe = potentialPath;
 							return true;
 						}
 					}
@@ -148,12 +148,12 @@ namespace UnrealBuildTool
 				}
 			}
 
-			OutXgConsoleExe = null;
+			outXgConsoleExe = null;
 			return false;
 		}
 
 		[SupportedOSPlatform("windows")]
-		private static bool TryGetXgConsoleExecutableFromRegistry(RegistryView view, [NotNullWhen(true)] out string? OutXgConsoleExe)
+		private static bool TryGetXgConsoleExecutableFromRegistry(RegistryView view, [NotNullWhen(true)] out string? outXgConsoleExe)
 		{
 			try
 			{
@@ -169,7 +169,7 @@ namespace UnrealBuildTool
 								string fileName = Path.Combine(folder, "xgConsole.exe");
 								if (File.Exists(fileName))
 								{
-									OutXgConsoleExe = fileName;
+									outXgConsoleExe = fileName;
 									return true;
 								}
 							}
@@ -182,12 +182,12 @@ namespace UnrealBuildTool
 				Log.WriteException(ex, null);
 			}
 
-			OutXgConsoleExe = null;
+			outXgConsoleExe = null;
 			return false;
 		}
 
 		[SupportedOSPlatform("windows")]
-		static bool TryReadRegistryValue(RegistryHive hive, RegistryView view, string keyName, string valueName, [NotNullWhen(true)] out string? OutCoordinator)
+		static bool TryReadRegistryValue(RegistryHive hive, RegistryView view, string keyName, string valueName, [NotNullWhen(true)] out string? outCoordinator)
 		{
 			using (RegistryKey baseKey = RegistryKey.OpenBaseKey(hive, view))
 			{
@@ -198,32 +198,32 @@ namespace UnrealBuildTool
 						string? coordinator = subKey.GetValue(valueName) as string;
 						if (!String.IsNullOrEmpty(coordinator))
 						{
-							OutCoordinator = coordinator;
+							outCoordinator = coordinator;
 							return true;
 						}
 					}
 				}
 			}
 
-			OutCoordinator = null;
+			outCoordinator = null;
 			return false;
 		}
 
-		static bool TryGetCoordinatorHost([NotNullWhen(true)] out string? OutCoordinator)
+		static bool TryGetCoordinatorHost([NotNullWhen(true)] out string? outCoordinator)
 		{
 			if (OperatingSystem.IsWindows())
 			{
 				const string KeyName = @"SOFTWARE\Xoreax\IncrediBuild\BuildService";
 				const string ValueName = "CoordHost";
 
-				return TryReadRegistryValue(RegistryHive.CurrentUser, RegistryView.Registry64, KeyName, ValueName, out OutCoordinator) ||
-					TryReadRegistryValue(RegistryHive.CurrentUser, RegistryView.Registry32, KeyName, ValueName, out OutCoordinator) ||
-					TryReadRegistryValue(RegistryHive.LocalMachine, RegistryView.Registry64, KeyName, ValueName, out OutCoordinator) ||
-					TryReadRegistryValue(RegistryHive.LocalMachine, RegistryView.Registry32, KeyName, ValueName, out OutCoordinator);
+				return TryReadRegistryValue(RegistryHive.CurrentUser, RegistryView.Registry64, KeyName, ValueName, out outCoordinator) ||
+					TryReadRegistryValue(RegistryHive.CurrentUser, RegistryView.Registry32, KeyName, ValueName, out outCoordinator) ||
+					TryReadRegistryValue(RegistryHive.LocalMachine, RegistryView.Registry64, KeyName, ValueName, out outCoordinator) ||
+					TryReadRegistryValue(RegistryHive.LocalMachine, RegistryView.Registry32, KeyName, ValueName, out outCoordinator);
 			}
 			else
 			{
-				OutCoordinator = null;
+				outCoordinator = null;
 				return false;
 			}
 		}
@@ -241,12 +241,12 @@ namespace UnrealBuildTool
 					int interfaceIdx = 0;
 					if (GetBestInterface(BitConverter.ToUInt32(hostAddress.GetAddressBytes(), 0), ref interfaceIdx) == 0)
 					{
-						foreach (NetworkInterface Interface in NetworkInterface.GetAllNetworkInterfaces())
+						foreach (NetworkInterface networkInterface in NetworkInterface.GetAllNetworkInterfaces())
 						{
-							IPv4InterfaceProperties properties = Interface.GetIPProperties().GetIPv4Properties();
+							IPv4InterfaceProperties properties = networkInterface.GetIPProperties().GetIPv4Properties();
 							if (properties.Index == interfaceIdx)
 							{
-								return Interface;
+								return networkInterface;
 							}
 						}
 					}
@@ -278,10 +278,10 @@ namespace UnrealBuildTool
 			// Check if any network adapters have an IP within one of these subnets
 			try
 			{
-				NetworkInterface? Interface = GetInterfaceForHost(hostName);
-				if (Interface != null && Interface.OperationalStatus == OperationalStatus.Up)
+				NetworkInterface? networkInterface = GetInterfaceForHost(hostName);
+				if (networkInterface != null && networkInterface.OperationalStatus == OperationalStatus.Up)
 				{
-					IPInterfaceProperties properties = Interface.GetIPProperties();
+					IPInterfaceProperties properties = networkInterface.GetIPProperties();
 					foreach (UnicastIPAddressInformation unicastAddressInfo in properties.UnicastAddresses)
 					{
 						byte[] addressBytes = unicastAddressInfo.Address.GetAddressBytes();
@@ -291,7 +291,7 @@ namespace UnrealBuildTool
 							{
 								if (!s_allowOverVpn)
 								{
-									Log.TraceInformationOnce("XGE coordinator {0} will be not be used over VPN (adapter '{1}' with IP {2} is in subnet {3}). Set <XGE><bAllowOverVpn>true</bAllowOverVpn></XGE> in BuildConfiguration.xml to override.", hostName, Interface.Description, unicastAddressInfo.Address, subnet);
+									Log.TraceInformationOnce("XGE coordinator {0} will be not be used over VPN (adapter '{1}' with IP {2} is in subnet {3}). Set <XGE><bAllowOverVpn>true</bAllowOverVpn></XGE> in BuildConfiguration.xml to override.", hostName, networkInterface.Description, unicastAddressInfo.Address, subnet);
 								}
 								return true;
 							}
@@ -479,7 +479,7 @@ namespace UnrealBuildTool
 				LinkedAction action = actions[actionIndex];
 
 				// Don't allow remote linking if on VPN.
-				bool canExecuteRemotely = action.bCanExecuteRemotely && action.bCanExecuteRemotelyWithXGE;
+				bool canExecuteRemotely = action.CanExecuteRemotely && action.CanExecuteRemotelyWithXGE;
 				if (canExecuteRemotely && action.ActionType == ActionType.Link)
 				{
 					if (hostOnVpn || !s_allowRemoteLinking)
@@ -502,7 +502,7 @@ namespace UnrealBuildTool
 				{
 					outputPrefix += $"{ProgressMarkupPrefix}_{actionIndex} ";
 				}
-				if (action.bShouldOutputStatusDescription)
+				if (action.ShouldOutputStatusDescription)
 				{
 					outputPrefix += action.StatusDescription;
 				}
@@ -526,7 +526,7 @@ namespace UnrealBuildTool
 						toolElement.SetAttribute("VCCompiler", "true");
 					}
 				}
-				if (action.bIsClangCompiler)
+				if (action.IsClangCompiler)
 				{
 					toolElement.SetAttribute("AutoReserveMemory", "*.gch");
 				}

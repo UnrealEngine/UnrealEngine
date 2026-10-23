@@ -981,9 +981,9 @@ namespace UnrealBuildTool
 			analyzeAction.PrerequisiteItems.Add(preprocessedFileItem);
 			analyzeAction.ProducedItems.Add(outputFileItem);
 			analyzeAction.DeleteItems.Add(outputFileItem); // PVS Studio will append by default, so need to delete produced items
-			analyzeAction.bCanExecuteRemotely = true;
-			analyzeAction.bCanExecuteRemotelyWithSNDBS = false;
-			analyzeAction.bCanExecuteRemotelyWithXGE = false;
+			analyzeAction.CanExecuteRemotely = true;
+			analyzeAction.CanExecuteRemotelyWithSNDBS = false;
+			analyzeAction.CanExecuteRemotelyWithXGE = false;
 
 			analyzeAction.RootPaths = compileEnvironment.RootPaths;
 			analyzeAction.CacheBucket = GetCacheBucket(_target, compileEnvironment);
@@ -1045,7 +1045,7 @@ namespace UnrealBuildTool
 				}
 
 				// We don't want to run these remotely since they are very lightweight but has lots of I/O
-				preprocessAction.bCanExecuteRemotely = false;
+				preprocessAction.CanExecuteRemotely = false;
 
 				// Writing the response file clears the action's arguments, so read them back from the lines that were written
 				IReadOnlyList<string> preprocessArguments = preprocessAction.ResponseFile != null && textFileLines.TryGetValue(preprocessAction.ResponseFile, out IReadOnlyList<string>? responseFileLines)

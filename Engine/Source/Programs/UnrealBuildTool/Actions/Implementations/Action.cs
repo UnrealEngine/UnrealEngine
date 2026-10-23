@@ -82,45 +82,45 @@ internal class Action : IExternalAction
 	/// <summary>
 	/// True if this action is allowed to be run on a remote machine when a distributed build system is being used, such as XGE
 	/// </summary>
-	public bool bCanExecuteRemotely { get; set; } = false;
+	public bool CanExecuteRemotely { get; set; } = false;
 
 	/// <summary>
-	/// True if this action is allowed to be run on a remote machine with SNDBS. Files with #import directives must be compiled locally. Also requires bCanExecuteRemotely = true.
+	/// True if this action is allowed to be run on a remote machine with SNDBS. Files with #import directives must be compiled locally. Also requires CanExecuteRemotely = true.
 	/// </summary>
-	public bool bCanExecuteRemotelyWithSNDBS { get; set; } = true;
+	public bool CanExecuteRemotelyWithSNDBS { get; set; } = true;
 
 	/// <summary>
-	/// True if this action is allowed to be run on a remote machine with XGE. Files with #import directives must be compiled locally. Also requires bCanExecuteRemotely = true.
+	/// True if this action is allowed to be run on a remote machine with XGE. Files with #import directives must be compiled locally. Also requires CanExecuteRemotely = true.
 	/// </summary>
-	public bool bCanExecuteRemotelyWithXGE { get; set; } = true;
+	public bool CanExecuteRemotelyWithXGE { get; set; } = true;
 
 	/// <summary>
 	/// True if this action can be executed in uba
 	/// </summary>
-	public bool bCanExecuteInUBA { get; set; } = true;
+	public bool CanExecuteInUBA { get; set; } = true;
 
 	/// <summary>
 	/// True if this action can be executed on a cross-architecture Unreal Build Accelerator helper. If no cross-architecture toolchain is found this setting has no effect
 	/// </summary>
-	public bool bCanExecuteInUBACrossArchitecture { get; set; } = true;
+	public bool CanExecuteInUBACrossArchitecture { get; set; } = true;
 
 	/// <summary>
 	/// True if this action is using the Clang compiler.  Some build systems may be able to optimize for this case.
 	/// </summary>
-	public bool bIsClangCompiler { get; set; } = false;
+	public bool IsClangCompiler { get; set; } = false;
 
 	/// <summary>
 	/// True if the action executor should delete output files on an error.
 	/// May not work for XGE, SN-DBS, and FASTBuild executors.
 	/// </summary>
-	public bool bDeleteProducedItemsOnError { get; set; } = false;
+	public bool DeleteProducedItemsOnError { get; set; } = false;
 
 	/// <summary>
 	/// True if the action executor should force warning output to fail the action when the exit code would otherwise be zero.
 	/// Used if the command to be run does not support a warnings as error flag.
 	/// May not work for XGE, SN-DBS, and FASTBuild executors.
 	/// </summary>
-	public bool bForceWarningsAsError { get; set; } = false;
+	public bool ForceWarningsAsError { get; set; } = false;
 
 	/// <summary>
 	/// Regular expression that fails the action when an output line matches it and the exit code would otherwise be zero.
@@ -133,21 +133,21 @@ internal class Action : IExternalAction
 	/// Whether we should log this action, whether executed locally or remotely.  This is useful for actions that take time
 	/// but invoke tools without any console output.
 	/// </summary>
-	public bool bShouldOutputStatusDescription { get; set; } = true;
+	public bool ShouldOutputStatusDescription { get; set; } = true;
 
 	/// <inheritdoc/>
-	public bool bShouldOutputLog { get; set; } = true;
+	public bool ShouldOutputLog { get; set; } = true;
 
 	/// <summary>
 	/// True if any libraries produced by this action should be considered 'import libraries'
 	/// </summary>
-	public bool bProducesImportLibrary { get; set; } = false;
+	public bool ProducesImportLibrary { get; set; } = false;
 
 	/// <inheritdoc/>
-	public bool bUseActionHistory { get; set; } = true;
+	public bool UseActionHistory { get; set; } = true;
 
 	/// <inheritdoc/>
-	public bool bIsHighPriority { get; set; } = false;
+	public bool IsHighPriority { get; set; } = false;
 
 	/// <inheritdoc/>
 	public double Weight { get; set; } = 1.0;
@@ -165,7 +165,7 @@ internal class Action : IExternalAction
 		// link actions are going to run locally on SN-DBS so don't try to distribute them as that generates warnings for missing tool templates
 		if (ActionType == ActionType.Link)
 		{
-			bCanExecuteRemotelyWithSNDBS = false;
+			CanExecuteRemotelyWithSNDBS = false;
 		}
 	}
 
@@ -185,20 +185,20 @@ internal class Action : IExternalAction
 		CommandVersion = inOther.CommandVersion;
 		CommandDescription = inOther.CommandDescription;
 		StatusDescription = inOther.StatusDescription;
-		bCanExecuteRemotely = inOther.bCanExecuteRemotely;
-		bCanExecuteRemotelyWithSNDBS = inOther.bCanExecuteRemotelyWithSNDBS;
-		bCanExecuteRemotelyWithXGE = inOther.bCanExecuteRemotelyWithXGE;
-		bCanExecuteInUBA = inOther.bCanExecuteInUBA;
-		bCanExecuteInUBACrossArchitecture = inOther.bCanExecuteInUBACrossArchitecture;
-		bIsClangCompiler = inOther.bIsClangCompiler;
-		bDeleteProducedItemsOnError = inOther.bDeleteProducedItemsOnError;
-		bForceWarningsAsError = inOther.bForceWarningsAsError;
+		CanExecuteRemotely = inOther.CanExecuteRemotely;
+		CanExecuteRemotelyWithSNDBS = inOther.CanExecuteRemotelyWithSNDBS;
+		CanExecuteRemotelyWithXGE = inOther.CanExecuteRemotelyWithXGE;
+		CanExecuteInUBA = inOther.CanExecuteInUBA;
+		CanExecuteInUBACrossArchitecture = inOther.CanExecuteInUBACrossArchitecture;
+		IsClangCompiler = inOther.IsClangCompiler;
+		DeleteProducedItemsOnError = inOther.DeleteProducedItemsOnError;
+		ForceWarningsAsError = inOther.ForceWarningsAsError;
 		FailureOutputPattern = inOther.FailureOutputPattern;
-		bShouldOutputStatusDescription = inOther.bShouldOutputStatusDescription;
-		bShouldOutputLog = inOther.bShouldOutputLog;
-		bProducesImportLibrary = inOther.bProducesImportLibrary;
-		bUseActionHistory = inOther.bUseActionHistory;
-		bIsHighPriority = inOther.bIsHighPriority;
+		ShouldOutputStatusDescription = inOther.ShouldOutputStatusDescription;
+		ShouldOutputLog = inOther.ShouldOutputLog;
+		ProducesImportLibrary = inOther.ProducesImportLibrary;
+		UseActionHistory = inOther.UseActionHistory;
+		IsHighPriority = inOther.IsHighPriority;
 		Weight = inOther.Weight;
 		CacheBucket = inOther.CacheBucket;
 	}
@@ -214,25 +214,25 @@ internal class Action : IExternalAction
 		CommandVersion = reader.ReadString()!;
 		CommandDescription = reader.ReadString()!;
 		StatusDescription = reader.ReadString()!;
-		bCanExecuteRemotely = reader.ReadBool();
-		bCanExecuteRemotelyWithSNDBS = reader.ReadBool();
-		bCanExecuteRemotelyWithXGE = reader.ReadBool();
-		bCanExecuteInUBA = reader.ReadBool();
-		bCanExecuteInUBACrossArchitecture = reader.ReadBool();
-		bIsClangCompiler = reader.ReadBool();
-		bDeleteProducedItemsOnError = reader.ReadBool();
-		bForceWarningsAsError = reader.ReadBool();
+		CanExecuteRemotely = reader.ReadBool();
+		CanExecuteRemotelyWithSNDBS = reader.ReadBool();
+		CanExecuteRemotelyWithXGE = reader.ReadBool();
+		CanExecuteInUBA = reader.ReadBool();
+		CanExecuteInUBACrossArchitecture = reader.ReadBool();
+		IsClangCompiler = reader.ReadBool();
+		DeleteProducedItemsOnError = reader.ReadBool();
+		ForceWarningsAsError = reader.ReadBool();
 		FailureOutputPattern = reader.ReadString();
-		bShouldOutputStatusDescription = reader.ReadBool();
-		bShouldOutputLog = reader.ReadBool();
-		bProducesImportLibrary = reader.ReadBool();
+		ShouldOutputStatusDescription = reader.ReadBool();
+		ShouldOutputLog = reader.ReadBool();
+		ProducesImportLibrary = reader.ReadBool();
 		PrerequisiteItems = reader.ReadSortedSet(() => reader.ReadFileItem(), FileItem.SortByPath)!;
 		ProducedItems = reader.ReadSortedSet(() => reader.ReadFileItem(), FileItem.SortByPath)!;
 		DeleteItems = reader.ReadSortedSet(() => reader.ReadFileItem(), FileItem.SortByPath)!;
 		RootPaths = new(reader);
 		DependencyListFile = reader.ReadFileItem();
-		bUseActionHistory = reader.ReadBool();
-		bIsHighPriority = reader.ReadBool();
+		UseActionHistory = reader.ReadBool();
+		IsHighPriority = reader.ReadBool();
 		Weight = reader.ReadDouble();
 		CacheBucket = new(reader.ReadUnsignedInt(), reader.ReadString());
 	}
@@ -270,25 +270,25 @@ internal class Action : IExternalAction
 		writer.WriteString(CommandVersion);
 		writer.WriteString(CommandDescription);
 		writer.WriteString(StatusDescription);
-		writer.WriteBool(bCanExecuteRemotely);
-		writer.WriteBool(bCanExecuteRemotelyWithSNDBS);
-		writer.WriteBool(bCanExecuteRemotelyWithXGE);
-		writer.WriteBool(bCanExecuteInUBA);
-		writer.WriteBool(bCanExecuteInUBACrossArchitecture);
-		writer.WriteBool(bIsClangCompiler);
-		writer.WriteBool(bDeleteProducedItemsOnError);
-		writer.WriteBool(bForceWarningsAsError);
+		writer.WriteBool(CanExecuteRemotely);
+		writer.WriteBool(CanExecuteRemotelyWithSNDBS);
+		writer.WriteBool(CanExecuteRemotelyWithXGE);
+		writer.WriteBool(CanExecuteInUBA);
+		writer.WriteBool(CanExecuteInUBACrossArchitecture);
+		writer.WriteBool(IsClangCompiler);
+		writer.WriteBool(DeleteProducedItemsOnError);
+		writer.WriteBool(ForceWarningsAsError);
 		writer.WriteString(FailureOutputPattern);
-		writer.WriteBool(bShouldOutputStatusDescription);
-		writer.WriteBool(bShouldOutputLog);
-		writer.WriteBool(bProducesImportLibrary);
+		writer.WriteBool(ShouldOutputStatusDescription);
+		writer.WriteBool(ShouldOutputLog);
+		writer.WriteBool(ProducesImportLibrary);
 		writer.WriteSortedSet(PrerequisiteItems, item => writer.WriteFileItem(item));
 		writer.WriteSortedSet(ProducedItems, item => writer.WriteFileItem(item));
 		writer.WriteSortedSet(DeleteItems, item => writer.WriteFileItem(item));
 		RootPaths.Write(writer);
 		writer.WriteFileItem(DependencyListFile);
-		writer.WriteBool(bUseActionHistory);
-		writer.WriteBool(bIsHighPriority);
+		writer.WriteBool(UseActionHistory);
+		writer.WriteBool(IsHighPriority);
 		writer.WriteDouble(Weight);
 		writer.WriteUnsignedInt(CacheBucket.Id);
 		writer.WriteString(CacheBucket.Key);
@@ -297,146 +297,146 @@ internal class Action : IExternalAction
 	/// <summary>
 	/// Reads an action from a JSON file.
 	/// </summary>
-	/// <param name="Object">The object to parse</param>
-	public static Action ImportJson(JsonObject Object)
+	/// <param name="jsonObject">The object to parse</param>
+	public static Action ImportJson(JsonObject jsonObject)
 	{
-		Action action = new(Object.GetEnumField<ActionType>("Type"));
+		Action action = new(jsonObject.GetEnumField<ActionType>("Type"));
 
-		if (Object.TryGetEnumField("ArtifactMode", out ArtifactMode artifactMode))
+		if (jsonObject.TryGetEnumField("ArtifactMode", out ArtifactMode artifactMode))
 		{
 			action.ArtifactMode = artifactMode;
 		}
 
-		if (Object.TryGetStringField("WorkingDirectory", out string? workingDirectory))
+		if (jsonObject.TryGetStringField("WorkingDirectory", out string? workingDirectory))
 		{
 			action.WorkingDirectory = new DirectoryReference(workingDirectory);
 		}
 
-		if (Object.TryGetStringField("CommandPath", out string? commandPath))
+		if (jsonObject.TryGetStringField("CommandPath", out string? commandPath))
 		{
 			action.CommandPath = new FileReference(commandPath);
 		}
 
-		if (Object.TryGetStringField("CommandArguments", out string? commandArguments))
+		if (jsonObject.TryGetStringField("CommandArguments", out string? commandArguments))
 		{
 			action.CommandArguments = commandArguments;
 		}
 
-		if (Object.TryGetStringArrayField("ResponseFileContents", out string[]? responseFileContents))
+		if (jsonObject.TryGetStringArrayField("ResponseFileContents", out string[]? responseFileContents))
 		{
 			action.ResponseFileContents = [.. responseFileContents];
 		}
 
-		if (Object.TryGetStringField("CommandVersion", out string? commandVersion))
+		if (jsonObject.TryGetStringField("CommandVersion", out string? commandVersion))
 		{
 			action.CommandVersion = commandVersion;
 		}
 
-		if (Object.TryGetStringField("CommandDescription", out string? commandDescription))
+		if (jsonObject.TryGetStringField("CommandDescription", out string? commandDescription))
 		{
 			action.CommandDescription = commandDescription;
 		}
 
-		if (Object.TryGetStringField("StatusDescription", out string? statusDescription))
+		if (jsonObject.TryGetStringField("StatusDescription", out string? statusDescription))
 		{
 			action.StatusDescription = statusDescription;
 		}
 
-		if (Object.TryGetBoolField("bCanExecuteRemotely", out bool canExecuteRemotely))
+		if (jsonObject.TryGetBoolField("bCanExecuteRemotely", out bool canExecuteRemotely))
 		{
-			action.bCanExecuteRemotely = canExecuteRemotely;
+			action.CanExecuteRemotely = canExecuteRemotely;
 		}
 
-		if (Object.TryGetBoolField("bCanExecuteRemotelyWithSNDBS", out bool canExecuteRemotelyWithSNDBS))
+		if (jsonObject.TryGetBoolField("bCanExecuteRemotelyWithSNDBS", out bool canExecuteRemotelyWithSNDBS))
 		{
-			action.bCanExecuteRemotelyWithSNDBS = canExecuteRemotelyWithSNDBS;
+			action.CanExecuteRemotelyWithSNDBS = canExecuteRemotelyWithSNDBS;
 		}
 
-		if (Object.TryGetBoolField("bCanExecuteRemotelyWithXGE", out bool canExecuteRemotelyWithXGE))
+		if (jsonObject.TryGetBoolField("bCanExecuteRemotelyWithXGE", out bool canExecuteRemotelyWithXGE))
 		{
-			action.bCanExecuteRemotelyWithXGE = canExecuteRemotelyWithXGE;
+			action.CanExecuteRemotelyWithXGE = canExecuteRemotelyWithXGE;
 		}
 
-		if (Object.TryGetBoolField("bCanExecuteInUBA", out bool canExecuteInUBA))
+		if (jsonObject.TryGetBoolField("bCanExecuteInUBA", out bool canExecuteInUBA))
 		{
-			action.bCanExecuteInUBA = canExecuteInUBA;
+			action.CanExecuteInUBA = canExecuteInUBA;
 		}
 
-		if (Object.TryGetBoolField("bCanExecuteInUBACrossArchitecture", out bool canExecuteInUBACrossArchitecture))
+		if (jsonObject.TryGetBoolField("bCanExecuteInUBACrossArchitecture", out bool canExecuteInUBACrossArchitecture))
 		{
-			action.bCanExecuteInUBACrossArchitecture = canExecuteInUBACrossArchitecture;
+			action.CanExecuteInUBACrossArchitecture = canExecuteInUBACrossArchitecture;
 		}
 
-		if (Object.TryGetBoolField("bIsClangCompiler", out bool isClangCompiler))
+		if (jsonObject.TryGetBoolField("bIsClangCompiler", out bool isClangCompiler))
 		{
-			action.bIsClangCompiler = isClangCompiler;
+			action.IsClangCompiler = isClangCompiler;
 		}
 
-		if (Object.TryGetBoolField("bDeleteProducedItemsOnError", out bool deleteProducedItemsOnError))
+		if (jsonObject.TryGetBoolField("bDeleteProducedItemsOnError", out bool deleteProducedItemsOnError))
 		{
-			action.bDeleteProducedItemsOnError = deleteProducedItemsOnError;
+			action.DeleteProducedItemsOnError = deleteProducedItemsOnError;
 		}
 
-		if (Object.TryGetBoolField("bForceWarningsAsError", out bool forceWarningsAsError))
+		if (jsonObject.TryGetBoolField("bForceWarningsAsError", out bool forceWarningsAsError))
 		{
-			action.bForceWarningsAsError = forceWarningsAsError;
+			action.ForceWarningsAsError = forceWarningsAsError;
 		}
 
-		if (Object.TryGetStringField("FailureOutputPattern", out string? failureOutputPattern))
+		if (jsonObject.TryGetStringField("FailureOutputPattern", out string? failureOutputPattern))
 		{
 			action.FailureOutputPattern = failureOutputPattern;
 		}
 
-		if (Object.TryGetBoolField("bShouldOutputStatusDescription", out bool shouldOutputStatusDescription))
+		if (jsonObject.TryGetBoolField("bShouldOutputStatusDescription", out bool shouldOutputStatusDescription))
 		{
-			action.bShouldOutputStatusDescription = shouldOutputStatusDescription;
+			action.ShouldOutputStatusDescription = shouldOutputStatusDescription;
 		}
 
-		if (Object.TryGetBoolField("bShouldOutputLog", out bool shouldOutputLog))
+		if (jsonObject.TryGetBoolField("bShouldOutputLog", out bool shouldOutputLog))
 		{
-			action.bShouldOutputLog = shouldOutputLog;
+			action.ShouldOutputLog = shouldOutputLog;
 		}
 
-		if (Object.TryGetBoolField("bProducesImportLibrary", out bool producesImportLibrary))
+		if (jsonObject.TryGetBoolField("bProducesImportLibrary", out bool producesImportLibrary))
 		{
-			action.bProducesImportLibrary = producesImportLibrary;
+			action.ProducesImportLibrary = producesImportLibrary;
 		}
 
-		if (Object.TryGetStringArrayField("PrerequisiteItems", out string[]? prerequisiteItems))
+		if (jsonObject.TryGetStringArrayField("PrerequisiteItems", out string[]? prerequisiteItems))
 		{
 			action.PrerequisiteItems.UnionWith(prerequisiteItems.Select(x => FileItem.GetItemByPath(x)));
 		}
 
-		if (Object.TryGetStringArrayField("ProducedItems", out string[]? producedItems))
+		if (jsonObject.TryGetStringArrayField("ProducedItems", out string[]? producedItems))
 		{
 			action.ProducedItems.UnionWith(producedItems.Select(x => FileItem.GetItemByPath(x)));
 		}
 
-		if (Object.TryGetStringArrayField("DeleteItems", out string[]? deleteItems))
+		if (jsonObject.TryGetStringArrayField("DeleteItems", out string[]? deleteItems))
 		{
 			action.DeleteItems.UnionWith(deleteItems.Select(x => FileItem.GetItemByPath(x)));
 		}
 
-		if (Object.TryGetObjectField("RootPaths", out JsonObject? rootPaths))
+		if (jsonObject.TryGetObjectField("RootPaths", out JsonObject? rootPaths))
 		{
 			action.RootPaths.Read(rootPaths);
 		}
 
-		if (Object.TryGetStringField("DependencyListFile", out string? dependencyListFile))
+		if (jsonObject.TryGetStringField("DependencyListFile", out string? dependencyListFile))
 		{
 			action.DependencyListFile = FileItem.GetItemByPath(dependencyListFile);
 		}
 
-		if (Object.TryGetDoubleField("Weight", out double weight))
+		if (jsonObject.TryGetDoubleField("Weight", out double weight))
 		{
 			action.Weight = weight;
 		}
 
-		if (Object.TryGetUnsignedIntegerField("CacheBucket", out uint cacheBucket))
+		if (jsonObject.TryGetUnsignedIntegerField("CacheBucket", out uint cacheBucket))
 		{
 			action.CacheBucket = (ActionCacheBucket)cacheBucket;
 		}
-		if (Object.TryGetStringField("CacheBucketKey", out string? cacheBucketKey))
+		if (jsonObject.TryGetStringField("CacheBucketKey", out string? cacheBucketKey))
 		{
 			action.CacheBucket = new(action.CacheBucket.Id, cacheBucketKey);
 		}

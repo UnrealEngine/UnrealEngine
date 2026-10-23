@@ -59,9 +59,9 @@ namespace UnrealBuildTool
 				}
 			}
 
-			public static string ToCpp(this bool Bool)
+			public static string ToCpp(this bool value)
 			{
-				return Bool ? "true" : "false";
+				return value ? "true" : "false";
 			}
 
 			public static IEnumerable<T> Yield<T>(this T item)
@@ -122,12 +122,12 @@ namespace UnrealBuildTool
 			public string Name;
 			public List<Argument> Args = [];
 			public List<Constant> Consts = [];
-			public bool _CapturesIncomingEffectToken = false;
-			public bool _CapturesReturnEffectToken = false;
-			public bool _CapturesBatchedRefs = false;
-			public bool _Suspends = false;
-			public bool _Jumps = false;
-			public bool _Yields = false;
+			internal bool _capturesIncomingEffectToken = false;
+			internal bool _capturesReturnEffectToken = false;
+			internal bool _capturesBatchedRefs = false;
+			internal bool _suspends = false;
+			internal bool _jumps = false;
+			internal bool _yields = false;
 
 			public Instruction(string name)
 			{
@@ -154,20 +154,20 @@ namespace UnrealBuildTool
 				return Arg(inName, inRole, Arity.Fixed);
 			}
 
-			public Instruction Const(string name, string cppType, Arity inArity, string Default = "")
+			public Instruction Const(string name, string cppType, Arity inArity, string defaultValue = "")
 			{
-				Consts.Add(new Constant(name, cppType, inArity, Default));
+				Consts.Add(new Constant(name, cppType, inArity, defaultValue));
 				return this;
 			}
 
-			public Instruction Const(string name, string cppType, string Default = "")
+			public Instruction Const(string name, string cppType, string defaultValue = "")
 			{
-				return Const(name, cppType, Arity.Fixed, Default);
+				return Const(name, cppType, Arity.Fixed, defaultValue);
 			}
 
 			public Instruction Jump(string name, Arity inArity)
 			{
-				_Jumps = true;
+				_jumps = true;
 				return Const(name, "FLabelOffset", inArity);
 			}
 
@@ -178,32 +178,32 @@ namespace UnrealBuildTool
 
 			public Instruction CapturesReturnEffectToken()
 			{
-				_CapturesReturnEffectToken = true;
+				_capturesReturnEffectToken = true;
 				return this;
 			}
 
 			public Instruction CapturesEffectTokens()
 			{
-				_CapturesIncomingEffectToken = true;
-				_CapturesReturnEffectToken = true;
+				_capturesIncomingEffectToken = true;
+				_capturesReturnEffectToken = true;
 				return this;
 			}
 
 			public Instruction CapturesBatchedRefs()
 			{
-				_CapturesBatchedRefs = true;
+				_capturesBatchedRefs = true;
 				return this;
 			}
 
 			public Instruction Suspends()
 			{
-				_Suspends = true;
+				_suspends = true;
 				return this;
 			}
 
 			public Instruction Yields()
 			{
-				_Yields = true;
+				_yields = true;
 				return this;
 			}
 		}
@@ -298,26 +298,26 @@ namespace UnrealBuildTool
 							break;
 					}
 				}
-				foreach (Constant Const in inst.Consts)
+				foreach (Constant constant in inst.Consts)
 				{
-					switch (Const.Arity)
+					switch (constant.Arity)
 					{
 						case Arity.Fixed:
-							s.Append($"    {Const.ToCpp()} {Const.Name};\n");
+							s.Append($"    {constant.ToCpp()} {constant.Name};\n");
 							break;
 						case Arity.Optional:
-							s.Append($"    TOptional<{Const.ToCpp()}> {Const.Name};\n");
+							s.Append($"    TOptional<{constant.ToCpp()}> {constant.Name};\n");
 							break;
 						case Arity.Variadic:
-							s.Append($"    TOperandRange<{Const.ToCpp()}> {Const.Name};\n");
+							s.Append($"    TOperandRange<{constant.ToCpp()}> {constant.Name};\n");
 							break;
 					}
 				}
 				s.Append('\n');
 
 				s.Append($"    static constexpr EOpcode StaticOpcode = EOpcode::{inst.Name};\n");
-				s.Append($"    static constexpr bool bHasJumps = {inst._Jumps.ToCpp()};\n\n");
-				s.Append($"    static constexpr bool bYields = {inst._Yields.ToCpp()};\n\n");
+				s.Append($"    static constexpr bool bHasJumps = {inst._jumps.ToCpp()};\n\n");
+				s.Append($"    static constexpr bool bYields = {inst._yields.ToCpp()};\n\n");
 
 				// Constructor
 				bool writeBarrier = inst.Args.Any(arg => arg.Role == Role.Immediate && arg.Arity != Arity.Variadic);
@@ -360,17 +360,17 @@ namespace UnrealBuildTool
 							return "UnknownArity";
 					}
 				});
-				IEnumerable<string> constants = inst.Consts.Select(Const =>
+				IEnumerable<string> constants = inst.Consts.Select(constant =>
 				{
-					string Default = Const.Default.Length > 0 ? $" = {Const.Default}" : "";
-					switch (Const.Arity)
+					string defaultValue = constant.Default.Length > 0 ? $" = {constant.Default}" : "";
+					switch (constant.Arity)
 					{
 						case Arity.Fixed:
-							return $"{Const.ToCpp()} {Const.Name} {Default}";
+							return $"{constant.ToCpp()} {constant.Name} {defaultValue}";
 						case Arity.Optional:
-							return $"TOptional<{Const.ToCpp()}> {Const.Name} {Default}";
+							return $"TOptional<{constant.ToCpp()}> {constant.Name} {defaultValue}";
 						case Arity.Variadic:
-							return $"TOperandRange<{Const.ToCpp()}> {Const.Name} {Default}";
+							return $"TOperandRange<{constant.ToCpp()}> {constant.Name} {defaultValue}";
 						default:
 							return "UnknownArity";
 					}
@@ -382,9 +382,9 @@ namespace UnrealBuildTool
 					string contextString = (arg.Role == Role.Immediate && arg.Arity != Arity.Variadic) ? "Context, " : "";
 					s.Append($"        , {arg.Name}({contextString}{arg.Name})\n");
 				}
-				foreach (Constant Const in inst.Consts)
+				foreach (Constant constant in inst.Consts)
 				{
-					s.Append($"        , {Const.Name}({Const.Name})\n");
+					s.Append($"        , {constant.Name}({constant.Name})\n");
 				}
 				s.Append("    {}\n\n");
 
@@ -395,9 +395,9 @@ namespace UnrealBuildTool
 				s.Append("    template <typename FunctionType>\n");
 				s.Append("    void ForEachJump(FunctionType&& Function)\n");
 				s.Append("    {\n");
-				foreach (Constant Const in inst.Consts.Where(c => c.IsJump()))
+				foreach (Constant constant in inst.Consts.Where(c => c.IsJump()))
 				{
-					s.Append($"        Function({Const.Name}, TEXT(\"{Const.Name}\"));\n");
+					s.Append($"        Function({constant.Name}, TEXT(\"{constant.Name}\"));\n");
 				}
 				s.Append("    }\n");
 
@@ -406,7 +406,7 @@ namespace UnrealBuildTool
 			}
 
 			// Emit captures structs.
-			foreach (Instruction inst in _instructions.Where(i => i._Suspends))
+			foreach (Instruction inst in _instructions.Where(i => i._suspends))
 			{
 				s.Append($"struct AUTORTFM_DISABLE {inst.CppCapturesName} : public FBytecodeSuspensionCaptures\n");
 				s.Append("{\n");
@@ -439,30 +439,30 @@ namespace UnrealBuildTool
 							break;
 					}
 				}
-				if (inst._CapturesIncomingEffectToken)
+				if (inst._capturesIncomingEffectToken)
 				{
 					s.Append($"    TWriteBarrier<VValue> IncomingEffectToken;\n");
 				}
-				if (inst._CapturesReturnEffectToken)
+				if (inst._capturesReturnEffectToken)
 				{
 					s.Append($"    TWriteBarrier<VValue> ReturnEffectToken;\n");
 				}
-				if (inst._CapturesBatchedRefs)
+				if (inst._capturesBatchedRefs)
 				{
 					s.Append($"    TWriteBarrier<VBatchedRefs> BatchedRefs;\n");
 				}
-				foreach (Constant Const in inst.Consts)
+				foreach (Constant constant in inst.Consts)
 				{
-					switch (Const.Arity)
+					switch (constant.Arity)
 					{
 						case Arity.Fixed:
-							s.Append($"    {Const.ToCpp()} {Const.Name};\n");
+							s.Append($"    {constant.ToCpp()} {constant.Name};\n");
 							break;
 						case Arity.Optional:
-							s.Append($"    TOptional<{Const.ToCpp()}> {Const.Name};\n");
+							s.Append($"    TOptional<{constant.ToCpp()}> {constant.Name};\n");
 							break;
 						case Arity.Variadic:
-							s.Append($"    TOperandRange<{Const.ToCpp()}> {Const.Name};\n");
+							s.Append($"    TOperandRange<{constant.ToCpp()}> {constant.Name};\n");
 							break;
 					}
 				}
@@ -509,21 +509,21 @@ namespace UnrealBuildTool
 								return $"UnknownArity {arg.Name}";
 						}
 					});
-					IEnumerable<string> incomingEffectToken = inst._CapturesIncomingEffectToken ? Extensions.Yield("VValue IncomingEffectToken") : [];
-					IEnumerable<string> returnEffectToken = inst._CapturesReturnEffectToken ? Extensions.Yield("VValue ReturnEffectToken") : [];
-					IEnumerable<string> batchedRefs = inst._CapturesBatchedRefs ? Extensions.Yield("VBatchedRefs* BatchedRefs") : [];
-					IEnumerable<string> constants = inst.Consts.Select(Const =>
+					IEnumerable<string> incomingEffectToken = inst._capturesIncomingEffectToken ? Extensions.Yield("VValue IncomingEffectToken") : [];
+					IEnumerable<string> returnEffectToken = inst._capturesReturnEffectToken ? Extensions.Yield("VValue ReturnEffectToken") : [];
+					IEnumerable<string> batchedRefs = inst._capturesBatchedRefs ? Extensions.Yield("VBatchedRefs* BatchedRefs") : [];
+					IEnumerable<string> constants = inst.Consts.Select(constant =>
 					{
-						switch (Const.Arity)
+						switch (constant.Arity)
 						{
 							case Arity.Fixed:
-								return $"{Const.ToCpp()} {Const.Name}";
+								return $"{constant.ToCpp()} {constant.Name}";
 							case Arity.Optional:
-								return $"TOptional<{Const.ToCpp()}> {Const.Name}";
+								return $"TOptional<{constant.ToCpp()}> {constant.Name}";
 							case Arity.Variadic:
-								return $"TOperandRange<{Const.ToCpp()}> {Const.Name}";
+								return $"TOperandRange<{constant.ToCpp()}> {constant.Name}";
 							default:
-								return $"UnknownArity {Const.Name}";
+								return $"UnknownArity {constant.Name}";
 						}
 					});
 					s.Append($"    {inst.CppCapturesName}({String.Join(", ", context.Concat(operands).Concat(incomingEffectToken).Concat(returnEffectToken).Concat(batchedRefs).Concat(constants))})\n");
@@ -542,24 +542,24 @@ namespace UnrealBuildTool
 						}
 						prefix = ",";
 					}
-					if (inst._CapturesIncomingEffectToken)
+					if (inst._capturesIncomingEffectToken)
 					{
 						s.Append($"        {prefix} IncomingEffectToken(Context, IncomingEffectToken)\n");
 						prefix = ",";
 					}
-					if (inst._CapturesReturnEffectToken)
+					if (inst._capturesReturnEffectToken)
 					{
 						s.Append($"        {prefix} ReturnEffectToken(Context, ReturnEffectToken)\n");
 						prefix = ",";
 					}
-					if (inst._CapturesBatchedRefs)
+					if (inst._capturesBatchedRefs)
 					{
 						s.Append($"        {prefix} BatchedRefs(Context, BatchedRefs)\n");
 						prefix = ",";
 					}
-					foreach (Constant Const in inst.Consts)
+					foreach (Constant constant in inst.Consts)
 					{
-						s.Append($"        {prefix} {Const.Name}({Const.Name})\n");
+						s.Append($"        {prefix} {constant.Name}({constant.Name})\n");
 						prefix = ",";
 					}
 					s.Append("    {}\n");
@@ -584,24 +584,24 @@ namespace UnrealBuildTool
 						}
 						prefix = ",";
 					}
-					if (inst._CapturesIncomingEffectToken)
+					if (inst._capturesIncomingEffectToken)
 					{
 						s.Append($"        {prefix} IncomingEffectToken(Context, Other.IncomingEffectToken.Get())\n");
 						prefix = ",";
 					}
-					if (inst._CapturesReturnEffectToken)
+					if (inst._capturesReturnEffectToken)
 					{
 						s.Append($"        {prefix} ReturnEffectToken(Context, Other.ReturnEffectToken.Get())\n");
 						prefix = ",";
 					}
-					if (inst._CapturesBatchedRefs)
+					if (inst._capturesBatchedRefs)
 					{
 						s.Append($"        {prefix} BatchedRefs(Context, Other.BatchedRefs.Get())\n");
 						prefix = ",";
 					}
-					foreach (Constant Const in inst.Consts)
+					foreach (Constant constant in inst.Consts)
 					{
-						s.Append($"        {prefix} {Const.Name}(Other.{Const.Name})\n");
+						s.Append($"        {prefix} {constant.Name}(Other.{constant.Name})\n");
 						prefix = ",";
 					}
 					s.Append("    {}\n");
@@ -628,15 +628,15 @@ namespace UnrealBuildTool
 			}
 			if (isSuspensionCapture)
 			{
-				if (inst._CapturesIncomingEffectToken)
+				if (inst._capturesIncomingEffectToken)
 				{
 					s.Append($"        Function({Role.Use.ToCpp()}, IncomingEffectToken, TEXT(\"IncomingEffectToken\"));\n");
 				}
-				if (inst._CapturesReturnEffectToken)
+				if (inst._capturesReturnEffectToken)
 				{
 					s.Append($"        Function({Role.UnifyDef.ToCpp()}, ReturnEffectToken, TEXT(\"ReturnEffectToken\"));\n");
 				}
-				if (inst._CapturesBatchedRefs)
+				if (inst._capturesBatchedRefs)
 				{
 					s.Append($"        Function({Role.Use.ToCpp()}, BatchedRefs, TEXT(\"BatchedRefs\"));\n");
 				}
@@ -649,16 +649,16 @@ namespace UnrealBuildTool
 			StringBuilder s = new();
 			s.Append(Preamble());
 
-			foreach (Instruction inst in _instructions.Where(i => i._Suspends))
+			foreach (Instruction inst in _instructions.Where(i => i._suspends))
 			{
 				s.Append($"AUTORTFM_DISABLE FORCEINLINE {inst.CppCapturesName} MakeCaptures({inst.CppName}& Op)\n{{\n");
 
-				if (inst._CapturesIncomingEffectToken)
+				if (inst._capturesIncomingEffectToken)
 				{
 					s.Append("    VValue IncomingEffectToken = EffectToken.Get(Context);\n");
 					s.Append("    BumpEffectEpoch();\n");
 				}
-				if (inst._CapturesReturnEffectToken)
+				if (inst._capturesReturnEffectToken)
 				{
 					s.Append("    VValue ReturnEffectToken = EffectToken.Get(Context);\n");
 				}
@@ -720,21 +720,21 @@ namespace UnrealBuildTool
 							break;
 					}
 				}
-				if (inst._CapturesIncomingEffectToken)
+				if (inst._capturesIncomingEffectToken)
 				{
 					s.Append(", IncomingEffectToken");
 				}
-				if (inst._CapturesReturnEffectToken)
+				if (inst._capturesReturnEffectToken)
 				{
 					s.Append(", ReturnEffectToken");
 				}
-				if (inst._CapturesBatchedRefs)
+				if (inst._capturesBatchedRefs)
 				{
 					s.Append(", BatchedRefs");
 				}
-				foreach (Constant Const in inst.Consts)
+				foreach (Constant constant in inst.Consts)
 				{
-					s.Append($", Op.{Const.Name}");
+					s.Append($", Op.{constant.Name}");
 				}
 				s.Append(");\n");
 
@@ -757,7 +757,7 @@ namespace UnrealBuildTool
 			s.Append("{\n");
 			s.Append("    switch (Opcode)\n");
 			s.Append("    {\n");
-			foreach (Instruction inst in _instructions.Where(i => i._Suspends))
+			foreach (Instruction inst in _instructions.Where(i => i._suspends))
 			{
 				s.Append($"        case EOpcode::{inst.Name}:\n");
 				s.Append("        {\n");

@@ -121,7 +121,7 @@ namespace UnrealBuildTool
 			return new EmptySourceFileWorkingSet();
 		}
 
-		static bool TryCreateGitWorkingSet(DirectoryReference rootDir, IEnumerable<DirectoryReference> projectDirs, ILogger logger, [NotNullWhen(true)] out ISourceFileWorkingSet? OutWorkingSet)
+		static bool TryCreateGitWorkingSet(DirectoryReference rootDir, IEnumerable<DirectoryReference> projectDirs, ILogger logger, [NotNullWhen(true)] out ISourceFileWorkingSet? outWorkingSet)
 		{
 			GitSourceFileWorkingSet? workingSet = null;
 
@@ -148,14 +148,14 @@ namespace UnrealBuildTool
 			}
 
 			// Set the output value
-			OutWorkingSet = workingSet;
-			return OutWorkingSet != null;
+			outWorkingSet = workingSet;
+			return outWorkingSet != null;
 		}
 
 		// A Git repository is identified by a .git directory (or a .git file, as used by submodules and worktrees) in its root.
 		static bool IsGitRepository(DirectoryReference dir) => FileSystemReference.Exists(FileReference.Combine(dir, ".git"));
 
-		static bool TryCreateLoreWorkingSet(DirectoryReference rootDir, IEnumerable<DirectoryReference> projectDirs, ILogger logger, [NotNullWhen(true)] out ISourceFileWorkingSet? OutWorkingSet)
+		static bool TryCreateLoreWorkingSet(DirectoryReference rootDir, IEnumerable<DirectoryReference> projectDirs, ILogger logger, [NotNullWhen(true)] out ISourceFileWorkingSet? outWorkingSet)
 		{
 			LoreSourceFileWorkingSet? workingSet = null;
 
@@ -182,23 +182,23 @@ namespace UnrealBuildTool
 			}
 
 			// Set the output value
-			OutWorkingSet = workingSet;
-			return OutWorkingSet != null;
+			outWorkingSet = workingSet;
+			return outWorkingSet != null;
 		}
 
 		// A Lore repository is identified by a .lore directory in its root.
 		static bool IsLoreRepository(DirectoryReference dir) => DirectoryReference.Exists(DirectoryReference.Combine(dir, ".lore"));
 
-		static bool TryCreateWritableWorkingSet(DirectoryReference rootDir, [NotNullWhen(true)] out ISourceFileWorkingSet? OutWorkingSet)
+		static bool TryCreateWritableWorkingSet(DirectoryReference rootDir, [NotNullWhen(true)] out ISourceFileWorkingSet? outWorkingSet)
 		{
 			// If an installed engine, or the root directory contains any read-only files assume this is a writable working set
 			if (Unreal.IsEngineInstalled() || DirectoryReference.EnumerateFiles(rootDir).Any(x => x.ToFileInfo().Attributes.HasFlag(FileAttributes.ReadOnly)))
 			{
-				OutWorkingSet = new WritableSourceFileWorkingSet();
+				outWorkingSet = new WritableSourceFileWorkingSet();
 				return true;
 			}
 
-			OutWorkingSet = null;
+			outWorkingSet = null;
 			return false;
 		}
 	}

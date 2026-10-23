@@ -520,19 +520,19 @@ namespace UnrealBuildTool
 				HashSet<UnrealTargetPlatform> validPlatforms;
 				List<VisualStudioPrimarySolutionProjectParams> vcxSolutionProjectParamList;
 				VCProjectFileGenerator.CollectSolutionConfigurations(SupportedConfigurations,
-					SupportedPlatforms, AllProjectFiles, bMakeProjectPerTarget, out validPlatforms, out vcxSolutionProjectParamList);
+					SupportedPlatforms, AllProjectFiles, MakeProjectPerTarget, out validPlatforms, out vcxSolutionProjectParamList);
 				FileReference outputFile = GetRiderProjectLocation("root.json");
 				DirectoryReference.CreateDirectory(outputFile.Directory);
 				using (JsonWriter writer = new(outputFile))
 				{
 					writer.WriteObjectStart();
 					writer.WriteArrayStart("ConfigurationsAndPlatforms");
-					foreach (VisualStudioPrimarySolutionProjectParams Params in vcxSolutionProjectParamList)
+					foreach (VisualStudioPrimarySolutionProjectParams projectParams in vcxSolutionProjectParamList)
 					{
 						writer.WriteObjectStart();
-						writer.WriteValue("Configuration", Params.ProjectConfiguration.ToString());
-						writer.WriteValue("Platform", Params.ProjectPlatform.ToString());
-						writer.WriteValue("Target", Params.ProjectTargetType.ToString());
+						writer.WriteValue("Configuration", projectParams.ProjectConfiguration.ToString());
+						writer.WriteValue("Platform", projectParams.ProjectPlatform.ToString());
+						writer.WriteValue("Target", projectParams.ProjectTargetType.ToString());
 						writer.WriteObjectEnd();
 					}
 

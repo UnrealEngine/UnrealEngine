@@ -469,7 +469,7 @@ namespace UnrealBuildTool
 			else
 			{
 				// We want to build header files (and .h.cpp wrappers) first
-				CompileAction.bIsHighPriority = true;
+				CompileAction.IsHighPriority = true;
 				Arguments.Add($"-Xiwyu --check_also=*/{SourceFile.Location.GetFileNameWithoutAnyExtensions()}.generated.h");
 				if (CompileEnvironment.HeaderCppGeneratedCppMap != null && CompileEnvironment.HeaderCppGeneratedCppMap.TryGetValue(SourceFile, out FileItem? generatedCppFile))
 				{

@@ -48,7 +48,7 @@ static class ActionGraphBuilderExtensions
 		copyAction.ProducedItems.Add(targetFile);
 		copyAction.DeleteItems.Add(targetFile);
 		copyAction.StatusDescription = targetFile.Location.GetFileName();
-		copyAction.bCanExecuteRemotely = false;
+		copyAction.CanExecuteRemotely = false;
 		return copyAction;
 	}
 
@@ -83,9 +83,9 @@ static class ActionGraphBuilderExtensions
 		newAction.WorkingDirectory = Unreal.EngineSourceDirectory;
 		newAction.CommandArguments = $"\"{Unreal.UnrealBuildToolDllPath}\" -Session=\"{UnrealBuildTool.SessionIdentifier}\" -Mode={T.Name} {arguments}";
 		newAction.CommandDescription = T.Name;
-		newAction.bCanExecuteRemotely = false;
-		newAction.bCanExecuteRemotelyWithSNDBS = false;
-		newAction.bCanExecuteInUBA = false;
+		newAction.CanExecuteRemotely = false;
+		newAction.CanExecuteRemotelyWithSNDBS = false;
+		newAction.CanExecuteInUBA = false;
 		return newAction;
 	}
 

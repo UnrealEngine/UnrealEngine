@@ -89,45 +89,45 @@ interface IExternalAction
 	/// <summary>
 	/// True if this action is allowed to be run on a remote machine when a distributed build system is being used, such as XGE
 	/// </summary>
-	bool bCanExecuteRemotely { get; }
+	bool CanExecuteRemotely { get; }
 
 	/// <summary>
-	/// True if this action is allowed to be run on a remote machine with SNDBS. Files with #import directives must be compiled locally. Also requires bCanExecuteRemotely = true.
+	/// True if this action is allowed to be run on a remote machine with SNDBS. Files with #import directives must be compiled locally. Also requires CanExecuteRemotely = true.
 	/// </summary>
-	bool bCanExecuteRemotelyWithSNDBS { get; }
+	bool CanExecuteRemotelyWithSNDBS { get; }
 
 	/// <summary>
-	/// True if this action is allowed to be run on a remote machine with XGE. Files with #import directives must be compiled locally. Also requires bCanExecuteRemotely = true.
+	/// True if this action is allowed to be run on a remote machine with XGE. Files with #import directives must be compiled locally. Also requires CanExecuteRemotely = true.
 	/// </summary>
-	bool bCanExecuteRemotelyWithXGE { get; }
+	bool CanExecuteRemotelyWithXGE { get; }
 
 	/// <summary>
 	/// True if this action can be executed by Unreal Build Accelerator
 	/// </summary>
-	bool bCanExecuteInUBA { get; }
+	bool CanExecuteInUBA { get; }
 
 	/// <summary>
 	/// True if this action can be executed on a cross-architecture Unreal Build Accelerator helper. If no cross-architecture toolchain is found this setting has no effect
 	/// </summary>
-	bool bCanExecuteInUBACrossArchitecture { get; }
+	bool CanExecuteInUBACrossArchitecture { get; }
 
 	/// <summary>
 	/// True if this action is using the Clang compiler.  Some build systems may be able to optimize for this case.
 	/// </summary>
-	bool bIsClangCompiler { get; }
+	bool IsClangCompiler { get; }
 
 	/// <summary>
 	/// True if the action executor should delete output files on an error.
 	/// May not work for XGE, SN-DBS, and FASTBuild executors.
 	/// </summary>
-	bool bDeleteProducedItemsOnError { get; }
+	bool DeleteProducedItemsOnError { get; }
 
 	/// <summary>
 	/// True if the action executor should force warning output to fail the action when the exit code would otherwise be zero.
 	/// Used if the command to be run does not support a warnings as error flag.
 	/// May not work for XGE, SN-DBS, and FASTBuild executors.
 	/// </summary>
-	bool bForceWarningsAsError { get; }
+	bool ForceWarningsAsError { get; }
 
 	/// <summary>
 	/// Regular expression that fails the action when an output line matches it and the exit code would otherwise be zero.
@@ -140,29 +140,29 @@ interface IExternalAction
 	/// Whether we should log this action, whether executed locally or remotely.  This is useful for actions that take time
 	/// but invoke tools without any console output.
 	/// </summary>
-	bool bShouldOutputStatusDescription { get; }
+	bool ShouldOutputStatusDescription { get; }
 
 	/// <summary>
 	/// Whether we should output log of this action, whether executed locally or remotely.  This is useful for actions that spam
 	/// logs to console output with non critical data
 	/// </summary>
-	bool bShouldOutputLog { get; }
+	bool ShouldOutputLog { get; }
 
 	/// <summary>
 	/// True if any libraries produced by this action should be considered 'import libraries'
 	/// </summary>
-	bool bProducesImportLibrary { get; }
+	bool ProducesImportLibrary { get; }
 
 	/// <summary>
 	/// Whether changes in the command line used to generate these produced items should invalidate the action
 	/// </summary>
-	bool bUseActionHistory { get; }
+	bool UseActionHistory { get; }
 
 	/// <summary>
 	/// True if this action should be scheduled early. Some actions can take a long time (pch) and need to start very early
 	/// If set to true it will propagate high priority to all its prerequisite tasks
 	/// </summary>
-	bool bIsHighPriority { get; }
+	bool IsHighPriority { get; }
 
 	/// <summary>
 	/// Used to determine how much weight(CPU and Memory work) this action is.

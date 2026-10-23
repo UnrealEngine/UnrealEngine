@@ -641,20 +641,20 @@ namespace UnrealBuildTool
 				compileAction.ArtifactMode = ArtifactMode.Enabled;
 				compileAction.CacheBucket = GetISPCCacheBucket(TargetRules, CompileEnvironment);
 
-				compileAction.bCanExecuteRemotely = true;
-				compileAction.bCanExecuteInUBACrossArchitecture = false;
+				compileAction.CanExecuteRemotely = true;
+				compileAction.CanExecuteInUBACrossArchitecture = false;
 
 				// The Linux ispc is x86-64 only, and an arm64 host's detour library cannot be loaded into it
 				if (OperatingSystem.IsLinux() && RuntimeInformation.ProcessArchitecture == Architecture.Arm64)
 				{
-					compileAction.bCanExecuteInUBA = false;
+					compileAction.CanExecuteInUBA = false;
 				}
 
 				// Disable remote execution to workaround mismatched case on XGE
-				compileAction.bCanExecuteRemotelyWithXGE = false;
+				compileAction.CanExecuteRemotelyWithXGE = false;
 
 				// TODO: Remove, might work
-				compileAction.bCanExecuteRemotelyWithSNDBS = false;
+				compileAction.CanExecuteRemotelyWithSNDBS = false;
 
 				List<string> arguments =
 				[
@@ -729,7 +729,7 @@ namespace UnrealBuildTool
 				copyAction.CommandDescription = $"{copyAction.CommandDescription} [{ispcArch}]";
 				copyAction.DeleteItems.Clear();
 				copyAction.PrerequisiteItems.Add(ispcFile);
-				copyAction.bShouldOutputStatusDescription = false;
+				copyAction.ShouldOutputStatusDescription = false;
 
 				result.GeneratedHeaderFiles.Add(ispcFinalHeaderFile);
 			}
@@ -858,20 +858,20 @@ namespace UnrealBuildTool
 					compileAction.CommandVersion = $"{compileAction.CommandVersion} Compressed";
 				}
 
-				compileAction.bCanExecuteRemotely = true;
-				compileAction.bCanExecuteInUBACrossArchitecture = false;
+				compileAction.CanExecuteRemotely = true;
+				compileAction.CanExecuteInUBACrossArchitecture = false;
 
 				// The Linux ispc is x86-64 only, and an arm64 host's detour library cannot be loaded into it
 				if (OperatingSystem.IsLinux() && RuntimeInformation.ProcessArchitecture == Architecture.Arm64)
 				{
-					compileAction.bCanExecuteInUBA = false;
+					compileAction.CanExecuteInUBA = false;
 				}
 
 				// Disable remote execution to workaround mismatched case on XGE
-				compileAction.bCanExecuteRemotelyWithXGE = false;
+				compileAction.CanExecuteRemotelyWithXGE = false;
 
 				// TODO: Remove, might work
-				compileAction.bCanExecuteRemotelyWithSNDBS = false;
+				compileAction.CanExecuteRemotelyWithSNDBS = false;
 
 				compileAction.ArtifactMode = ArtifactMode.Enabled;
 				compileAction.CacheBucket = GetISPCCacheBucket(TargetRules, CompileEnvironment);
@@ -1050,7 +1050,7 @@ namespace UnrealBuildTool
 							postCompileAction.CacheBucket = GetISPCCacheBucket(TargetRules, CompileEnvironment);
 
 							// Disable remote execution to workaround mismatched case on XGE
-							postCompileAction.bCanExecuteRemotelyWithXGE = false;
+							postCompileAction.CanExecuteRemotelyWithXGE = false;
 
 							finalObjectFiles.Add(finalCompiledISPCObjFile);
 						}

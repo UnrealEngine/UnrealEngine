@@ -580,16 +580,16 @@ namespace UnrealBuildTool
 		private static HashSet<string> CreateHashSetFromFileList(IEnumerable<string> collection)
 		{
 			// Parse it out into a set of filenames
-			HashSet<string> Out = new(FileReference.Comparer);
+			HashSet<string> result = new(FileReference.Comparer);
 			foreach (string line in collection)
 			{
 				string trimLine = line.Trim();
 				if (trimLine.Length > 0)
 				{
-					Out.Add(Path.GetFileName(trimLine));
+					result.Add(Path.GetFileName(trimLine));
 				}
 			}
-			return Out;
+			return result;
 		}
 
 		/// <summary>

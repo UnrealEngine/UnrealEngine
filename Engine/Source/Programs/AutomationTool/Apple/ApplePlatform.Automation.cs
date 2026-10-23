@@ -87,7 +87,7 @@ public abstract class ApplePlatform : Platform
 		// a <ProjectName><Type> scheme/target, so we need to use it for the -SingleTarget param, and the scheme we xcodebuild
 		// note: this must match the code in ProjectFileGenerator.cs / AddProjectsForAllTargets, like this:
 		// ProjectFile = FindOrAddProject(GetProjectLocation($"{ProjectName}{EngineTarget.TargetRules!.Type}"), ContentOnlyGameProject.Directory, ...
-		// in the "if (bAllowContentOnlyProjects)" block
+		// in the "if (AllowContentOnlyProjects)" block
 		return $"{GameName}{Target.TargetType}";
 	}
 

@@ -178,19 +178,19 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <param name="inputFile">The dependencies file</param>
 		/// <param name="logger">Logger for output</param>
-		/// <param name="OutModule">The produced module name</param>
+		/// <param name="outModule">The produced module name</param>
 		/// <returns>True if a produced module was found</returns>
-		public bool TryGetProducedModule(FileItem inputFile, ILogger logger, [NotNullWhen(true)] out string? OutModule)
+		public bool TryGetProducedModule(FileItem inputFile, ILogger logger, [NotNullWhen(true)] out string? outModule)
 		{
 			DependencyInfo? info;
 			if (TryGetDependencyInfo(inputFile, logger, out info) && info.ProducedModule != null)
 			{
-				OutModule = info.ProducedModule;
+				outModule = info.ProducedModule;
 				return true;
 			}
 			else
 			{
-				OutModule = null;
+				outModule = null;
 				return false;
 			}
 		}
@@ -200,19 +200,19 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <param name="inputFile">The dependency file to query</param>
 		/// <param name="logger">Logger for output</param>
-		/// <param name="OutImportedModules">List of imported modules</param>
+		/// <param name="outImportedModules">List of imported modules</param>
 		/// <returns>True if a list of imported modules was obtained</returns>
-		public bool TryGetImportedModules(FileItem inputFile, ILogger logger, [NotNullWhen(true)] out List<(string Name, string BMI)>? OutImportedModules)
+		public bool TryGetImportedModules(FileItem inputFile, ILogger logger, [NotNullWhen(true)] out List<(string Name, string BMI)>? outImportedModules)
 		{
 			DependencyInfo? info;
 			if (TryGetDependencyInfo(inputFile, logger, out info))
 			{
-				OutImportedModules = info.ImportedModules;
-				return OutImportedModules != null;
+				outImportedModules = info.ImportedModules;
+				return outImportedModules != null;
 			}
 			else
 			{
-				OutImportedModules = null;
+				outImportedModules = null;
 				return false;
 			}
 		}
@@ -222,19 +222,19 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <param name="inputFile">File to be read</param>
 		/// <param name="logger">Logger for output</param>
-		/// <param name="OutDependencyItems">Receives a list of output items</param>
+		/// <param name="outDependencyItems">Receives a list of output items</param>
 		/// <returns>True if the input file exists and the dependencies were read</returns>
-		public bool TryGetDependencies(FileItem inputFile, ILogger logger, [NotNullWhen(true)] out List<FileItem>? OutDependencyItems)
+		public bool TryGetDependencies(FileItem inputFile, ILogger logger, [NotNullWhen(true)] out List<FileItem>? outDependencyItems)
 		{
 			DependencyInfo? info;
 			if (TryGetDependencyInfo(inputFile, logger, out info))
 			{
-				OutDependencyItems = info.Files;
+				outDependencyItems = info.Files;
 				return true;
 			}
 			else
 			{
-				OutDependencyItems = null;
+				outDependencyItems = null;
 				return false;
 			}
 		}
@@ -248,13 +248,13 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <param name="inputFile">File to be read</param>
 		/// <param name="logger">Logger</param>
-		/// <param name="OutInfo">The dependency info</param>
+		/// <param name="outInfo">The dependency info</param>
 		/// <returns>True if the input file exists and the dependencies were read</returns>
-		private bool TryGetDependencyInfo(FileItem inputFile, ILogger logger, [NotNullWhen(true)] out DependencyInfo? OutInfo)
+		private bool TryGetDependencyInfo(FileItem inputFile, ILogger logger, [NotNullWhen(true)] out DependencyInfo? outInfo)
 		{
 			if (!inputFile.Exists)
 			{
-				OutInfo = null;
+				outInfo = null;
 				return false;
 			}
 
@@ -263,7 +263,7 @@ namespace UnrealBuildTool
 			if (index == -1)
 			{
 				logger.LogWarning("Path {InputPath} is not under intermediate folder", inputFile);
-				OutInfo = null;
+				outInfo = null;
 				return false;
 			}
 
@@ -277,7 +277,7 @@ namespace UnrealBuildTool
 			if (!filterPath.StartsWith(_build))
 			{
 				logger.LogWarning("Path {InputPath} is not under intermediate build folder", inputFile);
-				OutInfo = null;
+				outInfo = null;
 				return false;
 			}
 			filterPath = filterPath.Slice(_build.Length);
@@ -306,7 +306,7 @@ namespace UnrealBuildTool
 			if (partition == null)
 			{
 				logger.LogWarning("CppDependencyCache - There is no partition covering path to {InputPath}!", inputFile);
-				OutInfo = null;
+				outInfo = null;
 				return false;
 			}
 
@@ -322,12 +322,12 @@ namespace UnrealBuildTool
 				catch (Exception ex)
 				{
 					logger.LogDebug("Unable to read {File}:\n{Ex}", inputFile, ExceptionUtils.FormatExceptionDetails(ex));
-					OutInfo = null;
+					outInfo = null;
 					return false;
 				}
 			}
 
-			OutInfo = info;
+			outInfo = info;
 			return true;
 		}
 
@@ -335,17 +335,17 @@ namespace UnrealBuildTool
 		/// Attempts to read the dependencies from the given input file. This static version will not use any caches.
 		/// </summary>
 		/// <param name="inputFile">File to be read</param>
-		/// <param name="OutDependencyItems">Receives a list of output items</param>
+		/// <param name="outDependencyItems">Receives a list of output items</param>
 		/// <returns>True if the input file exists and the dependencies were read</returns>
-		public static bool TryGetDependenciesUncached(FileItem inputFile, [NotNullWhen(true)] out List<FileItem>? OutDependencyItems)
+		public static bool TryGetDependenciesUncached(FileItem inputFile, [NotNullWhen(true)] out List<FileItem>? outDependencyItems)
 		{
 			if (!inputFile.Exists)
 			{
-				OutDependencyItems = null;
+				outDependencyItems = null;
 				return false;
 			}
 
-			OutDependencyItems = ReadDependencyInfo(inputFile).Files;
+			outDependencyItems = ReadDependencyInfo(inputFile).Files;
 			return true;
 		}
 
@@ -581,9 +581,9 @@ namespace UnrealBuildTool
 			{
 				// https://docs.microsoft.com/en-us/cpp/build/reference/sourcedependencies?view=msvc-160&viewFallbackFrom=vs-2019
 
-				JsonObject Object = JsonObject.Read(inputFile.Location);
+				JsonObject jsonObject = JsonObject.Read(inputFile.Location);
 
-				if (!Object.TryGetStringField("Version", out string? versionString))
+				if (!jsonObject.TryGetStringField("Version", out string? versionString))
 				{
 					throw new BuildException(
 						$"Dependency file \"{inputFile.Location}\" does not have have a \"Version\" field.");
@@ -602,7 +602,7 @@ namespace UnrealBuildTool
 				}
 
 				JsonObject? data;
-				if (!Object.TryGetObjectField("Data", out data))
+				if (!jsonObject.TryGetObjectField("Data", out data))
 				{
 					throw new BuildException("Missing 'Data' field in {0}", inputFile);
 				}

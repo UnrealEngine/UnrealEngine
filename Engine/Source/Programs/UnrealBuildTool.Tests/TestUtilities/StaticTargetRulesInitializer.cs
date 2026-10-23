@@ -16,7 +16,7 @@ namespace UnrealBuildTool.Tests.TestUtilities
 		{
 			// Clean any previous runs linger temp folder
 			// Remarks: this is due to target rules modules dll being held by the test process; full cleanup not feasible on existing run
-			string[] subfolders = Directory.GetDirectories(TestDirs.UBTTestFolderRoot, $"{TestDirs.UBTTestFolderPrefix}*", SearchOption.TopDirectoryOnly);
+			string[] subfolders = Directory.GetDirectories(TestDirs.s_ubtTestFolderRoot, $"{TestDirs.UBTTestFolderPrefix}*", SearchOption.TopDirectoryOnly);
 
 			foreach (string folder in subfolders)
 			{

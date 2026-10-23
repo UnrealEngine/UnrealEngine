@@ -19,12 +19,12 @@ namespace UnrealBuildTool.Tests.TestUtilities
 		}
 
 		internal const string UBTTestFolderPrefix = "UBT-Test-";
-		internal static readonly string UBTTestFolderRoot = Path.GetTempPath();
+		internal static readonly string s_ubtTestFolderRoot = Path.GetTempPath();
 
 		internal static SafeTestDirectory Create()
 		{
 			string tempDirName = $"{UBTTestFolderPrefix}{Guid.NewGuid()}";
-			string tempDirPath = Path.Combine(UBTTestFolderRoot, tempDirName);
+			string tempDirPath = Path.Combine(s_ubtTestFolderRoot, tempDirName);
 			return SafeTestDirectory.CreateTestDirectory(tempDirPath);
 		}
 

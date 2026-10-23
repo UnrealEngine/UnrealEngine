@@ -65,7 +65,7 @@ namespace UnrealBuildTool
 
 					if (Options.HasFlag(ClangToolChainOptions.ThinLTODistributed))
 					{
-						if (bSupportsThinLTODistributor)
+						if (SupportsThinLTODistributor)
 						{
 							AddThinLTODistributorArguments(arguments, Info.Clang, linkEnvironment.RootPaths, lldLink: false);
 						}

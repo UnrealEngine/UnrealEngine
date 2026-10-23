@@ -3557,10 +3557,10 @@ namespace UnrealBuildTool
 					}
 					postBuildStepAction.WorkingDirectory = Unreal.EngineSourceDirectory;
 					postBuildStepAction.StatusDescription = String.Format("Executing post build script ({0})", postBuildScript.GetFileName());
-					postBuildStepAction.bCanExecuteRemotely = false;
+					postBuildStepAction.CanExecuteRemotely = false;
 					postBuildStepAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(ReceiptFileName));
 					postBuildStepAction.ProducedItems.Add(FileItem.GetItemByFileReference(outputFile));
-					postBuildStepAction.bCanExecuteInUBA = false;
+					postBuildStepAction.CanExecuteInUBA = false;
 
 					makefile.OutputItems.AddRange(postBuildStepAction.ProducedItems);
 				}
@@ -4179,7 +4179,7 @@ namespace UnrealBuildTool
 				exportsAction.CommandDescription = "GenerateExports";
 				exportsAction.WorkingDirectory = Unreal.EngineSourceDirectory;
 				exportsAction.StatusDescription = name;
-				exportsAction.bCanExecuteRemotely = false; // Can run remotely but is so fast so it would be a waste
+				exportsAction.CanExecuteRemotely = false; // Can run remotely but is so fast so it would be a waste
 				exportsAction.ArtifactMode = ArtifactMode.Enabled;
 				exportsAction.RootPaths = compileEnvironment.RootPaths;
 				exportsAction.CacheBucket = ISPCToolChain.GetCacheBucket(Rules, compileEnvironment);
@@ -4233,7 +4233,7 @@ namespace UnrealBuildTool
 				// Create the action
 				Action writeMetadataAction = makefileBuilder.CreateRecursiveAction<WriteMetadataMode>(ActionType.WriteMetadata, writeMetadataArguments.ToString());
 				writeMetadataAction.StatusDescription = statusDescription;
-				writeMetadataAction.bUseActionHistory = false; // Different files for each target; do not want to invalidate based on this.
+				writeMetadataAction.UseActionHistory = false; // Different files for each target; do not want to invalidate based on this.
 				writeMetadataAction.ProducedItems.UnionWith(producedItems.Select(x => FileItem.GetItemByFileReference(x)));
 				writeMetadataAction.PrerequisiteItems.UnionWith(prerequisiteItems);
 

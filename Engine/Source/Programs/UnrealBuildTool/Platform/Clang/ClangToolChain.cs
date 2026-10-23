@@ -458,9 +458,9 @@ namespace UnrealBuildTool
 						Action compileScoreExtractorAction = MakefileBuilder.CreateAction(ActionType.ParseTimingInfo);
 						compileScoreExtractorAction.WorkingDirectory = Unreal.EngineSourceDirectory;
 						compileScoreExtractorAction.StatusDescription = $"Extracting CompileScore";
-						compileScoreExtractorAction.bCanExecuteRemotely = false;
-						compileScoreExtractorAction.bCanExecuteRemotelyWithSNDBS = false;
-						compileScoreExtractorAction.bCanExecuteInUBA = false; // TODO: Unknown if supported
+						compileScoreExtractorAction.CanExecuteRemotely = false;
+						compileScoreExtractorAction.CanExecuteRemotelyWithSNDBS = false;
+						compileScoreExtractorAction.CanExecuteInUBA = false; // TODO: Unknown if supported
 						compileScoreExtractorAction.PrerequisiteItems.UnionWith(timingJsonFiles);
 						compileScoreExtractorAction.CommandPath = scoreDataExtractor;
 						compileScoreExtractorAction.CommandArguments = $"-clang -verbosity 0 -timelinepack 1000000 -extract -i \"{NormalizeCommandLinePath(makefile.ProjectIntermediateDirectory)}\" -o \"{NormalizeCommandLinePath(compileScoreOutput)}\"";
@@ -500,7 +500,7 @@ namespace UnrealBuildTool
 		/// Whether the linker supports the upstream distributed ThinLTO interface (--thinlto-distributor), added in LLVM 22.
 		/// Platforms whose toolchain versioning diverges from upstream should override.
 		/// </summary>
-		protected virtual bool bSupportsThinLTODistributor => CompilerVersionGreaterOrEqual(22, 0, 0);
+		protected virtual bool SupportsThinLTODistributor => CompilerVersionGreaterOrEqual(22, 0, 0);
 
 		protected static bool IsPreprocessing(CppCompileEnvironment compileEnvironment) =>
 				compileEnvironment.PrecompiledHeaderAction != PrecompiledHeaderAction.Create
@@ -1495,8 +1495,8 @@ namespace UnrealBuildTool
 			ClangSpecificFileActionGraphBuilder graphBuilder = new(Logger);
 			Action action = CompileCPPFile(CompileEnvironment, dummyFile, OutputDir, "<Unknown>", graphBuilder, globalArguments, result);
 			action.PrerequisiteItems.RemoveWhere(file => file.Name.Contains(dummyName, StringComparison.Ordinal));
-			action.bCanExecuteRemotely = !(IsTidying(CompileEnvironment) && StaticAnalyzerClangTidyFix);
-			action.bCanExecuteRemotelyWithSNDBS = action.bCanExecuteRemotely && !CompileEnvironment.BuildLocallyWithSNDBS;
+			action.CanExecuteRemotely = !(IsTidying(CompileEnvironment) && StaticAnalyzerClangTidyFix);
+			action.CanExecuteRemotelyWithSNDBS = action.CanExecuteRemotely && !CompileEnvironment.BuildLocallyWithSNDBS;
 			action.Weight = CompileActionWeight;
 
 			Graph.AddAction(new ClangSpecificFileAction(SourceDir, OutputDir, action));
@@ -1634,17 +1634,17 @@ namespace UnrealBuildTool
 				compileAction.CommandDescription += $" [{readableArch}]";
 			}
 			compileAction.StatusDescription = Path.GetFileName(SourceFile.AbsolutePath);
-			compileAction.bIsClangCompiler = true;
+			compileAction.IsClangCompiler = true;
 
 			// Don't farm out creation of pre-compiled headers as it is the critical path task.
 			if (CompileEnvironment.PrecompiledHeaderAction == PrecompiledHeaderAction.Create)
 			{
-				compileAction.bCanExecuteRemotely = CompileEnvironment.AllowRemotelyCompiledPCHs;
+				compileAction.CanExecuteRemotely = CompileEnvironment.AllowRemotelyCompiledPCHs;
 			}
 			else
 			{
 				// Don't farm out preprocess actions since they are more or less only IO
-				compileAction.bCanExecuteRemotely = !CompileEnvironment.PreprocessOnly;
+				compileAction.CanExecuteRemotely = !CompileEnvironment.PreprocessOnly;
 			}
 
 			compileAction.ArtifactMode = ArtifactMode.Enabled;
@@ -1658,12 +1658,12 @@ namespace UnrealBuildTool
 			if (isTidying)
 			{
 				// clang-tidy writes the dependency file even when the action fails, which would leave the failed action up to date
-				compileAction.bDeleteProducedItemsOnError = true;
+				compileAction.DeleteProducedItemsOnError = true;
 
 				// --fix rewrites the source files, which a cache hit or a remote helper would not do to the local files
 				if (StaticAnalyzerClangTidyFix)
 				{
-					compileAction.bCanExecuteRemotely = false;
+					compileAction.CanExecuteRemotely = false;
 					compileAction.ArtifactMode = ArtifactMode.None;
 
 					// clang-tidy reports fixes it cannot write but still exits with 0
@@ -1673,8 +1673,8 @@ namespace UnrealBuildTool
 
 			if ((IsAnalyzing(CompileEnvironment) || isTidying) && CompileEnvironment.WarningsAsErrors)
 			{
-				compileAction.bForceWarningsAsError = true;
-				compileAction.bDeleteProducedItemsOnError = true;
+				compileAction.ForceWarningsAsError = true;
+				compileAction.DeleteProducedItemsOnError = true;
 			}
 
 			return compileAction;

@@ -260,11 +260,11 @@ namespace UnrealBuildTool
 		/// Attempts to read a config file (or retrieve it from the cache)
 		/// </summary>
 		/// <param name="location">Location of the file to read</param>
-		/// <param name="ConfigFile">On success, receives the parsed config file</param>
+		/// <param name="configFile">On success, receives the parsed config file</param>
 		/// <returns>True if the file exists and was read, false otherwise</returns>
-		internal static bool TryReadFile(FileReference location, [NotNullWhen(true)] out ConfigFile? ConfigFile)
+		internal static bool TryReadFile(FileReference location, [NotNullWhen(true)] out ConfigFile? configFile)
 		{
-			ConfigFile = s_locationToConfigFile.GetOrAdd(location, static location => new Lazy<ConfigFile?>(() =>
+			configFile = s_locationToConfigFile.GetOrAdd(location, static location => new Lazy<ConfigFile?>(() =>
 			{
 				if (FileReference.Exists(location))
 				{
@@ -274,7 +274,7 @@ namespace UnrealBuildTool
 				// Note: it's important to keep the null value here so we don't keep checking for files that don't exist
 				return null;
 			})).Value;
-			return ConfigFile != null;
+			return configFile != null;
 		}
 
 		/// <summary>

@@ -28,21 +28,21 @@ internal static class ActionExtensions
 		writer.WriteValue("CommandVersion", action.CommandVersion);
 		writer.WriteValue("CommandDescription", action.CommandDescription);
 		writer.WriteValue("StatusDescription", action.StatusDescription);
-		writer.WriteValue("bCanExecuteRemotely", action.bCanExecuteRemotely);
-		writer.WriteValue("bCanExecuteRemotelyWithSNDBS", action.bCanExecuteRemotelyWithSNDBS);
-		writer.WriteValue("bCanExecuteRemotelyWithXGE", action.bCanExecuteRemotelyWithXGE);
-		writer.WriteValue("bCanExecuteInUBA", action.bCanExecuteInUBA);
-		writer.WriteValue("bCanExecuteInUBACrossArchitecture", action.bCanExecuteInUBACrossArchitecture);
-		writer.WriteValue("bIsClangCompiler", action.bIsClangCompiler);
-		writer.WriteValue("bDeleteProducedItemsOnError", action.bDeleteProducedItemsOnError);
-		writer.WriteValue("bForceWarningsAsError", action.bForceWarningsAsError);
+		writer.WriteValue("bCanExecuteRemotely", action.CanExecuteRemotely);
+		writer.WriteValue("bCanExecuteRemotelyWithSNDBS", action.CanExecuteRemotelyWithSNDBS);
+		writer.WriteValue("bCanExecuteRemotelyWithXGE", action.CanExecuteRemotelyWithXGE);
+		writer.WriteValue("bCanExecuteInUBA", action.CanExecuteInUBA);
+		writer.WriteValue("bCanExecuteInUBACrossArchitecture", action.CanExecuteInUBACrossArchitecture);
+		writer.WriteValue("bIsClangCompiler", action.IsClangCompiler);
+		writer.WriteValue("bDeleteProducedItemsOnError", action.DeleteProducedItemsOnError);
+		writer.WriteValue("bForceWarningsAsError", action.ForceWarningsAsError);
 		if (!String.IsNullOrWhiteSpace(action.FailureOutputPattern))
 		{
 			writer.WriteValue("FailureOutputPattern", action.FailureOutputPattern);
 		}
-		writer.WriteValue("bShouldOutputStatusDescription", action.bShouldOutputStatusDescription);
-		writer.WriteValue("bShouldOutputLog", action.bShouldOutputLog);
-		writer.WriteValue("bProducesImportLibrary", action.bProducesImportLibrary);
+		writer.WriteValue("bShouldOutputStatusDescription", action.ShouldOutputStatusDescription);
+		writer.WriteValue("bShouldOutputLog", action.ShouldOutputLog);
+		writer.WriteValue("bProducesImportLibrary", action.ProducesImportLibrary);
 		writer.WriteValue("Weight", action.Weight);
 		writer.WriteValue("CacheBucket", action.CacheBucket.Id);
 		if (action.CacheBucket.Key != null)

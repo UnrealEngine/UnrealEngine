@@ -227,11 +227,11 @@ namespace UnrealBuildTool
 					if (usePortableToolchain)
 					{
 						compileAction.CommandPath = PortableToolchain!.ClangPath!;
-						compileAction.bCanExecuteInUBACrossArchitecture = true;
+						compileAction.CanExecuteInUBACrossArchitecture = true;
 					}
 					else
 					{
-						compileAction.bCanExecuteInUBACrossArchitecture = false;
+						compileAction.CanExecuteInUBACrossArchitecture = false;
 					}
 				}
 			}
@@ -241,7 +241,7 @@ namespace UnrealBuildTool
 				compileAction.PrerequisiteItems.UnionWith(frameworkTokenFiles);
 
 				// swiftc always comes from the local Xcode, so no other kind of helper can run it
-				compileAction.bCanExecuteInUBACrossArchitecture = false;
+				compileAction.CanExecuteInUBACrossArchitecture = false;
 			}
 	
 			return result;
@@ -376,7 +376,7 @@ namespace UnrealBuildTool
 				unzipAction.ProducedItems.UnionWith(producedItems);
 				unzipAction.DeleteItems.UnionWith(producedItems);
 				unzipAction.StatusDescription = inputFile.Name;
-				unzipAction.bCanExecuteRemotely = false;
+				unzipAction.CanExecuteRemotely = false;
 			}
 			return framework.ExtractedTokenFile!;
 		}
@@ -789,9 +789,9 @@ namespace UnrealBuildTool
 				compileAction.CommandDescription += $" [{readableArch}]";
 			}
 			compileAction.StatusDescription = String.Join(" ", inputFiles.Select(x => x.Name));
-			compileAction.bIsClangCompiler = true;
-			compileAction.bCanExecuteRemotely = true;
-			compileAction.bCanExecuteInUBA = false;
+			compileAction.IsClangCompiler = true;
+			compileAction.CanExecuteRemotely = true;
+			compileAction.CanExecuteInUBA = false;
 
 			if (compileEnvironment.ForceIncludeFiles.Count > 0)
 			{
@@ -844,9 +844,9 @@ namespace UnrealBuildTool
 			}
 
 			headerAction.WorkingDirectory = Unreal.EngineSourceDirectory;
-			headerAction.bIsClangCompiler = true;
-			headerAction.bCanExecuteRemotely = true;
-			headerAction.bCanExecuteInUBA = false;
+			headerAction.IsClangCompiler = true;
+			headerAction.CanExecuteRemotely = true;
+			headerAction.CanExecuteInUBA = false;
 			return headerAction;
 		}
 
@@ -885,7 +885,7 @@ namespace UnrealBuildTool
 				stripAction.PrerequisiteItems.Add(Executable);
 				stripAction.PrerequisiteItems.UnionWith(outputFiles);
 				stripAction.StatusDescription = $"Stripping symbols from {Executable.AbsolutePath}";
-				stripAction.bCanExecuteRemotely = false;
+				stripAction.CanExecuteRemotely = false;
 				
 				// Construct the strip command we want to execute
 				string command = $"\"{stripProcessInfo.FileName}\" {stripCommandArguments}";

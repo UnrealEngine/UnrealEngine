@@ -294,15 +294,15 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <param name="manifestFileName">Path to the manifest</param>
 		/// <param name="logger"></param>
-		/// <param name="Manifest">If successful, receives the manifest that was read</param>
+		/// <param name="manifest">If successful, receives the manifest that was read</param>
 		/// <returns>True if the manifest was read correctly, false otherwise</returns>
-		public static bool TryReadManifest(FileReference manifestFileName, ILogger logger, [NotNullWhen(true)] out ModuleManifest? Manifest)
+		public static bool TryReadManifest(FileReference manifestFileName, ILogger logger, [NotNullWhen(true)] out ModuleManifest? manifest)
 		{
 			if (FileReference.Exists(manifestFileName))
 			{
 				try
 				{
-					Manifest = ModuleManifest.Read(manifestFileName);
+					manifest = ModuleManifest.Read(manifestFileName);
 					return true;
 				}
 				catch (Exception ex)
@@ -312,7 +312,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			Manifest = null;
+			manifest = null;
 			return false;
 		}
 

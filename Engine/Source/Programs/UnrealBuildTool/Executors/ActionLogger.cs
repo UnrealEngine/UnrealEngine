@@ -20,7 +20,7 @@ namespace UnrealBuildTool
 		public string GetDescription()
 		{
 			string commandDescription = Action.CommandDescription ?? Action.CommandPath.GetFileNameWithoutExtension();
-			string status = Action.bShouldOutputStatusDescription || (LogLines.Count == 0) ? Action.StatusDescription : LogLines[0].Text;
+			string status = Action.ShouldOutputStatusDescription || (LogLines.Count == 0) ? Action.StatusDescription : LogLines[0].Text;
 			string description = $"{commandDescription} {status}".Trim();
 
 			if (!String.IsNullOrEmpty(AdditionalDescription))
@@ -244,11 +244,11 @@ namespace UnrealBuildTool
 
 				s_previousLineLength = message.Length;
 
-				bool messageIsError = !action.bShouldOutputStatusDescription && logLines.Count != 0 && logLines[0].IsError;
+				bool messageIsError = !action.ShouldOutputStatusDescription && logLines.Count != 0 && logLines[0].IsError;
 				_writeToolOutput(message, messageIsError);
-				if (action.bShouldOutputLog)
+				if (action.ShouldOutputLog)
 				{
-					for (int lineIndex = action.bShouldOutputStatusDescription ? 0 : 1; lineIndex < logLines.Count; ++lineIndex)
+					for (int lineIndex = action.ShouldOutputStatusDescription ? 0 : 1; lineIndex < logLines.Count; ++lineIndex)
 					{
 						ActionOutputLine line = logLines[lineIndex];
 						// suppress library creation messages when writing compact output
@@ -278,7 +278,7 @@ namespace UnrealBuildTool
 
 					// If we have an error code but no output, chances are the tool crashed.  Generate more detailed information to let the
 					// user know something went wrong.
-					if (logLines == null || logLines.Count <= (action.bShouldOutputStatusDescription ? 0 : 1))
+					if (logLines == null || logLines.Count <= (action.ShouldOutputStatusDescription ? 0 : 1))
 					{
 						Logger.LogError("{TargetDetails} {Description}: Exited with error code {ExitCode} {ExitCodeStr}. The build will fail.", targetDetails, description, exitCode, exitCodeStr);
 						Logger.LogInformation("{TargetDetails} {Description}: WorkingDirectory {WorkingDirectory}", targetDetails, description, action.WorkingDirectory);

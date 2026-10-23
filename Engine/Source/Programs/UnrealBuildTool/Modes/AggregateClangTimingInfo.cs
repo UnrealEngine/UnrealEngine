@@ -3,6 +3,7 @@
 using System.Collections.Concurrent;
 using System.IO.Compression;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 
@@ -16,21 +17,31 @@ namespace UnrealBuildTool
 		public static string Name => "AggregateClangTimingInfo";
 		public static ToolModeOptions Options => ToolModeOptions.None;
 
+		// The JSON property names are the keys clang writes for -ftime-trace
 		public class ClangTrace
 		{
 			public class TraceEvent
 			{
-				public long pid { get; set; }
-				public long tid { get; set; }
-				public string? ph { get; set; }
-				public long ts { get; set; }
-				public long dur { get; set; }
-				public string? name { get; set; }
-				public Dictionary<string, object>? args { get; set; }
+				[JsonPropertyName("pid")]
+				public long ProcessId { get; set; }
+				[JsonPropertyName("tid")]
+				public long ThreadId { get; set; }
+				[JsonPropertyName("ph")]
+				public string? Phase { get; set; }
+				[JsonPropertyName("ts")]
+				public long Timestamp { get; set; }
+				[JsonPropertyName("dur")]
+				public long Duration { get; set; }
+				[JsonPropertyName("name")]
+				public string? Name { get; set; }
+				[JsonPropertyName("args")]
+				public Dictionary<string, object>? Arguments { get; set; }
 			}
 
-			public List<TraceEvent>? traceEvents { get; set; }
-			public long beginningOfTime { get; set; }
+			[JsonPropertyName("traceEvents")]
+			public List<TraceEvent>? TraceEvents { get; set; }
+			[JsonPropertyName("beginningOfTime")]
+			public long BeginningOfTime { get; set; }
 		}
 
 		public class TraceData
@@ -68,26 +79,26 @@ namespace UnrealBuildTool
 			{
 				SourceFile = inputFile;
 
-				TotalExecuteCompiler = trace?.traceEvents?.FindLast(x => String.Equals(x.name, "Total ExecuteCompiler", StringComparison.Ordinal))?.dur ?? 0;
+				TotalExecuteCompiler = trace?.TraceEvents?.FindLast(x => String.Equals(x.Name, "Total ExecuteCompiler", StringComparison.Ordinal))?.Duration ?? 0;
 
 				// Subset of execute compiler
-				TotalFrontend = trace?.traceEvents?.FindLast(x => String.Equals(x.name, "Total Frontend", StringComparison.Ordinal))?.dur ?? 0;
-				TotalBackend = trace?.traceEvents?.FindLast(x => String.Equals(x.name, "Total Backend", StringComparison.Ordinal))?.dur ?? 0;
+				TotalFrontend = trace?.TraceEvents?.FindLast(x => String.Equals(x.Name, "Total Frontend", StringComparison.Ordinal))?.Duration ?? 0;
+				TotalBackend = trace?.TraceEvents?.FindLast(x => String.Equals(x.Name, "Total Backend", StringComparison.Ordinal))?.Duration ?? 0;
 
 				// Subset of frontend
-				TotalSource = trace?.traceEvents?.FindLast(x => String.Equals(x.name, "Total Source", StringComparison.Ordinal))?.dur ?? 0;
-				TotalInstantiateFunction = trace?.traceEvents?.FindLast(x => String.Equals(x.name, "Total InstantiateFunction", StringComparison.Ordinal))?.dur ?? 0;
-				TotalCodeGenFunction = trace?.traceEvents?.FindLast(x => String.Equals(x.name, "Total CodeGen Function", StringComparison.Ordinal))?.dur ?? 0;
+				TotalSource = trace?.TraceEvents?.FindLast(x => String.Equals(x.Name, "Total Source", StringComparison.Ordinal))?.Duration ?? 0;
+				TotalInstantiateFunction = trace?.TraceEvents?.FindLast(x => String.Equals(x.Name, "Total InstantiateFunction", StringComparison.Ordinal))?.Duration ?? 0;
+				TotalCodeGenFunction = trace?.TraceEvents?.FindLast(x => String.Equals(x.Name, "Total CodeGen Function", StringComparison.Ordinal))?.Duration ?? 0;
 
 				// Subset of backend
-				TotalModuleToFunctionPassAdaptor = trace?.traceEvents?.FindLast(x => String.Equals(x.name, "Total ModuleToFunctionPassAdaptor", StringComparison.Ordinal))?.dur ?? 0;
-				TotalModuleInlinerWrapperPass = trace?.traceEvents?.FindLast(x => String.Equals(x.name, "Total ModuleInlinerWrapperPass", StringComparison.Ordinal))?.dur ?? 0;
-				TotalOptModule = trace?.traceEvents?.FindLast(x => String.Equals(x.name, "Total OptModule", StringComparison.Ordinal))?.dur ?? 0;
+				TotalModuleToFunctionPassAdaptor = trace?.TraceEvents?.FindLast(x => String.Equals(x.Name, "Total ModuleToFunctionPassAdaptor", StringComparison.Ordinal))?.Duration ?? 0;
+				TotalModuleInlinerWrapperPass = trace?.TraceEvents?.FindLast(x => String.Equals(x.Name, "Total ModuleInlinerWrapperPass", StringComparison.Ordinal))?.Duration ?? 0;
+				TotalOptModule = trace?.TraceEvents?.FindLast(x => String.Equals(x.Name, "Total OptModule", StringComparison.Ordinal))?.Duration ?? 0;
 
 				// Frontend entry counts
-				SourceEntries = trace?.traceEvents?.Where(x => String.Equals(x.name, "Source", StringComparison.Ordinal)).LongCount() ?? 0;
-				InstantiateFunctionEntries = trace?.traceEvents?.Where(x => String.Equals(x.name, "InstantiateFunction", StringComparison.Ordinal)).LongCount() ?? 0;
-				CodeGenFunctionEntries = trace?.traceEvents?.Where(x => String.Equals(x.name, "CodeGen Function", StringComparison.Ordinal)).LongCount() ?? 0;
+				SourceEntries = trace?.TraceEvents?.Where(x => String.Equals(x.Name, "Source", StringComparison.Ordinal)).LongCount() ?? 0;
+				InstantiateFunctionEntries = trace?.TraceEvents?.Where(x => String.Equals(x.Name, "InstantiateFunction", StringComparison.Ordinal)).LongCount() ?? 0;
+				CodeGenFunctionEntries = trace?.TraceEvents?.Where(x => String.Equals(x.Name, "CodeGen Function", StringComparison.Ordinal)).LongCount() ?? 0;
 
 				// Other
 				ObjectBytes = GetObjectSize();
@@ -200,18 +211,18 @@ namespace UnrealBuildTool
 				List<ClangTrace> clangTraces = [.. rawTraceData];
 
 				Dictionary<FileReference, List<long>> sources = [];
-				foreach (ClangTrace clangTrace in clangTraces.Where(x => x.traceEvents != null))
+				foreach (ClangTrace clangTrace in clangTraces.Where(x => x.TraceEvents != null))
 				{
-					foreach (ClangTrace.TraceEvent Event in clangTrace.traceEvents!.Where(x => String.Equals(x.name, "Source", StringComparison.Ordinal) && x.args?.ContainsKey("detail") == true))
+					foreach (ClangTrace.TraceEvent traceEvent in clangTrace.TraceEvents!.Where(x => String.Equals(x.Name, "Source", StringComparison.Ordinal) && x.Arguments?.ContainsKey("detail") == true))
 					{
-						FileReference sourceFile = new(Event.args!["detail"].ToString()!);
+						FileReference sourceFile = new(traceEvent.Arguments!["detail"].ToString()!);
 						if (!sources.TryGetValue(sourceFile, out List<long>? value))
 						{
 							value = [];
 							sources.Add(sourceFile, value);
 						}
 
-						value.Add(Event.dur);
+						value.Add(traceEvent.Duration);
 					}
 				}
 

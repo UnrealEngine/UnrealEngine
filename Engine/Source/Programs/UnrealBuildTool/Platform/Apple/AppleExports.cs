@@ -14,9 +14,9 @@ namespace UnrealBuildTool
 #pragma warning disable CA1823 // unused private fields - This will be removed in a future version
 #pragma warning disable IDE0052 //  unused private member - This will be removed in a future version
 		[Obsolete("Deprecated in UE5.8. Modern Xcode is now the only option")]
-		private static readonly bool ForceModernXcode = Environment.CommandLine.Contains("-modernxcode", StringComparison.OrdinalIgnoreCase);
+		private static readonly bool s_forceModernXcode = Environment.CommandLine.Contains("-modernxcode", StringComparison.OrdinalIgnoreCase);
 		[Obsolete("Deprecated in UE5.8. Legacy Xcode is no longer supported")]
-		private static readonly bool ForceLegacyXcode = Environment.CommandLine.Contains("-legacy xcode", StringComparison.OrdinalIgnoreCase);
+		private static readonly bool s_forceLegacyXcode = Environment.CommandLine.Contains("-legacy xcode", StringComparison.OrdinalIgnoreCase);
 #pragma warning restore IDE0052
 #pragma warning restore CA1823
 

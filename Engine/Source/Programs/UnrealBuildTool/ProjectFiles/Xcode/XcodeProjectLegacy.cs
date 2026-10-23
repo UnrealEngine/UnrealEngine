@@ -1379,7 +1379,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 			content.Append("/* End XCBuildConfiguration section */" + ProjectFileGenerator.NewLine + ProjectFileGenerator.NewLine);
 		}
 
-		private static void AppendXCConfigurationList(StringBuilder content, string typeName, string targetName, string configListGuid, Dictionary<string, XcodeBuildConfig> buildConfigs, string Default = "Development")
+		private static void AppendXCConfigurationList(StringBuilder content, string typeName, string targetName, string configListGuid, Dictionary<string, XcodeBuildConfig> buildConfigs, string defaultValue = "Development")
 		{
 			content.Append("\t\t" + configListGuid + " /* Build configuration list for " + typeName + " \"" + targetName + "\" */ = {" + ProjectFileGenerator.NewLine);
 			content.Append("\t\t\tisa = XCConfigurationList;" + ProjectFileGenerator.NewLine);
@@ -1390,7 +1390,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 			}
 			content.Append("\t\t\t);" + ProjectFileGenerator.NewLine);
 			content.Append("\t\t\tdefaultConfigurationIsVisible = 0;" + ProjectFileGenerator.NewLine);
-			content.Append("\t\t\tdefaultConfigurationName = " + Default + ";" + ProjectFileGenerator.NewLine);
+			content.Append("\t\t\tdefaultConfigurationName = " + defaultValue + ";" + ProjectFileGenerator.NewLine);
 			content.Append("\t\t};" + ProjectFileGenerator.NewLine);
 		}
 

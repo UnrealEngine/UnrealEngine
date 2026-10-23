@@ -474,7 +474,7 @@ namespace UnrealBuildTool
 				lipoAction.CommandVersion = Info.ClangVersionString;
 				lipoAction.CommandArguments = String.Join(" ", perArchOutputFiles.Select(x => $"\"{x}\"")) + $" -create -output \"{outputFileItem.AbsolutePath}\"";
 				lipoAction.StatusDescription = Path.GetFileName(outputFileItem.AbsolutePath);
-				lipoAction.bCanExecuteRemotely = false;
+				lipoAction.CanExecuteRemotely = false;
 			}
 			else
 			{
@@ -532,8 +532,8 @@ namespace UnrealBuildTool
 			string arch = UnrealArchitectureConfig.ForPlatform(UnrealTargetPlatform.Mac).ConvertToReadableArchitecture(linkEnvironment.Architecture);
 			linkAction.CommandDescription = $"{(buildImportLibraryOnly ? "LinkStub" : "Link")} [{arch}]";
 			linkAction.CommandVersion = Info.ClangVersionString;
-			linkAction.bProducesImportLibrary = buildImportLibraryOnly || linkEnvironment.IsBuildingDLL;
-			linkAction.bCanExecuteInUBA = true;
+			linkAction.ProducesImportLibrary = buildImportLibraryOnly || linkEnvironment.IsBuildingDLL;
+			linkAction.CanExecuteInUBA = true;
 			linkAction.CacheBucket = GetCacheBucket(Target, linkEnvironment);
 			linkAction.ArtifactMode = ArtifactMode.Enabled;
 			// Cached links restore only declared outputs, which don't include the retained LTO objects.
@@ -560,7 +560,7 @@ namespace UnrealBuildTool
 
 			// Tell the action that we're building an import library here and it should conditionally be
 			// ignored as a prerequisite for other actions
-			linkAction.bProducesImportLibrary = buildImportLibraryOnly || linkEnvironment.IsBuildingDLL;
+			linkAction.ProducesImportLibrary = buildImportLibraryOnly || linkEnvironment.IsBuildingDLL;
 
 			// Add the output file as a production of the link action.
 			FileItem outputFile;
@@ -808,7 +808,7 @@ namespace UnrealBuildTool
 			linkAction.CommandArguments = responseFileArgument;
 
 			// Only execute linking on the local Mac.
-			linkAction.bCanExecuteRemotely = false;
+			linkAction.CanExecuteRemotely = false;
 
 			linkAction.StatusDescription = Path.GetFileName(outputFile.AbsolutePath);
 
@@ -898,7 +898,7 @@ namespace UnrealBuildTool
 			genDebugAction.ProducedItems.Add(outputFile);
 			genDebugAction.CommandDescription = "";
 			genDebugAction.StatusDescription = "Generating " + Path.GetFileName(binaryPath);
-			genDebugAction.bCanExecuteRemotely = false;
+			genDebugAction.CanExecuteRemotely = false;
 
 			return outputFile;
 		}
@@ -937,8 +937,8 @@ namespace UnrealBuildTool
 							}
 							binaryPath = Path.Combine(binaryPath, buildProductPair.Key.GetFileName());
 							binaryPath = Path.ChangeExtension(binaryPath, dsymExtension);
-							FileReference Ref = new(binaryPath);
-							BuildProducts[Ref] = BuildProductType.SymbolFile;
+							FileReference binaryFile = new(binaryPath);
+							BuildProducts[binaryFile] = BuildProductType.SymbolFile;
 						}
 					}
 					else if (buildProductPair.Value == BuildProductType.SymbolFile && buildProductPair.Key.FullName.Contains(".app", StringComparison.Ordinal))

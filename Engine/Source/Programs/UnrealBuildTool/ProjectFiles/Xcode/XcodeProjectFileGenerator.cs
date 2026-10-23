@@ -22,9 +22,9 @@ namespace UnrealBuildTool
 		/// <summary>
 		///  Xcode makes a project per target, for modern to be able to pull in Cooked data
 		/// </summary>
-		protected override bool bMakeProjectPerTarget => true;
-		protected override bool bAllowContentOnlyProjects => true;
-		protected override bool bAllowMultiModuleReference => true;
+		protected override bool MakeProjectPerTarget => true;
+		protected override bool AllowContentOnlyProjects => true;
+		protected override bool AllowMultiModuleReference => true;
 
 		public DirectoryReference? XCWorkspace;
 
@@ -92,7 +92,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		protected override List<UnrealTargetPlatform> GetIntelliSensePlatforms()
 		{
-			if (bMakeProjectPerTarget)
+			if (MakeProjectPerTarget)
 			{
 				// For now just allow indexing to work on Mac and IOS, enabling too many will make GPF and workspaces even slower
 				return [UnrealTargetPlatform.Mac, UnrealTargetPlatform.IOS];
@@ -219,7 +219,7 @@ namespace UnrealBuildTool
 			// unfortunately, we can't read the project configs now because we don't have enough information to 
 			// find the .uproject file for that would make this project (we could change the high level to pass it 
 			// down but it would touch all project generators - not worth it if we end up removing the legacy)
-			return new XcodeProjectXcconfig.XcodeProjectFile(InitFilePath, BaseDir, _forDistribution, _noEntitlements, _bundleIdentifier, _appName, bMakeProjectPerTarget, SingleTargetName);
+			return new XcodeProjectXcconfig.XcodeProjectFile(InitFilePath, BaseDir, _forDistribution, _noEntitlements, _bundleIdentifier, _appName, MakeProjectPerTarget, SingleTargetName);
 		}
 
 		private static bool WriteWorkspaceSettingsFile(string path, ILogger logger)

@@ -101,21 +101,21 @@ namespace UnrealBuildTool
 		/// <returns>The receipt that was read</returns>
 		public static ModuleManifest Read(FileReference FileName)
 		{
-			JsonObject Object = JsonObject.Read(FileName);
+			JsonObject jsonObject = JsonObject.Read(FileName);
 
-			ModuleManifest receipt = new(Object.GetStringField("BuildId"));
+			ModuleManifest receipt = new(jsonObject.GetStringField("BuildId"));
 
-			if (Object.TryGetStringField("Compiler", out string? compilerName) && Enum.TryParse(compilerName, out WindowsCompiler compiler) && Enum.IsDefined(compiler))
+			if (jsonObject.TryGetStringField("Compiler", out string? compilerName) && Enum.TryParse(compilerName, out WindowsCompiler compiler) && Enum.IsDefined(compiler))
 			{
 				receipt.Compiler = compiler;
 			}
 
-			if (Object.TryGetStringField("CompilerVersion", out string? compilerVersionName) && VersionNumber.TryParse(compilerVersionName, out VersionNumber? compilerVersion))
+			if (jsonObject.TryGetStringField("CompilerVersion", out string? compilerVersionName) && VersionNumber.TryParse(compilerVersionName, out VersionNumber? compilerVersion))
 			{
 				receipt.CompilerVersion = compilerVersion;
 			}
 
-			JsonObject modules = Object.GetObjectField("Modules");
+			JsonObject modules = jsonObject.GetObjectField("Modules");
 			foreach (string moduleName in modules.KeyNames)
 			{
 				receipt.ModuleNameToFileName.Add(moduleName, modules.GetStringField(moduleName));

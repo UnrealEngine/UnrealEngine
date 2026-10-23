@@ -1727,13 +1727,13 @@ namespace UnrealBuildTool
 		/// <param name="compilerVersion">The minimum compiler version to use</param>
 		/// <param name="architecture">Architecture that is required</param>
 		/// <param name="logger">Logger for output</param>
-		/// <param name="OutToolChainVersion">Receives the chosen toolchain version</param>
-		/// <param name="OutToolChainDir">Receives the directory containing the toolchain</param>
+		/// <param name="outToolChainVersion">Receives the chosen toolchain version</param>
+		/// <param name="outToolChainDir">Receives the directory containing the toolchain</param>
 		/// <param name="outRedistDir">Receives the optional directory containing redistributable components</param>
 		/// <returns>True if the toolchain directory was found correctly</returns>
-		public static bool TryGetToolChainDir(WindowsCompiler compiler, string? compilerVersion, UnrealArch architecture, ILogger logger, [NotNullWhen(true)] out VersionNumber? OutToolChainVersion, [NotNullWhen(true)] out DirectoryReference? OutToolChainDir, out DirectoryReference? outRedistDir)
+		public static bool TryGetToolChainDir(WindowsCompiler compiler, string? compilerVersion, UnrealArch architecture, ILogger logger, [NotNullWhen(true)] out VersionNumber? outToolChainVersion, [NotNullWhen(true)] out DirectoryReference? outToolChainDir, out DirectoryReference? outRedistDir)
 		{
-			return MicrosoftPlatformSDK.TryGetToolChainDir(compiler, compilerVersion, architecture, logger, out OutToolChainVersion, out OutToolChainDir, out outRedistDir);
+			return MicrosoftPlatformSDK.TryGetToolChainDir(compiler, compilerVersion, architecture, logger, out outToolChainVersion, out outToolChainDir, out outRedistDir);
 		}
 
 		public static string GetArchitectureName(UnrealArch arch)
@@ -1742,9 +1742,9 @@ namespace UnrealBuildTool
 		}
 
 		[SupportedOSPlatform("windows")]
-		public static bool TryGetWindowsSdkDir(string? desiredVersion, ILogger logger, [NotNullWhen(true)] out VersionNumber? OutSdkVersion, [NotNullWhen(true)] out DirectoryReference? OutSdkDir)
+		public static bool TryGetWindowsSdkDir(string? desiredVersion, ILogger logger, [NotNullWhen(true)] out VersionNumber? outSdkVersion, [NotNullWhen(true)] out DirectoryReference? outSdkDir)
 		{
-			return MicrosoftPlatformSDK.TryGetWindowsSdkDir(desiredVersion, logger, out OutSdkVersion, out OutSdkDir);
+			return MicrosoftPlatformSDK.TryGetWindowsSdkDir(desiredVersion, logger, out outSdkVersion, out outSdkDir);
 		}
 
 		/// <summary>

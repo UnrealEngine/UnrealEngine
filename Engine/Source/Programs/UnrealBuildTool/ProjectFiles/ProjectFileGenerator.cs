@@ -406,17 +406,17 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// If true, this generator wants to have a project for each target type (UnrealGame, UnrealEditor, etc) and has only the straight configs (Debug, Development)
 		/// </summary>
-		protected virtual bool bMakeProjectPerTarget => false;
+		protected virtual bool MakeProjectPerTarget => false;
 
 		/// <summary>
-		/// If true, this generator will add modules to multiple suitable projects (i.e. QAGame.Build.cs will be added to both QAGame and QAGameEditor), only makes sense when bMakeProjectPerTarget is true
+		/// If true, this generator will add modules to multiple suitable projects (i.e. QAGame.Build.cs will be added to both QAGame and QAGameEditor), only makes sense when MakeProjectPerTarget is true
 		/// </summary>
-		protected virtual bool bAllowMultiModuleReference => false;
+		protected virtual bool AllowMultiModuleReference => false;
 
 		/// <summary>
 		/// If true, the project generator will allow conetnt-only projects for games with no targets, when generating for a single game target with -game
 		/// </summary>
-		protected virtual bool bAllowContentOnlyProjects => false;
+		protected virtual bool AllowContentOnlyProjects => false;
 
 		/// <summary>
 		/// Relative path to the directory where the primary project file will be saved to
@@ -431,12 +431,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Name of the UE engine project that contains all of the engine code, config files and other files
 		/// </summary>
-		public string EngineProjectFileNameBase => bMakeProjectPerTarget ? "UnrealGame" : EngineRulesAssemblyName;
+		public string EngineProjectFileNameBase => MakeProjectPerTarget ? "UnrealGame" : EngineRulesAssemblyName;
 
 		/// <summary>
 		/// Name of the UE engine project that contains all of the engine code, config files and other files
 		/// </summary>
-		public string EngineEditorProjectFileNameBase => bMakeProjectPerTarget ? "UnrealEditor" : EngineRulesAssemblyName;
+		public string EngineEditorProjectFileNameBase => MakeProjectPerTarget ? "UnrealEditor" : EngineRulesAssemblyName;
 
 		/// <summary>
 		/// When ProjectsAreIntermediate is true, this is the directory to store generated project files
@@ -1063,7 +1063,7 @@ namespace UnrealBuildTool
 				// Set the project file name
 				PrimaryProjectName = OnlyGameProject.GetFileNameWithoutExtension();
 
-				if (!bAllowContentOnlyProjects && !DirectoryReference.Exists(DirectoryReference.Combine(PrimaryProjectPath, "Source")))
+				if (!AllowContentOnlyProjects && !DirectoryReference.Exists(DirectoryReference.Combine(PrimaryProjectPath, "Source")))
 				{
 					if (!DirectoryReference.Exists(DirectoryReference.Combine(PrimaryProjectPath, "Intermediate", "Source")))
 					{
@@ -1174,7 +1174,7 @@ namespace UnrealBuildTool
 			}
 
 			// before we detect targets, if we allow hybrid content only projects, look for hybrid projects and create .Target.cs files as needed
-			if (bAllowContentOnlyProjects)
+			if (AllowContentOnlyProjects)
 			{
 				foreach (FileReference gameUProjectFile in allGameProjects)
 				{
@@ -1463,7 +1463,7 @@ namespace UnrealBuildTool
 						{
 							// Only bother with the editor target.  We want to make sure that definitions are setup to be as inclusive as possible
 							// for good quality IntelliSense.  For example, we want WITH_EDITORONLY_DATA=1, so using the editor targets works well.
-							if (bMakeProjectPerTarget || engineTarget.TargetRules!.Type == TargetType.Editor) // @todo <-- try removing first term
+							if (MakeProjectPerTarget || engineTarget.TargetRules!.Type == TargetType.Editor) // @todo <-- try removing first term
 							{
 								intelliSenseTargetFiles.Add((engineProject, engineTarget));
 							}
@@ -1491,7 +1491,7 @@ namespace UnrealBuildTool
 						{
 							// Only bother with the editor target.  We want to make sure that definitions are setup to be as inclusive as possible
 							// for good quality IntelliSense.  For example, we want WITH_EDITORONLY_DATA=1, so using the editor targets works well.
-							if (bMakeProjectPerTarget || projectTarget.TargetRules!.Type == TargetType.Editor)
+							if (MakeProjectPerTarget || projectTarget.TargetRules!.Type == TargetType.Editor)
 							{
 								intelliSenseTargetFiles.Add((gameProject, projectTarget));
 							}
@@ -2980,7 +2980,7 @@ namespace UnrealBuildTool
 					}
 					else
 					{
-						Debug.Assert(bAllowMultiModuleReference, "ProjectFileGenerator assert", $"Unexpected multi projects for module {curModuleFile.GetFileName()}");
+						Debug.Assert(AllowMultiModuleReference, "ProjectFileGenerator assert", $"Unexpected multi projects for module {curModuleFile.GetFileName()}");
 						// e.g. QAGame module would be add to both QAGame.xcodeproj and QAGameEditor.xcodeproj, use the game project for module map, this way IOS workspace can have indexing
 						ProjectFile? editorProjectFile = projectFiles.FirstOrDefault(x => x.ProjectTargets.Any(x => x.TargetRules!.Type == TargetType.Game));
 						// if no game, then try client
@@ -3072,7 +3072,7 @@ namespace UnrealBuildTool
 					{
 						string projectToAddTo = referencingProject.GetFileNameWithoutExtension();
 						// if we are making a project for each target, there won't be a project named for the game, so add it to the Editor project
-						if (bMakeProjectPerTarget)
+						if (MakeProjectPerTarget)
 						{
 							string? defaultEditorTarget = GetProjectDefaultTargetNameForType(referencingProject.Directory, TargetType.Editor);
 							projectToAddTo = defaultEditorTarget ?? projectToAddTo + "Editor";
@@ -3210,7 +3210,7 @@ namespace UnrealBuildTool
 						baseFolder = projectInfo.Directory;
 
 						// if we are in SingleTargetMode, then skip this and just put it into the project's projet
-						if (bMakeProjectPerTarget && !isTemporaryModule)
+						if (MakeProjectPerTarget && !isTemporaryModule)
 						{
 							if (SingleTargetName != null)
 							{
@@ -3220,7 +3220,7 @@ namespace UnrealBuildTool
 
 							ModuleDescriptor? curModuleDescriptor = gameDescriptor.Modules?.FirstOrDefault(x => x.Name == curModuleFile.GetFileNameWithoutAnyExtensions());
 
-							// find the project that the module is under, and has a TargetType target (useful with bMakeProjectPerTarget)
+							// find the project that the module is under, and has a TargetType target (useful with MakeProjectPerTarget)
 							foreach (Lazy<ProjectFile> pair in ProjectFileMap.Values)
 							{
 								FileReference targetFile = ((ProjectTarget)pair.Value.ProjectTargets[0]).TargetFilePath;
@@ -3251,7 +3251,7 @@ namespace UnrealBuildTool
 							}
 							if (foundProjects.Count > 0)
 							{
-								if (bAllowMultiModuleReference)
+								if (AllowMultiModuleReference)
 								{
 									return foundProjects;
 								}
@@ -3316,7 +3316,7 @@ namespace UnrealBuildTool
 
 				string projectToAddTo = projectFileRef.GetFileNameWithoutExtension();
 				// if we are making a project for each target, there won't be a project named for the game, so add it to the Editor project
-				if (bMakeProjectPerTarget)
+				if (MakeProjectPerTarget)
 				{
 					string? defaultEditorTarget = GetProjectDefaultTargetNameForType(baseFolder, TargetType.Editor);
 					projectToAddTo = defaultEditorTarget ?? projectToAddTo + "Editor";
@@ -3504,13 +3504,13 @@ namespace UnrealBuildTool
 				}
 			});
 
-			// when using bMakeProjectPerTarget, the name of the on-disk project file will be named after the target's Name
+			// when using MakeProjectPerTarget, the name of the on-disk project file will be named after the target's Name
 			// property. This can conflict if, say, a game has a target that uses the same name as an Engine project, since both
 			// will generate projects with the same name. This looks for conflicts, and lower down in this function, will
 			// use the .Target.cs filename instead of the target's Name property, for the project name (as seen on disk and in the
 			// solution).
 			Dictionary<FileReference, string> perTargetProjectNames = [];
-			if (bMakeProjectPerTarget)
+			if (MakeProjectPerTarget)
 			{
 				// for each project, remember the name to use below (either TargetRules.Name or TargetInfo.TargetName), after grouping by Name
 				foreach (IGrouping<string, FileReference> group in targetInfos.ToLookup(x => x.Value.TargetRulesObject.Name, x => x.Key, StringComparer.OrdinalIgnoreCase))
@@ -3555,7 +3555,7 @@ namespace UnrealBuildTool
 				FileReference projectFilePath;
 				DirectoryReference baseFolder;
 
-				if (bMakeProjectPerTarget)
+				if (MakeProjectPerTarget)
 				{
 					projectFilePath = GetProjectLocation(perTargetProjectNames[targetFilePath]);
 				}
@@ -3650,7 +3650,7 @@ namespace UnrealBuildTool
 				else if (isEngineTarget)
 				{
 					// if we want only one project for all types, then remove any previous ones
-					if (bMakeProjectPerTarget == false)
+					if (MakeProjectPerTarget == false)
 					{
 						engineProjects.Clear();
 					}
@@ -3727,7 +3727,7 @@ namespace UnrealBuildTool
 			}
 
 			// if we allow content only projects, we assume anything that wasn't processed above is content-only, because it would have had a target 
-			if (bAllowContentOnlyProjects)
+			if (AllowContentOnlyProjects)
 			{
 				foreach (FileReference contentOnlyGameProject in unprocessedGameProjects)
 				{
@@ -3744,7 +3744,7 @@ namespace UnrealBuildTool
 						ProjectFile? projectFile = null;
 						foreach (Project engineTarget in engineProject.ProjectTargets)
 						{
-							if (bMakeProjectPerTarget)
+							if (MakeProjectPerTarget)
 							{
 								// don't append Game suffix to the ContentOnly game target names, so the default case has the target/product named after the BP project name
 								// @note if this changes, see ApplePlatform.MakeContentOnlyTargetName

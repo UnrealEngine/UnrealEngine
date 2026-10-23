@@ -188,25 +188,25 @@ namespace UnrealBuildTool
 		public CppRootPaths RootPaths { get; set; }
 
 		/// <inheritdoc/>
-		public bool bCanExecuteRemotely { get; set; }
+		public bool CanExecuteRemotely { get; set; }
 
 		/// <inheritdoc/>
-		public bool bCanExecuteRemotelyWithSNDBS { get; set; }
+		public bool CanExecuteRemotelyWithSNDBS { get; set; }
 
 		/// <inheritdoc/>
-		public bool bCanExecuteRemotelyWithXGE { get; set; } = true;
+		public bool CanExecuteRemotelyWithXGE { get; set; } = true;
 
 		/// <inheritdoc/>
-		public bool bCanExecuteInUBA { get; set; } = true;
+		public bool CanExecuteInUBA { get; set; } = true;
 
 		/// <inheritdoc/>
-		public bool bCanExecuteInUBACrossArchitecture { get; set; } = true;
+		public bool CanExecuteInUBACrossArchitecture { get; set; } = true;
 
 		/// <inheritdoc/>
-		public bool bUseActionHistory => true;
+		public bool UseActionHistory => true;
 
 		/// <inheritdoc/>
-		public bool bIsHighPriority => CreatePchFile != null;
+		public bool IsHighPriority => CreatePchFile != null;
 
 		/// <inheritdoc/>
 		public double Weight { get; set; } = 1.0;
@@ -215,7 +215,7 @@ namespace UnrealBuildTool
 		public ActionCacheBucket CacheBucket { get; set; }
 
 		/// <inheritdoc/>
-		public bool bShouldOutputLog { get; set; } = true;
+		public bool ShouldOutputLog { get; set; } = true;
 		#endregion
 
 		#region Implementation of IAction
@@ -237,12 +237,12 @@ namespace UnrealBuildTool
 				return $"Compile [{Architecture}]";
 			}
 		}
-		bool IExternalAction.bIsClangCompiler => false;
-		bool IExternalAction.bDeleteProducedItemsOnError => CompilerType.IsClang() && IsAnalyzing && WarningsAsErrors;
-		bool IExternalAction.bForceWarningsAsError => CompilerType.IsClang() && IsAnalyzing && WarningsAsErrors;
-		bool IExternalAction.bProducesImportLibrary => false;
+		bool IExternalAction.IsClangCompiler => false;
+		bool IExternalAction.DeleteProducedItemsOnError => CompilerType.IsClang() && IsAnalyzing && WarningsAsErrors;
+		bool IExternalAction.ForceWarningsAsError => CompilerType.IsClang() && IsAnalyzing && WarningsAsErrors;
+		bool IExternalAction.ProducesImportLibrary => false;
 		string IExternalAction.StatusDescription => SourceFile?.Location.GetFileName() ?? "Compiling";
-		bool IExternalAction.bShouldOutputStatusDescription => CompilerType.IsClang();
+		bool IExternalAction.ShouldOutputStatusDescription => CompilerType.IsClang();
 
 		/// <inheritdoc/>
 		IEnumerable<FileItem> IExternalAction.PrerequisiteItems
@@ -385,9 +385,9 @@ namespace UnrealBuildTool
 			Definitions = [.. inAction.Definitions];
 			ForceIncludeFiles = [.. inAction.ForceIncludeFiles];
 			Arguments = [.. inAction.Arguments];
-			bCanExecuteRemotely = inAction.bCanExecuteRemotely;
-			bCanExecuteRemotelyWithSNDBS = inAction.bCanExecuteRemotelyWithSNDBS;
-			bCanExecuteRemotelyWithXGE = inAction.bCanExecuteRemotelyWithXGE;
+			CanExecuteRemotely = inAction.CanExecuteRemotely;
+			CanExecuteRemotelyWithSNDBS = inAction.CanExecuteRemotelyWithSNDBS;
+			CanExecuteRemotelyWithXGE = inAction.CanExecuteRemotelyWithXGE;
 			Architecture = inAction.Architecture;
 			IsAnalyzing = inAction.IsAnalyzing;
 			WarningsAsErrors = inAction.WarningsAsErrors;
@@ -434,11 +434,11 @@ namespace UnrealBuildTool
 			Arguments = reader.ReadList(reader.ReadString)!;
 			// Backwards compatibility after bShowIncludes was removed.
 			_ = reader.ReadBool();
-			bCanExecuteRemotely = reader.ReadBool();
-			bCanExecuteRemotelyWithSNDBS = reader.ReadBool();
-			bCanExecuteRemotelyWithXGE = reader.ReadBool();
-			bCanExecuteInUBA = reader.ReadBool();
-			bCanExecuteInUBACrossArchitecture = reader.ReadBool();
+			CanExecuteRemotely = reader.ReadBool();
+			CanExecuteRemotelyWithSNDBS = reader.ReadBool();
+			CanExecuteRemotelyWithXGE = reader.ReadBool();
+			CanExecuteInUBA = reader.ReadBool();
+			CanExecuteInUBACrossArchitecture = reader.ReadBool();
 			Architecture = UnrealArch.Parse(reader.ReadString()!);
 			IsAnalyzing = reader.ReadBool();
 			WarningsAsErrors = reader.ReadBool();
@@ -514,11 +514,11 @@ namespace UnrealBuildTool
 			writer.WriteList(Arguments, writer.WriteString);
 			// Backwards compatibility after bShowIncludes was removed.
 			writer.WriteBool(true);
-			writer.WriteBool(bCanExecuteRemotely);
-			writer.WriteBool(bCanExecuteRemotelyWithSNDBS);
-			writer.WriteBool(bCanExecuteRemotelyWithXGE);
-			writer.WriteBool(bCanExecuteInUBA);
-			writer.WriteBool(bCanExecuteInUBACrossArchitecture);
+			writer.WriteBool(CanExecuteRemotely);
+			writer.WriteBool(CanExecuteRemotelyWithSNDBS);
+			writer.WriteBool(CanExecuteRemotelyWithXGE);
+			writer.WriteBool(CanExecuteInUBA);
+			writer.WriteBool(CanExecuteInUBACrossArchitecture);
 			writer.WriteString(Architecture.ToString());
 			writer.WriteBool(IsAnalyzing);
 			writer.WriteBool(WarningsAsErrors);

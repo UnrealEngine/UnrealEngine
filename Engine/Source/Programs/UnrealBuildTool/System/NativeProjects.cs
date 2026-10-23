@@ -332,10 +332,10 @@ namespace UnrealBuildTool
 			yield return DirectoryReference.Combine(item, "Intermediate", "Source");
 		}
 
-		private static bool RequiresTempTarget(FileReference uprojectFile, List<UnrealTargetConfiguration> configurations, [NotNullWhen(true)] out string? Reason, ILogger logger)
+		private static bool RequiresTempTarget(FileReference uprojectFile, List<UnrealTargetConfiguration> configurations, [NotNullWhen(true)] out string? reason, ILogger logger)
 		{
 			// no reason by default
-			Reason = null;
+			reason = null;
 
 			// never create temp targets for the Template projects
 			if (uprojectFile.ContainsName("Templates", 0))
@@ -356,7 +356,7 @@ namespace UnrealBuildTool
 					if (RequiresTempTarget(uprojectFile, hasCode, platform, configuration, TargetType.Game, out innerReason, logger))
 					{
 						string platformNames = String.Join(", ", platforms.Select(x => x.ToString()));
-						Reason = $"{uprojectFile.GetFileName()} is has no code, but is being treated as a code-based project for platforms {platformNames} because: {innerReason}.";
+						reason = $"{uprojectFile.GetFileName()} is has no code, but is being treated as a code-based project for platforms {platformNames} because: {innerReason}.";
 						return true;
 					}
 				}

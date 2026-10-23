@@ -23,9 +23,9 @@ internal class LinkedActionComparer : Comparer<LinkedAction>
 			return Math.Sign(a.SortIndex - b.SortIndex);
 		}
 
-		if (a.IsHighPriority != b.IsHighPriority)
+		if (a.HighPriority != b.HighPriority)
 		{
-			return b.IsHighPriority - a.IsHighPriority;
+			return b.HighPriority - a.HighPriority;
 		}
 
 		// Primary sort criteria is total number of dependent actions, up to max depth.

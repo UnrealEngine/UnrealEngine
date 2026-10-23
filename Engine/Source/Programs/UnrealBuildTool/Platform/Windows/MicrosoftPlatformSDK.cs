@@ -170,13 +170,13 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <param name="desiredVersion">The desired Windows SDK version. This may be "Latest", a specific version number, or null. If null, the function will look for DefaultWindowsSdkVersion. Failing that, it will return the latest version.</param>
 		/// <param name="logger">Logger for output</param>
-		/// <param name="OutSdkVersion">Receives the version number of the selected Windows SDK</param>
-		/// <param name="OutSdkDir">Receives the root directory for the selected SDK</param>
+		/// <param name="outSdkVersion">Receives the version number of the selected Windows SDK</param>
+		/// <param name="outSdkDir">Receives the root directory for the selected SDK</param>
 		/// <param name="minVersion">Optional minimum required version. Ignored if DesiredVesrion is specified</param>
 		/// <param name="maxVersion">Optional maximum required version. Ignored if DesiredVesrion is specified</param>
 		/// <returns>True if the toolchain directory was found correctly</returns>
 		[SupportedOSPlatform("windows")]
-		public static bool TryGetWindowsSdkDir(string? desiredVersion, ILogger logger, [NotNullWhen(true)] out VersionNumber? OutSdkVersion, [NotNullWhen(true)] out DirectoryReference? OutSdkDir, VersionNumber? minVersion = null, VersionNumber? maxVersion = null)
+		public static bool TryGetWindowsSdkDir(string? desiredVersion, ILogger logger, [NotNullWhen(true)] out VersionNumber? outSdkVersion, [NotNullWhen(true)] out DirectoryReference? outSdkDir, VersionNumber? minVersion = null, VersionNumber? maxVersion = null)
 		{
 			// Get a map of Windows SDK versions to their root directories
 			/*IReadOnlyDictionary<VersionNumber, DirectoryReference> WindowsSdkDirs =*/
@@ -219,14 +219,14 @@ namespace UnrealBuildTool
 			DirectoryReference? sdkDir;
 			if (windowsSdkVersion != null && s_cachedWindowsSdkDirs!.TryGetValue(windowsSdkVersion, out sdkDir))
 			{
-				OutSdkDir = sdkDir;
-				OutSdkVersion = windowsSdkVersion;
+				outSdkDir = sdkDir;
+				outSdkVersion = windowsSdkVersion;
 				return true;
 			}
 			else
 			{
-				OutSdkDir = null;
-				OutSdkVersion = null;
+				outSdkDir = null;
+				outSdkVersion = null;
 				return false;
 			}
 		}
@@ -337,10 +337,10 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Gets the installation directory for the NETFXSDK
 		/// </summary>
-		/// <param name="OutInstallDir">Receives the installation directory on success</param>
+		/// <param name="outInstallDir">Receives the installation directory on success</param>
 		/// <returns>True if the directory was found, false otherwise</returns>
 		[SupportedOSPlatform("windows")]
-		public static bool TryGetNetFxSdkInstallDir([NotNullWhen(true)] out DirectoryReference? OutInstallDir)
+		public static bool TryGetNetFxSdkInstallDir([NotNullWhen(true)] out DirectoryReference? outInstallDir)
 		{
 			DirectoryReference? hostAutoSdkDir;
 			string[] preferredVersions = ["4.6.2", "4.6.1", "4.6"];
@@ -351,7 +351,7 @@ namespace UnrealBuildTool
 					DirectoryReference netFxDir = DirectoryReference.Combine(hostAutoSdkDir, "Win64", "Windows Kits", "NETFXSDK", preferredVersion);
 					if (FileReference.Exists(FileReference.Combine(netFxDir, "Include", "um", "mscoree.h")))
 					{
-						OutInstallDir = netFxDir;
+						outInstallDir = netFxDir;
 						return true;
 					}
 				}
@@ -360,7 +360,7 @@ namespace UnrealBuildTool
 			string netFxSDKKeyName = "Microsoft\\Microsoft SDKs\\NETFXSDK";
 			foreach (string preferredVersion in preferredVersions)
 			{
-				if (TryReadInstallDirRegistryKey32(netFxSDKKeyName + "\\" + preferredVersion, "KitsInstallationFolder", out OutInstallDir))
+				if (TryReadInstallDirRegistryKey32(netFxSDKKeyName + "\\" + preferredVersion, "KitsInstallationFolder", out outInstallDir))
 				{
 					return true;
 				}
@@ -385,17 +385,17 @@ namespace UnrealBuildTool
 
 			if (maxVersionString != null)
 			{
-				return TryReadInstallDirRegistryKey32(netFxSDKKeyName + "\\" + maxVersionString, "KitsInstallationFolder", out OutInstallDir);
+				return TryReadInstallDirRegistryKey32(netFxSDKKeyName + "\\" + maxVersionString, "KitsInstallationFolder", out outInstallDir);
 			}
 
-			OutInstallDir = null;
+			outInstallDir = null;
 			return false;
 		}
 
 		#region Private implementation
 
 		[SupportedOSPlatform("windows")]
-		static readonly Lazy<KeyValuePair<RegistryKey, string>[]> InstallDirRoots = new(() =>
+		static readonly Lazy<KeyValuePair<RegistryKey, string>[]> s_installDirRoots = new(() =>
 			[
 				new KeyValuePair<RegistryKey, string>(Registry.CurrentUser, "SOFTWARE\\"),
 				new KeyValuePair<RegistryKey, string>(Registry.LocalMachine, "SOFTWARE\\"),
@@ -408,22 +408,22 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <param name="keySuffix">Path to the key to read, under one of the roots listed above.</param>
 		/// <param name="valueName">Value to be read.</param>
-		/// <param name="InstallDir">On success, the directory corresponding to the value read.</param>
+		/// <param name="installDir">On success, the directory corresponding to the value read.</param>
 		/// <returns>True if the key was read, false otherwise.</returns>
 		[SupportedOSPlatform("windows")]
-		public static bool TryReadInstallDirRegistryKey32(string keySuffix, string valueName, [NotNullWhen(true)] out DirectoryReference? InstallDir)
+		public static bool TryReadInstallDirRegistryKey32(string keySuffix, string valueName, [NotNullWhen(true)] out DirectoryReference? installDir)
 		{
-			foreach (KeyValuePair<RegistryKey, string> installRoot in InstallDirRoots.Value)
+			foreach (KeyValuePair<RegistryKey, string> installRoot in s_installDirRoots.Value)
 			{
 				using (RegistryKey? key = installRoot.Key.OpenSubKey(installRoot.Value + keySuffix))
 				{
-					if (key != null && TryReadDirRegistryKey(key.Name, valueName, out InstallDir))
+					if (key != null && TryReadDirRegistryKey(key.Name, valueName, out installDir))
 					{
 						return true;
 					}
 				}
 			}
-			InstallDir = null;
+			installDir = null;
 			return false;
 		}
 
@@ -437,7 +437,7 @@ namespace UnrealBuildTool
 		static string[] ReadInstallDirSubKeys32(string keyName)
 		{
 			HashSet<string> allSubKeys = new(StringComparer.Ordinal);
-			foreach (KeyValuePair<RegistryKey, string> root in InstallDirRoots.Value)
+			foreach (KeyValuePair<RegistryKey, string> root in s_installDirRoots.Value)
 			{
 				using (RegistryKey? key = root.Key.OpenSubKey(root.Value + keyName))
 				{
@@ -460,20 +460,20 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <param name="keyName">Key to read from</param>
 		/// <param name="valueName">Value within the key to read</param>
-		/// <param name="Value">The directory read from the registry key</param>
+		/// <param name="value">The directory read from the registry key</param>
 		/// <returns>True if the key was read, false if it was missing or empty</returns>
 		[SupportedOSPlatform("windows")]
-		static bool TryReadDirRegistryKey(string keyName, string valueName, [NotNullWhen(true)] out DirectoryReference? Value)
+		static bool TryReadDirRegistryKey(string keyName, string valueName, [NotNullWhen(true)] out DirectoryReference? value)
 		{
 			string? stringValue = Registry.GetValue(keyName, valueName, null) as string;
 			if (String.IsNullOrEmpty(stringValue))
 			{
-				Value = null;
+				value = null;
 				return false;
 			}
 			else
 			{
-				Value = new DirectoryReference(stringValue);
+				value = new DirectoryReference(stringValue);
 				return true;
 			}
 		}
@@ -534,11 +534,11 @@ namespace UnrealBuildTool
 		/// <param name="compilerVersion">The minimum compiler version to use</param>
 		/// <param name="architecture">Architecture that is required</param>
 		/// <param name="logger">Logger for output</param>
-		/// <param name="OutToolChainVersion">Receives the chosen toolchain version</param>
-		/// <param name="OutToolChainDir">Receives the directory containing the toolchain</param>
+		/// <param name="outToolChainVersion">Receives the chosen toolchain version</param>
+		/// <param name="outToolChainDir">Receives the directory containing the toolchain</param>
 		/// <param name="outRedistDir">Receives the optional directory containing redistributable components</param>
 		/// <returns>True if the toolchain directory was found correctly</returns>
-		public static bool TryGetToolChainDir(WindowsCompiler compiler, string? compilerVersion, UnrealArch architecture, ILogger logger, [NotNullWhen(true)] out VersionNumber? OutToolChainVersion, [NotNullWhen(true)] out DirectoryReference? OutToolChainDir, out DirectoryReference? outRedistDir)
+		public static bool TryGetToolChainDir(WindowsCompiler compiler, string? compilerVersion, UnrealArch architecture, ILogger logger, [NotNullWhen(true)] out VersionNumber? outToolChainVersion, [NotNullWhen(true)] out DirectoryReference? outToolChainDir, out DirectoryReference? outRedistDir)
 		{
 			// Find all the installed toolchains
 			List<ToolChainInstallation> toolChains = FindToolChainInstallations(compiler, logger);
@@ -550,8 +550,8 @@ namespace UnrealBuildTool
 				toolChain = SelectToolChain(toolChains, x => x, architecture);
 				if (toolChain == null)
 				{
-					OutToolChainVersion = null;
-					OutToolChainDir = null;
+					outToolChainVersion = null;
+					outToolChainDir = null;
 					outRedistDir = null;
 					return false;
 				}
@@ -596,8 +596,8 @@ namespace UnrealBuildTool
 			}
 
 			// Get the actual directory for this version
-			OutToolChainVersion = toolChain.Version;
-			OutToolChainDir = toolChain.BaseDir;
+			outToolChainVersion = toolChain.Version;
+			outToolChainDir = toolChain.BaseDir;
 			outRedistDir = toolChain.RedistDir;
 			return true;
 		}
@@ -1390,9 +1390,9 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <param name="toolChainDir">The toolchain directory</param>
 		/// <param name="hostArchitecture">The binary architecture for the toolchain</param>
-		/// <param name="Version">The version number for the toolchain</param>
+		/// <param name="version">The version number for the toolchain</param>
 		/// <returns>True if the path is a valid version</returns>
-		static bool IsValidToolChainDirMSVC(DirectoryReference toolChainDir, UnrealArch hostArchitecture, [NotNullWhen(true)] out VersionNumber? Version)
+		static bool IsValidToolChainDirMSVC(DirectoryReference toolChainDir, UnrealArch hostArchitecture, [NotNullWhen(true)] out VersionNumber? version)
 		{
 			FileReference compilerExe = FileReference.Combine(toolChainDir, "bin", UnrealArchToMSVCHostDirectoryName(hostArchitecture), "x64", "cl.exe");
 			if (!FileReference.Exists(compilerExe))
@@ -1402,18 +1402,18 @@ namespace UnrealBuildTool
 
 			if (!FileReference.Exists(compilerExe))
 			{
-				Version = null;
+				version = null;
 				return false;
 			}
 
 			FileVersionInfo versionInfo = FileVersionInfo.GetVersionInfo(compilerExe.FullName);
 			if (versionInfo.ProductMajorPart != 0)
 			{
-				Version = new VersionNumber(versionInfo.ProductMajorPart, versionInfo.ProductMinorPart, versionInfo.ProductBuildPart);
+				version = new VersionNumber(versionInfo.ProductMajorPart, versionInfo.ProductMinorPart, versionInfo.ProductBuildPart);
 				return true;
 			}
 
-			return VersionNumber.TryParse(toolChainDir.GetDirectoryName(), out Version);
+			return VersionNumber.TryParse(toolChainDir.GetDirectoryName(), out version);
 		}
 
 		/// <summary>
@@ -1453,10 +1453,10 @@ namespace UnrealBuildTool
 		/// Gets the path to MSBuild. This mirrors the logic in GetMSBuildPath.bat.
 		/// </summary>
 		/// <param name="logger">Logger for output</param>
-		/// <param name="OutLocation">On success, receives the path to the MSBuild executable.</param>
+		/// <param name="outLocation">On success, receives the path to the MSBuild executable.</param>
 		/// <returns>True on success.</returns>
 		[SupportedOSPlatform("windows")]
-		public static bool TryGetMsBuildPath(ILogger logger, [NotNullWhen(true)] out FileReference? OutLocation)
+		public static bool TryGetMsBuildPath(ILogger logger, [NotNullWhen(true)] out FileReference? outLocation)
 		{
 			// Get the Visual Studio install directory
 #pragma warning disable CS0618 // Type or member is obsolete
@@ -1471,12 +1471,12 @@ namespace UnrealBuildTool
 				FileReference msBuildLocation = FileReference.Combine(installDir, "MSBuild", "Current", "Bin", "MSBuild.exe");
 				if (FileReference.Exists(msBuildLocation))
 				{
-					OutLocation = msBuildLocation;
+					outLocation = msBuildLocation;
 					return true;
 				}
 			}
 
-			OutLocation = null;
+			outLocation = null;
 			return false;
 		}
 
@@ -1486,7 +1486,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <returns></returns>
 		[SupportedOSPlatform("windows")]
-		static bool TryReadMsBuildInstallPath(string keyRelativePath, string keyName, string msBuildRelativePath, [NotNullWhen(true)] out FileReference? OutMsBuildPath)
+		static bool TryReadMsBuildInstallPath(string keyRelativePath, string keyName, string msBuildRelativePath, [NotNullWhen(true)] out FileReference? outMsBuildPath)
 		{
 			string[] keyBasePaths =
 			[
@@ -1504,13 +1504,13 @@ namespace UnrealBuildTool
 					FileReference msBuildPath = FileReference.Combine(new DirectoryReference(value), msBuildRelativePath);
 					if (FileReference.Exists(msBuildPath))
 					{
-						OutMsBuildPath = msBuildPath;
+						outMsBuildPath = msBuildPath;
 						return true;
 					}
 				}
 			}
 
-			OutMsBuildPath = null;
+			outMsBuildPath = null;
 			return false;
 		}
 

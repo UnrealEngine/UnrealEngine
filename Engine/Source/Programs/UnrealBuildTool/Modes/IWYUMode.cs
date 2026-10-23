@@ -1245,7 +1245,7 @@ namespace UnrealBuildTool
 					// Xcode's Developer directory holds the SDKs and the toolchain's libc++; WhyInclude's own resource directory
 					// holds the clang builtins. Without these, SDK headers look like engine headers and get suggested directly.
 					// Null when xcode-select finds no Xcode, for one on a non-Mac host
-					DirectoryReference? developerDir = ApplePlatformSDK._DeveloperDir.Value;
+					DirectoryReference? developerDir = ApplePlatformSDK.s_developerDir.Value;
 					if (developerDir != null)
 					{
 						systemPaths.Add(developerDir.FullName);
@@ -1886,8 +1886,8 @@ namespace UnrealBuildTool
 			KeyValuePair<string, IWYUIncludeEntry?> GetInfo(string include, string path)
 			{
 				string fullPath = DirectoryReference.Combine(Unreal.EngineDirectory, path).FullName.Replace('\\', '/');
-				IWYUInfo? Out = null;
-				if (!infos.TryGetValue(fullPath, out Out))
+				IWYUInfo? result = null;
+				if (!infos.TryGetValue(fullPath, out result))
 				{
 					return new(include, null);
 				}
@@ -1895,7 +1895,7 @@ namespace UnrealBuildTool
 				IWYUIncludeEntry entry = new();
 				entry.Printable = include;
 				entry.Full = fullPath;
-				entry.Resolved = Out;
+				entry.Resolved = result;
 				return new(include, entry);
 			}
 

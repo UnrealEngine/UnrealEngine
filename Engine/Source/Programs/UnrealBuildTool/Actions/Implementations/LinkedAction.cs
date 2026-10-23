@@ -42,7 +42,7 @@ internal class LinkedAction : IExternalAction
 	/// True if this action should be scheduled early. Some actions can take a long time (pch) and need to start very early
 	/// If set to 1 it will propagate high priority to all its prerequisite tasks. (Note it is an int to be able to do interlocked operations)
 	/// </summary>
-	public int IsHighPriority;
+	public int HighPriority;
 
 	/// <summary>
 	/// If set, will be output whenever the group differs to the last executed action. Set when executing multiple targets at once.
@@ -65,20 +65,20 @@ internal class LinkedAction : IExternalAction
 	public string CommandVersion => Inner.CommandVersion;
 	public string CommandDescription => Inner.CommandDescription;
 	public string StatusDescription => Inner.StatusDescription;
-	public bool bCanExecuteRemotely => Inner.bCanExecuteRemotely;
-	public bool bCanExecuteRemotelyWithSNDBS => Inner.bCanExecuteRemotelyWithSNDBS;
-	public bool bCanExecuteRemotelyWithXGE => Inner.bCanExecuteRemotelyWithXGE;
-	public bool bCanExecuteInUBA => Inner.bCanExecuteInUBA;
-	public bool bCanExecuteInUBACrossArchitecture => Inner.bCanExecuteInUBACrossArchitecture;
-	public bool bIsClangCompiler => Inner.bIsClangCompiler;
-	public bool bDeleteProducedItemsOnError => Inner.bDeleteProducedItemsOnError;
-	public bool bForceWarningsAsError => Inner.bForceWarningsAsError;
+	public bool CanExecuteRemotely => Inner.CanExecuteRemotely;
+	public bool CanExecuteRemotelyWithSNDBS => Inner.CanExecuteRemotelyWithSNDBS;
+	public bool CanExecuteRemotelyWithXGE => Inner.CanExecuteRemotelyWithXGE;
+	public bool CanExecuteInUBA => Inner.CanExecuteInUBA;
+	public bool CanExecuteInUBACrossArchitecture => Inner.CanExecuteInUBACrossArchitecture;
+	public bool IsClangCompiler => Inner.IsClangCompiler;
+	public bool DeleteProducedItemsOnError => Inner.DeleteProducedItemsOnError;
+	public bool ForceWarningsAsError => Inner.ForceWarningsAsError;
 	public string? FailureOutputPattern => Inner.FailureOutputPattern;
-	public bool bShouldOutputStatusDescription => Inner.bShouldOutputStatusDescription;
-	public bool bShouldOutputLog => Inner.bShouldOutputLog;
-	public bool bProducesImportLibrary => Inner.bProducesImportLibrary;
-	public bool bUseActionHistory => Inner.bUseActionHistory;
-	public bool bIsHighPriority => IsHighPriority != 0;
+	public bool ShouldOutputStatusDescription => Inner.ShouldOutputStatusDescription;
+	public bool ShouldOutputLog => Inner.ShouldOutputLog;
+	public bool ProducesImportLibrary => Inner.ProducesImportLibrary;
+	public bool UseActionHistory => Inner.UseActionHistory;
+	public bool IsHighPriority => HighPriority != 0;
 	public double Weight => Inner.Weight;
 	public ActionCacheBucket CacheBucket => Inner.CacheBucket;
 
@@ -95,7 +95,7 @@ internal class LinkedAction : IExternalAction
 	{
 		Inner = inner;
 		Target = target;
-		IsHighPriority = inner.bIsHighPriority ? 1 : 0;
+		HighPriority = inner.IsHighPriority ? 1 : 0;
 	}
 
 	/// <summary>
@@ -109,7 +109,7 @@ internal class LinkedAction : IExternalAction
 		{
 			if (isHighPriority)
 			{
-				Interlocked.Exchange(ref IsHighPriority, 1);
+				Interlocked.Exchange(ref HighPriority, 1);
 			}
 
 			Interlocked.Increment(ref NumTotalDependentActions);

@@ -896,19 +896,19 @@ namespace UnrealBuildTool
 			return PathIsFilteredOut(inPath, ref _filteredPathsList);
 		}
 
-		bool TryGetBuildEnvironment(DirectoryReference baseDir, [NotNullWhen(true)] out BuildEnvironment? OutBuildEnvironment)
+		bool TryGetBuildEnvironment(DirectoryReference baseDir, [NotNullWhen(true)] out BuildEnvironment? outBuildEnvironment)
 		{
 			for (DirectoryReference? currentDir = baseDir; currentDir != null; currentDir = currentDir.ParentDirectory)
 			{
 				BuildEnvironment? buildEnvironment;
 				if (BaseDirToBuildEnvironment.TryGetValue(currentDir, out buildEnvironment))
 				{
-					OutBuildEnvironment = buildEnvironment;
+					outBuildEnvironment = buildEnvironment;
 					return true;
 				}
 			}
 
-			OutBuildEnvironment = null;
+			outBuildEnvironment = null;
 			return false;
 		}
 

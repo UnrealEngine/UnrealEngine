@@ -350,8 +350,8 @@ namespace UnrealBuildTool
 			linkAction.CommandPath = linkerPath;
 			linkAction.CommandDescription = $"{(buildImportLibraryOnly ? "LinkStub" : "Link")} [{arch}]";
 			linkAction.CommandVersion = Info.ClangVersionString;
-			linkAction.bProducesImportLibrary = buildImportLibraryOnly || LinkEnvironment.IsBuildingDLL;
-			linkAction.bCanExecuteInUBA = true;
+			linkAction.ProducesImportLibrary = buildImportLibraryOnly || LinkEnvironment.IsBuildingDLL;
+			linkAction.CanExecuteInUBA = true;
 			linkAction.CacheBucket = GetCacheBucket(Target, LinkEnvironment);
 			linkAction.ArtifactMode = ArtifactMode.Enabled;
 			// Cached links restore only declared outputs, which don't include the retained LTO objects.
@@ -479,7 +479,7 @@ namespace UnrealBuildTool
 			linkAction.CommandArguments = responseFileArgument;
 
 			// Only execute linking on the local PC.
-			linkAction.bCanExecuteRemotely = false;
+			linkAction.CanExecuteRemotely = false;
 
 			linkAction.StatusDescription = outputFile.Location.GetFileName();
 
@@ -614,7 +614,7 @@ namespace UnrealBuildTool
 			genDebugAction.PrerequisiteItems.Add(executable);
 			genDebugAction.ProducedItems.Add(outputFile);
 			genDebugAction.StatusDescription = genDebugAction.CommandArguments;// string.Format("Generating debug info for {0}", Path.GetFileName(Executable.AbsolutePath));
-			genDebugAction.bCanExecuteRemotely = false;
+			genDebugAction.CanExecuteRemotely = false;
 
 			return [.. genDebugAction.ProducedItems]; // (ProjectSettings.bGeneratedSYMBundle ? ZipOutputFile : OutputFile);
 		}
@@ -650,7 +650,7 @@ namespace UnrealBuildTool
 			genDebugAction.PrerequisiteItems.Add(dSYMFile);
 			genDebugAction.ProducedItems.Add(outputFile);
 			genDebugAction.StatusDescription = genDebugAction.CommandArguments;// string.Format("Generating debug info for {0}", Path.GetFileName(Executable.AbsolutePath));
-			genDebugAction.bCanExecuteRemotely = false;
+			genDebugAction.CanExecuteRemotely = false;
 
 			return outputFile;
 		}

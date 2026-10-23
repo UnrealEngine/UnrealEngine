@@ -483,7 +483,7 @@ namespace UnrealBuildTool
 			// Increment all the dependencies plus propagate high priority flag
 			Parallel.ForEach(actions, (action) =>
 			{
-				action.IncrementDependentCount([], action.bIsHighPriority);
+				action.IncrementDependentCount([], action.IsHighPriority);
 			});
 
 			// Use the hostname to provide a stable value for the same machine across UBT runs, so users
@@ -504,7 +504,7 @@ namespace UnrealBuildTool
 			foreach (LinkedAction action in actions)
 			{
 				action.SortIndex = ++i;
-				if ((!action.bCanExecuteRemotely || action.ActionType == ActionType.Link) && action.PrerequisiteActions.Count > 0)
+				if ((!action.CanExecuteRemotely || action.ActionType == ActionType.Link) && action.PrerequisiteActions.Count > 0)
 				{
 					int lastSortIndex = 0;
 					foreach (LinkedAction prereq in action.PrerequisiteActions)
@@ -724,7 +724,7 @@ namespace UnrealBuildTool
 				}
 
 				// Check if the command-line of the action previously used to produce the item is outdated.
-				if (actionHistory.UpdateProducingAttributes(producedItem.Location, newProducingAttributes, logger) && rootAction.bUseActionHistory)
+				if (actionHistory.UpdateProducingAttributes(producedItem.Location, newProducingAttributes, logger) && rootAction.UseActionHistory)
 				{
 					if (producedItem.Exists)
 					{
@@ -887,7 +887,7 @@ namespace UnrealBuildTool
 		/// <returns>True if the only dependency between two actions is for an import library</returns>
 		static bool IsImportLibraryDependency(LinkedAction rootAction, LinkedAction prerequisiteAction)
 		{
-			if (prerequisiteAction.bProducesImportLibrary)
+			if (prerequisiteAction.ProducesImportLibrary)
 			{
 				return prerequisiteAction.ProducedItems.All(i => IsLibraryFile(i.Location) || !rootAction.PrerequisiteItems.Contains(i));
 			}
@@ -909,7 +909,7 @@ namespace UnrealBuildTool
 			{
 				foreach (LinkedAction prerequisiteAction in rootAction.PrerequisiteActions)
 				{
-					if (prerequisiteAction.bProducesImportLibrary && prerequisiteAction.ProducedItems.Contains(prerequisiteItem))
+					if (prerequisiteAction.ProducesImportLibrary && prerequisiteAction.ProducedItems.Contains(prerequisiteItem))
 					{
 						return true;
 					}
@@ -1007,16 +1007,16 @@ namespace UnrealBuildTool
 		/// <returns>List of actions</returns>
 		public static List<Action> ImportJson(FileReference inputFile)
 		{
-			JsonObject Object = JsonObject.Read(inputFile);
+			JsonObject jsonObject = JsonObject.Read(inputFile);
 
-			JsonObject environmentObject = Object.GetObjectField("Environment");
+			JsonObject environmentObject = jsonObject.GetObjectField("Environment");
 			foreach (string keyName in environmentObject.KeyNames)
 			{
 				Environment.SetEnvironmentVariable(keyName, environmentObject.GetStringField(keyName));
 			}
 
 			List<Action> actions = [];
-			foreach (JsonObject actionObject in Object.GetObjectArrayField("Actions"))
+			foreach (JsonObject actionObject in jsonObject.GetObjectArrayField("Actions"))
 			{
 				actions.Add(Action.ImportJson(actionObject));
 			}
@@ -1036,9 +1036,9 @@ namespace UnrealBuildTool
 			writer.WriteObjectStart();
 
 			writer.WriteObjectStart("Environment");
-			foreach (object? Object in Environment.GetEnvironmentVariables())
+			foreach (object? entry in Environment.GetEnvironmentVariables())
 			{
-				System.Collections.DictionaryEntry pair = (System.Collections.DictionaryEntry)Object!;
+				System.Collections.DictionaryEntry pair = (System.Collections.DictionaryEntry)entry!;
 				if (!UnrealBuildTool.InitialEnvironment!.Contains(pair.Key) ||
 					(string)(UnrealBuildTool.InitialEnvironment[pair.Key]!) != (string)(pair.Value!))
 				{

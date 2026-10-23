@@ -134,9 +134,9 @@ namespace UnrealBuildTool
 		public void AddCultureStrings(string AppXCultureId, Dictionary<string, string> Strings)
 		{
 			Resources thisCultureResources = GetCultureResources(AppXCultureId);
-			foreach (KeyValuePair<string, string> String in Strings)
+			foreach (KeyValuePair<string, string> entry in Strings)
 			{
-				thisCultureResources.SourceStrings[String.Key] = String.Value;
+				thisCultureResources.SourceStrings[entry.Key] = entry.Value;
 			}
 		}
 
@@ -258,7 +258,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Attempts to locate the given resource binary file in the previously-specified resource folders
 		/// </summary>
-		bool FindResourceBinaryFile([NotNullWhen(true)] out FileReference? SourceFilePath, string resourceFileName, string cultureId = "", bool allowEngineFallback = true)
+		bool FindResourceBinaryFile([NotNullWhen(true)] out FileReference? sourceFilePath, string resourceFileName, string cultureId = "", bool allowEngineFallback = true)
 		{
 			// look in project binary resource directories
 			foreach (DirectoryReference binaryResourceDirectory in ProjectBinaryResourceDirectories)
@@ -266,7 +266,7 @@ namespace UnrealBuildTool
 				FileReference binaryResourceFile = FileReference.Combine(binaryResourceDirectory, cultureId, resourceFileName);
 				if (FileReference.Exists(binaryResourceFile))
 				{
-					SourceFilePath = binaryResourceFile;
+					sourceFilePath = binaryResourceFile;
 					return true;
 				}
 			}
@@ -279,14 +279,14 @@ namespace UnrealBuildTool
 					FileReference binaryResourceFile = FileReference.Combine(binaryResourceDirectory, cultureId, resourceFileName);
 					if (FileReference.Exists(binaryResourceFile))
 					{
-						SourceFilePath = binaryResourceFile;
+						sourceFilePath = binaryResourceFile;
 						return true;
 					}
 				}
 			}
 
 			// not found
-			SourceFilePath = null;
+			sourceFilePath = null;
 			return false;
 		}
 

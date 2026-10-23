@@ -517,14 +517,14 @@ namespace UnrealBuildTool
 			parser.AddMatchers(LogMatcherCollections.UBTMatchers);
 			object parserLock = new();
 
-			void PrintProcessOutput(DataReceivedEventArgs Event)
+			void PrintProcessOutput(DataReceivedEventArgs args)
 			{
 				// DataReceivedEventHandler fires with null when the stream closes; ignore those.
-				if (!String.IsNullOrEmpty(Event.Data))
+				if (!String.IsNullOrEmpty(args.Data))
 				{
 					lock (parserLock)
 					{
-						parser.WriteLine(Event.Data);
+						parser.WriteLine(args.Data);
 					}
 				}
 			}

@@ -120,18 +120,18 @@ namespace UnrealBuildTool
 			return description;
 		}
 
-		public static bool TryGetObjectIdentifierName(int[] values, [NotNullWhen(true)] out string? Name)
+		public static bool TryGetObjectIdentifierName(int[] values, [NotNullWhen(true)] out string? name)
 		{
 			foreach (KeyValuePair<int[], string> knownObjectIdentifier in s_knownObjectIdentifiers)
 			{
 				if (Enumerable.SequenceEqual(values, knownObjectIdentifier.Key))
 				{
-					Name = knownObjectIdentifier.Value;
+					name = knownObjectIdentifier.Value;
 					return true;
 				}
 			}
 
-			Name = null;
+			name = null;
 			return false;
 		}
 

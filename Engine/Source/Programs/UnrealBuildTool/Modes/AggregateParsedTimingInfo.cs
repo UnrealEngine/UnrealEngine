@@ -149,9 +149,9 @@ namespace UnrealBuildTool
 				{
 					// Collapse templates into single entries.
 					IEnumerable<TimingData> collapsedClasses = GroupChildren(parsedTimingData.Children["ClassTimings"].Children.Values, TimingDataType.Class);
-					foreach (TimingData Class in collapsedClasses)
+					foreach (TimingData classData in collapsedClasses)
 					{
-						_aggregateClasses.Add(new TimingData(Class.Name, TimingDataType.Class) { ExclusiveDuration = Class.InclusiveDuration });
+						_aggregateClasses.Add(new TimingData(classData.Name, TimingDataType.Class) { ExclusiveDuration = classData.InclusiveDuration });
 					}
 				});
 

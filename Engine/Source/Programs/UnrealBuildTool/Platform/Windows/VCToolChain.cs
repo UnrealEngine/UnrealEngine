@@ -2177,13 +2177,13 @@ namespace UnrealBuildTool
 			}
 
 			// Don't farm out creation of precompiled headers as it is the critical path task.
-			baseCompileAction.bCanExecuteRemotely =
+			baseCompileAction.CanExecuteRemotely =
 				compileEnvironment.PrecompiledHeaderAction != PrecompiledHeaderAction.Create ||
 				compileEnvironment.AllowRemotelyCompiledPCHs
 				;
 
 			// When compiling with SN-DBS, modules that contain a #import must be built locally
-			baseCompileAction.bCanExecuteRemotelyWithSNDBS = baseCompileAction.bCanExecuteRemotely && !compileEnvironment.BuildLocallyWithSNDBS;
+			baseCompileAction.CanExecuteRemotelyWithSNDBS = baseCompileAction.CanExecuteRemotely && !compileEnvironment.BuildLocallyWithSNDBS;
 
 			if (Target.bAllowUbaCompression)
 			{
@@ -2400,7 +2400,7 @@ namespace UnrealBuildTool
 
 					// Don't allow remote execution when PDB files are enabled; we need to modify the same files. XGE works around this by generating separate
 					// PDB files per agent, but this functionality is only available with the Visual C++ extension package (via the VCCompiler=true tool option).
-					compileAction.bCanExecuteRemotely = false;
+					compileAction.CanExecuteRemotely = false;
 				}
 
 				// Add C or C++ specific compiler arguments.
@@ -2493,7 +2493,7 @@ namespace UnrealBuildTool
 				// Pch are not compatible between different architectures (msvc pch is just a memory dump)
 				if (Target.WindowsPlatform.Compiler.IsMSVC() && CompileEnvironment.PrecompiledHeaderAction != PrecompiledHeaderAction.None)
 				{
-					compileAction.bCanExecuteInUBACrossArchitecture = false;
+					compileAction.CanExecuteInUBACrossArchitecture = false;
 				}
 
 				// Allow derived toolchains to make further changes
@@ -2610,8 +2610,8 @@ namespace UnrealBuildTool
 
 			Action parseTimingInfoAction = graph.CreateRecursiveAction<ParseMsvcTimingInfoMode>(ActionType.ParseTimingInfo, parseTimingArguments);
 			parseTimingInfoAction.StatusDescription = Path.GetFileName(timingFile.AbsolutePath);
-			parseTimingInfoAction.bCanExecuteRemotely = true;
-			parseTimingInfoAction.bCanExecuteRemotelyWithSNDBS = true;
+			parseTimingInfoAction.CanExecuteRemotely = true;
+			parseTimingInfoAction.CanExecuteRemotelyWithSNDBS = true;
 			parseTimingInfoAction.PrerequisiteItems.Add(sourceFile);
 			parseTimingInfoAction.PrerequisiteItems.Add(timingFile);
 			parseTimingInfoAction.ProducedItems.Add(timingJsonFile);
@@ -2723,9 +2723,9 @@ namespace UnrealBuildTool
 							Action compileScoreExtractorAction = MakefileBuilder.CreateAction(ActionType.ParseTimingInfo);
 							compileScoreExtractorAction.WorkingDirectory = Unreal.EngineSourceDirectory;
 							compileScoreExtractorAction.StatusDescription = $"Extracting CompileScore";
-							compileScoreExtractorAction.bCanExecuteRemotely = false;
-							compileScoreExtractorAction.bCanExecuteRemotelyWithSNDBS = false;
-							compileScoreExtractorAction.bCanExecuteInUBA = false; // TODO: Unknown if supported
+							compileScoreExtractorAction.CanExecuteRemotely = false;
+							compileScoreExtractorAction.CanExecuteRemotelyWithSNDBS = false;
+							compileScoreExtractorAction.CanExecuteInUBA = false; // TODO: Unknown if supported
 							compileScoreExtractorAction.PrerequisiteItems.UnionWith(timingJsonFiles);
 							compileScoreExtractorAction.CommandPath = scoreDataExtractor;
 							compileScoreExtractorAction.CommandArguments = $"-clang -verbosity 0 -timelinepack 1000000 -extract -i \"{NormalizeCommandLinePath(makefile.ProjectIntermediateDirectory)}\" -o \"{NormalizeCommandLinePath(compileScoreOutput)}\"";
@@ -2766,8 +2766,8 @@ namespace UnrealBuildTool
 				FileReference intermediateManifest = GetSxSIntermediateManifest(target, exeDir);
 				FileReference templateManifest = FileReference.Combine(Unreal.EngineDirectory, "Build", "Windows", "Resources", assemblyName, assemblyName + ".manifest");
 
-				Lock Lock = s_manifestLocks.GetOrAdd(intermediateManifest, _ => new());
-				lock (Lock)
+				Lock manifestLock = s_manifestLocks.GetOrAdd(intermediateManifest, _ => new());
+				lock (manifestLock)
 				{
 					XDocument xmlManifest;
 
@@ -2942,8 +2942,8 @@ namespace UnrealBuildTool
 				compileAction.CacheBucket = GetCacheBucket(Target, CompileEnvironment);
 
 				// Resource tool can run remotely if possible
-				compileAction.bCanExecuteRemotely = true;
-				compileAction.bCanExecuteRemotelyWithSNDBS = false; // no tool template for SN-DBS results in warnings
+				compileAction.CanExecuteRemotely = true;
+				compileAction.CanExecuteRemotelyWithSNDBS = false; // no tool template for SN-DBS results in warnings
 
 				List<string> arguments = [];
 
@@ -3094,8 +3094,8 @@ namespace UnrealBuildTool
 			convertAction.CacheBucket = GetCacheBucket(Target, LinkEnvironment);
 
 			// Convert Resource tool can run remotely if possible
-			convertAction.bCanExecuteRemotely = true;
-			convertAction.bCanExecuteRemotelyWithSNDBS = false; // no tool template for SN-DBS results in warnings
+			convertAction.CanExecuteRemotely = true;
+			convertAction.CanExecuteRemotelyWithSNDBS = false; // no tool template for SN-DBS results in warnings
 
 			// Create a response file for the resource converter arguments for informational purposes as it cannot be used
 			FileItem responseFile = FileItem.GetItemByFileReference(GetResponseFileName(LinkEnvironment, convertedResourceObjectFile));
@@ -3185,8 +3185,8 @@ namespace UnrealBuildTool
 			{
 				compileAction.CommandVersion = $"{compileAction.CommandVersion} Compressed";
 			}
-			compileAction.bShouldOutputStatusDescription = false;
-			compileAction.bCanExecuteRemotely = false; // Incompatible with remote distribution
+			compileAction.ShouldOutputStatusDescription = false;
+			compileAction.CanExecuteRemotely = false; // Incompatible with remote distribution
 			compileAction.RootPaths = CompileEnvironment.RootPaths;
 			compileAction.ArtifactMode = ArtifactMode.Enabled;
 			compileAction.CacheBucket = GetCacheBucket(Target, CompileEnvironment);
@@ -3657,12 +3657,12 @@ namespace UnrealBuildTool
 
 			// Tell the action that we're building an import library here and it should conditionally be
 			// ignored as a prerequisite for other actions
-			linkAction.bProducesImportLibrary = buildImportLibraryOnly || LinkEnvironment.IsBuildingDLL;
+			linkAction.ProducesImportLibrary = buildImportLibraryOnly || LinkEnvironment.IsBuildingDLL;
 
 			// Allow remote linking. Note that this may be overriden by the executor (eg. XGE.bAllowRemoteLinking)
-			if (linkAction.bProducesImportLibrary || LinkEnvironment.IsBuildingDLL)
+			if (linkAction.ProducesImportLibrary || LinkEnvironment.IsBuildingDLL)
 			{
-				linkAction.bCanExecuteRemotely = true;
+				linkAction.CanExecuteRemotely = true;
 			}
 
 			if (Target.WindowsPlatform.Compiler.IsClang() &&
@@ -3673,7 +3673,7 @@ namespace UnrealBuildTool
 				linkAction.Weight = SystemUtils.GetLogicalProcessorCount();
 
 				// Disallow remote to prevent this long running action from running on an agent if remote linking is enabled
-				linkAction.bCanExecuteRemotely = false;
+				linkAction.CanExecuteRemotely = false;
 			}
 
 			if (EnvVars.Compiler.IsClang() && Target.WindowsPlatform.bSampleBasedPGO && LinkEnvironment.PGOOptimize)
@@ -3690,7 +3690,7 @@ namespace UnrealBuildTool
 				linkAction.CommandArguments = $"{linkAction.CommandArguments} /LINKREPRO:{Utils.MakePathSafeToUseWithCommandLine(NormalizeCommandLinePath(linkReproPath, rootPaths))}";
 
 				linkAction.ArtifactMode = ArtifactMode.None;
-				linkAction.bCanExecuteRemotely = false;
+				linkAction.CanExecuteRemotely = false;
 			}
 
 			if (Target.bAllowUbaCompression)
@@ -3721,7 +3721,7 @@ namespace UnrealBuildTool
 		];
 		private static IEnumerable<string> RemovePGOIgnoredSwitches(IEnumerable<string> sourceArguments)
 		{
-			return sourceArguments.Where(argument => argument.StartsWith('/') && !s_pgoIgnoredLinkerSwitch.Any(Switch => argument.StartsWith(Switch, StringComparison.OrdinalIgnoreCase)));
+			return sourceArguments.Where(argument => argument.StartsWith('/') && !s_pgoIgnoredLinkerSwitch.Any(linkerSwitch => argument.StartsWith(linkerSwitch, StringComparison.OrdinalIgnoreCase)));
 		}
 
 		// PGO metadata sidecars are shared by every binary linked against the same profile, and binaries are linked in parallel

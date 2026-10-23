@@ -324,21 +324,21 @@ namespace UnrealBuildTool.Modes
 			return bDefault;
 		}
 
-		private string GetString(string sectionName, string keyName, string Default)
+		private string GetString(string sectionName, string keyName, string defaultValue)
 		{
-			return GetString(_ini, sectionName, keyName, Default);
+			return GetString(_ini, sectionName, keyName, defaultValue);
 		}
 
-		private static string GetString(ConfigHierarchy config, string sectionName, string keyName, string Default)
+		private static string GetString(ConfigHierarchy config, string sectionName, string keyName, string defaultValue)
 		{
 			if (config.TryGetValue(sectionName, keyName, out string? value))
 			{
 				return value;
 			}
-			return Default;
+			return defaultValue;
 		}
 
-		private UhtIssueBehavior GetIssueBehavior(string sectionName, string keyName, UhtIssueBehavior Default)
+		private UhtIssueBehavior GetIssueBehavior(string sectionName, string keyName, UhtIssueBehavior defaultValue)
 		{
 			if (_ini.TryGetValue(sectionName, keyName, out string? behaviorStr))
 			{
@@ -348,25 +348,25 @@ namespace UnrealBuildTool.Modes
 				}
 				return value;
 			}
-			return Default;
+			return defaultValue;
 		}
 
-		private UhtIssueBehaviorSet GetIssueBehaviorSet3(string sectionName, string partialKeyName, UhtIssueBehaviorSet Default)
+		private UhtIssueBehaviorSet GetIssueBehaviorSet3(string sectionName, string partialKeyName, UhtIssueBehaviorSet defaultValue)
 		{
 			return new UhtIssueBehaviorSet(
-				GetIssueBehavior(sectionName, $"Engine{partialKeyName}", Default.Engine),
-				GetIssueBehavior(sectionName, $"EnginePlugin{partialKeyName}", Default.EnginePlugin),
-				GetIssueBehavior(sectionName, $"NonEngine{partialKeyName}", Default.NonEngine));
+				GetIssueBehavior(sectionName, $"Engine{partialKeyName}", defaultValue.Engine),
+				GetIssueBehavior(sectionName, $"EnginePlugin{partialKeyName}", defaultValue.EnginePlugin),
+				GetIssueBehavior(sectionName, $"NonEngine{partialKeyName}", defaultValue.NonEngine));
 		}
 
-		private UhtIssueBehaviorSet GetIssueBehaviorSet2(string sectionName, string partialKeyName, UhtIssueBehaviorSet Default)
+		private UhtIssueBehaviorSet GetIssueBehaviorSet2(string sectionName, string partialKeyName, UhtIssueBehaviorSet defaultValue)
 		{
 			return new UhtIssueBehaviorSet(
-				GetIssueBehavior(sectionName, $"Engine{partialKeyName}", Default.Engine),
-				GetIssueBehavior(sectionName, $"NonEngine{partialKeyName}", Default.NonEngine));
+				GetIssueBehavior(sectionName, $"Engine{partialKeyName}", defaultValue.Engine),
+				GetIssueBehavior(sectionName, $"NonEngine{partialKeyName}", defaultValue.NonEngine));
 		}
 
-		private EGeneratedCodeVersion GetGeneratedCodeVersion(string sectionName, string keyName, EGeneratedCodeVersion Default)
+		private EGeneratedCodeVersion GetGeneratedCodeVersion(string sectionName, string keyName, EGeneratedCodeVersion defaultValue)
 		{
 			if (_ini.TryGetValue(sectionName, keyName, out string? behaviorStr))
 			{
@@ -376,7 +376,7 @@ namespace UnrealBuildTool.Modes
 				}
 				return value;
 			}
-			return Default;
+			return defaultValue;
 		}
 
 		private Dictionary<StringView, StringView> GetRedirectsStringView(string section, string key, string oldKeyName, string newKeyName)

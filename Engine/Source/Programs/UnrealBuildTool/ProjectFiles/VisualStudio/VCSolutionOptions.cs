@@ -324,17 +324,17 @@ namespace UnrealBuildTool
 			return data;
 		}
 
-		public bool TryGetSection(string name, [NotNullWhen(true)] out byte[]? Data)
+		public bool TryGetSection(string name, [NotNullWhen(true)] out byte[]? data)
 		{
 			int idx = FindIndex(name);
 			if (idx == -1)
 			{
-				Data = null;
+				data = null;
 				return false;
 			}
 			else
 			{
-				Data = Sections[idx].Value;
+				data = Sections[idx].Value;
 				return true;
 			}
 		}

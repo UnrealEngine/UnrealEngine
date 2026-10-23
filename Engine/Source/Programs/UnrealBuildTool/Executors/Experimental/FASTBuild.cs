@@ -495,7 +495,7 @@ namespace UnrealBuildTool
 				return true;
 			}
 
-			IEnumerable<LinkedAction> compileActions = Actions.Where(action => action.ActionType == ActionType.Compile && action.bCanExecuteRemotely && action.bCanExecuteRemotelyWithSNDBS);
+			IEnumerable<LinkedAction> compileActions = Actions.Where(action => action.ActionType == ActionType.Compile && action.CanExecuteRemotely && action.CanExecuteRemotelyWithSNDBS);
 			if (compileActions.Any() && DetectBuildType(compileActions, Logger))
 			{
 				DateTime startTimeUTC = DateTime.UtcNow;
@@ -1145,7 +1145,7 @@ namespace UnrealBuildTool
 			AddText($"\t.CompilerInputFiles = \"{inputFile}\"\n");
 			AddText($"\t.CompilerOutputPath = \"{intermediatePath}\"\n");
 
-			if (!action.bCanExecuteRemotely || !action.bCanExecuteRemotelyWithSNDBS || _forceLocalCompileModules.Contains(Path.GetFileNameWithoutExtension(inputFile)))
+			if (!action.CanExecuteRemotely || !action.CanExecuteRemotelyWithSNDBS || _forceLocalCompileModules.Contains(Path.GetFileNameWithoutExtension(inputFile)))
 			{
 				AddText("\t.AllowDistribution = false\n");
 			}
@@ -1270,7 +1270,7 @@ namespace UnrealBuildTool
 					AddText($";** CommandArguments: {action.CommandArguments}\n");
 					AddText("\n");
 
-					if (action.ActionType == ActionType.Compile && action.bCanExecuteRemotely && action.bCanExecuteRemotelyWithSNDBS)
+					if (action.ActionType == ActionType.Compile && action.CanExecuteRemotely && action.CanExecuteRemotelyWithSNDBS)
 					{
 						AddCompileAction(action, dependencyActions, logger);
 					}

@@ -60,7 +60,7 @@ namespace UnrealBuildTool
 				DirectoryReference executableDirectory = MakefileBuilder.Makefile.ExecutableFile.Directory;
 				Action genAction = GDKGameConfigGeneratorMode.CreateAction(MakefileBuilder, Target.Platform, executableDirectory, Target.Name, projectFile, customConfig:Target.CustomConfig);
 				genAction.CommandDescription = "Generate MicrosoftGame.config";
-				genAction.bCanExecuteInUBA = false; // TODO: Fails with some missing file, revisit
+				genAction.CanExecuteInUBA = false; // TODO: Fails with some missing file, revisit
 			}
 		}
 

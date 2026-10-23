@@ -83,13 +83,13 @@ namespace UnrealBuildTool
 		/// <returns>True if the version was read successfully, false otherwise</returns>
 		public static bool TryRead(FileReference FileName, [NotNullWhen(true)] out BuildVersion? Version)
 		{
-			JsonObject? Object;
-			if (!JsonObject.TryRead(FileName, out Object))
+			JsonObject? jsonObject;
+			if (!JsonObject.TryRead(FileName, out jsonObject))
 			{
 				Version = null;
 				return false;
 			}
-			return TryParse(Object, out Version);
+			return TryParse(jsonObject, out Version);
 		}
 
 		/// <summary>

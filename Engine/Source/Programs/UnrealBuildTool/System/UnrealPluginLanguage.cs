@@ -700,9 +700,9 @@ namespace UnrealBuildTool
 				{
 					XElement entry = new("Context", new XAttribute("index", _contextIndex.ToString()));
 					entry.Add(element.Elements());
-					XElement Base = new(element.Name);
-					Base.Add(entry);
-					_xDoc.Root.Add(Base);
+					XElement baseElement = new(element.Name);
+					baseElement.Add(entry);
+					_xDoc.Root.Add(baseElement);
 				}
 			}
 
@@ -945,9 +945,9 @@ namespace UnrealBuildTool
 		}
 
 		[return: NotNullIfNotNull(nameof(fallback))]
-		private string? GetAttributeWithNamespace(UPLContext context, XElement node, XNamespace Namespace, string attributeName, bool expand = true, bool bRequired = true, string? fallback = null)
+		private string? GetAttributeWithNamespace(UPLContext context, XElement node, XNamespace xmlNamespace, string attributeName, bool expand = true, bool bRequired = true, string? fallback = null)
 		{
-			XAttribute? attribute = node.Attribute(Namespace + attributeName);
+			XAttribute? attribute = node.Attribute(xmlNamespace + attributeName);
 			if (attribute == null)
 			{
 				if (bRequired)
@@ -1070,14 +1070,14 @@ namespace UnrealBuildTool
 			int index = name.IndexOf(':', StringComparison.Ordinal);
 			if (index >= 0)
 			{
-				XNamespace? Namespace;
+				XNamespace? xmlNamespace;
 				string namespaceAlias = name.Substring(0, index);
-				if (!_xmlNameSpaceAliases.TryGetValue(namespaceAlias, out Namespace))
+				if (!_xmlNameSpaceAliases.TryGetValue(namespaceAlias, out xmlNamespace))
 				{
-					Namespace = _xmlDefaultNameSpace;
+					xmlNamespace = _xmlDefaultNameSpace;
 				}
 				name = name.Substring(index + 1);
-				return Namespace;
+				return xmlNamespace;
 			}
 			else
 			{
@@ -2955,9 +2955,9 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Finds values associated with the specified key (does not copy the list)
 		/// </summary>
-		private bool GetList(string sectionName, string key, [NotNullWhen(true)] out IniValues? Value)
+		private bool GetList(string sectionName, string key, [NotNullWhen(true)] out IniValues? value)
 		{
-			Value = null;
+			value = null;
 
 			IniSection? section = FindSection(sectionName);
 			if (section == null)
@@ -2965,7 +2965,7 @@ namespace UnrealBuildTool
 				return false;
 			}
 
-			if (section.TryGetValue(key, out Value) && Value != null)
+			if (section.TryGetValue(key, out value) && value != null)
 			{
 				return true;
 			}
@@ -2978,14 +2978,14 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <param name="sectionName">Section where the key is located</param>
 		/// <param name="key">Key name</param>
-		/// <param name="Value">Copy of the list containing all values associated with the specified key</param>
+		/// <param name="value">Copy of the list containing all values associated with the specified key</param>
 		/// <returns>True if the key exists</returns>
-		public bool GetArray(string sectionName, string key, [NotNullWhen(true)] out List<string>? Value)
+		public bool GetArray(string sectionName, string key, [NotNullWhen(true)] out List<string>? value)
 		{
-			Value = null;
+			value = null;
 			if (GetList(sectionName, key, out IniValues? valueList) && valueList != null)
 			{
-				Value = [.. valueList];
+				value = [.. valueList];
 				return true;
 			}
 			return false;

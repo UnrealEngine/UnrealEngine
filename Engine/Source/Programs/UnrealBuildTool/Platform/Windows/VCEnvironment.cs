@@ -131,25 +131,25 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		/// <param name="Params">Main constructor parameters</param>
+		/// <param name="parameters">Main constructor parameters</param>
 		/// <param name="logger">Logger for output</param>
 		[SupportedOSPlatform("windows")]
-		public VCEnvironment(VCEnvironmentParameters Params, ILogger logger)
+		public VCEnvironment(VCEnvironmentParameters parameters, ILogger logger)
 		{
-			Compiler = Params.Compiler;
-			CompilerDir = Params.CompilerDir;
-			CompilerVersion = Params.CompilerVersion;
-			CompilerBuildId = Params.CompilerBuildId;
-			Architecture = Params.Architecture;
-			ToolChain = Params.ToolChain;
-			ToolChainDir = Params.ToolChainDir;
-			ToolChainVersion = Params.ToolChainVersion;
-			WindowsSdkDir = Params.WindowsSdkDir;
-			WindowsSdkVersion = Params.WindowsSdkVersion;
-			RedistDir = Params.RedistDir;
-			UseCPPWinRT = Params.UseCPPWinRT;
-			AllowRadLinker = Params.AllowRadLinker;
-			AllowRadObj = Params.AllowRadObj;
+			Compiler = parameters.Compiler;
+			CompilerDir = parameters.CompilerDir;
+			CompilerVersion = parameters.CompilerVersion;
+			CompilerBuildId = parameters.CompilerBuildId;
+			Architecture = parameters.Architecture;
+			ToolChain = parameters.ToolChain;
+			ToolChainDir = parameters.ToolChainDir;
+			ToolChainVersion = parameters.ToolChainVersion;
+			WindowsSdkDir = parameters.WindowsSdkDir;
+			WindowsSdkVersion = parameters.WindowsSdkVersion;
+			RedistDir = parameters.RedistDir;
+			UseCPPWinRT = parameters.UseCPPWinRT;
+			AllowRadLinker = parameters.AllowRadLinker;
+			AllowRadObj = parameters.AllowRadObj;
 
 			// Get the compiler and linker paths from the Toolchain directory
 			CompilerPath = GetCompilerToolPath(Compiler, Architecture, CompilerDir);
@@ -490,9 +490,9 @@ namespace UnrealBuildTool
 		/// Creates an environment with the given parameters
 		/// </summary>
 		[SupportedOSPlatform("windows")]
-		public static VCEnvironment Create(VCEnvironmentParameters Params, ILogger logger)
+		public static VCEnvironment Create(VCEnvironmentParameters parameters, ILogger logger)
 		{
-			return new VCEnvironment(Params, logger);
+			return new VCEnvironment(parameters, logger);
 		}
 	}
 

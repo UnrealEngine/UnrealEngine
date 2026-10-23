@@ -797,11 +797,11 @@ namespace UnrealBuildTool
 		/// Retrieve the IUEBuildPlatform instance for the given TargetPlatform
 		/// </summary>
 		/// <param name="inPlatform">  The UnrealTargetPlatform being built</param>
-		/// <param name="Platform"></param>
+		/// <param name="platform"></param>
 		/// <returns>UEBuildPlatform  The instance of the build platform</returns>
-		public static bool TryGetBuildPlatform(UnrealTargetPlatform inPlatform, [NotNullWhen(true)] out UEBuildPlatform? Platform)
+		public static bool TryGetBuildPlatform(UnrealTargetPlatform inPlatform, [NotNullWhen(true)] out UEBuildPlatform? platform)
 		{
-			return s_buildPlatformDictionary.TryGetValue(inPlatform, out Platform);
+			return s_buildPlatformDictionary.TryGetValue(inPlatform, out platform);
 		}
 
 		/// <summary>
@@ -1497,11 +1497,11 @@ namespace UnrealBuildTool
 			{
 				foreach (string key in boolKeys)
 				{
-					defaultIni.GetBool(section, key, out bool Default);
+					defaultIni.GetBool(section, key, out bool defaultValue);
 					projIni.GetBool(section, key, out bool project);
-					if (Default != project)
+					if (defaultValue != project)
 					{
-						Log.TraceInformationOnce("{0} is not set to default. (Base: {1} vs. {2}: {3})", key, Default, Path.GetFileName(projectDirectoryName.FullName), project);
+						Log.TraceInformationOnce("{0} is not set to default. (Base: {1} vs. {2}: {3})", key, defaultValue, Path.GetFileName(projectDirectoryName.FullName), project);
 						return false;
 					}
 				}
@@ -1512,11 +1512,11 @@ namespace UnrealBuildTool
 			{
 				foreach (string key in intKeys)
 				{
-					defaultIni.GetInt32(section, key, out int Default);
+					defaultIni.GetInt32(section, key, out int defaultValue);
 					projIni.GetInt32(section, key, out int project);
-					if (Default != project)
+					if (defaultValue != project)
 					{
-						Log.TraceInformationOnce("{0} is not set to default. (Base: {1} vs. {2}: {3})", key, Default, Path.GetFileName(projectDirectoryName.FullName), project);
+						Log.TraceInformationOnce("{0} is not set to default. (Base: {1} vs. {2}: {3})", key, defaultValue, Path.GetFileName(projectDirectoryName.FullName), project);
 						return false;
 					}
 				}
@@ -1527,11 +1527,11 @@ namespace UnrealBuildTool
 			{
 				foreach (string key in stringKeys)
 				{
-					defaultIni.GetString(section, key, out string? Default);
+					defaultIni.GetString(section, key, out string? defaultValue);
 					projIni.GetString(section, key, out string? project);
-					if (Default != project)
+					if (defaultValue != project)
 					{
-						Log.TraceInformationOnce("{0} is not set to default. (Base: {1} vs. {2}: {3})", key, Default, Path.GetFileName(projectDirectoryName.FullName), project);
+						Log.TraceInformationOnce("{0} is not set to default. (Base: {1} vs. {2}: {3})", key, defaultValue, Path.GetFileName(projectDirectoryName.FullName), project);
 						return false;
 					}
 				}

@@ -331,9 +331,9 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Populate from json objects
 		/// </summary>
-		public void Read(JsonObject Object)
+		public void Read(JsonObject jsonObject)
 		{
-			if (Object.TryGetObjectArrayField("Lookup", out JsonObject[]? lookupItems))
+			if (jsonObject.TryGetObjectArrayField("Lookup", out JsonObject[]? lookupItems))
 			{
 				foreach (JsonObject item in lookupItems)
 				{
@@ -351,7 +351,7 @@ namespace UnrealBuildTool
 				Lookup.Sort(static (a, b) => a.root.CompareTo(b.root));
 			}
 
-			if (Object.TryGetObjectArrayField("Extras", out JsonObject[]? extraItems))
+			if (jsonObject.TryGetObjectArrayField("Extras", out JsonObject[]? extraItems))
 			{
 				foreach (JsonObject item in extraItems)
 				{
@@ -361,7 +361,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			if (Object.TryGetBoolField("bUseVfs", out bool useVfs))
+			if (jsonObject.TryGetBoolField("bUseVfs", out bool useVfs))
 			{
 				UseVfs = useVfs;
 			}

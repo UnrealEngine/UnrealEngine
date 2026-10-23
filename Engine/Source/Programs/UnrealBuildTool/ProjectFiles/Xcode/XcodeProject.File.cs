@@ -439,9 +439,9 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				content.WriteLine($"\t\t{pair.Value} /* {pair.Key} */ = {{");
 				content.WriteLine("\t\t\tisa = PBXGroup;");
 				content.WriteLine("\t\t\tchildren = (");
-				foreach (ManualFileReference Ref in _manualFiles.Where(x => x.GroupName == pair.Key))
+				foreach (ManualFileReference manualFile in _manualFiles.Where(x => x.GroupName == pair.Key))
 				{
-					content.WriteLine($"\t\t\t\t{Ref.Guid} /* {Path.GetFileName(Ref.RelativePath)} */,");
+					content.WriteLine($"\t\t\t\t{manualFile.Guid} /* {Path.GetFileName(manualFile.RelativePath)} */,");
 				}
 				content.WriteLine("\t\t\t);");
 				content.WriteLine($"\t\t\tname = {pair.Key};");

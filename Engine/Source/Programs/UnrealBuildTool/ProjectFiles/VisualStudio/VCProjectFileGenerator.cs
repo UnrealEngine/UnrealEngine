@@ -118,7 +118,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Set to true to enable a project for each target, and do not put the target type into the configuration
 		/// </summary>
-		protected override bool bMakeProjectPerTarget => Settings.MakeProjectPerTarget;
+		protected override bool MakeProjectPerTarget => Settings.MakeProjectPerTarget;
 
 		/// <summary>
 		/// Override for the build tool to use in generated projects. If the compiler version is specified on the command line, we use the same argument on the 
@@ -228,7 +228,7 @@ namespace UnrealBuildTool
 		/// <returns>The newly allocated project file object</returns>
 		protected override ProjectFile AllocateProjectFile(FileReference InitFilePath, DirectoryReference BaseDir)
 		{
-			return new VCProjectFile(InitFilePath, BaseDir, Settings.ProjectFileFormat, UsePrecompiled, bMakeProjectPerTarget, _buildToolOverride, Settings, false);
+			return new VCProjectFile(InitFilePath, BaseDir, Settings.ProjectFileFormat, UsePrecompiled, MakeProjectPerTarget, _buildToolOverride, Settings, false);
 		}
 
 		/// "4.0", "12.0", or "14.0", etc...
@@ -564,11 +564,11 @@ namespace UnrealBuildTool
 			return new Guid(hash);
 		}
 
-		public static Guid MakeMd5Guid(Guid Namespace, string text)
+		public static Guid MakeMd5Guid(Guid namespaceGuid, string text)
 		{
 			byte[] input = new byte[16 + Encoding.UTF8.GetByteCount(text)];
 
-			Namespace.TryWriteBytes(input.AsSpan(0, 16));
+			namespaceGuid.TryWriteBytes(input.AsSpan(0, 16));
 			Array.Reverse(input, 0, 4);
 			Array.Reverse(input, 4, 2);
 			Array.Reverse(input, 6, 2);
@@ -769,7 +769,7 @@ namespace UnrealBuildTool
 			// appear in Visual Studio's build configuration selector.
 			List<VisualStudioPrimarySolutionProjectParams> projectParamsList;
 			HashSet<UnrealTargetPlatform> platformsValidForProjects;
-				CollectSolutionConfigurations(SupportedConfigurations, SupportedPlatforms, AllProjectFiles, bMakeProjectPerTarget,
+				CollectSolutionConfigurations(SupportedConfigurations, SupportedPlatforms, AllProjectFiles, MakeProjectPerTarget,
 					out platformsValidForProjects, out projectParamsList);
 			bool DebugPredicate(MSBuildProjectFile project) => Settings.BuildUBTInDebug && project == UBTProject;
 
@@ -802,7 +802,7 @@ namespace UnrealBuildTool
 					x.ProjectConfiguration == UnrealTargetConfiguration.Development &&
 					x.ProjectPlatform == UnrealTargetPlatform.Win64 &&
 					(x.ProjectArchitecture == null || x.ProjectArchitecture == UnrealArch.X64) &&
-					(bMakeProjectPerTarget || x.ProjectTargetType == TargetType.Editor));
+					(MakeProjectPerTarget || x.ProjectTargetType == TargetType.Editor));
 				WriteSolutionOptionFile(solutionFileName, defaultConfig?.SolutionConfigurationAndPlatform, DefaultProject);
 			}
 

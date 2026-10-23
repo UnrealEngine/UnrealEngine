@@ -1649,33 +1649,33 @@ LD_HWASAN=1 exec $cmd";
 			}
 		}
 
-		private static int RunCommandLineProgramAndReturnResultOutput(string workingDirectory, string command, string Params, ILogger logger, out string output, string? overrideDesc = null, bool useShellExecute = false)
+		private static int RunCommandLineProgramAndReturnResultOutput(string workingDirectory, string command, string arguments, ILogger logger, out string output, string? overrideDesc = null, bool useShellExecute = false)
 		{
 			// Process Arguments follow windows conventions in .NET Core
 			// Which means single quotes ' are not considered quotes.
 			// see https://github.com/dotnet/runtime/issues/29857
 			// also see UE-102580
 			// for rules see https://docs.microsoft.com/en-us/cpp/cpp/main-function-command-line-args
-			if (Params.Contains('\'', StringComparison.Ordinal))
+			if (arguments.Contains('\'', StringComparison.Ordinal))
 			{
-				Params = Params.Replace("\"", "\\\"", StringComparison.Ordinal);
-				Params = Params.Replace('\'', '\"');
+				arguments = arguments.Replace("\"", "\\\"", StringComparison.Ordinal);
+				arguments = arguments.Replace('\'', '\"');
 			}
 
 			if (overrideDesc == null)
 			{
-				logger.LogInformation("\nRunning: {Command} {Params}", command, Params);
+				logger.LogInformation("\nRunning: {Command} {Params}", command, arguments);
 			}
 			else if (!String.IsNullOrEmpty(overrideDesc))
 			{
 				logger.LogInformation("{Message}", overrideDesc);
-				logger.LogDebug("\nRunning: {Command} {Params}", command, Params);
+				logger.LogDebug("\nRunning: {Command} {Params}", command, arguments);
 			}
 
 			ProcessStartInfo startInfo = new();
 			startInfo.WorkingDirectory = workingDirectory;
 			startInfo.FileName = command;
-			startInfo.Arguments = Params;
+			startInfo.Arguments = arguments;
 			startInfo.UseShellExecute = useShellExecute;
 			startInfo.WindowStyle = ProcessWindowStyle.Minimized;
 			startInfo.RedirectStandardOutput = true;
@@ -2050,7 +2050,7 @@ LD_HWASAN=1 exec $cmd";
 				_currentErrorBlock.Clear();
 			}
 
-			public string BuildPrettyMessage(string workingDirectory, string command, string Params, string? overrideDesc, int exitCode)
+			public string BuildPrettyMessage(string workingDirectory, string command, string arguments, string? overrideDesc, int exitCode)
 			{
 				FlushCurrentErrorBlock();
 
@@ -2071,7 +2071,7 @@ LD_HWASAN=1 exec $cmd";
 				sb.Append("  ");
 				sb.Append(command);
 				sb.Append(' ');
-				sb.AppendLine(Params);
+				sb.AppendLine(arguments);
 				sb.AppendLine();
 
 				if (!String.IsNullOrEmpty(FailingTaskName))
@@ -2211,33 +2211,33 @@ LD_HWASAN=1 exec $cmd";
 			}
 		}
 
-		private static void RunCommandLineProgramWithExceptionAndFiltering(string workingDirectory, string command, string Params, ILogger logger, string? overrideDesc = null, bool useShellExecute = false)
+		private static void RunCommandLineProgramWithExceptionAndFiltering(string workingDirectory, string command, string arguments, ILogger logger, string? overrideDesc = null, bool useShellExecute = false)
 		{
 			// Process Arguments follow windows conventions in .NET Core
 			// Which means single quotes ' are not considered quotes.
 			// see https://github.com/dotnet/runtime/issues/29857
 			// also see UE-102580
 			// for rules see https://docs.microsoft.com/en-us/cpp/cpp/main-function-command-line-args
-			if (Params.Contains('\'', StringComparison.Ordinal))
+			if (arguments.Contains('\'', StringComparison.Ordinal))
 			{
-				Params = Params.Replace("\"", "\\\"", StringComparison.Ordinal);
-				Params = Params.Replace('\'', '\"');
+				arguments = arguments.Replace("\"", "\\\"", StringComparison.Ordinal);
+				arguments = arguments.Replace('\'', '\"');
 			}
 
 			if (overrideDesc == null)
 			{
-				logger.LogInformation("\nRunning: {Command} {Params}", command, Params);
+				logger.LogInformation("\nRunning: {Command} {Params}", command, arguments);
 			}
 			else if (!String.IsNullOrEmpty(overrideDesc))
 			{
 				logger.LogInformation("{Message}", overrideDesc);
-				logger.LogDebug("\nRunning: {Command} {Params}", command, Params);
+				logger.LogDebug("\nRunning: {Command} {Params}", command, arguments);
 			}
 
 			ProcessStartInfo startInfo = new();
 			startInfo.WorkingDirectory = workingDirectory;
 			startInfo.FileName = command;
-			startInfo.Arguments = Params;
+			startInfo.Arguments = arguments;
 			startInfo.UseShellExecute = useShellExecute;
 			startInfo.WindowStyle = ProcessWindowStyle.Minimized;
 			startInfo.RedirectStandardInput = true;
@@ -2264,7 +2264,7 @@ LD_HWASAN=1 exec $cmd";
 			// android bat failure
 			if (proc.ExitCode != 0)
 			{
-				throw new BuildException(capture.BuildPrettyMessage(workingDirectory, command, Params, overrideDesc, proc.ExitCode));
+				throw new BuildException(capture.BuildPrettyMessage(workingDirectory, command, arguments, overrideDesc, proc.ExitCode));
 			}
 		}
 

@@ -1766,6 +1766,7 @@ namespace UnrealBuildTool
 			[DllImport("Kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
 			public static extern bool CreateHardLink(string lpFileName, string lpExistingFileName, [Optional] nuint lpSecurityAttributes);
 
+#pragma warning disable IDE1006, SA1305 // The field names match the Win32 headers these structs come from
 			[StructLayout(LayoutKind.Sequential)]
 			public struct FILETIME
 			{
@@ -1787,6 +1788,7 @@ namespace UnrealBuildTool
 				public uint nFileIndexHigh;
 				public uint nFileIndexLow;
 			}
+#pragma warning restore IDE1006, SA1305
 
 			[DllImport("Kernel32.dll", SetLastError = true)]
 			public static extern bool GetFileInformationByHandle(SafeFileHandle hFile, out BY_HANDLE_FILE_INFORMATION lpFileInformation);

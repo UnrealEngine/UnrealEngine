@@ -349,12 +349,12 @@ namespace UnrealBuildTool
 			int minIdx = idx;
 			for (; ; )
 			{
-				byte Char = span[--minIdx];
-				if (Char == '#')
+				byte character = span[--minIdx];
+				if (character == '#')
 				{
 					break;
 				}
-				if (Char != ' ' && Char != '\t')
+				if (character != ' ' && character != '\t')
 				{
 					return null;
 				}
@@ -365,12 +365,12 @@ namespace UnrealBuildTool
 			}
 			for (; minIdx > 0;)
 			{
-				byte Char = span[--minIdx];
-				if (Char == '\n')
+				byte character = span[--minIdx];
+				if (character == '\n')
 				{
 					break;
 				}
-				if (Char != ' ' && Char != '\t')
+				if (character != ' ' && character != '\t')
 				{
 					return null;
 				}
@@ -384,12 +384,12 @@ namespace UnrealBuildTool
 			}
 			for (; ; )
 			{
-				byte Char = span[minNameIdx++];
-				if (Char == '\"' || Char == '<')
+				byte character = span[minNameIdx++];
+				if (character == '\"' || character == '<')
 				{
 					break;
 				}
-				if (Char != ' ' && Char != '\t')
+				if (character != ' ' && character != '\t')
 				{
 					return null;
 				}
@@ -403,12 +403,12 @@ namespace UnrealBuildTool
 			int maxNameIdx = minNameIdx;
 			for (; ; maxNameIdx++)
 			{
-				byte Char = span[maxNameIdx];
-				if (Char == '\"' || Char == '>')
+				byte character = span[maxNameIdx];
+				if (character == '\"' || character == '>')
 				{
 					break;
 				}
-				if (Char == '/' || Char == '\\')
+				if (character == '/' || character == '\\')
 				{
 					minNameIdx = maxNameIdx + 1;
 				}

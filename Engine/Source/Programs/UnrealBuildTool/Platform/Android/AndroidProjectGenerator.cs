@@ -190,21 +190,21 @@ namespace UnrealBuildTool
 				&& (InVSSettings.Platform == UnrealTargetPlatform.Android)
 				&& ((InTargetRules.Type == TargetRules.TargetType.Client) || (InTargetRules.Type == TargetRules.TargetType.Game)))
 			{
-				StringBuilder Out = new();
-				Out.AppendLine("  <PropertyGroup " + InConditionString + ">");
+				StringBuilder output = new();
+				output.AppendLine("  <PropertyGroup " + InConditionString + ">");
 
 				Dictionary<DirectoryReference, DirectoryReference> sourceFileMap = ProjectFileGenerator.GenerateSourceMap(InTargetRules, InTargetRules.ProjectFile);
-				Out.Append("    <AndroidLldbStartupCommands>");
-				Out.Append($"command script import \"{Path.Combine(Unreal.EngineDirectory.FullName, "Extras", "LLDBDataFormatters", "UEDataFormatters_2ByteChars.py")}\";");
-				Out.AppendJoin(';', sourceFileMap.Select(from_to => $"setting append target.source-map {from_to.Key} {from_to.Value}"));
-				Out.Append(sourceFileMap.Count != 0 ? ";" : "");
-				Out.AppendLine($"$(AndroidLldbStartupCommands)</AndroidLldbStartupCommands>");
+				output.Append("    <AndroidLldbStartupCommands>");
+				output.Append($"command script import \"{Path.Combine(Unreal.EngineDirectory.FullName, "Extras", "LLDBDataFormatters", "UEDataFormatters_2ByteChars.py")}\";");
+				output.AppendJoin(';', sourceFileMap.Select(from_to => $"setting append target.source-map {from_to.Key} {from_to.Value}"));
+				output.Append(sourceFileMap.Count != 0 ? ";" : "");
+				output.AppendLine($"$(AndroidLldbStartupCommands)</AndroidLldbStartupCommands>");
 				VCUserFileSettings.PatchProperty("AndroidLldbStartupCommands");
 
 				if (NMakeOutputPath != null)
 				{
 					// It's critical to have AndroidDebugTarget here and for it to be before properties that use it (e.g. AndroidPostApkInstallCommands), otherwise MSBuild will evaluate it to empty string.
-					Out.AppendLine("    <AndroidDebugTarget></AndroidDebugTarget>");
+					output.AppendLine("    <AndroidDebugTarget></AndroidDebugTarget>");
 
 					string uatPath = Path.Combine(Unreal.RootDirectory.FullName, "Engine", "Build", "BatchFiles", "RunUAT.bat");
 					string shortAbi = GetShortAbi(InVSSettings);
@@ -218,7 +218,7 @@ namespace UnrealBuildTool
 					{
 						string clientParam = InTargetRules.Type == TargetRules.TargetType.Client ? "-client" : "";
 						string getTargetDeviceSerial = "$([System.String]::Concat($(AndroidDebugTarget), \"::\").Split(':')[1])";
-						Out.AppendLine(
+						output.AppendLine(
 							$"    <AndroidPostApkInstallCommands>CALL \"{uatPath}\" BuildCookRun -project=\"{UProjectPath.Replace("\"", "", StringComparison.Ordinal)}\" -FastIterate -FromMsBuild {clientParam} -skipbuild -skipcook -skipstage -deploy -config={InVSSettings.Configuration} -platform={InVSSettings.Platform} -clientarchitecture={shortAbi} -device=\"{getTargetDeviceSerial}\";$(AndroidPostApkInstallCommands)</AndroidPostApkInstallCommands>");
 					}
 					else
@@ -228,7 +228,7 @@ namespace UnrealBuildTool
 							Path.GetDirectoryName(NMakeOutputPath.FullName)!,
 							"Push_" + Path.GetFileNameWithoutExtension(NMakeOutputPath.FullName) + $"-{shortAbi}_so.bat");
 						string getTargetDeviceSerial = "$([System.String]::Concat($(AndroidDebugTarget), \"::\").Split(':')[1])";
-						Out.AppendLine(
+						output.AppendLine(
 							$"    <AndroidPostApkInstallCommands>IF EXIST {pushSOScript} {pushSOScript} {getTargetDeviceSerial};$(AndroidPostApkInstallCommands)</AndroidPostApkInstallCommands>");
 					}
 
@@ -237,8 +237,8 @@ namespace UnrealBuildTool
 					VCUserFileSettings.PatchProperty("AndroidPostApkInstallCommands");
 				}
 
-				Out.AppendLine("  </PropertyGroup>");
-				return Out.ToString();
+				output.AppendLine("  </PropertyGroup>");
+				return output.ToString();
 			}
 
 			return String.Empty;

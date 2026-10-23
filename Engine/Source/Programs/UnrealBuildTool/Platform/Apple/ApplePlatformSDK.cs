@@ -17,13 +17,13 @@ namespace UnrealBuildTool
 		{
 		}
 
-		public static Lazy<DirectoryReference?> _DeveloperDir = new(() => GetDeveloperDir());
+		internal static readonly Lazy<DirectoryReference?> s_developerDir = new(() => GetDeveloperDir());
 
 		// this shouldn't get called if there's no SDK installed
-		public static DirectoryReference DeveloperDir => _DeveloperDir.Value!;
+		public static DirectoryReference DeveloperDir => s_developerDir.Value!;
 
 		// the version of Xcode that is installed, not any of the SDKs inside
-		public static Lazy<string?> InstalledXcodeVersion => new(() => _GetInstalledSDKVersion());
+		public static Lazy<string?> InstalledXcodeVersion => new(() => GetInstalledXcodeVersion());
 
 		public static DirectoryReference GetToolchainDirectory()
 		{
@@ -124,15 +124,15 @@ namespace UnrealBuildTool
 		
 		protected override string? GetInstalledSDKVersion()
 		{
-			return _GetInstalledSDKVersion();
+			return GetInstalledXcodeVersion();
 		}
 
-		private static string? _GetInstalledSDKVersion()
+		private static string? GetInstalledXcodeVersion()
 		{
 			// get Xcode version on Mac
 			if (OperatingSystem.IsMacOS())
 			{
-				if (_DeveloperDir.Value == null)
+				if (s_developerDir.Value == null)
 				{
 					return null;
 				}

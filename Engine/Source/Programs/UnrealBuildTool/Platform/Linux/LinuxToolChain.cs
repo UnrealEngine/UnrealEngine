@@ -228,7 +228,7 @@ namespace UnrealBuildTool
 				symbolsFile = FileItem.GetItemByPath(Path.Combine(LinkEnvironment.OutputDirectory.FullName, OutputFile.Location.GetFileNameWithoutExtension() + ".psym"));
 			}
 
-			using StringWriter Out = new()
+			using StringWriter output = new()
 			{
 				NewLine = useCmdExe ? "\r\n" : "\n"
 			};
@@ -236,14 +236,14 @@ namespace UnrealBuildTool
 			if (!Options.HasFlag(ClangToolChainOptions.DisableDumpSyms) || Options.HasFlag(ClangToolChainOptions.PreservePSYM))
 			{
 				// dump_syms
-				Out.WriteLine(dumpCommand,
+				output.WriteLine(dumpCommand,
 					NormalizeFileRef(LinuxInfo.DumpSyms),
 					NormalizeFile(OutputFile),
 					NormalizeFile(symbolsFile)
 				);
 
 				// encode breakpad symbols
-				Out.WriteLine($"\"{NormalizeFileRef(LinuxInfo.BreakpadEncoder)}\" \"{NormalizeFile(symbolsFile)}\" \"{NormalizeFile(encodedBinarySymbolsFile)}\"");
+				output.WriteLine($"\"{NormalizeFileRef(LinuxInfo.BreakpadEncoder)}\" \"{NormalizeFile(symbolsFile)}\" \"{NormalizeFile(encodedBinarySymbolsFile)}\"");
 
 				if (preservePsym)
 				{
@@ -251,13 +251,13 @@ namespace UnrealBuildTool
 				}
 				else
 				{
-					Out.WriteLine(DeleteCommand(symbolsFile));
+					output.WriteLine(DeleteCommand(symbolsFile));
 				}
 			}
 			else
 			{
 				// we have to create dummy files to prevent packaging errors
-				Out.WriteLine($"echo DummySyms> \"{NormalizeFile(encodedBinarySymbolsFile)}\"");
+				output.WriteLine($"echo DummySyms> \"{NormalizeFile(encodedBinarySymbolsFile)}\"");
 			}
 
 			action.ProducedItems.Add(encodedBinarySymbolsFile);
@@ -266,47 +266,47 @@ namespace UnrealBuildTool
 			{
 				if (MaxBinarySizeOverrideForObjcopy > 0 && useCmdExe)
 				{
-					Out.WriteLine($"for /F \"tokens=*\" %%F in (\"{NormalizeFile(OutputFile)}\") DO set size=%%~zF");
+					output.WriteLine($"for /F \"tokens=*\" %%F in (\"{NormalizeFile(OutputFile)}\") DO set size=%%~zF");
 
-					Out.WriteLine($"if %size% LSS {MaxBinarySizeOverrideForObjcopy} (");
+					output.WriteLine($"if %size% LSS {MaxBinarySizeOverrideForObjcopy} (");
 				}
 
 				// objcopy stripped file
-				Out.WriteLine($"\"{NormalizeFileRef(LinuxInfo.Objcopy)}\" --strip-all \"{NormalizeFile(OutputFile)}\" \"{NormalizeFile(strippedFile)}\"");
+				output.WriteLine($"\"{NormalizeFileRef(LinuxInfo.Objcopy)}\" --strip-all \"{NormalizeFile(OutputFile)}\" \"{NormalizeFile(strippedFile)}\"");
 
 				// objcopy debug file
-				Out.WriteLine($"\"{NormalizeFileRef(LinuxInfo.Objcopy)}\" --only-keep-debug \"{NormalizeFile(OutputFile)}\" \"{NormalizeFile(debugFile)}\"");
+				output.WriteLine($"\"{NormalizeFileRef(LinuxInfo.Objcopy)}\" --only-keep-debug \"{NormalizeFile(OutputFile)}\" \"{NormalizeFile(debugFile)}\"");
 
 				// objcopy link debug file to final so
-				Out.WriteLine($"\"{NormalizeFileRef(LinuxInfo.Objcopy)}\" --add-gnu-debuglink=\"{NormalizeFile(debugFile)}\" \"{NormalizeFile(strippedFile)}\" \"{NormalizeFile(OutputFile)}\"");
+				output.WriteLine($"\"{NormalizeFileRef(LinuxInfo.Objcopy)}\" --add-gnu-debuglink=\"{NormalizeFile(debugFile)}\" \"{NormalizeFile(strippedFile)}\" \"{NormalizeFile(OutputFile)}\"");
 
-				Out.WriteLine(DeleteCommand(strippedFile));
+				output.WriteLine(DeleteCommand(strippedFile));
 
 				if (useCmdExe)
 				{
 					if (MaxBinarySizeOverrideForObjcopy > 0)
 					{
 						// If we have an override size, then we need to create a dummy file if that size is exceeded
-						Out.WriteLine(") ELSE (");
-						Out.WriteLine($"echo DummyDebug > \"{NormalizeFile(debugFile)}\"");
-						Out.WriteLine(")");
+						output.WriteLine(") ELSE (");
+						output.WriteLine($"echo DummyDebug > \"{NormalizeFile(debugFile)}\"");
+						output.WriteLine(")");
 					}
 				}
 				else
 				{
 					// Change the debug file to normal permissions. It was taking on the +x rights from the output file
-					Out.WriteLine($"chmod 644 \"{NormalizeFile(debugFile)}\"");
+					output.WriteLine($"chmod 644 \"{NormalizeFile(debugFile)}\"");
 				}
 			}
 			else
 			{
 				// If we have disabled objcopy then we need to create a dummy debug file
-				Out.WriteLine($"echo DummyDebug > \"{NormalizeFile(debugFile)}\"");
+				output.WriteLine($"echo DummyDebug > \"{NormalizeFile(debugFile)}\"");
 			}
 
 			action.ProducedItems.Add(debugFile);
 
-			return Out.ToString();
+			return output.ToString();
 		}
 
 		private static bool ShouldUseLibcxx()
@@ -929,10 +929,10 @@ namespace UnrealBuildTool
 			archiveAction.WorkingDirectory = Unreal.EngineSourceDirectory;
 			archiveAction.CommandPath = Info.Archiver;
 
-			archiveAction.bCanExecuteInUBA = OperatingSystem.IsWindows(); // Linker on native linux uses vfork/exec which is not handled in uba right now
+			archiveAction.CanExecuteInUBA = OperatingSystem.IsWindows(); // Linker on native linux uses vfork/exec which is not handled in uba right now
 
 			// this will produce a final library
-			archiveAction.bProducesImportLibrary = true;
+			archiveAction.ProducesImportLibrary = true;
 
 			// Add the output file as a production of the link action.
 			FileItem outputFile = FileItem.GetItemByFileReference(linkEnvironment.OutputFilePath);
@@ -974,7 +974,7 @@ namespace UnrealBuildTool
 			}
 
 			// Only execute linking on the local PC.
-			archiveAction.bCanExecuteRemotely = false;
+			archiveAction.CanExecuteRemotely = false;
 
 			return outputFile;
 		}
@@ -1020,8 +1020,8 @@ namespace UnrealBuildTool
 			stubAction.CommandPath = GetUbaObjToolHostPath();
 			stubAction.CommandDescription = "Stub";
 			stubAction.StatusDescription = stubFile.Location.GetFileName();
-			stubAction.bCanExecuteRemotely = false;
-			stubAction.bProducesImportLibrary = true;
+			stubAction.CanExecuteRemotely = false;
+			stubAction.ProducesImportLibrary = true;
 			stubAction.ProducedItems.Add(stubFile);
 
 			List<string> args =
@@ -1079,7 +1079,7 @@ namespace UnrealBuildTool
 
 			// Mark DLL links so a dependent whose only dependency here is the import library can conditionally ignore
 			// this action being out of date (see IsImportLibraryDependency).
-			linkAction.bProducesImportLibrary = LinkEnvironment.IsBuildingDLL;
+			linkAction.ProducesImportLibrary = LinkEnvironment.IsBuildingDLL;
 
 			// Add profdata as a prerequisite for pgo optimize
 			if (LinkEnvironment.PGOOptimize)
@@ -1117,7 +1117,7 @@ namespace UnrealBuildTool
 				linkAction.Weight = SystemUtils.GetLogicalProcessorCount();
 
 				// Disallow remote to prevent this long running action from running on an agent if remote linking is enabled
-				linkAction.bCanExecuteRemotely = false;
+				linkAction.CanExecuteRemotely = false;
 			}
 
 			// because the logic choosing between lld and ld is somewhat messy atm (lld fails to link .DSO due to bugs), make the name of the linker clear
@@ -1459,7 +1459,7 @@ namespace UnrealBuildTool
 			linkAction.CommandArguments = executeSwitch + " \"" + linkScriptFullPath.FullName + "\"";
 
 			// Only execute linking on the local PC.
-			linkAction.bCanExecuteRemotely = false;
+			linkAction.CanExecuteRemotely = false;
 
 			return realOutputFile;
 		}

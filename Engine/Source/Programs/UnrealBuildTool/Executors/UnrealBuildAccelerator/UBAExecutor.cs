@@ -636,11 +636,11 @@ namespace UnrealBuildTool
 				{
 					writer.WriteLine($"weight: {action.Weight}");
 				}
-				if (!action.bCanExecuteInUBA)
+				if (!action.CanExecuteInUBA)
 				{
 					writer.WriteLine("detour: false");
 				}
-				else if (!action.bCanExecuteRemotely)
+				else if (!action.CanExecuteRemotely)
 				{
 					writer.WriteLine("remote: false");
 				}
@@ -1191,7 +1191,7 @@ namespace UnrealBuildTool
 								{
 									logger.LogInformation("{Description} {StatusDescription}: Cache hit failed to write expected file(s) {MissingFiles}. This action will retry without cache", action.CommandDescription, action.StatusDescription, String.Join(", ", missingOutput.Select(x => x.Name)));
 									++localRetryActions;
-									return !ForceLocalNoDetour(action) && action.bCanExecuteInUBA ? ProcessFinishedResponse.RerunLocal : ProcessFinishedResponse.RerunNative;
+									return !ForceLocalNoDetour(action) && action.CanExecuteInUBA ? ProcessFinishedResponse.RerunLocal : ProcessFinishedResponse.RerunNative;
 								}
 							}
 
@@ -1218,7 +1218,7 @@ namespace UnrealBuildTool
 
 				if (exitCode == 0)
 				{
-					if (action.bForceWarningsAsError && processedLogLines.Any(x => ClangWarningSeverityRegex().IsMatch(x.Text)))
+					if (action.ForceWarningsAsError && processedLogLines.Any(x => ClangWarningSeverityRegex().IsMatch(x.Text)))
 					{
 						exitCode = 1;
 						processedLogLines = [.. processedLogLines.Select(x => x with { Text = ClangWarningSeverityRegex().Replace(x.Text, "${lead}error") })];
@@ -1242,7 +1242,7 @@ namespace UnrealBuildTool
 					++failedActions;
 
 					// Delete produced items on error if requested
-					if (action.bDeleteProducedItemsOnError)
+					if (action.DeleteProducedItemsOnError)
 					{
 						foreach (FileItem output in action.ProducedItems.Distinct().Where(x => FileReference.Exists(x.Location)))
 						{
@@ -1318,7 +1318,7 @@ namespace UnrealBuildTool
 				startInfo.RootsHandle = GetActionRootsHandle(action);
 
 				int[] prereqActionsSortIndex = [.. action.PrerequisiteActions.Select(a => a.SortIndex)];
-				bool enableDetour = !ForceLocalNoDetour(action) && action.bCanExecuteInUBA;
+				bool enableDetour = !ForceLocalNoDetour(action) && action.CanExecuteInUBA;
 				bool canRunRemotely = CanRunRemotely(action);
 				byte crossCapabilities = GetCrossCapabilities(action, crossArchitecturePaths, crossCapabilitiesByDirectory);
 				(byte[]? knownInputs, uint knownInputsCount) = BuildKnownInputs(action);
@@ -1459,8 +1459,8 @@ namespace UnrealBuildTool
 		/// <param name="action">The action to check</param>
 		/// <returns>If this action can be run remotely</returns>
 		bool CanRunRemotely(LinkedAction action) =>
-			action.bCanExecuteInUBA &&
-			action.bCanExecuteRemotely &&
+			action.CanExecuteInUBA &&
+			action.CanExecuteRemotely &&
 			(UBAConfig.LinkRemote || action.ActionType != ActionType.Link) &&
 			!ForceLocalNoDetour(action);
 
@@ -1487,7 +1487,7 @@ namespace UnrealBuildTool
 				Priority = priority,
 				UserData = action,
 				Description = description,
-				Configuration = action.bIsClangCompiler ? EpicGames.UBA.ProcessStartInfo.CommonProcessConfigs.CompileClang : EpicGames.UBA.ProcessStartInfo.CommonProcessConfigs.CompileMsvc,
+				Configuration = action.IsClangCompiler ? EpicGames.UBA.ProcessStartInfo.CommonProcessConfigs.CompileClang : EpicGames.UBA.ProcessStartInfo.CommonProcessConfigs.CompileMsvc,
 				LogFile = UBAConfig.LogEnabled ? (action.Inner.ProducedItems.First().Location.GetFileName() + ".log") : null,
 			};
 
@@ -1632,7 +1632,7 @@ namespace UnrealBuildTool
 				return EpicGames.UBA.Utils.MakeCrossCapability(OSPlatform.Windows, Architecture.X64);
 			}
 
-			if (!action.bCanExecuteInUBACrossArchitecture)
+			if (!action.CanExecuteInUBACrossArchitecture)
 			{
 				return 0;
 			}

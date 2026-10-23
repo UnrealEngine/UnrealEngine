@@ -184,9 +184,9 @@ namespace UnrealBuildTool
 			return result;
 		}
 
-		protected virtual bool GetRemoteDebugProperties(VSSettings InVSSettings, [NotNullWhen(true)] out string? RemoteDebugMachine)
+		protected virtual bool GetRemoteDebugProperties(VSSettings InVSSettings, [NotNullWhen(true)] out string? remoteDebugMachine)
 		{
-			RemoteDebugMachine = null;
+			remoteDebugMachine = null;
 
 			// check that the wdremote tool exists
 			if (!File.Exists(WdRemotePath))
@@ -199,27 +199,27 @@ namespace UnrealBuildTool
 			{
 				if (((UnrealArch)InVSSettings.Architecture).bIsX64)
 				{
-					RemoteDebugMachine = RemoteDebugMachineX64;
+					remoteDebugMachine = RemoteDebugMachineX64;
 				}
 				else
 				{
-					RemoteDebugMachine = RemoteDebugMachineArm64;
+					remoteDebugMachine = RemoteDebugMachineArm64;
 				}
 			}
 
 			// if no specific remote machine was specified, default to the first one in the list of paired devices
-			if (RemoteDebugMachine == null)
+			if (remoteDebugMachine == null)
 			{
 				// read device names from the engine ini. must already be paired
 				// best place is %LOCALAPPDATA%\Unreal Engine\Engine\Config\UserEngine.ini
 				ConfigHierarchy engineConfig = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, null, InVSSettings.Platform);
 				if (engineConfig.GetArray("RemoteWin", "DeviceNames", out List<string>? deviceNames) && deviceNames != null && deviceNames.Count > 0)
 				{
-					RemoteDebugMachine = deviceNames[0];
+					remoteDebugMachine = deviceNames[0];
 				}
 			}
 
-			return !System.String.IsNullOrEmpty(RemoteDebugMachine);
+			return !System.String.IsNullOrEmpty(remoteDebugMachine);
 		}
 	}
 }

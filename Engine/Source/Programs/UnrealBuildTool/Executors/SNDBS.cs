@@ -93,7 +93,7 @@ namespace UnrealBuildTool
 			return this;
 		}
 
-		static bool TryGetBrokerHost([NotNullWhen(true)] out string? OutBroker)
+		static bool TryGetBrokerHost([NotNullWhen(true)] out string? outBroker)
 		{
 			if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64)
 			{
@@ -114,12 +114,12 @@ namespace UnrealBuildTool
 				};
 				if (Utils.RunLocalProcess(localProcess) == 1 && brokerHostName.Length > 0)
 				{
-					OutBroker = brokerHostName;
+					outBroker = brokerHostName;
 					return true;
 				}
 			}
 
-			OutBroker = null;
+			outBroker = null;
 			return false;
 		}
 
@@ -136,12 +136,12 @@ namespace UnrealBuildTool
 					int interfaceIdx = 0;
 					if (GetBestInterface(BitConverter.ToUInt32(hostAddress.GetAddressBytes(), 0), ref interfaceIdx) == 0)
 					{
-						foreach (NetworkInterface Interface in NetworkInterface.GetAllNetworkInterfaces())
+						foreach (NetworkInterface networkInterface in NetworkInterface.GetAllNetworkInterfaces())
 						{
-							IPv4InterfaceProperties properties = Interface.GetIPProperties().GetIPv4Properties();
+							IPv4InterfaceProperties properties = networkInterface.GetIPProperties().GetIPv4Properties();
 							if (properties.Index == interfaceIdx)
 							{
-								return Interface;
+								return networkInterface;
 							}
 						}
 					}
@@ -168,10 +168,10 @@ namespace UnrealBuildTool
 			// Check if any network adapters have an IP within one of these subnets
 			try
 			{
-				NetworkInterface? Interface = GetInterfaceForHost(hostName);
-				if (Interface != null && Interface.OperationalStatus == OperationalStatus.Up)
+				NetworkInterface? networkInterface = GetInterfaceForHost(hostName);
+				if (networkInterface != null && networkInterface.OperationalStatus == OperationalStatus.Up)
 				{
-					IPInterfaceProperties properties = Interface.GetIPProperties();
+					IPInterfaceProperties properties = networkInterface.GetIPProperties();
 					foreach (UnicastIPAddressInformation unicastAddressInfo in properties.UnicastAddresses)
 					{
 						byte[] addressBytes = unicastAddressInfo.Address.GetAddressBytes();
@@ -181,7 +181,7 @@ namespace UnrealBuildTool
 							{
 								if (!s_allowOverVpn)
 								{
-									Log.TraceInformationOnce("XGE coordinator {0} will be not be used over VPN (adapter '{1}' with IP {2} is in subnet {3}). Set <XGE><bAllowOverVpn>true</bAllowOverVpn></XGE> in BuildConfiguration.xml to override.", hostName, Interface.Description, unicastAddressInfo.Address, subnet);
+									Log.TraceInformationOnce("XGE coordinator {0} will be not be used over VPN (adapter '{1}' with IP {2} is in subnet {3}). Set <XGE><bAllowOverVpn>true</bAllowOverVpn></XGE> in BuildConfiguration.xml to override.", hostName, networkInterface.Description, unicastAddressInfo.Address, subnet);
 								}
 								return true;
 							}
@@ -301,7 +301,7 @@ namespace UnrealBuildTool
 						["command"] = $"\"{a.CommandPath}\" {a.CommandArguments}",
 						["working_directory"] = a.WorkingDirectory.FullName,
 						["dependencies"] = a.PrerequisiteActions.Select(p => actionIds[p]).ToArray(),
-						["run_locally"] = !(a.bCanExecuteRemotely && a.bCanExecuteRemotelyWithSNDBS)
+						["run_locally"] = !(a.CanExecuteRemotely && a.CanExecuteRemotelyWithSNDBS)
 					};
 
 					// Associate this job with the platform-specific template directory

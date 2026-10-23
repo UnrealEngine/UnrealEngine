@@ -392,9 +392,9 @@ namespace UnrealBuildTool
 			}
 
 			writer.WriteArrayStart(arrayName);
-			foreach (string String in strings)
+			foreach (string value in strings)
 			{
-				writer.WriteValue(String);
+				writer.WriteValue(value);
 			}
 			writer.WriteArrayEnd();
 		}

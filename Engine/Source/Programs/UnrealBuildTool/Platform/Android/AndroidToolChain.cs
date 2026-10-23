@@ -1203,7 +1203,7 @@ namespace UnrealBuildTool
 				linkAction.Weight = SystemUtils.GetLogicalProcessorCount();
 
 				// Disallow remote to prevent this long running action from running on an agent if remote linking is enabled
-				linkAction.bCanExecuteRemotely = false;
+				linkAction.CanExecuteRemotely = false;
 			}
 
 			// Add the input files to a response file, and pass the response file on the command-line.
@@ -1376,7 +1376,7 @@ namespace UnrealBuildTool
 			linkAction.CommandArguments = linkAction.CommandArguments.Replace("\\", "/", StringComparison.Ordinal);
 
 			// Only execute linking on the local PC.
-			linkAction.bCanExecuteRemotely = false;
+			linkAction.CanExecuteRemotely = false;
 
 			FileReference versionScriptFileName = GetVersionScriptFileName(LinkEnvironment);
 			linkAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(versionScriptFileName));
