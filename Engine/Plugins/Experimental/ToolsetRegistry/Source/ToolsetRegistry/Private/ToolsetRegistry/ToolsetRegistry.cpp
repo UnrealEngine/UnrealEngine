@@ -37,7 +37,6 @@
 #include "ToolsetRegistry/TransformConverter.h"
 #include "ToolsetRegistry/Toolset.h"
 #include "ToolsetRegistry/VectorConverter.h"
-#include "ToolsetRegistry/VersePathConverter.h"
 
 namespace UE::ToolsetRegistry::Internal
 {
@@ -155,9 +154,6 @@ namespace UE::ToolsetRegistry
 
 		TSharedPtr<FToolsetEnumConverter> EnumConverter = MakeShared<FToolsetEnumConverter>();
 		RegisterConverter(EnumConverter);
-
-		TSharedPtr<FToolsetVersePathConverter> VersePathConverter = MakeShared<FToolsetVersePathConverter>();
-		RegisterConverter(VersePathConverter);
 
 		OnGatherInstructionsDelegate.AddStatic(&FSpatialConverter::GatherInstructions);
 

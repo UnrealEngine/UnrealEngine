@@ -3,6 +3,7 @@
 #include "Containers/VersePath.h"
 #include "Misc/Char.h"
 #include "Misc/OutputDevice.h"
+#include "UObject/PropertyPortFlags.h"
 
 #define LOCTEXT_NAMESPACE "VersePath"
 
@@ -568,8 +569,9 @@ bool UE::Core::FVersePath::TryMake(FVersePath& OutPath, FString&& Path, FText* O
 bool UE::Core::FVersePath::ExportTextItem(FString& ValueStr, const FVersePath& DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const
 {
 	// A Verse path has no whitespace, commas, parentheses or quotes, so it needs no quoting to be delimited. An empty
-	// one is quoted because writing nothing would turn an array holding only an empty path into "()", an empty array.
-	if (PathString.IsEmpty())
+	// one is quoted where it must be delimited, such as in an array, because writing nothing would turn an array
+	// holding only an empty path into "()", an empty array.
+	if (PathString.IsEmpty() && (PortFlags & PPF_Delimited))
 	{
 		ValueStr += TEXT("\"\"");
 	}

@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "VersePathConverterTest.h"
+#include "VersePathJsonTest.h"
 
 #include "CoreMinimal.h"
 #include "Dom/JsonObject.h"
@@ -22,18 +22,18 @@ namespace
 	const FString SamplePath(TEXT("/username@domain.com/MyModule/MyClass"));
 }
 
-BEGIN_DEFINE_SPEC(FToolsetVersePathConverterSpec, "AIAssistant.ToolsetRegistry.VersePathConverterSpec",
+BEGIN_DEFINE_SPEC(FToolsetVersePathJsonSpec, "AIAssistant.ToolsetRegistry.VersePathJsonSpec",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-END_DEFINE_SPEC(FToolsetVersePathConverterSpec)
+END_DEFINE_SPEC(FToolsetVersePathJsonSpec)
 
-void FToolsetVersePathConverterSpec::Define()
+void FToolsetVersePathJsonSpec::Define()
 {
 	using namespace UE::ToolsetRegistry::Internal;
 	using namespace UE::ToolsetRegistry::Internal::ToolsetJson;
 
 	It("Publishes a string-typed schema with the grammar as its pattern", [this]()
 	{
-		FProperty* Property = FVersePathConverterTest::StaticStruct()->FindPropertyByName("TestVersePath");
+		FProperty* Property = FVersePathJsonTest::StaticStruct()->FindPropertyByName("TestVersePath");
 		const TSharedPtr<FJsonObject> Schema = PropertyToJsonSchema(Property);
 		if (!TestTrue("Schema", Schema.IsValid()))
 		{
@@ -70,9 +70,9 @@ void FToolsetVersePathConverterSpec::Define()
 
 	It("Serializes a Verse path as its string, and an empty one as an empty string", [this]()
 	{
-		FProperty* Property = FVersePathConverterTest::StaticStruct()->FindPropertyByName("TestVersePath");
+		FProperty* Property = FVersePathJsonTest::StaticStruct()->FindPropertyByName("TestVersePath");
 
-		FVersePathConverterTest TestIn;
+		FVersePathJsonTest TestIn;
 		TestTrue("Made", UE::Core::FVersePath::TryMake(TestIn.TestVersePath, SamplePath));
 		const TSharedPtr<FJsonValue> OutJson = PropertyToJsonData(Property, &TestIn.TestVersePath);
 		if (TestTrue("OutJson", OutJson.IsValid()))
@@ -81,7 +81,7 @@ void FToolsetVersePathConverterSpec::Define()
 			TestEqual("Value", OutJson->AsString(), SamplePath);
 		}
 
-		FVersePathConverterTest Empty;
+		FVersePathJsonTest Empty;
 		const TSharedPtr<FJsonValue> EmptyJson = PropertyToJsonData(Property, &Empty.TestVersePath);
 		if (TestTrue("EmptyJson", EmptyJson.IsValid()))
 		{
@@ -91,20 +91,20 @@ void FToolsetVersePathConverterSpec::Define()
 
 	It("Round-trips a Verse path through JSON", [this]()
 	{
-		FProperty* Property = FVersePathConverterTest::StaticStruct()->FindPropertyByName("TestVersePath");
+		FProperty* Property = FVersePathJsonTest::StaticStruct()->FindPropertyByName("TestVersePath");
 
-		FVersePathConverterTest TestIn;
+		FVersePathJsonTest TestIn;
 		TestTrue("Made", UE::Core::FVersePath::TryMake(TestIn.TestVersePath, SamplePath));
 		const TSharedPtr<FJsonValue> OutJson = PropertyToJsonData(Property, &TestIn.TestVersePath);
 
-		FVersePathConverterTest TestOut;
+		FVersePathJsonTest TestOut;
 		TestTrue("Output", JsonDataToProperty(OutJson, Property, &TestOut.TestVersePath));
 		TestTrue("Same path", TestOut.TestVersePath == TestIn.TestVersePath);
 	});
 
 	It("Accepts a Verse path via tool call and lowercases its domain", [this]()
 	{
-		TObjectPtr<UVersePathConverterTestObject> TestObject = NewObject<UVersePathConverterTestObject>();
+		TObjectPtr<UVersePathJsonTestObject> TestObject = NewObject<UVersePathJsonTestObject>();
 		UE::ToolsetRegistry::FJsonValueOrError Result = UE::ToolsetRegistry::TestHelpers::ExecuteToolCallWithJson(
 			TestObject, TEXT("TestVersePathParam"),
 			TEXT(R"({"testVersePath": "/Username@Domain.com/MyModule/MyClass"})"));
@@ -118,7 +118,7 @@ void FToolsetVersePathConverterSpec::Define()
 
 	It("Accepts an empty string as a Verse path that holds no path", [this]()
 	{
-		TObjectPtr<UVersePathConverterTestObject> TestObject = NewObject<UVersePathConverterTestObject>();
+		TObjectPtr<UVersePathJsonTestObject> TestObject = NewObject<UVersePathJsonTestObject>();
 		UE::ToolsetRegistry::FJsonValueOrError Result = UE::ToolsetRegistry::TestHelpers::ExecuteToolCallWithJson(
 			TestObject, TEXT("TestVersePathParam"),
 			TEXT(R"({"testVersePath": ""})"));
@@ -126,31 +126,37 @@ void FToolsetVersePathConverterSpec::Define()
 		TestFalse("Should not have error", Result.HasError());
 	});
 
-	It("Rejects a string that does not follow the grammar", [this]()
+	It("Rejects a string that does not follow the grammar, giving the reason", [this]()
 	{
-		TObjectPtr<UVersePathConverterTestObject> TestObject = NewObject<UVersePathConverterTestObject>();
+		AddExpectedMessage(TEXT("Invalid Verse path '/username@domain.com/1Module'"),
+			ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
+
+		TObjectPtr<UVersePathJsonTestObject> TestObject = NewObject<UVersePathJsonTestObject>();
 		UE::ToolsetRegistry::FJsonValueOrError Result = UE::ToolsetRegistry::TestHelpers::ExecuteToolCallWithJson(
 			TestObject, TEXT("TestVersePathParam"),
 			TEXT(R"({"testVersePath": "/username@domain.com/1Module"})"));
 
-		TestTrue("Should have error", Result.HasError());
+		if (TestTrue("Should have error", Result.HasError()))
+		{
+			TestTrue("Error gives the reason", Result.GetError().Contains(TEXT("Invalid Verse path '/username@domain.com/1Module'")));
+		}
 
-		FProperty* Property = FVersePathConverterTest::StaticStruct()->FindPropertyByName("TestVersePath");
-		FVersePathConverterTest TestOut;
+		FProperty* Property = FVersePathJsonTest::StaticStruct()->FindPropertyByName("TestVersePath");
+		FVersePathJsonTest TestOut;
 		TestFalse("Import is rejected", JsonDataToProperty(MakeShared<FJsonValueString>(TEXT("/username@domain.com/1Module")), Property, &TestOut.TestVersePath));
 	});
 
 	It("Rejects non-string JSON input", [this]()
 	{
-		TObjectPtr<UVersePathConverterTestObject> TestObject = NewObject<UVersePathConverterTestObject>();
+		TObjectPtr<UVersePathJsonTestObject> TestObject = NewObject<UVersePathJsonTestObject>();
 		UE::ToolsetRegistry::FJsonValueOrError Result = UE::ToolsetRegistry::TestHelpers::ExecuteToolCallWithJson(
 			TestObject, TEXT("TestVersePathParam"),
 			TEXT(R"({"testVersePath": 42})"));
 
 		TestTrue("Should have error", Result.HasError());
 
-		FProperty* Property = FVersePathConverterTest::StaticStruct()->FindPropertyByName("TestVersePath");
-		FVersePathConverterTest TestOut;
+		FProperty* Property = FVersePathJsonTest::StaticStruct()->FindPropertyByName("TestVersePath");
+		FVersePathJsonTest TestOut;
 		TestFalse("Import is rejected", JsonDataToProperty(MakeShared<FJsonValueNumber>(42), Property, &TestOut.TestVersePath));
 	});
 }

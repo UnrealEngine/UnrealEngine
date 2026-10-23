@@ -7,6 +7,7 @@
 #include "JsonSchema/JsonSchemaMetadata.h"
 #include "CoreGlobals.h"
 #include "Internationalization/Culture.h"
+#include "Misc/OutputDevice.h"
 #include "Misc/PackageName.h"
 #include "Misc/Variant.h"
 #include "Misc/ScopeExit.h"
@@ -705,6 +706,33 @@ bool FJsonObjectConverter::GetTextFromObject(const TSharedRef<FJsonObject>& Obj,
 
 namespace
 {
+	/** Forwards every message to another output device, keeping the first one so a failed import can say why. */
+	class FFirstMessageCapture : public FOutputDevice
+	{
+	public:
+		explicit FFirstMessageCapture(FOutputDevice* InForward)
+			: Forward(InForward)
+		{
+		}
+
+		virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const FName& Category) override
+		{
+			if (FirstMessage.IsEmpty())
+			{
+				FirstMessage = V;
+			}
+			if (Forward)
+			{
+				Forward->Serialize(V, Verbosity, Category);
+			}
+		}
+
+		FString FirstMessage;
+
+	private:
+		FOutputDevice* Forward;
+	};
+
 	struct FImportPathNode
 	{
 		const FImportPathNode* Parent = nullptr;
@@ -1363,15 +1391,25 @@ namespace
 
 				FString ImportTextString = JsonValue->AsString();
 				const TCHAR* ImportTextPtr = *ImportTextString;
-				if (!TheCppStructOps->ImportTextItem(ImportTextPtr, OutValue, PPF_None, nullptr, (FOutputDevice*)GWarn))
+				// The struct reports why it rejects text only to its error device, so keep its first message for the
+				// failure reason while still forwarding everything to GWarn.
+				FFirstMessageCapture ImportErrors((FOutputDevice*)GWarn);
+				if (!TheCppStructOps->ImportTextItem(ImportTextPtr, OutValue, PPF_None, nullptr, &ImportErrors))
 				{
 					// Fall back to trying the tagged property approach if custom ImportTextItem couldn't get it done
-					if (Property->ImportText_Direct(ImportTextPtr, OutValue, nullptr, PPF_None) == nullptr)
+					if (Property->ImportText_Direct(ImportTextPtr, OutValue, nullptr, PPF_None, &ImportErrors) == nullptr)
 					{
 						UE_LOGF(LogJson, Error, "JsonValueToUProperty - Unable to import JSON string into %ls property %ls", *StructProperty->Struct->GetAuthoredName(), *Property->GetAuthoredName());
 						if (OutFailReason)
 						{
-							*OutFailReason = FText::Format(LOCTEXT("FailImportStructFromString", "Unable to import JSON string into {0} property {1}"), FText::FromString(StructProperty->Struct->GetAuthoredName()), FText::FromString(Property->GetAuthoredName()));
+							if (ImportErrors.FirstMessage.IsEmpty())
+							{
+								*OutFailReason = FText::Format(LOCTEXT("FailImportStructFromString", "Unable to import JSON string into {0} property {1}"), FText::FromString(StructProperty->Struct->GetAuthoredName()), FText::FromString(Property->GetAuthoredName()));
+							}
+							else
+							{
+								*OutFailReason = FText::Format(LOCTEXT("FailImportStructFromStringWithReason", "Unable to import JSON string into {0} property {1}: {2}"), FText::FromString(StructProperty->Struct->GetAuthoredName()), FText::FromString(Property->GetAuthoredName()), FText::AsCultureInvariant(ImportErrors.FirstMessage));
+							}
 						}
 						return false;
 					}

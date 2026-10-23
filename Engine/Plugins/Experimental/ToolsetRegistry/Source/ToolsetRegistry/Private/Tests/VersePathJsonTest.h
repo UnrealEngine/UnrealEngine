@@ -6,20 +6,20 @@
 #include "UObject/Object.h"
 #include "Containers/VersePath.h"
 
-#include "VersePathConverterTest.generated.h"
+#include "VersePathJsonTest.generated.h"
 
 
 UCLASS()
-class UVersePathConverterTestObject : public UObject
+class UVersePathJsonTestObject : public UObject
 {
 	GENERATED_BODY()
 public:
-	UFUNCTION(meta = (AICallable), Category = "VersePathConverterTest")
+	UFUNCTION(meta = (AICallable), Category = "VersePathJsonTest")
 	UE::Core::FVersePath TestVersePathParam(UE::Core::FVersePath TestVersePath) { return TestVersePath; }
 };
 
 USTRUCT()
-struct FVersePathConverterTest
+struct FVersePathJsonTest
 {
 	GENERATED_BODY()
 public:

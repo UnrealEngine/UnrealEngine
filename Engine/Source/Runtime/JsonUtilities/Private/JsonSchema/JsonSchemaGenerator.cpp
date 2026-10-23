@@ -18,6 +18,7 @@
 #include "JsonSchema/JsonSchemaMetadata.h"
 #include "JsonSchema/JsonSchemaVisitorStack.h"
 #include "JsonVariant.h"
+#include "JsonVersePath.h"
 #include "StructUtils/InstancedStruct.h"
 #include "StructUtils/PropertyBag.h"
 
@@ -554,6 +555,14 @@ private:
 			// No instance or invalid bag: static fallback.
 			OutputSchema->SetStringField(TEXT("type"), TEXT("object"));
 			OutputSchema->SetStringField(TEXT("title"), TEXT("FInstancedPropertyBag"));
+			return true;
+		}
+
+		// A Verse path converts to and from a JSON string, not an object of its fields.
+		if (UE::Json::Private::IsVersePathStruct(StructProperty.Struct))
+		{
+			UE::Json::Private::MakeVersePathSchema(OutputSchema);
+			OutputSchema->SetStringField(TEXT("title"), FJsonSchemaGenerator::MakeSchemaTitle(&StructProperty));
 			return true;
 		}
 

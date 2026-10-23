@@ -125,8 +125,8 @@ public:
 	[[nodiscard]] CORE_API static bool IsValidIdent(const TCHAR* String, int32 Len, FText* OutErrorMessage = nullptr, const FText* IdentTermReplacement = nullptr);
 
 	/**
-	 * Exports this Verse path as property text: the path itself, or "" when this holds no path, so that an empty
-	 * element stays distinct from no element inside a container.
+	 * Exports this Verse path as property text: the path itself, or nothing when this holds no path. With PPF_Delimited,
+	 * as for array elements, a path that holds none exports as "" so that it stays distinct from no element.
 	 * @see ImportTextItem
 	 */
 	CORE_API bool ExportTextItem(FString& ValueStr, const FVersePath& DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const;

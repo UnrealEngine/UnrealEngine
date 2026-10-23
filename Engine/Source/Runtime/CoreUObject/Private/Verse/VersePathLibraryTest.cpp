@@ -70,18 +70,25 @@ void FVersePathReflectionSpec::Define()
 		TestFalse("Nothing imported", Imported.IsValid());
 	});
 
-	It("exports an empty Verse path as a quoted empty string that imports back as empty", [this]()
+	It("exports an empty Verse path as nothing, or as a quoted empty string when delimited, and both import as empty", [this]()
 	{
 		const UE::Core::FVersePath Empty;
 		FString Exported;
 		Struct->ExportText(Exported, &Empty, nullptr, nullptr, PPF_None, nullptr);
-		TestEqual("Exported", Exported, FString(TEXT("\"\"")));
+		TestEqual("Exported", Exported, FString());
 
-		UE::Core::FVersePath Imported;
-		TestTrue("Made", UE::Core::FVersePath::TryMake(Imported, TEXTVIEW("/domain.com/MyModule")));
-		FOutputDeviceNull ErrorText;
-		TestNotNull("Imported", Struct->ImportText(*Exported, &Imported, nullptr, PPF_None, &ErrorText, Struct->GetName()));
-		TestFalse("Empty holds no path", Imported.IsValid());
+		FString ExportedDelimited;
+		Struct->ExportText(ExportedDelimited, &Empty, nullptr, nullptr, PPF_Delimited, nullptr);
+		TestEqual("Exported delimited", ExportedDelimited, FString(TEXT("\"\"")));
+
+		for (const FString& Text : { Exported, ExportedDelimited })
+		{
+			UE::Core::FVersePath Imported;
+			TestTrue("Made", UE::Core::FVersePath::TryMake(Imported, TEXTVIEW("/domain.com/MyModule")));
+			FOutputDeviceNull ErrorText;
+			TestNotNull("Imported", Struct->ImportText(*Text, &Imported, nullptr, PPF_None, &ErrorText, Struct->GetName()));
+			TestFalse("Empty holds no path", Imported.IsValid());
+		}
 	});
 
 	It("refuses to import a quoted path with no closing quote", [this]()
