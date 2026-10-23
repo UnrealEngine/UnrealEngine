@@ -98,6 +98,7 @@ public:
 #if WITH_EDITOR
 	virtual TArray<FString> GeneratePythonCommands();
 	virtual TArray<FString> GeneratePythonContextCommands(const FString InNewBlueprintName, bool bCreateAsset) = 0;
+	virtual FString GenerateSetRigModuleSettingsPythonCommand(const FString& InSettingsPythonValue) const = 0;
 	virtual const FLazyName& GetPanelPinFactoryName() const;
 	static inline const FLazyName ControlRigPanelNodeFactoryName = FLazyName(TEXT("FControlRigGraphPanelPinFactory"));
 	virtual IRigVMEditorModule* GetEditorModule() const;
@@ -636,6 +637,7 @@ protected:
 	
 	virtual TArray<FString> GeneratePythonCommands() override { return IControlRigEditorAssetInterface::GeneratePythonCommands(); }
 	virtual TArray<FString> GeneratePythonContextCommands(const FString InNewBlueprintName, bool bCreateAsset) override;
+	virtual FString GenerateSetRigModuleSettingsPythonCommand(const FString& InSettingsPythonValue) const override;
 	
 #if WITH_EDITOR
 	virtual void HandlePackageDone() override { return IControlRigEditorAssetInterface::HandlePackageDone(); }

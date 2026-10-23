@@ -123,6 +123,9 @@ public:
 	UE_API virtual void PostRename(UObject* OldOuter, const FName OldName) override;
 #if WITH_EDITOR
 	UE_API virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
+
+	/** Returns the member name of the RigModuleSettings property. */
+	UE_API static FName GetRigModuleSettingsMemberNameChecked();
 #endif
 	
 protected:

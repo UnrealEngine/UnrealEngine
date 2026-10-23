@@ -22,6 +22,7 @@
 #include "Units/Hierarchy/RigUnit_SetBoneTransform.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "RigVMPythonUtils.h"
+#include "RigVMPythonUtilsInternal.h"
 #include "RigVMTypeUtils.h"
 #include "RigVMModel/Nodes/RigVMAggregateNode.h"
 #include "Rigs/RigControlHierarchy.h"
@@ -425,6 +426,19 @@ TArray<FString> UControlRigBlueprint::GeneratePythonContextCommands(const FStrin
 	InternalCommands.Add(TEXT("library_controller = asset.get_controller(library)"));
 
 	return InternalCommands;
+}
+
+FString UControlRigBlueprint::GenerateSetRigModuleSettingsPythonCommand(const FString& InSettingsPythonValue) const
+{
+	const FString SettingsPropertyPythonName = RigVMPythonUtils::PropertyToPythonName(
+		UControlRigBlueprint::StaticClass(),
+		GET_MEMBER_NAME_CHECKED(UControlRigBlueprint, RigModuleSettings));
+
+	return FString::Printf(
+		TEXT("%s.set_editor_property('%s', %s)"),
+		RigVMPythonUtils::ScriptVariableNames::Asset,
+		*SettingsPropertyPythonName,
+		*InSettingsPythonValue);
 }
 #endif
 

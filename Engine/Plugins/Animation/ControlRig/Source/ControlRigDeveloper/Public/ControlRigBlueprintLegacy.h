@@ -88,6 +88,7 @@ public:
 	virtual TArray<FString> GeneratePythonCommands(const FString InNewBlueprintName) override { return TArray<FString>(); }
 	virtual TArray<FString> GeneratePythonCommands() override { return IControlRigEditorAssetInterface::GeneratePythonCommands(); }
 	CONTROLRIGDEVELOPER_API virtual TArray<FString> GeneratePythonContextCommands(const FString InNewBlueprintName, bool bCreateAsset) override;
+	virtual FString GenerateSetRigModuleSettingsPythonCommand(const FString& InSettingsPythonValue) const override;
 #endif
 	
 	CONTROLRIGDEVELOPER_API virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;

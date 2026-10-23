@@ -28,6 +28,7 @@
 #include "Units/Hierarchy/RigUnit_SetBoneTransform.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "RigVMPythonUtils.h"
+#include "RigVMPythonUtilsInternal.h"
 #include "RigVMTypeUtils.h"
 #include "ControlRigEditor/Private/ControlRigEditorModule.h"
 #include "UObject/UObjectIterator.h"
@@ -1732,6 +1733,27 @@ IRigVMEditorModule* IControlRigEditorAssetInterface::GetEditorModule() const
 }
 #endif
 
+static FString GeneratePythonKeywordArgument(
+	const UStruct* InStruct,
+	const FName& InPropertyName,
+	const FString& InPythonValue)
+{
+	return FString::Printf(
+		TEXT("%s=%s"),
+		*RigVMPythonUtils::PropertyToPythonName(InStruct, InPropertyName),
+		*InPythonValue);
+}
+
+static FString GeneratePythonStructValue(
+	const UScriptStruct* InStruct,
+	const TArray<FString>& InArguments)
+{
+	return FString::Printf(
+		TEXT("%s(%s)"),
+		*RigVMPythonUtils::StructToPythonName(InStruct),
+		*FString::Join(InArguments, TEXT(", ")));
+}
+
 TArray<FString> IControlRigEditorAssetInterface::GeneratePythonCommands()
 {
 	TArray<FString> InternalCommands;
@@ -1746,6 +1768,60 @@ TArray<FString> IControlRigEditorAssetInterface::GeneratePythonCommands()
 #endif
 
 	InternalCommands.Append(GetRigVMAssetInterface()->IRigVMEditorAssetInterface::GeneratePythonCommands());
+
+	if (IsControlRigModule())
+	{
+		const FRigModuleSettings& RigModuleSettings = GetRigModuleSettings();
+
+		const UScriptStruct* IdentifierStruct = FRigModuleIdentifier::StaticStruct();
+		const FString IdentifierPythonValue = GeneratePythonStructValue(
+			IdentifierStruct,
+			{
+				GeneratePythonKeywordArgument(
+					IdentifierStruct,
+					GET_MEMBER_NAME_CHECKED(FRigModuleIdentifier, Name),
+					RigVMPythonUtils::StringToPythonString(RigModuleSettings.Identifier.Name)),
+				GeneratePythonKeywordArgument(
+					IdentifierStruct,
+					GET_MEMBER_NAME_CHECKED(FRigModuleIdentifier, Type),
+					RigVMPythonUtils::StringToPythonString(RigModuleSettings.Identifier.Type))
+			});
+
+		const FString IconPythonValue = GeneratePythonStructValue(
+			TBaseStructure<FSoftObjectPath>::Get(),
+			{ RigVMPythonUtils::StringToPythonString(RigModuleSettings.Icon.ToString()) });
+
+		// Leave out ExposedConnectors, because PreSave rebuilds them from the hierarchy's connectors
+		const UScriptStruct* SettingsStruct = FRigModuleSettings::StaticStruct();
+		const FString SettingsPythonValue = GeneratePythonStructValue(
+			SettingsStruct,
+			{
+				GeneratePythonKeywordArgument(
+					SettingsStruct,
+					GET_MEMBER_NAME_CHECKED(FRigModuleSettings, Identifier),
+					IdentifierPythonValue),
+				GeneratePythonKeywordArgument(
+					SettingsStruct,
+					GET_MEMBER_NAME_CHECKED(FRigModuleSettings, Icon),
+					IconPythonValue),
+				GeneratePythonKeywordArgument(
+					SettingsStruct,
+					GET_MEMBER_NAME_CHECKED(FRigModuleSettings, Category),
+					RigVMPythonUtils::StringToPythonString(RigModuleSettings.Category)),
+				GeneratePythonKeywordArgument(
+					SettingsStruct,
+					GET_MEMBER_NAME_CHECKED(FRigModuleSettings, Keywords),
+					RigVMPythonUtils::StringToPythonString(RigModuleSettings.Keywords)),
+				GeneratePythonKeywordArgument(
+					SettingsStruct,
+					GET_MEMBER_NAME_CHECKED(FRigModuleSettings, Description),
+					RigVMPythonUtils::StringToPythonString(RigModuleSettings.Description))
+			});
+
+		// Insert the module settings before every other command, so the hierarchy and preview mesh commands run on a module
+		InternalCommands.Insert(GenerateSetRigModuleSettingsPythonCommand(SettingsPythonValue), 0);
+	}
+
 	return InternalCommands;
 }
 
@@ -3835,6 +3911,19 @@ TArray<FString> UControlRigEditorAsset::GeneratePythonContextCommands(const FStr
 	InternalCommands.Add(TEXT("library = asset.get_local_function_library()"));
 	InternalCommands.Add(TEXT("library_controller = asset.get_or_create_controller(library)"));
 	return InternalCommands;
+}
+
+FString UControlRigEditorAsset::GenerateSetRigModuleSettingsPythonCommand(const FString& InSettingsPythonValue) const
+{
+	const FString SettingsPropertyPythonName = RigVMPythonUtils::PropertyToPythonName(
+		UControlRigRuntimeAsset::StaticClass(),
+		UControlRigRuntimeAsset::GetRigModuleSettingsMemberNameChecked());
+
+	return FString::Printf(
+		TEXT("%s.set_editor_property('%s', %s)"),
+		RigVMPythonUtils::ScriptVariableNames::RuntimeAsset,
+		*SettingsPropertyPythonName,
+		*InSettingsPythonValue);
 }
 
 IRigVMEditorModule* UControlRigEditorAsset::GetEditorModule() const
