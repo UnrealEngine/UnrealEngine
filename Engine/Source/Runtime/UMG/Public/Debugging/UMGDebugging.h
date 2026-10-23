@@ -17,8 +17,8 @@ class UUserWidget;
 namespace UE::UMG
 {
 /**
- * Debug-only broadcasts UUserWidget raises at lifetime milestones, for tooling such as the UMGToolSet
- * widget lifetime log. Compiled out of non-editor Shipping and Test builds, so no shipped game code may depend on them.
+ * Debug-only broadcasts UUserWidget raises at lifetime milestones, for tooling such as the widget lifetime recorder.
+ * Compiled out of non-editor Shipping and Test builds, so no shipped game code may depend on them.
  */
 class FDebugging
 {

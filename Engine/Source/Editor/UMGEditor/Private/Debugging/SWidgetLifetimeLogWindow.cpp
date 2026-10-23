@@ -239,7 +239,7 @@ void SWidgetLifetimeLogWindow::ResetAccumulation()
 	LastSeenSeq = INDEX_NONE;
 	LastNextSeq = INDEX_NONE;
 	// Adopt the current epoch so the next tick does not reset again for a Start or Clear this window issued.
-	LastEpoch = UE::UMG::Debugging::FWidgetLifetimeRecorder::Get().GetEpoch();
+	LastEpoch = UUMGDebuggerSubsystem::Get()->GetWidgetLifetimeRecorder().GetEpoch();
 	bHasSelected = false;
 	BaseTimeSeconds = 0.0;
 	if (DetailsView.IsValid())
@@ -257,7 +257,7 @@ void SWidgetLifetimeLogWindow::PullNewEntries()
 {
 	using namespace UE::UMGEditor;
 
-	UE::UMG::Debugging::FWidgetLifetimeRecorder& Recorder = UE::UMG::Debugging::FWidgetLifetimeRecorder::Get();
+	FWidgetLifetimeRecorder& Recorder = UUMGDebuggerSubsystem::Get()->GetWidgetLifetimeRecorder();
 
 	// Sequence numbers restart at 0 on Start and Clear, so only the epoch can detect a reset reliably.
 	const int64 Epoch = Recorder.GetEpoch();
@@ -379,7 +379,7 @@ void SWidgetLifetimeLogWindow::OnSelectionChanged(FEntryPtr Item, ESelectInfo::T
 
 FText SWidgetLifetimeLogWindow::GetStatusText() const
 {
-	const FUMGWidgetLifetimeLogStatus Status = UE::UMG::Debugging::FWidgetLifetimeRecorder::Get().GetStatus();
+	const FUMGWidgetLifetimeLogStatus Status = UUMGDebuggerSubsystem::Get()->GetWidgetLifetimeRecorder().GetStatus();
 	return FText::FromString(FString::Printf(TEXT("Rec: %s%s   events: %d   dropped: %d"),
 		Status.bRecording ? TEXT("ON") : TEXT("off"),
 		Status.bCapturingInvalidations ? TEXT(" +invalidations") : TEXT(""),
@@ -406,24 +406,24 @@ FText SWidgetLifetimeLogWindow::GetObjectPathText() const
 
 void SWidgetLifetimeLogWindow::OnStartRecording()
 {
-	UE::UMG::Debugging::FWidgetLifetimeRecorder::Get().Start(PendingBufferSize, bCaptureInvalidations);
+	UUMGDebuggerSubsystem::Get()->GetWidgetLifetimeRecorder().Start(PendingBufferSize, bCaptureInvalidations);
 	ResetAccumulation();
 }
 
 void SWidgetLifetimeLogWindow::OnStopRecording()
 {
-	UE::UMG::Debugging::FWidgetLifetimeRecorder::Get().Stop();
+	UUMGDebuggerSubsystem::Get()->GetWidgetLifetimeRecorder().Stop();
 }
 
 void SWidgetLifetimeLogWindow::OnClearLog()
 {
-	UE::UMG::Debugging::FWidgetLifetimeRecorder::Get().Clear();
+	UUMGDebuggerSubsystem::Get()->GetWidgetLifetimeRecorder().Clear();
 	ResetAccumulation();
 }
 
 bool SWidgetLifetimeLogWindow::IsRecordingChecked() const
 {
-	return UE::UMG::Debugging::FWidgetLifetimeRecorder::Get().IsRecording();
+	return UUMGDebuggerSubsystem::Get()->GetWidgetLifetimeRecorder().IsRecording();
 }
 
 FText SWidgetLifetimeLogWindow::GetRecordToggleLabel() const
@@ -476,7 +476,7 @@ TSharedRef<SWidget> SWidgetLifetimeLogWindow::MakeFilterMenu()
 				// Invalidated rows only exist while capture is on, from this tab or from the AI tools.
 				FCanExecuteAction::CreateLambda([this, bIsInvalidated]()
 				{
-					return !bIsInvalidated || bCaptureInvalidations || UE::UMG::Debugging::FWidgetLifetimeRecorder::Get().IsCapturingInvalidations();
+					return !bIsInvalidated || bCaptureInvalidations || UUMGDebuggerSubsystem::Get()->GetWidgetLifetimeRecorder().IsCapturingInvalidations();
 				}),
 				FIsActionChecked::CreateLambda([this, TypeIndex]()
 				{
@@ -573,8 +573,8 @@ TSharedRef<SWidget> SWidgetLifetimeLogWindow::MakeOptionsMenu()
 		SNew(SBox).Padding(4.0f).MinDesiredWidth(120.0f)
 		[
 			SNew(SSpinBox<int32>)
-			.MinValue(UE::UMG::Debugging::FWidgetLifetimeRecorder::MinBufferSize)
-			.MaxValue(UE::UMG::Debugging::FWidgetLifetimeRecorder::MaxBufferSize)
+			.MinValue(FWidgetLifetimeRecorder::MinBufferSize)
+			.MaxValue(FWidgetLifetimeRecorder::MaxBufferSize)
 			.Value(PendingBufferSize)
 			.OnValueChanged_Lambda([this](int32 NewValue) { PendingBufferSize = NewValue; })
 			.OnValueCommitted_Lambda([this](int32 NewValue, ETextCommit::Type) { PendingBufferSize = NewValue; SaveViewConfig(); })
@@ -706,7 +706,7 @@ void SWidgetLifetimeLogWindow::LoadViewConfig()
 	int32 SavedBufferSize = 0;
 	if (GConfig->GetInt(Section, TEXT("BufferSize"), SavedBufferSize, GEditorPerProjectIni) && SavedBufferSize > 0)
 	{
-		PendingBufferSize = FMath::Clamp(SavedBufferSize, UE::UMG::Debugging::FWidgetLifetimeRecorder::MinBufferSize, UE::UMG::Debugging::FWidgetLifetimeRecorder::MaxBufferSize);
+		PendingBufferSize = FMath::Clamp(SavedBufferSize, FWidgetLifetimeRecorder::MinBufferSize, FWidgetLifetimeRecorder::MaxBufferSize);
 	}
 
 	FString Hidden;

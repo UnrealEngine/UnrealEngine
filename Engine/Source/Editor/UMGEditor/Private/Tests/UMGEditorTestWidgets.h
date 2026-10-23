@@ -3,63 +3,57 @@
 #pragma once
 
 #include "Blueprint/UserWidget.h"
+#include "Components/Image.h"
 #include "Components/ScrollBox.h"
 #include "Components/TextBlock.h"
-#include "Components/Image.h"
 #include "Components/Widget.h"
 #include "Extensions/UIComponent.h"
-#include "UMGToolSetTestFixtures.generated.h"
+#include "UObject/ObjectMacros.h"
+#include "UObject/ObjectPtr.h"
+
+#include "UMGEditorTestWidgets.generated.h"
 
 /**
  * Base UIComponent used to test hierarchy-conflict error reporting in AddUIComponent.
- * UTestDerivedUIComponent inherits from this class.
+ * UUMGEditorTestDerivedUIComponent inherits from this class.
  */
 UCLASS()
-class UTestBaseUIComponent : public UUIComponent
+class UUMGEditorTestBaseUIComponent : public UUIComponent
 {
 	GENERATED_BODY()
 };
 
 /**
- * Derived UIComponent used alongside UTestBaseUIComponent to trigger the
+ * Derived UIComponent used alongside UUMGEditorTestBaseUIComponent to trigger the
  * "component in the same class hierarchy" error path in AddUIComponent.
  */
 UCLASS()
-class UTestDerivedUIComponent : public UTestBaseUIComponent
-{
-	GENERATED_BODY()
-};
-
-/**
- * Bare concrete UserWidget for the lifetime logger tests.
- */
-UCLASS()
-class UUMGTestLifetimeWidget : public UUserWidget
+class UUMGEditorTestDerivedUIComponent : public UUMGEditorTestBaseUIComponent
 {
 	GENERATED_BODY()
 };
 
 /**
  * Test parent widget with BindWidget properties for generic testing.
- * Used by BindWidget and CompileErrors test groups to validate toolset
+ * Used by the BindWidget and CompileErrors test groups to validate subsystem
  * behavior with parent classes that have BindWidget requirements,
  * without depending on any game-specific classes.
  */
 UCLASS()
-class UUMGTestWidgetWithBindings : public UUserWidget
+class UUMGEditorTestWidgetWithBindings : public UUserWidget
 {
 	GENERATED_BODY()
 
 public:
-	/** Mandatory BindWidget — compiler errors if not present in child blueprint. */
+	/** Mandatory BindWidget - compiler errors if not present in child blueprint. */
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UTextBlock> RequiredText = nullptr;
 
-	/** Mandatory BindWidget — compiler errors if not present in child blueprint. */
+	/** Mandatory BindWidget - compiler errors if not present in child blueprint. */
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UImage> RequiredImage = nullptr;
 
-	/** Optional BindWidget — compiler notes but does not error. */
+	/** Optional BindWidget - compiler notes but does not error. */
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UImage> OptionalIcon = nullptr;
 
@@ -74,21 +68,20 @@ public:
  * without having to redeclare anything.
  */
 UCLASS()
-class UTestNavDocInheritsFromScrollBox : public UScrollBox
+class UUMGEditorTestNavDocInheritsFromScrollBox : public UScrollBox
 {
 	GENERATED_BODY()
 };
 
 /**
  * Test-only panel subclass of UScrollBox that overrides only NavigationChildFocusPolicy. Used to verify
- * that GetContainerWidgetNavigationDoc resolves each Navigation* field independently — the overridden
+ * that GetContainerWidgetNavigationDoc resolves each Navigation* field independently - the overridden
  * child-focus policy is taken from the subclass while every other field is inherited from UScrollBox.
  */
 UCLASS(meta = (
 	NavigationChildFocusPolicy = "TestChildFocusPolicyOverride"
 ))
-class UTestNavDocPartialOverrideFromScrollBox : public UScrollBox
+class UUMGEditorTestNavDocPartialOverrideFromScrollBox : public UScrollBox
 {
 	GENERATED_BODY()
 };
-

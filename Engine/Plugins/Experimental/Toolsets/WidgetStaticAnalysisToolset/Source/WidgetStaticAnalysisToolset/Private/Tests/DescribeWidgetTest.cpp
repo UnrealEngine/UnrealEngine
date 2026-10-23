@@ -19,7 +19,7 @@
 #include "ToolsetRegistry/Tests/TestAssetSandbox.h"
 #include "UObject/Package.h"
 #include "WidgetBlueprint.h"
-#include "WidgetBlueprintOperationUtils.h"
+#include "WidgetBlueprintEditorSubsystem.h"
 
 BEGIN_DEFINE_SPEC(
 	FDescribeWidgetTest,
@@ -81,7 +81,7 @@ UWidgetBlueprint* FDescribeWidgetTest::MakeWidgetBlueprintWithTestParentClass(co
 	const FString PackagePath = WidgetStaticAnalysisSchemaTest::TestMountPoint / Name;
 	UPackage* Package = CreatePackage(*PackagePath);
 
-	return FWidgetBlueprintOperationUtils::CreateWidgetBlueprint(
+	return UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(
 		Package, FName(*Name), BPTYPE_Normal,
 		UDescribeWidgetTestParentWidget::StaticClass(), nullptr, NAME_None, /*bRegisterAndCompile=*/false);
 }

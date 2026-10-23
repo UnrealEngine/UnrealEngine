@@ -2,9 +2,9 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-#include "UMGToolSetTestFlags.h"
-#include "UMGToolSetTestFixtures.h"
-#include "UMGToolSet.h"
+#include "UMGEditorTestFlags.h"
+#include "UMGEditorTestWidgets.h"
+#include "WidgetBlueprintEditorSubsystem.h"
 #include "WidgetBlueprint.h"
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetTree.h"
@@ -28,12 +28,20 @@
 #include "Components/TreeView.h"
 #include "Components/MouseHoverComponent.h"
 #include "Components/SizeBoxComponent.h"
-#include "ToolsetRegistry/UToolsetRegistry.h"
 #include "Kismet2/KismetEditorUtilities.h"
+#include "Misc/PackageName.h"
+#include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
 #include "UObject/UnrealType.h"
 
-namespace UMGToolSetTest
+namespace UE::UMGEditor::Tests
 {
+	/** The subsystem under test. */
+	inline UWidgetBlueprintEditorSubsystem* Utils()
+	{
+		return UWidgetBlueprintEditorSubsystem::Get();
+	}
+
 	/**
 	 * Creates and compiles a parent Widget Blueprint whose tree contains an (empty) UNamedSlot for each
 	 * requested name. A child blueprint parented to the returned ParentBP->GeneratedClass then inherits
@@ -42,21 +50,21 @@ namespace UMGToolSetTest
 	 */
 	inline UWidgetBlueprint* CreateParentWithNamedSlots(const FString& AssetName, const TArray<FName>& SlotNames)
 	{
-		UWidgetBlueprint* ParentBP = UUMGToolSet::CreateWidgetBlueprint(
-			UMGToolSetTest::TestMountPoint, AssetName, UUserWidget::StaticClass());
+		UWidgetBlueprint* ParentBP = UE::UMGEditor::Tests::Utils()->CreateWidgetBlueprint(
+			UE::UMGEditor::Tests::TestMountPoint, AssetName, UUserWidget::StaticClass());
 		if (!ParentBP)
 		{
 			return nullptr;
 		}
 
 		// Root panel to host the empty named slots.
-		FUMGWidgetInfo Root = UUMGToolSet::AddWidget(ParentBP, UVerticalBox::StaticClass(), TEXT("SlotHostRoot"), nullptr);
+		FUMGWidgetInfo Root = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(ParentBP, UVerticalBox::StaticClass(), TEXT("SlotHostRoot"), nullptr);
 		for (const FName& Name : SlotNames)
 		{
-			UUMGToolSet::AddWidget(ParentBP, UNamedSlot::StaticClass(), Name.ToString(), Root.Widget.Get());
+			UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(ParentBP, UNamedSlot::StaticClass(), Name.ToString(), Root.Widget.Get());
 		}
 
-		UUMGToolSet::CompileWidgetBlueprint(ParentBP);
+		UE::UMGEditor::Tests::Utils()->CompileWidgetBlueprint(ParentBP);
 		return ParentBP;
 	}
 }
@@ -65,30 +73,30 @@ namespace UMGToolSetTest
 // Happy Path Tests
 // ============================================================================
 
-BEGIN_DEFINE_SPEC(FUMGToolSetTest_HappyPath,
-	"AIAssistant.Toolsets.UMGToolSet.HappyPath", UMGToolSetTest::Flags)
+BEGIN_DEFINE_SPEC(FWidgetBlueprintEditorAIToolTest_HappyPath,
+	"Editor.UMG.WidgetBlueprint.AITool.HappyPath", UE::UMGEditor::Tests::Flags)
 	UWidgetBlueprint* BP = nullptr;
 	int32 TestCounter = 0;
-END_DEFINE_SPEC(FUMGToolSetTest_HappyPath)
+END_DEFINE_SPEC(FWidgetBlueprintEditorAIToolTest_HappyPath)
 
-void FUMGToolSetTest_HappyPath::Define()
+void FWidgetBlueprintEditorAIToolTest_HappyPath::Define()
 {
 	// One sandbox for the whole spec, so each test creates its assets under names no other test uses
 	BeforeAll([this]()
 	{
-		UMGToolSetTest::RegisterTestMountPoint();
+		UE::UMGEditor::Tests::RegisterTestMountPoint();
 	});
 
 	AfterAll([this]()
 	{
-		UMGToolSetTest::UnregisterTestMountPoint();
+		UE::UMGEditor::Tests::UnregisterTestMountPoint();
 	});
 
 	BeforeEach([this]()
 	{
 		FString BPName = FString::Printf(TEXT("WBP_HappyPath_%d"), TestCounter++);
-		BP = UUMGToolSet::CreateWidgetBlueprint(
-			UMGToolSetTest::TestMountPoint, BPName,
+		BP = UE::UMGEditor::Tests::Utils()->CreateWidgetBlueprint(
+			UE::UMGEditor::Tests::TestMountPoint, BPName,
 			UUserWidget::StaticClass());
 	});
 
@@ -123,7 +131,7 @@ void FUMGToolSetTest_HappyPath::Define()
 
 	It("AddWidget returns valid info of correct class", [this]()
 	{
-		FUMGWidgetInfo Info = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("MyText"), nullptr);
+		FUMGWidgetInfo Info = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("MyText"), nullptr);
 		TestNotNull(TEXT("Widget created"), Info.Widget.Get());
 		TestTrue(TEXT("Is TextBlock"), Info.Widget->IsA<UTextBlock>());
 		TestEqual(TEXT("Name matches"), Info.WidgetName, FName("MyText"));
@@ -131,10 +139,10 @@ void FUMGToolSetTest_HappyPath::Define()
 
 	It("AddWidget parent and slot populated", [this]()
 	{
-		FUMGWidgetInfo RootPanel = UUMGToolSet::AddWidget(BP, UCanvasPanel::StaticClass(), TEXT("RootPanel"), nullptr);
+		FUMGWidgetInfo RootPanel = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UCanvasPanel::StaticClass(), TEXT("RootPanel"), nullptr);
 		UPanelWidget* RootPanelWidget = Cast<UPanelWidget>(RootPanel.Widget);
 
-		FUMGWidgetInfo Info = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("ParentTest"), RootPanelWidget);
+		FUMGWidgetInfo Info = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("ParentTest"), RootPanelWidget);
 
 		UWidget* Root = BP->WidgetTree->RootWidget;
 		TestNotNull(TEXT("Widget created"), Info.Widget.Get());
@@ -143,23 +151,23 @@ void FUMGToolSetTest_HappyPath::Define()
 
 	It("AddWidget creates correct slot type", [this]()
 	{
-		FUMGWidgetInfo RootPanel = UUMGToolSet::AddWidget(BP, UCanvasPanel::StaticClass(), TEXT("RootPanel"), nullptr);
+		FUMGWidgetInfo RootPanel = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UCanvasPanel::StaticClass(), TEXT("RootPanel"), nullptr);
 		UPanelWidget* RootPanelWidget = Cast<UPanelWidget>(RootPanel.Widget);
 
-		FUMGWidgetInfo Info = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("SlotTest"), RootPanelWidget);
+		FUMGWidgetInfo Info = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("SlotTest"), RootPanelWidget);
 		TestNotNull(TEXT("Has slot"), Info.Slot.Get());
 		TestTrue(TEXT("Slot is CanvasPanelSlot"), Info.Slot->GetClass()->GetName().Contains(TEXT("CanvasPanel")));
 
 		// Add VBox, then child - VBox child should get VerticalBoxSlot
-		FUMGWidgetInfo VBoxInfo = UUMGToolSet::AddWidget(BP, UVerticalBox::StaticClass(), TEXT("VBox"), RootPanelWidget);
-		FUMGWidgetInfo VChildInfo = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("VChild"), VBoxInfo.Widget);
+		FUMGWidgetInfo VBoxInfo = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UVerticalBox::StaticClass(), TEXT("VBox"), RootPanelWidget);
+		FUMGWidgetInfo VChildInfo = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("VChild"), VBoxInfo.Widget);
 		TestNotNull(TEXT("VChild created"), VChildInfo.Widget.Get());
 		TestTrue(TEXT("Slot is VerticalBoxSlot"), VChildInfo.Slot->GetClass()->GetName().Contains(TEXT("VerticalBox")));
 	});
 
 	It("AddWidget WidgetClassPath is populated", [this]()
 	{
-		FUMGWidgetInfo Info = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("ClassPathTest"), nullptr);
+		FUMGWidgetInfo Info = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("ClassPathTest"), nullptr);
 		TestNotNull(TEXT("Widget created"), Info.Widget.Get());
 		TestTrue(TEXT("ClassPath non-empty"), !Info.WidgetClassPath.ToString().IsEmpty());
 		TestTrue(TEXT("ClassPath contains TextBlock"), Info.WidgetClassPath.ToString().Contains(TEXT("TextBlock")));
@@ -169,11 +177,11 @@ void FUMGToolSetTest_HappyPath::Define()
 
 	It("GetWidgets returns Info and full tree", [this]()
 	{
-		FUMGWidgetInfo VBInfo = UUMGToolSet::AddWidget(BP, UVerticalBox::StaticClass(), TEXT("VB"), nullptr);
-		UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("T1"), VBInfo.Widget);
-		UUMGToolSet::AddWidget(BP, UImage::StaticClass(), TEXT("I1"), VBInfo.Widget);
+		FUMGWidgetInfo VBInfo = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UVerticalBox::StaticClass(), TEXT("VB"), nullptr);
+		UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("T1"), VBInfo.Widget);
+		UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UImage::StaticClass(), TEXT("I1"), VBInfo.Widget);
 
-		FUMGWidgetTreeInfo TreeInfo = UUMGToolSet::GetWidgets(BP);
+		FUMGWidgetTreeInfo TreeInfo = UE::UMGEditor::Tests::Utils()->GetWidgets(BP);
 		TestEqual(TEXT("3 widgets total"), TreeInfo.Widgets.Num(), 3); // VB + T1 + I1
 
 		// Verify merged Info fields
@@ -184,8 +192,8 @@ void FUMGToolSetTest_HappyPath::Define()
 
 	It("GetWidgets parent pointers valid", [this]()
 	{
-		UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("Child"), nullptr);
-		FUMGWidgetTreeInfo TreeInfo = UUMGToolSet::GetWidgets(BP);
+		UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("Child"), nullptr);
+		FUMGWidgetTreeInfo TreeInfo = UE::UMGEditor::Tests::Utils()->GetWidgets(BP);
 
 		// Root has no parent
 		TestNull(TEXT("Root parent is null"), TreeInfo.Widgets[0].Parent.Get());
@@ -198,10 +206,10 @@ void FUMGToolSetTest_HappyPath::Define()
 
 	It("GetWidgets depth-first order (parent before child)", [this]()
 	{
-		FUMGWidgetInfo PInfo = UUMGToolSet::AddWidget(BP, UVerticalBox::StaticClass(), TEXT("P"), nullptr);
-		FUMGWidgetInfo CInfo = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("C"), PInfo.Widget);
+		FUMGWidgetInfo PInfo = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UVerticalBox::StaticClass(), TEXT("P"), nullptr);
+		FUMGWidgetInfo CInfo = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("C"), PInfo.Widget);
 
-		FUMGWidgetTreeInfo TreeInfo = UUMGToolSet::GetWidgets(BP);
+		FUMGWidgetTreeInfo TreeInfo = UE::UMGEditor::Tests::Utils()->GetWidgets(BP);
 
 		int32 ParentIdx = INDEX_NONE, ChildIdx = INDEX_NONE;
 		for (int32 i = 0; i < TreeInfo.Widgets.Num(); i++)
@@ -217,16 +225,16 @@ void FUMGToolSetTest_HappyPath::Define()
 	It("GetNamedSlots returns bindings after SetNamedSlotContent", [this]()
 	{
 		// The named slot must already exist on the parent class - create a parent that declares it.
-		UWidgetBlueprint* ParentBP = UMGToolSetTest::CreateParentWithNamedSlots(
+		UWidgetBlueprint* ParentBP = UE::UMGEditor::Tests::CreateParentWithNamedSlots(
 			FString::Printf(TEXT("WBP_HappyParent_%d"), TestCounter++), { FName("TestSlot") });
 		if (!TestNotNull(TEXT("ParentBP"), ParentBP)) return;
-		BP = UUMGToolSet::CreateWidgetBlueprint(
-			UMGToolSetTest::TestMountPoint, FString::Printf(TEXT("WBP_HappyChild_%d"), TestCounter++),
+		BP = UE::UMGEditor::Tests::Utils()->CreateWidgetBlueprint(
+			UE::UMGEditor::Tests::TestMountPoint, FString::Printf(TEXT("WBP_HappyChild_%d"), TestCounter++),
 			ParentBP->GeneratedClass.Get());
 		if (!TestNotNull(TEXT("BP"), BP)) return;
 
-		UUMGToolSet::SetNamedSlotContent(BP, FName("TestSlot"), UOverlay::StaticClass(), FName("SlotRoot"));
-		TArray<FUMGNamedSlotEntry> Slots = UUMGToolSet::GetNamedSlots(BP);
+		UE::UMGEditor::Tests::Utils()->SetNamedSlotContent(BP, FName("TestSlot"), UOverlay::StaticClass(), FName("SlotRoot"));
+		TArray<FUMGNamedSlotEntry> Slots = UE::UMGEditor::Tests::Utils()->GetNamedSlots(BP);
 		const FUMGNamedSlotEntry* Entry = Slots.FindByPredicate(
 			[](const FUMGNamedSlotEntry& E) { return E.SlotName == FName("TestSlot"); });
 		if (TestNotNull(TEXT("TestSlot entry present"), Entry))
@@ -239,45 +247,45 @@ void FUMGToolSetTest_HappyPath::Define()
 
 	It("RemoveWidget removes from tree", [this]()
 	{
-		FUMGWidgetInfo Info = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("RemoveMe"), nullptr);
-		bool bRemoved = UUMGToolSet::RemoveWidget(BP, Info.Widget);
+		FUMGWidgetInfo Info = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("RemoveMe"), nullptr);
+		bool bRemoved = UE::UMGEditor::Tests::Utils()->RemoveWidget(BP, Info.Widget);
 		TestTrue(TEXT("Removed"), bRemoved);
 		TestNull(TEXT("Widget gone"), BP->WidgetTree->FindWidget(Info.WidgetName));
 	});
 
 	It("RenameWidget returns info with new name", [this]()
 	{
-		FUMGWidgetInfo Info = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("OldName"), nullptr);
-		FUMGWidgetInfo Renamed = UUMGToolSet::RenameWidget(BP, Info.Widget, "NewName");
+		FUMGWidgetInfo Info = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("OldName"), nullptr);
+		FUMGWidgetInfo Renamed = UE::UMGEditor::Tests::Utils()->RenameWidget(BP, Info.Widget, "NewName");
 		TestNotNull(TEXT("Renamed"), Renamed.Widget.Get());
 		TestEqual(TEXT("New name"), Renamed.WidgetName, FName("NewName"));
 	});
 
 	It("CompileWidgetBlueprint succeeds", [this]()
 	{
-		UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("CompileTest"), nullptr);
-		bool bCompiled = UUMGToolSet::CompileWidgetBlueprint(BP);
+		UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("CompileTest"), nullptr);
+		bool bCompiled = UE::UMGEditor::Tests::Utils()->CompileWidgetBlueprint(BP);
 		TestTrue(TEXT("Compiled"), bCompiled);
 	});
 
 	It("SetWidgetVariable registers GUID and compiles", [this]()
 	{
-		FUMGWidgetInfo Info = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("VarTest"), nullptr);
-		UUMGToolSet::ToggleWidgetAsVariable(BP, Info.Widget, true);
+		FUMGWidgetInfo Info = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("VarTest"), nullptr);
+		UE::UMGEditor::Tests::Utils()->ToggleWidgetAsVariable(BP, Info.Widget, true);
 		TestTrue(TEXT("Is variable"), Info.Widget->bIsVariable);
-		bool bCompiled = UUMGToolSet::CompileWidgetBlueprint(BP);
+		bool bCompiled = UE::UMGEditor::Tests::Utils()->CompileWidgetBlueprint(BP);
 		TestTrue(TEXT("Compiles with variable"), bCompiled);
 	});
 
 	It("ListWidgetClasses finds widgets", [this]()
 	{
-		TArray<FUMGWidgetClassEntry> Classes = UUMGToolSet::ListWidgetClasses(TEXT(""));
+		TArray<FUMGWidgetClassEntry> Classes = UE::UMGEditor::Tests::Utils()->ListWidgetClasses(TEXT(""));
 		TestTrue(TEXT("Found many classes"), Classes.Num() > 10);
 	});
 
 	It("ListWidgetClasses returns Category matching the widget's palette category", [this]()
 	{
-		TArray<FUMGWidgetClassEntry> Classes = UUMGToolSet::ListWidgetClasses(TEXT(""));
+		TArray<FUMGWidgetClassEntry> Classes = UE::UMGEditor::Tests::Utils()->ListWidgetClasses(TEXT(""));
 
 		const FUMGWidgetClassEntry* TextBlockEntry = Classes.FindByPredicate(
 			[](const FUMGWidgetClassEntry& E) { return E.WidgetClass == UTextBlock::StaticClass(); });
@@ -303,7 +311,7 @@ void FUMGToolSetTest_HappyPath::Define()
 
 	It("ListWidgetClasses populates Category for every entry", [this]()
 	{
-		TArray<FUMGWidgetClassEntry> Classes = UUMGToolSet::ListWidgetClasses(TEXT(""));
+		TArray<FUMGWidgetClassEntry> Classes = UE::UMGEditor::Tests::Utils()->ListWidgetClasses(TEXT(""));
 		TestTrue(TEXT("Has entries to inspect"), Classes.Num() > 0);
 
 		for (const FUMGWidgetClassEntry& Entry : Classes)
@@ -317,7 +325,7 @@ void FUMGToolSetTest_HappyPath::Define()
 
 	It("ListWidgetClasses returns Description matching the widget class's tooltip text", [this]()
 	{
-		TArray<FUMGWidgetClassEntry> Classes = UUMGToolSet::ListWidgetClasses(TEXT("TextBlock"));
+		TArray<FUMGWidgetClassEntry> Classes = UE::UMGEditor::Tests::Utils()->ListWidgetClasses(TEXT("TextBlock"));
 
 		const FUMGWidgetClassEntry* TextBlockEntry = Classes.FindByPredicate(
 			[](const FUMGWidgetClassEntry& E) { return E.WidgetClass == UTextBlock::StaticClass(); });
@@ -334,8 +342,8 @@ void FUMGToolSetTest_HappyPath::Define()
 
 	It("ListWidgetClasses Category and Description are stable across calls", [this]()
 	{
-		TArray<FUMGWidgetClassEntry> First = UUMGToolSet::ListWidgetClasses(TEXT("Button"));
-		TArray<FUMGWidgetClassEntry> Second = UUMGToolSet::ListWidgetClasses(TEXT("Button"));
+		TArray<FUMGWidgetClassEntry> First = UE::UMGEditor::Tests::Utils()->ListWidgetClasses(TEXT("Button"));
+		TArray<FUMGWidgetClassEntry> Second = UE::UMGEditor::Tests::Utils()->ListWidgetClasses(TEXT("Button"));
 		TestEqual(TEXT("Same number of entries"), First.Num(), Second.Num());
 
 		for (const FUMGWidgetClassEntry& A : First)
@@ -355,21 +363,21 @@ void FUMGToolSetTest_HappyPath::Define()
 
 	It("GetWidgetClassInfo returns the requested class", [this]()
 	{
-		FUMGWidgetClassEntry Entry = UUMGToolSet::GetWidgetClassInfo(UTextBlock::StaticClass());
+		FUMGWidgetClassEntry Entry = UE::UMGEditor::Tests::Utils()->GetWidgetClassInfo(UTextBlock::StaticClass());
 		TestTrue(TEXT("Class roundtrips"), Entry.WidgetClass == UTextBlock::StaticClass());
 	});
 
 	It("GetWidgetClassInfo flags panels", [this]()
 	{
-		FUMGWidgetClassEntry CanvasEntry = UUMGToolSet::GetWidgetClassInfo(UCanvasPanel::StaticClass());
-		FUMGWidgetClassEntry TextEntry = UUMGToolSet::GetWidgetClassInfo(UTextBlock::StaticClass());
+		FUMGWidgetClassEntry CanvasEntry = UE::UMGEditor::Tests::Utils()->GetWidgetClassInfo(UCanvasPanel::StaticClass());
+		FUMGWidgetClassEntry TextEntry = UE::UMGEditor::Tests::Utils()->GetWidgetClassInfo(UTextBlock::StaticClass());
 		TestTrue(TEXT("CanvasPanel is panel"), CanvasEntry.bIsPanel);
 		TestFalse(TEXT("TextBlock is not panel"), TextEntry.bIsPanel);
 	});
 
 	It("GetWidgetClassInfo populates Category and Description", [this]()
 	{
-		FUMGWidgetClassEntry Entry = UUMGToolSet::GetWidgetClassInfo(UTextBlock::StaticClass());
+		FUMGWidgetClassEntry Entry = UE::UMGEditor::Tests::Utils()->GetWidgetClassInfo(UTextBlock::StaticClass());
 		TestEqual(TEXT("Category matches palette"),
 			Entry.Category.ToString(),
 			GetMutableDefault<UTextBlock>()->GetPaletteCategory().ToString());
@@ -380,8 +388,8 @@ void FUMGToolSetTest_HappyPath::Define()
 
 	It("GetWidgetClassInfo matches the ListWidgetClasses entry for the same class", [this]()
 	{
-		FUMGWidgetClassEntry Single = UUMGToolSet::GetWidgetClassInfo(UButton::StaticClass());
-		TArray<FUMGWidgetClassEntry> Listed = UUMGToolSet::ListWidgetClasses(TEXT("Button"));
+		FUMGWidgetClassEntry Single = UE::UMGEditor::Tests::Utils()->GetWidgetClassInfo(UButton::StaticClass());
+		TArray<FUMGWidgetClassEntry> Listed = UE::UMGEditor::Tests::Utils()->ListWidgetClasses(TEXT("Button"));
 
 		const FUMGWidgetClassEntry* FromList = Listed.FindByPredicate(
 			[](const FUMGWidgetClassEntry& E) { return E.WidgetClass == UButton::StaticClass(); });
@@ -400,7 +408,7 @@ void FUMGToolSetTest_HappyPath::Define()
 
 	It("GetContainerWidgetNavigationDoc populates pilot panel ScrollBox", [this]()
 	{
-		FUMGNavigationDoc Doc = UUMGToolSet::GetContainerWidgetNavigationDoc(UScrollBox::StaticClass());
+		FUMGNavigationDoc Doc = UE::UMGEditor::Tests::Utils()->GetContainerWidgetNavigationDoc(UScrollBox::StaticClass());
 		TestTrue(TEXT("Documented"), Doc.bDocumented);
 		TestTrue(TEXT("WidgetClass roundtrips"), Doc.WidgetClass == TSubclassOf<UWidget>(UScrollBox::StaticClass()));
 		TestFalse(TEXT("ChildFocusPolicy non-empty"), Doc.ChildFocusPolicy.IsEmpty());
@@ -410,7 +418,7 @@ void FUMGToolSetTest_HappyPath::Define()
 
 	It("GetContainerWidgetNavigationDoc exposes RelatedProperties with Name and tooltip-sourced Effect", [this]()
 	{
-		FUMGNavigationDoc Doc = UUMGToolSet::GetContainerWidgetNavigationDoc(UScrollBox::StaticClass());
+		FUMGNavigationDoc Doc = UE::UMGEditor::Tests::Utils()->GetContainerWidgetNavigationDoc(UScrollBox::StaticClass());
 		TestTrue(TEXT("Has RelatedProperties"), Doc.RelatedProperties.Num() > 0);
 
 		if (!Doc.RelatedProperties.IsEmpty())
@@ -432,7 +440,7 @@ void FUMGToolSetTest_HappyPath::Define()
 	{
 		// NavigationRelatedProperties carries only names; the toolset resolves each name to the property
 		// on the class and copies its ToolTip metadata (the doc comment) into Effect verbatim.
-		FUMGNavigationDoc Doc = UUMGToolSet::GetContainerWidgetNavigationDoc(UScrollBox::StaticClass());
+		FUMGNavigationDoc Doc = UE::UMGEditor::Tests::Utils()->GetContainerWidgetNavigationDoc(UScrollBox::StaticClass());
 		const FUMGNavigationRelatedProperty* Focusable = Doc.RelatedProperties.FindByPredicate(
 			[](const FUMGNavigationRelatedProperty& P) { return P.Name == TEXT("bIsFocusable"); });
 		if (TestNotNull(TEXT("bIsFocusable present"), Focusable))
@@ -448,8 +456,8 @@ void FUMGToolSetTest_HappyPath::Define()
 
 	It("GetContainerWidgetNavigationDoc inherits all fields from parent on subclass without overrides", [this]()
 	{
-		FUMGNavigationDoc Parent = UUMGToolSet::GetContainerWidgetNavigationDoc(UScrollBox::StaticClass());
-		FUMGNavigationDoc Child = UUMGToolSet::GetContainerWidgetNavigationDoc(UTestNavDocInheritsFromScrollBox::StaticClass());
+		FUMGNavigationDoc Parent = UE::UMGEditor::Tests::Utils()->GetContainerWidgetNavigationDoc(UScrollBox::StaticClass());
+		FUMGNavigationDoc Child = UE::UMGEditor::Tests::Utils()->GetContainerWidgetNavigationDoc(UUMGEditorTestNavDocInheritsFromScrollBox::StaticClass());
 
 		TestTrue(TEXT("Subclass documented via inheritance"), Child.bDocumented);
 		TestEqual(TEXT("ChildFocusPolicy inherited"), Child.ChildFocusPolicy, Parent.ChildFocusPolicy);
@@ -459,8 +467,8 @@ void FUMGToolSetTest_HappyPath::Define()
 
 	It("GetContainerWidgetNavigationDoc appropriately appends or overrides a subclass field to the inherited value", [this]()
 	{
-		FUMGNavigationDoc Parent = UUMGToolSet::GetContainerWidgetNavigationDoc(UScrollBox::StaticClass());
-		FUMGNavigationDoc Override = UUMGToolSet::GetContainerWidgetNavigationDoc(UTestNavDocPartialOverrideFromScrollBox::StaticClass());
+		FUMGNavigationDoc Parent = UE::UMGEditor::Tests::Utils()->GetContainerWidgetNavigationDoc(UScrollBox::StaticClass());
+		FUMGNavigationDoc Override = UE::UMGEditor::Tests::Utils()->GetContainerWidgetNavigationDoc(UUMGEditorTestNavDocPartialOverrideFromScrollBox::StaticClass());
 
 		TestTrue(TEXT("Override documented"), Override.bDocumented);
 
@@ -475,9 +483,9 @@ void FUMGToolSetTest_HappyPath::Define()
 
 	It("GetContainerWidgetNavigationDoc accumulates RelatedProperties across the class chain", [this]()
 	{
-		FUMGNavigationDoc Base = UUMGToolSet::GetContainerWidgetNavigationDoc(UListViewBase::StaticClass());
-		FUMGNavigationDoc List = UUMGToolSet::GetContainerWidgetNavigationDoc(UListView::StaticClass());
-		FUMGNavigationDoc Tile = UUMGToolSet::GetContainerWidgetNavigationDoc(UTileView::StaticClass());
+		FUMGNavigationDoc Base = UE::UMGEditor::Tests::Utils()->GetContainerWidgetNavigationDoc(UListViewBase::StaticClass());
+		FUMGNavigationDoc List = UE::UMGEditor::Tests::Utils()->GetContainerWidgetNavigationDoc(UListView::StaticClass());
+		FUMGNavigationDoc Tile = UE::UMGEditor::Tests::Utils()->GetContainerWidgetNavigationDoc(UTileView::StaticClass());
 
 		auto NameSet = [](const FUMGNavigationDoc& Doc)
 		{
@@ -503,15 +511,15 @@ void FUMGToolSetTest_HappyPath::Define()
 	{
 		for (UClass* PanelClass : { UScrollBox::StaticClass(), UVerticalBox::StaticClass(), UOverlay::StaticClass(), UGridPanel::StaticClass() })
 		{
-			FUMGNavigationDoc Doc = UUMGToolSet::GetContainerWidgetNavigationDoc(PanelClass);
+			FUMGNavigationDoc Doc = UE::UMGEditor::Tests::Utils()->GetContainerWidgetNavigationDoc(PanelClass);
 			TestTrue(FString::Printf(TEXT("%s documented"), *PanelClass->GetName()), Doc.bDocumented);
 			TestFalse(FString::Printf(TEXT("%s ChildFocusPolicy non-empty"), *PanelClass->GetName()), Doc.ChildFocusPolicy.IsEmpty());
 		}
 
 		// A panel that declares its own navigation properties exposes them; one whose chain declares none
 		// (Overlay's only nav key is ChildFocusPolicy, and UPanelWidget carries no nav meta) lists none.
-		TestTrue(TEXT("ScrollBox has RelatedProperties"), UUMGToolSet::GetContainerWidgetNavigationDoc(UScrollBox::StaticClass()).RelatedProperties.Num() > 0);
-		TestEqual(TEXT("Overlay has no RelatedProperties"), UUMGToolSet::GetContainerWidgetNavigationDoc(UOverlay::StaticClass()).RelatedProperties.Num(), 0);
+		TestTrue(TEXT("ScrollBox has RelatedProperties"), UE::UMGEditor::Tests::Utils()->GetContainerWidgetNavigationDoc(UScrollBox::StaticClass()).RelatedProperties.Num() > 0);
+		TestEqual(TEXT("Overlay has no RelatedProperties"), UE::UMGEditor::Tests::Utils()->GetContainerWidgetNavigationDoc(UOverlay::StaticClass()).RelatedProperties.Num(), 0);
 	});
 
 	It("GetContainerWidgetNavigationDoc resolves list-view RelatedProperty effects from tooltips", [this]()
@@ -522,7 +530,7 @@ void FUMGToolSetTest_HappyPath::Define()
 		// name lists. TreeView carries no RelatedProperties of its own but inherits ListView/ListViewBase's.
 		for (UClass* Class : { UListViewBase::StaticClass(), UListView::StaticClass(), UTileView::StaticClass(), UTreeView::StaticClass() })
 		{
-			FUMGNavigationDoc Doc = UUMGToolSet::GetContainerWidgetNavigationDoc(Class);
+			FUMGNavigationDoc Doc = UE::UMGEditor::Tests::Utils()->GetContainerWidgetNavigationDoc(Class);
 			TestTrue(FString::Printf(TEXT("%s documented"), *Class->GetName()), Doc.bDocumented);
 			TestTrue(FString::Printf(TEXT("%s has RelatedProperties"), *Class->GetName()), Doc.RelatedProperties.Num() > 0);
 			for (const FUMGNavigationRelatedProperty& Prop : Doc.RelatedProperties)
@@ -540,7 +548,7 @@ void FUMGToolSetTest_HappyPath::Define()
 	{
 		// UTextBlock is a leaf widget with no Navigation* meta anywhere in its chain up to UWidget, so the
 		// doc resolves to "not documented": the queried class still roundtrips, but every other field is empty.
-		FUMGNavigationDoc Doc = UUMGToolSet::GetContainerWidgetNavigationDoc(UTextBlock::StaticClass());
+		FUMGNavigationDoc Doc = UE::UMGEditor::Tests::Utils()->GetContainerWidgetNavigationDoc(UTextBlock::StaticClass());
 		TestFalse(TEXT("Not documented"), Doc.bDocumented);
 		TestTrue(TEXT("WidgetClass roundtrips"), Doc.WidgetClass == TSubclassOf<UWidget>(UTextBlock::StaticClass()));
 		TestTrue(TEXT("ChildFocusPolicy empty"), Doc.ChildFocusPolicy.IsEmpty());
@@ -553,30 +561,30 @@ void FUMGToolSetTest_HappyPath::Define()
 // Error/Negative Path Tests
 // ============================================================================
 
-BEGIN_DEFINE_SPEC(FUMGToolSetTest_Errors,
-	"AIAssistant.Toolsets.UMGToolSet.Errors", UMGToolSetTest::Flags)
+BEGIN_DEFINE_SPEC(FWidgetBlueprintEditorAIToolTest_Errors,
+	"Editor.UMG.WidgetBlueprint.AITool.Errors", UE::UMGEditor::Tests::Flags)
 	UWidgetBlueprint* BP = nullptr;
 	int32 TestCounter = 0;
-END_DEFINE_SPEC(FUMGToolSetTest_Errors)
+END_DEFINE_SPEC(FWidgetBlueprintEditorAIToolTest_Errors)
 
-void FUMGToolSetTest_Errors::Define()
+void FWidgetBlueprintEditorAIToolTest_Errors::Define()
 {
 	// One sandbox for the whole spec, so each test creates its assets under names no other test uses
 	BeforeAll([this]()
 	{
-		UMGToolSetTest::RegisterTestMountPoint();
+		UE::UMGEditor::Tests::RegisterTestMountPoint();
 	});
 
 	AfterAll([this]()
 	{
-		UMGToolSetTest::UnregisterTestMountPoint();
+		UE::UMGEditor::Tests::UnregisterTestMountPoint();
 	});
 
 	BeforeEach([this]()
 	{
 		FString BPName = FString::Printf(TEXT("WBP_Errors_%d"), TestCounter++);
-		BP = UUMGToolSet::CreateWidgetBlueprint(
-			UMGToolSetTest::TestMountPoint, BPName,
+		BP = UE::UMGEditor::Tests::Utils()->CreateWidgetBlueprint(
+			UE::UMGEditor::Tests::TestMountPoint, BPName,
 			UUserWidget::StaticClass());
 	});
 
@@ -588,36 +596,36 @@ void FUMGToolSetTest_Errors::Define()
 	It("AddWidget null class raises error", [this]()
 	{
 		// RaiseScriptError fires through Blueprint VM (visible to AI), not in direct C++ calls
-		FUMGWidgetInfo Info = UUMGToolSet::AddWidget(BP, nullptr, TEXT("X"), nullptr);
+		FUMGWidgetInfo Info = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, nullptr, TEXT("X"), nullptr);
 		TestNull(TEXT("Null class"), Info.Widget.Get());
 	});
 
 	It("AddWidget null blueprint raises error", [this]()
 	{
-		FUMGWidgetInfo Info = UUMGToolSet::AddWidget(nullptr, UTextBlock::StaticClass(), TEXT("X"), nullptr);
+		FUMGWidgetInfo Info = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(nullptr, UTextBlock::StaticClass(), TEXT("X"), nullptr);
 		TestNull(TEXT("Null BP"), Info.Widget.Get());
 	});
 
 	It("AddWidget non-panel parent raises error", [this]()
 	{
-		FUMGWidgetInfo TextInfo = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("NotPanel"), nullptr);
-		FUMGWidgetInfo Info = UUMGToolSet::AddWidget(BP, UImage::StaticClass(), TEXT("Child"), TextInfo.Widget);
+		FUMGWidgetInfo TextInfo = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("NotPanel"), nullptr);
+		FUMGWidgetInfo Info = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UImage::StaticClass(), TEXT("Child"), TextInfo.Widget);
 		TestNull(TEXT("Non-panel parent"), Info.Widget.Get());
 	});
 
 	It("AddWidget Border with nullptr parent works and rejects excess children", [this]()
 	{
-		FUMGWidgetInfo BorderInfo = UUMGToolSet::AddWidget(BP, UBorder::StaticClass(), TEXT("MyBorder"), nullptr);
+		FUMGWidgetInfo BorderInfo = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UBorder::StaticClass(), TEXT("MyBorder"), nullptr);
 		TestNotNull(TEXT("Border created via nullptr parent"), BorderInfo.Widget.Get());
 
 		if (BorderInfo.Widget)
 		{
-			FUMGWidgetInfo FirstInfo = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("BorderChild1"), BorderInfo.Widget);
+			FUMGWidgetInfo FirstInfo = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("BorderChild1"), BorderInfo.Widget);
 			TestNotNull(TEXT("First child of Border OK"), FirstInfo.Widget.Get());
 
 			if (FirstInfo.Widget)
 			{
-				FUMGWidgetInfo SecondInfo = UUMGToolSet::AddWidget(BP, UImage::StaticClass(), TEXT("BorderChild2"), BorderInfo.Widget);
+				FUMGWidgetInfo SecondInfo = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UImage::StaticClass(), TEXT("BorderChild2"), BorderInfo.Widget);
 				TestNull(TEXT("Second child rejected by Border"), SecondInfo.Widget.Get());
 			}
 		}
@@ -625,61 +633,81 @@ void FUMGToolSetTest_Errors::Define()
 
 	It("AddWidget abstract class raises error", [this]()
 	{
-		FUMGWidgetInfo Info = UUMGToolSet::AddWidget(BP, UUserWidget::StaticClass(), TEXT("Abstract"), nullptr);
+		FUMGWidgetInfo Info = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UUserWidget::StaticClass(), TEXT("Abstract"), nullptr);
 		TestNull(TEXT("Abstract rejected"), Info.Widget.Get());
 	});
 
 	It("RemoveWidget null raises error", [this]()
 	{
-		TestFalse(TEXT("Null widget"), UUMGToolSet::RemoveWidget(BP, nullptr));
+		TestFalse(TEXT("Null widget"), UE::UMGEditor::Tests::Utils()->RemoveWidget(BP, nullptr));
 	});
 
 	It("RenameWidget duplicate name raises error", [this]()
 	{
-		FUMGWidgetInfo RootPanel = UUMGToolSet::AddWidget(BP, UCanvasPanel::StaticClass(), TEXT("RootPanel"), nullptr);
+		FUMGWidgetInfo RootPanel = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UCanvasPanel::StaticClass(), TEXT("RootPanel"), nullptr);
 		UPanelWidget* RootPanelWidget = Cast<UPanelWidget>(RootPanel.Widget);
-		UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("Taken"), RootPanelWidget);
-		FUMGWidgetInfo WInfo = UUMGToolSet::AddWidget(BP, UImage::StaticClass(), TEXT("Rename"), RootPanelWidget);
-		FUMGWidgetInfo Renamed = UUMGToolSet::RenameWidget(BP, WInfo.Widget, TEXT("Taken"));
+		UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("Taken"), RootPanelWidget);
+		FUMGWidgetInfo WInfo = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UImage::StaticClass(), TEXT("Rename"), RootPanelWidget);
+		FUMGWidgetInfo Renamed = UE::UMGEditor::Tests::Utils()->RenameWidget(BP, WInfo.Widget, TEXT("Taken"));
 		TestNull(TEXT("Duplicate target"), Renamed.Widget.Get());
 	});
 
 	It("RenameWidget null widget raises error", [this]()
 	{
-		FUMGWidgetInfo Renamed = UUMGToolSet::RenameWidget(BP, nullptr, "New");
+		FUMGWidgetInfo Renamed = UE::UMGEditor::Tests::Utils()->RenameWidget(BP, nullptr, "New");
 		TestNull(TEXT("Null widget"), Renamed.Widget.Get());
 	});
 
 	It("SetNamedSlotContent non-slot host raises error", [this]()
 	{
-		FUMGWidgetInfo TextInfo = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("NoSlot"), nullptr);
-		FUMGWidgetInfo Info = UUMGToolSet::SetNamedSlotContent(BP, FName("content"), UOverlay::StaticClass(), FName("Slot"), TextInfo.Widget);
+		FUMGWidgetInfo TextInfo = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("NoSlot"), nullptr);
+		FUMGWidgetInfo Info = UE::UMGEditor::Tests::Utils()->SetNamedSlotContent(BP, FName("content"), UOverlay::StaticClass(), FName("Slot"), TextInfo.Widget);
 		TestNull(TEXT("Non-slot host"), Info.Widget.Get());
+	});
+
+	It("SetNamedSlotContent rejects moving a widget into its own descendant's slot", [this]()
+	{
+		FUMGWidgetInfo Root = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UCanvasPanel::StaticClass(), TEXT("CycleRoot"), nullptr);
+		FUMGWidgetInfo Area = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UExpandableArea::StaticClass(), TEXT("CycleArea"), Root.Widget.Get());
+
+		FUMGWidgetInfo Info = UE::UMGEditor::Tests::Utils()->SetNamedSlotContent(BP, FName("Header"), UTextBlock::StaticClass(), FName("CycleRoot"), Area.Widget.Get());
+		TestNull(TEXT("Cyclic move rejected"), Info.Widget.Get());
+		TestTrue(TEXT("The root stays the root"), BP->WidgetTree->RootWidget == Root.Widget.Get());
+	});
+
+	It("SetNamedSlotContent reports the slot host of the content it places", [this]()
+	{
+		FUMGWidgetInfo Root = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UCanvasPanel::StaticClass(), TEXT("HostRoot"), nullptr);
+		FUMGWidgetInfo Area = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UExpandableArea::StaticClass(), TEXT("HostArea"), Root.Widget.Get());
+
+		FUMGWidgetInfo Info = UE::UMGEditor::Tests::Utils()->SetNamedSlotContent(BP, FName("Header"), UTextBlock::StaticClass(), FName("HostHeader"), Area.Widget.Get());
+		TestNotNull(TEXT("Content placed"), Info.Widget.Get());
+		TestTrue(TEXT("Slot host reported"), Info.NamedSlotHost == Area.Widget.Get());
 	});
 
 	It("SetNamedSlotContent null class raises error", [this]()
 	{
-		FUMGWidgetInfo Info = UUMGToolSet::SetNamedSlotContent(BP, FName("s"), nullptr, FName("W"));
+		FUMGWidgetInfo Info = UE::UMGEditor::Tests::Utils()->SetNamedSlotContent(BP, FName("s"), nullptr, FName("W"));
 		TestNull(TEXT("Null class"), Info.Widget.Get());
 	});
 
 	It("SetNamedSlotContent nonexistent slot raises error", [this]()
 	{
 		// BP's parent is a plain UUserWidget with no named slots - the slot is never auto-created.
-		FUMGWidgetInfo Info = UUMGToolSet::SetNamedSlotContent(
+		FUMGWidgetInfo Info = UE::UMGEditor::Tests::Utils()->SetNamedSlotContent(
 			BP, FName("DoesNotExist"), UOverlay::StaticClass(), FName("W"));
 		TestNull(TEXT("Nonexistent named slot rejected"), Info.Widget.Get());
 	});
 
 	It("CompileWidgetBlueprint null raises error", [this]()
 	{
-		TestFalse(TEXT("Null BP"), UUMGToolSet::CompileWidgetBlueprint(nullptr));
+		TestFalse(TEXT("Null BP"), UE::UMGEditor::Tests::Utils()->CompileWidgetBlueprint(nullptr));
 	});
 
 	It("GetWidgetClassInfo null class returns empty entry", [this]()
 	{
 		// RaiseScriptError fires through Blueprint VM (visible to AI), not in direct C++ calls
-		FUMGWidgetClassEntry Entry = UUMGToolSet::GetWidgetClassInfo(nullptr);
+		FUMGWidgetClassEntry Entry = UE::UMGEditor::Tests::Utils()->GetWidgetClassInfo(nullptr);
 		TestNull(TEXT("Null class"), Entry.WidgetClass.Get());
 		TestFalse(TEXT("Not panel"), Entry.bIsPanel);
 		TestTrue(TEXT("Category empty"), Entry.Category.IsEmpty());
@@ -689,13 +717,30 @@ void FUMGToolSetTest_Errors::Define()
 	It("CreateWidgetBlueprint duplicate raises error", [this]()
 	{
 		// Create a BP, then try the same name again
-		UUMGToolSet::CreateWidgetBlueprint(
-			UMGToolSetTest::TestMountPoint, TEXT("WBP_DupTest"),
+		UE::UMGEditor::Tests::Utils()->CreateWidgetBlueprint(
+			UE::UMGEditor::Tests::TestMountPoint, TEXT("WBP_DupTest"),
 			UUserWidget::StaticClass());
-		UWidgetBlueprint* Dup = UUMGToolSet::CreateWidgetBlueprint(
-			UMGToolSetTest::TestMountPoint, TEXT("WBP_DupTest"),
+		UWidgetBlueprint* Dup = UE::UMGEditor::Tests::Utils()->CreateWidgetBlueprint(
+			UE::UMGEditor::Tests::TestMountPoint, TEXT("WBP_DupTest"),
 			UUserWidget::StaticClass());
 		TestNull(TEXT("Duplicate BP"), Dup);
+	});
+
+	It("CreateWidgetBlueprint rejects a mounted root that is not a project or plugin content root", [this]()
+	{
+		// A mount outside the project/plugin content roots and outside the automation transient dir.
+		// Accepting every mounted root would let this path through.
+		const FString ProbeMount = TEXT("/UMGRootProbe/");
+		const FString ProbeDir = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("UMGRootProbe"));
+		FPackageName::RegisterMountPoint(ProbeMount, ProbeDir);
+		ON_SCOPE_EXIT
+		{
+			FPackageName::UnRegisterMountPoint(ProbeMount, ProbeDir);
+		};
+
+		UWidgetBlueprint* Probe = UE::UMGEditor::Tests::Utils()->CreateWidgetBlueprint(
+			TEXT("/UMGRootProbe/Sub"), TEXT("WBP_Probe"), UUserWidget::StaticClass());
+		TestNull(TEXT("Path under a non-content mount root is rejected"), Probe);
 	});
 }
 
@@ -703,30 +748,30 @@ void FUMGToolSetTest_Errors::Define()
 // Resilience/Edge Case Tests
 // ============================================================================
 
-BEGIN_DEFINE_SPEC(FUMGToolSetTest_Resilience,
-	"AIAssistant.Toolsets.UMGToolSet.Resilience", UMGToolSetTest::Flags)
+BEGIN_DEFINE_SPEC(FWidgetBlueprintEditorAIToolTest_Resilience,
+	"Editor.UMG.WidgetBlueprint.AITool.Resilience", UE::UMGEditor::Tests::Flags)
 	UWidgetBlueprint* BP = nullptr;
 	int32 TestCounter = 0;
-END_DEFINE_SPEC(FUMGToolSetTest_Resilience)
+END_DEFINE_SPEC(FWidgetBlueprintEditorAIToolTest_Resilience)
 
-void FUMGToolSetTest_Resilience::Define()
+void FWidgetBlueprintEditorAIToolTest_Resilience::Define()
 {
 	// One sandbox for the whole spec, so each test creates its assets under names no other test uses
 	BeforeAll([this]()
 	{
-		UMGToolSetTest::RegisterTestMountPoint();
+		UE::UMGEditor::Tests::RegisterTestMountPoint();
 	});
 
 	AfterAll([this]()
 	{
-		UMGToolSetTest::UnregisterTestMountPoint();
+		UE::UMGEditor::Tests::UnregisterTestMountPoint();
 	});
 
 	BeforeEach([this]()
 	{
 		FString BPName = FString::Printf(TEXT("WBP_Resilience_%d"), TestCounter++);
-		BP = UUMGToolSet::CreateWidgetBlueprint(
-			UMGToolSetTest::TestMountPoint, BPName,
+		BP = UE::UMGEditor::Tests::Utils()->CreateWidgetBlueprint(
+			UE::UMGEditor::Tests::TestMountPoint, BPName,
 			UUserWidget::StaticClass());
 	});
 
@@ -737,39 +782,39 @@ void FUMGToolSetTest_Resilience::Define()
 
 	It("Stale pointer after RemoveWidget is handled", [this]()
 	{
-		FUMGWidgetInfo Info = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("Stale"), nullptr);
-		TestTrue(TEXT("First remove succeeds"), UUMGToolSet::RemoveWidget(BP, Info.Widget));
+		FUMGWidgetInfo Info = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("Stale"), nullptr);
+		TestTrue(TEXT("First remove succeeds"), UE::UMGEditor::Tests::Utils()->RemoveWidget(BP, Info.Widget));
 		// Widget is now gone from the tree - verify it's not in GetWidgets
-		FUMGWidgetTreeInfo TreeInfo = UUMGToolSet::GetWidgets(BP);
+		FUMGWidgetTreeInfo TreeInfo = UE::UMGEditor::Tests::Utils()->GetWidgets(BP);
 		bool bFound = TreeInfo.Widgets.ContainsByPredicate([&](const FUMGWidgetInfo& W) { return W.WidgetName == FName("Stale"); });
 		TestFalse(TEXT("Removed widget not in GetWidgets"), bFound);
 	});
 
 	It("Null WidgetTree handled by GetWidgets", [this]()
 	{
-		UWidgetBlueprint* EmptyBP = UUMGToolSet::CreateWidgetBlueprint(
-			UMGToolSetTest::TestMountPoint, TEXT("WBP_NullTree"),
+		UWidgetBlueprint* EmptyBP = UE::UMGEditor::Tests::Utils()->CreateWidgetBlueprint(
+			UE::UMGEditor::Tests::TestMountPoint, TEXT("WBP_NullTree"),
 			UUserWidget::StaticClass());
 		// WidgetTree exists but has no root - should return empty
-		FUMGWidgetTreeInfo TreeInfo = UUMGToolSet::GetWidgets(EmptyBP);
+		FUMGWidgetTreeInfo TreeInfo = UE::UMGEditor::Tests::Utils()->GetWidgets(EmptyBP);
 		TestEqual(TEXT("Empty array"), TreeInfo.Widgets.Num(), 0);
 	});
 
 	It("Named slot content not in panel hierarchy", [this]()
 	{
-		UWidgetBlueprint* ParentBP = UMGToolSetTest::CreateParentWithNamedSlots(
+		UWidgetBlueprint* ParentBP = UE::UMGEditor::Tests::CreateParentWithNamedSlots(
 			FString::Printf(TEXT("WBP_ResParent_%d"), TestCounter++), { FName("TestSlot") });
 		if (!TestNotNull(TEXT("ParentBP"), ParentBP)) return;
-		BP = UUMGToolSet::CreateWidgetBlueprint(
-			UMGToolSetTest::TestMountPoint, FString::Printf(TEXT("WBP_ResChild_%d"), TestCounter++),
+		BP = UE::UMGEditor::Tests::Utils()->CreateWidgetBlueprint(
+			UE::UMGEditor::Tests::TestMountPoint, FString::Printf(TEXT("WBP_ResChild_%d"), TestCounter++),
 			ParentBP->GeneratedClass.Get());
 		if (!TestNotNull(TEXT("BP"), BP)) return;
 
-		FUMGWidgetInfo SlotInfo = UUMGToolSet::SetNamedSlotContent(
+		FUMGWidgetInfo SlotInfo = UE::UMGEditor::Tests::Utils()->SetNamedSlotContent(
 			BP, FName("TestSlot"), UOverlay::StaticClass(), FName("SlotOverlay"));
 		TestNotNull(TEXT("Slot content created"), SlotInfo.Widget.Get());
 
-		FUMGWidgetTreeInfo TreeInfo = UUMGToolSet::GetWidgets(BP);
+		FUMGWidgetTreeInfo TreeInfo = UE::UMGEditor::Tests::Utils()->GetWidgets(BP);
 		const FUMGWidgetInfo* Found = TreeInfo.Widgets.FindByPredicate([&](const FUMGWidgetInfo& Info)
 		{
 			return Info.Widget == SlotInfo.Widget;
@@ -783,40 +828,40 @@ void FUMGToolSetTest_Resilience::Define()
 
 	It("Named slot children have valid parent pointers", [this]()
 	{
-		UWidgetBlueprint* ParentBP = UMGToolSetTest::CreateParentWithNamedSlots(
+		UWidgetBlueprint* ParentBP = UE::UMGEditor::Tests::CreateParentWithNamedSlots(
 			FString::Printf(TEXT("WBP_ResParent_%d"), TestCounter++), { FName("ChildSlot") });
 		if (!TestNotNull(TEXT("ParentBP"), ParentBP)) return;
-		BP = UUMGToolSet::CreateWidgetBlueprint(
-			UMGToolSetTest::TestMountPoint, FString::Printf(TEXT("WBP_ResChild_%d"), TestCounter++),
+		BP = UE::UMGEditor::Tests::Utils()->CreateWidgetBlueprint(
+			UE::UMGEditor::Tests::TestMountPoint, FString::Printf(TEXT("WBP_ResChild_%d"), TestCounter++),
 			ParentBP->GeneratedClass.Get());
 		if (!TestNotNull(TEXT("BP"), BP)) return;
 
-		FUMGWidgetInfo SlotPanelInfo = UUMGToolSet::SetNamedSlotContent(
+		FUMGWidgetInfo SlotPanelInfo = UE::UMGEditor::Tests::Utils()->SetNamedSlotContent(
 			BP, FName("ChildSlot"), UVerticalBox::StaticClass(), FName("SlotVBox"));
-		FUMGWidgetInfo ChildInfo = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("SlotChild"), SlotPanelInfo.Widget);
+		FUMGWidgetInfo ChildInfo = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("SlotChild"), SlotPanelInfo.Widget);
 		TestNotNull(TEXT("Child added"), ChildInfo.Widget.Get());
 		TestTrue(TEXT("Parent is slot panel"), ChildInfo.Parent == SlotPanelInfo.Widget);
 	});
 
 	It("Full tree with named slots compiles without GUID crash", [this]()
 	{
-		UWidgetBlueprint* ParentBP = UMGToolSetTest::CreateParentWithNamedSlots(
+		UWidgetBlueprint* ParentBP = UE::UMGEditor::Tests::CreateParentWithNamedSlots(
 			FString::Printf(TEXT("WBP_ResParent_%d"), TestCounter++), { FName("content") });
 		if (!TestNotNull(TEXT("ParentBP"), ParentBP)) return;
-		BP = UUMGToolSet::CreateWidgetBlueprint(
-			UMGToolSetTest::TestMountPoint, FString::Printf(TEXT("WBP_ResChild_%d"), TestCounter++),
+		BP = UE::UMGEditor::Tests::Utils()->CreateWidgetBlueprint(
+			UE::UMGEditor::Tests::TestMountPoint, FString::Printf(TEXT("WBP_ResChild_%d"), TestCounter++),
 			ParentBP->GeneratedClass.Get());
 		if (!TestNotNull(TEXT("BP"), BP)) return;
 
-		FUMGWidgetInfo VBoxInfo = UUMGToolSet::AddWidget(BP, UVerticalBox::StaticClass(), TEXT("VBox"), nullptr);
-		UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("Header"), VBoxInfo.Widget);
-		UUMGToolSet::AddWidget(BP, UImage::StaticClass(), TEXT("Icon"), VBoxInfo.Widget);
+		FUMGWidgetInfo VBoxInfo = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UVerticalBox::StaticClass(), TEXT("VBox"), nullptr);
+		UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("Header"), VBoxInfo.Widget);
+		UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UImage::StaticClass(), TEXT("Icon"), VBoxInfo.Widget);
 
-		FUMGWidgetInfo SlotInfo = UUMGToolSet::SetNamedSlotContent(
+		FUMGWidgetInfo SlotInfo = UE::UMGEditor::Tests::Utils()->SetNamedSlotContent(
 			BP, FName("content"), UOverlay::StaticClass(), FName("SlotOverlay"));
-		UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("SlotText"), SlotInfo.Widget);
+		UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("SlotText"), SlotInfo.Widget);
 
-		bool bCompiled = UUMGToolSet::CompileWidgetBlueprint(BP);
+		bool bCompiled = UE::UMGEditor::Tests::Utils()->CompileWidgetBlueprint(BP);
 		TestTrue(TEXT("Complex tree compiles"), bCompiled);
 	});
 }
@@ -825,30 +870,30 @@ void FUMGToolSetTest_Resilience::Define()
 // Bug Fix Regression Tests
 // ============================================================================
 
-BEGIN_DEFINE_SPEC(FUMGToolSetTest_BugFixes,
-	"AIAssistant.Toolsets.UMGToolSet.BugFixes", UMGToolSetTest::Flags)
+BEGIN_DEFINE_SPEC(FWidgetBlueprintEditorAIToolTest_BugFixes,
+	"Editor.UMG.WidgetBlueprint.AITool.BugFixes", UE::UMGEditor::Tests::Flags)
 	UWidgetBlueprint* BP = nullptr;
 	int32 TestCounter = 0;
-END_DEFINE_SPEC(FUMGToolSetTest_BugFixes)
+END_DEFINE_SPEC(FWidgetBlueprintEditorAIToolTest_BugFixes)
 
-void FUMGToolSetTest_BugFixes::Define()
+void FWidgetBlueprintEditorAIToolTest_BugFixes::Define()
 {
 	// One sandbox for the whole spec, so each test creates its assets under names no other test uses
 	BeforeAll([this]()
 	{
-		UMGToolSetTest::RegisterTestMountPoint();
+		UE::UMGEditor::Tests::RegisterTestMountPoint();
 	});
 
 	AfterAll([this]()
 	{
-		UMGToolSetTest::UnregisterTestMountPoint();
+		UE::UMGEditor::Tests::UnregisterTestMountPoint();
 	});
 
 	BeforeEach([this]()
 	{
 		FString BPName = FString::Printf(TEXT("WBP_BugFixes_%d"), TestCounter++);
-		BP = UUMGToolSet::CreateWidgetBlueprint(
-			UMGToolSetTest::TestMountPoint, BPName,
+		BP = UE::UMGEditor::Tests::Utils()->CreateWidgetBlueprint(
+			UE::UMGEditor::Tests::TestMountPoint, BPName,
 			UUserWidget::StaticClass());
 	});
 
@@ -859,50 +904,50 @@ void FUMGToolSetTest_BugFixes::Define()
 
 	It("Fix1: AddWidget rejects abstract class with error", [this]()
 	{
-		FUMGWidgetInfo Info = UUMGToolSet::AddWidget(BP, UUserWidget::StaticClass(), TEXT("Abstract"), nullptr);
+		FUMGWidgetInfo Info = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UUserWidget::StaticClass(), TEXT("Abstract"), nullptr);
 		TestNull(TEXT("Abstract class rejected"), Info.Widget.Get());
 	});
 
 	It("Fix2: GUID only registered after successful construct", [this]()
 	{
-		FUMGWidgetInfo Info = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("ValidWidget"), nullptr);
+		FUMGWidgetInfo Info = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("ValidWidget"), nullptr);
 		TestNotNull(TEXT("Widget created"), Info.Widget.Get());
 		TestTrue(TEXT("GUID registered"), BP->WidgetVariableNameToGuidMap.Contains(Info.Widget.Get()->GetFName()));
 	});
 
 	It("Fix3: AddWidget + SetWidgetVariable no double GUID registration", [this]()
 	{
-		FUMGWidgetInfo Info = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("DoubleGuid"), nullptr);
+		FUMGWidgetInfo Info = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("DoubleGuid"), nullptr);
 		TestNotNull(TEXT("Widget created"), Info.Widget.Get());
 		TestTrue(TEXT("GUID registered by AddWidget"), BP->WidgetVariableNameToGuidMap.Contains(Info.Widget.Get()->GetFName()));
 
 		FGuid GuidBefore = BP->WidgetVariableNameToGuidMap.FindChecked(Info.WidgetName);
 
-		UUMGToolSet::ToggleWidgetAsVariable(BP, Info.Widget, true);
+		UE::UMGEditor::Tests::Utils()->ToggleWidgetAsVariable(BP, Info.Widget, true);
 		TestTrue(TEXT("Widget is now variable"), Info.Widget->bIsVariable);
 
 		FGuid GuidAfter = BP->WidgetVariableNameToGuidMap.FindChecked(Info.WidgetName);
 		TestEqual(TEXT("GUID unchanged (no double-register)"), GuidAfter, GuidBefore);
 
-		bool bCompiled = UUMGToolSet::CompileWidgetBlueprint(BP);
+		bool bCompiled = UE::UMGEditor::Tests::Utils()->CompileWidgetBlueprint(BP);
 		TestTrue(TEXT("Compiles clean"), bCompiled);
 	});
 
 	It("Fix4: SetNamedSlotContent creates persistent named slot content", [this]()
 	{
-		UWidgetBlueprint* ParentBP = UMGToolSetTest::CreateParentWithNamedSlots(
+		UWidgetBlueprint* ParentBP = UE::UMGEditor::Tests::CreateParentWithNamedSlots(
 			FString::Printf(TEXT("WBP_BugFixParent_%d"), TestCounter++), { FName("TestSlot") });
 		if (!TestNotNull(TEXT("ParentBP"), ParentBP)) return;
-		BP = UUMGToolSet::CreateWidgetBlueprint(
-			UMGToolSetTest::TestMountPoint, FString::Printf(TEXT("WBP_BugFixChild_%d"), TestCounter++),
+		BP = UE::UMGEditor::Tests::Utils()->CreateWidgetBlueprint(
+			UE::UMGEditor::Tests::TestMountPoint, FString::Printf(TEXT("WBP_BugFixChild_%d"), TestCounter++),
 			ParentBP->GeneratedClass.Get());
 		if (!TestNotNull(TEXT("BP"), BP)) return;
 
-		FUMGWidgetInfo SlotInfo = UUMGToolSet::SetNamedSlotContent(
+		FUMGWidgetInfo SlotInfo = UE::UMGEditor::Tests::Utils()->SetNamedSlotContent(
 			BP, FName("TestSlot"), UOverlay::StaticClass(), FName("SlotOverlay"));
 		TestNotNull(TEXT("Slot content created"), SlotInfo.Widget.Get());
 
-		TArray<FUMGNamedSlotEntry> Slots = UUMGToolSet::GetNamedSlots(BP);
+		TArray<FUMGNamedSlotEntry> Slots = UE::UMGEditor::Tests::Utils()->GetNamedSlots(BP);
 		bool bFound = false;
 		for (const FUMGNamedSlotEntry& Entry : Slots)
 		{
@@ -914,7 +959,7 @@ void FUMGToolSetTest_BugFixes::Define()
 		}
 		TestTrue(TEXT("Named slot appears in GetNamedSlots"), bFound);
 
-		FUMGWidgetTreeInfo TreeInfo2 = UUMGToolSet::GetWidgets(BP);
+		FUMGWidgetTreeInfo TreeInfo2 = UE::UMGEditor::Tests::Utils()->GetWidgets(BP);
 		bool bInWidgets = TreeInfo2.Widgets.ContainsByPredicate([&](const FUMGWidgetInfo& Info)
 		{
 			return Info.Widget == SlotInfo.Widget;
@@ -924,7 +969,7 @@ void FUMGToolSetTest_BugFixes::Define()
 
 	It("Fix1b: SetNamedSlotContent rejects abstract class with error", [this]()
 	{
-		FUMGWidgetInfo Info = UUMGToolSet::SetNamedSlotContent(
+		FUMGWidgetInfo Info = UE::UMGEditor::Tests::Utils()->SetNamedSlotContent(
 			BP, FName("Slot"), UUserWidget::StaticClass(), FName("AbstractSlot"));
 		TestNull(TEXT("Abstract class rejected in named slot"), Info.Widget.Get());
 		TestFalse(TEXT("No orphaned GUID"), BP->WidgetVariableNameToGuidMap.Contains(FName("AbstractSlot")));
@@ -932,17 +977,17 @@ void FUMGToolSetTest_BugFixes::Define()
 
 	It("Fix5: RenameWidget to existing object name does not crash", [this]()
 	{
-		FUMGWidgetInfo RootPanel = UUMGToolSet::AddWidget(BP, UCanvasPanel::StaticClass(), TEXT("RootPanel"), nullptr);
+		FUMGWidgetInfo RootPanel = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UCanvasPanel::StaticClass(), TEXT("RootPanel"), nullptr);
 		UPanelWidget* RootPanelWidget = Cast<UPanelWidget>(RootPanel.Widget);
 
-		FUMGWidgetInfo W1 = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("Widget_A"), RootPanelWidget);
-		FUMGWidgetInfo W2 = UUMGToolSet::AddWidget(BP, UImage::StaticClass(), TEXT("Widget_B"), RootPanelWidget);
+		FUMGWidgetInfo W1 = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("Widget_A"), RootPanelWidget);
+		FUMGWidgetInfo W2 = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UImage::StaticClass(), TEXT("Widget_B"), RootPanelWidget);
 		TestNotNull(TEXT("W1 created"), W1.Widget.Get());
 		TestNotNull(TEXT("W2 created"), W2.Widget.Get());
 
 		FName OriginalW1Name = W1.WidgetName;
 		// Try renaming W1 to W2's name - should fail gracefully
-		FUMGWidgetInfo Renamed = UUMGToolSet::RenameWidget(BP, W1.Widget, W2.WidgetName.ToString());
+		FUMGWidgetInfo Renamed = UE::UMGEditor::Tests::Utils()->RenameWidget(BP, W1.Widget, W2.WidgetName.ToString());
 		TestNull(TEXT("Rename to existing name rejected"), Renamed.Widget.Get());
 
 		// Original widget unchanged
@@ -951,12 +996,12 @@ void FUMGToolSetTest_BugFixes::Define()
 
 	It("MoveWidget reparents to new panel", [this]()
 	{
-		FUMGWidgetInfo VBox1 = UUMGToolSet::AddWidget(BP, UVerticalBox::StaticClass(), TEXT("VBox1"), nullptr);
-		FUMGWidgetInfo VBox2 = UUMGToolSet::AddWidget(BP, UVerticalBox::StaticClass(), TEXT("VBox2"), VBox1.Widget);
-		FUMGWidgetInfo Child = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("MoveMe"), VBox1.Widget);
+		FUMGWidgetInfo VBox1 = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UVerticalBox::StaticClass(), TEXT("VBox1"), nullptr);
+		FUMGWidgetInfo VBox2 = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UVerticalBox::StaticClass(), TEXT("VBox2"), VBox1.Widget);
+		FUMGWidgetInfo Child = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("MoveMe"), VBox1.Widget);
 		TestTrue(TEXT("Child parent is VBox1"), Child.Parent == VBox1.Widget);
 
-		FUMGWidgetInfo Moved = UUMGToolSet::MoveWidget(BP, Child.Widget, Cast<UPanelWidget>(VBox2.Widget));
+		FUMGWidgetInfo Moved = UE::UMGEditor::Tests::Utils()->MoveWidget(BP, Child.Widget, Cast<UPanelWidget>(VBox2.Widget));
 		TestNotNull(TEXT("MoveWidget returned info"), Moved.Widget.Get());
 		TestTrue(TEXT("New parent is VBox2"), Moved.Parent == VBox2.Widget);
 		TestNotNull(TEXT("Has new slot"), Moved.Slot.Get());
@@ -964,47 +1009,47 @@ void FUMGToolSetTest_BugFixes::Define()
 
 	It("MoveWidget rejects non-panel target", [this]()
 	{
-		FUMGWidgetInfo RootPanel = UUMGToolSet::AddWidget(BP, UCanvasPanel::StaticClass(), TEXT("RootPanel"), nullptr);
+		FUMGWidgetInfo RootPanel = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UCanvasPanel::StaticClass(), TEXT("RootPanel"), nullptr);
 		UPanelWidget* RootPanelWidget = Cast<UPanelWidget>(RootPanel.Widget);
 
-		FUMGWidgetInfo Text = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("NotPanel"), RootPanelWidget);
-		FUMGWidgetInfo Child = UUMGToolSet::AddWidget(BP, UImage::StaticClass(), TEXT("MoveChild"), RootPanelWidget);
-		FUMGWidgetInfo Moved = UUMGToolSet::MoveWidget(BP, Child.Widget, Cast<UPanelWidget>(Text.Widget));
+		FUMGWidgetInfo Text = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("NotPanel"), RootPanelWidget);
+		FUMGWidgetInfo Child = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UImage::StaticClass(), TEXT("MoveChild"), RootPanelWidget);
+		FUMGWidgetInfo Moved = UE::UMGEditor::Tests::Utils()->MoveWidget(BP, Child.Widget, Cast<UPanelWidget>(Text.Widget));
 		TestNull(TEXT("Non-panel rejected"), Moved.Widget.Get());
 	});
 
 	It("MoveWidget rejects move to own descendant", [this]()
 	{
-		FUMGWidgetInfo Parent = UUMGToolSet::AddWidget(BP, UVerticalBox::StaticClass(), TEXT("MovParent"), nullptr);
-		FUMGWidgetInfo Child = UUMGToolSet::AddWidget(BP, UOverlay::StaticClass(), TEXT("MovChild"), Parent.Widget);
+		FUMGWidgetInfo Parent = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UVerticalBox::StaticClass(), TEXT("MovParent"), nullptr);
+		FUMGWidgetInfo Child = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UOverlay::StaticClass(), TEXT("MovChild"), Parent.Widget);
 		// Try to move parent into its own child - should fail
-		FUMGWidgetInfo Moved = UUMGToolSet::MoveWidget(BP, Parent.Widget, Cast<UPanelWidget>(Child.Widget));
+		FUMGWidgetInfo Moved = UE::UMGEditor::Tests::Utils()->MoveWidget(BP, Parent.Widget, Cast<UPanelWidget>(Child.Widget));
 		TestNull(TEXT("Circular move rejected"), Moved.Widget.Get());
 	});
 
 	It("MoveWidget rejects full content widget", [this]()
 	{
-		FUMGWidgetInfo RootPanel = UUMGToolSet::AddWidget(BP, UCanvasPanel::StaticClass(), TEXT("RootPanel"), nullptr);
+		FUMGWidgetInfo RootPanel = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UCanvasPanel::StaticClass(), TEXT("RootPanel"), nullptr);
 		UPanelWidget* RootPanelWidget = Cast<UPanelWidget>(RootPanel.Widget);
 
-		FUMGWidgetInfo Border = UUMGToolSet::AddWidget(BP, UBorder::StaticClass(), TEXT("FullBorder"), RootPanelWidget);
-		UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("Existing"), Border.Widget);
-		FUMGWidgetInfo Extra = UUMGToolSet::AddWidget(BP, UImage::StaticClass(), TEXT("MoveExtra"), RootPanelWidget);
-		FUMGWidgetInfo Moved = UUMGToolSet::MoveWidget(BP, Extra.Widget, Cast<UPanelWidget>(Border.Widget));
+		FUMGWidgetInfo Border = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UBorder::StaticClass(), TEXT("FullBorder"), RootPanelWidget);
+		UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("Existing"), Border.Widget);
+		FUMGWidgetInfo Extra = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UImage::StaticClass(), TEXT("MoveExtra"), RootPanelWidget);
+		FUMGWidgetInfo Moved = UE::UMGEditor::Tests::Utils()->MoveWidget(BP, Extra.Widget, Cast<UPanelWidget>(Border.Widget));
 		TestNull(TEXT("Content widget full"), Moved.Widget.Get());
 	});
 
 	It("AddWidget ChildIndex places widget at correct position", [this]()
 	{
-		FUMGWidgetInfo RootPanel = UUMGToolSet::AddWidget(BP, UCanvasPanel::StaticClass(), TEXT("RootPanel"), nullptr);
+		FUMGWidgetInfo RootPanel = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UCanvasPanel::StaticClass(), TEXT("RootPanel"), nullptr);
 		UPanelWidget* RootPanelWidget = Cast<UPanelWidget>(RootPanel.Widget);
 
-		FUMGWidgetInfo A = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("A"), RootPanelWidget);
-		FUMGWidgetInfo B = UUMGToolSet::AddWidget(BP, UImage::StaticClass(), TEXT("B"), RootPanelWidget);
-		FUMGWidgetInfo C = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("C"), RootPanelWidget);
+		FUMGWidgetInfo A = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("A"), RootPanelWidget);
+		FUMGWidgetInfo B = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UImage::StaticClass(), TEXT("B"), RootPanelWidget);
+		FUMGWidgetInfo C = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("C"), RootPanelWidget);
 
 		// Insert D at index 1 (between A and B)
-		FUMGWidgetInfo D = UUMGToolSet::AddWidget(BP, UImage::StaticClass(), TEXT("D"), RootPanelWidget, 1);
+		FUMGWidgetInfo D = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UImage::StaticClass(), TEXT("D"), RootPanelWidget, 1);
 		TestNotNull(TEXT("D created"), D.Widget.Get());
 
 		// Verify order: Root children should be A(0), D(1), B(2), C(3)
@@ -1017,11 +1062,11 @@ void FUMGToolSetTest_BugFixes::Define()
 
 	It("AddWidget ChildIndex -1 appends to end (default)", [this]()
 	{
-		FUMGWidgetInfo RootPanel = UUMGToolSet::AddWidget(BP, UCanvasPanel::StaticClass(), TEXT("RootPanel"), nullptr);
+		FUMGWidgetInfo RootPanel = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UCanvasPanel::StaticClass(), TEXT("RootPanel"), nullptr);
 		UPanelWidget* RootPanelWidget = Cast<UPanelWidget>(RootPanel.Widget);
 
-		FUMGWidgetInfo A = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("First"), RootPanelWidget);
-		FUMGWidgetInfo B = UUMGToolSet::AddWidget(BP, UImage::StaticClass(), TEXT("Second"), RootPanelWidget, -1);
+		FUMGWidgetInfo A = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("First"), RootPanelWidget);
+		FUMGWidgetInfo B = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UImage::StaticClass(), TEXT("Second"), RootPanelWidget, -1);
 
 		TestEqual(TEXT("First at 0"), RootPanelWidget->GetChildAt(0)->GetFName(), A.WidgetName);
 		TestEqual(TEXT("Second at 1"), RootPanelWidget->GetChildAt(1)->GetFName(), B.WidgetName);
@@ -1029,18 +1074,18 @@ void FUMGToolSetTest_BugFixes::Define()
 
 	It("MoveWidget with ChildIndex places at correct position", [this]()
 	{
-		FUMGWidgetInfo RootPanel = UUMGToolSet::AddWidget(BP, UCanvasPanel::StaticClass(), TEXT("RootPanel"), nullptr);
+		FUMGWidgetInfo RootPanel = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UCanvasPanel::StaticClass(), TEXT("RootPanel"), nullptr);
 		UPanelWidget* RootPanelWidget = Cast<UPanelWidget>(RootPanel.Widget);
 
-		FUMGWidgetInfo A = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("MA"), RootPanelWidget);
-		FUMGWidgetInfo B = UUMGToolSet::AddWidget(BP, UImage::StaticClass(), TEXT("MB"), RootPanelWidget);
-		FUMGWidgetInfo C = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("MC"), RootPanelWidget);
+		FUMGWidgetInfo A = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("MA"), RootPanelWidget);
+		FUMGWidgetInfo B = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UImage::StaticClass(), TEXT("MB"), RootPanelWidget);
+		FUMGWidgetInfo C = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("MC"), RootPanelWidget);
 
-		FUMGWidgetInfo VBox = UUMGToolSet::AddWidget(BP, UVerticalBox::StaticClass(), TEXT("MVBox"), RootPanelWidget);
-		FUMGWidgetInfo D = UUMGToolSet::AddWidget(BP, UImage::StaticClass(), TEXT("MD"), VBox.Widget);
+		FUMGWidgetInfo VBox = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UVerticalBox::StaticClass(), TEXT("MVBox"), RootPanelWidget);
+		FUMGWidgetInfo D = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UImage::StaticClass(), TEXT("MD"), VBox.Widget);
 
 		// Move D from VBox to root at index 0
-		FUMGWidgetInfo Moved = UUMGToolSet::MoveWidget(BP, D.Widget, Cast<UPanelWidget>(BP->WidgetTree->RootWidget), 0);
+		FUMGWidgetInfo Moved = UE::UMGEditor::Tests::Utils()->MoveWidget(BP, D.Widget, Cast<UPanelWidget>(BP->WidgetTree->RootWidget), 0);
 		TestNotNull(TEXT("Move succeeded"), Moved.Widget.Get());
 
 		// Root should be: D(0), A(1), B(2), C(3), VBox(4)
@@ -1050,68 +1095,68 @@ void FUMGToolSetTest_BugFixes::Define()
 
 	It("Fix7: RemoveWidget cleans up GUID for non-variable widgets", [this]()
 	{
-		FUMGWidgetInfo Info = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("NonVarWidget"), nullptr);
+		FUMGWidgetInfo Info = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("NonVarWidget"), nullptr);
 		FName NonVariableWidgetName = Info.WidgetName;
 		TestNotNull(TEXT("Widget created"), Info.Widget.Get());
 		// All widgets get GUIDs, even non-variables
 		TestTrue(TEXT("GUID registered"), BP->WidgetVariableNameToGuidMap.Contains(NonVariableWidgetName));
 		TestFalse(TEXT("Not a variable"), Info.Widget->bIsVariable);
 
-		bool bRemoved = UUMGToolSet::RemoveWidget(BP, Info.Widget);
+		bool bRemoved = UE::UMGEditor::Tests::Utils()->RemoveWidget(BP, Info.Widget);
 		TestTrue(TEXT("Removed"), bRemoved);
 		// GUID should be cleaned up even though bIsVariable was false
 		TestFalse(TEXT("GUID removed after RemoveWidget"), BP->WidgetVariableNameToGuidMap.Contains(NonVariableWidgetName));
 
 		// Compile should succeed without orphaned GUID ensures
-		bool bCompiled = UUMGToolSet::CompileWidgetBlueprint(BP);
+		bool bCompiled = UE::UMGEditor::Tests::Utils()->CompileWidgetBlueprint(BP);
 		TestTrue(TEXT("Compiles clean after remove"), bCompiled);
 	});
 
 	It("Fix8: SetWidgetVariable false preserves GUID and compiles clean", [this]()
 	{
-		FUMGWidgetInfo Info = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("VarWidget"), nullptr);
+		FUMGWidgetInfo Info = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("VarWidget"), nullptr);
 		FName VariableWidgetName = Info.WidgetName;
 
 		TestNotNull(TEXT("Widget created"), Info.Widget.Get());
 		TestTrue(TEXT("GUID registered"), BP->WidgetVariableNameToGuidMap.Contains(VariableWidgetName));
 
 		// Set variable true then false - GUID must survive both transitions
-		UUMGToolSet::ToggleWidgetAsVariable(BP, Info.Widget, true);
+		UE::UMGEditor::Tests::Utils()->ToggleWidgetAsVariable(BP, Info.Widget, true);
 		TestTrue(TEXT("Set variable true"), Info.Widget->bIsVariable);
 		TestTrue(TEXT("GUID still present after true"), BP->WidgetVariableNameToGuidMap.Contains(VariableWidgetName));
 
-		UUMGToolSet::ToggleWidgetAsVariable(BP, Info.Widget, false);
+		UE::UMGEditor::Tests::Utils()->ToggleWidgetAsVariable(BP, Info.Widget, false);
 		TestTrue(TEXT("Set variable false"), !Info.Widget->bIsVariable);
 		TestTrue(TEXT("GUID still present after false"), BP->WidgetVariableNameToGuidMap.Contains(VariableWidgetName));
 
 		// Compile should succeed - no orphaned GUID ensure
-		bool bCompiled = UUMGToolSet::CompileWidgetBlueprint(BP);
+		bool bCompiled = UE::UMGEditor::Tests::Utils()->CompileWidgetBlueprint(BP);
 		TestTrue(TEXT("Compiles clean after variable toggle"), bCompiled);
 	});
 
 	It("Fix6: Forgiving SetNamedSlotContent moves existing widget to slot", [this]()
 	{
-		UWidgetBlueprint* ParentBP = UMGToolSetTest::CreateParentWithNamedSlots(
+		UWidgetBlueprint* ParentBP = UE::UMGEditor::Tests::CreateParentWithNamedSlots(
 			FString::Printf(TEXT("WBP_BugFixParent_%d"), TestCounter++), { FName("TestSlot") });
 		if (!TestNotNull(TEXT("ParentBP"), ParentBP)) return;
-		BP = UUMGToolSet::CreateWidgetBlueprint(
-			UMGToolSetTest::TestMountPoint, FString::Printf(TEXT("WBP_BugFixChild_%d"), TestCounter++),
+		BP = UE::UMGEditor::Tests::Utils()->CreateWidgetBlueprint(
+			UE::UMGEditor::Tests::TestMountPoint, FString::Printf(TEXT("WBP_BugFixChild_%d"), TestCounter++),
 			ParentBP->GeneratedClass.Get());
 		if (!TestNotNull(TEXT("BP"), BP)) return;
 
-		FUMGWidgetInfo RootPanel = UUMGToolSet::AddWidget(BP, UCanvasPanel::StaticClass(), TEXT("RootPanel"), nullptr);
+		FUMGWidgetInfo RootPanel = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UCanvasPanel::StaticClass(), TEXT("RootPanel"), nullptr);
 		UPanelWidget* RootPanelWidget = Cast<UPanelWidget>(RootPanel.Widget);
 
-		FUMGWidgetInfo PanelChild = UUMGToolSet::AddWidget(BP, UOverlay::StaticClass(), TEXT("SlotContent"), RootPanelWidget);
+		FUMGWidgetInfo PanelChild = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UOverlay::StaticClass(), TEXT("SlotContent"), RootPanelWidget);
 		TestNotNull(TEXT("Widget created via AddWidget"), PanelChild.Widget.Get());
 		TestNotNull(TEXT("Has panel parent"), PanelChild.Parent.Get());
 
-		FUMGWidgetInfo SlotResult = UUMGToolSet::SetNamedSlotContent(
+		FUMGWidgetInfo SlotResult = UE::UMGEditor::Tests::Utils()->SetNamedSlotContent(
 			BP, FName("TestSlot"), UOverlay::StaticClass(), PanelChild.WidgetName);
 		TestNotNull(TEXT("Forgiving SetNamedSlotContent succeeded"), SlotResult.Widget.Get());
 		TestTrue(TEXT("Same widget instance"), SlotResult.Widget == PanelChild.Widget);
 
-		TArray<FUMGNamedSlotEntry> Slots = UUMGToolSet::GetNamedSlots(BP);
+		TArray<FUMGNamedSlotEntry> Slots = UE::UMGEditor::Tests::Utils()->GetNamedSlots(BP);
 		bool bFound = Slots.ContainsByPredicate([](const FUMGNamedSlotEntry& Entry)
 		{
 			return Entry.SlotName == FName("TestSlot") && Entry.ContentWidget != nullptr;
@@ -1124,35 +1169,35 @@ void FUMGToolSetTest_BugFixes::Define()
 // UI Components Tests
 // ============================================================================
 
-BEGIN_DEFINE_SPEC(FUMGToolSetTest_UIComponents,
-	"AIAssistant.Toolsets.UMGToolSet.UIComponents", UMGToolSetTest::Flags)
+BEGIN_DEFINE_SPEC(FWidgetBlueprintEditorAIToolTest_UIComponents,
+	"Editor.UMG.WidgetBlueprint.AITool.UIComponents", UE::UMGEditor::Tests::Flags)
 	UWidgetBlueprint* BP = nullptr;
 	FName WidgetName;
 	int32 TestCounter = 0;
-END_DEFINE_SPEC(FUMGToolSetTest_UIComponents)
+END_DEFINE_SPEC(FWidgetBlueprintEditorAIToolTest_UIComponents)
 
-void FUMGToolSetTest_UIComponents::Define()
+void FWidgetBlueprintEditorAIToolTest_UIComponents::Define()
 {
 	// One sandbox for the whole spec, so each test creates its assets under names no other test uses
 	BeforeAll([this]()
 	{
-		UMGToolSetTest::RegisterTestMountPoint();
+		UE::UMGEditor::Tests::RegisterTestMountPoint();
 	});
 
 	AfterAll([this]()
 	{
-		UMGToolSetTest::UnregisterTestMountPoint();
+		UE::UMGEditor::Tests::UnregisterTestMountPoint();
 	});
 
 	BeforeEach([this]()
 	{
 		FString BPName = FString::Printf(TEXT("WBP_UIComp_%d"), TestCounter++);
-		BP = UUMGToolSet::CreateWidgetBlueprint(
-			UMGToolSetTest::TestMountPoint, BPName,
+		BP = UE::UMGEditor::Tests::Utils()->CreateWidgetBlueprint(
+			UE::UMGEditor::Tests::TestMountPoint, BPName,
 			UUserWidget::StaticClass());
 		if (BP)
 		{
-			FUMGWidgetInfo Info = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("CompTarget"), nullptr);
+			FUMGWidgetInfo Info = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("CompTarget"), nullptr);
 			WidgetName = Info.WidgetName;
 		}
 	});
@@ -1173,7 +1218,7 @@ void FUMGToolSetTest_UIComponents::Define()
 
 	It("AddUIComponent creates component visible in GetWidgets", [this, FindWidget]()
 	{
-		FUMGWidgetInfo Result = UUMGToolSet::AddUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
+		FUMGWidgetInfo Result = UE::UMGEditor::Tests::Utils()->AddUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
 		TestNotNull(TEXT("Returned widget is valid"), Result.Widget.Get());
 		TestEqual(TEXT("Returned widget name matches"), Result.WidgetName, WidgetName);
 		TestEqual(TEXT("Returned UIComponents count is 1"), Result.UIComponents.Num(), 1);
@@ -1182,7 +1227,7 @@ void FUMGToolSetTest_UIComponents::Define()
 			TestNotNull(TEXT("Returned component object set"), Result.UIComponents[0].Component.Get());
 			TestTrue(TEXT("Returned component is MouseHover"), Result.UIComponents[0].Component->IsA<UMouseHoverComponent>());
 		}
-		FUMGWidgetTreeInfo Tree = UUMGToolSet::GetWidgets(BP);
+		FUMGWidgetTreeInfo Tree = UE::UMGEditor::Tests::Utils()->GetWidgets(BP);
 		const FUMGWidgetInfo* WidgetInfo = FindWidget(Tree, WidgetName);
 		TestNotNull(TEXT("Widget found in tree"), WidgetInfo);
 		if (WidgetInfo)
@@ -1198,11 +1243,11 @@ void FUMGToolSetTest_UIComponents::Define()
 
 	It("AddUIComponent two distinct classes both visible in GetWidgets", [this, FindWidget]()
 	{
-		FUMGWidgetInfo Result1 = UUMGToolSet::AddUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
+		FUMGWidgetInfo Result1 = UE::UMGEditor::Tests::Utils()->AddUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
 		TestNotNull(TEXT("First add returns valid widget"), Result1.Widget.Get());
 		TestEqual(TEXT("First add UIComponents count is 1"), Result1.UIComponents.Num(), 1);
 
-		FUMGWidgetInfo Result2 = UUMGToolSet::AddUIComponent(BP, WidgetName, USizeBoxComponent::StaticClass());
+		FUMGWidgetInfo Result2 = UE::UMGEditor::Tests::Utils()->AddUIComponent(BP, WidgetName, USizeBoxComponent::StaticClass());
 		TestNotNull(TEXT("Second add returns valid widget"), Result2.Widget.Get());
 		TestEqual(TEXT("Second add UIComponents count is 2"), Result2.UIComponents.Num(), 2);
 		if (Result2.UIComponents.Num() == 2)
@@ -1212,7 +1257,7 @@ void FUMGToolSetTest_UIComponents::Define()
 			TestTrue(TEXT("Returned info has MouseHover"), bHasMouseHover);
 			TestTrue(TEXT("Returned info has SizeBox"), bHasSizeBox);
 		}
-		FUMGWidgetTreeInfo Tree = UUMGToolSet::GetWidgets(BP);
+		FUMGWidgetTreeInfo Tree = UE::UMGEditor::Tests::Utils()->GetWidgets(BP);
 		const FUMGWidgetInfo* WidgetInfo = FindWidget(Tree, WidgetName);
 		TestNotNull(TEXT("Widget found in tree"), WidgetInfo);
 		if (WidgetInfo)
@@ -1227,10 +1272,10 @@ void FUMGToolSetTest_UIComponents::Define()
 
 	It("RemoveUIComponent removes component visible in GetWidgets", [this, FindWidget]()
 	{
-		FUMGWidgetInfo AddResult = UUMGToolSet::AddUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
+		FUMGWidgetInfo AddResult = UE::UMGEditor::Tests::Utils()->AddUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
 		TestNotNull(TEXT("Add succeeded"), AddResult.Widget.Get());
-		UUMGToolSet::RemoveUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
-		FUMGWidgetTreeInfo Tree = UUMGToolSet::GetWidgets(BP);
+		UE::UMGEditor::Tests::Utils()->RemoveUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
+		FUMGWidgetTreeInfo Tree = UE::UMGEditor::Tests::Utils()->GetWidgets(BP);
 		const FUMGWidgetInfo* WidgetInfo = FindWidget(Tree, WidgetName);
 		TestNotNull(TEXT("Widget found in tree"), WidgetInfo);
 		if (WidgetInfo)
@@ -1241,10 +1286,10 @@ void FUMGToolSetTest_UIComponents::Define()
 
 	It("RemoveUIComponent leaves other components intact", [this, FindWidget]()
 	{
-		TestNotNull(TEXT("First add succeeded"), UUMGToolSet::AddUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass()).Widget.Get());
-		TestNotNull(TEXT("Second add succeeded"), UUMGToolSet::AddUIComponent(BP, WidgetName, USizeBoxComponent::StaticClass()).Widget.Get());
-		UUMGToolSet::RemoveUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
-		FUMGWidgetTreeInfo Tree = UUMGToolSet::GetWidgets(BP);
+		TestNotNull(TEXT("First add succeeded"), UE::UMGEditor::Tests::Utils()->AddUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass()).Widget.Get());
+		TestNotNull(TEXT("Second add succeeded"), UE::UMGEditor::Tests::Utils()->AddUIComponent(BP, WidgetName, USizeBoxComponent::StaticClass()).Widget.Get());
+		UE::UMGEditor::Tests::Utils()->RemoveUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
+		FUMGWidgetTreeInfo Tree = UE::UMGEditor::Tests::Utils()->GetWidgets(BP);
 		const FUMGWidgetInfo* WidgetInfo = FindWidget(Tree, WidgetName);
 		TestNotNull(TEXT("Widget found in tree"), WidgetInfo);
 		if (WidgetInfo)
@@ -1257,11 +1302,11 @@ void FUMGToolSetTest_UIComponents::Define()
 	It("MoveUIComponent bMoveAfter=true reorders components", [this, FindWidget]()
 	{
 		// Add in order: [MouseHover, SizeBox]. Move MouseHover after SizeBox [SizeBox, MouseHover].
-		TestNotNull(TEXT("MouseHover add succeeded"), UUMGToolSet::AddUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass()).Widget.Get());
-		TestNotNull(TEXT("SizeBox add succeeded"), UUMGToolSet::AddUIComponent(BP, WidgetName, USizeBoxComponent::StaticClass()).Widget.Get());
-		UUMGToolSet::MoveUIComponent(BP, WidgetName,
+		TestNotNull(TEXT("MouseHover add succeeded"), UE::UMGEditor::Tests::Utils()->AddUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass()).Widget.Get());
+		TestNotNull(TEXT("SizeBox add succeeded"), UE::UMGEditor::Tests::Utils()->AddUIComponent(BP, WidgetName, USizeBoxComponent::StaticClass()).Widget.Get());
+		UE::UMGEditor::Tests::Utils()->MoveUIComponent(BP, WidgetName,
 			UMouseHoverComponent::StaticClass(), USizeBoxComponent::StaticClass(), /*bMoveAfter=*/true);
-		FUMGWidgetTreeInfo Tree = UUMGToolSet::GetWidgets(BP);
+		FUMGWidgetTreeInfo Tree = UE::UMGEditor::Tests::Utils()->GetWidgets(BP);
 		const FUMGWidgetInfo* WidgetInfo = FindWidget(Tree, WidgetName);
 		TestNotNull(TEXT("Widget found in tree"), WidgetInfo);
 		if (WidgetInfo)
@@ -1278,11 +1323,11 @@ void FUMGToolSetTest_UIComponents::Define()
 	It("MoveUIComponent bMoveAfter=false reorders components", [this, FindWidget]()
 	{
 		// Add in order: [MouseHover, SizeBox]. Move SizeBox before MouseHover [SizeBox, MouseHover].
-		TestNotNull(TEXT("MouseHover add succeeded"), UUMGToolSet::AddUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass()).Widget.Get());
-		TestNotNull(TEXT("SizeBox add succeeded"), UUMGToolSet::AddUIComponent(BP, WidgetName, USizeBoxComponent::StaticClass()).Widget.Get());
-		UUMGToolSet::MoveUIComponent(BP, WidgetName,
+		TestNotNull(TEXT("MouseHover add succeeded"), UE::UMGEditor::Tests::Utils()->AddUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass()).Widget.Get());
+		TestNotNull(TEXT("SizeBox add succeeded"), UE::UMGEditor::Tests::Utils()->AddUIComponent(BP, WidgetName, USizeBoxComponent::StaticClass()).Widget.Get());
+		UE::UMGEditor::Tests::Utils()->MoveUIComponent(BP, WidgetName,
 			USizeBoxComponent::StaticClass(), UMouseHoverComponent::StaticClass(), /*bMoveAfter=*/false);
-		FUMGWidgetTreeInfo Tree = UUMGToolSet::GetWidgets(BP);
+		FUMGWidgetTreeInfo Tree = UE::UMGEditor::Tests::Utils()->GetWidgets(BP);
 		const FUMGWidgetInfo* WidgetInfo = FindWidget(Tree, WidgetName);
 		TestNotNull(TEXT("Widget found in tree"), WidgetInfo);
 		if (WidgetInfo)
@@ -1298,18 +1343,18 @@ void FUMGToolSetTest_UIComponents::Define()
 
 	It("AddUIComponent then compile succeeds", [this]()
 	{
-		FUMGWidgetInfo Result = UUMGToolSet::AddUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
+		FUMGWidgetInfo Result = UE::UMGEditor::Tests::Utils()->AddUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
 		TestNotNull(TEXT("Add returned valid widget"), Result.Widget.Get());
-		bool bCompiled = UUMGToolSet::CompileWidgetBlueprint(BP);
+		bool bCompiled = UE::UMGEditor::Tests::Utils()->CompileWidgetBlueprint(BP);
 		TestTrue(TEXT("Compiles with component"), bCompiled);
 	});
 
 	It("Add then remove then compile succeeds", [this]()
 	{
-		FUMGWidgetInfo AddResult = UUMGToolSet::AddUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
+		FUMGWidgetInfo AddResult = UE::UMGEditor::Tests::Utils()->AddUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
 		TestNotNull(TEXT("Add returned valid widget"), AddResult.Widget.Get());
-		UUMGToolSet::RemoveUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
-		bool bCompiled = UUMGToolSet::CompileWidgetBlueprint(BP);
+		UE::UMGEditor::Tests::Utils()->RemoveUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
+		bool bCompiled = UE::UMGEditor::Tests::Utils()->CompileWidgetBlueprint(BP);
 		TestTrue(TEXT("Compiles after remove"), bCompiled);
 	});
 
@@ -1317,15 +1362,15 @@ void FUMGToolSetTest_UIComponents::Define()
 
 	It("AddUIComponent null blueprint does not crash", [this]()
 	{
-		FUMGWidgetInfo Result = UUMGToolSet::AddUIComponent(nullptr, WidgetName, UMouseHoverComponent::StaticClass());
+		FUMGWidgetInfo Result = UE::UMGEditor::Tests::Utils()->AddUIComponent(nullptr, WidgetName, UMouseHoverComponent::StaticClass());
 		TestNull(TEXT("Null BP returns empty info"), Result.Widget.Get());
 	});
 
 	It("AddUIComponent none widget name does not add component", [this, FindWidget]()
 	{
-		FUMGWidgetInfo Result = UUMGToolSet::AddUIComponent(BP, NAME_None, UMouseHoverComponent::StaticClass());
+		FUMGWidgetInfo Result = UE::UMGEditor::Tests::Utils()->AddUIComponent(BP, NAME_None, UMouseHoverComponent::StaticClass());
 		TestNull(TEXT("NAME_None returns empty info"), Result.Widget.Get());
-		FUMGWidgetTreeInfo Tree = UUMGToolSet::GetWidgets(BP);
+		FUMGWidgetTreeInfo Tree = UE::UMGEditor::Tests::Utils()->GetWidgets(BP);
 		const FUMGWidgetInfo* WidgetInfo = FindWidget(Tree, WidgetName);
 		TestNotNull(TEXT("Widget found in tree"), WidgetInfo);
 		if (WidgetInfo)
@@ -1336,9 +1381,9 @@ void FUMGToolSetTest_UIComponents::Define()
 
 	It("AddUIComponent null component class does not add component", [this, FindWidget]()
 	{
-		FUMGWidgetInfo Result = UUMGToolSet::AddUIComponent(BP, WidgetName, nullptr);
+		FUMGWidgetInfo Result = UE::UMGEditor::Tests::Utils()->AddUIComponent(BP, WidgetName, nullptr);
 		TestNull(TEXT("Null class returns empty info"), Result.Widget.Get());
-		FUMGWidgetTreeInfo Tree = UUMGToolSet::GetWidgets(BP);
+		FUMGWidgetTreeInfo Tree = UE::UMGEditor::Tests::Utils()->GetWidgets(BP);
 		const FUMGWidgetInfo* WidgetInfo = FindWidget(Tree, WidgetName);
 		TestNotNull(TEXT("Widget found in tree"), WidgetInfo);
 		if (WidgetInfo)
@@ -1350,14 +1395,14 @@ void FUMGToolSetTest_UIComponents::Define()
 	It("RemoveUIComponent component not present does not crash", [this]()
 	{
 		// No prior add, remove should be a graceful no-op.
-		UUMGToolSet::RemoveUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
+		UE::UMGEditor::Tests::Utils()->RemoveUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
 	});
 
 	It("MoveUIComponent null relative class does not remove component", [this, FindWidget]()
 	{
-		UUMGToolSet::AddUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
-		UUMGToolSet::MoveUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass(), nullptr, true);
-		FUMGWidgetTreeInfo Tree = UUMGToolSet::GetWidgets(BP);
+		UE::UMGEditor::Tests::Utils()->AddUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
+		UE::UMGEditor::Tests::Utils()->MoveUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass(), nullptr, true);
+		FUMGWidgetTreeInfo Tree = UE::UMGEditor::Tests::Utils()->GetWidgets(BP);
 		const FUMGWidgetInfo* WidgetInfo = FindWidget(Tree, WidgetName);
 		TestNotNull(TEXT("Widget found in tree"), WidgetInfo);
 		if (WidgetInfo)
@@ -1372,13 +1417,13 @@ void FUMGToolSetTest_UIComponents::Define()
 
 	It("AddUIComponent duplicate class is rejected and count stays at 1", [this, FindWidget]()
 	{
-		FUMGWidgetInfo FirstResult = UUMGToolSet::AddUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
+		FUMGWidgetInfo FirstResult = UE::UMGEditor::Tests::Utils()->AddUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
 		TestNotNull(TEXT("First add returns valid widget"), FirstResult.Widget.Get());
 		TestEqual(TEXT("First add UIComponents count is 1"), FirstResult.UIComponents.Num(), 1);
 		// Second add of the same class must be rejected (was previously only a UE_LOGF warning).
-		FUMGWidgetInfo DuplicateResult = UUMGToolSet::AddUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
+		FUMGWidgetInfo DuplicateResult = UE::UMGEditor::Tests::Utils()->AddUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
 		TestNull(TEXT("Duplicate add returns empty info"), DuplicateResult.Widget.Get());
-		FUMGWidgetTreeInfo Tree = UUMGToolSet::GetWidgets(BP);
+		FUMGWidgetTreeInfo Tree = UE::UMGEditor::Tests::Utils()->GetWidgets(BP);
 		const FUMGWidgetInfo* WidgetInfo = FindWidget(Tree, WidgetName);
 		TestNotNull(TEXT("Widget found in tree"), WidgetInfo);
 		if (WidgetInfo)
@@ -1392,47 +1437,47 @@ void FUMGToolSetTest_UIComponents::Define()
 	{
 		// Add the base class first, then attempt to add a derived class in the same hierarchy.
 		// The second add must be rejected (was previously only a UE_LOGF warning).
-		FUMGWidgetInfo BaseResult = UUMGToolSet::AddUIComponent(BP, WidgetName, UTestBaseUIComponent::StaticClass());
+		FUMGWidgetInfo BaseResult = UE::UMGEditor::Tests::Utils()->AddUIComponent(BP, WidgetName, UUMGEditorTestBaseUIComponent::StaticClass());
 		TestNotNull(TEXT("Base class add returns valid widget"), BaseResult.Widget.Get());
 		TestEqual(TEXT("Base class add UIComponents count is 1"), BaseResult.UIComponents.Num(), 1);
-		FUMGWidgetInfo DerivedResult = UUMGToolSet::AddUIComponent(BP, WidgetName, UTestDerivedUIComponent::StaticClass());
+		FUMGWidgetInfo DerivedResult = UE::UMGEditor::Tests::Utils()->AddUIComponent(BP, WidgetName, UUMGEditorTestDerivedUIComponent::StaticClass());
 		TestNull(TEXT("Derived class add (hierarchy conflict) returns empty info"), DerivedResult.Widget.Get());
-		FUMGWidgetTreeInfo Tree = UUMGToolSet::GetWidgets(BP);
+		FUMGWidgetTreeInfo Tree = UE::UMGEditor::Tests::Utils()->GetWidgets(BP);
 		const FUMGWidgetInfo* WidgetInfo = FindWidget(Tree, WidgetName);
 		TestNotNull(TEXT("Widget found in tree"), WidgetInfo);
 		if (WidgetInfo)
 		{
 			TestEqual(TEXT("Still exactly one component after hierarchy conflict add"), WidgetInfo->UIComponents.Num(), 1);
-			TestTrue(TEXT("Original base component retained"), WidgetInfo->UIComponents.Num() > 0 && WidgetInfo->UIComponents[0].Component && WidgetInfo->UIComponents[0].Component->IsA<UTestBaseUIComponent>());
+			TestTrue(TEXT("Original base component retained"), WidgetInfo->UIComponents.Num() > 0 && WidgetInfo->UIComponents[0].Component && WidgetInfo->UIComponents[0].Component->IsA<UUMGEditorTestBaseUIComponent>());
 		}
 	});
 
 	It("AddUIComponent hierarchy conflict base class is rejected when derived already present", [this, FindWidget]()
 	{
 		// Add derived first, then try to add the base - same hierarchy, must also be rejected.
-		FUMGWidgetInfo DerivedResult = UUMGToolSet::AddUIComponent(BP, WidgetName, UTestDerivedUIComponent::StaticClass());
+		FUMGWidgetInfo DerivedResult = UE::UMGEditor::Tests::Utils()->AddUIComponent(BP, WidgetName, UUMGEditorTestDerivedUIComponent::StaticClass());
 		TestNotNull(TEXT("Derived class add returns valid widget"), DerivedResult.Widget.Get());
 		TestEqual(TEXT("Derived class add UIComponents count is 1"), DerivedResult.UIComponents.Num(), 1);
-		FUMGWidgetInfo BaseResult = UUMGToolSet::AddUIComponent(BP, WidgetName, UTestBaseUIComponent::StaticClass());
+		FUMGWidgetInfo BaseResult = UE::UMGEditor::Tests::Utils()->AddUIComponent(BP, WidgetName, UUMGEditorTestBaseUIComponent::StaticClass());
 		TestNull(TEXT("Base class add (hierarchy conflict) returns empty info"), BaseResult.Widget.Get());
-		FUMGWidgetTreeInfo Tree = UUMGToolSet::GetWidgets(BP);
+		FUMGWidgetTreeInfo Tree = UE::UMGEditor::Tests::Utils()->GetWidgets(BP);
 		const FUMGWidgetInfo* WidgetInfo = FindWidget(Tree, WidgetName);
 		TestNotNull(TEXT("Widget found in tree"), WidgetInfo);
 		if (WidgetInfo)
 		{
 			TestEqual(TEXT("Still exactly one component after reverse hierarchy conflict"), WidgetInfo->UIComponents.Num(), 1);
-			TestTrue(TEXT("Original derived component retained"), WidgetInfo->UIComponents.Num() > 0 && WidgetInfo->UIComponents[0].Component && WidgetInfo->UIComponents[0].Component->IsA<UTestDerivedUIComponent>());
+			TestTrue(TEXT("Original derived component retained"), WidgetInfo->UIComponents.Num() > 0 && WidgetInfo->UIComponents[0].Component && WidgetInfo->UIComponents[0].Component->IsA<UUMGEditorTestDerivedUIComponent>());
 		}
 	});
 
 	It("RemoveUIComponent after already removed does not crash and count stays at 0", [this, FindWidget]()
 	{
-		TestNotNull(TEXT("Add succeeded"), UUMGToolSet::AddUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass()).Widget.Get());
-		UUMGToolSet::RemoveUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
+		TestNotNull(TEXT("Add succeeded"), UE::UMGEditor::Tests::Utils()->AddUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass()).Widget.Get());
+		UE::UMGEditor::Tests::Utils()->RemoveUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
 		// Second remove: component is gone, extension still exists - must return false.
-		const bool bResult = UUMGToolSet::RemoveUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
+		const bool bResult = UE::UMGEditor::Tests::Utils()->RemoveUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
 		TestFalse(TEXT("Second remove returns false"), bResult);
-		FUMGWidgetTreeInfo Tree = UUMGToolSet::GetWidgets(BP);
+		FUMGWidgetTreeInfo Tree = UE::UMGEditor::Tests::Utils()->GetWidgets(BP);
 		const FUMGWidgetInfo* WidgetInfo = FindWidget(Tree, WidgetName);
 		TestNotNull(TEXT("Widget found in tree"), WidgetInfo);
 		if (WidgetInfo)
@@ -1444,10 +1489,10 @@ void FUMGToolSetTest_UIComponents::Define()
 	It("MoveUIComponent component-to-move absent does not remove other components", [this, FindWidget]()
 	{
 		// Only SizeBox is present; trying to move MouseHover (absent) must return false and leave SizeBox untouched.
-		UUMGToolSet::AddUIComponent(BP, WidgetName, USizeBoxComponent::StaticClass());
-		const bool bResult = UUMGToolSet::MoveUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass(), USizeBoxComponent::StaticClass(), true);
+		UE::UMGEditor::Tests::Utils()->AddUIComponent(BP, WidgetName, USizeBoxComponent::StaticClass());
+		const bool bResult = UE::UMGEditor::Tests::Utils()->MoveUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass(), USizeBoxComponent::StaticClass(), true);
 		TestFalse(TEXT("Move with absent component-to-move returns false"), bResult);
-		FUMGWidgetTreeInfo Tree = UUMGToolSet::GetWidgets(BP);
+		FUMGWidgetTreeInfo Tree = UE::UMGEditor::Tests::Utils()->GetWidgets(BP);
 		const FUMGWidgetInfo* WidgetInfo = FindWidget(Tree, WidgetName);
 		TestNotNull(TEXT("Widget found in tree"), WidgetInfo);
 		if (WidgetInfo)
@@ -1460,10 +1505,10 @@ void FUMGToolSetTest_UIComponents::Define()
 	It("MoveUIComponent relative-component absent does not move or remove the target", [this, FindWidget]()
 	{
 		// Only MouseHover is present; moving it relative to SizeBox (absent) must return false and leave MouseHover untouched.
-		UUMGToolSet::AddUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
-		const bool bResult = UUMGToolSet::MoveUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass(), USizeBoxComponent::StaticClass(), true);
+		UE::UMGEditor::Tests::Utils()->AddUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass());
+		const bool bResult = UE::UMGEditor::Tests::Utils()->MoveUIComponent(BP, WidgetName, UMouseHoverComponent::StaticClass(), USizeBoxComponent::StaticClass(), true);
 		TestFalse(TEXT("Move with absent relative component returns false"), bResult);
-		FUMGWidgetTreeInfo Tree = UUMGToolSet::GetWidgets(BP);
+		FUMGWidgetTreeInfo Tree = UE::UMGEditor::Tests::Utils()->GetWidgets(BP);
 		const FUMGWidgetInfo* WidgetInfo = FindWidget(Tree, WidgetName);
 		TestNotNull(TEXT("Widget found in tree"), WidgetInfo);
 		if (WidgetInfo)
@@ -1478,31 +1523,31 @@ void FUMGToolSetTest_UIComponents::Define()
 // BindWidget Name Conflict Tests
 // ============================================================================
 
-BEGIN_DEFINE_SPEC(FUMGToolSetTest_BindWidget,
-	"AIAssistant.Toolsets.UMGToolSet.BindWidget", UMGToolSetTest::Flags)
+BEGIN_DEFINE_SPEC(FWidgetBlueprintEditorAIToolTest_BindWidget,
+	"Editor.UMG.WidgetBlueprint.AITool.BindWidget", UE::UMGEditor::Tests::Flags)
 	UWidgetBlueprint* BP = nullptr;
 	int32 TestCounter = 0;
-END_DEFINE_SPEC(FUMGToolSetTest_BindWidget)
+END_DEFINE_SPEC(FWidgetBlueprintEditorAIToolTest_BindWidget)
 
-void FUMGToolSetTest_BindWidget::Define()
+void FWidgetBlueprintEditorAIToolTest_BindWidget::Define()
 {
 	// One sandbox for the whole spec, so each test creates its assets under names no other test uses
 	BeforeAll([this]()
 	{
-		UMGToolSetTest::RegisterTestMountPoint();
+		UE::UMGEditor::Tests::RegisterTestMountPoint();
 	});
 
 	AfterAll([this]()
 	{
-		UMGToolSetTest::UnregisterTestMountPoint();
+		UE::UMGEditor::Tests::UnregisterTestMountPoint();
 	});
 
 	BeforeEach([this]()
 	{
 		FString BPName = FString::Printf(TEXT("WBP_BindWidget_%d"), TestCounter++);
-		BP = UUMGToolSet::CreateWidgetBlueprint(
-			UMGToolSetTest::TestMountPoint, BPName,
-			TSubclassOf<UUserWidget>(UUMGTestWidgetWithBindings::StaticClass()));
+		BP = UE::UMGEditor::Tests::Utils()->CreateWidgetBlueprint(
+			UE::UMGEditor::Tests::TestMountPoint, BPName,
+			TSubclassOf<UUserWidget>(UUMGEditorTestWidgetWithBindings::StaticClass()));
 	});
 
 	AfterEach([this]()
@@ -1515,8 +1560,8 @@ void FUMGToolSetTest_BindWidget::Define()
 		if (!BP) return;
 
 		// RequiredText expects UTextBlock - add a UTextBlock with that name
-		FUMGWidgetInfo Info = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("TempText"), nullptr);
-		FUMGWidgetInfo Renamed = UUMGToolSet::RenameWidget(BP, Info.Widget, "RequiredText");
+		FUMGWidgetInfo Info = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("TempText"), nullptr);
+		FUMGWidgetInfo Renamed = UE::UMGEditor::Tests::Utils()->RenameWidget(BP, Info.Widget, "RequiredText");
 
 		TestNotNull(TEXT("BindWidget name accepted with compatible class"), Renamed.Widget.Get());
 	});
@@ -1526,8 +1571,8 @@ void FUMGToolSetTest_BindWidget::Define()
 		if (!BP) return;
 
 		// RequiredText expects UTextBlock - UImage is not compatible
-		FUMGWidgetInfo Info = UUMGToolSet::AddWidget(BP, UImage::StaticClass(), TEXT("TempImage"), nullptr);
-		FUMGWidgetInfo Renamed = UUMGToolSet::RenameWidget(BP, Info.Widget, "RequiredText");
+		FUMGWidgetInfo Info = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UImage::StaticClass(), TEXT("TempImage"), nullptr);
+		FUMGWidgetInfo Renamed = UE::UMGEditor::Tests::Utils()->RenameWidget(BP, Info.Widget, "RequiredText");
 		TestNotNull(TEXT("Widget created"), Info.Widget.Get());
 		TestFalse(TEXT("Rename failed"), Renamed.WidgetName == FName("RequiredText"));
 
@@ -1538,7 +1583,7 @@ void FUMGToolSetTest_BindWidget::Define()
 	{
 		if (!BP) return;
 
-		FUMGWidgetInfo Info = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("MyCustomWidget"), nullptr);
+		FUMGWidgetInfo Info = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("MyCustomWidget"), nullptr);
 		TestNotNull(TEXT("Widget created"), Info.Widget.Get());
 		TestTrue(TEXT("GUID registered"), BP->WidgetVariableNameToGuidMap.Contains(Info.WidgetName));
 	});
@@ -1548,7 +1593,7 @@ void FUMGToolSetTest_BindWidget::Define()
 		if (!BP) return;
 
 		// InternalRef is a regular UPROPERTY on the parent - name should be rejected
-		FUMGWidgetInfo Info = UUMGToolSet::SetNamedSlotContent(
+		FUMGWidgetInfo Info = UE::UMGEditor::Tests::Utils()->SetNamedSlotContent(
 			BP, FName("TestSlot"), UOverlay::StaticClass(), FName("InternalRef"));
 		TestNull(TEXT("Named slot content rejected - name matches parent C++ property"), Info.Widget.Get());
 	});
@@ -1559,8 +1604,8 @@ void FUMGToolSetTest_BindWidget::Define()
 // BindToEventProperty Tests
 // ============================================================================
 
-BEGIN_DEFINE_SPEC(FUMGToolSetTest_BindToEventProperty,
-	"AIAssistant.Toolsets.UMGToolSet.BindToEventProperty", UMGToolSetTest::Flags)
+BEGIN_DEFINE_SPEC(FWidgetBlueprintEditorAIToolTest_BindToEventProperty,
+	"Editor.UMG.WidgetBlueprint.AITool.BindToEventProperty", UE::UMGEditor::Tests::Flags)
 	UWidgetBlueprint* BP = nullptr;
 	int32 TestCounter = 0;
 
@@ -1569,32 +1614,32 @@ BEGIN_DEFINE_SPEC(FUMGToolSetTest_BindToEventProperty,
 	// compile is mandatory before binding.
 	UButton* AddCompiledButtonVariable(FName WidgetName)
 	{
-		FUMGWidgetInfo Info = UUMGToolSet::AddWidget(BP, UButton::StaticClass(), WidgetName.ToString(), nullptr);
+		FUMGWidgetInfo Info = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UButton::StaticClass(), WidgetName.ToString(), nullptr);
 		if (!Info.Widget) return nullptr;
-		UUMGToolSet::ToggleWidgetAsVariable(BP, Info.Widget, true);
-		UUMGToolSet::CompileWidgetBlueprint(BP);
+		UE::UMGEditor::Tests::Utils()->ToggleWidgetAsVariable(BP, Info.Widget, true);
+		UE::UMGEditor::Tests::Utils()->CompileWidgetBlueprint(BP);
 		return Cast<UButton>(Info.Widget);
 	}
-END_DEFINE_SPEC(FUMGToolSetTest_BindToEventProperty)
+END_DEFINE_SPEC(FWidgetBlueprintEditorAIToolTest_BindToEventProperty)
 
-void FUMGToolSetTest_BindToEventProperty::Define()
+void FWidgetBlueprintEditorAIToolTest_BindToEventProperty::Define()
 {
 	// One sandbox for the whole spec, so each test creates its assets under names no other test uses
 	BeforeAll([this]()
 	{
-		UMGToolSetTest::RegisterTestMountPoint();
+		UE::UMGEditor::Tests::RegisterTestMountPoint();
 	});
 
 	AfterAll([this]()
 	{
-		UMGToolSetTest::UnregisterTestMountPoint();
+		UE::UMGEditor::Tests::UnregisterTestMountPoint();
 	});
 
 	BeforeEach([this]()
 	{
 		FString BPName = FString::Printf(TEXT("WBP_BindEvent_%d"), TestCounter++);
-		BP = UUMGToolSet::CreateWidgetBlueprint(
-			UMGToolSetTest::TestMountPoint, BPName,
+		BP = UE::UMGEditor::Tests::Utils()->CreateWidgetBlueprint(
+			UE::UMGEditor::Tests::TestMountPoint, BPName,
 			UUserWidget::StaticClass());
 	});
 
@@ -1611,7 +1656,7 @@ void FUMGToolSetTest_BindToEventProperty::Define()
 		TestNotNull(TEXT("Button variable created"), Btn);
 		if (!Btn) return;
 
-		bool bBound = UUMGToolSet::BindToEventProperty(BP, FName("OnClicked"), FName("MyButton"), UButton::StaticClass());
+		bool bBound = UE::UMGEditor::Tests::Utils()->BindToEventProperty(BP, FName("OnClicked"), FName("MyButton"), UButton::StaticClass());
 		TestTrue(TEXT("BindToEventProperty returned true"), bBound);
 
 		const UK2Node_ComponentBoundEvent* Node =
@@ -1624,10 +1669,10 @@ void FUMGToolSetTest_BindToEventProperty::Define()
 		UButton* Btn = AddCompiledButtonVariable(FName("CompileBtn"));
 		if (!Btn) return;
 
-		const bool bBound = UUMGToolSet::BindToEventProperty(BP, FName("OnClicked"), FName("CompileBtn"), UButton::StaticClass());
+		const bool bBound = UE::UMGEditor::Tests::Utils()->BindToEventProperty(BP, FName("OnClicked"), FName("CompileBtn"), UButton::StaticClass());
 		TestTrue(TEXT("Bind succeeded"), bBound);
 
-		const bool bCompiled = UUMGToolSet::CompileWidgetBlueprint(BP);
+		const bool bCompiled = UE::UMGEditor::Tests::Utils()->CompileWidgetBlueprint(BP);
 		TestTrue(TEXT("Blueprint compiles after binding"), bCompiled);
 	});
 
@@ -1637,11 +1682,11 @@ void FUMGToolSetTest_BindToEventProperty::Define()
 		if (!Btn) return;
 
 		TestTrue(TEXT("OnClicked bound"),
-			UUMGToolSet::BindToEventProperty(BP, FName("OnClicked"), FName("MultiBtn"), UButton::StaticClass()));
+			UE::UMGEditor::Tests::Utils()->BindToEventProperty(BP, FName("OnClicked"), FName("MultiBtn"), UButton::StaticClass()));
 		TestTrue(TEXT("OnPressed bound"),
-			UUMGToolSet::BindToEventProperty(BP, FName("OnPressed"), FName("MultiBtn"), UButton::StaticClass()));
+			UE::UMGEditor::Tests::Utils()->BindToEventProperty(BP, FName("OnPressed"), FName("MultiBtn"), UButton::StaticClass()));
 		TestTrue(TEXT("OnHovered bound"),
-			UUMGToolSet::BindToEventProperty(BP, FName("OnHovered"), FName("MultiBtn"), UButton::StaticClass()));
+			UE::UMGEditor::Tests::Utils()->BindToEventProperty(BP, FName("OnHovered"), FName("MultiBtn"), UButton::StaticClass()));
 
 		TestNotNull(TEXT("OnClicked node found"),
 			FKismetEditorUtilities::FindBoundEventForComponent(BP, FName("OnClicked"), FName("MultiBtn")));
@@ -1653,13 +1698,13 @@ void FUMGToolSetTest_BindToEventProperty::Define()
 
 	It("Binds OnCheckStateChanged on a CheckBox", [this]()
 	{
-		FUMGWidgetInfo Info = UUMGToolSet::AddWidget(BP, UCheckBox::StaticClass(), TEXT("MyCheck"), nullptr);
+		FUMGWidgetInfo Info = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UCheckBox::StaticClass(), TEXT("MyCheck"), nullptr);
 		TestNotNull(TEXT("CheckBox created"), Info.Widget.Get());
 		if (!Info.Widget) return;
-		UUMGToolSet::ToggleWidgetAsVariable(BP, Info.Widget, true);
-		UUMGToolSet::CompileWidgetBlueprint(BP);
+		UE::UMGEditor::Tests::Utils()->ToggleWidgetAsVariable(BP, Info.Widget, true);
+		UE::UMGEditor::Tests::Utils()->CompileWidgetBlueprint(BP);
 
-		const bool bBound = UUMGToolSet::BindToEventProperty(BP, FName("OnCheckStateChanged"), FName("MyCheck"), UCheckBox::StaticClass());
+		const bool bBound = UE::UMGEditor::Tests::Utils()->BindToEventProperty(BP, FName("OnCheckStateChanged"), FName("MyCheck"), UCheckBox::StaticClass());
 		TestTrue(TEXT("OnCheckStateChanged bound"), bBound);
 	});
 
@@ -1667,7 +1712,7 @@ void FUMGToolSetTest_BindToEventProperty::Define()
 
 	It("Returns false when WidgetBlueprint is null", [this]()
 	{
-		const bool bBound = UUMGToolSet::BindToEventProperty(nullptr, FName("OnClicked"), FName("MyButton"), UButton::StaticClass());
+		const bool bBound = UE::UMGEditor::Tests::Utils()->BindToEventProperty(nullptr, FName("OnClicked"), FName("MyButton"), UButton::StaticClass());
 		TestFalse(TEXT("Null blueprint rejected"), bBound);
 	});
 
@@ -1675,13 +1720,13 @@ void FUMGToolSetTest_BindToEventProperty::Define()
 	{
 		UButton* Btn = AddCompiledButtonVariable(FName("NoEvtBtn"));
 		if (!Btn) return;
-		const bool bBound = UUMGToolSet::BindToEventProperty(BP, NAME_None, FName("NoEvtBtn"), UButton::StaticClass());
+		const bool bBound = UE::UMGEditor::Tests::Utils()->BindToEventProperty(BP, NAME_None, FName("NoEvtBtn"), UButton::StaticClass());
 		TestFalse(TEXT("None event name rejected"), bBound);
 	});
 
 	It("Returns false when PropertyName is None", [this]()
 	{
-		const bool bBound = UUMGToolSet::BindToEventProperty(BP, FName("OnClicked"), NAME_None, UButton::StaticClass());
+		const bool bBound = UE::UMGEditor::Tests::Utils()->BindToEventProperty(BP, FName("OnClicked"), NAME_None, UButton::StaticClass());
 		TestFalse(TEXT("None property name rejected"), bBound);
 	});
 
@@ -1689,14 +1734,14 @@ void FUMGToolSetTest_BindToEventProperty::Define()
 	{
 		UButton* Btn = AddCompiledButtonVariable(FName("NoClassBtn"));
 		if (!Btn) return;
-		const bool bBound = UUMGToolSet::BindToEventProperty(BP, FName("OnClicked"), FName("NoClassBtn"), nullptr);
+		const bool bBound = UE::UMGEditor::Tests::Utils()->BindToEventProperty(BP, FName("OnClicked"), FName("NoClassBtn"), nullptr);
 		TestFalse(TEXT("Null property class rejected"), bBound);
 	});
 
 	It("Returns false when widget variable does not exist", [this]()
 	{
 		// No widget added with this name - skeleton class has no such property.
-		const bool bBound = UUMGToolSet::BindToEventProperty(BP, FName("OnClicked"), FName("DoesNotExist"), UButton::StaticClass());
+		const bool bBound = UE::UMGEditor::Tests::Utils()->BindToEventProperty(BP, FName("OnClicked"), FName("DoesNotExist"), UButton::StaticClass());
 		TestFalse(TEXT("Missing variable rejected"), bBound);
 	});
 
@@ -1704,12 +1749,12 @@ void FUMGToolSetTest_BindToEventProperty::Define()
 	{
 		// AddWidget on a UUserWidget-based BP gives the new widget bIsVariable=true by default,
 		// so flip it off explicitly to simulate a non-variable widget.
-		FUMGWidgetInfo Info = UUMGToolSet::AddWidget(BP, UButton::StaticClass(), TEXT("HiddenBtn"), nullptr);
+		FUMGWidgetInfo Info = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UButton::StaticClass(), TEXT("HiddenBtn"), nullptr);
 		if (!Info.Widget) return;
-		UUMGToolSet::ToggleWidgetAsVariable(BP, Info.Widget, false);
-		UUMGToolSet::CompileWidgetBlueprint(BP);
+		UE::UMGEditor::Tests::Utils()->ToggleWidgetAsVariable(BP, Info.Widget, false);
+		UE::UMGEditor::Tests::Utils()->CompileWidgetBlueprint(BP);
 
-		const bool bBound = UUMGToolSet::BindToEventProperty(BP, FName("OnClicked"), FName("HiddenBtn"), UButton::StaticClass());
+		const bool bBound = UE::UMGEditor::Tests::Utils()->BindToEventProperty(BP, FName("OnClicked"), FName("HiddenBtn"), UButton::StaticClass());
 		TestFalse(TEXT("Non-variable widget rejected"), bBound);
 	});
 
@@ -1717,7 +1762,7 @@ void FUMGToolSetTest_BindToEventProperty::Define()
 	{
 		UButton* Btn = AddCompiledButtonVariable(FName("BogusEvtBtn"));
 		if (!Btn) return;
-		const bool bBound = UUMGToolSet::BindToEventProperty(BP, FName("OnTotallyMadeUpEvent"), FName("BogusEvtBtn"), UButton::StaticClass());
+		const bool bBound = UE::UMGEditor::Tests::Utils()->BindToEventProperty(BP, FName("OnTotallyMadeUpEvent"), FName("BogusEvtBtn"), UButton::StaticClass());
 		TestFalse(TEXT("Unknown event rejected"), bBound);
 	});
 
@@ -1726,10 +1771,10 @@ void FUMGToolSetTest_BindToEventProperty::Define()
 		UButton* Btn = AddCompiledButtonVariable(FName("DoubleBtn"));
 		if (!Btn) return;
 
-		const bool bFirst = UUMGToolSet::BindToEventProperty(BP, FName("OnClicked"), FName("DoubleBtn"), UButton::StaticClass());
+		const bool bFirst = UE::UMGEditor::Tests::Utils()->BindToEventProperty(BP, FName("OnClicked"), FName("DoubleBtn"), UButton::StaticClass());
 		TestTrue(TEXT("First bind succeeds"), bFirst);
 
-		const bool bSecond = UUMGToolSet::BindToEventProperty(BP, FName("OnClicked"), FName("DoubleBtn"), UButton::StaticClass());
+		const bool bSecond = UE::UMGEditor::Tests::Utils()->BindToEventProperty(BP, FName("OnClicked"), FName("DoubleBtn"), UButton::StaticClass());
 		TestFalse(TEXT("Duplicate bind rejected"), bSecond);
 	});
 }
@@ -1738,41 +1783,41 @@ void FUMGToolSetTest_BindToEventProperty::Define()
 // ReplaceWidgetWithTemplate Tests
 // ============================================================================
 
-BEGIN_DEFINE_SPEC(FUMGToolSetTest_ReplaceWidget,
-	"AIAssistant.Toolsets.UMGToolSet.ReplaceWidget", UMGToolSetTest::Flags)
+BEGIN_DEFINE_SPEC(FWidgetBlueprintEditorAIToolTest_ReplaceWidget,
+	"Editor.UMG.WidgetBlueprint.AITool.ReplaceWidget", UE::UMGEditor::Tests::Flags)
 	UWidgetBlueprint* BP = nullptr;
 UWidgetBlueprint* TemplateBP = nullptr;
 int32 TestCounter = 0;
-END_DEFINE_SPEC(FUMGToolSetTest_ReplaceWidget)
+END_DEFINE_SPEC(FWidgetBlueprintEditorAIToolTest_ReplaceWidget)
 
-void FUMGToolSetTest_ReplaceWidget::Define()
+void FWidgetBlueprintEditorAIToolTest_ReplaceWidget::Define()
 {
 	// One sandbox for the whole spec, so each test creates its assets under names no other test uses
 	BeforeAll([this]()
 	{
-		UMGToolSetTest::RegisterTestMountPoint();
+		UE::UMGEditor::Tests::RegisterTestMountPoint();
 	});
 
 	AfterAll([this]()
 	{
-		UMGToolSetTest::UnregisterTestMountPoint();
+		UE::UMGEditor::Tests::UnregisterTestMountPoint();
 	});
 
 	BeforeEach([this]()
 		{
 			FString BPName = FString::Printf(TEXT("WBP_Replace_%d"), TestCounter++);
-			BP = UUMGToolSet::CreateWidgetBlueprint(
-				UMGToolSetTest::TestMountPoint, BPName,
+			BP = UE::UMGEditor::Tests::Utils()->CreateWidgetBlueprint(
+				UE::UMGEditor::Tests::TestMountPoint, BPName,
 				UUserWidget::StaticClass());
 
 			FString TplName = FString::Printf(TEXT("WBP_ReplaceTpl_%d"), TestCounter++);
-			TemplateBP = UUMGToolSet::CreateWidgetBlueprint(
-				UMGToolSetTest::TestMountPoint, TplName,
+			TemplateBP = UE::UMGEditor::Tests::Utils()->CreateWidgetBlueprint(
+				UE::UMGEditor::Tests::TestMountPoint, TplName,
 				UUserWidget::StaticClass());
 			if (TemplateBP)
 			{
-				UUMGToolSet::AddWidget(TemplateBP, UTextBlock::StaticClass(), TEXT("TplRoot"), nullptr);
-				UUMGToolSet::CompileWidgetBlueprint(TemplateBP);
+				UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(TemplateBP, UTextBlock::StaticClass(), TEXT("TplRoot"), nullptr);
+				UE::UMGEditor::Tests::Utils()->CompileWidgetBlueprint(TemplateBP);
 			}
 		});
 
@@ -1788,21 +1833,21 @@ void FUMGToolSetTest_ReplaceWidget::Define()
 			if (!TestNotNull(TEXT("TemplateBP"), TemplateBP)) return;
 			if (!TestNotNull(TEXT("TemplateBP->GeneratedClass"), TemplateBP->GeneratedClass.Get())) return;
 
-			FUMGWidgetInfo CreatedWidget = UUMGToolSet::AddWidget(BP, TemplateBP->GeneratedClass.Get(), TEXT("OldInstance"), nullptr);
+			FUMGWidgetInfo CreatedWidget = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, TemplateBP->GeneratedClass.Get(), TEXT("OldInstance"), nullptr);
 			if (!TestNotNull(TEXT("Old instance constructed"), CreatedWidget.Widget.Get())) return;
 
 			// Build a different template to swap in.
 			FString NewTplName = FString::Printf(TEXT("WBP_ReplaceNewTpl_%d"), TestCounter++);
-			UWidgetBlueprint* NewTemplate = UUMGToolSet::CreateWidgetBlueprint(
-				UMGToolSetTest::TestMountPoint, NewTplName, UUserWidget::StaticClass());
+			UWidgetBlueprint* NewTemplate = UE::UMGEditor::Tests::Utils()->CreateWidgetBlueprint(
+				UE::UMGEditor::Tests::TestMountPoint, NewTplName, UUserWidget::StaticClass());
 			if (!TestNotNull(TEXT("NewTemplate"), NewTemplate)) return;
-			UUMGToolSet::AddWidget(NewTemplate, UImage::StaticClass(), TEXT("NewTplRoot"), nullptr);
-			UUMGToolSet::CompileWidgetBlueprint(NewTemplate);
+			UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(NewTemplate, UImage::StaticClass(), TEXT("NewTplRoot"), nullptr);
+			UE::UMGEditor::Tests::Utils()->CompileWidgetBlueprint(NewTemplate);
 			if (!TestNotNull(TEXT("NewTemplate->GeneratedClass"), NewTemplate->GeneratedClass.Get())) return;
 
 			const FName OriginalName = CreatedWidget.Widget->GetFName();
 
-			FWidgetReplacementReport Result = UUMGToolSet::ReplaceWidgetWithTemplate(BP, CreatedWidget.Widget, NewTemplate->GeneratedClass.Get());
+			FWidgetReplacementReport Result = UE::UMGEditor::Tests::Utils()->ReplaceWidgetWithTemplate(BP, CreatedWidget.Widget, NewTemplate->GeneratedClass.Get());
 			TestTrue(TEXT("Replacement succeeded"), Result.bSuccess);
 
 			// Post-conditions: a widget exists at the original name, it's an instance of the new
@@ -1820,31 +1865,31 @@ void FUMGToolSetTest_ReplaceWidget::Define()
 
 	It("Null WidgetBlueprint rejected", [this]()
 		{
-			FUMGWidgetInfo Info = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("X"), nullptr);
-			FWidgetReplacementReport Result = UUMGToolSet::ReplaceWidgetWithTemplate(nullptr, Info.Widget, TemplateBP->GeneratedClass.Get());
+			FUMGWidgetInfo Info = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("X"), nullptr);
+			FWidgetReplacementReport Result = UE::UMGEditor::Tests::Utils()->ReplaceWidgetWithTemplate(nullptr, Info.Widget, TemplateBP->GeneratedClass.Get());
 			TestFalse(TEXT("Null WidgetBlueprint rejected"), Result.bSuccess);
 		});
 
 	It("Null WidgetToReplace rejected", [this]()
 		{
-			FWidgetReplacementReport Result = UUMGToolSet::ReplaceWidgetWithTemplate(BP, nullptr, TemplateBP->GeneratedClass.Get());
+			FWidgetReplacementReport Result = UE::UMGEditor::Tests::Utils()->ReplaceWidgetWithTemplate(BP, nullptr, TemplateBP->GeneratedClass.Get());
 			TestFalse(TEXT("Null WidgetToReplace rejected"), Result.bSuccess);
 		});
 
 	It("Null TemplateClass rejected", [this]()
 		{
-			FUMGWidgetInfo Info = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("X"), nullptr);
-			FWidgetReplacementReport Result = UUMGToolSet::ReplaceWidgetWithTemplate(BP, Info.Widget, nullptr);
+			FUMGWidgetInfo Info = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("X"), nullptr);
+			FWidgetReplacementReport Result = UE::UMGEditor::Tests::Utils()->ReplaceWidgetWithTemplate(BP, Info.Widget, nullptr);
 			TestFalse(TEXT("Null TemplateClass rejected"), Result.bSuccess);
 		});
 
 	It("Self template rejected as circular reference", [this]()
 		{
 			if (!TestNotNull(TEXT("BP"), BP)) return;
-			FUMGWidgetInfo Info = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("RootText"), nullptr);
+			FUMGWidgetInfo Info = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("RootText"), nullptr);
 			// Inserting BP into BP would create a cycle - the circular-ref pre-check fires
 			// regardless of member compatibility.
-			FWidgetReplacementReport Result = UUMGToolSet::ReplaceWidgetWithTemplate(BP, Info.Widget, BP->GeneratedClass.Get());
+			FWidgetReplacementReport Result = UE::UMGEditor::Tests::Utils()->ReplaceWidgetWithTemplate(BP, Info.Widget, BP->GeneratedClass.Get());
 			TestFalse(TEXT("Self template rejected"), Result.bSuccess);
 		});
 
@@ -1853,9 +1898,9 @@ void FUMGToolSetTest_ReplaceWidget::Define()
 			// UTextBlock has properties (Text, Font, ColorAndOpacity, ...) that don't exist on a
 			// vanilla UUserWidget template. Under the flexible behavior the replacement still
 			// happens; the report surfaces the unmatched properties so the caller can warn.
-			FUMGWidgetInfo Info = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("Incompat"), nullptr);
+			FUMGWidgetInfo Info = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("Incompat"), nullptr);
 			if (!TestNotNull(TEXT("Widget added"), Info.Widget.Get())) return;
-			FWidgetReplacementReport Result = UUMGToolSet::ReplaceWidgetWithTemplate(BP, Info.Widget, TemplateBP->GeneratedClass.Get());
+			FWidgetReplacementReport Result = UE::UMGEditor::Tests::Utils()->ReplaceWidgetWithTemplate(BP, Info.Widget, TemplateBP->GeneratedClass.Get());
 			TestTrue(TEXT("Replacement succeeded"), Result.bSuccess);
 			TestTrue(TEXT("Unmatched properties reported"), Result.UnmatchedProperties.Num() > 0);
 		});
@@ -1865,30 +1910,30 @@ void FUMGToolSetTest_ReplaceWidget::Define()
 // ReplaceWidgetWithChild Tests
 // ============================================================================
 
-BEGIN_DEFINE_SPEC(FUMGToolSetTest_ReplaceWidgetWithChild,
-	"AIAssistant.Toolsets.UMGToolSet.ReplaceWidgetWithChild", UMGToolSetTest::Flags)
+BEGIN_DEFINE_SPEC(FWidgetBlueprintEditorAIToolTest_ReplaceWidgetWithChild,
+	"Editor.UMG.WidgetBlueprint.AITool.ReplaceWidgetWithChild", UE::UMGEditor::Tests::Flags)
 	UWidgetBlueprint* BP = nullptr;
 	int32 TestCounter = 0;
-END_DEFINE_SPEC(FUMGToolSetTest_ReplaceWidgetWithChild)
+END_DEFINE_SPEC(FWidgetBlueprintEditorAIToolTest_ReplaceWidgetWithChild)
 
-void FUMGToolSetTest_ReplaceWidgetWithChild::Define()
+void FWidgetBlueprintEditorAIToolTest_ReplaceWidgetWithChild::Define()
 {
 	// One sandbox for the whole spec, so each test creates its assets under names no other test uses
 	BeforeAll([this]()
 	{
-		UMGToolSetTest::RegisterTestMountPoint();
+		UE::UMGEditor::Tests::RegisterTestMountPoint();
 	});
 
 	AfterAll([this]()
 	{
-		UMGToolSetTest::UnregisterTestMountPoint();
+		UE::UMGEditor::Tests::UnregisterTestMountPoint();
 	});
 
 	BeforeEach([this]()
 	{
 		FString BPName = FString::Printf(TEXT("WBP_RepChild_%d"), TestCounter++);
-		BP = UUMGToolSet::CreateWidgetBlueprint(
-			UMGToolSetTest::TestMountPoint, BPName,
+		BP = UE::UMGEditor::Tests::Utils()->CreateWidgetBlueprint(
+			UE::UMGEditor::Tests::TestMountPoint, BPName,
 			UUserWidget::StaticClass());
 	});
 
@@ -1903,14 +1948,14 @@ void FUMGToolSetTest_ReplaceWidgetWithChild::Define()
 	{
 		if (!TestNotNull(TEXT("BP"), BP)) return;
 
-		FUMGWidgetInfo OuterInfo = UUMGToolSet::AddWidget(BP, UVerticalBox::StaticClass(), TEXT("Outer"), nullptr);
-		FUMGWidgetInfo InnerInfo = UUMGToolSet::AddWidget(BP, UCanvasPanel::StaticClass(), TEXT("Inner"), OuterInfo.Widget);
-		FUMGWidgetInfo ChildInfo = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("Child"), InnerInfo.Widget);
+		FUMGWidgetInfo OuterInfo = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UVerticalBox::StaticClass(), TEXT("Outer"), nullptr);
+		FUMGWidgetInfo InnerInfo = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UCanvasPanel::StaticClass(), TEXT("Inner"), OuterInfo.Widget);
+		FUMGWidgetInfo ChildInfo = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("Child"), InnerInfo.Widget);
 
 		UWidget* OriginalChild = ChildInfo.Widget.Get();
 		if (!TestNotNull(TEXT("Child created"), OriginalChild)) return;
 
-		bool bResult = UUMGToolSet::ReplaceWidgetWithChild(BP, InnerInfo.Widget);
+		bool bResult = UE::UMGEditor::Tests::Utils()->ReplaceWidgetWithChild(BP, InnerInfo.Widget);
 		TestTrue(TEXT("Replace succeeded"), bResult);
 
 		TestNull(TEXT("Inner panel removed from tree"), BP->WidgetTree->FindWidget(FName("Inner")));
@@ -1930,13 +1975,13 @@ void FUMGToolSetTest_ReplaceWidgetWithChild::Define()
 	{
 		if (!TestNotNull(TEXT("BP"), BP)) return;
 
-		FUMGWidgetInfo RootInfo = UUMGToolSet::AddWidget(BP, UCanvasPanel::StaticClass(), TEXT("Root"), nullptr);
-		FUMGWidgetInfo ChildInfo = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("Child"), RootInfo.Widget);
+		FUMGWidgetInfo RootInfo = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UCanvasPanel::StaticClass(), TEXT("Root"), nullptr);
+		FUMGWidgetInfo ChildInfo = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("Child"), RootInfo.Widget);
 
 		UWidget* OriginalChild = ChildInfo.Widget.Get();
 		if (!TestNotNull(TEXT("Child created"), OriginalChild)) return;
 
-		bool bResult = UUMGToolSet::ReplaceWidgetWithChild(BP, RootInfo.Widget);
+		bool bResult = UE::UMGEditor::Tests::Utils()->ReplaceWidgetWithChild(BP, RootInfo.Widget);
 		TestTrue(TEXT("Replace succeeded"), bResult);
 
 		TestTrue(TEXT("Child is now the root"), BP->WidgetTree->RootWidget == OriginalChild);
@@ -1945,28 +1990,28 @@ void FUMGToolSetTest_ReplaceWidgetWithChild::Define()
 
 	It("Panel as named-slot content: child becomes the named-slot content", [this]()
 	{
-		UWidgetBlueprint* ParentBP = UMGToolSetTest::CreateParentWithNamedSlots(
+		UWidgetBlueprint* ParentBP = UE::UMGEditor::Tests::CreateParentWithNamedSlots(
 			FString::Printf(TEXT("WBP_RepChildParent_%d"), TestCounter++), { FName("Slot1") });
 		if (!TestNotNull(TEXT("ParentBP"), ParentBP)) return;
-		BP = UUMGToolSet::CreateWidgetBlueprint(
-			UMGToolSetTest::TestMountPoint, FString::Printf(TEXT("WBP_RepChildChild_%d"), TestCounter++),
+		BP = UE::UMGEditor::Tests::Utils()->CreateWidgetBlueprint(
+			UE::UMGEditor::Tests::TestMountPoint, FString::Printf(TEXT("WBP_RepChildChild_%d"), TestCounter++),
 			ParentBP->GeneratedClass.Get());
 		if (!TestNotNull(TEXT("BP"), BP)) return;
 
-		FUMGWidgetInfo PanelInfo = UUMGToolSet::SetNamedSlotContent(
+		FUMGWidgetInfo PanelInfo = UE::UMGEditor::Tests::Utils()->SetNamedSlotContent(
 			BP, FName("Slot1"), UCanvasPanel::StaticClass(), FName("PanelInSlot"), nullptr);
 		if (!TestNotNull(TEXT("Panel placed in slot"), PanelInfo.Widget.Get())) return;
 
-		FUMGWidgetInfo ChildInfo = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("Child"), PanelInfo.Widget);
+		FUMGWidgetInfo ChildInfo = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("Child"), PanelInfo.Widget);
 		UWidget* OriginalChild = ChildInfo.Widget.Get();
 		if (!TestNotNull(TEXT("Child created"), OriginalChild)) return;
 
-		bool bResult = UUMGToolSet::ReplaceWidgetWithChild(BP, PanelInfo.Widget);
+		bool bResult = UE::UMGEditor::Tests::Utils()->ReplaceWidgetWithChild(BP, PanelInfo.Widget);
 		TestTrue(TEXT("Replace succeeded"), bResult);
 
 		TestNull(TEXT("Original panel removed from tree"), BP->WidgetTree->FindWidget(FName("PanelInSlot")));
 
-		TArray<FUMGNamedSlotEntry> Slots = UUMGToolSet::GetNamedSlots(BP);
+		TArray<FUMGNamedSlotEntry> Slots = UE::UMGEditor::Tests::Utils()->GetNamedSlots(BP);
 		bool bSlotPointsToChild = Slots.ContainsByPredicate([&](const FUMGNamedSlotEntry& Entry)
 		{
 			return Entry.SlotName == FName("Slot1") && Entry.ContentWidget == OriginalChild;
@@ -1978,29 +2023,29 @@ void FUMGToolSetTest_ReplaceWidgetWithChild::Define()
 	{
 		if (!TestNotNull(TEXT("BP"), BP)) return;
 
-		FUMGWidgetInfo OuterInfo = UUMGToolSet::AddWidget(BP, UVerticalBox::StaticClass(), TEXT("Outer"), nullptr);
-		FUMGWidgetInfo InnerInfo = UUMGToolSet::AddWidget(BP, UCanvasPanel::StaticClass(), TEXT("Inner"), OuterInfo.Widget);
-		UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("Child"), InnerInfo.Widget);
+		FUMGWidgetInfo OuterInfo = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UVerticalBox::StaticClass(), TEXT("Outer"), nullptr);
+		FUMGWidgetInfo InnerInfo = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UCanvasPanel::StaticClass(), TEXT("Inner"), OuterInfo.Widget);
+		UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("Child"), InnerInfo.Widget);
 
-		bool bResult = UUMGToolSet::ReplaceWidgetWithChild(BP, InnerInfo.Widget);
+		bool bResult = UE::UMGEditor::Tests::Utils()->ReplaceWidgetWithChild(BP, InnerInfo.Widget);
 		TestTrue(TEXT("Replace succeeded"), bResult);
 
-		TestTrue(TEXT("BP compiles after replace"), UUMGToolSet::CompileWidgetBlueprint(BP));
+		TestTrue(TEXT("BP compiles after replace"), UE::UMGEditor::Tests::Utils()->CompileWidgetBlueprint(BP));
 	});
 
 	// ---- Validation / error paths ----
 
 	It("Null WidgetBlueprint rejected", [this]()
 	{
-		FUMGWidgetInfo PanelInfo = UUMGToolSet::AddWidget(BP, UCanvasPanel::StaticClass(), TEXT("Root"), nullptr);
-		UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("Child"), PanelInfo.Widget);
-		bool bResult = UUMGToolSet::ReplaceWidgetWithChild(nullptr, PanelInfo.Widget);
+		FUMGWidgetInfo PanelInfo = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UCanvasPanel::StaticClass(), TEXT("Root"), nullptr);
+		UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("Child"), PanelInfo.Widget);
+		bool bResult = UE::UMGEditor::Tests::Utils()->ReplaceWidgetWithChild(nullptr, PanelInfo.Widget);
 		TestFalse(TEXT("Null WidgetBlueprint rejected"), bResult);
 	});
 
 	It("Null WidgetToReplace rejected", [this]()
 	{
-		bool bResult = UUMGToolSet::ReplaceWidgetWithChild(BP, nullptr);
+		bool bResult = UE::UMGEditor::Tests::Utils()->ReplaceWidgetWithChild(BP, nullptr);
 		TestFalse(TEXT("Null WidgetToReplace rejected"), bResult);
 	});
 
@@ -2009,7 +2054,7 @@ void FUMGToolSetTest_ReplaceWidgetWithChild::Define()
 		if (!TestNotNull(TEXT("BP"), BP)) return;
 
 		UCanvasPanel* Detached = NewObject<UCanvasPanel>(BP->WidgetTree, UCanvasPanel::StaticClass(), TEXT("Detached"));
-		bool bResult = UUMGToolSet::ReplaceWidgetWithChild(BP, Detached);
+		bool bResult = UE::UMGEditor::Tests::Utils()->ReplaceWidgetWithChild(BP, Detached);
 		TestFalse(TEXT("Detached widget rejected"), bResult);
 	});
 
@@ -2017,8 +2062,8 @@ void FUMGToolSetTest_ReplaceWidgetWithChild::Define()
 	{
 		if (!TestNotNull(TEXT("BP"), BP)) return;
 
-		FUMGWidgetInfo TextInfo = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("NotAPanel"), nullptr);
-		bool bResult = UUMGToolSet::ReplaceWidgetWithChild(BP, TextInfo.Widget);
+		FUMGWidgetInfo TextInfo = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("NotAPanel"), nullptr);
+		bool bResult = UE::UMGEditor::Tests::Utils()->ReplaceWidgetWithChild(BP, TextInfo.Widget);
 		TestFalse(TEXT("Non-panel rejected"), bResult);
 	});
 
@@ -2026,8 +2071,8 @@ void FUMGToolSetTest_ReplaceWidgetWithChild::Define()
 	{
 		if (!TestNotNull(TEXT("BP"), BP)) return;
 
-		FUMGWidgetInfo PanelInfo = UUMGToolSet::AddWidget(BP, UCanvasPanel::StaticClass(), TEXT("EmptyPanel"), nullptr);
-		bool bResult = UUMGToolSet::ReplaceWidgetWithChild(BP, PanelInfo.Widget);
+		FUMGWidgetInfo PanelInfo = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UCanvasPanel::StaticClass(), TEXT("EmptyPanel"), nullptr);
+		bool bResult = UE::UMGEditor::Tests::Utils()->ReplaceWidgetWithChild(BP, PanelInfo.Widget);
 		TestFalse(TEXT("Empty panel rejected"), bResult);
 		TestNotNull(TEXT("Panel still in tree"), BP->WidgetTree->FindWidget(FName("EmptyPanel")));
 	});
@@ -2036,11 +2081,11 @@ void FUMGToolSetTest_ReplaceWidgetWithChild::Define()
 	{
 		if (!TestNotNull(TEXT("BP"), BP)) return;
 
-		FUMGWidgetInfo PanelInfo = UUMGToolSet::AddWidget(BP, UVerticalBox::StaticClass(), TEXT("TwoKids"), nullptr);
-		UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("KidA"), PanelInfo.Widget);
-		UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("KidB"), PanelInfo.Widget);
+		FUMGWidgetInfo PanelInfo = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UVerticalBox::StaticClass(), TEXT("TwoKids"), nullptr);
+		UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("KidA"), PanelInfo.Widget);
+		UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("KidB"), PanelInfo.Widget);
 
-		bool bResult = UUMGToolSet::ReplaceWidgetWithChild(BP, PanelInfo.Widget);
+		bool bResult = UE::UMGEditor::Tests::Utils()->ReplaceWidgetWithChild(BP, PanelInfo.Widget);
 		TestFalse(TEXT("Two-child panel rejected"), bResult);
 	});
 
@@ -2048,11 +2093,11 @@ void FUMGToolSetTest_ReplaceWidgetWithChild::Define()
 	{
 		if (!TestNotNull(TEXT("BP"), BP)) return;
 
-		FUMGWidgetInfo PanelInfo = UUMGToolSet::AddWidget(BP, UVerticalBox::StaticClass(), TEXT("TwoKids"), nullptr);
-		UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("KidA"), PanelInfo.Widget);
-		UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("KidB"), PanelInfo.Widget);
+		FUMGWidgetInfo PanelInfo = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UVerticalBox::StaticClass(), TEXT("TwoKids"), nullptr);
+		UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("KidA"), PanelInfo.Widget);
+		UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("KidB"), PanelInfo.Widget);
 
-		bool bResult = UUMGToolSet::ReplaceWidgetWithChild(BP, PanelInfo.Widget);
+		bool bResult = UE::UMGEditor::Tests::Utils()->ReplaceWidgetWithChild(BP, PanelInfo.Widget);
 		TestFalse(TEXT("Rejected"), bResult);
 
 		TestNotNull(TEXT("Panel still in tree"), BP->WidgetTree->FindWidget(FName("TwoKids")));
@@ -2065,30 +2110,30 @@ void FUMGToolSetTest_ReplaceWidgetWithChild::Define()
 // ReplaceWidgetWithNamedSlot Tests
 // ============================================================================
 
-BEGIN_DEFINE_SPEC(FUMGToolSetTest_ReplaceWidgetWithNamedSlot,
-	"AIAssistant.Toolsets.UMGToolSet.ReplaceWidgetWithNamedSlot", UMGToolSetTest::Flags)
+BEGIN_DEFINE_SPEC(FWidgetBlueprintEditorAIToolTest_ReplaceWidgetWithNamedSlot,
+	"Editor.UMG.WidgetBlueprint.AITool.ReplaceWidgetWithNamedSlot", UE::UMGEditor::Tests::Flags)
 	UWidgetBlueprint* BP = nullptr;
 	int32 TestCounter = 0;
-END_DEFINE_SPEC(FUMGToolSetTest_ReplaceWidgetWithNamedSlot)
+END_DEFINE_SPEC(FWidgetBlueprintEditorAIToolTest_ReplaceWidgetWithNamedSlot)
 
-void FUMGToolSetTest_ReplaceWidgetWithNamedSlot::Define()
+void FWidgetBlueprintEditorAIToolTest_ReplaceWidgetWithNamedSlot::Define()
 {
 	// One sandbox for the whole spec, so each test creates its assets under names no other test uses
 	BeforeAll([this]()
 	{
-		UMGToolSetTest::RegisterTestMountPoint();
+		UE::UMGEditor::Tests::RegisterTestMountPoint();
 	});
 
 	AfterAll([this]()
 	{
-		UMGToolSetTest::UnregisterTestMountPoint();
+		UE::UMGEditor::Tests::UnregisterTestMountPoint();
 	});
 
 	BeforeEach([this]()
 	{
 		FString BPName = FString::Printf(TEXT("WBP_RepNamedSlot_%d"), TestCounter++);
-		BP = UUMGToolSet::CreateWidgetBlueprint(
-			UMGToolSetTest::TestMountPoint, BPName,
+		BP = UE::UMGEditor::Tests::Utils()->CreateWidgetBlueprint(
+			UE::UMGEditor::Tests::TestMountPoint, BPName,
 			UUserWidget::StaticClass());
 	});
 
@@ -2103,14 +2148,14 @@ void FUMGToolSetTest_ReplaceWidgetWithNamedSlot::Define()
 	{
 		if (!TestNotNull(TEXT("BP"), BP)) return;
 
-		FUMGWidgetInfo OuterInfo = UUMGToolSet::AddWidget(BP, UVerticalBox::StaticClass(), TEXT("Outer"), nullptr);
-		FUMGWidgetInfo HostInfo = UUMGToolSet::AddWidget(BP, UExpandableArea::StaticClass(), TEXT("Host"), OuterInfo.Widget);
-		FUMGWidgetInfo HeaderInfo = UUMGToolSet::SetNamedSlotContent(BP, FName("Header"), UTextBlock::StaticClass(), FName("HeaderContent"), HostInfo.Widget);
+		FUMGWidgetInfo OuterInfo = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UVerticalBox::StaticClass(), TEXT("Outer"), nullptr);
+		FUMGWidgetInfo HostInfo = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UExpandableArea::StaticClass(), TEXT("Host"), OuterInfo.Widget);
+		FUMGWidgetInfo HeaderInfo = UE::UMGEditor::Tests::Utils()->SetNamedSlotContent(BP, FName("Header"), UTextBlock::StaticClass(), FName("HeaderContent"), HostInfo.Widget);
 
 		UWidget* HeaderContent = HeaderInfo.Widget.Get();
 		if (!TestNotNull(TEXT("Header content created"), HeaderContent)) return;
 
-		bool bResult = UUMGToolSet::ReplaceWidgetWithNamedSlot(BP, HostInfo.Widget, FName("Header"));
+		bool bResult = UE::UMGEditor::Tests::Utils()->ReplaceWidgetWithNamedSlot(BP, HostInfo.Widget, FName("Header"));
 		TestTrue(TEXT("Replace succeeded"), bResult);
 
 		TestNull(TEXT("Host removed from tree"), BP->WidgetTree->FindWidget(FName("Host")));
@@ -2130,13 +2175,13 @@ void FUMGToolSetTest_ReplaceWidgetWithNamedSlot::Define()
 	{
 		if (!TestNotNull(TEXT("BP"), BP)) return;
 
-		FUMGWidgetInfo HostInfo = UUMGToolSet::AddWidget(BP, UExpandableArea::StaticClass(), TEXT("Host"), nullptr);
-		FUMGWidgetInfo HeaderInfo = UUMGToolSet::SetNamedSlotContent(BP, FName("Header"), UTextBlock::StaticClass(), FName("HeaderContent"), HostInfo.Widget);
+		FUMGWidgetInfo HostInfo = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UExpandableArea::StaticClass(), TEXT("Host"), nullptr);
+		FUMGWidgetInfo HeaderInfo = UE::UMGEditor::Tests::Utils()->SetNamedSlotContent(BP, FName("Header"), UTextBlock::StaticClass(), FName("HeaderContent"), HostInfo.Widget);
 
 		UWidget* HeaderContent = HeaderInfo.Widget.Get();
 		if (!TestNotNull(TEXT("Header content created"), HeaderContent)) return;
 
-		bool bResult = UUMGToolSet::ReplaceWidgetWithNamedSlot(BP, HostInfo.Widget, FName("Header"));
+		bool bResult = UE::UMGEditor::Tests::Utils()->ReplaceWidgetWithNamedSlot(BP, HostInfo.Widget, FName("Header"));
 		TestTrue(TEXT("Replace succeeded"), bResult);
 
 		TestTrue(TEXT("Header content is now the root"), BP->WidgetTree->RootWidget == HeaderContent);
@@ -2146,28 +2191,28 @@ void FUMGToolSetTest_ReplaceWidgetWithNamedSlot::Define()
 	It("ExpandableArea as outer named-slot content: header content fills the outer slot", [this]()
 	{
 		// "OuterSlot" is an inherited named slot - declare it on a parent so it genuinely exists.
-		UWidgetBlueprint* ParentBP = UMGToolSetTest::CreateParentWithNamedSlots(
+		UWidgetBlueprint* ParentBP = UE::UMGEditor::Tests::CreateParentWithNamedSlots(
 			FString::Printf(TEXT("WBP_RepSlotParent_%d"), TestCounter++), { FName("OuterSlot") });
 		if (!TestNotNull(TEXT("ParentBP"), ParentBP)) return;
-		BP = UUMGToolSet::CreateWidgetBlueprint(
-			UMGToolSetTest::TestMountPoint, FString::Printf(TEXT("WBP_RepSlotChild_%d"), TestCounter++),
+		BP = UE::UMGEditor::Tests::Utils()->CreateWidgetBlueprint(
+			UE::UMGEditor::Tests::TestMountPoint, FString::Printf(TEXT("WBP_RepSlotChild_%d"), TestCounter++),
 			ParentBP->GeneratedClass.Get());
 		if (!TestNotNull(TEXT("BP"), BP)) return;
 
-		FUMGWidgetInfo HostInfo = UUMGToolSet::SetNamedSlotContent(
+		FUMGWidgetInfo HostInfo = UE::UMGEditor::Tests::Utils()->SetNamedSlotContent(
 			BP, FName("OuterSlot"), UExpandableArea::StaticClass(), FName("Host"));
 		if (!TestNotNull(TEXT("Host placed in outer slot"), HostInfo.Widget.Get())) return;
 
-		FUMGWidgetInfo HeaderInfo = UUMGToolSet::SetNamedSlotContent(BP, FName("Header"), UTextBlock::StaticClass(), FName("HeaderContent"), HostInfo.Widget);
+		FUMGWidgetInfo HeaderInfo = UE::UMGEditor::Tests::Utils()->SetNamedSlotContent(BP, FName("Header"), UTextBlock::StaticClass(), FName("HeaderContent"), HostInfo.Widget);
 		UWidget* HeaderContent = HeaderInfo.Widget.Get();
 		if (!TestNotNull(TEXT("Header content created"), HeaderContent)) return;
 
-		bool bResult = UUMGToolSet::ReplaceWidgetWithNamedSlot(BP, HostInfo.Widget, FName("Header"));
+		bool bResult = UE::UMGEditor::Tests::Utils()->ReplaceWidgetWithNamedSlot(BP, HostInfo.Widget, FName("Header"));
 		TestTrue(TEXT("Replace succeeded"), bResult);
 
 		TestNull(TEXT("Host removed from tree"), BP->WidgetTree->FindWidget(FName("Host")));
 
-		TArray<FUMGNamedSlotEntry> Slots = UUMGToolSet::GetNamedSlots(BP);
+		TArray<FUMGNamedSlotEntry> Slots = UE::UMGEditor::Tests::Utils()->GetNamedSlots(BP);
 		bool bSlotPointsToHeaderContent = Slots.ContainsByPredicate([&](const FUMGNamedSlotEntry& Entry)
 		{
 			return Entry.SlotName == FName("OuterSlot") && Entry.ContentWidget == HeaderContent;
@@ -2179,39 +2224,39 @@ void FUMGToolSetTest_ReplaceWidgetWithNamedSlot::Define()
 	{
 		if (!TestNotNull(TEXT("BP"), BP)) return;
 
-		FUMGWidgetInfo OuterInfo = UUMGToolSet::AddWidget(BP, UVerticalBox::StaticClass(), TEXT("Outer"), nullptr);
-		FUMGWidgetInfo HostInfo = UUMGToolSet::AddWidget(BP, UExpandableArea::StaticClass(), TEXT("Host"), OuterInfo.Widget);
-		UUMGToolSet::SetNamedSlotContent(BP, FName("Header"), UTextBlock::StaticClass(), FName("HeaderContent"), HostInfo.Widget);
+		FUMGWidgetInfo OuterInfo = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UVerticalBox::StaticClass(), TEXT("Outer"), nullptr);
+		FUMGWidgetInfo HostInfo = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UExpandableArea::StaticClass(), TEXT("Host"), OuterInfo.Widget);
+		UE::UMGEditor::Tests::Utils()->SetNamedSlotContent(BP, FName("Header"), UTextBlock::StaticClass(), FName("HeaderContent"), HostInfo.Widget);
 
-		bool bResult = UUMGToolSet::ReplaceWidgetWithNamedSlot(BP, HostInfo.Widget, FName("Header"));
+		bool bResult = UE::UMGEditor::Tests::Utils()->ReplaceWidgetWithNamedSlot(BP, HostInfo.Widget, FName("Header"));
 		TestTrue(TEXT("Replace succeeded"), bResult);
 
-		TestTrue(TEXT("BP compiles after replace"), UUMGToolSet::CompileWidgetBlueprint(BP));
+		TestTrue(TEXT("BP compiles after replace"), UE::UMGEditor::Tests::Utils()->CompileWidgetBlueprint(BP));
 	});
 
 	// ---- Validation / error paths ----
 
 	It("Null WidgetBlueprint rejected", [this]()
 	{
-		FUMGWidgetInfo HostInfo = UUMGToolSet::AddWidget(BP, UExpandableArea::StaticClass(), TEXT("Host"), nullptr);
-		UUMGToolSet::SetNamedSlotContent(BP, FName("Header"), UTextBlock::StaticClass(), FName("HeaderContent"), HostInfo.Widget);
+		FUMGWidgetInfo HostInfo = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UExpandableArea::StaticClass(), TEXT("Host"), nullptr);
+		UE::UMGEditor::Tests::Utils()->SetNamedSlotContent(BP, FName("Header"), UTextBlock::StaticClass(), FName("HeaderContent"), HostInfo.Widget);
 
-		bool bResult = UUMGToolSet::ReplaceWidgetWithNamedSlot(nullptr, HostInfo.Widget, FName("Header"));
+		bool bResult = UE::UMGEditor::Tests::Utils()->ReplaceWidgetWithNamedSlot(nullptr, HostInfo.Widget, FName("Header"));
 		TestFalse(TEXT("Null WidgetBlueprint rejected"), bResult);
 	});
 
 	It("Null WidgetToReplace rejected", [this]()
 	{
-		bool bResult = UUMGToolSet::ReplaceWidgetWithNamedSlot(BP, nullptr, FName("Header"));
+		bool bResult = UE::UMGEditor::Tests::Utils()->ReplaceWidgetWithNamedSlot(BP, nullptr, FName("Header"));
 		TestFalse(TEXT("Null WidgetToReplace rejected"), bResult);
 	});
 
 	It("None NamedSlot rejected", [this]()
 	{
-		FUMGWidgetInfo HostInfo = UUMGToolSet::AddWidget(BP, UExpandableArea::StaticClass(), TEXT("Host"), nullptr);
-		UUMGToolSet::SetNamedSlotContent(BP, FName("Header"), UTextBlock::StaticClass(), FName("HeaderContent"), HostInfo.Widget);
+		FUMGWidgetInfo HostInfo = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UExpandableArea::StaticClass(), TEXT("Host"), nullptr);
+		UE::UMGEditor::Tests::Utils()->SetNamedSlotContent(BP, FName("Header"), UTextBlock::StaticClass(), FName("HeaderContent"), HostInfo.Widget);
 
-		bool bResult = UUMGToolSet::ReplaceWidgetWithNamedSlot(BP, HostInfo.Widget, NAME_None);
+		bool bResult = UE::UMGEditor::Tests::Utils()->ReplaceWidgetWithNamedSlot(BP, HostInfo.Widget, NAME_None);
 		TestFalse(TEXT("None NamedSlot rejected"), bResult);
 	});
 
@@ -2220,7 +2265,7 @@ void FUMGToolSetTest_ReplaceWidgetWithNamedSlot::Define()
 		if (!TestNotNull(TEXT("BP"), BP)) return;
 
 		UExpandableArea* Detached = NewObject<UExpandableArea>(BP->WidgetTree, UExpandableArea::StaticClass(), TEXT("Detached"));
-		bool bResult = UUMGToolSet::ReplaceWidgetWithNamedSlot(BP, Detached, FName("Header"));
+		bool bResult = UE::UMGEditor::Tests::Utils()->ReplaceWidgetWithNamedSlot(BP, Detached, FName("Header"));
 		TestFalse(TEXT("Detached widget rejected"), bResult);
 	});
 
@@ -2228,8 +2273,8 @@ void FUMGToolSetTest_ReplaceWidgetWithNamedSlot::Define()
 	{
 		if (!TestNotNull(TEXT("BP"), BP)) return;
 
-		FUMGWidgetInfo TextInfo = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("Plain"), nullptr);
-		bool bResult = UUMGToolSet::ReplaceWidgetWithNamedSlot(BP, TextInfo.Widget, FName("Header"));
+		FUMGWidgetInfo TextInfo = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("Plain"), nullptr);
+		bool bResult = UE::UMGEditor::Tests::Utils()->ReplaceWidgetWithNamedSlot(BP, TextInfo.Widget, FName("Header"));
 		TestFalse(TEXT("Non-named-slot host rejected"), bResult);
 	});
 
@@ -2237,8 +2282,8 @@ void FUMGToolSetTest_ReplaceWidgetWithNamedSlot::Define()
 	{
 		if (!TestNotNull(TEXT("BP"), BP)) return;
 
-		FUMGWidgetInfo HostInfo = UUMGToolSet::AddWidget(BP, UExpandableArea::StaticClass(), TEXT("Host"), nullptr);
-		bool bResult = UUMGToolSet::ReplaceWidgetWithNamedSlot(BP, HostInfo.Widget, FName("Header"));
+		FUMGWidgetInfo HostInfo = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UExpandableArea::StaticClass(), TEXT("Host"), nullptr);
+		bool bResult = UE::UMGEditor::Tests::Utils()->ReplaceWidgetWithNamedSlot(BP, HostInfo.Widget, FName("Header"));
 		TestFalse(TEXT("Empty slot rejected"), bResult);
 	});
 
@@ -2246,9 +2291,9 @@ void FUMGToolSetTest_ReplaceWidgetWithNamedSlot::Define()
 	{
 		if (!TestNotNull(TEXT("BP"), BP)) return;
 
-		FUMGWidgetInfo HostInfo = UUMGToolSet::AddWidget(BP, UExpandableArea::StaticClass(), TEXT("Host"), nullptr);
+		FUMGWidgetInfo HostInfo = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UExpandableArea::StaticClass(), TEXT("Host"), nullptr);
 
-		bool bResult = UUMGToolSet::ReplaceWidgetWithNamedSlot(BP, HostInfo.Widget, FName("Header"));
+		bool bResult = UE::UMGEditor::Tests::Utils()->ReplaceWidgetWithNamedSlot(BP, HostInfo.Widget, FName("Header"));
 		TestFalse(TEXT("Rejected (empty slot)"), bResult);
 
 		TestNotNull(TEXT("Host still in tree"), BP->WidgetTree->FindWidget(FName("Host")));
@@ -2260,30 +2305,30 @@ void FUMGToolSetTest_ReplaceWidgetWithNamedSlot::Define()
 // WrapWidgets Tests
 // ============================================================================
 
-BEGIN_DEFINE_SPEC(FUMGToolSetTest_WrapWidgets,
-	"AIAssistant.Toolsets.UMGToolSet.WrapWidgets", UMGToolSetTest::Flags)
+BEGIN_DEFINE_SPEC(FWidgetBlueprintEditorAIToolTest_WrapWidgets,
+	"Editor.UMG.WidgetBlueprint.AITool.WrapWidgets", UE::UMGEditor::Tests::Flags)
 	UWidgetBlueprint* BP = nullptr;
 	int32 TestCounter = 0;
-END_DEFINE_SPEC(FUMGToolSetTest_WrapWidgets)
+END_DEFINE_SPEC(FWidgetBlueprintEditorAIToolTest_WrapWidgets)
 
-void FUMGToolSetTest_WrapWidgets::Define()
+void FWidgetBlueprintEditorAIToolTest_WrapWidgets::Define()
 {
 	// One sandbox for the whole spec, so each test creates its assets under names no other test uses
 	BeforeAll([this]()
 	{
-		UMGToolSetTest::RegisterTestMountPoint();
+		UE::UMGEditor::Tests::RegisterTestMountPoint();
 	});
 
 	AfterAll([this]()
 	{
-		UMGToolSetTest::UnregisterTestMountPoint();
+		UE::UMGEditor::Tests::UnregisterTestMountPoint();
 	});
 
 	BeforeEach([this]()
 	{
 		FString BPName = FString::Printf(TEXT("WBP_Wrap_%d"), TestCounter++);
-		BP = UUMGToolSet::CreateWidgetBlueprint(
-			UMGToolSetTest::TestMountPoint, BPName,
+		BP = UE::UMGEditor::Tests::Utils()->CreateWidgetBlueprint(
+			UE::UMGEditor::Tests::TestMountPoint, BPName,
 			UUserWidget::StaticClass());
 	});
 
@@ -2296,11 +2341,11 @@ void FUMGToolSetTest_WrapWidgets::Define()
 
 	It("Single widget under a panel is wrapped and becomes child of the wrapper", [this]()
 	{
-		FUMGWidgetInfo VBoxInfo = UUMGToolSet::AddWidget(BP, UVerticalBox::StaticClass(), TEXT("VBox"), nullptr);
-		FUMGWidgetInfo TextInfo = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("Text"), VBoxInfo.Widget);
+		FUMGWidgetInfo VBoxInfo = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UVerticalBox::StaticClass(), TEXT("VBox"), nullptr);
+		FUMGWidgetInfo TextInfo = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("Text"), VBoxInfo.Widget);
 
 		TArray<UWidget*> Widgets = { TextInfo.Widget.Get() };
-		TArray<FUMGWidgetInfo> Result = UUMGToolSet::WrapWidgets(BP, Widgets, UHorizontalBox::StaticClass());
+		TArray<FUMGWidgetInfo> Result = UE::UMGEditor::Tests::Utils()->WrapWidgets(BP, Widgets, UHorizontalBox::StaticClass());
 
 		TestEqual(TEXT("One wrapper returned"), Result.Num(), 1);
 		if (Result.Num() != 1) return;
@@ -2328,11 +2373,11 @@ void FUMGToolSetTest_WrapWidgets::Define()
 
 	It("Root widget is wrapped and wrapper becomes the new root", [this]()
 	{
-		FUMGWidgetInfo TextInfo = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("Root"), nullptr);
+		FUMGWidgetInfo TextInfo = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("Root"), nullptr);
 		TestEqual(TEXT("TextBlock is initial root"), BP->WidgetTree->RootWidget.Get(), TextInfo.Widget.Get());
 
 		TArray<UWidget*> Widgets = { TextInfo.Widget.Get() };
-		TArray<FUMGWidgetInfo> Result = UUMGToolSet::WrapWidgets(BP, Widgets, UVerticalBox::StaticClass());
+		TArray<FUMGWidgetInfo> Result = UE::UMGEditor::Tests::Utils()->WrapWidgets(BP, Widgets, UVerticalBox::StaticClass());
 
 		TestEqual(TEXT("One wrapper returned"), Result.Num(), 1);
 		if (Result.Num() != 1) return;
@@ -2354,10 +2399,10 @@ void FUMGToolSetTest_WrapWidgets::Define()
 
 	It("Returned FUMGWidgetInfo has correct class and non-null widget", [this]()
 	{
-		FUMGWidgetInfo TextInfo = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("W"), nullptr);
+		FUMGWidgetInfo TextInfo = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("W"), nullptr);
 
 		TArray<UWidget*> Widgets = { TextInfo.Widget.Get() };
-		TArray<FUMGWidgetInfo> Result = UUMGToolSet::WrapWidgets(BP, Widgets, UOverlay::StaticClass());
+		TArray<FUMGWidgetInfo> Result = UE::UMGEditor::Tests::Utils()->WrapWidgets(BP, Widgets, UOverlay::StaticClass());
 
 		TestEqual(TEXT("One result"), Result.Num(), 1);
 		if (Result.Num() != 1) return;
@@ -2368,10 +2413,10 @@ void FUMGToolSetTest_WrapWidgets::Define()
 
 	It("Wrapper GUID is registered in the blueprint", [this]()
 	{
-		FUMGWidgetInfo TextInfo = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("GuidText"), nullptr);
+		FUMGWidgetInfo TextInfo = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("GuidText"), nullptr);
 
 		TArray<UWidget*> Widgets = { TextInfo.Widget.Get() };
-		TArray<FUMGWidgetInfo> Result = UUMGToolSet::WrapWidgets(BP, Widgets, UVerticalBox::StaticClass());
+		TArray<FUMGWidgetInfo> Result = UE::UMGEditor::Tests::Utils()->WrapWidgets(BP, Widgets, UVerticalBox::StaticClass());
 
 		TestEqual(TEXT("One wrapper"), Result.Num(), 1);
 		if (Result.Num() == 1 && Result[0].Widget)
@@ -2383,14 +2428,14 @@ void FUMGToolSetTest_WrapWidgets::Define()
 
 	It("Wrapper takes the wrapped widget's original slot position in the parent", [this]()
 	{
-		FUMGWidgetInfo VBoxInfo = UUMGToolSet::AddWidget(BP, UVerticalBox::StaticClass(), TEXT("VBox"), nullptr);
-		FUMGWidgetInfo A = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("A"), VBoxInfo.Widget);
-		FUMGWidgetInfo B = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("B"), VBoxInfo.Widget);
-		FUMGWidgetInfo C = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("C"), VBoxInfo.Widget);
+		FUMGWidgetInfo VBoxInfo = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UVerticalBox::StaticClass(), TEXT("VBox"), nullptr);
+		FUMGWidgetInfo A = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("A"), VBoxInfo.Widget);
+		FUMGWidgetInfo B = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("B"), VBoxInfo.Widget);
+		FUMGWidgetInfo C = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("C"), VBoxInfo.Widget);
 
 		// Wrap B which is at index 1 - wrapper should land at index 1
 		TArray<UWidget*> Widgets = { B.Widget.Get() };
-		TArray<FUMGWidgetInfo> Result = UUMGToolSet::WrapWidgets(BP, Widgets, UHorizontalBox::StaticClass());
+		TArray<FUMGWidgetInfo> Result = UE::UMGEditor::Tests::Utils()->WrapWidgets(BP, Widgets, UHorizontalBox::StaticClass());
 
 		TestEqual(TEXT("One wrapper"), Result.Num(), 1);
 		UPanelWidget* VBox = Cast<UPanelWidget>(VBoxInfo.Widget.Get());
@@ -2405,14 +2450,14 @@ void FUMGToolSetTest_WrapWidgets::Define()
 
 	It("Multiple siblings under the same parent are placed in one wrapper", [this]()
 	{
-		FUMGWidgetInfo VBoxInfo = UUMGToolSet::AddWidget(BP, UVerticalBox::StaticClass(), TEXT("VBox"), nullptr);
-		FUMGWidgetInfo A = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("A"), VBoxInfo.Widget);
-		FUMGWidgetInfo B = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("B"), VBoxInfo.Widget);
-		FUMGWidgetInfo C = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("C"), VBoxInfo.Widget);
+		FUMGWidgetInfo VBoxInfo = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UVerticalBox::StaticClass(), TEXT("VBox"), nullptr);
+		FUMGWidgetInfo A = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("A"), VBoxInfo.Widget);
+		FUMGWidgetInfo B = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("B"), VBoxInfo.Widget);
+		FUMGWidgetInfo C = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("C"), VBoxInfo.Widget);
 
 		// Wrap B and C - one wrapper for both
 		TArray<UWidget*> Widgets = { B.Widget.Get(), C.Widget.Get() };
-		TArray<FUMGWidgetInfo> Result = UUMGToolSet::WrapWidgets(BP, Widgets, UOverlay::StaticClass());
+		TArray<FUMGWidgetInfo> Result = UE::UMGEditor::Tests::Utils()->WrapWidgets(BP, Widgets, UOverlay::StaticClass());
 
 		TestEqual(TEXT("One wrapper for siblings"), Result.Num(), 1);
 		if (Result.Num() != 1) return;
@@ -2441,13 +2486,13 @@ void FUMGToolSetTest_WrapWidgets::Define()
 
 	It("Child of a selected parent is filtered out and not double-wrapped", [this]()
 	{
-		FUMGWidgetInfo VBoxInfo = UUMGToolSet::AddWidget(BP, UVerticalBox::StaticClass(), TEXT("VBox"), nullptr);
-		FUMGWidgetInfo Parent = UUMGToolSet::AddWidget(BP, UHorizontalBox::StaticClass(), TEXT("Parent"), VBoxInfo.Widget);
-		FUMGWidgetInfo Child  = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("Child"), Parent.Widget);
+		FUMGWidgetInfo VBoxInfo = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UVerticalBox::StaticClass(), TEXT("VBox"), nullptr);
+		FUMGWidgetInfo Parent = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UHorizontalBox::StaticClass(), TEXT("Parent"), VBoxInfo.Widget);
+		FUMGWidgetInfo Child  = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("Child"), Parent.Widget);
 
 		// Selecting both parent and its child - child should be silently filtered
 		TArray<UWidget*> Widgets = { Parent.Widget.Get(), Child.Widget.Get() };
-		TArray<FUMGWidgetInfo> Result = UUMGToolSet::WrapWidgets(BP, Widgets, UOverlay::StaticClass());
+		TArray<FUMGWidgetInfo> Result = UE::UMGEditor::Tests::Utils()->WrapWidgets(BP, Widgets, UOverlay::StaticClass());
 
 		TestEqual(TEXT("Only one wrapper (child filtered)"), Result.Num(), 1);
 		if (Result.Num() != 1) return;
@@ -2476,14 +2521,14 @@ void FUMGToolSetTest_WrapWidgets::Define()
 
 	It("Widgets from different parents produce one wrapper per parent", [this]()
 	{
-		FUMGWidgetInfo Root   = UUMGToolSet::AddWidget(BP, UVerticalBox::StaticClass(), TEXT("Root"), nullptr);
-		FUMGWidgetInfo Panel1 = UUMGToolSet::AddWidget(BP, UHorizontalBox::StaticClass(), TEXT("Panel1"), Root.Widget);
-		FUMGWidgetInfo Panel2 = UUMGToolSet::AddWidget(BP, UHorizontalBox::StaticClass(), TEXT("Panel2"), Root.Widget);
-		FUMGWidgetInfo Child1 = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("Child1"), Panel1.Widget);
-		FUMGWidgetInfo Child2 = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("Child2"), Panel2.Widget);
+		FUMGWidgetInfo Root   = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UVerticalBox::StaticClass(), TEXT("Root"), nullptr);
+		FUMGWidgetInfo Panel1 = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UHorizontalBox::StaticClass(), TEXT("Panel1"), Root.Widget);
+		FUMGWidgetInfo Panel2 = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UHorizontalBox::StaticClass(), TEXT("Panel2"), Root.Widget);
+		FUMGWidgetInfo Child1 = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("Child1"), Panel1.Widget);
+		FUMGWidgetInfo Child2 = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("Child2"), Panel2.Widget);
 
 		TArray<UWidget*> Widgets = { Child1.Widget.Get(), Child2.Widget.Get() };
-		TArray<FUMGWidgetInfo> Result = UUMGToolSet::WrapWidgets(BP, Widgets, UOverlay::StaticClass());
+		TArray<FUMGWidgetInfo> Result = UE::UMGEditor::Tests::Utils()->WrapWidgets(BP, Widgets, UOverlay::StaticClass());
 
 		TestEqual(TEXT("Two wrappers (one per parent)"), Result.Num(), 2);
 
@@ -2500,32 +2545,32 @@ void FUMGToolSetTest_WrapWidgets::Define()
 
 	It("Blueprint compiles cleanly after wrapping", [this]()
 	{
-		FUMGWidgetInfo VBoxInfo = UUMGToolSet::AddWidget(BP, UVerticalBox::StaticClass(), TEXT("VBox"), nullptr);
-		FUMGWidgetInfo TextInfo = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("Text"), VBoxInfo.Widget);
+		FUMGWidgetInfo VBoxInfo = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UVerticalBox::StaticClass(), TEXT("VBox"), nullptr);
+		FUMGWidgetInfo TextInfo = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("Text"), VBoxInfo.Widget);
 
 		TArray<UWidget*> Widgets = { TextInfo.Widget.Get() };
-		UUMGToolSet::WrapWidgets(BP, Widgets, UHorizontalBox::StaticClass());
+		UE::UMGEditor::Tests::Utils()->WrapWidgets(BP, Widgets, UHorizontalBox::StaticClass());
 
-		bool bCompiled = UUMGToolSet::CompileWidgetBlueprint(BP);
+		bool bCompiled = UE::UMGEditor::Tests::Utils()->CompileWidgetBlueprint(BP);
 		TestTrue(TEXT("Compiles after wrap"), bCompiled);
 	});
 
 	It("Named slot content is wrapped in place and slot binding transfers to wrapper", [this]()
 	{
-		UWidgetBlueprint* ParentBP = UMGToolSetTest::CreateParentWithNamedSlots(
+		UWidgetBlueprint* ParentBP = UE::UMGEditor::Tests::CreateParentWithNamedSlots(
 			FString::Printf(TEXT("WBP_WrapParent_%d"), TestCounter++), { FName("TestSlot") });
 		if (!TestNotNull(TEXT("ParentBP"), ParentBP)) return;
-		BP = UUMGToolSet::CreateWidgetBlueprint(
-			UMGToolSetTest::TestMountPoint, FString::Printf(TEXT("WBP_WrapChild_%d"), TestCounter++),
+		BP = UE::UMGEditor::Tests::Utils()->CreateWidgetBlueprint(
+			UE::UMGEditor::Tests::TestMountPoint, FString::Printf(TEXT("WBP_WrapChild_%d"), TestCounter++),
 			ParentBP->GeneratedClass.Get());
 		if (!TestNotNull(TEXT("BP"), BP)) return;
 
-		FUMGWidgetInfo SlotInfo = UUMGToolSet::SetNamedSlotContent(
+		FUMGWidgetInfo SlotInfo = UE::UMGEditor::Tests::Utils()->SetNamedSlotContent(
 			BP, FName("TestSlot"), UTextBlock::StaticClass(), FName("SlotText"));
 		TestNotNull(TEXT("Slot content created"), SlotInfo.Widget.Get());
 
 		TArray<UWidget*> Widgets = { SlotInfo.Widget.Get() };
-		TArray<FUMGWidgetInfo> Result = UUMGToolSet::WrapWidgets(BP, Widgets, UVerticalBox::StaticClass());
+		TArray<FUMGWidgetInfo> Result = UE::UMGEditor::Tests::Utils()->WrapWidgets(BP, Widgets, UVerticalBox::StaticClass());
 
 		TestEqual(TEXT("One wrapper created for named slot"), Result.Num(), 1);
 		if (Result.Num() != 1) return;
@@ -2534,7 +2579,7 @@ void FUMGToolSetTest_WrapWidgets::Define()
 		TestTrue(TEXT("Wrapper is VerticalBox"), Wrapper && Wrapper->IsA<UVerticalBox>());
 
 		// The named slot must now point to the wrapper, not the original TextBlock
-		TArray<FUMGNamedSlotEntry> Slots = UUMGToolSet::GetNamedSlots(BP);
+		TArray<FUMGNamedSlotEntry> Slots = UE::UMGEditor::Tests::Utils()->GetNamedSlots(BP);
 		bool bSlotPointsToWrapper = Slots.ContainsByPredicate([&](const FUMGNamedSlotEntry& Entry)
 		{
 			return Entry.SlotName == FName("TestSlot") && Entry.ContentWidget == Wrapper;
@@ -2557,23 +2602,23 @@ void FUMGToolSetTest_WrapWidgets::Define()
 
 	It("Null WidgetBlueprint returns empty array", [this]()
 	{
-		FUMGWidgetInfo TextInfo = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("X"), nullptr);
+		FUMGWidgetInfo TextInfo = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("X"), nullptr);
 		TArray<UWidget*> Widgets = { TextInfo.Widget.Get() };
-		TArray<FUMGWidgetInfo> Result = UUMGToolSet::WrapWidgets(nullptr, Widgets, UVerticalBox::StaticClass());
+		TArray<FUMGWidgetInfo> Result = UE::UMGEditor::Tests::Utils()->WrapWidgets(nullptr, Widgets, UVerticalBox::StaticClass());
 		TestEqual(TEXT("Empty result on null BP"), Result.Num(), 0);
 	});
 
 	It("Null WrapperClass returns empty array", [this]()
 	{
-		FUMGWidgetInfo TextInfo = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("X"), nullptr);
+		FUMGWidgetInfo TextInfo = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("X"), nullptr);
 		TArray<UWidget*> Widgets = { TextInfo.Widget.Get() };
-		TArray<FUMGWidgetInfo> Result = UUMGToolSet::WrapWidgets(BP, Widgets, nullptr);
+		TArray<FUMGWidgetInfo> Result = UE::UMGEditor::Tests::Utils()->WrapWidgets(BP, Widgets, nullptr);
 		TestEqual(TEXT("Empty result on null class"), Result.Num(), 0);
 	});
 
 	It("Empty widgets array returns empty array", [this]()
 	{
-		TArray<FUMGWidgetInfo> Result = UUMGToolSet::WrapWidgets(BP, TArray<UWidget*>{}, UVerticalBox::StaticClass());
+		TArray<FUMGWidgetInfo> Result = UE::UMGEditor::Tests::Utils()->WrapWidgets(BP, TArray<UWidget*>{}, UVerticalBox::StaticClass());
 		TestEqual(TEXT("Empty result on empty array"), Result.Num(), 0);
 	});
 
@@ -2581,31 +2626,31 @@ void FUMGToolSetTest_WrapWidgets::Define()
 
 	It("Widget removed from tree is skipped without crash", [this]()
 	{
-		FUMGWidgetInfo TextInfo = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("ToRemove"), nullptr);
+		FUMGWidgetInfo TextInfo = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("ToRemove"), nullptr);
 		UWidget* RemovedWidget = TextInfo.Widget.Get();
 
 		// Remove the widget from the tree - it has no parent, no named slot host, and is no longer root
-		UUMGToolSet::RemoveWidget(BP, RemovedWidget);
+		UE::UMGEditor::Tests::Utils()->RemoveWidget(BP, RemovedWidget);
 
 		TArray<UWidget*> Widgets = { RemovedWidget };
-		TArray<FUMGWidgetInfo> Result = UUMGToolSet::WrapWidgets(BP, Widgets, UVerticalBox::StaticClass());
+		TArray<FUMGWidgetInfo> Result = UE::UMGEditor::Tests::Utils()->WrapWidgets(BP, Widgets, UVerticalBox::StaticClass());
 		TestEqual(TEXT("Detached widget skipped, no wrapper created"), Result.Num(), 0);
 	});
 
 	It("Single wrapped widget is visible in GetWidgets under the wrapper", [this]()
 	{
-		FUMGWidgetInfo VBoxInfo = UUMGToolSet::AddWidget(BP, UVerticalBox::StaticClass(), TEXT("VBox"), nullptr);
-		FUMGWidgetInfo TextInfo = UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("Text"), VBoxInfo.Widget);
+		FUMGWidgetInfo VBoxInfo = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UVerticalBox::StaticClass(), TEXT("VBox"), nullptr);
+		FUMGWidgetInfo TextInfo = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("Text"), VBoxInfo.Widget);
 
 		TArray<UWidget*> Widgets = { TextInfo.Widget.Get() };
-		TArray<FUMGWidgetInfo> Result = UUMGToolSet::WrapWidgets(BP, Widgets, UHorizontalBox::StaticClass());
+		TArray<FUMGWidgetInfo> Result = UE::UMGEditor::Tests::Utils()->WrapWidgets(BP, Widgets, UHorizontalBox::StaticClass());
 		TestEqual(TEXT("One wrapper"), Result.Num(), 1);
 
-		FUMGWidgetTreeInfo TreeInfo = UUMGToolSet::GetWidgets(BP);
+		FUMGWidgetTreeInfo TreeInfo = UE::UMGEditor::Tests::Utils()->GetWidgets(BP);
 		// Tree should have: VBox, HBox (wrapper), TextBlock - 3 widgets total
 		TestEqual(TEXT("Tree has 3 widgets after wrap"), TreeInfo.Widgets.Num(), 3);
 
-		// Verify parent pointers in tree reflect new hierarchy: VBox → HBox → TextBlock
+		// Verify parent pointers in tree reflect new hierarchy: VBox -> HBox -> TextBlock
 		const FUMGWidgetInfo* HBoxEntry = TreeInfo.Widgets.FindByPredicate([&](const FUMGWidgetInfo& W)
 		{
 			return Result.Num() > 0 && W.Widget == Result[0].Widget;
@@ -2629,48 +2674,32 @@ void FUMGToolSetTest_WrapWidgets::Define()
 }
 
 // ============================================================================
-// Registration Test
-// ============================================================================
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FUMGToolSetTest_Registration,
-	"AIAssistant.Toolsets.UMGToolSet.Registration.ToolsetRegistered",
-	UMGToolSetTest::Flags)
-
-bool FUMGToolSetTest_Registration::RunTest(const FString&)
-{
-	FString Schemas = UToolsetRegistry::GetAllToolsetJsonSchemas();
-	TestTrue(TEXT("UMGToolSet in registry"), Schemas.Contains(TEXT("UMGToolSet")));
-	return true;
-}
-
-// ============================================================================
 // Compile Error Reporting Tests
 // ============================================================================
 
-BEGIN_DEFINE_SPEC(FUMGToolSetTest_CompileErrors,
-	"AIAssistant.Toolsets.UMGToolSet.CompileErrors", UMGToolSetTest::Flags)
+BEGIN_DEFINE_SPEC(FWidgetBlueprintEditorAIToolTest_CompileErrors,
+	"Editor.UMG.WidgetBlueprint.AITool.CompileErrors", UE::UMGEditor::Tests::Flags)
 	int32 TestCounter = 0;
-END_DEFINE_SPEC(FUMGToolSetTest_CompileErrors)
+END_DEFINE_SPEC(FWidgetBlueprintEditorAIToolTest_CompileErrors)
 
-void FUMGToolSetTest_CompileErrors::Define()
+void FWidgetBlueprintEditorAIToolTest_CompileErrors::Define()
 {
 	// One sandbox for the whole spec, so each test creates its assets under names no other test uses
 	BeforeAll([this]()
 	{
-		UMGToolSetTest::RegisterTestMountPoint();
+		UE::UMGEditor::Tests::RegisterTestMountPoint();
 	});
 
 	AfterAll([this]()
 	{
-		UMGToolSetTest::UnregisterTestMountPoint();
+		UE::UMGEditor::Tests::UnregisterTestMountPoint();
 	});
 
 	It("CompileWidgetBlueprint returns false when BindWidget requirements are missing", [this]()
 	{
 
 		// Use test parent class with mandatory BindWidget requirements
-		UClass* TestParent = UUMGTestWidgetWithBindings::StaticClass();
+		UClass* TestParent = UUMGEditorTestWidgetWithBindings::StaticClass();
 
 		// Expect BindWidget warnings (skeleton compile) and errors (full compile) in the log.
 		// The skeleton compile runs with bIsNewlyCreated=true (warnings), then the full compile
@@ -2680,15 +2709,15 @@ void FUMGToolSetTest_CompileErrors::Define()
 
 		// Create BP with parent that has BindWidget, add only a root (not satisfying all requirements)
 		FString BPName = FString::Printf(TEXT("WBP_CompileError_%d"), TestCounter++);
-		UWidgetBlueprint* BP = UUMGToolSet::CreateWidgetBlueprint(
-			UMGToolSetTest::TestMountPoint, BPName,
+		UWidgetBlueprint* BP = UE::UMGEditor::Tests::Utils()->CreateWidgetBlueprint(
+			UE::UMGEditor::Tests::TestMountPoint, BPName,
 			TSubclassOf<UUserWidget>(TestParent));
 		TestNotNull(TEXT("BP created"), BP);
 		if (!BP) return;
-		UUMGToolSet::AddWidget(BP, UVerticalBox::StaticClass(), TEXT("VBox"), nullptr);
+		UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UVerticalBox::StaticClass(), TEXT("VBox"), nullptr);
 
 		// Compile should fail because mandatory BindWidget properties aren't satisfied
-		bool bResult = UUMGToolSet::CompileWidgetBlueprint(BP);
+		bool bResult = UE::UMGEditor::Tests::Utils()->CompileWidgetBlueprint(BP);
 		TestFalse(TEXT("Compile fails with missing BindWidgets"), bResult);
 
 		// Verify BS_Error status is set
@@ -2698,20 +2727,20 @@ void FUMGToolSetTest_CompileErrors::Define()
 	It("CompileWidgetBlueprint error message contains BindWidget property names", [this]()
 	{
 
-		UClass* TestParent = UUMGTestWidgetWithBindings::StaticClass();
+		UClass* TestParent = UUMGEditorTestWidgetWithBindings::StaticClass();
 
 		// Expect BindWidget warnings/errors from skeleton and full compile passes
 		AddExpectedErrorPlain(TEXT("A required widget binding"), EAutomationExpectedErrorFlags::Contains, 0);
 
 		FString BPName = FString::Printf(TEXT("WBP_CompileError_%d"), TestCounter++);
-		UWidgetBlueprint* BP = UUMGToolSet::CreateWidgetBlueprint(
-			UMGToolSetTest::TestMountPoint, BPName,
+		UWidgetBlueprint* BP = UE::UMGEditor::Tests::Utils()->CreateWidgetBlueprint(
+			UE::UMGEditor::Tests::TestMountPoint, BPName,
 			TSubclassOf<UUserWidget>(TestParent));
 		if (!BP) return;
 
-		UUMGToolSet::AddWidget(BP, UVerticalBox::StaticClass(), TEXT("VBox"), nullptr);
+		UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UVerticalBox::StaticClass(), TEXT("VBox"), nullptr);
 
-		bool bResult = UUMGToolSet::CompileWidgetBlueprint(BP);
+		bool bResult = UE::UMGEditor::Tests::Utils()->CompileWidgetBlueprint(BP);
 		TestFalse(TEXT("Compile fails"), bResult);
 
 		// The compiler results should contain BindWidget names like "RequiredText",
@@ -2736,15 +2765,15 @@ void FUMGToolSetTest_CompileErrors::Define()
 	{
 
 		FString BPName = FString::Printf(TEXT("WBP_CompileOk_%d"), TestCounter++);
-		UWidgetBlueprint* BP = UUMGToolSet::CreateWidgetBlueprint(
-			UMGToolSetTest::TestMountPoint, BPName,
+		UWidgetBlueprint* BP = UE::UMGEditor::Tests::Utils()->CreateWidgetBlueprint(
+			UE::UMGEditor::Tests::TestMountPoint, BPName,
 			UUserWidget::StaticClass());
 		TestNotNull(TEXT("BP created"), BP);
 		if (!BP) return;
 
-		UUMGToolSet::AddWidget(BP, UTextBlock::StaticClass(), TEXT("TestText"), nullptr);
+		UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UTextBlock::StaticClass(), TEXT("TestText"), nullptr);
 
-		bool bResult = UUMGToolSet::CompileWidgetBlueprint(BP);
+		bool bResult = UE::UMGEditor::Tests::Utils()->CompileWidgetBlueprint(BP);
 		TestTrue(TEXT("Simple BP compiles successfully"), bResult);
 	});
 
@@ -2753,21 +2782,21 @@ void FUMGToolSetTest_CompileErrors::Define()
 
 		// Verify that clearing bIsNewlyCreated doesn't break normal compilation
 		FString BPName = FString::Printf(TEXT("WBP_ReCompile_%d"), TestCounter++);
-		UWidgetBlueprint* BP = UUMGToolSet::CreateWidgetBlueprint(
-			UMGToolSetTest::TestMountPoint, BPName,
+		UWidgetBlueprint* BP = UE::UMGEditor::Tests::Utils()->CreateWidgetBlueprint(
+			UE::UMGEditor::Tests::TestMountPoint, BPName,
 			UUserWidget::StaticClass());
 		if (!BP) return;
 
-		FUMGWidgetInfo RootPanel = UUMGToolSet::AddWidget(BP, UCanvasPanel::StaticClass(), TEXT("RootPanel"), nullptr);
+		FUMGWidgetInfo RootPanel = UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UCanvasPanel::StaticClass(), TEXT("RootPanel"), nullptr);
 		UPanelWidget* RootPanelWidget = Cast<UPanelWidget>(RootPanel.Widget);
 
 		// First compile
-		bool bFirst = UUMGToolSet::CompileWidgetBlueprint(BP);
+		bool bFirst = UE::UMGEditor::Tests::Utils()->CompileWidgetBlueprint(BP);
 		TestTrue(TEXT("First compile succeeds"), bFirst);
 
 		// Add another widget and compile again
-		UUMGToolSet::AddWidget(BP, UImage::StaticClass(), TEXT("I1"), RootPanelWidget);
-		bool bSecond = UUMGToolSet::CompileWidgetBlueprint(BP);
+		UE::UMGEditor::Tests::Utils()->CreateAndAddWidget(BP, UImage::StaticClass(), TEXT("I1"), RootPanelWidget);
+		bool bSecond = UE::UMGEditor::Tests::Utils()->CompileWidgetBlueprint(BP);
 		TestTrue(TEXT("Second compile succeeds"), bSecond);
 	});
 }

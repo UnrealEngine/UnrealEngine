@@ -17,11 +17,13 @@
 #include "Widgets/InvalidateWidgetReason.h"
 #include "Widgets/SWidget.h"
 
-#if UE_WITH_UMG_DEBUGGING
+static_assert(UE_WITH_UMG_DEBUGGING,
+	"FWidgetLifetimeRecorder drives UE::UMG::FDebugging, which is compiled out of non-editor Shipping and Test builds. "
+	"UMGEditor is editor-only, so this should never fire.");
 
 DEFINE_LOG_CATEGORY_STATIC(LogWidgetLifetime, Log, All);
 
-namespace UE::UMG::Debugging::Private
+namespace UE::UMG::Private
 {
 	/** Every hook fires on a live, fully constructed widget, so every field is safe to read. */
 	static FUMGWidgetLifetimeEvent MakeLifetimeEvent(const UUserWidget& Widget, EUMGWidgetLifetimeEventType EventType)
@@ -60,12 +62,9 @@ namespace UE::UMG::Debugging::Private
 #endif
 }
 
-namespace UE::UMG::Debugging
+FWidgetLifetimeRecorder::~FWidgetLifetimeRecorder()
 {
-FWidgetLifetimeRecorder& FWidgetLifetimeRecorder::Get()
-{
-	static FWidgetLifetimeRecorder Recorder;
-	return Recorder;
+	Stop();
 }
 
 void FWidgetLifetimeRecorder::Start(int32 InBufferSize, bool bInCaptureInvalidations)
@@ -80,17 +79,17 @@ void FWidgetLifetimeRecorder::Start(int32 InBufferSize, bool bInCaptureInvalidat
 	NextSeq = 0;
 	++Epoch;
 
-	ConstructHandle = FDebugging::OnUserWidgetConstructed.AddRaw(this, &FWidgetLifetimeRecorder::OnUserWidgetConstructed);
-	DestructHandle = FDebugging::OnUserWidgetDestructed.AddRaw(this, &FWidgetLifetimeRecorder::OnUserWidgetDestructed);
-	RebuiltHandle = FDebugging::OnUserWidgetRebuilt.AddRaw(this, &FWidgetLifetimeRecorder::OnUserWidgetRebuilt);
-	bCaptureInvalidations = bInCaptureInvalidations;
+	ConstructHandle = UE::UMG::FDebugging::OnUserWidgetConstructed.AddRaw(this, &FWidgetLifetimeRecorder::OnUserWidgetConstructed);
+	DestructHandle = UE::UMG::FDebugging::OnUserWidgetDestructed.AddRaw(this, &FWidgetLifetimeRecorder::OnUserWidgetDestructed);
+	RebuiltHandle = UE::UMG::FDebugging::OnUserWidgetRebuilt.AddRaw(this, &FWidgetLifetimeRecorder::OnUserWidgetRebuilt);
+	bInvalidationCaptureEnabled = bInCaptureInvalidations;
 #if WITH_SLATE_DEBUGGING
-	if (bCaptureInvalidations)
+	if (bInvalidationCaptureEnabled)
 	{
 		InvalidateHandle = FSlateDebugging::WidgetInvalidateEvent.AddRaw(this, &FWidgetLifetimeRecorder::OnSlateWidgetInvalidated);
 	}
 #else
-	if (bCaptureInvalidations)
+	if (bInvalidationCaptureEnabled)
 	{
 		UE_LOGF(LogWidgetLifetime, Warning, "Invalidation capture was requested but WITH_SLATE_DEBUGGING is off in this build; no Invalidated events will be recorded.");
 	}
@@ -98,7 +97,7 @@ void FWidgetLifetimeRecorder::Start(int32 InBufferSize, bool bInCaptureInvalidat
 	bRecording = true;
 
 	UE_LOGF(LogWidgetLifetime, Log, "Widget lifetime logging started (buffer=%d, invalidations=%ls).",
-		BufferCapacity, bCaptureInvalidations ? TEXT("on") : TEXT("off"));
+		BufferCapacity, bInvalidationCaptureEnabled ? TEXT("on") : TEXT("off"));
 }
 
 void FWidgetLifetimeRecorder::Stop()
@@ -112,11 +111,11 @@ void FWidgetLifetimeRecorder::Stop()
 
 	bRecording = false;
 
-	FDebugging::OnUserWidgetConstructed.Remove(ConstructHandle);
+	UE::UMG::FDebugging::OnUserWidgetConstructed.Remove(ConstructHandle);
 	ConstructHandle.Reset();
-	FDebugging::OnUserWidgetDestructed.Remove(DestructHandle);
+	UE::UMG::FDebugging::OnUserWidgetDestructed.Remove(DestructHandle);
 	DestructHandle.Reset();
-	FDebugging::OnUserWidgetRebuilt.Remove(RebuiltHandle);
+	UE::UMG::FDebugging::OnUserWidgetRebuilt.Remove(RebuiltHandle);
 	RebuiltHandle.Reset();
 #if WITH_SLATE_DEBUGGING
 	if (InvalidateHandle.IsValid())
@@ -207,34 +206,34 @@ int32 FWidgetLifetimeRecorder::FindFirstIndexAfterSeq(int64 AfterSeq) const
 	return static_cast<int32>(FMath::Clamp<int64>(Offset, 0, Buffer.Num()));
 }
 
-void FWidgetLifetimeRecorder::OnUserWidgetConstructed(const FDebugging::FUserWidgetLifetimeArgs& Args)
+void FWidgetLifetimeRecorder::OnUserWidgetConstructed(const UE::UMG::FDebugging::FUserWidgetLifetimeArgs& Args)
 {
 	check(IsInGameThread());
 
 	if (Args.UserWidget)
 	{
-		AddEvent(UE::UMG::Debugging::Private::MakeLifetimeEvent(*Args.UserWidget, EUMGWidgetLifetimeEventType::Constructed));
+		AddEvent(UE::UMG::Private::MakeLifetimeEvent(*Args.UserWidget, EUMGWidgetLifetimeEventType::Constructed));
 	}
 }
 
-void FWidgetLifetimeRecorder::OnUserWidgetDestructed(const FDebugging::FUserWidgetLifetimeArgs& Args)
+void FWidgetLifetimeRecorder::OnUserWidgetDestructed(const UE::UMG::FDebugging::FUserWidgetLifetimeArgs& Args)
 {
 	check(IsInGameThread());
 
 	if (Args.UserWidget)
 	{
-		AddEvent(UE::UMG::Debugging::Private::MakeLifetimeEvent(*Args.UserWidget, EUMGWidgetLifetimeEventType::Destructed));
+		AddEvent(UE::UMG::Private::MakeLifetimeEvent(*Args.UserWidget, EUMGWidgetLifetimeEventType::Destructed));
 	}
 }
 
-void FWidgetLifetimeRecorder::OnUserWidgetRebuilt(const FDebugging::FUserWidgetLifetimeArgs& Args)
+void FWidgetLifetimeRecorder::OnUserWidgetRebuilt(const UE::UMG::FDebugging::FUserWidgetLifetimeArgs& Args)
 {
 	check(IsInGameThread());
 
 	// Designer previews are rebuilt too but never reach NativeConstruct; keep them out of the log.
 	if (Args.UserWidget && !Args.UserWidget->IsDesignTime())
 	{
-		AddEvent(UE::UMG::Debugging::Private::MakeLifetimeEvent(*Args.UserWidget, EUMGWidgetLifetimeEventType::Rebuilt));
+		AddEvent(UE::UMG::Private::MakeLifetimeEvent(*Args.UserWidget, EUMGWidgetLifetimeEventType::Rebuilt));
 	}
 }
 
@@ -246,13 +245,13 @@ void FWidgetLifetimeRecorder::OnSlateWidgetInvalidated(const FSlateDebuggingInva
 		return;
 	}
 
-	const UUserWidget* Widget = UE::UMG::Debugging::Private::GetUserWidgetForRoot(Args.WidgetInvalidated);
+	const UUserWidget* Widget = UE::UMG::Private::GetUserWidgetForRoot(Args.WidgetInvalidated);
 	if (!Widget || Widget->IsDesignTime())
 	{
 		return;
 	}
 
-	FUMGWidgetLifetimeEvent Event = UE::UMG::Debugging::Private::MakeLifetimeEvent(*Widget, EUMGWidgetLifetimeEventType::Invalidated);
+	FUMGWidgetLifetimeEvent Event = UE::UMG::Private::MakeLifetimeEvent(*Widget, EUMGWidgetLifetimeEventType::Invalidated);
 	Event.Detail = Args.InvalidateWidgetReason != EInvalidateWidgetReason::None
 		? LexToString(Args.InvalidateWidgetReason)
 		: FString(TEXT("InvalidationRoot"));
@@ -275,6 +274,3 @@ void FWidgetLifetimeRecorder::AddEvent(FUMGWidgetLifetimeEvent&& Event)
 	}
 	Buffer.Add(MoveTemp(Event));
 }
-}
-
-#endif // UE_WITH_UMG_DEBUGGING

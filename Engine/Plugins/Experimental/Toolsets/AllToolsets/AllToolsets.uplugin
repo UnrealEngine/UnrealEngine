@@ -165,10 +165,6 @@
 			"Enabled": true
 		},
 		{
-			"Name": "UMGToolSet",
-			"Enabled": true
-		},
-		{
 			"Name": "WidgetAnimationToolset",
 			"Enabled": true
 		},

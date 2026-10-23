@@ -11,6 +11,7 @@
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
 #include "Debugging/WidgetLifetimeLogTypes.h"
+#include "Debugging/UMGDebuggerSubsystem.h"
 #include "Debugging/WidgetLifetimeRecorder.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/SHeaderRow.h"
@@ -108,7 +109,7 @@ private:
 	int32 FilterPIEInstance = INDEX_NONE;
 
 	/** Applied on the next Start; persisted with the view config. */
-	int32 PendingBufferSize = UE::UMG::Debugging::FWidgetLifetimeRecorder::DefaultBufferSize;
+	int32 PendingBufferSize = FWidgetLifetimeRecorder::DefaultBufferSize;
 	bool bCaptureInvalidations = false;
 
 	FUMGWidgetLifetimeEvent SelectedEvent;

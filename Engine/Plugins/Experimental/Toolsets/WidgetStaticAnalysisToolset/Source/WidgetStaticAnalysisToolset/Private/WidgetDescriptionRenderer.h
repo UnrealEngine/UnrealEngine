@@ -9,7 +9,7 @@ class UWidget;
 class UWidgetBlueprint;
 
 /**
- * Walks a UMG widget tree (via FWidgetBlueprintOperationUtils::WalkWidgetTree) and renders one
+ * Walks a UMG widget tree (via UWidgetBlueprintEditorSubsystem::WalkWidgetTree) and renders one
  * FWidgetDescriptionEntry per widget, plus an optional verbose per-property text
  * description, computing Depth, structured NamedSlotHost, corrected bInherited, and UIComponents
  * fresh for each entry.

@@ -1,10 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "WidgetLifetimeEventTypeNames.h"
+#include "Debugging/WidgetLifetimeEventTypeNames.h"
 
 #include "Misc/CString.h"
 
-namespace UE::UMGToolSet
+namespace UE::UMGEditor
 {
 	namespace Private
 	{

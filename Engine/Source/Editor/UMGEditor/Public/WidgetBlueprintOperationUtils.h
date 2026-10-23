@@ -17,11 +17,10 @@ class FWidgetBlueprintEditor;
 /**
  * Utility functions for programmatic Widget Blueprint manipulation.
  *
+ * Every function forwards to UWidgetBlueprintEditorSubsystem, which holds the logic.
  */
-class FWidgetBlueprintOperationUtils
+class UE_DEPRECATED(5.9, "FWidgetBlueprintOperationUtils was replaced by UWidgetBlueprintEditorSubsystem. Use the subsystem's equivalent function instead; this class will be removed no earlier than two engine versions after 6.0.") FWidgetBlueprintOperationUtils
 {
-	friend class FWidgetBlueprintEditorUtils;
-
 public:
 
 	/**
@@ -228,13 +227,6 @@ public:
 	static UE_API void AddNewContentToNamedSlot(UWidgetBlueprint* WidgetBlueprint, INamedSlotInterface* NamedSlotHost, FName SlotName, UWidget* Content);
 
 	static UE_API void MoveContentToNamedSlot(UWidgetBlueprint* WidgetBlueprint, INamedSlotInterface* NamedSlotHost, FName SlotName, UWidget* Content);
-
-private:
-	static void FixupWidgetBlueprintReferences(UWidgetBlueprint* WidgetBlueprint, UClass* OldClass, UClass* NewWidgetClass, FName VariableName);
-
-	static bool ReplaceWidgetsWithTemplateClass(UWidgetBlueprint* BP, TSet<UWidget*> Widgets, TSharedPtr<FWidgetTemplateClass> TemplateClass, FWidgetBlueprintEditorUtils::EReplaceWidgetNamingMethod NewWidgetNamingMethod);
-
-	static void SetNamedSlotContent(UWidgetBlueprint* WidgetBlueprint, INamedSlotInterface* NamedSlotHost, FName SlotName, UWidget* Content);
 };
 
 #undef UE_API

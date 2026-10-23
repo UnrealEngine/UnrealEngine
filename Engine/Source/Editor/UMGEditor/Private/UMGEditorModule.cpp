@@ -62,6 +62,9 @@
 #include "Widgets/Docking/SDockTab.h"
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
+#include "ToolsetCore/ToolsetRegistration.h"
+#include "WidgetBlueprintEditorSubsystem.h"
+#include "Debugging/UMGDebuggerSubsystem.h"
 
 #define LOCTEXT_NAMESPACE "UMG"
 
@@ -91,6 +94,9 @@ public:
 	{
 		FModuleManager::LoadModuleChecked<IEditorStyleModule>("EditorStyle");
 		FModuleManager::LoadModuleChecked<IUMGModule>("UMG");
+
+		ToolsetRegistration.Emplace(UWidgetBlueprintEditorSubsystem::StaticClass());
+		DebuggerToolsetRegistration.Emplace(UUMGDebuggerSubsystem::StaticClass());
 
 		// Any attempt to use GEditor right now will fail as it hasn't been initialized yet. Waiting for post engine init resolves that.
 		FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FUMGEditorModule::OnPostEngineInit);
@@ -171,6 +177,9 @@ public:
 	/** Called before the module is unloaded, right before the module object is destroyed. */
 	virtual void ShutdownModule() override
 	{
+		ToolsetRegistration.Reset();
+		DebuggerToolsetRegistration.Reset();
+
 		FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 		UE::Editor::PIE::OnStart.RemoveAll(this);
 		UE::Editor::PIE::OnEnd.RemoveAll(this);
@@ -565,6 +574,8 @@ private:
 	}
 
 private:
+	TOptional<UE::Toolset::FToolsetRegistration> ToolsetRegistration;
+	TOptional<UE::Toolset::FToolsetRegistration> DebuggerToolsetRegistration;
 	TSharedPtr<FExtensibilityManager> MenuExtensibilityManager;
 	TSharedPtr<FExtensibilityManager> ToolBarExtensibilityManager;
 	TSharedPtr<FDesignerExtensibilityManager> DesignerExtensibilityManager;

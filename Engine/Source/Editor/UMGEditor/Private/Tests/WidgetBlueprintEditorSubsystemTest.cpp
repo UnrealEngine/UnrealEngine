@@ -1,0 +1,2117 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "UMGEditorTestFlags.h"
+#include "UMGEditorTestWidgets.h"
+
+#include "Blueprint/UserWidget.h"
+#include "Blueprint/WidgetTree.h"
+#include "Components/Border.h"
+#include "Components/Button.h"
+#include "Components/CanvasPanel.h"
+#include "Components/CanvasPanelSlot.h"
+#include "Components/ExpandableArea.h"
+#include "Components/HorizontalBox.h"
+#include "Components/HorizontalBoxSlot.h"
+#include "Components/Image.h"
+#include "Components/NamedSlotInterface.h"
+#include "Components/Overlay.h"
+#include "Components/OverlaySlot.h"
+#include "Components/PanelWidget.h"
+#include "Components/TextBlock.h"
+#include "Components/VerticalBox.h"
+#include "Components/VerticalBoxSlot.h"
+#include "Editor/EditorEngine.h"
+#include "Editor/TransBuffer.h"
+#include "Engine/Blueprint.h"
+#include "Kismet2/BlueprintEditorUtils.h"
+#include "Kismet2/KismetEditorUtilities.h"
+#include "ScopedTransaction.h"
+#include "UObject/Package.h"
+#include "UObject/UnrealType.h"
+#include "WidgetBlueprint.h"
+#include "WidgetBlueprintEditorSubsystem.h"
+
+namespace UE::UMGEditor::Tests::EditorSubsystemPrivate
+{
+	inline int32& NextAssetIndex()
+	{
+		static int32 Index = 0;
+		return Index;
+	}
+
+	inline int32 GetUndoQueueLength()
+	{
+		const UTransBuffer* TransBuffer = GEditor ? Cast<UTransBuffer>(GEditor->Trans) : nullptr;
+		return TransBuffer ? TransBuffer->GetQueueLength() : INDEX_NONE;
+	}
+
+	/** Starts a case from an empty undo queue so entry counts are exact. */
+	inline void ResetUndo()
+	{
+		GEditor->ResetTransaction(FText::GetEmpty());
+	}
+
+	/** Counts the undo entries created since construction. */
+	struct FUndoProbe
+	{
+		FUndoProbe()
+			: Before(GetUndoQueueLength())
+		{
+		}
+
+		int32 NewEntries() const
+		{
+			return GetUndoQueueLength() - Before;
+		}
+
+		int32 Before;
+	};
+
+	/**
+	 * Creates a fresh, uniquely named widget blueprint in the sandbox. The root is left unset unless
+	 * RootClass is given, so cases build the exact tree they need through AddNamed.
+	 */
+	inline UWidgetBlueprint* CreateBlueprint(
+		const TCHAR* Prefix,
+		TSubclassOf<UWidget> RootClass = nullptr,
+		TSubclassOf<UUserWidget> ParentClass = UUserWidget::StaticClass())
+	{
+		const FString AssetName = FString::Printf(TEXT("WBP_%s_%d"), Prefix, NextAssetIndex()++);
+		UPackage* Package = CreatePackage(*(TestMountPoint + AssetName));
+		return UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(
+			Package, FName(*AssetName), BPTYPE_Normal, ParentClass, RootClass);
+	}
+
+	/** Builds the widget with a fixed name and adds it through the production AddWidget path. */
+	inline UWidget* AddNamed(UWidgetBlueprint* Blueprint, TSubclassOf<UWidget> WidgetClass, const TCHAR* Name, UWidget* Parent)
+	{
+		UWidget* Widget = Blueprint->WidgetTree->ConstructWidget<UWidget>(WidgetClass, FName(Name));
+		FText Error;
+		if (!UWidgetBlueprintEditorSubsystem::AddWidget(Blueprint, Widget, Parent, INDEX_NONE, Error))
+		{
+			return nullptr;
+		}
+		return Widget;
+	}
+
+	inline UWidget* AddToSlot(UWidgetBlueprint* Blueprint, UWidget* Host, FName SlotName, TSubclassOf<UWidget> WidgetClass, const TCHAR* Name)
+	{
+		UWidget* Widget = Blueprint->WidgetTree->ConstructWidget<UWidget>(WidgetClass, FName(Name));
+		UWidgetBlueprintEditorSubsystem::AddNewContentToNamedSlot(Blueprint, Cast<INamedSlotInterface>(Host), SlotName, Widget);
+		return Widget;
+	}
+
+	/** Renders "Name(Child,Child,Slot=Content)": panel children in order, then named slot content. */
+	inline FString Describe(UWidget* Widget)
+	{
+		if (!Widget)
+		{
+			return TEXT("<null>");
+		}
+
+		TArray<FString> Parts;
+		if (UPanelWidget* Panel = Cast<UPanelWidget>(Widget))
+		{
+			for (int32 ChildIndex = 0; ChildIndex < Panel->GetChildrenCount(); ++ChildIndex)
+			{
+				Parts.Add(Describe(Panel->GetChildAt(ChildIndex)));
+			}
+		}
+		if (INamedSlotInterface* NamedSlotHost = Cast<INamedSlotInterface>(Widget))
+		{
+			TArray<FName> SlotNames;
+			NamedSlotHost->GetSlotNames(SlotNames);
+			for (const FName& SlotName : SlotNames)
+			{
+				if (UWidget* Content = NamedSlotHost->GetContentForSlot(SlotName))
+				{
+					Parts.Add(FString::Printf(TEXT("%s=%s"), *SlotName.ToString(), *Describe(Content)));
+				}
+			}
+		}
+
+		FString Result = Widget->GetFName().ToString();
+		if (!Parts.IsEmpty())
+		{
+			Result += TEXT("(") + FString::Join(Parts, TEXT(",")) + TEXT(")");
+		}
+		return Result;
+	}
+
+	inline FString DescribeTree(UWidgetBlueprint* Blueprint)
+	{
+		return Describe(Blueprint->WidgetTree->RootWidget);
+	}
+
+	inline UWidget* Find(UWidgetBlueprint* Blueprint, const TCHAR* Name)
+	{
+		return Blueprint->WidgetTree->FindWidget(FName(Name));
+	}
+
+	inline UPanelWidget* FindPanel(UWidgetBlueprint* Blueprint, const TCHAR* Name)
+	{
+		return Cast<UPanelWidget>(Find(Blueprint, Name));
+	}
+
+	/** The subsystem under test. */
+	inline UWidgetBlueprintEditorSubsystem* Utils()
+	{
+		return UWidgetBlueprintEditorSubsystem::Get();
+	}
+
+	/** The rename result as the pass/fail flag. */
+	inline bool Rename(UWidgetBlueprint* Blueprint, UWidget* Widget, const FString& NewDisplayName)
+	{
+		return static_cast<bool>(Utils()->RenameWidget(Blueprint, Widget, NewDisplayName));
+	}
+
+	/** The wrappers WrapWidgets created, without their info records. */
+	inline TArray<UWidget*> Wrap(UWidgetBlueprint* Blueprint, const TArray<UWidget*>& Widgets, TSubclassOf<UPanelWidget> WrapperClass)
+	{
+		TArray<UWidget*> Wrappers;
+		for (const FUMGWidgetInfo& Info : Utils()->WrapWidgets(Blueprint, Widgets, WrapperClass))
+		{
+			Wrappers.Add(Info.Widget);
+		}
+		return Wrappers;
+	}
+}
+
+namespace OpTest = UE::UMGEditor::Tests::EditorSubsystemPrivate;
+
+// ============================================================================
+// CreateWidgetBlueprint
+// ============================================================================
+
+BEGIN_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_CreateWidgetBlueprint,
+	"Editor.UMG.WidgetBlueprint.EditorSubsystem.CreateWidgetBlueprint", UE::UMGEditor::Tests::Flags)
+END_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_CreateWidgetBlueprint)
+
+void FWidgetBlueprintEditorSubsystemSpec_CreateWidgetBlueprint::Define()
+{
+	BeforeAll([this]()
+	{
+		UE::UMGEditor::Tests::RegisterTestMountPoint();
+	});
+
+	AfterAll([this]()
+	{
+		UE::UMGEditor::Tests::UnregisterTestMountPoint();
+	});
+
+	It("returns null for a null outer, a None name or a null parent class", [this]()
+	{
+		UPackage* Package = CreatePackage(*(UE::UMGEditor::Tests::TestMountPoint + TEXT("WBP_CreateRejected")));
+		TestNull(TEXT("null outer"), UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(nullptr, FName("X"), BPTYPE_Normal, UUserWidget::StaticClass()));
+		TestNull(TEXT("None name"), UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(Package, NAME_None, BPTYPE_Normal, UUserWidget::StaticClass()));
+		TestNull(TEXT("null parent class"), UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(Package, FName("X"), BPTYPE_Normal, TSubclassOf<UUserWidget>()));
+	});
+
+	It("creates a compiled blueprint with no root when no root class is given", [this]()
+	{
+		OpTest::ResetUndo();
+		const OpTest::FUndoProbe Probe;
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("CreateNoRoot"));
+		TestNotNull(TEXT("blueprint"), Blueprint);
+		if (!Blueprint)
+		{
+			return;
+		}
+		TestTrue(TEXT("parent class"), Blueprint->ParentClass == UUserWidget::StaticClass());
+		TestNotNull(TEXT("generated class"), Blueprint->GeneratedClass.Get());
+		TestNotNull(TEXT("widget tree"), Blueprint->WidgetTree.Get());
+		TestNull(TEXT("no root"), Blueprint->WidgetTree->RootWidget.Get());
+		TestTrue(TEXT("is a WidgetBlueprint"), Blueprint->GetClass() == UWidgetBlueprint::StaticClass());
+		TestEqual(TEXT("undo entries created by CreateWidgetBlueprint"), Probe.NewEntries(), 0);
+	});
+
+	It("creates the requested panel root", [this]()
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("CreateRoot"), UVerticalBox::StaticClass());
+		TestNotNull(TEXT("blueprint"), Blueprint);
+		if (Blueprint)
+		{
+			TestTrue(TEXT("root is a vertical box"), Blueprint->WidgetTree->RootWidget && Blueprint->WidgetTree->RootWidget->GetClass() == UVerticalBox::StaticClass());
+		}
+	});
+
+	It("ignores a root class that is not a panel", [this]()
+	{
+		// Pinned as-is: the root class is filtered through TSubclassOf<UPanelWidget>, so a text block leaves the root unset.
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("CreateNonPanelRoot"), UTextBlock::StaticClass());
+		TestNotNull(TEXT("blueprint"), Blueprint);
+		if (Blueprint)
+		{
+			TestNull(TEXT("no root"), Blueprint->WidgetTree->RootWidget.Get());
+		}
+	});
+
+	It("honors a custom parent class", [this]()
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("CreateParent"), nullptr, UUMGEditorTestWidgetWithBindings::StaticClass());
+		TestNotNull(TEXT("blueprint"), Blueprint);
+		if (Blueprint)
+		{
+			TestTrue(TEXT("parent class"), Blueprint->ParentClass == UUMGEditorTestWidgetWithBindings::StaticClass());
+		}
+	});
+
+	It("still creates the blueprint when bRegisterAndCompile is false", [this]()
+	{
+		UPackage* Package = CreatePackage(*(UE::UMGEditor::Tests::TestMountPoint + TEXT("WBP_CreateNoCompile")));
+		UWidgetBlueprint* Blueprint = UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(
+			Package, FName("WBP_CreateNoCompile"), BPTYPE_Normal, UUserWidget::StaticClass(), UCanvasPanel::StaticClass(), NAME_None, false);
+		TestNotNull(TEXT("blueprint"), Blueprint);
+		if (Blueprint)
+		{
+			TestTrue(TEXT("root is a canvas"), Blueprint->WidgetTree->RootWidget && Blueprint->WidgetTree->RootWidget->IsA<UCanvasPanel>());
+		}
+	});
+}
+
+// ============================================================================
+// CanAddToParent
+// ============================================================================
+
+BEGIN_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_CanAddToParent,
+	"Editor.UMG.WidgetBlueprint.EditorSubsystem.CanAddToParent", UE::UMGEditor::Tests::Flags)
+END_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_CanAddToParent)
+
+void FWidgetBlueprintEditorSubsystemSpec_CanAddToParent::Define()
+{
+	BeforeAll([this]()
+	{
+		UE::UMGEditor::Tests::RegisterTestMountPoint();
+	});
+
+	AfterAll([this]()
+	{
+		UE::UMGEditor::Tests::UnregisterTestMountPoint();
+	});
+
+	It("accepts a null parent while the tree has no root", [this]()
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("CanAddEmpty"));
+		FText Error;
+		TestTrue(TEXT("result"), UWidgetBlueprintEditorSubsystem::CanAddToParent(Blueprint, nullptr, Error));
+		TestTrue(TEXT("error untouched"), Error.IsEmpty());
+	});
+
+	It("rejects a null parent once a root exists", [this]()
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("CanAddRooted"));
+		OpTest::AddNamed(Blueprint, UCanvasPanel::StaticClass(), TEXT("Root"), nullptr);
+		FText Error;
+		TestFalse(TEXT("result"), UWidgetBlueprintEditorSubsystem::CanAddToParent(Blueprint, nullptr, Error));
+		TestEqual(TEXT("error"), Error.ToString(), TEXT("Widget can't have children."));
+	});
+
+	It("rejects a parent that is not a panel", [this]()
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("CanAddLeaf"));
+		UWidget* Root = OpTest::AddNamed(Blueprint, UCanvasPanel::StaticClass(), TEXT("Root"), nullptr);
+		UWidget* Text = OpTest::AddNamed(Blueprint, UTextBlock::StaticClass(), TEXT("Leaf"), Root);
+		FText Error;
+		TestFalse(TEXT("result"), UWidgetBlueprintEditorSubsystem::CanAddToParent(Blueprint, Text, Error));
+		TestEqual(TEXT("error"), Error.ToString(), TEXT("Widget can't have children."));
+	});
+
+	It("rejects a single-child panel that is already full", [this]()
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("CanAddFull"));
+		UWidget* Root = OpTest::AddNamed(Blueprint, UCanvasPanel::StaticClass(), TEXT("Root"), nullptr);
+		UWidget* Border = OpTest::AddNamed(Blueprint, UBorder::StaticClass(), TEXT("Border"), Root);
+		OpTest::AddNamed(Blueprint, UTextBlock::StaticClass(), TEXT("Child"), Border);
+		FText Error;
+		TestFalse(TEXT("result"), UWidgetBlueprintEditorSubsystem::CanAddToParent(Blueprint, Border, Error));
+		TestEqual(TEXT("error"), Error.ToString(), TEXT("Widget can't accept additional children."));
+	});
+
+	It("accepts a panel with room and creates no undo entry", [this]()
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("CanAddRoom"));
+		UWidget* Root = OpTest::AddNamed(Blueprint, UCanvasPanel::StaticClass(), TEXT("Root"), nullptr);
+		UWidget* EmptyBorder = OpTest::AddNamed(Blueprint, UBorder::StaticClass(), TEXT("EmptyBorder"), Root);
+		OpTest::ResetUndo();
+		const OpTest::FUndoProbe Probe;
+		FText Error;
+		TestTrue(TEXT("canvas"), UWidgetBlueprintEditorSubsystem::CanAddToParent(Blueprint, Root, Error));
+		TestTrue(TEXT("empty border"), UWidgetBlueprintEditorSubsystem::CanAddToParent(Blueprint, EmptyBorder, Error));
+		TestTrue(TEXT("error untouched"), Error.IsEmpty());
+		TestEqual(TEXT("undo entries"), Probe.NewEntries(), 0);
+	});
+}
+
+// ============================================================================
+// AddWidget
+// ============================================================================
+
+BEGIN_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_AddWidget,
+	"Editor.UMG.WidgetBlueprint.EditorSubsystem.AddWidget", UE::UMGEditor::Tests::Flags)
+END_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_AddWidget)
+
+void FWidgetBlueprintEditorSubsystemSpec_AddWidget::Define()
+{
+	BeforeAll([this]()
+	{
+		UE::UMGEditor::Tests::RegisterTestMountPoint();
+	});
+
+	AfterAll([this]()
+	{
+		UE::UMGEditor::Tests::UnregisterTestMountPoint();
+	});
+
+	It("rejects a null blueprint", [this]()
+	{
+		FText Error;
+		TestFalse(TEXT("result"), UWidgetBlueprintEditorSubsystem::AddWidget(nullptr, nullptr, nullptr, INDEX_NONE, Error));
+		TestEqual(TEXT("error"), Error.ToString(), TEXT("Can't add widget without a valid WidgetBlueprint to add to."));
+	});
+
+	It("rejects a null widget", [this]()
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("AddNullWidget"));
+		FText Error;
+		TestFalse(TEXT("result"), UWidgetBlueprintEditorSubsystem::AddWidget(Blueprint, nullptr, nullptr, INDEX_NONE, Error));
+		TestEqual(TEXT("error"), Error.ToString(), TEXT("The widget instance to add is not valid."));
+	});
+
+	It("sets the root in one undo entry and undo clears it", [this]()
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("AddRoot"));
+		UWidget* Root = Blueprint->WidgetTree->ConstructWidget<UWidget>(UCanvasPanel::StaticClass(), FName("Root"));
+		OpTest::ResetUndo();
+		const OpTest::FUndoProbe Probe;
+		FText Error;
+		TestTrue(TEXT("result"), UWidgetBlueprintEditorSubsystem::AddWidget(Blueprint, Root, nullptr, INDEX_NONE, Error));
+		TestEqual(TEXT("undo entries"), Probe.NewEntries(), 1);
+		TestTrue(TEXT("root set"), Blueprint->WidgetTree->RootWidget == Root);
+		TestEqual(TEXT("tree"), OpTest::DescribeTree(Blueprint), TEXT("Root"));
+
+		TestTrue(TEXT("undo"), GEditor->UndoTransaction());
+		TestNull(TEXT("root cleared by undo"), Blueprint->WidgetTree->RootWidget.Get());
+	});
+
+	It("appends to a panel, inserts at an index, and undo removes the last add", [this]()
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("AddChild"));
+		UWidget* Root = OpTest::AddNamed(Blueprint, UCanvasPanel::StaticClass(), TEXT("Root"), nullptr);
+		OpTest::AddNamed(Blueprint, UTextBlock::StaticClass(), TEXT("A"), Root);
+		OpTest::AddNamed(Blueprint, UTextBlock::StaticClass(), TEXT("B"), Root);
+		UWidget* Inserted = Blueprint->WidgetTree->ConstructWidget<UWidget>(UImage::StaticClass(), FName("Inserted"));
+
+		OpTest::ResetUndo();
+		const OpTest::FUndoProbe Probe;
+		FText Error;
+		TestTrue(TEXT("insert result"), UWidgetBlueprintEditorSubsystem::AddWidget(Blueprint, Inserted, Root, 1, Error));
+		TestEqual(TEXT("insert undo entries"), Probe.NewEntries(), 1);
+		TestEqual(TEXT("after insert"), OpTest::DescribeTree(Blueprint), TEXT("Root(A,Inserted,B)"));
+		// Built late on purpose: the compile after the first add trashes widgets that are not yet in the tree.
+		UWidget* Appended = Blueprint->WidgetTree->ConstructWidget<UWidget>(UImage::StaticClass(), FName("Appended"));
+		TestTrue(TEXT("append result"), UWidgetBlueprintEditorSubsystem::AddWidget(Blueprint, Appended, Root, INDEX_NONE, Error));
+		TestEqual(TEXT("total undo entries"), Probe.NewEntries(), 2);
+		TestEqual(TEXT("after append"), OpTest::DescribeTree(Blueprint), TEXT("Root(A,Inserted,B,Appended)"));
+		TestTrue(TEXT("slot is a canvas slot"), Appended->Slot && Appended->Slot->IsA<UCanvasPanelSlot>());
+
+		TestTrue(TEXT("undo"), GEditor->UndoTransaction());
+		TestEqual(TEXT("after undo"), OpTest::DescribeTree(Blueprint), TEXT("Root(A,Inserted,B)"));
+	});
+
+	It("rejects a second root and discards the transient widget with no undo entry", [this]()
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("AddSecondRoot"));
+		OpTest::AddNamed(Blueprint, UCanvasPanel::StaticClass(), TEXT("Root"), nullptr);
+		UWidget* Extra = Blueprint->WidgetTree->ConstructWidget<UWidget>(UTextBlock::StaticClass(), FName("Extra"));
+		OpTest::ResetUndo();
+		const OpTest::FUndoProbe Probe;
+		FText Error;
+		TestFalse(TEXT("result"), UWidgetBlueprintEditorSubsystem::AddWidget(Blueprint, Extra, nullptr, INDEX_NONE, Error));
+		TestEqual(TEXT("error"), Error.ToString(), TEXT("Widget can't have children."));
+		TestEqual(TEXT("tree"), OpTest::DescribeTree(Blueprint), TEXT("Root"));
+		TestTrue(TEXT("rejected widget moved to the transient package"), Extra->GetOutermost() == GetTransientPackage());
+		TestEqual(TEXT("undo entries"), Probe.NewEntries(), 0);
+	});
+
+	It("rejects a non-panel parent and a full panel", [this]()
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("AddRejected"));
+		UWidget* Root = OpTest::AddNamed(Blueprint, UCanvasPanel::StaticClass(), TEXT("Root"), nullptr);
+		UWidget* Text = OpTest::AddNamed(Blueprint, UTextBlock::StaticClass(), TEXT("Leaf"), Root);
+		UWidget* Border = OpTest::AddNamed(Blueprint, UBorder::StaticClass(), TEXT("Border"), Root);
+		OpTest::AddNamed(Blueprint, UTextBlock::StaticClass(), TEXT("Child"), Border);
+		UWidget* ToLeaf = Blueprint->WidgetTree->ConstructWidget<UWidget>(UImage::StaticClass(), FName("ToLeaf"));
+		UWidget* ToBorder = Blueprint->WidgetTree->ConstructWidget<UWidget>(UImage::StaticClass(), FName("ToBorder"));
+
+		OpTest::ResetUndo();
+		const OpTest::FUndoProbe Probe;
+		FText Error;
+		TestFalse(TEXT("leaf parent"), UWidgetBlueprintEditorSubsystem::AddWidget(Blueprint, ToLeaf, Text, INDEX_NONE, Error));
+		TestEqual(TEXT("leaf error"), Error.ToString(), TEXT("Widget can't have children."));
+		TestFalse(TEXT("full parent"), UWidgetBlueprintEditorSubsystem::AddWidget(Blueprint, ToBorder, Border, INDEX_NONE, Error));
+		TestEqual(TEXT("full error"), Error.ToString(), TEXT("Widget can't accept additional children."));
+		TestEqual(TEXT("tree"), OpTest::DescribeTree(Blueprint), TEXT("Root(Leaf,Border(Child))"));
+		TestEqual(TEXT("undo entries"), Probe.NewEntries(), 0);
+	});
+}
+
+// ============================================================================
+// CreateWidgetFromAsset and CreateWidgetFromClass
+// ============================================================================
+
+BEGIN_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_CreateWidgetFromAsset,
+	"Editor.UMG.WidgetBlueprint.EditorSubsystem.CreateWidgetFromAsset", UE::UMGEditor::Tests::Flags)
+END_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_CreateWidgetFromAsset)
+
+void FWidgetBlueprintEditorSubsystemSpec_CreateWidgetFromAsset::Define()
+{
+	BeforeAll([this]()
+	{
+		UE::UMGEditor::Tests::RegisterTestMountPoint();
+	});
+
+	AfterAll([this]()
+	{
+		UE::UMGEditor::Tests::UnregisterTestMountPoint();
+	});
+
+	It("rejects a null blueprint", [this]()
+	{
+		FText Error;
+		UWidget* Result = UWidgetBlueprintEditorSubsystem::CreateWidgetFromAsset(nullptr, FAssetData(), nullptr, Error);
+		TestNull(TEXT("result"), Result);
+		TestEqual(TEXT("error"), Error.ToString(), TEXT("Widget blueprint is invalid. Can't construct a widget without a widget blueprint"));
+	});
+
+	It("rejects an asset class that is not a widget, blueprint or image", [this]()
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("AssetUnsupported"));
+		const FAssetData ActorAsset(TEXT("/Script/Engine"), TEXT("/Script/Engine.Actor"), FTopLevelAssetPath(TEXT("/Script/CoreUObject"), TEXT("Class")));
+		FText Error;
+		UWidget* Result = UWidgetBlueprintEditorSubsystem::CreateWidgetFromAsset(Blueprint, ActorAsset, nullptr, Error);
+		TestNull(TEXT("result"), Result);
+		TestEqual(TEXT("error"), Error.ToString(), TEXT("Can't construct a widget using the passed class because it is unsupported."));
+	});
+
+	It("creates a widget from a code class asset in the blueprint's tree", [this]()
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("AssetCodeClass"));
+		const FAssetData TextAsset(TEXT("/Script/UMG"), TEXT("/Script/UMG.TextBlock"), FTopLevelAssetPath(TEXT("/Script/CoreUObject"), TEXT("Class")));
+		FText Error;
+		UWidget* Result = UWidgetBlueprintEditorSubsystem::CreateWidgetFromAsset(Blueprint, TextAsset, nullptr, Error);
+		TestNotNull(TEXT("result"), Result);
+		if (Result)
+		{
+			TestTrue(TEXT("class"), Result->GetClass() == UTextBlock::StaticClass());
+			TestTrue(TEXT("outer is the blueprint's tree"), Result->GetOuter() == Blueprint->WidgetTree);
+			TestNull(TEXT("not attached to the tree yet"), OpTest::Find(Blueprint, *Result->GetName()));
+		}
+		TestTrue(TEXT("error untouched"), Error.IsEmpty());
+	});
+
+	It("returns null without an error when a blueprint is dropped into itself", [this]()
+	{
+		// Pinned as-is: the self-reference check leaves the widget null and does not set OutErrorMessage.
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("AssetSelf"));
+		FText Error;
+		UWidget* Result = UWidgetBlueprintEditorSubsystem::CreateWidgetFromAsset(Blueprint, FAssetData(Blueprint), nullptr, Error);
+		TestNull(TEXT("result"), Result);
+		TestTrue(TEXT("error untouched"), Error.IsEmpty());
+	});
+
+	It("creates a user widget from another widget blueprint asset", [this]()
+	{
+		UWidgetBlueprint* Host = OpTest::CreateBlueprint(TEXT("AssetHost"));
+		UWidgetBlueprint* Other = OpTest::CreateBlueprint(TEXT("AssetOther"), UCanvasPanel::StaticClass());
+		FText Error;
+		UWidget* Result = UWidgetBlueprintEditorSubsystem::CreateWidgetFromAsset(Host, FAssetData(Other), nullptr, Error);
+		TestNotNull(TEXT("result"), Result);
+		if (Result)
+		{
+			TestTrue(TEXT("is a user widget of the other blueprint's class"), Result->GetClass() == Other->GeneratedClass.Get());
+			TestTrue(TEXT("outer is the host's tree"), Result->GetOuter() == Host->WidgetTree);
+		}
+	});
+
+	It("builds into an explicitly supplied widget tree", [this]()
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("AssetExplicitTree"));
+		UWidgetBlueprint* TreeOwner = OpTest::CreateBlueprint(TEXT("AssetTreeOwner"));
+		const FAssetData TextAsset(TEXT("/Script/UMG"), TEXT("/Script/UMG.TextBlock"), FTopLevelAssetPath(TEXT("/Script/CoreUObject"), TEXT("Class")));
+		FText Error;
+		UWidget* Result = UWidgetBlueprintEditorSubsystem::CreateWidgetFromAsset(Blueprint, TextAsset, TreeOwner->WidgetTree, Error);
+		TestNotNull(TEXT("result"), Result);
+		if (Result)
+		{
+			TestTrue(TEXT("outer is the supplied tree"), Result->GetOuter() == TreeOwner->WidgetTree);
+		}
+	});
+
+	// CreateWidgetFromAsset with a class path that cannot be resolved is not covered: that branch calls ensure(false),
+	// which fails the automation test.
+}
+
+BEGIN_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_CreateWidgetFromClass,
+	"Editor.UMG.WidgetBlueprint.EditorSubsystem.CreateWidgetFromClass", UE::UMGEditor::Tests::Flags)
+END_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_CreateWidgetFromClass)
+
+void FWidgetBlueprintEditorSubsystemSpec_CreateWidgetFromClass::Define()
+{
+	BeforeAll([this]()
+	{
+		UE::UMGEditor::Tests::RegisterTestMountPoint();
+	});
+
+	AfterAll([this]()
+	{
+		UE::UMGEditor::Tests::UnregisterTestMountPoint();
+	});
+
+	It("rejects a null blueprint, a null class and an abstract class", [this]()
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("FromClassRejects"));
+		FText Error;
+		TestNull(TEXT("null blueprint"), UWidgetBlueprintEditorSubsystem::CreateWidgetFromClass(nullptr, UTextBlock::StaticClass(), false, Error));
+		TestEqual(TEXT("null blueprint error"), Error.ToString(), TEXT("Widget blueprint is invalid. Can't construct a widget without a widget blueprint"));
+		TestNull(TEXT("null class"), UWidgetBlueprintEditorSubsystem::CreateWidgetFromClass(Blueprint, TSubclassOf<UWidget>(), false, Error));
+		TestEqual(TEXT("null class error"), Error.ToString(), TEXT("Widget class is invalid. Can't construct a widget without a class"));
+		TestNull(TEXT("abstract class"), UWidgetBlueprintEditorSubsystem::CreateWidgetFromClass(Blueprint, UPanelWidget::StaticClass(), false, Error));
+		TestEqual(TEXT("abstract error"), Error.ToString(), TEXT("Can't construct a widget from an abstract or deprecated class."));
+	});
+
+	It("rejects a user widget of the blueprint's own class", [this]()
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("FromClassCircular"));
+		FText Error;
+		UWidget* Result = UWidgetBlueprintEditorSubsystem::CreateWidgetFromClass(Blueprint, Blueprint->GeneratedClass.Get(), false, Error);
+		TestNull(TEXT("result"), Result);
+		TestEqual(TEXT("error"), Error.ToString(), TEXT("Circular dependency detected. Can't construct a widget in the widget blueprint"));
+	});
+
+	It("constructs an unattached widget in the blueprint's tree", [this]()
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("FromClassHappy"));
+		FText Error;
+		UWidget* Result = UWidgetBlueprintEditorSubsystem::CreateWidgetFromClass(Blueprint, UTextBlock::StaticClass(), true, Error);
+		TestNotNull(TEXT("result"), Result);
+		if (Result)
+		{
+			TestTrue(TEXT("outer is the tree"), Result->GetOuter() == Blueprint->WidgetTree);
+			TestNull(TEXT("not in the tree yet"), Blueprint->WidgetTree->RootWidget.Get());
+		}
+		TestTrue(TEXT("error untouched"), Error.IsEmpty());
+	});
+}
+
+// ============================================================================
+// IsParentChildCycleFree
+// ============================================================================
+
+BEGIN_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_IsParentChildCycleFree,
+	"Editor.UMG.WidgetBlueprint.EditorSubsystem.IsParentChildCycleFree", UE::UMGEditor::Tests::Flags)
+END_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_IsParentChildCycleFree)
+
+void FWidgetBlueprintEditorSubsystemSpec_IsParentChildCycleFree::Define()
+{
+	BeforeAll([this]()
+	{
+		UE::UMGEditor::Tests::RegisterTestMountPoint();
+	});
+
+	AfterAll([this]()
+	{
+		UE::UMGEditor::Tests::UnregisterTestMountPoint();
+	});
+
+	It("reports cycles only when the parent is the child or one of its descendants", [this]()
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("Cycle"));
+		UWidget* Root = OpTest::AddNamed(Blueprint, UCanvasPanel::StaticClass(), TEXT("Root"), nullptr);
+		UWidget* Branch = OpTest::AddNamed(Blueprint, UVerticalBox::StaticClass(), TEXT("Branch"), Root);
+		UWidget* Leaf = OpTest::AddNamed(Blueprint, UTextBlock::StaticClass(), TEXT("Leaf"), Branch);
+		UWidget* Sibling = OpTest::AddNamed(Blueprint, UVerticalBox::StaticClass(), TEXT("Sibling"), Root);
+
+		TestTrue(TEXT("null blueprint"), UWidgetBlueprintEditorSubsystem::IsParentChildCycleFree(nullptr, Branch, Leaf));
+		TestTrue(TEXT("null child"), UWidgetBlueprintEditorSubsystem::IsParentChildCycleFree(Blueprint, nullptr, Leaf));
+		TestTrue(TEXT("null parent"), UWidgetBlueprintEditorSubsystem::IsParentChildCycleFree(Blueprint, Branch, nullptr));
+		TestFalse(TEXT("widget as its own parent"), UWidgetBlueprintEditorSubsystem::IsParentChildCycleFree(Blueprint, Branch, Branch));
+		TestFalse(TEXT("descendant as parent"), UWidgetBlueprintEditorSubsystem::IsParentChildCycleFree(Blueprint, Root, Leaf));
+		TestTrue(TEXT("ancestor as parent"), UWidgetBlueprintEditorSubsystem::IsParentChildCycleFree(Blueprint, Leaf, Root));
+		TestTrue(TEXT("unrelated branch"), UWidgetBlueprintEditorSubsystem::IsParentChildCycleFree(Blueprint, Branch, Sibling));
+	});
+}
+
+// ============================================================================
+// MoveWidget
+// ============================================================================
+
+BEGIN_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_MoveWidget,
+	"Editor.UMG.WidgetBlueprint.EditorSubsystem.MoveWidget", UE::UMGEditor::Tests::Flags)
+	UWidgetBlueprint* Blueprint = nullptr;
+END_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_MoveWidget)
+
+void FWidgetBlueprintEditorSubsystemSpec_MoveWidget::Define()
+{
+	BeforeAll([this]()
+	{
+		UE::UMGEditor::Tests::RegisterTestMountPoint();
+	});
+
+	AfterAll([this]()
+	{
+		UE::UMGEditor::Tests::UnregisterTestMountPoint();
+	});
+
+	// Root(Canvas)( P1(Vertical)(A,B,C), P2(Horizontal), Full(Border)(Inner) )
+	BeforeEach([this]()
+	{
+		Blueprint = OpTest::CreateBlueprint(TEXT("Move"));
+		UWidget* Root = OpTest::AddNamed(Blueprint, UCanvasPanel::StaticClass(), TEXT("Root"), nullptr);
+		UWidget* P1 = OpTest::AddNamed(Blueprint, UVerticalBox::StaticClass(), TEXT("P1"), Root);
+		OpTest::AddNamed(Blueprint, UTextBlock::StaticClass(), TEXT("A"), P1);
+		OpTest::AddNamed(Blueprint, UTextBlock::StaticClass(), TEXT("B"), P1);
+		OpTest::AddNamed(Blueprint, UTextBlock::StaticClass(), TEXT("C"), P1);
+		OpTest::AddNamed(Blueprint, UHorizontalBox::StaticClass(), TEXT("P2"), Root);
+		UWidget* Full = OpTest::AddNamed(Blueprint, UBorder::StaticClass(), TEXT("Full"), Root);
+		OpTest::AddNamed(Blueprint, UTextBlock::StaticClass(), TEXT("Inner"), Full);
+		OpTest::ResetUndo();
+	});
+
+	AfterEach([this]()
+	{
+		Blueprint = nullptr;
+	});
+
+	It("rejects null arguments", [this]()
+	{
+		FText Error;
+		TestFalse(TEXT("null blueprint"), UWidgetBlueprintEditorSubsystem::MoveWidget(nullptr, OpTest::Find(Blueprint, TEXT("A")), OpTest::FindPanel(Blueprint, TEXT("P2")), INDEX_NONE, Error));
+		TestEqual(TEXT("error"), Error.ToString(), TEXT("A valid widget instance, parent instance, and widget blueprint is required to move a widget."));
+		Error = FText::GetEmpty();
+		TestFalse(TEXT("null widget"), UWidgetBlueprintEditorSubsystem::MoveWidget(Blueprint, nullptr, OpTest::FindPanel(Blueprint, TEXT("P2")), INDEX_NONE, Error));
+		TestFalse(TEXT("error set"), Error.IsEmpty());
+		Error = FText::GetEmpty();
+		TestFalse(TEXT("null parent"), UWidgetBlueprintEditorSubsystem::MoveWidget(Blueprint, OpTest::Find(Blueprint, TEXT("A")), nullptr, INDEX_NONE, Error));
+		TestFalse(TEXT("error set"), Error.IsEmpty());
+	});
+
+	It("rejects a parent that cannot take more children", [this]()
+	{
+		FText Error;
+		const OpTest::FUndoProbe Probe;
+		TestFalse(TEXT("result"), UWidgetBlueprintEditorSubsystem::MoveWidget(Blueprint, OpTest::Find(Blueprint, TEXT("A")), OpTest::FindPanel(Blueprint, TEXT("Full")), INDEX_NONE, Error));
+		TestEqual(TEXT("error"), Error.ToString(), TEXT("Widget can't accept additional children."));
+		TestEqual(TEXT("tree"), OpTest::DescribeTree(Blueprint), TEXT("Root(P1(A,B,C),P2,Full(Inner))"));
+		TestEqual(TEXT("undo entries"), Probe.NewEntries(), 0);
+	});
+
+	It("rejects making a widget a child of its own descendant", [this]()
+	{
+		FText Error;
+		UWidget* Nested = OpTest::AddNamed(Blueprint, UVerticalBox::StaticClass(), TEXT("Nested"), OpTest::FindPanel(Blueprint, TEXT("P1")));
+		TestFalse(TEXT("result"), UWidgetBlueprintEditorSubsystem::MoveWidget(Blueprint, OpTest::Find(Blueprint, TEXT("P1")), Cast<UPanelWidget>(Nested), INDEX_NONE, Error));
+		TestEqual(TEXT("error"), Error.ToString(), TEXT("Can't make widget a child of its children."));
+		TestEqual(TEXT("tree"), OpTest::DescribeTree(Blueprint), TEXT("Root(P1(A,B,C,Nested),P2,Full(Inner))"));
+	});
+
+	It("re-parents with the new slot type and relies on the caller for undo", [this]()
+	{
+		FText Error;
+		const OpTest::FUndoProbe Probe;
+		UWidget* A = OpTest::Find(Blueprint, TEXT("A"));
+		TestTrue(TEXT("result"), UWidgetBlueprintEditorSubsystem::MoveWidget(Blueprint, A, OpTest::FindPanel(Blueprint, TEXT("P2")), INDEX_NONE, Error));
+		TestEqual(TEXT("tree"), OpTest::DescribeTree(Blueprint), TEXT("Root(P1(B,C),P2(A),Full(Inner))"));
+		TestTrue(TEXT("slot type"), A->Slot && A->Slot->IsA<UHorizontalBoxSlot>());
+		TestEqual(TEXT("undo entries opened by MoveWidget itself"), Probe.NewEntries(), 0);
+	});
+
+	It("inserts at an index in a different parent", [this]()
+	{
+		FText Error;
+		UWidgetBlueprintEditorSubsystem::MoveWidget(Blueprint, OpTest::Find(Blueprint, TEXT("A")), OpTest::FindPanel(Blueprint, TEXT("P2")), INDEX_NONE, Error);
+		TestTrue(TEXT("result"), UWidgetBlueprintEditorSubsystem::MoveWidget(Blueprint, OpTest::Find(Blueprint, TEXT("C")), OpTest::FindPanel(Blueprint, TEXT("P2")), 0, Error));
+		TestEqual(TEXT("tree"), OpTest::DescribeTree(Blueprint), TEXT("Root(P1(B),P2(C,A),Full(Inner))"));
+	});
+
+	It("compensates the index when reordering inside the same parent", [this]()
+	{
+		FText Error;
+		TestTrue(TEXT("move A after B"), UWidgetBlueprintEditorSubsystem::MoveWidget(Blueprint, OpTest::Find(Blueprint, TEXT("A")), OpTest::FindPanel(Blueprint, TEXT("P1")), 2, Error));
+		TestEqual(TEXT("after first move"), OpTest::DescribeTree(Blueprint), TEXT("Root(P1(B,A,C),P2,Full(Inner))"));
+		TestTrue(TEXT("move C to the front"), UWidgetBlueprintEditorSubsystem::MoveWidget(Blueprint, OpTest::Find(Blueprint, TEXT("C")), OpTest::FindPanel(Blueprint, TEXT("P1")), 0, Error));
+		TestEqual(TEXT("after second move"), OpTest::DescribeTree(Blueprint), TEXT("Root(P1(C,B,A),P2,Full(Inner))"));
+	});
+
+	It("removes content from a named slot when moving it into a panel", [this]()
+	{
+		FText Error;
+		UWidget* Area = OpTest::AddNamed(Blueprint, UExpandableArea::StaticClass(), TEXT("Area"), OpTest::FindPanel(Blueprint, TEXT("P2")));
+		OpTest::AddToSlot(Blueprint, Area, FName("Header"), UTextBlock::StaticClass(), TEXT("HeaderText"));
+		TestTrue(TEXT("result"), UWidgetBlueprintEditorSubsystem::MoveWidget(Blueprint, OpTest::Find(Blueprint, TEXT("HeaderText")), OpTest::FindPanel(Blueprint, TEXT("P1")), INDEX_NONE, Error));
+		TestEqual(TEXT("tree"), OpTest::DescribeTree(Blueprint), TEXT("Root(P1(A,B,C,HeaderText),P2(Area),Full(Inner))"));
+	});
+}
+
+// ============================================================================
+// RemoveWidget
+// ============================================================================
+
+BEGIN_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_RemoveWidget,
+	"Editor.UMG.WidgetBlueprint.EditorSubsystem.RemoveWidget", UE::UMGEditor::Tests::Flags)
+	UWidgetBlueprint* Blueprint = nullptr;
+END_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_RemoveWidget)
+
+void FWidgetBlueprintEditorSubsystemSpec_RemoveWidget::Define()
+{
+	BeforeAll([this]()
+	{
+		UE::UMGEditor::Tests::RegisterTestMountPoint();
+	});
+
+	AfterAll([this]()
+	{
+		UE::UMGEditor::Tests::UnregisterTestMountPoint();
+	});
+
+	// Root(Canvas)( P(Vertical)(A,B), Area(ExpandableArea)(Header=H) )
+	BeforeEach([this]()
+	{
+		Blueprint = OpTest::CreateBlueprint(TEXT("Remove"));
+		UWidget* Root = OpTest::AddNamed(Blueprint, UCanvasPanel::StaticClass(), TEXT("Root"), nullptr);
+		UWidget* P = OpTest::AddNamed(Blueprint, UVerticalBox::StaticClass(), TEXT("P"), Root);
+		OpTest::AddNamed(Blueprint, UTextBlock::StaticClass(), TEXT("A"), P);
+		OpTest::AddNamed(Blueprint, UTextBlock::StaticClass(), TEXT("B"), P);
+		UWidget* Area = OpTest::AddNamed(Blueprint, UExpandableArea::StaticClass(), TEXT("Area"), Root);
+		OpTest::AddToSlot(Blueprint, Area, FName("Header"), UTextBlock::StaticClass(), TEXT("H"));
+		OpTest::ResetUndo();
+	});
+
+	AfterEach([this]()
+	{
+		Blueprint = nullptr;
+	});
+
+	It("rejects a widget from another blueprint that has the same name", [this]()
+	{
+		UWidgetBlueprint* Other = OpTest::CreateBlueprint(TEXT("RemoveForeign"));
+		UWidget* OtherRoot = OpTest::AddNamed(Other, UCanvasPanel::StaticClass(), TEXT("Root"), nullptr);
+		UWidget* ForeignA = OpTest::AddNamed(Other, UTextBlock::StaticClass(), TEXT("A"), OtherRoot);
+
+		FText Error;
+		TestFalse(TEXT("result"), UWidgetBlueprintEditorSubsystem::RemoveWidget(Blueprint, ForeignA, Error));
+		TestNotNull(TEXT("the foreign widget stays in its own tree"), OpTest::Find(Other, TEXT("A")));
+		TestNotNull(TEXT("the blueprint's own widget is untouched"), OpTest::Find(Blueprint, TEXT("A")));
+	});
+
+	It("rejects null arguments", [this]()
+	{
+		FText Error;
+		TestFalse(TEXT("null blueprint"), UWidgetBlueprintEditorSubsystem::RemoveWidget(nullptr, OpTest::Find(Blueprint, TEXT("A")), Error));
+		TestEqual(TEXT("error"), Error.ToString(), TEXT("A valid widget instance and widget blueprint is required to remove a widget."));
+		Error = FText::GetEmpty();
+		TestFalse(TEXT("null widget"), UWidgetBlueprintEditorSubsystem::RemoveWidget(Blueprint, nullptr, Error));
+		TestEqual(TEXT("error"), Error.ToString(), TEXT("A valid widget instance and widget blueprint is required to remove a widget."));
+	});
+
+	It("rejects a widget that belongs to another blueprint", [this]()
+	{
+		UWidgetBlueprint* Other = OpTest::CreateBlueprint(TEXT("RemoveOther"));
+		UWidget* Foreign = OpTest::AddNamed(Other, UCanvasPanel::StaticClass(), TEXT("Foreign"), nullptr);
+		OpTest::ResetUndo();
+		const OpTest::FUndoProbe Probe;
+		FText Error;
+		TestFalse(TEXT("result"), UWidgetBlueprintEditorSubsystem::RemoveWidget(Blueprint, Foreign, Error));
+		TestEqual(TEXT("error"), Error.ToString(), TEXT("Widget not found in blueprint"));
+		TestEqual(TEXT("undo entries"), Probe.NewEntries(), 0);
+	});
+
+	It("removes a leaf in one undo entry and undo restores it", [this]()
+	{
+		const FString Before = OpTest::DescribeTree(Blueprint);
+		const OpTest::FUndoProbe Probe;
+		FText Error;
+		TestTrue(TEXT("result"), UWidgetBlueprintEditorSubsystem::RemoveWidget(Blueprint, OpTest::Find(Blueprint, TEXT("A")), Error));
+		TestEqual(TEXT("undo entries"), Probe.NewEntries(), 1);
+		TestEqual(TEXT("tree"), OpTest::DescribeTree(Blueprint), TEXT("Root(P(B),Area(Header=H))"));
+		TestTrue(TEXT("undo"), GEditor->UndoTransaction());
+		TestEqual(TEXT("restored"), OpTest::DescribeTree(Blueprint), Before);
+	});
+
+	It("removes a panel together with its children", [this]()
+	{
+		const FString Before = OpTest::DescribeTree(Blueprint);
+		const OpTest::FUndoProbe Probe;
+		FText Error;
+		TestTrue(TEXT("result"), UWidgetBlueprintEditorSubsystem::RemoveWidget(Blueprint, OpTest::Find(Blueprint, TEXT("P")), Error));
+		TestEqual(TEXT("undo entries"), Probe.NewEntries(), 1);
+		TestEqual(TEXT("tree"), OpTest::DescribeTree(Blueprint), TEXT("Root(Area(Header=H))"));
+		TestNull(TEXT("child gone from the tree"), OpTest::Find(Blueprint, TEXT("B")));
+		TestTrue(TEXT("undo"), GEditor->UndoTransaction());
+		TestEqual(TEXT("restored"), OpTest::DescribeTree(Blueprint), Before);
+	});
+
+	It("removes named slot content", [this]()
+	{
+		const FString Before = OpTest::DescribeTree(Blueprint);
+		const OpTest::FUndoProbe Probe;
+		FText Error;
+		TestTrue(TEXT("result"), UWidgetBlueprintEditorSubsystem::RemoveWidget(Blueprint, OpTest::Find(Blueprint, TEXT("H")), Error));
+		TestEqual(TEXT("undo entries"), Probe.NewEntries(), 1);
+		TestEqual(TEXT("tree"), OpTest::DescribeTree(Blueprint), TEXT("Root(P(A,B),Area)"));
+		TestTrue(TEXT("undo"), GEditor->UndoTransaction());
+		TestEqual(TEXT("restored"), OpTest::DescribeTree(Blueprint), Before);
+	});
+
+	It("removes the root", [this]()
+	{
+		const OpTest::FUndoProbe Probe;
+		FText Error;
+		TestTrue(TEXT("result"), UWidgetBlueprintEditorSubsystem::RemoveWidget(Blueprint, Blueprint->WidgetTree->RootWidget, Error));
+		TestEqual(TEXT("undo entries"), Probe.NewEntries(), 1);
+		TestNull(TEXT("root cleared"), Blueprint->WidgetTree->RootWidget.Get());
+	});
+}
+
+// ============================================================================
+// RenameWidget
+// ============================================================================
+
+BEGIN_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_RenameWidget,
+	"Editor.UMG.WidgetBlueprint.EditorSubsystem.RenameWidget", UE::UMGEditor::Tests::Flags)
+	UWidgetBlueprint* Blueprint = nullptr;
+END_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_RenameWidget)
+
+void FWidgetBlueprintEditorSubsystemSpec_RenameWidget::Define()
+{
+	BeforeAll([this]()
+	{
+		UE::UMGEditor::Tests::RegisterTestMountPoint();
+	});
+
+	AfterAll([this]()
+	{
+		UE::UMGEditor::Tests::UnregisterTestMountPoint();
+	});
+
+	// Root(Canvas)( Other(TextBlock), Another(Image) ), parented to a class with BindWidget properties.
+	BeforeEach([this]()
+	{
+		Blueprint = OpTest::CreateBlueprint(TEXT("Rename"), nullptr, UUMGEditorTestWidgetWithBindings::StaticClass());
+		UWidget* Root = OpTest::AddNamed(Blueprint, UCanvasPanel::StaticClass(), TEXT("Root"), nullptr);
+		OpTest::AddNamed(Blueprint, UTextBlock::StaticClass(), TEXT("Other"), Root);
+		OpTest::AddNamed(Blueprint, UImage::StaticClass(), TEXT("Another"), Root);
+		OpTest::ResetUndo();
+	});
+
+	AfterEach([this]()
+	{
+		Blueprint = nullptr;
+	});
+
+	It("rejects a widget that belongs to another blueprint", [this]()
+	{
+		UWidgetBlueprint* Other = OpTest::CreateBlueprint(TEXT("RenameForeign"));
+		UWidget* OtherRoot = OpTest::AddNamed(Other, UCanvasPanel::StaticClass(), TEXT("Root"), nullptr);
+		UWidget* Foreign = OpTest::AddNamed(Other, UTextBlock::StaticClass(), TEXT("Other"), OtherRoot);
+
+		TestFalse(TEXT("result"), OpTest::Rename(Blueprint, Foreign, TEXT("Renamed")));
+		TestEqual(TEXT("the foreign widget keeps its name"), Foreign->GetFName(), FName(TEXT("Other")));
+	});
+
+	It("returns false for null arguments without a transaction", [this]()
+	{
+		const OpTest::FUndoProbe Probe;
+		TestFalse(TEXT("null blueprint"), OpTest::Rename(nullptr, OpTest::Find(Blueprint, TEXT("Other")), TEXT("X")));
+		TestFalse(TEXT("null widget"), OpTest::Rename(Blueprint, nullptr, TEXT("X")));
+		TestEqual(TEXT("undo entries"), Probe.NewEntries(), 0);
+	});
+
+	It("renames the widget, sets its display label and opens one undo entry", [this]()
+	{
+		UWidget* Widget = OpTest::Find(Blueprint, TEXT("Other"));
+		const OpTest::FUndoProbe Probe;
+		TestTrue(TEXT("result"), OpTest::Rename(Blueprint, Widget, TEXT("Renamed")));
+		TestEqual(TEXT("undo entries"), Probe.NewEntries(), 1);
+		TestEqual(TEXT("name"), Widget->GetFName().ToString(), TEXT("Renamed"));
+		TestEqual(TEXT("label"), Widget->GetDisplayLabel(), TEXT("Renamed"));
+		TestEqual(TEXT("tree"), OpTest::DescribeTree(Blueprint), TEXT("Root(Renamed,Another)"));
+	});
+
+	It("restores the previous name on undo", [this]()
+	{
+		UWidget* Widget = OpTest::Find(Blueprint, TEXT("Other"));
+		OpTest::Rename(Blueprint, Widget, TEXT("Renamed"));
+		TestTrue(TEXT("undo"), GEditor->UndoTransaction());
+		TestEqual(TEXT("tree"), OpTest::DescribeTree(Blueprint), TEXT("Root(Other,Another)"));
+	});
+
+	It("strips spaces from the display name to build the object name", [this]()
+	{
+		UWidget* Widget = OpTest::Find(Blueprint, TEXT("Other"));
+		TestTrue(TEXT("result"), OpTest::Rename(Blueprint, Widget, TEXT("My Label")));
+		TestEqual(TEXT("name"), Widget->GetFName().ToString(), TEXT("MyLabel"));
+		TestEqual(TEXT("label keeps the typed text"), Widget->GetDisplayLabel(), TEXT("My Label"));
+	});
+
+	It("refuses a name used by another widget and leaves everything untouched", [this]()
+	{
+		const OpTest::FUndoProbe Probe;
+		TestFalse(TEXT("result"), OpTest::Rename(Blueprint, OpTest::Find(Blueprint, TEXT("Other")), TEXT("Another")));
+		TestEqual(TEXT("tree"), OpTest::DescribeTree(Blueprint), TEXT("Root(Other,Another)"));
+		TestEqual(TEXT("undo entries"), Probe.NewEntries(), 0);
+	});
+
+	It("allows taking a BindWidget property name of a compatible type", [this]()
+	{
+		UWidget* Widget = OpTest::Find(Blueprint, TEXT("Other"));
+		TestTrue(TEXT("result"), OpTest::Rename(Blueprint, Widget, TEXT("RequiredText")));
+		TestEqual(TEXT("name"), Widget->GetFName().ToString(), TEXT("RequiredText"));
+	});
+}
+
+// ============================================================================
+// VerifyWidgetRename
+// ============================================================================
+
+BEGIN_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_VerifyWidgetRename,
+	"Editor.UMG.WidgetBlueprint.EditorSubsystem.VerifyWidgetRename", UE::UMGEditor::Tests::Flags)
+	UWidgetBlueprint* Blueprint = nullptr;
+END_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_VerifyWidgetRename)
+
+void FWidgetBlueprintEditorSubsystemSpec_VerifyWidgetRename::Define()
+{
+	BeforeAll([this]()
+	{
+		UE::UMGEditor::Tests::RegisterTestMountPoint();
+	});
+
+	AfterAll([this]()
+	{
+		UE::UMGEditor::Tests::UnregisterTestMountPoint();
+	});
+
+	BeforeEach([this]()
+	{
+		Blueprint = OpTest::CreateBlueprint(TEXT("VerifyRename"), nullptr, UUMGEditorTestWidgetWithBindings::StaticClass());
+		UWidget* Root = OpTest::AddNamed(Blueprint, UCanvasPanel::StaticClass(), TEXT("Root"), nullptr);
+		OpTest::AddNamed(Blueprint, UTextBlock::StaticClass(), TEXT("Other"), Root);
+		OpTest::AddNamed(Blueprint, UImage::StaticClass(), TEXT("Another"), Root);
+		OpTest::ResetUndo();
+	});
+
+	AfterEach([this]()
+	{
+		Blueprint = nullptr;
+	});
+
+	It("rejects an empty or whitespace name", [this]()
+	{
+		UWidget* Widget = OpTest::Find(Blueprint, TEXT("Other"));
+		FText Error;
+		TestFalse(TEXT("empty"), UWidgetBlueprintEditorSubsystem::VerifyWidgetRename(Blueprint, Widget, FText::GetEmpty(), Error));
+		TestEqual(TEXT("empty error"), Error.ToString(), TEXT("Empty Widget Name"));
+		Error = FText::GetEmpty();
+		TestFalse(TEXT("whitespace"), UWidgetBlueprintEditorSubsystem::VerifyWidgetRename(Blueprint, Widget, FText::FromString(TEXT("   ")), Error));
+		TestEqual(TEXT("whitespace error"), Error.ToString(), TEXT("Empty Widget Name"));
+	});
+
+	It("rejects a name that is too long", [this]()
+	{
+		FText Error;
+		const FText LongName = FText::FromString(FString::ChrN(NAME_SIZE, TEXT('a')));
+		TestFalse(TEXT("result"), UWidgetBlueprintEditorSubsystem::VerifyWidgetRename(Blueprint, OpTest::Find(Blueprint, TEXT("Other")), LongName, Error));
+		TestEqual(TEXT("error"), Error.ToString(), TEXT("Widget Name is Too Long"));
+	});
+
+	It("returns false without an error for a null template", [this]()
+	{
+		FText Error;
+		TestFalse(TEXT("result"), UWidgetBlueprintEditorSubsystem::VerifyWidgetRename(Blueprint, nullptr, FText::FromString(TEXT("Fresh")), Error));
+		TestTrue(TEXT("error untouched"), Error.IsEmpty());
+	});
+
+	It("rejects the name of a different widget", [this]()
+	{
+		FText Error;
+		TestFalse(TEXT("result"), UWidgetBlueprintEditorSubsystem::VerifyWidgetRename(Blueprint, OpTest::Find(Blueprint, TEXT("Other")), FText::FromString(TEXT("Another")), Error));
+		TestEqual(TEXT("error"), Error.ToString(), TEXT("Existing Widget Name"));
+	});
+
+	It("accepts the widget's own name and a fresh name", [this]()
+	{
+		UWidget* Widget = OpTest::Find(Blueprint, TEXT("Other"));
+		FText Error;
+		TestTrue(TEXT("same name"), UWidgetBlueprintEditorSubsystem::VerifyWidgetRename(Blueprint, Widget, FText::FromString(TEXT("Other")), Error));
+		TestTrue(TEXT("fresh name"), UWidgetBlueprintEditorSubsystem::VerifyWidgetRename(Blueprint, Widget, FText::FromString(TEXT("Fresh")), Error));
+		TestTrue(TEXT("error untouched"), Error.IsEmpty());
+	});
+
+	It("enforces the BindWidget property type", [this]()
+	{
+		UWidget* Widget = OpTest::Find(Blueprint, TEXT("Other"));
+		FText Error;
+		TestFalse(TEXT("wrong type"), UWidgetBlueprintEditorSubsystem::VerifyWidgetRename(Blueprint, Widget, FText::FromString(TEXT("RequiredImage")), Error));
+		TestEqual(TEXT("error"), Error.ToString(), FText::Format(NSLOCTEXT("UMG", "WidgetBindingOfWrongType", "Widget Binding is not type {0}"), UImage::StaticClass()->GetDisplayNameText()).ToString());
+		Error = FText::GetEmpty();
+		TestTrue(TEXT("right type"), UWidgetBlueprintEditorSubsystem::VerifyWidgetRename(Blueprint, Widget, FText::FromString(TEXT("RequiredText")), Error));
+		TestTrue(TEXT("error untouched"), Error.IsEmpty());
+	});
+
+	It("rejects a name that collides with a non-BindWidget member of the parent class", [this]()
+	{
+		FText Error;
+		TestFalse(TEXT("result"), UWidgetBlueprintEditorSubsystem::VerifyWidgetRename(Blueprint, OpTest::Find(Blueprint, TEXT("Other")), FText::FromString(TEXT("InternalRef")), Error));
+		TestFalse(TEXT("error set"), Error.IsEmpty());
+	});
+
+	It("creates no undo entry", [this]()
+	{
+		const OpTest::FUndoProbe Probe;
+		FText Error;
+		UWidgetBlueprintEditorSubsystem::VerifyWidgetRename(Blueprint, OpTest::Find(Blueprint, TEXT("Other")), FText::FromString(TEXT("Fresh")), Error);
+		TestEqual(TEXT("undo entries"), Probe.NewEntries(), 0);
+	});
+}
+
+// ============================================================================
+// ToggleWidgetAsVariable
+// ============================================================================
+
+BEGIN_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_ToggleWidgetAsVariable,
+	"Editor.UMG.WidgetBlueprint.EditorSubsystem.ToggleWidgetAsVariable", UE::UMGEditor::Tests::Flags)
+END_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_ToggleWidgetAsVariable)
+
+void FWidgetBlueprintEditorSubsystemSpec_ToggleWidgetAsVariable::Define()
+{
+	BeforeAll([this]()
+	{
+		UE::UMGEditor::Tests::RegisterTestMountPoint();
+	});
+
+	AfterAll([this]()
+	{
+		UE::UMGEditor::Tests::UnregisterTestMountPoint();
+	});
+
+	It("ignores null arguments", [this]()
+	{
+		OpTest::Utils()->ToggleWidgetAsVariable(nullptr, nullptr, true);
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("ToggleNull"));
+		OpTest::Utils()->ToggleWidgetAsVariable(Blueprint, nullptr, true);
+		TestTrue(TEXT("no crash"), true);
+	});
+
+	It("flips the flag both ways and relies on the caller for undo", [this]()
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("Toggle"));
+		UWidget* Root = OpTest::AddNamed(Blueprint, UCanvasPanel::StaticClass(), TEXT("Root"), nullptr);
+		UWidget* Text = OpTest::AddNamed(Blueprint, UTextBlock::StaticClass(), TEXT("Text"), Root);
+		OpTest::Utils()->ToggleWidgetAsVariable(Blueprint, Text, false);
+		OpTest::ResetUndo();
+		const OpTest::FUndoProbe Probe;
+
+		OpTest::Utils()->ToggleWidgetAsVariable(Blueprint, Text, true);
+		TestTrue(TEXT("set"), Text->bIsVariable);
+		OpTest::Utils()->ToggleWidgetAsVariable(Blueprint, Text, true);
+		TestTrue(TEXT("setting the same value again keeps it"), Text->bIsVariable);
+		OpTest::Utils()->ToggleWidgetAsVariable(Blueprint, Text, false);
+		TestFalse(TEXT("cleared"), Text->bIsVariable);
+		OpTest::Utils()->ToggleWidgetAsVariable(Blueprint, Text, true, /*bMarkBlueprintModified=*/false);
+		TestTrue(TEXT("set without marking modified"), Text->bIsVariable);
+		TestEqual(TEXT("undo entries opened by ToggleWidgetAsVariable itself"), Probe.NewEntries(), 0);
+	});
+
+	It("is not reverted by the caller's undo", [this]()
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("ToggleUndo"));
+		UWidget* Root = OpTest::AddNamed(Blueprint, UCanvasPanel::StaticClass(), TEXT("Root"), nullptr);
+		UWidget* Text = OpTest::AddNamed(Blueprint, UTextBlock::StaticClass(), TEXT("Text"), Root);
+		OpTest::Utils()->ToggleWidgetAsVariable(Blueprint, Text, false);
+		OpTest::ResetUndo();
+		{
+			const FScopedTransaction Transaction(FText::FromString(TEXT("Test Toggle")));
+			OpTest::Utils()->ToggleWidgetAsVariable(Blueprint, Text, true);
+		}
+		TestTrue(TEXT("set"), Text->bIsVariable);
+		TestTrue(TEXT("undo"), GEditor->UndoTransaction());
+		// Pinned as-is: only the blueprint is Modify()'d, not the widget, so undo does not restore the flag.
+		TestTrue(TEXT("flag survives the undo"), Text->bIsVariable);
+	});
+}
+
+// ============================================================================
+// BindToEventProperty
+// ============================================================================
+
+BEGIN_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_BindToEventProperty,
+	"Editor.UMG.WidgetBlueprint.EditorSubsystem.BindToEventProperty", UE::UMGEditor::Tests::Flags)
+END_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_BindToEventProperty)
+
+void FWidgetBlueprintEditorSubsystemSpec_BindToEventProperty::Define()
+{
+	BeforeAll([this]()
+	{
+		UE::UMGEditor::Tests::RegisterTestMountPoint();
+	});
+
+	AfterAll([this]()
+	{
+		UE::UMGEditor::Tests::UnregisterTestMountPoint();
+	});
+
+	// bShouldJumpToNode == true is not covered: it opens the Blueprint editor UI.
+
+	It("rejects missing inputs with the documented messages", [this]()
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("BindInputs"));
+		FText Error;
+		TestFalse(TEXT("null blueprint"), UWidgetBlueprintEditorSubsystem::BindToEventProperty(nullptr, FName("OnClicked"), FName("Button"), UButton::StaticClass(), false, Error));
+		TestEqual(TEXT("null blueprint error"), Error.ToString(), TEXT("BindToEventProperty: WidgetBlueprint is required."));
+		TestFalse(TEXT("None event"), UWidgetBlueprintEditorSubsystem::BindToEventProperty(Blueprint, NAME_None, FName("Button"), UButton::StaticClass(), false, Error));
+		TestEqual(TEXT("names error"), Error.ToString(), TEXT("BindToEventProperty: EventName and PropertyName are required."));
+		Error = FText::GetEmpty();
+		TestFalse(TEXT("None property"), UWidgetBlueprintEditorSubsystem::BindToEventProperty(Blueprint, FName("OnClicked"), NAME_None, UButton::StaticClass(), false, Error));
+		TestEqual(TEXT("names error again"), Error.ToString(), TEXT("BindToEventProperty: EventName and PropertyName are required."));
+		TestFalse(TEXT("null class"), UWidgetBlueprintEditorSubsystem::BindToEventProperty(Blueprint, FName("OnClicked"), FName("Button"), nullptr, false, Error));
+		TestEqual(TEXT("null class error"), Error.ToString(), TEXT("BindToEventProperty: a valid PropertyClass for the widget is required."));
+	});
+
+	It("rejects an unknown widget variable and an unknown event", [this]()
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("BindMissing"));
+		UWidget* Root = OpTest::AddNamed(Blueprint, UCanvasPanel::StaticClass(), TEXT("Root"), nullptr);
+		UWidget* Button = OpTest::AddNamed(Blueprint, UButton::StaticClass(), TEXT("MyButton"), Root);
+		OpTest::Utils()->ToggleWidgetAsVariable(Blueprint, Button, true);
+		FKismetEditorUtilities::CompileBlueprint(Blueprint);
+
+		FText Error;
+		TestFalse(TEXT("unknown variable"), UWidgetBlueprintEditorSubsystem::BindToEventProperty(Blueprint, FName("OnClicked"), FName("Nope"), UButton::StaticClass(), false, Error));
+		TestEqual(TEXT("unknown variable error"), Error.ToString(),
+			FString::Printf(TEXT("BindToEventProperty: Failed to find widget variable named 'Nope' in widget blueprint '%s'."), *Blueprint->GetName()));
+		TestFalse(TEXT("unknown event"), UWidgetBlueprintEditorSubsystem::BindToEventProperty(Blueprint, FName("OnNothing"), FName("MyButton"), UButton::StaticClass(), false, Error));
+		TestEqual(TEXT("unknown event error"), Error.ToString(),
+			FString::Printf(TEXT("BindToEventProperty: An event named 'OnNothing' must exist on widget 'MyButton' in widget blueprint '%s'."), *Blueprint->GetName()));
+	});
+
+	It("binds an event once and reports a duplicate bind", [this]()
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("BindHappy"));
+		UWidget* Root = OpTest::AddNamed(Blueprint, UCanvasPanel::StaticClass(), TEXT("Root"), nullptr);
+		UWidget* Button = OpTest::AddNamed(Blueprint, UButton::StaticClass(), TEXT("MyButton"), Root);
+		OpTest::Utils()->ToggleWidgetAsVariable(Blueprint, Button, true);
+		FKismetEditorUtilities::CompileBlueprint(Blueprint);
+		OpTest::ResetUndo();
+
+		const OpTest::FUndoProbe Probe;
+		FText Error;
+		TestTrue(TEXT("first bind"), UWidgetBlueprintEditorSubsystem::BindToEventProperty(Blueprint, FName("OnClicked"), FName("MyButton"), UButton::StaticClass(), false, Error));
+		TestNotNull(TEXT("bound event node"), FKismetEditorUtilities::FindBoundEventForComponent(Blueprint, FName("OnClicked"), FName("MyButton")));
+		TestEqual(TEXT("undo entries"), Probe.NewEntries(), 1);
+
+		TestFalse(TEXT("second bind"), UWidgetBlueprintEditorSubsystem::BindToEventProperty(Blueprint, FName("OnClicked"), FName("MyButton"), UButton::StaticClass(), false, Error));
+		TestEqual(TEXT("duplicate error"), Error.ToString(),
+			FString::Printf(TEXT("BindToEventProperty: The event 'OnClicked' is already bound on widget 'MyButton' in widget blueprint '%s'."), *Blueprint->GetName()));
+		TestEqual(TEXT("duplicate adds no undo entry"), Probe.NewEntries(), 1);
+	});
+}
+
+// ============================================================================
+// WrapWidgets
+// ============================================================================
+
+BEGIN_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_WrapWidgets,
+	"Editor.UMG.WidgetBlueprint.EditorSubsystem.WrapWidgets", UE::UMGEditor::Tests::Flags)
+	UWidgetBlueprint* Blueprint = nullptr;
+END_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_WrapWidgets)
+
+void FWidgetBlueprintEditorSubsystemSpec_WrapWidgets::Define()
+{
+	BeforeAll([this]()
+	{
+		UE::UMGEditor::Tests::RegisterTestMountPoint();
+	});
+
+	AfterAll([this]()
+	{
+		UE::UMGEditor::Tests::UnregisterTestMountPoint();
+	});
+
+	// Root(Canvas)( A, B, Area(ExpandableArea)(Header=H) )
+	BeforeEach([this]()
+	{
+		Blueprint = OpTest::CreateBlueprint(TEXT("Wrap"));
+		UWidget* Root = OpTest::AddNamed(Blueprint, UCanvasPanel::StaticClass(), TEXT("Root"), nullptr);
+		OpTest::AddNamed(Blueprint, UTextBlock::StaticClass(), TEXT("A"), Root);
+		OpTest::AddNamed(Blueprint, UTextBlock::StaticClass(), TEXT("B"), Root);
+		UWidget* Area = OpTest::AddNamed(Blueprint, UExpandableArea::StaticClass(), TEXT("Area"), Root);
+		OpTest::AddToSlot(Blueprint, Area, FName("Header"), UTextBlock::StaticClass(), TEXT("H"));
+		OpTest::ResetUndo();
+	});
+
+	AfterEach([this]()
+	{
+		Blueprint = nullptr;
+	});
+
+	It("wraps a selected descendant under an unselected panel only with its selected ancestor", [this]()
+	{
+		UWidget* Root = OpTest::Find(Blueprint, TEXT("Root"));
+		UWidget* Mid = OpTest::AddNamed(Blueprint, UVerticalBox::StaticClass(), TEXT("Mid"), Root);
+		UWidget* Inner = OpTest::AddNamed(Blueprint, UVerticalBox::StaticClass(), TEXT("Inner"), Mid);
+		UWidget* Deep = OpTest::AddNamed(Blueprint, UTextBlock::StaticClass(), TEXT("Deep"), Inner);
+
+		TArray<UWidget*> Wrappers = OpTest::Wrap(Blueprint, { Mid, Deep }, UOverlay::StaticClass());
+		TestEqual(TEXT("one wrapper, around the ancestor only"), Wrappers.Num(), 1);
+		if (Wrappers.Num() == 1)
+		{
+			TestTrue(TEXT("the ancestor is wrapped"), Mid->GetParent() == Wrappers[0]);
+			TestTrue(TEXT("the descendant keeps its parent"), Deep->GetParent() == Inner);
+		}
+	});
+
+	It("returns nothing for a null blueprint, a null class or an empty list", [this]()
+	{
+		const OpTest::FUndoProbe Probe;
+		UWidget* A = OpTest::Find(Blueprint, TEXT("A"));
+		TestEqual(TEXT("null blueprint"), OpTest::Wrap(nullptr, { A }, UVerticalBox::StaticClass()).Num(), 0);
+		TestEqual(TEXT("null class"), OpTest::Wrap(Blueprint, { A }, nullptr).Num(), 0);
+		TestEqual(TEXT("empty list"), OpTest::Wrap(Blueprint, {}, UVerticalBox::StaticClass()).Num(), 0);
+		TestEqual(TEXT("undo entries"), Probe.NewEntries(), 0);
+	});
+
+	It("wraps a child of a panel in one undo entry and undo unwraps it", [this]()
+	{
+		const FString Before = OpTest::DescribeTree(Blueprint);
+		const OpTest::FUndoProbe Probe;
+		TArray<UWidget*> Wrappers = OpTest::Wrap(Blueprint, { OpTest::Find(Blueprint, TEXT("A")) }, UVerticalBox::StaticClass());
+		TestEqual(TEXT("wrapper count"), Wrappers.Num(), 1);
+		TestEqual(TEXT("undo entries"), Probe.NewEntries(), 1);
+		if (Wrappers.Num() == 1)
+		{
+			TestTrue(TEXT("wrapper class"), Wrappers[0]->GetClass() == UVerticalBox::StaticClass());
+			TestEqual(TEXT("tree"), OpTest::DescribeTree(Blueprint), FString::Printf(TEXT("Root(%s(A),B,Area(Header=H))"), *Wrappers[0]->GetName()));
+			TestTrue(TEXT("child slot type follows the wrapper"), OpTest::Find(Blueprint, TEXT("A"))->Slot->IsA<UVerticalBoxSlot>());
+		}
+		TestTrue(TEXT("undo"), GEditor->UndoTransaction());
+		TestEqual(TEXT("restored"), OpTest::DescribeTree(Blueprint), Before);
+	});
+
+	It("shares one wrapper between siblings while it can take more children", [this]()
+	{
+		const FString Before = OpTest::DescribeTree(Blueprint);
+		TArray<UWidget*> Wrappers = OpTest::Wrap(Blueprint, { OpTest::Find(Blueprint, TEXT("A")), OpTest::Find(Blueprint, TEXT("B")) }, UVerticalBox::StaticClass());
+		TestEqual(TEXT("wrapper count"), Wrappers.Num(), 1);
+		if (Wrappers.Num() == 1)
+		{
+			UPanelWidget* Wrapper = Cast<UPanelWidget>(Wrappers[0]);
+			TestEqual(TEXT("wrapper children"), Wrapper ? Wrapper->GetChildrenCount() : -1, 2);
+			TestEqual(TEXT("root children"), OpTest::FindPanel(Blueprint, TEXT("Root"))->GetChildrenCount(), 2);
+		}
+		TestTrue(TEXT("undo"), GEditor->UndoTransaction());
+		TestEqual(TEXT("restored"), OpTest::DescribeTree(Blueprint), Before);
+	});
+
+	It("makes one wrapper per widget when the wrapper class holds a single child", [this]()
+	{
+		TArray<UWidget*> Wrappers = OpTest::Wrap(Blueprint, { OpTest::Find(Blueprint, TEXT("A")), OpTest::Find(Blueprint, TEXT("B")) }, UBorder::StaticClass());
+		TestEqual(TEXT("wrapper count"), Wrappers.Num(), 2);
+		TestEqual(TEXT("root children"), OpTest::FindPanel(Blueprint, TEXT("Root"))->GetChildrenCount(), 3);
+	});
+
+	It("wraps only the outermost of a selected widget and its own descendant", [this]()
+	{
+		UWidget* Root = Blueprint->WidgetTree->RootWidget;
+		UWidget* Branch = OpTest::AddNamed(Blueprint, UVerticalBox::StaticClass(), TEXT("Branch"), Root);
+		UWidget* Leaf = OpTest::AddNamed(Blueprint, UTextBlock::StaticClass(), TEXT("Leaf"), Branch);
+		TArray<UWidget*> Wrappers = OpTest::Wrap(Blueprint, { Branch, Leaf }, UOverlay::StaticClass());
+		TestEqual(TEXT("wrapper count"), Wrappers.Num(), 1);
+		if (Wrappers.Num() == 1)
+		{
+			TestTrue(TEXT("branch is inside the wrapper"), Branch->GetParent() == Wrappers[0]);
+			TestTrue(TEXT("leaf stays under the branch"), Leaf->GetParent() == Branch);
+		}
+	});
+
+	It("wraps the root widget", [this]()
+	{
+		UWidget* OldRoot = Blueprint->WidgetTree->RootWidget;
+		const OpTest::FUndoProbe Probe;
+		TArray<UWidget*> Wrappers = OpTest::Wrap(Blueprint, { OldRoot }, UOverlay::StaticClass());
+		TestEqual(TEXT("wrapper count"), Wrappers.Num(), 1);
+		TestEqual(TEXT("undo entries"), Probe.NewEntries(), 1);
+		if (Wrappers.Num() == 1)
+		{
+			TestTrue(TEXT("new root"), Blueprint->WidgetTree->RootWidget == Wrappers[0]);
+			TestTrue(TEXT("old root nested"), OldRoot->GetParent() == Wrappers[0]);
+		}
+		TestTrue(TEXT("undo"), GEditor->UndoTransaction());
+		TestTrue(TEXT("old root back"), Blueprint->WidgetTree->RootWidget == OldRoot);
+	});
+
+	It("wraps named slot content inside the slot", [this]()
+	{
+		const FString Before = OpTest::DescribeTree(Blueprint);
+		UWidget* Header = OpTest::Find(Blueprint, TEXT("H"));
+		TArray<UWidget*> Wrappers = OpTest::Wrap(Blueprint, { Header }, UOverlay::StaticClass());
+		TestEqual(TEXT("wrapper count"), Wrappers.Num(), 1);
+		if (Wrappers.Num() == 1)
+		{
+			TestEqual(TEXT("tree"), OpTest::DescribeTree(Blueprint), FString::Printf(TEXT("Root(A,B,Area(Header=%s(H)))"), *Wrappers[0]->GetName()));
+		}
+		TestTrue(TEXT("undo"), GEditor->UndoTransaction());
+		TestEqual(TEXT("restored"), OpTest::DescribeTree(Blueprint), Before);
+	});
+
+	It("skips a widget that is not attached to the tree", [this]()
+	{
+		UWidget* Orphan = Blueprint->WidgetTree->ConstructWidget<UWidget>(UTextBlock::StaticClass(), FName("Orphan"));
+		const FString Before = OpTest::DescribeTree(Blueprint);
+		TArray<UWidget*> Wrappers = OpTest::Wrap(Blueprint, { Orphan }, UOverlay::StaticClass());
+		TestEqual(TEXT("wrapper count"), Wrappers.Num(), 0);
+		TestEqual(TEXT("tree"), OpTest::DescribeTree(Blueprint), Before);
+	});
+}
+
+// ============================================================================
+// ReplaceWidgetWithTemplate
+// ============================================================================
+
+BEGIN_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_ReplaceWidgetWithTemplate,
+	"Editor.UMG.WidgetBlueprint.EditorSubsystem.ReplaceWidgetWithTemplate", UE::UMGEditor::Tests::Flags)
+	UWidgetBlueprint* Blueprint = nullptr;
+END_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_ReplaceWidgetWithTemplate)
+
+void FWidgetBlueprintEditorSubsystemSpec_ReplaceWidgetWithTemplate::Define()
+{
+	BeforeAll([this]()
+	{
+		UE::UMGEditor::Tests::RegisterTestMountPoint();
+	});
+
+	AfterAll([this]()
+	{
+		UE::UMGEditor::Tests::UnregisterTestMountPoint();
+	});
+
+	// Root(Canvas)( A(TextBlock), P(Vertical)(X,Y), Area(ExpandableArea)(Header=H), RequiredText(TextBlock) )
+	BeforeEach([this]()
+	{
+		Blueprint = OpTest::CreateBlueprint(TEXT("ReplaceTemplate"), nullptr, UUMGEditorTestWidgetWithBindings::StaticClass());
+		UWidget* Root = OpTest::AddNamed(Blueprint, UCanvasPanel::StaticClass(), TEXT("Root"), nullptr);
+		OpTest::AddNamed(Blueprint, UTextBlock::StaticClass(), TEXT("A"), Root);
+		UWidget* P = OpTest::AddNamed(Blueprint, UVerticalBox::StaticClass(), TEXT("P"), Root);
+		OpTest::AddNamed(Blueprint, UTextBlock::StaticClass(), TEXT("X"), P);
+		OpTest::AddNamed(Blueprint, UTextBlock::StaticClass(), TEXT("Y"), P);
+		UWidget* Area = OpTest::AddNamed(Blueprint, UExpandableArea::StaticClass(), TEXT("Area"), Root);
+		OpTest::AddToSlot(Blueprint, Area, FName("Header"), UTextBlock::StaticClass(), TEXT("H"));
+		OpTest::AddNamed(Blueprint, UTextBlock::StaticClass(), TEXT("RequiredText"), Root);
+		OpTest::ResetUndo();
+	});
+
+	AfterEach([this]()
+	{
+		Blueprint = nullptr;
+	});
+
+	It("rejects a single-child template for a panel with several children", [this]()
+	{
+		UWidget* P = OpTest::Find(Blueprint, TEXT("P"));
+		const FString Before = OpTest::DescribeTree(Blueprint);
+
+		FText Error;
+		TestFalse(TEXT("result"), UWidgetBlueprintEditorSubsystem::ReplaceWidgetWithTemplate(Blueprint, P, UBorder::StaticClass(), Error));
+		TestEqual(TEXT("tree unchanged"), OpTest::DescribeTree(Blueprint), Before);
+	});
+
+	It("rejects null arguments", [this]()
+	{
+		FText Error;
+		TestFalse(TEXT("result"), UWidgetBlueprintEditorSubsystem::ReplaceWidgetWithTemplate(Blueprint, nullptr, UImage::StaticClass(), Error));
+		TestEqual(TEXT("error"), Error.ToString(), TEXT("WidgetBlueprint, WidgetToReplace, and TemplateClass must all be valid."));
+		Error = FText::GetEmpty();
+		TestFalse(TEXT("null class"), UWidgetBlueprintEditorSubsystem::ReplaceWidgetWithTemplate(Blueprint, OpTest::Find(Blueprint, TEXT("A")), nullptr, Error));
+		TestEqual(TEXT("class error"), Error.ToString(), TEXT("WidgetBlueprint, WidgetToReplace, and TemplateClass must all be valid."));
+	});
+
+	It("rejects a widget that is not in the tree", [this]()
+	{
+		UWidget* Orphan = Blueprint->WidgetTree->ConstructWidget<UWidget>(UTextBlock::StaticClass(), FName("Orphan"));
+		FText Error;
+		TestFalse(TEXT("result"), UWidgetBlueprintEditorSubsystem::ReplaceWidgetWithTemplate(Blueprint, Orphan, UImage::StaticClass(), Error));
+		TestEqual(TEXT("error"), Error.ToString(), TEXT("Widget to replace is not in the blueprint's widget tree."));
+	});
+
+	It("rejects a template that would make the blueprint contain itself", [this]()
+	{
+		FText Error;
+		const FString Before = OpTest::DescribeTree(Blueprint);
+		TestFalse(TEXT("result"), UWidgetBlueprintEditorSubsystem::ReplaceWidgetWithTemplate(Blueprint, OpTest::Find(Blueprint, TEXT("A")), Blueprint->GeneratedClass.Get(), Error));
+		TestEqual(TEXT("error"), Error.ToString(), TEXT("Template blueprint would create a circular reference."));
+		TestEqual(TEXT("tree"), OpTest::DescribeTree(Blueprint), Before);
+	});
+
+	It("rejects a class that does not satisfy the BindWidget property", [this]()
+	{
+		FText Error;
+		const FString Before = OpTest::DescribeTree(Blueprint);
+		TestFalse(TEXT("result"), UWidgetBlueprintEditorSubsystem::ReplaceWidgetWithTemplate(Blueprint, OpTest::Find(Blueprint, TEXT("RequiredText")), UImage::StaticClass(), Error));
+		TestEqual(TEXT("error"), Error.ToString(),
+			TEXT("Cannot replace widget 'RequiredText': it is bound to a BindWidget property declared as 'TextBlock', and the new class 'Image' is not a subclass of that type."));
+		TestEqual(TEXT("tree"), OpTest::DescribeTree(Blueprint), Before);
+	});
+
+	It("rejects a non-panel template for a panel that has children, leaving the tree unchanged", [this]()
+	{
+		FText Error;
+		const FString Before = OpTest::DescribeTree(Blueprint);
+		const OpTest::FUndoProbe Probe;
+		TestFalse(TEXT("result"), UWidgetBlueprintEditorSubsystem::ReplaceWidgetWithTemplate(Blueprint, OpTest::Find(Blueprint, TEXT("P")), UTextBlock::StaticClass(), Error));
+		TestEqual(TEXT("error"), Error.ToString(), TEXT("Replacement could not be performed (the widget could not be re-parented in the tree)."));
+		TestEqual(TEXT("tree"), OpTest::DescribeTree(Blueprint), Before);
+		TestEqual(TEXT("undo entries"), Probe.NewEntries(), 0);
+	});
+
+	It("replaces a leaf keeping its name and position, with the undo entries the call creates", [this]()
+	{
+		const FString Before = OpTest::DescribeTree(Blueprint);
+		const OpTest::FUndoProbe Probe;
+		FText Error;
+		TestTrue(TEXT("result"), UWidgetBlueprintEditorSubsystem::ReplaceWidgetWithTemplate(Blueprint, OpTest::Find(Blueprint, TEXT("A")), UImage::StaticClass(), Error));
+		TestEqual(TEXT("undo entries"), Probe.NewEntries(), 1);
+		TestEqual(TEXT("tree"), OpTest::DescribeTree(Blueprint), TEXT("Root(A,P(X,Y),Area(Header=H),RequiredText)"));
+		TestTrue(TEXT("replacement class"), OpTest::Find(Blueprint, TEXT("A"))->GetClass() == UImage::StaticClass());
+		TestTrue(TEXT("undo"), GEditor->UndoTransaction());
+		TestEqual(TEXT("restored tree"), OpTest::DescribeTree(Blueprint), Before);
+		// Pinned as-is: undo restores the tree shape and names but the replacement class stays in place.
+		TestEqual(TEXT("class after undo"), OpTest::Find(Blueprint, TEXT("A"))->GetClass()->GetName(), TEXT("Image"));
+	});
+
+	It("replaces a panel with another panel and carries its children and slot type over", [this]()
+	{
+		FText Error;
+		TestTrue(TEXT("result"), UWidgetBlueprintEditorSubsystem::ReplaceWidgetWithTemplate(Blueprint, OpTest::Find(Blueprint, TEXT("P")), UHorizontalBox::StaticClass(), Error));
+		TestEqual(TEXT("tree"), OpTest::DescribeTree(Blueprint), TEXT("Root(A,P(X,Y),Area(Header=H),RequiredText)"));
+		TestTrue(TEXT("replacement class"), OpTest::Find(Blueprint, TEXT("P"))->GetClass() == UHorizontalBox::StaticClass());
+		TestTrue(TEXT("child slot type"), OpTest::Find(Blueprint, TEXT("X"))->Slot->IsA<UHorizontalBoxSlot>());
+	});
+
+	It("replaces the root", [this]()
+	{
+		FText Error;
+		TestTrue(TEXT("result"), UWidgetBlueprintEditorSubsystem::ReplaceWidgetWithTemplate(Blueprint, Blueprint->WidgetTree->RootWidget, UOverlay::StaticClass(), Error));
+		TestTrue(TEXT("root class"), Blueprint->WidgetTree->RootWidget->GetClass() == UOverlay::StaticClass());
+		TestEqual(TEXT("children kept"), OpTest::DescribeTree(Blueprint), TEXT("Root(A,P(X,Y),Area(Header=H),RequiredText)"));
+		TestTrue(TEXT("child slot type"), OpTest::Find(Blueprint, TEXT("A"))->Slot->IsA<UOverlaySlot>());
+	});
+
+	It("replaces named slot content in place", [this]()
+	{
+		FText Error;
+		TestTrue(TEXT("result"), UWidgetBlueprintEditorSubsystem::ReplaceWidgetWithTemplate(Blueprint, OpTest::Find(Blueprint, TEXT("H")), UImage::StaticClass(), Error));
+		TestEqual(TEXT("tree"), OpTest::DescribeTree(Blueprint), TEXT("Root(A,P(X,Y),Area(Header=H),RequiredText)"));
+		TestTrue(TEXT("replacement class"), OpTest::Find(Blueprint, TEXT("H"))->GetClass() == UImage::StaticClass());
+	});
+
+	It("accepts a BindWidget replacement that satisfies the property class", [this]()
+	{
+		FText Error;
+		TestTrue(TEXT("result"), UWidgetBlueprintEditorSubsystem::ReplaceWidgetWithTemplate(Blueprint, OpTest::Find(Blueprint, TEXT("RequiredText")), UTextBlock::StaticClass(), Error));
+		TestTrue(TEXT("error untouched"), Error.IsEmpty());
+	});
+}
+
+// ============================================================================
+// ReplaceWidgetWithChild
+// ============================================================================
+
+BEGIN_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_ReplaceWidgetWithChild,
+	"Editor.UMG.WidgetBlueprint.EditorSubsystem.ReplaceWidgetWithChild", UE::UMGEditor::Tests::Flags)
+	UWidgetBlueprint* Blueprint = nullptr;
+END_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_ReplaceWidgetWithChild)
+
+void FWidgetBlueprintEditorSubsystemSpec_ReplaceWidgetWithChild::Define()
+{
+	BeforeAll([this]()
+	{
+		UE::UMGEditor::Tests::RegisterTestMountPoint();
+	});
+
+	AfterAll([this]()
+	{
+		UE::UMGEditor::Tests::UnregisterTestMountPoint();
+	});
+
+	// Root(Canvas)( Wrap(Border)(Inner(Vertical)(Leaf)), Two(Vertical)(T1,T2), Empty(Vertical), Plain(TextBlock), Area(Header=Boxed(Border)(Content)) )
+	BeforeEach([this]()
+	{
+		Blueprint = OpTest::CreateBlueprint(TEXT("ReplaceChild"));
+		UWidget* Root = OpTest::AddNamed(Blueprint, UCanvasPanel::StaticClass(), TEXT("Root"), nullptr);
+		UWidget* Wrap = OpTest::AddNamed(Blueprint, UBorder::StaticClass(), TEXT("Wrap"), Root);
+		UWidget* Inner = OpTest::AddNamed(Blueprint, UVerticalBox::StaticClass(), TEXT("Inner"), Wrap);
+		OpTest::AddNamed(Blueprint, UTextBlock::StaticClass(), TEXT("Leaf"), Inner);
+		UWidget* Two = OpTest::AddNamed(Blueprint, UVerticalBox::StaticClass(), TEXT("Two"), Root);
+		OpTest::AddNamed(Blueprint, UTextBlock::StaticClass(), TEXT("T1"), Two);
+		OpTest::AddNamed(Blueprint, UTextBlock::StaticClass(), TEXT("T2"), Two);
+		OpTest::AddNamed(Blueprint, UVerticalBox::StaticClass(), TEXT("Empty"), Root);
+		OpTest::AddNamed(Blueprint, UTextBlock::StaticClass(), TEXT("Plain"), Root);
+		UWidget* Area = OpTest::AddNamed(Blueprint, UExpandableArea::StaticClass(), TEXT("Area"), Root);
+		UWidget* Boxed = OpTest::AddToSlot(Blueprint, Area, FName("Header"), UBorder::StaticClass(), TEXT("Boxed"));
+		OpTest::AddNamed(Blueprint, UTextBlock::StaticClass(), TEXT("Content"), Boxed);
+		OpTest::ResetUndo();
+	});
+
+	AfterEach([this]()
+	{
+		Blueprint = nullptr;
+	});
+
+	It("rejects null arguments, a foreign widget, a non-panel and a wrong child count", [this]()
+	{
+		const OpTest::FUndoProbe Probe;
+		const FString Before = OpTest::DescribeTree(Blueprint);
+		FText Error;
+		TestFalse(TEXT("null widget"), UWidgetBlueprintEditorSubsystem::ReplaceWidgetWithChild(Blueprint, nullptr, Error));
+		TestEqual(TEXT("null error"), Error.ToString(), TEXT("WidgetBlueprint and WidgetToReplace must both be valid."));
+
+		UWidget* Orphan = Blueprint->WidgetTree->ConstructWidget<UWidget>(UBorder::StaticClass(), FName("Orphan"));
+		TestFalse(TEXT("not in tree"), UWidgetBlueprintEditorSubsystem::ReplaceWidgetWithChild(Blueprint, Orphan, Error));
+		TestEqual(TEXT("not in tree error"), Error.ToString(), TEXT("Widget to replace is not in the blueprint's widget tree."));
+
+		TestFalse(TEXT("not a panel"), UWidgetBlueprintEditorSubsystem::ReplaceWidgetWithChild(Blueprint, OpTest::Find(Blueprint, TEXT("Plain")), Error));
+		TestEqual(TEXT("not a panel error"), Error.ToString(), TEXT("Widget to replace must be a UPanelWidget."));
+
+		TestFalse(TEXT("two children"), UWidgetBlueprintEditorSubsystem::ReplaceWidgetWithChild(Blueprint, OpTest::Find(Blueprint, TEXT("Two")), Error));
+		TestEqual(TEXT("two children error"), Error.ToString(), TEXT("Panel widget must have exactly one child."));
+		Error = FText::GetEmpty();
+		TestFalse(TEXT("no children"), UWidgetBlueprintEditorSubsystem::ReplaceWidgetWithChild(Blueprint, OpTest::Find(Blueprint, TEXT("Empty")), Error));
+		TestEqual(TEXT("no children error"), Error.ToString(), TEXT("Panel widget must have exactly one child."));
+
+		TestEqual(TEXT("tree"), OpTest::DescribeTree(Blueprint), Before);
+		TestEqual(TEXT("undo entries"), Probe.NewEntries(), 0);
+	});
+
+	It("replaces a panel with its child under a panel parent", [this]()
+	{
+		const FString Before = OpTest::DescribeTree(Blueprint);
+		const OpTest::FUndoProbe Probe;
+		FText Error;
+		TestTrue(TEXT("result"), UWidgetBlueprintEditorSubsystem::ReplaceWidgetWithChild(Blueprint, OpTest::Find(Blueprint, TEXT("Wrap")), Error));
+		TestEqual(TEXT("undo entries"), Probe.NewEntries(), 1);
+		TestEqual(TEXT("tree"), OpTest::DescribeTree(Blueprint), TEXT("Root(Inner(Leaf),Two(T1,T2),Empty,Plain,Area(Header=Boxed(Content)))"));
+		TestTrue(TEXT("slot type follows the new parent"), OpTest::Find(Blueprint, TEXT("Inner"))->Slot->IsA<UCanvasPanelSlot>());
+		TestTrue(TEXT("undo"), GEditor->UndoTransaction());
+		TestEqual(TEXT("restored"), OpTest::DescribeTree(Blueprint), Before);
+	});
+
+	It("replaces a panel with its child inside a named slot", [this]()
+	{
+		const FString Before = OpTest::DescribeTree(Blueprint);
+		const OpTest::FUndoProbe Probe;
+		FText Error;
+		TestTrue(TEXT("result"), UWidgetBlueprintEditorSubsystem::ReplaceWidgetWithChild(Blueprint, OpTest::Find(Blueprint, TEXT("Boxed")), Error));
+		TestEqual(TEXT("undo entries"), Probe.NewEntries(), 1);
+		TestEqual(TEXT("tree"), OpTest::DescribeTree(Blueprint), TEXT("Root(Wrap(Inner(Leaf)),Two(T1,T2),Empty,Plain,Area(Header=Content))"));
+		TestTrue(TEXT("undo"), GEditor->UndoTransaction());
+		TestEqual(TEXT("restored"), OpTest::DescribeTree(Blueprint), Before);
+	});
+
+	It("replaces the root with its only child", [this]()
+	{
+		UWidgetBlueprint* RootBlueprint = OpTest::CreateBlueprint(TEXT("ReplaceChildRoot"));
+		UWidget* Root = OpTest::AddNamed(RootBlueprint, UBorder::StaticClass(), TEXT("Root"), nullptr);
+		OpTest::AddNamed(RootBlueprint, UVerticalBox::StaticClass(), TEXT("Only"), Root);
+		OpTest::ResetUndo();
+		const OpTest::FUndoProbe Probe;
+		FText Error;
+		TestTrue(TEXT("result"), UWidgetBlueprintEditorSubsystem::ReplaceWidgetWithChild(RootBlueprint, Root, Error));
+		TestEqual(TEXT("undo entries"), Probe.NewEntries(), 1);
+		TestEqual(TEXT("tree"), OpTest::DescribeTree(RootBlueprint), TEXT("Only"));
+		TestTrue(TEXT("undo"), GEditor->UndoTransaction());
+		TestEqual(TEXT("restored"), OpTest::DescribeTree(RootBlueprint), TEXT("Root(Only)"));
+	});
+}
+
+// ============================================================================
+// ReplaceWidgetWithNamedSlot
+// ============================================================================
+
+BEGIN_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_ReplaceWidgetWithNamedSlot,
+	"Editor.UMG.WidgetBlueprint.EditorSubsystem.ReplaceWidgetWithNamedSlot", UE::UMGEditor::Tests::Flags)
+	UWidgetBlueprint* Blueprint = nullptr;
+END_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_ReplaceWidgetWithNamedSlot)
+
+void FWidgetBlueprintEditorSubsystemSpec_ReplaceWidgetWithNamedSlot::Define()
+{
+	BeforeAll([this]()
+	{
+		UE::UMGEditor::Tests::RegisterTestMountPoint();
+	});
+
+	AfterAll([this]()
+	{
+		UE::UMGEditor::Tests::UnregisterTestMountPoint();
+	});
+
+	// Root(Canvas)( Area(ExpandableArea)(Header=H, Body=Bd), Plain(TextBlock) )
+	BeforeEach([this]()
+	{
+		Blueprint = OpTest::CreateBlueprint(TEXT("ReplaceSlot"));
+		UWidget* Root = OpTest::AddNamed(Blueprint, UCanvasPanel::StaticClass(), TEXT("Root"), nullptr);
+		UWidget* Area = OpTest::AddNamed(Blueprint, UExpandableArea::StaticClass(), TEXT("Area"), Root);
+		OpTest::AddToSlot(Blueprint, Area, FName("Header"), UTextBlock::StaticClass(), TEXT("H"));
+		OpTest::AddToSlot(Blueprint, Area, FName("Body"), UImage::StaticClass(), TEXT("Bd"));
+		OpTest::AddNamed(Blueprint, UTextBlock::StaticClass(), TEXT("Plain"), Root);
+		OpTest::ResetUndo();
+	});
+
+	AfterEach([this]()
+	{
+		Blueprint = nullptr;
+	});
+
+	It("rejects invalid input with the documented messages", [this]()
+	{
+		const OpTest::FUndoProbe Probe;
+		const FString Before = OpTest::DescribeTree(Blueprint);
+		using EWarning = FWidgetBlueprintEditorUtils::EDeleteWidgetWarningType;
+		UWidget* Area = OpTest::Find(Blueprint, TEXT("Area"));
+		FText Error;
+
+		TestFalse(TEXT("null widget"), UWidgetBlueprintEditorSubsystem::ReplaceWidgetWithNamedSlot(Blueprint, nullptr, FName("Header"), EWarning::DeleteSilently, Error));
+		TestEqual(TEXT("null error"), Error.ToString(), TEXT("WidgetBlueprint and WidgetToReplace must both be valid."));
+
+		TestFalse(TEXT("None slot"), UWidgetBlueprintEditorSubsystem::ReplaceWidgetWithNamedSlot(Blueprint, Area, NAME_None, EWarning::DeleteSilently, Error));
+		TestEqual(TEXT("None error"), Error.ToString(), TEXT("NamedSlot must not be None."));
+
+		UWidget* Orphan = Blueprint->WidgetTree->ConstructWidget<UWidget>(UExpandableArea::StaticClass(), FName("Orphan"));
+		TestFalse(TEXT("not in tree"), UWidgetBlueprintEditorSubsystem::ReplaceWidgetWithNamedSlot(Blueprint, Orphan, FName("Header"), EWarning::DeleteSilently, Error));
+		TestEqual(TEXT("not in tree error"), Error.ToString(), TEXT("Widget to replace is not in the blueprint's widget tree."));
+
+		TestFalse(TEXT("not a host"), UWidgetBlueprintEditorSubsystem::ReplaceWidgetWithNamedSlot(Blueprint, OpTest::Find(Blueprint, TEXT("Plain")), FName("Header"), EWarning::DeleteSilently, Error));
+		TestEqual(TEXT("not a host error"), Error.ToString(), TEXT("Widget to replace does not implement INamedSlotInterface."));
+
+		TestFalse(TEXT("unknown slot"), UWidgetBlueprintEditorSubsystem::ReplaceWidgetWithNamedSlot(Blueprint, Area, FName("Nope"), EWarning::DeleteSilently, Error));
+		TestEqual(TEXT("empty slot error"), Error.ToString(), TEXT("Named slot 'Nope' has no content."));
+
+		TestEqual(TEXT("tree"), OpTest::DescribeTree(Blueprint), Before);
+		TestEqual(TEXT("undo entries"), Probe.NewEntries(), 0);
+	});
+
+	It("replaces the host with the content of the chosen slot under a panel parent", [this]()
+	{
+		const FString Before = OpTest::DescribeTree(Blueprint);
+		const OpTest::FUndoProbe Probe;
+		FText Error;
+		TestTrue(TEXT("result"), UWidgetBlueprintEditorSubsystem::ReplaceWidgetWithNamedSlot(Blueprint, OpTest::Find(Blueprint, TEXT("Area")), FName("Body"), FWidgetBlueprintEditorUtils::EDeleteWidgetWarningType::DeleteSilently, Error));
+		TestEqual(TEXT("undo entries"), Probe.NewEntries(), 1);
+		TestEqual(TEXT("tree"), OpTest::DescribeTree(Blueprint), TEXT("Root(Bd,Plain)"));
+		TestTrue(TEXT("undo"), GEditor->UndoTransaction());
+		TestEqual(TEXT("restored"), OpTest::DescribeTree(Blueprint), Before);
+	});
+
+	It("replaces a root host", [this]()
+	{
+		UWidgetBlueprint* RootBlueprint = OpTest::CreateBlueprint(TEXT("ReplaceSlotRoot"));
+		UWidget* Area = OpTest::AddNamed(RootBlueprint, UExpandableArea::StaticClass(), TEXT("Area"), nullptr);
+		OpTest::AddToSlot(RootBlueprint, Area, FName("Header"), UTextBlock::StaticClass(), TEXT("H"));
+		OpTest::ResetUndo();
+		const OpTest::FUndoProbe Probe;
+		FText Error;
+		TestTrue(TEXT("result"), UWidgetBlueprintEditorSubsystem::ReplaceWidgetWithNamedSlot(RootBlueprint, Area, FName("Header"), FWidgetBlueprintEditorUtils::EDeleteWidgetWarningType::DeleteSilently, Error));
+		TestEqual(TEXT("undo entries"), Probe.NewEntries(), 1);
+		TestEqual(TEXT("tree"), OpTest::DescribeTree(RootBlueprint), TEXT("H"));
+		TestTrue(TEXT("undo"), GEditor->UndoTransaction());
+		TestEqual(TEXT("restored"), OpTest::DescribeTree(RootBlueprint), TEXT("Area(Header=H)"));
+	});
+}
+
+// ============================================================================
+// CanSetContentInNamedSlot, AddNewContentToNamedSlot, MoveContentToNamedSlot
+// ============================================================================
+
+BEGIN_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_CanSetContentInNamedSlot,
+	"Editor.UMG.WidgetBlueprint.EditorSubsystem.CanSetContentInNamedSlot", UE::UMGEditor::Tests::Flags)
+END_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_CanSetContentInNamedSlot)
+
+void FWidgetBlueprintEditorSubsystemSpec_CanSetContentInNamedSlot::Define()
+{
+	BeforeAll([this]()
+	{
+		UE::UMGEditor::Tests::RegisterTestMountPoint();
+	});
+
+	AfterAll([this]()
+	{
+		UE::UMGEditor::Tests::UnregisterTestMountPoint();
+	});
+
+	It("reports each rejection with its message and accepts a valid target", [this]()
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("CanSetSlot"));
+		UWidget* Root = OpTest::AddNamed(Blueprint, UCanvasPanel::StaticClass(), TEXT("Root"), nullptr);
+		UWidget* Wrapper = OpTest::AddNamed(Blueprint, UVerticalBox::StaticClass(), TEXT("Wrapper"), Root);
+		UWidget* Area = OpTest::AddNamed(Blueprint, UExpandableArea::StaticClass(), TEXT("Area"), Wrapper);
+		OpTest::AddToSlot(Blueprint, Area, FName("Header"), UTextBlock::StaticClass(), TEXT("H"));
+		INamedSlotInterface* Host = Cast<INamedSlotInterface>(Area);
+		UWidget* Fresh = Blueprint->WidgetTree->ConstructWidget<UWidget>(UImage::StaticClass(), FName("Fresh"));
+		const OpTest::FUndoProbe Probe;
+		FText Error;
+
+		TestFalse(TEXT("null blueprint"), UWidgetBlueprintEditorSubsystem::CanSetContentInNamedSlot(nullptr, Host, FName("Body"), Fresh, Error));
+		TestEqual(TEXT("null blueprint error"), Error.ToString(), TEXT("WidgetBlueprint is invalid."));
+
+		TestFalse(TEXT("null host"), UWidgetBlueprintEditorSubsystem::CanSetContentInNamedSlot(Blueprint, nullptr, FName("Body"), Fresh, Error));
+		TestEqual(TEXT("null host error"), Error.ToString(), TEXT("Named Slot host is invalid."));
+
+		TestFalse(TEXT("occupied slot"), UWidgetBlueprintEditorSubsystem::CanSetContentInNamedSlot(Blueprint, Host, FName("Header"), Fresh, Error));
+		TestEqual(TEXT("occupied error"), Error.ToString(), TEXT("Named Slot already has a child."));
+
+		TestFalse(TEXT("host inside the content"), UWidgetBlueprintEditorSubsystem::CanSetContentInNamedSlot(Blueprint, Host, FName("Body"), Wrapper, Error));
+		TestEqual(TEXT("cycle error"), Error.ToString(), TEXT("Can't make widget a child of its children."));
+
+		UWidget* Self = Blueprint->WidgetTree->ConstructWidget<UWidget>(Blueprint->GeneratedClass.Get(), FName("SelfInstance"));
+		TestFalse(TEXT("blueprint inside itself"), UWidgetBlueprintEditorSubsystem::CanSetContentInNamedSlot(Blueprint, Host, FName("Body"), Self, Error));
+		TestEqual(TEXT("self error"), Error.ToString(), TEXT("Can't add a widget blueprint as a child of itself."));
+
+		Error = FText::GetEmpty();
+		TestTrue(TEXT("valid"), UWidgetBlueprintEditorSubsystem::CanSetContentInNamedSlot(Blueprint, Host, FName("Body"), Fresh, Error));
+		TestTrue(TEXT("error untouched"), Error.IsEmpty());
+		TestEqual(TEXT("undo entries"), Probe.NewEntries(), 0);
+	});
+}
+
+BEGIN_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_AddNewContentToNamedSlot,
+	"Editor.UMG.WidgetBlueprint.EditorSubsystem.AddNewContentToNamedSlot", UE::UMGEditor::Tests::Flags)
+END_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_AddNewContentToNamedSlot)
+
+void FWidgetBlueprintEditorSubsystemSpec_AddNewContentToNamedSlot::Define()
+{
+	BeforeAll([this]()
+	{
+		UE::UMGEditor::Tests::RegisterTestMountPoint();
+	});
+
+	AfterAll([this]()
+	{
+		UE::UMGEditor::Tests::UnregisterTestMountPoint();
+	});
+
+	It("does nothing for null arguments", [this]()
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("AddSlotNull"));
+		UWidget* Area = OpTest::AddNamed(Blueprint, UExpandableArea::StaticClass(), TEXT("Area"), nullptr);
+		UWidget* Content = Blueprint->WidgetTree->ConstructWidget<UWidget>(UTextBlock::StaticClass(), FName("Content"));
+		OpTest::ResetUndo();
+		const OpTest::FUndoProbe Probe;
+		UWidgetBlueprintEditorSubsystem::AddNewContentToNamedSlot(nullptr, Cast<INamedSlotInterface>(Area), FName("Header"), Content);
+		UWidgetBlueprintEditorSubsystem::AddNewContentToNamedSlot(Blueprint, nullptr, FName("Header"), Content);
+		UWidgetBlueprintEditorSubsystem::AddNewContentToNamedSlot(Blueprint, Cast<INamedSlotInterface>(Area), FName("Header"), nullptr);
+		TestEqual(TEXT("tree"), OpTest::DescribeTree(Blueprint), TEXT("Area"));
+		TestEqual(TEXT("undo entries"), Probe.NewEntries(), 0);
+	});
+
+	It("fills the slot in one undo entry and undo empties it", [this]()
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("AddSlot"));
+		UWidget* Area = OpTest::AddNamed(Blueprint, UExpandableArea::StaticClass(), TEXT("Area"), nullptr);
+		UWidget* Content = Blueprint->WidgetTree->ConstructWidget<UWidget>(UTextBlock::StaticClass(), FName("Content"));
+		OpTest::ResetUndo();
+		const OpTest::FUndoProbe Probe;
+		UWidgetBlueprintEditorSubsystem::AddNewContentToNamedSlot(Blueprint, Cast<INamedSlotInterface>(Area), FName("Body"), Content);
+		TestEqual(TEXT("undo entries"), Probe.NewEntries(), 1);
+		TestEqual(TEXT("tree"), OpTest::DescribeTree(Blueprint), TEXT("Area(Body=Content)"));
+		TestTrue(TEXT("undo"), GEditor->UndoTransaction());
+		TestEqual(TEXT("restored"), OpTest::DescribeTree(Blueprint), TEXT("Area"));
+	});
+}
+
+BEGIN_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_MoveContentToNamedSlot,
+	"Editor.UMG.WidgetBlueprint.EditorSubsystem.MoveContentToNamedSlot", UE::UMGEditor::Tests::Flags)
+END_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_MoveContentToNamedSlot)
+
+void FWidgetBlueprintEditorSubsystemSpec_MoveContentToNamedSlot::Define()
+{
+	BeforeAll([this]()
+	{
+		UE::UMGEditor::Tests::RegisterTestMountPoint();
+	});
+
+	AfterAll([this]()
+	{
+		UE::UMGEditor::Tests::UnregisterTestMountPoint();
+	});
+
+	It("does nothing for null arguments", [this]()
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("MoveSlotNull"));
+		UWidget* Area = OpTest::AddNamed(Blueprint, UExpandableArea::StaticClass(), TEXT("Area"), nullptr);
+		OpTest::ResetUndo();
+		const OpTest::FUndoProbe Probe;
+		UWidgetBlueprintEditorSubsystem::MoveContentToNamedSlot(nullptr, Cast<INamedSlotInterface>(Area), FName("Header"), Area);
+		UWidgetBlueprintEditorSubsystem::MoveContentToNamedSlot(Blueprint, nullptr, FName("Header"), Area);
+		UWidgetBlueprintEditorSubsystem::MoveContentToNamedSlot(Blueprint, Cast<INamedSlotInterface>(Area), FName("Header"), nullptr);
+		TestEqual(TEXT("tree"), OpTest::DescribeTree(Blueprint), TEXT("Area"));
+		TestEqual(TEXT("undo entries"), Probe.NewEntries(), 0);
+	});
+
+	It("moves a panel child into a slot and relies on the caller for undo", [this]()
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("MoveSlotFromPanel"));
+		UWidget* Root = OpTest::AddNamed(Blueprint, UCanvasPanel::StaticClass(), TEXT("Root"), nullptr);
+		UWidget* Area = OpTest::AddNamed(Blueprint, UExpandableArea::StaticClass(), TEXT("Area"), Root);
+		UWidget* Child = OpTest::AddNamed(Blueprint, UTextBlock::StaticClass(), TEXT("Child"), Root);
+		OpTest::ResetUndo();
+		const OpTest::FUndoProbe Probe;
+		UWidgetBlueprintEditorSubsystem::MoveContentToNamedSlot(Blueprint, Cast<INamedSlotInterface>(Area), FName("Header"), Child);
+		TestEqual(TEXT("undo entries opened by MoveContentToNamedSlot itself"), Probe.NewEntries(), 0);
+		TestEqual(TEXT("tree"), OpTest::DescribeTree(Blueprint), TEXT("Root(Area(Header=Child))"));
+	});
+
+	It("moves content from one slot to another on the same host", [this]()
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("MoveSlotToSlot"));
+		UWidget* Area = OpTest::AddNamed(Blueprint, UExpandableArea::StaticClass(), TEXT("Area"), nullptr);
+		UWidget* Content = OpTest::AddToSlot(Blueprint, Area, FName("Header"), UTextBlock::StaticClass(), TEXT("Content"));
+		UWidgetBlueprintEditorSubsystem::MoveContentToNamedSlot(Blueprint, Cast<INamedSlotInterface>(Area), FName("Body"), Content);
+		TestEqual(TEXT("tree"), OpTest::DescribeTree(Blueprint), TEXT("Area(Body=Content)"));
+	});
+}
+
+// ============================================================================
+// DoesPropertyExistInClass and DoesFunctionExistInClass
+// ============================================================================
+
+BEGIN_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_DoesPropertyExistInClass,
+	"Editor.UMG.WidgetBlueprint.EditorSubsystem.DoesPropertyExistInClass", UE::UMGEditor::Tests::Flags)
+END_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_DoesPropertyExistInClass)
+
+void FWidgetBlueprintEditorSubsystemSpec_DoesPropertyExistInClass::Define()
+{
+	It("rejects a null class or property", [this]()
+	{
+		FProperty* Property = UTextBlock::StaticClass()->FindPropertyByName(FName("Font"));
+		FText Error;
+		TestFalse(TEXT("null class"), UWidgetBlueprintEditorSubsystem::DoesPropertyExistInClass(nullptr, Property, Error));
+		TestEqual(TEXT("error"), Error.ToString(), TEXT("Cannot check property existence: missing class or property."));
+		Error = FText::GetEmpty();
+		TestFalse(TEXT("null property"), UWidgetBlueprintEditorSubsystem::DoesPropertyExistInClass(UTextBlock::StaticClass(), nullptr, Error));
+		TestEqual(TEXT("error"), Error.ToString(), TEXT("Cannot check property existence: missing class or property."));
+	});
+
+	It("reports a property missing from the class", [this]()
+	{
+		FProperty* Property = UTextBlock::StaticClass()->FindPropertyByName(FName("Font"));
+		TestNotNull(TEXT("fixture property"), Property);
+		FText Error;
+		TestFalse(TEXT("result"), UWidgetBlueprintEditorSubsystem::DoesPropertyExistInClass(UImage::StaticClass(), Property, Error));
+		TestEqual(TEXT("error"), Error.ToString(), TEXT("Property 'Font' does not exist on class 'Image'."));
+	});
+
+	It("reports a same-named property of a different type", [this]()
+	{
+		// Pinned as-is: both sides are StructProperty, so the message names the same type twice.
+		FProperty* Property = UTextBlock::StaticClass()->FindPropertyByName(FName("ColorAndOpacity"));
+		TestNotNull(TEXT("fixture property"), Property);
+		FText Error;
+		TestFalse(TEXT("result"), UWidgetBlueprintEditorSubsystem::DoesPropertyExistInClass(UButton::StaticClass(), Property, Error));
+		TestEqual(TEXT("error"), Error.ToString(),
+			TEXT("Property 'ColorAndOpacity' on class 'Button' has type 'StructProperty' which is not compatible with the original type 'StructProperty'."));
+	});
+
+	It("accepts an identical or inherited property and leaves the error untouched", [this]()
+	{
+		FText Error;
+		FProperty* Font = UTextBlock::StaticClass()->FindPropertyByName(FName("Font"));
+		TestTrue(TEXT("same class"), UWidgetBlueprintEditorSubsystem::DoesPropertyExistInClass(UTextBlock::StaticClass(), Font, Error));
+		FProperty* Visibility = UWidget::StaticClass()->FindPropertyByName(FName("Visibility"));
+		TestTrue(TEXT("inherited by subclass"), UWidgetBlueprintEditorSubsystem::DoesPropertyExistInClass(UTextBlock::StaticClass(), Visibility, Error));
+		TestTrue(TEXT("error untouched"), Error.IsEmpty());
+	});
+}
+
+BEGIN_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_DoesFunctionExistInClass,
+	"Editor.UMG.WidgetBlueprint.EditorSubsystem.DoesFunctionExistInClass", UE::UMGEditor::Tests::Flags)
+END_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_DoesFunctionExistInClass)
+
+void FWidgetBlueprintEditorSubsystemSpec_DoesFunctionExistInClass::Define()
+{
+	It("rejects a null class or function", [this]()
+	{
+		UFunction* Function = UTextBlock::StaticClass()->FindFunctionByName(FName("SetText"));
+		FText Error;
+		TestFalse(TEXT("null class"), UWidgetBlueprintEditorSubsystem::DoesFunctionExistInClass(nullptr, Function, Error));
+		TestEqual(TEXT("error"), Error.ToString(), TEXT("Cannot check function existence: missing class or function."));
+		Error = FText::GetEmpty();
+		TestFalse(TEXT("null function"), UWidgetBlueprintEditorSubsystem::DoesFunctionExistInClass(UTextBlock::StaticClass(), nullptr, Error));
+		TestEqual(TEXT("error"), Error.ToString(), TEXT("Cannot check function existence: missing class or function."));
+	});
+
+	It("reports a function missing from the class", [this]()
+	{
+		UFunction* Function = UTextBlock::StaticClass()->FindFunctionByName(FName("SetText"));
+		TestNotNull(TEXT("fixture function"), Function);
+		FText Error;
+		TestFalse(TEXT("result"), UWidgetBlueprintEditorSubsystem::DoesFunctionExistInClass(UImage::StaticClass(), Function, Error));
+		TestEqual(TEXT("error"), Error.ToString(), TEXT("Function 'SetText' does not exist on class 'Image'."));
+	});
+
+	It("reports a same-named function with an incompatible signature", [this]()
+	{
+		UFunction* Function = UTextBlock::StaticClass()->FindFunctionByName(FName("SetColorAndOpacity"));
+		TestNotNull(TEXT("fixture function"), Function);
+		FText Error;
+		TestFalse(TEXT("result"), UWidgetBlueprintEditorSubsystem::DoesFunctionExistInClass(UImage::StaticClass(), Function, Error));
+		TestEqual(TEXT("error"), Error.ToString(),
+			TEXT("Function 'SetColorAndOpacity' on class 'Image' has a signature incompatible with the original on class 'TextBlock'."));
+	});
+
+	It("accepts an identical or inherited function and leaves the error untouched", [this]()
+	{
+		FText Error;
+		UFunction* SetText = UTextBlock::StaticClass()->FindFunctionByName(FName("SetText"));
+		TestTrue(TEXT("same class"), UWidgetBlueprintEditorSubsystem::DoesFunctionExistInClass(UTextBlock::StaticClass(), SetText, Error));
+		UFunction* SetVisibility = UWidget::StaticClass()->FindFunctionByName(FName("SetVisibility"));
+		TestTrue(TEXT("inherited by subclass"), UWidgetBlueprintEditorSubsystem::DoesFunctionExistInClass(UTextBlock::StaticClass(), SetVisibility, Error));
+		TestTrue(TEXT("error untouched"), Error.IsEmpty());
+	});
+}
+
+// ============================================================================
+// WalkWidgetTree and ComputeWidgetTreeDepth
+// ============================================================================
+
+BEGIN_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_WalkWidgetTree,
+	"Editor.UMG.WidgetBlueprint.EditorSubsystem.WalkWidgetTree", UE::UMGEditor::Tests::Flags)
+	UWidgetBlueprint* Blueprint = nullptr;
+	TArray<FString> Visits;
+END_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_WalkWidgetTree)
+
+void FWidgetBlueprintEditorSubsystemSpec_WalkWidgetTree::Define()
+{
+	BeforeAll([this]()
+	{
+		UE::UMGEditor::Tests::RegisterTestMountPoint();
+	});
+
+	AfterAll([this]()
+	{
+		UE::UMGEditor::Tests::UnregisterTestMountPoint();
+	});
+
+	// Root(Canvas)( Branch(Vertical)(Leaf), Area(ExpandableArea)(Header=H, Body=Bd) )
+	BeforeEach([this]()
+	{
+		Visits.Reset();
+		Blueprint = OpTest::CreateBlueprint(TEXT("Walk"));
+		UWidget* Root = OpTest::AddNamed(Blueprint, UCanvasPanel::StaticClass(), TEXT("Root"), nullptr);
+		UWidget* Branch = OpTest::AddNamed(Blueprint, UVerticalBox::StaticClass(), TEXT("Branch"), Root);
+		OpTest::AddNamed(Blueprint, UTextBlock::StaticClass(), TEXT("Leaf"), Branch);
+		UWidget* Area = OpTest::AddNamed(Blueprint, UExpandableArea::StaticClass(), TEXT("Area"), Root);
+		OpTest::AddToSlot(Blueprint, Area, FName("Header"), UTextBlock::StaticClass(), TEXT("H"));
+		OpTest::AddToSlot(Blueprint, Area, FName("Body"), UImage::StaticClass(), TEXT("Bd"));
+	});
+
+	AfterEach([this]()
+	{
+		Blueprint = nullptr;
+	});
+
+	It("visits nothing for a null blueprint or an empty tree", [this]()
+	{
+		auto Collect = [this](const UWidget* Widget, int32 Depth, FName SlotName)
+		{
+			Visits.Add(Widget->GetName());
+		};
+		UWidgetBlueprintEditorSubsystem::WalkWidgetTree(nullptr, nullptr, INDEX_NONE, Collect);
+		UWidgetBlueprint* Empty = OpTest::CreateBlueprint(TEXT("WalkEmpty"));
+		UWidgetBlueprintEditorSubsystem::WalkWidgetTree(Empty, nullptr, INDEX_NONE, Collect);
+		TestEqual(TEXT("visits"), Visits.Num(), 0);
+	});
+
+	It("walks depth first, panel children before named slots, reporting depth and slot name", [this]()
+	{
+		UWidgetBlueprintEditorSubsystem::WalkWidgetTree(Blueprint, nullptr, INDEX_NONE,
+			[this](const UWidget* Widget, int32 Depth, FName SlotName)
+			{
+				Visits.Add(FString::Printf(TEXT("%s:%d:%s"), *Widget->GetName(), Depth, *SlotName.ToString()));
+			});
+		TestEqual(TEXT("visits"), FString::Join(Visits, TEXT(" ")), TEXT("Root:0:None Branch:1:None Leaf:2:None Area:1:None H:2:Header Bd:2:Body"));
+	});
+
+	It("cuts off at MaxDepth", [this]()
+	{
+		auto Collect = [this](const UWidget* Widget, int32 Depth, FName SlotName)
+		{
+			Visits.Add(FString::Printf(TEXT("%s:%d"), *Widget->GetName(), Depth));
+		};
+		UWidgetBlueprintEditorSubsystem::WalkWidgetTree(Blueprint, nullptr, 0, Collect);
+		TestEqual(TEXT("depth 0"), FString::Join(Visits, TEXT(" ")), TEXT("Root:0"));
+		Visits.Reset();
+		UWidgetBlueprintEditorSubsystem::WalkWidgetTree(Blueprint, nullptr, 1, Collect);
+		TestEqual(TEXT("depth 1"), FString::Join(Visits, TEXT(" ")), TEXT("Root:0 Branch:1 Area:1"));
+		Visits.Reset();
+		UWidgetBlueprintEditorSubsystem::WalkWidgetTree(Blueprint, nullptr, 2, Collect);
+		TestEqual(TEXT("depth 2 reaches every widget"), Visits.Num(), 6);
+	});
+
+	It("starts from the given widget with depth relative to it", [this]()
+	{
+		UWidgetBlueprintEditorSubsystem::WalkWidgetTree(Blueprint, OpTest::Find(Blueprint, TEXT("Branch")), INDEX_NONE,
+			[this](const UWidget* Widget, int32 Depth, FName SlotName)
+			{
+				Visits.Add(FString::Printf(TEXT("%s:%d"), *Widget->GetName(), Depth));
+			});
+		TestEqual(TEXT("visits"), FString::Join(Visits, TEXT(" ")), TEXT("Branch:0 Leaf:1"));
+	});
+}
+
+BEGIN_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_ComputeWidgetTreeDepth,
+	"Editor.UMG.WidgetBlueprint.EditorSubsystem.ComputeWidgetTreeDepth", UE::UMGEditor::Tests::Flags)
+END_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_ComputeWidgetTreeDepth)
+
+void FWidgetBlueprintEditorSubsystemSpec_ComputeWidgetTreeDepth::Define()
+{
+	BeforeAll([this]()
+	{
+		UE::UMGEditor::Tests::RegisterTestMountPoint();
+	});
+
+	AfterAll([this]()
+	{
+		UE::UMGEditor::Tests::UnregisterTestMountPoint();
+	});
+
+	It("returns -1 for a null blueprint and 0 for an empty tree", [this]()
+	{
+		TestEqual(TEXT("null blueprint"), UWidgetBlueprintEditorSubsystem::ComputeWidgetTreeDepth(nullptr), -1);
+		UWidgetBlueprint* Empty = OpTest::CreateBlueprint(TEXT("DepthEmpty"));
+		TestEqual(TEXT("empty tree"), UWidgetBlueprintEditorSubsystem::ComputeWidgetTreeDepth(Empty), 0);
+	});
+
+	It("counts panel and named slot levels", [this]()
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("Depth"));
+		UWidget* Root = OpTest::AddNamed(Blueprint, UCanvasPanel::StaticClass(), TEXT("Root"), nullptr);
+		TestEqual(TEXT("root only"), UWidgetBlueprintEditorSubsystem::ComputeWidgetTreeDepth(Blueprint), 0);
+
+		UWidget* Branch = OpTest::AddNamed(Blueprint, UVerticalBox::StaticClass(), TEXT("Branch"), Root);
+		OpTest::AddNamed(Blueprint, UTextBlock::StaticClass(), TEXT("Leaf"), Branch);
+		TestEqual(TEXT("two levels of panels"), UWidgetBlueprintEditorSubsystem::ComputeWidgetTreeDepth(Blueprint), 2);
+		TestEqual(TEXT("from the branch"), UWidgetBlueprintEditorSubsystem::ComputeWidgetTreeDepth(Blueprint, Branch), 1);
+		TestEqual(TEXT("from a leaf"), UWidgetBlueprintEditorSubsystem::ComputeWidgetTreeDepth(Blueprint, OpTest::Find(Blueprint, TEXT("Leaf"))), 0);
+
+		UWidget* Area = OpTest::AddNamed(Blueprint, UExpandableArea::StaticClass(), TEXT("Area"), Root);
+		UWidget* HeaderBox = OpTest::AddToSlot(Blueprint, Area, FName("Header"), UVerticalBox::StaticClass(), TEXT("HeaderBox"));
+		UWidget* Deep = OpTest::AddToSlot(Blueprint, Area, FName("Body"), UBorder::StaticClass(), TEXT("Deep"));
+		OpTest::AddNamed(Blueprint, UVerticalBox::StaticClass(), TEXT("DeepBox"), Deep);
+		OpTest::AddNamed(Blueprint, UTextBlock::StaticClass(), TEXT("DeepLeaf"), OpTest::FindPanel(Blueprint, TEXT("DeepBox")));
+		TestNotNull(TEXT("fixture"), HeaderBox);
+		TestEqual(TEXT("named slot content deepens the tree"), UWidgetBlueprintEditorSubsystem::ComputeWidgetTreeDepth(Blueprint), 4);
+		TestEqual(TEXT("from the area"), UWidgetBlueprintEditorSubsystem::ComputeWidgetTreeDepth(Blueprint, Area), 3);
+	});
+}
+
+
+#endif // WITH_DEV_AUTOMATION_TESTS

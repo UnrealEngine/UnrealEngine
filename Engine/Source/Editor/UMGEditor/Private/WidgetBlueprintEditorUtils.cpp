@@ -62,7 +62,7 @@
 #include "Widgets/SVirtualWindow.h"
 #include "GraphEditorActions.h"
 #include "WidgetEditingProjectSettings.h"
-#include "WidgetBlueprintOperationUtils.h"
+#include "WidgetBlueprintEditorSubsystem.h"
 
 #define LOCTEXT_NAMESPACE "UMG"
 
@@ -113,7 +113,7 @@ public:
 bool FWidgetBlueprintEditorUtils::VerifyWidgetRename(TSharedRef<class FWidgetBlueprintEditor> BlueprintEditor, FWidgetReference Widget, const FText& NewName, FText& OutErrorMessage)
 {
 	UWidgetBlueprint* Blueprint = BlueprintEditor->GetWidgetBlueprintObj();
-	return FWidgetBlueprintOperationUtils::VerifyWidgetRename(Blueprint, Widget.GetTemplate(), NewName, OutErrorMessage);
+	return UWidgetBlueprintEditorSubsystem::VerifyWidgetRename(Blueprint, Widget.GetTemplate(), NewName, OutErrorMessage);
 }
 
 void FWidgetBlueprintEditorUtils::SetDesiredFocus(TSharedRef<FWidgetBlueprintEditor> BlueprintEditor, const FName DesiredFocusWidgetName)
@@ -195,7 +195,8 @@ bool FWidgetBlueprintEditorUtils::RenameWidget(TSharedRef<FWidgetBlueprintEditor
 
 	UWidget* Widget = Blueprint->WidgetTree->FindWidget(OldObjectName);
 	check(Widget);
-	return FWidgetBlueprintOperationUtils::RenameWidget(Blueprint, Widget, NewDisplayName);
+	UWidgetBlueprintEditorSubsystem* Subsystem = UWidgetBlueprintEditorSubsystem::Get();
+	return Subsystem && Subsystem->RenameWidget(Blueprint, Widget, NewDisplayName);
 }
 
 void FWidgetBlueprintEditorUtils::CreateWidgetContextMenu(FMenuBuilder& MenuBuilder, TSharedRef<FWidgetBlueprintEditor> BlueprintEditor, FVector2D TargetLocation)
@@ -678,7 +679,7 @@ void FWidgetBlueprintEditorUtils::BuildWrapWithMenu(FMenuBuilder& Menu, TSharedR
 									TemplateWidgets.Add(Template);
 								}
 							}
-							FWidgetBlueprintOperationUtils::WrapWidgets(BP, TemplateWidgets, WrapperClass);
+							UWidgetBlueprintEditorSubsystem::Get()->WrapWidgets(BP, TemplateWidgets, WrapperClass);
 						}
 					}),
 					FCanExecuteAction()
@@ -738,7 +739,7 @@ void FWidgetBlueprintEditorUtils::BuildReplaceWithMenu(FMenuBuilder& Menu, TShar
 							}
 
 							FText IgnoredError;
-							FWidgetBlueprintOperationUtils::ReplaceWidgetWithChild(BP, WidgetToReplace, IgnoredError);
+							UWidgetBlueprintEditorSubsystem::ReplaceWidgetWithChild(BP, WidgetToReplace, IgnoredError);
 						}),
 						FCanExecuteAction()
 					));
@@ -762,7 +763,7 @@ void FWidgetBlueprintEditorUtils::BuildReplaceWithMenu(FMenuBuilder& Menu, TShar
 								FExecuteAction::CreateLambda([BP, Widget, SlotName]()
 									{
 										FText IgnoredError;
-										FWidgetBlueprintOperationUtils::ReplaceWidgetWithNamedSlot(BP, Widget.GetTemplate(), SlotName, FWidgetBlueprintEditorUtils::EDeleteWidgetWarningType::WarnAndAskUser, IgnoredError);
+										UWidgetBlueprintEditorSubsystem::ReplaceWidgetWithNamedSlot(BP, Widget.GetTemplate(), SlotName, FWidgetBlueprintEditorUtils::EDeleteWidgetWarningType::WarnAndAskUser, IgnoredError);
 									}),
 								FCanExecuteAction()
 							));
@@ -866,7 +867,7 @@ void FWidgetBlueprintEditorUtils::ReplaceWidgetWithSelectedTemplate(TSharedRef<F
 		return;
 	}
 	
-	FWidgetBlueprintOperationUtils::ReplaceWidgetsWithTemplateClass(BP, {WidgetToReplace}, TemplateClass, EReplaceWidgetNamingMethod::MaintainNameAndReferences);
+	UWidgetBlueprintEditorSubsystem::ReplaceWidgetsWithTemplateClass(BP, {WidgetToReplace}, TemplateClass, EReplaceWidgetNamingMethod::MaintainNameAndReferences);
 }
 
 bool FWidgetBlueprintEditorUtils::CanBeReplacedWithTemplate(TSharedRef<FWidgetBlueprintEditor> BlueprintEditor, UWidgetBlueprint* BP, FWidgetReference Widget)
@@ -943,7 +944,7 @@ void FWidgetBlueprintEditorUtils::ReplaceWidgets(UWidgetBlueprint* BP, TSet<UWid
 
 	TSharedPtr<FWidgetTemplateClass> TemplateClass = MakeShareable(new FWidgetTemplateClass(WidgetClass));	
 	
-	FWidgetBlueprintOperationUtils::ReplaceWidgetsWithTemplateClass(BP, Widgets, TemplateClass, NewWidgetNamingMethod);
+	UWidgetBlueprintEditorSubsystem::ReplaceWidgetsWithTemplateClass(BP, Widgets, TemplateClass, NewWidgetNamingMethod);
 }
 
 
@@ -1176,7 +1177,7 @@ UWidget* FWidgetBlueprintEditorUtils::GetWidgetTemplateFromDragDrop(UWidgetBluep
 		// Check to make sure that this widget can be added to the current blueprint
 		if (Cast<UUserWidget>(Widget) && !Blueprint->IsWidgetFreeFromCircularReferences(Cast<UUserWidget>(Widget)))
 		{
-			FWidgetBlueprintOperationUtils::RemoveTransientWidgetFromTree(Blueprint, Widget);
+			UWidgetBlueprintEditorSubsystem::RemoveTransientWidgetFromTree(Blueprint, Widget);
 			Widget = nullptr;
 		}
 	}
@@ -1188,7 +1189,7 @@ UWidget* FWidgetBlueprintEditorUtils::GetWidgetTemplateFromDragDrop(UWidgetBluep
 			// Only handle first valid dragged widget, multi widget drag drop is not practically useful
 			const FAssetData& AssetData = AssetDragDropOp->GetAssets()[0];
 			FText OutErrorMessage;
-			return FWidgetBlueprintOperationUtils::CreateWidgetFromAsset(Blueprint, AssetData, RootWidgetTree, OutErrorMessage);
+			return UWidgetBlueprintEditorSubsystem::CreateWidgetFromAsset(Blueprint, AssetData, RootWidgetTree, OutErrorMessage);
 		}
 	}
 

@@ -3,22 +3,32 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "ToolsetRegistry/ToolsetDefinition.h"
 #include "Blueprint/UserWidget.h"
-#include "Components/Widget.h"
-#include "Components/PanelWidget.h"
 #include "Components/PanelSlot.h"
+#include "Components/PanelWidget.h"
+#include "Components/Widget.h"
+#include "Engine/Blueprint.h"
 #include "Extensions/UIComponent.h"
-#include "UMGToolSet.generated.h"
+#include "WidgetBlueprintEditorUtils.h"
+#include "EditorSubsystem.h"
+#include "UObject/Object.h"
+#include "UObject/SoftObjectPath.h"
+#include "ToolsetCore/ToolsetProvider.h"
+
+#include "WidgetBlueprintEditorSubsystem.generated.h"
+
+#define UE_API UMGEDITOR_API
 
 class UWidgetBlueprint;
+class UPanelWidget;
+class FWidgetBlueprintEditor;
 
 // ============================================================================
 // Structs
 // ============================================================================
 
 /** Info for a single UI component attached to a widget instance. */
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, MinimalAPI)
 struct FUMGUIComponentInfo
 {
 	GENERATED_BODY()
@@ -41,7 +51,7 @@ struct FUMGUIComponentInfo
  *   - Both null         -> root widget
  *   - bInherited true   -> defined in the C++ parent class, not user-created
  */
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, MinimalAPI)
 struct FUMGWidgetInfo
 {
 	GENERATED_BODY()
@@ -81,10 +91,16 @@ struct FUMGWidgetInfo
 	/** UI components attached to this widget, in display order. */
 	UPROPERTY(BlueprintReadOnly, Category = "UMGToolSet")
 	TArray<FUMGUIComponentInfo> UIComponents;
+
+	/** True when the info describes a widget; the failure value of the operations that return one is an empty info. */
+	explicit operator bool() const
+	{
+		return Widget != nullptr;
+	}
 };
 
 /** Named slot binding entry. Returned by GetNamedSlots. */
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, MinimalAPI)
 struct FUMGNamedSlotEntry
 {
 	GENERATED_BODY()
@@ -103,7 +119,7 @@ struct FUMGNamedSlotEntry
 };
 
 /** Blueprint-level info. Part of FUMGWidgetTreeInfo returned by GetWidgets. */
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, MinimalAPI)
 struct FUMGWidgetBlueprintInfo
 {
 	GENERATED_BODY()
@@ -130,7 +146,7 @@ struct FUMGWidgetBlueprintInfo
 };
 
 /** Combined result from GetWidgets: blueprint info + full widget tree. */
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, MinimalAPI)
 struct FUMGWidgetTreeInfo
 {
 	GENERATED_BODY()
@@ -145,7 +161,7 @@ struct FUMGWidgetTreeInfo
 };
 
 /** Widget class entry for ListWidgetClasses and GetWidgetClassInfo. */
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, MinimalAPI)
 struct FUMGWidgetClassEntry
 {
 	GENERATED_BODY()
@@ -168,7 +184,7 @@ struct FUMGWidgetClassEntry
 };
 
 /** One UMG property paired with the precise effect it has on navigation/focus, sourced from the property's own comment. */
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, MinimalAPI)
 struct FUMGNavigationRelatedProperty
 {
 	GENERATED_BODY()
@@ -192,7 +208,7 @@ struct FUMGNavigationRelatedProperty
  * a leaf class (e.g. UTileView) also reports the navigation-relevant data declared by its bases.
  * bDocumented is true when at least one Navigation* key is present on the class or any ancestor up to UWidget.
  */
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, MinimalAPI)
 struct FUMGNavigationDoc
 {
 	GENERATED_BODY()
@@ -223,7 +239,7 @@ struct FUMGNavigationDoc
  * on the new class, paired with a human-readable explanation: "no member of that name on the new
  * class" vs "name exists but the type/signature is incompatible".
  */
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, MinimalAPI)
 struct FWidgetUnmatchedMember
 {
 	GENERATED_BODY()
@@ -245,7 +261,7 @@ struct FWidgetUnmatchedMember
  * callers can warn the user about references that will dangle. Every entry carries the
  * per-member reason.
  */
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, MinimalAPI)
 struct FWidgetReplacementReport
 {
 	GENERATED_BODY()
@@ -275,21 +291,181 @@ struct FWidgetReplacementReport
 	TArray<FWidgetUnmatchedMember> UnmatchedReferencedFunctions;
 };
 
-// ============================================================================
-// Toolset
-// ============================================================================
-
 /**
  * Creates and edits UMG Widget Blueprints: builds and rearranges the widget tree,
  * manages named slots and UI components, wraps and replaces widgets, and compiles.
  * Load this when working with UMG / Widget Blueprint (UserWidget-based) UI assets.
  */
-UCLASS(BlueprintType)
-class UUMGToolSet : public UToolsetDefinition
+UCLASS(MinimalAPI)
+class UWidgetBlueprintEditorSubsystem : public UEditorSubsystem, public IToolsetProvider
 {
 	GENERATED_BODY()
 
+	friend class FWidgetBlueprintEditorUtils;
+
 public:
+
+	/**
+	 * Lower-level overload that creates a Widget Blueprint directly into InParent with the given Name.
+	 * Intended for asset factories that have already resolved the package and name.
+	 *
+	 * @param InParent            Package or outer object to create the blueprint in.
+	 * @param Name                Name for the blueprint UObject.
+	 * @param BlueprintType       Type of blueprint (typically BPTYPE_Normal).
+	 * @param ParentClass         The parent UUserWidget class.
+	 * @param RootWidgetClass     Optional root panel widget class. Pass null to leave the root unset.
+	 * @param CallingContext      Opaque context name passed to FKismetEditorUtilities (used for analytics).
+	 * @param bRegisterAndCompile When true (default), marks the package dirty, registers missing GUIDs,
+	 *                            compiles the blueprint, and notifies the asset registry. Pass false when
+	 *                            the calling framework (e.g. UFactory) already handles these steps.
+	 */
+	static UE_API UWidgetBlueprint* CreateWidgetBlueprint(UObject* InParent, FName Name, EBlueprintType BlueprintType, TSubclassOf<UUserWidget> ParentClass, TSubclassOf<UWidget> RootWidgetClass = nullptr, FName CallingContext = NAME_None, bool bRegisterAndCompile = true);
+
+	/**
+	 * Adds a widget to the blueprint's widget tree.
+	 * - If ParentWidget is null and the tree has no root, sets the new widget as the root.
+	 * - Otherwise adds to ParentWidget at ChildIndex.
+	 * Returns true on success, false on failure (OutErrorMessage will contain details).
+	 */
+	static UE_API bool AddWidget(UWidgetBlueprint* WidgetBlueprint, UWidget* NewWidget, UWidget* ParentWidget, int32 ChildIndex, FText& OutErrorMessage);
+
+	/** Returns true if a widget can be added to the specified parent in the given blueprint. */
+	static UE_API bool CanAddToParent(UWidgetBlueprint* WidgetBlueprint, UWidget* ParentWidget, FText& OutErrorMessage);
+
+	/** Creates a widget instance based on the class of the asset. */
+	static UE_API UWidget* CreateWidgetFromAsset(UWidgetBlueprint* WidgetBlueprint, const FAssetData& AssetData, UWidgetTree* RootWidgetTree, FText& OutErrorMessage);
+
+	/**
+	 * Creates a widget instance directly from a widget class, in the blueprint's widget tree.
+	 *
+	 * @param WidgetBlueprint     The widget blueprint whose widget tree will own the new widget.
+	 * @param WidgetClass         Class to instance. Abstract and deprecated classes are rejected.
+	 * @param bCreatedFromPalette When true, notifies the new widget it came from the palette, letting it
+	 *                            apply the default setup the UMG editor gives a user-placed widget.
+	 * @param OutErrorMessage     Filled on failure with a description of what went wrong.
+	 * @return The new widget, or null on failure.
+	 */
+	static UE_API UWidget* CreateWidgetFromClass(UWidgetBlueprint* WidgetBlueprint, TSubclassOf<UWidget> WidgetClass, bool bCreatedFromPalette, FText& OutErrorMessage);
+
+	/** Returns true if making ChildWidget a child of ParentWidget would not create a cycle in the widget hierarchy. */
+	static UE_API bool IsParentChildCycleFree(UWidgetBlueprint* WidgetBlueprint, UWidget* ChildWidget, UWidget* ParentWidget);
+
+	/**
+	 * Renames a widget. Returns updated widget info, or an empty info (with a script error) when the name is rejected.
+	 * @param WidgetBlueprint The widget blueprint to modify.
+	 * @param Widget The widget to rename.
+	 * @param NewDisplayName The new display name.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "UMG|Modification")
+	UE_API FUMGWidgetInfo RenameWidget(UWidgetBlueprint* WidgetBlueprint, UWidget* Widget, const FString& NewDisplayName);
+
+	/** Validates that a widget can be renamed to NewName. Returns true if the rename is valid; fills OutErrorMessage on failure. */
+	static UE_API bool VerifyWidgetRename(UWidgetBlueprint* WidgetBlueprint, UWidget* TemplateWidget, const FText& NewName, FText& OutErrorMessage);
+
+	/**
+	 * Sets the bIsVariable flag.
+	 * @param WidgetBlueprint The widget blueprint to modify.
+	 * @param Widget The widget to update.
+	 * @param bIsVariable True to expose as a blueprint variable, false to hide it.
+	 * @param bMarkBlueprintModified True to mark the blueprint structurally modified after the change.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "UMG|Modification")
+	UE_API void ToggleWidgetAsVariable(UWidgetBlueprint* WidgetBlueprint, UWidget* Widget, bool bIsVariable, bool bMarkBlueprintModified = true);
+
+	/**
+	 * Removes a widget instance that was freshly added to the tree. Use RemoveWidget for any delete operations after a widget has been added.
+	 * RemoveTransientWidgetFromTree assumes the widget has no references. RemoveWidget is a complete version that cleans all references.
+	 */
+	static UE_API void RemoveTransientWidgetFromTree(UWidgetBlueprint* WidgetBlueprint, UWidget* Widget);
+
+	/**
+	 * Returns true if Class declares (or inherits) a property with Property's name and a compatible
+	 * type. On failure OutError is populated with the reason ("no member of that name on the new
+	 * class" vs "name exists but the type is incompatible"). On success OutError is left untouched.
+	 * Used both internally by FixupWidgetBlueprintReferences and by higher layers (e.g. UMG toolset)
+	 * that need to audit member compatibility ahead of a widget replacement.
+	 */
+	static UE_API bool DoesPropertyExistInClass(UClass* Class, FProperty* Property, FText& OutError);
+
+	/**
+	 * Returns true if Class declares (or inherits) a function with Function's name and a signature
+	 * compatible with Function. On failure OutError is populated with the reason ("no function of
+	 * that name on the new class" vs "name exists but the signature is incompatible"). On success
+	 * OutError is left untouched.
+	 */
+	static UE_API bool DoesFunctionExistInClass(UClass* Class, UFunction* Function, FText& OutError);
+
+	/**
+	 * Wraps one or more widgets in a new panel widget of the specified class.
+	 * Only the root-most widgets in the selection are wrapped - children of other selected widgets
+	 * are skipped because their parent will be wrapped. Returns info for each newly created wrapper.
+	 * @param WidgetBlueprint The widget blueprint to modify.
+	 * @param Widgets         The widgets to wrap. Must all be in WidgetBlueprint's tree.
+	 * @param WrapperClass    The panel widget class to wrap with (must be a UPanelWidget subclass).
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "UMG|Modification")
+	UE_API TArray<FUMGWidgetInfo> WrapWidgets(UWidgetBlueprint* WidgetBlueprint, TArray<UWidget*> Widgets, TSubclassOf<UPanelWidget> WrapperClass);
+
+	/** Builds the info record for Widget; Parent is the panel that holds it, or null. */
+	static UE_API FUMGWidgetInfo GetWidgetInfo(UWidget* Widget, UPanelWidget* Parent);
+
+	// ---- Widget Tree Traversal ----
+
+	/**
+	 * Depth-first walk of a widget tree. Calls Visitor once per widget in order.
+	 * Handles panel children and named slot content. Cycle-safe.
+	 *
+	 * @param WidgetBlueprint  Blueprint to traverse.
+	 * @param StartWidget      nullptr = walk from root widget.
+	 * @param MaxDepth         -1 = no limit; 0 = StartWidget only; N = N levels of descent.
+	 * @param Visitor          Called per widget: (Widget, Depth, SlotName).
+	 *                         Depth is 0 at StartWidget. SlotName is NAME_None for panel
+	 *                         children; the named slot name for named slot content.
+	 */
+	static UE_API void WalkWidgetTree(
+		const UWidgetBlueprint* WidgetBlueprint,
+		const UWidget* StartWidget,
+		int32 MaxDepth,
+		TFunctionRef<void(const UWidget* Widget, int32 Depth, FName SlotName)> Visitor);
+
+	/**
+	 * Returns the maximum depth of the widget tree from StartWidget.
+	 * A leaf = 0; a node with one level of children = 1.
+	 * Returns -1 if WidgetBlueprint or its WidgetTree is null.
+	 */
+	static UE_API int32 ComputeWidgetTreeDepth(
+		const UWidgetBlueprint* WidgetBlueprint,
+		const UWidget* StartWidget = nullptr);
+
+	/** Returns true if widget can be added to namedslot (nameslot has no child, no circular references, valid parent-child chain). */
+	static UE_API bool CanSetContentInNamedSlot(UWidgetBlueprint* WidgetBlueprint, INamedSlotInterface* NamedSlotHost, FName SlotName, UWidget* Content, FText& OutErrorMessage);
+
+	static UE_API void AddNewContentToNamedSlot(UWidgetBlueprint* WidgetBlueprint, INamedSlotInterface* NamedSlotHost, FName SlotName, UWidget* Content);
+
+	static UE_API void MoveContentToNamedSlot(UWidgetBlueprint* WidgetBlueprint, INamedSlotInterface* NamedSlotHost, FName SlotName, UWidget* Content);
+
+	// ---- C++ overloads that report a failure through OutErrorMessage instead of a script error ----
+
+	static UE_API bool MoveWidget(UWidgetBlueprint* WidgetBlueprint, UWidget* Widget, UPanelWidget* NewParent, int32 ChildIndex, FText& OutErrorMessage);
+
+	static UE_API bool RemoveWidget(UWidgetBlueprint* WidgetBlueprint, UWidget* Widget, FText& OutErrorMessage);
+
+	static UE_API bool BindToEventProperty(UWidgetBlueprint* WidgetBlueprint, FName EventName, FName PropertyName, UClass* PropertyClass, bool bShouldJumpToNode, FText& OutErrorMessage);
+
+	static UE_API bool ReplaceWidgetWithTemplate(UWidgetBlueprint* WidgetBlueprint, UWidget* WidgetToReplace, TSubclassOf<UWidget> TemplateClass, FText& OutErrorMessage);
+
+	static UE_API UWidget* AddUIComponent(UWidgetBlueprint* WidgetBlueprint, UClass* ComponentClass, FName WidgetName, FText& OutErrorMessage);
+
+	static UE_API bool RemoveUIComponent(UWidgetBlueprint* WidgetBlueprint, UClass* ComponentClass, FName WidgetName, FText& OutErrorMessage);
+
+	static UE_API bool MoveUIComponent(UWidgetBlueprint* WidgetBlueprint, UClass* ComponentClassToMove, UClass* RelativeToComponentClass, FName WidgetName, bool bMoveAfter, FText& OutErrorMessage);
+
+	static UE_API bool ReplaceWidgetWithChild(UWidgetBlueprint* WidgetBlueprint, UWidget* WidgetToReplace, FText& OutErrorMessage);
+
+	static UE_API bool ReplaceWidgetWithNamedSlot(UWidgetBlueprint* WidgetBlueprint, UWidget* WidgetToReplace, FName NamedSlot, FWidgetBlueprintEditorUtils::EDeleteWidgetWarningType DeleteWarningType, FText& OutErrorMessage);
+
+	// ---- Reflected authoring API (PythonCallable, AICallable) ----
+
 	// ---- Creation ----
 
 	/**
@@ -298,8 +474,8 @@ public:
 	 * @param AssetName Name for the new blueprint asset.
 	 * @param ParentClass The parent UUserWidget class.
 	 */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "UMG|Creation")
-	static UWidgetBlueprint* CreateWidgetBlueprint(const FString& FolderPath, const FString& AssetName, TSubclassOf<UUserWidget> ParentClass);
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "UMG|Creation")
+	UE_API UWidgetBlueprint* CreateWidgetBlueprint(const FString& FolderPath, const FString& AssetName, TSubclassOf<UUserWidget> ParentClass);
 
 	/**
 	 * Adds a widget to the tree at the specified position.
@@ -310,8 +486,8 @@ public:
 	 * @param ParentWidget The panel widget to add to. Pass null to add to root, or to make this widget the root if the tree is empty.
 	 * @param ChildIndex Position in parent's child list (0 = first child). -1 (default) appends to end.
 	 */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "UMG|Creation")
-	static FUMGWidgetInfo AddWidget(UWidgetBlueprint* WidgetBlueprint, TSubclassOf<UWidget> WidgetClass, const FString& WidgetDisplayName, UWidget* ParentWidget = nullptr, int32 ChildIndex = -1);
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "UMG|Creation")
+	UE_API FUMGWidgetInfo CreateAndAddWidget(UWidgetBlueprint* WidgetBlueprint, TSubclassOf<UWidget> WidgetClass, const FString& WidgetDisplayName, UWidget* ParentWidget = nullptr, int32 ChildIndex = -1);
 
 	/**
 	 * Moves or adds content for a named slot. Use this to set new widget based on WidgetClass or attempt to find a widget in a tree by WidgetName.
@@ -324,8 +500,8 @@ public:
 	 * @param WidgetName Name to find or create the new widget instance with.
 	 * @param HostWidget The widget instance that owns the named slot, or null if it's an inherited namedslot.
 	 */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "UMG|Creation")
-	static FUMGWidgetInfo SetNamedSlotContent(UWidgetBlueprint* WidgetBlueprint, FName SlotName, TSubclassOf<UWidget> WidgetClass, FName WidgetName, UWidget* HostWidget = nullptr);
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "UMG|Creation")
+	UE_API FUMGWidgetInfo SetNamedSlotContent(UWidgetBlueprint* WidgetBlueprint, FName SlotName, TSubclassOf<UWidget> WidgetClass, FName WidgetName, UWidget* HostWidget = nullptr);
 
 	// ---- Query ----
 
@@ -334,37 +510,37 @@ public:
 	 * Children within each parent are in their panel slot order - the hierarchy order shown in the designer.
 	 * @param WidgetBlueprint The widget blueprint asset (e.g. "/Game/UI/WBP_MyWidget"), excluding the "_C" suffix.
 	 */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "UMG|Query")
-	static FUMGWidgetTreeInfo GetWidgets(UWidgetBlueprint* WidgetBlueprint);
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "UMG|Query")
+	UE_API FUMGWidgetTreeInfo GetWidgets(UWidgetBlueprint* WidgetBlueprint);
 
 	/**
 	 * Returns available named slots and their content, if any (separate from tree hierarchy).
 	 * @param WidgetBlueprint The widget blueprint to query.
 	 */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "UMG|Query")
-	static TArray<FUMGNamedSlotEntry> GetNamedSlots(UWidgetBlueprint* WidgetBlueprint);
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "UMG|Query")
+	UE_API TArray<FUMGNamedSlotEntry> GetNamedSlots(UWidgetBlueprint* WidgetBlueprint);
 
 	/**
 	 * Lists widget blueprints in a content folder.
 	 * @param FolderPath Content folder to search, e.g. "/Game/UI". Searches recursively.
 	 */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "UMG|Query")
-	static TArray<FSoftObjectPath> ListWidgetBlueprints(const FString& FolderPath);
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "UMG|Query")
+	UE_API TArray<FSoftObjectPath> ListWidgetBlueprints(const FString& FolderPath);
 
 	/**
 	 * Lists available widget classes, optionally filtered by name substring.
 	 * @param Filter Substring to match against class names. Pass empty string to return all classes.
 	 */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "UMG|Query")
-	static TArray<FUMGWidgetClassEntry> ListWidgetClasses(const FString& Filter = TEXT(""));
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "UMG|Query")
+	UE_API TArray<FUMGWidgetClassEntry> ListWidgetClasses(const FString& Filter = TEXT(""));
 
 	/**
 	 * Returns the Category, Description, and panel flag for a single widget class.
 	 * Returns an empty entry if WidgetClass is null.
 	 * @param WidgetClass The widget class to inspect.
 	 */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "UMG|Query")
-	static FUMGWidgetClassEntry GetWidgetClassInfo(TSubclassOf<UWidget> WidgetClass);
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "UMG|Query")
+	UE_API FUMGWidgetClassEntry GetWidgetClassInfo(TSubclassOf<UWidget> WidgetClass);
 
 	/**
 	 * Returns navigation/focus documentation for a container widget class - both layout panels
@@ -373,49 +549,31 @@ public:
 	 * @param WidgetClass The container widget class to inspect.
 	 * @return The class's navigation documentation; bDocumented is false when no Navigation* meta is found on the class or any ancestor.
 	 */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "UMG|Query")
-	static FUMGNavigationDoc GetContainerWidgetNavigationDoc(TSubclassOf<UWidget> WidgetClass);
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "UMG|Query")
+	UE_API FUMGNavigationDoc GetContainerWidgetNavigationDoc(TSubclassOf<UWidget> WidgetClass);
 
 	// ---- Modification ----
 
 	/**
-	 * Moves a widget to a new parent panel at the specified position. Returns updated widget info with new Slot.
+	 * Moves a widget to a new parent panel at the specified position. Returns updated widget info with new Slot, or an empty info (with a script error) when the move is rejected.
 	 * @param WidgetBlueprint The widget blueprint to modify.
 	 * @param Widget The widget to move.
 	 * @param NewParent The destination panel widget.
 	 * @param ChildIndex Position in new parent's child list (0 = first child). -1 (default) appends to end.
 	 */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "UMG|Modification")
-	static FUMGWidgetInfo MoveWidget(UWidgetBlueprint* WidgetBlueprint, UWidget* Widget, UPanelWidget* NewParent, int32 ChildIndex = -1);
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "UMG|Modification")
+	UE_API FUMGWidgetInfo MoveWidget(UWidgetBlueprint* WidgetBlueprint, UWidget* Widget, UPanelWidget* NewParent, int32 ChildIndex = -1);
 
 	/**
 	 * Removes a widget and its children from the tree.
 	 * @param WidgetBlueprint The widget blueprint to modify.
 	 * @param Widget The widget to remove (along with its children).
 	 */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "UMG|Modification")
-	static bool RemoveWidget(UWidgetBlueprint* WidgetBlueprint, UWidget* Widget);
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "UMG|Modification")
+	UE_API bool RemoveWidget(UWidgetBlueprint* WidgetBlueprint, UWidget* Widget);
 
 	/**
-	 * Renames a widget. Returns updated widget info or empty on failure.
-	 * @param WidgetBlueprint The widget blueprint to modify.
-	 * @param Widget The widget to rename.
-	 * @param NewDisplayName The new display name.
-	 */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "UMG|Modification")
-	static FUMGWidgetInfo RenameWidget(UWidgetBlueprint* WidgetBlueprint, UWidget* Widget, const FString& NewDisplayName);
-
-	/**
-	 * Sets the bIsVariable flag.
-	 * @param WidgetBlueprint The widget blueprint to modify.
-	 * @param Widget The widget to update.
-	 * @param bIsVariable True to expose as a blueprint variable, false to hide it.
-	 */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "UMG|Modification")
-	static void ToggleWidgetAsVariable(UWidgetBlueprint* WidgetBlueprint, UWidget* Widget, bool bIsVariable);
-
-	/**
-	 * Adds a Blueprint event handler graph node bound to a widget's multicast delegate event,
+	 * Adds a Blueprint event handler graph node bound to a widget's multicast delegate event.
 	 *
 	 * Typical events: UButton::OnClicked / OnPressed / OnReleased / OnHovered / OnUnhovered,
 	 * UCheckBox::OnCheckStateChanged, USlider::OnValueChanged. The matching delegate
@@ -429,20 +587,10 @@ public:
 	 * @param EventName       Name of the multicast delegate UPROPERTY on PropertyClass (e.g. "OnClicked").
 	 * @param PropertyName    Name of the blueprint variable owning the event.
 	 * @param PropertyClass   Class declaring the delegate, typically the widget's class (e.g. UButton::StaticClass()).
+	 * @param bShouldJumpToNode When true, the editor focuses the existing handler node if the event is already bound (this returns false without a script error) and the newly created node otherwise.
 	 */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "UMG|Modification")
-	static bool BindToEventProperty(UWidgetBlueprint* WidgetBlueprint, const FName EventName, FName PropertyName, UClass* PropertyClass);
-
-	/**
-	 * Wraps one or more widgets in a new panel widget of the specified class.
-	 * Only the root-most widgets in the selection are wrapped — children of other selected widgets
-	 * are skipped because their parent will be wrapped. Returns info for each newly created wrapper.
-	 * @param WidgetBlueprint The widget blueprint to modify.
-	 * @param Widgets         The widgets to wrap. Must all be in WidgetBlueprint's tree.
-	 * @param WrapperClass    The panel widget class to wrap with (must be a UPanelWidget subclass).
-	 */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "UMG|Modification")
-	static TArray<FUMGWidgetInfo> WrapWidgets(UWidgetBlueprint* WidgetBlueprint, TArray<UWidget*> Widgets, TSubclassOf<UPanelWidget> WrapperClass);
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "UMG|Modification")
+	UE_API bool BindToEventProperty(UWidgetBlueprint* WidgetBlueprint, const FName EventName, FName PropertyName, UClass* PropertyClass, bool bShouldJumpToNode = false);
 
 	// ---- UI Components ----
 
@@ -453,8 +601,8 @@ public:
 	 * @param ComponentClass The UIComponent subclass to add.
 	 * @return Info for the widget the component was added to, including the populated UIComponents array. Returns an empty info on failure.
 	 */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "UMG|Components")
-	static FUMGWidgetInfo AddUIComponent(UWidgetBlueprint* WidgetBlueprint, FName WidgetName, TSubclassOf<UUIComponent> ComponentClass);
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "UMG|Components")
+	UE_API FUMGWidgetInfo AddUIComponent(UWidgetBlueprint* WidgetBlueprint, FName WidgetName, TSubclassOf<UUIComponent> ComponentClass);
 
 	/**
 	 * Removes a UI component of the given class from the named widget.
@@ -463,8 +611,8 @@ public:
 	 * @param ComponentClass The UIComponent subclass to remove.
 	 * @return True if the component was removed, false if it was not found.
 	 */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "UMG|Components")
-	static bool RemoveUIComponent(UWidgetBlueprint* WidgetBlueprint, FName WidgetName, TSubclassOf<UUIComponent> ComponentClass);
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "UMG|Components")
+	UE_API bool RemoveUIComponent(UWidgetBlueprint* WidgetBlueprint, FName WidgetName, TSubclassOf<UUIComponent> ComponentClass);
 
 	/**
 	 * Moves a UI component before or after another component on the same widget.
@@ -475,8 +623,8 @@ public:
 	 * @param bMoveAfter True to place after RelativeToComponentClass, false to place before.
 	 * @return True if the component was moved, false if either component was not found.
 	 */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "UMG|Components")
-	static bool MoveUIComponent(UWidgetBlueprint* WidgetBlueprint, FName WidgetName, TSubclassOf<UUIComponent> ComponentClassToMove, TSubclassOf<UUIComponent> RelativeToComponentClass, bool bMoveAfter);
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "UMG|Components")
+	UE_API bool MoveUIComponent(UWidgetBlueprint* WidgetBlueprint, FName WidgetName, TSubclassOf<UUIComponent> ComponentClassToMove, TSubclassOf<UUIComponent> RelativeToComponentClass, bool bMoveAfter);
 
 	/**
 	 * Replaces a widget instance in the blueprint's widget tree with a new instance created from a
@@ -492,10 +640,10 @@ public:
 	 * @return Report whose bSuccess flag indicates whether the replacement happened, MissingReferencesWarning
 	 *         describes warnings that need action, and the Unmatched* arrays list members that have no
 	 *         compatible counterpart on the new class (with the *Referenced* subsets being the
-	 *         ones the blueprint actually uses today).
+	 *         ones the blueprint actually uses).
 	 */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "UMG|Modification")
-	static FWidgetReplacementReport ReplaceWidgetWithTemplate(UWidgetBlueprint* WidgetBlueprint, UWidget* WidgetToReplace, TSubclassOf<UWidget> TemplateClass);
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "UMG|Modification")
+	UE_API FWidgetReplacementReport ReplaceWidgetWithTemplate(UWidgetBlueprint* WidgetBlueprint, UWidget* WidgetToReplace, TSubclassOf<UWidget> TemplateClass);
 
 	/**
 	 * Replaces a host widget with the content of one of its named slots. The host must implement
@@ -505,10 +653,11 @@ public:
 	 * @param WidgetBlueprint    The widget blueprint containing the host widget.
 	 * @param WidgetToReplace    The host widget to replace.
 	 * @param NamedSlot          The slot whose content replaces WidgetToReplace.
+	 * @param bWarnAndAskUser    When true, the user is prompted if the replaced host is referenced as a Blueprint variable. When false (default) the host is deleted silently.
 	 * @return true on success, false if validation failed.
 	 */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "UMG|Modification")
-	static bool ReplaceWidgetWithNamedSlot(UWidgetBlueprint* WidgetBlueprint, UWidget* WidgetToReplace, FName NamedSlot);
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "UMG|Modification")
+	UE_API bool ReplaceWidgetWithNamedSlot(UWidgetBlueprint* WidgetBlueprint, UWidget* WidgetToReplace, FName NamedSlot, bool bWarnAndAskUser = false);
 
 	/**
 	 * Replaces a panel widget with its first child, removing the panel from the tree.
@@ -518,8 +667,8 @@ public:
 	 * @param WidgetToReplace    The panel widget to replace with its first child.
 	 * @return true on success, false if validation failed.
 	 */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "UMG|Modification")
-	static bool ReplaceWidgetWithChild(UWidgetBlueprint* WidgetBlueprint, UWidget* WidgetToReplace);
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "UMG|Modification")
+	UE_API bool ReplaceWidgetWithChild(UWidgetBlueprint* WidgetBlueprint, UWidget* WidgetToReplace);
 
 	// ---- Lifecycle ----
 
@@ -528,12 +677,28 @@ public:
 	 * Errors include missing BindWidget bindings, type mismatches, and graph errors.
 	 * @param WidgetBlueprint The widget blueprint to compile.
 	 */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "UMG|Lifecycle")
-	static bool CompileWidgetBlueprint(UWidgetBlueprint* WidgetBlueprint);
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "UMG|Lifecycle")
+	UE_API bool CompileWidgetBlueprint(UWidgetBlueprint* WidgetBlueprint);
 
-	//~ Begin UToolsetDefinition
+	/** The editor subsystem, or null when there is no editor. */
+	static UE_API UWidgetBlueprintEditorSubsystem* Get();
+
+	//~ Begin IToolsetProvider
+	virtual bool UsesInstanceDispatch() const override { return true; }
+	UE_API virtual UObject* ResolveToolDispatchTarget() const override;
 	// Hides the Blueprint-graph authoring tools (widget-variable toggling, delegate binding)
 	// when the host is restricted.
-	virtual TArray<FName> GetToolsToHide_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;
-	//~ End UToolsetDefinition
+	UE_API virtual TArray<FName> GetToolsToHide_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;
+	//~ End IToolsetProvider
+
+private:
+	static bool RenameWidgetInternal(UWidgetBlueprint* WidgetBlueprint, UWidget* Widget, const FString& NewDisplayName);
+
+	static void FixupWidgetBlueprintReferences(UWidgetBlueprint* WidgetBlueprint, UClass* OldClass, UClass* NewWidgetClass, FName VariableName);
+
+	static bool ReplaceWidgetsWithTemplateClass(UWidgetBlueprint* BP, TSet<UWidget*> Widgets, TSharedPtr<FWidgetTemplateClass> TemplateClass, FWidgetBlueprintEditorUtils::EReplaceWidgetNamingMethod NewWidgetNamingMethod);
+
+	static void SetNamedSlotContent(UWidgetBlueprint* WidgetBlueprint, INamedSlotInterface* NamedSlotHost, FName SlotName, UWidget* Content);
 };
+
+#undef UE_API

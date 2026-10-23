@@ -6,7 +6,7 @@
 #include "Kismet/KismetSystemLibrary.h"
 #include "MVVMViewModelBase.h"
 #include "WidgetBlueprint.h"
-#include "WidgetBlueprintOperationUtils.h"
+#include "WidgetBlueprintEditorSubsystem.h"
 #include "WidgetConnectionMapper.h"
 #include "WidgetDescriptionRenderer.h"
 #include "WidgetPropertyOriginScanner.h"
@@ -70,7 +70,7 @@ int32 UWidgetStaticAnalysisToolset::GetWidgetTreeDepth(const UWidgetBlueprint* W
 		return -1;
 	}
 
-	return FWidgetBlueprintOperationUtils::ComputeWidgetTreeDepth(WidgetBlueprint, StartWidget);
+	return UWidgetBlueprintEditorSubsystem::ComputeWidgetTreeDepth(WidgetBlueprint, StartWidget);
 }
 
 namespace

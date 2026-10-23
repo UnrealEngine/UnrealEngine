@@ -35,7 +35,7 @@
 #include "WidgetBlueprintEditorUtils.h"
 #include "ScopedTransaction.h"
 #include "Styling/SlateIconFinder.h"
-#include "WidgetBlueprintOperationUtils.h"
+#include "WidgetBlueprintEditorSubsystem.h"
 
 #define LOCTEXT_NAMESPACE "UMG"
 
@@ -227,7 +227,7 @@ TOptional<EItemDropZone> ProcessHierarchyDragDrop(const FDragDropEvent& DragDrop
 			if (UWidget* Widget = FWidgetBlueprintEditorUtils::GetWidgetTemplateFromDragDrop(Blueprint, Blueprint->WidgetTree, DragDropOp))
 			{
 				FText OutErrorMessage;
-				if (FWidgetBlueprintOperationUtils::AddWidget(Blueprint, Widget, TargetTemplate, Index.IsSet() ? Index.GetValue() : -1, OutErrorMessage))
+				if (UWidgetBlueprintEditorSubsystem::AddWidget(Blueprint, Widget, TargetTemplate, Index.IsSet() ? Index.GetValue() : -1, OutErrorMessage))
 				{
 					if (DecoratedDragDropOp.IsValid())
 					{
@@ -242,14 +242,14 @@ TOptional<EItemDropZone> ProcessHierarchyDragDrop(const FDragDropEvent& DragDrop
 						DecoratedDragDropOp->CurrentIconBrush = FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.Error"));
 						DecoratedDragDropOp->CurrentHoverText = OutErrorMessage;
 					}
-					FWidgetBlueprintOperationUtils::RemoveTransientWidgetFromTree(Blueprint, Widget);
+					UWidgetBlueprintEditorSubsystem::RemoveTransientWidgetFromTree(Blueprint, Widget);
 				}
 			}
 		}
 		else
 		{
 			FText OutErrorMessage;
-			if (FWidgetBlueprintOperationUtils::CanAddToParent(Blueprint, TargetTemplate, OutErrorMessage))
+			if (UWidgetBlueprintEditorSubsystem::CanAddToParent(Blueprint, TargetTemplate, OutErrorMessage))
 			{
 				if (DecoratedDragDropOp.IsValid())
 				{
@@ -291,7 +291,7 @@ TOptional<EItemDropZone> ProcessHierarchyDragDrop(const FDragDropEvent& DragDrop
 
 			FText OutErrorMessage;
 
-			if (!FWidgetBlueprintOperationUtils::CanAddToParent(Blueprint, TargetTemplate, OutErrorMessage))
+			if (!UWidgetBlueprintEditorSubsystem::CanAddToParent(Blueprint, TargetTemplate, OutErrorMessage))
 			{
 				HierarchyDragDropOp->CurrentIconBrush = FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.Error"));
 				HierarchyDragDropOp->CurrentHoverText = OutErrorMessage;
@@ -317,7 +317,7 @@ TOptional<EItemDropZone> ProcessHierarchyDragDrop(const FDragDropEvent& DragDrop
 			{
 				UWidget* TemplateWidget = DraggedWidget.Widget.GetTemplate();
 
-				if (!FWidgetBlueprintOperationUtils::IsParentChildCycleFree(Blueprint, TemplateWidget, NewParent))
+				if (!UWidgetBlueprintEditorSubsystem::IsParentChildCycleFree(Blueprint, TemplateWidget, NewParent))
 				{
 					bFoundNewParentInChildSet = true;
 					break;
@@ -340,7 +340,7 @@ TOptional<EItemDropZone> ProcessHierarchyDragDrop(const FDragDropEvent& DragDrop
 					UWidget* TemplateWidget = DraggedWidget.Widget.GetTemplate();
 					OutErrorMessage = FText::GetEmpty();
 
-					if (FWidgetBlueprintOperationUtils::MoveWidget(Blueprint, TemplateWidget, NewParent, Index.IsSet() ? Index.GetValue() : -1, OutErrorMessage))
+					if (UWidgetBlueprintEditorSubsystem::MoveWidget(Blueprint, TemplateWidget, NewParent, Index.IsSet() ? Index.GetValue() : -1, OutErrorMessage))
 					{
 						if (Index.IsSet() && NewParent)
 						{
@@ -522,7 +522,7 @@ void FHierarchyModel::DetermineDragDropPreviewWidgets(TArray<UWidget*>& OutWidge
 
 void FHierarchyModel::RemovePreviewWidget(UWidgetBlueprint* Blueprint, UWidget* Widget)
 {
-	FWidgetBlueprintOperationUtils::RemoveTransientWidgetFromTree(Blueprint, Widget);
+	UWidgetBlueprintEditorSubsystem::RemoveTransientWidgetFromTree(Blueprint, Widget);
 }
 
 void FHierarchyModel::InitializeChildren()
@@ -808,7 +808,7 @@ TOptional<EItemDropZone> FNamedSlotModelBase::HandleCanAcceptDrop(const FDragDro
 			if (UWidget* Widget = FWidgetBlueprintEditorUtils::GetWidgetTemplateFromDragDrop(Blueprint, Blueprint->WidgetTree, DragDropOp))
 			{
 				FText OutErrorMessage;
-				if (FWidgetBlueprintOperationUtils::CanSetContentInNamedSlot(Blueprint, NamedSlotHost, SlotName, Widget, OutErrorMessage))
+				if (UWidgetBlueprintEditorSubsystem::CanSetContentInNamedSlot(Blueprint, NamedSlotHost, SlotName, Widget, OutErrorMessage))
 				{
 					if (DecoratedDragDropOp.IsValid())
 					{
@@ -843,7 +843,7 @@ TOptional<EItemDropZone> FNamedSlotModelBase::HandleCanAcceptDrop(const FDragDro
 			if (UWidget* TemplateWidget = HierarchyDragDropOp->DraggedWidgets[0].Widget.GetTemplate())
 			{
 				FText OutErrorMessage;
-				if (FWidgetBlueprintOperationUtils::CanSetContentInNamedSlot(Blueprint, NamedSlotHost, SlotName, TemplateWidget, OutErrorMessage))
+				if (UWidgetBlueprintEditorSubsystem::CanSetContentInNamedSlot(Blueprint, NamedSlotHost, SlotName, TemplateWidget, OutErrorMessage))
 				{
 					if (HierarchyDragDropOp.IsValid())
 					{
@@ -890,7 +890,7 @@ FReply FNamedSlotModelBase::HandleAcceptDrop(FDragDropEvent const& DragDropEvent
 		DroppingWidget = FWidgetBlueprintEditorUtils::GetWidgetTemplateFromDragDrop(Blueprint, Blueprint->WidgetTree, DragDropOp);
 		if (DroppingWidget)
 		{
-			FWidgetBlueprintOperationUtils::AddNewContentToNamedSlot(Blueprint, NamedSlotHost, SlotName, DroppingWidget);
+			UWidgetBlueprintEditorSubsystem::AddNewContentToNamedSlot(Blueprint, NamedSlotHost, SlotName, DroppingWidget);
 			bIsReplyHandled = true;
 		}
 		else
@@ -905,7 +905,7 @@ FReply FNamedSlotModelBase::HandleAcceptDrop(FDragDropEvent const& DragDropEvent
 	{
 		DroppingWidget = HierarchyDragDropOp->DraggedWidgets[0].Widget.GetTemplate();
 
-		FWidgetBlueprintOperationUtils::MoveContentToNamedSlot(Blueprint, NamedSlotHost, SlotName, DroppingWidget);
+		UWidgetBlueprintEditorSubsystem::MoveContentToNamedSlot(Blueprint, NamedSlotHost, SlotName, DroppingWidget);
 		bIsReplyHandled = true;
 	}
 

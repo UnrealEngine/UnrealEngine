@@ -2,9 +2,10 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-#include "UMGToolSetTestFlags.h"
-#include "UMGDebugToolSet.h"
-#include "UMGToolSetTestFixtures.h"
+#include "UMGEditorTestFlags.h"
+#include "UMGEditorTestLifetimeWidget.h"
+#include "UMGEditorTestWidgets.h"
+#include "Debugging/UMGDebuggerSubsystem.h"
 #include "Debugging/WidgetLifetimeRecorder.h"
 #include "CoreMinimal.h"
 #include "Debugging/SlateDebugging.h"
@@ -12,16 +13,15 @@
 #include "Widgets/Layout/SSpacer.h"
 #include "Widgets/SWidget.h"
 #include "Misc/AutomationTest.h"
-#include "ToolsetRegistry/UToolsetRegistry.h"
 #include "Blueprint/UserWidget.h"
 #include "Debugging/UMGDebugging.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 
 BEGIN_DEFINE_SPEC(
-	FUMGDebugToolSetTest,
-	"AIAssistant.Toolsets.UMGDebugToolSet",
-	UMGToolSetTest::Flags)
+	FUMGDebuggerSubsystemTest,
+	"Editor.UMG.UMGDebuggerSubsystem",
+	UE::UMGEditor::Tests::Flags)
 
 int32 TestCounter = 0;
 
@@ -37,73 +37,61 @@ void SimulateEnteringHierarchy(UUserWidget* Widget);
 void SimulateLeavingHierarchy(UUserWidget* Widget);
 
 /** Widgets are only recorded once they enter the hierarchy, so every probe has to be shown. */
-UUMGTestLifetimeWidget* MakeShownProbe(const FString& Name);
+UUMGEditorTestLifetimeWidget* MakeShownProbe(const FString& Name);
 
-END_DEFINE_SPEC(FUMGDebugToolSetTest)
+END_DEFINE_SPEC(FUMGDebuggerSubsystemTest)
 
-FString FUMGDebugToolSetTest::MakeProbeName(const FString& Suffix)
+FString FUMGDebuggerSubsystemTest::MakeProbeName(const FString& Suffix)
 {
 	return FString::Printf(TEXT("LifetimeProbe_%d_%s"), TestCounter++, *Suffix);
 }
 
-void FUMGDebugToolSetTest::SimulateEnteringHierarchy(UUserWidget* Widget)
+void FUMGDebuggerSubsystemTest::SimulateEnteringHierarchy(UUserWidget* Widget)
 {
 	UE::UMG::FDebugging::BroadcastUserWidgetConstructed(Widget);
 }
 
-void FUMGDebugToolSetTest::SimulateLeavingHierarchy(UUserWidget* Widget)
+void FUMGDebuggerSubsystemTest::SimulateLeavingHierarchy(UUserWidget* Widget)
 {
 	UE::UMG::FDebugging::BroadcastUserWidgetDestructed(Widget);
 }
 
-UUMGTestLifetimeWidget* FUMGDebugToolSetTest::MakeShownProbe(const FString& Name)
+UUMGEditorTestLifetimeWidget* FUMGDebuggerSubsystemTest::MakeShownProbe(const FString& Name)
 {
-	UUMGTestLifetimeWidget* Widget = NewObject<UUMGTestLifetimeWidget>(GetTransientPackage(), FName(*Name));
+	UUMGEditorTestLifetimeWidget* Widget = NewObject<UUMGEditorTestLifetimeWidget>(GetTransientPackage(), FName(*Name));
 	SimulateEnteringHierarchy(Widget);
 	return Widget;
 }
 
-void FUMGDebugToolSetTest::Define()
+void FUMGDebuggerSubsystemTest::Define()
 {
-	Describe("Registration", [this]()
-	{
-		It("Registers as its own toolset with only the lifetime tools", [this]()
-		{
-			TestTrue(TEXT("Registered"), UToolsetRegistry::IsToolsetClassRegistered(UUMGDebugToolSet::StaticClass()));
-
-			const FString Schema = UToolsetRegistry::GetToolsetJsonSchema(UUMGDebugToolSet::StaticClass());
-			TestTrue(TEXT("Lists the lifetime tools"), Schema.Contains(TEXT("StartWidgetLifetimeLogging")) && Schema.Contains(TEXT("GetWidgetLifetimeEvents")));
-			TestFalse(TEXT("Authoring tools stay in UMGToolSet"), Schema.Contains(TEXT("CreateWidgetBlueprint")));
-		});
-	});
-
 	Describe("WidgetLifetimeLogger", [this]()
 	{
 		BeforeEach([this]()
 		{
-			UUMGDebugToolSet::StartWidgetLifetimeLogging();
+			UUMGDebuggerSubsystem::Get()->StartWidgetLifetimeLogging();
 		});
 
 		AfterEach([this]()
 		{
-			UUMGDebugToolSet::StopWidgetLifetimeLogging();
-			UUMGDebugToolSet::ClearWidgetLifetimeLog();
+			UUMGDebuggerSubsystem::Get()->StopWidgetLifetimeLogging();
+			UUMGDebuggerSubsystem::Get()->ClearWidgetLifetimeLog();
 		});
 
 		It("Records a widget entering the hierarchy", [this]()
 		{
 			const FString ProbeName = MakeProbeName(TEXT("Constructed"));
-			UUMGTestLifetimeWidget* Widget = MakeShownProbe(ProbeName);
+			UUMGEditorTestLifetimeWidget* Widget = MakeShownProbe(ProbeName);
 			TestNotNull(TEXT("Widget constructed"), Widget);
 
 			TArray<FUMGWidgetLifetimeEvent> Events =
-				UUMGDebugToolSet::GetWidgetLifetimeEvents(ProbeName, TEXT(""), TEXT("Constructed"));
+				UUMGDebuggerSubsystem::Get()->GetWidgetLifetimeEvents(ProbeName, TEXT(""), TEXT("Constructed"));
 
 			TestEqual(TEXT("One Constructed event"), Events.Num(), 1);
 			if (Events.Num() == 1)
 			{
 				TestEqual(TEXT("Widget name"), Events[0].WidgetName, ProbeName);
-				TestEqual(TEXT("Class name"), Events[0].ClassName, FString(TEXT("UMGTestLifetimeWidget")));
+				TestEqual(TEXT("Class name"), Events[0].ClassName, FString(TEXT("UMGEditorTestLifetimeWidget")));
 				TestFalse(TEXT("Path name populated"), Events[0].PathName.IsEmpty());
 				TestFalse(TEXT("Object id populated"), Events[0].ObjectId.IsEmpty());
 			}
@@ -112,10 +100,10 @@ void FUMGDebugToolSetTest::Define()
 		It("Ignores a widget that is never shown", [this]()
 		{
 			const FString ProbeName = MakeProbeName(TEXT("NeverShown"));
-			UUMGTestLifetimeWidget* Widget = NewObject<UUMGTestLifetimeWidget>(GetTransientPackage(), FName(*ProbeName));
+			UUMGEditorTestLifetimeWidget* Widget = NewObject<UUMGEditorTestLifetimeWidget>(GetTransientPackage(), FName(*ProbeName));
 			TestNotNull(TEXT("Widget constructed"), Widget);
 
-			TArray<FUMGWidgetLifetimeEvent> Events = UUMGDebugToolSet::GetWidgetLifetimeEvents(ProbeName);
+			TArray<FUMGWidgetLifetimeEvent> Events = UUMGDebuggerSubsystem::Get()->GetWidgetLifetimeEvents(ProbeName);
 
 			TestEqual(TEXT("Allocating a widget records nothing"), Events.Num(), 0);
 		});
@@ -123,16 +111,16 @@ void FUMGDebugToolSetTest::Define()
 		It("Records teardown when the widget leaves the hierarchy", [this]()
 		{
 			const FString ProbeName = MakeProbeName(TEXT("Destruct"));
-			UUMGTestLifetimeWidget* Widget = MakeShownProbe(ProbeName);
+			UUMGEditorTestLifetimeWidget* Widget = MakeShownProbe(ProbeName);
 
 			TArray<FUMGWidgetLifetimeEvent> ConstructedEvents =
-				UUMGDebugToolSet::GetWidgetLifetimeEvents(ProbeName, TEXT(""), TEXT("Constructed"));
+				UUMGDebuggerSubsystem::Get()->GetWidgetLifetimeEvents(ProbeName, TEXT(""), TEXT("Constructed"));
 			TestEqual(TEXT("One Constructed event"), ConstructedEvents.Num(), 1);
 
 			SimulateLeavingHierarchy(Widget);
 
 			TArray<FUMGWidgetLifetimeEvent> DestructedEvents =
-				UUMGDebugToolSet::GetWidgetLifetimeEvents(ProbeName, TEXT(""), TEXT("Destructed"));
+				UUMGDebuggerSubsystem::Get()->GetWidgetLifetimeEvents(ProbeName, TEXT(""), TEXT("Destructed"));
 
 			TestEqual(TEXT("One Destructed event"), DestructedEvents.Num(), 1);
 			if (DestructedEvents.Num() == 1 && ConstructedEvents.Num() == 1)
@@ -146,31 +134,31 @@ void FUMGDebugToolSetTest::Define()
 		It("Records a pair every time a pooled widget is shown and hidden", [this]()
 		{
 			const FString ProbeName = MakeProbeName(TEXT("Repeat"));
-			UUMGTestLifetimeWidget* Widget = MakeShownProbe(ProbeName);
+			UUMGEditorTestLifetimeWidget* Widget = MakeShownProbe(ProbeName);
 
 			SimulateLeavingHierarchy(Widget);
 			SimulateEnteringHierarchy(Widget);
 			SimulateLeavingHierarchy(Widget);
 
 			TArray<FUMGWidgetLifetimeEvent> ConstructedEvents =
-				UUMGDebugToolSet::GetWidgetLifetimeEvents(ProbeName, TEXT(""), TEXT("Constructed"));
+				UUMGDebuggerSubsystem::Get()->GetWidgetLifetimeEvents(ProbeName, TEXT(""), TEXT("Constructed"));
 			TestEqual(TEXT("One Constructed event per showing"), ConstructedEvents.Num(), 2);
 
 			TArray<FUMGWidgetLifetimeEvent> DestructedEvents =
-				UUMGDebugToolSet::GetWidgetLifetimeEvents(ProbeName, TEXT(""), TEXT("Destructed"));
+				UUMGDebuggerSubsystem::Get()->GetWidgetLifetimeEvents(ProbeName, TEXT(""), TEXT("Destructed"));
 			TestEqual(TEXT("One Destructed event per removal"), DestructedEvents.Num(), 2);
 		});
 
 		It("Ignores everything once recording has stopped", [this]()
 		{
 			const FString ProbeName = MakeProbeName(TEXT("AfterStop"));
-			UUMGTestLifetimeWidget* Widget = NewObject<UUMGTestLifetimeWidget>(GetTransientPackage(), FName(*ProbeName));
+			UUMGEditorTestLifetimeWidget* Widget = NewObject<UUMGEditorTestLifetimeWidget>(GetTransientPackage(), FName(*ProbeName));
 
-			UUMGDebugToolSet::StopWidgetLifetimeLogging();
+			UUMGDebuggerSubsystem::Get()->StopWidgetLifetimeLogging();
 			SimulateEnteringHierarchy(Widget);
 			SimulateLeavingHierarchy(Widget);
 
-			TArray<FUMGWidgetLifetimeEvent> Events = UUMGDebugToolSet::GetWidgetLifetimeEvents(ProbeName);
+			TArray<FUMGWidgetLifetimeEvent> Events = UUMGDebuggerSubsystem::Get()->GetWidgetLifetimeEvents(ProbeName);
 			TestEqual(TEXT("No events"), Events.Num(), 0);
 		});
 
@@ -178,13 +166,13 @@ void FUMGDebugToolSetTest::Define()
 		{
 			const FString PlainName = MakeProbeName(TEXT("Plain"));
 			const FString BindingsName = MakeProbeName(TEXT("Bindings"));
-			UUMGTestLifetimeWidget* Plain = MakeShownProbe(PlainName);
-			UUMGTestWidgetWithBindings* WithBindings =
-				NewObject<UUMGTestWidgetWithBindings>(GetTransientPackage(), FName(*BindingsName));
+			UUMGEditorTestLifetimeWidget* Plain = MakeShownProbe(PlainName);
+			UUMGEditorTestWidgetWithBindings* WithBindings =
+				NewObject<UUMGEditorTestWidgetWithBindings>(GetTransientPackage(), FName(*BindingsName));
 			SimulateEnteringHierarchy(WithBindings);
 
 			TArray<FUMGWidgetLifetimeEvent> Events =
-				UUMGDebugToolSet::GetWidgetLifetimeEvents(TEXT("LifetimeProbe_"), TEXT("WithBindings"), TEXT("Constructed"));
+				UUMGDebuggerSubsystem::Get()->GetWidgetLifetimeEvents(TEXT("LifetimeProbe_"), TEXT("WithBindings"), TEXT("Constructed"));
 
 			TestEqual(TEXT("Only one class matches"), Events.Num(), 1);
 			if (Events.Num() == 1)
@@ -200,11 +188,11 @@ void FUMGDebugToolSetTest::Define()
 		It("Matches name and class filters case insensitively", [this]()
 		{
 			const FString ProbeName = MakeProbeName(TEXT("CaseCheck"));
-			UUMGTestLifetimeWidget* Widget = MakeShownProbe(ProbeName);
+			UUMGEditorTestLifetimeWidget* Widget = MakeShownProbe(ProbeName);
 			TestNotNull(TEXT("Widget constructed"), Widget);
 
 			TArray<FUMGWidgetLifetimeEvent> Events =
-				UUMGDebugToolSet::GetWidgetLifetimeEvents(ProbeName.ToLower(), TEXT("uMgTeStLiFeTiMe"), TEXT("cOnStRuCtEd"));
+				UUMGDebuggerSubsystem::Get()->GetWidgetLifetimeEvents(ProbeName.ToLower(), TEXT("uMgEdItOrTeStLiFeTiMe"), TEXT("cOnStRuCtEd"));
 
 			TestEqual(TEXT("One event"), Events.Num(), 1);
 		});
@@ -212,11 +200,11 @@ void FUMGDebugToolSetTest::Define()
 		It("Excludes the other event type", [this]()
 		{
 			const FString ProbeName = MakeProbeName(TEXT("TypeFilter"));
-			UUMGTestLifetimeWidget* Widget = MakeShownProbe(ProbeName);
+			UUMGEditorTestLifetimeWidget* Widget = MakeShownProbe(ProbeName);
 			TestNotNull(TEXT("Widget constructed"), Widget);
 
 			TArray<FUMGWidgetLifetimeEvent> DestructedEvents =
-				UUMGDebugToolSet::GetWidgetLifetimeEvents(ProbeName, TEXT(""), TEXT("Destructed"));
+				UUMGDebuggerSubsystem::Get()->GetWidgetLifetimeEvents(ProbeName, TEXT(""), TEXT("Destructed"));
 
 			TestEqual(TEXT("Widget still in the hierarchy has no Destructed event"), DestructedEvents.Num(), 0);
 		});
@@ -224,12 +212,12 @@ void FUMGDebugToolSetTest::Define()
 		It("Returns nothing for an unknown event type filter", [this]()
 		{
 			const FString ProbeName = MakeProbeName(TEXT("BadFilter"));
-			UUMGTestLifetimeWidget* Widget = MakeShownProbe(ProbeName);
+			UUMGEditorTestLifetimeWidget* Widget = MakeShownProbe(ProbeName);
 			TestNotNull(TEXT("Widget constructed"), Widget);
 
 			// RaiseScriptError fires through Blueprint VM (visible to AI), not in direct C++ calls
 			TArray<FUMGWidgetLifetimeEvent> Events =
-				UUMGDebugToolSet::GetWidgetLifetimeEvents(ProbeName, TEXT(""), TEXT("Destroyed"));
+				UUMGDebuggerSubsystem::Get()->GetWidgetLifetimeEvents(ProbeName, TEXT(""), TEXT("Destroyed"));
 
 			TestEqual(TEXT("No events"), Events.Num(), 0);
 		});
@@ -238,11 +226,11 @@ void FUMGDebugToolSetTest::Define()
 		{
 			const FString FirstName = MakeProbeName(TEXT("Order"));
 			const FString LastName = MakeProbeName(TEXT("Order"));
-			UUMGTestLifetimeWidget* First = MakeShownProbe(FirstName);
-			UUMGTestLifetimeWidget* Last = MakeShownProbe(LastName);
+			UUMGEditorTestLifetimeWidget* First = MakeShownProbe(FirstName);
+			UUMGEditorTestLifetimeWidget* Last = MakeShownProbe(LastName);
 
 			TArray<FUMGWidgetLifetimeEvent> AllEvents =
-				UUMGDebugToolSet::GetWidgetLifetimeEvents(TEXT("_Order"), TEXT(""), TEXT("Constructed"), 0);
+				UUMGDebuggerSubsystem::Get()->GetWidgetLifetimeEvents(TEXT("_Order"), TEXT(""), TEXT("Constructed"), 0);
 			TestEqual(TEXT("Both events returned when MaxCount is 0"), AllEvents.Num(), 2);
 			if (AllEvents.Num() == 2)
 			{
@@ -251,7 +239,7 @@ void FUMGDebugToolSetTest::Define()
 			}
 
 			TArray<FUMGWidgetLifetimeEvent> Limited =
-				UUMGDebugToolSet::GetWidgetLifetimeEvents(TEXT("_Order"), TEXT(""), TEXT("Constructed"), 1);
+				UUMGDebuggerSubsystem::Get()->GetWidgetLifetimeEvents(TEXT("_Order"), TEXT(""), TEXT("Constructed"), 1);
 			TestEqual(TEXT("MaxCount honoured"), Limited.Num(), 1);
 			if (Limited.Num() == 1)
 			{
@@ -265,29 +253,29 @@ void FUMGDebugToolSetTest::Define()
 		It("Reports status and clears the log", [this]()
 		{
 			const FString ProbeName = MakeProbeName(TEXT("Status"));
-			UUMGTestLifetimeWidget* Widget = MakeShownProbe(ProbeName);
+			UUMGEditorTestLifetimeWidget* Widget = MakeShownProbe(ProbeName);
 			TestNotNull(TEXT("Widget constructed"), Widget);
 
-			FUMGWidgetLifetimeLogStatus Status = UUMGDebugToolSet::GetWidgetLifetimeLogStatus();
+			FUMGWidgetLifetimeLogStatus Status = UUMGDebuggerSubsystem::Get()->GetWidgetLifetimeLogStatus();
 			TestTrue(TEXT("Recording"), Status.bRecording);
 			TestTrue(TEXT("Events held"), Status.RecordCount > 0);
 			TestTrue(TEXT("Timestamps set"), Status.LastTimeSeconds > 0.0);
 
-			UUMGDebugToolSet::ClearWidgetLifetimeLog();
-			Status = UUMGDebugToolSet::GetWidgetLifetimeLogStatus();
+			UUMGDebuggerSubsystem::Get()->ClearWidgetLifetimeLog();
+			Status = UUMGDebuggerSubsystem::Get()->GetWidgetLifetimeLogStatus();
 			TestEqual(TEXT("Cleared"), Status.RecordCount, 0);
 			TestTrue(TEXT("Still recording after clear"), Status.bRecording);
 
-			UUMGDebugToolSet::StopWidgetLifetimeLogging();
-			Status = UUMGDebugToolSet::GetWidgetLifetimeLogStatus();
+			UUMGDebuggerSubsystem::Get()->StopWidgetLifetimeLogging();
+			Status = UUMGDebuggerSubsystem::Get()->GetWidgetLifetimeLogStatus();
 			TestFalse(TEXT("Stopped"), Status.bRecording);
 		});
 
 		It("Serves a viewer only the events it has not seen", [this]()
 		{
-			UE::UMG::Debugging::FWidgetLifetimeRecorder& Recorder = UE::UMG::Debugging::FWidgetLifetimeRecorder::Get();
+			FWidgetLifetimeRecorder& Recorder = UUMGDebuggerSubsystem::Get()->GetWidgetLifetimeRecorder();
 			const FString ProbeName = MakeProbeName(TEXT("AfterSeq"));
-			UUMGTestLifetimeWidget* Widget = MakeShownProbe(ProbeName);
+			UUMGEditorTestLifetimeWidget* Widget = MakeShownProbe(ProbeName);
 			SimulateLeavingHierarchy(Widget);
 			SimulateEnteringHierarchy(Widget);
 
@@ -317,10 +305,10 @@ void FUMGDebugToolSetTest::Define()
 
 		It("Keeps seq lookups exact after the ring buffer evicts", [this]()
 		{
-			UE::UMG::Debugging::FWidgetLifetimeRecorder& Recorder = UE::UMG::Debugging::FWidgetLifetimeRecorder::Get();
+			FWidgetLifetimeRecorder& Recorder = UUMGDebuggerSubsystem::Get()->GetWidgetLifetimeRecorder();
 			Recorder.Start(2);
 			const FString ProbeName = MakeProbeName(TEXT("Evict"));
-			UUMGTestLifetimeWidget* Widget = MakeShownProbe(ProbeName);
+			UUMGEditorTestLifetimeWidget* Widget = MakeShownProbe(ProbeName);
 			SimulateLeavingHierarchy(Widget);
 			SimulateEnteringHierarchy(Widget);
 
@@ -336,30 +324,30 @@ void FUMGDebugToolSetTest::Define()
 
 		It("Bumps the epoch on Start and Clear so viewers can detect a reset", [this]()
 		{
-			UE::UMG::Debugging::FWidgetLifetimeRecorder& Recorder = UE::UMG::Debugging::FWidgetLifetimeRecorder::Get();
+			FWidgetLifetimeRecorder& Recorder = UUMGDebuggerSubsystem::Get()->GetWidgetLifetimeRecorder();
 			const int64 Before = Recorder.GetEpoch();
 
 			MakeShownProbe(MakeProbeName(TEXT("Epoch")));
 			TestEqual(TEXT("Recording events does not change the epoch"), Recorder.GetEpoch(), Before);
 
-			UUMGDebugToolSet::ClearWidgetLifetimeLog();
+			UUMGDebuggerSubsystem::Get()->ClearWidgetLifetimeLog();
 			TestEqual(TEXT("Clear bumps the epoch"), Recorder.GetEpoch(), Before + 1);
 			TestEqual(TEXT("Clear resets NextSeq"), Recorder.GetNextSeq(), static_cast<int64>(0));
 
-			UUMGDebugToolSet::StartWidgetLifetimeLogging();
+			UUMGDebuggerSubsystem::Get()->StartWidgetLifetimeLogging();
 			TestEqual(TEXT("Start bumps the epoch"), Recorder.GetEpoch(), Before + 2);
 
-			UUMGDebugToolSet::StopWidgetLifetimeLogging();
+			UUMGDebuggerSubsystem::Get()->StopWidgetLifetimeLogging();
 			TestEqual(TEXT("Stop leaves the epoch alone"), Recorder.GetEpoch(), Before + 2);
 		});
 
 		It("Records a rebuild of a live widget and skips designer previews", [this]()
 		{
 			const FString ProbeName = MakeProbeName(TEXT("Rebuilt"));
-			UUMGTestLifetimeWidget* Widget = NewObject<UUMGTestLifetimeWidget>(GetTransientPackage(), FName(*ProbeName));
+			UUMGEditorTestLifetimeWidget* Widget = NewObject<UUMGEditorTestLifetimeWidget>(GetTransientPackage(), FName(*ProbeName));
 			UE::UMG::FDebugging::BroadcastUserWidgetRebuilt(Widget);
 
-			TArray<FUMGWidgetLifetimeEvent> Events = UUMGDebugToolSet::GetWidgetLifetimeEvents(ProbeName, TEXT(""), TEXT("Rebuilt"));
+			TArray<FUMGWidgetLifetimeEvent> Events = UUMGDebuggerSubsystem::Get()->GetWidgetLifetimeEvents(ProbeName, TEXT(""), TEXT("Rebuilt"));
 			TestEqual(TEXT("One Rebuilt event"), Events.Num(), 1);
 			if (Events.Num() == 1)
 			{
@@ -369,25 +357,25 @@ void FUMGDebugToolSetTest::Define()
 
 			Widget->SetDesignerFlags(EWidgetDesignFlags::Designing);
 			UE::UMG::FDebugging::BroadcastUserWidgetRebuilt(Widget);
-			TestEqual(TEXT("Designer preview rebuilds are not recorded"), UUMGDebugToolSet::GetWidgetLifetimeEvents(ProbeName, TEXT(""), TEXT("Rebuilt")).Num(), 1);
+			TestEqual(TEXT("Designer preview rebuilds are not recorded"), UUMGDebuggerSubsystem::Get()->GetWidgetLifetimeEvents(ProbeName, TEXT(""), TEXT("Rebuilt")).Num(), 1);
 		});
 
 #if WITH_SLATE_DEBUGGING
 		It("Records root invalidations only when recording opted in", [this]()
 		{
 			const FString ProbeName = MakeProbeName(TEXT("Invalidate"));
-			UUMGTestLifetimeWidget* Widget = NewObject<UUMGTestLifetimeWidget>(GetTransientPackage(), FName(*ProbeName));
+			UUMGEditorTestLifetimeWidget* Widget = NewObject<UUMGEditorTestLifetimeWidget>(GetTransientPackage(), FName(*ProbeName));
 			// Builds the SObjectWidget root the recorder maps back to its user widget.
 			const TSharedRef<SWidget> Root = Widget->TakeWidget();
 
 			FSlateDebugging::WidgetInvalidateEvent.Broadcast(FSlateDebuggingInvalidateArgs(&Root.Get(), nullptr, EInvalidateWidgetReason::Layout));
-			TestEqual(TEXT("Default recording ignores invalidations"), UUMGDebugToolSet::GetWidgetLifetimeEvents(ProbeName, TEXT(""), TEXT("Invalidated")).Num(), 0);
+			TestEqual(TEXT("Default recording ignores invalidations"), UUMGDebuggerSubsystem::Get()->GetWidgetLifetimeEvents(ProbeName, TEXT(""), TEXT("Invalidated")).Num(), 0);
 
-			UUMGDebugToolSet::StartWidgetLifetimeLogging(UE::UMG::Debugging::FWidgetLifetimeRecorder::DefaultBufferSize, /*bCaptureInvalidations*/ true);
-			TestTrue(TEXT("Status reports invalidation capture"), UUMGDebugToolSet::GetWidgetLifetimeLogStatus().bCapturingInvalidations);
+			UUMGDebuggerSubsystem::Get()->StartWidgetLifetimeLogging(FWidgetLifetimeRecorder::DefaultBufferSize, /*bCaptureInvalidations*/ true);
+			TestTrue(TEXT("Status reports invalidation capture"), UUMGDebuggerSubsystem::Get()->GetWidgetLifetimeLogStatus().bCapturingInvalidations);
 
 			FSlateDebugging::WidgetInvalidateEvent.Broadcast(FSlateDebuggingInvalidateArgs(&Root.Get(), &Root.Get(), EInvalidateWidgetReason::Layout | EInvalidateWidgetReason::Paint));
-			TArray<FUMGWidgetLifetimeEvent> Events = UUMGDebugToolSet::GetWidgetLifetimeEvents(ProbeName, TEXT(""), TEXT("Invalidated"));
+			TArray<FUMGWidgetLifetimeEvent> Events = UUMGDebuggerSubsystem::Get()->GetWidgetLifetimeEvents(ProbeName, TEXT(""), TEXT("Invalidated"));
 			TestEqual(TEXT("One Invalidated event"), Events.Num(), 1);
 			if (Events.Num() == 1)
 			{
@@ -399,17 +387,17 @@ void FUMGDebugToolSetTest::Define()
 			// A child Slate widget's invalidation is not attributed to the user widget.
 			const TSharedRef<SWidget> Child = SNew(SSpacer);
 			FSlateDebugging::WidgetInvalidateEvent.Broadcast(FSlateDebuggingInvalidateArgs(&Child.Get(), nullptr, EInvalidateWidgetReason::Paint));
-			TestEqual(TEXT("Only the root counts"), UUMGDebugToolSet::GetWidgetLifetimeEvents(ProbeName, TEXT(""), TEXT("Invalidated")).Num(), 1);
+			TestEqual(TEXT("Only the root counts"), UUMGDebuggerSubsystem::Get()->GetWidgetLifetimeEvents(ProbeName, TEXT(""), TEXT("Invalidated")).Num(), 1);
 		});
 #endif
 
 		It("Records the owning player and filters by it", [this]()
 		{
 			const FString ProbeName = MakeProbeName(TEXT("Player"));
-			UUMGTestLifetimeWidget* Widget = MakeShownProbe(ProbeName);
+			UUMGEditorTestLifetimeWidget* Widget = MakeShownProbe(ProbeName);
 			TestNotNull(TEXT("Widget constructed"), Widget);
 
-			TArray<FUMGWidgetLifetimeEvent> Events = UUMGDebugToolSet::GetWidgetLifetimeEvents(ProbeName);
+			TArray<FUMGWidgetLifetimeEvent> Events = UUMGDebuggerSubsystem::Get()->GetWidgetLifetimeEvents(ProbeName);
 			TestEqual(TEXT("One event"), Events.Num(), 1);
 			if (Events.Num() == 1)
 			{
@@ -418,37 +406,37 @@ void FUMGDebugToolSetTest::Define()
 				TestEqual(TEXT("Transient package is not a PIE world"), Events[0].PIEInstance, static_cast<int32>(INDEX_NONE));
 			}
 
-			TestEqual(TEXT("All players includes widgets without one"), UUMGDebugToolSet::GetWidgetLifetimeEvents(ProbeName, TEXT(""), TEXT(""), 100, -1).Num(), 1);
-			TestEqual(TEXT("A specific player excludes widgets without one"), UUMGDebugToolSet::GetWidgetLifetimeEvents(ProbeName, TEXT(""), TEXT(""), 100, 0).Num(), 0);
+			TestEqual(TEXT("All players includes widgets without one"), UUMGDebuggerSubsystem::Get()->GetWidgetLifetimeEvents(ProbeName, TEXT(""), TEXT(""), 100, -1).Num(), 1);
+			TestEqual(TEXT("A specific player excludes widgets without one"), UUMGDebuggerSubsystem::Get()->GetWidgetLifetimeEvents(ProbeName, TEXT(""), TEXT(""), 100, 0).Num(), 0);
 		});
 
 		It("Accepts every event type name in the filter", [this]()
 		{
 			const FString ProbeName = MakeProbeName(TEXT("TypeNames"));
-			UUMGTestLifetimeWidget* Widget = MakeShownProbe(ProbeName);
+			UUMGEditorTestLifetimeWidget* Widget = MakeShownProbe(ProbeName);
 			UE::UMG::FDebugging::BroadcastUserWidgetRebuilt(Widget);
 			SimulateLeavingHierarchy(Widget);
 
-			TestEqual(TEXT("Constructed"), UUMGDebugToolSet::GetWidgetLifetimeEvents(ProbeName, TEXT(""), TEXT("Constructed")).Num(), 1);
-			TestEqual(TEXT("rebuilt (any case)"), UUMGDebugToolSet::GetWidgetLifetimeEvents(ProbeName, TEXT(""), TEXT("rebuilt")).Num(), 1);
-			TestEqual(TEXT("DESTRUCTED (any case)"), UUMGDebugToolSet::GetWidgetLifetimeEvents(ProbeName, TEXT(""), TEXT("DESTRUCTED")).Num(), 1);
-			TestEqual(TEXT("Invalidated is a valid filter with no rows"), UUMGDebugToolSet::GetWidgetLifetimeEvents(ProbeName, TEXT(""), TEXT("Invalidated")).Num(), 0);
-			TestEqual(TEXT("Empty matches all three"), UUMGDebugToolSet::GetWidgetLifetimeEvents(ProbeName).Num(), 3);
+			TestEqual(TEXT("Constructed"), UUMGDebuggerSubsystem::Get()->GetWidgetLifetimeEvents(ProbeName, TEXT(""), TEXT("Constructed")).Num(), 1);
+			TestEqual(TEXT("rebuilt (any case)"), UUMGDebuggerSubsystem::Get()->GetWidgetLifetimeEvents(ProbeName, TEXT(""), TEXT("rebuilt")).Num(), 1);
+			TestEqual(TEXT("DESTRUCTED (any case)"), UUMGDebuggerSubsystem::Get()->GetWidgetLifetimeEvents(ProbeName, TEXT(""), TEXT("DESTRUCTED")).Num(), 1);
+			TestEqual(TEXT("Invalidated is a valid filter with no rows"), UUMGDebuggerSubsystem::Get()->GetWidgetLifetimeEvents(ProbeName, TEXT(""), TEXT("Invalidated")).Num(), 0);
+			TestEqual(TEXT("Empty matches all three"), UUMGDebuggerSubsystem::Get()->GetWidgetLifetimeEvents(ProbeName).Num(), 3);
 		});
 
 		It("Rejects a buffer size outside the documented range", [this]()
 		{
-			UUMGDebugToolSet::StopWidgetLifetimeLogging();
+			UUMGDebuggerSubsystem::Get()->StopWidgetLifetimeLogging();
 
 			// RaiseScriptError fires through Blueprint VM (visible to AI), not in direct C++ calls
-			UUMGDebugToolSet::StartWidgetLifetimeLogging(UE::UMG::Debugging::FWidgetLifetimeRecorder::MinBufferSize - 1);
-			TestFalse(TEXT("Below the minimum is not recording"), UUMGDebugToolSet::GetWidgetLifetimeLogStatus().bRecording);
+			UUMGDebuggerSubsystem::Get()->StartWidgetLifetimeLogging(FWidgetLifetimeRecorder::MinBufferSize - 1);
+			TestFalse(TEXT("Below the minimum is not recording"), UUMGDebuggerSubsystem::Get()->GetWidgetLifetimeLogStatus().bRecording);
 
-			UUMGDebugToolSet::StartWidgetLifetimeLogging(UE::UMG::Debugging::FWidgetLifetimeRecorder::MaxBufferSize + 1);
-			TestFalse(TEXT("Above the maximum is not recording"), UUMGDebugToolSet::GetWidgetLifetimeLogStatus().bRecording);
+			UUMGDebuggerSubsystem::Get()->StartWidgetLifetimeLogging(FWidgetLifetimeRecorder::MaxBufferSize + 1);
+			TestFalse(TEXT("Above the maximum is not recording"), UUMGDebuggerSubsystem::Get()->GetWidgetLifetimeLogStatus().bRecording);
 
-			UUMGDebugToolSet::StartWidgetLifetimeLogging(UE::UMG::Debugging::FWidgetLifetimeRecorder::MinBufferSize);
-			TestTrue(TEXT("The minimum itself is accepted"), UUMGDebugToolSet::GetWidgetLifetimeLogStatus().bRecording);
+			UUMGDebuggerSubsystem::Get()->StartWidgetLifetimeLogging(FWidgetLifetimeRecorder::MinBufferSize);
+			TestTrue(TEXT("The minimum itself is accepted"), UUMGDebuggerSubsystem::Get()->GetWidgetLifetimeLogStatus().bRecording);
 		});
 	});
 }

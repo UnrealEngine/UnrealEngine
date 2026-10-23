@@ -11,7 +11,7 @@
 #include "Misc/Paths.h"
 #include "UObject/Package.h"
 #include "WidgetBlueprint.h"
-#include "WidgetBlueprintOperationUtils.h"
+#include "WidgetBlueprintEditorSubsystem.h"
 
 namespace WidgetStaticAnalysisSchemaTest
 {
@@ -52,7 +52,7 @@ namespace WidgetStaticAnalysisSchemaTest
 		const FString PackagePath = TestMountPoint / Name;
 		UPackage* Package = CreatePackage(*PackagePath);
 
-		return FWidgetBlueprintOperationUtils::CreateWidgetBlueprint(
+		return UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(
 			Package, FName(*Name), BPTYPE_Normal,
 			UUserWidget::StaticClass(), nullptr, NAME_None, /*bRegisterAndCompile=*/false);
 	}

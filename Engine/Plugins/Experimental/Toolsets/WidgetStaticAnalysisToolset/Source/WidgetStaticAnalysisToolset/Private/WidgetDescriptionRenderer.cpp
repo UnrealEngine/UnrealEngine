@@ -15,7 +15,7 @@
 #include "WidgetBlueprint.h"
 #include "WidgetBlueprintEditorUtils.h"
 #include "WidgetBlueprintExtension.h"
-#include "WidgetBlueprintOperationUtils.h"
+#include "WidgetBlueprintEditorSubsystem.h"
 #include "WidgetPropertyReflectionUtils.h"
 
 namespace
@@ -201,7 +201,7 @@ FWidgetDescriptionResult FWidgetDescriptionRenderer::RenderDescription(const UWi
 	UUIComponentWidgetBlueprintExtension* UIComponentExtension =
 		UWidgetBlueprintExtension::GetExtension<UUIComponentWidgetBlueprintExtension>(WidgetBlueprint);
 
-	FWidgetBlueprintOperationUtils::WalkWidgetTree(
+	UWidgetBlueprintEditorSubsystem::WalkWidgetTree(
 		WidgetBlueprint, StartWidget, MaxDepth,
 		[&Result, &Out, WidgetBlueprint, bIncludeFullDescription, &AncestorAtDepth, StartWidgetNamedSlotHost, UIComponentExtension]
 		(const UWidget* Widget, int32 Depth, FName SlotName)
