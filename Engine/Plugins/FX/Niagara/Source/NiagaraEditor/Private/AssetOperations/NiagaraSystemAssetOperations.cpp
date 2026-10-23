@@ -2,7 +2,9 @@
 
 #include "AssetOperations/NiagaraSystemAssetOperations.h"
 
+#include "Math/Vector.h"
 #include "NiagaraCommon.h"
+#include "NiagaraDataInterface.h"
 #include "NiagaraEditorUtilities.h"
 #include "NiagaraEmitter.h"
 #include "NiagaraEmitterEditorData.h"
@@ -12,6 +14,9 @@
 #include "UObject/UObjectGlobals.h"
 #include "ViewModels/Stack/NiagaraStackGraphUtilities.h"
 #include "NiagaraSystem.h"
+#include "NiagaraTypes.h"
+#include "NiagaraUserRedirectionParameterStore.h"
+#include "NiagaraVariant.h"
 #include "ScopedTransaction.h"
 
 #define LOCTEXT_NAMESPACE "NiagaraSystemAssetOperations"
@@ -147,6 +152,60 @@ bool RenameEmitter(UNiagaraSystem& System, const FGuid& EmitterHandleId, FName N
 		}
 	}
 	return false;
+}
+
+void AddUserParameter(UNiagaraSystem& System, const FNiagaraVariableBase& UserParameter, bool bShouldTransact)
+{
+	const FScopedTransaction Transaction(LOCTEXT("AddUserParameter", "Add user parameter"), bShouldTransact);
+	System.Modify();
+	System.GetExposedParameters().AddParameter(UserParameter);
+}
+
+bool SetUserParameterDefaultValue(UNiagaraSystem& System, const FNiagaraVariableBase& UserParameter,
+	const FNiagaraVariant& DefaultValue, bool bShouldTransact)
+{
+	int32 ParameterOffset = System.GetExposedParameters().IndexOf(UserParameter);
+	if (ParameterOffset == INDEX_NONE)
+	{
+		return false;
+	}
+
+	const FNiagaraTypeDefinition& ParameterType = UserParameter.GetType();
+	if (ParameterType.IsDataInterface()
+		&& (DefaultValue.GetDataInterface() == nullptr || DefaultValue.GetDataInterface()->GetClass() != ParameterType.GetClass()))
+	{
+		return false;
+	}
+	if (ParameterType.GetStruct() != nullptr && DefaultValue.GetNumBytes() != ParameterType.GetSize())
+	{
+		return false;
+	}
+
+	FScopedTransaction Transaction(LOCTEXT("SetUserParameterDefaultValue", "Set user parameter default"), bShouldTransact);
+	System.Modify();
+	if (ParameterType.IsDataInterface())
+	{
+		UNiagaraDataInterface* DataInterface = System.GetExposedParameters().GetDataInterface(ParameterOffset);
+		DataInterface->Modify();
+		DefaultValue.GetDataInterface()->CopyTo(DataInterface);
+	}
+	else if (ParameterType.IsUObject())
+	{
+		System.GetExposedParameters().SetUObject(DefaultValue.GetUObject(), ParameterOffset);
+	}
+	else
+	{
+		if (UserParameter.GetType() == FNiagaraTypeDefinition::GetPositionDef() && DefaultValue.GetNumBytes() == sizeof(FVector))
+		{
+			const FVector* PositionVector = reinterpret_cast<const FVector*>(DefaultValue.GetBytes());
+			System.GetExposedParameters().SetPositionParameterValue(*PositionVector, UserParameter.GetName());
+		}
+		else
+		{
+			System.GetExposedParameters().SetParameterData(DefaultValue.GetBytes(), ParameterOffset, DefaultValue.GetNumBytes());
+		}
+	}
+	return true;
 }
 
 }

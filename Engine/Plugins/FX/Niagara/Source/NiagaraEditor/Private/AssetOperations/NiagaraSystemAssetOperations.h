@@ -10,6 +10,9 @@
 class UNiagaraEmitter;
 class UNiagaraSystem;
 
+struct FNiagaraVariableBase;
+struct FNiagaraVariant;
+
 namespace UE::Niagara::AssetOperations
 {
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnEmitterRenamed, UNiagaraSystem&, FGuid);
@@ -40,4 +43,10 @@ namespace UE::Niagara::AssetOperations
 	 * Returns false for a missing handle or a case-sensitive match to the requested name before sanitization.
 	 */
 	bool RenameEmitter(UNiagaraSystem& System, const FGuid& EmitterHandleId, FName NewName, bool bShouldTransact = true);
+
+	void AddUserParameter(UNiagaraSystem& System, const FNiagaraVariableBase& UserParameter, bool bShouldTransact = true);
+
+	/** Rejects missing parameters, mismatched data-interface classes and incorrect byte sizes before modifying the system. */
+	bool SetUserParameterDefaultValue(UNiagaraSystem& System, const FNiagaraVariableBase& UserParameter,
+		const FNiagaraVariant& DefaultValue, bool bShouldTransact = true);
 }

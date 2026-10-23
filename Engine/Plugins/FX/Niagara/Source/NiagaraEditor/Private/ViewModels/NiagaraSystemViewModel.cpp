@@ -2,6 +2,8 @@
 
 #include "ViewModels/NiagaraSystemViewModel.h"
 
+#include "AssetOperations/NiagaraSystemAssetOperations.h"
+
 #include "NiagaraTrace.h"
 #include "ProfilingDebugging/AssetMetadataTrace.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
@@ -1529,9 +1531,7 @@ void FNiagaraSystemViewModel::AddParameter(const FNiagaraVariableBase& InUserPar
 		return;
 	}
 
-	FScopedTransaction RenameParameterTransaction(LOCTEXT("AddParameterTransaction", "Add parameter"));
-	System->Modify();
-	System->GetExposedParameters().AddParameter(InUserParameter);
+	UE::Niagara::AssetOperations::AddUserParameter(*System, InUserParameter);
 }
 
 bool FNiagaraSystemViewModel::RenameParameter(const FNiagaraVariable TargetParameter, const FName NewName, ENiagaraGetGraphParameterReferencesMode RenameScopeMode)
@@ -1695,47 +1695,7 @@ bool FNiagaraSystemViewModel::SetParameterDefaultValue(const FNiagaraVariableBas
 		return false;
 	}
 
-	int32 ParameterOffset = System->GetExposedParameters().IndexOf(InUserParameter);
-	if (ParameterOffset == INDEX_NONE)
-	{
-		return false;
-	}
-
-	const FNiagaraTypeDefinition& ParameterType = InUserParameter.GetType();
-	if (ParameterType.IsDataInterface() && (InDefaultValue.GetDataInterface() == nullptr || InDefaultValue.GetDataInterface()->GetClass() != ParameterType.GetClass()))
-	{
-		return false;
-	}
-	if (ParameterType.GetStruct() != nullptr && InDefaultValue.GetNumBytes() != ParameterType.GetSize())
-	{
-		return false;
-	}
-
-	FScopedTransaction Transaction(LOCTEXT("SetUserParameterDefaultValueTransaction", "Set User Parameter Default"));
-	System->Modify();
-	if (ParameterType.IsDataInterface())
-	{
-		UNiagaraDataInterface* DataInterface = System->GetExposedParameters().GetDataInterface(ParameterOffset);
-		DataInterface->Modify();
-		InDefaultValue.GetDataInterface()->CopyTo(DataInterface);
-	}
-	else if (ParameterType.IsUObject())
-	{
-		System->GetExposedParameters().SetUObject(InDefaultValue.GetUObject(), ParameterOffset);
-	}
-	else
-	{
-		if (InUserParameter.GetType() == FNiagaraTypeDefinition::GetPositionDef() && InDefaultValue.GetNumBytes() == sizeof(FVector))
-		{
-			FVector* PositionVector = (FVector*)InDefaultValue.GetBytes();
-			System->GetExposedParameters().SetPositionParameterValue(*PositionVector, InUserParameter.GetName());
-		}
-		else
-		{
-			System->GetExposedParameters().SetParameterData(InDefaultValue.GetBytes(), ParameterOffset, InDefaultValue.GetNumBytes());
-		}
-	}
-	return true;
+	return UE::Niagara::AssetOperations::SetUserParameterDefaultValue(*System, InUserParameter, InDefaultValue);
 }
 
 TArray<UNiagaraGraph*> FNiagaraSystemViewModel::GetAllGraphs()
