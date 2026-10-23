@@ -271,7 +271,7 @@ namespace HordeServer.ClickHouseTelemetry
 				}
 				catch (Exception ex)
 				{
-					_logger.LogError(ex, "Failed to insert batch into table {TableName}", tableName);
+					_logger.LogError(ex, "Failed to insert batch into table {TableName}: {ExceptionType:l}: {Reason:l}", tableName, ex.GetType().Name, ex.Message);
 					// Re-queue failed events, up to the attempt cap; beyond it they are dropped and counted
 					foreach (QueuedEvent evt in events)
 					{

@@ -81,7 +81,7 @@ namespace HordeCommon
 					}
 					catch (Exception ex)
 					{
-						logger.LogError(ex, "Exception while executing scheduled event");
+						logger.LogError(ex, "Exception while executing scheduled event: {ExceptionType:l}: {Reason:l}", ex.GetType().Name, ex.Message);
 						if (delay < TimeSpan.Zero)
 						{
 							delay = TimeSpan.FromSeconds(5.0);

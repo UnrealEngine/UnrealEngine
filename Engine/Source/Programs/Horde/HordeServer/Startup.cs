@@ -174,7 +174,7 @@ namespace HordeServer
 				}
 				catch (Exception ex)
 				{
-					_logger.LogError(ex, "Exception in call to {Method}", context.Method);
+					_logger.LogError(ex, "Exception in call to {Method}: {ExceptionType:l}: {Reason:l}", context.Method, ex.GetType().Name, ex.Message);
 					throw new RpcException(new Status(StatusCode.Internal, $"An exception was thrown on the server: {ex}"));
 				}
 			}
