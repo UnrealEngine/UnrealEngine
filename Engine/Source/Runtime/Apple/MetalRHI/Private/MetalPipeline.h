@@ -57,7 +57,7 @@ enum EMetalPipelineHashBits
 	
 	// Raster States
 	NumBits_RenderTargetFormat = 6, //(x8=48),
-	NumBits_DepthFormat = 3, //(x1=3),
+	NumBits_DepthFormat = 6, //(x1=6), must hold any GetMetalPixelFormatKey value
 	NumBits_SampleCount = 3, //(x1=3),
 	NumBits_PrimitiveTopology = 2, //(x1=2)
 	NumBits_AlphaToCoverage = 1, //(x1=1)
