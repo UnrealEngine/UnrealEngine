@@ -209,9 +209,15 @@ public static class OpenTelemetryHelper
 		return null;
 	}
 
+	/// <summary>
+	/// Names of the meters exported: Horde's own meters plus the built-in .NET runtime meter (thread pool, GC, CPU,
+	/// lock contention, exceptions)
+	/// </summary>
+	internal static string[] GetMetricsMeterNames() => [.. OpenTelemetryMeters.MeterNames, OpenTelemetryMeters.RuntimeName];
+
 	private static void ConfigureMetrics(MeterProviderBuilder builder, OpenTelemetrySettings settings)
 	{
-		builder.AddMeter(OpenTelemetryMeters.MeterNames);
+		builder.AddMeter(GetMetricsMeterNames());
 		builder.AddAspNetCoreInstrumentation();
 		builder.AddHttpClientInstrumentation();
 		builder.AddView(GetMetricStreamConfiguration);
@@ -338,6 +344,12 @@ public static class OpenTelemetryMeters
 	/// They are needed at startup when initializing OpenTelemetry
 	/// </summary>
 	public static string[] MeterNames => new[] { HordeName };
+
+	/// <summary>
+	/// Name of the built-in .NET runtime meter (thread pool, GC, CPU, lock contention, exceptions). Not part of
+	/// <see cref="MeterNames"/>, which lists Horde's own meters.
+	/// </summary>
+	public const string RuntimeName = "System.Runtime";
 
 	/// <summary>
 	/// Default meter used in Horde

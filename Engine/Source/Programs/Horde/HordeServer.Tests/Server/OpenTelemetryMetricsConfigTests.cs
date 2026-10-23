@@ -26,4 +26,21 @@ public class OpenTelemetryMetricsConfigTests
 		Assert.IsNull(OpenTelemetryHelper.GetMetricStreamConfiguration(hordeMeter.CreateCounter<long>("test.count", unit: "s")));
 		Assert.IsNull(OpenTelemetryHelper.GetMetricStreamConfiguration(otherMeter.CreateHistogram<double>("http.server.request.duration", unit: "s")));
 	}
+
+	[TestMethod]
+	public void RuntimeMeterIsExported()
+	{
+		string[] meterNames = OpenTelemetryHelper.GetMetricsMeterNames();
+		CollectionAssert.Contains(meterNames, OpenTelemetryMeters.HordeName);
+		CollectionAssert.Contains(meterNames, "System.Runtime");
+		CollectionAssert.DoesNotContain(OpenTelemetryMeters.MeterNames, OpenTelemetryMeters.RuntimeName);
+	}
+
+	[TestMethod]
+	public void RuntimeInstrumentsKeepDefaultConfiguration()
+	{
+		using Meter runtimeMeter = new Meter(OpenTelemetryMeters.RuntimeName);
+		Assert.IsNull(OpenTelemetryHelper.GetMetricStreamConfiguration(runtimeMeter.CreateHistogram<double>("dotnet.gc.pause.time", unit: "s")));
+		Assert.IsNull(OpenTelemetryHelper.GetMetricStreamConfiguration(runtimeMeter.CreateCounter<long>("dotnet.thread_pool.work_item.count")));
+	}
 }
