@@ -729,12 +729,6 @@ void UDisplayClusterViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCa
 	// custom postprocess single frame flag must be removed at frame end on game thread
 	DCRenderDevice->FinalizeNewFrame();
 
-	if (!GUseUnifiedTimeBudgetForStreaming)
-	{
-		// Update level streaming.
-		MyWorld->UpdateLevelStreaming();
-	}
-
 	// Remove temporary debug lines.
 	constexpr const UWorld::ELineBatcherType LineBatchersToFlush[] = { UWorld::ELineBatcherType::World, UWorld::ELineBatcherType::Foreground };
 	World->FlushLineBatchers(LineBatchersToFlush);
