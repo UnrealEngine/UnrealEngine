@@ -16,6 +16,7 @@ namespace UE::Editor::Outliner
 
 class FTedsOutlinerColumnDescription;
 class SSceneOutliner;
+struct FToolMenuSection;
 
 // Helper functions for Teds Outliner related functionality
 namespace UE::Editor::Outliner::Helpers
@@ -27,6 +28,10 @@ namespace UE::Editor::Outliner::Helpers
 	TEDSOUTLINER_API void SelectDescendants(DataStorage::ICoreProvider& Storage, SSceneOutliner& Outliner, const TArray<FSceneOutlinerTreeItemPtr>& Roots,
 		bool bSelectImmediateChildrenOnly, bool bKeepRootSelected);
 
+	// Adds a "Select" submenu for Immediate Children and All Descendants that acts on the given outliner items
+	TEDSOUTLINER_API void AddSelectDescendantsSubMenu(FToolMenuSection& Section, TArray<FSceneOutlinerTreeItemPtr> Items, 
+		TWeakPtr<SSceneOutliner> WeakOutliner, bool bKeepRootSelected);
+	
 	// Register a dealiaser for the given outliner, overriding any previously registered ones.
 	// Returns false if the registration failed, mostly commonly because the Outliner doesn't have a unique OutlinerIdentifier specificed
 	TEDSOUTLINER_API bool RegisterOutlinerDealiaser(DataStorage::ICoreProvider* Storage, TSharedRef<ISceneOutliner> InOutliner, const FTreeItemIDDealiaser& InDealiaser);

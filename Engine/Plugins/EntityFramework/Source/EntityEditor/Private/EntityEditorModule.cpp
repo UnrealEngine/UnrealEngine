@@ -97,6 +97,7 @@
 #include "ActorFolders/ActorFolderColumns.h"
 #include "WorldTreeItem.h"
 #include "SSceneOutliner.h"
+#include "TedsOutlinerHelpers.h"
 #include "TedsOutlinerItem.h"
 #include "MetaDataViewer/SEntityMetaDataViewer.h"
 #include "ToolMenus.h"
@@ -824,6 +825,23 @@ void FEntityEditorModule::StartupModule()
 									FToolMenuInsert(NAME_None, EToolMenuInsertType::Last));
 							FEntityContextMenu::FillEntityContextMenu(Section, RootEntity);
 						}
+					}
+				}
+			}
+		}));
+
+		// Select Immediate Children / All Descendants
+		TedsOutlinerMenu->AddDynamicSection(TEXT("EntitySelectHierarchySection"), FNewToolMenuDelegate::CreateLambda([](UToolMenu* InMenu)
+		{
+			if (const UTedsOutlinerMenuContext* TedsContext = InMenu->FindContext<UTedsOutlinerMenuContext>())
+			{
+				if (SSceneOutliner* Outliner = TedsContext->OwningSceneOutliner)
+				{
+					if (UE::SceneGraphEditorUtil::IsSomeEntitySelectedInTEDS() && !UE::SceneGraphEditorUtil::IsSomeNonEntitySelectedInTEDS())
+					{
+						FToolMenuSection& Section = InMenu->FindOrAddSection("Hierarchy", LOCTEXT("EntityHierarchySectionName", "Hierarchy"));
+						UE::Editor::Outliner::Helpers::AddSelectDescendantsSubMenu(Section, Outliner->GetTree().GetSelectedItems(),
+							StaticCastSharedRef<SSceneOutliner>(Outliner->AsShared()), /*bKeepRootSelected*/ true);
 					}
 				}
 			}

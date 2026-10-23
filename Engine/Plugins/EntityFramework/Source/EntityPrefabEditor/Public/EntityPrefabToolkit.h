@@ -114,6 +114,12 @@ public:
 	 */
 	TArray<UEntityPrefab*> QuerySelectedPrefabAssets() const;
 
+	/** 
+	 * Selects the children of the currently selected entity, components are ignored. When bAppendSelection 
+	 * is false, the current selection will be cleared and replaced with the descendant selection
+	 */
+	void SelectDescendants(bool bImmediateChildrenOnly, bool bAppendSelection = true, bool bSelectComponents = false);
+
 	// These are public so that the context menu and viewport can trigger them
 	// If no client provided, use the actual focused client
 	// TODO: These, and the other command callbacks, might be best placed in some other file.

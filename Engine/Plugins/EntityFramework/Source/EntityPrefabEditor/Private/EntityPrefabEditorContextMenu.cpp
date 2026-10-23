@@ -197,6 +197,49 @@ void FEntityPrefabEditorContextMenu::RegisterMenuIfNeeded()
 				TEXT("EntityPrefabEditorContextMenu_SaveAsPrefab"));
 		}
 
+		const bool bAnyEntityHasChildren = Selection.ContainsByPredicate([](const TWeakObjectPtr<verse::entity>& Entity)
+			{
+				return Entity.IsValid() && Entity->HasEntities();
+			});
+		if (bAnyEntityHasChildren)
+		{
+			EntitySection.AddSubMenu(
+				"SelectSubMenu",
+				LOCTEXT("SelectSubMenu_Title", "Select"),
+				LOCTEXT("SelectSubMenu_Tooltip", "Select the contents of the current selection"),
+				FNewToolMenuDelegate::CreateLambda([ToolkitWeak](UToolMenu* InSubMenu)
+				{
+					FToolMenuSection& SubSection = InSubMenu->AddSection("Section");
+					
+					SubSection.AddMenuEntry(
+						"SelectImmediateChildren",
+						LOCTEXT("SelectImmediateChildren_Title", "Immediate Children"),
+						LOCTEXT("SelectImmediateChildren_Tooltip", "Select all immediate children of the current selection"),
+						FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("LevelEditor.SelectImmediateChildren")),
+						FExecuteAction::CreateLambda([ToolkitWeak]()
+						{
+							if (const TSharedPtr<FEntityPrefabToolkit> Toolkit = ToolkitWeak.Pin())
+							{
+								Toolkit->SelectDescendants(/*bImmediateChildrenOnly*/ true);
+							}
+						}));
+					SubSection.AddMenuEntry(
+						"SelectAllDescendants",
+						LOCTEXT("SelectAllDescendants_Title", "All Descendants"),
+						LOCTEXT("SelectAllDescendants_Tooltip", "Select all descendants of the current selection"),
+						FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("LevelEditor.SelectAllDescendants")),
+						FExecuteAction::CreateLambda([ToolkitWeak]()
+						{
+							if (const TSharedPtr<FEntityPrefabToolkit> Toolkit = ToolkitWeak.Pin())
+							{
+								Toolkit->SelectDescendants(/*bImmediateChildrenOnly*/ false);
+							}
+						}));
+				}),
+				false,
+				FSlateIcon());
+		}
+		
 		// Add shared entity context menu items for single entity selection
 		if (bIsEditingEnabled && Selection.Num() == 1 && Selection[0].IsValid())
 		{

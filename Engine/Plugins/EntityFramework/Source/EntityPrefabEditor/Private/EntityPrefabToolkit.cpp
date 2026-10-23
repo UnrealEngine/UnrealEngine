@@ -970,6 +970,64 @@ TArray<UE::Editor::DataStorage::RowHandle> FEntityPrefabToolkit::QuerySelectedRe
 	return Rows;
 }
 
+void FEntityPrefabToolkit::SelectDescendants(bool bImmediateChildrenOnly, bool bAppendSelection, bool bSelectComponents)
+{
+	using namespace UE::Editor::DataStorage;
+	
+	if (AreEditorDataStorageFeaturesEnabled() && DataStorage && HierarchyViewer)
+	{
+		const FHierarchyHandle Hierarchy = DataStorage->FindHierarchyByName(UTedsEditorHierarchyFactory::EditorObjectHierarchyName);
+		if (DataStorage->IsValidHierarchyHandle(Hierarchy))
+		{
+			TArray<FTypedElementHandle> Handles;
+			auto GetHandleForRow = [this, &Handles, bSelectComponents](const ICoreProvider& Storage, RowHandle Row)
+			{
+				if (UE::SceneGraphEditorUtil::CanReachValueFieldFromScope(*DataStorage, PrefabEditorScopeRow, Row, EAccessResult::Full))
+				{
+					if (Storage.IsDerivedFromTable(Row, ALevelEntity::GetEntityDataStorageTableName()) ||
+						(bSelectComponents && Storage.IsDerivedFromTable(Row, "EntityComponentTable")))
+					{
+						if (const FTedsTypedElementColumn* HandleColumn = Storage.GetColumn<FTedsTypedElementColumn>(Row))
+						{
+							Handles.Add(HandleColumn->Handle);
+						}
+					}
+				}
+			};
+			HierarchyViewer->ForEachSelectedRow([this, bImmediateChildrenOnly, Hierarchy, &GetHandleForRow, bAppendSelection](RowHandle Row)
+			{
+				if (DataStorage->IsRowAvailable(Row))
+				{
+					if (bImmediateChildrenOnly)
+					{
+						DataStorage->IterateChildren(Hierarchy, Row, [&GetHandleForRow]
+							(const ICoreProvider& Storage, RowHandle Child)
+						{
+							GetHandleForRow(Storage, Child);
+							return true;
+						});
+					}
+					else
+					{
+						DataStorage->WalkDepthFirst(Hierarchy, Row, [Row, &GetHandleForRow, bAppendSelection]
+							(const ICoreProvider& Storage, RowHandle, RowHandle Target)
+						{
+							if (Target != Row)
+							{
+								GetHandleForRow(Storage, Target);
+							}
+						});
+					}
+				}
+			});
+			if (!Handles.IsEmpty())
+			{
+				SelectEntities(Handles, bAppendSelection ? ESelectionType::Append : ESelectionType::Replace);
+			}
+		}
+	}
+}
+
 TArray<UEntityPrefab*> FEntityPrefabToolkit::QuerySelectedPrefabAssets() const
 {
 	TArray<TWeakObjectPtr<verse::entity>> SelectedEntities = QuerySelectedEntities();
