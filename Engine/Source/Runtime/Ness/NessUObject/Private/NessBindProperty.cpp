@@ -3,7 +3,7 @@
 #include "NessBindArray.h"
 #include "NessBindOverridableContainer.h"
 #include "NessPropertyBindingFactories.h" // GUE.Factories
-#include "NessUObjectBindingsInternal.h"
+#include "NessUObjectBindings.h"
 #include "NessVisitMember.h"
 #include "Logging/StructuredLog.h"
 #include "UObject/Class.h"

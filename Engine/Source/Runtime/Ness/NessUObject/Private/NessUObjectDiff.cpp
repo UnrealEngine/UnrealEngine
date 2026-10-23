@@ -4,7 +4,7 @@
 #include "NessInternalPrivateMemberPtr.h"
 #include "NessRoundtripTest.h"
 #include "NessSaveOverridableInternal.h"
-#include "NessUObjectBindingsInternal.h"
+#include "NessUObjectBindings.h"
 #include "Algo/Transform.h"
 #include "Containers/StringFwd.h"
 #include "StructUtils/InstancedStruct.h"

@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NessIndexUE.h"
-#include "NessUObjectBindingsInternal.h"
+#include "NessUObjectBindings.h"
 #include "UObject/Class.h"
 
 namespace UE::Ness

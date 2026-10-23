@@ -9,7 +9,7 @@
 #include "NessDeclare.h"
 #include "NessMount.h"
 #include "NessPropertyBindingFactories.h"
-#include "NessUObjectBindingsInternal.h"
+#include "NessUObjectBindings.h"
 #include "NessUObjectStatsInternal.h"
 #include "NessUObjectRuntime.h"
 #include "NessVisitMember.h"

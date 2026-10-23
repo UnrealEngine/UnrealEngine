@@ -2,7 +2,7 @@
 
 #include "NessUObjectStatsInternal.h"
 #include "NessIndexUE.h"
-#include "NessUObjectBindingsInternal.h"
+#include "NessUObjectBindings.h"
 #include "Algo/Sort.h"
 #include "Logging/StructuredLog.h"
 #include "UObject/Object.h"

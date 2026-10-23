@@ -4,7 +4,7 @@
 #include "NessBindArray.h"
 #include "NessBindContainerHelper.h"
 #include "NessPropertyBindingFactories.h"
-#include "NessUObjectBindingsInternal.h"
+#include "NessUObjectBindings.h"
 #include "Logging/StructuredLog.h"
 #include "UObject/OverriddenObjectsExternalHandler.h"
 #include "UObject/Package.h"

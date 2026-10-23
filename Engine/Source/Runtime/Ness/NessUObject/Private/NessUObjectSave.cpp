@@ -3,7 +3,7 @@
 #include "NessBuildSchema.h"
 #include "NessDeclareMember.h"
 #include "NessLinker.h"
-#include "NessUObjectBindingsInternal.h"
+#include "NessUObjectBindings.h"
 #include "NessUObjectDynamicIdsInternal.h"
 #include "NessUObjectLoadSave.h"
 #include "NessUObjectMetaBindingsInternal.h"

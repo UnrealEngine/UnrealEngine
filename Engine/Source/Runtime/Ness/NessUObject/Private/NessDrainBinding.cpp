@@ -2,7 +2,7 @@
 
 #include "NessDrainBinding.h"
 #include "NessMount.h"
-#include "NessUObjectBindingsInternal.h"
+#include "NessUObjectBindings.h"
 #include "NessUObjectStatsInternal.h"
 #include "Logging/StructuredLog.h"
 

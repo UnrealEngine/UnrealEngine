@@ -2,7 +2,7 @@
 
 #include "NessUObjectRuntime.h"
 #include "NessPropertyBindingFactories.h"
-#include "NessUObjectBindingsInternal.h"
+#include "NessUObjectBindings.h"
 #include "NessUObjectDynamicIdsInternal.h"
 #include "Logging/StructuredLog.h"
 #include "StructUtils/UserDefinedStruct.h"

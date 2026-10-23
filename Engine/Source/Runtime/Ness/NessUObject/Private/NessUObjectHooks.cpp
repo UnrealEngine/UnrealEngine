@@ -5,7 +5,7 @@
 #if UE_WITH_NESS
 
 #include "NessLinker.h"
-#include "NessUObjectBindingsInternal.h"
+#include "NessUObjectBindings.h"
 #include "NessUObjectLoadSave.h"
 #include "NessUObjectRuntime.h"
 #include "NessUObjectStatsInternal.h"

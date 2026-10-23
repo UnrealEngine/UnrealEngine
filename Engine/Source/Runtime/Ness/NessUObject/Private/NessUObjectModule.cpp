@@ -3,7 +3,7 @@
 #include "NessBindInstancedStruct.h"
 #include "NessFTextBindings.h"
 #include "NessRoundtripTest.h"
-#include "NessUObjectBindingsInternal.h"
+#include "NessUObjectBindings.h"
 #include "NessUObjectMetaBindingsInternal.h"
 #include "NessVisualize.h"
 #include "Ness/NessUObjectHooksInternal.h"

@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "NessUObjectBindingsInternal.h"
+#include "NessUObjectBindings.h"
 #include "NessUObjectDynamicIdsInternal.h"
 #include "NessUObjectRuntime.h"
 #include "Algo/Find.h"

@@ -3,7 +3,7 @@
 #include "NessBindArray.h"
 #include "NessBindContainerHelper.h"
 #include "NessPropertyBindingFactories.h" // GUE.Factories->BindScratch
-#include "NessUObjectBindingsInternal.h"
+#include "NessUObjectBindings.h"
 #include "UObject/UnrealType.h"
 
 namespace UE::Ness

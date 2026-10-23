@@ -5,7 +5,7 @@
 #include "NessMount.h"
 #include "NessPropertyBindingFactories.h"
 #include "NessRestoreOverridableInternal.h"
-#include "NessUObjectBindingsInternal.h"
+#include "NessUObjectBindings.h"
 #include "NessUObjectLoadSave.h"
 #include "NessUObjectMetaBindingsInternal.h"
 #include "NessUObjectPacketInternal.h"

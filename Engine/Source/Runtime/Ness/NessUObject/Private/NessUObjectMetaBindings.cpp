@@ -3,7 +3,7 @@
 #include "NessUObjectMetaBindingsInternal.h"
 #include "NessInternalPrivateMemberPtr.h"
 #include "NessPropertyBindingFactories.h"
-#include "NessUObjectBindingsInternal.h"
+#include "NessUObjectBindings.h"
 #include "Misc/DefinePrivateMemberPtr.h"
 #include "StructUtils/UserDefinedStruct.h"
 #include "UObject/Class.h"

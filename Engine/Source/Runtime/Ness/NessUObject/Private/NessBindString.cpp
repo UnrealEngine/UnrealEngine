@@ -2,7 +2,7 @@
 
 #include "NessBindString.h"
 #include "NessPropertyBindingFactories.h" // GUE.Factories->Strings
-#include "NessUObjectBindingsInternal.h"
+#include "NessUObjectBindings.h"
 #include "UObject/UnrealType.h"
 #include "VerseVM/VVMNativeString.h"
 

@@ -4,7 +4,7 @@
 #include "Logging/StructuredLog.h"
 #include "NessLoadMember.h"
 #include "NessSpecify.h"
-#include "NessUObjectBindingsInternal.h"
+#include "NessUObjectBindings.h"
 #include "StructUtils/PropertyBag.h"
 #include "Templates/Casts.h"
 #include "UObject/Class.h"
