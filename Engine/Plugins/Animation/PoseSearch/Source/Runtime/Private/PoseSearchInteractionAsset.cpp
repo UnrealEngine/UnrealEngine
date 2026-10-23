@@ -139,20 +139,23 @@ bool CalculateFullAlignedActorRootBoneTransform(const FTransform& ActorRootBoneT
 		OutFullAlignedActorRootBoneTransform.SetScale3D(ActorRootBoneTransform.GetScale3D());
 		
 #if ENABLE_ANIM_DEBUG && WITH_EDITOR
-		const FVector AssetRootBonePosition = AssetRootBoneTransform.GetLocation();
+		if (DebugWorld)
+		{
+			const FVector AssetRootBonePosition = AssetRootBoneTransform.GetLocation();
 
-		DrawDebugLine(DebugWorld, ActorsReferencePosition, ActorRootBonePosition, FColorList::Blue, false, 0.f, SDPG_Foreground, 0.f);
-		// line connecting the actor world position and where the reference system world position should be according to the asset
-		DrawDebugLine(DebugWorld, ActorsReferencePositionFromAsset, ActorRootBonePosition, FColorList::Red, false, 0.f, SDPG_Foreground, 0.f);
-		const FVector ReconstructedForDebugYaw = (DeltaRotationYaw * DeltaRotationPitch).RotateVector(ActorsReferenceDisplacementFromAsset) + ActorRootBonePosition;
-		DrawDebugCircle(DebugWorld, FMatrix(FVector::ZAxisVector, FVector::XAxisVector, FVector::YAxisVector, ReconstructedForDebugYaw), 5.f, 16, FColorList::Red, false, 0.f, SDPG_Foreground, 0.f, false);
+			DrawDebugLine(DebugWorld, ActorsReferencePosition, ActorRootBonePosition, FColorList::Blue, false, 0.f, SDPG_Foreground, 0.f);
+			// line connecting the actor world position and where the reference system world position should be according to the asset
+			DrawDebugLine(DebugWorld, ActorsReferencePositionFromAsset, ActorRootBonePosition, FColorList::Red, false, 0.f, SDPG_Foreground, 0.f);
+			const FVector ReconstructedForDebugYaw = (DeltaRotationYaw * DeltaRotationPitch).RotateVector(ActorsReferenceDisplacementFromAsset) + ActorRootBonePosition;
+			DrawDebugCircle(DebugWorld, FMatrix(FVector::ZAxisVector, FVector::XAxisVector, FVector::YAxisVector, ReconstructedForDebugYaw), 5.f, 16, FColorList::Red, false, 0.f, SDPG_Foreground, 0.f, false);
 
-		// asset actor drawing 
-		DrawDebugCircle(DebugWorld, FMatrix(FVector::ZAxisVector, FVector::XAxisVector, FVector::YAxisVector, AssetRootBonePosition), 5.f, 16, FColorList::Green, false, 0.f, SDPG_Foreground, 0.f, false);
-		DrawDebugLine(DebugWorld, AssetRootBonePosition, AssetRootBonePosition + AssetRootBoneTransform.GetRotation().RotateVector(FVector::XAxisVector) * 10, FColorList::Green, false, 0.f, SDPG_Foreground, 0.f);
-		
-		DrawDebugCircle(DebugWorld, FMatrix(FVector::ZAxisVector, FVector::XAxisVector, FVector::YAxisVector, ActorRootBonePosition), 5.f, 16, FColorList::Green, false, 0.f, SDPG_Foreground, 0.f, false);
-		DrawDebugLine(DebugWorld, ActorRootBonePosition, ActorRootBonePosition + ActorRootBoneTransform.GetRotation().RotateVector(FVector::XAxisVector) * 10, FColorList::Green, false, 0.f, SDPG_Foreground, 0.f);
+			// asset actor drawing 
+			DrawDebugCircle(DebugWorld, FMatrix(FVector::ZAxisVector, FVector::XAxisVector, FVector::YAxisVector, AssetRootBonePosition), 5.f, 16, FColorList::Green, false, 0.f, SDPG_Foreground, 0.f, false);
+			DrawDebugLine(DebugWorld, AssetRootBonePosition, AssetRootBonePosition + AssetRootBoneTransform.GetRotation().RotateVector(FVector::XAxisVector) * 10, FColorList::Green, false, 0.f, SDPG_Foreground, 0.f);
+
+			DrawDebugCircle(DebugWorld, FMatrix(FVector::ZAxisVector, FVector::XAxisVector, FVector::YAxisVector, ActorRootBonePosition), 5.f, 16, FColorList::Green, false, 0.f, SDPG_Foreground, 0.f, false);
+			DrawDebugLine(DebugWorld, ActorRootBonePosition, ActorRootBonePosition + ActorRootBoneTransform.GetRotation().RotateVector(FVector::XAxisVector) * 10, FColorList::Green, false, 0.f, SDPG_Foreground, 0.f);
+		}
 #endif // ENABLE_ANIM_DEBUG && WITH_EDITOR
 
 		return true;
@@ -484,8 +487,11 @@ void UPoseSearchInteractionAsset::CalculateWarpTransforms(float Time, float Time
 					const FVector ActorsReferencePositionWithoutItemIndex = FindReferencePosition(AdjustedActorRootBoneTransforms, NormalizedWarpingWeightTranslationWithoutItemIndex);
 
 #if ENABLE_ANIM_DEBUG && WITH_EDITOR
-					DrawDebugCircle(DebugWorld, FMatrix(FVector::ZAxisVector, FVector::XAxisVector, FVector::YAxisVector, AssetReferencePositionWithoutItemIndex), 11.f, 16, FColorList::Black, false, 0.f, SDPG_Foreground, 0.f, false);
-					DrawDebugCircle(DebugWorld, FMatrix(FVector::ZAxisVector, FVector::XAxisVector, FVector::YAxisVector, ActorsReferencePositionWithoutItemIndex), 13.f, 16, FColorList::Grey, false, 0.f, SDPG_Foreground, 0.f, false);
+					if (DebugWorld)
+					{
+						DrawDebugCircle(DebugWorld, FMatrix(FVector::ZAxisVector, FVector::XAxisVector, FVector::YAxisVector, AssetReferencePositionWithoutItemIndex), 11.f, 16, FColorList::Black, false, 0.f, SDPG_Foreground, 0.f, false);
+						DrawDebugCircle(DebugWorld, FMatrix(FVector::ZAxisVector, FVector::XAxisVector, FVector::YAxisVector, ActorsReferencePositionWithoutItemIndex), 13.f, 16, FColorList::Grey, false, 0.f, SDPG_Foreground, 0.f, false);
+					}
 #endif // ENABLE_ANIM_DEBUG && WITH_EDITOR
 
 					if (CalculateFullAlignedActorRootBoneTransform(AdjustedActorRootBoneTransforms[ItemIndex], AssetRootBoneTransforms[ItemIndex],
@@ -501,8 +507,11 @@ void UPoseSearchInteractionAsset::CalculateWarpTransforms(float Time, float Time
 			}
 
 #if ENABLE_ANIM_DEBUG && WITH_EDITOR
-			DrawDebugCircle(DebugWorld, FMatrix(FVector::ZAxisVector, FVector::XAxisVector, FVector::YAxisVector, AssetReferencePosition), 7.f, 16, FColorList::Blue, false, 0.f, SDPG_Foreground, 0.f, false);
-			DrawDebugCircle(DebugWorld, FMatrix(FVector::ZAxisVector, FVector::XAxisVector, FVector::YAxisVector, ActorsReferencePosition), 9.f, 16, FColorList::Green, false, 0.f, SDPG_Foreground, 0.f, false);
+			if (DebugWorld)
+			{
+				DrawDebugCircle(DebugWorld, FMatrix(FVector::ZAxisVector, FVector::XAxisVector, FVector::YAxisVector, AssetReferencePosition), 7.f, 16, FColorList::Blue, false, 0.f, SDPG_Foreground, 0.f, false);
+				DrawDebugCircle(DebugWorld, FMatrix(FVector::ZAxisVector, FVector::XAxisVector, FVector::YAxisVector, ActorsReferencePosition), 9.f, 16, FColorList::Green, false, 0.f, SDPG_Foreground, 0.f, false);
+			}
 #endif // ENABLE_ANIM_DEBUG && WITH_EDITOR
 		}
 
@@ -591,11 +600,14 @@ void UPoseSearchInteractionAsset::CalculateWarpTransforms(float Time, float Time
 			}
 
 #if ENABLE_ANIM_DEBUG && WITH_EDITOR
-			DrawDebugCircle(DebugWorld, FMatrix(FVector::ZAxisVector, FVector::XAxisVector, FVector::YAxisVector, AssetReferencePosition), 7.f, 16, FColorList::Blue, false, 0.f, SDPG_Foreground, 0.f, false);
-			DrawDebugCircle(DebugWorld, FMatrix(FVector::ZAxisVector, FVector::XAxisVector, FVector::YAxisVector, ActorsReferencePosition), 9.f, 16, FColorList::Green, false, 0.f, SDPG_Foreground, 0.f, false);
+			if (DebugWorld)
+			{
+				DrawDebugCircle(DebugWorld, FMatrix(FVector::ZAxisVector, FVector::XAxisVector, FVector::YAxisVector, AssetReferencePosition), 7.f, 16, FColorList::Blue, false, 0.f, SDPG_Foreground, 0.f, false);
+				DrawDebugCircle(DebugWorld, FMatrix(FVector::ZAxisVector, FVector::XAxisVector, FVector::YAxisVector, ActorsReferencePosition), 9.f, 16, FColorList::Green, false, 0.f, SDPG_Foreground, 0.f, false);
 
-			DrawDebugLine(DebugWorld, AssetReferencePosition, AssetReferencePosition + AssetReferenceOrientation.RotateVector(FVector::XAxisVector) * 10.f, FColorList::Blue, false, 0.f, SDPG_Foreground, 0.f);
-			DrawDebugLine(DebugWorld, ActorsReferencePosition, ActorsReferencePosition + ActorsReferenceOrientation.RotateVector(FVector::XAxisVector) * 10.f, FColorList::Green, false, 0.f, SDPG_Foreground, 0.f);
+				DrawDebugLine(DebugWorld, AssetReferencePosition, AssetReferencePosition + AssetReferenceOrientation.RotateVector(FVector::XAxisVector) * 10.f, FColorList::Blue, false, 0.f, SDPG_Foreground, 0.f);
+				DrawDebugLine(DebugWorld, ActorsReferencePosition, ActorsReferencePosition + ActorsReferenceOrientation.RotateVector(FVector::XAxisVector) * 10.f, FColorList::Green, false, 0.f, SDPG_Foreground, 0.f);
+			}
 #endif // ENABLE_ANIM_DEBUG && WITH_EDITOR
 		}
 
