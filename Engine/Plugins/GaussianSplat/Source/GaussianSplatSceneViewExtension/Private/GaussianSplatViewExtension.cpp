@@ -280,6 +280,30 @@ void FGaussianSplatViewExtension::Render(FRDGBuilder& GraphBuilder, const FScene
 		RenderItems.Add({ RenderProxy, ProxyLUTRHI });
 	}
 
+	// Sort by bounding box centroid
+	const FVector ViewOrigin = View.ViewMatrices.GetViewOrigin();
+	const FVector ViewDirection = View.GetViewDirection();
+	const bool bPerspective = View.IsPerspectiveProjection();
+	auto GetSortDistance = [&ViewOrigin, &ViewDirection, bPerspective](const FGaussianSplatRenderProxy& Proxy)
+	{
+		// Proxies without bounds are drawn last
+		if (!Proxy.LocalBounds.IsValid)
+		{
+			return TNumericLimits<double>::Lowest();
+		}
+
+		const FVector Center = FVector(FVector3f(Proxy.LocalToWorld.TransformPosition(Proxy.LocalBounds.GetCenter())));
+		FVector Distance = Center - ViewOrigin;
+		const double SortDistance = bPerspective ? FVector::DotProduct(Distance, Distance) : FVector::DotProduct(Distance, ViewDirection);
+
+		// A NaN distance is treated similarly to a proxy without bounds
+		return FMath::IsFinite(SortDistance) ? SortDistance : TNumericLimits<double>::Lowest();
+	};
+	RenderItems.StableSort([&GetSortDistance](const FGaussianSplatRenderItem& A, const FGaussianSplatRenderItem& B)
+	{
+		return GetSortDistance(*A.Proxy) > GetSortDistance(*B.Proxy);
+	});
+
 	GaussianSplat::FRenderStats& RenderStats = Module.GetRenderStats_RenderThread();
 	GaussianSplat::Render(GraphBuilder, View, RenderItems, RenderStats, Output, SceneDepthTexture, SceneVelocityTexture);
 }
@@ -311,6 +335,7 @@ void FGaussianSplatViewExtension::RegisterComponent(const UGaussianSplatComponen
 			{
 				RenderProxy->NumSplats = uint32(Resource->GetNumSplats());
 				RenderProxy->NumLOD0Splats = uint32(Resource->GetNumLOD0Splats());
+				RenderProxy->LocalBounds = Resource->GetBounds();
 
 				bool bDebugDisableClustering = false;
 				if (NumSplatsCVar > 0 && uint32(NumSplatsCVar) < RenderProxy->NumSplats)

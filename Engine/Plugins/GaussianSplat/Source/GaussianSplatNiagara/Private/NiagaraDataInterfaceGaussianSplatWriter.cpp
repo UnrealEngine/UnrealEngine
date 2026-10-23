@@ -154,6 +154,7 @@ namespace NDIGaussianSplatWriterLocal
 		// UNiagaraDataInterfaceEmitterProperties; false for a writer only the system scripts reach.
 		bool bLocalSpace = false;
 		FMatrix44f LocalToWorld = FMatrix44f::Identity;
+		FBox3f LocalBounds = FBox3f(ForceInit);
 		bool bVisible = true;
 		bool bTransformSent = false;
 		bool bPendingClear = false;
@@ -171,6 +172,7 @@ namespace NDIGaussianSplatWriterLocal
 		bool bNeedsClear = true;
 
 		FMatrix44f LocalToWorld = FMatrix44f::Identity;
+		FBox3f LocalBounds = FBox3f(ForceInit);
 		bool bVisible = true;
 		FGaussianSplatRenderProxy Proxy;
 	};
@@ -246,6 +248,7 @@ namespace NDIGaussianSplatWriterLocal
 			Proxy.SHBias = Config.SHBias;
 			Proxy.LocalToWorld = InstanceData->LocalToWorld;
 			Proxy.WorldToLocal = Proxy.LocalToWorld.Inverse();
+			Proxy.LocalBounds = InstanceData->LocalBounds;
 			Proxy.PointScaleFactor = Config.SplatScale;
 			Proxy.OpacityScale = Config.OpacityScale;
 			Proxy.bVisible = InstanceData->bVisible;
@@ -561,20 +564,24 @@ bool UNiagaraDataInterfaceGaussianSplatWriter::PerInstanceTick(void* PerInstance
 	const UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(AttachComponent);
 	const FMatrix44f LocalToWorld = FMatrix44f(SimToWorld.ToMatrixWithScale());
 	const bool bVisible = PrimitiveComponent ? PrimitiveComponent->ShouldRender() : true;
+	const FBox SystemBounds = SystemInstance->GetLocalBounds();
+	const FBox3f LocalBounds = FBox3f(InstanceData->bLocalSpace ? SystemBounds : SystemBounds.TransformBy(SystemInstance->GetTileRelativeTransform()));
 
-	if (!InstanceData->bTransformSent || bVisible != InstanceData->bVisible || !LocalToWorld.Equals(InstanceData->LocalToWorld, 0.0f))
+	if (!InstanceData->bTransformSent || bVisible != InstanceData->bVisible || !LocalToWorld.Equals(InstanceData->LocalToWorld, 0.0f) || LocalBounds != InstanceData->LocalBounds)
 	{
 		InstanceData->bTransformSent = true;
 		InstanceData->bVisible = bVisible;
 		InstanceData->LocalToWorld = LocalToWorld;
+		InstanceData->LocalBounds = LocalBounds;
 
 		ENQUEUE_RENDER_COMMAND(FNDIGaussianSplatWriter_UpdateTransform)
 		(
-			[NDIProxy = GetProxyAs<FNDIProxy>(), InstanceID = SystemInstance->GetId(), LocalToWorld, bVisible](FRHICommandListImmediate&)
+			[NDIProxy = GetProxyAs<FNDIProxy>(), InstanceID = SystemInstance->GetId(), LocalToWorld, LocalBounds, bVisible](FRHICommandListImmediate&)
 			{
 				if (FInstanceData_RenderThread* InstanceData_RT = NDIProxy->PerInstanceData_RenderThread.Find(InstanceID))
 				{
 					InstanceData_RT->LocalToWorld = LocalToWorld;
+					InstanceData_RT->LocalBounds = LocalBounds;
 					InstanceData_RT->bVisible = bVisible;
 				}
 			}

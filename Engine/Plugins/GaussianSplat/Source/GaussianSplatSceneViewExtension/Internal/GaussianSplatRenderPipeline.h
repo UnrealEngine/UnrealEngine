@@ -46,6 +46,8 @@ public:
 	FMatrix44f LocalToWorld = FMatrix44f::Identity;
 	FMatrix44f WorldToLocal = FMatrix44f::Identity;
 
+	FBox3f LocalBounds = FBox3f(EForceInit::ForceInit);
+
 	float PointScaleFactor = 1.0f;
 	float OpacityScale = 1.0f;
 

@@ -180,6 +180,8 @@ FNiagaraDynamicDataBase* FNiagaraRendererSplats::GenerateDynamicData(const FNiag
 	FGaussianSplatRenderProxy& SplatProxy = DynamicData->Proxy;
 	SplatProxy.LocalToWorld = FMatrix44f(SimToWorld.ToMatrixWithScale());
 	SplatProxy.WorldToLocal = SplatProxy.LocalToWorld.Inverse();
+	const FBox EmitterBounds = Emitter->GetBounds();
+	SplatProxy.LocalBounds = FBox3f(UseLocalSpace(Proxy) ? EmitterBounds : EmitterBounds.TransformBy(SystemInstance->GetTileRelativeTransform()));
 	SplatProxy.PointScaleFactor = Properties->SplatScale;
 	SplatProxy.OpacityScale = Properties->OpacityScale;
 	SplatProxy.InverseToneCurveStrength = Properties->bInvertToneCurve ? Properties->InverseToneCurveStrength : 0.0f;
