@@ -1677,6 +1677,13 @@ static TSharedPtr<const FTargetReceipt> FindMatchingTargetFileCached(TMap<FStrin
 }
 #endif // READ_TARGET_ENABLED_PLUGINS_FROM_RECEIPT
 
+#if !UE_BUILD_SHIPPING && !READ_TARGET_ENABLED_PLUGINS_FROM_RECEIPT
+// Outside any function: a project build can list thousands of plugins, and as an initializer list inside
+// FindCompileTimePlugins they make the function too large for MSVC to optimize (C4883). The leading null keeps the
+// array well-formed when the list is empty.
+static const TCHAR* const GTargetBuildPlugins[] = { nullptr, UBT_TARGET_BUILD_PLUGINS };
+#endif
+
 void FPluginManager::FindCompileTimePlugins(FPluginDiscoveryContext& Context)
 {
 #if !UE_BUILD_SHIPPING
@@ -1708,7 +1715,11 @@ void FPluginManager::FindCompileTimePlugins(FPluginDiscoveryContext& Context)
 	{
 		// Configure the plugins that were enabled from the target file using defines
 		SCOPED_BOOT_TIMING("ReadTargetBuildPlugins");
-		Context.AllowedOptionalDependencies.Append({ UBT_TARGET_BUILD_PLUGINS });
+		Context.AllowedOptionalDependencies.Reserve(UE_ARRAY_COUNT(GTargetBuildPlugins) - 1);
+		for (int32 Index = 1; Index < UE_ARRAY_COUNT(GTargetBuildPlugins); ++Index)
+		{
+			Context.AllowedOptionalDependencies.Add(GTargetBuildPlugins[Index]);
+		}
 	}
 #endif // READ_TARGET_ENABLED_PLUGINS_FROM_RECEIPT
 #endif
