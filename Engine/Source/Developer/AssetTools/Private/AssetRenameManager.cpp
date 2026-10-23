@@ -1005,17 +1005,9 @@ void FAssetRenameManager::LoadReferencingPackages(TArray<FAssetRenameDataWithRef
 
 		TSet<FName> ReferencingExternalPackageNames;
 
-		UObject* Asset = RenameData.Asset.Get();
-		if (Asset)
+		bool bSkipReferencingPackages = false;
+		if (UObject* Asset = RenameData.Asset.Get())
 		{
-			// External packages must always be resaved
-			for (UPackage* ExternalPackage : Asset->GetPackage()->GetExternalPackages())
-			{
-				FName ExternalPackageName = ExternalPackage->GetFName();
-				ReferencingExternalPackageNames.Add(ExternalPackageName);
-				OutReferencingPackagesToSave.Add(ExternalPackage);
-			}
-
 			// Make sure this asset is local. Only local assets should be renamed without a redirector
 			if (bCheckStatus)
 			{
@@ -1040,21 +1032,30 @@ void FAssetRenameManager::LoadReferencingPackages(TArray<FAssetRenameDataWithRef
 
 					// This asset is not local. It is not safe to rename it without leaving a redirector
 					RenameData.bCreateRedirector = true;
-					if (!bLoadAllPackages)
-					{
-						continue;
-					}
+					bSkipReferencingPackages = !bLoadAllPackages;
+				}
+			}
+
+			// External packages must always be resaved, unless the rename already failed
+			for (UPackage* ExternalPackage : Asset->GetPackage()->GetExternalPackages())
+			{
+				ReferencingExternalPackageNames.Add(ExternalPackage->GetFName());
+				if (!RenameData.bRenameFailed)
+				{
+					OutReferencingPackagesToSave.Add(ExternalPackage);
 				}
 			}
 		}
 		else
 		{
 			// The asset for this rename must have been GCed or is otherwise invalid. Skip it unless this is a soft reference only fix
-			if (!bLoadAllPackages)
-			{
-				continue;
-			}
+			bSkipReferencingPackages = !bLoadAllPackages;
 		}
+
+		if (bSkipReferencingPackages)
+		{
+			continue;
+		}		
 
 		TMap<FSoftObjectPath, FSoftObjectPath> ModifiedPaths;
 		ModifiedPaths.Add(RenameData.OldObjectPath, RenameData.NewObjectPath);
