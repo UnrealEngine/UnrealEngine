@@ -254,7 +254,11 @@ struct FMacApplicationInfo
 #endif
 
 		bIsSandboxed = FPlatformProcess::IsSandboxedApplication();
-		
+
+		bImplicitSend = false;
+		bSendUnattendedBugReports = true;
+		bSendUsageData = true;
+
 		NumCores = FPlatformMisc::NumberOfCores();
 		
 		LCID = FString::Printf(TEXT("%d"), FInternationalization::Get().GetCurrentCulture()->GetLCID());
@@ -493,6 +497,9 @@ struct FMacApplicationInfo
 	bool bIsUnattended;
 	bool bSuppressCrashReportClientForCrashes;
 	bool bIsSandboxed;
+	bool bImplicitSend;
+	bool bSendUnattendedBugReports;
+	bool bSendUsageData;
 	bool RunningOnBattery;
 	int32 PowerSourceNotification;
 	int32 NumCores;
@@ -538,7 +545,17 @@ void FMacPlatformMisc::PlatformPreInit()
 	FGenericPlatformMisc::PlatformPreInit();
 	
 	GMacAppInfo.Init();
-	
+
+	FCoreDelegates::TSConfigReadyForUse().AddLambda([]()
+	{
+		if (!UE_EDITOR)
+		{
+			GConfig->GetBool(TEXT("CrashReportClient"), TEXT("bImplicitSend"), GMacAppInfo.bImplicitSend, GEngineIni);
+		}
+		GConfig->GetBool(TEXT("/Script/UnrealEd.CrashReportsPrivacySettings"), TEXT("bSendUnattendedBugReports"), GMacAppInfo.bSendUnattendedBugReports, GEditorSettingsIni);
+		GConfig->GetBool(TEXT("/Script/UnrealEd.AnalyticsPrivacySettings"), TEXT("bSendUsageData"), GMacAppInfo.bSendUsageData, GEditorSettingsIni);
+	});
+
 	// No SIGPIPE crashes please - they are a pain to debug!
 	signal(SIGPIPE, SIG_IGN);
 
@@ -2492,24 +2509,19 @@ void FMacCrashContext::GenerateInfoAndLaunchCrashReporter(bool IsCrash /* false 
 	// Prevent CrashReportClient from spawning another CrashReportClient.
 	bool bCanRunCrashReportClient = FCString::Stristr( *(GMacAppInfo.ExecutableName), TEXT( "CrashReportClient" ) ) == nullptr;
 
-	bool bImplicitSend = false;
-	if (!UE_EDITOR && GConfig)
-	{
-		// Only check if we are in a non-editor build
-		GConfig->GetBool(TEXT("CrashReportClient"), TEXT("bImplicitSend"), bImplicitSend, GEngineIni);
-	}
+	// Config reloads can wait on threads blocked by crash malloc. Non-editor builds use cached settings.
+	bool bImplicitSend = GMacAppInfo.bImplicitSend;
+	bool bSendUnattendedBugReports = GMacAppInfo.bSendUnattendedBugReports;
+	bool bSendUsageData = GMacAppInfo.bSendUsageData;
 
-	bool bSendUnattendedBugReports = true;
+#if UE_EDITOR
+	// Read live to honor changes to editor privacy preferences.
 	if (GConfig)
 	{
 		GConfig->GetBool(TEXT("/Script/UnrealEd.CrashReportsPrivacySettings"), TEXT("bSendUnattendedBugReports"), bSendUnattendedBugReports, GEditorSettingsIni);
-	}
-
-	bool bSendUsageData = true;
-	if (GConfig)
-	{
 		GConfig->GetBool(TEXT("/Script/UnrealEd.AnalyticsPrivacySettings"), TEXT("bSendUsageData"), bSendUsageData, GEditorSettingsIni);
 	}
+#endif
 
 	// NOTE: A blueprint-only game packaged from a vanilla engine downloaded from Epic Game Store isn't considered a 'Licensee' version because the engine was built by Epic.
 	//       There is no way at the moment do distinguish this case properly.
