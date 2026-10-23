@@ -3339,7 +3339,7 @@ void FNiagaraDebugHud::DrawComponents(FNiagaraWorldManager* WorldManager, UCanva
 		FBox BoundsToDraw(ForceInit);
 		if (UFXSystemComponent* FXComponent = InWorldEntry.WeakComponent.Get())
 		{
-			BoundsToDraw = FXComponent->CalcBounds(FXComponent->GetComponentTransform()).GetBox();
+			BoundsToDraw = FXComponent->GetBounds().GetBox();
 		}
 		else if (InWorldEntry.ScalabilityBounds.IsValid)
 		{

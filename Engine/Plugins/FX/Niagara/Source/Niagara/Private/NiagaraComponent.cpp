@@ -1328,6 +1328,10 @@ void UNiagaraComponent::ActivateInternal(bool bReset /* = false */, bool bIsScal
 
 	RegisterWithScalabilityManager();
 
+	// Reset so that fixed bounds are picked up immediately
+	ForceUpdateTransformTime = 0.0f;
+	CurrLocalBounds.Init();
+
 	// If we have no render state create one
 	if (!IsRenderStateCreated())
 	{
