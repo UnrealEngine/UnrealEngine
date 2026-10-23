@@ -368,7 +368,6 @@ bool FVersePathRegistry::CanAccessNoLock(const uint32 ContextIndex, const uint32
 		{
 			// for both internal and scoped, we may need to do some work to see if any parent scopes are scoped
 			const uint32 ReferenceSiteModuleIndex = GetModuleNoLock(ContextIndex);
-			const FPathData& ReferenceSiteModule = PathDatas[ReferenceSiteModuleIndex];
 
 			// Note, Solaris has the concept of constrained definitions which allows us to conditionally perform these checks.
 			// We can likely capture that flag in our PathData to do the same optimization here
@@ -391,7 +390,7 @@ bool FVersePathRegistry::CanAccessNoLock(const uint32 ContextIndex, const uint32
 					for (const FPathHandle& ScopePath : *ScopeAccessPaths)
 					{
 						// The registry should know about any internal paths it contains
-						checkf(IsValidHandleNoLock(ScopePath), TEXT("The verse path registry should know about all internal paths"));
+						checkfSlow(IsValidHandleNoLock(ScopePath), TEXT("The verse path registry should know about all internal paths"));
 						if (IsModuleSameOrChildOfNoLock(ReferenceSiteModuleIndex, ScopePath.Index))
 						{
 							return true;
@@ -487,36 +486,36 @@ bool FVersePathRegistry::CanAccessNoLock(const uint32 ContextIndex, const uint32
 
 uint32 FVersePathRegistry::GetModuleNoLock(const uint32 Index) const
 {
-	FPathData PathData = PathDatas[Index];
-	FPathHandle ModuleHandle = { Index, 0 }; // Generation isn't important for iteration
-	while (PathData.Kind != EPathKind::Module)
+	const FPathData* PathData = &PathDatas[Index];
+	uint32 ModuleIndex = Index;
+	while (PathData->Kind != EPathKind::Module)
 	{
-		ModuleHandle = PathData.Parent;
-		if (!IsValidHandleNoLock(ModuleHandle))
+		ModuleIndex = PathData->Parent.Index;
+		if (ModuleIndex == FPathHandle::Null.Index)
 		{
 			break;
 		}
-		PathData = PathDatas[ModuleHandle.Index];
+		PathData = &PathDatas[ModuleIndex];
 	}
-	check(PathData.Kind == EPathKind::Module);
-	return ModuleHandle.Index;
+	check(PathData->Kind == EPathKind::Module);
+	return ModuleIndex;
 }
 
 uint32 FVersePathRegistry::GetScopeClassOrInterfaceNoLock(const uint32 Index) const
 {
-	FPathData PathData = PathDatas[Index];
-	FPathHandle ModuleHandle = { Index, 0 }; // Generation isn't important for iteration
-	while (PathData.Kind != EPathKind::Class && PathData.Kind != EPathKind::Interface)
+	const FPathData* PathData = &PathDatas[Index];
+	uint32 ModuleIndex = Index;
+	while (PathData->Kind != EPathKind::Class && PathData->Kind != EPathKind::Interface)
 	{
-		ModuleHandle = PathData.Parent;
-		if (!IsValidHandleNoLock(ModuleHandle))
+		ModuleIndex = PathData->Parent.Index;
+		if (ModuleIndex == FPathHandle::Null.Index)
 		{
 			break;
 		}
-		PathData = PathDatas[ModuleHandle.Index];
+		PathData = &PathDatas[ModuleIndex];
 	}
-	check(ModuleHandle.IsNull() || PathData.Kind == EPathKind::Class || PathData.Kind == EPathKind::Interface);
-	return ModuleHandle.Index;
+	check(ModuleIndex == FPathHandle::Null.Index || PathData->Kind == EPathKind::Class || PathData->Kind == EPathKind::Interface);
+	return ModuleIndex;
 }
 
 uint32 FVersePathRegistry::GetLogicalScopeNoLock(const uint32 Index) const

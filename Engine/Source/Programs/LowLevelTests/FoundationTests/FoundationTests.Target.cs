@@ -12,6 +12,8 @@ public class FoundationTestsTarget : TestTargetRules
 		bWithLowLevelTestsOverride = true;
 		bCompileWithPluginSupport = true;
 
+		GlobalDefinitions.Add("CATCH_CONFIG_ENABLE_BENCHMARKING=1");
+
 		bCompileAgainstCoreUObject = true;
 
 		bCompileAgainstApplicationCore = true;

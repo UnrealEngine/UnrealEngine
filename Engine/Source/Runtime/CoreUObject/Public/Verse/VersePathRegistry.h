@@ -29,6 +29,7 @@ struct FCompiledPackageRegistry;
 struct FVersePathVisitor;
 class FSolarisIde;
 class FVersePathRegistryTestsBase;
+class FVersePathRegistryBenchmarksBase;
 
 namespace UE::VersePathRegistry
 {
@@ -282,6 +283,7 @@ private:
 	friend struct ::FVersePathVisitor;
 	friend class ::FSolarisIde;
 	friend class ::FVersePathRegistryTestsBase;
+	friend class ::FVersePathRegistryBenchmarksBase;
 	friend class FRegistryBuilder;
 	friend class UVersePathRegistryPayload;
 	
