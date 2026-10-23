@@ -2,6 +2,7 @@
 
 #include "VerseAssetPropertyWidget.h"
 
+#include "AccessSpecifier/ClassAccessUtil.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetThumbnail.h"
 #include "Columns/TedsPropertyNodeColumns.h"
@@ -10,6 +11,7 @@
 #include "Containers/UnrealString.h"
 #include "DataStorage/Features.h"
 #include "DataStorage/MapKey.h"
+#include "DataStorage/Scope/EditorDataScope.h"
 #include "Delegates/Delegate.h"
 #include "Editor.h"
 #include "Elements/Columns/TedsTypeInfoColumns.h"
@@ -20,6 +22,7 @@
 #include "Elements/Framework/TypedElementMetaData.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Commands/UIAction.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -27,10 +30,12 @@
 #include "Input/Reply.h"
 #include "InputCoreTypes.h"
 #include "Internationalization/Text.h"
+#include "IVerseAccessSpecifierProvider.h"
 #include "Layout/Margin.h"
 #include "Misc/Attribute.h"
 #include "PropertyEditorUtils.h"
 #include "PropertyHandle.h"
+#include "SceneGraphEditorUtil.h"
 #include "ScopedTransaction.h"
 #include "Styling/AppStyle.h"
 #include "Subsystems/AssetEditorSubsystem.h"
@@ -39,6 +44,7 @@
 #include "TedsAssetDataWidgetColumns.h"
 #include "TedsTableViewerUtils.h"
 #include "TedsTableViewerWidgetColumns.h"
+#include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 #include "Textures/SlateIcon.h"
 #include "UObject/Class.h"
@@ -52,6 +58,7 @@
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UnrealType.h"
 #include "UObject/WeakObjectPtrTemplates.h"
+#include "VerseObjectPropertyWidgetBase.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Layout/SBorder.h"
@@ -86,6 +93,25 @@ namespace UE::Editor::DataStorage::Private
 		return Column && Column->BaseClass.IsValid();
 	}
 
+	// The Verse access rule for picking a Verse asset row from the editing scope ScopeRow, resolved against ScopeQueryRow.
+	static TFunction<bool(RowHandle)> MakeVerseAssetAccessFilter(ICoreProvider& DataStorage, RowHandle ScopeRow, RowHandle ScopeQueryRow)
+	{
+		const RowHandle ScopeVerseRow = UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(DataStorage, ScopeRow, ScopeQueryRow);
+
+		return [Storage = &DataStorage, ScopeVerseRow](RowHandle VerseAssetRow)
+			{
+				// A module-level instance is named rather than constructed, so the access specifier of its definition decides.
+				if (Storage->HasColumns<FTypeInstanceTag>(VerseAssetRow))
+				{
+					return UE::SceneGraphEditorUtil::CanReadValueFieldFromScope(*Storage, ScopeVerseRow, VerseAssetRow, EAccessResult::Full);
+				}
+
+				const FTypedElementClassTypeInfoColumn* ClassColumn = Storage->GetColumn<FTypedElementClassTypeInfoColumn>(VerseAssetRow);
+				const UClass* Class = ClassColumn ? ClassColumn->TypeInfo.Get() : nullptr;
+				return Class == nullptr || UE::EntityEditor::AccessSpecifier::CanPickClassFromScope(*Storage, ScopeVerseRow, Class, EVerseAccessVerb::Construct, EAccessResult::Full);
+			};
+	}
+
 	// SVerseAssetPropertyWidgetBase is the base class for all Verse asset property widgets, it holds the data for the property row in TEDS
 	// alongside the value accessors and checks. The value is tracked by its asset row, the type row only matters while applying a pick.
 	class SVerseAssetPropertyWidgetBase : public SCompoundWidget
@@ -104,6 +130,11 @@ namespace UE::Editor::DataStorage::Private
 		TSharedPtr<IPropertyHandle> GetPropertyHandle() const;
 		UClass* GetBaseClass() const;
 		RelationTypeHandle GetVerseTypeAssetRelation() const;
+		// The editing scope this widget was constructed in, which picks are checked against.
+		RowHandle GetScopeRow() const;
+		// The row the editing scope is resolved against, so that editing an entity in place lands on the scope the entity belongs to.
+		// Edited objects can't span editing scopes, so the entity owning the first one stands for all of them.
+		RowHandle GetScopeQueryRow() const;
 
 		// Reports the current value as its asset row; OutAssetRow is only meaningful for a single value.
 		EValueState GetValueState(RowHandle& OutAssetRow) const;
@@ -233,6 +264,28 @@ namespace UE::Editor::DataStorage::Private
 			VerseTypeAssetRelation = DataStorage->FindRelationType(UE::Editor::AssetData::VerseTypeAssetRelationName);
 		}
 		return VerseTypeAssetRelation;
+	}
+
+	RowHandle SVerseAssetPropertyWidgetBase::GetScopeRow() const
+	{
+		return DataStorage->GetRelationObject(DataStorage->FindRelationType(IUiProvider::WidgetScopeRelationName), WidgetRow);
+	}
+
+	RowHandle SVerseAssetPropertyWidgetBase::GetScopeQueryRow() const
+	{
+		const TSharedPtr<IPropertyHandle> PropertyHandle = GetPropertyHandle();
+		if (!PropertyHandle)
+		{
+			return InvalidRowHandle;
+		}
+		TArray<UObject*> OuterObjects;
+		PropertyHandle->GetOuterObjects(OuterObjects);
+		const UObject* EditedObject = OuterObjects.IsEmpty() ? nullptr : OuterObjects[0];
+		if (const UObject* Instance = EditedObject ? UE::FPropertyBagRepository::Get().FindInstanceForDataObject(EditedObject) : nullptr)
+		{
+			EditedObject = Instance;
+		}
+		return SVerseObjectPropertyWidgetBase::FindOwningObjectRow(EditedObject);
 	}
 
 	SVerseAssetPropertyWidgetBase::EValueState SVerseAssetPropertyWidgetBase::GetValueState(RowHandle& OutAssetRow) const
@@ -448,6 +501,7 @@ namespace UE::Editor::DataStorage::Private
 
 		PickerContext = SNew(UE::Editor::AssetData::SVerseTypePickerContext)
 			.BaseType(GetBaseClass())
+			.RowFilter(MakeVerseAssetAccessFilter(*DataStorage, GetScopeRow(), GetScopeQueryRow()))
 			.SaveSettingsName(GetSaveSettingsName())
 			.OnSelectionChanged(UE::Editor::AssetData::FOnSelectionChanged::CreateSP(this, &SVerseAssetPicker::OnSelectionChanged));
 
@@ -770,11 +824,19 @@ namespace UE::Editor::DataStorage::Private
 		if (DataStorageUi && PropertyHandle)
 		{
 			const RowHandle PurposeRow = DataStorageUi->FindPurpose(IUiProvider::FPurposeInfo("PropertyEditor", "ValuePicker", NAME_None).GeneratePurposeID());
+			const RelationTypeHandle ScopeRelation = DataStorage->FindRelationType(IUiProvider::WidgetScopeRelationName);
+			const RowHandle ScopeRow = GetScopeRow();
 
-			auto WidgetRowConfigureCallback = [this, PropertyHandle](const FTypedElementWidgetConstructor&, RowHandle PickerWidgetRow,
+			auto WidgetRowConfigureCallback = [this, PropertyHandle, ScopeRelation, ScopeRow](const FTypedElementWidgetConstructor&, RowHandle PickerWidgetRow,
 				TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)
 				{
 					DataStorage->AddColumn(PickerWidgetRow, FPropertyHandleWidgetColumn{ .PropertyHandle = PropertyHandle });
+
+					// The menu is built outside of the details view's scope, so the picker gets the scope this cell was constructed in.
+					if (DataStorage->IsRowAvailable(ScopeRow))
+					{
+						DataStorage->CreateRelation(ScopeRelation, PickerWidgetRow, ScopeRow);
+					}
 				};
 
 			if (const TSharedPtr<SWidget> ValuePicker = DataStorageUi->ConstructWidget(PurposeRow, IUiProvider::EMatchApproach::LongestMatch, TargetRow,
@@ -855,6 +917,13 @@ TSharedPtr<SWidget> FVerseAssetPropertyWidgetConstructor::CreateWidget(
 		return nullptr;
 	}
 
+	// The scope is only current while the details view builds its rows, so the widget keeps it for the picks it checks later.
+	const RowHandle ScopeRow = Scope::GetCurrentScope();
+	if (DataStorage->IsRowAvailable(ScopeRow))
+	{
+		DataStorage->CreateRelation(DataStorage->FindRelationType(IUiProvider::WidgetScopeRelationName), WidgetRow, ScopeRow);
+	}
+
 	return SNew(Private::SVerseAssetPropertyWidget)
 		.DataStorage(DataStorage)
 		.TargetRow(TargetRow)
@@ -879,6 +948,14 @@ TSharedPtr<SWidget> FVerseAssetValuePickerConstructor::CreateWidget(
 	if (!DataStorage || !DataStorage->IsRowAvailable(WidgetRow) || !Private::HasBaseClass(*DataStorage, TargetRow))
 	{
 		return nullptr;
+	}
+
+	// Hosts hand over the scope they were constructed in, since pickers are built after it has been popped; fall back to the current one.
+	const RelationTypeHandle ScopeRelation = DataStorage->FindRelationType(IUiProvider::WidgetScopeRelationName);
+	const RowHandle ScopeRow = Scope::GetCurrentScope();
+	if (!DataStorage->IsRowAvailable(DataStorage->GetRelationObject(ScopeRelation, WidgetRow)) && DataStorage->IsRowAvailable(ScopeRow))
+	{
+		DataStorage->CreateRelation(ScopeRelation, WidgetRow, ScopeRow);
 	}
 
 	return SNew(Private::SVerseAssetPicker)

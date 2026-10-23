@@ -110,6 +110,48 @@ void SVerseObjectPropertyWidgetBase::CaptureConstructionScope(UE::Editor::DataSt
 	}
 }
 
+UE::Editor::DataStorage::RowHandle SVerseObjectPropertyWidgetBase::FindOwningObjectRow(const UObject* Object)
+{
+	using namespace UE::Editor::DataStorage;
+
+	const ICompatibilityProvider* Compatibility = GetDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
+	const ICoreProvider* Storage = GetDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	if (Object == nullptr || Compatibility == nullptr || Storage == nullptr)
+	{
+		return InvalidRowHandle;
+	}
+
+	const UObject* OwningObject = Object;
+
+	// Entity-specific case, if we have an entity in the outer chain use that directly.
+	// Otherwise report the owner as the OwningObject
+	{
+		// If we are an entity component or have an entity component in our outer chain, grab the entity that owns the component
+		const verse::component* OwningComponent = Cast<verse::component>(OwningObject);
+		if (!OwningComponent)
+		{
+			OwningComponent = OwningObject->GetTypedOuter<verse::component>();
+		}
+
+		if (OwningComponent)
+		{
+			OwningObject = OwningComponent->GetEntity();
+		}
+
+		// Otherwise try to grab the owning entity from the outer chain
+		else
+		{
+			if (verse::entity* OwningEntity = OwningObject->GetTypedOuter<verse::entity>())
+			{
+				OwningObject = OwningEntity;
+			}
+		}
+	}
+
+	const RowHandle OwningObjectRow = Compatibility->FindRowWithCompatibleObject(OwningObject);
+	return Storage->IsRowAvailable(OwningObjectRow) ? OwningObjectRow : InvalidRowHandle;
+}
+
 void SVerseObjectPropertyWidgetBase::CommonConstruct(UE::Editor::DataStorage::ICoreProvider* InDataStorage,
 	UE::Editor::DataStorage::RowHandle InTargetRow, UE::Editor::DataStorage::RowHandle InWidgetRow)
 {
@@ -494,38 +536,10 @@ UE::Editor::DataStorage::FRowHandleArray SVerseObjectPickerBase::GetOwningObject
 
 		for (const UObject* OwningObject : PropertyOuters)
 		{
-			if (OwningObject)
+			const RowHandle OwningObjectRow = FindOwningObjectRow(OwningObject);
+			if (OwningObjectRow != InvalidRowHandle)
 			{
-				// Entity-specific case, if we have an entity in the outer chain use that directly.
-				// Otherwise report the owner as the OwningObject
-				{
-					// If we are an entity component or have an entity component in our outer chain, grab the entity that owns the component
-					const verse::component* OwningComponent = Cast<verse::component>(OwningObject);
-					if (!OwningComponent)
-					{
-						OwningComponent = OwningObject->GetTypedOuter<verse::component>();
-					}
-
-					if (OwningComponent)
-					{
-						OwningObject = OwningComponent->GetEntity();
-					}
-
-					// Otherwise try to grab the owning entity from the outer chain
-					else
-					{
-						if (verse::entity* OwningEntity = OwningObject->GetTypedOuter<verse::entity>())
-						{
-							OwningObject = OwningEntity;
-						}
-					}
-				}
-
-				RowHandle OwningObjectRow = Compatibility->FindRowWithCompatibleObject(OwningObject);
-				if (Storage->IsRowAvailable(OwningObjectRow))
-				{
-					OwningObjectRows.Add(OwningObjectRow);
-				}
+				OwningObjectRows.Add(OwningObjectRow);
 			}
 		}
 	}

@@ -55,6 +55,7 @@ namespace UE::Editor::AssetData
 		using namespace UE::Editor::DataStorage::Queries;
 
 		BaseType = InArgs._BaseType;
+		RowFilter = InArgs._RowFilter;
 		Storage = GetMutableDataStorageFeature<ICoreProvider>(UE::Editor::DataStorage::StorageFeatureName);
 		if (Storage)
 		{
@@ -121,6 +122,15 @@ namespace UE::Editor::AssetData
 		if (!TypeRowsNode)
 		{
 			TypeRowsNode = MakeShared<QueryStack::FRowArrayNode>(FRowHandleArray());
+		}
+
+		if (RowFilter)
+		{
+			TypeRowsNode = MakeShared<QueryStack::FRowFilterNode>(Storage, TypeRowsNode,
+				[RowFilter = RowFilter](TConstQueryContext<CurrentRowInfo> Context)
+				{
+					return RowFilter(Context.GetCurrentRow());
+				});
 		}
 
 		QueryStack::FRelationRowNode::FOptions AssetOptions
@@ -417,7 +427,7 @@ namespace UE::Editor::AssetData
 
 	void SVerseTypePickerContext::OnAssetPickerSelectionChanged(RowHandle Row, ESelectInfo::Type SelectInfo)
 	{
-		const RowHandle SelectedRow = VerseAssetSelection::ResolveForAsset(*Storage, BaseType.Get(), Row);
+		const RowHandle SelectedRow = VerseAssetSelection::ResolveForAsset(*Storage, BaseType.Get(), Row, RowFilter);
 		OnSelectionChanged.ExecuteIfBound(SelectedRow, SelectInfo);
 	}
 } // namespace UE::Editor::AssetData

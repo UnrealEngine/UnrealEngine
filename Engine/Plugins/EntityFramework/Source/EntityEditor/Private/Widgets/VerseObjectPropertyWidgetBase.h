@@ -56,6 +56,10 @@ public:
 	static void CaptureConstructionScope(UE::Editor::DataStorage::ICoreProvider& InDataStorage, UE::Editor::DataStorage::RowHandle InWidgetRow,
 		bool bKeepExisting);
 
+	// The row of the entity owning Object through a component or its outer chain, or Object's own row when it has neither.
+	// Invalid when Object belongs to a component that has no entity.
+	static UE::Editor::DataStorage::RowHandle FindOwningObjectRow(const UObject* Object);
+
 protected:
 	void CommonConstruct(UE::Editor::DataStorage::ICoreProvider* InDataStorage, UE::Editor::DataStorage::RowHandle InTargetRow,
 		UE::Editor::DataStorage::RowHandle InWidgetRow);

@@ -2,6 +2,7 @@
 
 #include "VersePickerContextUtil.h"
 
+#include "AccessSpecifier/ClassAccessUtil.h"
 #include "DataStorage/Features.h"
 #include "DataStorage/Handles.h"
 #include "DataStorage/Scope/EditorDataScopeWidgetMetaData.h"
@@ -97,43 +98,17 @@ namespace UE::Editor::DataStorage::Picker
 		RowHandle ScopeVerseRow = SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*Storage, InArgs._ScopeRow, InArgs._ScopeQueryRow);
 
 		const EAccessResult MinAccessLevel = InArgs._MinAccessLevel;
-		const bool bConstructing = InArgs._AccessVerb != EVerseAccessVerb::Read;
-		ensureMsgf(InArgs._AccessVerb != EVerseAccessVerb::Write,
+		const EVerseAccessVerb AccessVerb = InArgs._AccessVerb;
+		ensureMsgf(AccessVerb != EVerseAccessVerb::Write,
 			TEXT("Write is not a meaningful access verb for a type; SVerseTypeListContextView is treating it as Construct"));
 
 		ChildSlot
 			[
 				SNew(STypeListContextView)
 					.RowFilter(BuildConstQueryFunction<bool>(
-						[Storage, ScopeVerseRow, MinAccessLevel, bConstructing](TConstQueryContext<CurrentRowInfo> Context, const FTypedElementClassTypeInfoColumn& ClassTypeInfoColumn)
+						[Storage, ScopeVerseRow, MinAccessLevel, AccessVerb](TConstQueryContext<CurrentRowInfo> Context, const FTypedElementClassTypeInfoColumn& ClassTypeInfoColumn)
 						{
-							// Also apply a filter to not show classes that are hidden from pickers
-							const UClass* Class = ClassTypeInfoColumn.TypeInfo.Get();
-							if (Class == nullptr || Class->HasAnyClassFlags(CLASS_Hidden | CLASS_HideDropDown | CLASS_Deprecated))
-							{
-								return false;
-							}
-
-							if (!bConstructing)
-							{
-								return UE::SceneGraphEditorUtil::CanReadClassFromScope(*Storage, ScopeVerseRow, Class, MinAccessLevel);
-							}
-
-							// The access provider refuses abstract class paths for Construct already, but only once it has a provider, an enforcing CVar 
-							// and a mapped Verse path for the class. 
-							// Everything else fails open, so when constructing we filter out abstract types manually as a fail-safe.
-							if (Class->HasAnyClassFlags(CLASS_Abstract))
-							{
-								return false;
-							}
-
-							// Hide classes that can't be created without supplying values for fields that have no default
-							if (!UE::SceneGraphEditorUtil::IsVerseClassConstructible(Class))
-							{
-								return false;
-							}
-
-							return UE::SceneGraphEditorUtil::CanConstructClassFromScope(*Storage, ScopeVerseRow, Class, MinAccessLevel);
+							return UE::EntityEditor::AccessSpecifier::CanPickClassFromScope(*Storage, ScopeVerseRow, ClassTypeInfoColumn.TypeInfo.Get(), AccessVerb, MinAccessLevel);
 						}))
 					.Query(InArgs._Query)
 					.QueryStack(InArgs._QueryStack)

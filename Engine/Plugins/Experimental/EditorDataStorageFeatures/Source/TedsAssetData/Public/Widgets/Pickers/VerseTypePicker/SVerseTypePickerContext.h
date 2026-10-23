@@ -7,6 +7,7 @@
 
 #include "CoreTypes.h"
 #include "Internationalization/Text.h"
+#include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 #include "Types/SlateEnums.h"
 #include "UObject/NameTypes.h"
@@ -46,6 +47,9 @@ namespace UE::Editor::AssetData
 			{}
 			// Lists this type and its subtypes (Verse class hierarchy). Required for any results to show.
 			SLATE_ARGUMENT(UStruct*, BaseType)
+
+			// If set, only the Verse types passing this filter are listed and selectable.
+			SLATE_ARGUMENT(TFunction<bool(DataStorage::RowHandle)>, RowFilter)
 
 			// When true, the search bar is hidden and searching is disabled.
 			SLATE_ARGUMENT(bool, AutohideSearchBar)
@@ -103,6 +107,7 @@ namespace UE::Editor::AssetData
 		// Follows Asset-tagged edges to the Content Browser rows.
 		TSharedPtr<DataStorage::QueryStack::FRelationRowNode> RedirectNode;
 		TWeakObjectPtr<UStruct> BaseType;
+		TFunction<bool(DataStorage::RowHandle)> RowFilter;
 
 		DataStorage::RelationTypeHandle TypeInheritsFromRelation = DataStorage::InvalidRelationTypeHandle;
 		DataStorage::RelationTypeHandle VerseTypeAssetRelation = DataStorage::InvalidRelationTypeHandle;

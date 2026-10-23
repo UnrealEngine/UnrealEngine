@@ -31,12 +31,13 @@ namespace UE::Editor::AssetData::VerseAssetSelection
 		return Storage.IsRowAvailable(BaseRow) && Storage.IsRowAvailable(Row) && Storage.IsDescendantOf(Relation, Row, BaseRow, /*bIncludeSelf=*/true);
 	}
 
-	bool IsSelectable(const ICoreProvider& Storage, const UStruct* BaseType, RowHandle Row)
+	bool IsSelectable(const ICoreProvider& Storage, const UStruct* BaseType, RowHandle Row, const TFunction<bool(RowHandle)>& RowFilter)
 	{
-		return IsSelectableBelow(Storage, Storage.FindRelationType(TypeInfo::TypeInheritsFromRelationName), FindBaseRow(Storage, BaseType), Row);
+		return IsSelectableBelow(Storage, Storage.FindRelationType(TypeInfo::TypeInheritsFromRelationName), FindBaseRow(Storage, BaseType), Row)
+			&& (!RowFilter || RowFilter(Row));
 	}
 
-	RowHandle ResolveForAsset(const ICoreProvider& Storage, const UStruct* BaseType, RowHandle AssetRow)
+	RowHandle ResolveForAsset(const ICoreProvider& Storage, const UStruct* BaseType, RowHandle AssetRow, const TFunction<bool(RowHandle)>& RowFilter)
 	{
 		const RelationTypeHandle Relation = Storage.FindRelationType(VerseTypeAssetRelationName);
 		if (!Storage.IsValidRelationType(Relation) || !Storage.IsRowAvailable(AssetRow))
@@ -53,9 +54,9 @@ namespace UE::Editor::AssetData::VerseAssetSelection
 
 		// Several selectable subjects can share an asset; the first one stands for the asset until a preference rule exists.
 		RowHandle Result = InvalidRowHandle;
-		Storage.ForEachRelationSubject(Relation, AssetRow, [&Storage, InheritsFrom, BaseRow, &Result](RowHandle Subject)
+		Storage.ForEachRelationSubject(Relation, AssetRow, [&Storage, InheritsFrom, BaseRow, &RowFilter, &Result](RowHandle Subject)
 			{
-				if (Result == InvalidRowHandle && IsSelectableBelow(Storage, InheritsFrom, BaseRow, Subject))
+				if (Result == InvalidRowHandle && IsSelectableBelow(Storage, InheritsFrom, BaseRow, Subject) && (!RowFilter || RowFilter(Subject)))
 				{
 					Result = Subject;
 				}
