@@ -131,7 +131,7 @@ public:
 
 private:
 	/** The display name for this emitter in the System. */
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadOnly))
 	FName Name;
 	
 	/** The id of this emitter handle. */
@@ -144,10 +144,10 @@ private:
 	FName IdName;
 
 	/** Whether or not this emitter is enabled within the System.  Disabled emitters aren't simulated. */
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadOnly))
 	bool bIsEnabled;
 
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadOnly))
 	ENiagaraEmitterMode EmitterMode = ENiagaraEmitterMode::Standard;
 
 #if WITH_EDITORONLY_DATA
@@ -174,7 +174,7 @@ private:
 	FVersionedNiagaraEmitter VersionedInstance;
 
 	//-TODO:Stateless: Should we return a bass class here / have a factory method to generate the runtime instance?
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadOnly))
 	TObjectPtr<UNiagaraStatelessEmitter> StatelessEmitter = nullptr;
 	//-TODO:Stateless: Should we return a bass class here / have a factory method to generate the runtime instance?
 
