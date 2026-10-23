@@ -573,6 +573,10 @@ bool FAudioDeviceManager::LoadDefaultAudioDeviceModule()
 
 FAudioDeviceHandle FAudioDeviceManager::CreateNewDevice(const FAudioDeviceParams& InParams)
 {
+	// Initializing a device sets up state that belongs to the audio thread (the submixes, for one), so it can't run
+	// concurrently with it.
+	ensureMsgf(!IsAudioThreadRunning(), TEXT("An audio device is being created while the audio thread is running. Suspend it first with FAudioThreadSuspendContext."));
+
 	const Audio::FDeviceId DeviceID = GetNewDeviceID();
 
 	FString DeviceInfo = AudioDeviceManagerUtils::PrintDeviceInfo(DeviceID, InParams.Scope, AudioDeviceManagerUtils::GetRequestedRenderMode(InParams));
@@ -670,6 +674,9 @@ void FAudioDeviceManager::DecrementDevice(Audio::FDeviceId DeviceID, UWorld* InW
 
 	if (DeviceToTearDown)
 	{
+		// Teardown updates and deletes state that belongs to the audio thread, so it can't run concurrently with it.
+		ensureMsgf(!IsAudioThreadRunning(), TEXT("Audio device %u is being torn down while the audio thread is running. Suspend it first with FAudioThreadSuspendContext."), DeviceID);
+
 		DeviceToTearDown->FadeOut();
 		DeviceToTearDown->Teardown();
 		delete DeviceToTearDown;

@@ -14,14 +14,6 @@
 
 namespace AudioDeviceRenderModeTest
 {
-	// Waits for any commands queued for the audio thread to run, when there is one.
-	void FlushAudioCommands()
-	{
-		FAudioCommandFence Fence;
-		Fence.BeginFence();
-		Fence.Wait();
-	}
-
 	// A default module that can't create more than one device turns unique requests for it into shared ones, so they
 	// get the main device instead of a new one.
 	bool IsDefaultModuleMulticlient(FAudioDeviceManager& DeviceManager)
@@ -58,7 +50,7 @@ namespace AudioDeviceRenderModeTest
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAudioDeviceManagerRenderModeTest,
 	"Audio.Engine.AudioDeviceManager.RenderMode",
-	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
 bool FAudioDeviceManagerRenderModeTest::RunTest(const FString& Parameters)
 {
@@ -70,6 +62,10 @@ bool FAudioDeviceManagerRenderModeTest::RunTest(const FString& Parameters)
 		AddWarning(TEXT("Audio is disabled in this process; skipping."));
 		return true;
 	}
+
+	// Creating and tearing down devices touches state that belongs to the audio thread, so it stays suspended for as
+	// long as this test holds a device.
+	FAudioThreadSuspendContext AudioThreadSuspend;
 
 	if (FParse::Param(FCommandLine::Get(), TEXT("DeterministicAudio")))
 	{
@@ -149,7 +145,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAudioDeviceNonRealtimeIgnoresAppVolumeTest,
 	"Audio.Engine.AudioDevice.NonRealtimeIgnoresAppVolume",
-	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
 bool FAudioDeviceNonRealtimeIgnoresAppVolumeTest::RunTest(const FString& Parameters)
 {
@@ -161,6 +157,11 @@ bool FAudioDeviceNonRealtimeIgnoresAppVolumeTest::RunTest(const FString& Paramet
 		AddWarning(TEXT("Audio is disabled in this process; skipping."));
 		return true;
 	}
+
+	// Creating and tearing down devices touches state that belongs to the audio thread, so it stays suspended for as
+	// long as this test holds a device. That also runs the audio commands an update sends inline, so its results can
+	// be checked as soon as it returns.
+	FAudioThreadSuspendContext AudioThreadSuspend;
 
 	FAudioDeviceParams Params;
 	Params.Scope = EAudioDeviceScope::Unique;
@@ -187,7 +188,6 @@ bool FAudioDeviceNonRealtimeIgnoresAppVolumeTest::RunTest(const FString& Paramet
 	Device->SetTransientPrimaryVolume(TransientVolume);
 
 	Device->Update(true);
-	FlushAudioCommands();
 	TestEqual(TEXT("Non-realtime device ignores an app volume of 0"), Device->GetPrimaryVolume(), TransientVolume);
 
 	// With the killswitch off the old behavior returns: the device is muted with the app.
@@ -195,7 +195,6 @@ bool FAudioDeviceNonRealtimeIgnoresAppVolumeTest::RunTest(const FString& Paramet
 		FScopedCVar<int32> IgnoreAppVolume(TEXT("au.NonRealtime.IgnoreAppVolume"), 0);
 
 		Device->Update(true);
-		FlushAudioCommands();
 		TestEqual(TEXT("With au.NonRealtime.IgnoreAppVolume=0 the app volume of 0 mutes the device"), Device->GetPrimaryVolume(), 0.0f);
 	}
 
@@ -217,7 +216,6 @@ bool FAudioDeviceNonRealtimeIgnoresAppVolumeTest::RunTest(const FString& Paramet
 			{
 				RealtimeDevice->SetTransientPrimaryVolume(TransientVolume);
 				RealtimeDevice->Update(true);
-				FlushAudioCommands();
 				TestEqual(TEXT("Realtime device is muted by an app volume of 0"), RealtimeDevice->GetPrimaryVolume(), 0.0f);
 			}
 		}
