@@ -632,6 +632,179 @@ void SHttpFilterBar::HandleSearchTextChanged(const FText& NewSearchText)
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
+struct FHttpCategorySummary
+{
+	double	GetAvgLatency() const { return Count > 0 ? TotalLatency / Count : 0.0; }
+	uint64	GetAvgSize() const { return Count > 0 ? TotalSize / Count : 0; }
+	double	GetAvgRanges() const { return Count > 0 ? double(TotalRanges) / Count : 0.0; }
+
+	uint8	Category = 0;
+	FString	Name;
+	int32	Count = 0;
+	double	TotalLatency = 0.0;
+	uint64	TotalSize = 0;
+	uint64	TotalRanges = 0;
+	uint64	TotalOverhead = 0;
+};
+
+static int32 CountChunkRanges(const FHttpRequest& Request)
+{
+	int32 Count = 0;
+	for (const FHttpChunkRange* It = Request.ChunkRanges; It != nullptr; It = It->Next)
+	{
+		++Count;
+	}
+	return Count;
+}
+
+// Overhead is the response size minus the total size of its sub ranges. Requests without ranges have no overhead.
+static uint64 GetRequestOverhead(const FHttpRequest& Request)
+{
+	if (Request.ChunkRanges == nullptr)
+	{
+		return 0;
+	}
+
+	uint64 RangeBytes = 0;
+	for (const FHttpChunkRange* It = Request.ChunkRanges; It != nullptr; It = It->Next)
+	{
+		RangeBytes += It->End - It->Start;
+	}
+
+	return Request.ContentLength > RangeBytes ? Request.ContentLength - RangeBytes : 0;
+}
+
+// Formats overhead as a size followed by its share of the total size in parentheses, e.g. "1.2 MB (4%)"
+static FText FormatOverhead(uint64 Overhead, uint64 TotalSize)
+{
+	const double Fraction = TotalSize > 0 ? double(Overhead) / double(TotalSize) : 0.0;
+	return FText::Format(
+		INVTEXT("{0} ({1})"),
+		FText::AsMemory(Overhead),
+		FText::AsPercent(Fraction));
+}
+using FHttpCategorySummaryPtr = TSharedPtr<FHttpCategorySummary>;
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+class SHttpCategorySummaryRow
+	: public SMultiColumnTableRow<FHttpCategorySummaryPtr>
+{
+public:
+	using Super = SMultiColumnTableRow<FHttpCategorySummaryPtr>;
+
+	inline static const FName CategoryColumn	= FName("Category");
+	inline static const FName CountColumn		= FName("Count");
+	inline static const FName AvgLatencyColumn	= FName("AvgLatency");
+	inline static const FName AvgSizeColumn		= FName("AvgSize");
+	inline static const FName AvgRangesColumn	= FName("AvgRanges");
+	inline static const FName TotalRangesColumn	= FName("TotalRanges");
+	inline static const FName OverheadColumn	= FName("Overhead");
+	inline static const FName TotalSizeColumn	= FName("TotalSize");
+
+	SLATE_BEGIN_ARGS(SHttpCategorySummaryRow) { }
+	SLATE_END_ARGS()
+
+	void Construct(
+		const FArguments& Args,
+		const TSharedRef<STableViewBase>& OwnerTable,
+		FHttpCategorySummaryPtr InSummary)
+	{
+		Summary = InSummary;
+		Super::Construct(Super::FArguments().Padding(1.0f), OwnerTable);
+	}
+
+	static TSharedPtr<SHeaderRow> CreateHeaderRow()
+	{
+		return SNew(SHeaderRow)
+			+SHeaderRow::Column(CategoryColumn)
+			.DefaultLabel(LOCTEXT("SummaryCategoryColumn", "Category"))
+			.FillWidth(1.0f)
+			+SHeaderRow::Column(CountColumn)
+			.DefaultLabel(LOCTEXT("SummaryCountColumn", "Requests"))
+			.HAlignHeader(EHorizontalAlignment::HAlign_Right)
+			.FixedWidth(88)
+			+SHeaderRow::Column(AvgLatencyColumn)
+			.DefaultLabel(LOCTEXT("SummaryAvgLatencyColumn", "Avg Latency (s)"))
+			.HAlignHeader(EHorizontalAlignment::HAlign_Right)
+			.FixedWidth(128)
+			+SHeaderRow::Column(AvgSizeColumn)
+			.DefaultLabel(LOCTEXT("SummaryAvgSizeColumn", "Avg Size"))
+			.HAlignHeader(EHorizontalAlignment::HAlign_Right)
+			.FixedWidth(128)
+			+SHeaderRow::Column(AvgRangesColumn)
+			.DefaultLabel(LOCTEXT("SummaryAvgRangesColumn", "Avg Ranges"))
+			.HAlignHeader(EHorizontalAlignment::HAlign_Right)
+			.FixedWidth(112)
+			+SHeaderRow::Column(TotalRangesColumn)
+			.DefaultLabel(LOCTEXT("SummaryTotalRangesColumn", "Total Ranges"))
+			.HAlignHeader(EHorizontalAlignment::HAlign_Right)
+			.FixedWidth(112)
+			+SHeaderRow::Column(OverheadColumn)
+			.DefaultLabel(LOCTEXT("SummaryOverheadColumn", "Overhead"))
+			.HAlignHeader(EHorizontalAlignment::HAlign_Right)
+			.FixedWidth(176)
+			+SHeaderRow::Column(TotalSizeColumn)
+			.DefaultLabel(LOCTEXT("SummaryTotalSizeColumn", "Total Size"))
+			.HAlignHeader(EHorizontalAlignment::HAlign_Right)
+			.FixedWidth(112);
+	}
+
+private:
+	TSharedRef<SWidget> GenerateWidgetForColumn(const FName& Column)
+	{
+		FText Text;
+		EHorizontalAlignment HAlign = HAlign_Right;
+		if (Column == CategoryColumn)
+		{
+			Text = FText::FromString(Summary->Name);
+			HAlign = HAlign_Left;
+		}
+		else if (Column == CountColumn)
+		{
+			Text = FText::AsNumber(Summary->Count);
+		}
+		else if (Column == AvgLatencyColumn)
+		{
+			Text = FText::AsNumber(Summary->GetAvgLatency());
+		}
+		else if (Column == AvgSizeColumn)
+		{
+			Text = FText::AsMemory(Summary->GetAvgSize());
+		}
+		else if (Column == AvgRangesColumn)
+		{
+			Text = FText::AsNumber(Summary->GetAvgRanges());
+		}
+		else if (Column == TotalRangesColumn)
+		{
+			Text = FText::AsNumber(Summary->TotalRanges);
+		}
+		else if (Column == OverheadColumn)
+		{
+			Text = FormatOverhead(Summary->TotalOverhead, Summary->TotalSize);
+		}
+		else if (Column == TotalSizeColumn)
+		{
+			Text = FText::AsMemory(Summary->TotalSize);
+		}
+		else
+		{
+			return SNullWidget::NullWidget;
+		}
+
+		return SNew(SBox)
+			.HAlign(HAlign)
+			.Padding(12.0f, 0.0f)
+			[
+				SNew(STextBlock)
+				.Text(Text)
+			];
+	}
+
+	FHttpCategorySummaryPtr Summary;
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
 class SHttpInsightsTab
 	: public SCompoundWidget
 	, public IHttpTimingView
@@ -653,13 +826,27 @@ public:
 private:
 	void					OnTimeMarkerChanged(ETimeChangedFlags Flags, double TimeMarker);
 	void					OnTimeSelectionChanged(ETimeChangedFlags Flags, double StartTime, double EndTime);
+	void					UpdateSummary();
+	FText					GetAvgLatencyText() const;
+	FText					GetAvgSizeText() const;
+	FText					GetAvgRangesText() const;
+	FText					GetTotalRangesText() const;
+	FText					GetOverheadText() const;
 
 	FHttpTimingViewExtender*			TimingViewExtender = nullptr;
 	FHttpTimingViewSession*				CurrentSession = nullptr;
 	TArray<FHttpRequestViewModel>		HttpRequests;
 	TArray<FHttpRequestViewModel>		AllHttpRequests;
 	TSharedPtr<SHttpFilterBar>			FilterBar;
+	TArray<FHttpCategorySummaryPtr>		CategorySummaries;
+	TSharedPtr<SListView<FHttpCategorySummaryPtr>>	CategorySummaryTable;
 	TSharedPtr<SHttpRequestTableView>	RequestTable;
+	double								AvgLatencySeconds = 0.0;
+	uint64								AvgSizeBytes = 0;
+	double								AvgRangesPerRequest = 0.0;
+	uint64								TotalRangeRequests = 0;
+	uint64								TotalOverheadBytes = 0;
+	uint64								TotalSizeBytes = 0;
 	bool								bFilterChanged = false;
 };
 
@@ -694,6 +881,63 @@ void SHttpInsightsTab::Construct(const FArguments& InArgs)
 		.AutoHeight()
 		[
 			SAssignNew(FilterBar, SHttpFilterBar)
+		]
+		+SVerticalBox::Slot()
+		.AutoHeight()
+		.Padding(6.0f, 2.0f)
+		[
+			SNew(SHorizontalBox)
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(0.0f, 0.0f, 24.0f, 0.0f)
+			[
+				SNew(STextBlock)
+				.Text(this, &SHttpInsightsTab::GetAvgLatencyText)
+			]
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(0.0f, 0.0f, 24.0f, 0.0f)
+			[
+				SNew(STextBlock)
+				.Text(this, &SHttpInsightsTab::GetAvgSizeText)
+			]
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(0.0f, 0.0f, 24.0f, 0.0f)
+			[
+				SNew(STextBlock)
+				.Text(this, &SHttpInsightsTab::GetAvgRangesText)
+			]
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(0.0f, 0.0f, 24.0f, 0.0f)
+			[
+				SNew(STextBlock)
+				.Text(this, &SHttpInsightsTab::GetTotalRangesText)
+			]
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			[
+				SNew(STextBlock)
+				.Text(this, &SHttpInsightsTab::GetOverheadText)
+			]
+		]
+		+SVerticalBox::Slot()
+		.AutoHeight()
+		.Padding(6.0f, 0.0f, 6.0f, 2.0f)
+		[
+			SNew(SBox)
+			.MaxDesiredHeight(160.0f)
+			[
+				SAssignNew(CategorySummaryTable, SListView<FHttpCategorySummaryPtr>)
+				.ListItemsSource(&CategorySummaries)
+				.SelectionMode(ESelectionMode::None)
+				.HeaderRow(SHttpCategorySummaryRow::CreateHeaderRow())
+				.OnGenerateRow_Lambda([](FHttpCategorySummaryPtr Item, const TSharedRef<STableViewBase>& OwnerTable) -> TSharedRef<ITableRow>
+				{
+					return SNew(SHttpCategorySummaryRow, OwnerTable, Item);
+				})
+			]
 		]
 		+SVerticalBox::Slot()
 		[
@@ -738,6 +982,7 @@ void SHttpInsightsTab::Tick(const FGeometry& AllottedGeometry, const double InCu
 	if (CurrentSession == nullptr)
 	{
 		HttpRequests.Empty();
+		UpdateSummary();
 		return;
 	}
 
@@ -745,6 +990,7 @@ void SHttpInsightsTab::Tick(const FGeometry& AllottedGeometry, const double InCu
 	if (HttpLog == nullptr)
 	{
 		HttpRequests.Empty();
+		UpdateSummary();
 		return;
 	}
 
@@ -777,6 +1023,7 @@ void SHttpInsightsTab::Tick(const FGeometry& AllottedGeometry, const double InCu
 
 	if (bRefresh)
 	{
+		UpdateSummary();
 		RequestTable->Refresh();
 	}
 }
@@ -784,6 +1031,103 @@ void SHttpInsightsTab::Tick(const FGeometry& AllottedGeometry, const double InCu
 void SHttpInsightsTab::OnTimeMarkerChanged(ETimeChangedFlags Flags, double TimeMarker)
 {
 	//TODO: Find closest entry to time marker
+}
+
+void SHttpInsightsTab::UpdateSummary()
+{
+	double TotalLatency = 0.0;
+	uint64 TotalSize = 0;
+	uint64 TotalRanges = 0;
+	uint64 TotalOverhead = 0;
+	for (const FHttpRequestViewModel& Vm : HttpRequests)
+	{
+		TotalOverhead += GetRequestOverhead(Vm->Request);
+		TotalLatency += Vm->Request.CompletionTime - Vm->Request.StartTime;
+		TotalSize += Vm->Request.ContentLength;
+		TotalRanges += CountChunkRanges(Vm->Request);
+	}
+
+	const int32 Num = HttpRequests.Num();
+	AvgLatencySeconds = Num > 0 ? TotalLatency / Num : 0.0;
+	AvgSizeBytes = Num > 0 ? TotalSize / Num : 0;
+	AvgRangesPerRequest = Num > 0 ? double(TotalRanges) / Num : 0.0;
+	TotalRangeRequests = TotalRanges;
+	TotalOverheadBytes = TotalOverhead;
+	TotalSizeBytes = TotalSize;
+
+	CategorySummaries.Reset();
+	for (const FHttpRequestViewModel& Vm : HttpRequests)
+	{
+		const FHttpRequest& Request = Vm->Request;
+		FHttpCategorySummaryPtr* Found = CategorySummaries.FindByPredicate([&Request](const FHttpCategorySummaryPtr& It)
+		{
+			return It->Category == Request.Category;
+		});
+
+		if (Found == nullptr)
+		{
+			FHttpCategorySummaryPtr NewSummary = MakeShared<FHttpCategorySummary>();
+			NewSummary->Category = Request.Category;
+			NewSummary->Name = Request.CategoryName != nullptr
+				? *Request.CategoryName
+				: FString::Printf(TEXT("Category %u"), Request.Category);
+			Found = &CategorySummaries.Add_GetRef(NewSummary);
+		}
+
+		FHttpCategorySummary& Summary = **Found;
+		++Summary.Count;
+		Summary.TotalLatency += Request.CompletionTime - Request.StartTime;
+		Summary.TotalSize += Request.ContentLength;
+		Summary.TotalRanges += CountChunkRanges(Request);
+		Summary.TotalOverhead += GetRequestOverhead(Request);
+	}
+
+	CategorySummaries.Sort([](const FHttpCategorySummaryPtr& A, const FHttpCategorySummaryPtr& B)
+	{
+		return A->Category < B->Category;
+	});
+
+	if (!CategorySummaries.IsEmpty())
+	{
+		FHttpCategorySummaryPtr TotalSummary = MakeShared<FHttpCategorySummary>();
+		TotalSummary->Name = LOCTEXT("SummaryTotalRow", "Total").ToString();
+		for (const FHttpCategorySummaryPtr& Summary : CategorySummaries)
+		{
+			TotalSummary->Count += Summary->Count;
+			TotalSummary->TotalLatency += Summary->TotalLatency;
+			TotalSummary->TotalSize += Summary->TotalSize;
+			TotalSummary->TotalRanges += Summary->TotalRanges;
+			TotalSummary->TotalOverhead += Summary->TotalOverhead;
+		}
+		CategorySummaries.Add(TotalSummary);
+	}
+
+	CategorySummaryTable->RequestListRefresh();
+}
+
+FText SHttpInsightsTab::GetAvgLatencyText() const
+{
+	return FText::Format(LOCTEXT("AvgLatencyFmt", "Avg Latency: {0} s"), FText::AsNumber(AvgLatencySeconds));
+}
+
+FText SHttpInsightsTab::GetAvgSizeText() const
+{
+	return FText::Format(LOCTEXT("AvgSizeFmt", "Avg Size: {0}"), FText::AsMemory(AvgSizeBytes));
+}
+
+FText SHttpInsightsTab::GetAvgRangesText() const
+{
+	return FText::Format(LOCTEXT("AvgRangesFmt", "Avg Ranges: {0}"), FText::AsNumber(AvgRangesPerRequest));
+}
+
+FText SHttpInsightsTab::GetTotalRangesText() const
+{
+	return FText::Format(LOCTEXT("TotalRangesFmt", "Total Ranges: {0}"), FText::AsNumber(TotalRangeRequests));
+}
+
+FText SHttpInsightsTab::GetOverheadText() const
+{
+	return FText::Format(LOCTEXT("OverheadFmt", "Overhead: {0}"), FormatOverhead(TotalOverheadBytes, TotalSizeBytes));
 }
 
 void SHttpInsightsTab::OnTimeSelectionChanged(ETimeChangedFlags Flags, double StartTime, double EndTime)
