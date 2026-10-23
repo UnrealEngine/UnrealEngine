@@ -4,7 +4,11 @@
 
 #include "Containers/ArrayView.h"
 #include "Containers/Set.h"
+#include "Containers/StringView.h"
 #include "Diff/NiagaraDiffTypes.h"
+#include "Misc/Optional.h"
+#include "NiagaraTypes.h"
+#include "NiagaraVersionedObject.h"
 #include "Templates/Tuple.h"
 
 class UEdGraph;
@@ -43,6 +47,15 @@ namespace UE::Niagara::Diff
 
 	/** Replaces object paths into PackageName with <Package>, leaving packages whose names merely start with it alone. */
 	FString ReplacePackageName(const FString& Text, const FString& PackageName);
+
+	/** "Major.Minor", e.g. "1.2". */
+	FString GetAssetVersionText(const FNiagaraAssetVersion& Version);
+
+	/** Finds a version of a script or emitter by its "Major.Minor" text. */
+	TOptional<FNiagaraAssetVersion> FindAssetVersion(const FNiagaraVersionedObject& Asset, FStringView VersionText);
+
+	/** Pairs two assets' versions by id, then by version number. */
+	FMatchResult MatchAssetVersions(TConstArrayView<FNiagaraAssetVersion> OldVersions, TConstArrayView<FNiagaraAssetVersion> NewVersions);
 
 	/** Long values are cut down to the part around their first difference, so the truncated pair still reads differently. */
 	void MakeChangedValueTexts(const FString& OldValue, const FString& NewValue, FText& OutOldText, FText& OutNewText);

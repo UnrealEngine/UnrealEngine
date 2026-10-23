@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NiagaraSystemToolkit.h"
+#include "Diff/SNiagaraEmitterDiff.h"
 #include "Engine/Texture2D.h"
 #include "NiagaraEditorModule.h"
 #include "NiagaraSystem.h"
@@ -1040,10 +1041,52 @@ TSharedRef<SWidget> FNiagaraSystemToolkit::GenerateVersioningDropdownMenu(TShare
 		FCanExecuteAction(),
 		FIsActionChecked::CreateSP(this, &FNiagaraSystemToolkit::IsVersionSelected, Version));
 		TAttribute<FText> Label = TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateSP(this, &FNiagaraSystemToolkit::GetVersionMenuLabel, Version));
-		MenuBuilder.AddMenuEntry(Label, Tooltip, FSlateIcon(), UIAction, NAME_None, EUserInterfaceActionType::RadioButton);	
+		MenuBuilder.AddMenuEntry(Label, Tooltip, FSlateIcon(), UIAction, NAME_None, EUserInterfaceActionType::RadioButton);
 	}
 
+	MenuBuilder.AddSeparator();
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("CompareEmitterVersionsLabel", "Compare Versions..."),
+		LOCTEXT("CompareEmitterVersionsTooltip", "Compare the version being edited with the one before it, side by side. Either version can be changed in the diff window."),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "SourceControl.Actions.Diff"),
+		FUIAction(FExecuteAction::CreateSP(this, &FNiagaraSystemToolkit::CompareEmitterVersions))
+	);
+
 	return MenuBuilder.MakeWidget();
+}
+
+void FNiagaraSystemToolkit::DiffEmitterAgainstSaved()
+{
+	if (TSharedPtr<FNiagaraEmitterViewModel> EmitterViewModel = GetEditedEmitterViewModel())
+	{
+		const FVersionedNiagaraEmitter EditedEmitter = EmitterViewModel->GetEmitter();
+		SNiagaraEmitterDiff::OpenDiffAgainstSaved(*Emitter, *EditedEmitter.Emitter, EditedEmitter.Version);
+	}
+}
+
+bool FNiagaraSystemToolkit::CanDiffEmitterAgainstSaved() const
+{
+	return HasEmitter() && SNiagaraEmitterDiff::CanDiffAgainstSaved(*Emitter);
+}
+
+void FNiagaraSystemToolkit::CompareEmitterVersions()
+{
+	TSharedPtr<FNiagaraEmitterViewModel> EmitterViewModel = GetEditedEmitterViewModel();
+	if (!EmitterViewModel.IsValid())
+	{
+		return;
+	}
+	const FVersionedNiagaraEmitter EditedEmitter = EmitterViewModel->GetEmitter();
+	const TArray<FNiagaraAssetVersion> Versions = EditedEmitter.Emitter->GetAllAvailableVersions();
+	const int32 EditedIndex = Versions.IndexOfByPredicate([&EditedEmitter](const FNiagaraAssetVersion& Version) { return Version.VersionGuid == EditedEmitter.Version; });
+	if (EditedIndex == INDEX_NONE || Versions.Num() < 2)
+	{
+		return;
+	}
+	// The first version has nothing before it, so it's compared with the one after.
+	const int32 OldIndex = EditedIndex > 0 ? EditedIndex - 1 : EditedIndex;
+	const int32 NewIndex = EditedIndex > 0 ? EditedIndex : EditedIndex + 1;
+	SNiagaraEmitterDiff::OpenVersionDiff(*EditedEmitter.Emitter, Versions[OldIndex].VersionGuid, Versions[NewIndex].VersionGuid);
 }
 
 void FNiagaraSystemToolkit::SwitchToVersion(FGuid VersionGuid)

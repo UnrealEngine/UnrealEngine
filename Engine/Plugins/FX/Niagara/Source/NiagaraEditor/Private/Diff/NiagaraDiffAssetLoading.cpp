@@ -8,6 +8,7 @@
 #include "Misc/PackagePath.h"
 #include "Misc/Paths.h"
 #include "NiagaraEditorModule.h"
+#include "NiagaraEmitter.h"
 #include "NiagaraScript.h"
 #include "NiagaraSystem.h"
 #include "UObject/Package.h"
@@ -133,5 +134,15 @@ namespace UE::Niagara::Diff
 	UNiagaraScript* LoadScriptFromFile(const FString& FilePath)
 	{
 		return CastChecked<UNiagaraScript>(LoadAssetFromFile(FilePath, *UNiagaraScript::StaticClass()), ECastCheckedType::NullAllowed);
+	}
+
+	UNiagaraEmitter* LoadEmitterCopy(const FSoftObjectPath& EmitterPath)
+	{
+		return CastChecked<UNiagaraEmitter>(LoadAssetCopy(EmitterPath, *UNiagaraEmitter::StaticClass()), ECastCheckedType::NullAllowed);
+	}
+
+	UNiagaraEmitter* LoadEmitterFromFile(const FString& FilePath)
+	{
+		return CastChecked<UNiagaraEmitter>(LoadAssetFromFile(FilePath, *UNiagaraEmitter::StaticClass()), ECastCheckedType::NullAllowed);
 	}
 }

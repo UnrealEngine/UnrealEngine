@@ -29,7 +29,7 @@ namespace NiagaraScriptDifferPrivate
 
 	FString GetVersionKey(const FNiagaraAssetVersion& Version)
 	{
-		return GetScriptVersionText(Version);
+		return GetAssetVersionText(Version);
 	}
 
 	FNiagaraDiffEntry& AddScriptEntry(const UNiagaraScript& OldScript, const UNiagaraScript& NewScript, FNiagaraDiffEntry& Root)
@@ -648,30 +648,15 @@ namespace NiagaraScriptDifferPrivate
 			ScriptEntry.AddChange(ENiagaraDiffCategory::Property, LOCTEXT("ExposedVersionLabel", "Exposed Version"), FText::FromString(OldExposed), FText::FromString(NewExposed));
 		}
 
-		TArray<FGuid> OldIds;
-		TArray<FString> OldKeys;
-		for (const FNiagaraAssetVersion& Version : OldVersions)
-		{
-			OldIds.Add(Version.VersionGuid);
-			OldKeys.Add(GetVersionKey(Version));
-		}
-		TArray<FGuid> NewIds;
-		TArray<FString> NewKeys;
-		for (const FNiagaraAssetVersion& Version : NewVersions)
-		{
-			NewIds.Add(Version.VersionGuid);
-			NewKeys.Add(GetVersionKey(Version));
-		}
-		const FMatchResult Match = MatchItems(OldIds, NewIds, OldKeys, NewKeys);
-
+		const FMatchResult Match = MatchAssetVersions(OldVersions, NewVersions);
 		for (const TPair<int32, int32>& Pair : Match.Matched)
 		{
 			const FNiagaraAssetVersion& OldVersion = OldVersions[Pair.Key];
 			const FNiagaraAssetVersion& NewVersion = NewVersions[Pair.Value];
 			FNiagaraDiffEntry& VersionEntry = Root.AddChild(ENiagaraDiffKind::Container, ENiagaraDiffCategory::ScriptVersion, GetVersionText(NewVersion));
-			if (OldKeys[Pair.Key] != NewKeys[Pair.Value])
+			if (GetVersionKey(OldVersion) != GetVersionKey(NewVersion))
 			{
-				VersionEntry.AddChange(ENiagaraDiffCategory::Property, LOCTEXT("VersionNumberLabel", "Version Number"), FText::FromString(OldKeys[Pair.Key]), FText::FromString(NewKeys[Pair.Value]));
+				VersionEntry.AddChange(ENiagaraDiffCategory::Property, LOCTEXT("VersionNumberLabel", "Version Number"), FText::FromString(GetVersionKey(OldVersion)), FText::FromString(GetVersionKey(NewVersion)));
 			}
 			FNiagaraDiffEntry& PropertiesEntry = VersionEntry.AddChild(ENiagaraDiffKind::Container, ENiagaraDiffCategory::Property, LOCTEXT("VersionProperties", "Version Properties"));
 			DiffVersion(OldScript, OldVersion, NewScript, NewVersion, PropertiesEntry, VersionEntry);
@@ -679,11 +664,11 @@ namespace NiagaraScriptDifferPrivate
 		}
 		for (const int32 NewIndex : Match.Added)
 		{
-			Root.AddChild(ENiagaraDiffKind::Added, ENiagaraDiffCategory::ScriptVersion, GetVersionText(NewVersions[NewIndex])).Locator.ScriptVersionGuid = NewIds[NewIndex];
+			Root.AddChild(ENiagaraDiffKind::Added, ENiagaraDiffCategory::ScriptVersion, GetVersionText(NewVersions[NewIndex])).Locator.ScriptVersionGuid = NewVersions[NewIndex].VersionGuid;
 		}
 		for (const int32 OldIndex : Match.Removed)
 		{
-			Root.AddChild(ENiagaraDiffKind::Removed, ENiagaraDiffCategory::ScriptVersion, GetVersionText(OldVersions[OldIndex])).Locator.ScriptVersionGuid = OldIds[OldIndex];
+			Root.AddChild(ENiagaraDiffKind::Removed, ENiagaraDiffCategory::ScriptVersion, GetVersionText(OldVersions[OldIndex])).Locator.ScriptVersionGuid = OldVersions[OldIndex].VersionGuid;
 		}
 	}
 }
@@ -725,23 +710,6 @@ namespace UE::Niagara::Diff
 		DiffVersion(OldScript, *OldVersion, NewScript, *NewVersion, *ScriptEntry, *Root);
 		Root->PruneEmptyContainers();
 		return Root;
-	}
-
-	TOptional<FNiagaraAssetVersion> FindScriptVersion(const UNiagaraScript& Script, FStringView VersionText)
-	{
-		for (const FNiagaraAssetVersion& Version : Script.GetAllAvailableVersions())
-		{
-			if (GetScriptVersionText(Version) == VersionText)
-			{
-				return Version;
-			}
-		}
-		return TOptional<FNiagaraAssetVersion>();
-	}
-
-	FString GetScriptVersionText(const FNiagaraAssetVersion& Version)
-	{
-		return FString::Printf(TEXT("%d.%d"), Version.MajorVersion, Version.MinorVersion);
 	}
 
 	FString GetGraphPinKey(const UEdGraphPin& Pin)

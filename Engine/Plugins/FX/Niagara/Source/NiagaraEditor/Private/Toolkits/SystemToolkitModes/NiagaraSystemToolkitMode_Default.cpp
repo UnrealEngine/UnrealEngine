@@ -184,24 +184,36 @@ void FNiagaraSystemToolkitMode_Default::ExtendToolbar()
 			}
 			ToolbarBuilder.EndSection();
 
+			ToolbarBuilder.BeginSection("Diff");
 			if (Toolkit->HasEmitter() == false)
 			{
-				ToolbarBuilder.BeginSection("Diff");
-				{
-					FUIAction DiffAgainstSavedAction(
-						FExecuteAction::CreateLambda([Toolkit]() { SNiagaraSystemDiff::OpenDiffAgainstSaved(Toolkit->GetSystemViewModel()->GetSystem()); }),
-						FCanExecuteAction::CreateLambda([Toolkit]() { return SNiagaraSystemDiff::CanDiffAgainstSaved(Toolkit->GetSystemViewModel()->GetSystem()); })
-					);
-					ToolbarBuilder.AddToolBarButton(
-						DiffAgainstSavedAction,
-						NAME_None,
-						LOCTEXT("DiffAgainstSavedLabel", "Diff"),
-						LOCTEXT("DiffAgainstSavedTooltip", "Show your unsaved changes by comparing this system with the version saved on disk."),
-						FSlateIcon(FAppStyle::GetAppStyleSetName(), "SourceControl.Actions.Diff")
-					);
-				}
-				ToolbarBuilder.EndSection();
+				FUIAction DiffAgainstSavedAction(
+					FExecuteAction::CreateLambda([Toolkit]() { SNiagaraSystemDiff::OpenDiffAgainstSaved(Toolkit->GetSystemViewModel()->GetSystem()); }),
+					FCanExecuteAction::CreateLambda([Toolkit]() { return SNiagaraSystemDiff::CanDiffAgainstSaved(Toolkit->GetSystemViewModel()->GetSystem()); })
+				);
+				ToolbarBuilder.AddToolBarButton(
+					DiffAgainstSavedAction,
+					NAME_None,
+					LOCTEXT("DiffAgainstSavedLabel", "Diff"),
+					LOCTEXT("DiffAgainstSavedTooltip", "Show your unsaved changes by comparing this system with the version saved on disk."),
+					FSlateIcon(FAppStyle::GetAppStyleSetName(), "SourceControl.Actions.Diff")
+				);
 			}
+			else
+			{
+				FUIAction DiffEmitterAgainstSavedAction(
+					FExecuteAction::CreateLambda([Toolkit]() { Toolkit->DiffEmitterAgainstSaved(); }),
+					FCanExecuteAction::CreateLambda([Toolkit]() { return Toolkit->CanDiffEmitterAgainstSaved(); })
+				);
+				ToolbarBuilder.AddToolBarButton(
+					DiffEmitterAgainstSavedAction,
+					NAME_None,
+					LOCTEXT("DiffEmitterAgainstSavedLabel", "Diff"),
+					LOCTEXT("DiffEmitterAgainstSavedTooltip", "Show your changes, applied or not, by comparing this emitter with the version saved on disk."),
+					FSlateIcon(FAppStyle::GetAppStyleSetName(), "SourceControl.Actions.Diff")
+				);
+			}
+			ToolbarBuilder.EndSection();
 
 			ToolbarBuilder.BeginSection("NiagaraThumbnail");
 			{

@@ -258,16 +258,36 @@ namespace NiagaraStackDifferPrivate
 		return Inputs;
 	}
 
-	TMap<FName, FString> ReadStaticSwitches(const FFunctionContext& Context, const UNiagaraNodeFunctionCall& Node)
+	struct FSwitchValue
 	{
-		TMap<FName, FString> Switches;
+		FString Value;
+		FText DisplayText;
+	};
+
+	/** Enum switches store the enumerator's name, which for user defined enums is an internal one like NewEnumerator0. */
+	FText GetSwitchDisplayText(const UEdGraphPin& SwitchPin)
+	{
+		if (const UEnum* Enum = Cast<UEnum>(SwitchPin.PinType.PinSubCategoryObject.Get()))
+		{
+			const int64 EnumValue = Enum->GetValueByNameString(SwitchPin.DefaultValue);
+			if (EnumValue != INDEX_NONE)
+			{
+				return Enum->GetDisplayNameTextByValue(EnumValue);
+			}
+		}
+		return FText::FromString(SwitchPin.DefaultValue);
+	}
+
+	TMap<FName, FSwitchValue> ReadStaticSwitches(const FFunctionContext& Context, const UNiagaraNodeFunctionCall& Node)
+	{
+		TMap<FName, FSwitchValue> Switches;
 		FCompileConstantResolver Resolver = Context.MakeResolver();
 		TArray<UEdGraphPin*> SwitchPins;
 		TSet<UEdGraphPin*> HiddenSwitchPins;
 		FNiagaraStackGraphUtilities::GetStackFunctionStaticSwitchPins(Node, SwitchPins, HiddenSwitchPins, Resolver);
 		for (const UEdGraphPin* SwitchPin : SwitchPins)
 		{
-			Switches.Add(SwitchPin->PinName, SwitchPin->DefaultValue);
+			Switches.Add(SwitchPin->PinName, { SwitchPin->DefaultValue, GetSwitchDisplayText(*SwitchPin) });
 		}
 		return Switches;
 	}
@@ -360,30 +380,30 @@ namespace NiagaraStackDifferPrivate
 			OutEntry.AddChange(ENiagaraDiffCategory::Property, LOCTEXT("VersionLabel", "Version"), GetScriptVersionText(OldNode.FunctionScript, OldNode.SelectedScriptVersion), GetScriptVersionText(NewNode.FunctionScript, NewNode.SelectedScriptVersion));
 		}
 
-		const TMap<FName, FString> OldSwitches = ReadStaticSwitches(OldContext, OldNode);
-		const TMap<FName, FString> NewSwitches = ReadStaticSwitches(NewContext, NewNode);
-		for (const TPair<FName, FString>& NewSwitch : NewSwitches)
+		const TMap<FName, FSwitchValue> OldSwitches = ReadStaticSwitches(OldContext, OldNode);
+		const TMap<FName, FSwitchValue> NewSwitches = ReadStaticSwitches(NewContext, NewNode);
+		for (const TPair<FName, FSwitchValue>& NewSwitch : NewSwitches)
 		{
-			const FString* OldValue = OldSwitches.Find(NewSwitch.Key);
+			const FSwitchValue* OldValue = OldSwitches.Find(NewSwitch.Key);
 			if (OldValue == nullptr)
 			{
 				FNiagaraDiffEntry& Entry = OutEntry.AddChild(ENiagaraDiffKind::Added, ENiagaraDiffCategory::Input, FText::FromName(NewSwitch.Key));
 				Entry.Locator.InputPath = NewSwitch.Key.ToString();
-				Entry.NewValue = FText::FromString(NewSwitch.Value);
+				Entry.NewValue = NewSwitch.Value.DisplayText;
 			}
-			else if (*OldValue != NewSwitch.Value)
+			else if (OldValue->Value != NewSwitch.Value.Value)
 			{
-				FNiagaraDiffEntry& Entry = OutEntry.AddChange(ENiagaraDiffCategory::Input, FText::FromName(NewSwitch.Key), FText::FromString(*OldValue), FText::FromString(NewSwitch.Value));
+				FNiagaraDiffEntry& Entry = OutEntry.AddChange(ENiagaraDiffCategory::Input, FText::FromName(NewSwitch.Key), OldValue->DisplayText, NewSwitch.Value.DisplayText);
 				Entry.Locator.InputPath = NewSwitch.Key.ToString();
 			}
 		}
-		for (const TPair<FName, FString>& OldSwitch : OldSwitches)
+		for (const TPair<FName, FSwitchValue>& OldSwitch : OldSwitches)
 		{
 			if (!NewSwitches.Contains(OldSwitch.Key))
 			{
 				FNiagaraDiffEntry& Entry = OutEntry.AddChild(ENiagaraDiffKind::Removed, ENiagaraDiffCategory::Input, FText::FromName(OldSwitch.Key));
 				Entry.Locator.InputPath = OldSwitch.Key.ToString();
-				Entry.OldValue = FText::FromString(OldSwitch.Value);
+				Entry.OldValue = OldSwitch.Value.DisplayText;
 			}
 		}
 

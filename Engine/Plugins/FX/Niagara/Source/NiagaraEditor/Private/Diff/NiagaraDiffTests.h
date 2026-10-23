@@ -20,6 +20,12 @@ namespace UE::Niagara::Diff::Tests
 	/** Applies known edits to a copy of a script and checks the reported differences; returns the number of failed cases. */
 	int32 RunScriptMutationTests(const FSoftObjectPath& ScriptPath);
 
+	/** Diffs every emitter under PackagePath against a reloaded copy of itself; returns the number of failures, load errors included. */
+	int32 RunEmitterSelfTests(const FString& PackagePath, int32 MaxEmitters);
+
+	/** Applies known edits to a copy of an emitter and checks the reported differences; returns the number of failed cases. */
+	int32 RunEmitterMutationTests(const FSoftObjectPath& EmitterPath);
+
 	/** Throws every stack edit at a read-only view model and checks the system is untouched; returns the number of failures. */
 	int32 RunReadOnlyTests(const FSoftObjectPath& SystemPath);
 

@@ -4,10 +4,14 @@
 
 #include "Diff/NiagaraDiffAssetLoading.h"
 #include "Diff/NiagaraDiffTypes.h"
+#include "Diff/NiagaraDiffUtilities.h"
+#include "Diff/NiagaraEmitterDiffer.h"
 #include "Diff/NiagaraScriptDiffer.h"
 #include "Diff/NiagaraSystemDiffer.h"
+#include "Diff/SNiagaraEmitterDiff.h"
 #include "Diff/SNiagaraScriptDiff.h"
 #include "Diff/SNiagaraSystemDiff.h"
+#include "NiagaraEmitter.h"
 #include "NiagaraScript.h"
 #include "NiagaraSystem.h"
 #include "UObject/SoftObjectPath.h"
@@ -104,8 +108,8 @@ FString UNiagaraDiffLibrary::DiffScriptVersions(UNiagaraScript* Script, const FS
 	{
 		return FString();
 	}
-	const TOptional<FNiagaraAssetVersion> OldVersionData = UE::Niagara::Diff::FindScriptVersion(*Script, OldVersion);
-	const TOptional<FNiagaraAssetVersion> NewVersionData = UE::Niagara::Diff::FindScriptVersion(*Script, NewVersion);
+	const TOptional<FNiagaraAssetVersion> OldVersionData = UE::Niagara::Diff::FindAssetVersion(*Script, OldVersion);
+	const TOptional<FNiagaraAssetVersion> NewVersionData = UE::Niagara::Diff::FindAssetVersion(*Script, NewVersion);
 	if (!OldVersionData.IsSet() || !NewVersionData.IsSet())
 	{
 		return FString();
@@ -140,12 +144,94 @@ bool UNiagaraDiffLibrary::OpenScriptVersionDiffWindow(UNiagaraScript* Script, co
 	{
 		return false;
 	}
-	const TOptional<FNiagaraAssetVersion> OldVersionData = UE::Niagara::Diff::FindScriptVersion(*Script, OldVersion);
-	const TOptional<FNiagaraAssetVersion> NewVersionData = UE::Niagara::Diff::FindScriptVersion(*Script, NewVersion);
+	const TOptional<FNiagaraAssetVersion> OldVersionData = UE::Niagara::Diff::FindAssetVersion(*Script, OldVersion);
+	const TOptional<FNiagaraAssetVersion> NewVersionData = UE::Niagara::Diff::FindAssetVersion(*Script, NewVersion);
 	if (!OldVersionData.IsSet() || !NewVersionData.IsSet())
 	{
 		return false;
 	}
 	SNiagaraScriptDiff::OpenVersionDiff(*Script, OldVersionData->VersionGuid, NewVersionData->VersionGuid);
+	return true;
+}
+
+FString UNiagaraDiffLibrary::DiffEmitters(UNiagaraEmitter* OldEmitter, UNiagaraEmitter* NewEmitter, bool bIncludeCosmetic)
+{
+	if (OldEmitter == nullptr || NewEmitter == nullptr)
+	{
+		return FString();
+	}
+	const TSharedRef<FNiagaraDiffEntry> Root = UE::Niagara::Diff::DiffEmitters(*OldEmitter, *NewEmitter);
+	return UE::Niagara::Diff::BuildTextReport(*Root, TEXT("emitter"), OldEmitter->GetPathName(), NewEmitter->GetPathName(), bIncludeCosmetic);
+}
+
+FString UNiagaraDiffLibrary::DiffEmitterAgainstFile(const FString& OldFilePath, UNiagaraEmitter* Emitter, bool bIncludeCosmetic)
+{
+	if (Emitter == nullptr)
+	{
+		return FString();
+	}
+	UNiagaraEmitter* OldEmitter = UE::Niagara::Diff::LoadEmitterFromFile(OldFilePath);
+	if (OldEmitter == nullptr)
+	{
+		return FString();
+	}
+	const TSharedRef<FNiagaraDiffEntry> Root = UE::Niagara::Diff::DiffEmitters(*OldEmitter, *Emitter);
+	return UE::Niagara::Diff::BuildTextReport(*Root, TEXT("emitter"), OldFilePath, Emitter->GetPathName(), bIncludeCosmetic);
+}
+
+FString UNiagaraDiffLibrary::DiffEmitterAgainstSaved(UNiagaraEmitter* Emitter, bool bIncludeCosmetic)
+{
+	if (Emitter == nullptr)
+	{
+		return FString();
+	}
+	UNiagaraEmitter* SavedEmitter = UE::Niagara::Diff::LoadEmitterCopy(FSoftObjectPath(Emitter));
+	if (SavedEmitter == nullptr)
+	{
+		return FString();
+	}
+	const TSharedRef<FNiagaraDiffEntry> Root = UE::Niagara::Diff::DiffEmitters(*SavedEmitter, *Emitter);
+	return UE::Niagara::Diff::BuildTextReport(*Root, TEXT("emitter"), FString::Printf(TEXT("%s (saved)"), *Emitter->GetPathName()), Emitter->GetPathName(), bIncludeCosmetic);
+}
+
+FString UNiagaraDiffLibrary::DiffEmitterVersions(UNiagaraEmitter* Emitter, const FString& OldVersion, const FString& NewVersion, bool bIncludeCosmetic)
+{
+	if (Emitter == nullptr)
+	{
+		return FString();
+	}
+	const TOptional<FNiagaraAssetVersion> OldVersionData = UE::Niagara::Diff::FindAssetVersion(*Emitter, OldVersion);
+	const TOptional<FNiagaraAssetVersion> NewVersionData = UE::Niagara::Diff::FindAssetVersion(*Emitter, NewVersion);
+	if (!OldVersionData.IsSet() || !NewVersionData.IsSet())
+	{
+		return FString();
+	}
+	const TSharedRef<FNiagaraDiffEntry> Root = UE::Niagara::Diff::DiffEmitterVersions(*Emitter, OldVersionData->VersionGuid, *Emitter, NewVersionData->VersionGuid);
+	return UE::Niagara::Diff::BuildTextReport(*Root, TEXT("emitter"), FString::Printf(TEXT("%s (version %s)"), *Emitter->GetPathName(), *OldVersion), FString::Printf(TEXT("%s (version %s)"), *Emitter->GetPathName(), *NewVersion), bIncludeCosmetic);
+}
+
+bool UNiagaraDiffLibrary::OpenEmitterDiffWindow(UNiagaraEmitter* OldEmitter, UNiagaraEmitter* NewEmitter)
+{
+	if (OldEmitter == nullptr || NewEmitter == nullptr)
+	{
+		return false;
+	}
+	SNiagaraEmitterDiff::OpenDiffWindow(*OldEmitter, *NewEmitter, FRevisionInfo::InvalidRevision(), FRevisionInfo::InvalidRevision());
+	return true;
+}
+
+bool UNiagaraDiffLibrary::OpenEmitterVersionDiffWindow(UNiagaraEmitter* Emitter, const FString& OldVersion, const FString& NewVersion)
+{
+	if (Emitter == nullptr)
+	{
+		return false;
+	}
+	const TOptional<FNiagaraAssetVersion> OldVersionData = UE::Niagara::Diff::FindAssetVersion(*Emitter, OldVersion);
+	const TOptional<FNiagaraAssetVersion> NewVersionData = UE::Niagara::Diff::FindAssetVersion(*Emitter, NewVersion);
+	if (!OldVersionData.IsSet() || !NewVersionData.IsSet())
+	{
+		return false;
+	}
+	SNiagaraEmitterDiff::OpenVersionDiff(*Emitter, OldVersionData->VersionGuid, NewVersionData->VersionGuid);
 	return true;
 }

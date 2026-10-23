@@ -9,9 +9,12 @@
 #include "Diff/NiagaraDiffLibrary.h"
 #include "Diff/NiagaraDiffStackFocus.h"
 #include "Diff/NiagaraDiffUtilities.h"
+#include "Diff/NiagaraEmitterDiffer.h"
 #include "Diff/NiagaraScriptDiffer.h"
 #include "Diff/NiagaraSystemDiffer.h"
+#include "Diff/SNiagaraEmitterDiff.h"
 #include "Diff/SNiagaraScriptDiff.h"
+#include "Diff/SNiagaraSystemDiff.h"
 #include "Diff/SNiagaraSystemDiffStackPane.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
@@ -1537,7 +1540,7 @@ namespace NiagaraDiffTestsPrivate
 	}
 
 	/** A single version's entries sit directly under the root; with several they sit under the version's entry. */
-	FString GetVersionPrefix(const UNiagaraScript& Script)
+	FString GetVersionPrefix(const FNiagaraVersionedObject& Script)
 	{
 		if (Script.GetAllAvailableVersions().Num() == 1)
 		{
@@ -1609,7 +1612,7 @@ namespace NiagaraDiffTestsPrivate
 		AddRerouteNode(GetExposedGraph(Script))->NodeGuid = PreparedRerouteGuid;
 	}
 
-	int32 GetLatestMinorVersion(const UNiagaraScript& Script, int32 MajorVersion)
+	int32 GetLatestMinorVersion(const FNiagaraVersionedObject& Script, int32 MajorVersion)
 	{
 		int32 LatestMinorVersion = 0;
 		for (const FNiagaraAssetVersion& Version : Script.GetAllAvailableVersions())
@@ -1623,14 +1626,14 @@ namespace NiagaraDiffTestsPrivate
 	}
 
 	/** One past the exposed major's latest minor, so it never already exists; AddNewVersion copies that latest minor. */
-	FGuid AddMinorVersion(UNiagaraScript& Script)
+	FGuid AddMinorVersion(FNiagaraVersionedObject& Script)
 	{
 		const int32 MajorVersion = Script.GetExposedVersion().MajorVersion;
 		return Script.AddNewVersion(MajorVersion, GetLatestMinorVersion(Script, MajorVersion) + 1);
 	}
 
 	/** Versions are kept sorted, so this is the one AddNewVersion copied a new version from. */
-	FGuid FindPreviousVersion(const UNiagaraScript& Script, const FGuid& VersionGuid)
+	FGuid FindPreviousVersion(const FNiagaraVersionedObject& Script, const FGuid& VersionGuid)
 	{
 		const TArray<FNiagaraAssetVersion> Versions = Script.GetAllAvailableVersions();
 		const int32 VersionIndex = Versions.IndexOfByPredicate([&VersionGuid](const FNiagaraAssetVersion& Version) { return Version.VersionGuid == VersionGuid; });
@@ -1800,7 +1803,7 @@ namespace NiagaraDiffTestsPrivate
 	}
 
 	/** The minor version PrepareMinorVersion added, the latest in the exposed major. */
-	FGuid FindPreparedMinorVersion(const UNiagaraScript& Script)
+	FGuid FindPreparedMinorVersion(const FNiagaraVersionedObject& Script)
 	{
 		const int32 MajorVersion = Script.GetExposedVersion().MajorVersion;
 		const int32 MinorVersion = GetLatestMinorVersion(Script, MajorVersion);
@@ -1950,6 +1953,173 @@ namespace NiagaraDiffTestsPrivate
 		// The editable menus show the entries are found at all, so an empty read-only result means they were removed.
 		Check(TEXT("ReadOnlyContextMenusEditableBaseline"), EditableEntries.Num() >= 5, FString::Printf(TEXT("only %d editing entries found in editable menus"), EditableEntries.Num()));
 		Check(TEXT("ReadOnlyContextMenusHaveNoEditing"), ReadOnlyLeaks.IsEmpty(), FString::Join(ReadOnlyLeaks, TEXT(", ")));
+	}
+
+	struct FEmitterMutationContext
+	{
+		UNiagaraEmitter& Emitter;
+		TArray<FString> ExpectedPatterns;
+		FString SkipReason;
+
+		/** Replaces DiffEmitters(Old, New) for cases that compare something else, such as two versions. */
+		TFunction<TSharedRef<FNiagaraDiffEntry>(UNiagaraEmitter& OldEmitter, UNiagaraEmitter& NewEmitter)> Diff;
+
+		/** Set by cases comparing two versions of the mutated emitter, so the window check shows the same ones; otherwise each copy's exposed version. */
+		FGuid WindowOldVersion;
+		FGuid WindowNewVersion;
+
+		/** False for changes the window has no stack row for, such as an added version. */
+		bool bExpectWindowDifferences = true;
+	};
+
+	struct FEmitterMutationCase
+	{
+		const TCHAR* Name;
+		void (*Mutate)(FEmitterMutationContext& Context);
+
+		/** Applied to both copies before Mutate. */
+		void (*Prepare)(UNiagaraEmitter& Emitter) = nullptr;
+	};
+
+	FNiagaraEmitterHandle GetExposedEmitterHandle(UNiagaraEmitter& Emitter)
+	{
+		return FNiagaraEmitterHandle(Emitter, Emitter.GetExposedVersion().VersionGuid);
+	}
+
+	void PrepareEmitterVersioning(UNiagaraEmitter& Emitter)
+	{
+		if (!Emitter.IsVersioningEnabled())
+		{
+			Emitter.EnableVersioning();
+		}
+	}
+
+	/** AddNewVersion leaves the change description empty, which would otherwise be the one difference from the version it copies. */
+	void PrepareEmitterMinorVersion(UNiagaraEmitter& Emitter)
+	{
+		PrepareEmitterVersioning(Emitter);
+		const FGuid PreparedVersion = AddMinorVersion(Emitter);
+		Emitter.GetEmitterData(PreparedVersion)->VersionChangeDescription = Emitter.GetEmitterData(FindPreviousVersion(Emitter, PreparedVersion))->VersionChangeDescription;
+	}
+
+	void MutateEmitterNothing(FEmitterMutationContext& Context)
+	{
+	}
+
+	void MutateEmitterAssetProperty(FEmitterMutationContext& Context)
+	{
+		FVersionedNiagaraEmitterData* EmitterData = GetExposedEmitterHandle(Context.Emitter).GetEmitterData();
+		EmitterData->bLocalSpace = !EmitterData->bLocalSpace;
+		Context.ExpectedPatterns.Add(FString::Printf(TEXT("Changed | %sEmitter Properties > %s"), *GetVersionPrefix(Context.Emitter), *GetPropertyDisplayName(FVersionedNiagaraEmitterData::StaticStruct(), TEXT("bLocalSpace"))));
+	}
+
+	void MutateEmitterLocalValue(FEmitterMutationContext& Context)
+	{
+		const FNiagaraEmitterHandle Handle = GetExposedEmitterHandle(Context.Emitter);
+		FStackModules Stack = GetStackModules(Handle, ENiagaraScriptUsage::ParticleUpdateScript);
+		for (UNiagaraNodeFunctionCall* Module : Stack.Modules)
+		{
+			const FString InputName = MutateLocalFloatInput(*Module, *Stack.Script, Handle.GetInstance(), ENiagaraScriptUsage::ParticleUpdateScript);
+			if (!InputName.IsEmpty())
+			{
+				Context.ExpectedPatterns.Add(FString::Printf(TEXT("Changed | %sParticle Update > %s > %s"), *GetVersionPrefix(Context.Emitter), *GetModuleLabel(*Module), *InputName));
+				return;
+			}
+		}
+		Context.SkipReason = TEXT("no local float input in particle update");
+	}
+
+	void MutateEmitterRendererAdded(FEmitterMutationContext& Context)
+	{
+		const FVersionedNiagaraEmitter Emitter = GetExposedEmitterHandle(Context.Emitter).GetInstance();
+		const TArray<UNiagaraRendererProperties*>& Renderers = Emitter.GetEmitterData()->GetRenderers();
+		if (Renderers.IsEmpty())
+		{
+			Context.SkipReason = TEXT("no renderers");
+			return;
+		}
+		Context.Emitter.AddRenderer(Renderers[0]->StaticDuplicateWithNewMergeId(&Context.Emitter), Emitter.Version);
+		Context.ExpectedPatterns.Add(FString::Printf(TEXT("Added | %sRenderers > "), *GetVersionPrefix(Context.Emitter)));
+	}
+
+	void MutateEmitterVersionAdded(FEmitterMutationContext& Context)
+	{
+		int32 LatestMajorVersion = 0;
+		for (const FNiagaraAssetVersion& Version : Context.Emitter.GetAllAvailableVersions())
+		{
+			LatestMajorVersion = FMath::Max(LatestMajorVersion, Version.MajorVersion);
+		}
+		Context.Emitter.AddNewVersion(LatestMajorVersion + 1, 0);
+		Context.ExpectedPatterns.Add(FString::Printf(TEXT("Added | Version %d.0"), LatestMajorVersion + 1));
+		Context.bExpectWindowDifferences = false;
+	}
+
+	void CompareCopiedWithPreparedEmitterVersion(FEmitterMutationContext& Context)
+	{
+		const FGuid PreparedVersion = FindPreparedMinorVersion(Context.Emitter);
+		const FGuid CopiedVersion = FindPreviousVersion(Context.Emitter, PreparedVersion);
+		Context.Diff = [CopiedVersion, PreparedVersion](UNiagaraEmitter& OldEmitter, UNiagaraEmitter& NewEmitter) { return DiffEmitterVersions(NewEmitter, CopiedVersion, NewEmitter, PreparedVersion); };
+		Context.WindowOldVersion = CopiedVersion;
+		Context.WindowNewVersion = PreparedVersion;
+	}
+
+	void MutateNothingBetweenEmitterVersions(FEmitterMutationContext& Context)
+	{
+		CompareCopiedWithPreparedEmitterVersion(Context);
+	}
+
+	/** Comparing versions keeps the emitter level the window navigates by. */
+	void MutatePreparedEmitterVersion(FEmitterMutationContext& Context)
+	{
+		FVersionedNiagaraEmitterData* EmitterData = Context.Emitter.GetEmitterData(FindPreparedMinorVersion(Context.Emitter));
+		EmitterData->bLocalSpace = !EmitterData->bLocalSpace;
+		CompareCopiedWithPreparedEmitterVersion(Context);
+		Context.ExpectedPatterns.Add(FString::Printf(TEXT("Changed | * > Emitter Properties > %s"), *GetPropertyDisplayName(FVersionedNiagaraEmitterData::StaticStruct(), TEXT("bLocalSpace"))));
+	}
+
+	const FEmitterMutationCase EmitterMutationCases[] =
+	{
+		{ TEXT("EmitterNoChange"), &MutateEmitterNothing },
+		{ TEXT("EmitterProperty"), &MutateEmitterAssetProperty },
+		{ TEXT("EmitterLocalValue"), &MutateEmitterLocalValue },
+		{ TEXT("EmitterRendererAdded"), &MutateEmitterRendererAdded },
+		{ TEXT("EmitterVersionAdded"), &MutateEmitterVersionAdded, &PrepareEmitterVersioning },
+		{ TEXT("EmitterVersionsIdentical"), &MutateNothingBetweenEmitterVersions, &PrepareEmitterMinorVersion },
+		{ TEXT("EmitterVersionsEdited"), &MutatePreparedEmitterVersion, &PrepareEmitterMinorVersion },
+	};
+
+	/** Builds the emitter diff window headless, which builds the system diff window and stack panes on its placeholder systems. */
+	void CheckEmitterDiffWindow(const FUnitTestReporter& Check)
+	{
+		EnsureHeadlessSlate();
+
+		const FSoftObjectPath EmitterPath(TEXT("/Niagara/DefaultAssets/Templates/Emitters/Fountain.Fountain"));
+		UNiagaraEmitter* OldEmitter = LoadEmitterCopy(EmitterPath);
+		UNiagaraEmitter* NewEmitter = LoadEmitterCopy(EmitterPath);
+		if (OldEmitter == nullptr || NewEmitter == nullptr)
+		{
+			Check(TEXT("EmitterDiffWindowSetup"), false, TEXT("could not load the emitter"));
+			return;
+		}
+		FEmitterMutationContext Context{ *NewEmitter };
+		MutateEmitterLocalValue(Context);
+		if (!Context.SkipReason.IsEmpty())
+		{
+			Check(TEXT("EmitterDiffWindowSetup"), false, Context.SkipReason);
+			return;
+		}
+
+		const TSharedRef<SNiagaraEmitterDiff> Window = SNew(SNiagaraEmitterDiff).OldEmitter(OldEmitter).NewEmitter(NewEmitter);
+		const TSharedPtr<FNiagaraDiffEntry> Root = Window->GetSystemDiff()->GetRoot();
+		const int32 NumDifferences = Root.IsValid() ? Root->CountDifferences(false) : 0;
+		Check(TEXT("EmitterDiffWindowShowsChange"), NumDifferences == 1, FString::Printf(TEXT("expected the one changed input, got %d difference(s)"), NumDifferences));
+
+		// The emitter editor edits a copy duplicated into a placeholder system, which the Diff button compares with the saved file.
+		UNiagaraEmitter* SavedEmitter = LoadEmitterCopy(EmitterPath);
+		UNiagaraSystem* EditorSystem = MakeEmitterDiffSystem(*OldEmitter, OldEmitter->GetExposedVersion().VersionGuid, FName(*OldEmitter->GetUniqueEmitterName()));
+		UNiagaraEmitter* WorkingEmitter = EditorSystem->GetEmitterHandles()[0].GetInstance().Emitter;
+		const int32 NumWorkingDifferences = SavedEmitter && WorkingEmitter ? DiffEmitters(*SavedEmitter, *WorkingEmitter)->CountDifferences(false) : INDEX_NONE;
+		Check(TEXT("EmitterWorkingCopyMatchesSaved"), NumWorkingDifferences == 0, FString::Printf(TEXT("%d difference(s) between the saved emitter and an unedited working copy"), NumWorkingDifferences));
 	}
 }
 
@@ -2158,6 +2328,132 @@ namespace UE::Niagara::Diff::Tests
 		return NumFailed;
 	}
 
+	int32 RunEmitterSelfTests(const FString& PackagePath, int32 MaxEmitters)
+	{
+		IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
+		AssetRegistry.SearchAllAssets(true);
+
+		FARFilter Filter;
+		Filter.PackagePaths.Add(FName(PackagePath));
+		Filter.bRecursivePaths = true;
+		Filter.ClassPaths.Add(UNiagaraEmitter::StaticClass()->GetClassPathName());
+		TArray<FAssetData> Assets;
+		AssetRegistry.GetAssets(Filter, Assets);
+		Assets.Sort([](const FAssetData& A, const FAssetData& B) { return A.PackageName.LexicalLess(B.PackageName); });
+
+		int32 NumTested = 0;
+		int32 NumFailed = 0;
+		int32 NumCosmeticOnly = 0;
+		int32 NumLoadErrors = 0;
+		for (const FAssetData& Asset : Assets)
+		{
+			if (MaxEmitters >= 0 && NumTested >= MaxEmitters)
+			{
+				break;
+			}
+
+			UNiagaraEmitter* Original = Cast<UNiagaraEmitter>(Asset.GetAsset());
+			UNiagaraEmitter* Copy = Original ? LoadEmitterCopy(Asset.GetSoftObjectPath()) : nullptr;
+			if (Copy == nullptr)
+			{
+				UE_LOGF(LogNiagaraEditor, Warning, "[LOAD ERROR] %ls", *Asset.GetObjectPathString());
+				++NumLoadErrors;
+				continue;
+			}
+			++NumTested;
+
+			const TSharedRef<FNiagaraDiffEntry> Root = DiffEmitters(*Copy, *Original);
+			const int32 NumDifferences = Root->CountDifferences(false);
+			const int32 NumCosmetic = Root->CountDifferences(true) - NumDifferences;
+			if (NumDifferences > 0)
+			{
+				++NumFailed;
+				UE_LOGF(LogNiagaraEditor, Error, "[FAIL] %ls: %d difference(s) against itself", *Asset.GetObjectPathString(), NumDifferences);
+				Root->DumpToLog(true);
+			}
+			else if (NumCosmetic > 0)
+			{
+				++NumCosmeticOnly;
+				UE_LOGF(LogNiagaraEditor, Warning, "[COSMETIC] %ls: %d cosmetic difference(s) against itself", *Asset.GetObjectPathString(), NumCosmetic);
+				Root->DumpToLog(true);
+			}
+
+			if (NumTested % 25 == 0)
+			{
+				CollectGarbage(RF_NoFlags);
+			}
+		}
+
+		UE_LOGF(LogNiagaraEditor, Display, "Emitter self test: %d tested, %d failed, %d cosmetic only, %d load errors", NumTested, NumFailed, NumCosmeticOnly, NumLoadErrors);
+		return NumFailed + NumLoadErrors;
+	}
+
+	int32 RunEmitterMutationTests(const FSoftObjectPath& EmitterPath)
+	{
+		using namespace NiagaraDiffTestsPrivate;
+
+		EnsureHeadlessSlate();
+
+		int32 NumFailed = 0;
+		int32 NumSkipped = 0;
+		for (const FEmitterMutationCase& Case : EmitterMutationCases)
+		{
+			UNiagaraEmitter* OldEmitter = LoadEmitterCopy(EmitterPath);
+			UNiagaraEmitter* NewEmitter = LoadEmitterCopy(EmitterPath);
+			if (OldEmitter == nullptr || NewEmitter == nullptr)
+			{
+				UE_LOGF(LogNiagaraEditor, Error, "[FAIL] %ls: could not load '%ls'", Case.Name, *EmitterPath.ToString());
+				++NumFailed;
+				continue;
+			}
+
+			if (Case.Prepare != nullptr)
+			{
+				Case.Prepare(*OldEmitter);
+				Case.Prepare(*NewEmitter);
+			}
+
+			FEmitterMutationContext Context{ *NewEmitter };
+			Case.Mutate(Context);
+			if (!Context.SkipReason.IsEmpty())
+			{
+				UE_LOGF(LogNiagaraEditor, Warning, "[SKIP] %ls: %ls", Case.Name, *Context.SkipReason);
+				++NumSkipped;
+				continue;
+			}
+
+			const TSharedRef<FNiagaraDiffEntry> Root = Context.Diff ? Context.Diff(*OldEmitter, *NewEmitter) : DiffEmitters(*OldEmitter, *NewEmitter);
+			bool bPassed = EvaluateCase(Case.Name, Context.ExpectedPatterns, *Root);
+
+			// Build the window's placeholder systems for what the case compared; every difference there has to reach a stack row.
+			const bool bComparesVersions = Context.WindowOldVersion.IsValid();
+			UNiagaraEmitter& WindowOldEmitter = bComparesVersions ? *NewEmitter : *OldEmitter;
+			const FGuid WindowOldVersion = bComparesVersions ? Context.WindowOldVersion : OldEmitter->GetExposedVersion().VersionGuid;
+			const FGuid WindowNewVersion = bComparesVersions ? Context.WindowNewVersion : NewEmitter->GetExposedVersion().VersionGuid;
+			const FName HandleName(*NewEmitter->GetUniqueEmitterName());
+			UNiagaraSystem* OldDiffSystem = MakeEmitterDiffSystem(WindowOldEmitter, WindowOldVersion, HandleName);
+			UNiagaraSystem* NewDiffSystem = MakeEmitterDiffSystem(*NewEmitter, WindowNewVersion, HandleName);
+			const TSharedRef<FNiagaraDiffEntry> WindowRoot = DiffEmitterDiffSystems(*OldDiffSystem, WindowOldEmitter, *NewDiffSystem, *NewEmitter);
+			if (Context.bExpectWindowDifferences && !Context.ExpectedPatterns.IsEmpty() && WindowRoot->CountDifferences(false) == 0)
+			{
+				UE_LOGF(LogNiagaraEditor, Error, "[FAIL] %ls: the window shows no differences", Case.Name);
+				bPassed = false;
+			}
+			for (const FString& Unresolved : FindUnresolvedFocuses(*OldDiffSystem, *NewDiffSystem, *WindowRoot))
+			{
+				UE_LOGF(LogNiagaraEditor, Error, "[FAIL] %ls: no stack row for %ls", Case.Name, *Unresolved);
+				bPassed = false;
+			}
+			if (!bPassed)
+			{
+				++NumFailed;
+			}
+		}
+
+		UE_LOGF(LogNiagaraEditor, Display, "Emitter mutation test on %ls: %d case(s), %d failed, %d skipped", *EmitterPath.ToString(), int32(UE_ARRAY_COUNT(EmitterMutationCases)), NumFailed, NumSkipped);
+		return NumFailed;
+	}
+
 	int32 RunScriptMutationTests(const FSoftObjectPath& ScriptPath)
 	{
 		using namespace NiagaraDiffTestsPrivate;
@@ -2326,6 +2622,7 @@ namespace UE::Niagara::Diff::Tests
 		CheckChangeColouring(Check);
 		CheckScriptDiffHighlights(Check);
 		CheckReadOnlyContextMenus(Check);
+		CheckEmitterDiffWindow(Check);
 
 		UE_LOGF(LogNiagaraEditor, Display, "Unit tests: %d failed", NumFailed);
 		return NumFailed;

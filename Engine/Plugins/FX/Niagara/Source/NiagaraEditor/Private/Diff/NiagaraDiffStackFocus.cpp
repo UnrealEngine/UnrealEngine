@@ -5,6 +5,7 @@
 #include "Diff/NiagaraDiffTypes.h"
 #include "NiagaraNodeFunctionCall.h"
 #include "NiagaraRendererProperties.h"
+#include "NiagaraSystemEditorData.h"
 #include "ViewModels/NiagaraEmitterHandleViewModel.h"
 #include "ViewModels/NiagaraSystemViewModel.h"
 #include "ViewModels/Stack/NiagaraStackEmitterSettingsGroup.h"
@@ -98,7 +99,9 @@ namespace UE::Niagara::Diff
 		Options.bCanSimulate = false;
 		Options.bCompileForEdit = false;
 		Options.bIsReadOnly = bIsReadOnly;
-		Options.EditMode = ENiagaraSystemViewModelEditMode::SystemAsset;
+		// Emitter diffs show each emitter in a placeholder system, which the emitter editor edits in emitter asset mode.
+		const UNiagaraSystemEditorData* EditorData = Cast<UNiagaraSystemEditorData>(System.GetEditorData());
+		Options.EditMode = EditorData && EditorData->GetOwningSystemIsPlaceholder() ? ENiagaraSystemViewModelEditMode::EmitterAsset : ENiagaraSystemViewModelEditMode::SystemAsset;
 		// A fresh id keeps this view's messages apart from an editor open on the same asset.
 		Options.MessageLogGuid = FGuid::NewGuid();
 

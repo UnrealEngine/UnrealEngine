@@ -73,9 +73,10 @@ void SNiagaraSystemDiff::Construct(const FArguments& InArgs)
 	NewSystem = InArgs._NewSystem;
 	check(OldSystem && NewSystem);
 
-	Root = DiffSystems(*OldSystem, *NewSystem);
-	OldDescription = FText::Format(LOCTEXT("DescriptionFormat", "{0} ({1})"), GetAssetDisplayText(*OldSystem), GetRevisionText(InArgs._OldRevision)).ToString();
-	NewDescription = FText::Format(LOCTEXT("DescriptionFormat", "{0} ({1})"), GetAssetDisplayText(*NewSystem), GetRevisionText(InArgs._NewRevision)).ToString();
+	Root = InArgs._Root.IsValid() ? InArgs._Root : DiffSystems(*OldSystem, *NewSystem).ToSharedPtr();
+	OldDescription = InArgs._OldLabel.IsEmpty() ? FText::Format(LOCTEXT("DescriptionFormat", "{0} ({1})"), GetAssetDisplayText(*OldSystem), GetRevisionText(InArgs._OldRevision)).ToString() : InArgs._OldLabel.ToString();
+	NewDescription = InArgs._NewLabel.IsEmpty() ? FText::Format(LOCTEXT("DescriptionFormat", "{0} ({1})"), GetAssetDisplayText(*NewSystem), GetRevisionText(InArgs._NewRevision)).ToString() : InArgs._NewLabel.ToString();
+	AssetKind = InArgs._AssetKind;
 
 	OldViewSystem = MakeIsolatedCopy(*OldSystem);
 	NewViewSystem = MakeIsolatedCopy(*NewSystem);
@@ -113,14 +114,14 @@ void SNiagaraSystemDiff::Construct(const FArguments& InArgs)
 				SAssignNew(OldPane, SNiagaraSystemDiffStackPane)
 				.System(OldViewSystem)
 				.Title(FText::Format(LOCTEXT("OldPaneTitle", "Old: {0}"), FText::FromString(OldDescription)))
-				.TitleToolTip(FText::FromString(OldSystem->GetPathName()))
+				.TitleToolTip(InArgs._OldLabel.IsEmpty() ? FText::FromString(OldSystem->GetPathName()) : InArgs._OldLabel)
 			]
 			+ SSplitter::Slot().Value(0.3f)
 			[
 				SAssignNew(NewPane, SNiagaraSystemDiffStackPane)
 				.System(NewViewSystem)
 				.Title(FText::Format(LOCTEXT("NewPaneTitle", "New: {0}"), FText::FromString(NewDescription)))
-				.TitleToolTip(FText::FromString(NewSystem->GetPathName()))
+				.TitleToolTip(InArgs._NewLabel.IsEmpty() ? FText::FromString(NewSystem->GetPathName()) : InArgs._NewLabel)
 			]
 		]
 	];
@@ -257,7 +258,7 @@ TSharedRef<SWidget> SNiagaraSystemDiff::MakeToolbar()
 
 FReply SNiagaraSystemDiff::CopyAsText() const
 {
-	FPlatformApplicationMisc::ClipboardCopy(*UE::Niagara::Diff::BuildTextReport(*Root, TEXT("system"), OldDescription, NewDescription, DiffTree->IsShowingCosmetic()));
+	FPlatformApplicationMisc::ClipboardCopy(*UE::Niagara::Diff::BuildTextReport(*Root, *AssetKind, OldDescription, NewDescription, DiffTree->IsShowingCosmetic()));
 	return FReply::Handled();
 }
 

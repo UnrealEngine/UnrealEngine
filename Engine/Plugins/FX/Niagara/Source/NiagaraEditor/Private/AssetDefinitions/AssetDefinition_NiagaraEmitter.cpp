@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AssetDefinition_NiagaraEmitter.h"
+#include "Diff/SNiagaraEmitterDiff.h"
 
 #include "AssetToolsModule.h"
 #include "Styling/SlateIconFinder.h"
@@ -42,7 +43,21 @@ EAssetCommandResult UAssetDefinition_NiagaraEmitter::OpenAssets(const FAssetOpen
 		TSharedRef<FNiagaraSystemToolkit> SystemToolkit(new FNiagaraSystemToolkit());
 		SystemToolkit->InitializeWithEmitter(OpenArgs.GetToolkitMode(), OpenArgs.ToolkitHost, *Emitter);
 	}
-	
+
+	return EAssetCommandResult::Handled;
+}
+
+EAssetCommandResult UAssetDefinition_NiagaraEmitter::PerformAssetDiff(const FAssetDiffArgs& DiffArgs) const
+{
+	UNiagaraEmitter* OldEmitter = Cast<UNiagaraEmitter>(DiffArgs.OldAsset);
+	UNiagaraEmitter* NewEmitter = Cast<UNiagaraEmitter>(DiffArgs.NewAsset);
+	if (OldEmitter == nullptr || NewEmitter == nullptr)
+	{
+		// An added or deleted revision has nothing to compare against, so fall back to the text diff.
+		return Super::PerformAssetDiff(DiffArgs);
+	}
+
+	SNiagaraEmitterDiff::OpenDiffWindow(*OldEmitter, *NewEmitter, DiffArgs.OldRevision, DiffArgs.NewRevision);
 	return EAssetCommandResult::Handled;
 }
 

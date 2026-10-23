@@ -3,9 +3,11 @@
 #include "Diff/SNiagaraScriptDiff.h"
 
 #include "Diff/NiagaraDiffAssetLoading.h"
+#include "Diff/NiagaraDiffUtilities.h"
 #include "Diff/NiagaraDiffWindowUtilities.h"
 #include "Diff/NiagaraScriptDiffer.h"
 #include "Diff/SNiagaraDiffTree.h"
+#include "Diff/SNiagaraDiffVersionPicker.h"
 #include "EdGraph/EdGraphPin.h"
 #include "GraphEditor.h"
 #include "HAL/PlatformApplicationMisc.h"
@@ -18,7 +20,6 @@
 #include "UObject/SoftObjectPath.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
-#include "Widgets/Input/SComboBox.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SSplitter.h"
@@ -34,8 +35,6 @@ namespace SNiagaraScriptDiffPrivate
 	class SGraphPane : public SCompoundWidget
 	{
 	public:
-		using FVersionItem = TSharedPtr<FNiagaraAssetVersion>;
-
 		SLATE_BEGIN_ARGS(SGraphPane) {}
 			SLATE_ARGUMENT(UNiagaraScript*, Script)
 			SLATE_ARGUMENT(FText, Title)
@@ -52,30 +51,6 @@ namespace SNiagaraScriptDiffPrivate
 			FocusedDiffResult = InArgs._FocusedDiffResult;
 			OnVersionChanged = InArgs._OnVersionChanged;
 
-			// A version this side doesn't have, e.g. one added since the script was saved, falls back to the exposed version.
-			const FGuid ExposedVersion = Script->GetExposedVersion().VersionGuid;
-			FVersionItem ExposedVersionItem;
-			for (const FNiagaraAssetVersion& Version : Script->GetAllAvailableVersions())
-			{
-				Versions.Add(MakeShared<FNiagaraAssetVersion>(Version));
-				if (Version.VersionGuid == InArgs._Version)
-				{
-					SelectedVersion = Versions.Last();
-				}
-				if (Version.VersionGuid == ExposedVersion)
-				{
-					ExposedVersionItem = Versions.Last();
-				}
-			}
-			if (!SelectedVersion.IsValid())
-			{
-				SelectedVersion = ExposedVersionItem;
-			}
-			if (!SelectedVersion.IsValid() && !Versions.IsEmpty())
-			{
-				SelectedVersion = Versions[0];
-			}
-
 			ChildSlot
 			[
 				SNew(SVerticalBox)
@@ -88,16 +63,11 @@ namespace SNiagaraScriptDiffPrivate
 					]
 					+ SHorizontalBox::Slot().AutoWidth()
 					[
-						SNew(SComboBox<FVersionItem>)
-						.OptionsSource(&Versions)
-						.InitiallySelectedItem(SelectedVersion)
-						.OnGenerateWidget(this, &SGraphPane::MakeVersionWidget)
-						.OnSelectionChanged(this, &SGraphPane::OnVersionSelected)
-						.IsEnabled(Versions.Num() > 1)
-						.ToolTipText(LOCTEXT("VersionTooltip", "Which version of the script this side shows."))
-						[
-							SNew(STextBlock).Text(this, &SGraphPane::GetSelectedVersionText)
-						]
+						SAssignNew(VersionPicker, SNiagaraDiffVersionPicker)
+						.Versions(Script->GetAllAvailableVersions())
+						.ExposedVersion(Script->GetExposedVersion().VersionGuid)
+						.InitialVersion(InArgs._Version)
+						.OnVersionPicked(this, &SGraphPane::OnVersionPicked)
 					]
 				]
 				+ SVerticalBox::Slot().FillHeight(1.0f)
@@ -110,7 +80,7 @@ namespace SNiagaraScriptDiffPrivate
 
 		FGuid GetVersion() const
 		{
-			return SelectedVersion.IsValid() ? SelectedVersion->VersionGuid : FGuid();
+			return VersionPicker->GetVersion();
 		}
 
 		/** Replaced when the version changes; null if the version has no graph. */
@@ -121,7 +91,8 @@ namespace SNiagaraScriptDiffPrivate
 
 		UNiagaraGraph* GetGraph() const
 		{
-			const UNiagaraScriptSource* Source = SelectedVersion.IsValid() ? Cast<UNiagaraScriptSource>(Script->GetSource(SelectedVersion->VersionGuid)) : nullptr;
+			const FGuid Version = GetVersion();
+			const UNiagaraScriptSource* Source = Version.IsValid() ? Cast<UNiagaraScriptSource>(Script->GetSource(Version)) : nullptr;
 			return Source ? Source->NodeGraph : nullptr;
 		}
 
@@ -164,39 +135,14 @@ namespace SNiagaraScriptDiffPrivate
 			GraphContainer->SetContent(GraphEditor.ToSharedRef());
 		}
 
-		FText GetVersionText(const FNiagaraAssetVersion& Version) const
+		void OnVersionPicked(const FGuid& Version)
 		{
-			const FText VersionText = FText::FromString(UE::Niagara::Diff::GetScriptVersionText(Version));
-			if (Version.VersionGuid == Script->GetExposedVersion().VersionGuid)
-			{
-				return FText::Format(LOCTEXT("ExposedVersionFormat", "Version {0} (exposed)"), VersionText);
-			}
-			return FText::Format(LOCTEXT("VersionFormat", "Version {0}"), VersionText);
-		}
-
-		FText GetSelectedVersionText() const
-		{
-			return SelectedVersion.IsValid() ? GetVersionText(*SelectedVersion) : FText();
-		}
-
-		TSharedRef<SWidget> MakeVersionWidget(FVersionItem Item) const
-		{
-			return SNew(STextBlock).Text(GetVersionText(*Item));
-		}
-
-		void OnVersionSelected(FVersionItem Item, ESelectInfo::Type SelectInfo)
-		{
-			if (Item.IsValid() && Item != SelectedVersion)
-			{
-				SelectedVersion = Item;
-				RebuildGraphEditor();
-				OnVersionChanged.ExecuteIfBound();
-			}
+			RebuildGraphEditor();
+			OnVersionChanged.ExecuteIfBound();
 		}
 
 		TObjectPtr<UNiagaraScript> Script;
-		TArray<FVersionItem> Versions;
-		FVersionItem SelectedVersion;
+		TSharedPtr<SNiagaraDiffVersionPicker> VersionPicker;
 		TSharedPtr<TArray<FDiffSingleResult>> DiffResults;
 		TAttribute<int32> FocusedDiffResult;
 		FSimpleDelegate OnVersionChanged;
@@ -390,7 +336,7 @@ FString SNiagaraScriptDiff::GetSideDescription(bool bIsOldSide) const
 	const UNiagaraScript* Script = bIsOldSide ? OldViewScript : NewViewScript;
 	const FNiagaraAssetVersion* Version = Script->FindVersionData(Pane->GetVersion());
 	const FString Label = (bIsOldSide ? OldLabel : NewLabel).ToString();
-	return Version ? FString::Printf(TEXT("%s, version %s"), *Label, *UE::Niagara::Diff::GetScriptVersionText(*Version)) : Label;
+	return Version ? FString::Printf(TEXT("%s, version %s"), *Label, *UE::Niagara::Diff::GetAssetVersionText(*Version)) : Label;
 }
 
 FReply SNiagaraScriptDiff::CopyAsText() const

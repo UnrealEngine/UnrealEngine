@@ -116,6 +116,13 @@ public:
 	bool IsVersionSelected(FNiagaraAssetVersion Version) const;
 	FText GetVersionMenuLabel(FNiagaraAssetVersion Version) const;
 
+	/** In emitter mode, compares the emitter saved on disk with the one being edited, including edits that haven't been applied. */
+	void DiffEmitterAgainstSaved();
+	bool CanDiffEmitterAgainstSaved() const;
+
+	/** In emitter mode, compares the version being edited with the one before it. */
+	void CompareEmitterVersions();
+
 	void SetScriptScratchpadManager(const TSharedPtr<SWidget>& ScriptScratchpad);
 	
 	/** Mode exposed functions */

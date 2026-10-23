@@ -5,6 +5,7 @@
 #include "Containers/UnrealString.h"
 
 class UClass;
+class UNiagaraEmitter;
 class UNiagaraScript;
 class UNiagaraSystem;
 class UObject;
@@ -22,4 +23,6 @@ namespace UE::Niagara::Diff
 	UNiagaraSystem* LoadSystemFromFile(const FString& FilePath);
 	UNiagaraScript* LoadScriptCopy(const FSoftObjectPath& ScriptPath);
 	UNiagaraScript* LoadScriptFromFile(const FString& FilePath);
+	UNiagaraEmitter* LoadEmitterCopy(const FSoftObjectPath& EmitterPath);
+	UNiagaraEmitter* LoadEmitterFromFile(const FString& FilePath);
 }

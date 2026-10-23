@@ -18,16 +18,28 @@ class UNiagaraSystem;
 class SNiagaraSystemDiff : public SCompoundWidget, public FGCObject
 {
 public:
-	SLATE_BEGIN_ARGS(SNiagaraSystemDiff) {}
+	SLATE_BEGIN_ARGS(SNiagaraSystemDiff)
+		: _AssetKind(TEXT("system"))
+	{}
 		SLATE_ARGUMENT(UNiagaraSystem*, OldSystem)
 		SLATE_ARGUMENT(UNiagaraSystem*, NewSystem)
 		SLATE_ARGUMENT(FRevisionInfo, OldRevision)
 		SLATE_ARGUMENT(FRevisionInfo, NewRevision)
+		/** Differences already worked out, e.g. by the emitter differ on placeholder systems; the systems are diffed when unset. */
+		SLATE_ARGUMENT(TSharedPtr<FNiagaraDiffEntry>, Root)
+		/** Shown in place of the system name and revision when set. */
+		SLATE_ARGUMENT(FText, OldLabel)
+		SLATE_ARGUMENT(FText, NewLabel)
+		/** What the text report calls the diffed asset. */
+		SLATE_ARGUMENT(FString, AssetKind)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
 
 	static void OpenDiffWindow(UNiagaraSystem& OldSystem, UNiagaraSystem& NewSystem, const FRevisionInfo& OldRevision, const FRevisionInfo& NewRevision);
+
+	/** The differences shown; for tests. */
+	const TSharedPtr<FNiagaraDiffEntry>& GetRoot() const { return Root; }
 
 	/** True when the system's package has been saved to disk, so its unsaved changes can be diffed. */
 	static bool CanDiffAgainstSaved(const UNiagaraSystem& System);
@@ -75,6 +87,7 @@ private:
 	TSharedPtr<SNiagaraSystemDiffStackPane> NewPane;
 	FString OldDescription;
 	FString NewDescription;
+	FString AssetKind;
 	TSharedPtr<FNiagaraDiffEntry> Root;
 	TSharedPtr<SNiagaraDiffTree> DiffTree;
 	/** Unset until the preview is first enabled. */

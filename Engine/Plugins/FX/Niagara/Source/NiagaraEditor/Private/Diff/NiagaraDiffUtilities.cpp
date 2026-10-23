@@ -709,6 +709,42 @@ namespace UE::Niagara::Diff
 		return Result;
 	}
 
+	FString GetAssetVersionText(const FNiagaraAssetVersion& Version)
+	{
+		return FString::Printf(TEXT("%d.%d"), Version.MajorVersion, Version.MinorVersion);
+	}
+
+	TOptional<FNiagaraAssetVersion> FindAssetVersion(const FNiagaraVersionedObject& Asset, FStringView VersionText)
+	{
+		for (const FNiagaraAssetVersion& Version : Asset.GetAllAvailableVersions())
+		{
+			if (GetAssetVersionText(Version) == VersionText)
+			{
+				return Version;
+			}
+		}
+		return TOptional<FNiagaraAssetVersion>();
+	}
+
+	FMatchResult MatchAssetVersions(TConstArrayView<FNiagaraAssetVersion> OldVersions, TConstArrayView<FNiagaraAssetVersion> NewVersions)
+	{
+		TArray<FGuid> OldIds;
+		TArray<FString> OldKeys;
+		for (const FNiagaraAssetVersion& Version : OldVersions)
+		{
+			OldIds.Add(Version.VersionGuid);
+			OldKeys.Add(GetAssetVersionText(Version));
+		}
+		TArray<FGuid> NewIds;
+		TArray<FString> NewKeys;
+		for (const FNiagaraAssetVersion& Version : NewVersions)
+		{
+			NewIds.Add(Version.VersionGuid);
+			NewKeys.Add(GetAssetVersionText(Version));
+		}
+		return MatchItems(OldIds, NewIds, OldKeys, NewKeys);
+	}
+
 	void MakeChangedValueTexts(const FString& OldValue, const FString& NewValue, FText& OutOldText, FText& OutNewText)
 	{
 		NiagaraDiffUtilitiesPrivate::MakeValueTextPair(OldValue, NewValue, OutOldText, OutNewText);
