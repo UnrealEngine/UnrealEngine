@@ -87,6 +87,31 @@ namespace EntityOrigin
 		}
 		return false;
 	}
+
+	// Filters out entities that would create a circular origin dependency (see IsCircularOrigin).
+	SVerseObjectPropertyWidgetBase::FReferenceFilter MakeCircularOriginFilter(const TSharedPtr<IPropertyHandle>& PropertyHandle)
+	{
+		return [WeakPropertyHandle = TWeakPtr<IPropertyHandle>(PropertyHandle)](const UObject* Object)
+			{
+				return !IsCircularOrigin(WeakPropertyHandle.Pin(), Object);
+			};
+	}
+
+	// Writes the picked entity wrapped in an entity_origin, one per object being edited (see WrapEntity).
+	SVerseObjectPropertyWidgetBase::FObjectWriter MakeOriginWriter(const TSharedPtr<IPropertyHandle>& PropertyHandle)
+	{
+		return [WeakPropertyHandle = TWeakPtr<IPropertyHandle>(PropertyHandle)](UObject* Object)
+			{
+				// Like the base, nothing is written without an object. Clearing an optional origin goes through the optional property widget.
+				TSharedPtr<IPropertyHandle> PinnedPropertyHandle = WeakPropertyHandle.Pin();
+				if (Object && PinnedPropertyHandle.IsValid())
+				{
+					TArray<const UObject*> Origins;
+					WrapEntity(PinnedPropertyHandle, Object, Origins);
+					SVerseObjectPropertyWidgetBase::SetPropertyObjectValues(*PinnedPropertyHandle, Origins);
+				}
+			};
+	}
 }
 
 class SVerseOriginPropertyWidget : public SVerseEntityPropertyWidget
@@ -109,15 +134,9 @@ protected:
 		return verse::entity::StaticClass();
 	}
 
-	virtual void WriteObjectValue(UObject* Object) const override
+	virtual FObjectWriter MakeObjectWriter() const override
 	{
-		// Like the base, nothing is written without an object. Clearing an optional origin goes through the optional property widget.
-		if (Object)
-		{
-			TArray<const UObject*> Origins;
-			EntityOrigin::WrapEntity(GetPropertyHandle(), Object, Origins);
-			SVerseEntityPropertyWidget::WriteObjectValuePerObject(Origins);
-		}
+		return EntityOrigin::MakeOriginWriter(GetPropertyHandle());
 	}
 
 	// Wraps here as well, so every write path stores entity_origins, like the value picker
@@ -129,9 +148,9 @@ protected:
 	}
 
 	// Applies to dropped entities, like the value picker's filter does for picked ones
-	virtual bool IsReferenceAllowed(const UObject* Object) const override
+	virtual FReferenceFilter MakeReferenceFilter() const override
 	{
-		return !EntityOrigin::IsCircularOrigin(GetPropertyHandle(), Object);
+		return EntityOrigin::MakeCircularOriginFilter(GetPropertyHandle());
 	}
 
 	virtual const UObject* GetDisplayedObject(const UObject* Value) const override
@@ -165,15 +184,9 @@ protected:
 		return verse::entity::StaticClass();
 	}
 
-	virtual void WriteObjectValue(UObject* Object) const override
+	virtual FObjectWriter MakeObjectWriter() const override
 	{
-		// Like the base, nothing is written without an object. Clearing an optional origin goes through the optional property widget.
-		if (Object)
-		{
-			TArray<const UObject*> Origins;
-			EntityOrigin::WrapEntity(GetPropertyHandle(), Object, Origins);
-			SVerseEntityValuePicker::WriteObjectValuePerObject(Origins);
-		}
+		return EntityOrigin::MakeOriginWriter(GetPropertyHandle());
 	}
 
 	// Used for the entities instantiated from the "Instance" context, one per object being edited
@@ -185,9 +198,9 @@ protected:
 	}
 
 	// Filter out entities that would create a circular origin dependency
-	virtual bool IsReferenceAllowed(const UObject* Object) const override
+	virtual FReferenceFilter MakeReferenceFilter() const override
 	{
-		return !EntityOrigin::IsCircularOrigin(GetPropertyHandle(), Object);
+		return EntityOrigin::MakeCircularOriginFilter(GetPropertyHandle());
 	}
 };
 

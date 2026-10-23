@@ -66,7 +66,7 @@ TSharedRef<SWidget> SVerseEntityValuePicker::MakeReferenceContextView()
 		.SearchingEnabled(true)
 		.ShowViewportPicker(true)
 		.PickerModeTools(GetPickerModeTools())
-		.OnSelectionChanged(FOnSelectionChanged::CreateSP(this, &SVerseEntityValuePicker::OnReferenceSelected));
+		.OnSelectionChanged(MakeReferenceSelectionHandler());
 }
 
 TWeakPtr<FEditorModeTools> SVerseEntityValuePicker::GetPickerModeTools() const

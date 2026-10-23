@@ -2,9 +2,11 @@
 
 #pragma once
 
+#include "Context/TedsPickerContextUtil.h"
 #include "DataStorage/CommonTypes.h"
 #include "Elements/Framework/TypedElementRowHandleArray.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "Templates/Function.h"
 #include "Types/SlateEnums.h"
 #include "Widgets/SCompoundWidget.h"
 
@@ -30,8 +32,21 @@ namespace UE::Editor::DataStorage::QueryStack
 class SVerseObjectPropertyWidgetBase : public SCompoundWidget
 {
 public:
+	// Additional filter for the objects that can be picked for the property, on top of their type. An unset filter allows every object.
+	using FReferenceFilter = TFunction<bool(const UObject* Object)>;
+
+	// Writes a picked object to the property.
+	using FObjectWriter = TFunction<void(UObject* Object)>;
+
 	// True if an object of class Type can be assigned to a property of type Base: Type derives from Base, or implements it if Base is an interface.
 	static bool IsVerseTypeCompatible(const UClass* Type, const UClass* Base);
+
+	// True if Object is non-null, of a type that can be assigned to a property of type PickableClass and allowed by ReferenceFilter.
+	static bool IsObjectCompatible(const UObject* Object, const UClass* PickableClass, const FReferenceFilter& ReferenceFilter);
+
+	// Write Object / one object per object being edited through PropertyHandle. Works for optionals of verse objects too, which it sets.
+	static void SetPropertyObjectValue(IPropertyHandle& PropertyHandle, const UObject* Object);
+	static void SetPropertyObjectValues(IPropertyHandle& PropertyHandle, TConstArrayView<const UObject*> Objects);
 
 	// Create an object of class Type outered to Outer, with the flags of an object instanced into one of Outer's properties.
 	static UObject* NewSubobject(UObject* Outer, const UClass* Type);
@@ -50,21 +65,27 @@ protected:
 	UVerseClass* GetVerseClass() const;
 
 	// The class of the objects that can be picked for the property. This is the property's verse class, unless the picked object is
-	// written into the property in some other form (see WriteObjectValue).
+	// written into the property in some other form (see MakeObjectWriter).
 	virtual UClass* GetPickableClass() const;
 
 	// Resolve the scope row captured at construction time (via the WidgetScopeRelation on the widget row).
 	UE::Editor::DataStorage::RowHandle GetConstructionScope() const;
 
-	// Additional filter for the objects that can be picked for the property, on top of their type (see IsObjectCompatible).
-	virtual bool IsReferenceAllowed(const UObject* Object) const;
+	// The reference filter and object writer are built from the widget's state but must not reference the widget itself: they run from query
+	// stack nodes and viewport picks that outlive it once the menu hosting a picker is dismissed.
 
-	// True if Object is non-null, of a type that can be picked for the property (see IsVerseTypeCompatible) and allowed by IsReferenceAllowed.
+	// Additional filter for the objects that can be picked for the property, on top of their type (see IsObjectCompatible).
+	virtual FReferenceFilter MakeReferenceFilter() const;
+
+	// True if Object is non-null, of a type that can be picked for the property (see IsVerseTypeCompatible) and allowed by the reference filter.
 	// Every way of assigning an object (picking, dropping) goes through this check.
 	bool IsObjectCompatible(const UObject* Object) const;
 
-	// Write the picked object back through the property handle. Works for optionals of verse objects too, which it sets.
-	virtual void WriteObjectValue(UObject* Object) const;
+	// Writes the picked object back through the property handle, see SetPropertyObjectValue.
+	virtual FObjectWriter MakeObjectWriter() const;
+
+	// Write the picked object through the object writer.
+	void WriteObjectValue(UObject* Object) const;
 
 	// Write one picked object per object being edited, in the order of the property handle's outer objects.
 	virtual void WriteObjectValuePerObject(TConstArrayView<const UObject*> Objects) const;
@@ -134,17 +155,14 @@ protected:
 	// Instance picker selection handler.
 	void OnInstanceSelected(UE::Editor::DataStorage::RowHandle Row, ESelectInfo::Type SelectInfo);
 
-	// Reference picker selection handler.
-	void OnReferenceSelected(UE::Editor::DataStorage::RowHandle Row, ESelectInfo::Type SelectInfo);
-
-	// Resolve the object to assign from a picked row.
-	UObject* GetObjectFromRow(UE::Editor::DataStorage::RowHandle Row) const;
+	// Reference picker selection handler. It doesn't bind to this widget, since the viewport picker reports its pick after the menu hosting
+	// this picker has been dismissed, and with it this widget destroyed.
+	UE::Editor::DataStorage::Picker::FOnSelectionChanged MakeReferenceSelectionHandler();
 
 	// Create a new instance of the picked type for each object being edited, in the order of the property handle's outer objects,
 	// since each instance has to be outered to the object that owns it. Returns an empty array on failure.
 	TArray<const UObject*> InstantiateObjectsFromTypeRow(UE::Editor::DataStorage::RowHandle TypeRow) const;
 
-	// Write the picked object(s) back through the property handle and close the menu hosting this picker.
-	void SetObjectValue(UObject* Object);
+	// Write the picked objects back through the property handle and close the menu hosting this picker.
 	void SetObjectValuePerObject(TConstArrayView<const UObject*> Objects);
 };

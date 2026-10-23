@@ -63,7 +63,7 @@ protected:
 			.QueryStack(MakeModuleInstanceRowsNode())
 			.HierarchyHandle(DataStorage->FindHierarchyByName(UTedsEditorHierarchyFactory::EditorObjectHierarchyName))
 			.SearchingEnabled(true)
-			.OnSelectionChanged(FOnSelectionChanged::CreateSP(this, &SVerseClassValuePicker::OnReferenceSelected));
+			.OnSelectionChanged(MakeReferenceSelectionHandler());
 	}
 };
 

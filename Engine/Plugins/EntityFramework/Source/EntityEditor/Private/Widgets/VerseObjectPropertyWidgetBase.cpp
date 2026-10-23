@@ -49,6 +49,31 @@ bool SVerseObjectPropertyWidgetBase::IsVerseTypeCompatible(const UClass* Type, c
 	return Base->HasAnyClassFlags(CLASS_Interface) ? Type->ImplementsInterface(Base) : Type->IsChildOf(Base);
 }
 
+bool SVerseObjectPropertyWidgetBase::IsObjectCompatible(const UObject* Object, const UClass* PickableClass, const FReferenceFilter& ReferenceFilter)
+{
+	return Object != nullptr && IsVerseTypeCompatible(Object->GetClass(), PickableClass) && (!ReferenceFilter || ReferenceFilter(Object));
+}
+
+void SVerseObjectPropertyWidgetBase::SetPropertyObjectValue(IPropertyHandle& PropertyHandle, const UObject* Object)
+{
+	// Set using formatted string to avoid the EditInlineNew check in FPropertyHandleObject::SetValue
+	PropertyHandle.SetValueFromFormattedString(PropertyEditorUtils::FormatObjectValue(PropertyHandle, Object));
+}
+
+void SVerseObjectPropertyWidgetBase::SetPropertyObjectValues(IPropertyHandle& PropertyHandle, TConstArrayView<const UObject*> Objects)
+{
+	if (!Objects.IsEmpty())
+	{
+		TArray<FString> PerObjectValues;
+		PerObjectValues.Reserve(Objects.Num());
+		for (const UObject* Object : Objects)
+		{
+			PerObjectValues.Add(PropertyEditorUtils::FormatObjectValue(PropertyHandle, Object));
+		}
+		PropertyHandle.SetPerObjectValues(PerObjectValues);
+	}
+}
+
 UObject* SVerseObjectPropertyWidgetBase::NewSubobject(UObject* Outer, const UClass* Type)
 {
 	const FName NewObjectName = MakeUniversallyUniqueObjectName(Outer, Type->GetFName());
@@ -127,42 +152,38 @@ UE::Editor::DataStorage::RowHandle SVerseObjectPropertyWidgetBase::GetConstructi
 	return DataStorage->GetRelationObject(DataStorage->FindRelationType(IUiProvider::WidgetScopeRelationName), WidgetRow);
 }
 
-bool SVerseObjectPropertyWidgetBase::IsReferenceAllowed(const UObject* Object) const
+SVerseObjectPropertyWidgetBase::FReferenceFilter SVerseObjectPropertyWidgetBase::MakeReferenceFilter() const
 {
-	return true;
+	return FReferenceFilter();
 }
 
 bool SVerseObjectPropertyWidgetBase::IsObjectCompatible(const UObject* Object) const
 {
-	return Object != nullptr && IsVerseTypeCompatible(Object->GetClass(), GetPickableClass()) && IsReferenceAllowed(Object);
+	return IsObjectCompatible(Object, GetPickableClass(), MakeReferenceFilter());
+}
+
+SVerseObjectPropertyWidgetBase::FObjectWriter SVerseObjectPropertyWidgetBase::MakeObjectWriter() const
+{
+	return [WeakPropertyHandle = TWeakPtr<IPropertyHandle>(GetPropertyHandle())](UObject* Object)
+		{
+			TSharedPtr<IPropertyHandle> PropertyHandle = WeakPropertyHandle.Pin();
+			if (Object && PropertyHandle.IsValid())
+			{
+				SetPropertyObjectValue(*PropertyHandle, Object);
+			}
+		};
 }
 
 void SVerseObjectPropertyWidgetBase::WriteObjectValue(UObject* Object) const
 {
-	if (Object)
-	{
-		if (TSharedPtr<IPropertyHandle> PropertyHandle = GetPropertyHandle())
-		{
-			// Set using formatted string to avoid the EditInlineNew check in FPropertyHandleObject::SetValue
-			PropertyHandle->SetValueFromFormattedString(PropertyEditorUtils::FormatObjectValue(*PropertyHandle, Object));
-		}
-	}
+	MakeObjectWriter()(Object);
 }
 
 void SVerseObjectPropertyWidgetBase::WriteObjectValuePerObject(TConstArrayView<const UObject*> Objects) const
 {
-	if (!Objects.IsEmpty())
+	if (TSharedPtr<IPropertyHandle> PropertyHandle = GetPropertyHandle())
 	{
-		if (TSharedPtr<IPropertyHandle> PropertyHandle = GetPropertyHandle())
-		{
-			TArray<FString> PerObjectValues;
-			PerObjectValues.Reserve(Objects.Num());
-			for (const UObject* Object : Objects)
-			{
-				PerObjectValues.Add(PropertyEditorUtils::FormatObjectValue(*PropertyHandle, Object));
-			}
-			PropertyHandle->SetPerObjectValues(PerObjectValues);
-		}
+		SetPropertyObjectValues(*PropertyHandle, Objects);
 	}
 }
 
@@ -367,14 +388,15 @@ TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> SVerseObjectPickerBase
 
 	// List all UObject rows, then keep only those that can be picked for the property, are under the root entity associated with the
 	// currently active scope, and are not the entity that owns the property.
-	UClass* PickableClass = GetPickableClass();
+	// The filter captures copies rather than this, since the viewport picker keeps the node alive past this widget.
 	TSharedRef<QueryStack::FQueryNode> ObjectQueryNode =
 		MakeShared<QueryStack::FQueryNode>(*DataStorage, Select().Where().All<FTypedElementUObjectColumn>().Compile());
 	TSharedRef<QueryStack::FRowQueryResultsNode> ObjectResultsNode =
 		MakeShared<QueryStack::FRowQueryResultsNode>(*DataStorage, ObjectQueryNode,
 			QueryStack::FRowQueryResultsNode::ESyncActions::RefreshOnUpdate);
 	return MakeShared<QueryStack::FRowFilterNode>(DataStorage, ObjectResultsNode,
-		[this, PickableClass, OwningEntityRows, ScopeRootRow, ObjectHierarchy](TConstQueryContext<CurrentRowInfo> Context, const FTypedElementUObjectColumn& ObjectColumn)
+		[Storage = DataStorage, WeakPickableClass = TWeakObjectPtr<UClass>(GetPickableClass()), ReferenceFilter = MakeReferenceFilter(),
+			OwningEntityRows, ScopeRootRow, ObjectHierarchy](TConstQueryContext<CurrentRowInfo> Context, const FTypedElementUObjectColumn& ObjectColumn)
 		{
 			RowHandle ContextRow = Context.GetCurrentRow();
 
@@ -385,8 +407,7 @@ TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> SVerseObjectPickerBase
 			}
 
 			// Ensure that the object can be picked for the property.
-			const UObject* Object = ObjectColumn.Object.Get();
-			if (Object == nullptr || !IsVerseTypeCompatible(Object->GetClass(), PickableClass) || !IsReferenceAllowed(Object))
+			if (!IsObjectCompatible(ObjectColumn.Object.Get(), WeakPickableClass.Get(), ReferenceFilter))
 			{
 				return false;
 			}
@@ -403,7 +424,7 @@ TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> SVerseObjectPickerBase
 				{
 					return true;
 				}
-				Ancestor = DataStorage->GetParentRow(ObjectHierarchy, Ancestor);
+				Ancestor = Storage->GetParentRow(ObjectHierarchy, Ancestor);
 			}
 			return false;
 		});
@@ -414,8 +435,6 @@ TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> SVerseObjectPickerBase
 	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::DataStorage::Queries;
 
-	UClass* PickableClass = GetPickableClass();
-
 	TSharedRef<QueryStack::FQueryNode> InstanceQueryNode =
 		MakeShared<QueryStack::FQueryNode>(*DataStorage,
 			Select().Where().All<FTypedElementUObjectColumn, FVerseModuleInstanceTag>().Compile());
@@ -424,13 +443,14 @@ TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> SVerseObjectPickerBase
 		MakeShared<QueryStack::FRowQueryResultsNode>(*DataStorage, InstanceQueryNode,
 			QueryStack::FRowQueryResultsNode::ESyncActions::RefreshOnUpdate);
 
-	// Keep only the instances that can actually be assigned to the property slot. Filters the same way as IsObjectCompatible, which picked
-	// rows are checked against.
+	// Keep only the instances that can actually be assigned to the property slot, using IsObjectCompatible, which picked rows are checked
+	// against. The filter captures copies rather than this, since the viewport picker keeps the node alive past this widget.
 	return MakeShared<QueryStack::FRowFilterNode>(DataStorage, InstanceResultsNode,
-		[this, PickableClass](TConstQueryContext<CurrentRowInfo> Context, const FTypedElementUObjectColumn& ObjectColumn)
+		[WeakPickableClass = TWeakObjectPtr<UClass>(GetPickableClass()), ReferenceFilter = MakeReferenceFilter()](
+			TConstQueryContext<CurrentRowInfo> Context, const FTypedElementUObjectColumn& ObjectColumn)
 		{
 			const UObject* Instance = ObjectColumn.Object.Get();
-			if (Instance == nullptr || !IsVerseTypeCompatible(Instance->GetClass(), PickableClass) || !IsReferenceAllowed(Instance))
+			if (!IsObjectCompatible(Instance, WeakPickableClass.Get(), ReferenceFilter))
 			{
 				return false;
 			}
@@ -518,24 +538,31 @@ void SVerseObjectPickerBase::OnInstanceSelected(UE::Editor::DataStorage::RowHand
 	SetObjectValuePerObject(InstantiateObjectsFromTypeRow(Row));
 }
 
-void SVerseObjectPickerBase::OnReferenceSelected(UE::Editor::DataStorage::RowHandle Row, ESelectInfo::Type /*SelectInfo*/)
+UE::Editor::DataStorage::Picker::FOnSelectionChanged SVerseObjectPickerBase::MakeReferenceSelectionHandler()
 {
-	SetObjectValue(GetObjectFromRow(Row));
-}
+	using namespace UE::Editor::DataStorage;
 
-UObject* SVerseObjectPickerBase::GetObjectFromRow(UE::Editor::DataStorage::RowHandle Row) const
-{
-	if (const FTypedElementUObjectColumn* ObjectColumn = DataStorage->GetColumn<FTypedElementUObjectColumn>(Row))
-	{
-		// The reference view is already filtered to compatible objects; re-check defensively.
-		UObject* Object = ObjectColumn->Object.Get();
-		if (ensureMsgf(IsObjectCompatible(Object), TEXT("Expected picked object to be compatible with the property slot")))
+	return Picker::FOnSelectionChanged::CreateLambda(
+		[Storage = DataStorage, WeakPickableClass = TWeakObjectPtr<UClass>(GetPickableClass()), ReferenceFilter = MakeReferenceFilter(),
+			ObjectWriter = MakeObjectWriter(), WeakPicker = TWeakPtr<SWidget>(AsShared())](RowHandle Row, ESelectInfo::Type /*SelectInfo*/)
 		{
-			return Object;
-		}
-	}
+			if (const FTypedElementUObjectColumn* ObjectColumn = Storage->GetColumn<FTypedElementUObjectColumn>(Row))
+			{
+				// The reference view is already filtered to compatible objects; re-check defensively.
+				UObject* Object = ObjectColumn->Object.Get();
+				if (ensureMsgf(IsObjectCompatible(Object, WeakPickableClass.Get(), ReferenceFilter),
+					TEXT("Expected picked object to be compatible with the property slot")))
+				{
+					ObjectWriter(Object);
+				}
+			}
 
-	return nullptr;
+			// This picker doesn't own the menu it's shown in, so dismiss whichever menu contains it, if it's still open
+			if (TSharedPtr<SWidget> PinnedPicker = WeakPicker.Pin())
+			{
+				FSlateApplication::Get().DismissMenuByWidget(PinnedPicker.ToSharedRef());
+			}
+		});
 }
 
 TArray<const UObject*> SVerseObjectPickerBase::InstantiateObjectsFromTypeRow(UE::Editor::DataStorage::RowHandle TypeRow) const
@@ -587,18 +614,11 @@ TArray<const UObject*> SVerseObjectPickerBase::InstantiateObjectsFromTypeRow(UE:
 	return NewObjects;
 }
 
-void SVerseObjectPickerBase::SetObjectValue(UObject* Object)
-{
-	WriteObjectValue(Object);
-
-	// This picker doesn't own the menu it's shown in, so dismiss whichever menu contains it
-	FSlateApplication::Get().DismissMenuByWidget(AsShared());
-}
-
 void SVerseObjectPickerBase::SetObjectValuePerObject(TConstArrayView<const UObject*> Objects)
 {
 	WriteObjectValuePerObject(Objects);
 
+	// This picker doesn't own the menu it's shown in, so dismiss whichever menu contains it
 	FSlateApplication::Get().DismissMenuByWidget(AsShared());
 }
 
