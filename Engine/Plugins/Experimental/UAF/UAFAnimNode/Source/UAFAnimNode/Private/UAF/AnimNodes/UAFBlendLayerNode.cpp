@@ -2,6 +2,8 @@
 
 #include "UAF/AnimNodes/UAFBlendLayerNode.h"
 
+#include "UAF/AnimNodes/UAFNullPoseNode.h"
+
 namespace UE::UAF
 {
 	FUAFAnimNodePtr FUAFBlendLayerNodeDesc::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
@@ -14,19 +16,18 @@ namespace UE::UAF
 		, Data(InData)
 	{
 		InitializeAs<FUAFBlendLayerNode>(Context);
-		
-		FUAFAnimNodePtr BaseChild = Data.BaseNode.IsValid()
-			? Data.BaseNode.Get()->CreateInstance(Context)
-			: nullptr;
 
-		FUAFAnimNodePtr LayerChild = Data.LayerNode.IsValid()
-			? Data.LayerNode.Get()->CreateInstance(Context)
-			: nullptr;
-		
-		AddChild(BaseChild);
-		AddChild(LayerChild);
-		
-		SetPostAnimOp(&AnimOp);
+		// A missing base gives the reference pose for the layer to blend over.
+		AddChild(Data.BaseNode.IsValid()
+			? Data.BaseNode.Get()->CreateInstance(Context)
+			: MakeAnimNode<FUAFNullPoseNode>(Context));
+
+		// Without a layer there is nothing to blend, so the base passes through.
+		if (Data.LayerNode.IsValid())
+		{
+			AddChild(Data.LayerNode.Get()->CreateInstance(Context));
+			SetPostAnimOp(&AnimOp);
+		}
 
 		// Currently Blend option is not bindable. (There's no reason it has to be this way.)
 		AnimOp.SetBlendOption(Data.BlendOption);
