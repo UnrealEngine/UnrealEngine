@@ -118,7 +118,7 @@ TUniquePtr<FHttpServerResponse> FJiraService::MakeOAuthCallbackResponse(const FH
 			: TEXT("<html><body><h2>Login not completed</h2><p>Atlassian returned no authorization code. Return to the application to try again.</p></body></html>");
 	}
 
-	TUniquePtr<FHttpServerResponse> Response = FHttpServerResponse::Create(Body, TEXT("text/html; charset=utf-8"));
+	TUniquePtr<FHttpServerResponse> Response = FHttpServerResponse::Create(FString(Body), TEXT("text/html; charset=utf-8"));
 	Response->Code = bOutStateMatched && bHasCode ? EHttpServerResponseCodes::Ok : EHttpServerResponseCodes::BadRequest;
 	return Response;
 }
