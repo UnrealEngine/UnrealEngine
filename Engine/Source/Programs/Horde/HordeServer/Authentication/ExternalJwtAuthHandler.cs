@@ -118,9 +118,17 @@ namespace HordeServer.Authentication
 				string? email = accessToken.Claims.FirstOrDefault(c => c.Type == "email")?.Value;
 
 				IUserCollection userCollection = serviceProvider.GetRequiredService<IUserCollection>();
-				user = await userCollection.FindOrAddUserByLoginAsync(login, name, email);
-
-				await userCollection.UpdateClaimsAsync(user.Id, accessToken.Claims.Select(x => new UserClaim(x.Type, x.Value)), context.HttpContext.RequestAborted);
+				try
+				{
+					user = await userCollection.FindOrAddUserByLoginAsync(login, name, email, context.HttpContext.RequestAborted);
+					await userCollection.UpdateClaimsAsync(user.Id, accessToken.Claims.Select(x => new UserClaim(x.Type, x.Value)), context.HttpContext.RequestAborted);
+				}
+				catch (OperationCanceledException) when (context.HttpContext.RequestAborted.IsCancellationRequested)
+				{
+					// A disconnected client is not an authentication failure. Do not cache a partially initialized user.
+					context.NoResult();
+					return;
+				}
 				_subToUser[accessToken.Subject] = user;
 			}
 			
