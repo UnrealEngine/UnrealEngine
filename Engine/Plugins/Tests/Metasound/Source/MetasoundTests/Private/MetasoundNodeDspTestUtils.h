@@ -341,6 +341,43 @@ namespace MetasoundNodeTestsPrivate
 				Case.VertexRemap.Outputs = MakeIndexedVertexRemap(TEXT("Out {0}"), TEXT("Out"), NumOutputs);
 			}
 
+			// Trigger Route shipped "Trigger Route (<Type>, N)" v1 under Variant <Type>, for five data types and two to eight inputs,
+			// onto the configurable node's Type variant and Inputs sub-interface. Each input pairs a Set trigger with the Value it
+			// routes, so both indexed families are renamed, and the pairing makes a remap that permutes the instances route the
+			// wrong value rather than pass. On Set and Value keep their names. The audio rows pin "Value 0" to the sine.
+			constexpr int32 MinTriggerRouteInputs = 2;
+			constexpr int32 MaxTriggerRouteInputs = 8;
+
+			struct FTriggerRouteTypeRow { const TCHAR* DataTypeName; EEquivalenceInput Input; };
+			constexpr FTriggerRouteTypeRow TriggerRouteTypeRows[] =
+			{
+				{ TEXT("Int32"), EEquivalenceInput::Fuzz },
+				{ TEXT("Float"), EEquivalenceInput::Fuzz },
+				{ TEXT("Time"),  EEquivalenceInput::Fuzz },
+				{ TEXT("Bool"),  EEquivalenceInput::Fuzz },
+				{ TEXT("Audio"), EEquivalenceInput::GeneratedSine },
+			};
+
+			for (const FTriggerRouteTypeRow& TypeRow : TriggerRouteTypeRows)
+			{
+				for (int32 NumInputs = MinTriggerRouteInputs; NumInputs <= MaxTriggerRouteInputs; ++NumInputs)
+				{
+					FNodeEquivalenceCase& Case = Result.AddDefaulted_GetRef();
+					Case.Description = FString::Printf(TEXT("TriggerRoute%s%d"), TypeRow.DataTypeName, NumInputs);
+
+					// Both the type and the count are in the class Name, and the type is the Variant as well.
+					Case.OldNode = AtVersion({ "TriggerRoute", FName{ *FString::Printf(TEXT("Trigger Route (%s, %d)"), TypeRow.DataTypeName, NumInputs) }, TypeRow.DataTypeName }, 1, 0);
+
+					Case.NewNode = WithVariant(AtHighestVersion({ "UE", "Trigger Route", "" }), TEXT("Type"), TypeRow.DataTypeName);
+					Case.NewNode.SubInterfaceCounts.Add(TEXT("Inputs"), static_cast<uint32>(NumInputs));
+					Case.VertexRemap.Inputs = MakeIndexedVertexRemap(TEXT("Set {0}"), TEXT("Set"), NumInputs);
+					Case.VertexRemap.Inputs.Append(MakeIndexedVertexRemap(TEXT("Value {0}"), TEXT("Value"), NumInputs));
+
+					Case.Input = TypeRow.Input;
+					Case.AudioInputVertex = TEXT("Value 0");
+				}
+			}
+
 			return Result;
 		}();
 
