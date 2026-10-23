@@ -298,8 +298,8 @@ namespace UnrealGameSync.Tests
 		[Fact]
 		public void ResolveApiUrlFallsBackFromDeploymentApiUrlToHordeUrl()
 		{
-			Assert.Equal("https://api.example.com", UgsMetadataUtils.ResolveApiUrl(null, String.Empty, new DeploymentSettings { ApiUrl = "https://api.example.com/", HordeUrl = "https://horde.example.com" }));
-			Assert.Equal("https://horde.example.com/ugs", UgsMetadataUtils.ResolveApiUrl(null, String.Empty, new DeploymentSettings { HordeUrl = "https://horde.example.com/" }));
+			Assert.Equal("https://api.example.com", UgsMetadataUtils.ResolveApiUrl(null, String.Empty, new DeploymentSettings { ApiUrl = "https://api.example.com/", HordeUrl = "https://horde.example.com" })?.OriginalString);
+			Assert.Equal("https://horde.example.com/ugs", UgsMetadataUtils.ResolveApiUrl(null, String.Empty, new DeploymentSettings { HordeUrl = "https://horde.example.com/" })?.OriginalString);
 			Assert.Null(UgsMetadataUtils.ResolveApiUrl(null, String.Empty, new DeploymentSettings()));
 		}
 

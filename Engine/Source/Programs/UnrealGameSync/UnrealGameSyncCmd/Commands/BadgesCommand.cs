@@ -214,11 +214,12 @@ namespace UnrealGameSyncCmd.Commands
 			}
 
 			// Metadata service, resolved the same way the WinForms client does
-			string? apiUrl = UgsMetadataUtils.ResolveApiUrl(context.ProjectConfig, projectInfo.ProjectIdentifier, DeploymentSettings.Instance);
-			if (apiUrl == null)
+			Uri? apiUri = UgsMetadataUtils.ResolveApiUrl(context.ProjectConfig, projectInfo.ProjectIdentifier, DeploymentSettings.Instance);
+			if (apiUri == null)
 			{
 				throw new UserErrorException("No metadata service is configured for this project. Set ApiUrl in the project's UnrealGameSync.ini, or ApiUrl/HordeUrl in Deployment.json.");
 			}
+			string apiUrl = apiUri.OriginalString;
 
 			// Badges to show and judge. -Required adds the project's own gate so scripts don't have to repeat it.
 			List<string> selectedBadges = new List<string>(UgsMetadataUtils.ParseBadgeList(String.Join(',', options.Badges)));
@@ -309,7 +310,7 @@ namespace UnrealGameSyncCmd.Commands
 
 			bool machineOutput = options.Json || options.Latest;
 			using HordeHttpClient? hordeHttpClient = options.Verify ? await CreateHordeHttpClientAsync(context, machineOutput, warn, cancellationToken) : null;
-			HordeBadgeVerifier? verifier = (hordeHttpClient == null) ? null : new HordeBadgeVerifier(hordeHttpClient);
+			using HordeBadgeVerifier? verifier = (hordeHttpClient == null) ? null : new HordeBadgeVerifier(hordeHttpClient);
 
 			if (changeNumber != null)
 			{
@@ -546,7 +547,7 @@ namespace UnrealGameSyncCmd.Commands
 					}
 					else
 					{
-						Console.Out.WriteLine(change.Change);
+						await Console.Out.WriteLineAsync(change.Change.ToString(System.Globalization.CultureInfo.InvariantCulture));
 					}
 					return;
 				}

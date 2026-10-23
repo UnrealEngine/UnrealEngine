@@ -20,7 +20,7 @@ namespace UnrealGameSync.Metadata
 	/// Intended for one verification run: cached jobs are never refreshed, and the cancellation token of the first
 	/// call to ask for a job is the one its fetch observes.
 	/// </summary>
-	public sealed class HordeBadgeVerifier
+	public sealed class HordeBadgeVerifier : IDisposable
 	{
 		readonly HordeHttpClient _hordeHttpClient;
 		readonly SemaphoreSlim _semaphore;
@@ -59,6 +59,12 @@ namespace UnrealGameSync.Metadata
 		{
 			_hordeHttpClient = hordeHttpClient;
 			_semaphore = new SemaphoreSlim(maxConcurrency);
+		}
+
+		/// <inheritdoc/>
+		public void Dispose()
+		{
+			_semaphore.Dispose();
 		}
 
 		/// <summary>

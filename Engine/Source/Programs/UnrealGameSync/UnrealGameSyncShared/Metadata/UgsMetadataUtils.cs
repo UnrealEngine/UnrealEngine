@@ -405,20 +405,20 @@ namespace UnrealGameSync.Metadata
 		/// <param name="projectConfig">Project config file, or null if not loaded</param>
 		/// <param name="projectIdentifier">Stream path of the project (eg. //UE5/Main/Samples/Games/Lyra/Lyra.uproject); may be empty</param>
 		/// <param name="deployment">Deployment settings</param>
-		/// <returns>Base URL without a trailing slash, or null if nothing is configured</returns>
-		public static string? ResolveApiUrl(ConfigFile? projectConfig, string projectIdentifier, DeploymentSettings deployment)
+		/// <returns>Base URL (its original string has no trailing slash), or null if nothing is configured</returns>
+		public static Uri? ResolveApiUrl(ConfigFile? projectConfig, string projectIdentifier, DeploymentSettings deployment)
 		{
 			if (projectConfig != null && ConfigUtils.TryGetProjectSetting(projectConfig, projectIdentifier, "ApiUrl", out string? apiUrl) && !String.IsNullOrWhiteSpace(apiUrl))
 			{
-				return apiUrl.Trim().TrimEnd('/');
+				return new Uri(apiUrl.Trim().TrimEnd('/'));
 			}
 			if (!String.IsNullOrWhiteSpace(deployment.ApiUrl))
 			{
-				return deployment.ApiUrl.Trim().TrimEnd('/');
+				return new Uri(deployment.ApiUrl.Trim().TrimEnd('/'));
 			}
 			if (!String.IsNullOrWhiteSpace(deployment.HordeUrl))
 			{
-				return deployment.HordeUrl.Trim().TrimEnd('/') + "/ugs";
+				return new Uri(deployment.HordeUrl.Trim().TrimEnd('/') + "/ugs");
 			}
 			return null;
 		}
