@@ -3,6 +3,7 @@
 using { /Verse.org/Native }
 using { /Verse.org/SceneGraph }
 using { /Verse.org/Simulation }
+using { /Verse.org/Temporary/EpicGamesRestricted/Network }
 
 @doc("Payload of the AgentChangeEvent. Contains the previous and the current possessing agent.")
 agent_changed_result<native><epic_internal> := struct:
@@ -13,6 +14,8 @@ agent_changed_result<native><epic_internal> := struct:
 @hide_in_editor
 possessable_component<native><public> := class<final_super><epic_internal>(component):
     @doc("Which agent is this entity currently possessed by.")
+    # Replicated so every client knows whose input drives the entity, the owner and every observer alike.
+    @replicated("")
     var<private> Agent<native><public><final>:?agent = false
     
     OnEndSimulation<override>():void=

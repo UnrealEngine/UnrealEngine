@@ -23,6 +23,12 @@ namespace verse
 
 	POSSESSOR_COMPONENT_IMPL()
 
+	void SceneGraph::operator_U_2eAddPossessorComponent_U(TNonNullPtr<agent> InAgent)
+	{
+		/** The native path FPossessableComponentBridge uses, which agent::AddComponents does not guard. */
+		InAgent->GetOrCreateComponentByType<possessor_component>();
+	}
+
 	void possessor_component::SignalEndPossessEvent(TNonNullPtr<possessable_component> PossessableComponent) const
 	{
 		if (subscribable_event_intrnl* Event = Cast<subscribable_event_intrnl>(EndPossessEvent.Get().GetObject().Get()))

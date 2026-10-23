@@ -69,6 +69,8 @@ possessor_component<native><internal> := class<final_super>(component):
        
 @doc("Gets the possessor_component of the agent, and creates a transient one if it does not exist.")
 (InAgent:agent).GetOrCreatePossessorComponent<native><internal>()<transacts><decides>:possessor_component
+@doc("Adds the possessor_component that BeginPossess needs to the agent; does nothing if it already has one. Native because an agent refuses components added from Verse, which is how the possess-event accessors create it.")
+(InAgent:agent).AddPossessorComponent<native><epic_internal>():void
 
 @doc("Possess an entity. Fails if PossessableComponent.CanBePossessedBy[Self] fails.")
 (InAgent:agent).BeginPossess<epic_internal>(PossessableComponent:possessable_component)<decides><transacts>:void =
