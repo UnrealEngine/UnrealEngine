@@ -244,6 +244,163 @@ TEST_CASE("SharedPointer.ReturnFromOpen")
 	});
 }
 
+TEST_CASE("SharedPointer.TryReleaseUnique")
+{
+	SECTION("Unique")
+	{
+		TSharedPtr<int, ESPMode::ThreadSafe> Foo(new int(42));
+		int* Object = Foo.Get();
+
+		TSharedPtr<int, ESPMode::ThreadSafe> Released = Foo.TryReleaseUnique();
+
+		REQUIRE(!Foo.IsValid());
+		REQUIRE(Object == Released.Get());
+		REQUIRE(1 == Released.GetSharedReferenceCount());
+	}
+
+	SECTION("UniqueWithWeakReference")
+	{
+		TSharedPtr<int, ESPMode::ThreadSafe> Foo(new int(42));
+		TWeakPtr<int, ESPMode::ThreadSafe> Weak = Foo;
+
+		TSharedPtr<int, ESPMode::ThreadSafe> Released = Foo.TryReleaseUnique();
+
+		REQUIRE(!Released.IsValid());
+		REQUIRE(1 == Foo.GetSharedReferenceCount());
+
+		Weak.Reset();
+
+		Released = Foo.TryReleaseUnique();
+
+		REQUIRE(!Foo.IsValid());
+		REQUIRE(Released.IsValid());
+	}
+
+	SECTION("SharedFromThis")
+	{
+		struct FSharedFromThis : TSharedFromThis<FSharedFromThis, ESPMode::ThreadSafe>
+		{
+		};
+
+		TSharedPtr<FSharedFromThis, ESPMode::ThreadSafe> Foo = MakeShared<FSharedFromThis, ESPMode::ThreadSafe>();
+
+		TSharedPtr<FSharedFromThis, ESPMode::ThreadSafe> Released = Foo.TryReleaseUnique();
+
+		REQUIRE(!Released.IsValid());
+		REQUIRE(Foo.IsValid());
+	}
+
+	SECTION("Shared")
+	{
+		TSharedPtr<int, ESPMode::ThreadSafe> Foo(new int(42));
+		TSharedPtr<int, ESPMode::ThreadSafe> Copy = Foo;
+
+		TSharedPtr<int, ESPMode::ThreadSafe> Released = Foo.TryReleaseUnique();
+
+		REQUIRE(!Released.IsValid());
+		REQUIRE(Foo.Get() == Copy.Get());
+		REQUIRE(2 == Foo.GetSharedReferenceCount());
+	}
+
+	SECTION("Null")
+	{
+		TSharedPtr<int, ESPMode::ThreadSafe> Foo;
+
+		TSharedPtr<int, ESPMode::ThreadSafe> Released = Foo.TryReleaseUnique();
+
+		REQUIRE(!Foo.IsValid());
+		REQUIRE(!Released.IsValid());
+	}
+
+	SECTION("NotThreadSafe")
+	{
+		TSharedPtr<int, ESPMode::NotThreadSafe> Foo(new int(42));
+		TSharedPtr<int, ESPMode::NotThreadSafe> Copy = Foo;
+
+		REQUIRE(!Foo.TryReleaseUnique().IsValid());
+		REQUIRE(2 == Foo.GetSharedReferenceCount());
+
+		Copy.Reset();
+
+		TSharedPtr<int, ESPMode::NotThreadSafe> Released = Foo.TryReleaseUnique();
+
+		REQUIRE(!Foo.IsValid());
+		REQUIRE(Released.IsValid());
+	}
+}
+
+TEST_CASE("SharedPointer.TryReleaseUniqueInTransaction")
+{
+	TSharedPtr<int, ESPMode::ThreadSafe> Foo(new int(42));
+	TSharedPtr<int, ESPMode::ThreadSafe> Released;
+
+	AutoRTFM::Testing::Commit([&]
+		{
+			Released = Foo.TryReleaseUnique();
+		});
+
+	REQUIRE(!Foo.IsValid());
+	REQUIRE(42 == *Released);
+	REQUIRE(1 == Released.GetSharedReferenceCount());
+}
+
+TEST_CASE("SharedPointer.AbortTryReleaseUniqueInTransaction")
+{
+	TSharedPtr<int, ESPMode::ThreadSafe> Foo(new int(42));
+	TSharedPtr<int, ESPMode::ThreadSafe> Released;
+
+	REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == AutoRTFM::Transact([&]
+		{
+			Released = Foo.TryReleaseUnique();
+
+			AutoRTFM::AbortTransaction();
+		}));
+
+	REQUIRE(!Released.IsValid());
+	REQUIRE(42 == *Foo);
+	REQUIRE(1 == Foo.GetSharedReferenceCount());
+}
+
+TEST_CASE("SharedPointer.TryReleaseUniqueAfterReleaseInTransaction")
+{
+	TSharedPtr<int, ESPMode::ThreadSafe> Foo(new int(42));
+	TSharedPtr<int, ESPMode::ThreadSafe> Copy = Foo;
+	TSharedPtr<int, ESPMode::ThreadSafe> Released;
+
+	AutoRTFM::Testing::Commit([&]
+		{
+			// The release of Copy is deferred until commit, so Foo is not yet unique.
+			Copy.Reset();
+			Released = Foo.TryReleaseUnique();
+		});
+
+	REQUIRE(!Released.IsValid());
+	REQUIRE(42 == *Foo);
+	REQUIRE(1 == Foo.GetSharedReferenceCount());
+}
+
+TEST_CASE("SharedPointer.TryReleaseUniqueAfterWeakReleaseInTransaction")
+{
+	TSharedPtr<int, ESPMode::ThreadSafe> Foo(new int(42));
+	TWeakPtr<int, ESPMode::ThreadSafe> Weak = Foo;
+	TSharedPtr<int, ESPMode::ThreadSafe> Released;
+
+	AutoRTFM::Testing::Commit([&]
+		{
+			// The release of Weak is deferred until commit, so Foo is not yet exclusively owned.
+			Weak.Reset();
+			Released = Foo.TryReleaseUnique();
+		});
+
+	REQUIRE(!Released.IsValid());
+	REQUIRE(42 == *Foo);
+
+	Released = Foo.TryReleaseUnique();
+
+	REQUIRE(!Foo.IsValid());
+	REQUIRE(42 == *Released);
+}
+
 TEST_CASE("SharedReference.ReturnFromOpen")
 {
 	AutoRTFM::Transact([&]

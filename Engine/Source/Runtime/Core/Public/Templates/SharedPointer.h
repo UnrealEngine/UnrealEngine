@@ -334,7 +334,9 @@ public:
 
 	/**
 	 * Aliasing constructor used to create a shared reference which shares its reference count with
-	 * another shared object, but pointing to a different object, typically a subobject.
+	 * another shared object, but pointing to a different object, typically a subobject.  The aliased object
+	 * is expected to have the same lifetime as the owner, i.e. it must not be owned or destroyed independently
+	 * of the shared object.
 	 *
 	 * @param  OtherSharedRef  The shared reference whose reference count should be shared.
 	 * @param  InObject  The object pointer to use (instead of the incoming shared pointer's object)
@@ -908,7 +910,9 @@ public:
 	
 	/**
 	 * Aliasing constructor used to create a shared pointer which shares its reference count with
-	 * another shared object, but pointing to a different object, typically a subobject.
+	 * another shared object, but pointing to a different object, typically a subobject.  The aliased object
+	 * is expected to have the same lifetime as the owner, i.e. it must not be owned or destroyed independently
+	 * of the shared object.
 	 *
 	 * @param  OtherSharedPtr  The shared pointer whose reference count should be shared.
 	 * @param  InObject  The object pointer to use (instead of the incoming shared pointer's object)
@@ -922,7 +926,9 @@ public:
 
 	/**
 	 * Aliasing constructor used to create a shared pointer which shares its reference count with
-	 * another shared object, but pointing to a different object, typically a subobject.
+	 * another shared object, but pointing to a different object, typically a subobject.  The aliased object
+	 * is expected to have the same lifetime as the owner, i.e. it must not be owned or destroyed independently
+	 * of the shared object.
 	 *
 	 * @param  OtherSharedPtr  The shared pointer whose reference count should be shared.
 	 * @param  InObject  The object pointer to use (instead of the incoming shared pointer's object)
@@ -937,7 +943,9 @@ public:
 
 	/**
 	 * Aliasing constructor used to create a shared pointer which shares its reference count with
-	 * another shared object, but pointing to a different object, typically a subobject.
+	 * another shared object, but pointing to a different object, typically a subobject.  The aliased object
+	 * is expected to have the same lifetime as the owner, i.e. it must not be owned or destroyed independently
+	 * of the shared object.
 	 *
 	 * @param  OtherSharedRef  The shared reference whose reference count should be shared.
 	 * @param  InObject  The object pointer to use (instead of the incoming shared pointer's object)
@@ -1170,6 +1178,35 @@ public:
 		return SharedReferenceCount.IsUnique();
 	}
 
+	/**
+	 * If this is the only reference to the object, shared or weak, moves it into the returned pointer, leaving
+	 * this pointer null.  Otherwise, returns a null pointer and leaves this pointer unchanged.
+	 *
+	 * On success, no other references to the object exist from which new ones could be created, and all accesses
+	 * to the object made through other references before they were released happen-before any subsequent access
+	 * by the caller, so the object can be safely mutated in place.  This will always fail for objects derived
+	 * from TSharedFromThis, as they hold a weak reference to themselves.
+	 *
+	 * Exclusivity is determined by the reference controller this pointer shares.  If this pointer was created by
+	 * the aliasing constructor to point at an object which is not owned by that controller (e.g. one owned by a
+	 * different shared pointer), the guarantee does not extend to that object.
+	 *
+	 * Inside an AutoRTFM transaction, references released earlier in the transaction are not dropped until it
+	 * commits, so this may return a null pointer where it would succeed outside of a transaction.
+	 *
+	 * @return  The only reference to the object, or a null pointer if there are other shared or weak references.
+	 */
+	// NOTE: The following is an Unreal extension to standard shared_ptr behavior
+	[[nodiscard]] UE_NODEBUG inline TSharedPtr<ObjectType, Mode> TryReleaseUnique()
+	{
+		if (SharedReferenceCount.IsExclusivelyOwned())
+		{
+			return MoveTemp(*this);
+		}
+
+		return TSharedPtr<ObjectType, Mode>();
+	}
+
 	///////////////////////////////////////////////////
 	// Start - intrusive TOptional<TSharedPtr> state //
 	///////////////////////////////////////////////////
@@ -1265,7 +1302,9 @@ private:
 
 	/**
 	 * Aliasing constructor used to create a shared pointer which shares its reference count with
-	 * another shared object, but pointing to a different object, typically a subobject.
+	 * another shared object, but pointing to a different object, typically a subobject.  The aliased object
+	 * is expected to have the same lifetime as the owner, i.e. it must not be owned or destroyed independently
+	 * of the shared object.
 	 *
 	 * @param  InSharedReferenceCount  The shared referencer whose reference count should be shared.
 	 * @param  InObject                The object pointer to use
@@ -1654,7 +1693,9 @@ public:
 private:
 	/**
 	 * Aliasing constructor used to create a weak pointer which shares its reference count with
-	 * another shared object, but pointing to a different object, typically a subobject.
+	 * another shared object, but pointing to a different object, typically a subobject.  The aliased object
+	 * is expected to have the same lifetime as the owner, i.e. it must not be owned or destroyed independently
+	 * of the shared object.
 	 *
 	 * @param  InWeakReferenceCount  The weak referencer whose reference count should be shared.
 	 * @param  InObject              The object pointer to use

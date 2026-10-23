@@ -141,13 +141,17 @@ class FNativeString
 		{
 			if (!SetIfNull())
 			{
-				if (!Payload.IsUnique())
+				// TryReleaseUnique ensures that accesses made through other references before they were released
+				// happen-before our writes.
+				TSharedPtr<FCopyOnWriteContents, ESPMode::ThreadSafe> Unique = Payload.TryReleaseUnique();
+				if (!Unique)
 				{
-					Payload = MakeShared<FCopyOnWriteContents, ESPMode::ThreadSafe>(Payload->String);
+					Unique = MakeShared<FCopyOnWriteContents, ESPMode::ThreadSafe>(Payload->String);
 				}
 
 				// Since we are writing to the string we need to forget any previous cached hash we stored.
-				Payload->ResetCachedHash();
+				Unique->ResetCachedHash();
+				Payload = MoveTemp(Unique);
 			}
 
 			return Payload->String;

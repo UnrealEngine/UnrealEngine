@@ -33,6 +33,7 @@
 #include "UObject/Stack.h"
 #include "UObject/UObjectArray.h"
 #include "UObject/UObjectGlobals.h"
+#include "VerseVM/VVMNativeString.h"
 #include "MyAutoRTFMTestObject.h"
 #include "Containers/Queue.h"
 #include "Containers/SharedString.h"
@@ -313,7 +314,7 @@ TEST_CASE("UECore.TIntrusiveReferenceController")
 				AutoRTFM::AbortTransaction();
 			});
 
-			REQUIRE(1 == Controller.WeakReferenceCount);
+			REQUIRE(1 == Controller.GetWeakReferenceCount());
 		}
 
 		SECTION("With Commit")
@@ -323,7 +324,7 @@ TEST_CASE("UECore.TIntrusiveReferenceController")
 				Controller.AddWeakReference();
 			});
 
-			REQUIRE(2 == Controller.WeakReferenceCount);
+			REQUIRE(2 == Controller.GetWeakReferenceCount());
 		}
 	}
 
@@ -488,7 +489,7 @@ TEST_CASE("UECore.TIntrusiveReferenceController")
 				AutoRTFM::AbortTransaction();
 			});
 
-			REQUIRE(1 == Controller->WeakReferenceCount);
+			REQUIRE(1 == Controller->GetWeakReferenceCount());
 			delete Controller;
 		}
 
@@ -2349,6 +2350,67 @@ TEST_CASE("UECore.FSharedString")
 		UE::FSharedString Compare(TEXT("WOWWEE"));
 
 		REQUIRE(Compare == Other);
+	}
+}
+
+TEST_CASE("UECore.FNativeString")
+{
+	SECTION("Write To Unique Writes In Place")
+	{
+		Verse::FNativeString Str("abc");
+		const Verse::FNativeString& ConstStr = Str;
+		const UTF8CHAR* DataBefore = GetData(ConstStr);
+
+		Str[0] = 'x';
+
+		REQUIRE(DataBefore == GetData(ConstStr));
+		REQUIRE('x' == ConstStr[0]);
+	}
+
+	SECTION("Write To Shared Copies")
+	{
+		Verse::FNativeString Str("abc");
+		Verse::FNativeString Copy = Str;
+		const Verse::FNativeString& ConstStr = Str;
+		const Verse::FNativeString& ConstCopy = Copy;
+		REQUIRE(GetData(ConstStr) == GetData(ConstCopy));
+
+		Copy[0] = 'x';
+
+		REQUIRE(GetData(ConstStr) != GetData(ConstCopy));
+		REQUIRE('a' == ConstStr[0]);
+		REQUIRE('x' == ConstCopy[0]);
+	}
+
+	SECTION("Write To Unique In Transaction")
+	{
+		Verse::FNativeString Str("abc");
+		const Verse::FNativeString& ConstStr = Str;
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			Str[0] = 'x';
+		});
+
+		REQUIRE('x' == ConstStr[0]);
+	}
+
+	SECTION("Write To Shared In Transaction With Abort")
+	{
+		Verse::FNativeString Str("abc");
+		Verse::FNativeString Copy = Str;
+		const Verse::FNativeString& ConstStr = Str;
+		const Verse::FNativeString& ConstCopy = Copy;
+
+		AutoRTFM::Testing::Abort([&]
+		{
+			Copy[0] = 'x';
+			AutoRTFM::AbortTransaction();
+		});
+
+		REQUIRE(GetData(ConstStr) == GetData(ConstCopy));
+		REQUIRE('a' == ConstStr[0]);
+		REQUIRE('a' == ConstCopy[0]);
 	}
 }
 
