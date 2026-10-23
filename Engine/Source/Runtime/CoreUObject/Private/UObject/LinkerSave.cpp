@@ -239,14 +239,29 @@ FPackageIndex FLinkerSave::MapObject(TObjectPtr<const UObject> Object, bool bVal
 				if (!bFoundDep)
 				{
 					FString PathName = GetPathName(*Found);
-
 					const bool bIsNativeDep = FPackageName::IsScriptPackage(PathName);
-					if (!bIsNativeDep)
+					if (bIsNativeDep)
 					{
-						UE_LOGF(LogLinker, Fatal, "Attempt to map an object during save that was not listed as a dependency. Saving Export %d %ls in %ls. Missing Dep on %ls %ls.",
+						// References to objects in native packages are handled correctly without a dependency.
+					}
+					else if (Object.GetOuter() == nullptr && Object.GetClass()->GetFName() == NAME_Package)
+					{
+						// The runtime loader does not handle loading packages. It could be added but has never been
+						// needed; packages can referenced by PackageName if necessary. We skip adding them as
+						// dependencies in FPackageHarvester::HarvestDependency.
+						UE_LOGF(LogLinker, Error, "Attempt to reference a UPackage* directly during save; this is invalid in cooked packages. "
+							"Encountered when saving Export %d %ls in %ls. Invalid dependency on UPackage %ls. "
+							"This will cause runtime failures and crashes when the referencer package is loaded.",
 							CurrentlySavingExport.ForDebugging(), *SavingExport.ObjectName.ToString(), *GetArchiveName(),
-							Found->IsExport() ? TEXT("Export") : TEXT("Import"), *PathName
-							);
+							*PathName);
+					}
+					else
+					{
+						UE_LOGF(LogLinker, Error, "Attempt to map an object during save that was not listed as a dependency. "
+							"Encountered when saving Export %d %ls in %ls. Missing Dep on %ls %ls. "
+							"This will cause runtime failures and crashes when the referencer package is loaded.",
+							CurrentlySavingExport.ForDebugging(), *SavingExport.ObjectName.ToString(), *GetArchiveName(),
+							Found->IsExport() ? TEXT("Export") : TEXT("Import"), *PathName);
 					}
 				}
 			}
