@@ -57,7 +57,7 @@ public class AutoRTFMModuleSettings
 				return AutoRTFMMode.Uninstrumented;
 		}
 
-		if (descriptor?.TargetAllowList?.Any() == true && !descriptor.TargetAllowList.Contains(TargetType.Server))
+		if (descriptor?.TargetAllowList is { Length: > 0 } targetAllowList && !targetAllowList.Contains(TargetType.Server))
 		{
 			return AutoRTFMMode.Uninstrumented;
 		}

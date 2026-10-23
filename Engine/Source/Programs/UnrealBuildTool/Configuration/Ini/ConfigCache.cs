@@ -296,7 +296,7 @@ namespace UnrealBuildTool
 				List<string> commandLineArgs = [.. Environment.GetCommandLineArgs()];
 				foreach (string customArg in CustomArgs)
 				{
-					if (customArg.StartsWith("-", StringComparison.InvariantCultureIgnoreCase))
+					if (customArg.StartsWith('-'))
 					{
 						commandLineArgs.Add(customArg);
 					}

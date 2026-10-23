@@ -81,6 +81,8 @@ namespace EpicGames.Core
 			}
 		}
 
+		private static readonly JsonSerializerOptions s_jsonSerializerOptions = new() { PropertyNameCaseInsensitive = true };
+
 		/// <summary>
 		/// Parses a HTTP response as a JSON object
 		/// </summary>
@@ -91,7 +93,7 @@ namespace EpicGames.Core
 		private static async Task<T> ParseJsonContentAsync<T>(HttpResponseMessage message, CancellationToken cancellationToken)
 		{
 			byte[] bytes = await message.Content.ReadAsByteArrayAsync(cancellationToken);
-			return JsonSerializer.Deserialize<T>(bytes, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
+			return JsonSerializer.Deserialize<T>(bytes, s_jsonSerializerOptions)!;
 		}
 	}
 

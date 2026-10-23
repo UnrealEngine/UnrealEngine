@@ -685,7 +685,7 @@ namespace UnrealBuildTool
 
 			// Write AutomationReferences file
 			// Write in in net core expected format
-			if (AutomationProjectFiles.Any())
+			if (AutomationProjectFiles.Count != 0)
 			{
 				XNamespace ns = XNamespace.Get("http://schemas.microsoft.com/developer/msbuild/2003");
 

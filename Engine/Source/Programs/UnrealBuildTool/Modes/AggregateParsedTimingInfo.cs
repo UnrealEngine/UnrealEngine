@@ -220,12 +220,13 @@ namespace UnrealBuildTool
 					string groupName = child.Name.Replace(match.Groups["Template"].Value, String.Format("<{0}>", String.Join(", ", templateParamSig)), StringComparison.Ordinal);
 
 					// See if we have a group for this template already. If not, add it.
-					if (!childGroups.ContainsKey(groupName))
+					if (!childGroups.TryGetValue(groupName, out List<TimingData>? value))
 					{
-						childGroups.Add(groupName, []);
+						value = [];
+						childGroups.Add(groupName, value);
 					}
 
-					childGroups[groupName].Add(child);
+					value.Add(child);
 				}
 			}
 

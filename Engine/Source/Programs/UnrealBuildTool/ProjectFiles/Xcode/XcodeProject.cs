@@ -653,12 +653,13 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		public void AddModuleForIntelliSense(UEBuildModuleCPP module, CppCompileEnvironment compileEnvironment)
 		{
 			// one batched files per module per platform
-			if (!BatchedFiles.ContainsKey(module.Rules.Target.Platform))
+			if (!BatchedFiles.TryGetValue(module.Rules.Target.Platform, out List<UnrealBatchedFiles>? value))
 			{
-				BatchedFiles[module.Rules.Target.Platform] = [];
+				value = [];
+				BatchedFiles[module.Rules.Target.Platform] = value;
 			}
-			UnrealBatchedFiles fileBatch = new(this, BatchedFiles[module.Rules.Target.Platform].Count + 1, module);
-			BatchedFiles[module.Rules.Target.Platform].Add(fileBatch);
+			UnrealBatchedFiles fileBatch = new(this, value.Count + 1, module);
+			value.Add(fileBatch);
 
 			if (compileEnvironment.ForceIncludeFiles.Count == 0)
 			{
@@ -858,9 +859,8 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 			foreach (XcodeProjectNode reference in node.References)
 			{
-				if (!writtenNodes.Contains(reference))
+				if (writtenNodes.Add(reference))
 				{
-					writtenNodes.Add(reference);
 					WriteNodeAndReferences(content, reference, logger, writtenNodes);
 				}
 			}
@@ -1408,6 +1408,8 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		// Written by ProcessFrameworks, read by WriteXcconfigFile.
 		private readonly Dictionary<string, IReadOnlyDictionary<UnrealTargetConfiguration, DirectoryReference>> _perConfigFrameworkDirs = [];
 
+		private static readonly JsonSerializerOptions s_extensionConfigSerializerOptions = new() { PropertyNameCaseInsensitive = true };
+
 		public XcodeRunTarget(XcodeProject project, string targetName, TargetType targetType, UnrealTargetPlatform platform, XcodeBuildTarget? buildTarget, XcodeProjectFile projectFile, ILogger logger)
 			: base(project.UnrealData.IsAppBundle(platform) ? XcodeTarget.Type.Run_App : XcodeTarget.Type.Run_Tool, project.UnrealData,
 				  targetName + (XcodeProjectFileGenerator.PerPlatformMode == XcodePerPlatformMode.OneWorkspacePerPlatform ? "" : $"_{platform}"))
@@ -1455,8 +1457,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 							if (File.Exists(uExtPath))
 							{
 								string jsonText = File.ReadAllText(uExtPath);
-								JsonSerializerOptions options = new() { PropertyNameCaseInsensitive = true };
-								extConfig = JsonSerializer.Deserialize<ExtensionConfig>(jsonText, options);
+								extConfig = JsonSerializer.Deserialize<ExtensionConfig>(jsonText, s_extensionConfigSerializerOptions);
 								if (extConfig == null)
 								{
 									logger.LogWarning("Error loading extension '{Name}.uappex' file. Skipping Extension...", di.Name);
@@ -3137,7 +3138,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				if (platform != null)
 				{
 					// Per platform project, check if we have files to index for that platform
-					if (unrealData.BatchedFiles.ContainsKey(platform.Value) && unrealData.BatchedFiles[platform.Value].Count > 0)
+					if (unrealData.BatchedFiles.TryGetValue(platform.Value, out List<UnrealBatchedFiles>? value) && value.Count > 0)
 					{
 						XcodeIndexTarget indexTarget = new(this, platform.Value);
 						References.Add(indexTarget);

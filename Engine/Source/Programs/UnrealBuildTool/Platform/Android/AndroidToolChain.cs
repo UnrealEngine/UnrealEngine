@@ -329,7 +329,7 @@ namespace UnrealBuildTool
 			if (ndkVersion.Contains('-', StringComparison.Ordinal))
 			{
 				int version;
-				if (Int32.TryParse(ndkVersion.Substring(ndkVersion.LastIndexOf('-') + 1), out version))
+				if (Int32.TryParse(ndkVersion.AsSpan(ndkVersion.LastIndexOf('-') + 1), out version))
 				{
 					if (version > ndkVersionInt)
 					{
@@ -398,7 +398,7 @@ namespace UnrealBuildTool
 			if (ApiString.Contains('-', StringComparison.Ordinal))
 			{
 				int version;
-				if (Int32.TryParse(ApiString.Substring(ApiString.LastIndexOf('-') + 1), out version))
+				if (Int32.TryParse(ApiString.AsSpan(ApiString.LastIndexOf('-') + 1), out version))
 				{
 					return (version >= minPlatform && version <= maxPlatform);
 				}
@@ -1456,7 +1456,7 @@ namespace UnrealBuildTool
 
 			// fix the executable (replace the last -ar with -strip and keep any extension)
 			int arIndex = stripExe.LastIndexOf("-ar", StringComparison.Ordinal);
-			stripExe = stripExe.Substring(0, arIndex) + "-strip" + stripExe.Substring(arIndex + 3);
+			stripExe = String.Concat(stripExe.AsSpan(0, arIndex), "-strip", stripExe.AsSpan(arIndex + 3));
 			return stripExe;
 		}
 

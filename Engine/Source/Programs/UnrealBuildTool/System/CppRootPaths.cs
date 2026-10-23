@@ -313,7 +313,7 @@ namespace UnrealBuildTool
 			{
 				if (reference.IsUnderDirectory(vfs))
 				{
-					return new(local.FullName + reference.FullName.Substring(vfs.FullName.Length));
+					return new(String.Concat(local.FullName, reference.FullName.AsSpan(vfs.FullName.Length)));
 				}
 			}
 
@@ -321,7 +321,7 @@ namespace UnrealBuildTool
 			{
 				if (reference.IsUnderDirectory(vfs))
 				{
-					return new(local.FullName + reference.FullName.Substring(vfs.FullName.Length));
+					return new(String.Concat(local.FullName, reference.FullName.AsSpan(vfs.FullName.Length)));
 				}
 			}
 
@@ -389,7 +389,7 @@ namespace UnrealBuildTool
 				writer.WriteArrayEnd();
 			}
 
-			if (Extras.Any())
+			if (Extras.Count != 0)
 			{
 				writer.WriteArrayStart("Extras");
 				foreach (KeyValuePair<string, (DirectoryReference vfs, DirectoryReference local)> item in Extras)
@@ -402,7 +402,7 @@ namespace UnrealBuildTool
 				writer.WriteArrayEnd();
 			}
 
-			if (FolderNames.Any())
+			if (FolderNames.Count != 0)
 			{
 				writer.WriteArrayStart("Names");
 				foreach (KeyValuePair<CppRootPathFolder, string> item in FolderNames)

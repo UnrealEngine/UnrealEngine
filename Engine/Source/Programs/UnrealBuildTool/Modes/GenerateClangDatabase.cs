@@ -127,7 +127,7 @@ namespace UnrealBuildTool
 						Utils.ExecuteCustomBuildSteps(makefile.PreBuildScripts, Logger);
 
 						// Execute code generation actions
-						if (prerequisiteActions.Any())
+						if (prerequisiteActions.Count != 0)
 						{
 							Logger.LogInformation("Executing actions that produce source files...");
 							ActionGraph.CreateDirectoriesForProducedItems(prerequisiteActions);

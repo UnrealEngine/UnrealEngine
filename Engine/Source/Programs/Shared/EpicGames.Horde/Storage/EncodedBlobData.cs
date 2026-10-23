@@ -20,7 +20,7 @@ namespace EpicGames.Horde.Storage
 			Initial,
 		}
 
-		static readonly Version s_currentVersion = Enum.GetValues(typeof(Version)).Cast<Version>().Max();
+		static readonly Version s_currentVersion = Enum.GetValues<Version>().Max();
 
 		readonly struct LocatorCollection : IReadOnlyList<BlobLocator>
 		{

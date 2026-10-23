@@ -2240,8 +2240,8 @@ namespace UnrealBuildTool
 				VCCompileAction compileAction = new(baseCompileAction);
 				compileAction.SourceFile = sourceFile;
 
-				bool isPlainCFile = Path.GetExtension(sourceFile.AbsolutePath).ToUpperInvariant() == ".C";
-				bool isHeaderFile = Path.GetExtension(sourceFile.AbsolutePath).ToUpperInvariant() == ".H";
+				bool isPlainCFile = Path.GetExtension(sourceFile.AbsolutePath).Equals(".C", StringComparison.OrdinalIgnoreCase);
+				bool isHeaderFile = Path.GetExtension(sourceFile.AbsolutePath).Equals(".H", StringComparison.OrdinalIgnoreCase);
 
 				if (CompileEnvironment.PrecompiledHeaderAction == PrecompiledHeaderAction.Create)
 				{

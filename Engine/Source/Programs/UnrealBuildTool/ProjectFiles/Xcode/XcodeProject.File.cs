@@ -363,14 +363,14 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				string compileFlags = "";
 				if (pair.Value.Count > 0)
 				{
-					if (pair.Value.ContainsKey(platform.Value))
+					if (pair.Value.TryGetValue(platform.Value, out FileReference? responseFile))
 					{
-						compileFlags = $" settings = {{COMPILER_FLAGS = \"@{pair.Value[platform.Value].FullName}\"; }};";
+						compileFlags = $" settings = {{COMPILER_FLAGS = \"@{responseFile.FullName}\"; }};";
 					}
-					else if (pair.Value.ContainsKey(UnrealTargetPlatform.Mac))
+					else if (pair.Value.TryGetValue(UnrealTargetPlatform.Mac, out FileReference? macResponseFile))
 					{
 						// We don't have the correct response file for this platform, fall back to use the Mac version
-						compileFlags = $" settings = {{COMPILER_FLAGS = \"@{pair.Value[UnrealTargetPlatform.Mac].FullName}\"; }};";
+						compileFlags = $" settings = {{COMPILER_FLAGS = \"@{macResponseFile.FullName}\"; }};";
 					}
 				}
 				
@@ -595,7 +595,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				currentPath += part;
 
 				XcodeFileGroup currentGroup;
-				if (!currentSubGroups.ContainsKey(currentPath))
+				if (!currentSubGroups.TryGetValue(currentPath, out XcodeFileGroup? value))
 				{
 					// we only want files under the project/engine dir, we have to make external references to other files, otherwise the grouping gets all broken
 					if (!directoryPath.IsUnderDirectory(RootDirectory))
@@ -612,7 +612,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				}
 				else
 				{
-					currentGroup = currentSubGroups[currentPath];
+					currentGroup = value;
 				}
 
 				if (currentPath == absolutePath)

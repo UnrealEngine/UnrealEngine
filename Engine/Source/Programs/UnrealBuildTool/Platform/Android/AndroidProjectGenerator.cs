@@ -197,7 +197,7 @@ namespace UnrealBuildTool
 				Out.Append("    <AndroidLldbStartupCommands>");
 				Out.Append($"command script import \"{Path.Combine(Unreal.EngineDirectory.FullName, "Extras", "LLDBDataFormatters", "UEDataFormatters_2ByteChars.py")}\";");
 				Out.AppendJoin(';', sourceFileMap.Select(from_to => $"setting append target.source-map {from_to.Key} {from_to.Value}"));
-				Out.Append(sourceFileMap.Any() ? ";" : "");
+				Out.Append(sourceFileMap.Count != 0 ? ";" : "");
 				Out.AppendLine($"$(AndroidLldbStartupCommands)</AndroidLldbStartupCommands>");
 				VCUserFileSettings.PatchProperty("AndroidLldbStartupCommands");
 

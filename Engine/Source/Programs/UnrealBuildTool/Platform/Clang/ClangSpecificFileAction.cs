@@ -47,13 +47,13 @@ namespace UnrealBuildTool
 
 			// Keep track of all specific files, so the output file can be renamed if there's a naming conflict
 			string filename = $"SingleFile/{SourceFile.Name}";
-			if (!_singleFiles.ContainsKey(SourceFile.Name))
+			if (!_singleFiles.TryGetValue(SourceFile.Name, out List<FileItem>? value))
 			{
 				_singleFiles[SourceFile.Name] = [];
 			}
 			else
 			{
-				filename = $"SingleFile/{Path.GetFileNameWithoutExtension(SourceFile.Name)}{_singleFiles[SourceFile.Name].Count}{Path.GetExtension(SourceFile.Name)}";
+				filename = $"SingleFile/{Path.GetFileNameWithoutExtension(SourceFile.Name)}{value.Count}{Path.GetExtension(SourceFile.Name)}";
 			}
 			_singleFiles[SourceFile.Name].Add(SourceFile);
 

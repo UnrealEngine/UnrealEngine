@@ -547,12 +547,12 @@ namespace UnrealBuildTool
 								if (!actionIsNonCyclical.ContainsKey(producingAction))
 								{
 									actionOnlyDependsOnNonCyclicalActions = false;
-									if (!cyclicActions.ContainsKey(action))
+									if (!cyclicActions.TryGetValue(action, out List<LinkedAction>? cyclicPrerequisite))
 									{
-										cyclicActions.Add(action, []);
+										cyclicPrerequisite = [];
+										cyclicActions.Add(action, cyclicPrerequisite);
 									}
 
-									List<LinkedAction> cyclicPrerequisite = cyclicActions[action];
 									if (!cyclicPrerequisite.Contains(producingAction))
 									{
 										cyclicPrerequisite.Add(producingAction);
@@ -608,9 +608,9 @@ namespace UnrealBuildTool
 						}
 
 						cycleDescription += "\tDepends on cyclic actions:\n";
-						if (cyclicActions.ContainsKey(action))
+						if (cyclicActions.TryGetValue(action, out List<LinkedAction>? value))
 						{
-							foreach (LinkedAction cyclicPrerequisiteAction in cyclicActions[action])
+							foreach (LinkedAction cyclicPrerequisiteAction in value)
 							{
 								if (cyclicActions.ContainsKey(cyclicPrerequisiteAction))
 								{

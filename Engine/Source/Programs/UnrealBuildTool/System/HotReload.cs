@@ -834,7 +834,7 @@ namespace UnrealBuildTool
 				}
 				if (suffixEndIdx == fileName.Length || fileName[suffixEndIdx] == '-' || fileName[suffixEndIdx] == '.')
 				{
-					fileName = fileName.Substring(0, nameEndIdx) + fileName.Substring(suffixEndIdx);
+					fileName = String.Concat(fileName.AsSpan(0, nameEndIdx), fileName.AsSpan(suffixEndIdx));
 				}
 			}
 
@@ -863,7 +863,7 @@ namespace UnrealBuildTool
 				}
 				else if ((idx == 0 || !IsBaseFileNameCharacter(text[idx - 1])) && (idx + oldFileName.Length == text.Length || !IsBaseFileNameCharacter(text[idx + oldFileName.Length])))
 				{
-					text = text.Substring(0, idx) + newFileName + text.Substring(idx + oldFileName.Length);
+					text = String.Concat(text.AsSpan(0, idx), newFileName, text.AsSpan(idx + oldFileName.Length));
 					startIdx = idx + newFileName.Length;
 				}
 				else
@@ -1003,7 +1003,7 @@ namespace UnrealBuildTool
 								FileItem oldSourceDependencyFileItem = action.ProducedItems.First(x => x.Location == oldSourceDependencyFile);
 								newAction.ProducedItems.Remove(oldSourceDependencyFileItem);
 
-								FileReference newSourceDependencyFile = new(oldSourceDependencyFile.FullName.Substring(0, oldSourceDependencyFile.FullName.Length - extension.Length) + extraExt + extension);
+								FileReference newSourceDependencyFile = new(String.Concat(oldSourceDependencyFile.FullName.AsSpan(0, oldSourceDependencyFile.FullName.Length - extension.Length), extraExt, extension));
 								FileItem newSourceDependencyFileItem = FileItem.GetItemByFileReference(newSourceDependencyFile);
 								newAction.ProducedItems.Add(newSourceDependencyFileItem);
 								newAction.DependencyListFile = newSourceDependencyFileItem;
@@ -1146,13 +1146,13 @@ namespace UnrealBuildTool
 				newAction.StatusDescription = ReplaceBaseFileName(action.StatusDescription, originalFileNameWithoutExtension, newFileNameWithoutExtension);
 
 				// Keep track of the file names, so we can fix up response files afterwards.
-				if (!originalFileNameAndNewFileNameList_NoExtensions.ContainsKey(originalFileNameWithoutExtension))
+				if (!originalFileNameAndNewFileNameList_NoExtensions.TryGetValue(originalFileNameWithoutExtension, out string? value))
 				{
 					originalFileNameAndNewFileNameList_NoExtensions[originalFileNameWithoutExtension] = newFileNameWithoutExtension;
 				}
-				else if (originalFileNameAndNewFileNameList_NoExtensions[originalFileNameWithoutExtension] != newFileNameWithoutExtension)
+				else if (value != newFileNameWithoutExtension)
 				{
-					throw new BuildException("Unexpected conflict in renaming files; {0} maps to {1} and {2}", originalFileNameWithoutExtension, originalFileNameAndNewFileNameList_NoExtensions[originalFileNameWithoutExtension], newFileNameWithoutExtension);
+					throw new BuildException("Unexpected conflict in renaming files; {0} maps to {1} and {2}", originalFileNameWithoutExtension, value, newFileNameWithoutExtension);
 				}
 			}
 

@@ -108,7 +108,7 @@ namespace UnrealBuildTool
 			Dictionary<string, AvailableConfiguration>? projectGenerationDescriptionData = ReadProjectGenerateDescriptionFilePath()?.Targets;
 			using ProgressWriter progress = new("Writing project files...", true, Logger);
 			List<ProjectFile> projectsToGenerate = [.. GeneratedProjectFiles];
-			if (_projectNames.Any())
+			if (_projectNames.Count != 0)
 			{
 				projectsToGenerate = [.. projectsToGenerate.Where(project =>
 					_projectNames.Contains(project.ProjectFilePath.GetFileNameWithoutAnyExtensions()))];
@@ -117,7 +117,7 @@ namespace UnrealBuildTool
 			int totalProjectFileCount = projectsToGenerate.Count;
 
 			HashSet<UnrealTargetPlatform> platformsToGenerate = [.. SupportedPlatforms];
-			if (_platforms.Any())
+			if (_platforms.Count != 0)
 			{
 				platformsToGenerate.IntersectWith(_platforms);
 			}
@@ -129,7 +129,7 @@ namespace UnrealBuildTool
 			})];
 
 			HashSet<UnrealTargetConfiguration> configurationsToGenerate = [.. SupportedConfigurations];
-			if (_targetConfigurations.Any())
+			if (_targetConfigurations.Count != 0)
 			{
 				configurationsToGenerate.IntersectWith(_targetConfigurations);
 			}
@@ -152,7 +152,7 @@ namespace UnrealBuildTool
 
 				foreach (ProjectTarget target in currentProject.ProjectTargets.OfType<ProjectTarget>())
 				{
-					if (!_targetTypes.Any() || (target.TargetRules != null && _targetTypes.Contains(target.TargetRules.Type)))
+					if (_targetTypes.Count == 0 || (target.TargetRules != null && _targetTypes.Contains(target.TargetRules.Type)))
 					{
 						// Ignore errors.
 						WriteVCProjectFileForTarget(currentProject.RootPath, target, vcFormat, filteredPlatforms, configurations, PlatformProjectGenerators, projectGenerationDescriptionData, Logger);
@@ -201,11 +201,7 @@ namespace UnrealBuildTool
 			{
 				Targets = availableConfigurations,
 			};
-			JsonSerializer.Serialize(stream, result, options: new JsonSerializerOptions()
-			{
-				PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-				WriteIndented = _minimize == JsonWriterStyle.Readable,
-			});
+			JsonSerializer.Serialize(stream, result, options: VSWorkspaceProjectFile.GetJsonSerializerOptions(_minimize));
 
 			return true;
 		}
@@ -322,11 +318,7 @@ namespace UnrealBuildTool
 				};
 
 				using FileStream stream = new(primaryProjectFile.FullName, FileMode.Create, FileAccess.Write);
-				JsonSerializer.Serialize(stream, result, new JsonSerializerOptions
-				{
-					PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-					WriteIndented = _minimize == JsonWriterStyle.Readable,
-				});
+				JsonSerializer.Serialize(stream, result, VSWorkspaceProjectFile.GetJsonSerializerOptions(_minimize));
 			}
 			catch (Exception ex)
 			{
@@ -351,10 +343,7 @@ namespace UnrealBuildTool
 			}
 
 			using FileStream stream = new(_targetDescriptionFile, FileMode.Open, FileAccess.Read);
-			return JsonSerializer.Deserialize<AvailableTargetsConfigurations>(stream, new JsonSerializerOptions
-			{
-				PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-			});
+			return JsonSerializer.Deserialize<AvailableTargetsConfigurations>(stream, VSWorkspaceProjectFile.GetJsonSerializerOptions(_minimize));
 		}
 
 		private static readonly Dictionary<string, string> s_nodesToUpdate = new()

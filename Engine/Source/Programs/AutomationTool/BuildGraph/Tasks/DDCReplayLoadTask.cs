@@ -119,7 +119,7 @@ namespace AutomationTool.Tasks
 
 			string commonArgs = String.Format("{0}CreateCache {1}{2}", projectFile != null ? $"{projectFile.FullName} " : "", _parameters.Arguments, CommandUtils.IsBuildMachine ? " -buildmachine" : "");
 
-			if (_parameters.DDCReplayFile.StartsWith("#", StringComparison.OrdinalIgnoreCase))
+			if (_parameters.DDCReplayFile.StartsWith('#'))
 			{
 				HashSet<FileReference> files = ResolveFilespec(Unreal.RootDirectory, _parameters.DDCReplayFile, tagNameToFileSet);
 				foreach (FileReference file in files)

@@ -106,6 +106,14 @@ namespace AutomationTool.Tasks
 	[TaskElement("ZenImportOplog", typeof(ZenImportOplogTaskParameters))]
 	public class ZenImportOplogTask : BgTaskImpl
 	{
+		private static readonly JsonSerializerOptions s_projectStoreSerializerOptions = new()
+		{
+			AllowTrailingCommas = true,
+			ReadCommentHandling = JsonCommentHandling.Skip,
+			PropertyNameCaseInsensitive = true,
+			Converters = { new JsonStringEnumConverter() }
+		};
+
 		readonly ZenImportOplogTaskParameters _parameters;
 
 		FileReference _projectFile;
@@ -130,7 +138,7 @@ namespace AutomationTool.Tasks
 			SnapshotStorageType importMethod = SnapshotStorageType.Invalid;
 			if (!String.IsNullOrEmpty(_parameters.ImportType))
 			{
-				importMethod = (SnapshotStorageType)Enum.Parse(typeof(SnapshotStorageType), _parameters.ImportType);
+				importMethod = Enum.Parse<SnapshotStorageType>(_parameters.ImportType);
 			}
 
 			_projectFile = _parameters.Project;
@@ -221,16 +229,8 @@ namespace AutomationTool.Tasks
 				OplogId = _parameters.OplogName
 			};
 
-			JsonSerializerOptions serializerOptions = new JsonSerializerOptions
-			{
-				AllowTrailingCommas = true,
-				ReadCommentHandling = JsonCommentHandling.Skip,
-				PropertyNameCaseInsensitive = true
-			};
-			serializerOptions.Converters.Add(new JsonStringEnumConverter());
-
 			FileReference projectStoreFile = FileReference.Combine(platformCookedDirectory, "ue.projectstore");
-			File.WriteAllText(projectStoreFile.FullName, JsonSerializer.Serialize(projectStore, serializerOptions), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+			File.WriteAllText(projectStoreFile.FullName, JsonSerializer.Serialize(projectStore, s_projectStoreSerializerOptions), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
 		}
 
 		private void ImportFromCloud(FileReference zenExe)

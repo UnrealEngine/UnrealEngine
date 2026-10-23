@@ -294,10 +294,7 @@ namespace UnrealBuildTool
 			{
 				lock (_propertiesToPatchContainer)
 				{
-					if (!_propertiesToPatchContainer.Contains(propertyName))
-					{
-						_propertiesToPatchContainer.Add(propertyName);
-					}
+					_propertiesToPatchContainer.Add(propertyName);
 
 					if (preserveExistingValue && !_propertiesToPatchOrderButPreserveValueContainer.Contains(propertyName))
 					{

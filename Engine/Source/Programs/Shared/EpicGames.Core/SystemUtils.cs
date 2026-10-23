@@ -393,7 +393,7 @@ public static class SystemUtils
 		else if (OperatingSystem.IsMacOS())
 		{
 			const int HOST_VM_INFO64 = 4;
-			int hostVmInfo64Count = Marshal.SizeOf(typeof(VmStatistics64)) / 4;
+			int hostVmInfo64Count = Marshal.SizeOf<VmStatistics64>() / 4;
 			uint structSize = (uint)hostVmInfo64Count;
 			IntPtr host = mach_host_self();
 			if (host_statistics64(host, HOST_VM_INFO64, out VmStatistics64 vmStats, ref structSize) == 0)

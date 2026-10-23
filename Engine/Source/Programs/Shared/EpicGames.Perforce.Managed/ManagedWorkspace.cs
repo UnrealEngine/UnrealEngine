@@ -179,7 +179,7 @@ namespace EpicGames.Perforce.Managed
 		/// <summary>
 		/// The current revision number for cache archives.
 		/// </summary>
-		static int CurrentVersion { get; } = Enum.GetValues(typeof(ManagedWorkspaceVersion)).Cast<int>().Max();
+		static int CurrentVersion { get; } = Enum.GetValues<ManagedWorkspaceVersion>().Cast<int>().Max();
 
 		/// <summary>
 		/// File format version for untracked state file
@@ -1533,7 +1533,7 @@ namespace EpicGames.Perforce.Managed
 				// If there are any files, revert them
 				if (openedFilesResponse.Count != 0)
 				{
-					await perforceClient.RevertAsync(-1, null, RevertOptions.KeepWorkspaceFiles, new[] { "//..." }, cancellationToken);
+					await perforceClient.RevertAsync(-1, null, RevertOptions.KeepWorkspaceFiles, "//...", cancellationToken);
 				}
 
 				// Find all the open changes
@@ -1664,7 +1664,7 @@ namespace EpicGames.Perforce.Managed
 				digest
 			}
 
-			public static readonly string[] FieldNames = Enum.GetNames(typeof(Field));
+			public static readonly string[] FieldNames = Enum.GetNames<Field>();
 			public static readonly Utf8String[] Utf8FieldNames = Array.ConvertAll(FieldNames, x => new Utf8String(x));
 
 			public PerforceValue[] Values { get; } = new PerforceValue[FieldNames.Length];
@@ -1833,7 +1833,7 @@ namespace EpicGames.Perforce.Managed
 				digest
 			}
 
-			public static readonly string[] FieldNames = Enum.GetNames(typeof(Field));
+			public static readonly string[] FieldNames = Enum.GetNames<Field>();
 			public static readonly Utf8String[] Utf8FieldNames = Array.ConvertAll(FieldNames, x => new Utf8String(x));
 
 			public PerforceValue[] Values { get; } = new PerforceValue[FieldNames.Length];

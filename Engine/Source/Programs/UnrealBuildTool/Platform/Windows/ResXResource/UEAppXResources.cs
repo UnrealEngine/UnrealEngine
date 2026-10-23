@@ -358,7 +358,7 @@ namespace UnrealBuildTool
 		private List<FileReference> CopyFilesToOutput(DirectoryReference outputDirectory)
 		{
 			List<FileReference> updatedFiles = [];
-			if (!_filesToCopy.Any())
+			if (_filesToCopy.Count == 0)
 			{
 				return updatedFiles;
 			}
@@ -492,7 +492,7 @@ namespace UnrealBuildTool
 			List<FileReference> updatedFilePaths = CopyFilesToOutput(OutputDirectory);
 			FileReference targetResourceIndexFile = FileReference.Combine(OutputDirectory, "resources.pri");
 
-			if (hadStaleResources || updatedFilePaths.Any() || !FileReference.Exists(targetResourceIndexFile))
+			if (hadStaleResources || updatedFilePaths.Count != 0 || !FileReference.Exists(targetResourceIndexFile))
 			{
 				// Create resource index configuration
 				FileReference resourceConfigFile = FileReference.Combine(IntermediateDirectory, "priconfig.xml");
@@ -552,7 +552,7 @@ namespace UnrealBuildTool
 			}
 
 			// Report if nothing was changed
-			if (!hadStaleResources && !updatedFilePaths.Any())
+			if (!hadStaleResources && updatedFilePaths.Count == 0)
 			{
 				_logger.LogDebug($"Manifest resource files are up to date");
 			}

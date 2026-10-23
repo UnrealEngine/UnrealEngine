@@ -38,9 +38,8 @@ namespace UnrealBuildTool
 			base.ValidateTarget(Target);
 
 			// make sure we add Metal, in case base class got it wrong
-			if (Target.GlobalDefinitions.Contains("HAS_METAL=0"))
+			if (Target.GlobalDefinitions.Remove("HAS_METAL=0"))
 			{
-				Target.GlobalDefinitions.Remove("HAS_METAL=0");
 				Target.GlobalDefinitions.Add("HAS_METAL=1");
 				Target.ExtraModuleNames.Add("MetalRHI");
 			}

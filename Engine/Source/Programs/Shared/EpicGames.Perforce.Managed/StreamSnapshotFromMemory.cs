@@ -142,8 +142,8 @@ namespace EpicGames.Perforce.Managed
 			byte[] data = writer.ToByteArray();
 			using (FileStream outputStream = FileReference.Open(outputFile, FileMode.Create, FileAccess.Write, FileShare.Read))
 			{
-				await outputStream.WriteAsync(s_currentSignature, 0, s_currentSignature.Length);
-				await outputStream.WriteAsync(data, 0, data.Length);
+				await outputStream.WriteAsync(s_currentSignature);
+				await outputStream.WriteAsync(data);
 			}
 		}
 	}

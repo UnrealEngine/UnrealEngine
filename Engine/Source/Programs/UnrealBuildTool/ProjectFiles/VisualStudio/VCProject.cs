@@ -346,7 +346,7 @@ namespace UnrealBuildTool
 			bool deployByDefault = false;
 
 			// Programs are built in editor configurations (since the editor is like a desktop program too) and game configurations (since we omit the "game" qualification in the configuration name).
-			bool isProgramProject = ProjectTargets.Any() && ProjectTargets[0].TargetRules != null && ProjectTargets[0].TargetRules!.Type == TargetType.Program;
+			bool isProgramProject = ProjectTargets.Count != 0 && ProjectTargets[0].TargetRules != null && ProjectTargets[0].TargetRules!.Type == TargetType.Program;
 			{
 				// Get the target type we expect to find for this project
 				TargetType targetConfigurationName = ProjectParams.ProjectTargetType;

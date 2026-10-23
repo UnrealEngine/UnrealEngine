@@ -70,7 +70,7 @@ namespace EpicGames.Horde.Symbols
 			const int OffsetOf_IMAGE_DOS_HEADER_LfaNew = 0x3c;
 
 			byte[] dosHeader = new byte[SizeOf_IMAGE_DOS_HEADER];
-			if (await stream.ReadAsync(dosHeader, 0, dosHeader.Length, cancellationToken) != dosHeader.Length)
+			if (await stream.ReadAsync(dosHeader, cancellationToken) != dosHeader.Length)
 			{
 				return null;
 			}
@@ -91,7 +91,7 @@ namespace EpicGames.Horde.Symbols
 			const int OffsetOf_IMAGE_NT_HEADERS_SizeOfImage = 80;
 
 			byte[] ntHeader = new byte[SizeOf_IMAGE_NT_HEADERS];
-			if (await stream.ReadAsync(ntHeader, 0, ntHeader.Length, cancellationToken) != ntHeader.Length)
+			if (await stream.ReadAsync(ntHeader, cancellationToken) != ntHeader.Length)
 			{
 				return null;
 			}

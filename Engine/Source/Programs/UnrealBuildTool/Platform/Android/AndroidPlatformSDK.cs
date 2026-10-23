@@ -449,7 +449,7 @@ namespace UnrealBuildTool
 					// JAVA_VERSION="17.0.6"
 					int versionStartIndex = lineContents.IndexOf('\"', StringComparison.Ordinal);
 					int versionStopIndex = lineContents.IndexOf('.', StringComparison.Ordinal);
-					_ = Int32.TryParse(lineContents.Substring(versionStartIndex, versionStopIndex - versionStartIndex), out javaVersion);
+					_ = Int32.TryParse(lineContents.AsSpan(versionStartIndex, versionStopIndex - versionStartIndex), out javaVersion);
 					break;
 				}
 			}

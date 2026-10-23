@@ -115,7 +115,7 @@ namespace EpicGames.Core
 				else
 				{
 					// Replace the variable, or skip past it
-					result = result.Substring(0, idx) + value + result.Substring(endIdx + 1);
+					result = String.Concat(result.AsSpan(0, idx), value, result.AsSpan(endIdx + 1));
 
 					// Make sure we skip over the expanded variable; we don't want to recurse on it.
 					idx += value.Length;
@@ -819,7 +819,7 @@ namespace EpicGames.Core
 		{
 			if (text.Length > maxLength)
 			{
-				text = text.Substring(0, maxLength - 3) + "...";
+				text = String.Concat(text.AsSpan(0, maxLength - 3), "...");
 			}
 			return text;
 		}

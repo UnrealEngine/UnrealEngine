@@ -415,7 +415,7 @@ namespace AutomationTool
 				DirectoryReference baseDir = DirectoryReference.Combine(defaultDirectory, pattern.Substring(0, lastDirectoryIdx + 1));
 
 				// Construct the absolute include pattern to match against, re-inserting the resolved base directory to construct a canonical path.
-				string includePattern = baseDir.FullName.TrimEnd(new char[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar }) + "/" + pattern.Substring(lastDirectoryIdx + 1);
+				string includePattern = String.Concat(baseDir.FullName.TrimEnd(new char[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar }), "/", pattern.AsSpan(lastDirectoryIdx + 1));
 
 				// Construct a filter and apply it to the directory
 				if (DirectoryReference.Exists(baseDir))

@@ -31,8 +31,7 @@ namespace UnrealBuildTool
 			// Find an argument with the given name.
 			for (ArgumentIndex = 0; ArgumentIndex < Arguments.Length; ArgumentIndex++)
 			{
-				string argument = Arguments[ArgumentIndex].ToUpperInvariant();
-				if (argument == FlagName.ToUpperInvariant())
+				if (Arguments[ArgumentIndex].Equals(FlagName, StringComparison.OrdinalIgnoreCase))
 				{
 					return true;
 				}
@@ -122,7 +121,7 @@ namespace UnrealBuildTool
 				}
 
 				// Replace the variable, or skip past it
-				result = result.Substring(0, idx) + value + result.Substring(endIdx + 1);
+				result = String.Concat(result.AsSpan(0, idx), value, result.AsSpan(endIdx + 1));
 			}
 			return result;
 		}
@@ -772,7 +771,7 @@ namespace UnrealBuildTool
 					return InPath;
 				}
 
-				localString = localString.Substring(0, previousSeparatorIndex) + localString.Substring(index + parentDirLength);
+				localString = String.Concat(localString.AsSpan(0, previousSeparatorIndex), localString.AsSpan(index + parentDirLength));
 			}
 
 			localString = localString.Replace("./", "", StringComparison.Ordinal);

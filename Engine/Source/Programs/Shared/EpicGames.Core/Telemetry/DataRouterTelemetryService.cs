@@ -534,6 +534,8 @@ namespace EpicGames.Core.Telemetry
 			return await Task.Run(async () => await HttpClient.SendAsync(headRequest));
 		}
 
+		private static readonly JsonSerializerOptions s_dryRunSerializerOptions = new() { WriteIndented = true };
+
 		/// <summary>
 		/// Async function to flush events
 		/// </summary>
@@ -560,7 +562,7 @@ namespace EpicGames.Core.Telemetry
 			{
 				foreach (KeyValuePair<string, DataRouterPost> postData in posts)
 				{
-					Logger.LogInformation("curl -H 'Content-Type: application/json' \\\n-H 'User-Agent:{UserAgent}' \\\n-X POST \\\n -d '{Data}' \\\n{Key}", HttpClient.DefaultRequestHeaders.UserAgent, JsonSerializer.Serialize(postData.Value, new JsonSerializerOptions { WriteIndented = true }), postData.Key);
+					Logger.LogInformation("curl -H 'Content-Type: application/json' \\\n-H 'User-Agent:{UserAgent}' \\\n-X POST \\\n -d '{Data}' \\\n{Key}", HttpClient.DefaultRequestHeaders.UserAgent, JsonSerializer.Serialize(postData.Value, s_dryRunSerializerOptions), postData.Key);
 				}
 
 				return;

@@ -1114,7 +1114,7 @@ namespace AutomationTool
 
 			zipThreads.ForEach(thread => thread.Join());
 
-			if (zipFiles.Any() && !String.IsNullOrWhiteSpace(stagingDir?.FullName))
+			if (!zipFiles.IsEmpty && !String.IsNullOrWhiteSpace(stagingDir?.FullName))
 			{
 				try
 				{

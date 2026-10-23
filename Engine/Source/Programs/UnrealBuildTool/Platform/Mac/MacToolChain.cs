@@ -362,7 +362,7 @@ namespace UnrealBuildTool
 						int engineDirStrIndex = libraryDir.IndexOf("Engine", StringComparison.Ordinal);
 						if (engineDirStrIndex >= 0)
 						{
-							linkArguments.Add("-rpath \"@executable_path/../../../../../../" + libraryDir.Substring(engineDirStrIndex) + "\"");
+							linkArguments.Add(String.Concat("-rpath \"@executable_path/../../../../../../", libraryDir.AsSpan(engineDirStrIndex), "\""));
 						}
 					}
 				}
@@ -709,10 +709,7 @@ namespace UnrealBuildTool
 				Dictionary<string, bool> allFrameworks = [];
 				foreach (string framework in linkEnvironment.Frameworks)
 				{
-					if (!allFrameworks.ContainsKey(framework))
-					{
-						allFrameworks.Add(framework, false);
-					}
+					allFrameworks.TryAdd(framework, false);
 				}
 				foreach (UEBuildFramework framework in linkEnvironment.AdditionalFrameworks)
 				{
@@ -729,10 +726,7 @@ namespace UnrealBuildTool
 				}
 				foreach (string framework in linkEnvironment.WeakFrameworks)
 				{
-					if (!allFrameworks.ContainsKey(framework))
-					{
-						allFrameworks.Add(framework, true);
-					}
+					allFrameworks.TryAdd(framework, true);
 				}
 
 				foreach (KeyValuePair<string, bool> framework in allFrameworks)

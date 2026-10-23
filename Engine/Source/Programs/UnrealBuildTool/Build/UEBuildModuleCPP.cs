@@ -545,11 +545,13 @@ namespace UnrealBuildTool
 				foreach (FileItem inputFile in inputFiles.AllCompiledFiles)
 				{
 					string name = inputFile.Name.ToUpperInvariant();
-					if (!nameToPath.ContainsKey(name))
+					if (!nameToPath.TryGetValue(name, out List<FileItem>? value))
 					{
-						nameToPath.Add(name, []);
+						value = [];
+						nameToPath.Add(name, value);
 					}
-					nameToPath[name].Add(inputFile);
+
+					value.Add(inputFile);
 				}
 				IEnumerable<KeyValuePair<string, List<FileItem>>> fileConflicts = nameToPath.Where(item => item.Value.Count > 1);
 				if (fileConflicts.Any())
@@ -692,7 +694,7 @@ namespace UnrealBuildTool
 						string fileName = file.Name;
 						if (fileName.EndsWith(".gen.cpp", System.StringComparison.Ordinal))
 						{
-							string key = prefix + fileName.Substring(0, fileName.Length - ".gen.cpp".Length);
+							string key = String.Concat(prefix, fileName.AsSpan(0, fileName.Length - ".gen.cpp".Length));
 							generatedFiles.Add(key, file);
 						}
 						else if (generatedCPPCompileEnvironment.FileMatchesExtraGeneratedCPPTypes(fileName))
@@ -714,11 +716,13 @@ namespace UnrealBuildTool
 							string key = prefix + listOfInlinedGenCppsItem;
 							if (generatedFiles.Remove(key, out FileItem? foundGenCppFile))
 							{
-								if (!cppCompileEnvironment.FileInlineSourceMap.ContainsKey(cppFileItem))
+								if (!cppCompileEnvironment.FileInlineSourceMap.TryGetValue(cppFileItem, out HashSet<FileItem>? value))
 								{
-									cppCompileEnvironment.FileInlineSourceMap[cppFileItem] = [];
+									value = [];
+									cppCompileEnvironment.FileInlineSourceMap[cppFileItem] = value;
 								}
-								cppCompileEnvironment.FileInlineSourceMap[cppFileItem].Add(foundGenCppFile);
+
+								value.Add(foundGenCppFile);
 							}
 							else
 							{
@@ -949,7 +953,7 @@ namespace UnrealBuildTool
 			}
 
 			// Create and register a special action that can be used to compile single files (even when unity is enabled) for normal files
-			if (ModuleDirectories.Any())
+			if (ModuleDirectories.Length != 0)
 			{
 				CppCompileEnvironment singleCompileEnvironment = new(cppCompileEnvironment);
 				singleCompileEnvironment.PrecompiledHeaderAction = PrecompiledHeaderAction.None;

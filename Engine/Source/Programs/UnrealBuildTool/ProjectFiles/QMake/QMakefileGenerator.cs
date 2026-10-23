@@ -309,7 +309,7 @@ namespace UnrealBuildTool
 							{
 								if (String.IsNullOrEmpty(GameProjectName))
 								{
-									qmakeSourceFilesListBuilder.Append("\t\"" + sourceFileRelativeToRoot.Substring(3) + "\" \\\n");
+									qmakeSourceFilesListBuilder.Append(String.Concat("\t\"", sourceFileRelativeToRoot.AsSpan(3), "\" \\\n"));
 								}
 								else
 								{
@@ -329,7 +329,7 @@ namespace UnrealBuildTool
 								if (String.IsNullOrEmpty(GameProjectName))
 								{
 									// SourceFileRelativeToRoot = SourceFileRelativeToRoot.Substring (3);
-									qmakeHeaderFilesListBuilder.Append("\t\"" + sourceFileRelativeToRoot.Substring(3) + "\" \\\n");
+									qmakeHeaderFilesListBuilder.Append(String.Concat("\t\"", sourceFileRelativeToRoot.AsSpan(3), "\" \\\n"));
 								}
 								else
 								{
@@ -349,7 +349,7 @@ namespace UnrealBuildTool
 								if (String.IsNullOrEmpty(GameProjectName))
 								{
 									// SourceFileRelativeToRoot = SourceFileRelativeToRoot.Substring (3);
-									qmakeConfigFilesListBuilder.Append("\t\"" + sourceFileRelativeToRoot.Substring(3) + "\" \\\n");
+									qmakeConfigFilesListBuilder.Append(String.Concat("\t\"", sourceFileRelativeToRoot.AsSpan(3), "\" \\\n"));
 								}
 								else
 								{

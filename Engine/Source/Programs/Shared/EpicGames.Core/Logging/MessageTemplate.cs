@@ -83,7 +83,7 @@ namespace EpicGames.Core
 						string? rendered;
 						if (format[offset] == '@')
 						{
-							rendered = JsonSerializer.Serialize(value, value?.GetType() ?? typeof(object), new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
+							rendered = JsonSerializer.Serialize(value, value?.GetType() ?? typeof(object), s_destructureSerializerOptions);
 						}
 						else if (formatSpecifier != null && value is IFormattable formattable)
 						{
@@ -293,5 +293,7 @@ namespace EpicGames.Core
 			value = null;
 			return false;
 		}
+
+		private static readonly JsonSerializerOptions s_destructureSerializerOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 	}
 }

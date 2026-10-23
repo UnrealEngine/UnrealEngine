@@ -46,7 +46,7 @@ namespace EpicGames.Serialization
 		{
 			// using async reading of stream because Asp.net requires this
 			byte[] buf = new byte[Length];
-			int readBytes = await s.ReadAsync(buf, 0, Length);
+			int readBytes = await s.ReadAsync(buf.AsMemory(0, Length));
 			if (readBytes != Length)
 			{
 				throw new Exception($"Was not able to read package header, not enough bytes. Bytes read: {readBytes}");
@@ -127,7 +127,7 @@ namespace EpicGames.Serialization
 		internal static async Task<CbPackageAttachmentEntry> ReadAsync(Stream s)
 		{
 			byte[] buf = new byte[Length];
-			int readBytes = await s.ReadAsync(buf, 0, Length);
+			int readBytes = await s.ReadAsync(buf.AsMemory(0, Length));
 			if (readBytes != Length)
 			{
 				throw new Exception($"Was not able to read package attachment entry, not enough bytes. Bytes read: {readBytes}");

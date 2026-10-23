@@ -939,7 +939,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			invalidReason = invalidReasons.Any() ? String.Join(", ", invalidReasons.Order()) : null;
+			invalidReason = invalidReasons.Count != 0 ? String.Join(", ", invalidReasons.Order()) : null;
 			return invalidReason == null;
 		}
 	}

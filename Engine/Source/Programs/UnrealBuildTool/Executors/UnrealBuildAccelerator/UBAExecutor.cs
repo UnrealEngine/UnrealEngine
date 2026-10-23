@@ -459,7 +459,7 @@ namespace UnrealBuildTool
 						cacheClient.Dispose();
 					}
 				}
-				_trace.UpdateStatus(1, 6, _cacheClients.Any() ? "Ready" : "Failed to connect", LogEntryType.Info);
+				_trace.UpdateStatus(1, 6, _cacheClients.Count != 0 ? "Ready" : "Failed to connect", LogEntryType.Info);
 			}
 
 			preloadTask?.Wait();
@@ -654,7 +654,7 @@ namespace UnrealBuildTool
 				{
 					writer.WriteLine($"memgroup: {memoryGroup}");
 				}
-				if (action.PrerequisiteActions.Any())
+				if (action.PrerequisiteActions.Count != 0)
 				{
 					writer.Write("dep: [");
 					writer.Write(String.Join(", ", action.PrerequisiteActions.Select(x => x.SortIndex)));
@@ -683,13 +683,12 @@ namespace UnrealBuildTool
 			}
 		}
 
-		[System.Diagnostics.CodeAnalysis.SuppressMessage("Globalization", "CA1308:Normalize strings to uppercase", Justification = "lowercase crypto string")]
 		public static string CreateCrypto()
 		{
 			byte[] bytes = new byte[16];
 			using System.Security.Cryptography.RandomNumberGenerator random = System.Security.Cryptography.RandomNumberGenerator.Create();
 			random.GetBytes(bytes);
-			return BitConverter.ToString(bytes).Replace("-", "", StringComparison.OrdinalIgnoreCase).ToLowerInvariant(); // "1234567890abcdef1234567890abcdef";
+			return Convert.ToHexStringLower(bytes); // "1234567890abcdef1234567890abcdef";
 		}
 
 		public void AgentCoordinatorInitialized(bool successful)
@@ -1098,7 +1097,7 @@ namespace UnrealBuildTool
 								return ProcessFinishedResponse.RerunLocal;
 							}
 
-							if (exitCode != 0 && !logLines.Any())
+							if (exitCode != 0 && logLines.Count == 0)
 							{
 								logger.LogInformation("{Description} {StatusDescription} [RemoteExecutor: {ExecutingHost}]: Exited with error code {ExitCode} with no output. This action will retry locally", action.CommandDescription, action.StatusDescription, executingHost, exitCode);
 								return ProcessFinishedResponse.RerunLocal;

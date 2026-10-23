@@ -142,10 +142,7 @@ namespace EpicGames.Horde.Storage
 		/// <returns>Data for the serialized descriptor</returns>
 		public byte[] Serialize()
 		{
-			JsonSerializerOptions serializerOptions = new(HordeHttpClient.JsonSerializerOptions);
-			serializerOptions.WriteIndented = true;
-
-			return JsonSerializer.SerializeToUtf8Bytes<ArtifactDescriptor>(this, serializerOptions);
+			return JsonSerializer.SerializeToUtf8Bytes<ArtifactDescriptor>(this, s_indentedSerializerOptions);
 		}
 
 		/// <summary>
@@ -158,5 +155,7 @@ namespace EpicGames.Horde.Storage
 			byte[] data = Serialize();
 			await FileReference.WriteAllBytesAsync(file, data, cancellationToken);
 		}
+
+		private static readonly JsonSerializerOptions s_indentedSerializerOptions = new(HordeHttpClient.JsonSerializerOptions) { WriteIndented = true };
 	}
 }

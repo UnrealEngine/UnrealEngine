@@ -214,7 +214,7 @@ namespace UnrealBuildTool
 		private int GetApiLevelInt(string apiString)
 		{
 			int dashIndex = apiString.LastIndexOf('-');
-			if (dashIndex != -1 && Int32.TryParse(apiString.Substring(dashIndex + 1), out int version))
+			if (dashIndex != -1 && Int32.TryParse(apiString.AsSpan(dashIndex + 1), out int version))
 			{
 				return version;
 			}
@@ -5916,10 +5916,10 @@ popd
 									}
 
 									int sourceVersionIndex2 = sourceManifest[index].Substring(sourceVersionIndex + 22).IndexOf('\"', StringComparison.Ordinal);
-									string fixedSource = sourceManifest[index].Substring(0, sourceVersionIndex + 21) + sourceManifest[index].Substring(sourceVersionIndex + 22 + sourceVersionIndex2);
+									string fixedSource = String.Concat(sourceManifest[index].AsSpan(0, sourceVersionIndex + 21), sourceManifest[index].AsSpan(sourceVersionIndex + 22 + sourceVersionIndex2));
 
 									int destVersionIndex2 = destManifest[index].Substring(destVersionIndex + 22).IndexOf('\"', StringComparison.Ordinal);
-									string fixedDest = sourceManifest[index].Substring(0, destVersionIndex + 21) + destManifest[index].Substring(destVersionIndex + 22 + destVersionIndex2);
+									string fixedDest = String.Concat(sourceManifest[index].AsSpan(0, destVersionIndex + 21), destManifest[index].AsSpan(destVersionIndex + 22 + destVersionIndex2));
 
 									if (fixedSource != fixedDest)
 									{
@@ -6077,7 +6077,7 @@ popd
 						}
 
 						int manifestVersionIndex2 = manifestContents[index].Substring(manifestVersionIndex + 22).IndexOf('\"', StringComparison.Ordinal);
-						manifestContents[index] = manifestContents[index].Substring(0, manifestVersionIndex + 21) + baseStoreVersion + manifestContents[index].Substring(manifestVersionIndex + 22 + manifestVersionIndex2);
+						manifestContents[index] = String.Concat(manifestContents[index].AsSpan(0, manifestVersionIndex + 21), baseStoreVersion, manifestContents[index].AsSpan(manifestVersionIndex + 22 + manifestVersionIndex2));
 						break;
 					}
 					File.WriteAllLines(manifestFilename, manifestContents);
@@ -6597,7 +6597,7 @@ import java.util.Collection;
 										}
 										else
 										{
-											addition = addition.Substring(0, traceStartIndex) + addition.Substring(traceEndIndex + 1);
+											addition = String.Concat(addition.AsSpan(0, traceStartIndex), addition.AsSpan(traceEndIndex + 1));
 										}
 										traceStartIndex = addition.IndexOf("Trace.", traceStartIndex, StringComparison.Ordinal);
 									} while (traceStartIndex >= 0);
@@ -6721,7 +6721,7 @@ import java.util.Collection;
 										}
 										else
 										{
-											addition = addition.Substring(0, traceStartIndex) + addition.Substring(traceEndIndex + 1);
+											addition = String.Concat(addition.AsSpan(0, traceStartIndex), addition.AsSpan(traceEndIndex + 1));
 										}
 										traceStartIndex = addition.IndexOf("Trace.", traceStartIndex, StringComparison.Ordinal);
 									} while (traceStartIndex >= 0);

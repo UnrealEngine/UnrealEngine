@@ -101,11 +101,12 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			lock (s_cachedMacProjectArchitectures)
 			{
 				// First time seeing this target?
-				if (!s_cachedMacProjectArchitectures.ContainsKey(targetName))
+				if (!s_cachedMacProjectArchitectures.TryGetValue(targetName, out UnrealArchitectures? value))
 				{
-					s_cachedMacProjectArchitectures[targetName] = UnrealArchitectureConfig.ForPlatform(UnrealTargetPlatform.Mac).ProjectSupportedArchitectures(inProjectFile, targetName);
+					value = UnrealArchitectureConfig.ForPlatform(UnrealTargetPlatform.Mac).ProjectSupportedArchitectures(inProjectFile, targetName);
+					s_cachedMacProjectArchitectures[targetName] = value;
 				}
-				arches = s_cachedMacProjectArchitectures[targetName];
+				arches = value;
 			}
 
 			return arches;

@@ -250,7 +250,7 @@ namespace UnrealBuildTool
 					string moduleName = moduleWithSuffix.Substring(0, suffixIdx);
 
 					int suffix;
-					if (!Int32.TryParse(moduleWithSuffix.Substring(suffixIdx + 1), out suffix))
+					if (!Int32.TryParse(moduleWithSuffix.AsSpan(suffixIdx + 1), out suffix))
 					{
 						throw new BuildException("Suffix for modules must be an integer");
 					}

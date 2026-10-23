@@ -206,9 +206,9 @@ namespace UnrealBuildTool.GDK
 
 			XElement customInstallActionsElement = new("CustomInstallActions",
 				new XElement("Folder", new XText(targetRoot)),
-				installActionList.Any() ? new XElement("InstallActionList", installActionList) : null,
-				repairActionList.Any() ? new XElement("RepairActionList", repairActionList) : null,
-				uninstallActionList.Any() ? new XElement("UninstallActionList", uninstallActionList) : null
+				installActionList.Count != 0 ? new XElement("InstallActionList", installActionList) : null,
+				repairActionList.Count != 0 ? new XElement("RepairActionList", repairActionList) : null,
+				uninstallActionList.Count != 0 ? new XElement("UninstallActionList", uninstallActionList) : null
 			);
 			return customInstallActionsElement;
 		}

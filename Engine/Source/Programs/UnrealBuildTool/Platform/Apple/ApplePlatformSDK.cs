@@ -168,7 +168,7 @@ namespace UnrealBuildTool
 							"ASMapiInterfaceDLL", null) as string;
 						dllPath = String.IsNullOrEmpty(dllPath)
 							? null
-							: dllPath.Substring(0, dllPath.LastIndexOf('\\') + 1) + "MobileDevice.dll";
+							: String.Concat(dllPath.AsSpan(0, dllPath.LastIndexOf('\\') + 1), "MobileDevice.dll");
 
 						if (String.IsNullOrEmpty(dllPath) || !File.Exists(dllPath))
 						{

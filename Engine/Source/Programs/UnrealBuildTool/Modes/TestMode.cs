@@ -230,11 +230,13 @@ namespace UnrealBuildTool
 				// Add to inheritance group if it's a derived class
 				if (rootBaseType != null && rootBaseType.Name != type.Name && allTestModules.Contains(rootBaseType))
 				{
-					if (!inheritedGroups.ContainsKey(rootBaseType))
+					if (!inheritedGroups.TryGetValue(rootBaseType, out HashSet<Type>? value))
 					{
-						inheritedGroups[rootBaseType] = [];
+						value = [];
+						inheritedGroups[rootBaseType] = value;
 					}
-					inheritedGroups[rootBaseType].Add(type);
+
+					value.Add(type);
 					allTestModules.Remove(type); // Removed so that we use InheritedGroups to call static constructors of inherited types to completely initialize the TestMetadata field
 				}
 			}
@@ -260,9 +262,9 @@ namespace UnrealBuildTool
 
 				// Initialize TestMetadata in base class using static constructor
 				testModuleOrTargetType.TypeInitializer.Invoke(null, null);
-				if (inheritedGroups.ContainsKey(testModuleOrTargetType))
+				if (inheritedGroups.TryGetValue(testModuleOrTargetType, out HashSet<Type>? value))
 				{
-					foreach (Type inheritedTestModuleType in inheritedGroups[testModuleOrTargetType])
+					foreach (Type inheritedTestModuleType in value)
 					{
 						if (inheritedTestModuleType.TypeInitializer != null)
 						{

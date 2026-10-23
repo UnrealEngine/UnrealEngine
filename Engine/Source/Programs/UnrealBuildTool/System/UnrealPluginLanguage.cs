@@ -793,7 +793,7 @@ namespace UnrealBuildTool
 				}
 
 				// Replace the variable, or skip past it
-				result = result.Substring(0, idx) + (value ? "true" : "false") + result.Substring(endIdx + 1);
+				result = String.Concat(result.AsSpan(0, idx), value ? "true" : "false", result.AsSpan(endIdx + 1));
 			}
 			for (int idx = result.IndexOf("$I(", StringComparison.Ordinal); idx != -1; idx = result.IndexOf("$I(", idx, StringComparison.Ordinal))
 			{
@@ -819,7 +819,7 @@ namespace UnrealBuildTool
 				}
 
 				// Replace the variable, or skip past it
-				result = result.Substring(0, idx) + value.ToString() + result.Substring(endIdx + 1);
+				result = String.Concat(result.AsSpan(0, idx), value.ToString(), result.AsSpan(endIdx + 1));
 			}
 			for (int idx = result.IndexOf("$S(", StringComparison.Ordinal); idx != -1; idx = result.IndexOf("$S(", idx, StringComparison.Ordinal))
 			{
@@ -845,7 +845,7 @@ namespace UnrealBuildTool
 				}
 
 				// Replace the variable, or skip past it
-				result = result.Substring(0, idx) + value + result.Substring(endIdx + 1);
+				result = String.Concat(result.AsSpan(0, idx), value, result.AsSpan(endIdx + 1));
 			}
 			for (int idx = result.IndexOf("$E(", StringComparison.Ordinal); idx != -1; idx = result.IndexOf("$E(", idx, StringComparison.Ordinal))
 			{
@@ -2707,9 +2707,9 @@ namespace UnrealBuildTool
 				if (perArchBuildDir)
 				{
 					string activeArch = arch;
-					if (archRemapping != null && archRemapping.ContainsKey(activeArch))
+					if (archRemapping != null && archRemapping.TryGetValue(activeArch, out string? value))
 					{
-						activeArch = archRemapping[activeArch];
+						activeArch = value;
 					}
 					string archBuildDirectory = Path.Combine(_globalContext.StringVariables["BuildDir"], activeArch.Replace("-", "_", StringComparison.Ordinal));
 					string archBuildDir = archBuildDirectory.Replace("\\", "/", StringComparison.Ordinal);
@@ -2812,11 +2812,12 @@ namespace UnrealBuildTool
 
 			// build the new ini and cache it for later re-use
 			string key = ConfigHierarchy.GetIniPlatformName(platform) + baseIniName + engineDirectory.FullName + (projectDirectory != null ? projectDirectory.FullName : "");
-			if (!s_iniCache.ContainsKey(key))
+			if (!s_iniCache.TryGetValue(key, out ConfigCacheIni_UPL? value))
 			{
-				s_iniCache.Add(key, new ConfigCacheIni_UPL(platform, baseIniName, projectDirectory, logger));
+				value = new ConfigCacheIni_UPL(platform, baseIniName, projectDirectory, logger);
+				s_iniCache.Add(key, value);
 			}
-			return s_iniCache[key];
+			return value;
 		}
 
 		/// <summary>
@@ -3228,7 +3229,7 @@ namespace UnrealBuildTool
 		{
 			string[]? iniLines = null;
 			List<Command>? commands = null;
-			if (!s_fileCache.ContainsKey(filename.FullName))
+			if (!s_fileCache.TryGetValue(filename.FullName, out List<Command>? value))
 			{
 				try
 				{
@@ -3243,7 +3244,7 @@ namespace UnrealBuildTool
 			}
 			else
 			{
-				commands = s_fileCache[filename.FullName];
+				commands = value;
 			}
 			if (iniLines != null && commands != null)
 			{

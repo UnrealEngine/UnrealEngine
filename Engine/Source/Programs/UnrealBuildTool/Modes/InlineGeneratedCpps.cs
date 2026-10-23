@@ -107,7 +107,7 @@ namespace UnrealBuildTool
 								}
 							}
 
-							if (fileList.Any())
+							if (fileList.Count != 0)
 							{
 								CppCompileEnvironment env = module.CreateCompileEnvironmentForIntellisense(target.Rules, binaryCompileEnvironment, Logger);
 

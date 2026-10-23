@@ -86,7 +86,7 @@ namespace AutomationTool.Tasks
 				}
 				if (fromPattern.StartsWith("...", StringComparison.Ordinal))
 				{
-					fromPattern = "*" + fromPattern.Substring(3);
+					fromPattern = String.Concat("*", fromPattern.AsSpan(3));
 				}
 			}
 

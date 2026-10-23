@@ -1097,7 +1097,7 @@ namespace AutomationTool
 			string attributeValue = ReadAttribute(element, attributeName);
 			if (attributeValue != null)
 			{
-				foreach (string argumentName in attributeValue.Split(new char[] { ';' }, StringSplitOptions.RemoveEmptyEntries))
+				foreach (string argumentName in attributeValue.Split(';', StringSplitOptions.RemoveEmptyEntries))
 				{
 					if (argumentNameToIndex.ContainsKey(argumentName))
 					{
@@ -2397,7 +2397,7 @@ namespace AutomationTool
 				if (value != null)
 				{
 					// Replace the variable, or skip past it
-					result = result.Substring(0, idx) + value + result.Substring(endIdx + 1);
+					result = String.Concat(result.AsSpan(0, idx), value, result.AsSpan(endIdx + 1));
 				}
 			}
 			return result;

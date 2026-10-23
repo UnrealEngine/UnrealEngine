@@ -189,10 +189,10 @@ namespace UnrealBuildTool
 				}
 				outputWriter.WriteObjectEnd();
 
-				if (LibraryDependencies.Any())
+				if (LibraryDependencies.Count != 0)
 				{
 					outputWriter.WriteObjectStart("LibraryDependencies");
-					foreach (KeyValuePair<string, HashSet<string>> libraryNameToDependenciesPair in LibraryDependencies.Where(x => x.Value.Any()).OrderBy(x => x.Key))
+					foreach (KeyValuePair<string, HashSet<string>> libraryNameToDependenciesPair in LibraryDependencies.Where(x => x.Value.Count != 0).OrderBy(x => x.Key))
 					{
 						outputWriter.WriteArrayStart(libraryNameToDependenciesPair.Key);
 						foreach (string dependencyName in libraryNameToDependenciesPair.Value)

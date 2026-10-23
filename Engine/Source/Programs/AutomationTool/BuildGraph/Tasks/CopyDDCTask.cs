@@ -172,7 +172,7 @@ namespace AutomationTool.Tasks
 				}
 			}
 
-			if (_parameters.Replay.StartsWith("#", StringComparison.OrdinalIgnoreCase))
+			if (_parameters.Replay.StartsWith('#'))
 			{
 				HashSet<FileReference> files = ResolveFilespec(Unreal.RootDirectory, _parameters.Replay, tagNameToFileSet);
 				foreach (FileReference file in files)

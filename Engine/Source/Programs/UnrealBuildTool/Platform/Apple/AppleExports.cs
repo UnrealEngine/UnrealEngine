@@ -112,7 +112,7 @@ namespace UnrealBuildTool
 			{
 				return FileReference.Combine(ProductDirectory, FilePath.Substring(6));
 			}
-			else if (FilePath.StartsWith("/", StringComparison.OrdinalIgnoreCase))
+			else if (FilePath.StartsWith('/'))
 			{
 				// Absolute path
 				return new FileReference(FilePath);

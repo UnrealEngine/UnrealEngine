@@ -175,9 +175,9 @@ namespace UnrealBuildTool
 				// some special cases that may or may not use Properties
 				if (T == typeof(FileReference))
 				{
-					if (properties != null && properties.ContainsKey("FilePath")) // FFilePath
+					if (properties != null && properties.TryGetValue("FilePath", out string? filePath)) // FFilePath
 					{
-						Result = FileReference.Combine(Unreal.EngineDirectory, "Binaries", BuildHostPlatform.Current.Platform.ToString(), properties["FilePath"]);
+						Result = FileReference.Combine(Unreal.EngineDirectory, "Binaries", BuildHostPlatform.Current.Platform.ToString(), filePath);
 						return true;
 					}
 					else if (properties == null)
@@ -192,9 +192,9 @@ namespace UnrealBuildTool
 				}
 				else if (T == typeof(DirectoryReference))
 				{
-					if (properties != null && properties.ContainsKey("Path")) // FDirectoryPath
+					if (properties != null && properties.TryGetValue("Path", out string? path)) // FDirectoryPath
 					{
-						Result = DirectoryReference.Combine(Unreal.EngineDirectory, "Binaries", BuildHostPlatform.Current.Platform.ToString(), properties["Path"]);
+						Result = DirectoryReference.Combine(Unreal.EngineDirectory, "Binaries", BuildHostPlatform.Current.Platform.ToString(), path);
 						return true;
 					}
 					else if (properties == null)

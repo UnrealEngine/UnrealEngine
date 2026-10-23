@@ -70,6 +70,8 @@ namespace AutomationTool.Tasks
 			public string SessionToken { get; set; }
 		}
 
+		private static readonly JsonSerializerOptions s_jsonSerializerOptions = new() { PropertyNameCaseInsensitive = true };
+
 		readonly AwsAssumeRoleTaskParameters _parameters;
 
 		/// <summary>
@@ -103,10 +105,7 @@ namespace AutomationTool.Tasks
 			Dictionary<string, string> environment = SpawnTaskBase.ParseEnvVars(_parameters.Environment, _parameters.EnvironmentFile);
 			IProcessResult result = await SpawnTaskBase.ExecuteAsync("aws", arguments.ToString(), envVars: environment, logOutput: false);
 
-			JsonSerializerOptions options = new JsonSerializerOptions();
-			options.PropertyNameCaseInsensitive = true;
-
-			AwsSettings settings = JsonSerializer.Deserialize<AwsSettings>(result.Output, options);
+			AwsSettings settings = JsonSerializer.Deserialize<AwsSettings>(result.Output, s_jsonSerializerOptions);
 			if (settings.Credentials != null)
 			{
 				if (settings.Credentials.AccessKeyId != null)

@@ -74,7 +74,7 @@ internal class VCSharpProjectFile : MSBuildProjectFile
 				{
 					_configurations.Add(c);
 				}
-				bool configurationsFound = _configurations.Any();
+				bool configurationsFound = _configurations.Count != 0;
 
 				if (!configurationsFound)
 				{

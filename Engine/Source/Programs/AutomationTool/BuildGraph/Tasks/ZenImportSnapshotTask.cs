@@ -375,7 +375,7 @@ namespace AutomationTool.Tasks
 
 			string hexString = Convert.ToHexString(hashed).ToLowerInvariant();
 
-			return _parameters.Project.GetFileNameWithoutAnyExtensions() + "." + hexString.Substring(0, 8);
+			return String.Concat(_parameters.Project.GetFileNameWithoutAnyExtensions(), ".", hexString.AsSpan(0, 8));
 		}
 
 		private static string GetHostNameFQDN()

@@ -95,7 +95,7 @@ namespace UnrealBuildTool
 						}
 					}
 
-					if (noUnityModules.Any())
+					if (noUnityModules.Count != 0)
 					{
 						Logger.LogInformation("Modules not using unity files:");
 						noUnityModules.SortBy(module => module.Name);
@@ -105,7 +105,7 @@ namespace UnrealBuildTool
 						}
 					}
 
-					if (notOptimizedModules.Any())
+					if (notOptimizedModules.Count != 0)
 					{
 						Logger.LogInformation("Modules not optimized:");
 						notOptimizedModules.SortBy(module => module.Name);
@@ -115,7 +115,7 @@ namespace UnrealBuildTool
 						}
 					}
 
-					if (sharedPCHWithPrivateHeaderModules.Any())
+					if (sharedPCHWithPrivateHeaderModules.Count != 0)
 					{
 						Logger.LogInformation("Modules using a shared PCH and private PCH header:");
 						Logger.LogInformation(" Note these might not compile properly when PCHs are disabled.");
@@ -128,7 +128,7 @@ namespace UnrealBuildTool
 
 					Logger.LogInformation("PCH Usage:");
 
-					if (noPCHModules.Any())
+					if (noPCHModules.Count != 0)
 					{
 						Logger.LogInformation(" Modules not using PCHs:");
 						noPCHModules.SortBy(module => module.Name);
@@ -138,7 +138,7 @@ namespace UnrealBuildTool
 						}
 					}
 
-					if (privatePCHModules.Any())
+					if (privatePCHModules.Count != 0)
 					{
 						Logger.LogInformation(" Modules using private PCHs:");
 						privatePCHModules.SortBy(module => module.Name);
@@ -149,7 +149,7 @@ namespace UnrealBuildTool
 					}
 
 					Dictionary<UEBuildModule, PrecompiledHeaderTemplate> modulesUsingSharedPCHs = [];
-					if (globalCompileEnvironment.SharedPCHs.Any())
+					if (globalCompileEnvironment.SharedPCHs.Count != 0)
 					{
 						Logger.LogInformation(" Shared PCHs:");
 						List<PrecompiledHeaderTemplate> sortedSharedPCHs = [.. globalCompileEnvironment.SharedPCHs];
@@ -184,7 +184,7 @@ namespace UnrealBuildTool
 					{
 						List<Stack<UEBuildModule>> moduleDepStacks = [];
 						FindCircularDependencyModules(module, module, [], true, new Stack<UEBuildModule>(), moduleDepStacks);
-						if (moduleDepStacks.Any())
+						if (moduleDepStacks.Count != 0)
 						{
 							bool usesSharedPCH = modulesUsingSharedPCHs.ContainsKey(module);
 							Logger.LogInformation(" {ModuleName} - {DepCount}", module.Name, moduleDepStacks.Count);

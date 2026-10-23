@@ -155,13 +155,13 @@ namespace AutomationTool.Tasks
 		static bool TryShellQuote(string value, out string quoted)
 		{
 			quoted = String.Empty;
-			if (value.IndexOfAny(new[] { '\r', '\n' }) >= 0)
+			if (value.AsSpan().ContainsAny('\r', '\n'))
 			{
 				return false;
 			}
 			if (OperatingSystem.IsWindows())
 			{
-				if (value.IndexOfAny(new[] { '"', '%', '!' }) >= 0)
+				if (value.AsSpan().ContainsAny('"', '%', '!'))
 				{
 					return false;
 				}

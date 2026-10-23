@@ -599,10 +599,7 @@ namespace UnrealBuildTool
 					List<RestrictedFolder> folders = RestrictedFolders.FindRestrictedFolders(baseDir, referencedDir);
 					foreach (RestrictedFolder folder in folders)
 					{
-						if (!references.ContainsKey(folder))
-						{
-							references.Add(folder, referencedDir);
-						}
+						references.TryAdd(folder, referencedDir);
 					}
 				}
 			}
@@ -892,19 +889,19 @@ namespace UnrealBuildTool
 						}
 						else if (MatchVariableName(path, startIdx, endIdx, "ModuleDir"))
 						{
-							path = Rules.ModuleDirectory + path.Substring(endIdx + 1);
+							path = String.Concat(Rules.ModuleDirectory, path.AsSpan(endIdx + 1));
 						}
 						else if (MatchVariableName(path, startIdx, endIdx, "PluginDir"))
 						{
-							path = Rules.PluginDirectory + path.Substring(endIdx + 1);
+							path = String.Concat(Rules.PluginDirectory, path.AsSpan(endIdx + 1));
 						}
 						else if (binaryOutputDir != null && MatchVariableName(path, startIdx, endIdx, "BinaryOutputDir"))
 						{
-							path = binaryOutputDir.FullName + path.Substring(endIdx + 1);
+							path = String.Concat(binaryOutputDir.FullName, path.AsSpan(endIdx + 1));
 						}
 						else if (targetOutputDir != null && MatchVariableName(path, startIdx, endIdx, "TargetOutputDir"))
 						{
-							path = targetOutputDir.FullName + path.Substring(endIdx + 1);
+							path = String.Concat(targetOutputDir.FullName, path.AsSpan(endIdx + 1));
 						}
 						else
 						{
@@ -914,7 +911,7 @@ namespace UnrealBuildTool
 							{
 								throw new BuildException("Environment variable '{0}' is not defined (referenced by {1})", name, Rules.File);
 							}
-							path = value + path.Substring(endIdx + 1);
+							path = String.Concat(value, path.AsSpan(endIdx + 1));
 						}
 						break;
 					}
@@ -1022,11 +1019,7 @@ namespace UnrealBuildTool
 				{
 					foreach (KeyValuePair<string, List<UnrealArch>> pair in DependenciesToSkipPerArchitecture)
 					{
-						if (!DependenciesToSkip.ContainsKey(pair.Key))
-						{
-							DependenciesToSkip[pair.Key] = [];
-						}
-						DependenciesToSkip[pair.Key] = [.. DependenciesToSkip[pair.Key].Union(pair.Value)];
+						DependenciesToSkip[pair.Key] = DependenciesToSkip.TryGetValue(pair.Key, out HashSet<UnrealArch>? existing) ? [.. existing.Union(pair.Value)] : [.. pair.Value];
 					}
 				}
 			}
@@ -1315,9 +1308,8 @@ namespace UnrealBuildTool
 				if (Rules.Target.IsTestTarget)
 				{
 					// Move the test runner dependency to last position to give it the opportunity to build its special dependencies such as CoreUObject, ApplicationCore etc.
-					if (Rules.PrivateDependencyModuleNames.Contains("LowLevelTestsRunner"))
+					if (Rules.PrivateDependencyModuleNames.Remove("LowLevelTestsRunner"))
 					{
-						Rules.PrivateDependencyModuleNames.Remove("LowLevelTestsRunner");
 						Rules.PrivateDependencyModuleNames.Add("LowLevelTestsRunner");
 					}
 				}
@@ -1344,7 +1336,7 @@ namespace UnrealBuildTool
 		{
 			public List<UEBuildModule> ReferenceStack { get; }
 			public Dictionary<UEBuildModule, UEBuildModule> GuiltyModules { get; } = [];
-			public bool IsError => !GuiltyModules.Any();
+			public bool IsError => GuiltyModules.Count == 0;
 
 			public CircularReference(List<UEBuildModule> referenceStack) => ReferenceStack = referenceStack;
 

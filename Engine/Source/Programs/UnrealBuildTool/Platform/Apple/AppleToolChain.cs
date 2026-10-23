@@ -235,7 +235,7 @@ namespace UnrealBuildTool
 					}
 				}
 			}
-			if (swiftFiles.Any())
+			if (swiftFiles.Count != 0)
 			{
 				Action compileAction = CompileSwiftFiles(CompileEnvironment, swiftFiles, OutputDir, ModuleName, Graph, result);
 				compileAction.PrerequisiteItems.UnionWith(frameworkTokenFiles);

@@ -622,7 +622,7 @@ namespace UnrealBuildTool
 		{
 			if (Text.EndsWith('f'))
 			{
-				return Single.TryParse(Text.Substring(0, Text.Length - 1), out Value);
+				return Single.TryParse(Text.AsSpan(0, Text.Length - 1), out Value);
 			}
 			else
 			{
@@ -640,7 +640,7 @@ namespace UnrealBuildTool
 		{
 			if (Text.EndsWith('f'))
 			{
-				return Double.TryParse(Text.Substring(0, Text.Length - 1), out Value);
+				return Double.TryParse(Text.AsSpan(0, Text.Length - 1), out Value);
 			}
 			else
 			{

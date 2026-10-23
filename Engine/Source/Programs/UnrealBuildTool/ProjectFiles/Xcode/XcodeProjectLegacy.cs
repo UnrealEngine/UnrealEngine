@@ -231,14 +231,14 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 				currentPath += part;
 
 				XcodeFileGroup currentGroup;
-				if (!currentSubGroups.ContainsKey(currentPath))
+				if (!currentSubGroups.TryGetValue(currentPath, out XcodeFileGroup? value))
 				{
 					currentGroup = new XcodeFileGroup(Path.GetFileName(currentPath), currentPath, currentPath.EndsWith(".xcassets", StringComparison.Ordinal));
 					currentSubGroups.Add(currentPath, currentGroup);
 				}
 				else
 				{
-					currentGroup = currentSubGroups[currentPath];
+					currentGroup = value;
 				}
 
 				if (currentPath == absolutePath)
@@ -951,12 +951,13 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 			string targetName = config.BuildTarget;
 
 			// First time seeing this target?
-			if (!_cachedMacProjectArcitectures.ContainsKey(targetName))
+			if (!_cachedMacProjectArcitectures.TryGetValue(targetName, out UnrealArchitectures? value))
 			{
-				_cachedMacProjectArcitectures[targetName] = UnrealArchitectureConfig.ForPlatform(UnrealTargetPlatform.Mac).ProjectSupportedArchitectures(inProjectFile, targetName);
+				value = UnrealArchitectureConfig.ForPlatform(UnrealTargetPlatform.Mac).ProjectSupportedArchitectures(inProjectFile, targetName);
+				_cachedMacProjectArcitectures[targetName] = value;
 			}
 
-			return _cachedMacProjectArcitectures[targetName];
+			return value;
 		}
 
 		private void AppendPlatformConfiguration(StringBuilder content, XcodeBuildConfig config, string targetName, FileReference? projectFile, bool supportMac, bool supportIOS, bool supportTVOS, out string? iosRunTimeVersion, out string? tvosRunTimeVersion, string binariesSubDir = "/Payload")

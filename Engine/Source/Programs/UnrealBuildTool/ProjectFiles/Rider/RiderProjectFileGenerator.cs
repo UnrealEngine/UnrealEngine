@@ -108,7 +108,7 @@ namespace UnrealBuildTool
 			using (ProgressWriter progress = new("Writing project files...", true, Logger))
 			{
 				List<ProjectFile> projectsToGenerate = [.. GeneratedProjectFiles];
-				if (_projectNames.Any())
+				if (_projectNames.Count != 0)
 				{
 					projectsToGenerate = [.. projectsToGenerate.Where(it =>
 						_projectNames.Contains(it.ProjectFilePath.GetFileNameWithoutAnyExtensions()))];
@@ -117,7 +117,7 @@ namespace UnrealBuildTool
 				int totalProjectFileCount = projectsToGenerate.Count;
 
 				HashSet<UnrealTargetPlatform> platformsToGenerate = [.. SupportedPlatforms];
-				if (_platforms.Any())
+				if (_platforms.Count != 0)
 				{
 					platformsToGenerate.IntersectWith(_platforms);
 				}
@@ -143,7 +143,7 @@ namespace UnrealBuildTool
 				})];
 
 				HashSet<UnrealTargetConfiguration> configurationsToGenerate = [.. SupportedConfigurations];
-				if (_targetConfigurations.Any())
+				if (_targetConfigurations.Count != 0)
 				{
 					configurationsToGenerate.IntersectWith(_targetConfigurations);
 				}
@@ -414,9 +414,9 @@ namespace UnrealBuildTool
 					projectFile.AddFileToProject(targetFilePath, baseFolder);
 
 					// Add all matching *_<platform>.Target.cs to the same folder
-					if (allSubTargetFilesPerTarget.ContainsKey(targetName))
+					if (allSubTargetFilesPerTarget.TryGetValue(targetName, out List<FileReference>? value))
 					{
-						projectFile.AddFilesToProject(allSubTargetFilesPerTarget[targetName], baseFolder);
+						projectFile.AddFilesToProject(value, baseFolder);
 					}
 
 					logger.LogDebug("Generating target {Target} for {Project}", targetRulesObject.Type.ToString(),

@@ -77,14 +77,14 @@ namespace UnrealBuildTool
 
 				currentPath += part;
 
-				if (!currentParent.ContainsKey(currentPath))
+				if (!currentParent.TryGetValue(currentPath, out EddieFolder? value))
 				{
 					currentGroup = new EddieFolder(Path.GetFileName(currentPath), currentPath);
 					currentParent.Add(currentPath, currentGroup);
 				}
 				else
 				{
-					currentGroup = currentParent[currentPath];
+					currentGroup = value;
 				}
 
 				if (currentPath == relativePath)

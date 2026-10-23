@@ -516,7 +516,7 @@ namespace EpicGames.Core
 
 							// Create the new process as suspended, so we can modify it before it starts executing (and potentially preempting us)
 							STARTUPINFO startupInfo = new();
-							startupInfo.cb = Marshal.SizeOf(typeof(STARTUPINFOEX));
+							startupInfo.cb = Marshal.SizeOf<STARTUPINFOEX>();
 							startupInfo.hStdInput = stdInRead;
 							startupInfo.hStdOutput = stdOutWrite;
 							startupInfo.hStdError = stdErrWrite;
@@ -742,7 +742,7 @@ namespace EpicGames.Core
 			for (; ; )
 			{
 				ChannelBuffer buffer = _frameworkBufferPool!.Get();
-				int readLen = await source.ReadAsync(buffer.Data, 0, buffer.Data.Length, cancellationToken);
+				int readLen = await source.ReadAsync(buffer.Data, cancellationToken);
 
 				if (readLen == 0)
 				{
@@ -835,7 +835,7 @@ namespace EpicGames.Core
 		/// <returns>Number of bytes read</returns>
 		public async ValueTask<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
 		{
-			return await StdOut!.ReadAsync(buffer, offset, count, cancellationToken);
+			return await StdOut!.ReadAsync(buffer.AsMemory(offset, count), cancellationToken);
 		}
 
 		/// <summary>

@@ -294,9 +294,9 @@ namespace UnrealBuildTool
 					}
 
 					string cultureId;
-					if (UEStageIdToAppXCultureId.ContainsKey(stageId))
+					if (UEStageIdToAppXCultureId.TryGetValue(stageId, out string? value))
 					{
-						cultureId = UEStageIdToAppXCultureId[stageId];
+						cultureId = value;
 					}
 					else
 					{

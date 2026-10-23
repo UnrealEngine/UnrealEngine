@@ -370,7 +370,7 @@ namespace AutomationTool.Tasks
 		static async Task<string> RunZenAsync(Session session, bool requireSuccess, CancellationToken token, params string[] arguments)
 		{
 			token.ThrowIfCancellationRequested();
-			string commandLine = CommandLineArguments.Join(new[] { "--no-log-file", "--no-sentry", "--enable-execution-history=false" }.Concat(arguments));
+			string commandLine = CommandLineArguments.Join(["--no-log-file", "--no-sentry", "--enable-execution-history=false", .. arguments]);
 			using ManagedProcessGroup group = new();
 			using ManagedProcess process = new(group, session.Executable, commandLine, null, null, Array.Empty<byte>(), ProcessPriorityClass.Normal);
 			using MemoryStream output = new();

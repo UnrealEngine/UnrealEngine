@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.Collections.Concurrent;
+using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
@@ -770,6 +771,11 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Extensions VCToolChain gives a compile's dependency list: .dep.json for MSVC, .d for clang
+		/// </summary>
+		private static readonly ImmutableArray<string> s_dependencyListExtensions = [".dep.json", ".d"];
+
+		/// <summary>
 		/// The dependency file a normal build in the given configuration wrote for the precompiled header compiled from a wrapper of the query
 		/// environment: the wrapper's path in the default environment, named as VCToolChain names the compile's dependency list (.dep.json for
 		/// MSVC, .d for clang), the newer when both exist. Null when neither exists.
@@ -789,7 +795,7 @@ namespace UnrealBuildTool
 				{
 					string configurationName = configuration == target.Configuration ? configurationDir.GetDirectoryName() : configuration.Value.ToString();
 					FileReference normal = FileReference.Combine(queryDir.ParentDirectory, defaultName, configurationName, wrapper.MakeRelativeTo(configurationDir));
-					return new[] { ".dep.json", ".d" }.Select(x => new FileInfo(normal.FullName + x)).Where(x => x.Exists).MaxBy(x => x.LastWriteTimeUtc)?.FullName;
+					return s_dependencyListExtensions.Select(x => new FileInfo(normal.FullName + x)).Where(x => x.Exists).MaxBy(x => x.LastWriteTimeUtc)?.FullName;
 				}
 			}
 			return null;
@@ -2230,7 +2236,7 @@ namespace UnrealBuildTool
 				if (generatedCpp.Source!.Files.Count == 1)
 				{
 					int nameStart = generatedCpp.File.LastIndexOf('/');
-					string headerName = generatedCpp.File.Substring(nameStart + 1, generatedCpp.File.Length - nameStart - ".gen.cpp".Length) + "h";
+					string headerName = String.Concat(generatedCpp.File.AsSpan(nameStart + 1, generatedCpp.File.Length - nameStart - ".gen.cpp".Length), "h");
 					foreach (IWYUIncludeEntry include in generatedCpp.Includes)
 					{
 						nameStart = include.Full.LastIndexOf('/');
@@ -3125,7 +3131,7 @@ namespace UnrealBuildTool
 				if (isCpp)
 				{
 					int lastSlash = info.File.LastIndexOf('/') + 1;
-					matchingH = info.File.Substring(lastSlash, info.File.Length - lastSlash - 4) + ".h";
+					matchingH = String.Concat(info.File.AsSpan(lastSlash, info.File.Length - lastSlash - 4), ".h");
 				}
 
 				Dictionary<string, string> transitivelyIncluded = [];
@@ -5368,7 +5374,7 @@ namespace UnrealBuildTool
 				return null;
 			}
 			int lastSlash = info.File.LastIndexOf('/') + 1;
-			string matchingH = info.File.Substring(lastSlash, info.File.Length - lastSlash - 4) + ".h";
+			string matchingH = String.Concat(info.File.AsSpan(lastSlash, info.File.Length - lastSlash - 4), ".h");
 			bool Names(IWYUIncludeEntry entry) => entry.Full != info.File && IsMatchingHeader(entry.System ? $"<{entry.Printable}>" : $"\"{entry.Printable}\"", matchingH);
 			return info.Includes.Exists(Names) ? null : info.IncludesSeenInFile.Find(Names);
 		}

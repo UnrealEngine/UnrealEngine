@@ -638,7 +638,7 @@ namespace EpicGames.Core
 			// Try to parse it. If it fails, throw an exception.
 			try
 			{
-				value = (T)Enum.Parse(typeof(T), stringValue, true);
+				value = Enum.Parse<T>(stringValue, true);
 				return true;
 			}
 			catch (Exception ex)
@@ -1324,18 +1324,19 @@ namespace EpicGames.Core
 			else if (fieldType == typeof(TimeSpan))
 			{
 				// Construct a time span form the string
+				char suffix = text.Length > 0 ? Char.ToUpperInvariant(text[^1]) : '\0';
 				double floatValue;
-				if (text.EndsWith("h", StringComparison.OrdinalIgnoreCase) && Double.TryParse(text.Substring(0, text.Length - 1), out floatValue))
+				if (suffix == 'H' && Double.TryParse(text.AsSpan(0, text.Length - 1), out floatValue))
 				{
 					value = TimeSpan.FromHours(floatValue);
 					return true;
 				}
-				else if (text.EndsWith("m", StringComparison.OrdinalIgnoreCase) && Double.TryParse(text.Substring(0, text.Length - 1), out floatValue))
+				else if (suffix == 'M' && Double.TryParse(text.AsSpan(0, text.Length - 1), out floatValue))
 				{
 					value = TimeSpan.FromMinutes(floatValue);
 					return true;
 				}
-				else if (text.EndsWith("s", StringComparison.OrdinalIgnoreCase) && Double.TryParse(text.Substring(0, text.Length - 1), out floatValue))
+				else if (suffix == 'S' && Double.TryParse(text.AsSpan(0, text.Length - 1), out floatValue))
 				{
 					value = TimeSpan.FromSeconds(floatValue);
 					return true;

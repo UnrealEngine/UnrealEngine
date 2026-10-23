@@ -71,7 +71,7 @@ namespace UnrealBuildTool
 				{
 					foreach (ProjectTarget projectTarget in ProjectTargets.OfType<ProjectTarget>())
 					{
-						if (_targetTypes.Any() && !_targetTypes.Contains(projectTarget.TargetRules!.Type))
+						if (_targetTypes.Count != 0 && !_targetTypes.Contains(projectTarget.TargetRules!.Type))
 						{
 							continue;
 						}
@@ -174,7 +174,7 @@ namespace UnrealBuildTool
 
 			ExportEnvironmentToJson(target, writer, platformProjectGenerators, buildByDefault, logger);
 
-			if (target.Binaries.Any())
+			if (target.Binaries.Count != 0)
 			{
 				writer.WriteArrayStart("Binaries");
 				foreach (UEBuildBinary binary in target.Binaries)
@@ -306,7 +306,7 @@ namespace UnrealBuildTool
 			writer.WriteValue("ShouldAddLegacyPublicIncludePaths", module.Rules.bLegacyPublicIncludePaths);
 			writer.WriteValue("ShouldAddLegacyParentIncludePaths", module.Rules.bLegacyParentIncludePaths);
 
-			if (module.Rules.CircularlyReferencedDependentModules.Any())
+			if (module.Rules.CircularlyReferencedDependentModules.Count != 0)
 			{
 				writer.WriteArrayStart("CircularlyReferencedModules");
 				foreach (string moduleName in module.Rules.CircularlyReferencedDependentModules)
@@ -410,11 +410,11 @@ namespace UnrealBuildTool
 
 			writer.WriteValue("File", plugin.File.FullName);
 			writer.WriteValue("Type", plugin.Type.ToString());
-			if (plugin.Dependencies != null && plugin.Dependencies.Any())
+			if (plugin.Dependencies != null && plugin.Dependencies.Count != 0)
 			{
 				writer.WriteStringArrayField("Dependencies", plugin.Dependencies.Select(it => it.Name));
 			}
-			if (plugin.Modules.Any())
+			if (plugin.Modules.Count != 0)
 			{
 				writer.WriteStringArrayField("Modules", plugin.Modules.Select(it => it.Name));
 			}
@@ -431,7 +431,7 @@ namespace UnrealBuildTool
 		private static void ExportPluginsFromTarget(UEBuildTarget target, JsonWriter writer, ILogger logger)
 		{
 			target.SetupPlugins(logger);
-			if (target.BuildPlugins == null || !target.BuildPlugins.Any())
+			if (target.BuildPlugins == null || target.BuildPlugins.Count == 0)
 			{
 				return;
 			}

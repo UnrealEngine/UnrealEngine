@@ -309,7 +309,7 @@ namespace UnrealBuildTool
 
 				MakeFileWriteable(generatedPropertiesPlatformFile);
 				XElement root;
-				if (!saveAtEnd.ContainsKey(generatedPropertiesPlatformFile))
+				if (!saveAtEnd.TryGetValue(generatedPropertiesPlatformFile, out XDocument? platformDocument))
 				{
 					XDocument xInitPlatformFile = XDocument.Load(generatedPropertiesPlatformFile);
 					// Any manually edited elements to keep
@@ -319,10 +319,12 @@ namespace UnrealBuildTool
 					{
 						xInitPlatformFile.Root!.Add(element);
 					}
-					saveAtEnd.Add(generatedPropertiesPlatformFile, xInitPlatformFile);
+
+					platformDocument = xInitPlatformFile;
+					saveAtEnd.Add(generatedPropertiesPlatformFile, platformDocument);
 				}
 
-				root = saveAtEnd[generatedPropertiesPlatformFile].Root!;
+				root = platformDocument.Root!;
 
 				// Optional metadata, use Expand and set any non-default metadata
 				Dictionary<string, string> expandArguments = [];
@@ -352,9 +354,9 @@ namespace UnrealBuildTool
 				{
 					expandArguments.Add("GauntletArgs", Convert.ToString(testMetadata.InitialExtraArgs) + Convert.ToString(testMetadata.GauntletArgs));
 				}
-				if(testMetadata.PlatformGauntletArgs.ContainsKey(validPlatform))
+				if(testMetadata.PlatformGauntletArgs.TryGetValue(validPlatform, out string? platformGauntletArgs))
 				{
-					expandArguments.Add("PlatformGauntletArgs", testMetadata.PlatformGauntletArgs[validPlatform]);
+					expandArguments.Add("PlatformGauntletArgs", platformGauntletArgs);
 				}
 				if (testMetadata.ModularLinkingPlatforms.Contains(validPlatform))
 				{
@@ -372,14 +374,14 @@ namespace UnrealBuildTool
 				{
 					expandArguments.Add("UsesCatch2", Convert.ToString(testMetadata.UsesCatch2));
 				}
-				string tagsValue = testMetadata.PlatformTags.ContainsKey(validPlatform) ? testMetadata.PlatformTags[validPlatform] : String.Empty;
+				string tagsValue = testMetadata.PlatformTags.GetValueOrDefault(validPlatform, String.Empty);
 				if (!String.IsNullOrEmpty(tagsValue))
 				{
 					expandArguments.Add("Tags", tagsValue);
 					
 				}
 
-				string extraCompilationArgsValue = testMetadata.PlatformCompilationExtraArgs.ContainsKey(validPlatform) ? testMetadata.PlatformCompilationExtraArgs[validPlatform] : String.Empty;
+				string extraCompilationArgsValue = testMetadata.PlatformCompilationExtraArgs.GetValueOrDefault(validPlatform, String.Empty);
 				if (!String.IsNullOrEmpty (extraCompilationArgsValue))
 				{
 					expandArguments.Add("ExtraCompilationArgs", extraCompilationArgsValue);
@@ -454,11 +456,11 @@ namespace UnrealBuildTool
 				int pluginFolderIndex = moduleDirectory.IndexOf("Plugins", StringComparison.Ordinal);
 				if (pluginFolderIndex >= 0)
 				{
-					return moduleDirectory.Substring(0, pluginFolderIndex) + "Binaries";
+					return String.Concat(moduleDirectory.AsSpan(0, pluginFolderIndex), "Binaries");
 				}
 				throw new Exception("Could not detect source folder path for module from directory " + moduleDirectory);
 			}
-			return moduleDirectory.Substring(0, sourceFolderIndex) + "Binaries";
+			return String.Concat(moduleDirectory.AsSpan(0, sourceFolderIndex), "Binaries");
 		}
 
 		private static void AppendOrUpdateRunAllTestsNode(XElement root, string macroName, string platform, Dictionary<string, string> expandArguments)

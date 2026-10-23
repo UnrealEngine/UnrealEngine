@@ -338,9 +338,9 @@ namespace UnrealBuildTool
 							continue;
 						}
 
-						if (result.ContainsKey(platform))
+						if (result.TryGetValue(platform, out List<UnrealArch>? value))
 						{
-							result[platform].Add(architecture);
+							value.Add(architecture);
 						}
 						else
 						{

@@ -732,7 +732,7 @@ namespace UnrealBuildTool
 							if (endOfMarkupPrefix != -1)
 							{
 								markupLength = endOfMarkupPrefix + 1;
-								if (Int32.TryParse(text.Substring(ProgressMarkupPrefix.Length + 1, endOfMarkupPrefix - ProgressMarkupPrefix.Length - 1), out actionIndex))
+								if (Int32.TryParse(text.AsSpan(ProgressMarkupPrefix.Length + 1, endOfMarkupPrefix - ProgressMarkupPrefix.Length - 1), out actionIndex))
 								{
 									// We keep track of the actions that we have already reported so NumCompletedActions match up with NumActions
 									if (reportedActionIndices.Add(actionIndex))

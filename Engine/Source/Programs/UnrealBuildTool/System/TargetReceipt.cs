@@ -474,13 +474,13 @@ namespace UnrealBuildTool
 			const string EnginePrefix = "$(EngineDir)";
 			if (path.StartsWith(EnginePrefix, StringComparison.InvariantCultureIgnoreCase))
 			{
-				return new FileReference(engineDir.FullName + path.Substring(EnginePrefix.Length));
+				return new FileReference(String.Concat(engineDir.FullName, path.AsSpan(EnginePrefix.Length)));
 			}
 
 			const string ProjectPrefix = "$(ProjectDir)";
 			if (projectDir != null && path.StartsWith(ProjectPrefix, StringComparison.InvariantCultureIgnoreCase))
 			{
-				return new FileReference(projectDir.FullName + path.Substring(ProjectPrefix.Length));
+				return new FileReference(String.Concat(projectDir.FullName, path.AsSpan(ProjectPrefix.Length)));
 			}
 
 			return new FileReference(path);

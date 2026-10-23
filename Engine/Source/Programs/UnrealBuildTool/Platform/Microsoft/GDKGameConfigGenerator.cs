@@ -259,10 +259,10 @@ namespace UnrealBuildTool.GDK
 				{
 					foreach (string rawUriActivationProtocol in uriActivationProtocols)
 					{
-						if (ConfigHierarchy.TryParse(rawUriActivationProtocol, out Dictionary<string, string>? uriActivationProtocol) && uriActivationProtocol.ContainsKey("RegisteredProtocol"))
+						if (ConfigHierarchy.TryParse(rawUriActivationProtocol, out Dictionary<string, string>? uriActivationProtocol) && uriActivationProtocol.TryGetValue("RegisteredProtocol", out string? rawRegisteredProtocol))
 						{
 #pragma warning disable CA1308 // Normalize strings to uppercase - protocol must be lowercase
-							string registeredProtocol = uriActivationProtocol["RegisteredProtocol"]
+							string registeredProtocol = rawRegisteredProtocol
 								.Split(':')[0]      // ignore any suffix in case someone has added a :// etc.
 								.ToLowerInvariant()
 							;

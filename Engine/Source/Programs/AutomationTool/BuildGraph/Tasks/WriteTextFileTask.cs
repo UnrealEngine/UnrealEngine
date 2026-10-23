@@ -86,7 +86,7 @@ namespace AutomationTool.Tasks
 				}
 
 				HashSet<FileReference> files = ResolveFilespec(Unreal.RootDirectory, _parameters.Files, tagNameToFileSet);
-				if (files.Any())
+				if (files.Count != 0)
 				{
 					fileText += String.Join(Environment.NewLine, files.Select(f => f.FullName));
 				}

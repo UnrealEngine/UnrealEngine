@@ -14,6 +14,9 @@ namespace UnrealBuildTool
 		private readonly HashSet<TargetType> _targetTypes;
 		private readonly CommandLineArguments _arguments;
 
+		private static readonly JsonSerializerOptions s_readableJsonSerializerOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, WriteIndented = true };
+		private static readonly JsonSerializerOptions s_compactJsonSerializerOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+
 		/// <summary>
 		/// Collection of output files for this project
 		/// </summary>
@@ -136,11 +139,7 @@ namespace UnrealBuildTool
 
 							DirectoryReference.CreateDirectory(outputFile.Directory);
 							using FileStream stream = new(outputFile.FullName, FileMode.Create, FileAccess.Write);
-							await JsonSerializer.SerializeAsync(stream, targetInfo, options: new JsonSerializerOptions()
-							{
-								PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-								WriteIndented = minimize == JsonWriterStyle.Readable,
-							});
+							await JsonSerializer.SerializeAsync(stream, targetInfo, options: GetJsonSerializerOptions(minimize));
 
 							lock (ExportedTargetProjects)
 							{
@@ -163,6 +162,14 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Options for the workspace's JSON files, written in the given style
+		/// </summary>
+		internal static JsonSerializerOptions GetJsonSerializerOptions(JsonWriterStyle style)
+		{
+			return style == JsonWriterStyle.Readable ? s_readableJsonSerializerOptions : s_compactJsonSerializerOptions;
+		}
+
+		/// <summary>
 		/// Filter configurations based on what is supported by the project.
 		/// </summary>
 		/// <param name="inPlatforms"></param>
@@ -181,7 +188,7 @@ namespace UnrealBuildTool
 				{
 					foreach (ProjectTarget projectTarget in ProjectTargets.OfType<ProjectTarget>())
 					{
-						if (_targetTypes.Any() && !_targetTypes.Contains(projectTarget.TargetRules!.Type))
+						if (_targetTypes.Count != 0 && !_targetTypes.Contains(projectTarget.TargetRules!.Type))
 						{
 							continue;
 						}

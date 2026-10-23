@@ -289,7 +289,7 @@ namespace EpicGames.UHT.Utils
 							bool parsed = false;
 							if (idx + 4 < text.Length)
 							{
-								if (Int32.TryParse(text.Substring(idx + 1, 4), System.Globalization.NumberStyles.HexNumber, null, out int value))
+								if (Int32.TryParse(text.AsSpan(idx + 1, 4), System.Globalization.NumberStyles.HexNumber, null, out int value))
 								{
 									parsed = true;
 									result.Append((char)value);

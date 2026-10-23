@@ -571,7 +571,7 @@ namespace AutomationTool.Tasks
 			SnapshotStorageType destinationStorageType = SnapshotStorageType.Invalid;
 			if (!String.IsNullOrEmpty(_parameters.DestinationStorageType))
 			{
-				destinationStorageType = (SnapshotStorageType)Enum.Parse(typeof(SnapshotStorageType), _parameters.DestinationStorageType);
+				destinationStorageType = Enum.Parse<SnapshotStorageType>(_parameters.DestinationStorageType);
 			}
 
 			FileReference projectFile = _parameters.Project;
@@ -886,7 +886,7 @@ namespace AutomationTool.Tasks
 					throw new AutomationException("Unknown/invalid/unimplemented destination storage type - {0}", _parameters.DestinationStorageType);
 			}
 
-			if ((_parameters.SnapshotDescriptorFile != null) && successfullyExportedSources.Any())
+			if ((_parameters.SnapshotDescriptorFile != null) && successfullyExportedSources.Count != 0)
 			{
 				if (_parameters.SnapshotDescriptorFile.FullName.Contains("{Platform}", StringComparison.OrdinalIgnoreCase))
 				{

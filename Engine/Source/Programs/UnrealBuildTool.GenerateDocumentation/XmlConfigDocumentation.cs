@@ -105,7 +105,7 @@ internal static class XmlConfigDocumentation
 				writer.WriteLine("$ {0} : {1}", fieldPair.Key, lines[0]);
 				for (int idx = 1; idx < lines.Count; idx++)
 				{
-					if (lines[idx].StartsWith("*", StringComparison.OrdinalIgnoreCase) || lines[idx].StartsWith("-", StringComparison.OrdinalIgnoreCase))
+					if (lines[idx].StartsWith('*') || lines[idx].StartsWith('-'))
 					{
 						writer.WriteLine("        * {0}", lines[idx].Substring(1).TrimStart());
 					}
@@ -163,10 +163,10 @@ internal static class XmlConfigDocumentation
 					writer.WriteLine("      <dd>");
 					for (int idx = 0; idx < lines.Count; idx++)
 					{
-						if (lines[idx].StartsWith("*", StringComparison.OrdinalIgnoreCase) || lines[idx].StartsWith("-", StringComparison.OrdinalIgnoreCase))
+						if (lines[idx].StartsWith('*') || lines[idx].StartsWith('-'))
 						{
 							writer.WriteLine("        <ul>");
-							for (; idx < lines.Count && (lines[idx].StartsWith("*", StringComparison.OrdinalIgnoreCase) || lines[idx].StartsWith("-", StringComparison.OrdinalIgnoreCase)); idx++)
+							for (; idx < lines.Count && (lines[idx].StartsWith('*') || lines[idx].StartsWith('-')); idx++)
 							{
 								writer.WriteLine("          <li>{0}</li>", lines[idx].Substring(1).TrimStart());
 							}

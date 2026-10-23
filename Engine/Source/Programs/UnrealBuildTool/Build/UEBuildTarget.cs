@@ -1511,7 +1511,7 @@ namespace UnrealBuildTool
 			// Ignore build outputs when compiling specific files, as most actions are skipped.
 			// Do not disable linking! Those actions will be skipped and compiling specific files doesn't invalidate the makefile
 			// so it will be saved with no binary outputs. That would be bad!
-			if (descriptor.SpecificFilesToCompile.Any())
+			if (descriptor.SpecificFilesToCompile.Count != 0)
 			{
 				rulesObject.bIgnoreBuildOutputs = true;
 			}
@@ -2476,9 +2476,9 @@ namespace UnrealBuildTool
 							foreach (string root in sharedGroupRule.Value)
 							{
 								string rootFilename = GetFilenameFromLibraryName(root);
-								if (manifest.LibraryDependencies.ContainsKey(rootFilename))
+								if (manifest.LibraryDependencies.TryGetValue(rootFilename, out HashSet<string>? value))
 								{
-									manifest.LibraryDependencies[rootFilename].Add(GetFilenameFromLibraryName(sharedGroupRule.Key));
+									value.Add(GetFilenameFromLibraryName(sharedGroupRule.Key));
 								}
 							}
 						}
@@ -3372,7 +3372,7 @@ namespace UnrealBuildTool
 				string executableExt = buildPlatform.GetBinaryExtension(UEBuildBinaryType.Executable);
 				HashSet<string> debugInfoExtensions = [.. buildPlatform.GetDebugInfoExtensions(Rules, UEBuildBinaryType.DynamicLinkLibrary)
 					.Concat(buildPlatform.GetDebugInfoExtensions(Rules, UEBuildBinaryType.Executable))];
-				HashSet<string> mapInfoExtensions = Platform.IsInGroup(UnrealPlatformGroup.Microsoft) ? new(new string[] { ".map", ".objpaths" }) : new();
+				HashSet<string> mapInfoExtensions = Platform.IsInGroup(UnrealPlatformGroup.Microsoft) ? [".map", ".objpaths"] : [];
 				buildProducts.AddRange(runtimeDependencyTargetFileToSourceFile.Select(x =>
 				{
 					string ext = x.Key.GetExtension();
@@ -4690,7 +4690,7 @@ namespace UnrealBuildTool
 
 			void GetPluginDependencies(UEBuildPlugin plugin, ref HashSet<UEBuildPlugin> dependencies, bool shouldOnlyFollowCode = false, bool hasUsersWithSourceCode = false)
 			{
-				if (plugin.Modules.Any())
+				if (plugin.Modules.Count != 0)
 				{
 					hasUsersWithSourceCode = true;
 				}
@@ -4722,14 +4722,7 @@ namespace UnrealBuildTool
 
 				foreach (UEBuildModuleCPP item in cppModules)
 				{
-					bool addDependencies = false;
-					if (!needed.Contains(item))
-					{
-						needed.Add(item);
-						addDependencies = true;
-					}
-
-					if (addDependencies)
+					if (needed.Add(item))
 					{
 						if (item.PrivateDependencyModules != null && item.PrivateDependencyModules.Count > 0)
 						{
@@ -4934,14 +4927,14 @@ namespace UnrealBuildTool
 
 					foreach (UEBuildPlugin dependency in dependencies)
 					{
-						if (!unmergeablePluginDependencies.ContainsKey(dependency))
+						if (!unmergeablePluginDependencies.TryGetValue(dependency, out HashSet<string>? value))
 						{
 							HashSet<string> pluginNames = [plugin.Name];
 							unmergeablePluginDependencies.Add(dependency, pluginNames);
 						}
 						else
 						{
-							unmergeablePluginDependencies[dependency].Add(plugin.Name);
+							value.Add(plugin.Name);
 						}
 					}
 				}
@@ -4952,7 +4945,7 @@ namespace UnrealBuildTool
 				{
 					if (CanPluginBeMerged(dependency.Key))
 					{
-						if (dependency.Key.Modules.Any())
+						if (dependency.Key.Modules.Count != 0)
 						{
 							logger.LogDebug("{PluginName}: unmergeable (dependency of: {DependantPluginNames})", dependency.Key, String.Join(",", dependency.Value));
 						}
@@ -5028,11 +5021,13 @@ namespace UnrealBuildTool
 								continue;
 							}
 
-							if (!pluginUsers.ContainsKey(reference.Name))
+							if (!pluginUsers.TryGetValue(reference.Name, out List<(string User, string Label)>? value))
 							{
-								pluginUsers.Add(reference.Name, []);
+								value = [];
+								pluginUsers.Add(reference.Name, value);
 							}
-							pluginUsers[reference.Name].Add((user.Name, label));
+
+							value.Add((user.Name, label));
 						}
 					}
 
@@ -5201,7 +5196,7 @@ namespace UnrealBuildTool
 
 			// Remove any binaries that no longer have modules due to merging
 			Binaries.ForEach(x => x.Modules.RemoveAll(y => y.Binary != x));
-			Binaries.RemoveAll(x => !x.Modules.Any());
+			Binaries.RemoveAll(x => x.Modules.Count == 0);
 
 			// Set module that should pull in PerModuleInline file
 			Binaries.ForEach(SetPerModuleInline);
@@ -5258,7 +5253,7 @@ namespace UnrealBuildTool
 
 			// Remove any binaries that no longer have modules due to merging
 			Binaries.ForEach(x => x.Modules.RemoveAll(y => y.Binary != x));
-			Binaries.RemoveAll(x => !x.Modules.Any());
+			Binaries.RemoveAll(x => x.Modules.Count == 0);
 
 			mergedBinaries.ForEach(SetPerModuleInline);
 
@@ -5938,7 +5933,7 @@ namespace UnrealBuildTool
 				{
 					// Throw warnings or errors if there are module settings that could result in PCH performance issues
 					PrecompiledHeaderTemplate sharedPCH = globalCompileEnvironment.SharedPCHs[sharedPCHIndex];
-					if (sharedPCH.Instances.Any())
+					if (sharedPCH.Instances.Count != 0)
 					{
 						// UnsafeTypeCastWarningLevel
 						foreach (PrecompiledHeaderInstance unsafeTypeCastWarningInstance in sharedPCH.Instances.Where(instance => instance.Modules.First().Rules.CppCompileWarningSettings.UnsafeTypeCastWarningLevel == WarningLevel.Warning))

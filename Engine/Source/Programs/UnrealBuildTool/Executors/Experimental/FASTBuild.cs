@@ -333,11 +333,12 @@ namespace UnrealBuildTool
 
 		private long GetActionID(LinkedAction action)
 		{
-			if (!_actionToId.ContainsKey(action))
+			if (!_actionToId.TryGetValue(action, out long value))
 			{
-				_actionToId.Add(action, ++_actionIdIndex);
+				value = ++_actionIdIndex;
+				_actionToId.Add(action, value);
 			}
-			return _actionToId[action];
+			return value;
 		}
 
 		private string ActionToActionString(LinkedAction action)
@@ -797,9 +798,9 @@ namespace UnrealBuildTool
 				}
 			}
 
-			if (parsedCompilerOptions.ContainsKey("OtherOptions"))
+			if (parsedCompilerOptions.TryGetValue("OtherOptions", out string? otherOptions))
 			{
-				processedTokens.Insert(0, parsedCompilerOptions["OtherOptions"]);
+				processedTokens.Insert(0, otherOptions);
 			}
 
 			parsedCompilerOptions["OtherOptions"] = String.Join(" ", processedTokens) + " ";
@@ -962,7 +963,7 @@ namespace UnrealBuildTool
 				else
 				{
 					IEnumerable<string> numericDirectories = Directory.GetDirectories(vcEnv.GetToolPath().ToString()).Where(d => Path.GetFileName(d).All(Char.IsDigit));
-					IEnumerable<string> cluiDirectories = numericDirectories.Where(d => Directory.GetFiles(d, "clui.dll").Any());
+					IEnumerable<string> cluiDirectories = numericDirectories.Where(d => Directory.GetFiles(d, "clui.dll").Length != 0);
 					if (cluiDirectories.Any())
 					{
 						cluiSubDirName = Path.GetFileName(cluiDirectories.First());
@@ -1077,24 +1078,24 @@ namespace UnrealBuildTool
 
 			if (!IsApple())
 			{
-				if (envVars.ContainsKey("TMP"))
+				if (envVars.TryGetValue("TMP", out string? tmp))
 				{
-					AddText($"\t\t\"TMP={envVars["TMP"]}\",\n");
+					AddText($"\t\t\"TMP={tmp}\",\n");
 				}
 
-				if (envVars.ContainsKey("SystemRoot"))
+				if (envVars.TryGetValue("SystemRoot", out string? systemRoot))
 				{
-					AddText($"\t\t\"SystemRoot={envVars["SystemRoot"]}\",\n");
+					AddText($"\t\t\"SystemRoot={systemRoot}\",\n");
 				}
 
-				if (envVars.ContainsKey("INCLUDE"))
+				if (envVars.TryGetValue("INCLUDE", out string? include))
 				{
-					AddText($"\t\t\"INCLUDE={envVars["INCLUDE"]}\",\n");
+					AddText($"\t\t\"INCLUDE={include}\",\n");
 				}
 
-				if (envVars.ContainsKey("LIB"))
+				if (envVars.TryGetValue("LIB", out string? lib))
 				{
-					AddText($"\t\t\"LIB={envVars["LIB"]}\",\n");
+					AddText($"\t\t\"LIB={lib}\",\n");
 				}
 			}
 

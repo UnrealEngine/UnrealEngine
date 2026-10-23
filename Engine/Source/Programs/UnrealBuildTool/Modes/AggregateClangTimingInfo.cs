@@ -205,12 +205,13 @@ namespace UnrealBuildTool
 					foreach (ClangTrace.TraceEvent Event in clangTrace.traceEvents!.Where(x => String.Equals(x.name, "Source", StringComparison.Ordinal) && x.args?.ContainsKey("detail") == true))
 					{
 						FileReference sourceFile = new(Event.args!["detail"].ToString()!);
-						if (!sources.ContainsKey(sourceFile))
+						if (!sources.TryGetValue(sourceFile, out List<long>? value))
 						{
-							sources.Add(sourceFile, []);
+							value = [];
+							sources.Add(sourceFile, value);
 						}
 
-						sources[sourceFile].Add(Event.dur);
+						value.Add(Event.dur);
 					}
 				}
 
@@ -257,7 +258,7 @@ namespace UnrealBuildTool
 
 		private async Task<ClangTrace> ParseTimingDataFileAsync(FileReference sourceFile, ILogger logger)
 		{
-			if (!_clangTraceCache.ContainsKey(sourceFile))
+			if (!_clangTraceCache.TryGetValue(sourceFile, out ClangTrace? value))
 			{
 				logger.LogDebug("Parsing {SourceFile}", sourceFile.FullName);
 				FileReference jsonFile = new($"{sourceFile.FullName}.json");
@@ -267,10 +268,12 @@ namespace UnrealBuildTool
 				{
 					throw new NullReferenceException($"Unable to deserialize {jsonFile}");
 				}
-				_clangTraceCache[sourceFile] = trace;
+
+				value = trace;
+				_clangTraceCache[sourceFile] = value;
 			}
 
-			return _clangTraceCache[sourceFile];
+			return value;
 		}
 
 		private async Task<TraceData> GetTraceDataAsync(FileReference sourceFile, ILogger logger)

@@ -161,9 +161,8 @@ namespace UnrealBuildTool
 				string? remapped;
 				if (remap.TryGetValue(key, out remapped))
 				{
-					if (!s_warnedKeys.Contains(key))
+					if (s_warnedKeys.Add(key))
 					{
-						s_warnedKeys.Add(key);
 						Log.Logger.LogWarning(
 							"DEPRECATION: '{Key}', {Context}, has been deprecated. Using '{Remapped}' instead. It is recommended you update your .ini files as soon as possible, and replace {Key} with {Remapped}",
 							key,

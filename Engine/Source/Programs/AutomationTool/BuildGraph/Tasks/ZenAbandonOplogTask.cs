@@ -56,6 +56,14 @@ namespace AutomationTool.Tasks
 	[TaskElement("ZenAbandonOplog", typeof(ZenAbandonOplogTaskParameters))]
 	public class ZenAbandonOplogTask : BgTaskImpl
 	{
+		private static readonly JsonSerializerOptions s_projectStoreSerializerOptions = new()
+		{
+			AllowTrailingCommas = true,
+			ReadCommentHandling = JsonCommentHandling.Skip,
+			PropertyNameCaseInsensitive = true,
+			Converters = { new JsonStringEnumConverter() }
+		};
+
 		readonly ZenAbandonOplogTaskParameters _parameters;
 
 		/// <summary>
@@ -201,14 +209,7 @@ namespace AutomationTool.Tasks
 			ZenServerStoreData? store;
 			try
 			{
-				JsonSerializerOptions options = new JsonSerializerOptions
-				{
-					AllowTrailingCommas = true,
-					ReadCommentHandling = JsonCommentHandling.Skip,
-					PropertyNameCaseInsensitive = true
-				};
-				options.Converters.Add(new JsonStringEnumConverter());
-				store = JsonSerializer.Deserialize<ProjectStoreData>(FileReference.ReadAllBytes(projectStoreFile), options)?.ZenServer;
+				store = JsonSerializer.Deserialize<ProjectStoreData>(FileReference.ReadAllBytes(projectStoreFile), s_projectStoreSerializerOptions)?.ZenServer;
 			}
 			catch (Exception ex)
 			{

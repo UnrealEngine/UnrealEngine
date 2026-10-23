@@ -264,7 +264,9 @@ namespace EpicGames.Serialization
 			/// <returns></returns>
 			static CbConverter<T> CreateConverter()
 			{
+#pragma warning disable CA2263 // Prefer generic overload when type is known - the generic overload reads the cache this initializes
 				CbConverter converter = GetConverter(typeof(T));
+#pragma warning restore CA2263
 				return (converter as CbConverter<T>) ?? new CbConverterWrapper(converter);
 			}
 

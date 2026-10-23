@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
 using System.Collections.Generic;
 using System.Text.Json;
 using EpicGames.Core;
@@ -136,7 +137,7 @@ namespace EpicGames.Horde.Issues.Handlers
 			const string UMapExtension = ".umap";
 			if (fromAssetObjectPath && file.EndsWith(UAssetExtension, System.StringComparison.OrdinalIgnoreCase))
 			{
-				keys.AddSourceFile(file.Substring(0, file.Length - UAssetExtension.Length) + UMapExtension, IssueKeyType.File);
+				keys.AddSourceFile(String.Concat(file.AsSpan(0, file.Length - UAssetExtension.Length), UMapExtension), IssueKeyType.File);
 			}
 		}
 

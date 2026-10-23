@@ -2271,12 +2271,13 @@ namespace UnrealBuildTool
 				if (targetPathSplit.Length > 1 && (UnrealTargetPlatform.IsValidName(targetPathSplit.Last()) || UnrealPlatformGroup.IsValidName(targetPathSplit.Last())))
 				{
 					string targetName = targetPathSplit.First();
-					if (!allSubTargetFilesPerTarget.ContainsKey(targetName))
+					if (!allSubTargetFilesPerTarget.TryGetValue(targetName, out List<FileReference>? value))
 					{
-						allSubTargetFilesPerTarget.Add(targetName, []);
+						value = [];
+						allSubTargetFilesPerTarget.Add(targetName, value);
 					}
 
-					allSubTargetFilesPerTarget[targetName].Add(targetFilePath);
+					value.Add(targetFilePath);
 					allSubTargetFiles.Add(targetFilePath);
 				}
 			}
@@ -2576,7 +2577,7 @@ namespace UnrealBuildTool
 		/// <return>Whether the process was successful or not</return>
 		private void GenerateIntelliSenseData(string[] arguments, List<(ProjectFile, ProjectTarget)> targets, ILogger logger)
 		{
-			if (ShouldGenerateIntelliSenseData() && targets.Any())
+			if (ShouldGenerateIntelliSenseData() && targets.Count != 0)
 			{
 				// Ignore projects for platforms we can't build for
 				List<(ProjectFile, ProjectTarget)> supportedTargets = [.. targets.Where(x => x.Item2.SupportedPlatforms.Any(x => GetIntelliSensePlatforms().Contains(x)))];
@@ -2690,9 +2691,9 @@ namespace UnrealBuildTool
 						{
 							// Generate a compile environment for each module in the binary, but read from cache if possible
 							CppCompileEnvironment globalCompileEnvironment;
-							if (!GlobalCompileEnvironmentCache.IsEmpty && buildTargetToCompileEnvironmentCacheKey.TryGetValue(target, out string? cacheKey) && GlobalCompileEnvironmentCache.ContainsKey(cacheKey))
+							if (!GlobalCompileEnvironmentCache.IsEmpty && buildTargetToCompileEnvironmentCacheKey.TryGetValue(target, out string? cacheKey) && GlobalCompileEnvironmentCache.TryGetValue(cacheKey, out CppCompileEnvironment? value))
 							{
-								globalCompileEnvironment = GlobalCompileEnvironmentCache[cacheKey];
+								globalCompileEnvironment = value;
 							}
 							else
 							{
@@ -3009,9 +3010,9 @@ namespace UnrealBuildTool
 
 					lock (moduleToAdditionalPlugin)
 					{
-						if (moduleToAdditionalPlugin.ContainsKey(curModuleFile))
+						if (moduleToAdditionalPlugin.TryGetValue(curModuleFile, out AdditionalPluginData value))
 						{
-							moduleToAdditionalPlugin[curModuleFile].ModuleToSourceFiles[curModuleFile] = foundFiles;
+							value.ModuleToSourceFiles[curModuleFile] = foundFiles;
 							return;
 						}
 					}
@@ -3718,9 +3719,9 @@ namespace UnrealBuildTool
 				projectFile.AddFileToProject(targetFilePath, baseFolder);
 
 				// Add all matching *_<platform>.Target.cs to the same folder
-				if (allSubTargetFilesPerTarget.ContainsKey(targetName))
+				if (allSubTargetFilesPerTarget.TryGetValue(targetName, out List<FileReference>? value))
 				{
-					projectFile.AddFilesToProject(allSubTargetFilesPerTarget[targetName], baseFolder);
+					projectFile.AddFilesToProject(value, baseFolder);
 				}
 				logger.LogDebug("Generating target {Target} for {Project}", targetRulesObject.Type.ToString(), projectFilePath);
 			}

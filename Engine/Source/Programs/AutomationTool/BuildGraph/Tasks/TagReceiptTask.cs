@@ -96,11 +96,11 @@ namespace AutomationTool.Tasks
 
 			if (!String.IsNullOrEmpty(_parameters.BuildProductType))
 			{
-				_buildProductType = (BuildProductType)Enum.Parse(typeof(BuildProductType), _parameters.BuildProductType);
+				_buildProductType = Enum.Parse<BuildProductType>(_parameters.BuildProductType);
 			}
 			if (!String.IsNullOrEmpty(_parameters.StagedFileType))
 			{
-				_stagedFileType = (StagedFileType)Enum.Parse(typeof(StagedFileType), _parameters.StagedFileType);
+				_stagedFileType = Enum.Parse<StagedFileType>(_parameters.StagedFileType);
 			}
 		}
 

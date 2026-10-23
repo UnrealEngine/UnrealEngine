@@ -143,7 +143,7 @@ public sealed class AesTransportTests : IAsyncDisposable
 			{
 				byte[] chunk = new byte[getRecvChunkSize()];
 				int bytesRead = await server.RecvAsync(chunk, cancellationToken);
-				await received.WriteAsync(chunk, 0, bytesRead, cancellationToken);
+				await received.WriteAsync(chunk.AsMemory(0, bytesRead), cancellationToken);
 			}
 		}, cancellationToken);
 

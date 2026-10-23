@@ -73,6 +73,8 @@ namespace AutomationTool.Tasks
 			public List<string> Urls { get; set; } = new List<string>();
 		}
 
+		private static readonly JsonSerializerOptions s_licenseConfigSerializerOptions = new() { PropertyNameCaseInsensitive = true, AllowTrailingCommas = true, ReadCommentHandling = JsonCommentHandling.Skip };
+
 		readonly NuGetLicenseCheckTaskParameters _parameters;
 
 		/// <summary>
@@ -213,7 +215,7 @@ namespace AutomationTool.Tasks
 							if (file.HasExtension(".json"))
 							{
 								byte[] data = await FileReference.ReadAllBytesAsync(file);
-								LicenseConfig config = JsonSerializer.Deserialize<LicenseConfig>(data, new JsonSerializerOptions { PropertyNameCaseInsensitive = true, AllowTrailingCommas = true, ReadCommentHandling = JsonCommentHandling.Skip });
+								LicenseConfig config = JsonSerializer.Deserialize<LicenseConfig>(data, s_licenseConfigSerializerOptions);
 								licenseUrls.UnionWith(config.Urls);
 							}
 							else if (file.HasExtension(".txt") || file.HasExtension(".html") || file.HasExtension(".md"))

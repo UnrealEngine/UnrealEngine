@@ -475,9 +475,8 @@ namespace UnrealBuildTool
 				// Set up the references for all the new modules
 				foreach (UEBuildModule directlyReferencedModule in directlyReferencedModules)
 				{
-					if (!referencedBy.ContainsKey(directlyReferencedModule))
+					if (referencedBy.TryAdd(directlyReferencedModule, sourceModule))
 					{
-						referencedBy.Add(directlyReferencedModule, sourceModule);
 						referencedModules.Add(directlyReferencedModule);
 					}
 				}

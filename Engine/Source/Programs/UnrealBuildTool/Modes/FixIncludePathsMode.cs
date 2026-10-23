@@ -138,7 +138,7 @@ namespace UnrealBuildTool
 					}
 
 					// List of modules that are allowed to be processed (not ThirdParty and have unfiltered files)
-					HashSet<UEBuildModuleCPP> allModules = [.. moduleToFiles.Where(item => !item.Key.RulesFile.ContainsName("ThirdParty", Unreal.RootDirectory) && item.Value.Any()).Select(item => item.Key)];
+					HashSet<UEBuildModuleCPP> allModules = [.. moduleToFiles.Where(item => !item.Key.RulesFile.ContainsName("ThirdParty", Unreal.RootDirectory) && item.Value.Count != 0).Select(item => item.Key)];
 
 					// Keep track of progress
 					int index = 0;

@@ -315,9 +315,9 @@ namespace AutomationTool
 					{
 						string property = param.Substring(AppendPrefix.Length, equalsIdx - AppendPrefix.Length);
 						string value = param.Substring(equalsIdx + 1);
-						if (arguments.ContainsKey(property))
+						if (arguments.TryGetValue(property, out string? existingValue))
 						{
-							arguments[property] = arguments[property] + ";" + value;
+							arguments[property] = existingValue + ";" + value;
 						}
 						else
 						{

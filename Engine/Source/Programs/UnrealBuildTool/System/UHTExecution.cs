@@ -1202,8 +1202,8 @@ namespace UnrealBuildTool
 					new UHTManifest.Module
 					{
 						Name = uobjectModule.ModuleName,
-						ModuleType = (UHTModuleType)Enum.Parse(typeof(UHTModuleType), uobjectModule.ModuleType),
-						OverrideModuleType = (EPackageOverrideType)Enum.Parse(typeof(EPackageOverrideType), uobjectModule.OverrideModuleType),
+						ModuleType = Enum.Parse<UHTModuleType>(uobjectModule.ModuleType),
+						OverrideModuleType = Enum.Parse<EPackageOverrideType>(uobjectModule.OverrideModuleType),
 						BaseDirectory = uobjectModule.ModuleDirectories[0].FullName,
 						IncludePaths = [.. uobjectModule.ModuleIncludePaths.Select(includePath => includePath.FullName)],
 						OutputDirectory = Path.GetDirectoryName(uobjectModule.GeneratedCPPFilenameBase)!,
@@ -1218,7 +1218,7 @@ namespace UnrealBuildTool
 						GeneratedCodeVersion = uobjectModule.GeneratedCodeVersion,
 						VersePath = uobjectModule.VersePath,
 						VerseModulePublicName = uobjectModule.VerseModulePublicName,
-						VerseScope = (UHTVerseScope)Enum.Parse(typeof(UHTVerseScope), uobjectModule.VerseScope.ToString()),
+						VerseScope = Enum.Parse<UHTVerseScope>(uobjectModule.VerseScope.ToString()),
 						HasVerse = uobjectModule.HasVerse,
 						VerseMountPoint = uobjectModule.VerseMountPoint,
 						VersePackageName = uobjectModule.VersePackageName,
@@ -1257,6 +1257,8 @@ namespace UnrealBuildTool
 			return manifest;
 		}
 
+		private static readonly JsonSerializerOptions s_manifestSerializerOptions = new() { WriteIndented = true };
+
 		/// <summary>
 		/// Write the manifest to disk
 		/// </summary>
@@ -1275,7 +1277,7 @@ namespace UnrealBuildTool
 			{
 				try
 				{
-					System.IO.File.WriteAllText(moduleInfoFileName.FullName, JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true }));
+					System.IO.File.WriteAllText(moduleInfoFileName.FullName, JsonSerializer.Serialize(manifest, s_manifestSerializerOptions));
 					break;
 				}
 				catch (IOException) // I have no idea what could cause this. Something is holding on to the file but I can't see what. and it goes away when waiting a little bit

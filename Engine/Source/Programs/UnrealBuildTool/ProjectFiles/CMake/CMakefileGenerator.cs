@@ -138,7 +138,7 @@ namespace UnrealBuildTool
 			{
 				if (String.IsNullOrEmpty(GameProjectName))
 				{
-					engineFiles.Append("\t\"" + Utils.CleanDirectorySeparators(sourceFileRelativeToRoot, '/').Substring(3) + "\"\n");
+					engineFiles.Append(String.Concat("\t\"", Utils.CleanDirectorySeparators(sourceFileRelativeToRoot, '/').AsSpan(3), "\"\n"));
 				}
 				else
 				{

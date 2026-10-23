@@ -222,7 +222,7 @@ namespace EpicGames.ProjectStore
 
 			string hexString = Convert.ToHexString(hashed).ToLowerInvariant();
 
-			return projectFile.GetFileNameWithoutAnyExtensions() + "." + hexString.Substring(0, 8);
+			return String.Concat(projectFile.GetFileNameWithoutAnyExtensions(), ".", hexString.AsSpan(0, 8));
 		}
 
 		/// <summary>

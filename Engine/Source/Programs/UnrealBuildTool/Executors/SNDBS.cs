@@ -46,6 +46,7 @@ namespace UnrealBuildTool
 		private static readonly DirectoryReference s_intermediateDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Intermediate", "Build", "SNDBS");
 		private static readonly FileReference s_includeRewriteRulesFile = FileReference.Combine(s_intermediateDir, "include-rewrite-rules.ini");
 		private static readonly FileReference s_scriptFile = FileReference.Combine(s_intermediateDir, "sndbs.json");
+		private static readonly JsonSerializerOptions s_scriptSerializerOptions = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
 		private readonly Dictionary<string, string> _globalTemplates = [];
 
@@ -289,8 +290,6 @@ namespace UnrealBuildTool
 			int idCounter = 0;
 			// Build the json script file to describe all the actions and their dependencies
 			Dictionary<LinkedAction, string> actionIds = actions.ToDictionary(a => a, a => new Guid(++idCounter, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0).ToString());
-			JsonSerializerOptions jsonOption = new();
-			jsonOption.Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping;
 			File.WriteAllText(s_scriptFile.FullName, JsonSerializer.Serialize(new Dictionary<string, object>()
 			{
 				["jobs"] = actions.Select(a =>
@@ -329,7 +328,7 @@ namespace UnrealBuildTool
 					}
 
 					// Look for any prerequisite actions that produce .pch files and add any .cpp files they depend on
-					List<Dictionary<string, object>>? explicitInputFiles = job.ContainsKey("explicit_input_files") ? job["explicit_input_files"] as List<Dictionary<string, object>> : null;
+					List<Dictionary<string, object>>? explicitInputFiles = job.TryGetValue("explicit_input_files", out object? value) ? value as List<Dictionary<string, object>> : null;
 
 					explicitInputFiles?.AddRange(a.PrerequisiteActions
 						.Where(prereq => prereq.ProducedItems.Any(produced => produced.AbsolutePath.EndsWith(".gch", System.StringComparison.Ordinal) || produced.AbsolutePath.EndsWith(".pch", System.StringComparison.Ordinal)))
@@ -363,7 +362,7 @@ namespace UnrealBuildTool
 
 					return job;
 				}).ToArray()
-			}, jsonOption));
+			}, s_scriptSerializerOptions));
 
 			PrepareToolTemplates(usePerJobToolTemplates);
 			bool hasRewrites = GenerateSNDBSIncludeRewriteRules();
@@ -618,7 +617,7 @@ namespace UnrealBuildTool
 					$"expansions5={String.Join("|", platforms.Select(name => $"$1/{name}/{name}$2|$1/{name}$2"))}"
 				];
 
-				File.WriteAllText(s_includeRewriteRulesFile.FullName, String.Join(Environment.NewLine, new[] { "[computed-include-rules]" }.Concat(lines)));
+				File.WriteAllText(s_includeRewriteRulesFile.FullName, String.Join(Environment.NewLine, ["[computed-include-rules]", .. lines]));
 				return true;
 			}
 			else

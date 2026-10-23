@@ -4,5 +4,8 @@
 # CA1707: Identifiers should not contain underscores
 dotnet_diagnostic.CA1707.severity = none
 
+# CA1861: Avoid constant arrays as arguments
+dotnet_diagnostic.CA1861.severity = none
+
 # CA5394: Do not use insecure randomness
 dotnet_diagnostic.CA5394.severity = none
