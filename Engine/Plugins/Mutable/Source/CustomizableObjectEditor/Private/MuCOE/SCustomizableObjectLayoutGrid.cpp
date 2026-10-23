@@ -143,6 +143,9 @@ private:
 };
 
 
+SCustomizableObjectLayoutGrid::SCustomizableObjectLayoutGrid() = default;
+
+
 void SCustomizableObjectLayoutGrid::Construct( const FArguments& InArgs )
 {
 	GridSize = InArgs._GridSize;

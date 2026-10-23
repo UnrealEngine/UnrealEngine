@@ -79,8 +79,10 @@ public:
 
 	SLATE_END_ARGS()
 
-	void Construct( const FArguments& InArgs );
+	SCustomizableObjectLayoutGrid();
 	virtual ~SCustomizableObjectLayoutGrid() override;
+
+	void Construct( const FArguments& InArgs );
 
 	// SWidgetInterface
 	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyClippingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) const override;
