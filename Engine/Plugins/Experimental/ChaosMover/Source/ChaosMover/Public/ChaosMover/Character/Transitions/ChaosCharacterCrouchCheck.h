@@ -63,6 +63,10 @@ protected:
 	float OriginalCapsuleHalfHeight = 0.0f;
 	float OriginalCapsuleRadius = 0.0f;
 
+	/** Logic for the stance modifier this transition crouches with, registered with the simulation when the transition is registered. */
+	UPROPERTY(Transient)
+	TObjectPtr<class UChaosStanceModifierLogic> StanceModifierLogic;
+
 	mutable bool bTriggerCrouch = false;
 	mutable bool bTriggerUncrouch = false;
 };

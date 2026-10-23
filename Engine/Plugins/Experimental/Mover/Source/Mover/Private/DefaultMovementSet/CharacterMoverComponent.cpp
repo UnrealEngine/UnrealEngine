@@ -168,42 +168,51 @@ void UCharacterMoverComponent::OnMoverPreSimulationTick(const FMoverTimeStep& Ti
 	
 	if (bHandleStanceChanges)
 	{
-		const FStanceModifier* StanceModifier = static_cast<const FStanceModifier*>(FindMovementModifier(StanceModifierHandle));
-		// This is a fail safe in case our handle was bad - try finding the modifier by type if we can
+		const FMovementModifierInstance* StanceModifier = FindInstancedMovementModifier(StanceModifierHandle);
+		// Fail safe in case the handle is stale, e.g. after a correction replaced the activation: find one by logic class.
 		if (!StanceModifier)
 		{
-			StanceModifier = FindMovementModifierByType<FStanceModifier>();
+			StanceModifier = FindInstancedMovementModifierByLogicClass<UStanceModifierLogic>();
 		}
-	
-		EStanceMode OldActiveStance = EStanceMode::Invalid;
-		if (StanceModifier)
-		{
-			OldActiveStance = StanceModifier->ActiveStance;
-		}
-	
+		// The data is read through FStanceModifierData, so its type is checked rather than assumed.
+		const FMovementModifierInstancedData* ModifierData = StanceModifier ? StanceModifier->GetData() : nullptr;
+		const FStanceModifierData* StanceData = (ModifierData && ModifierData->GetScriptStruct()->IsChildOf(FStanceModifierData::StaticStruct()))
+			? static_cast<const FStanceModifierData*>(ModifierData)
+			: nullptr;
+
+		const EStanceMode OldActiveStance = StanceData ? StanceData->ActiveStance : EStanceMode::Invalid;
+		EStanceMode NewActiveStance = OldActiveStance;
+
 		const bool bIsCrouching = HasGameplayTag(Mover_IsCrouching, true);
 		if (bIsCrouching && (!bWantsToCrouch || !CanCrouch()))
-		{	
-			if (StanceModifier && StanceModifier->CanExpand(this))
+		{
+			const UStanceModifierLogic* StanceLogic = StanceModifier ? Cast<UStanceModifierLogic>(StanceModifier->GetLogicObject()) : nullptr;
+			if (StanceLogic && StanceLogic->CanExpand(this))
 			{
-				CancelModifier(StanceModifier->GetHandle());
+				// Handles aren't replicated, so an activation that arrived in a correction has none; cancel it by its tag instead.
+				if (StanceModifier->GetHandle().IsValid())
+				{
+					CancelInstancedMovementModifier(StanceModifier->GetHandle());
+				}
+				else
+				{
+					CancelFeaturesWithTag(Mover_IsCrouching, /*bRequireExactMatch*/ true);
+				}
 				StanceModifierHandle.Invalidate();
 
-				StanceModifier = nullptr;
+				NewActiveStance = EStanceMode::Invalid;
 			}
 		}
 		else if (!bIsCrouching && bWantsToCrouch && CanCrouch())
 		{
-			TSharedPtr<FStanceModifier> NewStanceModifier = MakeShared<FStanceModifier>();
-			StanceModifierHandle = QueueModifier(FQueueModifierParams(NewStanceModifier));
+			TSharedPtr<FStanceModifierData> NewStanceData = MakeShared<FStanceModifierData>();
+			StanceModifierHandle = QueueInstancedMovementModifier(FQueueInstancedMovementModifierParams(UStanceModifierLogic::StaticClass(), NewStanceData));
 
-			StanceModifier = NewStanceModifier.Get();
-		}
-	
-		EStanceMode NewActiveStance = EStanceMode::Invalid;
-		if (StanceModifier)
-		{
-			NewActiveStance = StanceModifier->ActiveStance;
+			// Reported as soon as it's queued, as the struct-based stance modifier was.
+			if (StanceModifierHandle.IsValid())
+			{
+				NewActiveStance = NewStanceData->ActiveStance;
+			}
 		}
 
 		if (OldActiveStance != NewActiveStance)
@@ -220,6 +229,12 @@ void UCharacterMoverComponent::OnMoverPostFinalize(const FMoverSyncState& SyncSt
 
 void UCharacterMoverComponent::OnHandlerSettingChanged()
 {
+	// Registered once play has begun, since registering creates the logic object. A duplicate registration is ignored.
+	if (bHandleStanceChanges && HasBegunPlay())
+	{
+		RegisterModifier<UStanceModifierLogic>();
+	}
+
 	const bool bIsHandlingAnySettings = bHandleJump || bHandleStanceChanges;
 
 	if (bIsHandlingAnySettings)

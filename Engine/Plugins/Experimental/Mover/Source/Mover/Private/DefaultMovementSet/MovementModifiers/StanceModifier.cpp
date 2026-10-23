@@ -244,7 +244,11 @@ void FStanceModifier::AdjustCapsule(UMoverComponent* MoverComp, float OldHalfHei
 	MoverVisualComponentOffset.SetLocation(MoverVisualComponentOffset.GetLocation() + VisualOffset);
 	MoverComp->SetBaseVisualComponentTransform(MoverVisualComponentOffset);
 	
-	MoverComp->GetPrimaryVisualComponent()->SetRelativeLocation(MoverVisualComponentOffset.GetLocation(), false, nullptr, ETeleportType::TeleportPhysics);
+	// A primary visual component is optional; without one there's nothing to move.
+	if (USceneComponent* VisualComponent = MoverComp->GetPrimaryVisualComponent())
+	{
+		VisualComponent->SetRelativeLocation(MoverVisualComponentOffset.GetLocation(), false, nullptr, ETeleportType::TeleportPhysics);
+	}
 }
 
 void FStanceModifier::ApplyMovementSettings(UMoverComponent* MoverComp)

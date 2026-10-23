@@ -9,6 +9,7 @@
 #include "ChaosMover/ChaosMoverSimulation.h"
 #include "ChaosMover/ChaosMoverSimulationTypes.h"
 #include "ChaosMover/Character/ChaosCharacterInputs.h"
+#include "ChaosMover/Character/Modifiers/ChaosInstancedStanceModifier.h"
 #include "ChaosMover/Character/Modifiers/ChaosStanceModifier.h"
 #include "ChaosMover/Utilities/ChaosMoverQueryUtils.h"
 #include "Components/CapsuleComponent.h"
@@ -31,6 +32,21 @@ void UChaosCharacterCrouchCheck::OnRegistered()
 	if (const UPrimitiveComponent* PrimComp = Cast<UPrimitiveComponent>(GetMoverComponent()->GetUpdatedComponent()))
 	{
 		PrimComp->CalcBoundingCylinder(OriginalCapsuleRadius, OriginalCapsuleHalfHeight);
+	}
+
+	// Registration happens on the game thread, where the logic object can be created. It's kept across simulations: a
+	// replacement simulation registers the same object, which any surviving sync state still points at.
+	if (Simulation)
+	{
+		if (!StanceModifierLogic)
+		{
+			StanceModifierLogic = NewObject<UChaosStanceModifierLogic>(this);
+		}
+
+		if (!Simulation->IsModifierLogicClassRegistered(StanceModifierLogic->GetClass()))
+		{
+			Simulation->RegisterModifierLogicObject(StanceModifierLogic);
+		}
 	}
 }
 
@@ -81,18 +97,18 @@ void UChaosCharacterCrouchCheck::Crouch(const FSimulationTickParams& TickParams)
 		}
 	}
 
-	TSharedPtr<FChaosStanceModifier> StanceModifier = MakeShared<FChaosStanceModifier>();
-	StanceModifier->ModifiedCapsuleHalfHeight = CapsuleHalfHeight.IsSet() ? CapsuleHalfHeight.GetValue() : OriginalCapsuleHalfHeight;
-	StanceModifier->ModifiedCapsuleRadius = CapsuleRadius.IsSet() ? CapsuleRadius.GetValue() : OriginalCapsuleRadius;
-	StanceModifier->ModifiedCapsuleGroundClearance = CapsuleGroundClearance.IsSet() ? CapsuleGroundClearance.GetValue() : OriginalCapsuleGroundClearance;
-	StanceModifier->DefaultCapsuleHalfHeight = OriginalCapsuleHalfHeight;
-	StanceModifier->DefaultCapsuleRadius = OriginalCapsuleRadius;
-	StanceModifier->DefaultCapsuleGroundClearance = OriginalCapsuleGroundClearance;
-	StanceModifier->AccelerationOverride = Acceleration;
-	StanceModifier->MaxSpeedOverride = MaxSpeed;
-	StanceModifier->bCancelOnModeChange = bCancelOnModeChange;
+	TSharedPtr<FChaosStanceModifierData> StanceData = MakeShared<FChaosStanceModifierData>();
+	StanceData->ModifiedCapsuleHalfHeight = CapsuleHalfHeight.IsSet() ? CapsuleHalfHeight.GetValue() : OriginalCapsuleHalfHeight;
+	StanceData->ModifiedCapsuleRadius = CapsuleRadius.IsSet() ? CapsuleRadius.GetValue() : OriginalCapsuleRadius;
+	StanceData->ModifiedCapsuleGroundClearance = CapsuleGroundClearance.IsSet() ? CapsuleGroundClearance.GetValue() : OriginalCapsuleGroundClearance;
+	StanceData->DefaultCapsuleHalfHeight = OriginalCapsuleHalfHeight;
+	StanceData->DefaultCapsuleRadius = OriginalCapsuleRadius;
+	StanceData->DefaultCapsuleGroundClearance = OriginalCapsuleGroundClearance;
+	StanceData->AccelerationOverride = Acceleration;
+	StanceData->MaxSpeedOverride = MaxSpeed;
+	StanceData->bCancelOnModeChange = bCancelOnModeChange;
 
-	Simulation->QueueMovementModifier(MoveTemp(StanceModifier));
+	Simulation->QueueInstancedMovementModifier_Internal(FQueueInstancedMovementModifierParams(UChaosStanceModifierLogic::StaticClass(), StanceData));
 }
 
 void UChaosCharacterCrouchCheck::Uncrouch(const FSimulationTickParams& TickParams)
@@ -101,9 +117,24 @@ void UChaosCharacterCrouchCheck::Uncrouch(const FSimulationTickParams& TickParam
 
 	check(Simulation);
 
-	if (const FChaosStanceModifier* Modifier = Simulation->FindMovementModifierByType<FChaosStanceModifier>())
+	if (const FMovementModifierInstance* Modifier = TickParams.StartState.SyncState.InstancedMovementModifiers.FindActiveModifierByLogicClass(UChaosStanceModifierLogic::StaticClass()))
 	{
-		Simulation->CancelModifierFromHandle(Modifier->GetHandle());
+		// A handle is local, so an activation that arrived in a correction may not have one; cancel it by its tag instead.
+		if (Modifier->GetHandle().IsValid())
+		{
+			Simulation->CancelInstancedMovementModifier_Internal(Modifier->GetHandle());
+		}
+		else
+		{
+			Simulation->CancelInstancedMovementModifiersWithTag_Internal(Mover_IsCrouching, /*bRequireExactMatch*/ true);
+		}
+	}
+
+	// Subclasses (e.g. the Fortnite sliding check) may still crouch with a struct-based FChaosStanceModifier or a type derived from it,
+	// which this lookup matches, so their stance is released too.
+	if (const FChaosStanceModifier* StructStanceModifier = Simulation->FindMovementModifierByType<FChaosStanceModifier>())
+	{
+		Simulation->CancelModifierFromHandle(StructStanceModifier->GetHandle());
 	}
 }
 
