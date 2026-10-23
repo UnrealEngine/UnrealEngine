@@ -47,15 +47,20 @@ internal sealed partial class BlockPartitionStore
 			int entries = unchanged || (payload == null && !_index.TryGetValue(key, out _)) ? 0 : 1;
 			// Direct publication does not use the pending buffer. Allow one oversized reservation alongside
 			// bounded ordinary work, including reservations already appending to the durable log.
-			bool pressure = direct
-				? _reservedDirectBytes != 0 || _budget.Usage.RetiredBytes >= _budget.MaxBytes
-				: (entries != 0 && entries > _options.MaxPendingEntries - _pending.Count - PendingReservedEntries)
-					|| (bytes != 0 && bytes > _options.MaxPendingBytes - _pendingBytes - PendingReservedBytes);
+			bool entriesFull = entries != 0 && entries > _options.MaxPendingEntries - _pending.Count - PendingReservedEntries;
+			bool bytesFull = bytes != 0 && bytes > _options.MaxPendingBytes - _pendingBytes - PendingReservedBytes;
+			long retiredBytes = direct && _reservedDirectBytes == 0 ? _budget.Usage.RetiredBytes : 0;
+			bool pressure = direct ? _reservedDirectBytes != 0 || retiredBytes >= _budget.MaxBytes : entriesFull || bytesFull;
 			if (pressure)
 			{
 				RequestPacking("pressure");
 				_coordinator?.RecordAdmission(_options.Table, "pending_pressure");
-				throw new PartitionAdmissionException("Block partition pending storage is full; retry after packing makes progress.");
+				string message = direct
+					? _reservedDirectBytes != 0
+						? $"Block partition oversized write admission is blocked by an existing oversized write reservation ({_reservedDirectBytes} bytes reserved); retry after that write completes."
+						: $"Block partition oversized write admission is blocked by reader-retained storage ({retiredBytes} bytes retained, maintenance limit {_budget.MaxBytes} bytes); retry after readers release storage."
+					: PendingCapacityMessage(entriesFull, bytesFull, entries, bytes);
+				throw new PartitionAdmissionException(message);
 			}
 			if (newKey && !_reservedKeys.Add(key))
 			{
@@ -268,12 +273,19 @@ internal sealed partial class BlockPartitionStore
 	{
 		int entries = _pending.ContainsKey(key) ? 0 : 1;
 		long previousBytes = _pending.TryGetValue(key, out Pending old) ? old.Payload?.Length ?? 0 : 0;
-		if (entries > _options.MaxPendingEntries - _pending.Count - PendingReservedEntries
-			|| bytes - previousBytes > _options.MaxPendingBytes - _pendingBytes - PendingReservedBytes)
+		bool entriesFull = entries > _options.MaxPendingEntries - _pending.Count - PendingReservedEntries;
+		bool bytesFull = bytes - previousBytes > _options.MaxPendingBytes - _pendingBytes - PendingReservedBytes;
+		if (entriesFull || bytesFull)
 		{
 			RequestPacking("pressure");
-			throw new PartitionAdmissionException("Block partition pending storage is full; retry after packing makes progress.");
+			throw new PartitionAdmissionException(PendingCapacityMessage(entriesFull, bytesFull, entries, bytes - previousBytes));
 		}
+	}
+
+	private string PendingCapacityMessage(bool entriesFull, bool bytesFull, int additionalEntries, long additionalBytes)
+	{
+		string limits = entriesFull ? bytesFull ? "pending entry and byte limits" : "pending entry limit" : "pending byte limit";
+		return $"Block partition {limits} would be exceeded (entries: {_pending.Count} pending, {PendingReservedEntries} reserved, {additionalEntries} additional, limit {_options.MaxPendingEntries}; bytes: {_pendingBytes} pending, {PendingReservedBytes} reserved, {additionalBytes} additional, limit {_options.MaxPendingBytes}); retry after packing makes progress.";
 	}
 
 	private void RequestPacking(string trigger)

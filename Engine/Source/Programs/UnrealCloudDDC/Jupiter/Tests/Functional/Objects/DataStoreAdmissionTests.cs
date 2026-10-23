@@ -38,7 +38,7 @@ namespace Jupiter.FunctionalTests.References;
 [DoNotParallelize]
 public class DataStoreAdmissionTests : FunctionalTestBase
 {
-	private const string BlockPressureMessage = "Block partition pending storage is full; retry after packing makes progress.";
+	private const string BlockPressureMessage = "Block partition pending entry limit would be exceeded";
 	private static readonly NamespaceId s_namespace = new NamespaceId("test-namespace-datastore-rebuild");
 	private static readonly BucketId s_bucket = new BucketId("admission");
 	private static readonly RefId s_first = RefId.FromName("first");
@@ -74,9 +74,9 @@ public class DataStoreAdmissionTests : FunctionalTestBase
 			byte[][] before = await DurableRecordsAsync(host);
 			Assert.AreEqual(1, before.Length);
 			using HttpResponseMessage rejected = await PutAsync(client, s_second);
-			await AssertBusyAsync(rejected, BlockPressureMessage);
+			await AssertBusyAsync(rejected, BlockPressureMessage, prefix: true);
 			using HttpResponseMessage stillRejected = await PutAsync(client, s_rejected);
-			await AssertBusyAsync(stillRejected, BlockPressureMessage);
+			await AssertBusyAsync(stillRejected, BlockPressureMessage, prefix: true);
 			byte[][] after = await DurableRecordsAsync(host);
 			Assert.AreEqual(before.Length, after.Length);
 			CollectionAssert.AreEqual(before[0], after[0], "Rejected writes changed durable record bytes.");
@@ -141,7 +141,7 @@ public class DataStoreAdmissionTests : FunctionalTestBase
 		BatchOpsResponse.OpResponses rejected = batch.Results.Single(op => op.OpId == 1);
 		Assert.AreEqual(503, rejected.StatusCode);
 		Assert.AreEqual(503, rejected.Response["status"].AsInt32());
-		Assert.AreEqual(BlockPressureMessage, rejected.Response["title"].AsString().ToString());
+		StringAssert.StartsWith(rejected.Response["title"].AsString().ToString(), BlockPressureMessage, StringComparison.Ordinal);
 		Assert.IsTrue(rejected.Response["stackTrace"].Equals(CbField.Empty));
 		Assert.AreEqual(200, batch.Results.Single(op => op.OpId == 2).StatusCode);
 		Assert.AreEqual(404, batch.Results.Single(op => op.OpId == 3).StatusCode);
@@ -380,7 +380,7 @@ public class DataStoreAdmissionTests : FunctionalTestBase
 		return await client.SendAsync(request);
 	}
 
-	private static async Task AssertBusyAsync(HttpResponseMessage response, string expectedDetail = "pending storage")
+	private static async Task AssertBusyAsync(HttpResponseMessage response, string expectedDetail = "pending storage", bool prefix = false)
 	{
 		Assert.AreEqual(HttpStatusCode.ServiceUnavailable, response.StatusCode, await response.Content.ReadAsStringAsync());
 		// Existing controller format declarations may select application/json for ProblemDetails.
@@ -389,7 +389,14 @@ public class DataStoreAdmissionTests : FunctionalTestBase
 		Assert.IsNotNull(problem);
 		Assert.AreEqual(503, problem.Status);
 		Assert.AreEqual("Service Unavailable", problem.Title);
-		Assert.AreEqual(expectedDetail, problem.Detail);
+		if (prefix)
+		{
+			StringAssert.StartsWith(problem.Detail, expectedDetail, StringComparison.Ordinal);
+		}
+		else
+		{
+			Assert.AreEqual(expectedDetail, problem.Detail);
+		}
 		Assert.IsNull(response.Headers.RetryAfter, "There is no reliable estimate of when maintenance will free capacity.");
 	}
 

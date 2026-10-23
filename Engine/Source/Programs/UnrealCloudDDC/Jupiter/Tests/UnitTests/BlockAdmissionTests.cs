@@ -778,6 +778,39 @@ public class BlockAdmissionTests
 	}
 
 	[TestMethod]
+	[DataRow(1, 64, "pending entry limit")]
+	[DataRow(10, 12, "pending byte limit")]
+	[DataRow(1, 12, "pending entry and byte limits")]
+	public async Task PendingPressureIdentifiesLimitsAndAccountsForReservationsAsync(int maxEntries, int maxBytes, string expectedLimits)
+	{
+		await using Fixture fixture = new();
+		foreach (string path in new[] { "reserved", "published", "upsert" })
+		{
+			BlockPartitionStore store = new(fixture.Options, new() { MaxPendingBytes = maxBytes, MaxPendingEntries = maxEntries, TargetBlockBytes = 32 }, coordinator: fixture.Coordinator);
+			try
+			{
+				byte[] payload = new byte[8];
+				using BlockPartitionStore.WriteReservation first = store.ReserveWrite(Key(1), payload);
+				bool reserved = path == "reserved";
+				if (!reserved)
+				{
+					first.Publish(new(payload, true));
+				}
+				PartitionAdmissionException exception = path == "upsert"
+					? Assert.ThrowsExactly<PartitionAdmissionException>(() => store.Upsert(Key(2), new(payload, true), deferMerge: true))
+					: Assert.ThrowsExactly<PartitionAdmissionException>(() => store.ReserveWrite(Key(2), payload));
+				Assert.AreEqual($"Block partition {expectedLimits} would be exceeded (entries: {(reserved ? 0 : 1)} pending, {(reserved ? 1 : 0)} reserved, 1 additional, limit {maxEntries}; bytes: {(reserved ? 0 : 8)} pending, {(reserved ? 8 : 0)} reserved, 8 additional, limit {maxBytes}); retry after packing makes progress.", exception.Message, path);
+				Assert.IsFalse(store.TryGetValue(Key(2), out _), "Rejection must not publish the record.");
+				Assert.AreEqual(reserved ? 1 : 0, store.GetAdmissionStatistics().ReservedEntries, "Rejection must not reserve another entry.");
+			}
+			finally
+			{
+				store.Clear();
+			}
+		}
+	}
+
+	[TestMethod]
 	[DataRow(false, false)]
 	[DataRow(false, true)]
 	[DataRow(true, false)]
@@ -845,12 +878,14 @@ public class BlockAdmissionTests
 			{
 				stale.Dispose();
 				Assert.AreEqual(64L, store.GetAdmissionStatistics().ReservedBytes);
-				Assert.ThrowsExactly<PartitionAdmissionException>(() => store.ReserveWrite(Key(3), new byte[64]));
+				PartitionAdmissionException exception = Assert.ThrowsExactly<PartitionAdmissionException>(() => store.ReserveWrite(Key(3), new byte[64]));
+				Assert.AreEqual("Block partition oversized write admission is blocked by an existing oversized write reservation (64 bytes reserved); retry after that write completes.", exception.Message);
 			}
 			fixture.Coordinator.Budget.AddRetired(fixture.Coordinator.Budget.MaxBytes);
 			try
 			{
-				Assert.ThrowsExactly<PartitionAdmissionException>(() => store.ReserveWrite(Key(3), new byte[64]));
+				PartitionAdmissionException exception = Assert.ThrowsExactly<PartitionAdmissionException>(() => store.ReserveWrite(Key(3), new byte[64]));
+				Assert.AreEqual($"Block partition oversized write admission is blocked by reader-retained storage ({fixture.Coordinator.Budget.MaxBytes} bytes retained, maintenance limit {fixture.Coordinator.Budget.MaxBytes} bytes); retry after readers release storage.", exception.Message);
 				using BlockPartitionStore.WriteReservation small = store.ReserveWrite(Key(3), new byte[4]);
 				Assert.AreEqual(4L, store.GetAdmissionStatistics().ReservedBytes);
 			}
