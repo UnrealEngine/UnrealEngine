@@ -187,6 +187,7 @@ public:
 	virtual FMovieSceneSequenceID GetSequenceID() const override { return TargetSequenceID; }
 	UE_API virtual const IMovieSceneTrackRecorderHost* AsTrackRecorderHost() const override;
 	UE_API virtual bool IsActorSourceForActor(const AActor* Actor) const override;
+	UE_API virtual bool GetRecordedActor(AActor*& OutActor) const override;
 	UE_API virtual bool OverwriteExistingTrackData() const override;
 	UE_API virtual void PreRemove() override;
 	virtual bool CanBePaused() const override { return true; }

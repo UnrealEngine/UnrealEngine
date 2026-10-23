@@ -3411,6 +3411,13 @@ bool UTakeRecorderActorSource::IsActorSourceForActor(const AActor* Actor) const
 #endif
 }
 
+bool UTakeRecorderActorSource::GetRecordedActor(AActor*& OutActor) const
+{
+	// Get and not LoadSynchronous: an unresolved target records nothing, and loading here would stall the caller.
+	OutActor = Target.Get();
+	return true;
+}
+
 bool UTakeRecorderActorSource::OverwriteExistingTrackData() const
 {
 	const UTakeRecorderSubsystem* TakeRecorderSubsystem = GEngine->GetEngineSubsystem<UTakeRecorderSubsystem>();

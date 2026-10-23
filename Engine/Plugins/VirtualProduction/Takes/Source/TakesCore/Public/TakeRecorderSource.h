@@ -12,6 +12,7 @@
 #define UE_API TAKESCORE_API
 
 struct FMovieSceneSequenceID;
+class AActor;
 class ULevelSequence;
 
 /**
@@ -289,6 +290,18 @@ public:
 	
 	/** If this source is an actor source for the given actor. Used for cross-module communication. */
 	virtual bool IsActorSourceForActor(const AActor* Actor) const { return false; }
+
+	/**
+	 * If this source records a single actor, report which one. Used for cross-module communication.
+	 *
+	 * @param OutActor  The actor this source records. Null if this source records no actor, and also if its actor has not resolved.
+	 * @return True if this source records an actor, whether or not that actor has resolved.
+	 */
+	virtual bool GetRecordedActor(AActor*& OutActor) const
+	{
+		OutActor = nullptr;
+		return false;
+	}
 
 protected:
 	/**
