@@ -57,6 +57,8 @@ namespace UnrealBuildTool.Rules
 					"Kismet",
 					"UAFChooserUncookedOnly",
 					"UAFAnimNodeEditor", "ProxyTable",
+					"AssetRegistry",
+					"AssetTools",
 				}
 			);
 		}
