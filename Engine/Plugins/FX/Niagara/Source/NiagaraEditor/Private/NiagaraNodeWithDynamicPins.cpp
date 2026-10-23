@@ -261,7 +261,7 @@ bool UNiagaraNodeWithDynamicPins::IsValidPinToCompile(UEdGraphPin* Pin) const
 void UNiagaraNodeWithDynamicPins::GetNodeContextMenuActions(UToolMenu* Menu, UGraphNodeContextMenuContext* Context) const
 {
 	Super::GetNodeContextMenuActions(Menu, Context);
-	if (Context->Pin != nullptr)
+	if (Context->Pin != nullptr && !Context->bIsDebugging)
 	{
 		FToolMenuSection& Section = Menu->AddSection("EditPin", LOCTEXT("EditPinMenuHeader", "Edit Pin"));
 		if (CanRenamePinFromContextMenu(Context->Pin))
@@ -282,7 +282,7 @@ void UNiagaraNodeWithDynamicPins::GetNodeContextMenuActions(UToolMenu* Menu, UGr
 		else if (CanRenamePin(Context->Pin))
 		{
 			Section.AddMenuEntry(
-				NAME_None,
+				"RenameDynamicPin",
 				LOCTEXT("RenameDynamicPin", "Rename pin"),
 				LOCTEXT("RenameDynamicPinToolTip", "Rename this pin."),
 				FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Rename"),

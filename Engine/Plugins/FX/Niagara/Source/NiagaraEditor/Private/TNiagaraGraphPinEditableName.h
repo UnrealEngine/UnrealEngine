@@ -40,6 +40,13 @@ protected:
 		return BaseClass::GetPinTextColor();
 	}
 
+	/** Evaluated after construction, since the pin only knows the node, and so whether the graph is editable, once it's been added to it. */
+	bool IsPinNameReadOnly() const
+	{
+		const UNiagaraNode* ParentNode = Cast<UNiagaraNode>(this->GraphPinObj->GetOwningNode());
+		return ParentNode == nullptr || !ParentNode->IsPinNameEditable(this->GraphPinObj) || !this->IsEditingEnabled();
+	}
+
 	bool OnVerifyTextChanged(const FText& InName, FText& OutErrorMessage) const
 	{
 		UNiagaraNode* ParentNode = Cast<UNiagaraNode>(this->GraphPinObj->GetOwningNode());
@@ -81,6 +88,10 @@ protected:
 				ParentNode->SetIsPinRenamePending(this->GraphPinObj, false);
 			}
 		}
+		if (bPendingRename && !this->IsEditingEnabled())
+		{
+			bPendingRename = false;
+		}
 		if (bPendingRename)
 		{
 			if (CreatedTextBlock.IsValid())
@@ -111,6 +122,7 @@ protected:
 				.Text(this, &TNiagaraGraphPinEditableName<BaseClass>::GetParentPinLabel)
 				.Visibility(this, &TNiagaraGraphPinEditableName<BaseClass>::GetParentPinVisibility)
 				.ColorAndOpacity(this, &TNiagaraGraphPinEditableName<BaseClass>::GetParentPinTextColor)
+				.IsReadOnly(this, &TNiagaraGraphPinEditableName<BaseClass>::IsPinNameReadOnly)
 				.OnVerifyTextChanged(this, &TNiagaraGraphPinEditableName<BaseClass>::OnVerifyTextChanged)
 				.OnTextCommitted(this, &TNiagaraGraphPinEditableName<BaseClass>::OnTextCommitted);
 			return CreatedTextBlock.ToSharedRef();
@@ -126,13 +138,15 @@ protected:
 		
 		if (ParentNode->IsA<UNiagaraNodeParameterMapBase>())
 		{
+			// Names the node never lets you edit stay a constant so they keep the plain read-only text style.
+			const TAttribute<bool> IsReadOnly = bIsPinEditable ? TAttribute<bool>::CreateSP(this, &TNiagaraGraphPinEditableName<BaseClass>::IsPinNameReadOnly) : TAttribute<bool>(true);
 			return SNew(SBox)
 			.Padding(FMargin(0.0f, 1.0f, 0.0f, 1.0f))
 			[
 				SAssignNew(CreatedParameterNamePinLabel, SNiagaraParameterNamePinLabel, this->GraphPinObj)
 				.EditableTextStyle(&FNiagaraEditorStyle::Get().GetWidgetStyle<FInlineEditableTextBlockStyle>("NiagaraEditor.Graph.Node.InlineEditablePinName"))
 				.ParameterText(this, &TNiagaraGraphPinEditableName<BaseClass>::GetParentPinLabel)
-				.IsReadOnly(bIsPinEditable == false)
+				.IsReadOnly(IsReadOnly)
 				.Visibility(this, &TNiagaraGraphPinEditableName<BaseClass>::GetParentPinVisibility)
 				.OnVerifyTextChanged(this, &TNiagaraGraphPinEditableName<BaseClass>::OnVerifyTextChanged)
 				.OnTextCommitted(this, &TNiagaraGraphPinEditableName<BaseClass>::OnTextCommitted)
@@ -149,6 +163,7 @@ protected:
 			LabelWidgetContainer->AddSlot().AutoWidth().Padding(3.f, 0.f)
 			[
 				SNew(SNiagaraPinTypeSelector, this->GraphPinObj)
+				.IsEnabled(this, &TNiagaraGraphPinEditableName<BaseClass>::IsEditingEnabled)
 			];
 			LabelWidgetContainer->AddSlot()
 			[
@@ -173,7 +188,7 @@ protected:
 		if (bAllowPinTypeChanges && this->GraphPinObj->Direction == EEdGraphPinDirection::EGPD_Input)
 		{
 			ValueWidgetContainer->AddSlot().AutoWidth().Padding(3.f, 0.f)
-			[SNew(SNiagaraPinTypeSelector, this->GraphPinObj)];
+			[SNew(SNiagaraPinTypeSelector, this->GraphPinObj).IsEnabled(this, &TNiagaraGraphPinEditableName<BaseClass>::IsEditingEnabled)];
 		}
 
 		return ValueWidgetContainer;

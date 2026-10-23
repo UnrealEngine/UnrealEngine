@@ -2467,12 +2467,14 @@ void UEdGraphSchema_Niagara::GetContextMenuActions(UToolMenu* Menu, UGraphNodeCo
 {
 	const UEdGraphNode* InGraphNode = Context->Node;
 	const UEdGraphPin* InGraphPin = Context->Pin;
+	// Graph editors that aren't editable report their menus as debugging; only the data interface HLSL copy menu doesn't edit the graph.
+	const bool bIsReadOnly = Context->bIsDebugging;
 	if (InGraphPin)
 	{
 		const FName SectionName = "EdGraphSchemaPinActions";
 		FToolMenuSection& Section = Menu->FindOrAddSection(SectionName);
 		FNiagaraTypeDefinition InGraphPinType = PinToTypeDefinition(InGraphPin);
-		if (InGraphPinType == FNiagaraTypeDefinition::GetGenericNumericDef() && InGraphPin->LinkedTo.Num() == 0)
+		if (bIsReadOnly == false && InGraphPinType == FNiagaraTypeDefinition::GetGenericNumericDef() && InGraphPin->LinkedTo.Num() == 0)
 		{
 			Section.AddSubMenu(
 				"ConvertNumericSpecific",
@@ -2485,7 +2487,7 @@ void UEdGraphSchema_Niagara::GetContextMenuActions(UToolMenu* Menu, UGraphNodeCo
 			GenerateDataInterfacePinMenu(Menu, SectionName, InGraphPin, InGraphPinType);
 		}
 
-		if (InGraphPin->Direction == EEdGraphPinDirection::EGPD_Input)
+		if (bIsReadOnly == false && InGraphPin->Direction == EEdGraphPinDirection::EGPD_Input)
 		{
 			FUIAction PromoteToParameterAction(FExecuteAction::CreateUObject((UEdGraphSchema_Niagara*const)this, &UEdGraphSchema_Niagara::PromoteSinglePinToParameter, const_cast<UEdGraphPin*>(InGraphPin)),					
 				FCanExecuteAction::CreateStatic(&UEdGraphSchema_Niagara::CanPromoteSinglePinToParameter, InGraphPin));
@@ -2515,7 +2517,7 @@ void UEdGraphSchema_Niagara::GetContextMenuActions(UToolMenu* Menu, UGraphNodeCo
 			}
 		}
 	}
-	else if (InGraphNode)
+	else if (InGraphNode && bIsReadOnly == false)
 	{
 		if (InGraphNode->IsA<UEdGraphNode_Comment>())
 		{

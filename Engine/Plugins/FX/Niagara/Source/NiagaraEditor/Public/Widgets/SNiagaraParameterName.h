@@ -49,7 +49,7 @@ public:
 		SLATE_STYLE_ARGUMENT(FInlineEditableTextBlockStyle, EditableTextStyle)
 		SLATE_STYLE_ARGUMENT(FTextBlockStyle, ReadOnlyTextStyle)
 		SLATE_ATTRIBUTE(FName, ParameterName)
-		SLATE_ARGUMENT(bool, IsReadOnly)
+		SLATE_ATTRIBUTE(bool, IsReadOnly)
 		SLATE_ARGUMENT(ESingleNameDisplayMode, SingleNameDisplayMode)
 		SLATE_ATTRIBUTE(FText, HighlightText)
 		SLATE_EVENT(FOnVerifyNameChange, OnVerifyNameChange)
@@ -94,7 +94,8 @@ private:
 	const FTextBlockStyle* ReadOnlyTextStyle;
 
 	TAttribute<FName> ParameterName;
-	bool bIsReadOnly;
+	/** A constant true shows plain text; anything else an editable name that checks this when editing starts. */
+	TAttribute<bool> IsReadOnly;
 	ESingleNameDisplayMode SingleNameDisplayMode;
 	TAttribute<FText> HighlightText;
 
@@ -132,7 +133,7 @@ public:
 		SLATE_STYLE_ARGUMENT(FInlineEditableTextBlockStyle, EditableTextStyle)
 		SLATE_STYLE_ARGUMENT(FTextBlockStyle, ReadOnlyTextStyle)
 		SLATE_ATTRIBUTE(FText, ParameterText)
-		SLATE_ARGUMENT(bool, IsReadOnly)
+		SLATE_ATTRIBUTE(bool, IsReadOnly)
 		SLATE_ATTRIBUTE(FText, HighlightText)
 		SLATE_EVENT(FOnVerifyTextChanged, OnVerifyTextChanged)
 		SLATE_EVENT(FOnTextCommitted, OnTextCommitted)
@@ -185,7 +186,7 @@ public:
 	}
 		SLATE_STYLE_ARGUMENT(FInlineEditableTextBlockStyle, EditableTextStyle)
 		SLATE_ATTRIBUTE(FText, ParameterText)
-		SLATE_ARGUMENT(bool, IsReadOnly)
+		SLATE_ATTRIBUTE(bool, IsReadOnly)
 		SLATE_ATTRIBUTE(FText, HighlightText)
 		SLATE_EVENT(FOnVerifyTextChanged, OnVerifyTextChanged)
 		SLATE_EVENT(FOnTextCommitted, OnTextCommitted)

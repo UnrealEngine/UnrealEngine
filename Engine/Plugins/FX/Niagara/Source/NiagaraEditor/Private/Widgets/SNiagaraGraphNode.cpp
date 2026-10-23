@@ -140,7 +140,13 @@ TSharedRef<SWidget> SNiagaraGraphNode::CreateTitleRightWidget()
 {
 	if(NiagaraNode.IsValid())
 	{
-		return NiagaraNode->CreateTitleRightWidget();
+		// Nodes build these without knowing whether the graph is editable, e.g. data interface actions that add pins.
+		TSharedRef<SWidget> TitleRightWidget = NiagaraNode->CreateTitleRightWidget();
+		if (TitleRightWidget != SNullWidget::NullWidget)
+		{
+			TitleRightWidget->SetEnabled(TAttribute<bool>::CreateSP(this, &SNiagaraGraphNode::IsNodeEditable));
+		}
+		return TitleRightWidget;
 	}
 
 	return SGraphNode::CreateTitleRightWidget();

@@ -45,6 +45,7 @@ TSharedRef<SWidget> SNiagaraGraphNodeWriteDataSet::CreateNodeContentArea()
 			.AutoWidth()
 			[
 				SNew(SEditableTextBox)
+				.IsEnabled(this, &SNiagaraGraphNodeWriteDataSet::IsNodeEditable)
 				.OnTextCommitted_Lambda([this](const FText& NewText, ETextCommit::Type CommitType)
 				{
 					if (UNiagaraNodeWriteDataSet* WriteDataSetNode = Cast<UNiagaraNodeWriteDataSet>(GraphNode))

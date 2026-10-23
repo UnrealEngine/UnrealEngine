@@ -117,9 +117,12 @@ TSharedRef<SWidget> ConstructPinSocketsRecursive(const TArray<TSharedRef<FNiagar
 	return SocketBox;
 }
 
-TSharedRef<SWidget> ConstructPinSockets(TSharedRef<FNiagaraConvertPinViewModel> PinViewModel)
+/** Sockets are wired by dragging, so they're disabled with the node when the graph is read-only. */
+TSharedRef<SWidget> ConstructPinSockets(TSharedRef<FNiagaraConvertPinViewModel> PinViewModel, const TAttribute<bool>& IsEditable)
 {
-	return ConstructPinSocketsRecursive(PinViewModel->GetSocketViewModels());
+	TSharedRef<SWidget> Sockets = ConstructPinSocketsRecursive(PinViewModel->GetSocketViewModels());
+	Sockets->SetEnabled(IsEditable);
+	return Sockets;
 }
 
 void SNiagaraGraphNodeConvert::UpdateGraphNode()
@@ -184,7 +187,7 @@ void SNiagaraGraphNodeConvert::AddPin(const TSharedRef<SGraphPin>& PinToAdd)
 				.VAlign(VAlign_Top)
 				.Padding(InputSocketPadding)
 				[
-					ConstructPinSockets(ConvertPinViewModel.ToSharedRef())
+					ConstructPinSockets(ConvertPinViewModel.ToSharedRef(), TAttribute<bool>::CreateSP(this, &SNiagaraGraphNodeConvert::IsNodeEditable))
 				];
 
 			InputPins.Add(PinToAdd);
@@ -213,7 +216,7 @@ void SNiagaraGraphNodeConvert::AddPin(const TSharedRef<SGraphPin>& PinToAdd)
 				.VAlign(VAlign_Top)
 				.Padding(OutputSocketPadding)
 				[
-					ConstructPinSockets(ConvertPinViewModel.ToSharedRef())
+					ConstructPinSockets(ConvertPinViewModel.ToSharedRef(), TAttribute<bool>::CreateSP(this, &SNiagaraGraphNodeConvert::IsNodeEditable))
 				];
 			OutputPins.Add(PinToAdd);
 		}

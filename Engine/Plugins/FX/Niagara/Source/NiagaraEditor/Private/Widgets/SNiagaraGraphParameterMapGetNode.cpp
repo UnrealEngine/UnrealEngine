@@ -254,8 +254,9 @@ FReply SNiagaraGraphParameterMapGetNode::OnBorderMouseButtonDown(const FGeometry
 
 FReply SNiagaraGraphParameterMapGetNode::OnDroppedOnTarget(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent)
 {
+	// The drop target acts on the last allow-drop result, so editability is checked again here.
 	TSharedPtr<FDragDropOperation> DragDropOperation = InDragDropEvent.GetOperation();
-	if (DragDropOperation)
+	if (DragDropOperation && IsNodeEditable())
 	{
 		UNiagaraNodeParameterMapBase* MapNode = Cast<UNiagaraNodeParameterMapBase>(GraphNode);
 		if (MapNode != nullptr && MapNode->HandleDropOperation(DragDropOperation))
@@ -269,7 +270,7 @@ FReply SNiagaraGraphParameterMapGetNode::OnDroppedOnTarget(const FGeometry& InGe
 bool SNiagaraGraphParameterMapGetNode::OnAllowDrop(TSharedPtr<FDragDropOperation> DragDropOperation)
 {
 	UNiagaraNodeParameterMapBase* MapNode = Cast<UNiagaraNodeParameterMapBase>(GraphNode);
-	return MapNode != nullptr && MapNode->CanHandleDropOperation(DragDropOperation);
+	return MapNode != nullptr && IsNodeEditable() && MapNode->CanHandleDropOperation(DragDropOperation);
 }
 
 #undef LOCTEXT_NAMESPACE

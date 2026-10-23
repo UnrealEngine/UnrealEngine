@@ -43,6 +43,8 @@ TSharedRef<SWidget> SNiagaraGraphNodeFunctionCallWithSpecifiers::CreateNodeConte
 		}
 		FunctionSpecifierWidget = DefaultFunctionSpecifierWidget;
 	}
+	// Data interfaces can supply their own specifier widget, so the whole area follows the graph's editability.
+	FunctionSpecifierWidget->SetEnabled(TAttribute<bool>::CreateSP(this, &SNiagaraGraphNodeFunctionCallWithSpecifiers::IsNodeEditable));
 
 	TSharedRef<SWidget> ContentAreaWidget = SGraphNode::CreateNodeContentArea();
 	TSharedPtr<SVerticalBox> VertContainer = SNew(SVerticalBox)

@@ -64,8 +64,8 @@ void SNiagaraGraphNodeInput::Construct(const FArguments& InArgs, UEdGraphNode* I
 bool SNiagaraGraphNodeInput::IsNameReadOnly() const
 {
 	const UNiagaraNodeInput* InputNode = CastChecked<UNiagaraNodeInput>(GraphNode);
-	if (InputNode->Usage == ENiagaraInputNodeUsage::Parameter ||
-		InputNode->Usage == ENiagaraInputNodeUsage::RapidIterationParameter)
+	if (IsNodeEditable() && (InputNode->Usage == ENiagaraInputNodeUsage::Parameter ||
+		InputNode->Usage == ENiagaraInputNodeUsage::RapidIterationParameter))
 	{
 		return false;
 	}
@@ -125,6 +125,7 @@ TSharedRef<SWidget> SNiagaraGraphNodeInput::CreateTitleWidget(TSharedPtr<SNodeTi
 				.ButtonStyle(FAppStyle::Get(), "FlatButton")
 				.ToolTipText(LOCTEXT("ShowExposureOptions_Tooltip", "Set the Exposure Options for this Input node."))
 				.OnClicked(this, &SNiagaraGraphNodeInput::HandleExposureOptionsMenuButtonClicked)
+				.IsEnabled(this, &SNiagaraGraphNodeInput::IsNodeEditable)
 				[
 					SNew(SHorizontalBox)
 					+ SHorizontalBox::Slot()

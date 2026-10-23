@@ -295,8 +295,9 @@ void UNiagaraNodeParameterMapBase::GetNodeContextMenuActions(UToolMenu* Menu, UG
 		UNiagaraNodeParameterMapBase* NonConstThis = const_cast<UNiagaraNodeParameterMapBase*>(this);
 		UEdGraphPin* NonConstPin = const_cast<UEdGraphPin*>(Context->Pin);
 		//if (!FNiagaraConstants::IsNiagaraConstant(Var))
-		FToolMenuSection& EditSection = Menu->FindOrAddSection("EditPin");
+		if (!Context->bIsDebugging)
 		{
+			FToolMenuSection& EditSection = Menu->FindOrAddSection("EditPin");
 			EditSection.AddSubMenu(
 				"ChangeNamespace",
 				LOCTEXT("ChangeNamespace", "Change Namespace"),
@@ -315,7 +316,7 @@ void UNiagaraNodeParameterMapBase::GetNodeContextMenuActions(UToolMenu* Menu, UG
 			Section.AddMenuEntry(
 				"SelectParameter",
 				LOCTEXT("SelectParameterPin", "Select parameter"),
-				LOCTEXT("SelectParameterPinToolTip", "Select this parameter in the paramter panel"),
+				LOCTEXT("SelectParameterPinToolTip", "Select this parameter in the parameter panel"),
 				FSlateIcon(),
 				FUIAction(FExecuteAction::CreateUObject(NonConstThis, &UNiagaraNodeParameterMapBase::SelectParameterFromPin, Context->Pin)));
 		}

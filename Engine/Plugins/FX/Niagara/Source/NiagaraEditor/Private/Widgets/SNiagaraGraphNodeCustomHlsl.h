@@ -41,6 +41,12 @@ private:
 	void ToggleShowShaderCode(const ECheckBoxState NewCheckedState);
 	ECheckBoxState GetToggleButtonChecked() const;
 	const FSlateBrush* GetToggleButtonArrow() const;
+	bool IsShaderTextReadOnly() const;
+	bool IsShaderCodeShown() const;
+	void SetShaderCodeShown(bool bShown);
+
+	/** Read-only graphs can still show and hide the code, but without editing the node. */
+	TOptional<bool> ReadOnlyShaderCodeShown;
 
 	bool bIsAutoCompleteActive = false;
 	TArray<FString> AutoCompleteOptions;

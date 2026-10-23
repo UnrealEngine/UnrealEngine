@@ -163,7 +163,7 @@ void UNiagaraNodeOutput::GetNodeContextMenuActions(UToolMenu* Menu, UGraphNodeCo
 {
 	Super::GetNodeContextMenuActions(Menu, Context);
 
-	if (Context->Pin != nullptr)
+	if (Context->Pin != nullptr && !Context->bIsDebugging)
 	{
 		FToolMenuSection& Section = Menu->AddSection("EdGraphSchema_NiagaraPinActions", LOCTEXT("EditPinMenuHeader", "Edit Pin"));
 		

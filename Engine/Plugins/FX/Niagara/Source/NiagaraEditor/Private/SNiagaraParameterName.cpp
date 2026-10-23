@@ -45,7 +45,7 @@ void SNiagaraParameterName::Construct(const FArguments& InArgs)
 	EditableTextStyle = InArgs._EditableTextStyle;
 	ReadOnlyTextStyle = InArgs._ReadOnlyTextStyle;
 	ParameterName = InArgs._ParameterName;
-	bIsReadOnly = InArgs._IsReadOnly;
+	IsReadOnly = InArgs._IsReadOnly;
 	SingleNameDisplayMode = InArgs._SingleNameDisplayMode;
 	HighlightText = InArgs._HighlightText;
 	OnVerifyNameChangeDelegate = InArgs._OnVerifyNameChange;
@@ -199,6 +199,7 @@ void SNiagaraParameterName::UpdateContent(FName InDisplayedParameterName, int32 
 						[
 							SAssignNew(EditableModifierTextBlock, SInlineEditableTextBlock)
 							.Style(EditableTextStyle)
+							.IsReadOnly(IsReadOnly)
 							.Text(FText::FromName(NameParts[NamePartIndex]))
 							.OnVerifyTextChanged(this, &SNiagaraParameterName::VerifyNamespaceModifierTextChange, NameParts[NamePartIndex])
 							.OnTextCommitted(this, &SNiagaraParameterName::NamespaceModifierTextCommitted)
@@ -244,7 +245,7 @@ void SNiagaraParameterName::UpdateContent(FName InDisplayedParameterName, int32 
 	if (bAddNameWidget)
 	{
 		TSharedPtr<SWidget> NameWidget;
-		if (bIsReadOnly)
+		if (!IsReadOnly.IsBound() && IsReadOnly.Get())
 		{
 			NameWidget = SNew(STextBlock)
 				.TextStyle(ReadOnlyTextStyle)
@@ -256,6 +257,7 @@ void SNiagaraParameterName::UpdateContent(FName InDisplayedParameterName, int32 
 			NameWidget = SAssignNew(EditableNameTextBlock, SInlineEditableTextBlock)
 				.Style(EditableTextStyle)
 				.Text(FText::FromName(NameParts.Last()))
+				.IsReadOnly(IsReadOnly)
 				.IsSelected(IsSelected)
 				.OnVerifyTextChanged(this, &SNiagaraParameterName::VerifyNameTextChange, NameParts.Last())
 				.OnTextCommitted(this, &SNiagaraParameterName::NameTextCommitted)

@@ -1208,7 +1208,8 @@ void UNiagaraNodeFunctionCall::UpdateReferencedStaticsHashForNode(FNiagaraCompil
 void UNiagaraNodeFunctionCall::GetNodeContextMenuActions(class UToolMenu* Menu, class UGraphNodeContextMenuContext* Context) const
 {
 	Super::GetNodeContextMenuActions(Menu, Context);
-	if ( FunctionScript != nullptr || Signature.Inputs.Num() == 0 )
+	// The data interface actions below all edit the node.
+	if ( FunctionScript != nullptr || Signature.Inputs.Num() == 0 || Context->bIsDebugging )
 	{
 		return;
 	}

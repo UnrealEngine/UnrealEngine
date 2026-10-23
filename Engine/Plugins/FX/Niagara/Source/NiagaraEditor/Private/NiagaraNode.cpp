@@ -730,7 +730,9 @@ void UNiagaraNode::AddWidgetsToOutputBox(TSharedPtr<SVerticalBox> OutputBox)
 }
 
 void UNiagaraNode::GetNodeContextMenuActions(class UToolMenu* Menu, class UGraphNodeContextMenuContext* Context) const
-{	
+{
+	// Graph editors that aren't editable report their menus as debugging.
+	if (!Context->bIsDebugging)
 	{
 		FToolMenuSection& Section = Menu->AddSection("Alignment");
 		Section.AddSubMenu(

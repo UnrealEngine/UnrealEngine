@@ -26,7 +26,7 @@ void SNiagaraGraphNodeCustomHlsl::Construct(const FArguments& InArgs, UEdGraphNo
 
 bool SNiagaraGraphNodeCustomHlsl::IsNameReadOnly() const
 {
-	return false;
+	return !IsNodeEditable();
 }
 
 void SNiagaraGraphNodeCustomHlsl::RequestRenameOnSpawn()
@@ -87,9 +87,8 @@ FReply SNiagaraGraphNodeCustomHlsl::OnMouseButtonDoubleClick(const FGeometry& In
 {
 	if(InMouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
 	{
-		UNiagaraNodeCustomHlsl* CustomNode = CastChecked<UNiagaraNodeCustomHlsl>(GraphNode);
-		CustomNode->SetShaderCodeShown(true);
-		OnDoubleClick.ExecuteIfBound(CustomNode);
+		SetShaderCodeShown(true);
+		OnDoubleClick.ExecuteIfBound(GraphNode);
 		return FReply::Handled();
 	}
 	return FReply::Unhandled();
@@ -110,6 +109,7 @@ void SNiagaraGraphNodeCustomHlsl::CreateBelowPinControls(TSharedPtr<SVerticalBox
 		.Margin(FMargin(5, 5, 5, 5))
 		.Text(GetText)
 		.Marshaller(SyntaxHighlighter)
+		.IsReadOnly(this, &SNiagaraGraphNodeCustomHlsl::IsShaderTextReadOnly)
 		.OnKeyDownHandler(this, &SNiagaraGraphNodeCustomHlsl::OnKeyDown)
 		.OnKeyCharHandler(this, &SNiagaraGraphNodeCustomHlsl::OnShaderTextKeyChar)
 		.OnTextCommitted(TextCommit)
@@ -200,6 +200,11 @@ FString SNiagaraGraphNodeCustomHlsl::GetIdentifierUnderCursor() const
 
 FReply SNiagaraGraphNodeCustomHlsl::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
 {
+	// Tab and auto-complete edit the text directly, which a read-only text box wouldn't stop.
+	if (IsShaderTextReadOnly())
+	{
+		return FReply::Unhandled();
+	}
 	if (InKeyEvent.GetKey() == EKeys::Tab)
 	{
 		constexpr int TabToSpaceLen = 4;
@@ -253,6 +258,10 @@ FReply SNiagaraGraphNodeCustomHlsl::OnKeyDown(const FGeometry& MyGeometry, const
 
 FReply SNiagaraGraphNodeCustomHlsl::OnShaderTextKeyChar(const FGeometry&, const FCharacterEvent& InCharacterEvent)
 {
+	if (IsShaderTextReadOnly())
+	{
+		return FReply::Unhandled();
+	}
 	const TCHAR Character = InCharacterEvent.GetCharacter();
 
 	if (bIsAutoCompleteActive)
@@ -324,26 +333,44 @@ FReply SNiagaraGraphNodeCustomHlsl::OnShaderTextKeyChar(const FGeometry&, const 
 
 EVisibility SNiagaraGraphNodeCustomHlsl::GetShaderTextVisibility() const
 {
-	UNiagaraNodeCustomHlsl* CustomNode = CastChecked<UNiagaraNodeCustomHlsl>(GraphNode);
-	return CustomNode->IsShaderCodeShown() ? EVisibility::Visible : EVisibility::Collapsed;
+	return IsShaderCodeShown() ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 void SNiagaraGraphNodeCustomHlsl::ToggleShowShaderCode(const ECheckBoxState NewCheckedState)
 {
-	UNiagaraNodeCustomHlsl* CustomNode = CastChecked<UNiagaraNodeCustomHlsl>(GraphNode);
-	CustomNode->SetShaderCodeShown(NewCheckedState == ECheckBoxState::Unchecked ? false : true);
+	SetShaderCodeShown(NewCheckedState == ECheckBoxState::Unchecked ? false : true);
 }
 
 ECheckBoxState SNiagaraGraphNodeCustomHlsl::GetToggleButtonChecked() const
 {
-	UNiagaraNodeCustomHlsl* CustomNode = CastChecked<UNiagaraNodeCustomHlsl>(GraphNode);
-	return CustomNode->IsShaderCodeShown() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+	return IsShaderCodeShown() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 }
 
 const FSlateBrush* SNiagaraGraphNodeCustomHlsl::GetToggleButtonArrow() const
 {
-	UNiagaraNodeCustomHlsl* CustomNode = CastChecked<UNiagaraNodeCustomHlsl>(GraphNode);
-	return FAppStyle::GetBrush(CustomNode->IsShaderCodeShown() ? TEXT("Icons.ChevronUp") : TEXT("Icons.ChevronDown"));
+	return FAppStyle::GetBrush(IsShaderCodeShown() ? TEXT("Icons.ChevronUp") : TEXT("Icons.ChevronDown"));
+}
+
+bool SNiagaraGraphNodeCustomHlsl::IsShaderTextReadOnly() const
+{
+	return !IsNodeEditable();
+}
+
+bool SNiagaraGraphNodeCustomHlsl::IsShaderCodeShown() const
+{
+	return ReadOnlyShaderCodeShown.IsSet() ? ReadOnlyShaderCodeShown.GetValue() : CastChecked<UNiagaraNodeCustomHlsl>(GraphNode)->IsShaderCodeShown();
+}
+
+void SNiagaraGraphNodeCustomHlsl::SetShaderCodeShown(bool bShown)
+{
+	if (IsNodeEditable())
+	{
+		CastChecked<UNiagaraNodeCustomHlsl>(GraphNode)->SetShaderCodeShown(bShown);
+	}
+	else
+	{
+		ReadOnlyShaderCodeShown = bShown;
+	}
 }
 
 #undef LOCTEXT_NAMESPACE
