@@ -152,6 +152,73 @@ namespace UE::ToolsetRegistry
 		}
 
 		/**
+		  * Checks that every key in the call's input params names a property of the input schema.
+		  * FJsonObjectConverter silently drops unknown keys, so this must run before conversion.
+		  * Names match case-insensitively, like the converter: schema "inFloat" accepts "InFloat".
+		  * @param FunctionDebugName Name of function, for error messages.
+		  * @param FunctionInputParamsJsonObject The JSON object containing the function call
+		  *     params.
+		  * @param FunctionSchemaInputSchemaJsonObject The 'inputSchema' sub-JSON of the function
+		  *     schema.
+		  * @param OutErrorString Error naming the unrecognized and valid params, if any are
+		  *     unrecognized.
+		  * @return Whether every supplied param is recognized.
+		  */
+		bool AreAllFunctionInputParamsRecognized(
+			const FString& FunctionDebugName,
+			const TSharedRef<FJsonObject>& FunctionInputParamsJsonObject,
+			const TSharedRef<FJsonObject>& FunctionSchemaInputSchemaJsonObject,
+			FString* OutErrorString = nullptr)
+		{
+			TArray<FString> ValidParamNames;
+			if (const TSharedPtr<FJsonObject>* InputPropertiesJsonObject;
+				FunctionSchemaInputSchemaJsonObject->TryGetObjectField(
+					TEXT("properties"), InputPropertiesJsonObject))
+			{
+				for (const auto& Pair : (*InputPropertiesJsonObject)->Values)
+				{
+					ValidParamNames.Add(FString(*Pair.Key));
+				}
+			}
+
+			TArray<FString> UnrecognizedParamNames;
+			for (const auto& Pair : FunctionInputParamsJsonObject->Values)
+			{
+				const FString ParamName(*Pair.Key);
+				if (!ValidParamNames.ContainsByPredicate([&ParamName](const FString& ValidParamName)
+					{
+						return ValidParamName.Equals(ParamName, ESearchCase::IgnoreCase);
+					}))
+				{
+					UnrecognizedParamNames.Add(ParamName);
+				}
+			}
+
+			if (UnrecognizedParamNames.IsEmpty())
+			{
+				return true;
+			}
+
+			if (OutErrorString)
+			{
+				UnrecognizedParamNames.Sort();
+				ValidParamNames.Sort();
+				const FString Remedy = ValidParamNames.IsEmpty()
+					? FString(TEXT("It takes no parameters. Retry with {}."))
+					: FString::Printf(
+						TEXT("Valid parameters: [%s]. Retry with corrected parameter names."),
+						*FString::Join(ValidParamNames, TEXT(", ")));
+				*OutErrorString = FString::Printf(
+					TEXT("Function \"%s\" was called with unrecognized parameter(s) [%s]. %s"),
+					*FunctionDebugName,
+					*FString::Join(UnrecognizedParamNames, TEXT(", ")),
+					*Remedy);
+			}
+
+			return false;
+		}
+
+		/**
 		  * For each input schema property, if we don't have a field for it in the
 		  * function input params, then add it to the function input params, and
 		  * give it the same value as the default value of the corresponding function
@@ -639,6 +706,18 @@ namespace UE::ToolsetRegistry
 			// TODO - We should ultimately be fully validating the function input params JSON
 			// against the function schema's input schema JSON instead of this. This isn't
 			// validating type compatibility, only checking existence of params.
+			// Report unknown keys first so a misspelled required argument gets a diagnostic
+			// naming the supplied key.
+			if (FString ErrorString;
+				!AreAllFunctionInputParamsRecognized(
+					FunctionName,
+					FunctionInputParamsJsonObject,
+					FunctionSchemaInputSchemaJsonObjectPtr->ToSharedRef(),
+					&ErrorString))
+			{
+				return MakeError(ErrorString);
+			}
+
 			if (FString ErrorString;
 				!AreAllRequiredFunctionInputParamsProvided(
 					FunctionName,

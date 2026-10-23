@@ -215,6 +215,69 @@ void FObjectFunctionToolCallTest::Define()
 					}));
 		});
 
+		It(TEXT("should reject an unrecognized parameter instead of running with defaults"), [this]()
+		{
+			auto ToolCallRef =
+				TestCreateToolCall<UToolCallFakeClass>(*this, TEXT("TestFuncWithOptionalParam"));
+			if (!ToolCallRef.IsSet()) return;
+
+			AddCommand(
+				FUntilFutureCommand::Create<FJsonValueOrError>(
+					ToolCallRef->ToolCall->Execute(
+						FObjectFunctionToolCall::FFunctionInputParamsJson(
+							TInPlaceType<FString>(), TEXT(R"json({"NotARealParam": 5.0})json"))),
+					[this](FJsonValueOrError&& ToolCallResult) -> void
+					{
+						if (!TestTrue(TEXT("Has Error"), ToolCallResult.HasError())) return;
+						TestTrue(
+							TEXT("Names the unrecognized param"),
+							ToolCallResult.GetError().Contains(TEXT("[NotARealParam]")));
+						TestTrue(
+							TEXT("Lists the valid params"),
+							ToolCallResult.GetError().Contains(TEXT("Valid parameters: [inFloat]")));
+					}));
+		});
+
+		It(TEXT("should report a misspelled required parameter as unrecognized"), [this]()
+		{
+			auto ToolCallRef =
+				TestCreateToolCall<UToolCallFakeClass>(*this, TEXT("TestFuncWithRequiredParam"));
+			if (!ToolCallRef.IsSet()) return;
+
+			AddCommand(
+				FUntilFutureCommand::Create<FJsonValueOrError>(
+					ToolCallRef->ToolCall->Execute(
+						FObjectFunctionToolCall::FFunctionInputParamsJson(
+							TInPlaceType<FString>(), TEXT(R"json({"InFlaot": 3.0})json"))),
+					[this](FJsonValueOrError&& ToolCallResult) -> void
+					{
+						if (!TestTrue(TEXT("Has Error"), ToolCallResult.HasError())) return;
+						TestTrue(
+							TEXT("Names the misspelled param"),
+							ToolCallResult.GetError().Contains(TEXT("unrecognized parameter(s) [InFlaot]")));
+					}));
+		});
+
+		It(TEXT("should reject any parameter passed to a function that takes none"), [this]()
+		{
+			auto ToolCallRef =
+				TestCreateToolCall<UToolCallFakeClass>(*this, TEXT("TestFuncRecordingTheEditorsBuffer"));
+			if (!ToolCallRef.IsSet()) return;
+
+			AddCommand(
+				FUntilFutureCommand::Create<FJsonValueOrError>(
+					ToolCallRef->ToolCall->Execute(
+						FObjectFunctionToolCall::FFunctionInputParamsJson(
+							TInPlaceType<FString>(), TEXT(R"json({"Anything": 1})json"))),
+					[this](FJsonValueOrError&& ToolCallResult) -> void
+					{
+						if (!TestTrue(TEXT("Has Error"), ToolCallResult.HasError())) return;
+						TestTrue(
+							TEXT("Names the param and says the function takes none"),
+							ToolCallResult.GetError().Contains(TEXT("[Anything]. It takes no parameters.")));
+					}));
+		});
+
 		It(TEXT("should execute a function with a TOptional parameter without providing a value"), [this]()
 		{
 			auto ToolCallRef =

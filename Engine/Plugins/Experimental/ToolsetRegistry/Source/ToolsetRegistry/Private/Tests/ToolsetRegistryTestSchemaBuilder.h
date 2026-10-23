@@ -33,6 +33,10 @@ TOOLSETREGISTRY_API FJsonDomBuilder::FObject MakeToolSchemaEntry(
 TOOLSETREGISTRY_API void AddAccessModeToToolSchemaEntry(
 	FJsonDomBuilder::FObject& ToolSchema, EToolAccessMode AccessMode = EToolAccessMode::Execute);
 
+// Add the flag after properties and required fields to match the baker's serialized key order.
+// MakeToolSchemaEntry calls CloseInputSchema and modifies the caller's InputSchema.
+TOOLSETREGISTRY_API void CloseInputSchema(FJsonDomBuilder::FObject& InputSchema);
+
 // Make a schema object that you can use for either an input or output schema.
 TOOLSETREGISTRY_API FJsonDomBuilder::FObject MakeSchema();
 

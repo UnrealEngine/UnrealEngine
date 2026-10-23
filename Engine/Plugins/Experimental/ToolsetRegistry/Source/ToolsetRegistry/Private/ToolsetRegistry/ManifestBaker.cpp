@@ -84,6 +84,16 @@ namespace
 		InputSchema->SetArrayField(TEXT("required"), Required);
 	}
 
+	// Match FObjectFunctionToolCall's validation of top-level argument names.
+	void CloseInputSchema(FJsonObject& SchemaObject)
+	{
+		if (const TSharedPtr<FJsonObject>* InputSchema;
+			SchemaObject.TryGetObjectField(TEXT("inputSchema"), InputSchema))
+		{
+			(*InputSchema)->SetBoolField(TEXT("additionalProperties"), false);
+		}
+	}
+
 	// Populates the per-tool entry, schema included.
 	void BakePerToolEntry(UFunction* Function, FToolsetToolManifestEntry& OutEntry)
 	{
@@ -107,6 +117,7 @@ namespace
 			{
 				AddInstanceArgument(*SchemaObject, Function->GetOwnerClass());
 			}
+			CloseInputSchema(*SchemaObject);
 
 			OutEntry.JsonSchema.Set(FToolsetJsonSchema(SchemaObject.ToSharedRef()));
 		}

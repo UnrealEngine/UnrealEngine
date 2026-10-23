@@ -104,6 +104,7 @@ TSharedPtr<FJsonObject> GetFakeToolsetExpectedSchema()
 		Properties.Set(ParamName, MakeProperty(TEXT("string")));
 		AddPropertiesToSchema(InputSchema, Properties);
 		AddRequiredListToSchema(InputSchema, TArray<FString>({ParamName}));
+		CloseInputSchema(InputSchema);
 
 		FJsonDomBuilder::FObject ToolEntry;
 		ToolEntry.Set(TEXT("description"), TEXT("Simple tool that does nothing and returns nothing."));
