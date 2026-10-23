@@ -772,10 +772,8 @@ inline FOnVersePathRegistryUpdated& FVersePathRegistry::OnRegistryUpdated()
 
 inline int32 FVersePathRegistry::Num() const
 {
-	Lock.LockShared();
-	const int32 Result = PathToPathDataIndex.Num();
-	Lock.UnlockShared();
-	return Result;
+	TSharedLock<FTransactionallySafeSharedMutex> _(Lock);
+	return PathToPathDataIndex.Num();
 }
 
 inline FPathHandle FVersePathRegistry::FindPathNoLock(const UE::Core::FWeakVersePath VersePath) const
@@ -839,10 +837,8 @@ inline bool FVersePathRegistry::IsValidHandleNoLock(FPathHandle Handle) const
 
 inline bool FVersePathRegistry::IsValidHandle(FPathHandle Handle) const
 {
-	Lock.LockShared();
-	const bool Result = IsValidHandleNoLock(Handle);
-	Lock.UnlockShared();
-	return Result;
+	TSharedLock<FTransactionallySafeSharedMutex> _(Lock);
+	return IsValidHandleNoLock(Handle);
 }
 
 inline const TMap<UE::Core::FWeakVersePath, TSet<FName>>& FVersePathRegistry::GetModuleToReferencingPackages() 
@@ -915,4 +911,4 @@ inline void FRegistryBuilder::SetPackageName(const FName InPackageName)
 	PackageName = InPackageName;
 }
 
-} // namespace VersePathRegistry
+} // namespace UE::VersePathRegistry
