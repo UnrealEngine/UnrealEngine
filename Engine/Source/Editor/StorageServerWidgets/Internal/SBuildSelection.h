@@ -84,6 +84,13 @@ class SBuildSelection : public SCompoundWidget
 	UE_API void ActOnBuildArtifact(EBuildArtifactAction Action, const UE::Zen::Build::FBuildReference& BuildReference, bool bRebuildLists = true);
 
 	/**
+	 * Hosts that show this widget alongside another view (e.g. behind a widget switcher) mark it
+	 * inactive while hidden. An inactive widget does not query the build service; list rebuilds
+	 * are deferred until it is activated again. Widgets are active by default.
+	 */
+	UE_API void SetActive(bool bInActive);
+
+	/**
 	 * Trigger a fresh fetch of the build server's namespaces and buckets. The
 	 * fetch is asynchronous; the build group / build lists rebuild themselves
 	 * via the existing OnRefreshNamespacesAndBucketsComplete subscription set
@@ -272,6 +279,10 @@ private:
 	// callback we pass to RefreshNamespacesAndBuckets. Atomic for the same
 	// reason as the flag above.
 	std::atomic<bool> bUserRefreshInFlight = false;
+
+	// See SetActive(). Only accessed on the game thread.
+	bool bIsActive = true;
+	bool bListsDirty = false;
 
 	// The service instance whose connection state HasConnectionFailure() reads. Captured once in
 	// Construct() rather than re-evaluating the BuildServiceInstance attribute, whose getter is

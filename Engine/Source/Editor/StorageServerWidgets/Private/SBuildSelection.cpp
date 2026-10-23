@@ -520,10 +520,26 @@ SBuildSelection::EBuildType SBuildSelection::GetSelectedBuildType() const
 	return EBuildType::Unknown;
 }
 
+void SBuildSelection::SetActive(bool bInActive)
+{
+	bIsActive = bInActive;
+	if (bIsActive && bListsDirty)
+	{
+		RebuildLists();
+	}
+}
+
 void SBuildSelection::RebuildLists()
 {
 	using namespace UE::Zen::Build;
 	using namespace UE::BuildSelection::Internal;
+
+	if (!bIsActive)
+	{
+		bListsDirty = true;
+		return;
+	}
+	bListsDirty = false;
 
 	BuildListRefreshesInProgress.fetch_add(1);
 	BuildListFailureMessage = FText();

@@ -49,6 +49,8 @@
 #include "String/ParseTokens.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SWidgetSwitcher.h"
+#include "SBuildSelectionBeta.h"
 
 
 #if PLATFORM_WINDOWS
@@ -119,9 +121,11 @@ public:
 class FBuildStorageToolPasteHandler : public IInputProcessor
 {
 public:
-	void SetBuildSelection(TSharedPtr<SBuildSelection> InBuildSelection)
+	using FBuildArtifactDispatcher = TFunction<void(SBuildSelection::EBuildArtifactAction, const UE::Zen::Build::FBuildReference&)>;
+
+	void SetBuildArtifactDispatcher(FBuildArtifactDispatcher InDispatcher)
 	{
-		BuildSelection = InBuildSelection;
+		Dispatcher = MoveTemp(InDispatcher);
 	}
 
 	void SetCommandList(TSharedPtr<FUICommandList> InCommandList)
@@ -153,8 +157,7 @@ public:
 			return false;
 		}
 
-		TSharedPtr<SBuildSelection> PinnedBuildSelection = BuildSelection.Pin();
-		if (!PinnedBuildSelection.IsValid())
+		if (!Dispatcher)
 		{
 			return false;
 		}
@@ -164,7 +167,7 @@ public:
 		UE::Zen::Build::FBuildReference BuildReference;
 		if (UE::Zen::Build::TryParseBuildReferenceFromUrl(ClipboardText, BuildReference))
 		{
-			PinnedBuildSelection->ActOnBuildArtifact(SBuildSelection::EBuildArtifactAction::Highlight, BuildReference);
+			Dispatcher(SBuildSelection::EBuildArtifactAction::Highlight, BuildReference);
 			return true;
 		}
 
@@ -174,8 +177,14 @@ public:
 	virtual const TCHAR* GetDebugName() const override { return TEXT("BuildStorageToolPasteHandler"); }
 
 private:
-	TWeakPtr<SBuildSelection> BuildSelection;
+	FBuildArtifactDispatcher Dispatcher;
 	TSharedPtr<FUICommandList> CommandList;
+};
+
+enum class EInterfaceMode : uint8
+{
+	Basic,
+	Beta,
 };
 
 class FBuildStorageToolApp
@@ -222,9 +231,19 @@ class FBuildStorageToolApp
 
 	void Refresh()
 	{
-		if (BuildSelection.IsValid() && !BuildSelection->IsRefreshing())
+		if (InterfaceMode == EInterfaceMode::Basic)
 		{
-			BuildSelection->Refresh();
+			if (BuildSelection.IsValid() && !BuildSelection->IsRefreshing())
+			{
+				BuildSelection->Refresh();
+			}
+		}
+		else
+		{
+			if (BuildSelectionBeta.IsValid() && !BuildSelectionBeta->IsRefreshing())
+			{
+				BuildSelectionBeta->Refresh();
+			}
 		}
 	}
 
@@ -233,7 +252,14 @@ class FBuildStorageToolApp
 		// Disabled while the initial population is still running and while a
 		// user-instigated refresh is in flight — both states are folded into
 		// SBuildSelection::IsRefreshing().
-		return BuildSelection.IsValid() && !BuildSelection->IsRefreshing();
+		if (InterfaceMode == EInterfaceMode::Basic)
+		{
+			return BuildSelection.IsValid() && !BuildSelection->IsRefreshing();
+		}
+		else
+		{
+			return BuildSelectionBeta.IsValid() && !BuildSelectionBeta->IsRefreshing();
+		}
 	}
 
 	void GoToBuild()
@@ -328,7 +354,25 @@ class FBuildStorageToolApp
 			UE::Zen::Build::FBuildReference BuildReference;
 			if (UE::Zen::Build::TryParseBuildReferenceFromUrl(Url, BuildReference))
 			{
-				BuildSelection->ActOnBuildArtifact(SBuildSelection::EBuildArtifactAction::Highlight, BuildReference);
+				DispatchBuildArtifactAction(SBuildSelection::EBuildArtifactAction::Highlight, BuildReference);
+			}
+		}
+	}
+
+	void DispatchBuildArtifactAction(SBuildSelection::EBuildArtifactAction Action, const UE::Zen::Build::FBuildReference& BuildReference, bool bRebuildLists = true)
+	{
+		if (InterfaceMode == EInterfaceMode::Basic)
+		{
+			if (BuildSelection.IsValid())
+			{
+				BuildSelection->ActOnBuildArtifact(Action, BuildReference, bRebuildLists);
+			}
+		}
+		else
+		{
+			if (BuildSelectionBeta.IsValid())
+			{
+				BuildSelectionBeta->ActOnBuildArtifact(Action, BuildReference, bRebuildLists);
 			}
 		}
 	}
@@ -406,6 +450,11 @@ class FBuildStorageToolApp
 				LOCTEXT("ToolsMenu", "Tools"),
 				LOCTEXT("ToolsMenu_ToolTip", "Opens the tools menu"),
 				FOnGetContent::CreateRaw(this, &FBuildStorageToolApp::FillToolsMenu) );
+
+			MenuBuilder.AddPullDownMenu(
+				LOCTEXT("InterfaceMenu", "Interface"),
+				LOCTEXT("InterfaceMenu_ToolTip", "Switch between interface modes"),
+				FOnGetContent::CreateRaw(this, &FBuildStorageToolApp::FillInterfaceMenu) );
 
 			MenuBuilder.AddPullDownMenu(
 				LOCTEXT( "HelpMenu", "Help" ),
@@ -635,6 +684,50 @@ class FBuildStorageToolApp
 		return MenuBuilder.MakeWidget();
 	}
 
+	TSharedRef<SWidget> FillInterfaceMenu()
+	{
+		const bool bCloseSelfOnly = false;
+		const bool bSearchable = false;
+		const bool bRecursivelySearchable = false;
+
+		FMenuBuilder MenuBuilder(true,
+			nullptr,
+			TSharedPtr<FExtender>(),
+			bCloseSelfOnly,
+			&FCoreStyle::Get(),
+			bSearchable,
+			NAME_None,
+			bRecursivelySearchable);
+
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("InterfaceBasic", "Basic"),
+			LOCTEXT("InterfaceBasic_ToolTip", "Use the standard interface"),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateRaw(this, &FBuildStorageToolApp::SetInterfaceMode, EInterfaceMode::Basic),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateRaw(this, &FBuildStorageToolApp::CompareInterfaceMode, EInterfaceMode::Basic)
+			),
+			NAME_None,
+			EUserInterfaceActionType::RadioButton
+		);
+
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("InterfaceBeta", "Beta"),
+			LOCTEXT("InterfaceBeta_ToolTip", "Use the beta interface"),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateRaw(this, &FBuildStorageToolApp::SetInterfaceMode, EInterfaceMode::Beta),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateRaw(this, &FBuildStorageToolApp::CompareInterfaceMode, EInterfaceMode::Beta)
+			),
+			NAME_None,
+			EUserInterfaceActionType::RadioButton
+		);
+
+		return MenuBuilder.MakeWidget();
+	}
+
 	void OpenHostOverrideMenu(FMenuBuilder& MenuBuilder)
 	{
 		using namespace UE::Zen::Build;
@@ -754,7 +847,7 @@ class FBuildStorageToolApp
 				{
 					Window->HACK_ForceToFront();
 					Window->DrawAttention(FWindowDrawAttentionParameters());
-					BuildSelection->ActOnBuildArtifact(Action, BuildReference);
+					DispatchBuildArtifactAction(Action, BuildReference);
 				});
 			}
 		}
@@ -946,62 +1039,129 @@ public:
 					.HAlign(HAlign_Fill)
 					.VAlign(VAlign_Fill)
 					[
-						SAssignNew(BuildSelection, SBuildSelection)
-						.ZenServiceInstance(ZenServiceInstanceManager.ToSharedRef(), &UE::Zen::FServiceInstanceManager::GetZenServiceInstance)
-						.BuildServiceInstance(BuildServiceInstanceManager.ToSharedRef(), &UE::Zen::Build::FServiceInstanceManager::GetBuildServiceInstance)
-						.FailureSupportMessage(FText::FromString(ToolParameters.GeneralParameters.FailureSupportMessage))
-						.PreBuildTransfer_Lambda([this]
-							(UE::Zen::Build::EBuildTransferRequestFlags& RequestFlags)
-							{
-								RequestFlags = UE::Zen::Build::EBuildTransferRequestFlags::None;
-								if (bAppendFiles)
+						SAssignNew(SelectionSwitcher, SWidgetSwitcher)
+						.WidgetIndex(0)
+
+						+ SWidgetSwitcher::Slot()
+						[
+							SAssignNew(BuildSelection, SBuildSelection)
+							.ZenServiceInstance(ZenServiceInstanceManager.ToSharedRef(), &UE::Zen::FServiceInstanceManager::GetZenServiceInstance)
+							.BuildServiceInstance(BuildServiceInstanceManager.ToSharedRef(), &UE::Zen::Build::FServiceInstanceManager::GetBuildServiceInstance)
+							.FailureSupportMessage(FText::FromString(ToolParameters.GeneralParameters.FailureSupportMessage))
+							.PreBuildTransfer_Lambda([this]
+								(UE::Zen::Build::EBuildTransferRequestFlags& RequestFlags)
 								{
-									RequestFlags |= UE::Zen::Build::EBuildTransferRequestFlags::Append;
-								}
-								if (bCleanDestination)
+									RequestFlags = UE::Zen::Build::EBuildTransferRequestFlags::None;
+									if (bAppendFiles)
+									{
+										RequestFlags |= UE::Zen::Build::EBuildTransferRequestFlags::Append;
+									}
+									if (bCleanDestination)
+									{
+										RequestFlags |= UE::Zen::Build::EBuildTransferRequestFlags::Clean;
+									}
+									if (bForceRedownload)
+									{
+										RequestFlags |= UE::Zen::Build::EBuildTransferRequestFlags::Force;
+									}
+									else if (bScavenging)
+									{
+										RequestFlags |= UE::Zen::Build::EBuildTransferRequestFlags::Scavenge;
+									}
+									if (bVerify)
+									{
+										RequestFlags |= UE::Zen::Build::EBuildTransferRequestFlags::Verify;
+									}
+									if (bBoostWorkers)
+									{
+										RequestFlags |= UE::Zen::Build::EBuildTransferRequestFlags::BoostWorkers;
+									}
+								})
+							.PreOplogBuildTransfer_Lambda([this]
+								(UE::Zen::Build::EBuildTransferRequestFlags& RequestFlags)
 								{
+									RequestFlags = UE::Zen::Build::EBuildTransferRequestFlags::None;
+									// We want oplogs to always download "clean"
 									RequestFlags |= UE::Zen::Build::EBuildTransferRequestFlags::Clean;
-								}
-								if (bForceRedownload)
+									if (bForceRedownload)
+									{
+										RequestFlags |= UE::Zen::Build::EBuildTransferRequestFlags::Force;
+									}
+									if (bBoostWorkers)
+									{
+										RequestFlags |= UE::Zen::Build::EBuildTransferRequestFlags::BoostWorkers;
+									}
+								})
+							.OnBuildTransferStarted_Lambda([this]
+								(UE::Zen::Build::FBuildServiceInstance::FBuildTransfer Transfer, FStringView Name, FStringView Platform, FStringView CommitIdentifier)
 								{
-									RequestFlags |= UE::Zen::Build::EBuildTransferRequestFlags::Force;
-								}
-								else if (bScavenging)
+									// When the user initiates a new download, consider the current (eventual) download failure resolved such that 
+									//  the failure state applies to the newly initiated downloads only
+									bDownloadFailed = false;
+									BuildActivity->AddBuildTransfer(Transfer, Name, Platform, CommitIdentifier);
+								})
+						]
+
+						+ SWidgetSwitcher::Slot()
+						[
+							SAssignNew(BuildSelectionBeta, SBuildSelectionBeta)
+							.IsActive(InterfaceMode == EInterfaceMode::Beta)
+							.ZenServiceInstance(ZenServiceInstanceManager.ToSharedRef(), &UE::Zen::FServiceInstanceManager::GetZenServiceInstance)
+							.BuildServiceInstance(BuildServiceInstanceManager.ToSharedRef(), &UE::Zen::Build::FServiceInstanceManager::GetBuildServiceInstance)
+							.FailureSupportMessage(FText::FromString(ToolParameters.GeneralParameters.FailureSupportMessage))
+							.PreBuildTransfer_Lambda([this]
+								(UE::Zen::Build::EBuildTransferRequestFlags& RequestFlags)
 								{
-									RequestFlags |= UE::Zen::Build::EBuildTransferRequestFlags::Scavenge;
-								}
-								if (bVerify)
+									RequestFlags = UE::Zen::Build::EBuildTransferRequestFlags::None;
+									if (bAppendFiles)
+									{
+										RequestFlags |= UE::Zen::Build::EBuildTransferRequestFlags::Append;
+									}
+									if (bCleanDestination)
+									{
+										RequestFlags |= UE::Zen::Build::EBuildTransferRequestFlags::Clean;
+									}
+									if (bForceRedownload)
+									{
+										RequestFlags |= UE::Zen::Build::EBuildTransferRequestFlags::Force;
+									}
+									else if (bScavenging)
+									{
+										RequestFlags |= UE::Zen::Build::EBuildTransferRequestFlags::Scavenge;
+									}
+									if (bVerify)
+									{
+										RequestFlags |= UE::Zen::Build::EBuildTransferRequestFlags::Verify;
+									}
+									if (bBoostWorkers)
+									{
+										RequestFlags |= UE::Zen::Build::EBuildTransferRequestFlags::BoostWorkers;
+									}
+								})
+							.PreOplogBuildTransfer_Lambda([this]
+								(UE::Zen::Build::EBuildTransferRequestFlags& RequestFlags)
 								{
-									RequestFlags |= UE::Zen::Build::EBuildTransferRequestFlags::Verify;
-								}
-								if (bBoostWorkers)
+									RequestFlags = UE::Zen::Build::EBuildTransferRequestFlags::None;
+									// We want oplogs to always download "clean"
+									RequestFlags |= UE::Zen::Build::EBuildTransferRequestFlags::Clean;
+									if (bForceRedownload)
+									{
+										RequestFlags |= UE::Zen::Build::EBuildTransferRequestFlags::Force;
+									}
+									if (bBoostWorkers)
+									{
+										RequestFlags |= UE::Zen::Build::EBuildTransferRequestFlags::BoostWorkers;
+									}
+								})
+							.OnBuildTransferStarted_Lambda([this]
+								(UE::Zen::Build::FBuildServiceInstance::FBuildTransfer Transfer, FStringView Name, FStringView Platform, FStringView CommitIdentifier)
 								{
-									RequestFlags |= UE::Zen::Build::EBuildTransferRequestFlags::BoostWorkers;
-								}
-							})
-						.PreOplogBuildTransfer_Lambda([this]
-							(UE::Zen::Build::EBuildTransferRequestFlags& RequestFlags)
-							{
-								RequestFlags = UE::Zen::Build::EBuildTransferRequestFlags::None;
-								// We want oplogs to always download "clean"
-								RequestFlags |= UE::Zen::Build::EBuildTransferRequestFlags::Clean;
-								if (bForceRedownload)
-								{
-									RequestFlags |= UE::Zen::Build::EBuildTransferRequestFlags::Force;
-								}
-								if (bBoostWorkers)
-								{
-									RequestFlags |= UE::Zen::Build::EBuildTransferRequestFlags::BoostWorkers;
-								}
-							})
-						.OnBuildTransferStarted_Lambda([this]
-							(UE::Zen::Build::FBuildServiceInstance::FBuildTransfer Transfer, FStringView Name, FStringView Platform, FStringView CommitIdentifier)
-							{
-								// When the user initiates a new download, consider the current (eventual) download failure resolved such that 
-								//  the failure state applies to the newly initiated downloads only
-								bDownloadFailed = false;
-								BuildActivity->AddBuildTransfer(Transfer, Name, Platform, CommitIdentifier);
-							})
+									// When the user initiates a new download, consider the current (eventual) download failure resolved such that 
+									//  the failure state applies to the newly initiated downloads only
+									bDownloadFailed = false;
+									BuildActivity->AddBuildTransfer(Transfer, Name, Platform, CommitIdentifier);
+								})
+						]
 					]
 
 					// Activity panel
@@ -1027,7 +1187,7 @@ public:
 			UE::Zen::Build::FBuildReference BuildReference;
 			if (UE::Zen::Build::TryParseBuildReferenceFromUrl(Url, BuildReference))
 			{
-				BuildSelection->ActOnBuildArtifact(
+				DispatchBuildArtifactAction(
 					SBuildSelection::EBuildArtifactAction::HighlightAndDownload,
 					BuildReference,
 					false);
@@ -1038,7 +1198,7 @@ public:
 			UE::Zen::Build::FBuildReference BuildReference;
 			if (UE::Zen::Build::TryParseBuildReferenceFromUrl(Url, BuildReference))
 			{
-				BuildSelection->ActOnBuildArtifact(
+				DispatchBuildArtifactAction(
 					SBuildSelection::EBuildArtifactAction::Highlight,
 					BuildReference,
 					false);
@@ -1048,7 +1208,11 @@ public:
 		// Register input pre-processor for paste-to-navigate and global
 		// dispatch of CommandList-bound shortcuts (Refresh, GoToBuild, ...).
 		TSharedRef<FBuildStorageToolPasteHandler> PasteHandler = MakeShared<FBuildStorageToolPasteHandler>();
-		PasteHandler->SetBuildSelection(BuildSelection);
+		PasteHandler->SetBuildArtifactDispatcher(
+			[this](SBuildSelection::EBuildArtifactAction Action, const UE::Zen::Build::FBuildReference& Ref)
+			{
+				DispatchBuildArtifactAction(Action, Ref);
+			});
 		PasteHandler->SetCommandList(CommandList);
 		Slate.RegisterInputPreProcessor(PasteHandler);
 
@@ -1212,6 +1376,42 @@ private:
 		return HostOverride == InHostOverride;
 	}
 
+	void SetInterfaceMode(EInterfaceMode InMode)
+	{
+		if (InterfaceMode == InMode)
+		{
+			return;
+		}
+
+		InterfaceMode = InMode;
+		if (SelectionSwitcher.IsValid())
+		{
+			SelectionSwitcher->SetActiveWidgetIndex(InterfaceMode == EInterfaceMode::Basic ? 0 : 1);
+		}
+
+		// Only the shown view queries the build service. Activating a view rebuilds its lists if it missed
+		// a refresh while hidden.
+		if (BuildSelection.IsValid())
+		{
+			BuildSelection->SetActive(InterfaceMode == EInterfaceMode::Basic);
+		}
+		if (BuildSelectionBeta.IsValid())
+		{
+			// Both views write the same settings keys (Branch, Project, BuildType). The Beta view reloads its
+			// selections to pick up what was chosen in the Basic view; the Basic view keeps its own.
+			if (InterfaceMode == EInterfaceMode::Beta)
+			{
+				BuildSelectionBeta->ReloadPersistedSelections();
+			}
+			BuildSelectionBeta->SetActive(InterfaceMode == EInterfaceMode::Beta);
+		}
+	}
+
+	bool CompareInterfaceMode(EInterfaceMode InMode) const
+	{
+		return InterfaceMode == InMode;
+	}
+
 	FCriticalSection CriticalSection;
 	UE::BuildStorageTool::FMessageListenServer MessageListenServer;
 	FSlateApplication& Slate;
@@ -1223,6 +1423,7 @@ private:
 	TSharedPtr<UE::Zen::Build::FServiceInstanceManager> BuildServiceInstanceManager;
 	const FBuildStorageToolParameters& ToolParameters;
 	FString HostOverride;
+	EInterfaceMode InterfaceMode = EInterfaceMode::Basic;
 	bool bAppendFiles = false;
 	bool bCleanDestination = false;
 	bool bForceRedownload = false;
@@ -1233,6 +1434,8 @@ private:
 	TSharedPtr<FUICommandList> CommandList;
 	std::atomic<bool> bLatentExclusiveOperationActive = false;
 	TSharedPtr<SBuildSelection> BuildSelection;
+	TSharedPtr<SBuildSelectionBeta> BuildSelectionBeta;
+	TSharedPtr<SWidgetSwitcher> SelectionSwitcher;
 	TSharedPtr<SBuildActivity> BuildActivity;
 
 	// Latches when a transfer fails and is cleared when a new download is started, so the
