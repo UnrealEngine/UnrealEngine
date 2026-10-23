@@ -123,6 +123,18 @@ void FMeshMirror::MirrorAndAppend(FProgressCancel* Progress)
 	IndexMappings.Initialize(Mesh);
 	FDynamicMeshEditResult ResultAccumulator;
 
+	if (Mesh->HasAttributes())
+	{
+		for (int32 Vid = 0; Vid < VidToMirrorMap.Num(); ++Vid)
+		{
+			if (VidToMirrorMap[Vid] != IndexConstants::InvalidID)
+			{
+				MeshEditor.CopyVertexAttributes(Vid, VidToMirrorMap[Vid], EDynamicMeshVertexAttributeCopyFlags::WeightMaps | EDynamicMeshVertexAttributeCopyFlags::AttachedAttributes);
+			}
+		}
+		// TODO: copy skin weights, morph targets and sculpt layers (needs a bone mapping and reflected offsets)
+	}
+
 	for (int32 Tid : OriginalTriangleIndices)
 	{
 		FIndex3i OriginalTriangle = Mesh->GetTriangle(Tid);
@@ -202,8 +214,7 @@ void FMeshMirror::MirrorAndAppend(FProgressCancel* Progress)
 void MirrorAndAppendVertices(FDynamicMesh3& Mesh, const FVector3d& PlaneNormal, const FVector3d& PlaneOrigin,
 	TArray<int32>& OutVidToMirrorMap)
 {
-	OutVidToMirrorMap.Empty();
-	OutVidToMirrorMap.AddUninitialized(Mesh.MaxVertexID());
+	OutVidToMirrorMap.Init(IndexConstants::InvalidID, Mesh.MaxVertexID());
 
 	TArray<int32> OriginalVertexIds;
 	OriginalVertexIds.Reserve(Mesh.VertexCount());
@@ -239,8 +250,7 @@ void MirrorAndAppendVerticesWithWelding(FDynamicMesh3& Mesh, const FVector3d& Pl
 	// this will map the vertex id to the same vertex id, (unless we duplicate the vertex), though we
 	// also keep a separate set that marks vertices as being on the plane, as this allows us to have
 	// welding/duplication behavior that doesn't depend on order of iteration through vertices.
-	OutVidToMirrorMap.Empty();
-	OutVidToMirrorMap.AddUninitialized(Mesh.MaxVertexID());
+	OutVidToMirrorMap.Init(IndexConstants::InvalidID, Mesh.MaxVertexID());
 
 	TSet<int32> VerticesOnPlane;
 

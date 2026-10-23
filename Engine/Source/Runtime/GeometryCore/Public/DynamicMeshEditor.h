@@ -10,6 +10,7 @@
 #include "Util/SparseIndexCollectionTypes.h"
 #include "DynamicMesh/MeshIndexMappings.h"
 #include "MeshAdapter.h"
+#include "Misc/EnumClassFlags.h"
 
 namespace UE
 {
@@ -61,6 +62,20 @@ struct FDynamicMeshEditResult
 
 
 
+
+/** Optionally copyable per-vertex attribute types */
+enum class EDynamicMeshVertexAttributeCopyFlags : uint8
+{
+	None = 0,
+	WeightMaps = 1 << 0,
+	/** General attached attributes. Must have a known value layout to be copied. */
+	AttachedAttributes = 1 << 1,
+	SkinWeights = 1 << 2,
+	MorphTargets = 1 << 3,
+	SculptLayers = 1 << 4,
+	All = WeightMaps | AttachedAttributes | SkinWeights | MorphTargets | SculptLayers
+};
+ENUM_CLASS_FLAGS(EDynamicMeshVertexAttributeCopyFlags);
 
 /**
  * FDynamicMeshEditor implements low-level mesh editing operations. These operations
@@ -512,6 +527,9 @@ public:
 	 * @param ResultOut information about new attributes is stored here (@todo finish populating this, at time of writing only normal overlay elements get tracked)
 	 */
 	GEOMETRYCORE_API void CopyAttributes(int FromTriangleID, int ToTriangleID, FMeshIndexMappings& IndexMaps, FDynamicMeshEditResult& ResultOut);
+
+	/** Copy the selected per-vertex attribute values from one vertex to another */
+	GEOMETRYCORE_API void CopyVertexAttributes(int FromVertexID, int ToVertexID, EDynamicMeshVertexAttributeCopyFlags VertexAttributes = EDynamicMeshVertexAttributeCopyFlags::All);
 
 
 

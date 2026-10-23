@@ -774,6 +774,7 @@ bool FDynamicMeshEditor::DisconnectTriangles(const TSet<int>& TriangleSet, const
 				// vertex as the "old" one, and just keep the existing one on the "inner" loop.
 				// This means we have to rewrite vertex in the "outer" loop, and that loop will no longer actually be an EdgeLoop, so we set those edges to invalid
 				int32 NewVertID = Mesh->AppendVertex(*Mesh, VertID);
+				CopyVertexAttributes(VertID, NewVertID);
 				OldVidsToNewVids.Add(VertID, NewVertID);
 				LoopPair.OuterVertices[vi] = NewVertID;
 				LoopPair.OuterEdges[vi] = FDynamicMesh3::InvalidID;
@@ -1727,6 +1728,29 @@ void FDynamicMeshEditor::InvertTriangleNormals(const TArray<int>& Triangles)
 
 
 
+namespace DynamicMeshEditorLocals
+{
+	// Copy attached attribute values between two elements, skipping attributes with an unknown value layout
+	void CopyAttachedAttributeValues(FDynamicMeshAttributeSet& Attributes, EDynamicAttributeElement Element, int FromElementID, int ToElementID)
+	{
+		for (const TPair<FDynamicMeshAttachedAttributeKey, TUniquePtr<FDynamicMeshAttributeBase>>& AttribPair : Attributes.GetAllAttachedAttributes())
+		{
+			FDynamicMeshAttributeBase* Attribute = AttribPair.Value.Get();
+			const FDynamicAttributeValueLayout Layout = Attribute->GetValueLayout();
+			if (Layout.Element != Element)
+			{
+				continue;
+			}
+			VisitDynamicAttributeValueLayout(Layout, [Attribute, FromElementID, ToElementID]<typename AttribValueType, int32 AttribDimension>()
+			{
+				AttribValueType Value[AttribDimension];
+				Attribute->CopyOut(FromElementID, Value, static_cast<int32>(sizeof(Value)));
+				Attribute->CopyIn(ToElementID, Value, static_cast<int32>(sizeof(Value)));
+			});
+		}
+	}
+}
+
 void FDynamicMeshEditor::CopyAttributes(int FromTriangleID, int ToTriangleID, FMeshIndexMappings& IndexMaps, FDynamicMeshEditResult& ResultOut)
 {
 	if (Mesh->HasAttributes() == false)
@@ -1802,6 +1826,66 @@ void FDynamicMeshEditor::CopyAttributes(int FromTriangleID, int ToTriangleID, FM
 		Polygroup->SetValue(ToTriangleID, Polygroup->GetValue(FromTriangleID));
 	}
 
+	DynamicMeshEditorLocals::CopyAttachedAttributeValues(*Mesh->Attributes(), EDynamicAttributeElement::Triangle, FromTriangleID, ToTriangleID);
+
+}
+
+
+void FDynamicMeshEditor::CopyVertexAttributes(int FromVertexID, int ToVertexID, EDynamicMeshVertexAttributeCopyFlags VertexAttributes)
+{
+	if (Mesh->HasAttributes() == false || FromVertexID == ToVertexID)
+	{
+		return;
+	}
+	FDynamicMeshAttributeSet* Attributes = Mesh->Attributes();
+
+	if (EnumHasAnyFlags(VertexAttributes, EDynamicMeshVertexAttributeCopyFlags::WeightMaps))
+	{
+		for (int WeightLayerIndex = 0; WeightLayerIndex < Attributes->NumWeightLayers(); ++WeightLayerIndex)
+		{
+			FDynamicMeshWeightAttribute* WeightLayer = Attributes->GetWeightLayer(WeightLayerIndex);
+			float Weight;
+			WeightLayer->GetValue(FromVertexID, &Weight);
+			WeightLayer->SetValue(ToVertexID, &Weight);
+		}
+	}
+
+	if (EnumHasAnyFlags(VertexAttributes, EDynamicMeshVertexAttributeCopyFlags::AttachedAttributes))
+	{
+		DynamicMeshEditorLocals::CopyAttachedAttributeValues(*Attributes, EDynamicAttributeElement::Vertex, FromVertexID, ToVertexID);
+	}
+
+	if (EnumHasAnyFlags(VertexAttributes, EDynamicMeshVertexAttributeCopyFlags::SkinWeights))
+	{
+		for (const TPair<FName, TUniquePtr<FDynamicMeshVertexSkinWeightsAttribute>>& AttribPair : Attributes->GetSkinWeightsAttributes())
+		{
+			UE::AnimationCore::FBoneWeights BoneWeights;
+			AttribPair.Value->GetValue(FromVertexID, BoneWeights);
+			AttribPair.Value->SetValue(ToVertexID, BoneWeights);
+		}
+	}
+
+	if (EnumHasAnyFlags(VertexAttributes, EDynamicMeshVertexAttributeCopyFlags::MorphTargets))
+	{
+		for (const TPair<FName, TUniquePtr<FDynamicMeshMorphTargetAttribute>>& AttribPair : Attributes->GetMorphTargetAttributes())
+		{
+			float Delta[3];
+			AttribPair.Value->GetValue(FromVertexID, Delta);
+			AttribPair.Value->SetValue(ToVertexID, Delta);
+		}
+	}
+
+	if (EnumHasAnyFlags(VertexAttributes, EDynamicMeshVertexAttributeCopyFlags::SculptLayers))
+	{
+		FDynamicMeshSculptLayers* SculptLayers = Attributes->GetSculptLayers();
+		for (int32 LayerIndex = 0; LayerIndex < SculptLayers->NumLayers(); ++LayerIndex)
+		{
+			FDynamicMeshSculptLayerAttribute* Layer = SculptLayers->GetLayer(LayerIndex);
+			double Offset[3];
+			Layer->GetValue(FromVertexID, Offset);
+			Layer->SetValue(ToVertexID, Offset);
+		}
+	}
 }
 
 
@@ -1863,17 +1947,7 @@ int FDynamicMeshEditor::FindOrCreateDuplicateVertex(int VertexID, FMeshIndexMapp
 		NewVertexID = Mesh->AppendVertex(*Mesh, VertexID);
 		IndexMaps.SetVertex(VertexID, NewVertexID);
 		ResultOut.NewVertices.Add(NewVertexID);
-
-		if (Mesh->HasAttributes())
-		{
-			for (int WeightLayerIndex = 0; WeightLayerIndex < Mesh->Attributes()->NumWeightLayers(); ++WeightLayerIndex)
-			{
-				FDynamicMeshWeightAttribute* WeightAttr = Mesh->Attributes()->GetWeightLayer(WeightLayerIndex);
-				float Val;
-				WeightAttr->GetValue(VertexID, &Val);
-				WeightAttr->SetNewValue(NewVertexID, &Val);
-			}
-		}
+		CopyVertexAttributes(VertexID, NewVertexID);
 	}
 	return NewVertexID;
 }
