@@ -11,6 +11,8 @@
 #include "PropertyCustomizationHelpers.h"
 #include "Widgets/Input/SSegmentedControl.h"
 
+struct FPropertyItem;
+
 class SPropertyComboBox;
 
 class SPropertyEditorCombo;
@@ -37,7 +39,7 @@ public:
 
 	void GetDesiredWidth( float& OutMinDesiredWidth, float& OutMaxDesiredWidth );
 private:
-	void GenerateComboBoxStrings( TArray< TSharedPtr<FString> >& OutComboBoxStrings, TArray<TSharedPtr<class SToolTip>>& OutToolTips, TArray<bool>& OutRestrictedItems );
+	void GeneratePropertyItemList( TArray<FPropertyItem>& OutPropertyItemList );
 	void OnComboSelectionChanged( TSharedPtr<FString> NewValue, ESelectInfo::Type SelectInfo );
 	void OnSegmentedControlSelectionChanged( FString NewValue );
 	void OnResetToDefault();

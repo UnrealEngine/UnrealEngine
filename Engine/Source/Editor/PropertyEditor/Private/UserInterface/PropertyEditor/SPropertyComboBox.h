@@ -20,6 +20,7 @@ class SToolTip;
 class SWidget;
 struct FGeometry;
 struct FKeyEvent;
+struct FSlateBrush;
 
 class SPropertyComboBox;
 
@@ -27,6 +28,14 @@ template <>
 struct TWidgetTypeTraits<SPropertyComboBox>
 {
 	static constexpr bool SupportsInvalidation() { return true; }
+};
+
+struct FPropertyItem
+{
+	FString Value;
+	const FSlateBrush* Icon = nullptr;
+	TSharedPtr<SToolTip> ToolTip;
+	bool bRestricted = false;
 };
 
 class SPropertyComboBox : public SSearchableComboBox
@@ -37,10 +46,8 @@ public:
 		: _Font( FAppStyle::GetFontStyle( PropertyEditorConstants::PropertyFontStyle ) )
 		, _ShowSearchForItemCount(-1)
 	{}
-		SLATE_ATTRIBUTE( TArray< TSharedPtr< FString > >, ComboItemList )
-		SLATE_ATTRIBUTE( TArray< bool >, RestrictedList )
+		SLATE_ARGUMENT( TArray< FPropertyItem >, PropertyItemList )
 		SLATE_ATTRIBUTE( FString, VisibleText )
-		SLATE_ARGUMENT( TArray< TSharedPtr< SToolTip > >, RichToolTipList)
 		SLATE_EVENT( FOnSelectionChanged, OnSelectionChanged )
 		SLATE_EVENT( FOnComboBoxOpening, OnComboBoxOpening )
 		SLATE_ARGUMENT( FSlateFontInfo, Font )
@@ -60,14 +67,12 @@ public:
 
 	/** 
 	 *	Sets the item list for the combo box.
-	 *	@param InItemList			The item list to use.
-	 *	@param InTooltipList		The list of tooltips to use.
-	 *	@param InRestrictedList		The list of restricted items.
+	 *	@param InPropertyItemList		The item list to use.
 	 */
-	void SetItemList(TArray< TSharedPtr< FString > >& InItemList, TArray< TSharedPtr< SToolTip > >& InRichTooltips, TArray<bool>& InRestrictedList);
-
+	void SetItemList(TArray<FPropertyItem> InPropertyItemList);
 
 private:
+	void UpdateOptionsSource(TArray<FPropertyItem> InPropertyItemList);
 
 	void OnSelectionChangedInternal( TSharedPtr<FString> InSelectedItem, ESelectInfo::Type SelectInfo );
 
@@ -79,12 +84,10 @@ private:
 	FReply OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent ) override;
 
 private:
-
-	/** List of items in our combo box. Only generated once as combo items dont change at runtime */
-	TArray< TSharedPtr<FString> > ComboItemList;
-	TArray< TSharedPtr< SToolTip > > RichToolTips;
+	TArray<FPropertyItem> PropertyItemList;
+	TArray<TSharedPtr<FString>> OptionsSource;
+	TMap<FString, int32> OptionToPropertyItemIndex;
 	FOnSelectionChanged OnSelectionChanged;
 	FSlateFontInfo Font;
-	TArray< bool > RestrictedList;
 	int32 ShowSearchForItemCount;
 };

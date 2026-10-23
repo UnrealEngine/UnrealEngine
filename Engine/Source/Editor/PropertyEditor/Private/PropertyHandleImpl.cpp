@@ -19,15 +19,16 @@
 #include "ScopedTransaction.h"
 #include "Engine/Selection.h"
 #include "ItemPropertyNode.h"
-#include "Algo/Transform.h"
 
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
+#include "Widgets/SToolTip.h"
 #include "Types/SlateVector2.h"
 #include "UObject/EnumProperty.h"
 #include "UObject/FieldPathProperty.h"
 #include "IDetailPropertyRow.h"
 #include "IDetailsViewPrivate.h"
+#include "IDocumentation.h"
 #include "ObjectEditorUtils.h"
 #include "SResetToDefaultPropertyEditor.h"
 #include "PropertyPathHelpers.h"
@@ -39,6 +40,7 @@
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
 #include "Internationalization/TextPackageNamespaceUtil.h"
+#include "Textures/SlateIcon.h"
 #include "UObject/NonNullPropertyUtils.h"
 #include "UObject/PropertyPathName.h"
 #include "UObject/PropertyPathFunctions.h"
@@ -3420,31 +3422,79 @@ FPropertyAccess::Result FPropertyHandleBase::GetPerObjectValue( const int32 Obje
 
 bool FPropertyHandleBase::GeneratePossibleValues(TArray< TSharedPtr<FString> >& OutOptionStrings, TArray< FText >& OutToolTips, TArray<bool>& OutRestrictedItems)
 {
-	TArray<FText> DisplayNames;
-	TArray<FString> ValueStrings;
-	const bool bUsesDisplayNames = GeneratePossibleValues(ValueStrings, OutToolTips, OutRestrictedItems, &DisplayNames);
+	TArray<FPropertyPossibleValue> PossibleValues;
+	GeneratePossibleValues(PossibleValues);
 
-	if (bUsesDisplayNames)
+	bool bUsesDisplayNames = false;
+
+	OutOptionStrings.Reserve(OutOptionStrings.Num() + PossibleValues.Num());
+	OutToolTips.Reserve(OutToolTips.Num() + PossibleValues.Num());
+	OutRestrictedItems.Reserve(OutRestrictedItems.Num() + PossibleValues.Num());
+
+	for (FPropertyPossibleValue& PossibleValue : PossibleValues)
 	{
-		Algo::Transform(DisplayNames, OutOptionStrings, [](const FText& Str) { return MakeShared<FString>(Str.ToString()); });
+		if (!PossibleValue.DisplayName.IsEmpty())
+		{
+			bUsesDisplayNames = true;
+			OutOptionStrings.Add(MakeShared<FString>(PossibleValue.DisplayName.ToString()));
+		}
+		else
+		{
+			OutOptionStrings.Add(MakeShared<FString>(MoveTemp(PossibleValue.Value)));
+		}
+
+		OutToolTips.Add(PossibleValue.ToolTip ? PossibleValue.ToolTip->GetTextTooltip() : FText::GetEmpty());
+		OutRestrictedItems.Add(PossibleValue.bRestricted);
 	}
-	else
-	{
-		Algo::Transform(ValueStrings, OutOptionStrings, [](const FString& Str) { return MakeShared<FString>(Str); });
-	}
-	
+
 	return bUsesDisplayNames;
 }
 
 bool FPropertyHandleBase::GeneratePossibleValues(TArray<FString>& OutOptionStrings, TArray< FText >& OutToolTips, TArray<bool>& OutRestrictedItems, TArray<FText>* OutDisplayNames)
 {
+	TArray<FPropertyPossibleValue> PossibleValues;
+	GeneratePossibleValues(PossibleValues);
+
+	bool bUsesDisplayNames = false;
+
+	OutOptionStrings.Reserve(OutOptionStrings.Num() + PossibleValues.Num());
+	OutToolTips.Reserve(OutToolTips.Num() + PossibleValues.Num());
+	OutRestrictedItems.Reserve(OutRestrictedItems.Num() + PossibleValues.Num());
+	if (OutDisplayNames)
+	{
+		OutDisplayNames->Reserve(OutDisplayNames->Num() + PossibleValues.Num());
+	}
+
+	for (FPropertyPossibleValue& PossibleValue : PossibleValues)
+	{
+		if (OutDisplayNames)
+		{
+			if (!PossibleValue.DisplayName.IsEmpty())
+			{
+				bUsesDisplayNames = true;
+				OutDisplayNames->Add(MoveTemp(PossibleValue.DisplayName));
+			}
+			else
+			{
+				OutDisplayNames->Add(FText::FromString(PossibleValue.Value));
+			}
+		}
+
+		OutOptionStrings.Add(MoveTemp(PossibleValue.Value));
+		OutToolTips.Add(PossibleValue.ToolTip ? PossibleValue.ToolTip->GetTextTooltip() : FText::GetEmpty());
+		OutRestrictedItems.Add(PossibleValue.bRestricted);
+	}
+
+	return bUsesDisplayNames;
+}
+
+void FPropertyHandleBase::GeneratePossibleValues(TArray<FPropertyPossibleValue>& OutPossibleValues)
+{
 	FProperty* Property = GetProperty();
 	if (Property == nullptr)
 	{
-		return false;
+		return;
 	}
-
-	bool bUsesAlternateDisplayValues = false;
 
 	UEnum* Enum = nullptr;
 	if( const FByteProperty* ByteProperty = CastField<const FByteProperty>( Property ) )
@@ -3464,6 +3514,8 @@ bool FPropertyHandleBase::GeneratePossibleValues(TArray<FString>& OutOptionStrin
 
 	if( Enum )
 	{
+		OutPossibleValues.Reserve(OutPossibleValues.Num() + Enum->NumEnums());
+
 		TArray<UObject*> OuterObjects;
 		GetOuterObjects(OuterObjects);		
 		
@@ -3472,10 +3524,14 @@ bool FPropertyHandleBase::GeneratePossibleValues(TArray<FString>& OutOptionStrin
 		const TArray<FName> RestrictedEnumValues = PropertyEditorHelpers::GetRestrictedEnumsFromPropertyOverride(OuterObjects, Property, Enum);
 		
 		const TMap<FName, FText> EnumValueDisplayNameOverrides = PropertyEditorHelpers::GetEnumValueDisplayNamesFromPropertyOverride(Property, Enum);
+		// Get enum doc link (not just GetDocumentationLink as that is the documentation for the struct we're in, not the enum documentation)
+		const FString DocLink = PropertyEditorHelpers::GetEnumDocumentationLink(Property);
 
 		//NumEnums() - 1, because the last item in an enum is the _MAX item
 		for( int32 EnumIndex = 0; EnumIndex < Enum->NumEnums() - 1; ++EnumIndex )
 		{
+			FString EnumName = Enum->GetNameStringByIndex(EnumIndex);
+
 			// Ignore hidden enums
 			bool bShouldBeHidden = Enum->HasMetaData(TEXT("Hidden"), EnumIndex ) || Enum->HasMetaData(TEXT("Spacer"), EnumIndex );
 			if (!bShouldBeHidden)
@@ -3493,47 +3549,40 @@ bool FPropertyHandleBase::GeneratePossibleValues(TArray<FString>& OutOptionStrin
 
 			if (!bShouldBeHidden)
 			{
-				bShouldBeHidden = IsHidden(Enum->GetNameStringByIndex(EnumIndex));
+				bShouldBeHidden = IsHidden(EnumName);
 			}
 
 			if( !bShouldBeHidden )
 			{
+				FPropertyPossibleValue& PossibleValue = OutPossibleValues.AddDefaulted_GetRef();
+
 				// See if we specified an alternate name for this value using metadata
-				FString EnumName = Enum->GetNameStringByIndex(EnumIndex);
-				FString EnumDisplayName = EnumValueDisplayNameOverrides.FindRef(Enum->GetNameByIndex(EnumIndex)).ToString();
-				if (EnumDisplayName.IsEmpty())
+				if (const FText* EnumValueDisplayNameOverride = EnumValueDisplayNameOverrides.Find(Enum->GetNameByIndex(EnumIndex)); EnumValueDisplayNameOverride && !EnumValueDisplayNameOverride->IsEmpty())
 				{
-					EnumDisplayName = Enum->GetDisplayNameTextByIndex(EnumIndex).ToString();
+					PossibleValue.DisplayName = *EnumValueDisplayNameOverride;
+				}
+				else
+				{
+					PossibleValue.DisplayName = Enum->GetDisplayNameTextByIndex(EnumIndex);
+				}
+
+				if (const FString IconStyleSet = Enum->GetMetaData(TEXT("IconStyleSet"), EnumIndex); !IconStyleSet.IsEmpty())
+				{
+					if (const FString IconStyle = Enum->GetMetaData(TEXT("IconStyle"), EnumIndex); !IconStyle.IsEmpty())
+					{
+						if (const FSlateBrush* Icon = FSlateIcon(FName(IconStyleSet), FName(IconStyle)).GetSmallIcon(); Icon && Icon != FStyleDefaults::GetNoBrush())
+						{
+							PossibleValue.Icon = Icon;
+						}
+					}
 				}
 
 				FText RestrictionTooltip;
-				const bool bIsRestricted = GenerateRestrictionToolTip(EnumName, RestrictionTooltip) || RestrictedEnumValues.Contains(Enum->GetNameByIndex(EnumIndex));
-				OutRestrictedItems.Add(bIsRestricted);
+				PossibleValue.bRestricted = GenerateRestrictionToolTip(EnumName, RestrictionTooltip) || RestrictedEnumValues.Contains(Enum->GetNameByIndex(EnumIndex));
 
-				const bool bHasDisplayName = EnumDisplayName.Len() > 0;
+				PossibleValue.ToolTip = IDocumentation::Get()->CreateToolTip(PossibleValue.bRestricted ? MoveTemp(RestrictionTooltip) : Enum->GetToolTipTextByIndex(EnumIndex), nullptr, DocLink, EnumName);
 
-				if (OutDisplayNames)
-				{
-					if (bHasDisplayName)
-					{
-						OutDisplayNames->Add(FText::FromString(EnumDisplayName));
-						bUsesAlternateDisplayValues = true;
-					}
-					else
-					{
-						// Added to ensure matching index of DisplayNames to ValueStrings
-						OutDisplayNames->Add(FText::FromString(EnumName));
-					}
-				}
-				
-				OutOptionStrings.Add(EnumName);
-
-				FText EnumValueToolTip = bIsRestricted ? RestrictionTooltip : Enum->GetToolTipTextByIndex(EnumIndex);
-				OutToolTips.Add(MoveTemp(EnumValueToolTip));
-			}
-			else
-			{
-				OutToolTips.Add(FText());
+				PossibleValue.Value = MoveTemp(EnumName);
 			}
 		}
 	}
@@ -3547,11 +3596,21 @@ bool FPropertyHandleBase::GeneratePossibleValues(TArray<FString>& OutOptionStrin
 			TArray<UObject*> OuterObjects;
 			GetOuterObjects(OuterObjects);
 
-			PropertyEditorUtils::GetPropertyOptions(OuterObjects, GetOptionsFunctionName, OutOptionStrings, OutDisplayNames);
+			TArray<FString> Options;
+			TArray<FText> DisplayNames;
+			PropertyEditorUtils::GetPropertyOptions(OuterObjects, GetOptionsFunctionName, Options, &DisplayNames);
 
-			if (OutDisplayNames && !OutDisplayNames->IsEmpty())
+			OutPossibleValues.Reserve(OutPossibleValues.Num() + Options.Num());
+			for (int32 Index = 0; Index < Options.Num(); ++Index)
 			{
-				bUsesAlternateDisplayValues = true;
+				FPropertyPossibleValue& PossibleValue = OutPossibleValues.AddDefaulted_GetRef();
+
+				PossibleValue.Value = MoveTemp(Options[Index]);
+
+				if (DisplayNames.IsValidIndex(Index))
+				{
+					PossibleValue.DisplayName = MoveTemp(DisplayNames[Index]);
+				}
 			}
 		}
 	}
@@ -3561,12 +3620,7 @@ bool FPropertyHandleBase::GeneratePossibleValues(TArray<FString>& OutOptionStrin
 			? CastFieldChecked<FClassProperty>(Property)->MetaClass
 			: CastFieldChecked<FSoftClassProperty>(Property)->MetaClass;
 
-		FString NoneStr( TEXT("None") );
-		OutOptionStrings.Add( NoneStr );
-		if (OutDisplayNames)
-		{
-			OutDisplayNames->Add(FText::FromString(NoneStr));
-		}
+		OutPossibleValues.Emplace(TEXT("None"));
 
 		const bool bAllowAbstract = Property->GetOwnerProperty()->HasMetaData(TEXT("AllowAbstract"));
 		const bool bBlueprintBaseOnly = Property->GetOwnerProperty()->HasMetaData(TEXT("BlueprintBaseOnly"));
@@ -3583,17 +3637,11 @@ bool FPropertyHandleBase::GeneratePossibleValues(TArray<FString>& OutOptionStrin
 					&& (!InterfaceThatMustBeImplemented || It->ImplementsInterface(InterfaceThatMustBeImplemented))
 					&& (!bAllowOnlyPlaceable || !It->HasAnyClassFlags(CLASS_Abstract | CLASS_NotPlaceable)))
 				{
-					OutOptionStrings.Add(It->GetName());
-					if (OutDisplayNames)
-					{
-						OutDisplayNames->Add(FText::FromString(It->GetName()));
-					}
+					OutPossibleValues.Emplace(It->GetName());
 				}
 			}
 		}
 	}
-
-	return bUsesAlternateDisplayValues;
 }
 
 void FPropertyHandleBase::NotifyPreChange()

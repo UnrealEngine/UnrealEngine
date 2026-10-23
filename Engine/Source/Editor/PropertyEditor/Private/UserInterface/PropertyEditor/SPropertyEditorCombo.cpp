@@ -50,18 +50,16 @@ void SPropertyEditorCombo::Construct( const FArguments& InArgs, const TSharedPtr
 		}
 	}
 
-	ensureMsgf(ComboArgs.PropertyHandle.IsValid() || (ComboArgs.OnGetStrings.IsBound() && ComboArgs.OnGetValue.IsBound() && ComboArgs.OnValueSelected.IsBound()), TEXT("Either PropertyEditor or ComboArgs.PropertyHandle must be set!"));
+	ensureMsgf(ComboArgs.PropertyHandle.IsValid() || ((ComboArgs.OnGetItems.IsBound() ^ ComboArgs.OnGetStrings.IsBound()) && ComboArgs.OnGetValue.IsBound() && ComboArgs.OnValueSelected.IsBound()), TEXT("Either PropertyEditor or ComboArgs.PropertyHandle must be set!"));
 
-	TArray<TSharedPtr<FString>> ComboItems;
-	TArray<bool> Restrictions;
-	TArray<TSharedPtr<SToolTip>> RichToolTips;
+	TArray<FPropertyItem> PropertyItemList;
 
 	if (!ComboArgs.Font.HasValidFont())
 	{
 		ComboArgs.Font = FAppStyle::GetFontStyle(PropertyEditorConstants::PropertyFontStyle);
 	}
 
-	GenerateComboBoxStrings(ComboItems, RichToolTips, Restrictions);
+	GeneratePropertyItemList(PropertyItemList);
 
 	if (bSegmentedDisplay)
 	{
@@ -74,16 +72,15 @@ void SPropertyEditorCombo::Construct( const FArguments& InArgs, const TSharedPtr
 			.Value(this, &SPropertyEditorCombo::GetDisplayValueAsString)
 			.OnValueChanged(this, &SPropertyEditorCombo::OnSegmentedControlSelectionChanged);
 
-		for (int ItemIndex = 0; ItemIndex < ComboItems.Num(); ItemIndex++)
+		for (int ItemIndex = 0; ItemIndex < PropertyItemList.Num(); ItemIndex++)
 		{
-			const FString& ComboItem = *ComboItems[ItemIndex];
-			SSegmentedControl<FString>::FScopedWidgetSlotArguments Slot = SegmentControl->AddSlot(ComboItem);
-			
-			FText DisplayName = FText::FromString(ComboItem);
-			FText TooltipText = DisplayName;
-			if (RichToolTips.IsValidIndex(ItemIndex) && !RichToolTips[ItemIndex]->IsEmpty())
+			const FPropertyItem& ComboItem = PropertyItemList[ItemIndex];
+			SSegmentedControl<FString>::FScopedWidgetSlotArguments Slot = SegmentControl->AddSlot(ComboItem.Value);
+
+			FText DisplayName = FText::FromString(ComboItem.Value);
+			if (ComboItem.ToolTip && !ComboItem.ToolTip->IsEmpty())
 			{
-				Slot.ToolTipWidget(RichToolTips[ItemIndex]);
+				Slot.ToolTipWidget(ComboItem.ToolTip);
 			}
 			else
 			{
@@ -93,6 +90,7 @@ void SPropertyEditorCombo::Construct( const FArguments& InArgs, const TSharedPtr
 			Slot
 			  .HAlign(HAlign_Center)
 			  .VAlign(VAlign_Center)
+			  .Icon(ComboItem.Icon)
 			  .Text(DisplayName);
 		}
 		
@@ -105,9 +103,7 @@ void SPropertyEditorCombo::Construct( const FArguments& InArgs, const TSharedPtr
 	{
 		SAssignNew(ComboBox, SPropertyComboBox)
 			.Font( ComboArgs.Font )
-			.RichToolTipList( RichToolTips )
-			.ComboItemList( ComboItems )
-			.RestrictedList( Restrictions )
+			.PropertyItemList( PropertyItemList )
 			.OnSelectionChanged( this, &SPropertyEditorCombo::OnComboSelectionChanged )
 			.OnComboBoxOpening( this, &SPropertyEditorCombo::OnComboOpening )
 			.VisibleText( this, &SPropertyEditorCombo::GetDisplayValueAsString )
@@ -128,7 +124,17 @@ FString SPropertyEditorCombo::GetDisplayValueAsString() const
 {
 	if (ComboArgs.OnGetValue.IsBound())
 	{
-		return ComboArgs.OnGetValue.Execute();
+		const FString RawValueString = ComboArgs.OnGetValue.Execute();
+
+		if (bUsesAlternateDisplayValues)
+		{
+			if (const FString* DisplayValue = InternalValueToAlternateDisplayValue.Find(RawValueString))
+			{
+				return *DisplayValue;
+			}
+		}
+
+		return RawValueString;
 	}
 	else if (bUsesAlternateDisplayValues)
 	{
@@ -169,7 +175,14 @@ FText SPropertyEditorCombo::GetValueToolTip() const
 	if (bUsesAlternateDisplayValues)
 	{
 		FString RawValueString;
-		ComboArgs.PropertyHandle->GetValueAsFormattedString(RawValueString, PPF_None);
+		if (ComboArgs.OnGetValue.IsBound())
+		{
+			RawValueString = ComboArgs.OnGetValue.Execute();
+		}
+		else
+		{
+			ComboArgs.PropertyHandle->GetValueAsFormattedString(RawValueString, PPF_None);
+		}
 
 		if (const FString* AlternateDisplayValuePtr = InternalValueToAlternateDisplayValue.Find(RawValueString))
 		{
@@ -185,123 +198,63 @@ FText SPropertyEditorCombo::GetValueToolTip() const
 	return FText();
 }
 
-void SPropertyEditorCombo::GenerateComboBoxStrings( TArray< TSharedPtr<FString> >& OutComboBoxStrings, TArray<TSharedPtr<SToolTip>>& RichToolTips, TArray<bool>& OutRestrictedItems )
+void SPropertyEditorCombo::GeneratePropertyItemList(TArray<FPropertyItem>& OutPropertyItemList)
 {
-	if (ComboArgs.OnGetStrings.IsBound())
-	{
-		ComboArgs.OnGetStrings.Execute(OutComboBoxStrings, RichToolTips, OutRestrictedItems);
-		return;
-	}
-
-	TArray<FString> ValueStrings;
-	TArray<FText> BasicTooltips;
-	TArray<FText> DisplayNames;
-	
-	bUsesAlternateDisplayValues = ComboArgs.PropertyHandle->GeneratePossibleValues(ValueStrings, BasicTooltips, OutRestrictedItems, &DisplayNames);
-
-	// Build the reverse LUT for alternate display values
+	bUsesAlternateDisplayValues = false;
 	AlternateDisplayValueToInternalValue.Reset();
 	InternalValueToAlternateDisplayValue.Reset();
-	if (const FProperty* Property = ComboArgs.PropertyHandle->GetProperty();
-		bUsesAlternateDisplayValues)
+
+	TArray<FPropertyPossibleValue> PossibleValues;
+
+	if (ComboArgs.OnGetItems.IsBound())
 	{
-		if (ensureMsgf(ValueStrings.Num() == DisplayNames.Num(), TEXT("Mismatched Value and DisplayNames Array")))
+		ComboArgs.OnGetItems.Execute(PossibleValues);
+	}
+	else if (ComboArgs.OnGetStrings.IsBound())
+	{
+		TArray<TSharedPtr<FString>> ComboBoxStrings;
+		TArray<TSharedPtr<SToolTip>> RichToolTips;
+		TArray<bool> RestrictedItems;
+
+		ComboArgs.OnGetStrings.Execute(ComboBoxStrings, RichToolTips, RestrictedItems);
+
+		OutPropertyItemList.Reserve(OutPropertyItemList.Num() + ComboBoxStrings.Num());
+		for (int32 Index = 0; Index < ComboBoxStrings.Num(); ++Index)
 		{
-			AlternateDisplayValueToInternalValue.Reserve(ValueStrings.Num());
-			InternalValueToAlternateDisplayValue.Reserve(ValueStrings.Num());
-			for (int32 Index = 0, End = ValueStrings.Num(); Index < End; ++Index)
-			{
-				AlternateDisplayValueToInternalValue.Emplace(DisplayNames[Index].ToString(), ValueStrings[Index]);
-				InternalValueToAlternateDisplayValue.Emplace(ValueStrings[Index], DisplayNames[Index].ToString());
-			}
-			Algo::Transform(DisplayNames, OutComboBoxStrings, [](const FText& Str) { return MakeShared<FString>(Str.ToString()); });
+			OutPropertyItemList.Emplace(
+				ComboBoxStrings[Index] ? *ComboBoxStrings[Index] : FString(),
+				nullptr,
+				RichToolTips.IsValidIndex(Index) ? MoveTemp(RichToolTips[Index]) : TSharedPtr<SToolTip>(),
+				RestrictedItems.IsValidIndex(Index) ? RestrictedItems[Index] : false);
 		}
-		else
-		{
-			bUsesAlternateDisplayValues = false;
-			Algo::Transform(ValueStrings, OutComboBoxStrings, [](const FString& Str) { return MakeShared<FString>(Str); });
-		}
+		return;
 	}
 	else
 	{
-		Algo::Transform(ValueStrings, OutComboBoxStrings, [](const FString& Str) { return MakeShared<FString>(Str); });
+		ComboArgs.PropertyHandle->GeneratePossibleValues(PossibleValues);
 	}
-	
-	// If we regenerate the entries, let's make sure that the currently selected item has the same shared pointer as
-	// the newly generated item with the same value, so that the generation of elements won't immediately result in a
-	// value changed event (i.e. at every single `OnComboOpening`).
-	if (ComboBox)
+
+	OutPropertyItemList.Reserve(OutPropertyItemList.Num() + PossibleValues.Num());
+
+	for (FPropertyPossibleValue& PossibleValue : PossibleValues)
 	{
-		if (const TSharedPtr<FString>& SelectedItem = ComboBox->GetSelectedItem())
+		if (!PossibleValue.DisplayName.IsEmpty())
 		{
-			for (TSharedPtr<FString>& Item : OutComboBoxStrings)
+			if (!bUsesAlternateDisplayValues)
 			{
-				if (Item)
-				{
-					if (*SelectedItem.Get() == *Item.Get())
-					{
-						Item = SelectedItem;
-						break;
-					}
-				}
+				bUsesAlternateDisplayValues = true;
+				AlternateDisplayValueToInternalValue.Reserve(PossibleValues.Num());
+				InternalValueToAlternateDisplayValue.Reserve(PossibleValues.Num());
 			}
+
+			AlternateDisplayValueToInternalValue.Emplace(PossibleValue.DisplayName.ToString(), PossibleValue.Value);
+			InternalValueToAlternateDisplayValue.Emplace(MoveTemp(PossibleValue.Value), PossibleValue.DisplayName.ToString());
+
+			OutPropertyItemList.Emplace(PossibleValue.DisplayName.ToString(), PossibleValue.Icon, MoveTemp(PossibleValue.ToolTip), PossibleValue.bRestricted);
 		}
-	}
-
-	// For enums, look for rich tooltip information
-	if(ComboArgs.PropertyHandle.IsValid())
-	{
-		if(const FProperty* Property = ComboArgs.PropertyHandle->GetProperty())
+		else
 		{
-			UEnum* Enum = nullptr;
-
-			if(const FByteProperty* ByteProperty = CastField<FByteProperty>(Property))
-			{
-				Enum = ByteProperty->Enum;
-			}
-			else if(const FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property))
-			{
-				Enum = EnumProperty->GetEnum();
-			}
-
-			if(Enum)
-			{
-				TArray<FName> ValidPropertyEnums = PropertyEditorHelpers::GetValidEnumsFromPropertyOverride(Property, Enum);
-				TArray<FName> InvalidPropertyEnums = PropertyEditorHelpers::GetInvalidEnumsFromPropertyOverride(Property, Enum);
-				
-				// Get enum doc link (not just GetDocumentationLink as that is the documentation for the struct we're in, not the enum documentation)
-				FString DocLink = PropertyEditorHelpers::GetEnumDocumentationLink(Property);
-
-				for(int32 EnumIdx = 0; EnumIdx < Enum->NumEnums() - 1; ++EnumIdx)
-				{
-					FString Excerpt = Enum->GetNameStringByIndex(EnumIdx);
-
-					bool bShouldBeHidden = Enum->HasMetaData(TEXT("Hidden"), EnumIdx) || Enum->HasMetaData(TEXT("Spacer"), EnumIdx);
-					if(!bShouldBeHidden)
-					{
-						if (ValidPropertyEnums.Num() > 0)
-						{
-							bShouldBeHidden = ValidPropertyEnums.Find(Enum->GetNameByIndex(EnumIdx)) == INDEX_NONE;
-						}
-
-						// If both are specified, the metadata "InvalidEnumValues" takes precedence
-						if (InvalidPropertyEnums.Num() > 0)
-						{
-							bShouldBeHidden = InvalidPropertyEnums.Find(Enum->GetNameByIndex(EnumIdx)) != INDEX_NONE;
-						}
-					}
-
-					if(!bShouldBeHidden)
-					{
-						bShouldBeHidden = ComboArgs.PropertyHandle->IsHidden(Excerpt);
-					}
-				
-					if(!bShouldBeHidden)
-					{
-						RichToolTips.Add(IDocumentation::Get()->CreateToolTip(MoveTemp(BasicTooltips[EnumIdx]), nullptr, DocLink, MoveTemp(Excerpt)));
-					}
-				}
-			}
+			OutPropertyItemList.Emplace(MoveTemp(PossibleValue.Value), PossibleValue.Icon, MoveTemp(PossibleValue.ToolTip), PossibleValue.bRestricted);
 		}
 	}
 }
@@ -334,12 +287,10 @@ void SPropertyEditorCombo::OnResetToDefault()
 
 void SPropertyEditorCombo::OnComboOpening()
 {
-	TArray<TSharedPtr<FString>> ComboItems;
-	TArray<TSharedPtr<SToolTip>> RichToolTips;
-	TArray<bool> Restrictions;
-	GenerateComboBoxStrings(ComboItems, RichToolTips, Restrictions);
+	TArray<FPropertyItem> PropertyItemList;
+	GeneratePropertyItemList(PropertyItemList);
 
-	ComboBox->SetItemList(ComboItems, RichToolTips, Restrictions);
+	ComboBox->SetItemList(MoveTemp(PropertyItemList));
 
 	// try and re-sync the selection in the combo list in case it was changed since Construct was called
 	// this would fail if the displayed value doesn't match the equivalent value in the combo list
@@ -350,22 +301,20 @@ void SPropertyEditorCombo::OnComboOpening()
 void SPropertyEditorCombo::SendToObjects( const FString& NewValue )
 {
 	FString Value = NewValue;
+	if (bUsesAlternateDisplayValues)
+	{
+		if (const FString* InternalValuePtr = AlternateDisplayValueToInternalValue.Find(Value))
+		{
+			Value = *InternalValuePtr;
+		}
+	}
+
 	if (ComboArgs.OnValueSelected.IsBound())
 	{
-		ComboArgs.OnValueSelected.Execute(NewValue);
+		ComboArgs.OnValueSelected.Execute(Value);
 	}
 	else if (ComboArgs.PropertyHandle.IsValid())
 	{
-		FProperty* Property = ComboArgs.PropertyHandle->GetProperty();
-
-		if (bUsesAlternateDisplayValues)
-		{
-			if (const FString* InternalValuePtr = AlternateDisplayValueToInternalValue.Find(Value))
-			{
-				Value = *InternalValuePtr;
-			}
-		}
-
 		ComboArgs.PropertyHandle->SetValueFromFormattedString(Value);
 	}
 }

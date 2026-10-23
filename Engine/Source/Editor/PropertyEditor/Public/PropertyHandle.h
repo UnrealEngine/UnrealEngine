@@ -9,6 +9,7 @@
 #include "UObject/PropertyPortFlags.h"
 
 struct FAssetData;
+struct FSlateBrush;
 class FPropertyRestriction;
 class FResetToDefaultOverride;
 class IPropertyHandleArray;
@@ -17,6 +18,7 @@ class IPropertyHandleSet;
 class IPropertyHandleOptional;
 class IPropertyHandleStruct;
 class IStructureDataProvider;
+class SToolTip;
 
 namespace EPropertyValueSetFlags
 {
@@ -33,6 +35,22 @@ namespace EPropertyValueSetFlags
 	/** If the property is being set due to being reset to default */
 	inline const Type ResetToDefault = 1 << 3;
 
+};
+
+struct FPropertyPossibleValue
+{
+	FPropertyPossibleValue() = default;
+
+	FPropertyPossibleValue(FString InValue)
+		: Value(MoveTemp(InValue))
+	{
+	}
+
+	FString Value;
+	FText DisplayName;
+	const FSlateBrush* Icon = nullptr;
+	TSharedPtr<SToolTip> ToolTip;
+	bool bRestricted = false;
 };
 
 /**
@@ -584,12 +602,18 @@ public:
 	/**
 	 * Generates a list of possible enum/class options for the property
 	 */
+	virtual void GeneratePossibleValues(TArray<FPropertyPossibleValue>& OutPossibleValues) = 0;
+
+	/**
+	 * Generates a list of possible enum/class options for the property
+	 */
 	virtual bool GeneratePossibleValues(TArray< TSharedPtr<FString> >& OutOptionStrings, TArray< FText >& OutToolTips, TArray<bool>& OutRestrictedItems) = 0;
 
 	/**
 	* Generates a list of possible enum/class options for the property
 	* DisplayNames is optional
 	*/
+	UE_DEPRECATED(6.0, "Use the TArray<FPropertyPossibleValue> overload.")
 	virtual bool GeneratePossibleValues(TArray<FString>& OutOptionStrings, TArray< FText >& OutToolTips, TArray<bool>& OutRestrictedItems, TArray<FText>* OutDisplayNames) = 0;
 
 	/**

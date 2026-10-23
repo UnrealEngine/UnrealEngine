@@ -42,9 +42,12 @@ class UFactory;
 class FPropertyNode;
 struct FAssetData;
 
+struct FPropertyPossibleValue;
+
 DECLARE_DELEGATE_OneParam(FOnAssetSelected, const FAssetData& /*AssetData*/);
 DECLARE_DELEGATE_RetVal_OneParam(bool, FOnShouldSetAsset, const FAssetData& /*AssetData*/);
 DECLARE_DELEGATE_RetVal_OneParam(bool, FOnShouldFilterAsset, const FAssetData& /*AssetData*/);
+DECLARE_DELEGATE_OneParam(FOnGetPropertyComboBoxItems, TArray<FPropertyPossibleValue>&);
 DECLARE_DELEGATE_ThreeParams(FOnGetPropertyComboBoxStrings, TArray< TSharedPtr<FString> >&, TArray<TSharedPtr<SToolTip>>&, TArray<bool>&);
 DECLARE_DELEGATE_RetVal(FString, FOnGetPropertyComboBoxValue);
 DECLARE_DELEGATE_OneParam(FOnPropertyComboBoxValueSelected, const FString&);
@@ -57,6 +60,9 @@ struct FPropertyComboBoxArgs
 {
 	/** If set, the combo box will bind to a specific property. If this is null, the following 3 delegates must be set */
 	TSharedPtr<IPropertyHandle> PropertyHandle;
+
+	/** Delegate that is called to generate the list of possible items inside the combo box list. If not set it will generate using the property handle */
+	FOnGetPropertyComboBoxItems OnGetItems;
 
 	/** Delegate that is called to generate the list of possible strings inside the combo box list. If not set it will generate using the property handle */
 	FOnGetPropertyComboBoxStrings OnGetStrings;
@@ -77,15 +83,25 @@ struct FPropertyComboBoxArgs
 	FPropertyComboBoxArgs()
 	{}
 
+	FPropertyComboBoxArgs(const TSharedPtr<IPropertyHandle>& InPropertyHandle,
+		FOnGetPropertyComboBoxItems InOnGetItems,
+		FOnGetPropertyComboBoxValue InOnGetValue,
+		FOnPropertyComboBoxValueSelected InOnValueSelected)
+		: PropertyHandle(InPropertyHandle)
+		, OnGetItems(MoveTemp(InOnGetItems))
+		, OnGetValue(MoveTemp(InOnGetValue))
+		, OnValueSelected(MoveTemp(InOnValueSelected))
+	{}
+
 	/** Constructor using original function arguments */
 	FPropertyComboBoxArgs(const TSharedPtr<IPropertyHandle>& InPropertyHandle,
 		FOnGetPropertyComboBoxStrings InOnGetStrings = FOnGetPropertyComboBoxStrings(),
 		FOnGetPropertyComboBoxValue InOnGetValue = FOnGetPropertyComboBoxValue(),
 		FOnPropertyComboBoxValueSelected InOnValueSelected = FOnPropertyComboBoxValueSelected())
 		: PropertyHandle(InPropertyHandle)
-		, OnGetStrings(InOnGetStrings)
-		, OnGetValue(InOnGetValue)
-		, OnValueSelected(InOnValueSelected)
+		, OnGetStrings(MoveTemp(InOnGetStrings))
+		, OnGetValue(MoveTemp(InOnGetValue))
+		, OnValueSelected(MoveTemp(InOnValueSelected))
 	{}
 };
 
