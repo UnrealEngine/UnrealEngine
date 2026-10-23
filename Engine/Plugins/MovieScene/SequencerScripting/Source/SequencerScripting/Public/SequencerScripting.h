@@ -27,5 +27,4 @@ private:
 	TOptional<UE::Toolset::FToolsetRegistration> BindingToolsetRegistration;
 	TOptional<UE::Toolset::FToolsetRegistration> FloatVectorTrackToolsetRegistration;
 	TOptional<UE::Toolset::FToolsetRegistration> DoubleVectorTrackToolsetRegistration;
-	TOptional<UE::Toolset::FToolsetRegistration> TimeWarpToolsetRegistration;
 };
