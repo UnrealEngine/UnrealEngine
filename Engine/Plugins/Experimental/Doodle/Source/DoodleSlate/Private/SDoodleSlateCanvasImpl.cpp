@@ -271,6 +271,23 @@ void PaintSelectionBox(const FBox2f& InLocalBox, const FSlateSceneDrawParams& In
 		, InDrawParams.SelectionOutlineColor);
 }
 
+void ReleaseSceneCache(const FSlateSceneInstance& Instance)
+{
+	if (!Instance.CanvasDrawer.IsValid())
+	{
+		return;
+	}
+
+	ENQUEUE_RENDER_COMMAND(DoodleSlateSceneCacheRelease)(
+		[CanvasDrawerWeak=Instance.CanvasDrawer->AsWeak()](FRHICommandListImmediate& RHICmdList)
+		{
+			if (TSharedPtr<FSlateCanvasDrawerBase> Drawer = CanvasDrawerWeak.Pin())
+			{
+				Drawer->ReleaseSceneCache_RenderThread();
+			}
+		});
+}
+
 /** Hands a dropped drawer to the render thread, which releases it once it is done with any command still referencing it */
 void ReleaseCanvasDrawer(TSharedPtr<FSlateCanvasDrawerBase>&& InCanvasDrawer)
 {
@@ -586,8 +603,16 @@ int32 SSlateCanvasImpl::OnPaint(const FPaintArgs& InArgs
 		const UDoodleSceneObject* const SceneObject = SceneEntry.CanvasScene.SceneObject.ResolveObjectPtr();
 		if (!SceneObject || FMath::IsNearlyZero(SceneObject->GetGlobalOpacity()))
 		{
+			// Only the scenes drawn keep a cache
+			if (SceneEntry.bDrawn)
+			{
+				Private::ReleaseSceneCache(SceneEntry.Instance);
+				SceneEntry.bDrawn = false;
+			}
 			continue;
 		}
+
+		SceneEntry.bDrawn = true;
 
 		FSlateSceneDrawParams SceneDrawParams = DrawParams;
 		SceneDrawParams.GlobalOpacity = SceneObject->GetGlobalOpacity();

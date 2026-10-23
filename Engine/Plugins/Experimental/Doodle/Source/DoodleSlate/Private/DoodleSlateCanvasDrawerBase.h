@@ -43,6 +43,11 @@ public:
 	{
 	}
 
+	/** Releases the scene as last drawn, if the drawer keeps it. */
+	virtual void ReleaseSceneCache_RenderThread()
+	{
+	}
+
 protected:
 	/** Gets the GPU copy of the geometry scene, uploading it on the first draw after the scene was set. */
 	const FGeometrySceneBuffers& GetGeometrySceneBuffers_RenderThread(FRHICommandListBase& InRHICmdList);
@@ -67,6 +72,9 @@ protected:
 
 	/** Set to true while geometry scene is being accessed */
 	bool bGeometrySceneGuard = false;
+
+	/** Changes each time the scene, its transforms, its erase data or the draw params are set */
+	uint32 DrawChangeId = 0;
 
 private:
 	/** GPU copy of the geometry scene, invalid until the first draw of the scene uploads it */

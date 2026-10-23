@@ -71,6 +71,9 @@ struct FSlateCanvasSceneEntry
 
 	/** Whether the scene was active in the last refresh. */
 	bool bActive = false;
+
+	/** Whether the scene was drawn in the last paint */
+	bool bDrawn = false;
 };
 
 /** Implementation of the SSlateCanvas */

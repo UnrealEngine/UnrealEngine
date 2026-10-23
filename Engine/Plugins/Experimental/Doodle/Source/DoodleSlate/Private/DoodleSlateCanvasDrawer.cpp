@@ -10,6 +10,7 @@
 #include "Geometry/DoodleGeo.h"
 #include "Geometry/DoodleGeoScene.h"
 #include "GlobalShader.h"
+#include "HAL/IConsoleManager.h"
 #include "MeshPassProcessor.h"
 #include "Misc/EnumerateRange.h"
 #include "RHIStaticStates.h"
@@ -25,6 +26,12 @@ namespace Private
 {
 namespace
 {
+
+bool bSlateCacheScene = true;
+FAutoConsoleVariableRef CVarSlateCacheScene(TEXT("Doodle.Slate.CacheScene")
+	, bSlateCacheScene
+	, TEXT("Draws the canvas scene into a cache texture the size of the window, and only draws it again when the scene changes")
+	, ECVF_RenderThreadSafe);
 
 class FDoodleOutlinePS : public FGlobalShader
 {
@@ -58,10 +65,16 @@ void FSlateCanvasDrawer::SetSelectedPrimitives_RenderThread(TArray<int32> InSele
 	SelectedPrimitives = MoveTemp(InSelectedPrimitives);
 }
 
+void FSlateCanvasDrawer::ReleaseSceneCache_RenderThread()
+{
+	SceneCache.SafeRelease();
+}
+
 void FSlateCanvasDrawer::Draw_RenderThread(FRDGBuilder& InGraphBuilder, const FDrawPassInputs& InInputs)
 {
 	if (!InInputs.OutputTexture || DrawParams.CanvasRect.Area() <= 0 || GeometryScene->Vertices.IsEmpty())
 	{
+		SceneCache.SafeRelease();
 		return;
 	}
 
@@ -71,12 +84,27 @@ void FSlateCanvasDrawer::Draw_RenderThread(FRDGBuilder& InGraphBuilder, const FD
 	const bool bDebugWireframe = IsDebugWireframeEnabled();
 	const bool bUseMSAA = MSAASampleCount > 1 && !bDebugWireframe && RHISupportsMSAA(GMaxRHIShaderPlatform);
 
-	FRDGTexture* SceneColorTexture = InInputs.OutputTexture;
-	if (bUseMSAA)
+	// Wireframe lines don't write alpha, so they can't be composited from the cache
+	const bool bUseSceneCache = Private::bSlateCacheScene && !bDebugWireframe;
+
+	FRDGTexture* SceneTexture = InInputs.OutputTexture;
+	bool bDrawScene = true;
+	if (bUseSceneCache)
 	{
-		SceneColorTexture = CreateSceneColorMSAA(InGraphBuilder, InInputs.OutputTexture, MSAASampleCount);
+		SceneTexture = GetSceneCache_RenderThread(InGraphBuilder, InInputs, bUseMSAA ? MSAASampleCount : 1, bDrawScene);
+	}
+	else
+	{
+		SceneCache.SafeRelease();
 	}
 
+	FRDGTexture* SceneColorTexture = SceneTexture;
+	if (bDrawScene && bUseMSAA)
+	{
+		SceneColorTexture = CreateSceneColorMSAA(InGraphBuilder, SceneTexture, MSAASampleCount);
+	}
+
+	if (bDrawScene)
 	{
 		TGuardValue<bool> GeometrySceneGuard(bGeometrySceneGuard, true);
 		const FGeometryScene& GeometrySceneRef = GeometryScene.Get();
@@ -123,12 +151,79 @@ void FSlateCanvasDrawer::Draw_RenderThread(FRDGBuilder& InGraphBuilder, const FD
 		}
 	}
 
-	if (bUseMSAA)
+	if (bDrawScene && bUseMSAA)
 	{
-		AddMSAACompositePass_RenderThread(InGraphBuilder, SceneColorTexture, InInputs.OutputTexture, DrawParams);
+		AddMSAACompositePass_RenderThread(InGraphBuilder, SceneColorTexture, SceneTexture, DrawParams);
+	}
+
+	if (bUseSceneCache)
+	{
+		AddSceneCacheCompositePass_RenderThread(InGraphBuilder, SceneTexture, InInputs.OutputTexture);
 	}
 
 	AddSelectionOutlinePass_RenderThread(InGraphBuilder, InInputs.OutputTexture, bUseMSAA ? MSAASampleCount : 1, InInputs.DisplayGamma);
+}
+
+FRDGTexture* FSlateCanvasDrawer::GetSceneCache_RenderThread(FRDGBuilder& InGraphBuilder, const FDrawPassInputs& InInputs, uint16 InSampleCount, bool& bOutDrawScene)
+{
+	const FIntPoint Extent = InInputs.OutputTexture->Desc.Extent;
+
+	const bool bResized = !SceneCache.IsValid() || SceneCache->GetDesc().Extent != Extent;
+	if (bResized)
+	{
+		const FRDGTextureDesc CacheDesc = FRDGTextureDesc::Create2D(Extent
+			, PF_FloatRGBA
+			, FClearValueBinding::Transparent
+			, TexCreate_RenderTargetable | TexCreate_ShaderResource);
+
+		SceneCache = AllocatePooledTexture(CacheDesc, TEXT("DoodleSceneCache"));
+	}
+
+	FRDGTexture* const SceneCacheTexture = InGraphBuilder.RegisterExternalTexture(SceneCache);
+
+	const FSceneCacheKey CacheKey
+		{
+			.DrawChangeId = DrawChangeId,
+			.SampleCount = InSampleCount,
+			.DisplayGamma = InInputs.DisplayGamma
+		};
+
+	bOutDrawScene = bResized || CacheKey != SceneCacheKey;
+	if (bOutDrawScene)
+	{
+		AddClearRenderTargetPass(InGraphBuilder, SceneCacheTexture, FLinearColor::Transparent);
+		SceneCacheKey = CacheKey;
+	}
+
+	return SceneCacheTexture;
+}
+
+void FSlateCanvasDrawer::AddSceneCacheCompositePass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InSceneCache, FRDGTexture* InOutputTexture)
+{
+	FGlobalShaderMap* const GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
+
+	const TShaderMapRef<FScreenPassVS> VertexShader(GlobalShaderMap);
+	const TShaderMapRef<FCopyRectPS> PixelShader(GlobalShaderMap);
+
+	FCopyRectPS::FParameters* const Parameters = InGraphBuilder.AllocParameters<FCopyRectPS::FParameters>();
+	Parameters->InputTexture     = InSceneCache;
+	Parameters->InputSampler     = TStaticSamplerState<SF_Point>::GetRHI();
+	Parameters->RenderTargets[0] = FRenderTargetBinding(InOutputTexture, ERenderTargetLoadAction::ELoad);
+
+	FRHIBlendState* const PremultipliedAlpha = TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_InverseSourceAlpha, BO_Add, BF_One, BF_InverseSourceAlpha>::GetRHI();
+
+	const FScreenPassTextureViewport CacheViewport(InSceneCache->Desc.Extent, DrawParams.ClippingRect);
+	const FScreenPassTextureViewport OutputViewport(InOutputTexture->Desc.Extent, DrawParams.ClippingRect);
+
+	AddDrawScreenPass(InGraphBuilder
+		, RDG_EVENT_NAME("DoodleSceneCacheComposite")
+		, FScreenPassViewInfo()
+		, OutputViewport
+		, CacheViewport
+		, VertexShader
+		, PixelShader
+		, PremultipliedAlpha
+		, Parameters);
 }
 
 void FSlateCanvasDrawer::AddSelectionOutlinePass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InOutputTexture, uint16 InMSAASampleCount, float InDisplayGamma)

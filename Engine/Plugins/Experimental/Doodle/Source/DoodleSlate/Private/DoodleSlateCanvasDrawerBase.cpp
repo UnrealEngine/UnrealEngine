@@ -22,11 +22,13 @@ void FSlateCanvasDrawerBase::SetGeometryErase_RenderThread(TSharedRef<const FGeo
 	GeometryErase = MoveTemp(InGeometryErase);
 	GeometryEraseBuffers = FGeometryEraseBuffers();
 	bGeometryEraseUploaded = false;
+	++DrawChangeId;
 }
 
 void FSlateCanvasDrawerBase::SetDrawParams_RenderThread(FSlateSceneDrawParams InDrawParams)
 {
 	DrawParams = MoveTemp(InDrawParams);
+	++DrawChangeId;
 }
 
 void FSlateCanvasDrawerBase::SetGeometryScene_RenderThread(TSharedRef<const FGeometryScene> InGeometryScene, TArray<FTransform2f> InPrimitiveTransforms)
@@ -68,6 +70,7 @@ void FSlateCanvasDrawerBase::SetGeometryScene_RenderThread(TSharedRef<const FGeo
 
 	PrimitiveTransforms = MoveTemp(InPrimitiveTransforms);
 	PrimitiveTransformsBuffer.SafeRelease();
+	++DrawChangeId;
 }
 
 void FSlateCanvasDrawerBase::SetPrimitiveTransforms_RenderThread(TArray<FTransform2f> InPrimitiveTransforms)
@@ -87,6 +90,7 @@ void FSlateCanvasDrawerBase::SetPrimitiveTransforms_RenderThread(TArray<FTransfo
 
 	PrimitiveTransforms = MoveTemp(InPrimitiveTransforms);
 	PrimitiveTransformsBuffer.SafeRelease();
+	++DrawChangeId;
 }
 
 const FGeometrySceneBuffers& FSlateCanvasDrawerBase::GetGeometrySceneBuffers_RenderThread(FRHICommandListBase& InRHICmdList)
