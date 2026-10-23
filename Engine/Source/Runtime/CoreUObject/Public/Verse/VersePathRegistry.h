@@ -3,6 +3,7 @@
 
 // Experimental - DO NOT USE
 
+#include "Async/TransactionallySafeSharedMutex.h"
 #include "AutoRTFM/Defines.h"
 #include "Containers/ArrayView.h"
 #include "Containers/Map.h"
@@ -13,8 +14,6 @@
 #include "CoreTypes.h"
 #include "Delegates/Delegate.h"
 #include "Logging/LogMacros.h"
-#include "Misc/ScopeRWLock.h"
-#include "Misc/TransactionallySafeRWLock.h"
 #include "Misc/VersePath.h"
 #include "Templates/Function.h"
 #include "UObject/ObjectMacros.h"
@@ -434,9 +433,7 @@ private:
 	/** Returns the module path to referencing package map. Used for internal validation only. */
 	[[nodiscard]] const TMap<UE::Core::FWeakVersePath, TSet<FName>>& GetModuleToReferencingPackages();
 
-	// Consider: we can partition subtrees to avoid contention if necessary
-	mutable FTransactionallySafeRWLock Lock;
-
+	mutable UE::FTransactionallySafeSharedMutex Lock;
 	FOnVersePathRegistryUpdated OnRegistryUpdatedEvent;
 
 	TMap<UE::Core::FStrongVersePath, uint32> PathToPathDataIndex;
@@ -775,8 +772,10 @@ inline FOnVersePathRegistryUpdated& FVersePathRegistry::OnRegistryUpdated()
 
 inline int32 FVersePathRegistry::Num() const
 {
-	UE::TReadScopeLock _(Lock);
-	return PathToPathDataIndex.Num();
+	Lock.LockShared();
+	const int32 Result = PathToPathDataIndex.Num();
+	Lock.UnlockShared();
+	return Result;
 }
 
 inline FPathHandle FVersePathRegistry::FindPathNoLock(const UE::Core::FWeakVersePath VersePath) const
@@ -840,8 +839,10 @@ inline bool FVersePathRegistry::IsValidHandleNoLock(FPathHandle Handle) const
 
 inline bool FVersePathRegistry::IsValidHandle(FPathHandle Handle) const
 {
-	UE::TReadScopeLock _(Lock);
-	return IsValidHandleNoLock(Handle);
+	Lock.LockShared();
+	const bool Result = IsValidHandleNoLock(Handle);
+	Lock.UnlockShared();
+	return Result;
 }
 
 inline const TMap<UE::Core::FWeakVersePath, TSet<FName>>& FVersePathRegistry::GetModuleToReferencingPackages() 

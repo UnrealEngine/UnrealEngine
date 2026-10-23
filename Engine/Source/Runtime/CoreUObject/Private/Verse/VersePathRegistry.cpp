@@ -190,6 +190,32 @@ const TCHAR* LexToString(EFlags Flags)
 	return TEXT("<Invalid>");
 }
 
+struct FScopedSharedLock
+{
+	FScopedSharedLock(UE::FTransactionallySafeSharedMutex& _Lock) : Lock(_Lock)
+	{
+		Lock.LockShared();
+	}
+	~FScopedSharedLock()
+	{
+		Lock.UnlockShared();
+	}
+	UE::FTransactionallySafeSharedMutex& Lock;
+};
+
+struct FScopedExclusiveLock
+{
+	FScopedExclusiveLock(UE::FTransactionallySafeSharedMutex& _Lock) : Lock(_Lock)
+	{
+		Lock.Lock();
+	}
+	~FScopedExclusiveLock()
+	{
+		Lock.Unlock();
+	}
+	UE::FTransactionallySafeSharedMutex& Lock;
+};
+
 FVersePathRegistry& FVersePathRegistry::Get()
 { 
 	UE_CALL_ONCE(UE::Core::FStrongVersePath, UE::Core::InvalidVersePathHandle);
@@ -242,7 +268,7 @@ bool FVersePathRegistry::CanConstruct(const UE::Core::FWeakVersePath ContextVers
 {
 	uint32 ContextIndex;
 	uint32 TargetIndex;
-	UE::TReadScopeLock _(Lock);
+	FScopedSharedLock _(Lock);
 	if (!TryGetContextAndTargetIndicesNoLock(ContextVersePath, TargetVersePath, ContextIndex, TargetIndex))
 	{
 		return false;
@@ -252,7 +278,7 @@ bool FVersePathRegistry::CanConstruct(const UE::Core::FWeakVersePath ContextVers
 
 bool FVersePathRegistry::CanConstruct(const FPathHandle ContextHandle, const FPathHandle TargetHandle) const
 {
-	UE::TReadScopeLock _(Lock);
+	FScopedSharedLock _(Lock);
 	if (!IsValidHandleNoLock(ContextHandle) || !IsValidHandleNoLock(TargetHandle))
 	{
 		return false;
@@ -264,7 +290,7 @@ bool FVersePathRegistry::CanWrite(const UE::Core::FWeakVersePath ContextVersePat
 {
 	uint32 ContextIndex;
 	uint32 TargetIndex;
-	UE::TReadScopeLock _(Lock);
+	FScopedSharedLock _(Lock);
 	if (!TryGetContextAndTargetIndicesNoLock(ContextVersePath, TargetVersePath, ContextIndex, TargetIndex))
 	{
 		return false;
@@ -274,7 +300,7 @@ bool FVersePathRegistry::CanWrite(const UE::Core::FWeakVersePath ContextVersePat
 
 bool FVersePathRegistry::CanWrite(const FPathHandle ContextHandle, const FPathHandle TargetHandle) const
 {
-	UE::TReadScopeLock _(Lock);
+	FScopedSharedLock _(Lock);
 	if (!IsValidHandleNoLock(ContextHandle) || !IsValidHandleNoLock(TargetHandle))
 	{
 		return false;
@@ -286,7 +312,7 @@ bool FVersePathRegistry::CanRead(const UE::Core::FWeakVersePath ContextVersePath
 {
 	uint32 ContextIndex;
 	uint32 TargetIndex;
-	UE::TReadScopeLock _(Lock);
+	FScopedSharedLock _(Lock);
 	if (!TryGetContextAndTargetIndicesNoLock(ContextVersePath, TargetVersePath, ContextIndex, TargetIndex))
 	{
 		return false;
@@ -296,7 +322,7 @@ bool FVersePathRegistry::CanRead(const UE::Core::FWeakVersePath ContextVersePath
 
 bool FVersePathRegistry::CanRead(const FPathHandle ContextHandle, const FPathHandle TargetHandle) const
 {
-	UE::TReadScopeLock _(Lock);
+	FScopedSharedLock _(Lock);
 	if (!IsValidHandleNoLock(ContextHandle) || !IsValidHandleNoLock(TargetHandle))
 	{
 		return false;
@@ -607,7 +633,7 @@ bool FVersePathRegistry::IsModuleSameOrChildOfNoLock(const uint32 ContextIndex, 
 
 bool FVersePathRegistry::TryGetPathData(const UE::Core::FWeakVersePath VersePath, FPathData& OutPathData) const
 {
-	UE::TReadScopeLock _(Lock);
+	FScopedSharedLock _(Lock);
 	const uint32* Index = PathToPathDataIndex.FindByHash(GetTypeHashHelper(VersePath), VersePath);
 	if (!Index)
 	{
@@ -624,20 +650,20 @@ bool FVersePathRegistry::TryGetPathData(const FPathHandle Handle, FPathData& Out
 		return false;
 	}
 
-	UE::TReadScopeLock _(Lock);
+	FScopedSharedLock _(Lock);
 	OutPathData = PathDatas[Handle.Index];
 	return true;
 }
 
 FPathHandle FVersePathRegistry::FindPath(const UE::Core::FWeakVersePath VersePath) const
 {
-	UE::TReadScopeLock _(Lock);
+	FScopedSharedLock _(Lock);
 	return FindPathNoLock(VersePath);
 }
 
 UE::Core::FWeakVersePath FVersePathRegistry::GetPath(const FPathHandle Handle) const
 {
-	UE::TReadScopeLock _(Lock);
+	FScopedSharedLock _(Lock);
 	if (IsValidHandleNoLock(Handle))
 	{
 		return PathDatas[Handle.Index].Path;
@@ -1049,8 +1075,7 @@ void FVersePathRegistry::DeclareEpicInternalCapableRoot(UE::Core::FStrongVersePa
 	{
 		return;
 	}
-
-	UE::TWriteScopeLock _(Lock);
+	FScopedExclusiveLock _(Lock);
 	EpicInternalCapableRoots.Emplace(MoveTemp(RootPath));
 }
 
@@ -1155,7 +1180,7 @@ void FVersePathRegistry::UnregisterPackagePaths(const FName PackageName, FRegist
 	TMap<FPathHandle, UE::Core::FStrongVersePath> RemovedHandlesToPath;
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FVersePathRegistry::UnregisterPackagePaths);
-		UE::TWriteScopeLock _(Lock);
+		FScopedExclusiveLock _(Lock);
 
 		TSet<uint32> PackageRoots;
 		if (!PackageToRoots.RemoveAndCopyValue(PackageName, PackageRoots))
@@ -1191,7 +1216,7 @@ void FVersePathRegistry::UnregisterPackagePaths(const FName PackageName, FRegist
 
 #if WITH_EDITOR
 	TRACE_CPUPROFILER_EVENT_SCOPE(FVersePathRegistry::UnregisterPackagePaths_Broadcast);
-	UE::TReadScopeLock _(Lock);
+	FScopedSharedLock _(Lock);
 	if (Events->Num())
 	{
 		// Mirror the broadcast done in RegisterPackagePaths
@@ -1225,7 +1250,7 @@ void FVersePathRegistry::AppendBuilders(TConstArrayView<FRegistryBuilder*> Build
 	TMap<FPathHandle, FPathHandle> UpdatedHandles;
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FVersePathRegistry::Append);
-		UE::TWriteScopeLock _(Lock);
+		FScopedExclusiveLock _(Lock);
 		FPathToUpdatedHandlesMap PathToUpdatedHandles;
 
 		// For each builder, determine which paths are being updated (i.e. exist in the builder and the registry)
@@ -1316,7 +1341,7 @@ void FVersePathRegistry::AppendBuilders(TConstArrayView<FRegistryBuilder*> Build
 
 #if WITH_EDITOR
 	TRACE_CPUPROFILER_EVENT_SCOPE(FVersePathRegistry::Append_Broadcast);
-	UE::TReadScopeLock _(Lock);
+	FScopedSharedLock _(Lock);
 	if (Events->Num())
 	{
 		// Mirror the broadcast done in UnregisterPackagePaths
@@ -1337,7 +1362,7 @@ void FVersePathRegistry::AppendBuilders(TConstArrayView<FRegistryBuilder*> Build
 
 void FVersePathRegistry::ForEachPath(TFunctionRef<void(FPathHandle, const FPathData&)> Visitor) const
 {
-	UE::TReadScopeLock _(Lock);
+	FScopedSharedLock _(Lock);
 	for (const TPair<UE::Core::FStrongVersePath, uint32>& Pair : PathToPathDataIndex)
 	{
 		const uint32 Index = Pair.Value;
@@ -1391,7 +1416,7 @@ void FVersePathRegistry::Export(FPathHandle FromHandle, FRegistryBuilder& ToBuil
 		}
 	} Translate { *this };
 
-	UE::TReadScopeLock _(Lock);
+	FScopedSharedLock _(Lock);
 	if (!IsValidHandleNoLock(FromHandle))
 	{
 		return;
@@ -1608,7 +1633,7 @@ void FVersePathRegistry::Dump(const FStringView DumpPath, bool bPrintChildren, T
 		};
 
 	// No path specified means print everything
-	UE::TReadScopeLock _(Lock);
+	FScopedSharedLock _(Lock);
 	if (DumpPath.IsEmpty())
 	{
 		// Sort roots for more deterministic output
@@ -1661,7 +1686,7 @@ void FVersePathRegistry::Dump(const FStringView DumpPath, bool bPrintChildren, T
 
 void FVersePathRegistry::Empty()
 {
-	UE::TWriteScopeLock _(Lock);
+	FScopedExclusiveLock _(Lock);
 	PathDatas.Empty();
 	PathToPathDataIndex.Empty();
 	FreeList.Empty();
