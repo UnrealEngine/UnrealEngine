@@ -75,7 +75,7 @@ namespace UE::Dataflow
 		HeaderRow
 			.NameContent()
 			[
-				PropertyHandle->CreatePropertyNameWidget(PropertyHandle->GetPropertyDisplayName())
+				PropertyHandle->CreatePropertyNameWidget(PropertyHandle->GetPropertyDisplayName(), GetPropertyToolTipText(PropertyHandle))
 			]
 			.ValueContent()
 			.MinDesiredWidth(250)
@@ -91,7 +91,7 @@ namespace UE::Dataflow
 					.OnGetMenuContent(this, &FPropertyListCustomization::OnGetMenuContent)
 					.ButtonContent()
 					[
-						SNew(SEditableTextBox)
+						SAssignNew(EditableTextBox, SEditableTextBox)
 						.Text(this, &FPropertyListCustomization::GetText)
 						.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
 						.OnTextCommitted(this, &FPropertyListCustomization::OnTextCommitted)
@@ -99,6 +99,21 @@ namespace UE::Dataflow
 					]
 				]
 			];
+
+		UpdateListNameError();
+	}
+
+	FText FPropertyListCustomization::GetPropertyToolTipText(const TSharedRef<IPropertyHandle>& PropertyHandle) const
+	{
+		return PropertyHandle->GetToolTipText();
+	}
+
+	void FPropertyListCustomization::UpdateListNameError()
+	{
+		if (const TSharedPtr<SEditableTextBox> PinnedEditableTextBox = EditableTextBox.Pin())
+		{
+			PinnedEditableTextBox->SetError(GetListNameError(GetText().ToString()));
+		}
 	}
 
 	FText FPropertyListCustomization::GetText() const
@@ -124,6 +139,7 @@ namespace UE::Dataflow
 				FText UnusedErrorString;
 				MakeValidListName(String, UnusedErrorString);
 				ChildPropertyHandle->SetValueFromFormattedString(String);
+				UpdateListNameError();
 			}
 		}
 	}
@@ -141,6 +157,7 @@ namespace UE::Dataflow
 				if (!ItemSelected->EqualTo(CurrentText))
 				{
 					ChildPropertyHandle->SetValueFromFormattedString(ItemSelected->ToString());
+					UpdateListNameError();
 				}
 
 				if (TSharedPtr<SComboButton> PinnedComboButton = ComboButton.Pin())

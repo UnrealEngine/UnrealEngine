@@ -9,6 +9,7 @@
 class IPropertyHandle;
 class ITableRow;
 class SComboButton;
+class SEditableTextBox;
 class STableViewBase;
 class SWidget;
 class SDataflowGraphEditor;
@@ -33,6 +34,14 @@ namespace UE::Dataflow
 			: IPropertyTypeCustomization()
 			, OnGetListNames(MoveTemp(InOnGetListNames))
 		{}
+
+	protected:
+
+		/** Handle of the customized struct's name property, valid once the header is customized. */
+		const TSharedPtr<IPropertyHandle>& GetChildPropertyHandle() const
+		{
+			return ChildPropertyHandle;
+		}
 
 	private:
 
@@ -66,6 +75,16 @@ namespace UE::Dataflow
 			return DefaultCollectionPropertyName;  // By default returns "Collection"
 		}
 
+		/** Tooltip of the property name widget. Override this method to add to the property's own tooltip. */
+		DATAFLOWEDITOR_API virtual FText GetPropertyToolTipText(const TSharedRef<IPropertyHandle>& PropertyHandle) const;
+
+		/** Override to return an error message when a list name is valid but not accepted by the property. */
+		virtual FText GetListNameError(const FString& ListName) const
+		{
+			return FText::GetEmpty();
+		}
+
+		void UpdateListNameError();
 		FText GetText() const;
 		void OnTextCommitted(const FText& NewText, ETextCommit::Type CommitInfo);
 		void OnSelectionChanged(TSharedPtr<FText> ItemSelected, ESelectInfo::Type SelectInfo);
@@ -78,6 +97,7 @@ namespace UE::Dataflow
 		TWeakPtr<const SDataflowGraphEditor> DataflowGraphEditor;
 		TSharedPtr<IPropertyHandle> ChildPropertyHandle;
 		TWeakPtr<SComboButton> ComboButton;
+		TWeakPtr<SEditableTextBox> EditableTextBox;
 		TArray<TSharedPtr<FText>> ListNames;
 
 		FOnGetListNames OnGetListNames;

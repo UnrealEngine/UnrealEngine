@@ -12,6 +12,7 @@ namespace UE::Dataflow
 
 	/**
 	 * Property group customization to allow selecting of a group from a list of the groups currently held by the node's collection.
+	 * A GroupFilter property metadata, a comma separated list of group names, restricts the groups the property accepts.
 	 */
 	class FPropertyGroupCustomization : public FPropertyListCustomization
 	{
@@ -41,7 +42,12 @@ namespace UE::Dataflow
 		}
 
 		UE_API virtual bool MakeValidListName(FString& InOutString, FText& OutErrorMessage) const override;
+		UE_API virtual FText GetPropertyToolTipText(const TSharedRef<IPropertyHandle>& PropertyHandle) const override;
+		UE_API virtual FText GetListNameError(const FString& ListName) const override;
 		UE_API TArray<FName> GetListNames(const FManagedArrayCollection& Collection) const;
+
+		/** Return the group names listed in the property's GroupFilter metadata, or an empty array when the property has none. */
+		TArray<FName> GetGroupFilter() const;
 	};
 }
 
