@@ -38,7 +38,10 @@ namespace AutomationTool.Tasks
 		/// <inheritdoc/>
 		public override async Task ExecuteAsync(JobContext job, HashSet<FileReference> products, Dictionary<string, HashSet<FileReference>> tags)
 		{
-			if (String.IsNullOrWhiteSpace(_parameters.Channels)) { throw new AutomationException("Zen server trace channels must not be blank"); }
+			if (String.IsNullOrWhiteSpace(_parameters.Channels))
+			{
+				throw new AutomationException("Zen server trace channels must not be blank");
+			}
 			ValidateCookArguments(_parameters.CookArguments);
 			CommandLineArguments cookArguments = new(CommandLineArguments.Split(_parameters.CookArguments ?? String.Empty));
 			cookArguments.TryGetValue("-CustomConfig=", out string customConfig);
@@ -113,15 +116,24 @@ namespace AutomationTool.Tasks
 
 		static string ShellQuote(string value)
 		{
-			if (!OperatingSystem.IsWindows()) { return "'" + value.Replace("'", "'\"'\"'") + "'"; }
-			if (value.AsSpan().ContainsAny(s_unsupportedShellCharacters)) { throw new AutomationException("Unsupported shell characters in trace cleanup path: {0}", value); }
+			if (!OperatingSystem.IsWindows())
+			{
+				return "'" + value.Replace("'", "'\"'\"'", StringComparison.Ordinal) + "'";
+			}
+			if (value.AsSpan().ContainsAny(s_unsupportedShellCharacters))
+			{
+				throw new AutomationException("Unsupported shell characters in trace cleanup path: {0}", value);
+			}
 			return "\"" + value + "\"";
 		}
 
 		internal static async Task RegisterAsync(FileReference sessionFile, string captureId, CancellationToken token)
 		{
 			token.ThrowIfCancellationRequested();
-			if (String.IsNullOrEmpty(HordeEnvVars.CleanupScriptPath)) { throw new AutomationException("Trace capture requires the BuildGraph OnExit cleanup script"); }
+			if (String.IsNullOrEmpty(HordeEnvVars.CleanupScriptPath))
+			{
+				throw new AutomationException("Trace capture requires the BuildGraph OnExit cleanup script");
+			}
 			string runner = FileReference.Combine(Unreal.EngineDirectory, "Build", "BatchFiles", OperatingSystem.IsWindows() ? "RunUAT.bat" : "RunUAT.sh").FullName;
 			string command = (OperatingSystem.IsWindows() ? "call " : "") + ShellQuote(runner)
 				+ " -NoCompileUAT -NoCompile ZenServerTraceCleanup -Session=" + ShellQuote(sessionFile.FullName) + " -CaptureId=" + ShellQuote(captureId);

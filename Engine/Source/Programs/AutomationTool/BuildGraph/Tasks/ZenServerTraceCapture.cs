@@ -72,7 +72,7 @@ namespace AutomationTool.Tasks
 					? new[] { "status", "--output-path", statusFile }
 					: new[] { "status", "--data-dir", dataDirectory.FullName, "--output-path", statusFile };
 				await RunZenAsync(session, true, token, arguments);
-				CbObject status = new(File.ReadAllBytes(statusFile));
+				CbObject status = new(await File.ReadAllBytesAsync(statusFile, token));
 				// An explicit data directory is resolved from its lock even when no global state table exists.
 				if ((dataDirectory == null && status["state_error"].HasValue()) || status["lock_error"].HasValue() || status["inaccessible"].AsInt32() != 0)
 				{
@@ -109,7 +109,10 @@ namespace AutomationTool.Tasks
 					throw new AutomationException("Zen server trace source path must not exceed 511 ASCII bytes (found {0}): {1}", session.Source.Length, session.Source);
 				}
 			}
-			finally { CommandUtils.DeleteFile_NoExceptions(statusFile, true); }
+			finally
+			{
+				CommandUtils.DeleteFile_NoExceptions(statusFile, true);
+			}
 
 			token.ThrowIfCancellationRequested();
 			deadline.CancelAfter(Timeout.InfiniteTimeSpan);
@@ -168,7 +171,7 @@ namespace AutomationTool.Tasks
 		/// <summary>Stops and collects a capture started in this process, with a five-minute deadline.</summary>
 		public static async Task StopAsync(FileReference output)
 		{
-			if (!s_sessions.TryGetValue(output, out var session))
+			if (!s_sessions.TryGetValue(output, out (FileReference Path, string Id) session))
 			{
 				throw new AutomationException("No ZenServerTraceStart for artifact {0} in this UAT process", output);
 			}
@@ -197,8 +200,14 @@ namespace AutomationTool.Tasks
 		static FileStream OpenSessionLock(FileReference path)
 		{
 			// Keep this inode on Linux. Only the separate JSON metadata is replaced or removed.
-			try { return new FileStream(path.FullName + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
-			catch (IOException ex) { throw new AutomationException(ex, "Cannot lock Zen server capture session {0}; another UAT may be using it", path); }
+			try
+			{
+				return new FileStream(path.FullName + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+			}
+			catch (IOException ex)
+			{
+				throw new AutomationException(ex, "Cannot lock Zen server capture session {0}; another UAT may be using it", path);
+			}
 		}
 
 		static Session ReadSession(FileReference path)
@@ -281,9 +290,12 @@ namespace AutomationTool.Tasks
 					Log.Logger.LogWarning("Original Zen server exited before cleanup; capture may be incomplete: {Source}", session.Source);
 				}
 				token.ThrowIfCancellationRequested();
-				FileStream source;
-				try { source = new FileStream(session.Source, FileMode.Open, FileAccess.Read, FileShare.None, 81920, FileOptions.Asynchronous); }
-				catch (FileNotFoundException)
+				// Collected captures no longer own Output; a later cook may already have reused it. Each replay also preserves earlier recovery copies.
+				string output = session.Collected
+					? Path.Combine(Path.GetDirectoryName(session.Output), "Recovered", $"{session.Id}-{Guid.NewGuid():N}.utrace")
+					: session.Output;
+				FileStream source = OpenTraceSource(session.Source);
+				if (source == null)
 				{
 					// The file is absent now and the writer is stopped/gone; release ownership without guessing why.
 					Log.Logger.LogWarning("Zen server trace file is absent at collection: {Source}", session.Source);
@@ -291,10 +303,6 @@ namespace AutomationTool.Tasks
 					ReleaseOutput(sessionFile, session);
 					return;
 				}
-				// Collected captures no longer own Output; a later cook may already have reused it. Each replay also preserves earlier recovery copies.
-				string output = session.Collected
-					? Path.Combine(Path.GetDirectoryName(session.Output), "Recovered", $"{session.Id}-{Guid.NewGuid():N}.utrace")
-					: session.Output;
 				using (source)
 				{
 					Directory.CreateDirectory(Path.GetDirectoryName(output));
@@ -321,6 +329,18 @@ namespace AutomationTool.Tasks
 			}
 		}
 
+		static FileStream OpenTraceSource(string path)
+		{
+			try
+			{
+				return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None, 81920, FileOptions.Asynchronous);
+			}
+			catch (FileNotFoundException)
+			{
+				return null;
+			}
+		}
+
 		static string GetProcessIdentity(Process process)
 		{
 			if (OperatingSystem.IsLinux())
@@ -340,10 +360,22 @@ namespace AutomationTool.Tasks
 				using Process process = Process.GetProcessById(pid);
 				return !process.HasExited && GetProcessIdentity(process) == identity;
 			}
-			catch (ArgumentException) { return false; }
-			catch (InvalidOperationException) { return false; }
-			catch (FileNotFoundException) { return false; }
-			catch (DirectoryNotFoundException) { return false; }
+			catch (ArgumentException)
+			{
+				return false;
+			}
+			catch (InvalidOperationException)
+			{
+				return false;
+			}
+			catch (FileNotFoundException)
+			{
+				return false;
+			}
+			catch (DirectoryNotFoundException)
+			{
+				return false;
+			}
 			// Other identity/access errors must propagate, not be treated as proof of exit.
 		}
 
@@ -377,7 +409,10 @@ namespace AutomationTool.Tasks
 			await process.CopyToAsync(output, token);
 			await process.WaitForExitAsync(token);
 			string reply = Encoding.UTF8.GetString(output.ToArray());
-			if (requireSuccess && process.ExitCode != 0) { throw new AutomationException("Zen CLI command failed (exit {0}): {1}", process.ExitCode, reply); }
+			if (requireSuccess && process.ExitCode != 0)
+			{
+				throw new AutomationException("Zen CLI command failed (exit {0}): {1}", process.ExitCode, reply);
+			}
 			return reply;
 		}
 	}

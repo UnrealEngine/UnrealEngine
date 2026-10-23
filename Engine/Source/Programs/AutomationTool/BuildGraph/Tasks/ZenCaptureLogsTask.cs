@@ -6,6 +6,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Xml;
 using AutomationUtils;
@@ -119,7 +120,7 @@ namespace AutomationTool.Tasks
 			try
 			{
 				DirectoryReference.CreateDirectory(workDir);
-				FileReference.WriteAllBytes(specFile, JsonSerializer.SerializeToUtf8Bytes(spec));
+				await FileReference.WriteAllBytesAsync(specFile, JsonSerializer.SerializeToUtf8Bytes(spec), CancellationToken.None);
 			}
 			catch (Exception ex)
 			{
@@ -213,8 +214,18 @@ namespace AutomationTool.Tasks
 					RedirectStandardOutput = true,
 					RedirectStandardError = true
 				};
-				process.OutputDataReceived += (_, e) => { if (e.Data != null) { lock (output) { output.Add(e.Data); } } };
-				process.ErrorDataReceived += (_, e) => { if (e.Data != null) { lock (output) { output.Add(e.Data); } } };
+				void AddOutput(object _, DataReceivedEventArgs e)
+				{
+					if (e.Data != null)
+					{
+						lock (output)
+						{
+							output.Add(e.Data);
+						}
+					}
+				}
+				process.OutputDataReceived += AddOutput;
+				process.ErrorDataReceived += AddOutput;
 				process.Start();
 				process.BeginOutputReadLine();
 				process.BeginErrorReadLine();
