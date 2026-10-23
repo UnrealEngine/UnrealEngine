@@ -83,15 +83,20 @@ namespace UE::Audio::EditorScripting
 		return Path;
 	}
 
-	bool CheckCanReadAsset(const TCHAR* FunctionName, const UObject* Asset)
+	bool CanReadAsset(const UObject* Asset)
 	{
 		const UObject* PermissionAsset = Private::GetAssetForPermissions(Asset);
-		if (Private::IsTransient(PermissionAsset) || Private::GetAssetTools().IsAssetVisible(FAssetData(PermissionAsset)))
+		return Private::IsTransient(PermissionAsset) || Private::GetAssetTools().IsAssetVisible(FAssetData(PermissionAsset));
+	}
+
+	bool CheckCanReadAsset(const TCHAR* FunctionName, const UObject* Asset)
+	{
+		if (CanReadAsset(Asset))
 		{
 			return true;
 		}
 
-		RaiseError(FunctionName, FString::Printf(TEXT("'%s' is not accessible"), *ToDisplayPath(PermissionAsset)));
+		RaiseError(FunctionName, FString::Printf(TEXT("'%s' is not accessible"), *ToDisplayPath(Private::GetAssetForPermissions(Asset))));
 		return false;
 	}
 

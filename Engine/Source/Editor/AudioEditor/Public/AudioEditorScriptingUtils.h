@@ -23,6 +23,9 @@ namespace UE::Audio::EditorScripting
 	/** Accepts an internal or virtual package path and returns the internal path, or Path unchanged when it cannot be converted. */
 	UE_API FString ToInternalPath(const FString& Path);
 
+	// False if Asset is in a folder the current user cannot see. Transient objects always pass.
+	UE_API bool CanReadAsset(const UObject* Asset);
+
 	/** Fails if Asset is in a folder the current user cannot see. Transient objects always pass. */
 	UE_API bool CheckCanReadAsset(const TCHAR* FunctionName, const UObject* Asset);
 

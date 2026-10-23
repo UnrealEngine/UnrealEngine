@@ -1,0 +1,119 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "AudioRuntimeStateSubsystem.h"
+
+#include "AudioDevice.h"
+#include "AudioEditorScriptingUtils.h"
+#include "CoreGlobals.h"
+#include "Engine/Engine.h"
+#include "Engine/World.h"
+#include "Sound/SoundMix.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AudioRuntimeStateSubsystem)
+
+namespace UE::Audio::AudioRuntimeStateSubsystem::Private
+{
+	// Mix and class state belong to the audio thread. The editor has none, so the game thread can read them; fencing a running
+	// audio thread instead risks deadlocks during teardown.
+	FAudioDevice* FindAudioDevice(const TCHAR* FunctionName, const UObject* WorldContextObject)
+	{
+		using namespace UE::Audio::EditorScripting;
+
+		if (IsAudioThreadRunning())
+		{
+			RaiseError(FunctionName, TEXT("only works in the editor, where audio runs on the game thread"));
+			return nullptr;
+		}
+
+		if (!WorldContextObject)
+		{
+			RaiseError(FunctionName, TEXT("WorldContextObject must not be None"));
+			return nullptr;
+		}
+
+		UWorld* World = GEngine ? GEngine->GetWorldFromContextObject(WorldContextObject, EGetWorldErrorMode::ReturnNull) : nullptr;
+		if (!World)
+		{
+			RaiseError(FunctionName, FString::Printf(TEXT("'%s' is not in a world"), *ToDisplayPath(WorldContextObject)));
+			return nullptr;
+		}
+
+		// Same conditions under which GameplayStatics.push_sound_mix_modifier does nothing.
+		FAudioDevice* AudioDevice = (GEngine->UseSound() && World->bAllowAudioPlayback) ? World->GetAudioDeviceRaw() : nullptr;
+		if (!AudioDevice)
+		{
+			RaiseError(FunctionName, FString::Printf(TEXT("world '%s' does not play audio"), *World->GetName()));
+		}
+		return AudioDevice;
+	}
+
+	// FSoundClassProperties' constructor isn't exported, so failures return the class defaults instead.
+	const FSoundClassProperties& GetDefaultProperties()
+	{
+		return GetDefault<USoundClass>()->Properties;
+	}
+}
+
+TArray<FAudioActiveSoundMix> UAudioRuntimeStateSubsystem::GetActiveSoundMixes(const UObject* WorldContextObject) const
+{
+	using namespace UE::Audio::AudioRuntimeStateSubsystem::Private;
+
+	TArray<FAudioActiveSoundMix> ActiveSoundMixes;
+
+	FAudioDevice* AudioDevice = FindAudioDevice(TEXT("GetActiveSoundMixes"), WorldContextObject);
+	if (!AudioDevice)
+	{
+		return ActiveSoundMixes;
+	}
+
+	for (const TPair<USoundMix*, FSoundMixState>& Pair : AudioDevice->GetSoundMixModifiers())
+	{
+		FAudioActiveSoundMix& ActiveSoundMix = ActiveSoundMixes.AddDefaulted_GetRef();
+		ActiveSoundMix.SoundMix = Pair.Key;
+		ActiveSoundMix.bIsBaseSoundMix = Pair.Value.IsBaseSoundMix;
+		ActiveSoundMix.PushCount = static_cast<int32>(Pair.Value.ActiveRefCount);
+		ActiveSoundMix.PassivePushCount = static_cast<int32>(Pair.Value.PassiveRefCount);
+		ActiveSoundMix.FadeAmount = Pair.Value.InterpValue;
+	}
+
+	// UEFN hides engine and game content, so don't name mixes the user couldn't open.
+	ActiveSoundMixes.RemoveAll([](const FAudioActiveSoundMix& ActiveSoundMix)
+	{
+		return !UE::Audio::EditorScripting::CanReadAsset(ActiveSoundMix.SoundMix);
+	});
+
+	return ActiveSoundMixes;
+}
+
+FSoundClassProperties UAudioRuntimeStateSubsystem::GetSoundClassCurrentProperties(const UObject* WorldContextObject, USoundClass* SoundClass) const
+{
+	using namespace UE::Audio::AudioRuntimeStateSubsystem::Private;
+	using namespace UE::Audio::EditorScripting;
+
+	const TCHAR* FunctionName = TEXT("GetSoundClassCurrentProperties");
+	if (!SoundClass)
+	{
+		RaiseError(FunctionName, TEXT("SoundClass must not be None"));
+		return GetDefaultProperties();
+	}
+
+	if (!CheckCanReadAsset(FunctionName, SoundClass))
+	{
+		return GetDefaultProperties();
+	}
+
+	FAudioDevice* AudioDevice = FindAudioDevice(FunctionName, WorldContextObject);
+	if (!AudioDevice)
+	{
+		return GetDefaultProperties();
+	}
+
+	const FSoundClassProperties* CurrentProperties = AudioDevice->GetSoundClassCurrentProperties(SoundClass);
+	if (!CurrentProperties)
+	{
+		RaiseError(FunctionName, FString::Printf(TEXT("the audio device doesn't know '%s' yet; load or edit it first"), *ToDisplayPath(SoundClass)));
+		return GetDefaultProperties();
+	}
+
+	return *CurrentProperties;
+}
