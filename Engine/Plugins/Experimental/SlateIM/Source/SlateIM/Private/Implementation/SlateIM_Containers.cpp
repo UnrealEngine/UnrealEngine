@@ -761,7 +761,7 @@ namespace SlateIM
 						const ESelectionMode::Type SelectionMode = OwningTable->Private_GetSelectionMode();
 						const bool bSingleSelection = SelectionMode == ESelectionMode::Single || SelectionMode == ESelectionMode::SingleToggle;
 						const bool bIsCurrentlySelected = OwningTable->IsItemSelected(Row.ToSharedRef());
-						const bool bYieldToClick = bSingleSelection ? OwningTable->WasAnyRowPressedThisFrame() : bIsPressed;
+						const bool bYieldToClick = bSingleSelection ? OwningTable->WasSelectionChangedByUserThisFrame() : bIsPressed;
 						const bool bDesiredSelection = bYieldToClick ? bIsCurrentlySelected : *bInOutSelected;
 						if (bIsCurrentlySelected != bDesiredSelection)
 						{

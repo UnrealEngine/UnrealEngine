@@ -196,7 +196,7 @@ public:
 	void EndTableUpdates();
 
 	bool IsRowPressedThisFrame(const TSharedRef<FSlateIMTableRow>& Row) const;
-	bool WasAnyRowPressedThisFrame() const;
+	bool WasSelectionChangedByUserThisFrame() const;
 	bool WasRowExpansionToggledByUserThisFrame(const TSharedRef<FSlateIMTableRow>& Row) const;
 
 	void BeginTableContent();
@@ -267,6 +267,10 @@ private:
 	TWeakPtr<FSlateIMTableRow> PendingPressedRow;
 	// Row that is "pressed" for the current frame's NextTableCell reads. Promoted from PendingPressedRow at frame start.
 	TWeakPtr<FSlateIMTableRow> PressedRowThisFrame;
+	// Whether the user changed the selection since the previous BeginTableUpdates, and the promoted flag for this frame's NextTableCell reads.
+	// Unlike the pressed row it also covers changes that leave nothing selected: a SingleToggle click on the selected row, or a click on empty space.
+	bool bPendingUserSelectionChange = false;
+	bool bUserSelectionChangedThisFrame = false;
 
 	// Rows whose expansion the user toggled since the previous BeginTableUpdates, and the promoted set BeginTableRowChildren reads this frame.
 	// Expansion changes made during the table build come from SetItemExpansion and are not recorded.

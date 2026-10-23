@@ -650,6 +650,8 @@ void SImTableView::BeginTableUpdates()
 	// Promote any click received since the last frame so NextTableCell can read it consistently this frame.
 	PressedRowThisFrame = PendingPressedRow;
 	PendingPressedRow.Reset();
+	bUserSelectionChangedThisFrame = bPendingUserSelectionChange;
+	bPendingUserSelectionChange = false;
 	UserToggledRowsThisFrame = MoveTemp(PendingUserToggledRows);
 	PendingUserToggledRows.Reset();
 	bIsBuildingTable = true;
@@ -767,9 +769,9 @@ bool SImTableView::IsRowPressedThisFrame(const TSharedRef<FSlateIMTableRow>& Row
 	return PressedRowThisFrame.Pin() == Row;
 }
 
-bool SImTableView::WasAnyRowPressedThisFrame() const
+bool SImTableView::WasSelectionChangedByUserThisFrame() const
 {
-	return PressedRowThisFrame.IsValid();
+	return bUserSelectionChangedThisFrame;
 }
 
 void SImTableView::EndTableUpdates()
@@ -953,6 +955,7 @@ void SImTableView::HandleOnSelectionChanged(TSharedPtr<FSlateIMTableRow> InItem,
 	if (SelectInfo != ESelectInfo::Direct)
 	{
 		PendingPressedRow = InItem;
+		bPendingUserSelectionChange = true;
 	}
 }
 
