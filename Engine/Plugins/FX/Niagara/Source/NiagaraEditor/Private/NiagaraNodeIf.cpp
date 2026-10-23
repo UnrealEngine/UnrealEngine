@@ -53,7 +53,7 @@ void UNiagaraNodeIf::PostLoad()
 		{
 			if (!Pin->PersistentGuid.IsValid())
 			{
-				Pin->PersistentGuid = FGuid::NewGuid();
+				Pin->PersistentGuid = CreatePinPersistentGuid(Pin);
 			}
 			Guid = Pin->PersistentGuid;
 		}

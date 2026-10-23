@@ -146,11 +146,11 @@ UEdGraphPin* UNiagaraNodeParameterMapGet::CreateDefaultPin(UEdGraphPin* OutputPi
 	
 	if (!OutputPin->PersistentGuid.IsValid())
 	{
-		OutputPin->PersistentGuid = FGuid::NewGuid();
+		OutputPin->PersistentGuid = CreatePinPersistentGuid(OutputPin);
 	}
 	if (!DefaultPin->PersistentGuid.IsValid())
 	{
-		DefaultPin->PersistentGuid = FGuid::NewGuid();
+		DefaultPin->PersistentGuid = CreatePinPersistentGuid(DefaultPin);
 	}
 	PinOutputToPinDefaultPersistentId.Add(OutputPin->PersistentGuid, DefaultPin->PersistentGuid);
 

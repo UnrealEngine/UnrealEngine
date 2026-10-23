@@ -132,7 +132,7 @@ void UNiagaraNodeParameterMapSet::OnNewTypedPinAdded(UEdGraphPin*& NewPin)
 
 	if (!NewPin->PersistentGuid.IsValid())
 	{
-		NewPin->PersistentGuid = FGuid::NewGuid();
+		NewPin->PersistentGuid = CreatePinPersistentGuid(NewPin);
 	}
 
 	const UEdGraphSchema_Niagara* Schema = GetDefault<UEdGraphSchema_Niagara>();
@@ -326,7 +326,7 @@ void UNiagaraNodeParameterMapSet::PostLoad()
 	{
 		if (!Pin->PersistentGuid.IsValid())
 		{
-			Pin->PersistentGuid = FGuid::NewGuid();
+			Pin->PersistentGuid = CreatePinPersistentGuid(Pin);
 		}
 
 		if (Pin->Direction == EEdGraphPinDirection::EGPD_Input && Pin->GetFName() != UNiagaraNodeParameterMapBase::SourcePinName && !IsAddPin(Pin) && !Pin->bOrphanedPin)

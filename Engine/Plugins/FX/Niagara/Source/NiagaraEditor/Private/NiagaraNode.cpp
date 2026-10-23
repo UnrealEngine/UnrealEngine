@@ -3,6 +3,7 @@
 #include "NiagaraNode.h"
 #include "NiagaraConstants.h"
 #include "NiagaraCompileHashVisitor.h"
+#include "NiagaraDeterministicIds.h"
 #include "NiagaraEditorUtilities.h"
 #include "NiagaraGraph.h"
 #include "NiagaraHlslTranslator.h"
@@ -18,6 +19,8 @@
 #include "Serialization/PropertyLocalizationDataGathering.h"
 #include "ScopedTransaction.h"
 #include "Misc/Guid.h"
+#include "Misc/StringBuilder.h"
+#include "Templates/UnrealTemplate.h"
 #include "UObject/TextProperty.h"
 
 
@@ -32,11 +35,32 @@ UNiagaraNode::UNiagaraNode(const FObjectInitializer& ObjectInitializer)
 
 void UNiagaraNode::PostLoad()
 {
+	const FGuid LoadedNodeGuid = NodeGuid;
+
 	Super::PostLoad();
+
+	// UEdGraphNode::PostLoad regenerates missing or legacy node guids randomly.
+	if (NodeGuid != LoadedNodeGuid && UE::Niagara::DeterministicIds::IsEnabled(this))
+	{
+		TStringBuilder<256> Key;
+		GetPathName(nullptr, Key);
+		Key << TEXT("|NodeGuid|PostLoad|") << LoadedNodeGuid;
+		NodeGuid = FGuid::NewDeterministicGuid(Key.ToView());
+	}
 
 	if (ChangeId.IsValid() == false)
 	{
-		ChangeId = FGuid::NewGuid();
+		if (UE::Niagara::DeterministicIds::IsEnabled(this))
+		{
+			TStringBuilder<256> Key;
+			GetPathName(nullptr, Key);
+			Key << TEXT("|Node|PostLoad invalid change id");
+			ChangeId = FGuid::NewDeterministicGuid(Key.ToView());
+		}
+		else
+		{
+			ChangeId = FGuid::NewGuid();
+		}
 	}
 
 	if (GIsEditor && HasAllFlags(RF_Transactional) == false)
@@ -118,6 +142,77 @@ void UNiagaraNode::PostLoad()
 			{
 				Pin->DefaultValue = PinType.GetEnum()->GetNameStringByIndex(EnumIndex);
 			}
+		}
+	}
+}
+
+UEdGraphPin* UNiagaraNode::CreatePin(EEdGraphPinDirection Dir, const FEdGraphPinType& InPinType, const FName PinName, int32 Index)
+{
+	UEdGraphPin* NewPin = Super::CreatePin(Dir, InPinType, PinName, Index);
+	NewPin->PinId = MakeCreatedPinId(*NewPin);
+	return NewPin;
+}
+
+UEdGraphPin* UNiagaraNode::CreatePin(EEdGraphPinDirection Dir, const FName PinCategory, const FName PinSubCategory, UObject* PinSubCategoryObject, const FName PinName, const FCreatePinParams& PinParams)
+{
+	UEdGraphPin* NewPin = Super::CreatePin(Dir, PinCategory, PinSubCategory, PinSubCategoryObject, PinName, PinParams);
+	NewPin->PinId = MakeCreatedPinId(*NewPin);
+	return NewPin;
+}
+
+FGuid UNiagaraNode::MakeCreatedPinId(const UEdGraphPin& NewPin) const
+{
+	int32 Ordinal = 0;
+	for (const UEdGraphPin* Pin : Pins)
+	{
+		if (Pin != nullptr && Pin != &NewPin && Pin->Direction == NewPin.Direction && Pin->PinName == NewPin.PinName)
+		{
+			++Ordinal;
+		}
+	}
+
+	TStringBuilder<256> Key;
+	GetPathName(nullptr, Key);
+	// An FName's display case depends on which spelling the process registered first.
+	Key << TEXT("|Pin|") << static_cast<int32>(NewPin.Direction) << TEXT('|') << NewPin.PinName.ToString().ToLower() << TEXT('|') << Ordinal;
+	// Salts only advance past ids taken by other pins on this node, so running out means the used-id check is broken.
+	constexpr uint64 MaxDeterministicIdAttempts = 1024;
+	for (uint64 Salt = 0; ; ++Salt)
+	{
+		checkf(Salt < MaxDeterministicIdAttempts, TEXT("No unused pin id after %d attempts (key '%s')."), static_cast<int32>(MaxDeterministicIdAttempts), Key.ToString());
+		const FGuid PinId = FGuid::NewDeterministicGuid(Key.ToView(), Salt);
+
+		auto HasPinId = [&NewPin, &PinId](const UEdGraphPin* Pin)
+		{
+			return Pin != nullptr && Pin != &NewPin && Pin->PinId == PinId;
+		};
+		if (!Pins.ContainsByPredicate(HasPinId) && !PinsBeingReallocated.ContainsByPredicate(HasPinId))
+		{
+			return PinId;
+		}
+	}
+}
+
+FGuid UNiagaraNode::CreatePinPersistentGuid(const UEdGraphPin* Pin) const
+{
+	check(Pin);
+	TStringBuilder<256> Key;
+	GetPathName(nullptr, Key);
+	Key << TEXT("|PinPersistent|") << static_cast<int32>(Pin->Direction) << TEXT('|') << Pin->PinName.ToString().ToLower();
+	// Salts only advance past guids taken by same-named pins on this node, so running out means the used-guid check is broken.
+	constexpr uint64 MaxDeterministicIdAttempts = 1024;
+	for (uint64 Salt = 0; ; ++Salt)
+	{
+		checkf(Salt < MaxDeterministicIdAttempts, TEXT("No unused pin persistent guid after %d attempts (key '%s')."), static_cast<int32>(MaxDeterministicIdAttempts), Key.ToString());
+		const FGuid PersistentGuid = FGuid::NewDeterministicGuid(Key.ToView(), Salt);
+
+		const bool bInUse = Pins.ContainsByPredicate([Pin, &PersistentGuid](const UEdGraphPin* OtherPin)
+		{
+			return OtherPin != nullptr && OtherPin != Pin && OtherPin->PersistentGuid == PersistentGuid;
+		});
+		if (!bInUse)
+		{
+			return PersistentGuid;
 		}
 	}
 }
@@ -270,7 +365,10 @@ bool UNiagaraNode::ReallocatePins(bool bMarkNeedsResynchronizeOnChange)
 	Pins.Reset();
 
 	// Recreate the new pins
-	AllocateDefaultPins();
+	{
+		TGuardValue<TConstArrayView<UEdGraphPin*>> PinsBeingReallocatedGuard(PinsBeingReallocated, OldPins);
+		AllocateDefaultPins();
+	}
 
 	// Determine if the pins are the same as they were previously...
 	bool bAllSame = OldPins.Num() == Pins.Num();
@@ -475,6 +573,16 @@ void UNiagaraNode::RequestNewPinType(UEdGraphPin* PinToChange, FNiagaraTypeDefin
 
 void UNiagaraNode::PostPlacedNewNode()
 {
+	// FGraphNodeCreator assigns a random node guid right before this; nodes created by load-time fix-ups get one derived
+	// from their path. Interactively placed nodes keep the random guid, which merges use as the node identity.
+	if (UE::Niagara::DeterministicIds::IsEnabled(this))
+	{
+		TStringBuilder<256> Key;
+		GetPathName(nullptr, Key);
+		Key << TEXT("|NodeGuid|Placed");
+		NodeGuid = FGuid::NewDeterministicGuid(Key.ToView());
+	}
+
 	if (ChangeId.IsValid() == false)
 	{
 		MarkNodeRequiresSynchronization(__FUNCTION__, false); // The add will have notified us anyway
@@ -664,7 +772,17 @@ TSharedRef<SWidget> UNiagaraNode::CreateTitleRightWidget()
 void UNiagaraNode::MarkNodeRequiresSynchronization(FString Reason, bool bRaiseGraphNeedsRecompile)
 {
 	Modify();
-	ChangeId = FGuid::NewGuid();
+	if (UE::Niagara::DeterministicIds::IsEnabled(this))
+	{
+		TStringBuilder<256> Key;
+		GetPathName(nullptr, Key);
+		Key << TEXT("|Node|") << ChangeId;
+		ChangeId = FGuid::NewDeterministicGuid(Key.ToView());
+	}
+	else
+	{
+		ChangeId = FGuid::NewGuid();
+	}
 	//UE_LOGF(LogNiagaraEditor, Verbose, "Node %ls was marked requires synchronization.  Reason: %ls", *GetPathName(), *Reason);
 
 	if (bRaiseGraphNeedsRecompile)

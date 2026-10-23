@@ -198,6 +198,42 @@ public:
 
 	static NIAGARAEDITOR_API bool SetPinDefaultToTypeDefaultIfUnset(UEdGraphPin* InPin);
 
+	/**
+	 * Returns a new PersistentGuid for Pin, which must be owned by this node, derived from the node path and the pin's
+	 * direction and name and unique among the node's pins, in the editor and the cook, so pins created while loading save
+	 * the same value every time.
+	 */
+	FGuid CreatePinPersistentGuid(const UEdGraphPin* Pin) const;
+
+	/**
+	 * The UEdGraphNode::CreatePin overloads, giving the new pin a PinId derived from the node path and the pin's direction, name
+	 * and ordinal among same-named pins, unique within the node, in the editor and the cook. Pins restored from saved data, a
+	 * transaction or pasted text keep their stored ids, and ReallocatePins gives a matched pin the id of the pin it replaces.
+	 * Calls made through a UEdGraphNode pointer create a random id.
+	 */
+	NIAGARAEDITOR_API UEdGraphPin* CreatePin(EEdGraphPinDirection Dir, const FEdGraphPinType& InPinType, const FName PinName, int32 Index = INDEX_NONE);
+	NIAGARAEDITOR_API UEdGraphPin* CreatePin(EEdGraphPinDirection Dir, const FName PinCategory, const FName PinSubCategory, UObject* PinSubCategoryObject, const FName PinName, const FCreatePinParams& PinParams = FCreatePinParams());
+
+	UEdGraphPin* CreatePin(EEdGraphPinDirection Dir, const FEdGraphPinType& InPinType, const TCHAR* PinName, int32 Index = INDEX_NONE)
+	{
+		return CreatePin(Dir, InPinType, FName(PinName), Index);
+	}
+
+	UEdGraphPin* CreatePin(EEdGraphPinDirection Dir, const FName PinCategory, const FName PinName, const FCreatePinParams& PinParams = FCreatePinParams())
+	{
+		return CreatePin(Dir, PinCategory, NAME_None, nullptr, PinName, PinParams);
+	}
+
+	UEdGraphPin* CreatePin(EEdGraphPinDirection Dir, const FName PinCategory, const FName PinSubCategory, const FName PinName, const FCreatePinParams& PinParams = FCreatePinParams())
+	{
+		return CreatePin(Dir, PinCategory, PinSubCategory, nullptr, PinName, PinParams);
+	}
+
+	UEdGraphPin* CreatePin(EEdGraphPinDirection Dir, const FName PinCategory, UObject* PinSubCategoryObject, const FName PinName, const FCreatePinParams& PinParams = FCreatePinParams())
+	{
+		return CreatePin(Dir, PinCategory, NAME_None, PinSubCategoryObject, PinName, PinParams);
+	}
+
 protected:
 	/** Pin type changes are handled by the individual subclasses to account for pin sets (like the if node or select node) */
 	virtual bool OnNewPinTypeRequested(UEdGraphPin* PinToChange, FNiagaraTypeDefinition NewType) { return false; }
@@ -277,4 +313,11 @@ protected:
 	FOnNodeVisualsChanged VisualsChangedDelegate;
 
 	TArray<FGuid> PinsGuidsWithRenamePending;
+
+private:
+	/** Returns the PinId for NewPin, owned by this node; see CreatePin. It also differs from the ids of PinsBeingReallocated. */
+	FGuid MakeCreatedPinId(const UEdGraphPin& NewPin) const;
+
+	/** The pins ReallocatePins is replacing while it allocates new ones. Matched and orphaned pins keep these ids. */
+	TConstArrayView<UEdGraphPin*> PinsBeingReallocated;
 };
