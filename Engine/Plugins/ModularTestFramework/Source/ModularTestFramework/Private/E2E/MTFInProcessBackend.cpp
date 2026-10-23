@@ -34,6 +34,7 @@
 #include "MTFTimeoutSettings.h"
 #include "PlayInEditorDataTypes.h"
 #include "Settings/LevelEditorPlaySettings.h"
+#include "Tickable.h"
 #include "UnrealEngine.h"
 #include "HAL/ThreadSafeBool.h"
 #include "UnrealEdGlobals.h"
@@ -870,6 +871,12 @@ public:
 					PumpedWorlds.Add(CurrentParkedWorld);
 				}
 			}
+		}
+
+		// UWorld::Tick only ticks world-bound tickables. World-less ones, such as the StreamableManager's deferred completion delegates, would otherwise stall for the whole wait.
+		if (!PumpedWorlds.IsEmpty())
+		{
+			FTickableGameObject::TickObjects(nullptr, LEVELTICK_All, /*bIsPaused=*/false, DeltaSeconds);
 		}
 
 		// FTimerManager bucket selection, AsyncTrace eviction, and ~200 (GFrameCounter & N) heuristics
