@@ -2,9 +2,13 @@
 
 #pragma once
 
+#include "Containers/Array.h"
+#include "Containers/UnrealString.h"
 #include "HAL/Platform.h"
+#include "Templates/Function.h"
 
 struct FCharacterEditViewportProfile;
+struct FEngineShowFlagsSetting;
 struct FPostProcessSettings;
 
 /** Viewport operations supplied by the host. */
@@ -19,6 +23,18 @@ public:
 	 * Refresh transmission when preview lights load; leave lights unchanged without an override.
 	 */
 	virtual void ApplyViewportProfile(const FCharacterEditViewportProfile& InProfile) = 0;
+
+	/** Apply only show flags, preserving post processing and all other viewport settings. */
+	virtual void ApplyShowFlagOverrides(const TArray<FEngineShowFlagsSetting>& InSettings) = 0;
+
+	/** Rebuild both flag banks from host defaults and overrides; return whether rendered flags changed. */
+	virtual bool ResetShowFlagOverrides(const TArray<FEngineShowFlagsSetting>& InSettings) = 0;
+
+	/** Query the active viewport bank after native constraints have been applied. */
+	virtual bool TryGetEffectiveShowFlag(const FString& InShowFlagName, bool& bOutEnabled) const = 0;
+
+	/** Native toolbar toggle callback used to mirror user changes into transient tool state. */
+	virtual void SetShowFlagOverrideChangedCallback(TFunction<void(const FString&, bool)> InCallback) = 0;
 
 	/** Does the viewport differ from the profile and streaming boost? */
 	virtual bool HasViewportProfileChanges(const FCharacterEditViewportProfile& InProfile, int32 InTextureStreamingBoost) const = 0;

@@ -29,6 +29,19 @@ struct FCharacterEditViewportProfileToolInitParams
 	FName ToolName = TEXT("ViewportProfile");
 };
 
+/** Local preview edits, kept separate from the profile selection saved on the character. */
+USTRUCT()
+struct FCharacterEditViewportProfileWorkingState
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Post Process")
+	FPostProcessSettings PostProcessSettings;
+
+	UPROPERTY()
+	TArray<FEngineShowFlagsSetting> ShowFlagSettings;
+};
+
 /** Viewport selection and temporary preview settings. Only State is saved on the character. */
 UCLASS(BlueprintType, Transient, MinimalAPI)
 class UCharacterEditViewportProfileTool : public UCharacterEditToolBase
@@ -91,6 +104,29 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "CharacterEdit|Viewport Profile")
 	UE_API void SetPostProcessSettings(const FPostProcessSettings& InSettings);
 
+	/** Current working show-flag overrides, including the selected profile's authored values. */
+	UFUNCTION(BlueprintCallable, Category = "CharacterEdit|Viewport Profile")
+	UE_API const TArray<FEngineShowFlagsSetting>& GetShowFlagSettings() const;
+
+	/** Replace working show-flag overrides. Unknown names are rejected; duplicate names use the last value. */
+	UFUNCTION(BlueprintCallable, Category = "CharacterEdit|Viewport Profile")
+	UE_API bool SetShowFlagSettings(const TArray<FEngineShowFlagsSetting>& InSettings);
+
+	/** Set or remove one working show-flag override. These are transient preview edits, never character commits. */
+	UFUNCTION(BlueprintCallable, Category = "CharacterEdit|Viewport Profile")
+	UE_API bool SetShowFlagOverride(const FString& InShowFlagName, bool bEnabled);
+
+	UFUNCTION(BlueprintCallable, Category = "CharacterEdit|Viewport Profile")
+	UE_API bool RemoveShowFlagOverride(const FString& InShowFlagName);
+
+	/** Read the effective viewport value, or the working override when detached. */
+	UFUNCTION(BlueprintCallable, Category = "CharacterEdit|Viewport Profile")
+	UE_API bool TryGetEffectiveShowFlag(const FString& InShowFlagName, bool& bOutEnabled) const;
+
+	/** Restore selected profile show flags without changing post processing or selection. */
+	UFUNCTION(BlueprintCallable, Category = "CharacterEdit|Viewport Profile")
+	UE_API void ResetShowFlagSettings();
+
 	/** Restore the current profile's defaults without changing selection. */
 	UFUNCTION(BlueprintCallable, Category = "CharacterEdit|Viewport Profile")
 	UE_API void RefreshViewport();
@@ -111,11 +147,12 @@ private:
 	FName ResolveProfileName(FName InProfileName) const;
 	void ApplyToViewport();
 	void ApplyPostProcessSettings();
-	void RestoreAuthoredPostProcessSettings();
+	void ApplyShowFlagSettings();
+	void RestoreAuthoredPreviewSettings();
 
-	/** Preview edits; not saved on the character. */
-	UPROPERTY(EditAnywhere, Transient, Category = "Post Process")
-	FPostProcessSettings PostProcessSettings;
+	/** Transactional preview edits; only post processing is exposed in the details UI. */
+	UPROPERTY(EditAnywhere, Transient, Category = "State", meta = (ShowOnlyInnerProperties))
+	FCharacterEditViewportProfileWorkingState WorkingState;
 
 	UPROPERTY(Transient, NonTransactional)
 	FName AppliedProfileName;

@@ -4,12 +4,14 @@
 
 #include "Misc/AutomationTest.h"
 
+#include "Algo/Find.h"
 #include "Editor.h"
 #include "Editor/TransBuffer.h"
 #include "Framework/Commands/UIAction.h"
 #include "Framework/MultiBox/MultiBox.h"
 #include "ToolMenus.h"
 #include "Misc/ScopeExit.h"
+#include "ShowFlags.h"
 #include "Viewport/CharacterEditorViewportMenus.h"
 #include "Tools/Viewport/CharacterEditViewportProfileTool.h"
 #include "Tools/Viewport/ICharacterViewportProfileController.h"
@@ -72,6 +74,53 @@ namespace UE::Character::Private
 			++NumApplications;
 		}
 
+		virtual void ApplyShowFlagOverrides(const TArray<FEngineShowFlagsSetting>& InSettings) override
+		{
+			LastProfile.ShowFlagSettings = InSettings;
+			++NumShowFlagApplications;
+		}
+
+		virtual bool ResetShowFlagOverrides(const TArray<FEngineShowFlagsSetting>& InSettings) override
+		{
+			bool bFlagsChanged = bHasProfileChanges || LastProfile.ShowFlagSettings.Num() != InSettings.Num();
+			for (const FEngineShowFlagsSetting& Setting : LastProfile.ShowFlagSettings)
+			{
+				const FEngineShowFlagsSetting* NewSetting = Algo::FindBy(InSettings, Setting.ShowFlagName, &FEngineShowFlagsSetting::ShowFlagName);
+				if (!NewSetting || NewSetting->Enabled != Setting.Enabled)
+				{
+					bFlagsChanged = true;
+				}
+			}
+			ApplyShowFlagOverrides(InSettings);
+			bHasProfileChanges = false;
+			return bFlagsChanged;
+		}
+
+		virtual bool TryGetEffectiveShowFlag(const FString& InShowFlagName, bool& bOutEnabled) const override
+		{
+			const int32 FlagIndex = FEngineShowFlags::FindIndexByName(*InShowFlagName);
+			if (FlagIndex == INDEX_NONE)
+			{
+				return false;
+			}
+			FEngineShowFlags EffectiveFlags(ESFIM_Editor);
+			for (const FEngineShowFlagsSetting& Setting : LastProfile.ShowFlagSettings)
+			{
+				const int32 SettingIndex = FEngineShowFlags::FindIndexByName(*Setting.ShowFlagName);
+				if (SettingIndex != INDEX_NONE)
+				{
+					EffectiveFlags.SetSingleFlag(static_cast<uint32>(SettingIndex), Setting.Enabled);
+				}
+			}
+			bOutEnabled = EffectiveFlags.GetSingleFlag(static_cast<uint32>(FlagIndex));
+			return true;
+		}
+
+		virtual void SetShowFlagOverrideChangedCallback(TFunction<void(const FString&, bool)> InCallback) override
+		{
+			ShowFlagOverrideChangedCallback = MoveTemp(InCallback);
+		}
+
 		virtual void SetPostProcessSettings(const FPostProcessSettings& InSettings) override
 		{
 			LastProfile.PostProcessSettings = InSettings;
@@ -99,7 +148,9 @@ namespace UE::Character::Private
 		int32 StreamingBoost = 0;
 		int32 NumApplications = 0;
 		int32 NumPostProcessApplications = 0;
+		int32 NumShowFlagApplications = 0;
 		int32 NumRestores = 0;
+		TFunction<void(const FString&, bool)> ShowFlagOverrideChangedCallback;
 	};
 
 	static const FUIAction* FindInlineMenuAction(const TSharedRef<SMultiBoxWidget>& InWidget, FName InEntryName, EMultiBlockType InBlockType = EMultiBlockType::MenuEntry)
@@ -585,13 +636,13 @@ bool FCharacterViewportPostProcessTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Reset and undo/redo never commit character state"), NumCommits, 0);
 	TestEqual(TEXT("Reset leaves the authored profile unchanged"), Config->Profiles[1].PostProcessSettings.BloomIntensity, 0.0f);
 
-	FStructProperty* Property = FindFProperty<FStructProperty>(Tool->GetClass(), TEXT("PostProcessSettings"));
-	if (!TestNotNull(TEXT("Editable post-process property exists"), Property))
+	FStructProperty* Property = FindFProperty<FStructProperty>(Tool->GetClass(), TEXT("WorkingState"));
+	if (!TestNotNull(TEXT("Editable working-state property exists"), Property))
 	{
 		Tool->Shutdown();
 		return false;
 	}
-	Property->ContainerPtrToValuePtr<FPostProcessSettings>(Tool.Get())->BloomIntensity = 3.5f;
+	Property->ContainerPtrToValuePtr<FCharacterEditViewportProfileWorkingState>(Tool.Get())->PostProcessSettings.BloomIntensity = 3.5f;
 	FPropertyChangedEvent ChangeEvent(Property, EPropertyChangeType::ValueSet);
 	Tool->PostEditChangeProperty(ChangeEvent);
 	TestEqual(TEXT("Details property notification updates rendering"), Controller.LastProfile.PostProcessSettings.BloomIntensity, 3.5f);
@@ -609,6 +660,233 @@ bool FCharacterViewportPostProcessTest::RunTest(const FString& Parameters)
 	const int32 NumApplicationsAfterShutdown = Controller.NumPostProcessApplications;
 	Tool->SetPostProcessSettings(EditedSettings);
 	TestEqual(TEXT("Shutdown blocks post-process dispatch"), Controller.NumPostProcessApplications, NumApplicationsAfterShutdown);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCharacterViewportShowFlagSettingsTest, "CharacterEditTools.ViewportProfile.ShowFlagSettings",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FCharacterViewportShowFlagSettingsTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Character::Private;
+	FScopedViewportProfileTestTransactionBuffer TransactionBuffer;
+	if (!TestTrue(TEXT("Isolated editor transaction buffer available"), TransactionBuffer.IsValid()))
+	{
+		return false;
+	}
+	FViewportProfileTestController FirstController;
+	FViewportProfileTestController SecondController;
+	const TStrongObjectPtr<UCharacterViewportProfileConfig> Config = MakeViewportProfileTestConfig();
+	const TStrongObjectPtr<UCharacterEditViewportProfileTool> Tool(NewObject<UCharacterEditViewportProfileTool>());
+	ON_SCOPE_EXIT
+	{
+		Tool->Shutdown();
+	};
+	FCharacterEditViewportProfileToolInitParams Params;
+	Params.Config = Config.Get();
+	Params.InitialState.ActiveProfileName = TEXT("Reduced");
+	if (!TestTrue(TEXT("Initialize selected profile"), Tool->Initialize(Params)))
+	{
+		return false;
+	}
+	Tool->SetViewportController(&FirstController);
+	int32 NumChanges = 0;
+	int32 NumCommits = 0;
+	Tool->OnChanged.AddLambda([&NumChanges]()
+	{
+		++NumChanges;
+	});
+	Tool->OnCommitted.AddLambda([&NumCommits]()
+	{
+		++NumCommits;
+	});
+	FStructProperty* WorkingProperty = FindFProperty<FStructProperty>(Tool->GetClass(), TEXT("WorkingState"));
+	if (!TestNotNull(TEXT("Working preview state is reflected for transactions"), WorkingProperty))
+	{
+		return false;
+	}
+	TestTrue(TEXT("Working preview state is transient"), WorkingProperty->HasAnyPropertyFlags(CPF_Transient));
+	TestFalse(TEXT("Working preview state participates in transactions"), WorkingProperty->HasAnyPropertyFlags(CPF_NonTransactional));
+	FArrayProperty* Property = FindFProperty<FArrayProperty>(WorkingProperty->Struct, TEXT("ShowFlagSettings"));
+	if (!TestNotNull(TEXT("Working state groups show flags"), Property))
+	{
+		return false;
+	}
+	TestFalse(TEXT("Working flags do not add a details UI"), Property->HasAnyPropertyFlags(CPF_Edit));
+	const FName CallableFunctionNames[] =
+	{
+		TEXT("GetShowFlagSettings"),
+		TEXT("SetShowFlagSettings"),
+		TEXT("SetShowFlagOverride"),
+		TEXT("RemoveShowFlagOverride"),
+		TEXT("TryGetEffectiveShowFlag"),
+		TEXT("ResetShowFlagSettings")
+	};
+	for (const FName FunctionName : CallableFunctionNames)
+	{
+		const UFunction* Function = Tool->FindFunction(FunctionName);
+		if (TestNotNull(*FString::Printf(TEXT("%s is reflected"), *FunctionName.ToString()), Function))
+		{
+			TestTrue(*FString::Printf(TEXT("%s is BlueprintCallable"), *FunctionName.ToString()), Function->HasAnyFunctionFlags(FUNC_BlueprintCallable));
+		}
+	}
+	const int32 NumFullApplications = FirstController.NumApplications;
+	const int32 NumPostProcessApplications = FirstController.NumPostProcessApplications;
+	const int32 NumTransactions = GEditor->Trans->GetQueueLength();
+	TestTrue(TEXT("Set a valid override"), Tool->SetShowFlagOverride(TEXT("Tonemapper"), true));
+	TestEqual(TEXT("An edit creates one transaction"), GEditor->Trans->GetQueueLength(), NumTransactions + 1);
+	TestEqual(TEXT("An edit broadcasts one change"), NumChanges, 1);
+	TestEqual(TEXT("Flags-only edit does not reapply the full profile"), FirstController.NumApplications, NumFullApplications);
+	TestEqual(TEXT("Flags-only edit preserves post processing"), FirstController.NumPostProcessApplications, NumPostProcessApplications);
+	bool bEnabled = false;
+	TestTrue(TEXT("Query effective viewport override"), Tool->TryGetEffectiveShowFlag(TEXT("Tonemapper"), bEnabled));
+	TestTrue(TEXT("Override reaches the viewport"), bEnabled);
+	TestFalse(TEXT("Authored flag stays unchanged"), Config->Profiles[1].ShowFlagSettings[0].Enabled);
+	TestTrue(TEXT("Working override enables Reset"), Tool->HasViewportProfileChanges());
+
+	const int32 NumApplicationsAfterEdit = FirstController.NumShowFlagApplications;
+	TestTrue(TEXT("Identical override is accepted"), Tool->SetShowFlagOverride(TEXT("Tonemapper"), true));
+	TestTrue(TEXT("Identical list is accepted"), Tool->SetShowFlagSettings(Tool->GetShowFlagSettings()));
+	TestFalse(TEXT("Unknown override is rejected"), Tool->SetShowFlagOverride(TEXT("NotARealViewportFlag"), true));
+	TestFalse(TEXT("Empty override is rejected"), Tool->SetShowFlagOverride(FString(), true));
+	TestFalse(TEXT("Unknown removal is rejected"), Tool->RemoveShowFlagOverride(TEXT("NotARealViewportFlag")));
+	TArray<FEngineShowFlagsSetting> InvalidSettings = Tool->GetShowFlagSettings();
+	FEngineShowFlagsSetting& InvalidSetting = InvalidSettings.AddDefaulted_GetRef();
+	InvalidSetting.ShowFlagName = TEXT("NotARealViewportFlag");
+	TestFalse(TEXT("Invalid list is rejected atomically"), Tool->SetShowFlagSettings(InvalidSettings));
+	TestEqual(TEXT("Rejected list preserves working flags"), Tool->GetShowFlagSettings().Num(), 1);
+	TestEqual(TEXT("No-op and invalid edits create no transaction"), GEditor->Trans->GetQueueLength(), NumTransactions + 1);
+	TestEqual(TEXT("No-op and invalid edits broadcast no change"), NumChanges, 1);
+	TestEqual(TEXT("No-op and invalid edits do not dispatch"), FirstController.NumShowFlagApplications, NumApplicationsAfterEdit);
+
+	TArray<FEngineShowFlagsSetting> DuplicateSettings = Tool->GetShowFlagSettings();
+	FEngineShowFlagsSetting& FirstFog = DuplicateSettings.AddDefaulted_GetRef();
+	FirstFog.ShowFlagName = TEXT("Fog");
+	FirstFog.Enabled = false;
+	FEngineShowFlagsSetting& LastFog = DuplicateSettings.AddDefaulted_GetRef();
+	LastFog.ShowFlagName = TEXT("Fog");
+	LastFog.Enabled = true;
+	TestTrue(TEXT("Duplicate list is normalized"), Tool->SetShowFlagSettings(DuplicateSettings));
+	TestEqual(TEXT("Only one setting per flag remains"), Tool->GetShowFlagSettings().Num(), 2);
+	TestTrue(TEXT("Query normalized Fog"), Tool->TryGetEffectiveShowFlag(TEXT("Fog"), bEnabled));
+	TestTrue(TEXT("Last duplicate wins"), bEnabled);
+	TArray<FEngineShowFlagsSetting> ReorderedSettings = Tool->GetShowFlagSettings();
+	ReorderedSettings.Swap(0, 1);
+	const int32 NumChangesBeforeReorder = NumChanges;
+	const int32 NumTransactionsBeforeReorder = GEditor->Trans->GetQueueLength();
+	TestTrue(TEXT("Reordered equivalent settings are accepted"), Tool->SetShowFlagSettings(ReorderedSettings));
+	TestEqual(TEXT("Reordering broadcasts no change"), NumChanges, NumChangesBeforeReorder);
+	TestEqual(TEXT("Reordering creates no transaction"), GEditor->Trans->GetQueueLength(), NumTransactionsBeforeReorder);
+	TestTrue(TEXT("Remove a valid override"), Tool->RemoveShowFlagOverride(TEXT("Fog")));
+	TestEqual(TEXT("Removal clears only the requested override"), Tool->GetShowFlagSettings().Num(), 1);
+	const int32 NumChangesBeforeAbsentRemoval = NumChanges;
+	TestTrue(TEXT("Removing an absent valid override is accepted"), Tool->RemoveShowFlagOverride(TEXT("Fog")));
+	TestEqual(TEXT("Absent removal is a no-op"), NumChanges, NumChangesBeforeAbsentRemoval);
+
+	TestTrue(TEXT("Attached controller receives callback"), static_cast<bool>(FirstController.ShowFlagOverrideChangedCallback));
+	Tool->SetViewportController(&SecondController);
+	TestFalse(TEXT("Replacement disconnects old callback"), static_cast<bool>(FirstController.ShowFlagOverrideChangedCallback));
+	if (TestTrue(TEXT("Replacement receives callback"), static_cast<bool>(SecondController.ShowFlagOverrideChangedCallback)))
+	{
+		SecondController.ShowFlagOverrideChangedCallback(TEXT("Tonemapper"), false);
+	}
+	TestTrue(TEXT("Toolbar callback updates working value"), Tool->TryGetEffectiveShowFlag(TEXT("Tonemapper"), bEnabled));
+	TestFalse(TEXT("Toolbar callback reaches the viewport without recursion"), bEnabled);
+	Tool->SetShowFlagOverride(TEXT("Tonemapper"), true);
+	Tool->SetViewportController(nullptr);
+	TestFalse(TEXT("Detach disconnects callback"), static_cast<bool>(SecondController.ShowFlagOverrideChangedCallback));
+	TestTrue(TEXT("Detached query can read an explicit working override"), Tool->TryGetEffectiveShowFlag(TEXT("Tonemapper"), bEnabled));
+	TestTrue(TEXT("Detached working override is preserved"), bEnabled);
+	TestTrue(TEXT("Detached working edit remains resettable"), Tool->HasViewportProfileChanges());
+	Tool->ResetShowFlagSettings();
+	TestFalse(TEXT("Detached reset restores authored overrides"), Tool->HasViewportProfileChanges());
+	TestEqual(TEXT("Preview changes never commit character state"), NumCommits, 0);
+	TestEqual(TEXT("Preview changes preserve serialized selection"), Tool->GetState().ActiveProfileName, FName(TEXT("Reduced")));
+	TestEqual(TEXT("Preview changes preserve authored flag count"), Config->Profiles[1].ShowFlagSettings.Num(), 1);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCharacterViewportShowFlagUndoTest, "CharacterEditTools.ViewportProfile.ShowFlagUndo",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FCharacterViewportShowFlagUndoTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Character::Private;
+	FScopedViewportProfileTestTransactionBuffer TransactionBuffer;
+	if (!TestTrue(TEXT("Isolated editor transaction buffer available"), TransactionBuffer.IsValid()))
+	{
+		return false;
+	}
+	FViewportProfileTestController Controller;
+	const TStrongObjectPtr<UCharacterViewportProfileConfig> Config = MakeViewportProfileTestConfig();
+	const TStrongObjectPtr<UCharacterEditViewportProfileTool> Tool(NewObject<UCharacterEditViewportProfileTool>());
+	ON_SCOPE_EXIT
+	{
+		Tool->Shutdown();
+	};
+	FCharacterEditViewportProfileToolInitParams Params;
+	Params.Config = Config.Get();
+	Params.InitialState.ActiveProfileName = TEXT("Reduced");
+	if (!TestTrue(TEXT("Initialize selected profile"), Tool->Initialize(Params)))
+	{
+		return false;
+	}
+	Tool->SetViewportController(&Controller);
+	int32 NumCommits = 0;
+	Tool->OnCommitted.AddLambda([&NumCommits]()
+	{
+		++NumCommits;
+	});
+	FPostProcessSettings EditedPostProcess = Tool->GetPostProcessSettings();
+	EditedPostProcess.BloomIntensity = 2.5f;
+	Tool->SetPostProcessSettings(EditedPostProcess);
+	TestTrue(TEXT("Edit working show flag"), Tool->SetShowFlagOverride(TEXT("Tonemapper"), true));
+	const int32 NumFullApplications = Controller.NumApplications;
+	bool bEnabled = false;
+	TestTrue(TEXT("Undo show-flag edit"), GEditor->UndoTransaction());
+	TestTrue(TEXT("Effective show flag is available"), Tool->TryGetEffectiveShowFlag(TEXT("Tonemapper"), bEnabled));
+	TestFalse(TEXT("Undo restores authored show flag"), bEnabled);
+	TestEqual(TEXT("Undo flag edit preserves local post processing"), Controller.LastProfile.PostProcessSettings.BloomIntensity, 2.5f);
+	TestEqual(TEXT("Undo flag edit does not apply unrelated settings"), Controller.NumApplications, NumFullApplications);
+	TestTrue(TEXT("Redo show-flag edit"), GEditor->RedoTransaction());
+	TestTrue(TEXT("Effective show flag is available"), Tool->TryGetEffectiveShowFlag(TEXT("Tonemapper"), bEnabled));
+	TestTrue(TEXT("Redo restores working show flag"), bEnabled);
+	Tool->ResetShowFlagSettings();
+	TestTrue(TEXT("Effective show flag is available"), Tool->TryGetEffectiveShowFlag(TEXT("Tonemapper"), bEnabled));
+	TestFalse(TEXT("Flags-only reset restores authored flag"), bEnabled);
+	TestEqual(TEXT("Flags-only reset preserves local post processing"), Controller.LastProfile.PostProcessSettings.BloomIntensity, 2.5f);
+	TestEqual(TEXT("Flags-only reset does not apply unrelated settings"), Controller.NumApplications, NumFullApplications);
+	TestTrue(TEXT("Undo flags-only reset"), GEditor->UndoTransaction());
+	TestTrue(TEXT("Effective show flag is available"), Tool->TryGetEffectiveShowFlag(TEXT("Tonemapper"), bEnabled));
+	TestTrue(TEXT("Undo flags-only reset restores working flag"), bEnabled);
+	TestTrue(TEXT("Redo flags-only reset"), GEditor->RedoTransaction());
+	TestTrue(TEXT("Effective show flag is available"), Tool->TryGetEffectiveShowFlag(TEXT("Tonemapper"), bEnabled));
+	TestFalse(TEXT("Redo flags-only reset restores authored flag"), bEnabled);
+	Tool->SetShowFlagOverride(TEXT("Tonemapper"), true);
+	Tool->RefreshViewport();
+	TestTrue(TEXT("Effective show flag is available"), Tool->TryGetEffectiveShowFlag(TEXT("Tonemapper"), bEnabled));
+	TestFalse(TEXT("Full reset restores authored show flags"), bEnabled);
+	TestEqual(TEXT("Full reset restores authored post processing"), Controller.LastProfile.PostProcessSettings.BloomIntensity, 0.0f);
+	TestEqual(TEXT("Full reset preserves selected non-default profile"), Tool->GetActiveProfileName(), FName(TEXT("Reduced")));
+	TestTrue(TEXT("Undo full reset"), GEditor->UndoTransaction());
+	TestTrue(TEXT("Effective show flag is available"), Tool->TryGetEffectiveShowFlag(TEXT("Tonemapper"), bEnabled));
+	TestTrue(TEXT("Undo full reset restores working show flags"), bEnabled);
+	TestEqual(TEXT("Undo full reset restores local post processing"), Controller.LastProfile.PostProcessSettings.BloomIntensity, 2.5f);
+	TestEqual(TEXT("Preview undo/reset never commits character state"), NumCommits, 0);
+	TestTrue(TEXT("Switch profile"), Tool->SetActiveProfile(TEXT("Default")));
+	TestTrue(TEXT("Undo profile switch"), GEditor->UndoTransaction());
+	TestTrue(TEXT("Effective show flag is available"), Tool->TryGetEffectiveShowFlag(TEXT("Tonemapper"), bEnabled));
+	TestTrue(TEXT("Profile undo restores previous working show flags"), bEnabled);
+	TestEqual(TEXT("Profile undo restores previous local post processing"), Controller.LastProfile.PostProcessSettings.BloomIntensity, 2.5f);
+	TestEqual(TEXT("Selection and selection undo commit only selection changes"), NumCommits, 2);
+	Tool->Shutdown();
+	const int32 NumFlagApplicationsAfterShutdown = Controller.NumShowFlagApplications;
+	const int32 NumApplicationsAfterShutdown = Controller.NumApplications;
+	TestFalse(TEXT("Shutdown disconnects toolbar callback"), static_cast<bool>(Controller.ShowFlagOverrideChangedCallback));
+	TestTrue(TEXT("Late undo retained by transaction buffer is safe"), GEditor->UndoTransaction());
+	TestEqual(TEXT("Late undo never dispatches flags after shutdown"), Controller.NumShowFlagApplications, NumFlagApplicationsAfterShutdown);
+	TestEqual(TEXT("Late undo never reapplies profile after shutdown"), Controller.NumApplications, NumApplicationsAfterShutdown);
+	TestFalse(TEXT("Shutdown rejects show-flag edits"), Tool->SetShowFlagOverride(TEXT("Tonemapper"), false));
 	return true;
 }
 

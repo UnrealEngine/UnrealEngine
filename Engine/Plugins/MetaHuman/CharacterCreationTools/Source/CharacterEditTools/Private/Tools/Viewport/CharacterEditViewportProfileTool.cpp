@@ -2,11 +2,15 @@
 
 #include "Tools/Viewport/CharacterEditViewportProfileTool.h"
 
+#include "Algo/Find.h"
 #include "CharacterEditToolsLog.h"
+#include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Math/UnrealMathUtility.h"
+#include "ShowFlags.h"
 #include "Tools/Viewport/ICharacterViewportProfileController.h"
 #include "UObject/UnrealType.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 #if WITH_EDITOR
 #include "ScopedTransaction.h"
@@ -15,6 +19,69 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CharacterEditViewportProfileTool)
 
 #define LOCTEXT_NAMESPACE "CharacterEditViewportProfileTool"
+
+namespace
+{
+	static bool TryNormalizeShowFlagSettings(
+		const TArray<FEngineShowFlagsSetting>& InSettings,
+		TArray<FEngineShowFlagsSetting>& OutSettings,
+		bool bRejectUnknownNames)
+	{
+		OutSettings.Reset(InSettings.Num());
+		TMap<int32, int32> SettingIndices;
+		for (const FEngineShowFlagsSetting& Setting : InSettings)
+		{
+			const int32 FlagIndex = FEngineShowFlags::FindIndexByName(*Setting.ShowFlagName);
+			if (FlagIndex < 0)
+			{
+				if (bRejectUnknownNames)
+				{
+					OutSettings.Reset();
+					return false;
+				}
+				continue;
+			}
+
+			const FString CanonicalName = FEngineShowFlags::FindNameByIndex(static_cast<uint32>(FlagIndex));
+			if (int32* ExistingIndex = SettingIndices.Find(FlagIndex))
+			{
+				OutSettings[*ExistingIndex].Enabled = Setting.Enabled;
+			}
+			else
+			{
+				FEngineShowFlagsSetting& NormalizedSetting = OutSettings.AddDefaulted_GetRef();
+				NormalizedSetting.ShowFlagName = CanonicalName;
+				NormalizedSetting.Enabled = Setting.Enabled;
+				SettingIndices.Add(FlagIndex, OutSettings.Num() - 1);
+			}
+		}
+		return true;
+	}
+
+	static bool AreShowFlagSettingsSemanticallyEqual(
+		const TArray<FEngineShowFlagsSetting>& InA,
+		const TArray<FEngineShowFlagsSetting>& InB)
+	{
+		TArray<FEngineShowFlagsSetting> NormalizedA;
+		TArray<FEngineShowFlagsSetting> NormalizedB;
+		TryNormalizeShowFlagSettings(InA, NormalizedA, false);
+		TryNormalizeShowFlagSettings(InB, NormalizedB, false);
+		if (NormalizedA.Num() != NormalizedB.Num())
+		{
+			return false;
+		}
+
+		for (const FEngineShowFlagsSetting& SettingA : NormalizedA)
+		{
+			const FEngineShowFlagsSetting* SettingB = Algo::FindBy(NormalizedB, SettingA.ShowFlagName, &FEngineShowFlagsSetting::ShowFlagName);
+			if (!SettingB || SettingA.Enabled != SettingB->Enabled)
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+}
 
 bool UCharacterEditViewportProfileTool::Initialize(const FCharacterEditViewportProfileToolInitParams& InParams)
 {
@@ -54,7 +121,7 @@ bool UCharacterEditViewportProfileTool::Initialize(const FCharacterEditViewportP
 	State.ActiveProfileName = ResolveProfileName(State.ActiveProfileName);
 	SetFlags(RF_Transactional);
 	bInitialized = true;
-	RestoreAuthoredPostProcessSettings();
+	RestoreAuthoredPreviewSettings();
 	AppliedProfileName = GetActiveProfileName();
 	return true;
 }
@@ -67,9 +134,21 @@ void UCharacterEditViewportProfileTool::SetViewportController(ICharacterViewport
 	}
 	if (ViewportController)
 	{
+		ViewportController->SetShowFlagOverrideChangedCallback(TFunction<void(const FString&, bool)>());
 		ViewportController->RestoreViewportSettings();
 	}
 	ViewportController = InController;
+	if (ViewportController)
+	{
+		const TWeakObjectPtr<UCharacterEditViewportProfileTool> WeakTool(this);
+		ViewportController->SetShowFlagOverrideChangedCallback([WeakTool](const FString& InShowFlagName, bool bEnabled)
+		{
+			if (UCharacterEditViewportProfileTool* Tool = WeakTool.Get())
+			{
+				Tool->SetShowFlagOverride(InShowFlagName, bEnabled);
+			}
+		});
+	}
 	ApplyToViewport();
 	NotifyChanged();
 }
@@ -101,7 +180,7 @@ bool UCharacterEditViewportProfileTool::SetActiveProfile(FName InProfileName)
 		}
 #endif
 		State.ActiveProfileName = InProfileName;
-		RestoreAuthoredPostProcessSettings();
+		RestoreAuthoredPreviewSettings();
 	}
 	ApplyToViewport();
 	NotifyCommitted();
@@ -164,31 +243,175 @@ void UCharacterEditViewportProfileTool::SetState(const FCharacterEditViewportPro
 	}
 	State = InState;
 	State.ActiveProfileName = ResolveProfileName(State.ActiveProfileName);
-	RestoreAuthoredPostProcessSettings();
+	RestoreAuthoredPreviewSettings();
 	ApplyToViewport();
 	NotifyChanged();
 }
 
 bool UCharacterEditViewportProfileTool::HasViewportProfileChanges() const
 {
+	const FCharacterEditViewportProfile* Profile = GetActiveProfile();
+	if (!Profile)
+	{
+		return false;
+	}
+	if (!AreShowFlagSettingsSemanticallyEqual(WorkingState.ShowFlagSettings, Profile->ShowFlagSettings))
+	{
+		return true;
+	}
 	if (ViewportController)
 	{
-		if (const FCharacterEditViewportProfile* Profile = GetActiveProfile())
-		{
-			return ViewportController->HasViewportProfileChanges(*Profile, GetTextureStreamingBoost());
-		}
+		return ViewportController->HasViewportProfileChanges(*Profile, GetTextureStreamingBoost());
 	}
-	return false;
+	return !FPostProcessSettings::StaticStruct()->CompareScriptStruct(&WorkingState.PostProcessSettings, &Profile->PostProcessSettings, PPF_None);
 }
 
 const FPostProcessSettings& UCharacterEditViewportProfileTool::GetPostProcessSettings() const
 {
-	return PostProcessSettings;
+	return WorkingState.PostProcessSettings;
+}
+
+const TArray<FEngineShowFlagsSetting>& UCharacterEditViewportProfileTool::GetShowFlagSettings() const
+{
+	return WorkingState.ShowFlagSettings;
+}
+
+bool UCharacterEditViewportProfileTool::SetShowFlagSettings(const TArray<FEngineShowFlagsSetting>& InSettings)
+{
+	if (!bInitialized || !GetActiveProfile())
+	{
+		return false;
+	}
+
+	TArray<FEngineShowFlagsSetting> NormalizedSettings;
+	if (!TryNormalizeShowFlagSettings(InSettings, NormalizedSettings, true))
+	{
+		return false;
+	}
+	if (AreShowFlagSettingsSemanticallyEqual(WorkingState.ShowFlagSettings, NormalizedSettings))
+	{
+		return true;
+	}
+
+	{
+#if WITH_EDITOR
+		FScopedTransaction Transaction(LOCTEXT("EditShowFlagSettings", "Edit Viewport Show Flags"), !bSuppressCommit);
+		if (!bSuppressCommit)
+		{
+			Modify();
+		}
+#endif
+		WorkingState.ShowFlagSettings = MoveTemp(NormalizedSettings);
+	}
+	ApplyShowFlagSettings();
+	NotifyChanged();
+	return true;
+}
+
+bool UCharacterEditViewportProfileTool::SetShowFlagOverride(const FString& InShowFlagName, bool bEnabled)
+{
+	const int32 FlagIndex = FEngineShowFlags::FindIndexByName(*InShowFlagName);
+	if (FlagIndex < 0)
+	{
+		return false;
+	}
+
+	TArray<FEngineShowFlagsSetting> UpdatedSettings = WorkingState.ShowFlagSettings;
+	const FString CanonicalName = FEngineShowFlags::FindNameByIndex(static_cast<uint32>(FlagIndex));
+	if (FEngineShowFlagsSetting* ExistingSetting = UpdatedSettings.FindByPredicate([FlagIndex](const FEngineShowFlagsSetting& Setting)
+		{
+			return FEngineShowFlags::FindIndexByName(*Setting.ShowFlagName) == FlagIndex;
+		}))
+	{
+		ExistingSetting->ShowFlagName = CanonicalName;
+		ExistingSetting->Enabled = bEnabled;
+	}
+	else
+	{
+		FEngineShowFlagsSetting& NewSetting = UpdatedSettings.AddDefaulted_GetRef();
+		NewSetting.ShowFlagName = CanonicalName;
+		NewSetting.Enabled = bEnabled;
+	}
+	return SetShowFlagSettings(UpdatedSettings);
+}
+
+bool UCharacterEditViewportProfileTool::RemoveShowFlagOverride(const FString& InShowFlagName)
+{
+	if (!bInitialized)
+	{
+		return false;
+	}
+
+	const int32 FlagIndex = FEngineShowFlags::FindIndexByName(*InShowFlagName);
+	if (FlagIndex < 0)
+	{
+		return false;
+	}
+
+	TArray<FEngineShowFlagsSetting> UpdatedSettings = WorkingState.ShowFlagSettings;
+	const int32 ExistingIndex = UpdatedSettings.IndexOfByPredicate([FlagIndex](const FEngineShowFlagsSetting& Setting)
+	{
+		return FEngineShowFlags::FindIndexByName(*Setting.ShowFlagName) == FlagIndex;
+	});
+	if (ExistingIndex == INDEX_NONE)
+	{
+		return true;
+	}
+	UpdatedSettings.RemoveAt(ExistingIndex);
+	return SetShowFlagSettings(UpdatedSettings);
+}
+
+bool UCharacterEditViewportProfileTool::TryGetEffectiveShowFlag(const FString& InShowFlagName, bool& bOutEnabled) const
+{
+	const int32 FlagIndex = FEngineShowFlags::FindIndexByName(*InShowFlagName);
+	if (FlagIndex < 0)
+	{
+		return false;
+	}
+	if (ViewportController && ViewportController->TryGetEffectiveShowFlag(InShowFlagName, bOutEnabled))
+	{
+		return true;
+	}
+	if (const FEngineShowFlagsSetting* Setting = WorkingState.ShowFlagSettings.FindByPredicate([FlagIndex](const FEngineShowFlagsSetting& Candidate)
+		{
+			return FEngineShowFlags::FindIndexByName(*Candidate.ShowFlagName) == FlagIndex;
+		}))
+	{
+		bOutEnabled = Setting->Enabled;
+		return true;
+	}
+	return false;
+}
+
+void UCharacterEditViewportProfileTool::ResetShowFlagSettings()
+{
+	if (const FCharacterEditViewportProfile* Profile = GetActiveProfile())
+	{
+		TArray<FEngineShowFlagsSetting> AuthoredSettings;
+		TryNormalizeShowFlagSettings(Profile->ShowFlagSettings, AuthoredSettings, false);
+		const bool bSettingsChanged = !AreShowFlagSettingsSemanticallyEqual(WorkingState.ShowFlagSettings, AuthoredSettings);
+		{
+#if WITH_EDITOR
+			FScopedTransaction Transaction(LOCTEXT("ResetViewportShowFlags", "Reset Viewport Show Flags"), !bSuppressCommit && bSettingsChanged);
+			if (!bSuppressCommit && bSettingsChanged)
+			{
+				Modify();
+			}
+#endif
+			WorkingState.ShowFlagSettings = MoveTemp(AuthoredSettings);
+		}
+		const bool bViewportFlagsChanged = ViewportController
+			&& ViewportController->ResetShowFlagOverrides(WorkingState.ShowFlagSettings);
+		if (bSettingsChanged || bViewportFlagsChanged)
+		{
+			NotifyChanged();
+		}
+	}
 }
 
 void UCharacterEditViewportProfileTool::SetPostProcessSettings(const FPostProcessSettings& InSettings)
 {
-	if (!GetActiveProfile() || FPostProcessSettings::StaticStruct()->CompareScriptStruct(&PostProcessSettings, &InSettings, PPF_None))
+	if (!GetActiveProfile() || FPostProcessSettings::StaticStruct()->CompareScriptStruct(&WorkingState.PostProcessSettings, &InSettings, PPF_None))
 	{
 		return;
 	}
@@ -200,7 +423,7 @@ void UCharacterEditViewportProfileTool::SetPostProcessSettings(const FPostProces
 			Modify();
 		}
 #endif
-		PostProcessSettings = InSettings;
+		WorkingState.PostProcessSettings = InSettings;
 	}
 	ApplyPostProcessSettings();
 	NotifyChanged();
@@ -212,21 +435,27 @@ void UCharacterEditViewportProfileTool::RefreshViewport()
 	{
 		return;
 	}
+
+	const bool bHadChanges = HasViewportProfileChanges();
 	{
 #if WITH_EDITOR
 		const FCharacterEditViewportProfile* Profile = GetActiveProfile();
 		const bool bShouldRecordReset = !bSuppressCommit && Profile
-			&& !FPostProcessSettings::StaticStruct()->CompareScriptStruct(&PostProcessSettings, &Profile->PostProcessSettings, PPF_None);
+			&& (!FPostProcessSettings::StaticStruct()->CompareScriptStruct(&WorkingState.PostProcessSettings, &Profile->PostProcessSettings, PPF_None)
+				|| !AreShowFlagSettingsSemanticallyEqual(WorkingState.ShowFlagSettings, Profile->ShowFlagSettings));
 		FScopedTransaction Transaction(LOCTEXT("ResetViewportProfile", "Reset Viewport Profile"), bShouldRecordReset);
 		if (bShouldRecordReset)
 		{
 			Modify();
 		}
 #endif
-		RestoreAuthoredPostProcessSettings();
+		RestoreAuthoredPreviewSettings();
 	}
 	ApplyToViewport();
-	NotifyChanged();
+	if (bHadChanges)
+	{
+		NotifyChanged();
+	}
 }
 
 void UCharacterEditViewportProfileTool::Shutdown()
@@ -237,11 +466,12 @@ void UCharacterEditViewportProfileTool::Shutdown()
 	}
 	if (ViewportController)
 	{
+		ViewportController->SetShowFlagOverrideChangedCallback(TFunction<void(const FString&, bool)>());
 		ViewportController->RestoreViewportSettings();
 		ViewportController = nullptr;
 	}
 	Config = nullptr;
-	PostProcessSettings = FPostProcessSettings();
+	WorkingState = FCharacterEditViewportProfileWorkingState();
 	AppliedProfileName = NAME_None;
 	bInitialized = false;
 	bShutDown = true;
@@ -254,7 +484,7 @@ void UCharacterEditViewportProfileTool::Shutdown()
 void UCharacterEditViewportProfileTool::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
-	if (bInitialized && PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UCharacterEditViewportProfileTool, PostProcessSettings))
+	if (bInitialized && PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UCharacterEditViewportProfileTool, WorkingState))
 	{
 		ApplyPostProcessSettings();
 		NotifyChanged();
@@ -271,6 +501,7 @@ void UCharacterEditViewportProfileTool::PostEditUndo()
 	{
 		UObject::PostEditUndo();
 		ApplyPostProcessSettings();
+		ApplyShowFlagSettings();
 		NotifyChanged();
 	}
 	else
@@ -302,17 +533,30 @@ FName UCharacterEditViewportProfileTool::ResolveProfileName(FName InProfileName)
 		? Config->DefaultProfileName : NAME_None;
 }
 
-void UCharacterEditViewportProfileTool::RestoreAuthoredPostProcessSettings()
+void UCharacterEditViewportProfileTool::RestoreAuthoredPreviewSettings()
 {
 	const FCharacterEditViewportProfile* Profile = GetActiveProfile();
-	PostProcessSettings = Profile ? Profile->PostProcessSettings : FPostProcessSettings();
+	WorkingState.PostProcessSettings = Profile ? Profile->PostProcessSettings : FPostProcessSettings();
+	WorkingState.ShowFlagSettings.Reset();
+	if (Profile)
+	{
+		TryNormalizeShowFlagSettings(Profile->ShowFlagSettings, WorkingState.ShowFlagSettings, false);
+	}
 }
 
 void UCharacterEditViewportProfileTool::ApplyPostProcessSettings()
 {
 	if (bInitialized && ViewportController && GetActiveProfile())
 	{
-		ViewportController->SetPostProcessSettings(PostProcessSettings);
+		ViewportController->SetPostProcessSettings(WorkingState.PostProcessSettings);
+	}
+}
+
+void UCharacterEditViewportProfileTool::ApplyShowFlagSettings()
+{
+	if (bInitialized && ViewportController && GetActiveProfile())
+	{
+		ViewportController->ApplyShowFlagOverrides(WorkingState.ShowFlagSettings);
 	}
 }
 
@@ -327,7 +571,8 @@ void UCharacterEditViewportProfileTool::ApplyToViewport()
 	{
 		ViewportController->SetTextureStreamingBoost(GetTextureStreamingBoost());
 		FCharacterEditViewportProfile PreviewProfile = *Profile;
-		PreviewProfile.PostProcessSettings = PostProcessSettings;
+		PreviewProfile.PostProcessSettings = WorkingState.PostProcessSettings;
+		PreviewProfile.ShowFlagSettings = WorkingState.ShowFlagSettings;
 		ViewportController->ApplyViewportProfile(PreviewProfile);
 	}
 	else

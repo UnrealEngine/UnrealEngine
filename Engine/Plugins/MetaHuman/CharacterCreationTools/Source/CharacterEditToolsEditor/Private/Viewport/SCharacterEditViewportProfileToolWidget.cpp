@@ -35,7 +35,7 @@ void SCharacterEditViewportProfileToolWidget::Construct(const FArguments& InArgs
 		const FProperty& RootProperty = InPropertyAndParent.ParentProperties.IsEmpty()
 			? InPropertyAndParent.Property
 			: *InPropertyAndParent.ParentProperties.Last();
-		return RootProperty.GetFName() == FName(TEXT("PostProcessSettings"));
+		return RootProperty.GetFName() == FName(TEXT("WorkingState"));
 	}));
 	RefreshProfileOptions();
 
