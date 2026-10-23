@@ -32,6 +32,7 @@
 #include "Navigation/SWidgetDesignerNavigation.h"
 
 #include "ClassIconFinder.h"
+#include "ToolMenus.h"
 
 #include "ISettingsModule.h"
 #include "SequencerSettings.h"
@@ -40,6 +41,7 @@
 #include "BlueprintEditorModule.h"
 #include "PropertyEditorModule.h"
 #include "Customizations/DynamicEntryBoxDetails.h"
+#include "Customizations/FieldNotifyDataAssetDetails.h"
 #include "Customizations/IBlueprintWidgetCustomizationExtender.h"
 #include "Customizations/ListViewBaseDetails.h"
 #include "Customizations/UIComponentCustomizationExtender.h"
@@ -155,7 +157,8 @@ public:
 		PropertyModule.RegisterCustomClassLayout(TEXT("DynamicEntryBox"), FOnGetDetailCustomizationInstance::CreateStatic(&FDynamicEntryBoxDetails::MakeInstance));
 		PropertyModule.RegisterCustomClassLayout(TEXT("ListViewBase"), FOnGetDetailCustomizationInstance::CreateStatic(&FListViewBaseDetails::MakeInstance));
 		PropertyModule.RegisterCustomClassLayout(TEXT("WidgetBlueprint"), FOnGetDetailCustomizationInstance::CreateStatic(&FWidgetThumbnailCustomization::MakeInstance));
-	
+		PropertyModule.RegisterCustomClassLayout(TEXT("FieldNotifyDataAsset"), FOnGetDetailCustomizationInstance::CreateStatic(&FFieldNotifyDataAssetDetails::MakeInstance));
+
 		GraphPanelPinFactory = MakeShared<FUMGGraphPanelPinFactory>();
 		FEdGraphUtilities::RegisterVisualPinFactory(GraphPanelPinFactory);
 
@@ -231,7 +234,11 @@ public:
 			PropertyModule->UnregisterCustomClassLayout(TEXT("DynamicEntryBox"));
 			PropertyModule->UnregisterCustomClassLayout(TEXT("ListViewBase"));
 			PropertyModule->UnregisterCustomClassLayout(TEXT("WidgetBlueprint"));
+			PropertyModule->UnregisterCustomClassLayout(TEXT("FieldNotifyDataAsset"));
 		}
+
+		// Menu entries registered under this module's name bind functions that unload with it.
+		UToolMenus::UnregisterOwner(UE_MODULE_NAME);
 
 		if (UObjectInitialized() && !IsEngineExitRequested())
 		{
