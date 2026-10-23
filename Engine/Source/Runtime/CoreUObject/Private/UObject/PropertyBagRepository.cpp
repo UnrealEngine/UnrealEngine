@@ -1181,6 +1181,60 @@ UStruct* FPropertyBagRepository::FindOrCreatePropertyBagPlaceholderType(UObject*
 	return PlaceholderType;
 }
 
+UClass* FPropertyBagRepository::FindOrCreatePropertyBagPlaceholderSuperClass(TNotNull<const UClass*> OldClass, const TMap<UClass*, UClass*>& OldToNewClassMap)
+{
+	UStruct* SuperStruct = OldClass->GetSuperStruct();
+	if (UClass* SuperClass = Cast<UClass>(SuperStruct))
+	{
+		if (!SuperClass->HasAnyClassFlags(CLASS_NewerVersionExists))
+		{
+			return SuperClass;
+		}
+		if (UClass*const * FoundNewSuperClass = OldToNewClassMap.Find(SuperClass))
+		{
+			SuperClass = *FoundNewSuperClass;
+			if (CanCreatePropertyBagPlaceholderSuperType(SuperClass))
+			{
+				return SuperClass;
+			}
+		}
+
+#if WITH_EDITOR
+		const FTopLevelAssetPath ClassPath = SuperClass->GetReinstancedClassPathName();
+		if (ClassPath.IsValid())
+		{
+			// A live class at the old super's original path means the class exists again (for example, deleted and later
+			// re-added) even though OldToNewClassMap has no entry for it.
+			// Placeholders are only for classes that no longer exist.
+			UClass* ExistingSuperClass = FindObject<UClass>(ClassPath);
+			if (IsValid(ExistingSuperClass)
+				&& !ExistingSuperClass->HasAnyClassFlags(CLASS_NewerVersionExists)
+				&& !IsPropertyBagPlaceholderType(ExistingSuperClass))
+			{
+				return CanCreatePropertyBagPlaceholderSuperType(ExistingSuperClass) ? ExistingSuperClass : UObject::StaticClass();
+			}
+			if (const FString PackageName = ClassPath.GetPackageName().ToString(); PackageName != TEXT("None"))
+			{
+				UPackage* Package = FindPackage(nullptr, *PackageName);
+				if (!Package)
+				{
+					Package = CreatePackage(*PackageName);
+					Package->SetPackageFlags(PKG_InMemoryOnly);
+				}
+				UClass* SuperSuperClass = FindOrCreatePropertyBagPlaceholderSuperClass(SuperClass, OldToNewClassMap);
+				UClass* Result = CastChecked<UClass>(FindOrCreatePropertyBagPlaceholderType(
+					Package, SuperClass->GetClass(), ClassPath.GetAssetName(), SuperClass->GetFlags() & ~RF_Transient, SuperSuperClass));
+				if (CanCreatePropertyBagPlaceholderSuperType(Result))
+				{
+					return Result;
+				}
+			}
+		}
+#endif // WITH_EDITOR
+	}
+	return UObject::StaticClass();
+}
+
 UObject* FPropertyBagRepository::FindFirstInstanceThatNeedsFixup(const UClass* Class)
 {
 	UObject* FoundInstance = nullptr;

@@ -3928,15 +3928,7 @@ bool FSolarisEditorModule::DoReferencesToOutdatedClassesExist()
 								{
 									if (UPackage* DeadClassPackage = FindPackage(nullptr, *DeadClassPath.GetPackageName().ToString()))
 									{
-										UClass* SuperClass = UObject::StaticClass();
-										for (UStruct* It = DeadClass->GetSuperStruct(); It; It = It->GetSuperStruct())
-										{
-											if (UE::CanCreatePropertyBagPlaceholderSuperType(It) && It->IsA<UClass>())
-											{
-												SuperClass = Cast<UClass>(It);
-												break;
-											}
-										}
+										UClass* SuperClass = UE::FPropertyBagRepository::FindOrCreatePropertyBagPlaceholderSuperClass(DeadClass);
 
 										ReplacementClass = CastChecked<UVerseClass>(UE::FPropertyBagRepository::FindOrCreatePropertyBagPlaceholderType(
 											DeadClassPackage, DeadClass->GetClass(), DeadClassPath.GetAssetName(), DeadClass->GetFlags() & ~RF_Transient, SuperClass));

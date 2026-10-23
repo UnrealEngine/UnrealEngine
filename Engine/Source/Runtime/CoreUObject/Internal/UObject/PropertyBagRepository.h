@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Misc/NotNull.h"
 #include "Misc/TransactionallySafeCriticalSection.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
@@ -206,6 +207,25 @@ public:
 	{
 		return Cast<UClass>(FindOrCreatePropertyBagPlaceholderType(Outer, Class, Name, Flags, T::StaticClass()));
 	}
+
+	/**
+	 * Find or create the super class for a placeholder that stands in for OldClass, a class with no current version.
+	 * The placeholder for OldClass itself is not created here; pass the result as SuperStruct to
+	 * FindOrCreatePropertyBagPlaceholderType.
+	 *
+	 * Uses the first of these that exists:
+	 * 1. OldClass's super, if it is current.
+	 * 2. The recompiled version of the out-of-date super in OldToNewClassMap.
+	 * 3. The live class at the out-of-date super's original path.
+	 * 4. A placeholder found or created at that path, whose own super is resolved the same way.
+	 *
+	 * @param OldClass			The class the placeholder stands in for.
+	 * @param OldToNewClassMap	Recompiled versions of out-of-date classes, when called during reinstancing.
+	 *
+	 * @return The super class found by the steps above. UObject is the fallback when no step finds a class that can
+	 *         serve as a placeholder's super.
+	 */
+	static COREUOBJECT_API UClass* FindOrCreatePropertyBagPlaceholderSuperClass(TNotNull<const UClass*> OldClass, const TMap<UClass*, UClass*>& OldToNewClassMap = {});
 
 private:
 	void Lock() const { CriticalSection.Lock(); }

@@ -3631,58 +3631,6 @@ FObjectInstancingGraph* FBlueprintCompileReinstancer::PrePopulateInstancingGraph
 	return ReturnGraph;
 }
 
-static UClass* FindOrCreateSuperClass(const UClass* Class, const TMap<UClass*, UClass*>& OldToNewClassMap)
-{
-	UStruct* SuperStruct = Class->GetSuperStruct();
-	if (UClass* SuperClass = Cast<UClass>(SuperStruct))
-	{
-		if (!SuperClass->HasAnyClassFlags(CLASS_NewerVersionExists))
-		{
-			return SuperClass;
-		}
-		if (UClass*const * FoundNewSuperClass = OldToNewClassMap.Find(SuperClass))
-		{
-			SuperClass = *FoundNewSuperClass;
-			if (UE::CanCreatePropertyBagPlaceholderSuperType(SuperClass))
-			{
-				return SuperClass;
-			}
-		}
-
-		const FTopLevelAssetPath ClassPath = SuperClass->GetReinstancedClassPathName();
-		if (ClassPath.IsValid())
-		{
-			// A live class at the old super's original path means the class exists again (for example, deleted and later
-			// re-added) even though OldToNewClassMap has no entry for it.
-			// Placeholders are only for classes that no longer exist.
-			UClass* ExistingSuperClass = FindObject<UClass>(ClassPath);
-			if (IsValid(ExistingSuperClass)
-				&& !ExistingSuperClass->HasAnyClassFlags(CLASS_NewerVersionExists)
-				&& !UE::FPropertyBagRepository::IsPropertyBagPlaceholderType(ExistingSuperClass))
-			{
-				return UE::CanCreatePropertyBagPlaceholderSuperType(ExistingSuperClass) ? ExistingSuperClass : UObject::StaticClass();
-			}
-			if (const FString PackageName = ClassPath.GetPackageName().ToString(); PackageName != TEXT("None"))
-			{
-				UPackage* Package = FindPackage(nullptr, *PackageName);
-				if (!Package)
-				{
-					Package = CreatePackage(*PackageName);
-					Package->SetPackageFlags(PKG_InMemoryOnly);
-				}
-				UClass* SuperSuperClass = FindOrCreateSuperClass(SuperClass, OldToNewClassMap);
-				UClass* Result = CastChecked<UClass>(UE::FPropertyBagRepository::FindOrCreatePropertyBagPlaceholderType(
-					Package, SuperClass->GetClass(), ClassPath.GetAssetName(), SuperClass->GetFlags() & ~RF_Transient, SuperSuperClass));
-				if (UE::CanCreatePropertyBagPlaceholderSuperType(Result))
-				{
-					return Result;
-				}
-			}
-		}
-	}
-	return UObject::StaticClass();
-}
-
 void FBlueprintCompileReinstancer::PreCreateSubObjectsForReinstantiation_Inner(
 	const TSet<UObject*>* OldInstancedSubObjects, 
 	const TMap<UClass*, UClass*>& OldToNewClassMap, 
@@ -3776,7 +3724,7 @@ void FBlueprintCompileReinstancer::PreCreateSubObjectsForReinstantiation_Inner(
 							}
 							else if (UPackage* OldSubObjectClassPackage = FindPackage(nullptr, *OldSubObjectClassPath.GetPackageName().ToString()))
 							{
-								UClass* SuperClass = FindOrCreateSuperClass(OldSubObjectClass, OldToNewClassMap);
+								UClass* SuperClass = UE::FPropertyBagRepository::FindOrCreatePropertyBagPlaceholderSuperClass(OldSubObjectClass, OldToNewClassMap);
 
 								SubObjectClass = CastChecked<UClass>(UE::FPropertyBagRepository::FindOrCreatePropertyBagPlaceholderType(
 									OldSubObjectClassPackage, OldSubObjectClass->GetClass(), OldSubObjectClassPath.GetAssetName(), OldSubObjectClass->GetFlags() & ~RF_Transient, SuperClass));
