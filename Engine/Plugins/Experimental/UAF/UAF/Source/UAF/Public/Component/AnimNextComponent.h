@@ -361,6 +361,10 @@ public:
 
 	TConstStructView<FUAFSystemFactoryAsset> GetAssetData() const { return AssetData; }
 
+	// Returns the skeletal mesh component this component outputs to.
+	// Resolves it on demand if called before registration has cached it (e.g. from components bound while the system is allocated).
+	UAF_API USkeletalMeshComponent* GetOutputSkeletalMeshComponent() const;
+
 	// can only be called when component is not registered
 	UAF_API void SetAsset(TInstancedStruct<FUAFSystemFactoryAsset>&& AssetData);
 

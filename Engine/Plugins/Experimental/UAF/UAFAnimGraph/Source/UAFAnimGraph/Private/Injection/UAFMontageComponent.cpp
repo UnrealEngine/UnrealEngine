@@ -264,8 +264,9 @@ void FUAFMontageComponent::OnBindToInstance()
 				UE_LOGF(LogAnimation, Warning, "FUAFMontageComponent: Could not setup montage tick function - Owner of UAF Component [%ls] is not valid.", *UAFComponent->GetName());
 				return;
 			}
-
-			USkeletalMeshComponent* SkelMeshComponent = UAFActor->FindComponentByClass<USkeletalMeshComponent>();
+				
+			// The system output component only caches its mesh component once the system executes, so ask the UAF component directly.
+			USkeletalMeshComponent* SkelMeshComponent = UAFComponent->GetOutputSkeletalMeshComponent();
 			if (!SkelMeshComponent || SkelMeshComponent->bEnableAnimation)
 			{
 				UE_LOGF(LogAnimation, Warning, "FUAFMontageComponent: Could not setup montage tick function - [%ls] does not have a valid SkeletalMeshComponent or Animations are not disabled.", *UAFActor->GetName());
