@@ -1119,7 +1119,7 @@ void FSlateRHIRenderer::DrawWindowViewport_RenderThread(
 				OutputExtent,
 				GetSlateRecommendedColorFormat(),
 				FClearValueBinding::Transparent,
-				ETextureCreateFlags::ShaderResource | ETextureCreateFlags::RenderTargetable | WriteMaskFlags),
+				ETextureCreateFlags::ShaderResource | ETextureCreateFlags::RenderTargetable | WriteMaskFlags | ETextureCreateFlags::FastVRAM),
 			TEXT("CompositeUIWithSceneHDRTexture"));
 
 		// Force a clear of the UI elements texture to black
