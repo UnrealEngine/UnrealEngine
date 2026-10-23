@@ -13,6 +13,10 @@
 //----------------------------------------------------------------------//
 TSharedPtr<FMassRenderStateHelper> FMassRenderStateFragmentBase::ReleaseRenderStateHelper()
 {
+	if (RenderStateHelper)
+	{
+		RenderStateHelper->OnReleased();
+	}
 	return MoveTemp(RenderStateHelper);
 }
 
@@ -28,6 +32,10 @@ FMassRenderStateHelper::FMassRenderStateHelper(const FMassEntityHandle InEntityH
 UWorld* FMassRenderStateHelper::GetWorld() const
 {
 	return GetEntityManager().GetWorld();
+}
+
+void FMassRenderStateHelper::OnReleased()
+{
 }
 
 FSceneInterface* FMassRenderStateHelper::GetScene() const

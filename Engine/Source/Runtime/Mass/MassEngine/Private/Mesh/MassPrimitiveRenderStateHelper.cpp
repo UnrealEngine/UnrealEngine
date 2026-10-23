@@ -3,6 +3,7 @@
 #include "Mesh/MassPrimitiveRenderStateHelper.h"
 
 #include "Async/TaskGraphInterfaces.h"
+#include "ContentStreaming.h"
 #include "Elements/Framework/TypedElementHandle.h"
 #include "Engine/World.h"
 #include "Mass/EntityFragments.h"
@@ -33,6 +34,12 @@ FMassPrimitiveRenderStateHelper::FMassPrimitiveRenderStateHelper(const FMassEnti
 {
 	// Copying data from fragment as scene proxy descriptors take a view on this array
 	CustomPrimitiveData = RenderPrimitiveFragment.CustomPrimitiveData;
+}
+
+FMassPrimitiveRenderStateHelper::~FMassPrimitiveRenderStateHelper()
+{
+	// FMassRenderStateFragmentBase::ReleaseRenderStateHelper detaches the helper through OnReleased.
+	ensureMsgf(!StreamingState.IsAttachedToStreamingManager(), TEXT("Mass render state helper destroyed while still attached to the render asset streamer."));
 }
 
 const FMassRenderPrimitiveFragment& FMassPrimitiveRenderStateHelper::GetRenderPrimitiveFragment() const
@@ -139,7 +146,7 @@ void FMassPrimitiveRenderStateHelper::UpdateTransform()
 	SceneDesc.AttachmentRootPosition = GetTransform().GetTranslation();
 	// Published as they stand: a kind whose bounds depend on the transform refreshes them in RefreshFromFragments, which ApplyChanges runs first.
 	SceneDesc.LocalBounds = RenderPrimitiveFragment.LocalBounds;
-	SceneDesc.Bounds = GetBounds();
+	SceneDesc.Bounds = GetFragmentWorldBounds();
 
 	Scene->UpdatePrimitiveTransform(&SceneDesc);
 }
@@ -190,8 +197,7 @@ void FMassPrimitiveRenderStateHelper::InitializeSceneProxyDescDynamicProperties(
 	SceneProxyDesc.RuntimeVirtualTextures = reinterpret_cast<TArrayView<URuntimeVirtualTexture*>&>(RuntimeVirtualTextures); // ugly cast, but just making it work for now. It would mean to change the SceneProxyDesc to fix this.
 	SceneProxyDesc.bUsePSOPrecacheFallbackMaterial = UsePSOPrecacheFallbackMaterial();
 #if MESH_DRAW_COMMAND_STATS
-	static FName NAME_FastGeoPrimitiveComponent(TEXT("FastGeoPrimitiveComponent"));
-	SceneProxyDesc.MeshDrawCommandStatsCategory = NAME_FastGeoPrimitiveComponent;
+	SceneProxyDesc.MeshDrawCommandStatsCategory = GetMeshDrawCommandStatsCategory();
 #endif // MESH_DRAW_COMMAND_STATS
 	//check(SceneProxyDesc.bIsInstancedStaticMesh == (this->IsA<FFastGeoInstancedStaticMeshComponent>() || this->IsA<FFastGeoProceduralISMComponent>()));
 	UpdateVisibility();
@@ -213,7 +219,7 @@ FPrimitiveSceneDesc FMassPrimitiveRenderStateHelper::BuildSceneDesc()
 	SceneDesc.RenderMatrix = GetRenderMatrix();
 	SceneDesc.AttachmentRootPosition = GetTransform().GetTranslation();
 	SceneDesc.LocalBounds = RenderPrimitiveFragment.LocalBounds;
-	SceneDesc.Bounds = GetBounds();
+	SceneDesc.Bounds = GetFragmentWorldBounds();
 	SceneDesc.Mobility = SceneProxyDesc.Mobility;
 
 	return SceneDesc;
@@ -248,6 +254,8 @@ void FMassPrimitiveRenderStateHelper::CreateRenderState(FRegisterComponentContex
 		Scene->AddPrimitive(&Desc);
 
 		ProxyState = EProxyCreationState::Created;
+
+		NotifyStreamingPrimitiveUpdated();
 	}
 	else if (Error == EMassSceneProxyCreationError::WaitingPSOs)
 	{
@@ -267,6 +275,11 @@ FString FMassPrimitiveRenderStateHelper::GetName() const
 FString FMassPrimitiveRenderStateHelper::GetFullName() const
 {
 	return GetFullNameSafe(GetEntityManager().GetOwner());
+}
+
+void FMassPrimitiveRenderStateHelper::OnReleased()
+{
+	DetachFromStreamingManager();
 }
 
 void FMassPrimitiveRenderStateHelper::DestroyRenderState(FMassDestroyRenderStateContext* Context)
@@ -450,7 +463,9 @@ bool FMassPrimitiveRenderStateHelper::IsUnreachable() const
 
 bool FMassPrimitiveRenderStateHelper::IsStaticMobility() const
 {
-	return true;
+	// As the component path: the streamer then checks every async read of the published bounds for coherence,
+	// and the answer stays off the entity manager, which the streamer's async refresh task must not reach.
+	return false;
 }
 
 bool FMassPrimitiveRenderStateHelper::IsMipStreamingForced() const
@@ -512,8 +527,45 @@ FTransform FMassPrimitiveRenderStateHelper::GetTransform() const
 
 const FBoxSphereBounds& FMassPrimitiveRenderStateHelper::GetBounds() const
 {
+	return SceneDesc.Bounds;
+}
+
+const FBoxSphereBounds& FMassPrimitiveRenderStateHelper::GetFragmentWorldBounds() const
+{
 	const FMassRenderPrimitiveFragment& RenderPrimitiveFragment = GetRenderPrimitiveFragment();
 	return RenderPrimitiveFragment.WorldBounds;
+}
+
+FName FMassPrimitiveRenderStateHelper::GetMeshDrawCommandStatsCategory() const
+{
+	static const FName NAME_FMassPrimitiveRenderStateHelper(TEXT("FMassPrimitiveRenderStateHelper"));
+	return NAME_FMassPrimitiveRenderStateHelper;
+}
+
+bool FMassPrimitiveRenderStateHelper::HasStreamableRenderAssets() const
+{
+	return false;
+}
+
+void FMassPrimitiveRenderStateHelper::NotifyStreamingPrimitiveUpdated() const
+{
+	// Skipped while the primitive waits in the streamer's pending list.
+	if (HasStreamableRenderAssets() && !StreamingState.IsIgnoreStreamingManagerUpdate())
+	{
+		if (FStreamingManagerCollection* Collection = IStreamingManager::Get_Concurrent())
+		{
+			Collection->NotifyPrimitiveUpdated_Concurrent(this);
+		}
+	}
+}
+
+void FMassPrimitiveRenderStateHelper::DetachFromStreamingManager()
+{
+	if (StreamingState.IsAttachedToStreamingManager())
+	{
+		check(IsInGameThread());
+		IStreamingManager::Get().NotifyPrimitiveDetached(this);
+	}
 }
 
 void FMassPrimitiveRenderStateHelper::GetPrimitiveStats(FPrimitiveStats& PrimitiveStats) const
@@ -755,11 +807,10 @@ FPrimitiveSceneProxy* FMassPrimitiveRenderStateHelper::CreateSceneProxy()
 }
 
 //
-// Functions below here added for use in streamer, which is not used by FastGeo. These functions may not get used.
-static FRenderAssetOwnerStreamingState GFastGeoStreamingStateStub;
+// The primitive kinds that stream an asset override GetStreamingRenderAssetInfo.
 FRenderAssetOwnerStreamingState& FMassPrimitiveRenderStateHelper::GetStreamingState() const
 {
-	return GFastGeoStreamingStateStub;
+	return StreamingState;
 }
 
 ULevel* FMassPrimitiveRenderStateHelper::GetComponentLevel() const

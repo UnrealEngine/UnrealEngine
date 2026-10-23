@@ -77,6 +77,13 @@ struct FMassVisualizationMeshFragment : public FMassConstSharedFragment
 	int32 WorldPositionOffsetDisableDistance = 0;
 	UPROPERTY(VisibleAnywhere, Category = Mesh)
 	float NanitePixelProgrammableDistance = 0.0f;
+	/**
+	 * The category the proxy reports to the mesh draw command stats, as UPrimitiveComponent::SetMeshDrawCommandStatsCategory sets it.
+	 * None reports the Mass primitive default.
+	 * Not carried by the ISM component descriptor.
+	 */
+	UPROPERTY(VisibleAnywhere, Category = Mesh)
+	FName MeshDrawCommandStatsCategory;
 	UPROPERTY(VisibleAnywhere, Category = Mesh)
 	uint8 HiddenInGame : 1 = false;
 	UPROPERTY(VisibleAnywhere, Category = Mesh)

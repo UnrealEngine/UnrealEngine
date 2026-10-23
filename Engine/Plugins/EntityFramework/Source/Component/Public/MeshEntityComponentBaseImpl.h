@@ -94,7 +94,7 @@ struct FMeshEntityComponentBaseImpl
 	virtual void OnDetailModeChanged() {}
 
 #if MESH_DRAW_COMMAND_STATS
-	// Overridden by the render-aware impl; default no-op for impls without a primitive (e.g. mass).
+	// No-op for the impls that do not render.
 	virtual void SetMeshDrawCommandStatsCategory(FName InCategory) {}
 #endif // MESH_DRAW_COMMAND_STATS
 

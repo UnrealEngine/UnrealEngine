@@ -33,6 +33,10 @@ struct FMeshEntityComponentImpl_Mass : public FMeshEntityComponentBaseImpl
 	virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 	virtual void FlushCustomPrimitiveDataToScene() override;
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+#if MESH_DRAW_COMMAND_STATS
+	/** Republishes the visualization fragment with the category, which rebuilds the proxy with it. */
+	virtual void SetMeshDrawCommandStatsCategory(FName InCategory) override;
+#endif // MESH_DRAW_COMMAND_STATS
 
 	/**
 	 * Nulls every entry of a slot-aligned material snapshot that still holds the default surface material, so the
@@ -65,6 +69,9 @@ private:
 	/** Returns whether the visualization or override-materials fragment differed from the live value; true while the entity is not live. */
 	bool SetupVisualizationMeshFragment(TNotNull<verse::entity*> Entity, TNotNull<verse::mesh_component*> Component);
 
+	/** Whether a MeshDrawCommandStats category is set, which an ISM group cannot report per entity. */
+	bool HasMeshDrawCommandStatsCategory() const;
+
 	/** Graphics bounds of the static mesh asset transformed into the given space; a zero bound at the transform location when the asset is not a static mesh. */
 	FBoxSphereBounds ComputeBounds(const FTransform& LocalToWorld) const;
 
@@ -90,6 +97,11 @@ private:
 
 	// One warning per component for custom primitive data written to an ISM-batched entity (see FlushCustomPrimitiveDataToScene).
 	bool bWarnedCustomPrimitiveDataOnISM = false;
+
+#if MESH_DRAW_COMMAND_STATS
+	/** The category set through SetMeshDrawCommandStatsCategory, staged in every visualization fragment this impl publishes. */
+	FName MeshDrawCommandStatsCategory;
+#endif // MESH_DRAW_COMMAND_STATS
 
 #if WITH_EDITOR
 	bool bRenderAsSelected = false;

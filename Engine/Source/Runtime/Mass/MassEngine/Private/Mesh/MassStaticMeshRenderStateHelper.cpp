@@ -3,6 +3,7 @@
 #include "Mesh/MassStaticMeshRenderStateHelper.h"
 
 #include "Engine/StaticMesh.h"
+#include "Engine/TextureStreamingTypes.h"
 #include "Mass/EntityFragments.h"
 #include "Mass/EntityManager.h"
 #include "Mesh/MassEngineMeshFragments.h"
@@ -272,6 +273,62 @@ void FMassBaseStaticMeshRenderStateHelper::DestroyRenderState(FMassDestroyRender
 IPrimitiveComponent* FMassBaseStaticMeshRenderStateHelper::GetPrimitiveComponentInterface()
 {
 	return this;
+}
+
+void FMassBaseStaticMeshRenderStateHelper::GetStreamingRenderAssetInfo(FStreamingTextureLevelContext& LevelContext, TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamingRenderAssets) const
+{
+	// Reads the desc through the entity manager, so it must not run from the streamer's async tasks.
+	// The bounds are the published copy.
+	checkf(IsInGameThread() || IsInParallelGameThread(), TEXT("GetStreamingRenderAssetInfo reads Mass fragments and must run on the game thread or in a ParallelFor that blocks it."));
+	UStaticMesh* StaticMesh = GetStaticMesh();
+	if (!StaticMesh || StaticMesh->IsCompiling() || !(StaticMesh->HasValidRenderData() || StaticMesh->HasValidNaniteData()))
+	{
+		return;
+	}
+
+	// An ISM group with no live instance publishes empty bounds, which UInstancedStaticMeshComponent skips the same way.
+	const FBoxSphereBounds& Bounds = GetBounds();
+	if (Bounds.SphereRadius <= 0.f)
+	{
+		return;
+	}
+
+	const int32 NumMaterials = StaticMesh->GetStaticMaterials().Num();
+	for (int32 MaterialIndex = 0; MaterialIndex < NumMaterials; ++MaterialIndex)
+	{
+		FPrimitiveMaterialInfo MaterialData;
+		MaterialData.Material = GetMaterial(MaterialIndex, false);
+		MaterialData.UVChannelData = StaticMesh->GetUVChannelData(MaterialIndex);
+		MaterialData.PackedRelativeBox = PackedRelativeBox_Identity;
+
+		if (MaterialData.IsValid())
+		{
+			LevelContext.ProcessMaterial(Bounds, MaterialData, 1.0f, OutStreamingRenderAssets, false);
+		}
+	}
+
+	if (StaticMesh->RenderResourceSupportsStreaming() && StaticMesh->GetRenderAssetType() == EStreamableRenderAssetType::StaticMesh)
+	{
+		// A forced LOD requests exactly that LOD resident, encoded as a negative texel factor.
+		const int32 ForcedLodModel = GetForcedLodModel();
+		const float TexelFactor = ForcedLodModel > 0
+			? -static_cast<float>(StaticMesh->GetRenderData()->LODResources.Num() - ForcedLodModel + 1)
+			: static_cast<float>(Bounds.SphereRadius * 2.0);
+		OutStreamingRenderAssets.Emplace(StaticMesh, Bounds, TexelFactor, PackedRelativeBox_Identity, true, false);
+	}
+}
+
+FName FMassBaseStaticMeshRenderStateHelper::GetMeshDrawCommandStatsCategory() const
+{
+	const FMassVisualizationMeshFragment* VisualizationFragment = GetEntityManager().GetConstSharedFragmentDataPtr<FMassVisualizationMeshFragment>(EntityHandle);
+	return VisualizationFragment && !VisualizationFragment->MeshDrawCommandStatsCategory.IsNone()
+		? VisualizationFragment->MeshDrawCommandStatsCategory
+		: Super::GetMeshDrawCommandStatsCategory();
+}
+
+bool FMassBaseStaticMeshRenderStateHelper::HasStreamableRenderAssets() const
+{
+	return true;
 }
 
 UObject const* FMassBaseStaticMeshRenderStateHelper::AdditionalStatObject() const

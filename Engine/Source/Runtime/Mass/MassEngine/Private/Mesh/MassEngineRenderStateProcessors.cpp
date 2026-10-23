@@ -15,6 +15,7 @@
 #include "MassUpdateRenderStateContext.h"
 #include "Mesh/MassEngineMeshUtils.h"
 #include "Mesh/MassRenderStateHelper.h"
+#include "Misc/CoreDelegates.h"
 #include "Misc/Optional.h"
 #include "RenderDeferredCleanup.h"
 #include "RenderingThread.h"
@@ -38,6 +39,82 @@ namespace UE::MassEngine::RenderState::Private
 
 	private:
 		TArray<TSharedPtr<FMassRenderStateHelper>> Helpers;
+	};
+
+	// Holds released helpers until the end of the frame after their release, then hands them to BeginCleanup.
+	// The render asset streamer's async refresh task can still dereference a detached primitive until the next streamer tick waits on it,
+	// and FlushRenderingCommands runs the BeginCleanup fence without waiting on that task.
+	// The lifetime diagram on FMassPrimitiveRenderStateHelper::HasStreamableRenderAssets shows the frame ordering.
+	class FMassRenderStateHelperReleaseQueue
+	{
+	public:
+		static FMassRenderStateHelperReleaseQueue& Get()
+		{
+			static FMassRenderStateHelperReleaseQueue Instance;
+			return Instance;
+		}
+
+		void Enqueue(TArray<TSharedPtr<FMassRenderStateHelper>>&& Helpers)
+		{
+			check(IsInGameThread());
+			// No further FCoreDelegates::OnEndFrame may come once the engine exits, and a commandlet never broadcasts it.
+			if (bEngineExiting || IsEngineExitRequested() || IsRunningCommandlet())
+			{
+				BeginCleanup(new FMassRenderStateHelperCleanup(MoveTemp(Helpers)));
+				return;
+			}
+
+			if (!EndFrameHandle.IsValid())
+			{
+				EndFrameHandle = FCoreDelegates::OnEndFrame.AddRaw(this, &FMassRenderStateHelperReleaseQueue::ReleaseExpiredBatches);
+				EnginePreExitHandle = FCoreDelegates::OnEnginePreExit.AddRaw(this, &FMassRenderStateHelperReleaseQueue::ReleaseAllOnEngineExit);
+			}
+
+			if (Batches.IsEmpty() || Batches.Last().Frame != GFrameCounter)
+			{
+				Batches.Add({GFrameCounter, MoveTemp(Helpers)});
+			}
+			else
+			{
+				Batches.Last().Helpers.Append(MoveTemp(Helpers));
+			}
+		}
+
+	private:
+		struct FBatch
+		{
+			uint64 Frame = 0;
+			TArray<TSharedPtr<FMassRenderStateHelper>> Helpers;
+		};
+
+		void ReleaseExpiredBatches()
+		{
+			int32 NumExpired = 0;
+			while (NumExpired < Batches.Num() && Batches[NumExpired].Frame < GFrameCounter)
+			{
+				BeginCleanup(new FMassRenderStateHelperCleanup(MoveTemp(Batches[NumExpired].Helpers)));
+				++NumExpired;
+			}
+			Batches.RemoveAt(0, NumExpired, EAllowShrinking::No);
+		}
+
+		// The engine loop stops ticking, so the remaining helpers go to the fence, which survives shutdown.
+		void ReleaseAllOnEngineExit()
+		{
+			bEngineExiting = true;
+			for (FBatch& Batch : Batches)
+			{
+				BeginCleanup(new FMassRenderStateHelperCleanup(MoveTemp(Batch.Helpers)));
+			}
+			Batches.Reset();
+			FCoreDelegates::OnEndFrame.Remove(EndFrameHandle);
+			FCoreDelegates::OnEnginePreExit.Remove(EnginePreExitHandle);
+		}
+
+		TArray<FBatch> Batches;
+		FDelegateHandle EndFrameHandle;
+		FDelegateHandle EnginePreExitHandle;
+		bool bEngineExiting = false;
 	};
 
 	// The element types the observed operation touches, empty outside an observer execution.
@@ -400,7 +477,7 @@ void UMassDestroyRenderStateProcessor::Execute(FMassEntityManager& EntityManager
 	}
 
 	// The scene keeps a raw pointer to each primitive helper's PrimitiveSceneData until a later FScene::Update consumes the proxy removal, so the helpers must outlive it.
-	// They move to the deferred-cleanup fence below, which deletes them on the game thread once the render thread has caught up.
+	// They move to the release queue below, whose deferred-cleanup fence deletes them on the game thread once the render thread has caught up.
 	// Light and sprite helpers ride the same fence.
 	// The delay costs them nothing.
 	TArray<TSharedPtr<FMassRenderStateHelper>> HelpersPendingRelease;
@@ -439,7 +516,7 @@ void UMassDestroyRenderStateProcessor::Execute(FMassEntityManager& EntityManager
 	{
 		// Narrows the dangling window rather than closing it: the FPrimitiveSceneInfo holding the raw pointer survives until the next FScene::Update,
 		// which this fence does not run. Closing it means moving the payload out of the helper entirely, tracked separately.
-		BeginCleanup(new FMassRenderStateHelperCleanup(MoveTemp(HelpersPendingRelease)));
+		FMassRenderStateHelperReleaseQueue::Get().Enqueue(MoveTemp(HelpersPendingRelease));
 	}
 }
 

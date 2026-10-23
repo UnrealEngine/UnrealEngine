@@ -38,9 +38,11 @@ namespace UE::SceneGraphMass
 	// Custom primitive data is delivered per primitive, which an ISM group cannot represent per entity,
 	// so a mesh that uses it opts out of ISM batching.
 	// The kill switch gates the opt-out too: with support disabled nothing can be delivered, so the mesh keeps ISM batching.
-	static bool IsEligibleForISMBatching(const verse::mesh_component& Component)
+	// A MeshDrawCommandStats category is reported per proxy and the ISM group descriptor does not carry it,
+	// so a categorized mesh opts out too.
+	static bool IsEligibleForISMBatching(const verse::mesh_component& Component, const bool bHasMeshDrawCommandStatsCategory)
 	{
-		if (!UE::SceneGraphConfig::bMassAutoISMRenderingEnabled || !Cast<UStaticMesh>(Component.GetUEAsset()) || !Component.IsVisible())
+		if (!UE::SceneGraphConfig::bMassAutoISMRenderingEnabled || !Cast<UStaticMesh>(Component.GetUEAsset()) || !Component.IsVisible() || bHasMeshDrawCommandStatsCategory)
 		{
 			return false;
 		}
@@ -90,7 +92,7 @@ void FMeshEntityComponentImpl_Mass::AddToWorld()
 	// The custom primitive data usage signal is a non-empty component store;
 	// CPD-driving siblings reserve their slots during entity initialization,
 	// so the decision runs here, after every sibling initialized, and still inside the deferred Mass creation window.
-	if (UE::SceneGraphMass::IsEligibleForISMBatching(*Component))
+	if (UE::SceneGraphMass::IsEligibleForISMBatching(*Component, HasMeshDrawCommandStatsCategory()))
 	{
 		if (verse::entity* Entity = Component->GetEntity())
 		{
@@ -192,7 +194,7 @@ void FMeshEntityComponentImpl_Mass::OnVisualPropertyChanged()
 	{
 		const FMassEntityView View = UE::SceneGraphAPI::Mass::GetEntityView(Entity);
 		const bool bWasCandidate = View.IsValid() && View.HasTag<FMassRenderISMCandidateTag>();
-		const bool bShouldBeCandidate = UE::SceneGraphMass::IsEligibleForISMBatching(*Component);
+		const bool bShouldBeCandidate = UE::SceneGraphMass::IsEligibleForISMBatching(*Component, HasMeshDrawCommandStatsCategory());
 		if (bShouldBeCandidate)
 		{
 			UE::SceneGraphAPI::Mass::AddTag<FMassRenderISMCandidateTag>(Entity);
@@ -210,6 +212,33 @@ void FMeshEntityComponentImpl_Mass::OnVisualPropertyChanged()
 	{
 		UE::SceneGraphAPI::Mass::Signal(Entity, UE::Mass::Signals::MeshVisualPropertyChanged);
 	}
+}
+
+#if MESH_DRAW_COMMAND_STATS
+void FMeshEntityComponentImpl_Mass::SetMeshDrawCommandStatsCategory(const FName InCategory)
+{
+	if (MeshDrawCommandStatsCategory == InCategory)
+	{
+		return;
+	}
+
+	MeshDrawCommandStatsCategory = InCategory;
+
+	// Before the entity exists, InitializeMass stages the category with the first fragment.
+	if (GetMeshComponentChecked()->GetEntity())
+	{
+		OnVisualPropertyChanged();
+	}
+}
+#endif // MESH_DRAW_COMMAND_STATS
+
+bool FMeshEntityComponentImpl_Mass::HasMeshDrawCommandStatsCategory() const
+{
+#if MESH_DRAW_COMMAND_STATS
+	return !MeshDrawCommandStatsCategory.IsNone();
+#else
+	return false;
+#endif // MESH_DRAW_COMMAND_STATS
 }
 
 bool FMeshEntityComponentImpl_Mass::IsAddedToWorld()
@@ -427,6 +456,9 @@ bool FMeshEntityComponentImpl_Mass::SetupVisualizationMeshFragment(TNotNull<vers
 	// Mesh parameters
 	FMassVisualizationMeshFragment MeshFragment;
 	BuildVisualizationMeshFragment(Component, MeshFragment);
+#if MESH_DRAW_COMMAND_STATS
+	MeshFragment.MeshDrawCommandStatsCategory = MeshDrawCommandStatsCategory;
+#endif // MESH_DRAW_COMMAND_STATS
 
 	// Materials information
 	FMassOverrideMaterialsFragment OverrideMaterialsFragment;

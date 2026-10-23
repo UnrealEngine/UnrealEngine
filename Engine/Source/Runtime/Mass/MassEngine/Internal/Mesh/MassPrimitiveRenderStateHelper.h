@@ -14,6 +14,7 @@
 #include "PrimitiveSceneInfoData.h"
 #include "PSOPrecacheValidation.h"
 #include "SceneTypes.h"
+#include "Streaming/RenderAssetOwnerStreamingState.h"
 
 struct FPrimitiveSceneProxyDesc;
 struct FPrimitiveSceneDesc;
@@ -37,7 +38,7 @@ public:
 	using Super = FMassRenderStateHelper;
 
 	UE_API FMassPrimitiveRenderStateHelper(FMassEntityHandle InEntityHandle, TNotNull<FMassEntityManager*> InEntityManager, const FMassRenderPrimitiveFragment& RenderPrimitiveFragment);
-	virtual ~FMassPrimitiveRenderStateHelper() override = default;
+	UE_API virtual ~FMassPrimitiveRenderStateHelper() override;
 
 	TConstArrayView<URuntimeVirtualTexture*> GetRuntimeVirtualTextures() const;
 	bool IsFirstPersonRelevant() const;
@@ -110,6 +111,11 @@ public:
 	UE_API virtual EMassRenderStateApplyResult ApplyChanges(EMassRenderStateChange Changes, FMassUpdateRenderStateContext& Context) override;
 	UE_API virtual void DestroyRenderState(FMassDestroyRenderStateContext* Context) override;
 	/**
+	 * Detaches from the render asset streamer.
+	 * The streamer keeps the primitive across proxy rebuilds, as it keeps a component across render state recreation.
+	 */
+	UE_API virtual void OnReleased() override;
+	/**
 	 * Destroys the proxy within the calling frame and clears the created tag,
 	 * then raises RenderStateDirty so the dirty pass re-arms the PSO precache.
 	 * Deferring the destruction is not safe:
@@ -143,6 +149,11 @@ public:
 	UE_API virtual FString GetName() const override;
 	UE_API virtual FString GetFullName() const override;
 	UE_API virtual FTransform GetTransform() const override;
+	/**
+	 * The world bounds last published to the scene, as the component path returns its cached bounds.
+	 * The render asset streamer reads them from its async refresh task, so they must not resolve through the entity manager.
+	 * Empty until the first proxy creation publishes them.
+	 */
 	UE_API virtual const FBoxSphereBounds& GetBounds() const override;
 	UE_API virtual float GetLastRenderTimeOnScreen() const override;
 	UE_API virtual void GetPrimitiveStats(FPrimitiveStats& PrimitiveStats) const override;
@@ -189,6 +200,71 @@ protected:
 	virtual FPrimitiveSceneProxy* CreateSceneProxy(EMassSceneProxyCreationError* OutError) = 0;
 	UE_API FPrimitiveSceneDesc BuildSceneDesc();
 
+	/**
+	 * The entity's current world bounds, read from its render primitive fragment.
+	 * Game thread only.
+	 */
+	UE_API const FBoxSphereBounds& GetFragmentWorldBounds() const;
+
+	/**
+	 * The category the proxy reports to the mesh draw command stats.
+	 * FMassPrimitiveRenderStateHelper unless a kind carries a category authored on the entity.
+	 */
+	UE_API virtual FName GetMeshDrawCommandStatsCategory() const;
+
+	/**
+	 * Lifetime of a primitive in the render asset streamer, and how it stays in sync with it.
+	 *
+	 *  Game thread (Mass processors, UEngine::Tick)        Render asset streamer
+	 *  ============================================        ================================================
+	 *  CREATE
+	 *  TryCreateRenderState, proxy in the scene
+	 *    NotifyStreamingPrimitiveUpdated ---------------->  NotifyPrimitiveUpdated_Concurrent: pending list
+	 *      (kinds with HasStreamableRenderAssets only)
+	 *
+	 *  Streamer tick, inside UEngine::Tick, every frame
+	 *    EnsureCompletion of the previous async task
+	 *    IncrementalUpdate ------------------------------>  ParallelFor that blocks the game thread:
+	 *                                                         GetStreamingRenderAssetInfo, which may read
+	 *                                                         the entity manager, then pending -> attached
+	 *    start the async task --------------------------->  RefreshFull on a worker reads only GetBounds
+	 *                                                         (the published SceneDesc.Bounds), IsStaticMobility,
+	 *                                                         GetStreamingScale and GetLastRenderTimeOnScreen
+	 *
+	 *  REBUILD (dirty pass RebuildProxy, InvalidateRenderState)
+	 *    DestroyRenderState ----------------------------->  stays attached, as a component does
+	 *    TryCreateRenderState, notify again ------------->  re-read from the pending list
+	 *
+	 *  RELEASE (destroy observer, frame N)
+	 *    DestroyRenderState, ReleaseRenderStateHelper
+	 *      OnReleased, NotifyPrimitiveDetached ---------->  references nulled, removal deferred:
+	 *                                                         the running async task may still hold the pointer
+	 *    FMassRenderStateHelperReleaseQueue: batch stamped N
+	 *        |
+	 *  Streamer tick of frame N+1 at the latest --------->  that async task is complete
+	 *        |   (a release before tick N is synced at tick N, one after it at tick N+1)
+	 *  FCoreDelegates::OnEndFrame of frame N+1: batch -> BeginCleanup
+	 *        |
+	 *  Render thread drained: helper deleted on the game thread
+	 *
+	 *  An exiting engine or a commandlet broadcasts no further OnEndFrame, so its batches go straight to BeginCleanup.
+	 */
+
+	/** Whether the kind reports render assets through GetStreamingRenderAssetInfo, which gates its registration with the streamer. */
+	UE_API virtual bool HasStreamableRenderAssets() const;
+
+	/**
+	 * Hands the primitive to the render asset streamer, which attaches it as dynamic on its next update.
+	 * Called once the proxy is in the scene, as the component path does on render state creation.
+	 */
+	void NotifyStreamingPrimitiveUpdated() const;
+
+	/**
+	 * Detaches the primitive from the render asset streamer, which holds a raw pointer to it.
+	 * Game thread only.
+	 */
+	void DetachFromStreamingManager();
+
 	enum class EProxyCreationState : uint8
 	{
 		None, // Constructed/Initialized
@@ -234,6 +310,9 @@ protected:
 	// Runtime data
 	FPrimitiveSceneDesc SceneDesc;
 	FPrimitiveSceneInfoData PrimitiveSceneData{};
+
+	/** Attachment state with the render asset streamer. */
+	mutable FRenderAssetOwnerStreamingState StreamingState;
 };
 
 #undef UE_API

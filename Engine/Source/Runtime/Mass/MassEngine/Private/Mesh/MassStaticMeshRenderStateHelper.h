@@ -62,6 +62,15 @@ public:
 	virtual IPrimitiveComponent* GetPrimitiveComponentInterface() override;
 	//~ End IStaticMeshComponent interface
 
+	//~ Begin IPrimitiveComponent interface
+	/**
+	 * The mesh and the textures of its materials, over the bounds last published to the scene, as UStaticMeshComponent reports them.
+	 * No light or shadow maps: Mass meshes carry no LODData.
+	 * An ISM group reports its group bounds, as UInstancedStaticMeshComponent does.
+	 */
+	virtual void GetStreamingRenderAssetInfo(FStreamingTextureLevelContext& LevelContext, TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamingRenderAssets) const override;
+	//~ End IPrimitiveComponent interface
+
 	//~ Begin FMassPrimitiveRenderStateHelper interface
 	virtual UMaterialInterface* GetMaterial(int32 MaterialIndex) const override;
 	virtual int32 GetNumMaterials() const override;
@@ -82,6 +91,9 @@ protected:
 	virtual void InitializeSceneProxyDescDynamicProperties() override;
 	virtual FPrimitiveSceneProxy* CreateSceneProxy(EMassSceneProxyCreationError* OutError = nullptr) override;
 	virtual void DestroyRenderState(FMassDestroyRenderStateContext* Context) override;
+	/** The category authored on the entity's FMassVisualizationMeshFragment, or the primitive default when it carries none. */
+	virtual FName GetMeshDrawCommandStatsCategory() const override;
+	virtual bool HasStreamableRenderAssets() const override;
 	//~ End FMassPrimitiveRenderStateHelper interface
 
 	//~ Begin FMassMeshRenderStateHelper interface

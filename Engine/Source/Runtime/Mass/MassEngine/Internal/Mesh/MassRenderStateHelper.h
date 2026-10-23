@@ -256,6 +256,12 @@ public:
 	 */
 	virtual TNotNull<const UScriptStruct*> GetSceneProxyCreatedTagType() const = 0;
 
+	/**
+	 * Called by FMassRenderStateFragmentBase::ReleaseRenderStateHelper right before the helper is handed off for deferred deletion.
+	 * Nothing calls into the helper afterwards, so it drops every external registration that points back at it.
+	 */
+	UE_API virtual void OnReleased();
+
 	UE_API virtual UWorld* GetWorld() const;
 	UE_API virtual FSceneInterface* GetScene() const;
 

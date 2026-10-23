@@ -411,6 +411,15 @@ static const FName ForwardedFragmentFields[] =
 		"SelfShadowOnly", "CastCinematicShadow", "UseAsOccluder", "RenderInMainPass", "RenderInDepthPass", "EvaluateWorldPositionOffset",
 	};
 
+/**
+ * Fragment fields the render-state helper reads itself when it builds the desc's dynamic properties, rather than the fragment mapping.
+ * The ISM component descriptor does not carry them.
+ */
+static const FName HelperReadFragmentFields[] =
+	{
+		"MeshDrawCommandStatsCategory",
+	};
+
 /** Every reflected field of Struct appears in exactly one list, and every listed name is a field of Struct. */
 static bool CheckStructFieldsAreClassified(FAutomationTestBase& Test, const UScriptStruct& Struct, TConstArrayView<TConstArrayView<FName>> Lists)
 {
@@ -454,7 +463,7 @@ bool FMassISMGroupEntityFieldParityTest::RunTest(const FString& Parameters)
 	using namespace MassISMGroupEntityTests;
 
 	bool bPassed = CheckStructFieldsAreClassified(*this, *FISMComponentDescriptorBase::StaticStruct(), {CopiedDescriptorFields, IgnoredDescriptorFields});
-	bPassed &= CheckStructFieldsAreClassified(*this, *FMassVisualizationMeshFragment::StaticStruct(), {ForwardedFragmentFields});
+	bPassed &= CheckStructFieldsAreClassified(*this, *FMassVisualizationMeshFragment::StaticStruct(), {ForwardedFragmentFields, HelperReadFragmentFields});
 	return bPassed;
 }
 
