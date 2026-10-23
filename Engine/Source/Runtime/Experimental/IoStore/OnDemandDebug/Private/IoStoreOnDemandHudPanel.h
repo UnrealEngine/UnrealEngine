@@ -47,6 +47,12 @@ private:
 		/** Current rate limit cap, KiB/s. Shown in the numeric label. A non-positive value means uncapped. */
 		int32 CurrentCapKiBps = 0;
 
+		/** Throughput over the time the http client had requests in flight, KiB/s. Shown in the numeric label. */
+		uint32 AverageThroughputKiBps = 0;
+
+		/** Fastest single active period the hud has seen, KiB/s. Shown in the numeric label. */
+		uint32 PeakThroughputKiBps = 0;
+
 		/** Retained-history peak rounded up to a "nice" Y-axis maximum. */
 		uint32 NicePeak = 0;
 
@@ -76,6 +82,12 @@ private:
 
 	/** Sample marker read at the previous poll. The delta against the current marker is how many buckets to push. */
 	uint32 LastRecvSampleMarker = 0;
+
+	/** Active period count read at the previous poll. The http client only keeps the most recent period, so a change means a new one completed. */
+	uint32 LastActivePeriodCount = 0;
+
+	/** Fastest active period seen so far, KiB/s. */
+	uint32 PeakActiveThroughputKiBps = 0;
 
 	/** False until the first poll seeds LastRecvSampleMarker, so the pre-existing backlog is not treated as a catch-up burst. */
 	bool bHasThroughputBaseline = false;

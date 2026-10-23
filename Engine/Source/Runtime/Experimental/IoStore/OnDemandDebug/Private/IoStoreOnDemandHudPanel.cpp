@@ -823,9 +823,22 @@ FIoStoreOnDemandHudPanel::FThroughputReadout FIoStoreOnDemandHudPanel::UpdateThr
 		PeakThroughputKiBps = FMath::Max(PeakThroughputKiBps, Sample);
 	}
 
+	FOnDemandHttpActiveStats Active;
+	HttpStats.GetActiveStats(Active);
+
+	if (Active.PeriodCount != LastActivePeriodCount && Active.LastPeriodMs > 0)
+	{
+		const uint32 PeriodKiBps = uint32((uint64(Active.LastPeriodKiB) * 1000) / Active.LastPeriodMs);
+		PeakActiveThroughputKiBps = FMath::Max(PeakActiveThroughputKiBps, PeriodKiBps);
+	}
+
+	LastActivePeriodCount = Active.PeriodCount;
+
 	FThroughputReadout Readout;
 	Readout.CurrentThroughputKiBps = ThroughputSamples[0];
 	Readout.CurrentCapKiBps = CurrentCapKiBps;
+	Readout.AverageThroughputKiBps = Active.ActiveMs > 0 ? uint32((uint64(HttpStats.GetTotalRecvKiB()) * 1000) / Active.ActiveMs) : 0;
+	Readout.PeakThroughputKiBps = PeakActiveThroughputKiBps;
 
 	// Round the peak up to a nicer scale so the Y-axis labels read as round numbers.
 	Readout.NicePeak = RoundUpToNiceScale(PeakThroughputKiBps);
@@ -976,7 +989,8 @@ void FIoStoreOnDemandHudPanel::OnDraw(UCanvas* Canvas, APlayerController* Player
 
 		FCanvasTextItem GraphLabel(
 			FVector2D(BoxX + Padding, LabelY),
-			FText::FromString(FString::Printf(TEXT("Data Throughput: %u / %s KiB/s"), Readout.CurrentThroughputKiBps, *CapText)),
+			FText::FromString(FString::Printf(TEXT("Data Throughput: %u / %s KiB/s | Avg: %u KiB/s | Peak: %u KiB/s"),
+				Readout.CurrentThroughputKiBps, *CapText, Readout.AverageThroughputKiBps, Readout.PeakThroughputKiBps)),
 			Font,
 			WithScaledAlpha(FLinearColor(0.65f, 0.65f, 0.65f, 1.0f), TextScale));
 
