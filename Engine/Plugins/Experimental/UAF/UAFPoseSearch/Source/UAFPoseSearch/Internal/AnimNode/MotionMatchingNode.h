@@ -160,15 +160,16 @@ namespace UE::UAF
 		UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0"))
 		FBindableFloat SearchThrottleTime = 0.f;
 
-		// Effective range of play rate that can be applied to the animations.
-		UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.2", ClampMax = "3.0", UIMin = "0.2", UIMax = "3.0"))
-		FFloatInterval PlayRate = FFloatInterval(1.f, 1.f);
+		// Effective range of play rate that can be applied to the animations (an FFloatInterval).
+		UPROPERTY(EditAnywhere, Category = Settings)
+		FBindableStruct PlayRate = FBindableStruct(FFloatInterval(1.f, 1.f));
 
 		//UPROPERTY(EditAnywhere, Category = Settings)
 		//bool bShouldUseCachedChannelData = false;
 
+		// An FPoseSearchEvent
 		UPROPERTY(EditAnywhere, Category = Settings)
-		FPoseSearchEvent EventToSearch;
+		FBindableStruct EventToSearch = FBindableStruct(FPoseSearchEvent());
 
 		// If set to true, blend space inputs are continuously set based on input values.
 		//UPROPERTY(EditAnywhere, Category = Settings)
@@ -191,33 +192,34 @@ namespace UE::UAF
 		UPROPERTY(EditAnywhere, Category = Settings)
 		FName AlignmentTransformVariableName;
 
+		// A TArray<FPoseSearchInteractionAvailability>, bound as one unit
 		UPROPERTY(EditAnywhere, Category = Interaction)
-		TArray<FPoseSearchInteractionAvailability> Availabilities;
+		FBindableContainer Availabilities = FBindableContainer::Make<TArray<FPoseSearchInteractionAvailability>>();
 
 		UPROPERTY(EditAnywhere, Category = Interaction)
 		bool bValidateResultAgainstAvailabilities = true;
 
 		UPROPERTY(EditAnywhere, Category = Interaction)
-		bool bKeepInteractionAlive = false;
+		FBindableBool bKeepInteractionAlive = false;
 
 		// Experimental, this feature might be removed without warning, not for production use.
 		UPROPERTY(EditAnywhere, Category = Interaction)
-		bool bEnableWarp = false;
+		FBindableBool bEnableWarp = false;
 
 		UPROPERTY(EditAnywhere, Category = Interaction)
-		bool bWarpUsingRootBone = true;
+		FBindableBool bWarpUsingRootBone = true;
 
 		UPROPERTY(EditAnywhere, Category = Interaction)
-		float WarpingRotationRatio = 1.f;
+		FBindableFloat WarpingRotationRatio = 1.f;
 
 		UPROPERTY(EditAnywhere, Category = Interaction)
-		float WarpingTranslationRatio = 1.f;
+		FBindableFloat WarpingTranslationRatio = 1.f;
 
 		UPROPERTY(EditAnywhere, Category = Interaction)
-		FName WarpingRotationCurveName;
+		FBindableName WarpingRotationCurveName;
 
 		UPROPERTY(EditAnywhere, Category = Interaction)
-		FName WarpingTranslationCurveName;
+		FBindableName WarpingTranslationCurveName;
 
 		// FUAFAnimNodeDesc impl
 		UAFPOSESEARCH_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
@@ -226,10 +228,10 @@ namespace UE::UAF
 		// IUAFAnimNodeDescHasAsset impl
 		// The first database stands in for the node's asset, driving the details panel thumbnail
 		virtual UObject* GetAsset() const override
-	{
-		const TArray<TObjectPtr<UObject>>* ConstantDatabases = Databases.GetConstantValuePtr<TArray<TObjectPtr<UObject>>>();
-		return ConstantDatabases && !ConstantDatabases->IsEmpty() ? (*ConstantDatabases)[0].Get() : nullptr;
-	}
+		{
+			const TArray<TObjectPtr<UObject>>* ConstantDatabases = Databases.GetConstantValuePtr<TArray<TObjectPtr<UObject>>>();
+			return ConstantDatabases && !ConstantDatabases->IsEmpty() ? (*ConstantDatabases)[0].Get() : nullptr;
+		}
 
 		// NAME_None keeps Databases editable in place: unlike the single-asset player nodes, motion matching
 		// searches an array of databases, which the header's single-slot asset selector can't represent.

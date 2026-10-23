@@ -298,11 +298,6 @@ FMotionMatchingNode::FMotionMatchingNode(FUAFAnimGraphUpdateContext& Context, co
 {
 	InitializeAs<FMotionMatchingNode>(Context);
 
-	WarpAnimOp.bWarpUsingRootBone = InData.bWarpUsingRootBone;
-	WarpAnimOp.WarpingRotationRatio = InData.WarpingRotationRatio;
-	WarpAnimOp.WarpingTranslationRatio = InData.WarpingTranslationRatio;
-	WarpAnimOp.WarpingRotationCurveName = InData.WarpingRotationCurveName;
-	WarpAnimOp.WarpingTranslationCurveName = InData.WarpingTranslationCurveName;
 	WarpAnimOp.SetDebugOwner(this);
 
 #if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING
@@ -439,6 +434,7 @@ void FMotionMatchingNode::UpdateSearch(FUAFAnimGraphUpdateContext& Context)
 	}
 
 	const UObject* AnimContext = Context.GetHostObject();
+	FUAFAssetInstance* Instance = Context.GetVariablesOwner();
 
 	// synchronizing with the timeline or resetting MotionMatchingState, and conditionally resetting the blend stack
 	if (MotionMatchingState.SearchResult.SelectedDatabase == nullptr || MotionMatchingState.SearchResult.SelectedDatabase->Schema == nullptr)
@@ -456,9 +452,22 @@ void FMotionMatchingNode::UpdateSearch(FUAFAnimGraphUpdateContext& Context)
 	//@todo: figure out the blend time from the Transition
 	const float BlendTime = 0.f;
 
+	// A bound Availabilities resolves into a copy; the constant is read in place
+	TArray<FPoseSearchInteractionAvailability> BoundAvailabilities;
+	TConstArrayView<FPoseSearchInteractionAvailability> Availabilities;
+	if (Data->Availabilities.HasBinding())
+	{
+		BoundAvailabilities = Data->Availabilities.GetValue<TArray<FPoseSearchInteractionAvailability>>(Instance);
+		Availabilities = BoundAvailabilities;
+	}
+	else if (const TArray<FPoseSearchInteractionAvailability>* ConstantAvailabilities = Data->Availabilities.GetConstantValuePtr<TArray<FPoseSearchInteractionAvailability>>())
+	{
+		Availabilities = *ConstantAvailabilities;
+	}
+
 	// MotionMatchInteraction synchronizes and integrates MotionMatchingState.SearchResult internally
-	UPoseSearchInteractionLibrary::MotionMatchInteraction(MotionMatchingState.SearchResult, Data->Availabilities, AnimContext, FName(), PoseHistory,
-		Data->bValidateResultAgainstAvailabilities, Data->bKeepInteractionAlive, BlendTime, DeltaTime);
+	UPoseSearchInteractionLibrary::MotionMatchInteraction(MotionMatchingState.SearchResult, Availabilities, AnimContext, FName(), PoseHistory,
+		Data->bValidateResultAgainstAvailabilities, Data->bKeepInteractionAlive.GetValue(Instance), BlendTime, DeltaTime);
 
 	// performing the regular single character motion matching search in case there's no MM interaction
 	if (!MotionMatchingState.SearchResult.bIsInteraction)
@@ -495,7 +504,6 @@ void FMotionMatchingNode::UpdateSearch(FUAFAnimGraphUpdateContext& Context)
 
 		MotionMatchingState.SearchResult.SelectedTime = TimelineNormalizedTime;
 
-		FUAFAssetInstance* Instance = Context.GetVariablesOwner();
 		TArray<TObjectPtr<const UPoseSearchDatabase>, TInlineAllocator<16, TMemStackAllocator<>>> DatabasesToSearch;
 		auto AppendDatabases = [&DatabasesToSearch](const TArray<TObjectPtr<UObject>>& DatabaseObjects)
 		{
@@ -517,7 +525,8 @@ void FMotionMatchingNode::UpdateSearch(FUAFAnimGraphUpdateContext& Context)
 			AppendDatabases(*ConstantDatabases);
 		}
 
-		FFloatInterval PoseSearchPlayRate = Data->PlayRate;
+		FFloatInterval PoseSearchPlayRate(1.f, 1.f);
+		Data->PlayRate.GetValue(Instance, PoseSearchPlayRate);
 #if ENABLE_ANIM_DEBUG
 		const bool bPoseSearchPlayRateEnabled = GVarAnimNodeMotionMatchingPlayRateEnabled == UE::UAF::Private::EPlayRateState::Enabled || GVarAnimNodeMotionMatchingPlayRateEnabled == UE::UAF::Private::EPlayRateState::PoseSearchOnly;
 		PoseSearchPlayRate = bPoseSearchPlayRateEnabled ? PoseSearchPlayRate : FFloatInterval(1.f, 1.f);
@@ -525,7 +534,10 @@ void FMotionMatchingNode::UpdateSearch(FUAFAnimGraphUpdateContext& Context)
 
 		const float SearchThrottleTimeValue = Data->SearchThrottleTime.GetValue(Instance);
 
-		FSearchContext SearchContext(0.f, Data->PoseJumpThresholdTime, Data->EventToSearch.GetPlayRateOverriddenEvent(PoseSearchPlayRate));
+		FPoseSearchEvent EventToSearch;
+		Data->EventToSearch.GetValue(Instance, EventToSearch);
+
+		FSearchContext SearchContext(0.f, Data->PoseJumpThresholdTime, EventToSearch.GetPlayRateOverriddenEvent(PoseSearchPlayRate));
 
 		FChooserEvaluationContext ChooserEvaluationContext(const_cast<UObject*>(AnimContext));
 		if (Instance)
@@ -580,7 +592,7 @@ void FMotionMatchingNode::UpdateSearch(FUAFAnimGraphUpdateContext& Context)
 #endif // UE_POSE_SEARCH_TRACE_ENABLED
 		}
 
-		const float WantedPlayRate = CalculateWantedPlayRate(SearchResult, SearchContext, PoseSearchPlayRate, PoseHistory->GetTrajectorySpeedMultiplier(), Data->EventToSearch);
+		const float WantedPlayRate = CalculateWantedPlayRate(SearchResult, SearchContext, PoseSearchPlayRate, PoseHistory->GetTrajectorySpeedMultiplier(), EventToSearch);
 		MotionMatchingState.SearchResult.InitFrom(SearchResult, WantedPlayRate);
 
 		if (const FPoseIndicesHistory* PoseIndicesHistory = PoseHistory->GetPoseIndicesHistory())
@@ -603,8 +615,15 @@ void FMotionMatchingNode::UpdateSearch(FUAFAnimGraphUpdateContext& Context)
 
 	PublishResults(Context);
 
+	const bool bEnableWarp = Data->bEnableWarp.GetValue(Instance);
+	WarpAnimOp.bWarpUsingRootBone = Data->bWarpUsingRootBone.GetValue(Instance);
+	WarpAnimOp.WarpingRotationRatio = Data->WarpingRotationRatio.GetValue(Instance);
+	WarpAnimOp.WarpingTranslationRatio = Data->WarpingTranslationRatio.GetValue(Instance);
+	WarpAnimOp.WarpingRotationCurveName = Data->WarpingRotationCurveName.GetValue(Instance);
+	WarpAnimOp.WarpingTranslationCurveName = Data->WarpingTranslationCurveName.GetValue(Instance);
+
 	// Write the interaction alignment transform variable (FMotionMatchingTrait::PreUpdate)
-	if (MotionMatchingState.SearchResult.bIsInteraction && Data->bEnableWarp)
+	if (MotionMatchingState.SearchResult.bIsInteraction && bEnableWarp)
 	{
 		if (const UMultiAnimAsset* MultiAnimAsset = Cast<UMultiAnimAsset>(MotionMatchingState.SearchResult.SelectedAnim))
 		{
@@ -619,14 +638,11 @@ void FMotionMatchingNode::UpdateSearch(FUAFAnimGraphUpdateContext& Context)
 
 				CalculateFullAlignedTransforms(MotionMatchingState.SearchResult, MultiAnimAsset->GetPlayLength(FVector::ZeroVector), 0.f, WarpAnimOp.bWarpUsingRootBone, FullAlignedTransforms);
 
-				if (Data->AlignmentTransformVariableName != NAME_None)
+				if (Data->AlignmentTransformVariableName != NAME_None && Instance)
 				{
-					if (FUAFAssetInstance* Instance = Context.GetVariablesOwner())
-					{
-						PRAGMA_DISABLE_DEPRECATION_WARNINGS
-						Instance->SetVariable(FAnimNextVariableReference(Data->AlignmentTransformVariableName), FullAlignedTransforms[CurrentResultRoleIndex]);
-						PRAGMA_ENABLE_DEPRECATION_WARNINGS
-					}
+					PRAGMA_DISABLE_DEPRECATION_WARNINGS
+					Instance->SetVariable(FAnimNextVariableReference(Data->AlignmentTransformVariableName), FullAlignedTransforms[CurrentResultRoleIndex]);
+					PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				}
 			}
 		}
@@ -634,7 +650,7 @@ void FMotionMatchingNode::UpdateSearch(FUAFAnimGraphUpdateContext& Context)
 
 	// Resolve the warp AnimOp values for this frame (FMotionMatchingTrait::PostEvaluate)
 	WarpAnimOp.bEnabled = false;
-	if (Data->bEnableWarp && MotionMatchingState.SearchResult.bIsInteraction)
+	if (bEnableWarp && MotionMatchingState.SearchResult.bIsInteraction)
 	{
 		if (const UMultiAnimAsset* MultiAnimAsset = Cast<UMultiAnimAsset>(MotionMatchingState.SearchResult.SelectedAnim))
 		{
