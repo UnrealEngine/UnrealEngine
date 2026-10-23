@@ -21,6 +21,7 @@
 #include "DerivedDataValueId.h"
 #include "HAL/PlatformProcess.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
+#include "Logging/StructuredLog.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Misc/StringBuilder.h"
@@ -163,9 +164,20 @@ static FSharedString MakeBuildName(const FShaderCommonCompileJob& Job)
 	return FSharedString(Name);
 }
 
-/** Creates the action and inputs to build a job, or returns false with the reason that it must be compiled in-process. */
+/** Makes the name of the build function for the format and kind, or returns false with the reason that it is unavailable. */
+static bool TryMakeFunctionName(FName Format, ShaderBuild::EShaderBuildFunction Kind, FUtf8SharedString& OutFunctionName, FString& OutReason)
+{
+	OutFunctionName = ShaderBuild::MakeShaderBuildFunctionName(Format, Kind);
+	if (!DerivedData::GetBuild().GetFunctionRegistry().FindFunctionVersion(OutFunctionName).IsValid())
+	{
+		OutReason = FString(WriteToUtf8String<128>("Build function ", OutFunctionName, " is not registered or has more than one version registered."));
+		return false;
+	}
+	return true;
+}
+
 static bool TryCreateBuild(
-	FShaderCommonCompileJob& Job,
+	FShaderCompileJob& Job,
 	DerivedData::FOptionalBuildAction& OutAction,
 	DerivedData::FOptionalBuildInputs& OutInputs,
 	FString& OutReason)
@@ -173,70 +185,97 @@ static bool TryCreateBuild(
 	using namespace DerivedData;
 	using namespace ShaderBuild;
 
-	FShaderCompileJob* SingleJob = Job.GetSingleShaderJob();
-	FShaderPipelineCompileJob* PipelineJob = Job.GetShaderPipelineJob();
-	check(SingleJob || PipelineJob);
-	if (PipelineJob && PipelineJob->StageJobs.IsEmpty())
+	const FName Format = Job.Input.ShaderFormat;
+	FUtf8SharedString FunctionName;
+	if (!TryMakeFunctionName(Format, EShaderBuildFunction::Shader, FunctionName, OutReason) || !CanBuildJob(Job, OutReason))
+	{
+		return false;
+	}
+
+	const uint32 FormatVersion = GetTargetPlatformManagerRef().ShaderFormatVersion(Format);
+
+	IBuild& Build = GetBuild();
+	const FSharedString Name = MakeBuildName(Job);
+	FBuildActionBuilder ActionBuilder = Build.CreateAction(Name, FunctionName);
+	FBuildInputsBuilder InputsBuilder = Build.CreateInputs(Name);
+
+	ActionBuilder.AddConstant(ConstantsKey, WriteConstants(Job, FormatVersion));
+	if (!AddJobInputs(Job, INDEX_NONE, ActionBuilder, InputsBuilder, OutReason))
+	{
+		return false;
+	}
+
+	OutAction = ActionBuilder.Build();
+	OutInputs = InputsBuilder.Build();
+	return true;
+}
+
+static bool TryCreateBuild(
+	FShaderPipelineCompileJob& Job,
+	DerivedData::FOptionalBuildAction& OutAction,
+	DerivedData::FOptionalBuildInputs& OutInputs,
+	FString& OutReason)
+{
+	using namespace DerivedData;
+	using namespace ShaderBuild;
+
+	if (Job.StageJobs.IsEmpty())
 	{
 		OutReason = "A pipeline job has no stages.";
 		return false;
 	}
 
-	const FName Format = SingleJob ? SingleJob->Input.ShaderFormat : PipelineJob->StageJobs[0]->Input.ShaderFormat;
-	const EShaderBuildFunction Kind = SingleJob ? EShaderBuildFunction::Shader : EShaderBuildFunction::Pipeline;
-	const FUtf8SharedString FunctionName = MakeShaderBuildFunctionName(Format, Kind);
-
-	IBuild& Build = GetBuild();
-	if (!Build.GetFunctionRegistry().FindFunctionVersion(FunctionName).IsValid())
-	{
-		OutReason = FString(WriteToUtf8String<128>("Build function ", FunctionName, " is not registered or has more than one version registered."));
-		return false;
-	}
-
-	if (SingleJob && !CanBuildJob(*SingleJob, OutReason))
+	const FName Format = Job.StageJobs[0]->Input.ShaderFormat;
+	FUtf8SharedString FunctionName;
+	if (!TryMakeFunctionName(Format, EShaderBuildFunction::Pipeline, FunctionName, OutReason))
 	{
 		return false;
 	}
-	if (PipelineJob)
+	for (const TRefCountPtr<FShaderCompileJob>& StageJob : Job.StageJobs)
 	{
-		for (const TRefCountPtr<FShaderCompileJob>& StageJob : PipelineJob->StageJobs)
+		if (!CanBuildJob(*StageJob, OutReason))
 		{
-			if (!CanBuildJob(*StageJob, OutReason))
-			{
-				return false;
-			}
+			return false;
 		}
 	}
 
 	const uint32 FormatVersion = GetTargetPlatformManagerRef().ShaderFormatVersion(Format);
 
+	IBuild& Build = GetBuild();
 	const FSharedString Name = MakeBuildName(Job);
 	FBuildActionBuilder ActionBuilder = Build.CreateAction(Name, FunctionName);
 	FBuildInputsBuilder InputsBuilder = Build.CreateInputs(Name);
 
-	if (SingleJob)
+	ActionBuilder.AddConstant(ConstantsKey, WritePipelineConstants(Job, FormatVersion));
+	for (int32 StageIndex = 0; StageIndex < Job.StageJobs.Num(); ++StageIndex)
 	{
-		ActionBuilder.AddConstant(ConstantsKey, WriteConstants(*SingleJob, FormatVersion));
-		if (!AddJobInputs(*SingleJob, INDEX_NONE, ActionBuilder, InputsBuilder, OutReason))
+		if (!AddJobInputs(*Job.StageJobs[StageIndex], StageIndex, ActionBuilder, InputsBuilder, OutReason))
 		{
 			return false;
-		}
-	}
-	else
-	{
-		ActionBuilder.AddConstant(ConstantsKey, WritePipelineConstants(*PipelineJob, FormatVersion));
-		for (int32 StageIndex = 0; StageIndex < PipelineJob->StageJobs.Num(); ++StageIndex)
-		{
-			if (!AddJobInputs(*PipelineJob->StageJobs[StageIndex], StageIndex, ActionBuilder, InputsBuilder, OutReason))
-			{
-				return false;
-			}
 		}
 	}
 
 	OutAction = ActionBuilder.Build();
 	OutInputs = InputsBuilder.Build();
 	return true;
+}
+
+/** Creates the action and inputs to build a job, or returns false with the reason that it must be compiled in-process. */
+static bool TryCreateBuild(
+	FShaderCommonCompileJob& Job,
+	DerivedData::FOptionalBuildAction& OutAction,
+	DerivedData::FOptionalBuildInputs& OutInputs,
+	FString& OutReason)
+{
+	if (FShaderCompileJob* SingleJob = Job.GetSingleShaderJob())
+	{
+		return TryCreateBuild(*SingleJob, OutAction, OutInputs, OutReason);
+	}
+	if (FShaderPipelineCompileJob* PipelineJob = Job.GetShaderPipelineJob())
+	{
+		return TryCreateBuild(*PipelineJob, OutAction, OutInputs, OutReason);
+	}
+	UE_LOGFMT(LogShaderCompilers, Fatal, "Unknown shader compile job type {Type}.", uint8(Job.Type));
 }
 
 static bool ReadJobOutput(const DerivedData::FBuildOutput& Output, FShaderCompileJob& Job, int32 StageIndex, FString& OutError)
