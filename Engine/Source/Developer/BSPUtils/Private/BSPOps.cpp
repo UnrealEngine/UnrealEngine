@@ -523,7 +523,12 @@ void FBSPOps::csgPrepMovingBrush( ABrush* Actor )
 	check(Actor);
 //	UE_LOGF(LogBSPOps, Log,  "Preparing brush %ls", *Actor->GetName() );  // moved here so that we can easily debug when an actor has lost parts of its brush
 
-	check(Actor->GetBrushComponent());
+	if (!ensureMsgf(Actor->GetBrushComponent(), TEXT("%s (%s) has no brush component; skipping the brush preparation"),
+		*Actor->GetPathName(), *Actor->GetClass()->GetName()))
+	{
+		return;
+	}
+
 	if (!ensureMsgf(Actor->Brush, TEXT("%s (%s) has no brush model (component model %s); skipping the brush preparation"),
 		*Actor->GetPathName(), *Actor->GetClass()->GetName(), *GetNameSafe(Actor->GetBrushComponent()->Brush)))
 	{
@@ -1281,8 +1286,24 @@ int32	FBSPOps::bspAddNode( UModel* Model, int32 iParent, ENodePlace NodePlace, u
  */
 void FBSPOps::RebuildBrush(UModel* Brush)
 {
+	if (!Brush->Polys && !ensureMsgf(Brush->Nodes.Num() == 0, TEXT("Brush model %s has no polygon list but %d nodes; skipping the brush rebuild"),
+		*Brush->GetPathName(), Brush->Nodes.Num()))
+	{
+		// cooked geometry: nothing to rebuild from, keep the nodes
+		return;
+	}
+
 	Brush->Modify(false);
-	Brush->EmptyModel(1, 0);
+	if (!Brush->Polys)
+	{
+		// no polygon list: give the model an empty one so it builds as an empty brush
+		ensureMsgf(false, TEXT("Brush model %s has no polygon list; rebuilding it as an empty brush"), *Brush->GetPathName());
+		Brush->EmptyModel(1, 1);
+	}
+	else
+	{
+		Brush->EmptyModel(1, 0);
+	}
 
 	// Build bounding box.
 	Brush->BuildBound();

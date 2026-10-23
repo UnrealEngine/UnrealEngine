@@ -899,7 +899,11 @@ static const TCHAR* ImportProperties(
 	{
 		check(GIsEditor);
 		ABrush* Actor = (ABrush*)DestData;
-		check(Actor->GetBrushComponent());
+		if (!ensureMsgf(Actor->GetBrushComponent(), TEXT("%s (%s) was imported without its brush component; skipping the brush preparation"),
+			*Actor->GetPathName(), *Actor->GetClass()->GetName()))
+		{
+			return SourceText;
+		}
 		if( Actor->GetBrushComponent()->Mobility == EComponentMobility::Static )
 		{
 			// Prepare static brush.
