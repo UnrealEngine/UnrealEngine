@@ -171,15 +171,20 @@ void FWidgetProxy::ProcessLayoutInvalidation(FSlateInvalidationWidgetPostHeap& U
 		NewDesiredSize = WidgetPtr->GetDesiredSize();
 	}
 
+	const bool bRenderTransformFastPathEnabled = UE::Slate::CVarSlateEnableRenderTransformFastPath.GetValueOnGameThread();
+
 	// Note even if volatile we need to recompute desired size. We do not need to invalidate parents though if they are volatile since they will naturally redraw this widget
 	if (!WidgetPtr->IsVolatileIndirectly() && Visibility.IsVisible())
 	{
 		// Set the value directly instead of calling AddUpdateFlags as an optimization
 		WidgetPtr->UpdateFlags |= EWidgetUpdateFlags::NeedsRepaint;
+		if (bRenderTransformFastPathEnabled && EnumHasAnyFlags(CurrentInvalidateReason, EInvalidateWidgetReason::RenderTransform))
+		{
+			WidgetPtr->UpdateFlags |= EWidgetUpdateFlags::NeedsRenderTransform;
+		}
 	}
 
 	// If the desired size changed, invalidate the parent if it is visible
-	const bool bRenderTransformFastPathEnabled = UE::Slate::CVarSlateEnableRenderTransformFastPath.GetValueOnGameThread();
 	const bool bForceParentInvalidation = !bRenderTransformFastPathEnabled && EnumHasAnyFlags(CurrentInvalidateReason, EInvalidateWidgetReason::RenderTransform);
 	if (NewDesiredSize != CurrentDesiredSize || bNeedsPostVisibilityUpdate || bForceParentInvalidation)
 	{

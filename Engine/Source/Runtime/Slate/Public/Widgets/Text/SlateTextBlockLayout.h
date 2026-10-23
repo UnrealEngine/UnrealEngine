@@ -240,6 +240,11 @@ public:
 	 * Sets the paint policy to use for text if the font faces are still async loading.
 	 */
 	SLATE_API void SetFontFacesLoadingPaintPolicy(EFontFacesLoadingPaintPolicy InFontFacesLoadingPaintPolicy);
+
+	/**
+	 * Sets whether the internal text layout reports content it culls during paint.
+	 */
+	SLATE_API void SetReportCulledContent(bool bInReportCulledContent);
 private:
 	/** Updates the text layout to contain the given text */
 	void UpdateTextLayout(const FText& InText);
