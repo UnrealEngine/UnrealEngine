@@ -425,24 +425,24 @@ namespace UE::InterchangeGroomPipeline::Private
 	}
 }
 
-void UInterchangeGenericGroomPipeline::GetSupportAssetClassesFromTranslatedData(UInterchangeBaseNodeContainer* InBaseNodeContainer, TArray<UClass*>& PipelineSupportAssetClasses) const
+void UInterchangeGenericGroomPipeline::GetSupportAssetClassesFromTranslatedData(UInterchangeBaseNodeContainer* InBaseNodeContainer, TArray<FInterchangeSupportedAssetClass>& OutSupportedAssetClasses) const
 {
-	Super::GetSupportAssetClassesFromTranslatedData(InBaseNodeContainer, PipelineSupportAssetClasses);
+	Super::GetSupportAssetClassesFromTranslatedData(InBaseNodeContainer, OutSupportedAssetClasses);
 
 	int32 NumGroomNodes = 0;
 	int32 NumGroomCaches = 0;
 	UE::InterchangeGroomPipeline::Private::CountTranslatedGrooms(InBaseNodeContainer, NumGroomNodes, NumGroomCaches);
 	if (NumGroomNodes > 0)
 	{
-		PipelineSupportAssetClasses.Add(UGroomAsset::StaticClass());
+		OutSupportedAssetClasses.Emplace(UGroomAsset::StaticClass(), this, GET_MEMBER_NAME_CHECKED(ThisClass, bImportGrooms));
 	}
 	if (InBaseNodeContainer->HasNodeOfType<UInterchangeGroomBindingNode>())
 	{
-		PipelineSupportAssetClasses.Add(UGroomBindingAsset::StaticClass());
+		OutSupportedAssetClasses.Emplace(UGroomBindingAsset::StaticClass(), this, GET_MEMBER_NAME_CHECKED(ThisClass, bImportGroomBindings));
 	}
 	if (NumGroomCaches > 0)
 	{
-		PipelineSupportAssetClasses.Add(UGroomCache::StaticClass());
+		OutSupportedAssetClasses.Emplace(UGroomCache::StaticClass(), this, GET_MEMBER_NAME_CHECKED(ThisClass, bImportGroomCaches));
 	}
 }
 

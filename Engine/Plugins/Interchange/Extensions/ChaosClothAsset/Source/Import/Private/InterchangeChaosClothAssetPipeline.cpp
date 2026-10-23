@@ -167,14 +167,9 @@ void UInterchangeChaosClothAssetPipeline::ExecutePipeline(
 
 #if WITH_EDITOR
 
-void UInterchangeChaosClothAssetPipeline::GetSupportAssetClassesFromTranslatedData(UInterchangeBaseNodeContainer* InBaseNodeContainer, TArray<UClass*>& PipelineSupportAssetClasses) const
+void UInterchangeChaosClothAssetPipeline::GetSupportAssetClassesFromTranslatedData(UInterchangeBaseNodeContainer* InBaseNodeContainer, TArray<FInterchangeSupportedAssetClass>& OutSupportedAssetClasses) const
 {
-	Super::GetSupportAssetClassesFromTranslatedData(InBaseNodeContainer, PipelineSupportAssetClasses);
-
-	if (!bImportClothAssets)
-	{
-		return;
-	}
+	Super::GetSupportAssetClassesFromTranslatedData(InBaseNodeContainer, OutSupportedAssetClasses);
 
 	bool bHasClothRoot = false;
 	InBaseNodeContainer->BreakableIterateNodesOfType<UInterchangeSceneNode>([&bHasClothRoot](const FString& NodeUid, UInterchangeSceneNode* Node)
@@ -184,7 +179,7 @@ void UInterchangeChaosClothAssetPipeline::GetSupportAssetClassesFromTranslatedDa
 		});
 	if (bHasClothRoot)
 	{
-		PipelineSupportAssetClasses.Add(UChaosClothAsset::StaticClass());
+		OutSupportedAssetClasses.Emplace(UChaosClothAsset::StaticClass(), this, GET_MEMBER_NAME_CHECKED(ThisClass, bImportClothAssets));
 	}
 }
 

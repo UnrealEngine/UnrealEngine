@@ -777,23 +777,23 @@ bool UInterchangeGenericMaterialPipeline::IsPropertyChangeNeedRefresh(const FPro
 	return Super::IsPropertyChangeNeedRefresh(PropertyChangedEvent);
 }
 
-void UInterchangeGenericMaterialPipeline::GetSupportAssetClassesFromTranslatedData(UInterchangeBaseNodeContainer* InBaseNodeContainer, TArray<UClass*>& PipelineSupportAssetClasses) const
+void UInterchangeGenericMaterialPipeline::GetSupportAssetClassesFromTranslatedData(UInterchangeBaseNodeContainer* InBaseNodeContainer, TArray<FInterchangeSupportedAssetClass>& OutSupportedAssetClasses) const
 {
-	Super::GetSupportAssetClassesFromTranslatedData(InBaseNodeContainer, PipelineSupportAssetClasses);
+	Super::GetSupportAssetClassesFromTranslatedData(InBaseNodeContainer, OutSupportedAssetClasses);
 
 	if (TexturePipeline)
 	{
-		TexturePipeline->GetSupportAssetClassesFromTranslatedData(InBaseNodeContainer, PipelineSupportAssetClasses);
+		TexturePipeline->GetSupportAssetClassesFromTranslatedData(InBaseNodeContainer, OutSupportedAssetClasses);
 	}
 	if (SparseVolumeTexturePipeline)
 	{
-		SparseVolumeTexturePipeline->GetSupportAssetClassesFromTranslatedData(InBaseNodeContainer, PipelineSupportAssetClasses);
+		SparseVolumeTexturePipeline->GetSupportAssetClassesFromTranslatedData(InBaseNodeContainer, OutSupportedAssetClasses);
 	}
 
 	if (UE::Interchange::InterchangeGenericMaterialPipeline::Private::HasTranslatedMaterials(InBaseNodeContainer))
 	{
-		PipelineSupportAssetClasses.Add(UMaterial::StaticClass());
-		PipelineSupportAssetClasses.Add(UMaterialInstance::StaticClass());
+		OutSupportedAssetClasses.Emplace(UMaterial::StaticClass(), this, GET_MEMBER_NAME_CHECKED(ThisClass, bImportMaterials));
+		OutSupportedAssetClasses.Emplace(UMaterialInstance::StaticClass(), this, GET_MEMBER_NAME_CHECKED(ThisClass, bImportMaterials));
 	}
 }
 

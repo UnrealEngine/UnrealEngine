@@ -319,13 +319,13 @@ void UInterchangeSparseVolumeTexturePipeline::FilterPropertiesFromTranslatedData
 	}
 }
 
-void UInterchangeSparseVolumeTexturePipeline::GetSupportAssetClassesFromTranslatedData(UInterchangeBaseNodeContainer* InBaseNodeContainer, TArray<UClass*>& PipelineSupportAssetClasses) const
+void UInterchangeSparseVolumeTexturePipeline::GetSupportAssetClassesFromTranslatedData(UInterchangeBaseNodeContainer* InBaseNodeContainer, TArray<FInterchangeSupportedAssetClass>& OutSupportedAssetClasses) const
 {
-	Super::GetSupportAssetClassesFromTranslatedData(InBaseNodeContainer, PipelineSupportAssetClasses);
+	Super::GetSupportAssetClassesFromTranslatedData(InBaseNodeContainer, OutSupportedAssetClasses);
 
 	if (InBaseNodeContainer->HasNodeOfType<UInterchangeVolumeNode>())
 	{
-		PipelineSupportAssetClasses.Add(USparseVolumeTexture::StaticClass());
+		OutSupportedAssetClasses.Emplace(USparseVolumeTexture::StaticClass(), this, GET_MEMBER_NAME_CHECKED(ThisClass, bImportSparseVolumeTextures));
 	}
 }
 

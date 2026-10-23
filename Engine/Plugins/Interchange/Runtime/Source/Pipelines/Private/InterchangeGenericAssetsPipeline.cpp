@@ -417,25 +417,25 @@ bool UInterchangeGenericAssetsPipeline::IsPropertyChangeNeedRefresh(const FPrope
 	return Super::IsPropertyChangeNeedRefresh(PropertyChangedEvent);
 }
 
-void UInterchangeGenericAssetsPipeline::GetSupportAssetClassesFromTranslatedData(UInterchangeBaseNodeContainer* InBaseNodeContainer, TArray<UClass*>& PipelineSupportAssetClasses) const
+void UInterchangeGenericAssetsPipeline::GetSupportAssetClassesFromTranslatedData(UInterchangeBaseNodeContainer* InBaseNodeContainer, TArray<FInterchangeSupportedAssetClass>& OutSupportedAssetClasses) const
 {
-	Super::GetSupportAssetClassesFromTranslatedData(InBaseNodeContainer, PipelineSupportAssetClasses);
+	Super::GetSupportAssetClassesFromTranslatedData(InBaseNodeContainer, OutSupportedAssetClasses);
 
 	if (MeshPipeline)
 	{
-		MeshPipeline->GetSupportAssetClassesFromTranslatedData(InBaseNodeContainer, PipelineSupportAssetClasses);
+		MeshPipeline->GetSupportAssetClassesFromTranslatedData(InBaseNodeContainer, OutSupportedAssetClasses);
 	}
 	if (GroomPipeline)
 	{
-		GroomPipeline->GetSupportAssetClassesFromTranslatedData(InBaseNodeContainer, PipelineSupportAssetClasses);
+		GroomPipeline->GetSupportAssetClassesFromTranslatedData(InBaseNodeContainer, OutSupportedAssetClasses);
 	}
 	if (MaterialPipeline)
 	{
-		MaterialPipeline->GetSupportAssetClassesFromTranslatedData(InBaseNodeContainer, PipelineSupportAssetClasses);
+		MaterialPipeline->GetSupportAssetClassesFromTranslatedData(InBaseNodeContainer, OutSupportedAssetClasses);
 	}
 	if (AnimationPipeline)
 	{
-		AnimationPipeline->GetSupportAssetClassesFromTranslatedData(InBaseNodeContainer, PipelineSupportAssetClasses);
+		AnimationPipeline->GetSupportAssetClassesFromTranslatedData(InBaseNodeContainer, OutSupportedAssetClasses);
 	}
 }
 

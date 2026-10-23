@@ -5,6 +5,7 @@
 
 #include "DetailsViewArgs.h"
 #include "Dialog/SCustomDialog.h"
+#include "EditConditionEvaluator.h"
 #include "Editor.h"
 #include "Editor/Transactor.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -13,8 +14,8 @@
 #include "GameFramework/Actor.h"
 #include "IDetailsView.h"
 #include "IDocumentation.h"
-#include "InterchangeCardsPipeline.h"
 #include "InterchangeEditorPipelineStyle.h"
+#include "InterchangeFactoryBase.h"
 #include "InterchangeManager.h"
 #include "InterchangePipelineConfigurationBase.h"
 #include "InterchangeProjectSettings.h"
@@ -25,6 +26,7 @@
 #include "Misc/ConfigContext.h"
 #include "Misc/ScopedSlowTask.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
+#include "Nodes/InterchangeFactoryBaseNode.h"
 #include "Nodes/InterchangeSourceNode.h"
 #include "PropertyEditorModule.h"
 #include "SInterchangeGraphInspectorWindow.h"
@@ -32,6 +34,7 @@
 #include "SPrimaryButton.h"
 #include "Styling/SlateIconFinder.h"
 #include "Styling/StyleColors.h"
+#include "UObject/UnrealType.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Layout/SSeparator.h"
@@ -799,6 +802,12 @@ TSharedRef<SBox> SInterchangePipelineConfigurationDialog::SpawnPipelineConfigura
 			//Refresh the pipeline
 			UpdateStack(CurrentStackName);
 		}
+		else if (!(PropertyChangedEvent.ChangeType & EPropertyChangeType::Interactive))
+		{
+			//Any setting can change the assets the import creates
+			constexpr bool bUpdateStackFalse = false;
+			RequestCardsRefresh(bUpdateStackFalse);
+		}
 	});
 	return PipelineConfigurationPanelBox;
 }
@@ -1016,7 +1025,6 @@ void SInterchangePipelineConfigurationDialog::Construct(const FArguments& InArgs
 
 	//SpawnPipelineConfiguration must always be call because it create the pipeline list from the project settings
 	TSharedRef<SBox> MainBodyAdvanced = SpawnPipelineConfiguration();
-	UpdatePipelineSupportedAssetClasses();
 	TSharedRef<SBox> MainBodyCardsConfiguration = SpawnCardsConfiguration();
 
 	const FSlateBrush* TranslatorSettingsIcon = FSlateIconFinder::FindIcon("PipelineConfigurationIcon.TranslatorSettings").GetOptionalIcon();
@@ -1274,12 +1282,17 @@ void SInterchangePipelineConfigurationDialog::Construct(const FArguments& InArgs
 
 bool SInterchangePipelineConfigurationDialog::IsPropertyVisible(const FPropertyAndParent& PropertyAndParent) const
 {
+	return !IsPropertyReimportRestricted(PropertyAndParent.Property);
+}
+
+bool SInterchangePipelineConfigurationDialog::IsPropertyReimportRestricted(const FProperty& Property) const
+{
 	if (bReimport)
 	{
 		const FName ReimportRestrictKey(TEXT("ReimportRestrict"));
-		return !(PropertyAndParent.Property.GetBoolMetaData(ReimportRestrictKey));
+		return Property.GetBoolMetaData(ReimportRestrictKey);
 	}
-	return true;
+	return false;
 }
 
 const FSlateBrush* SInterchangePipelineConfigurationDialog::GetImportButtonIcon() const
@@ -1448,11 +1461,6 @@ void SInterchangePipelineConfigurationDialog::ClosePipelineConfiguration(const E
 		for (TSharedPtr<FInterchangePipelineItemType> PipelineElement : PipelineListViewItems)
 		{
 			OutPipelines->Add(PipelineElement->Pipeline);
-		}
-		if (UInterchangeCardsPipeline* InterchangeCardsPipeline = GenerateTransientCardsPipeline())
-		{
-			//Add the cards pipeline if valid
-			OutPipelines->Add(InterchangeCardsPipeline);
 		}
 	}
 
@@ -1647,10 +1655,8 @@ void SInterchangePipelineConfigurationDialog::OnPipelineSelectionChanged(TShared
 		GConfig->SetString(TEXT("InterchangeSelectPipeline"), *KeyName, *CurrentPipelineName, GEditorPerProjectIni);
 	}
 }
-void SInterchangePipelineConfigurationDialog::UpdatePipelineSupportedAssetClasses()
+void SInterchangePipelineConfigurationDialog::GatherAssetCardImportSettings(TArray<FAssetCardImportSetting>& OutImportSettings) const
 {
-	PipelineSupportAssetClasses.Reset();
-	PipelineSupportedAssetData.Empty();
 	if (!BaseNodeContainer.IsValid())
 	{
 		return;
@@ -1659,135 +1665,215 @@ void SInterchangePipelineConfigurationDialog::UpdatePipelineSupportedAssetClasse
 	// Last pipelines are the ones with the most effect on the produced assets, so display their cards first.
 	for (int32 PipelineIndex = PipelineListViewItems.Num() - 1; PipelineIndex >= 0; --PipelineIndex)
 	{
-		const TSharedPtr<FInterchangePipelineItemType>& PipelineItem = PipelineListViewItems[PipelineIndex];
-		TArray<UClass*> PipelineSupportedClasses;
-		PipelineItem->Pipeline->GetSupportAssetClassesFromTranslatedData(BaseNodeContainer.Get(), PipelineSupportedClasses);
-		for (UClass* AssetClass : PipelineSupportedClasses)
+		UInterchangePipelineBase* StackPipeline = PipelineListViewItems[PipelineIndex]->Pipeline;
+		TArray<FInterchangeSupportedAssetClass> SupportedAssetClasses;
+		StackPipeline->GetSupportAssetClassesFromTranslatedData(BaseNodeContainer.Get(), SupportedAssetClasses);
+		for (const FInterchangeSupportedAssetClass& SupportedAssetClass : SupportedAssetClasses)
 		{
-			if (!PipelineSupportAssetClasses.Contains(AssetClass))
+			const UInterchangePipelineBase* SettingOwner = SupportedAssetClass.ImportSettingOwner;
+			if (!SupportedAssetClass.AssetClass || !SettingOwner || SupportedAssetClass.ImportSettingName.IsNone())
 			{
-				PipelineSupportAssetClasses.Add(AssetClass);
+				continue;
 			}
-		}
-	}
 
-	for (UClass* SupportedClass : PipelineSupportAssetClasses)
-	{
-		PipelineSupportedAssetData.Emplace(SupportedClass, TSet<UClass*>());
+			//The card edits the setting, so it must belong to a pipeline of the dialog
+			if (!ensure(SettingOwner == StackPipeline || SettingOwner->IsInOuter(StackPipeline)))
+			{
+				continue;
+			}
+
+			FAssetCardImportSetting* ImportSetting = OutImportSettings.FindByPredicate([SettingOwner, &SupportedAssetClass](const FAssetCardImportSetting& ExistingSetting)
+				{
+					return ExistingSetting.OwnerPipeline.Get() == SettingOwner && ExistingSetting.Property->GetFName() == SupportedAssetClass.ImportSettingName;
+				});
+			if (!ImportSetting)
+			{
+				FBoolProperty* BoolProperty = FindFProperty<FBoolProperty>(SettingOwner->GetClass(), SupportedAssetClass.ImportSettingName);
+				//The pipeline settings do not save transient properties, the dialog refresh would revert them
+				if (!ensureMsgf(BoolProperty && BoolProperty->HasAnyPropertyFlags(CPF_Edit) && !BoolProperty->HasAnyPropertyFlags(CPF_Transient)
+						, TEXT("%s is not an editable bool property of %s."), *SupportedAssetClass.ImportSettingName.ToString(), *SettingOwner->GetClass()->GetName()))
+				{
+					continue;
+				}
+
+				ImportSetting = &OutImportSettings.AddDefaulted_GetRef();
+				ImportSetting->StackPipeline = StackPipeline;
+				//The dialog owns the stack pipelines and their sub-pipelines
+				ImportSetting->OwnerPipeline = const_cast<UInterchangePipelineBase*>(SettingOwner);
+				ImportSetting->Property = BoolProperty;
+				ImportSetting->PropertyPath = FName(BoolProperty->GetPathName());
+			}
+			ImportSetting->AssetClasses.AddUnique(SupportedAssetClass.AssetClass);
+		}
 	}
 }
 
-void SInterchangePipelineConfigurationDialog::UpdateEnableDataPerFactoryNodeClass()
+bool SInterchangePipelineConfigurationDialog::IsAssetCardImportSettingEnabled(const FAssetCardImportSetting& ImportSetting) const
 {
+	const UInterchangePipelineBase* OwnerPipeline = ImportSetting.OwnerPipeline.Get();
+	return OwnerPipeline && ImportSetting.Property->GetPropertyValue_InContainer(OwnerPipeline);
+}
+
+bool SInterchangePipelineConfigurationDialog::IsAssetCardImportSettingEditable(const FAssetCardImportSetting& ImportSetting) const
+{
+	const UInterchangePipelineBase* StackPipeline = ImportSetting.StackPipeline.Get();
+	const UInterchangePipelineBase* OwnerPipeline = ImportSetting.OwnerPipeline.Get();
+	if (!StackPipeline
+		|| !OwnerPipeline
+		|| ImportSetting.Property->HasAnyPropertyFlags(CPF_EditConst)
+		|| IsPropertyReimportRestricted(*ImportSetting.Property))
+	{
+		return false;
+	}
+
+	//The settings panel does not let the user edit those, and loading the settings reverts a locked property
+	if (const FInterchangePipelinePropertyStates* PropertyStates = StackPipeline->GetPropertyStates(ImportSetting.PropertyPath))
+	{
+		constexpr bool bIsShowEssentialsFalse = false;
+		if (PropertyStates->IsPropertyLocked() || !PropertyStates->IsPropertyVisible(bReimport, bIsShowEssentialsFalse))
+		{
+			return false;
+		}
+	}
+
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	const bool bEditable = EditConditionEvaluator::IsPropertyEditable(ImportSetting.Property, OwnerPipeline->GetClass(), OwnerPipeline);
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+	return bEditable;
+}
+
+void SInterchangePipelineConfigurationDialog::SetAssetCardImportSetting(const FAssetCardImportSetting& ImportSetting, const bool bImport)
+{
+	UInterchangePipelineBase* OwnerPipeline = ImportSetting.OwnerPipeline.Get();
+	if (!OwnerPipeline || !IsAssetCardImportSettingEditable(ImportSetting))
+	{
+		return;
+	}
+
+	OwnerPipeline->PreEditChange(ImportSetting.Property);
+	ImportSetting.Property->SetPropertyValue_InContainer(OwnerPipeline, bImport);
+	FPropertyChangedEvent PropertyChangedEvent(ImportSetting.Property, EPropertyChangeType::ValueSet);
+	OwnerPipeline->PostEditChangeProperty(PropertyChangedEvent);
+
+	//Update the stack like the settings panel does for the import settings, it also refreshes the property filtering and the conflicts
+	constexpr bool bUpdateStackTrue = true;
+	RequestCardsRefresh(bUpdateStackTrue);
+}
+
+void SInterchangePipelineConfigurationDialog::FillAssetCardsList()
+{
+	//Update the preview container
+	UpdatePreviewContainer();
+	AssetCards.Reset();
 	if (!ensure(PreviewNodeContainer.IsValid()))
 	{
 		return;
 	}
 
-	TArray<UClass*> ValidCardClasses;
-	PreviewNodeContainer->IterateNodesOfType<UInterchangeFactoryBaseNode>([this, &ValidCardClasses](const FString& NodeUid, UInterchangeFactoryBaseNode* FactoryNode)
-		{
-			UClass* NodeObjectClass = FactoryNode->GetObjectClass();
-			// Don't add factory node class twice.
-			// Don't add factory node class that don't have a valid object class
-			// Don't add factory node class that are not a main asset from pipelines
-			if (!ValidCardClasses.Contains(FactoryNode->GetClass())
-				&& NodeObjectClass)
-			{
-				// Pick the most derived supported class so the card order does not decide which card a node goes to.
-				UClass* AssetClass = nullptr;
-				for (UClass* SupportedClass : PipelineSupportAssetClasses)
-				{
-					if (NodeObjectClass->IsChildOf(SupportedClass) && (!AssetClass || SupportedClass->IsChildOf(AssetClass)))
-					{
-						AssetClass = SupportedClass;
-					}
-				}
-				if (AssetClass)
-				{
-					ValidCardClasses.Add(FactoryNode->GetClass());
-					PipelineSupportedAssetData[AssetClass].FactoryNodeClasses.Add(FactoryNode->GetClass());
-					
-					if (!EnableDataPerFactoryNodeClass.Contains(FactoryNode->GetClass()))
-					{
-						//Add a new entry that is enabled by default
-						EnableDataPerFactoryNodeClass.FindOrAdd(FactoryNode->GetClass()).ObjectClass = FactoryNode->GetObjectClass();
-					}
-				}
-			}
-		});
+	TArray<FAssetCardImportSetting> ImportSettings;
+	GatherAssetCardImportSettings(ImportSettings);
 
-	//Remove class card that do not exist anymore
-	TArray<UClass*> CardsClassesToRemove;
-	for (TPair<UClass*, FFactoryNodeEnabledData>& FactoryNodeClassAndEnableStatus : EnableDataPerFactoryNodeClass)
+	TArray<TArray<FInterchangeAssetCardClassEntry>> ImportSettingClassEntries;
+	ImportSettingClassEntries.Reserve(ImportSettings.Num());
+	for (const FAssetCardImportSetting& ImportSetting : ImportSettings)
 	{
-		if (!ValidCardClasses.Contains(FactoryNodeClassAndEnableStatus.Key))
+		TArray<FInterchangeAssetCardClassEntry>& ClassEntries = ImportSettingClassEntries.AddDefaulted_GetRef();
+		for (UClass* AssetClass : ImportSetting.AssetClasses)
 		{
-			CardsClassesToRemove.Add(FactoryNodeClassAndEnableStatus.Key);
+			ClassEntries.AddDefaulted_GetRef().AssetClass = AssetClass;
 		}
 	}
-	for (UClass* CardToRemove : CardsClassesToRemove)
-	{
-		EnableDataPerFactoryNodeClass.Remove(CardToRemove);
-	}
-}
+	TArray<FInterchangeAssetCardClassEntry> OtherClassEntries;
 
-void SInterchangePipelineConfigurationDialog::FillAssetCardsList()
-{
-	//Update the pipeline supported asset class
-	UpdatePipelineSupportedAssetClasses();
-
-	//Update the preview container
-	constexpr bool bUpdateCardsTrue = true;
-	UpdatePreviewContainer(bUpdateCardsTrue);
-	if (ensure(PreviewNodeContainer.IsValid()))
-	{
-		UpdateEnableDataPerFactoryNodeClass();
-		AssetCards.Reset();
-		for (TPair<UClass*, FPerSupportedAssetClassData>& SupportedAssetDataPair : PipelineSupportedAssetData)
+	//The cards show what the import creates: the enabled asset factory nodes of the preview
+	const UInterchangeManager& InterchangeManager = UInterchangeManager::GetInterchangeManager();
+	PreviewNodeContainer->IterateNodesOfType<UInterchangeFactoryBaseNode>([&InterchangeManager, &ImportSettingClassEntries, &OtherClassEntries](const FString& NodeUid, UInterchangeFactoryBaseNode* FactoryNode)
 		{
-			UClass* AssetClass = SupportedAssetDataPair.Key;
-			const FPerSupportedAssetClassData& AssetClassData = SupportedAssetDataPair.Value;
-
-			if (AssetClassData.FactoryNodeClasses.IsEmpty())
+			UClass* NodeObjectClass = FactoryNode->GetObjectClass();
+			if (!NodeObjectClass || !FactoryNode->IsEnabled())
 			{
-				AssetCards.Add(SNew(SInterchangeAssetCard)
-					.PreviewNodeContainer(PreviewNodeContainer.Get())
-					.AssetClass(AssetClass)
-					.CardDisabled(true)
-					.ShouldImportAssetType_Lambda([](){return false;})
-					.OnImportAssetTypeChanged_Lambda([](bool bNewEnabledValue){}));
+				return;
 			}
-			else
+
+			//A factory cannot create an abstract class, those nodes reference existing assets (e.g. material references)
+			if (NodeObjectClass->HasAnyClassFlags(CLASS_Abstract))
 			{
-				for (UClass* FactoryNodeClass : AssetClassData.FactoryNodeClasses)
+				return;
+			}
+
+			//Same rule as the import task parsing, nodes whose factory does not create an asset are scene nodes
+			const UClass* FactoryClass = InterchangeManager.GetRegisteredFactoryClass(NodeObjectClass);
+			UInterchangeFactoryBase* FactoryCDO = FactoryClass ? Cast<UInterchangeFactoryBase>(FactoryClass->GetDefaultObject()) : nullptr;
+			if (!FactoryCDO || FactoryCDO->GetFactoryAssetType() == EInterchangeFactoryAssetType::None)
+			{
+				return;
+			}
+
+			//Pick the most derived class so the setting order does not decide which card a node goes to
+			FInterchangeAssetCardClassEntry* BestClassEntry = nullptr;
+			for (TArray<FInterchangeAssetCardClassEntry>& ClassEntries : ImportSettingClassEntries)
+			{
+				for (FInterchangeAssetCardClassEntry& ClassEntry : ClassEntries)
 				{
-					TSharedRef<SInterchangeAssetCard> AssetCard = SNew(SInterchangeAssetCard)
-						.PreviewNodeContainer(PreviewNodeContainer.Get())
-						.AssetClass(EnableDataPerFactoryNodeClass.FindChecked(FactoryNodeClass).ObjectClass)
-						.CardDisabled(false)
-						.ShouldImportAssetType_Lambda([this, FactoryNodeClass]()
-							{
-								return EnableDataPerFactoryNodeClass.FindChecked(FactoryNodeClass).bEnable;
-							})
-						.OnImportAssetTypeChanged_Lambda([this, FactoryNodeClass](bool bNewEnabledValue)
-							{
-								EnableDataPerFactoryNodeClass.FindChecked(FactoryNodeClass).bEnable = bNewEnabledValue;
-							});
-
-					if (GInterchangeShowConflictWarningsOnCardsView
-						&& PipelineListViewItems.Num() > 0)
+					if (NodeObjectClass->IsChildOf(ClassEntry.AssetClass)
+						&& (!BestClassEntry || (ClassEntry.AssetClass != BestClassEntry->AssetClass && ClassEntry.AssetClass->IsChildOf(BestClassEntry->AssetClass))))
 					{
-						for (TSharedPtr<FInterchangePipelineItemType>& PipelineListViewItem : PipelineListViewItems)
-						{
-							if (AssetCard->RefreshHasConflicts(PipelineListViewItem->ConflictInfos))
-							{
-								break;
-							}
-						}
+						BestClassEntry = &ClassEntry;
 					}
+				}
+			}
 
-					AssetCards.Add(AssetCard);
+			if (!BestClassEntry)
+			{
+				BestClassEntry = OtherClassEntries.FindByPredicate([NodeObjectClass](const FInterchangeAssetCardClassEntry& ClassEntry)
+					{
+						return ClassEntry.AssetClass == NodeObjectClass;
+					});
+				if (!BestClassEntry)
+				{
+					BestClassEntry = &OtherClassEntries.AddDefaulted_GetRef();
+					BestClassEntry->AssetClass = NodeObjectClass;
+				}
+			}
+			BestClassEntry->AssetDisplayLabels.Add(FactoryNode->GetDisplayLabel());
+		});
+
+	for (int32 SettingIndex = 0; SettingIndex < ImportSettings.Num(); ++SettingIndex)
+	{
+		const FAssetCardImportSetting& ImportSetting = ImportSettings[SettingIndex];
+		AssetCards.Add(SNew(SInterchangeAssetCard)
+			.ClassEntries(ImportSettingClassEntries[SettingIndex])
+			.ImportSettingDisplayName(ImportSetting.Property->GetDisplayNameText())
+			.ImportSettingTooltip(ImportSetting.Property->GetToolTipText())
+			.IsImportSettingEditable_Lambda([this, ImportSetting]()
+				{
+					return IsAssetCardImportSettingEditable(ImportSetting);
+				})
+			.ShouldImportAssetType_Lambda([this, ImportSetting]()
+				{
+					return IsAssetCardImportSettingEnabled(ImportSetting);
+				})
+			.OnImportAssetTypeChanged_Lambda([this, ImportSetting](bool bImport)
+				{
+					SetAssetCardImportSetting(ImportSetting, bImport);
+				}));
+	}
+
+	for (const FInterchangeAssetCardClassEntry& ClassEntry : OtherClassEntries)
+	{
+		AssetCards.Add(SNew(SInterchangeAssetCard)
+			.ClassEntries({ ClassEntry }));
+	}
+
+	if (GInterchangeShowConflictWarningsOnCardsView)
+	{
+		for (const TSharedPtr<SInterchangeAssetCard>& AssetCard : AssetCards)
+		{
+			for (const TSharedPtr<FInterchangePipelineItemType>& PipelineListViewItem : PipelineListViewItems)
+			{
+				if (AssetCard->RefreshHasConflicts(PipelineListViewItem->ConflictInfos))
+				{
+					break;
 				}
 			}
 		}
@@ -1815,34 +1901,43 @@ void SInterchangePipelineConfigurationDialog::RefreshCardsViewList()
 	FillAssetCardsList();
 	if (CardViewList.IsValid())
 	{
-		CardViewList->RefreshList(PreviewNodeContainer.Get());
+		CardViewList->RefreshList();
 	}
 }
 
-UInterchangeCardsPipeline* SInterchangePipelineConfigurationDialog::GenerateTransientCardsPipeline() const
+void SInterchangePipelineConfigurationDialog::RequestCardsRefresh(const bool bUpdateStack)
 {
-	UInterchangeCardsPipeline* InterchangeCardsPipeline = nullptr;
-	if (!bReimport)
+	bCardsRefreshNeedsStackUpdate |= bUpdateStack;
+	if (!bCardsRefreshPending)
 	{
-		TArray<UClass*> DisabledNodeClasses;
-		for (const TPair<UClass*, FFactoryNodeEnabledData>& FactoryNodeClassAndEnableStatus : EnableDataPerFactoryNodeClass)
-		{
-			if(!FactoryNodeClassAndEnableStatus.Value.bEnable)
-			{
-				DisabledNodeClasses.Add(FactoryNodeClassAndEnableStatus.Key);
-			}
-		}
-
-		if (!DisabledNodeClasses.IsEmpty())
-		{
-			InterchangeCardsPipeline = NewObject<UInterchangeCardsPipeline>();
-			InterchangeCardsPipeline->SetDisabledFactoryNodes(DisabledNodeClasses);
-		}
+		//The refresh rebuilds the cards, so it must not run while a card is handling an input
+		bCardsRefreshPending = true;
+		RegisterActiveTimer(0.0f, FWidgetActiveTimerDelegate::CreateSP(this, &SInterchangePipelineConfigurationDialog::HandleCardsRefreshRequest));
 	}
-	return InterchangeCardsPipeline;
 }
 
-void SInterchangePipelineConfigurationDialog::UpdatePreviewContainer(bool bUpdateCards) const
+EActiveTimerReturnType SInterchangePipelineConfigurationDialog::HandleCardsRefreshRequest(double InCurrentTime, float InDeltaTime)
+{
+	const bool bUpdateStack = bCardsRefreshNeedsStackUpdate;
+	bCardsRefreshPending = false;
+	bCardsRefreshNeedsStackUpdate = false;
+
+	//The dialog can be closed between the request and the timer
+	if (OwnerWindow.IsValid())
+	{
+		if (bUpdateStack)
+		{
+			UpdateStack(CurrentStackName);
+		}
+		else
+		{
+			RefreshCardsViewList();
+		}
+	}
+	return EActiveTimerReturnType::Stop;
+}
+
+void SInterchangePipelineConfigurationDialog::UpdatePreviewContainer() const
 {
 	auto ClearObjectFlags = [](UObject* Obj)
 		{
@@ -1886,15 +1981,6 @@ void SInterchangePipelineConfigurationDialog::UpdatePreviewContainer(bool bUpdat
 		}
 	}
 
-	if (!bUpdateCards)
-	{
-		//If we do not update cards execute the cards pipeline since its a final preview
-		if (UInterchangeCardsPipeline* InterchangeCardsPipeline = GenerateTransientCardsPipeline())
-		{
-			InterchangeCardsPipeline->ScriptedExecutePipeline(PreviewNodeContainer.Get(), SourceDatas, ContentBasePath);
-		}
-	}
-
 	PreviewNodeContainer->IterateNodesOfType<UInterchangeFactoryBaseNode>([ClosureReimportObject = ReimportObject](const FString& NodeUid, UInterchangeFactoryBaseNode* Node)
 		{
 
@@ -1920,8 +2006,7 @@ FReply SInterchangePipelineConfigurationDialog::OnPreviewImport() const
 			Obj->ClearInternalFlags(EInternalObjectFlags::Async);
 		};
 
-	constexpr bool bUpdateCardsFalse = false;
-	UpdatePreviewContainer(bUpdateCardsFalse);
+	UpdatePreviewContainer();
 
 	if (!ensure(PreviewNodeContainer.IsValid()))
 	{

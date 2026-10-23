@@ -124,13 +124,13 @@ void UInterchangeGenericAudioPipeline::FilterPropertiesFromTranslatedData(UInter
 	}
 }
 
-void UInterchangeGenericAudioPipeline::GetSupportAssetClassesFromTranslatedData(UInterchangeBaseNodeContainer* InBaseNodeContainer, TArray<UClass*>& PipelineSupportAssetClasses) const
+void UInterchangeGenericAudioPipeline::GetSupportAssetClassesFromTranslatedData(UInterchangeBaseNodeContainer* InBaseNodeContainer, TArray<FInterchangeSupportedAssetClass>& OutSupportedAssetClasses) const
 {
-	Super::GetSupportAssetClassesFromTranslatedData(InBaseNodeContainer, PipelineSupportAssetClasses);
+	Super::GetSupportAssetClassesFromTranslatedData(InBaseNodeContainer, OutSupportedAssetClasses);
 
 	if (InBaseNodeContainer->HasNodeOfType<UInterchangeAudioSoundWaveNode>())
 	{
-		PipelineSupportAssetClasses.Add(USoundWave::StaticClass());
+		OutSupportedAssetClasses.Emplace(USoundWave::StaticClass(), this, GET_MEMBER_NAME_CHECKED(ThisClass, bImportSounds));
 	}
 }
 

@@ -557,7 +557,7 @@ FString UInterchangePipelineBase::GetPipelineDisplayName() const
 
 #if WITH_EDITOR
 
-void UInterchangePipelineBase::GetSupportAssetClassesFromTranslatedData(UInterchangeBaseNodeContainer* InBaseNodeContainer, TArray<UClass*>& PipelineSupportAssetClasses) const
+void UInterchangePipelineBase::GetSupportAssetClassesFromTranslatedData(UInterchangeBaseNodeContainer* InBaseNodeContainer, TArray<FInterchangeSupportedAssetClass>& OutSupportedAssetClasses) const
 {
 	TArray<UClass*> SupportAssetClasses;
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -574,7 +574,11 @@ void UInterchangePipelineBase::GetSupportAssetClassesFromTranslatedData(UInterch
 			UE_LOGF(LogInterchangeCore, Warning, "%ls overrides the deprecated GetSupportAssetClasses. Override GetSupportAssetClassesFromTranslatedData instead.", *GetClass()->GetName());
 		}
 	}
-	PipelineSupportAssetClasses.Append(SupportAssetClasses);
+	//The deprecated function does not tell which setting controls a class
+	for (UClass* SupportAssetClass : SupportAssetClasses)
+	{
+		OutSupportedAssetClasses.Emplace(SupportAssetClass);
+	}
 }
 
 void UInterchangePipelineBase::InternalToggleVisibilityPropertiesOfMetaDataValue(UInterchangePipelineBase* OuterMostPipeline, UInterchangePipelineBase* Pipeline, bool bDoTransientSubPipeline, const FString& MetaDataKey, const FString& MetaDataValue, const bool VisibilityState)

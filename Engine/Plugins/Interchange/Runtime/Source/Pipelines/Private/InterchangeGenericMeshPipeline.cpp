@@ -360,9 +360,9 @@ bool UInterchangeGenericMeshPipeline::GetPropertyPossibleValues(const FName Prop
 	return Super::GetPropertyPossibleValues(PropertyPath, PossibleValues);
 }
 
-void UInterchangeGenericMeshPipeline::GetSupportAssetClassesFromTranslatedData(UInterchangeBaseNodeContainer* InBaseNodeContainer, TArray<UClass*>& PipelineSupportAssetClasses) const
+void UInterchangeGenericMeshPipeline::GetSupportAssetClassesFromTranslatedData(UInterchangeBaseNodeContainer* InBaseNodeContainer, TArray<FInterchangeSupportedAssetClass>& OutSupportedAssetClasses) const
 {
-	Super::GetSupportAssetClassesFromTranslatedData(InBaseNodeContainer, PipelineSupportAssetClasses);
+	Super::GetSupportAssetClassesFromTranslatedData(InBaseNodeContainer, OutSupportedAssetClasses);
 
 	bool bHasStaticMeshes = false;
 	bool bHasSkeletalMeshes = false;
@@ -384,23 +384,21 @@ void UInterchangeGenericMeshPipeline::GetSupportAssetClassesFromTranslatedData(U
 
 	if (bHasStaticMeshes)
 	{
-		PipelineSupportAssetClasses.Add(UStaticMesh::StaticClass());
+		OutSupportedAssetClasses.Emplace(UStaticMesh::StaticClass(), this, GET_MEMBER_NAME_CHECKED(ThisClass, bImportStaticMeshes));
 	}
 	if (bHasSkeletalMeshes)
 	{
-		PipelineSupportAssetClasses.Add(USkeletalMesh::StaticClass());
-		if (bCreatePhysicsAsset && !PhysicsAsset.IsLoaded())
-		{
-			PipelineSupportAssetClasses.Add(UPhysicsAsset::StaticClass());
-		}
+		OutSupportedAssetClasses.Emplace(USkeletalMesh::StaticClass(), this, GET_MEMBER_NAME_CHECKED(ThisClass, bImportSkeletalMeshes));
+		//Listed even when the physics asset creation is disabled, so the dialog can offer to enable it
+		OutSupportedAssetClasses.Emplace(UPhysicsAsset::StaticClass(), this, GET_MEMBER_NAME_CHECKED(ThisClass, bCreatePhysicsAsset));
 		if (CommonSkeletalMeshesAndAnimationsProperties.IsValid() && !CommonSkeletalMeshesAndAnimationsProperties->IsSkeletonValid())
 		{
-			PipelineSupportAssetClasses.Add(USkeleton::StaticClass());
+			OutSupportedAssetClasses.Emplace(USkeleton::StaticClass());
 		}
 	}
 	if (bHasGeometryCaches)
 	{
-		PipelineSupportAssetClasses.Add(UGeometryCache::StaticClass());
+		OutSupportedAssetClasses.Emplace(UGeometryCache::StaticClass(), this, GET_MEMBER_NAME_CHECKED(ThisClass, bImportGeometryCaches));
 	}
 }
 

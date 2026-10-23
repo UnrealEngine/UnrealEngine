@@ -29,10 +29,30 @@
 class FText;
 class UClass;
 class UInterchangeBaseNodeContainer;
+class UInterchangePipelineBase;
 class UInterchangeResult;
 class UInterchangeSourceData;
 struct FAnalyticsEventAttribute;
 struct FFrame;
+
+/** An asset type a pipeline can create from the translated data, see UInterchangePipelineBase::GetSupportAssetClassesFromTranslatedData. */
+struct FInterchangeSupportedAssetClass
+{
+	FInterchangeSupportedAssetClass(UClass* InAssetClass, const UInterchangePipelineBase* InImportSettingOwner = nullptr, const FName InImportSettingName = NAME_None)
+		: AssetClass(InAssetClass)
+		, ImportSettingOwner(InImportSettingOwner)
+		, ImportSettingName(InImportSettingName)
+	{
+	}
+
+	UClass* AssetClass = nullptr;
+
+	/** The pipeline or sub-pipeline that owns ImportSettingName. */
+	const UInterchangePipelineBase* ImportSettingOwner = nullptr;
+
+	/** Name of the editable bool property of ImportSettingOwner that turns the import of AssetClass on or off. None when no setting controls it. */
+	FName ImportSettingName;
+};
 
 UENUM(BlueprintType)
 enum class EInterchangePipelineTask : uint8
@@ -464,11 +484,17 @@ public:
 	}
 
 	/**
-	 * Fill the list of assets this pipeline can create from the translated data. Overrides should only list a class when the
-	 * source contains data for it. The import dialog uses this to show a card per asset type. InBaseNodeContainer must be valid.
-	 * Overrides should call Super first, so subclasses that still override the deprecated GetSupportAssetClasses keep their cards.
+	 * Fill the list of assets this pipeline can create from the translated data, with the import setting that turns each of them
+	 * on or off. Overrides should only list a class when the source contains data for it, whatever the pipeline settings are.
+	 * InBaseNodeContainer must be valid. Overrides should call Super first, so the classes listed by a subclass that still overrides
+	 * the deprecated GetSupportAssetClasses are kept.
+	 *
+	 * The import dialog shows a card for each import setting in this list. The card toggle edits the setting, and the card lists the
+	 * assets of its classes the import will create.
+	 *
+	 * OutSupportedAssetClasses.Emplace(UTexture::StaticClass(), this, GET_MEMBER_NAME_CHECKED(ThisClass, bImportTextures));
 	 */
-	UE_API virtual void GetSupportAssetClassesFromTranslatedData(UInterchangeBaseNodeContainer* InBaseNodeContainer, TArray<UClass*>& PipelineSupportAssetClasses) const;
+	UE_API virtual void GetSupportAssetClassesFromTranslatedData(UInterchangeBaseNodeContainer* InBaseNodeContainer, TArray<FInterchangeSupportedAssetClass>& OutSupportedAssetClasses) const;
 
 #endif //WITH_EDITOR
 

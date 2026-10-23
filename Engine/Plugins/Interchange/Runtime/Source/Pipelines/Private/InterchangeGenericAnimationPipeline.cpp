@@ -289,14 +289,14 @@ bool UInterchangeGenericAnimationPipeline::IsPropertyChangeNeedRefresh(const FPr
 }
 
 
-void UInterchangeGenericAnimationPipeline::GetSupportAssetClassesFromTranslatedData(UInterchangeBaseNodeContainer* InBaseNodeContainer, TArray<UClass*>& PipelineSupportAssetClasses) const
+void UInterchangeGenericAnimationPipeline::GetSupportAssetClassesFromTranslatedData(UInterchangeBaseNodeContainer* InBaseNodeContainer, TArray<FInterchangeSupportedAssetClass>& OutSupportedAssetClasses) const
 {
-	Super::GetSupportAssetClassesFromTranslatedData(InBaseNodeContainer, PipelineSupportAssetClasses);
+	Super::GetSupportAssetClassesFromTranslatedData(InBaseNodeContainer, OutSupportedAssetClasses);
 
 	if (UE::Interchange::PipelineHelper::HasTranslatedAnimations(InBaseNodeContainer))
 	{
-		PipelineSupportAssetClasses.Add(UAnimSequence::StaticClass());
-		PipelineSupportAssetClasses.Add(ULevelSequence::StaticClass());
+		OutSupportedAssetClasses.Emplace(UAnimSequence::StaticClass(), this, GET_MEMBER_NAME_CHECKED(ThisClass, bImportAnimations));
+		OutSupportedAssetClasses.Emplace(ULevelSequence::StaticClass(), this, GET_MEMBER_NAME_CHECKED(ThisClass, bImportAnimations));
 	}
 }
 

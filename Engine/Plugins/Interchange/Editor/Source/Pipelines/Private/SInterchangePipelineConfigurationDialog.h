@@ -7,6 +7,8 @@
 #include "InterchangePipelineConfigurationBase.h"
 #include "SInterchangeAssetCard.h"
 #include "Styling/SlateBrush.h"
+#include "Types/SlateEnums.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SScrollBox.h"
@@ -14,11 +16,12 @@
 
 class SBox;
 
+class FBoolProperty;
+class FProperty;
 struct FPropertyAndParent;
 struct FSlateBrush;
 class IDetailsView;
 class SCheckBox;
-class UInterchangeCardsPipeline;
 class UInterchangeTranslatorBase;
 
 
@@ -132,6 +135,7 @@ private:
 	TSharedRef<SBox> SpawnCardsConfiguration();
 
 	bool IsPropertyVisible(const FPropertyAndParent&) const;
+	bool IsPropertyReimportRestricted(const FProperty& Property) const;
 	FText GetSourceDescription() const;
 	FReply OnResetToDefault();
 
@@ -189,30 +193,34 @@ private:
 
 	//
 	//////////////////////////////////////////////////////////////////////////
-	struct FFactoryNodeEnabledData
+	/** A pipeline bool property that turns the import of some asset classes on or off, reported by GetSupportAssetClassesFromTranslatedData. */
+	struct FAssetCardImportSetting
 	{
-		bool bEnable = true;
-		TObjectPtr<UClass> ObjectClass = nullptr;
+		/** The pipeline of the stack, it holds the property states of its sub-pipelines. */
+		TWeakObjectPtr<UInterchangePipelineBase> StackPipeline;
+		/** The pipeline or sub-pipeline that owns the property. */
+		TWeakObjectPtr<UInterchangePipelineBase> OwnerPipeline;
+		FBoolProperty* Property = nullptr;
+		/** Key of the property in the pipeline property states. */
+		FName PropertyPath;
+		TArray<UClass*> AssetClasses;
 	};
-	TArray<TObjectPtr<UClass>> PipelineSupportAssetClasses;
-
-	struct FPerSupportedAssetClassData
-	{
-		TSet<UClass*> FactoryNodeClasses;
-	};
-
-	TMap<UClass*, FPerSupportedAssetClassData> PipelineSupportedAssetData;
 
 	TSharedPtr<SScrollBar> CardViewScrollbar;
-	TMap<UClass*, FFactoryNodeEnabledData> EnableDataPerFactoryNodeClass;
 	TSharedPtr<SInterchangeAssetCardList> CardViewList = nullptr;
 	TArray<TSharedPtr<SInterchangeAssetCard>> AssetCards;
-	void UpdatePipelineSupportedAssetClasses();
-	void UpdateEnableDataPerFactoryNodeClass();
+	bool bCardsRefreshPending = false;
+	bool bCardsRefreshNeedsStackUpdate = false;
+	void GatherAssetCardImportSettings(TArray<FAssetCardImportSetting>& OutImportSettings) const;
+	bool IsAssetCardImportSettingEnabled(const FAssetCardImportSetting& ImportSetting) const;
+	bool IsAssetCardImportSettingEditable(const FAssetCardImportSetting& ImportSetting) const;
+	void SetAssetCardImportSetting(const FAssetCardImportSetting& ImportSetting, bool bImport);
 	void FillAssetCardsList();
 	void CreateCardsViewList();
 	void RefreshCardsViewList();
-	UInterchangeCardsPipeline* GenerateTransientCardsPipeline() const;
+	/** Refresh the cards on the next tick, and update the stack first if bUpdateStack is true. */
+	void RequestCardsRefresh(bool bUpdateStack);
+	EActiveTimerReturnType HandleCardsRefreshRequest(double InCurrentTime, float InDeltaTime);
 
 	//Splitter management
 	double SplitAdvancedRatio = 0.6;
@@ -220,7 +228,7 @@ private:
 
 	const FSlateBrush* GetImportButtonIcon() const;
 
-	void UpdatePreviewContainer(bool bUpdateCards) const;
+	void UpdatePreviewContainer() const;
 
 	FReply OnPreviewImport() const;
 
