@@ -66,6 +66,12 @@ struct FUAFAssetInstance
 		return CastChecked<AssetType>(Asset);
 	}
 
+	// Get the asset that this instance represents, or nullptr if the instance has no asset
+	const UObject* GetAssetObject() const
+	{
+		return Asset;
+	}
+
 	// Safely get the name of the asset that this host provides
 	FName GetAssetName() const
 	{

@@ -81,6 +81,10 @@ namespace UE::UAF::Layering
 
 	void FUAFLayerStackNode::Initialize(FUAFAnimGraphUpdateContext& Context)
 	{
+		// The layers can reference this layer stack, and building it inside itself would recurse without end.
+		// Checked before our own instance becomes the variables owner, so that the check does not find it.
+		const bool bCanUseLayerStack = Context.CanUseAsset(NodeDesc.LayerStack);
+
 		// Construct the layers inside our variable scope
 		Context.PushVariablesOwner(&AssetInstance);
 		ON_SCOPE_EXIT
@@ -89,7 +93,7 @@ namespace UE::UAF::Layering
 		};
 		LayerStackScope.BuildLayerNames(NodeDesc.LayerStack->AnimNodeLayerConfig);
 
-		if (NodeDesc.LayerStack->AnimNodeLayerConfig.BaseNodeDesc.IsValid())
+		if (NodeDesc.LayerStack->AnimNodeLayerConfig.BaseNodeDesc.IsValid() && bCanUseLayerStack)
 		{
 			// Create base layer
 			if (const FUAFAnimNodePtr BaseChild = NodeDesc.LayerStack->AnimNodeLayerConfig.BaseNodeDesc.Get()->CreateInstance(Context))

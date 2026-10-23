@@ -77,6 +77,14 @@ namespace UE::UAF
 		// Returns the UAF asset that owns the shared variables
 		[[nodiscard]] FUAFAssetInstance* GetVariablesOwner() const;
 
+		// Returns whether a node can build a subtree from the specified asset. Returns false, and logs a warning, if the
+		// asset is already in use higher in the graph: an instance of it hosts the current variables owner, or is the owner.
+		// Call this before the node pushes its own instance as the variables owner.
+		// Building an asset inside itself recurses, and node construction cannot stop a recursion yet, so this forbids
+		// every use of an asset inside itself. This is temporary until node construction stops recursing (UE-369314).
+		// The same asset can still be in use more than once side by side.
+		[[nodiscard]] UE_API bool CanUseAsset(const UObject* Asset) const;
+
 		// Returns the object that hosts the current graph
 		[[nodiscard]] UObject* GetHostObject() const;
 

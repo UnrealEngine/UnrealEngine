@@ -43,7 +43,8 @@ FUAFAnimTreeNode::FUAFAnimTreeNode(FUAFAnimGraphUpdateContext& Context, const UU
 
 	if (Asset)
 	{
-		if (Asset->NodeDesc.IsValid())
+		// The asset can reference itself, and building it inside itself would recurse without end
+		if (Asset->NodeDesc.IsValid() && Context.CanUseAsset(Asset))
 		{
 			// Construct the subtree inside our variable scope
 			Context.PushVariablesOwner(&AssetInstance);
@@ -81,7 +82,7 @@ void FUAFAnimTreeNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 		// The recompiled asset's variable bags have a new layout, so the instance is rebuilt too
 		AssetInstance.InitializeFromAsset(Asset, Context.GetVariablesOwner());
 
-		if (Asset->NodeDesc.IsValid())
+		if (Asset->NodeDesc.IsValid() && Context.CanUseAsset(Asset))
 		{
 			Context.PushVariablesOwner(&AssetInstance);
 			AddChild(Asset->NodeDesc.Get()->CreateInstance(Context));
