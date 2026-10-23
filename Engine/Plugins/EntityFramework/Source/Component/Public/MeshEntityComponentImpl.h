@@ -54,6 +54,16 @@ struct FMeshEntityComponentImpl : public FMeshEntityComponentBaseImpl, public IP
 	/** Visual override of the render transform. Does not affect Verse transform GetTransform(). Composed only into the render matrix / scene proxy. */
 	UE_API void SetRenderTransformOverride(const FTransform& InWorld);
 	UE_API void ClearRenderTransformOverride();
+
+	/** Additive render-only offset over the live or overridden transform, a world translation and a rotation about the drawn pose, for smoothing a simulation correction out of view; does not affect GetTransform(). */
+	UE_API void SetRenderOffset(const FVector& InTranslation, const FQuat& InRotation);
+	UE_API void ClearRenderOffset();
+
+	/** True while the drawn pose differs from the transform, through an override or an offset. */
+	bool HasRenderPoseOverride() const
+	{
+		return RenderTransformOverride.IsSet() || RenderOffset.IsSet();
+	}
 	const FUpdateConnector& GetRenderProxyUpdateConnector() const { return RenderProxyUpdate; }
 
 	UE_API virtual void RegisterRenderProxyUpdate();
@@ -158,6 +168,9 @@ protected:
 
 	// Client-only render override (see SetRenderTransformOverride). Unset -> render uses GetTransform().
 	TOptional<FTransform> RenderTransformOverride;
+
+	/** Client-only additive render offset (see SetRenderOffset); unset means none. */
+	TOptional<TPair<FVector, FQuat>> RenderOffset;
 
 	FUpdateConnector RenderProxyUpdate;
 	FUpdateConnector RenderProxyTransformUpdate;

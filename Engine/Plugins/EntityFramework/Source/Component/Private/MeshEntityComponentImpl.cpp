@@ -199,8 +199,14 @@ FMatrix FMeshEntityComponentImpl::GetRenderMatrix() const
 
 FTransform FMeshEntityComponentImpl::GetRenderTransform() const
 {
-	// Return RenderTransformOverride if set, otherwise return GetTransform().
-	return RenderTransformOverride.Get(GetTransform());
+	/** The override if set, else GetTransform(); the render offset, if any, composes over either as a world translation and a rotation about the pose. */
+	FTransform Transform = RenderTransformOverride.Get(GetTransform());
+	if (RenderOffset.IsSet())
+	{
+		Transform.SetLocation(Transform.GetLocation() + RenderOffset->Key);
+		Transform.SetRotation((RenderOffset->Value * Transform.GetRotation()).GetNormalized());
+	}
+	return Transform;
 }
 
 void FMeshEntityComponentImpl::SetRenderTransformOverride(const FTransform& InWorld)
@@ -215,6 +221,23 @@ void FMeshEntityComponentImpl::ClearRenderTransformOverride()
 	if (RenderTransformOverride.IsSet())
 	{
 		RenderTransformOverride.Reset();
+		bRenderTransformDirty = true;
+		SignalRenderProxyUpdate();
+	}
+}
+
+void FMeshEntityComponentImpl::SetRenderOffset(const FVector& InTranslation, const FQuat& InRotation)
+{
+	RenderOffset = TPair<FVector, FQuat>(InTranslation, InRotation);
+	bRenderTransformDirty = true;
+	SignalRenderProxyUpdate();
+}
+
+void FMeshEntityComponentImpl::ClearRenderOffset()
+{
+	if (RenderOffset.IsSet())
+	{
+		RenderOffset.Reset();
 		bRenderTransformDirty = true;
 		SignalRenderProxyUpdate();
 	}
@@ -425,7 +448,8 @@ void FMeshEntityComponentImpl::BuildSceneDesc()
 	PrimitiveSceneDesc.PrimitiveSceneData = &PrimitiveSceneData;
 	PrimitiveSceneDesc.SceneProxy = nullptr;
 	PrimitiveSceneDesc.PrimitiveUObject = GetMeshComponent();
-	const FTransform Transform = GetTransform();
+	/** The render transform, so a rebuilt proxy carries the override and the render offset like a piecewise update does. */
+	const FTransform Transform = GetRenderTransform();
 	PrimitiveSceneDesc.RenderMatrix = Transform.ToMatrixWithScale();
 	PrimitiveSceneDesc.AttachmentRootPosition = Transform.GetTranslation();
 	PrimitiveSceneDesc.Bounds = ComputeBounds(Transform);

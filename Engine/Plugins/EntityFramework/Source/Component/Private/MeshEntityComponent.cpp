@@ -678,6 +678,12 @@ namespace verse {
 
 	void mesh_component::GetBoundedGlobalBox(FBoundedBox& OutBoundedBox) const
 	{
+		/** The simulated pose, not the drawn one: a render-only offset or override must not reach gameplay or <predicts> code; without one the cached bounds already are the simulated pose. */
+		if (const FMeshEntityComponentImpl* RenderImpl = GetImplementationAs<FMeshEntityComponentImpl>(); RenderImpl != nullptr && RenderImpl->HasRenderPoseOverride() && Impl->IsAddedToWorld())
+		{
+			OutBoundedBox = FBoundedBox::FromFBox(RenderImpl->ComputeBounds(GetTransform()).GetBox());
+			return;
+		}
 		// From the current transform rather than the render proxy's world bounds (Impl->GetBounds()), which only follow a transform change on the next render proxy update
 		const FBox LocalBox = (Impl && Impl->IsAddedToWorld()) ? Impl->GetLocalBounds().GetBox() : FBoundedBox::ToFBox(CachedLocalBounds.Get());
 		OutBoundedBox = FBoundedBox::FromFBox(LocalBox.IsValid ? LocalBox.TransformBy(GetTransform()) : LocalBox);
