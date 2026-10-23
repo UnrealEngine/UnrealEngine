@@ -217,7 +217,7 @@ void CSourceProject::PopulateTransitiveDependencyMap(uLang::TMap<const CSourcePa
         uLang::TSet<const CSourcePackage*>& TransitiveDependencies,
         auto& PopulateDependencyMapRecursiveFn) -> void 
         {
-            // Don't follow possible cycles in the graph
+            // Walk each package once per root. This also stops cycles in the graph
             if (Visited.Contains(Package))
             {
                 return;
@@ -245,9 +245,6 @@ void CSourceProject::PopulateTransitiveDependencyMap(uLang::TMap<const CSourcePa
                     PopulateDependencyMapRecursiveFn(*DependentPackage, TransitiveDependencies, PopulateDependencyMapRecursiveFn);
                 }
             }
-            // Now that recursive calls are complete, remove ourselves from visited in 
-            // case the same dependency is shared by multiple parts of the graph.
-            Visited.Remove(Package);
         };
 
     for (int32_t Index = 0; Index < _Packages.Num(); ++Index)
