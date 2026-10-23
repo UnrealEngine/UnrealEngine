@@ -32,6 +32,12 @@ public class FetchManager
 	// public interface
 	// ---------------------------------------------------------------------------------------------------------------------	
 
+	// Defaults for the durable-resume settings read from the "BackgroundDownload" prefs (FortniteGame_APL.xml uses these
+	// when it mirrors ConfigRules into those prefs).
+	public static final int DEFAULT_DURABLE_SYNC_INTERVAL_MB = 1;
+	public static final int DEFAULT_DURABLE_CHECKPOINT_SLOT_MS = 2000;
+	public static final int DEFAULT_DURABLE_CHECKPOINT_CEILING_MB = 8;
+
 	public static synchronized FetchManager GetSharedManager()
 	{
 		return SharedManager;
@@ -59,7 +65,8 @@ public class FetchManager
 			boolean AllowHTTP2 = preferences.getBoolean("AllowHTTP2", false);
 			int Http2ConnectionCount = preferences.getInt("Http2ConnectionCount", 4);
 			int CallTimeoutMinutes = preferences.getInt("CallTimeoutMinutes", 30);
-			AsyncDownloader = new AsyncDownloader(AllowHTTP2, QueueDescription.MaxConcurrentDownloads, Http2ConnectionCount, CallTimeoutMinutes);
+			AsyncDownloader = new AsyncDownloader(AllowHTTP2, QueueDescription.MaxConcurrentDownloads, Http2ConnectionCount, CallTimeoutMinutes,
+				preferences.getInt("DurableSyncIntervalMB", DEFAULT_DURABLE_SYNC_INTERVAL_MB), preferences.getInt("DurableCheckpointSlotMs", DEFAULT_DURABLE_CHECKPOINT_SLOT_MS), preferences.getInt("DurableCheckpointCeilingMB", DEFAULT_DURABLE_CHECKPOINT_CEILING_MB));
 			SetupAllDownloadsCompletedListener_Internal();
 		}
 		else
@@ -84,6 +91,8 @@ public class FetchManager
 					GlobalDownloadProgressListener.OnDownloadComplete(DownloadDescription.DestinationLocation, EDownloadCompleteReason.Success);
 
 					AsyncDownloader.Cancel(DownloadDescription.DestinationLocation);
+					// The destination wins: drop any partial and resume record left beside it.
+					com.epicgames.unreal.download.asyncdownloader.AsyncDownloader.DiscardPartial(new File(DownloadLocation));
 					continue;
 				}
 
@@ -129,7 +138,8 @@ public class FetchManager
 			boolean AllowHTTP2 = preferences.getBoolean("AllowHTTP2", false);
 			int Http2ConnectionCount = preferences.getInt("Http2ConnectionCount", 4);
 			int CallTimeoutMinutes = preferences.getInt("CallTimeoutMinutes", 30);
-			AsyncDownloader = new AsyncDownloader(AllowHTTP2, QueueDescription.MaxConcurrentDownloads, Http2ConnectionCount, CallTimeoutMinutes);
+			AsyncDownloader = new AsyncDownloader(AllowHTTP2, QueueDescription.MaxConcurrentDownloads, Http2ConnectionCount, CallTimeoutMinutes,
+				preferences.getInt("DurableSyncIntervalMB", DEFAULT_DURABLE_SYNC_INTERVAL_MB), preferences.getInt("DurableCheckpointSlotMs", DEFAULT_DURABLE_CHECKPOINT_SLOT_MS), preferences.getInt("DurableCheckpointCeilingMB", DEFAULT_DURABLE_CHECKPOINT_CEILING_MB));
 			SetupAllDownloadsCompletedListener_Internal();
 		}
 		else
@@ -154,6 +164,8 @@ public class FetchManager
 					GlobalDownloadProgressListener.OnDownloadComplete(DownloadDescription.DestinationLocation, EDownloadCompleteReason.Success);
 					
 					AsyncDownloader.Cancel(DownloadDescription.DestinationLocation);
+					// The destination wins: drop any partial and resume record left beside it.
+					com.epicgames.unreal.download.asyncdownloader.AsyncDownloader.DiscardPartial(new File(DownloadLocation));
 					continue;
 				}
 				
