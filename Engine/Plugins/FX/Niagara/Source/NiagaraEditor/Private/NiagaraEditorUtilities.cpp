@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NiagaraEditorUtilities.h"
+#include "AssetOperations/NiagaraSystemAssetOperations.h"
 #include "StructUtils/InstancedStruct.h"
 #include "StructUtils/SharedStruct.h"
 #include "StructUtils/StructView.h"
@@ -2439,79 +2440,12 @@ TArray<UNiagaraComponent*> FNiagaraEditorUtilities::GetComponentsThatReferenceSy
 const FGuid FNiagaraEditorUtilities::AddEmitterToSystem(UNiagaraSystem& InSystem, UNiagaraEmitter& InEmitterToAdd, FGuid EmitterVersion, bool bCreateCopy)
 {
 	FNiagaraEditorModule::Get().GetRecentsManager()->EmitterUsed(InEmitterToAdd);
-
-	// Kill all system instances before modifying the emitter handle list to prevent accessing deleted data.
-	KillSystemInstances(InSystem);
-
-	TSet<FName> EmitterHandleNames;
-	for (const FNiagaraEmitterHandle& EmitterHandle : InSystem.GetEmitterHandles())
-	{
-		EmitterHandleNames.Add(EmitterHandle.GetName());
-	}
-
-	UNiagaraSystemEditorData* SystemEditorData = CastChecked<UNiagaraSystemEditorData>(InSystem.GetEditorData(), ECastCheckedType::NullChecked);
-	FNiagaraEmitterHandle EmitterHandle;
-	if (SystemEditorData->GetOwningSystemIsPlaceholder() == false)
-	{
-		// FNiagaraUtilities::GetUniqueName will produce a unique emitter name (i.e. Empty -> Empty001 -> Empty002, etc)
-		// but it will not produce a unique number so if that UObject is already taken by another object type we need to find a unique number
-		// The number is not important to the stack / emitter name as it's not displayed but is important to avoid colliding between UNiagaraEmitter and UNiagaraStatelessEmitter types
-		FName EmitterName = FNiagaraUtilities::GetUniqueName(InEmitterToAdd.GetFName(), EmitterHandleNames);
-		while (FindObjectFast<UObject>(&InSystem, EmitterName))
-		{
-			EmitterName.SetNumber(EmitterName.GetNumber() + 1);
-		}
-
-		InSystem.Modify();
-		EmitterHandle = InSystem.AddEmitterHandle(InEmitterToAdd, EmitterName, EmitterVersion);
-	}
-	else if (bCreateCopy)
-	{
-		// When editing an emitter asset we add the emitter as a duplicate so that the parent emitter is duplicated, but it's parent emitter
-		// information is maintained.
-		checkf(InSystem.GetNumEmitters() == 0, TEXT("Can not add multiple emitters to a system being edited in emitter asset mode."));
-		FNiagaraEmitterHandle TemporaryEmitterHandle(InEmitterToAdd, EmitterVersion);
-		EmitterHandle = InSystem.DuplicateEmitterHandle(TemporaryEmitterHandle, *InEmitterToAdd.GetUniqueEmitterName());
-	}
-	else
-	{
-		EmitterHandle = FNiagaraEmitterHandle(InEmitterToAdd, EmitterVersion);
-		InSystem.AddEmitterHandleDirect(EmitterHandle);		
-	}
-
-	// We only want to use the default view state when actually adding an emitter to a system asset, not when opening up an emitter which adds said emitter to a transient system
-	if (SystemEditorData->GetOwningSystemIsPlaceholder() == false)
-	{
-		FVersionedNiagaraEmitterData* EmitterData = EmitterHandle.GetEmitterData();
-		UNiagaraEmitterEditorData* EmitterEditorData = EmitterData ? Cast<UNiagaraEmitterEditorData>(EmitterData->GetEditorData()) : nullptr;
-		if (EmitterEditorData)
-		{
-			EmitterEditorData->SetShowSummaryView(InEmitterToAdd.GetEmitterData(EmitterVersion)->AddEmitterDefaultViewState == ENiagaraEmitterDefaultSummaryState::Summary ? true : false);
-		}
-	}
-	
-	FNiagaraStackGraphUtilities::RebuildEmitterNodes(InSystem);
-	SystemEditorData->SynchronizeOverviewGraphWithSystem(InSystem);
-
-	return EmitterHandle.GetId();
+	return UE::Niagara::AssetOperations::AddEmitter(InSystem, InEmitterToAdd, EmitterVersion, bCreateCopy, false);
 }
 
 void FNiagaraEditorUtilities::RemoveEmittersFromSystemByEmitterHandleId(UNiagaraSystem& InSystem, TSet<FGuid> EmitterHandleIdsToDelete)
 {
-	// Kill all system instances before modifying the emitter handle list to prevent accessing deleted data.
-	KillSystemInstances(InSystem);
-
-	const FScopedTransaction DeleteTransaction(EmitterHandleIdsToDelete.Num() == 1
-		? LOCTEXT("DeleteEmitter", "Delete emitter")
-		: LOCTEXT("DeleteEmitters", "Delete emitters"));
-
-	InSystem.Modify();
-	InSystem.RemoveEmitterHandlesById(EmitterHandleIdsToDelete);
-
-	FNiagaraScriptMergeManager::Get()->ClearMergeAdapterCache();
-	FNiagaraStackGraphUtilities::RebuildEmitterNodes(InSystem);
-	UNiagaraSystemEditorData* SystemEditorData = CastChecked<UNiagaraSystemEditorData>(InSystem.GetEditorData(), ECastCheckedType::NullChecked);
-	SystemEditorData->SynchronizeOverviewGraphWithSystem(InSystem);
+	UE::Niagara::AssetOperations::DeleteEmitters(InSystem, EmitterHandleIdsToDelete);
 }
 
 void FNiagaraEditorUtilities::KillSystemInstances(const UNiagaraSystem& System)

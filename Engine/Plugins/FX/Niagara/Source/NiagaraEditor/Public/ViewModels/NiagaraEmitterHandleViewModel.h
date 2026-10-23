@@ -138,6 +138,7 @@ public:
 
 private:
 	void OnSystemEmitterRenamed(UNiagaraSystem& System, FGuid EmitterHandleId);
+	void OnSystemEmitterEnabledChanged(UNiagaraSystem& System, FGuid EmitterHandleId);
 
 	/** The system view model which owns this emitter handle view model. */
 	TWeakPtr<FNiagaraSystemViewModel> OwningSystemViewModelWeak;
