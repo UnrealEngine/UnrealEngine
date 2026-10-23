@@ -238,6 +238,12 @@ public:
 	// Called at the end of UEngine::Init, right before loading PostEngineInit modules for both normal execution and commandlets
 	static CORE_API FSimpleMulticastDelegate& GetOnPostEngineInit();
 
+	// Called by the module manager on the game thread before it loads a module's library, and after it has processed the
+	// UObjects that library's static initialization registered. Code running in between, such as that static
+	// initialization, runs before the library's classes exist. The pairs nest when loading a library loads another.
+	static CORE_API TMulticastDelegate<void(FName ModuleName)>& GetOnModuleLibraryLoadStarting();
+	static CORE_API TMulticastDelegate<void(FName ModuleName)>& GetOnModuleLibraryObjectsProcessed();
+
 	// Called at the end of UEngine::Init, right before loading PostEngineInit modules for both normal execution and commandlets
 	UE_DEPRECATED(5.8, "OnPostEngineInit has been deprecated. Please use GetOnPostEngineInit() instead.")
 	static CORE_API FSimpleMulticastDelegate OnPostEngineInit;

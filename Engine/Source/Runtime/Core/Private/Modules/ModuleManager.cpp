@@ -8,6 +8,7 @@
 #include "Logging/StructuredLog.h"
 #include "Misc/App.h"
 #include "Misc/DataDrivenPlatformInfoRegistry.h"
+#include "Misc/CoreDelegates.h"
 #include "Misc/DateTime.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
@@ -1264,7 +1265,12 @@ IModuleInterface* FModuleManager::LoadModuleWithFailureReason(const FName InModu
 		// Skip this check if file manager has not yet been initialized
 		if (FPlatformProcess::ModuleExists(ModuleFileToLoad))
 		{
+			FCoreDelegates::GetOnModuleLibraryLoadStarting().Broadcast(InModuleName);
 			ModuleInfo->Handle = InternalLoadLibrary(InModuleName, ModuleFileToLoad);
+			if (ModuleInfo->Handle == nullptr)
+			{
+				FCoreDelegates::GetOnModuleLibraryObjectsProcessed().Broadcast(InModuleName);
+			}
 			
 			if (ModuleInfo->Handle != nullptr)
 			{
@@ -1294,6 +1300,7 @@ IModuleInterface* FModuleManager::LoadModuleWithFailureReason(const FName InModu
 					// registered, so we'll treat this module as a module with UObjects in it.
 					ProcessLoadedObjectsCallback.Broadcast(InModuleName, bCanProcessNewlyLoadedObjects);
 				}
+				FCoreDelegates::GetOnModuleLibraryObjectsProcessed().Broadcast(InModuleName);
 
 
 				// Find our "Initialize<Name>Module" global function, which must exist for all module DLLs

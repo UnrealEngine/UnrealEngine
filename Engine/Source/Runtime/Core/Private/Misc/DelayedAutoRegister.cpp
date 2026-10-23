@@ -2,16 +2,64 @@
 
 #include "Misc/DelayedAutoRegister.h"
 
+#include "Containers/Array.h"
 #include "Containers/Set.h"
+#include "CoreGlobals.h"
 #include "Delegates/Delegate.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/AssertionMacros.h"
+#include "Misc/CoreDelegates.h"
 #include "Modules/ModuleManager.h"
 #include "Templates/Function.h"
+#include "Templates/Tuple.h"
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FDelayedAutoRegisterDelegate, EDelayedRegisterRunPhase);
 
 static TSet<EDelayedRegisterRunPhase> GPhasesAlreadyRun;
+
+// A registration for a phase that already ran, made from a module library's static initialization, is held until the
+// module manager has processed that library's objects, so it doesn't run before the library's classes exist.
+namespace UE::DelayedAutoRegister::Private
+{
+	static int32 GModuleLibraryLoadDepth = 0;
+	static TArray<TTuple<EDelayedRegisterRunPhase, TFunction<void(const EDelayedRegisterRunPhase)>>> GRegistrationsDeferredByLibraryLoad;
+
+	static void OnModuleLibraryLoadStarting(FName ModuleName)
+	{
+		++GModuleLibraryLoadDepth;
+	}
+
+	static void OnModuleLibraryObjectsProcessed(FName ModuleName)
+	{
+		check(GModuleLibraryLoadDepth > 0);
+		if (--GModuleLibraryLoadDepth > 0)
+		{
+			return;
+		}
+		// A registration may load another module, which can queue more
+		while (!GRegistrationsDeferredByLibraryLoad.IsEmpty())
+		{
+			TArray<TTuple<EDelayedRegisterRunPhase, TFunction<void(const EDelayedRegisterRunPhase)>>> Deferred = MoveTemp(GRegistrationsDeferredByLibraryLoad);
+			for (TTuple<EDelayedRegisterRunPhase, TFunction<void(const EDelayedRegisterRunPhase)>>& Registration : Deferred)
+			{
+				Registration.Value(Registration.Key);
+			}
+		}
+	}
+
+	// Holding only matters once a phase has run, so the first run-once phase binds. Module libraries load on the game
+	// thread, as do the phases.
+	static void TrackModuleLibraryLoads()
+	{
+		static bool bTracking = false;
+		if (!bTracking)
+		{
+			bTracking = true;
+			FCoreDelegates::GetOnModuleLibraryLoadStarting().AddStatic(&OnModuleLibraryLoadStarting);
+			FCoreDelegates::GetOnModuleLibraryObjectsProcessed().AddStatic(&OnModuleLibraryObjectsProcessed);
+		}
+	}
+}
 
 static FDelayedAutoRegisterDelegate& GetDelayedAutoRegisterDelegate(EDelayedRegisterRunPhase Phase)
 {
@@ -40,10 +88,18 @@ FDelayedAutoRegisterHelper::FDelayedAutoRegisterHelper(
 	}
 #endif
 
-	// if the phase has already passed, we just run the function immediately
+	// if the phase has already passed, we just run the function immediately - or, from the static initialization of a
+	// module library being loaded, once the module manager has processed its objects
 	if (Phase < EDelayedRegisterRunPhase::NumRunOncePhases && GPhasesAlreadyRun.Contains(Phase))
 	{
-		RegistrationFunction(Phase);
+		if (UE::DelayedAutoRegister::Private::GModuleLibraryLoadDepth > 0 && IsInGameThread())
+		{
+			UE::DelayedAutoRegister::Private::GRegistrationsDeferredByLibraryLoad.Emplace(Phase, MoveTemp(RegistrationFunction));
+		}
+		else
+		{
+			RegistrationFunction(Phase);
+		}
 	}
 	else
 	{
@@ -87,6 +143,7 @@ void FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelaye
 	if (bIsRunOncePhase)
 	{
 		checkf(!GPhasesAlreadyRun.Contains(RunPhase), TEXT("Delayed Startup phase %s has already run - it is not expected to be run again!"), LexToString(RunPhase));
+		UE::DelayedAutoRegister::Private::TrackModuleLibraryLoads();
 	}
 
 	UE_LOGF(LogInit, Log, "Running DelayedAutoRegister Phase %ls", LexToString(RunPhase));

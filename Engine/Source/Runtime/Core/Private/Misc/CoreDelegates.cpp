@@ -249,6 +249,18 @@ FSimpleMulticastDelegate& FCoreDelegates::GetOnPostEngineInit()
 	return Singleton;
 }
 
+TMulticastDelegate<void(FName ModuleName)>& FCoreDelegates::GetOnModuleLibraryLoadStarting()
+{
+	static TMulticastDelegate<void(FName ModuleName)> Singleton;
+	return Singleton;
+}
+
+TMulticastDelegate<void(FName ModuleName)>& FCoreDelegates::GetOnModuleLibraryObjectsProcessed()
+{
+	static TMulticastDelegate<void(FName ModuleName)> Singleton;
+	return Singleton;
+}
+
 TTSMulticastDelegate<void(const TCHAR*, int32&)>& FCoreDelegates::TSCountPreLoadConfigFileRespondersDelegate()
 {
 	static TTSMulticastDelegate<void(const TCHAR*, int32&)> Singleton;
