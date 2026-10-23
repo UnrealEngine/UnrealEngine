@@ -70,6 +70,8 @@ bool FNetConnectionOutgoingFrameDelayTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
+	// Read through lambdas: the counters change inside the tick calls, which the static analyzer can't see.
+	auto Sent = [&Connections]() { return Connections.ServerToClient->OutTotalPackets; };
 	// Packets the server sent that the client has not received yet.
 	auto HeldBack = [&Connections]() { return Connections.ServerToClient->OutTotalPackets - Connections.ClientToServer->InTotalPackets; };
 
@@ -84,13 +86,14 @@ bool FNetConnectionOutgoingFrameDelayTest::RunTest(const FString& Parameters)
 
 	TickDelayingServer(WarmUpTicks);
 	const int32 HeldBackAfterWarmUp = HeldBack();
-	const int32 SentBefore = Connections.ServerToClient->OutTotalPackets;
+	const int32 SentBefore = Sent();
 
 	TickDelayingServer(MeasuredTicks);
 	const int32 HeldBackAtEnd = HeldBack();
+	const int32 SentDuring = Sent() - SentBefore;
 
-	TestTrue(FString::Printf(TEXT("Server sends at least one packet per frame (%d in %d frames)"), Connections.ServerToClient->OutTotalPackets - SentBefore, MeasuredTicks),
-		Connections.ServerToClient->OutTotalPackets - SentBefore >= MeasuredTicks);
+	TestTrue(FString::Printf(TEXT("Server sends at least one packet per frame (%d in %d frames)"), SentDuring, MeasuredTicks),
+		SentDuring >= MeasuredTicks);
 	TestTrue(FString::Printf(TEXT("Packets held back stay flat (%d after warm-up, %d after %d more frames)"), HeldBackAfterWarmUp, HeldBackAtEnd, MeasuredTicks),
 		HeldBackAtEnd <= HeldBackAfterWarmUp + AllowedBacklogGrowth);
 
@@ -121,21 +124,24 @@ bool FNetConnectionIncomingFrameDelayTest::RunTest(const FString& Parameters)
 	ClientDriver->PacketSimulationSettings.PktIncomingFrameDelay = DelayFrames;
 	ClientDriver->OnPacketSimulationSettingsChanged();
 
+	// Read through lambdas: the counters change inside the tick calls, which the static analyzer can't see.
+	auto Received = [&Connections]() { return Connections.ClientToServer->InTotalPackets; };
 	// Packets the client received that it has not processed yet.
 	auto HeldBack = [&Connections]() { return Connections.ClientToServer->InTotalPackets - Connections.ClientToServer->InPacketId; };
 
 	TestWorlds.TickAll(WarmUpTicks);
 	const int32 HeldBackAfterWarmUp = HeldBack();
-	const int32 ReceivedBefore = Connections.ClientToServer->InTotalPackets;
+	const int32 ReceivedBefore = Received();
 
 	TestWorlds.TickAll(MeasuredTicks);
 	const int32 HeldBackAtEnd = HeldBack();
+	const int32 ReceivedDuring = Received() - ReceivedBefore;
 
 	ClientDriver->PacketSimulationSettings.PktIncomingFrameDelay = 0;
 	ClientDriver->OnPacketSimulationSettingsChanged();
 
-	TestTrue(FString::Printf(TEXT("Client receives at least one packet per frame (%d in %d frames)"), Connections.ClientToServer->InTotalPackets - ReceivedBefore, MeasuredTicks),
-		Connections.ClientToServer->InTotalPackets - ReceivedBefore >= MeasuredTicks);
+	TestTrue(FString::Printf(TEXT("Client receives at least one packet per frame (%d in %d frames)"), ReceivedDuring, MeasuredTicks),
+		ReceivedDuring >= MeasuredTicks);
 	TestTrue(FString::Printf(TEXT("Packets held back stay flat (%d after warm-up, %d after %d more frames)"), HeldBackAfterWarmUp, HeldBackAtEnd, MeasuredTicks),
 		HeldBackAtEnd <= HeldBackAfterWarmUp + AllowedBacklogGrowth);
 
