@@ -193,6 +193,8 @@ namespace Chaos
 			return VehicleState;
 		}
 
+		UE_API void UpdateVehicleState(Chaos::FPBDRigidParticleHandle* RootParticle);
+
 		template <typename T>
 		FSimModuleNode* LocateNodeByType()
 		{
@@ -249,7 +251,6 @@ namespace Chaos
 
 
 		UE_API void UpdateModuleVelocites(IPhysicsProxyBase* PhysicsProxy, Chaos::FPBDRigidParticleHandle* RootParticle, bool bWake);
-		UE_API void UpdateVehicleState(Chaos::FPBDRigidParticleHandle* RootParticle);
 
 		/**
 		 * Replace each entry that cannot be reused with a new object. Return false if ModuleDatas does not match the
