@@ -72,12 +72,12 @@ struct FAnimNode_RetargetPoseFromMesh : public FAnimNode_CustomProperty
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Performance, meta = (DisplayName = "IK Max LOD"))
 	int32 MaxLODForIK = -1;
 
-	// Caps the scalability tier that retarget ops on this node see. Ops have a Min Tier / Max Tier and only run while the current tier is within them.
-	// The tier normally comes from the a.IKRetarget.ScalabilityTier cvar (a project quality number, 0 = lowest quality, higher = better, typically set per quality level in ini).
-	// This cap is applied on top, so game code can drop individual characters to a lower tier (ie characters that are not being viewed) by binding this pin.
-	// A value of -1 means no cap.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Performance, meta = (DisplayName = "Max Scalability Tier", PinHiddenByDefault, ClampMin = "-1"))
-	int32 MaxScalabilityTier = -1;
+	// The scalability tier that this node uses is at least this (0 = highest quality, higher = cheaper), so a higher value is a cheaper threshold.
+	// The tier normally comes from the a.IKRetarget.ScalabilityTier cvar (typically set per quality level in ini) and is used when the retarget asset's Quality Settings source involves scalability.
+	// This threshold is applied on top, so game code can drop individual characters to a cheaper tier (ie characters that are not being viewed) by binding this pin.
+	// A value of -1 means no threshold.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Performance, meta = (DisplayName = "Scalability Tier Threshold", PinHiddenByDefault, ClampMin = "-1"))
+	int32 ScalabilityTierThreshold = -1;
 
 	// Toggle whether to print warnings about missing or incorrectly configured retarget configurations.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Debug, meta = (NeverAsPin))

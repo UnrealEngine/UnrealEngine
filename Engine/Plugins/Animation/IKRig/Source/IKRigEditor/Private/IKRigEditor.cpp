@@ -17,6 +17,7 @@
 #include "RetargetEditor/IKRetargeterThumbnailRenderer.h"
 #include "RetargetEditor/IKRetargetOpDetails.h"
 #include "RetargetEditor/IKRetargetOverrideCustomization.h"
+#include "RetargetEditor/IKRetargetQualityTierCustomization.h"
 #include "RetargetEditor/BoneNamePairCustomization.h"
 #include "Retargeter/IKRetargetOps.h"
 #include "RigEditor/IKRigCommands.h"
@@ -129,6 +130,12 @@ void FIKRigEditor::StartupModule()
 	PropertyEditorModule.RegisterCustomPropertyTypeLayout(
 				"BoneNamePair",
 				FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FBoneNamePairCustomization::MakeInstance));
+	// quality tier ints (op Min / Max Tier) shown as the tiers named on the retarget asset
+	QualityTierTypeIdentifier = MakeShared<FIKRetargetQualityTierTypeIdentifier>();
+	PropertyEditorModule.RegisterCustomPropertyTypeLayout(
+				NAME_IntProperty,
+				FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FIKRetargetQualityTierCustomization::MakeInstance),
+				QualityTierTypeIdentifier);
 
 	// register a thumbnail renderer for the assets
 	UThumbnailManager::Get().RegisterCustomRenderer(UIKRigDefinition::StaticClass(), UIKRigThumbnailRenderer::StaticClass());
@@ -144,6 +151,12 @@ void FIKRigEditor::ShutdownModule()
 	FEditorModeRegistry::Get().UnregisterMode(FIKRigEditMode::ModeName);
 	FEditorModeRegistry::Get().UnregisterMode(FIKRetargetDefaultMode::ModeName);
 	FEditorModeRegistry::Get().UnregisterMode(FIKRetargetEditPoseMode::ModeName);
+
+	// the quality tier identifier is asked about every int property in every details panel, so it must not outlive this module
+	if (FPropertyEditorModule* PropertyEditorModule = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
+	{
+		PropertyEditorModule->UnregisterCustomPropertyTypeLayout(NAME_IntProperty, QualityTierTypeIdentifier);
+	}
 
 	// unregister asset actions
 	if (FModuleManager::Get().IsModuleLoaded("AssetTools"))

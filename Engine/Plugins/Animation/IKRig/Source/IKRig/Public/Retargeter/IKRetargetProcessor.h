@@ -383,12 +383,13 @@ struct FRetargetRunParameters
 	TMap<FName, float>* BoundCurveValues = nullptr;;
 	/** Time since last tick in seconds (passed to ops) */
 	float DeltaTime = 0.0f;
-	/** The current LOD level for the skeletal mesh */
+	/** The current LOD level for the skeletal mesh. Only used for each op's MaxLOD. */
 	int32 LOD = INDEX_NONE;
-	/** The current scalability tier (0 = lowest quality, higher = better), tested against each op's MinTier / MaxTier.
-	 * INDEX_NONE (the default) means no tier was supplied and is treated as the highest quality, so callers that never set it
+	/** The quality tier (0 = highest quality, higher = cheaper), tested against each op's MinTier / MaxTier.
+	 * Callers combine the LOD and scalability tier as set by the retarget asset's QualitySettings (see FAnimNode_RetargetPoseFromMesh).
+	 * INDEX_NONE (the default) means no tier was supplied and is treated as the highest quality (0), so callers that never set it
 	 * (batch export, UAF) run the high quality Ops only, never both halves of a replacement pair. */
-	int32 ScalabilityTier = INDEX_NONE;
+	int32 QualityTier = INDEX_NONE;
 };
 
 /** The runtime processor that converts an input pose from a source skeleton into an output pose on a target skeleton.
@@ -642,11 +643,12 @@ private:
 		TArray<FTransform>& OutTargetGlobalPose,
 		const double InDeltaTime,
 		const int32 InLOD,
-		const int32 InScalabilityTier);
+		const int32 InQualityTier);
 
-	/** Helper function to determine if an op should run this frame (skipped if disabled, above its Max LOD, OR outside its scalability tier range)
+	/** Helper function to determine if an op should run this frame (skipped if disabled, above its Max LOD, OR outside its quality tier range)
+	 * @param InQualityTier: the tier resolved from the LOD and/or scalability tier by the asset's Quality Settings (0 = highest quality)
 	 * @param OutGateStatus: optional, receives why the op was skipped by its LOD or tier range */
-	static bool ShouldExecuteOp(const FIKRetargetOpBase& InOp, int32 InLOD, int32 InScalabilityTier, FIKRetargetOpGateStatus* OutGateStatus = nullptr);
+	static bool ShouldExecuteOp(const FIKRetargetOpBase& InOp, int32 InLOD, int32 InQualityTier, FIKRetargetOpGateStatus* OutGateStatus = nullptr);
 
 	struct FOpEntry
 	{
@@ -685,7 +687,7 @@ private:
 		FOpEntry* OpEntry;
 	};
 
-	void BuildExecutionStack(int32 InLOD, int32 InScalabilityTier, TArray<FRetargetOpCall>& OutStack);
+	void BuildExecutionStack(int32 InLOD, int32 InQualityTier, TArray<FRetargetOpCall>& OutStack);
 
 	void BuildInitializationStack(TArray<FRetargetOpCall>& OutStack);
 

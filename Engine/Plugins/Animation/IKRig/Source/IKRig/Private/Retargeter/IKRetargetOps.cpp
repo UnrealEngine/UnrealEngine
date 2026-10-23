@@ -81,25 +81,6 @@ FText FIKRetargetOpBase::GetWarningMessage() const
 			return LOCTEXT("OpReadyAndOff", "Ready, but disabled.");
 		}
 
-		// say why the op is not running when its Max LOD or scalability tier range skipped it
-		const FText Current = FText::AsNumber(GateStatus.Current);
-		const FText Limit = FText::AsNumber(GateStatus.Limit);
-		switch (GateStatus.Reason)
-		{
-		case EIKRetargetOpGateReason::LODAboveMax:
-			return FText::Format(LOCTEXT("OpSkippedLODAbove", "Skipped: mesh LOD {0} is above Max LOD {1}."), Current, Limit);
-		case EIKRetargetOpGateReason::TierBelowMin:
-			return FText::Format(LOCTEXT("OpSkippedTierBelow", "Skipped: scalability tier {0} is below Min Tier {1}."), Current, Limit);
-		case EIKRetargetOpGateReason::TierAboveMax:
-			if (GateStatus.Current == INDEX_NONE)
-			{
-				return FText::Format(LOCTEXT("OpSkippedNoTier", "Skipped: Max Tier {0} is set but no scalability tier is active. Set the a.IKRetarget.ScalabilityTier cvar."), Limit);
-			}
-			return FText::Format(LOCTEXT("OpSkippedTierAbove", "Skipped: scalability tier {0} is above Max Tier {1}."), Current, Limit);
-		default:
-			break;
-		}
-
 		return LOCTEXT("OpReadyAndOn", "Running.");
 	}
 	

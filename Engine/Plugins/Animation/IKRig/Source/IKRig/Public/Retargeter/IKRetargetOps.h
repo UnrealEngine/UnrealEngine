@@ -53,7 +53,7 @@ public:
 #endif
 };
 
-/** Why an op was skipped by its Max LOD or scalability tier range (None if it was not). */
+/** Why an op was skipped by its Max LOD or quality tier range (None if it was not). */
 enum class EIKRetargetOpGateReason : uint8
 {
 	None,
@@ -62,11 +62,11 @@ enum class EIKRetargetOpGateReason : uint8
 	TierAboveMax
 };
 
-/** The result of testing an op against its LOD and scalability tier ranges: the reason it was skipped and the values involved. */
+/** The result of testing an op against its LOD and quality tier ranges: the reason it was skipped and the values involved. */
 struct FIKRetargetOpGateStatus
 {
 	EIKRetargetOpGateReason Reason = EIKRetargetOpGateReason::None;
-	/** the current LOD or tier that failed the test (INDEX_NONE if none was supplied) */
+	/** the current LOD or quality tier that failed the test */
 	int32 Current = INDEX_NONE;
 	/** the limit that was not met (MaxLOD, MinTier or MaxTier) */
 	int32 Limit = INDEX_NONE;
@@ -103,30 +103,23 @@ struct FIKRetargetOpSettingsBase : public FIKRetargetOpSkeletonProvider
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Level of Detail")
 	int32 MaxLOD = INDEX_NONE;
 
-	/** The lowest scalability tier that this Op is allowed to run at.
-	 * The current tier is a project quality number (0 = lowest quality, higher = better), set by the a.IKRetarget.ScalabilityTier cvar
-	 * (typically per quality level in ini) and optionally capped per character by the Max Scalability Tier pin on the Retarget Pose From Mesh node.
+	/** The lowest quality tier that this Op is allowed to run at (a tier of 0 is the highest quality and the number rises as quality drops, like LOD).
+	 * The tier comes from the Quality Settings of the retarget asset: the mesh LOD, the scalability tier, or the worse / better quality of the two.
 	 * For example a MinTier of 2 means the Op does not run at tier 0 or 1.
+	 * Use this on a cheaper stand-in Op that replaces an expensive Op whose MaxTier is 1.
 	 * A value of -1 means there is no minimum. Default is -1. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Scalability", meta = (ClampMin = "-1"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Quality", meta = (ClampMin = "-1"))
 	int32 MinTier = INDEX_NONE;
 
-	/** The highest scalability tier that this Op is allowed to run at.
+	/** The highest quality tier that this Op is allowed to run at (a tier of 0 is the highest quality and the number rises as quality drops, like LOD).
 	 * For example a MaxTier of 1 means the Op runs at tier 0 and 1 and stops at tier 2 and above.
-	 * Use this on a cheaper stand-in Op that replaces an expensive Op whose MinTier is 2.
 	 * A value of -1 means there is no maximum. Default is -1. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Scalability", meta = (ClampMin = "-1"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Quality", meta = (ClampMin = "-1"))
 	int32 MaxTier = INDEX_NONE;
 
-	/** Returns true if the Op is allowed to run at the given scalability tier (see MinTier and MaxTier).
-	 * INDEX_NONE means no tier was supplied (ie batch export or UAF callers), which is treated as the highest quality:
-	 * only Ops without a MaxTier run, so a stand-in Op never runs alongside the Op it replaces. */
+	/** Returns true if the Op is allowed to run at the given quality tier (see MinTier and MaxTier). */
 	bool IsAllowedAtTier(const int32 InTier) const
 	{
-		if (InTier == INDEX_NONE)
-		{
-			return MaxTier == INDEX_NONE;
-		}
 		return (MinTier == INDEX_NONE || InTier >= MinTier) && (MaxTier == INDEX_NONE || InTier <= MaxTier);
 	}
 
@@ -428,7 +421,7 @@ public:
 	/** a timer for the op profiler */
 	FOpExecutionTimer Timer;
 
-	/** why this op was skipped by its LOD or scalability tier range the last time the stack was built (shown in the op stack) */
+	/** why this op was skipped by its Max LOD or quality tier range the last time the stack was built (shown in the op stack) */
 	mutable FIKRetargetOpGateStatus GateStatus;
 
 	/** Called during PostLoad to allow ops to be split into multiple ops during version upgrade.

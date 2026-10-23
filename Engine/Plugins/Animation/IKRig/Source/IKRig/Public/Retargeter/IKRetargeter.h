@@ -371,12 +371,16 @@ private:
 	UPROPERTY(EditAnywhere, Category = Target)
 	TSoftObjectPtr<USkeletalMesh> TargetPreviewMesh = nullptr;
 #endif
-	
+
 public:
 
+	/** Determines the quality tier that ops are gated by (see Min Tier / Max Tier on each op) from the mesh LOD and/or the scalability tier. */
+	UPROPERTY(EditAnywhere, Category = Quality)
+	FIKRetargetQualitySettings QualitySettings;
+
 #if WITH_EDITORONLY_DATA
-	
-	// The offset applied to the target mesh in the editor viewport. 
+
+	// The offset applied to the target mesh in the editor viewport.
 	UPROPERTY(EditAnywhere, Category = PreviewOffset)
 	FVector TargetMeshOffset;
 

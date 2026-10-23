@@ -17,14 +17,55 @@ CSV_DECLARE_CATEGORY_MODULE_EXTERN(ENGINE_API, Animation);
 
 DECLARE_CYCLE_STAT(TEXT("IK Retarget PreUpdate"), STAT_IKRetargetPreUpdate, STATGROUP_Anim);
 
-// The current scalability tier for retarget ops (see Min Tier / Max Tier on each op). The project decides what each tier means by setting this
-// per quality level or device profile in ini, the same way p.ClothPhysics and the physics LOD thresholds are set.
+// The current scalability tier for IK Retargeters (0 = highest quality, higher = cheaper, like LOD). The project sets this per quality level or device profile in ini,
+// the same way p.ClothPhysics and the physics LOD thresholds are set. Retarget assets use it as a quality tier to gate their ops (see Quality Settings and Min Tier / Max Tier on each op).
 // -1 means no tier is configured, which is treated as the highest quality.
 static TAutoConsoleVariable<int32> CVarIKRetargetScalabilityTier(
 	TEXT("a.IKRetarget.ScalabilityTier"),
 	-1,
-	TEXT("The current scalability tier for IK Retargeter ops (0 = lowest quality, higher = better, -1 = none set, treated as the highest quality). Ops only run while the tier is within their Min Tier / Max Tier."),
+	TEXT("The current scalability tier for IK Retargeters (0 = highest quality, higher = cheaper, -1 = none set, treated as the highest quality). Used by retarget assets whose Quality Settings source involves scalability."),
 	ECVF_Scalability);
+
+namespace
+{
+	// The quality tier (0 = highest quality) that covers the LOD. If there are no tiers defined, the tier is the LOD itself.
+	int32 GetQualityTierForLOD(const FIKRetargetQualitySettings& InSettings, const int32 InLOD)
+	{
+		const int32 LOD = FMath::Max(InLOD, 0);
+		for (int32 TierIndex = 0; TierIndex < InSettings.QualityTiers.Num() - 1; ++TierIndex)
+		{
+			const int32 MaxLOD = InSettings.QualityTiers[TierIndex].MaxLOD;
+			if (MaxLOD == INDEX_NONE || LOD <= MaxLOD)
+			{
+				return TierIndex;
+			}
+		}
+		return InSettings.QualityTiers.IsEmpty() ? LOD : InSettings.QualityTiers.Num() - 1;
+	}
+
+	// The quality tier (0 = highest quality) for the scalability tier. A tier past the last one defined uses the last. Unset (INDEX_NONE) is the highest quality.
+	int32 GetQualityTierForScalability(const FIKRetargetQualitySettings& InSettings, const int32 InScalabilityTier)
+	{
+		const int32 ScalabilityTier = FMath::Max(InScalabilityTier, 0);
+		return InSettings.QualityTiers.IsEmpty() ? ScalabilityTier : FMath::Min(ScalabilityTier, InSettings.QualityTiers.Num() - 1);
+	}
+
+	// The quality tier (0 = highest quality) that ops are gated by: the LOD and/or the scalability tier, as chosen by the quality source.
+	int32 GetQualityTier(const FIKRetargetQualitySettings& InSettings, const int32 InLOD, const int32 InScalabilityTier)
+	{
+		switch (InSettings.Source)
+		{
+		case EIKRetargetQualitySource::ScalabilityTier:
+			return GetQualityTierForScalability(InSettings, InScalabilityTier);
+		case EIKRetargetQualitySource::WorseQualityOfBoth:
+			return FMath::Max(GetQualityTierForLOD(InSettings, InLOD), GetQualityTierForScalability(InSettings, InScalabilityTier));
+		case EIKRetargetQualitySource::BetterQualityOfBoth:
+			return FMath::Min(GetQualityTierForLOD(InSettings, InLOD), GetQualityTierForScalability(InSettings, InScalabilityTier));
+		default:
+			return GetQualityTierForLOD(InSettings, InLOD);
+		}
+	}
+}
 
 void FAnimNode_RetargetPoseFromMesh::Initialize_AnyThread(const FAnimationInitializeContext& Context)
 {
@@ -257,13 +298,9 @@ void FAnimNode_RetargetPoseFromMesh::Evaluate_AnyThread(FPoseContext& Output)
 	Params.BoundCurveValues = &BoundCurveValues;
 	Params.DeltaTime = DeltaTime;
 	Params.LOD = CurrentLODLevel;
-	// combine the project tier with the optional per-character cap: if either is unset use the other, otherwise use the lower
-	int32 ScalabilityTier = ScalabilityTierFromCVar;
-	if (MaxScalabilityTier != INDEX_NONE)
-	{
-		ScalabilityTier = (ScalabilityTier == INDEX_NONE) ? MaxScalabilityTier : FMath::Min(ScalabilityTier, MaxScalabilityTier);
-	}
-	Params.ScalabilityTier = ScalabilityTier;
+	// apply the optional per-character threshold to the project's scalability tier (unset is -1, so the threshold wins whenever it is set and the tier is lower)
+	const int32 ScalabilityTier = FMath::Max(ScalabilityTierFromCVar, ScalabilityTierThreshold);
+	Params.QualityTier = GetQualityTier(IKRetargeterAsset->QualitySettings, CurrentLODLevel, ScalabilityTier);
 	const TArray<FTransform>& RetargetedPose = Processor.RunRetargeter(Params);
 
 	// reset delta time (it's accumulated)
