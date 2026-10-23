@@ -89,10 +89,7 @@ private:
 			const FFrameTime StartOffset = Entry.StartOffset * FrameRate;
 			const FFrameNumber FirstOffsetSubtitleFrame = FirstSubtitleFrame + StartOffset.FrameNumber;
 
-			const FFrameTime LastFrameTime = Entry.Duration * FrameRate;
-			const FFrameNumber LastOffsetSubtitleFrame = FirstOffsetSubtitleFrame + LastFrameTime.FrameNumber;
-
-			if (LastEvaluatedFrame >= FirstOffsetSubtitleFrame && LastEvaluatedFrame < LastOffsetSubtitleFrame)
+			if (LastEvaluatedFrame >= FirstOffsetSubtitleFrame)
 			{
 				// Unique because the subtitles subsystem identifies subtitles by value: two cues that compare equal
 				// are one entry in its queue, so an entity can only hold one of them.
