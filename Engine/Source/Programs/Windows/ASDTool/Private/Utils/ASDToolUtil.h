@@ -30,6 +30,9 @@ FString MakeCompileJobTempDirectory(const FString& TempRoot, const FString& Adap
 /** Key of a (family, ABI) publish group. Uses the raw family name, unlike the sanitized temp paths. */
 FString MakePSDBGroupKey(const FString& AdapterFamily, uint64 ABI);
 
+/** Encode an S3 object key as a URL path, preserving '/' separators. */
+FString EncodeS3ObjectKeyForUrl(const FString& Key);
+
 /** Load a profile from an AWS shared-credentials file. Logs an error prefixed with CommandLabel on failure. */
 bool LoadS3Credentials(const FString& CredentialsFile, const FString& CredentialsProfile, const TCHAR* CommandLabel,
 	UE::FS3ClientCredentials& OutCredentials);

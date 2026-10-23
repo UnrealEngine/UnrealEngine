@@ -31,22 +31,22 @@ namespace AutomationTool.Tasks
 		public string ExeFilename { get; set; }
 
 		/// <summary>
-		/// CDN-relative PSDB manifest path written into ASD.ini, e.g. asd/&lt;artifact&gt;/&lt;build&gt;/manifest.json.
-		/// No ini is written when empty.
+		/// Optional CDN-relative manifest path for callers that do not derive it from UploadPath.
+		/// If both this and UploadPath are supplied when required, they must identify the same manifest.
 		/// </summary>
 		[TaskParameter(Optional = true)]
 		public string ManifestPath { get; set; }
 
 		/// <summary>
-		/// HTTPS endpoint returning the ordered CDN roots, written into ASD.ini. Required with ManifestPath.
+		/// HTTPS endpoint returning the ordered CDN roots, written into ASD.ini. Required when a manifest path is generated.
 		/// See DownloadPSDBManifest in ASDPSDBDownload.h for the response format.
 		/// </summary>
 		[TaskParameter(Optional = true)]
 		public string DistributionPointsUrl { get; set; }
 
 		/// <summary>
-		/// Fail when ManifestPath is empty. Set this on builds that publish, where a missing path would
-		/// otherwise ship a build with no manifest and no warning.
+		/// Require a manifest path, deriving it from UploadPath when available. Set this on builds that
+		/// publish, where a missing path would otherwise ship a build with no manifest and no warning.
 		/// </summary>
 		[TaskParameter(Optional = true)]
 		public bool RequireManifestPath { get; set; } = false;
@@ -96,16 +96,30 @@ namespace AutomationTool.Tasks
 		/// <inheritdoc/>
 		public override async Task ExecuteAsync(JobContext job, HashSet<FileReference> buildProducts, Dictionary<string, HashSet<FileReference>> tagNameToFileSet)
 		{
-			if (_parameters.RequireManifestPath && string.IsNullOrEmpty(_parameters.ManifestPath))
+			string manifestPath = _parameters.ManifestPath;
+			if (_parameters.RequireManifestPath)
 			{
-				throw new AutomationException("GenerateAsdSodb requires a ManifestPath when RequireManifestPath is set. Check the ASD delivery settings for this branch.");
+				if (!string.IsNullOrEmpty(_parameters.UploadPath))
+				{
+					string derivedManifestPath = AsdToolUtils.GetCdnManifestPath(_parameters.UploadPath);
+					if (!string.IsNullOrEmpty(manifestPath) && manifestPath != derivedManifestPath)
+					{
+						throw new AutomationException("GenerateAsdSodb ManifestPath must match the path derived from UploadPath.");
+					}
+					manifestPath = derivedManifestPath;
+				}
+
+				if (string.IsNullOrEmpty(manifestPath))
+				{
+					throw new AutomationException("GenerateAsdSodb requires an UploadPath or ManifestPath when RequireManifestPath is set. Check the ASD delivery settings for this branch.");
+				}
 			}
 
 			AsdGenerateSodbResult result = await AsdToolUtils.GenerateSodbAsync(
 				ResolveFile(_parameters.Project),
 				_parameters.CookPlatform,
 				_parameters.ExeFilename,
-				_parameters.ManifestPath,
+				manifestPath,
 				_parameters.DistributionPointsUrl,
 				_parameters.ArtifactId,
 				_parameters.BuildVersion,

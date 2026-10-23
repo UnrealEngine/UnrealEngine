@@ -3,6 +3,7 @@
 #include "ASDToolUtil.h"
 #include "Commands/ASDToolCommands.h"
 
+#include "Containers/StringConv.h"
 #include "Dom/JsonObject.h"
 #include "IO/IoHash.h"
 #include "Misc/Paths.h"
@@ -102,6 +103,36 @@ bool LoadS3Credentials(const FString& CredentialsFile, const FString& Credential
 	return true;
 }
 
+// S3Client uses Key verbatim as the URL path, so encode logical keys at this ASD boundary.
+FString EncodeS3ObjectKeyForUrl(const FString& Key)
+{
+	static constexpr TCHAR HexDigits[] = TEXT("0123456789ABCDEF");
+
+	FTCHARToUTF8 Utf8Key(*Key);
+	FString EncodedKey;
+	EncodedKey.Reserve(Utf8Key.Length());
+
+	for (int32 ByteIndex = 0; ByteIndex < Utf8Key.Length(); ++ByteIndex)
+	{
+		const uint8 Byte = static_cast<uint8>(Utf8Key.Get()[ByteIndex]);
+		const bool bIsUnreserved = (Byte >= 'a' && Byte <= 'z') || (Byte >= 'A' && Byte <= 'Z')
+			|| (Byte >= '0' && Byte <= '9') || Byte == '-' || Byte == '_' || Byte == '.' || Byte == '~';
+
+		if (bIsUnreserved || Byte == '/')
+		{
+			EncodedKey.AppendChar(static_cast<TCHAR>(Byte));
+		}
+		else
+		{
+			EncodedKey.AppendChar(TEXT('%'));
+			EncodedKey.AppendChar(HexDigits[Byte >> 4]);
+			EncodedKey.AppendChar(HexDigits[Byte & 0x0F]);
+		}
+	}
+
+	return EncodedKey;
+}
+
 bool ReadS3Object(UE::FS3Client& Client, const FString& Bucket, const FString& Key,
 	FS3ObjectData& OutObject, FString& OutError)
 {
@@ -111,7 +142,7 @@ bool ReadS3Object(UE::FS3Client& Client, const FString& Bucket, const FString& K
 	const UE::FS3GetObjectResponse Response = Client.GetObject(UE::FS3GetObjectRequest
 	{
 		.BucketName = Bucket,
-		.Key        = Key
+		.Key        = EncodeS3ObjectKeyForUrl(Key)
 	});
 	if (!Response.IsOk())
 	{

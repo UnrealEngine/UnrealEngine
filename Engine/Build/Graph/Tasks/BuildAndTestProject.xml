@@ -860,12 +860,8 @@
 				     are still defined for every platform and variation; this only controls which ones get built. -->
 				<Property Name="WithPlatformAsd" Value="($(WithAsd) And '$(TargetPlatform)' == 'Win64' And $(IsDefaultVariation))"/>
 				<Property Name="AsdExeFilename" Value="$(ProjectName)-Win64-Test.exe" />
-				<StringOp Input="$(BuildVersion)" Method="Replace" Arguments="+;-" Output="AsdUploadVersion"/>
-				<Property Name="AsdUploadPath" Value="asd/$(ProjectName)/$(AsdUploadVersion)" />
-				<!-- Only write the runtime manifest path when this build actually publishes the PSDBs. The path is
-				     relative to every CDN root; the runtime resolves the roots through the distribution-points service. -->
-				<Property Name="AsdPsdbManifestPath" Value=""/>
-				<Property Name="AsdPsdbManifestPath" Value="$(AsdUploadPath)/manifest.json" If="$(WithPlatformAsd) And '$(AsdS3Bucket)' != '' And $(PublishAsdPsdbs)" />
+				<!-- Keep the S3 key literal; GenerateAsdSodb derives its CDN manifest path from this prefix. -->
+				<Property Name="AsdUploadPath" Value="asd/$(ProjectName)/$(BuildVersion)" />
 
 				<!-- Separate agent for cooking / staging, so the cook can happen in parallel with the client compile -->
 				<Agent Name="Package $(PlatformAgentName)" Type="$(PackageAgentType)">
@@ -899,7 +895,7 @@
 					     The tag is node-scoped because this node is defined once per platform and variation, and a
 					     shared literal tag would give the graph several producers of the same tag. -->
 					<Node Name="$(PlatformGenerateSodbNodeName)" Requires="$(PlatformToolsNodeName);#$(PlatformCookNodeName)" Produces="#$(PlatformGenerateSodbNodeName) Files">
-						<GenerateAsdSodb Project="$(TargetProject)" CookPlatform="$(CookPlatform)" ExeFilename="$(AsdExeFilename)" ManifestPath="$(AsdPsdbManifestPath)" DistributionPointsUrl="$(AsdDistributionPointsUrl)" RequireManifestPath="$(PublishAsdPsdbs)" ArtifactId="$(ProjectName)" BuildVersion="$(BuildVersion)" UploadPath="$(AsdUploadPath)" Tag="#$(PlatformGenerateSodbNodeName) Files"/>
+						<GenerateAsdSodb Project="$(TargetProject)" CookPlatform="$(CookPlatform)" ExeFilename="$(AsdExeFilename)" DistributionPointsUrl="$(AsdDistributionPointsUrl)" RequireManifestPath="$(PublishAsdPsdbs)" ArtifactId="$(ProjectName)" BuildVersion="$(BuildVersion)" UploadPath="$(AsdUploadPath)" Tag="#$(PlatformGenerateSodbNodeName) Files"/>
 					</Node>
 
 					<!-- Publish SODB as its own cloud artifact, not as part of the staged build. -->

@@ -134,31 +134,53 @@ namespace AutomationTool
 
 			if (!IsCanonicalKey(UploadPath))
 			{
-				throw new AutomationException("ASD build info {0} has an unsafe uploadPath '{1}'. Use URL-unreserved characters separated by '/'.", file.FullName, UploadPath);
+				throw new AutomationException("ASD build info {0} has an unsafe uploadPath '{1}'. Use URL-unreserved characters or literal '+' separated by '/'.", file.FullName, UploadPath);
 			}
 		}
 
 		/// <summary>
-		/// Whether a key or CDN-relative path is normalized and safe to append to a root unchanged.
-		/// URL-unreserved characters need no escaping and cannot introduce queries or encoded traversal.
+		/// Whether a storage key uses URL-safe path characters. A literal '+' is safe in a path segment;
+		/// percent escapes are excluded because HTTP layers may decode them before resolving the object key.
 		/// </summary>
 		internal static bool IsCanonicalKey(string key)
 		{
-			if (string.IsNullOrEmpty(key))
+			return IsCanonicalPath(key, bAllowEncodedPlus: false);
+		}
+
+		/// <summary>
+		/// Whether a CDN-relative URL path is safe to append to a root. In addition to literal '+', allow
+		/// the canonical uppercase %2B escape used to preserve '+' in a build-version path segment.
+		/// </summary>
+		internal static bool IsCanonicalCdnPath(string path)
+		{
+			return IsCanonicalPath(path, bAllowEncodedPlus: true);
+		}
+
+		static bool IsCanonicalPath(string path, bool bAllowEncodedPlus)
+		{
+			if (string.IsNullOrEmpty(path))
 			{
 				return false;
 			}
-			foreach (string segment in key.Split('/'))
+			foreach (string segment in path.Split('/'))
 			{
 				if (segment.Length == 0 || segment == "." || segment == "..")
 				{
 					return false;
 				}
-				foreach (char character in segment)
+				for (int index = 0; index < segment.Length; index++)
 				{
+					char character = segment[index];
+					if (bAllowEncodedPlus && character == '%' && index + 2 < segment.Length
+						&& segment[index + 1] == '2' && segment[index + 2] == 'B')
+					{
+						index += 2;
+						continue;
+					}
+
 					if (!((character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z')
 						|| (character >= '0' && character <= '9') || character == '-' || character == '_'
-						|| character == '.' || character == '~'))
+						|| character == '.' || character == '~' || character == '+'))
 					{
 						return false;
 					}
@@ -208,6 +230,24 @@ namespace AutomationTool
 		public static FileReference GetIniFile(FileReference projectFile)
 		{
 			return FileReference.Combine(projectFile.Directory, "Intermediate", "ASD", "ASD.ini");
+		}
+
+		/// <summary>
+		/// Creates the CDN-relative manifest path corresponding to an S3 upload prefix.
+		/// </summary>
+		public static string GetCdnManifestPath(string uploadPath)
+		{
+			if (!AsdBuildInfo.IsCanonicalKey(uploadPath))
+			{
+				throw new AutomationException("Cannot create a CDN manifest path from unsafe ASD upload path '{0}'.", uploadPath ?? "");
+			}
+
+			string manifestPath = uploadPath.Replace("+", "%2B") + "/manifest.json";
+			if (!AsdBuildInfo.IsCanonicalCdnPath(manifestPath))
+			{
+				throw new AutomationException("Generated ASD manifest path is not canonical: '{0}'.", manifestPath);
+			}
+			return manifestPath;
 		}
 
 		/// <summary>
@@ -290,9 +330,9 @@ namespace AutomationTool
 				throw new AutomationException("GenerateSodbAsync requires a cook platform.");
 			}
 			// The runtime ignores a path it cannot use, so reject it here instead of shipping a build without PSDBs.
-			if (!string.IsNullOrEmpty(manifestPath) && !AsdBuildInfo.IsCanonicalKey(manifestPath))
+			if (!string.IsNullOrEmpty(manifestPath) && !AsdBuildInfo.IsCanonicalCdnPath(manifestPath))
 			{
-				throw new AutomationException("GenerateSodbAsync requires a CDN-relative manifest path of URL-unreserved characters separated by '/', got '{0}'.", manifestPath);
+				throw new AutomationException("GenerateSodbAsync requires a CDN-relative manifest path of URL-safe characters with canonical %2B escapes, got '{0}'.", manifestPath);
 			}
 			// Without an endpoint the runtime cannot find a CDN, so a published path alone ships a build without PSDBs.
 			if (!string.IsNullOrEmpty(manifestPath) && !IsValidDistributionPointsUrl(distributionPointsUrl))

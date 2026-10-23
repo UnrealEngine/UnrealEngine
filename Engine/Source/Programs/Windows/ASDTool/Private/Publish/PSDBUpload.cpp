@@ -332,7 +332,7 @@ static bool UploadItem(UE::FS3Client& Client, const FString& Bucket, const FPSDB
 	const UE::FS3PutObjectResponse Response = Client.TryPutObject(UE::FS3PutObjectRequest
 	{
 		.BucketName = Bucket,
-		.Key        = Item.ObjectKey,
+		.Key        = EncodeS3ObjectKeyForUrl(Item.ObjectKey),
 		.ObjectData = FMemoryView(Data.GetData(), Data.Num()),
 		.IfNoneMatch = TEXT("*")
 	});
@@ -439,7 +439,7 @@ static bool PublishManifest(UE::FS3Client& Client, const FString& Bucket, const 
 	UE::FS3PutObjectRequest Request
 	{
 		.BucketName = Bucket,
-		.Key        = Manifest.ObjectKey,
+		.Key        = EncodeS3ObjectKeyForUrl(Manifest.ObjectKey),
 		.ObjectData = FMemoryView(Data.GetData(), Data.Num())
 	};
 	Request.IfMatch = BaselineETag;
