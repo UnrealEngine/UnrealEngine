@@ -841,6 +841,19 @@ namespace uba
 		auto sentryGuard = MakeGuard([&]() { if (!sentryUrl.empty()) sentry_close(); });
 		#endif
 
+		#if PLATFORM_WINDOWS
+		// Detoured processes send 8.3 names to the host to expand, which can't resolve paths on this machine and isn't connected yet when the process starts
+		if (g_rootDir.Contains('~'))
+		{
+			DirectoryCache dirCache;
+			if (!dirCache.CreateDirectory(logger, g_rootDir.data))
+				return false;
+			u32 len = GetLongPathNameW(g_rootDir.data, g_rootDir.data, g_rootDir.capacity);
+			if (!len || len >= g_rootDir.capacity)
+				return logger.Error(TC("Failed to get long path name of %s (%s)"), g_rootDir.data, LastErrorToText().data);
+			g_rootDir.count = len;
+		}
+		#endif
 
 		// Check if cloud (AWS/google cloud etc)
 		#if UBA_USE_CLOUD
