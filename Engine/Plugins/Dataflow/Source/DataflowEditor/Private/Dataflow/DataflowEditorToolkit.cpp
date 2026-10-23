@@ -142,8 +142,12 @@ namespace UE::Dataflow::Private
 
 		checkf(DebugDrawComponent, TEXT("Could not create or find a DebugDrawComponentComponent"));
 
+		// The scene proxy is not created while the component (or its owning actor) is hidden
 		FDataflowDebugRenderSceneProxy* SceneProxy = static_cast<FDataflowDebugRenderSceneProxy*>(DebugDrawComponent->GetSceneProxy());
-		checkf(SceneProxy, TEXT("Could not find a FDataflowDebugRenderSceneProxy on the DebugDrawComponent"));
+		if (!SceneProxy)
+		{
+			return nullptr;
+		}
 
 		return MakeUnique<FDataflowDebugDraw>(SceneProxy, DataflowScene->ModifySceneElements());
 	}
@@ -177,7 +181,8 @@ namespace UE::Dataflow::Private
 			}
 		}
 	
-		if (const TSharedPtr<UE::Dataflow::FEngineContext> DataflowContext = EditorContent->GetDataflowContext())
+		const TSharedPtr<UE::Dataflow::FEngineContext> DataflowContext = EditorContent->GetDataflowContext();
+		if (DebugDrawObject && DataflowContext)
 		{
 			if (const UDataflowEdNode* const SelectedNode = EditorContent->GetSelectedNode())
 			{
@@ -228,7 +233,7 @@ namespace UE::Dataflow::Private
 		DebugDrawComponent->UpdateBounds();
 		DebugDrawComponent->MarkRenderTransformDirty();
 
-		DebugDrawOverlay = DebugDrawObject->GetOverlayText();
+		DebugDrawOverlay = DebugDrawObject ? DebugDrawObject->GetOverlayText() : FString();
 	}
 
 	static TSharedPtr<FDataflowEditorToolkit> GetAssetEditorToolkitFromMenuContext(UAssetEditorToolkitMenuContext* Context)

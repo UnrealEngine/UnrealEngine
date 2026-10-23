@@ -9,6 +9,7 @@
 #include "AssetViewerSettings.h"
 #include "Dataflow/DataflowElement.h"
 #include "DataStorage/Features.h"
+#include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementHiearchyColumns.h"
 #include "Elements/Columns/TypedElementLabelColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
@@ -232,6 +233,7 @@ void FDataflowPreviewSceneBase::AddSceneStruct(void* SceneStruct, const TWeakObj
 
 			UE::Dataflow::Private::AddObjectColumns(DataStorage, Row, bIsConstruction);
 			DataStorage->AddColumn<FDataflowSceneStructTag>(Row, GetEditorContent()->GetDataflowOwner()->GetFName());
+			DataStorage->AddColumn(Row, FTypedElementWorldColumn{ .World = GetWorld() });
 		}
 	}
 }
