@@ -1430,7 +1430,7 @@ namespace NiagaraDiffTestsPrivate
 		UNiagaraSystem* OldSystem = LoadSystemCopy(TemplatePath);
 		UNiagaraSystem* NewSystem = LoadSystemCopy(TemplatePath);
 		FNiagaraEmitterHandle* NewHandle = NewSystem ? FindStandardEmitterHandle(*NewSystem) : nullptr;
-		if (OldSystem == nullptr || NewHandle == nullptr)
+		if (OldSystem == nullptr || NewSystem == nullptr || NewHandle == nullptr)
 		{
 			Check(TEXT("ChangeColouringSetup"), false, TEXT("could not load the template"));
 			return;
@@ -1867,7 +1867,7 @@ namespace NiagaraDiffTestsPrivate
 		UNiagaraScript* OldScript = LoadScriptCopy(ScriptPath);
 		UNiagaraScript* NewScript = LoadScriptCopy(ScriptPath);
 		UEdGraphPin* ChangedPin = NewScript ? FindInputPin(GetExposedGraph(*NewScript), [](const UEdGraphPin& Candidate) { return Candidate.LinkedTo.IsEmpty() && Candidate.DefaultObject == nullptr && !Candidate.DefaultValue.IsEmpty(); }) : nullptr;
-		if (OldScript == nullptr || ChangedPin == nullptr)
+		if (OldScript == nullptr || NewScript == nullptr || ChangedPin == nullptr)
 		{
 			Check(TEXT("ScriptDiffHighlightsSetup"), false, TEXT("could not load the script or find a pin to change"));
 			return;

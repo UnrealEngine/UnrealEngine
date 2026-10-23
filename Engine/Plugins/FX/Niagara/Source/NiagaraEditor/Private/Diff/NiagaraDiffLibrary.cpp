@@ -70,7 +70,11 @@ FString UNiagaraDiffLibrary::DiffScripts(UNiagaraScript* OldScript, UNiagaraScri
 
 FString UNiagaraDiffLibrary::DiffScriptAgainstFile(const FString& OldFilePath, UNiagaraScript* Script, bool bIncludeCosmetic)
 {
-	UNiagaraScript* OldScript = Script ? UE::Niagara::Diff::LoadScriptFromFile(OldFilePath) : nullptr;
+	if (Script == nullptr)
+	{
+		return FString();
+	}
+	UNiagaraScript* OldScript = UE::Niagara::Diff::LoadScriptFromFile(OldFilePath);
 	if (OldScript == nullptr)
 	{
 		return FString();
@@ -81,7 +85,11 @@ FString UNiagaraDiffLibrary::DiffScriptAgainstFile(const FString& OldFilePath, U
 
 FString UNiagaraDiffLibrary::DiffScriptAgainstSaved(UNiagaraScript* Script, bool bIncludeCosmetic)
 {
-	UNiagaraScript* SavedScript = Script ? UE::Niagara::Diff::LoadScriptCopy(FSoftObjectPath(Script)) : nullptr;
+	if (Script == nullptr)
+	{
+		return FString();
+	}
+	UNiagaraScript* SavedScript = UE::Niagara::Diff::LoadScriptCopy(FSoftObjectPath(Script));
 	if (SavedScript == nullptr)
 	{
 		return FString();
