@@ -21,10 +21,12 @@ public class ConfigSettingsToolset : ModuleRules
 				"CoreUObject",
 				"Engine",
 				"Kismet",
+				"Projects",
 				"Settings",
 				"SourceControl",
 				"ToolsetRegistry",
 				"ToolsetRegistryEditor",
+				"UnrealEd",
 			}
 			);
 	}

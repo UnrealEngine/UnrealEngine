@@ -7,6 +7,37 @@
 
 #include "ConfigSettingsToolset.generated.h"
 
+/// A settings section, or one property in it, that matched a search.
+USTRUCT(BlueprintType)
+struct FConfigSettingsSearchResult
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "ConfigSettingsToolset")
+	FString ContainerName;
+
+	UPROPERTY(BlueprintReadOnly, Category = "ConfigSettingsToolset")
+	FString CategoryName;
+
+	UPROPERTY(BlueprintReadOnly, Category = "ConfigSettingsToolset")
+	FString SectionName;
+
+	/** The matching property, as used by GetSectionPropertyValues. Empty when the section itself matched. */
+	UPROPERTY(BlueprintReadOnly, Category = "ConfigSettingsToolset")
+	FString PropertyName;
+
+	/** The label the Settings editor shows for the property or section. */
+	UPROPERTY(BlueprintReadOnly, Category = "ConfigSettingsToolset")
+	FString DisplayName;
+
+	/**
+	 * The console variable the property is bound to, or empty. Setting the property persists the value across
+	 * restarts, which setting the console variable directly does not.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "ConfigSettingsToolset")
+	FString ConsoleVariableName;
+};
+
 /// Tools for listing, inspecting, and editing Config Settings sections
 UCLASS(BlueprintType, MinimalAPI)
 class UConfigSettingsToolset : public UToolsetDefinition
@@ -26,7 +57,6 @@ public:
 
 	/**
 	 * Lists the names of all categories within a settings container, sorted alphabetically.
-	 * Raises an error if the container does not exist.
 	 * @param ContainerName The name of the container (e.g. "Project").
 	 * @return Sorted array of category names.
 	 */
@@ -35,7 +65,6 @@ public:
 
 	/**
 	 * Lists the names of all sections within a settings category, sorted alphabetically.
-	 * Raises an error if the container or category does not exist.
 	 * @param ContainerName The name of the container (e.g. "Project").
 	 * @param CategoryName The name of the category (e.g. "Engine").
 	 * @return Sorted array of section names.
@@ -43,13 +72,22 @@ public:
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "ConfigSettingsToolset")
 	static TArray<FString> ListSections(const FString& ContainerName, const FString& CategoryName);
 
+	/**
+	 * Finds settings by the label shown in the Settings editor, the property name, the tooltip, or the console
+	 * variable the property is bound to, across every container. Every word in the query must match, ignoring
+	 * case. A section whose own name matches is returned with an empty PropertyName.
+	 * @param Query Space-separated words to search for, e.g. "window title" or "gc.TimeBetweenPurgingPendingKillObjects".
+	 * @return Matches sorted by container, category, section, and property.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "ConfigSettingsToolset")
+	static TArray<FConfigSettingsSearchResult> SearchSettings(const FString& Query);
+
 	// --- Schema & Values ---
 
 	/**
 	 * Returns a JSON Schema describing the user-visible properties of a settings section.
 	 * The schema maps each property name to its type, description, and constraints.
-	 * Raises an error if the section does not exist or has no backing settings object
-	 * (e.g. uses a custom widget instead).
+	 * A section that uses a custom widget has no settings object and so no schema.
 	 * @param ContainerName The name of the container (e.g. "Project").
 	 * @param CategoryName The name of the category (e.g. "Engine").
 	 * @param SectionName The name of the section (e.g. "General").
@@ -63,8 +101,6 @@ public:
 
 	/**
 	 * Returns the current values of the specified properties as a JSON object.
-	 * Raises an error if the section does not exist, has no settings object, or any
-	 * requested property cannot be read.
 	 * @param ContainerName The name of the container (e.g. "Project").
 	 * @param CategoryName The name of the category (e.g. "Engine").
 	 * @param SectionName The name of the section (e.g. "General").
@@ -84,8 +120,8 @@ public:
 	 * Sets one or more properties on a settings section from a JSON object and saves.
 	 * PropertiesJson must be a JSON object mapping property names to new values,
 	 * in the same format returned by GetSectionPropertyValues.
-	 * Raises an error if the section does not exist, cannot be edited, has no settings
-	 * object, the default config file is not writable, or any property cannot be set.
+	 * If any value is rejected, none are applied and nothing is saved.
+	 * The default config file is checked out first when source control is enabled.
 	 * @param ContainerName The name of the container (e.g. "Project").
 	 * @param CategoryName The name of the category (e.g. "Engine").
 	 * @param SectionName The name of the section (e.g. "General").
@@ -100,8 +136,7 @@ public:
 		const FString& PropertiesJson);
 
 	/**
-	 * Saves the settings in a section.
-	 * Raises an error if the section does not exist or saving is not supported.
+	 * Saves the settings in a section. The default config file is checked out first when source control is enabled.
 	 * @param ContainerName The name of the container (e.g. "Project").
 	 * @param CategoryName The name of the category (e.g. "Engine").
 	 * @param SectionName The name of the section (e.g. "General").
@@ -114,8 +149,8 @@ public:
 		const FString& SectionName);
 
 	/**
-	 * Resets the settings in a section to their default values.
-	 * Raises an error if the section does not exist or reset is not supported.
+	 * Resets the settings in a section to their default values. Project sections saved to a Default*.ini
+	 * cannot be reset, matching the Settings editor.
 	 * @param ContainerName The name of the container (e.g. "Project").
 	 * @param CategoryName The name of the category (e.g. "Engine").
 	 * @param SectionName The name of the section (e.g. "General").
@@ -126,6 +161,32 @@ public:
 		const FString& ContainerName,
 		const FString& CategoryName,
 		const FString& SectionName);
+
+	// --- Supported Platforms ---
+
+	/**
+	 * Lists the platforms a project can declare support for, the choices in the Project Settings Supported
+	 * Platforms section.
+	 * @return Platform names, e.g. "Windows", "Android".
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "ConfigSettingsToolset")
+	static TArray<FString> ListAvailablePlatforms();
+
+	/**
+	 * Returns the platforms the project declares support for in its .uproject file.
+	 * @return Platform names. Empty means every platform is supported ("All Platforms").
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "ConfigSettingsToolset")
+	static TArray<FString> GetSupportedPlatforms();
+
+	/**
+	 * Replaces the platforms the project declares support for and saves the .uproject file, checking it out
+	 * first when source control is enabled. Packaging, running or cooking for a platform not in the list warns.
+	 * @param Platforms Names from ListAvailablePlatforms, or ones the project already lists whose platform data
+	 *     isn't installed on this machine. Empty supports every platform ("All Platforms").
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "ConfigSettingsToolset")
+	static void SetSupportedPlatforms(const TArray<FString>& Platforms);
 
 	//~ Begin UToolsetDefinition Interface
 	virtual bool IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;

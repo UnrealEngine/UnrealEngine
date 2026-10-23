@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CoreMinimal.h"
+#include "Editor.h"
+#include "Editor/Transactor.h"
 #include "ISettingsCategory.h"
 #include "ISettingsContainer.h"
 #include "ISettingsModule.h"
@@ -11,8 +13,11 @@
 #include "ISourceControlProvider.h"
 #include "ISourceControlState.h"
 #include "HAL/FileManager.h"
+#include "Interfaces/IProjectManager.h"
 #include "Misc/Paths.h"
+#include "ProjectDescriptor.h"
 #include "Modules/ModuleManager.h"
+#include "ScopedTransaction.h"
 #include "SourceControlHelpers.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
 
@@ -239,6 +244,238 @@ void FConfigSettingsToolsetSpec::Define()
 		});
 	});
 
+	Describe(TEXT("SupportedPlatforms"), [this]()
+	{
+		// A list that differs from the project's current one by a single available platform. It never drops a
+		// listed platform whose data isn't installed here, since that one couldn't be set back afterwards.
+		auto MakeDifferentPlatforms = []()
+		{
+			TArray<FString> Platforms = UConfigSettingsToolset::GetSupportedPlatforms();
+			if (Platforms.IsEmpty())
+			{
+				return TArray<FString>{ TEXT("Windows") };
+			}
+			const TArray<FString> Available = UConfigSettingsToolset::ListAvailablePlatforms();
+			for (const FString& Platform : Available)
+			{
+				if (!Platforms.Contains(Platform))
+				{
+					Platforms.Add(Platform);
+					return Platforms;
+				}
+			}
+			Platforms.Remove(Available[0]);
+			return Platforms;
+		};
+
+		It(TEXT("lists available platforms"), [this]()
+		{
+			ExceptionHandler->CaptureErrorsIn([this]()
+			{
+				TestTrue(TEXT("Contains Windows"), UConfigSettingsToolset::ListAvailablePlatforms().Contains(TEXT("Windows")));
+			});
+			ExpectNoException();
+		});
+
+		It(TEXT("matches the project descriptor"), [this]()
+		{
+			ExceptionHandler->CaptureErrorsIn([this]()
+			{
+				TArray<FString> Expected;
+				for (const FName& Platform : IProjectManager::Get().GetCurrentProject()->TargetPlatforms)
+				{
+					Expected.Add(Platform.ToString());
+				}
+				TestTrue(TEXT("Same list"), UConfigSettingsToolset::GetSupportedPlatforms() == Expected);
+			});
+			ExpectNoException();
+		});
+
+		It(TEXT("raises error for an unknown platform"), [this]()
+		{
+			const TArray<FString> Before = UConfigSettingsToolset::GetSupportedPlatforms();
+			ExceptionHandler->CaptureErrorsIn([]()
+			{
+				UConfigSettingsToolset::SetSupportedPlatforms({ TEXT("NoSuchPlatformXYZ12345") });
+			});
+			ExpectExceptionContains(TEXT("Unknown platform"));
+			TestTrue(TEXT("List unchanged"), UConfigSettingsToolset::GetSupportedPlatforms() == Before);
+		});
+
+		It(TEXT("raises error and writes nothing while project file writes are suppressed"), [this, MakeDifferentPlatforms]()
+		{
+			const FString ProjectFile = FPaths::GetProjectFilePath();
+			const FDateTime TimeStampBefore = IFileManager::Get().GetTimeStamp(*ProjectFile);
+			const TArray<FString> Before = UConfigSettingsToolset::GetSupportedPlatforms();
+			const TArray<FString> Different = MakeDifferentPlatforms();
+
+			const FName WriteSuppressionName(TEXT("ConfigSettingsToolsetSpec"));
+			IProjectManager::Get().AddSuppressProjectFileWrite(WriteSuppressionName);
+			ON_SCOPE_EXIT
+			{
+				IProjectManager::Get().RemoveSuppressProjectFileWrite(WriteSuppressionName);
+			};
+
+			ExceptionHandler->CaptureErrorsIn([&Different]()
+			{
+				UConfigSettingsToolset::SetSupportedPlatforms(Different);
+			});
+			ExpectExceptionContains(TEXT("suppressed"));
+			TestTrue(TEXT("List unchanged"), UConfigSettingsToolset::GetSupportedPlatforms() == Before);
+			TestEqual(TEXT("Project file not written"), IFileManager::Get().GetTimeStamp(*ProjectFile), TimeStampBefore);
+		});
+
+		It(TEXT("set/restore round-trip"), [this, MakeDifferentPlatforms]()
+		{
+			const FString ProjectFile = FPaths::ConvertRelativePathToFull(FPaths::GetProjectFilePath());
+			const bool bWasReadOnly = IFileManager::Get().IsReadOnly(*ProjectFile);
+			if (bWasReadOnly && !USourceControlHelpers::IsAvailable())
+			{
+				AddInfo(TEXT("Project file cannot be written here; skipping."));
+				ExceptionHandler.Reset();
+				return;
+			}
+			// A writable project file that source control hasn't opened may hold local edits, and the set would
+			// check it out and rewrite it.
+			ISourceControlModule& SCModule = ISourceControlModule::Get();
+			const FSourceControlStatePtr ProjectState = SCModule.IsEnabled()
+				? SCModule.GetProvider().GetState(ProjectFile, EStateCacheUsage::ForceUpdate) : nullptr;
+			if (!bWasReadOnly && ProjectState.IsValid() && ProjectState->IsSourceControlled()
+				&& !ProjectState->IsCheckedOut() && !ProjectState->IsAdded())
+			{
+				AddInfo(TEXT("Project file is writable without being checked out and may hold local edits; skipping."));
+				ExceptionHandler.Reset();
+				return;
+			}
+
+			const TArray<FString> Original = UConfigSettingsToolset::GetSupportedPlatforms();
+			const TArray<FString> Different = MakeDifferentPlatforms();
+			ON_SCOPE_EXIT
+			{
+				if (UConfigSettingsToolset::GetSupportedPlatforms() != Original)
+				{
+					UConfigSettingsToolset::SetSupportedPlatforms(Original);
+				}
+				if (bWasReadOnly)
+				{
+					USourceControlHelpers::RevertFiles({ ProjectFile }, /*bSilent=*/true);
+				}
+			};
+
+			ExceptionHandler->CaptureErrorsIn([this, &Original, &Different]()
+			{
+				UConfigSettingsToolset::SetSupportedPlatforms(Different);
+				TestTrue(TEXT("Changed list applied"), UConfigSettingsToolset::GetSupportedPlatforms() == Different);
+
+				UConfigSettingsToolset::SetSupportedPlatforms(Original);
+				TestTrue(TEXT("Original list restored"), UConfigSettingsToolset::GetSupportedPlatforms() == Original);
+			});
+			ExpectNoException();
+		});
+
+		It(TEXT("raises error when the project file cannot be written"), [this, MakeDifferentPlatforms]()
+		{
+			// Only a read-only project file with no source control to check it out reliably fails, as on CI.
+			if (!IFileManager::Get().IsReadOnly(*FPaths::GetProjectFilePath()) || USourceControlHelpers::IsAvailable())
+			{
+				AddInfo(TEXT("Project file is writable or can be checked out; skipping."));
+				ExceptionHandler.Reset();
+				return;
+			}
+
+			const TArray<FString> Before = UConfigSettingsToolset::GetSupportedPlatforms();
+			const TArray<FString> Different = MakeDifferentPlatforms();
+			ExceptionHandler->CaptureErrorsIn([&Different]()
+			{
+				UConfigSettingsToolset::SetSupportedPlatforms(Different);
+			});
+			ExpectExceptionContains(TEXT("could not be saved"));
+			TestTrue(TEXT("Failed change is undone in memory"), UConfigSettingsToolset::GetSupportedPlatforms() == Before);
+		});
+	});
+
+	Describe(TEXT("SearchSettings"), [this]()
+	{
+		It(TEXT("finds a property from words in its label"), [this]()
+		{
+			ExceptionHandler->CaptureErrorsIn([this]()
+			{
+				// "Should Window Preserve Aspect Ratio": two words, out of order, in a different case.
+				const TArray<FConfigSettingsSearchResult> Results = UConfigSettingsToolset::SearchSettings(TEXT("ASPECT window"));
+				const bool bFound = Results.ContainsByPredicate([](const FConfigSettingsSearchResult& Result)
+				{
+					return Result.ContainerName == TestContainer && Result.CategoryName == TestCategory
+						&& Result.SectionName == TestSection && Result.PropertyName == TEXT("bShouldWindowPreserveAspectRatio");
+				});
+				TestTrue(TEXT("Found bShouldWindowPreserveAspectRatio in Project/Project/General"), bFound);
+			});
+			ExpectNoException();
+		});
+
+		It(TEXT("finds a property from the console variable it is bound to"), [this]()
+		{
+			ExceptionHandler->CaptureErrorsIn([this]()
+			{
+				const FString ConsoleVariable = TEXT("gc.TimeBetweenPurgingPendingKillObjects");
+				const TArray<FConfigSettingsSearchResult> Results = UConfigSettingsToolset::SearchSettings(ConsoleVariable);
+				const FConfigSettingsSearchResult* Found = Results.FindByPredicate([](const FConfigSettingsSearchResult& Result)
+				{
+					return Result.PropertyName == TEXT("TimeBetweenPurgingPendingKillObjects");
+				});
+				if (TestNotNull(TEXT("Found the Garbage Collection setting"), Found))
+				{
+					TestEqual(TEXT("Console variable reported"), Found->ConsoleVariableName, ConsoleVariable);
+				}
+			});
+			ExpectNoException();
+		});
+
+		It(TEXT("returns sorted results"), [this]()
+		{
+			ExceptionHandler->CaptureErrorsIn([this]()
+			{
+				const TArray<FConfigSettingsSearchResult> Results = UConfigSettingsToolset::SearchSettings(TEXT("window"));
+				TestFalse(TEXT("Non-empty"), Results.IsEmpty());
+				for (int32 i = 1; i < Results.Num(); ++i)
+				{
+					const FConfigSettingsSearchResult& Previous = Results[i - 1];
+					const FConfigSettingsSearchResult& Current = Results[i];
+					const TArray<const FString*> PreviousFields = { &Previous.ContainerName, &Previous.CategoryName, &Previous.SectionName, &Previous.PropertyName };
+					const TArray<const FString*> CurrentFields = { &Current.ContainerName, &Current.CategoryName, &Current.SectionName, &Current.PropertyName };
+					bool bInOrder = true;
+					for (int32 Field = 0; Field < PreviousFields.Num(); ++Field)
+					{
+						if (*PreviousFields[Field] != *CurrentFields[Field])
+						{
+							bInOrder = *PreviousFields[Field] < *CurrentFields[Field];
+							break;
+						}
+					}
+					TestTrue(TEXT("Sorted"), bInOrder);
+				}
+			});
+			ExpectNoException();
+		});
+
+		It(TEXT("returns nothing when no setting matches"), [this]()
+		{
+			ExceptionHandler->CaptureErrorsIn([this]()
+			{
+				TestTrue(TEXT("Empty"), UConfigSettingsToolset::SearchSettings(TEXT("NoSuchSettingXYZ12345")).IsEmpty());
+			});
+			ExpectNoException();
+		});
+
+		It(TEXT("raises error for an empty query"), [this]()
+		{
+			ExceptionHandler->CaptureErrorsIn([]()
+			{
+				UConfigSettingsToolset::SearchSettings(TEXT("   "));
+			});
+			ExpectExceptionContains(TEXT("ConfigSettingsToolset"));
+		});
+	});
+
 	Describe(TEXT("SetSectionProperties"), [this]()
 	{
 		It(TEXT("raises read-only error for 'Project'/'Project'/'General' when default config file is not writable"), [this]()
@@ -278,9 +515,9 @@ void FConfigSettingsToolsetSpec::Define()
 			ExpectExceptionContains(TEXT("read-only default config file"));
 		});
 
-		It(TEXT("raises check-out error for 'Project'/'Project'/'General' when source control is active and file is not checked out"), [this]()
+		It(TEXT("checks out the default config file for 'Project'/'Project'/'General' when source control is active"), [this]()
 		{
-			// Verifies the SC-specific error path: SC active but DefaultConfig .ini not checked out.
+			// SC active and the DefaultConfig .ini not checked out: the set checks it out, then the test reverts it.
 			// Skips when SC is inactive (covered by the read-only test) or file is already checked out.
 			ISettingsModule* SM = FModuleManager::GetModulePtr<ISettingsModule>("Settings");
 			TSharedPtr<ISettingsContainer> Container = SM ? SM->GetContainer(FName(*TestContainer)) : nullptr;
@@ -319,13 +556,167 @@ void FConfigSettingsToolsetSpec::Define()
 				return;
 			}
 
+			// The cleanup reverts the file, which would also discard offline edits in a writable, unopened copy.
+			if (!IFileManager::Get().IsReadOnly(*ConfigPath))
+			{
+				AddInfo(TEXT("Default config file is writable without being checked out and may hold local edits; skipping."));
+				ExceptionHandler.Reset();
+				return;
+			}
+
+			ON_SCOPE_EXIT
+			{
+				USourceControlHelpers::RevertFiles({ ConfigPath }, /*bSilent=*/true);
+			};
+
 			ExceptionHandler->CaptureErrorsIn([this]()
 			{
-				UConfigSettingsToolset::SetSectionProperties(
-					TestContainer, TestCategory, TestSection,
-					TEXT("{\"bShouldWindowPreserveAspectRatio\": true}"));
+				// Writing the current value back leaves the setting unchanged for the rest of the session.
+				const FString Current = UConfigSettingsToolset::GetSectionPropertyValues(
+					TestContainer, TestCategory, TestSection, {TEXT("bShouldWindowPreserveAspectRatio")});
+				UConfigSettingsToolset::SetSectionProperties(TestContainer, TestCategory, TestSection, Current);
 			});
-			ExpectExceptionContains(TEXT("not checked out in source control"));
+			ExpectNoException();
+
+			State = SCModule.GetProvider().GetState(ConfigPath, EStateCacheUsage::ForceUpdate);
+			TestTrue(TEXT("Default config file checked out"), State.IsValid() && State->IsCheckedOut());
+		});
+
+		It(TEXT("applies nothing when any value is rejected"), [this]()
+		{
+			ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings");
+			if (!SettingsModule)
+			{
+				AddInfo(TEXT("Settings module not available; skipping."));
+				ExceptionHandler.Reset();
+				return;
+			}
+
+			const FString WritableContainer = TEXT("ConfigSettingsToolsetTest");
+			const FString WritableCategory  = TEXT("Test");
+			const FString WritableSection   = TEXT("Atomic");
+
+			UConfigSettingsToolsetTestSettings* TestObj = NewObject<UConfigSettingsToolsetTestSettings>();
+			TestObj->AddToRoot();
+			SettingsModule->RegisterSettings(
+				FName(*WritableContainer), FName(*WritableCategory), FName(*WritableSection),
+				INVTEXT("Test Section"), INVTEXT("Automation test settings"),
+				TestObj);
+			ON_SCOPE_EXIT
+			{
+				SettingsModule->UnregisterSettings(
+					FName(*WritableContainer), FName(*WritableCategory), FName(*WritableSection));
+				TestObj->RemoveFromRoot();
+			};
+
+			const bool bOriginal = TestObj->bTestBoolProperty;
+			bool bResult = true;
+			ExceptionHandler->CaptureErrorsIn([&bResult, &WritableContainer, &WritableCategory, &WritableSection, bOriginal]()
+			{
+				// The bool alone would apply; the unknown property is rejected, so the bool must be rolled back.
+				bResult = UConfigSettingsToolset::SetSectionProperties(
+					WritableContainer, WritableCategory, WritableSection,
+					FString::Printf(TEXT("{\"bTestBoolProperty\": %s, \"NonexistentPropertyXYZ12345\": true}"),
+						bOriginal ? TEXT("false") : TEXT("true")));
+			});
+			ExpectExceptionContains(TEXT("could not be set"));
+
+			TestFalse(TEXT("Call reports failure"), bResult);
+			TestEqual(TEXT("Accepted value rolled back"), TestObj->bTestBoolProperty, bOriginal);
+		});
+
+		It(TEXT("notifies a partly applied struct after rolling it back"), [this]()
+		{
+			ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings");
+			if (!SettingsModule)
+			{
+				AddInfo(TEXT("Settings module not available; skipping."));
+				ExceptionHandler.Reset();
+				return;
+			}
+
+			const FString WritableContainer = TEXT("ConfigSettingsToolsetTest");
+			const FString WritableCategory  = TEXT("Test");
+			const FString WritableSection   = TEXT("PartialStruct");
+
+			UConfigSettingsToolsetTestSettings* TestObj = NewObject<UConfigSettingsToolsetTestSettings>();
+			TestObj->AddToRoot();
+			SettingsModule->RegisterSettings(
+				FName(*WritableContainer), FName(*WritableCategory), FName(*WritableSection),
+				INVTEXT("Test Section"), INVTEXT("Automation test settings"),
+				TestObj);
+			ON_SCOPE_EXIT
+			{
+				SettingsModule->UnregisterSettings(
+					FName(*WritableContainer), FName(*WritableCategory), FName(*WritableSection));
+				TestObj->RemoveFromRoot();
+			};
+
+			const int32 OriginalFirst = TestObj->TestStruct.First;
+			ExceptionHandler->CaptureErrorsIn([&WritableContainer, &WritableCategory, &WritableSection, OriginalFirst]()
+			{
+				UConfigSettingsToolset::SetSectionProperties(
+					WritableContainer, WritableCategory, WritableSection,
+					FString::Printf(TEXT("{\"TestStruct\": {\"First\": %d, \"NonexistentMemberXYZ12345\": 1}}"), OriginalFirst + 1));
+			});
+			ExpectExceptionContains(TEXT("could not be set"));
+
+			TestEqual(TEXT("Struct value rolled back"), TestObj->TestStruct.First, OriginalFirst);
+			// The partial value was applied and notified, then the rollback notified the original value again.
+			TestTrue(TEXT("Struct notified with the partial value, then the rolled-back value"),
+				TestObj->NotifiedTestStructFirst == TArray<int32>{ OriginalFirst + 1, OriginalFirst });
+		});
+
+		It(TEXT("leaves an earlier transaction alone when a rejected call changed nothing"), [this]()
+		{
+			ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings");
+			if (!SettingsModule || !GEditor || !GEditor->Trans)
+			{
+				AddInfo(TEXT("Settings module or transaction buffer not available; skipping."));
+				ExceptionHandler.Reset();
+				return;
+			}
+
+			const FString WritableContainer = TEXT("ConfigSettingsToolsetTest");
+			const FString WritableCategory  = TEXT("Test");
+			const FString WritableSection   = TEXT("EarlierTransaction");
+
+			UConfigSettingsToolsetTestSettings* TestObj = NewObject<UConfigSettingsToolsetTestSettings>(
+				GetTransientPackage(), NAME_None, RF_Transactional);
+			TestObj->AddToRoot();
+			SettingsModule->RegisterSettings(
+				FName(*WritableContainer), FName(*WritableCategory), FName(*WritableSection),
+				INVTEXT("Test Section"), INVTEXT("Automation test settings"),
+				TestObj);
+			ON_SCOPE_EXIT
+			{
+				SettingsModule->UnregisterSettings(
+					FName(*WritableContainer), FName(*WritableCategory), FName(*WritableSection));
+				TestObj->RemoveFromRoot();
+			};
+
+			const bool bEarlierValue = !TestObj->bTestBoolProperty;
+			{
+				const FScopedTransaction EarlierTransaction(INVTEXT("Earlier edit"));
+				TestObj->Modify();
+				TestObj->bTestBoolProperty = bEarlierValue;
+			}
+			const FGuid EarlierTransactionId = GEditor->Trans->GetUndoContext(false).TransactionId;
+
+			ExceptionHandler->CaptureErrorsIn([&WritableContainer, &WritableCategory, &WritableSection]()
+			{
+				UConfigSettingsToolset::SetSectionProperties(
+					WritableContainer, WritableCategory, WritableSection,
+					TEXT("{\"NonexistentPropertyXYZ12345\": true}"));
+			});
+			ExpectExceptionContains(TEXT("could not be set"));
+
+			TestEqual(TEXT("Earlier edit kept"), TestObj->bTestBoolProperty, bEarlierValue);
+			if (TestEqual(TEXT("Earlier transaction still newest"),
+				GEditor->Trans->GetUndoContext(false).TransactionId, EarlierTransactionId))
+			{
+				GEditor->UndoTransaction(/*bCanRedo=*/false);
+			}
 		});
 
 		It(TEXT("round-trips a property on a registered writable section"), [this]()
@@ -396,18 +787,45 @@ void FConfigSettingsToolsetSpec::Define()
 					TestContainer, TestCategory, TestSection,
 					TEXT("{\"NonexistentPropertyXYZ12345\": true}"));
 			});
-			ExpectExceptionContains(TEXT("ConfigSettingsToolset"));
+			ExpectExceptionContains(TEXT("could not be set"));
 		});
 
 		It(TEXT("raises error for unparseable value"), [this]()
 		{
-			ExceptionHandler->CaptureErrorsIn([this]()
+			// Uses the test settings object so a value that is wrongly accepted can't write the project's
+			// DefaultGame.ini. A JSON object can't convert to a bool; a string can be coerced (UE-402853).
+			ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings");
+			if (!SettingsModule)
+			{
+				AddInfo(TEXT("Settings module not available; skipping."));
+				ExceptionHandler.Reset();
+				return;
+			}
+
+			const FString WritableContainer = TEXT("ConfigSettingsToolsetTest");
+			const FString WritableCategory  = TEXT("Test");
+			const FString WritableSection   = TEXT("Unparseable");
+
+			UConfigSettingsToolsetTestSettings* TestObj = NewObject<UConfigSettingsToolsetTestSettings>();
+			TestObj->AddToRoot();
+			SettingsModule->RegisterSettings(
+				FName(*WritableContainer), FName(*WritableCategory), FName(*WritableSection),
+				INVTEXT("Test Section"), INVTEXT("Automation test settings"),
+				TestObj);
+			ON_SCOPE_EXIT
+			{
+				SettingsModule->UnregisterSettings(
+					FName(*WritableContainer), FName(*WritableCategory), FName(*WritableSection));
+				TestObj->RemoveFromRoot();
+			};
+
+			ExceptionHandler->CaptureErrorsIn([&WritableContainer, &WritableCategory, &WritableSection]()
 			{
 				UConfigSettingsToolset::SetSectionProperties(
-					TestContainer, TestCategory, TestSection,
-					TEXT("{\"bShouldWindowPreserveAspectRatio\": \"NOT_A_VALID_BOOL_XYZ\"}"));
+					WritableContainer, WritableCategory, WritableSection,
+					TEXT("{\"bTestBoolProperty\": {\"NotABool\": 1}}"));
 			});
-			ExpectExceptionContains(TEXT("ConfigSettingsToolset"));
+			ExpectExceptionContains(TEXT("could not be set"));
 		});
 	});
 
@@ -415,6 +833,35 @@ void FConfigSettingsToolsetSpec::Define()
 	{
 		It(TEXT("saves 'Project'/'Project'/'General' without error"), [this]()
 		{
+			// Saving writes the whole section into the project's DefaultGame.ini; revert it if this test
+			// is what checked it out, so a dev workspace is left as it was.
+			ISettingsModule* SM = FModuleManager::GetModulePtr<ISettingsModule>("Settings");
+			TSharedPtr<ISettingsContainer> Container = SM ? SM->GetContainer(FName(*TestContainer)) : nullptr;
+			TSharedPtr<ISettingsCategory> Category = Container.IsValid() ? Container->GetCategory(FName(*TestCategory)) : nullptr;
+			TSharedPtr<ISettingsSection> Section = Category.IsValid() ? Category->GetSection(FName(*TestSection)) : nullptr;
+			const UObject* SettingsObject = Section.IsValid() ? Section->GetSettingsObject().Get() : nullptr;
+
+			ISourceControlModule& SCModule = ISourceControlModule::Get();
+			const FString ConfigPath = SettingsObject ? FPaths::ConvertRelativePathToFull(SettingsObject->GetDefaultConfigFilename()) : FString();
+			FSourceControlStatePtr StateBefore = (SCModule.IsEnabled() && !ConfigPath.IsEmpty())
+				? SCModule.GetProvider().GetState(ConfigPath, EStateCacheUsage::ForceUpdate) : nullptr;
+			const bool bRevertAfter = StateBefore.IsValid() && StateBefore->IsSourceControlled()
+				&& !StateBefore->IsCheckedOut() && !StateBefore->IsAdded();
+			// The cleanup reverts the file, which would also discard offline edits in a writable, unopened copy.
+			if (bRevertAfter && !IFileManager::Get().IsReadOnly(*ConfigPath))
+			{
+				AddInfo(TEXT("Default config file is writable without being checked out and may hold local edits; skipping."));
+				ExceptionHandler.Reset();
+				return;
+			}
+			ON_SCOPE_EXIT
+			{
+				if (bRevertAfter)
+				{
+					USourceControlHelpers::RevertFiles({ ConfigPath }, /*bSilent=*/true);
+				}
+			};
+
 			ExceptionHandler->CaptureErrorsIn([this]()
 			{
 				const bool bSaved = UConfigSettingsToolset::SaveSection(TestContainer, TestCategory, TestSection);
