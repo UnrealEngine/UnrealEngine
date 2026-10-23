@@ -20,6 +20,7 @@
 #include "Materials/MaterialExpressionFirstPersonOutput.h"
 #include "Materials/MaterialExpressionTemporalResponsivenessOutput.h"
 #include "Materials/MaterialExpressionMotionVectorWorldOffsetOutput.h"
+#include "Materials/MaterialExpressionOutlineLerp.h"
 #include "Materials/MaterialGrassDataProvider.h"
 #include "Materials/MaterialExpressionSetMaterialAttributes.h"
 #include "Materials/MaterialExpressionMaterialAttributeLayers.h"
@@ -730,6 +731,24 @@ void FMaterialCachedExpressionData::UpdateForExpressions(const FMaterialCachedEx
 		else if (Expression->IsA(UMaterialExpressionActorPositionWS::StaticClass()))
 		{
 			bHasWorldPosition = true;
+		}
+		else if (UMaterialExpressionOutlineLerp* OutlineLerp = Cast<UMaterialExpressionOutlineLerp>(Expression))
+		{
+			const TPair<FName, FMaterialParameterValue> OutlineLerpParameters[] = {
+				{ UMaterialExpressionOutlineLerp::GetLuminanceFactorsParameterName(), FMaterialParameterValue(OutlineLerp->LuminanceFactors) },
+				{ UMaterialExpressionOutlineLerp::GetDesaturationFractionParameterName(), FMaterialParameterValue(OutlineLerp->DesaturationFraction) },
+				{ UMaterialExpressionOutlineLerp::GetLineScaleMaxParameterName(), FMaterialParameterValue(OutlineLerp->LineScaleMax) },
+				{ UMaterialExpressionOutlineLerp::GetFocusFadeRadiusParameterName(), FMaterialParameterValue(OutlineLerp->FocusFadeRadius) },
+			};
+			for (int32 Index = 0; Index < int32(UE_ARRAY_COUNT(OutlineLerpParameters)); Index++)
+			{
+				FMaterialParameterMetadata OutlineLerpMeta;
+				OutlineLerpMeta.Value = OutlineLerpParameters[Index].Value;
+				OutlineLerpMeta.Group = TEXT("Outline Lerp");
+				OutlineLerpMeta.ExpressionGuid = OutlineLerp->MaterialExpressionGuid;
+				OutlineLerpMeta.ExpressionGuid.D += Index;
+				AddParameter(FMaterialParameterInfo(OutlineLerpParameters[Index].Key, Association, ParameterIndex), OutlineLerpMeta, Expression->GetAssetPathName(), ReferencedTexture, ReferencedTextureCollection, Expression);
+			}
 		}
 		else if (UMaterialExpressionMaterialAttributeLayers* LayersExpression = Cast<UMaterialExpressionMaterialAttributeLayers>(Expression))
 		{

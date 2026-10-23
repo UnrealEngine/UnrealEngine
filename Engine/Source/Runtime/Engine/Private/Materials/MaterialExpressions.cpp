@@ -327,6 +327,7 @@
 #include "Materials/MaterialExpressionOperator.h"
 #include "Materials/MaterialExpressionAggregate.h"
 #include "Materials/MaterialExpressionTemporalResponsivenessOutput.h"
+#include "Materials/MaterialExpressionOutlineLerp.h"
 #include "Materials/MaterialExpressionMotionVectorWorldOffsetOutput.h"
 #include "Materials/MaterialExpressionMainDirectionalLight.h"
 #include "EditorSupportDelegates.h"
@@ -24850,6 +24851,168 @@ FString UMaterialExpressionTemporalResponsivenessOutput::GetDisplayName() const
 {
 	return TEXT("TemporalResponsiveness");
 }
+
+///////////////////////////////////////////////////////////////////////////////
+// UMaterialExpressionOutlineLerp
+///////////////////////////////////////////////////////////////////////////////
+
+UMaterialExpressionOutlineLerp::UMaterialExpressionOutlineLerp(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	static const auto CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.LegacyLuminanceFactors"));
+	if (CVar && CVar->GetInt() != 0)
+	{
+		LuminanceFactors = FLinearColor(0.3f, 0.59f, 0.11f, 0.0f);
+	}
+	else
+	{
+		LuminanceFactors = UE::Color::FColorSpace::GetWorking().GetLuminanceFactors();
+	}
+}
+
+#if WITH_EDITOR
+
+bool UMaterialExpressionOutlineLerp::ValidatePlacement(FString& OutError) const
+{
+	const UMaterial* OwnerMaterial = GetTypedOuter<UMaterial>();
+	if (!OwnerMaterial)
+	{
+		OutError = TEXT("Outline Lerp must be placed in a post process material graph, not in a material function.");
+		return false;
+	}
+	if (OwnerMaterial->MaterialDomain != MD_PostProcess)
+	{
+		OutError = TEXT("Outline Lerp is only supported in post process materials.");
+		return false;
+	}
+	for (const TObjectPtr<UMaterialExpression>& Expression : OwnerMaterial->GetExpressions())
+	{
+		if (Expression && Expression != this && Expression->IsA<UMaterialExpressionOutlineLerp>())
+		{
+			OutError = TEXT("A material can contain only one Outline Lerp node: both translators register one 'OutlineLerpOutput' custom output per material.");
+			return false;
+		}
+	}
+	const UMaterialEditorOnlyData* EditorOnly = OwnerMaterial->GetEditorOnlyData();
+	if (!EditorOnly)
+	{
+		return true;
+	}
+	if (OwnerMaterial->bUseMaterialAttributes)
+	{
+		const UMaterialExpressionMakeMaterialAttributes* MakeAttributes = Cast<UMaterialExpressionMakeMaterialAttributes>(EditorOnly->MaterialAttributes.GetTracedInput().Expression);
+		if (!MakeAttributes || MakeAttributes->EmissiveColor.GetTracedInput().Expression != this)
+		{
+			OutError = TEXT("With Material Attributes, Outline Lerp must be connected directly to the Emissive Color input of the Make Material Attributes node that drives the material.");
+			return false;
+		}
+		return true;
+	}
+	if (EditorOnly->EmissiveColor.GetTracedInput().Expression != this)
+	{
+		OutError = TEXT("Outline Lerp must be connected directly to Emissive Color. Nodes between Outline Lerp and Emissive Color would be ignored when the outline is accumulated by the upscaler; move them before the Scene Color input.");
+		return false;
+	}
+	return true;
+}
+
+int32 UMaterialExpressionOutlineLerp::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+{
+	FString Error;
+	if (!ValidatePlacement(Error))
+	{
+		return Compiler->Errorf(TEXT("%s"), *Error);
+	}
+	if (!SceneColor.GetTracedInput().Expression)
+	{
+		return Compiler->Errorf(TEXT("Missing Outline Lerp input Scene Color"));
+	}
+	if (!Outline.GetTracedInput().Expression)
+	{
+		return Compiler->Errorf(TEXT("Missing Outline Lerp input Outline"));
+	}
+
+	const int32 Zero = Compiler->Constant(0.0f);
+	const int32 One = Compiler->Constant(1.0f);
+	const int32 Epsilon = Compiler->Constant(0.001f);
+
+	const int32 S = Compiler->ForceCast(SceneColor.Compile(Compiler), MCT_Float3, MFCF_ExactMatch | MFCF_ReplicateValue);
+	const int32 M = Compiler->Saturate(Compiler->ForceCast(Outline.Compile(Compiler), MCT_Float1, MFCF_ExactMatch));
+
+	const int32 LuminanceFactorsUniform = Compiler->VectorParameter(GetLuminanceFactorsParameterName(), LuminanceFactors);
+	const int32 LuminanceFactorsParameter = Compiler->ComponentMask(LuminanceFactorsUniform, true, true, true, false);
+	const int32 DesaturationFractionParameter = Compiler->ScalarParameter(GetDesaturationFractionParameterName(), DesaturationFraction);
+	const int32 LineScaleMaxParameter = Compiler->Max(Compiler->ScalarParameter(GetLineScaleMaxParameterName(), LineScaleMax), Epsilon);
+	const int32 FocusFadeRadiusParameter = Compiler->ScalarParameter(GetFocusFadeRadiusParameterName(), FocusFadeRadius);
+
+	const int32 LineScaleInput = LineScale.GetTracedInput().Expression
+		? Compiler->ForceCast(LineScale.Compile(Compiler), MCT_Float1, MFCF_ExactMatch)
+		: Compiler->Constant(ConstLineScale);
+	const int32 K = Compiler->Clamp(LineScaleInput, Zero, LineScaleMaxParameter);
+
+	const int32 Gray = Compiler->Dot(S, LuminanceFactorsParameter);
+	const int32 B = Compiler->Mul(K, Compiler->Lerp(S, Gray, DesaturationFractionParameter));
+	const int32 Full = Compiler->Max(Compiler->Lerp(B, S, M), Zero);
+
+	if (Compiler->GetTopCustomOutput() != this)
+	{
+		return Full;
+	}
+
+	const int32 SceneDepthCode = Compiler->SceneDepth(INDEX_NONE, INDEX_NONE, false);
+	const int32 CocRadius = Compiler->Abs(Compiler->DepthOfFieldFunction(SceneDepthCode, TDOF_CircleOfConfusionRadius));
+	const int32 Unfocused = Compiler->Saturate(Compiler->Div(CocRadius, Compiler->Max(FocusFadeRadiusParameter, Epsilon)));
+	const int32 Sharp = Compiler->If(FocusFadeRadiusParameter, Zero, Compiler->Sub(One, Unfocused), One, One, Zero);
+
+	// The line goes through the upscaler's outline path unless Bypass is set; the focus fade only scales the baked color.
+	const int32 PathShare = Bypass.GetTracedInput().Expression
+		? Compiler->If(Compiler->ForceCast(Bypass.Compile(Compiler), MCT_Float1, MFCF_ExactMatch), Compiler->Constant(0.5f), Zero, Zero, One, Zero)
+		: One;
+	const int32 LineShare = Compiler->Mul(PathShare, Compiler->Sub(One, M));
+
+	int32 Code = INDEX_NONE;
+	if (OutputIndex == 0)
+	{
+		Code = Compiler->Max(Compiler->Lerp(S, Full, Compiler->Sub(One, Compiler->Mul(Sharp, PathShare))), Zero);
+	}
+	else if (OutputIndex == 1)
+	{
+		Code = Compiler->Sub(One, LineShare);
+	}
+	else if (OutputIndex == 2)
+	{
+		Code = Compiler->Saturate(Compiler->Mul(LineShare, Compiler->Div(K, LineScaleMaxParameter)));
+	}
+	else if (OutputIndex == 3)
+	{
+		Code = Responsive.GetTracedInput().Expression
+			? Compiler->Saturate(Compiler->ForceCast(Responsive.Compile(Compiler), MCT_Float1, MFCF_ExactMatch))
+			: Zero;
+	}
+	return Compiler->CustomOutput(this, OutputIndex, Code);
+}
+
+void UMaterialExpressionOutlineLerp::GetCaption(TArray<FString>& OutCaptions) const
+{
+	OutCaptions.Add(TEXT("Outline Lerp"));
+}
+
+void UMaterialExpressionOutlineLerp::GetExpressionToolTip(TArray<FString>& OutToolTip)
+{
+	ConvertToMultilineToolTip(TEXT("Blends the scene color with its outline-tinted version: Max(lerp(Line Scale * Desaturate(Scene Color), Scene Color, Outline), 0). With a temporal upscaler that supports it (TSR), the outline is accumulated separately from the color and recombined after upscaling, removing line flicker. Replaces Lerp + Max; must drive Emissive Color directly."), 40, OutToolTip);
+}
+
+EMaterialValueType UMaterialExpressionOutlineLerp::GetInputValueType(int32 InputIndex)
+{
+	return InputIndex == 0 ? MCT_Float3 : MCT_Float1;
+}
+
+EMaterialValueType UMaterialExpressionOutlineLerp::GetOutputValueType(int32 OutputIndex)
+{
+	return OutputIndex == 0 ? MCT_Float3 : MCT_Float1;
+}
+
+#endif // WITH_EDITOR
 
 ///////////////////////////////////////////////////////////////////////////////
 // UMaterialExpressionMotionVectorWorldOffsetOutput

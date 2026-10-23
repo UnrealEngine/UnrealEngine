@@ -272,6 +272,7 @@
 #include "Materials/MaterialExpressionMainDirectionalLight.h"
 #include "Materials/MaterialExpressionMotionVectorWorldOffsetOutput.h"
 #include "Materials/MaterialExpressionTemporalResponsivenessOutput.h"
+#include "Materials/MaterialExpressionOutlineLerp.h"
 #include "Materials/MaterialExpressionSubsurfaceMediumMaterialOutput.h"
 #include "Materials/MaterialExpressionPostVolumeUserFlagTest.h"
 #include "Materials/MaterialExpressionBindlessSwitch.h"
@@ -7544,6 +7545,60 @@ void UMaterialExpressionTemporalResponsivenessOutput::Build(MIR::FEmitter& Em)
 	FValueRef SourceValue = Em.IsCompatibilityProfile() ? Em.TryInput(&Input) : Em.Input(&Input);
 	FValueRef InputValue = Em.CastToFloat(SourceValue, 1);
 	Em.SetCustomOutputs(TEXTVIEW("TemporalResponsivenessOutput"), { &InputValue, 1 }, MIR::EMaterialOutputFrequency::PerPixel);
+}
+
+void UMaterialExpressionOutlineLerp::Build(MIR::FEmitter& Em)
+{
+	FString Error;
+	if (!ValidatePlacement(Error))
+	{
+		Em.Output(0, Em.Error(Error));
+		return;
+	}
+
+	const FValueRef Zero = Em.ConstantFloat(0.0f);
+	const FValueRef One = Em.ConstantFloat(1.0f);
+	const FValueRef Epsilon = Em.ConstantFloat(0.001f);
+
+	const FValueRef S = Em.CastToFloat(Em.Input(&SceneColor), 3);
+	const FValueRef M = Em.Saturate(Em.CastToFloat(Em.Input(&Outline), 1));
+
+	const UE::Math::TVector4<float> LuminanceFactorsDefault(LuminanceFactors.R, LuminanceFactors.G, LuminanceFactors.B, LuminanceFactors.A);
+	const FValueRef LuminanceFactorsUniform = Em.NamedPrimitiveUniform(GetLuminanceFactorsParameterName(), Em.ConstantFloat4(LuminanceFactorsDefault));
+	const FValueRef LuminanceFactorsParameter = Em.Swizzle(LuminanceFactorsUniform, MIR::FSwizzleMask::XYZ());
+	const FValueRef DesaturationFractionParameter = Em.NamedPrimitiveUniform(GetDesaturationFractionParameterName(), Em.ConstantFloat(DesaturationFraction));
+	const FValueRef LineScaleMaxParameter = Em.Max(Em.NamedPrimitiveUniform(GetLineScaleMaxParameterName(), Em.ConstantFloat(LineScaleMax)), Epsilon);
+	const FValueRef FocusFadeRadiusParameter = Em.NamedPrimitiveUniform(GetFocusFadeRadiusParameterName(), Em.ConstantFloat(FocusFadeRadius));
+
+	const FValueRef LineScaleInput = Em.CastToFloat(Em.InputDefaultFloat(&LineScale, ConstLineScale), 1);
+	const FValueRef K = Em.Max(Em.Min(LineScaleInput, LineScaleMaxParameter), Zero);
+
+	const FValueRef Gray = Em.Dot(S, LuminanceFactorsParameter);
+	const FValueRef B = Em.Multiply(K, Em.Lerp(S, Gray, DesaturationFractionParameter));
+	const FValueRef Full = Em.Max(Em.Lerp(B, S, M), Zero);
+
+	const FExpressionInput NoCoordinates;
+	const FValueRef TexCoords = SceneTextureExpressionTexCoords(Em, Em.ConstantInt(0), NoCoordinates);
+	const FValueRef ScreenTexture = Em.Extern<FScreenTextureExtern>({ EScreenTexture::SceneDepth });
+	const FValueRef Depth = Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float1, TEXT("CalcSceneDepth($0)") }, TexCoords, ScreenTexture);
+	const FValueRef CocRadius = Em.Extern<MIR::FExternFromMaterialDecl>(
+		{ GetDefault<UMaterialExpressionDepthOfFieldFunction>()->ExternalCodeIdentifiers[0] },
+		Depth, Em.ConstantInt((MIR::TInteger)TDOF_CircleOfConfusionRadius));
+	const FValueRef Unfocused = Em.Saturate(Em.Divide(Em.Abs(CocRadius), Em.Max(FocusFadeRadiusParameter, Epsilon)));
+	const FValueRef Sharp = Em.Select(Em.GreaterThan(FocusFadeRadiusParameter, Zero), Em.Subtract(One, Unfocused), One);
+
+	// The line goes through the upscaler's outline path unless Bypass is set; the focus fade only scales the baked color.
+	const FValueRef BypassValue = Em.CastToFloat(Em.InputDefaultFloat(&Bypass, 0.0f), 1);
+	const FValueRef PathShare = Em.Select(Em.GreaterThanOrEquals(BypassValue, Em.ConstantFloat(0.5f)), Zero, One);
+	const FValueRef LineShare = Em.Multiply(PathShare, Em.Subtract(One, M));
+	const FValueRef Baked = Em.Max(Em.Lerp(S, Full, Em.Subtract(One, Em.Multiply(Sharp, PathShare))), Zero);
+	const FValueRef SideM = Em.Subtract(One, LineShare);
+	const FValueRef SideC = Em.Saturate(Em.Multiply(LineShare, Em.Divide(K, LineScaleMaxParameter)));
+	const FValueRef SideResponsive = Em.Saturate(Em.CastToFloat(Em.InputDefaultFloat(&Responsive, 0.0f), 1));
+
+	const FValueRef SideOutputs[4] = { Baked, SideM, SideC, SideResponsive };
+	Em.SetCustomOutputs(TEXTVIEW("OutlineLerpOutput"), SideOutputs, MIR::EMaterialOutputFrequency::PerPixel);
+	Em.Output(0, Full);
 }
 
 void UMaterialExpressionSingleLayerWaterMaterialOutput::Build(MIR::FEmitter& Em)

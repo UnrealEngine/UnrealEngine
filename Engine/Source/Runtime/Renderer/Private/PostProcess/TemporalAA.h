@@ -7,6 +7,7 @@
 #include "PostProcess/LensDistortion.h"
 #include "TemporalUpscaler.h"
 #include "MegaFiltersInterface.h"
+#include "PostProcess/TSROutline.h"
 #include "TranslucentPassResource.h"
 #include "SceneRendering.h"
 
@@ -225,6 +226,7 @@ struct FDefaultTemporalUpscaler
 		FTranslucencyPassResources PostDOFTranslucencyResources;
 		FScreenPassTexture FlickeringInputTexture;
 		FLensDistortionLUT LensDistortionLUT;
+		FOutlineInputs Outline;
 	};
 
 	struct FOutputs

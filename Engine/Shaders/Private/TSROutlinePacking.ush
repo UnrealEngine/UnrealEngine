@@ -1,0 +1,58 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+/** Encodings shared by the Outline Lerp side output, the TSR outline passes and the TSR visualize modes. */
+
+// DecimateMask: bits of .r, scale of .b (delta-v) and .a (object motion) in input px/frame.
+#define OUTLINE_DECIMATE_INVALID 0x40
+#define OUTLINE_DECIMATE_MARK    0x80
+#define OUTLINE_DECIMATE_DELTAV_SCALE 4.0
+
+// Threshold in input pixels mapped to the DecimateMask encoding; thresholds at or above the scale fire on saturated values.
+float OutlineDecimateThreshold(float Pixels)
+{
+	return min(Pixels * (1.0 / OUTLINE_DECIMATE_DELTAV_SCALE), 254.0 / 255.0);
+}
+
+// HistoryRejection.a bits.
+#define OUTLINE_REJECTION_VALID  0x4
+#define OUTLINE_REJECTION_RING   0x8
+#define OUTLINE_REJECTION_SILHOUETTE 0x10
+// Responsive: the line history is clamped to the current frame and capped at Outline_ResponsiveSampleCount (pixel animation, moving objects).
+#define OUTLINE_REJECTION_RESPONSIVE 0x20
+// A side output line near this input pixel.
+#define OUTLINE_REJECTION_LINE_NEAR 0x40
+
+// R16_UINT layout: m in bits 0-7, c in bits 8-14, responsive in bit 15.
+#define OUTLINE_SIDE_M_MASK          0xFFu
+#define OUTLINE_SIDE_C_SHIFT         8u
+#define OUTLINE_SIDE_C_MASK          0x7Fu
+#define OUTLINE_SIDE_RESPONSIVE_BIT  0x8000u
+#define OUTLINE_SIDE_LINE_MASK       0x7FFFu
+/** No line, not responsive: the clear value. */
+#define OUTLINE_SIDE_OUTPUT_CLEAR    0x00FFu
+
+uint PackOutlineSideOutput(float M, float C, float Responsive)
+{
+	uint EncodedM = uint(saturate(M) * 255.0 + 0.5);
+	uint EncodedC = uint(saturate(C) * 127.0 + 0.5);
+	uint EncodedResponsive = Responsive >= 0.5 ? 1u : 0u;
+	return EncodedM | (EncodedC << OUTLINE_SIDE_C_SHIFT) | (EncodedResponsive << 15u);
+}
+
+struct FOutlineSideOutput
+{
+	float M;
+	float C;
+	bool bResponsive;
+};
+
+FOutlineSideOutput UnpackOutlineSideOutput(uint Packed)
+{
+	FOutlineSideOutput Side;
+	Side.M = float(Packed & OUTLINE_SIDE_M_MASK) * rcp(255.0);
+	Side.C = float((Packed >> OUTLINE_SIDE_C_SHIFT) & OUTLINE_SIDE_C_MASK) * rcp(127.0);
+	Side.bResponsive = (Packed & OUTLINE_SIDE_RESPONSIVE_BIT) != 0u;
+	return Side;
+}

@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "PostProcess/PostProcessMaterial.h"
+#include "PostProcess/TSROutline.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "LogRenderer.h"
 #include "Materials/Material.h"
@@ -13,6 +14,7 @@
 #include "MaterialDomain.h"
 #include "MaterialShaderType.h"
 #include "MaterialShader.h"
+#include "MaterialCachedData.h"
 #include "RenderUtils.h"
 #include "SceneUtils.h"
 #include "PostProcess/SceneRenderTargets.h"
@@ -467,6 +469,7 @@ FPostProcessMaterialParameters* GetPostProcessMaterialParameters(
 	FScreenPassRenderTarget& Output, 
 	FRDGTextureRef DepthStencilTexture, 
 	const uint32 MaterialStencilRef, 
+	const UMaterialInterface* MaterialInterface,
 	const FMaterial* Material, 
 	const FMaterialShaderMap* MaterialShaderMap)
 {
@@ -578,6 +581,18 @@ FPostProcessMaterialParameters* GetPostProcessMaterialParameters(
 	// UserSceneTextureSceneColorInput is used for automatic scene color alpha propagation.  Alpha propagation only occurs if the output is scene color
 	// (meaning not a user scene texture), so set this to INDEX_NONE if writing to a UserSceneTexture output instead.
 	PostProcessMaterialParameters->UserSceneTextureSceneColorInput = Inputs.bUserSceneTextureOutput ? INDEX_NONE : Inputs.UserSceneTextureSceneColorInput;
+
+	{
+		const bool bOutlineLerpSideOutput = Inputs.OutlineLerpSideOutput != nullptr && MaterialInterface == Inputs.OutlineLerpMaterialInterface && !Inputs.bUserSceneTextureOutput && !IsMaterialBlendEnabled(Material);
+		FRDGTextureRef OutlineLerpTexture = bOutlineLerpSideOutput ? Inputs.OutlineLerpSideOutput : nullptr;
+		if (!OutlineLerpTexture && HasOutlineMaterialNode(*Material) && View.GetFeatureLevel() > ERHIFeatureLevel::ES3_1)
+		{
+			OutlineLerpTexture = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(FIntPoint(1, 1), PF_R16_UINT, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV), TEXT("OutlineLerp.Dummy"));
+		}
+		PostProcessMaterialParameters->bOutlineLerpSideOutput = bOutlineLerpSideOutput;
+		PostProcessMaterialParameters->bOutlineLerpStencilTest = bOutlineLerpSideOutput && Material->IsStencilTestEnabled() && (DepthStencilTexture != nullptr || Inputs.bManualStencilTest);
+		PostProcessMaterialParameters->OutlineLerpOutput = OutlineLerpTexture ? GraphBuilder.CreateUAV(OutlineLerpTexture) : nullptr;
+	}
 
 	return PostProcessMaterialParameters;
 }
@@ -697,7 +712,7 @@ void AddNeuralPostProcessPass(
 		{ 
 			// Prepass to extract the input to the NNE Engine
 			FPostProcessMaterialParameters* PostProcessMaterialParameters =
-				GetPostProcessMaterialParameters(GraphBuilder, Inputs, View, OutputViewport, Output, DepthStencilTexture, MaterialStencilRef, Material, MaterialShaderMap);
+				GetPostProcessMaterialParameters(GraphBuilder, Inputs, View, OutputViewport, Output, DepthStencilTexture, MaterialStencilRef, MaterialInterface, Material, MaterialShaderMap);
 
 			SetupNeuralPostProcessShaderParametersForWrite(PostProcessMaterialParameters->NeuralPostProcessParameters, GraphBuilder, NeuralPostProcessResource);
 
@@ -730,6 +745,26 @@ void AddNeuralPostProcessPass(
 			}
 		}
 	}
+}
+
+const FMaterial* GetPostProcessMaterialToRender(const FViewInfo& View, bool bManualStencilTest, const UMaterialInterface* MaterialInterface)
+{
+	const ERHIFeatureLevel::Type FeatureLevel = View.GetFeatureLevel();
+	const bool bPathTracingEnabled = View.Family->EngineShowFlags.PathTracing;
+	for (const FMaterialRenderProxy* MaterialProxy = MaterialInterface->GetRenderProxy(); MaterialProxy; MaterialProxy = MaterialProxy->GetFallback(FeatureLevel))
+	{
+		const FMaterial* Material = MaterialProxy->GetMaterialNoFallback(FeatureLevel);
+		if (Material && Material->GetMaterialDomain() == MD_PostProcess)
+		{
+			TShaderRef<FPostProcessMaterialVS> VertexShader;
+			TShaderRef<FPostProcessMaterialPS> PixelShader;
+			if (GetMaterialShaders(*Material, View.GetShaderPlatform(), bManualStencilTest && Material->IsStencilTestEnabled(), false, bPathTracingEnabled, VertexShader, PixelShader))
+			{
+				return Material;
+			}
+		}
+	}
+	return nullptr;
 }
 
 FScreenPassTexture AddPostProcessMaterialPass(
@@ -924,7 +959,7 @@ FScreenPassTexture AddPostProcessMaterialPass(
 
 		{
 			FPostProcessMaterialParameters* PostProcessMaterialParameters =
-				GetPostProcessMaterialParameters(GraphBuilder, Inputs, View, OutputViewport, Output, DepthStencilTexture, MaterialStencilRef, Material, MaterialShaderMap);
+				GetPostProcessMaterialParameters(GraphBuilder, Inputs, View, OutputViewport, Output, DepthStencilTexture, MaterialStencilRef, MaterialInterface, Material, MaterialShaderMap);
 
 			if (bShouldApplyNeuralPostProcessing)
 			{

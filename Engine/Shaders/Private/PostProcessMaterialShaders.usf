@@ -161,6 +161,12 @@ FMaterialVertexParameters GetPostProcessMaterialVSParameters(float2 UV)
 
 #if (FEATURE_LEVEL > FEATURE_LEVEL_ES3_1)
 
+#include "TSROutlinePacking.ush"
+
+uint bOutlineLerpSideOutput;
+uint bOutlineLerpStencilTest;
+RWTexture2D<uint> OutlineLerpOutput;
+
 #if VERTEXSHADER
 
 void MainVS(
@@ -214,15 +220,19 @@ void MainVS_VideoOverlay(
 // Perform the stencil test manually by discarding test failure.
 // This is necessary when Nanite writes custom stencil and the platform cannot support writing arbitrary values directly to
 // the custom stencil buffer per-pixel
-void ManualStencilTest(uint2 PixelPos)
+bool PassesStencilTest(uint2 PixelPos)
 {
 	const uint Stencil = CalcSceneCustomStencil(PixelPos);
 	const uint Test =
 		(ManualStencilReferenceValue == Stencil	? STENCIL_TEST_EQUAL	: 0) |
 		(ManualStencilReferenceValue <  Stencil	? STENCIL_TEST_LESS		: 0) |
 		(ManualStencilReferenceValue >  Stencil	? STENCIL_TEST_GREATER	: 0);
+	return (Test & ManualStencilTestMask) != 0;
+}
 
-	if ((Test & ManualStencilTestMask) == 0)
+void ManualStencilTest(uint2 PixelPos)
+{
+	if (!PassesStencilTest(PixelPos))
 	{
 		discard;
 	}
@@ -373,6 +383,20 @@ void MainPS(
   #endif
 	EmissiveColor = GetMaterialEmissive(PixelMaterialInputs);
 #endif // SUBSTRATE_ENABLED
+
+#if HAVE_GetOutlineLerpOutput0
+	BRANCH
+	if (bOutlineLerpSideOutput)
+	{
+		EmissiveColor = GetOutlineLerpOutput0(Parameters);
+		// The hardware stencil test runs after the shader; the side output is written only where the stencil passes.
+		BRANCH
+		if (!bOutlineLerpStencilTest || PassesStencilTest((uint2)SvPosition.xy))
+		{
+			OutlineLerpOutput[uint2(SvPosition.xy)] = PackOutlineSideOutput(GetOutlineLerpOutput1(Parameters), GetOutlineLerpOutput2(Parameters), GetOutlineLerpOutput3(Parameters));
+		}
+	}
+#endif
 
 #ifdef POST_PROCESS_PROPAGATE_ALPHA_INPUT
 	Alpha = SceneTextureLookup(float2(0,0), PPI_PropagatedAlpha, false).r;
@@ -592,4 +616,4 @@ void MainPS(
 #endif
 	OutColor = FullSceneColor;
 }
-#endif // FEATURE_LEVEL > FEATURE_LEVEL_ES3_1
+#endif // FEATURE_LEVEL > FEATURE_LEVEL_ES3_1

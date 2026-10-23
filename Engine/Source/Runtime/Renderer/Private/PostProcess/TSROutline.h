@@ -1,0 +1,75 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "ScreenPass.h"
+
+class FViewInfo;
+class FMaterial;
+class UMaterialInterface;
+
+/** Constants of the Outline Lerp node that wrote the outline this frame. */
+struct FOutlineMaterialConstants
+{
+	FVector3f LuminanceFactors = FVector3f(0.2126f, 0.7152f, 0.0722f);
+	float DesaturationFraction = 0.0f;
+	float LineScaleMax = 2.0f;
+	float FocusFadeRadius = 0.0f;
+};
+
+/** What the post process chain hands to TSR for the outline. */
+struct FOutlineInputs
+{
+	FScreenPassTexture SideOutput;
+	FOutlineMaterialConstants Constants;
+	const UMaterialInterface* MaterialInterface = nullptr;
+
+	bool IsValid() const { return SideOutput.IsValid(); }
+};
+
+BEGIN_SHADER_PARAMETER_STRUCT(FTSROutlineParameters, )
+	SHADER_PARAMETER(FVector3f, LuminanceFactors)
+	SHADER_PARAMETER(float, DesaturationFraction)
+	SHADER_PARAMETER(float, LineScaleMax)
+	SHADER_PARAMETER(float, FocusFadeRadius)
+	SHADER_PARAMETER(float, SampleCountMultiplier)
+	SHADER_PARAMETER(float, WeightClampingPixelSpeedAmplitude)
+	SHADER_PARAMETER(float, RingFollowPixels)
+	SHADER_PARAMETER(float, ResponsiveSampleCount)
+	SHADER_PARAMETER(float, MovingObjectPixels)
+	SHADER_PARAMETER(float, MovingSilhouetteThreshold)
+	SHADER_PARAMETER(float, RotationErrorMultiplier)
+	SHADER_PARAMETER(float, SlopeMultiplier)
+	SHADER_PARAMETER(int32, bValidPrevDepth)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SceneDepthTexture)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, PrevDepthHistoryTexture)
+	SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, PrevDepthInfo)
+END_SHADER_PARAMETER_STRUCT()
+
+/** The TSR outline path runs on this view. */
+bool IsTSROutlineEnabled(const FViewInfo& View);
+
+/** The material contains an Outline Lerp node. */
+bool HasOutlineMaterialNode(const FMaterial& Material);
+
+/** First post process material of the chains that uses the Outline Lerp node, or nullptr; its node constants in OutConstants. */
+const UMaterialInterface* FindOutlineMaterial(const FViewInfo& View, bool bManualStencilTest, TArrayView<const UMaterialInterface* const> BeforeDOF, TArrayView<const UMaterialInterface* const> AfterDOF, FOutlineMaterialConstants& OutConstants, bool& bOutStencilTest);
+
+/** Side output the Outline Lerp node writes for TSR. */
+FRDGTextureRef CreateOutlineSideOutput(FRDGBuilder& GraphBuilder, FIntPoint Extent, bool bClear);
+
+/** r.TSR.Outline.MovingSilhouetteThreshold. */
+float GetTSROutlineMovingSilhouetteThreshold();
+
+float GetTSROutlineHistorySampleCount();
+float GetTSROutlineVelocityWeightClampingSampleCount();
+
+void SetupTSROutlineParameters(
+	FTSROutlineParameters& OutParameters,
+	const FOutlineMaterialConstants& Constants,
+	float ColorHistorySampleCount,
+	float ColorHistoryHisteresis,
+	bool bValidPrevDepth,
+	FRDGTextureRef SceneDepthTexture,
+	FRDGTextureRef PrevDepthHistoryTexture,
+	FIntRect PrevInputViewportRect);
