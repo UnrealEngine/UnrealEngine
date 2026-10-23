@@ -23,6 +23,11 @@ struct FGraphContextMenuBuilder;
 struct FAnimNextAssetRegistryExports;
 class UAnimNextVariableEntry;
 
+namespace UE::PropertyViewer
+{
+	struct FFieldColorSettings;
+}
+
 namespace UE::UAF::Editor
 {
 
@@ -36,6 +41,10 @@ struct FUtils
 
 	// Blueprint-based display name for a value type
 	static UAFEDITOR_API FText GetFriendlyTypeName(const FAnimNextParamType& InType);
+
+	// Property viewer icon colors that match the graph pin type colors.
+	// The property viewer's own default colors differ for some types, such as bools.
+	static UE::PropertyViewer::FFieldColorSettings GetPinTypeFieldColorSettings();
 
 	// Recursively traverse InStruct properties to find a compatible one, using InIsPropertyTypeCompatible
 	static UAFEDITOR_API bool FindCompatibleStructProperty(const UStruct* InStruct, TFunctionRef<bool(const FAnimNextParamType&)> InIsPropertyTypeCompatible);

@@ -22,7 +22,6 @@
 
 #include "SDropTarget.h"
 #include "GraphEditorDragDropAction.h"
-#include "GraphEditorSettings.h"
 #include "Common/Outliner/OutlinerDragDropOps.h"
 #include "Variables/Outliner/VariablesOutlinerEntryItem.h"
 #include "Functions/Outliner/FunctionOutlinerEntry.h"
@@ -34,7 +33,6 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/PropertyViewer/IFieldIterator.h"
 #include "Framework/PropertyViewer/IFieldExpander.h"
-#include "Framework/PropertyViewer/FieldIconFinder.h"
 #include "Widgets/PropertyViewer/SPropertyViewer.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SBox.h"
@@ -387,37 +385,13 @@ void SBindableValueDropTarget::ShowSubPropertyChooser(const UScriptStruct* InSub
 	const TSharedRef<PropertyViewer::FFieldExpander_Default> FieldExpander = MakeShared<PropertyViewer::FFieldExpander_Default>();
 	FieldExpander->SetExpandScriptStruct(true);
 
-	// Icon colors for the sub-property chooser sourced from the graph pin colours (UGraphEditorSettings), otherwise certain types (bools) will render as a different color
-	const PropertyViewer::FFieldColorSettings CustomFieldColorSettings = []()
-	{
-		const UGraphEditorSettings* GraphEditorSettings = GetDefault<UGraphEditorSettings>();
-		PropertyViewer::FFieldColorSettings Settings;
-		Settings.DefaultTypeColor      = GraphEditorSettings->DefaultPinTypeColor;
-		Settings.BooleanTypeColor      = GraphEditorSettings->BooleanPinTypeColor;
-		Settings.ClassTypeColor        = GraphEditorSettings->ClassPinTypeColor;
-		Settings.EnumTypeColor         = GraphEditorSettings->BytePinTypeColor;
-		Settings.IntTypeColor          = GraphEditorSettings->IntPinTypeColor;
-		Settings.FloatTypeColor        = GraphEditorSettings->FloatPinTypeColor;
-		Settings.NameTypeColor         = GraphEditorSettings->NamePinTypeColor;
-		Settings.DelegateTypeColor     = GraphEditorSettings->DelegatePinTypeColor;
-		Settings.ObjectTypeColor       = GraphEditorSettings->ObjectPinTypeColor;
-		Settings.InterfaceTypeColor    = GraphEditorSettings->InterfacePinTypeColor;
-		Settings.StringTypeColor       = GraphEditorSettings->StringPinTypeColor;
-		Settings.TextTypeColor         = GraphEditorSettings->TextPinTypeColor;
-		Settings.DefaultStructTypeColor = GraphEditorSettings->StructPinTypeColor;
-		Settings.StructColors.Add(TBaseStructure<FVector>::Get()->GetStructPathName().ToString(), GraphEditorSettings->VectorPinTypeColor);
-		Settings.StructColors.Add(TBaseStructure<FRotator>::Get()->GetStructPathName().ToString(), GraphEditorSettings->RotatorPinTypeColor);
-		Settings.StructColors.Add(TBaseStructure<FTransform>::Get()->GetStructPathName().ToString(), GraphEditorSettings->TransformPinTypeColor);
-		return Settings;
-	}();
-	
 	const TSharedRef<PropertyViewer::SPropertyViewer> PropertyViewer =
 		SNew(PropertyViewer::SPropertyViewer)
 			.bShowSearchBox(true)
 			.bSanitizeName(true)
 			.FieldIterator(&FieldIterator.Get())
 			.FieldExpander(&FieldExpander.Get())
-			.OverrideIconColorSettings(CustomFieldColorSettings)
+			.OverrideIconColorSettings(FUtils::GetPinTypeFieldColorSettings())
 			// Add trailing icon for sub-properties that would require type coercion for the target bindable-value
 			.OnGetPostSlot_Lambda([LocalTargetType](PropertyViewer::SPropertyViewer::FHandle, TArrayView<const FFieldVariant> FieldPath) -> TSharedPtr<SWidget>
 			{
