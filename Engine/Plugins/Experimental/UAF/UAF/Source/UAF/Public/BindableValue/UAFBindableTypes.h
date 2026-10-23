@@ -717,6 +717,9 @@ struct FBindableContainer : public FBindableValueBase
 	// The declared container type; invalid when default-constructed
 	UAF_API FAnimNextParamType GetValueType() const;
 
+	// Redeclares the type, converting the constant or resetting it if it can't convert. Returns whether the type changed.
+	UAF_API bool SetDeclaredType(const FAnimNextParamType& InType);
+
 	// Property describing a value of GetValueType() (the constant's bag property), null when untyped or non-recoverable serialize type mismatches
 	UAF_API const FProperty* GetValueProperty() const;
 

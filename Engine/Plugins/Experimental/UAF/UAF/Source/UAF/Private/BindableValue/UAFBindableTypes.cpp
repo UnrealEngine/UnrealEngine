@@ -625,6 +625,20 @@ void FBindableContainer::SetValueType(const FAnimNextParamType& InType)
 	ValueTypeObject = InType.GetValueTypeObject();
 }
 
+bool FBindableContainer::SetDeclaredType(const FAnimNextParamType& InType)
+{
+	if (InType == GetValueType())
+	{
+		return false;
+	}
+	SetValueType(InType);
+	if (!TryConvertConstantValue())
+	{
+		UE_LOGF(LogAnimation, Warning, "FBindableContainer: the constant can't convert to %ls; it was reset.", *InType.ToString());
+	}
+	return true;
+}
+
 const FProperty* FBindableContainer::GetValueProperty() const
 {
 	const FPropertyBagPropertyDesc* Desc = UE::UAF::Private::FindContainerValueDesc(ConstantValue);

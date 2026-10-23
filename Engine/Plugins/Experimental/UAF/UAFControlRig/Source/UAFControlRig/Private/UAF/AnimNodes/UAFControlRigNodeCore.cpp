@@ -258,6 +258,12 @@ namespace UE::UAF
 					const FName VariablePropertyName = FInstancedPropertyBag::SanitizePropertyName(VariableName);
 					if (const FPropertyBagPropertyDesc* PropertyDesc = CachedInputs.FindPropertyDescByName(VariablePropertyName))
 					{
+						// A desc refreshed before the rig changed a variable's type would copy the wrong layout into the rig
+						if (!PropertyDesc->CachedProperty->SameType(Variable->GetProperty()))
+						{
+							UE_LOGF(LogAnimation, Warning, "Control Rig variable '%ls' no longer matches the node's binding type; refresh the node.", *VariableName.ToString());
+							continue;
+						}
 						uint8* CachedValue = CachedInputsView.GetMemory() + PropertyDesc->CachedProperty->GetOffset_ForInternal();
 						PropertyMappings.AddVariable(Variable->GetName(), const_cast<uint8*>(Variable->GetMemory()), Variable->GetProperty(), CachedValue);
 					}
@@ -425,6 +431,16 @@ namespace UE::UAF
 		}
 	}
 
+	static void ResolveBindableContainer(const FUAFAnimGraphUpdateContext& Context, const FBindableValueBase& Binding, const FProperty* CachedProperty, uint8* CachedValue)
+	{
+		// GetValueToMem writes the declared type, so the cached entry must be able to hold it
+		const FBindableContainer& Container = static_cast<const FBindableContainer&>(Binding);
+		if (Container.IsReadCompatibleType(FAnimNextParamType::FromProperty(CachedProperty)))
+		{
+			Container.GetValueToMem(Context.GetVariablesOwner(), CachedValue);
+		}
+	}
+
 	static TMap<UScriptStruct*, FResolveBindingFun> BuildResolverMap()
 	{
 		TMap<UScriptStruct*, FResolveBindingFun> BindingResolverMap;
@@ -441,6 +457,7 @@ namespace UE::UAF
 		BindingResolverMap.Add(FBindableEnum::StaticStruct(), &ResolveBindableEnum);
 		BindingResolverMap.Add(FBindableStruct::StaticStruct(), &ResolveBindableStruct);
 		BindingResolverMap.Add(FBindableObject::StaticStruct(), &ResolveBindableObject);
+		BindingResolverMap.Add(FBindableContainer::StaticStruct(), &ResolveBindableContainer);
 		return BindingResolverMap;
 	}
 
