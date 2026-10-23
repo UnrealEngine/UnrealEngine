@@ -156,7 +156,7 @@ REM Copy=<src>|<dst>  -- split on '|'.
 SET "PAIR=%~1"
 FOR /F "tokens=1* delims=|" %%A IN ("%PAIR%") DO ( SET "SRC=%%A" & SET "DST=%%B" )
 IF DEFINED DRY_RUN (
-	ECHO        [dry-run] copy "%SRC%" -> "%DST%"
+	ECHO        [dry-run] copy "%SRC%" -^> "%DST%"
 	EXIT /B 0
 )
 IF NOT EXIST "%DST%" MKDIR "%DST%" 2>NUL

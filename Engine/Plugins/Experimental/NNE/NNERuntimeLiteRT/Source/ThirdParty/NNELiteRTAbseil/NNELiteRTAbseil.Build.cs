@@ -8,7 +8,8 @@ public class NNELiteRTAbseil : ModuleRules
 {
 	protected readonly string Version = "20250814.1";
 
-	private string[] Libs = new[] {
+	// Protected: platform-extension subclasses add the same set from their own lib dirs.
+	protected string[] Libs = new[] {
 		"absl_base",
 		"absl_city",
 		"absl_civil_time",
