@@ -11881,17 +11881,6 @@ TArray<FString> URigHierarchy::ControlSettingsToPythonCommands(const FRigControl
 		WrittenSettings.ControlType = ERigControlType::EulerTransform;
 	}
 
-	// Reset an invalid limit to its default, so the line leaves it out
-	if (!Settings.MinimumValue.IsValid())
-	{
-		WrittenSettings.MinimumValue = FRigControlValue();
-	}
-
-	if (!Settings.MaximumValue.IsValid())
-	{
-		WrittenSettings.MaximumValue = FRigControlValue();
-	}
-
 	const ERigControlType SourceControlType = Settings.ControlType;
 	const auto WriteControlValue = [SourceControlType](
 		const UScriptStruct* InStruct,
