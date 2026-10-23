@@ -282,13 +282,19 @@ BEGIN_DEFINE_SPEC(FVerseAssetReferenceConverterSpec, "AIAssistant.Toolsets.Verse
 		return Write(Store, VerseAssetReferenceConverterTests::FieldJson(Field, Value));
 	}
 
+	/** The full exception text of the last WriteRefused, for assertions on the library's summary line. */
+	FString LastRefusal;
+
 	// A write the converter must refuse with ErrorMessage. The refusal and the library's "could not set"
 	// summary each log a warning, registered here as expected so they do not count against the spec.
+	// A log line is credited to the first expected message it matches, so ErrorMessage must not also
+	// match the summary, which quotes the expected shape and so contains "refPath".
 	bool WriteRefused(UVerseAssetReferenceTestObject* Store, FName Field, const FString& Value, const FString& ErrorMessage)
 	{
 		AddExpectedMessagePlain(ErrorMessage, ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
 		AddExpectedMessagePlain(TEXT("could not set"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
 		const bool bWritten = WriteField(Store, Field, Value);
+		LastRefusal = ExceptionHandler->GetException();
 		ExpectExceptionContains(ErrorMessage);
 		return bWritten;
 	}
@@ -709,7 +715,7 @@ void FVerseAssetReferenceConverterSpec::Define()
 			ExpectNoException();
 			const UVerseAssetPtr* Bound = Store->AssetRef;
 
-			TestFalse(TEXT("Write rejected"), WriteRefused(Store, AssetRefName, TEXT("{}"), TEXT("refPath")));
+			TestFalse(TEXT("Write rejected"), WriteRefused(Store, AssetRefName, TEXT("{}"), TEXT("takes {\"refPath\"")));
 			TestTrue(TEXT("Wrapper untouched"), Store->AssetRef == Bound);
 			TestEqual(TEXT("Read-back path"), ReadRefPath(Store, AssetRefName).Get(FString()), MaterialPath);
 		});
@@ -723,7 +729,7 @@ void FVerseAssetReferenceConverterSpec::Define()
 			ExpectNoException();
 			const UVerseAssetPtr* Bound = Store->AssetRef;
 
-			TestFalse(TEXT("Write rejected"), WriteRefused(Store, AssetRefName, TEXT("{\"refPath\": 5}"), TEXT("refPath")));
+			TestFalse(TEXT("Write rejected"), WriteRefused(Store, AssetRefName, TEXT("{\"refPath\": 5}"), TEXT("takes {\"refPath\"")));
 			TestTrue(TEXT("Wrapper untouched"), Store->AssetRef == Bound);
 			TestEqual(TEXT("Read-back path"), ReadRefPath(Store, AssetRefName).Get(FString()), MaterialPath);
 		});
@@ -735,8 +741,29 @@ void FVerseAssetReferenceConverterSpec::Define()
 			WriteField(Store, AssetRefName, RefValue(MaterialPath));
 			ExpectNoException();
 
-			TestFalse(TEXT("Write rejected"), WriteRefused(Store, AssetRefName, TEXT("5"), TEXT("refPath")));
+			TestFalse(TEXT("Write rejected"), WriteRefused(Store, AssetRefName, TEXT("5"), TEXT("takes {\"refPath\"")));
 			TestEqual(TEXT("Reference is unchanged"), ReadRefPath(Store, AssetRefName).Get(FString()), MaterialPath);
+		});
+
+		It(TEXT("names the asset class the field accepts in the expected shape of a refused write"), [this]()
+		{
+			// The field's default serializes as null, so the shape comes from the converter's schema rather than from a default value.
+			UVerseAssetReferenceTestObject* Store = NewStore();
+			FObjectProperty* Property = CastFieldChecked<FObjectProperty>(FieldProperty(AssetRefName));
+			TGuardValue<TObjectPtr<UClass>> DeclaredClassGuard(Property->PropertyClass, verse::material::StaticClass());
+			const FString AcceptedClass = verse::material::StaticClass()->GetDefaultObject<UVerseAssetPtr>()->GetAssetStaticClass()->GetName();
+			TestFalse(TEXT("Write rejected"), WriteRefused(Store, AssetRefName, TEXT("5"), TEXT("takes {\"refPath\"")));
+			TestTrue(TEXT("Expected shape names the accepted class"),
+				LastRefusal.Contains(FString::Printf(TEXT("expected shape: {\"refPath\":\"<object path of existing %s>\"}"), *AcceptedClass)));
+		});
+
+		It(TEXT("shows a placeholder element in the expected shape of a refused array of references"), [this]()
+		{
+			UVerseAssetReferenceTestObject* Store = NewStore();
+			TestFalse(TEXT("Write rejected"), WriteRefused(Store, AssetRefsName, TEXT("[5]"), TEXT("takes {\"refPath\"")));
+			TestTrue(TEXT("Expected shape holds a placeholder element"),
+				LastRefusal.Contains(TEXT("expected shape: [{\"refPath\":\"<object path of existing Object>\"}]")));
+			TestEqual(TEXT("No element written"), Store->AssetRefs.Num(), 0);
 		});
 
 		It(TEXT("refuses a wrapper's own path and does not mistake it for the referenced asset"), [this]()

@@ -77,8 +77,9 @@ namespace UE::ToolsetRegistry::Internal
 	 * Builds a concrete, editable example JSON value for Property's expected shape, by
 	 * default-constructing a temporary of the property's type and serializing it via
 	 * ToolsetJson::PropertyToJsonData. Array/Set properties yield a one-element array so the
-	 * caller can show a single element's shape. Returns an invalid ptr if a safe temporary
-	 * cannot be constructed — callers must null-check.
+	 * caller can show a single element's shape. A reference, whose default serializes as null,
+	 * shows the refPath placeholder its schema describes instead. Returns an invalid ptr if a safe
+	 * temporary cannot be constructed — callers must null-check.
 	 */
 	TOOLSETREGISTRY_API TSharedPtr<FJsonValue> BuildExemplarJson(const FProperty* Property);
 

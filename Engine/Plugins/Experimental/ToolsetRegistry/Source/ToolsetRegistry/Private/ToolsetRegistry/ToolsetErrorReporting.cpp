@@ -6,8 +6,11 @@
 #include "Algo/Sort.h"
 #include "Dom/JsonValue.h"
 #include "Dom/JsonObject.h"
+#include "JsonObjectConverter.h"
+#include "Misc/PackageName.h"
 #include "UObject/StructOnScope.h"
 #include "UObject/PropertyAccessUtil.h"
+#include "UObject/PropertyOptional.h"
 #include "UObject/UnrealType.h"
 #include "ToolsetRegistry/ToolsetJson.h"
 #if WITH_EDITOR
@@ -20,6 +23,152 @@ namespace UE::ToolsetRegistry::Internal
 	{
 		const FString& LocalTarget = Target;
 		Algo::SortBy(Items, [&LocalTarget](const FString& Item) { return Algo::LevenshteinDistance(LocalTarget, Item); });
+	}
+
+	namespace
+	{
+		FString ReferencePlaceholderText(const FProperty* Property, FString Title)
+		{
+			// The schema title of a class property is UClass itself, so the base class comes from the property.
+			const bool bClassReference = Title.RemoveFromStart(TEXT("Class@"));
+			const UClass* MetaClass = nullptr;
+			if (const FClassProperty* ClassProperty = CastField<FClassProperty>(Property))
+			{
+				MetaClass = ClassProperty->MetaClass;
+			}
+			else if (const FSoftClassProperty* SoftClassProperty = CastField<FSoftClassProperty>(Property))
+			{
+				MetaClass = SoftClassProperty->MetaClass;
+			}
+			if (MetaClass)
+			{
+				return FString::Printf(TEXT("<class path of %s subclass>"), *MetaClass->GetName());
+			}
+
+			const FString ClassName = Title.IsEmpty() ? FString(TEXT("Object")) : FPackageName::ObjectPathToObjectName(Title);
+			if (bClassReference)
+			{
+				return FString::Printf(TEXT("<class path of %s subclass>"), *ClassName);
+			}
+			if (Property->HasAnyPropertyFlags(CPF_PersistentInstance))
+			{
+				return FString::Printf(TEXT("<class path of %s subclass, or existing sub-object path>"), *ClassName);
+			}
+			return FString::Printf(TEXT("<object path of existing %s>"), *ClassName);
+		}
+
+		// The refPath placeholder a reference schema describes, naming the class its title carries, or null for any other schema.
+		TSharedPtr<FJsonValue> ReferencePlaceholderFromSchema(const TSharedPtr<FJsonObject>& Schema, const FProperty* Property)
+		{
+			const TSharedPtr<FJsonObject>* Properties = nullptr;
+			if (!Schema.IsValid() || !Schema->TryGetObjectField(TEXT("properties"), Properties) || !(*Properties)->HasField(TEXT("refPath")))
+			{
+				return nullptr;
+			}
+			FString Title;
+			Schema->TryGetStringField(TEXT("title"), Title);
+			const TSharedRef<FJsonObject> Placeholder = MakeShared<FJsonObject>();
+			Placeholder->SetStringField(TEXT("refPath"), ReferencePlaceholderText(Property, MoveTemp(Title)));
+			return MakeShared<FJsonValueObject>(Placeholder);
+		}
+
+		// A soft path serializes its empty state as {"refPath": ""}, which says as little as null does.
+		bool IsEmptyReference(const FJsonValue& Value)
+		{
+			const TSharedPtr<FJsonObject>* Object = nullptr;
+			if (!Value.TryGetObject(Object) || (*Object)->Values.Num() != 1)
+			{
+				return false;
+			}
+			const TSharedPtr<FJsonValue> RefPath = (*Object)->TryGetField(TEXT("refPath"));
+			return RefPath.IsValid() && (RefPath->Type == EJson::Null || (RefPath->Type == EJson::String && RefPath->AsString().IsEmpty()));
+		}
+
+		TSharedPtr<FJsonValue> FillNullsFromSchema(const TSharedPtr<FJsonValue>& Value, const FProperty* Property);
+
+		void FillStructNullsFromSchema(const TSharedRef<FJsonObject>& Object, const UStruct* Struct)
+		{
+			for (TFieldIterator<FProperty> It(Struct); It; ++It)
+			{
+				const FString Key = FJsonObjectConverter::StandardizeCase(It->GetAuthoredName());
+				if (const TSharedPtr<FJsonValue> Field = Object->TryGetField(Key))
+				{
+					Object->SetField(Key, FillNullsFromSchema(Field, *It));
+				}
+			}
+		}
+
+		TSharedPtr<FJsonValue> FillNullsFromSchema(const TSharedPtr<FJsonValue>& Value, const FProperty* Property)
+		{
+			// The built-in converters only recognize the value property of an option, and an unset option serializes as null.
+			if (const FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(Property))
+			{
+				Property = OptionalProperty->GetValueProperty();
+			}
+
+			// An empty converter-owned leaf is the reference case: it becomes its placeholder.
+			const bool bConverterOwned = ToolsetJson::HasCustomImporter(Property);
+			if (bConverterOwned && (!Value.IsValid() || Value->Type == EJson::Null || IsEmptyReference(*Value)))
+			{
+				const TSharedPtr<FJsonValue> Placeholder = ReferencePlaceholderFromSchema(ToolsetJson::PropertyToJsonSchema(Property), Property);
+				return Placeholder.IsValid() ? Placeholder : Value;
+			}
+			if (!Value.IsValid())
+			{
+				return Value;
+			}
+
+			// Otherwise descend: a static array's elements share its property, a converter's other shapes are its own and
+			// stay as serialized, and a dynamic container recurses into its element type.
+			const FProperty* ElementProperty = nullptr;
+			if (Property->ArrayDim > 1)
+			{
+				ElementProperty = Property;
+			}
+			else if (bConverterOwned)
+			{
+				return Value;
+			}
+			else if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
+			{
+				ElementProperty = ArrayProperty->Inner;
+			}
+			else if (const FSetProperty* SetProperty = CastField<FSetProperty>(Property))
+			{
+				ElementProperty = SetProperty->ElementProp;
+			}
+
+			const TArray<TSharedPtr<FJsonValue>>* Elements = nullptr;
+			if (ElementProperty && Value->TryGetArray(Elements))
+			{
+				TArray<TSharedPtr<FJsonValue>> Filled;
+				Filled.Reserve(Elements->Num());
+				for (const TSharedPtr<FJsonValue>& Element : *Elements)
+				{
+					Filled.Add(FillNullsFromSchema(Element, ElementProperty));
+				}
+				return MakeShared<FJsonValueArray>(Filled);
+			}
+
+			// What is left is an object: a map's values or a struct's fields, filled in place.
+			const TSharedPtr<FJsonObject>* Object = nullptr;
+			if (!Value->TryGetObject(Object))
+			{
+				return Value;
+			}
+			if (const FMapProperty* MapProperty = CastField<FMapProperty>(Property))
+			{
+				for (TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Entry : (*Object)->Values)
+				{
+					Entry.Value = FillNullsFromSchema(Entry.Value, MapProperty->ValueProp);
+				}
+			}
+			else if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
+			{
+				FillStructNullsFromSchema(Object->ToSharedRef(), StructProperty->Struct);
+			}
+			return Value;
+		}
 	}
 
 	TSharedPtr<FJsonValue> BuildExemplarJson(const FProperty* Property)
@@ -57,7 +206,7 @@ namespace UE::ToolsetRegistry::Internal
 
 		Property->DestroyValue(Temp);
 		FMemory::Free(Temp);
-		return Result;
+		return FillNullsFromSchema(Result, Property);
 	}
 
 	TSharedPtr<FJsonValue> BuildStructExemplarJson(const UStruct* Struct)
@@ -68,6 +217,7 @@ namespace UE::ToolsetRegistry::Internal
 			FStructOnScope Scope(ScriptStruct);
 			if (TSharedPtr<FJsonObject> Obj = StructToJsonData(ScriptStruct, Scope.GetStructMemory()))
 			{
+				FillStructNullsFromSchema(Obj.ToSharedRef(), ScriptStruct);
 				return MakeShared<FJsonValueObject>(Obj);
 			}
 		}

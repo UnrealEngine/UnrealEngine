@@ -4,6 +4,7 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "ToolsetRegistry/ToolsetErrorReporting.h"
+#include "Tests/ReferenceConverterTest.h"
 #include "Tests/ToolsetJsonTest.h"
 #include "UObject/UnrealType.h"
 #include "Dom/JsonValue.h"
@@ -76,6 +77,80 @@ void FToolsetErrorReportingSpec::Define()
 			const TSharedPtr<FJsonObject>* Obj = nullptr;
 			TestTrue(TEXT("is object"), Exemplar.IsValid() && Exemplar->TryGetObject(Obj));
 			TestTrue(TEXT("has innerItems"), Exemplar.IsValid() && Exemplar->TryGetObject(Obj) && (*Obj)->HasField(TEXT("innerItems")));
+		});
+
+		It(TEXT("shows a refPath placeholder named by the referenced class for an object reference"), [this]()
+		{
+			// The default of a reference is null, which would otherwise be printed as the expected shape.
+			FProperty* Property = FindFProperty<FProperty>(UToolsetContainerTestObject::StaticClass(), TEXT("RefObj"));
+			TestNotNull(TEXT("found RefObj"), Property);
+			const TSharedPtr<FJsonValue> Exemplar = BuildExemplarJson(Property);
+			const TSharedPtr<FJsonObject>* Object = nullptr;
+			TestTrue(TEXT("is object"), Exemplar.IsValid() && Exemplar->TryGetObject(Object));
+			TestEqual(TEXT("refPath placeholder"), Object ? (*Object)->GetStringField(TEXT("refPath")) : FString(), TEXT("<object path of existing Object>"));
+		});
+
+		It(TEXT("fills each element of an array of references with the placeholder"), [this]()
+		{
+			// Instanced slots take a class to create rather than an existing object, and the placeholder says so.
+			FProperty* Property = FindFProperty<FProperty>(UToolsetInstancedOwnerTestObject::StaticClass(), TEXT("InstancedArray"));
+			TestNotNull(TEXT("found InstancedArray"), Property);
+			const TSharedPtr<FJsonValue> Exemplar = BuildExemplarJson(Property);
+			const TArray<TSharedPtr<FJsonValue>>* Elements = nullptr;
+			if (!TestTrue(TEXT("is a one-element array"), Exemplar.IsValid() && Exemplar->TryGetArray(Elements) && Elements->Num() == 1) || !Elements)
+			{
+				return;
+			}
+			const TSharedPtr<FJsonObject>* Element = nullptr;
+			TestTrue(TEXT("element is a placeholder"), (*Elements)[0]->TryGetObject(Element) &&
+				(*Element)->GetStringField(TEXT("refPath")) == TEXT("<class path of ToolsetInstancedTestObject subclass, or existing sub-object path>"));
+		});
+
+		It(TEXT("fills an optional reference with the placeholder of its value property"), [this]()
+		{
+			// The built-in converter does not look through an option, so the option has to be unwrapped before asking it.
+			FProperty* Property = FindFProperty<FProperty>(UToolsetInstancedOwnerTestObject::StaticClass(), TEXT("OptionalInstancedObject"));
+			TestNotNull(TEXT("found OptionalInstancedObject"), Property);
+			const TSharedPtr<FJsonValue> Exemplar = BuildExemplarJson(Property);
+			const TSharedPtr<FJsonObject>* Object = nullptr;
+			TestTrue(TEXT("is a placeholder"), Exemplar.IsValid() && Exemplar->TryGetObject(Object) &&
+				(*Object)->GetStringField(TEXT("refPath")) == TEXT("<class path of ToolsetInstancedTestObject subclass, or existing sub-object path>"));
+		});
+
+		It(TEXT("shows the placeholder inside a struct that holds a reference"), [this]()
+		{
+			const TSharedPtr<FJsonValue> Exemplar = BuildStructExemplarJson(FToolsetInstancedHolderTestStruct::StaticStruct());
+			const TSharedPtr<FJsonObject>* Object = nullptr;
+			const TSharedPtr<FJsonObject>* Reference = nullptr;
+			TestTrue(TEXT("instancedObject is a placeholder"),
+				Exemplar.IsValid() && Exemplar->TryGetObject(Object) && (*Object)->TryGetObjectField(TEXT("instancedObject"), Reference) &&
+				(*Reference)->GetStringField(TEXT("refPath")) == TEXT("<class path of ToolsetInstancedTestObject subclass, or existing sub-object path>"));
+		});
+
+		It(TEXT("words the placeholder by reference kind: existing object, or subclass"), [this]()
+		{
+			// One struct holding every reference kind the built-in converter handles. A soft class path's schema does not
+			// name the base class, so it falls back to Object.
+			const TSharedPtr<FJsonValue> Exemplar = BuildStructExemplarJson(FReferenceConverterTest::StaticStruct());
+			const TSharedPtr<FJsonObject>* Object = nullptr;
+			if (!TestTrue(TEXT("is object"), Exemplar.IsValid() && Exemplar->TryGetObject(Object)) || !Object)
+			{
+				return;
+			}
+			const TPair<const TCHAR*, const TCHAR*> Expected[] = {
+				{ TEXT("testObject"), TEXT("<object path of existing ReferenceConverterTestObject>") },
+				{ TEXT("testObjectSoft"), TEXT("<object path of existing ReferenceConverterTestObject>") },
+				{ TEXT("testObjectWeak"), TEXT("<object path of existing ReferenceConverterTestObject>") },
+				{ TEXT("testObjectPath"), TEXT("<object path of existing Object>") },
+				{ TEXT("testClass"), TEXT("<class path of ReferenceConverterTestObject subclass>") },
+				{ TEXT("testClassPath"), TEXT("<class path of Object subclass>") },
+			};
+			for (const TPair<const TCHAR*, const TCHAR*>& Pair : Expected)
+			{
+				const TSharedPtr<FJsonObject>* Reference = nullptr;
+				const FString Placeholder = (*Object)->TryGetObjectField(Pair.Key, Reference) ? (*Reference)->GetStringField(TEXT("refPath")) : FString();
+				TestEqual(Pair.Key, Placeholder, Pair.Value);
+			}
 		});
 	});
 
