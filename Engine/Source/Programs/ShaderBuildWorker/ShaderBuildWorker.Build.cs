@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using UnrealBuildTool;
-using System.IO;
 
 public class ShaderBuildWorker : ModuleRules
 {
@@ -11,22 +10,14 @@ public class ShaderBuildWorker : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
-				"ApplicationCore",
 				"Core",
 				"DerivedDataBuildWorker",
-				"DerivedDataCache",
-				"Projects",
-				"RenderCore",
-				"RHI",
-				"SandboxFile",
-				"ShaderCompilerCommon",
-				"TargetPlatform",
-				"TraceLog",
 			});
 
-		if (Target.Platform == UnrealTargetPlatform.Win64)
-		{
-			RuntimeDependencies.Add(Path.Combine(Target.UEThirdPartyBinariesDirectory, "Windows", "DirectX", Target.Architecture.WindowsLibDir, "d3dcompiler_47.dll"));
-		}
+		DynamicallyLoadedModuleNames.AddRange(
+			new string[] {
+				"ShaderBuild",
+				"ShaderPreprocessor",
+			});
 	}
 }

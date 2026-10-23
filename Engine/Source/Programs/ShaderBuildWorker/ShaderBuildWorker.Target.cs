@@ -16,7 +16,6 @@ public class ShaderBuildWorkerTarget : DerivedDataBuildWorkerTarget
 
 		bCompileAgainstApplicationCore = true;
 
-		// Force all shader formats to be built and included.
 		bForceBuildShaderFormats = true;
 
 		if (bShaderCompilerWorkerTrace)
