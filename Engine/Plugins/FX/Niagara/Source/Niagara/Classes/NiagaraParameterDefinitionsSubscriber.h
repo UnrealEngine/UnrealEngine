@@ -49,9 +49,12 @@ public:
 	virtual ~INiagaraParameterDefinitionsSubscriber() = default;
 
 	// Post load definitions
-	// If the asset registry has not finished loading files the DeferredSync will be called when it has done so with the first argument being resolved Owner
+	// If not every parameter definitions asset is loaded yet, the DeferredSync will be called in the editor once they are, with the first argument being resolved Owner
 	// The callback is expected to return all of the subsribers that WeakOwner contains
 	NIAGARA_API void PostLoadDefinitionsSubscriptions(TWeakObjectPtr<UObject> WeakOwner, FDeferredSyncFunction DeferredSync);
+
+	/** Called by the Niagara editor module once every parameter definitions asset is loaded and kept alive. Runs the name-match syncs that waited for it. */
+	static NIAGARA_API void OnAllParameterDefinitionsLoaded();
 
 	//~ Begin Pure Virtual Methods
 	virtual const TArray<FParameterDefinitionsSubscription>& GetParameterDefinitionsSubscriptions() const = 0;
@@ -94,8 +97,8 @@ private:
 public:
 	/**
 	 * Declares Package cook dependencies on the parameter definitions that feed Subscriber's cooked data (and, for its
-	 * package's asset, those of every script/emitter it references, plus those scripts/emitters). Asset registry only;
-	 * loads nothing.
+	 * package's asset, those of every script/emitter it references, plus those scripts/emitters). Reads the asset registry
+	 * and the subscriptions of those scripts/emitters that are loaded; loads nothing.
 	 */
 	static NIAGARA_API void AddParameterDefinitionsCookDependencies(UE::Cook::FCookEventContext& CookContext, const UObject& Subscriber, TConstArrayView<FParameterDefinitionsSubscription> Subscriptions);
 #endif

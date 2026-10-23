@@ -94,6 +94,9 @@ public:
 	int32 GetMenuSortOrder() const { return MenuSortOrder; };
 
 private:
+	// Resolves UniqueId collisions across every loaded definitions asset.
+	friend class FNiagaraEditorModule;
+
 	const TArray<UNiagaraParameterDefinitions*> GetSubscribedParameterDefinitions() const;
 
 	// If true then these parameters will appear as top level entry in add menus (e.g. in the module editor)

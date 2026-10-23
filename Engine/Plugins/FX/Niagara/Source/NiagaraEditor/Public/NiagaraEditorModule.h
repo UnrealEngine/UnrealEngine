@@ -3,6 +3,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Containers/Ticker.h"
+#include "UObject/ObjectKey.h"
 #include "RHIShaderPlatform.h"
 #include "AssetToolsModule.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -72,6 +74,9 @@ class FNiagaraGraphDataCache;
 class UNiagaraParameterCollection;
 struct FNiagaraSystemAsyncCompileResults;
 class ITargetPlatform;
+class UPackage;
+class FObjectPostSaveContext;
+namespace UE::Cook { class ICookInfo; }
 
 namespace UE::Niagara::TraversalCache
 {
@@ -318,6 +323,21 @@ public:
 
 	NIAGARAEDITOR_API void EnsureReservedDefinitionUnique(FGuid& UniqueId);
 
+	/**
+	 * Called from parameter definitions PostLoad with the UniqueId it loaded. Once every definitions asset is loaded (see
+	 * ResolveDefinitionsUniqueIds), the id is replaced when it is missing or already used by one of them. Before that, only a
+	 * missing id is replaced, and collisions are resolved when the full set is loaded.
+	 */
+	void ResolveLoadedDefinitionsUniqueId(const UNiagaraParameterDefinitions& Definitions, FGuid& UniqueId);
+
+	/**
+	 * The UniqueId rule for a set of parameter definitions, given their owners in package name order and the ids they have on
+	 * disk. A valid id keeps its value for the first owner that has it. Every other owner with that id, and every owner
+	 * with a missing id, gets an id derived from its own path and saved id, re-derived until it is unused in the set.
+	 * Depends only on the set, so the result does not depend on load order.
+	 */
+	[[nodiscard]] static TArray<FGuid> ResolveDefinitionsUniqueIds(TConstArrayView<const UObject*> SortedOwners, TConstArrayView<FGuid> SavedIds);
+
 	FNiagaraGraphDataCache& GetGraphDataCache() const { return *GraphDataCache.Get(); }
 
 	NIAGARAEDITOR_API UNiagaraParameterCollection* FindCollectionForVariable(const FString& VariableName);
@@ -445,6 +465,14 @@ private:
 	void OnPreGarbageCollection();
 	void OnExecParticleInvoked(const TCHAR* InStr);
 	void OnPostEngineInit();
+	void LoadAllParameterDefinitions();
+	void OnCookStarted(UE::Cook::ICookInfo& CookInfo);
+	void OnAssetRenamed(const FAssetData& Asset, const FString& OldObjectPath);
+	void OnContentPathDismounted(const FString& AssetPath, const FString& FileSystemPath);
+	void OnPackageReloaded(const EPackageReloadPhase InPackageReloadPhase, FPackageReloadedEvent* InPackageReloadedEvent);
+	void OnPackageSaved(const FString& PackageFileName, UPackage* Package, FObjectPostSaveContext ObjectSaveContext);
+	void ResolveAllDefinitionsUniqueIds();
+	TSet<FGuid> GetAllDefinitionsUniqueIds() const;
 	void OnDeviceProfileManagerUpdated();
 	void OnPreviewPlatformChanged(EShaderPlatform NewShaderPlatform);
 	void OnPreExit();
@@ -619,6 +647,17 @@ private:
 	// Readers declare the collections they can resolve; see UE::Niagara::AddParameterCollectionResolutionCookDependency.
 	TAssetPreloadCache<UNiagaraParameterCollection> ParameterCollectionAssetCache{ /*bInUsersDeclareCookDependencies*/ true };
 	TAssetPreloadCache<UNiagaraParameterDefinitions> ParameterDefinitionsAssetCache;
+
+	/** Strong references, so garbage collection cannot change which definitions name matching on load sees. */
+	TArray<TObjectPtr<UNiagaraParameterDefinitions>> AllParameterDefinitions;
+	bool bAllParameterDefinitionsLoaded = false;
+	FTSTicker::FDelegateHandle LoadAllParameterDefinitionsTickerHandle;
+
+	/**
+	 * The UniqueId each loaded parameter definitions asset has on disk, as last loaded or saved. UniqueIds are recomputed
+	 * from these whenever AllParameterDefinitions changes, so a process reaches the same ids as one that loads the same set fresh.
+	 */
+	TMap<TObjectKey<UNiagaraParameterDefinitions>, FGuid> DefinitionsSavedUniqueIds;
 
 	TArray<UClass*> PluginAssetClassesPreloaded;
 

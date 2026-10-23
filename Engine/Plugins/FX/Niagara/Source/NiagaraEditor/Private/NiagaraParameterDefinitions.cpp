@@ -35,7 +35,9 @@ void UNiagaraParameterDefinitions::PostLoad()
 	Super::PostLoad();
 	if (HasAnyFlags(RF_ClassDefaultObject) == false && GetPackage() != GetTransientPackage())
 	{
-		FNiagaraEditorModule::Get().EnsureReservedDefinitionUnique(UniqueId);
+		// The saved id is kept unless it is missing or a definitions asset whose package name sorts first has it too; then it is
+		// replaced with one derived from this asset's path. Collisions are settled over every definitions asset, not load order.
+		FNiagaraEditorModule::Get().ResolveLoadedDefinitionsUniqueId(*this, UniqueId);
 		SynchronizeWithSubscribedParameterDefinitions();
 	}
 }

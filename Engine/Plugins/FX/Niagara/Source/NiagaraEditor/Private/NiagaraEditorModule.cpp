@@ -5,6 +5,13 @@
 #include "NiagaraModule.h"
 #include "NiagaraEditorTickables.h"
 #include "Modules/ModuleManager.h"
+#include "Algo/Sort.h"
+#include "AssetRegistry/IAssetRegistry.h"
+#include "Containers/BitArray.h"
+#include "Misc/PackageName.h"
+#include "UObject/ObjectSaveContext.h"
+#include "UObject/Package.h"
+#include "UObject/UObjectHash.h"
 #include "AssetToolsModule.h"
 #include "ContentBrowserMenuContexts.h"
 #include "ISequencerModule.h"
@@ -15,6 +22,7 @@
 #include "Stats/Stats.h"
 #include "Subsystems/ImportSubsystem.h"
 #include "UObject/UObjectThreadContext.h"
+#include "Misc/StringBuilder.h"
 #include "Misc/ScopedSlowTask.h"
 
 #include "EdGraphSchema_Niagara.h"
@@ -77,6 +85,7 @@
 #include "TNiagaraGraphPinEditableName.h"
 #include "UObject/Class.h"
 #include "UObject/ICookInfo.h"
+#include "UObject/PackageReload.h"
 #include "NiagaraScriptMergeManager.h"
 #include "NiagaraDigestDatabase.h"
 #include "NiagaraEmitter.h"
@@ -94,6 +103,7 @@
 #include "NiagaraBakerSettings.h"
 #include "ContentBrowserModule.h"
 #include "NiagaraParameterDefinitions.h"
+#include "NiagaraParameterDefinitionsSubscriber.h"
 #include "NiagaraActions.h"
 #include "NiagaraSystemStateDataResolver.h"
 
@@ -1179,6 +1189,19 @@ void FNiagaraEditorModule::OnPreExit()
 	FNiagaraDigestDatabase::Shutdown();
 
 	ClearObjectPool();
+
+	// Plugins that load after this module unmount their content in ShutdownModule, which runs after the exit purge.
+	FPackageName::OnContentPathDismounted().RemoveAll(this);
+	UE::Cook::FDelegates::CookStarted.RemoveAll(this);
+	FCoreUObjectDelegates::OnPackageReloaded.RemoveAll(this);
+	UPackage::PackageSavedWithContextEvent.RemoveAll(this);
+	if (LoadAllParameterDefinitionsTickerHandle.IsValid())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(LoadAllParameterDefinitionsTickerHandle);
+		LoadAllParameterDefinitionsTickerHandle.Reset();
+	}
+	AllParameterDefinitions.Empty();
+	DefinitionsSavedUniqueIds.Empty();
 	
 	INiagaraDataInterfaceNodeActionProvider::Unregister<UNiagaraDataInterfaceDataChannelWrite>();
 	INiagaraDataInterfaceNodeActionProvider::Unregister<UNiagaraDataInterfaceDataChannelRead>();
@@ -1227,6 +1250,7 @@ void FNiagaraEditorModule::StartupModule()
 			TRACE_CPUPROFILER_EVENT_SCOPE(FNiagaraEditorModule::OnFilesLoaded);
 			ParameterCollectionAssetCache.RefreshCache(true /*bAllowLoading*/);
 			ParameterDefinitionsAssetCache.RefreshCache(true /*bAllowLoading*/);
+			LoadAllParameterDefinitions();
 		});
 		AssetRegistryModule.Get().OnAssetsAdded().AddLambda([this](TConstArrayView<FAssetData> InAssets)
 		{
@@ -1275,9 +1299,18 @@ void FNiagaraEditorModule::StartupModule()
 			if (FoundParameterDefinitions)
 			{
 				ParameterDefinitionsAssetCache.RefreshCache(false);
+				if (bAllParameterDefinitionsLoaded)
+				{
+					LoadAllParameterDefinitions();
+				}
 			}
 		});
+		AssetRegistryModule.Get().OnAssetRenamed().AddRaw(this, &FNiagaraEditorModule::OnAssetRenamed);
 	}
+	UE::Cook::FDelegates::CookStarted.AddRaw(this, &FNiagaraEditorModule::OnCookStarted);
+	FPackageName::OnContentPathDismounted().AddRaw(this, &FNiagaraEditorModule::OnContentPathDismounted);
+	FCoreUObjectDelegates::OnPackageReloaded.AddRaw(this, &FNiagaraEditorModule::OnPackageReloaded);
+	UPackage::PackageSavedWithContextEvent.AddRaw(this, &FNiagaraEditorModule::OnPackageSaved);
 
 	UNiagaraSettings::OnSettingsChanged().AddRaw(this, &FNiagaraEditorModule::OnNiagaraSettingsChangedEvent);
 	FCoreUObjectDelegates::GetPreGarbageCollectDelegate().AddRaw(this, &FNiagaraEditorModule::OnPreGarbageCollection);
@@ -1783,6 +1816,7 @@ void FNiagaraEditorModule::ShutdownModule()
 		FAssetRegistryModule& AssetRegistryModule = FModuleManager::GetModuleChecked<FAssetRegistryModule>("AssetRegistry");
 		AssetRegistryModule.Get().OnFilesLoaded().RemoveAll(this);
 		AssetRegistryModule.Get().OnAssetAdded().RemoveAll(this);
+		AssetRegistryModule.Get().OnAssetRenamed().RemoveAll(this);
 	}
 
 	UNiagaraSettings::OnSettingsChanged().RemoveAll(this);
@@ -1791,6 +1825,15 @@ void FNiagaraEditorModule::ShutdownModule()
 	FCoreUObjectDelegates::GetPostGarbageCollect().RemoveAll(this);
 	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 	FCoreDelegates::OnEnginePreExit.RemoveAll(this);
+	UE::Cook::FDelegates::CookStarted.RemoveAll(this);
+	FPackageName::OnContentPathDismounted().RemoveAll(this);
+	FCoreUObjectDelegates::OnPackageReloaded.RemoveAll(this);
+	UPackage::PackageSavedWithContextEvent.RemoveAll(this);
+	if (LoadAllParameterDefinitionsTickerHandle.IsValid())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(LoadAllParameterDefinitionsTickerHandle);
+		LoadAllParameterDefinitionsTickerHandle.Reset();
+	}
 
 	FModuleManager::Get().OnModulesChanged().Remove(OnModulesChangedHandle);
 	
@@ -1959,6 +2002,13 @@ void FNiagaraEditorModule::OnPostEngineInit()
 
 	ParameterCollectionAssetCache.RefreshCache(true /*bAllowLoading*/);
 	ParameterDefinitionsAssetCache.RefreshCache(true /*bAllowLoading*/);
+
+	// Name matching in the editor waits for this, and OnFilesLoaded may already have been broadcast or may never be (no full scan).
+	const IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+	if (!AssetRegistry.IsLoadingAssets() && ((GIsEditor && !IsRunningCommandlet()) || AssetRegistry.IsSearchAllAssets()))
+	{
+		LoadAllParameterDefinitions();
+	}
 
 	if (FModuleManager::Get().IsModuleLoaded("LevelEditor"))
 	{
@@ -2343,6 +2393,182 @@ void FNiagaraEditorModule::EnsureReservedDefinitionUnique(FGuid& UniqueId)
 	ReservedDefinitionIds.Add(UniqueId);
 }
 
+namespace NiagaraDefinitionsUniqueIdPrivate
+{
+	/** Derives an id from Owner's path and SavedId and the lowest salt whose id UsedIds does not contain. */
+	static FGuid DeriveUnusedId(const UObject* Owner, const FGuid& SavedId, const TSet<FGuid>& UsedIds)
+	{
+		// Derived even inside a transaction: the id is recomputed from saved data on every load, never set by a user edit.
+		TStringBuilder<256> Key;
+		Owner->GetPathName(nullptr, Key);
+		Key << TEXT("|DefinitionsUniqueId|") << SavedId;
+		// Salts only advance past ids already in UsedIds, so running out means the used-id check is broken.
+		constexpr uint64 MaxDeterministicIdAttempts = 1024;
+		for (uint64 Salt = 0; ; ++Salt)
+		{
+			checkf(Salt < MaxDeterministicIdAttempts, TEXT("No unused parameter definitions id after %d attempts (key '%s')."), static_cast<int32>(MaxDeterministicIdAttempts), Key.ToString());
+			const FGuid UniqueId = FGuid::NewDeterministicGuid(Key.ToView(), Salt);
+			if (!UsedIds.Contains(UniqueId))
+			{
+				return UniqueId;
+			}
+		}
+	}
+
+	/** Definitions that are not part of the full set never take an id the set uses, and do not affect each other. */
+	static FGuid ResolveOutsideSet(const UObject* Owner, const FGuid& SavedId, const TSet<FGuid>& SetIds)
+	{
+		if (SavedId.IsValid() && !SetIds.Contains(SavedId))
+		{
+			return SavedId;
+		}
+		return DeriveUnusedId(Owner, SavedId, SetIds);
+	}
+
+	static void ApplyResolvedId(const UObject& Owner, const FGuid& SavedId, const FGuid& ResolvedId, FGuid& InOutUniqueId)
+	{
+		if (InOutUniqueId == ResolvedId)
+		{
+			return;
+		}
+		if (ResolvedId != SavedId)
+		{
+			UE_LOGF(LogNiagaraEditor, Display, "Parameter definitions %ls has a missing or shared UniqueId %ls, using %ls; resave to keep the replacement.",
+				*Owner.GetPathName(), *SavedId.ToString(), *ResolvedId.ToString());
+		}
+		InOutUniqueId = ResolvedId;
+	}
+}
+
+TArray<FGuid> FNiagaraEditorModule::ResolveDefinitionsUniqueIds(TConstArrayView<const UObject*> SortedOwners, TConstArrayView<FGuid> SavedIds)
+{
+	check(SortedOwners.Num() == SavedIds.Num());
+
+	TSet<FGuid> UsedIds;
+	UsedIds.Reserve(SavedIds.Num());
+	TBitArray<> KeepsSavedId(false, SavedIds.Num());
+	for (int32 Index = 0; Index < SavedIds.Num(); ++Index)
+	{
+		if (SavedIds[Index].IsValid())
+		{
+			bool bAlreadyUsed = false;
+			UsedIds.Add(SavedIds[Index], &bAlreadyUsed);
+			KeepsSavedId[Index] = !bAlreadyUsed;
+		}
+	}
+
+	TArray<FGuid> ResolvedIds(SavedIds.GetData(), SavedIds.Num());
+	for (int32 Index = 0; Index < SavedIds.Num(); ++Index)
+	{
+		if (!KeepsSavedId[Index])
+		{
+			ResolvedIds[Index] = NiagaraDefinitionsUniqueIdPrivate::DeriveUnusedId(SortedOwners[Index], SavedIds[Index], UsedIds);
+			UsedIds.Add(ResolvedIds[Index]);
+		}
+	}
+	return ResolvedIds;
+}
+
+void FNiagaraEditorModule::ResolveLoadedDefinitionsUniqueId(const UNiagaraParameterDefinitions& Definitions, FGuid& UniqueId)
+{
+	check(IsInGameThread());
+
+	const FGuid SavedId = UniqueId;
+	DefinitionsSavedUniqueIds.Add(TObjectKey<UNiagaraParameterDefinitions>(&Definitions), SavedId);
+
+	// Before the full set is loaded only a missing id is replaced; ResolveAllDefinitionsUniqueIds settles collisions once it is.
+	const TSet<FGuid> SetIds = bAllParameterDefinitionsLoaded ? GetAllDefinitionsUniqueIds() : TSet<FGuid>();
+	NiagaraDefinitionsUniqueIdPrivate::ApplyResolvedId(Definitions, SavedId, NiagaraDefinitionsUniqueIdPrivate::ResolveOutsideSet(&Definitions, SavedId, SetIds), UniqueId);
+}
+
+TSet<FGuid> FNiagaraEditorModule::GetAllDefinitionsUniqueIds() const
+{
+	TSet<FGuid> SetIds;
+	SetIds.Reserve(AllParameterDefinitions.Num());
+	for (const TObjectPtr<UNiagaraParameterDefinitions>& Definitions : AllParameterDefinitions)
+	{
+		if (Definitions)
+		{
+			SetIds.Add(Definitions->GetDefinitionsUniqueId());
+		}
+	}
+	return SetIds;
+}
+
+void FNiagaraEditorModule::ResolveAllDefinitionsUniqueIds()
+{
+	check(IsInGameThread());
+	if (!bAllParameterDefinitionsLoaded)
+	{
+		return;
+	}
+
+	for (auto It = DefinitionsSavedUniqueIds.CreateIterator(); It; ++It)
+	{
+		if (It.Key().ResolveObjectPtr() == nullptr)
+		{
+			It.RemoveCurrent();
+		}
+	}
+
+	// Definitions created or duplicated in the editor are not loaded from disk, so their current id is the one they will save.
+	TArray<UNiagaraParameterDefinitions*> SortedDefinitions;
+	TArray<const UObject*> SortedOwners;
+	TArray<FGuid> SavedIds;
+	SortedDefinitions.Reserve(AllParameterDefinitions.Num());
+	SortedOwners.Reserve(AllParameterDefinitions.Num());
+	SavedIds.Reserve(AllParameterDefinitions.Num());
+	for (const TObjectPtr<UNiagaraParameterDefinitions>& Definitions : AllParameterDefinitions)
+	{
+		if (Definitions)
+		{
+			SortedDefinitions.Add(Definitions.Get());
+			SortedOwners.Add(Definitions.Get());
+			SavedIds.Add(DefinitionsSavedUniqueIds.FindOrAdd(TObjectKey<UNiagaraParameterDefinitions>(Definitions.Get()), Definitions->GetDefinitionsUniqueId()));
+		}
+	}
+
+	const TArray<FGuid> ResolvedIds = ResolveDefinitionsUniqueIds(SortedOwners, SavedIds);
+	TSet<FGuid> SetIds;
+	SetIds.Reserve(ResolvedIds.Num());
+	for (int32 Index = 0; Index < SortedDefinitions.Num(); ++Index)
+	{
+		NiagaraDefinitionsUniqueIdPrivate::ApplyResolvedId(*SortedDefinitions[Index], SavedIds[Index], ResolvedIds[Index], SortedDefinitions[Index]->UniqueId);
+		SetIds.Add(ResolvedIds[Index]);
+	}
+
+	// Loaded definitions outside the set (permission-hidden, unmounted, or not yet added to it) resolve against the set alone.
+	TSet<UNiagaraParameterDefinitions*> SetMembers;
+	SetMembers.Append(SortedDefinitions);
+	for (const TPair<TObjectKey<UNiagaraParameterDefinitions>, FGuid>& SavedUniqueId : DefinitionsSavedUniqueIds)
+	{
+		UNiagaraParameterDefinitions* Definitions = SavedUniqueId.Key.ResolveObjectPtr();
+		if (Definitions && !SetMembers.Contains(Definitions))
+		{
+			NiagaraDefinitionsUniqueIdPrivate::ApplyResolvedId(*Definitions, SavedUniqueId.Value, NiagaraDefinitionsUniqueIdPrivate::ResolveOutsideSet(Definitions, SavedUniqueId.Value, SetIds), Definitions->UniqueId);
+		}
+	}
+}
+
+void FNiagaraEditorModule::OnPackageSaved(const FString& PackageFileName, UPackage* Package, FObjectPostSaveContext ObjectSaveContext)
+{
+	// The saved id is what the next load of this package sees, so later resolutions in this process use it too. Concurrent
+	// saves, which broadcast off the game thread, are skipped.
+	if (!IsInGameThread() || !ObjectSaveContext.SaveSucceeded() || !ObjectSaveContext.IsUpdatingLoadedPath())
+	{
+		return;
+	}
+
+	ForEachObjectWithPackage(Package, [this](UObject* Object)
+	{
+		if (const UNiagaraParameterDefinitions* Definitions = Cast<UNiagaraParameterDefinitions>(Object))
+		{
+			DefinitionsSavedUniqueIds.Add(TObjectKey<UNiagaraParameterDefinitions>(Definitions), Definitions->GetDefinitionsUniqueId());
+		}
+		return true;
+	}, EGetObjectsFlags::None);
+}
+
 const TArray<TWeakObjectPtr<UNiagaraParameterDefinitions>>& FNiagaraEditorModule::GetCachedParameterDefinitionsAssets()
 {
 	return ParameterDefinitionsAssetCache.Get();
@@ -2653,6 +2879,114 @@ void FNiagaraEditorModule::AddReferencedObjects(FReferenceCollector& Collector)
 	{
 		Collector.AddReferencedObject(SequencerSettings);
 	}
+	Collector.AddReferencedObjects(AllParameterDefinitions);
+}
+
+void FNiagaraEditorModule::LoadAllParameterDefinitions()
+{
+	// Name matching on load links parameters to any loaded definitions asset, so every visible definitions asset is loaded, in package name order, and kept alive.
+	// Loading is not allowed while routing PostLoad, so the editor retries on the next tick. A cook loads them at CookStarted and must not
+	// defer, or packages saved before the retry would link parameters against a different set.
+	if (FUObjectThreadContext::Get().IsRoutingPostLoad)
+	{
+		ensureMsgf(!IsRunningCookCommandlet(), TEXT("Loading all Niagara parameter definitions was deferred during a cook; cooked packages may depend on save order."));
+		if (!LoadAllParameterDefinitionsTickerHandle.IsValid())
+		{
+			LoadAllParameterDefinitionsTickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([this](float DeltaTime)
+			{
+				LoadAllParameterDefinitionsTickerHandle.Reset();
+				LoadAllParameterDefinitions();
+				return false;
+			}));
+		}
+		return;
+	}
+
+	FARFilter Filter;
+	Filter.ClassPaths.Add(UNiagaraParameterDefinitions::StaticClass()->GetClassPathName());
+	Filter.bIncludeOnlyOnDiskAssets = IsRunningCookCommandlet();
+	TArray<FAssetData> AssetDatas;
+	IAssetRegistry::GetChecked().GetAssets(Filter, AssetDatas);
+	Algo::SortBy(AssetDatas, &FAssetData::PackageName, FNameLexicalLess());
+
+	// Same visibility and mount point filters as ParameterDefinitionsAssetCache, so permission-hidden definitions are not loaded for name matching.
+	const IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
+	AllParameterDefinitions.Reset();
+	for (const FAssetData& AssetData : AssetDatas)
+	{
+		if (!AssetData.IsUAsset() || !AssetTools.IsAssetVisible(AssetData, true))
+		{
+			continue;
+		}
+		if (!AssetData.IsAssetLoaded() && FPackageName::GetPackageMountPoint(AssetData.PackageName.ToString()) == NAME_None)
+		{
+			continue;
+		}
+		UNiagaraParameterDefinitions* Definitions = Cast<UNiagaraParameterDefinitions>(AssetData.GetAsset());
+		if (Definitions)
+		{
+			Definitions->ConditionalPostLoad();
+			AllParameterDefinitions.Add(Definitions);
+		}
+	}
+
+	bAllParameterDefinitionsLoaded = true;
+	ResolveAllDefinitionsUniqueIds();
+	INiagaraParameterDefinitionsSubscriber::OnAllParameterDefinitionsLoaded();
+}
+
+void FNiagaraEditorModule::OnCookStarted(UE::Cook::ICookInfo& CookInfo)
+{
+	LoadAllParameterDefinitions();
+}
+
+void FNiagaraEditorModule::OnAssetRenamed(const FAssetData& Asset, const FString& OldObjectPath)
+{
+	if (bAllParameterDefinitionsLoaded && Asset.IsInstanceOf(UNiagaraParameterDefinitions::StaticClass()))
+	{
+		LoadAllParameterDefinitions();
+	}
+}
+
+void FNiagaraEditorModule::OnContentPathDismounted(const FString& AssetPath, const FString& FileSystemPath)
+{
+	if (GExitPurge || !UObjectInitialized())
+	{
+		return;
+	}
+
+	AllParameterDefinitions.RemoveAll([&AssetPath](const TObjectPtr<UNiagaraParameterDefinitions>& Definitions)
+	{
+		return !IsValid(Definitions) || Definitions->GetPackage()->GetName().StartsWith(AssetPath);
+	});
+	ResolveAllDefinitionsUniqueIds();
+}
+
+void FNiagaraEditorModule::OnPackageReloaded(const EPackageReloadPhase InPackageReloadPhase, FPackageReloadedEvent* InPackageReloadedEvent)
+{
+	if (InPackageReloadPhase != EPackageReloadPhase::OnPackageFixup || AllParameterDefinitions.IsEmpty())
+	{
+		return;
+	}
+
+	bool bRepointed = false;
+	for (TObjectPtr<UNiagaraParameterDefinitions>& Definitions : AllParameterDefinitions)
+	{
+		UNiagaraParameterDefinitions* ReloadedDefinitions = nullptr;
+		if (InPackageReloadedEvent->GetRepointedObject(Definitions.Get(), ReloadedDefinitions))
+		{
+			Definitions = ReloadedDefinitions;
+			bRepointed = true;
+		}
+	}
+	AllParameterDefinitions.RemoveAll([](const TObjectPtr<UNiagaraParameterDefinitions>& Definitions)
+	{
+		return Definitions == nullptr;
+	});
+	if (bRepointed)
+	{
+		ResolveAllDefinitionsUniqueIds();
+	}
 }
 
 void FNiagaraEditorModule::OnPreGarbageCollection()
@@ -2750,6 +3084,15 @@ void FNiagaraEditorModule::RegisterDefaultStackObjectCustomizations()
 
 void FNiagaraEditorModule::OnAssetsPreDelete(const TArray<UObject*>& Objects)
 {
+	const int32 NumRemovedDefinitions = AllParameterDefinitions.RemoveAll([&Objects](const TObjectPtr<UNiagaraParameterDefinitions>& Definitions)
+	{
+		return Objects.Contains(Definitions.Get());
+	});
+	if (NumRemovedDefinitions > 0)
+	{
+		ResolveAllDefinitionsUniqueIds();
+	}
+
 	for(UObject* Obj : Objects)
 	{
 		if(UNiagaraDataChannelAsset* NDCAsset = Cast<UNiagaraDataChannelAsset>(Obj))

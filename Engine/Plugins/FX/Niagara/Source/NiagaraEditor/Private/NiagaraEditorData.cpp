@@ -7,6 +7,8 @@
 #include "NiagaraParameterDefinitionsBase.h"
 #include "NiagaraParameterDefinitions.h"
 #include "NiagaraScriptVariable.h"
+#include "UObject/Package.h"
+#include "UObject/SavePackage.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraEditorData)
 
@@ -48,6 +50,7 @@ TArray<TTuple<FName /*SyncedOldName*/, FName /*SyncedNewName*/>> UNiagaraEditorP
 {
 	TArray<UNiagaraScriptVariable*> TargetScriptVariables;
 	TArray<TTuple<FName, FName>> OldToNewNameArr;
+	bool bSavedDataChanged = false;
 
 	// Filter script variables that will be synchronized if specific script variable ids are specified.
 	if (Args.SpecificDestScriptVarIds.Num() > 0)
@@ -102,6 +105,11 @@ TArray<TTuple<FName /*SyncedOldName*/, FName /*SyncedNewName*/>> UNiagaraEditorP
 				// Add the found definition script var as a target script var so that it can be synchronized with later.
 				TargetLibraryScriptVariables.Add(LibraryScriptVar);
 
+				// Unlike the graph path, already subscribed parameters are re-linked here, so only count actual changes.
+				const bool bWasLinked = TargetScriptVar->GetIsSubscribedToParameterDefinitions() && TargetScriptVar->Metadata.GetVariableGuid() == LibraryScriptVar->Metadata.GetVariableGuid();
+				const bool bWasOverridingDefault = TargetScriptVar->GetIsOverridingParameterDefinitionsDefaultValue();
+				const int32 NumSubscriptions = Subscriber->GetParameterDefinitionsSubscriptions().Num();
+
 				const bool bDoNotAssetIfAlreadySubscribed = true;
 				Subscriber->SubscribeToParameterDefinitions(CastChecked<UNiagaraParameterDefinitions>(LibraryScriptVar->GetOuter()), bDoNotAssetIfAlreadySubscribed);
 				TargetScriptVar->SetIsSubscribedToParameterDefinitions(true);
@@ -111,6 +119,10 @@ TArray<TTuple<FName /*SyncedOldName*/, FName /*SyncedNewName*/>> UNiagaraEditorP
 					// Preserve the TargetScriptVars default value if it is not equivalent to prevent breaking changes from subscribing new parameters.
 					TargetScriptVar->SetIsOverridingParameterDefinitionsDefaultValue(true);
 				}
+				bSavedDataChanged |= !bWasLinked
+					|| bWasOverridingDefault != TargetScriptVar->GetIsOverridingParameterDefinitionsDefaultValue()
+					|| NumSubscriptions != Subscriber->GetParameterDefinitionsSubscriptions().Num()
+					|| TargetScriptVar->GetChangeId() != LibraryScriptVar->GetChangeId();
 				SynchronizeEditorOnlyScriptVar(LibraryScriptVar, TargetScriptVar);
 			}
 		}
@@ -122,6 +134,7 @@ TArray<TTuple<FName /*SyncedOldName*/, FName /*SyncedNewName*/>> UNiagaraEditorP
 		{
 			if (const UNiagaraScriptVariable* TargetLibraryScriptVar = GetTargetDefinitionScriptVarWithSameId(TargetScriptVar))
 			{
+				bSavedDataChanged |= TargetScriptVar->GetChangeId() != TargetLibraryScriptVar->GetChangeId();
 				TOptional<TTuple<FName, FName>> OptionalOldToNewName = SynchronizeEditorOnlyScriptVar(TargetLibraryScriptVar, TargetScriptVar);
 				if (OptionalOldToNewName.IsSet())
 				{
@@ -132,9 +145,21 @@ TArray<TTuple<FName /*SyncedOldName*/, FName /*SyncedNewName*/>> UNiagaraEditorP
 			{
 				// ScriptVar is marked as being sourced from a parameter definitions but no matching library script variables were found, break the link to the parameter definitions for ScriptVar.
 				TargetScriptVar->SetIsSubscribedToParameterDefinitions(false);
+				bSavedDataChanged = true;
 			}
 		}
 	}
+
+#if WITH_EDITOR
+	// Bound only by the resave commandlets run with -ResaveOnDemand, so packages that would pick up new definitions links on load can be resaved with them baked in.
+	const UPackage* Package = GetPackage();
+	if (bSavedDataChanged && UE::SavePackageUtilities::OnAddResaveOnDemandPackage.IsBound()
+		&& Package != GetTransientPackage() && !Package->HasAnyFlags(RF_Transient))
+	{
+		static const FName ResaveOnDemandSystemName("NiagaraParameterDefinitions");
+		UE::SavePackageUtilities::OnAddResaveOnDemandPackage.Execute(ResaveOnDemandSystemName, Package->GetFName());
+	}
+#endif
 
 	return OldToNewNameArr;
 }
