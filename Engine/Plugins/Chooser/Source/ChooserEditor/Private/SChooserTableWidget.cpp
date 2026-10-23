@@ -3,6 +3,7 @@
 #include "SChooserTableWidget.h"
 #include "ChooserTableEditor.h"
 #include "Chooser.h"
+#include "ChooserTableEditing.h"
 #include "Framework/Application/SlateApplication.h"
 #include "ObjectTools.h"
 #include "OutputObjectColumn.h"
@@ -140,8 +141,10 @@ namespace UE::ChooserEditor
 		UChooserTable* Chooser = ChooserViewModel->GetChooser();
 
 		int32 NewNum = Chooser->ResultsStructs.Num();
-		Chooser->DisabledRows.SetNum(NewNum);
-    
+
+		// Make sure DisabledRows and each column have the same number of row datas as there are results
+		TableEditing::SyncRowCounts(Chooser);
+
 		// Sync the TableRows array which drives the ui table to match the number of results.
 		TableRows.SetNum(0, EAllowShrinking::No);
 		for(int i =0; i < NewNum; i++)
@@ -157,14 +160,7 @@ namespace UE::ChooserEditor
     	
 		// Add one at the end, for the "Add Row" control
 		TableRows.Add(MakeShared<FChooserTableRow>(SChooserTableRow::SpecialIndex_AddRow));
-    
-		// Make sure each column has the same number of row datas as there are results
-		for(FInstancedStruct& ColumnData : Chooser->ColumnsStructs)
-		{
-			FChooserColumnBase& Column = ColumnData.GetMutable<FChooserColumnBase>();
-			Column.SetNumRows(NewNum);
-		}
-    
+
 		if (TableView.IsValid())
 		{
 			TableView->RebuildList();
