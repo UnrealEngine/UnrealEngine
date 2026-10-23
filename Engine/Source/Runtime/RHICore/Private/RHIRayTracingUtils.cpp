@@ -311,4 +311,49 @@ namespace UE::RHICore
 		ensureMsgf(bMatch, TEXT("Persistent SBT record %u doesn't match its validation binding (inputs changed without marking the record dirty?)."), RecordIndex);
 #endif // DO_CHECK
 	}
+
+	FPersistentSBTDeltaTracker::FPersistentSBTDeltaTracker(uint32 InNumSlots)
+		: NumSlots(InNumSlots)
+		, NumWords(FMath::DivideAndRoundUp(InNumSlots, 64u))
+		, Changed(MakeUnique<std::atomic<uint64>[]>(NumWords))
+		, CurrentTransient(MakeUnique<std::atomic<uint64>[]>(NumWords))
+	{
+		PreviousTransient.Init(0, NumWords);
+	}
+
+	uint32 FPersistentSBTDeltaTracker::AddBuffer()
+	{
+		BufferDirty.AddDefaulted();
+		InvalidateBuffer(BufferDirty.Num() - 1);
+		return BufferDirty.Num() - 1;
+	}
+
+	void FPersistentSBTDeltaTracker::InvalidateBuffer(uint32 BufferIndex)
+	{
+		TArray<uint64>& Dirty = BufferDirty[BufferIndex];
+		Dirty.Init(~0ull, NumWords);
+		if (NumWords && (NumSlots & 63))
+		{
+			Dirty.Last() = (1ull << (NumSlots & 63)) - 1;
+		}
+	}
+
+	void FPersistentSBTDeltaTracker::PublishChanges()
+	{
+		if (!bAnyChanged.exchange(false, std::memory_order_relaxed))
+		{
+			return;
+		}
+
+		for (uint32 Word = 0; Word < NumWords; ++Word)
+		{
+			if (const uint64 Bits = Changed[Word].exchange(0, std::memory_order_relaxed))
+			{
+				for (TArray<uint64>& Dirty : BufferDirty)
+				{
+					Dirty[Word] |= Bits;
+				}
+			}
+		}
+	}
 }

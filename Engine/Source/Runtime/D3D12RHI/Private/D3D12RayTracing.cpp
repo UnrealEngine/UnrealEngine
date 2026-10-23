@@ -1447,6 +1447,20 @@ private:
 		Data.RangeCheck(WriteOffset + InDataSize - 1);
 #endif // DO_CHECK && DO_GUARD_SLOW
 
+		if (DeltaTracker)
+		{
+			// Skip identical rewrites, such as miss shaders bound every frame, so the GPU copies stay current
+			if (FMemory::Memcmp(Data.GetData() + WriteOffset, InData, InDataSize) == 0)
+			{
+				return;
+			}
+
+			for (uint32 Chunk = WriteOffset / DataChunkSize; Chunk <= (WriteOffset + InDataSize - 1) / DataChunkSize; ++Chunk)
+			{
+				DeltaTracker->MarkSlotChanged(Chunk);
+			}
+		}
+
 		FMemory::Memcpy(Data.GetData() + WriteOffset, InData, InDataSize);
 	}
 
@@ -1569,8 +1583,13 @@ public:
 			MissShaderTableOffset = TotalDataSize;
 			TotalDataSize += Initializer.NumMissShaderSlots * LocalRecordStride;
 			TotalDataSize = RoundUpToNextMultiple(TotalDataSize, D3D12_RAYTRACING_SHADER_TABLE_BYTE_ALIGNMENT);
+			checkf(TotalDataSize > 0, TEXT("Shader binding table has no hit group, callable or miss records. The default hit group identifier needs at least one record."));
 
 			Data.SetNumZeroed(TotalDataSize);
+			if (Lifetime == ERayTracingShaderBindingTableLifetime::Persistent)
+			{
+				DeltaTracker = MakeUnique<UE::RHICore::FPersistentSBTDeltaTracker>(TotalDataSize / DataChunkSize);
+			}
 #if DO_CHECK
 			bWasDefaultMissShaderSet = false;
 #endif
@@ -1660,10 +1679,7 @@ public:
 		const uint32 CopySize = LocalRecordStride - ShaderIdentifierSize - InOffsetWithinRootSignature;
 		checkSlow(CopySize <= LocalRecordStride);
 
-		FMemory::Memcpy(
-			Data.GetData() + DestOffset,
-			Data.GetData() + SourceOffset,
-			CopySize);
+		WriteData(DestOffset, Data.GetData() + SourceOffset, CopySize);
 	}
 
 	void CopyHitGroupParameters(uint32 InDestRecordIndex, uint32 InSourceRecordIndex, uint32 InOffsetWithinRootSignature)
@@ -1833,34 +1849,24 @@ public:
 			//checkf(bWasDefaultMissShaderSet, TEXT("At least the first miss shader must have been set before copying to GPU."));
 			#endif
 
-			const uint32 BufferSize = Data.GetResourceDataSize();
+			if (DeltaTracker)
+			{
+				CommitBuffer(Context);
+			}
+			else
+			{
+				Buffer = CreateBuffer();
 
-			D3D12_RESOURCE_DESC BufferDesc = CD3DX12_RESOURCE_DESC::Buffer(BufferSize, D3D12_RESOURCE_FLAG_NONE, D3D12_RAYTRACING_SHADER_TABLE_BYTE_ALIGNMENT);
+				// Use copy queue for uploading the data
+				Context.BatchedSyncPoints.ToWait.Emplace(Buffer->UploadResourceDataViaCopyQueue(Context, &Data));
 
-			const FRHIBufferCreateDesc CreateDesc =
-				FRHIBufferCreateDesc::Create(TEXT("ShaderBindingTable"), BufferSize, 0, BUF_Static)
-			.SetInitialState(ERHIAccess::CopyDest)
-			.SetGPUMask(FRHIGPUMask::FromIndex(Device->GetGPUIndex()));
-
-			ID3D12ResourceAllocator* ResourceAllocator = nullptr;
-			Buffer = Adapter->CreateRHIBuffer(
-				BufferDesc,
-				BufferDesc.Alignment,
-				CreateDesc,
-				ED3D12ResourceStateMode::MultiState,
-				ED3D12Access::CopyDest,
-				/*bHasInitialData*/ true
-			);
-
-			// Use copy queue for uploading the data
-			Context.BatchedSyncPoints.ToWait.Emplace(Buffer->UploadResourceDataViaCopyQueue(Context, &Data));
-
-			// Enqueue transition to SRV
-			Context.AddBarrier(
-				Buffer->GetResource(),
-				ED3D12Access::CopyDest,
-				ED3D12Access::SRVCompute,
-				0);
+				// Enqueue transition to SRV
+				Context.AddBarrier(
+					Buffer->GetResource(),
+					ED3D12Access::CopyDest,
+					ED3D12Access::SRVCompute,
+					0);
+			}
 		}
 
 		// Also copy geometry parameter data to the GPU buffer
@@ -1900,6 +1906,156 @@ public:
 		}
 
 		bIsDirty = false;
+	}
+
+	TRefCountPtr<FD3D12Buffer> CreateBuffer() const
+	{
+		const uint32 BufferSize = Data.GetResourceDataSize();
+
+		D3D12_RESOURCE_DESC BufferDesc = CD3DX12_RESOURCE_DESC::Buffer(BufferSize, D3D12_RESOURCE_FLAG_NONE, D3D12_RAYTRACING_SHADER_TABLE_BYTE_ALIGNMENT);
+
+		// Report SRVCompute as the tracked state because that's where the buffer stays after the upload, and defrag uses the tracked state when it moves the buffer.
+		const FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::Create(TEXT("ShaderBindingTable"), BufferSize, 0, BUF_Static)
+		.SetInitialState(ERHIAccess::SRVCompute)
+		.SetGPUMask(FRHIGPUMask::FromIndex(Device->GetGPUIndex()));
+
+		return Device->GetParentAdapter()->CreateRHIBuffer(
+			BufferDesc,
+			BufferDesc.Alignment,
+			CreateDesc,
+			ED3D12ResourceStateMode::MultiState,
+			ED3D12Access::CopyDest,
+			/*bKeepLocked*/ true // Persistent tables stay locked because defrag's copy doesn't wait for delta uploads
+		);
+	}
+
+
+	void CommitBuffer(FD3D12CommandContext& Context)
+	{
+		static constexpr uint64 ReleaseAfterCommits = 64;
+		++NumBufferCommits;
+		if (CurrentTableBuffer != INDEX_NONE)
+		{
+			TableBuffers[CurrentTableBuffer].LastCurrentCommit = NumBufferCommits;
+		}
+
+		for (FShaderTableBuffer& IdleTableBuffer : TableBuffers)
+		{
+			// Free buffers the GPU is done with that haven't been current for a while
+			if (IdleTableBuffer.Resource && NumBufferCommits - IdleTableBuffer.LastCurrentCommit > ReleaseAfterCommits && IdleTableBuffer.bAvailable->load(std::memory_order_acquire))
+			{
+				IdleTableBuffer.Resource = nullptr;
+			}
+		}
+
+		if (CurrentTableBuffer != INDEX_NONE && !DeltaTracker->HasChanges())
+		{
+			return;
+		}
+
+		// Prefer a buffer that still has its resource, so it gets a delta instead of a full upload
+		int32 TableBufferIndex = TableBuffers.IndexOfByPredicate([](const FShaderTableBuffer& TableBuffer) { return TableBuffer.Resource && TableBuffer.bAvailable->load(std::memory_order_acquire); });
+		if (TableBufferIndex == INDEX_NONE)
+		{
+			TableBufferIndex = TableBuffers.IndexOfByPredicate([](const FShaderTableBuffer& TableBuffer) { return TableBuffer.bAvailable->load(std::memory_order_acquire); });
+		}
+
+		if (TableBufferIndex == INDEX_NONE)
+		{
+			TableBufferIndex = TableBuffers.Num();
+			const uint32 TrackerTableBufferIndex = DeltaTracker->AddBuffer();
+			checkf(TrackerTableBufferIndex == uint32(TableBufferIndex), TEXT("SBT table buffer %d has delta tracker buffer %u."), TableBufferIndex, TrackerTableBufferIndex);
+			TableBuffers.AddDefaulted();
+		}
+
+		FShaderTableBuffer& TableBuffer = TableBuffers[TableBufferIndex];
+		TableBuffer.bAvailable->store(false, std::memory_order_relaxed);
+		if (!TableBuffer.Resource)
+		{
+			DeltaTracker->InvalidateBuffer(TableBufferIndex);
+			TableBuffer.Resource = CreateBuffer();
+			TableBuffer.bUploaded = false;
+		}
+
+		// Copying a few unchanged chunks costs less than another copy command
+		static constexpr uint32 MaxGapChunks = 4;
+		CopyRuns.Reset();
+		DeltaTracker->Commit(TableBufferIndex,
+			[](uint32 Chunk)
+			{
+				checkf(false, TEXT("SBT chunk %u expired, but D3D12 never marks chunks transient."), Chunk);
+			},
+			[this](uint32 Chunk)
+			{
+				if (CopyRuns.Num() && Chunk - (CopyRuns.Last().Key + CopyRuns.Last().Value) <= MaxGapChunks)
+				{
+					CopyRuns.Last().Value = Chunk + 1 - CopyRuns.Last().Key;
+				}
+				else
+				{
+					CopyRuns.Add({ Chunk, 1 });
+				}
+			});
+
+		if (CopyRuns.Num())
+		{
+			uint64 UploadSize = 0;
+			for (const TPair<uint32, uint32>& Run : CopyRuns)
+			{
+				UploadSize += uint64(Run.Value) * DataChunkSize;
+			}
+
+			FD3D12ResourceLocation UploadLocation(Device);
+			uint8* UploadData = (uint8*)Device->GetDefaultFastAllocator().Allocate(uint32(UploadSize), 4UL, &UploadLocation);
+			FD3D12Resource* SourceResource = UploadLocation.GetResource();
+			FD3D12Resource* DestResource = TableBuffer.Resource->GetResource();
+
+			// Nothing reads this copy until it becomes current, and the work that reads it waits for SyncPoint.
+			// No barrier is needed: a buffer the GPU is done with has decayed to COMMON, which the copy queue promotes to COPY_DEST.
+			FD3D12SyncPointRef SyncPoint;
+			{
+				FD3D12CopyScope CopyScope(Device, ED3D12SyncPointType::GPUOnly);
+				SyncPoint = CopyScope.GetSyncPoint();
+
+				uint64 UploadOffset = 0;
+				for (const TPair<uint32, uint32>& Run : CopyRuns)
+				{
+					const uint64 RunOffset = uint64(Run.Key) * DataChunkSize;
+					const uint64 RunSize = uint64(Run.Value) * DataChunkSize;
+					FMemory::Memcpy(UploadData + UploadOffset, Data.GetData() + RunOffset, RunSize);
+					CopyScope.Context.CopyCommandList()->CopyBufferRegion(
+						DestResource->GetResource(), TableBuffer.Resource->ResourceLocation.GetOffsetFromBaseOfResource() + RunOffset,
+						SourceResource->GetResource(), UploadLocation.GetOffsetFromBaseOfResource() + UploadOffset,
+						RunSize);
+					UploadOffset += RunSize;
+				}
+
+				CopyScope.Context.UpdateResidency(DestResource);
+				CopyScope.Context.UpdateResidency(SourceResource);
+			}
+
+			Context.BatchedSyncPoints.ToWait.Emplace(SyncPoint);
+
+			if (!TableBuffer.bUploaded)
+			{
+				Context.AddBarrier(DestResource, ED3D12Access::CopyDest, ED3D12Access::SRVCompute, 0);
+				TableBuffer.bUploaded = true;
+			}
+		}
+
+		if (CurrentTableBuffer != INDEX_NONE)
+		{
+			// Runs once the GPU has finished the work that reads the copy being replaced
+			FD3D12DynamicRHI::GetD3DRHI()->DeferredDelete(TUniqueFunction<void()>([bAvailable = TableBuffers[CurrentTableBuffer].bAvailable]()
+			{
+				bAvailable->store(true, std::memory_order_release);
+			}));
+		}
+
+		CurrentTableBuffer = TableBufferIndex;
+		Buffer = TableBuffer.Resource;
+		TableBuffer.LastCurrentCommit = NumBufferCommits;
 	}
 
 	D3D12_GPU_VIRTUAL_ADDRESS GetShaderTableAddress() const
@@ -1984,6 +2140,20 @@ public:
 	
 	bool bIsDirty = true;
 	TRefCountPtr<FD3D12Buffer> Buffer;
+
+	static constexpr uint32 DataChunkSize = D3D12_RAYTRACING_SHADER_TABLE_BYTE_ALIGNMENT; // 64 per DXR spec
+	TUniquePtr<UE::RHICore::FPersistentSBTDeltaTracker> DeltaTracker;
+	struct FShaderTableBuffer
+	{
+		TRefCountPtr<FD3D12Buffer> Resource;
+		TSharedRef<std::atomic<bool>> bAvailable = MakeShared<std::atomic<bool>>(true);
+		bool bUploaded = false;
+		uint64 LastCurrentCommit = 0;
+	};
+	TArray<FShaderTableBuffer> TableBuffers;
+	TArray<TPair<uint32, uint32>> CopyRuns; // First chunk and chunk count
+	int32 CurrentTableBuffer = INDEX_NONE;
+	uint64 NumBufferCommits = 0;
 #if DO_CHECK
 	bool bWasDefaultMissShaderSet = false;
 #endif

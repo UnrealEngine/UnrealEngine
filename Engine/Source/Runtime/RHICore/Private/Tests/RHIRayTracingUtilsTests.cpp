@@ -427,4 +427,83 @@ bool FRHIPersistentSBTConcurrentNotifyTest::RunTest(const FString&)
 	return true;
 }
 
+namespace UE::RHICore::PersistentSBT::Tests
+{
+	using UE::RHICore::FPersistentSBTDeltaTracker;
+
+	// Returns the slots copied into BufferIndex
+	static TArray<uint32> CommitPersistentSBTSlots(FPersistentSBTDeltaTracker& Tracker, uint32 BufferIndex, TArray<uint32>& OutExpired)
+	{
+		OutExpired.Reset();
+		TArray<uint32> Copied;
+		Tracker.Commit(BufferIndex, [&OutExpired](uint32 Slot) { OutExpired.Add(Slot); }, [&Copied](uint32 Slot) { Copied.Add(Slot); });
+		Copied.Sort();
+		return Copied;
+	}
+
+	static TArray<uint32> UpdatePersistentSBTGpuBuffer(FPersistentSBTDeltaTracker& Tracker, uint32 BufferIndex)
+	{
+		TArray<uint32> Expired;
+		return CommitPersistentSBTSlots(Tracker, BufferIndex, Expired);
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRHIPersistentSBTDeltaTrackerGpuBuffersTest, "System.RHI.PersistentSBT.DeltaTrackerGpuBuffers",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FRHIPersistentSBTDeltaTrackerGpuBuffersTest::RunTest(const FString&)
+{
+	using namespace UE::RHICore::PersistentSBT::Tests;
+
+	FPersistentSBTDeltaTracker Tracker(70); // Not a multiple of 64
+	const uint32 BufferA = Tracker.AddBuffer();
+	TestEqual(TEXT("A new GPU buffer needs every slot, and only valid ones"), UpdatePersistentSBTGpuBuffer(Tracker, BufferA).Num(), 70);
+	TestEqual(TEXT("An up-to-date GPU buffer needs nothing"), UpdatePersistentSBTGpuBuffer(Tracker, BufferA).Num(), 0);
+
+	Tracker.MarkSlotChanged(3);
+	Tracker.MarkSlotChanged(69);
+	TestTrue(TEXT("Changes are visible before they are published"), Tracker.HasChanges());
+	TestTrue(TEXT("Changed slots, including the partial last word"), UpdatePersistentSBTGpuBuffer(Tracker, BufferA) == TArray<uint32>{ 3, 69 });
+
+	const uint32 BufferB = Tracker.AddBuffer();
+	TestEqual(TEXT("A GPU buffer added later needs every slot"), UpdatePersistentSBTGpuBuffer(Tracker, BufferB).Num(), 70);
+	Tracker.MarkSlotChanged(10);
+	TestTrue(TEXT("A GPU buffer only needs what changed since it was last current"), UpdatePersistentSBTGpuBuffer(Tracker, BufferA) == TArray<uint32>{ 10 });
+	TestTrue(TEXT("Publishing for one GPU buffer keeps the change for the other"), UpdatePersistentSBTGpuBuffer(Tracker, BufferB) == TArray<uint32>{ 10 });
+
+	Tracker.InvalidateBuffer(BufferA);
+	TestEqual(TEXT("A stale GPU buffer needs every slot, and only valid ones"), UpdatePersistentSBTGpuBuffer(Tracker, BufferA).Num(), 70);
+	TestEqual(TEXT("Marking one GPU buffer stale leaves the others current"), UpdatePersistentSBTGpuBuffer(Tracker, BufferB).Num(), 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRHIPersistentSBTDeltaTrackerExpiryTest, "System.RHI.PersistentSBT.DeltaTrackerExpiry",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FRHIPersistentSBTDeltaTrackerExpiryTest::RunTest(const FString&)
+{
+	using namespace UE::RHICore::PersistentSBT::Tests;
+
+	FPersistentSBTDeltaTracker Tracker(128);
+	const uint32 GpuBuffer = Tracker.AddBuffer();
+	UpdatePersistentSBTGpuBuffer(Tracker, GpuBuffer);
+	TArray<uint32> Expired;
+
+	Tracker.MarkSlotChangedTransient(5);
+	TestTrue(TEXT("A transient write is copied at its commit"), CommitPersistentSBTSlots(Tracker, GpuBuffer, Expired) == TArray<uint32>{ 5 } && Expired.IsEmpty());
+	TestTrue(TEXT("Not rewritten by the next commit, the slot is reset and copied again"), CommitPersistentSBTSlots(Tracker, GpuBuffer, Expired) == TArray<uint32>{ 5 } && Expired == TArray<uint32>{ 5 });
+	TestTrue(TEXT("A reset slot doesn't expire twice"), CommitPersistentSBTSlots(Tracker, GpuBuffer, Expired).IsEmpty() && Expired.IsEmpty());
+
+	Tracker.MarkSlotChangedTransient(7);
+	CommitPersistentSBTSlots(Tracker, GpuBuffer, Expired);
+	Tracker.MarkSlotChangedTransient(7);
+	TestTrue(TEXT("A transient slot rewritten every commit never expires"), CommitPersistentSBTSlots(Tracker, GpuBuffer, Expired) == TArray<uint32>{ 7 } && Expired.IsEmpty());
+
+	Tracker.MarkSlotChanged(7);
+	CommitPersistentSBTSlots(Tracker, GpuBuffer, Expired);
+	TestTrue(TEXT("A persistent write ends the transient lifetime"), Expired.IsEmpty());
+	TestTrue(TEXT("A persistent slot never expires"), CommitPersistentSBTSlots(Tracker, GpuBuffer, Expired).IsEmpty() && Expired.IsEmpty());
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

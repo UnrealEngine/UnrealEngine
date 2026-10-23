@@ -7,6 +7,7 @@
 #include "Containers/BitArray.h"
 #include "RHICommandList.h"
 #include "RHIBindingInvalidationNotifier.h"
+#include "Templates/UniquePtr.h"
 #include <atomic>
 
 namespace UE::RHICore
@@ -92,5 +93,105 @@ namespace UE::RHICore
 		std::atomic<uint32> NumStaleRecords = 0; // Mirrors StaleRecords.Num() for reads without the lock
 		FGetUniformBufferNotifier GetUniformBufferNotifier;
 		FGetGeometryNotifier GetGeometryNotifier;
+	};
+
+	// Tracks which slots of an SBT array changed, so each GPU buffer can be brought up to date by copying only those slots.
+	class FPersistentSBTDeltaTracker
+	{
+	public:
+		RHICORE_API explicit FPersistentSBTDeltaTracker(uint32 InNumSlots);
+
+		// Thread safe.
+		void MarkSlotChanged(uint32 Slot)
+		{
+			SetSlotChanged(Slot);
+			const uint64 Bit = 1ull << (Slot & 63);
+			if (CurrentTransient[Slot >> 6].load(std::memory_order_relaxed) & Bit)
+			{
+				CurrentTransient[Slot >> 6].fetch_and(~Bit, std::memory_order_relaxed);
+			}
+		}
+
+		// Thread safe. Use this for slots written with memory that only lives until the next commit. If the slot isn't written again by then, Commit resets it before that memory is freed.
+		void MarkSlotChangedTransient(uint32 Slot)
+		{
+			SetSlotChanged(Slot);
+			const uint64 Bit = 1ull << (Slot & 63);
+			if (!(CurrentTransient[Slot >> 6].load(std::memory_order_relaxed) & Bit))
+			{
+				CurrentTransient[Slot >> 6].fetch_or(Bit, std::memory_order_relaxed);
+			}
+		}
+
+		// True if any slot was marked since the last Commit. Transient slots only waiting to be reset don't count, so a caller that skips Commit because this is false must also keep their memory.
+		bool HasChanges() const { return bAnyChanged.load(std::memory_order_relaxed); }
+
+		// Adds a GPU buffer and returns its index for Commit and InvalidateBuffer. Its first Commit copies the whole table.
+		RHICORE_API uint32 AddBuffer();
+
+		// Marks every slot of a GPU buffer out of date, so its next Commit copies the whole table. Use this when the buffer's memory was freed and recreated, since its old contents are gone.
+		RHICORE_API void InvalidateBuffer(uint32 BufferIndex);
+
+		// Call this each time the table is about to be used by the GPU, passing the GPU buffer it will read.
+		// ResetSlot gets each transient slot that wasn't marked again since the previous Commit. Free their memory only after this returns.
+		// CopySlot gets every slot that buffer BufferIndex is missing.
+		template<typename FnResetType, typename FnCopyType>
+		void Commit(uint32 BufferIndex, FnResetType&& ResetSlot, FnCopyType&& CopySlot)
+		{
+			for (uint32 Word = 0; Word < NumWords; ++Word)
+			{
+				const uint64 Expired = PreviousTransient[Word] & ~Changed[Word].load(std::memory_order_relaxed);
+				for (uint64 Bits = Expired; Bits; Bits &= Bits - 1)
+				{
+					ResetSlot(Word * 64 + uint32(FMath::CountTrailingZeros64(Bits)));
+				}
+
+				if (Expired)
+				{
+					Changed[Word].fetch_or(Expired, std::memory_order_relaxed);
+					bAnyChanged.store(true, std::memory_order_relaxed);
+				}
+
+				PreviousTransient[Word] = CurrentTransient[Word].exchange(0, std::memory_order_relaxed);
+			}
+
+			PublishChanges();
+			TArray<uint64>& Dirty = BufferDirty[BufferIndex];
+			for (int32 Word = 0; Word < Dirty.Num(); ++Word)
+			{
+				for (uint64 Bits = Dirty[Word]; Bits; Bits &= Bits - 1)
+				{
+					CopySlot(uint32(Word) * 64 + uint32(FMath::CountTrailingZeros64(Bits)));
+				}
+
+				Dirty[Word] = 0;
+			}
+		}
+
+	private:
+		void SetSlotChanged(uint32 Slot)
+		{
+			checkf(Slot < NumSlots, TEXT("SBT slot %u is out of range (%u slots)."), Slot, NumSlots);
+			const uint64 Bit = 1ull << (Slot & 63);
+			if (!(Changed[Slot >> 6].load(std::memory_order_relaxed) & Bit))
+			{
+				Changed[Slot >> 6].fetch_or(Bit, std::memory_order_relaxed);
+			}
+
+			if (!bAnyChanged.load(std::memory_order_relaxed))
+			{
+				bAnyChanged.store(true, std::memory_order_relaxed);
+			}
+		}
+
+		RHICORE_API void PublishChanges();
+
+		uint32 NumSlots;
+		uint32 NumWords;
+		TUniquePtr<std::atomic<uint64>[]> Changed;
+		TUniquePtr<std::atomic<uint64>[]> CurrentTransient;
+		TArray<uint64> PreviousTransient;
+		TArray<TArray<uint64>> BufferDirty;
+		std::atomic<bool> bAnyChanged = false;
 	};
 }
