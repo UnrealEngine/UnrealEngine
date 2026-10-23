@@ -261,26 +261,123 @@ namespace UE::AgentCapability::Private
 		return InlineValue;
 	}
 
-	bool TryBuildScalar(const FString& InlineValue, TArray<FString>& InOutContinuationLines, FString& OutValue)
+	bool IsBlockSequenceEntry(const FString& Line)
 	{
-		const bool bLiteralBlock = InlineValue.StartsWith(TEXT("|"), ESearchCase::CaseSensitive);
-		const bool bFoldedBlock = InlineValue.StartsWith(TEXT(">"), ESearchCase::CaseSensitive);
-		const FString TrimmedInlineValue = InlineValue.TrimStart();
-		if (TrimmedInlineValue.StartsWith(TEXT("[")) || TrimmedInlineValue.StartsWith(TEXT("{")) || TrimmedInlineValue.StartsWith(TEXT("&")) || TrimmedInlineValue.StartsWith(TEXT("*")) || TrimmedInlineValue.StartsWith(TEXT("!")))
+		return Line.StartsWith(TEXT("-"), ESearchCase::CaseSensitive) && (Line.Len() == 1 || FChar::IsWhitespace(Line[1]));
+	}
+
+	bool ContainsPlainMappingSeparator(const FString& Line)
+	{
+		// Plain-scalar colons require separation whitespace or a line end to introduce a mapping.
+		for (int32 Index = 0; Index < Line.Len(); ++Index)
 		{
-			return false;
-		}
-		if (!bLiteralBlock && !bFoldedBlock)
-		{
-			for (const FString& ContinuationLine : InOutContinuationLines)
+			if (Line[Index] == TEXT(':') && (Index + 1 == Line.Len() || Line[Index + 1] == TEXT(' ') || Line[Index + 1] == TEXT('\t')))
 			{
-				const FString TrimmedContinuationLine = ContinuationLine.TrimStart();
-				if (TrimmedContinuationLine == TEXT("-") || TrimmedContinuationLine == TEXT("?") || TrimmedContinuationLine.StartsWith(TEXT("- ")) || TrimmedContinuationLine.StartsWith(TEXT("? ")) || TrimmedContinuationLine.StartsWith(TEXT("[")) || TrimmedContinuationLine.StartsWith(TEXT("{")) || TrimmedContinuationLine.StartsWith(TEXT("&")) || TrimmedContinuationLine.StartsWith(TEXT("*")) || TrimmedContinuationLine.StartsWith(TEXT("!")) || (InlineValue.IsEmpty() && TrimmedContinuationLine.Contains(TEXT(":"))))
+				return true;
+			}
+		}
+		return false;
+	}
+
+	FString FoldFlowScalar(const TArray<FString>& Lines, bool bDoubleQuoted)
+	{
+		FString Result;
+		int32 BlankLineCount = 0;
+		bool bHasPreviousLine = false;
+		bool bPreviousBreakEscaped = false;
+		for (int32 Index = 0; Index < Lines.Num(); ++Index)
+		{
+			const FString& SourceLine = Lines[Index];
+			FString Line = SourceLine.TrimEnd();
+			if (Line.IsEmpty())
+			{
+				++BlankLineCount;
+				continue;
+			}
+			if (bHasPreviousLine)
+			{
+				for (int32 BlankIndex = 0; BlankIndex < BlankLineCount; ++BlankIndex)
+				{
+					Result.AppendChar(TEXT('\n'));
+				}
+				if (BlankLineCount == 0 && !bPreviousBreakEscaped)
+				{
+					Result.AppendChar(TEXT(' '));
+				}
+			}
+			BlankLineCount = 0;
+
+			int32 TrailingBackslashCount = 0;
+			if (bDoubleQuoted && Index + 1 < Lines.Num())
+			{
+				// Only a physical line-ending backslash escapes the break; trailing spaces are not part of that escape.
+				for (int32 CharacterIndex = SourceLine.Len() - 1; CharacterIndex >= 0 && SourceLine[CharacterIndex] == TEXT('\\'); --CharacterIndex)
+				{
+					++TrailingBackslashCount;
+				}
+			}
+			bPreviousBreakEscaped = TrailingBackslashCount % 2 != 0;
+			if (bPreviousBreakEscaped)
+			{
+				Line.LeftChopInline(1);
+			}
+			Result.Append(Line);
+			bHasPreviousLine = true;
+		}
+		return Result;
+	}
+
+	bool TryBuildFlowScalar(const FString& InlineValue, const TArray<FString>& ContinuationLines, FString& OutValue)
+	{
+		TArray<FString> SourceLines;
+		SourceLines.Reserve(ContinuationLines.Num() + 1);
+		SourceLines.Add(InlineValue);
+		SourceLines.Append(ContinuationLines);
+		TArray<FString> ScalarLines;
+		ScalarLines.Reserve(SourceLines.Num());
+		bool bQuotedScalar = false;
+		bool bDoubleQuoted = false;
+		for (int32 Index = 0; Index < SourceLines.Num(); ++Index)
+		{
+			FString Line = SourceLines[Index].TrimStart();
+			if (ScalarLines.IsEmpty())
+			{
+				Line = StripPlainScalarComment(Line);
+				if (Line.IsEmpty())
+				{
+					continue;
+				}
+				bDoubleQuoted = Line.StartsWith(TEXT("\""), ESearchCase::CaseSensitive);
+				bQuotedScalar = bDoubleQuoted || Line.StartsWith(TEXT("'"), ESearchCase::CaseSensitive);
+				if (!bQuotedScalar && (Line.StartsWith(TEXT("[")) || Line.StartsWith(TEXT("{")) || Line.StartsWith(TEXT("&")) || Line.StartsWith(TEXT("*")) || Line.StartsWith(TEXT("!")) || IsBlockSequenceEntry(Line) || Line == TEXT("?") || Line.StartsWith(TEXT("? ")) || ContainsPlainMappingSeparator(Line)))
 				{
 					return false;
 				}
 			}
+			else if (!bQuotedScalar)
+			{
+				const bool bBlankLine = IsBlank(Line);
+				Line = StripPlainScalarComment(Line);
+				if (ContainsPlainMappingSeparator(Line))
+				{
+					return false;
+				}
+				if (Line.IsEmpty() && !bBlankLine)
+				{
+					continue;
+				}
+			}
+			ScalarLines.Add(MoveTemp(Line));
 		}
+		// Flow scalars discard continuation indentation. Only block scalars preserve more-indented line breaks.
+		const FString Folded = FoldFlowScalar(ScalarLines, bDoubleQuoted);
+		return TryUnquote(StripPlainScalarComment(Folded).TrimStartAndEnd(), OutValue);
+	}
+
+	bool TryBuildScalar(const FString& InlineValue, TArray<FString>& InOutContinuationLines, FString& OutValue)
+	{
+		const bool bLiteralBlock = InlineValue.StartsWith(TEXT("|"), ESearchCase::CaseSensitive);
+		const bool bFoldedBlock = InlineValue.StartsWith(TEXT(">"), ESearchCase::CaseSensitive);
 		if (bLiteralBlock || bFoldedBlock)
 		{
 			const EBlockChomping Chomping = GetBlockChomping(InlineValue);
@@ -306,34 +403,7 @@ namespace UE::AgentCapability::Private
 			return true;
 		}
 
-		if (InOutContinuationLines.IsEmpty())
-		{
-			return TryUnquote(StripPlainScalarComment(InlineValue), OutValue);
-		}
-
-		// A plain scalar continued on more indented lines folds the same way a '>' block does.
-		Dedent(InOutContinuationLines);
-		const bool bQuotedScalar = InlineValue.StartsWith(TEXT("'"), ESearchCase::CaseSensitive) || InlineValue.StartsWith(TEXT("\""), ESearchCase::CaseSensitive);
-		TArray<FString> AllLines;
-		AllLines.Reserve(InOutContinuationLines.Num() + 1);
-		if (!InlineValue.IsEmpty())
-		{
-			const FString ScalarLine = bQuotedScalar ? InlineValue : StripPlainScalarComment(InlineValue);
-			if (!ScalarLine.IsEmpty())
-			{
-				AllLines.Add(ScalarLine);
-			}
-		}
-		for (const FString& ContinuationLine : InOutContinuationLines)
-		{
-			const FString ScalarLine = bQuotedScalar ? ContinuationLine : StripPlainScalarComment(ContinuationLine);
-			if (bQuotedScalar || !ScalarLine.IsEmpty() || IsBlank(ContinuationLine))
-			{
-				AllLines.Add(ScalarLine);
-			}
-		}
-		const FString Folded = Fold(AllLines).TrimStartAndEnd();
-		return TryUnquote(bQuotedScalar ? StripPlainScalarComment(Folded) : Folded, OutValue);
+		return TryBuildFlowScalar(InlineValue, InOutContinuationLines, OutValue);
 	}
 
 	bool TryParseCapabilityMarkdown(const FString& FileContents, FCapabilityMarkdownFile& OutFile, bool bIncludeBody)
@@ -390,12 +460,18 @@ namespace UE::AgentCapability::Private
 				return false;
 			}
 			const FString Key = Line.Left(ColonIndex).TrimStartAndEnd();
-			const FString InlineValue = Line.RightChop(ColonIndex + 1).TrimStartAndEnd();
-			const bool bSupportedField = Key == TEXT("name") || Key == TEXT("description");
+			const FString InlineValue = Line.RightChop(ColonIndex + 1).TrimStart();
+			const bool bSupportedField = Key.Equals(TEXT("name"), ESearchCase::CaseSensitive) || Key.Equals(TEXT("description"), ESearchCase::CaseSensitive);
 			if (!bSupportedField)
 			{
-				while (Index < ClosingIndex && (IsBlank(Lines[Index]) || GetIndentation(Lines[Index]) != 0))
+				const bool bMayHaveIndentationlessSequence = StripPlainScalarComment(InlineValue).IsEmpty();
+				while (Index < ClosingIndex)
 				{
+					const FString& NextLine = Lines[Index];
+					if (!IsBlank(NextLine) && GetIndentation(NextLine) == 0 && !NextLine.StartsWith(TEXT("#")) && !(bMayHaveIndentationlessSequence && IsBlockSequenceEntry(NextLine)))
+					{
+						break;
+					}
 					++Index;
 				}
 				continue;

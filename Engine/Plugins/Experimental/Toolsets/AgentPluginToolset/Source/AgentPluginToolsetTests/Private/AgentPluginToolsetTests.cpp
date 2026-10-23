@@ -294,6 +294,36 @@ void FAgentPluginToolsetSpec::Define()
 			}
 		});
 
+		It("Discovers metadata with ignored lists, exact keys, and quoted continuations.", [this]()
+		{
+			const FString PluginRoot = FPaths::Combine(TemporaryDirectory, TEXT("MetadataPlugin"));
+			WriteClaudeManifest(PluginRoot, TEXT("metadata"));
+			WriteTestFile(FPaths::Combine(PluginRoot, TEXT("skills"), TEXT("expected"), TEXT("SKILL.md")),
+				TEXT("---\nName: ignored\nname: expected\nallowed-tools:\n- Read\n- Write\ndescription: \"Use when:\n    [details]\"\nDescription: ignored\n---\n\n# Parsed body"));
+			UAgentPluginToolset::SetApplicationAgentPluginDirectories({ PluginRoot });
+
+			const FAgentPluginCapabilityListResult Listing = ListCapabilities();
+			TestTrue(TEXT("Metadata skill has no listing warnings"), Listing.Warnings.IsEmpty());
+			if (const FAgentPluginCapability* Skill = FindCapability(Listing.Capabilities, TEXT("skill://metadata/expected")))
+			{
+				TestEqual(TEXT("Parsed description listed"), Skill->Description, FString(TEXT("Use when: [details]")));
+			}
+			else
+			{
+				AddError(TEXT("Metadata skill was not listed."));
+			}
+			const FAgentPluginCapabilityDetailsResult Details = GetCapabilityResult({ TEXT("skill://metadata/expected") });
+			TestTrue(TEXT("Metadata skill has no detail warnings"), Details.Warnings.IsEmpty());
+			if (const FAgentPluginCapabilityDetails* Skill = Details.Capabilities.Find(TEXT("skill://metadata/expected")))
+			{
+				TestEqual(TEXT("Markdown body returned intact"), Skill->Instructions, FString(TEXT("# Parsed body")));
+			}
+			else
+			{
+				AddError(TEXT("Metadata skill details were not returned."));
+			}
+		});
+
 		It("Reports a plugin capability's manifest as its source file.", [this]()
 		{
 			const FString PluginRoot = FPaths::Combine(TemporaryDirectory, TEXT("SourcePlugin"));
