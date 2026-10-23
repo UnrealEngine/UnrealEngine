@@ -41,6 +41,12 @@ namespace UE::Niagara::Diff
 	/** Package-independent description of a graph's nodes, pins and links; node layout and change ids are excluded. */
 	FString BuildGraphFingerprint(const UEdGraph& Graph);
 
+	/** Replaces object paths into PackageName with <Package>, leaving packages whose names merely start with it alone. */
+	FString ReplacePackageName(const FString& Text, const FString& PackageName);
+
+	/** Long values are cut down to the part around their first difference, so the truncated pair still reads differently. */
+	void MakeChangedValueTexts(const FString& OldValue, const FString& NewValue, FText& OutOldText, FText& OutNewText);
+
 	FText VariableValueToText(const FNiagaraVariable& Variable);
 	FText ObjectToText(const UObject* Object);
 	FText BoolToText(bool bValue);

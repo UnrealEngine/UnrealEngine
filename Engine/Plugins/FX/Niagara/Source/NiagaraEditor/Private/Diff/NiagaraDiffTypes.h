@@ -33,6 +33,11 @@ enum class ENiagaraDiffCategory : uint8
 	ScratchPad,
 	StatelessModule,
 	Property,
+	Script,
+	ScriptVersion,
+	ScriptParameter,
+	GraphNode,
+	GraphPin,
 };
 
 /** Stable address of the object a diff entry refers to, used to navigate to it in the UI. */
@@ -45,6 +50,14 @@ struct FNiagaraDiffLocator
 	FString InputPath;
 	FGuid RendererMergeId;
 	FString PropertyPath;
+	FGuid ScriptVersionGuid;
+	FGuid ScriptParameterGuid;
+	/** A node matched by name rather than id has a different guid on each side; added and removed nodes only have one. */
+	FGuid OldGraphNodeGuid;
+	FGuid NewGraphNodeGuid;
+	/** From UE::Niagara::Diff::GetGraphPinKey; a pin matched by id keeps it while its name changes, so each side has its own. */
+	FString OldGraphPinKey;
+	FString NewGraphPinKey;
 };
 
 struct FNiagaraDiffEntry
@@ -88,8 +101,8 @@ struct FNiagaraDiffEntry
 
 namespace UE::Niagara::Diff
 {
-	/** Plain-text report of a diff for reading outside the editor, e.g. by an LLM or in a review. */
-	FString BuildTextReport(const FNiagaraDiffEntry& Root, const FString& OldDescription, const FString& NewDescription, bool bIncludeCosmetic);
+	/** Plain-text report of a diff for reading outside the editor, e.g. by an LLM or in a review; AssetKind names what was diffed, e.g. "system". */
+	FString BuildTextReport(const FNiagaraDiffEntry& Root, const TCHAR* AssetKind, const FString& OldDescription, const FString& NewDescription, bool bIncludeCosmetic);
 }
 
 const TCHAR* LexToString(ENiagaraDiffKind Kind);

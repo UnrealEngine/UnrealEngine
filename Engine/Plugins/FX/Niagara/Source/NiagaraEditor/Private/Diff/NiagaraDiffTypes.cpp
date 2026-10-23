@@ -110,7 +110,10 @@ void FNiagaraDiffEntry::AppendText(bool bIncludeCosmetic, FString& OutText, int3
 	OutText += Label.ToString();
 	if (!OldValue.IsEmpty() || !NewValue.IsEmpty())
 	{
-		OutText += FString::Printf(TEXT(": %s -> %s"), OldValue.IsEmpty() ? TEXT("(none)") : *OldValue.ToString(), NewValue.IsEmpty() ? TEXT("(none)") : *NewValue.ToString());
+		// Multi-line values such as descriptions would otherwise break the list.
+		const FString OldText = OldValue.ToString().Replace(TEXT("\r"), TEXT("")).Replace(TEXT("\n"), TEXT("\\n"));
+		const FString NewText = NewValue.ToString().Replace(TEXT("\r"), TEXT("")).Replace(TEXT("\n"), TEXT("\\n"));
+		OutText += FString::Printf(TEXT(": %s -> %s"), OldText.IsEmpty() ? TEXT("(none)") : *OldText, NewText.IsEmpty() ? TEXT("(none)") : *NewText);
 	}
 	if (bCosmetic)
 	{
@@ -144,10 +147,10 @@ FString FNiagaraDiffEntry::ToDisplayString() const
 
 namespace UE::Niagara::Diff
 {
-	FString BuildTextReport(const FNiagaraDiffEntry& Root, const FString& OldDescription, const FString& NewDescription, bool bIncludeCosmetic)
+	FString BuildTextReport(const FNiagaraDiffEntry& Root, const TCHAR* AssetKind, const FString& OldDescription, const FString& NewDescription, bool bIncludeCosmetic)
 	{
 		const int32 NumDifferences = Root.CountDifferences(bIncludeCosmetic);
-		FString Report = FString::Printf(TEXT("# Niagara system diff\n\nOld: %s\nNew: %s\n\n%d difference(s)%s\n\n"), *OldDescription, *NewDescription, NumDifferences, bIncludeCosmetic ? TEXT(", including cosmetic") : TEXT(""));
+		FString Report = FString::Printf(TEXT("# Niagara %s diff\n\nOld: %s\nNew: %s\n\n%d difference(s)%s\n\n"), AssetKind, *OldDescription, *NewDescription, NumDifferences, bIncludeCosmetic ? TEXT(", including cosmetic") : TEXT(""));
 		for (const TSharedRef<FNiagaraDiffEntry>& Child : Root.Children)
 		{
 			Child->AppendText(bIncludeCosmetic, Report);
@@ -186,6 +189,11 @@ const TCHAR* LexToString(ENiagaraDiffCategory Category)
 		case ENiagaraDiffCategory::ScratchPad:		return TEXT("ScratchPad");
 		case ENiagaraDiffCategory::StatelessModule:	return TEXT("StatelessModule");
 		case ENiagaraDiffCategory::Property:		return TEXT("Property");
+		case ENiagaraDiffCategory::Script:			return TEXT("Script");
+		case ENiagaraDiffCategory::ScriptVersion:	return TEXT("ScriptVersion");
+		case ENiagaraDiffCategory::ScriptParameter:	return TEXT("ScriptParameter");
+		case ENiagaraDiffCategory::GraphNode:		return TEXT("GraphNode");
+		case ENiagaraDiffCategory::GraphPin:		return TEXT("GraphPin");
 	}
 	return TEXT("Unknown");
 }

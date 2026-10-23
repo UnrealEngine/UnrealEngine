@@ -8,6 +8,7 @@
 #include "Misc/PackagePath.h"
 #include "Misc/Paths.h"
 #include "NiagaraEditorModule.h"
+#include "NiagaraScript.h"
 #include "NiagaraSystem.h"
 #include "UObject/Package.h"
 #include "UObject/SoftObjectPath.h"
@@ -36,7 +37,7 @@ namespace NiagaraDiffAssetLoadingPrivate
 	}
 
 	/** Copies the file into the diff directory so it can be loaded as a temp package alongside the original. */
-	UNiagaraSystem* LoadSystemFromLocalFile(const FString& SourceFile, const FPackagePath& OriginalPackagePath)
+	UObject* LoadAssetFromLocalFile(const FString& SourceFile, const FPackagePath& OriginalPackagePath, const UClass& AssetClass)
 	{
 		FString SafeBaseName = FPaths::GetBaseFilename(SourceFile) + TEXT("-");
 		for (const TCHAR InvalidChar : FString(TEXT("#(){}[]. ")))
@@ -75,41 +76,62 @@ namespace NiagaraDiffAssetLoadingPrivate
 		}
 
 		UPackage* Package = DiffUtils::LoadPackageForDiff(FPackagePath::FromLocalPath(TempFile), OriginalPackagePath);
-		UNiagaraSystem* System = Package ? Cast<UNiagaraSystem>(Package->FindAssetInPackage()) : nullptr;
-		if (System == nullptr)
+		UObject* Asset = Package ? Package->FindAssetInPackage() : nullptr;
+		if (Asset == nullptr || !Asset->IsA(&AssetClass))
 		{
-			UE_LOGF(LogNiagaraEditor, Error, "'%ls' does not contain a Niagara system", *SourceFile);
+			UE_LOGF(LogNiagaraEditor, Error, "'%ls' does not contain a %ls", *SourceFile, *AssetClass.GetName());
 			// A package that did load may still read from its files, so those wait for the next session's cleanup.
 			if (Package == nullptr)
 			{
 				DeleteFiles(CopiedFiles);
 			}
+			return nullptr;
 		}
-		return System;
+		return Asset;
 	}
 }
 
 namespace UE::Niagara::Diff
 {
-	UNiagaraSystem* LoadSystemCopy(const FSoftObjectPath& SystemPath)
+	UObject* LoadAssetCopy(const FSoftObjectPath& AssetPath, const UClass& AssetClass)
 	{
-		const FString PackageName = SystemPath.GetLongPackageName();
+		const FString PackageName = AssetPath.GetLongPackageName();
 		FPackagePath OriginalPackagePath;
 		if (!FPackageName::IsValidLongPackageName(PackageName) || !FPackageName::DoesPackageExist(FPackagePath::FromPackageNameChecked(PackageName), &OriginalPackagePath))
 		{
 			UE_LOGF(LogNiagaraEditor, Error, "Package '%ls' does not exist", *PackageName);
 			return nullptr;
 		}
-		return NiagaraDiffAssetLoadingPrivate::LoadSystemFromLocalFile(OriginalPackagePath.GetLocalFullPath(), OriginalPackagePath);
+		return NiagaraDiffAssetLoadingPrivate::LoadAssetFromLocalFile(OriginalPackagePath.GetLocalFullPath(), OriginalPackagePath, AssetClass);
 	}
 
-	UNiagaraSystem* LoadSystemFromFile(const FString& FilePath)
+	UObject* LoadAssetFromFile(const FString& FilePath, const UClass& AssetClass)
 	{
 		if (!IFileManager::Get().FileExists(*FilePath))
 		{
 			UE_LOGF(LogNiagaraEditor, Error, "File '%ls' does not exist", *FilePath);
 			return nullptr;
 		}
-		return NiagaraDiffAssetLoadingPrivate::LoadSystemFromLocalFile(FPaths::ConvertRelativePathToFull(FilePath), FPackagePath());
+		return NiagaraDiffAssetLoadingPrivate::LoadAssetFromLocalFile(FPaths::ConvertRelativePathToFull(FilePath), FPackagePath(), AssetClass);
+	}
+
+	UNiagaraSystem* LoadSystemCopy(const FSoftObjectPath& SystemPath)
+	{
+		return CastChecked<UNiagaraSystem>(LoadAssetCopy(SystemPath, *UNiagaraSystem::StaticClass()), ECastCheckedType::NullAllowed);
+	}
+
+	UNiagaraSystem* LoadSystemFromFile(const FString& FilePath)
+	{
+		return CastChecked<UNiagaraSystem>(LoadAssetFromFile(FilePath, *UNiagaraSystem::StaticClass()), ECastCheckedType::NullAllowed);
+	}
+
+	UNiagaraScript* LoadScriptCopy(const FSoftObjectPath& ScriptPath)
+	{
+		return CastChecked<UNiagaraScript>(LoadAssetCopy(ScriptPath, *UNiagaraScript::StaticClass()), ECastCheckedType::NullAllowed);
+	}
+
+	UNiagaraScript* LoadScriptFromFile(const FString& FilePath)
+	{
+		return CastChecked<UNiagaraScript>(LoadAssetFromFile(FilePath, *UNiagaraScript::StaticClass()), ECastCheckedType::NullAllowed);
 	}
 }

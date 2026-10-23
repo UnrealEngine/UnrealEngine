@@ -687,7 +687,31 @@ namespace UE::Niagara::Diff
 		}
 
 		// Object references into the owning asset embed its package name, which differs between revisions.
-		return Fingerprint.Replace(*Graph.GetPackage()->GetName(), TEXT("<Package>"));
+		return ReplacePackageName(Fingerprint, Graph.GetPackage()->GetName());
+	}
+
+	FString ReplacePackageName(const FString& Text, const FString& PackageName)
+	{
+		FString Result;
+		int32 SearchFrom = 0;
+		for (int32 Found = Text.Find(PackageName, ESearchCase::CaseSensitive); Found != INDEX_NONE; Found = Text.Find(PackageName, ESearchCase::CaseSensitive, ESearchDir::FromStart, Found + PackageName.Len()))
+		{
+			const int32 End = Found + PackageName.Len();
+			const bool bWholeName = End == Text.Len() || !(FChar::IsAlnum(Text[End]) || Text[End] == TEXT('_'));
+			if (bWholeName)
+			{
+				Result += Text.Mid(SearchFrom, Found - SearchFrom);
+				Result += TEXT("<Package>");
+				SearchFrom = End;
+			}
+		}
+		Result += Text.Mid(SearchFrom);
+		return Result;
+	}
+
+	void MakeChangedValueTexts(const FString& OldValue, const FString& NewValue, FText& OutOldText, FText& OutNewText)
+	{
+		NiagaraDiffUtilitiesPrivate::MakeValueTextPair(OldValue, NewValue, OutOldText, OutNewText);
 	}
 
 	FText VariableValueToText(const FNiagaraVariable& Variable)

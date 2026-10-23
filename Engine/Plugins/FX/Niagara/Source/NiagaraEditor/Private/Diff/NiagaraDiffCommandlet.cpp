@@ -4,12 +4,14 @@
 
 #include "Diff/NiagaraDiffAssetLoading.h"
 #include "Diff/NiagaraDiffTests.h"
+#include "Diff/NiagaraScriptDiffer.h"
 #include "Diff/NiagaraSystemDiffer.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
 #include "Misc/Parse.h"
 #include "Misc/ScopeExit.h"
 #include "NiagaraEditorModule.h"
+#include "NiagaraScript.h"
 #include "NiagaraSystem.h"
 #include "UObject/SoftObjectPath.h"
 
@@ -17,13 +19,13 @@
 
 namespace NiagaraDiffCommandletPrivate
 {
-	UNiagaraSystem* LoadSystem(const FString& PathOrFile)
+	UObject* LoadAsset(const FString& PathOrFile)
 	{
 		if (PathOrFile.EndsWith(FPackageName::GetAssetPackageExtension()))
 		{
-			return UE::Niagara::Diff::LoadSystemFromFile(PathOrFile);
+			return UE::Niagara::Diff::LoadAssetFromFile(PathOrFile, *UObject::StaticClass());
 		}
-		return LoadObject<UNiagaraSystem>(nullptr, *PathOrFile);
+		return LoadObject<UObject>(nullptr, *PathOrFile);
 	}
 }
 
@@ -45,6 +47,15 @@ int32 UNiagaraDiffCommandlet::Main(const FString& Params)
 		int32 MaxSystems = INDEX_NONE;
 		FParse::Value(*Params, TEXT("Max="), MaxSystems);
 		return Tests::RunSelfTests(PackagePath, MaxSystems, FParse::Param(*Params, TEXT("WithViewModel"))) == 0 ? 0 : 1;
+	}
+
+	if (FParse::Param(*Params, TEXT("ScriptSelfTest")))
+	{
+		FString PackagePath = TEXT("/Niagara");
+		FParse::Value(*Params, TEXT("Path="), PackagePath);
+		int32 MaxScripts = INDEX_NONE;
+		FParse::Value(*Params, TEXT("Max="), MaxScripts);
+		return Tests::RunScriptSelfTests(PackagePath, MaxScripts) == 0 ? 0 : 1;
 	}
 
 	if (FParse::Param(*Params, TEXT("CreateTestContent")))
@@ -69,37 +80,94 @@ int32 UNiagaraDiffCommandlet::Main(const FString& Params)
 		{
 			return Tests::RunMutationTests(FSoftObjectPath(SystemPath)) == 0 ? 0 : 1;
 		}
+		FString ScriptPath;
+		if (FParse::Value(*Params, TEXT("Script="), ScriptPath))
+		{
+			return Tests::RunScriptMutationTests(FSoftObjectPath(ScriptPath)) == 0 ? 0 : 1;
+		}
 
 		int32 NumFailed = Tests::RunUnitTests();
 		NumFailed += Tests::RunMutationTests(FSoftObjectPath(TEXT("/Niagara/DefaultAssets/Templates/Systems/SimpleExplosion.SimpleExplosion")));
 		NumFailed += Tests::RunMutationTests(FSoftObjectPath(TEXT("/Niagara/DefaultAssets/Templates/Systems/FountainLightweight.FountainLightweight")));
+		NumFailed += Tests::RunScriptMutationTests(FSoftObjectPath(TEXT("/Niagara/Modules/Update/Color/ScaleColor.ScaleColor")));
 		return NumFailed == 0 ? 0 : 1;
 	}
 
 	FString OldPath;
 	FString NewPath;
-	if (!FParse::Value(*Params, TEXT("Old="), OldPath) || !FParse::Value(*Params, TEXT("New="), NewPath))
+	FString OldVersionText;
+	FString NewVersionText;
+	const bool bHasOldVersion = FParse::Value(*Params, TEXT("OldVersion="), OldVersionText);
+	const bool bHasNewVersion = FParse::Value(*Params, TEXT("NewVersion="), NewVersionText);
+	const bool bHasVersions = bHasOldVersion || bHasNewVersion;
+	const bool bHasNewPath = FParse::Value(*Params, TEXT("New="), NewPath);
+	if (!FParse::Value(*Params, TEXT("Old="), OldPath) || (!bHasNewPath && !bHasVersions))
 	{
-		UE_LOGF(LogNiagaraEditor, Error, "Usage: -run=NiagaraDiff -Old=<ObjectPath|File> -New=<ObjectPath|File> [-Cosmetic] [-Out=<File>] | -SelfTest [-Path=] [-Max=] [-WithViewModel] | -MutationTest [-System=] | -CreateTestContent [-Path=]");
+		UE_LOGF(LogNiagaraEditor, Error, "Usage: -run=NiagaraDiff -Old=<ObjectPath|File> [-New=<ObjectPath|File>] [-OldVersion=1.0] [-NewVersion=1.1] [-Cosmetic] [-Out=<File>] | -SelfTest [-Path=] [-Max=] [-WithViewModel] | -ScriptSelfTest [-Path=] [-Max=] | -MutationTest [-System=] [-Script=] | -CreateTestContent [-Path=]");
 		return 1;
 	}
 
-	UNiagaraSystem* OldSystem = NiagaraDiffCommandletPrivate::LoadSystem(OldPath);
-	UNiagaraSystem* NewSystem = NiagaraDiffCommandletPrivate::LoadSystem(NewPath);
-	if (OldSystem == nullptr || NewSystem == nullptr)
+	UObject* OldAsset = NiagaraDiffCommandletPrivate::LoadAsset(OldPath);
+	// Comparing versions of one script needs no second copy.
+	UObject* NewAsset = bHasNewPath ? NiagaraDiffCommandletPrivate::LoadAsset(NewPath) : OldAsset;
+	if (!bHasNewPath)
 	{
-		UE_LOGF(LogNiagaraEditor, Error, "Failed to load '%ls' or '%ls'", *OldPath, *NewPath);
+		NewPath = OldPath;
+	}
+	TSharedPtr<FNiagaraDiffEntry> Root;
+	const TCHAR* AssetKind = nullptr;
+	if (Cast<UNiagaraSystem>(OldAsset) && Cast<UNiagaraSystem>(NewAsset))
+	{
+		if (bHasVersions)
+		{
+			UE_LOGF(LogNiagaraEditor, Error, "-OldVersion and -NewVersion only apply to scripts; '%ls' is a system", *OldPath);
+			return 1;
+		}
+		Root = DiffSystems(*CastChecked<UNiagaraSystem>(OldAsset), *CastChecked<UNiagaraSystem>(NewAsset));
+		AssetKind = TEXT("system");
+	}
+	else if (Cast<UNiagaraScript>(OldAsset) && Cast<UNiagaraScript>(NewAsset))
+	{
+		UNiagaraScript& OldScript = *CastChecked<UNiagaraScript>(OldAsset);
+		UNiagaraScript& NewScript = *CastChecked<UNiagaraScript>(NewAsset);
+		AssetKind = TEXT("script");
+		if (!bHasVersions)
+		{
+			Root = DiffScripts(OldScript, NewScript);
+		}
+		else
+		{
+			// A version left out means the exposed one.
+			const TOptional<FNiagaraAssetVersion> OldVersion = OldVersionText.IsEmpty() ? OldScript.GetExposedVersion() : FindScriptVersion(OldScript, OldVersionText);
+			const TOptional<FNiagaraAssetVersion> NewVersion = NewVersionText.IsEmpty() ? NewScript.GetExposedVersion() : FindScriptVersion(NewScript, NewVersionText);
+			if (!OldVersion.IsSet() || !NewVersion.IsSet())
+			{
+				TArray<FString> AvailableVersions;
+				for (const FNiagaraAssetVersion& Version : (OldVersion.IsSet() ? NewScript : OldScript).GetAllAvailableVersions())
+				{
+					AvailableVersions.Add(GetScriptVersionText(Version));
+				}
+				UE_LOGF(LogNiagaraEditor, Error, "Version '%ls' or '%ls' not found; available: %ls", *OldVersionText, *NewVersionText, *FString::Join(AvailableVersions, TEXT(", ")));
+				return 1;
+			}
+			Root = DiffScriptVersions(OldScript, OldVersion->VersionGuid, NewScript, NewVersion->VersionGuid);
+			OldPath += FString::Printf(TEXT(" (version %s)"), *GetScriptVersionText(*OldVersion));
+			NewPath += FString::Printf(TEXT(" (version %s)"), *GetScriptVersionText(*NewVersion));
+		}
+	}
+	else
+	{
+		UE_LOGF(LogNiagaraEditor, Error, "'%ls' and '%ls' must both load as Niagara systems or both as Niagara scripts", *OldPath, *NewPath);
 		return 1;
 	}
 
-	const TSharedRef<FNiagaraDiffEntry> Root = DiffSystems(*OldSystem, *NewSystem);
 	UE_LOGF(LogNiagaraEditor, Display, "%d difference(s), %d including cosmetic", Root->CountDifferences(false), Root->CountDifferences(true));
 	Root->DumpToLog(bIncludeCosmetic);
 
 	FString OutFile;
 	if (FParse::Value(*Params, TEXT("Out="), OutFile))
 	{
-		if (!FFileHelper::SaveStringToFile(BuildTextReport(*Root, OldPath, NewPath, bIncludeCosmetic), *OutFile))
+		if (!FFileHelper::SaveStringToFile(BuildTextReport(*Root, AssetKind, OldPath, NewPath, bIncludeCosmetic), *OutFile))
 		{
 			UE_LOGF(LogNiagaraEditor, Error, "Failed to write '%ls'", *OutFile);
 			return 1;

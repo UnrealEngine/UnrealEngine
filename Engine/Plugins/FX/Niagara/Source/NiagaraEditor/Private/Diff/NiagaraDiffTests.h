@@ -11,8 +11,14 @@ namespace UE::Niagara::Diff::Tests
 	/** Returns the number of failed cases, load errors included. bWithViewModel opens an editable view model on each original first, as the system editor would. */
 	int32 RunSelfTests(const FString& PackagePath, int32 MaxSystems, bool bWithViewModel);
 
+	/** Diffs every script under PackagePath against a reloaded copy of itself; returns the number of failures, load errors included. */
+	int32 RunScriptSelfTests(const FString& PackagePath, int32 MaxScripts);
+
 	/** Returns the number of failed cases. */
 	int32 RunMutationTests(const FSoftObjectPath& SystemPath);
+
+	/** Applies known edits to a copy of a script and checks the reported differences; returns the number of failed cases. */
+	int32 RunScriptMutationTests(const FSoftObjectPath& ScriptPath);
 
 	/** Throws every stack edit at a read-only view model and checks the system is untouched; returns the number of failures. */
 	int32 RunReadOnlyTests(const FSoftObjectPath& SystemPath);

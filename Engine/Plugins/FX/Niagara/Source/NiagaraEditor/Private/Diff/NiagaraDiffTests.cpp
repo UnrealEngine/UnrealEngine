@@ -9,9 +9,15 @@
 #include "Diff/NiagaraDiffLibrary.h"
 #include "Diff/NiagaraDiffStackFocus.h"
 #include "Diff/NiagaraDiffUtilities.h"
+#include "Diff/NiagaraScriptDiffer.h"
 #include "Diff/NiagaraSystemDiffer.h"
+#include "Diff/SNiagaraScriptDiff.h"
 #include "Diff/SNiagaraSystemDiffStackPane.h"
+#include "EdGraph/EdGraph.h"
+#include "EdGraph/EdGraphNode.h"
 #include "EdGraph/EdGraphPin.h"
+#include "EdGraph/EdGraphSchema.h"
+#include "EdGraphNode_Comment.h"
 #include "EdGraphSchema_Niagara.h"
 #include "FileHelpers.h"
 #include "Framework/Application/SlateApplication.h"
@@ -32,17 +38,20 @@
 #include "NiagaraNodeFunctionCall.h"
 #include "NiagaraNodeInput.h"
 #include "NiagaraNodeOutput.h"
+#include "NiagaraNodeReroute.h"
 #include "NiagaraParameterMapHistory.h"
 #include "NiagaraRendererProperties.h"
 #include "NiagaraRibbonRendererProperties.h"
 #include "NiagaraScript.h"
 #include "NiagaraScriptSource.h"
+#include "NiagaraScriptVariable.h"
 #include "NiagaraSimulationStageBase.h"
 #include "NiagaraSystem.h"
 #include "NiagaraUserRedirectionParameterStore.h"
 #include "Stateless/NiagaraStatelessDistribution.h"
 #include "Stateless/NiagaraStatelessEmitter.h"
 #include "Stateless/NiagaraStatelessModule.h"
+#include "ToolMenus.h"
 #include "UObject/SoftObjectPath.h"
 #include "UObject/UObjectGlobals.h"
 #include "ViewModels/NiagaraEmitterHandleViewModel.h"
@@ -1368,7 +1377,7 @@ namespace NiagaraDiffTestsPrivate
 		return Unresolved;
 	}
 
-	bool EvaluateCase(const FMutationCase& Case, const FMutationContext& Context, const FNiagaraDiffEntry& Root)
+	bool EvaluateCase(const TCHAR* CaseName, TConstArrayView<FString> ExpectedPatterns, const FNiagaraDiffEntry& Root)
 	{
 		TArray<FString> LeafPaths;
 		Root.GatherLeafPaths(false, LeafPaths);
@@ -1377,11 +1386,11 @@ namespace NiagaraDiffTestsPrivate
 		GatherUnreadableChanges(Root, ChangesWithoutValues);
 		for (const FString& Label : ChangesWithoutValues)
 		{
-			UE_LOGF(LogNiagaraEditor, Error, "[FAIL] %ls: '%ls' is reported as changed but old and new read the same", Case.Name, *Label);
+			UE_LOGF(LogNiagaraEditor, Error, "[FAIL] %ls: '%ls' is reported as changed but old and new read the same", CaseName, *Label);
 		}
 
 		TArray<FString> MissingPatterns;
-		for (const FString& Pattern : Context.ExpectedPatterns)
+		for (const FString& Pattern : ExpectedPatterns)
 		{
 			const FString PatternWithValues = Pattern + TEXT("*");
 			if (!LeafPaths.ContainsByPredicate([&PatternWithValues](const FString& LeafPath) { return LeafPath.MatchesWildcard(PatternWithValues, ESearchCase::CaseSensitive); }))
@@ -1390,13 +1399,13 @@ namespace NiagaraDiffTestsPrivate
 			}
 		}
 
-		if (MissingPatterns.IsEmpty() && ChangesWithoutValues.IsEmpty() && LeafPaths.Num() == Context.ExpectedPatterns.Num())
+		if (MissingPatterns.IsEmpty() && ChangesWithoutValues.IsEmpty() && LeafPaths.Num() == ExpectedPatterns.Num())
 		{
-			UE_LOGF(LogNiagaraEditor, Display, "[PASS] %ls (%d difference(s))", Case.Name, LeafPaths.Num());
+			UE_LOGF(LogNiagaraEditor, Display, "[PASS] %ls (%d difference(s))", CaseName, LeafPaths.Num());
 			return true;
 		}
 
-		UE_LOGF(LogNiagaraEditor, Error, "[FAIL] %ls: expected %d difference(s), got %d", Case.Name, Context.ExpectedPatterns.Num(), LeafPaths.Num());
+		UE_LOGF(LogNiagaraEditor, Error, "[FAIL] %ls: expected %d difference(s), got %d", CaseName, ExpectedPatterns.Num(), LeafPaths.Num());
 		for (const FString& Pattern : MissingPatterns)
 		{
 			UE_LOGF(LogNiagaraEditor, Error, "    missing: %ls", *Pattern);
@@ -1494,6 +1503,454 @@ namespace NiagaraDiffTestsPrivate
 			Check(bIsOldSide ? TEXT("UnchangedModuleNotMarkedOnOldSide") : TEXT("UnchangedModuleNotMarkedOnNewSide"), Row != nullptr && !RowColor.IsSet(), Row ? DescribeChangeColor(RowColor) : FString(TEXT("row not found")));
 		}
 	}
+
+	struct FScriptMutationContext
+	{
+		UNiagaraScript& Script;
+		TArray<FString> ExpectedPatterns;
+		bool bExpectCosmetic = false;
+		FString SkipReason;
+
+		/** Replaces DiffScripts(Old, New) for cases that compare something else, such as two versions. */
+		TFunction<TSharedRef<FNiagaraDiffEntry>(UNiagaraScript& OldScript, UNiagaraScript& NewScript)> Diff;
+	};
+
+	struct FScriptMutationCase
+	{
+		const TCHAR* Name;
+		void (*Mutate)(FScriptMutationContext& Context);
+
+		/** Applied to both copies before Mutate. */
+		void (*Prepare)(UNiagaraScript& Script) = nullptr;
+	};
+
+	const FGuid PreparedRerouteGuid(0x4E696167, 0x61726144, 0x69666654, 0x65737431);
+
+	FVersionedNiagaraScriptData& GetExposedScriptData(UNiagaraScript& Script)
+	{
+		return *Script.GetScriptData(Script.GetExposedVersion().VersionGuid);
+	}
+
+	UNiagaraGraph& GetExposedGraph(UNiagaraScript& Script)
+	{
+		return *CastChecked<UNiagaraScriptSource>(Script.GetSource(Script.GetExposedVersion().VersionGuid))->NodeGraph;
+	}
+
+	/** A single version's entries sit directly under the root; with several they sit under the version's entry. */
+	FString GetVersionPrefix(const UNiagaraScript& Script)
+	{
+		if (Script.GetAllAvailableVersions().Num() == 1)
+		{
+			return FString();
+		}
+		const FNiagaraAssetVersion Version = Script.GetExposedVersion();
+		return FString::Printf(TEXT("Version %d.%d > "), Version.MajorVersion, Version.MinorVersion);
+	}
+
+	FString GetVersionPropertiesPrefix(const UNiagaraScript& Script)
+	{
+		const FString VersionPrefix = GetVersionPrefix(Script);
+		return VersionPrefix.IsEmpty() ? FString(TEXT("Script Properties > ")) : VersionPrefix + TEXT("Version Properties > ");
+	}
+
+	UNiagaraScriptVariable* FindModuleInput(UNiagaraGraph& Graph, TFunctionRef<bool(const UNiagaraScriptVariable&)> Predicate)
+	{
+		TArray<UNiagaraScriptVariable*> Candidates;
+		for (const TPair<FNiagaraVariable, TObjectPtr<UNiagaraScriptVariable>>& Pair : Graph.GetAllMetaData())
+		{
+			if (Pair.Value != nullptr && Pair.Key.GetName().ToString().StartsWith(TEXT("Module.")) && !Pair.Value->GetIsSubscribedToParameterDefinitions() && Predicate(*Pair.Value))
+			{
+				Candidates.Add(Pair.Value);
+			}
+		}
+		Candidates.Sort([](const UNiagaraScriptVariable& A, const UNiagaraScriptVariable& B) { return A.Variable.GetName().LexicalLess(B.Variable.GetName()); });
+		return Candidates.IsEmpty() ? nullptr : Candidates[0];
+	}
+
+	TArray<UEdGraphNode*> GetSortedGraphNodes(UNiagaraGraph& Graph)
+	{
+		TArray<UEdGraphNode*> Nodes;
+		for (UEdGraphNode* Node : Graph.Nodes)
+		{
+			if (Node != nullptr && !Node->IsA<UEdGraphNode_Comment>())
+			{
+				Nodes.Add(Node);
+			}
+		}
+		Nodes.Sort([](const UEdGraphNode& A, const UEdGraphNode& B) { return A.NodeGuid < B.NodeGuid; });
+		return Nodes;
+	}
+
+	UEdGraphPin* FindInputPin(UNiagaraGraph& Graph, TFunctionRef<bool(const UEdGraphPin&)> Predicate)
+	{
+		for (UEdGraphNode* Node : GetSortedGraphNodes(Graph))
+		{
+			for (UEdGraphPin* Pin : Node->Pins)
+			{
+				if (Pin->Direction == EGPD_Input && !Pin->bHidden && Predicate(*Pin))
+				{
+					return Pin;
+				}
+			}
+		}
+		return nullptr;
+	}
+
+	UNiagaraNodeReroute* AddRerouteNode(UNiagaraGraph& Graph)
+	{
+		FGraphNodeCreator<UNiagaraNodeReroute> NodeCreator(Graph);
+		UNiagaraNodeReroute* Node = NodeCreator.CreateNode();
+		NodeCreator.Finalize();
+		return Node;
+	}
+
+	void PrepareRerouteNode(UNiagaraScript& Script)
+	{
+		AddRerouteNode(GetExposedGraph(Script))->NodeGuid = PreparedRerouteGuid;
+	}
+
+	int32 GetLatestMinorVersion(const UNiagaraScript& Script, int32 MajorVersion)
+	{
+		int32 LatestMinorVersion = 0;
+		for (const FNiagaraAssetVersion& Version : Script.GetAllAvailableVersions())
+		{
+			if (Version.MajorVersion == MajorVersion)
+			{
+				LatestMinorVersion = FMath::Max(LatestMinorVersion, Version.MinorVersion);
+			}
+		}
+		return LatestMinorVersion;
+	}
+
+	/** One past the exposed major's latest minor, so it never already exists; AddNewVersion copies that latest minor. */
+	FGuid AddMinorVersion(UNiagaraScript& Script)
+	{
+		const int32 MajorVersion = Script.GetExposedVersion().MajorVersion;
+		return Script.AddNewVersion(MajorVersion, GetLatestMinorVersion(Script, MajorVersion) + 1);
+	}
+
+	/** Versions are kept sorted, so this is the one AddNewVersion copied a new version from. */
+	FGuid FindPreviousVersion(const UNiagaraScript& Script, const FGuid& VersionGuid)
+	{
+		const TArray<FNiagaraAssetVersion> Versions = Script.GetAllAvailableVersions();
+		const int32 VersionIndex = Versions.IndexOfByPredicate([&VersionGuid](const FNiagaraAssetVersion& Version) { return Version.VersionGuid == VersionGuid; });
+		return VersionIndex > 0 ? Versions[VersionIndex - 1].VersionGuid : FGuid();
+	}
+
+	void PrepareVersioning(UNiagaraScript& Script)
+	{
+		if (!Script.IsVersioningEnabled())
+		{
+			Script.EnableVersioning();
+		}
+	}
+
+	/** AddNewVersion leaves the change description empty, which would otherwise be the one difference from the version it copies. */
+	void PrepareMinorVersion(UNiagaraScript& Script)
+	{
+		PrepareVersioning(Script);
+		const FGuid PreparedVersion = AddMinorVersion(Script);
+		Script.GetScriptData(PreparedVersion)->VersionChangeDescription = Script.GetScriptData(FindPreviousVersion(Script, PreparedVersion))->VersionChangeDescription;
+	}
+
+	void MutateScriptNothing(FScriptMutationContext& Context)
+	{
+	}
+
+	void MutateScriptDescription(FScriptMutationContext& Context)
+	{
+		GetExposedScriptData(Context.Script).Description = FText::FromString(TEXT("Diff test description"));
+		Context.ExpectedPatterns.Add(FString::Printf(TEXT("Changed | %s%s"), *GetVersionPropertiesPrefix(Context.Script), *GetPropertyDisplayName(FVersionedNiagaraScriptData::StaticStruct(), TEXT("Description"))));
+	}
+
+	void MutateVersionChangeDescription(FScriptMutationContext& Context)
+	{
+		GetExposedScriptData(Context.Script).VersionChangeDescription = FText::FromString(TEXT("Diff test change"));
+		Context.ExpectedPatterns.Add(FString::Printf(TEXT("Changed | %s%s"), *GetVersionPropertiesPrefix(Context.Script), *GetPropertyDisplayName(FVersionedNiagaraScriptData::StaticStruct(), TEXT("VersionChangeDescription"))));
+	}
+
+	void MutateParameterTooltip(FScriptMutationContext& Context)
+	{
+		UNiagaraScriptVariable* Variable = FindModuleInput(GetExposedGraph(Context.Script), [](const UNiagaraScriptVariable&) { return true; });
+		if (Variable == nullptr)
+		{
+			Context.SkipReason = TEXT("no module inputs");
+			return;
+		}
+		Variable->Metadata.Description = FText::FromString(TEXT("Diff test tooltip"));
+		Context.ExpectedPatterns.Add(FString::Printf(TEXT("Changed | %sParameters > %s > %s"), *GetVersionPrefix(Context.Script), *Variable->Variable.GetName().ToString(), *GetPropertyDisplayName(FNiagaraVariableMetaData::StaticStruct(), TEXT("Description"))));
+	}
+
+	void MutateParameterDefault(FScriptMutationContext& Context)
+	{
+		UNiagaraScriptVariable* Variable = FindModuleInput(GetExposedGraph(Context.Script), [](const UNiagaraScriptVariable& Candidate) { return Candidate.Variable.GetType() == FNiagaraTypeDefinition::GetFloatDef() && Candidate.DefaultMode == ENiagaraDefaultMode::Value && Candidate.GetDefaultValueData() != nullptr && !Candidate.GetIsStaticSwitch(); });
+		if (Variable == nullptr)
+		{
+			Context.SkipReason = TEXT("no float module input with a value default");
+			return;
+		}
+		float Value = 0.0f;
+		FMemory::Memcpy(&Value, Variable->GetDefaultValueData(), sizeof(float));
+		Value += 1.5f;
+		Variable->SetDefaultValueData(reinterpret_cast<const uint8*>(&Value));
+		Context.ExpectedPatterns.Add(FString::Printf(TEXT("Changed | %sParameters > %s > Default Value"), *GetVersionPrefix(Context.Script), *Variable->Variable.GetName().ToString()));
+	}
+
+	void MutateParameterAdded(FScriptMutationContext& Context)
+	{
+		GetExposedGraph(Context.Script).AddParameter(FNiagaraVariable(FNiagaraTypeDefinition::GetFloatDef(), FName("Module.DiffTestParameter")));
+		Context.ExpectedPatterns.Add(FString::Printf(TEXT("Added | %sParameters > Module.DiffTestParameter"), *GetVersionPrefix(Context.Script)));
+	}
+
+	void MutateParameterRenamed(FScriptMutationContext& Context)
+	{
+		UNiagaraGraph& Graph = GetExposedGraph(Context.Script);
+		UNiagaraScriptVariable* Variable = FindModuleInput(Graph, [](const UNiagaraScriptVariable&) { return true; });
+		if (Variable == nullptr)
+		{
+			Context.SkipReason = TEXT("no module inputs");
+			return;
+		}
+		// Only the parameter itself is renamed, not its pins, so the guid is all that ties the two together.
+		const FNiagaraVariable OldKey = Variable->Variable;
+		const FName NewName(OldKey.GetName().ToString() + TEXT("Renamed"));
+		Graph.GetAllMetaData().Remove(OldKey);
+		Variable->Variable.SetName(NewName);
+		Graph.GetAllMetaData().Add(Variable->Variable, Variable);
+		Context.ExpectedPatterns.Add(FString::Printf(TEXT("Changed | %sParameters > %s > Name"), *GetVersionPrefix(Context.Script), *NewName.ToString()));
+	}
+
+	void MutateNodeAdded(FScriptMutationContext& Context)
+	{
+		AddRerouteNode(GetExposedGraph(Context.Script));
+		Context.ExpectedPatterns.Add(FString::Printf(TEXT("Added | %sGraph > "), *GetVersionPrefix(Context.Script)));
+	}
+
+	void MutateNodeRemoved(FScriptMutationContext& Context)
+	{
+		UNiagaraGraph& Graph = GetExposedGraph(Context.Script);
+		TObjectPtr<UEdGraphNode>* PreparedNode = Graph.Nodes.FindByPredicate([](const TObjectPtr<UEdGraphNode>& Node) { return Node != nullptr && Node->NodeGuid == PreparedRerouteGuid; });
+		Graph.RemoveNode(*PreparedNode);
+		Context.ExpectedPatterns.Add(FString::Printf(TEXT("Removed | %sGraph > "), *GetVersionPrefix(Context.Script)));
+	}
+
+	void MutateNodeMoved(FScriptMutationContext& Context)
+	{
+		TArray<UEdGraphNode*> Nodes = GetSortedGraphNodes(GetExposedGraph(Context.Script));
+		if (Nodes.IsEmpty())
+		{
+			Context.SkipReason = TEXT("empty graph");
+			return;
+		}
+		Nodes[0]->NodePosX += 64;
+		Context.bExpectCosmetic = true;
+	}
+
+	void MutatePinDefault(FScriptMutationContext& Context)
+	{
+		UEdGraphPin* Pin = FindInputPin(GetExposedGraph(Context.Script), [](const UEdGraphPin& Candidate) { return Candidate.LinkedTo.IsEmpty() && Candidate.DefaultObject == nullptr && !Candidate.DefaultValue.IsEmpty(); });
+		if (Pin == nullptr)
+		{
+			Context.SkipReason = TEXT("no unlinked input pin with a default value");
+			return;
+		}
+		Pin->DefaultValue += TEXT("1");
+		Context.ExpectedPatterns.Add(FString::Printf(TEXT("Changed | %sGraph > * > Default Value"), *GetVersionPrefix(Context.Script)));
+	}
+
+	void MutateLinkBroken(FScriptMutationContext& Context)
+	{
+		UEdGraphPin* Pin = FindInputPin(GetExposedGraph(Context.Script), [](const UEdGraphPin& Candidate) { return Candidate.LinkedTo.Num() == 1; });
+		if (Pin == nullptr)
+		{
+			Context.SkipReason = TEXT("no input pin with a single link");
+			return;
+		}
+		Pin->BreakLinkTo(Pin->LinkedTo[0]);
+		Context.ExpectedPatterns.Add(FString::Printf(TEXT("Changed | %sGraph > * > Links"), *GetVersionPrefix(Context.Script)));
+	}
+
+	void MutateGraphDataInterface(FScriptMutationContext& Context)
+	{
+		for (UEdGraphNode* Node : GetSortedGraphNodes(GetExposedGraph(Context.Script)))
+		{
+			for (TFieldIterator<FObjectPropertyBase> PropertyIt(Node->GetClass()); PropertyIt; ++PropertyIt)
+			{
+				UNiagaraDataInterface* DataInterface = Cast<UNiagaraDataInterface>(PropertyIt->GetObjectPropertyValue_InContainer(Node));
+				const FString MutatedProperty = DataInterface ? MutateFirstSimpleProperty(*DataInterface, UNiagaraDataInterface::StaticClass()) : FString();
+				if (!MutatedProperty.IsEmpty())
+				{
+					Context.ExpectedPatterns.Add(FString::Printf(TEXT("Changed | %sGraph > * > %s > %s"), *GetVersionPrefix(Context.Script), *PropertyIt->GetDisplayNameText().ToString(), *MutatedProperty));
+					return;
+				}
+			}
+		}
+		Context.SkipReason = TEXT("no data interface owned by a graph node");
+	}
+
+	void MutateVersionAdded(FScriptMutationContext& Context)
+	{
+		int32 LatestMajorVersion = 0;
+		for (const FNiagaraAssetVersion& Version : Context.Script.GetAllAvailableVersions())
+		{
+			LatestMajorVersion = FMath::Max(LatestMajorVersion, Version.MajorVersion);
+		}
+		Context.Script.AddNewVersion(LatestMajorVersion + 1, 0);
+		Context.ExpectedPatterns.Add(FString::Printf(TEXT("Added | Version %d.0"), LatestMajorVersion + 1));
+	}
+
+	/** The minor version PrepareMinorVersion added, the latest in the exposed major. */
+	FGuid FindPreparedMinorVersion(const UNiagaraScript& Script)
+	{
+		const int32 MajorVersion = Script.GetExposedVersion().MajorVersion;
+		const int32 MinorVersion = GetLatestMinorVersion(Script, MajorVersion);
+		const TArray<FNiagaraAssetVersion> Versions = Script.GetAllAvailableVersions();
+		const FNiagaraAssetVersion* PreparedVersion = Versions.FindByPredicate([MajorVersion, MinorVersion](const FNiagaraAssetVersion& Version) { return Version.MajorVersion == MajorVersion && Version.MinorVersion == MinorVersion; });
+		return PreparedVersion ? PreparedVersion->VersionGuid : FGuid();
+	}
+
+	void MutateExposedVersion(FScriptMutationContext& Context)
+	{
+		Context.Script.ExposeVersion(FindPreparedMinorVersion(Context.Script));
+		Context.ExpectedPatterns.Add(TEXT("Changed | Script Properties > Exposed Version"));
+	}
+
+	void CompareCopiedWithPreparedVersion(FScriptMutationContext& Context)
+	{
+		const FGuid PreparedVersion = FindPreparedMinorVersion(Context.Script);
+		const FGuid CopiedVersion = FindPreviousVersion(Context.Script, PreparedVersion);
+		Context.Diff = [CopiedVersion, PreparedVersion](UNiagaraScript& OldScript, UNiagaraScript& NewScript) { return DiffScriptVersions(NewScript, CopiedVersion, NewScript, PreparedVersion); };
+	}
+
+	void MutateNothingBetweenVersions(FScriptMutationContext& Context)
+	{
+		CompareCopiedWithPreparedVersion(Context);
+	}
+
+	void MutatePreparedVersion(FScriptMutationContext& Context)
+	{
+		const FGuid PreparedVersion = FindPreparedMinorVersion(Context.Script);
+		Context.Script.GetScriptData(PreparedVersion)->Description = FText::FromString(TEXT("Diff test description"));
+		AddRerouteNode(*CastChecked<UNiagaraScriptSource>(Context.Script.GetSource(PreparedVersion))->NodeGraph);
+		CompareCopiedWithPreparedVersion(Context);
+		Context.ExpectedPatterns.Add(FString::Printf(TEXT("Changed | Script Properties > %s"), *GetPropertyDisplayName(FVersionedNiagaraScriptData::StaticStruct(), TEXT("Description"))));
+		Context.ExpectedPatterns.Add(TEXT("Added | Graph > "));
+	}
+
+	const FScriptMutationCase ScriptMutationCases[] =
+	{
+		{ TEXT("ScriptNoChange"), &MutateScriptNothing },
+		{ TEXT("ScriptDescription"), &MutateScriptDescription },
+		{ TEXT("ScriptVersionChangeDescription"), &MutateVersionChangeDescription },
+		{ TEXT("ScriptParameterTooltip"), &MutateParameterTooltip },
+		{ TEXT("ScriptParameterDefault"), &MutateParameterDefault },
+		{ TEXT("ScriptParameterAdded"), &MutateParameterAdded },
+		{ TEXT("ScriptParameterRenamed"), &MutateParameterRenamed },
+		{ TEXT("ScriptNodeAdded"), &MutateNodeAdded },
+		{ TEXT("ScriptNodeRemoved"), &MutateNodeRemoved, &PrepareRerouteNode },
+		{ TEXT("ScriptNodeMovedIsCosmetic"), &MutateNodeMoved },
+		{ TEXT("ScriptPinDefault"), &MutatePinDefault },
+		{ TEXT("ScriptLinkBroken"), &MutateLinkBroken },
+		{ TEXT("ScriptGraphDataInterface"), &MutateGraphDataInterface },
+		{ TEXT("ScriptVersionAdded"), &MutateVersionAdded, &PrepareVersioning },
+		{ TEXT("ScriptExposedVersion"), &MutateExposedVersion, &PrepareMinorVersion },
+		{ TEXT("ScriptVersionsIdentical"), &MutateNothingBetweenVersions, &PrepareMinorVersion },
+		{ TEXT("ScriptVersionsEdited"), &MutatePreparedVersion, &PrepareMinorVersion },
+	};
+
+	/** Builds the script diff window headless and checks its graph highlights point at the changed node and pin on the right sides. */
+	void CheckScriptDiffHighlights(const FUnitTestReporter& Check)
+	{
+		EnsureHeadlessSlate();
+
+		const FSoftObjectPath ScriptPath(TEXT("/Niagara/Modules/Update/Color/ScaleColor.ScaleColor"));
+		UNiagaraScript* OldScript = LoadScriptCopy(ScriptPath);
+		UNiagaraScript* NewScript = LoadScriptCopy(ScriptPath);
+		UEdGraphPin* ChangedPin = NewScript ? FindInputPin(GetExposedGraph(*NewScript), [](const UEdGraphPin& Candidate) { return Candidate.LinkedTo.IsEmpty() && Candidate.DefaultObject == nullptr && !Candidate.DefaultValue.IsEmpty(); }) : nullptr;
+		if (OldScript == nullptr || ChangedPin == nullptr)
+		{
+			Check(TEXT("ScriptDiffHighlightsSetup"), false, TEXT("could not load the script or find a pin to change"));
+			return;
+		}
+		ChangedPin->DefaultValue += TEXT("1");
+		UNiagaraNodeReroute* AddedNode = AddRerouteNode(GetExposedGraph(*NewScript));
+
+		const TSharedRef<SNiagaraScriptDiff> Window = SNew(SNiagaraScriptDiff).OldScript(OldScript).NewScript(NewScript);
+		const TArray<FDiffSingleResult>& Results = Window->GetDiffResults();
+		const bool bAddedOnNewSideOnly = Results.ContainsByPredicate([AddedNode](const FDiffSingleResult& Result) { return Result.Category == EDiffType::ADDITION && Result.Node2 == AddedNode && Result.Node1 == nullptr; });
+		Check(TEXT("ScriptDiffHighlightsAddedNode"), bAddedOnNewSideOnly, FString::Printf(TEXT("%d result(s)"), Results.Num()));
+		const bool bPinOnBothSides = Results.ContainsByPredicate([ChangedPin](const FDiffSingleResult& Result) { return Result.Category == EDiffType::MODIFICATION && Result.Pin2 == ChangedPin && Result.Pin1 != nullptr && Result.Pin1->PinName == ChangedPin->PinName; });
+		Check(TEXT("ScriptDiffHighlightsChangedPin"), bPinOnBothSides, FString::Printf(TEXT("%d result(s)"), Results.Num()));
+		Check(TEXT("ScriptDiffHighlightsOnlyChanges"), Results.Num() == 2, FString::Printf(TEXT("expected 2 results, got %d"), Results.Num()));
+	}
+
+	/** Entries that edit the graph; a read-only graph editor must not offer any of them. */
+	const FName GraphEditingMenuEntries[] =
+	{
+		FName("Alignment"), FName("RenameWidget"), FName("RenameDynamicPin"), FName("RemoveDynamicPin"), FName("MoveDynamicPinUp"), FName("MoveDynamicPinDown"),
+		FName("MoveOutputPinUp"), FName("MoveOutputPinDown"), FName("ChangeNamespace"), FName("ChangeNamespaceModifier"), FName("PromoteToParameter"), FName("ResetInputToDefault"),
+		FName("ConvertNumericSpecific"), FName("ConvertAllNumericSpecific"), FName("ToggleEnabledState"), FName("RefreshNode"),
+	};
+
+	/** Calls the schema and node menu hooks with the context the graph editor would pass; the graph editor's own pin actions aren't included. */
+	TArray<FName> GatherGraphEditingMenuEntries(const UEdGraphNode& Node, const UEdGraphPin* Pin, bool bIsReadOnly)
+	{
+		UToolMenu* Menu = NewObject<UToolMenu>();
+		UGraphNodeContextMenuContext* Context = NewObject<UGraphNodeContextMenuContext>();
+		Context->Init(Node.GetGraph(), &Node, Pin, bIsReadOnly);
+		Node.GetSchema()->GetContextMenuActions(Menu, Context);
+		Node.GetNodeContextMenuActions(Menu, Context);
+
+		TArray<FName> EditingEntries;
+		for (const FToolMenuSection& Section : Menu->Sections)
+		{
+			for (const FToolMenuEntry& Entry : Section.Blocks)
+			{
+				if (MakeArrayView(GraphEditingMenuEntries).Contains(Entry.Name))
+				{
+					EditingEntries.Add(Entry.Name);
+				}
+			}
+		}
+		return EditingEntries;
+	}
+
+	/** Context menus on Niagara nodes and pins drop their editing actions in a read-only graph editor, such as the diff window's. */
+	void CheckReadOnlyContextMenus(const FUnitTestReporter& Check)
+	{
+		// Some menus build Slate widgets, such as the pin rename box.
+		EnsureHeadlessSlate();
+		UNiagaraScript* Script = LoadScriptCopy(FSoftObjectPath(TEXT("/Niagara/Modules/Update/Color/ScaleColor.ScaleColor")));
+		if (Script == nullptr)
+		{
+			Check(TEXT("ReadOnlyContextMenusSetup"), false, TEXT("could not load the script"));
+			return;
+		}
+
+		TArray<TPair<const UEdGraphNode*, const UEdGraphPin*>> Targets;
+		for (UEdGraphNode* Node : GetSortedGraphNodes(GetExposedGraph(*Script)))
+		{
+			Targets.Emplace(Node, nullptr);
+			for (const UEdGraphPin* Pin : Node->Pins)
+			{
+				Targets.Emplace(Node, Pin);
+			}
+		}
+
+		TSet<FName> EditableEntries;
+		TArray<FString> ReadOnlyLeaks;
+		for (const TPair<const UEdGraphNode*, const UEdGraphPin*>& Target : Targets)
+		{
+			EditableEntries.Append(GatherGraphEditingMenuEntries(*Target.Key, Target.Value, false));
+			for (const FName Entry : GatherGraphEditingMenuEntries(*Target.Key, Target.Value, true))
+			{
+				ReadOnlyLeaks.AddUnique(FString::Printf(TEXT("%s on %s"), *Entry.ToString(), *Target.Key->GetNodeTitle(ENodeTitleType::ListView).ToString()));
+			}
+		}
+		// The editable menus show the entries are found at all, so an empty read-only result means they were removed.
+		Check(TEXT("ReadOnlyContextMenusEditableBaseline"), EditableEntries.Num() >= 5, FString::Printf(TEXT("only %d editing entries found in editable menus"), EditableEntries.Num()));
+		Check(TEXT("ReadOnlyContextMenusHaveNoEditing"), ReadOnlyLeaks.IsEmpty(), FString::Join(ReadOnlyLeaks, TEXT(", ")));
+	}
 }
 
 namespace UE::Niagara::Diff::Tests
@@ -1582,6 +2039,66 @@ namespace UE::Niagara::Diff::Tests
 		return NumFailed + NumLoadErrors;
 	}
 
+	int32 RunScriptSelfTests(const FString& PackagePath, int32 MaxScripts)
+	{
+		IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
+		AssetRegistry.SearchAllAssets(true);
+
+		FARFilter Filter;
+		Filter.PackagePaths.Add(FName(PackagePath));
+		Filter.bRecursivePaths = true;
+		Filter.ClassPaths.Add(UNiagaraScript::StaticClass()->GetClassPathName());
+		TArray<FAssetData> Assets;
+		AssetRegistry.GetAssets(Filter, Assets);
+		Assets.Sort([](const FAssetData& A, const FAssetData& B) { return A.PackageName.LexicalLess(B.PackageName); });
+
+		int32 NumTested = 0;
+		int32 NumFailed = 0;
+		int32 NumCosmeticOnly = 0;
+		int32 NumLoadErrors = 0;
+		for (const FAssetData& Asset : Assets)
+		{
+			if (MaxScripts >= 0 && NumTested >= MaxScripts)
+			{
+				break;
+			}
+
+			UNiagaraScript* Original = Cast<UNiagaraScript>(Asset.GetAsset());
+			UNiagaraScript* Copy = Original ? LoadScriptCopy(Asset.GetSoftObjectPath()) : nullptr;
+			if (Copy == nullptr)
+			{
+				UE_LOGF(LogNiagaraEditor, Warning, "[LOAD ERROR] %ls", *Asset.GetObjectPathString());
+				++NumLoadErrors;
+				continue;
+			}
+			++NumTested;
+
+			const TSharedRef<FNiagaraDiffEntry> Root = DiffScripts(*Copy, *Original);
+			const int32 NumDifferences = Root->CountDifferences(false);
+			const int32 NumCosmetic = Root->CountDifferences(true) - NumDifferences;
+			if (NumDifferences > 0)
+			{
+				++NumFailed;
+				UE_LOGF(LogNiagaraEditor, Error, "[FAIL] %ls: %d difference(s) against itself", *Asset.GetObjectPathString(), NumDifferences);
+				Root->DumpToLog(true);
+			}
+			else if (NumCosmetic > 0)
+			{
+				++NumCosmeticOnly;
+				UE_LOGF(LogNiagaraEditor, Warning, "[COSMETIC] %ls: %d cosmetic difference(s) against itself", *Asset.GetObjectPathString(), NumCosmetic);
+				Root->DumpToLog(true);
+			}
+
+			if (NumTested % 25 == 0)
+			{
+				CollectGarbage(RF_NoFlags);
+			}
+		}
+
+		UE_LOGF(LogNiagaraEditor, Display, "Script self test: %d tested, %d failed, %d cosmetic only, %d load errors", NumTested, NumFailed, NumCosmeticOnly, NumLoadErrors);
+		return NumFailed + NumLoadErrors;
+	}
+
 	int32 RunMutationTests(const FSoftObjectPath& SystemPath)
 	{
 		using namespace NiagaraDiffTestsPrivate;
@@ -1617,7 +2134,7 @@ namespace UE::Niagara::Diff::Tests
 			}
 
 			const TSharedRef<FNiagaraDiffEntry> Root = DiffSystems(*OldSystem, *NewSystem);
-			bool bPassed = EvaluateCase(Case, Context, *Root);
+			bool bPassed = EvaluateCase(Case.Name, Context.ExpectedPatterns, *Root);
 			for (const FString& Unresolved : FindUnresolvedFocuses(*OldSystem, *NewSystem, *Root))
 			{
 				UE_LOGF(LogNiagaraEditor, Error, "[FAIL] %ls: no stack row for %ls", Case.Name, *Unresolved);
@@ -1638,6 +2155,56 @@ namespace UE::Niagara::Diff::Tests
 			UE_LOGF(LogNiagaraEditor, Error, "[FAIL] %ls: every mutation case was skipped", *SystemPath.ToString());
 			++NumFailed;
 		}
+		return NumFailed;
+	}
+
+	int32 RunScriptMutationTests(const FSoftObjectPath& ScriptPath)
+	{
+		using namespace NiagaraDiffTestsPrivate;
+
+		int32 NumFailed = 0;
+		int32 NumSkipped = 0;
+		for (const FScriptMutationCase& Case : ScriptMutationCases)
+		{
+			UNiagaraScript* OldScript = LoadScriptCopy(ScriptPath);
+			UNiagaraScript* NewScript = LoadScriptCopy(ScriptPath);
+			if (OldScript == nullptr || NewScript == nullptr)
+			{
+				UE_LOGF(LogNiagaraEditor, Error, "[FAIL] %ls: could not load '%ls'", Case.Name, *ScriptPath.ToString());
+				++NumFailed;
+				continue;
+			}
+
+			if (Case.Prepare != nullptr)
+			{
+				Case.Prepare(*OldScript);
+				Case.Prepare(*NewScript);
+			}
+
+			FScriptMutationContext Context{ *NewScript };
+			Case.Mutate(Context);
+			if (!Context.SkipReason.IsEmpty())
+			{
+				UE_LOGF(LogNiagaraEditor, Warning, "[SKIP] %ls: %ls", Case.Name, *Context.SkipReason);
+				++NumSkipped;
+				continue;
+			}
+
+			const TSharedRef<FNiagaraDiffEntry> Root = Context.Diff ? Context.Diff(*OldScript, *NewScript) : DiffScripts(*OldScript, *NewScript);
+			bool bPassed = EvaluateCase(Case.Name, Context.ExpectedPatterns, *Root);
+			if (Context.bExpectCosmetic && Root->CountDifferences(true) == Root->CountDifferences(false))
+			{
+				UE_LOGF(LogNiagaraEditor, Error, "[FAIL] %ls: expected a cosmetic difference", Case.Name);
+				Root->DumpToLog(true);
+				bPassed = false;
+			}
+			if (!bPassed)
+			{
+				++NumFailed;
+			}
+		}
+
+		UE_LOGF(LogNiagaraEditor, Display, "Script mutation test on %ls: %d case(s), %d failed, %d skipped", *ScriptPath.ToString(), int32(UE_ARRAY_COUNT(ScriptMutationCases)), NumFailed, NumSkipped);
 		return NumFailed;
 	}
 
@@ -1754,8 +2321,11 @@ namespace UE::Niagara::Diff::Tests
 		Check(TEXT("LibraryDiffAgainstFile"), FileReport.Contains(NoDifferences), FileReport);
 
 		Check(TEXT("LibraryNullSystem"), UNiagaraDiffLibrary::DiffSystems(nullptr, Original).IsEmpty() && UNiagaraDiffLibrary::DiffSystemAgainstSaved(nullptr).IsEmpty(), TEXT("expected empty reports for a null system"));
+		Check(TEXT("LibraryNullScript"), UNiagaraDiffLibrary::DiffScripts(nullptr, nullptr).IsEmpty() && UNiagaraDiffLibrary::DiffScriptAgainstSaved(nullptr).IsEmpty() && UNiagaraDiffLibrary::DiffScriptAgainstFile(TEXT("Missing.uasset"), nullptr).IsEmpty(), TEXT("expected empty reports for a null script"));
 
 		CheckChangeColouring(Check);
+		CheckScriptDiffHighlights(Check);
+		CheckReadOnlyContextMenus(Check);
 
 		UE_LOGF(LogNiagaraEditor, Display, "Unit tests: %d failed", NumFailed);
 		return NumFailed;

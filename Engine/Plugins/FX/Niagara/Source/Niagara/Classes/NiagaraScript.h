@@ -630,7 +630,7 @@ public:
 	FNiagaraAssetVersion Version;
 	
 	/** What changed in this version compared to the last? Displayed to the user when upgrading to a new script version. */
-	UPROPERTY()
+	UPROPERTY(meta = (NiagaraIncludeInDiff))
 	FText VersionChangeDescription;
 
 	/** When used as a module, what are the appropriate script types for referencing this module?*/
@@ -659,11 +659,11 @@ public:
 	TArray<FNiagaraModuleDependency> RequiredDependencies;
 	
 	/* If this script is no longer meant to be used, this option should be set.*/
-	UPROPERTY()
+	UPROPERTY(meta = (NiagaraIncludeInDiff))
 	bool bDeprecated;
 	
 	/* Message to display when the script is deprecated. */
-	UPROPERTY()
+	UPROPERTY(meta = (NiagaraIncludeInDiff))
 	FText DeprecationMessage;
 
 	/* Which script to use if this is deprecated.*/
@@ -745,19 +745,19 @@ public:
 	mutable FNiagaraVMExecutableDataId LastGeneratedVMId;
 
 	/** Reference to a python script that is executed when the user updates from a previous version to this version. */
-	UPROPERTY()
+	UPROPERTY(meta = (NiagaraIncludeInDiff))
 	ENiagaraPythonUpdateScriptReference UpdateScriptExecution = ENiagaraPythonUpdateScriptReference::None;
 
 	/** Python script to run when updating to this script version. */
-	UPROPERTY()
+	UPROPERTY(meta = (NiagaraIncludeInDiff))
 	FString PythonUpdateScript;
 
 	/** Asset reference to a python script to run when updating to this script version. */
-	UPROPERTY()
+	UPROPERTY(meta = (NiagaraIncludeInDiff))
 	FFilePath ScriptAsset;
 
 	/* Custom logic to convert the contents of an existing script assignment to this script.*/
-	UPROPERTY()
+	UPROPERTY(meta = (NiagaraIncludeInDiff))
 	TSubclassOf<UNiagaraVersionUpgradeBase> UpdateUtilityClass;
 
 	/** Subscriptions to parameter definitions for this script version */

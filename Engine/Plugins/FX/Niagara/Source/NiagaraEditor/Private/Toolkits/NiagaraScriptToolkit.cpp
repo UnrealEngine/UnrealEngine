@@ -4,6 +4,7 @@
 
 #include "AssetDefinitions/AssetDefinition_NiagaraScript.h"
 #include "BusyCursor.h"
+#include "Diff/SNiagaraScriptDiff.h"
 #include "DetailLayoutBuilder.h"
 #include "Editor.h"
 #include "Engine/Selection.h"
@@ -705,10 +706,41 @@ TSharedRef<SWidget> FNiagaraScriptToolkit::GenerateVersioningDropdownMenu(TShare
         FCanExecuteAction(),
         FIsActionChecked::CreateSP(this, &FNiagaraScriptToolkit::IsVersionSelected, Version));
 		TAttribute<FText> Label = TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateSP(this, &FNiagaraScriptToolkit::GetVersionMenuLabel, Version));
-		MenuBuilder.AddMenuEntry(Label, Tooltip, FSlateIcon(), UIAction, NAME_None, EUserInterfaceActionType::RadioButton);	
+		MenuBuilder.AddMenuEntry(Label, Tooltip, FSlateIcon(), UIAction, NAME_None, EUserInterfaceActionType::RadioButton);
 	}
 
+	MenuBuilder.AddSeparator();
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("CompareVersionsLabel", "Compare Versions..."),
+		LOCTEXT("CompareVersionsTooltip", "Compare the version being edited with the one before it, side by side. Either version can be changed in the diff window."),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "SourceControl.Actions.Diff"),
+		FUIAction(FExecuteAction::CreateSP(this, &FNiagaraScriptToolkit::CompareVersions)));
+
 	return MenuBuilder.MakeWidget();
+}
+
+void FNiagaraScriptToolkit::DiffAgainstSaved()
+{
+	SNiagaraScriptDiff::OpenDiffAgainstSaved(*OriginalNiagaraScript.Script, *EditedNiagaraScript.Script, EditedNiagaraScript.Version);
+}
+
+bool FNiagaraScriptToolkit::CanDiffAgainstSaved() const
+{
+	return SNiagaraScriptDiff::CanDiffAgainstSaved(*OriginalNiagaraScript.Script);
+}
+
+void FNiagaraScriptToolkit::CompareVersions()
+{
+	const TArray<FNiagaraAssetVersion> Versions = EditedNiagaraScript.Script->GetAllAvailableVersions();
+	const int32 EditedIndex = Versions.IndexOfByPredicate([this](const FNiagaraAssetVersion& Version) { return Version.VersionGuid == EditedNiagaraScript.Version; });
+	if (EditedIndex == INDEX_NONE || Versions.Num() < 2)
+	{
+		return;
+	}
+	// The first version has nothing before it, so it's compared with the one after.
+	const int32 OldIndex = EditedIndex > 0 ? EditedIndex - 1 : EditedIndex;
+	const int32 NewIndex = EditedIndex > 0 ? EditedIndex : EditedIndex + 1;
+	SNiagaraScriptDiff::OpenVersionDiff(*EditedNiagaraScript.Script, Versions[OldIndex].VersionGuid, Versions[NewIndex].VersionGuid);
 }
 
 void FNiagaraScriptToolkit::SetupCommands()
@@ -795,6 +827,13 @@ void FNiagaraScriptToolkit::ExtendToolbar()
 					TAttribute<FText>(),
 					TAttribute<FText>(NiagaraScriptToolkit.ToSharedRef(), &FNiagaraScriptToolkit::GetRefreshStatusTooltip),
 					TAttribute<FSlateIcon>(NiagaraScriptToolkit.ToSharedRef(), &FNiagaraScriptToolkit::GetRefreshStatusImage)));
+
+				FUIAction DiffAgainstSavedAction(FExecuteAction::CreateSP(NiagaraScriptToolkit.ToSharedRef(), &FNiagaraScriptToolkit::DiffAgainstSaved), FCanExecuteAction::CreateSP(NiagaraScriptToolkit.ToSharedRef(), &FNiagaraScriptToolkit::CanDiffAgainstSaved));
+				InSection.AddEntry(FToolMenuEntry::InitToolBarButton("DiffAgainstSaved",
+					DiffAgainstSavedAction,
+					LOCTEXT("DiffAgainstSavedLabel", "Diff"),
+					LOCTEXT("DiffAgainstSavedTooltip", "Show your changes, applied or not, by comparing this script with the version saved on disk."),
+					FSlateIcon(FAppStyle::GetAppStyleSetName(), "SourceControl.Actions.Diff")));
 			}
 		}));
 

@@ -145,6 +145,13 @@ private:
 	/** Opens the module versioning tab. */
 	void ManageVersions();
 
+	/** Compares the script saved on disk with the one being edited, including edits that haven't been applied. */
+	void DiffAgainstSaved();
+	bool CanDiffAgainstSaved() const;
+
+	/** Compares the version being edited with the one before it. */
+	void CompareVersions();
+
 	/** Focuses the search bar in the graph. */
 	void FindInCurrentView() const;
 
