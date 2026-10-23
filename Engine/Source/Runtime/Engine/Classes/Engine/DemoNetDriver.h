@@ -24,9 +24,12 @@
 
 #include "DemoNetDriver.generated.h"
 
+class APlayerController;
 class FNetworkNotify;
 class FRepState;
 class UDemoNetDriver;
+class ULocalPlayer;
+class UNetConnection;
 
 DECLARE_MULTICAST_DELEGATE(FOnGotoTimeMCDelegate);
 DECLARE_DELEGATE_OneParam(FOnGotoTimeDelegate, const bool /* bWasSuccessful */);
@@ -411,7 +414,7 @@ public:
 	float GetMaxDesiredRecordTimeMS() const { return MaxDesiredRecordTimeMS; }
 
 	/** Sets the controller to use as the viewpoint for recording prioritization purposes. */
-	void SetViewerOverride(APlayerController* const InViewerOverride ) { ViewerOverride = InViewerOverride; }
+	ENGINE_API void SetViewerOverride(APlayerController* const InViewerOverride );
 
 	/** Enable or disable prioritization of actors for recording. */
 	void SetActorPrioritizationEnabled(const bool bInPrioritizeActors) { bPrioritizeActors = bInPrioritizeActors; }

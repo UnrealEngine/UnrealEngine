@@ -11,17 +11,5 @@ class AMoviePipelineGameMode : public AGameModeBase
 {
 	GENERATED_BODY()
 public:
-	virtual void BeginPlay() override
-	{
-		APlayerController* PlayerController = UGameplayStatics::GetPlayerController(this, 0);
-		if(PlayerController)
-		{
-			const bool bCinematicMode = true;
-			const bool bHidePlayer = true;
-			const bool bHideHUD = true;
-			const bool bPreventMovement = true;
-			const bool bPreventTurning = true;
-			PlayerController->SetCinematicMode(bCinematicMode, bHidePlayer, bHideHUD, bPreventMovement, bPreventTurning);
-		}
-	}
+	MOVIERENDERPIPELINECORE_API virtual void BeginPlay() override;
 };

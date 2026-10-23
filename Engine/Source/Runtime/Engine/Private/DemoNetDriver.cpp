@@ -1306,6 +1306,11 @@ bool UDemoNetDriver::IsPlaying() const
 	return IsLoadingCheckpoint() || (ServerConnection != nullptr && ServerConnection->GetConnectionState() != USOCK_Closed);
 }
 
+void UDemoNetDriver::SetViewerOverride(APlayerController* const InViewerOverride )
+{
+	ViewerOverride = InViewerOverride;
+}
+
 bool UDemoNetDriver::IsServer() const
 {
 	return (ServerConnection == nullptr) || IsRecording();

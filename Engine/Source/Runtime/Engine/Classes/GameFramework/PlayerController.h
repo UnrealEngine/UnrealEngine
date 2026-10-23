@@ -27,6 +27,7 @@
 #include "GameFramework/AsyncPhysicsTimestamp.h"
 #include "WorldPartition/WorldPartitionStreamingSource.h"
 #include "EngineDefines.h"		// For UE_ENABLE_DEBUG_DRAWING
+#include "GameFramework/DynamicForceFeedbackHandle.h"
 #include "InputKeyEventArgs.h"
 
 #include "PlayerController.generated.h"
@@ -77,8 +78,6 @@ namespace EDynamicForceFeedbackAction
 		Stop,
 	};
 }
-
-typedef uint64 FDynamicForceFeedbackHandle;
 
 struct FDynamicForceFeedbackDetails
 {
