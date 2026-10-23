@@ -12,6 +12,10 @@
 #include "EntityMassHelper.h"
 #include "Mass/EntityView.h"
 #include "Net/Core/PushModel/PushModel.h"
+#include "Engine/World.h"
+#include "HAL/IConsoleManager.h"
+#include "IVersePredictsModule.h"
+#include "Net/ReplicatedMovementHandler.h"
 #include "Net/UnrealNetwork.h"
 #include "ReplicationEntityComponent.h"
 #include "SceneGraphNetAPI.h"
@@ -477,6 +481,7 @@ void transform_component::SetGlobalFTransform(const FTransform& NewGlobalTransfo
 
 		LocalTransformInternal.Set( VerseSpatialMath::CreateFromFTransform(NewGlobalTransform.GetRelativeTransform(LastDependentTransform)), this);
 		UE::TransformUtils::MarkLocalTransformDirty(this);
+		StampReplicatedServerFrame();
 
 		OnTransformUpdated();
 	}
@@ -514,6 +519,7 @@ void transform_component::SetLocalFTransform(const FTransform& NewLocalTransform
 		
 		LocalTransformInternal.Set(VerseSpatialMath::CreateFromFTransform(NewLocalTransform), this);
 		UE::TransformUtils::MarkLocalTransformDirty(this);
+		StampReplicatedServerFrame();
 
 		GlobalTransformInternal.Set(VerseSpatialMath::CreateFromFTransform(NewLocalTransform * LastDependentTransform), this);
 
@@ -526,8 +532,74 @@ void transform_component::SetLocalTransform(FVTransform const& NewLocalTransform
 	SetLocalFTransform(VerseSpatialMath::GetFTransform(NewLocalTransform));
 }
 
+namespace TransformEntityComponentCVars
+{
+	static bool bStampReplicatedServerFrame = false;
+	static FAutoConsoleVariableRef CVarStampReplicatedServerFrame(
+		TEXT("SceneGraph.Transform.StampReplicatedServerFrame"),
+		bStampReplicatedServerFrame,
+		TEXT("Stamp every server LocalTransform write with the replicated movement handler frame, and let the handler claim received transforms on clients. Off unless a world tick driver that predicts entities needs it."));
+}
+
+void transform_component::StampReplicatedServerFrame()
+{
+	if (!TransformEntityComponentCVars::bStampReplicatedServerFrame)
+	{
+		return;
+	}
+
+	UWorld* World = GetWorld();
+	if (!UE::Net::EntityReplicationUtil::IsInReplicatedWorld(World) || UE::Net::EntityReplicationUtil::IsClientWorld(World))
+	{
+		return;
+	}
+
+	/** An unstamped write clears the frame: leaving the previous one would pair this transform with a frame it does not belong to. */
+	const IReplicatedMovementHandler* Handler = World->GetReplicatedMovementHandler();
+	const int32 ServerFrame = Handler ? Handler->GetReplicatedServerFrame(this) : INDEX_NONE;
+	const int64 StampedFrame = (ServerFrame != INDEX_NONE) ? ServerFrame : 0;
+	if (ReplicatedServerFrameInternal.Get() != StampedFrame)
+	{
+		ReplicatedServerFrameInternal.Set(StampedFrame, this);
+		UE::Net::EntityReplicationUtil::MarkPropertyDirty(*this, &ReplicatedServerFrameInternal);
+	}
+}
+
+bool transform_component::TryConsumeReplicatedTransform()
+{
+	if (!TransformEntityComponentCVars::bStampReplicatedServerFrame)
+	{
+		return false;
+	}
+
+	const int64 ServerFrame = ReplicatedServerFrameInternal.Get();
+	UWorld* World = GetWorld();
+	/** Replay playback carries another session's frames, so it never reaches the handler. */
+	IReplicatedMovementHandler* Handler = (World && !World->IsPlayingReplay()) ? World->GetReplicatedMovementHandler() : nullptr;
+	if (Handler == nullptr || ServerFrame <= 0 || !IsInitialized())
+	{
+		return false;
+	}
+
+	const FTransform Received = VerseSpatialMath::GetFTransform(LocalTransformInternal.Get());
+	if (!Handler->TryConsumeReplicatedMovement(this, static_cast<int32>(ServerFrame), Received.GetLocation(), Received.GetRotation(), nullptr, nullptr, nullptr, nullptr))
+	{
+		return false;
+	}
+
+	/** The handler owns the correction: the current GlobalTransformInternal goes back into local space over the received value. */
+	LocalTransformInternal.Set(VerseSpatialMath::CreateFromFTransform(VerseSpatialMath::GetFTransform(GlobalTransformInternal.Get()).GetRelativeTransform(GetDependentTransform())), this);
+	return true;
+}
+
 void transform_component::OnRep_LocalTransformInternal()
 {
+	/** A tracked entity keeps its prediction; its owner compares the received state against the matching frame and corrects through a resim. */
+	if (TryConsumeReplicatedTransform())
+	{
+		return;
+	}
+
 	EOriginChangedTransformBehavior ChangedTransformBehavior = EOriginChangedTransformBehavior::Default;
 	if (OriginProxyInternal.Get().IsSet())
 	{
@@ -807,6 +879,7 @@ void transform_component::ReevaluateOriginAndUpdateTransformInternal(ETransformC
 		{
 			LocalTransformInternal.Set(VerseSpatialMath::CreateFromFTransform(NewLocalTransform), this);
 			UE::TransformUtils::MarkLocalTransformDirty(this);
+			StampReplicatedServerFrame();
 			OnTransformUpdated(TransformChangedSignal);
 		}
 	}
@@ -1087,6 +1160,17 @@ TOptional<TInterfaceInstance<origin> > SceneGraph::operator_U_2eGetOrigin_U(TNon
 
 void SceneGraph::operator_U_2eSetGlobalTransform_U(TNonNullPtr<entity> Entity, FVTransform const &NewGlobalTransform)
 {
+	UE::SceneGraphAPI::SetGlobalFTransform(Entity, VerseSpatialMath::GetFTransform(NewGlobalTransform));
+}
+
+void SceneGraph::operator_U_2eSetGlobalTransformPredicts_U(TNonNullPtr<entity> Entity, FVTransform const &NewGlobalTransform)
+{
+	/** An entity the client cannot resolve aborts the prediction instead of moving a stale copy. */
+	if (VersePredicts().ClientShouldAbortOnAccessOf(Entity.Get()))
+	{
+		VersePredicts().ClientAbortCurrentPredictsContext();
+		return;
+	}
 	UE::SceneGraphAPI::SetGlobalFTransform(Entity, VerseSpatialMath::GetFTransform(NewGlobalTransform));
 }
 

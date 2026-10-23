@@ -153,6 +153,9 @@ private:
 	/** Local transform of this entity (i.e., relative) */
 	TPtr<FVTransform> LocalTransformInternal;
 
+	/** Simulation frame of the server's last LocalTransform write, stamped by the world's movement handler; 0 when unstamped. */
+	TPtr<int64> ReplicatedServerFrameInternal;
+
 	/** Optional Origin of this entity, otherwise it should be relative to its parent */
 	TPtr<TOptional<TInterfaceInstance<origin>>> OriginInternal;
 
@@ -208,6 +211,12 @@ private:
 
 	ENTITY_API void OnRep_LocalTransformInternal();
 	ENTITY_API void OnRep_OriginProxyInternal();
+
+	/** Server: record and replicate the current frame number, used when transform is updated for replication. */
+	void StampReplicatedServerFrame();
+
+	/** Client: let the world's movement handler (if present) claim the received LocalTransform. Hands over the component's local space, which the handler's source for this object also reads. Returns true when the handler consumed it. */
+	bool TryConsumeReplicatedTransform();
 
 	mutable FUpdateConnector TransformChangedConnector;
 	FUpdateConnector UpdateTransformsConnector;

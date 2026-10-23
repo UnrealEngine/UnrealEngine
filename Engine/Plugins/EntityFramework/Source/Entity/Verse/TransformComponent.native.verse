@@ -86,6 +86,12 @@ transform_component<native><public> := class<final><final_super>(component):
     @replicated("RepNotify")
     var<private> LocalTransformInternal<private><native>:transform = transform{}
 
+    # Simulation frame of the server's last write to LocalTransform. 0 when nothing stamps it.
+    # Temporary: goes away once the prediction system replicates its own frame data instead of stamping each component.
+    @replicated("")
+    @transient
+    var<private> ReplicatedServerFrameInternal<private><native>:int = 0
+
     GetLocalTransform<private><native>(:accessor)<transacts>:transform
     GetLocalTransform<private>(Accessor:accessor, MemberName:[]char)<transacts>:any =
         # Using GetLocalTransform() here instead of LocalTransformInternal as the method will make sure it is fully updated
@@ -173,6 +179,9 @@ transform_component<native><public> := class<final><final_super>(component):
 
 @doc("Sets the global transform of this entity, in the case the entity does not have a transform_component it will create one and set its global transform")
 (InEntity:entity).SetGlobalTransform<native><public>(NewGlobalTransform:transform)<transacts>:void
+
+@doc("SetGlobalTransform callable from <predicts> code: on a client it moves the local copy, which the replicated transform later confirms or corrects.")
+(InEntity:entity).SetGlobalTransformPredicts<native><epic_internal>(NewGlobalTransform:transform)<predicts><transacts>:void
 
 @doc("Sets the local transform of this entity, in the case the entity does not have a transform_component it will create one and set its local transform")
 (InEntity:entity).SetLocalTransform<native><public>(NewLocalTransform:transform)<transacts>:void
