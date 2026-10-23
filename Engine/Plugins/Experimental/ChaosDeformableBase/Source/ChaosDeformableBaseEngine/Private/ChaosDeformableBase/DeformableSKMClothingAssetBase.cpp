@@ -44,19 +44,27 @@ namespace UE::Chaos::Deformable::Private
 					{
 						FSkeletalMeshLODModel& LODModel = LODModels[LODIndex];
 
-						// Store this LOD's bindings
-						ClothingAssetUtils::GetAllLodMeshClothingAssetBindings(&SkeletalMesh, ClothingLODBindings, LODIndex);
-
-						// Unbind this model's LOD
-						for (ClothingAssetUtils::FClothingAssetMeshBinding& Binding : ClothingLODBindings)
+						// Store and unbind this asset's bindings, including the sections bound without mapping data
+						for (int32 SectionIndex = 0; SectionIndex < LODModel.Sections.Num(); ++SectionIndex)
 						{
-							if (Binding.LODIndex == LODIndex && Binding.Asset == &ClothingAsset)
+							FSkelMeshSection& Section = LODModel.Sections[SectionIndex];
+							UClothingAssetBase* const SectionAsset = SkeletalMesh.GetClothingAsset(Section.ClothingData.AssetGuid);
+							if (SectionAsset == &ClothingAsset)
 							{
-								const int32 OriginalDataSectionIndex = LODModel.Sections[Binding.SectionIndex].OriginalDataSectionIndex;
-								Binding.Asset->UnbindFromSkeletalMesh(&SkeletalMesh, Binding.LODIndex, Binding.SectionIndex);
-								Binding.SectionIndex = OriginalDataSectionIndex;
+								ClothingAssetUtils::FClothingAssetMeshBinding& Binding = ClothingLODBindings.AddDefaulted_GetRef();
+								Binding.Asset = SectionAsset;
+								Binding.LODIndex = LODIndex;
+								Binding.SectionIndex = Section.OriginalDataSectionIndex;
+								Binding.AssetInternalLodIndex = Section.ClothingData.AssetLodIndex;
 
-								FSkelMeshSourceSectionUserData& SectionUserData = LODModel.UserSectionsData.FindChecked(OriginalDataSectionIndex);
+								Binding.Asset->UnbindFromSkeletalMesh(&SkeletalMesh, LODIndex, SectionIndex);
+
+								// Clear a section bound without mapping data, which the unbind leaves untouched
+								Section.ClothingData.AssetGuid = FGuid();
+								Section.ClothingData.AssetLodIndex = INDEX_NONE;
+								Section.CorrespondClothAssetIndex = INDEX_NONE;
+
+								FSkelMeshSourceSectionUserData& SectionUserData = LODModel.UserSectionsData.FindChecked(Binding.SectionIndex);
 								SectionUserData.ClothingData.AssetGuid = FGuid();
 								SectionUserData.ClothingData.AssetLodIndex = INDEX_NONE;
 								SectionUserData.CorrespondClothAssetIndex = INDEX_NONE;
@@ -77,7 +85,7 @@ namespace UE::Chaos::Deformable::Private
 	// Modified version of FLODUtilities::RestoreClothingFromBackup to only rebind specified assets
 	static void RestoreClothingFromBackup(USkeletalMesh& SkeletalMesh, const UDeformableSKMClothingAssetBase& ClothingAsset, TArray<ClothingAssetUtils::FClothingAssetMeshBinding>& ClothingBindings)
 	{
-		if (SkeletalMesh.GetImportedModel() && ClothingAsset.IsValid())
+		if (SkeletalMesh.GetImportedModel())
 		{
 			auto RestoreClothingLODFromBackup = [&SkeletalMesh, &ClothingAsset](const int32 LODIndex, TArray<ClothingAssetUtils::FClothingAssetMeshBinding>& ClothingBindings)
 				{
@@ -275,8 +283,9 @@ bool UDeformableSKMClothingAssetBase::ValidateAssetModel(int32 AssetModelIndex, 
 
 				if (ModelIndex == NumSimulationModels)
 				{
-					// Or reset to the first model if there isn't one
-					ModelIndex = 0;
+					// Or keep the current model index, since a rebuilt asset can renew every model's guid and name.
+					// Reset to the first model when the current index is out of range.
+					ModelIndex = (Model.SimulationModelIndex >= 0 && Model.SimulationModelIndex < NumSimulationModels) ? Model.SimulationModelIndex : 0;
 				}
 			}
 
