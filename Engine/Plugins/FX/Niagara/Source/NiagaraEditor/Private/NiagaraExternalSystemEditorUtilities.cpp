@@ -133,6 +133,52 @@ namespace
 		return UNiagaraExternalEditUtilities::GetPropertyProvider().GetObjectProperties(Object, PropertyNames);
 	}
 
+	// Resolves an enum entry's value from the name and display name a caller supplied, unset when nothing matches.
+	// Matches on index rather than value, because an entry's value is free to be INDEX_NONE itself.
+	static TOptional<int64> ResolveEnumValue(const UEnum& Enum, FName EnumName, const FText& DisplayName)
+	{
+		// The trailing entry is the generated _MAX sentinel. It is a real name that a lookup will match, so both paths below have to exclude it rather than only the one that walks entries.
+		const int32 NumAddressableEntries = Enum.NumEnums() - 1;
+		if (!EnumName.IsNone())
+		{
+			int32 Index = Enum.GetIndexByName(EnumName);
+			if (Index == INDEX_NONE)
+			{
+				Index = Enum.GetIndexByName(*Enum.GenerateFullEnumName(*EnumName.ToString()));
+			}
+			if (Index >= 0 && Index < NumAddressableEntries)
+			{
+				return Enum.GetValueByIndex(Index);
+			}
+		}
+		if (!DisplayName.IsEmpty())
+		{
+			for (int32 Index = 0; Index < NumAddressableEntries; ++Index)
+			{
+				if (Enum.GetDisplayNameTextByIndex(Index).EqualTo(DisplayName))
+				{
+					return Enum.GetValueByIndex(Index);
+				}
+			}
+		}
+		return TOptional<int64>();
+	}
+
+	// Lists an enum's addressable entries as "Display (AuthoredName)" so a failed lookup can say what is valid
+	static FString DescribeEnumEntries(const UEnum& Enum)
+	{
+		TStringBuilder<512> Builder;
+		for (int32 Index = 0; Index < Enum.NumEnums() - 1; ++Index)
+		{
+			if (Index > 0)
+			{
+				Builder << TEXT(", ");
+			}
+			Builder << Enum.GetDisplayNameTextByIndex(Index).ToString() << TEXT(" (") << Enum.GetNameByIndex(Index).ToString() << TEXT(")");
+		}
+		return Builder.ToString();
+	}
+
 	/// Converts a stack item reference to a readable path for error messages
 	/// Example: "System(MySystem) / Emitter(Smoke) / Module(SpawnRate) / Input(Count)"
 	static FString GetStackItemPath(const FNiagaraExt_StackItemReference& Ref)
@@ -2999,13 +3045,37 @@ void FNiagaraExt_StackInputValue::InitStackInputFromValue(const FNiagaraExt_Stac
 	
 	if (const FNiagaraExt_StackInputData_Enum* EnumValue = GetPtr<FNiagaraExt_StackInputData_Enum>())
 	{
-		if(UEnum* Enum = EnumValue->Enum)
-		{			
-			int32 NewEnumValue = Enum->GetValueByName(EnumValue->EnumName);
-			FInstancedStruct LocalValue(FNiagaraInt32::StaticStruct());
-			FMemory::Memcpy(LocalValue.GetMutableMemory(), &NewEnumValue, sizeof(FNiagaraInt32));
-			Input->SetLocalValue(LocalValue);
+		UEnum* Enum = EnumValue->Enum;
+		if (Enum == nullptr)
+		{
+			Context.Error(FText::Format(
+				NSLOCTEXT("NiagaraExternalEdit", "StackInput_Set_EnumMissing", "No enum type was supplied for input '{0}'. Stack reference: {1}"),
+				FText::FromName(Input->GetInputParameterHandle().GetName()),
+				FText::FromString(GetStackItemPath(StackInputRef)))
+			);
+			return;
 		}
+		
+		// Writing an unresolved value here would land INDEX_NONE in the input, which a static switch resolves to its default entry,
+		// so the caller would be told a write succeeded that had changed something else.
+		const TOptional<int64> ResolvedValue = ResolveEnumValue(*Enum, EnumValue->EnumName, EnumValue->DisplayName);
+		if (!ResolvedValue.IsSet())
+		{
+			Context.Error(FText::Format(
+				NSLOCTEXT("NiagaraExternalEdit", "StackInput_Set_EnumUnresolved", "Enum entry '{0}' was not found in '{1}' for input '{2}'. Entries of '{1}' are: {3}. Stack reference: {4}"),
+				FText::FromName(EnumValue->EnumName),
+				FText::FromString(Enum->GetName()),
+				FText::FromName(Input->GetInputParameterHandle().GetName()),
+				FText::FromString(DescribeEnumEntries(*Enum)),
+				FText::FromString(GetStackItemPath(StackInputRef)))
+			);
+			return;
+		}
+		
+		const int32 NewEnumValue = static_cast<int32>(ResolvedValue.GetValue());
+		FInstancedStruct LocalValue(FNiagaraInt32::StaticStruct());
+		FMemory::Memcpy(LocalValue.GetMutableMemory(), &NewEnumValue, sizeof(FNiagaraInt32));
+		Input->SetLocalValue(LocalValue);
 	}
 	else if (const FNiagaraExt_StackInputData_Linked* LinkedValue = GetPtr<FNiagaraExt_StackInputData_Linked>())
 	{
