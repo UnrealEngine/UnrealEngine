@@ -19,6 +19,8 @@
 #include "ViewModels/Stack/NiagaraStackGraphUtilities.h"
 #include "ViewModels/TNiagaraViewModelManager.h"
 #include "NiagaraCustomVersion.h"
+#include "NiagaraDeterministicIds.h"
+#include "Misc/StringBuilder.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraNodeAssignment)
 
@@ -429,6 +431,15 @@ void UNiagaraNodeAssignment::InitializeScript(UNiagaraScript* NewScript)
 		if (nullptr == CreatedGraph)
 		{
 			CreatedGraph = NewObject<UNiagaraGraph>(Source, NAME_None, RF_Transactional);
+			// The generated script is rebuilt on every load and saved with the node, and UEdGraph gives a new graph a random
+			// GraphGuid.
+			if (UE::Niagara::DeterministicIds::IsEnabled(CreatedGraph))
+			{
+				TStringBuilder<256> Key;
+				CreatedGraph->GetPathName(nullptr, Key);
+				Key << TEXT("|GraphGuid");
+				CreatedGraph->GraphGuid = FGuid::NewDeterministicGuid(Key.ToView());
+			}
 			Source->NodeGraph = CreatedGraph;
 		}
 		CreatedGraph->Modify();

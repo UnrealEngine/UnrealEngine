@@ -11,6 +11,7 @@
 #include "NiagaraComponent.h"
 #include "NiagaraConstants.h"
 #include "NiagaraCustomVersion.h"
+#include "NiagaraDeterministicIds.h"
 #include "NiagaraEditorModule.h"
 #include "NiagaraEditorUtilities.h"
 #include "NiagaraHlslTranslator.h"
@@ -34,8 +35,12 @@
 #include "HAL/LowLevelMemTracker.h"
 #include "Misc/Paths.h"
 #include "Misc/SecureHash.h"
+#include "Misc/StringBuilder.h"
 #include "Modules/ModuleManager.h"
 #include "String/ParseTokens.h"
+#include "UObject/Package.h"
+#include "UObject/SavePackage.h"
+#include "UObject/UObjectGlobals.h"
 #include "ViewModels/NiagaraScriptViewModel.h"
 #include "DataHierarchyViewModelBase.h"
 #include "ViewModels/HierarchyEditor/NiagaraScriptParametersHierarchyViewModel.h"
@@ -398,8 +403,7 @@ void UNiagaraGraph::PostLoad_LWCFixup(int32 NiagaraVersion)
 
 	if (GraphChanged)
 	{
-		Modify();
-		ChangeId = FGuid::NewGuid();
+		MarkGraphRequiresSynchronization(TEXT("PostLoad_LWCFixup"));
 	}
 }
 
@@ -471,8 +475,19 @@ UNiagaraGraph::UNiagaraGraph()
 	, bParameterReferenceRefreshPending(true)
 {
 	Schema = UEdGraphSchema_Niagara::StaticClass();
-	ChangeId = FGuid::NewGuid();
-	
+	// Loaded graphs overwrite this from their saved data.
+	if (!HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject | RF_NeedLoad) && UE::Niagara::DeterministicIds::IsEnabled(this))
+	{
+		TStringBuilder<256> Key;
+		GetPathName(nullptr, Key);
+		Key << TEXT("|Graph|Ctor");
+		ChangeId = FGuid::NewDeterministicGuid(Key.ToView());
+	}
+	else
+	{
+		ChangeId = FGuid::NewGuid();
+	}
+
 	ParameterHierarchyRoot = CreateDefaultSubobject<UHierarchyRoot>("ParameterHierarchyRoot");
 }
 
@@ -480,6 +495,7 @@ void UNiagaraGraph::PostLoad()
 {
 	LLM_SCOPE(ELLMTag::Niagara);
 	check(!bIsForCompilationOnly);
+	UE::Niagara::DeterministicIds::FLoadFixupScope LoadFixupScope(UE::Niagara::DeterministicIds::ELoadFixupSource::SavedData);
 
 	Super::PostLoad();
 
@@ -495,6 +511,7 @@ void UNiagaraGraph::PostLoad()
 	}
 
 	const int32 NiagaraVer = GetLinkerCustomVersion(FNiagaraCustomVersion::GUID);
+	const FGuid LoadedChangeId = ChangeId;
 
 	// If this is from a prior version, enforce a valid Change Id!
 	if (ChangeId.IsValid() == false)
@@ -790,6 +807,44 @@ void UNiagaraGraph::PostLoad()
 	// available on load.
 	RebuildCachedCompileIds();
 
+	// The number of change id updates made above depends on load order and on the code doing the fixups, so the resulting
+	// id is replaced with one derived from the saved id and the content it produced, including the content of called
+	// graphs. A graph that loads unchanged keeps its saved id.
+	if (ChangeId != LoadedChangeId && UE::Niagara::DeterministicIds::IsEnabled(this))
+	{
+		TStringBuilder<1024> Key;
+		GetPathName(nullptr, Key);
+		Key << TEXT("|Graph|PostLoadFinal|") << LoadedChangeId << TEXT('|');
+		auto AppendUsageHashes = [&Key](const UNiagaraGraph& Graph)
+		{
+			for (const FNiagaraGraphScriptUsageInfo& UsageInfo : Graph.CachedUsageInfo)
+			{
+				Key << static_cast<int32>(UsageInfo.UsageType) << TEXT(':') << UsageInfo.UsageId << TEXT(':')
+					<< UsageInfo.CompileHashFromGraph.ToString() << TEXT(':') << UsageInfo.ReferenceHashFromGraph.ToString() << TEXT(';');
+			}
+		};
+
+		AppendUsageHashes(*this);
+		for (const UEdGraphNode* Node : Nodes)
+		{
+			if (const UNiagaraNodeFunctionCall* FunctionCallNode = Cast<const UNiagaraNodeFunctionCall>(Node))
+			{
+				if (const UNiagaraGraph* CalledGraph = FunctionCallNode->GetCalledGraph())
+				{
+					// Content hashes rather than the called graph's change id, which later updates can change.
+					AppendUsageHashes(*CalledGraph);
+				}
+			}
+		}
+
+		const FGuid PreviousChangeId = ChangeId;
+		ChangeId = FGuid::NewDeterministicGuid(Key.ToView());
+		if (LastBuiltTraversalDataChangeId == PreviousChangeId)
+		{
+			LastBuiltTraversalDataChangeId = ChangeId;
+		}
+	}
+
 	// we want to make sure that nothing above resulted in the reference map from being initialized as it shouldn't be necessary to 
 	// do such heavy lifting during PostLoad()
 	ensureMsgf(bParameterReferenceRefreshPending,
@@ -903,7 +958,7 @@ void UNiagaraGraph::ChangeParameterType(const TArray<FNiagaraVariable>& Paramete
 				UEdGraphPin* NewOrphanedPin = Node->CreatePin(OriginalPin->Direction, OriginalPin->PinType.PinCategory, OrphanedPinName);
 				NewOrphanedPin->PinType = UEdGraphSchema_Niagara::TypeDefinitionToPinType(OldTypesCache[OriginalPin]);
 				NewOrphanedPin->DefaultValue = OldDefaultValuesCache[OriginalPin];
-				NewOrphanedPin->PersistentGuid = FGuid::NewGuid();
+				NewOrphanedPin->PersistentGuid = Node->CreatePinPersistentGuid(NewOrphanedPin);
 				NewOrphanedPin->bNotConnectable = true;
 				NewOrphanedPin->bOrphanedPin = true;
 			
@@ -988,7 +1043,7 @@ void UNiagaraGraph::ChangeParameterType(const TArray<FNiagaraVariable>& Paramete
 			if(OriginalToOrphanedMap.Contains(Pin) && !HandledGuidsOfOrphanedPins.Contains(Pin))
 			{
 				UEdGraphPin* OrphanedPin = OriginalToOrphanedMap[Pin];
-				OrphanedPin->PersistentGuid = FGuid::NewGuid();
+				OrphanedPin->PersistentGuid = NiagaraNode->CreatePinPersistentGuid(OrphanedPin);
 				HandledGuidsOfOrphanedPins.Add(Pin);
 				if(UNiagaraNodeParameterMapGet* MapGet = Cast<UNiagaraNodeParameterMapGet>(NiagaraNode))
 				{
@@ -998,7 +1053,7 @@ void UNiagaraGraph::ChangeParameterType(const TArray<FNiagaraVariable>& Paramete
 						{
 							if(UEdGraphPin* NewOrphanedDefaultPin = OriginalToOrphanedMap[DefaultPin])
 							{
-								NewOrphanedDefaultPin->PersistentGuid = FGuid::NewGuid();
+								NewOrphanedDefaultPin->PersistentGuid = NiagaraNode->CreatePinPersistentGuid(NewOrphanedDefaultPin);
 								HandledGuidsOfOrphanedPins.Add(DefaultPin);
 								MapGet->AddOrphanedPinPairGuids(OrphanedPin, NewOrphanedDefaultPin);
 							}
@@ -3143,6 +3198,7 @@ void UNiagaraGraph::SynchronizeParametersWithParameterDefinitions(
 	check(!bIsForCompilationOnly);
 
 	bool bMarkRequiresSync = false;
+	bool bSavedDataChanged = false;
 	TArray<TObjectPtr<UNiagaraScriptVariable>> ScriptVariables;
 	TArray<UNiagaraScriptVariable*> TargetScriptVariables;
 	VariableToScriptVariable.GenerateValueArray(ScriptVariables);
@@ -3215,6 +3271,7 @@ void UNiagaraGraph::SynchronizeParametersWithParameterDefinitions(
 					TargetScriptVar->SetIsOverridingParameterDefinitionsDefaultValue(true);
 				}
 				SynchronizeScriptVariable(LibraryScriptVar, TargetScriptVar);
+				bSavedDataChanged = true;
 			}
 		}
 	}
@@ -3225,6 +3282,7 @@ void UNiagaraGraph::SynchronizeParametersWithParameterDefinitions(
 		{
 			if (const UNiagaraScriptVariable* TargetLibraryScriptVar = GetTargetDefinitionScriptVarWithSameId(TargetScriptVar))
 			{
+				bSavedDataChanged |= TargetScriptVar->GetChangeId() != TargetLibraryScriptVar->GetChangeId();
 				bMarkRequiresSync |= SynchronizeScriptVariable(TargetLibraryScriptVar, TargetScriptVar, Args.bForceSynchronizeParameters);
 			}
 			else if(AllDefinitionsParameterIds.Contains(TargetScriptVar->Metadata.GetVariableGuid()) == false)
@@ -3232,6 +3290,7 @@ void UNiagaraGraph::SynchronizeParametersWithParameterDefinitions(
 				// ScriptVar is marked as being sourced from a parameter definitions but no matching library script variables were found, break the link to the parameter definitions for ScriptVar.
 				TargetScriptVar->SetIsSubscribedToParameterDefinitions(false);
 				bMarkRequiresSync = true;
+				bSavedDataChanged = true;
 			}
 		}
 	}
@@ -3240,6 +3299,17 @@ void UNiagaraGraph::SynchronizeParametersWithParameterDefinitions(
 	{ 
 		NotifyGraphNeedsRecompile();
 	}
+
+#if WITH_EDITOR
+	// Bound only by the resave commandlets run with -ResaveOnDemand, so packages that would pick up new definitions links on load can be resaved with them baked in.
+	const UPackage* Package = GetPackage();
+	if (bSavedDataChanged && UE::SavePackageUtilities::OnAddResaveOnDemandPackage.IsBound()
+		&& Package != GetTransientPackage() && !Package->HasAnyFlags(RF_Transient))
+	{
+		static const FName ResaveOnDemandSystemName("NiagaraParameterDefinitions");
+		UE::SavePackageUtilities::OnAddResaveOnDemandPackage.Execute(ResaveOnDemandSystemName, Package->GetFName());
+	}
+#endif
 }
 
 void UNiagaraGraph::RenameAssignmentAndSetNodePins(const FName OldName, const FName NewName)
@@ -3560,6 +3630,25 @@ void UNiagaraGraph::ConditionalRebuildCompileIdCache()
 	}
 }
 
+namespace NiagaraGraphImpl
+{
+
+// Base ids are only checked for validity, so they are derived from the graph and usage alone whenever the graph allows it.
+static FGuid MakeBaseId(const UNiagaraGraph* Graph, ENiagaraScriptUsage Usage, const FGuid& UsageId)
+{
+	if (!UE::Niagara::DeterministicIds::CanDeriveId(Graph))
+	{
+		return FGuid::NewGuid();
+	}
+
+	TStringBuilder<256> Key;
+	Graph->GetPathName(nullptr, Key);
+	Key << TEXT("|BaseId|") << static_cast<int32>(Usage) << TEXT('|') << UsageId;
+	return FGuid::NewDeterministicGuid(Key.ToView());
+}
+
+} // namespace NiagaraGraphImpl
+
 void UNiagaraGraph::RebuildCachedCompileIds()
 {
 	check(!bIsForCompilationOnly);
@@ -3613,7 +3702,7 @@ void UNiagaraGraph::RebuildCachedCompileIds()
 
 		if (FoundMatchIdx == INDEX_NONE || CachedUsageInfo[FoundMatchIdx].BaseId.IsValid() == false)
 		{
-			NewUsageCache[i].BaseId = FGuid::NewGuid();
+			NewUsageCache[i].BaseId = NiagaraGraphImpl::MakeBaseId(this, NewUsageCache[i].UsageType, NewUsageCache[i].UsageId);
 		}
 		else
 		{
@@ -3711,7 +3800,7 @@ void UNiagaraGraph::RebuildCachedCompileIds()
 			[](const FNiagaraGraphScriptUsageInfo& OldInfo) { return OldInfo.UsageType == ENiagaraScriptUsage::ParticleGPUComputeScript && OldInfo.UsageId == FGuid(); });
 		if (OldGpuInfo == nullptr || OldGpuInfo->BaseId.IsValid() == false)
 		{
-			GpuUsageInfo.BaseId = FGuid::NewGuid();
+			GpuUsageInfo.BaseId = NiagaraGraphImpl::MakeBaseId(this, GpuUsageInfo.UsageType, GpuUsageInfo.UsageId);
 		}
 		else
 		{
@@ -3892,7 +3981,26 @@ bool UNiagaraGraph::IsOtherSynchronized(const FGuid& InChangeId) const
 void UNiagaraGraph::MarkGraphRequiresSynchronization(FString Reason)
 {
 	Modify();
-	ChangeId = FGuid::NewGuid();
+	if (UE::Niagara::DeterministicIds::IsEnabled(this))
+	{
+		// Script variable change ids follow their content and the parameter definitions they synchronize from, so a graph
+		// whose variables differ between loads also gets a different id.
+		TStringBuilder<1024> Key;
+		GetPathName(nullptr, Key);
+		Key << TEXT("|Graph|") << ChangeId << TEXT('|');
+		for (const TPair<FNiagaraVariable, TObjectPtr<UNiagaraScriptVariable>>& VariableAndScriptVariable : VariableToScriptVariable)
+		{
+			if (VariableAndScriptVariable.Value != nullptr)
+			{
+				Key << VariableAndScriptVariable.Value->GetChangeId() << TEXT(';');
+			}
+		}
+		ChangeId = FGuid::NewDeterministicGuid(Key.ToView());
+	}
+	else
+	{
+		ChangeId = FGuid::NewGuid();
+	}
 	if (GEnableVerboseNiagaraChangeIdLogging)
 	{
 		UE_LOGF(LogNiagaraEditor, Verbose, "Graph %ls was marked requires synchronization.  Reason: %ls", *GetPathName(), *Reason);
