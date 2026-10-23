@@ -7,8 +7,10 @@
 #include "Misc/FrameNumber.h"
 #include "Misc/FrameTime.h"
 #include "MovieSceneTimeUnit.h"
+#include "MovieSceneTracksComponentTypes.h"
 #include "ExtensionLibraries/MovieSceneNumericChannelTypes.h"
 #include "ExtensionLibraries/MovieSceneSectionScriptingTypes.h"
+#include "Templates/SubclassOf.h"
 #include "ToolsetCore/ToolsetProvider.h"
 
 #include "Channels/MovieSceneChannelProxy.h"
@@ -17,6 +19,7 @@
 #include "Evaluation/MovieSceneCompletionMode.h"
 #include "MovieSceneSectionExtensions.generated.h"
 
+class UMovieSceneChannelOverrideContainer;
 class UMovieSceneScriptingChannel;
 class UMovieSceneSequence;
 class UMovieSceneSubSection;
@@ -173,6 +176,37 @@ public:
 		FName ChannelName,
 		int32 StartFrame,
 		int32 EndFrame);
+
+	/**
+	 * List the names of the section's channels that are replaced by a procedural override, such as Perlin noise.
+	 * Overridden channels are not returned by GetChannelNames. Only float and 3D transform sections support overrides; editor only.
+	 */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Read"))
+	static UE_API TArray<FName> GetOverriddenChannelNames(UMovieSceneSection* Section);
+
+	/** List the override classes that can replace the named channel, such as the float or double Perlin noise class. A float section's only channel is unnamed (None). */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Read"))
+	static UE_API TArray<TSubclassOf<UMovieSceneChannelOverrideContainer>> GetChannelOverrideClasses(UMovieSceneSection* Section, FName ChannelName);
+
+	/** Get the class of the named channel's override, or None when the channel is not overridden. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Read"))
+	static UE_API TSubclassOf<UMovieSceneChannelOverrideContainer> GetChannelOverrideClass(UMovieSceneSection* Section, FName ChannelName);
+
+	/** Override the named channel with a new override of OverrideClass, replacing any existing override. The channel's keys are kept. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	static UE_API void AddChannelOverride(UMovieSceneSection* Section, FName ChannelName, TSubclassOf<UMovieSceneChannelOverrideContainer> OverrideClass);
+
+	/** Remove the named channel's override so its keys animate it again. Raises when the channel is not overridden. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	static UE_API void RemoveChannelOverride(UMovieSceneSection* Section, FName ChannelName);
+
+	/** Get the noise parameters of a channel overridden with Perlin noise. Frequency is in peaks per second and Offset in seconds. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Read"))
+	static UE_API FPerlinNoiseParams GetPerlinNoiseParams(UMovieSceneSection* Section, FName ChannelName);
+
+	/** Set the noise parameters of a channel overridden with Perlin noise. All values must be finite and Frequency non-negative. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	static UE_API void SetPerlinNoiseParams(UMovieSceneSection* Section, FName ChannelName, const FPerlinNoiseParams& Params);
 
 	/**
 	 * Has start frame

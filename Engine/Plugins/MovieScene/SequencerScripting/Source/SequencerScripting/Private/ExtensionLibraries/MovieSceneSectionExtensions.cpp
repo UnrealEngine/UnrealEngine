@@ -12,6 +12,7 @@
 #include "SequencerScriptingAccess.h"
 #include "SequencerScriptingFrameConversion.h"
 #include "KeysAndChannels/MovieSceneScriptingBool.h"
+#include "KeysAndChannels/MovieSceneScriptingCameraShakeSourceTrigger.h"
 #include "KeysAndChannels/MovieSceneScriptingByte.h"
 #include "KeysAndChannels/MovieSceneScriptingInteger.h"
 #include "KeysAndChannels/MovieSceneScriptingFloat.h"
@@ -27,6 +28,7 @@
 #include "Misc/FrameRate.h"
 #include "MovieSceneTrack.h"
 #include "Sections/MovieSceneSubSection.h"
+#include "Channels/MovieSceneTimeWarpChannel.h"
 #include "Sections/MovieSceneCameraCutSection.h"
 #include "MovieSceneBindingProxy.h"
 #include "ExtensionLibraries/MovieSceneSequenceExtensions.h"
@@ -1116,6 +1118,9 @@ TArray<UMovieSceneScriptingChannel*> UMovieSceneSectionExtensions::GetAllChannel
 	GetScriptingChannelsForChannel<FMovieSceneActorReferenceChannel, UMovieSceneScriptingActorReferenceChannel>(ChannelProxy, Sequence, Section, Channels);
 	GetScriptingChannelsForChannel<FMovieSceneObjectPathChannel, UMovieSceneScriptingObjectPathChannel>(ChannelProxy, Sequence, Section, Channels);
 	GetScriptingChannelsForChannel<FMovieSceneParticleChannel, UMovieSceneScriptingParticleChannel>(ChannelProxy, Sequence, Section, Channels);
+	GetScriptingChannelsForChannel<FMovieSceneCameraShakeSourceTriggerChannel, UMovieSceneScriptingCameraShakeSourceTriggerChannel>(ChannelProxy, Sequence, Section, Channels);
+	// A time warp channel is a double channel with a time domain, so it is keyed through the double wrapper.
+	GetScriptingChannelsForChannel<FMovieSceneTimeWarpChannel, UMovieSceneScriptingDoubleChannel>(ChannelProxy, Sequence, Section, Channels);
 	
 
 	for (const TPair<FGuid,TFunction<bool(UMovieSceneSection* Section, TSubclassOf<UMovieSceneScriptingChannel> ChannelType, TArray<UMovieSceneScriptingChannel*>& OutChannels)>>&
@@ -1153,7 +1158,11 @@ TArray<UMovieSceneScriptingChannel*> UMovieSceneSectionExtensions::GetChannelsBy
 	if (ChannelType == UMovieSceneScriptingBoolChannel::StaticClass())					{ GetScriptingChannelsForChannel<FMovieSceneBoolChannel, UMovieSceneScriptingBoolChannel>(ChannelProxy, Sequence, Section, Channels); }
 	else if (ChannelType == UMovieSceneScriptingByteChannel::StaticClass())				{ GetScriptingChannelsForChannel<FMovieSceneByteChannel, UMovieSceneScriptingByteChannel>(ChannelProxy, Sequence, Section, Channels); }
 	else if (ChannelType == UMovieSceneScriptingFloatChannel::StaticClass())			{ GetScriptingChannelsForChannel<FMovieSceneFloatChannel, UMovieSceneScriptingFloatChannel>(ChannelProxy, Sequence, Section, Channels); }
-	else if (ChannelType == UMovieSceneScriptingDoubleChannel::StaticClass())			{ GetScriptingChannelsForChannel<FMovieSceneDoubleChannel, UMovieSceneScriptingDoubleChannel>(ChannelProxy, Sequence, Section, Channels); }
+	else if (ChannelType == UMovieSceneScriptingDoubleChannel::StaticClass())
+	{
+		GetScriptingChannelsForChannel<FMovieSceneDoubleChannel, UMovieSceneScriptingDoubleChannel>(ChannelProxy, Sequence, Section, Channels);
+		GetScriptingChannelsForChannel<FMovieSceneTimeWarpChannel, UMovieSceneScriptingDoubleChannel>(ChannelProxy, Sequence, Section, Channels);
+	}
 	else if (ChannelType == UMovieSceneScriptingIntegerChannel::StaticClass())			{ GetScriptingChannelsForChannel<FMovieSceneIntegerChannel, UMovieSceneScriptingIntegerChannel>(ChannelProxy, Sequence, Section, Channels); }
 	else if (ChannelType == UMovieSceneScriptingStringChannel::StaticClass())			{ GetScriptingChannelsForChannel<FMovieSceneStringChannel, UMovieSceneScriptingStringChannel>(ChannelProxy, Sequence, Section, Channels); }
 	else if (ChannelType == UMovieSceneScriptingTextChannel::StaticClass())				{ GetScriptingChannelsForChannel<FMovieSceneTextChannel, UMovieSceneScriptingTextChannel>(ChannelProxy, Sequence, Section, Channels); }	
@@ -1161,6 +1170,7 @@ TArray<UMovieSceneScriptingChannel*> UMovieSceneSectionExtensions::GetChannelsBy
 	else if (ChannelType == UMovieSceneScriptingActorReferenceChannel::StaticClass()) { GetScriptingChannelsForChannel<FMovieSceneActorReferenceChannel, UMovieSceneScriptingActorReferenceChannel>(ChannelProxy, Sequence, Section, Channels); }
 	else if (ChannelType == UMovieSceneScriptingObjectPathChannel::StaticClass()) { GetScriptingChannelsForChannel<FMovieSceneObjectPathChannel, UMovieSceneScriptingObjectPathChannel>(ChannelProxy, Sequence, Section, Channels); }
 	else if (ChannelType == UMovieSceneScriptingParticleChannel::StaticClass()) { GetScriptingChannelsForChannel<FMovieSceneParticleChannel, UMovieSceneScriptingParticleChannel>(ChannelProxy, Sequence, Section, Channels); }
+	else if (ChannelType == UMovieSceneScriptingCameraShakeSourceTriggerChannel::StaticClass()) { GetScriptingChannelsForChannel<FMovieSceneCameraShakeSourceTriggerChannel, UMovieSceneScriptingCameraShakeSourceTriggerChannel>(ChannelProxy, Sequence, Section, Channels); }
 	else
 	{
 		FFrame::KismetExecutionMessage(TEXT("Unsupported ChannelType for FindChannelsByType!"), ELogVerbosity::Error);
@@ -1231,6 +1241,14 @@ UMovieSceneScriptingChannel* UMovieSceneSectionExtensions::GetChannel(UMovieScen
 	else if (ChanneHandle.GetChannelTypeName() == FMovieSceneParticleChannel::StaticStruct()->GetFName())
 	{
 		return GetScriptingChannelForChannel<FMovieSceneParticleChannel, UMovieSceneScriptingParticleChannel>(MovieSceneChannel, ChannelProxy, ChanneHandle, Sequence, Section, ChannelName);
+	}
+	else if (ChanneHandle.GetChannelTypeName() == FMovieSceneCameraShakeSourceTriggerChannel::StaticStruct()->GetFName())
+	{
+		return GetScriptingChannelForChannel<FMovieSceneCameraShakeSourceTriggerChannel, UMovieSceneScriptingCameraShakeSourceTriggerChannel>(MovieSceneChannel, ChannelProxy, ChanneHandle, Sequence, Section, ChannelName);
+	}
+	else if (ChanneHandle.GetChannelTypeName() == FMovieSceneTimeWarpChannel::StaticStruct()->GetFName())
+	{
+		return GetScriptingChannelForChannel<FMovieSceneTimeWarpChannel, UMovieSceneScriptingDoubleChannel>(MovieSceneChannel, ChannelProxy, ChanneHandle, Sequence, Section, ChannelName);
 	}
 #endif
 	FFrame::KismetExecutionMessage(TEXT("Could not find channel"), ELogVerbosity::Error);

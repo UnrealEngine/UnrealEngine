@@ -265,7 +265,8 @@ struct TMovieSceneScriptingChannel
 		{
 			UMovieSceneSequence* MovieSceneSequence = Sequence.Get();
 			FFrameRate Resolution = UE::SequencerScripting::Private::GetChannelTickResolution(MovieSceneSequence);
-			TRange<FFrameNumber> SpecifiedRange = ScriptingRange.ToNative(Resolution);
+			FFrameRate DisplayRate = UE::SequencerScripting::Private::GetChannelDisplayRate(MovieSceneSequence);
+			TRange<FFrameNumber> SpecifiedRange = ScriptingRange.ToNative(Resolution, DisplayRate);
 			if (SpecifiedRange.HasLowerBound() && SpecifiedRange.HasUpperBound())
 			{
 				FFrameTime Interval = FFrameRate::TransformTime(1, FrameRate, Resolution);
@@ -420,23 +421,16 @@ struct TMovieSceneScriptingChannel
 
 		UMovieSceneSequence* MovieSceneSequence = Sequence.Get();
 		FFrameRate Resolution = UE::SequencerScripting::Private::GetChannelTickResolution(MovieSceneSequence);
-		TRange<FFrameNumber> Range = ScriptingRange.ToNative(Resolution);
+		FFrameRate DisplayRate = UE::SequencerScripting::Private::GetChannelDisplayRate(MovieSceneSequence);
 
-		if (Range.IsEmpty())
-		{
-			Range = TRange<FFrameNumber>::All();
-		}
+		// A range that carries its own frame rate keeps it; only a range built in script is read in TimeUnit.
+		// Unset bounds are open, so an empty range only comes from bounds that leave no frames, and moves no keys.
+		TRange<FFrameNumber> Range = ScriptingRange.ToNative(Resolution, TimeUnit == EMovieSceneTimeUnit::DisplayRate ? DisplayRate : Resolution);
 
 		if (TimeUnit == EMovieSceneTimeUnit::DisplayRate)
 		{
-			FFrameRate DisplayRate = UE::SequencerScripting::Private::GetChannelDisplayRate(Sequence.Get());
-			FFrameRate TickResolution = UE::SequencerScripting::Private::GetChannelTickResolution(Sequence.Get());
-
-			OffsetFrame = FFrameRate::TransformTime(OffsetFrame, DisplayRate, TickResolution).RoundToFrame();
-			PivotFrame = FFrameRate::TransformTime(PivotFrame, DisplayRate, TickResolution).RoundToFrame();
-
-			ScriptingRange.InternalRate = DisplayRate;
-			Range = ScriptingRange.ToNative(Resolution);
+			OffsetFrame = FFrameRate::TransformTime(OffsetFrame, DisplayRate, Resolution).RoundToFrame();
+			PivotFrame = FFrameRate::TransformTime(PivotFrame, DisplayRate, Resolution).RoundToFrame();
 		}
 
 		if (Section.IsValid())

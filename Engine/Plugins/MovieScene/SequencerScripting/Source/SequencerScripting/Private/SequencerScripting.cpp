@@ -10,6 +10,7 @@
 #include "ExtensionLibraries/MovieSceneSectionExtensions.h"
 #include "ExtensionLibraries/MovieSceneSectionEasingExtensions.h"
 #include "ExtensionLibraries/MovieSceneSequenceExtensions.h"
+#include "ExtensionLibraries/MovieSceneTimeWarpExtensions.h"
 #include "ExtensionLibraries/MovieSceneTrackExtensions.h"
 #include "ExtensionLibraries/MovieSceneVectorTrackExtensions.h"
 #include "Modules/ModuleManager.h"
@@ -31,6 +32,7 @@ void FSequencerScriptingModule::StartupModule()
 	BindingToolsetRegistration.Emplace(UMovieSceneBindingExtensions::StaticClass());
 	FloatVectorTrackToolsetRegistration.Emplace(UMovieSceneFloatVectorTrackExtensions::StaticClass());
 	DoubleVectorTrackToolsetRegistration.Emplace(UMovieSceneDoubleVectorTrackExtensions::StaticClass());
+	TimeWarpToolsetRegistration.Emplace(UMovieSceneTimeWarpExtensions::StaticClass());
 }
 
 void FSequencerScriptingModule::ShutdownModule()
@@ -38,6 +40,7 @@ void FSequencerScriptingModule::ShutdownModule()
 	UE::SequencerScripting::ShutdownAssetAccessCache();
 	DoubleVectorTrackToolsetRegistration.Reset();
 	FloatVectorTrackToolsetRegistration.Reset();
+	TimeWarpToolsetRegistration.Reset();
 	BindingToolsetRegistration.Reset();
 	SequenceToolsetRegistration.Reset();
 	SectionToolsetRegistration.Reset();

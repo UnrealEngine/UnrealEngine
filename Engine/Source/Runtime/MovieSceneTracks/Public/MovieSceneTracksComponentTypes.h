@@ -49,7 +49,7 @@ namespace UE::MovieScene
 }
 
 /** Component data for Perlin Noise channels */
-USTRUCT()
+USTRUCT(meta=(PythonType))
 struct FPerlinNoiseParams
 {
 	GENERATED_BODY()
