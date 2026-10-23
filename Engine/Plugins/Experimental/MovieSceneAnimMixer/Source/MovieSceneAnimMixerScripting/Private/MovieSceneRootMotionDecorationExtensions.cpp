@@ -4,6 +4,10 @@
 
 #include "AnimMixerBakeEvaluation.h"
 #include "AnimMixerBoneMatching.h"
+#include "AnimMixerRootTransformMode.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Editor.h"
+#include "GameFramework/Actor.h"
 #include "BoneIndices.h"
 #include "EntitySystem/MovieSceneEntitySystemLinker.h"
 #include "EntitySystem/MovieSceneSequenceInstanceHandle.h"
@@ -345,6 +349,57 @@ bool UE::MovieSceneAnimMixerScripting::Private::TryRecenterRootTransform(
 	return true;
 }
 
+USkeletalMeshComponent* UE::MovieSceneAnimMixerScripting::Private::FindBoundSkeletalMesh(ISequencer& Sequencer, UMovieSceneAnimationMixerTrack* Track)
+{
+	for (const TWeakObjectPtr<>& WeakObject : Sequencer.FindObjectsInCurrentSequence(Track->FindObjectBindingGuid()))
+	{
+		UObject* BoundObject = WeakObject.Get();
+		if (USkeletalMeshComponent* SkeletalMesh = Cast<USkeletalMeshComponent>(BoundObject))
+		{
+			return SkeletalMesh;
+		}
+		if (const AActor* Actor = Cast<AActor>(BoundObject))
+		{
+			if (USkeletalMeshComponent* SkeletalMesh = Actor->FindComponentByClass<USkeletalMeshComponent>())
+			{
+				return SkeletalMesh;
+			}
+		}
+	}
+	return nullptr;
+}
+
+bool UE::MovieSceneAnimMixerScripting::Private::TrySetRootTransformMode(
+	UMovieSceneRootMotionSettingsDecoration* Settings,
+	EMovieSceneRootMotionTransformMode Mode,
+	FString& OutError)
+{
+	if (!StaticEnum<EMovieSceneRootMotionTransformMode>()->IsValidEnumValue(static_cast<int64>(Mode)))
+	{
+		OutError = TEXT("SetRootTransformMode: the mode is not a Root Transform Mode");
+		return false;
+	}
+	if (Mode == EMovieSceneRootMotionTransformMode::BoneMatch)
+	{
+		OutError = TEXT("SetRootTransformMode: BoneMatch is set together with its match by SetBoneMatchAsync");
+		return false;
+	}
+	if (Settings->GetRootTransformMode() == Mode)
+	{
+		return true;
+	}
+
+	FScopedTransaction Transaction(LOCTEXT("ScriptSetTransformMode", "Set Transform Mode"));
+	UE::Sequencer::AnimMixerRootMotion::SetRootTransformMode(*Settings, Mode);
+
+	const TSharedPtr<ISequencer> Sequencer = ULevelSequenceEditorBlueprintLibrary::GetCurrentSequencer();
+	if (Sequencer && Sequencer->GetFocusedMovieSceneSequence() == Settings->GetTypedOuter<UMovieSceneSequence>())
+	{
+		Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
+	}
+	return true;
+}
+
 bool UMovieSceneRootMotionDecorationExtensions::SetBoneMatch(
 	UMovieSceneRootMotionSettingsDecoration* Settings,
 	UMovieSceneSection* TargetSection,
@@ -459,6 +514,59 @@ bool UMovieSceneRootMotionDecorationExtensions::RecenterRootTransform(
 		return false;
 	}
 	return true;
+}
+
+EMovieSceneRootMotionTransformMode UMovieSceneRootMotionDecorationExtensions::GetRootTransformMode(UMovieSceneRootMotionSettingsDecoration* Settings)
+{
+	if (!Settings)
+	{
+		UE::MovieSceneAnimMixerScripting::Private::RaiseScriptError(TEXT("GetRootTransformMode: Settings is null"));
+		return EMovieSceneRootMotionTransformMode::Asset;
+	}
+	if (!UE::MovieSceneAnimMixerScripting::Private::CheckDecorationObjectAccess(Settings, false))
+	{
+		return EMovieSceneRootMotionTransformMode::Asset;
+	}
+	return Settings->GetRootTransformMode();
+}
+
+bool UMovieSceneRootMotionDecorationExtensions::GetShowSkeleton(UMovieSceneRootMotionSettingsDecoration* Settings)
+{
+	if (!Settings)
+	{
+		UE::MovieSceneAnimMixerScripting::Private::RaiseScriptError(TEXT("GetShowSkeleton: Settings is null"));
+		return false;
+	}
+	if (!UE::MovieSceneAnimMixerScripting::Private::CheckDecorationObjectAccess(Settings, false))
+	{
+		return false;
+	}
+#if WITH_EDITORONLY_DATA
+	return Settings->bShowSkeleton;
+#else
+	return false;
+#endif
+}
+
+void UMovieSceneRootMotionDecorationExtensions::SetShowSkeleton(UMovieSceneRootMotionSettingsDecoration* Settings, bool bShowSkeleton)
+{
+	if (!Settings)
+	{
+		UE::MovieSceneAnimMixerScripting::Private::RaiseScriptError(TEXT("SetShowSkeleton: Settings is null"));
+		return;
+	}
+	// Viewport state that is not saved with the sequence, so a read-only sequence may still show its skeletons.
+	if (!UE::MovieSceneAnimMixerScripting::Private::CheckDecorationObjectAccess(Settings, false))
+	{
+		return;
+	}
+#if WITH_EDITORONLY_DATA
+	if (Settings->bShowSkeleton != bShowSkeleton)
+	{
+		Settings->bShowSkeleton = bShowSkeleton;
+		GEditor->RedrawLevelEditingViewports();
+	}
+#endif
 }
 
 FMovieSceneBoneMatchScriptingData UMovieSceneRootMotionDecorationExtensions::GetBoneMatch(UMovieSceneRootMotionSettingsDecoration* Settings)

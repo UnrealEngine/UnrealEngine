@@ -323,10 +323,12 @@ void FMovieSceneAnimMixerToolsSpec::Define()
 			{ "AddDecorationWithSections", "RemoveDecoration" },
 			{ "AddDecorationWithSections" }, 8);
 		CheckProviderFunctions(*this, UMovieSceneRootMotionDecorationExtensions::StaticClass(),
-			{ "GetBoneMatch", "ComputeBoneMatchDiagnosticsAsync", "EvaluateMixerPoseAsync" },
-			{ "SetBoneMatchAsync", "ClearBoneMatchAsync", "RecenterRootTransformAsync" },
+			{ "GetBoneMatch", "ComputeBoneMatchDiagnosticsAsync", "EvaluateMixerPoseAsync", "GetRootTransformMode", "GetShowSkeleton" },
+			{ "SetBoneMatchAsync", "ClearBoneMatchAsync", "RecenterRootTransformAsync", "SetRootTransformModeAsync",
+				"SetShowSkeleton" },
 			{ "SetBoneMatchAsync", "ClearBoneMatchAsync", "RecenterRootTransformAsync",
-				"ComputeBoneMatchDiagnosticsAsync", "EvaluateMixerPoseAsync" }, 6);
+				"ComputeBoneMatchDiagnosticsAsync", "EvaluateMixerPoseAsync", "GetRootTransformMode", "SetRootTransformModeAsync",
+				"GetShowSkeleton", "SetShowSkeleton" }, 10);
 	});
 
 	It("returns safe defaults and one null diagnostic per selected method", [this]()

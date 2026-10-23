@@ -7,6 +7,7 @@
 #include "Containers/UnrealString.h"
 #include "MovieSceneAnimationMixerTrack.h"
 #include "MovieSceneSection.h"
+#include "MovieSceneAnimMixerScriptingAsync.h"
 #include "MovieSceneAnimMixerScriptingPermissions.h"
 #include "MovieSceneRootMotionDecorationEvaluation.h"
 #include "SequencerAsyncEvaluation.h"
@@ -101,6 +102,30 @@ UAsyncFunctionResultVoid* UMovieSceneRootMotionDecorationExtensions::RecenterRoo
 	}
 	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
 	UE::Sequencer::CompleteAfterWorldTick(Result);
+	return Result;
+}
+
+UAsyncFunctionResultVoid* UMovieSceneRootMotionDecorationExtensions::SetRootTransformModeAsync(
+	UMovieSceneRootMotionSettingsDecoration* Settings,
+	EMovieSceneRootMotionTransformMode Mode)
+{
+	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
+	if (!Settings)
+	{
+		Result->SetError(TEXT("SetRootTransformMode requires settings."));
+		return Result;
+	}
+	if (FString AccessError; !UE::MovieSceneAnimMixerScripting::Private::IsDecorationObjectAccessible(Settings, true, AccessError))
+	{
+		Result->SetError(AccessError);
+		return Result;
+	}
+	if (FString ModeError; !UE::MovieSceneAnimMixerScripting::Private::TrySetRootTransformMode(Settings, Mode, ModeError))
+	{
+		Result->SetError(ModeError);
+		return Result;
+	}
+	UE::MovieSceneAnimMixerScripting::CompleteAfterEditorTick(Result);
 	return Result;
 }
 

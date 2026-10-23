@@ -7,12 +7,15 @@
 #include "MovieSceneBoneMatchData.h"
 #include "UObject/NameTypes.h"
 
+class ISequencer;
 class UMovieSceneAnimationMixerTrack;
 class UMovieSceneSection;
+class USkeletalMeshComponent;
 struct FMovieSceneBoneMatchDiagnostics;
 struct FMovieSceneMixerPoseScriptingResult;
 
 class UMovieSceneRootMotionSettingsDecoration;
+enum class EMovieSceneRootMotionTransformMode : uint8;
 
 /**
  * Root-motion evaluations that report failure through OutError instead of logging or raising, so both the
@@ -48,6 +51,15 @@ namespace UE::MovieSceneAnimMixerScripting::Private
 	bool TryRecenterRootTransform(
 		UMovieSceneRootMotionSettingsDecoration* Settings,
 		UMovieSceneSection* Section,
+		FString& OutError);
+
+	/** The skeletal mesh the track's binding resolves to in the sequence Sequencer has focused, or null. */
+	USkeletalMeshComponent* FindBoundSkeletalMesh(ISequencer& Sequencer, UMovieSceneAnimationMixerTrack* Track);
+
+	/** Unlike the other write operations, works without a Sequencer; one showing the sequence is told to rebuild. */
+	bool TrySetRootTransformMode(
+		UMovieSceneRootMotionSettingsDecoration* Settings,
+		EMovieSceneRootMotionTransformMode Mode,
 		FString& OutError);
 
 	/**

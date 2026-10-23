@@ -7,6 +7,7 @@
 #include "ToolsetCore/ToolsetProvider.h"
 #include "Math/Transform.h"
 #include "MovieSceneBoneMatchData.h"
+#include "Systems/MovieSceneRootMotionSystem.h"
 
 #include "MovieSceneRootMotionDecorationExtensions.generated.h"
 
@@ -204,10 +205,13 @@ public:
 
 /**
  * Function library for root-motion operations that require evaluating the
- * sequence in the editor (bone matching, re-centering). The mode/keep-state/
+ * sequence in the editor (bone matching, re-centering),
+ * plus the Root Transform Mode and the Show Skeleton view toggle. The keep-state/
  * loop/space/source channel defaults and the Location/Rotation offset channels
  * are NOT here; they're reached generically through
- * UMovieSceneDecorationContainerExtensions::GetDecorationChannels.
+ * UMovieSceneDecorationContainerExtensions::GetDecorationChannels. Set the mode
+ * with SetRootTransformModeAsync rather than its channel, so Sequencer shows the
+ * channels the new mode uses.
  *
  * These helpers operate against the currently-active sequencer instance
  * (ULevelSequenceEditorBlueprintLibrary::GetCurrentSequencer).
@@ -389,6 +393,29 @@ public:
 	static UE_API UAsyncFunctionResultVoid* RecenterRootTransformAsync(
 		UMovieSceneRootMotionSettingsDecoration* Settings,
 		UMovieSceneSection* Section);
+
+	/** The decoration's Root Transform Mode. Does not need an active sequencer. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Read"))
+	static UE_API EMovieSceneRootMotionTransformMode GetRootTransformMode(UMovieSceneRootMotionSettingsDecoration* Settings);
+
+	/**
+	 * Set the decoration's Root Transform Mode, as the section's Root Transform menu does, so Sequencer rebuilds the
+	 * channels the decoration shows. BoneMatch is refused: SetBoneMatchAsync sets it together with the match.
+	 * Does not need an active sequencer; completes after the editor world has ticked.
+	 */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	static UE_API UAsyncFunctionResultVoid* SetRootTransformModeAsync(UMovieSceneRootMotionSettingsDecoration* Settings, EMovieSceneRootMotionTransformMode Mode);
+
+	/**
+	 * Whether the animation mixer edit mode draws the skeleton of the section this decoration is on, as Root
+	 * Transform > Visualization > Show Skeleton does. Editor view state, not saved with the sequence.
+	 */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Read"))
+	static UE_API bool GetShowSkeleton(UMovieSceneRootMotionSettingsDecoration* Settings);
+
+	/** Show or hide the section's skeleton in the viewport. See GetShowSkeleton. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	static UE_API void SetShowSkeleton(UMovieSceneRootMotionSettingsDecoration* Settings, bool bShowSkeleton);
 
 	/**
 	 * ComputeBoneMatchDiagnostics, evaluated after the next editor world tick so edits made just before the call
