@@ -481,6 +481,19 @@ bool FDataflowCallSubGraphNode::IsValid() const
 	return SubGraphGuid.IsValid();
 }
 
+bool FDataflowCallSubGraphNode::IsInOwningGraph() const
+{
+	// False when a graph reload replaced this node with a new instance of the same Guid
+	if (TStrongObjectPtr<UDataflow> DataflowAsset = DataflowAssetWeakPtr.Pin())
+	{
+		if (const TSharedPtr<const UE::Dataflow::FGraph, ESPMode::ThreadSafe> DataflowGraph = DataflowAsset->GetDataflow())
+		{
+			return DataflowGraph->FindBaseNode(GetGuid()).Get() == this;
+		}
+	}
+	return false;
+}
+
 void FDataflowCallSubGraphNode::OnSubGraphChanged(const struct FEdGraphEditAction& InAction)
 {
 	bool bInputsChanged = false;
@@ -504,19 +517,22 @@ void FDataflowCallSubGraphNode::OnSubGraphChanged(const struct FEdGraphEditActio
 			}
 		}
 	}
-	if (bInputsChanged)
+	if ((bInputsChanged || bOutputsChanged) && IsInOwningGraph())
 	{
-		SyncInputsPropertyBagWithSubGraph();
-	}
-	if (bOutputsChanged)
-	{
-		SyncOutputsPropertyBagWithSubGraph();
+		if (bInputsChanged)
+		{
+			SyncInputsPropertyBagWithSubGraph();
+		}
+		if (bOutputsChanged)
+		{
+			SyncOutputsPropertyBagWithSubGraph();
+		}
 	}
 }
 
 void FDataflowCallSubGraphNode::OnSomeSubGraphsChanged(const UDataflow* InDataflowAsset, const FGuid& InSubGraphGuid, UE::Dataflow::ESubGraphChangedReason InReason)
 {
-	if (InSubGraphGuid == SubGraphGuid && InDataflowAsset == DataflowAssetWeakPtr)
+	if (InSubGraphGuid == SubGraphGuid && InDataflowAsset == DataflowAssetWeakPtr && IsInOwningGraph())
 	{
 		switch (InReason)
 		{
@@ -545,7 +561,7 @@ void FDataflowCallSubGraphNode::OnSubGraphLoaded(const UDataflowSubGraph& InSubG
 {
 	if (InSubGraph.GetOuter() == DataflowAssetWeakPtr.Get())
 	{
-		if (InSubGraph.GetSubGraphGuid() == SubGraphGuid)
+		if (InSubGraph.GetSubGraphGuid() == SubGraphGuid && IsInOwningGraph())
 		{
 			// Re-syncing with the loaded subgraph rebuilds the dynamic connections the graph was saved with, which must
 			// not count as a topology change (the topology Guid is saved with the graph) unless the node's links changed.

@@ -187,6 +187,7 @@ private:
 	void SyncOutputsPropertyBagWithSubGraph();
 
 	bool IsValid() const;
+	bool IsInOwningGraph() const;
 
 	UPROPERTY()
 	FGuid SubGraphGuid;

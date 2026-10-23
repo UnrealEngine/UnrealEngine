@@ -2208,7 +2208,6 @@ void UDataflowScriptingSubsystem::AddLink(UDataflow* Dataflow, const FString& Ou
 	}
 
 	FScopedTransaction Transaction(LOCTEXT("AddLink", "Link Dataflow Pins"));
-	Dataflow->Modify();
 	if (!Link(OutputPin, InputPin, TEXT("InputPinPath")))
 	{
 		Transaction.Cancel();
@@ -2297,7 +2296,6 @@ void UDataflowScriptingSubsystem::RemoveLink(UDataflow* Dataflow, const FString&
 	}
 
 	FScopedTransaction Transaction(LOCTEXT("RemoveLink", "Unlink Dataflow Pins"));
-	Dataflow->Modify();
 	EnsureSchema(OutputPin->GetOwningNode()->GetGraph())->BreakSinglePinLink(OutputPin, InputPin);
 }
 
@@ -2317,7 +2315,6 @@ int32 UDataflowScriptingSubsystem::RemoveAllLinks(UDataflow* Dataflow, const FSt
 
 	const int32 LinkCount = Pin->LinkedTo.Num();
 	FScopedTransaction Transaction(LOCTEXT("RemoveAllLinks", "Unlink Dataflow Pin"));
-	Dataflow->Modify();
 	EnsureSchema(Pin->GetOwningNode()->GetGraph())->BreakPinLinks(*Pin, /* bSendsNodeNotifcation */ true);
 	return LinkCount;
 }
