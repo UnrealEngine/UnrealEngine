@@ -499,16 +499,36 @@ namespace HordeServer.Devices
 							}
 						}
 
-						// Reserve begin/end markers
+						// Reserve begin/end markers. A member step whose block lease was deleted walks back to the Begin that owns it, so the block can be re-established.
 						string? deviceReserve;
-						if (stepNode.Annotations.TryGetValue("DeviceReserve", out deviceReserve) && String.Equals(deviceReserve, "Begin", StringComparison.OrdinalIgnoreCase))
+						int index = stepBatch.Steps.FindIndex(x => x.Id == jobStep!.Id);
+						int beginIndex = -1;
+						for (int i = index; i >= 0; i--)
 						{
-							int index = stepBatch.Steps.FindIndex(x => x.Id == jobStep!.Id);
-							for (int i = index; i < stepBatch.Steps.Count; i++)
+							INode node = graph!.Groups[stepBatch.GroupIdx].Nodes[stepBatch.Steps[i].NodeIdx];
+							if (!node.Annotations.TryGetValue("DeviceReserve", out deviceReserve))
+							{
+								continue;
+							}
+							if (String.Equals(deviceReserve, "Begin", StringComparison.OrdinalIgnoreCase))
+							{
+								beginIndex = i;
+								break;
+							}
+							// An End on an earlier step closed that block, so this step is outside it
+							if (i != index && String.Equals(deviceReserve, "End", StringComparison.OrdinalIgnoreCase))
+							{
+								break;
+							}
+						}
+
+						if (beginIndex >= 0)
+						{
+							for (int i = beginIndex; i < stepBatch.Steps.Count; i++)
 							{
 								INode node = graph!.Groups[stepBatch.GroupIdx].Nodes[stepBatch.Steps[i].NodeIdx];
 								// An end or begin starts a new reservation block
-								if (i != index && node.Annotations.TryGetValue("DeviceReserve", out deviceReserve) && (String.Equals(deviceReserve, "End", StringComparison.OrdinalIgnoreCase) || String.Equals(deviceReserve, "Begin", StringComparison.OrdinalIgnoreCase)))
+								if (i != beginIndex && node.Annotations.TryGetValue("DeviceReserve", out deviceReserve) && (String.Equals(deviceReserve, "End", StringComparison.OrdinalIgnoreCase) || String.Equals(deviceReserve, "Begin", StringComparison.OrdinalIgnoreCase)))
 								{
 									if (String.Equals(deviceReserve, "End", StringComparison.OrdinalIgnoreCase))
 									{
@@ -522,7 +542,7 @@ namespace HordeServer.Devices
 							}
 						}
 
-						reserveStepIds = reserveSteps.Select(s => s.Id).ToList();
+						reserveStepIds = reserveSteps.Select(s => s.Id).Distinct().ToList();
 					}
 				}
 				else

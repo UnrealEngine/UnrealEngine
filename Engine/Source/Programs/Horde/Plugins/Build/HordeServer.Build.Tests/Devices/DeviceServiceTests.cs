@@ -529,6 +529,21 @@ namespace HordeServer.Tests.Devices
 				if (i == 1)
 				{
 					Assert.IsFalse(reservation.InstallRequired);
+
+					// A force-deleted lease is re-established by the next member step: new reservation, install required, later steps re-join it
+					await DeviceController!.DeleteReservationV1Async(reservation.Guid, true);
+					result = await DeviceController!.CreateDeviceReservationV1Async(request);
+					reservation = ResultToValue(result);
+					Assert.IsNotNull(reservation);
+					Assert.IsTrue(reservation.InstallRequired);
+					Assert.AreNotEqual(installReservation.Guid, reservation.Guid);
+					installReservation = reservation;
+
+					// A further request from the same step re-joins the new lease
+					reservation = ResultToValue(await DeviceController!.CreateDeviceReservationV1Async(request));
+					Assert.IsNotNull(reservation);
+					Assert.IsFalse(reservation.InstallRequired);
+					Assert.AreEqual(installReservation.Guid, reservation.Guid);
 				}
 
 				if (i == 2)
@@ -577,6 +592,71 @@ namespace HordeServer.Tests.Devices
 			Assert.AreEqual(telemetry[0].Telemetry[0].StepId, GetStepId(job, "Install Build").ToString());
 			Assert.AreEqual("Install Build", telemetry[0].Telemetry[0].StepName);
 			Assert.AreEqual("Test job", telemetry[0].Telemetry[0].JobName);
+
+			// The lease re-established after the force delete is credited once, to the member step that requested it
+			List<GetTelemetryInfoResponse> allTelemetry = telemetry.SelectMany(x => x.Telemetry).ToList();
+			Assert.AreEqual(1, allTelemetry.Count(x => x.StepName == "Run Test 1"));
+		}
+
+		[TestMethod]
+		public async Task TestReservationBlockReestablishedByEndStepAsync()
+		{
+			await SetupDevicesAsync();
+			IJob job = await SetupJobAsync("DeviceReserve");
+
+			job = await StartBatchAsync(job, 1);
+			job = await RunStepAsync(job, 1, 0, JobStepOutcome.Success); // Update Version Files
+			job = await RunStepAsync(job, 1, 1, JobStepOutcome.Success); // Compile Editor
+			job = await StartBatchAsync(job, 2);
+			job = await RunStepAsync(job, 2, 0, JobStepOutcome.Success); // Compile Client
+			job = await StartBatchAsync(job, 3);
+			job = await RunStepAsync(job, 3, 0, JobStepOutcome.Success); // Cook Client
+			job = await StartBatchAsync(job, 4);
+
+			// The Begin step creates the block lease
+			JobStepId stepId = GetStepId(job, "Install Build");
+			job = await StartStepAsync(job, 4, 0);
+			LegacyCreateReservationRequest request = SetupReservationTestAsync(job, stepId: stepId, modelId: "Base");
+			GetLegacyReservationResponse installReservation = ResultToValue(await DeviceController!.CreateDeviceReservationV1Async(request));
+			Assert.IsTrue(installReservation.InstallRequired);
+			await DeviceController!.DeleteReservationV1Async(installReservation.Guid);
+			job = await FinishStepAsync(job, 4, 0, JobStepOutcome.Success);
+
+			// Members re-join it
+			for (int i = 1; i <= 2; i++)
+			{
+				stepId = GetStepId(job, $"Run Test {i}");
+				job = await StartStepAsync(job, 4, i);
+				request = SetupReservationTestAsync(job, stepId: stepId, modelId: "Base");
+				GetLegacyReservationResponse reservation = ResultToValue(await DeviceController!.CreateDeviceReservationV1Async(request));
+				Assert.IsFalse(reservation.InstallRequired);
+				Assert.AreEqual(installReservation.Guid, reservation.Guid);
+				await DeviceController!.DeleteReservationV1Async(reservation.Guid);
+				job = await FinishStepAsync(job, 4, i, JobStepOutcome.Success);
+				await DeviceService.TickForTestingAsync();
+			}
+
+			// The lease is lost before the End step runs; the End step walks back to the Begin and re-establishes it
+			await DeviceController!.DeleteReservationV1Async(installReservation.Guid, true);
+			stepId = GetStepId(job, "Run Test 3");
+			job = await StartStepAsync(job, 4, 3);
+			request = SetupReservationTestAsync(job, stepId: stepId, modelId: "Base");
+			GetLegacyReservationResponse endReservation = ResultToValue(await DeviceController!.CreateDeviceReservationV1Async(request));
+			Assert.IsTrue(endReservation.InstallRequired);
+			Assert.AreNotEqual(installReservation.Guid, endReservation.Guid);
+			await DeviceController!.DeleteReservationV1Async(endReservation.Guid);
+			job = await FinishStepAsync(job, 4, 3, JobStepOutcome.Success);
+			await DeviceService.TickForTestingAsync();
+
+			// The step after the End is outside any block
+			stepId = GetStepId(job, "Run Test 4");
+			job = await StartStepAsync(job, 4, 4);
+			request = SetupReservationTestAsync(job, stepId: stepId, modelId: "Base");
+			GetLegacyReservationResponse outsideReservation = ResultToValue(await DeviceController!.CreateDeviceReservationV1Async(request));
+			Assert.IsNull(outsideReservation.InstallRequired);
+			Assert.AreNotEqual(endReservation.Guid, outsideReservation.Guid);
+			await DeviceController!.DeleteReservationV1Async(outsideReservation.Guid);
+			await FinishStepAsync(job, 4, 4, JobStepOutcome.Success);
 		}
 
 		[TestMethod]
