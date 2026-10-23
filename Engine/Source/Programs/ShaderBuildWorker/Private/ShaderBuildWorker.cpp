@@ -25,7 +25,7 @@ public:
 		// This version must match DerivedDataBuildControllerModule.cpp.
 		// Version is not yet meaningfully derived from the shader build code,
 		// which means that it cannot yet reliably distinguish two build workers.
-		static constexpr FGuid Version(TEXT("83027356-2cf7-41ca-aba5-c81ab0ff2129"));
+		static constexpr FGuid Version("83027356-2cf7-41ca-aba5-c81ab0ff2129");
 		return Version;
 	}
 
@@ -119,5 +119,5 @@ DERIVEDDATABUILDWORKER_API extern int32 BuildWorkerMain(int32 ArgC, TCHAR* ArgV[
 
 INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 {
-	return BuildWorkerMain(ArgC, ArgV, TEXT("-Unattended -ReduceThreadUsage -CpuProfilerTrace -NoCrashReports"), TEXT("ShaderPreprocessor"));
+	return BuildWorkerMain(ArgC, ArgV, TEXT("-Unattended -ReduceThreadUsage -CpuProfilerTrace -NoCrashReports"), TEXT("*ShaderFormat*+ShaderPreprocessor"));
 }

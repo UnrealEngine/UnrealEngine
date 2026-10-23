@@ -7,6 +7,7 @@
 #include "ShaderCompiler.h"
 #include "Materials/MaterialSharedPrivate.h"
 #include "ShaderCompiler/ShaderCompilerInternal.h"
+#include "ShaderCompiler/ShaderCompilerDerivedDataBuild.h"
 #include "Materials/MaterialTracing.h"
 #include "ShaderCompilerPrivate.h"
 #include "AsyncCompilationHelpers.h"
@@ -1034,6 +1035,16 @@ FShaderCompileThreadRunnableBase* FShaderCompilingManager::LaunchRemoteShaderCom
 
 	// Check if remote compiling is allowed and find distributed controller
 	const bool bCanUseRemoteCompiling = bAllowCompilingThroughWorkers && ShaderCompiler::IsRemoteCompilingAllowed() && AllTargetPlatformSupportsRemoteShaderCompiling();
+
+#if WITH_EDITOR
+	if (bCanUseRemoteCompiling && AllowShaderCompiling() && UE::FShaderCompileDerivedDataBuildThreadRunnable::IsEnabled())
+	{
+		UE_LOGF(LogShaderCompilers, Display, "Using derived data builds for shader compilation");
+		bUseOnlyDistributedCompilationThread = true;
+		return LaunchShaderCompilingThread(MakeUnique<UE::FShaderCompileDerivedDataBuildThreadRunnable>(this), bDelayThreadExecution);
+	}
+#endif
+
 	BuildDistributionController = bCanUseRemoteCompiling ? FindRemoteCompilerController() : nullptr;
 
 	if (BuildDistributionController)

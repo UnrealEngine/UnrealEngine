@@ -52,6 +52,8 @@ class UMaterialInterface;
 class FJsonObject;
 struct FAnalyticsEventAttribute;
 
+namespace UE { class FShaderCompileDerivedDataBuildThreadRunnable; }
+
 DECLARE_LOG_CATEGORY_EXTERN(LogShaderCompilers, Log, All);
 
 bool AreShaderErrorsFatal();
@@ -1071,6 +1073,7 @@ class FShaderCompilingManager : IAssetCompilingManager
 #endif // PLATFORM_WINDOWS
 	friend class FShaderCompileDistributedThreadRunnable_Interface;
 	friend class FShaderCompileFASTBuildThreadRunnable;
+	friend class UE::FShaderCompileDerivedDataBuildThreadRunnable;
 
 public:
 	/** Get the name of the asset type this compiler handles */
