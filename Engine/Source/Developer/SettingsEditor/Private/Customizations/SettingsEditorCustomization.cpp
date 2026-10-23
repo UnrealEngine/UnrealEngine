@@ -276,6 +276,9 @@ void FSettingsEditorCustomization::CacheResetDefaultPropertyValues(const IDetail
 			// Initialize temporary object by loading the default config values
 			(*SettingsClass->ClassConstructor)(FObjectInitializer(TempDefaultObject, nullptr, InitOptions));
 
+			// Release the reserved Default__ name so later temp CDO allocations (eg. FSettingsSection::ResetDefaults) don't collide before GC
+			TempDefaultObject->Rename(nullptr, nullptr, REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
+
 			// Look into this temp object next
 			DefaultObject = TempDefaultObject;
 		}
