@@ -95,6 +95,18 @@ namespace UE::WorldTickDriver
 		return UEngine::GetEngineFrameCounter();
 	}
 
+	bool IsResimulatingFrame(const UWorld* World)
+	{
+		if (World == nullptr)
+		{
+			return false;
+		}
+
+		/** The same stand-down rules as GetSimulationFrame: a driver replaced by PIE fixed-FPS is not resimulating this world. */
+		const IWorldTickDriver* Driver = World->GetWorldTickDriver();
+		return Driver != nullptr && Driver->WantsToDriveWorld(World) && !IsStoodDownByPIEFixedFPS(GEngine ? GEngine->GetWorldContextFromWorld(World) : nullptr) && Driver->IsResimulatingFrame(World);
+	}
+
 	void TickWorldForContext(FWorldContext& Context, ELevelTick TickType, float DeltaSeconds)
 	{
 		UWorld* World = Context.World();

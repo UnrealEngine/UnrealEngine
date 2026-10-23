@@ -46,6 +46,12 @@ public:
 	{
 		return TOptional<UE::WorldTickDriver::FSimFrameType>();
 	}
+
+	/** True while the driver re-runs an already simulated frame of this world, so a system that must not repeat a side effect can stand down. */
+	virtual bool IsResimulatingFrame(const UWorld* World) const
+	{
+		return false;
+	}
 };
 
 namespace UE::WorldTickDriver
@@ -64,4 +70,7 @@ namespace UE::WorldTickDriver
 
 	/** The world's GAME SIMULATION frame, as opposed to the render/engine frame: the advancing driver's fixed-tick counter, else the engine frame counter: a different number space, which PIE fixed-FPS can tick more than once per value. Game thread only. */
 	ENGINE_API FSimFrameType GetSimulationFrame(const UWorld* World);
+
+	/** True while the world's advancing driver re-runs an already simulated frame; false with no driver. Game thread only. */
+	ENGINE_API bool IsResimulatingFrame(const UWorld* World);
 }
