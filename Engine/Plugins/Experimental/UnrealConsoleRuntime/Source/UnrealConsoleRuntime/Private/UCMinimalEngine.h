@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/Ticker.h"
 #include "Editor/EditorEngine.h"
 #include "UObject/ObjectMacros.h"
 
@@ -42,18 +43,21 @@ public:
 	//~ Begin UEngine Interface
 
 	/**
-	 * Does not call Super. Brings up the engine-loop back pointer, FURL statics, the root-set entry,
-	 * the engine and editor subsystem collections, and an EWorldType::Editor world context holding a
-	 * rooted, uninitialized UWorld.
+	 * Does not call Super. Brings up the UnrealEd editor providers, the engine-loop back pointer, FURL
+	 * statics, the root-set entry, the engine and editor subsystem collections, an EWorldType::Editor
+	 * world context holding a rooted, uninitialized UWorld, and a core ticker that services that world's
+	 * level instances.
 	 *
-	 * Note the global side effects: this registers a world context on the engine and overwrites
-	 * GWorld, because the editor scripting path reads both.
+	 * Note the global side effects: this registers a world context on the engine and overwrites GWorld,
+	 * because the editor scripting path reads both, and registers the editor providers, because
+	 * Engine-module code such as ULevelInstanceSubsystem's edit path reaches the editor through them.
 	 */
 	virtual void Init(IEngineLoop* InEngineLoop) override;
 
 	/**
-	 * Does not call Super. Broadcasts OnEnginePreExit, cleans up the editor world, and tears down both
-	 * subsystem collections. Must run before the exit purge.
+	 * Does not call Super. Removes the level-instance ticker, broadcasts OnEnginePreExit, cleans up the
+	 * editor world, tears down both subsystem collections, and unregisters the editor providers. Must
+	 * run before the exit purge.
 	 *
 	 * Not a full reversal of Init, by design: the engine object and the editor world stay rooted, the
 	 * world context stays registered and GWorld keeps pointing at it, because the stock engine leaves
@@ -64,7 +68,8 @@ public:
 
 	/**
 	 * This host has no frame loop, so there is nothing to advance, and UEditorEngine::Tick drives
-	 * a great deal the host never sets up.
+	 * a great deal the host never sets up. The one piece of it a consumer waits on - level-instance
+	 * streaming - is serviced from the core ticker instead (see Init).
 	 */
 	virtual void Tick(float DeltaSeconds, bool bIdleMode) override;
 
@@ -83,6 +88,9 @@ protected:
 
 private:
 
+	/** Services the editor world's level-instance load and unload queue, which UWorld::Tick drives in a normal editor */
+	void TickEditorWorldLevelInstances();
+
 	/**
 	 * Activates SubsystemClass in every collection of its type and returns its instance in Collection, the one being
 	 * looked up in. Returns nullptr if the class doesn't opt in, if this isn't a safe point to create it, or if it
@@ -96,4 +104,7 @@ private:
 
 	/** Set as PreExit starts; no subsystem is created on demand after that */
 	bool bSubsystemsShuttingDown = false;
+
+	/** Core-ticker registration for TickEditorWorldLevelInstances, from Init to PreExit */
+	FTSTicker::FDelegateHandle LevelInstanceTickHandle;
 };

@@ -140,7 +140,8 @@ public:
 
 	virtual FTimerManager* GetEditorTimerManager() const override
 	{
-		return GEditor ? &GEditor->GetTimerManager().Get() : nullptr;
+		// TimerManager is created by UEditorEngine::InitEditor, which an engine registering these through RegisterEditorProviders may not run
+		return GEditor && GEditor->IsTimerManagerValid() ? &GEditor->GetTimerManager().Get() : nullptr;
 	}
 };
 
@@ -231,7 +232,8 @@ public:
 	virtual int32 BeginTransaction(const FText& Description) override { return GEditor->BeginTransaction(Description); }
 	virtual int32 EndTransaction() override { return GEditor->EndTransaction(); }
 	virtual void ResetTransaction(const FText& Reason) override { GEditor->ResetTransaction(Reason); }
-	virtual bool IsObjectTransacting(const UObject* Object) const override { return GEditor->Trans->IsObjectTransacting(Object); }
+	// Trans is created by UEditorEngine::Init, which an engine registering these through RegisterEditorProviders may not run
+	virtual bool IsObjectTransacting(const UObject* Object) const override { return GEditor->Trans && GEditor->Trans->IsObjectTransacting(Object); }
 };
 
 // ---------------------------------------------------------------------------

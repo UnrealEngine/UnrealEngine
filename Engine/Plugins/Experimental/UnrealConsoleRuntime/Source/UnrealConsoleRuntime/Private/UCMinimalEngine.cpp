@@ -3,14 +3,17 @@
 #include "UCMinimalEngine.h"
 
 #include "CoreGlobals.h"
+#include "Editor/EditorProviderRegistration.h"
 #include "Engine/EngineBaseTypes.h"
 #include "Engine/World.h"
 #include "GameFramework/WorldSettings.h"
+#include "LevelInstance/LevelInstanceSubsystem.h"
 #include "Misc/CoreDelegates.h"
 #include "EditorSubsystem.h"
 #include "Subsystems/EngineSubsystem.h"
 #include "Subsystems/SubsystemCollection.h"
 #include "UnrealConsole.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 UUnrealConsoleMinimalEngine::UUnrealConsoleMinimalEngine(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -27,6 +30,14 @@ UUnrealConsoleMinimalEngine::UUnrealConsoleMinimalEngine(const FObjectInitialize
 void UUnrealConsoleMinimalEngine::Init(IEngineLoop* InEngineLoop)
 {
 	EngineLoop = InEngineLoop;
+
+	// UEditorEngine::Init registers these first thing. Engine-module code reaches the editor through
+	// them, and some of it dereferences them unchecked - ULevelInstanceSubsystem's edit path, for one.
+	// Registering only stores pointers to stateless forwarders, so boots that never edit a level pay
+	// nothing for it. What the forwarders reach is created on first use, such as the selection sets, or
+	// null-checked where only UEditorEngine::Init/InitEditor would create it, such as the transaction
+	// buffer and the timer manager.
+	UE::Editor::RegisterEditorProviders();
 
 	FURL::StaticInit();
 
@@ -59,7 +70,40 @@ void UUnrealConsoleMinimalEngine::Init(IEngineLoop* InEngineLoop)
 		/*InIVS*/ nullptr, /*bInSkipInitWorld*/ true));
 	GWorld = EditorContext.World();
 
+	// A level instance asked to load waits in ULevelInstanceSubsystem's queue for UWorld::Tick, which
+	// UEditorEngine::Tick runs on the editor world every frame. Nothing ticks a world here, so the load
+	// would never happen. The daemon and MCP loops pump the core ticker; -interactive blocks on input and
+	// does not, so loads requested there still wait. Until a level is loaded the editor world is
+	// uninitialized, so a boot that never loads one pays a world-context lookup per pump and nothing more.
+	LevelInstanceTickHandle = FTSTicker::GetCoreTicker().AddTicker(TEXT("UnrealConsoleMinimalEngine.LevelInstances"), 0.0f,
+		[WeakThis = TWeakObjectPtr<UUnrealConsoleMinimalEngine>(this)](float)
+		{
+			if (UUnrealConsoleMinimalEngine* This = WeakThis.Get())
+			{
+				This->TickEditorWorldLevelInstances();
+			}
+			return true;
+		});
+
 	bIsInitialized = true;
+}
+
+void UUnrealConsoleMinimalEngine::TickEditorWorldLevelInstances()
+{
+	// The editor context's world rather than GWorld, as in PreExit: loading a map replaces the context's
+	// world, and that is the one the level-instance tools place into. An uninitialized world has no
+	// subsystems to look up.
+	check(IsInGameThread());
+	UWorld* ContextWorld = GetEditorWorldContext().World();
+	if (!ContextWorld || !ContextWorld->IsInitialized())
+	{
+		return;
+	}
+
+	if (ULevelInstanceSubsystem* LevelInstanceSubsystem = ContextWorld->GetSubsystem<ULevelInstanceSubsystem>())
+	{
+		LevelInstanceSubsystem->Tick();
+	}
 }
 
 void UUnrealConsoleMinimalEngine::PreExit()
@@ -67,6 +111,9 @@ void UUnrealConsoleMinimalEngine::PreExit()
 	// Collections report themselves initialized until their Deinitialize finishes, and teardown code may still look
 	// subsystems up; nothing should be created on demand from here on.
 	bSubsystemsShuttingDown = true;
+
+	FTSTicker::GetCoreTicker().RemoveTicker(LevelInstanceTickHandle);
+	LevelInstanceTickHandle.Reset();
 
 	// First, exactly as UEngine::PreExit opens: anything registered for engine teardown has to run
 	// before the subsystem collections go away.
@@ -103,6 +150,10 @@ void UUnrealConsoleMinimalEngine::PreExit()
 	// global list after this engine is gone.
 	EditorSubsystemCollection.Deinitialize();
 	EngineSubsystemCollection.Deinitialize();
+
+	// Last, after every listener and subsystem above that may still reach the providers. UEditorEngine::PreExit
+	// unregisters them earlier, before Super::PreExit broadcasts OnEnginePreExit.
+	UE::Editor::UnregisterEditorProviders();
 }
 
 void UUnrealConsoleMinimalEngine::Tick(float DeltaSeconds, bool bIdleMode)
