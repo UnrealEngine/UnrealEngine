@@ -41,6 +41,9 @@
 #include "ImageCore.h"
 #include "Async/ParallelFor.h"
 #include "Containers/Ticker.h"
+#include "Internationalization/Text.h"
+#include "Math/UnrealMathUtility.h"
+#include "UObject/UnrealType.h"
 #include "Misc/ScopedSlowTask.h"
 #include "ShallowWaterCommon.h"
 #include "FFTOceanPatchSubsystem.h"
@@ -59,7 +62,10 @@
 
 #if WITH_EDITOR
 #include "Editor.h"
+#include "Framework/Notifications/NotificationManager.h"
+#include "ShallowWaterConvergenceMonitor.h"
 #include "TextureCompiler.h"
+#include "Widgets/Notifications/SNotificationList.h"
 #endif
 
 
@@ -379,6 +385,8 @@ void UShallowWaterRiverComponent::TickComponent(float DeltaTime, ELevelTick Tick
 	}
 
 #if WITH_EDITOR
+	UpdateConvergenceMonitor(DeltaTime);
+
 	// Build heightfield collision on first tick in editor (covers level load).
 	if (!bCollisionBuiltThisSession && bUseHeightfieldCollision && BakedSim != nullptr)
 	{		
@@ -1122,6 +1130,9 @@ void UShallowWaterRiverComponent::Rebuild()
 		BakedWaterSurfaceRT->ReleaseResource();
 		BakedWaterSurfaceRT = nullptr;
 	}
+
+	// The new target starts at 1x1 and Niagara resizes it, so the probe's snapshot of the old grid is meaningless.
+	ResetConvergenceMonitor();
 
 	BakedWaterSurfaceRT = NewObject<UTextureRenderTarget2D>(this, NAME_None, RF_Transient);
 	BakedWaterSurfaceRT->InitAutoFormat(1, 1);
@@ -2260,8 +2271,8 @@ void UShallowWaterRiverComponent::Bake()
 	// Validation has passed and baking is about to begin. Drive a modal progress
 	// dialog through the bake phases below. Bake() runs synchronously on the game
 	// thread, so EnterProgressFrame is what pumps Slate to repaint the bar.
-	constexpr float TotalSteps = 6.0f;
-	FScopedSlowTask BakeTask(TotalSteps, NSLOCTEXT("ShallowWaterRiver", "BakeRiverTask", "Baking shallow water river..."));
+	constexpr float TotalBakeTaskSteps = 7.0f;
+	FScopedSlowTask BakeTask(TotalBakeTaskSteps, NSLOCTEXT("ShallowWaterRiver", "BakeRiverTask", "Baking shallow water river..."));
 	BakeTask.MakeDialog(); // No cancel button: bake mutates textures/collision/water bodies as an atomic unit.
 
 	BakeTask.EnterProgressFrame(1.0f, NSLOCTEXT("ShallowWaterRiver", "BakePhaseTextures", "Preparing simulation textures..."));
@@ -2426,6 +2437,104 @@ void UShallowWaterRiverComponent::Bake()
 		{
 			CurrWaterBodyComponent->SetBakedShallowWaterSimulation(BakedSim);
 			CurrWaterBodyComponent->PostEditChange();
+		}
+	}
+
+	BakeTask.EnterProgressFrame(1.0f, NSLOCTEXT("ShallowWaterRiver", "BakePhaseRenderState", "Switching to baked rendering..."));
+
+	// Staying in a live state would keep the sim running and restart it on the next rebuild, hiding what was just
+	// baked. Rebuild() binds the new baked textures into the Niagara system and UpdateRenderState() rebinds the water
+	// body materials. Deliberately not the PostEditChangeProperty path: its ReregisterComponent() runs OnUnregister(),
+	// which destroys the heightfield collision BuildCollision() just created, and nothing would recreate it.
+	// Modify() dirties the package so the new state saves; the bake itself is not undoable.
+	Modify();
+	RenderState = EShallowWaterRenderState::WaterComponentWithBakedSim;
+	bRenderStateTickInitialize = false;
+	Rebuild();
+	UpdateRenderState();
+
+	// The tick does not retry Rebuild() in a baked state, so a bail-out here would leave Niagara's secondary effects
+	// reading the previous bake with nothing to say so.
+	if (!bIsInitialized)
+	{
+		UE_LOGF(LogShallowWater, Warning, "UShallowWaterRiverComponent::Bake() - Rebuild() did not complete after baking; the new baked textures are not bound to the Niagara system. Press Reset or re-select the Render State.");
+	}
+}
+
+void UShallowWaterRiverComponent::ResetConvergenceMonitor()
+{
+	if (ConvergenceMonitor.IsValid())
+	{
+		ConvergenceMonitor->Reset();
+	}
+
+	ConvergenceVelocityResidual = 0.f;
+	ConvergenceDepthResidual = 0.f;
+	ConvergenceChange = 0.f;
+	ConvergenceElapsedTime = 0.f;
+	bConverged = false;
+}
+
+bool UShallowWaterRiverComponent::IsConvergenceMonitorActive() const
+{
+	// PIE copies of a live river tick too; readbacks and "ready to bake" toasts there would only be noise.
+	const UWorld* World = GetWorld();
+	return bMonitorConvergence && IsLiveSimRenderState() && World != nullptr && !World->IsGameWorld();
+}
+
+void UShallowWaterRiverComponent::UpdateConvergenceMonitor(float DeltaTime)
+{
+	if (!IsConvergenceMonitorActive())
+	{
+		if (ConvergenceMonitor.IsValid())
+		{
+			ResetConvergenceMonitor();
+			ConvergenceMonitor.Reset();
+		}
+		return;
+	}
+
+	if (!bIsInitialized || RiverSimSystem == nullptr || BakedWaterSurfaceRT == nullptr)
+	{
+		return;
+	}
+
+	FTextureRenderTargetResource* SimGridResource = BakedWaterSurfaceRT->GameThread_GetRenderTargetResource();
+	if (SimGridResource == nullptr)
+	{
+		return;
+	}
+
+	if (!ConvergenceMonitor.IsValid())
+	{
+		ConvergenceMonitor = MakeShared<FShallowWaterConvergenceMonitor>();
+	}
+
+	FShallowWaterConvergenceSettings Settings;
+	Settings.SampleIntervalSeconds = ConvergenceSampleInterval;
+	Settings.PlateauWindowSeconds = ConvergencePlateauWindow;
+	Settings.PlateauTolerance = ConvergencePlateauTolerance;
+	Settings.SamplesRequired = ConvergenceSamplesRequired;
+
+	// Paused time does not advance the sim, so it must not count toward the sample interval or the windows.
+	ConvergenceMonitor->Update(SimGridResource, RiverSimSystem->IsPaused() ? 0.f : DeltaTime, Settings);
+
+	const FShallowWaterConvergenceState& State = ConvergenceMonitor->GetState();
+	ConvergenceVelocityResidual = State.VelocityResidual;
+	ConvergenceDepthResidual = State.DepthResidual;
+	ConvergenceChange = State.Change;
+	ConvergenceElapsedTime = State.ElapsedSeconds;
+	bConverged = State.bConverged;
+
+	// Several results can land in one update after a hitch; don't announce a convergence a later one already undid.
+	if (ConvergenceMonitor->HasJustConverged() && bConverged)
+	{
+		FNotificationInfo Info(FText::Format(NSLOCTEXT("ShallowWaterRiver", "ConvergedNotification", "Shallow water river converged after {0}s. Ready to bake."), FText::AsNumber(FMath::RoundToInt(ConvergenceElapsedTime))));
+		Info.ExpireDuration = 8.0f;
+		Info.bUseSuccessFailIcons = true;
+		if (TSharedPtr<SNotificationItem> Notification = FSlateNotificationManager::Get().AddNotification(Info))
+		{
+			Notification->SetCompletionState(SNotificationItem::CS_Success);
 		}
 	}
 }

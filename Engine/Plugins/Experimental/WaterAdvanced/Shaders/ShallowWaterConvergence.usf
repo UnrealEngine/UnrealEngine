@@ -1,0 +1,66 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "/Engine/Private/Common.ush"
+
+// Sim grid layout: R=height, G=depth, B=velX, A=velY.
+Texture2D<float4> CurrentGrid;
+Texture2D<float4> PreviousGrid;
+// Two entries per group: [2g] = (union wet texel count, sum |delta velocity|, sum |delta depth|, sum depth) and
+// [2g+1] = (sum speed, non-finite texel count, current wet texel count, unused). The deltas are summed over texels
+// wet in either snapshot; depth and speed are the current snapshot's, so they pair with the current wet count.
+RWStructuredBuffer<float4> OutPartials;
+int2 GridSize;
+int NumGroupsX;
+float WetDepthThreshold;
+
+groupshared float4 GroupChangeSums[THREADGROUP_SIZE * THREADGROUP_SIZE];
+groupshared float4 GroupStateSums[THREADGROUP_SIZE * THREADGROUP_SIZE];
+
+// The CPU adds the few thousand partials in double precision, which avoids float accumulation error over ~1M texels.
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID, uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
+{
+	float4 ChangeSums = 0;
+	float4 StateSums = 0;
+
+	if (all(int2(DispatchThreadId.xy) < GridSize))
+	{
+		const float4 Current = CurrentGrid.Load(int3(DispatchThreadId.xy, 0));
+		const float4 Previous = PreviousGrid.Load(int3(DispatchThreadId.xy, 0));
+
+		// A single NaN would otherwise poison the whole group's partial and, through it, every sample. Common.ush's
+		// IsFinite tests the bit pattern, which fast-math cannot optimize away like isnan/isinf.
+		if (!all(IsFinite(Current)) || !all(IsFinite(Previous)))
+		{
+			StateSums.y = 1.0f;
+		}
+		// Wet in either snapshot, so a moving shoreline registers as change rather than being masked out.
+		else if (Current.y > WetDepthThreshold || Previous.y > WetDepthThreshold)
+		{
+			ChangeSums = float4(1.0f, length(Current.zw - Previous.zw), abs(Current.y - Previous.y), Current.y);
+			StateSums.x = length(Current.zw);
+			StateSums.z = (Current.y > WetDepthThreshold) ? 1.0f : 0.0f;
+		}
+	}
+
+	GroupChangeSums[GroupIndex] = ChangeSums;
+	GroupStateSums[GroupIndex] = StateSums;
+	GroupMemoryBarrierWithGroupSync();
+
+	for (uint Stride = (THREADGROUP_SIZE * THREADGROUP_SIZE) / 2; Stride > 0; Stride >>= 1)
+	{
+		if (GroupIndex < Stride)
+		{
+			GroupChangeSums[GroupIndex] += GroupChangeSums[GroupIndex + Stride];
+			GroupStateSums[GroupIndex] += GroupStateSums[GroupIndex + Stride];
+		}
+		GroupMemoryBarrierWithGroupSync();
+	}
+
+	if (GroupIndex == 0)
+	{
+		const uint PartialIndex = PARTIALS_PER_GROUP * (GroupId.y * NumGroupsX + GroupId.x);
+		OutPartials[PartialIndex] = GroupChangeSums[0];
+		OutPartials[PartialIndex + 1] = GroupStateSums[0];
+	}
+}

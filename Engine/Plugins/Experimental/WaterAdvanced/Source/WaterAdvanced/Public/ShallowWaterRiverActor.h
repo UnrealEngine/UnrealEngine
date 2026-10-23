@@ -14,6 +14,7 @@
 #include "Chaos/HeightField.h"
 #include "PhysicsEngine/BodyInstance.h"
 #include "Physics/PhysicsInterfaceCore.h"
+#include "Templates/SharedPointer.h"
 #include "ShallowWaterRiverActor.generated.h"
 
 #define UE_API WATERADVANCED_API
@@ -26,6 +27,7 @@ class ALandscape;
 class UBodySetup;
 class UWaterBodyComponent;
 class UMaterialInterface;
+class FShallowWaterConvergenceMonitor;
 
 UENUM(BlueprintType)
 enum EShallowWaterRenderState : int
@@ -216,6 +218,56 @@ public:
 	UPROPERTY(VisibleAnywhere, AdvancedDisplay, Category = "Shallow Water")
 	float BakedVelocityMaxSpeed = 0.f;
 
+	// Convergence monitor (live sim only; measured on the GPU with a non-blocking readback)
+
+	/** Watch the live sim and notify when it has settled to a steady state, so you know when it is ready to bake. */
+	UPROPERTY(EditAnywhere, Category = "Shallow Water|Convergence")
+	bool bMonitorConvergence = true;
+
+	/** Seconds (excluding paused time) between the snapshots compared. Longer intervals average out slow waves at the cost of latency. */
+	UPROPERTY(EditAnywhere, Category = "Shallow Water|Convergence", meta = (EditCondition = "bMonitorConvergence", ClampMin = "0.05", Units = "s"))
+	float ConvergenceSampleInterval = 0.5f;
+
+	/** Converged when the sim has stopped changing: the median over the most recent window is compared with the
+	 *  median over the window before it, for the residuals (texel-level churn) and for the bulk state (mean depth,
+	 *  mean speed, wet area). A steady river keeps a residual floor from rapids and ripples, so the residual test
+	 *  looks for a plateau rather than a small absolute value; the bulk-state test catches a river still filling or
+	 *  speeding up at a steady rate underneath that churn. Longer windows reject slower drifts at the cost of
+	 *  reporting later. Never shorter than three sample intervals. */
+	UPROPERTY(EditAnywhere, Category = "Shallow Water|Convergence", meta = (EditCondition = "bMonitorConvergence", ClampMin = "1.0", Units = "s"))
+	float ConvergencePlateauWindow = 5.0f;
+
+	/** Largest relative change between the two windows that still counts as a plateau (0.05 = 5%). Watch Change
+	 *  while the sim settles to see where this river levels off. */
+	UPROPERTY(EditAnywhere, Category = "Shallow Water|Convergence", meta = (EditCondition = "bMonitorConvergence", ClampMin = "0.001", ClampMax = "1.0"))
+	float ConvergencePlateauTolerance = 0.05f;
+
+	/** Consecutive samples the plateau test must pass before convergence is reported. */
+	UPROPERTY(EditAnywhere, Category = "Shallow Water|Convergence", meta = (EditCondition = "bMonitorConvergence", ClampMin = "1"))
+	int32 ConvergenceSamplesRequired = 4;
+
+	/** Latest mean |delta velocity| per wet texel per second. */
+	UPROPERTY(VisibleAnywhere, Transient, Category = "Shallow Water|Convergence", meta = (Units = "cm/s^2"))
+	float ConvergenceVelocityResidual = 0.f;
+
+	/** Latest mean |delta depth| per wet texel per second. In water several meters deep the grid's half-float
+	 *  quantization dominates this value; the plateau test is unaffected. */
+	UPROPERTY(VisibleAnywhere, Transient, Category = "Shallow Water|Convergence", meta = (Units = "cm/s"))
+	float ConvergenceDepthResidual = 0.f;
+
+	/** Largest relative change between the two plateau windows across the residuals and the bulk state. */
+	UPROPERTY(VisibleAnywhere, Transient, Category = "Shallow Water|Convergence", meta = (DisplayName = "Convergence Change"))
+	float ConvergenceChange = 0.f;
+
+	/** Seconds (excluding paused time) since the sim last (re)started. */
+	UPROPERTY(VisibleAnywhere, Transient, Category = "Shallow Water|Convergence", meta = (Units = "s"))
+	float ConvergenceElapsedTime = 0.f;
+
+	/** Set once the plateau test has passed Convergence Samples Required times in a row; cleared when the sim is
+	 *  rebuilt or the change climbs back above twice the tolerance. */
+	UPROPERTY(VisibleAnywhere, Transient, Category = "Shallow Water|Convergence")
+	bool bConverged = false;
+
 	//UPROPERTY(EditAnywhere, Category = "Shallow Water")
 	//TObjectPtr<UTexture2D> SignedDistanceToSplineTexture;
 
@@ -362,6 +414,12 @@ public:
 			|| RenderState == EShallowWaterRenderState::WaterComponentWithLiveSim;
 	}
 
+#if WITH_EDITOR
+	/** True while the convergence monitor is running for this river: monitoring enabled, live sim, editor world
+	 *  (not PIE). The details panel keys the Bake button color and the unconverged-bake prompt off this. */
+	UE_API bool IsConvergenceMonitorActive() const;
+#endif
+
 	/** Binds the sim textures and decode scalars the water materials sample. When bLiveSim is set, the
 	 *  running simulation's render targets are bound in place of the baked textures; the material selects
 	 *  the matching decode through its "LiveSim" static switch. */
@@ -486,6 +544,16 @@ protected:
 
 	UPROPERTY(BlueprintReadOnly, VisibleDefaultsOnly, Category = "Shallow Water")
 	TObjectPtr<UBakedShallowWaterSimulationComponent> BakedSim;
+
+#if WITH_EDITOR
+	/** Feeds the convergence monitor one frame and mirrors its state into the Convergence properties. */
+	void UpdateConvergenceMonitor(float DeltaTime);
+
+	/** Forget all convergence state. Call whenever the sim restarts or its inputs change. */
+	void ResetConvergenceMonitor();
+
+	TSharedPtr<FShallowWaterConvergenceMonitor> ConvergenceMonitor;
+#endif
 
 	UE_API bool QueryWaterAtSplinePoint(TSoftObjectPtr<AWaterBody> WaterBody, int SplinePoint, FVector& OutPos, FVector& OutTangent, float& OutWidth, float& OutDepth);
 	UE_API void ConvertToVirtualTextures();

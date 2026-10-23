@@ -6,6 +6,7 @@
 #include "CoreMinimal.h"
 #include "IDetailCustomization.h"
 #include "Input/Reply.h"
+#include "Styling/SlateColor.h"
 //#include "ShallowWaterRiverDetails.generated.h"
 
 class UShallowWaterRiverComponent;
@@ -37,6 +38,13 @@ protected:
 	/** Bake() reads back the running simulation and self-rejects outside a live sim render state (LiveSim or
 	 *  WaterComponentWithLiveSim); this greys the button to match. */
 	bool CanBake() const;
+
+	/** Red until the convergence monitor reports a steady state, then green. Default button color when the
+	 *  monitor is off or the river is not running a live sim, since there is nothing to report. */
+	FSlateColor GetBakeButtonColor() const;
+
+	/** Explains the button color while the convergence monitor is active. */
+	FText GetBakeButtonToolTip() const;
 
 	/** "Paint Inputs" when idle, "Stop Painting" while the paint mode is active. */
 	FText GetPaintButtonText() const;

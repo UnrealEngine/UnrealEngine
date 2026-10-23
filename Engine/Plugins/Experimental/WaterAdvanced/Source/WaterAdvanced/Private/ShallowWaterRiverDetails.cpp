@@ -10,6 +10,8 @@
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Layout/SBox.h"
 #include "Styling/AppStyle.h"
+#include "Styling/StyleColors.h"
+#include "Misc/MessageDialog.h"
 #include "PropertyEditorModule.h"
 #include "Modules/ModuleManager.h"
 #include "Widgets/Input/SButton.h"
@@ -136,7 +138,8 @@ void FShallowWaterRiverDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 					SNew(SButton)
 					.OnClicked(this, &FShallowWaterRiverDetails::OnBakeSelectedSystem)
 					.IsEnabled(this, &FShallowWaterRiverDetails::CanBake)
-					.ToolTipText(LOCTEXT("BakeSystemButtonTooltip", "Bakes the river system. Requires a live sim render state. Disabled while painting inputs."))
+					.ButtonColorAndOpacity(this, &FShallowWaterRiverDetails::GetBakeButtonColor)
+					.ToolTipText(this, &FShallowWaterRiverDetails::GetBakeButtonToolTip)
 					.HAlign(HAlign_Center)
 					[
 						SNew(STextBlock)
@@ -220,6 +223,36 @@ bool FShallowWaterRiverDetails::CanBake() const
 		&& (RiverComponent == nullptr || RiverComponent->IsLiveSimRenderState());
 }
 
+/** Null-tolerant wrapper: the customized component can be gone while the panel is still being polled. */
+static bool IsConvergenceMonitorActive(const UShallowWaterRiverComponent* RiverComponent)
+{
+	return RiverComponent != nullptr && RiverComponent->IsConvergenceMonitorActive();
+}
+
+FSlateColor FShallowWaterRiverDetails::GetBakeButtonColor() const
+{
+	const UShallowWaterRiverComponent* RiverComponent = Component.Get();
+	if (!IsConvergenceMonitorActive(RiverComponent))
+	{
+		return FLinearColor::White;
+	}
+
+	return RiverComponent->bConverged ? FStyleColors::AccentGreen : FStyleColors::AccentRed;
+}
+
+FText FShallowWaterRiverDetails::GetBakeButtonToolTip() const
+{
+	const UShallowWaterRiverComponent* RiverComponent = Component.Get();
+	if (!IsConvergenceMonitorActive(RiverComponent))
+	{
+		return LOCTEXT("BakeSystemButtonTooltip", "Bakes the river system and switches the Render State to Water Component With Baked Sim. Requires a live sim render state. Disabled while painting inputs.");
+	}
+
+	return RiverComponent->bConverged
+		? LOCTEXT("BakeSystemButtonTooltipConverged", "Bakes the river system. The simulation has converged and is ready to bake.")
+		: LOCTEXT("BakeSystemButtonTooltipNotConverged", "Bakes the river system. The simulation has not converged yet; baking now captures a transient state.");
+}
+
 /** The live render state Reset should land in, per the river's Reset Uses Waterbody Rendering flag. */
 static EShallowWaterRenderState ResetRenderStateFor(const UShallowWaterRiverComponent* RiverComponent)
 {
@@ -287,6 +320,8 @@ FReply FShallowWaterRiverDetails::OnBakeSelectedSystem()
 
 	const TArray< TWeakObjectPtr<UObject> >& SelectedObjects = Builder->GetSelectedObjects();
 
+	// Weak: the confirmation dialog below pumps the editor before anything is baked.
+	TArray<TWeakObjectPtr<UShallowWaterRiverComponent>> ComponentsToBake;
 	for (int32 Idx = 0; Idx < SelectedObjects.Num(); ++Idx)
 	{
 		if (SelectedObjects[Idx].IsValid())
@@ -299,7 +334,7 @@ FReply FShallowWaterRiverDetails::OnBakeSelectedSystem()
 					{
 						if (UShallowWaterRiverComponent* ShallowWaterComponent = Cast<UShallowWaterRiverComponent>(AC))
 						{
-							ShallowWaterComponent->Bake();
+							ComponentsToBake.Add(ShallowWaterComponent);
 							break;
 						}
 					}
@@ -307,9 +342,53 @@ FReply FShallowWaterRiverDetails::OnBakeSelectedSystem()
 			}
 			else if (UShallowWaterRiverComponent* ShallowWaterComponent = Cast<UShallowWaterRiverComponent>(SelectedObjects[Idx].Get()))
 			{
-				ShallowWaterComponent->Bake();
+				ComponentsToBake.Add(ShallowWaterComponent);
 			}
+		}
+	}
 
+	int32 NumUnconverged = 0;
+	for (const TWeakObjectPtr<UShallowWaterRiverComponent>& WeakComponent : ComponentsToBake)
+	{
+		const UShallowWaterRiverComponent* ShallowWaterComponent = WeakComponent.Get();
+		if (IsConvergenceMonitorActive(ShallowWaterComponent) && !ShallowWaterComponent->bConverged)
+		{
+			++NumUnconverged;
+		}
+	}
+
+	if (NumUnconverged > 0)
+	{
+		FText Message;
+		if (ComponentsToBake.Num() == 1)
+		{
+			const UShallowWaterRiverComponent* ShallowWaterComponent = ComponentsToBake[0].Get();
+			Message = FText::Format(
+				LOCTEXT("BakeUnconvergedSingle", "The river simulation has not converged yet (velocity residual {0} cm/s^2, depth residual {1} cm/s). Baking now captures a transient state.\n\nBake anyway?"),
+				FText::AsNumber(ShallowWaterComponent->ConvergenceVelocityResidual),
+				FText::AsNumber(ShallowWaterComponent->ConvergenceDepthResidual));
+		}
+		else
+		{
+			Message = FText::Format(
+				LOCTEXT("BakeUnconvergedMulti", "{0} of {1} selected river simulations have not converged yet. Baking now captures a transient state.\n\nBake anyway?"),
+				NumUnconverged,
+				ComponentsToBake.Num());
+		}
+
+		if (FMessageDialog::Open(EAppMsgType::YesNo, Message, LOCTEXT("BakeUnconvergedTitle", "Simulation Not Converged")) != EAppReturnType::Yes)
+		{
+			return FReply::Handled();
+		}
+	}
+
+	// Bake() pumps Slate through its progress dialog and broadcasts property changes on the water bodies, either of
+	// which can refresh the details view and destroy this customization, so nothing after this loop may touch members.
+	for (const TWeakObjectPtr<UShallowWaterRiverComponent>& WeakComponent : ComponentsToBake)
+	{
+		if (UShallowWaterRiverComponent* ShallowWaterComponent = WeakComponent.Get())
+		{
+			ShallowWaterComponent->Bake();
 		}
 	}
 
