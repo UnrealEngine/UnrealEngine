@@ -24,7 +24,7 @@ TEST_SKELETAL_ANIMATION_LOOPING_IMPL()
 }
 
 #if WITH_EDITOR
-#if WITH_AUTOMATION_WORKER
+#if WITH_AUTOMATION_WORKER && WITH_DEV_AUTOMATION_TESTS
 
 namespace FEntityTest
 {
@@ -858,5 +858,5 @@ void FSkeletalAnimation_Easing::Define()
 
 } // end namespace FEntityTest
 
-#endif // #if WITH_AUTOMATION_WORKER
+#endif // #if WITH_AUTOMATION_WORKER && WITH_DEV_AUTOMATION_TESTS
 #endif // #if WITH_EDITOR
