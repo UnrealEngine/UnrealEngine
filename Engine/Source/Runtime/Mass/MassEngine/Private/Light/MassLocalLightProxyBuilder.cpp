@@ -9,10 +9,27 @@
 #include "Light/MassEngineLightFragments.h"
 #include "Light/MassEngineLightUtils.h"
 #include "LightSceneDesc.h"
-#include "PointLightSceneProxy.h"
-#include "RectLightSceneProxy.h"
+#include "SceneInterface.h"
+#include "SceneProxies/LegacySceneProxyFactory.h"
 #include "SceneTypes.h"
-#include "SpotLightSceneProxy.h"
+
+namespace UE::MassEngine::Light::Private
+{
+	FLightSceneProxy* CreateLegacySceneProxy(ILegacySceneProxyFactory& LegacyFactory, const FPointLightSceneProxyDesc& Desc)
+	{
+		return LegacyFactory.CreatePointLightSceneProxy(Desc);
+	}
+
+	FLightSceneProxy* CreateLegacySceneProxy(ILegacySceneProxyFactory& LegacyFactory, const FSpotLightSceneProxyDesc& Desc)
+	{
+		return LegacyFactory.CreateSpotLightSceneProxy(Desc);
+	}
+
+	FLightSceneProxy* CreateLegacySceneProxy(ILegacySceneProxyFactory& LegacyFactory, const FRectLightSceneProxyDesc& Desc)
+	{
+		return LegacyFactory.CreateRectLightSceneProxy(Desc);
+	}
+}
 
 //----------------------------------------------------------------------//
 // FMassLocalLightProxyBuilder
@@ -69,8 +86,8 @@ bool FMassLocalLightProxyBuilder::TryBuildRadianceUpdate(FLightSceneProxy* LiveS
 //----------------------------------------------------------------------//
 // TMassLocalLightProxyBuilder
 //----------------------------------------------------------------------//
-template <typename TComponent, typename TDesc, typename TProxy, ELightComponentType InLightType>
-TMassLocalLightProxyBuilder<TComponent, TDesc, TProxy, InLightType>::TMassLocalLightProxyBuilder()
+template <typename TComponent, typename TDesc, ELightComponentType InLightType>
+TMassLocalLightProxyBuilder<TComponent, TDesc, InLightType>::TMassLocalLightProxyBuilder()
 {
 	// The class default object has no owner, world or scene,
 	// and every BuildSceneProxyDesc overload guards those lookups.
@@ -89,23 +106,24 @@ TMassLocalLightProxyBuilder<TComponent, TDesc, TProxy, InLightType>::TMassLocalL
 	Desc.bSelected = false;
 }
 
-template <typename TComponent, typename TDesc, typename TProxy, ELightComponentType InLightType>
-FLightSceneProxy* TMassLocalLightProxyBuilder<TComponent, TDesc, TProxy, InLightType>::CreateSceneProxy()
+template <typename TComponent, typename TDesc, ELightComponentType InLightType>
+FLightSceneProxy* TMassLocalLightProxyBuilder<TComponent, TDesc, InLightType>::CreateSceneProxy()
 {
 	checkf(Desc.SceneInterface && Desc.LightComponentId.IsValid(), TEXT("The create pass sets the scene and the light id before constructing a proxy"));
-	return new TProxy(Desc);
+	ILegacySceneProxyFactory* LegacyFactory = Desc.SceneInterface->GetLegacySceneProxyFactory();
+	return LegacyFactory ? UE::MassEngine::Light::Private::CreateLegacySceneProxy(*LegacyFactory, Desc) : nullptr;
 }
 
-template <typename TComponent, typename TDesc, typename TProxy, ELightComponentType InLightType>
-void TMassLocalLightProxyBuilder<TComponent, TDesc, TProxy, InLightType>::RefreshDesc(const FMassLightFragment& LightFragment
+template <typename TComponent, typename TDesc, ELightComponentType InLightType>
+void TMassLocalLightProxyBuilder<TComponent, TDesc, InLightType>::RefreshDesc(const FMassLightFragment& LightFragment
 	, const FMassLightRadianceFragment& RadianceFragment, const FMassLightInfluenceFragment& InfluenceFragment, const FMassLightAssetsFragment* AssetsFragment)
 {
 	UE::MassEngine::Light::ApplyLightFragments(LightFragment, RadianceFragment, InfluenceFragment, AssetsFragment, Desc);
 }
 
-template struct TMassLocalLightProxyBuilder<UPointLightComponent, FPointLightSceneProxyDesc, FPointLightSceneProxy, LightType_Point>;
-template struct TMassLocalLightProxyBuilder<USpotLightComponent, FSpotLightSceneProxyDesc, FSpotLightSceneProxy, LightType_Spot>;
-template struct TMassLocalLightProxyBuilder<URectLightComponent, FRectLightSceneProxyDesc, FRectLightSceneProxy, LightType_Rect>;
+template struct TMassLocalLightProxyBuilder<UPointLightComponent, FPointLightSceneProxyDesc, LightType_Point>;
+template struct TMassLocalLightProxyBuilder<USpotLightComponent, FSpotLightSceneProxyDesc, LightType_Spot>;
+template struct TMassLocalLightProxyBuilder<URectLightComponent, FRectLightSceneProxyDesc, LightType_Rect>;
 
 //----------------------------------------------------------------------//
 // UE::MassEngine::Light

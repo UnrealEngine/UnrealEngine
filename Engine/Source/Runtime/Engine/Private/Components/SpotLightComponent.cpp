@@ -5,8 +5,7 @@
 #include "UObject/ConstructorHelpers.h"
 #include "Engine/Texture2D.h"
 #include "Lights/LightUnitConversion.h"
-#include "PointLightSceneProxy.h"
-#include "SpotLightSceneProxy.h"
+#include "SceneProxies/LegacySceneProxyFactory.h"
 #include "UObject/UnrealType.h"
 #include "SceneInterface.h"
 #include "SceneView.h"
@@ -137,7 +136,11 @@ FLightSceneProxy* USpotLightComponent::CreateSceneProxy() const
 {
 	if (IsSpotLightSupported(this) && !IsPSOPrecaching())
 	{
-		return new FSpotLightSceneProxy(this);
+		const FSpotLightSceneProxyDesc Desc = BuildSceneProxyDesc(*this);
+		if (ILegacySceneProxyFactory* LegacyFactory = Desc.SceneInterface ? Desc.SceneInterface->GetLegacySceneProxyFactory() : nullptr)
+		{
+			return LegacyFactory->CreateSpotLightSceneProxy(Desc);
+		}
 	}
 	return nullptr;
 }

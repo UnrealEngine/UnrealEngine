@@ -19,6 +19,7 @@ class IAnimBankTransformProvider;
 class IAnimSequenceTransformProvider;
 class ISkinningSceneExtension;
 class IAnimRuntimeTransformProvider;
+class ILegacySceneProxyFactory;
 class FArchive;
 class FFloat16Color;
 class FInstanceCullingManager;
@@ -240,6 +241,15 @@ public:
 	 * @param InLights - lights to add
 	 */
 	virtual void BatchAddInvisibleLights(TArrayView<FLightSceneDesc> InLights) = 0;
+
+	/**
+	 * Transitional factory for the built-in scene proxies, for owners that still hold a proxy pointer.
+	 * Null when the scene never renders, in which case the owner creates no proxy.
+	 */
+	virtual ILegacySceneProxyFactory* GetLegacySceneProxyFactory()
+	{
+		return nullptr;
+	}
 
 	virtual void SetSkyLight(FSkyLightSceneProxy* Light) = 0;
 	virtual void DisableSkyLight(FSkyLightSceneProxy* Light) = 0;

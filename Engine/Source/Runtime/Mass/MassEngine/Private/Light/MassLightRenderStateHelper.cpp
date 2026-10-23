@@ -111,9 +111,12 @@ EMassRenderStateCreateResult FMassLightRenderStateHelper::TryCreateRenderState(F
 	Desc.SceneInterface = LightContext->GetScene();
 	Desc.LightComponentId = LightComponentId;
 
-	// The scene stamps this transform onto the proxy inside BatchAddLights, and removal later keys on the proxy alone.
 	SceneProxy = Builder->CreateSceneProxy();
-	LightContext->Add(FLightSceneDesc{ .Transform = GetTransform(), .SceneProxy = SceneProxy });
+	if (SceneProxy)
+	{
+		// The scene stamps this transform onto the proxy inside BatchAddLights, and removal later keys on the proxy alone.
+		LightContext->Add(FLightSceneDesc{ .Transform = GetTransform(), .SceneProxy = SceneProxy });
+	}
 	return EMassRenderStateCreateResult::Done;
 }
 

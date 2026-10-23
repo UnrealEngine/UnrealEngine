@@ -64,6 +64,7 @@
 #endif
 #include "OIT/OIT.h"
 #include "GPUScene.h"
+#include "LegacySceneProxyFactory.h"
 #include "RayTracingMeshDrawCommands.h"
 #include "TextureLayout.h"
 #include "PrimitiveSceneInfo.h"
@@ -857,6 +858,10 @@ public:
 	virtual void BatchAddLights(TArrayView<FLightSceneDesc> InLights) override;
 	virtual void BatchAddInvisibleLights(TArrayView<FLightSceneDesc> InLights) override;
 	virtual void BatchRemoveLights(TArrayView<FLightSceneDesc> InLights) override;
+	virtual ILegacySceneProxyFactory* GetLegacySceneProxyFactory() override
+	{
+		return &LegacySceneProxyFactory;
+	}
 	virtual void SetSkyLight(FSkyLightSceneProxy* Light) override;
 	virtual void DisableSkyLight(FSkyLightSceneProxy* Light) override;
 	virtual bool HasSkyLightRequiringLightingBuild() const override;
@@ -1430,6 +1435,8 @@ private:
 #endif
 
 	FSceneLightInfoUpdates *SceneLightInfoUpdates;
+
+	FLegacySceneProxyFactory LegacySceneProxyFactory;
 
 	/** Bit mask of debug request flags for all the views in PersistentViewStateUniqueIDs. */
 	uint64 PersistentViewStateDebugFlags;

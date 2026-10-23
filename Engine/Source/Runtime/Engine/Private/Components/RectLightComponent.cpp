@@ -6,9 +6,9 @@
 #include "Lights/LightUnitConversion.h"
 #include "Logging/MessageLog.h"
 #include "Misc/UObjectToken.h"
-#include "RectLightSceneProxy.h"
 #include "RenderUtils.h"
 #include "SceneInterface.h"
+#include "SceneProxies/LegacySceneProxyFactory.h"
 #include "SceneView.h"
 #include "UObject/ConstructorHelpers.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
@@ -113,7 +113,11 @@ FLightSceneProxy* URectLightComponent::CreateSceneProxy() const
 {
 	if (!IsPSOPrecaching())
 	{
-		return new FRectLightSceneProxy(this);
+		const FRectLightSceneProxyDesc Desc = BuildSceneProxyDesc(*this);
+		if (ILegacySceneProxyFactory* LegacyFactory = Desc.SceneInterface ? Desc.SceneInterface->GetLegacySceneProxyFactory() : nullptr)
+		{
+			return LegacyFactory->CreateRectLightSceneProxy(Desc);
+		}
 	}
 	return nullptr;
 }

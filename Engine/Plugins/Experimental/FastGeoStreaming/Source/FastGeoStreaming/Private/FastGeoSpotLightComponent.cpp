@@ -2,7 +2,8 @@
 
 #include "FastGeoSpotLightComponent.h"
 #include "Components/SpotLightComponent.h"
-#include "SpotLightSceneProxy.h"
+#include "SceneInterface.h"
+#include "SceneProxies/LegacySceneProxyFactory.h"
 #include "SpotLightSceneProxyDesc.h"
 
 const FFastGeoElementType FFastGeoSpotLightComponent::Type(&FFastGeoPointLightComponentBase::Type);
@@ -26,5 +27,6 @@ void FFastGeoSpotLightComponent::InitializeFromComponent(UActorComponent* Compon
 FLightSceneProxy* FFastGeoSpotLightComponent::CreateTypedSceneProxy()
 {
 	check(SceneProxyDesc.SceneInterface == GetScene());
-	return new FSpotLightSceneProxy(SceneProxyDesc);
+	ILegacySceneProxyFactory* LegacyFactory = SceneProxyDesc.SceneInterface->GetLegacySceneProxyFactory();
+	return LegacyFactory ? LegacyFactory->CreateSpotLightSceneProxy(SceneProxyDesc) : nullptr;
 }

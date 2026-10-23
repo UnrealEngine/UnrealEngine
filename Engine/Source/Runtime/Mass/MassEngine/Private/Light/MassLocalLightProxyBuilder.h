@@ -9,9 +9,6 @@
 #include "Templates/UniquePtr.h"
 
 class FLightSceneProxy;
-class FPointLightSceneProxy;
-class FRectLightSceneProxy;
-class FSpotLightSceneProxy;
 class UPointLightComponent;
 class URectLightComponent;
 class USpotLightComponent;
@@ -47,7 +44,8 @@ struct FMassLocalLightProxyBuilder
 	virtual const FLocalLightSceneProxyDesc& GetLocalLightSceneProxyDesc() const = 0;
 
 	/**
-	 * Constructs the concrete proxy over the desc.
+	 * Creates the proxy over the desc through the scene's legacy proxy factory,
+	 * or returns null when the scene has none.
 	 * The caller sets the desc's SceneInterface and LightComponentId first:
 	 * FLightSceneProxy's constructor asserts on both.
 	 */
@@ -94,11 +92,11 @@ protected:
 /**
  * The one concrete builder, instantiated per local light type.
  * The three instantiations differ only in the component class seeding the desc,
- * the desc they own, the proxy they construct and the light type they report.
+ * the desc they own and the light type they report.
  * Their out-of-line members live in MassLocalLightProxyBuilder.cpp,
- * the only place the component and proxy classes are complete.
+ * the only place the component classes are complete.
  */
-template <typename TComponent, typename TDesc, typename TProxy, ELightComponentType InLightType>
+template <typename TComponent, typename TDesc, ELightComponentType InLightType>
 struct TMassLocalLightProxyBuilder final : public FMassLocalLightProxyBuilder
 {
 	/**
@@ -132,13 +130,13 @@ private:
 	TDesc Desc{};
 };
 
-using FMassPointLightProxyBuilder = TMassLocalLightProxyBuilder<UPointLightComponent, FPointLightSceneProxyDesc, FPointLightSceneProxy, LightType_Point>;
-using FMassSpotLightProxyBuilder = TMassLocalLightProxyBuilder<USpotLightComponent, FSpotLightSceneProxyDesc, FSpotLightSceneProxy, LightType_Spot>;
-using FMassRectLightProxyBuilder = TMassLocalLightProxyBuilder<URectLightComponent, FRectLightSceneProxyDesc, FRectLightSceneProxy, LightType_Rect>;
+using FMassPointLightProxyBuilder = TMassLocalLightProxyBuilder<UPointLightComponent, FPointLightSceneProxyDesc, LightType_Point>;
+using FMassSpotLightProxyBuilder = TMassLocalLightProxyBuilder<USpotLightComponent, FSpotLightSceneProxyDesc, LightType_Spot>;
+using FMassRectLightProxyBuilder = TMassLocalLightProxyBuilder<URectLightComponent, FRectLightSceneProxyDesc, LightType_Rect>;
 
-extern template struct TMassLocalLightProxyBuilder<UPointLightComponent, FPointLightSceneProxyDesc, FPointLightSceneProxy, LightType_Point>;
-extern template struct TMassLocalLightProxyBuilder<USpotLightComponent, FSpotLightSceneProxyDesc, FSpotLightSceneProxy, LightType_Spot>;
-extern template struct TMassLocalLightProxyBuilder<URectLightComponent, FRectLightSceneProxyDesc, FRectLightSceneProxy, LightType_Rect>;
+extern template struct TMassLocalLightProxyBuilder<UPointLightComponent, FPointLightSceneProxyDesc, LightType_Point>;
+extern template struct TMassLocalLightProxyBuilder<USpotLightComponent, FSpotLightSceneProxyDesc, LightType_Spot>;
+extern template struct TMassLocalLightProxyBuilder<URectLightComponent, FRectLightSceneProxyDesc, LightType_Rect>;
 
 namespace UE::MassEngine::Light
 {

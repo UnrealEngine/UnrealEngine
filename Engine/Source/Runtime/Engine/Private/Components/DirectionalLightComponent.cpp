@@ -11,6 +11,7 @@
 #include "UObject/ConstructorHelpers.h"
 #include "RenderUtils.h"
 #include "SceneInterface.h"
+#include "SceneProxies/LegacySceneProxyFactory.h"
 #include "SceneView.h"
 #include "Engine/Texture2D.h"
 #include "SceneManagement.h"
@@ -490,7 +491,11 @@ FLightSceneProxy* UDirectionalLightComponent::CreateSceneProxy() const
 {
 	if (!IsPSOPrecaching())
 	{
-		return new FDirectionalLightSceneProxy(this);
+		FSceneInterface* SceneInterface = GetScene();
+		if (ILegacySceneProxyFactory* LegacyFactory = SceneInterface ? SceneInterface->GetLegacySceneProxyFactory() : nullptr)
+		{
+			return LegacyFactory->CreateDirectionalLightSceneProxy(*this);
+		}
 	}
 	return nullptr;
 }
