@@ -16,6 +16,7 @@ namespace UnrealBuildTool.Rules
 					"Engine",
 					"EditorSubsystem",
 					"Entity",
+					"VerseNative", // Entity's public headers expand Verse interop macros that call VERSENATIVE_API functions
 				});
 
 			PrivateDependencyModuleNames.AddRange(
