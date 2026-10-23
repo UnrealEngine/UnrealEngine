@@ -136,6 +136,15 @@ assert{TestDiagnosticString["{0off}{0o00}{0o00}{0o00}", "\"\{0off\}\{0o00\}\{0o0
 assert{TestDiagnosticString["{0off}{0obf}{0o00}{0o00}", "\"\{0off\}\{0obf\}\{0o00\}\{0o00\}\""]}
 assert{TestDiagnosticString["{0off}{0obf}{0obf}{0o00}", "\"\{0off\}\{0obf\}\{0obf\}\{0o00\}\""]}
 
+# Continuation bytes without a lead byte
+assert{TestDiagnosticString["{0o80}{0o80}{0o80}", "\"\{0o80\}\{0o80\}\{0o80\}\""]}
+assert{TestDiagnosticString["{0obf}{0obf}{0obf}", "\"\{0obf\}\{0obf\}\{0obf\}\""]}
+
+# Overlong encodings
+assert{TestDiagnosticString["{0oc1}{0obf}", "\"\{0oc1\}\{0obf\}\""]}
+assert{TestDiagnosticString["{0oe0}{0o80}{0oa2}", "\"\{0oe0\}\{0o80\}\{0oa2\}\""]}
+assert{TestDiagnosticString["{0of0}{0o80}{0o80}{0oa2}", "\"\{0of0\}\{0o80\}\{0o80\}\{0oa2\}\""]}
+
 # Options
 
 assert{TestDiagnosticString[option{false?}, "false"]}

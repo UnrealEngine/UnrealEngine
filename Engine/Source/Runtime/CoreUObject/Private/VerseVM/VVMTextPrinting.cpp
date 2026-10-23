@@ -36,7 +36,7 @@ static bool DecodeCodePointFromUTF8(const UTF8CHAR*& FirstCodeUnit, const UTF8CH
 			}
 		}
 	}
-	else if (Byte1 < 240) // three bytes
+	else if (Byte1 >= 224 && Byte1 < 240) // three bytes
 	{
 		// Ensure our string has enough characters to read from
 		if (FirstCodeUnit + 3 <= CodeUnitsEnd)
@@ -53,7 +53,8 @@ static bool DecodeCodePointFromUTF8(const UTF8CHAR*& FirstCodeUnit, const UTF8CH
 				constexpr UTF32CHAR UTF16HighSurrogateEndCodePoint = 0xDBFF;
 				constexpr UTF32CHAR UTF16LowSurrogateStartCodePoint = 0xDC00;
 				constexpr UTF32CHAR UTF16LowSurrogateEndCodePoint = 0xDFFF;
-				if ((CodePoint < UTF16HighSurrogateStartCodePoint || CodePoint > UTF16HighSurrogateEndCodePoint)
+				if (CodePoint >= 0x800
+					&& (CodePoint < UTF16HighSurrogateStartCodePoint || CodePoint > UTF16HighSurrogateEndCodePoint)
 					&& (CodePoint < UTF16LowSurrogateStartCodePoint || CodePoint > UTF16LowSurrogateEndCodePoint))
 				{
 					FirstCodeUnit += 3;
@@ -63,7 +64,7 @@ static bool DecodeCodePointFromUTF8(const UTF8CHAR*& FirstCodeUnit, const UTF8CH
 			}
 		}
 	}
-	else if (Byte1 < 248) // four bytes
+	else if (Byte1 >= 240 && Byte1 < 248) // four bytes
 	{
 		// Ensure our string has enough characters to read from
 		if (FirstCodeUnit + 4 <= CodeUnitsEnd)
