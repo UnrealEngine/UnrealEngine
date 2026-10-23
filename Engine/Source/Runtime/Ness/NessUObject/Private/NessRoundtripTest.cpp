@@ -24,6 +24,7 @@
 #include "Logging/StructuredLog.h"
 #include "Misc/CommandLine.h"
 #include "Misc/PackageName.h"
+#include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Serialization/Archive.h"
@@ -47,20 +48,15 @@ namespace UE::Ness
 
 ////////////////////////////////////////////////////////////////////////////////
 
-bool IsNessCommandlineEnabled()
+static bool IsRunningNessCommandlet()
 {
-#if WITH_EDITOR
-	if (FStringView Params = FCommandLine::Get(); Params.Find(TEXT("-ness")) != INDEX_NONE)
+	if (!IsRunningCommandlet())
 	{
-		return true;
+		return false;
 	}
-	if (IsRunningCommandlet())
-	{
-		FString CommandletName = GetCommandletNameFromCmdline();
-		return CommandletName.StartsWith(TEXT("Ness")) || CommandletName.StartsWith(TEXT("/Script/Ness"));
-	}
-#endif
-	return false;
+
+	FString CommandletName = GetCommandletNameFromCmdline();
+	return CommandletName.StartsWith(TEXT("Ness")) || CommandletName.StartsWith(TEXT("/Script/Ness"));
 }
 
 static bool IsRunningMemoryRoundtripCommandlet()
@@ -68,51 +64,92 @@ static bool IsRunningMemoryRoundtripCommandlet()
 	return GetCommandletNameFromCmdline().Contains(TEXT("NessMemoryRoundtrip"));
 }
 
-bool IsHookingEditor()
-{
-#if WITH_EDITOR
-	const TCHAR* Params = FCommandLine::Get();
-	if (!FParse::Param(Params, TEXT("nesshooks")))
-	{
-		return false;
-	}
-
-	if (FString Value; !FParse::Value(Params, TEXT("-sandbox="), Value))
-	{
-		return false;
-	}
-#endif // WITH_EDITOR
-
-	return (WITH_EDITOR != 0);
-}
-
 bool IsRunningResaveCommandlet()
 {
 	return GetCommandletNameFromCmdline().Contains(TEXT("NessResave"));
 }
 
+// -ness       : type, load and save hooks
+// -ness=bind  : type hook only
+// -ness=load  : type and load hooks
+// -ness=save  : type and save hooks
+// Ness commandlets ignore -ness and pick the hooks they rely on.
+EHookMode GetNessHookModeFromCommandLine()
+{
+	static EHookMode Mode = []()
+	{
+	#if WITH_EDITOR
+		if (IsRunningNessCommandlet())
+		{
+			// The roundtrip commandlets install their own scoped hooks; resave chains onto the global save hook
+			return IsRunningResaveCommandlet() ? EHookMode::Save : EHookMode::Bind;
+		}
+
+		const TCHAR* Params = FCommandLine::Get();
+		if (FString Value; FParse::Value(Params, TEXT("-ness="), Value))
+		{
+			if (Value.Equals(TEXT("bind"), ESearchCase::IgnoreCase))
+			{
+				return EHookMode::Bind;
+			}
+			if (Value.Equals(TEXT("load"), ESearchCase::IgnoreCase))
+			{
+				return EHookMode::Load;
+			}
+			if (Value.Equals(TEXT("save"), ESearchCase::IgnoreCase))
+			{
+				return EHookMode::Save;
+			}
+			if (!Value.Equals(TEXT("all"), ESearchCase::IgnoreCase))
+			{
+				UE_LOGFMT(LogNessUObject, Warning, "Unknown '-ness={Value}', expected bind, load, save or all; using all.", Value);
+			}
+			return EHookMode::All;
+		}
+
+		if (FParse::Param(Params, TEXT("ness")))
+		{
+			return EHookMode::All;
+		}
+	#endif // WITH_EDITOR
+		return EHookMode::None;
+	}();
+	return Mode;
+}
+
+bool IsNessCommandlineEnabled()
+{
+	return GetNessHookModeFromCommandLine() != EHookMode::None;
+}
+
 NESSUOBJECT_API EBindMode GetBindModeFromCommandLine()
 {
-	FStringView Params = FCommandLine::Get();
+	static EBindMode Mode = []()
+	{
+		if (FString Value; FParse::Value(FCommandLine::Get(), TEXT("-bind="), Value))
+		{
+			if (Value.Equals(TEXT("runtime"), ESearchCase::IgnoreCase))
+			{
+				return EBindMode::Runtime;
+			}
+			if (Value.Equals(TEXT("source"), ESearchCase::IgnoreCase))
+			{
+				return EBindMode::Source;
+			}
+			if (Value.Equals(TEXT("all"), ESearchCase::IgnoreCase))
+			{
+				return EBindMode::All;
+			}
+			UE_LOGFMT(LogNessUObject, Warning, "Unknown '-bind={Value}', expected runtime, source or all; using the default.", Value);
+		}
 
-	if (Params.Find(TEXT("-bind=runtime")) != INDEX_NONE)
-	{
-		return EBindMode::Runtime;
-	}
-	if (Params.Find(TEXT("-bind=source")) != INDEX_NONE)
-	{
-		return EBindMode::Source;
-	}
-	if (Params.Find(TEXT("-bind=all")) != INDEX_NONE)
-	{
-		return EBindMode::All;
-	}
-
-	if (IsRunningMemoryRoundtripCommandlet())
-	{
-		return EBindMode::All;
-	}
-	return IsNessCommandlineEnabled() ? EBindMode::Source : EBindMode::None;
+		if (IsRunningMemoryRoundtripCommandlet())
+		{
+			return EBindMode::All;
+		}
+		return IsNessCommandlineEnabled() ? EBindMode::Source : EBindMode::None;
+	}();
+	return Mode;
 }
 
 EBatchType GetBatchTypeFromCommandLine()

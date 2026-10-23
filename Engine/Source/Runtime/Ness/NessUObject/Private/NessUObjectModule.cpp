@@ -40,13 +40,12 @@ DEFINE_LOG_CATEGORY(LogNessUObject);
 namespace UE::Ness
 {
 
-void			SetEngineHooks(bool bLoad, bool bSave);
+void			SetEngineHooks(EHookMode Mode);
 void			SetPropertyBindMode(EBindMode Mode);
 EBatchType		GetBatchTypeFromCommandLine();
 EBindMode		GetBindModeFromCommandLine();
-bool			IsHookingEditor();
+EHookMode		GetNessHookModeFromCommandLine();
 bool			IsNessCommandlineEnabled();
-bool			IsRunningResaveCommandlet();
 void			BindNewStructs(TConstArrayView<const UStruct*> NewStructs, TArray<const UStruct*>& OutBoundStructs);
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -70,7 +69,7 @@ static void PatchUeLoadSaveSettings()
 	// Ness currently needs to adjust some operational settings of the
 	// engine, which we do here implicitly.
 
-	if (IsHookingEditor() || IsNessCommandlineEnabled())
+	if (IsNessCommandlineEnabled())
 	{
 		FAsyncLoadingThreadSettings::Get().bAsyncLoadingThreadEnabled = false;
 
@@ -85,10 +84,7 @@ static void PatchUeLoadSaveSettings()
 				false);
 			EngineConfig->Dirty = bWasDirty;
 		}
-	}
 
-	if (IsNessCommandlineEnabled())
-	{
 		if (IConsoleVariable* Var = IConsoleManager::Get().FindConsoleVariable(TEXT("save.PackageOffsetTableEnabled")); Var != nullptr)
 		{
 			Var->Set(true);
@@ -585,7 +581,7 @@ static void StartupUObject()
 	PatchUeLoadSaveSettings();
 
 #if UE_WITH_NESS
-	SetEngineHooks(IsHookingEditor(), IsRunningResaveCommandlet());
+	SetEngineHooks(GetNessHookModeFromCommandLine());
 #endif
 }
 

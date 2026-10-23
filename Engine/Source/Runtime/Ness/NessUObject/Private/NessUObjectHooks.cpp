@@ -5,6 +5,7 @@
 #if UE_WITH_NESS
 
 #include "NessLinker.h"
+#include "NessRoundtripTest.h"
 #include "NessUObjectBindings.h"
 #include "NessUObjectLoadSave.h"
 #include "NessUObjectRuntime.h"
@@ -26,7 +27,6 @@ namespace UE::Ness
 {
 
 ////////////////////////////////////////////////////////////////////////////////
-bool	IsHookingEditor();
 
 static int32 GetExportIndex(UObject* Object)
 {
@@ -331,9 +331,8 @@ static void SerializeSave(const FSerializeOverrideContext& Context)
 
 void NotifyTypeRegistered(const UField* Field);
 void NotifyTypeUnregistered(const UField* Field);
-bool IsNessCommandlineEnabled();
 
-void SetEngineHooks(bool bLoad, bool bSave)
+void SetEngineHooks(EHookMode Mode)
 {
 #if WITH_EDITOR
 	static auto LoadThunk = [] (const FSerializeOverrideContext& Context)
@@ -362,6 +361,9 @@ void SetEngineHooks(bool bLoad, bool bSave)
 		return SaveThunk(Context) ? true : LoadThunk(Context);
 	};
 
+	const bool bLoad = (Mode == EHookMode::All || Mode == EHookMode::Load);
+	const bool bSave = (Mode == EHookMode::All || Mode == EHookMode::Save);
+
 	decltype(GSerializeOverride) Thunk = nullptr;
 
 	if (bLoad)
@@ -376,7 +378,7 @@ void SetEngineHooks(bool bLoad, bool bSave)
 
 	GSerializeOverride = Thunk;
 
-	if (bLoad || bSave || IsNessCommandlineEnabled())
+	if (Mode != EHookMode::None)
 	{
 		GTypeHook = [](const FTypeHookContext& Context)
 		{

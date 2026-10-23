@@ -23,7 +23,7 @@ namespace UE::Ness
 struct FDiffObjectContext;
 
 enum class EBindMode : uint8 { None, All, Source, Runtime };
-
+enum class EHookMode : uint8 { None, All, Bind, Load, Save };
 enum class EBatchType : uint8 { Plain, Linker} ; // todo: Iostore, Zen
 
 enum class ERoundtrip : uint8
