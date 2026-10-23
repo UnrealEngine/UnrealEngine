@@ -19,17 +19,17 @@ namespace UnrealBuildTool
 			/// <summary>
 			/// Is the platform a confidential ("console-style") platform
 			/// </summary>
-			public bool bIsConfidential = false;
+			public bool IsConfidential = false;
 
 			/// <summary>
 			/// Is the platform enabled on this host platform
 			/// </summary>
-			public bool bIsEnabled = false;
+			public bool IsEnabled = false;
 
 			/// <summary>
 			/// If true, this platform can stage the crashreporter
 			/// </summary>
-			public bool bCanUseCrashReporter = false;
+			public bool CanUseCrashReporter = false;
 
 			/// <summary>
 			/// Additional restricted folders for this platform.
@@ -49,7 +49,7 @@ namespace UnrealBuildTool
 			/// <summary>
 			/// The online account can't be set from the command line
 			/// </summary>
-			public bool bNoAccountOverride = false;
+			public bool NoAccountOverride = false;
 
 			/// <summary>
 			/// Entire ini parent chain, ending with this platform
@@ -123,20 +123,20 @@ namespace UnrealBuildTool
 								string? temp;
 								if (parsedSection.TryGetValue("bIsConfidential", out temp))
 								{
-									_ = ConfigHierarchy.TryParse(temp, out newInfo.bIsConfidential);
+									_ = ConfigHierarchy.TryParse(temp, out newInfo.IsConfidential);
 								}
 								// unspecified means true for this property
-								newInfo.bCanUseCrashReporter = true;
+								newInfo.CanUseCrashReporter = true;
 								if (parsedSection.TryGetValue("bCanUseCrashReporter", out temp))
 								{
-									_ = ConfigHierarchy.TryParse(temp, out newInfo.bCanUseCrashReporter);
+									_ = ConfigHierarchy.TryParse(temp, out newInfo.CanUseCrashReporter);
 								}
 
 								string hostKey = ConfigHierarchy.GetIniPlatformName(BuildHostPlatform.Current.Platform) + ":bIsEnabled";
 								string normalKey = "bIsEnabled";
 								if (parsedSection.TryGetValue(hostKey, out temp) == true || parsedSection.TryGetValue(normalKey, out temp) == true)
 								{
-									_ =ConfigHierarchy.TryParse(temp, out newInfo.bIsEnabled);
+									_ =ConfigHierarchy.TryParse(temp, out newInfo.IsEnabled);
 								}
 
 								if (parsedSection.TryGetValue("HardwareCompressionFormat", out newInfo.HardwareCompressionFormat) == false)
@@ -149,10 +149,10 @@ namespace UnrealBuildTool
 									newInfo.ICUDataVersion = null;
 								}
 
-								newInfo.bNoAccountOverride = false;
+								newInfo.NoAccountOverride = false;
 								if (parsedSection.TryGetValue("bNoAccountOverride", out temp))
 								{
-									_ = ConfigHierarchy.TryParse(temp, out newInfo.bNoAccountOverride);
+									_ = ConfigHierarchy.TryParse(temp, out newInfo.NoAccountOverride);
 								}
 
 								// get a list of additional restricted folders

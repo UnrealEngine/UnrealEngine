@@ -15,7 +15,7 @@ namespace UnrealBuildTool
 		{
 			ResourcePath = BundleResource.ResourcePath;
 			BundleContentsSubdir = BundleResource.BundleContentsSubdir;
-			bShouldLog = BundleResource.bShouldLog;
+			ShouldLog = BundleResource.bShouldLog;
 		}
 
 		/// <summary>
@@ -31,6 +31,6 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// 
 		/// </summary>
-		public bool bShouldLog = true;
+		public bool ShouldLog = true;
 	}
 }

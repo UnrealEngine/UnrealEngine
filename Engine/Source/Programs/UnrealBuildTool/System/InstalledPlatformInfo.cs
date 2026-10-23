@@ -91,7 +91,7 @@ namespace UnrealBuildTool
 			/// <summary>
 			/// Whether to display this platform as an option even if it is not valid
 			/// </summary>
-			public bool bCanBeDisplayed;
+			public bool CanBeDisplayed;
 
 			/// <summary>
 			/// Constructor
@@ -111,7 +111,7 @@ namespace UnrealBuildTool
 				Architecture = InArchitecture;
 				RequiredFile = InRequiredFile;
 				ProjectType = InProjectType;
-				bCanBeDisplayed = bInCanBeDisplayed;
+				CanBeDisplayed = bInCanBeDisplayed;
 			}
 		}
 #pragma warning restore CA1034
@@ -426,7 +426,7 @@ namespace UnrealBuildTool
 			{
 				configDescription += String.Format("ProjectType=\"{0}\", ", config.ProjectType.ToString());
 			}
-			configDescription += String.Format("bCanBeDisplayed={0})", config.bCanBeDisplayed.ToString());
+			configDescription += String.Format("bCanBeDisplayed={0})", config.CanBeDisplayed.ToString());
 
 			outEntries.Add(configDescription);
 		}

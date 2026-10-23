@@ -122,7 +122,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// If true, this plugin from a platform extension extending another plugin */
 		/// </summary>
-		public bool bIsPluginExtension;
+		public bool IsPluginExtension;
 
 		/// <summary>
 		/// List of platforms supported by this plugin. This list will be copied to any plugin reference from a project file, to allow filtering entire plugins from staged builds.
@@ -163,22 +163,22 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Whether to generate Verse source code definitions from assets contained in this plugin
 		/// </summary>
-		public bool? bEnableVerseAssetReflection = false;
+		public bool? EnableVerseAssetReflection = false;
 
 		/// <summary>
 		/// Whether this plugin has SceneGraph enabled, which impacts the generated Verse Asset Digest.
 		/// </summary>
-		public bool? bEnableSceneGraph = false;
+		public bool? EnableSceneGraph = false;
 
 		/// <summary>
 		/// Whether this plugin has SceneGraph Animation enabled, which impacts the generated Verse Asset Digest.
 		/// </summary>
-		public bool? bEnableSceneGraphAnimation = false;
+		public bool? EnableSceneGraphAnimation = false;
 
 		/// <summary>
 		/// Whether to include asset redirectors in the generated Verse Asset Digest.
 		/// </summary>
-		public bool? bEnableVerseAssetRedirectorReflection = false;
+		public bool? EnableVerseAssetRedirectorReflection = false;
 
 		/// <summary>
 		/// Default accessibility of Verse modules created by asset reflection.
@@ -188,73 +188,73 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Whether this plugin should be enabled by default for all projects
 		/// </summary>
-		public Nullable<bool> bEnabledByDefault;
+		public Nullable<bool> EnabledByDefault;
 
 		/// <summary>
 		/// Can this plugin contain content?
 		/// </summary>
-		public bool bCanContainContent;
+		public bool CanContainContent;
 
 		/// <summary>
 		/// Can this plugin contain Verse code (either in content directory or in any of its modules)?
 		/// </summary>
-		public bool bCanContainVerse;
+		public bool CanContainVerse;
 
 		/// <summary>
 		/// Marks the plugin as beta in the UI
 		/// </summary>
-		public bool bIsBetaVersion;
+		public bool IsBetaVersion;
 
 		/// <summary>
 		/// Marks the plugin as experimental in the UI
 		/// </summary>
-		public bool bIsExperimentalVersion;
+		public bool IsExperimentalVersion;
 
 		/// <summary>
 		/// Set for plugins which are installed
 		/// </summary>
-		public bool bInstalled;
+		public bool Installed;
 
 		/// <summary>
 		/// For plugins that are under a platform folder (eg. /IOS/), determines whether compiling the plugin requires the build platform and/or SDK to be available
 		/// </summary>
-		public bool bRequiresBuildPlatform;
+		public bool RequiresBuildPlatform;
 
 		/// <summary>
 		/// When true, prevents other plugins from depending on this plugin
 		/// </summary>
-		public bool bIsSealed;
+		public bool IsSealed;
 
 		/// <summary>
 		/// When true, this plugin should not contain any code or modules.
 		/// </summary>
-		public bool bNoCode;
+		public bool NoCode;
 
 		/// <summary>
 		/// When true, link all plugin modules into one binary in modular builds.
 		/// Ignored in a platform extension, which only contributes SupportedTargetPlatforms and Modules to its parent.
 		/// </summary>
-		public bool bMergeModules;
+		public bool MergeModules;
 
 		/// <summary>
 		/// If true, the GameFeaturePlugin this is on should have no content other than the GameFeatureData asset.
 		/// </summary>
-		public bool bNoGameFeatureContent;
+		public bool NoGameFeatureContent;
 
 		/// <summary>
 		/// When true, this plugin's modules will not be loaded automatically nor will it's content be mounted automatically. It will load/mount when explicitly requested and LoadingPhases will be ignored
 		/// </summary>
-		public bool bExplicitlyLoaded;
+		public bool ExplicitlyLoaded;
 
 		/// <summary>
 		/// Marks this plugin as a test plugin. Compiled by targets that set bEnableAllTestPlugins, except Program builds. Keeping its code out of Shipping is the plugin's own concern (module Type or a compile guard).
 		/// </summary>
-		public bool bTestPlugin;
+		public bool TestPlugin;
 
 		/// <summary>
 		/// When true, an empty SupportedTargetPlatforms is interpreted as 'no platforms' with the expectation that explicit platforms will be added in plugin platform extensions
 		/// </summary>
-		public bool bHasExplicitPlatforms;
+		public bool HasExplicitPlatforms;
 
 		/// <summary>
 		/// Set of pre-clean steps to execute, keyed by host platform name.
@@ -349,7 +349,7 @@ namespace UnrealBuildTool
 			RawObject.TryGetStringField("EngineVersion", out EngineVersion);
 			RawObject.TryGetStringField("DeprecatedEngineVersion", out DeprecatedEngineVersion);
 			RawObject.TryGetStringArrayField("SupportedPrograms", out SupportedPrograms);
-			RawObject.TryGetBoolField("bIsPluginExtension", out bIsPluginExtension);
+			RawObject.TryGetBoolField("bIsPluginExtension", out IsPluginExtension);
 
 			string[]? supportedTargetPlatformNames;
 			if (RawObject.TryGetStringArrayField("SupportedTargetPlatforms", out supportedTargetPlatformNames))
@@ -398,25 +398,25 @@ namespace UnrealBuildTool
 			bool pluginEnableVerseAssetReflection;
 			if (RawObject.TryGetBoolField("EnableVerseAssetReflection", out pluginEnableVerseAssetReflection))
 			{
-				bEnableVerseAssetReflection = pluginEnableVerseAssetReflection;
+				EnableVerseAssetReflection = pluginEnableVerseAssetReflection;
 			}
 
 			bool pluginEnableSceneGraph;
 			if (RawObject.TryGetBoolField("EnableSceneGraph", out pluginEnableSceneGraph))
 			{
-				bEnableSceneGraph = pluginEnableSceneGraph;
+				EnableSceneGraph = pluginEnableSceneGraph;
 			}
 
 			bool pluginEnableSceneGraphAnimation;
 			if (RawObject.TryGetBoolField("EnableSceneGraphAnimation", out pluginEnableSceneGraphAnimation))
 			{
-				bEnableSceneGraphAnimation = pluginEnableSceneGraphAnimation;
+				EnableSceneGraphAnimation = pluginEnableSceneGraphAnimation;
 			}
 
 			bool pluginEnableVerseAssetRedirectorReflection;
 			if (RawObject.TryGetBoolField("EnableVerseAssetRedirectorReflection", out pluginEnableVerseAssetRedirectorReflection))
 			{
-				bEnableVerseAssetRedirectorReflection = pluginEnableVerseAssetRedirectorReflection;
+				EnableVerseAssetRedirectorReflection = pluginEnableVerseAssetRedirectorReflection;
 			}
 
 			VerseAssetAccessSpecifier pluginAssetAccessSpecifier;
@@ -428,14 +428,14 @@ namespace UnrealBuildTool
 			bool enabledByDefaultValue;
 			if (RawObject.TryGetBoolField("EnabledByDefault", out enabledByDefaultValue))
 			{
-				bEnabledByDefault = enabledByDefaultValue;
+				EnabledByDefault = enabledByDefaultValue;
 			}
 
-			RawObject.TryGetBoolField("CanContainContent", out bCanContainContent);
-			RawObject.TryGetBoolField("CanContainVerse", out bCanContainVerse);
-			RawObject.TryGetBoolField("IsBetaVersion", out bIsBetaVersion);
-			RawObject.TryGetBoolField("IsExperimentalVersion", out bIsExperimentalVersion);
-			RawObject.TryGetBoolField("Installed", out bInstalled);
+			RawObject.TryGetBoolField("CanContainContent", out CanContainContent);
+			RawObject.TryGetBoolField("CanContainVerse", out CanContainVerse);
+			RawObject.TryGetBoolField("IsBetaVersion", out IsBetaVersion);
+			RawObject.TryGetBoolField("IsExperimentalVersion", out IsExperimentalVersion);
+			RawObject.TryGetBoolField("Installed", out Installed);
 
 			bool canBeUsedWithUnrealHeaderTool;
 			if (RawObject.TryGetBoolField("CanBeUsedWithUnrealHeaderTool", out canBeUsedWithUnrealHeaderTool) && canBeUsedWithUnrealHeaderTool)
@@ -444,14 +444,14 @@ namespace UnrealBuildTool
 				SupportedPrograms[^1] = "UnrealHeaderTool";
 			}
 
-			RawObject.TryGetBoolField("RequiresBuildPlatform", out bRequiresBuildPlatform);
-			RawObject.TryGetBoolField("Sealed", out bIsSealed);
-			RawObject.TryGetBoolField("NoCode", out bNoCode);
-			RawObject.TryGetBoolField("MergeModules", out bMergeModules);
-			RawObject.TryGetBoolField("NoGameFeatureContent", out bNoGameFeatureContent);
-			RawObject.TryGetBoolField("ExplicitlyLoaded", out bExplicitlyLoaded);
-			RawObject.TryGetBoolField("TestPlugin", out bTestPlugin);
-			RawObject.TryGetBoolField("HasExplicitPlatforms", out bHasExplicitPlatforms);
+			RawObject.TryGetBoolField("RequiresBuildPlatform", out RequiresBuildPlatform);
+			RawObject.TryGetBoolField("Sealed", out IsSealed);
+			RawObject.TryGetBoolField("NoCode", out NoCode);
+			RawObject.TryGetBoolField("MergeModules", out MergeModules);
+			RawObject.TryGetBoolField("NoGameFeatureContent", out NoGameFeatureContent);
+			RawObject.TryGetBoolField("ExplicitlyLoaded", out ExplicitlyLoaded);
+			RawObject.TryGetBoolField("TestPlugin", out TestPlugin);
+			RawObject.TryGetBoolField("HasExplicitPlatforms", out HasExplicitPlatforms);
 
 			CustomBuildSteps.TryRead(RawObject, "PreCleanSteps", out PreCleanSteps);
 			CustomBuildSteps.TryRead(RawObject, "PostCleanSteps", out PostCleanSteps);
@@ -560,78 +560,78 @@ namespace UnrealBuildTool
 			{
 				Writer.WriteValue("VerseVersion", VerseVersion.Value);
 			}
-			if (bEnableSceneGraph == true)
+			if (EnableSceneGraph == true)
 			{
 				Writer.WriteValue("EnableSceneGraph", true);
 			}
-			if (bEnableSceneGraphAnimation == true)
+			if (EnableSceneGraphAnimation == true)
 			{
 				Writer.WriteValue("EnableSceneGraphAnimation", true);
 			}
-			if (bEnableVerseAssetReflection == true)
+			if (EnableVerseAssetReflection == true)
 			{
 				Writer.WriteValue("EnableVerseAssetReflection", true);
 			}
-			if (bEnabledByDefault.HasValue)
+			if (EnabledByDefault.HasValue)
 			{
-				Writer.WriteValue("EnabledByDefault", bEnabledByDefault.Value);
+				Writer.WriteValue("EnabledByDefault", EnabledByDefault.Value);
 			}
-			Writer.WriteValue("CanContainContent", bCanContainContent);
-			if (bCanContainVerse)
+			Writer.WriteValue("CanContainContent", CanContainContent);
+			if (CanContainVerse)
 			{
-				Writer.WriteValue("CanContainVerse", bCanContainVerse);
+				Writer.WriteValue("CanContainVerse", CanContainVerse);
 			}
-			if (bIsBetaVersion)
+			if (IsBetaVersion)
 			{
-				Writer.WriteValue("IsBetaVersion", bIsBetaVersion);
+				Writer.WriteValue("IsBetaVersion", IsBetaVersion);
 			}
-			if (bIsExperimentalVersion)
+			if (IsExperimentalVersion)
 			{
-				Writer.WriteValue("IsExperimentalVersion", bIsExperimentalVersion);
+				Writer.WriteValue("IsExperimentalVersion", IsExperimentalVersion);
 			}
-			if (bInstalled)
+			if (Installed)
 			{
-				Writer.WriteValue("Installed", bInstalled);
-			}
-
-			if (bRequiresBuildPlatform)
-			{
-				Writer.WriteValue("RequiresBuildPlatform", bRequiresBuildPlatform);
+				Writer.WriteValue("Installed", Installed);
 			}
 
-			if (bIsSealed)
+			if (RequiresBuildPlatform)
 			{
-				Writer.WriteValue("Sealed", bIsSealed);
+				Writer.WriteValue("RequiresBuildPlatform", RequiresBuildPlatform);
 			}
 
-			if (bNoCode)
+			if (IsSealed)
 			{
-				Writer.WriteValue("NoCode", bNoCode);
+				Writer.WriteValue("Sealed", IsSealed);
 			}
 
-			if (bMergeModules)
+			if (NoCode)
 			{
-				Writer.WriteValue("MergeModules", bMergeModules);
+				Writer.WriteValue("NoCode", NoCode);
 			}
 
-			if (bNoGameFeatureContent)
+			if (MergeModules)
 			{
-				Writer.WriteValue("NoGameFeatureContent", bNoGameFeatureContent);
+				Writer.WriteValue("MergeModules", MergeModules);
 			}
 
-			if (bExplicitlyLoaded)
+			if (NoGameFeatureContent)
 			{
-				Writer.WriteValue("ExplicitlyLoaded", bExplicitlyLoaded);
+				Writer.WriteValue("NoGameFeatureContent", NoGameFeatureContent);
 			}
 
-			if (bTestPlugin)
+			if (ExplicitlyLoaded)
 			{
-				Writer.WriteValue("TestPlugin", bTestPlugin);
+				Writer.WriteValue("ExplicitlyLoaded", ExplicitlyLoaded);
 			}
 
-			if (bHasExplicitPlatforms)
+			if (TestPlugin)
 			{
-				Writer.WriteValue("HasExplicitPlatforms", bHasExplicitPlatforms);
+				Writer.WriteValue("TestPlugin", TestPlugin);
+			}
+
+			if (HasExplicitPlatforms)
+			{
+				Writer.WriteValue("HasExplicitPlatforms", HasExplicitPlatforms);
 			}
 
 			if (SupportedTargetPlatforms != null && SupportedTargetPlatforms.Count > 0)
@@ -643,9 +643,9 @@ namespace UnrealBuildTool
 			{
 				Writer.WriteStringArrayField("SupportedPrograms", SupportedPrograms);
 			}
-			if (bIsPluginExtension)
+			if (IsPluginExtension)
 			{
-				Writer.WriteValue("bIsPluginExtension", bIsPluginExtension);
+				Writer.WriteValue("bIsPluginExtension", IsPluginExtension);
 			}
 
 			if (Modules != null && Modules.Count > 0)
@@ -703,72 +703,72 @@ namespace UnrealBuildTool
 			{
 				_cachedJson.AddOrSetFieldValue("VerseScope", VerseScope.ToString());
 			}
-			if (bEnableSceneGraph == true)
+			if (EnableSceneGraph == true)
 			{
 				_cachedJson.AddOrSetFieldValue("EnableSceneGraph", true);
 			}
-			if (bEnableSceneGraphAnimation == true)
+			if (EnableSceneGraphAnimation == true)
 			{
 				_cachedJson.AddOrSetFieldValue("EnableSceneGraphAnimation", true);
 			}
-			if (bEnableVerseAssetReflection == true)
+			if (EnableVerseAssetReflection == true)
 			{
 				_cachedJson.AddOrSetFieldValue("EnableVerseAssetReflection", true);
 			}
-			if (bEnabledByDefault.HasValue)
+			if (EnabledByDefault.HasValue)
 			{
-				_cachedJson.AddOrSetFieldValue("EnabledByDefault", bEnabledByDefault.Value);
+				_cachedJson.AddOrSetFieldValue("EnabledByDefault", EnabledByDefault.Value);
 			}
-			_cachedJson.AddOrSetFieldValue("CanContainContent", bCanContainContent);
-			if (bCanContainVerse)
+			_cachedJson.AddOrSetFieldValue("CanContainContent", CanContainContent);
+			if (CanContainVerse)
 			{
-				_cachedJson.AddOrSetFieldValue("CanContainVerse", bCanContainVerse);
+				_cachedJson.AddOrSetFieldValue("CanContainVerse", CanContainVerse);
 			}
-			if (bIsBetaVersion)
+			if (IsBetaVersion)
 			{
-				_cachedJson.AddOrSetFieldValue("IsBetaVersion", bIsBetaVersion);
+				_cachedJson.AddOrSetFieldValue("IsBetaVersion", IsBetaVersion);
 			}
-			if (bIsExperimentalVersion)
+			if (IsExperimentalVersion)
 			{
-				_cachedJson.AddOrSetFieldValue("IsExperimentalVersion", bIsExperimentalVersion);
+				_cachedJson.AddOrSetFieldValue("IsExperimentalVersion", IsExperimentalVersion);
 			}
-			if (bInstalled)
+			if (Installed)
 			{
-				_cachedJson.AddOrSetFieldValue("Installed", bInstalled);
-			}
-
-			if (bRequiresBuildPlatform)
-			{
-				_cachedJson.AddOrSetFieldValue("RequiresBuildPlatform", bRequiresBuildPlatform);
+				_cachedJson.AddOrSetFieldValue("Installed", Installed);
 			}
 
-			if (bIsSealed)
+			if (RequiresBuildPlatform)
 			{
-				_cachedJson.AddOrSetFieldValue("Sealed", bIsSealed);
+				_cachedJson.AddOrSetFieldValue("RequiresBuildPlatform", RequiresBuildPlatform);
 			}
 
-			if (bMergeModules)
+			if (IsSealed)
 			{
-				_cachedJson.AddOrSetFieldValue("MergeModules", bMergeModules);
+				_cachedJson.AddOrSetFieldValue("Sealed", IsSealed);
+			}
+
+			if (MergeModules)
+			{
+				_cachedJson.AddOrSetFieldValue("MergeModules", MergeModules);
 			}
 			else
 			{
 				_cachedJson.RemoveField("MergeModules");
 			}
 
-			if (bExplicitlyLoaded)
+			if (ExplicitlyLoaded)
 			{
-				_cachedJson.AddOrSetFieldValue("ExplicitlyLoaded", bExplicitlyLoaded);
+				_cachedJson.AddOrSetFieldValue("ExplicitlyLoaded", ExplicitlyLoaded);
 			}
 
-			if (bTestPlugin)
+			if (TestPlugin)
 			{
-				_cachedJson.AddOrSetFieldValue("TestPlugin", bTestPlugin);
+				_cachedJson.AddOrSetFieldValue("TestPlugin", TestPlugin);
 			}
 
-			if (bHasExplicitPlatforms)
+			if (HasExplicitPlatforms)
 			{
-				_cachedJson.AddOrSetFieldValue("HasExplicitPlatforms", bHasExplicitPlatforms);
+				_cachedJson.AddOrSetFieldValue("HasExplicitPlatforms", HasExplicitPlatforms);
 			}
 
 			if (SupportedTargetPlatforms != null && SupportedTargetPlatforms.Count > 0)
@@ -780,9 +780,9 @@ namespace UnrealBuildTool
 			{
 				_cachedJson.AddOrSetFieldValue("SupportedPrograms", SupportedPrograms);
 			}
-			if (bIsPluginExtension)
+			if (IsPluginExtension)
 			{
-				_cachedJson.AddOrSetFieldValue("bIsPluginExtension", bIsPluginExtension);
+				_cachedJson.AddOrSetFieldValue("bIsPluginExtension", IsPluginExtension);
 			}
 
 			if (Modules != null && Modules.Count > 0)
@@ -835,11 +835,11 @@ namespace UnrealBuildTool
 					module.Validate(FileName);
 				}
 
-				if (bIsPluginExtension)
+				if (IsPluginExtension)
 				{
 					foreach (ModuleDescriptor childModule in Modules)
 					{
-						if (childModule.bHasExplicitPlatforms && childModule.PlatformAllowList != null && childModule.PlatformAllowList.Count == 0)
+						if (childModule.HasExplicitPlatforms && childModule.PlatformAllowList != null && childModule.PlatformAllowList.Count == 0)
 						{
 							// The order that child plugins are merged into the parent is undefined - there is no hierarchy. Only the PlatformAllowList and PlatformDenyList are currently merged into the parent
 							// Having an explicity-empty list here suggests someone is trying to create a hierarchy and may get caught out if their module declaration also includes TargetAllowList, ProgramAllowList etc. as these properties will be ignored
@@ -857,7 +857,7 @@ namespace UnrealBuildTool
 		/// <returns>True if the plugin should be enabled</returns>
 		public bool SupportsTargetPlatform(UnrealTargetPlatform Platform)
 		{
-			if (bHasExplicitPlatforms)
+			if (HasExplicitPlatforms)
 			{
 				return SupportedTargetPlatforms != null && SupportedTargetPlatforms.Contains(Platform);
 			}

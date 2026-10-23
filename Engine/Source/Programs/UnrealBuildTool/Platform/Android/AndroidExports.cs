@@ -31,12 +31,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// 
 		/// </summary>
-		bool bFromMSBuild { get; }
+		bool FromMSBuild { get; }
 		
 		/// <summary>
 		/// 
 		/// </summary>
-		bool bNoObbs { get; }
+		bool NoObbs { get; }
 		
 		/// <summary>
 		/// 

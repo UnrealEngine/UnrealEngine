@@ -146,7 +146,7 @@ namespace UnrealBuildTool.Tests
 			string filename = "TestPlugin-True.uplugin";
 			FileReference fileToWrite = CreateTempUPluginFile(filename, json);
 			PluginDescriptor descriptor = PluginDescriptor.FromFile(fileToWrite);
-			Assert.IsTrue(descriptor.bTestPlugin);
+			Assert.IsTrue(descriptor.TestPlugin);
 		}
 
 		[TestMethod]
@@ -156,7 +156,7 @@ namespace UnrealBuildTool.Tests
 			string filename = "TestPlugin-Absent.uplugin";
 			FileReference fileToWrite = CreateTempUPluginFile(filename, json);
 			PluginDescriptor descriptor = PluginDescriptor.FromFile(fileToWrite);
-			Assert.IsFalse(descriptor.bTestPlugin);
+			Assert.IsFalse(descriptor.TestPlugin);
 		}
 
 		[TestMethod]
@@ -171,7 +171,7 @@ namespace UnrealBuildTool.Tests
 			descriptor.Save2(fileToSave);
 			string saveContents = File.ReadAllText(fileToSave);
 
-			// bTestPlugin must persist, and no EnabledByDefault should be injected that the source did not contain.
+			// TestPlugin must persist, and no EnabledByDefault should be injected that the source did not contain.
 			Assert.IsTrue(saveContents.Contains("TestPlugin", StringComparison.Ordinal));
 			Assert.IsFalse(saveContents.Contains("EnabledByDefault", StringComparison.Ordinal));
 		}
@@ -201,7 +201,7 @@ namespace UnrealBuildTool.Tests
 			string filename = "MergeModules-True.uplugin";
 			FileReference fileToWrite = CreateTempUPluginFile(filename, json);
 			PluginDescriptor descriptor = PluginDescriptor.FromFile(fileToWrite);
-			Assert.IsTrue(descriptor.bMergeModules);
+			Assert.IsTrue(descriptor.MergeModules);
 		}
 
 		[TestMethod]
@@ -211,7 +211,7 @@ namespace UnrealBuildTool.Tests
 			string filename = "MergeModules-Absent.uplugin";
 			FileReference fileToWrite = CreateTempUPluginFile(filename, json);
 			PluginDescriptor descriptor = PluginDescriptor.FromFile(fileToWrite);
-			Assert.IsFalse(descriptor.bMergeModules);
+			Assert.IsFalse(descriptor.MergeModules);
 		}
 
 		[TestMethod]
@@ -226,7 +226,7 @@ namespace UnrealBuildTool.Tests
 			descriptor.Save2(fileToSave);
 
 			Assert.IsTrue(File.ReadAllText(fileToSave).Contains("MergeModules", StringComparison.Ordinal));
-			Assert.IsTrue(PluginDescriptor.FromFile(new FileReference(fileToSave)).bMergeModules);
+			Assert.IsTrue(PluginDescriptor.FromFile(new FileReference(fileToSave)).MergeModules);
 		}
 
 		[TestMethod]
@@ -238,7 +238,7 @@ namespace UnrealBuildTool.Tests
 			string filename = "MergeModules-ExplicitFalse.uplugin";
 			FileReference fileToWrite = CreateTempUPluginFile(filename, json);
 			PluginDescriptor descriptor = PluginDescriptor.FromFile(fileToWrite);
-			Assert.IsFalse(descriptor.bMergeModules);
+			Assert.IsFalse(descriptor.MergeModules);
 
 			string fileToSave = GetAbsolutePathToTempFile("MergeModules-ExplicitFalseResults.uplugin");
 			descriptor.Save2(fileToSave);

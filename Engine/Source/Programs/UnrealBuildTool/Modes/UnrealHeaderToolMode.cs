@@ -95,7 +95,7 @@ namespace UnrealBuildTool.Modes
 		/// <summary>
 		/// Collection of known documentation policies
 		/// </summary>
-		public Dictionary<string, UhtDocumentationPolicy> _documentationPolicies = new(StringComparer.OrdinalIgnoreCase);
+		private readonly Dictionary<string, UhtDocumentationPolicy> _documentationPolicies = new(StringComparer.OrdinalIgnoreCase);
 
 		/// <summary>
 		/// Default documentation policy (usually empty)
@@ -105,22 +105,22 @@ namespace UnrealBuildTool.Modes
 		/// <summary>
 		/// Settings to use for the development status
 		/// </summary>
-		public string _valkyrieDevelopmentStatusKey = "Valkyrie_DevelopmentStatus";
+		private string _valkyrieDevelopmentStatusKey = "Valkyrie_DevelopmentStatus";
 
 		/// <summary>
 		/// Settings to use for the development status
 		/// </summary>
-		public string _valkyrieDevelopmentStatusValueExperimental = "Experimental";
+		private string _valkyrieDevelopmentStatusValueExperimental = "Experimental";
 
 		/// <summary>
 		/// Settings to use for the deprecation status
 		/// </summary>
-		public string _valkyrieDeprecationStatusKey = "Valkyrie_DeprecationStatus";
+		private string _valkyrieDeprecationStatusKey = "Valkyrie_DeprecationStatus";
 
 		/// <summary>
 		/// Settings to use for the deprecation status
 		/// </summary>
-		public string _valkyrieDeprecationStatusValueDeprecated = "Deprecated";
+		private string _valkyrieDeprecationStatusValueDeprecated = "Deprecated";
 
 		#region IUhtConfig Implementation
 		/// <inheritdoc/>

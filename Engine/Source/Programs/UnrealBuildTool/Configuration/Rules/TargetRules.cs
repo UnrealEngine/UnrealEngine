@@ -882,7 +882,7 @@ namespace UnrealBuildTool
 #pragma warning restore CA2227
 
 		/// <summary>
-		/// When true, UBT compiles every discovered plugin marked bTestPlugin in its .uplugin, without each
+		/// When true, UBT compiles every discovered plugin marked TestPlugin in its .uplugin, without each
 		/// being named in BuildPlugins. Setting it on a Program target is an error; it runs in Shipping so test plugin content still cooks. Default false.
 		/// </summary>
 		[CommandLine("-EnableAllTestPlugins")]

@@ -426,7 +426,7 @@ namespace UnrealBuildTool
 				{
 					PluginInfo foreignPluginInfo = new(PluginFileName, PluginType.External)
 					{
-						bExplicitPluginTarget = true
+						ExplicitPluginTarget = true
 					};
 					foreignPlugins.Add(foreignPluginInfo);
 				}

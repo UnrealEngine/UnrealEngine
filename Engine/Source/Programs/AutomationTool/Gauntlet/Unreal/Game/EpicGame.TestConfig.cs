@@ -376,7 +376,7 @@ namespace EpicGame
 
 			if (ConfigRole.RoleType.IsClient() || RequiresLogin)
 			{
-				bool bNoAccountOverride = DataDrivenPlatformInfo.GetDataDrivenInfoForPlatform(ConfigRole.Platform.ToString())?.bNoAccountOverride ?? false;
+				bool bNoAccountOverride = DataDrivenPlatformInfo.GetDataDrivenInfoForPlatform(ConfigRole.Platform.ToString())?.NoAccountOverride ?? false;
 				// select an account
 				if (!NoMCP)
 				{

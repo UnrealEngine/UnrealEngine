@@ -237,7 +237,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// When true, an empty PlatformAllowList is interpreted as 'no platforms' with the expectation that explicit platforms will be added in plugin extensions */
 		/// </summary>
-		public bool bHasExplicitPlatforms;
+		public bool HasExplicitPlatforms;
 
 		/// <summary>
 		/// Constructor
@@ -406,7 +406,7 @@ namespace UnrealBuildTool
 			bool hasExplicitPlatforms;
 			if (InObject.TryGetBoolField("HasExplicitPlatforms", out hasExplicitPlatforms))
 			{
-				module.bHasExplicitPlatforms = hasExplicitPlatforms;
+				module.HasExplicitPlatforms = hasExplicitPlatforms;
 			}
 
 			return module;
@@ -522,9 +522,9 @@ namespace UnrealBuildTool
 				}
 				writer.WriteArrayEnd();
 			}
-			if (bHasExplicitPlatforms)
+			if (HasExplicitPlatforms)
 			{
-				writer.WriteValue("HasExplicitPlatforms", bHasExplicitPlatforms);
+				writer.WriteValue("HasExplicitPlatforms", HasExplicitPlatforms);
 			}
 			writer.WriteObjectEnd();
 		}
@@ -590,9 +590,9 @@ namespace UnrealBuildTool
 			{
 				moduleObject.AddOrSetFieldValue("AdditionalDependencies", AdditionalDependencies);
 			}
-			if (bHasExplicitPlatforms)
+			if (HasExplicitPlatforms)
 			{
-				moduleObject.AddOrSetFieldValue("HasExplicitPlatforms", bHasExplicitPlatforms);
+				moduleObject.AddOrSetFieldValue("HasExplicitPlatforms", HasExplicitPlatforms);
 			}
 			return moduleObject;
 		}
@@ -675,7 +675,7 @@ namespace UnrealBuildTool
 			// Check the platform is allowed
 			// important note: we don't check the length of the platform allow list, because if an unknown platform was read in, but was not valid, the 
 			// list will exist but be empty. In this case, we need to disallow all platforms from building, otherwise, build errors will occur when
-			// it starts compiling for _all_ platforms. This means we don't need to check bHasExplicitPlatforms either
+			// it starts compiling for _all_ platforms. This means we don't need to check HasExplicitPlatforms either
 
 			if (PlatformAllowList != null && !PlatformAllowList.Contains(Platform))
 			{

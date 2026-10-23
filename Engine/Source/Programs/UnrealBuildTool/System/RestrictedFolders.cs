@@ -123,7 +123,7 @@ namespace UnrealBuildTool
 				Dictionary<RestrictedFolder, RestrictedFolder[]> newPermittedReferences = [];
 				foreach (KeyValuePair<string, DataDrivenPlatformInfo.ConfigDataDrivenPlatformInfo> pair in DataDrivenPlatformInfo.GetAllPlatformInfos())
 				{
-					if (pair.Value.bIsConfidential)
+					if (pair.Value.IsConfidential)
 					{
 						RestrictedFolder folder = FindOrAddByName(pair.Key);
 						if (pair.Value.AdditionalRestrictedFolders != null && pair.Value.AdditionalRestrictedFolders.Length > 0)

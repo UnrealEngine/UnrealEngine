@@ -89,7 +89,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Used to indicate whether a plugin is being explicitly packaged via the -plugin command line
 		/// </summary>
-		public bool bExplicitPluginTarget = false;
+		public bool ExplicitPluginTarget = false;
 
 		/// <summary>
 		/// Constructs a PluginInfo object
@@ -110,9 +110,9 @@ namespace UnrealBuildTool
 		/// </summary>
 		public bool IsEnabledByDefault(bool bAllowEnginePluginsEnabledByDefault)
 		{
-			if (Descriptor.bEnabledByDefault.HasValue)
+			if (Descriptor.EnabledByDefault.HasValue)
 			{
-				if (Descriptor.bEnabledByDefault.Value)
+				if (Descriptor.EnabledByDefault.Value)
 				{
 					return (LoadedFrom == PluginLoadedFrom.Project || bAllowEnginePluginsEnabledByDefault);
 				}
@@ -646,7 +646,7 @@ namespace UnrealBuildTool
 						PluginInfo plugin = createdInfos[pluginFileName];
 
 						// is there a parent to merge up into?
-						if (plugin.Descriptor.bIsPluginExtension)
+						if (plugin.Descriptor.IsPluginExtension)
 						{
 							childPlugins.Add(plugin, pluginFileName);
 						}
@@ -695,7 +695,7 @@ namespace UnrealBuildTool
 			{
 				foreach (PluginReferenceDescriptor pluginReference in Project.Plugins)
 				{
-					if (String.Equals(pluginReference.Name, Plugin.Name, StringComparison.OrdinalIgnoreCase) && !pluginReference.bOptional)
+					if (String.Equals(pluginReference.Name, Plugin.Name, StringComparison.OrdinalIgnoreCase) && !pluginReference.Optional)
 					{
 						enabled = pluginReference.IsEnabledForPlatform(Platform) && pluginReference.IsEnabledForTargetConfiguration(Configuration) && pluginReference.IsEnabledForTarget(TargetType);
 					}

@@ -240,10 +240,10 @@ namespace UnrealBuildTool
 			ConfigDataDrivenPlatformInfo? ddpi = DataDrivenPlatformInfo.GetDataDrivenInfoForPlatform(iniPlatformName);
 			if (ddpi != null)
 			{
-				isEnabled = ddpi.bIsEnabled;
+				isEnabled = ddpi.IsEnabled;
 			}
 
-			UnrealPlatformGroup confidentialGroup = ddpi?.bIsConfidential == true ? UnrealPlatformGroup.Confidential : UnrealPlatformGroup.NonConfidential;
+			UnrealPlatformGroup confidentialGroup = ddpi?.IsConfidential == true ? UnrealPlatformGroup.Confidential : UnrealPlatformGroup.NonConfidential;
 			if (!Platform.IsInGroup(confidentialGroup))
 			{
 				RegisterPlatformWithGroup(Platform, confidentialGroup);

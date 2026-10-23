@@ -84,7 +84,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		[CommandLine(Prefix = "-FromMsBuild", Value = "true")]
 		public bool FromMSBuild = false;
-		bool IAndroidDeploy.bFromMSBuild => FromMSBuild;
+		bool IAndroidDeploy.FromMSBuild => FromMSBuild;
 
 		/// <summary>
 		/// Forcing bDontBundleLibrariesInAPK to "true" or "false" ignoring any other option.
@@ -115,7 +115,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		[CommandLine("-NoObbs", Value = "true")]
 		public bool NoObbs = false;
-		bool IAndroidDeploy.bNoObbs => NoObbs;
+		bool IAndroidDeploy.NoObbs => NoObbs;
 
 		public UEDeployAndroid(FileReference? inProjectFile, bool inForcePackageData, ILogger inLogger)
 			: base(inLogger)

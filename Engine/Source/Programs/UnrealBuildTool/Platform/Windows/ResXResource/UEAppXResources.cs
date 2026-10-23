@@ -50,7 +50,7 @@ namespace UnrealBuildTool
 		/// If true, a culture missing a per-culture string override falls back to the default culture string
 		/// If false, it will be omitted
 		/// </summary>
-		public bool bFallBackMissingCultureStringsToDefault { get; set; }
+		public bool FallBackMissingCultureStringsToDefault { get; set; }
 
 		/// <summary>
 		/// Create a new instance
@@ -62,7 +62,7 @@ namespace UnrealBuildTool
 			ProjectBinaryResourceDirectories = [];
 			EngineFallbackBinaryResourceDirectories = [];
 			TargetOSVersion = "10.0.0";
-			bFallBackMissingCultureStringsToDefault = true;
+			FallBackMissingCultureStringsToDefault = true;
 
 			if (FileReference.Exists(_makePriExe) == false)
 			{
@@ -446,7 +446,7 @@ namespace UnrealBuildTool
 				{
 					thisCultureResources.StringResources.Add(ResourceEntryName, cultureString + ValueSuffix);
 				}
-				else if (bFallBackMissingCultureStringsToDefault)
+				else if (FallBackMissingCultureStringsToDefault)
 				{
 					thisCultureResources.StringResources.Add(ResourceEntryName, defaultCultureString + ValueSuffix);
 				}

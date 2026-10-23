@@ -1285,7 +1285,7 @@ public class AndroidPlatform : Platform
 		string LocalPatchName = SC.StageDirectory.FullName + ".patch.obb";
 		string LocalOverflowNameTemplate = SC.StageDirectory.FullName + ".overflow{0}.obb";
 		
-		if (!Deploy.bNoObbs)
+		if (!Deploy.NoObbs)
 		{
 			FileFilter ObbFileFilter = new FileFilter(FileFilterType.Include);
 			ConfigHierarchy EngineIni = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(Params.RawProjectPath), UnrealTargetPlatform.Android);
@@ -1555,7 +1555,7 @@ public class AndroidPlatform : Platform
 
 			List<OverflowBatchInstallInfo> OverflowInfos = new List<OverflowBatchInstallInfo>();
 			
-			if (!Deploy.bNoObbs && !bPackageDataInsideApk)
+			if (!Deploy.NoObbs && !bPackageDataInsideApk)
 			{
 				DeviceObbName = GetDeviceObbName(ApkName, SC);
 				ObbName = GetFinalObbName(ApkName, SC);
@@ -1628,7 +1628,7 @@ public class AndroidPlatform : Platform
 				string BatchName = GetFinalBatchName(ApkName, SC, false, EBatchType.Install, Target);
 				List<string> InstallBatchLines = GenerateInstallBatchFile(bPackageDataInsideApk, PackageName, ApkName, Params, ObbName, DeviceObbName, false, PatchName, DevicePatchName, false, OverflowInfos,
 					bIsPC, Params.Distribution, TargetSDKVersion > 22, bDisablePerfHarden, bUseAFS, bUseAFSProject, AFSToken, Target);
-				if (!Deploy.bNoObbs && bHaveAPK)
+				if (!Deploy.NoObbs && bHaveAPK)
 				{
 					// make a batch file that can be used to install the .apk and .obb files
 					File.WriteAllText(BatchName, string.Join(LineEnding, InstallBatchLines) + LineEnding);
@@ -1661,7 +1661,7 @@ public class AndroidPlatform : Platform
 
 				if (!OperatingSystem.IsWindows())
 				{
-					if (!Deploy.bNoObbs && bHaveAPK)
+					if (!Deploy.NoObbs && bHaveAPK)
 					{
 						File.SetUnixFileMode(BatchName, File.GetUnixFileMode(BatchName) | UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute);
 					}
@@ -2276,7 +2276,7 @@ public class AndroidPlatform : Platform
 				SC.ArchiveFiles(Path.GetDirectoryName(ApkName), Path.GetFileName(ApkName));
 			}
 
-			if (!Deploy.bNoObbs && !bPackageDataInsideApk && !FileExists(ObbName))
+			if (!Deploy.NoObbs && !bPackageDataInsideApk && !FileExists(ObbName))
 			{
                 throw new AutomationException(ExitCode.Error_ObbNotFound, "ARCHIVE FAILED - {0} was not found", ObbName);
 			}
@@ -2302,7 +2302,7 @@ public class AndroidPlatform : Platform
 				}
 			}
 
-			if (!Deploy.bNoObbs && !bPackageDataInsideApk)
+			if (!Deploy.NoObbs && !bPackageDataInsideApk)
 			{
 				// only add if not already in archive list
 				if (!AddedObbFiles.Contains(ObbName))
@@ -2822,7 +2822,7 @@ public class AndroidPlatform : Platform
 			string FinalSOName = GetSOName(Params, SC.StageExecutables[0], DeviceArchitecture);
 
 			// make sure APK is up to date (this is fast if so)
-			if (!Params.Prebuilt && !Deploy.bFromMSBuild)
+			if (!Params.Prebuilt && !Deploy.FromMSBuild)
 			{
 				string CookFlavor = SC.FinalCookPlatform.IndexOf("_") > 0 ? SC.FinalCookPlatform.Substring(SC.FinalCookPlatform.IndexOf("_")) : "";
 				string SOName = GetSONameWithoutArchitecture(Params, SC.StageExecutables[0]);
@@ -2888,7 +2888,7 @@ public class AndroidPlatform : Platform
 			bool bNeedAPKInstall = true;
 			bool bFreshInstall = false;
 			bool bFastDeploy = false;
-			if (Params.IterativeDeploy && !Deploy.bFromMSBuild)
+			if (Params.IterativeDeploy && !Deploy.FromMSBuild)
 			{
 				// Check for apk installed with this package name on the device
 				String InstalledResult = adb.Shell(DeviceName, "pm list packages " + PackageName);
@@ -2944,7 +2944,7 @@ public class AndroidPlatform : Platform
 			// install new APK if needed
 			if (bNeedAPKInstall)
 			{
-				if (!Deploy.bFromMSBuild)
+				if (!Deploy.FromMSBuild)
 				{
 					// try reinstall the apk to preserve data
 					int SuccessCode = 0;
@@ -3100,7 +3100,7 @@ public class AndroidPlatform : Platform
 			}
 
 			// write new timestamp for APK (do it here since RemoteDir now available)
-			if (bNeedAPKInstall && !Deploy.bFromMSBuild)
+			if (bNeedAPKInstall && !Deploy.FromMSBuild)
 			{
 				client.FileWriteString("APK: " + APKLastUpdateTime + "\n", "^ext/APKFileStamp.txt");
 			}
@@ -3124,7 +3124,7 @@ public class AndroidPlatform : Platform
 				client.FileDelete("^int/libUnreal.so");
 			}
 
-			if (Deploy.bFromMSBuild)
+			if (Deploy.FromMSBuild)
 			{
 				// terminate server and close AFS connections
 				if (client != null)
@@ -3370,7 +3370,7 @@ public class AndroidPlatform : Platform
             string FinalSOName = GetSOName(Params, SC.StageExecutables[0], DeviceArchitecture);
 
             // make sure APK is up to date (this is fast if so)
-            if (!Params.Prebuilt && !Deploy.bFromMSBuild)
+            if (!Params.Prebuilt && !Deploy.FromMSBuild)
             {
                 string CookFlavor = SC.FinalCookPlatform.IndexOf("_") > 0 ? SC.FinalCookPlatform.Substring(SC.FinalCookPlatform.IndexOf("_")) : "";
 				string SOName = GetSONameWithoutArchitecture(Params, SC.StageExecutables[0]);
@@ -3406,7 +3406,7 @@ public class AndroidPlatform : Platform
             // determine if APK out of date
             string APKLastUpdateTime = new FileInfo(ApkName).LastWriteTime.ToString();
             bool bNeedAPKInstall = true;
-            if (Params.IterativeDeploy && !Deploy.bFromMSBuild)
+            if (Params.IterativeDeploy && !Deploy.FromMSBuild)
             {
                 // Check for apk installed with this package name on the device
                 IProcessResult InstalledResult = RunAdbCommand(Params, DeviceName, "shell pm list packages " + PackageName, null, ERunOptions.AppMustExist);
@@ -3438,7 +3438,7 @@ public class AndroidPlatform : Platform
             }
 
             // install new APK if needed
-            if (bNeedAPKInstall && !Deploy.bFromMSBuild)
+            if (bNeedAPKInstall && !Deploy.FromMSBuild)
             {
                 // try uninstalling an old app with the same identifier.
                 int SuccessCode = 0;
@@ -3514,7 +3514,7 @@ public class AndroidPlatform : Platform
 				RunAndLogAdbCommand(Params, DeviceName, "shell rm ./files/libUnreal.so", out SuccessCode);
 			}
 
-			if (Deploy.bFromMSBuild)
+			if (Deploy.FromMSBuild)
 			{
 				continue;
 			}

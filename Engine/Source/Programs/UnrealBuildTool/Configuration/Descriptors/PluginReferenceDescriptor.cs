@@ -19,17 +19,17 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Whether it should be enabled by default
 		/// </summary>
-		public bool bEnabled;
+		public bool Enabled;
 
 		/// <summary>
 		/// Whether this plugin is optional, and the game should silently ignore it not being present
 		/// </summary>
-		public bool bOptional;
+		public bool Optional;
 
 		/// <summary>
 		/// Whether this plugin should be activated, if it is a Game Feature Plugin
 		/// </summary>
-		public bool bActivate;
+		public bool Activate;
 
 		/// <summary>
 		/// Description of the plugin for users that do not have it installed.
@@ -84,7 +84,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// When true, empty SupportedTargetPlatforms and PlatformAllowList are interpreted as 'no platforms' with the expectation that explicit platforms will be added in plugin platform extensions
 		/// </summary>
-		public bool bHasExplicitPlatforms;
+		public bool HasExplicitPlatforms;
 
 		/// <summary>
 		/// When set, specifies a specific version of the plugin that this references.
@@ -103,7 +103,7 @@ namespace UnrealBuildTool
 		{
 			Name = InName;
 			MarketplaceURL = InMarketplaceURL;
-			bEnabled = bInEnabled;
+			Enabled = bInEnabled;
 		}
 
 		/// <summary>
@@ -114,14 +114,14 @@ namespace UnrealBuildTool
 		{
 			Writer.WriteObjectStart();
 			Writer.WriteValue("Name", Name);
-			Writer.WriteValue("Enabled", bEnabled);
-			if (bEnabled && bOptional)
+			Writer.WriteValue("Enabled", Enabled);
+			if (Enabled && Optional)
 			{
-				Writer.WriteValue("Optional", bOptional);
+				Writer.WriteValue("Optional", Optional);
 			}
-			if (bEnabled && bActivate)
+			if (Enabled && Activate)
 			{
-				Writer.WriteValue("Activate", bActivate);
+				Writer.WriteValue("Activate", Activate);
 			}
 			if (!String.IsNullOrEmpty(Description))
 			{
@@ -163,11 +163,11 @@ namespace UnrealBuildTool
 			{
 				Writer.WriteStringArrayField("SupportedTargetPlatforms", [.. SupportedTargetPlatforms.Select(x => x.ToString())]);
 			}
-			if (bHasExplicitPlatforms)
+			if (HasExplicitPlatforms)
 			{
-				Writer.WriteValue("HasExplicitPlatforms", bHasExplicitPlatforms);
+				Writer.WriteValue("HasExplicitPlatforms", HasExplicitPlatforms);
 			}
-			if (bEnabled && RequestedVersion != null)
+			if (Enabled && RequestedVersion != null)
 			{
 				Writer.WriteValue("Version", RequestedVersion.Value);
 			}
@@ -178,14 +178,14 @@ namespace UnrealBuildTool
 		{
 			JsonObject pluginReferenceObject = new();
 			pluginReferenceObject.AddOrSetFieldValue("Name", Name);
-			pluginReferenceObject.AddOrSetFieldValue("Enabled", bEnabled);
-			if (bEnabled && bOptional)
+			pluginReferenceObject.AddOrSetFieldValue("Enabled", Enabled);
+			if (Enabled && Optional)
 			{
-				pluginReferenceObject.AddOrSetFieldValue("Optional", bOptional);
+				pluginReferenceObject.AddOrSetFieldValue("Optional", Optional);
 			}
-			if (bEnabled && bActivate)
+			if (Enabled && Activate)
 			{
-				pluginReferenceObject.AddOrSetFieldValue("Activate", bActivate);
+				pluginReferenceObject.AddOrSetFieldValue("Activate", Activate);
 			}
 			if (!String.IsNullOrEmpty(Description))
 			{
@@ -227,11 +227,11 @@ namespace UnrealBuildTool
 			{
 				pluginReferenceObject.AddOrSetFieldValue("SupportedTargetPlatforms", SupportedTargetPlatforms.Select(x => x.ToString()).ToArray());
 			}
-			if (bHasExplicitPlatforms)
+			if (HasExplicitPlatforms)
 			{
-				pluginReferenceObject.AddOrSetFieldValue("HasExplicitPlatforms", bHasExplicitPlatforms);
+				pluginReferenceObject.AddOrSetFieldValue("HasExplicitPlatforms", HasExplicitPlatforms);
 			}
-			if (bEnabled && RequestedVersion != null)
+			if (Enabled && RequestedVersion != null)
 			{
 				pluginReferenceObject.AddOrSetFieldValue("Version", RequestedVersion.Value);
 			}
@@ -303,13 +303,13 @@ namespace UnrealBuildTool
 				pluginReferenceName = RawObject.GetStringField("Name");
 
 				PluginReferenceDescriptor descriptor = new(pluginReferenceName, null, RawObject.GetBoolField("Enabled"));
-				RawObject.TryGetBoolField("Optional", out descriptor.bOptional);
-				RawObject.TryGetBoolField("Activate", out descriptor.bActivate);
+				RawObject.TryGetBoolField("Optional", out descriptor.Optional);
+				RawObject.TryGetBoolField("Activate", out descriptor.Activate);
 				RawObject.TryGetStringField("Description", out descriptor.Description);
 				RawObject.TryGetStringField("MarketplaceURL", out descriptor.MarketplaceURL);
 
 				// Only parse platform information if enabled
-				if (descriptor.bEnabled)
+				if (descriptor.Enabled)
 				{
 					RawObject.TryGetStringArrayFieldWithDeprecatedFallback("PlatformAllowList", "WhitelistPlatforms", out descriptor.PlatformAllowList);
 					RawObject.TryGetStringArrayFieldWithDeprecatedFallback("PlatformDenyList", "BlacklistPlatforms", out descriptor.PlatformDenyList);
@@ -321,7 +321,7 @@ namespace UnrealBuildTool
 
 					RawObject.TryGetEnumArrayField<TargetType>("TargetsToExplicitlyLoad", out descriptor.TargetsToExplicitlyLoad);
 					RawObject.TryGetStringArrayField("SupportedTargetPlatforms", out descriptor.SupportedTargetPlatforms);
-					RawObject.TryGetBoolField("HasExplicitPlatforms", out descriptor.bHasExplicitPlatforms);
+					RawObject.TryGetBoolField("HasExplicitPlatforms", out descriptor.HasExplicitPlatforms);
 
 					int requestedVersion = -1;
 					if (RawObject.TryGetIntegerField("Version", out requestedVersion))
@@ -350,11 +350,11 @@ namespace UnrealBuildTool
 		/// <returns>True if the plugin should be enabled</returns>
 		public bool IsEnabledForPlatform(UnrealTargetPlatform Platform)
 		{
-			if (!bEnabled)
+			if (!Enabled)
 			{
 				return false;
 			}
-			if (bHasExplicitPlatforms)
+			if (HasExplicitPlatforms)
 			{
 				if (PlatformAllowList == null || !PlatformAllowList.Contains(Platform.ToString()))
 				{
@@ -379,7 +379,7 @@ namespace UnrealBuildTool
 		/// <returns>True if the plugin should be enabled</returns>
 		public bool IsEnabledForTargetConfiguration(UnrealTargetConfiguration TargetConfiguration)
 		{
-			if (!bEnabled)
+			if (!Enabled)
 			{
 				return false;
 			}
@@ -401,7 +401,7 @@ namespace UnrealBuildTool
 		/// <returns>True if the plugin should be enabled</returns>
 		public bool IsEnabledForTarget(TargetType Target)
 		{
-			if (!bEnabled)
+			if (!Enabled)
 			{
 				return false;
 			}
@@ -423,7 +423,7 @@ namespace UnrealBuildTool
 		/// <returns>True if the plugin for this target platform</returns>
 		public bool IsSupportedTargetPlatform(UnrealTargetPlatform Platform)
 		{
-			if (bHasExplicitPlatforms)
+			if (HasExplicitPlatforms)
 			{
 				return SupportedTargetPlatforms != null && SupportedTargetPlatforms.Contains(Platform.ToString());
 			}

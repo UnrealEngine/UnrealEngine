@@ -174,7 +174,7 @@ namespace UnrealBuildTool
 			if (!allVersePackages.TryGetValue(plugin.Info.Name, out VersePackageInfo? info))
 			{
 				DirectoryReference? verseDirectory = null;
-				if (plugin.Info.Descriptor.bCanContainVerse)
+				if (plugin.Info.Descriptor.CanContainVerse)
 				{
 					DirectoryReference candidateVerseDirectory = DirectoryReference.Combine(plugin.Info.Directory, "Content");
 					if (UEBuildModuleCPP.IsValidVerseDirectory(candidateVerseDirectory))
@@ -232,7 +232,7 @@ namespace UnrealBuildTool
 
 				// Report warning if a plugin has no Verse but says it might
 				// Suppress warning if any module was not found since in that case we can't really tell for sure
-				if (verseDirectory == null && !anyModuleHasVerse && !anyModuleIsUnknown && plugin.Info.Descriptor.bCanContainVerse)
+				if (verseDirectory == null && !anyModuleHasVerse && !anyModuleIsUnknown && plugin.Info.Descriptor.CanContainVerse)
 				{
 					logger.LogWarning("{PluginFile}: Plugin specifies \"CanContainVerse\": true, but contains no Verse code.", plugin.Info.File);
 				}
@@ -243,13 +243,13 @@ namespace UnrealBuildTool
 				// with the checks around the compiler toolchain that only check if a plugin can ever contain Verse.
 				// Rather than putting checks everywhere in the compiler toolchain, we should just catch this plugin
 				// mis-configuration earlier.
-				if (plugin.Info.Descriptor.bEnableVerseAssetReflection ?? false)
+				if (plugin.Info.Descriptor.EnableVerseAssetReflection ?? false)
 				{
-					if (!plugin.Info.Descriptor.bCanContainContent)
+					if (!plugin.Info.Descriptor.CanContainContent)
 					{
 						logger.LogWarning("{PluginFile}: Plugin specifies that it cannot contain content, but still enables Verse asset reflection; these settings are incompatible.", plugin.Info.File);
 					}
-					if (!plugin.Info.Descriptor.bCanContainVerse)
+					if (!plugin.Info.Descriptor.CanContainVerse)
 					{
 						logger.LogError("{PluginFile}: Plugin specifies that it cannot contain Verse, but it still enables Verse asset reflection; these settings are incompatible.", plugin.Info.File);
 					}

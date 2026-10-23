@@ -103,7 +103,7 @@ namespace UnrealBuildTool
 			{
 				foreach (UEBuildPlugin dependencyPlugin in Dependencies)
 				{
-					if (dependencyPlugin.Descriptor.bIsSealed)
+					if (dependencyPlugin.Descriptor.IsSealed)
 					{
 						logger.LogError("Plugin '{PluginName}' cannot depend on plugin '{DependencyPluginName}' because it is sealed{DependencyChain}.", Name, dependencyPlugin.Name, GetDependencyChainSuffix(dependencyPlugin, rules));
 						anyErrors = true;
@@ -128,7 +128,7 @@ namespace UnrealBuildTool
 			}
 			
 			// Check that any plugins with the NoCode specifier do not contain modules.
-			if (Descriptor.bNoCode && Modules.Count != 0)
+			if (Descriptor.NoCode && Modules.Count != 0)
 			{
 				logger.LogError("Plugin '{PluginName}' cannot contain any code or modules. See the plugin descriptor property `NoCode`", Name);
 				anyErrors = true;

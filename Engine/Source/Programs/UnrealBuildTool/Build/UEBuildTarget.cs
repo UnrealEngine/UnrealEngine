@@ -740,7 +740,9 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Returns true if the architecure is X64 based
 		/// </summary>
+#pragma warning disable IDE1006, SA1305 // Build.cs and Target.cs files read this through Target.Architecture, so its name can't change
 		public bool bIsX64 => s_isX64Map[_id];
+#pragma warning restore IDE1006, SA1305
 
 		//public static string operator +(string A, UnrealArch B)
 		//{
@@ -1096,7 +1098,9 @@ namespace UnrealBuildTool
 		/// True if there is is more than one architecture specified
 		/// </summary>
 		[JsonIgnore]
+#pragma warning disable IDE1006, SA1305 // Build.cs and Target.cs files read this through Target.Architectures, so its name can't change
 		public bool bIsMultiArch => Architectures.Count > 1;
+#pragma warning restore IDE1006, SA1305
 
 		/// <summary>
 		/// Gets the Architectures list as a + delimited string
@@ -1598,7 +1602,7 @@ namespace UnrealBuildTool
 				foreach (UEBuildModuleCPP dependencyModule in dependencyModules.OfType<UEBuildModuleCPP>())
 				{
 					PluginInfo? dependencyPluginInfo = dependencyModule.Rules._plugin;
-					bool isOptional = plugin.Descriptor.Plugins?.Where(x => dependencyPluginInfo?.Name == x.Name).Any(x => x.bOptional) ?? false;
+					bool isOptional = plugin.Descriptor.Plugins?.Where(x => dependencyPluginInfo?.Name == x.Name).Any(x => x.Optional) ?? false;
 					if (dependencyPluginInfo != null
 						&& dependencyPluginInfo != plugin.Info
 						&& !Rules.InternalPluginDependencies.Contains(dependencyPluginInfo.Name)
@@ -1710,7 +1714,7 @@ namespace UnrealBuildTool
 						PluginReferenceDescriptor? projectPluginReference = ProjectDescriptor?.Plugins?.FirstOrDefault(x => x.Name == dependencyPluginInfo.Name);
 						if (projectPluginReference != null)
 						{
-							if (!projectPluginReference.bEnabled)
+							if (!projectPluginReference.Enabled)
 							{
 								logger.LogWarning(KnownLogEvents.Validation, "{ProjectName} plugin dependency '{DependencyPluginName}' is not enabled, but module '{ModuleName}' depends on '{DependencyModuleName}'.", projectName, dependencyPluginInfo.Name, module.Name, dependencyModule.Name);
 							}
@@ -4816,7 +4820,7 @@ namespace UnrealBuildTool
 					HashSet<UEBuildPlugin> unbuiltRootDependencies = [];
 					foreach (PluginReferenceDescriptor dependency in rootInfo.Descriptor.Plugins ?? [])
 					{
-						if (dependency.bEnabled && dependency.IsEnabledForPlatform(Platform) && dependency.IsEnabledForTargetConfiguration(Configuration) && dependency.IsEnabledForTarget(TargetType)
+						if (dependency.Enabled && dependency.IsEnabledForPlatform(Platform) && dependency.IsEnabledForTargetConfiguration(Configuration) && dependency.IsEnabledForTarget(TargetType)
 							&& !Rules.ShouldIgnorePluginDependency(rootInfo, dependency))
 						{
 							UEBuildPlugin? dependentPlugin = BuildPlugins.FirstOrDefault(x => x.Name == dependency.Name);
@@ -4994,7 +4998,7 @@ namespace UnrealBuildTool
 
 						foreach (PluginReferenceDescriptor reference in user.Descriptor.Plugins ?? [])
 						{
-							if (!reference.bEnabled || !buildPluginsByName.TryGetValue(reference.Name, out UEBuildPlugin? dependency))
+							if (!reference.Enabled || !buildPluginsByName.TryGetValue(reference.Name, out UEBuildPlugin? dependency))
 							{
 								continue;
 							}
@@ -5084,7 +5088,7 @@ namespace UnrealBuildTool
 							if (users == null && !rootPluginsToMerge.Contains(name))
 							{
 								PluginDescriptor descriptor = buildPluginsByName[name].Descriptor;
-								AddRoot(descriptor.bNoCode && descriptor.bNoGameFeatureContent ? $"{name} [root not configured for merging]" : $"{name} [no root]", path);
+								AddRoot(descriptor.NoCode && descriptor.NoGameFeatureContent ? $"{name} [root not configured for merging]" : $"{name} [no root]", path);
 							}
 						}
 
@@ -5285,7 +5289,7 @@ namespace UnrealBuildTool
 				.OfType<UEBuildModuleCPP>()
 				.Select(x => x.Rules._plugin)
 				.OfType<PluginInfo>()
-				.Where(x => x.Descriptor.bMergeModules)
+				.Where(x => x.Descriptor.MergeModules)
 				.Distinct()
 				.OrderBy(x => x.Name, StringComparer.Ordinal);
 
@@ -6106,7 +6110,7 @@ namespace UnrealBuildTool
 				}
 
 				// Disable any plugin that requires the build platform
-				if (plugin.Descriptor.bRequiresBuildPlatform && ShouldExcludePlugin(plugin, excludeFolders))
+				if (plugin.Descriptor.RequiresBuildPlatform && ShouldExcludePlugin(plugin, excludeFolders))
 				{
 					continue;
 				}
@@ -6118,7 +6122,7 @@ namespace UnrealBuildTool
 				}
 
 				// A test plugin's modules never compile into shipping, whether or not each module denies it
-				if (plugin.Descriptor.bTestPlugin && Configuration == UnrealTargetConfiguration.Shipping)
+				if (plugin.Descriptor.TestPlugin && Configuration == UnrealTargetConfiguration.Shipping)
 				{
 					continue;
 				}
@@ -6308,7 +6312,7 @@ namespace UnrealBuildTool
 
 			bool forceProjectDirectory = moduleRules.bCompileAsProjectModuleForSharedMonolithic && CompileMonolithic && !moduleRules.bUsePrecompiled;
 
-			if (UseSharedBuildEnvironment && !hasImportantSDKOverride && !forceProjectDirectory && (moduleRules._plugin == null || (moduleRules._plugin.Type != PluginType.External || moduleRules._plugin.bExplicitPluginTarget)))
+			if (UseSharedBuildEnvironment && !hasImportantSDKOverride && !forceProjectDirectory && (moduleRules._plugin == null || (moduleRules._plugin.Type != PluginType.External || moduleRules._plugin.ExplicitPluginTarget)))
 			{
 				baseOutputDirectory = moduleRules.Context.DefaultOutputBaseDir;
 			}
@@ -6341,7 +6345,7 @@ namespace UnrealBuildTool
 				moduleConfiguration = UnrealTargetConfiguration.Development;
 			}
 
-			bool useExternalFolder = moduleRules._plugin != null && (moduleRules._plugin.Type == PluginType.External && !moduleRules._plugin.bExplicitPluginTarget);
+			bool useExternalFolder = moduleRules._plugin != null && (moduleRules._plugin.Type == PluginType.External && !moduleRules._plugin.ExplicitPluginTarget);
 
 			// Get the output and intermediate directories for this module
 			DirectoryReference intermediateDirectory = DirectoryReference.Combine(baseOutputDirectory, GetPlatformIntermediateFolder(Platform, architectures, useExternalFolder), GetTargetIntermediateFolderName(AppName, IntermediateEnvironment), moduleConfiguration.ToString());
@@ -6615,7 +6619,7 @@ namespace UnrealBuildTool
 				if (referencedNames.Add(pluginName))
 				{
 					PluginReferenceDescriptor pluginReference = new(pluginName, null, true);
-					pluginReference.bOptional = true;
+					pluginReference.Optional = true;
 					AddPlugin(pluginReference, ReferenceChain.From($"{TargetName} OptionalPlugins"), excludeFolders, nameToInstance, nameToInfos, logger);
 				}
 			}
@@ -6666,10 +6670,10 @@ namespace UnrealBuildTool
 
 						PluginReferenceDescriptor pluginReference = new(plugin.Name, null, true);
 						pluginReference.SupportedTargetPlatforms = plugin.Descriptor.GetSupportedTargetPlatformNames();
-						pluginReference.bHasExplicitPlatforms = plugin.Descriptor.bHasExplicitPlatforms;
-						pluginReference.bOptional = true;
+						pluginReference.HasExplicitPlatforms = plugin.Descriptor.HasExplicitPlatforms;
+						pluginReference.Optional = true;
 
-						if (pluginReference.bHasExplicitPlatforms)
+						if (pluginReference.HasExplicitPlatforms)
 						{
 							pluginReference.PlatformAllowList = pluginReference.SupportedTargetPlatforms; //synthesize allow list if it must be explicit
 						}
@@ -6698,7 +6702,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			// Test plugins: when -EnableAllTestPlugins is set, compile every plugin marked bTestPlugin without naming each in BuildPlugins
+			// Test plugins: when -EnableAllTestPlugins is set, compile every plugin marked TestPlugin without naming each in BuildPlugins
 			// Must run before the EnabledPlugins snapshot so each swept plugin's .uplugin reaches the receipt RuntimeDependencies and stages into cooked builds
 			if (Rules.bEnableAllTestPlugins)
 			{
@@ -6708,7 +6712,7 @@ namespace UnrealBuildTool
 				}
 
 				HashSet<string> testPluginBuildPluginsClosure = ComputeBuildPluginsClosure(nameToInfos);
-				foreach (PluginInfo plugin in RulesAssembly.EnumeratePlugins().Select(x => x.ChoiceVersion).OfType<PluginInfo>().Where(x => x.Descriptor != null && x.Descriptor.bTestPlugin))
+				foreach (PluginInfo plugin in RulesAssembly.EnumeratePlugins().Select(x => x.ChoiceVersion).OfType<PluginInfo>().Where(x => x.Descriptor != null && x.Descriptor.TestPlugin))
 				{
 					if (referencedNames.Add(plugin.Name))
 					{
@@ -6719,10 +6723,10 @@ namespace UnrealBuildTool
 
 						PluginReferenceDescriptor pluginReference = new(plugin.Name, null, true);
 						pluginReference.SupportedTargetPlatforms = plugin.Descriptor.GetSupportedTargetPlatformNames();
-						pluginReference.bHasExplicitPlatforms = plugin.Descriptor.bHasExplicitPlatforms;
-						pluginReference.bOptional = true;
+						pluginReference.HasExplicitPlatforms = plugin.Descriptor.HasExplicitPlatforms;
+						pluginReference.Optional = true;
 
-						if (pluginReference.bHasExplicitPlatforms)
+						if (pluginReference.HasExplicitPlatforms)
 						{
 							pluginReference.PlatformAllowList = pluginReference.SupportedTargetPlatforms; //synthesize allow list if it must be explicit
 						}
@@ -6837,7 +6841,7 @@ namespace UnrealBuildTool
 		private UEBuildPlugin? AddPlugin(PluginReferenceDescriptor reference, ReferenceChain referenceChain, string[] excludeFolders, Dictionary<string, UEBuildPlugin> nameToInstance, Dictionary<string, PluginSet> nameToInfos, ILogger logger)
 		{
 			// Ignore disabled references
-			if (!reference.bEnabled)
+			if (!reference.Enabled)
 			{
 				return null;
 			}
@@ -6847,7 +6851,7 @@ namespace UnrealBuildTool
 			if (nameToInstance.TryGetValue(reference.Name, out instance))
 			{
 				// If this is a non-optional reference, make sure that and every referenced dependency is staged
-				if (!reference.bOptional && !instance.DescriptorReferencedExplicitly)
+				if (!reference.Optional && !instance.DescriptorReferencedExplicitly)
 				{
 					instance.DescriptorReferencedExplicitly = true;
 					if (instance.Descriptor.Plugins != null)
@@ -6942,7 +6946,7 @@ namespace UnrealBuildTool
 
 				if (info == null)
 				{
-					if (reference.bOptional)
+					if (reference.Optional)
 					{
 						return null;
 					}
@@ -6960,7 +6964,7 @@ namespace UnrealBuildTool
 				}
 
 				// Disable any plugin that requires the build platform
-				if (info.Descriptor.bRequiresBuildPlatform && ShouldExcludePlugin(info, excludeFolders))
+				if (info.Descriptor.RequiresBuildPlatform && ShouldExcludePlugin(info, excludeFolders))
 				{
 					logger.LogTrace("Ignoring plugin '{ReferenceName}' (referenced via {ReferenceChain}) due to missing build platform", reference.Name, referenceChain.Format());
 					return null;
@@ -6994,7 +6998,7 @@ namespace UnrealBuildTool
 				// Create the new instance and add it to the cache
 				logger.LogTrace("Enabling plugin '{ReferenceName}' (referenced via {ReferenceChain})", reference.Name, referenceChain.Format());
 				instance = new UEBuildPlugin(info, referenceChain);
-				instance.DescriptorReferencedExplicitly = !reference.bOptional;
+				instance.DescriptorReferencedExplicitly = !reference.Optional;
 				nameToInstance.Add(info.Name, instance);
 
 				// Get the reference chain for this plugin
@@ -7008,7 +7012,7 @@ namespace UnrealBuildTool
 					Rules.DisablePluginModules.TryGetValue(info.Name, out IEnumerable<string>? disabledPluginModules);
 
 					// A test plugin's modules never compile into shipping, whether or not each module denies it
-					bool isTestPluginInShipping = info.Descriptor.bTestPlugin && Configuration == UnrealTargetConfiguration.Shipping;
+					bool isTestPluginInShipping = info.Descriptor.TestPlugin && Configuration == UnrealTargetConfiguration.Shipping;
 
 					foreach (ModuleDescriptor moduleInfo in info.Descriptor.Modules)
 					{
@@ -7077,7 +7081,7 @@ namespace UnrealBuildTool
 				instance.Dependencies = dependencies;
 
 				// Stage the descriptor if the plugin contains content or Verse code
-				if (info.Descriptor.bCanContainContent || info.Descriptor.bCanContainVerse || dependencies.Any(x => x.DescriptorNeededAtRuntime))
+				if (info.Descriptor.CanContainContent || info.Descriptor.CanContainVerse || dependencies.Any(x => x.DescriptorNeededAtRuntime))
 				{
 					instance.DescriptorNeededAtRuntime = true;
 				}
@@ -7123,7 +7127,7 @@ namespace UnrealBuildTool
 
 				foreach (PluginReferenceDescriptor nextReference in info.Descriptor.Plugins)
 				{
-					if (!nextReference.bEnabled || nextReference.bOptional || Rules.ShouldIgnorePluginDependency(info, nextReference))
+					if (!nextReference.Enabled || nextReference.Optional || Rules.ShouldIgnorePluginDependency(info, nextReference))
 					{
 						continue;
 					}
@@ -7162,7 +7166,7 @@ namespace UnrealBuildTool
 
 			foreach (PluginReferenceDescriptor nextReference in plugin.Descriptor.Plugins)
 			{
-				if (!nextReference.bEnabled || nextReference.bOptional || Rules.ShouldIgnorePluginDependency(plugin, nextReference))
+				if (!nextReference.Enabled || nextReference.Optional || Rules.ShouldIgnorePluginDependency(plugin, nextReference))
 				{
 					continue;
 				}
@@ -7190,7 +7194,7 @@ namespace UnrealBuildTool
 					return false;
 				}
 
-				if (!dependencyInfo.Descriptor.bTestPlugin)
+				if (!dependencyInfo.Descriptor.TestPlugin)
 				{
 					logger.LogDebug("Skipping test plugin '{PluginName}' for {TargetName}: dependency '{DependencyName}' is not enabled for this target and is not itself a test plugin.", plugin.Name, TargetName, nextReference.Name);
 					return false;

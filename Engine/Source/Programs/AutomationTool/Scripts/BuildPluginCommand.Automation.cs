@@ -432,8 +432,8 @@ public sealed class BuildPlugin : BuildCommand
 		// Get the output plugin filename
 		FileReference TargetPluginFile = FileReference.Combine(TargetDir, SourcePluginFile.GetFileName());
 		PluginDescriptor NewDescriptor = PluginDescriptor.FromFile(TargetPluginFile);
-		NewDescriptor.bEnabledByDefault = null;
-		NewDescriptor.bInstalled = true;
+		NewDescriptor.EnabledByDefault = null;
+		NewDescriptor.Installed = true;
 		if(!bUnversioned)
 		{
 			BuildVersion Version;

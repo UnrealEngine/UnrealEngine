@@ -191,7 +191,7 @@ namespace AutomationScripts
 
 			foreach (PluginReferenceDescriptor pluginRef in descriptor.Plugins)
 			{
-				if (pluginRef.bEnabled && !string.IsNullOrEmpty(pluginRef.Name))
+				if (pluginRef.Enabled && !string.IsNullOrEmpty(pluginRef.Name))
 				{
 					ComputeTransitiveDeps(pluginRef.Name, visited);
 				}

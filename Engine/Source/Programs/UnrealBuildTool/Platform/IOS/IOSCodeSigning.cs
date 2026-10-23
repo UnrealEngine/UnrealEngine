@@ -269,7 +269,7 @@ namespace UnrealBuildTool
 				{
 					isManaged = true;
 				}
-				bool distribution = ((p?.ProvisionedDeviceIDs?.Count == 0) && !(p?.bDebug ?? false));
+				bool distribution = ((p?.ProvisionedDeviceIDs?.Count == 0) && !(p?.Debug ?? false));
 				string validity = "VALID";
 				if (!certTimeIsValid)
 				{
@@ -637,9 +637,9 @@ namespace UnrealBuildTool
 		public string? ProvisionName;
 
 		/// <summary>
-		/// bDebugn
+		/// Whether the provision's entitlements allow debugging (get-task-allow)
 		/// </summary>
-		public bool bDebug;
+		public bool Debug;
 
 		/// <summary>
 		/// Data
@@ -905,13 +905,13 @@ namespace UnrealBuildTool
 					{
 						// Check to see if this is a distribution provision. get-task-allow must be false for distro profiles.
 						// TestProvision.ProvisionedDeviceIDs.Count==0 is not a valid check as ad-hoc distro profiles do list devices.
-						bool distroProv = !testProvision.bDebug;
+						bool distroProv = !testProvision.Debug;
 						if (!distroProv)
 						{
 							Log.Logger.LogDebug(
 								"  .. Failed distribution check (mode={ForDistribution}, get-task-allow={Debug}, #devices={NumDevices})",
 								CodeSigningConfig.s_forDistribution,
-								testProvision.bDebug,
+								testProvision.Debug,
 								testProvision.ProvisionedDeviceIDs?.Count);
 							continue;
 						}
@@ -920,18 +920,18 @@ namespace UnrealBuildTool
 					{
 						if (bCheckDistro)
 						{
-							bool passesDebugCheck = testProvision.bDebug;
+							bool passesDebugCheck = testProvision.Debug;
 							if (!passesDebugCheck)
 							{
 								Log.Logger.LogDebug(
 									" .. Failed debugging check (mode={ForDistribution}, get-task-allow={Debug}, #devices={NumDevices})",
 									CodeSigningConfig.s_forDistribution,
-									testProvision.bDebug,
+									testProvision.Debug,
 									testProvision.ProvisionedDeviceIDs?.Count ?? 0);
 								continue;
 							}
 						}
-						else if (!testProvision.bDebug)
+						else if (!testProvision.Debug)
 						{
 							CodeSigningConfig.s_forceStripSymbols = true;
 						}
@@ -1217,7 +1217,7 @@ namespace UnrealBuildTool
 			// check for get-task-allow
 			if (xcentPlist != null)
 			{
-				bDebug = xcentPlist.GetBool("get-task-allow");
+				Debug = xcentPlist.GetBool("get-task-allow");
 			}
 
 			if (!Data.GetString("UUID", out UUID))

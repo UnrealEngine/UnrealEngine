@@ -344,7 +344,7 @@ namespace UnrealBuildTool
 			}
 
 			List<UnrealTargetPlatform> platforms = [.. DataDrivenPlatformInfo.GetAllPlatformInfos()
-				.Where(x => x.Value.bIsEnabled)
+				.Where(x => x.Value.IsEnabled)
 				.Select(x => UnrealTargetPlatform.Parse(x.Key.Replace("Windows", "Win64", StringComparison.Ordinal)))];
 
 			bool hasCode = ProjectHasCode(uprojectFile, bCheckForTempTargets: false);
@@ -581,7 +581,7 @@ namespace UnrealBuildTool
 					if (!allPlugins.TryGetValue(reference.Name, out plugin))
 					{
 						// Ignore any optional plugins
-						if (reference.bOptional)
+						if (reference.Optional)
 						{
 							logger.LogDebug("Ignored optional reference to '{Plugin}' plugin; plugin was not found.", reference.Name);
 							continue;

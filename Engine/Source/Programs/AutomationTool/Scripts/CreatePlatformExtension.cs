@@ -316,7 +316,7 @@ public class CreatePlatformExtension : BuildCommand
 				ChildPlugin.WriteObjectStart();
 				ChildPlugin.WriteValue("FileVersion", (int)PluginDescriptorVersion.ProjectPluginUnification ); // this is the version that this code has been tested against
 				ChildPlugin.WriteValue("bIsPluginExtension", true );
-				if (NeedsPlatformReference(ParentPlugin.SupportedTargetPlatforms, ParentPlugin.bHasExplicitPlatforms))
+				if (NeedsPlatformReference(ParentPlugin.SupportedTargetPlatforms, ParentPlugin.HasExplicitPlatforms))
 				{
 					ChildPlugin.WriteStringArrayField("SupportedTargetPlatforms", new string[]{ Platform.ToString() } );
 				}
@@ -332,11 +332,11 @@ public class CreatePlatformExtension : BuildCommand
 						ChildPlugin.WriteObjectStart();
 						ChildPlugin.WriteValue("Name", ParentModuleDesc.Name);
 						ChildPlugin.WriteValue("Type", ParentModuleDesc.Type.ToString());
-						if (NeedsPlatformReference(ParentModuleDesc.PlatformAllowList, ParentModuleDesc.bHasExplicitPlatforms))
+						if (NeedsPlatformReference(ParentModuleDesc.PlatformAllowList, ParentModuleDesc.HasExplicitPlatforms))
 						{
 							ChildPlugin.WriteStringArrayField("PlatformAllowList", new string[] { Platform.ToString() } );
 						}
-						else if (NeedsPlatformReference(ParentModuleDesc.PlatformDenyList, ParentModuleDesc.bHasExplicitPlatforms))
+						else if (NeedsPlatformReference(ParentModuleDesc.PlatformDenyList, ParentModuleDesc.HasExplicitPlatforms))
 						{
 							ChildPlugin.WriteStringArrayField("PlatformDenyList", new string[] { Platform.ToString() } );
 						}
@@ -361,7 +361,7 @@ public class CreatePlatformExtension : BuildCommand
 						if (bHasPlatform && ParentModuleDesc.PlatformAllowList != null && ParentModuleDesc.PlatformAllowList.Contains(Platform) )
 						{
 							ParentModuleDesc.PlatformAllowList.Remove(Platform);
-							ParentModuleDesc.bHasExplicitPlatforms |= (ParentModuleDesc.PlatformAllowList.Count == 0); // an empty list is interpreted as 'all platforms are allowed' otherwise
+							ParentModuleDesc.HasExplicitPlatforms |= (ParentModuleDesc.PlatformAllowList.Count == 0); // an empty list is interpreted as 'all platforms are allowed' otherwise
 							bParentPluginDirty = true;
 						}
 						if (bHasPlatform && ParentModuleDesc.PlatformArchitectureAllowList != null)
@@ -390,12 +390,12 @@ public class CreatePlatformExtension : BuildCommand
 						// create the child plugin reference
 						ChildPlugin.WriteObjectStart();
 						ChildPlugin.WriteValue("Name", ParentPluginDesc.Name );
-						ChildPlugin.WriteValue("Enabled", ParentPluginDesc.bEnabled);
-						if (NeedsPlatformReference(ParentPluginDesc.PlatformAllowList?.ToList(), ParentPluginDesc.bHasExplicitPlatforms))
+						ChildPlugin.WriteValue("Enabled", ParentPluginDesc.Enabled);
+						if (NeedsPlatformReference(ParentPluginDesc.PlatformAllowList?.ToList(), ParentPluginDesc.HasExplicitPlatforms))
 						{
 							ChildPlugin.WriteStringArrayField("PlatformAllowList", new string[] { Platform.ToString() } );
 						}
-						if (NeedsPlatformReference(ParentPluginDesc.PlatformDenyList?.ToList(), ParentPluginDesc.bHasExplicitPlatforms))
+						if (NeedsPlatformReference(ParentPluginDesc.PlatformDenyList?.ToList(), ParentPluginDesc.HasExplicitPlatforms))
 						{
 							ChildPlugin.WriteStringArrayField("PlatformDenyList", new string[] { Platform.ToString() } );
 						}
@@ -405,7 +405,7 @@ public class CreatePlatformExtension : BuildCommand
 						if (bHasPlatform && PlatformArrayContainsPlatform( ParentPluginDesc.PlatformAllowList, Platform ) )
 						{
 							ParentPluginDesc.PlatformAllowList = ParentPluginDesc.PlatformAllowList.Where( X => !X.Equals(Platform.ToString() ) ).ToArray();
-							ParentPluginDesc.bHasExplicitPlatforms |= (ParentPluginDesc.PlatformAllowList.Length == 0); // an empty list is interpreted as "all platforms" otherwise
+							ParentPluginDesc.HasExplicitPlatforms |= (ParentPluginDesc.PlatformAllowList.Length == 0); // an empty list is interpreted as "all platforms" otherwise
 							bParentPluginDirty = true;
 						}
 						if (bHasPlatform && PlatformArrayContainsPlatform( ParentPluginDesc.PlatformDenyList, Platform ) )
@@ -423,7 +423,7 @@ public class CreatePlatformExtension : BuildCommand
 				if (bHasPlatform && ParentPlugin.SupportedTargetPlatforms != null && ParentPlugin.SupportedTargetPlatforms.Contains(Platform) )
 				{
 					ParentPlugin.SupportedTargetPlatforms.Remove(Platform);
-					ParentPlugin.bHasExplicitPlatforms |= (ParentPlugin.SupportedTargetPlatforms.Count == 0); // an empty list is interpreted as "all platforms" otherwise
+					ParentPlugin.HasExplicitPlatforms |= (ParentPlugin.SupportedTargetPlatforms.Count == 0); // an empty list is interpreted as "all platforms" otherwise
 					bParentPluginDirty = true;
 				}
 			}
@@ -581,7 +581,7 @@ public class CreatePlatformExtension : BuildCommand
 		}
 
 		// this module must have supported platforms explicitly listed so we must create a child reference
-		if (ModuleDesc.bHasExplicitPlatforms)
+		if (ModuleDesc.HasExplicitPlatforms)
 		{
 			return true;
 		}
@@ -612,7 +612,7 @@ public class CreatePlatformExtension : BuildCommand
 	private bool ShouldCreateChildReferenceForDependentPlugin( PluginReferenceDescriptor PluginDesc, bool bHasPlatform, UnrealTargetPlatform Platform )
 	{
 		// this plugin reference must have supported platforms explicitly listed so we must create a child reference
-		if (PluginDesc.bHasExplicitPlatforms)
+		if (PluginDesc.HasExplicitPlatforms)
 		{
 			return true;
 		}

@@ -388,7 +388,7 @@ namespace UnrealBuildTool
 		{
 			if (module.Rules._plugin != null)
 			{
-				if (module.HasVerse && !module.Rules._plugin.Descriptor.bCanContainVerse)
+				if (module.HasVerse && !module.Rules._plugin.Descriptor.CanContainVerse)
 				{
 					throw new BuildException("Module '{0}' has an associated Verse directory but its containing plugin '{1}' does not specify \"CanContainVerse\": true.", module.Name, module.Rules._plugin.Name);
 				}

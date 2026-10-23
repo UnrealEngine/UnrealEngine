@@ -654,9 +654,9 @@ namespace AutomationScripts.Oplog
 			bool skipEncryption = fileExtensionsToSkipEncryption != null && fileExtensionsToSkipEncryption.Contains(extension);
 			if (cryptoSettings != null && !skipEncryption)
 			{
-				bool encryptFile = forceFullEncryption || cryptoSettings.bEnablePakFullAssetEncryption;
-				encryptFile = encryptFile || (cryptoSettings.bEnablePakUAssetEncryption && extension.Contains(".uasset"));
-				encryptFile = encryptFile || (cryptoSettings.bEnablePakIniEncryption && extension.Contains(".ini"));
+				bool encryptFile = forceFullEncryption || cryptoSettings.EnablePakFullAssetEncryption;
+				encryptFile = encryptFile || (cryptoSettings.EnablePakUAssetEncryption && extension.Contains(".uasset"));
+				encryptFile = encryptFile || (cryptoSettings.EnablePakIniEncryption && extension.Contains(".ini"));
 				encrypt = encryptFile;
 			}
 		}

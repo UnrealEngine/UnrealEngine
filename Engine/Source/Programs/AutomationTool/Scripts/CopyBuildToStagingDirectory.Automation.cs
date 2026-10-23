@@ -320,13 +320,13 @@ namespace AutomationScripts
 				CmdLine.AppendFormat(" -secondaryOrder={0}", CommandUtils.MakePathSafeToUseWithCommandLine(string.Join(",", SecondaryPakOrderFileLocations.Select(u => u.File.FullName).ToArray())));
 			}
 
-			if (CryptoSettings != null && CryptoSettings.bDataCryptoRequired)
+			if (CryptoSettings != null && CryptoSettings.DataCryptoRequired)
 			{
-				if (CryptoSettings.bEnablePakIndexEncryption)
+				if (CryptoSettings.EnablePakIndexEncryption)
 				{
 					CmdLine.AppendFormat(" -encryptindex");
 				}
-				if (CryptoSettings.bDataCryptoRequired && CryptoSettings.bEnablePakSigning && CryptoSettings.SigningKey.IsValid())
+				if (CryptoSettings.DataCryptoRequired && CryptoSettings.EnablePakSigning && CryptoSettings.SigningKey.IsValid())
 				{
 					CmdLine.AppendFormat(" -sign");
 				}
@@ -368,7 +368,7 @@ namespace AutomationScripts
 			{
 				CmdLine.AppendFormat(" -generatepatch={0} -tempfiles={1}", CommandUtils.MakePathSafeToUseWithCommandLine(PatchSourceContentPath), CommandUtils.MakePathSafeToUseWithCommandLine(CommandUtils.CombinePaths(CommandUtils.CmdEnv.LocalRoot, "TempFiles" + Path.GetFileNameWithoutExtension(OutputLocation.FullName))));
 			}
-			if (CryptoSettings != null && CryptoSettings.bDataCryptoRequired)
+			if (CryptoSettings != null && CryptoSettings.DataCryptoRequired)
 			{
 				if (!string.IsNullOrEmpty(EncryptionKeyGuid))
 				{
@@ -448,9 +448,9 @@ namespace AutomationScripts
 			WritePakResponseFile(UnrealPakResponseFileName, UnrealPakResponseFile, bCompressed, RehydrateAssets, CryptoSettings, bForceEncryption, FileExtensionsToSkipCompression, FileExtensionsToSkipEncryption);
 			CmdLine.AppendFormat(" -ResponseFile={0}", CommandUtils.MakePathSafeToUseWithCommandLine(UnrealPakResponseFileName));
 
-			if (CryptoSettings != null && CryptoSettings.bDataCryptoRequired)
+			if (CryptoSettings != null && CryptoSettings.DataCryptoRequired)
 			{
-				if (CryptoSettings.bEnablePakIndexEncryption)
+				if (CryptoSettings.EnablePakIndexEncryption)
 				{
 					CmdLine.AppendFormat(" -encryptindex");
 				}
@@ -462,7 +462,7 @@ namespace AutomationScripts
 				{
 					CmdLine.AppendFormat(" -EncryptionMethodOverride={0}", EncryptionMethod);
 				}
-				if (CryptoSettings.bDataCryptoRequired && CryptoSettings.bEnablePakSigning && CryptoSettings.SigningKey.IsValid())
+				if (CryptoSettings.DataCryptoRequired && CryptoSettings.EnablePakSigning && CryptoSettings.SigningKey.IsValid())
 				{
 					CmdLine.AppendFormat(" -sign");
 				}
@@ -931,7 +931,7 @@ namespace AutomationScripts
 				// Exclude all the plugins that would have been considered for the base target (editor only plugins that are enabled by default)
 				foreach (PluginInfo AvailablePlugin in AvailablePlugins)
 				{
-					if (AvailablePlugin.LoadedFrom == PluginLoadedFrom.Engine && !AvailablePlugin.Descriptor.bInstalled && AvailablePlugin.IsEnabledByDefault(!Project.DisableEnginePluginsByDefault))
+					if (AvailablePlugin.LoadedFrom == PluginLoadedFrom.Engine && !AvailablePlugin.Descriptor.Installed && AvailablePlugin.IsEnabledByDefault(!Project.DisableEnginePluginsByDefault))
 					{
 						Plugins.Remove(AvailablePlugin.File);
 					}
@@ -2067,7 +2067,7 @@ namespace AutomationScripts
 					foreach (KeyValuePair<StagedFileReference, FileReference> StagedPlugin in StagedPlugins)
 					{
 						PluginDescriptor Descriptor = PluginDescriptor.FromFile(StagedPlugin.Value);
-						bool bTrackConfigs = ShouldCreateBinaryConfig(Params, SC) && !Descriptor.bIsPluginExtension;
+						bool bTrackConfigs = ShouldCreateBinaryConfig(Params, SC) && !Descriptor.IsPluginExtension;
 
 						// always insert an entry, even if no configs are found, this tells runtime that there are no 
 						// configs for this plugin, and not to look (we still may look on disk for downloaded plugins, etc)
@@ -2123,7 +2123,7 @@ namespace AutomationScripts
 							}
 
 							// Stage Verse source files?
-							if (bStageVerseSourceFiles && Info.Descriptor.bCanContainVerse)
+							if (bStageVerseSourceFiles && Info.Descriptor.CanContainVerse)
 							{
 								if (Info.Descriptor.VersePath != null)
 								{
@@ -4990,7 +4990,7 @@ namespace AutomationScripts
 
 				if (!Params.SkipEncryption && CryptoSettings != null)
 				{
-					if (CryptoSettings.bDataCryptoRequired && CryptoSettings.bEnablePakSigning && CryptoSettings.SigningKey.IsValid())
+					if (CryptoSettings.DataCryptoRequired && CryptoSettings.EnablePakSigning && CryptoSettings.SigningKey.IsValid())
 					{
 						AdditionalArgs += String.Format(" -sign");
 					}

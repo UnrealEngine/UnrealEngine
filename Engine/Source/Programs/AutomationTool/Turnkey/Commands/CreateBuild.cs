@@ -325,7 +325,7 @@ namespace Turnkey.Commands
 				}
 
 				DataDrivenPlatformInfo.ConfigDataDrivenPlatformInfo DDPI = DataDrivenPlatformInfo.GetDataDrivenInfoForPlatform(Platform);
-				if (DDPI.bCanUseCrashReporter)
+				if (DDPI.CanUseCrashReporter)
 				{
 					AddIfTrue("IncludeCrashReporter", "-CrashReporter");
 				}
@@ -419,7 +419,7 @@ namespace Turnkey.Commands
 				foreach (UnrealTargetPlatform Platform in Platforms)
 				{
 					DataDrivenPlatformInfo.ConfigDataDrivenPlatformInfo DDPI = DataDrivenPlatformInfo.GetDataDrivenInfoForPlatform(Platform);
-					bCanUseCrashReporter = bCanUseCrashReporter || DDPI.bCanUseCrashReporter;
+					bCanUseCrashReporter = bCanUseCrashReporter || DDPI.CanUseCrashReporter;
 				}
 				if (bCanUseCrashReporter)
 				{
