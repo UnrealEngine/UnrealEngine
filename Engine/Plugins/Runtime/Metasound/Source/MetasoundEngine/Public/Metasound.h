@@ -164,6 +164,9 @@ public:
 
 	UE_API virtual void BeginDestroy() override;
 	UE_API virtual void PreSave(FObjectPreSaveContext InSaveContext) override;
+#if WITH_EDITOR
+	UE_API virtual void OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext) override;
+#endif
 	UE_API virtual void Serialize(FArchive& InArchive) override;
 	UE_API virtual void PostLoad() override;
 

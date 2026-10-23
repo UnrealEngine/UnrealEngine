@@ -2,12 +2,14 @@
 #include "Metasound.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Cooker/CookEvents.h"
 #include "Internationalization/Text.h"
 #include "Logging/TokenizedMessage.h"
 #include "MetasoundAssetBase.h"
 #include "MetasoundAssetManager.h"
 #include "MetasoundAudioFormats.h"
 #include "MetasoundBuilderSubsystem.h"
+#include "MetasoundCookDependencies.h"
 #include "MetasoundDocumentInterface.h"
 #include "MetasoundEngineAsset.h"
 #include "MetasoundEngineEnvironment.h"
@@ -176,6 +178,17 @@ void UMetaSoundPatch::BeginDestroy()
 	OnNotifyBeginDestroy();
 	Super::BeginDestroy();
 }
+
+#if WITH_EDITOR
+void UMetaSoundPatch::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext)
+{
+	Super::OnCookEvent(CookEvent, CookContext);
+	if (CookEvent == UE::Cook::ECookEvent::PlatformCookDependencies && CookContext.IsCooking())
+	{
+		Metasound::Engine::RecordNodeClassCookDependencies(CookContext, GetConstDocumentChecked());
+	}
+}
+#endif // WITH_EDITOR
 
 void UMetaSoundPatch::PreSave(FObjectPreSaveContext InSaveContext)
 {

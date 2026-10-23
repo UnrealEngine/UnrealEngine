@@ -11,6 +11,7 @@
 #include "AudioMixerBlueprintLibrary.h"
 #include "AudioThread.h"
 #include "Containers/Ticker.h"
+#include "Cooker/CookEvents.h"
 #include "DocumentTemplates/MetasoundFrontendPresetTemplate.h"
 #include "IAudioParameterInterfaceRegistry.h"
 #include "Interfaces/ITargetPlatform.h"
@@ -22,6 +23,7 @@
 #include "MetasoundAssetManager.h"
 #include "MetasoundAudioFormats.h"
 #include "MetasoundBuilderSubsystem.h"
+#include "MetasoundCookDependencies.h"
 #include "MetasoundDocumentBuilderRegistry.h"
 #include "MetasoundDocumentInterface.h"
 #include "MetasoundDynamicOperatorTransactor.h"
@@ -729,6 +731,17 @@ void UMetaSoundSource::BeginDestroy()
 	OnNotifyBeginDestroy();
 	Super::BeginDestroy();
 }
+
+#if WITH_EDITOR
+void UMetaSoundSource::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext)
+{
+	Super::OnCookEvent(CookEvent, CookContext);
+	if (CookEvent == UE::Cook::ECookEvent::PlatformCookDependencies && CookContext.IsCooking())
+	{
+		Metasound::Engine::RecordNodeClassCookDependencies(CookContext, GetConstDocumentChecked());
+	}
+}
+#endif // WITH_EDITOR
 
 void UMetaSoundSource::PreSave(FObjectPreSaveContext InSaveContext)
 {
