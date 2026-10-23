@@ -4,6 +4,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
+#include "ComponentRecreateRenderStateContext.h"
 #include "ComponentReregisterContext.h"
 #include "Engine/World.h"
 #include "Entity.h"
@@ -187,7 +188,7 @@ bool FSceneGraphMassSceneRecreateRebuildsRenderStateTest::RunTest(const FString&
 	{
 		FGlobalComponentReregisterContext ReregisterContext;
 		Scenario.GetWorld()->RecreateScene();
-		// Checked before the context's own sweep runs, so only the pre-recreate sweep can have cleared the tags.
+		// Checked before the context's exit sweep runs, so only the entry sweep or the pre-recreate sweep can have cleared the tags.
 		UTEST_TRUE(TEXT("The pre-recreate sweep cleared the created tags while the old scene was still there"), Scenario.SweepClearedTags(Handles));
 	}
 	// The old scene is deleted on the render thread, so its no-primitives check fires there rather than on return.
@@ -244,6 +245,83 @@ bool FSceneGraphMassPurgedSceneDefersRenderStateTest::RunTest(const FString& Par
 
 	Scenario.RunCreatePasses();
 	UTEST_TRUE(TEXT("Every kind's create pass ran into the restored scene"), Scenario.HasCreatedTags());
+
+	UTEST_TRUE(TEXT("Destroying the world succeeds"), Scenario.Fixture.WorldWrapper.DestroyTestWorld(false));
+	return true;
+}
+
+/**
+ * A global component sweep destroys every component's render state in its constructor and recreates it in its destructor.
+ * Mass proxies are not components, so a hook takes them down, and it must run when the sweep starts rather than when it ends.
+ * The constructor's scene update runs with the components gone, so a change they were hiding re-caches every remaining primitive.
+ * The material editor's Apply deletes the material render proxy the Mass mesh batches still point at before it opens such a sweep.
+ * Observed inside the context, before its destructor runs, so only a hook on the context's creation can have cleared the tags.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassGlobalRecreateTearsDownOnEntryTest, UE_TEST_NAME_ROOT ".GlobalRecreateContextTearsDownRenderStateOnEntry"
+	, SceneGraphTestFixtures::EditorWorldTestFlags)
+bool FSceneGraphMassGlobalRecreateTearsDownOnEntryTest::RunTest(const FString& Parameters)
+{
+	using namespace SceneGraphMassSceneRecreateTests;
+
+	// The context is a no-op without a rendering RHI, so there is nothing to observe.
+	if (!FApp::CanEverRender())
+	{
+		AddInfo(TEXT("No rendering RHI: FGlobalComponentRecreateRenderStateContext does nothing, so the test is skipped"));
+		return true;
+	}
+
+	FScenario Scenario;
+	if (!Scenario.Initialize(*this))
+	{
+		return false;
+	}
+
+	Scenario.RunCreatePasses();
+	UTEST_TRUE(TEXT("Every kind's create pass ran before the sweep"), Scenario.HasCreatedTags());
+	const FScenario::FMassHandles Handles = Scenario.CaptureMassHandles();
+
+	{
+		FGlobalComponentRecreateRenderStateContext RecreateContext;
+		UTEST_TRUE(TEXT("Entering the recreate context took the Mass render state down with the components"), Scenario.SweepClearedTags(Handles));
+	}
+	FlushRenderingCommands();
+
+	Scenario.RunCreatePasses();
+	UTEST_TRUE(TEXT("Every kind's create pass ran again after the sweep"), Scenario.HasCreatedTags());
+
+	UTEST_TRUE(TEXT("Destroying the world succeeds"), Scenario.Fixture.WorldWrapper.DestroyTestWorld(false));
+	return true;
+}
+
+/**
+ * Same contract for the reregister sweep, which unregisters every component in its constructor.
+ * Its constructor runs under any RHI, and the light kind clears its tag whether or not a proxy existed.
+ * This one is therefore observable under NullRHI as well.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassGlobalReregisterTearsDownOnEntryTest, UE_TEST_NAME_ROOT ".GlobalReregisterContextTearsDownRenderStateOnEntry"
+	, SceneGraphTestFixtures::EditorWorldTestFlags)
+bool FSceneGraphMassGlobalReregisterTearsDownOnEntryTest::RunTest(const FString& Parameters)
+{
+	using namespace SceneGraphMassSceneRecreateTests;
+
+	FScenario Scenario;
+	if (!Scenario.Initialize(*this))
+	{
+		return false;
+	}
+
+	Scenario.RunCreatePasses();
+	UTEST_TRUE(TEXT("Every kind's create pass ran before the sweep"), Scenario.HasCreatedTags());
+	const FScenario::FMassHandles Handles = Scenario.CaptureMassHandles();
+
+	{
+		FGlobalComponentReregisterContext ReregisterContext;
+		UTEST_TRUE(TEXT("Entering the reregister context took the Mass render state down with the components"), Scenario.SweepClearedTags(Handles));
+	}
+	FlushRenderingCommands();
+
+	Scenario.RunCreatePasses();
+	UTEST_TRUE(TEXT("Every kind's create pass ran again after the sweep"), Scenario.HasCreatedTags());
 
 	UTEST_TRUE(TEXT("Destroying the world succeeds"), Scenario.Fixture.WorldWrapper.DestroyTestWorld(false));
 	return true;

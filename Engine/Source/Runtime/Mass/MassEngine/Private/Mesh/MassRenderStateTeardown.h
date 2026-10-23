@@ -49,6 +49,13 @@ namespace UE::MassEngine::Mesh
  *   Such sweeps include package reload and r.CustomDepth-style CVar toggles.
  *   They also include a material shader-map recompile completing via UMaterial::PostEditChangeProperty.
  *   Subscribing to both classes' Destroyed delegates and refreshing every render-state entity closes that gap.
+ *   In the editor the Created delegates are subscribed as well.
+ *   A sweep's constructor takes every component out and then runs a scene update with only the Mass primitives left.
+ *   The material editor's Apply reaches that update right after reconstructing the edited UMaterial in place,
+ *   with the Mass mesh batches still pointing at the deleted material render proxy.
+ *   Taking the Mass proxies down on entry, as the components are, keeps that update from re-caching through the freed proxy.
+ *   Only editor paths delete a material render proxy out from under live mesh batches,
+ *   so cooked builds skip that second sweep per context.
  *   Neither sweep is handed a raw pointer to a Mass-owned helper.
  * - Scene recreation: OnPreRecreateScene runs the refresh against the old scene, so every Mass proxy is out before UWorld::RecreateScene releases it.
  *   The Destroyed-delegate refresh cannot stand in for it: removing a proxy from the next scene goes through a scene-info pointer into the deleted one.
@@ -66,7 +73,7 @@ protected:
 	virtual void Deinitialize() override;
 
 	void OnPostWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources);
-	void OnGlobalRenderStateInvalidationEnded();
+	void OnGlobalRenderStateInvalidation();
 
 	FDelegateHandle PostWorldCleanupHandle;
 	FDelegateHandle GlobalReregisterDestroyedHandle;
@@ -76,5 +83,7 @@ protected:
 	void OnPreRecreateScene(UWorld* World);
 
 	FDelegateHandle PreRecreateSceneHandle;
+	FDelegateHandle GlobalReregisterCreatedHandle;
+	FDelegateHandle GlobalRecreateRenderStateCreatedHandle;
 #endif // WITH_EDITOR
 };

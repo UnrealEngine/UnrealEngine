@@ -160,9 +160,19 @@ void UMassRenderStateTeardownSubsystem::Initialize(FSubsystemCollectionBase& Col
 	PreRecreateSceneHandle = FWorldDelegates::OnPreRecreateScene.AddUObject(this, &UMassRenderStateTeardownSubsystem::OnPreRecreateScene);
 #endif // WITH_EDITOR
 	GlobalReregisterDestroyedHandle = FGlobalComponentReregisterContext::OnGlobalComponentReregisterContextDestroyed().AddUObject(this
-		, &UMassRenderStateTeardownSubsystem::OnGlobalRenderStateInvalidationEnded);
+		, &UMassRenderStateTeardownSubsystem::OnGlobalRenderStateInvalidation);
 	GlobalRecreateRenderStateDestroyedHandle = FGlobalComponentRecreateRenderStateContext::OnGlobalComponentRecreateRenderStateContextDestroyed().AddUObject(this
-		, &UMassRenderStateTeardownSubsystem::OnGlobalRenderStateInvalidationEnded);
+		, &UMassRenderStateTeardownSubsystem::OnGlobalRenderStateInvalidation);
+#if WITH_EDITOR
+	// Also on entry, so the Mass proxies leave with the components before the constructor's scene update.
+	// The material editor's Apply reconstructs the edited UMaterial in place,
+	// deleting the material render proxy the Mass mesh batches still point at, before it opens such a sweep.
+	// Editor-only: no runtime path deletes a material render proxy under live mesh batches, and each refresh is a full entity gather.
+	GlobalReregisterCreatedHandle = FGlobalComponentReregisterContext::OnGlobalComponentReregisterContextCreated().AddUObject(this
+		, &UMassRenderStateTeardownSubsystem::OnGlobalRenderStateInvalidation);
+	GlobalRecreateRenderStateCreatedHandle = FGlobalComponentRecreateRenderStateContext::OnGlobalComponentRecreateRenderStateContextCreated().AddUObject(this
+		, &UMassRenderStateTeardownSubsystem::OnGlobalRenderStateInvalidation);
+#endif // WITH_EDITOR
 }
 
 void UMassRenderStateTeardownSubsystem::PreDeinitialize()
@@ -171,6 +181,12 @@ void UMassRenderStateTeardownSubsystem::PreDeinitialize()
 	FGlobalComponentRecreateRenderStateContext::OnGlobalComponentRecreateRenderStateContextDestroyed().Remove(GlobalRecreateRenderStateDestroyedHandle);
 	GlobalReregisterDestroyedHandle.Reset();
 	GlobalRecreateRenderStateDestroyedHandle.Reset();
+#if WITH_EDITOR
+	FGlobalComponentReregisterContext::OnGlobalComponentReregisterContextCreated().Remove(GlobalReregisterCreatedHandle);
+	FGlobalComponentRecreateRenderStateContext::OnGlobalComponentRecreateRenderStateContextCreated().Remove(GlobalRecreateRenderStateCreatedHandle);
+	GlobalReregisterCreatedHandle.Reset();
+	GlobalRecreateRenderStateCreatedHandle.Reset();
+#endif // WITH_EDITOR
 
 	Super::PreDeinitialize();
 }
@@ -223,10 +239,11 @@ void UMassRenderStateTeardownSubsystem::OnPreRecreateScene(UWorld* World)
 }
 #endif // WITH_EDITOR
 
-void UMassRenderStateTeardownSubsystem::OnGlobalRenderStateInvalidationEnded()
+void UMassRenderStateTeardownSubsystem::OnGlobalRenderStateInvalidation()
 {
-	// Both source delegates are process-wide statics, so every world's subsystem instance gets this callback.
+	// The source delegates are process-wide statics, so every world's subsystem instance gets this callback.
 	// It fires regardless of which world's components the sweep that triggered it actually concerned.
+	// On entry the Created broadcast precedes the constructor's scene update, so the batched removals land ahead of it.
 	UWorld* World = GetWorld();
 	if (!World || World->Scene == nullptr)
 	{
