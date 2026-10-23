@@ -1319,6 +1319,11 @@ USkeletalMeshComponent* UUAFComponent::DetermineSkeletalMeshComponent() const
 	return Owner->FindComponentByClass<USkeletalMeshComponent>();
 }
 
+USkeletalMeshComponent* UUAFComponent::GetOutputSkeletalMeshComponent() const
+{
+	return CachedSkeletalMeshComponent ? CachedSkeletalMeshComponent.Get() : DetermineSkeletalMeshComponent();
+}
+
 void UUAFComponent::SetupCharacterMovementDependency()
 {
 	check(IsInGameThread());
