@@ -14,7 +14,7 @@ class FString;
 
 namespace UE::Core
 {
-	class FVersePath;
+	struct FVersePath;
 
 	[[nodiscard]] bool operator==(const FVersePath& Lhs, const FVersePath& Rhs);
 	[[nodiscard]] bool operator!=(const FVersePath& Lhs, const FVersePath& Rhs);

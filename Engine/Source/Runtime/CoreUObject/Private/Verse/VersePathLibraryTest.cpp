@@ -1,0 +1,108 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "Containers/VersePath.h"
+#include "Misc/OutputDeviceNull.h"
+#include "UObject/Class.h"
+#include "UObject/PropertyPortFlags.h"
+#include "Verse/VersePathLibrary.h"
+
+BEGIN_DEFINE_SPEC(FVersePathReflectionSpec, "System.CoreUObject.VersePath",
+	EAutomationTestFlags::EngineFilter | EAutomationTestFlags_ApplicationContextMask)
+	UScriptStruct* Struct = nullptr;
+END_DEFINE_SPEC(FVersePathReflectionSpec)
+
+void FVersePathReflectionSpec::Define()
+{
+	BeforeEach([this]()
+	{
+		Struct = TBaseStructure<UE::Core::FVersePath>::Get();
+	});
+
+	It("is reflected as /Script/CoreUObject.VersePath, sized like the C++ class and exposed to Python", [this]()
+	{
+		if (!TestNotNull("Struct", Struct))
+		{
+			return;
+		}
+		TestEqual("Name", Struct->GetName(), FString(TEXT("VersePath")));
+		TestEqual("Size", Struct->GetStructureSize(), int32(sizeof(UE::Core::FVersePath)));
+		TestTrue("Has native struct ops", Struct->GetCppStructOps() != nullptr);
+#if WITH_METADATA
+		TestTrue("PythonType", Struct->HasMetaData(TEXT("PythonType")));
+#endif
+	});
+
+	It("round-trips through property text and lowercases the domain on import", [this]()
+	{
+		UE::Core::FVersePath VersePath;
+		TestTrue("Made", UE::Core::FVersePath::TryMake(VersePath, TEXTVIEW("/username@domain.com/MyModule/MyClass")));
+
+		FString Exported;
+		Struct->ExportText(Exported, &VersePath, nullptr, nullptr, PPF_None, nullptr);
+		TestEqual("Exported", Exported, VersePath.ToString());
+
+		UE::Core::FVersePath Imported;
+		FOutputDeviceNull ErrorText;
+		TestNotNull("Imported", Struct->ImportText(TEXT("/USERNAME@domain.com/MyModule/MyClass"), &Imported, nullptr, PPF_None, &ErrorText, Struct->GetName()));
+		TestTrue("Same path", Imported == VersePath);
+	});
+
+	It("imports a quoted path and an empty one", [this]()
+	{
+		UE::Core::FVersePath Imported;
+		FOutputDeviceNull ErrorText;
+		TestNotNull("Quoted imported", Struct->ImportText(TEXT("\"/domain.com/Quoted\""), &Imported, nullptr, PPF_None, &ErrorText, Struct->GetName()));
+		TestEqual("Quoted path", Imported.ToString(), FString(TEXT("/domain.com/Quoted")));
+
+		TestNotNull("Empty imported", Struct->ImportText(TEXT(""), &Imported, nullptr, PPF_None, &ErrorText, Struct->GetName()));
+		TestFalse("Empty holds no path", Imported.IsValid());
+	});
+
+	It("refuses to import a path that does not follow the grammar", [this]()
+	{
+		UE::Core::FVersePath Imported;
+		FOutputDeviceNull ErrorText;
+		TestNull("Rejected", Struct->ImportText(TEXT("/username@domain.com/1Module"), &Imported, nullptr, PPF_None, &ErrorText, Struct->GetName()));
+		TestFalse("Nothing imported", Imported.IsValid());
+	});
+
+	It("exports an empty Verse path as a quoted empty string that imports back as empty", [this]()
+	{
+		const UE::Core::FVersePath Empty;
+		FString Exported;
+		Struct->ExportText(Exported, &Empty, nullptr, nullptr, PPF_None, nullptr);
+		TestEqual("Exported", Exported, FString(TEXT("\"\"")));
+
+		UE::Core::FVersePath Imported;
+		TestTrue("Made", UE::Core::FVersePath::TryMake(Imported, TEXTVIEW("/domain.com/MyModule")));
+		FOutputDeviceNull ErrorText;
+		TestNotNull("Imported", Struct->ImportText(*Exported, &Imported, nullptr, PPF_None, &ErrorText, Struct->GetName()));
+		TestFalse("Empty holds no path", Imported.IsValid());
+	});
+
+	It("refuses to import a quoted path with no closing quote", [this]()
+	{
+		UE::Core::FVersePath Imported;
+		FOutputDeviceNull ErrorText;
+		TestNull("Rejected", Struct->ImportText(TEXT("\"/domain.com/MyModule"), &Imported, nullptr, PPF_None, &ErrorText, Struct->GetName()));
+		TestFalse("Nothing imported", Imported.IsValid());
+	});
+
+	It("compares through the struct ops like the C++ class", [this]()
+	{
+		UE::Core::FVersePath A;
+		UE::Core::FVersePath B;
+		UE::Core::FVersePath C;
+		TestTrue("A", UE::Core::FVersePath::TryMake(A, TEXTVIEW("/username@domain.com/Module")));
+		TestTrue("B", UE::Core::FVersePath::TryMake(B, TEXTVIEW("/USERNAME@domain.com/Module")));
+		TestTrue("C", UE::Core::FVersePath::TryMake(C, TEXTVIEW("/username@domain.com/module")));
+		TestTrue("Identical", Struct->CompareScriptStruct(&A, &B, PPF_None));
+		TestFalse("Different", Struct->CompareScriptStruct(&A, &C, PPF_None));
+	});
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS

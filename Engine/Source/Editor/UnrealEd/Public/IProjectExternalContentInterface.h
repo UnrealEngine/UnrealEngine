@@ -7,7 +7,7 @@ class IPlugin;
 
 namespace UE::Core
 {
-	class FVersePath;
+	struct FVersePath;
 }
 
 /** Interface to manage project references to external content */

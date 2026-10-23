@@ -17,7 +17,7 @@
 class UGameFeatureData;
 namespace UE::Core
 {
-	class FVersePath;
+	struct FVersePath;
 }
 namespace verse
 { 

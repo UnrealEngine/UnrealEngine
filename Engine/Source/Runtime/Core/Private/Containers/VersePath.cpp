@@ -2,6 +2,7 @@
 
 #include "Containers/VersePath.h"
 #include "Misc/Char.h"
+#include "Misc/OutputDevice.h"
 
 #define LOCTEXT_NAMESPACE "VersePath"
 
@@ -561,6 +562,73 @@ bool UE::Core::FVersePath::TryMake(FVersePath& OutPath, FString&& Path, FText* O
 	OutPath.PathString = MoveTemp(Path);
 	TCHAR* OutPathPtr = OutPath.PathString.GetCharArray().GetData();
 	UE::VersePath::Private::NormalizeDomainCase(OutPathPtr, OutPathPtr + OutPath.PathString.Len());
+	return true;
+}
+
+bool UE::Core::FVersePath::ExportTextItem(FString& ValueStr, const FVersePath& DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const
+{
+	// A Verse path has no whitespace, commas, parentheses or quotes, so it needs no quoting to be delimited. An empty
+	// one is quoted because writing nothing would turn an array holding only an empty path into "()", an empty array.
+	if (PathString.IsEmpty())
+	{
+		ValueStr += TEXT("\"\"");
+	}
+	else
+	{
+		ValueStr += PathString;
+	}
+	return true;
+}
+
+bool UE::Core::FVersePath::ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText)
+{
+	const TCHAR* Ptr = Buffer;
+	FStringView Token;
+	if (*Ptr == TEXT('"'))
+	{
+		const TCHAR* Start = ++Ptr;
+		while (*Ptr && *Ptr != TEXT('"'))
+		{
+			++Ptr;
+		}
+		Token = FStringView(Start, int32(Ptr - Start));
+		if (*Ptr != TEXT('"'))
+		{
+			if (ErrorText)
+			{
+				ErrorText->Logf(ELogVerbosity::Warning, TEXT("Missing closing quote in Verse path '%.*s'"), Token.Len(), Token.GetData());
+			}
+			return false;
+		}
+		++Ptr;
+	}
+	else
+	{
+		const TCHAR* Start = Ptr;
+		while (*Ptr && !FChar::IsWhitespace(*Ptr) && *Ptr != TEXT(',') && *Ptr != TEXT(')'))
+		{
+			++Ptr;
+		}
+		Token = FStringView(Start, int32(Ptr - Start));
+	}
+
+	if (Token.IsEmpty())
+	{
+		PathString.Reset();
+		Buffer = Ptr;
+		return true;
+	}
+
+	FText ErrorMessage;
+	if (!TryMake(*this, Token, &ErrorMessage))
+	{
+		if (ErrorText)
+		{
+			ErrorText->Logf(ELogVerbosity::Warning, TEXT("Invalid Verse path '%.*s': %s"), Token.Len(), Token.GetData(), *ErrorMessage.ToString());
+		}
+		return false;
+	}
+	Buffer = Ptr;
 	return true;
 }
 

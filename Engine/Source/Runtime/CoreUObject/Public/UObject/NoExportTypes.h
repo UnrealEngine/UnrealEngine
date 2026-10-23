@@ -17,6 +17,7 @@
 
 #include "PixelFormat.h"
 
+#include "Containers/VersePath.h"
 #include "Misc/FallbackStruct.h"
 #include "Misc/Guid.h"
 #include "Misc/DateTime.h"
@@ -556,6 +557,37 @@ struct FGuid
 	UPROPERTY(EditAnywhere, SaveGame, Category=Guid)
 	int32 D;
 };
+
+namespace UE::Core
+{
+/**
+ * A Verse path: an absolute, slash-separated path such as /username@domain.com/MyModule/MyClass. The domain is
+ * its first segment, and its "username@" part is optional, as in /domain.com/MyModule.
+ *
+ * Verse path "content" grammar (ASCII only):
+ *   VersePath  = "/" Domain [ "/" Identifier { "/" Identifier } ]
+ *   Domain     = Label [ "@" Label ]
+ *   Label      = LabelStart { LabelStart | "-" | "." }    LabelStart = letter | digit | "_"
+ *   Identifier = ( letter | "_" ) { letter | digit | "_" }
+ *
+ * The content grammar is the one for paths of authored content, such as modules, folders and packages. It is a subset
+ * of the Verse "language" grammar, which also allows quoted identifiers and qualified (/path:) segments
+ *
+ * A Verse path has no trailing slash and no empty segments. The domain is case-insensitive and is stored in
+ * lowercase; the segments after it are case-sensitive. Making a Verse path from a string that does not follow the
+ * grammar fails with the reason. A default constructed Verse path holds no path.
+ *
+ * @note The full C++ class is located here: Engine\Source\Runtime\Core\Public\Containers\VersePath.h
+ */
+USTRUCT(immutable, noexport, IsAlwaysAccessible, meta = (PythonType,
+	HasNativeMake = "/Script/CoreUObject.VersePathLibrary.MakeVersePath",
+	HasNativeBreak = "/Script/CoreUObject.VersePathLibrary.BreakVersePath"))
+struct FVersePath
+{
+	UPROPERTY()
+	FString PathString;
+};
+}
 
 /**
  * A point or direction FVector in 3d space.

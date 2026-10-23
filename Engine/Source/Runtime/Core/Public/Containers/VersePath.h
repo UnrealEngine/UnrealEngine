@@ -10,8 +10,16 @@
 #include "Misc/PathViews.h"
 #include "VersePathFwd.h"
 
-class UE::Core::FVersePath
+class FOutputDevice;
+class UObject;
+
+// Reflection of FVersePath, generated from its mirror in CoreUObject's NoExportTypes.h, which reads PathString.
+struct Z_Construct_UScriptStruct_FVersePath_Statics;
+
+struct UE::Core::FVersePath
 {
+	friend struct ::Z_Construct_UScriptStruct_FVersePath_Statics;
+
 	friend bool operator==(const FVersePath& Lhs, const FVersePath& Rhs);
 	friend bool operator!=(const FVersePath& Lhs, const FVersePath& Rhs);
 
@@ -115,6 +123,21 @@ public:
 	[[nodiscard]] CORE_API static bool IsValidSubpath(const TCHAR* String, int32 Len, FText* OutErrorMessage = nullptr);
 	[[nodiscard]] CORE_API static bool IsValidIdent(const TCHAR* String, FText* OutErrorMessage = nullptr, const FText* IdentTermReplacement = nullptr);
 	[[nodiscard]] CORE_API static bool IsValidIdent(const TCHAR* String, int32 Len, FText* OutErrorMessage = nullptr, const FText* IdentTermReplacement = nullptr);
+
+	/**
+	 * Exports this Verse path as property text: the path itself, or "" when this holds no path, so that an empty
+	 * element stays distinct from no element inside a container.
+	 * @see ImportTextItem
+	 */
+	CORE_API bool ExportTextItem(FString& ValueStr, const FVersePath& DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const;
+
+	/**
+	 * Imports a Verse path from property text, quoted or not; empty text imports a Verse path that holds no path.
+	 * @return false, leaving this Verse path unchanged and logging the reason to ErrorText, if the text does not follow
+	 *         the Verse path grammar or opens a quote it does not close.
+	 * @see ExportTextItem
+	 */
+	CORE_API bool ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText);
 
 private:
 	FString PathString;

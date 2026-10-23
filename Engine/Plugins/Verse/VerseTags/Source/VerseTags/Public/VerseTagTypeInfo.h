@@ -11,7 +11,7 @@ class UVerseTagBase;
 
 namespace UE::Core
 {
-	class FVersePath;
+	struct FVersePath;
 }
 
 USTRUCT()
