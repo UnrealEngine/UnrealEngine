@@ -793,19 +793,6 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(MaterialCHS,
 		PackedPayload.SetRayCone(IorOverride_Unused);
 	#endif
 	}
-
-#if MATERIAL_VIRTUALTEXTURE_FEEDBACK
-	if (bIsCameraRay)
-	{
-		// Virtual texturing feedback logic (camera rays only for now)
-		FinalizeVirtualTextureFeedback(
-			MaterialParameters.VirtualTextureFeedback,
-			MaterialParameters.SvPosition,
-			View.VTFeedbackBuffer
-		);
-	}
-#endif
-
 #endif // USE_MATERIAL_CLOSEST_HIT_SHADER
 }
 
