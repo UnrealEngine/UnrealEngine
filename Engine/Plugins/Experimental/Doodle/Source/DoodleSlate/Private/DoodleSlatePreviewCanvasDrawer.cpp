@@ -30,7 +30,7 @@ void FSlatePreviewCanvasDrawer::Draw_RenderThread(FRDGBuilder& InGraphBuilder, c
 	FRDGTexture* SceneColorTexture = InInputs.OutputTexture;
 	if (bUseMSAA)
 	{
-		SceneColorTexture = CreateSceneColorMSAA(InGraphBuilder, InInputs.OutputTexture, MSAASampleCount);
+		SceneColorTexture = CreateSceneColor(InGraphBuilder, InInputs.OutputTexture, MSAASampleCount);
 	}
 
 	if (bDebugWireframe)
@@ -44,7 +44,9 @@ void FSlatePreviewCanvasDrawer::Draw_RenderThread(FRDGBuilder& InGraphBuilder, c
 
 	if (bUseMSAA)
 	{
-		AddMSAACompositePass_RenderThread(InGraphBuilder, SceneColorTexture, InInputs.OutputTexture, DrawParams);
+		// The preview always draws opaque
+		constexpr float Opacity = 1.f;
+		AddMSAACompositePass_RenderThread(InGraphBuilder, SceneColorTexture, InInputs.OutputTexture, DrawParams, Opacity);
 	}
 }
 
@@ -89,7 +91,6 @@ void FSlatePreviewCanvasDrawer::AddPrimitivesPass_RenderThread(FRDGBuilder& InGr
 	Draw.Buffers = GetGeometrySceneBuffers_RenderThread(InGraphBuilder.RHICmdList);
 	Draw.PrimitiveTransforms = GetPrimitiveTransformsBuffer_RenderThread(InGraphBuilder.RHICmdList);
 	Draw.Ranges = MakeSceneIndexRanges(InGraphBuilder, GeometrySceneRef);
-	Draw.ColorScale = FLinearColor(1.f, 1.f, 1.f, DrawParams.GlobalOpacity);
 
 	AddGeometryPass_RenderThread(InGraphBuilder
 		, RDG_EVENT_NAME("DoodlePreview")

@@ -40,9 +40,6 @@ private:
 	/** Gets the cache texture the scene draws into, the size of the output. Sets bOutDrawScene to whether the cache was cleared and the scene has to draw into it again. */
 	FRDGTexture* GetSceneCache_RenderThread(FRDGBuilder& InGraphBuilder, const FDrawPassInputs& InInputs, uint16 InSampleCount, bool& bOutDrawScene);
 
-	/** Adds the render pass to composite the scene cache over the output */
-	void AddSceneCacheCompositePass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InSceneCache, FRDGTexture* InOutputTexture);
-
 	/** Adds the render passes to draw an outline on the selected primitives */
 	void AddSelectionOutlinePass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InOutputTexture, uint16 InMSAASampleCount, float InDisplayGamma);
 

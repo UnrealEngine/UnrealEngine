@@ -27,8 +27,16 @@ void FSlateCanvasDrawerBase::SetGeometryErase_RenderThread(TSharedRef<const FGeo
 
 void FSlateCanvasDrawerBase::SetDrawParams_RenderThread(FSlateSceneDrawParams InDrawParams)
 {
+	{
+		// Avoid redrawing if only global opacity changed
+		TGuardValue<float> GlobalOpacityGuard(InDrawParams.GlobalOpacity, DrawParams.GlobalOpacity);
+		if (!InDrawParams.Equals(DrawParams))
+		{
+			++DrawChangeId;
+		}
+	}
+
 	DrawParams = MoveTemp(InDrawParams);
-	++DrawChangeId;
 }
 
 void FSlateCanvasDrawerBase::SetGeometryScene_RenderThread(TSharedRef<const FGeometryScene> InGeometryScene, TArray<FTransform2f> InPrimitiveTransforms)

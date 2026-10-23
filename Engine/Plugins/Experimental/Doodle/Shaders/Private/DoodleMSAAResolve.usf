@@ -8,6 +8,8 @@
 
 Texture2DMS<float4, DOODLE_MSAA_SAMPLE_COUNT> ColorTextureMS;
 Texture2DMS<float, DOODLE_MSAA_SAMPLE_COUNT> MaskTextureMS;
+Texture2D ColorTexture;
+float Opacity;
 
 void ResolveColorPS(in noperspective float4 InUVAndScreenPos : TEXCOORD0, in float4 SvPos : SV_POSITION, out float4 OutColor : SV_Target0)
 {
@@ -20,7 +22,12 @@ void ResolveColorPS(in noperspective float4 InUVAndScreenPos : TEXCOORD0, in flo
 		Sum += ColorTextureMS.Load(PixelPos, SampleIndex);
 	}
 
-	OutColor = Sum / DOODLE_MSAA_SAMPLE_COUNT;
+	OutColor = (Sum / DOODLE_MSAA_SAMPLE_COUNT) * Opacity;
+}
+
+void CompositeColorPS(in noperspective float4 InUVAndScreenPos : TEXCOORD0, in float4 SvPos : SV_POSITION, out float4 OutColor : SV_Target0)
+{
+	OutColor = ColorTexture.Load(int3(SvPos.xy, 0)) * Opacity;
 }
 
 void ResolveMaskPS(in noperspective float4 InUVAndScreenPos : TEXCOORD0, in float4 SvPos : SV_POSITION, out float4 OutColor : SV_Target0)

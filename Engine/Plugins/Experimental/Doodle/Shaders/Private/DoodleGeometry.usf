@@ -10,12 +10,6 @@ float4x4 CanvasTransform;
 /** Transform of each primitive into geometry space */
 Buffer<float2> PrimitiveTransforms;
 
-/** Multiplier on the vertex color. */
-float4 ColorScale;
-
-/** Added to the scaled vertex color. Zero ColorScale with an offset draws a constant, which the selection mask needs. */
-float4 ColorOffset;
-
 /** Display gamma of the target. */
 float DisplayGamma;
 
@@ -33,7 +27,7 @@ void MainVS(in float2 InPosition : ATTRIBUTE0, in float4 InColor : ATTRIBUTE1
 
 	OutPosition = mul(float4(Position, 0.0f, 1.0f), CanvasTransform);
 	OutPosition.z = float(InPrimitiveIndex + 1) * PrimitiveDepthStep * OutPosition.w;
-	OutColor = InColor * ColorScale + ColorOffset;
+	OutColor = InColor;
 
 	// Erasers are in the primitive's own space, so that they move with it
 	OutLocalPosition = InPosition;
@@ -49,7 +43,11 @@ void MainPS(in float4 InColor : TEXCOORD0
 #endif
 	)
 {
+#if DOODLE_SOLID_COLOR
+	OutColor = 1.0f;
+#else
 	OutColor = InColor;
+#endif
 
 #if DOODLE_ERASE
 	OutCoverage = GetUnerasedCoverage(InPrimitiveIndex, InLocalPosition, ddx(InLocalPosition), ddy(InLocalPosition));

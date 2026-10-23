@@ -63,6 +63,7 @@ public:
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters,)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2DMS<float4>, ColorTextureMS)
+		SHADER_PARAMETER(float, Opacity)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -72,6 +73,25 @@ public:
 	}
 };
 IMPLEMENT_GLOBAL_SHADER(FDoodleMSAAResolveColorPS, "/Plugin/Doodle/Private/DoodleMSAAResolve.usf", "ResolveColorPS", SF_Pixel);
+
+class FDoodleCompositeColorPS : public FGlobalShader
+{
+public:
+	DECLARE_GLOBAL_SHADER(FDoodleCompositeColorPS);
+	SHADER_USE_PARAMETER_STRUCT(FDoodleCompositeColorPS, FGlobalShader);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters,)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ColorTexture)
+		SHADER_PARAMETER(float, Opacity)
+		RENDER_TARGET_BINDING_SLOTS()
+	END_SHADER_PARAMETER_STRUCT()
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return ShouldCompileShader(Parameters);
+	}
+};
+IMPLEMENT_GLOBAL_SHADER(FDoodleCompositeColorPS, "/Plugin/Doodle/Private/DoodleMSAAResolve.usf", "CompositeColorPS", SF_Pixel);
 
 class FDoodleMSAAResolveMaskPS : public FGlobalShader
 {
@@ -97,8 +117,6 @@ IMPLEMENT_GLOBAL_SHADER(FDoodleMSAAResolveMaskPS, "/Plugin/Doodle/Private/Doodle
 BEGIN_SHADER_PARAMETER_STRUCT(FDoodleGeometryParameters,)
 	SHADER_PARAMETER(FMatrix44f, CanvasTransform)
 	SHADER_PARAMETER_SRV(Buffer<float2>, PrimitiveTransforms)
-	SHADER_PARAMETER(FLinearColor, ColorScale)
-	SHADER_PARAMETER(FLinearColor, ColorOffset)
 	SHADER_PARAMETER(float, DisplayGamma)
 	SHADER_PARAMETER(float, PrimitiveDepthStep)
 	SHADER_PARAMETER(uint32, EraseSampleCount)
@@ -133,7 +151,11 @@ public:
 
 	/** Whether the draw erases its primitives */
 	class FErase : SHADER_PERMUTATION_BOOL("DOODLE_ERASE");
-	using FPermutationDomain = TShaderPermutationDomain<FErase>;
+
+	/** Whether the draw ignores the vertex colors for solid white */
+	class FSolidColor : SHADER_PERMUTATION_BOOL("DOODLE_SOLID_COLOR");
+
+	using FPermutationDomain = TShaderPermutationDomain<FErase, FSolidColor>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
@@ -298,22 +320,22 @@ FRHIDepthStencilState* GetPrimitiveDepthStencilState()
 	return TStaticDepthStencilState<bEnableDepthWrite, CF_Greater>::GetRHI();
 }
 
-FRDGTexture* CreateSceneColorMSAA(FRDGBuilder& InGraphBuilder, FRDGTexture* InOutputTexture, uint16 InMSAASampleCount)
+FRDGTexture* CreateSceneColor(FRDGBuilder& InGraphBuilder, FRDGTexture* InOutputTexture, uint16 InSampleCount)
 {
-	const FRDGTextureDesc TextureMSAADesc = FRDGTextureDesc::Create2D(InOutputTexture->Desc.Extent
+	const FRDGTextureDesc SceneColorDesc = FRDGTextureDesc::Create2D(InOutputTexture->Desc.Extent
 		, PF_FloatRGBA
 		, FClearValueBinding::Transparent
 		, TexCreate_RenderTargetable | TexCreate_ShaderResource
 		, /*NumMips*/1
-		, InMSAASampleCount);
+		, InSampleCount);
 
-	FRDGTexture* const SceneColorMSAA = InGraphBuilder.CreateTexture(TextureMSAADesc, TEXT("DoodleColorMS"));
+	FRDGTexture* const SceneColor = InGraphBuilder.CreateTexture(SceneColorDesc, InSampleCount > 1 ? TEXT("DoodleColorMS") : TEXT("DoodleColor"));
 
 	FRDGTextureClearInfo ClearInfo;
 	ClearInfo.ClearColor = FLinearColor::Transparent;
-	AddClearRenderTargetPass(InGraphBuilder, SceneColorMSAA, ClearInfo);
+	AddClearRenderTargetPass(InGraphBuilder, SceneColor, ClearInfo);
 
-	return SceneColorMSAA;
+	return SceneColor;
 }
 
 FSceneView* CreateProxySceneView(FRDGBuilder& InGraphBuilder, const FSlateSceneDrawParams& InDrawParams)
@@ -359,7 +381,7 @@ void AddBatchedElementsPass_RenderThread(FRDGBuilder& InGraphBuilder
 		});
 }
 
-void AddMSAACompositePass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InSceneColorMSAA, FRDGTexture* InOutputTexture, const FSlateSceneDrawParams& InDrawParams)
+void AddMSAACompositePass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InSceneColorMSAA, FRDGTexture* InOutputTexture, const FSlateSceneDrawParams& InDrawParams, float InOpacity)
 {
 	Private::FDoodleMSAAResolveColorPS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<Private::FDoodleMSAAResolveColorPS::FSampleCount>(InSceneColorMSAA->Desc.NumSamples);
@@ -371,6 +393,7 @@ void AddMSAACompositePass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture*
 
 	Private::FDoodleMSAAResolveColorPS::FParameters* const Parameters = InGraphBuilder.AllocParameters<Private::FDoodleMSAAResolveColorPS::FParameters>();
 	Parameters->ColorTextureMS = InSceneColorMSAA;
+	Parameters->Opacity = InOpacity;
 	Parameters->RenderTargets[0] = FRenderTargetBinding(InOutputTexture, ERenderTargetLoadAction::ELoad);
 
 	const FScreenPassTextureViewport InputViewport(InSceneColorMSAA->Desc.Extent, InDrawParams.ClippingRect);
@@ -380,6 +403,34 @@ void AddMSAACompositePass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture*
 
 	AddDrawScreenPass(InGraphBuilder
 		, RDG_EVENT_NAME("DoodleMSAAComposite")
+		, FScreenPassViewInfo()
+		, OutputViewport
+		, InputViewport
+		, VertexShader
+		, PixelShader
+		, PremultipliedAlpha
+		, Parameters);
+}
+
+void AddCompositePass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InSceneColor, FRDGTexture* InOutputTexture, const FSlateSceneDrawParams& InDrawParams, float InOpacity)
+{
+	FGlobalShaderMap* const GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
+
+	TShaderMapRef<FScreenPassVS> VertexShader(GlobalShaderMap);
+	TShaderMapRef<Private::FDoodleCompositeColorPS> PixelShader(GlobalShaderMap);
+
+	Private::FDoodleCompositeColorPS::FParameters* const Parameters = InGraphBuilder.AllocParameters<Private::FDoodleCompositeColorPS::FParameters>();
+	Parameters->ColorTexture = InSceneColor;
+	Parameters->Opacity = InOpacity;
+	Parameters->RenderTargets[0] = FRenderTargetBinding(InOutputTexture, ERenderTargetLoadAction::ELoad);
+
+	const FScreenPassTextureViewport InputViewport(InSceneColor->Desc.Extent, InDrawParams.ClippingRect);
+	const FScreenPassTextureViewport OutputViewport(InOutputTexture->Desc.Extent, InDrawParams.ClippingRect);
+
+	FRHIBlendState* const PremultipliedAlpha = TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_InverseSourceAlpha, BO_Add, BF_One, BF_InverseSourceAlpha>::GetRHI();
+
+	AddDrawScreenPass(InGraphBuilder
+		, RDG_EVENT_NAME("DoodleComposite")
 		, FScreenPassViewInfo()
 		, OutputViewport
 		, InputViewport
@@ -632,6 +683,7 @@ void AddGeometryPass_RenderThread(FRDGBuilder& InGraphBuilder
 
 	Private::FDoodleGeometryPS::FPermutationDomain PixelShaderPermutation;
 	PixelShaderPermutation.Set<Private::FDoodleGeometryPS::FErase>(InDraw.EraseBuffers.IsValid());
+	PixelShaderPermutation.Set<Private::FDoodleGeometryPS::FSolidColor>(InDraw.bSolidColor);
 
 	const TShaderMapRef<Private::FDoodleGeometryVS> VertexShader(GlobalShaderMap);
 	const TShaderMapRef<Private::FDoodleGeometryPS> PixelShader(GlobalShaderMap, PixelShaderPermutation);
@@ -639,8 +691,6 @@ void AddGeometryPass_RenderThread(FRDGBuilder& InGraphBuilder
 	Private::FDoodleGeometryParameters* const PassParams = InGraphBuilder.AllocParameters<Private::FDoodleGeometryParameters>();
 	PassParams->CanvasTransform = Private::MakeCanvasTransform(InDrawParams);
 	PassParams->PrimitiveTransforms = InDraw.PrimitiveTransforms.GetReference();
-	PassParams->ColorScale = InDraw.ColorScale;
-	PassParams->ColorOffset = InDraw.ColorOffset;
 	PassParams->DisplayGamma = InDisplayGamma;
 	PassParams->PrimitiveDepthStep = bWritesPrimitiveDepth ? 1.f / static_cast<float>(InRenderState.DepthPrimitiveCount + 1) : 0.f;
 	PassParams->RenderTargets[0] = FRenderTargetBinding(InTargetTexture, ERenderTargetLoadAction::ELoad);

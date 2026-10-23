@@ -97,11 +97,8 @@ struct FGeometryDraw
 	/** Triangle ranges to draw. Has to outlive the render pass, so is expected to be allocated by the graph. */
 	TConstArrayView<FGeometryIndexRange> Ranges;
 
-	/** Multiplier on the vertex colors */
-	FLinearColor ColorScale = FLinearColor::White;
-
-	/** Added to the scaled color. A zero ColorScale with an offset ignores the vertex colors for a constant. */
-	FLinearColor ColorOffset = FLinearColor::Transparent;
+	/** Whether every primitive draws in solid white instead of its vertex colors */
+	bool bSolidColor = false;
 };
 
 /** Pipeline state a geometry pass draws with. */
@@ -129,8 +126,8 @@ FRHIBlendState* GetSceneBlendState();
 /** Gets the depth stencil state that lets each primitive draw at most once per sample. Use with FGeometryRenderState::DepthPrimitiveCount. */
 FRHIDepthStencilState* GetPrimitiveDepthStencilState();
 
-/** Creates the multisampled scene color a drawer renders into, cleared to transparent. */
-FRDGTexture* CreateSceneColorMSAA(FRDGBuilder& InGraphBuilder, FRDGTexture* InOutputTexture, uint16 InMSAASampleCount);
+/** Creates the scene color a drawer renders into, cleared to transparent. */
+FRDGTexture* CreateSceneColor(FRDGBuilder& InGraphBuilder, FRDGTexture* InOutputTexture, uint16 InSampleCount);
 
 /** Allocates the proxy view FBatchedElements draws with */
 FSceneView* CreateProxySceneView(FRDGBuilder& InGraphBuilder, const FSlateSceneDrawParams& InDrawParams);
@@ -151,8 +148,11 @@ void AddBatchedElementsPass_RenderThread(FRDGBuilder& InGraphBuilder
 	, const FSlateSceneDrawParams& InDrawParams
 	, float InDisplayGamma);
 
-/** Resolves the multisampled scene color in a pixel shader and composites it over the given output texture, in a single pass. */
-void AddMSAACompositePass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InSceneColorMSAA, FRDGTexture* InOutputTexture, const FSlateSceneDrawParams& InDrawParams);
+/** Resolves the multisampled scene color in a pixel shader and composites it over the given output texture, faded by the opacity, in a single pass. */
+void AddMSAACompositePass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InSceneColorMSAA, FRDGTexture* InOutputTexture, const FSlateSceneDrawParams& InDrawParams, float InOpacity);
+
+/** Composites the scene color over the given output texture, faded by the opacity. */
+void AddCompositePass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InSceneColor, FRDGTexture* InOutputTexture, const FSlateSceneDrawParams& InDrawParams, float InOpacity);
 
 /** Resolves a multisampled single channel mask in a pixel shader, returning the single sampled texture to read it from. */
 FRDGTexture* AddMSAAMaskResolvePass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InMaskMSAA, const FSlateSceneDrawParams& InDrawParams);

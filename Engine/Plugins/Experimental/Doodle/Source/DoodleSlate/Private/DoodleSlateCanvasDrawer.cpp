@@ -96,12 +96,18 @@ void FSlateCanvasDrawer::Draw_RenderThread(FRDGBuilder& InGraphBuilder, const FD
 	else
 	{
 		SceneCache.SafeRelease();
+
+		// Opacity fades the drawn scene as a whole. Without MSAA the scene draws into a texture of its own first
+		if (!bUseMSAA && !bDebugWireframe)
+		{
+			SceneTexture = CreateSceneColor(InGraphBuilder, InInputs.OutputTexture, 1);
+		}
 	}
 
 	FRDGTexture* SceneColorTexture = SceneTexture;
 	if (bDrawScene && bUseMSAA)
 	{
-		SceneColorTexture = CreateSceneColorMSAA(InGraphBuilder, SceneTexture, MSAASampleCount);
+		SceneColorTexture = CreateSceneColor(InGraphBuilder, SceneTexture, MSAASampleCount);
 	}
 
 	if (bDrawScene)
@@ -138,7 +144,6 @@ void FSlateCanvasDrawer::Draw_RenderThread(FRDGBuilder& InGraphBuilder, const FD
 			Draw.PrimitiveTransforms = GetPrimitiveTransformsBuffer_RenderThread(InGraphBuilder.RHICmdList);
 			Draw.EraseBuffers = GetGeometryEraseBuffers_RenderThread(InGraphBuilder.RHICmdList);
 			Draw.Ranges = MakeSceneIndexRanges(InGraphBuilder, GeometrySceneRef);
-			Draw.ColorScale = FLinearColor(1.f, 1.f, 1.f, DrawParams.GlobalOpacity);
 
 			AddGeometryPass_RenderThread(InGraphBuilder
 				, RDG_EVENT_NAME("DoodleScene")
@@ -151,14 +156,16 @@ void FSlateCanvasDrawer::Draw_RenderThread(FRDGBuilder& InGraphBuilder, const FD
 		}
 	}
 
+	const bool bSceneHasOwnTexture = SceneTexture != InInputs.OutputTexture;
 	if (bDrawScene && bUseMSAA)
 	{
-		AddMSAACompositePass_RenderThread(InGraphBuilder, SceneColorTexture, SceneTexture, DrawParams);
+		const float Opacity = bSceneHasOwnTexture ? 1.f : DrawParams.GlobalOpacity;
+		AddMSAACompositePass_RenderThread(InGraphBuilder, SceneColorTexture, SceneTexture, DrawParams, Opacity);
 	}
 
-	if (bUseSceneCache)
+	if (bSceneHasOwnTexture)
 	{
-		AddSceneCacheCompositePass_RenderThread(InGraphBuilder, SceneTexture, InInputs.OutputTexture);
+		AddCompositePass_RenderThread(InGraphBuilder, SceneTexture, InInputs.OutputTexture, DrawParams, DrawParams.GlobalOpacity);
 	}
 
 	AddSelectionOutlinePass_RenderThread(InGraphBuilder, InInputs.OutputTexture, bUseMSAA ? MSAASampleCount : 1, InInputs.DisplayGamma);
@@ -198,34 +205,6 @@ FRDGTexture* FSlateCanvasDrawer::GetSceneCache_RenderThread(FRDGBuilder& InGraph
 	return SceneCacheTexture;
 }
 
-void FSlateCanvasDrawer::AddSceneCacheCompositePass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InSceneCache, FRDGTexture* InOutputTexture)
-{
-	FGlobalShaderMap* const GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
-
-	const TShaderMapRef<FScreenPassVS> VertexShader(GlobalShaderMap);
-	const TShaderMapRef<FCopyRectPS> PixelShader(GlobalShaderMap);
-
-	FCopyRectPS::FParameters* const Parameters = InGraphBuilder.AllocParameters<FCopyRectPS::FParameters>();
-	Parameters->InputTexture     = InSceneCache;
-	Parameters->InputSampler     = TStaticSamplerState<SF_Point>::GetRHI();
-	Parameters->RenderTargets[0] = FRenderTargetBinding(InOutputTexture, ERenderTargetLoadAction::ELoad);
-
-	FRHIBlendState* const PremultipliedAlpha = TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_InverseSourceAlpha, BO_Add, BF_One, BF_InverseSourceAlpha>::GetRHI();
-
-	const FScreenPassTextureViewport CacheViewport(InSceneCache->Desc.Extent, DrawParams.ClippingRect);
-	const FScreenPassTextureViewport OutputViewport(InOutputTexture->Desc.Extent, DrawParams.ClippingRect);
-
-	AddDrawScreenPass(InGraphBuilder
-		, RDG_EVENT_NAME("DoodleSceneCacheComposite")
-		, FScreenPassViewInfo()
-		, OutputViewport
-		, CacheViewport
-		, VertexShader
-		, PixelShader
-		, PremultipliedAlpha
-		, Parameters);
-}
-
 void FSlateCanvasDrawer::AddSelectionOutlinePass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InOutputTexture, uint16 InMSAASampleCount, float InDisplayGamma)
 {
 	if (SelectedPrimitives.IsEmpty() || !DrawParams.bDrawSelectionOutline)
@@ -261,8 +240,7 @@ void FSlateCanvasDrawer::AddSelectionOutlinePass_RenderThread(FRDGBuilder& InGra
 		Draw.PrimitiveTransforms = GetPrimitiveTransformsBuffer_RenderThread(InGraphBuilder.RHICmdList);
 		Draw.EraseBuffers = GetGeometryEraseBuffers_RenderThread(InGraphBuilder.RHICmdList);
 		Draw.Ranges = MakePrimitiveIndexRanges(InGraphBuilder, GeometrySceneRef, SelectedPrimitives);
-		Draw.ColorScale = FLinearColor::Transparent;
-		Draw.ColorOffset = FLinearColor::White;
+		Draw.bSolidColor = true;
 
 		constexpr float DisplayGamma = 1.f;
 
