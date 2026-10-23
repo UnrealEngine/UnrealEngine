@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "AutoRTFM/Defines.h"
 #include "CoreTypes.h"
 #include "Async/SharedLock.h"
 #include <atomic>
@@ -39,10 +38,10 @@ namespace UE
  *
  * Prefer TUniqueLock/TDynamicUniqueLock and TSharedLock/TDynamicSharedLock as the lock types for this mutex.
  */
-class AUTORTFM_DISABLE FSharedRecursiveMutex final
+class FSharedRecursiveMutex final
 {
 public:
-	AUTORTFM_ENABLE constexpr FSharedRecursiveMutex() = default;
+	constexpr FSharedRecursiveMutex() = default;
 
 	FSharedRecursiveMutex(const FSharedRecursiveMutex&) = delete;
 	FSharedRecursiveMutex& operator=(const FSharedRecursiveMutex&) = delete;
@@ -87,7 +86,7 @@ private:
 };
 
 template <>
-class AUTORTFM_DISABLE TSharedLock<FSharedRecursiveMutex> final
+class TSharedLock<FSharedRecursiveMutex> final
 {
 public:
 	TSharedLock(const TSharedLock&) = delete;
@@ -110,7 +109,7 @@ private:
 };
 
 template <>
-class AUTORTFM_DISABLE TDynamicSharedLock<FSharedRecursiveMutex> final
+class TDynamicSharedLock<FSharedRecursiveMutex> final
 {
 public:
 	TDynamicSharedLock() = default;

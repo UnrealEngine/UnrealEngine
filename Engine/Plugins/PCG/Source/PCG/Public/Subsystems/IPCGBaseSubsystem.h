@@ -107,19 +107,15 @@ public:
 	static TOptional<typename T::ValueType> GetExecutionCacheEntry(const IPCGGraphExecutionSource* InSource, TPCGPerExecutionCacheId<T> InCacheId)
 	{
 		check(InSource);
-		TOptional<typename T::ValueType> Result;
-		AutoRTFM::UnreachableIfClosed();
-		UE_AUTORTFM_OPEN
+		if (IPCGBaseSubsystem* PCGSubsystem = InSource->GetExecutionState().GetSubsystem())
 		{
-			if (IPCGBaseSubsystem* PCGSubsystem = InSource->GetExecutionState().GetSubsystem())
+			if (FPCGPerExecutionCache* Cache = PCGSubsystem->GetCacheInternal())
 			{
-				if (FPCGPerExecutionCache* Cache = PCGSubsystem->GetCacheInternal())
-				{
-					Result = Cache->GetExecutionCacheEntry(InSource, InCacheId);
-				}
+				return Cache->GetExecutionCacheEntry(InSource, InCacheId);
 			}
-		};
-		return Result;
+		}
+
+		return TOptional<typename T::ValueType>{};
 	}
 
 	/** Stores a new value for the given source's task and typed ID. Asserts if the slot is already occupied. */
@@ -127,17 +123,13 @@ public:
 	static void SetExecutionCacheEntry(const IPCGGraphExecutionSource* InSource, TPCGPerExecutionCacheId<T> InCacheId, typename T::ValueType InValue, bool bValidateWritable = true)
 	{
 		check(InSource);
-		AutoRTFM::UnreachableIfClosed();
-		UE_AUTORTFM_OPEN
+		if (IPCGBaseSubsystem* PCGSubsystem = InSource->GetExecutionState().GetSubsystem())
 		{
-			if (IPCGBaseSubsystem* PCGSubsystem = InSource->GetExecutionState().GetSubsystem())
+			if (FPCGPerExecutionCache* Cache = PCGSubsystem->GetCacheInternal())
 			{
-				if (FPCGPerExecutionCache* Cache = PCGSubsystem->GetCacheInternal())
-				{
-					Cache->SetExecutionCacheEntry(InSource, InCacheId, InValue, bValidateWritable);
-				}
+				Cache->SetExecutionCacheEntry(InSource, InCacheId, InValue, bValidateWritable);
 			}
-		};
+		}
 	}
 
 	/** Returns the cached value if present, otherwise calls InMakeEntry() to produce one.
@@ -147,21 +139,12 @@ public:
 	static typename T::ValueType GetOrCreateExecutionCacheValue(const IPCGGraphExecutionSource* InSource, TPCGPerExecutionCacheId<T> InCacheId, const FuncType& InMakeEntry, bool bValidateWritable = true)
 	{
 		check(InSource);
-		TOptional<typename T::ValueType> Result;
-		AutoRTFM::UnreachableIfClosed();
-		UE_AUTORTFM_OPEN
+		if (IPCGBaseSubsystem* PCGSubsystem = InSource->GetExecutionState().GetSubsystem(); PCGSubsystem)
 		{
-			if (IPCGBaseSubsystem* PCGSubsystem = InSource->GetExecutionState().GetSubsystem(); PCGSubsystem)
+			if (FPCGPerExecutionCache* Cache = PCGSubsystem->GetCacheInternal())
 			{
-				if (FPCGPerExecutionCache* Cache = PCGSubsystem->GetCacheInternal())
-				{
-					Result.Emplace(Cache->GetOrCreateExecutionCacheValue(InSource, InCacheId, InMakeEntry, bValidateWritable, PCGSubsystem->IsGraphCacheDebuggingEnabled()));
-				}
+				return Cache->GetOrCreateExecutionCacheValue(InSource, InCacheId, InMakeEntry, bValidateWritable, PCGSubsystem->IsGraphCacheDebuggingEnabled());
 			}
-		};
-		if (Result)
-		{
-			return MoveTemp(*Result);
 		}
 		return InMakeEntry();
 	}

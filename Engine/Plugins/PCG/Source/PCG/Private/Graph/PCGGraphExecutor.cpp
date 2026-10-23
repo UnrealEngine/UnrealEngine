@@ -25,7 +25,6 @@
 
 #include "Algo/AnyOf.h"
 #include "Algo/ForEach.h"
-#include "AutoRTFM.h"
 #include "Engine/Engine.h"
 #include "GameFramework/Actor.h"
 #include "Misc/Crc.h"
@@ -2814,11 +2813,7 @@ void FPCGGraphExecutor::ClearResults()
 		{
 			NextTaskId = 0;
 
-			AutoRTFM::UnreachableIfClosed();
-			UE_AUTORTFM_OPEN
-			{
-				PerExecutionCache.Clear();
-			};
+			PerExecutionCache.Clear();
 		}
 	}
 
@@ -3094,11 +3089,7 @@ void FPCGGraphExecutor::AddReferencedObjects(FReferenceCollector& Collector)
 		});
 	}
 
-	AutoRTFM::UnreachableIfClosed();
-	UE_AUTORTFM_OPEN
-	{
-		PerExecutionCache.AddStructReferencedObjects(Collector);
-	};
+	PerExecutionCache.AddStructReferencedObjects(Collector);
 
 	{
 		PCG::TScopeLock ScopeLock(ReleasedContextLock);
