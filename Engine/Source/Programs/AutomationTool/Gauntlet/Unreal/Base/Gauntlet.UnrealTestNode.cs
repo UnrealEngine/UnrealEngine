@@ -2767,7 +2767,7 @@ namespace Gauntlet
 				return;
 			}
 
-			void LogHeartbeatCategories(UnrealLogStreamParser Parser, string AppPrefix, bool bUpdateHeartbeatTime)
+			void LogHeartbeatCategories(UnrealLogStreamParser Parser, IAppInstance AppInstance, string AppPrefix, bool bUpdateHeartbeatTime)
 			{
 				if (!bDisableHeartbeatLogging)
 				{
@@ -2798,6 +2798,11 @@ namespace Gauntlet
 							Phases.Current?.AddEvent(Event.LogLevel, "{App}: {Message}", AppPrefix, Event.ToStringWithoutLevel());
 						}
 						Log.Info("{App}: {Message}", AppPrefix, TestLine);
+
+						if (AppInstance is IWithAppMonitor Monitored && Regex.IsMatch(TestLine, @"LogGauntlet\: Gauntlet Shutdown"))
+						{
+							Monitored.IsMonitorEnabled = false;
+						}
 
 						if (bUpdateHeartbeatTime)
 						{
@@ -2834,7 +2839,7 @@ namespace Gauntlet
 				}
 
 				UnrealLogStreamParser RoleParser = GetParserForRole(Role);
-				LogHeartbeatCategories(RoleParser, RoleName, bUpdateHeartbeat);
+				LogHeartbeatCategories(RoleParser, Role.AppInstance, RoleName, bUpdateHeartbeat);
 			}
 
 			LastHeartbeatLogTime = DateTime.Now;
