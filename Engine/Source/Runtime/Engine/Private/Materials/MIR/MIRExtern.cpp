@@ -143,7 +143,7 @@ void FExternFromMaterialDecl::Analyze(FExternAnalysisContext& Context)
 	}
 
 	// Validate this external code can be used for the current material domain. Empty list implies no  restriction on material domains.
-	if (!Declaration->Domains.IsEmpty() && Declaration->Domains.Find(Context.MaterialInterface->GetMaterial()->MaterialDomain) == INDEX_NONE)
+	if (!Declaration->Domains.IsEmpty() && Declaration->Domains.Find(Context.Module->GetMaterialDomain()) == INDEX_NONE)
 	{
 		FString ErrorMessage;
 		ErrorMessage.Appendf(TEXT("External code '%s' (asset: %s) is only available in the following material domains: "), *Declaration->Name.ToString(), *Context.MaterialInterface->GetOutermost()->GetFName().ToString());
@@ -245,7 +245,7 @@ MIR::FExternInfo FExternFromInlineDecl::GetInfo() const
 void FExternFromInlineDecl::Analyze(FExternAnalysisContext& Context)
 {
 	// Validate this external code can be used for the current material domain. Empty list implies no  restriction on material domains.
-	const EMaterialDomain Domain = Context.MaterialInterface->GetMaterial()->MaterialDomain;
+	const EMaterialDomain Domain = Context.Module->GetMaterialDomain();
 	if ((Decl->MaterialDomainMask & (1 << (uint32)Domain)) == 0)
 	{
 		Context.Errorf(TEXT("Inline HLSL instruction does not support material domain '%s'."), *MaterialDomainString(Domain));

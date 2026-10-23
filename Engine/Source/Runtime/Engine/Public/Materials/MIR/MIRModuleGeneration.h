@@ -23,6 +23,16 @@
 
 namespace MIR {
 
+// Effective settings of the FMaterial being translated. They can differ from the UMaterial's, through material instance
+// overrides and derived translations such as material baking.
+struct FMaterialSettings
+{
+	EBlendMode BlendMode = EBlendMode::BLEND_MAX;
+
+	// Material baking renders any material as a surface.
+	EMaterialDomain MaterialDomain{};
+};
+
 // Inputs to a single BuildModuleGraph() run.
 struct FBuildModuleParams
 {
@@ -44,8 +54,8 @@ struct FBuildModuleParams
 	// Quality level used to select material quality branches.
 	EMaterialQualityLevel::Type QualityLevel = EMaterialQualityLevel::Num;
 
-	// Effective blend mode, including material-instance overrides.
-	EBlendMode BlendMode = EBlendMode::BLEND_MAX;
+	// Effective settings of the material being translated.
+	FMaterialSettings MaterialSettings;
 
 	// Static parameter overrides used to specialize the material graph.
 	const FStaticParameterSet* StaticParameters{};
@@ -106,6 +116,9 @@ struct FAnalyzeModuleParams
 {
 	// The material being analyzed.
 	UMaterialInterface* MaterialInterface{};
+
+	// Same as FBuildModuleParams::MaterialSettings.
+	FMaterialSettings MaterialSettings;
 
 	// Owns the value-to-source-expression map used by analyze-time error reporting.
 	FMetadataBuilder* MetadataBuilder{};

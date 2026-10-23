@@ -2329,7 +2329,7 @@ FValueRef FEmitter::SubsurfaceColorDefault()
 static FValueRef EmitMaterialAttributeDefaultValue(FEmitter& Em, const FMaterialAggregateAttribute& Attribute, EMaterialProperty Property)
 {
     const UMaterial* Material = Em.GetBaseMaterial();
-    const bool bIsTangentSpaceNormal = Material->MaterialDomain == MD_DeferredDecal || Material->bTangentSpaceNormal;
+    const bool bIsTangentSpaceNormal = Em.GetMaterialDomain() == MD_DeferredDecal || Material->bTangentSpaceNormal;
 
 	static const FName NAME_VertexNormal = TEXT("VertexNormal");
 	static const FName NAME_VertexTangent = TEXT("VertexTangent");
@@ -6511,6 +6511,11 @@ FUserData& FEmitter::ModuleUserData()
 EShaderPlatform FEmitter::GetShaderPlatform() const
 {
 	return Module->GetShaderPlatform();
+}
+
+EMaterialDomain FEmitter::GetMaterialDomain() const
+{
+	return Module->GetMaterialDomain();
 }
 
 const ITargetPlatform* FEmitter::GetTargetPlatform() const

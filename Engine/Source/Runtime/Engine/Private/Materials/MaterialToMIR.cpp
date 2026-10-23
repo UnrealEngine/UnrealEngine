@@ -782,8 +782,7 @@ MIR::FValueRef EmitWorldPosition(MIR::FEmitter& Em, EWorldPositionIncludedOffset
 
 			// PostProcess materials reconstruct WorldPosition from SceneDepth.
 			// So a WorldPosition read in a PostProcess domain implies a SceneDepth read too.
-			UMaterial const* const Material = Context.MaterialInterface ? Context.MaterialInterface->GetMaterial() : nullptr;
-			if (Material && Material->MaterialDomain == MD_PostProcess)
+			if (Context.Module->GetMaterialDomain() == MD_PostProcess)
 			{
 				Context.Module->SetUsesSceneDepth();
 			}

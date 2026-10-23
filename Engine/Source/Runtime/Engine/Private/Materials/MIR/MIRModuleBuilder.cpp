@@ -265,7 +265,8 @@ struct MIR::Internal::FModuleBuilder
 		Module->TargetPlatform = Params.TargetPlatform;
 		Module->FeatureLevel = Params.FeatureLevel;
 		Module->QualityLevel = Params.QualityLevel;
-		Module->BlendMode = Params.BlendMode;
+		Module->BlendMode = Params.MaterialSettings.BlendMode;
+		Module->MaterialDomain = Params.MaterialSettings.MaterialDomain;
 
 		// Declare a entry point to evaluate the vertex stage.
 		Module->AddEntryPoint(TEXTVIEW("VertexStage"), MIR::Stage_Vertex, 1);
@@ -1249,14 +1250,14 @@ struct MIR::Internal::FModuleBuilder
 
 			// Add support for lerp to selection color for PC development builds.
 			if (Property == MP_EmissiveColor &&
-				Params.MaterialInterface->GetMaterial()->MaterialDomain != MD_Volume &&
+				Module->GetMaterialDomain() != MD_Volume &&
 				UE::MaterialTranslatorUtils::IsDevelopmentFeatureEnabled(NAME_SelectionColor, Module->GetShaderPlatform(), Params.MaterialInterface->GetMaterial()))
 			{
 				MIR::FValue* SelectionColor = Emitter.NamedPrimitiveUniform(NAME_SelectionColor, Emitter.ConstantFloat4(UE::Math::TVector4<float>{ 0.f, 0.f, 0.f, 0.f }));
 				PropertyValue = Emitter.Lerp(PropertyValue, Emitter.Swizzle(SelectionColor, MIR::FSwizzleMask::XYZ()), Emitter.Subscript(SelectionColor, 3));
 			}
 			// Append refraction depth bias to refraction for translucent and single layer water materials
-			else if (Property == MP_Refraction && (IsTranslucentBlendMode(Params.BlendMode) || PlatformShadingModels.HasShadingModel(MSM_SingleLayerWater)))
+			else if (Property == MP_Refraction && (IsTranslucentBlendMode(Params.MaterialSettings.BlendMode) || PlatformShadingModels.HasShadingModel(MSM_SingleLayerWater)))
 			{
 				MIR::FValueRef RefractionDepthBias = Emitter.NamedPrimitiveUniform(FName(TEXT("RefractionDepthBias")), Emitter.ConstantFloat(Emitter.BaseMaterial->RefractionDepthBias));
 				PropertyValue = Emitter.Vector3(Emitter.CastToFloat(PropertyValue, 2), RefractionDepthBias);
@@ -1269,8 +1270,8 @@ struct MIR::Internal::FModuleBuilder
 			// Pack SubsurfaceColor (float3) with SubsurfaceProfile ID (float1) into float4.
 			else if (Property == MP_SubsurfaceColor)
 			{
-				const bool bCompilesSubsurface = Emitter.BaseMaterial->MaterialDomain == MD_Volume
-					|| (Emitter.BaseMaterial->MaterialDomain == MD_Surface && IsSubsurfaceShadingModel(PlatformShadingModels));
+				const bool bCompilesSubsurface = Module->GetMaterialDomain() == MD_Volume
+					|| (Module->GetMaterialDomain() == MD_Surface && IsSubsurfaceShadingModel(PlatformShadingModels));
 				if (bCompilesSubsurface)
 				{
 					MIR::FValueRef ColorRGB = Emitter.Swizzle(PropertyValue, MIR::FSwizzleMask::XYZ());
@@ -1422,6 +1423,7 @@ struct MIR::Internal::FModuleBuilder
 			UMaterialInterface* MaterialInterface = SubstrateTranslatorData.GetMaterialInterface();
 			UMaterial* BaseMaterial = MaterialInterface ? MaterialInterface->GetMaterial() : nullptr;
 			UMaterialEditorOnlyData* EditorOnlyData = BaseMaterial ? BaseMaterial->GetEditorOnlyData() : nullptr;
+			const EMaterialDomain Domain = Module->GetMaterialDomain();
 
 			// Queue connected root-node inputs and drive the build loop to completion before the BuildCommon calls below read them.
 			// PushRootExpressionDependencies() treats a hidden converted material as Substrate (FrontMaterial is the only "active" property).
@@ -1490,7 +1492,7 @@ struct MIR::Internal::FModuleBuilder
 						bHasSSS, SSSProfile);
 				}
 			}
-			else if (BaseMaterial && (BaseMaterial->MaterialDomain == MD_Surface || BaseMaterial->MaterialDomain == MD_RuntimeVirtualTexture || BaseMaterial->MaterialDomain == MD_DeferredDecal) && EditorOnlyData)
+			else if (BaseMaterial && (Domain == MD_Surface || Domain == MD_RuntimeVirtualTexture || Domain == MD_DeferredDecal) && EditorOnlyData)
 			{
 				USubsurfaceProfile* SSSProfile = MaterialInterface ? MaterialInterface->GetSubsurfaceProfileRoot_Internal() : nullptr;
 				const bool bHasSSS = SSSProfile != nullptr;
@@ -1524,7 +1526,7 @@ struct MIR::Internal::FModuleBuilder
 					bHasSSS, SSSProfile,
 					EditorOnlyData);
 			}
-			else if (BaseMaterial && BaseMaterial->MaterialDomain == MD_Volume && EditorOnlyData)
+			else if (BaseMaterial && Domain == MD_Volume && EditorOnlyData)
 			{
 				check(false); // SUBSTRATE_TODO
 				return FrontMaterialPropertyValue;
@@ -1537,17 +1539,17 @@ struct MIR::Internal::FModuleBuilder
 				//		MaterialInterface->GetShadingModels().HasOnlyShadingModel(MSM_Unlit),
 				//		EditorOnlyData);
 			}
-			else if (BaseMaterial && BaseMaterial->MaterialDomain == MD_LightFunction && EditorOnlyData)
+			else if (BaseMaterial && Domain == MD_LightFunction && EditorOnlyData)
 			{
 				BuildInputDependencies({ &EditorOnlyData->EmissiveColor });
 				FrontMaterialPropertyValue = UMaterialExpressionSubstrateLightFunction::BuildCommon(Emitter, EditorOnlyData->EmissiveColor, EditorOnlyData);
 			}
-			else if (BaseMaterial && BaseMaterial->MaterialDomain == MD_PostProcess && EditorOnlyData)
+			else if (BaseMaterial && Domain == MD_PostProcess && EditorOnlyData)
 			{
 				BuildInputDependencies({ &EditorOnlyData->EmissiveColor, &EditorOnlyData->Opacity });
 				FrontMaterialPropertyValue = UMaterialExpressionSubstratePostProcess::BuildCommon(Emitter, EditorOnlyData->EmissiveColor, EditorOnlyData->Opacity, EditorOnlyData);
 			}
-			else if (BaseMaterial && BaseMaterial->MaterialDomain == MD_UI && EditorOnlyData)
+			else if (BaseMaterial && Domain == MD_UI && EditorOnlyData)
 			{
 				BuildInputDependencies({ &EditorOnlyData->EmissiveColor, &EditorOnlyData->Opacity });
 				FrontMaterialPropertyValue = UMaterialExpressionSubstrateUI::BuildCommon(Emitter, EditorOnlyData->EmissiveColor, EditorOnlyData->Opacity, EditorOnlyData);

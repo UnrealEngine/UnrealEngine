@@ -145,6 +145,11 @@ bool TranslateMaterialToMIR(const FTranslateMaterialParams& Params, MIR::FModule
 		MaterialToMIR::VirtualTexture::PostBuild(PostBuildEmitter, OutModule);
 	};
 
+	const MIR::FMaterialSettings MaterialSettings = {
+		.BlendMode = Params.Material->GetBlendMode(),
+		.MaterialDomain = Params.Material->GetMaterialDomain(),
+	};
+
 	MIR::FBuildModuleParams BuildParams = {
 		.Emitter = &Emitter,
 		.MaterialInterface = MaterialInterface,
@@ -152,7 +157,7 @@ bool TranslateMaterialToMIR(const FTranslateMaterialParams& Params, MIR::FModule
 		.TargetPlatform = Params.TargetPlatform,
 		.FeatureLevel = Params.FeatureLevel,
 		.QualityLevel = Params.QualityLevel,
-		.BlendMode = Params.Material->GetBlendMode(),
+		.MaterialSettings = MaterialSettings,
 		.StaticParameters = Params.StaticParameters,
 		.ShaderMapId = Params.ShaderMapId,
 		.TargetInsights = Params.TargetInsights,
@@ -206,6 +211,7 @@ bool TranslateMaterialToMIR(const FTranslateMaterialParams& Params, MIR::FModule
 
 	MIR::FAnalyzeModuleParams AnalyzeParams = {
 		.MaterialInterface = MaterialInterface,
+		.MaterialSettings = MaterialSettings,
 		.MetadataBuilder = &MetadataBuilder,
 		.SubstrateTranslatorData = &SubstrateTranslatorData,
 		.BuildUserData = &UserData,

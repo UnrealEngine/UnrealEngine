@@ -1943,7 +1943,7 @@ struct FScreenTextureExtern
 
 		const UMaterial* Material = Context.MaterialInterface->GetMaterial();
 		FMaterialCompilationOutput& CompilationOutput = Context.Module->GetCompilationOutput();
-		const EMaterialDomain MaterialDomain = Material->MaterialDomain;
+		const EMaterialDomain MaterialDomain = Context.Module->GetMaterialDomain();
 
 		switch (Kind)
 		{
@@ -2480,7 +2480,7 @@ static FValueRef BuildTextureSample(MIR::FEmitter& Em, UMaterialExpressionTextur
 	else
 	{
 		// Automatic view mip bias is not supported on mobile or non-2D textures, and only on surface/decal materials.
-		const EMaterialDomain MaterialDomain = Em.GetBaseMaterial()->MaterialDomain;
+		const EMaterialDomain MaterialDomain = Em.GetMaterialDomain();
 		if (Em.GetFeatureLevel() < ERHIFeatureLevel::SM5
 			|| !(TextureType & (MCT_Texture2D | MCT_TextureVirtual | MCT_TextureMeshPaint))
 			|| (MaterialDomain != MD_Surface && MaterialDomain != MD_DeferredDecal))
@@ -5109,7 +5109,7 @@ void UMaterialExpressionClip::Build(MIR::FEmitter& Em)
 		void Analyze(MIR::FExternAnalysisContext& Context)
 		{
 			// Opaque surfaces render depth and shadows without the material's pixel shader, so the discard would not apply there.
-			if (Context.MaterialInterface->GetMaterial()->MaterialDomain == MD_Surface && IsOpaqueBlendMode(Context.Module->GetBlendMode()))
+			if (Context.Module->GetMaterialDomain() == MD_Surface && IsOpaqueBlendMode(Context.Module->GetBlendMode()))
 			{
 				Context.Module->AddError(nullptr, TEXT("Clip cannot be used in Opaque surface materials; use the Masked or a translucent blend mode."));
 			}
@@ -8324,7 +8324,7 @@ static bool IsTangentSpaceNormal(const MIR::FEmitter& Em)
 {
 	const UMaterial* Material = Em.GetBaseMaterial();
 	check(Material);
-	return Material->MaterialDomain == MD_DeferredDecal || Material->bTangentSpaceNormal;
+	return Em.GetMaterialDomain() == MD_DeferredDecal || Material->bTangentSpaceNormal;
 }
 
 static FValueRef TransformNormalFromRequestedBasisToWorld(MIR::FEmitter& Em, FValueRef NormalArg)

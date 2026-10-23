@@ -2038,8 +2038,7 @@ struct MIR::Internal::FModuleAnalyzer
 		{
 			Module->SetUsesSceneDepth();
 
-			// @todo-jason.hoerner - Support for material instance blend mode overrides needed.
-			if (Params.MaterialInterface->GetMaterial()->MaterialDomain != MD_PostProcess && !IsTranslucentBlendMode(Params.MaterialInterface->GetMaterial()->BlendMode))
+			if (Params.MaterialSettings.MaterialDomain != MD_PostProcess && !IsTranslucentBlendMode(Params.MaterialSettings.BlendMode))
 			{
 				Module->AddError(nullptr, TEXT("Only transparent or postprocess materials can read from scene depth."));
 			}

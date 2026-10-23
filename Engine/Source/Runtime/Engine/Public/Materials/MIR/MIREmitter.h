@@ -544,7 +544,8 @@ public:
 	// Validates that the value is of an aggregate type. If not, returns the error value (see Error).
 	[[nodiscard]] UE_API FValueRef CheckIsAggregate(FValueRef Value, const UMaterialAggregate* Aggregate = nullptr);
 
-	// Checks that the material domain is any of the ones specified.
+	// Checks that the base material domain is any of the ones specified. Like the legacy expression validation, it ignores
+	// the domain derived translations override (see GetMaterialDomain).
 	// Returns null on success, otherwise the error value for the caller to flow (see UE_MIR_CHECK).
 	[[nodiscard]] UE_API FValueRef CheckMaterialDomainIsAnyOf(TConstArrayView<EMaterialDomain> Domains);
 
@@ -1155,6 +1156,11 @@ public:
 
 	// Returns the target quality level the source material is translating for. 
 	UE_API EMaterialQualityLevel::Type GetQualityLevel() const;
+
+	// Returns the domain the source material is translating for, which derived translations such as material baking
+	// override. Like the legacy translator, translation decisions use it, while expression validation uses the base
+	// material's domain (see CheckMaterialDomainIsAnyOf).
+	UE_API EMaterialDomain GetMaterialDomain() const;
 	
 	// Returns whether the FMaterial is a preview material
 	bool IsPreviewMaterial() const { return bIsPreviewMaterial; }

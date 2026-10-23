@@ -156,6 +156,9 @@ public:
 	// Returns the blend mode associated with this module.
 	EBlendMode GetBlendMode() const { return BlendMode; }
 
+	// Returns the material domain associated with this module.
+	EMaterialDomain GetMaterialDomain() const { return MaterialDomain; }
+
 	// Retrieves the material compilation output.
 	const FMaterialCompilationOutput& GetCompilationOutput() const { return CompilationOutput; }
 	FMaterialCompilationOutput& GetCompilationOutput() { return CompilationOutput; }
@@ -308,6 +311,9 @@ private:
 
 	// Target blend mode -- separate from UMaterial, as it may potentially overridden in a UMaterialInstance.
 	EBlendMode BlendMode;
+
+	// Target material domain -- separate from UMaterial, as derived translations such as material baking override it.
+	EMaterialDomain MaterialDomain{};
 
 	// Compilation output data.
 	FMaterialCompilationOutput CompilationOutput;
