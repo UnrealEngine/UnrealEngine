@@ -447,7 +447,11 @@ export const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMe
                 const findIssue = (key?: string) => statusContext.knownIssues!.find(i => i.key === key) ?? statusContext.unAcknowlegeIssues.find(i => i.key === key);
                 // restore the rest of the selection first, the focused issue anchors it below
                 selection.setChangeEvents(false);
-                issueNavInfo.selectedKeys?.forEach(key => { if (!!findIssue(key)) selection.setKeySelected(key, true, false) });
+                const restored = (issueNavInfo.selectedKeys ?? []).map(findIssue).filter((i): i is TestIssueType => !!i);
+                // hidden stale issues need their row pinned first, the pending effect selects them
+                const hidden = restored.filter(i => !statusContext.isIssueLoadable(i));
+                if (statusContext.pinIssues(hidden)) pendingSelectRef.current = hidden;
+                restored.forEach(i => { if (!hidden.includes(i)) selection.setKeySelected(i.key, true, false) });
                 selection.setChangeEvents(true);
                 const issue = findIssue(issueNavInfo.issueKey);
                 // skip hidden stale issues
@@ -575,8 +579,12 @@ export const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMe
         statusContext.ensureSummariesForSearch();
     }, [statusContext, summaryFilterText, allIssueKeys, statusContext.isKnownIssuesLoaded, statusContext.outcomesPending]);
 
+    // pinned issues waiting for their row to render before they can be selected
+    const pendingSelectRef = useRef<TestIssueType[] | undefined>(undefined);
+
     const selection = useMemo(() => new Selection({
         onSelectionChanged: () => {
+            if (!pendingSelectRef.current) statusContext.prunePinnedIssues(new Set(selection.getSelection().map(i => i.key)));
             const count = selection.getSelectedCount();
             setSelectedCount(count);
             // only acknowledged issues have a server side link to drop
@@ -644,6 +652,10 @@ export const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMe
         const toggleSelection = selection.getSelection().some(item => issues.some(i => i === item));
         if (toggleSelection) {
            issues.forEach(issue => selection.setKeySelected(issue.key, false, false));
+        } else if (statusContext.pinIssues(issues.filter(i => !statusContext.isIssueLoadable(i)))) {
+            pendingSelectRef.current = issues;
+            onSelect?.(issues.at(0)!, context ?? statusContext, force ?? true);
+            return;
         } else {
             issues.forEach(issue => selection.setKeySelected(issue.key, true, true));
         }
@@ -651,6 +663,15 @@ export const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMe
         onSelect?.(firstIssue, context ?? statusContext, force ?? true);
         !!firstIssue && scrollToIssue(firstIssue);
     }, [onSelect, statusContext, scrollToIssue, selection]);
+
+    useEffect(() => {
+        const pending = pendingSelectRef.current;
+        // match by key, a refresh may have replaced the issue objects
+        if (!pending || !pending.every(p => issues.some(i => i.key === p.key))) return;
+        pendingSelectRef.current = undefined;
+        pending.forEach(issue => selection.setKeySelected(issue.key, true, true));
+        scrollToIssue(pending[0]);
+    }, [issues, selection, scrollToIssue]);
 
     // expose navigate to the sibling detail panel
     useEffect(() => {

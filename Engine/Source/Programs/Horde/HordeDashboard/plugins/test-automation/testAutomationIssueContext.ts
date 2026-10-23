@@ -803,7 +803,22 @@ export class TestIssueContext extends PollBase {
 
     // stale known issues are only loaded with Show resolved
     isIssueLoadable(issue: TestIssueType): boolean {
-        return this._showResolved || !issue.isProxy || this.getPhaseCount(issue) > 0;
+        return this._showResolved || !issue.isProxy || this.getPhaseCount(issue) > 0 || this._pinnedKeys.has(issue.key);
+    }
+
+    // pinned stale issues stay listed while selected, returns true if any was newly pinned
+    pinIssues(issues: TestIssueType[]): boolean {
+        const added = issues.filter(i => !this._pinnedKeys.has(i.key));
+        if (!added.length) return false;
+        added.forEach(i => this._pinnedKeys.add(i.key));
+        this.setUpdated();
+        return true;
+    }
+    prunePinnedIssues(selectedKeys: Set<string>) {
+        const dropped = Array.from(this._pinnedKeys).filter(key => !selectedKeys.has(key));
+        if (!dropped.length) return;
+        dropped.forEach(key => this._pinnedKeys.delete(key));
+        this.setUpdated();
     }
     get resolvedIssueCount() { return this.knownIssues?.filter(issue => this.getPhaseCount(issue) === 0).length ?? 0 }
     get loadableIssues(): TestIssueType[] { return this.allIssues.filter(issue => this.isIssueLoadable(issue)) }
@@ -814,7 +829,7 @@ export class TestIssueContext extends PollBase {
         if (!sidebarMeta || sidebarMeta.size === 0) return this.allIssues;
         // platform unknown until outcomes are in
         if (this.outcomesPending) return this.allIssues;
-        return this.allIssues.filter(i => this.getIssueMetadata(i).some(m => m.isMatch(sidebarMeta)));
+        return this.allIssues.filter(i => this._pinnedKeys.has(i.key) || this.getIssueMetadata(i).some(m => m.isMatch(sidebarMeta)));
     }
 
     // stale known issue whose related phases all latest-succeeded (Skipped doesn't count)
@@ -846,7 +861,7 @@ export class TestIssueContext extends PollBase {
 
     get filteredIssues(): TestIssueType[] {
         const pending = this.outcomesPending;
-        return this.sidebarScopedIssues.filter(issue => this.isIssueLoadable(issue) && (pending || this._showResolved || !this.isIssueResolved(issue)) && issueFilterDefs.every(def => {
+        return this.sidebarScopedIssues.filter(issue => this._pinnedKeys.has(issue.key) || this.isIssueLoadable(issue) && (pending || this._showResolved || !this.isIssueResolved(issue)) && issueFilterDefs.every(def => {
             if (pending && def.needsOutcomes) return true;
             const values = def.getValues(issue, this);
             if (def.kind === 'text') {
@@ -1028,6 +1043,7 @@ export class TestIssueContext extends PollBase {
     private _filterValues: Map<string, Set<string>>;
     private _filterText: Map<string, string>;
     private _showResolved: boolean;
+    private _pinnedKeys = new Set<string>();
     private _summaryRequested = new Set<string>();
     private _summaryAttempts = new Map<string, number>();
     private _prefetchedTokens = new Set<string>();
