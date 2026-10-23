@@ -2,6 +2,7 @@
 
 #include "ToolsetRegistry/PluginManifestBaker.h"
 
+#include "Algo/Sort.h"
 #include "Interfaces/IPluginManager.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/Class.h"
@@ -67,6 +68,12 @@ UToolsetRegistryManifest* BakeManifestForPlugin(FName PluginName, UObject* Outer
 		NewObject<UToolsetRegistryManifest>(Outer, NAME_None, RF_Public | RF_Standalone);
 	Manifest->PluginName = PluginName;
 
+	struct FToolsetClass
+	{
+		FString Name;
+		UClass* Class = nullptr;
+	};
+	TArray<FToolsetClass> ToolsetClasses;
 	for (TObjectIterator<UClass> ClassIt; ClassIt; ++ClassIt)
 	{
 		UClass* Class = *ClassIt;
@@ -90,15 +97,24 @@ UToolsetRegistryManifest* BakeManifestForPlugin(FName PluginName, UObject* Outer
 			continue;
 		}
 
-		FToolsetManifestEntry Entry = BakeEntryForToolsetClass(Class);
+		ToolsetClasses.Add({ FFunctionLibraryToolset::GetToolsetClassName(Class), Class });
+	}
+
+	// Object iteration order follows each process's object table, and the manifest keeps its insertion order.
+	Algo::Sort(ToolsetClasses, [](const FToolsetClass& InLHS, const FToolsetClass& InRHS)
+	{
+		return FCString::Strcmp(*InLHS.Name, *InRHS.Name) < 0;
+	});
+
+	for (const FToolsetClass& ToolsetClass : ToolsetClasses)
+	{
+		FToolsetManifestEntry Entry = BakeEntryForToolsetClass(ToolsetClass.Class);
 		if (Entry.Tools.IsEmpty())
 		{
 			continue;
 		}
 
-		Manifest->Toolsets.Add(
-			FName(*FFunctionLibraryToolset::GetToolsetClassName(Class)),
-			MoveTemp(Entry));
+		Manifest->Toolsets.Add(FName(*ToolsetClass.Name), MoveTemp(Entry));
 	}
 
 	if (Manifest->Toolsets.IsEmpty())
