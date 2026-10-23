@@ -27,6 +27,7 @@ namespace AlgoImpl
 		
 		auto RandomWeightedAvg = (WeightType)(FMath::FRand() * SumOfAllDesires);
 
+		typename TRangePointerType<std::remove_reference_t<RangeType>>::Type LastValidElem = nullptr;
 		for (auto&& Elem : Forward<RangeType>(Range))
 		{
 			const auto Weight = Invoke(Proj, Elem);
@@ -43,9 +44,12 @@ namespace AlgoImpl
 			}
 
 			RandomWeightedAvg -= Weight;
+			LastValidElem = &Elem;
 		}
 
-		return nullptr;
+		// FRand() is inclusive of 1 and float subtraction can drift, so RandomWeightedAvg may never drop below the final weight.
+		// Fall back to the last positive-weighted element; this is only null if no element had a positive weight.
+		return LastValidElem;
 	}
 }
 
