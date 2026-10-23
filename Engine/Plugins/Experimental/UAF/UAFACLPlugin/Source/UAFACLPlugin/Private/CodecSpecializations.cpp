@@ -78,7 +78,7 @@ namespace UE::UAF
 			const uint32 AtomIndex = TrackToAtomsMap[BoneIndex].Rotation;
 
 			TransformType& BoneAtom = Atoms[AtomIndex];
-			BoneAtom.SetRotationRegister(VectorRegisterCast<typename TransformType::RegisterType>(Rotation));
+			BoneAtom.SetRotationRegister(VectorRegisterCast<typename TransformType::RegisterType, VectorRegister4Float>(Rotation));
 		}
 
 		//////////////////////////////////////////////////////////////////////////
@@ -88,7 +88,7 @@ namespace UE::UAF
 			const uint32 AtomIndex = TrackToAtomsMap[BoneIndex].Translation;
 
 			TransformType& BoneAtom = Atoms[AtomIndex];
-			BoneAtom.SetTranslationRegister(VectorRegisterCast<typename TransformType::RegisterType>(Translation));
+			BoneAtom.SetTranslationRegister(VectorRegisterCast<typename TransformType::RegisterType, VectorRegister4Float>(Translation));
 		}
 
 		//////////////////////////////////////////////////////////////////////////
@@ -98,7 +98,7 @@ namespace UE::UAF
 			const uint32 AtomIndex = TrackToAtomsMap[BoneIndex].Scale;
 
 			TransformType& BoneAtom = Atoms[AtomIndex];
-			BoneAtom.SetScaleRegister(VectorRegisterCast<typename TransformType::RegisterType>(Scale));
+			BoneAtom.SetScaleRegister(VectorRegisterCast<typename TransformType::RegisterType, VectorRegister4Float>(Scale));
 		}
 	};
 
