@@ -35,10 +35,10 @@ FMusicHandle UHarmonixMusicAsset::PrepareToPlay_Internal(UObject* PlaybackContex
 
 FMusicHandle UHarmonixMusicAsset::Play_Internal(UObject* PlaybackContext, UAudioComponent* OnComponent, float FromSeconds, bool IsAudition)
 {
-	FMusicHandle MusicHandle = PrepareToPlay(PlaybackContext, OnComponent, FromSeconds, IsAudition);
+	FMusicHandle MusicHandle = PrepareToPlay_Internal(PlaybackContext, OnComponent, FromSeconds, IsAudition);
 	if (MusicHandle)
 	{
-		MusicHandle->Play();
+		MusicHandle->Play(FromSeconds);
 	}
 	return MusicHandle;
 }
