@@ -7,6 +7,7 @@
 #include "KeysAndChannels/MovieSceneScriptingActorReference.h"
 #include "KeysAndChannels/MovieSceneScriptingBool.h"
 #include "KeysAndChannels/MovieSceneScriptingByte.h"
+#include "KeysAndChannels/MovieSceneScriptingCameraShakeSourceTrigger.h"
 #include "KeysAndChannels/MovieSceneScriptingDouble.h"
 #include "KeysAndChannels/MovieSceneScriptingEvent.h"
 #include "KeysAndChannels/MovieSceneScriptingFloat.h"
@@ -123,6 +124,30 @@ namespace
 		if (UMovieSceneScriptingParticleKey* Typed = Cast<UMovieSceneScriptingParticleKey>(Key))
 		{
 			return MakeShared<FJsonValueNumber>(static_cast<int32>(Typed->GetValue()));
+		}
+		if (UMovieSceneScriptingCameraShakeSourceTriggerKey* Typed = Cast<UMovieSceneScriptingCameraShakeSourceTriggerKey>(Key))
+		{
+			const FMovieSceneCameraShakeSourceTrigger Value = Typed->GetUncheckedValue();
+			TSharedRef<FJsonObject> Object = MakeShared<FJsonObject>();
+			const UClass* ShakeClass = Value.ShakeClass.Get();
+			FString Unused;
+			if (!ShakeClass)
+			{
+				Object->SetField(TEXT("shakeClass"), MakeShared<FJsonValueNull>());
+			}
+			else
+			{
+				// A Blueprint shake may live in a folder the editor hides, so that path is not reported.
+				Object->SetStringField(TEXT("shakeClass"), IsAssetAccessibleForScripting(ShakeClass, false, Unused) ? ShakeClass->GetPathName() : FString(InaccessibleAssetText));
+			}
+			Object->SetNumberField(TEXT("playScale"), Value.PlayScale);
+			Object->SetStringField(TEXT("playSpace"), StaticEnum<ECameraShakePlaySpace>()->GetNameStringByValue(static_cast<int64>(Value.PlaySpace)));
+			TSharedRef<FJsonObject> PlaySpaceRotation = MakeShared<FJsonObject>();
+			PlaySpaceRotation->SetNumberField(TEXT("pitch"), Value.UserDefinedPlaySpace.Pitch);
+			PlaySpaceRotation->SetNumberField(TEXT("yaw"), Value.UserDefinedPlaySpace.Yaw);
+			PlaySpaceRotation->SetNumberField(TEXT("roll"), Value.UserDefinedPlaySpace.Roll);
+			Object->SetObjectField(TEXT("userDefinedPlaySpace"), PlaySpaceRotation);
+			return MakeShared<FJsonValueObject>(Object);
 		}
 		RaiseScriptingChannelError(TEXT("This scripting key type does not support a value snapshot"));
 		return nullptr;
@@ -293,7 +318,8 @@ bool UMovieSceneSectionExtensions::RemoveChannelKeyAtFrame(UMovieSceneSection* S
 				UMovieSceneScriptingObjectPathChannel,
 				UMovieSceneScriptingActorReferenceChannel,
 				UMovieSceneScriptingEventChannel,
-				UMovieSceneScriptingParticleChannel>(Channel, Key);
+				UMovieSceneScriptingParticleChannel,
+				UMovieSceneScriptingCameraShakeSourceTriggerChannel>(Channel, Key);
 			if (Removal == EKeyRemoval::WrongType)
 			{
 				UE::SequencerScripting::RaiseScriptingChannelError(TEXT("This scripting channel type does not support key removal"));

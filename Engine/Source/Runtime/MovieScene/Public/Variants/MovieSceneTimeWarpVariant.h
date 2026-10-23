@@ -23,7 +23,7 @@ namespace UE::MovieScene
 
 
 /** Enumeration defining the type stored within an FMovieSceneTimeWarpVariant */
-UENUM()
+UENUM(meta=(PythonType))
 enum class EMovieSceneTimeWarpType : uint8
 {
 	FixedPlayRate  = 0x0,   // FMovieSceneNumericVariant is a fixed double

@@ -343,7 +343,7 @@ TArray<FSequencerBoundObjects> USequencerToolsFunctionLibrary::GetBoundObjects(U
 
 	// Evaluation needs to occur in order to obtain spawnables
 	FFrameRate Resolution = InSequence->GetMovieScene()->GetTickResolution();
-	TRange<FFrameNumber> SpecifiedRange = InRange.ToNative(Resolution);
+	TRange<FFrameNumber> SpecifiedRange = InRange.ToNative(Resolution, InSequence->GetMovieScene()->GetDisplayRate());
 	// A default range has no start, so evaluate at the sequence's playback start rather than asking an open bound for its value
 	const FFrameNumber EvaluationFrame = SpecifiedRange.HasLowerBound() ? SpecifiedRange.GetLowerBoundValue() : UE::MovieScene::DiscreteInclusiveLower(MovieScene->GetPlaybackRange());
 	const FFrameTime EvaluationTime = ConvertFrameTime(EvaluationFrame, Resolution, Player->GetFrameRate());
@@ -387,7 +387,7 @@ TArray<FSequencerBoundObjects> USequencerToolsFunctionLibrary::GetObjectBindings
 	}
 
 	FFrameRate Resolution = InSequence->GetMovieScene()->GetTickResolution();
-	TRange<FFrameNumber> SpecifiedRange = InRange.ToNative(Resolution);
+	TRange<FFrameNumber> SpecifiedRange = InRange.ToNative(Resolution, InSequence->GetMovieScene()->GetDisplayRate());
 	// A default range has no start, so evaluate at the sequence's playback start rather than asking an open bound for its value
 	const FFrameNumber EvaluationFrame = SpecifiedRange.HasLowerBound() ? SpecifiedRange.GetLowerBoundValue() : UE::MovieScene::DiscreteInclusiveLower(MovieScene->GetPlaybackRange());
 	const FFrameTime EvaluationTime = ConvertFrameTime(EvaluationFrame, Resolution, Player->GetFrameRate());
