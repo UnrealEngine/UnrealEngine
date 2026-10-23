@@ -56,7 +56,7 @@ public:
 	static UE_API UAsyncFunctionResultVoid* BakeToAnimSequenceAsync(
 		UMovieSceneAnimationMixerTrack* Track,
 		UAnimSequence* AnimSequence,
-		UAnimSeqExportOption* ExportOptions,
+		UAnimSeqExportOption* ExportOptions = nullptr,
 		int32 FirstLayer = -1,
 		int32 LastLayer = -1);
 

@@ -19,6 +19,8 @@ private:
 	TOptional<UE::Toolset::FToolsetRegistration> LayerToolsetRegistration;
 	TOptional<UE::Toolset::FToolsetRegistration> TransitionToolsetRegistration;
 	TOptional<UE::Toolset::FToolsetRegistration> DecorationToolsetRegistration;
+	TOptional<UE::Toolset::FToolsetRegistration> TargetToolsetRegistration;
+	TOptional<UE::Toolset::FToolsetRegistration> BakeToolsetRegistration;
 
 	/** Handle for the SequencerScripting custom-channels callback registered in StartupModule. */
 	FGuid CustomChannelsHandle;

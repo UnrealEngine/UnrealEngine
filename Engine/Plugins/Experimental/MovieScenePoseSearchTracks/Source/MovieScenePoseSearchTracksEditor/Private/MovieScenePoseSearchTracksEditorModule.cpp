@@ -6,6 +6,7 @@
 #include "ISequencerModule.h"
 #include "MovieSceneAnimMixerEditor/Private/MovieSceneAnimationMixerTrackEditor.h"
 #include "TrackEditors/StitchAnimTrackEditor.h"
+#include "Scripting/MovieSceneStitchMixerExtensions.h"
 #include "Sections/MovieSceneStitchAnimSection.h"
 
 namespace UE::MovieScene
@@ -30,12 +31,15 @@ void FMovieScenePoseSearchTracksEditorModule::StartupModule()
 			TSharedPtr<ISequencerSection> SectionPtr = MakeShareable(new FSequencerSection(Section));
 			return SectionPtr.ToSharedRef();
 		}));
-	
+
+	StitchMixerToolsetRegistration.Emplace(UMovieSceneStitchMixerExtensions::StaticClass());
 }
 
 void FMovieScenePoseSearchTracksEditorModule::ShutdownModule()
 {
 	using namespace UE::Sequencer;
+
+	StitchMixerToolsetRegistration.Reset();
 
 	if (!FModuleManager::Get().IsModuleLoaded("Sequencer"))
 	{
