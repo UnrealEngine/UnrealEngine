@@ -249,7 +249,7 @@ public class UnrealConsoleTarget : TargetRules
 				HashSet<string> Disallowed = new(Info.Descriptor.DisallowedPlugins, StringComparer.OrdinalIgnoreCase);
 				foreach (PluginReferenceDescriptor Reference in Info.Descriptor.Plugins ?? new List<PluginReferenceDescriptor>())
 				{
-					if (Reference.bEnabled && Reference.bOptional && Reaches(Reference.Name, Disallowed, PluginsByName))
+					if (Reference.Enabled && Reference.Optional && Reaches(Reference.Name, Disallowed, PluginsByName))
 					{
 						IgnoredPluginDependencies.Add(PluginName + ":" + Reference.Name);
 					}
@@ -293,7 +293,7 @@ public class UnrealConsoleTarget : TargetRules
 			}
 			foreach (PluginReferenceDescriptor Reference in Info.Descriptor.Plugins)
 			{
-				if (Reference.bEnabled && !IgnoredPluginDependencies.Contains(Plugin + ":" + Reference.Name))
+				if (Reference.Enabled && !IgnoredPluginDependencies.Contains(Plugin + ":" + Reference.Name))
 				{
 					Pending.Push(Reference.Name);
 				}
