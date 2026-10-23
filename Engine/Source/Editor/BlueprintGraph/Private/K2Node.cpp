@@ -6,6 +6,7 @@
 #include "UObject/ReleaseObjectVersion.h"
 #include "UObject/UnrealType.h"
 #include "UObject/CoreRedirects.h"
+#include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphPin.h"
 #include "UObject/Interface.h"
 #include "Engine/Blueprint.h"
@@ -16,10 +17,12 @@
 #include "EdGraphSchema_K2.h"
 #include "EdGraphSchema_K2_Actions.h"
 #include "K2Node_CallFunction.h"
+#include "K2Node_Knot.h"
 #include "K2Node_MacroInstance.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Editor/EditorEngine.h"
+#include "Misc/AutomationTest.h"
 #include "Misc/OutputDeviceNull.h"
 
 #include "Kismet2/Breakpoint.h"
@@ -707,6 +710,69 @@ void UK2Node::PostReconstructNode()
 	}
 }
 
+namespace UE::K2Node::Private
+{
+	/**
+	 * Pins that a reconstruction adds (a new function parameter, struct member or tolerance pin that the saved graph does not
+	 * have yet) would otherwise get a random PinId on every load. Derive those ids from the node and the pin's identity instead,
+	 * so every cook writes the same graph data and an editor resave writes the ids the cook produces. Pins carried over from the
+	 * saved graph, matched or orphaned, keep their saved id. PinIds only need to be unique within their node.
+	 */
+	static void MakeAddedPinIdsDeterministic(const UEdGraphNode& Node, const TArray<UEdGraphPin*>& PinsBeforeReconstruction, const TMap<UEdGraphPin*, UEdGraphPin*>& NewPinsToOldPins)
+	{
+		auto IsAddedPin = [&PinsBeforeReconstruction, &NewPinsToOldPins](const UEdGraphPin* Pin)
+		{
+			return !NewPinsToOldPins.Contains(Pin) && !PinsBeforeReconstruction.Contains(Pin);
+		};
+		if (!Node.Pins.ContainsByPredicate(IsAddedPin))
+		{
+			return;
+		}
+
+		TSet<FGuid> UsedPinIds;
+		for (const UEdGraphPin* Pin : Node.Pins)
+		{
+			if (!IsAddedPin(Pin))
+			{
+				UsedPinIds.Add(Pin->PinId);
+			}
+		}
+
+		const FString NodeGuidString = Node.NodeGuid.ToString();
+		TStringBuilder<256> PinPath;
+		for (UEdGraphPin* Pin : Node.Pins)
+		{
+			if (!IsAddedPin(Pin))
+			{
+				continue;
+			}
+
+			PinPath.Reset();
+			PinPath << NodeGuidString << (Pin->Direction == EGPD_Input ? TEXT("/In") : TEXT("/Out"));
+			const UEdGraphPin* PathPin = Pin;
+			do
+			{
+				// An FName's display case depends on which spelling the process registered first.
+				PinPath << TEXT('/') << PathPin->PinName.ToString().ToLower();
+				PathPin = PathPin->ParentPin;
+			} while (PathPin);
+
+			// Seeds only advance past ids taken by other added pins with this path, so running out means the used-id check is broken.
+			constexpr uint64 MaxDeterministicIdAttempts = 1024;
+			uint64 Seed = 0;
+			FGuid PinId;
+			do
+			{
+				checkf(Seed < MaxDeterministicIdAttempts, TEXT("No unused added pin id after %d attempts (key '%s')."), static_cast<int32>(MaxDeterministicIdAttempts), PinPath.ToString());
+				PinId = FGuid::NewDeterministicGuid(PinPath, Seed++);
+			} while (UsedPinIds.Contains(PinId));
+
+			UsedPinIds.Add(PinId);
+			Pin->PinId = PinId;
+		}
+	}
+}
+
 void UK2Node::ReconstructNode()
 {
 	// Only mark as dirty if inside a transactional scope; otherwise, there's no need to re-save the package
@@ -757,6 +823,8 @@ void UK2Node::ReconstructNode()
 
 	// Move the existing pins to a saved array
 	TArray<UEdGraphPin*> OldPins(Pins);
+	// RewireOldPinsToNewPins removes orphaned pins from OldPins and moves them back into Pins.
+	const TArray<UEdGraphPin*> PinsBeforeReconstruction(Pins);
 	Pins.Reset();
 
 	// Recreate the new pins
@@ -766,6 +834,8 @@ void UK2Node::ReconstructNode()
 
 	// Let subclasses do any additional work
 	PostReconstructNode();
+
+	UE::K2Node::Private::MakeAddedPinIdsDeterministic(*this, PinsBeforeReconstruction, NewPinsToOldPins);
 
 	if (Cast<UK2Node_CallFunction>(this) &&
 		Blueprint->CurrentMessageLog &&
@@ -2296,5 +2366,52 @@ TSharedRef<SWidget> UK2Node::CreatePinTypeImageWidget(UEdGraphPin* Pin)
 		.Image(PrimaryIcon)
 		.ColorAndOpacity(PrimaryColor);
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FK2NodeAddedPinIdsDeterministicTest, "Blueprints.Nodes.Reconstruct.AddedPinIdsDeterministic", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FK2NodeAddedPinIdsDeterministicTest::RunTest(const FString& Parameters)
+{
+	UEdGraph* Graph = NewObject<UEdGraph>(GetTransientPackage());
+	UK2Node_Knot* Node = NewObject<UK2Node_Knot>(Graph);
+	Node->NodeGuid = FGuid(1, 2, 3, 4);
+	Node->AllocateDefaultPins();
+	if (!TestEqual(TEXT("Knot pin count"), Node->Pins.Num(), 2))
+	{
+		Graph->MarkAsGarbage();
+		return false;
+	}
+	UEdGraphPin* InputPin = Node->Pins[0];
+	UEdGraphPin* OutputPin = Node->Pins[1];
+	const TArray<UEdGraphPin*> NoOldPins;
+	const TMap<UEdGraphPin*, UEdGraphPin*> NoMatchedPins;
+
+	UE::K2Node::Private::MakeAddedPinIdsDeterministic(*Node, NoOldPins, NoMatchedPins);
+	const FGuid InputPinId = InputPin->PinId;
+	const FGuid OutputPinId = OutputPin->PinId;
+	TestTrue(TEXT("Input and output pins get distinct ids"), InputPinId != OutputPinId);
+
+	InputPin->PinId = FGuid::NewGuid();
+	OutputPin->PinId = FGuid::NewGuid();
+	UE::K2Node::Private::MakeAddedPinIdsDeterministic(*Node, NoOldPins, NoMatchedPins);
+	TestTrue(TEXT("Added pin ids are reproducible"), InputPin->PinId == InputPinId && OutputPin->PinId == OutputPinId);
+
+	const FGuid SavedPinId(5, 6, 7, 8);
+	InputPin->PinId = SavedPinId;
+	UE::K2Node::Private::MakeAddedPinIdsDeterministic(*Node, TArray<UEdGraphPin*>{ InputPin }, NoMatchedPins);
+	TestTrue(TEXT("Old pin keeps its id"), InputPin->PinId == SavedPinId);
+
+	OutputPin->Direction = EGPD_Input;
+	OutputPin->PinName = InputPin->PinName;
+	UE::K2Node::Private::MakeAddedPinIdsDeterministic(*Node, NoOldPins, NoMatchedPins);
+	TestTrue(TEXT("Added pins with the same name and direction get distinct ids"), InputPin->PinId != OutputPin->PinId);
+
+	Node->MarkAsGarbage();
+	Graph->MarkAsGarbage();
+	return true;
+}
+
+#endif
 
 #undef LOCTEXT_NAMESPACE
