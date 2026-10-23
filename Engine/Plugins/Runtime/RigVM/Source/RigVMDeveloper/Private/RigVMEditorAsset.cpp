@@ -2629,15 +2629,28 @@ TArray<FString> IRigVMEditorAssetInterface::GeneratePythonCommands()
 			URigVMController* Controller = GetController(Graph);
 			const FString* LibraryFunctionName = LibraryFunctionNames.Find(Graph);
 			const FString QuotedLibraryFunctionName = LibraryFunctionName ? RigVMPythonUtils::StringToPythonString(*LibraryFunctionName) : FString();
-			const FString ControllerExpression = LibraryFunctionName ?
-				FString::Printf(TEXT("%s.%s(%s.%s(%s).%s())"),
+
+			// add_model can rename the model, so get the controller from the model add_model returns
+			const bool bIsNonDefaultTopLevelModel = !Graph->GetParentGraph() && Graph != GetDefaultModel();
+			const FString ModelVariableName = FString::Printf(TEXT("model_%d"), ProcessedGraphs.IndexOfByKey(Graph));
+			FString ControllerExpression = Controller->GetControllerByNamePythonExpression();
+			if (LibraryFunctionName)
+			{
+				ControllerExpression = FString::Printf(TEXT("%s.%s(%s.%s(%s).%s())"),
 					RigVMPythonUtils::ScriptVariableNames::Asset,
 					*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED_FROM_CLASS(AssetClass, IRigVMEditorAssetInterface, GetOrCreateController),
 					RigVMPythonUtils::ScriptVariableNames::Library,
 					*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(URigVMFunctionLibrary, FindFunction),
 					*QuotedLibraryFunctionName,
-					*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(URigVMLibraryNode, GetContainedGraph)) :
-				Controller->GetControllerByNamePythonExpression();
+					*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(URigVMLibraryNode, GetContainedGraph));
+			}
+			else if (bIsNonDefaultTopLevelModel)
+			{
+				ControllerExpression = FString::Printf(TEXT("%s.%s(%s)"),
+					RigVMPythonUtils::ScriptVariableNames::Asset,
+					*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED_FROM_CLASS(AssetClass, IRigVMEditorAssetInterface, GetOrCreateController),
+					*ModelVariableName);
+			}
 
 			if (Graph->GetParentGraph()) 
 			{
@@ -2778,12 +2791,18 @@ TArray<FString> IRigVMEditorAssetInterface::GeneratePythonCommands()
 					}
 				}
 			}
-			else if(Graph != GetDefaultModel())
+			else if(bIsNonDefaultTopLevelModel)
 			{
-				InternalCommands.Add(FString::Printf(TEXT("%s.%s('%s')"),
+				// Write the name without FRigVMClient::RigVMModelPrefix, so add_model adds the prefix once
+				FString ModelName = Graph->GetName();
+				ModelName.RemoveFromStart(FRigVMClient::RigVMModelPrefix);
+				ModelName.TrimStartAndEndInline();
+
+				InternalCommands.Add(FString::Printf(TEXT("%s = %s.%s(%s)"),
+						*ModelVariableName,
 						RigVMPythonUtils::ScriptVariableNames::Asset,
 						*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED_FROM_CLASS(AssetClass, IRigVMEditorAssetInterface, AddModel),
-						*Graph->GetName()));
+						*RigVMPythonUtils::StringToPythonString(ModelName)));
 			}
 			
 			InternalCommands.Append(Controller->GeneratePythonCommands(ControllerExpression, LibraryFunctionNames));
