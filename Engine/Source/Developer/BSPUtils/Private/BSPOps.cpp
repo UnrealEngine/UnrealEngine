@@ -1289,6 +1289,7 @@ void FBSPOps::RebuildBrush(UModel* Brush)
 	if (!Brush->Polys && !ensureMsgf(Brush->Nodes.Num() == 0, TEXT("Brush model %s has no polygon list but %d nodes; skipping the brush rebuild"),
 		*Brush->GetPathName(), Brush->Nodes.Num()))
 	{
+		// cooked geometry: nothing to rebuild from, keep the nodes
 		return;
 	}
 
