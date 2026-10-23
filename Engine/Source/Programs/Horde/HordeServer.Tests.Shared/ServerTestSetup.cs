@@ -125,6 +125,7 @@ namespace HordeServer.Tests
 
 			services.AddSingleton<IAccountCollection, AccountCollection>();
 			services.AddSingleton<IToolCollection, ToolCollection>();
+			services.AddSingleton<ToolMetrics>();
 
 			services.AddLogging(builder => builder.AddSerilog());
 			services.AddSingleton<IMemoryCache>(sp => new MemoryCache(new MemoryCacheOptions { }));

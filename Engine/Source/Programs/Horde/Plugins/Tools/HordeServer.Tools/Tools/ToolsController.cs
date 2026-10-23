@@ -301,13 +301,13 @@ namespace HordeServer.Tools
 		/// <param name="id">The tool identifier</param>
 		/// <param name="action">Information about the returned deployment</param>
 		/// <param name="format">Archive format to download. Only applies when downloading.</param>
-		/// <param name="redirect">Whether the client is willing to be redirected to the storage backend. Only applies to formats which have a precomputed archive.</param>
+		/// <param name="redirect">Whether the client is willing to be redirected to the storage backend, when downloading a precomputed archive. Defaults to true for tar.zst and false for zip, which existing clients expect as a response body.</param>
 		/// <param name="includeUnready">Whether to list deployments which have not finished preparing. Only applies to info requests.</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		[HttpGet]
 		[Route("/api/v1/tools/{id}")]
 		[RequestTimeout(HttpTimeoutConfig.TransferPolicy)]
-		public async Task<ActionResult> GetToolAsync(ToolId id, GetToolAction action = GetToolAction.Info, [FromQuery] ToolDownloadFormat format = ToolDownloadFormat.Zip, [FromQuery] bool redirect = true, [FromQuery] bool includeUnready = false, CancellationToken cancellationToken = default)
+		public async Task<ActionResult> GetToolAsync(ToolId id, GetToolAction action = GetToolAction.Info, [FromQuery] ToolDownloadFormat format = ToolDownloadFormat.Zip, [FromQuery] bool? redirect = null, [FromQuery] bool includeUnready = false, CancellationToken cancellationToken = default)
 		{
 			ITool? tool = await _toolCollection.GetAsync(id, cancellationToken);
 			if (tool == null)
@@ -362,13 +362,13 @@ namespace HordeServer.Tools
 		/// <param name="phase">Value indicating the client's preference for deployment to receive.</param>
 		/// <param name="action">Information about the returned deployment</param>
 		/// <param name="format">Archive format to download. Only applies when downloading.</param>
-		/// <param name="redirect">Whether the client is willing to be redirected to the storage backend. Only applies to formats which have a precomputed archive.</param>
+		/// <param name="redirect">Whether the client is willing to be redirected to the storage backend, when downloading a precomputed archive. Defaults to true for tar.zst and false for zip, which existing clients expect as a response body.</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns>Information about the registered agent</returns>
 		[HttpGet]
 		[Route("/api/v1/tools/{id}/deployments")]
 		[RequestTimeout(HttpTimeoutConfig.TransferPolicy)]
-		public async Task<ActionResult> FindDeploymentAsync(ToolId id, [FromQuery] double phase = 0.0, [FromQuery] GetToolAction action = GetToolAction.Info, [FromQuery] ToolDownloadFormat format = ToolDownloadFormat.Zip, [FromQuery] bool redirect = true, CancellationToken cancellationToken = default)
+		public async Task<ActionResult> FindDeploymentAsync(ToolId id, [FromQuery] double phase = 0.0, [FromQuery] GetToolAction action = GetToolAction.Info, [FromQuery] ToolDownloadFormat format = ToolDownloadFormat.Zip, [FromQuery] bool? redirect = null, CancellationToken cancellationToken = default)
 		{
 			ITool? tool = await _toolCollection.GetAsync(id, cancellationToken);
 			if (tool == null)
@@ -400,13 +400,13 @@ namespace HordeServer.Tools
 		/// <param name="deploymentId">The deployment identifier</param>
 		/// <param name="action">Information about the returned deployment</param>
 		/// <param name="format">Archive format to download. Only applies when downloading.</param>
-		/// <param name="redirect">Whether the client is willing to be redirected to the storage backend. Only applies to formats which have a precomputed archive.</param>
+		/// <param name="redirect">Whether the client is willing to be redirected to the storage backend, when downloading a precomputed archive. Defaults to true for tar.zst and false for zip, which existing clients expect as a response body.</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns>Information about the registered agent</returns>
 		[HttpGet]
 		[Route("/api/v1/tools/{id}/deployments/{deploymentId}")]
 		[RequestTimeout(HttpTimeoutConfig.TransferPolicy)]
-		public async Task<ActionResult> GetDeploymentAsync(ToolId id, ToolDeploymentId deploymentId, [FromQuery] GetToolAction action = GetToolAction.Info, [FromQuery] ToolDownloadFormat format = ToolDownloadFormat.Zip, [FromQuery] bool redirect = true, CancellationToken cancellationToken = default)
+		public async Task<ActionResult> GetDeploymentAsync(ToolId id, ToolDeploymentId deploymentId, [FromQuery] GetToolAction action = GetToolAction.Info, [FromQuery] ToolDownloadFormat format = ToolDownloadFormat.Zip, [FromQuery] bool? redirect = null, CancellationToken cancellationToken = default)
 		{
 			ITool? tool = await _toolCollection.GetAsync(id, cancellationToken);
 			if (tool == null)
@@ -427,7 +427,7 @@ namespace HordeServer.Tools
 			return await GetDeploymentResponseAsync(tool, deployment, action, format, redirect, cancellationToken);
 		}
 
-		private async Task<ActionResult> GetDeploymentResponseAsync(ITool tool, IToolDeployment deployment, GetToolAction action, ToolDownloadFormat format, bool redirect, CancellationToken cancellationToken)
+		private async Task<ActionResult> GetDeploymentResponseAsync(ITool tool, IToolDeployment deployment, GetToolAction action, ToolDownloadFormat format, bool? redirect, CancellationToken cancellationToken)
 		{
 			if (action == GetToolAction.Info)
 			{
@@ -449,7 +449,7 @@ namespace HordeServer.Tools
 
 			if (format == ToolDownloadFormat.TarZstd)
 			{
-				return await GetTarZstdResponseAsync(tool, deployment, redirect, cancellationToken);
+				return await GetTarZstdResponseAsync(tool, deployment, redirect ?? true, cancellationToken);
 			}
 
 			IStorageNamespace client = tool.GetStorageNamespace();
@@ -477,9 +477,48 @@ namespace HordeServer.Tools
 				}
 			}
 
+			string fileName = $"{tool.Id}-{deployment.Version}.zip";
+
+			// Serve the precomputed zip where there is one, rather than building it for this request. Bundled tools
+			// never have one, and deployments published before precomputed zips are served on the fly until theirs
+			// has been backfilled.
+			PrecomputedToolBlob? zip = _toolsServerConfig.Value.EnablePrecomputedToolZips ? (deployment as IToolDeploymentInternal)?.PrecomputedZip : null;
+			if (zip != null)
+			{
+				return await GetPrecomputedZipResponseAsync(tool, zip.Value, fileName, redirect ?? false, cancellationToken);
+			}
+
 			Stream stream = nodeRef.AsZipStream();
 			_metrics.RecordDownload("zip", ToolDownloadOutcome.Assembled);
-			return new FileStreamResult(stream, "application/zip") { FileDownloadName = $"{tool.Id}-{deployment.Version}.zip" };
+			return new FileStreamResult(stream, "application/zip") { FileDownloadName = fileName };
+		}
+
+		/// <summary>
+		/// Returns a deployment's precomputed zip archive.
+		/// </summary>
+		/// <remarks>
+		/// Unlike the tar.zst archive, the zip is only redirected to the storage backend when the client asks for
+		/// it explicitly. Zip has always been the default format and has always been returned as the response
+		/// body, and clients such as scripts using curl without following redirects rely on that.
+		/// </remarks>
+		private async Task<ActionResult> GetPrecomputedZipResponseAsync(ITool tool, PrecomputedToolBlob zip, string fileName, bool redirect, CancellationToken cancellationToken)
+		{
+			IStorageBackend storageBackend = tool.GetStorageBackend();
+			if (redirect)
+			{
+				Uri? redirectUrl = await storageBackend.TryGetBlobReadRedirectAsync(zip.Locator, cancellationToken);
+				if (redirectUrl != null)
+				{
+					_metrics.RecordDownload("zip", ToolDownloadOutcome.Redirected);
+					return Redirect(redirectUrl.ToString());
+				}
+			}
+
+			Response.Headers.ContentLength = zip.Length;
+
+			Stream stream = await storageBackend.OpenBlobAsync(zip.Locator, cancellationToken);
+			_metrics.RecordDownload("zip", ToolDownloadOutcome.Streamed);
+			return new FileStreamResult(stream, "application/zip") { FileDownloadName = fileName };
 		}
 
 		/// <summary>
@@ -513,9 +552,9 @@ namespace HordeServer.Tools
 
 			IStorageBackend storageBackend = tool.GetStorageBackend();
 
-			// Redirecting costs the server no CPU and no bandwidth. Only this format can ever produce a
-			// redirect, because the zip path has no precomputed blob to point at, so defaulting this on
-			// cannot change the behaviour seen by any existing client.
+			// Redirecting costs the server no CPU and no bandwidth. This is the default for this format only:
+			// tar.zst downloads have always been redirected, while zip downloads are only redirected on request,
+			// so that no existing client sees a change in behaviour.
 			if (redirect)
 			{
 				Uri? redirectUrl = await storageBackend.TryGetBlobReadRedirectAsync(archive.Value.Locator, cancellationToken);

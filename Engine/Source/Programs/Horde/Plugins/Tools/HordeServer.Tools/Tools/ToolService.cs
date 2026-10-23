@@ -13,10 +13,10 @@ namespace HordeServer.Tools
 	/// Background service for tool work which is too slow to run while a client is waiting for a response.
 	/// </summary>
 	/// <remarks>
-	/// This prepares new deployments for publication by building the precomputed tar.zst archives used to serve
-	/// downloads straight from the storage backend. Building one takes minutes for a large tool, so it cannot
-	/// happen on the request which creates the deployment; instead deployments are accepted in a pending state,
-	/// and are published here once their archive has been committed.
+	/// This prepares new deployments for publication by building the precomputed tar.zst and zip archives used
+	/// to serve downloads (and agent upgrades) from the storage backend. Building one takes minutes for a large
+	/// tool, so it cannot happen on the request which creates the deployment; instead deployments are accepted in
+	/// a pending state, and are published here once all of their archives have been committed.
 	///
 	/// Nothing is queued in memory, which means the same pass also picks up deployments whose archive was lost
 	/// to a restart mid-build, and backfills deployments which predate precomputed archives altogether. Any

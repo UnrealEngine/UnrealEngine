@@ -157,6 +157,7 @@ namespace HordeServer.Tests
 			services.AddSingleton<IUtilizationDataCollection, UtilizationDataCollection>();
 			services.AddSingleton<ITemplateCollection, TemplateCollection>();
 			services.AddSingleton<IToolCollection, ToolCollection>();
+			services.AddSingleton<ToolMetrics>();
 			services.AddSingleton<IUgsMetadataCollection, UgsMetadataCollection>();
 			services.AddSingleton<IDeviceCollection, DeviceCollection>();
 

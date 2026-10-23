@@ -2,6 +2,7 @@
 
 using System.Buffers.Binary;
 using System.Diagnostics;
+using System.IO.Compression;
 using System.Security.Claims;
 using System.Text;
 using EpicGames.Core;
@@ -85,6 +86,17 @@ namespace HordeServer.Tools
 
 			[BsonElement("tzh")]
 			public IoHash? ArchiveHash { get; set; }
+
+			// Precomputed zip archive for this deployment, served for zip downloads and agent upgrades. Absent on
+			// deployments created before precomputed zips were introduced, until one has been backfilled.
+			[BsonElement("zpl"), BsonIgnoreIfNull]
+			public BlobLocator? ZipLocator { get; set; }
+
+			[BsonElement("zps"), BsonIgnoreIfNull]
+			public long? ZipLength { get; set; }
+
+			[BsonElement("zph"), BsonIgnoreIfNull]
+			public IoHash? ZipHash { get; set; }
 
 			// Whether the deployment has been prepared for publication. Absent on deployments created before
 			// preparation was introduced, which were published as soon as they were created and are treated as
@@ -191,9 +203,10 @@ namespace HordeServer.Tools
 				=> _collection.Open(_tool.Config, _document);
 
 			public PrecomputedToolBlob? PrecomputedBlob
-				=> (_document.ArchiveLocator != null && _document.ArchiveLength != null && _document.ArchiveHash != null)
-					? new PrecomputedToolBlob(_document.ArchiveLocator.Value, _document.ArchiveLength.Value, _document.ArchiveHash.Value)
-					: null;
+				=> GetArchive(_document, ToolArchiveFormat.TarZstd);
+
+			public PrecomputedToolBlob? PrecomputedZip
+				=> GetArchive(_document, ToolArchiveFormat.Zip);
 
 			public ToolDeployment(Tool tool, ToolCollection collection, ToolDeploymentDocument document, DateTime utcNow)
 			{
@@ -229,13 +242,14 @@ namespace HordeServer.Tools
 		private readonly MemoryMappedFileCache _memoryMappedFileCache;
 		private readonly IOptionsMonitor<ToolsConfig> _toolsConfig;
 		private readonly IOptions<ToolsServerConfig> _toolsServerConfig;
+		private readonly ToolMetrics _metrics;
 		private readonly Tracer _tracer;
 		private readonly ILogger _logger;
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public ToolCollection(IMongoService mongoService, IServerInfo serverInfo, StorageService storageService, BundleCache bundleCache, MemoryMappedFileCache memoryMappedFileCache, FileObjectStoreFactory fileObjectStoreFactory, IClock clock, IOptionsMonitor<ToolsConfig> toolsConfig, IOptions<ToolsServerConfig> toolsServerConfig, Tracer tracer, ILogger<ToolCollection> logger)
+		public ToolCollection(IMongoService mongoService, IServerInfo serverInfo, StorageService storageService, BundleCache bundleCache, MemoryMappedFileCache memoryMappedFileCache, FileObjectStoreFactory fileObjectStoreFactory, IClock clock, IOptionsMonitor<ToolsConfig> toolsConfig, IOptions<ToolsServerConfig> toolsServerConfig, ToolMetrics metrics, Tracer tracer, ILogger<ToolCollection> logger)
 		{
 			_serverInfo = serverInfo;
 			_tools = mongoService.GetCollection<ToolDocument>("Tools");
@@ -246,6 +260,7 @@ namespace HordeServer.Tools
 			_toolsServerConfig = toolsServerConfig;
 			_bundleCache = bundleCache;
 			_memoryMappedFileCache = memoryMappedFileCache;
+			_metrics = metrics;
 			_tracer = tracer;
 			_logger = logger;
 		}
@@ -459,13 +474,14 @@ namespace HordeServer.Tools
 		}
 
 		/// <summary>
-		/// Finds every deployment which does not yet have a precomputed archive, and is due an attempt to build one.
+		/// Finds every deployment which is missing one of its precomputed archives or is waiting to be published.
 		/// </summary>
 		/// <remarks>
 		/// This covers deployments which were only just created, deployments whose archive could not be built
-		/// last time around, and deployments which predate precomputed archives entirely - all of them are simply
-		/// deployments with no archive recorded. Deployments whose last attempt failed are left out until their
-		/// persisted retry time has passed.
+		/// last time around, and deployments which predate precomputed archives (or precomputed zips) entirely -
+		/// all of them are simply deployments with an archive missing. Pending deployments are always included, as
+		/// one can have every archive it needs once precomputed zips are disabled, and still has to be published.
+		/// Deployments whose last attempt failed are left out until their persisted retry time has passed.
 		/// </remarks>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns>References to the deployments needing an archive, most valuable first</returns>
@@ -474,6 +490,7 @@ namespace HordeServer.Tools
 			using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(ToolCollection)}.{nameof(FindDeploymentsWithoutArchivesAsync)}");
 
 			ToolsConfig toolsConfig = _toolsConfig.CurrentValue;
+			bool buildZips = _toolsServerConfig.Value.EnablePrecomputedToolZips;
 
 			// The tools collection holds one small document per tool, so reading all of them is cheaper than
 			// querying for each configured tool in turn.
@@ -497,7 +514,7 @@ namespace HordeServer.Tools
 				for (int idx = document.Deployments.Count - 1; idx >= 0; idx--)
 				{
 					ToolDeploymentDocument deployment = document.Deployments[idx];
-					if (deployment.ArchiveLocator == null)
+					if (!deployment.IsReady || GetMissingArchives(deployment, buildZips).Count > 0)
 					{
 						List<ToolDeploymentRef> target = !deployment.IsReady ? stagedDeployments : (idx == document.Deployments.Count - 1) ? newestDeployments : olderDeployments;
 						target.Add(new ToolDeploymentRef(document.Id, deployment.Id));
@@ -512,8 +529,9 @@ namespace HordeServer.Tools
 		}
 
 		/// <summary>
-		/// Builds the precomputed archive for a single deployment and records it on the deployment document. For
-		/// a deployment which is waiting to be published, this also marks it as ready and starts its rollout.
+		/// Builds the precomputed archives missing from a single deployment and records them on the deployment
+		/// document. For a deployment which is waiting to be published, this also marks it as ready and starts its
+		/// rollout once it has all of them.
 		/// </summary>
 		/// <remarks>
 		/// Everything is re-resolved from the deployment id rather than passed in, because this may run long
@@ -540,7 +558,8 @@ namespace HordeServer.Tools
 		{
 			(ToolId toolId, ToolDeploymentId deploymentId) = deploymentRef;
 
-			if (!_toolsServerConfig.Value.EnablePrecomputedToolBlobs)
+			ToolsServerConfig serverConfig = _toolsServerConfig.Value;
+			if (!serverConfig.EnablePrecomputedToolBlobs)
 			{
 				return ToolArchiveOutcome.Skipped;
 			}
@@ -556,9 +575,18 @@ namespace HordeServer.Tools
 			}
 
 			ToolDeploymentDocument? deployment = document.Deployments.FirstOrDefault(x => x.Id == deploymentId);
-			if (deployment == null || deployment.ArchiveLocator != null)
+			if (deployment == null)
 			{
 				return ToolArchiveOutcome.Skipped;
+			}
+
+			bool requireZip = serverConfig.EnablePrecomputedToolZips;
+			List<ToolArchiveFormat> formats = GetMissingArchives(deployment, requireZip);
+			if (formats.Count == 0)
+			{
+				// A pending deployment may already have every archive it needs, if precomputed zips were disabled
+				// while its zip could not be built. It only has to be published.
+				return deployment.IsReady ? ToolArchiveOutcome.Skipped : await TryCommitArchivesAsync(document, toolConfig, deploymentId, [], requireZip, cancellationToken);
 			}
 
 			IStorageNamespace storageNamespace = _storageService.GetNamespace(deployment.NamespaceId);
@@ -570,24 +598,67 @@ namespace HordeServer.Tools
 				return ToolArchiveOutcome.Failed;
 			}
 
-			PrecomputedToolBlob? archive = await TryCreateArchiveAsync(toolId, toolConfig, deploymentId, content, cancellationToken);
-			if (archive == null)
+			// Archives are built one at a time, and each one which succeeds is recorded even if a later one fails,
+			// so that a retry only has to build what is still missing. The deployment is not published until it
+			// has all of them.
+			List<(ToolArchiveFormat, PrecomputedToolBlob)> archives = new List<(ToolArchiveFormat, PrecomputedToolBlob)>();
+			bool failed = false;
+			foreach (ToolArchiveFormat format in formats)
+			{
+				PrecomputedToolBlob? archive = await TryCreateArchiveAsync(toolId, toolConfig, deploymentId, format, content, cancellationToken);
+
+				// Only advertise an archive after it has been anchored successfully, so that the deployment document
+				// can never point at a blob which is eligible for garbage collection.
+				if (archive == null || !await TryAnchorArchiveAsync(toolConfig, toolId, deploymentId, format, archive.Value, cancellationToken))
+				{
+					failed = true;
+					break;
+				}
+				archives.Add((format, archive.Value));
+			}
+
+			if (archives.Count == 0)
 			{
 				return ToolArchiveOutcome.Failed;
 			}
 
-			// Only advertise an archive after it has been anchored successfully, so that the deployment document
-			// can never point at a blob which is eligible for garbage collection.
-			if (!await TryAnchorArchiveAsync(toolConfig, toolId, deploymentId, archive.Value, cancellationToken))
-			{
-				return ToolArchiveOutcome.Failed;
-			}
-
-			return await TryCommitArchiveAsync(document, toolConfig, deploymentId, archive.Value, cancellationToken);
+			ToolArchiveOutcome outcome = await TryCommitArchivesAsync(document, toolConfig, deploymentId, archives, requireZip, cancellationToken);
+			return (failed && outcome != ToolArchiveOutcome.Abandoned) ? ToolArchiveOutcome.Failed : outcome;
 		}
 
 		/// <summary>
-		/// Records a newly anchored archive on its deployment, and publishes the deployment if it was waiting for it.
+		/// Gets the archives which still have to be built for a deployment
+		/// </summary>
+		static List<ToolArchiveFormat> GetMissingArchives(ToolDeploymentDocument deployment, bool requireZip)
+		{
+			List<ToolArchiveFormat> formats = new List<ToolArchiveFormat>();
+			if (deployment.ArchiveLocator == null)
+			{
+				formats.Add(ToolArchiveFormat.TarZstd);
+			}
+			if (requireZip && deployment.ZipLocator == null)
+			{
+				formats.Add(ToolArchiveFormat.Zip);
+			}
+			return formats;
+		}
+
+		/// <summary>
+		/// Gets the archive of a particular format recorded on a deployment
+		/// </summary>
+		static PrecomputedToolBlob? GetArchive(ToolDeploymentDocument deployment, ToolArchiveFormat format)
+		{
+			(BlobLocator? locator, long? length, IoHash? hash) = format switch
+			{
+				ToolArchiveFormat.TarZstd => (deployment.ArchiveLocator, deployment.ArchiveLength, deployment.ArchiveHash),
+				ToolArchiveFormat.Zip => (deployment.ZipLocator, deployment.ZipLength, deployment.ZipHash),
+				_ => throw new ArgumentOutOfRangeException(nameof(format))
+			};
+			return (locator != null && length != null && hash != null) ? new PrecomputedToolBlob(locator.Value, length.Value, hash.Value) : null;
+		}
+
+		/// <summary>
+		/// Records newly anchored archives on their deployment, and publishes the deployment if it was waiting for them.
 		/// </summary>
 		/// <remarks>
 		/// This goes through the same optimistic concurrency check as every other update to the tool document.
@@ -598,9 +669,9 @@ namespace HordeServer.Tools
 		/// the decision to start the rollout is taken against the operator's latest intent: a pause or
 		/// cancellation which lands first is re-read, and one which lands afterwards applies to a ready deployment.
 		/// </remarks>
-		async Task<ToolArchiveOutcome> TryCommitArchiveAsync(ToolDocument document, ToolConfig toolConfig, ToolDeploymentId deploymentId, PrecomputedToolBlob archive, CancellationToken cancellationToken)
+		async Task<ToolArchiveOutcome> TryCommitArchivesAsync(ToolDocument document, ToolConfig toolConfig, ToolDeploymentId deploymentId, IReadOnlyList<(ToolArchiveFormat Format, PrecomputedToolBlob Archive)> archives, bool requireZip, CancellationToken cancellationToken)
 		{
-			using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(ToolCollection)}.{nameof(TryCommitArchiveAsync)}");
+			using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(ToolCollection)}.{nameof(TryCommitArchivesAsync)}");
 
 			ToolDocument? newDocument = document;
 			for (int attempt = 1; ; attempt++)
@@ -610,48 +681,64 @@ namespace HordeServer.Tools
 				int idx = newDocument?.Deployments.FindIndex(x => x.Id == deploymentId) ?? -1;
 				if (newDocument == null || idx == -1)
 				{
-					// The deployment was cancelled or pruned while its archive was being built. It had no archive
-					// recorded at that point, so the removal path did not know to remove the ref anchoring it.
-					_logger.LogInformation("Tool {ToolId} deployment {DeploymentId} was removed before its archive was committed; discarding it", toolConfig.Id, deploymentId);
-					await RemoveArchiveRefAsync(toolConfig, deploymentId, cancellationToken);
+					// The deployment was cancelled or pruned while its archives were being built. They were not
+					// recorded at that point, so the removal path did not know to remove the refs anchoring them.
+					_logger.LogInformation("Tool {ToolId} deployment {DeploymentId} was removed before its archives were committed; discarding them", toolConfig.Id, deploymentId);
+					await RemoveArchiveRefsAsync(toolConfig, deploymentId, cancellationToken);
 					return ToolArchiveOutcome.Abandoned;
 				}
 
+				// Another server may have committed some of these archives first. Archives are deterministic and are
+				// written to a locator derived from the deployment id and format, so a committed archive is the same
+				// as the one built here; the ref which anchors it must stay.
 				ToolDeploymentDocument deployment = newDocument.Deployments[idx];
-				if (deployment.ArchiveLocator != null)
+				List<(ToolArchiveFormat Format, PrecomputedToolBlob Archive)> newArchives = archives.Where(x => GetArchive(deployment, x.Format) == null).ToList();
+
+				// The last archive, readiness and start of the rollout are committed together, so no reader can ever
+				// observe a published deployment with an archive missing. The rollout clock starts now rather than
+				// when the deployment was uploaded, so that it still takes as long as was requested. A deployment
+				// which is already published - one which predates an archive format, being backfilled - keeps its
+				// readiness and rollout state untouched.
+				bool publish = !deployment.IsReady && GetMissingArchives(deployment, requireZip).All(format => newArchives.Any(x => x.Format == format));
+				if (newArchives.Count == 0 && !publish)
 				{
-					// Another server committed an archive first. Archives are deterministic and are written to a
-					// locator derived from the deployment id, so the committed archive is this one; the ref which
-					// anchors it must stay.
 					return ToolArchiveOutcome.Skipped;
 				}
 				if (attempt > MaxCommitAttempts)
 				{
-					_logger.LogWarning("Unable to record archive for tool {ToolId} deployment {DeploymentId} after {NumAttempts} attempts; will retry later", toolConfig.Id, deploymentId, MaxCommitAttempts);
+					_logger.LogWarning("Unable to record archives for tool {ToolId} deployment {DeploymentId} after {NumAttempts} attempts; will retry later", toolConfig.Id, deploymentId, MaxCommitAttempts);
 					return ToolArchiveOutcome.Failed;
 				}
 
 				DateTime utcNow = _clock.UtcNow;
 
-				UpdateDefinition<ToolDocument> update = Builders<ToolDocument>.Update
-					.Set(x => x.Deployments[idx].ArchiveLocator, archive.Locator)
-					.Set(x => x.Deployments[idx].ArchiveLength, archive.Length)
-					.Set(x => x.Deployments[idx].ArchiveHash, archive.Hash);
-
-				// The archive, readiness and start of the rollout are committed together, so no reader can ever
-				// observe a published deployment without an archive. The rollout clock starts now rather than when
-				// the deployment was uploaded, so that it still takes as long as was requested.
-				bool publish = !deployment.IsReady;
-				if (publish)
+				List<UpdateDefinition<ToolDocument>> updates = new List<UpdateDefinition<ToolDocument>>();
+				foreach ((ToolArchiveFormat format, PrecomputedToolBlob archive) in newArchives)
 				{
-					update = update.Set(x => x.Deployments[idx].Preparation, ToolDeploymentPreparation.Ready);
-					if (deployment.StartOnReady)
+					if (format == ToolArchiveFormat.TarZstd)
 					{
-						update = update.Set(x => x.Deployments[idx].StartedAt, utcNow);
+						updates.Add(Builders<ToolDocument>.Update.Set(x => x.Deployments[idx].ArchiveLocator, archive.Locator));
+						updates.Add(Builders<ToolDocument>.Update.Set(x => x.Deployments[idx].ArchiveLength, archive.Length));
+						updates.Add(Builders<ToolDocument>.Update.Set(x => x.Deployments[idx].ArchiveHash, archive.Hash));
+					}
+					else
+					{
+						updates.Add(Builders<ToolDocument>.Update.Set(x => x.Deployments[idx].ZipLocator, archive.Locator));
+						updates.Add(Builders<ToolDocument>.Update.Set(x => x.Deployments[idx].ZipLength, archive.Length));
+						updates.Add(Builders<ToolDocument>.Update.Set(x => x.Deployments[idx].ZipHash, archive.Hash));
 					}
 				}
 
-				ToolDocument? updatedDocument = await UpdateAsync(newDocument, update, cancellationToken);
+				if (publish)
+				{
+					updates.Add(Builders<ToolDocument>.Update.Set(x => x.Deployments[idx].Preparation, ToolDeploymentPreparation.Ready));
+					if (deployment.StartOnReady)
+					{
+						updates.Add(Builders<ToolDocument>.Update.Set(x => x.Deployments[idx].StartedAt, utcNow));
+					}
+				}
+
+				ToolDocument? updatedDocument = await UpdateAsync(newDocument, Builders<ToolDocument>.Update.Combine(updates), cancellationToken);
 				if (updatedDocument != null)
 				{
 					if (publish)
@@ -666,51 +753,73 @@ namespace HordeServer.Tools
 		}
 
 		/// <summary>
-		/// Removes the ref anchoring a deployment's archive, allowing the blob to be garbage collected
+		/// Removes the refs anchoring a deployment's archives, allowing the blobs to be garbage collected. Every
+		/// format is removed whether or not it was recorded, since an archive may have been anchored by an attempt
+		/// which then failed to record it.
 		/// </summary>
-		async Task RemoveArchiveRefAsync(ToolConfig toolConfig, ToolDeploymentId deploymentId, CancellationToken cancellationToken)
+		async Task RemoveArchiveRefsAsync(ToolConfig toolConfig, ToolDeploymentId deploymentId, CancellationToken cancellationToken)
 		{
-			try
+			IStorageNamespace storageNamespace = GetStorageNamespace(toolConfig);
+			foreach (ToolArchiveFormat format in Enum.GetValues<ToolArchiveFormat>())
 			{
-				IStorageNamespace storageNamespace = GetStorageNamespace(toolConfig);
-				await storageNamespace.RemoveRefAsync(GetArchiveRefName(toolConfig.Id, deploymentId), cancellationToken);
-			}
-			catch (Exception ex) when (ex is not OperationCanceledException)
-			{
-				_logger.LogWarning(ex, "Unable to remove archive ref for tool {ToolId} deployment {DeploymentId}", toolConfig.Id, deploymentId);
+				try
+				{
+					await storageNamespace.RemoveRefAsync(GetArchiveRefName(toolConfig.Id, deploymentId, format), cancellationToken);
+				}
+				catch (Exception ex) when (ex is not OperationCanceledException)
+				{
+					_logger.LogWarning(ex, "Unable to remove {Format} archive ref for tool {ToolId} deployment {DeploymentId}", format, toolConfig.Id, deploymentId);
+				}
 			}
 		}
 
 		/// <summary>
+		/// Gets the suffix used for the locator and ref of an archive format
+		/// </summary>
+		static string GetArchiveSuffix(ToolArchiveFormat format)
+			=> format switch
+			{
+				ToolArchiveFormat.TarZstd => "tar.zst",
+				ToolArchiveFormat.Zip => "zip",
+				_ => throw new ArgumentOutOfRangeException(nameof(format))
+			};
+
+		/// <summary>
 		/// Gets the locator for a deployment's precomputed archive
 		/// </summary>
-		static BlobLocator GetArchiveLocator(ToolId toolId, ToolDeploymentId deploymentId)
-			=> new BlobLocator($"{toolId}/{deploymentId}/tar.zst");
+		static BlobLocator GetArchiveLocator(ToolId toolId, ToolDeploymentId deploymentId, ToolArchiveFormat format)
+			=> new BlobLocator($"{toolId}/{deploymentId}/{GetArchiveSuffix(format)}");
 
 		/// <summary>
 		/// Gets the name of the ref which keeps a deployment's precomputed archive alive
 		/// </summary>
-		static RefName GetArchiveRefName(ToolId toolId, ToolDeploymentId deploymentId)
-			=> new RefName($"{toolId}/{deploymentId}/tar.zst");
+		static RefName GetArchiveRefName(ToolId toolId, ToolDeploymentId deploymentId, ToolArchiveFormat format)
+			=> new RefName($"{toolId}/{deploymentId}/{GetArchiveSuffix(format)}");
 
 		/// <summary>
-		/// Precomputes a compressed tar archive for a deployment and writes it to storage as a flat blob, so that
-		/// downloads can be served directly from the storage backend instead of being rebuilt for every request.
+		/// Test hook, called with the spooled archive before it is verified and uploaded
+		/// </summary>
+		internal Func<ToolArchiveFormat, FileStream, Task>? OnArchiveSpooledAsync { get; set; }
+
+		/// <summary>
+		/// Precomputes an archive for a deployment and writes it to storage as a flat blob, so that downloads can be
+		/// served directly from the storage backend instead of being rebuilt for every request.
 		/// </summary>
 		/// <remarks>
 		/// Failures here are not thrown, and return null. The caller records the failure on the deployment, which
 		/// stays unpublished until a later attempt succeeds.
 		/// </remarks>
-		async Task<PrecomputedToolBlob?> TryCreateArchiveAsync(ToolId toolId, ToolConfig toolConfig, ToolDeploymentId deploymentId, IHashedBlobRef content, CancellationToken cancellationToken)
+		async Task<PrecomputedToolBlob?> TryCreateArchiveAsync(ToolId toolId, ToolConfig toolConfig, ToolDeploymentId deploymentId, ToolArchiveFormat format, IHashedBlobRef<DirectoryNode> content, CancellationToken cancellationToken)
 		{
 			ToolsServerConfig serverConfig = _toolsServerConfig.Value;
-			BlobLocator locator = GetArchiveLocator(toolId, deploymentId);
+			BlobLocator locator = GetArchiveLocator(toolId, deploymentId, format);
 
 			try
 			{
 				using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(ToolCollection)}.{nameof(TryCreateArchiveAsync)}");
 				span.SetAttribute("horde.tool.id", toolId.ToString());
 				span.SetAttribute("horde.tool.deployment_id", deploymentId.ToString());
+				span.SetAttribute("horde.tool.archive.format", format.ToString());
 
 				Stopwatch timer = Stopwatch.StartNew();
 
@@ -730,12 +839,16 @@ namespace HordeServer.Tools
 					{
 						// Traced separately from the upload below, because they fail and stall for entirely
 						// different reasons: this reads every content blob back and compresses it, so it is the
-						// CPU-bound half and the one that scales with PrecomputedToolBlobWorkers.
+						// CPU-bound half. Only the tar archive scales with PrecomputedToolBlobWorkers; zip
+						// compression is single-threaded.
 						using (TelemetrySpan compressSpan = _tracer.StartActiveSpan($"{nameof(ToolCollection)}.CompressArchive"))
 						{
+							compressSpan.SetAttribute("horde.tool.archive.format", format.ToString());
 							compressSpan.SetAttribute("horde.tool.archive.workers", serverConfig.PrecomputedToolBlobWorkers);
 
-							await using (Stream archiveStream = content.ForType<DirectoryNode>().AsTarZstdStream(workers: serverConfig.PrecomputedToolBlobWorkers, logger: _logger))
+							// The zip is produced by exactly the same code as a zip built on the fly for a request, so
+							// a client cannot tell which one it was given
+							await using (Stream archiveStream = (format == ToolArchiveFormat.Zip) ? content.AsZipStream() : content.AsTarZstdStream(workers: serverConfig.PrecomputedToolBlobWorkers, logger: _logger))
 							{
 								// Hash and measure the archive as it is written, rather than reading it back afterwards
 								await using IoHashStream hashStream = new IoHashStream(archiveStream, leaveOpen: true);
@@ -746,6 +859,21 @@ namespace HordeServer.Tools
 							}
 
 							compressSpan.SetAttribute("horde.tool.archive_length", length);
+						}
+
+						if (OnArchiveSpooledAsync != null)
+						{
+							await OnArchiveSpooledAsync(format, tempStream);
+						}
+
+						// Agents extract the zip over their own installation when they upgrade, so check it describes
+						// the deployment exactly before anything can download it
+						if (format == ToolArchiveFormat.Zip)
+						{
+							using TelemetrySpan verifySpan = _tracer.StartActiveSpan($"{nameof(ToolCollection)}.VerifyZip");
+
+							tempStream.Seek(0, SeekOrigin.Begin);
+							await VerifyZipAsync(tempStream, content, cancellationToken);
 						}
 
 						// The other half: a single put or multi-part upload of the whole archive to the backend
@@ -765,13 +893,79 @@ namespace HordeServer.Tools
 
 				span.SetAttribute("horde.tool.archive_length", length);
 
-				_logger.LogInformation("Created archive for tool {ToolId} deployment {DeploymentId}: {Length} bytes in {ElapsedMs}ms", toolId, deploymentId, length, (long)timer.Elapsed.TotalMilliseconds);
+				_logger.LogInformation("Created {Format} archive for tool {ToolId} deployment {DeploymentId}: {Length} bytes in {ElapsedMs}ms", GetArchiveSuffix(format), toolId, deploymentId, length, (long)timer.Elapsed.TotalMilliseconds);
 				return new PrecomputedToolBlob(locator, length, hash);
 			}
 			catch (Exception ex) when (ex is not OperationCanceledException)
 			{
-				_logger.LogWarning(ex, "Unable to create archive for tool {ToolId} deployment {DeploymentId}", toolId, deploymentId);
+				_logger.LogWarning(ex, "Unable to create {Format} archive for tool {ToolId} deployment {DeploymentId}", GetArchiveSuffix(format), toolId, deploymentId);
 				return null;
+			}
+		}
+
+		/// <summary>
+		/// Checks that a zip archive contains exactly the files of a directory tree: the same paths, lengths, Unix
+		/// modes and content. Content is compared by hash against the deployment rather than relying on entry CRCs,
+		/// which only show that an entry matches whatever the zip writer was given.
+		/// </summary>
+		/// <param name="zipStream">Seekable stream containing the zip archive</param>
+		/// <param name="content">Directory tree the archive was built from</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <exception cref="InvalidDataException">If the archive does not match the tree</exception>
+		internal static async Task VerifyZipAsync(Stream zipStream, IBlobRef<DirectoryNode> content, CancellationToken cancellationToken)
+		{
+			Dictionary<string, FileEntry> expectedFiles = new Dictionary<string, FileEntry>(StringComparer.Ordinal);
+			await FindFilesAsync(content, "", expectedFiles, cancellationToken);
+
+			HashSet<string> foundFiles = new HashSet<string>(StringComparer.Ordinal);
+			using (ZipArchive archive = new ZipArchive(zipStream, ZipArchiveMode.Read, leaveOpen: true))
+			{
+				foreach (ZipArchiveEntry entry in archive.Entries)
+				{
+					if (!expectedFiles.TryGetValue(entry.FullName, out FileEntry? fileEntry) || !foundFiles.Add(entry.FullName))
+					{
+						throw new InvalidDataException($"Zip contains unexpected entry {entry.FullName}");
+					}
+					if (entry.Length != fileEntry.Length)
+					{
+						throw new InvalidDataException($"Zip entry {entry.FullName} has length {entry.Length}; expected {fileEntry.Length}");
+					}
+
+					// Matches the permissions written by DirectoryNodeZipStream
+					int expectedMode = ((fileEntry.Flags & FileEntryFlags.Executable) != 0) ? 0b_111_111_101 : 0b_110_110_100;
+					int mode = (entry.ExternalAttributes >> 16) & 0x1ff;
+					if (mode != expectedMode)
+					{
+						throw new InvalidDataException($"Zip entry {entry.FullName} has mode {Convert.ToString(mode, 8)}; expected {Convert.ToString(expectedMode, 8)}");
+					}
+
+					await using Stream entryStream = await entry.OpenAsync(cancellationToken);
+					await using IoHashStream hashStream = new IoHashStream(entryStream, leaveOpen: true);
+					await hashStream.CopyToAsync(Stream.Null, cancellationToken);
+					if (hashStream.BytesRead != fileEntry.Length || hashStream.Hash != fileEntry.Hash)
+					{
+						throw new InvalidDataException($"Zip entry {entry.FullName} does not match the deployment content");
+					}
+				}
+			}
+
+			string? missingFile = expectedFiles.Keys.FirstOrDefault(x => !foundFiles.Contains(x));
+			if (missingFile != null)
+			{
+				throw new InvalidDataException($"Zip is missing entry {missingFile}");
+			}
+		}
+
+		static async Task FindFilesAsync(IBlobRef<DirectoryNode> directoryRef, string prefix, Dictionary<string, FileEntry> files, CancellationToken cancellationToken)
+		{
+			DirectoryNode directory = await directoryRef.ReadBlobAsync(cancellationToken);
+			foreach (DirectoryEntry directoryEntry in directory.Directories)
+			{
+				await FindFilesAsync(directoryEntry.Handle, $"{prefix}{directoryEntry.Name}/", files, cancellationToken);
+			}
+			foreach (FileEntry fileEntry in directory.Files)
+			{
+				files.Add($"{prefix}{fileEntry.Name}", fileEntry);
 			}
 		}
 
@@ -784,15 +978,16 @@ namespace HordeServer.Tools
 		/// as a flat blob so that it can be served to plain HTTP clients verbatim.
 		/// </remarks>
 		/// <returns>True if the ref was persisted successfully</returns>
-		async Task<bool> TryAnchorArchiveAsync(ToolConfig toolConfig, ToolId toolId, ToolDeploymentId deploymentId, PrecomputedToolBlob archive, CancellationToken cancellationToken)
+		async Task<bool> TryAnchorArchiveAsync(ToolConfig toolConfig, ToolId toolId, ToolDeploymentId deploymentId, ToolArchiveFormat format, PrecomputedToolBlob archive, CancellationToken cancellationToken)
 		{
 			try
 			{
 				using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(ToolCollection)}.{nameof(TryAnchorArchiveAsync)}");
 				span.SetAttribute("horde.tool.id", toolId.ToString());
 				span.SetAttribute("horde.tool.deployment_id", deploymentId.ToString());
+				span.SetAttribute("horde.tool.archive.format", format.ToString());
 
-				RefName refName = GetArchiveRefName(toolId, deploymentId);
+				RefName refName = GetArchiveRefName(toolId, deploymentId, format);
 				AddRefRequest addRef = new AddRefRequest { RefName = refName, Hash = archive.Hash, Target = archive.Locator };
 				IStorageBackend storageBackend = CreateStorageBackend(toolConfig);
 				await storageBackend.UpdateMetadataAsync(new UpdateMetadataRequest { AddRefs = [addRef] }, cancellationToken);
@@ -802,14 +997,27 @@ namespace HordeServer.Tools
 				HashedBlobRefValue? target = await storageBackend.TryReadRefAsync(refName, cancellationToken: cancellationToken);
 				if (target == null || target.Locator != archive.Locator || target.Hash != archive.Hash)
 				{
-					_logger.LogWarning("Storage backend did not persist archive ref for tool {ToolId} deployment {DeploymentId}", toolId, deploymentId);
+					_logger.LogWarning("Storage backend did not persist {Format} archive ref for tool {ToolId} deployment {DeploymentId}", GetArchiveSuffix(format), toolId, deploymentId);
 					return false;
+				}
+
+				// Read the stored blob back too. Downloads are served from it as it is, so a blob which differs from
+				// what was built - such as one damaged on its way to the backend - must be caught here.
+				await using (Stream blobStream = await storageBackend.OpenBlobAsync(archive.Locator, cancellationToken))
+				{
+					await using IoHashStream hashStream = new IoHashStream(blobStream, leaveOpen: true);
+					await hashStream.CopyToAsync(Stream.Null, cancellationToken);
+					if (hashStream.BytesRead != archive.Length || hashStream.Hash != archive.Hash)
+					{
+						_logger.LogWarning("Stored {Format} archive for tool {ToolId} deployment {DeploymentId} does not match what was written ({Length} bytes, hash {Hash}; expected {ExpectedLength} bytes, hash {ExpectedHash})", GetArchiveSuffix(format), toolId, deploymentId, hashStream.BytesRead, hashStream.Hash, archive.Length, archive.Hash);
+						return false;
+					}
 				}
 				return true;
 			}
 			catch (Exception ex) when (ex is not OperationCanceledException)
 			{
-				_logger.LogWarning(ex, "Unable to anchor archive for tool {ToolId} deployment {DeploymentId}", toolId, deploymentId);
+				_logger.LogWarning(ex, "Unable to anchor {Format} archive for tool {ToolId} deployment {DeploymentId}", GetArchiveSuffix(format), toolId, deploymentId);
 				return false;
 			}
 		}
@@ -1063,9 +1271,11 @@ namespace HordeServer.Tools
 			IStorageNamespace storageNamespace = _storageService.GetNamespace(deployment.NamespaceId);
 			await storageNamespace.RemoveRefAsync(deployment.RefName, cancellationToken);
 
-			if (deployment.ArchiveLocator != null)
+			// Every archive ref is removed, recorded or not: an attempt which anchored an archive and then failed to
+			// record it leaves a ref behind which nothing else knows about
+			foreach (ToolArchiveFormat format in Enum.GetValues<ToolArchiveFormat>())
 			{
-				await storageNamespace.RemoveRefAsync(GetArchiveRefName(toolId, deployment.Id), cancellationToken);
+				await storageNamespace.RemoveRefAsync(GetArchiveRefName(toolId, deployment.Id, format), cancellationToken);
 			}
 		}
 
@@ -1110,7 +1320,9 @@ namespace HordeServer.Tools
 		}
 
 		/// <summary>
-		/// Opens a stream to the data for a particular deployment
+		/// Opens a zip stream for a particular deployment. Serves the precomputed zip where there is one, and only
+		/// builds the zip on the fly for deployments without one: bundled tools, deployments published before
+		/// precomputed zips existed which have not been backfilled yet, and while precomputed zips are disabled.
 		/// </summary>
 		/// <param name="tool">Identifier for the tool</param>
 		/// <param name="deployment">The deployment</param>
@@ -1119,9 +1331,17 @@ namespace HordeServer.Tools
 		async Task<Stream> GetDeploymentZipAsync(ToolConfig tool, ToolDeploymentDocument deployment, CancellationToken cancellationToken)
 		{
 #pragma warning disable CA2000
+			PrecomputedToolBlob? zip = _toolsServerConfig.Value.EnablePrecomputedToolZips ? GetArchive(deployment, ToolArchiveFormat.Zip) : null;
+			if (zip != null)
+			{
+				_metrics.RecordDownload("zip", ToolDownloadOutcome.Streamed);
+				return await CreateStorageBackend(tool).OpenBlobAsync(zip.Value.Locator, cancellationToken);
+			}
+
 			IStorageNamespace client = GetStorageNamespace(tool);
 
 			IHashedBlobRef<DirectoryNode> nodeRef = await client.ReadRefAsync<DirectoryNode>(deployment.RefName, DateTime.UtcNow - TimeSpan.FromDays(2.0), cancellationToken: cancellationToken);
+			_metrics.RecordDownload("zip", ToolDownloadOutcome.Assembled);
 			return nodeRef.AsZipStream();
 #pragma warning restore CA2000
 		}

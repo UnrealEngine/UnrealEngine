@@ -6,15 +6,18 @@ using System.Security.Claims;
 using System.Text;
 using EpicGames.Horde.Agents;
 using EpicGames.Horde.Agents.Pools;
+using EpicGames.Horde.Storage;
 using EpicGames.Horde.Tools;
 using Grpc.Core;
 using HordeCommon.Rpc;
 using HordeCommon.Rpc.Messages;
 using HordeServer.Acls;
 using HordeServer.Agents;
+using HordeServer.Storage;
 using HordeServer.Tools;
 using HordeServer.Utilities;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace HordeServer.Tests.Server
 {
@@ -111,6 +114,71 @@ namespace HordeServer.Tests.Server
 			{
 				StructuredRpcException ex = await Assert.ThrowsExactlyAsync<StructuredRpcException>(() => RpcService.DownloadSoftware(req, responseStream, context));
 				Assert.AreEqual(expectedStatusCode, ex.StatusCode);
+			}
+		}
+
+		[TestMethod]
+		public async Task DownloadSoftwareServesPrecomputedZipAsync()
+		{
+			await SetupToolsAsync(CancellationToken.None);
+			(ITool tool, BlobLocator zipLocator) = await GetPrecomputedZipAsync(_workstationAgentToolId, "1");
+
+			// A zip built on the fly has the same bytes, so mark the stored one to tell them apart
+			await WriteBlobAsync(tool, zipLocator, [1, 2, 3]);
+			CollectionAssert.AreEqual(new byte[] { 1, 2, 3 }, await DownloadSoftwareAsync(WorkstationAgentTool, "1"));
+		}
+
+		[TestMethod]
+		public async Task DownloadSoftwareBuildsZipWhenPrecomputedZipsAreDisabledAsync()
+		{
+			await SetupToolsAsync(CancellationToken.None);
+			(ITool tool, BlobLocator zipLocator) = await GetPrecomputedZipAsync(_workstationAgentToolId, "1");
+
+			// A broken precomputed zip is ignored once they are disabled, since the zip is built on the fly instead
+			await WriteBlobAsync(tool, zipLocator, [1, 2, 3]);
+			ServiceProvider.GetRequiredService<IOptions<ToolsServerConfig>>().Value.EnablePrecomputedToolZips = false;
+
+			byte[] data = await DownloadSoftwareAsync(WorkstationAgentTool, "1");
+			using ZipArchive archive = new(new MemoryStream(data), ZipArchiveMode.Read);
+			Assert.AreEqual("version.txt", archive.Entries.Single().FullName);
+		}
+
+		async Task<(ITool, BlobLocator)> GetPrecomputedZipAsync(ToolId toolId, string version)
+		{
+			ITool? tool = await ServiceProvider.GetRequiredService<IToolCollection>().GetAsync(toolId);
+			Assert.IsNotNull(tool);
+			IToolDeployment deployment = tool.Deployments.Last(x => x.Version == version && x.IsReady());
+			return (tool, new BlobLocator($"{toolId}/{deployment.Id}/zip"));
+		}
+
+		static async Task WriteBlobAsync(ITool tool, BlobLocator locator, byte[] data)
+		{
+			using MemoryStream stream = new(data);
+			await tool.GetStorageBackend().WriteBlobAsync(locator, stream, Array.Empty<BlobLocator>());
+		}
+
+		async Task<byte[]> DownloadSoftwareAsync(string toolId, string version)
+		{
+			ServerCallContextStub context = CreateServerContext(null);
+			DownloadSoftwareWriter responseStream = new();
+			await RpcService.DownloadSoftware(new RpcDownloadSoftwareRequest { Version = $"{toolId}:{version}" }, responseStream, context);
+			return responseStream.Data.ToArray();
+		}
+
+		/// <summary>
+		/// Copies the data out of each response as it is written. DownloadSoftware reuses its buffer for the next
+		/// response once a write completes, as gRPC has serialized the message by then, so responses cannot be kept.
+		/// </summary>
+		sealed class DownloadSoftwareWriter : IServerStreamWriter<RpcDownloadSoftwareResponse>
+		{
+			public MemoryStream Data { get; } = new();
+
+			public WriteOptions? WriteOptions { get; set; }
+
+			public Task WriteAsync(RpcDownloadSoftwareResponse message)
+			{
+				message.Data.WriteTo(Data);
+				return Task.CompletedTask;
 			}
 		}
 
@@ -299,7 +367,17 @@ namespace HordeServer.Tests.Server
 			ToolsConfig toolsConfig = new ();
 			toolsConfig.Tools.Add(new ToolConfig(_dedicatedAgentToolId) { Acl = new AclConfig() { Entries = [aclEntryConfig] } });
 			toolsConfig.Tools.Add(new ToolConfig(_workstationAgentToolId) { Public = true });
-			await UpdateConfigAsync(gc => gc.Plugins.AddToolsConfig(toolsConfig) );
+
+			// Tools default to a file system backend in these tests, which does not see a stored blob being overwritten
+			StorageConfig storageConfig = new();
+			storageConfig.Backends.Add(new BackendConfig { Id = new BackendId("tools-backend"), Type = StorageBackendType.Memory });
+			storageConfig.Namespaces.Add(new NamespaceConfig { Id = ToolConfig.DefaultNamespaceId, Backend = new BackendId("tools-backend") });
+
+			await UpdateConfigAsync(gc =>
+			{
+				gc.Plugins.AddStorageConfig(storageConfig);
+				gc.Plugins.AddToolsConfig(toolsConfig);
+			});
 			
 			IToolCollection collection = ServiceProvider.GetRequiredService<IToolCollection>();
 			await CreateAgentToolDeploymentAsync(collection, _dedicatedAgentToolId, "1", cancellationToken);

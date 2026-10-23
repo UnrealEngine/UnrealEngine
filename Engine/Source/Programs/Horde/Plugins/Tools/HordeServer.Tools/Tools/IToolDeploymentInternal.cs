@@ -7,13 +7,29 @@ using EpicGames.Horde.Tools;
 namespace HordeServer.Tools
 {
 	/// <summary>
-	/// Describes a precomputed tar.zst archive for a tool deployment, stored as a flat blob so that it can be
-	/// served to plain HTTP clients verbatim.
+	/// Describes a precomputed archive (tar.zst or zip) for a tool deployment, stored as a flat blob so that it
+	/// can be served to plain HTTP clients verbatim.
 	/// </summary>
 	/// <param name="Locator">Locator for the blob</param>
 	/// <param name="Length">Length of the blob in bytes</param>
 	/// <param name="Hash">Hash of the blob data</param>
 	public readonly record struct PrecomputedToolBlob(BlobLocator Locator, long Length, IoHash Hash);
+
+	/// <summary>
+	/// Formats of the archives precomputed for each tool deployment
+	/// </summary>
+	enum ToolArchiveFormat
+	{
+		/// <summary>
+		/// Zstd-compressed tar archive
+		/// </summary>
+		TarZstd,
+
+		/// <summary>
+		/// Zip archive, as served to agents upgrading themselves and to clients downloading a zip
+		/// </summary>
+		Zip,
+	}
 
 	/// <summary>
 	/// Identifies a single deployment of a tool. Background work carries these rather than the deployment
@@ -35,5 +51,11 @@ namespace HordeServer.Tools
 		/// were introduced, on bundled tools, and on any deployment whose blob could not be created.
 		/// </summary>
 		PrecomputedToolBlob? PrecomputedBlob { get; }
+
+		/// <summary>
+		/// Precomputed zip archive for this deployment. Null on deployments created before precomputed zips were
+		/// introduced (until one is backfilled), on bundled tools, and on any deployment whose zip could not be created.
+		/// </summary>
+		PrecomputedToolBlob? PrecomputedZip { get; }
 	}
 }

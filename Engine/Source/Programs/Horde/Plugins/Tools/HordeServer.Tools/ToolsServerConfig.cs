@@ -28,6 +28,15 @@ namespace HordeServer
 		public bool EnablePrecomputedToolBlobs { get; set; } = true;
 
 		/// <summary>
+		/// Whether to precompute a zip archive for each tool deployment alongside the tar archive, and serve zip
+		/// downloads (including agent upgrades through DownloadSoftware) from it. While enabled, a new deployment is
+		/// not published until both archives exist. Disabling this is a kill switch: zip downloads are built on the
+		/// fly for every request again, no zips are built, and deployments are published once their tar archive
+		/// exists. Zips are only built while <see cref="EnablePrecomputedToolBlobs"/> is enabled too.
+		/// </summary>
+		public bool EnablePrecomputedToolZips { get; set; } = true;
+
+		/// <summary>
 		/// Number of worker threads to use when compressing precomputed tool blobs. Zero compresses on the
 		/// calling thread.
 		/// </summary>

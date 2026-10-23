@@ -141,6 +141,7 @@ namespace EpicGames.Horde.Storage.Nodes
 				if (filter == null || filter.Matches(filePath))
 				{
 					ZipArchiveEntry entry = archive.CreateEntry(filePath);
+					entry.LastWriteTime = GetEntryTime(fileEntry);
 
 					if ((fileEntry.Flags & FileEntryFlags.Executable) != 0)
 					{
@@ -161,6 +162,35 @@ namespace EpicGames.Horde.Storage.Nodes
 
 			logger?.LogInformation("Zip file path {Prefix} has {NumCopiedDirectories}/{NumDirectories} directories, {NumCopiedFiles}/{NumFiles} files", prefix, numCopiedDirs, numDirs, numCopiedFiles, numFiles);
 		}
+
+		/// <summary>
+		/// Gets the timestamp to record for a file. Entries otherwise default to the current time, which would make
+		/// two zips of the same tree differ. Zip timestamps cannot represent anything outside 1980-2107, so file
+		/// times are clamped to that range, and files without a time get the earliest one.
+		/// </summary>
+		static DateTimeOffset GetEntryTime(FileEntry fileEntry)
+		{
+			DateTime time = s_minEntryTime;
+			if ((fileEntry.Flags & FileEntryFlags.HasModTime) != 0)
+			{
+				time = DateTime.SpecifyKind(fileEntry.ModTime, DateTimeKind.Utc);
+				if (time < s_minEntryTime)
+				{
+					time = s_minEntryTime;
+				}
+				else if (time > s_maxEntryTime)
+				{
+					time = s_maxEntryTime;
+				}
+			}
+
+			// Zip timestamps are a wall clock time with no time zone. Giving a zero offset stores the UTC time,
+			// whatever the time zone of the server.
+			return new DateTimeOffset(time.Ticks, TimeSpan.Zero);
+		}
+
+		static readonly DateTime s_minEntryTime = new(1980, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+		static readonly DateTime s_maxEntryTime = new(2107, 12, 31, 23, 59, 58, DateTimeKind.Utc);
 
 		/// <inheritdoc/>
 		public override void Flush()

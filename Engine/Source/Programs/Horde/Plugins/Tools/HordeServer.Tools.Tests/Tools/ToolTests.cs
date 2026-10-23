@@ -5,12 +5,14 @@ using System.IO.Compression;
 using System.Text;
 using EpicGames.Core;
 using EpicGames.Horde.Storage;
+using EpicGames.Horde.Storage.Nodes;
 using EpicGames.Horde.Tools;
 using HordeCommon;
 using HordeServer.Server;
 using HordeServer.Storage;
 using HordeServer.Tools;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using ZstdSharp;
 using ZstdDecompressionParameter = ZstdSharp.Unsafe.ZSTD_dParameter;
 
@@ -357,10 +359,12 @@ namespace HordeServer.Tests.Tools
 
 			// The oldest deployment was popped, so its archive ref should no longer anchor the blob
 			Assert.IsNull(await storageBackend.TryReadRefAsync(GetArchiveRefName(tool.Id, deploymentIds[0])));
+			Assert.IsNull(await storageBackend.TryReadRefAsync(GetArchiveRefName(tool.Id, deploymentIds[0], "zip")));
 
 			foreach (ToolDeploymentId retainedId in deploymentIds.Skip(1))
 			{
 				Assert.IsNotNull(await storageBackend.TryReadRefAsync(GetArchiveRefName(tool.Id, retainedId)));
+				Assert.IsNotNull(await storageBackend.TryReadRefAsync(GetArchiveRefName(tool.Id, retainedId, "zip")));
 			}
 		}
 
@@ -468,11 +472,13 @@ namespace HordeServer.Tests.Tools
 			IStorageBackend storageBackend = tool.GetStorageBackend();
 			Assert.IsNotNull(await storageBackend.TryReadRefAsync(deployment.RefName));
 			Assert.IsNotNull(await storageBackend.TryReadRefAsync(GetArchiveRefName(tool.Id, deployment.Id)));
+			Assert.IsNotNull(await storageBackend.TryReadRefAsync(GetArchiveRefName(tool.Id, deployment.Id, "zip")));
 
 			Assert.IsNull(await deployment.UpdateAsync(ToolDeploymentState.Cancelled));
 
 			Assert.IsNull(await storageBackend.TryReadRefAsync(deployment.RefName));
 			Assert.IsNull(await storageBackend.TryReadRefAsync(GetArchiveRefName(tool.Id, deployment.Id)));
+			Assert.IsNull(await storageBackend.TryReadRefAsync(GetArchiveRefName(tool.Id, deployment.Id, "zip")));
 		}
 
 		[TestMethod]
@@ -497,6 +503,7 @@ namespace HordeServer.Tests.Tools
 			IStorageBackend storageBackend = tool.GetStorageBackend();
 			Assert.IsNull(await storageBackend.TryReadRefAsync(deployment.RefName));
 			Assert.IsNull(await storageBackend.TryReadRefAsync(GetArchiveRefName(tool.Id, deployment.Id)));
+			Assert.IsNull(await storageBackend.TryReadRefAsync(GetArchiveRefName(tool.Id, deployment.Id, "zip")));
 		}
 
 		[TestMethod]
@@ -776,6 +783,295 @@ namespace HordeServer.Tests.Tools
 			await CreateDeploymentAsync("3.0");
 		}
 
+		[TestMethod]
+		public async Task PrecomputedZipMatchesZipBuiltOnTheFlyAsync()
+		{
+			IToolCollection collection = ServiceProvider.GetRequiredService<IToolCollection>();
+			ITool tool = Deref(await collection.GetAsync(_toolId));
+
+			byte[] zipData = await CreateZipFileDataAsync([("run.sh", "#!/bin/sh", true), ("docs/readme.txt", "documentation", false), ("empty.txt", "", false)]);
+			using (MemoryStream stream = new MemoryStream(zipData))
+			{
+				tool = Deref(await tool.CreateDeploymentAsync(new ToolDeploymentConfig { Version = "1.0" }, stream, CancellationToken.None));
+			}
+
+			tool = await BuildArchivesAsync();
+			IToolDeployment deployment = tool.Deployments[^1];
+			PrecomputedToolBlob zip = GetPrecomputedZip(deployment);
+
+			// The recorded hash and length must describe exactly the bytes that were stored
+			byte[] storedData = await tool.GetStorageBackend().ReadBytesAsync(zip.Locator);
+			Assert.AreEqual(zip.Length, (long)storedData.Length);
+			Assert.AreEqual(zip.Hash, IoHash.Compute(storedData));
+
+			// Agents must get exactly what they got before precomputed zips existed: the same entries, content and
+			// modes, which the same bytes guarantee
+			byte[] onTheFlyData = await ReadAllAsync(deployment.Content.AsZipStream());
+			Assert.IsTrue(storedData.AsSpan().SequenceEqual(onTheFlyData));
+
+			using ZipArchive archive = new ZipArchive(new MemoryStream(storedData), ZipArchiveMode.Read);
+			CollectionAssert.AreEquivalent(new[] { "run.sh", "docs/readme.txt", "empty.txt" }, archive.Entries.Select(x => x.FullName).ToArray());
+			Assert.AreEqual("775", Convert.ToString((archive.GetEntry("run.sh")!.ExternalAttributes >> 16) & 0x1ff, 8));
+			Assert.AreEqual("664", Convert.ToString((archive.GetEntry("docs/readme.txt")!.ExternalAttributes >> 16) & 0x1ff, 8));
+
+			// The zip is anchored like the tar archive
+			HashedBlobRefValue? target = await tool.GetStorageBackend().TryReadRefAsync(GetArchiveRefName(tool.Id, deployment.Id, "zip"));
+			Assert.IsNotNull(target);
+			Assert.AreEqual(zip.Locator, target.Locator);
+			Assert.AreEqual(zip.Hash, target.Hash);
+		}
+
+		[TestMethod]
+		public async Task ZipDownloadIsServedFromPrecomputedZipAsync()
+		{
+			await CreateDeploymentAsync("1.0");
+			ITool tool = await BuildArchivesAsync();
+			IToolDeployment deployment = tool.Deployments[^1];
+
+			// A zip built on the fly has the same bytes, so mark the stored one to tell them apart
+			await WriteBlobAsync(tool, GetPrecomputedZip(deployment).Locator, [1, 2, 3]);
+			CollectionAssert.AreEqual(new byte[] { 1, 2, 3 }, await ReadAllAsync(await deployment.OpenZipStreamAsync(CancellationToken.None)));
+		}
+
+		[TestMethod]
+		public async Task DisabledPrecomputedZipsAreBuiltOnTheFlyAsync()
+		{
+			await CreateDeploymentAsync("1.0");
+			ITool tool = await BuildArchivesAsync();
+			IToolDeployment deployment = tool.Deployments[^1];
+
+			// The kill switch must take effect for a deployment which already has a precomputed zip, even a broken one
+			await WriteBlobAsync(tool, GetPrecomputedZip(deployment).Locator, [1, 2, 3]);
+			ServiceProvider.GetRequiredService<IOptions<ToolsServerConfig>>().Value.EnablePrecomputedToolZips = false;
+
+			using ZipArchive archive = new ZipArchive(new MemoryStream(await ReadAllAsync(await deployment.OpenZipStreamAsync(CancellationToken.None))), ZipArchiveMode.Read);
+			Assert.AreEqual("file-1.0.txt", archive.Entries.Single().FullName);
+		}
+
+		[TestMethod]
+		public async Task DisabledPrecomputedZipsDoNotHoldBackPublishingAsync()
+		{
+			ServiceProvider.GetRequiredService<IOptions<ToolsServerConfig>>().Value.EnablePrecomputedToolZips = false;
+
+			await CreateDeploymentAsync("1.0");
+			ITool tool = await BuildArchivesAsync();
+
+			IToolDeployment deployment = tool.Deployments[^1];
+			Assert.AreEqual(ToolDeploymentPreparation.Ready, deployment.Preparation);
+			Assert.IsNotNull(((IToolDeploymentInternal)deployment).PrecomputedBlob);
+			Assert.IsNull(((IToolDeploymentInternal)deployment).PrecomputedZip);
+		}
+
+		[TestMethod]
+		public async Task FailedZipBuildKeepsDeploymentPendingAsync()
+		{
+			FakeClock clock = ServiceProvider.GetRequiredService<FakeClock>();
+			ToolCollection toolCollection = ServiceProvider.GetRequiredService<ToolCollection>();
+			toolCollection.OnArchiveSpooledAsync = (format, _) => (format == ToolArchiveFormat.Zip) ? throw new InvalidOperationException("Simulated failure") : Task.CompletedTask;
+
+			ITool tool = await CreateDeploymentAsync("1.0");
+			tool = await BuildArchivesAsync();
+
+			// The tar archive is kept, but the deployment is not published without its zip
+			IToolDeployment deployment = tool.Deployments[^1];
+			Assert.IsNotNull(((IToolDeploymentInternal)deployment).PrecomputedBlob);
+			Assert.IsNull(((IToolDeploymentInternal)deployment).PrecomputedZip);
+			Assert.AreEqual(ToolDeploymentPreparation.Pending, deployment.Preparation);
+			Assert.IsNull(deployment.StartedAt);
+			Assert.IsNull(tool.GetCurrentDeployment(0.0, clock.UtcNow));
+			Assert.IsNull(await tool.GetStorageBackend().TryReadRefAsync(GetArchiveRefName(tool.Id, deployment.Id, "zip")));
+
+			// Once a later attempt succeeds, only the zip is built and the deployment is published
+			toolCollection.OnArchiveSpooledAsync = (format, _) => (format == ToolArchiveFormat.TarZstd) ? throw new InvalidOperationException("Tar archive must not be rebuilt") : Task.CompletedTask;
+			await clock.AdvanceAsync(TimeSpan.FromMinutes(10.0));
+			tool = await BuildArchivesAsync();
+
+			deployment = tool.Deployments[^1];
+			Assert.IsNotNull(((IToolDeploymentInternal)deployment).PrecomputedZip);
+			Assert.AreEqual(ToolDeploymentPreparation.Ready, deployment.Preparation);
+			Assert.AreEqual(deployment.Id, tool.GetCurrentDeployment(0.0, clock.UtcNow)!.Id);
+		}
+
+		[TestMethod]
+		public async Task DisablingPrecomputedZipsPublishesDeploymentWaitingForZipAsync()
+		{
+			FakeClock clock = ServiceProvider.GetRequiredService<FakeClock>();
+			ServiceProvider.GetRequiredService<ToolCollection>().OnArchiveSpooledAsync = (format, _) => (format == ToolArchiveFormat.Zip) ? throw new InvalidOperationException("Simulated failure") : Task.CompletedTask;
+
+			await CreateDeploymentAsync("1.0");
+			ITool tool = await BuildArchivesAsync();
+			Assert.AreEqual(ToolDeploymentPreparation.Pending, tool.Deployments[^1].Preparation);
+
+			// The deployment already has its tar archive, so the kill switch leaves nothing to build, only to publish
+			ServiceProvider.GetRequiredService<IOptions<ToolsServerConfig>>().Value.EnablePrecomputedToolZips = false;
+			await clock.AdvanceAsync(TimeSpan.FromMinutes(10.0));
+			tool = await BuildArchivesAsync();
+
+			IToolDeployment deployment = tool.Deployments[^1];
+			Assert.AreEqual(ToolDeploymentPreparation.Ready, deployment.Preparation);
+			Assert.IsNull(((IToolDeploymentInternal)deployment).PrecomputedZip);
+			Assert.AreEqual(deployment.Id, tool.GetCurrentDeployment(0.0, clock.UtcNow)!.Id);
+		}
+
+		[TestMethod]
+		public async Task FailedZipVerificationKeepsDeploymentPendingAsync()
+		{
+			// Swap the spooled zip for one of different content, as a stand-in for any defect in building it
+			byte[] otherZipData = await CreateZipFileDataAsync("file-1.0.txt", "other content");
+			ServiceProvider.GetRequiredService<ToolCollection>().OnArchiveSpooledAsync = async (format, stream) =>
+			{
+				if (format == ToolArchiveFormat.Zip)
+				{
+					stream.SetLength(0);
+					await stream.WriteAsync(otherZipData);
+				}
+			};
+
+			ITool tool = await CreateDeploymentAsync("1.0");
+			tool = await BuildArchivesAsync();
+
+			IToolDeployment deployment = tool.Deployments[^1];
+			Assert.IsNull(((IToolDeploymentInternal)deployment).PrecomputedZip);
+			Assert.AreEqual(ToolDeploymentPreparation.Pending, deployment.Preparation);
+			Assert.IsNull(await tool.GetStorageBackend().TryReadRefAsync(GetArchiveRefName(tool.Id, deployment.Id, "zip")));
+		}
+
+		[TestMethod]
+		public async Task VerifyZipRejectsMismatchesAsync()
+		{
+			ITool tool = Deref(await ServiceProvider.GetRequiredService<IToolCollection>().GetAsync(_toolId));
+			using (MemoryStream stream = new MemoryStream(await CreateZipFileDataAsync([("run.sh", "#!/bin/sh", true), ("docs/readme.txt", "documentation", false)])))
+			{
+				tool = Deref(await tool.CreateDeploymentAsync(new ToolDeploymentConfig { Version = "1.0" }, stream, CancellationToken.None));
+			}
+			IBlobRef<DirectoryNode> content = tool.Deployments[^1].Content;
+
+			const int Executable = 0b_111_111_101;
+			const int Regular = 0b_110_110_100;
+
+			await ToolCollection.VerifyZipAsync(new MemoryStream(CreateZip([("run.sh", "#!/bin/sh", Executable), ("docs/readme.txt", "documentation", Regular)])), content, CancellationToken.None);
+
+			byte[][] badZips =
+			[
+				CreateZip([("run.sh", "#!/bin/sh", Regular), ("docs/readme.txt", "documentation", Regular)]), // Missing executable bit
+				CreateZip([("run.sh", "#!/bin/sh", Executable), ("docs/readme.txt", "documentation", Executable)]), // Unexpected executable bit
+				CreateZip([("run.sh", "#!/bin/sh", Executable)]), // Missing file
+				CreateZip([("run.sh", "#!/bin/sh", Executable), ("docs/readme.txt", "documentation", Regular), ("extra.txt", "", Regular)]), // Extra file
+				CreateZip([("run.sh", "#!/bin/sh", Executable), ("docs/readme.txt", "Documentation", Regular)]), // Same length, different content
+				CreateZip([("run.sh", "#!/bin/sh", Executable), ("docs/readme.txt", "documentation!", Regular)]), // Different length
+				CreateZip([("run.sh", "#!/bin/sh", Executable), ("readme.txt", "documentation", Regular)]), // Wrong path
+			];
+			foreach (byte[] badZip in badZips)
+			{
+				await Assert.ThrowsExactlyAsync<InvalidDataException>(() => ToolCollection.VerifyZipAsync(new MemoryStream(badZip), content, CancellationToken.None));
+			}
+		}
+
+		[TestMethod]
+		public async Task PublishedDeploymentGetsZipBackfilledAsync()
+		{
+			FakeClock clock = ServiceProvider.GetRequiredService<FakeClock>();
+			ToolsServerConfig serverConfig = ServiceProvider.GetRequiredService<IOptions<ToolsServerConfig>>().Value;
+
+			// Stands in for a deployment published before precomputed zips existed
+			serverConfig.EnablePrecomputedToolZips = false;
+			await CreateDeploymentAsync("1.0", duration: TimeSpan.FromMinutes(10.0));
+			ITool tool = await BuildArchivesAsync();
+			IToolDeployment deployment = tool.Deployments[^1];
+			DateTime? startedAt = deployment.StartedAt;
+			Assert.IsNotNull(startedAt);
+			Assert.IsNull(((IToolDeploymentInternal)deployment).PrecomputedZip);
+
+			serverConfig.EnablePrecomputedToolZips = true;
+			await clock.AdvanceAsync(TimeSpan.FromMinutes(2.0));
+			tool = await BuildArchivesAsync();
+
+			// Backfilling must leave readiness and the rollout alone
+			deployment = tool.Deployments[^1];
+			Assert.IsNotNull(((IToolDeploymentInternal)deployment).PrecomputedZip);
+			Assert.AreEqual(ToolDeploymentPreparation.Ready, deployment.Preparation);
+			Assert.AreEqual(startedAt, deployment.StartedAt);
+			Assert.AreEqual(ToolDeploymentState.Active, deployment.State);
+			Assert.AreEqual(0.2, deployment.GetProgressValue(clock.UtcNow), 0.01);
+
+			// Zip downloads are served from the backfilled zip from now on
+			await WriteBlobAsync(tool, GetPrecomputedZip(deployment).Locator, [1, 2, 3]);
+			CollectionAssert.AreEqual(new byte[] { 1, 2, 3 }, await ReadAllAsync(await deployment.OpenZipStreamAsync(CancellationToken.None)));
+		}
+
+		[TestMethod]
+		public async Task PendingDeploymentIsBuiltBeforeBackfillAsync()
+		{
+			ToolsServerConfig serverConfig = ServiceProvider.GetRequiredService<IOptions<ToolsServerConfig>>().Value;
+
+			serverConfig.EnablePrecomputedToolZips = false;
+			await CreateDeploymentAsync("1.0");
+			await CreateDeploymentAsync("2.0");
+			await BuildArchivesAsync();
+			serverConfig.EnablePrecomputedToolZips = true;
+
+			ITool tool = await CreateDeploymentAsync("3.0");
+
+			IReadOnlyList<ToolDeploymentRef> deploymentRefs = await ServiceProvider.GetRequiredService<ToolCollection>().FindDeploymentsWithoutArchivesAsync(CancellationToken.None);
+			CollectionAssert.AreEqual(new[] { tool.Deployments[2].Id, tool.Deployments[1].Id, tool.Deployments[0].Id }, deploymentRefs.Select(x => x.DeploymentId).ToArray());
+		}
+
+		[TestMethod]
+		public async Task CancellingDeploymentDuringZipBuildRemovesRefsAsync()
+		{
+			ITool tool = await CreateDeploymentAsync("1.0");
+			IToolDeployment deployment = tool.Deployments[^1];
+
+			// The tar archive has already been anchored by the time the zip is built
+			ServiceProvider.GetRequiredService<ToolCollection>().OnArchiveSpooledAsync = async (format, _) =>
+			{
+				if (format == ToolArchiveFormat.Zip)
+				{
+					Assert.IsNull(await deployment.UpdateAsync(ToolDeploymentState.Cancelled));
+				}
+			};
+
+			tool = await BuildArchivesAsync();
+			Assert.AreEqual(0, tool.Deployments.Count);
+
+			IStorageBackend storageBackend = tool.GetStorageBackend();
+			Assert.IsNull(await storageBackend.TryReadRefAsync(deployment.RefName));
+			Assert.IsNull(await storageBackend.TryReadRefAsync(GetArchiveRefName(tool.Id, deployment.Id)));
+			Assert.IsNull(await storageBackend.TryReadRefAsync(GetArchiveRefName(tool.Id, deployment.Id, "zip")));
+		}
+
+		static async Task WriteBlobAsync(ITool tool, BlobLocator locator, byte[] data)
+		{
+			using MemoryStream stream = new MemoryStream(data);
+			await tool.GetStorageBackend().WriteBlobAsync(locator, stream, Array.Empty<BlobLocator>());
+		}
+
+		static async Task<byte[]> ReadAllAsync(Stream stream)
+		{
+			await using (stream)
+			{
+				using MemoryStream target = new MemoryStream();
+				await stream.CopyToAsync(target);
+				return target.ToArray();
+			}
+		}
+
+		static byte[] CreateZip(IEnumerable<(string Name, string Data, int Mode)> files)
+		{
+			using MemoryStream stream = new MemoryStream();
+			using (ZipArchive archive = new ZipArchive(stream, ZipArchiveMode.Create))
+			{
+				foreach ((string name, string data, int mode) in files)
+				{
+					ZipArchiveEntry entry = archive.CreateEntry(name);
+					entry.ExternalAttributes = mode << 16;
+					using Stream entryStream = entry.Open();
+					entryStream.Write(Encoding.UTF8.GetBytes(data));
+				}
+			}
+			return stream.ToArray();
+		}
+
 		async Task<ITool> CreateDeploymentAsync(string version, TimeSpan duration = default, bool createPaused = false)
 		{
 			ITool tool = Deref(await ServiceProvider.GetRequiredService<IToolCollection>().GetAsync(_toolId));
@@ -811,11 +1107,14 @@ namespace HordeServer.Tests.Tools
 			return Deref(await ServiceProvider.GetRequiredService<IToolCollection>().GetAsync(_toolId));
 		}
 
-		static RefName GetArchiveRefName(ToolId toolId, ToolDeploymentId deploymentId)
-			=> new RefName($"{toolId}/{deploymentId}/tar.zst");
+		static RefName GetArchiveRefName(ToolId toolId, ToolDeploymentId deploymentId, string suffix = "tar.zst")
+			=> new RefName($"{toolId}/{deploymentId}/{suffix}");
 
 		static PrecomputedToolBlob GetPrecomputedBlob(IToolDeployment deployment)
 			=> ((IToolDeploymentInternal)deployment).PrecomputedBlob!.Value;
+
+		static PrecomputedToolBlob GetPrecomputedZip(IToolDeployment deployment)
+			=> ((IToolDeploymentInternal)deployment).PrecomputedZip!.Value;
 
 		internal record struct TarEntryInfo(string Name, UnixFileMode Mode, byte[] Data);
 

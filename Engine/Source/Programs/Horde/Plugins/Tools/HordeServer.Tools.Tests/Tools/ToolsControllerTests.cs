@@ -1,5 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -7,6 +8,7 @@ using System.Text;
 using System.Text.Json;
 using EpicGames.Horde;
 using EpicGames.Horde.Server;
+using EpicGames.Horde.Storage;
 using EpicGames.Horde.Tools;
 using HordeServer.Acls;
 using HordeServer.Configuration;
@@ -18,6 +20,7 @@ using HordeServer.Tools;
 using HordeServer.Users;
 using HordeServer.Utilities;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace HordeServer.Tests.Tools;
 
@@ -120,6 +123,48 @@ public class ToolsControllerTests
 
 		Assert.AreEqual(HttpStatusCode.OK, res.StatusCode);
 		Assert.AreEqual("application/zip", res.Content.Headers.ContentType?.MediaType);
+	}
+
+	[TestMethod]
+	public async Task DownloadZipServesPrecomputedZipAsync()
+	{
+		ToolId toolId = new("foo");
+		await using FakeHordeWebApp app = await CreatePublicToolAppAsync(toolId, await ToolTests.CreateZipFileDataAsync([("one.txt", "first", false), ("two.txt", "second", false)]));
+
+		ITool? tool = await app.ServiceProvider.GetRequiredService<IToolCollection>().GetAsync(toolId);
+		Assert.IsNotNull(tool);
+		ToolDeploymentId deploymentId = tool.Deployments[^1].Id;
+		byte[] storedData = await tool.GetStorageBackend().ReadBytesAsync(new BlobLocator($"{toolId}/{deploymentId}/zip"));
+
+		// Zip downloads are returned as the response body unless a redirect is asked for, whichever way the
+		// deployment is selected. The memory backend cannot redirect, so asking for one streams it too.
+		HttpClient client = app.CreateHttpClient();
+		foreach (string url in new[] { $"/api/v1/tools/{toolId.Id}?action=download", $"/api/v1/tools/{toolId.Id}?action=zip", $"/api/v1/tools/{toolId.Id}?action=download&format=zip", $"/api/v1/tools/{toolId.Id}/deployments?action=download", $"/api/v1/tools/{toolId.Id}/deployments/{deploymentId}?action=zip&redirect=false", $"/api/v1/tools/{toolId.Id}/deployments/{deploymentId}?action=zip&redirect=true" })
+		{
+			HttpResponseMessage res = await client.GetAsync(new Uri(url, UriKind.Relative));
+			Assert.AreEqual(HttpStatusCode.OK, res.StatusCode);
+			Assert.AreEqual("application/zip", res.Content.Headers.ContentType?.MediaType);
+			Assert.AreEqual((long)storedData.Length, res.Content.Headers.ContentLength);
+			byte[] body = await res.Content.ReadAsByteArrayAsync();
+			Assert.IsTrue(storedData.AsSpan().SequenceEqual(body));
+		}
+	}
+
+	[TestMethod]
+	public async Task DownloadZipWithoutPrecomputedZipIsBuiltAsync()
+	{
+		ToolId toolId = new("foo");
+		await using FakeHordeWebApp app = await CreatePublicToolAppAsync(toolId, await ToolTests.CreateZipFileDataAsync([("one.txt", "first", false), ("two.txt", "second", false)]), buildArchive: false);
+		app.ServiceProvider.GetRequiredService<IOptions<ToolsServerConfig>>().Value.EnablePrecomputedToolZips = false;
+		await app.ServiceProvider.GetRequiredService<ToolService>().TickAsync(CancellationToken.None);
+
+		HttpClient client = app.CreateHttpClient();
+		HttpResponseMessage res = await client.GetAsync(new Uri($"/api/v1/tools/{toolId.Id}?action=download", UriKind.Relative));
+		Assert.AreEqual(HttpStatusCode.OK, res.StatusCode);
+		Assert.AreEqual("application/zip", res.Content.Headers.ContentType?.MediaType);
+
+		using ZipArchive archive = new(new MemoryStream(await res.Content.ReadAsByteArrayAsync()), ZipArchiveMode.Read);
+		CollectionAssert.AreEquivalent(new[] { "one.txt", "two.txt" }, archive.Entries.Select(x => x.FullName).ToArray());
 	}
 
 	[TestMethod]
