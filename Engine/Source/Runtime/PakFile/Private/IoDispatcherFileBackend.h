@@ -159,6 +159,9 @@ public:
 	TIoStatusOr<FIoMappedRegion> OpenMapped(const FIoChunkId& ChunkId, const FIoReadOptions& Options) override;
 	const TCHAR* GetName() const override;
 	virtual void ReopenAllFileHandles() override;
+	virtual TIoStatusOr<UE::IoStore::FUniqueIoChunkReader> OpenChunkRead(const FIoChunkId& ChunkId) override;
+	virtual bool IsInitialized() const override { return BackendContext.IsValid(); }
+	virtual bool GetPhysicalChunkLocation(const FIoChunkId& ChunkId, UE::IoStore::FIoPhysicalFileLocation& OutLocation) override;
 
 	virtual bool Init() override;
 	virtual uint32 Run() override;
@@ -169,6 +172,7 @@ public:
 private:
 
 	bool Resolve(FIoRequestImpl* Request);
+	UE::IoStore::FIoChunkReaderParams MakeChunkReaderParams(FFileIoStoreContainerFile& ContainerFile);
 	void OnNewPendingRequestsAdded();
 	void ReadBlocks(FFileIoStoreResolvedRequest& ResolvedRequest);
 	void FreeBuffer(FFileIoStoreBuffer& Buffer);

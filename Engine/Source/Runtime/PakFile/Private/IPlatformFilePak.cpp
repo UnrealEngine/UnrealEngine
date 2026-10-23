@@ -4635,16 +4635,37 @@ FDefaultPakPlatformFile::~FDefaultPakPlatformFile()
 
 bool FDefaultPakPlatformFile::IsNonPakFilenameAllowed(const FString& InFilename)
 {
+#if !UE_BUILD_SHIPPING
+	const bool bHasMountedPakFile = bProcessHasEverMountedAPakFile.load(std::memory_order_relaxed);
+#else
+	const bool bHasMountedPakFile = true;
+#endif
+	return IsFilenameAllowedOutsidePakFiles(InFilename, bHasMountedPakFile);
+}
+
+bool FPakPlatformFile::IsFilenameAllowedOutsidePakFiles(const FString& InFilename, bool bHasMountedPakFile)
+{
 	bool bAllowed = true;
 
 #if EXCLUDE_NONPAK_UE_EXTENSIONS
+	// Extensions for file types that should only ever be in a pak file. Used to stop unnecessary access to the lower level platform file
+	static const TSet<FName> ExcludedNonPakExtensions =
+	{
+		TEXT("uasset"),
+		TEXT("umap"),
+		TEXT("ubulk"),
+		TEXT("uexp"),
+		TEXT("uptnl"),
+		TEXT("ushaderbytecode"),
+		TEXT("metalmap")
+	};
 
 #if !UE_BUILD_SHIPPING
 	// Always test the ExcludedNonPakExtensions in shipping builds, because we always expect pak files in shipping builds
 	// and we therefore are not allowed to skip the test.
 	// But development might be running without pakfiles; we need to allow otherwise-excluded extensions in development
 	// builds that are not using pakfiles.
-	if (bProcessHasEverMountedAPakFile.load(std::memory_order_relaxed))
+	if (bHasMountedPakFile)
 #endif // !UE_BUILD_SHIPPING
 	{
 		FName Ext = FName(*FPaths::GetExtension(InFilename));
@@ -4652,6 +4673,13 @@ bool FDefaultPakPlatformFile::IsNonPakFilenameAllowed(const FString& InFilename)
 		UE_CLOGF(!bAllowed, LogPakFile, VeryVerbose, "Access to file '%ls' is limited to pak contents due to file extension being listed in ExcludedNonPakExtensions.", *InFilename)
 	}
 #endif // EXCLUDE_NONPAK_UE_EXTENSIONS
+
+#if DISABLE_NONUFS_INI_WHEN_COOKED
+	const TCHAR* IniFileExtension = TEXT(".ini");
+	const TCHAR* GameUserSettingsIniFilename = TEXT("GameUserSettings.ini");
+#else
+	const TCHAR* IniFileExtension = TEXT("");
+#endif
 
 	bool bIsIniFile = InFilename.EndsWith(IniFileExtension);
 #if DISABLE_NONUFS_INI_WHEN_COOKED
@@ -5706,12 +5734,11 @@ FFileStatData FDefaultPakPlatformFile::GetStatData(const TCHAR* FilenameOrDirect
 	return FileStatData;
 }
 
-void FDefaultPakPlatformFile::FindPakFilesInDirectory(IPlatformFile* LowLevelFile, const TCHAR* Directory, const FString& WildCard, TArray<FString>& OutPakFiles) const
+void FPakPlatformFile::FindPakFilesInDirectory(IPlatformFile* LowLevelFile, const TCHAR* Directory, const FString& WildCard, TArray<FString>& OutPakFiles)
 {
 	// Helper class to find all pak files.
 	class FPakSearchVisitor : public IPlatformFile::FDirectoryVisitor
 	{
-		const FDefaultPakPlatformFile& PlatformFile;
 		TArray<FString>& FoundPakFiles;
 		const FString& WildCard;
 
@@ -5720,9 +5747,8 @@ void FDefaultPakPlatformFile::FindPakFilesInDirectory(IPlatformFile* LowLevelFil
 		bool bSkipOnDemandPakFiles;
 
 	public:
-		FPakSearchVisitor(const FDefaultPakPlatformFile& InPlatformFile, TArray<FString>& InFoundPakFiles, const FString& InWildCard)
-			: PlatformFile(InPlatformFile)
-			, FoundPakFiles(InFoundPakFiles)
+		FPakSearchVisitor(TArray<FString>& InFoundPakFiles, const FString& InWildCard)
+			: FoundPakFiles(InFoundPakFiles)
 			, WildCard(InWildCard)
 		{
 			bSkipOptionalPakFiles = FParse::Param(FCommandLine::Get(), TEXT("SkipOptionalPakFiles"));
@@ -5738,7 +5764,7 @@ void FDefaultPakPlatformFile::FindPakFilesInDirectory(IPlatformFile* LowLevelFil
 				FString Filename(FilenameOrDirectory);
 				if (Filename.MatchesWildcard(WildCard))
 				{
-					if (!PlatformFile.IsPakFileInstalled(Filename))
+					if (!FPakPlatformFile::IsPakFileInstalled(Filename))
 					{
 						return true;
 					}
@@ -5770,11 +5796,11 @@ void FDefaultPakPlatformFile::FindPakFilesInDirectory(IPlatformFile* LowLevelFil
 	
 
 	// Find all pak files.
-	FPakSearchVisitor Visitor(*this, OutPakFiles, WildCard);
+	FPakSearchVisitor Visitor(OutPakFiles, WildCard);
 	LowLevelFile->IterateDirectoryRecursively(Directory, Visitor);
 }
 
-void FDefaultPakPlatformFile::FindAllPakFiles(IPlatformFile* LowLevelFile, const TArray<FString>& PakFolders, const FString& WildCard, TArray<FString>& OutPakFiles) const
+void FPakPlatformFile::FindAllPakFiles(IPlatformFile* LowLevelFile, const TArray<FString>& PakFolders, const FString& WildCard, TArray<FString>& OutPakFiles)
 {
 	// Find pak files from the specified directories.	
 	for (int32 FolderIndex = 0; FolderIndex < PakFolders.Num(); ++FolderIndex)
@@ -5874,22 +5900,6 @@ bool FDefaultPakPlatformFile::Initialize(IPlatformFile* Inner, const TCHAR* CmdL
 #endif // UE_WITH_IODISPATCHER_DEBUG_INFO
 
 	RetireReadersHandle = FTSTicker::GetCoreTicker().AddTicker(TEXT("RetirePakReaders"), 1.0f, [this](float){ this->ReleaseOldReaders(); return true; });
-
-#if EXCLUDE_NONPAK_UE_EXTENSIONS
-	// Extensions for file types that should only ever be in a pak file. Used to stop unnecessary access to the lower level platform file
-	ExcludedNonPakExtensions.Add(TEXT("uasset"));
-	ExcludedNonPakExtensions.Add(TEXT("umap"));
-	ExcludedNonPakExtensions.Add(TEXT("ubulk"));
-	ExcludedNonPakExtensions.Add(TEXT("uexp"));
-	ExcludedNonPakExtensions.Add(TEXT("uptnl"));
-	ExcludedNonPakExtensions.Add(TEXT("ushaderbytecode"));
-	ExcludedNonPakExtensions.Add(TEXT("metalmap"));
-#endif
-
-#if DISABLE_NONUFS_INI_WHEN_COOKED
-	IniFileExtension = TEXT(".ini");
-	GameUserSettingsIniFilename = TEXT("GameUserSettings.ini");
-#endif
 
 	// Signed if we have keys, and are not running with fileopenlog in non-shipping builds (currently results in a deadlock).
 	bSigned = FCoreDelegates::GetPakSigningKeysDelegate().IsBound();
@@ -6230,34 +6240,7 @@ bool FDefaultPakPlatformFile::Mount(const FPakMountArgs& MountArgs, FIoStatus* O
 				{
 					Pak->SetMountPoint(InPath);
 				}
-				FString PakFilename = InPakFilename;
-				if (PakFilename.EndsWith(TEXT("_P.pak")))
-				{
-					// Prioritize based on the chunk version number
-					// Default to version 1 for single patch system
-					uint32 ChunkVersionNumber = 1;
-					FString StrippedPakFilename = PakFilename.LeftChop(6);
-					int32 VersionEndIndex = PakFilename.Find("_", ESearchCase::CaseSensitive, ESearchDir::FromEnd);
-					if (VersionEndIndex != INDEX_NONE && VersionEndIndex > 0)
-					{
-						int32 VersionStartIndex = PakFilename.Find("_", ESearchCase::CaseSensitive, ESearchDir::FromEnd, VersionEndIndex - 1);
-						if (VersionStartIndex != INDEX_NONE)
-						{
-							VersionStartIndex++;
-							FString VersionString = PakFilename.Mid(VersionStartIndex, VersionEndIndex - VersionStartIndex);
-							if (VersionString.IsNumeric())
-							{
-								int32 ChunkVersionSigned = FCString::Atoi(*VersionString);
-								if (ChunkVersionSigned >= 1)
-								{
-									// Increment by one so that the first patch file still gets more priority than the base pak file
-									ChunkVersionNumber = (uint32)ChunkVersionSigned + 1;
-								}
-							}
-						}
-					}
-					PakOrder += 100 * ChunkVersionNumber;
-				}
+				PakOrder += GetPatchPakOrderOffset(InPakFilename);
 
 				// Pak will be added to list if iostore mount also succeeds
 				bPakSuccess = true;
@@ -6496,24 +6479,7 @@ bool FDefaultPakPlatformFile::MountContainerPatch(const FPakMountArgs& MountArgs
 
 	LLM_SCOPE_BYNAME(TEXT("FileSystem/PakFile"));
 
-	uint32 ChunkVersionNumber = 1;
-	{
-		const FString Filename(FilePath);
-		const int32 VersionEndIndex = Filename.Find(TEXT("_"), ESearchCase::CaseSensitive, ESearchDir::FromEnd);
-		if (VersionEndIndex > 0)
-		{
-			const int32 VersionStartIndex = Filename.Find(TEXT("_"), ESearchCase::CaseSensitive, ESearchDir::FromEnd, VersionEndIndex - 1);
-			if (VersionStartIndex != INDEX_NONE)
-			{
-				const FString VersionString = Filename.Mid(VersionStartIndex + 1, VersionEndIndex - VersionStartIndex - 1);
-				if (VersionString.IsNumeric() && FCString::Atoi(*VersionString) >= 1)
-				{
-					ChunkVersionNumber = uint32(FCString::Atoi(*VersionString)) + 1;
-				}
-			}
-		}
-	}
-	const uint32 PakOrder = MountArgs.PakOrder + 100 * ChunkVersionNumber;
+	const uint32 PakOrder = MountArgs.PakOrder + GetPatchPakOrderOffset(FilePath);
 
 	auto MountFailed = [FilePath, &OutStatus](const FIoStatus& Status)
 	{
@@ -6818,7 +6784,65 @@ int32 FDefaultPakPlatformFile::MountAllPakFiles(const TArray<FString>& PakFolder
 	return NumPakFilesMounted;
 }
 
-int32 FDefaultPakPlatformFile::GetPakOrderFromPakFilePath(const FStringView PakFilePath)
+TArray<FString> FPakPlatformFile::GetStartupMountPakFiles(IPlatformFile* LowLevelFile, const TCHAR* CmdLine, const TCHAR* Extension)
+{
+	FString WildCard = GMountStartupPaksWildCard;
+#if !UE_BUILD_SHIPPING
+	FParse::Value(CmdLine, TEXT("StartupPaksWildcard="), WildCard);
+#endif
+	WildCard = FPaths::ChangeExtension(WildCard, Extension);
+
+	TArray<FString> PakFolders;
+	GetPakFolders(CmdLine, PakFolders);
+
+	TArray<FString> PakFiles;
+	FindAllPakFiles(LowLevelFile, PakFolders, WildCard, PakFiles);
+
+	// Same as MountAllPakFiles, fall back to mounting everything if no files match the wildcard
+	if (PakFiles.IsEmpty())
+	{
+		FindAllPakFiles(LowLevelFile, PakFolders, FPaths::ChangeExtension(TEXT(ALL_PAKS_WILDCARD), Extension), PakFiles);
+	}
+
+	PakFiles.Sort(TGreater<FString>());
+	return PakFiles;
+}
+
+uint32 FPakPlatformFile::GetPatchPakOrderOffset(FStringView PakFilename)
+{
+	const FString BaseFilename(FPathViews::GetBaseFilenameWithPath(PakFilename));
+	if (!BaseFilename.EndsWith(TEXT("_P")))
+	{
+		return 0;
+	}
+
+	// Prioritize based on the chunk version number
+	// Default to version 1 for single patch system
+	uint32 ChunkVersionNumber = 1;
+	int32 VersionEndIndex = BaseFilename.Find("_", ESearchCase::CaseSensitive, ESearchDir::FromEnd);
+	if (VersionEndIndex != INDEX_NONE && VersionEndIndex > 0)
+	{
+		int32 VersionStartIndex = BaseFilename.Find("_", ESearchCase::CaseSensitive, ESearchDir::FromEnd, VersionEndIndex - 1);
+		if (VersionStartIndex != INDEX_NONE)
+		{
+			VersionStartIndex++;
+			FString VersionString = BaseFilename.Mid(VersionStartIndex, VersionEndIndex - VersionStartIndex);
+			if (VersionString.IsNumeric())
+			{
+				int32 ChunkVersionSigned = FCString::Atoi(*VersionString);
+				if (ChunkVersionSigned >= 1)
+				{
+					// Increment by one so that the first patch file still gets more priority than the base pak file
+					ChunkVersionNumber = (uint32)ChunkVersionSigned + 1;
+				}
+			}
+		}
+	}
+
+	return 100 * ChunkVersionNumber;
+}
+
+int32 FPakPlatformFile::GetPakOrderFromPakFilePath(const FStringView PakFilePath)
 {
 	if (PakFilePath.StartsWith(FString::Printf(TEXT("%sPaks/%s-"), *FPaths::ProjectContentDir(), FApp::GetProjectName())))
 	{

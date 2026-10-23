@@ -91,7 +91,7 @@ void FCookedFileStatMap::IterateFiles(FCookedFileStatMap::FVisitor&& Visit) cons
 	}
 }
 
-const FCookedFileStatData::EFileType* FCookedFileStatMap::FindFileTypeFromExtension(const FStringView& Extension)
+const FCookedFileStatData::EFileType* FCookedFileStatMap::FindFileTypeFromExtension(const FStringView& Extension) const
 {
 	for (const auto& Pair : Extensions)
 	{

@@ -1567,6 +1567,10 @@ static void CreateDiskLayout(
 			{
 				return A->DestinationPath < B->DestinationPath;
 			}
+			if (A->ChunkType == EContainerChunkType::ExternalFile)
+			{
+				return A->DestinationPath < B->DestinationPath;
+			}
 			if (A->Package != B->Package)
 			{
 				return A->Package->DiskLayoutOrder < B->Package->DiskLayoutOrder;
@@ -2133,6 +2137,46 @@ static bool InitializeContainerTargetsAndPackages(
 		}
 
 		const FCookedPackageStore::FChunkInfo* ChunkInfo = PackageStore.GetChunkInfoFromFileName(SourceFile.NormalizedPath);
+		const bool bIsExternalFile = !ChunkInfo || ChunkInfo->ChunkId.GetChunkType() == EIoChunkType::ExternalFile;
+		const bool bIsAssetFile = Arguments.CookedFileStatMap.FindFileTypeFromExtension(Extension) != nullptr;
+		if (bIsExternalFile && !bIsAssetFile && Arguments.bIncludeNonAssetFiles)
+		{
+			int64 FileSize = -1;
+			if (const FCookedFileStatData* CookedFileStatData = Arguments.CookedFileStatMap.Find(SourceFile.NormalizedPath))
+			{
+				FileSize = CookedFileStatData->FileSize;
+			}
+			else if (ChunkInfo && ChunkInfo->ChunkSize > 0)
+			{
+				FileSize = int64(ChunkInfo->ChunkSize);
+				OutTargetFile.BulkDataSegments.Add(FBulkDataSegment{ .ChunkId = ChunkInfo->ChunkId, .Offset = 0, .Size = ChunkInfo->ChunkSize });
+			}
+			else
+			{
+				FileSize = IFileManager::Get().FileSize(*SourceFile.NormalizedPath);
+			}
+
+			if (FileSize < 0)
+			{
+				FString ChunkID;
+				SourceFile.ChunkId.ToString(ChunkID);
+				UE_LOGF(LogIoStore, Warning, "File not found: '%ls'  Destination ('%ls') ChunkId(%ls)", *SourceFile.NormalizedPath, *SourceFile.DestinationPath, *ChunkID);
+				return false;
+			}
+
+			OutTargetFile.ChunkType = EContainerChunkType::ExternalFile;
+			OutTargetFile.SourceSize = uint64(FileSize);
+			OutTargetFile.ChunkId = CreateExternalFileChunkId(SourceFile.DestinationPath);
+			OutTargetFile.DestinationPath = SourceFile.DestinationPath;
+
+			if (FileSize == 0)
+			{
+				OutTargetFile.SourceBuffer = FIoBuffer();
+			}
+
+			return true;
+		}
+
 		if (!ChunkInfo)
 		{
 			FString ChunkID;
@@ -2894,6 +2938,10 @@ public:
 
 	IIoStoreWriteRequest* Read(const FContainerTargetFile& InTargetFile)
 	{
+		if (InTargetFile.ChunkType == EContainerChunkType::ExternalFile && InTargetFile.SourceSize > 0 && InTargetFile.BulkDataSegments.IsEmpty())
+		{
+			return new FLooseFileWriteRequest(*this, InTargetFile);
+		}
 		if (InTargetFile.SourceBuffer.IsSet())
 		{
 			return new FInMemoryWriteRequest(*this, InTargetFile);
@@ -10388,6 +10436,9 @@ bool ParseContainerGenerationArguments(FIoStoreArguments& Arguments, FIoStoreWri
 
 	Arguments.bFileRegions = FParse::Param(FCommandLine::Get(), TEXT("FileRegions"));
 	WriterSettings.bEnableFileRegions = Arguments.bFileRegions;
+
+	Arguments.bIncludeNonAssetFiles = FParse::Param(FCommandLine::Get(), TEXT("IncludeNonAssetFiles"));
+	UE_CLOGF(Arguments.bIncludeNonAssetFiles, LogIoStore, Display, "Including non-asset files");
 
 	FString PatchReferenceCryptoKeysFilename;
 	if (FParse::Value(FCommandLine::Get(), TEXT("PatchCryptoKeys="), PatchReferenceCryptoKeysFilename))

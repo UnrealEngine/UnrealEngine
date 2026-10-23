@@ -36,7 +36,7 @@ struct FContainerSourceFile
 {
 	TArray<FBulkDataMapEntry>	BulkDataMap;
 	TArray<FBulkDataSegment>	BulkDataSegments;
-	FIoChunkId					ChunkId;
+	FIoChunkId					ChunkId = FIoChunkId::InvalidChunkId;
 	FString						NormalizedPath;
 	FString						DestinationPath;
 	bool						bNeedsCompression = false;
@@ -101,8 +101,9 @@ public:
 	using FVisitor = TFunction<void(const FString&, const FCookedFileStatData&)>;
 	void IterateFiles(FVisitor&& Visit) const;
 
+	const FCookedFileStatData::EFileType* FindFileTypeFromExtension(const FStringView& Extension) const;
+
 private:
-	const FCookedFileStatData::EFileType* FindFileTypeFromExtension(const FStringView& Extension);
 
 	TArray<TTuple<FString, FCookedFileStatData::EFileType>> Extensions;
 	TMap<FString, FCookedFileStatData> Map;
@@ -183,6 +184,7 @@ struct FIoStoreArguments
 	bool bCreateDirectoryIndex = true;
 	bool bFileRegions = false;
 	bool bIsUsingChunkAssignment = false;
+	bool bIncludeNonAssetFiles = false;
 	EAssetRegistryWritebackMethod WriteBackMetadataToAssetRegistry = EAssetRegistryWritebackMethod::Disabled;
 	bool bWritePluginSizeSummaryJsons = false; // Only valid if WriteBackMetadataToAssetRegistry != Disabled.
 
@@ -267,6 +269,7 @@ enum class EContainerChunkType
 	MemoryMappedBulkData,
 	OptionalSegmentPackageData,
 	OptionalSegmentBulkData,
+	ExternalFile,
 	Invalid
 };
 

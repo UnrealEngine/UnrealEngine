@@ -28,6 +28,7 @@
 #include "Misc/PathViews.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/ScopeRWLock.h"
+#include "Misc/SecureHash.h"
 #include "Misc/StringBuilder.h"
 #include "IoStoreDebugInfoProvider.h"
 #include "IoStoreSharedMappedFileRegion.h"
@@ -565,6 +566,7 @@ struct FChunkInfo
 	bool		IsValid() const { return Container != nullptr; }
 	uint64		Offset() const { return OffsetLength->GetOffset(); }
 	uint64		Size() const { return OffsetLength->GetLength(); }
+	const FIoOffsetAndLength& GetOffsetAndLength() const { return *OffsetLength; }
 	FContainer& GetContainer() { return *Container; }
 
 private:
@@ -958,6 +960,9 @@ public:
 		ETocMountOptions Options) override;
 	virtual bool							Unmount(const TCHAR* TocPath) override;
 	virtual void							ReopenAllFileHandles() override;
+	virtual TIoStatusOr<FUniqueIoChunkReader> OpenChunkRead(const FIoChunkId& ChunkId) override;
+	virtual bool							GetPhysicalChunkLocation(const FIoChunkId& ChunkId, FIoPhysicalFileLocation& OutLocation) override;
+	virtual bool							IsInitialized() const override { return BackendContext.IsValid(); }
 
 	// IIoDispatcherBackend
 	virtual void							Initialize(TSharedRef<const FIoDispatcherBackendContext> Context) override;
@@ -978,6 +983,7 @@ public:
 
 private:
 	void									HandleSignatureError(FIoRequestImpl& DispatcherRequest, uint32 FailedBlockIndex);
+	FIoChunkReaderParams					MakeChunkReaderParams(FContainer& Container);
 
 	FSharedBackendContext		BackendContext;
 	FFileIoStore				IoStore;
@@ -1047,6 +1053,59 @@ bool FFileIoDispatcherBackend::Unmount(const TCHAR* TocPath)
 void FFileIoDispatcherBackend::ReopenAllFileHandles()
 {
 	IoStore.ReopenAllFileHandles();
+}
+
+TIoStatusOr<FUniqueIoChunkReader> FFileIoDispatcherBackend::OpenChunkRead(const FIoChunkId& ChunkId)
+{
+	FReadScopeLock ReadScope(IoStore.GetLock());
+
+	FChunkInfo ChunkInfo = IoStore.GetChunkInfo(ChunkId);
+	if (ChunkInfo.IsValid() == false)
+	{
+		return FIoStatus(EIoErrorCode::NotFound);
+	}
+
+	return MakeIoChunkReader(MakeChunkReaderParams(ChunkInfo.GetContainer()), ChunkInfo.GetOffsetAndLength());
+}
+
+bool FFileIoDispatcherBackend::GetPhysicalChunkLocation(const FIoChunkId& ChunkId, FIoPhysicalFileLocation& OutLocation)
+{
+	FReadScopeLock ReadScope(IoStore.GetLock());
+
+	FChunkInfo ChunkInfo = IoStore.GetChunkInfo(ChunkId);
+	if (ChunkInfo.IsValid() == false)
+	{
+		return false;
+	}
+
+	return GetPhysicalIoChunkLocation(MakeChunkReaderParams(ChunkInfo.GetContainer()), ChunkInfo.GetOffsetAndLength(), OutLocation);
+}
+
+FIoChunkReaderParams FFileIoDispatcherBackend::MakeChunkReaderParams(FContainer& Container)
+{
+	FIoChunkReaderParams Params;
+	Params.CompressionBlocks	= Container.CompressionBlocks;
+	Params.CompressionMethods	= Container.CompressionMethods;
+	Params.EncryptionIVs		= Container.EncryptionIVs;
+	Params.EncryptionMethod		= Container.EncryptionMethod;
+	Params.CompressionBlockSize	= Container.CompressionBlockSize;
+	Params.EncryptionKey		= EnumHasAnyFlags(Container.ContainerFlags, EIoContainerFlags::Encrypted)
+		? MakeMemoryView(Container.EncryptionKey.Key, FAES::FAESKey::KeySize)
+		: FMemoryView();
+	Params.GetPartitionFile		= [&Container](uint64 TocOffset, FString& OutFilename, uint64& OutFileOffset)
+	{
+		OutFilename = Container.GetPartition(TocOffset, OutFileOffset).Filename;
+		return true;
+	};
+
+	if (EnumHasAnyFlags(Container.ContainerFlags, EIoContainerFlags::Signed))
+	{
+		Params.BlockSignatures	= Container.CompressionBlockHashes;
+		Params.bSigned			= true;
+		Params.ContainerName	= Container.BaseFilePath;
+	}
+
+	return Params;
 }
 
 void FFileIoDispatcherBackend::Initialize(TSharedRef<const FIoDispatcherBackendContext> Context)
@@ -1411,6 +1470,289 @@ void FFileIoDispatcherBackend::HandleSignatureError(FIoRequestImpl& DispatcherRe
 TSharedPtr<IFileIoDispatcherBackend> MakeFileIoDispatcherBackend()
 {
 	return MakeShared<FFileIoDispatcherBackend>();
+}
+
+////////////////////////////////////////////////////////////////////////////////
+class FIoChunkReader final
+	: public IIoChunkReader
+{
+public:
+	FIoChunkReader(
+		const FIoChunkReaderParams& Params,
+		int32 InFirstBlockIndex,
+		int32 NumBlocks,
+		uint64 InChunkOffset,
+		uint64 InChunkSize,
+		FString&& InFilename,
+		uint64 InFileOffset,
+		TUniquePtr<IFileHandle>&& InFileHandle);
+
+	virtual uint64		GetSize() const override;
+	virtual FIoStatus	Read(uint64 Offset, FMutableMemoryView Dst, FIoSignatureError* OutSignatureError) override;
+
+private:
+	TArray<FIoStoreTocCompressedBlockEntry>	CompressionBlocks;
+	TArray<FName>							CompressionMethods;
+	TArray<FIoStoreEncryptionIV>			EncryptionIVs;
+	TArray<FSHAHash>						BlockSignatures;
+	FAES::FAESKey							EncryptionKey;
+	EIoEncryptionMethod						EncryptionMethod;
+	uint64									CompressionBlockSize;
+	uint64									ChunkOffset;
+	uint64									ChunkSize;
+	int32									FirstBlockIndex;
+	bool									bEncrypted;
+	bool									bSigned;
+	FString									ContainerName;
+	FString									Filename;
+	uint64									FileOffset;
+	TUniquePtr<IFileHandle>					FileHandle;
+	UE::FMutex								FileHandleMutex;
+};
+
+////////////////////////////////////////////////////////////////////////////////
+FIoChunkReader::FIoChunkReader(
+	const FIoChunkReaderParams& Params,
+	int32 InFirstBlockIndex,
+	int32 NumBlocks,
+	uint64 InChunkOffset,
+	uint64 InChunkSize,
+	FString&& InFilename,
+	uint64 InFileOffset,
+	TUniquePtr<IFileHandle>&& InFileHandle)
+		: CompressionBlocks(Params.CompressionBlocks.Slice(InFirstBlockIndex, NumBlocks))
+		, CompressionMethods(Params.CompressionMethods)
+		, EncryptionMethod(Params.EncryptionMethod)
+		, CompressionBlockSize(Params.CompressionBlockSize)
+		, ChunkOffset(InChunkOffset)
+		, ChunkSize(InChunkSize)
+		, FirstBlockIndex(InFirstBlockIndex)
+		, bEncrypted(Params.EncryptionKey.GetSize() == FAES::FAESKey::KeySize)
+		, bSigned(Params.bSigned)
+		, ContainerName(Params.ContainerName)
+		, Filename(MoveTemp(InFilename))
+		, FileOffset(InFileOffset)
+		, FileHandle(MoveTemp(InFileHandle))
+{
+	if (bEncrypted)
+	{
+		FMemory::Memcpy(EncryptionKey.Key, Params.EncryptionKey.GetData(), FAES::FAESKey::KeySize);
+
+		if (EncryptionMethodNeedsStoredIVs(EncryptionMethod))
+		{
+			EncryptionIVs = Params.EncryptionIVs.Slice(InFirstBlockIndex, NumBlocks);
+		}
+	}
+
+	if (bSigned && InFirstBlockIndex < Params.BlockSignatures.Num())
+	{
+		BlockSignatures = Params.BlockSignatures.Slice(InFirstBlockIndex, FMath::Min(NumBlocks, Params.BlockSignatures.Num() - InFirstBlockIndex));
+	}
+}
+
+uint64 FIoChunkReader::GetSize() const
+{
+	return ChunkSize;
+}
+
+FIoStatus FIoChunkReader::Read(uint64 Offset, FMutableMemoryView Dst, FIoSignatureError* OutSignatureError)
+{
+	LLM_SCOPE_BYNAME(TEXT("Filesystem/IODispatcher"));
+	TRACE_CPUPROFILER_EVENT_SCOPE(FIoChunkReader::Read);
+
+	if (Offset > ChunkSize || Dst.GetSize() > ChunkSize - Offset)
+	{
+		return FIoStatus(EIoErrorCode::InvalidParameter, TEXT("Read range is outside of the chunk"));
+	}
+
+	if (Dst.IsEmpty())
+	{
+		return FIoStatus::Ok;
+	}
+
+	const uint64 BlockSize	= CompressionBlockSize;
+	const uint64 RangeStart	= ChunkOffset + Offset;
+	const uint64 RangeEnd	= RangeStart + Dst.GetSize();
+	const int32 FirstBlock	= IntCastChecked<int32>(RangeStart / BlockSize) - FirstBlockIndex;
+	const int32 LastBlock	= IntCastChecked<int32>((RangeEnd - 1) / BlockSize) - FirstBlockIndex;
+
+	if (FirstBlock < 0 || LastBlock >= CompressionBlocks.Num())
+	{
+		return FIoStatus(EIoErrorCode::CorruptToc, TEXT("Compression block index out of range"));
+	}
+
+	const FIoStoreTocCompressedBlockEntry& FirstEntry	= CompressionBlocks[FirstBlock];
+	const FIoStoreTocCompressedBlockEntry& LastEntry	= CompressionBlocks[LastBlock];
+	const uint64 EncodedSize							= LastEntry.GetOffset() + Align(LastEntry.GetCompressedSize(), FAES::AESBlockSize) - FirstEntry.GetOffset();
+	const uint64 EncodedFileOffset						= FileOffset + (FirstEntry.GetOffset() - CompressionBlocks[0].GetOffset());
+
+	FIoBuffer EncodedBlocks(EncodedSize);
+	{
+		UE::TUniqueLock Lock(FileHandleMutex);
+		if (FileHandle->Seek(int64(EncodedFileOffset)) == false || FileHandle->Read(EncodedBlocks.GetData(), int64(EncodedSize)) == false)
+		{
+			return FIoStatus(FIoStatusBuilder(EIoErrorCode::ReadError) << TEXT("Failed to read container partition '") << Filename << TEXT("'"));
+		}
+	}
+
+	const FMemoryView KeyView = bEncrypted ? MakeMemoryView(EncryptionKey.Key, FAES::FAESKey::KeySize) : FMemoryView();
+
+	uint64 RawOffset = RangeStart % BlockSize;
+	for (int32 BlockIndex = FirstBlock; BlockIndex <= LastBlock; ++BlockIndex)
+	{
+		const FIoStoreTocCompressedBlockEntry& Entry	= CompressionBlocks[BlockIndex];
+		const uint32 EncodedBlockSize					= Entry.GetCompressedSize();
+		const uint64 RawBlockSize						= Entry.GetUncompressedSize();
+		const uint64 RawReadSize						= FMath::Min(Dst.GetSize(), RawBlockSize - RawOffset);
+		const FMemoryView EncodedBlock					= EncodedBlocks.GetView().Mid(Entry.GetOffset() - FirstEntry.GetOffset(), Align(EncodedBlockSize, FAES::AESBlockSize));
+		const int32 ContainerBlockIndex					= FirstBlockIndex + BlockIndex;
+
+		if (bSigned)
+		{
+			const bool bHasSignature = BlockSignatures.IsValidIndex(BlockIndex);
+			FSHAHash BlockHash;
+			FSHA1::HashBuffer(EncodedBlock.GetData(), EncodedBlock.GetSize(), BlockHash.Hash);
+			if (!bHasSignature || BlockHash != BlockSignatures[BlockIndex])
+			{
+				UE_LOGF(LogIoStore, Warning, "Signature error detected in container '%ls' at block index '%d'%ls",
+					*ContainerName, ContainerBlockIndex, bHasSignature ? TEXT("") : TEXT(", missing block signature"));
+
+				if (OutSignatureError != nullptr)
+				{
+					OutSignatureError->ContainerName	= ContainerName;
+					OutSignatureError->BlockIndex		= ContainerBlockIndex;
+					OutSignatureError->ExpectedHash		= bHasSignature ? BlockSignatures[BlockIndex] : FSHAHash();
+					OutSignatureError->ActualHash		= BlockHash;
+				}
+
+				return FIoStatus(EIoErrorCode::SignatureError, FString::Printf(TEXT("Signature error in block %d in '%s'"), ContainerBlockIndex, *Filename));
+			}
+		}
+
+		FIoChunkDecodingParams DecodingParams;
+		DecodingParams.CompressionFormat	= CompressionMethods[Entry.GetCompressionMethodIndex()];
+		DecodingParams.EncryptionKey		= KeyView;
+		DecodingParams.EncryptionMethod		= EncryptionMethod;
+		DecodingParams.BlockSize			= uint32(BlockSize);
+		DecodingParams.TotalRawSize			= RawBlockSize;
+		DecodingParams.RawOffset			= RawOffset;
+		DecodingParams.EncodedBlockSize		= MakeArrayView(&EncodedBlockSize, 1);
+
+		if (bEncrypted && EncryptionMethodNeedsStoredIVs(EncryptionMethod))
+		{
+			DecodingParams.BlockIVs = MakeArrayView(EncryptionIVs).Slice(BlockIndex, 1);
+		}
+
+		if (FIoChunkEncoding::Decode(DecodingParams, EncodedBlock, Dst.Left(RawReadSize)) == false)
+		{
+			return FIoStatus(EIoErrorCode::CompressionError, FString::Printf(TEXT("Failed to decode block %d in '%s'"), ContainerBlockIndex, *Filename));
+		}
+
+		Dst += RawReadSize;
+		RawOffset = 0;
+	}
+
+	check(Dst.IsEmpty());
+	return FIoStatus::Ok;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+TIoStatusOr<FUniqueIoChunkReader> MakeIoChunkReader(const FIoChunkReaderParams& Params, const FIoOffsetAndLength& OffsetAndLength)
+{
+	const uint64 ChunkOffset	= OffsetAndLength.GetOffset();
+	const uint64 ChunkSize		= OffsetAndLength.GetLength();
+
+	if (ChunkSize == 0)
+	{
+		return FUniqueIoChunkReader(MakeUnique<FIoChunkReader>(Params, 0, 0, ChunkOffset, ChunkSize, FString(), 0, TUniquePtr<IFileHandle>()));
+	}
+
+	if (Params.CompressionBlockSize == 0)
+	{
+		return FIoStatus(EIoErrorCode::CorruptToc, TEXT("Invalid compression block size"));
+	}
+
+	const uint64 BlockSize	= Params.CompressionBlockSize;
+	const int32 FirstBlock	= IntCastChecked<int32>(ChunkOffset / BlockSize);
+	const int32 LastBlock	= IntCastChecked<int32>((ChunkOffset + ChunkSize - 1) / BlockSize);
+
+	if (LastBlock >= Params.CompressionBlocks.Num())
+	{
+		return FIoStatus(EIoErrorCode::CorruptToc, TEXT("Compression block index out of range"));
+	}
+
+	FString Filename;
+	uint64 FileOffset = 0;
+	if (Params.GetPartitionFile(Params.CompressionBlocks[FirstBlock].GetOffset(), Filename, FileOffset) == false)
+	{
+		return FIoStatus(EIoErrorCode::NotFound, TEXT("Container partition not found"));
+	}
+
+	TUniquePtr<IFileHandle> FileHandle(IPlatformFile::GetPlatformPhysical().OpenRead(*Filename));
+	if (FileHandle.IsValid() == false)
+	{
+		return FIoStatus(FIoStatusBuilder(EIoErrorCode::FileOpenFailed) << TEXT("Failed to open container partition '") << Filename << TEXT("'"));
+	}
+
+	return FUniqueIoChunkReader(MakeUnique<FIoChunkReader>(
+		Params,
+		FirstBlock,
+		LastBlock - FirstBlock + 1,
+		ChunkOffset,
+		ChunkSize,
+		MoveTemp(Filename),
+		FileOffset,
+		MoveTemp(FileHandle)));
+}
+
+bool GetPhysicalIoChunkLocation(const FIoChunkReaderParams& Params, const FIoOffsetAndLength& OffsetAndLength, FIoPhysicalFileLocation& OutLocation)
+{
+	const uint64 ChunkOffset	= OffsetAndLength.GetOffset();
+	const uint64 ChunkSize		= OffsetAndLength.GetLength();
+
+	if (ChunkSize == 0 || Params.CompressionBlockSize == 0)
+	{
+		return false;
+	}
+
+	const uint64 BlockSize	= Params.CompressionBlockSize;
+	const int32 FirstBlock	= IntCastChecked<int32>(ChunkOffset / BlockSize);
+	const int32 LastBlock	= IntCastChecked<int32>((ChunkOffset + ChunkSize - 1) / BlockSize);
+
+	if (LastBlock >= Params.CompressionBlocks.Num())
+	{
+		return false;
+	}
+
+	const FIoStoreTocCompressedBlockEntry& FirstEntry = Params.CompressionBlocks[FirstBlock];
+	const FIoStoreTocCompressedBlockEntry& LastEntry = Params.CompressionBlocks[LastBlock];
+
+	FName CompressionMethod = NAME_None;
+	for (int32 BlockIndex = FirstBlock; BlockIndex <= LastBlock && CompressionMethod.IsNone(); ++BlockIndex)
+	{
+		CompressionMethod = Params.CompressionMethods[Params.CompressionBlocks[BlockIndex].GetCompressionMethodIndex()];
+	}
+
+	const bool bEncrypted = Params.EncryptionKey.IsEmpty() == false;
+	const uint64 EncodedSize = LastEntry.GetOffset() + Align(LastEntry.GetCompressedSize(), FAES::AESBlockSize) - FirstEntry.GetOffset();
+
+	FString Filename;
+	uint64 FileOffset = 0;
+	if (Params.GetPartitionFile(FirstEntry.GetOffset(), Filename, FileOffset) == false)
+	{
+		return false;
+	}
+
+	OutLocation = FIoPhysicalFileLocation
+	{
+		.Filename			= MoveTemp(Filename),
+		.Offset				= FileOffset,
+		.Size				= CompressionMethod.IsNone() && !bEncrypted ? ChunkSize : EncodedSize,
+		.CompressionMethod	= CompressionMethod,
+		.bEncrypted			= bEncrypted
+	};
+
+	return true;
 }
 
 } // namespace UE::IoStore

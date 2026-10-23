@@ -4146,6 +4146,13 @@ namespace AutomationScripts
 		{
 			bool? bCustomDeploymentNeedsDiffPak = SC.CustomDeployment?.GetPlatformPatchesWithDiffPak(Params, SC);
 			bool bShouldCreateIoStoreContainerFiles = ShouldCreateIoStoreContainerFiles(Params, SC);
+
+			// With -IoStoreFile all files go into I/O store container file(s), so no pak files are created
+			bool bIoStoreFileOnly = bShouldCreateIoStoreContainerFiles && Params.IoStoreFile;
+			if (Params.IoStoreFile && !bShouldCreateIoStoreContainerFiles)
+			{
+				Logger.LogWarning("-IoStoreFile is ignored because I/O store container files are not created (SkipIoStore={SkipIoStore}, IsProgramTarget={IsProgramTarget}), creating pak files instead", Params.SkipIoStore, Params.IsProgramTarget);
+			}
 			bool bShouldGeneratePatch = Params.IsGeneratingPatch && (bCustomDeploymentNeedsDiffPak ?? SC.StageTargetPlatform.GetPlatformPatchesWithDiffPak(Params, SC));
 
 			if (bShouldGeneratePatch && !Params.HasBasedOnReleaseVersion)
@@ -4815,6 +4822,18 @@ namespace AutomationScripts
 							bool bOpInformsPackages = bHasOplogChunkAssignment && !PakParams.bIsEarlyPak;
 							foreach (var Entry in PakParams.UnrealPakResponseFile)
 							{
+								if (Params.IoStoreFile)
+								{
+									// Package and bulk data is placed by the ChunkAssignment op when the op informs packages
+									string Extension = Path.GetExtension(Entry.Key);
+									bool bIsAssetFile = Extension.Contains(".uasset") || Extension.Contains(".umap") || Extension.Contains(".uexp") ||
+										Extension.Contains(".ubulk") || Extension.Contains(".uptnl");
+									if (!bOpInformsPackages || !bIsAssetFile)
+									{
+										IoStoreResponseFile.Add(Entry.Key, Entry.Value);
+									}
+									continue;
+								}
 								// Solution to filter non cooked packages from I/O store container file(s)
 								if (SC.OnlyAllowPackagesFromStdCookPathInIoStore &&
 									(!string.IsNullOrEmpty(Params.CookOutputDir) ?
@@ -4883,6 +4902,7 @@ namespace AutomationScripts
 								Params.SkipEncryption ? null : PakParams.EncryptionMethod));
 						}
 
+						if (!bIoStoreFileOnly)
 						{
 							string PakFileSpecificAdditionalArgs = "";
 							if (bShouldGeneratePatch && ShouldSkipGeneratingPatch(PlatformGameConfig, PakParams.PakName))
@@ -5443,7 +5463,10 @@ namespace AutomationScripts
 				else
 				{
 					// add the pak file as needing deployment and convert to lower case again if needed
-					SC.FilesToStage.UFSFiles.Add(OutputRelativeLocation, OutputLocation);
+					if (!bIoStoreFileOnly)
+					{
+						SC.FilesToStage.UFSFiles.Add(OutputRelativeLocation, OutputLocation);
+					}
 
 					// add the base pak files to deployment as well
 					if (bShouldGeneratePatch && !ShouldSkipGeneratingPatch(PlatformGameConfig, PakName))
@@ -5452,8 +5475,11 @@ namespace AutomationScripts
 						if (Directory.Exists(ExistingPatchSearchPath))
 						{
 							HashSet<string> IncludedExtensions = new HashSet<string>();
-							IncludedExtensions.Add(OutputFilenameExtension);
-							IncludedExtensions.Add(".sig");
+							if (!bIoStoreFileOnly)
+							{
+								IncludedExtensions.Add(OutputFilenameExtension);
+								IncludedExtensions.Add(".sig");
+							}
 							if (bShouldCreateIoStoreContainerFiles)
 							{
 								IncludedExtensions.Add(".ucas");
@@ -5534,6 +5560,11 @@ namespace AutomationScripts
 			else
 			{
 				CommandletParams += String.Format("-CreateGlobalContainer={0}", MakePathSafeToUseWithCommandLine(GlobalContainerOutputLocation.FullName));
+			}
+
+			if (Params.IoStoreFile)
+			{
+				CommandletParams += " -IncludeNonAssetFiles";
 			}
 
 			if (!string.IsNullOrEmpty(SC.PackageStoreData.ManifestFullPath))
@@ -6601,7 +6632,8 @@ namespace AutomationScripts
 				return false;
 			}
 
-			if (Params.IoStore)
+			// Putting all files in I/O store container file(s) requires I/O store
+			if (Params.IoStore || Params.IoStoreFile)
 			{
 				return true;
 			}

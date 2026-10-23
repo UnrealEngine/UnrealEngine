@@ -3,6 +3,7 @@
 #include "HAL/IPlatformFileModule.h"
 #include "HAL/PlatformFileManager.h"
 #include "IPlatformFilePak.h"
+#include "IoStorePlatformFile.h"
 #include "Modules/ModuleManager.h"
 
 /**
@@ -19,7 +20,15 @@ public:
 
 	virtual void StartupModule() override
 	{
-		Singleton = MakeUnique<FDefaultPakPlatformFile>();
+		if (ShouldUseIoStorePlatformFile())
+		{
+			UE_LOGF(LogPakFile, Display, "Enabling I/O store platform file, found I/O store containers and no .pak files");
+			Singleton = MakeIoStorePlatformFile();
+		}
+		else
+		{
+			Singleton = MakeUnique<FDefaultPakPlatformFile>();
+		}
 		FModuleManager::LoadModuleChecked<IModuleInterface>(TEXT("RSA"));
 	}
 

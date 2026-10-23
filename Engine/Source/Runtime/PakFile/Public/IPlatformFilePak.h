@@ -2293,6 +2293,26 @@ public:
 	 * @return whether the pak file is installed
 	 */
 	PAKFILE_API static bool IsPakFileInstalled(const FString& InFilename);
+
+protected:
+
+	/** Hardcoded default load order: game main pak -> game content -> engine content -> saved dir */
+	PAKFILE_API static int32 GetPakOrderFromPakFilePath(const FStringView PakFilePath);
+
+	/** Finds all pak files in the given directory recursively */
+	PAKFILE_API static void FindPakFilesInDirectory(IPlatformFile* LowLevelFile, const TCHAR* Directory, const FString& WildCard, TArray<FString>& OutPakFiles);
+
+	/** Finds all pak files in the known pak folders */
+	PAKFILE_API static void FindAllPakFiles(IPlatformFile* LowLevelFile, const TArray<FString>& PakFolders, const FString& WildCard, TArray<FString>& OutPakFiles);
+
+	/** Returns true if the file may be accessed outside pak files and containers, pak-only extensions are only excluded once a pak file is mounted in non-shipping builds */
+	PAKFILE_API static bool IsFilenameAllowedOutsidePakFiles(const FString& InFilename, bool bHasMountedPakFile);
+
+	/** Returns the read order increase for patch pak files and containers (*_P) based on the patch version, 0 for other files */
+	PAKFILE_API static uint32 GetPatchPakOrderOffset(FStringView PakFilename);
+
+	/** Returns the files to mount at startup from the known pak folders, using the startup paks wildcard with its extension replaced by Extension (e.g. ".utoc") */
+	PAKFILE_API static TArray<FString> GetStartupMountPakFiles(IPlatformFile* LowLevelFile, const TCHAR* CmdLine, const TCHAR* Extension);
 };
 
 inline const TCHAR* FPakPlatformFile::GetTypeName()
@@ -2351,14 +2371,6 @@ class FDefaultPakPlatformFile
 	bool bSigned;
 	/** Synchronization object for accessing the list of currently mounted pak files. */
 	mutable FTransactionallySafeCriticalSection PakListCritical;
-#if EXCLUDE_NONPAK_UE_EXTENSIONS
-	/** Cache of extensions that we automatically reject if not found in pak file. */
-	TSet<FName> ExcludedNonPakExtensions;
-#endif // EXCLUDE_NONPAK_UE_EXTENSIONS
-	/** The extension used for ini files, used for excluding ini files */
-	FString IniFileExtension;
-	/** The filename for the gameusersettings ini file, used for excluding ini files, but not gameusersettings */
-	FString GameUserSettingsIniFilename;
 	TSharedPtr<UE::IoStore::IFileIoDispatcherBackend> IoDispatcherFileBackend;
 	TSharedPtr<FFilePackageStoreBackend> PackageStoreBackend;
 
@@ -2417,12 +2429,6 @@ class FDefaultPakPlatformFile
 	PAKFILE_API IFileHandle* CreatePakFileHandle(const TCHAR* Filename, const TRefCountPtr<FPakFile>& PakFile, const FPakEntry* FileEntry);
 
 	/**
-	* Hardcode default load ordering of game main pak -> game content -> engine content -> saved dir
-	* would be better to make this config but not even the config system is initialized here so we can't do that
-	*/
-	PAKFILE_API static int32 GetPakOrderFromPakFilePath(const FStringView PakFilePath);
-
-	/**
 	 * Handler for device delegate to prompt us to load a new pak.
 	 */
 	PAKFILE_API IPakFile* HandleMountPakDelegate(const FString& PakFilePath, int32 PakOrder);
@@ -2436,21 +2442,6 @@ class FDefaultPakPlatformFile
 	 * Handler for device delegate to prompt us to unload a pak.
 	 */
 	PAKFILE_API bool HandleUnmountPakDelegate(const FString& PakFilePath);
-
-	/**
-	 * Finds all pak files in the given directory.
-	 *
-	 * @param Directory Directory to (recursively) look for pak files in
-	 * @param OutPakFiles List of pak files
-	 */
-	PAKFILE_API void FindPakFilesInDirectory(IPlatformFile* LowLevelFile, const TCHAR* Directory, const FString& WildCard, TArray<FString>& OutPakFiles) const;
-
-	/**
-	 * Finds all pak files in the known pak folders
-	 *
-	 * @param OutPakFiles List of all found pak files
-	 */
-	PAKFILE_API void FindAllPakFiles(IPlatformFile* LowLevelFile, const TArray<FString>& PakFolders, const FString& WildCard, TArray<FString>& OutPakFiles) const;
 
 	/**
 	 * Checks if pak files exist in any of the known pak file locations.

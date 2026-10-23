@@ -1890,6 +1890,79 @@ TIoStatusOr<uint64> FFileIoStore::GetSizeForChunk(const FIoChunkId& ChunkId) con
 	return FIoStatus(EIoErrorCode::NotFound);
 }
 
+TIoStatusOr<UE::IoStore::FUniqueIoChunkReader> FFileIoStore::OpenChunkRead(const FIoChunkId& ChunkId)
+{
+	FReadScopeLock _(IoStoreReadersLock);
+	for (const TUniquePtr<FFileIoStoreReader>& Reader : IoStoreReaders)
+	{
+		EIoStoreTocPatchFlags PatchFlags;
+		if (const FIoOffsetAndLength* OffsetAndLength = Reader->Resolve(ChunkId, PatchFlags))
+		{
+			return UE::IoStore::MakeIoChunkReader(MakeChunkReaderParams(*Reader->GetContainerFile()), *OffsetAndLength);
+		}
+
+		if (EnumHasAnyFlags(PatchFlags, EIoStoreTocPatchFlags::Deleted))
+		{
+			break;
+		}
+	}
+
+	return FIoStatus(EIoErrorCode::NotFound);
+}
+
+bool FFileIoStore::GetPhysicalChunkLocation(const FIoChunkId& ChunkId, UE::IoStore::FIoPhysicalFileLocation& OutLocation)
+{
+	FReadScopeLock _(IoStoreReadersLock);
+	for (const TUniquePtr<FFileIoStoreReader>& Reader : IoStoreReaders)
+	{
+		EIoStoreTocPatchFlags PatchFlags;
+		if (const FIoOffsetAndLength* OffsetAndLength = Reader->Resolve(ChunkId, PatchFlags))
+		{
+			return UE::IoStore::GetPhysicalIoChunkLocation(MakeChunkReaderParams(*Reader->GetContainerFile()), *OffsetAndLength, OutLocation);
+		}
+
+		if (EnumHasAnyFlags(PatchFlags, EIoStoreTocPatchFlags::Deleted))
+		{
+			break;
+		}
+	}
+
+	return false;
+}
+
+UE::IoStore::FIoChunkReaderParams FFileIoStore::MakeChunkReaderParams(FFileIoStoreContainerFile& ContainerFile)
+{
+	UE::IoStore::FIoChunkReaderParams Params;
+	Params.CompressionBlocks	= ContainerFile.CompressionBlocks;
+	Params.CompressionMethods	= ContainerFile.CompressionMethods;
+	Params.EncryptionIVs		= ContainerFile.EncryptionIVs;
+	Params.EncryptionMethod		= ContainerFile.EncryptionMethod;
+	Params.CompressionBlockSize	= ContainerFile.CompressionBlockSize;
+	Params.EncryptionKey		= ContainerFile.EncryptionKey.IsValid()
+		? MakeMemoryView(ContainerFile.EncryptionKey.Key, FAES::FAESKey::KeySize)
+		: FMemoryView();
+	Params.GetPartitionFile		= [&ContainerFile](uint64 TocOffset, FString& OutFilename, uint64& OutFileOffset)
+	{
+		FFileIoStoreContainerFilePartition* Partition = nullptr;
+		ContainerFile.GetPartitionAndOffset(TocOffset, Partition, OutFileOffset);
+		if (Partition == nullptr)
+		{
+			return false;
+		}
+		OutFilename = Partition->FilePath;
+		return true;
+	};
+
+	if (EnumHasAnyFlags(ContainerFile.ContainerFlags, EIoContainerFlags::Signed))
+	{
+		Params.BlockSignatures	= ContainerFile.BlockSignatureTable;
+		Params.bSigned			= true;
+		Params.ContainerName	= FPaths::GetBaseFilename(ContainerFile.FilePath);
+	}
+
+	return Params;
+}
+
 FAutoConsoleTaskPriority CPrio_IoDispatcherTaskPriority(
 	TEXT("TaskGraph.TaskPriorities.IoDispatcherAsyncTasks"),
 	TEXT("Task and thread priority for IoDispatcher decompression."),
