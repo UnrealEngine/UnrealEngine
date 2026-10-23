@@ -56,6 +56,9 @@ namespace SoundCueMetaverseComplianceTestsPrivate
 	// the correct answer becomes ShortWaveDuration.
 	constexpr float TrimmedLongWaveDuration = 1.0f;
 
+	// Second-round trim for the re-arm test, below TrimmedLongWaveDuration so the cue's length moves again.
+	constexpr float RetrimmedShortWaveDuration = 0.5f;
+
 	constexpr float Tolerance = UE_KINDA_SMALL_NUMBER;
 
 	const TCHAR* RefreshCVarName = TEXT("au.SoundCue.RefreshWaveDependentAggregatesAtRuntime");
@@ -454,6 +457,66 @@ TEST_CLASS_WITH_TAGS(SoundCueMetaverseComplianceTests, "Audio.MetaverseComplianc
 
 		SignalWaveResolved();
 		ASSERT_THAT(IsNear(LongWaveDuration, GetRuntimeDuration(), Tolerance));
+	}
+
+	// NotifyWaveReferenceResolved defers the refresh instead of running it inline, so a loading cue walks its
+	// graph once rather than once per resolving wave. The deferral is the behaviour under test here.
+	TEST_METHOD(SoundCue_NotificationRefreshesOnceTheDeferredPassRuns)
+	{
+		using namespace SoundCueMetaverseComplianceTestsPrivate;
+
+		BakeCookedAggregates();
+		RecookLongWaveTo(TrimmedLongWaveDuration);
+
+		Cue->NotifyWaveReferenceResolved();
+
+		// This thread is still inside the test method, so the queued game thread task cannot have run yet.
+		ASSERT_THAT(IsNear(LongWaveDuration, GetRuntimeDuration(), Tolerance));
+
+		// Wait only for the cooked value to move, then assert the exact length. Waiting on the expected
+		// number instead would report a refresh that published the wrong one as an indistinguishable timeout.
+		TestCommandBuilder
+			.Until(TEXT("deferred refresh lands"), [this]()
+				{
+					return !FMath::IsNearlyEqual(GetRuntimeDuration(), LongWaveDuration, Tolerance);
+				})
+			.Then([this]()
+				{
+					ASSERT_THAT(IsNear(ShortWaveDuration, GetRuntimeDuration(), Tolerance));
+				});
+	}
+
+	// The queued flag has to clear once the deferred pass runs. If it ever stuck, every later notification
+	// would return early and the cue would silently stop refreshing for the rest of its life.
+	TEST_METHOD(SoundCue_NotificationRearmsAfterTheDeferredPassRuns)
+	{
+		using namespace SoundCueMetaverseComplianceTestsPrivate;
+
+		BakeCookedAggregates();
+		RecookLongWaveTo(TrimmedLongWaveDuration);
+		Cue->NotifyWaveReferenceResolved();
+
+		TestCommandBuilder
+			.Until(TEXT("first deferred refresh lands"), [this]()
+				{
+					return !FMath::IsNearlyEqual(GetRuntimeDuration(), LongWaveDuration, Tolerance);
+				})
+			.Then([this]()
+				{
+					ASSERT_THAT(IsNear(ShortWaveDuration, GetRuntimeDuration(), Tolerance));
+
+					// Second round: the short wave is trimmed below the long one, so the length moves again.
+					ShortWave->Duration = RetrimmedShortWaveDuration;
+					Cue->NotifyWaveReferenceResolved();
+				})
+			.Until(TEXT("second deferred refresh lands"), [this]()
+				{
+					return !FMath::IsNearlyEqual(GetRuntimeDuration(), ShortWaveDuration, Tolerance);
+				})
+			.Then([this]()
+				{
+					ASSERT_THAT(IsNear(TrimmedLongWaveDuration, GetRuntimeDuration(), Tolerance));
+				});
 	}
 };
 

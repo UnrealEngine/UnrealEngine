@@ -10,6 +10,8 @@
 #include "Sound/SoundNode.h"
 #include "Sound/SoundWave.h"
 
+#include <atomic>
+
 #if WITH_EDITOR
 #include "EdGraph/EdGraph.h"
 #endif
@@ -148,6 +150,10 @@ private:
 	uint8 bShouldApplyInteriorVolumesCached : 1;
 	uint8 bIsRetainingAudio : 1;
 
+	/** Set while a deferred aggregate refresh is outstanding, so a loading cue walks its graph once rather than
+	  * once per resolving wave. Atomic because waves can resolve on the async loading and game threads at once. */
+	std::atomic<bool> bAggregateRefreshQueued { false };
+
 	UPROPERTY()
 	int32 CookedQualityIndex = INDEX_NONE;
 
@@ -270,6 +276,10 @@ public:
 	/** Called by child wave player nodes once their SoundWave resolves, to re-read Duration and bHasPlayWhenSilent
 	  * from the graph. No-ops until every referenced wave has resolved; marshals to the game thread if called off it. */
 	ENGINE_API void RecacheAggregatesFromResolvedWaves();
+
+	/** Entry point for child wave player nodes reporting a resolved SoundWave. Collapses the burst of notifications
+	  * a loading cue produces into one deferred RecacheAggregatesFromResolvedWaves, which walks the whole graph. */
+	ENGINE_API void NotifyWaveReferenceResolved();
 
 	/** Call this when stream caching is enabled to prime all SoundWave assets referenced by this Sound Cue. */
 	ENGINE_API void PrimeSoundCue();

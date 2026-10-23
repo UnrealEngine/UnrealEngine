@@ -119,7 +119,7 @@ void USoundNodeWavePlayer::NotifyOwningCueWaveResolved() const
 {
 	if (USoundCue* OwningCue = Cast<USoundCue>(GetOuter()))
 	{
-		OwningCue->RecacheAggregatesFromResolvedWaves();
+		OwningCue->NotifyWaveReferenceResolved();
 	}
 }
 

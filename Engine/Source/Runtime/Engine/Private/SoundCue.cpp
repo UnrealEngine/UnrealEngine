@@ -30,7 +30,7 @@
 
 int32 USoundCue::CachedQualityLevel = -1;
 
-static bool GRefreshSoundCueWaveDependentAggregatesAtRuntime = false;
+static bool GRefreshSoundCueWaveDependentAggregatesAtRuntime = true;
 static FAutoConsoleVariableRef CVarRefreshSoundCueWaveDependentAggregatesAtRuntime(
 	TEXT("au.SoundCue.RefreshWaveDependentAggregatesAtRuntime"),
 	GRefreshSoundCueWaveDependentAggregatesAtRuntime,
@@ -97,6 +97,34 @@ void USoundCue::CacheAggregateValues()
 		bHasPlayWhenSilent = FirstNode->IsPlayWhenSilent();
 		bHasAttenuationNode = FirstNode->HasAttenuationNode();
 	}
+}
+
+void USoundCue::NotifyWaveReferenceResolved()
+{
+	if (!GRefreshSoundCueWaveDependentAggregatesAtRuntime || !FirstNode)
+	{
+		return;
+	}
+
+	// Every wave player notifies, and the refresh below walks the whole graph to decide whether the last
+	// reference has landed, so driving it per notification walks an N-wave cue's graph N times while loading.
+	if (bAggregateRefreshQueued.exchange(true))
+	{
+		return;
+	}
+
+	// Deferred rather than immediate: the waves of a loading cue resolve back to back within one loading
+	// tick, so by the time this runs the rest have arrived and the single walk sees a complete graph.
+	TWeakObjectPtr<USoundCue> WeakThis = MakeWeakObjectPtr(this);
+	AsyncTask(ENamedThreads::GameThread, [WeakThis]()
+	{
+		if (USoundCue* Cue = WeakThis.Get())
+		{
+			// Cleared first so a wave resolving after the walk below starts still queues a further pass.
+			Cue->bAggregateRefreshQueued.store(false);
+			Cue->RecacheAggregatesFromResolvedWaves();
+		}
+	});
 }
 
 void USoundCue::RecacheAggregatesFromResolvedWaves()
