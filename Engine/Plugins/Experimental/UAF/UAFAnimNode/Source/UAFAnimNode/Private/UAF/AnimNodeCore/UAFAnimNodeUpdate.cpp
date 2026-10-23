@@ -13,6 +13,7 @@
 #include "UAF/AnimOps/UAFSkipAnimOp.h"
 #include "UAF/ValueRuntime/InteropUtils.h"
 #include "UAF/ValueRuntime/ValueBundle.h"
+#include "UAFAssetInstance.h"
 
 #ifdef _MSC_VER
 	#pragma warning (push)
@@ -310,6 +311,28 @@ namespace UE::UAF
 		// Restore the parent's accumulated weight
 		// The memory for our entry will be reclaimed once the stack frame for the node that pushed it is popped
 		WeightStackTop = *WeightStackTop.PrevStackEntry;
+	}
+
+	bool FUAFAnimGraphUpdateContext::CanUseAsset(const UObject* Asset) const
+	{
+		if (Asset == nullptr)
+		{
+			return true;
+		}
+
+		// Each instance is hosted by the instance of the asset that uses it, so the host chain lists every asset in use
+		// above the current node
+		for (const FUAFAssetInstance* Instance = VariablesOwner; Instance != nullptr; Instance = Instance->GetHost())
+		{
+			if (Instance->GetAssetObject() == Asset)
+			{
+				UE_LOGF(LogAnimation, Warning, "'%ls' outputs a null pose because it is already in use higher in the graph. An asset cannot use itself, directly or through other assets.",
+					*GetPathNameSafe(Asset));
+				return false;
+			}
+		}
+
+		return true;
 	}
 
 	void FUAFAnimGraphUpdateContext::PushVariablesOwner(FUAFAssetInstance* InVariablesOwner)

@@ -31,7 +31,9 @@ FUAFStateTreeNode::FUAFStateTreeNode(FUAFAnimGraphUpdateContext& Context, const 
 {
 	InitializeAs<FUAFStateTreeNode>(Context);
 
-	StateTree = Asset ? Asset->StateTree : nullptr;
+	// A state can reference this state tree, and building it inside itself would recurse without end. Without a state
+	// tree to run, this node outputs a null pose.
+	StateTree = Asset && Context.CanUseAsset(Asset) ? Asset->StateTree : nullptr;
 
 	if (StateTree)
 	{
