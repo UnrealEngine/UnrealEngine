@@ -2462,19 +2462,30 @@ void UNetConnection::ReinjectDelayedPackets()
 		TGuardValue<bool> ReinjectingGuard(bIsReinjectingDelayedPackets, true);
 
 		uint32 NbReinjected(0);
+		// Set once a packet is held back: nothing behind it is reinjected this update, so packets stay in order.
+		bool bHoldingBack = false;
 		for (FDelayedIncomingPacket& DelayedPacket : DelayedIncomingPackets)
 		{
+			bool bReady = true;
 			if (DelayedPacket.ReinjectionFrameCount > 0)
 			{
 				if (DelayedPacket.ReinjectionFrameCount > 1)
 				{
 					DelayedPacket.ReinjectionFrameCount--;
-					break;
+					bReady = false;
 				}
-			}			
+			}
 			else if (DelayedPacket.ReinjectionTime > CurrentTime)
 			{
-				break;
+				bReady = false;
+			}
+
+			if (!bReady || bHoldingBack)
+			{
+				// Keep iterating so every frame-delayed packet counts down each frame, not only the head: with one packet
+				// received per frame, a delay of N frames would otherwise grow without bound.
+				bHoldingBack = true;
+				continue;
 			}
 
 			++NbReinjected;
@@ -5397,6 +5408,8 @@ void UNetConnection::Tick(float DeltaSeconds)
 #if DO_ENABLE_NET_TEST
 void UNetConnection::UpdateDelayedPackets(const double CurrentRealtimeSeconds)
 {
+	// Set once a packet is held back while packets must stay in order: nothing behind it is sent this update.
+	bool bHoldingBack = false;
 	for (int32 Index = 0; Index < Delayed.Num(); ++Index)
 	{
 		FDelayedPacket& Packet = Delayed[Index];
@@ -5418,15 +5431,17 @@ void UNetConnection::UpdateDelayedPackets(const double CurrentRealtimeSeconds)
 			bSendPacket = true;
 		}
 
-		if (bSendPacket)
+		if (bSendPacket && !bHoldingBack)
 		{
 			LowLevelSend((char*)&(Packet.Data[0]), Packet.SizeBits, Packet.Traits);
 			Packet.bSent = true;
 		}
 		else if (!bSendDelayedPacketsOutofOrder)
 		{
-			// Break now instead of continuing to iterate through the list. Otherwise it causes out of order packets due to the random variance added to each latency
-			break;
+			// Send nothing behind a held packet, otherwise the random variance added to each latency causes out of order
+			// packets. Keep iterating so every frame-delayed packet counts down each frame, not only the head: with one
+			// packet sent per frame, a delay of N frames would otherwise grow without bound.
+			bHoldingBack = true;
 		}
 	}
 
