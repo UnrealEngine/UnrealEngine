@@ -57,6 +57,7 @@
 #include "PrimitiveSceneDesc.h"
 #include "InstancedStaticMeshSceneProxyDesc.h"
 #include "LightSceneDesc.h"
+#include "LegacySceneProxyFactory.h"
 #include "ScenePrivate.h"
 #include "StaticMeshes/StaticMeshSceneExtension.h"
 #include "Velocity/VelocitySceneExtension.h"
@@ -750,6 +751,7 @@ FScene::FScene(UWorld* InWorld, bool bInRequiresHitProxies, bool bInIsEditorScen
 ,	DefaultMaxDistanceFieldOcclusionDistance(InWorld->GetWorldSettings()->DefaultMaxDistanceFieldOcclusionDistance)
 ,	GlobalDistanceFieldViewDistance(InWorld->GetWorldSettings()->GlobalDistanceFieldViewDistance)
 ,	DynamicIndirectShadowsSelfShadowingIntensity(FMath::Clamp(InWorld->GetWorldSettings()->DynamicIndirectShadowsSelfShadowingIntensity, 0.0f, 1.0f))
+,	LegacySceneProxyFactory(MakePimpl<FLegacySceneProxyFactory>())
 ,	PersistentViewStateDebugFlags(0)
 ,	NumVisibleLights_AnyThread(0)
 ,	NumEnabledSkylights_GameThread(0)
@@ -3171,6 +3173,11 @@ void FScene::BatchRemoveLights(TArrayView<FLightSceneDesc> InLights)
 				}
 			});
 	}
+}
+
+ILegacySceneProxyFactory* FScene::GetLegacySceneProxyFactory()
+{
+	return LegacySceneProxyFactory.Get();
 }
 
 void FScene::AddExponentialHeightFog(uint64 Id, const FExponentialHeightFogDynamicState& State)

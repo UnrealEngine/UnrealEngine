@@ -64,7 +64,6 @@
 #endif
 #include "OIT/OIT.h"
 #include "GPUScene.h"
-#include "LegacySceneProxyFactory.h"
 #include "RayTracingMeshDrawCommands.h"
 #include "TextureLayout.h"
 #include "PrimitiveSceneInfo.h"
@@ -192,6 +191,7 @@ class FScenePostUpdateChangeSet;
 struct FUpdateInstanceCommand;
 class FScenePrimitiveDataRenderer;
 class FSceneDataImpl;
+class FLegacySceneProxyFactory;
 
 /** Extern GPU stats (used in multiple modules) **/
 DECLARE_GPU_STAT_NAMED_EXTERN(ShadowProjection, TEXT("Shadow Projection"));
@@ -858,10 +858,7 @@ public:
 	virtual void BatchAddLights(TArrayView<FLightSceneDesc> InLights) override;
 	virtual void BatchAddInvisibleLights(TArrayView<FLightSceneDesc> InLights) override;
 	virtual void BatchRemoveLights(TArrayView<FLightSceneDesc> InLights) override;
-	virtual ILegacySceneProxyFactory* GetLegacySceneProxyFactory() override
-	{
-		return &LegacySceneProxyFactory;
-	}
+	virtual ILegacySceneProxyFactory* GetLegacySceneProxyFactory() override;
 	virtual void SetSkyLight(FSkyLightSceneProxy* Light) override;
 	virtual void DisableSkyLight(FSkyLightSceneProxy* Light) override;
 	virtual bool HasSkyLightRequiringLightingBuild() const override;
@@ -1436,7 +1433,7 @@ private:
 
 	FSceneLightInfoUpdates *SceneLightInfoUpdates;
 
-	FLegacySceneProxyFactory LegacySceneProxyFactory;
+	TPimplPtr<FLegacySceneProxyFactory> LegacySceneProxyFactory;
 
 	/** Bit mask of debug request flags for all the views in PersistentViewStateUniqueIDs. */
 	uint64 PersistentViewStateDebugFlags;
