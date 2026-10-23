@@ -1773,7 +1773,7 @@ void FSourceControlWindows::DisplayRevisionHistory( const TArray<FString>& InPac
 	}
 }
 
-bool FSourceControlWindows::DiffAgainstWorkspace(const FString& InFileName)
+static bool DiffAgainstWorkspaceImpl(const FString& InFileName, bool bRefreshTextFileState)
 {
 	FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools"));
 
@@ -1804,9 +1804,12 @@ bool FSourceControlWindows::DiffAgainstWorkspace(const FString& InFileName)
 		// Files carrying no asset (.verse, .ini, source files, ...) go to the user's configured text diff tool.
 		ISourceControlProvider& SourceControlProvider = ISourceControlModule::Get().GetProvider();
 
-		TSharedRef<FUpdateStatus, ESPMode::ThreadSafe> UpdateStatusOperation = ISourceControlOperation::Create<FUpdateStatus>();
-		UpdateStatusOperation->SetUpdateHistory(true);
-		SourceControlProvider.Execute(UpdateStatusOperation, InFileName);
+		if (bRefreshTextFileState)
+		{
+			TSharedRef<FUpdateStatus, ESPMode::ThreadSafe> UpdateStatusOperation = ISourceControlOperation::Create<FUpdateStatus>();
+			UpdateStatusOperation->SetUpdateHistory(true);
+			SourceControlProvider.Execute(UpdateStatusOperation, InFileName);
+		}
 
 		FSourceControlStatePtr FileState = SourceControlProvider.GetState(InFileName, EStateCacheUsage::Use);
 		if (FileState.IsValid() && FileState->GetHistorySize() > 0)
@@ -1824,6 +1827,16 @@ bool FSourceControlWindows::DiffAgainstWorkspace(const FString& InFileName)
 	}
 
 	return false;
+}
+
+bool FSourceControlWindows::DiffAgainstWorkspace(const FString& InFileName)
+{
+	return DiffAgainstWorkspaceImpl(InFileName, /*bRefreshTextFileState*/ true);
+}
+
+bool SSourceControlCommon::DiffAgainstWorkspaceUsingCachedState(const FString& InFileName)
+{
+	return DiffAgainstWorkspaceImpl(InFileName, /*bRefreshTextFileState*/ false);
 }
 
 bool FSourceControlWindows::DiffAgainstShelvedFile(const FSourceControlStateRef& InFileState)

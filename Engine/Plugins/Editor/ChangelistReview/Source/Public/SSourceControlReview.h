@@ -208,6 +208,11 @@ private:
 	FReply OnEnableCommentsButtonClicked();
 	EVisibility EnableCommentsButtonVisibility() const;
 
+	FReply OnDiffAllClicked();
+	bool CanDiffAll() const;
+	TSharedPtr<SWidget> OnOpenFileContextMenu();
+	void DiffFiles(const TArray<TSharedPtr<FChangelistFileData>>& InFiles);
+
 	TSharedRef<SWidget> MakeCLComboOption(TSharedPtr<SourceControlReview::FChangelistLightInfo>Item) const;
 	void OnCLComboSelection(TSharedPtr<SourceControlReview::FChangelistLightInfo> Item, ESelectInfo::Type SelectInfo) const;
 	void SaveCLHistory();

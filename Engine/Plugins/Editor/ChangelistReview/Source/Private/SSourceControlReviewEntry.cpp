@@ -236,62 +236,100 @@ static bool IsAssetPath(const FString& Path)
 	return Extension != EPackageExtension::Unspecified && Extension != EPackageExtension::Custom && Extension != EPackageExtension::EmptyString;
 }
 
-void SSourceControlReviewEntry::TryBindUAssetDiff()
+static FRevisionInfo GetReviewFileRevisionInfo(const SourceControlReview::FChangelistFileData& InFileData)
 {
-	UObject* ReviewAsset = nullptr;	
-	if (IsAssetPath(ChangelistFileData.ReviewFileTempPath))
+	FRevisionInfo ReviewFileRevisionInfo;
+	ReviewFileRevisionInfo.Changelist = InFileData.ChangelistNum;
+	ReviewFileRevisionInfo.Date = InFileData.ReviewFileDateTime;
+
+	if (InFileData.FileSourceControlAction == SourceControlReview::ESourceControlAction::Delete)
 	{
-		const FPackagePath ReviewFileTempPath = FPackagePath::FromLocalPath(ChangelistFileData.ReviewFileTempPath);
-		const FPackagePath AssetPath = FPackagePath::FromLocalPath(ChangelistFileData.AssetFilePath);
-		if (UPackage* ReviewFilePkg = DiffUtils::LoadPackageForDiff(ReviewFileTempPath, AssetPath))
-		{
-			ReviewAsset = FindObject<UObject>(ReviewFilePkg, *ChangelistFileData.AssetName);
-			if(ReviewAsset && ReviewAsset->IsA<UObjectRedirector>())
-			{
-				ReviewAsset = Cast<UObjectRedirector>(ReviewAsset)->DestinationObject;
-			}
-		}
+		// new revision for removed files don't exist
+		ReviewFileRevisionInfo.Revision = TEXT("Does Not Exist");
 	}
-	
-	UObject* PreviousAsset = nullptr;
-	if (IsAssetPath(ChangelistFileData.PreviousFileTempPath))
+	else if (InFileData.ChangelistState == SourceControlReview::EChangelistState::Pending)
 	{
-		const FPackagePath PreviousFileTempPath = FPackagePath::FromLocalPath(ChangelistFileData.PreviousFileTempPath);
-		const FPackagePath AssetPath = FPackagePath::FromLocalPath(ChangelistFileData.AssetFilePath);
-		if (UPackage* PreviousFilePkg = DiffUtils::LoadPackageForDiff(PreviousFileTempPath, AssetPath))
-		{
-			if (ChangelistFileData.PreviousAssetName.IsEmpty())
-			{
-				PreviousAsset = FindObject<UObject>(PreviousFilePkg, *ChangelistFileData.AssetName);
-			}
-			else
-			{
-				PreviousAsset = FindObject<UObject>(PreviousFilePkg, *ChangelistFileData.PreviousAssetName);
-			}
-		}
+		ReviewFileRevisionInfo.Revision = TEXT("Pending");
 	}
-	
-	if (!ReviewAsset && !PreviousAsset)
+	else
 	{
-		return;
+		ReviewFileRevisionInfo.Revision = InFileData.ReviewFileRevisionNum;
 	}
 
-	DiffMethod.BindLambda([this, PreviousAsset, ReviewAsset]
+	return ReviewFileRevisionInfo;
+}
+
+static FRevisionInfo GetPreviousFileRevisionInfo(const SourceControlReview::FChangelistFileData& InFileData)
+{
+	//We need to have valid revision data for some DiffAssets implementations (Although for now we don't have full data on previous file we are showing correct previous revision information)
+	FRevisionInfo PreviousFileRevisionInfo;
+	PreviousFileRevisionInfo.Changelist = InFileData.PreviousChangelistNum;
+	PreviousFileRevisionInfo.Date = InFileData.PreviousFileDateTime;
+	if (InFileData.FileSourceControlAction == SourceControlReview::ESourceControlAction::Add)
 	{
-		const UBlueprint* ReviewBlueprint = Cast<UBlueprint>(ReviewAsset);
-		const UBlueprint* PreviousBlueprint = Cast<UBlueprint>(PreviousAsset);
-		if ((ReviewBlueprint && !ReviewBlueprint->ParentClass) || (PreviousBlueprint && !PreviousBlueprint->ParentClass))
+		// previous revision for added files don't exist
+		PreviousFileRevisionInfo.Revision = TEXT("Does Not Exist");
+	}
+	else if (InFileData.PreviousFileRevisionNum.IsEmpty())
+	{
+		PreviousFileRevisionInfo.Revision = TEXT("0");
+	}
+	else
+	{
+		PreviousFileRevisionInfo.Revision = InFileData.PreviousFileRevisionNum;
+	}
+
+	return PreviousFileRevisionInfo;
+}
+
+/** Returns false if neither revision of the file loads as an asset. */
+static bool TryLoadAssetsForDiff(const SourceControlReview::FChangelistFileData& InFileData, UObject*& OutPreviousAsset, UObject*& OutReviewAsset)
+{
+	OutReviewAsset = nullptr;
+	if (IsAssetPath(InFileData.ReviewFileTempPath))
+	{
+		const FPackagePath ReviewFileTempPath = FPackagePath::FromLocalPath(InFileData.ReviewFileTempPath);
+		const FPackagePath AssetPath = FPackagePath::FromLocalPath(InFileData.AssetFilePath);
+		if (UPackage* ReviewFilePkg = DiffUtils::LoadPackageForDiff(ReviewFileTempPath, AssetPath))
 		{
-			FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("ChangelistNotFoundError", "This Blueprint is missing its parent class. Diff results may be incomplete.\n\nDo you need to load this file's plugin/module?\nFor more details, search 'Can't find file.' in the log"));
+			OutReviewAsset = FindObject<UObject>(ReviewFilePkg, *InFileData.AssetName);
+			if (OutReviewAsset && OutReviewAsset->IsA<UObjectRedirector>())
+			{
+				OutReviewAsset = Cast<UObjectRedirector>(OutReviewAsset)->DestinationObject;
+			}
 		}
-		
-		FAssetToolsModule::GetModule().Get().DiffAssets(
-			PreviousAsset,
-			ReviewAsset,
-			GetPreviousFileRevisionInfo(),
-			GetReviewFileRevisionInfo()
-		);
-	});
+	}
+
+	OutPreviousAsset = nullptr;
+	if (IsAssetPath(InFileData.PreviousFileTempPath))
+	{
+		const FPackagePath PreviousFileTempPath = FPackagePath::FromLocalPath(InFileData.PreviousFileTempPath);
+		const FPackagePath AssetPath = FPackagePath::FromLocalPath(InFileData.AssetFilePath);
+		if (UPackage* PreviousFilePkg = DiffUtils::LoadPackageForDiff(PreviousFileTempPath, AssetPath))
+		{
+			const FString& PreviousAssetName = InFileData.PreviousAssetName.IsEmpty() ? InFileData.AssetName : InFileData.PreviousAssetName;
+			OutPreviousAsset = FindObject<UObject>(PreviousFilePkg, *PreviousAssetName);
+		}
+	}
+
+	return OutPreviousAsset || OutReviewAsset;
+}
+
+static void DiffAssets(const SourceControlReview::FChangelistFileData& InFileData, UObject* InPreviousAsset, UObject* InReviewAsset)
+{
+	const UBlueprint* ReviewBlueprint = Cast<UBlueprint>(InReviewAsset);
+	const UBlueprint* PreviousBlueprint = Cast<UBlueprint>(InPreviousAsset);
+	if ((ReviewBlueprint && !ReviewBlueprint->ParentClass) || (PreviousBlueprint && !PreviousBlueprint->ParentClass))
+	{
+		FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("ChangelistNotFoundError", "This Blueprint is missing its parent class. Diff results may be incomplete.\n\nDo you need to load this file's plugin/module?\nFor more details, search 'Can't find file.' in the log"));
+	}
+
+	FAssetToolsModule::GetModule().Get().DiffAssets(
+		InPreviousAsset,
+		InReviewAsset,
+		GetPreviousFileRevisionInfo(InFileData),
+		GetReviewFileRevisionInfo(InFileData)
+	);
 }
 
 static FString MakeEmptyTempFile(const FString& AssetName, const FString& Revision)
@@ -301,75 +339,63 @@ static FString MakeEmptyTempFile(const FString& AssetName, const FString& Revisi
 	return Path;
 }
 
+static void DiffText(const SourceControlReview::FChangelistFileData& InFileData)
+{
+	const FString& DiffCommand = GetDefault<UEditorLoadingSavingSettings>()->TextDiffToolPath.FilePath;
+	const FAssetToolsModule& AssetToolsModule = FAssetToolsModule::GetModule();
+
+	FString OldFilePath = InFileData.PreviousFileTempPath;
+	FString NewFilePath = InFileData.ReviewFileTempPath;
+
+	// if this is an add or delete change, diff against an empty file
+	if (OldFilePath.IsEmpty())
+	{
+		const FString& PreviousAssetName = InFileData.PreviousAssetName.IsEmpty() ? InFileData.AssetName : InFileData.PreviousAssetName;
+		OldFilePath = MakeEmptyTempFile(PreviousAssetName, InFileData.PreviousFileRevisionNum);
+	}
+	if (NewFilePath.IsEmpty())
+	{
+		NewFilePath = MakeEmptyTempFile(InFileData.AssetName, InFileData.PreviousFileRevisionNum);
+	}
+
+	AssetToolsModule.Get().CreateDiffProcess(DiffCommand, OldFilePath, NewFilePath);
+}
+
+void SSourceControlReviewEntry::TryBindUAssetDiff()
+{
+	UObject* PreviousAsset = nullptr;
+	UObject* ReviewAsset = nullptr;
+	if (!TryLoadAssetsForDiff(ChangelistFileData, PreviousAsset, ReviewAsset))
+	{
+		return;
+	}
+
+	DiffMethod.BindLambda([this, PreviousAsset, ReviewAsset]
+	{
+		DiffAssets(ChangelistFileData, PreviousAsset, ReviewAsset);
+	});
+}
+
 void SSourceControlReviewEntry::TryBindTextDiff()
 {
 	DiffMethod.BindLambda([this]
 	{
-		const FString& DiffCommand = GetDefault<UEditorLoadingSavingSettings>()->TextDiffToolPath.FilePath;
-		const FAssetToolsModule& AssetToolsModule = FAssetToolsModule::GetModule();
-		
-		FString OldFilePath = ChangelistFileData.PreviousFileTempPath;
-		FString NewFilePath = ChangelistFileData.ReviewFileTempPath;
-
-		// if this is an add or delete change, diff against an empty file
-		if (OldFilePath.IsEmpty())
-		{
-			const FString& PreviousAssetName = ChangelistFileData.PreviousAssetName.IsEmpty() ? ChangelistFileData.AssetName : ChangelistFileData.PreviousAssetName;
-			OldFilePath = MakeEmptyTempFile(PreviousAssetName, ChangelistFileData.PreviousFileRevisionNum);
-		}
-		if (NewFilePath.IsEmpty())
-		{
-			NewFilePath = MakeEmptyTempFile(ChangelistFileData.AssetName, ChangelistFileData.PreviousFileRevisionNum);
-		}
-		
-		AssetToolsModule.Get().CreateDiffProcess(DiffCommand, OldFilePath, NewFilePath);
+		DiffText(ChangelistFileData);
 	});
 }
 
-FRevisionInfo SSourceControlReviewEntry::GetReviewFileRevisionInfo() const
+void SourceControlReview::DiffFile(const FChangelistFileData& InFileData)
 {
-	FRevisionInfo ReviewFileRevisionInfo;
-	ReviewFileRevisionInfo.Changelist = ChangelistFileData.ChangelistNum;
-	ReviewFileRevisionInfo.Date = ChangelistFileData.ReviewFileDateTime;
-
-	if (ChangelistFileData.FileSourceControlAction == ESourceControlAction::Delete)
+	UObject* PreviousAsset = nullptr;
+	UObject* ReviewAsset = nullptr;
+	if (TryLoadAssetsForDiff(InFileData, PreviousAsset, ReviewAsset))
 	{
-		// new revision for removed files don't exist
-		ReviewFileRevisionInfo.Revision = TEXT("Does Not Exist");
-	}
-	else if (ChangelistFileData.ChangelistState == EChangelistState::Pending)
-	{
-		ReviewFileRevisionInfo.Revision = TEXT("Pending");
+		DiffAssets(InFileData, PreviousAsset, ReviewAsset);
 	}
 	else
 	{
-		ReviewFileRevisionInfo.Revision = ChangelistFileData.ReviewFileRevisionNum;
+		DiffText(InFileData);
 	}
-
-	return ReviewFileRevisionInfo;
-}
-
-FRevisionInfo SSourceControlReviewEntry::GetPreviousFileRevisionInfo() const
-{
-	//We need to have valid revision data for some DiffAssets implementations (Although for now we don't have full data on previous file we are showing correct previous revision information)
-	FRevisionInfo PreviousFileRevisionInfo;
-	PreviousFileRevisionInfo.Changelist = ChangelistFileData.PreviousChangelistNum;
-	PreviousFileRevisionInfo.Date = ChangelistFileData.PreviousFileDateTime;
-	if (ChangelistFileData.FileSourceControlAction == ESourceControlAction::Add)
-	{
-		// previous revision for added files don't exist
-		PreviousFileRevisionInfo.Revision = TEXT("Does Not Exist");
-	}
-	else if (ChangelistFileData.PreviousFileRevisionNum.IsEmpty())
-	{
-		PreviousFileRevisionInfo.Revision = TEXT("0");
-	}
-	else
-	{
-		PreviousFileRevisionInfo.Revision = ChangelistFileData.PreviousFileRevisionNum;
-	}
-	
-	return PreviousFileRevisionInfo;
 }
 
 const FSlateBrush* SSourceControlReviewEntry::GetSourceControlIcon() const

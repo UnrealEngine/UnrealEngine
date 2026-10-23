@@ -176,10 +176,14 @@ private:
 	void OnRevert();
 	bool CanRevert();
 	void OnShelve();
+	void OnDiffAllFilesAgainstDepot();
+	bool CanDiffAllFilesAgainstDepot() const;
 
 	/** Changelist & shelved files operations */
 	void OnUnshelve();
 	void OnDeleteShelvedFiles();
+	void OnDiffAllShelvedFilesAgainstWorkspace();
+	bool CanDiffAllShelvedFilesAgainstWorkspace();
 
 	/** Files operations */
 	TValueOrError<void, void> TryMoveFiles();

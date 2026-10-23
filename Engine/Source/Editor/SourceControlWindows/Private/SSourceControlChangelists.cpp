@@ -28,6 +28,7 @@
 #include "SourceControlOperations.h"
 #include "SSourceControlChangelistRows.h"
 #include "SSourceControlDescription.h"
+#include "SourceControlBatchDiff.h"
 #include "SourceControlWindows.h"
 #include "SourceControlHelpers.h"
 #include "SourceControlFileStatusMonitor.h"
@@ -118,6 +119,72 @@ bool AnyUncontrolledChangelistContainsFilename(const FString& Filename)
 	}
 
 	return false;
+}
+
+enum class EDiffFilesMode : uint8
+{
+	AgainstDepot,
+	ShelvedAgainstWorkspace,
+};
+
+void DiffFiles(const TArray<FSourceControlStateRef>& InFileStates, EDiffFilesMode InMode)
+{
+	TArray<FSourceControlStateRef> DiffableFileStates;
+	DiffableFileStates.Reserve(InFileStates.Num());
+	for (const FSourceControlStateRef& FileState : InFileStates)
+	{
+		// Deletes have no local or shelved content. A local add has no depot revision, which only asset diffs handle (by showing the new asset alone).
+		const bool bIsTextFileAdd = InMode == EDiffFilesMode::AgainstDepot && FileState->IsAdded() && !FPackageName::IsPackageFilename(FileState->GetFilename());
+		if (!FileState->IsDeleted() && !bIsTextFileAdd)
+		{
+			DiffableFileStates.Add(FileState);
+		}
+	}
+
+	if (!UE::SourceControlWindows::ConfirmBatchedDiffs(DiffableFileStates.Num()))
+	{
+		return;
+	}
+
+	// Text diffs need each file's depot revision. Fetch them all at once instead of letting each diff query the provider.
+	TArray<FString> TextFilesToUpdate;
+	if (InMode == EDiffFilesMode::AgainstDepot)
+	{
+		for (const FSourceControlStateRef& FileState : DiffableFileStates)
+		{
+			if (!FPackageName::IsPackageFilename(FileState->GetFilename()))
+			{
+				TextFilesToUpdate.Add(FileState->GetFilename());
+			}
+		}
+	}
+
+	if (!TextFilesToUpdate.IsEmpty())
+	{
+		FScopedSlowTask SlowTask(1.f, LOCTEXT("SourceControl_DiffFiles_UpdateStatus", "Fetching depot revisions..."));
+		SlowTask.MakeDialogDelayed(0.5f);
+		SlowTask.EnterProgressFrame();
+
+		TSharedRef<FUpdateStatus, ESPMode::ThreadSafe> UpdateStatusOperation = ISourceControlOperation::Create<FUpdateStatus>();
+		UpdateStatusOperation->SetUpdateHistory(true);
+		ISourceControlModule::Get().GetProvider().Execute(UpdateStatusOperation, TextFilesToUpdate);
+	}
+
+	TArray<TFunction<bool()>> Diffs;
+	Diffs.Reserve(DiffableFileStates.Num());
+	for (const FSourceControlStateRef& FileState : DiffableFileStates)
+	{
+		if (InMode == EDiffFilesMode::AgainstDepot)
+		{
+			Diffs.Add([Filename = FileState->GetFilename()]() { return SSourceControlCommon::DiffAgainstWorkspaceUsingCachedState(Filename); });
+		}
+		else
+		{
+			Diffs.Add([FileState]() { return FSourceControlWindows::DiffAgainstShelvedFile(FileState); });
+		}
+	}
+
+	UE::SourceControlWindows::OpenBatchedDiffs(MoveTemp(Diffs), InFileStates.Num() - DiffableFileStates.Num());
 }
 
 /**
@@ -3119,30 +3186,68 @@ void SSourceControlChangelistsWidget::OnShowHistory()
 
 void SSourceControlChangelistsWidget::OnDiffAgainstDepot()
 {
-	TArray<FString> SelectedFiles = GetSelectedFiles();
-	if (SelectedFiles.Num() > 0)
+	TArray<FSourceControlStateRef> SelectedFileStates;
+	for (const TSharedPtr<IChangelistTreeItem>& Item : FileListView->GetSelectedItems())
 	{
-		FSourceControlWindows::DiffAgainstWorkspace(SelectedFiles[0]);
-	} 
+		if (Item->GetTreeItemType() == IChangelistTreeItem::File)
+		{
+			SelectedFileStates.Add(StaticCastSharedPtr<FFileTreeItem>(Item)->FileState);
+		}
+	}
+
+	DiffFiles(SelectedFileStates, EDiffFilesMode::AgainstDepot);
 }
 
 bool SSourceControlChangelistsWidget::CanDiffAgainstDepot()
 {
-	return FileListView->GetNumItemsSelected() == 1 && HasFilesSelected();
+	return HasFilesSelected();
 }
 
 void SSourceControlChangelistsWidget::OnDiffAgainstWorkspace()
 {
-	if (GetSelectedShelvedFiles().Num() > 0)
+	TArray<FSourceControlStateRef> SelectedShelvedFileStates;
+	for (const TSharedPtr<IChangelistTreeItem>& Item : FileListView->GetSelectedItems())
 	{
-		FSourceControlStateRef FileState = StaticCastSharedPtr<FShelvedFileTreeItem>(FileListView->GetSelectedItems()[0])->FileState;
-		FSourceControlWindows::DiffAgainstShelvedFile(FileState);
+		if (Item->GetTreeItemType() == IChangelistTreeItem::ShelvedFile)
+		{
+			SelectedShelvedFileStates.Add(StaticCastSharedPtr<FShelvedFileTreeItem>(Item)->FileState);
+		}
 	}
+
+	DiffFiles(SelectedShelvedFileStates, EDiffFilesMode::ShelvedAgainstWorkspace);
 }
 
 bool SSourceControlChangelistsWidget::CanDiffAgainstWorkspace()
 {
-	return FileListView->GetNumItemsSelected() == 1 && HasShelvedFilesSelected();
+	return HasShelvedFilesSelected();
+}
+
+void SSourceControlChangelistsWidget::OnDiffAllFilesAgainstDepot()
+{
+	if (FSourceControlChangelistStatePtr ChangelistState = GetCurrentChangelistState())
+	{
+		DiffFiles(ChangelistState->GetFilesStates(), EDiffFilesMode::AgainstDepot);
+	}
+}
+
+bool SSourceControlChangelistsWidget::CanDiffAllFilesAgainstDepot() const
+{
+	FSourceControlChangelistStatePtr ChangelistState = GetCurrentChangelistState();
+	return ChangelistState.IsValid() && ChangelistState->GetFilesStatesNum() > 0;
+}
+
+void SSourceControlChangelistsWidget::OnDiffAllShelvedFilesAgainstWorkspace()
+{
+	if (FSourceControlChangelistStatePtr ChangelistState = GetChangelistStateFromSelection())
+	{
+		DiffFiles(ChangelistState->GetShelvedFilesStates(), EDiffFilesMode::ShelvedAgainstWorkspace);
+	}
+}
+
+bool SSourceControlChangelistsWidget::CanDiffAllShelvedFilesAgainstWorkspace()
+{
+	FSourceControlChangelistStatePtr ChangelistState = GetChangelistStateFromSelection();
+	return ChangelistState.IsValid() && ChangelistState->GetShelvedFilesStatesNum() > 0;
 }
 
 void SSourceControlChangelistsWidget::OnSaveAssetsInChangelist()
@@ -3368,6 +3473,15 @@ TSharedPtr<SWidget> SSourceControlChangelistsWidget::OnOpenContextMenu()
 			FUIAction(
 				FExecuteAction::CreateSP(this, &SSourceControlChangelistsWidget::OnRevertUnchanged),
 				FCanExecuteAction::CreateSP(this, &SSourceControlChangelistsWidget::CanRevertUnchanged)));
+
+		Section.AddMenuEntry(
+			"DiffAllFilesAgainstDepot",
+			LOCTEXT("SourceControl_DiffAllFilesAgainstDepot", "Diff All Files Against Depot..."),
+			LOCTEXT("SourceControl_DiffAllFilesAgainstDepot_Tooltip", "Diff every local file in the changelist against its depot revision."),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateSP(this, &SSourceControlChangelistsWidget::OnDiffAllFilesAgainstDepot),
+				FCanExecuteAction::CreateSP(this, &SSourceControlChangelistsWidget::CanDiffAllFilesAgainstDepot)));
 	}
 
 	if (bHasSelectedChangelist || bHasSelectedUncontrolledChangelist)
@@ -3413,6 +3527,18 @@ TSharedPtr<SWidget> SSourceControlChangelistsWidget::OnOpenContextMenu()
 			FUIAction(FExecuteAction::CreateSP(this, &SSourceControlChangelistsWidget::OnDeleteShelvedFiles)));
 	}
 
+	if (bHasSelectedShelvedChangelistNode)
+	{
+		Section.AddMenuEntry(
+			"DiffAllShelvedFilesAgainstWorkspace",
+			LOCTEXT("SourceControl_DiffAllShelvedFilesAgainstWorkspace", "Diff All Shelved Files Against Workspace..."),
+			LOCTEXT("SourceControl_DiffAllShelvedFilesAgainstWorkspace_Tooltip", "Diff every shelved file in the changelist against the (local) workspace file."),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateSP(this, &SSourceControlChangelistsWidget::OnDiffAllShelvedFilesAgainstWorkspace),
+				FCanExecuteAction::CreateSP(this, &SSourceControlChangelistsWidget::CanDiffAllShelvedFilesAgainstWorkspace)));
+	}
+
 	// Shelved files-only operations
 	if (bHasSelectedShelvedFiles)
 	{
@@ -3420,7 +3546,7 @@ TSharedPtr<SWidget> SSourceControlChangelistsWidget::OnOpenContextMenu()
 		Section.AddMenuEntry(
 			"DiffAgainstWorkspace",
 			LOCTEXT("SourceControl_DiffAgainstWorkspace", "Diff Against Workspace Files..."),
-			LOCTEXT("SourceControl_DiffAgainstWorkspace_Tooltip", "Diff shelved file against the (local) workspace file"),
+			LOCTEXT("SourceControl_DiffAgainstWorkspace_Tooltip", "Diff the selected shelved files against the (local) workspace files."),
 			FSlateIcon(),
 			FUIAction(
 				FExecuteAction::CreateSP(this, &SSourceControlChangelistsWidget::OnDiffAgainstWorkspace),

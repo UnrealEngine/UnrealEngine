@@ -12,6 +12,12 @@ struct FRevisionInfo;
 
 class SImage;
 
+namespace SourceControlReview
+{
+	/** Opens the file's diff: the asset diff when either revision loads as an asset, otherwise the external text diff tool. */
+	void DiffFile(const FChangelistFileData& InFileData);
+}
+
 class SSourceControlReviewEntry : public SMultiColumnTableRow<TSharedPtr<SourceControlReview::FChangelistFileData>>
 {
 public:
@@ -75,16 +81,6 @@ private:
 	 * Runs logic to do the diff for text based objects
 	 */
 	void TryBindTextDiff();
-
-	/**
-	 * Gets revision information for review file
-	 */
-	FRevisionInfo GetReviewFileRevisionInfo() const;
-
-	/**
-	 * Gets revision information for previous file (Currently Limited to only revision num)
-	 */
-	FRevisionInfo GetPreviousFileRevisionInfo() const;
 
 	/**
 	 * return an icon reflecting this entry's source control action (i.e. add, edit, delete, etc...)

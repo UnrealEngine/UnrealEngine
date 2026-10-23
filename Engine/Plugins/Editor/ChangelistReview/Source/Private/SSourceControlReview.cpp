@@ -5,12 +5,15 @@
 #include "AssetRegistry/AssetData.h"
 #include "ClassIconFinder.h"
 #include "FSwarmCommentsAPI.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/Views/TableViewMetadata.h"
 #include "ISourceControlModule.h"
+#include "SourceControlBatchDiff.h"
 #include "SourceControlOperations.h"
 #include "SSourceControlReviewEntry.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "Styling/AppStyle.h"
 #include "Styling/StarshipCoreStyle.h"
 #include "Widgets/Input/SMultiLineEditableTextBox.h"
 #include "Widgets/Input/SEditableTextBox.h"
@@ -171,6 +174,21 @@ void SSourceControlReview::Construct(const FArguments& InArgs)
 							.Font(FStyleFonts::Get().Normal)
 						]
 					]
+					+SHorizontalBox::Slot()
+					.VAlign(VAlign_Center)
+					.AutoWidth()
+					[
+						SNew(SButton)
+						.HAlign(HAlign_Center)
+						.IsEnabled(this, &SSourceControlReview::CanDiffAll)
+						.OnClicked(this, &SSourceControlReview::OnDiffAllClicked)
+						.ToolTipText(LOCTEXT("DiffAllTooltip", "Diff every file in the changelist against its previous revision"))
+						[
+							SNew(STextBlock)
+							.Text(LOCTEXT("DiffAll", "Diff All"))
+							.Font(FStyleFonts::Get().Normal)
+						]
+					]
 				]
 
 				// Author
@@ -265,6 +283,7 @@ void SSourceControlReview::Construct(const FArguments& InArgs)
 				SAssignNew(ChangelistEntriesWidget, SListView<TSharedPtr<FChangelistFileData>>)
 				.ListItemsSource(&ChangelistFiles)
 				.OnGenerateRow(this, &SSourceControlReview::OnGenerateFileRow)
+				.OnContextMenuOpening(this, &SSourceControlReview::OnOpenFileContextMenu)
 				.HeaderRow(
 					SNew(SHeaderRow)
 					+HeaderColumn(ColumnIds::Status)
@@ -1105,6 +1124,63 @@ void SSourceControlReview::SetChangelistInfo(const TMap<FString, FString>& InCha
 	CurrentChangelistInfo.Status = FText::FromString(InChangelistRecord[ReviewHelpers::ChangelistStatusKey]);
 	CurrentChangelistInfo.SharedPath = FText::FromString(GetSharedBranchPath(InChangelistRecord));
 	CurrentChangelistInfo.ChangelistNum = ChangelistNum;
+}
+
+FReply SSourceControlReview::OnDiffAllClicked()
+{
+	DiffFiles(ChangelistFiles);
+	return FReply::Handled();
+}
+
+bool SSourceControlReview::CanDiffAll() const
+{
+	return !IsLoading() && !ChangelistFiles.IsEmpty();
+}
+
+TSharedPtr<SWidget> SSourceControlReview::OnOpenFileContextMenu()
+{
+	TArray<TSharedPtr<FChangelistFileData>> SelectedFiles = ChangelistEntriesWidget->GetSelectedItems();
+	if (SelectedFiles.IsEmpty())
+	{
+		return nullptr;
+	}
+
+	FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection*/ true, nullptr);
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("DiffSelected", "Diff Selected"),
+		LOCTEXT("DiffSelectedTooltip", "Diff each selected file against its previous revision"),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "SourceControl.Actions.Diff"),
+		FUIAction(FExecuteAction::CreateSPLambda(this, [this, SelectedFiles = MoveTemp(SelectedFiles)]()
+		{
+			DiffFiles(SelectedFiles);
+		})));
+
+	return MenuBuilder.MakeWidget();
+}
+
+void SSourceControlReview::DiffFiles(const TArray<TSharedPtr<FChangelistFileData>>& InFiles)
+{
+	if (!UE::SourceControlWindows::ConfirmBatchedDiffs(InFiles.Num()))
+	{
+		return;
+	}
+
+	// Copy the file data so the diffs still open if the window is closed or loads another changelist meanwhile.
+	TArray<TFunction<bool()>> Diffs;
+	Diffs.Reserve(InFiles.Num());
+	for (const TSharedPtr<FChangelistFileData>& File : InFiles)
+	{
+		if (File.IsValid())
+		{
+			Diffs.Add([FileData = *File]()
+			{
+				SourceControlReview::DiffFile(FileData);
+				return true;
+			});
+		}
+	}
+
+	UE::SourceControlWindows::OpenBatchedDiffs(MoveTemp(Diffs));
 }
 
 TSharedRef<ITableRow> SSourceControlReview::OnGenerateFileRow(TSharedPtr<FChangelistFileData> FileData, const TSharedRef<STableViewBase>& Table) const

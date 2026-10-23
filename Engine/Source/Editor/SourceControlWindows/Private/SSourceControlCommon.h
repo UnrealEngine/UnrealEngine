@@ -454,6 +454,12 @@ namespace SSourceControlCommon
 
 	/** Builds a context menu holding the copy paths section. */
 	TSharedPtr<SWidget> MakeCopyPathsContextMenu(FName MenuName, const TArray<TSharedPtr<IChangelistTreeItem>>& InSelectedItems);
+
+	/**
+	 * Same as FSourceControlWindows::DiffAgainstWorkspace(), but text files use the cached state instead of querying the provider.
+	 * When diffing several files, refresh their history with a single FUpdateStatus beforehand.
+	 */
+	bool DiffAgainstWorkspaceUsingCachedState(const FString& InFileName);
 }
 
 

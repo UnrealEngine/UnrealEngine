@@ -27,6 +27,7 @@ public class ChangelistReview : ModuleRules
 				"EditorStyle",
 				"ToolMenus",
 				"SourceControl",
+				"SourceControlWindows",
 				"InputCore",
 				"HTTP",
 				"Json"
