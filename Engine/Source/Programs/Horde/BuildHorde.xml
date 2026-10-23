@@ -187,6 +187,7 @@
 			<Copy From="$(RootDir)/Engine/Build/Build.version" To="$(ServerToolsStagingDir_UnrealToolbox)/Build/Build.version" Overwrite="true" ErrorIfNotFound="true"/>
 			<WriteTextFile File="$(ServerToolsStagingDir_UnrealToolbox)/Version.json" Text="{ &quot;version&quot;: &quot;$(InformationalVersion)&quot; }"/>
 			<Sign Files="$(ServerToolsStagingDir_UnrealToolbox)/UnrealToolbox*.exe;$(ServerToolsStagingDir_UnrealToolbox)/UnrealToolbox*.dll;$(ServerToolsStagingDir_UnrealToolbox)/EpicGames.*.dll" If="'$(SignOutputs)' == 'true'"/>
+			<Sign Files="$(ServerToolsStagingDir_UnrealToolbox)/cli/UnrealToolbox*.exe;$(ServerToolsStagingDir_UnrealToolbox)/cli/UnrealToolbox*.dll;$(ServerToolsStagingDir_UnrealToolbox)/cli/EpicGames.*.dll" If="'$(SignOutputs)' == 'true'"/>
 			<Tag Files="$(ServerToolsStagingDir_UnrealToolbox)/..." With="#UnrealToolboxFiles"/>
 		</Node>
 		<Node Name="Build UnrealToolbox Pre-Release" Requires="Build UnrealToolbox" Produces="#UnrealToolboxPreReleaseFiles">
