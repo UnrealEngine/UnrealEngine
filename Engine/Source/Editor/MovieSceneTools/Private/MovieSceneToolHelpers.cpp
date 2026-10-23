@@ -70,6 +70,7 @@
 #include "Serialization/ObjectWriter.h"
 #include "Serialization/ObjectReader.h"
 #include "AnimationRecorder.h"
+#include "Algo/StableSort.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "ILiveLinkClient.h"
 #include "LiveLinkPresetTypes.h"
@@ -4418,6 +4419,63 @@ static void TickLiveLink(ILiveLinkClient* LiveLinkClient, TMap<FGuid, ELiveLinkS
 	}
 }
 
+static int32 GetAttachDepth(const USceneComponent* Component)
+{
+	int32 Depth = 0;
+	for (const USceneComponent* Parent = Component->GetAttachParent(); Parent; Parent = Parent->GetAttachParent())
+	{
+		++Depth;
+	}
+	return Depth;
+}
+
+// Gathers the skeletal mesh components that need ticking for the export, ordered so that attach parents come before their children.
+// Parents have to be ticked too, otherwise a world space recording reads a stale parent transform for every frame after the first.
+static void GatherSkelMeshCompsToTick(USkeletalMeshComponent* InSkelMeshComp, bool bEvaluateAllSkeletalMeshComponents, TArray<USkeletalMeshComponent*>& OutSkelMeshComps)
+{
+	OutSkelMeshComps.Reset();
+
+	auto AddActorSkelMeshComps = [&OutSkelMeshComps](const AActor* Actor)
+	{
+		TArray<USkeletalMeshComponent*> ActorSkelMeshComps;
+		Actor->GetComponents(ActorSkelMeshComps, false);
+		for (USkeletalMeshComponent* ActorSkelMeshComp : ActorSkelMeshComps)
+		{
+			OutSkelMeshComps.AddUnique(ActorSkelMeshComp);
+		}
+	};
+
+	OutSkelMeshComps.Add(InSkelMeshComp);
+	if (bEvaluateAllSkeletalMeshComponents)
+	{
+		if (const AActor* Actor = InSkelMeshComp->GetTypedOuter<AActor>())
+		{
+			AddActorSkelMeshComps(Actor);
+		}
+	}
+
+	// The attach chain also crosses actors, which covers attach tracks and attached parent actors.
+	for (USceneComponent* Parent = InSkelMeshComp->GetAttachParent(); Parent; Parent = Parent->GetAttachParent())
+	{
+		if (USkeletalMeshComponent* ParentSkelMeshComp = Cast<USkeletalMeshComponent>(Parent))
+		{
+			OutSkelMeshComps.AddUnique(ParentSkelMeshComp);
+		}
+		if (bEvaluateAllSkeletalMeshComponents)
+		{
+			if (const AActor* ParentActor = Parent->GetTypedOuter<AActor>())
+			{
+				AddActorSkelMeshComps(ParentActor);
+			}
+		}
+	}
+
+	Algo::StableSortBy(OutSkelMeshComps, [](const USkeletalMeshComponent* SkelMeshComp)
+	{
+		return GetAttachDepth(SkelMeshComp);
+	});
+}
+
 static void TickFrame(const FFrameNumber& FrameNumber,float DeltaTime, UMovieScene* MovieScene, UnFbx::FLevelSequenceAnimTrackAdapter& AnimTrackAdapter,
 	const TArray<IMovieSceneToolsAnimationBakeHelper*>& BakeHelpers, const TArray< USkeletalMeshComponent*>& SkelMeshComps, 
 	ILiveLinkClient* LiveLinkClient, TMap<FGuid, ELiveLinkSourceMode>& SourceAndMode)
@@ -4485,17 +4543,13 @@ bool MovieSceneToolHelpers::BakeToSkelMeshToCallbacks(const FAnimExportSequenceP
 		UE_LOGF(LogMovieScene, Warning, " MovieSceneToolHelpers::BakeToSkelMesh functions require a valid AnimSeqExportOption");
 		return false;
 	}
-	if (ExportOptions->bEvaluateAllSkeletalMeshComponents)
+	GatherSkelMeshCompsToTick(InSkelMeshComp, ExportOptions->bEvaluateAllSkeletalMeshComponents, SkelMeshComps);
+
+	// TickFrame forces LOD 1 on every component, but FAnimRecorderInstance only restores the recorded one.
+	TMap<TWeakObjectPtr<USkeletalMeshComponent>, int32> CachedForcedLODs;
+	for (USkeletalMeshComponent* SkelMeshComp : SkelMeshComps)
 	{
-		AActor* Actor = InSkelMeshComp->GetTypedOuter<AActor>();
-		if (Actor)
-		{
-			Actor->GetComponents(SkelMeshComps, false);
-		}
-	}
-	else
-	{
-		SkelMeshComps.Add(InSkelMeshComp);
+		CachedForcedLODs.Add(SkelMeshComp, SkelMeshComp->GetForcedLOD());
 	}
 	//if we have no allocated bone space transforms something wrong so try to recalc them,only need to do this on the recorded skelmesh
 	if (InSkelMeshComp->GetBoneSpaceTransforms().Num() <= 0)
@@ -4607,6 +4661,14 @@ bool MovieSceneToolHelpers::BakeToSkelMeshToCallbacks(const FAnimExportSequenceP
 		}
 	}
 	EndCallback.ExecuteIfBound();
+
+	for (const TPair<TWeakObjectPtr<USkeletalMeshComponent>, int32>& CachedForcedLOD : CachedForcedLODs)
+	{
+		if (USkeletalMeshComponent* SkelMeshComp = CachedForcedLOD.Key.Get())
+		{
+			SkelMeshComp->SetForcedLOD(CachedForcedLOD.Value);
+		}
+	}
 
 	//now do any sequencer live link cleanup
 	if (LiveLinkClient)
