@@ -122,4 +122,16 @@ namespace UE::UAF::ControlRig::Utils
 		}
 		return Registry->RegisterDataSource(URigVMWorldTransformDataSource::Key, WorldTransformDataSource);
 	}
+
+	FTransform GetMeshTransform(FAnimNextModuleInstance* ModuleInstance, const USceneComponent* FallbackMeshComponent)
+	{
+		if (ModuleInstance != nullptr)
+		{
+			if (const FUAFMeshTransformComponent* MeshTransformComponent = ModuleInstance->TryGetComponent<FUAFMeshTransformComponent>())
+			{
+				return MeshTransformComponent->GetMeshTransform();
+			}
+		}
+		return FallbackMeshComponent != nullptr ? FallbackMeshComponent->GetComponentTransform() : FTransform::Identity;
+	}
 }

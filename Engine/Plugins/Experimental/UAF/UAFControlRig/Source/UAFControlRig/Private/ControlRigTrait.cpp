@@ -787,10 +787,8 @@ void TControlRigTraitBase<TSharedData>::PostEvaluate(FEvaluateTraversalContext& 
 		{
 			// The transform is used by the task to "transform" the debug drawings inside Control Rig
 #if UE_ENABLE_DEBUG_DRAWING
-			if (const USkeletalMeshComponent* BindableObject = FInstanceData::GetBindableObject(Context))
-			{
-				InstanceData->EvaluationTask->SetComponentTransform(BindableObject->GetComponentTransform());
-			}
+			FAnimNextModuleInstance* ModuleInstance = Context.GetRootGraphInstance().GetModuleInstance();
+			InstanceData->EvaluationTask->SetComponentTransform(ControlRig::Utils::GetMeshTransform(ModuleInstance, FInstanceData::GetBindableObject(Context)));
 #endif
 
 			Context.AppendTaskPtr(InstanceData->EvaluationTask);

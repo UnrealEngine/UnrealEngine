@@ -2,7 +2,10 @@
 
 #pragma once
 
+#include "Math/MathFwd.h"
+
 class UControlRig;
+class USceneComponent;
 class USkeleton;
 struct FAnimNextModuleInstance;
 struct FControlRigAssetStrongReference;
@@ -36,4 +39,9 @@ namespace UE::UAF::ControlRig::Utils
 
 	// Host pushes the transform into the data source each frame.
 	bool TryRegisterOwnerWorldTransform(UControlRig* ControlRig, FAnimNextModuleInstance* ModuleInstance);
+
+	// The world transform of the mesh that the rig drives, from the module's FUAFMeshTransformComponent.
+	// Verse-entity hosts have no mesh component, and that component is their only source. A module without
+	// it falls back to FallbackMeshComponent, or to identity when that is null too.
+	FTransform GetMeshTransform(FAnimNextModuleInstance* ModuleInstance, const USceneComponent* FallbackMeshComponent);
 }

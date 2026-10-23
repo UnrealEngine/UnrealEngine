@@ -10,6 +10,10 @@
 #include "ControlRigObjectBinding.h"
 #include "Graph/UAFSystemOutputComponent.h"
 #include "Misc/ScopeExit.h"
+#include "Module/AnimNextModule.h"
+#include "Module/AnimNextModuleInitMethod.h"
+#include "Module/AnimNextModuleInstance.h"
+#include "Module/UAFMeshTransformComponent.h"
 #include "UAFControlRigTestUtils.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeReferenceCollector.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
@@ -244,3 +248,112 @@ TEST_CASE("FUAFControlRig.KeepsAPoseOnTheStackForTheRigToWrite", "[UAF][UAFContr
 		CHECK_EQUAL(NumPosesOnStack, 1);
 	}
 }
+
+#if UE_ENABLE_DEBUG_DRAWING
+/**
+ * The AnimOp multiplies each rig debug draw instruction by its component transform.
+ * A Verse entity has no skeletal mesh component, and its world transform reaches UAF only through
+ * FUAFMeshTransformComponent. The node read the transform from the mesh component only, so it stayed at
+ * identity and every debug draw was offset by the entity world transform.
+ */
+TEST_CASE("FUAFControlRig.DebugDrawUsesTheMeshTransformComponent", "[UAF][UAFControlRig][unit][MustPass]")
+{
+	using namespace UE::UAF;
+
+	TStrongObjectPtr<UPackage> HostObject(CreatePackage(TEXT("/Temp/UAFControlRigNodeTests_DebugDrawMeshTransform")));
+	REQUIRE_MESSAGE("Failed to create host object", HostObject.IsValid());
+
+	UUAFSystem* SystemAsset = NewObject<UUAFSystem>(GetTransientPackage());
+	REQUIRE_MESSAGE("Failed to create system asset", SystemAsset != nullptr);
+
+	// Skip Initialize(): the node reads the module components only
+	TSharedPtr<FAnimNextModuleInstance> ModuleInstance = MakeShared<FAnimNextModuleInstance>(SystemAsset, HostObject.Get(), EAnimNextModuleInitMethod::None);
+
+	// Stands in for FEntityWorldTransformModuleComponent, which pushes the entity transform each tick.
+	// The module has no FUAFSystemOutputComponent, so the node finds no skeletal mesh component
+	const FTransform MeshTransform(FQuat(FVector::UpVector, 0.5), FVector(100.0, 200.0, 300.0), FVector(2.0));
+	ModuleInstance->GetOrAddComponent<FUAFMeshTransformComponent>().SetMeshTransform(MeshTransform);
+
+	FUAFControlRigDesc Desc;
+	Desc.SetControlRigReference(FControlRigAssetStrongReference(TSubclassOf<UControlRig>(UControlRig::StaticClass())));
+
+	FUAFAnimNodeReferenceCollector GCReferences;
+	FUAFAnimNodePtr Node;
+
+	{
+		FUAFAnimGraphUpdateContext Context(HostObject.Get(), ModuleInstance.Get(), GCReferences, 0.0f);
+		Node = Desc.CreateInstance(Context);
+	}
+
+	// Also runs when a REQUIRE fails: releasing the last reference outside a live update context asserts
+	ON_SCOPE_EXIT
+	{
+		FUAFAnimGraphUpdateContext Context(HostObject.Get(), ModuleInstance.Get(), GCReferences, 0.0f);
+		Node = nullptr;
+	};
+
+	REQUIRE_MESSAGE("Control rig node should have been created", Node.GetReference() != nullptr);
+
+	{
+		FUAFAnimGraphUpdateContext Context(HostObject.Get(), ModuleInstance.Get(), GCReferences, 0.0f);
+		const TArray<FUAFAnimOp*> AnimOps = UpdateGraph(Context, *Node);
+		REQUIRE_FALSE(AnimOps.IsEmpty());
+		REQUIRE(AnimOps.Last()->GetStruct() == FUAFControlRigAnimOp::StaticStruct());
+
+		const FUAFControlRigAnimOp* AnimOp = static_cast<const FUAFControlRigAnimOp*>(AnimOps.Last());
+		CHECK_MESSAGE("Debug draws should use the mesh transform from FUAFMeshTransformComponent", AnimOp->GetComponentTransform().Equals(MeshTransform));
+	}
+}
+
+/**
+ * A host without FUAFMeshTransformComponent still gets its debug draws placed on the skeletal mesh component.
+ */
+TEST_CASE("FUAFControlRig.DebugDrawFallsBackToTheMeshComponent", "[UAF][UAFControlRig][unit][MustPass]")
+{
+	using namespace UE::UAF;
+
+	TStrongObjectPtr<UPackage> HostObject(CreatePackage(TEXT("/Temp/UAFControlRigNodeTests_DebugDrawMeshComponent")));
+	REQUIRE_MESSAGE("Failed to create host object", HostObject.IsValid());
+
+	TStrongObjectPtr<USkeletalMeshComponent> MeshComponent(NewObject<USkeletalMeshComponent>(GetTransientPackage(), USkeletalMeshComponent::StaticClass(), TEXT("TestMeshComponentDebugDraw"), RF_Transient));
+	REQUIRE_MESSAGE("Failed to create skeletal mesh component", MeshComponent.IsValid());
+
+	// The component is not registered, so set its world transform directly
+	const FTransform MeshTransform(FQuat(FVector::ForwardVector, 0.25), FVector(-50.0, 10.0, 75.0), FVector(1.5));
+	MeshComponent->SetComponentToWorld(MeshTransform);
+
+	// A plain asset instance is not a module instance, so the node finds no FUAFMeshTransformComponent
+	FUAFAssetInstance AssetInstance;
+	Tests::FUAFControlRigNodeTests::SetSkeletalMeshComponent(AssetInstance.GetOrAddComponent<FUAFSystemOutputComponent>(), MeshComponent.Get());
+
+	FUAFControlRigDesc Desc;
+	Desc.SetControlRigReference(FControlRigAssetStrongReference(TSubclassOf<UControlRig>(UControlRig::StaticClass())));
+
+	FUAFAnimNodeReferenceCollector GCReferences;
+	FUAFAnimNodePtr Node;
+
+	{
+		FUAFAnimGraphUpdateContext Context(HostObject.Get(), &AssetInstance, GCReferences, 0.0f);
+		Node = Desc.CreateInstance(Context);
+	}
+
+	// Also runs when a REQUIRE fails: releasing the last reference outside a live update context asserts
+	ON_SCOPE_EXIT
+	{
+		FUAFAnimGraphUpdateContext Context(HostObject.Get(), &AssetInstance, GCReferences, 0.0f);
+		Node = nullptr;
+	};
+
+	REQUIRE_MESSAGE("Control rig node should have been created", Node.GetReference() != nullptr);
+
+	{
+		FUAFAnimGraphUpdateContext Context(HostObject.Get(), &AssetInstance, GCReferences, 0.0f);
+		const TArray<FUAFAnimOp*> AnimOps = UpdateGraph(Context, *Node);
+		REQUIRE_FALSE(AnimOps.IsEmpty());
+		REQUIRE(AnimOps.Last()->GetStruct() == FUAFControlRigAnimOp::StaticStruct());
+
+		const FUAFControlRigAnimOp* AnimOp = static_cast<const FUAFControlRigAnimOp*>(AnimOps.Last());
+		CHECK_MESSAGE("Debug draws should use the skeletal mesh component transform", AnimOp->GetComponentTransform().Equals(MeshTransform));
+	}
+}
+#endif
