@@ -869,6 +869,15 @@ namespace UnrealBuildTool
 		public bool bBuildAllModules { get; set; }
 
 		/// <summary>
+		/// Write module manifests, and the class manifests beside them, that list only the modules this build produces, instead
+		/// of also keeping the modules that the existing manifests list. Unless Build.version or bFormalBuild fixes the build ID,
+		/// the build also gets a new build ID, so the engine ignores any manifest of the target that this build does not write.
+		/// Not valid for a non-program target with a shared build environment, whose manifests also list other targets' modules.
+		/// </summary>
+		[CommandLine("-ReplaceModuleManifests")]
+		public bool bReplaceModuleManifests { get; set; }
+
+		/// <summary>
 		/// Set this to reference a VSTest run settings file from generated projects.
 		/// </summary>
 		public FileReference? VSTestRunSettingsFile { get; set; }

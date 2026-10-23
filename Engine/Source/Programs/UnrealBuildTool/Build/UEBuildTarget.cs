@@ -1977,6 +1977,10 @@ namespace UnrealBuildTool
 				else
 				{
 					AppName = Rules.SharedEnvironmentBaseTargetName ?? GetAppNameForTargetType(Rules.Type);
+					if (Rules.bReplaceModuleManifests)
+					{
+						throw new BuildException("{0} cannot use -ReplaceModuleManifests: it shares the {1} build environment, whose module manifests also list the modules of other targets.", TargetName, AppName);
+					}
 				}
 			}
 
@@ -2592,6 +2596,12 @@ namespace UnrealBuildTool
 				{
 					// If this is a formal build, we can just the compatible changelist as the unique id.
 					version.BuildId = String.Format("{0}", version.EffectiveCompatibleChangelist);
+				}
+				else if (Rules.bReplaceModuleManifests)
+				{
+					// The engine only reads manifests whose build id matches the main manifest's, so a new id hides any manifest of
+					// this target that the build no longer writes.
+					version.BuildId = Guid.NewGuid().ToString();
 				}
 			}
 
@@ -3470,7 +3480,7 @@ namespace UnrealBuildTool
 				// Create an action which to generate the module receipts
 				if (versionFile == null)
 				{
-					WriteMetadataTargetInfo targetInfo = new(ProjectFile, null, null, ReceiptFileName, receipt, fileNameToModuleManifest, fileNameToLoadOrderManifest, Rules.bMergeModules, fileNameToClassManifestInputs);
+					WriteMetadataTargetInfo targetInfo = new(ProjectFile, null, null, ReceiptFileName, receipt, fileNameToModuleManifest, fileNameToLoadOrderManifest, Rules.bMergeModules, fileNameToClassManifestInputs, Rules.bReplaceModuleManifests);
 					FileReference targetInfoFile = FileReference.Combine(ProjectIntermediateDirectory, "TargetMetadata.json");
 
 					// Make a copy of this since OutputItems might be added byh post build actions
@@ -3530,14 +3540,14 @@ namespace UnrealBuildTool
 
 					writeMetadataTasks.Add(Task.Run(() =>
 					{
-					WriteMetadataTargetInfo engineInfo = new(null, versionFile, receipt.Version, null, null, engineFileToManifest, null, Rules.bMergeModules, engineFileToClassManifestInputs);
+					WriteMetadataTargetInfo engineInfo = new(null, versionFile, receipt.Version, null, null, engineFileToManifest, null, Rules.bMergeModules, engineFileToClassManifestInputs, Rules.bReplaceModuleManifests);
 						FileReference engineInfoFile = FileReference.Combine(ProjectIntermediateDirectory, "EngineMetadata.json");
 						string engineInfoName = TargetName.Equals(versionFile.GetFileNameWithoutExtension(), StringComparison.Ordinal) ? versionFile.GetFileName() : $"{versionFile.GetFileName()} ({TargetName})";
 						CreateWriteMetadataAction(makefileBuilder, engineInfoName, engineInfoFile, engineInfo, enginePrereqItems);
 					}));
 					writeMetadataTasks.Add(Task.Run(() =>
 					{
-					WriteMetadataTargetInfo targetInfo = new(ProjectFile, versionFile, null, ReceiptFileName, receipt, targetFileToManifest, fileNameToLoadOrderManifest, Rules.bMergeModules, targetFileToClassManifestInputs);
+					WriteMetadataTargetInfo targetInfo = new(ProjectFile, versionFile, null, ReceiptFileName, receipt, targetFileToManifest, fileNameToLoadOrderManifest, Rules.bMergeModules, targetFileToClassManifestInputs, Rules.bReplaceModuleManifests);
 						FileReference targetInfoFile = FileReference.Combine(ProjectIntermediateDirectory, "TargetMetadata.json");
 						CreateWriteMetadataAction(makefileBuilder, ReceiptFileName.GetFileName(), targetInfoFile, targetInfo, targetPrereqItems);
 					}));
@@ -4246,7 +4256,9 @@ namespace UnrealBuildTool
 					writeMetadataAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(info.VersionFile));
 				}
 
-				if (info.ReceiptFile != null)
+				// The version file must carry the build id that a target replacing its module manifests gets with each makefile, since
+				// UBT reuses the version file's id for a build that sets no other.
+				if (info.ReceiptFile != null || info.ReplaceModuleManifests)
 				{
 					writeMetadataAction.PrerequisiteItems.Add(infoFileItem);
 				}

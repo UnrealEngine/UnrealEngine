@@ -23,8 +23,9 @@ namespace UnrealBuildTool
 	/// <param name="FileToLoadOrderManifest">Map of load order manifest filenames to their locations on disk (generally, at most one load oder manifest is expected)</param>
 	/// <param name="MergeModules">If this target uses merged modules. When true module manifests will not be merged with on disk version when buildids match</param>
 	/// <param name="FileToClassManifestInputs">Per .uclasses manifest file, the map of module name to the path of that module's UHT-written .classes.json, or null when the module has no reflected types. The files do not exist yet when this is called.</param>
+	/// <param name="ReplaceModuleManifests">If the module manifests and the class manifests beside them must list only the modules of this build. When true neither is merged with the on disk version when buildids match</param>
 	[Serializable]
-	record WriteMetadataTargetInfo(FileReference? ProjectFile, FileReference? VersionFile, BuildVersion? Version, FileReference? ReceiptFile, TargetReceipt? Receipt, Dictionary<FileReference, ModuleManifest> FileToManifest, Dictionary<FileReference, LoadOrderManifest>? FileToLoadOrderManifest, bool MergeModules, Dictionary<FileReference, Dictionary<string, FileReference?>> FileToClassManifestInputs)
+	record WriteMetadataTargetInfo(FileReference? ProjectFile, FileReference? VersionFile, BuildVersion? Version, FileReference? ReceiptFile, TargetReceipt? Receipt, Dictionary<FileReference, ModuleManifest> FileToManifest, Dictionary<FileReference, LoadOrderManifest>? FileToLoadOrderManifest, bool MergeModules, Dictionary<FileReference, Dictionary<string, FileReference?>> FileToClassManifestInputs, bool ReplaceModuleManifests)
 	{
 		/// <summary>
 		/// Map of load order manifest filenames to their locations on disk (generally, at most one load order manifest is expected).
@@ -117,8 +118,8 @@ namespace UnrealBuildTool
 				buildId = Guid.NewGuid().ToString();
 			}
 
-			// Read all the existing manifests and merge them into the new ones if they have the same build id and not merging modules
-			if (!targetInfo.MergeModules)
+			// Read all the existing manifests and merge them into the new ones if they have the same build id, unless merging modules or replacing the manifests
+			if (!targetInfo.MergeModules && !targetInfo.ReplaceModuleManifests)
 			{
 				foreach (KeyValuePair<FileReference, ModuleManifest> pair in targetInfo.FileToManifest)
 				{
@@ -214,6 +215,7 @@ namespace UnrealBuildTool
 			{
 				NativeClassManifest classManifest = NativeClassManifestJsonSerialization.Aggregate(classManifestBuildId, moduleToClassesJson, logger);
 				if (!targetInfo.MergeModules &&
+					!targetInfo.ReplaceModuleManifests &&
 					NativeClassManifestJsonSerialization.TryRead(classManifestFile, out NativeClassManifest? existingClassManifest, logger) &&
 					existingClassManifest.BuildId == classManifestBuildId)
 				{
