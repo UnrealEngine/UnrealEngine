@@ -7,6 +7,7 @@
 #include "Editor.h"
 #include "EditorViewportClient.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
+#include "Framework/Application/IInputProcessor.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Widgets/SToolTip.h"
 #include "LevelEditorViewport.h"
@@ -47,6 +48,41 @@ namespace UE::Editor::DataStorage::Picker
 	}
 }
 
+class FEdModeTedsViewportPicker::FEscapeKeyProcessor : public IInputProcessor
+{
+public:
+	explicit FEscapeKeyProcessor(const TSharedRef<FEdModeTedsViewportPicker>& InMode)
+		: WeakMode(InMode)
+	{
+	}
+
+	virtual void Tick(const float DeltaTime, FSlateApplication& SlateApp, TSharedRef<ICursor> Cursor) override
+	{
+	}
+
+	virtual bool HandleKeyDownEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent) override
+	{
+		if (InKeyEvent.GetKey() == EKeys::Escape)
+		{
+			if (const TSharedPtr<FEdModeTedsViewportPicker> Mode = WeakMode.Pin())
+			{
+				Mode->SuppressGizmoVisibility(false);
+				Mode->RequestDeletion();
+				return true;
+			}
+		}
+		return false;
+	}
+
+	virtual const TCHAR* GetDebugName() const override
+	{
+		return TEXT("TedsViewportPickerEscapeKey");
+	}
+
+private:
+	TWeakPtr<FEdModeTedsViewportPicker> WeakMode;
+};
+
 FEdModeTedsViewportPicker::FEdModeTedsViewportPicker()
 {
 }
@@ -70,6 +106,9 @@ void FEdModeTedsViewportPicker::Enter()
 
 	OnApplicationDeactivatedHandle = FSlateApplication::Get().OnApplicationActivationStateChanged()
 			.AddSP(this, &FEdModeTedsViewportPicker::OnApplicationDeactivated);
+
+	EscapeKeyProcessor = MakeShared<FEscapeKeyProcessor>(SharedThis(this));
+	FSlateApplication::Get().RegisterInputPreProcessor(EscapeKeyProcessor);
 }
 
 void FEdModeTedsViewportPicker::Tick(FEditorViewportClient* ViewportClient, float DeltaTime)
@@ -204,7 +243,10 @@ void FEdModeTedsViewportPicker::Exit()
 	{
 		FSlateApplication::Get().OnApplicationActivationStateChanged().Remove(OnApplicationDeactivatedHandle);
 		OnApplicationDeactivatedHandle.Reset();
+
+		FSlateApplication::Get().UnregisterInputPreProcessor(EscapeKeyProcessor);
 	}
+	EscapeKeyProcessor.Reset();
 
 	FEdMode::Exit();
 }
@@ -276,6 +318,19 @@ void FEdModeTedsViewportPicker::UpdateHovered(const HHitProxy* HitProxy)
 
 	HoveredRow = InvalidRowHandle;
 	PickState = UE::Editor::DataStorage::Picker::ETedsViewportPickState::OverViewport;
+}
+
+void FEdModeTedsViewportPicker::ClearHovered()
+{
+	HoveredRow = UE::Editor::DataStorage::InvalidRowHandle;
+
+	// Clear the over-object states but keep whether the cursor is over the viewport. That's tracked by MouseEnter/MouseLeave, and
+	// MouseLeave can run before the hover ends, so this mustn't switch NotOverViewport back to OverViewport.
+	if (PickState == UE::Editor::DataStorage::Picker::ETedsViewportPickState::OverObject
+		|| PickState == UE::Editor::DataStorage::Picker::ETedsViewportPickState::OverIncompatibleObject)
+	{
+		PickState = UE::Editor::DataStorage::Picker::ETedsViewportPickState::OverViewport;
+	}
 }
 
 void FEdModeTedsViewportPicker::OnTrySelect(const HHitProxy* HitProxy)

@@ -68,6 +68,12 @@ bool UTedsViewportPickerInteraction::OnUpdateHover(const FInputDeviceRay& Device
 
 void UTedsViewportPickerInteraction::OnEndHover()
 {
+	// The hover sequence ends once the cursor is no longer over anything with a hit proxy, which won't run another OnUpdateHover.
+	// So drop the hovered object here or the mode keeps reporting the last one.
+	if (const TSharedPtr<FEdModeTedsViewportPicker> Mode = WeakMode.Pin())
+	{
+		Mode->ClearHovered();
+	}
 	ClearMouseCursorOverride();
 }
 

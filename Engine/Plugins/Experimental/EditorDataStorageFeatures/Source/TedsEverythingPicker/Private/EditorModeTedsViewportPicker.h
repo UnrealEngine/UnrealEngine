@@ -70,6 +70,10 @@ public:
 	FText GetCursorDecoratorText() const;
 
 	void UpdateHovered(const HHitProxy* HitProxy);
+
+	/** Forget the hovered object, e.g. once the cursor moves off it onto empty space in the viewport. */
+	void ClearHovered();
+
 	void OnTrySelect(const HHitProxy* HitProxy);
 	bool IsRowValid(UE::Editor::DataStorage::RowHandle Row) const;
 
@@ -104,4 +108,11 @@ private:
 
 	void OnApplicationDeactivated(const bool bIsActive);
 	FDelegateHandle OnApplicationDeactivatedHandle;
+
+	/**
+	 * Cancels the pick on Escape wherever keyboard focus is. The pick is usually started from a menu that is dismissed right away, so focus
+	 * is rarely in the viewport and InputKey wouldn't see the key.
+	 */
+	class FEscapeKeyProcessor;
+	TSharedPtr<FEscapeKeyProcessor> EscapeKeyProcessor;
 };
