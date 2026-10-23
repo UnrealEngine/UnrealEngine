@@ -1916,15 +1916,24 @@ void FCommonAnimationTrackEditor::OnSequencerDataChanged(EMovieSceneDataChangeTy
 	}
 }
 
-bool FCommonAnimationTrackEditor::CreateAnimationSequence(const TArray<UObject*> NewAssets, USkeletalMeshComponent* SkelMeshComp, FGuid Binding, bool bCreateSoftLink)
+bool FCommonAnimationTrackEditor::BakeAndLinkAnimSequence(UAnimSequence* AnimSequence, USkeletalMeshComponent* SkelMeshComp, FGuid Binding, bool bCreateSoftLink, bool bBake, bool bShowExportOptionsWindow)
 {
 	bool bResult = false;
-	if (NewAssets.Num() > 0)
+	if (AnimSequence)
 	{
-		UAnimSequence* AnimSequence = Cast<UAnimSequence>(NewAssets[0]);
-		if (AnimSequence && GetSequencer().IsValid())
+		if (!bBake)
 		{
-			if (ShowAnimSequenceExportOptionsWindow(AnimSeqExportOption, FText::FromString(NewAssets[0]->GetName())))
+			// The link is stored on a level sequence, so there is nothing to link to for any other kind of sequence.
+			bResult = GetSequencer().IsValid() && Cast<ULevelSequence>(GetSequencer()->GetFocusedMovieSceneSequence()) != nullptr;
+			if (bResult)
+			{
+				// The bake path sets this too, and the link records it.
+				AnimSeqExportOption->CustomDisplayRate = GetSequencer()->GetFocusedDisplayRate();
+			}
+		}
+		else if (GetSequencer().IsValid())
+		{
+			if (!bShowExportOptionsWindow || ShowAnimSequenceExportOptionsWindow(AnimSeqExportOption, FText::FromString(AnimSequence->GetName())))
 			{
 				TSharedPtr<ISequencer> ParentSequencer = GetSequencer();
 				UMovieSceneSequence* MovieSceneSequence = ParentSequencer->GetFocusedMovieSceneSequence();
@@ -1967,6 +1976,7 @@ bool FCommonAnimationTrackEditor::CreateAnimationSequence(const TArray<UObject*>
 				&& AnimSequence->GetClass()->ImplementsInterface(UInterface_AssetUserData::StaticClass()))
 			{
 				LevelSequence->Modify();
+				AnimSequence->Modify();
 				if (IInterface_AssetUserData* AnimAssetUserData = Cast< IInterface_AssetUserData >(AnimSequence))
 				{
 					UAnimSequenceLevelSequenceLink* AnimLevelLink = AnimAssetUserData->GetAssetUserData< UAnimSequenceLevelSequenceLink >();
@@ -1999,6 +2009,7 @@ bool FCommonAnimationTrackEditor::CreateAnimationSequence(const TArray<UObject*>
 								{
 									if (IInterface_AssetUserData* OtherAnimAssetUserData = Cast< IInterface_AssetUserData >(OtherAnimSequence))
 									{
+										OtherAnimSequence->Modify();
 										UAnimSequenceLevelSequenceLink* OtherAnimLevelLink = OtherAnimAssetUserData->GetAssetUserData< UAnimSequenceLevelSequenceLink >();
 										if (OtherAnimLevelLink)
 										{
@@ -2090,6 +2101,17 @@ bool FCommonAnimationTrackEditor::CreateAnimationSequence(const TArray<UObject*>
 				}
 			}
 		}
+	}
+	return bResult;
+}
+
+bool FCommonAnimationTrackEditor::CreateAnimationSequence(const TArray<UObject*> NewAssets, USkeletalMeshComponent* SkelMeshComp, FGuid Binding, bool bCreateSoftLink)
+{
+	bool bResult = false;
+	if (NewAssets.Num() > 0)
+	{
+		bResult = BakeAndLinkAnimSequence(Cast<UAnimSequence>(NewAssets[0]), SkelMeshComp, Binding, bCreateSoftLink, true, true);
+
 		// if it contains error, warn them
 		if (bResult)
 		{
@@ -2227,9 +2249,17 @@ UMovieSceneSkeletalAnimationTrack* FCommonAnimationTrackEditor::FindEmptyAnimati
 	return nullptr;
 }
 
-void FCommonAnimationTrackEditor::CreateLinkedAnimationSequence(USkeletalMeshComponent* SkelMeshComp, USkeleton* Skeleton, FGuid Binding, bool bCreateSoftLink)
+bool FCommonAnimationTrackEditor::CreateLinkedAnimationSequence(USkeletalMeshComponent* SkelMeshComp, USkeleton* Skeleton, FGuid Binding, bool bCreateSoftLink, UAnimSequence* InExistingAnimSequence)
 {
+	if (InExistingAnimSequence)
+	{
+		// Intentionally not baked here: a supplied anim sequence is only linked, like a freshly created one the auto-bake
+		// queued by ConfigureAutoBake fills it in when the linked track is toggled to.
+		return BakeAndLinkAnimSequence(InExistingAnimSequence, SkelMeshComp, Binding, bCreateSoftLink, false, false);
+	}
+
 	HandleCreateAnimationSequence(SkelMeshComp, Skeleton, Binding, bCreateSoftLink);
+	return true;
 }
 
 TArray<FLevelSequenceAnimSequenceLinkItem*> FCommonAnimationTrackEditor::GetLinkedAnimSequences(const TWeakPtr<ISequencer>& InSequencer, FGuid Binding)
@@ -2321,7 +2351,7 @@ namespace
 }
 
 UMovieSceneTrack* FCommonAnimationTrackEditor::GetOrCreateLinkedAnimTrack(
-	const TWeakPtr<ISequencer>& InSequencer, FGuid BindingID)
+	const TWeakPtr<ISequencer>& InSequencer, FGuid BindingID, UAnimSequence* InExistingAnimSequence)
 {
 	TSharedPtr<ISequencer> SequencerPtr = InSequencer.Pin();
 	if (!SequencerPtr.IsValid())
@@ -2337,6 +2367,10 @@ UMovieSceneTrack* FCommonAnimationTrackEditor::GetOrCreateLinkedAnimTrack(
 	if (!RealTrackEditor.IsValid())
 	{
 		return nullptr;
+	}
+	if (InExistingAnimSequence)
+	{
+		return Provider->GetOrCreateLinkedAnimTrackForAnimSequence(InSequencer, BindingID, *RealTrackEditor, InExistingAnimSequence);
 	}
 	return Provider->GetOrCreateLinkedAnimTrack(InSequencer, BindingID, *RealTrackEditor);
 }
@@ -2375,17 +2409,27 @@ UMovieSceneTrack* FCommonAnimationTrackEditor::GetLinkedAnimTrack(FGuid Binding,
 	return nullptr;
 }
 
-void FCommonAnimationTrackEditor::ConfigureAutoBake(const TWeakPtr<ISequencer>& InSequencer, TArray<FGuid> Bindings)
+void FCommonAnimationTrackEditor::ConfigureAutoBake(const TWeakPtr<ISequencer>& InSequencer, TArray<FGuid> Bindings, const TArray<UAnimSequence*>& InAnimSequences)
 {
 	TSharedPtr<ISequencer> SequencerPtr = InSequencer.Pin();
 	if (!SequencerPtr.IsValid())
 	{
 		return;
 	}
-	FScopedTransaction MatchSection(LOCTEXT("StartAutoBake_Transaction", "Set Up LinkedAutoBakes"));
-	for (FGuid& Binding : Bindings)
+	if (!InAnimSequences.IsEmpty() && !ensureMsgf(InAnimSequences.Num() == Bindings.Num(), TEXT("ConfigureAutoBake needs one anim sequence per binding")))
 	{
-		FCommonAnimationTrackEditor::GetOrCreateLinkedAnimTrack(SequencerPtr, Binding);
+		return;
+	}
+	FScopedTransaction MatchSection(LOCTEXT("StartAutoBake_Transaction", "Set Up LinkedAutoBakes"));
+	for (int32 BindingIndex = 0; BindingIndex < Bindings.Num(); ++BindingIndex)
+	{
+		const FGuid& Binding = Bindings[BindingIndex];
+		UAnimSequence* SuppliedAnimSequence = InAnimSequences.IsValidIndex(BindingIndex) ? InAnimSequences[BindingIndex] : nullptr;
+		if (!InAnimSequences.IsEmpty() && !SuppliedAnimSequence)
+		{
+			continue;
+		}
+		FCommonAnimationTrackEditor::GetOrCreateLinkedAnimTrack(SequencerPtr, Binding, SuppliedAnimSequence);
 		ULevelSequence* LevelSequence = Cast<ULevelSequence>(SequencerPtr->GetFocusedMovieSceneSequence());
 		if (LevelSequence && LevelSequence->GetMovieScene() && LevelSequence->GetClass()->ImplementsInterface(UInterface_AssetUserData::StaticClass()))
 		{

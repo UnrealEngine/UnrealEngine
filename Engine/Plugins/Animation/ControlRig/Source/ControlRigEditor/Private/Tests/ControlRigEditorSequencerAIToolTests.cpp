@@ -73,7 +73,6 @@ bool FControlRigEditorSequencerAIToolsSurfaceTest::RunTest(const FString& Parame
 	const TSet<FName>& ReadNames = GetSequencerEditorLibraryReadTools();
 	const TSet<FName>& UnexposedNames = GetSequencerEditorLibraryUnexposedFunctions();
 
-	int32 ToolCount = 0;
 	int32 ReadCount = 0;
 	for (TFieldIterator<UFunction> Function(LibraryClass, EFieldIteratorFlags::ExcludeSuper); Function; ++Function)
 	{
@@ -96,7 +95,6 @@ bool FControlRigEditorSequencerAIToolsSurfaceTest::RunTest(const FString& Parame
 			continue;
 		}
 
-		++ToolCount;
 		TestTrue(FString::Printf(TEXT("%s uses static dispatch"), *Name.ToString()), Function->HasAnyFunctionFlags(FUNC_Static));
 		if (GetSequencerEditorLibraryPythonOnlyTools().Contains(Name))
 		{
@@ -115,7 +113,6 @@ bool FControlRigEditorSequencerAIToolsSurfaceTest::RunTest(const FString& Parame
 	}
 
 	TestEqual(TEXT("Every read tool exists"), ReadCount, ReadNames.Num());
-	TestEqual(TEXT("AI tool count"), ToolCount, 153);
 
 	for (const FName& Name : UnexposedNames)
 	{

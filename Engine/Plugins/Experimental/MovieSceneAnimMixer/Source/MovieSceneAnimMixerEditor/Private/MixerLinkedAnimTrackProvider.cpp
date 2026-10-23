@@ -194,6 +194,15 @@ UMovieSceneTrack* FMixerLinkedAnimTrackProvider::GetOrCreateLinkedAnimTrack(
 	FGuid InBindingID,
 	FCommonAnimationTrackEditor& InTrackEditor)
 {
+	return GetOrCreateLinkedAnimTrackForAnimSequence(InSequencer, InBindingID, InTrackEditor, nullptr);
+}
+
+UMovieSceneTrack* FMixerLinkedAnimTrackProvider::GetOrCreateLinkedAnimTrackForAnimSequence(
+	const TWeakPtr<ISequencer>& InSequencer,
+	FGuid InBindingID,
+	FCommonAnimationTrackEditor& InTrackEditor,
+	UAnimSequence* InExistingAnimSequence)
+{
 
 	TSharedPtr<ISequencer> SequencerPtr = InSequencer.Pin();
 	if (!SequencerPtr.IsValid() || !SequencerPtr->GetFocusedMovieSceneSequence() || !SequencerPtr->GetFocusedMovieSceneSequence()->GetMovieScene())
@@ -242,7 +251,8 @@ UMovieSceneTrack* FMixerLinkedAnimTrackProvider::GetOrCreateLinkedAnimTrack(
 		for (int32 LinkedIndex = 0; LinkedIndex < LinkedItems.Num(); ++LinkedIndex)
 		{
 			FLevelSequenceAnimSequenceLinkItem* LinkedItem = LinkedItems[LinkedIndex];
-			if (LinkedItem && LinkedItem->bUseCustomTimeRange == false)
+			// A supplied anim sequence always goes through the link step below, which links it without baking.
+			if (LinkedItem && LinkedItem->bUseCustomTimeRange == false && !InExistingAnimSequence)
 			{
 				bNeedToCreateLinkedAnim = false;
 				LinkedItemNum = LinkedIndex;
@@ -251,9 +261,20 @@ UMovieSceneTrack* FMixerLinkedAnimTrackProvider::GetOrCreateLinkedAnimTrack(
 	}
 	if (bNeedToCreateLinkedAnim)
 	{
-		InTrackEditor.CreateLinkedAnimationSequence(SkelMeshComp, Skeleton, InBindingID, bNeedToCreateLinkedAnim);
+		if (!InTrackEditor.CreateLinkedAnimationSequence(SkelMeshComp, Skeleton, InBindingID, bNeedToCreateLinkedAnim, InExistingAnimSequence))
+		{
+			return nullptr;
+		}
 		LinkedItems = FCommonAnimationTrackEditor::GetLinkedAnimSequences(SequencerPtr, InBindingID);
 		LinkedItemNum = LinkedItems.Num() - 1;
+		if (InExistingAnimSequence)
+		{
+			// Linking can update an existing item for the binding rather than append, so find ours. INDEX_NONE if linking failed.
+			LinkedItemNum = LinkedItems.IndexOfByPredicate([InExistingAnimSequence](FLevelSequenceAnimSequenceLinkItem* Item)
+			{
+				return Item && Item->ResolveAnimSequence() == InExistingAnimSequence;
+			});
+		}
 	}
 
 	if (LinkedItems.Num() > 0 && LinkedItemNum != INDEX_NONE)

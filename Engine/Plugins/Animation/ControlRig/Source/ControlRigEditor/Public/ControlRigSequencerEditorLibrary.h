@@ -451,6 +451,21 @@ public:
 	static UE_API void AddAutoBake(const TArray<FMovieSceneBindingProxy>& InBindings);
 
 	/**
+	 * Same as AddAutoBake, but links pre-created anim sequences instead of prompting for new ones.
+	 * No asset creation or export options dialogs are shown. Everything is validated first: if anything is invalid an error is
+	 * raised and nothing is changed. That includes a binding that already has a linked anim sequence, or a null, incompatible,
+	 * repeated or already linked anim sequence.
+	 * The anim sequences are only linked, not baked here: like AddAutoBake the level sequence is dirtied and the auto-bake runs when
+	 * the linked track is toggled to, overwriting each anim sequence. The current export options are recorded on the link.
+	 * To undo this for a binding, call DeleteLinkedAnimTrack, which removes the recorder, the link and the linked track.
+	 * @param InBindings The bindings to configure for auto-baking
+	 * @param InAnimSequences The anim sequences to link, one per binding in the same order. Must be the same length as InBindings,
+	 *        and each entry must be compatible with the skeleton of its binding and not used for another binding.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Animation", meta = (AICallable, AIAccessMode = "Write"))
+	static UE_API void AddAutoBakeWithAnimSequences(const TArray<FMovieSceneBindingProxy>& InBindings, const TArray<UAnimSequence*>& InAnimSequences);
+
+	/**
 	 * Isolate or un-isolate the linked animation track for the given binding.
 	 * When isolating: enables the linked anim track and disables other anim/control rig tracks.
 	 * When un-isolating: restores the previous evaluation state.
