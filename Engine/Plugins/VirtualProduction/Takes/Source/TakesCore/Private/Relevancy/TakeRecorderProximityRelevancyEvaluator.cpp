@@ -155,8 +155,20 @@ static const USceneComponent* GetLocalPlayerPawnRootComponent(const UWorld* InWo
 	}
 
 	const APlayerController* PlayerController = GEngine->GetFirstLocalPlayerController(InWorld);
-	const APawn* Pawn = PlayerController ? PlayerController->GetPawn() : nullptr;
-	return ::IsValid(Pawn) ? Pawn->GetRootComponent() : nullptr;
+
+	if (!PlayerController)
+	{
+		return nullptr;
+	}
+
+	const APawn* Pawn = PlayerController->GetPawn();
+
+	if (!::IsValid(Pawn))
+	{
+		return nullptr;
+	}
+
+	return Pawn->GetRootComponent();
 }
 
 /** @return True if a reference of InType resolves to a component that is kept in the state. */
