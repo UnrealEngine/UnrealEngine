@@ -586,6 +586,17 @@ const FMidiSongPos& UMusicClockComponent::GetRawUnsmoothedAudioRenderPos() const
 	return ClockDriver ? ClockDriver->GetCurrentRawAudioRenderSongPos() : PosZero;
 }
 
+double UMusicClockComponent::GetSongTimeAtPlatformTime(double PlatformTimeSeconds) const
+{
+	if (bUsingMusicSourceBackend)
+	{
+		const UMetasoundMusicSource* MetasoundSource = Cast<UMetasoundMusicSource>(MusicSource.GetObject());
+		return MetasoundSource ? MetasoundSource->GetSongTimeAtPlatformTime(PlatformTimeSeconds) : 0.0;
+	}
+
+	return ClockDriver ? ClockDriver->GetSongTimeAtPlatformTime(PlatformTimeSeconds) : 0.0;
+}
+
 void UMusicClockComponent::Activate(bool bReset)
 {
 	// cache the value of ShouldActivate before calling the super

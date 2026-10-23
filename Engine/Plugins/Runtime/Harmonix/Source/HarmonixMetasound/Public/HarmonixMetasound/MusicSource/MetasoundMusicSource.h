@@ -97,6 +97,10 @@ public:
 
 	virtual TOptional<FVector> TryGetAudioSourceLocation() const override;
 
+	// Maps a raw FPlatformTime::Seconds() value to tempo-map seconds, with no clock offset or loop wrap applied.
+	// Forwards to the shared anchor interpolation on the clock history.
+	UE_API double GetSongTimeAtPlatformTime(double PlatformTimeSeconds) const;
+
 	virtual void Update() override;
 
 #if !UE_BUILD_SHIPPING

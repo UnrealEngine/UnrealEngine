@@ -6,12 +6,27 @@
 #include "HarmonixMidi/SongMaps.h"
 #include "HarmonixMetasound/Analysis/SpmcAnalysisResultQueue.h"
 #include "HarmonixMetasound/DataTypes/MusicTransport.h"
+#include "Misc/Optional.h"
 #include <atomic>
+
+// Set to 0 to compile out the clock history debug logging: CSV capture, the LogHistory CVar, the driver hook,
+// and the per entry fields. Lives here because those fields do.
+#define WITH_MUSIC_CLOCK_HISTORY_DEBUG 0
 
 namespace HarmonixMetasound::Analysis
 {
 	struct FMidiClockSongPosition
 	{
+		// TODO anchor-only - this whole enum goes.
+		// FirstPositionAfterSeekLoop is already dead: written in five places, read in none,
+		// and bDiscontinuous states the same thing about the same entry while also covering a transport start.
+		// LastPositionBeforeSeekLoop is load bearing today,
+		// since the analyzer keys on it to cancel the open anchor window at a seek,
+		// but that is control flow riding on a data field.
+		// Replace it with a bCancelAnchorWindow the handler sets,
+		// alongside bForceAnchorHere and bNextAnchorDiscontinuous,
+		// which are the same kind of intent and live on the analyzer rather than on the entry.
+		// Retiring both also removes the "marker entries are non-anchor by nature" objection to an anchor-only ring.
 		enum class EMarkerType : uint8
 		{
 			None,
@@ -24,6 +39,32 @@ namespace HarmonixMetasound::Analysis
 		float CurrentSpeed {1.0f};
 		EMusicPlayerTransportState CurrentTransportState {EMusicPlayerTransportState::Invalid};
 		EMarkerType MarkerType {EMarkerType::None};
+#if WITH_MUSIC_CLOCK_HISTORY_DEBUG
+		// True for the final entry of an audio block. Read only by the history debug logging,
+		// which groups residue by block, so it goes when that logging does.
+		bool bDebugEndBlock {false};
+		// The raw block stamp, uncorrected. Debug only: the analyzer corrects it per entry,
+		// so this exists to plot the old estimator beside the new one.
+		double DebugPlatformTime {0};
+		// Tempo in BPM. A tempo change forces no anchor, song seconds being tempo independent;
+		// recorded so that can be checked rather than assumed.
+		float DebugTempo {0};
+		// DebugPlatformTime moved to where this entry sits in its block. Anchors are computed with this,
+		// so the debug tooling needs it to explain an anchor's time.
+		double DebugEntryStamp {0};
+#endif
+		// Non zero marks an anchor: the back projected platform time for this entry's exact SampleCount.
+		// Seeded from the previous anchor, then replaced once.
+		double AnchorPlatformTime {0};
+		// Anchors only. True when the anchor before this one must not be lerped with it.
+		bool bDiscontinuous {false};
+#if WITH_MUSIC_CLOCK_HISTORY_DEBUG
+		// Anchors only. AnchorPlatformTime as first seeded, so the size of the one correction step is measurable.
+		// Goes with the logging.
+		double DebugAnchorSeedTime {0};
+#endif
+
+		bool IsAnchor() const { return AnchorPlatformTime != 0; }
 	};
 
 	struct FSongMapChain : TSharedFromThis<FSongMapChain>
@@ -73,6 +114,27 @@ namespace HarmonixMetasound::Analysis
 	// Declare aliases IN the namespace...
 	DECLARE_METASOUND_DATA_REFERENCE_ALIAS_TYPES(FMidiClockSongPosition, FMidiClockSongPositionTypeInfo, FMidiClockSongPositionReadRef, FMidiClockSongPositionWriteRef)
 
+	// The clock advances in Continuing as well as Playing, the way FMidiClock::Advance reads it.
+	inline bool IsTransportAdvancing(EMusicPlayerTransportState State)
+	{
+		return State == EMusicPlayerTransportState::Playing || State == EMusicPlayerTransportState::Continuing;
+	}
+
+	// Song time from the clock history, plus the clock offset in force at the anchor it came from.
+	struct FAnchoredSongTime
+	{
+		// Takes the clock offset in force at the anchor the seconds were worked out from.
+		FAnchoredSongTime(double InTempoMapSeconds, const FMidiClockSongPosition& From)
+			: TempoMapSeconds(InTempoMapSeconds)
+			, TickShift((float)(From.UpToTick - From.TempoMapTick))
+		{}
+
+		// Seconds on TempoMapTick, so it neither wraps at a loop nor carries a clock offset.
+		double TempoMapSeconds {0.0};
+		// UpToTick minus TempoMapTick at that anchor. Only an offset clock's means anything, a looping clock's wraps.
+		float TickShift {0.0f};
+	};
+
 	struct FMidiClockSongPositionHistory
 	{
 		using FPositionQueue = FSpmcAnalysisResultQueue<FMidiClockSongPosition>;
@@ -86,8 +148,10 @@ namespace HarmonixMetasound::Analysis
 			, SongMapChain(MakeShared<FSongMapChain>())
 		{}
 
+		// TODO anchor-only - hold only anchors once nothing walks the dense entries,
+		// dropping IsAnchor() and AnchorPlatformTime's double duty as the marker.
 		FPositionQueue Positions;
-		
+
 		TSharedPtr<FSongMapChain> SongMapChain;
 
 		float SampleRate {48000.0f};
@@ -102,6 +166,24 @@ namespace HarmonixMetasound::Analysis
 		{
 			return Positions.PeekLastWritten();
 		}
+
+		// Look up a previously-written position by ring location.
+		// Null if Pos is invalid or the serial no longer matches (ring wrap or history reset).
+		// Writable, because the producer refines an anchor it already published.
+		// Non const queue, so this picks up the writable twin of GetEntryUnlocked.
+		FMidiClockSongPosition* GetIfValid(FBufferPosition Pos)
+		{
+			if (!Pos.IsValid())
+			{
+				return nullptr;
+			}
+			const auto Entry = Positions.GetEntryUnlocked(Pos.Index);
+			return (Entry.Serial == Pos.Serial) ? Entry.Item : nullptr;
+		}
+
+		// Maps a raw FPlatformTime::Seconds() value to song time.
+		// Unset only when there is nothing to answer from, which is before the first anchor is written.
+		HARMONIXMETASOUND_API TOptional<FAnchoredSongTime> GetSongTimeAtPlatformTime(const ISongMapEvaluator& SongMaps, double PlatformTimeSeconds) const;
 
 		TSharedPtr<const FSongMapChain> GetLatestMapsForConsumer()
 		{

@@ -2,6 +2,7 @@
 #pragma once
 #include "Harmonix/LocalMinimumMagnitudeTracker.h"
 #include "HarmonixMetasound/Components/MusicClockDriverBase.h"
+#include "MusicClockHistoryDebugLog.h"
 #include "HarmonixMetasound/Subsystems/MidiClockUpdateSubsystem.h"
 #include "MetasoundGeneratorHandle.h"
 #include "UObject/StrongObjectPtr.h"
@@ -15,7 +16,9 @@ class FMetasoundMusicClockDriver : public FMusicClockDriverBase
 {
 public:
 	FMetasoundMusicClockDriver(UObject* WorldContextObj, const FMetasoundMusicClockSettings& Settings)
-		: FMusicClockDriverBase(WorldContextObj, Settings) {}
+		: FMusicClockDriverBase(WorldContextObj, Settings)
+	{
+	}
 
 	virtual TOptional<FVector> TryGetAudioSourceLocation() const override;
 
@@ -44,6 +47,10 @@ public:
 
 	bool RunPastMusicEnd = false;
 
+	// Anchor-based mapping from platform time to tempo-map seconds.
+	// Forwards to the shared implementation on the history, which UMetasoundMusicSource also uses.
+	virtual double GetSongTimeAtPlatformTime(double PlatformTimeSeconds) const override;
+
 protected:
 	void OnGeneratorAttached();
 	void OnGeneratorDetached();
@@ -51,6 +58,11 @@ protected:
 	void OnGeneratorIOUpdatedWithChanges(const TArray<Metasound::FVertexInterfaceChange>& VertexInterfaceChanges);
 
 private:
+
+#if WITH_MUSIC_CLOCK_HISTORY_DEBUG
+	FMusicClockHistoryDebugLog HistoryDebugLog;
+#endif
+
 	FName MetasoundOutputName;
 	// We can keep a week reference to this because our "owner" is a UClass and
 	// also has a reference to it...
@@ -116,6 +128,8 @@ private:
 	bool CheckForSeek(float FirstTick, float NextTick, float CurrentTempo, int32 TicksPerQuarter) const;
 
 	void UpdateCurrentTicksForOffsetClock(float SmoothedTick, float SmoothedTempoMapTick);
+	void UpdateCurrentTicksFromAnchors(const HarmonixMetasound::Analysis::FAnchoredSongTime& AudioAt,
+		const HarmonixMetasound::Analysis::FAnchoredSongTime& ExperiencedAt, const HarmonixMetasound::Analysis::FAnchoredSongTime& VideoAt);
 	void UpdateCurrentTicksForLoopingOrMonotonicClock(float SmoothedTick, float SmoothedTempoMapTick);
 
 	bool AttemptToConnectToAudioComponentsMetasound(
@@ -124,7 +138,7 @@ private:
 		UMetasoundGeneratorHandle::FOnDetached::FDelegate OnGeneratorDetachedCallback);
 	void DetachAllCallbacks();
 	void RefreshCurrentSongPosFromWallClock();
-	void RefreshCurrentSongPosFromHistory();
+	bool RefreshCurrentSongPosFromHistory();
 	// always go through this to change ClockHistory
 	void SetClockHistory(const UMidiClockUpdateSubsystem::FClockHistoryPtr&);
 

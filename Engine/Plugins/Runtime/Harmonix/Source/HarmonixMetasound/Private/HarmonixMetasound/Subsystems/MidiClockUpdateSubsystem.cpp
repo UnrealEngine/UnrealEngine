@@ -15,7 +15,10 @@
 
 namespace MidiClockUpdateSubsystem
 {
-	int32 kClockHistorySize = 100;
+	// About 2.7 ms per entry, measured with Fortnite's AudioCallbackBufferFrameSize of 240, so seconds of history.
+	// That is about two entries per audio block, so the engine's 1024 frame default spaces them out and holds more.
+	// The deepest consumer reaches back by the measured audio latency, which runs to 600 ms over Bluetooth.
+	int32 kClockHistorySize = 1024;
 }
 
 FCriticalSection UMidiClockUpdateSubsystem::ClockHistoryMapLocker;

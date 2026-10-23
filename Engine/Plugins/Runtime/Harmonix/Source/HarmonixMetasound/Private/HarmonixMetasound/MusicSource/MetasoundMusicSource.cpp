@@ -152,6 +152,17 @@ void UMetasoundMusicSource::SetLoopRegion(int32 StartBar, int32 NumBars)
 		NumBars, StartBar);
 }
 
+double UMetasoundMusicSource::GetSongTimeAtPlatformTime(double PlatformTimeSeconds) const
+{
+	if (!ClockHistory || !CurrentMapChain || !CurrentMapChain->SongMaps)
+	{
+		return 0.0;
+	}
+	const TOptional<HarmonixMetasound::Analysis::FAnchoredSongTime> Time =
+		ClockHistory->GetSongTimeAtPlatformTime(*CurrentMapChain->SongMaps, PlatformTimeSeconds);
+	return Time.IsSet() ? Time->TempoMapSeconds : 0.0;
+}
+
 TOptional<FVector> UMetasoundMusicSource::TryGetAudioSourceLocation() const
 {
 	if (UAudioComponent* AudioComponent = AudioComponentToWatch.Get())

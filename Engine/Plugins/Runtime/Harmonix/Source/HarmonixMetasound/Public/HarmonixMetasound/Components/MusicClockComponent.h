@@ -555,6 +555,10 @@ public:
 	
 	bool HasValidClockDriver() const { return bUsingMusicSourceBackend ? (MusicSource.GetObject() != nullptr) : ClockDriver.IsValid(); }
 
+	// Maps a raw FPlatformTime::Seconds() value to tempo-map seconds. Unlike GetSongPos, no clock offset or loop wrap.
+	// Returns 0 when no driver is connected, or the driver does not track anchors.
+	UE_API double GetSongTimeAtPlatformTime(double PlatformTimeSeconds) const;
+
 private:
 	friend class  UMidiClockUpdateSubsystem;
 

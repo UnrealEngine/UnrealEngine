@@ -329,6 +329,54 @@ namespace HarmonixMetasound::Analysis
 
 		int32 NumItems() const { return Items.Num() - 1; }
 
+		// The index and serial the next write lands on.
+		FBufferPosition GetNextWritePosition() const
+		{
+			return { NextWritePos.load(std::memory_order_relaxed), NextItemSerialNumber.load(std::memory_order_relaxed) };
+		}
+
+		// Slots holding a real entry, up to the ring capacity.
+		// Counts on the serial not wrapping, good for about 133 days at 2.7ms an entry; make it 64 bit if that matters.
+		int32 NumWrittenSlots() const
+		{
+			const uint32 Written = NextItemSerialNumber.load(std::memory_order_relaxed);
+			if (Written >= static_cast<uint32>(NumItems()))
+			{
+				return NumItems();
+			}
+			// The writer bumps the serial before it publishes the index, so until the ring fills, trust the index too.
+			const int32 Published = NextWritePos.load(std::memory_order_relaxed);
+			return static_cast<int32>(Written) < Published ? static_cast<int32>(Written) : Published;
+		}
+
+		// A slot read without taking its lock. The item can be overwritten while it is read;
+		// compare Serial against the position it was captured with to detect that.
+		struct FUnlockedEntry
+		{
+			const T* Item{ nullptr };
+			uint32 Serial{ 0 };
+		};
+
+		// The same slot, writable, for the producer amending something it already published.
+		// Constness of the queue is what gates it: consumers hold a const queue and get the read only twin.
+		struct FUnlockedEntryMutable
+		{
+			T* Item{ nullptr };
+			uint32 Serial{ 0 };
+		};
+
+		FUnlockedEntry GetEntryUnlocked(int32 Index) const
+		{
+			const FEntry* TheEntry = GetEntry(Index);
+			return { &TheEntry->Item, TheEntry->SerialNumber };
+		}
+
+		FUnlockedEntryMutable GetEntryUnlocked(int32 Index)
+		{
+			FEntry* TheEntry = GetEntry(Index);
+			return { &TheEntry->Item, TheEntry->SerialNumber };
+		}
+
 		int32 GetLastWriteIndex() const
 		{
 			int32 LastWritePos = NextWritePos.load(std::memory_order_relaxed) - 1;
@@ -380,6 +428,12 @@ namespace HarmonixMetasound::Analysis
 	private:
 		// Unlocked. Callers must hold the slot lock, which is why this is not public.
 		const FEntry* GetEntry(int32 Index) const
+		{
+			check(Index < Items.Num() && Index >= 0);
+			return &Items[Index];
+		}
+
+		FEntry* GetEntry(int32 Index)
 		{
 			check(Index < Items.Num() && Index >= 0);
 			return &Items[Index];

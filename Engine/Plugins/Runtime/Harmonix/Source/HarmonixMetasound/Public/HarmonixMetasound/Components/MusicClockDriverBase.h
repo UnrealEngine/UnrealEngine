@@ -24,6 +24,10 @@ public:
 
 	UE_API virtual bool CalculateSongPosWithOffset(float MsOffset, ECalibratedMusicTimebase Timebase, FMidiSongPos& OutResult) const;
 
+	// Maps a raw FPlatformTime::Seconds() value to tempo-map seconds, with no clock offset or loop wrap applied.
+	// Anchor-aware overrides interpolate between anchors; the default returns 0.
+	virtual double GetSongTimeAtPlatformTime(double PlatformTimeSeconds) const { return 0.0; }
+
 	UE_API double GetWallClockTime() const;
 
 	EMusicClockState GetState() const { return MusicClockState; }
