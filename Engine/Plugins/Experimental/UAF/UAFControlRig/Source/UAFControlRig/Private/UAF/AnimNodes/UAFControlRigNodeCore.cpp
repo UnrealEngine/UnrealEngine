@@ -129,10 +129,7 @@ namespace UE::UAF
 
 			// The transform is used by the task to "transform" the debug drawings inside Control Rig
 #if UE_ENABLE_DEBUG_DRAWING
-			if (const USkeletalMeshComponent* BindableObject = GetBindableObject(Context))
-			{
-				AnimOp.SetComponentTransform(BindableObject->GetComponentTransform());
-			}
+			AnimOp.SetComponentTransform(ControlRig::Utils::GetMeshTransform(ControlRig::Utils::GetModuleInstance(Context), GetBindableObject(Context)));
 #endif
 		}
 

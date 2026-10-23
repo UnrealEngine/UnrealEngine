@@ -109,6 +109,9 @@ namespace UE::UAF
 
 #if UE_ENABLE_DEBUG_DRAWING
 		UE_API void SetComponentTransform(const FTransform& InComponentTransform);
+
+		// The transform applied to the rig's debug draw instructions
+		const FTransform& GetComponentTransform() const;
 #endif
 
 	private:
@@ -162,6 +165,13 @@ namespace UE::UAF
 	{
 		return ControlRigVariableMappings;
 	}
+
+#if UE_ENABLE_DEBUG_DRAWING
+	inline const FTransform& FUAFControlRigAnimOp::GetComponentTransform() const
+	{
+		return ComponentTransform;
+	}
+#endif
 }
 
 #undef UE_API
