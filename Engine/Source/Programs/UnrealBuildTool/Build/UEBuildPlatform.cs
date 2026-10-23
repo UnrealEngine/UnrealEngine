@@ -1743,6 +1743,13 @@ namespace UnrealBuildTool
 		public abstract void Deploy(TargetReceipt receipt);
 
 		/// <summary>
+		/// Name of the module that platforms add their shader format modules to as dynamically loaded modules.
+		/// Every shader format module depends on it, and TargetPlatform loads it, so targets that need shader formats
+		/// get them without depending on TargetPlatform.
+		/// </summary>
+		protected const string ShaderFormatAnchorModuleName = "ShaderBuild";
+
+		/// <summary>
 		/// Struct used to add platform static shaders
 		/// </summary>
 		public struct StaticShader

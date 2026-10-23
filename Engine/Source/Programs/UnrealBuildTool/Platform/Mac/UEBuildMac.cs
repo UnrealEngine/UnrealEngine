@@ -390,7 +390,7 @@ namespace UnrealBuildTool
 			// Shader format modules require editor-only data
 			if (!target.bBuildRequiresCookedData && target.bBuildWithEditorOnlyData)
 			{
-				if (moduleName == "TargetPlatform")
+				if (moduleName == ShaderFormatAnchorModuleName)
 				{
 					buildShaderFormats = true;
 				}
@@ -405,17 +405,17 @@ namespace UnrealBuildTool
 					rules.DynamicallyLoadedModuleNames.Add("MacTargetPlatformSettings");
 					rules.DynamicallyLoadedModuleNames.Add("MacTargetPlatformControls");
 				}
+			}
 
-				if (buildShaderFormats)
-				{
-					// Rules.DynamicallyLoadedModuleNames.Add("ShaderFormatD3D");
-					rules.DynamicallyLoadedModuleNames.Add("ShaderFormatOpenGL");
-					rules.DynamicallyLoadedModuleNames.Add("MetalShaderFormat");
-					rules.DynamicallyLoadedModuleNames.Add("ShaderFormatVectorVM");
+			if (moduleName == ShaderFormatAnchorModuleName && buildShaderFormats)
+			{
+				// Rules.DynamicallyLoadedModuleNames.Add("ShaderFormatD3D");
+				rules.DynamicallyLoadedModuleNames.Add("ShaderFormatOpenGL");
+				rules.DynamicallyLoadedModuleNames.Add("MetalShaderFormat");
+				rules.DynamicallyLoadedModuleNames.Add("ShaderFormatVectorVM");
 
-					rules.DynamicallyLoadedModuleNames.Remove("VulkanRHI");
-					rules.DynamicallyLoadedModuleNames.Add("VulkanShaderFormat");
-				}
+				rules.DynamicallyLoadedModuleNames.Remove("VulkanRHI");
+				rules.DynamicallyLoadedModuleNames.Add("VulkanShaderFormat");
 			}
 		}
 

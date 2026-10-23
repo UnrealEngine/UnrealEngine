@@ -523,7 +523,7 @@ namespace UnrealBuildTool
 			// Shader format modules require editor-only data
 			if (!target.bBuildRequiresCookedData && target.bBuildWithEditorOnlyData)
 			{
-				if (moduleName == "TargetPlatform")
+				if (moduleName == ShaderFormatAnchorModuleName)
 				{
 					buildShaderFormats = true;
 				}
@@ -541,13 +541,13 @@ namespace UnrealBuildTool
 					rules.DynamicallyLoadedModuleNames.Add("LinuxArm64TargetPlatformControls");
 					rules.DynamicallyLoadedModuleNames.Add("LinuxArm64TargetPlatform");
 				}
+			}
 
-				if (buildShaderFormats)
-				{
-					rules.DynamicallyLoadedModuleNames.Add("ShaderFormatOpenGL");
-					rules.DynamicallyLoadedModuleNames.Add("VulkanShaderFormat");
-					rules.DynamicallyLoadedModuleNames.Add("ShaderFormatVectorVM");
-				}
+			if (moduleName == ShaderFormatAnchorModuleName && buildShaderFormats)
+			{
+				rules.DynamicallyLoadedModuleNames.Add("ShaderFormatOpenGL");
+				rules.DynamicallyLoadedModuleNames.Add("VulkanShaderFormat");
+				rules.DynamicallyLoadedModuleNames.Add("ShaderFormatVectorVM");
 			}
 		}
 

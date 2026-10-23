@@ -998,7 +998,7 @@ namespace UnrealBuildTool
 				bool buildShaderFormats = target.bForceBuildShaderFormats;
 				if (!target.bBuildRequiresCookedData && target.Type != TargetType.Program)
 				{
-					if (moduleName == "TargetPlatform")
+					if (moduleName == ShaderFormatAnchorModuleName)
 					{
 						buildShaderFormats = true;
 					}
@@ -1049,11 +1049,11 @@ namespace UnrealBuildTool
 							rules.DynamicallyLoadedModuleNames.Add("TVOSTargetPlatformControls");
 						}
 					}
+				}
 
-					if (buildShaderFormats)
-					{
-						rules.DynamicallyLoadedModuleNames.Add("MetalShaderFormat");
-					}
+				if (moduleName == ShaderFormatAnchorModuleName && buildShaderFormats)
+				{
+					rules.DynamicallyLoadedModuleNames.Add("MetalShaderFormat");
 				}
 
 				if (moduleName == "UnrealEd" && isPlatformAvailableForTargetWithSDK)

@@ -36,6 +36,15 @@ public class TargetPlatform : ModuleRules
 		DynamicallyLoadedModuleNames.Add("TurnkeySupport");
 		PrivateIncludePathModuleNames.Add("TurnkeySupport");
 
+		// The platforms add their shader format modules to ShaderBuild, so loading it brings in the shader formats.
+		// Every shader format module depends on ShaderBuild, so this only excludes targets that cannot build them.
+		if (Target.bBuildWithEditorOnlyData &&
+			(Target.Type == TargetType.Editor || Target.Type == TargetType.Program) &&
+			Target.IsInPlatformGroup(UnrealPlatformGroup.Desktop))
+		{
+			DynamicallyLoadedModuleNames.Add("ShaderBuild");
+		}
+
 		// no need for all these modules if the program doesn't want developer tools at all (like UnrealFileServer)
 		if (!Target.bBuildRequiresCookedData && Target.bBuildDeveloperTools)
 		{

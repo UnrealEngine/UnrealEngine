@@ -1909,7 +1909,7 @@ namespace UnrealBuildTool
 
 			if (!target.bBuildRequiresCookedData && target.Type != TargetType.Program)
 			{
-				if (moduleName == "TargetPlatform")
+				if (moduleName == ShaderFormatAnchorModuleName)
 				{
 					buildShaderFormats = true;
 				}
@@ -1930,16 +1930,16 @@ namespace UnrealBuildTool
 					rules.DynamicallyLoadedModuleNames.Add("WindowsTargetPlatformSettings");
 					rules.DynamicallyLoadedModuleNames.Add("WindowsTargetPlatformControls");
 				}
+			}
 
-				if (buildShaderFormats)
-				{
-					rules.DynamicallyLoadedModuleNames.Add("ShaderFormatD3D");
-					rules.DynamicallyLoadedModuleNames.Add("ShaderFormatOpenGL");
-					rules.DynamicallyLoadedModuleNames.Add("ShaderFormatVectorVM");
+			if (moduleName == ShaderFormatAnchorModuleName && buildShaderFormats)
+			{
+				rules.DynamicallyLoadedModuleNames.Add("ShaderFormatD3D");
+				rules.DynamicallyLoadedModuleNames.Add("ShaderFormatOpenGL");
+				rules.DynamicallyLoadedModuleNames.Add("ShaderFormatVectorVM");
 
-					rules.DynamicallyLoadedModuleNames.Remove("VulkanRHI");
-					rules.DynamicallyLoadedModuleNames.Add("VulkanShaderFormat");
-				}
+				rules.DynamicallyLoadedModuleNames.Remove("VulkanRHI");
+				rules.DynamicallyLoadedModuleNames.Add("VulkanShaderFormat");
 			}
 
 			// Delay-load D3D12 so we can use the latest features and still run on downlevel versions of the OS
