@@ -203,6 +203,7 @@ public:
 	virtual bool	Read(uint8* Destination, int64 BytesToRead) override;
 	virtual bool	ReadAt(uint8* Destination, int64 BytesToRead, int64 Offset) override;
 	virtual bool	Write(const uint8* Source, int64 BytesToWrite) override;
+	virtual bool	WriteAt(const uint8* Source, int64 BytesToWrite, int64 Offset) override;
 	virtual bool	Flush(const bool bFullFlush = false) override;
 	virtual bool	Truncate(int64 NewSize) override;
 	virtual int64	Size() override;
@@ -305,6 +306,11 @@ bool FIoStoreFileHandle::ReadAt(uint8* Destination, int64 BytesToRead, int64 Off
 }
 
 bool FIoStoreFileHandle::Write(const uint8* Source, int64 BytesToWrite)
+{
+	return false;
+}
+
+bool FIoStoreFileHandle::WriteAt(const uint8* Source, int64 BytesToWrite, int64 Offset)
 {
 	return false;
 }
