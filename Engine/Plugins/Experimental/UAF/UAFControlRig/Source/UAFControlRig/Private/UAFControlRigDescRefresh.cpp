@@ -14,7 +14,7 @@ namespace UE::UAF::ControlRig
 {
 	namespace Private
 	{
-		// Binding info for some RigVM property, binding struct and type.
+		// Binding info for some RigVM property, binding struct and type. Arrays bind through FBindableContainer.
 		struct FBindingTypeDesc
 		{
 			UScriptStruct* BindingType = nullptr;
@@ -25,6 +25,31 @@ namespace UE::UAF::ControlRig
 
 		static FBindingTypeDesc FindBindingPropertyType(const FProperty* SourceProperty)
 		{
+			// RigVM external variables can't describe sets or maps, so neither can the rig mappings that consume bindings
+			if (SourceProperty->IsA<FSetProperty>() || SourceProperty->IsA<FMapProperty>())
+			{
+				return {};
+			}
+
+			if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(SourceProperty))
+			{
+				// Same rule as scalar objects: the picker can't filter classes
+				const FObjectPropertyBase* InnerObjectProperty = CastField<FObjectPropertyBase>(ArrayProperty->Inner);
+				if (InnerObjectProperty != nullptr && (InnerObjectProperty->IsA<FClassProperty>() || InnerObjectProperty->IsA<FSoftClassProperty>()
+					|| InnerObjectProperty->PropertyClass == UClass::StaticClass()))
+				{
+					return {};
+				}
+
+				const FAnimNextParamType ArrayType = FAnimNextParamType::FromProperty(SourceProperty);
+				if (!ArrayType.IsValid())
+				{
+					return {};
+				}
+
+				return FBindingTypeDesc{ FBindableContainer::StaticStruct(), ArrayType };
+			}
+
 			UScriptStruct* BindingType = nullptr;
 
 			TMap<FString, UScriptStruct*> BindingTypeMap;
@@ -112,6 +137,18 @@ namespace UE::UAF::ControlRig
 					return true;
 				}
 				return !DefaultProperty->Struct->CompareScriptStruct(ConstantValue.GetMemory(), DefaultValue, PPF_None);
+			}
+
+			if (BindingType == FBindableContainer::StaticStruct())
+			{
+				// The constant lives in a bag, not a ConstantValue property of the binding struct
+				const FBindableContainer& Container = static_cast<const FBindableContainer&>(Binding);
+				const FProperty* ValueProperty = Container.GetValueProperty();
+				if (ValueProperty == nullptr || DefaultPropertyDesc.CachedProperty == nullptr || !ValueProperty->SameType(DefaultPropertyDesc.CachedProperty))
+				{
+					return false;
+				}
+				return !ValueProperty->Identical(Container.GetConstantValueMemory(), DefaultValue);
 			}
 
 			if (const FProperty* ConstantProperty = BindingType->FindPropertyByName(FName("ConstantValue")))
@@ -221,6 +258,18 @@ namespace UE::UAF::ControlRig
 						{
 							bValueTypeChanged = static_cast<FBindableObject*>(Binding)->SetObjectClass(Cast<UClass>(NewValueTypeObject));
 						}
+						else if (BindingType == FBindableContainer::StaticStruct())
+						{
+							FBindableContainer* Container = static_cast<FBindableContainer*>(Binding);
+							bValueTypeChanged = Container->SetDeclaredType(BindingTypeDesc.ValueType);
+
+							// The old defaults can't judge a retyped constant, but external variable defaults are always empty
+							const FProperty* ValueProperty = Container->GetValueProperty();
+							if (bValueTypeChanged && !Binding->HasBinding() && ValueProperty && !ValueProperty->Identical(Container->GetConstantValueMemory(), nullptr))
+							{
+								Target.ExposedPropertyVariableNames.Add(ExternalVariable.GetName());
+							}
+						}
 
 						if (Binding->HasBinding())
 						{
@@ -250,7 +299,8 @@ namespace UE::UAF::ControlRig
 					NewBindings.Add(ExternalVariableName);
 				}
 
-				ValueProperties.Add(FPropertyBagPropertyDesc(ExternalVariableName, BindingTypeDesc.ValueType.GetValueType(), BindingTypeDesc.ValueType.GetValueTypeObject()));
+				const FAnimNextParamType& InputValueType = BindingTypeDesc.ValueType;
+				ValueProperties.Add(FPropertyBagPropertyDesc(ExternalVariableName, InputValueType.GetContainerType(), InputValueType.GetValueType(), InputValueType.GetValueTypeObject()));
 			}
 		}
 
@@ -359,7 +409,8 @@ namespace UE::UAF::ControlRig
 					UScriptStruct* BindingType = BindingTypeDesc.BindingType;
 					const FName ExternalVariableName = FInstancedPropertyBag::SanitizePropertyName(ExternalVariable.GetName());
 
-					if (BindingType == FBindableEnum::StaticStruct() || BindingType == FBindableStruct::StaticStruct() || BindingType == FBindableObject::StaticStruct())
+					if (BindingType == FBindableEnum::StaticStruct() || BindingType == FBindableStruct::StaticStruct() || BindingType == FBindableObject::StaticStruct()
+						|| BindingType == FBindableContainer::StaticStruct())
 					{
 						// Non primitive. ValueTypeObject refresh default value path.
 						if (const FPropertyBagPropertyDesc* PropertyDesc = Target.InputBindings.FindPropertyDescByName(ExternalVariableName))
@@ -374,6 +425,11 @@ namespace UE::UAF::ControlRig
 							else if (BindingType == FBindableStruct::StaticStruct())
 							{
 								reinterpret_cast<FBindableStruct*>(BindingValue)->SetStructClass(Cast<UScriptStruct>(ValueTypeObject));
+							}
+							else if (BindingType == FBindableContainer::StaticStruct())
+							{
+								// AddProperties default-constructs new containers untyped
+								reinterpret_cast<FBindableContainer*>(BindingValue)->SetDeclaredType(BindingTypeDesc.ValueType);
 							}
 							else
 							{

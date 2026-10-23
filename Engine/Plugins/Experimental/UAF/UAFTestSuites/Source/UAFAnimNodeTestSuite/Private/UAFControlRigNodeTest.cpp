@@ -38,6 +38,7 @@
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectHash.h"
 #include "Units/Execution/RigUnit_InverseExecution.h"
+#include "Variables/AnimNextVariableReference.h"
 
 // A unity build merges this suite's test files into one translation unit, where an anonymous namespace
 // does not keep names apart. This file's own namespace keeps its helpers apart from those of the sibling files.
@@ -52,6 +53,11 @@ namespace UE::UAF::AnimNode::Tests::ControlRigNode
 		const FName TargetName(TEXT("Target"));
 		const FName HiddenName(TEXT("Hidden"));
 		const FName AddedName(TEXT("Added"));
+		const FName WeightsName(TEXT("Weights"));
+		const FName PointsName(TEXT("Points"));
+		const FName TargetsName(TEXT("Targets"));
+		const FName ModesName(TEXT("Modes"));
+		const FName ClassesName(TEXT("Classes"));
 
 		// Returns a reflected member that C++ access rules hide from this test
 		template<typename TValue>
@@ -103,6 +109,12 @@ namespace UE::UAF::AnimNode::Tests::ControlRigNode
 			return FRigVMPropertyDescription(Name, CPPType, CPPTypeObject, FString(), PropertyFlags, TMap<FName, FString>());
 		}
 
+		// Describes a public rig variable that is an array of the given element type
+		FRigVMPropertyDescription MakeArrayVariable(const FName Name, const FString& ElementCPPType, UObject* ElementCPPTypeObject = nullptr)
+		{
+			return MakeVariable(Name, RigVMTypeUtils::ArrayTypeFromBaseType(ElementCPPType), ElementCPPTypeObject);
+		}
+
 		/**
 		 * Creates a Control Rig asset that has the given variables and no graph.
 		 *
@@ -126,6 +138,17 @@ namespace UE::UAF::AnimNode::Tests::ControlRigNode
 		FControlRigAssetStrongReference MakeReference(const TStrongObjectPtr<UControlRigRuntimeAsset>& Asset)
 		{
 			return FControlRigAssetStrongReference(TObjectPtr<UControlRigRuntimeAsset>(Asset.Get()));
+		}
+
+		// Returns the property the rig declares for a variable, or null when the rig has no such variable
+		const FProperty* FindRigVariableProperty(const TStrongObjectPtr<UControlRigRuntimeAsset>& Asset, const FName Name)
+		{
+			const TArray<FRigVMExternalVariable> RigVariables = MakeReference(Asset).GetExternalVariables();
+			const FRigVMExternalVariable* RigVariable = RigVariables.FindByPredicate([Name](const FRigVMExternalVariable& Candidate)
+				{
+					return Candidate.GetName() == Name;
+				});
+			return RigVariable != nullptr ? RigVariable->GetProperty() : nullptr;
 		}
 
 		UControlRig* FindControlRigOuteredTo(UObject* HostObject)
@@ -1128,6 +1151,207 @@ namespace UE::UAF::AnimNode::Tests::ControlRigNode
 				if (TestTrue(TEXT("The compiled rig still has the float variable"), SpeedVariable.IsValid() && SpeedVariable.GetMemory() != nullptr))
 				{
 					TestEqual(TEXT("The update still writes the remaining bound float"), *reinterpret_cast<const float*>(SpeedVariable.GetMemory()), BoundSpeed);
+				}
+			}
+		}
+
+		// A node must be destroyed inside a live update context
+		{
+			FUAFAnimGraphUpdateContext Context(HostObject.Get(), &AssetInstance, GCReferences, 0.0f);
+			Node = nullptr;
+		}
+
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FControlRigNode_RefreshBindsArrayVariablesAsContainers, "Animation.UAF.AnimNode.ControlRig.Refresh.BindsArrayVariablesAsContainers", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	// A refresh must bind each public array variable with a container of the variable's own array type, and
+	// give it an array default the rig mappings accept. A class array gets no binding, like a class variable.
+	bool FControlRigNode_RefreshBindsArrayVariablesAsContainers::RunTest(const FString& InParameters)
+	{
+		const TStrongObjectPtr<UControlRigRuntimeAsset> Asset = MakeRigAsset(
+		{
+			MakeArrayVariable(WeightsName, RigVMTypeUtils::FloatType),
+			MakeArrayVariable(PointsName, RigVMTypeUtils::GetUniqueStructTypeName(TBaseStructure<FVector>::Get()), TBaseStructure<FVector>::Get()),
+			MakeArrayVariable(TargetsName, RigVMTypeUtils::CPPTypeFromObject(UObject::StaticClass()), UObject::StaticClass()),
+			MakeArrayVariable(ModesName, RigVMTypeUtils::CPPTypeFromEnum(StaticEnum<ERigControlType>()), StaticEnum<ERigControlType>()),
+			MakeArrayVariable(ClassesName, RigVMTypeUtils::CPPTypeFromObject(UClass::StaticClass()), UClass::StaticClass()),
+		});
+
+		FUAFControlRigDesc Desc;
+		Desc.SetControlRigReference(MakeReference(Asset));
+
+		const FInstancedPropertyBag& Bindings = GetInputBindings(Desc);
+		const FInstancedPropertyBag& Defaults = GetInputDefaults(Desc);
+
+		struct FExpectedArray
+		{
+			FName Name;
+			FAnimNextParamType Type;
+		};
+		const FExpectedArray ExpectedArrays[] =
+		{
+			{ WeightsName, FAnimNextParamType::GetType<TArray<float>>() },
+			{ PointsName, FAnimNextParamType::GetType<TArray<FVector>>() },
+			{ TargetsName, FAnimNextParamType::GetType<TArray<TObjectPtr<UObject>>>() },
+			{ ModesName, FAnimNextParamType::GetType<TArray<ERigControlType>>() },
+		};
+
+		for (const FExpectedArray& Expected : ExpectedArrays)
+		{
+			const FString ArrayName = Expected.Name.ToString();
+			TestTrue(FString::Printf(TEXT("The %s array gets a container binding"), *ArrayName), GetBindingType(Bindings, Expected.Name) == FBindableContainer::StaticStruct());
+
+			const FBindableContainer* ArrayBinding = FindBinding<FBindableContainer>(Bindings, Expected.Name);
+			TestTrue(FString::Printf(TEXT("The %s container holds the variable's array type"), *ArrayName), ArrayBinding != nullptr && ArrayBinding->GetValueType() == Expected.Type);
+			TestTrue(FString::Printf(TEXT("The %s container has a constant of that type"), *ArrayName), ArrayBinding != nullptr && ArrayBinding->GetValueProperty() != nullptr);
+
+			// The rig mappings ensure on a type mismatch between the default and the rig variable
+			const FPropertyBagPropertyDesc* ArrayDefault = Defaults.FindPropertyDescByName(Expected.Name);
+			const FProperty* RigProperty = FindRigVariableProperty(Asset, Expected.Name);
+			TestTrue(FString::Printf(TEXT("The %s default is an array"), *ArrayName), ArrayDefault != nullptr && ArrayDefault->ContainerTypes.GetFirstContainerType() == EPropertyBagContainerType::Array);
+			TestTrue(FString::Printf(TEXT("The %s default has the rig variable's type"), *ArrayName),
+				ArrayDefault != nullptr && ArrayDefault->CachedProperty != nullptr && RigProperty != nullptr && ArrayDefault->CachedProperty->SameType(RigProperty));
+		}
+
+		TestTrue(TEXT("A class array gets no binding"), GetBindingType(Bindings, ClassesName) == nullptr);
+		TestTrue(TEXT("A class array gets no default"), Defaults.FindPropertyDescByName(ClassesName) == nullptr);
+		TestTrue(TEXT("A fresh container overrides nothing, so no variable is exposed"), GetExposedVariableNames(Desc).IsEmpty());
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FControlRigNode_RefreshExposesAChangedArrayConstant, "Animation.UAF.AnimNode.ControlRig.Refresh.ExposesAChangedArrayConstant", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	// A container constant lives in a bag rather than a ConstantValue member, so the refresh needs its own
+	// comparison against the array default. It must also keep the authored array.
+	bool FControlRigNode_RefreshExposesAChangedArrayConstant::RunTest(const FString& InParameters)
+	{
+		const TStrongObjectPtr<UControlRigRuntimeAsset> Asset = MakeRigAsset(
+		{
+			MakeArrayVariable(WeightsName, RigVMTypeUtils::FloatType),
+			MakeArrayVariable(PointsName, RigVMTypeUtils::GetUniqueStructTypeName(TBaseStructure<FVector>::Get()), TBaseStructure<FVector>::Get()),
+		});
+
+		FUAFControlRigDesc Desc;
+		Desc.SetControlRigReference(MakeReference(Asset));
+
+		FBindableContainer* WeightsBinding = FindBinding<FBindableContainer>(GetInputBindings(Desc), WeightsName);
+		if (!TestNotNull(TEXT("The float array has a container binding"), WeightsBinding))
+		{
+			return false;
+		}
+
+		const TArray<float> AuthoredWeights = { 1.0f, 2.0f };
+		WeightsBinding->SetConstantValue(AuthoredWeights);
+		Desc.Refresh();
+
+		TestTrue(TEXT("A changed array constant exposes its variable"), GetExposedVariableNames(Desc).Contains(WeightsName));
+		TestFalse(TEXT("An unchanged array constant does not expose its variable"), GetExposedVariableNames(Desc).Contains(PointsName));
+
+		const FBindableContainer* RefreshedWeightsBinding = FindBinding<FBindableContainer>(GetInputBindings(Desc), WeightsName);
+		const TArray<float>* RefreshedWeights = RefreshedWeightsBinding != nullptr ? RefreshedWeightsBinding->GetConstantValuePtr<TArray<float>>() : nullptr;
+		TestTrue(TEXT("A refresh keeps the authored array"), RefreshedWeights != nullptr && *RefreshedWeights == AuthoredWeights);
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FControlRigNode_RefreshRetypesContainerWhenRigElementTypeChanges, "Animation.UAF.AnimNode.ControlRig.Refresh.RetypesContainerWhenRigElementTypeChanges", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	// A rig can change an array variable's element type while the binding stays a container. The refresh
+	// must redeclare the container, convert its constant, and keep exposing it.
+	bool FControlRigNode_RefreshRetypesContainerWhenRigElementTypeChanges::RunTest(const FString& InParameters)
+	{
+		const TStrongObjectPtr<UControlRigRuntimeAsset> FloatAsset = MakeRigAsset(
+		{
+			MakeArrayVariable(WeightsName, RigVMTypeUtils::FloatType),
+		});
+
+		FUAFControlRigDesc Desc;
+		Desc.SetControlRigReference(MakeReference(FloatAsset));
+
+		FBindableContainer* WeightsBinding = FindBinding<FBindableContainer>(GetInputBindings(Desc), WeightsName);
+		if (!TestNotNull(TEXT("The float array has a container binding"), WeightsBinding))
+		{
+			return false;
+		}
+
+		WeightsBinding->SetConstantValue(TArray<float>{ 1.0f, 2.0f });
+
+		const TStrongObjectPtr<UControlRigRuntimeAsset> DoubleAsset = MakeRigAsset(
+		{
+			MakeArrayVariable(WeightsName, RigVMTypeUtils::DoubleType),
+		});
+		Desc.SetControlRigReference(MakeReference(DoubleAsset));
+
+		const FBindableContainer* RetypedBinding = FindBinding<FBindableContainer>(GetInputBindings(Desc), WeightsName);
+		if (!TestNotNull(TEXT("The retyped array keeps a container binding"), RetypedBinding))
+		{
+			return false;
+		}
+
+		TestTrue(TEXT("The container takes the rig's new array type"), RetypedBinding->GetValueType() == FAnimNextParamType::GetType<TArray<double>>());
+
+		const TArray<double>* ConvertedWeights = RetypedBinding->GetConstantValuePtr<TArray<double>>();
+		TestTrue(TEXT("The constant converts into the new element type"), ConvertedWeights != nullptr && *ConvertedWeights == TArray<double>{ 1.0, 2.0 });
+		TestTrue(TEXT("A converted non-empty constant stays exposed by the refresh that retyped it"), GetExposedVariableNames(Desc).Contains(WeightsName));
+
+		const FPropertyBagPropertyDesc* WeightsDefault = GetInputDefaults(Desc).FindPropertyDescByName(WeightsName);
+		TestTrue(TEXT("The default takes the rig's new element type"), WeightsDefault != nullptr && WeightsDefault->ValueType == EPropertyBagPropertyType::Double);
+
+		Desc.Refresh();
+		TestTrue(TEXT("The next refresh keeps exposing the converted constant"), GetExposedVariableNames(Desc).Contains(WeightsName));
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FControlRigNode_UpdateWritesABoundArrayConstantIntoTheRig, "Animation.UAF.AnimNode.ControlRig.Update.WritesABoundArrayConstantIntoTheRig", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	// The first update resolves every container into the cached array, and the rig mappings must then copy
+	// that whole array into the rig variable it overrides.
+	bool FControlRigNode_UpdateWritesABoundArrayConstantIntoTheRig::RunTest(const FString& InParameters)
+	{
+		const TStrongObjectPtr<UControlRigRuntimeAsset> Asset = MakeRigAsset(
+		{
+			MakeArrayVariable(WeightsName, RigVMTypeUtils::FloatType),
+		});
+
+		FUAFControlRigDesc Desc;
+		Desc.SetControlRigReference(MakeReference(Asset));
+
+		FBindableContainer* WeightsBinding = FindBinding<FBindableContainer>(GetInputBindings(Desc), WeightsName);
+		if (!TestNotNull(TEXT("The float array has a container binding"), WeightsBinding))
+		{
+			return false;
+		}
+
+		const TArray<float> BoundWeights = { 0.25f, 0.5f, 0.75f };
+		WeightsBinding->SetConstantValue(BoundWeights);
+		Desc.Refresh();
+
+		if (!TestTrue(TEXT("The changed array constant exposes the variable"), GetExposedVariableNames(Desc).Contains(WeightsName)))
+		{
+			return false;
+		}
+
+		// A unique package per run, see UpdateWritesABoundConstantIntoTheRig
+		const FName HostPackageName = MakeUniqueObjectName(nullptr, UPackage::StaticClass(), TEXT("/Temp/UAFControlRigNodeTest_WritesABoundArrayConstant"));
+		TStrongObjectPtr<UPackage> HostObject(CreatePackage(*HostPackageName.ToString()));
+		FUAFAssetInstance AssetInstance;
+		FUAFAnimNodeReferenceCollector GCReferences;
+		FUAFAnimNodePtr Node;
+
+		{
+			FUAFAnimGraphUpdateContext Context(HostObject.Get(), &AssetInstance, GCReferences, 0.0f);
+
+			Node = Desc.CreateInstance(Context);
+			UControlRig* ControlRig = FindControlRigOuteredTo(HostObject.Get());
+			if (TestNotNull(TEXT("The node creates a rig instance"), ControlRig))
+			{
+				static_cast<FUAFControlRig*>(Node.GetReference())->PreUpdate(Context);
+
+				const FRigVMExternalVariable WeightsVariable = ControlRig->GetPublicVariableByName(WeightsName);
+				if (TestTrue(TEXT("The rig instance has the array variable"), WeightsVariable.IsValid() && WeightsVariable.GetMemory() != nullptr))
+				{
+					TestTrue(TEXT("The update writes the bound array into the rig"), *reinterpret_cast<const TArray<float>*>(WeightsVariable.GetMemory()) == BoundWeights);
 				}
 			}
 		}
