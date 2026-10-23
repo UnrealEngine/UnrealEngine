@@ -97,7 +97,9 @@ void FToolsetErrorReportingSpec::Define()
 			TestNotNull(TEXT("found InstancedArray"), Property);
 			const TSharedPtr<FJsonValue> Exemplar = BuildExemplarJson(Property);
 			const TArray<TSharedPtr<FJsonValue>>* Elements = nullptr;
-			if (!TestTrue(TEXT("is a one-element array"), Exemplar.IsValid() && Exemplar->TryGetArray(Elements) && Elements->Num() == 1) || !Elements)
+			const bool bIsArray = Exemplar.IsValid() && Exemplar->TryGetArray(Elements) && Elements != nullptr;
+			TestTrue(TEXT("is a one-element array"), bIsArray && Elements->Num() == 1);
+			if (!Elements || Elements->Num() != 1)
 			{
 				return;
 			}
