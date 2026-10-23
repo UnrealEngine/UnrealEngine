@@ -148,13 +148,6 @@ namespace StringConv
 		return StrLen;
 	}
 
-	/** Inline combine any UTF-16 surrogate pairs in the given null-terminated TCHAR array */
-	template<typename AllocatorType>
-	UE_DEPRECATED(5.8, "Remove calls to this function because it does nothing.")
-	inline void InlineCombineSurrogates_Array(TArray<TCHAR, AllocatorType>& StrBuffer)
-	{
-	}
-
 	struct FUnused;
 
 	// Helper functions for getting the conversion type from a converter

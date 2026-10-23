@@ -742,12 +742,6 @@ struct FGenericPlatformMath
 		return Result;
 	}
 
-	UE_DEPRECATED(5.7, "Please use CountTrailingZeros instead")
-	[[nodiscard]] static constexpr UE_FORCEINLINE_HINT uint32 CountTrailingZerosConstExpr(uint32 Value)
-	{
-		return CountTrailingZeros(Value);
-	}
-
 	/**
 	 * Counts the number of trailing zeros in the bit representation of the value
 	 *
@@ -768,12 +762,6 @@ struct FGenericPlatformMath
 			++Result;
 		}
 		return Result;
-	}
-
-	UE_DEPRECATED(5.7, "Please use CountTrailingZeros64 instead")
-	[[nodiscard]] static constexpr UE_FORCEINLINE_HINT uint64 CountTrailingZeros64ConstExpr(uint64 Value)
-	{
-		return CountTrailingZeros64(Value);
 	}
 
 	/**

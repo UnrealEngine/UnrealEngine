@@ -1209,11 +1209,6 @@ public:
 
 	//@}
 
-	UE_DEPRECATED(5.8, "Tests for FName are registered with both test frameworks now.")
-	inline static void AutoTest()
-	{
-	}
-	
 	/**
 	 * Takes a string and breaks it down into a human readable string.
 	 * For example - "bCreateSomeStuff" becomes "Create Some Stuff?" and "DrawScale3D" becomes "Draw Scale 3D".

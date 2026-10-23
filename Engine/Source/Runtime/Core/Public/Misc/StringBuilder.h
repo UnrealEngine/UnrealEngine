@@ -87,11 +87,6 @@ public:
 	/** The string view type that this builder is compatible with. */
 	using ViewType = TStringView<ElementType>;
 
-	UE_DEPRECATED(5.8, "Use TStringBuilder<N> or T[CharType]StringBuilder<N> or TExternalStringBuilder<CharType>.")
-	TStringBuilderBase()
-	{
-	}
-
 	CORE_API	~TStringBuilderBase();
 
 				TStringBuilderBase(const TStringBuilderBase&) = delete;
@@ -109,12 +104,6 @@ public:
 	TStringBuilderBase& operator=(const CharType* Str)
 	{
 		return *this = ViewType(Str);
-	}
-
-	UE_DEPRECATED(5.7, "Use TStringBuilder<N> or T[CharType]StringBuilder<N> or TExternalStringBuilder<CharType>.")
-	inline TStringBuilderBase(CharType* BufferPointer, int32 BufferCapacity)
-		: TStringBuilderBase(BufferPointer, BufferCapacity, UE::Core::Private::FDynamicStringBuilderToken{})
-	{
 	}
 
 	inline int32 Len() const
@@ -448,14 +437,6 @@ protected:
 		, End(InBase + InCapacity)
 		, bIsExternal(true)
 	{
-	}
-
-	UE_DEPRECATED(5.7, "Use TStringBuilder<N> or T[CharType]StringBuilder<N> or TExternalStringBuilder<CharType>.")
-	inline void Initialize(CharType* InBase, int32 InCapacity)
-	{
-		Base	= InBase;
-		CurPos	= InBase;
-		End		= Base + InCapacity;
 	}
 
 	inline void EnsureNulTerminated()

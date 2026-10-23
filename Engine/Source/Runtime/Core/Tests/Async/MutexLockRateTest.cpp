@@ -4,7 +4,6 @@
 
 #include "Algo/Accumulate.h"
 #include "Algo/Sort.h"
-#include "Async/ExternalMutex.h"
 #include "Async/Fundamental/Scheduler.h"
 #include "Async/IntrusiveMutex.h"
 #include "Async/Mutex.h"

@@ -153,10 +153,6 @@ private:
 	}
 };
 
-class UE_DEPRECATED(5.8, "`FRefCountedObject` is now thread-safe so use that instead.") FRefCountBase : public FRefCountedObject {};
-
-class UE_DEPRECATED(5.8, "`FRefCountedObject` is now thread-safe so use that instead.") FThreadSafeRefCountedObject : public FRefCountedObject {};
-
 /**
  * ERefCountingMode is used select between either 'fast' or 'thread safe' ref-counting types.
  * This is only used at compile time to select between template specializations.

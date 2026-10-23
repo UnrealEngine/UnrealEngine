@@ -88,13 +88,6 @@ public:
 	AUTORTFM_OPEN CORE_API void FlushThreadedLogs(EOutputDeviceRedirectorFlushOptions Options = EOutputDeviceRedirectorFlushOptions::None);
 
 	/**
-	 * Serializes the current backlog to the specified output device.
-	 * @param OutputDevice   Output device that will receive the current backlog.
-	 */
-	UE_DEPRECATED(5.7, "The backlog is now automatically serialized within AddOutputDevice.")
-	AUTORTFM_OPEN CORE_API void SerializeBacklog(FOutputDevice* OutputDevice);
-
-	/**
 	 * Enables or disables the backlog.
 	 *
 	 * @param bEnable   Starts saving a backlog if true, disables and discards any backlog if false.
@@ -181,10 +174,6 @@ public:
 	 * This can't happen in the destructor as we might have to call "delete" which cannot be done for static/global objects.
 	 */
 	CORE_API void TearDown() final;
-
-	/** Determine if the backlog is enabled. */
-	UE_DEPRECATED(5.7, "The backlog is now automatically serialized within AddOutputDevice.")
-	AUTORTFM_OPEN CORE_API bool IsBacklogEnabled() const;
 
 	/** Internal. Used for crash reporting. */
 	UE_INTERNAL bool HasBacklogForCrash() const;

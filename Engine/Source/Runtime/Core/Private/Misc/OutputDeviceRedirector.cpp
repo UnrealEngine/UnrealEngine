@@ -804,11 +804,6 @@ void FOutputDeviceRedirector::FlushThreadedLogs(EOutputDeviceRedirectorFlushOpti
 	State->ConditionalFlushBufferedItems(Options);
 }
 
-void FOutputDeviceRedirector::SerializeBacklog(FOutputDevice* OutputDevice)
-{
-	// Deprecated. Do nothing because AddOutputDevice now serializes the backlog.
-}
-
 bool FOutputDeviceRedirector::EnableBacklog(bool bEnable)
 {
 	AutoRTFM::UnreachableIfClosed();
@@ -1045,11 +1040,6 @@ void FOutputDeviceRedirector::TearDown()
 	{
 		OutputDevice->TearDown();
 	}
-}
-
-bool FOutputDeviceRedirector::IsBacklogEnabled() const
-{
-	return HasBacklogForCrash();
 }
 
 bool FOutputDeviceRedirector::HasBacklogForCrash() const
