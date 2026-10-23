@@ -195,16 +195,12 @@ private:
 	UE_API Geometry::FAxisAlignedBox3d GetProjectionBounds(const Geometry::FAxisAlignedBox3d& InputBounds, const FTransform& InProjectionTransform) const;
 	// Get the bounds of the current edit extents, in projection space
 	UE_API Geometry::FAxisAlignedBox3d GetProjectionEditBounds() const;
-	// Grow projection space edit bounds to cover all sculpted vertices
-	UE_API void ContainSculptedBounds(Geometry::FAxisAlignedBox3d& InOutProjectionBounds) const;
 	// Called whenever internal MeshObject is modified, fires OnMeshChanged and OnMeshVerticesChanged above
 	UE_API void OnMeshObjectChanged(UDynamicMesh* ChangedMeshObject, FDynamicMeshChangeInfo ChangeInfo);
 	// Build the AABB tree and the mesh copy for the current sculpt mesh
 	UE_API void BuildCachedData();
 	// Find the maximum offset values in each layer, to help quickly compute bounding boxes
 	UE_API void ComputeMaxLayerOffsets();
-	// Find the bounds of the sculpt mesh vertices that have a non-zero offset or weight
-	UE_API void ComputeSculptedBounds();
 	// Get the number of sculpt layers on the current sculpt mesh
 	UE_API int32 GetProjectionMeshNumLayers() const;
 
@@ -318,9 +314,6 @@ private:
 
 	// Cache of maximum offset per layer, across all modifier meshes, used to conservatively predict how much the bounds could be expanded by the modifier
 	TArray<FVector3d> MaxLayerOffset;
-
-	// Cache of the bounds of sculpt mesh vertices with a non-zero offset (above the base layer) or weight, in component space. GetBoundsForEdit always contains it.
-	Geometry::FAxisAlignedBox3d SculptedBounds = Geometry::FAxisAlignedBox3d::Empty();
 
 	// The mesh that holds the current sculpt layers
 	UPROPERTY()
