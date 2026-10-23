@@ -12,13 +12,13 @@
 
 namespace Verse
 {
-TOptional<uint32> SocketDebugger::RecvUint32BE(FSocket& Socket)
+TOptional<uint32> SocketDebugger::RecvUint32BE(FConnection& Connection)
 {
 	uint8 Data[sizeof(uint32)];
 	for (int32 Read = 0; Read != sizeof(uint32);)
 	{
 		int32 BytesRead;
-		if (!Socket.Recv(Data + Read, sizeof(uint32) - Read, BytesRead))
+		if (!Connection.Recv(Data + Read, sizeof(uint32) - Read, BytesRead))
 		{
 			return {};
 		}
@@ -36,7 +36,7 @@ TOptional<uint32> SocketDebugger::RecvUint32BE(FSocket& Socket)
 	return Result;
 }
 
-bool SocketDebugger::SendUint32BE(FSocket& Socket, uint32 Arg)
+bool SocketDebugger::SendUint32BE(FConnection& Connection, uint32 Arg)
 {
 	uint8 Data[sizeof(uint32)];
 	Data[0] = Arg >> 24;
@@ -46,7 +46,7 @@ bool SocketDebugger::SendUint32BE(FSocket& Socket, uint32 Arg)
 	for (int32 Sent = 0; Sent != sizeof(uint32);)
 	{
 		int32 BytesSent;
-		if (!Socket.Send(Data + Sent, sizeof(uint32) - Sent, BytesSent))
+		if (!Connection.Send(Data + Sent, sizeof(uint32) - Sent, BytesSent))
 		{
 			return false;
 		}
@@ -55,13 +55,13 @@ bool SocketDebugger::SendUint32BE(FSocket& Socket, uint32 Arg)
 	return true;
 }
 
-TUniquePtr<char[]> SocketDebugger::RecvCharArray(FSocket& Socket, uint32 Num)
+TUniquePtr<char[]> SocketDebugger::RecvCharArray(FConnection& Connection, uint32 Num)
 {
 	TUniquePtr<char[]> Result = ::MakeUnique<char[]>(Num);
 	for (uint32 Read = 0; Read != Num;)
 	{
 		int32 BytesRead;
-		if (!Socket.Recv(reinterpret_cast<uint8*>(Result.Get()) + Read, Num - Read, BytesRead))
+		if (!Connection.Recv(reinterpret_cast<uint8*>(Result.Get()) + Read, Num - Read, BytesRead))
 		{
 			return nullptr;
 		}
@@ -74,14 +74,14 @@ TUniquePtr<char[]> SocketDebugger::RecvCharArray(FSocket& Socket, uint32 Num)
 	return Result;
 }
 
-TOptional<FString> SocketDebugger::RecvString(FSocket& Socket)
+TOptional<FString> SocketDebugger::RecvString(FConnection& Connection)
 {
-	TOptional<uint32> Num = RecvUint32BE(Socket);
+	TOptional<uint32> Num = RecvUint32BE(Connection);
 	if (!Num)
 	{
 		return {};
 	}
-	TUniquePtr<char[]> CharArray = RecvCharArray(Socket, *Num);
+	TUniquePtr<char[]> CharArray = RecvCharArray(Connection, *Num);
 	if (!CharArray)
 	{
 		return {};
@@ -89,38 +89,19 @@ TOptional<FString> SocketDebugger::RecvString(FSocket& Socket)
 	return FString::ConstructFromPtrSize(CharArray.Get(), *Num);
 }
 
-TOptional<FString> SocketDebugger::RecvBoundedString(FSocket& Socket, uint32 MaxLen)
-{
-	TOptional<uint32> Num = RecvUint32BE(Socket);
-	if (!Num)
-	{
-		return {};
-	}
-	if (*Num > MaxLen)
-	{
-		return {};
-	}
-	TUniquePtr<char[]> CharArray = RecvCharArray(Socket, *Num);
-	if (!CharArray)
-	{
-		return {};
-	}
-	return FString::ConstructFromPtrSize(CharArray.Get(), *Num);
-}
-
-bool SocketDebugger::SendString(FCriticalSection* CriticalSection, FSocket& Socket, const FString& Arg)
+bool SocketDebugger::SendString(FCriticalSection* CriticalSection, FConnection& Connection, const FString& Arg)
 {
 	auto Utf8String = ::StringCast<UTF8CHAR>(*Arg);
 	int32 Len = FCStringUtf8::Strlen(Utf8String.Get());
 	FScopeLock Lock{CriticalSection};
-	if (!SendUint32BE(Socket, static_cast<uint32>(Len)))
+	if (!SendUint32BE(Connection, static_cast<uint32>(Len)))
 	{
 		return false;
 	}
 	for (int32 Sent = 0; Sent != Len;)
 	{
 		int32 BytesSent;
-		if (!Socket.Send(reinterpret_cast<const uint8*>(Utf8String.Get()) + Sent, Len - Sent, BytesSent))
+		if (!Connection.Send(reinterpret_cast<const uint8*>(Utf8String.Get()) + Sent, Len - Sent, BytesSent))
 		{
 			return false;
 		}
@@ -129,14 +110,14 @@ bool SocketDebugger::SendString(FCriticalSection* CriticalSection, FSocket& Sock
 	return true;
 }
 
-TSharedPtr<FJsonValue> SocketDebugger::RecvJsonValue(FSocket& Socket)
+TSharedPtr<FJsonValue> SocketDebugger::RecvJsonValue(FConnection& Connection)
 {
-	TOptional<uint32> Num = RecvUint32BE(Socket);
+	TOptional<uint32> Num = RecvUint32BE(Connection);
 	if (!Num)
 	{
 		return nullptr;
 	}
-	TUniquePtr<char[]> Array = RecvCharArray(Socket, *Num);
+	TUniquePtr<char[]> Array = RecvCharArray(Connection, *Num);
 	if (!Array)
 	{
 		return nullptr;
@@ -151,7 +132,7 @@ TSharedPtr<FJsonValue> SocketDebugger::RecvJsonValue(FSocket& Socket)
 	return Value;
 }
 
-bool SocketDebugger::SendJsonObject(FCriticalSection* CriticalSection, FSocket& Socket, const TSharedRef<FJsonObject>& Object)
+bool SocketDebugger::SendJsonObject(FCriticalSection* CriticalSection, FConnection& Connection, const TSharedRef<FJsonObject>& Object)
 {
 	FString String;
 	// The result is not TSharedRef<TJsonWriter<>>, but some other instantiation.
@@ -160,7 +141,7 @@ bool SocketDebugger::SendJsonObject(FCriticalSection* CriticalSection, FSocket& 
 	{
 		return false;
 	}
-	if (!SendString(CriticalSection, Socket, String))
+	if (!SendString(CriticalSection, Connection, String))
 	{
 		return false;
 	}

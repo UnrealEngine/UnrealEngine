@@ -5,6 +5,8 @@
 #include "VVMBreakpoint.h"
 #include "VVMClient.h"
 #include "VVMServer.h"
+#include "VVMSocketDebuggerLog.h"
+#include "VVMTlsConnection.h"
 
 #include "Async/Mutex.h"
 
@@ -45,10 +47,14 @@ struct AUTORTFM_DISABLE VSocketDebugger final : VCell
 	DECLARE_DERIVED_VCPPCLASSINFO(, VCell);
 	static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
-	VSocketDebugger(FAllocationContext Context, FUniqueSocket ServerSocket, FUniqueSocket ClientSocket)
+	VSocketDebugger(
+		FAllocationContext Context,
+		FUniqueSocket ServerSocket,
+		TUniquePtr<FConnection> ClientSocket,
+		TSharedPtr<FTlsContext> TlsContext)
 		: VCell(Context, &GlobalTrivialEmergentType.Get(Context))
 		, StopMutex{UE::AcquireLock}
-		, Client{::MoveTemp(ServerSocket), ::MoveTemp(ClientSocket), StopMutex, StopConditionVariable}
+		, Client{::MoveTemp(ServerSocket), ::MoveTemp(ClientSocket), ::MoveTemp(TlsContext), StopMutex, StopConditionVariable}
 		, Thread{FForkProcessHelper::CreateForkableThread(&Client, TEXT("Verse VM Debugger Client"))}
 		, Debugger{this}
 	{
@@ -56,9 +62,9 @@ struct AUTORTFM_DISABLE VSocketDebugger final : VCell
 		StopMutex.Unlock();
 	}
 
-	VSocketDebugger(FAllocationContext Context, FUniqueSocket ServerSocket, TFunction<bool(const FString&)> IsValidUserSessionIdToken)
+	VSocketDebugger(FAllocationContext Context, FUniqueSocket ServerSocket, TSharedPtr<FTlsContext> TlsContext)
 		: VCell(Context, &GlobalTrivialEmergentType.Get(Context))
-		, Client{::MoveTemp(ServerSocket), ::MoveTemp(IsValidUserSessionIdToken), StopMutex, StopConditionVariable}
+		, Client{::MoveTemp(ServerSocket), ::MoveTemp(TlsContext), StopMutex, StopConditionVariable}
 		, Thread{FForkProcessHelper::CreateForkableThread(&Client, TEXT("Verse VM Debugger Client"))}
 		, Debugger{this}
 	{
@@ -374,6 +380,88 @@ void VSocketDebugger::ConductCensusImpl()
 TGlobalHeapPtr<VSocketDebugger> Debugger;
 #endif
 
+// Sets the debugger to one accepting debug adapters on `Addr`, with TLS if `TlsContext` is non-null.
+bool SetListening(
+	ISocketSubsystem& SocketSubsystem,
+	const FInternetAddr& Addr,
+	TSharedPtr<FTlsContext> TlsContext,
+	int32& OutPort)
+{
+#if WITH_VERSE_VM
+	if (Debugger)
+	{
+		UE_LOGF(LogVerseVMSocketDebugger, Warning, "A Verse VM debugger is already active.  Its `FDebuggerScope` must be destroyed before starting another.");
+		return false;
+	}
+#endif
+	FUniqueSocket ServerSocket{Server::Listen(SocketSubsystem, Addr)};
+	if (!ServerSocket)
+	{
+		return false;
+	}
+	OutPort = ServerSocket->GetPortNo();
+#if WITH_VERSE_VM
+	FAllocationContext Context{FRunningContextPromise{}};
+	Debugger.Set(Context, new (Context.Allocate(FHeap::DestructorAndCensusSpace, sizeof(VSocketDebugger))) VSocketDebugger{
+							  Context,
+							  ::MoveTemp(ServerSocket),
+							  ::MoveTemp(TlsContext)});
+	SetDebugger(&Debugger->AsDebugger());
+#endif
+	return true;
+}
+
+// Sets the debugger to one attached to a debug adapter, once one connects to `Port` on the loopback address, with TLS
+// if `TlsContext` is non-null, and configures its first breakpoints.
+bool SetAttached(int32 Port, TSharedPtr<FTlsContext> TlsContext)
+{
+#if WITH_VERSE_VM
+	if (Debugger)
+	{
+		UE_LOGF(LogVerseVMSocketDebugger, Warning, "A Verse VM debugger is already active.  Its `FDebuggerScope` must be destroyed before starting another.");
+		return false;
+	}
+#endif
+	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get();
+	if (!SocketSubsystem)
+	{
+		return false;
+	}
+	FUniqueSocket ServerSocket{Server::Listen(*SocketSubsystem, *Server::GetLocalAddress(*SocketSubsystem, Port))};
+	if (!ServerSocket)
+	{
+		return false;
+	}
+	FUniqueSocket Socket{Server::Accept(*SocketSubsystem, *ServerSocket)};
+	if (!Socket)
+	{
+		return false;
+	}
+#if WITH_VERSE_VM
+	TUniquePtr<FConnection> ClientSocket;
+	if (TlsContext)
+	{
+		ClientSocket = FTlsConnection::Accept(TlsContext.ToSharedRef(), ::MoveTemp(Socket), FTimespan::FromSeconds(TlsHandshakeTimeoutSeconds));
+		if (!ClientSocket)
+		{
+			return false;
+		}
+	}
+	else
+	{
+		ClientSocket = ::MakeUnique<FSocketConnection>(::MoveTemp(Socket));
+	}
+	FAllocationContext Context{FRunningContextPromise{}};
+	Debugger.Set(Context, new (Context.Allocate(FHeap::DestructorSpace, sizeof(VSocketDebugger))) VSocketDebugger{
+							  Context,
+							  ::MoveTemp(ServerSocket),
+							  ::MoveTemp(ClientSocket),
+							  ::MoveTemp(TlsContext)});
+	SetDebugger(&Debugger->AsDebugger());
+#endif
+	return true;
+}
+
 int32 DefaultPort = 1963;
 
 FAutoConsoleVariableRef CVarDefaultPort(TEXT("verse.DebuggerPort"), DefaultPort, TEXT("Port to listen for debugger requests.\n"), ECVF_Default);
@@ -398,32 +486,34 @@ FDebuggerScope::~FDebuggerScope()
 #endif
 }
 
-FDebuggerScope Listen(ISocketSubsystem& SocketSubsystem, const FInternetAddr& Addr, TFunction<bool(const FString&)> IsValidUserSessionIdToken)
+FDebuggerScope Listen(ISocketSubsystem& SocketSubsystem, const FInternetAddr& Addr)
 {
 	int32 Port = 0;
-	return Listen(SocketSubsystem, Addr, ::MoveTemp(IsValidUserSessionIdToken), Port);
+	return FDebuggerScope{SetListening(SocketSubsystem, Addr, nullptr, Port)};
 }
 
-FDebuggerScope Listen(ISocketSubsystem& SocketSubsystem, const FInternetAddr& Addr, TFunction<bool(const FString&)> IsValidUserSessionIdToken, int32& OutPort)
+FDebuggerScope ListenTls(ISocketSubsystem& SocketSubsystem, const FInternetAddr& Addr, int32& OutPort, TArray<uint8>& OutPreSharedKey)
 {
-	FUniqueSocket ServerSocket{Server::Listen(SocketSubsystem, Addr)};
-	if (!ServerSocket)
+#if WITH_VERSE_VM
+	TSharedPtr<FTlsContext> TlsContext = FTlsContext::Create();
+	if (!TlsContext)
 	{
 		return FDebuggerScope{false};
 	}
-	OutPort = ServerSocket->GetPortNo();
-#if WITH_VERSE_VM
-	FAllocationContext Context{FRunningContextPromise{}};
-	Debugger.Set(Context, new (Context.Allocate(FHeap::DestructorAndCensusSpace, sizeof(VSocketDebugger))) VSocketDebugger{
-							  Context,
-							  ::MoveTemp(ServerSocket),
-							  ::MoveTemp(IsValidUserSessionIdToken)});
-	SetDebugger(&Debugger->AsDebugger());
-#endif
+	int32 Port = 0;
+	if (!SetListening(SocketSubsystem, Addr, TlsContext, Port))
+	{
+		return FDebuggerScope{false};
+	}
+	OutPort = Port;
+	OutPreSharedKey = TlsContext->GetPreSharedKey();
 	return FDebuggerScope{true};
+#else
+	return FDebuggerScope{false};
+#endif
 }
 
-FDebuggerScope Listen(const FString& Host, int32 Port, TFunction<bool(const FString&)> IsValidUserSessionIdToken)
+FDebuggerScope Listen(const FString& Host, int32 Port)
 {
 	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get();
 	if (!SocketSubsystem)
@@ -435,7 +525,7 @@ FDebuggerScope Listen(const FString& Host, int32 Port, TFunction<bool(const FStr
 	{
 		return FDebuggerScope{false};
 	}
-	return Listen(*SocketSubsystem, *Addr, ::MoveTemp(IsValidUserSessionIdToken));
+	return Listen(*SocketSubsystem, *Addr);
 }
 
 FDebuggerScope Listen(int32 Port)
@@ -445,7 +535,7 @@ FDebuggerScope Listen(int32 Port)
 	{
 		return FDebuggerScope{false};
 	}
-	return Listen(*SocketSubsystem, *Server::GetLocalAddress(*SocketSubsystem, Port), nullptr);
+	return Listen(*SocketSubsystem, *Server::GetLocalAddress(*SocketSubsystem, Port));
 }
 
 FDebuggerScope Listen()
@@ -455,34 +545,30 @@ FDebuggerScope Listen()
 
 FDebuggerScope WaitForAttach(int32 Port)
 {
-	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get();
-	if (!SocketSubsystem)
-	{
-		return FDebuggerScope{false};
-	}
-	FUniqueSocket ServerSocket{Server::Listen(*SocketSubsystem, *Server::GetLocalAddress(*SocketSubsystem, Port))};
-	if (!ServerSocket)
-	{
-		return FDebuggerScope{false};
-	}
-	FUniqueSocket ClientSocket{Server::Accept(*SocketSubsystem, *ServerSocket)};
-	if (!ClientSocket)
-	{
-		return FDebuggerScope{false};
-	}
-#if WITH_VERSE_VM
-	FAllocationContext Context{FRunningContextPromise{}};
-	Debugger.Set(Context, new (Context.Allocate(FHeap::DestructorSpace, sizeof(VSocketDebugger))) VSocketDebugger{
-							  Context,
-							  ::MoveTemp(ServerSocket),
-							  ::MoveTemp(ClientSocket)});
-	SetDebugger(&Debugger->AsDebugger());
-#endif
-	return FDebuggerScope{true};
+	return FDebuggerScope{SetAttached(Port, nullptr)};
 }
 
 FDebuggerScope WaitForAttach()
 {
 	return WaitForAttach(DefaultPort);
+}
+
+FDebuggerScope WaitForAttachTls(int32 Port, TConstArrayView<uint8> PreSharedKey)
+{
+#if WITH_VERSE_VM
+	TSharedPtr<FTlsContext> TlsContext = FTlsContext::Create(PreSharedKey);
+	if (!TlsContext)
+	{
+		return FDebuggerScope{false};
+	}
+	return FDebuggerScope{SetAttached(Port, ::MoveTemp(TlsContext))};
+#else
+	return FDebuggerScope{false};
+#endif
+}
+
+FDebuggerScope WaitForAttachTls(TConstArrayView<uint8> PreSharedKey)
+{
+	return WaitForAttachTls(DefaultPort, PreSharedKey);
 }
 } // namespace Verse::SocketDebugger

@@ -308,9 +308,9 @@ void FClient::Close()
 	}
 }
 
-void FClient::SetClientSocket(FUniqueSocket&& Socket)
+void FClient::SetClientSocket(TUniquePtr<FConnection>&& Connection)
 {
-	ClientSocket = MoveTemp(Socket);
+	ClientSocket = MoveTemp(Connection);
 	FContext::AttachedDebugger();
 }
 
@@ -360,7 +360,24 @@ bool FClient::Connect(FIOContext Context)
 		{
 			continue;
 		}
-		SetClientSocket(MoveTemp(Socket));
+		TUniquePtr<FConnection> Connection;
+		if (TlsContext)
+		{
+			// The handshake completes before the connection is published in
+			// `ClientSocket`, so no other thread can use it yet.  It is
+			// bounded so that a stalled peer doesn't hold
+			// `ClientSocketCriticalSection` indefinitely.
+			Connection = FTlsConnection::Accept(TlsContext.ToSharedRef(), MoveTemp(Socket), FTimespan::FromSeconds(TlsHandshakeTimeoutSeconds));
+			if (!Connection)
+			{
+				continue;
+			}
+		}
+		else
+		{
+			Connection = ::MakeUnique<FSocketConnection>(MoveTemp(Socket));
+		}
+		SetClientSocket(MoveTemp(Connection));
 		if (!Configure(Context))
 		{
 			NullifyClientSocket();
@@ -379,18 +396,6 @@ bool FClient::Configure(FIOContext Context)
 
 bool FClient::Configure(FRunningContext Context)
 {
-	if (IsValidUserSessionIdToken)
-	{
-		TOptional<FString> UserSessionIdToken = RecvBoundedString(*ClientSocket, 4096);
-		if (!UserSessionIdToken)
-		{
-			return false;
-		}
-		if (!IsValidUserSessionIdToken(*UserSessionIdToken))
-		{
-			return false;
-		}
-	}
 	TOptional<uint32> NumFirstBreakpoints = RecvUint32BE(*ClientSocket);
 	if (!NumFirstBreakpoints)
 	{

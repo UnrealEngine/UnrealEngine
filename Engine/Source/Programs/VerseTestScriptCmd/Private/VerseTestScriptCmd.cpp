@@ -345,6 +345,50 @@ struct FTestPrintHandler : IVersePrintHandler
 };
 static FTestPrintHandler GTestPrintHandler;
 
+TOptional<uint8> CharToNibble(uLang::UTF8Char Char)
+{
+    if (Char >= '0' && Char <= '9')
+    {
+        return static_cast<uint8>(Char - '0');
+    }
+    if (Char >= 'A' && Char <= 'F')
+    {
+        return static_cast<uint8>(Char - 'A' + 10);
+    }
+    if (Char >= 'a' && Char <= 'f')
+    {
+        return static_cast<uint8>(Char - 'a' + 10);
+    }
+    return {};
+}
+
+// Unlike `UE::String::HexToBytes`, fails rather than asserting on a character that isn't a hex digit, and fails on an
+// odd number of digits rather than padding.
+TOptional<TArray<uint8>> HexToBytes(const uLang::CUTF8String& Hex)
+{
+    if (Hex.ByteLen() % 2 != 0)
+    {
+        return {};
+    }
+    TArray<uint8> Result;
+    Result.Reserve(Hex.ByteLen() / 2);
+    for (int32 Index = 0; Index != Hex.ByteLen(); Index += 2)
+    {
+        TOptional<uint8> High = CharToNibble(Hex[Index]);
+        if (!High)
+        {
+            return {};
+        }
+        TOptional<uint8> Low = CharToNibble(Hex[Index + 1]);
+        if (!Low)
+        {
+            return {};
+        }
+        Result.Add(static_cast<uint8>(*High << 4 | *Low));
+    }
+    return Result;
+}
+
 } // namespace
 
 FSolIdeConfig GetDefaultIdeConfig(ESolIdeFlags AdditionalFlags = ESolIdeFlags::None)
@@ -8618,15 +8662,40 @@ AUTORTFM_DISABLE int main(int argc, char* argv[])
         bool bRunTests = true;
 #if !WITH_VERSE_BPVM
         Verse::SocketDebugger::FDebuggerScope DebuggerScope;
+        static constexpr char DebuggerPskText[] = "-debugger-psk=";
+        const uLang::CUTF8String* DebuggerPskOption = CmdLine._Switches.FindByPredicate(
+            [](const uLang::CUTF8String& Switch) { return Switch.ToStringView().StartsWith(DebuggerPskText); });
         if (CmdLine._Switches.Contains("-wait-for-debugger"))
         {
-            DebuggerScope = Verse::SocketDebugger::WaitForAttach();
+            if (DebuggerPskOption)
+            {
+                // Accept the debug adapter over TLS, as a remote debugging session would, to test that path.
+                TOptional<TArray<uint8>> PreSharedKey = HexToBytes(**DebuggerPskOption + (sizeof(DebuggerPskText) - 1));
+                if (PreSharedKey && !PreSharedKey->IsEmpty())
+                {
+                    DebuggerScope = Verse::SocketDebugger::WaitForAttachTls(*PreSharedKey);
+                }
+                else
+                {
+                    ULANG_LOGF(Error, "--debugger-psk: expected a non-empty, even number of hex digits\n");
+                }
+            }
+            else
+            {
+                DebuggerScope = Verse::SocketDebugger::WaitForAttach();
+            }
             if (!DebuggerScope)
             {
                 ULANG_LOGF(Error, "--wait-for-debugger: no debugger connection could be accepted\n");
                 ++GState.NumErrors;
                 bRunTests = false;
             }
+        }
+        else if (DebuggerPskOption)
+        {
+            ULANG_LOGF(Error, "--debugger-psk requires --wait-for-debugger\n");
+            ++GState.NumErrors;
+            bRunTests = false;
         }
         else if (CmdLine._Switches.Contains("-enable-debugger"))
         {
@@ -9001,7 +9070,7 @@ AUTORTFM_DISABLE int main(int argc, char* argv[])
                       " [--test-disassembly]"
                       " [--debug-function-report]"
 #else
-                      " [--wait-for-debugger|--enable-debugger]"
+                      " [--wait-for-debugger [--debugger-psk=<hex>]|--enable-debugger]"
                       " [--dump-bytecode]"
                       " [--trace]"
                       "   [--single-step]"

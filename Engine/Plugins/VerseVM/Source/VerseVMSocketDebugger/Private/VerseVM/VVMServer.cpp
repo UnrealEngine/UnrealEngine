@@ -1,10 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "VVMServer.h"
+#include "VVMSocketDebuggerLog.h"
 
 #include "Misc/OutputDeviceRedirector.h"
-
-DEFINE_LOG_CATEGORY_STATIC(LogVerseVMSocketDebugger, Log, All);
 
 namespace Verse::SocketDebugger
 {

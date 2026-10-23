@@ -5,6 +5,8 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
 #include "VVMBreakpoint.h"
+#include "VVMSocketUtil.h"
+#include "VVMTlsConnection.h"
 
 #include "HAL/Runnable.h"
 
@@ -49,8 +51,16 @@ struct FThread
 
 struct FClient final : FRunnable
 {
-	FClient(FUniqueSocket ServerSocket, FUniqueSocket ClientSocket, UE::FMutex& StopMutex, UE::FConditionVariable& StopConditionVariable)
+	// Debug adapters must connect with TLS if `TlsContext` is non-null, which
+	// `ClientSocket` must already have done.
+	FClient(
+		FUniqueSocket ServerSocket,
+		TUniquePtr<FConnection> ClientSocket,
+		TSharedPtr<FTlsContext> TlsContext,
+		UE::FMutex& StopMutex,
+		UE::FConditionVariable& StopConditionVariable)
 		: ServerSocket{::MoveTemp(ServerSocket)}
+		, TlsContext{::MoveTemp(TlsContext)}
 		, StopMutex{StopMutex}
 		, StopConditionVariable{StopConditionVariable}
 		, State{EState::Continue}
@@ -58,9 +68,14 @@ struct FClient final : FRunnable
 		SetClientSocket(::MoveTemp(ClientSocket));
 	}
 
-	FClient(FUniqueSocket ServerSocket, TFunction<bool(const FString&)> IsValidUserSessionIdToken, UE::FMutex& StopMutex, UE::FConditionVariable& StopConditionVariable)
+	// Debug adapters must connect with TLS if `TlsContext` is non-null.
+	FClient(
+		FUniqueSocket ServerSocket,
+		TSharedPtr<FTlsContext> TlsContext,
+		UE::FMutex& StopMutex,
+		UE::FConditionVariable& StopConditionVariable)
 		: ServerSocket{::MoveTemp(ServerSocket)}
-		, IsValidUserSessionIdToken{::MoveTemp(IsValidUserSessionIdToken)}
+		, TlsContext{::MoveTemp(TlsContext)}
 		, StopMutex{StopMutex}
 		, StopConditionVariable{StopConditionVariable}
 		, State{EState::Disconnect}
@@ -185,19 +200,19 @@ private:
 	bool SendJsonObject(const TSharedRef<FJsonObject>&);
 
 	// Sets/Nulls `ClientSocket` and updates FContext's appropriately
-	void SetClientSocket(FUniqueSocket&& Socket);
+	void SetClientSocket(TUniquePtr<FConnection>&& Connection);
 	void NullifyClientSocket();
 
 	FUniqueSocket ServerSocket;
 
-	TFunction<bool(const FString&)> IsValidUserSessionIdToken;
+	TSharedPtr<FTlsContext> TlsContext;
 
-	// Sending to `ClientSocket` is guarded with a lock, though `FSocket` is
-	// thread-safe.  `send`s of the header (size) and body must not have
-	// interleaved `send`s.  Note that `recv`s need not be similarly guarded,
-	// as `recv`s only occur on the debugger client thread.
+	// Sending to `ClientSocket` is guarded with a lock, though `FConnection`
+	// allows concurrent `Send`s.  `send`s of the header (size) and body must
+	// not have interleaved `send`s.  Note that `recv`s need not be similarly
+	// guarded, as `recv`s only occur on the debugger client thread.
 	FCriticalSection ClientSocketCriticalSection;
-	FUniqueSocket ClientSocket;
+	TUniquePtr<FConnection> ClientSocket;
 
 	UE::FMutex& StopMutex;
 	UE::FConditionVariable& StopConditionVariable;

@@ -2,29 +2,62 @@
 
 #pragma once
 
-#if WITH_VERSE_VM || defined(__INTELLISENSE__)
-
 #include "Dom/JsonValue.h"
 
+#include "SocketSubsystem.h"
 #include "Sockets.h"
 
 namespace Verse::SocketDebugger
 {
-TOptional<uint32> RecvUint32BE(FSocket&);
+struct FConnection
+{
+	virtual ~FConnection() = default;
 
-bool SendUint32BE(FSocket&, uint32);
+	virtual bool Recv(uint8* Data, int32 Num, int32& BytesRead) = 0;
 
-TUniquePtr<char[]> RecvCharArray(FSocket&, uint32);
+	virtual bool Send(const uint8* Data, int32 Num, int32& BytesSent) = 0;
 
-TOptional<FString> RecvString(FSocket&);
+	// Unblocks a `Recv` or `Send` in progress on another thread.
+	virtual void Close() = 0;
+};
 
-TOptional<FString> RecvBoundedString(FSocket&, uint32);
+struct FSocketConnection final : FConnection
+{
+	explicit FSocketConnection(FUniqueSocket Socket)
+		: Socket{::MoveTemp(Socket)}
+	{
+	}
 
-bool SendString(FCriticalSection*, FSocket&, const FString&);
+	bool Recv(uint8* Data, int32 Num, int32& BytesRead) override
+	{
+		return Socket->Recv(Data, Num, BytesRead);
+	}
 
-TSharedPtr<FJsonValue> RecvJsonValue(FSocket&);
+	bool Send(const uint8* Data, int32 Num, int32& BytesSent) override
+	{
+		return Socket->Send(Data, Num, BytesSent);
+	}
 
-bool SendJsonObject(FCriticalSection*, FSocket&, const TSharedRef<FJsonObject>&);
+	void Close() override
+	{
+		(void)Socket->Close();
+	}
+
+private:
+	FUniqueSocket Socket;
+};
+
+TOptional<uint32> RecvUint32BE(FConnection&);
+
+bool SendUint32BE(FConnection&, uint32);
+
+TUniquePtr<char[]> RecvCharArray(FConnection&, uint32);
+
+TOptional<FString> RecvString(FConnection&);
+
+bool SendString(FCriticalSection*, FConnection&, const FString&);
+
+TSharedPtr<FJsonValue> RecvJsonValue(FConnection&);
+
+bool SendJsonObject(FCriticalSection*, FConnection&, const TSharedRef<FJsonObject>&);
 } // namespace Verse::SocketDebugger
-
-#endif
