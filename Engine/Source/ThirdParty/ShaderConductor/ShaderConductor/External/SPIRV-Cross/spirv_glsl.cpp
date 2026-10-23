@@ -841,7 +841,9 @@ void CompilerGLSL::build_workgroup_size(SmallVector<string> &arguments, const Sp
 
 void CompilerGLSL::request_subgroup_feature(ShaderSubgroupSupportHelper::Feature feature)
 {
-	if (options.vulkan_semantics)
+	// UE Change Begin: Allow all subgroup operations in non-Vulkan GLSL for targets that support GL_KHR_shader_subgroup.
+	if (options.vulkan_semantics || options.khr_shader_subgroup)
+	// UE Change End: Allow all subgroup operations in non-Vulkan GLSL for targets that support GL_KHR_shader_subgroup.
 	{
 		auto khr_extension = ShaderSubgroupSupportHelper::get_KHR_extension_for_feature(feature);
 		require_extension_internal(ShaderSubgroupSupportHelper::get_extension_name(khr_extension));
@@ -9267,7 +9269,9 @@ void CompilerGLSL::emit_subgroup_op(const Instruction &i)
 	const uint32_t *ops = stream(i);
 	auto op = static_cast<Op>(i.op);
 
-	if (!options.vulkan_semantics && !is_supported_subgroup_op_in_opengl(op, ops))
+	// UE Change Begin: Allow all subgroup operations in non-Vulkan GLSL for targets that support GL_KHR_shader_subgroup.
+	if (!options.vulkan_semantics && !options.khr_shader_subgroup && !is_supported_subgroup_op_in_opengl(op, ops))
+	// UE Change End: Allow all subgroup operations in non-Vulkan GLSL for targets that support GL_KHR_shader_subgroup.
 		SPIRV_CROSS_THROW("This subgroup operation is only supported in Vulkan semantics.");
 
 	// If we need to do implicit bitcasts, make sure we do it with the correct type.

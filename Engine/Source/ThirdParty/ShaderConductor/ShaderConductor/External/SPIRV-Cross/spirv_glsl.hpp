@@ -200,6 +200,10 @@ public:
 		bool force_glsl_clipspace = false;
 		// UE Change End: Force Glsl Clipspace when using ES
 
+		// UE Change Begin: Allow all subgroup operations in non-Vulkan GLSL for targets that support GL_KHR_shader_subgroup.
+		bool khr_shader_subgroup = false;
+		// UE Change End: Allow all subgroup operations in non-Vulkan GLSL for targets that support GL_KHR_shader_subgroup.
+
 		enum Precision
 		{
 			DontCare,
