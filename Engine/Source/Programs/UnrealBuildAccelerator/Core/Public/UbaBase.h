@@ -119,4 +119,4 @@ namespace uba
 	#define UBA_ANALYZER_SUPPRESS
 #endif
 
-#define UBA_USE_PARKINGLOT !PLATFORM_MAC
+#define UBA_USE_PARKINGLOT 1
