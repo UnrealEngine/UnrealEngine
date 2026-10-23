@@ -4,6 +4,7 @@
 
 #include "Algo/StableSort.h"
 #include "Logging/LogMacros.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Serialization/Archive.h"
 #include "Serialization/ArchiveUObject.h"
 #include "Serialization/CustomVersion.h"
@@ -337,6 +338,8 @@ namespace Private
 		{
 			return false;
 		}
+
+		TRACE_CPUPROFILER_EVENT_SCOPE(PackageStructuredMetadata::ReadPayload);
 
 		TArray<uint8> Bytes;
 		Bytes.SetNumUninitialized(Entry.PayloadSize);
@@ -687,9 +690,12 @@ bool FReader::Open(FLinkerLoad& Linker)
 
 bool FReader::Open(const FPackageSource& Source)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(PackageStructuredMetadata::Open);
+
 	Archive = nullptr;
 	Index.Reset();
 	Entries.Reset();
+	EntriesByObjectPath.Reset();
 	if (!Source.Archive || !Source.Summary || !Source.OffsetTable)
 	{
 		return false;
@@ -717,7 +723,8 @@ bool FReader::Open(const FPackageSource& Source)
 	{
 		FString StructPath = NewIndex->GetStructPath(Entry);
 		const UScriptStruct* Struct = ResolveStruct(StructPath);
-		Entries.Add({ FSoftObjectPath(NewIndex->GetObjectPathName(Entry.ObjectIndex)), FTopLevelAssetPath(StructPath), Struct });
+		const int32 EntryIndex = Entries.Add({ FSoftObjectPath(NewIndex->GetObjectPathName(Entry.ObjectIndex)), FTopLevelAssetPath(StructPath), Struct });
+		EntriesByObjectPath.Add(Entries[EntryIndex].ObjectPath, EntryIndex);
 	}
 	Archive = Source.Archive;
 	Index = MoveTemp(NewIndex);
@@ -726,12 +733,16 @@ bool FReader::Open(const FPackageSource& Source)
 
 const FEntry* FReader::FindEntry(const FSoftObjectPath& ObjectPath, const UScriptStruct* Struct) const
 {
-	// Entries match the index's one to one
-	for (int32 EntryIndex = 0; Struct && EntryIndex < Entries.Num(); ++EntryIndex)
+	if (!Index || !Struct)
 	{
-		if (Entries[EntryIndex].Struct == Struct && Entries[EntryIndex].ObjectPath == ObjectPath)
+		return nullptr;
+	}
+	// Entries match the index's one to one
+	for (TMultiMap<FSoftObjectPath, int32>::TConstKeyIterator It = EntriesByObjectPath.CreateConstKeyIterator(ObjectPath); It; ++It)
+	{
+		if (Entries[It.Value()].Struct == Struct)
 		{
-			return &Index->Entries[EntryIndex];
+			return &Index->Entries[It.Value()];
 		}
 	}
 	return nullptr;

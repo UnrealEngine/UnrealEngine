@@ -4,6 +4,7 @@
 
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
+#include "Containers/Map.h"
 #include "Containers/StringFwd.h"
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
@@ -83,6 +84,8 @@ private:
 	FArchive* Archive = nullptr;
 	TUniquePtr<FIndex> Index;
 	TArray<FEntryInfo> Entries;
+	/** Entry indices by object path. */
+	TMultiMap<FSoftObjectPath, int32> EntriesByObjectPath;
 	/** The linker's name map as FNames. */
 	TArray<FName> LinkerNames;
 };
