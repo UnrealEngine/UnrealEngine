@@ -2,6 +2,7 @@
 
 #pragma once 
 
+#include "ChaosClothAsset/ClothCollectionGroup.h"
 #include "Dataflow/DataflowNode.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include  "SelectionNode.h"
@@ -37,7 +38,7 @@ private:
 
 	/** The type of element the selection refers to */
 	UPROPERTY(EditAnywhere, Category = "Procedural Selection")
-	FChaosClothAssetNodeSelectionGroup Group;
+	FChaosClothAssetNodeSelectionGroup Group = {UE::Chaos::ClothAsset::ClothCollectionGroup::SimVertices3D.ToString()};
 
 	/** The procedural selection method */
 	UPROPERTY(EditAnywhere, Category = "Procedural Selection")
