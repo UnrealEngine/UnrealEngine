@@ -1,7 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "Variables/UAFVariableOverridesDefs.h"
+
 #if WITH_DEV_AUTOMATION_TESTS
 #if WITH_EDITOR
+#if UAF_VARIABLE_OVERRIDES_ENABLED
 
 #include "UAFTestsUtilities.h"
 #include "CQTest.h"
@@ -537,5 +540,6 @@ TEST_CLASS(FUAFVariableOverrideTests, "Animation.UAF.System")
 
 }
 
+#endif // UAF_VARIABLE_OVERRIDES_ENABLED
 #endif // WITH_EDITOR
 #endif // WITH_DEV_AUTOMATION_TESTS

@@ -113,6 +113,9 @@ public:
 	const FPropertyDescriptionData* GetPropertyDescriptionData(uint32 PropertyDescriptionHash) const { ReadAccessCheck(); return HashToPropertyDescriptionDataMap.Find(PropertyDescriptionHash);}
 
 	void EnumerateChildInstances(uint64 InstanceId, TFunctionRef<void(const FDataInterfaceData&)> Callback) const;
+
+	// Every instance traced with the supplied outer object (e.g. a component), across the whole recording
+	void EnumerateInstancesWithOuter(uint64 OuterObjectId, TFunctionRef<void(const FDataInterfaceData&)> Callback) const;
 	void EnumerateDataInterfaces(const double StartTime, TFunctionRef<void(const TSharedRef<const FDataInterfaceData>)> Callback) const;
 
 private:

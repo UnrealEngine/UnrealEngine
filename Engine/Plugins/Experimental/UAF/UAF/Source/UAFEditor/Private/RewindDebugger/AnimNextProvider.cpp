@@ -110,6 +110,19 @@ void FUAFProvider::EnumerateChildInstances(uint64 InstanceId, TFunctionRef<void(
 
 }
 
+void FUAFProvider::EnumerateInstancesWithOuter(uint64 OuterObjectId, TFunctionRef<void(const FDataInterfaceData&)> Callback) const
+{
+	ReadAccessCheck();
+
+	for (const TPair<uint64, TSharedRef<FDataInterfaceData>>& Pair : DataInterfaceData)
+	{
+		if (Pair.Value->OuterObjectId == OuterObjectId)
+		{
+			Callback(*Pair.Value);
+		}
+	}
+}
+
 void FUAFProvider::EnumerateDataInterfaces(const double InStartTime, TFunctionRef<void(const TSharedRef<const FDataInterfaceData>)> Callback) const
 {
 	ReadAccessCheck();
