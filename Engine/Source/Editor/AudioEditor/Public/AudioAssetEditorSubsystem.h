@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/UnrealString.h"
 #include "EditorSubsystem.h"
 
 #include "AudioAssetEditorSubsystem.generated.h"
@@ -9,6 +10,7 @@
 #define UE_API AUDIOEDITOR_API
 
 class USoundSubmixBase;
+class USoundWave;
 
 /** Scriptable editing of mix routing assets and audio project settings. Edits apply the same rules as their own editors. */
 UCLASS(MinimalAPI)
@@ -32,6 +34,13 @@ public:
 	 */
 	UFUNCTION(meta = (PythonCallable), Category = "Audio|Settings")
 	UE_API void SaveAudioSettings();
+
+	/**
+	 * Reimports SoundWave from its source file, keeping its settings, as the editor's Reimport does. Pass SourceFile to
+	 * reimport from a different file, which becomes the new source. Raises if the file is missing or the import fails.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Sound Wave")
+	UE_API void ReimportSoundWave(USoundWave* SoundWave, const FString& SourceFile = TEXT(""));
 };
 
 #undef UE_API

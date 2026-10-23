@@ -3,9 +3,14 @@
 #include "AudioAssetEditorSubsystem.h"
 
 #include "AudioEditorScriptingUtils.h"
+#include "EditorReimportHandler.h"
+#include "EditorFramework/AssetImportData.h"
+#include "HAL/FileManager.h"
+#include "Misc/Paths.h"
 #include "ScopedTransaction.h"
 #include "Sound/AudioSettings.h"
 #include "Sound/SoundSubmix.h"
+#include "Sound/SoundWave.h"
 #include "UObject/UnrealType.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AudioAssetEditorSubsystem)
@@ -92,6 +97,61 @@ void UAudioAssetEditorSubsystem::SaveAudioSettings()
 {
 	UAudioSettings* Settings = GetMutableDefault<UAudioSettings>();
 	UE::Audio::EditorScripting::SaveDefaultConfig(TEXT("SaveAudioSettings"), *Settings, Settings->GetDefaultConfigFilename());
+}
+
+void UAudioAssetEditorSubsystem::ReimportSoundWave(USoundWave* SoundWave, const FString& SourceFile)
+{
+	using namespace UE::Audio::EditorScripting;
+
+	const TCHAR* FunctionName = TEXT("ReimportSoundWave");
+	if (!SoundWave)
+	{
+		RaiseError(FunctionName, TEXT("SoundWave must not be None"));
+		return;
+	}
+
+	if (!CheckCanWriteAsset(FunctionName, SoundWave))
+	{
+		return;
+	}
+
+	UAssetImportData* ImportData = SoundWave->AssetImportData;
+	if (!ImportData)
+	{
+		RaiseError(FunctionName, FString::Printf(TEXT("'%s' has no import data"), *ToDisplayPath(SoundWave)));
+		return;
+	}
+
+	const FString PreviousFile = ImportData->GetFirstFilename();
+	const FString Filename = SourceFile.IsEmpty() ? PreviousFile : FPaths::ConvertRelativePathToFull(SourceFile);
+	if (Filename.IsEmpty())
+	{
+		RaiseError(FunctionName, FString::Printf(TEXT("'%s' has no source file; pass SourceFile"), *ToDisplayPath(SoundWave)));
+		return;
+	}
+
+	if (!IFileManager::Get().FileExists(*Filename))
+	{
+		RaiseError(FunctionName, FString::Printf(TEXT("source file '%s' does not exist"), *Filename));
+		return;
+	}
+
+	// Point the import data at the new file up front: handing it to the reimport manager as a preferred file instead
+	// makes the sound reimport handler prompt when the extension changes.
+	const bool bChangesFile = Filename != PreviousFile;
+	if (bChangesFile)
+	{
+		ImportData->UpdateFilenameOnly(Filename);
+	}
+
+	if (!FReimportManager::Instance()->Reimport(SoundWave, false /* bAskForNewFileIfMissing */, false /* bShowNotification */, FString(), nullptr, INDEX_NONE, false /* bForceNewFile */, true /* bAutomated */))
+	{
+		if (bChangesFile)
+		{
+			ImportData->UpdateFilenameOnly(PreviousFile);
+		}
+		RaiseError(FunctionName, FString::Printf(TEXT("failed to reimport '%s' from '%s'; the output log has details"), *ToDisplayPath(SoundWave), *Filename));
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -4,11 +4,14 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "AssetImportTask.h"
 #include "AssetToolsModule.h"
+#include "Audio.h"
 #include "AudioAssetEditorSubsystem.h"
 #include "AudioEditorScriptingUtils.h"
 #include "Blueprint/ScriptExceptionCapture.h"
 #include "Editor.h"
+#include "EditorFramework/AssetImportData.h"
 #include "Framework/Docking/TabManager.h"
 #include "Factories/SoundSubmixFactory.h"
 #include "HAL/FileManager.h"
@@ -16,12 +19,49 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
 #include "Misc/NamePermissionList.h"
+#include "Misc/OutputDeviceRedirector.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
 #include "ObjectTools.h"
 #include "Sound/AudioSettings.h"
 #include "Sound/SoundSubmix.h"
+#include "Sound/SoundWave.h"
 #include "UObject/UnrealType.h"
+
+namespace AudioAssetEditorSubsystemSpecPrivate
+{
+	// Unattended, a message dialog never shows; it only leaves a line in the log.
+	class FMessageDialogCounter : public FOutputDevice
+	{
+	public:
+		FMessageDialogCounter()
+		{
+			GLog->AddOutputDevice(this);
+		}
+
+		virtual ~FMessageDialogCounter() override
+		{
+			GLog->RemoveOutputDevice(this);
+		}
+
+		int32 GetCount()
+		{
+			GLog->Flush();
+			return Count;
+		}
+
+		virtual void Serialize(const TCHAR* Message, ELogVerbosity::Type Verbosity, const FName& Category) override
+		{
+			if (FCString::Strstr(Message, TEXT("Message dialog closed")))
+			{
+				++Count;
+			}
+		}
+
+	private:
+		int32 Count = 0;
+	};
+}
 
 BEGIN_DEFINE_SPEC(
 	FAudioAssetEditorSubsystemSpec,
@@ -81,6 +121,72 @@ BEGIN_DEFINE_SPEC(
 		TestTrue(TEXT("Has the AudioSettings section"), Text.Contains(TEXT("[/Script/Engine.AudioSettings]")));
 		const FString Line = FString::Printf(TEXT("MaximumConcurrentStreams=%d"), Expected);
 		TestTrue(FString::Printf(TEXT("Has '%s'"), *Line), Text.Contains(Line));
+	}
+
+	static constexpr int32 WaveSampleRate = 48000;
+	static constexpr int32 OriginalFrames = 4800;
+	static constexpr int32 ReplacementFrames = 9600;
+	static constexpr float EditedVolume = 0.37f;
+
+	TArray<TWeakObjectPtr<USoundWave>> CreatedWaves;
+	TArray<FString> TempFiles;
+
+	void WriteWaveFileTo(const FString& File, int32 NumFrames)
+	{
+		TArray<int16> Samples;
+		Samples.SetNumZeroed(NumFrames);
+		TArray<uint8> FileData;
+		SerializeWaveFile(FileData, reinterpret_cast<const uint8*>(Samples.GetData()), Samples.Num() * Samples.GetTypeSize(), 1, WaveSampleRate);
+		TestTrue(TEXT("Write wave file"), FFileHelper::SaveArrayToFile(FileData, *File));
+	}
+
+	FString WriteWaveFile(int32 NumFrames, const TCHAR* Extension = TEXT(".wav"))
+	{
+		const FString File = FPaths::ConvertRelativePathToFull(FPaths::CreateTempFilename(*FPaths::AutomationTransientDir(), TEXT("ReimportSpec"), Extension));
+		WriteWaveFileTo(File, NumFrames);
+		TempFiles.Add(File);
+		return File;
+	}
+
+	void ExpectReplacementKeepingVolume(const USoundWave& Wave)
+	{
+		TestEqual(TEXT("Volume"), Wave.Volume, EditedVolume);
+		TestEqual(TEXT("Duration"), Wave.Duration, static_cast<float>(ReplacementFrames) / WaveSampleRate, UE_KINDA_SMALL_NUMBER);
+	}
+
+	USoundWave* ImportWave(const FString& File)
+	{
+		UAssetImportTask* Task = NewObject<UAssetImportTask>();
+		Task->Filename = File;
+		Task->DestinationPath = TEXT("/Game/AudioAssetEditorSubsystemSpec");
+		Task->DestinationName = FString::Printf(TEXT("SW_Spec_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Short));
+		Task->bAutomated = true;
+		Task->bSave = false;
+		FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get().ImportAssetTasks({ Task });
+
+		USoundWave* Wave = Task->GetObjects().IsEmpty() ? nullptr : Cast<USoundWave>(Task->GetObjects()[0]);
+		TestNotNull(TEXT("Imported wave"), Wave);
+		CreatedWaves.Add(Wave);
+		return Wave;
+	}
+
+	// The sound reimport handler prompts when the new file's extension differs, so every call also checks for that.
+	FString CallReimport(USoundWave* Wave, const FString& SourceFile)
+	{
+		AudioAssetEditorSubsystemSpecPrivate::FMessageDialogCounter Dialogs;
+		const FString Raised = CaptureErrors([this, Wave, &SourceFile]()
+		{
+			Subsystem->ReimportSoundWave(Wave, SourceFile);
+		});
+		TestEqual(TEXT("Message dialogs"), Dialogs.GetCount(), 0);
+		return Raised;
+	}
+
+	void ExpectReimportRaise(USoundWave* Wave, const FString& SourceFile, const FString& Expected)
+	{
+		AddExpectedMessagePlain(Expected, ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+		const FString Raised = CallReimport(Wave, SourceFile);
+		TestTrue(FString::Printf(TEXT("'%s' contains '%s'"), *Raised, *Expected), Raised.Contains(Expected));
 	}
 
 	void SetParent(USoundSubmixBase* Submix, USoundSubmixBase* NewParent)
@@ -270,6 +376,93 @@ void FAudioAssetEditorSubsystemSpec::Define()
 			});
 			TestTrue(FString::Printf(TEXT("'%s' contains '%s'"), *Raised, *Expected), Raised.Contains(Expected));
 			TestFalse(TEXT("Config file written"), FPaths::FileExists(ConfigFile));
+		});
+	});
+
+	Describe(TEXT("ReimportSoundWave"), [this]()
+	{
+		AfterEach([this]()
+		{
+			TArray<UObject*> ToDelete;
+			for (const TWeakObjectPtr<USoundWave>& Wave : CreatedWaves)
+			{
+				if (Wave.IsValid())
+				{
+					ToDelete.Add(Wave.Get());
+				}
+			}
+			ObjectTools::ForceDeleteObjects(ToDelete, false /* bShowConfirmation */);
+			CreatedWaves.Reset();
+
+			for (const FString& File : TempFiles)
+			{
+				IFileManager::Get().Delete(*File);
+			}
+			TempFiles.Reset();
+		});
+
+		It(TEXT("keeps settings when reimporting the changed source file"), [this]()
+		{
+			const FString File = WriteWaveFile(OriginalFrames);
+			USoundWave* Wave = ImportWave(File);
+			if (!Wave)
+			{
+				return;
+			}
+			Wave->Volume = EditedVolume;
+
+			WriteWaveFileTo(File, ReplacementFrames);
+			TestEqual(TEXT("Raised error"), CallReimport(Wave, FString()), FString());
+			ExpectReplacementKeepingVolume(*Wave);
+		});
+
+		It(TEXT("switches to a new source file"), [this]()
+		{
+			USoundWave* Wave = ImportWave(WriteWaveFile(OriginalFrames));
+			if (!Wave)
+			{
+				return;
+			}
+			Wave->Volume = EditedVolume;
+
+			const FString NewFile = WriteWaveFile(ReplacementFrames);
+			TestEqual(TEXT("Raised error"), CallReimport(Wave, NewFile), FString());
+			ExpectReplacementKeepingVolume(*Wave);
+			TestEqual(TEXT("Source file"), Wave->AssetImportData->GetFirstFilename(), NewFile);
+		});
+
+		It(TEXT("rejects a null wave"), [this]()
+		{
+			ExpectReimportRaise(nullptr, FString(), TEXT("SoundWave must not be None"));
+		});
+
+		It(TEXT("rejects a wave with no source file"), [this]()
+		{
+			ExpectReimportRaise(NewObject<USoundWave>(), FString(), TEXT("has no source file"));
+		});
+
+		It(TEXT("rejects a missing file and keeps the old source"), [this]()
+		{
+			const FString File = WriteWaveFile(OriginalFrames);
+			USoundWave* Wave = ImportWave(File);
+			if (!Wave)
+			{
+				return;
+			}
+			ExpectReimportRaise(Wave, FPaths::AutomationTransientDir() / TEXT("DoesNotExist.wav"), TEXT("does not exist"));
+			TestEqual(TEXT("Source file"), Wave->AssetImportData->GetFirstFilename(), File);
+		});
+
+		It(TEXT("restores the old source when a file with another extension fails to import"), [this]()
+		{
+			const FString File = WriteWaveFile(OriginalFrames);
+			USoundWave* Wave = ImportWave(File);
+			if (!Wave)
+			{
+				return;
+			}
+			ExpectReimportRaise(Wave, WriteWaveFile(OriginalFrames, TEXT(".txt")), TEXT("failed to reimport"));
+			TestEqual(TEXT("Source file"), Wave->AssetImportData->GetFirstFilename(), File);
 		});
 	});
 
