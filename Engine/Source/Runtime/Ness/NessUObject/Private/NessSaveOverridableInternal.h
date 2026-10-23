@@ -3,7 +3,9 @@
 #pragma once
 
 class FName;
+class UObject;
 struct FOverriddenPropertyNode;
+struct FOverriddenPropertyNodeID;
 struct FOverriddenPropertySet;
 
 namespace UE::Ness
@@ -14,7 +16,8 @@ struct FBindId;
 struct FBuiltStruct;
 struct FSaveContext;
 
-FName GetOverridePropertyName(const FOverriddenPropertyNode& Override);
+FName GetOverrideIdPropertyName(const FOverriddenPropertyNodeID& Id);
+const UObject* GetOverrideIdObject(const FOverriddenPropertyNodeID& Id);
 
 FBuiltStruct* SaveStructOverrides(const FOverriddenPropertySet& Overrides, FBaseline Base, FBindId BindId, const FSaveContext& Context);
 

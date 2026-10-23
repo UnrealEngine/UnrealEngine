@@ -664,11 +664,6 @@ public:
 
 	COREUOBJECT_API bool operator==(const FOverriddenPropertyNodeID& Other) const;
 
-	FString ToString() const
-	{
-		return Path.ToString();
-	}
-
 	FString ToDebugString() const
 	{
 		return Path.ToString() + FString::Printf(TEXT(" (%s 0x%p)"), Object.IsValid() ? *Object->GetName() : TEXT("NULL"), Object.Get());
@@ -694,10 +689,6 @@ public:
 		return Ar;
 	}
 
-	/** Do not use. Internals are prone to change, these functions are only temporarily public. */
-	const FOverriddenPropertyPath& GetPath() const { return Path; }
-	const UObject* GetObject() const { return Object.Get(); }
-
 private:
 	FOverriddenPropertyNodeID(FName Name);
 	FOverriddenPropertyNodeID(FString String);
@@ -708,6 +699,11 @@ private:
 	{
 	}
 
+	/** DO NOT EXPOSE. To-be-deprecated. Internals should not be accessible by outside systems! */
+	FName GetPropertyName() const { return Path.IsEmpty() ? FName() : Path.GetNames()[0]; }
+	/** DO NOT EXPOSE. To-be-deprecated. Internals should not be accessible by outside systems! */
+	const UObject* GetObject() const { return Object.Get(); }
+
 	UPROPERTY()
 	FOverriddenPropertyPath Path;
 
@@ -717,6 +713,7 @@ private:
 	FVariantImpl NewImpl;
 
 	friend struct FOverriddenPropertyNode;
+	friend struct FArrayPropertyOverrideIDAccessor;
 };
 
 template<>
