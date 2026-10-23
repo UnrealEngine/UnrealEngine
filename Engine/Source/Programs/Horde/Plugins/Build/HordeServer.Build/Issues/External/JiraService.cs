@@ -213,7 +213,7 @@ namespace HordeServer.Issues.External
 
 				_logger.LogInformation("Detected Jira {DeploymentType} (version: {Version}, baseUrl: {BaseUrl})", serverInfo?.DeploymentType ?? "Unknown", serverInfo?.Version, _jiraBaseUrl);
 			}
-			catch (Exception ex) when (ex is not OperationCanceledException)
+			catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
 			{
 				_logger.LogWarning(ex, "Unable to detect Jira deployment type, defaulting to on-premise");
 				_deploymentType = JiraDeploymentType.OnPremise;
@@ -287,13 +287,13 @@ namespace HordeServer.Issues.External
 					response = await _retryPolicy.ExecuteAsync(ctx => _client.GetAsync(uri, ctx), cancellationToken);
 					response.EnsureSuccessStatusCode();
 				}
-				catch (OperationCanceledException)
+				catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
 				{
 					throw;
 				}
-				catch (Exception)
+				catch (Exception ex)
 				{
-					_logger.LogWarning("Unable to get project info for {ProjectKey}", projectKey);
+					_logger.LogWarning(ex, "Unable to get project info for {ProjectKey}", projectKey);
 					continue;
 				}
 
@@ -335,9 +335,13 @@ namespace HordeServer.Issues.External
 					response = await _retryPolicy.ExecuteAsync(ctx => _client.GetAsync(new Uri(_jiraBaseUrl, $"rest/api/2/project/{projectKey}/components"), ctx), cancellationToken);
 					response.EnsureSuccessStatusCode();
 				}
-				catch (Exception)
+				catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
 				{
-					_logger.LogWarning("Unable to get components info for {ProjectKey}", projectKey);
+					throw;
+				}
+				catch (Exception ex)
+				{
+					_logger.LogWarning(ex, "Unable to get components info for {ProjectKey}", projectKey);
 					continue;
 				}
 
