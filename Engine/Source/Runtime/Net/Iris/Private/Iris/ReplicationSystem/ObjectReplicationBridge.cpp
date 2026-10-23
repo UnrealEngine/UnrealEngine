@@ -2183,6 +2183,7 @@ void UObjectReplicationBridge::BuildPollList(UE::Net::FNetBitArrayView ObjectsCo
 	using namespace UE::Net;
 	using namespace UE::Net::Private;
 
+	IRIS_CSV_PROFILER_SCOPE(Iris, ReplicationBridge_BuildPollList);
 	IRIS_PROFILER_SCOPE(UObjectReplicationBridge_BuildPollList);
 
 	// Update every relevant objects from here
