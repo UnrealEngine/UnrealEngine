@@ -16,7 +16,6 @@
 #include "MuCOE/CustomizableObjectCompileRunnable.h"
 #include "MuCOE/CustomizableObjectEditorLogger.h"
 #include "MuCOE/GraphTraversal.h"
-#include "MuCOE/ICustomizableObjectPopulationModule.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeObjectGroup.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTable.h"
 #include "MuCOE/CustomizableObjectEditorModule.h"
@@ -1092,16 +1091,6 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 	for (UCustomizableObjectNode* Node : GenerationContext.GeneratedNodes)
 	{
 		Node->ResetAttachedErrorData();
-	}
-
-	// Population Recompilation
-	if (MutableRoot)
-	{
-		//Checking if there is the population plugin
-		if (FModuleManager::Get().IsModuleLoaded("CustomizableObjectPopulation"))
-		{
-			ICustomizableObjectPopulationModule::Get().RecompilePopulations(CurrentObject);
-		}
 	}
 }
 
