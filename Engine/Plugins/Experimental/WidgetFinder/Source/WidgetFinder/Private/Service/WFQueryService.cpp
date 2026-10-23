@@ -3,6 +3,7 @@
 #include "Service/WFQueryService.h"
 #include "Algo/BinarySearch.h"
 #include "Cache/WFCache.h"
+#include "CoreGlobals.h"
 #include "HAL/IConsoleManager.h"
 #include "Highlight/WFHighlighter.h"
 #include "IWFCoreStore.h"
@@ -195,6 +196,12 @@ namespace UE::WidgetFinder::Private
 
 	bool FQueryService::Tick(float /*DeltaTime*/)
 	{
+		// While a loading screen thread drives Slate, its widgets are painted there, so the scans wait until it ends.
+		if (GSlateLoadingThreadId != 0)
+		{
+			return true;
+		}
+
 		FStoreUpdate Update;
 		if (Cache.IsValid() && Cache->Flush(Update))
 		{

@@ -3,7 +3,7 @@
 	"Version": 1,
 	"VersionName": "1.0",
 	"FriendlyName": "Widget Finder",
-	"Description": "Find live Slate widgets by query. Mirrors the running widget tree into a queryable store and adds a browser panel that searches it and highlights matches on screen. Runs in the editor, under -game, and in a packaged Development build; absent from Shipping/Test, where Slate debugging is compiled out.",
+	"Description": "Find live Slate widgets by query. Mirrors the running widget tree into a queryable store and adds a browser panel that searches it and highlights matches on screen.",
 	"Category": "Editor",
 	"CreatedBy": "Epic Games, Inc.",
 	"EnabledByDefault": false,
@@ -15,26 +15,22 @@
 		{
 			"Name": "WidgetFinderCore",
 			"Type": "DeveloperTool",
-			"LoadingPhase": "Default",
-			"TargetConfigurationDenyList": [ "Shipping", "Test" ]
+			"LoadingPhase": "Default"
 		},
 		{
 			"Name": "WidgetFinderSQLite",
 			"Type": "DeveloperTool",
-			"LoadingPhase": "Default",
-			"TargetConfigurationDenyList": [ "Shipping", "Test" ]
+			"LoadingPhase": "Default"
 		},
 		{
 			"Name": "WidgetFinderTEDS",
 			"Type": "DeveloperTool",
-			"LoadingPhase": "Default",
-			"TargetConfigurationDenyList": [ "Shipping", "Test" ]
+			"LoadingPhase": "Default"
 		},
 		{
 			"Name": "WidgetFinder",
 			"Type": "DeveloperTool",
-			"LoadingPhase": "Default",
-			"TargetConfigurationDenyList": [ "Shipping", "Test" ]
+			"LoadingPhase": "Default"
 		},
 		{
 			"Name": "WidgetFinderEditor",
@@ -47,7 +43,7 @@
 			"Type": "Editor",
 			"LoadingPhase": "PostEngineInit",
 			"TargetAllowList": [ "Editor" ]
-		},
+		}
 	],
 	"Plugins": [
 		{

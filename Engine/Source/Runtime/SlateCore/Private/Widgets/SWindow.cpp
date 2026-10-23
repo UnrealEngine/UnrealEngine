@@ -8,6 +8,7 @@
 #include "Input/HittestGrid.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Widgets/Images/SImage.h"
+#include "SlateCoreDelegatesPrivate.h"
 
 #if WITH_SLATE_DEBUGGING
 #include "ProfilingDebugging/CsvProfiler.h"
@@ -2180,7 +2181,8 @@ int32 SWindow::PaintWindow( double CurrentTime, float DeltaTime, FSlateWindowEle
 
 #if WITH_SLATE_DEBUGGING
 	FSlateDebugging::PaintDebugElements.Broadcast(PaintArgs, GetWindowGeometryInWindow(), OutDrawElements, Result.MaxLayerIdPainted);
-#endif 
+#endif
+	UE::SlateCore::Private::BroadcastEndWindowPaint({ *this, GetWindowGeometryInWindow(), OutDrawElements, Result.MaxLayerIdPainted });
 
 	return Result.MaxLayerIdPainted;
 

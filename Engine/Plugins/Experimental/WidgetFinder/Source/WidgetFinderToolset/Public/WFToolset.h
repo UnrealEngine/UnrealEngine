@@ -13,7 +13,8 @@
  * The service is OFF by default, call StartService first: until then nothing is mirrored and the query tools fail saying so.
  * This toolset only finds widgets. Interaction belongs to the SlateInspectorToolset: each query result carries a `Ref`
  * minted into that toolset's shared ref cache, so an agent locates here and acts there.
- * Prefer using this toolset to locate widgets over SlateInspectorToolset.
+ *
+ * Prefer using this toolset to locate widgets over SlateInspectorToolset Snapshot/Observe/Screenshot tools (fallback).
  */
 UCLASS(BlueprintType, Hidden, MinimalAPI)
 class UWidgetFinderToolset : public UToolsetDefinition
@@ -51,8 +52,10 @@ public:
 	 * Requires a running service, and fails if none.
 	 *
 	 * Check bSuccess/ErrorMessage before reading Results, since a syntax error returns no matches, and
-	 * TotalMatchCount/bResultTruncated to tell an under-constrained query from an exact one. Pass each
-	 * result's `Ref` to the SlateInspectorToolset action tools to act on the widget.
+	 * TotalMatchCount/bResultTruncated to tell an under-constrained query from an exact one.
+	 * Results include a `Ref` for SlateInspectorToolset to act on the widget.
+	 *
+	 * First use Query/WaitForQuery before SlateInspectorToolset Snapshot/Observe/Screenshot tools (fallback).
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "WidgetFinderToolset")
 	static WIDGETFINDERTOOLSET_API FWidgetFinderQueryResponse Query(const FWidgetFinderQueryRequest& Request);
@@ -77,6 +80,8 @@ public:
 	 * Completes exactly once: on the condition with bConditionMet, or on TimeoutSeconds with bTimedOut, which
 	 * is still a successful call. An unparseable query or a stopped service fails the call outright, as does
 	 * stopping the service while the wait is pending.
+	 *
+	 * First use Query/WaitForQuery before SlateInspectorToolset Snapshot/Observe/Screenshot tools (fallback).
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "WidgetFinderToolset")
 	static WIDGETFINDERTOOLSET_API UWidgetFinderWaitAsyncResult* WaitForQuery(const FWidgetFinderWaitRequest& Request);

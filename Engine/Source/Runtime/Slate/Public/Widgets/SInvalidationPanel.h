@@ -88,9 +88,7 @@ public:
 	//~ SWidget overrides
 	SLATE_API virtual int32 OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) const override;
 	SLATE_API virtual FChildren* GetChildren() override;
-#if WITH_SLATE_DEBUGGING
 	SLATE_API virtual FChildren* Debug_GetChildrenForReflector() override;
-#endif
 	//~ End SWidget
 
 	SLATE_API void SetContent(const TSharedRef< SWidget >& InContent);

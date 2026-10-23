@@ -8,6 +8,7 @@
 #include "Async/TaskGraphInterfaces.h"
 #include "Application/SlateApplicationBase.h"
 #include "Widgets/SWidget.h"
+#include "SlateCoreDelegatesPrivate.h"
 #include "Input/HittestGrid.h"
 #include "Layout/Children.h"
 #include "ProfilingDebugging/CsvProfiler.h"
@@ -282,6 +283,7 @@ void FSlateInvalidationRoot::InvalidateRootChildOrder(const SWidget* Investigato
 #if WITH_SLATE_DEBUGGING
 	FSlateDebugging::BroadcastInvalidationRootInvalidate(InvalidationRootWidget, Investigator, ESlateDebuggingInvalidateRootReason::ChildOrder);
 #endif
+	UE::SlateCore::Private::BroadcastWidgetInvalidated({ .Widget = InvalidationRootWidget, .Investigator = Investigator, .RootReason = ESlateInvalidationRootReason::ChildOrder });
 	UE_TRACE_SLATE_ROOT_CHILDORDER_INVALIDATED(InvalidationRootWidget, Investigator);
 }
 
@@ -293,6 +295,7 @@ void FSlateInvalidationRoot::InvalidateRootLayout(const SWidget* Investigator)
 #if WITH_SLATE_DEBUGGING
 	FSlateDebugging::BroadcastInvalidationRootInvalidate(InvalidationRootWidget, Investigator, ESlateDebuggingInvalidateRootReason::Root);
 #endif
+	UE::SlateCore::Private::BroadcastWidgetInvalidated({ .Widget = InvalidationRootWidget, .Investigator = Investigator, .RootReason = ESlateInvalidationRootReason::Root });
 	UE_TRACE_SLATE_ROOT_INVALIDATED(InvalidationRootWidget, Investigator);
 }
 
@@ -334,6 +337,7 @@ void FSlateInvalidationRoot::InvalidateWidget(FWidgetProxy& Proxy, EInvalidateWi
 #if WITH_SLATE_DEBUGGING
 			FSlateDebugging::BroadcastWidgetInvalidate(WidgetPtr, nullptr, InvalidateReason);
 #endif
+			UE::SlateCore::Private::BroadcastWidgetInvalidated({ WidgetPtr, nullptr, InvalidateReason });
 			UE_TRACE_SLATE_WIDGET_INVALIDATED(WidgetPtr, nullptr, InvalidateReason);
 		}
 	}
@@ -346,6 +350,7 @@ void FSlateInvalidationRoot::InvalidateScreenPosition(const SWidget* Investigato
 #if WITH_SLATE_DEBUGGING
 	FSlateDebugging::BroadcastInvalidationRootInvalidate(InvalidationRootWidget, Investigator, ESlateDebuggingInvalidateRootReason::ScreenPosition);
 #endif
+	UE::SlateCore::Private::BroadcastWidgetInvalidated({ .Widget = InvalidationRootWidget, .Investigator = Investigator, .RootReason = ESlateInvalidationRootReason::ScreenPosition });
 }
 
 const TSharedPtr<SWidget> FSlateInvalidationRoot::GetFastPathWidgetListRoot() const

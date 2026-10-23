@@ -14,11 +14,12 @@
 #include "UObject/NameTypes.h"
 #include "WFCoreTypes.h"
 
+class FWeakWidgetPath;
+class FWidgetPath;
 class SWidget;
-struct FGeometry;
-class FPaintArgs;
-class FSlateRect;
-class FSlateWindowElementList;
+struct FFocusEvent;
+struct FSlateWidgetInvalidatedArgs;
+struct FSlateBeginWidgetPaintArgs;
 
 namespace UE::WidgetFinder
 {
@@ -45,7 +46,7 @@ namespace UE::WidgetFinder::Private
 	 * Keeps the store a self-updating mirror of the live Slate tree. Game thread only.
 	 *
 	 * Rather than re-walk the tree every tick, it primes once on Start, from the flat widget registry where
-	 * available and else a window walk, then listens to FSlateDebugging invalidation and paint events to
+	 * available and else a window walk, then listens to FSlateCoreDelegates invalidation and paint events to
 	 * re-extract only what changed. A slow-cadence reconcile picks up arranged widgets that fell quiet,
 	 * refreshes each row's `detached` state, and prunes rows for destroyed widgets.
 	 *
@@ -212,23 +213,20 @@ namespace UE::WidgetFinder::Private
 			TMap<const SWidget*, const SWidget*>& RootMemo,
 			FRecord& OutRecord) const;
 
-#if WITH_SLATE_DEBUGGING
-		void HandleWidgetInvalidated(const FSlateDebuggingInvalidateArgs& Args);
-		void HandleBeginWidgetPaint(
-			const SWidget* Widget,
-			const FPaintArgs& Args,
-			const FGeometry& AllottedGeometry,
-			const FSlateRect& MyCullingRect,
-			const FSlateWindowElementList& OutDrawElements,
-			int32 LayerId);
+		void HandleWidgetInvalidated(const FSlateWidgetInvalidatedArgs& Args);
+		void HandleBeginWidgetPaint(const FSlateBeginWidgetPaintArgs& Args);
 
 		/** Re-extract the widgets losing and gaining focus: a focus change is not reliably invalidated. */
-		void HandleFocusChanged(const FSlateDebuggingFocusEventArgs& Args);
+		void HandleFocusChanging(
+			const FFocusEvent& FocusEvent,
+			const FWeakWidgetPath& OldFocusedWidgetPath,
+			const TSharedPtr<SWidget>& OldFocusedWidget,
+			const FWidgetPath& NewFocusedWidgetPath,
+			const TSharedPtr<SWidget>& NewFocusedWidget);
 
 		FDelegateHandle InvalidateHandle;
 		FDelegateHandle PaintHandle;
 		FDelegateHandle FocusHandle;
-#endif
 
 		IStore& DB;
 

@@ -274,12 +274,10 @@ FChildren* SInvalidationPanel::GetChildren()
 	}
 }
 
-#if WITH_SLATE_DEBUGGING
 FChildren* SInvalidationPanel::Debug_GetChildrenForReflector()
 {
 	return SCompoundWidget::GetChildren();
 }
-#endif
 
 #if UE_SLATE_WITH_DYNAMIC_INVALIDATION
 bool SInvalidationPanel::SupportsInvalidationRecursive(EInvalidationStrategy InInvalidationStrategy) const

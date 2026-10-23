@@ -373,12 +373,10 @@ FChildren* SRetainerWidget::GetChildren()
 	}
 }
 
-#if WITH_SLATE_DEBUGGING
 FChildren* SRetainerWidget::Debug_GetChildrenForReflector()
 {
 	return SCompoundWidget::GetChildren();
 }
-#endif
 
 void SRetainerWidget::SetRenderingPhase(int32 InPhase, int32 InPhaseCount)
 {

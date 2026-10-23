@@ -173,6 +173,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "WidgetFinder",
+			"Enabled": true
+		},
+		{
 			"Name": "WidgetStaticAnalysisToolset",
 			"Enabled": true
 		},
