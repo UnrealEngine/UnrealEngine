@@ -74,7 +74,7 @@ UAsyncFunctionResultVoid* UMovieSceneAnimMixerTargetExtensions::SetMixedAnimatio
 	{
 		FScopedTransaction Transaction(LOCTEXT("SetMixedAnimationTarget", "Set Animation Mixer Target"));
 		FText Error;
-		if (!AnimMixerEditorBusUtils::SetMixedAnimationTarget(*Track, MoveTemp(NewTarget), GetBusCheckSequencer().Get(), &Error))
+		if (!AnimMixerEditorBusUtils::SetMixedAnimationTarget(*Track, MoveTemp(NewTarget), GetBusCheckSequencer().Get(), &Error)) //-V522
 		{
 			Transaction.Cancel();
 			Result->SetError(FString::Printf(TEXT("SetMixedAnimationTarget: %s"), *Error.ToString()));

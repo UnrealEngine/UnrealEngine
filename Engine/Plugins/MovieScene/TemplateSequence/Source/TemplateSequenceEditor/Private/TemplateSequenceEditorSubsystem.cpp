@@ -73,7 +73,7 @@ TSubclassOf<AActor> UTemplateSequenceEditorSubsystem::GetBoundActorClass(UTempla
 	{
 		return nullptr;
 	}
-	if (!TemplateSequence->GetRootObjectBindingID().IsValid())
+	if (!TemplateSequence->GetRootObjectBindingID().IsValid()) //-V522
 	{
 		return nullptr;
 	}
@@ -99,7 +99,7 @@ FMovieSceneBindingProxy UTemplateSequenceEditorSubsystem::SetBoundActorClass(UTe
 		RaiseScriptingError(FString::Printf(TEXT("Actor class '%s' is abstract or deprecated"), *ActorClass->GetPathName()));
 		return FMovieSceneBindingProxy();
 	}
-	if (TemplateSequence->IsA<UCameraAnimationSequence>() && !ActorClass->IsChildOf<ACameraActor>())
+	if (TemplateSequence->IsA<UCameraAnimationSequence>() && !ActorClass->IsChildOf<ACameraActor>()) //-V522
 	{
 		RaiseScriptingError(FString::Printf(TEXT("Camera animation sequences can only bind to camera actor classes, not '%s'"), *ActorClass->GetPathName()));
 		return FMovieSceneBindingProxy();
