@@ -533,6 +533,38 @@ namespace UE::StateTree::Editor::Private
 		UStateTreeEditorData* EditorData = UStateTreeEditingSubsystem::GetEditorData(StateTree);
 		return EditorData->FindNode(ID);
 	}
+
+	/**
+	 * Records the objects holding the node's editor data for undo: its state, or the editor data for global nodes and
+	 * property functions, and its instance object, if any.
+	 */
+	void ModifyNodeOwners(UStateTree* StateTree, const FStateTreeEditorNode& EditorNode)
+	{
+		UStateTreeEditorData* EditorData = UStateTreeEditingSubsystem::GetEditorData(StateTree);
+		UObject* NodeOwner = EditorData;
+		EditorData->VisitHierarchyNodes([EditorData, &EditorNode, &NodeOwner](const UStateTreeState* State, const FStateTreeBindableStructDesc& Desc, const FStateTreeDataView Value)
+			{
+				if (Desc.ID != EditorNode.ID)
+				{
+					return EStateTreeVisitor::Continue;
+				}
+
+				// A property function is visited under the state it is bound in, but it is stored in the editor data's bindings.
+				if (State && Desc.DataSource != EStateTreeBindableStructSource::PropertyFunction)
+				{
+					if (UStateTreeState* OwnerState = EditorData->GetMutableStateByID(State->ID))
+					{
+						NodeOwner = OwnerState;
+					}
+				}
+				return EStateTreeVisitor::Break;
+			});
+		NodeOwner->Modify();
+		if (EditorNode.InstanceObject)
+		{
+			EditorNode.InstanceObject->Modify();
+		}
+	}
 }
 
 FInstancedStruct UStateTreeEditingSubsystem::K2_GetNodeTemplateData(UStateTree* StateTree, FGuid ID) const
@@ -578,6 +610,7 @@ bool UStateTreeEditingSubsystem::K2_SetNodeTemplateData(UStateTree* StateTree, F
 		return false;
 	}
 
+	UE::StateTree::Editor::Private::ModifyNodeOwners(StateTree, *NodePtr);
 	NodePtr->Node = NodeData;
 	return true;
 }
@@ -595,6 +628,7 @@ bool UStateTreeEditingSubsystem::K2_SetNodeInstanceData(UStateTree* StateTree, F
 		return false;
 	}
 
+	UE::StateTree::Editor::Private::ModifyNodeOwners(StateTree, *NodePtr);
 	NodePtr->Instance = InstanceData;
 	return true;
 }
@@ -612,6 +646,7 @@ bool UStateTreeEditingSubsystem::K2_SetNodeExecutionRuntimeData(UStateTree* Stat
 		return false;
 	}
 
+	UE::StateTree::Editor::Private::ModifyNodeOwners(StateTree, *NodePtr);
 	NodePtr->ExecutionRuntimeData = ExecutionRuntimeData;
 	return true;
 }
@@ -637,22 +672,6 @@ namespace UE::StateTree::Editor::Private
 	FStateTreeEditorNode* GetConditionNode(UStateTree* StateTree, FGuid ConditionID)
 	{
 		return GetNodeOfType<FStateTreeConditionBase>(StateTree, ConditionID, TEXT("condition"));
-	}
-
-	/** Records the objects holding the node's editor data for undo: its state (or the editor data for global nodes) and its instance object, if any. */
-	void ModifyNodeOwners(UStateTree* StateTree, const FStateTreeEditorNode& EditorNode)
-	{
-		UStateTreeEditorData* EditorData = UStateTreeEditingSubsystem::GetEditorData(StateTree);
-		UObject* NodeOwner = EditorData;
-		if (const UStateTreeState* OwnerState = EditorData->GetStateByStructID(EditorNode.ID))
-		{
-			NodeOwner = EditorData->GetMutableStateByID(OwnerState->ID);
-		}
-		NodeOwner->Modify();
-		if (EditorNode.InstanceObject)
-		{
-			EditorNode.InstanceObject->Modify();
-		}
 	}
 }
 

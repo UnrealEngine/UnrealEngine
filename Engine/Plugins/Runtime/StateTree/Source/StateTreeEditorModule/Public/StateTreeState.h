@@ -299,6 +299,7 @@ public:
 
 	/**
 	 * Moves an existing child state to a specific location in the children list.
+	 * @return true if moved; false when the child is already at that index.
 	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Move Child State", ScriptName = "MoveChildState"))
@@ -339,6 +340,7 @@ public:
 
 	/**
 	 * Moves an existing enter condition to a specific location in the enter condition list.
+	 * @return true if moved; false when the enter condition is already at that index.
 	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Move Enter Condition", ScriptName = "MoveEnterCondition"))
@@ -379,6 +381,7 @@ public:
 
 	/**
 	 * Moves an existing consideration to a specific location in the consideration list.
+	 * @return true if moved; false when the consideration is already at that index.
 	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Move Consideration", ScriptName = "MoveConsideration"))
@@ -419,6 +422,7 @@ public:
 
 	/**
 	 * Moves an existing task to a specific location in the task list.
+	 * @return true if moved; false when the task is already at that index.
 	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Move Task", ScriptName = "MoveTask"))

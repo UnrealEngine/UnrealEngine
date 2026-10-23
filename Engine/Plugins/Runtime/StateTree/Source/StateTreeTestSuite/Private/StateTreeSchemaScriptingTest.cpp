@@ -2,6 +2,7 @@
 
 #include "StateTreeTest.h"
 #include "StateTreeTestBase.h"
+#include "StateTreeTestBlueprintNodes.h"
 #include "StateTreeTestScriptErrors.h"
 #include "StateTreeTestTypes.h"
 
@@ -10,15 +11,11 @@
 #include "Blueprint/StateTreeEvaluatorBlueprintBase.h"
 #include "Blueprint/StateTreeTaskBlueprintBase.h"
 #include "Considerations/StateTreeCommonConsiderations.h"
-#include "Engine/Blueprint.h"
-#include "Factories/BlueprintFactory.h"
-#include "Misc/FeedbackContext.h"
 #include "StateTree.h"
 #include "StateTreeEditorData.h"
 #include "StateTreeExecutionTypes.h"
 #include "StateTreeState.h"
 #include "StateTreeTypes.h"
-#include "UObject/Package.h"
 
 namespace UE::StateTree::Tests
 {
@@ -55,36 +52,6 @@ namespace Private
 			{
 				OutState = Add();
 			});
-	}
-
-	/** Blueprint node classes created the way a user authors them, in the transient package. */
-	struct FBlueprintNodeClasses
-	{
-		UClass* Task = nullptr;
-		UClass* OtherTask = nullptr;
-		UClass* Condition = nullptr;
-		UClass* Consideration = nullptr;
-		UClass* Evaluator = nullptr;
-	};
-
-	static UClass* MakeBlueprintNodeClass(UClass* ParentClass)
-	{
-		UBlueprintFactory* Factory = NewObject<UBlueprintFactory>();
-		Factory->ParentClass = ParentClass;
-		const FName Name = MakeUniqueObjectName(GetTransientPackage(), UBlueprint::StaticClass(), FName("BP_StateTreeSchemaScriptingTest"));
-		const UBlueprint* Blueprint = Cast<UBlueprint>(Factory->FactoryCreateNew(UBlueprint::StaticClass(), GetTransientPackage(), Name, RF_Transient, nullptr, GWarn));
-		return Blueprint ? Blueprint->GeneratedClass.Get() : nullptr;
-	}
-
-	static FBlueprintNodeClasses MakeBlueprintNodeClasses()
-	{
-		FBlueprintNodeClasses Classes;
-		Classes.Task = MakeBlueprintNodeClass(UStateTreeTaskBlueprintBase::StaticClass());
-		Classes.OtherTask = MakeBlueprintNodeClass(UStateTreeTaskBlueprintBase::StaticClass());
-		Classes.Condition = MakeBlueprintNodeClass(UStateTreeConditionBlueprintBase::StaticClass());
-		Classes.Consideration = MakeBlueprintNodeClass(UStateTreeConsiderationBlueprintBase::StaticClass());
-		Classes.Evaluator = MakeBlueprintNodeClass(UStateTreeEvaluatorBlueprintBase::StaticClass());
-		return Classes;
 	}
 
 	static UStateTreeTestRestrictiveSchema& UseRestrictiveSchema(UStateTreeEditorData& EditorData, const FBlueprintNodeClasses& Classes)

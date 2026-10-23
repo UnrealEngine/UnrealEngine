@@ -488,22 +488,22 @@ UStateTreeState* UStateTreeEditorData::K2_AddSubTree(FName Name, EStateTreeState
 		return nullptr;
 	}
 
+	Modify();
 	return &AddSubTree(Name, StateType);
 }
 
 bool UStateTreeEditorData::K2_MoveSubTree(UStateTreeState* SubTree, int32 Index)
 {
-	if (SubTree == nullptr)
+	using namespace UE::StateTree::Editor::Private;
+	const int32 CurrentIndex = FindStateIndexOrRaiseScriptError(SubTrees, SubTree, TEXT("subtree"), TEXT("move"), GetScriptErrorName(*this));
+	if (CurrentIndex == INDEX_NONE
+		|| RaiseScriptErrorIfMoveIndexInvalid(Index, SubTrees.Num(), TEXT("subtrees"), GetScriptErrorName(*this))
+		|| CurrentIndex == Index)
 	{
 		return false;
 	}
 
-	const int32 CurrentIndex = SubTrees.IndexOfByKey(SubTree);
-	if (CurrentIndex == INDEX_NONE || !SubTrees.IsValidIndex(Index) || CurrentIndex == Index)
-	{
-		return false;
-	}
-
+	Modify();
 	SubTrees.RemoveAt(CurrentIndex);
 	SubTrees.Insert(SubTree, FMath::Clamp(Index, 0, SubTrees.Num()));
 	return true;
@@ -511,19 +511,18 @@ bool UStateTreeEditorData::K2_MoveSubTree(UStateTreeState* SubTree, int32 Index)
 
 bool UStateTreeEditorData::K2_RemoveSubTree(UStateTreeState* StateTree)
 {
-	if (StateTree == nullptr)
+	using namespace UE::StateTree::Editor::Private;
+	const int32 Index = FindStateIndexOrRaiseScriptError(SubTrees, StateTree, TEXT("subtree"), TEXT("remove"), GetScriptErrorName(*this));
+	if (Index == INDEX_NONE)
 	{
 		return false;
 	}
 
-	const int32 Index = SubTrees.IndexOfByKey(StateTree);
-	if (Index != INDEX_NONE)
-	{
-		SubTrees.RemoveAt(Index);
-		return true;
-	}
-
-	return false;
+	Modify();
+	SubTrees.RemoveAt(Index);
+	// Recorded so an undo restores the bindings into the removed states' nodes with them.
+	RemoveInvalidBindings();
+	return true;
 }
 
 FGuid UStateTreeEditorData::K2_AddBlueprintGlobalTask(TSubclassOf<UStateTreeTaskBlueprintBase> GlobalTask)
@@ -533,6 +532,7 @@ FGuid UStateTreeEditorData::K2_AddBlueprintGlobalTask(TSubclassOf<UStateTreeTask
 		return FGuid();
 	}
 
+	Modify();
 	FStateTreeEditorNode& EditorNode = GlobalTasks.AddDefaulted_GetRef();
 	FStateTreeBlueprintTaskWrapper TaskWrapper;
 	TaskWrapper.TaskClass = GlobalTask;
@@ -547,6 +547,7 @@ FGuid UStateTreeEditorData::K2_AddGlobalTask(UScriptStruct* GlobalTask)
 		return FGuid();
 	}
 
+	Modify();
 	FStateTreeEditorNode& EditorNode = GlobalTasks.AddDefaulted_GetRef();
 	EditorNode.InitializeAs(this, GlobalTask);
 	return EditorNode.ID;
@@ -559,6 +560,7 @@ FGuid UStateTreeEditorData::K2_AddBlueprintEvaluator(TSubclassOf<UStateTreeEvalu
 		return FGuid();
 	}
 
+	Modify();
 	FStateTreeEditorNode& EditorNode = Evaluators.AddDefaulted_GetRef();
 	FStateTreeBlueprintEvaluatorWrapper EvaluatorWrapper;
 	EvaluatorWrapper.EvaluatorClass = Evaluator;
@@ -573,6 +575,7 @@ FGuid UStateTreeEditorData::K2_AddEvaluator(UScriptStruct* Evaluator)
 		return FGuid();
 	}
 
+	Modify();
 	FStateTreeEditorNode& EditorNode = Evaluators.AddDefaulted_GetRef();
 	EditorNode.InitializeAs(this, Evaluator);
 	return EditorNode.ID;
@@ -580,12 +583,16 @@ FGuid UStateTreeEditorData::K2_AddEvaluator(UScriptStruct* Evaluator)
 
 bool UStateTreeEditorData::K2_MoveEvaluator(FGuid Evaluator, int32 Index)
 {
-	const int32 CurrentIndex = Evaluators.IndexOfByPredicate([Evaluator](const FStateTreeEditorNode& Node) { return Node.ID == Evaluator; });
-	if (CurrentIndex == INDEX_NONE || !Evaluators.IsValidIndex(Index) || CurrentIndex == Index)
+	using namespace UE::StateTree::Editor::Private;
+	const int32 CurrentIndex = FindNodeIndexOrRaiseScriptError(Evaluators, Evaluator, EStateTreeBindableStructSource::Evaluator, GetScriptErrorName(*this));
+	if (CurrentIndex == INDEX_NONE
+		|| RaiseScriptErrorIfMoveIndexInvalid(Index, Evaluators.Num(), TEXT("evaluators"), GetScriptErrorName(*this))
+		|| CurrentIndex == Index)
 	{
 		return false;
 	}
 
+	Modify();
 	FStateTreeEditorNode Node = MoveTemp(Evaluators[CurrentIndex]);
 	Evaluators.RemoveAt(CurrentIndex);
 	Evaluators.Insert(MoveTemp(Node), FMath::Clamp(Index, 0, Evaluators.Num()));
@@ -594,24 +601,32 @@ bool UStateTreeEditorData::K2_MoveEvaluator(FGuid Evaluator, int32 Index)
 
 bool UStateTreeEditorData::K2_RemoveEvaluator(FGuid Evaluator)
 {
-	const int32 Index = Evaluators.IndexOfByPredicate([Evaluator](const FStateTreeEditorNode& Node) { return Node.ID == Evaluator; });
+	using namespace UE::StateTree::Editor::Private;
+	const int32 Index = FindNodeIndexOrRaiseScriptError(Evaluators, Evaluator, EStateTreeBindableStructSource::Evaluator, GetScriptErrorName(*this));
 	if (Index == INDEX_NONE)
 	{
 		return false;
 	}
 
+	Modify();
 	Evaluators.RemoveAt(Index);
+	// As when the editor deletes a node, recorded so an undo restores the bindings with the node.
+	RemoveInvalidBindings();
 	return true;
 }
 
 bool UStateTreeEditorData::K2_MoveGlobalTask(FGuid GlobalTask, int32 Index)
 {
-	const int32 CurrentIndex = GlobalTasks.IndexOfByPredicate([GlobalTask](const FStateTreeEditorNode& Node) { return Node.ID == GlobalTask; });
-	if (CurrentIndex == INDEX_NONE || !GlobalTasks.IsValidIndex(Index) || CurrentIndex == Index)
+	using namespace UE::StateTree::Editor::Private;
+	const int32 CurrentIndex = FindNodeIndexOrRaiseScriptError(GlobalTasks, GlobalTask, EStateTreeBindableStructSource::GlobalTask, GetScriptErrorName(*this));
+	if (CurrentIndex == INDEX_NONE
+		|| RaiseScriptErrorIfMoveIndexInvalid(Index, GlobalTasks.Num(), TEXT("global tasks"), GetScriptErrorName(*this))
+		|| CurrentIndex == Index)
 	{
 		return false;
 	}
 
+	Modify();
 	FStateTreeEditorNode Node = MoveTemp(GlobalTasks[CurrentIndex]);
 	GlobalTasks.RemoveAt(CurrentIndex);
 	GlobalTasks.Insert(MoveTemp(Node), FMath::Clamp(Index, 0, GlobalTasks.Num()));
@@ -620,13 +635,17 @@ bool UStateTreeEditorData::K2_MoveGlobalTask(FGuid GlobalTask, int32 Index)
 
 bool UStateTreeEditorData::K2_RemoveGlobalTask(FGuid GlobalTask)
 {
-	const int32 Index = GlobalTasks.IndexOfByPredicate([GlobalTask](const FStateTreeEditorNode& Node) { return Node.ID == GlobalTask; });
+	using namespace UE::StateTree::Editor::Private;
+	const int32 Index = FindNodeIndexOrRaiseScriptError(GlobalTasks, GlobalTask, EStateTreeBindableStructSource::GlobalTask, GetScriptErrorName(*this));
 	if (Index == INDEX_NONE)
 	{
 		return false;
 	}
 
+	Modify();
 	GlobalTasks.RemoveAt(Index);
+	// As when the editor deletes a node, recorded so an undo restores the bindings with the node.
+	RemoveInvalidBindings();
 	return true;
 }
 

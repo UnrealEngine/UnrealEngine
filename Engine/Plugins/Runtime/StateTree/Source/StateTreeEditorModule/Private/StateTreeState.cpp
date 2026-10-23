@@ -694,42 +694,57 @@ UStateTreeState* UStateTreeState::K2_AddChildState(FName ChildName, EStateTreeSt
 		return nullptr;
 	}
 
+	Modify();
 	return &AddChildState(ChildName, StateType);
 }
 
 bool UStateTreeState::K2_MoveChildState(UStateTreeState* ChildState, int32 Index)
 {
-	if (ChildState == nullptr)
+	using namespace UE::StateTree::Editor::Private;
+	const int32 CurrentIndex = FindStateIndexOrRaiseScriptError(Children, ChildState, TEXT("child state"), TEXT("move"), GetScriptErrorName(*this));
+	if (CurrentIndex == INDEX_NONE
+		|| RaiseScriptErrorIfMoveIndexInvalid(Index, Children.Num(), TEXT("child states"), GetScriptErrorName(*this))
+		|| CurrentIndex == Index)
 	{
 		return false;
 	}
 
-	const int32 CurrentIndex = Children.IndexOfByKey(ChildState);
-	if (CurrentIndex == INDEX_NONE || !Children.IsValidIndex(Index) || CurrentIndex == Index)
-	{
-		return false;
-	}
-
+	Modify();
 	Children.RemoveAt(CurrentIndex);
 	Children.Insert(ChildState, FMath::Clamp(Index, 0, Children.Num()));
 	return true;
 }
 
+namespace UE::StateTree::Editor::Private
+{
+	/**
+	 * As when the editor deletes a node: drops the bindings left without a source or target, recorded so an undo restores
+	 * them with what was removed. Otherwise a later validation drops them outside the caller's transaction.
+	 */
+	static void RemoveBindingsIntoRemoved(const UStateTreeState& InState)
+	{
+		if (UStateTreeEditorData* EditorData = InState.GetTypedOuter<UStateTreeEditorData>())
+		{
+			EditorData->Modify();
+			EditorData->RemoveInvalidBindings();
+		}
+	}
+}
+
 bool UStateTreeState::K2_RemoveChildState(UStateTreeState* ChildState)
 {
-	if (ChildState == nullptr)
-	{
-		return false;
-	}
-
-	const int32 Index = Children.IndexOfByKey(ChildState);
+	using namespace UE::StateTree::Editor::Private;
+	const int32 Index = FindStateIndexOrRaiseScriptError(Children, ChildState, TEXT("child state"), TEXT("remove"), GetScriptErrorName(*this));
 	if (Index == INDEX_NONE)
 	{
 		return false;
 	}
 
+	Modify();
+	ChildState->Modify();
 	Children.RemoveAt(Index);
 	ChildState->Parent = nullptr;
+	RemoveBindingsIntoRemoved(*this);
 	return true;
 }
 
@@ -759,6 +774,7 @@ FGuid UStateTreeState::K2_AddEnterCondition(UScriptStruct* EnterCondition)
 		return FGuid();
 	}
 
+	Modify();
 	FStateTreeEditorNode& CondNode = EnterConditions.AddDefaulted_GetRef();
 	CondNode.InitializeAs(this, EnterCondition);
 	return CondNode.ID;
@@ -771,6 +787,7 @@ FGuid UStateTreeState::K2_AddBlueprintEnterCondition(TSubclassOf<UStateTreeCondi
 		return FGuid();
 	}
 
+	Modify();
 	FStateTreeEditorNode& EditorNode = EnterConditions.AddDefaulted_GetRef();
 	FStateTreeBlueprintConditionWrapper ConditionWrapper;
 	ConditionWrapper.ConditionClass = EnterCondition;
@@ -780,16 +797,16 @@ FGuid UStateTreeState::K2_AddBlueprintEnterCondition(TSubclassOf<UStateTreeCondi
 
 bool UStateTreeState::K2_MoveEnterCondition(FGuid EnterCondition, int32 Index)
 {
-	const int32 CurrentIndex = EnterConditions.IndexOfByPredicate([EnterCondition](const FStateTreeEditorNode& Node)
-	{
-		return Node.ID == EnterCondition;
-	});
-
-	if (CurrentIndex == INDEX_NONE || !EnterConditions.IsValidIndex(Index) || CurrentIndex == Index)
+	using namespace UE::StateTree::Editor::Private;
+	const int32 CurrentIndex = FindNodeIndexOrRaiseScriptError(EnterConditions, EnterCondition, EStateTreeBindableStructSource::Condition, GetScriptErrorName(*this));
+	if (CurrentIndex == INDEX_NONE
+		|| RaiseScriptErrorIfMoveIndexInvalid(Index, EnterConditions.Num(), TEXT("enter conditions"), GetScriptErrorName(*this))
+		|| CurrentIndex == Index)
 	{
 		return false;
 	}
 
+	Modify();
 	FStateTreeEditorNode CondNode = MoveTemp(EnterConditions[CurrentIndex]);
 	EnterConditions.RemoveAt(CurrentIndex);
 	EnterConditions.Insert(MoveTemp(CondNode), FMath::Clamp(Index, 0, EnterConditions.Num()));
@@ -798,17 +815,16 @@ bool UStateTreeState::K2_MoveEnterCondition(FGuid EnterCondition, int32 Index)
 
 bool UStateTreeState::K2_RemoveEnterCondition(FGuid EnterCondition)
 {
-	const int32 Index = EnterConditions.IndexOfByPredicate([EnterCondition](const FStateTreeEditorNode& Node)
-	{
-		return Node.ID == EnterCondition;
-	});
-
+	using namespace UE::StateTree::Editor::Private;
+	const int32 Index = FindNodeIndexOrRaiseScriptError(EnterConditions, EnterCondition, EStateTreeBindableStructSource::Condition, GetScriptErrorName(*this));
 	if (Index == INDEX_NONE)
 	{
 		return false;
 	}
 
+	Modify();
 	EnterConditions.RemoveAt(Index);
+	RemoveBindingsIntoRemoved(*this);
 	return true;
 }
 
@@ -819,6 +835,7 @@ FGuid UStateTreeState::K2_AddTask(UScriptStruct* Task)
 		return FGuid();
 	}
 
+	Modify();
 	FStateTreeEditorNode& TaskNode = Tasks.AddDefaulted_GetRef();
 	TaskNode.InitializeAs(this, Task);
 	return TaskNode.ID;
@@ -831,6 +848,7 @@ FGuid UStateTreeState::K2_AddBlueprintTask(TSubclassOf<UStateTreeTaskBlueprintBa
 		return FGuid();
 	}
 
+	Modify();
 	FStateTreeEditorNode& EditorNode = Tasks.AddDefaulted_GetRef();
 	FStateTreeBlueprintTaskWrapper TaskWrapper;
 	TaskWrapper.TaskClass = Task;
@@ -840,16 +858,16 @@ FGuid UStateTreeState::K2_AddBlueprintTask(TSubclassOf<UStateTreeTaskBlueprintBa
 
 bool UStateTreeState::K2_MoveTask(FGuid Task, int32 Index)
 {
-	const int32 CurrentIndex = Tasks.IndexOfByPredicate([Task](const FStateTreeEditorNode& Node)
-	{
-		return Node.ID == Task;
-	});
-
-	if (CurrentIndex == INDEX_NONE || !Tasks.IsValidIndex(Index) || CurrentIndex == Index)
+	using namespace UE::StateTree::Editor::Private;
+	const int32 CurrentIndex = FindNodeIndexOrRaiseScriptError(Tasks, Task, EStateTreeBindableStructSource::Task, GetScriptErrorName(*this));
+	if (CurrentIndex == INDEX_NONE
+		|| RaiseScriptErrorIfMoveIndexInvalid(Index, Tasks.Num(), TEXT("tasks"), GetScriptErrorName(*this))
+		|| CurrentIndex == Index)
 	{
 		return false;
 	}
 
+	Modify();
 	FStateTreeEditorNode TaskNode = MoveTemp(Tasks[CurrentIndex]);
 	Tasks.RemoveAt(CurrentIndex);
 	Tasks.Insert(MoveTemp(TaskNode), FMath::Clamp(Index, 0, Tasks.Num()));
@@ -858,17 +876,16 @@ bool UStateTreeState::K2_MoveTask(FGuid Task, int32 Index)
 
 bool UStateTreeState::K2_RemoveTask(FGuid Task)
 {
-	const int32 Index = Tasks.IndexOfByPredicate([Task](const FStateTreeEditorNode& Node)
-	{
-		return Node.ID == Task;
-	});
-
+	using namespace UE::StateTree::Editor::Private;
+	const int32 Index = FindNodeIndexOrRaiseScriptError(Tasks, Task, EStateTreeBindableStructSource::Task, GetScriptErrorName(*this));
 	if (Index == INDEX_NONE)
 	{
 		return false;
 	}
 
+	Modify();
 	Tasks.RemoveAt(Index);
+	RemoveBindingsIntoRemoved(*this);
 	return true;
 }
 
@@ -879,6 +896,7 @@ FGuid UStateTreeState::K2_AddConsideration(UScriptStruct* Consideration)
 		return FGuid();
 	}
 
+	Modify();
 	FStateTreeEditorNode& ConsiderationNode = Considerations.AddDefaulted_GetRef();
 	ConsiderationNode.InitializeAs(this, Consideration);
 	return ConsiderationNode.ID;
@@ -891,6 +909,7 @@ FGuid UStateTreeState::K2_AddBlueprintConsideration(TSubclassOf<UStateTreeConsid
 		return FGuid();
 	}
 
+	Modify();
 	FStateTreeEditorNode& EditorNode = Considerations.AddDefaulted_GetRef();
 	FStateTreeBlueprintConsiderationWrapper ConsiderationWrapper;
 	ConsiderationWrapper.ConsiderationClass = Consideration;
@@ -900,16 +919,16 @@ FGuid UStateTreeState::K2_AddBlueprintConsideration(TSubclassOf<UStateTreeConsid
 
 bool UStateTreeState::K2_MoveConsideration(FGuid Consideration, int32 Index)
 {
-	const int32 CurrentIndex = Considerations.IndexOfByPredicate([Consideration](const FStateTreeEditorNode& Node)
-	{
-		return Node.ID == Consideration;
-	});
-
-	if (CurrentIndex == INDEX_NONE || !Considerations.IsValidIndex(Index) || CurrentIndex == Index)
+	using namespace UE::StateTree::Editor::Private;
+	const int32 CurrentIndex = FindNodeIndexOrRaiseScriptError(Considerations, Consideration, EStateTreeBindableStructSource::Consideration, GetScriptErrorName(*this));
+	if (CurrentIndex == INDEX_NONE
+		|| RaiseScriptErrorIfMoveIndexInvalid(Index, Considerations.Num(), TEXT("considerations"), GetScriptErrorName(*this))
+		|| CurrentIndex == Index)
 	{
 		return false;
 	}
 
+	Modify();
 	FStateTreeEditorNode ConsiderationNode = MoveTemp(Considerations[CurrentIndex]);
 	Considerations.RemoveAt(CurrentIndex);
 	Considerations.Insert(MoveTemp(ConsiderationNode), FMath::Clamp(Index, 0, Considerations.Num()));
@@ -918,16 +937,15 @@ bool UStateTreeState::K2_MoveConsideration(FGuid Consideration, int32 Index)
 
 bool UStateTreeState::K2_RemoveConsideration(FGuid Consideration)
 {
-	const int32 Index = Considerations.IndexOfByPredicate([Consideration](const FStateTreeEditorNode& Node)
-	{
-		return Node.ID == Consideration;
-	});
-
+	using namespace UE::StateTree::Editor::Private;
+	const int32 Index = FindNodeIndexOrRaiseScriptError(Considerations, Consideration, EStateTreeBindableStructSource::Consideration, GetScriptErrorName(*this));
 	if (Index == INDEX_NONE)
 	{
 		return false;
 	}
 
+	Modify();
 	Considerations.RemoveAt(Index);
+	RemoveBindingsIntoRemoved(*this);
 	return true;
 }

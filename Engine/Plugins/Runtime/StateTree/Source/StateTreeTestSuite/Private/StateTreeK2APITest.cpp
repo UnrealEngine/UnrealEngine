@@ -220,10 +220,10 @@ struct FStateTreeTest_K2API_Move_SubTree : FStateTreeTestBase
 		const bool bMoveInvalid = EditorData.K2_MoveSubTree(Sub1, 999);
 		AITEST_FALSE(TEXT("Move to invalid index should fail"), bMoveInvalid);
 
-		// Test move with clamping
+		// Test move to a negative index
 		EditorData.K2_MoveSubTree(Sub1, 0);
-		const bool bMoveClamp = EditorData.K2_MoveSubTree(Sub1, -5); // Negative will be clamped to 0
-		AITEST_FALSE(TEXT("Move with negative index should fail validation"), bMoveClamp);
+		const bool bMoveNegative = EditorData.K2_MoveSubTree(Sub1, -5);
+		AITEST_FALSE(TEXT("Move with negative index should fail validation"), bMoveNegative);
 
 		return true;
 	}

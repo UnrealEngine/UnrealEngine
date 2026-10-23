@@ -7,12 +7,16 @@
 #include "Blueprint/StateTreeEvaluatorBlueprintBase.h"
 #include "Blueprint/StateTreeTaskBlueprintBase.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "Misc/Guid.h"
+#include "StateTree.h"
 #include "StateTreeConditionBase.h"
 #include "StateTreeConsiderationBase.h"
 #include "StateTreeEditorData.h"
+#include "StateTreeEditorNode.h"
 #include "StateTreeEvaluatorBase.h"
 #include "StateTreePropertyBindings.h"
 #include "StateTreeSchema.h"
+#include "StateTreeState.h"
 #include "StateTreeTaskBase.h"
 #include "StateTreeTypes.h"
 #include "UObject/Stack.h"
@@ -184,6 +188,58 @@ bool RaiseScriptErrorIfStateTypeRefused(const UStateTreeEditorData* InEditorData
 	if (Schema && !Schema->IsStateTypeAllowed(InStateType))
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Schema '%s' does not allow state type '%s'."), *Schema->GetClass()->GetName(), *UEnum::GetValueAsString(InStateType)));
+		return true;
+	}
+	return false;
+}
+
+FString GetScriptErrorName(const UStateTreeState& InState)
+{
+	// The path, because state names need not be unique and a new state is unnamed.
+	return FString::Printf(TEXT("state '%s'"), *InState.GetPath());
+}
+
+FString GetScriptErrorName(const UStateTreeEditorData& InEditorData)
+{
+	return FString::Printf(TEXT("State Tree '%s'"), *GetNameSafe(InEditorData.GetTypedOuter<UStateTree>()));
+}
+
+int32 FindStateIndexOrRaiseScriptError(const TConstArrayView<TObjectPtr<UStateTreeState>> InStates, const UStateTreeState* InState,
+	const TCHAR* InRole, const TCHAR* InVerb, const FString& InOwnerName)
+{
+	if (InState == nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Pass the %s to %s in %s; got None."), InRole, InVerb, *InOwnerName));
+		return INDEX_NONE;
+	}
+
+	const int32 Index = InStates.IndexOfByKey(InState);
+	if (Index == INDEX_NONE)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("State '%s' is not a %s of %s."), *InState->GetPath(), InRole, *InOwnerName));
+	}
+	return Index;
+}
+
+int32 FindNodeIndexOrRaiseScriptError(const TConstArrayView<FStateTreeEditorNode> InNodes, const FGuid& InNodeID,
+	const EStateTreeBindableStructSource InKind, const FString& InOwnerName)
+{
+	const int32 Index = InNodes.IndexOfByPredicate([&InNodeID](const FStateTreeEditorNode& Node)
+		{
+			return Node.ID == InNodeID;
+		});
+	if (Index == INDEX_NONE)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("No %s with ID '%s' in %s."), GetNodeKindName(InKind), *InNodeID.ToString(), *InOwnerName));
+	}
+	return Index;
+}
+
+bool RaiseScriptErrorIfMoveIndexInvalid(const int32 InIndex, const int32 InCount, const TCHAR* InItems, const FString& InOwnerName)
+{
+	if (InIndex < 0 || InIndex >= InCount)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Index %d is out of range for the %s of %s (count %d)."), InIndex, InItems, *InOwnerName, InCount));
 		return true;
 	}
 	return false;

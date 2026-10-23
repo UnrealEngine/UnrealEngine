@@ -303,6 +303,7 @@ public:
 
 	/**
 	 * Moves an existing sub tree to a specific location in the sub tree list.
+	 * @return true if moved; false when the subtree is already at that index.
 	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Move Sub Tree", ScriptName = "MoveSubTree"))
@@ -352,6 +353,7 @@ public:
 
 	/**
 	 * Moves an existing evaluator to a specific location in the evaluator list.
+	 * @return true if moved; false when the evaluator is already at that index.
 	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Move Evaluator", ScriptName = "MoveEvaluator"))
@@ -392,6 +394,7 @@ public:
 
 	/**
 	 * Moves an existing global task to a specific location in the global task list.
+	 * @return true if moved; false when the global task is already at that index.
 	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Move Global Task", ScriptName = "MoveGlobalTask"))
