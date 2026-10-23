@@ -1163,6 +1163,7 @@ namespace UE::CoreUObject::Private
 		bool IsUECoreVariant : 1;
 		bool HasCopy : 1;
 		bool HasMoveAssign : 1;
+		bool HasCopyGCBarrier : 1;
 		bool HasIdentical : 1;
 		bool HasExportTextItem : 1;
 		bool HasImportTextItem : 1;
@@ -1211,6 +1212,7 @@ namespace UE::CoreUObject::Private
 			.IsUECoreVariant							= TIsUECoreVariant<CppStruct>::Value,
 			.HasCopy									= TraitsType::WithCopy,
 			.HasMoveAssign								= TraitsType::WithMoveAssign,
+			.HasCopyGCBarrier							= TraitsType::WithCopyGCBarrier,
 			.HasIdentical								= TraitsType::WithIdentical || TraitsType::WithIdenticalViaEquality,
 			.HasExportTextItem							= TraitsType::WithExportTextItem,
 			.HasImportTextItem							= TraitsType::WithImportTextItem,
@@ -1984,6 +1986,12 @@ public:
 		bool MoveAssign(void* Dest, void* Src, int32 ArrayDim)
 		{
 			return HasMoveAssign() && FakeVPtr->GetHandlingFunc<UE::CoreUObject::Private::EStructOpsFakeVTableFlags::MoveAssign>()(Dest, Src, ArrayDim);
+		}
+
+		/** return true if native copies of this struct bypass the garbage collector barrier and need it applied afterwards **/
+		bool HasCopyGCBarrier() const
+		{
+			return GetCapabilities().HasCopyGCBarrier;
 		}
 
 		/** return true if this struct can compare **/

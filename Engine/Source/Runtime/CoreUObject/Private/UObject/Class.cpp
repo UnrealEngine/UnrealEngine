@@ -3825,6 +3825,36 @@ bool UScriptStruct::CompareScriptStruct(const void* A, const void* B, uint32 Por
 }
 
 
+namespace UE::CoreUObject::Private
+{
+	/**
+	 * Applies the garbage collector barrier to every object a struct instance references. Used after native copies of
+	 * structs whose assignment operators store UObject references without going through TObjectPtr (see WithCopyGCBarrier),
+	 * so an object only those copies reference is not purged by the pending incremental reachability analysis.
+	 */
+	static void MarkStructReferencesAsReachable(const UScriptStruct* Struct, uint8* Data, int32 ArrayDim, int32 Stride)
+	{
+		struct FMarkAsReachableCollector final : public FReferenceCollector
+		{
+			bool IsIgnoringArchetypeRef() const override { return false; }
+			bool IsIgnoringTransient() const override { return false; }
+			void HandleObjectReference(UObject*& InObject, const UObject* InReferencingObject, const FProperty* InReferencingProperty) override
+			{
+				if (InObject)
+				{
+					UE::GC::MarkAsReachable(InObject);
+				}
+			}
+		};
+
+		FMarkAsReachableCollector Collector;
+		for (int32 Index = 0; Index < ArrayDim; ++Index)
+		{
+			Collector.AddPropertyReferencesWithStructARO(Struct, Data + Index * Stride);
+		}
+	}
+}
+
 void UScriptStruct::CopyScriptStruct(void* InDest, void const* InSrc, int32 ArrayDim) const
 {
 	uint8 *Dest = (uint8*)InDest;
@@ -3842,6 +3872,12 @@ void UScriptStruct::CopyScriptStruct(void* InDest, void const* InSrc, int32 Arra
 		check(Stride == TheCppStructOps->GetSize() && PropertiesSize <= Stride);
 		if (TheCppStructOps->Copy(Dest, Src, ArrayDim))
 		{
+			// GIsIncrementalReachabilityPending is a constexpr false in targets built without the GC barrier (incremental
+			// reachability is not supported there), so this condition is compiled out entirely where the barrier is not present.
+			if (UE::GC::GIsIncrementalReachabilityPending && TheCppStructOps->HasCopyGCBarrier())
+			{
+				UE::CoreUObject::Private::MarkStructReferencesAsReachable(this, Dest, ArrayDim, Stride);
+			}
 			return;
 		}
 	}
@@ -3878,6 +3914,10 @@ void UScriptStruct::MoveAssignScriptStruct(void* InDest, void* InSrc, int32 Arra
 		check(Stride == TheCppStructOps->GetSize() && PropertiesSize == Stride);
 		if (TheCppStructOps->MoveAssign(Dest, Src, ArrayDim))
 		{
+			if (UE::GC::GIsIncrementalReachabilityPending && TheCppStructOps->HasCopyGCBarrier())
+			{
+				UE::CoreUObject::Private::MarkStructReferencesAsReachable(this, Dest, ArrayDim, Stride);
+			}
 			return;
 		}
 	}

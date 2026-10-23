@@ -7,6 +7,7 @@
 #include "Misc/AssertionMacros.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
+#include "UObject/StructOpsTypeTraits.h"
 #include "UObject/ScriptMacros.h"
 #include "Serialization/StructuredArchiveSlots.h"
 #include "UObject/PropertyOptional.h"
@@ -205,6 +206,7 @@
 
 #define V_DECLARE_STRUCT_TRAITS(CppNamespace, CppName, VersePackageName, DecoratedName, APIMacro) \
 	namespace CppNamespace { UScriptStruct* _VerseInterop___StaticStruct##CppName(); }; \
+	template<> struct ::_Verse_Private___::TIsInteropStruct<CppNamespace::CppName> { static constexpr bool Value = true; }; \
 	template<> inline UScriptStruct* StaticStruct<CppNamespace::CppName>() \
 	{ \
 		return CppNamespace::_VerseInterop___StaticStruct##CppName(); \
@@ -507,7 +509,27 @@ namespace _Verse_Private___
 
 	template<typename T>
 	struct TIsIsDefaultConstructable<T, std::void_t<decltype(T())>> : TTrueType {};
+
+	template <typename T>
+	struct TIsInteropStruct
+	{
+		static constexpr bool Value = false;
+	};
 } // namespace _Verse_Private___
+
+// Interop structs store UObject references in plain TNonNullPtr fields, so the implicit copy assignment that
+// TCppStructOps::Copy runs writes those pointers without the TObjectPtr garbage collector barrier. The native copy
+// has to stay (interop structs can carry C++-only members that have no FProperty), so ask CopyScriptStruct to apply
+// the barrier to the copied references afterwards instead.
+template <typename CppStruct>
+	requires (::_Verse_Private___::TIsInteropStruct<CppStruct>::Value)
+struct TStructOpsTypeTraits<CppStruct> : TStructOpsTypeTraitsBase2<CppStruct>
+{
+	enum
+	{
+		WithCopyGCBarrier = true
+	};
+};
 
 #define V_DECLARE_HAS_METHOD(FunctionName, MangledFunctionName, FunctionPointerType) \
 	template<class C> struct THasFunction_##MangledFunctionName \

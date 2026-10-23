@@ -22,11 +22,13 @@
 #include "VerseContentScope.h"
 #include "VerseRuntimeTests.h"
 #include "VerseRuntimeType.h"
+#include "VNITests.h"
 
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "Serialization/ObjectAndNameAsStringProxyArchive.h"
 #include "UObject/PropertyTag.h"
+#include "UObject/ReachabilityAnalysis.h"
 #include "UObject/VerseValueProperty.h"
 #include "Verse/VersePathRegistry.h"
 #include "VerseVM/VBPVMFunctionProperty.h"
@@ -2466,6 +2468,53 @@ void FExecutionResultTestFixture::Define()
 					}
 				}
 			});
+#if WITH_VERSE_BPVM && UE_WITH_GC_BARRIER
+			It("keeps an object it references alive when copied by CopyScriptStruct during incremental reachability analysis", [this] {
+				const bool bWasIncrementalReachabilityEnabled = GetIncrementalReachabilityAnalysisEnabled();
+				const float PreviousTimeLimit = GetReachabilityAnalysisTimeLimit();
+				SetIncrementalReachabilityAnalysisEnabled(true);
+				// The smallest possible time limit makes sure reachability analysis is still pending after CollectGarbage returns.
+				SetReachabilityAnalysisTimeLimit(FLT_MIN);
+
+				// Both boxes exist before the collection starts and are only ever referenced from the stack, which the garbage
+				// collector does not scan, so each one survives only if a barrier marks it while reachability analysis is pending.
+				verse::my_native_box_class* CopiedByCopyScriptStruct = NewObject<verse::my_native_box_class>(GetTransientPackage());
+				verse::my_native_box_class* CopiedByAssignment = NewObject<verse::my_native_box_class>(GetTransientPackage());
+				TWeakObjectPtr<verse::my_native_box_class> WeakCopiedByCopyScriptStruct = CopiedByCopyScriptStruct;
+				TWeakObjectPtr<verse::my_native_box_class> WeakCopiedByAssignment = CopiedByAssignment;
+
+				bool bCopiedWhileReachabilityAnalysisPending = false;
+				CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, false);
+				if (IsIncrementalReachabilityAnalysisPending())
+				{
+					const verse::my_native_aro_struct Source(CopiedByCopyScriptStruct);
+					verse::my_native_aro_struct Destination;
+					StaticStruct<verse::my_native_aro_struct>()->CopyScriptStruct(&Destination, &Source);
+
+					// Control: the struct's own copy assignment stores the TNonNullPtr without a barrier.
+					const verse::my_native_aro_struct AssignmentSource(CopiedByAssignment);
+					verse::my_native_aro_struct AssignmentDestination;
+					AssignmentDestination = AssignmentSource;
+
+					bCopiedWhileReachabilityAnalysisPending = true;
+				}
+
+				SetReachabilityAnalysisTimeLimit(PreviousTimeLimit);
+				while (IsIncrementalReachabilityAnalysisPending())
+				{
+					PerformIncrementalReachabilityAnalysis(GetReachabilityAnalysisTimeLimit());
+				}
+				if (IsIncrementalPurgePending())
+				{
+					IncrementalPurgeGarbage(false);
+				}
+				SetIncrementalReachabilityAnalysisEnabled(bWasIncrementalReachabilityEnabled);
+
+				SOL_TEST_TRUE(bCopiedWhileReachabilityAnalysisPending);
+				SOL_TEST_TRUE(WeakCopiedByCopyScriptStruct.IsValid());
+				SOL_TEST_TRUE(!WeakCopiedByAssignment.IsValid());
+			});
+#endif
 		});
 
 		Describe("An empty `native` Verse `struct` (UHT)", [this] {
