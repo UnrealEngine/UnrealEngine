@@ -4,12 +4,15 @@
 
 #if WITH_ENGINE
 #include "Engine/NetConnection.h"
+#include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "Net/UnrealNetwork.h"
 #include "Net/Core/PushModel/PushModel.h"
+#include "WorldTickDriver.h"
 #endif
 
 #include "Compression/lz4.h"
+#include "HAL/IConsoleManager.h"
 #include "Misc/ScopeExit.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
@@ -24,6 +27,12 @@
 
 static TArray<uint8> LZ4Compress(const TArray<uint8>& InData);
 static bool LZ4Decompress(const TArray<uint8>& CompressedData, int32 UncompressedSize, TArray<uint8>& OutData);
+
+static float GPredictsReplicationDelaySeconds = 0.1f;
+static FAutoConsoleVariableRef CVarPredictsReplicationDelaySeconds(
+	TEXT("Verse.Predicts.ReplicationDelaySeconds"),
+	GPredictsReplicationDelaySeconds,
+	TEXT("Seconds from the first dirty mark to the replication pass that sends it. 0 sends on the next tick."));
 
 using FRepContext = VersePredictsNet::FReplicationContext;
 #if !WITH_ENGINE
@@ -160,7 +169,7 @@ void FVersePredictsReplication::MarkDirty()
 	}
 	bReplicating = true;
 
-	PredictsHooks::CallAfterNextTick(0.1f, FVersePredictsNode::Server(), [this]
+	PredictsHooks::CallAfterNextTick(FMath::Max(0.0f, GPredictsReplicationDelaySeconds), FVersePredictsNode::Server(), [this]
 	{
 		ServerReplicateToClients();
 	});
@@ -198,6 +207,33 @@ void FVersePredictsReplication::ServerMakeOutgoingPayload(FOutgoingPayload& Payl
 	{
 		TArray<uint8> Uncompressed;
 		FMemoryWriter Writer{Uncompressed};
+
+		uint64 ServerFrame{0};
+#if WITH_ENGINE
+		if (const FClientInfo* Client = AllClients.Find(Payload.Node))
+		{
+			if (const APlayerController* Player = Client->Player.Get())
+			{
+				if (const UWorld* World = Player->GetWorld())
+				{
+					if (const IWorldTickDriver* Driver = World->GetWorldTickDriver())
+					{
+						if (Driver->WantsToDriveWorld(World))
+						{
+							const TOptional<UE::WorldTickDriver::FSimFrameType> SimulationFrame = Driver->GetSimulationFrame(World);
+							if (SimulationFrame.IsSet())
+							{
+								/** The payload is the state at the end of this frame, which the client applies at the start of the next, so it is stamped frame + 1. */
+								ServerFrame = SimulationFrame.GetValue() + 1;
+							}
+						}
+					}
+				}
+			}
+		}
+#endif
+		Writer << ServerFrame;
+
 		RepContext.Ar = &Writer;
 		RepContext.bServerSerializedAnything = false;
 		PredictsSerializeTopLevelSave(RepContext);
@@ -704,6 +740,15 @@ void AVersePredictsClientConnection::TryAdvancePayloadQueue()
 
 			CurrentPayload.Data = DecompressPayload(Compressed);
 			CurrentPayload.Pos = 0;
+
+			/** Each payload starts with the server frame it was serialized at; 0 when it carries nothing. */
+			CurrentPayloadServerFrame = 0;
+			if (!CurrentPayload.Data.IsEmpty())
+			{
+				FMemoryReader FrameReader{CurrentPayload.Data};
+				FrameReader << CurrentPayloadServerFrame;
+				CurrentPayload.Pos = FrameReader.Tell();
+			}
 		}
 
 		FMemoryReader PayloadReader{CurrentPayload.Data};
@@ -801,9 +846,32 @@ void AVersePredictsClientConnection::ApplyPendingClientUpdateTo(FRepContext& Rep
 	{
 		PREDICTS_LOG_SCOPE(VeryVerbose, NodeID(), "commit fields of %ls", *DebugStr(SelfID));
 
+		/** Listeners may apply fields themselves, for example by the frame they belong to. Built in PendingVars order, which the write loop below relies on. */
+		TArray<FPredictsReceivedField, TInlineAllocator<8>> ReceivedFields;
+		if (PredictsHooks::ClientHasFieldsReceivedListener())
+		{
+			if (UObject* Object = RepContext.FindObjectWithID(SelfID))
+			{
+				for (auto& [FieldName, SrcRef] : PendingVars)
+				{
+					ReceivedFields.Add(FPredictsReceivedField{SrcRef.Prop, SrcRef.Data});
+				}
+				PredictsHooks::ClientOnFieldsReceived(this, *Object, ReceivedFields, CurrentPayloadServerFrame);
+			}
+		}
+
+		int32 FieldIndex = 0;
 		for (auto& [FieldName, SrcRef] : PendingVars)
 		{
 			check(SrcRef.IsValid());
+
+			const bool bClaimed = ReceivedFields.IsValidIndex(FieldIndex) && ReceivedFields[FieldIndex].bClaimed;
+			++FieldIndex;
+			if (bClaimed)
+			{
+				PREDICTS_LOG(VeryVerbose, NodeID(), "`%s` applied by a listener", *FieldName);
+				continue;
+			}
 
 			VersePredictsNet::FValueRef DestRef;
 			RepContext.GetObjectField(SelfID, FieldName, DestRef);

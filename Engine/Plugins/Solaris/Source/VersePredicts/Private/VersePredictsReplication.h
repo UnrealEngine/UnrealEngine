@@ -152,6 +152,7 @@ private:
 	VersePredictsNet::FPendingClientUpdate PendingClientUpdate;
 
 	VersePredictsNet::FChunk CurrentPayload;
+	uint64 CurrentPayloadServerFrame{0};
 	TIndirectArray<TArray<uint8>> QueuedCompressedPayloads;
 	bool bRetryScheduled{false};
 

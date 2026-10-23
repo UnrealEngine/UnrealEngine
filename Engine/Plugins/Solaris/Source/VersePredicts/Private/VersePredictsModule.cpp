@@ -56,6 +56,7 @@ namespace TestEnv = Verse::Predicts::Testing;
 static IVersePredictsModule* GVersePredictsModule;
 
 FServerOnPredictsClientRuntimeErrorReport IVersePredictsModule::ServerOnPredictsClientRuntimeErrorReport;
+FClientOnPredictsFieldsReceived IVersePredictsModule::ClientOnFieldsReceived;
 
 template <typename KeyType, typename ValueType>
 using TWeakObjMap = TMap<TWeakObjectPtr<KeyType>,
@@ -3100,6 +3101,16 @@ void PredictsHooks::ReportClientRuntimeError(FVersePredictsNode ClientNode, Vers
 {
 	IVersePredictsModule::ServerOnPredictsClientRuntimeErrorReport.Broadcast(
 		FVersePredictsClientRuntimeError{ClientNode, Report.Diagnostic, ::MoveTemp(Report.Message)});
+}
+
+bool PredictsHooks::ClientHasFieldsReceivedListener()
+{
+	return IVersePredictsModule::ClientOnFieldsReceived.IsBound();
+}
+
+void PredictsHooks::ClientOnFieldsReceived(const UObject* WorldContext, UObject& Object, TArrayView<FPredictsReceivedField> Fields, uint64 ServerFrame)
+{
+	IVersePredictsModule::ClientOnFieldsReceived.Broadcast(WorldContext, Object, Fields, ServerFrame);
 }
 
 void PredictsHooks::OnClientConnectionReady(FVersePredictsNode CallerNode, AVersePredictsClientConnection* Connection)

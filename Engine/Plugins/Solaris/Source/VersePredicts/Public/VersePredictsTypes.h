@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/AnsiString.h"
+#include "Containers/ArrayView.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "Templates/Function.h"
@@ -19,6 +20,8 @@
 #endif
 
 #define PREDICTS_DIE(Message) checkf(false, TEXT("%s"), TEXT(Message))
+
+class FProperty;
 
 struct FVersePredictsTimer
 {
@@ -290,3 +293,14 @@ struct FVersePredictsClientRuntimeError
 };
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FServerOnPredictsClientRuntimeErrorReport, const FVersePredictsClientRuntimeError&);
+
+/** A received <predicts> field about to be written on a client; a listener that applies it itself sets bClaimed and the stock write skips it. */
+struct FPredictsReceivedField
+{
+	const FProperty* Property{nullptr};
+	const void* Value{nullptr};
+	bool bClaimed{false};
+};
+
+/** Client: one object's received fields before they are written; ServerFrame is the server simulation frame the values start at (0 without a world tick driver); Value is only valid during the broadcast. */
+DECLARE_MULTICAST_DELEGATE_FourParams(FClientOnPredictsFieldsReceived, const UObject* /*WorldContext*/, UObject& /*Object*/, TArrayView<FPredictsReceivedField> /*Fields*/, uint64 /*ServerFrame*/);
