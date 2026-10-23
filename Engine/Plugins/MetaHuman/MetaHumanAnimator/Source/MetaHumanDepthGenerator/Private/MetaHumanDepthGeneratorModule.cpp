@@ -18,6 +18,8 @@ void FMetaHumanDepthGeneratorModule::StartupModule()
 {
 	FCoreDelegates::GetOnPostEngineInit().Add(FSimpleDelegate::CreateRaw(this, &FMetaHumanDepthGeneratorModule::PostEngineInit));
 
+	ToolsetRegistration.Emplace(UMetaHumanDepthGenerator::StaticClass());
+
 	UToolMenu* Menu = UE::ContentBrowser::ExtendToolMenu_AssetContextMenu(UFootageCaptureData::StaticClass());
 	FToolMenuSection& Section = Menu->FindOrAddSection("GetAssetActions");
 	Section.AddDynamicEntry(NAME_None, FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
@@ -48,6 +50,7 @@ void FMetaHumanDepthGeneratorModule::StartupModule()
 
 void FMetaHumanDepthGeneratorModule::ShutdownModule()
 {
+	ToolsetRegistration.Reset();
 	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 }
 

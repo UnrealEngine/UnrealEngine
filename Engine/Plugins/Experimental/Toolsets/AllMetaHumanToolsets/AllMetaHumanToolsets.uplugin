@@ -19,7 +19,7 @@
 			"Enabled": true
 		},
 		{
-			"Name": "MetaHumanDepthGeneratorToolset",
+			"Name": "MetaHuman",
 			"Enabled": true
 		},
 		{

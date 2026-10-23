@@ -191,6 +191,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "CaptureManagerCore",
+			"Enabled": true
+		},
+		{
 			"Name": "ProceduralMeshComponent",
 			"Enabled": true
 		},
