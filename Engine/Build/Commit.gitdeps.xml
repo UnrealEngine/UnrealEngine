@@ -111802,7 +111802,6 @@
     <File Name="Engine/Source/ThirdParty/Apple/MetalShaderConverter/lib/libmetalirconverter.dylib" Hash="d1e833154591d02ceea5841f316e54bbff7f0a29" IsExecutable="true" />
     <File Name="Engine/Source/ThirdParty/Apple/MetalShaderConverter/lib/metalirconverter.lib" Hash="acae227a7f167740ad06a04655e899e37eb13cb8" />
     <File Name="Engine/Source/ThirdParty/Apple/MetalShaderConverter/lib_iOS/libmetalirconverter.dylib" Hash="c5ed32053846df1b2c85d17e788685a7ce87bac1" IsExecutable="true" />
-    <File Name="Engine/Source/ThirdParty/Apple/ProResLib/lib/windows/ProRes64_VS2017.lib" Hash="b83c22d89681cef262b7b4522d5831dd84251852" />
     <File Name="Engine/Source/ThirdParty/AvidDNxHD/DNxHR/lib64/DNxHR.dll" Hash="be0726d3e5e67515469b6fc9d1c47d591409c7ce" />
     <File Name="Engine/Source/ThirdParty/AvidDNxHD/DNxHR/lib64/DNxHR.lib" Hash="64eeee85bb7506ac7211e42cd58bb6842061ec5d" />
     <File Name="Engine/Source/ThirdParty/AvidDNxHD/DNxMXF/lib64/DNxMXF-dynamic.dll" Hash="7eaf8d3da41bf9adb770b2fec5382f5bb232f297" />
@@ -121463,6 +121462,7 @@
     <File Name="Engine/Source/ThirdParty/Perforce/p4api-2025.1/Win64/lib/x64/librpc.lib" Hash="b5cc658f387c0d8ff31e5ffa231e02bb942eaaf5" />
     <File Name="Engine/Source/ThirdParty/Perforce/p4api-2025.1/Win64/lib/x64/libsupp.lib" Hash="edbb8ec1e3e163f4d7f4c6a673574e5a168b433b" />
     <File Name="Engine/Source/ThirdParty/PhysX3/.ubtignore" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
+    <File Name="Engine/Source/ThirdParty/ProResLib/lib/windows/ProRes64_VS2017.lib" Hash="b83c22d89681cef262b7b4522d5831dd84251852" />
     <File Name="Engine/Source/ThirdParty/Protobuf/30.0/Protobuf_v30.0.license" Hash="18d79dab55befe609758a70c6aabd7d35e7268c3" />
     <File Name="Engine/Source/ThirdParty/Protobuf/30.0/bin/Mac/Release/protoc" Hash="a7d9a4278b6c96957a19b912e9838e2aee59d8dd" IsExecutable="true" />
     <File Name="Engine/Source/ThirdParty/Protobuf/30.0/bin/Mac/arm64/Release - Copy/protoc" Hash="e732c7de7a7ee36e8cadab10fea4d3ab3f862d95" />
