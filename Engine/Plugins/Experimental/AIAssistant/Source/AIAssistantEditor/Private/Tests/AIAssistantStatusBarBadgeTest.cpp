@@ -101,20 +101,18 @@ namespace UE::AIAssistant
 				TestFalse(TEXT("Unread badge shown"), State.bShowUnreadCount);
 			});
 
-			It(TEXT("splits a count above nine into nine and an overflow"), [this]() -> void
+			It(TEXT("writes a count above nine as nine plus"), [this]() -> void
 			{
 				const FStatusBarBadgeState State = ResolveStatusBarBadgeState(
 					12, 0, EAttentionBadgeStyle::ReplacesUnreadCount);
-				TestEqual(TEXT("Digits"), State.UnreadDigitsText.ToString(), FString(TEXT("9")));
-				TestTrue(TEXT("Overflows"), State.bUnreadOverflows);
+				TestEqual(TEXT("Unread text"), State.UnreadCountText.ToString(), FString(TEXT("9+")));
 			});
 
-			It(TEXT("keeps a count of nine or less whole"), [this]() -> void
+			It(TEXT("writes a count of nine in full"), [this]() -> void
 			{
 				const FStatusBarBadgeState State = ResolveStatusBarBadgeState(
 					9, 0, EAttentionBadgeStyle::ReplacesUnreadCount);
-				TestEqual(TEXT("Digits"), State.UnreadDigitsText.ToString(), FString(TEXT("9")));
-				TestFalse(TEXT("Overflows"), State.bUnreadOverflows);
+				TestEqual(TEXT("Unread text"), State.UnreadCountText.ToString(), FString(TEXT("9")));
 			});
 
 			It(TEXT("treats negative counts as zero"), [this]() -> void

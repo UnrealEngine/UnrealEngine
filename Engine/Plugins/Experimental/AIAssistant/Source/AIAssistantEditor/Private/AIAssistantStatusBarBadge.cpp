@@ -37,8 +37,6 @@ namespace UE::AIAssistant
 		{
 			State.bShowUnreadCount = true;
 			State.UnreadCountText = FormatUnreadCount(UnreadCount);
-			State.UnreadDigitsText = FText::AsNumber(FMath::Min(UnreadCount, MaximumDisplayedUnreadCount));
-			State.bUnreadOverflows = UnreadCount > MaximumDisplayedUnreadCount;
 		}
 		return State;
 	}

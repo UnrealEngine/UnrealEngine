@@ -16,6 +16,7 @@
 #include "ToolMenus.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Images/SImage.h"
+#include "Widgets/Layout/SBox.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Templates/UnrealTemplate.h"
@@ -69,7 +70,6 @@ namespace
 	constexpr float AttentionGlowTintStrength = 0.6f;
 
 	// The brush attributes are polled every frame, so the names are built once.
-	const FName OpenPluginWindowBrushName(TEXT("AIAssistant.OpenPluginWindow"));
 	const FName UnreadBadgeBrushName(TEXT("AIAssistant.Badge.Unread"));
 	const FName AttentionBadgeBrushName(TEXT("AIAssistant.Badge.Attention"));
 
@@ -105,101 +105,85 @@ namespace
 	}
 
 	constexpr int32 UnreadBadgeFontSize = 9;
-	// Where the overflow "+" hangs, past the count badge's top-right edge.
-	const FMargin UnreadOverflowMargin(0.0f, -4.0f, -4.0f, 0.0f);
+	// Size of the spot both badges occupy, which the unread badge fills.
+	constexpr float BadgeSlotSize = 16.0f;
 
-	// The Ask AI button's icon with its badges. Neither badge is larger than the icon, so the
-	// button does not change size as they appear. One per status bar, since a widget can live in
-	// only one. The attributes hold the notifications weakly, because status bars can outlive
-	// this module.
-	TSharedRef<SWidget> MakeAskAIIconWidget(
+	// The badges that lead the Ask AI button. Collapses with no badge showing, so the label then
+	// sits at the button's leading edge. The unread badge fills the slot and the attention badge
+	// is centered in it, replacing the unread badge unless bAttentionBesideCount is set. One per
+	// status bar, since a widget can live in only one. The attributes hold the notifications
+	// weakly, because status bars can outlive this module.
+	TSharedRef<SWidget> MakeAskAIBadgeWidget(
 		const TWeakPtr<UE::AIAssistant::FConversationNotifications>& WeakNotifications,
 		bool bAttentionBesideCount)
 	{
 		const FSlateFontInfo CountFont =
 			FCoreStyle::GetDefaultFontStyle("Bold", UnreadBadgeFontSize);
 
-		return SNew(SOverlay)
-			+ SOverlay::Slot()
-			.HAlign(HAlign_Center)
-			.VAlign(VAlign_Center)
-			[
-				SNew(SImage)
-				.Image_Lambda(
-					[]() -> const FSlateBrush*
-					{
-						return FindAIAssistantBrush(OpenPluginWindowBrushName);
-					})
-				.ColorAndOpacity(FSlateColor::UseForeground())
-			]
-			+ SOverlay::Slot()
-			.HAlign(HAlign_Right)
-			.VAlign(VAlign_Top)
+		return SNew(SBox)
+			.WidthOverride(BadgeSlotSize)
+			.HeightOverride(BadgeSlotSize)
+			.Visibility_Lambda(
+				[WeakNotifications]() -> EVisibility
+				{
+					const UE::AIAssistant::FStatusBarBadgeState State =
+						ResolveBadgeState(WeakNotifications);
+					return (State.bShowUnreadCount || State.bShowAttention)
+						? EVisibility::HitTestInvisible : EVisibility::Collapsed;
+				})
 			[
 				SNew(SOverlay)
-				.Visibility_Lambda(
-					[WeakNotifications]() -> EVisibility
-					{
-						return ResolveBadgeState(WeakNotifications).bShowUnreadCount
-							? EVisibility::HitTestInvisible : EVisibility::Collapsed;
-					})
 				+ SOverlay::Slot()
+				[
+					SNew(SOverlay)
+					.Visibility_Lambda(
+						[WeakNotifications]() -> EVisibility
+						{
+							return ResolveBadgeState(WeakNotifications).bShowUnreadCount
+								? EVisibility::HitTestInvisible : EVisibility::Collapsed;
+						})
+					+ SOverlay::Slot()
+					[
+						SNew(SImage)
+						.Image_Lambda(
+							[]() -> const FSlateBrush*
+							{
+								return FindAIAssistantBrush(UnreadBadgeBrushName);
+							})
+					]
+					+ SOverlay::Slot()
+					.HAlign(HAlign_Center)
+					.VAlign(VAlign_Center)
+					[
+						SNew(STextBlock)
+						.Font(CountFont)
+						.ColorAndOpacity(FStyleColors::ForegroundInverted)
+						.Text_Lambda(
+							[WeakNotifications]() -> FText
+							{
+								return ResolveBadgeState(WeakNotifications).UnreadCountText;
+							})
+					]
+				]
+				// Drawn after the count badge, so it covers it where they overlap.
+				+ SOverlay::Slot()
+				.HAlign(bAttentionBesideCount ? HAlign_Right : HAlign_Center)
+				.VAlign(bAttentionBesideCount ? VAlign_Bottom : VAlign_Center)
 				[
 					SNew(SImage)
 					.Image_Lambda(
 						[]() -> const FSlateBrush*
 						{
-							return FindAIAssistantBrush(UnreadBadgeBrushName);
+							return FindAIAssistantBrush(AttentionBadgeBrushName);
 						})
-				]
-				+ SOverlay::Slot()
-				.HAlign(HAlign_Center)
-				.VAlign(VAlign_Center)
-				[
-					SNew(STextBlock)
-					.Font(CountFont)
-					.ColorAndOpacity(FStyleColors::White)
-					.Text_Lambda(
-						[WeakNotifications]() -> FText
-						{
-							return ResolveBadgeState(WeakNotifications).UnreadDigitsText;
-						})
-				]
-				+ SOverlay::Slot()
-				.HAlign(HAlign_Right)
-				.VAlign(VAlign_Top)
-				.Padding(UnreadOverflowMargin)
-				[
-					SNew(STextBlock)
-					.Font(CountFont)
-					.ColorAndOpacity(FStyleColors::White)
-					.Text(FText::FromString(TEXT("+")))
+					.ColorAndOpacity(FStyleColors::AccentOrange)
 					.Visibility_Lambda(
 						[WeakNotifications]() -> EVisibility
 						{
-							return ResolveBadgeState(WeakNotifications).bUnreadOverflows
+							return ResolveBadgeState(WeakNotifications).bShowAttention
 								? EVisibility::HitTestInvisible : EVisibility::Collapsed;
 						})
 				]
-			]
-			// Drawn after the count badge, so it covers it where they overlap.
-			+ SOverlay::Slot()
-			.HAlign(HAlign_Right)
-			.VAlign(bAttentionBesideCount ? VAlign_Bottom : VAlign_Top)
-			[
-				SNew(SImage)
-				.Image_Lambda(
-					[]() -> const FSlateBrush*
-					{
-						return FindAIAssistantBrush(AttentionBadgeBrushName);
-					})
-				.ColorAndOpacity(FStyleColors::Warning)
-				.Visibility_Lambda(
-					[WeakNotifications]() -> EVisibility
-					{
-						return ResolveBadgeState(WeakNotifications).bShowAttention
-							? EVisibility::HitTestInvisible : EVisibility::Collapsed;
-					})
 			];
 	}
 }
@@ -522,7 +506,8 @@ void FAIAssistantModule::GenerateStatusBarPanelDrawerSummon(
 	UStatusBarSubsystem::FPanelDrawerSummonButton& Button = OutSummonButtons.AddDefaulted_GetRef();
 	Button.TabId = AIAssistantTabName;
 	Button.Label = LOCTEXT("StatusBarSummonAI", "Ask AI");
-	Button.IconWidget = MakeAskAIIconWidget(WeakNotifications, bAlongsideUnreadCount);
+	Button.IconWidget = MakeAskAIBadgeWidget(WeakNotifications, bAlongsideUnreadCount);
+	Button.bChevronAfterLabel = true;
 
 	Button.ButtonColorAndOpacity = TAttribute<FSlateColor>::CreateLambda(
 		[WeakNotifications]() -> FSlateColor

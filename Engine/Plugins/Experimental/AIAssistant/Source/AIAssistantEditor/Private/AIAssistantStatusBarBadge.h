@@ -25,11 +25,6 @@ namespace UE::AIAssistant
 		bool bShowUnreadCount = false;
 		// Text of the unread badge. Empty while it is not shown.
 		FText UnreadCountText;
-		// The count's digits, capped at nine, for a badge that draws the overflow "+" apart from
-		// them. Empty while the badge is not shown.
-		FText UnreadDigitsText;
-		// Whether the count is above what the badge writes out in full.
-		bool bUnreadOverflows = false;
 		// Whether the orange needs-attention badge is shown.
 		bool bShowAttention = false;
 	};

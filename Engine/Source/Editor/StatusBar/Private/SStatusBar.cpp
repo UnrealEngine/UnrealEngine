@@ -874,6 +874,13 @@ TSharedRef<SWidget> SStatusBar::MakeProgressBar()
 
 namespace UE::StatusBar::Private
 {
+	// Clearance between the rounded left end of a lone summon button and its first element when
+	// the chevron does not lead. A leading chevron's own transparent margin provides this.
+	constexpr float SummonButtonLeadingInset = 4.0f;
+
+	// Gap between a summon button's icon widget and its label.
+	constexpr float SummonButtonIconGap = 6.0f;
+
 	/** Builds a summon button's inner content: the optional icon widget, then the label. */
 	TSharedRef<SHorizontalBox> MakeSummonButtonContent(
 		const UStatusBarSubsystem::FPanelDrawerSummonButton& InSummonButton)
@@ -884,7 +891,7 @@ namespace UE::StatusBar::Private
 			ButtonContent->AddSlot()
 				.VAlign(VAlign_Center)
 				.AutoWidth()
-				.Padding(FMargin(0.f, 0.f, 4.f, 0.f))
+				.Padding(FMargin(0.f, 0.f, SummonButtonIconGap, 0.f))
 				[
 					InSummonButton.IconWidget.ToSharedRef()
 				];
@@ -923,23 +930,45 @@ TSharedPtr<SWidget> SStatusBar::MakeSummonPanelDrawer(TArray<UStatusBarSubsystem
 	TSharedPtr<SHorizontalBox> HorizontalBox;
 	if (bOneEntry)
 	{
-		TSharedRef<SHorizontalBox> ButtonContent = SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			.Padding(FMargin(0.0f, 2.f))
+		TSharedRef<SWidget> ChevronImage = SNew(SImage)
+			.Image(this, &SStatusBar::GetPanelDrawerArrowBrush)
+			.ColorAndOpacity(FSlateColor::UseForeground());
+
+		const bool bChevronAfterLabel = InSummonButtons[0].bChevronAfterLabel;
+
+		TSharedRef<SHorizontalBox> ButtonContent = SNew(SHorizontalBox);
+		if (!bChevronAfterLabel)
+		{
+			ButtonContent->AddSlot()
+				.Padding(FMargin(0.0f, 2.f))
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				[
+					ChevronImage
+				];
+		}
+
+		const float LeadingInset =
+			bChevronAfterLabel ? UE::StatusBar::Private::SummonButtonLeadingInset : 0.f;
+
+		ButtonContent->AddSlot()
 			.VAlign(VAlign_Center)
 			.AutoWidth()
-			[
-				SNew(SImage)
-					.Image(this, &SStatusBar::GetPanelDrawerArrowBrush)
-					.ColorAndOpacity(FSlateColor::UseForeground())
-			]
-			+ SHorizontalBox::Slot()
-			.VAlign(VAlign_Center)
-			.AutoWidth()
-			.Padding(FMargin(0.f, 2.f))
+			.Padding(FMargin(LeadingInset, 2.f, 0.f, 2.f))
 			[
 				UE::StatusBar::Private::MakeSummonButtonContent(InSummonButtons[0])
 			];
+
+		if (bChevronAfterLabel)
+		{
+			ButtonContent->AddSlot()
+				.Padding(FMargin(0.0f, 2.f))
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				[
+					ChevronImage
+				];
+		}
 
 		HorizontalBox= SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot()

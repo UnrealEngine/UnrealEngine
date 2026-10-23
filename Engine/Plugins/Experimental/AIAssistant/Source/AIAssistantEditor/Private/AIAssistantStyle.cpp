@@ -60,12 +60,12 @@ TSharedRef<FSlateStyleSet> FAIAssistantStyle::Create()
 	Style->Set("AIAssistant.OpenPluginWindow", new IMAGE_BRUSH_SVG(TEXT("AIAssistant"), Icon16x16));
 	Style->Set("AIAssistant.Copy", new IMAGE_BRUSH_SVG(TEXT("Copy"), Icon18x18));
 
-	// Badges drawn over the "Ask AI" status bar button's icon. Neither is larger than that
-	// icon, so showing or hiding one does not resize the button. The attention badge is white
+	// Badges that lead the "Ask AI" status bar button, in a 16x16 spot. Neither is larger than
+	// that, so switching between them does not resize the button. The attention badge is white
 	// so the status bar can tint it.
 	Style->Set(
 		"AIAssistant.Badge.Unread",
-		new FSlateRoundedBoxBrush(FStyleColors::Primary, 8.0f, FVector2f(16.0f, 16.0f)));
+		new FSlateRoundedBoxBrush(FStyleColors::AccentBlue, 8.0f, FVector2f(16.0f, 16.0f)));
 	Style->Set("AIAssistant.Badge.Attention", new IMAGE_BRUSH_SVG(TEXT("AttentionBadge"), Icon14x14));
 
 	return Style;

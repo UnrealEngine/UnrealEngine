@@ -237,12 +237,13 @@ public:
 
 	/**
 	 * Describes one tab summon button on a status bar: a label, an optional widget drawn before
-	 * it, and a background tint.
+	 * it, a background tint, and where the drawer chevron goes.
 	 *
-	 * Build a new IconWidget for each status bar, since a widget can live in only one. Give it
-	 * a fixed size, so the button does not change size as the widget updates. Status bars
-	 * outlive unregistration and poll attributes every frame, so bind any attribute inside the
-	 * widget weakly.
+	 * Build a new IconWidget for each status bar, since a widget can live in only one. The
+	 * button resizes with the widget and moves the status bar widgets to its left, so keep the
+	 * widget's size fixed while it is visible. It may collapse to drop out of the button.
+	 * Status bars outlive unregistration and poll attributes every frame, so bind any attribute
+	 * inside the widget weakly.
 	 */
 	struct UE_EXPERIMENTAL(5.7, "The panel drawer is still in development and might be removed. The api, implementation details and its form may change in near releases.") FPanelDrawerSummonButton
 	{
@@ -254,6 +255,11 @@ public:
 		TSharedPtr<SWidget> IconWidget;
 		/** Tint applied to the button's background. White leaves it as styled. */
 		TAttribute<FSlateColor> ButtonColorAndOpacity = FSlateColor(FLinearColor::White);
+		/**
+		 * Draws the drawer chevron after the label instead of before it, so a leading IconWidget
+		 * is the first thing on the button. Only applies when the button is the sole summon button.
+		 */
+		bool bChevronAfterLabel = false;
 	};
 
 PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
