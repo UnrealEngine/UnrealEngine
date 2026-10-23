@@ -100,8 +100,10 @@ public:
 	 * exactly that case.
 	 *
 	 * Use this to reach EditAnywhere UPROPERTYs on the host section
-	 * directly (e.g. GapBehavior on a Target's inner section) via
-	 * set_editor_property, rather than going through the channel proxy.
+	 * directly via set_editor_property, rather than going through the
+	 * channel proxy. Only properties whose enum or struct type is exposed
+	 * to Python convert this way; GapBehavior on a Target's inner section
+	 * uses a non-BlueprintType enum and cannot be read or set from Python.
 	 * Returns nullptr if no host section can be resolved.
 	 */
 	UFUNCTION(BlueprintPure, Category = "Sequencer|Decorations", meta=(ScriptMethod, AICallable, AIAccessMode="Read"))
