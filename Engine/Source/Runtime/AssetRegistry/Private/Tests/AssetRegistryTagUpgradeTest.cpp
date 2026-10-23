@@ -231,4 +231,114 @@ bool FAssetRegistryTagUpgradeVersionGatesTest::RunTest(const FString& Parameters
 	return true;
 }
 
+// Demonstrates reflection-free legacy searchable-property fixups used to process old packages off the game thread
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAssetRegistryTagUpgradeSearchablePropertyFixupsTest,
+	"System.AssetRegistry.TagUpgrade.SearchablePropertyFixups",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FAssetRegistryTagUpgradeSearchablePropertyFixupsTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::AssetRegistry;
+
+	const FName SoftTagName(TEXT("SoftObjectTag"));
+	const FName ObjectTagName(TEXT("ObjectTag"));
+	const FTopLevelAssetPath ObjectPropertyClassPath(TEXT("/Script/Engine"), TEXT("Texture2D"));
+
+	TArray<FSearchablePropertyTagFixup> Fixups;
+	{
+		FSearchablePropertyTagFixup& SoftFixup = Fixups.AddDefaulted_GetRef();
+		SoftFixup.PropertyName = SoftTagName;
+		SoftFixup.bSoftObjectProperty = true;
+		FSearchablePropertyTagFixup& ObjectFixup = Fixups.AddDefaulted_GetRef();
+		ObjectFixup.PropertyName = ObjectTagName;
+		ObjectFixup.ObjectPropertyClassPath = ObjectPropertyClassPath;
+	}
+
+	// Runs the fixups on an asset with the given tag values and returns the resulting tag updates
+	auto RunFixups = [&Fixups, SoftTagName, ObjectTagName](const TCHAR* SoftValue, const TCHAR* ObjectValue)
+	{
+		// FAssetData does not allow empty tag values so an absent tag reads back as an empty value
+		FAssetDataTagMap Tags;
+		if (*SoftValue)
+		{
+			Tags.Add(SoftTagName, SoftValue);
+		}
+		if (*ObjectValue)
+		{
+			Tags.Add(ObjectTagName, ObjectValue);
+		}
+		FAssetData AssetData(FName(TEXT("/Game/Test/FixupAsset")), FName(TEXT("/Game/Test")), FName(TEXT("FixupAsset")),
+			FTopLevelAssetPath(TEXT("/Script/AssetRegistryTagUpgradeTests"), TEXT("FixupTestType")), MoveTemp(Tags));
+		TArray<UObject::FAssetRegistryTag> TagsToModify;
+		UObject::FPostLoadAssetRegistryTagsContext Context(AssetData, TagsToModify, /*bCanCreateObjects*/ false);
+		ApplySearchablePropertyTagFixups(Fixups, Context);
+		return TagsToModify;
+	};
+	auto FindUpdate = [](const TArray<UObject::FAssetRegistryTag>& TagsToModify, FName TagName) -> const UObject::FAssetRegistryTag*
+	{
+		return TagsToModify.FindByPredicate([TagName](const UObject::FAssetRegistryTag& Tag) { return Tag.Name == TagName; });
+	};
+
+	// Legacy export path formats are normalized
+	{
+		TArray<UObject::FAssetRegistryTag> TagsToModify = RunFixups(TEXT("Texture2D'/Game/Test/T.T'"), TEXT("Texture2D'/Game/Test/T.T'"));
+		TestEqual(TEXT("Both legacy tags are updated"), TagsToModify.Num(), 2);
+		if (const UObject::FAssetRegistryTag* SoftUpdate = FindUpdate(TagsToModify, SoftTagName))
+		{
+			TestEqual(TEXT("Soft object tag is reduced to the object path"), SoftUpdate->Value, FString(TEXT("/Game/Test/T.T")));
+		}
+		else
+		{
+			AddError(TEXT("Soft object tag was not updated"));
+		}
+		if (const UObject::FAssetRegistryTag* ObjectUpdate = FindUpdate(TagsToModify, ObjectTagName))
+		{
+			TestEqual(TEXT("Object tag gets the full class path"), ObjectUpdate->Value,
+				FString(TEXT("/Script/Engine.Texture2D'/Game/Test/T.T'")));
+		}
+		else
+		{
+			AddError(TEXT("Object tag was not updated"));
+		}
+	}
+
+	// Values that are already normalized, empty, or None are left alone
+	{
+		TestEqual(TEXT("Normalized values are not updated"),
+			RunFixups(TEXT("/Game/Test/T.T"), TEXT("/Script/Engine.Texture2D'/Game/Test/T.T'")).Num(), 0);
+		TestEqual(TEXT("None and empty values are not updated"), RunFixups(TEXT(""), TEXT("None")).Num(), 0);
+	}
+
+	// A class without searchable properties needs no fixups and never needs to defer
+	{
+		TArray<FSearchablePropertyTagFixup> ObjectClassFixups;
+		TestTrue(TEXT("UObject's fixups can be collected without creating objects"),
+			TryGetSearchablePropertyTagFixups(UObject::StaticClass(), /*bCanCreateObjects*/ false, ObjectClassFixups));
+		TestEqual(TEXT("UObject has no searchable property fixups"), ObjectClassFixups.Num(), 0);
+	}
+
+	return true;
+}
+
+// Demonstrates that the upgrader registry can signal when new upgraders have been added.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAssetRegistryTagUpgradeRegistrationGenerationTest,
+	"System.AssetRegistry.TagUpgrade.RegistrationGeneration",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FAssetRegistryTagUpgradeRegistrationGenerationTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::AssetRegistry;
+	using namespace UE::AssetRegistry::TagUpgradeTest;
+
+	FTagUpgraderRegistry& Registry = FTagUpgraderRegistry::Get();
+	const uint32 GenerationBefore = Registry.GetRegistrationGeneration();
+
+	FTagUpgrader Upgrader;
+	Upgrader.ClassPath = UpgraderTestClassPath;
+	Upgrader.UpgradeFn = &UpgradeTestTag;
+	Registry.Register(Upgrader);
+
+	TestNotEqual(TEXT("Registering an upgrader changes the registration generation"),
+		Registry.GetRegistrationGeneration(), GenerationBefore);
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR

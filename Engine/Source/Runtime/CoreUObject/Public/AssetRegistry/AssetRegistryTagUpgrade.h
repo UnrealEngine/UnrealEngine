@@ -16,6 +16,8 @@
 #include "UObject/ObjectVersion.h"
 #include "UObject/TopLevelAssetPath.h"
 
+#include <atomic>
+
 namespace UE::AssetRegistry
 {
 
@@ -70,6 +72,27 @@ using FTagUpgradeFn = void (*)(FTagUpgradeContext& Context);
  * yet available off the game thread, Context.PostLoadCouldComplete() is set false so the caller can defer.
  */
 COREUOBJECT_API void PostLoadAssetRegistrySearchableProperties(UClass* Class, UObject::FPostLoadAssetRegistryTagsContext& Context);
+
+/** A searchable object or soft-object property in a legacy asset (i.e. PackageMayNeedReflectionBasedTagFixup() returns true) whose saved tag may need upgrading. */
+struct FSearchablePropertyTagFixup
+{
+	FName PropertyName;
+	/** For object properties this is the path of the property's class used to build the normalized export path. Null for soft-object properties. */
+	FTopLevelAssetPath ObjectPropertyClassPath;
+	bool bSoftObjectProperty = false;
+};
+
+/**
+ * Tries to collect the searchable properties of Class (and of its sparse class data) whose tag values
+ * PostLoadAssetRegistrySearchableProperties normalizes. Applying them with ApplySearchablePropertyTagFixups is equivalent to
+ * PostLoadAssetRegistrySearchableProperties, but does not need the class, so it can run on any thread.
+ * Returns false if the class has sparse class data that does not exist yet and !bCanCreateObjects.
+ */
+COREUOBJECT_API bool TryGetSearchablePropertyTagFixups(UClass* Class, bool bCanCreateObjects, TArray<FSearchablePropertyTagFixup>& OutFixups);
+
+/** Normalizes the legacy tag values described by Fixups. */
+COREUOBJECT_API void ApplySearchablePropertyTagFixups(TConstArrayView<FSearchablePropertyTagFixup> Fixups,
+	UObject::FPostLoadAssetRegistryTagsContext& Context);
 
 /**
 * A tag upgrader for an exact class. Used to add/remove/update existing tag data on assets of a particular class when resaving the assets would be impractical. 
@@ -128,11 +151,18 @@ public:
 	/** Returns true if any upgraders have been registered. */
 	COREUOBJECT_API bool HasAnyUpgraders() const;
 
+	/** Changes every time an upgrader is registered, so callers that cache the results of FindForClass know when to refresh them. */
+	uint32 GetRegistrationGeneration() const
+	{
+		return RegistrationGeneration.load(std::memory_order_acquire);
+	}
+
 private:
 	FTagUpgraderRegistry() = default;
 
 	mutable UE::FSharedMutex Lock;
 	TMap<FTopLevelAssetPath, TArray<FTagUpgrader>> UpgradersByClass;
+	std::atomic<uint32> RegistrationGeneration{ 0 };
 };
 
 /** Returns true if a package saved at PackageFileVersionUE may still need reflection based class tag fixup. */

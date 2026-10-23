@@ -14,39 +14,92 @@
 namespace UE::AssetRegistry
 {
 
-// Normalizes a single AssetRegistry-searchable object/soft-object tag value from its legacy format to the current
-// pathname format. This is deliberately independent of the deprecated ThreadedPostLoadAssetRegistryTags so old assets
-// can still be upgraded after that virtual is removed.
-static void PostLoadAssetRegistryTagProperty(FProperty* Prop, UObject::FPostLoadAssetRegistryTagsContext& Context)
+// Adds the fixup for a single AssetRegistry searchable object/soft-object property, if it needs one. This is deliberately
+// independent of the deprecated ThreadedPostLoadAssetRegistryTags so old assets can still be upgraded after that virtual is removed.
+static void AddSearchablePropertyTagFixup(FProperty* Prop, TArray<FSearchablePropertyTagFixup>& OutFixups)
+{
+	if (Prop->HasAnyPropertyFlags(CPF_AssetRegistrySearchable))
+	{
+		if (CastField<FSoftObjectProperty>(Prop))
+		{
+			FSearchablePropertyTagFixup& Fixup = OutFixups.AddDefaulted_GetRef();
+			Fixup.PropertyName = Prop->GetFName();
+			Fixup.bSoftObjectProperty = true;
+		}
+		else if (FObjectPropertyBase* PropertyObject = CastField<FObjectPropertyBase>(Prop))
+		{
+			FSearchablePropertyTagFixup& Fixup = OutFixups.AddDefaulted_GetRef();
+			Fixup.PropertyName = Prop->GetFName();
+			Fixup.ObjectPropertyClassPath = PropertyObject->PropertyClass->GetClassPathName();
+		}
+	}
+}
+
+bool TryGetSearchablePropertyTagFixups(UClass* Class, bool bCanCreateObjects, TArray<FSearchablePropertyTagFixup>& OutFixups)
+{
+	if (!Class->HasAssetRegistrySearchableProperties())
+	{
+		return true;
+	}
+
+	UScriptStruct* SparseClassDataStruct = Class->GetSparseClassDataStruct();
+	if (SparseClassDataStruct)
+	{
+		// Off the game thread we cannot create the sparse class data; if it is not already present, report that the
+		// caller must defer so it can be resolved on the game thread.
+		const void* SparseClassData = Class->GetSparseClassData(
+			bCanCreateObjects ? EGetSparseClassDataMethod::ArchetypeIfNull : EGetSparseClassDataMethod::DeferIfNull);
+		if (!SparseClassData)
+		{
+			return false;
+		}
+	}
+
+	for (TFieldIterator<FProperty> PropertyIt(Class); PropertyIt; ++PropertyIt)
+	{
+		AddSearchablePropertyTagFixup(*PropertyIt, OutFixups);
+	}
+
+	if (SparseClassDataStruct)
+	{
+		for (TFieldIterator<FProperty> PropertyIt(SparseClassDataStruct); PropertyIt; ++PropertyIt)
+		{
+			AddSearchablePropertyTagFixup(*PropertyIt, OutFixups);
+		}
+	}
+	return true;
+}
+
+void ApplySearchablePropertyTagFixups(TConstArrayView<FSearchablePropertyTagFixup> Fixups,
+	UObject::FPostLoadAssetRegistryTagsContext& Context)
 {
 	// This TagType is ignored by the asset registry
 	const UObject::FAssetRegistryTag::ETagType TagType = UObject::FAssetRegistryTag::ETagType::TT_Alphabetical;
 
-	if (Prop->HasAnyPropertyFlags(CPF_AssetRegistrySearchable))
+	for (const FSearchablePropertyTagFixup& Fixup : Fixups)
 	{
-		if (FSoftObjectProperty* SoftObjectProp = CastField<FSoftObjectProperty>(Prop))
+		if (Fixup.bSoftObjectProperty)
 		{
 			// Old files may contain legacy format of FSoftObjectPtr::ToString() which used to return
 			// an export path (ClassName'/Package/Name.ObjectName') however it now returns just a pathname (/Package/Name.ObjectName)
-			FString ExportPath = Context.GetAssetData().GetTagValueRef<FString>(Prop->GetFName());
+			FString ExportPath = Context.GetAssetData().GetTagValueRef<FString>(Fixup.PropertyName);
 			int32 ClassSeparatorIndex = -1;
 			if (!ExportPath.IsEmpty() && ExportPath[0] != '/' && ExportPath.FindChar('\'', ClassSeparatorIndex))
 			{
 				// Strip the class name and leave just the pathname of an object
 				FString ObjectPath = FPackageName::ExportTextPathToObjectPath(ExportPath);
-				Context.AddTagToUpdate(UObject::FAssetRegistryTag(Prop->GetFName(), ObjectPath, TagType));
+				Context.AddTagToUpdate(UObject::FAssetRegistryTag(Fixup.PropertyName, ObjectPath, TagType));
 			}
 		}
-		else if (Prop->IsA<FObjectPropertyBase>())
+		else
 		{
 			// Update the export path for short class names, but leave None alone to match save behavior
-			FObjectPropertyBase* PropertyObject = CastFieldChecked<FObjectPropertyBase>(Prop);
-			FString ExportPath = Context.GetAssetData().GetTagValueRef<FString>(Prop->GetFName());
+			FString ExportPath = Context.GetAssetData().GetTagValueRef<FString>(Fixup.PropertyName);
 			if (!ExportPath.IsEmpty() && ExportPath[0] != '/' && ExportPath != TEXT("None"))
 			{
 				FString ObjectPath = FPackageName::ExportTextPathToObjectPath(ExportPath);
-				ExportPath = FObjectPropertyBase::GetExportPath(PropertyObject->PropertyClass->GetClassPathName(), ObjectPath);
-				Context.AddTagToUpdate(UObject::FAssetRegistryTag(Prop->GetFName(), ExportPath, TagType));
+				ExportPath = FObjectPropertyBase::GetExportPath(Fixup.ObjectPropertyClassPath, ObjectPath);
+				Context.AddTagToUpdate(UObject::FAssetRegistryTag(Fixup.PropertyName, ExportPath, TagType));
 			}
 		}
 	}
@@ -54,37 +107,13 @@ static void PostLoadAssetRegistryTagProperty(FProperty* Prop, UObject::FPostLoad
 
 void PostLoadAssetRegistrySearchableProperties(UClass* Class, UObject::FPostLoadAssetRegistryTagsContext& Context)
 {
-	if (!Class->HasAssetRegistrySearchableProperties())
+	TArray<FSearchablePropertyTagFixup> Fixups;
+	if (!TryGetSearchablePropertyTagFixups(Class, Context.CanCreateObjects(), Fixups))
 	{
+		Context.SetPostLoadCouldComplete(false);
 		return;
 	}
-
-	UScriptStruct* SparseClassDataStruct = Class->GetSparseClassDataStruct();
-	if (SparseClassDataStruct)
-	{
-		// Off the game thread we cannot create the sparse class data; if it is not already present, ask the caller
-		// to defer so it can be resolved on the game thread.
-		const void* SparseClassData = Class->GetSparseClassData(
-			Context.CanCreateObjects() ? EGetSparseClassDataMethod::ArchetypeIfNull : EGetSparseClassDataMethod::DeferIfNull);
-		if (!SparseClassData)
-		{
-			Context.SetPostLoadCouldComplete(false);
-			return;
-		}
-	}
-
-	for (TFieldIterator<FProperty> PropertyIt(Class); PropertyIt; ++PropertyIt)
-	{
-		PostLoadAssetRegistryTagProperty(*PropertyIt, Context);
-	}
-
-	if (SparseClassDataStruct)
-	{
-		for (TFieldIterator<FProperty> PropertyIt(SparseClassDataStruct); PropertyIt; ++PropertyIt)
-		{
-			PostLoadAssetRegistryTagProperty(*PropertyIt, Context);
-		}
-	}
+	ApplySearchablePropertyTagFixups(Fixups, Context);
 }
 
 int32 FTagUpgradeContext::GetCustomVersion(const FGuid& Key) const
@@ -143,6 +172,7 @@ void FTagUpgraderRegistry::Register(const FTagUpgrader& Upgrader)
 	{
 		Upgraders.Add(Upgrader);
 	}
+	RegistrationGeneration.fetch_add(1, std::memory_order_release);
 }
 
 bool PackageMayNeedReflectionBasedTagFixup(FPackageFileVersion PackageFileVersionUE)
