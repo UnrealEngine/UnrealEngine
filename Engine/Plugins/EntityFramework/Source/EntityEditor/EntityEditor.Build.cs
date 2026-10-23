@@ -68,6 +68,7 @@ namespace UnrealBuildTool.Rules
 				"SubobjectEditor",
 				"Kismet",
 				"EntityLevel",
+				"EntityMetaData", // The Entity Metadata viewer tab
 				"EntityStreaming",
 				"VerseAssets",
 				"VerseNative",

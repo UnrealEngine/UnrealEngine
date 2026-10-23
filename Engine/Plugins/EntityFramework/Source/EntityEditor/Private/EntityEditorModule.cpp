@@ -98,6 +98,7 @@
 #include "WorldTreeItem.h"
 #include "SSceneOutliner.h"
 #include "TedsOutlinerItem.h"
+#include "MetaDataViewer/SEntityMetaDataViewer.h"
 #include "ToolMenus.h"
 #include "ToolsetCore/ToolsetRegistration.h"
 #include "Elements/Actor/ActorElementAssetDataInterface.h"
@@ -1255,6 +1256,8 @@ void FEntityEditorModule::ShutdownModule()
 	FEditorDelegates::OnEditorInitialized.Remove(EditorInitializedHandle);
 	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 
+	UE::EntityMetaData::Editor::FEntityMetaDataViewerTab::Unregister();
+
 	if (TedsUiOverrideChangedHandle.IsValid())
 	{
 		if (IConsoleVariable* TedsUiOverrideCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("TEDS.UI.PropertyEditorOverride")))
@@ -1568,6 +1571,8 @@ bool FEntityEditorModule::IsClassExemptFromInternalFilters(const UClass* InClass
 
 void FEntityEditorModule::OnPostEngineInit()
 {
+	UE::EntityMetaData::Editor::FEntityMetaDataViewerTab::Register();
+
 	USolEditorUserSettings::AddNativeScriptTemplateDirectory(FPaths::Combine(FPaths::EngineDir(), TEXT("Plugins/EntityFramework/Source/Component/ScriptTemplates")));
 
 	ForceDeleteObjectsHandle = FEditorDelegates::OnPreForceDeleteObjects.AddRaw(this, &FEntityEditorModule::OnPreForceDeleteObjects);
