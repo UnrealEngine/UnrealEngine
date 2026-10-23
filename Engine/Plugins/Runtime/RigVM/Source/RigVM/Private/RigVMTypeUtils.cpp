@@ -8,7 +8,9 @@
 #include "RigVMModule.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Cooker/CookDependency.h"
 #include "Engine/UserDefinedEnum.h"
+#include "Misc/PackageAccessTracking.h"
 #include "RigVMCore/RigVMExternalVariable.h"
 #include "RigVMCore/RigVMTemplate.h"
 #include "StructUtils/UserDefinedStruct.h"
@@ -256,6 +258,11 @@ UObject* RigVMTypeUtils::UserDefinedTypeFromCPPType(FString& InOutCPPType, const
 	// potentially this type hasn't been loaded yet. Let's try again by visiting relevant assets
 	if(InOutCPPType.IsEmpty())
 	{
+		// The scan queries the asset registry and loads candidate types until one matches, and is only reached when the
+		// type is not resident yet, so what it touches depends on load order. A package that uses the type references it
+		// from its own saved data, which records the dependency.
+		UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
+
 		const IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
 
 		TArray<FAssetData> AssetDataList;

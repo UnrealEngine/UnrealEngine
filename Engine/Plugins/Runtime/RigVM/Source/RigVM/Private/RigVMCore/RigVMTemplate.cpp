@@ -10,6 +10,8 @@
 #include "Algo/ForEach.h"
 #include "Algo/Sort.h"
 #include "Async/ParallelFor.h"
+#include "Cooker/CookDependency.h"
+#include "Misc/PackageAccessTracking.h"
 #include "UObject/UObjectIterator.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMTemplate)
@@ -113,8 +115,17 @@ FRigVMTemplateArgument::FRigVMTemplateArgument(const FName& InName, ERigVMPinDir
 	: Name(InName)
 	, Direction(InDirection)
 	, TypeCategories(InTypeCategories)
-	, FilterType(InFilterType)
 {
+	if (InFilterType)
+	{
+		// Type filters inspect every registered type: registry-global state, not a dependency of the package resolving the template.
+		FilterType = [Filter = MoveTemp(InFilterType)](const TRigVMTypeIndex& Type, const FRigVMRegistryHandle& Registry)
+		{
+			UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
+			return Filter(Type, Registry);
+		};
+	}
+
 	const int32 NumCategories = TypeCategories.Num();
 	if (NumCategories > 0)
 	{
@@ -2907,6 +2918,9 @@ uint32 GetTypeHash_NoLock(const FRigVMTemplateArgument& InArgument, const FRigVM
 {
 	uint32 Hash = GetTypeHash(InArgument.Name.ToString());
 	Hash = HashCombine(Hash, GetTypeHash((int32)InArgument.Direction));
+	// Visits every type registered so far for the argument's categories: registry-global state, not a dependency of the
+	// package whose load or save computes the hash.
+	UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
 	InArgument.ForEachType([&](const TRigVMTypeIndex TypeIndex)
 	{
 		Hash = HashCombine(Hash, InRegistry->GetHashForType_NoLock(TypeIndex));

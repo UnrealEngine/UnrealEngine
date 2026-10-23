@@ -8,8 +8,12 @@
 #include "BlueprintActionDatabaseRegistrar.h"
 #include "ControlRig.h"
 #include "ControlRigBlueprintGeneratedClass.h"
+#include "Cooker/CookDependency.h"
+#include "Cooker/CookEvents.h"
 #include "CoreGlobals.h"
 #include "Misc/EnumClassFlags.h"
+#include "Misc/PackageAccessTracking.h"
+#include "Misc/PackageAccessTrackingOps.h"
 #include "Promises/RigPromiseStore.h"
 #include "Units/RigUnitContext.h"
 #include "Graph/ControlRigGraph.h"
@@ -990,9 +994,14 @@ void IControlRigEditorAssetInterface::Serialize(FArchive& Ar)
 
 			for(const TSoftObjectPtr<UControlRigShapeLibrary>& ShapeLibraryPtr : GetShapeLibraries())
 			{
-				if(ShapeLibraryPtr.IsLoaded())
+				UControlRigShapeLibrary* ShapeLibrary = nullptr;
 				{
-					UControlRigShapeLibrary* ShapeLibrary = ShapeLibraryPtr.Get();
+					// Resident-only lookup: whether the library is loaded depends on load order, so the resolve is not a cook input.
+					UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
+					ShapeLibrary = ShapeLibraryPtr.Get();
+				}
+				if(ShapeLibrary)
+				{
 					Ar << ShapeLibrary;
 				}
 			}
@@ -1087,6 +1096,36 @@ void IControlRigEditorAssetInterface::PreSave(FObjectPreSaveContext ObjectSaveCo
 		IAssetRegistry::GetChecked().AssetTagsFinalized(*GetObject());
 	}
 }
+
+#if WITH_EDITOR
+void IControlRigEditorAssetInterface::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext)
+{
+	if (CookEvent != UE::Cook::ECookEvent::PlatformCookDependencies || !CookContext.IsCooking() || !IsModularRig())
+	{
+		return;
+	}
+
+	// The saved model and module reference data are refreshed against each module's compiled class during load,
+	// and those reads are recorded on the module's package rather than on this one.
+	const FName OwnPackageName = GetObject()->GetPackage()->GetFName();
+	TArray<FName> ModulePackageNames;
+	GetModularRigModel().ForEachModule([&ModulePackageNames, OwnPackageName](const FRigModuleReference* Element) -> bool
+	{
+		const FName ModulePackageName = Element->GetModuleAssetPath().GetLongPackageFName();
+		if (!ModulePackageName.IsNone() && ModulePackageName != OwnPackageName)
+		{
+			ModulePackageNames.AddUnique(ModulePackageName);
+		}
+		return true;
+	});
+	ModulePackageNames.Sort(FNameLexicalLess());
+
+	for (const FName ModulePackageName : ModulePackageNames)
+	{
+		CookContext.AddLoadBuildDependency(UE::Cook::FCookDependency::TransitiveBuild(ModulePackageName));
+	}
+}
+#endif
 
 #if WITH_EDITORONLY_DATA
 void IControlRigEditorAssetInterface::AppendToClassSchema(FAppendToClassSchemaContext& Context)
@@ -2182,6 +2221,9 @@ void IControlRigEditorAssetInterface::FinalizeModuleDependenciesFirst(TSet<UObje
 		// Only drive it if the engine's batch dispatch hasn't already finalized this module.
 		if (!ModuleAsset->HasHandledPackageDone())
 		{
+			// The module's deferred PostLoad tail records on the module's package, as the engine dispatch does
+			// (IRigVMEditorAssetInterface::HandlePackageDone(Context)), not on the modular rig that drove it early.
+			UE_TRACK_REFERENCING_PACKAGE_SCOPED(ModuleAssetObject, PackageAccessTrackingOps::NAME_PostLoad);
 			ModuleAsset->HandlePackageDone();
 		}
 		return true;
@@ -2233,7 +2275,15 @@ void IControlRigEditorAssetInterface::RecompileModularRig()
 #if WITH_EDITOR
 		if(GetObjectBeingDebugged() == nullptr)
 		{
-			GetRigVMAssetInterface()->SetObjectBeingDebugged(CreateControlRig());
+			if (IsRunningCookCommandlet())
+			{
+				// The debugged rig and its module rigs serve only the editor UI, so a cook does not create them.
+				GetRigVMAssetInterface()->RecompileVMIfRequired();
+			}
+			else
+			{
+				GetRigVMAssetInterface()->SetObjectBeingDebugged(CreateControlRig());
+			}
 		}
 #endif
 
@@ -3573,6 +3623,14 @@ void UControlRigEditorAsset::PreSave(FObjectPreSaveContext SaveContext)
 	URigVMEditorAsset::PreSave(SaveContext);
 	IControlRigEditorAssetInterface::PreSave(SaveContext);
 }
+
+#if WITH_EDITOR
+void UControlRigEditorAsset::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext)
+{
+	URigVMEditorAsset::OnCookEvent(CookEvent, CookContext);
+	IControlRigEditorAssetInterface::OnCookEvent(CookEvent, CookContext);
+}
+#endif
 
 #if WITH_EDITORONLY_DATA
 void UControlRigEditorAsset::AppendToClassSchema(FAppendToClassSchemaContext& Context)

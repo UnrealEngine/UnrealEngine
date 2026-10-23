@@ -677,9 +677,12 @@ void URigVMGraph::PreSave(FObjectPreSaveContext SaveContext)
 {
 	UObject::PreSave(SaveContext);
 
-
-	// save the structure hash along side this graph
-	LastStructureHash = GetStructureHash();
+	// A cook keeps the hash loaded with the asset: GetStructureHash includes each template node's template hash, which covers
+	// every type registered so far in this process, so recomputing it here would make the cooked bytes depend on what the cook loaded first.
+	if (!SaveContext.IsCooking())
+	{
+		LastStructureHash = GetStructureHash();
+	}
 }
 
 bool URigVMGraph::AreSectionsEnabled() const

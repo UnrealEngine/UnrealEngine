@@ -4,7 +4,9 @@
 #include "AssetRegistry/AssetData.h"
 #include "Containers/ContainerAllocationPolicies.h"
 #include "Containers/StaticBitArray.h"
+#include "Cooker/CookDependency.h"
 #include "Misc/CoreMiscDefines.h"
+#include "Misc/PackageAccessTracking.h"
 #include "Misc/ScopeLock.h"
 #include "RigVMCore/RigVMStruct.h"
 #include <RigVMCore/RigVMTrait.h>
@@ -767,6 +769,8 @@ void FRigVMRegistry_NoLock::RefreshEngineTypes_NoLock()
 	TRACE_CPUPROFILER_EVENT_SCOPE(FRigVMRegistry::RefreshEngineTypes);
 
 	TGuardValue<bool> AvoidTypePropagationGuard(bAvoidTypePropagation, true);
+	// Registry-global refresh; whichever package happens to trigger it must not record the visited types as dependencies.
+	UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
 
 	const int32 NumTypesBefore = Types.Num(); 
 	
@@ -1793,6 +1797,10 @@ void FRigVMRegistry_NoLock::PropagateTypeAddedToCategory_NoLock(const FRigVMTemp
 	check(InCategory != FRigVMTemplateArgument::ETypeCategory_Invalid);
 	if ( ensure(TypesPerCategory.FindChecked(InCategory).Contains(InTypeIndex)) )
 	{
+		// Templates may inspect every registered type of the category; that is registry-global state, not a dependency
+		// of the package whose load added the type.
+		UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
+
 		// when adding a new type - we need to update template arguments which expect to have access to that type 
 		const TArray<int32>& TemplatesToUseType = TemplatesPerCategory.FindChecked(InCategory);
 		for(const int32 TemplateIndex : TemplatesToUseType)

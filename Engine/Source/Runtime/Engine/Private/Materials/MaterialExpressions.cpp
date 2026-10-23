@@ -14851,6 +14851,118 @@ static int32 FindOutputIndexByName(const FName& Name, const TArray<FFunctionExpr
 	}
 	return INDEX_NONE;
 }
+
+/** Whether UpdateFromFunctionResource(false, false) would leave FunctionCall and the inputs connected to its outputs unchanged. */
+static bool IsFunctionCallUpToDate(UMaterialExpressionMaterialFunctionCall& FunctionCall)
+{
+	TArray<FFunctionExpressionInput> Inputs;
+	TArray<FFunctionExpressionOutput> Outputs;
+	if (FunctionCall.MaterialFunction)
+	{
+		FunctionCall.MaterialFunction->GetInputsAndOutputs(Inputs, Outputs);
+	}
+
+	if (Inputs.Num() != FunctionCall.FunctionInputs.Num()
+		|| Outputs.Num() != FunctionCall.FunctionOutputs.Num()
+		|| Outputs.Num() != FunctionCall.Outputs.Num())
+	{
+		return false;
+	}
+
+	for (int32 InputIndex = 0; InputIndex < Inputs.Num(); ++InputIndex)
+	{
+		// The update keeps the connection of the first input with the same id and takes the name from the function.
+		const FFunctionExpressionInput& CurrentInput = FunctionCall.FunctionInputs[InputIndex];
+		if (CurrentInput.ExpressionInput != Inputs[InputIndex].ExpressionInput
+			|| CurrentInput.ExpressionInputId != Inputs[InputIndex].ExpressionInputId
+			|| CurrentInput.Input.InputName != Inputs[InputIndex].Input.InputName
+			|| FindInputById(CurrentInput.ExpressionInputId, FunctionCall.FunctionInputs) != &CurrentInput)
+		{
+			return false;
+		}
+	}
+
+	const auto IsSameOutput = [](const FExpressionOutput& A, const FExpressionOutput& B)
+	{
+		return A.OutputName == B.OutputName && A.Mask == B.Mask && A.MaskR == B.MaskR && A.MaskG == B.MaskG && A.MaskB == B.MaskB && A.MaskA == B.MaskA;
+	};
+	for (int32 OutputIndex = 0; OutputIndex < Outputs.Num(); ++OutputIndex)
+	{
+		const FFunctionExpressionOutput& CurrentOutput = FunctionCall.FunctionOutputs[OutputIndex];
+		if (CurrentOutput.ExpressionOutput != Outputs[OutputIndex].ExpressionOutput
+			|| CurrentOutput.ExpressionOutputId != Outputs[OutputIndex].ExpressionOutputId
+			|| !IsSameOutput(CurrentOutput.Output, Outputs[OutputIndex].Output)
+			|| !IsSameOutput(FunctionCall.Outputs[OutputIndex], Outputs[OutputIndex].Output))
+		{
+			return false;
+		}
+	}
+
+	if (FunctionCall.MaterialFunction)
+	{
+		// With unchanged outputs, the update still breaks references to an invalid output index and remaps duplicate output ids.
+		const auto IsReferenceUpToDate = [&FunctionCall](const FExpressionInput& Input)
+		{
+			return Input.Expression != &FunctionCall
+				|| (FunctionCall.FunctionOutputs.IsValidIndex(Input.OutputIndex)
+					&& FindOutputIndexById(FunctionCall.FunctionOutputs[Input.OutputIndex].ExpressionOutputId, FunctionCall.FunctionOutputs) == Input.OutputIndex);
+		};
+
+		TConstArrayView<TObjectPtr<UMaterialExpression>> ReferencingExpressions;
+		if (FunctionCall.Material)
+		{
+			for (int32 PropertyIndex = 0; PropertyIndex < MP_MAX; ++PropertyIndex)
+			{
+				const FExpressionInput* MaterialInput = FunctionCall.Material->GetExpressionInputForProperty((EMaterialProperty)PropertyIndex);
+				if (MaterialInput && !IsReferenceUpToDate(*MaterialInput))
+				{
+					return false;
+				}
+			}
+			ReferencingExpressions = FunctionCall.Material->GetExpressions();
+		}
+		else if (FunctionCall.Function)
+		{
+			ReferencingExpressions = FunctionCall.Function->GetExpressions();
+		}
+
+		for (UMaterialExpression* Expression : ReferencingExpressions)
+		{
+			if (!Expression)
+			{
+				continue;
+			}
+			for (FExpressionInputIterator It{ Expression }; It; ++It)
+			{
+				if (!IsReferenceUpToDate(*It.Input))
+				{
+					return false;
+				}
+			}
+		}
+	}
+	return true;
+}
+
+void UMaterialFunction::BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform)
+{
+	Super::BeginCacheForCookedPlatformData(TargetPlatform);
+
+	if (!IsRunningCookCommandlet())
+	{
+		return;
+	}
+
+	// Call nodes are otherwise only refreshed when a material using this function loads or builds its cached data, so the saved call
+	// inputs/outputs would depend on what the cook loaded first. Only this package's stale nodes are written, before it saves.
+	for (UMaterialExpression* Expression : GetExpressions())
+	{
+		if (UMaterialExpressionMaterialFunctionCall* FunctionCall = Cast<UMaterialExpressionMaterialFunctionCall>(Expression))
+		{
+			FunctionCall->UpdateFromFunctionResource(/*bRecreateAndLinkNode*/ false, /*bUpdateCalledFunction*/ false);
+		}
+	}
+}
 #endif
 
 bool UMaterialFunction::ValidateFunctionUsage(FMaterialCompiler* Compiler, const FFunctionExpressionOutput& Output)
@@ -16747,8 +16859,21 @@ bool UMaterialExpressionMaterialFunctionCall::SetMaterialFunctionEx(
 	return NewFunctionResource != nullptr;
 }
 
-void UMaterialExpressionMaterialFunctionCall::UpdateFromFunctionResource(bool bRecreateAndLinkNode)
+void UMaterialExpressionMaterialFunctionCall::UpdateFromFunctionResource(bool bRecreateAndLinkNode, bool bUpdateCalledFunction)
 {
+	if (MaterialFunction && bUpdateCalledFunction)
+	{
+		// Recursively update any function call nodes in the function
+		MaterialFunction->UpdateFromFunctionResource();
+	}
+
+	// A cook refreshes call nodes in packages that other threads may be saving (called functions, a material instance's
+	// base material), so a node that is already up to date is not rewritten.
+	if (IsRunningCookCommandlet() && IsFunctionCallUpToDate(*this))
+	{
+		return;
+	}
+
 	TArray<FFunctionExpressionInput> OriginalInputs = MoveTemp(FunctionInputs);
 	TArray<FFunctionExpressionOutput> OriginalOutputs = MoveTemp(FunctionOutputs);
 
@@ -16758,9 +16883,6 @@ void UMaterialExpressionMaterialFunctionCall::UpdateFromFunctionResource(bool bR
 
 	if (MaterialFunction)
 	{
-		// Recursively update any function call nodes in the function
-		MaterialFunction->UpdateFromFunctionResource();
-
 		// Get the function's current inputs and outputs
 		MaterialFunction->GetInputsAndOutputs(FunctionInputs, FunctionOutputs);
 

@@ -124,6 +124,14 @@ void UControlRigBlueprint::PreSave(FObjectPreSaveContext ObjectSaveContext)
 	}
 }
 
+#if WITH_EDITOR
+void UControlRigBlueprint::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext)
+{
+	URigVMBlueprint::OnCookEvent(CookEvent, CookContext);
+	IControlRigEditorAssetInterface::OnCookEvent(CookEvent, CookContext);
+}
+#endif
+
 void UControlRigBlueprint::PostLoad()
 {
 	URigVMBlueprint::PostLoad();

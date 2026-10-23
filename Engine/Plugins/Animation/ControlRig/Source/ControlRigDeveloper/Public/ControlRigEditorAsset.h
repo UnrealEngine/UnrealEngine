@@ -17,6 +17,7 @@
 #include "Rigs/RigModuleDefines.h"
 #include "ModularRigModel.h"
 #include "Projection/ModularRigProjection.h"
+#include "Cooker/CookEvents.h"
 
 #if WITH_EDITOR
 #include "Overrides/SOverrideListWidget.h"
@@ -116,6 +117,8 @@ public:
 	virtual void GetTypeActions(FBlueprintActionDatabaseRegistrar& ActionRegistrar) const;
 	virtual void GetInstanceActions(FBlueprintActionDatabaseRegistrar& ActionRegistrar) const;
 	virtual void PreSave(FObjectPreSaveContext ObjectSaveContext);
+	/** A modular rig's cook inherits the build dependencies of its module packages. */
+	virtual void OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext);
 #if WITH_EDITORONLY_DATA
 	UE_API static void AppendToClassSchema(FAppendToClassSchemaContext& Context);
 #endif
@@ -591,6 +594,9 @@ public:
 protected:
 	
 	virtual void PreSave(FObjectPreSaveContext SaveContext) override;
+#if WITH_EDITOR
+	virtual void OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext) override;
+#endif
 #if WITH_EDITORONLY_DATA
 	UE_API static void AppendToClassSchema(FAppendToClassSchemaContext& Context);
 #endif
