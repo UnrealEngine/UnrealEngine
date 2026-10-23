@@ -3,6 +3,7 @@
 #pragma once
 
 #include "EditorSubsystem.h"
+#include "IWaveformTransformation.h"
 
 #include "WaveformEditorSubsystem.generated.h"
 
@@ -38,6 +39,37 @@ public:
 		const FString& PackagePath,
 		const FString& AssetName,
 		EWaveformExportChannelFormat ChannelFormat = EWaveformExportChannelFormat::Default);
+
+	/**
+	 * Adds a marker at FramePosition, like the Waveform Editor's Create Marker, and returns its ID. Frames count from the
+	 * start of the imported audio. The first edit to a wave starts from the cue points imported with it.
+	 * Markers are only heard while SoundWave's cue_point_origin is MARKER_TRANSFORMATION. Waves imported with cue points
+	 * default to WAVE_FILE; edits to those still succeed but log a warning, and the origin is left unchanged.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Sound Wave")
+	UE_API int32 AddMarker(USoundWave* SoundWave, const FString& Label, int64 FramePosition);
+
+	/**
+	 * Adds a loop region of NumFrames starting at StartFrame, like the Waveform Editor's Create Loop Region, and returns
+	 * its ID. Warns like AddMarker if SoundWave's cue_point_origin is WAVE_FILE.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Sound Wave")
+	UE_API int32 AddLoopRegion(USoundWave* SoundWave, const FString& Label, int64 StartFrame, int64 NumFrames);
+
+	/**
+	 * Changes the marker or loop region with MarkerId. FrameLength only applies to loop regions; -1 keeps the current
+	 * length. Warns like AddMarker if SoundWave's cue_point_origin is WAVE_FILE.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Sound Wave")
+	UE_API bool SetMarker(USoundWave* SoundWave, int32 MarkerId, const FString& Label, int64 FramePosition, int64 FrameLength = -1);
+
+	/** Removes the marker or loop region with MarkerId. Warns like AddMarker if SoundWave's cue_point_origin is WAVE_FILE. */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Sound Wave")
+	UE_API bool RemoveMarker(USoundWave* SoundWave, int32 MarkerId);
+
+	/** Returns SoundWave's markers and loop regions, which are its imported cue points until the first edit. */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Sound Wave")
+	UE_API TArray<FSoundWaveCuePoint> GetMarkers(USoundWave* SoundWave);
 };
 
 #undef UE_API

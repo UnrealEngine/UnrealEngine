@@ -8,12 +8,197 @@
 #include "AudioEditorModule.h"
 #include "AudioEditorScriptingUtils.h"
 #include "Misc/NamePermissionList.h"
+#include "ScopedTransaction.h"
 #include "Sound/SoundWave.h"
 #include "Sound/SoundWaveProcedural.h"
 #include "UObject/Package.h"
 #include "WaveformEditorWaveWriter.h"
+#include "WaveformTransformationMarkers.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(WaveformEditorSubsystem)
+
+#define LOCTEXT_NAMESPACE "WaveformEditorSubsystem"
+
+namespace UE::WaveformEditorSubsystem::Private
+{
+	bool CheckCanEditMarkers(const TCHAR* FunctionName, USoundWave* SoundWave)
+	{
+		using namespace UE::Audio::EditorScripting;
+
+		if (!SoundWave)
+		{
+			RaiseError(FunctionName, TEXT("SoundWave must not be None"));
+			return false;
+		}
+
+		if (FModuleManager::LoadModuleChecked<IAudioEditorModule>("AudioEditor").IsRestrictedMode())
+		{
+			RaiseError(FunctionName, TEXT("the Waveform Editor isn't available in this editor"));
+			return false;
+		}
+
+		if (!CheckCanWriteAsset(FunctionName, SoundWave))
+		{
+			return false;
+		}
+
+		// Without imported audio the transformations are never configured, so the markers would be wiped on their first update.
+		if (SoundWave->IsA<USoundWaveProcedural>() || SoundWave->TotalSamples == 0)
+		{
+			RaiseError(FunctionName, FString::Printf(TEXT("'%s' has no imported audio"), *ToDisplayPath(SoundWave)));
+			return false;
+		}
+
+		// Not an error: scripts may stage markers before switching the origin.
+		if (SoundWave->GetCuePointOrigin() == ESoundWaveCuePointOrigin::WaveFile)
+		{
+			FFrame::KismetExecutionMessage(*FString::Printf(TEXT("%s: '%s' plays the cue points from its .wav file, so marker edits won't be heard until its cue_point_origin is MARKER_TRANSFORMATION"),
+				FunctionName, *ToDisplayPath(SoundWave)), ELogVerbosity::Warning);
+		}
+
+		return true;
+	}
+
+	UWaveformTransformationMarkers* FindMarkerTransformation(const USoundWave& SoundWave)
+	{
+		for (const TObjectPtr<UWaveformTransformationBase>& Transformation : SoundWave.Transformations)
+		{
+			if (UWaveformTransformationMarkers* Markers = Cast<UWaveformTransformationMarkers>(Transformation))
+			{
+				return Markers;
+			}
+		}
+		return nullptr;
+	}
+
+	FSoundWaveCuePoint* FindMarker(TArray<FSoundWaveCuePoint>& CuePoints, int32 MarkerId)
+	{
+		return CuePoints.FindByPredicate([MarkerId](const FSoundWaveCuePoint& CuePoint)
+		{
+			return CuePoint.CuePointID == MarkerId;
+		});
+	}
+
+	// Call inside a transaction.
+	UWaveCueArray& GetOrAddMarkers(USoundWave& SoundWave)
+	{
+		SoundWave.Modify();
+
+		UWaveformTransformationMarkers* MarkersTransformation = FindMarkerTransformation(SoundWave);
+		if (!MarkersTransformation)
+		{
+			EObjectFlags Flags = SoundWave.GetMaskedFlags(RF_PropagateToSubObjects);
+			if (SoundWave.HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject))
+			{
+				Flags |= RF_ArchetypeObject;
+			}
+			MarkersTransformation = NewObject<UWaveformTransformationMarkers>(&SoundWave, NAME_None, Flags);
+			SoundWave.Transformations.Add(MarkersTransformation);
+		}
+
+		// Configuring can move state on any transformation, and the first configuration of the markers replaces them with the
+		// wave's cue points, so all of it has to be in the transaction.
+		for (const TObjectPtr<UWaveformTransformationBase>& Transformation : SoundWave.Transformations)
+		{
+			if (Transformation)
+			{
+				Transformation->Modify();
+			}
+		}
+		check(MarkersTransformation->Markers);
+		MarkersTransformation->Markers->Modify();
+		SoundWave.UpdateTransformations();
+
+		return *MarkersTransformation->Markers;
+	}
+
+	void NotifyTransformationsChanged(USoundWave& SoundWave)
+	{
+		FProperty* TransformationsProperty = FindFProperty<FProperty>(USoundWave::StaticClass(), GET_MEMBER_NAME_CHECKED(USoundWave, Transformations));
+		FPropertyChangedEvent ChangedEvent(TransformationsProperty, EPropertyChangeType::ValueSet);
+		SoundWave.PostEditChangeProperty(ChangedEvent);
+		SoundWave.MarkPackageDirty();
+	}
+
+	// Call inside Transaction. Raises and cancels Transaction if there's no such marker.
+	FSoundWaveCuePoint* FindMarkerToEdit(const TCHAR* FunctionName, USoundWave& SoundWave, int32 MarkerId, FScopedTransaction& Transaction)
+	{
+		using namespace UE::Audio::EditorScripting;
+
+		// Don't add a Markers transformation only to find the ID isn't among the cue points it would start from.
+		TArray<FSoundWaveCuePoint> ImportedCuePoints = SoundWave.GetSoundWaveCuePoints();
+		FSoundWaveCuePoint* CuePoint = nullptr;
+		if (FindMarkerTransformation(SoundWave) || FindMarker(ImportedCuePoints, MarkerId))
+		{
+			CuePoint = FindMarker(GetOrAddMarkers(SoundWave).CuesAndLoops, MarkerId);
+		}
+
+		if (!CuePoint)
+		{
+			RaiseError(FunctionName, FString::Printf(TEXT("'%s' has no marker with ID %d"), *ToDisplayPath(&SoundWave), MarkerId));
+			Transaction.Cancel();
+		}
+		return CuePoint;
+	}
+
+	bool CheckMarkerRange(const TCHAR* FunctionName, const USoundWave& SoundWave, int64 FramePosition, int64 FrameLength, bool bIsLoopRegion)
+	{
+		using namespace UE::Audio::EditorScripting;
+
+		const int64 NumFrames = static_cast<int64>(SoundWave.TotalSamples);
+		if (FramePosition < 0 || FramePosition >= NumFrames)
+		{
+			RaiseError(FunctionName, FString::Printf(TEXT("frame %lld is outside '%s', which has %lld frames"), FramePosition, *ToDisplayPath(&SoundWave), NumFrames));
+			return false;
+		}
+
+		if (bIsLoopRegion && (FrameLength < UWaveCueArray::MinLoopSize || FrameLength > NumFrames - FramePosition))
+		{
+			RaiseError(FunctionName, FString::Printf(TEXT("a loop region must be at least %lld frames long and end within the %lld frames of '%s'"),
+				UWaveCueArray::MinLoopSize, NumFrames, *ToDisplayPath(&SoundWave)));
+			return false;
+		}
+
+		return true;
+	}
+
+	int32 AddCuePoint(const TCHAR* FunctionName, USoundWave* SoundWave, const FString& Label, int64 FramePosition, int64 FrameLength, bool bIsLoopRegion)
+	{
+		if (!CheckCanEditMarkers(FunctionName, SoundWave) || !CheckMarkerRange(FunctionName, *SoundWave, FramePosition, FrameLength, bIsLoopRegion))
+		{
+			return INDEX_NONE;
+		}
+
+		FScopedTransaction Transaction(bIsLoopRegion ? LOCTEXT("AddLoopRegion", "Add Loop Region") : LOCTEXT("AddMarker", "Add Marker"));
+		UWaveCueArray& Markers = GetOrAddMarkers(*SoundWave);
+
+		int32 HighestId = INDEX_NONE;
+		for (const FSoundWaveCuePoint& CuePoint : Markers.CuesAndLoops)
+		{
+			HighestId = FMath::Max(HighestId, CuePoint.CuePointID);
+		}
+		if (HighestId == MAX_int32)
+		{
+			UE::Audio::EditorScripting::RaiseError(FunctionName, FString::Printf(TEXT("'%s' already uses the highest marker ID"), *UE::Audio::EditorScripting::ToDisplayPath(SoundWave)));
+			Transaction.Cancel();
+			return INDEX_NONE;
+		}
+
+		FSoundWaveCuePoint NewCuePoint;
+		NewCuePoint.CuePointID = HighestId + 1;
+		NewCuePoint.Label = Label;
+		NewCuePoint.FramePosition = FramePosition;
+		if (bIsLoopRegion)
+		{
+			NewCuePoint.FrameLength = FrameLength;
+			NewCuePoint.SetLoopRegion(true);
+		}
+		Markers.CuesAndLoops.Add(NewCuePoint);
+
+		NotifyTransformationsChanged(*SoundWave);
+		return NewCuePoint.CuePointID;
+	}
+}
 
 USoundWave* UWaveformEditorSubsystem::ExportTransformedSoundWave(
 	USoundWave* SoundWave,
@@ -107,3 +292,111 @@ USoundWave* UWaveformEditorSubsystem::ExportTransformedSoundWave(
 	NewWave->MarkPackageDirty();
 	return NewWave;
 }
+
+int32 UWaveformEditorSubsystem::AddMarker(USoundWave* SoundWave, const FString& Label, int64 FramePosition)
+{
+	return UE::WaveformEditorSubsystem::Private::AddCuePoint(TEXT("AddMarker"), SoundWave, Label, FramePosition, 0, false /* bIsLoopRegion */);
+}
+
+int32 UWaveformEditorSubsystem::AddLoopRegion(USoundWave* SoundWave, const FString& Label, int64 StartFrame, int64 NumFrames)
+{
+	return UE::WaveformEditorSubsystem::Private::AddCuePoint(TEXT("AddLoopRegion"), SoundWave, Label, StartFrame, NumFrames, true /* bIsLoopRegion */);
+}
+
+bool UWaveformEditorSubsystem::SetMarker(USoundWave* SoundWave, int32 MarkerId, const FString& Label, int64 FramePosition, int64 FrameLength)
+{
+	using namespace UE::WaveformEditorSubsystem::Private;
+
+	const TCHAR* FunctionName = TEXT("SetMarker");
+	if (!CheckCanEditMarkers(FunctionName, SoundWave))
+	{
+		return false;
+	}
+
+	FScopedTransaction Transaction(LOCTEXT("SetMarker", "Set Marker"));
+	FSoundWaveCuePoint* CuePoint = FindMarkerToEdit(FunctionName, *SoundWave, MarkerId, Transaction);
+	if (!CuePoint)
+	{
+		return false;
+	}
+
+	const bool bIsLoopRegion = CuePoint->IsLoopRegion();
+	const int64 NewFrameLength = FrameLength == INDEX_NONE ? CuePoint->FrameLength : FrameLength;
+	if (!CheckMarkerRange(FunctionName, *SoundWave, FramePosition, NewFrameLength, bIsLoopRegion))
+	{
+		Transaction.Cancel();
+		return false;
+	}
+
+	CuePoint->Label = Label;
+	CuePoint->FramePosition = FramePosition;
+	if (bIsLoopRegion)
+	{
+		CuePoint->FrameLength = NewFrameLength;
+	}
+
+	NotifyTransformationsChanged(*SoundWave);
+	return true;
+}
+
+bool UWaveformEditorSubsystem::RemoveMarker(USoundWave* SoundWave, int32 MarkerId)
+{
+	using namespace UE::WaveformEditorSubsystem::Private;
+
+	const TCHAR* FunctionName = TEXT("RemoveMarker");
+	if (!CheckCanEditMarkers(FunctionName, SoundWave))
+	{
+		return false;
+	}
+
+	FScopedTransaction Transaction(LOCTEXT("RemoveMarker", "Remove Marker"));
+	if (!FindMarkerToEdit(FunctionName, *SoundWave, MarkerId, Transaction))
+	{
+		return false;
+	}
+
+	UWaveformTransformationMarkers* MarkersTransformation = FindMarkerTransformation(*SoundWave);
+	UWaveCueArray& Markers = *MarkersTransformation->Markers;
+	const int32 Index = Markers.CuesAndLoops.IndexOfByPredicate([MarkerId](const FSoundWaveCuePoint& CuePoint)
+	{
+		return CuePoint.CuePointID == MarkerId;
+	});
+	if (Markers.CuesAndLoops[Index].IsLoopRegion())
+	{
+		MarkersTransformation->ResetLoopPreviewing();
+	}
+	Markers.CuesAndLoops.RemoveAt(Index);
+	if (Markers.SelectedCue == MarkerId)
+	{
+		Markers.SelectedCue = INDEX_NONE;
+	}
+
+	NotifyTransformationsChanged(*SoundWave);
+	return true;
+}
+
+TArray<FSoundWaveCuePoint> UWaveformEditorSubsystem::GetMarkers(USoundWave* SoundWave)
+{
+	using namespace UE::Audio::EditorScripting;
+
+	const TCHAR* FunctionName = TEXT("GetMarkers");
+	if (!SoundWave)
+	{
+		RaiseError(FunctionName, TEXT("SoundWave must not be None"));
+		return {};
+	}
+
+	if (!CheckCanReadAsset(FunctionName, SoundWave))
+	{
+		return {};
+	}
+
+	const UWaveformTransformationMarkers* MarkersTransformation = UE::WaveformEditorSubsystem::Private::FindMarkerTransformation(*SoundWave);
+	if (!MarkersTransformation || !MarkersTransformation->Markers)
+	{
+		return SoundWave->GetSoundWaveCuePoints();
+	}
+	return MarkersTransformation->Markers->CuesAndLoops;
+}
+
+#undef LOCTEXT_NAMESPACE

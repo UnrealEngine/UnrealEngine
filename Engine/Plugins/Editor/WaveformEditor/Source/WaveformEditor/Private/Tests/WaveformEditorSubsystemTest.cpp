@@ -13,6 +13,7 @@
 #include "Sound/SoundWave.h"
 #include "UObject/UnrealType.h"
 #include "WaveformEditorSubsystem.h"
+#include "WaveformTransformationMarkers.h"
 #include "WaveformTransformationTrimFade.h"
 
 BEGIN_DEFINE_SPEC(
@@ -88,6 +89,19 @@ BEGIN_DEFINE_SPEC(
 	{
 		FString Raised;
 		TestNull(TEXT("Exported wave"), Export(SoundWave, AssetName, EWaveformExportChannelFormat::Default, Raised));
+		TestTrue(FString::Printf(TEXT("'%s' contains '%s'"), *Raised, *ExpectedSubstring), Raised.Contains(ExpectedSubstring));
+	}
+
+	template <typename CallType>
+	FString CaptureRaised(CallType&& Call)
+	{
+		FScopedScriptExceptionCapture Capture;
+		FScopedScriptExceptionCapture::CallWithinScriptContext(Forward<CallType>(Call));
+		return Capture.GetCapturedMessage();
+	}
+
+	void ExpectRaisesContaining(const FString& Raised, const FString& ExpectedSubstring)
+	{
 		TestTrue(FString::Printf(TEXT("'%s' contains '%s'"), *Raised, *ExpectedSubstring), Raised.Contains(ExpectedSubstring));
 	}
 
@@ -174,6 +188,135 @@ void FWaveformEditorSubsystemSpec::Define()
 				AudioEditorModule.SetRestrictedMode(bWasRestricted);
 			};
 			ExpectRaises(Source, NewAssetName(), TEXT("isn't available"));
+		});
+	});
+
+	Describe(TEXT("Markers"), [this]()
+	{
+		It(TEXT("adds markers with increasing IDs that reach the wave's cue points"), [this]()
+		{
+			const int32 First = Subsystem->AddMarker(Source, TEXT("Hit"), 1000);
+			const int32 Second = Subsystem->AddMarker(Source, TEXT("Tail"), 2000);
+			TestEqual(TEXT("Second ID"), Second, First + 1);
+
+			const TArray<FSoundWaveCuePoint> Markers = Subsystem->GetMarkers(Source);
+			TestEqual(TEXT("Marker count"), Markers.Num(), 2);
+
+			const TArray<FSoundWaveCuePoint> CuePoints = Source->GetCuePointsScaledForSampleRate(SampleRate);
+			const FSoundWaveCuePoint* Hit = CuePoints.FindByPredicate([First](const FSoundWaveCuePoint& CuePoint) { return CuePoint.CuePointID == First; });
+			if (TestNotNull(TEXT("Hit in the wave's cue points"), Hit))
+			{
+				TestEqual(TEXT("Label"), Hit->Label, FString(TEXT("Hit")));
+				TestEqual(TEXT("Frame"), Hit->FramePosition, static_cast<int64>(1000));
+				TestFalse(TEXT("Is loop region"), Hit->IsLoopRegion());
+			}
+		});
+
+		It(TEXT("adds loop regions"), [this]()
+		{
+			const int32 Id = Subsystem->AddLoopRegion(Source, TEXT("Loop"), 100, 4800);
+			const TArray<FSoundWaveCuePoint> Markers = Subsystem->GetMarkers(Source);
+			if (TestEqual(TEXT("Marker count"), Markers.Num(), 1))
+			{
+				TestEqual(TEXT("ID"), Markers[0].CuePointID, Id);
+				TestTrue(TEXT("Is loop region"), Markers[0].IsLoopRegion());
+				TestEqual(TEXT("Length"), Markers[0].FrameLength, static_cast<int64>(4800));
+			}
+		});
+
+		It(TEXT("edits and removes markers by ID"), [this]()
+		{
+			const int32 Kept = Subsystem->AddMarker(Source, TEXT("Kept"), 10);
+			const int32 Removed = Subsystem->AddMarker(Source, TEXT("Removed"), 20);
+			TestTrue(TEXT("SetMarker"), Subsystem->SetMarker(Source, Kept, TEXT("Moved"), 30));
+			TestTrue(TEXT("RemoveMarker"), Subsystem->RemoveMarker(Source, Removed));
+
+			const TArray<FSoundWaveCuePoint> Markers = Subsystem->GetMarkers(Source);
+			if (TestEqual(TEXT("Marker count"), Markers.Num(), 1))
+			{
+				TestEqual(TEXT("ID"), Markers[0].CuePointID, Kept);
+				TestEqual(TEXT("Label"), Markers[0].Label, FString(TEXT("Moved")));
+				TestEqual(TEXT("Frame"), Markers[0].FramePosition, static_cast<int64>(30));
+			}
+		});
+
+		It(TEXT("keeps a loop region's length when none is given"), [this]()
+		{
+			const int32 Id = Subsystem->AddLoopRegion(Source, TEXT("Loop"), 100, 4800);
+			TestTrue(TEXT("SetMarker"), Subsystem->SetMarker(Source, Id, TEXT("Moved"), 200));
+			const TArray<FSoundWaveCuePoint> Markers = Subsystem->GetMarkers(Source);
+			if (TestEqual(TEXT("Marker count"), Markers.Num(), 1))
+			{
+				TestEqual(TEXT("Frame"), Markers[0].FramePosition, static_cast<int64>(200));
+				TestEqual(TEXT("Length"), Markers[0].FrameLength, static_cast<int64>(4800));
+			}
+		});
+
+		It(TEXT("edits cue points imported with the wave"), [this]()
+		{
+			FSoundWaveCuePoint Imported;
+			Imported.CuePointID = 5;
+			Imported.Label = TEXT("Imported");
+			Imported.FramePosition = 100;
+			Source->SetSoundWaveCuePoints({ Imported });
+			Source->SetCuePointOrigin(ESoundWaveCuePointOrigin::WaveFile);
+
+			const TArray<FSoundWaveCuePoint> Before = Subsystem->GetMarkers(Source);
+			if (TestEqual(TEXT("Markers before any edit"), Before.Num(), 1))
+			{
+				TestEqual(TEXT("Imported ID"), Before[0].CuePointID, 5);
+			}
+
+			TestEqual(TEXT("New ID follows the imported one"), Subsystem->AddMarker(Source, TEXT("New"), 200), 6);
+			TestTrue(TEXT("RemoveMarker"), Subsystem->RemoveMarker(Source, 5));
+			TestEqual(TEXT("Marker count"), Subsystem->GetMarkers(Source).Num(), 1);
+		});
+
+		It(TEXT("raises rather than crashing when unconfigured markers are replaced by the wave's cue points"), [this]()
+		{
+			UWaveformTransformationMarkers* Unconfigured = NewObject<UWaveformTransformationMarkers>(Source);
+			FSoundWaveCuePoint Staged;
+			Staged.CuePointID = 7;
+			Unconfigured->Markers->CuesAndLoops.Add(Staged);
+			Source->Transformations.Add(Unconfigured);
+
+			ExpectRaisesContaining(CaptureRaised([this]() { Subsystem->SetMarker(Source, 7, TEXT("X"), 0); }), TEXT("no marker with ID 7"));
+			ExpectRaisesContaining(CaptureRaised([this]() { Subsystem->RemoveMarker(Source, 7); }), TEXT("no marker with ID 7"));
+		});
+
+		It(TEXT("raises instead of overflowing the marker ID"), [this]()
+		{
+			FSoundWaveCuePoint Imported;
+			Imported.CuePointID = MAX_int32;
+			Source->SetSoundWaveCuePoints({ Imported });
+			ExpectRaisesContaining(CaptureRaised([this]() { Subsystem->AddMarker(Source, TEXT("Next"), 0); }), TEXT("highest marker ID"));
+		});
+
+		It(TEXT("raises for unknown IDs"), [this]()
+		{
+			ExpectRaisesContaining(CaptureRaised([this]() { Subsystem->RemoveMarker(Source, 42); }), TEXT("no marker with ID 42"));
+			ExpectRaisesContaining(CaptureRaised([this]() { Subsystem->SetMarker(Source, 42, TEXT("X"), 0); }), TEXT("no marker with ID 42"));
+		});
+
+		It(TEXT("raises for frames outside the wave"), [this]()
+		{
+			ExpectRaisesContaining(CaptureRaised([this]() { Subsystem->AddMarker(Source, TEXT("Late"), SampleRate); }), TEXT("outside"));
+			ExpectRaisesContaining(CaptureRaised([this]() { Subsystem->AddLoopRegion(Source, TEXT("Short"), 0, 1); }), TEXT("loop region"));
+			ExpectRaisesContaining(CaptureRaised([this]() { Subsystem->AddLoopRegion(Source, TEXT("Long"), SampleRate - 100, 200); }), TEXT("loop region"));
+			ExpectRaisesContaining(CaptureRaised([this]() { Subsystem->AddLoopRegion(Source, TEXT("Huge"), 100, MAX_int64); }), TEXT("loop region"));
+			TestEqual(TEXT("Marker count"), Subsystem->GetMarkers(Source).Num(), 0);
+		});
+
+		It(TEXT("raises where the Waveform Editor is restricted"), [this]()
+		{
+			IAudioEditorModule& AudioEditorModule = FModuleManager::LoadModuleChecked<IAudioEditorModule>("AudioEditor");
+			const bool bWasRestricted = AudioEditorModule.IsRestrictedMode();
+			AudioEditorModule.SetRestrictedMode(true);
+			ON_SCOPE_EXIT
+			{
+				AudioEditorModule.SetRestrictedMode(bWasRestricted);
+			};
+			ExpectRaisesContaining(CaptureRaised([this]() { Subsystem->AddMarker(Source, TEXT("Hit"), 0); }), TEXT("isn't available"));
 		});
 	});
 }
