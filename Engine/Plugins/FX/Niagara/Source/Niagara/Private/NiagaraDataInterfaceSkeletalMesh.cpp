@@ -27,6 +27,7 @@
 #include "NiagaraScript.h"
 #include "NiagaraShaderParametersBuilder.h"
 #include "NiagaraWorldManager.h"
+#include "UObject/ObjectVersion.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Templates/AlignmentTemplates.h"
 #include "ShaderCore.h"
@@ -2693,6 +2694,25 @@ void UNiagaraDataInterfaceSkeletalMesh::PostInitProperties()
 			ENiagaraTypeRegistryFlags::AllowParameter;
 		FNiagaraTypeRegistry::Register(FMeshTriCoordinate::StaticStruct(), CoordFlags);
 	}
+}
+
+void UNiagaraDataInterfaceSkeletalMesh::Serialize(FArchive& Ar)
+{
+	Super::Serialize(Ar);
+
+#if WITH_EDITORONLY_DATA
+	// Before UE5, DefaultMesh was an editor-only preview property. Keep those references out of cooked assets.
+	if (Ar.IsLoading() && !Ar.IsTransacting() &&
+		!Ar.HasAnyPortFlags(PPF_Duplicate | PPF_DuplicateForPIE) &&
+		Ar.UEVer() < EUnrealEngineObjectCurrentVersion::INITIAL_VERSION && DefaultMesh)
+	{
+		if (PreviewMesh.IsNull())
+		{
+			PreviewMesh = DefaultMesh.Get();
+		}
+		DefaultMesh = nullptr;
+	}
+#endif
 }
 
 void UNiagaraDataInterfaceSkeletalMesh::PostLoad()
