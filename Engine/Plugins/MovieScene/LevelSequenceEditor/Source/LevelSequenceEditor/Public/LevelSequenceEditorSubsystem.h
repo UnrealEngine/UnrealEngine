@@ -160,11 +160,11 @@ public:
 
 	/** List addressable nodes in tree order, including their current labels and types. Nodes that share a path with another node are omitted. */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
-	UE_API TArray<FLevelSequenceOutlinerNodeHandle> GetOutlinerNodes();
+	UE_API TArray<FLevelSequenceOutlinerNodeHandle> GetOutlinerNodes() const;
 
 	/** List the unique node paths in tree order; paths shared by several nodes are omitted. */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
-	UE_API TArray<FString> GetOutlinerPaths();
+	UE_API TArray<FString> GetOutlinerPaths() const;
 
 	/** Expand or collapse paths atomically. Missing or ambiguous paths raise an error. */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
@@ -172,7 +172,7 @@ public:
 
 	/** Read expansion state; missing or ambiguous paths raise an error. */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
-	UE_API bool IsNodeExpandedByPath(const FString& Path);
+	UE_API bool IsNodeExpandedByPath(const FString& Path) const;
 
 	/** Expand or collapse every row that has a path, including rows whose path is ambiguous, returning the number updated. */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
@@ -180,32 +180,32 @@ public:
 
 	/** Snapshot the whole hierarchy in tree order, with parent indices into the returned array. Entries whose path another node shares are flagged and cannot be resolved. */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
-	UE_API TArray<FLevelSequenceOutlinerTreeNode> GetOutlinerTree();
+	UE_API TArray<FLevelSequenceOutlinerTreeNode> GetOutlinerTree() const;
 
 	/** Get immediate children with a unique path, optionally matching a node type name. */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
-	UE_API TArray<FLevelSequenceOutlinerNodeHandle> GetOutlinerChildren(const FLevelSequenceOutlinerNodeHandle& Node, const FString& TypeFilter = TEXT(""));
+	UE_API TArray<FLevelSequenceOutlinerNodeHandle> GetOutlinerChildren(const FLevelSequenceOutlinerNodeHandle& Node, const FString& TypeFilter = TEXT("")) const;
 
 	/** Collect unique sections from these nodes and their descendants without changing selection. */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
-	UE_API TArray<UMovieSceneSection*> GetSectionsForNodes(const TArray<FLevelSequenceOutlinerNodeHandle>& Nodes);
+	UE_API TArray<UMovieSceneSection*> GetSectionsForNodes(const TArray<FLevelSequenceOutlinerNodeHandle>& Nodes) const;
 
 	/** Get selected nodes that have a unique path. */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
-	UE_API TArray<FLevelSequenceOutlinerNodeHandle> GetOutlinerSelection();
+	UE_API TArray<FLevelSequenceOutlinerNodeHandle> GetOutlinerSelection() const;
 
 	/** Clears selection when Nodes is empty. All handles must resolve before selection changes. */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
 	UE_API bool SetOutlinerSelection(const TArray<FLevelSequenceOutlinerNodeHandle>& Nodes);
 
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
-	UE_API FString GetNodeLabel(const FLevelSequenceOutlinerNodeHandle& Node);
+	UE_API FString GetNodeLabel(const FLevelSequenceOutlinerNodeHandle& Node) const;
 
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
 	UE_API bool SetNodeExpanded(const TArray<FLevelSequenceOutlinerNodeHandle>& Nodes, bool bExpanded);
 
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
-	UE_API bool IsNodeExpanded(const FLevelSequenceOutlinerNodeHandle& Node);
+	UE_API bool IsNodeExpanded(const FLevelSequenceOutlinerNodeHandle& Node) const;
 
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
 	UE_API bool SetNodeMuted(const TArray<FLevelSequenceOutlinerNodeHandle>& Nodes, bool bMuted);
@@ -214,28 +214,56 @@ public:
 	UE_API bool SetNodeSolo(const TArray<FLevelSequenceOutlinerNodeHandle>& Nodes, bool bSoloed);
 
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
-	UE_API TArray<FLevelSequenceOutlinerNodeHandle> GetMutedNodes();
+	UE_API TArray<FLevelSequenceOutlinerNodeHandle> GetMutedNodes() const;
 
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
-	UE_API TArray<FLevelSequenceOutlinerNodeHandle> GetSoloedNodes();
+	UE_API TArray<FLevelSequenceOutlinerNodeHandle> GetSoloedNodes() const;
 
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
 	UE_API bool SetNodeDeactivated(const TArray<FLevelSequenceOutlinerNodeHandle>& Nodes, bool bDeactivated);
 
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
-	UE_API TArray<FLevelSequenceOutlinerNodeHandle> GetDeactivatedNodes();
+	UE_API TArray<FLevelSequenceOutlinerNodeHandle> GetDeactivatedNodes() const;
 
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
 	UE_API bool SetNodeLocked(const TArray<FLevelSequenceOutlinerNodeHandle>& Nodes, bool bLocked);
 
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
-	UE_API TArray<FLevelSequenceOutlinerNodeHandle> GetLockedNodes();
+	UE_API TArray<FLevelSequenceOutlinerNodeHandle> GetLockedNodes() const;
 
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
 	UE_API bool SetNodePinned(const TArray<FLevelSequenceOutlinerNodeHandle>& Nodes, bool bPinned);
 
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
-	UE_API TArray<FLevelSequenceOutlinerNodeHandle> GetPinnedNodes();
+	UE_API TArray<FLevelSequenceOutlinerNodeHandle> GetPinnedNodes() const;
+
+	/** Hide nodes from the outliner, or show nodes hidden this way again. Hiding a node hides its descendants with it. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	UE_API bool SetNodeHidden(const TArray<FLevelSequenceOutlinerNodeHandle>& Nodes, const bool bHidden);
+
+	/** Nodes hidden through SetNodeHidden, without the descendants hidden with them */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	UE_API TArray<FLevelSequenceOutlinerNodeHandle> GetHiddenNodes() const;
+
+	/** Whether the node is hidden, through SetNodeHidden on it or on an ancestor */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	UE_API bool IsNodeHidden(const FLevelSequenceOutlinerNodeHandle& Node) const;
+
+	/** Isolate nodes so the outliner shows only isolated nodes with their ancestors and descendants, or stop isolating them */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	UE_API bool SetNodeIsolated(const TArray<FLevelSequenceOutlinerNodeHandle>& Nodes, const bool bIsolated);
+
+	/** Nodes isolated through SetNodeIsolated, without the descendants shown with them */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	UE_API TArray<FLevelSequenceOutlinerNodeHandle> GetIsolatedNodes() const;
+
+	/** Whether the node is isolated, through SetNodeIsolated on it or on an ancestor */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	UE_API bool IsNodeIsolated(const FLevelSequenceOutlinerNodeHandle& Node) const;
+
+	/** Show every hidden and isolated node again, as the filter bar's Show All Tracks does */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	UE_API bool ShowAllNodes();
 
 	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	UE_API virtual void Deinitialize() override;

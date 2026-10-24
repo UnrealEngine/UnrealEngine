@@ -345,6 +345,14 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Level Sequence Editor", meta = (AICallable, AIAccessMode="Read"))
 	static UE_API TArray<FText> GetTrackFilterNames();
 
+	/** Gets the filter bar's search text. Raises an error when no Sequencer is open. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode="Read"))
+	static UE_API FString GetTrackFilterText();
+
+	/** Sets the filter bar's search text, as typing in the search box does. An empty string clears it. Raises an error when no Sequencer is open. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode="Write"))
+	static UE_API void SetTrackFilterText(const FString& FilterText);
+
 public:
 
 	/** Get if a custom color for specified channel idendified by it's class and identifier exists */

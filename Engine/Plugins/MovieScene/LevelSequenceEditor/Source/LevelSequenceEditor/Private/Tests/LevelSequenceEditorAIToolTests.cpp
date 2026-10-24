@@ -23,13 +23,13 @@ bool FLevelSequenceEditorAIToolTests::RunTest(const FString& Parameters)
 
 	const TSet<FName> ReadNames = {
 		"GetFocusedLevelSequence", "GetSelectedTracks", "GetSelectedSections", "GetSelectedBindings",
-		"GetSelectedFolders", "GetDirectlySelectedFolders", "GetTrackFilterNames", "IsTrackFilterActive", "GetCurrentLevelSequence",
+		"GetSelectedFolders", "GetDirectlySelectedFolders", "GetTrackFilterNames", "IsTrackFilterActive", "GetTrackFilterText", "GetCurrentLevelSequence",
 		"GetSubSequenceHierarchy", "GetPlaybackSpeed", "IsPlaying", "GetSelectedChannels",
 		"IsLevelSequenceLocked", "IsCameraCutLockedToViewport", "GetGlobalPosition", "GetLoopMode",
 		"GetSelectionRangeStart", "GetSelectionRangeEnd"
 	};
 	const TSet<FName> WriteNames = {
-		"SelectTracks", "SelectSections", "SelectBindings", "SelectFolders", "EmptySelection", "SetTrackFilterActive",
+		"SelectTracks", "SelectSections", "SelectBindings", "SelectFolders", "EmptySelection", "SetTrackFilterActive", "SetTrackFilterText",
 		"CreateLevelSequence", "SetPlaybackSpeed", "SelectChannels", "SetLockLevelSequence",
 		"SetLoopMode", "SetSelectionRangeStart", "SetSelectionRangeEnd"
 	};
@@ -45,7 +45,7 @@ bool FLevelSequenceEditorAIToolTests::RunTest(const FString& Parameters)
 		const FName Name = Function->GetFName();
 		TestTrue(TEXT("Only reviewed editor-state methods are selected"), ReadNames.Contains(Name) || WriteNames.Contains(Name));
 		TestTrue(TEXT("Static native dispatch"), Function->HasAnyFunctionFlags(FUNC_Static));
-		const bool bPythonOnly = Name == "CreateLevelSequence";
+		const bool bPythonOnly = Name == "CreateLevelSequence" || Name == "GetTrackFilterText" || Name == "SetTrackFilterText";
 		TestEqual(TEXT("Blueprint exposure is unchanged"), Function->HasAnyFunctionFlags(FUNC_BlueprintCallable), !bPythonOnly);
 		if (bPythonOnly)
 		{
@@ -54,7 +54,7 @@ bool FLevelSequenceEditorAIToolTests::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Access mode"), Function->GetMetaData("AIAccessMode"),
 			ReadNames.Contains(Name) ? FString(TEXT("Read")) : FString(TEXT("Write")));
 	}
-	TestEqual(TEXT("Selected editor-state method count"), ToolCount, 32);
+	TestEqual(TEXT("Selected editor-state method count"), ToolCount, 34);
 	for (const TCHAR* DeprecatedName : { TEXT("IsTrackFilterEnabled"), TEXT("SetTrackFilterEnabled") })
 	{
 		const UFunction* Deprecated = LibraryClass->FindFunctionByName(DeprecatedName);
@@ -97,16 +97,18 @@ bool FLevelSequenceEditorSubsystemAIToolTests::RunTest(const FString& Parameters
 		"PasteBindingsFromText", "PasteTracksFromText", "PasteSectionsFromText", "PasteFoldersFromText",
 			"SetNodesExpandedByPath", "ExpandAllOutlinerNodes", "SetOutlinerSelection", "SetNodeExpanded", "SetNodeMuted", "SetNodeSolo", "SetNodeDeactivated", "SetNodeLocked", "SetNodePinned",
 		"SetPlaybackContext", "ResetPlaybackContext",
-		"SetCurveEditorViewMode", "FrameAllCurves", "FrameCurveEditorSelection"
+		"SetCurveEditorViewMode", "FrameAllCurves", "FrameCurveEditorSelection",
+		"SetNodeHidden", "SetNodeIsolated", "ShowAllNodes"
 	};
 	const TSet<FName> ReadNames = {
 		"GetBoundObjectsForBinding", "IsCurveEditorOpen", "GetCurveEditorChannelsWithSelectedKeys", "GetCurveEditorSelectedKeys", "IsCurveShown",
 		"GetCustomBindingObjects", "GetCustomBindingsOfType", "GetCustomBindingType",
 			"GetOutlinerNodes", "GetOutlinerPaths", "IsNodeExpandedByPath", "GetOutlinerTree", "GetOutlinerChildren", "GetSectionsForNodes", "GetOutlinerSelection", "GetNodeLabel", "IsNodeExpanded", "GetMutedNodes", "GetSoloedNodes", "GetDeactivatedNodes", "GetLockedNodes", "GetPinnedNodes",
 		"GetPlaybackContextOptions", "GetPlaybackContext",
-		"GetCurveEditorViewMode"
+		"GetCurveEditorViewMode",
+		"GetHiddenNodes", "IsNodeHidden", "GetIsolatedNodes", "IsNodeIsolated"
 	};
-	const TSet<FName> OutlinerNames = { "GetOutlinerNodes", "GetOutlinerPaths", "SetNodesExpandedByPath", "IsNodeExpandedByPath", "ExpandAllOutlinerNodes", "GetOutlinerTree", "GetOutlinerChildren", "GetSectionsForNodes", "GetOutlinerSelection", "SetOutlinerSelection", "GetNodeLabel", "SetNodeExpanded", "IsNodeExpanded", "SetNodeMuted", "SetNodeSolo", "GetMutedNodes", "GetSoloedNodes", "SetNodeDeactivated", "GetDeactivatedNodes", "SetNodeLocked", "GetLockedNodes", "SetNodePinned", "GetPinnedNodes" };
+	const TSet<FName> OutlinerNames = { "GetOutlinerNodes", "GetOutlinerPaths", "SetNodesExpandedByPath", "IsNodeExpandedByPath", "ExpandAllOutlinerNodes", "GetOutlinerTree", "GetOutlinerChildren", "GetSectionsForNodes", "GetOutlinerSelection", "SetOutlinerSelection", "GetNodeLabel", "SetNodeExpanded", "IsNodeExpanded", "SetNodeMuted", "SetNodeSolo", "GetMutedNodes", "GetSoloedNodes", "SetNodeDeactivated", "GetDeactivatedNodes", "SetNodeLocked", "GetLockedNodes", "SetNodePinned", "GetPinnedNodes", "SetNodeHidden", "GetHiddenNodes", "IsNodeHidden", "SetNodeIsolated", "GetIsolatedNodes", "IsNodeIsolated", "ShowAllNodes" };
 	int32 ToolCount = 0;
 	for (TFieldIterator<UFunction> Function(SubsystemClass, EFieldIteratorFlags::ExcludeSuper); Function; ++Function)
 	{
@@ -147,7 +149,7 @@ bool FLevelSequenceEditorSubsystemAIToolTests::RunTest(const FString& Parameters
 			TestTrue(TEXT("Existing Blueprint signature remains callable"), Function->HasAnyFunctionFlags(FUNC_BlueprintCallable));
 		}
 	}
-	TestEqual(TEXT("Reviewed live subsystem method count"), ToolCount, 83);
+	TestEqual(TEXT("Reviewed live subsystem method count"), ToolCount, 90);
 	const UFunction* CreateCamera = SubsystemClass->FindFunctionByName("CreateCamera");
 	if (TestNotNull(TEXT("CreateCamera exists"), CreateCamera))
 	{

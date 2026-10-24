@@ -1185,6 +1185,30 @@ TArray<FText> ULevelSequenceEditorBlueprintLibrary::GetTrackFilterNames()
 	return {};
 }
 
+FString ULevelSequenceEditorBlueprintLibrary::GetTrackFilterText()
+{
+	const TSharedPtr<ISequencer> Sequencer = CurrentSequencer.Pin();
+	if (!Sequencer.IsValid())
+	{
+		RaiseSelectionScriptError(TEXT("No level sequence is open in Sequencer"));
+		return FString();
+	}
+
+	return Sequencer->GetFilterInterface()->GetTextFilterString();
+}
+
+void ULevelSequenceEditorBlueprintLibrary::SetTrackFilterText(const FString& FilterText)
+{
+	const TSharedPtr<ISequencer> Sequencer = CurrentSequencer.Pin();
+	if (!Sequencer.IsValid())
+	{
+		RaiseSelectionScriptError(TEXT("No level sequence is open in Sequencer"));
+		return;
+	}
+
+	Sequencer->GetFilterInterface()->SetTextFilterString(FilterText);
+}
+
 bool ULevelSequenceEditorBlueprintLibrary::HasCustomColorForChannel(UClass* Class, const FString& Identifier)
 {
 	const UCurveEditorSettings* Settings = GetDefault<UCurveEditorSettings>();

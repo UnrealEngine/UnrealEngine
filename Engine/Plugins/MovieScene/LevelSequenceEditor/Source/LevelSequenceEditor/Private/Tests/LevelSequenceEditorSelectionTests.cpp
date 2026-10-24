@@ -192,6 +192,10 @@ bool FLevelSequenceEditorSelectionNoSequencerTest::RunTest(const FString& Parame
 	SetFilter.Param<bool>(TEXT("bActive")) = true;
 	TestTrue(TEXT("SetTrackFilterActive raises"), SetFilter.CallAndCaptureErrors().Contains(NoSequencer));
 
+	FSelectionScriptCall GetText(ULevelSequenceEditorBlueprintLibrary::StaticClass()->GetDefaultObject(), TEXT("GetTrackFilterText"));
+	TestTrue(TEXT("GetTrackFilterText raises"), GetText.CallAndCaptureErrors().Contains(NoSequencer));
+	TestTrue(TEXT("SetTrackFilterText raises"), CallLibraryFunction<FString>(TEXT("SetTrackFilterText"), TEXT("FilterText"), FString()).Contains(NoSequencer));
+
 	return true;
 }
 
@@ -389,6 +393,29 @@ bool FLevelSequenceEditorSelectionTrackFilterTest::RunTest(const FString& Parame
 	TestFalse(TEXT("The unknown filter is not active"), ULevelSequenceEditorBlueprintLibrary::IsTrackFilterActive(FText::FromString(TEXT("Unknown Track Filter For Automation"))));
 	TestEqual(TEXT("The rejected call leaves the known filter unchanged"), ULevelSequenceEditorBlueprintLibrary::IsTrackFilterActive(KnownFilter), bWasActive);
 	TestEqual(TEXT("The rejected call leaves the filter list unchanged"), ULevelSequenceEditorBlueprintLibrary::GetTrackFilterNames().Num(), FilterNames.Num());
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLevelSequenceEditorSelectionTrackFilterTextTest,
+	"Sequencer.LevelSequenceEditor.Selection.TrackFilterText",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLevelSequenceEditorSelectionTrackFilterTextTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::LevelSequenceEditor::Tests;
+
+	FSelectionSequence Fixture(TEXT("FilterText"));
+	if (!TestTrue(TEXT("Sequence opens"), ULevelSequenceEditorBlueprintLibrary::OpenLevelSequence(Fixture.Sequence.Get())))
+	{
+		return false;
+	}
+	FCloseSequenceOnExit CloseOnExit;
+
+	TestTrue(TEXT("Setting the filter text raises no error"), CallLibraryFunction<FString>(TEXT("SetTrackFilterText"), TEXT("FilterText"), TEXT("Binding")).IsEmpty());
+	TestEqual(TEXT("The filter text is read back"), ULevelSequenceEditorBlueprintLibrary::GetTrackFilterText(), FString(TEXT("Binding")));
+	TestTrue(TEXT("An empty string raises no error"), CallLibraryFunction<FString>(TEXT("SetTrackFilterText"), TEXT("FilterText"), FString()).IsEmpty());
+	TestTrue(TEXT("An empty string clears the filter text"), ULevelSequenceEditorBlueprintLibrary::GetTrackFilterText().IsEmpty());
 
 	return true;
 }

@@ -5,6 +5,8 @@
 #include "Algo/Reverse.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
+#include "Filters/Filters/SequencerTrackFilter_HideIsolate.h"
+#include "Filters/ISequencerTrackFilters.h"
 #include "ISequencer.h"
 #include "LevelSequenceEditorBlueprintLibrary.h"
 #include "LevelSequenceEditorScriptingAccess.h"
@@ -26,6 +28,7 @@
 #include "Scripting/OutlinerScriptingObject.h"
 #include "Scripting/SequencerModuleScriptingLayer.h"
 #include "Scripting/ViewModelScriptingStruct.h"
+#include "Templates/Invoke.h"
 #include "UObject/UObjectGlobals.h"
 
 
@@ -49,6 +52,7 @@ namespace UE::LevelSequenceEditor::OutlinerTools::Private
 
 	struct FContext
 	{
+		TSharedPtr<ISequencer> Sequencer;
 		USequencerOutlinerScriptingObject* Outliner = nullptr;
 		FString SessionId;
 		FString RootSequencePath;
@@ -113,6 +117,7 @@ namespace UE::LevelSequenceEditor::OutlinerTools::Private
 			SessionId = FGuid::NewGuid();
 		}
 
+		Context.Sequencer = Sequencer;
 		Context.SessionId = SessionId.ToString(EGuidFormats::DigitsWithHyphens);
 		Context.RootSequencePath = Sequencer->GetRootMovieSceneSequence()->GetPathName();
 		Context.FocusedSequencePath = Sequencer->GetFocusedMovieSceneSequence()->GetPathName();
@@ -342,9 +347,72 @@ namespace UE::LevelSequenceEditor::OutlinerTools::Private
 		}
 		return ConvertNodes(Context, (Context.Outliner->*Method)());
 	}
-}
 
-TArray<FLevelSequenceOutlinerNodeHandle> ULevelSequenceEditorSubsystem::GetOutlinerNodes()
+	using FOutlinerRow = Sequencer::TViewModelPtr<UE::Sequencer::IOutlinerExtension>;
+	using FOutlinerRowSet = TSet<Sequencer::TWeakViewModelPtr<Sequencer::IOutlinerExtension>>;
+
+	/** The hide/isolate filter of the Sequencer InContext was taken from */
+	static TSharedRef<FSequencerTrackFilter_HideIsolate> GetHideIsolateFilter(const FContext& InContext)
+	{
+		return InContext.Sequencer->GetFilterInterface()->GetHideIsolateFilter();
+	}
+
+	/** Resolves InHandles to outliner rows and passes them to InApply with the hide/isolate filter. Raises and applies nothing when any handle fails to resolve. */
+	static bool ApplyHideIsolate(const TArray<FHandle>& InHandles, const TFunctionRef<void(FSequencerTrackFilter_HideIsolate&, const FOutlinerRowSet&)> InApply)
+	{
+		FContext Context;
+		if (!GetContext(Context))
+		{
+			return false;
+		}
+
+		TArray<FNode> Nodes;
+		if (!ResolveNodes(Context, InHandles, ENodeCapability::Outliner, Nodes))
+		{
+			return false;
+		}
+
+		FOutlinerRowSet Rows;
+		Rows.Reserve(Nodes.Num());
+		for (const FNode& Node : Nodes)
+		{
+			if (const FOutlinerRow Row = Node.WeakViewModel.ImplicitPin())
+			{
+				Rows.Add(Row);
+			}
+		}
+
+		InApply(*GetHideIsolateFilter(Context), Rows);
+
+		return true;
+	}
+
+	using FIsDirectlySet = bool (FSequencerTrackFilter_HideIsolate::*)(const FOutlinerRow&) const;
+
+	/** Handles for the addressable nodes the hide/isolate filter reports set themselves through InIsDirectlySet, leaving out descendants hidden or isolated through an ancestor */
+	static TArray<FHandle> GetNodesDirectlySet(const FContext& InContext, const FIsDirectlySet InIsDirectlySet)
+	{
+		const TSharedRef<FSequencerTrackFilter_HideIsolate> Filter = GetHideIsolateFilter(InContext);
+		const FNodeTree Tree = BuildTree(InContext);
+
+		TArray<FHandle> Handles;
+		for (const FNodeEntry& Entry : Tree.Entries)
+		{
+			const FOutlinerRow Row = Entry.Node.WeakViewModel.ImplicitPin();
+			if (Row.IsValid()
+				&& Tree.IsAddressable(Entry)
+				&& Invoke(InIsDirectlySet, Filter.Get(), Row))
+			{
+				Handles.Add(MakeHandle(InContext, Entry));
+			}
+		}
+
+		return Handles;
+	}
+
+} // namespace UE::LevelSequenceEditor::OutlinerTools::Private
+
+TArray<FLevelSequenceOutlinerNodeHandle> ULevelSequenceEditorSubsystem::GetOutlinerNodes() const
 {
 	using namespace UE::LevelSequenceEditor::OutlinerTools::Private;
 	FContext Context;
@@ -365,7 +433,7 @@ TArray<FLevelSequenceOutlinerNodeHandle> ULevelSequenceEditorSubsystem::GetOutli
 	return Handles;
 }
 
-TArray<FString> ULevelSequenceEditorSubsystem::GetOutlinerPaths()
+TArray<FString> ULevelSequenceEditorSubsystem::GetOutlinerPaths() const
 {
 	TArray<FString> Paths;
 	for (const FLevelSequenceOutlinerNodeHandle& Node : GetOutlinerNodes())
@@ -388,7 +456,7 @@ int32 ULevelSequenceEditorSubsystem::SetNodesExpandedByPath(const TArray<FString
 	return Nodes.Num();
 }
 
-bool ULevelSequenceEditorSubsystem::IsNodeExpandedByPath(const FString& Path)
+bool ULevelSequenceEditorSubsystem::IsNodeExpandedByPath(const FString& Path) const
 {
 	using namespace UE::LevelSequenceEditor::OutlinerTools::Private;
 	FContext Context;
@@ -448,7 +516,7 @@ int32 ULevelSequenceEditorSubsystem::ExpandAllOutlinerNodes(bool bExpanded)
 	return NumUpdated;
 }
 
-TArray<FLevelSequenceOutlinerTreeNode> ULevelSequenceEditorSubsystem::GetOutlinerTree()
+TArray<FLevelSequenceOutlinerTreeNode> ULevelSequenceEditorSubsystem::GetOutlinerTree() const
 {
 	using namespace UE::LevelSequenceEditor::OutlinerTools::Private;
 	FContext Context;
@@ -469,7 +537,7 @@ TArray<FLevelSequenceOutlinerTreeNode> ULevelSequenceEditorSubsystem::GetOutline
 	return Snapshot;
 }
 
-TArray<FLevelSequenceOutlinerNodeHandle> ULevelSequenceEditorSubsystem::GetOutlinerChildren(const FLevelSequenceOutlinerNodeHandle& Node, const FString& TypeFilter)
+TArray<FLevelSequenceOutlinerNodeHandle> ULevelSequenceEditorSubsystem::GetOutlinerChildren(const FLevelSequenceOutlinerNodeHandle& Node, const FString& TypeFilter) const
 {
 	using namespace UE::LevelSequenceEditor::OutlinerTools::Private;
 	FContext Context;
@@ -495,7 +563,7 @@ TArray<FLevelSequenceOutlinerNodeHandle> ULevelSequenceEditorSubsystem::GetOutli
 	return ConvertNodes(Context, Tree, Children);
 }
 
-TArray<UMovieSceneSection*> ULevelSequenceEditorSubsystem::GetSectionsForNodes(const TArray<FLevelSequenceOutlinerNodeHandle>& Nodes)
+TArray<UMovieSceneSection*> ULevelSequenceEditorSubsystem::GetSectionsForNodes(const TArray<FLevelSequenceOutlinerNodeHandle>& Nodes) const
 {
 	using namespace UE::Sequencer;
 	using namespace UE::LevelSequenceEditor::OutlinerTools::Private;
@@ -542,7 +610,7 @@ TArray<UMovieSceneSection*> ULevelSequenceEditorSubsystem::GetSectionsForNodes(c
 	return Sections;
 }
 
-TArray<FLevelSequenceOutlinerNodeHandle> ULevelSequenceEditorSubsystem::GetOutlinerSelection()
+TArray<FLevelSequenceOutlinerNodeHandle> ULevelSequenceEditorSubsystem::GetOutlinerSelection() const
 {
 	using namespace UE::LevelSequenceEditor::OutlinerTools::Private;
 	FContext Context;
@@ -570,7 +638,7 @@ bool ULevelSequenceEditorSubsystem::SetOutlinerSelection(const TArray<FLevelSequ
 	return true;
 }
 
-FString ULevelSequenceEditorSubsystem::GetNodeLabel(const FLevelSequenceOutlinerNodeHandle& Handle)
+FString ULevelSequenceEditorSubsystem::GetNodeLabel(const FLevelSequenceOutlinerNodeHandle& Handle) const
 {
 	using namespace UE::LevelSequenceEditor::OutlinerTools::Private;
 	FContext Context;
@@ -607,7 +675,7 @@ bool ULevelSequenceEditorSubsystem::SetNodeExpanded(const TArray<FLevelSequenceO
 	return true;
 }
 
-bool ULevelSequenceEditorSubsystem::IsNodeExpanded(const FLevelSequenceOutlinerNodeHandle& Handle)
+bool ULevelSequenceEditorSubsystem::IsNodeExpanded(const FLevelSequenceOutlinerNodeHandle& Handle) const
 {
 	using namespace UE::LevelSequenceEditor::OutlinerTools::Private;
 	FContext Context;
@@ -631,13 +699,13 @@ bool ULevelSequenceEditorSubsystem::SetNodeSolo(const TArray<FLevelSequenceOutli
 	return ApplyState(Nodes, bSoloed, ENodeCapability::Soloable, &USequencerOutlinerScriptingObject::SetSoloNodes);
 }
 
-TArray<FLevelSequenceOutlinerNodeHandle> ULevelSequenceEditorSubsystem::GetMutedNodes()
+TArray<FLevelSequenceOutlinerNodeHandle> ULevelSequenceEditorSubsystem::GetMutedNodes() const
 {
 	using namespace UE::LevelSequenceEditor::OutlinerTools::Private;
 	return GetState(&USequencerOutlinerScriptingObject::GetMuteNodes);
 }
 
-TArray<FLevelSequenceOutlinerNodeHandle> ULevelSequenceEditorSubsystem::GetSoloedNodes()
+TArray<FLevelSequenceOutlinerNodeHandle> ULevelSequenceEditorSubsystem::GetSoloedNodes() const
 {
 	using namespace UE::LevelSequenceEditor::OutlinerTools::Private;
 	return GetState(&USequencerOutlinerScriptingObject::GetSoloNodes);
@@ -649,7 +717,7 @@ bool ULevelSequenceEditorSubsystem::SetNodeDeactivated(const TArray<FLevelSequen
 	return ApplyState(Nodes, bDeactivated, ENodeCapability::Deactivatable, &USequencerOutlinerScriptingObject::SetDeactivatedNodes);
 }
 
-TArray<FLevelSequenceOutlinerNodeHandle> ULevelSequenceEditorSubsystem::GetDeactivatedNodes()
+TArray<FLevelSequenceOutlinerNodeHandle> ULevelSequenceEditorSubsystem::GetDeactivatedNodes() const
 {
 	using namespace UE::LevelSequenceEditor::OutlinerTools::Private;
 	return GetState(&USequencerOutlinerScriptingObject::GetDeactivatedNodes);
@@ -661,7 +729,7 @@ bool ULevelSequenceEditorSubsystem::SetNodeLocked(const TArray<FLevelSequenceOut
 	return ApplyState(Nodes, bLocked, ENodeCapability::Lockable, &USequencerOutlinerScriptingObject::SetLockedNodes);
 }
 
-TArray<FLevelSequenceOutlinerNodeHandle> ULevelSequenceEditorSubsystem::GetLockedNodes()
+TArray<FLevelSequenceOutlinerNodeHandle> ULevelSequenceEditorSubsystem::GetLockedNodes() const
 {
 	using namespace UE::LevelSequenceEditor::OutlinerTools::Private;
 	return GetState(&USequencerOutlinerScriptingObject::GetLockedNodes);
@@ -673,8 +741,123 @@ bool ULevelSequenceEditorSubsystem::SetNodePinned(const TArray<FLevelSequenceOut
 	return ApplyState(Nodes, bPinned, ENodeCapability::Pinnable, &USequencerOutlinerScriptingObject::SetPinnedNodes);
 }
 
-TArray<FLevelSequenceOutlinerNodeHandle> ULevelSequenceEditorSubsystem::GetPinnedNodes()
+TArray<FLevelSequenceOutlinerNodeHandle> ULevelSequenceEditorSubsystem::GetPinnedNodes() const
 {
 	using namespace UE::LevelSequenceEditor::OutlinerTools::Private;
 	return GetState(&USequencerOutlinerScriptingObject::GetPinnedNodes);
+}
+
+bool ULevelSequenceEditorSubsystem::SetNodeHidden(const TArray<FLevelSequenceOutlinerNodeHandle>& Nodes, const bool bHidden)
+{
+	using namespace UE::LevelSequenceEditor::OutlinerTools::Private;
+
+	return ApplyHideIsolate(Nodes, [bHidden](FSequencerTrackFilter_HideIsolate& InFilter, const FOutlinerRowSet& InRows)
+	{
+		if (bHidden)
+		{
+			InFilter.HideTracks(InRows, true);
+		}
+		else
+		{
+			InFilter.UnhideTracks(InRows);
+		}
+	});
+}
+
+TArray<FLevelSequenceOutlinerNodeHandle> ULevelSequenceEditorSubsystem::GetHiddenNodes() const
+{
+	using namespace UE::LevelSequenceEditor::OutlinerTools::Private;
+
+	FContext Context;
+	if (!GetContext(Context))
+	{
+		return {};
+	}
+
+	return GetNodesDirectlySet(Context, &FSequencerTrackFilter_HideIsolate::IsTrackDirectlyHidden);
+}
+
+bool ULevelSequenceEditorSubsystem::IsNodeHidden(const FLevelSequenceOutlinerNodeHandle& Handle) const
+{
+	using namespace UE::LevelSequenceEditor::OutlinerTools::Private;
+
+	FContext Context;
+	if (!GetContext(Context))
+	{
+		return false;
+	}
+
+	TArray<FNode> Nodes;
+	if (!ResolveNodes(Context, { Handle }, ENodeCapability::Outliner, Nodes))
+	{
+		return false;
+	}
+
+	const FOutlinerRow Row = Nodes[0].WeakViewModel.ImplicitPin();
+	return Row.IsValid() && GetHideIsolateFilter(Context)->IsTrackHidden(Row);
+}
+
+bool ULevelSequenceEditorSubsystem::SetNodeIsolated(const TArray<FLevelSequenceOutlinerNodeHandle>& Nodes, const bool bIsolated)
+{
+	using namespace UE::LevelSequenceEditor::OutlinerTools::Private;
+
+	return ApplyHideIsolate(Nodes, [bIsolated](FSequencerTrackFilter_HideIsolate& InFilter, const FOutlinerRowSet& InRows)
+	{
+		if (bIsolated)
+		{
+			InFilter.IsolateTracks(InRows, true);
+		}
+		else
+		{
+			InFilter.UnisolateTracks(InRows);
+		}
+	});
+}
+
+TArray<FLevelSequenceOutlinerNodeHandle> ULevelSequenceEditorSubsystem::GetIsolatedNodes() const
+{
+	using namespace UE::LevelSequenceEditor::OutlinerTools::Private;
+
+	FContext Context;
+	if (!GetContext(Context))
+	{
+		return {};
+	}
+
+	return GetNodesDirectlySet(Context, &FSequencerTrackFilter_HideIsolate::IsTrackDirectlyIsolated);
+}
+
+bool ULevelSequenceEditorSubsystem::IsNodeIsolated(const FLevelSequenceOutlinerNodeHandle& Handle) const
+{
+	using namespace UE::LevelSequenceEditor::OutlinerTools::Private;
+
+	FContext Context;
+	if (!GetContext(Context))
+	{
+		return false;
+	}
+
+	TArray<FNode> Nodes;
+	if (!ResolveNodes(Context, { Handle }, ENodeCapability::Outliner, Nodes))
+	{
+		return false;
+	}
+
+	const FOutlinerRow Row = Nodes[0].WeakViewModel.ImplicitPin();
+	return Row.IsValid() && GetHideIsolateFilter(Context)->IsTrackIsolated(Row);
+}
+
+bool ULevelSequenceEditorSubsystem::ShowAllNodes()
+{
+	using namespace UE::LevelSequenceEditor::OutlinerTools::Private;
+
+	FContext Context;
+	if (!GetContext(Context))
+	{
+		return false;
+	}
+
+	GetHideIsolateFilter(Context)->ShowAllTracks();
+
+	return true;
 }
