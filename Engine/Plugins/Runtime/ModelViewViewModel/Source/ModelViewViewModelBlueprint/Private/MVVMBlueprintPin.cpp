@@ -109,6 +109,7 @@ FMVVMBlueprintPin FMVVMBlueprintPin::CreateFromPin(const UBlueprint* Blueprint, 
 	FMVVMBlueprintPin Result;
 	Result.Id = FMVVMBlueprintPinId(UE::MVVM::ConversionFunctionHelper::FindPinId(Pin));
 	Result.Path = UE::MVVM::ConversionFunctionHelper::GetPropertyPathForPin(Blueprint, Pin, true);
+	Result.ConversionFunction = UE::MVVM::ConversionFunctionHelper::GetConversionFunctionForPin(Blueprint, Pin);
 	Result.DefaultObject = Pin->DefaultObject;
 	Result.DefaultString = Pin->DefaultValue;
 	Result.DefaultText = Pin->DefaultTextValue;
@@ -141,11 +142,21 @@ void FMVVMBlueprintPin::SetPath(const FMVVMBlueprintPropertyPath& Value)
 	Path = Value;
 }
 
+void FMVVMBlueprintPin::SetConversionFunction(const FMVVMBlueprintFunctionReference& Value)
+{
+	Reset();
+	ConversionFunction = Value;
+}
+
 FString FMVVMBlueprintPin::GetValueAsString(const UClass* SelfContext) const
 {
 	if (Path.IsValid())
 	{
 		return Path.GetPropertyPath(SelfContext);
+	}
+	else if (ConversionFunction.GetType() != EMVVMBlueprintFunctionReferenceType::None)
+	{
+		return ConversionFunction.ToString();
 	}
 	else if (DefaultObject)
 	{
@@ -173,12 +184,21 @@ TArray<FMVVMBlueprintPin> FMVVMBlueprintPin::CopyAndReturnMissingPins(UBlueprint
 	check(GraphNode);
 	check(Blueprint);
 
-	TSet<const UEdGraphPin*> AllGraphPins;
-	AllGraphPins.Reserve(GraphNode->Pins.Num());
+	// A nested conversion pin creates the node its argument pins live on, so it must be copied before them.
+	TArray<const FMVVMBlueprintPin*> SortedPins;
+	SortedPins.Reserve(Pins.Num());
 	for (const FMVVMBlueprintPin& Pin : Pins)
 	{
-		Pin.CopyTo(Blueprint, GraphNode);
-		if (UEdGraphPin* GraphPin = Pin.FindGraphPin(GraphNode->GetGraph()))
+		SortedPins.Add(&Pin);
+	}
+	SortedPins.StableSort([](const FMVVMBlueprintPin& A, const FMVVMBlueprintPin& B) { return A.Id.GetNames().Num() < B.Id.GetNames().Num(); });
+
+	TSet<const UEdGraphPin*> AllGraphPins;
+	AllGraphPins.Reserve(GraphNode->Pins.Num());
+	for (const FMVVMBlueprintPin* Pin : SortedPins)
+	{
+		Pin->CopyTo(Blueprint, GraphNode);
+		if (UEdGraphPin* GraphPin = Pin->FindGraphPin(GraphNode->GetGraph()))
 		{
 			AllGraphPins.Add(GraphPin);
 		}
@@ -186,14 +206,26 @@ TArray<FMVVMBlueprintPin> FMVVMBlueprintPin::CopyAndReturnMissingPins(UBlueprint
 
 	// Create the missing pins.
 	TArray<FMVVMBlueprintPin> MissingPins;
+	AddMissingPins(Blueprint, GraphNode, AllGraphPins, MissingPins);
+	return MissingPins;
+}
+
+void FMVVMBlueprintPin::AddMissingPins(UBlueprint* Blueprint, const UEdGraphNode* GraphNode, const TSet<const UEdGraphPin*>& KnownPins, TArray<FMVVMBlueprintPin>& OutMissingPins)
+{
 	for (const UEdGraphPin* GraphPin : GraphNode->Pins)
 	{
-		if (IsInputPin(GraphPin) && !AllGraphPins.Contains(GraphPin))
+		if (IsInputPin(GraphPin))
 		{
-			MissingPins.Add(FMVVMBlueprintPin::CreateFromPin(Blueprint, GraphPin));
+			if (!KnownPins.Contains(GraphPin))
+			{
+				OutMissingPins.Add(FMVVMBlueprintPin::CreateFromPin(Blueprint, GraphPin));
+			}
+			if (const UEdGraphNode* NestedNode = UE::MVVM::ConversionFunctionHelper::FindNestedConversionNode(GraphPin))
+			{
+				AddMissingPins(Blueprint, NestedNode, KnownPins, OutMissingPins);
+			}
 		}
 	}
-	return MissingPins;
 }
 
 void FMVVMBlueprintPin::CopyTo(const UBlueprint* Blueprint, UEdGraphNode* Node) const
@@ -212,6 +244,13 @@ void FMVVMBlueprintPin::CopyTo(const UBlueprint* Blueprint, UEdGraphNode* Node) 
 			if (Path.IsValid())
 			{
 				UE::MVVM::ConversionFunctionHelper::SetPropertyPathForPin(Blueprint, Path, GraphPin);
+			}
+			else if (ConversionFunction.GetType() != EMVVMBlueprintFunctionReferenceType::None)
+			{
+				if (UE::MVVM::ConversionFunctionHelper::SetConversionFunctionForPin(Blueprint, ConversionFunction, GraphPin) == nullptr)
+				{
+					Status = EMVVMBlueprintPinStatus::Orphaned;
+				}
 			}
 			else if (DefaultObject)
 			{
@@ -238,6 +277,10 @@ TArray<FMVVMBlueprintPin> FMVVMBlueprintPin::CreateFromNode(UBlueprint* Blueprin
 		if (IsInputPin(GraphPin) && !GraphPin->bOrphanedPin)
 		{
 			Result.Add(FMVVMBlueprintPin::CreateFromPin(Blueprint, GraphPin));
+			if (UEdGraphNode* NestedNode = UE::MVVM::ConversionFunctionHelper::FindNestedConversionNode(GraphPin))
+			{
+				Result.Append(CreateFromNode(Blueprint, NestedNode));
+			}
 		}
 	}
 	return Result;
@@ -251,6 +294,7 @@ UEdGraphPin* FMVVMBlueprintPin::FindGraphPin(const UEdGraph* Graph) const
 void FMVVMBlueprintPin::Reset()
 {
 	Path = FMVVMBlueprintPropertyPath();
+	ConversionFunction = FMVVMBlueprintFunctionReference();
 	DefaultString.Empty();
 	DefaultText = FText();
 	DefaultObject = nullptr;

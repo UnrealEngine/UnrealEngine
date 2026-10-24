@@ -81,6 +81,7 @@ private:
 	template<typename TEntryValueType>
 	void RegisterWrapperGraphModified(TEntryValueType* EntryValue, TSharedPtr<FBindingEntry> GroupEntry);
 	void HandleRefreshChildren(FObjectKey EntryKey);
+	EActiveTimerReturnType HandleDeferredRefresh(double InCurrentTime, float InDeltaTime);
 
 private:
 	TWeakPtr<SBindingsPanel> BindingPanel;
@@ -94,6 +95,7 @@ private:
 	FText FilterText;
 	EFilterMode FilterMode = EFilterMode::All;
 	bool bShowInheritedBindings = true;
+	bool bRefreshPending = false;
 };
 
 } // namespace UE::MVVM

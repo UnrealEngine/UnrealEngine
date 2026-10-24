@@ -17,6 +17,7 @@
 #include "Framework/MVVMConversionFunctionLibrary.h"
 #include "Framework/MVVMConversionHelper.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "K2Node_BreakStruct.h"
 #include "K2Node_CallFunction.h"
@@ -1713,6 +1714,77 @@ void UMVVMEditorSubsystem::SetPathForConversionFunctionArgument(UWidgetBlueprint
 
 		UE::MVVM::Private::OnBindingPostEditChange(View, NAME_Conversion);
 	}
+}
+
+void UMVVMEditorSubsystem::SetConversionFunctionForConversionFunctionArgument(UWidgetBlueprint* WidgetBlueprint, FGuid BindingId, const TArray<FName>& ArgumentPath, const UFunction* Function, bool bSourceToDestination) const
+{
+	UMVVMBlueprintView* View = WidgetBlueprint ? GetView(WidgetBlueprint) : nullptr;
+	FMVVMBlueprintViewBinding* Binding = View ? View->GetBinding(BindingId) : nullptr;
+	if (Binding == nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("SetConversionFunctionForConversionFunctionArgument: No binding with id '%s' in the view."), *BindingId.ToString()));
+		return;
+	}
+
+	UMVVMBlueprintViewConversionFunction* ConversionFunction = Binding->Conversion.GetConversionFunction(bSourceToDestination);
+	if (ConversionFunction == nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("SetConversionFunctionForConversionFunctionArgument: The binding has no conversion function in that direction."));
+		return;
+	}
+	if (ConversionFunction->IsUbergraphPage())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("SetConversionFunctionForConversionFunctionArgument: Async conversion functions can't take nested conversion functions."));
+		return;
+	}
+
+	if (Function == nullptr || !UMVVMBlueprintViewConversionFunction::IsValidConversionFunction(WidgetBlueprint, Function))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("SetConversionFunctionForConversionFunctionArgument: '%s' is not a valid conversion function."), Function ? *Function->GetName() : TEXT("None")));
+		return;
+	}
+
+	const FMVVMBlueprintPinId ParameterId(ArgumentPath);
+	const FString ArgumentName = ParameterId.ToString();
+	const int32 MaxChainLength = GetDefault<UMVVMDeveloperProjectSettings>()->MaxConversionFunctionChainLength;
+	if (ArgumentPath.Num() >= MaxChainLength)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("SetConversionFunctionForConversionFunctionArgument: Pin '%s' would chain %d conversion functions; the project allows %d."), *ArgumentName, ArgumentPath.Num() + 1, MaxChainLength));
+		return;
+	}
+	const UEdGraphPin* ArgumentPin = !ArgumentPath.IsEmpty() ? GetConversionFunctionArgumentPin(WidgetBlueprint, *Binding, ParameterId, bSourceToDestination) : nullptr;
+	if (ArgumentPin == nullptr || ArgumentPin->bOrphanedPin || !UE::MVVM::ConversionFunctionHelper::IsInputPin(ArgumentPin))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("SetConversionFunctionForConversionFunctionArgument: The conversion function has no input pin '%s'."), *ArgumentName));
+		return;
+	}
+
+	const FMVVMBlueprintPin* ExistingPin = ConversionFunction->GetPins().FindByPredicate([&ParameterId](const FMVVMBlueprintPin& Pin) { return Pin.GetId() == ParameterId; });
+	if (ExistingPin && ExistingPin->UsedConversionFunctionAsValue() && ExistingPin->GetStatus() != EMVVMBlueprintPinStatus::Orphaned
+		&& ExistingPin->GetConversionFunction().GetFunction(WidgetBlueprint) == Function)
+	{
+		return;
+	}
+
+	const bool bOwnsTransaction = GUndo == nullptr;
+	FScopedTransaction Transaction(FText::Format(LOCTEXT("SetConversionFunctionParameterConversion", "Changed conversion function parameter {0} to a conversion function"), FText::FromName(ArgumentPath.Last())));
+
+	// Edit notifications dirty the asset, so they only follow a pick that connected; the conversion function records its own undo.
+	if (!ConversionFunction->SetGraphPinConversionFunction(WidgetBlueprint, ParameterId, FMVVMBlueprintFunctionReference(WidgetBlueprint, Function)))
+	{
+		// The pin was restored, so leave no empty undo entry. Cancelling a nested transaction would cancel the outer one.
+		if (bOwnsTransaction)
+		{
+			Transaction.Cancel();
+		}
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("SetConversionFunctionForConversionFunctionArgument: The return value of '%s' can't connect to pin '%s'."), *Function->GetName(), *ArgumentName));
+		return;
+	}
+
+	FName NAME_Conversion = GET_MEMBER_NAME_CHECKED(FMVVMBlueprintViewBinding, Conversion);
+	UE::MVVM::Private::OnBindingPreEditChange(View, NAME_Conversion);
+	FBlueprintEditorUtils::MarkBlueprintAsModified(WidgetBlueprint);
+	UE::MVVM::Private::OnBindingPostEditChange(View, NAME_Conversion);
 }
 
 bool UMVVMEditorSubsystem::TryAutoConvertBinding(UWidgetBlueprint* WidgetBlueprint, FMVVMBlueprintViewBinding& Binding, FName ConversionName)

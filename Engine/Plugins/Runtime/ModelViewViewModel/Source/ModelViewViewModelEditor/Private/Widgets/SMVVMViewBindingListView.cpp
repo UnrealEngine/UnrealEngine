@@ -9,6 +9,7 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/MessageDialog.h"
+#include "Misc/ScopeExit.h"
 #include "ScopedTransaction.h"
 
 #include "Framework/MVVMRowHelper.h"
@@ -145,15 +146,22 @@ namespace Private
 					const bool bEntryHasMatchingLink = (FilterMode.GetValue() == SBindingsList::EFilterMode::Viewmodel && EntryPtr->GetHasPathToViewModel()) ||
 													   (FilterMode.GetValue() == SBindingsList::EFilterMode::Verse && EntryPtr->GetHasPathToVerseVariable());
 
+					// Arguments of a nested conversion function are grandchildren (or deeper) of the binding entry.
 					bool bChildHasLink = false;
 					bool bChildHasMatchingLink = false;
-					for (TSharedPtr<FBindingEntry> ChildEntry : EntryPtr->GetAllChildren())
+					auto VisitChildren = [&bChildHasLink, &bChildHasMatchingLink, &FilterMode](const FBindingEntry* ParentEntry, const auto& Self) -> void
 					{
-						bChildHasLink |= ChildEntry->GetHasPathToVerseVariable() || ChildEntry->GetHasPathToViewModel();
+						for (const TSharedPtr<FBindingEntry>& ChildEntry : ParentEntry->GetAllChildren())
+						{
+							bChildHasLink |= ChildEntry->GetHasPathToVerseVariable() || ChildEntry->GetHasPathToViewModel();
 
-						bChildHasMatchingLink |= (FilterMode.GetValue() == SBindingsList::EFilterMode::Viewmodel && ChildEntry->GetHasPathToViewModel()) ||
-												 (FilterMode.GetValue() == SBindingsList::EFilterMode::Verse && ChildEntry->GetHasPathToVerseVariable());
-					}
+							bChildHasMatchingLink |= (FilterMode.GetValue() == SBindingsList::EFilterMode::Viewmodel && ChildEntry->GetHasPathToViewModel()) ||
+													 (FilterMode.GetValue() == SBindingsList::EFilterMode::Verse && ChildEntry->GetHasPathToVerseVariable());
+
+							Self(ChildEntry.Get(), Self);
+						}
+					};
+					VisitChildren(EntryPtr, VisitChildren);
 
 					// Keep entries that are not linked to any field, or if they are linked, keep any that have at least one link we want.
 					// An entry that is not tied to a viewmodel or a verse field will always be kept, and an entry that is linked to both will also always be kept, so they will be displayed whatever the filter mode is.
@@ -378,8 +386,40 @@ void SBindingsList::ConditionParametersRegenerate(UMVVMBlueprintViewCondition* C
 	}
 }
 
+EActiveTimerReturnType SBindingsList::HandleDeferredRefresh(double InCurrentTime, float InDeltaTime)
+{
+	bRefreshPending = false;
+	Refresh();
+	return EActiveTimerReturnType::Stop;
+}
+
 void SBindingsList::Refresh()
 {
+	// Refreshing can create wrapper graphs, which opens transactions. Wait until the undo/redo is applied.
+	if (GIsTransacting)
+	{
+		if (!bRefreshPending)
+		{
+			bRefreshPending = true;
+			RegisterActiveTimer(0.f, FWidgetActiveTimerDelegate::CreateSP(this, &SBindingsList::HandleDeferredRefresh));
+		}
+		return;
+	}
+
+	// Graph building can add auto-conversion nodes in their own transaction, clearing redo; nest them in one we cancel.
+	TOptional<FScopedTransaction> GraphBuildTransaction;
+	if (GUndo == nullptr)
+	{
+		GraphBuildTransaction.Emplace(LOCTEXT("RefreshBindings", "Refresh Bindings"));
+	}
+	ON_SCOPE_EXIT
+	{
+		if (GraphBuildTransaction.IsSet())
+		{
+			GraphBuildTransaction->Cancel();
+		}
+	};
+
 	struct FPreviousGroup
 	{
 		TSharedPtr<FBindingEntry> Group;
@@ -569,15 +609,26 @@ void SBindingsList::Refresh()
 				// Make sure the graph is up to date
 				ConversionFunction->GetOrCreateWrapperGraph(MVVMExtensionPtr->GetWidgetBlueprint());
 
+				// Parents before children: a compile keeps orphaned pins ahead of the ones it adds back. The sort is stable, so siblings keep their order.
+				TArray<const FMVVMBlueprintPin*, TInlineAllocator<16>> SortedPins;
 				for (const FMVVMBlueprintPin& Pin : ConversionFunction->GetPins())
 				{
+					SortedPins.Add(&Pin);
+				}
+				SortedPins.StableSort([](const FMVVMBlueprintPin& A, const FMVVMBlueprintPin& B) { return A.GetId().GetNames().Num() < B.GetId().GetNames().Num(); });
+
+				TArray<TSharedPtr<FBindingEntry>, TInlineAllocator<8>> ArgumentEntries;
+				for (const FMVVMBlueprintPin* SortedPin : SortedPins)
+				{
+					const FMVVMBlueprintPin& Pin = *SortedPin;
 					UEdGraphPin* GraphPin = ConversionFunction->GetOrCreateGraphPin(MVVMExtensionPtr->GetWidgetBlueprint(), Pin.GetId());
 					if (GraphPin && GraphPin->bHidden)
 					{
 						continue;
 					}
 
-					FEdGraphPinType PinType = GraphPin ? GraphPin->PinType : FEdGraphPinType();
+					// A failed nested function leaves its pin orphaned but typed; untyped, its row is rebuilt once repaired.
+					FEdGraphPinType PinType = GraphPin && Pin.GetStatus() != EMVVMBlueprintPinStatus::Orphaned ? GraphPin->PinType : FEdGraphPinType();
 					TSharedPtr<FBindingEntry> ArgumentEntry;
 					if (PreviousGroupEntry)
 					{
@@ -601,7 +652,14 @@ void SBindingsList::Refresh()
 					}
 
 					UpdateEntryPathInfo(ArgumentEntry, Pin.GetPath());
-					BindingEntry->AddChild(ArgumentEntry);
+
+					// Arguments of a nested conversion function go under the argument they feed.
+					const TSharedPtr<FBindingEntry>* ParentArgumentEntry = ArgumentEntries.FindByPredicate([&Pin](const TSharedPtr<FBindingEntry>& Other)
+						{
+							return Pin.GetId().IsDirectChildOf(Other->GetBindingParameterId());
+						});
+					(ParentArgumentEntry ? *ParentArgumentEntry : BindingEntry)->AddChild(ArgumentEntry);
+					ArgumentEntries.Add(ArgumentEntry);
 				}
 			}
 		}

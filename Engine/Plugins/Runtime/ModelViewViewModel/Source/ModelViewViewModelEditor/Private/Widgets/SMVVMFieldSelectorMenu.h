@@ -87,6 +87,7 @@ struct FFieldSelectionContext
 	bool bAllowWidgets = true;
 	bool bAllowViewModels = true;
 	bool bAllowConversionFunctions = true;
+	bool bAllowConversionNodes = true;
 	bool bReadable = true;
 	bool bWritable = true;
 };

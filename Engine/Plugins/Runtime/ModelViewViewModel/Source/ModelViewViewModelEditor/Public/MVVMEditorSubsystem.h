@@ -175,6 +175,13 @@ public:
 
 	UE_API FMVVMBlueprintPropertyPath GetPathForConversionFunctionArgument(const UWidgetBlueprint* WidgetBlueprint, const FMVVMBlueprintViewBinding& Binding, const FMVVMBlueprintPinId& PinId, bool bSourceToDestination) const;
 	UE_API void SetPathForConversionFunctionArgument(UWidgetBlueprint* WidgetBlueprint, FMVVMBlueprintViewBinding& Binding, const FMVVMBlueprintPinId& PinId, const FMVVMBlueprintPropertyPath& Path, bool bSourceToDestination) const;
+	/**
+	 * Sets an input pin of a binding's conversion function to a nested conversion function, as one undoable edit.
+	 * ArgumentPath names the pin from the root conversion function, e.g. ["Value"] or ["Value", "A"] for an argument of a nested function.
+	 * Raises if the binding, its conversion or the pin can't be found, or if the function can't be a conversion or connect to the pin.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Viewmodel")
+	UE_API void SetConversionFunctionForConversionFunctionArgument(UWidgetBlueprint* WidgetBlueprint, FGuid BindingId, const TArray<FName>& ArgumentPath, const UFunction* Function, bool bSourceToDestination) const;
 	UE_API UEdGraphPin* GetConversionFunctionArgumentPin(const UWidgetBlueprint* WidgetBlueprint, const FMVVMBlueprintViewBinding& Binding, const FMVVMBlueprintPinId& PinId, bool bSourceToDestination) const;
 
 	/**

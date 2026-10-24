@@ -137,6 +137,9 @@ public:
 	/** */
 	UE_API void SetGraphPin(UBlueprint* Blueprint, const FMVVMBlueprintPinId& PinId, const FMVVMBlueprintPropertyPath& Value);
 
+	/** Feed the pin with a nested conversion function. Its arguments are added as pins prefixed by PinId. Returns false, with the pin unchanged, if it can't connect. */
+	UE_API bool SetGraphPinConversionFunction(UBlueprint* Blueprint, const FMVVMBlueprintPinId& PinId, const FMVVMBlueprintFunctionReference& Function);
+
 	/** Generates SavedPins from the wrapper graph, if it exists. */
 	UE_API void SavePinValues(UBlueprint* Blueprint);
 	/** Keep the orphaned pins. Add the missing pins. */
@@ -146,6 +149,10 @@ public:
 
 	FSimpleMulticastDelegate OnWrapperGraphModified;
 	UE_API virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void PostInitProperties() override;
+#if WITH_EDITOR
+	UE_API virtual void PostEditUndo() override;
+#endif
 
 private:
 	UE_API void HandleGraphChanged(const FEdGraphEditAction& Action, TWeakObjectPtr<UBlueprint> Context);

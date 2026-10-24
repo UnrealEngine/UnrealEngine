@@ -856,6 +856,11 @@ void SFieldSelectorMenu::GenerateConversionFunctionItems()
 
 	for (const FConversionFunctionValue& Function : AllConversionFunctions)
 	{
+		if (!SelectionContext.bAllowConversionNodes && Function.IsNode())
+		{
+			continue;
+		}
+
 		const FText& CategoryName = Function.GetCategory();
 		if (CategoryName.IsEmpty())
 		{

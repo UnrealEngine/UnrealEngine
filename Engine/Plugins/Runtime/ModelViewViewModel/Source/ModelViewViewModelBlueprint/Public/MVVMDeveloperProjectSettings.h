@@ -170,6 +170,10 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = "Features")
 	bool bAllowConditionBinding = true;
 
+	/** How many conversion functions a binding can chain, counting the root and any nested as its arguments. 1 disables nesting. */
+	UPROPERTY(EditAnywhere, config, Category = "Features", meta = (ClampMin = 1))
+	int32 MaxConversionFunctionChainLength = 3;
+
 	/**
 	 * Compile-time validator for Conversion functions with a Material Parameter.
 	 * Catches typo'd or unset ParameterName, unresolvable destinations (null brush material,
