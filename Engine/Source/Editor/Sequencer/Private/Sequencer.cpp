@@ -126,6 +126,7 @@
 #include "MovieSceneCapture.h"
 #include "MovieSceneSequencePlayer.h"
 #include "MovieSceneCommonHelpers.h"
+#include "UObject/Package.h"
 #include "SceneOutlinerModule.h"
 #include "SceneOutlinerPublicTypes.h"
 #include "IContentBrowserSingleton.h"
@@ -593,6 +594,14 @@ void FSequencer::InitSequencer(const FSequencerInitParams& InitParams
 			}
 		});
 		AcquiredResources.Add([=] { AssetRegistryModule->Get().OnAssetRenamed().Remove(OnAssetRenamedHandle); });
+	}
+
+	{
+		FDelegateHandle OnPackageDirtyStateChangedHandle = UPackage::PackageDirtyStateChangedEvent.AddLambda([this](const UPackage*)
+		{
+			CachedHasDirtyMovieScenePackages.Reset();
+		});
+		AcquiredResources.Add([OnPackageDirtyStateChangedHandle] { UPackage::PackageDirtyStateChangedEvent.Remove(OnPackageDirtyStateChangedHandle); });
 	}
 
 	ToolkitHost = InitParams.ToolkitHost;
@@ -1480,6 +1489,7 @@ void FSequencer::ResetToNewRootSequence(UMovieSceneSequence& NewSequence)
 
 	const UMovieSceneSequence* PreviousRootSequence = RootSequence.Get();
 	RootSequence = &NewSequence;
+	CachedHasDirtyMovieScenePackages.Reset();
 	RestorePreAnimatedState();
 
 	// Ensure that the director BP is registered with the action database
@@ -2895,6 +2905,15 @@ void FSequencer::NotifyMovieSceneDataChanged( EMovieSceneDataChangeType DataChan
 		{
 			UE_LOGF(LogSequencer, Error, "Fatal error, focused movie scene no longer valid and there is no root sequence to default to.");
 		}
+	}
+	// Package dirty state changes already reset the cache; only structural changes can alter which sequences are nested.
+	// Refresh notifications are skipped on purpose since some fire continuously during interaction.
+	if (DataChangeType == EMovieSceneDataChangeType::MovieSceneStructureItemAdded ||
+		DataChangeType == EMovieSceneDataChangeType::MovieSceneStructureItemRemoved ||
+		DataChangeType == EMovieSceneDataChangeType::MovieSceneStructureItemsChanged ||
+		DataChangeType == EMovieSceneDataChangeType::Unknown)
+	{
+		CachedHasDirtyMovieScenePackages.Reset();
 	}
 	bool bResetCache = true;
 	if (DataChangeType == EMovieSceneDataChangeType::RefreshTree)
@@ -7015,6 +7034,25 @@ void FSequencer::SaveCurrentMovieScene()
 	ForceEvaluate();
 
 	OnPostSaveEvent.Broadcast(*this);
+}
+
+bool FSequencer::HasDirtyMovieScenePackages() const
+{
+	if (!CachedHasDirtyMovieScenePackages.IsSet())
+	{
+		bool bHasDirtyPackages = false;
+		if (UMovieSceneSequence* RootSequencePtr = GetRootMovieSceneSequence())
+		{
+			TArray<UMovieScene*> MovieScenes;
+			MovieSceneHelpers::GetDescendantMovieScenes(RootSequencePtr, MovieScenes);
+			bHasDirtyPackages = MovieScenes.ContainsByPredicate([](const UMovieScene* MovieScene)
+			{
+				return MovieScene->GetPackage()->IsDirty();
+			});
+		}
+		CachedHasDirtyMovieScenePackages = bHasDirtyPackages;
+	}
+	return CachedHasDirtyMovieScenePackages.GetValue();
 }
 
 void FSequencer::SaveCurrentMovieSceneAs()
