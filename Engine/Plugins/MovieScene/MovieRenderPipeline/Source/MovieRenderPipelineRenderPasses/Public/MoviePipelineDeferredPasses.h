@@ -2,6 +2,7 @@
 #pragma once
 
 #include "MoviePipelineImagePassBase.h"
+#include "Graph/MovieGraphImageOperators.h"
 #include "ActorLayerUtilities.h"
 #include "OpenColorIODisplayExtension.h"
 #include "MoviePipelineDeferredPasses.generated.h"
@@ -50,6 +51,18 @@ public:
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	bool bUseLosslessCompression = false;
+
+	/**
+	 * Operations that Movie Render Graph applies to this pass's pixels, in order, before an output writes them. For example, Channel To
+	 * Gray, Reciprocal and Remap map a depth pass to 0-1 so that it can be viewed as a PNG. Operators need more than 8 bits per channel, so
+	 * a pass that has them renders at high precision. Movie Render Queue presets do not apply them.
+	 */
+	UPROPERTY(EditAnywhere, Instanced, BlueprintReadWrite, Category = "Settings")
+	TArray<TObjectPtr<UMovieGraphImageOperator>> Operators;
+
+	/** The outputs that apply the Operators. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
+	EMovieGraphImageOperatorOutputs OperatorOutputs = EMovieGraphImageOperatorOutputs::IntegerOutputs;
 };
 
 UCLASS(MinimalAPI, BlueprintType)

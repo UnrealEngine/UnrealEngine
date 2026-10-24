@@ -2,6 +2,7 @@
 #pragma once
 
 #include "Graph/MovieGraphTraversalContext.h"
+#include "Graph/MovieGraphImageOperators.h"
 #include "Graph/MovieGraphRenderDataIdentifier.h"
 #include "UObject/Object.h"
 #include "UObject/StrongObjectPtr.h"
@@ -547,6 +548,15 @@ namespace UE::MovieGraph
 
 		/** Whether this sample must use lossless compression when written to a format that supports it. */
 		bool bForceLosslessCompression;
+
+		/**
+		 * The operations of this sample's image operators (FMoviePipelinePostProcessPass::Operators). Outputs apply them in order before
+		 * writing it, with UE::MovieGraph::AddImageOperations.
+		 */
+		TArray<FMovieGraphImageOperation> ImageOperations;
+
+		/** The outputs that apply ImageOperations. */
+		EMovieGraphImageOperatorOutputs ImageOperatorOutputs = EMovieGraphImageOperatorOutputs::IntegerOutputs;
 
 		/** Render scene capture source used for tracking the output color space (without OpenColorIO). */
 		ESceneCaptureSource SceneCaptureSource;

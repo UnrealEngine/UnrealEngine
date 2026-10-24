@@ -4,6 +4,7 @@
 #include "Graph/MovieGraphBlueprintLibrary.h"
 #include "Graph/MovieGraphDataTypes.h"
 #include "Graph/MovieGraphDefaultRenderer.h"
+#include "Graph/MovieGraphImageOperators.h"
 #include "Graph/MovieGraphPipeline.h"
 #include "Graph/MovieGraphRenderLayerSubsystem.h"
 #include "Graph/Nodes/MovieGraphApplyViewportLookNode.h"
@@ -649,7 +650,11 @@ void FMovieGraphDeferredPass::Render(const FMovieGraphTraversalContext& InFrameT
 				
 						NewView->FinalPostProcessSettings.BufferVisualizationOverviewMaterials.Add(Material);
 				
-						if (PostProcessPass.bHighPrecisionOutput)
+						// The operations copy the operators' settings, so that outputs can run them on any thread.
+						TArray<FMovieGraphImageOperation> ImageOperations = UE::MovieGraph::MakeImageOperations(PostProcessPass.Operators);
+
+						// Image operators need more than 8 bits per channel.
+						if (PostProcessPass.bHighPrecisionOutput || !ImageOperations.IsEmpty())
 						{
 							HighPrecisionMaterials.Add(Material);
 							BufferPipe->bIsExpecting32BitPixelData = true;
@@ -668,6 +673,9 @@ void FMovieGraphDeferredPass::Render(const FMovieGraphTraversalContext& InFrameT
 
 						// Some Post Process materials may need lossless compression in order to preserve the data properly.
 						PassSampleState.bForceLosslessCompression = PostProcessPass.bUseLosslessCompression;
+
+						PassSampleState.ImageOperations = MoveTemp(ImageOperations);
+						PassSampleState.ImageOperatorOutputs = PostProcessPass.OperatorOutputs;
 
 						// PPM passes are never the beauty pass.
 						PassSampleState.bIsBeautyPass = false;

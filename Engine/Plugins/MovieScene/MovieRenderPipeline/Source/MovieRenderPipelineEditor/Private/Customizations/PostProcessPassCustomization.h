@@ -40,7 +40,11 @@ protected:
 		static const TArray<FName> HiddenPropertyNames =
 		{
 			// The "Use Lossless Compression" property is not implemented for MRQ, only MRG
-			GET_MEMBER_NAME_CHECKED(FMoviePipelinePostProcessPass, bUseLosslessCompression)
+			GET_MEMBER_NAME_CHECKED(FMoviePipelinePostProcessPass, bUseLosslessCompression),
+
+			// Neither are image operators
+			GET_MEMBER_NAME_CHECKED(FMoviePipelinePostProcessPass, Operators),
+			GET_MEMBER_NAME_CHECKED(FMoviePipelinePostProcessPass, OperatorOutputs)
 		};
 		
 		// Add all struct properties except the hidden ones

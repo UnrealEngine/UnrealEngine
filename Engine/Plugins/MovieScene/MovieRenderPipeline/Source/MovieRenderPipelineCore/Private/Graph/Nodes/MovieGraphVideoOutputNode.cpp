@@ -12,6 +12,7 @@
 #include "MoviePipelineUtils.h"
 #include "MovieRenderPipelineDataTypes.h"
 #include "Graph/MovieGraphBlueprintLibrary.h"
+#include "Graph/MovieGraphImageOperators.h"
 #include "Graph/MovieGraphPipeline.h"
 #include "SampleBuffer.h"
 
@@ -282,6 +283,25 @@ void UMovieGraphVideoOutputNode::OnReceiveImageDataImpl(UMovieGraphPipeline* InP
 			RawRenderPassData = CroppedPixelData.Get();
 		}
 		
+		// Image operations rewrite the pixels, so they work on this node's own copy (cropping may have made one): other output nodes can
+		// be given the same frame. They run here, as the frame is received, rather than on image-write threads.
+		constexpr bool bVideoStoresFloats = false;
+		TArray<FPixelPreProcessor> ImageOperations;
+		UE::MovieGraph::AddImageOperations(*Payload, bVideoStoresFloats, ImageOperations);
+		TUniquePtr<FImagePixelData> OperatedPixelData;
+		if (!ImageOperations.IsEmpty())
+		{
+			if (!CroppedPixelData)
+			{
+				OperatedPixelData = RawRenderPassData->CopyImageData();
+				RawRenderPassData = OperatedPixelData.Get();
+			}
+			for (FPixelPreProcessor& Operation : ImageOperations)
+			{
+				Operation(RawRenderPassData);
+			}
+		}
+
 		// Write this frame's beauty pass, and pass along other passes so the encoder can composite them
 		if (Payload->bIsBeautyPass)
 		{
