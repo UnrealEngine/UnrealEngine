@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System.Text;
+using System;
 using EpicGames.UHT.Types;
 
 namespace EpicGames.UHT.Verse.Types.Properties;
@@ -8,9 +8,10 @@ namespace EpicGames.UHT.Verse.Types.Properties;
 /// <summary>
 /// Verse struct
 /// </summary>
+/// <param name="outerType">Verse type containing the type expression the property was created from</param>
 /// <param name="cppForm">Form of the structure</param>
 /// <param name="classObj">Referenced structure</param>
-public sealed class UhtVerseStructProperty(UhtStructCppForm cppForm, UhtVerseClass classObj) : UhtVerseProperty
+public sealed class UhtVerseStructProperty(UhtVerseType outerType, UhtStructCppForm cppForm, UhtVerseClass classObj) : UhtVerseProperty(outerType)
 {
 	/// <summary>
 	/// Form of the structure
@@ -23,10 +24,17 @@ public sealed class UhtVerseStructProperty(UhtStructCppForm cppForm, UhtVerseCla
 	public UhtVerseClass Class { get; } = classObj;
 
 	/// <inheritdoc/>
-	public override StringBuilder AppendCppType(StringBuilder builder) => builder.Append(Class.UEFieldSourceName);
+	public override bool TryFormatText(UhtVersePropertyTextType textType, Span<char> destination, out int charsWritten)
+	{
+		return textType switch
+		{
+			UhtVersePropertyTextType.CppType => destination.TryWrite($"{Class.UEFieldSourceName}", out charsWritten),
+			_ => throw new NotImplementedException("Unexpected property text type"),
+		};
+	}
 
 	/// <inheritdoc/>
-	public override bool IsExpectedProperty(UhtProperty property)
+	protected override bool IsExpectedPropertyInternal(UhtProperty property)
 	{
 		return property is UhtStructProperty structProperty && structProperty.CppForm == CppForm && Class.UEFieldType != null && structProperty.ScriptStruct == Class.UEFieldType;
 	}

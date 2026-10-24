@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System.Text;
+using System;
 using EpicGames.UHT.Types;
 
 namespace EpicGames.UHT.Verse.Types.Properties;
@@ -8,13 +8,22 @@ namespace EpicGames.UHT.Verse.Types.Properties;
 /// <summary>
 /// Verse string
 /// </summary>
-public sealed class UhtVerseVerseStringProperty : UhtVerseProperty
+/// <param name="outerType">Verse type containing the type expression the property was created from</param>
+public sealed class UhtVerseVerseStringProperty(UhtVerseType outerType) : UhtVerseProperty(outerType)
 {
-	/// <inheritdoc/>
-	public override StringBuilder AppendCppType(StringBuilder builder) => builder.Append("verse::string");
 
 	/// <inheritdoc/>
-	public override bool IsExpectedProperty(UhtProperty property) => property is UhtVerseStringProperty;
+	public override bool TryFormatText(UhtVersePropertyTextType textType, Span<char> destination, out int charsWritten)
+	{
+		return textType switch
+		{
+			UhtVersePropertyTextType.CppType => destination.TryWrite($"verse::string", out charsWritten),
+			_ => throw new NotImplementedException("Unexpected property text type"),
+		};
+	}
+
+	/// <inheritdoc/>
+	protected override bool IsExpectedPropertyInternal(UhtProperty property) => property is UhtVerseStringProperty;
 
 	/// <inheritdoc/>
 	public override UhtProperty? CreateProperty(UhtType outer, string sourceName) => new UhtVerseStringProperty(CreatePropertySettings(outer, sourceName));

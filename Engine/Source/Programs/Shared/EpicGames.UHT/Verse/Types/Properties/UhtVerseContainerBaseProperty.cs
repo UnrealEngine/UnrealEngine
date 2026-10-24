@@ -5,11 +5,21 @@ namespace EpicGames.UHT.Verse.Types.Properties;
 /// <summary>
 /// Base for Verse containers such as arrays and dictionaries
 /// </summary>
-/// <param name="valueProperty">Contained value property</param>
-public abstract class UhtVerseContainerBaseProperty(UhtVerseProperty valueProperty) : UhtVerseProperty
+public abstract class UhtVerseContainerBaseProperty : UhtVerseProperty
 {
 	/// <summary>
 	/// Contained value property
 	/// </summary>
-	public UhtVerseProperty ValueProperty { get; } = valueProperty;
+	public UhtVerseProperty ValueProperty { get; }
+
+	/// <summary>
+	/// Construct a new instance of this property type
+	/// </summary>
+	/// <param name="outerType">Verse type containing the type expression the property was created from</param>
+	/// <param name="valueProperty">Contained value property</param>
+	protected UhtVerseContainerBaseProperty(UhtVerseType outerType, UhtVerseProperty valueProperty) : base(outerType)
+	{
+		ValueProperty = valueProperty;
+		ValueProperty.OuterProperty = this;
+	}
 }

@@ -11,8 +11,6 @@ using EpicGames.UHT.Tables;
 using EpicGames.UHT.Tokenizer;
 using EpicGames.UHT.Utils;
 using EpicGames.UHT.Verse.Types;
-using EpicGames.UHT.Verse.Types.Properties;
-using EpicGames.UHT.Verse.Utils;
 
 namespace EpicGames.UHT.Types
 {
@@ -399,97 +397,13 @@ namespace EpicGames.UHT.Types
 		{
 			options = base.Validate(options);
 			ValidateSparseClassData();
+
+			// Validate that all the expected verse properties are there
 			if (IsVerseField && (Module.ValidateVerseTypes || Module.ApplyVerseTypes))
 			{
-				ValidateVerseDataMembers();
+				VerseType?.ValidateMemberProperties(this);
 			}
 			return options;
-		}
-
-		/// <summary>
-		/// Verify that every data member of the bound Verse type has a matching property.  Data members with custom
-		/// accessors are skipped since VNI doesn't generate a member for them.
-		/// </summary>
-		private void ValidateVerseDataMembers()
-		{
-			// Missing Verse bindings are reported when the Verse types are resolved
-			if (VerseType == null)
-			{
-				return;
-			}
-
-			// The data of a module is contained in its parts
-			if (VerseType is UhtVerseModule verseModule)
-			{
-				foreach (UhtVerseModulePart part in verseModule.Parts)
-				{
-					ValidateVerseDataMembers(part);
-				}
-			}
-			else
-			{
-				ValidateVerseDataMembers(VerseType);
-			}
-		}
-
-		private void ValidateVerseDataMembers(UhtVerseType verseType)
-		{
-			foreach (UhtVerseType child in verseType.Children)
-			{
-				if (child is UhtVerseData data)
-				{
-					if (data.TypeFlags.HasAnyFlags(UhtVerseTypeFlags.Getter | UhtVerseTypeFlags.Setter))
-					{
-						continue;
-					}
-
-					UhtVerseProperty? verseProperty = data.CreateProperty(Session.VerseSymbolTable);
-					if (verseProperty == null)
-					{
-						throw new UhtException(data, "Unable to create verse property");
-					}
-
-					UhtProperty? property = FindBoundVerseProperty(data, verseProperty);
-					if (property == null)
-					{
-						this.LogError($"The Verse {VerseType!.TypeKind.Name} '{VerseType.Name}' defines the data member '{data.Name}' ({data.SourceFile.FilePath}({data.LineNumber})) " +
-							$"but '{SourceName}' doesn't have a matching property");
-						continue;
-					}
-
-					if (!verseProperty.IsExpectedProperty(property))
-					{
-						verseProperty.IsExpectedProperty(property);
-						this.LogError(property.MessageLineNumber, $"The Verse {VerseType!.TypeKind.Name} '{VerseType.Name}' defines the data member '{data.Name}' ({data.SourceFile.FilePath}({data.LineNumber})) " +
-							$"but the property doesn't have the expected type.  Got \'{property.GetUserFacingDecl()}\' but expected \'{verseProperty}\'");
-					}
-				}
-			}
-		}
-
-		private UhtProperty? FindBoundVerseProperty(UhtVerseData data, UhtVerseProperty verseProperty)
-		{
-			UhtProperty? property = FindBoundVerseProperty(data.Name);
-	
-			if (property == null && verseProperty is UhtVerseBoolProperty)
-			{
-				property = FindBoundVerseProperty($"b{data.Name}");
-			}
-
-			if (property == null && !data.IsNative)
-			{
-				property = FindBoundVerseProperty($"{UhtNames.VerseNotNativePrefix}{data.Name}");
-			}
-			return property;
-		}
-
-		private UhtProperty? FindBoundVerseProperty(string propertyName)
-		{
-			UhtTokenList tokenList = new();
-			UhtToken token = new(UhtTokenType.StringConst);
-			token.Value = propertyName;
-			tokenList.AddToken(token);
-			return FindSourceType(UhtFindOptions.Property | UhtFindOptions.SelfOnly, tokenList) as UhtProperty;
 		}
 
 		private static bool CheckUIMinMaxRangeFromMetaData(UhtType child)

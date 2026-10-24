@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System.Text;
+using System;
 using EpicGames.UHT.Types;
 using EpicGames.UHT.Utils;
 
@@ -9,9 +9,10 @@ namespace EpicGames.UHT.Verse.Types.Properties;
 /// <summary>
 /// Verse type or subtype(c)
 /// </summary>
+/// <param name="outerType">Verse type containing the type expression the property was created from</param>
 /// <param name="cppForm">Form of the type reference (one of the Verse forms)</param>
 /// <param name="referencedClass">Referenced class.  Verse class for the forms that are subtypes.</param>
-public sealed class UhtVerseVerseClassProperty(UhtObjectCppForm cppForm, UhtVerseClass? referencedClass) : UhtVerseProperty
+public sealed class UhtVerseVerseClassProperty(UhtVerseType outerType, UhtObjectCppForm cppForm, UhtVerseClass? referencedClass) : UhtVerseProperty(outerType)
 {
 	/// <summary>
 	/// Form of the type reference
@@ -24,24 +25,31 @@ public sealed class UhtVerseVerseClassProperty(UhtObjectCppForm cppForm, UhtVers
 	public UhtVerseClass? Class { get; } = referencedClass;
 
 	/// <inheritdoc/>
-	public override StringBuilder AppendCppType(StringBuilder builder)
+	public override bool TryFormatText(UhtVersePropertyTextType textType, Span<char> destination, out int charsWritten)
 	{
-		return CppForm switch
+		switch (textType)
 		{
-			UhtObjectCppForm.VerseType => builder.Append("verse::type"),
-			UhtObjectCppForm.VerseCastableType => builder.Append("verse::castable_type"),
-			UhtObjectCppForm.VerseConcreteType => builder.Append("verse::concrete_type"),
-			UhtObjectCppForm.VerseCastableConcreteType => builder.Append("verse::castable_concrete_type"),
-			UhtObjectCppForm.VerseSubtype => builder.Append("verse::subtype<").Append(Class!.UEFieldSourceName).Append('>'),
-			UhtObjectCppForm.VerseCastableSubtype => builder.Append("verse::castable_subtype<").Append(Class!.UEFieldSourceName).Append('>'),
-			UhtObjectCppForm.VerseConcreteSubtype => builder.Append("verse::concrete_subtype<").Append(Class!.UEFieldSourceName).Append('>'),
-			UhtObjectCppForm.VerseCastableConcreteSubtype => builder.Append("verse::castable_concrete_subtype<").Append(Class!.UEFieldSourceName).Append('>'),
-			_ => throw new UhtIceException($"Unexpected Verse class form {CppForm}"),
-		};
+			case UhtVersePropertyTextType.CppType:
+				return CppForm switch
+				{
+					UhtObjectCppForm.VerseType => destination.TryWrite($"verse::type", out charsWritten),
+					UhtObjectCppForm.VerseCastableType => destination.TryWrite($"verse::castable_type", out charsWritten),
+					UhtObjectCppForm.VerseConcreteType => destination.TryWrite($"verse::concrete_type", out charsWritten),
+					UhtObjectCppForm.VerseCastableConcreteType => destination.TryWrite($"verse::castable_concrete_type", out charsWritten),
+					UhtObjectCppForm.VerseSubtype => destination.TryWrite($"verse::subtype<{Class!.UEFieldSourceName}>", out charsWritten),
+					UhtObjectCppForm.VerseCastableSubtype => destination.TryWrite($"verse::castable_subtype<{Class!.UEFieldSourceName}>", out charsWritten),
+					UhtObjectCppForm.VerseConcreteSubtype => destination.TryWrite($"verse::concrete_subtype<{Class!.UEFieldSourceName}>", out charsWritten),
+					UhtObjectCppForm.VerseCastableConcreteSubtype => destination.TryWrite($"verse::castable_concrete_subtype<{Class!.UEFieldSourceName}>", out charsWritten),
+					_ => throw new UhtIceException($"Unexpected Verse class form {CppForm}"),
+				};
+
+			default:
+				throw new NotImplementedException("Unexpected property text type");
+		}
 	}
 
 	/// <inheritdoc/>
-	public override bool IsExpectedProperty(UhtProperty property)
+	protected override bool IsExpectedPropertyInternal(UhtProperty property)
 	{
 		if (property is not UhtVerseClassProperty classProperty || classProperty.CppForm != CppForm)
 		{

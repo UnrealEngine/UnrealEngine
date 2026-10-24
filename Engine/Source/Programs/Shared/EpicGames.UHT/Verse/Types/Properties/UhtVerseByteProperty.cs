@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System.Text;
+using System;
 using EpicGames.UHT.Types;
 
 namespace EpicGames.UHT.Verse.Types.Properties;
@@ -8,8 +8,9 @@ namespace EpicGames.UHT.Verse.Types.Properties;
 /// <summary>
 /// Verse char
 /// </summary>
+/// <param name="outerType">Verse type containing the type expression the property was created from</param>
 /// <param name="cppForm">Form of the byte</param>
-public sealed class UhtVerseByteProperty(UhtByteCppForm cppForm) : UhtVerseProperty
+public sealed class UhtVerseByteProperty(UhtVerseType outerType, UhtByteCppForm cppForm) : UhtVerseProperty(outerType)
 {
 	/// <summary>
 	/// Form of the byte
@@ -17,10 +18,17 @@ public sealed class UhtVerseByteProperty(UhtByteCppForm cppForm) : UhtVersePrope
 	public UhtByteCppForm CppForm { get; } = cppForm;
 
 	/// <inheritdoc/>
-	public override StringBuilder AppendCppType(StringBuilder builder) => builder.Append(CppForm == UhtByteCppForm.Utf8Char ? "verse::char8" : "uint8");
+	public override bool TryFormatText(UhtVersePropertyTextType textType, Span<char> destination, out int charsWritten)
+	{
+		return textType switch
+		{
+			UhtVersePropertyTextType.CppType => destination.TryWrite($"{(CppForm == UhtByteCppForm.Utf8Char ? "verse::char8" : "uint8")}", out charsWritten),
+			_ => throw new NotImplementedException("Unexpected property text type"),
+		};
+	}
 
 	/// <inheritdoc/>
-	public override bool IsExpectedProperty(UhtProperty property) => property is UhtByteProperty byteProperty && byteProperty.CppForm == CppForm && byteProperty.Enum == null;
+	protected override bool IsExpectedPropertyInternal(UhtProperty property) => property is UhtByteProperty byteProperty && byteProperty.CppForm == CppForm && byteProperty.Enum == null;
 
 	/// <inheritdoc/>
 	public override UhtProperty? CreateProperty(UhtType outer, string sourceName) => new UhtByteProperty(CreatePropertySettings(outer, sourceName), CppForm);

@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System.Text;
+using System;
 using EpicGames.UHT.Types;
 
 namespace EpicGames.UHT.Verse.Types.Properties;
@@ -8,8 +8,9 @@ namespace EpicGames.UHT.Verse.Types.Properties;
 /// <summary>
 /// Verse enum
 /// </summary>
+/// <param name="outerType">Verse type containing the type expression the property was created from</param>
 /// <param name="enumObj">Referenced enumeration</param>
-public sealed class UhtVerseEnumProperty(UhtVerseEnum enumObj) : UhtVerseProperty
+public sealed class UhtVerseEnumProperty(UhtVerseType outerType, UhtVerseEnum enumObj) : UhtVerseProperty(outerType)
 {
 	/// <summary>
 	/// Referenced enumeration
@@ -17,10 +18,17 @@ public sealed class UhtVerseEnumProperty(UhtVerseEnum enumObj) : UhtVersePropert
 	public UhtVerseEnum Enum { get; } = enumObj;
 
 	/// <inheritdoc/>
-	public override StringBuilder AppendCppType(StringBuilder builder) => builder.Append(Enum.UEFieldSourceName);
+	public override bool TryFormatText(UhtVersePropertyTextType textType, Span<char> destination, out int charsWritten)
+	{
+		return textType switch
+		{
+			UhtVersePropertyTextType.CppType => destination.TryWrite($"{Enum.UEFieldSourceName}", out charsWritten),
+			_ => throw new NotImplementedException("Unexpected property text type"),
+		};
+	}
 
 	/// <inheritdoc/>
-	public override bool IsExpectedProperty(UhtProperty property)
+	protected override bool IsExpectedPropertyInternal(UhtProperty property)
 	{
 		return property is UhtEnumProperty enumProperty && Enum.UEFieldType != null && enumProperty.Enum == Enum.UEFieldType;
 	}

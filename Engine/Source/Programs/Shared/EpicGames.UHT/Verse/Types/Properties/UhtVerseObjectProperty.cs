@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System.Text;
+using System;
 using EpicGames.Core;
 using EpicGames.UHT.Types;
 
@@ -9,10 +9,11 @@ namespace EpicGames.UHT.Verse.Types.Properties;
 /// <summary>
 /// Verse class or interface
 /// </summary>
+/// <param name="outerType">Verse type containing the type expression the property was created from</param>
 /// <param name="cppForm">Form of the object reference</param>
 /// <param name="referencedClass">Referenced class</param>
 /// <param name="isNonNullable">If true, the reference can not be null</param>
-public sealed class UhtVerseObjectProperty(UhtObjectCppForm cppForm, UhtVerseClass referencedClass, bool isNonNullable) : UhtVerseProperty
+public sealed class UhtVerseObjectProperty(UhtVerseType outerType, UhtObjectCppForm cppForm, UhtVerseClass referencedClass, bool isNonNullable) : UhtVerseProperty(outerType)
 {
 	/// <summary>
 	/// Form of the object reference
@@ -30,17 +31,28 @@ public sealed class UhtVerseObjectProperty(UhtObjectCppForm cppForm, UhtVerseCla
 	public bool IsNonNullable { get; } = isNonNullable;
 
 	/// <inheritdoc/>
-	public override StringBuilder AppendCppType(StringBuilder builder)
+	public override bool TryFormatText(UhtVersePropertyTextType textType, Span<char> destination, out int charsWritten)
 	{
-		if (CppForm == UhtObjectCppForm.TInterfaceInstance)
+		switch (textType)
 		{
-			return builder.Append("TInterfaceInstance<").Append(Class.UEFieldSourceName).Append('>');
+			case UhtVersePropertyTextType.CppType:
+				if (CppForm == UhtObjectCppForm.TInterfaceInstance)
+				{
+					return destination.TryWrite($"TInterfaceInstance<{Class.UEFieldSourceName}>", out charsWritten);
+				}
+				if (IsNonNullable)
+				{
+					return destination.TryWrite($"TNonNullPtr<{Class.UEFieldSourceName}>", out charsWritten);
+				}
+				return destination.TryWrite($"{Class.UEFieldSourceName}*", out charsWritten);
+
+			default:
+				throw new NotImplementedException("Unexpected property text type");
 		}
-		return IsNonNullable ? builder.Append("TNonNullPtr<").Append(Class.UEFieldSourceName).Append('>') : builder.Append(Class.UEFieldSourceName).Append('*');
 	}
 
 	/// <inheritdoc/>
-	public override bool IsExpectedProperty(UhtProperty property)
+	protected override bool IsExpectedPropertyInternal(UhtProperty property)
 	{
 		if (property is not UhtObjectProperty objectProperty || objectProperty.CppForm != CppForm || Class.UEFieldType == null || objectProperty.ReferencedClass != Class.UEFieldType)
 		{

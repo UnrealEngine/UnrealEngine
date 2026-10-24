@@ -19,6 +19,16 @@ public static class UhtVerseAttributeNames
 	/// Name of the attribute containing the UE asset name or C++ name of a verse definition
 	/// </summary>
 	public const string ImportAs = "import_as";
+
+	/// <summary>
+	/// Name of the attribute marking a data definition as replicated
+	/// </summary>
+	public const string Replicated = "replicated";
+
+	/// <summary>
+	/// Name of the attribute marking a class as replicatable
+	/// </summary>
+	public const string Replicatable = "replicatable";
 }
 
 /// <summary>

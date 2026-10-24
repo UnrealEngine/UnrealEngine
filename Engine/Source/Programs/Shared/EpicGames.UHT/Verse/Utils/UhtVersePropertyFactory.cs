@@ -31,7 +31,7 @@ static class UhtVersePropertyFactory
 				data.LogError($"Verse data definition \"{data.Name}\" does not have a type");
 				return null;
 			}
-			return CreateProperty(data.Type.Value, verseSymbolTable, data);
+			return CreateProperty(data.Type.Value, verseSymbolTable, data, data);
 		}
 	}
 
@@ -40,25 +40,26 @@ static class UhtVersePropertyFactory
 	/// </summary>
 	/// <param name="type">Verse type expression</param>
 	/// <param name="verseSymbolTable">Verse symbol table</param>
-	/// <param name="context">Verse definition containing the type.  Used for messages and to resolve type names.</param>
-	/// <returns>The property, or null if the type isn't supported.  Errors are logged against the context.</returns>
-	public static UhtVerseProperty? CreateProperty(UhtVerseExpression type, IUhtReadOnlyVerseSymbolTable verseSymbolTable, UhtVerseType context)
+	/// <param name="outerType">Verse definition containing the type.</param>
+	/// <param name="contextType">Verse definition containing the type.  Used for messages and to resolve type names.</param>
+	/// <returns>The property, or null if the type isn't supported.  Errors are logged against the outerType.</returns>
+	public static UhtVerseProperty? CreateProperty(UhtVerseExpression type, IUhtReadOnlyVerseSymbolTable verseSymbolTable, UhtVerseType outerType, UhtVerseType contextType)
 	{
 		try
 		{
-			TypeParser parser = new(type, verseSymbolTable, context);
+			TypeParser parser = new(type, verseSymbolTable, outerType, contextType);
 			return parser.ParseTopLevel();
 		}
 		catch (UhtException e)
 		{
-			context.SourceFile.AddMessage(e.UhtMessage);
+			outerType.SourceFile.AddMessage(e.UhtMessage);
 			return null;
 		}
 	}
 
-	private sealed class TypeParser(UhtVerseExpression type, IUhtReadOnlyVerseSymbolTable verseSymbolTable, UhtVerseType context)
+	private sealed class TypeParser(UhtVerseExpression type, IUhtReadOnlyVerseSymbolTable verseSymbolTable, UhtVerseType outerType, UhtVerseType contextType)
 	{
-		private readonly UhtVerseTokenBufferReader _tokenReader = new(context, type.Text.Memory);
+		private readonly UhtVerseTokenBufferReader _tokenReader = new(outerType, type.Text.Memory);
 
 		public UhtVerseProperty? ParseTopLevel()
 		{
@@ -79,7 +80,7 @@ static class UhtVersePropertyFactory
 			if (token.IsSymbol('?'))
 			{
 				UhtVerseProperty? valueProperty = ParseType();
-				return valueProperty != null ? new UhtVerseOptionalProperty(valueProperty) : null;
+				return valueProperty != null ? new UhtVerseOptionalProperty(outerType, valueProperty) : null;
 			}
 
 			// []t or [k]v
@@ -88,14 +89,14 @@ static class UhtVersePropertyFactory
 				if (_tokenReader.TryOptional(']'))
 				{
 					UhtVerseProperty? valueProperty = ParseType();
-					return valueProperty != null ? new UhtVerseArrayProperty(valueProperty) : null;
+					return valueProperty != null ? new UhtVerseArrayProperty(outerType, valueProperty) : null;
 				}
 				else
 				{
 					UhtVerseProperty? keyProperty = ParseType();
 					_tokenReader.Require(']');
 					UhtVerseProperty? valueProperty = ParseType();
-					return keyProperty != null && valueProperty != null ? new UhtVerseMapProperty(keyProperty, valueProperty) : null;
+					return keyProperty != null && valueProperty != null ? new UhtVerseMapProperty(outerType, keyProperty, valueProperty) : null;
 				}
 			}
 
@@ -117,29 +118,29 @@ static class UhtVersePropertyFactory
 			switch (token.Value.ToString())
 			{
 				case "logic":
-					return new UhtVerseBoolProperty();
+					return new UhtVerseBoolProperty(outerType);
 
 				case "int":
-					return new UhtVerseInt64Property();
+					return new UhtVerseInt64Property(outerType);
 
 				case "float":
-					return new UhtVerseDoubleProperty();
+					return new UhtVerseDoubleProperty(outerType);
 
 				case "char":
-					return new UhtVerseByteProperty(UhtByteCppForm.Utf8Char);
+					return new UhtVerseByteProperty(outerType, UhtByteCppForm.Utf8Char);
 
 				case "char32":
-					return new UhtVerseIntProperty(UhtIntProperty.UhtIntCppForm.Utf32Char);
+					return new UhtVerseIntProperty(outerType, UhtIntProperty.UhtIntCppForm.Utf32Char);
 
 				case "string":
-					return new UhtVerseVerseStringProperty();
+					return new UhtVerseVerseStringProperty(outerType);
 
 				case "any":
 				case "comparable":
-					return new UhtVerseVerseValueProperty();
+					return new UhtVerseVerseValueProperty(outerType);
 
 				case "type":
-					return _tokenReader.TryOptional('{') ? ParseTypeMacro(token) : new UhtVerseVerseClassProperty(UhtObjectCppForm.VerseType, null);
+					return _tokenReader.TryOptional('{') ? ParseTypeMacro(token) : new UhtVerseVerseClassProperty(outerType, UhtObjectCppForm.VerseType, null);
 
 				case "subtype":
 					return ParseSubtype(UhtObjectCppForm.VerseSubtype);
@@ -158,7 +159,7 @@ static class UhtVersePropertyFactory
 						_tokenReader.Require('(');
 						UhtVerseProperty? valueProperty = ParseType();
 						_tokenReader.Require(')');
-						return valueProperty != null ? new UhtVerseArrayProperty(valueProperty) : null;
+						return valueProperty != null ? new UhtVerseArrayProperty(outerType, valueProperty) : null;
 					}
 
 				case "weak_map":
@@ -168,15 +169,15 @@ static class UhtVersePropertyFactory
 						_tokenReader.Require(',');
 						UhtVerseProperty? valueProperty = ParseType();
 						_tokenReader.Require(')');
-						return keyProperty != null && valueProperty != null ? new UhtVerseMapProperty(keyProperty, valueProperty) : null;
+						return keyProperty != null && valueProperty != null ? new UhtVerseMapProperty(outerType, keyProperty, valueProperty) : null;
 					}
 
 				case "rational":
-					return new UhtVerseRationalProperty();
+					return new UhtVerseRationalProperty(outerType);
 
 				case "tuple":
 					{
-						UhtVerseTupleProperty tupleProperty = new();
+						UhtVerseTupleProperty tupleProperty = new(outerType);
 						_tokenReader.Require('(');
 						if (!_tokenReader.TryOptional(')'))
 						{
@@ -319,7 +320,7 @@ static class UhtVersePropertyFactory
 				}
 			}
 
-			UhtVerseVerseFunctionProperty functionProperty = new(effects, returnProperty);
+			UhtVerseVerseFunctionProperty functionProperty = new(outerType, effects, returnProperty);
 			foreach (UhtVerseParameter parameter in parameters)
 			{
 				if (parameter.Type == null)
@@ -329,7 +330,7 @@ static class UhtVersePropertyFactory
 
 				// Parse the parameter type with its line number relative to the source file
 				UhtVerseExpression parameterType = parameter.Type.Value;
-				TypeParser parameterParser = new(new(parameterType.Text, type.LineNumber + parameterType.LineNumber - 1, parameterType.InputStartPos), verseSymbolTable, context);
+				TypeParser parameterParser = new(new(parameterType.Text, type.LineNumber + parameterType.LineNumber - 1, parameterType.InputStartPos), verseSymbolTable, outerType, contextType);
 				UhtVerseProperty? parameterProperty = parameterParser.ParseTopLevel();
 				if (parameterProperty == null)
 				{
@@ -337,7 +338,7 @@ static class UhtVersePropertyFactory
 				}
 
 				// Named parameters are optional (?X:t = default)
-				functionProperty.Parameters.Add(parameter.IsNamed ? new UhtVerseOptionalProperty(parameterProperty) : parameterProperty);
+				functionProperty.AddParameter(parameter.IsNamed ? new UhtVerseOptionalProperty(outerType, parameterProperty) : parameterProperty);
 			}
 			return functionProperty;
 		}
@@ -434,7 +435,7 @@ static class UhtVersePropertyFactory
 			{
 				throw Error(tokenList.Tokens[^1], $"the argument of a subtype must be a class, \"{tokenList.Tokens[^1].Value}\" is not a class");
 			}
-			return new UhtVerseVerseClassProperty(cppForm, classObj);
+			return new UhtVerseVerseClassProperty(outerType, cppForm, classObj);
 		}
 
 		/// <summary>
@@ -466,7 +467,7 @@ static class UhtVersePropertyFactory
 					{
 						throw Error(token, "type parameters constrained by a type macro are not supported");
 					}
-					property = new UhtVerseVerseValueProperty();
+					property = new UhtVerseVerseValueProperty(outerType);
 					break;
 
 				case "subtype":
@@ -503,11 +504,14 @@ static class UhtVersePropertyFactory
 				int nameIndex = verseSymbolTable.FindName(tokenList.Tokens[^1].Value.ToString());
 				if (nameIndex >= 0)
 				{
-					if (TryFindParameter(nameIndex, out UhtVerseType? foundType, out UhtVerseParameter? foundParameter) && foundParameter.Type != null)
+					if (TryFindParameter(nameIndex, out UhtVerseParameter? foundParameter) && foundParameter.Type != null)
 					{
 						// The name is a type parameter (i.e. success_type in success_result(success_type:type)).  Like VNI,
 						// a value of a type parameter uses the upper bound of the parameter's type and not the type itself.
-						TypeParser boundParser = new(foundParameter.Type.Value, verseSymbolTable, foundType);
+						// The context remains the definition being parsed so the property's outer type is the definition and
+						// not the type declaring the parameter.  The definition is contained by the type declaring the parameter,
+						// so names in the bound still resolve.
+						TypeParser boundParser = new(foundParameter.Type.Value, verseSymbolTable, outerType, outerType);
 						return boundParser.ParseTypeParameterBound();
 					}
 				}
@@ -516,28 +520,28 @@ static class UhtVersePropertyFactory
 			return FindType(tokenList) switch
 			{
 				null => null,
-				UhtVerseEnum enumObj => new UhtVerseEnumProperty(enumObj),
-				UhtVerseClass classObj when classObj.TypeKind == UhtVerseTypeKind.Struct => new UhtVerseStructProperty(UhtStructCppForm.Struct, classObj),
-				UhtVerseClass classObj when classObj.TypeKind == UhtVerseTypeKind.Interface => new UhtVerseObjectProperty(UhtObjectCppForm.TInterfaceInstance, classObj, false),
-				UhtVerseClass classObj => new UhtVerseObjectProperty(UhtObjectCppForm.NativeObject, classObj, true),
-				UhtVerseTypeAlias typeAlias => CreateProperty(typeAlias.Value, verseSymbolTable, typeAlias),
+				UhtVerseEnum enumObj => new UhtVerseEnumProperty(outerType, enumObj),
+				UhtVerseClass classObj when classObj.TypeKind == UhtVerseTypeKind.Struct => new UhtVerseStructProperty(outerType, UhtStructCppForm.Struct, classObj),
+				UhtVerseClass classObj when classObj.TypeKind == UhtVerseTypeKind.Interface => new UhtVerseObjectProperty(outerType, UhtObjectCppForm.TInterfaceInstance, classObj, false),
+				UhtVerseClass classObj => new UhtVerseObjectProperty(outerType, UhtObjectCppForm.NativeObject, classObj, true),
+				UhtVerseTypeAlias typeAlias => CreateProperty(typeAlias.Value, verseSymbolTable, outerType, typeAlias),
 				_ => throw Error(tokenList.Tokens[^1], $"the Verse type \"{tokenList.Tokens[^1].Value}\" is not a class, interface, struct, or enum"),
 			};
 		}
 
 		private UhtVerseType? FindType(UhtVerseTokenList tokenList)
 		{
-			return verseSymbolTable.FindType(context, UhtVerseFindOptions.TypesMask, tokenList, context, context.LineNumber);
+			return verseSymbolTable.FindType(contextType, UhtVerseFindOptions.TypesMask, tokenList, contextType, contextType.LineNumber);
 		}
 
 		private UhtException Error(UhtVerseToken token, string message)
 		{
-			return new UhtException(context, type.LineNumber + token.InputLine - 1, $"Verse type \"{type.Text}\": {message}");
+			return new UhtException(contextType, type.LineNumber + token.InputLine - 1, $"Verse type \"{type.Text}\": {message}");
 		}
 
-		private bool TryFindParameter(int nameIndex, [NotNullWhen(true)] out UhtVerseType? foundType, [NotNullWhen(true)] out UhtVerseParameter? foundParameter)
+		private bool TryFindParameter(int nameIndex, [NotNullWhen(true)] out UhtVerseParameter? foundParameter)
 		{
-			for (UhtVerseType? outer = context; outer != null; outer = outer.Outer)
+			for (UhtVerseType? outer = contextType; outer != null; outer = outer.Outer)
 			{
 				if (outer is UhtVerseClass verseClass)
 				{
@@ -547,7 +551,6 @@ static class UhtVersePropertyFactory
 						{
 							if (parameter.NameIndex == nameIndex)
 							{
-								foundType = verseClass;
 								foundParameter = parameter;
 								return true;
 							}
@@ -555,7 +558,6 @@ static class UhtVersePropertyFactory
 					}
 				}
 			}
-			foundType = null;
 			foundParameter = null;
 			return false;
 		}

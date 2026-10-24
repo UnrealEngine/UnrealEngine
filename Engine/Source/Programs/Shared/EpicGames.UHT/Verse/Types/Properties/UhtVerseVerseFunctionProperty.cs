@@ -4,63 +4,127 @@ using System;
 using System.Collections.Generic;
 using System.Text;
 using EpicGames.UHT.Types;
+using EpicGames.UHT.Utils;
+using EpicGames.UHT.Verse.Utils;
 
 namespace EpicGames.UHT.Verse.Types.Properties;
 
 /// <summary>
 /// Verse function type, i.e. type{_(:int):float}
 /// </summary>
-/// <param name="effects">Effects of the function</param>
-/// <param name="returnProperty">Return value of the function or null if the function returns void</param>
-public sealed class UhtVerseVerseFunctionProperty(UhtVerseEffects effects, UhtVerseProperty? returnProperty) : UhtVerseProperty
+public sealed class UhtVerseVerseFunctionProperty : UhtVerseProperty
 {
+	private readonly List<UhtVerseProperty> _parameters = [];
+
 	/// <summary>
 	/// Parameters of the function
 	/// </summary>
-	public List<UhtVerseProperty> Parameters { get; } = [];
+	public IReadOnlyList<UhtVerseProperty> Parameters => _parameters;
 
 	/// <summary>
 	/// Return value of the function or null if the function returns void
 	/// </summary>
-	public UhtVerseProperty? ReturnProperty { get; } = returnProperty;
+	public UhtVerseProperty? ReturnProperty { get; }
 
 	/// <summary>
 	/// Effects of the function
 	/// </summary>
-	public UhtVerseEffects Effects { get; } = effects;
+	public UhtVerseEffects Effects { get; }
+
+	/// <summary>
+	/// Construct a new instance
+	/// </summary>
+	/// <param name="outerType">Verse type containing the type expression the property was created from</param>
+	/// <param name="effects">Effects of the function</param>
+	/// <param name="returnProperty">Return value of the function or null if the function returns void</param>
+	public UhtVerseVerseFunctionProperty(UhtVerseType outerType, UhtVerseEffects effects, UhtVerseProperty? returnProperty) 
+		: base(outerType)
+	{
+		ReturnProperty = returnProperty;
+		ReturnProperty?.OuterProperty = this;
+		Effects = effects;
+	}
+
+	/// <summary>
+	/// Add a new parameter to the function
+	/// </summary>
+	/// <param name="parameter"></param>
+	public void AddParameter(UhtVerseProperty parameter)
+	{
+		parameter.OuterProperty = this;
+		_parameters.Add(parameter);
+	}
 
 	/// <inheritdoc/>
-	public override StringBuilder AppendCppType(StringBuilder builder)
+	public override bool TryFormatText(UhtVersePropertyTextType textType, Span<char> destination, out int charsWritten)
 	{
-		builder.Append("TVerseFunction<");
-		bool needsComma = false;
-		if (Effects.HasAnyFlags(UhtVerseEffects.Suspends))
+		switch (textType)
 		{
-			builder.Append("FVerseResult(TVerseCall<");
-			AppendReturnType(builder).Append('>');
-			needsComma = true;
+			case UhtVersePropertyTextType.CppType:
+				UhtFirstCheck firstCheck = new();
+				int scratchCharsWritten;
+
+				charsWritten = 0;
+				if (!destination.TryWrite($"TVerseFunction<", out scratchCharsWritten))
+				{
+					return false;
+				}
+				destination = destination[scratchCharsWritten..];
+				charsWritten += scratchCharsWritten;
+
+				if (Effects.HasAnyFlags(UhtVerseEffects.Suspends))
+				{
+					if (!destination.TryWrite($"FVerseResult(TVerseCall<{ReturnProperty.CppType}>", out scratchCharsWritten))
+					{
+						return false;
+					}
+					firstCheck.CheckNotFirst(); // Mark that we need commas after this
+				}
+				else
+				{
+					if (!destination.TryWrite($"{ReturnProperty.CppType}(", out scratchCharsWritten))
+					{
+						return false;
+					}
+				}
+				destination = destination[scratchCharsWritten..];
+				charsWritten += scratchCharsWritten;
+
+				if (Effects.HasAnyFlags(UhtVerseEffects.Decides))
+				{
+					if (!destination.TryWrite($"{(firstCheck.CheckNotFirst() ? ", " : "")}FDecidesContext", out scratchCharsWritten))
+					{
+						return false;
+					}
+					destination = destination[scratchCharsWritten..];
+					charsWritten += scratchCharsWritten;
+				}
+
+				foreach (UhtVerseProperty parameter in Parameters)
+				{
+					if (!destination.TryWrite($"{(firstCheck.CheckNotFirst() ? ", " : "")}{parameter.CppType}", out scratchCharsWritten))
+					{
+						return false;
+					}
+					destination = destination[scratchCharsWritten..];
+					charsWritten += scratchCharsWritten;
+				}
+
+				if (!destination.TryWrite($")>", out scratchCharsWritten))
+				{
+					return false;
+				}
+				charsWritten += scratchCharsWritten;
+				return true;
+
+			default:
+				throw new NotImplementedException("Unexpected property text type");
 		}
-		else
-		{
-			AppendReturnType(builder).Append('(');
-		}
-		if (Effects.HasAnyFlags(UhtVerseEffects.Decides))
-		{
-			builder.Append(needsComma ? ", " : "").Append("FDecidesContext");
-			needsComma = true;
-		}
-		foreach (UhtVerseProperty parameter in Parameters)
-		{
-			builder.Append(needsComma ? ", " : "");
-			parameter.AppendCppType(builder);
-			needsComma = true;
-		}
-		return builder.Append(")>");
 	}
 
 	/// <inheritdoc/>
 	/// <remarks>The parameters and return value of the signature are compared.  The effects are not.</remarks>
-	public override bool IsExpectedProperty(UhtProperty property)
+	protected override bool IsExpectedPropertyInternal(UhtProperty property)
 	{
 		if (property is not UhtVerseFunctionProperty functionProperty)
 		{

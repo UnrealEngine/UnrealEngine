@@ -7,6 +7,8 @@ using System.Text.Json.Serialization;
 using EpicGames.UHT.Tokenizer;
 using EpicGames.UHT.Types;
 using EpicGames.UHT.Utils;
+using EpicGames.UHT.Verse.Types.Properties;
+using EpicGames.UHT.Verse.Utils;
 
 namespace EpicGames.UHT.Verse.Types;
 
@@ -762,6 +764,93 @@ public abstract class UhtVerseType : IUhtMessageSite
 		{
 			child.ResolveBindings(sourceSymbolTable, verseSymbolTable, package);
 		}
+	}
+	#endregion
+
+	#region UE type validation
+
+	/// <summary>
+	/// Validate that all data elements that should have a associated property actually have that property
+	/// </summary>
+	/// <param name="structObj">Structure being verified</param>
+	/// <exception cref="UhtException"></exception>
+	public virtual void ValidateMemberProperties(UhtStruct structObj)
+	{
+		foreach (UhtVerseType verseChild in Children)
+		{
+			if (verseChild is UhtVerseData verseData)
+			{
+				if (verseData.TypeFlags.HasAnyFlags(UhtVerseTypeFlags.Getter | UhtVerseTypeFlags.Setter))
+				{
+					continue;
+				}
+
+				UhtVerseProperty? verseProperty = verseData.CreateProperty(Session.VerseSymbolTable);
+				if (verseProperty == null)
+				{
+					throw new UhtException(verseData, "Unable to create verse property");
+				}
+
+				UhtProperty? property = FindBoundVerseProperty(structObj, verseData, verseProperty);
+				if (property == null)
+				{
+					structObj.LogError($"The Verse {TypeKind.Name} '{Name}' defines the member '{verseData.Name}' that isn't present.  Add the following code: {GetExpectedMemberPropertyDeclaration(verseProperty)}");
+					continue;
+				}
+
+				if (!verseProperty.IsExpectedProperty(property))
+				{
+					structObj.LogError($"The Verse {TypeKind.Name} '{Name}' defines the member '{verseData.Name}' but appears to be incorrect.  Expected the following code: {GetExpectedMemberPropertyDeclaration(verseProperty)}");
+					continue;
+				}
+			}
+		}
+	}
+
+	private static string GetExpectedMemberPropertyDeclaration(UhtVerseProperty verseProperty)
+	{
+		using BorrowStringBuilder borrow = new(StringBuilderCache.Small);
+		StringBuilder builder = borrow.StringBuilder;
+		builder.Append($"{Environment.NewLine}\tUPROPERTY(){Environment.NewLine}\t{verseProperty.MemberDecl}");
+		if (verseProperty.IsNativeRepresentation)
+		{
+			string? initializer = verseProperty.GetDefaultMemberPropertyInitializer();
+			if (initializer != null)
+			{
+				builder.Append($" {verseProperty.SourceName} {initializer}");
+			}
+			else
+			{
+				builder.Append($" {verseProperty.SourceName}");
+			}
+		}
+		builder.Append($";{Environment.NewLine}");
+		return builder.ToString();
+	}
+
+	private static UhtProperty? FindBoundVerseProperty(UhtStruct structObj, UhtVerseData data, UhtVerseProperty verseProperty)
+	{
+		UhtProperty? property = FindBoundVerseProperty(structObj, data.Name);
+
+		if (property == null && verseProperty is UhtVerseBoolProperty)
+		{
+			property = FindBoundVerseProperty(structObj, $"b{data.Name}");
+		}
+
+		if (property == null && !data.IsNative)
+		{
+			property = FindBoundVerseProperty(structObj, $"{UhtNames.VerseNotNativePrefix}{data.Name}");
+		}
+		return property;
+	}
+
+	private static UhtProperty? FindBoundVerseProperty(UhtStruct structObj, string propertyName)
+	{
+		UhtTokenList tokenList = new();
+		UhtToken token = new(UhtTokenType.StringConst);
+		token.Value = propertyName;
+		tokenList.AddToken(token);
+		return structObj.FindSourceType(UhtFindOptions.Property | UhtFindOptions.SelfOnly, tokenList) as UhtProperty;
 	}
 	#endregion
 

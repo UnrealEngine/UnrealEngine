@@ -1031,6 +1031,12 @@ namespace EpicGames.UHT.Utils
 		public UhtEnum? EVerseNativeCallResult { get; set; } = null;
 
 		/// <summary>
+		/// After headers are parsed, returns the FVerseRational structure.
+		/// There is no requirement for FVerseRational to be defined. May be null.
+		/// </summary>
+		public UhtScriptStruct? FVerseRational { get; set; } = null;
+
+		/// <summary>
 		/// NoExportTypes.h header in CoreUObject module.
 		/// </summary>
 		public UhtHeaderFile? NoExportTypesHeader { get; private set; } = null;
@@ -1084,6 +1090,7 @@ namespace EpicGames.UHT.Utils
 			FSubScriptStructOf = (UhtScriptStruct?)FindSourceType(UhtFindOptions.ScriptStruct, "FSubScriptStructOf");
 			FStateTreePropertyRef = (UhtScriptStruct?)FindSourceType(UhtFindOptions.ScriptStruct, "FStateTreePropertyRef");
 			FFastArraySerializer = (UhtScriptStruct?)FindSourceType(UhtFindOptions.ScriptStruct, "FFastArraySerializer");
+			FVerseRational = (UhtScriptStruct?)FindSourceType(UhtFindOptions.ScriptStruct, "FVerseRational");
 		}
 		#endregion
 

@@ -184,6 +184,17 @@ public sealed class UhtVerseModule : UhtVerseModuleBase
 		}
 	}
 	#endregion
+
+	#region UE type validation
+	/// <inheritdoc/>
+	public override void ValidateMemberProperties(UhtStruct structObj)
+	{
+		foreach (UhtVerseModulePart part in Parts)
+		{
+			part.ValidateMemberProperties(structObj);
+		}
+	}
+	#endregion
 }
 
 /// <summary>

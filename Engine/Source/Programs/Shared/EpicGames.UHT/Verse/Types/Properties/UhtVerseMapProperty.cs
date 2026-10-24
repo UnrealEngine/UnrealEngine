@@ -1,32 +1,45 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System.Text;
+using System;
 using EpicGames.UHT.Types;
+using EpicGames.UHT.Verse.Utils;
 
 namespace EpicGames.UHT.Verse.Types.Properties;
 
 /// <summary>
 /// Verse [k]v or weak_map(k, v)
 /// </summary>
-/// <param name="keyProperty">Key</param>
-/// <param name="valueProperty">Value</param>
-public sealed class UhtVerseMapProperty(UhtVerseProperty keyProperty, UhtVerseProperty valueProperty) : UhtVerseContainerBaseProperty(valueProperty)
+public sealed class UhtVerseMapProperty : UhtVerseContainerBaseProperty
 {
 	/// <summary>
 	/// Key property
 	/// </summary>
-	public UhtVerseProperty KeyProperty { get; } = keyProperty;
+	public UhtVerseProperty KeyProperty { get; }
 
-	/// <inheritdoc/>
-	public override StringBuilder AppendCppType(StringBuilder builder)
+	/// <summary>
+	/// Construct a new instance of the given property
+	/// </summary>
+	/// <param name="outerType">Verse type containing the type expression the property was created from</param>
+	/// <param name="keyProperty">Key</param>
+	/// <param name="valueProperty">Value</param>
+	public UhtVerseMapProperty(UhtVerseType outerType, UhtVerseProperty keyProperty, UhtVerseProperty valueProperty) : base(outerType, valueProperty)
 	{
-		builder.Append("TMap<");
-		KeyProperty.AppendCppType(builder).Append(", ");
-		return ValueProperty.AppendCppType(builder).Append('>');
+		KeyProperty = keyProperty;
+		KeyProperty.OuterProperty = this;
 	}
 
 	/// <inheritdoc/>
-	public override bool IsExpectedProperty(UhtProperty property)
+	public override bool TryFormatText(UhtVersePropertyTextType textType, Span<char> destination, out int charsWritten)
+	{
+		return textType switch
+		{
+			UhtVersePropertyTextType.CppType => destination.TryWrite($"TMap<{KeyProperty.CppType}, {ValueProperty.CppType}>", out charsWritten),
+			_ => throw new NotImplementedException("Unexpected property text type"),
+		};
+	}
+
+	/// <inheritdoc/>
+	protected override bool IsExpectedPropertyInternal(UhtProperty property)
 	{
 		return property is UhtMapProperty mapProperty && KeyProperty.IsExpectedProperty(mapProperty.KeyProperty) && ValueProperty.IsExpectedProperty(mapProperty.ValueProperty);
 	}

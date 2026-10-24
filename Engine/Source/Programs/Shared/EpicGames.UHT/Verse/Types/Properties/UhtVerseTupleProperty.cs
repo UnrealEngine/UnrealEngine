@@ -1,14 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
 using System.Collections.Generic;
-using System.Text;
+using EpicGames.UHT.Types;
 
 namespace EpicGames.UHT.Verse.Types.Properties;
 
 /// <summary>
 /// Verse tuple
 /// </summary>
-public sealed class UhtVerseTupleProperty : UhtVerseProperty
+/// <param name="outerType">Verse type containing the type expression the property was created from</param>
+public sealed class UhtVerseTupleProperty(UhtVerseType outerType) : UhtVerseProperty(outerType)
 {
 
 	/// <summary>
@@ -17,5 +19,14 @@ public sealed class UhtVerseTupleProperty : UhtVerseProperty
 	public List<UhtVerseProperty> Types { get; } = [];
 
 	/// <inheritdoc/>
-	public override StringBuilder AppendCppType(StringBuilder builder) => builder.Append("tuple");
+	public override bool TryFormatText(UhtVersePropertyTextType textType, Span<char> destination, out int charsWritten)
+	{
+		throw new NotImplementedException("tuple TryFormatText not implemented yet");
+	}
+
+	/// <inheritdoc/>
+	protected override bool IsExpectedPropertyInternal(UhtProperty property)
+	{
+		throw new NotImplementedException("tuple IsExpectedPropertyInternal not implemented yet");
+	}
 }
