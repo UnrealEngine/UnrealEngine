@@ -7,24 +7,12 @@
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "Chaos/ImplicitFwd.h"
 #include "CompGeom/ConvexDecomposition3.h"
+#include "GeometryCollection/ConvexOverlapRemoval.h"
 
 #include "GeometryCollectionConvexUtility.generated.h"
 
 class FGeometryCollection;
 
-
-UENUM()
-enum class EConvexOverlapRemoval : int32
-{
-	// Do not remove overlaps between convex hulls
-	None = 0,
-	// Remove all overlaps between neighboring convex hulls
-	All = 1,
-	// Only remove overlaps on convex hulls of clusters, ignoring leaf-leaf overlaps
-	OnlyClusters = 2,
-	// Only remove overlaps between overlapping clusters, ignoring leaf-leaf and cluster-leaf overlaps
-	OnlyClustersVsClusters = 3
-};
 
 UENUM()
 enum class EGenerateConvexMethod : uint8

@@ -15,6 +15,10 @@
 #include "DebugSkelMeshComponent.generated.h"
 
 class Error;
+class UAnimInstance;
+class UMorphTarget;
+class USkeletalMesh;
+class USkeletalMeshSocket;
 
 DECLARE_DELEGATE_RetVal(FText, FGetExtendedViewportText);
 DECLARE_DELEGATE(FOnDebugForceLODChanged);
@@ -653,16 +657,7 @@ public:
 	/*
 	 *	return RefSkeleton for drawing; 
 	 */
-	virtual const FReferenceSkeleton& GetReferenceSkeleton() const
-	{
-		if (GetSkeletalMeshAsset())
-		{
-			return GetSkeletalMeshAsset()->GetRefSkeleton();
-		}
-
-		static FReferenceSkeleton EmptySkeleton;
-		return EmptySkeleton;
-	}
+	UNREALED_API virtual const FReferenceSkeleton& GetReferenceSkeleton() const;
 
 	/*
 	*	return bone indices to draw

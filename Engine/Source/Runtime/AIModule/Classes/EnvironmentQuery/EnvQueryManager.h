@@ -18,6 +18,7 @@ class UEnvQuery;
 class UEnvQueryManager;
 class UEnvQueryOption;
 class UEnvQueryTest;
+class UWorld;
 
 //----------------------------------------------------------------------//
 // FEnvQueryManagerConfig
@@ -91,7 +92,7 @@ struct FEnvQueryRequest
 	AIMODULE_API FEnvQueryRequest& SetNamedParams(const TArray<FEnvNamedValue>& Params);
 
 	// set world (for accessing query manager) when owner can't provide it
-	inline FEnvQueryRequest& SetWorldOverride(UWorld* InWorld) { World = InWorld; return *this; }
+	AIMODULE_API FEnvQueryRequest& SetWorldOverride(UWorld* InWorld);
 
 	template< class UserClass >	
 	inline int32 Execute(EEnvQueryRunMode::Type Mode, UserClass* InObj, typename FQueryFinishedSignature::TMethodPtr< UserClass > InMethod)

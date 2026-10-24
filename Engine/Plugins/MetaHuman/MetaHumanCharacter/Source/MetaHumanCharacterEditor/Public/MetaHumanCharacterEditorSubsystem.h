@@ -208,21 +208,13 @@ struct FMetaHumanCharacterEditorData
 {
 	GENERATED_BODY()
 
-	FMetaHumanCharacterEditorData(
+	METAHUMANCHARACTEREDITOR_API FMetaHumanCharacterEditorData(
 		TNotNull<USkeletalMesh*> InFaceMesh,
 		TNotNull<USkeletalMesh*> InBodyMesh,
 		TSharedRef<class FDNAToSkelMeshMap> InFaceDnaToSkelMeshMap,
 		TSharedRef<class FDNAToSkelMeshMap> InBodyDnaToSkelMeshMap,
 		TSharedRef<FMetaHumanCharacterIdentity::FState> InFaceState,
-		TSharedRef<FMetaHumanCharacterBodyIdentity::FState> InBodyState)
-	: FaceMesh(InFaceMesh)
-	, BodyMesh(InBodyMesh)
-	, FaceDnaToSkelMeshMap(InFaceDnaToSkelMeshMap)
-	, BodyDnaToSkelMeshMap(InBodyDnaToSkelMeshMap)
-	, FaceState(InFaceState)
-	, BodyState(InBodyState)
-	{
-	}
+		TSharedRef<FMetaHumanCharacterBodyIdentity::FState> InBodyState);
 
 	// DO NOT USE.
 	// For Unreal internals only. Default-constructed instances are not considered valid.

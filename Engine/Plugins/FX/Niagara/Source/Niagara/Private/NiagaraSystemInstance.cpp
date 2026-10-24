@@ -1564,6 +1564,8 @@ TOptional<FVector> FNiagaraSystemInstance::GetOwnerVelocity() const
 	return TOptional<FVector>();
 }
 
+void FNiagaraSystemInstance::SetScalabilityEffectType(UNiagaraEffectType* InEffectType) { ScalabilityEffectType = InEffectType; }
+
 void FNiagaraSystemInstance::MarkRenderStateDirty()
 {
 	// Whoever owns the proxy: a UNiagaraComponent host, or any other host through the delegate.

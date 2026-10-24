@@ -44,6 +44,7 @@ struct FRigVMExtendedExecuteContext;
 struct FRigVMLogSettings;
 struct FRigVMCallableInfo;
 struct FRigVMFunction;
+template <class T> class TAutoConsoleVariable;
 
 extern UE_API TAutoConsoleVariable<bool> CVarRigVMReportAllMessages;
 
@@ -481,17 +482,7 @@ struct FRigVMExecuteContext : public FRigVMExecutePin
 #if WITH_EDITOR
 	FRigVMLog* GetLog() const { return LogPtr; }
 	void SetLog(FRigVMLog* InLog) { LogPtr = InLog; }
-	virtual void Report(const FRigVMLogSettings& InLogSettings, const FName& InFunctionName, int32 InInstructionIndex, const FString& InMessage) const
-	{
-		if (FRigVMLog* Log = GetLog())
-		{
-			Log->Report(InLogSettings, InFunctionName, InInstructionIndex, InMessage);
-		}
-		else if(CVarRigVMReportAllMessages.GetValueOnAnyThread())
-		{
-			Logf(InLogSettings, TEXT("Instruction[%d] '%s': '%s'"), InstructionIndex, *InFunctionName.ToString(), *InMessage);
-		}
-	}
+	UE_API virtual void Report(const FRigVMLogSettings& InLogSettings, const FName& InFunctionName, int32 InInstructionIndex, const FString& InMessage) const;
 #endif
 
 	FRigVMDrawInterface* GetDrawInterface() const { return DrawInterfacePtr; }

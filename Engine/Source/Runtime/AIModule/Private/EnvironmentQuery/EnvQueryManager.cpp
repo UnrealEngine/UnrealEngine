@@ -75,6 +75,8 @@ FEnvQueryRequest& FEnvQueryRequest::SetNamedParams(const TArray<FEnvNamedValue>&
 	return *this;
 }
 
+FEnvQueryRequest& FEnvQueryRequest::SetWorldOverride(UWorld* InWorld) { World = InWorld; return *this; }
+
 FEnvQueryRequest& FEnvQueryRequest::SetDynamicParam(const FAIDynamicParam& Param, const UBlackboardComponent* BlackboardComponent)
 {
 	checkf(BlackboardComponent || (Param.BBKey.IsSet() == false), TEXT("BBKey.IsSet but no BlackboardComponent provided"));

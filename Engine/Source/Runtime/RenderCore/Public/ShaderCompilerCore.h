@@ -291,10 +291,7 @@ struct FShaderCompilerInput
 	// Internal only flag to signal that bindless is enabled
 	bool bBindlessEnabled = false;
 
-	bool DumpDebugInfoEnabled() const 
-	{
-		return DumpDebugInfoPath != TEXT("") && IFileManager::Get().DirectoryExists(*DumpDebugInfoPath);
-	}
+	RENDERCORE_API bool DumpDebugInfoEnabled() const;
 
 	bool NeedsOriginalShaderSource() const
 	{

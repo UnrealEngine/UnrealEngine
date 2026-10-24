@@ -562,6 +562,22 @@ FAutoRigCommandChange::FAutoRigCommandChange(
 {
 }
 
+FMetaHumanCharacterEditorData::FMetaHumanCharacterEditorData(
+	TNotNull<USkeletalMesh*> InFaceMesh,
+	TNotNull<USkeletalMesh*> InBodyMesh,
+	TSharedRef<class FDNAToSkelMeshMap> InFaceDnaToSkelMeshMap,
+	TSharedRef<class FDNAToSkelMeshMap> InBodyDnaToSkelMeshMap,
+	TSharedRef<FMetaHumanCharacterIdentity::FState> InFaceState,
+	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> InBodyState)
+: FaceMesh(InFaceMesh)
+, BodyMesh(InBodyMesh)
+, FaceDnaToSkelMeshMap(InFaceDnaToSkelMeshMap)
+, BodyDnaToSkelMeshMap(InBodyDnaToSkelMeshMap)
+, FaceState(InFaceState)
+, BodyState(InBodyState)
+{
+}
+
 void UMetaHumanCharacterEditorSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	FCoreUObjectDelegates::OnObjectPreSave.AddWeakLambda(this, [this](UObject* InObject, FObjectPreSaveContext InObjectPreSaveContext)

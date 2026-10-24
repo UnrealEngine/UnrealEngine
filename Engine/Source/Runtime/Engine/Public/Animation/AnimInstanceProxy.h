@@ -22,6 +22,7 @@ class UBlendProfile;
 class UBlendSpace;
 class FTokenizedMessage;
 namespace EMessageSeverity { enum Type : int; }
+class UAnimBlueprint;
 struct FAnimationEvaluationContext;
 struct FAnimationPoseData;
 struct FAnimBlueprintDebugData_NodeVisit;
@@ -46,6 +47,7 @@ struct FPoseContext;
 struct FPoseSnapshot;
 enum class ETransitionRequestQueueMode : uint8;
 enum class ETransitionRequestOverwriteMode : uint8;
+struct FAnimBlueprintDebugData;
 
 namespace UE::Anim
 {
@@ -193,11 +195,7 @@ public:
 		NodeSyncsThisFrame.FindOrAdd(InSourceNodeIndex, InSyncGroup);
 	}
 
-	UAnimBlueprint* GetAnimBlueprint() const
-	{
-		UClass* ActualAnimClass = IAnimClassInterface::GetActualAnimClass(AnimClassInterface);
-		return ActualAnimClass ? Cast<UAnimBlueprint>(ActualAnimClass->ClassGeneratedBy) : nullptr;
-	}
+	ENGINE_API UAnimBlueprint* GetAnimBlueprint() const;
 
 	// Record pose for node of ID LinkID if it is currently being watched
 	UE_DEPRECATED(5.6, "Please use RegisterWatchedPose that takes a pose context")

@@ -16,6 +16,8 @@
 
 #include "InputBehaviorSet.generated.h"
 
+struct FInputDeviceState;
+
 
 
 /**
@@ -149,10 +151,7 @@ protected:
 
 
 	/** @return true if Behavior supports InputState.InputDevice */
-	bool SupportsInputType(UInputBehavior* Behavior, const FInputDeviceState& InputState)
-	{
-		return (Behavior->GetSupportedDevices() & InputState.InputDevice) != EInputDevices::None;
-	}
+	INTERACTIVETOOLSFRAMEWORK_API bool SupportsInputType(UInputBehavior* Behavior, const FInputDeviceState& InputState);
 
 };
 

@@ -70,6 +70,20 @@ void FRigVMExecuteContext::SetWorld(const UWorld* InWorld)
 	World = InWorld;
 }
 
+#if WITH_EDITOR
+void FRigVMExecuteContext::Report(const FRigVMLogSettings& InLogSettings, const FName& InFunctionName, int32 InInstructionIndex, const FString& InMessage) const
+{
+	if (FRigVMLog* Log = GetLog())
+	{
+		Log->Report(InLogSettings, InFunctionName, InInstructionIndex, InMessage);
+	}
+	else if(CVarRigVMReportAllMessages.GetValueOnAnyThread())
+	{
+		Logf(InLogSettings, TEXT("Instruction[%d] '%s': '%s'"), InstructionIndex, *InFunctionName.ToString(), *InMessage);
+	}
+}
+#endif
+
 bool FRigVMExecuteContext::SerializeFromMismatchedTag(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot)
 {
 	static const FLazyName ControlRigExecuteContextName("ControlRigExecuteContext");

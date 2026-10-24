@@ -722,23 +722,9 @@ public:
 	// Actor Channel Accessors
 	// ----------------------------------------------
 
-	void RemoveActorChannel(AActor* Actor)
-	{
-		ActorChannels.Remove(Actor);
-		if (ReplicationConnectionDriver)
-		{
-			ReplicationConnectionDriver->NotifyActorChannelRemoved(Actor);
-		}
-	}
+	ENGINE_API void RemoveActorChannel(AActor* Actor);
 
-	void AddActorChannel(AActor* Actor, UActorChannel* Channel)
-	{
-		ActorChannels.Add(Actor, Channel);
-		if (ReplicationConnectionDriver)
-		{
-			ReplicationConnectionDriver->NotifyActorChannelAdded(Actor, Channel);
-		}
-	}
+	ENGINE_API void AddActorChannel(AActor* Actor, UActorChannel* Channel);
 
 	UActorChannel* FindActorChannelRef(const TWeakObjectPtr<AActor>& Actor)
 	{

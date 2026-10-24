@@ -9,6 +9,7 @@
 #include "FieldNotificationId.h"
 #include "LocalizableMessage.h"
 #include "Net/Serialization/FastArraySerializer.h"
+#include "PropertyInterface/PropertyInterfaceKey.h"
 #include "UObject/ObjectKey.h"
 #include "UObject/WeakFieldPtr.h"
 #include "VerseContentScope.h"
@@ -23,7 +24,6 @@
 #define UE_API VERSEASSETS_API
 
 struct FEdGraphPinType;
-struct FPropertyInterfaceKey;
 struct FVerseValue;
 class AVersePerPlayerDataReplication;
 class APlayerController;
@@ -214,41 +214,6 @@ public:
 private:
 	UFUNCTION()
 	void OnRep_Value() { UpdateProperty(); }
-};
-
-USTRUCT()
-struct FPropertyInterfaceKey
-{
-	GENERATED_BODY()
-
-public:
-	FPropertyInterfaceKey() = default;
-	VERSEASSETS_API static FPropertyInterfaceKey MakeKey();
-	bool IsValid() const
-	{
-		return Id != 0;
-	}
-
-	friend uint32 GetTypeHash(FPropertyInterfaceKey UserKey)
-	{
-		return GetTypeHash(UserKey.Id);
-	}
-
-	bool operator ==(const FPropertyInterfaceKey& Other) const
-	{
-		return Other.Id == Id;
-	}
-
-	FString ToString() const
-	{
-		return LexToString(Id);
-	}
-
-	VERSEASSETS_API friend FArchive& operator<<(FArchive& Ar, FPropertyInterfaceKey& Key);
-
-private:
-	UPROPERTY()
-	int64 Id = 0;
 };
 
 UCLASS(MinimalAPI)

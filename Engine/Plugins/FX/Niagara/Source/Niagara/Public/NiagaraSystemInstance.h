@@ -580,7 +580,7 @@ public:
 	inline int32 GetScalabilityManagerHandle() const { return ScalabilityManagerHandle; }
 	inline void SetScalabilityManagerHandle(int32 InHandle) { ScalabilityManagerHandle = InHandle; }
 	inline UNiagaraEffectType* GetScalabilityEffectType() const { return ScalabilityEffectType.Get(); }
-	inline void SetScalabilityEffectType(UNiagaraEffectType* InEffectType) { ScalabilityEffectType = InEffectType; }
+	NIAGARA_API void SetScalabilityEffectType(UNiagaraEffectType* InEffectType);
 	inline void InvalidateScalability() { ScalabilityManagerHandle = INDEX_NONE; ScalabilityEffectType = nullptr; }
 
 	/** Calculates the distance to use for distance based LODing / culling. */

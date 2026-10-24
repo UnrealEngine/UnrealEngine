@@ -3793,5 +3793,13 @@ TOptional<EAnimInterpolationType> FAnimInstanceProxy::GetInterpolationOverride()
 	return InterpolationOverride;
 }
 
+#if WITH_EDITORONLY_DATA
+UAnimBlueprint* FAnimInstanceProxy::GetAnimBlueprint() const
+{
+	UClass* ActualAnimClass = IAnimClassInterface::GetActualAnimClass(AnimClassInterface);
+	return ActualAnimClass ? Cast<UAnimBlueprint>(ActualAnimClass->ClassGeneratedBy) : nullptr;
+}
+#endif
+
 #undef LOCTEXT_NAMESPACE
 

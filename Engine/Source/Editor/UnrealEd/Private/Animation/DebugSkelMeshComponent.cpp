@@ -1327,6 +1327,17 @@ void UDebugSkelMeshComponent::GetUsedMaterials(TArray<UMaterialInterface *>& Out
 	}
 }
 
+const FReferenceSkeleton& UDebugSkelMeshComponent::GetReferenceSkeleton() const
+{
+	if (GetSkeletalMeshAsset())
+	{
+		return GetSkeletalMeshAsset()->GetRefSkeleton();
+	}
+
+	static FReferenceSkeleton EmptySkeleton;
+	return EmptySkeleton;
+}
+
 
 // UE_DEPRECATED(5.7, "Use GetClothingSimulationInstances instead.")
 PRAGMA_DISABLE_DEPRECATION_WARNINGS

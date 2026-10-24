@@ -158,3 +158,8 @@ void UInputBehaviorSet::BehaviorsModified()
 	//FUtil.SafeSendAnyEvent(OnSetChanged, this);
 }
 
+bool UInputBehaviorSet::SupportsInputType(UInputBehavior* Behavior, const FInputDeviceState& InputState)
+{
+	return (Behavior->GetSupportedDevices() & InputState.InputDevice) != EInputDevices::None;
+}
+

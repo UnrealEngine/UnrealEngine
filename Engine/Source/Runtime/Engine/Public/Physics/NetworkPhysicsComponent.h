@@ -17,6 +17,7 @@
 #include "Iris/ReplicationState/PropertyReplicationState.h"
 #include "Iris/ReplicationSystem/ReplicationFragment.h"
 
+#include "Physics/NetworkPhysicsActionPayload.h"
 #include <type_traits>
 
 #include "NetworkPhysicsComponent.generated.h"
@@ -651,41 +652,6 @@ private :
 *			Action 1 - FActionHistoryEntry
 *				FActionInstance ActionInstance
 */
-
-USTRUCT()
-struct FNetworkPhysicsActionPayload
-{
-	GENERATED_BODY()
-
-	virtual ~FNetworkPhysicsActionPayload() = default;
-
-	enum EActionAuthorStyle : uint8
-	{
-		Authority = 0, // Performed server-side, replicated and applied to clients
-		Predicted = 1, // Predicted and applied client-side, performed server-side, replicated to clients where the predicted action gets overwritten
-		PredictedAutonomousOnly = 2, // Predicted and applied on the autonomous client, performed server-side, replicated to clients where the predicted action gets overwritten
-		Proposed = 3, // Predicted and applied client-side, replicated to server, performed server-side and compared with the proposed action from the autonomous proxy and if close enough the server uses the clients proposed action, then replicated to where the proposed action gets overwritten
-		ProposedAutonomousOnly = 4 // Predicted and applied on the autonomous client, replicated to server, performed server-side and compared with the proposed action from the autonomous proxy and if close enough the server uses the clients proposed action, then replicated to where the proposed action gets overwritten
-	};
-	virtual const EActionAuthorStyle GetAuthorStyle() const { return EActionAuthorStyle::Authority; };
-
-	UPROPERTY()
-	int32 ServerFrame = INDEX_NONE;
-
-	UPROPERTY()
-	uint32 SourceId = 0u;
-
-	UPROPERTY()
-	uint16 ActionId = 0u;
-
-	virtual bool IsNearlyEqual(const FNetworkPhysicsActionPayload& Other) const
-	{
-		ensureMsgf(false, TEXT("FNetworkPhysicsActionPayload::IsNearlyEqual is not overridden for an action."));
-		return false;
-	}
-
-	virtual void DebugAction() const { UE_LOGF(LogChaos, Log, "		DEBUG || ActionPayload || DebugAction() Not Implemented!"); }
-};
 
 // Struct holding the Action Instance along with helper data
 struct FActionHistoryEntry
@@ -1827,16 +1793,6 @@ public:
 	* EXAMPLE: Validate incoming inputs from clients on the server and correct any invalid input commands.
 	* NOTE: Changes to the data in this callback will be sent from server to clients. */
 	virtual void ValidateInput_External(InputType& Input) const = 0;
-};
-
-// Physics Thread Action Handler Interface API
-class INetworkPhysicsActionHandler_Internal
-{
-protected:
-	virtual ~INetworkPhysicsActionHandler_Internal() = default;
-
-public:
-	virtual void ApplyAction_Internal(const TInstancedStruct<FNetworkPhysicsActionPayload>& ActionInstance) = 0;
 };
 
 // Physics Thread Input and State Interface API

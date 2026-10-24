@@ -885,6 +885,24 @@ AActor* UNetConnection::GetConnectionViewTarget() const
 	return (TempViewTarget && TempViewTarget->GetWorld()) ? TempViewTarget : ToRawPtr(OwningActor);
 }
 
+void UNetConnection::RemoveActorChannel(AActor* Actor)
+{
+	ActorChannels.Remove(Actor);
+	if (ReplicationConnectionDriver)
+	{
+		ReplicationConnectionDriver->NotifyActorChannelRemoved(Actor);
+	}
+}
+
+void UNetConnection::AddActorChannel(AActor* Actor, UActorChannel* Channel)
+{
+	ActorChannels.Add(Actor, Channel);
+	if (ReplicationConnectionDriver)
+	{
+		ReplicationConnectionDriver->NotifyActorChannelAdded(Actor, Channel);
+	}
+}
+
 void UNetConnection::EnableEncryption(const FEncryptionData& EncryptionData)
 {
 	if (Handler.IsValid())
