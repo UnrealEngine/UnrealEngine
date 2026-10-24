@@ -80,6 +80,12 @@ public:
 	// Keyed by FToolset::GetToolsetName.
 	UPROPERTY(VisibleAnywhere, Category = "Toolset Registry Manifest")
 	TMap<FName, FToolsetManifestEntry> Toolsets;
+
+#if WITH_EDITOR
+	//~ Begin UObject Interface
+	virtual void OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext) override;
+	//~ End UObject Interface
+#endif
 };
 
 namespace UE::ToolsetRegistry

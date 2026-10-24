@@ -20,6 +20,16 @@
 #include "ToolsetRegistry/ToolsetManifestPaths.h"
 #include "ToolsetRegistry/ToolsetRegistry.h"
 
+#if WITH_EDITOR
+#include "Containers/StringView.h"
+#include "Cooker/CookDependency.h"
+#include "Cooker/CookDependencyContext.h"
+#include "Cooker/CookEvents.h"
+#include "Serialization/CompactBinary.h"
+#include "Serialization/CompactBinaryWriter.h"
+#include "ToolsetRegistry/ManifestBaker.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ToolsetRegistryManifest)
 
 namespace UE::ToolsetRegistry
@@ -137,3 +147,58 @@ namespace UE::ToolsetRegistry
 		Entry.JsonSchema.Set(FToolsetJsonSchema(FilteredSchema));
 	}
 }
+
+#if WITH_EDITOR
+namespace UE::ToolsetRegistry::CookDependenciesPrivate
+{
+	constexpr int32 ManifestArgsVersion = 1;
+
+	void HashString(UE::Cook::FCookDependencyContext& InOutContext, FStringView InValue)
+	{
+		const int32 Len = InValue.Len();
+		InOutContext.Update(&Len, sizeof(Len));
+		InOutContext.Update(InValue.GetData(), Len * sizeof(TCHAR));
+	}
+
+	// Hashes what BakeManifestForPlugin bakes from the toolset classes, their reflection metadata and the schema generator.
+	void HashManifestForCook(FCbFieldViewIterator InArgs, UE::Cook::FCookDependencyContext& InOutContext)
+	{
+		FCbFieldViewIterator ArgField(InArgs);
+		const int32 Version = (ArgField++).AsInt32();
+		if (Version != ManifestArgsVersion)
+		{
+			InOutContext.LogError(FString::Printf(TEXT("Unsupported arguments version %d."), Version));
+			return;
+		}
+		const FName PluginName(FString((ArgField++).AsString()));
+
+		const TArray<UClass*> ToolsetClasses = CollectToolsetClassesForPlugin(PluginName);
+		const int32 NumClasses = ToolsetClasses.Num();
+		InOutContext.Update(&NumClasses, sizeof(NumClasses));
+		for (UClass* ToolsetClass : ToolsetClasses)
+		{
+			const FToolsetManifestEntry Entry = BakeEntryForToolsetClass(ToolsetClass);
+			FString EntryText;
+			FToolsetManifestEntry::StaticStruct()->ExportText(EntryText, &Entry, nullptr, nullptr, PPF_None, nullptr);
+			HashString(InOutContext, FFunctionLibraryToolset::GetToolsetClassName(ToolsetClass));
+			HashString(InOutContext, EntryText);
+		}
+	}
+
+	UE_COOK_DEPENDENCY_FUNCTION(ToolsetRegistryManifest, HashManifestForCook);
+}
+
+void UToolsetRegistryManifest::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext)
+{
+	Super::OnCookEvent(CookEvent, CookContext);
+	if (CookEvent == UE::Cook::ECookEvent::PlatformCookDependencies && CookContext.IsCooking())
+	{
+		using namespace UE::ToolsetRegistry::CookDependenciesPrivate;
+
+		FCbWriter Writer;
+		Writer << ManifestArgsVersion;
+		Writer.AddString(PluginName.ToString());
+		CookContext.AddLoadBuildDependency(UE::Cook::FCookDependency::Function(UE_COOK_DEPENDENCY_FUNCTION_CALL(ToolsetRegistryManifest), Writer.Save()));
+	}
+}
+#endif // WITH_EDITOR

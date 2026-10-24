@@ -25,5 +25,10 @@ namespace UE::ToolsetRegistry
 	/// BakeEntryForToolFunction; returns an empty entry (no Tools) if the class has no
 	/// AICallable functions.
 	TOOLSETREGISTRY_API FToolsetManifestEntry BakeEntryForToolsetClass(UClass* Class);
+
+	/// The classes the manifest for PluginName bakes: registered, non-abstract IToolsetProvider
+	/// classes from the plugin's script modules or under its content mount, ordered by toolset
+	/// name. Empty when the plugin is unknown or the registry is not available.
+	TOOLSETREGISTRY_API TArray<UClass*> CollectToolsetClassesForPlugin(FName PluginName);
 }
 #endif

@@ -2,13 +2,18 @@
 
 #include "ToolsetRegistry/ManifestBaker.h"
 
+#include "Algo/Sort.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
+#include "Interfaces/IPluginManager.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/ValueOrError.h"
 #include "UObject/Class.h"
 #include "UObject/FieldIterator.h"
+#include "UObject/Package.h"
+#include "UObject/UObjectIterator.h"
 
+#include "ToolsetCore/ToolsetProvider.h"
 #include "ToolsetRegistry/FunctionLibraryToolset.h"
 #include "ToolsetRegistry/JsonSchema.h"
 #include "ToolsetRegistry/Module.h"
@@ -16,6 +21,7 @@
 #include "ToolsetRegistry/ToolsetDefinition.h"
 #include "ToolsetRegistry/ToolsetJson.h"
 #include "ToolsetRegistry/ToolsetJsonSchema.h"
+#include "ToolsetRegistry/UToolsetRegistry.h"
 
 #if WITH_METADATA
 namespace UE::ToolsetRegistry
@@ -240,6 +246,66 @@ FToolsetManifestEntry BakeEntryForToolsetClass(UClass* Class)
 	Entry.JsonSchema.Set(FToolsetJsonSchema(ToolsetSchema.ToSharedRef()));
 
 	return Entry;
+}
+
+TArray<UClass*> CollectToolsetClassesForPlugin(FName PluginName)
+{
+	TArray<UClass*> ToolsetClasses;
+
+	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(PluginName.ToString());
+	if (!Plugin || !UToolsetRegistry::IsAvailable())
+	{
+		return ToolsetClasses;
+	}
+
+	// Classes owned by the plugin live either in its /Script/<Module> packages (C++
+	// UCLASS) or under its content mount /<PluginName>/... (Python-generated UClasses,
+	// e.g. /EditorToolset/Python/editor_toolset/toolsets/actor_PY).
+	TSet<FString> ScriptPackageNames;
+	for (const FModuleDescriptor& Module : Plugin->GetDescriptor().Modules)
+	{
+		ScriptPackageNames.Add(FString::Printf(TEXT("/Script/%s"), *Module.Name.ToString()));
+	}
+	const FString PluginContentPrefix = FString::Printf(TEXT("/%s/"), *PluginName.ToString());
+
+	struct FNamedClass
+	{
+		FString Name;
+		UClass* Class = nullptr;
+	};
+	TArray<FNamedClass> NamedClasses;
+	for (TObjectIterator<UClass> ClassIt; ClassIt; ++ClassIt)
+	{
+		UClass* Class = *ClassIt;
+		if (!Class->ImplementsInterface(UToolsetProvider::StaticClass()) ||
+			Class->HasAnyClassFlags(CLASS_Abstract))
+		{
+			continue;
+		}
+		const FString OuterName = Class->GetOutermost()->GetName();
+		if (!ScriptPackageNames.Contains(OuterName) && !OuterName.StartsWith(PluginContentPrefix))
+		{
+			continue;
+		}
+		if (!UToolsetRegistry::IsToolsetClassRegistered(Class))
+		{
+			continue;
+		}
+		NamedClasses.Add({ FFunctionLibraryToolset::GetToolsetClassName(Class), Class });
+	}
+
+	// Object iteration order follows each process's object table.
+	Algo::Sort(NamedClasses, [](const FNamedClass& InLHS, const FNamedClass& InRHS)
+	{
+		return FCString::Strcmp(*InLHS.Name, *InRHS.Name) < 0;
+	});
+
+	ToolsetClasses.Reserve(NamedClasses.Num());
+	for (const FNamedClass& NamedClass : NamedClasses)
+	{
+		ToolsetClasses.Add(NamedClass.Class);
+	}
+	return ToolsetClasses;
 }
 }
 #endif // WITH_METADATA
