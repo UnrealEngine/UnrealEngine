@@ -3505,16 +3505,17 @@ void UStaticMeshComponent::PreStaticMeshCompilation()
 
 void UStaticMeshComponent::PostStaticMeshCompilation()
 {
+	// Post-load skips these while the mesh compiles, and registration does not revisit them.
+	CachePaintedDataIfNecessary();
+
+	FixupOverrideColorsIfNecessary(true);
+
 	// Flag indicates that the component is currently registering and all the following actions
 	// are going to be handled by the registration itself. No need to perform them in that case.
 	if (bRegistering)
 	{
 		return;
 	}
-
-	CachePaintedDataIfNecessary();
-
-	FixupOverrideColorsIfNecessary(true);
 
 	PrecachePSOs();
 
