@@ -51,6 +51,12 @@ namespace AutomationTool.Tasks
 		/// </summary>
 		[TaskParameter(Optional = true)]
 		public bool StripAll { get; set; }
+
+		/// <summary>
+		/// Whether a failure to strip a file fails the task. When false, the failure is logged as a warning and the file is left out of the outputs and tags.
+		/// </summary>
+		[TaskParameter(Optional = true)]
+		public bool ErrorOnFailure { get; set; } = true;
 	}
 
 	/// <summary>
@@ -92,6 +98,7 @@ namespace AutomationTool.Tasks
 
 			// Run the stripping command
 			Platform targetPlatform = Platform.GetPlatform(_parameters.Platform);
+			List<FileReference> strippedFiles = new List<FileReference>(sourceFiles.Length);
 			for (int idx = 0; idx < sourceFiles.Length; idx++)
 			{
 				DirectoryReference.CreateDirectory(targetFiles[idx].Directory);
@@ -104,24 +111,33 @@ namespace AutomationTool.Tasks
 					Logger.LogInformation("Stripping symbols: {Arg0} -> {Arg1}", sourceFiles[idx].FullName, targetFiles[idx].FullName);
 				}
 
-				if (_parameters.StripAll)
+				try
 				{
-					targetPlatform.StripAllSymbols(sourceFiles[idx], targetFiles[idx]);
+					if (_parameters.StripAll)
+					{
+						targetPlatform.StripAllSymbols(sourceFiles[idx], targetFiles[idx]);
+					}
+					else
+					{
+						targetPlatform.StripSymbols(sourceFiles[idx], targetFiles[idx]);
+					}
 				}
-				else
+				catch (Exception ex) when (!_parameters.ErrorOnFailure)
 				{
-					targetPlatform.StripSymbols(sourceFiles[idx], targetFiles[idx]);
+					Logger.LogWarning(ex, "Failed to strip symbols from {File}: {Message}. Continuing without it.", sourceFiles[idx].FullName, ex.Message);
+					continue;
 				}
+				strippedFiles.Add(targetFiles[idx]);
 			}
 
 			// Apply the optional tag to the build products
 			foreach (string tagName in FindTagNamesFromList(_parameters.Tag))
 			{
-				FindOrAddTagSet(tagNameToFileSet, tagName).UnionWith(targetFiles);
+				FindOrAddTagSet(tagNameToFileSet, tagName).UnionWith(strippedFiles);
 			}
 
 			// Add the target files to the set of build products
-			buildProducts.UnionWith(targetFiles);
+			buildProducts.UnionWith(strippedFiles);
 			return Task.CompletedTask;
 		}
 
