@@ -39,11 +39,11 @@ namespace UnrealToolbox.Tests
 				isWindows: () => true, msiExecutablePath: () => TestSystemMsiExecPath, toolProcessIdProbe: toolProcessIdProbe);
 		}
 
-		async Task<IToolCatalogItem> InstallRepairFixtureAsync(ToolCatalog catalog, string marketplaceVersion = "1.0.0", bool windowsMsiProductVersion = false)
+		async Task<IToolCatalogItem> InstallRepairFixtureAsync(ToolCatalog catalog, string marketplaceVersion = "1.0.0", bool windowsMsiProductVersion = false, bool requiresElevation = false)
 		{
 			ToolId id = new ToolId("repair-fixture");
 			MarketplaceToolDeployment deployment = MakeMarketplaceDeployment(version: marketplaceVersion, extract: directory =>
-				WriteManifestMsi(directory, "Toolbox.json", "package.msi", ManifestProductCode, manualInstall: true, windowsMsiProductVersion: windowsMsiProductVersion));
+				WriteManifestMsi(directory, "Toolbox.json", "package.msi", ManifestProductCode, manualInstall: true, requiresElevation: requiresElevation, windowsMsiProductVersion: windowsMsiProductVersion));
 			ApplyAndFlush(catalog, MakeTool(id, "Repair Fixture", latest: deployment, source: new ToolSourceInfo(ToolSourceKind.Horde, "repair-test.example")));
 			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
 			item.Install();
@@ -112,6 +112,43 @@ namespace UnrealToolbox.Tests
 			Assert.Same(before, item.Current);
 			Assert.Null(item.Pending);
 			Assert.True(item.CanRepair);
+		}
+
+		// Another user who can change the managed tools folder could swap the retained package before msiexec repairs from it as administrator.
+		[Fact]
+		public async Task ElevatedMsiRepairRefusesSharedManagedToolsFolderAndAllowsRetryAfterFix()
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Uses Windows directory access control.");
+
+			int repairs = 0;
+			await using ToolCatalog catalog = CreateRepairCatalog((_, start, _) =>
+			{
+				if (start.ArgumentList[0] == "/favums")
+				{
+					repairs++;
+				}
+				return Task.FromResult(new MsiProcessResult(true, true, false, 0, null));
+			});
+			IToolCatalogItem item = await InstallRepairFixtureAsync(catalog, requiresElevation: true);
+			TestDirectories.SetPrivateAccess(_toolsDir.FullName, OtherAccountChangeEntry);
+
+			item.Repair();
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, item.Id));
+			catalog.UpdateMainThread();
+
+			Assert.Equal(0, repairs);
+			Assert.NotNull(item.Pending);
+			Assert.True(item.Pending.Failed);
+			Assert.Contains(ManagedToolStorage.SharedRootError, item.Pending.Message, StringComparison.Ordinal);
+			Assert.Null(item.LifecycleError);
+
+			TestDirectories.SetPrivateAccess(_toolsDir.FullName);
+			item.Repair();
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, item.Id));
+			catalog.UpdateMainThread();
+
+			Assert.Equal(1, repairs);
+			Assert.Null(item.Pending);
 		}
 
 		[Theory]

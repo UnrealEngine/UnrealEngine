@@ -41,6 +41,8 @@ namespace UnrealToolbox.Tests
 		const string PreviousManifestProductCode = "11111111-2222-4333-8444-555555555555";
 		const string LegacyMsiProductCode = "22222222-2222-4222-8222-222222222222";
 		const string TestSystemMsiExecPath = @"C:\Windows\System32\msiexec.exe";
+		// Change rights for the well-known Null SID, which has no members and so cannot identify the test runner.
+		const string OtherAccountChangeEntry = "(A;OICI;0x1301bf;;;S-1-0-0)";
 
 		sealed class CapturingLogger<T> : ILogger<T>
 		{
@@ -7275,6 +7277,114 @@ namespace UnrealToolbox.Tests
 			Assert.False(savedItem.TryGetProperty("currentMsiProductCode", out _));
 			Assert.False(savedItem.TryGetProperty("currentMsiManualInstall", out _));
 			Assert.False(savedItem.TryGetProperty("currentMsiRequiresElevation", out _));
+		}
+
+		// Another user who can change the managed tools folder could swap the package that msiexec then runs as administrator.
+		// A tool that runs as the user gains nothing from the check, so a shared folder must not lock it out.
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task SharedManagedToolsFolderBlocksOnlyElevatedManifestMsiInstall(bool requiresElevation)
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Uses Windows directory access control.");
+
+			ToolId toolId = new ToolId("shared-root-tool");
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("0000000000000000000005a1"));
+			DirectoryReference.CreateDirectory(_toolsDir);
+			TestDirectories.SetPrivateAccess(_toolsDir.FullName, OtherAccountChangeEntry);
+			int runnerCalls = 0;
+			bool registered = false;
+			MsiCommandRunner runner = (_, _, _) =>
+			{
+				Interlocked.Increment(ref runnerCalls);
+				Volatile.Write(ref registered, true);
+				return Task.FromResult(new MsiProcessResult(true, true, false, 0, null));
+			};
+			MsiPackageProductCodeReader packageReader = (FileReference packageFile, out string productCode) =>
+			{
+				productCode = ManifestProductCode;
+				return true;
+			};
+
+			await using ToolCatalog catalog = CreateCatalogWithMsiSeams(
+				runner,
+				packageReader,
+				productCode => productCode == ManifestProductCode && Volatile.Read(ref registered),
+				() => true,
+				() => TestSystemMsiExecPath);
+
+			MarketplaceToolDeployment deployment = MakeMarketplaceDeployment(deploymentId.Id.ToString(), "2.0", directory =>
+				WriteManifestMsi(directory, "Toolbox.json", "nested/declared.msi", ManifestProductCode, manualInstall: true, requiresElevation: requiresElevation));
+			ApplyAndFlush(catalog, MakeTool(toolId, "Shared Root Tool", latest: deployment, source: new ToolSourceInfo(ToolSourceKind.Horde, "horde.example.com")));
+
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			item.Install();
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+
+			if (requiresElevation)
+			{
+				Assert.Equal(0, Volatile.Read(ref runnerCalls));
+				Assert.Null(item.Current);
+				PendingToolDeploymentInfo pending = Assert.IsType<PendingToolDeploymentInfo>(item.Pending);
+				Assert.True(pending.Failed);
+				Assert.Contains(ManagedToolStorage.SharedRootError, pending.Message, StringComparison.Ordinal);
+				Assert.Contains(_toolsDir.FullName, pending.Message, StringComparison.OrdinalIgnoreCase);
+
+				// Fixing the folder permissions must be enough to retry, so the refusal leaves no recovery state behind.
+				TestDirectories.SetPrivateAccess(_toolsDir.FullName);
+				item.Install();
+				await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+			}
+
+			Assert.Equal(1, Volatile.Read(ref runnerCalls));
+			Assert.Equal(deploymentId, Assert.IsType<CurrentToolDeploymentInfo>(item.Current).Id);
+		}
+
+		// Removal by product code runs the package that Windows cached at install time, not a file from the managed tools folder.
+		[Fact]
+		public async Task ElevatedManifestMsiRemovalRunsFromSharedManagedToolsFolder()
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Uses Windows directory access control.");
+
+			ToolId toolId = new ToolId("shared-root-removal-tool");
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("0000000000000000000005a2"));
+			WriteState(new PersistedToolState(
+				toolId,
+				deploymentId,
+				CurrentMsiProductCode: PreviousManifestProductCode,
+				CurrentMsiManualInstall: false,
+				CurrentMsiRequiresElevation: true,
+				ManagedToolsRoot: _toolsDir.FullName));
+			CreateManagedStagingDirectory(toolId, deploymentId);
+			TestDirectories.SetPrivateAccess(_toolsDir.FullName, OtherAccountChangeEntry);
+
+			List<string>? runnerArguments = null;
+			bool registered = true;
+			MsiCommandRunner runner = (_, startInfo, _) =>
+			{
+				runnerArguments = startInfo.ArgumentList.ToList();
+				Volatile.Write(ref registered, false);
+				return Task.FromResult(new MsiProcessResult(true, true, false, 0, null));
+			};
+			MsiPackageProductCodeReader packageReader = (FileReference packageFile, out string productCode) =>
+			{
+				productCode = ManifestProductCode;
+				return true;
+			};
+
+			await using ToolCatalog catalog = CreateCatalogWithMsiSeams(
+				runner,
+				packageReader,
+				productCode => productCode == PreviousManifestProductCode && Volatile.Read(ref registered),
+				() => true,
+				() => TestSystemMsiExecPath);
+
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			item.Uninstall();
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+
+			Assert.Equal(new[] { "/x", $"{{{PreviousManifestProductCode}}}", "/norestart" }, runnerArguments);
+			Assert.Null(item.Current);
 		}
 
 		[Fact]

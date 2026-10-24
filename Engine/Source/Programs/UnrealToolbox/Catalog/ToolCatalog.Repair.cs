@@ -63,6 +63,10 @@ namespace UnrealToolbox
 					throw new InvalidOperationException(error ?? "Repair requires the original Toolbox-owned deployment directory.");
 				}
 				DirectoryReference toolDir = ManagedToolStorage.GetDeploymentDirectory(root, item.Id, expectedCurrent.Id);
+				if (state.CurrentMsiRequiresElevation)
+				{
+					ThrowIfOtherUsersCanChangeElevatedFiles(item, toolDir.FullName);
+				}
 				if (ManagedToolStorage.IsReparsePoint(FileReference.Combine(toolDir, "Toolbox.json").FullName))
 				{
 					throw new InvalidDataException("The retained Repair manifest is a link.");

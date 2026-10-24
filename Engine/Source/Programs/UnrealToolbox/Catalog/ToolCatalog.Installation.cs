@@ -64,6 +64,11 @@ namespace UnrealToolbox
 			ItemState stateBeforeInstall = GetItemStateSnapshot(item);
 			ThrowIfLifecycleTransitionBlocked(stateBeforeInstall);
 			ToolConfig toolConfig = LoadToolConfig(toolDir, deploymentInfo.Version);
+			// Refuse before an update removes the current version.
+			if (toolConfig.RequiresElevation)
+			{
+				ThrowIfOtherUsersCanChangeElevatedFiles(item, toolDir.FullName);
+			}
 			MsiInstallerDeclaration? manifestInstaller = LoadManifestMsiInstaller(toolDir);
 			if (stateBeforeInstall.MsiLifecycleIntent?.InstallHandoff != null && manifestInstaller == null)
 			{
@@ -535,6 +540,7 @@ namespace UnrealToolbox
 			IAwaitableLaunchBlock launch;
 			if (elevateProcess)
 			{
+				ThrowIfOtherUsersCanChangeElevatedFiles(item, workingDir);
 				// Elevation goes through ShellExecute (runas), which cannot redirect output so this branch captures nothing.
 				_logger.LogInformation("{ToolName}> Tool install runs as an elevated process. To read process output, check the installer's own logging mechanism.", toolName);
 				launch = new ElevatedLaunch(fileName, argumentList, workingDirRef, hidden ? ProcessWindowStyle.Hidden : ProcessWindowStyle.Normal);
@@ -569,11 +575,22 @@ namespace UnrealToolbox
 			}
 		}
 
+		// Another user who can change the managed tools folder could swap the files that an elevated run executes and so run code as administrator.
+		void ThrowIfOtherUsersCanChangeElevatedFiles(Item item, string runDirectory)
+		{
+			DirectoryReference root = new DirectoryReference(item._state.ManagedToolsRoot ?? _toolsDir.FullName);
+			if (OperatingSystem.IsWindows() && new DirectoryReference(runDirectory).IsUnderDirectory(root)
+				&& !ManagedToolStorage.TryValidateOnlyTrustedCanChange(root.FullName, out string? error))
+			{
+				throw new SharedManagedRootException($"{error} Folder: {root.FullName}");
+			}
+		}
+
 		internal static string GetDeploymentFailureMessage(string toolName, Exception exception)
 		{
 			for (Exception? current = exception; current != null; current = current.InnerException)
 			{
-				if (current is InstallHandoffProbeException)
+				if (current is InstallHandoffProbeException || current is SharedManagedRootException)
 				{
 					return current.Message;
 				}

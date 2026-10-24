@@ -31,7 +31,7 @@ namespace UnrealToolbox
 	internal static class ManagedToolStorage
 	{
 		internal const string MarkerFileName = ".unrealtoolbox-owned";
-		internal const string SharedRootError = "Other users can change files in the managed tools folder. Choose a folder that only you can change.";
+		internal const string SharedRootError = "This tool runs as administrator, so other users must not be able to change its managed tools folder. For an installed tool, repair permissions on its recorded folder. For a new install, choose a folder with that protection.";
 
 		const FileSystemRights GenericAllRight = (FileSystemRights)0x10000000;
 		const FileSystemRights GenericWriteRight = (FileSystemRights)0x40000000;
@@ -133,10 +133,6 @@ namespace UnrealToolbox
 				return false;
 			}
 			if (!TryValidateNotOwnedAncestor(normalizedRoot, out error))
-			{
-				return false;
-			}
-			if (OperatingSystem.IsWindows() && !TryValidateOnlyTrustedCanChange(normalizedRoot, availability, out error))
 			{
 				return false;
 			}
@@ -588,26 +584,19 @@ namespace UnrealToolbox
 			return true;
 		}
 
-		// Deny entries are ignored, so this can only refuse a folder that Windows would let another user change.
+		// Ignoring deny entries is conservative and can refuse a folder that Windows protects from changes by other users.
 		[SupportedOSPlatform("windows")]
-		static bool TryValidateOnlyTrustedCanChange(string selectedRoot, ManagedToolRootAvailability availability, out string? error)
+		internal static bool TryValidateOnlyTrustedCanChange(string root, out string? error)
 		{
-			// Each right lets another user plant or replace a file that Toolbox later runs, possibly elevated. Inheritable entries count because new tool files receive them.
+			// Each right lets another user plant or replace a file that Toolbox later runs elevated. Inheritable entries count because new tool files receive them.
 			const FileSystemRights ChangeRights = FileSystemRights.CreateFiles | FileSystemRights.CreateDirectories | FileSystemRights.DeleteSubdirectoriesAndFiles
 				| FileSystemRights.Delete | FileSystemRights.ChangePermissions | FileSystemRights.TakeOwnership | GenericWriteRight | GenericAllRight;
-
-			// Toolbox creates a missing root under its nearest existing parent, so the new folders receive that parent's entries.
-			string? directory = availability == ManagedToolRootAvailability.Missing ? FindNearestExistingParent(selectedRoot) : selectedRoot;
-			if (directory == null)
-			{
-				return Fail(out error, "The managed tools folder cannot be reached.");
-			}
 
 			try
 			{
 				using WindowsIdentity identity = WindowsIdentity.GetCurrent();
 				SecurityIdentifier? currentUser = identity.User;
-				DirectorySecurity security = new DirectoryInfo(directory).GetAccessControl(AccessControlSections.Owner | AccessControlSections.Access);
+				DirectorySecurity security = new DirectoryInfo(root).GetAccessControl(AccessControlSections.Owner | AccessControlSections.Access);
 				// The owner can rewrite the entries at any time, whatever they say now.
 				if (currentUser == null || security.GetOwner(typeof(SecurityIdentifier)) is not SecurityIdentifier owner || !IsTrustedToChange(owner, currentUser))
 				{
@@ -615,7 +604,10 @@ namespace UnrealToolbox
 				}
 				foreach (FileSystemAccessRule rule in security.GetAccessRules(includeExplicit: true, includeInherited: true, typeof(SecurityIdentifier)))
 				{
-					if (rule.AccessControlType == AccessControlType.Allow && (rule.FileSystemRights & ChangeRights) != 0 && !IsTrustedToChange((SecurityIdentifier)rule.IdentityReference, currentUser))
+					SecurityIdentifier sid = (SecurityIdentifier)rule.IdentityReference;
+					// OWNER RIGHTS applies to the owner validated above.
+					if (rule.AccessControlType == AccessControlType.Allow && (rule.FileSystemRights & ChangeRights) != 0
+						&& !sid.IsWellKnown(WellKnownSidType.WinCreatorOwnerRightsSid) && !IsTrustedToChange(sid, currentUser))
 					{
 						return Fail(out error, SharedRootError);
 					}

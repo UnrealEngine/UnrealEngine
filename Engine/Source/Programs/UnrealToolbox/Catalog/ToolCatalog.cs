@@ -45,6 +45,14 @@ namespace UnrealToolbox
 			{
 			}
 		}
+		// The message is shown to users unchanged.
+		sealed class SharedManagedRootException : Exception
+		{
+			public SharedManagedRootException(string message)
+				: base(message)
+			{
+			}
+		}
 
 		sealed record class ToolOperationResult(bool Success, ToolboxTelemetryErrorKind ErrorKind, int? ExitCode, ToolboxTelemetryInstallKind InstallKind, bool RequiresElevation, bool InstallerProcessStarted = false, MsiLifecycleIntent? DurableMsiLifecycleIntent = null, ToolboxTelemetryFailureStage? FailureStage = null);
 		sealed class ToolOperationContext

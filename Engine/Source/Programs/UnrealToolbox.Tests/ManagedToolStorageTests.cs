@@ -284,55 +284,49 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Theory]
-		[InlineData("0x2", "")]
-		[InlineData("0x40", "")]
-		[InlineData("WD", "")]
-		[InlineData("0x1301bf", "OICIIO")]
-		[InlineData("GA", "OICIIO")]
-		public void SelectedRootThatAnotherAccountCanChangeIsRejectedBeforeWritableProbe(string rights, string inheritance)
+		[InlineData("(A;;0x2;;;" + OtherAccountSid + ")")]
+		[InlineData("(A;;0x40;;;" + OtherAccountSid + ")")]
+		[InlineData("(A;;WD;;;" + OtherAccountSid + ")")]
+		[InlineData("(A;OICIIO;0x1301bf;;;" + OtherAccountSid + ")")]
+		[InlineData("(A;OICIIO;GA;;;" + OtherAccountSid + ")")]
+		[InlineData("(A;OICI;0x1301bf;;;S-1-3-4)(A;OICI;0x1301bf;;;" + OtherAccountSid + ")")]
+		public void RootThatAnotherAccountCanChangeIsRefusedForElevatedRuns(string accessEntries)
 		{
 			Assert.SkipUnless(OperatingSystem.IsWindows(), "Uses Windows directory access control.");
 
 			string root = CreateRoot("shared-root");
-			TestDirectories.SetPrivateAccess(root, $"(A;{inheritance};{rights};;;{OtherAccountSid})");
-			bool probed = false;
-			ManagedToolWritableProbe probe = (string _, out string? error) =>
-			{
-				probed = true;
-				error = null;
-				return true;
-			};
+			TestDirectories.SetPrivateAccess(root, accessEntries);
 
-			Assert.False(ManagedToolStorage.TryValidateSelectedRoot(root, CreateToolId(), probe, out string _, out string? error));
+			Assert.False(ManagedToolStorage.TryValidateOnlyTrustedCanChange(root, out string? error));
 			Assert.Equal(ManagedToolStorage.SharedRootError, error);
-			Assert.False(probed);
 		}
 
+		// Only elevated runs check the permissions, so a shared root must not lock out tools that run as the user.
 		[Fact]
-		public void SelectedMissingRootUnderParentThatAnotherAccountCanChangeIsRejectedWithoutCreatingDirectories()
+		public void SelectedRootThatAnotherAccountCanChangeIsAccepted()
 		{
 			Assert.SkipUnless(OperatingSystem.IsWindows(), "Uses Windows directory access control.");
 
-			string parent = CreateRoot("shared-parent");
-			TestDirectories.SetPrivateAccess(parent, $"(A;OICI;0x1301bf;;;{OtherAccountSid})");
+			string root = CreateRoot("shared-root");
+			TestDirectories.SetPrivateAccess(root, $"(A;OICI;0x1301bf;;;{OtherAccountSid})");
 
-			Assert.False(ManagedToolStorage.TryValidateSelectedRoot(Path.Combine(parent, "one", "two"), null, out string _, out string? error));
-			Assert.Equal(ManagedToolStorage.SharedRootError, error);
-			Assert.Empty(Directory.EnumerateFileSystemEntries(parent));
+			Assert.True(ManagedToolStorage.TryValidateSelectedRoot(root, CreateToolId(), out string _, out string? error));
+			Assert.Null(error);
 		}
 
 		// Windows grants a capability entry only together with a user or group entry, so it opens the folder to no other account.
 		[Theory]
 		[InlineData("(A;OICI;0x1200a9;;;" + OtherAccountSid + ")")]
 		[InlineData("(A;OICI;FA;;;S-1-15-3-1024-1000-2000-3000)")]
-		public void SelectedRootThatNoOtherAccountCanChangeIsAccepted(string otherAccountEntries)
+		[InlineData("(A;OICI;0x1301bf;;;S-1-3-4)")]
+		public void RootThatNoOtherAccountCanChangeIsAcceptedForElevatedRuns(string otherAccountEntries)
 		{
 			Assert.SkipUnless(OperatingSystem.IsWindows(), "Uses Windows directory access control.");
 
 			string root = CreateRoot("private-root");
 			TestDirectories.SetPrivateAccess(root, otherAccountEntries);
 
-			Assert.True(ManagedToolStorage.TryValidateSelectedRoot(root, CreateToolId(), out string _, out string? error));
+			Assert.True(ManagedToolStorage.TryValidateOnlyTrustedCanChange(root, out string? error));
 			Assert.Null(error);
 		}
 
