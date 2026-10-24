@@ -10,6 +10,9 @@
 /** Abstract base class that defines how an overlay should be drawn over the viewport */
 struct IFilmOverlay
 {
+	/** The tint a Cinematic Viewport's composition overlays start with */
+	inline static const FLinearColor DefaultTint = FLinearColor(1.f, 1.f, 1.f, .5f);
+
 	IFilmOverlay()
 		: Tint(FLinearColor::White) 
 		, bEnabled(false) {}

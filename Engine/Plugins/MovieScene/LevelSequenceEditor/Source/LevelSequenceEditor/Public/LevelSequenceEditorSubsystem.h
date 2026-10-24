@@ -8,6 +8,8 @@
 #include "MovieSceneTimeUnit.h"
 #include "Containers/SortedMap.h"
 #include "Containers/UnrealString.h"
+#include "Math/Color.h"
+#include "Math/Vector2D.h"
 #include "UObject/StructOnScope.h"
 #include "UniversalObjectLocator.h"
 #include "UniversalObjectLocatorResolveParams.h"
@@ -29,6 +31,7 @@ class UWorld;
 class UMovieSceneSubSection;
 class FUICommandList;
 class ISequencer;
+class SCinematicLevelViewport;
 class UMovieSceneTrack;
 struct FMovieSceneBindingProxy;
 struct FMovieScenePasteBindingsParams;
@@ -81,6 +84,25 @@ class UMovieSceneCustomBinding;
 class IMenu;
 class UMovieSceneTrackRowMetadataHelper;
 class SWidget;
+
+/** A Cinematic Viewport open in the level editor, by the config key of its slot in the viewport layout */
+USTRUCT(meta = (PythonType))
+struct FLevelSequenceCinematicViewport
+{
+	GENERATED_BODY()
+
+	FLevelSequenceCinematicViewport() = default;
+
+	/** The handle of InViewport, taken while the level editor shows it */
+	explicit FLevelSequenceCinematicViewport(const TSharedRef<SCinematicLevelViewport>& InViewport);
+
+	/** The open Cinematic Viewport this handle names, or null when none is in that slot */
+	TSharedPtr<SCinematicLevelViewport> Resolve() const;
+
+	/** The slot's config key, which names the layout type, the viewport tab and the slot, such as OnePane.Viewport 1.Viewport0 */
+	UPROPERTY(meta = (PythonReadOnly))
+	FName SlotName;
+};
 
 /** Clipboard payloads for folders and the objects and tracks they contain. */
 USTRUCT(meta = (ScriptType))
@@ -656,6 +678,92 @@ public:
 	// Refreshes the track row metadata details when the track row metadata changes in the menu
 	UE_API void RefreshTrackRowMetadataDetails(IDetailsView* DetailsView);
 
+	/** Whether a level editor viewport is currently a Cinematic Viewport */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	UE_API bool IsCinematicViewportOpen() const;
+
+	/** Switch the active level editor viewport to the Cinematic Viewport type unless one is already open, which
+	 * persists in the editor layout like the menu's choice. Raises when the active viewport cannot change type. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	UE_API void OpenCinematicViewport();
+
+	/** Switch every Cinematic Viewport back to the type its slot had before OpenCinematicViewport switched it, or to
+	 * the default level viewport type, which persists in the editor layout like the menu's choice */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	UE_API void CloseCinematicViewport();
+
+	/** The Cinematic Viewports the level editor shows, in its viewport order, by tab then slot */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	UE_API TArray<FLevelSequenceCinematicViewport> GetOpenCinematicViewports() const;
+
+	/** The active Cinematic Viewport, or the first one in the level editor's viewport order, by tab then slot, when
+	 * the active viewport is not one. Raises when none is open. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	UE_API FLevelSequenceCinematicViewport GetActiveCinematicViewport() const;
+
+	/** Names of the composition overlays a Cinematic Viewport shows one of at a time, such as Grid3x3 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	UE_API TArray<FName> GetFilmOverlayNames() const;
+
+	/** The composition overlay of a Cinematic Viewport, or None when it shows none. Raises when the viewport is not open. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	UE_API FName GetFilmOverlay(const FLevelSequenceCinematicViewport& Viewport) const;
+
+	/** Show one of GetFilmOverlayNames in a Cinematic Viewport, or None for no composition overlay. Raises when the
+	 * viewport is not open or the name is unknown. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	UE_API void SetFilmOverlay(const FLevelSequenceCinematicViewport& Viewport, const FName OverlayName);
+
+	/** Names of the frame overlays, such as TitleSafe and LetterBox, any number of which every Cinematic Viewport shows at once */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	UE_API TArray<FName> GetFilmOverlayFrameNames() const;
+
+	/** Whether a frame overlay is enabled. Raises when the name is unknown. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	UE_API bool IsFilmOverlayFrameEnabled(const FName FrameName) const;
+
+	/** Enable or disable a frame overlay, which every Cinematic Viewport shows while it is enabled. Raises when the name is unknown. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	UE_API void SetFilmOverlayFrameEnabled(const FName FrameName, const bool bEnabled);
+
+	/** The frame overlays currently enabled */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	UE_API TArray<FName> GetEnabledFilmOverlayFrames() const;
+
+	/** The tint a Cinematic Viewport applies to the composition overlay it shows. Raises when the viewport is not open. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	UE_API FLinearColor GetFilmOverlayTint(const FLevelSequenceCinematicViewport& Viewport) const;
+
+	/** Set the tint a Cinematic Viewport applies to the composition overlay it shows, like the Film Overlay menu's
+	 * tint control. Raises when the viewport is not open. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	UE_API void SetFilmOverlayTint(const FLevelSequenceCinematicViewport& Viewport, const FLinearColor& Tint);
+
+	/** The color a frame overlay draws with. Raises when the name is unknown. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	UE_API FLinearColor GetFilmOverlayFrameTint(const FName FrameName) const;
+
+	/** Set the color a frame overlay draws with. Raises when the name is unknown. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	UE_API void SetFilmOverlayFrameTint(const FName FrameName, const FLinearColor& Tint);
+
+	/** The inset of a safe frame overlay as a percentage of the viewport. Raises when the name is not a safe frame. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	UE_API int32 GetSafeFrameSize(const FName FrameName) const;
+
+	/** Set the inset of a safe frame overlay, from 1 to 99 percent of the viewport. Raises when the name is not
+	 * a safe frame or the size is out of range. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	UE_API void SetSafeFrameSize(const FName FrameName, const int32 SizePercentage);
+
+	/** The width and height terms of the ratio the LetterBox frame overlay masks the viewport to, as X and Y, as the Film Overlay menu shows them */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	UE_API FVector2D GetLetterboxAspectRatio() const;
+
+	/** Set the width and height terms of the ratio the LetterBox frame overlay masks the viewport to. Raises when either term is outside the range the Film Overlay menu accepts. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	UE_API void SetLetterboxAspectRatio(const float Width, const float Height);
+
 private:
 
 	// Used by binding properties menu
@@ -751,6 +859,9 @@ private:
 
 	/* List of sequencers that have been created */
 	TArray<TWeakPtr<ISequencer>> Sequencers;
+
+	/** The viewport type each slot had before OpenCinematicViewport switched it, by the slot's config key, for CloseCinematicViewport to restore */
+	TMap<FName, FName> PreviousViewportTypes;
 
 	/* Map of curve editors with their sequencers*/
 	TMap<TWeakPtr<ISequencer>, TObjectPtr<USequencerCurveEditorObject>> CurveEditorObjects;
