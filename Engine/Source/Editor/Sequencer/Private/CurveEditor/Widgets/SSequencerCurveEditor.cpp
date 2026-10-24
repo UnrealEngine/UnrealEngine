@@ -3,7 +3,6 @@
 #include "SSequencerCurveEditor.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "MovieScene.h"
-#include "MovieSceneCommonHelpers.h"
 #include "SCurveEditorPanel.h"
 #include "Sequencer.h"
 #include "Misc/ResizeParamUtils.h"
@@ -38,26 +37,27 @@ TSharedRef<SWidget> SSequencerCurveEditor::MakeToolbar(TSharedRef<SCurveEditorPa
 
 	{
 		TAttribute<FSlateIcon> SaveIcon;
-		SaveIcon.Bind(TAttribute<FSlateIcon>::FGetter::CreateLambda([&] {
-
-			TArray<UMovieScene*> MovieScenesToSave;
-			MovieSceneHelpers::GetDescendantMovieScenes(WeakSequencer.Pin()->GetRootMovieSceneSequence(), MovieScenesToSave);
-			for (UMovieScene* MovieSceneToSave : MovieScenesToSave)
+		SaveIcon.Bind(TAttribute<FSlateIcon>::FGetter::CreateLambda([WeakSequencer = WeakSequencer]
+		{
+			const TSharedPtr<FSequencer> PinnedSequencer = WeakSequencer.Pin();
+			if (PinnedSequencer.IsValid() && PinnedSequencer->HasDirtyMovieScenePackages())
 			{
-				UPackage* MovieScenePackageToSave = MovieSceneToSave->GetOuter()->GetOutermost();
-				if (MovieScenePackageToSave->IsDirty())
-				{
-					return FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Icons.SaveChanged");
-				}
+				return FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Icons.SaveChanged");
 			}
 
 			return FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Icons.Save");
-			}));
+		}));
 
 		if (WeakSequencer.Pin()->GetHostCapabilities().bSupportsSaveMovieSceneAsset)
 		{
 			ToolBarBuilder.AddToolBarButton(
-				FUIAction(FExecuteAction::CreateLambda([&] { WeakSequencer.Pin()->SaveCurrentMovieScene(); })),
+				FUIAction(FExecuteAction::CreateLambda([WeakSequencer = WeakSequencer]
+				{
+					if (const TSharedPtr<FSequencer> PinnedSequencer = WeakSequencer.Pin())
+					{
+						PinnedSequencer->SaveCurrentMovieScene();
+					}
+				})),
 				NAME_None,
 				LOCTEXT("SaveDirtyPackages", "Save"),
 				LOCTEXT("SaveDirtyPackagesTooltip", "Saves the current sequence and any subsequences"),

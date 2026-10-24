@@ -1627,18 +1627,10 @@ void SSequencer::PopulateToolBar(UToolMenu* InMenu)
 			TAttribute<FSlateIcon> SaveIcon;
 			SaveIcon.Bind(TAttribute<FSlateIcon>::FGetter::CreateLambda([WeakSequencer] 
 			{
-				if (WeakSequencer.IsValid())
+				const TSharedPtr<FSequencer> PinnedSequencer = WeakSequencer.Pin();
+				if (PinnedSequencer.IsValid() && PinnedSequencer->HasDirtyMovieScenePackages())
 				{
-					TArray<UMovieScene*> MovieScenesToSave;
-					MovieSceneHelpers::GetDescendantMovieScenes(WeakSequencer.Pin()->GetRootMovieSceneSequence(), MovieScenesToSave);
-					for (UMovieScene* MovieSceneToSave : MovieScenesToSave)
-					{
-						UPackage* MovieScenePackageToSave = MovieSceneToSave->GetOuter()->GetOutermost();
-						if (MovieScenePackageToSave->IsDirty())
-						{
-							return FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Icons.SaveChanged");
-						}
-					}
+					return FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Icons.SaveChanged");
 				}
 				return FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Icons.Save");
 			}));

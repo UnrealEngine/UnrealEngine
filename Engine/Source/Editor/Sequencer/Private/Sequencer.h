@@ -668,6 +668,9 @@ public:
 	/** Called to save the current movie scene under a new name */
 	void SaveCurrentMovieSceneAs();
 
+	/** @return Whether the root sequence or any of its descendant sequences has unsaved changes */
+	bool HasDirtyMovieScenePackages() const;
+
 	FReply NavigateForward();
 	FReply NavigateBackward();
 	bool CanNavigateForward() const;
@@ -1674,6 +1677,10 @@ private:
 	    do this simply to avoid refreshing the UI more than once per frame. (e.g. during live recording where
 		the MovieScene data can change many times per frame.) */
 	bool bNeedTreeRefresh;
+
+	/** Cached result of HasDirtyMovieScenePackages. The save buttons poll it every frame and walking a large sequence
+	    hierarchy is expensive, so it is only recomputed after a package dirty state, the root or the structure changes. */
+	mutable TOptional<bool> CachedHasDirtyMovieScenePackages;
 
 	//FSequencerSelection Selection;
 	FSequencerSelectionPreview SelectionPreview;
