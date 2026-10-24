@@ -16,6 +16,8 @@
 GROUP_TEST_CASE("HttpServerListenerTest", "SubmitTool::Logic::FHttpServerListener::StartListeningReportsBusyPort", "[SubmitTool][Logic][FHttpServerListener]")
 {
 	LOG_SCOPE_VERBOSITY_OVERRIDE(LogSubmitTool, ELogVerbosity::NoLogging);
+	// Test mode silences LogSubmitToolDebug; the Horde log parsing markers below need to reach the output.
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogSubmitToolDebug, ELogVerbosity::Display);
 
 	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
 	CHECK_EQUALS(TEXT("Socket subsystem available"), SocketSubsystem != nullptr, true);
@@ -45,7 +47,10 @@ GROUP_TEST_CASE("HttpServerListenerTest", "SubmitTool::Logic::FHttpServerListene
 
 	FHttpServerListener Listener(TEXT("/submittool/test"), EHttpServerRequestVerbs::VERB_GET, Port,
 		FHttpRequestHandler::CreateLambda([](const FHttpServerRequest&, const FHttpResultCallback&) { return false; }));
+	// The expected bind failure logs LogHttpListener: Error, which Horde would otherwise count as a step error.
+	UE_LOGF(LogSubmitToolDebug, Display, "<-- Suspend Log Parsing -->");
 	CHECK_EQUALS(TEXT("A port held by another socket is reported"), Listener.StartListening(), false);
+	UE_LOGF(LogSubmitToolDebug, Display, "<-- Resume Log Parsing -->");
 	CHECK_EQUALS(TEXT("No router is kept after the failure"), Listener.IsListening(), false);
 
 	PortHolder->Close();
