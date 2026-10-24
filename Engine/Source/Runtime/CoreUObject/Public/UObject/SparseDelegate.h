@@ -340,7 +340,7 @@ private:
 	{
 		check(InUserObject);
 
-		return this->Contains(InUserObject, InFunctionName);
+		return this->Contains(UE::Core::Private::GetDynamicDelegateObject(InUserObject), InFunctionName);
 	}
 
 public:
@@ -480,7 +480,7 @@ private:
 	{
 		check(InUserObject);
 
-		this->Remove(InUserObject, InFunctionName);
+		this->Remove(UE::Core::Private::GetDynamicDelegateObject(InUserObject), InFunctionName);
 	}
 
 public:

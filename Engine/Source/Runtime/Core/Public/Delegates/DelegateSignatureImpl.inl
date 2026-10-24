@@ -36,6 +36,26 @@ TCopyQualifiersFromTo_T<From, To>* Cast(From* Src);
 
 template<typename UserPolicy> class TMulticastDelegateBase;
 
+namespace UE::Core::Private
+{
+	/**
+	 * Maps the user object of a dynamic delegate binding to the UObject that owns the bound UFUNCTION.
+	 * UFUNCTIONs declared in a UPARTIAL are registered on the owning class, so a partial binds through its owner.
+	 */
+	template <typename UserClass>
+	UE_REWRITE auto GetDynamicDelegateObject(const UserClass* InUserObject)
+	{
+		if constexpr (UE::Delegates::Private::CPartial<UserClass>)
+		{
+			return &InUserObject->GetOwner();
+		}
+		else
+		{
+			return InUserObject;
+		}
+	}
+}
+
 /**
  * Delegate registration class.  A function can expose this base class to users to let them bind
  * against, but without letting them execute.  This gives us the benefit of C# events.
@@ -1174,7 +1194,7 @@ private:
 
 		// NOTE: If you hit a compile error on the following line, it means you're trying to use a non-UObject type
 		//       with this delegate, which is not supported
-		const UObject* UserObject = Cast<UObject>(InUserObject);
+		const UObject* UserObject = Cast<UObject>(UE::Core::Private::GetDynamicDelegateObject(InUserObject));
 
 #if UE_USE_DYNAMIC_DELEGATE_PAYLOADS
 		this->template BindProtected<RetValType(ParamTypes..., std::decay_t<VarTypes>...)>(UserObject, InFunctionName, Forward<VarTypes>(Vars)...);
@@ -1280,7 +1300,7 @@ private:
 		static_assert(UE_USE_DYNAMIC_DELEGATE_PAYLOADS || sizeof...(VarTypes) == 0, "Payload support for dynamic delegates is disabled");
 
 		check(InUserObject);
-		return this->Contains(InUserObject, InFunctionName, Forward<VarTypes>(Vars)...);
+		return this->Contains(UE::Core::Private::GetDynamicDelegateObject(InUserObject), InFunctionName, Forward<VarTypes>(Vars)...);
 	}
 
 public:
@@ -1426,7 +1446,7 @@ private:
 
 		check(InUserObject);
 
-		this->Remove(InUserObject, InFunctionName, Forward<VarTypes>(Vars)...);
+		this->Remove(UE::Core::Private::GetDynamicDelegateObject(InUserObject), InFunctionName, Forward<VarTypes>(Vars)...);
 	}
 
 public:

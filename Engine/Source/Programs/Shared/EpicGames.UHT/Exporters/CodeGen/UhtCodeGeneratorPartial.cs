@@ -24,17 +24,39 @@ static class UhtCodeGeneratorPartial
 			using (UhtPreprocessorDefine macro = defineFactory.Make(builder, partial, UhtSuffix.GeneratedBody))
 			{
 				builder.Append($"\tfriend struct ::{partial.StaticsName}; \\\r\n");
-				builder.Append('\t').Append(module.Api).Append("static int32 PartialOffset; \\\r\n");
+				if (partial.BasePartial == null)
+				{
+					// Overriding partials inherit the PartialOffset of the partial they override since they share its memory
+					builder.Append('\t').Append(module.Api).Append("static int32 PartialOffset; \\\r\n");
+				}
 				builder.Append('\t').Append(partial.OwnerClassName).Append("& GetOwner() {");
 				builder.Append(" return *reinterpret_cast<").Append(partial.OwnerClassName).Append("*>((uint8*)this - PartialOffset); } \\\r\n");
 				builder.Append("\tconst ").Append(partial.OwnerClassName).Append("& GetOwner() const {");
 				builder.Append(" return *reinterpret_cast<const ").Append(partial.OwnerClassName).Append("*>((const uint8*)this - PartialOffset); } \\\r\n");
+				// Hook wrappers are members of the partial declaring the hook, so they can call it when it's private and overriding partials
+				// inherit them. The partial overriding this one starts at the same address, since it has no interfaces or data of its own.
+				if (partial.HasBeginDestroy)
+				{
+					builder.Append("\tstatic void BeginDestroyPartial(void* Memory) { static_cast<").Append(partial.SourceName).Append("*>(Memory)->BeginDestroy(); } \\\r\n");
+				}
+				if (partial.HasGetLifetimeReplicatedProps)
+				{
+					builder.Append("\tstatic void GetLifetimeReplicatedPropsPartial(void* Memory, TArray<FLifetimeProperty>& OutLifetimeProps) { static_cast<const ")
+						.Append(partial.SourceName).Append("*>(Memory)->GetLifetimeReplicatedProps(OutLifetimeProps); } \\\r\n");
+				}
+				if (partial.Interfaces.Any())
+				{
+					// The owner's UObject is at the start of the owner, so it can be found without the owner type being complete
+					builder.Append("\t[[deprecated(\"Do not call _getUObject(), use Cast.\")]] virtual UObject* _getUObject() const override {");
+					builder.Append(" return reinterpret_cast<UObject*>(const_cast<uint8*>((const uint8*)this - PartialOffset)); } \\\r\n");
+				}
 				if (partial.Functions.Count > 0)
 				{
 					builder.Append("\t \\\r\n");
 					foreach (UhtFunction function in partial.Functions)
 					{
-						if (function.FunctionFlags.HasAnyFlags(EFunctionFlags.Native))
+						// Matches the thunks AppendClassFunction defines, custom thunks are declared by the user
+						if (function.IsRpcFunction)
 						{
 							builder.Append("\tDECLARE_FUNCTION(").Append(function.UnMarshalAndCallName).Append("); \\\r\n");
 						}
@@ -99,14 +121,13 @@ static class UhtCodeGeneratorPartial
 				});
 			}
 
-			// Lifetime wrappers live in the statics struct, which the partial befriends, so they can reach a non-public constructor, destructor or BeginDestroy
+			// Lifetime wrappers live in the statics struct, which the partial befriends, so they can reach a non-public constructor or destructor.
+			// The BeginDestroy and GetLifetimeReplicatedProps wrappers are declared in GENERATED_BODY instead, see AppendPartialDecl.
 			string partialFullName = $"{partial.Namespace.FullSourceName}{partial.SourceName}";
 			builder.Append($"\tstatic void ConstructPartial(void* Memory) {{ new(Memory) {partialFullName}(); }}\r\n");
 			builder.Append($"\tstatic void DestructPartial(void* Memory) {{ (({partialFullName}*)Memory)->~{partial.SourceName}(); }}\r\n");
-			if (partial.HasBeginDestroy)
-			{
-				builder.Append($"\tstatic void BeginDestroyPartial(void* Memory) {{ (({partialFullName}*)Memory)->BeginDestroy(); }}\r\n");
-			}
+			bool hasBeginDestroy = partial.HasBeginDestroyInHierarchy;
+			bool hasGetLifetimeReplicatedProps = partial.HasGetLifetimeReplicatedPropsInHierarchy;
 
 			builder.Append("};\r\n\r\n");
 
@@ -114,14 +135,27 @@ static class UhtCodeGeneratorPartial
 			builder.AppendPropertiesDefs(context, properties, propertyNexts.Nexts, 0);
 			builder.Append("\r\n");
 
-			// Define static PartialOffset member
-			builder.Append($"int32 {partial.Namespace.FullSourceName}{partial.SourceName}::PartialOffset;\r\n\r\n");
+			if (partial.BasePartial == null)
+			{
+				// Define static PartialOffset member
+				builder.Append($"int32 {partialFullName}::PartialOffset;\r\n\r\n");
+			}
+			else
+			{
+				// The overriding partial is constructed in the memory of the partial it overrides
+				string basePartialFullName = $"{partial.BasePartial.Namespace.FullSourceName}{partial.BasePartial.SourceName}";
+				builder.Append($"static_assert(sizeof({partialFullName}) == sizeof({basePartialFullName}) && alignof({partialFullName}) == alignof({basePartialFullName}), ");
+				builder.Append($"\"Partial '{partial.SourceName}' overrides '{partial.BasePartial.SourceName}' and can't add data members\");\r\n\r\n");
+			}
 
 			// Forward declare the partial class for partial function compilation
 			if (partial.Functions.Count > 0)
 			{
 				builder.Append($"class {partial.OwnerClass!.Namespace.FullSourceName}{partial.OwnerClass.SourceName};\r\n\r\n");
 			}
+
+			// Only native functions have thunks to register, net requests are only called remotely like on classes
+			List<UhtFunction> nativeFunctions = [.. partial.Functions.Where(f => f.FunctionFlags.HasExactFlags(EFunctionFlags.Native | EFunctionFlags.NetRequest, EFunctionFlags.Native))];
 
 			// Generate function arrays for partial functions (after functions are generated)
 			if (partial.Functions.Count > 0)
@@ -140,13 +174,42 @@ static class UhtCodeGeneratorPartial
 					builder.Append("};\r\n");
 
 					// Native function bindings (for registering exec functions)
-					builder.Append($"static constexpr UE::CodeGen::FClassNativeFunction PartialNativeFunctions_{partial.SourceName}[] = {{\r\n");
-					foreach (UhtFunction function in partial.Functions)
+					if (nativeFunctions.Count > 0)
 					{
-						builder.Append($"\t{{ .NameUTF8 = UTF8TEXT(\"{function.EngineName}\"), .Pointer = &{partial.SourceName}::{function.UnMarshalAndCallName} }},\r\n");
+						builder.Append($"static constexpr UE::CodeGen::FClassNativeFunction PartialNativeFunctions_{partial.SourceName}[] = {{\r\n");
+						foreach (UhtFunction function in nativeFunctions)
+						{
+							builder.Append($"\t{{ .NameUTF8 = UTF8TEXT(\"{function.EngineName}\"), .Pointer = &{partial.SourceName}::{function.UnMarshalAndCallName} }},\r\n");
+						}
+						builder.Append("};\r\n");
 					}
-					builder.Append("};\r\n\r\n");
+					builder.Append("\r\n");
 				});
+			}
+
+			// Implemented interfaces, with offsets relative to the partial. The runtime adds the partial offset when registering them on the owner class
+			List<UhtClass> interfaces = [.. partial.Interfaces];
+			if (interfaces.Count > 0)
+			{
+				builder.AppendConstInitBlock(session, () =>
+				{
+					builder.Append($"static UE::CodeGen::ConstInit::FClassImplementedInterface PartialInterfaces_{partial.SourceName}[] = {{\r\n");
+					foreach (UhtClass interfaceObj in interfaces)
+					{
+						builder.Append($"\t{{ .Class = {linker.ConstInitSingletonRef(interfaceObj.InterfaceClass)}, .PointerOffset = (int32)VTABLE_OFFSET({partialFullName}, {interfaceObj.FullyQualifiedSourceName}), .bImplementedByK2 = false, .bVerseDirectInterface = false, }},\r\n");
+					}
+					builder.Append("};\r\n");
+				});
+				builder.AppendParamsBlock(session, () =>
+				{
+					builder.Append($"static const UECodeGen_Private::FImplementedInterfaceParams PartialInterfaces_{partial.SourceName}[] = {{\r\n");
+					foreach (UhtClass interfaceObj in interfaces)
+					{
+						builder.Append($"\t{{ {interfaceObj.InterfaceClass.RegisteredSingletonName}, (int32)VTABLE_OFFSET({partialFullName}, {interfaceObj.FullyQualifiedSourceName}), false }},\r\n");
+					}
+					builder.Append("};\r\n");
+				});
+				builder.Append("\r\n");
 			}
 
 			// ROBM: There should be an if/else constinit case here, and the constinit case should just store the head of the linked list of properties etc
@@ -155,8 +218,8 @@ static class UhtCodeGeneratorPartial
 			builder.Append($"UE_CONSTINIT_UOBJECT_DECL UE::CoreUObject::Private::FPartialClass {partial.RegisteredSingletonName}_PartialParams\r\n");
 			builder.Append("{\r\n");
 			builder.Append($"\t.Name = TEXT(\"{partial.SourceName}\"),\r\n");
-			builder.Append($"\t.Size = sizeof({partial.Namespace.FullSourceName}{partial.SourceName}),\r\n");
-			builder.Append($"\t.Alignment = alignof({partial.Namespace.FullSourceName}{partial.SourceName}),\r\n");
+			builder.Append($"\t.Size = std::is_empty_v<{partialFullName}> ? 0 : sizeof({partialFullName}),\r\n");
+			builder.Append($"\t.Alignment = alignof({partialFullName}),\r\n");
 
 			builder.AppendConstInitBlock(session, () =>
 			{
@@ -187,16 +250,30 @@ static class UhtCodeGeneratorPartial
 					bool allIsEditorOnly = partial.Functions.All(f => f.FunctionFlags.HasAnyFlags(EFunctionFlags.EditorOnly));
 					using UhtPreprocessorSimpleConditionalBlock editorBlock = new(builder, UhtNames.WithEditorOnlyData, allIsEditorOnly);
 					builder.Append($"\t.FunctionConstructors = PartialFunctionConstructors_{partial.SourceName},\r\n");
-					builder.Append($"\t.NativeFunctions = PartialNativeFunctions_{partial.SourceName},\r\n");
 					builder.Append($"\t.NumFunctions = {partial.Functions.Count},\r\n");
+					if (nativeFunctions.Count > 0)
+					{
+						builder.Append($"\t.NativeFunctions = PartialNativeFunctions_{partial.SourceName},\r\n");
+						builder.Append($"\t.NumNativeFunctions = {nativeFunctions.Count},\r\n");
+					}
 				}
 			});
 
-			builder.Append($"\t.PartialOffsetPtr = &{partial.Namespace.FullSourceName}{partial.SourceName}::PartialOffset,\r\n");
+			if (interfaces.Count > 0)
+			{
+				builder.Append($"\t.Interfaces = PartialInterfaces_{partial.SourceName},\r\n");
+				builder.Append($"\t.NumInterfaces = {interfaces.Count},\r\n");
+			}
+
+			builder.Append($"\t.PartialOffsetPtr = &{partialFullName}::PartialOffset,\r\n");
+			if (partial.BasePartial != null)
+			{
+				builder.Append("\t.bOverridesBasePartial = true,\r\n");
+			}
 			builder.Append("\t.Constructor = &UHT_STATICS::ConstructPartial,\r\n");
-			builder.Append($"\t.BeginDestroy = {(partial.HasBeginDestroy ? "&UHT_STATICS::BeginDestroyPartial" : "nullptr")},\r\n");
-			builder.Append("\t.Destructor = &UHT_STATICS::DestructPartial,\r\n");
-			builder.Append($"\t.GetLifetimeReplicatedProps = nullptr, // TODO: Detect if method exists\r\n");
+			builder.Append($"\t.BeginDestroy = {(hasBeginDestroy ? $"&{partialFullName}::BeginDestroyPartial" : "nullptr")},\r\n");
+			builder.Append($"\t.Destructor = std::is_trivially_destructible_v<{partialFullName}> ? nullptr : &UHT_STATICS::DestructPartial,\r\n");
+			builder.Append($"\t.GetLifetimeReplicatedProps = {(hasGetLifetimeReplicatedProps ? $"&{partialFullName}::GetLifetimeReplicatedPropsPartial" : "nullptr")},\r\n");
 			builder.Append("};\r\n");
 
 			return builder;

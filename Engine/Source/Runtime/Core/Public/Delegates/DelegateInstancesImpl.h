@@ -26,6 +26,13 @@ namespace UE::Delegates::Private
 {
 	constexpr bool IsUObjectPtr(const volatile UObjectBase*) { return true; }
 	constexpr bool IsUObjectPtr(...)                         { return false; }
+
+	/**
+	 * A UPARTIAL struct, which lives at a fixed offset inside a UObject and reaches it through GetOwner().
+	 * Requiring PartialOffset keeps types with an unrelated GetOwner(), like AActor, out.
+	 */
+	template <typename UserClass>
+	concept CPartial = requires(const UserClass& Partial) { UserClass::PartialOffset; Partial.GetOwner(); };
 }
 
 template <typename FuncType, typename UserPolicy, typename... VarTypes>
@@ -519,7 +526,38 @@ private:
 	using Super            = TCommonDelegateInstanceState<RetValType(ParamTypes...), UserPolicy, VarTypes...>;
 	using DelegateBaseType = typename UserPolicy::FDelegateExtras;
 
-	static_assert(UE::Delegates::Private::IsUObjectPtr((UserClass*)nullptr), "You cannot use UObject method delegates with raw pointers.");
+	// UPARTIAL structs aren't UObjects, so they are tracked through the UObject they live in, at PartialOffset from it
+	static constexpr bool bIsPartial = UE::Delegates::Private::CPartial<UserClass>;
+
+	static_assert(bIsPartial || UE::Delegates::Private::IsUObjectPtr((UserClass*)nullptr), "You cannot use UObject method delegates with raw pointers.");
+
+	// A dependency on the template parameter is required here to stop early instantiation of types which are
+	// defined in CoreUObject.
+	using FObjectClass = std::conditional_t<bIsPartial, const UObject, UserClass>;
+
+	static FObjectClass* ToObject(UserClass* InUserObject)
+	{
+		if constexpr (bIsPartial)
+		{
+			return InUserObject ? (FObjectClass*)((const uint8*)InUserObject - UserClass::PartialOffset) : nullptr;
+		}
+		else
+		{
+			return InUserObject;
+		}
+	}
+
+	static UserClass* ToUserObject(FObjectClass* InObject)
+	{
+		if constexpr (bIsPartial)
+		{
+			return InObject ? (UserClass*)((const uint8*)InObject + UserClass::PartialOffset) : nullptr;
+		}
+		else
+		{
+			return InObject;
+		}
+	}
 
 public:
 	using FMethodPtr = typename TMemFunPtrType<bConst, UserClass, RetValType(ParamTypes..., VarTypes...)>::Type;
@@ -527,7 +565,7 @@ public:
 	template <typename... InVarTypes>
 	explicit TBaseUObjectMethodDelegateInstance(UserClass* InUserObject, FMethodPtr InMethodPtr, InVarTypes&&... Vars)
 		: Super     (Forward<InVarTypes>(Vars)...)
-		, UserObject(InUserObject)
+		, UserObject(ToObject(InUserObject))
 		, MethodPtr (InMethodPtr)
 	{
 		// NOTE: UObject delegates are allowed to have a null incoming object pointer.  UObject weak pointers can expire,
@@ -564,6 +602,14 @@ public:
 	// Deprecated
 	bool HasSameObject(FDelegateUserObjectConst InUserObject) const final
 	{
+		if constexpr (bIsPartial)
+		{
+			// Matching the partial lets code in the partial unbind with this, and matching the owner keeps unbinding through the owner working
+			if (ToUserObject(UserObject.Get()) == InUserObject)
+			{
+				return true;
+			}
+		}
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 		if (InUserObject.IsUObject())
 		{
@@ -606,7 +652,7 @@ public:
 		// Safely remove const to work around a compiler issue with instantiating template permutations for 
 		// overloaded functions that take a function pointer typedef as a member of a templated class.  In
 		// all cases where this code is actually invoked, the UserClass will already be a const pointer.
-		MutableUserClass* MutableUserObject = const_cast<MutableUserClass*>(UserObject.Get());
+		MutableUserClass* MutableUserObject = const_cast<MutableUserClass*>(ToUserObject(UserObject.Get()));
 
 		checkSlow(MethodPtr != nullptr);
 
@@ -615,8 +661,8 @@ public:
 
 	bool ExecuteIfSafe(ParamTypes... Params) const final
 	{
-		TStrongObjectPtr<UserClass> PinnedObject = IsInGameThread() ? nullptr : this->UserObject.Pin();
-		if (UserClass* ActualUserObject = this->UserObject.Get())
+		TStrongObjectPtr<FObjectClass> PinnedObject = IsInGameThread() ? nullptr : this->UserObject.Pin();
+		if (UserClass* ActualUserObject = ToUserObject(this->UserObject.Get()))
 		{
 			using MutableUserClass = std::remove_const_t<UserClass>;
 
@@ -636,8 +682,8 @@ public:
 
 protected:
 
-	// Pointer to the user's class which contains a method we would like to call.
-	TWeakObjectPtr<UserClass> UserObject;
+	// Pointer to the user's class which contains a method we would like to call, or the UObject a partial lives in.
+	TWeakObjectPtr<FObjectClass> UserObject;
 
 	// C++ member function pointer.
 	FMethodPtr MethodPtr;

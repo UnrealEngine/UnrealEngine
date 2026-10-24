@@ -137,8 +137,9 @@ int32 FBoolProperty::GetMinAlignment() const
 void FBoolProperty::LinkInternal(FArchive& Ar)
 {
 #if UE_WITH_CONSTINIT_UOBJECT
-	// Can't call FField::IsNative here because sometimes bool props don't have an owner when linked in the python script plugin
-	if (UObject* Obj = GetOwnerUObject(); Obj && Obj->IsNative())
+	// Can't call FField::IsNative here because sometimes bool props don't have an owner when linked in the python script plugin.
+	// Only done the first time the property is linked, since the offset of a bitfield is added to the compiled-in offset
+	if (UObject* Obj = GetOwnerUObject(); Obj && Obj->IsNative() && FieldSize == 0)
 	{
 		// Calculate bit mask settings since we couldn't do it at compile time
 		bool bIsNativeBool = IsNativeBool();
@@ -146,12 +147,17 @@ void FBoolProperty::LinkInternal(FArchive& Ar)
 		uint32 BitMask = 0;
 		if (SetBitFunc)
 		{
-			// Outer's PropertiesSize was set to sizeof() in constinit constructor
+			// Outer's PropertiesSize was set to sizeof() in constinit constructor, and includes the partials once they are placed in the class
 			DetermineBitfieldOffsetAndMask(Offset, BitMask, SetBitFunc, GetOwnerChecked<UStruct>()->PropertiesSize);
 			check(BitMask);
 		}
 
-		SetOffset_Internal(Offset);
+		// The compiled-in offset of a native bool is already its offset. A bitfield can't have its offset taken at compile time, so its
+		// compiled-in offset is that of the struct holding it: zero, or the partial offset when the bitfield is in a partial
+		if (!bIsNativeBool)
+		{
+			SetOffset_Internal(GetOffset_ForInternal() + (int32)Offset);
+		}
 		SetBoolSize(GetElementSize(), bIsNativeBool, BitMask);
 	}
 #endif

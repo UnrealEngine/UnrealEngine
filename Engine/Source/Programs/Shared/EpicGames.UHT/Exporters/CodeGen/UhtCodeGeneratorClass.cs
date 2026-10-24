@@ -77,6 +77,12 @@ static class UhtCodeGeneratorClass
 				}
 			}
 
+			// Partials of the class are friends of it, forward declare them outside of the class body for the same reason
+			foreach (UhtPartial partial in classObj.GetModulePartials())
+			{
+				builder.AppendForwardDeclarationWithNamespace(partial);
+			}
+
 			// Declaration of global function fetching UClass of type
 			builder.Append($"{classObj.Module.Api}UClass* {classObj.RegisteredSingletonName}(ETypeConstructPhase);\r\n\r\n");
 
@@ -787,6 +793,12 @@ static class UhtCodeGeneratorClass
 				}
 			}
 
+			// Partials extend the class, so they get the same access to it as its own members
+			foreach (UhtPartial partial in classObj.GetModulePartials())
+			{
+				builder.Append($"\tfriend struct ::{partial.Namespace.FullSourceName}{partial.SourceName}; \\\r\n");
+			}
+
 			builder.Append("\tfriend ").Append(classObj.Module.Api).Append("UClass* ::").Append(classObj.RegisteredSingletonName).Append("(ETypeConstructPhase); \\\r\n");
 
 			builder.Append("public: \\\r\n");
@@ -965,8 +977,8 @@ static class UhtCodeGeneratorClass
 		{
 			if (!classObj.ClassExportFlags.HasAnyFlags(UhtClassExportFlags.HasGetLifetimeReplicatedProps))
 			{
-				// Default version autogenerates declarations.
-				if (classObj.GeneratedCodeVersion == EGeneratedCodeVersion.V1)
+				// Default version autogenerates declarations. UObject's version registers the replicated properties of partials.
+				if (classObj.GeneratedCodeVersion == EGeneratedCodeVersion.V1 && classObj.HasOwnReplicatedProperties)
 				{
 					builder.Append('\t').Append(api).Append("void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override; \\\r\n");
 				}
@@ -1871,27 +1883,21 @@ static class UhtCodeGeneratorClass
 				builder.Append("void ").Append(classObj.SourceName).Append("::ValidateGeneratedRepEnums(const TArray<struct FRepRecord>& ClassReps) const\r\n");
 				builder.Append("{\r\n");
 
-				foreach (UhtProperty property in classObj.Properties)
+				foreach (UhtProperty property in classObj.EnumerateReplicatedProperties(false))
 				{
-					if (property.PropertyFlags.HasAnyFlags(EPropertyFlags.Net))
-					{
-						// Do not make this a static const.  It causes issues with live coding
-						builder.Append("\tstatic FName Name_").Append(property.SourceName).Append("(TEXT(\"").Append(property.SourceName).Append("\"));\r\n");
-					}
+					// Do not make this a static const.  It causes issues with live coding
+					builder.Append("\tstatic FName Name_").Append(property.SourceName).Append("(TEXT(\"").Append(property.SourceName).Append("\"));\r\n");
 				}
 				builder.Append("\tconst bool bIsValid = true");
-				foreach (UhtProperty property in classObj.Properties)
+				foreach (UhtProperty property in classObj.EnumerateReplicatedProperties(false))
 				{
-					if (property.PropertyFlags.HasAnyFlags(EPropertyFlags.Net))
+					if (!property.IsStaticArray)
 					{
-						if (!property.IsStaticArray)
-						{
-							builder.Append("\r\n\t\t&& Name_").Append(property.SourceName).Append(" == ClassReps[(int32)ENetFields_Private::").Append(property.SourceName).Append("].Property->GetFName()");
-						}
-						else
-						{
-							builder.Append("\r\n\t\t&& Name_").Append(property.SourceName).Append(" == ClassReps[(int32)ENetFields_Private::").Append(property.SourceName).Append("_STATIC_ARRAY].Property->GetFName()");
-						}
+						builder.Append("\r\n\t\t&& Name_").Append(property.SourceName).Append(" == ClassReps[(int32)ENetFields_Private::").Append(property.SourceName).Append("].Property->GetFName()");
+					}
+					else
+					{
+						builder.Append("\r\n\t\t&& Name_").Append(property.SourceName).Append(" == ClassReps[(int32)ENetFields_Private::").Append(property.SourceName).Append("_STATIC_ARRAY].Property->GetFName()");
 					}
 				}
 				builder.Append(";\r\n");

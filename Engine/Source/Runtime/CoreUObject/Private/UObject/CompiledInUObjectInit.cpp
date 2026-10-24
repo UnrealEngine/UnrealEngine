@@ -413,6 +413,10 @@ void FCompiledInObjectRegistry::AddAndHashObjects()
 				{
 					Field->LinkCompiledInPointerFields(Linker);
 				}
+				for (int32 Index = 0; Index < Partial->NumInterfaces; ++Index)
+				{
+					Linker.LinkCompiledInObjectPointer(Partial->Interfaces[Index].Class);
+				}
 			}
 		}
 	);
@@ -678,6 +682,7 @@ void FCompiledInObjectRegistry::FinishConstructingObjects()
 			{
 				Class->Interfaces.Emplace(Interface.Class, Interface.PointerOffset, Interface.bImplementedByK2);
 			}
+			UE::CoreUObject::Private::AddPartialInterfaces(*Class);
 		}
 
 		Class->StaticLink();

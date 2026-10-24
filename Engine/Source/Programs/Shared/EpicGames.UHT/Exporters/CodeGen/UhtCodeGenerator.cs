@@ -1032,6 +1032,15 @@ static class UhtCodeGeneratorTypeExtensions
 					yield return property;
 				}
 			}
+
+			// The runtime links the properties of partials after the class's own properties, ordered by partial name
+			foreach (UhtPartial partial in classObj.GetModulePartials())
+			{
+				foreach (UhtProperty property in partial.NetProperties)
+				{
+					yield return property;
+				}
+			}
 		}
 	}
 

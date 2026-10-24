@@ -4326,6 +4326,12 @@ public:
 		return PropertiesStartOffset;
 	}
 
+	/** True if objects of this class have partials in front of them, either the class's own or inherited from a base class */
+	UE_FORCEINLINE_HINT bool HasPartials() const
+	{
+		return PropertiesStartOffset < 0;
+	}
+
 	/**
 	 * Returns class path name as a package + class FName pair
 	 */

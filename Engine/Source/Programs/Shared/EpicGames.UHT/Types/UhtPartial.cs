@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using System.Text.Json.Serialization;
 using EpicGames.Core;
@@ -33,6 +34,42 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		[JsonConverter(typeof(UhtNullableTypeSourceNameJsonConverter<UhtClass>))]
 		public UhtClass? OwnerClass { get; set; } = null;
+
+		/// <summary>
+		/// Partial of a base class of the owner that this partial derives from and is constructed in place of (resolved during resolution phase)
+		/// </summary>
+		[JsonConverter(typeof(UhtNullableTypeSourceNameJsonConverter<UhtPartial>))]
+		public UhtPartial? BasePartial { get; set; } = null;
+
+		/// <summary>
+		/// Interfaces implemented by the partial itself
+		/// </summary>
+		[JsonIgnore]
+		public IEnumerable<UhtClass> Interfaces => Bases.OfType<UhtClass>();
+
+		/// <summary>
+		/// True if the partial or one of the partials it derives from declares BeginDestroy
+		/// </summary>
+		[JsonIgnore]
+		public bool HasBeginDestroyInHierarchy => HasBeginDestroy || (BasePartial != null && BasePartial.HasBeginDestroyInHierarchy);
+
+		/// <summary>
+		/// True if the partial declares GetLifetimeReplicatedProps
+		/// </summary>
+		[JsonIgnore]
+		public bool HasGetLifetimeReplicatedProps => TryGetDeclaration("GetLifetimeReplicatedProps", out _);
+
+		/// <summary>
+		/// True if the partial or one of the partials it derives from declares GetLifetimeReplicatedProps
+		/// </summary>
+		[JsonIgnore]
+		public bool HasGetLifetimeReplicatedPropsInHierarchy => HasGetLifetimeReplicatedProps || (BasePartial != null && BasePartial.HasGetLifetimeReplicatedPropsInHierarchy);
+
+		/// <summary>
+		/// Replicated properties of the partial, which are replicated as part of the owner class
+		/// </summary>
+		[JsonIgnore]
+		public IEnumerable<UhtProperty> NetProperties => Properties.Where(p => p.PropertyFlags.HasAnyFlags(EPropertyFlags.Net));
 
 		/// <summary>
 		/// Line number where GENERATED_BODY macro was found
@@ -93,6 +130,13 @@ namespace EpicGames.UHT.Types
 		#region Resolution support
 
 		/// <inheritdoc/>
+		public override void BindSuperAndBases()
+		{
+			BindBases(BaseIdentifiers, UhtFindOptions.Class);
+			base.BindSuperAndBases();
+		}
+
+		/// <inheritdoc/>
 		protected override bool ResolveSelf(UhtResolvePhase resolvePhase)
 		{
 			bool result = base.ResolveSelf(resolvePhase);
@@ -112,6 +156,15 @@ namespace EpicGames.UHT.Types
 						{
 							this.LogError($"Partial '{SourceName}' can only extend native classes ('{OwnerClassName}' is not native)");
 						}
+						// The owner class's generated code befriends its partials and declares the net fields of their replicated properties
+						else if (Module != OwnerClass.Module)
+						{
+							this.LogError($"Partial '{SourceName}' must be in the same module as '{OwnerClassName}'");
+						}
+						else
+						{
+							OwnerClass.AddModulePartial(this);
+						}
 					}
 					break;
 
@@ -122,10 +175,83 @@ namespace EpicGames.UHT.Types
 					// Validate that partial properties are compatible with the Owner class
 					if (OwnerClass != null)
 					{
+						// Classes inherit the flag from their super class during their bases phase, so it is only complete here.
+						// Without it, the owner class neither lays out nor constructs its partials.
+						if (!OwnerClass.ClassFlags.HasAnyFlags(EClassFlags.Partial))
+						{
+							this.LogError($"Partial '{SourceName}' extends '{OwnerClassName}', which must be declared UCLASS(Partial) or derive from a class that is");
+						}
+
 						// Partials cannot have base structs
 						if (Super != null)
 						{
 							this.LogError($"Partial '{SourceName}' cannot have a base struct (partials cannot inherit from other partials or structs)");
+						}
+
+						// Partials can inherit native interfaces, which get registered on the owner class, or a partial of a base class
+						// of the owner, which they override
+						if (BaseIdentifiers != null && BaseIdentifiers.Count != Bases.Count)
+						{
+							this.LogError($"Partial '{SourceName}' can only inherit from native interfaces declared with UINTERFACE, or from a partial of a base class of '{OwnerClassName}'");
+						}
+						for (int index = 0; index < Bases.Count; ++index)
+						{
+							UhtStruct baseObj = Bases[index];
+							if (baseObj is UhtPartial basePartial)
+							{
+								if (index != 0)
+								{
+									this.LogError($"Partial '{SourceName}' must list the partial '{basePartial.SourceName}' it overrides as its first base");
+								}
+								else if (basePartial.OwnerClass == null || basePartial.OwnerClass == OwnerClass || !OwnerClass.IsChildOf(basePartial.OwnerClass))
+								{
+									this.LogError($"Partial '{SourceName}' can only derive from a partial of a base class of '{OwnerClassName}', '{basePartial.SourceName}' extends '{basePartial.OwnerClassName}'");
+								}
+								else
+								{
+									BasePartial = basePartial;
+
+									// Overriding partials are constructed in the memory of the partial they override, so a class can only have one per base partial.
+									// The module partials are sorted by name, so of two overrides the one later by name reports it.
+									foreach (UhtPartial partial in OwnerClass.GetModulePartials())
+									{
+										if (partial == this)
+										{
+											break;
+										}
+										if (partial.Bases.Count > 0 && partial.Bases[0] == basePartial)
+										{
+											this.LogError($"Partial '{SourceName}' overrides '{basePartial.SourceName}', which '{partial.SourceName}' already overrides");
+											break;
+										}
+									}
+								}
+							}
+							else if (baseObj is not UhtClass interfaceObj || interfaceObj.ClassType != UhtClassType.NativeInterface || interfaceObj.IsVerseField)
+							{
+								this.LogError($"Partial '{SourceName}' can only inherit from native interfaces, '{baseObj.SourceName}' is not one");
+							}
+							else
+							{
+								UhtStruct? implementer = FindInterfaceImplementer(interfaceObj);
+								if (implementer != null)
+								{
+									this.LogError($"Partial '{SourceName}' implements '{baseObj.SourceName}' which '{implementer.SourceName}' already implements");
+								}
+							}
+						}
+
+						// Overriding partials share the memory of the partial they override, so they can't add data or interfaces of their own
+						if (BasePartial != null)
+						{
+							if (Properties.Any())
+							{
+								this.LogError($"Partial '{SourceName}' overrides '{BasePartial.SourceName}' and can't declare properties");
+							}
+							if (Interfaces.Any())
+							{
+								this.LogError($"Partial '{SourceName}' overrides '{BasePartial.SourceName}' and can't implement interfaces, implement them on '{BasePartial.SourceName}' instead");
+							}
 						}
 
 						// Validate that all properties are compatible
@@ -142,6 +268,51 @@ namespace EpicGames.UHT.Types
 			}
 
 			return result;
+		}
+
+		/// <summary>
+		/// Find the owner class, a base class of it, or another partial of either that already implements the interface, an interface
+		/// derived from it or one it derives from. GetInterfaceAddress returns the first implementation of the interface or a child of it,
+		/// so only one of the two would be found. Of two partials of the same class, the one later by name reports it.
+		/// </summary>
+		/// <param name="interfaceObj">Interface implemented by this partial</param>
+		/// <returns>The type implementing the interface or null if none does</returns>
+		private UhtStruct? FindInterfaceImplementer(UhtClass interfaceObj)
+		{
+			for (UhtClass? classObj = OwnerClass; classObj != null; classObj = classObj.SuperClass)
+			{
+				if (ImplementsRelatedInterface(classObj, interfaceObj))
+				{
+					return classObj;
+				}
+				foreach (UhtPartial partial in classObj.GetModulePartials())
+				{
+					// The module partials are sorted by name
+					if (partial == this)
+					{
+						break;
+					}
+					if (ImplementsRelatedInterface(partial, interfaceObj))
+					{
+						return partial;
+					}
+				}
+			}
+			return null;
+		}
+
+		private bool ImplementsRelatedInterface(UhtStruct structObj, UhtClass interfaceObj)
+		{
+			foreach (UhtStruct baseObj in structObj.Bases)
+			{
+				// Every native interface derives from IInterface, so it isn't a collision
+				if (baseObj is UhtClass baseClass && baseClass.ClassType == UhtClassType.NativeInterface && baseClass != Session.IInterface &&
+					(baseClass.IsChildOf(interfaceObj) || interfaceObj.IsChildOf(baseClass)))
+				{
+					return true;
+				}
+			}
+			return false;
 		}
 		#endregion
 
@@ -160,16 +331,24 @@ namespace EpicGames.UHT.Types
 		/// <inheritdoc/>
 		public override void CollectReferences(IUhtReferenceCollector collector)
 		{
-			collector.AddExportType(this);
 			// Note: Partials don't add declarations or object references for themselves
 			// because they're plain structs, not UObjects with Z_Construct functions
 			collector.AddForwardDeclaration(OwnerClass!);
 			collector.AddObjectReference(OwnerClass, UhtSingletonType.Registered);
 
+			// Implemented interfaces
+			foreach (UhtClass interfaceObj in Interfaces)
+			{
+				collector.AddObjectReference(interfaceObj, UhtSingletonType.Unregistered);
+			}
+
 			foreach (UhtType child in Children)
 			{
 				child.CollectReferences(collector);
 			}
+
+			// Done at the end so any contained delegate functions are exported, and have their hashes, before the partial's properties reference them
+			collector.AddExportType(this);
 		}
 
 		/// <inheritdoc/>
@@ -194,6 +373,35 @@ namespace EpicGames.UHT.Types
 			_declarations.Add(new(compilerDirectives, [.. tokens], function));
 		}
 
+		/// <summary>
+		/// Search the declarations for a possible declaration match with the given name
+		/// </summary>
+		/// <param name="name">Name to be located</param>
+		/// <param name="foundDeclaration">Information about the matched declaration</param>
+		/// <returns>True if a declaration was found with the name.</returns>
+		public bool TryGetDeclaration(string name, out UhtFoundDeclaration foundDeclaration)
+		{
+			if (name.Length > 0 && _declarations != null)
+			{
+				foreach (UhtDeclaration declaration in _declarations)
+				{
+					if (declaration.FunctionName.Equals(name, StringComparison.Ordinal))
+					{
+						foundDeclaration = new UhtFoundDeclaration
+						{
+							CompilerDirectives = declaration.CompilerDirectives,
+							Tokens = declaration.Tokens,
+							NameTokenIndex = declaration.ArgumentListStart - 1,
+							IsVirtual = declaration.IsVirtual,
+						};
+						return true;
+					}
+				}
+			}
+			foundDeclaration = new UhtFoundDeclaration();
+			return false;
+		}
+
 		#endregion
 
 		#region Validation support
@@ -215,7 +423,215 @@ namespace EpicGames.UHT.Types
 				this.LogError("Partial must specify the class it extends via UPARTIAL(ClassName) macro");
 			}
 
+			if (OwnerClass != null)
+			{
+				ValidateProperties();
+				ValidateOwnerVirtuals();
+				if (BasePartial != null)
+				{
+					ValidateBasePartialOverrides();
+				}
+			}
+
 			return options;
+		}
+
+		/// <summary>
+		/// Native virtual functions of UObject, UObjectBaseUtility and UObjectBase, plus the static AddReferencedObjects that the class calls.
+		/// UObject's declarations aren't parsed, so they can't be found in the declarations of the owner hierarchy.
+		/// Keep in sync with Object.h, UObjectBaseUtility.h and UObjectBase.h, except the names in s_allowedOwnerVirtuals.
+		/// </summary>
+		private static readonly HashSet<string> s_objectVirtuals = new(StringComparer.Ordinal)
+		{
+			"AddReferencedObjects", "AreNativePropertiesIdenticalTo", "BeginCacheForCookedPlatformData", "BuildSubobjectMapping", "CallRemoteFunction", "CanBeClusterRoot",
+			"CanBeInCluster", "CanEditChange", "CheckDefaultSubobjectsInternal", "ClearAllCachedCookedPlatformData", "ClearCachedCookedPlatformData", "CollectSaveOverrides",
+			"ConformSparseClassDataStruct", "CookAdditionalFilesOverride", "CreateCluster", "DeferredRegister", "ExportCustomProperties", "FactoryTransactionAnnotation",
+			"FinishDestroy", "GetAdditionalAssetDataObjectsForCook", "GetAssetRegistryTagMetadata", "GetAssetRegistryTags", "GetConfigOverridePlatform", "GetDesc",
+			"GetDetailedInfoInternal", "GetExporterName", "GetExtendedAssetRegistryTagsForSave", "GetFNameForStatID", "GetFunctionCallspace", "GetNativePropertyValues",
+			"GetNetPushIdDynamic", "GetPreloadDependencies", "GetPrestreamPackages", "GetPrimaryAssetId", "GetReplicatedCustomConditionState", "GetResourceSizeEx",
+			"GetRestoreForUObjectOverwrite", "GetSubobjectsWithStableNamesForNetworking", "GetVersePath", "HasNonEditorOnlyReferences", "ImplementsGetWorld", "ImportCustomProperties",
+			"IsAsset", "IsCachedCookedPlatformDataLoaded", "IsCapturingAsRootObjectForTransaction", "IsDataValid", "IsEditorOnly", "IsFullNameStableForNetworking",
+			"IsLocalizedResource", "IsMigrationRoot", "IsNameStableForNetworking", "IsPostLoadThreadSafe", "IsReadyForAsyncPostLoad", "IsReadyForFinishDestroy",
+			"IsSafeForRootSet", "IsSelectedInEditor", "IsSupportedForNetworking", "LinkCompiledInPointerFields", "LoadedFromAnotherClass", "MarkAsEditorOnlySubobject",
+			"Modify", "MoveDataToSparseClassDataStruct", "NeedsLoadForClient", "NeedsLoadForEditorGame", "NeedsLoadForServer", "NeedsLoadForTargetPlatform",
+			"OnClusterMarkedAsPendingKill", "OnCookEvent", "OverrideConfigSection", "OverridePerObjectConfigSection", "PostCDOCompiled", "PostCDOContruct",
+			"PostDuplicate", "PostEditChangeChainProperty", "PostEditChangeProperty", "PostEditImport", "PostEditUndo", "PostInitProperties",
+			"PostLinkerChange", "PostLoad", "PostLoadSubobjects", "PostMigrate", "PostNetReceive", "PostReinitProperties",
+			"PostReloadConfig", "PostRename", "PostRepNotifies", "PostSaveRoot", "PostSerializeDefaultObject", "PostTransacted",
+			"PreDestroyFromReplication", "PreDuplicate", "PreEditChange", "PreEditUndo", "PreNetReceive", "PreSave",
+			"PreSaveRoot", "ProcessConsoleExec", "ProcessEvent", "RegenerateClass", "RegisterDependencies", "RegisterReplicationFragments",
+			"Rename", "ResolveSubobject", "Serialize", "SetNetPushIdDynamic", "ShutdownAfterError", "TagSubobjects",
+			"ThreadedPostLoadAssetRegistryTagsOverride", "ValidateGeneratedRepEnums", "WillNeverCacheCookedPlatformDataAgain",
+		};
+
+		/// <summary>
+		/// Owner virtual functions the runtime calls on the partials, and helpers commonly declared by partials that don't need to be called as overrides
+		/// </summary>
+		private static readonly HashSet<string> s_allowedOwnerVirtuals = new(StringComparer.Ordinal)
+		{
+			"BeginDestroy", "GetLifetimeReplicatedProps", "GetWorld",
+		};
+
+		/// <summary>
+		/// Find a function of the owner class at runtime: one of the partial, the owner class hierarchy, or another partial of it
+		/// </summary>
+		/// <param name="name">Name of the function</param>
+		/// <returns>The function or null if not found</returns>
+		private UhtFunction? FindOwnerFunction(string name)
+		{
+			if (FindEngineType(UhtFindOptions.Function | UhtFindOptions.SelfOnly, name) is UhtFunction function)
+			{
+				return function;
+			}
+			if (OwnerClass == null)
+			{
+				return null;
+			}
+			if (OwnerClass.FindEngineType(UhtFindOptions.Function, name) is UhtFunction ownerFunction)
+			{
+				return ownerFunction;
+			}
+
+			// Functions of partials are added to their owner class, so the partials of the owner and its base classes have them too
+			for (UhtClass? classObj = OwnerClass; classObj != null; classObj = classObj.SuperClass)
+			{
+				foreach (UhtPartial partial in classObj.GetModulePartials())
+				{
+					if (partial != this && partial.FindEngineType(UhtFindOptions.Function | UhtFindOptions.SelfOnly, name) is UhtFunction partialFunction)
+					{
+						return partialFunction;
+					}
+				}
+			}
+			return null;
+		}
+
+		private void ValidateProperties()
+		{
+			foreach (UhtProperty property in Properties)
+			{
+				if (property.PropertyFlags.HasAnyFlags(EPropertyFlags.RepNotify))
+				{
+					string name = property.RepNotifyName ?? String.Empty;
+					UhtClass.ValidateRepNotifyCallback(property, name, FindOwnerFunction(name));
+				}
+
+				if (property.PropertyFlags.HasAnyFlags(EPropertyFlags.BlueprintVisible))
+				{
+					if (property.MetaData.TryGetValue(UhtNames.BlueprintGetter, out string? getter) && getter.Length > 0)
+					{
+						UhtClass.ValidateBlueprintPopertyGetter(property, getter, FindOwnerFunction(getter));
+					}
+
+					if (!property.PropertyFlags.HasAnyFlags(EPropertyFlags.BlueprintReadOnly))
+					{
+						if (property.MetaData.TryGetValue(UhtNames.BlueprintSetter, out string? setter) && setter.Length > 0)
+						{
+							UhtClass.ValidateBlueprintPopertySetter(property, setter, FindOwnerFunction(setter));
+						}
+					}
+				}
+
+				// The owner class generates the native accessors and field notifications, and it doesn't for partial properties yet
+				if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.GetterSpecified | UhtPropertyExportFlags.GetterSpecifiedAuto | UhtPropertyExportFlags.SetterSpecified | UhtPropertyExportFlags.SetterSpecifiedAuto))
+				{
+					property.LogError($"Partial '{SourceName}' property '{property.SourceName}' can't specify Getter or Setter, partials don't support native property accessors");
+				}
+				if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.FieldNotify))
+				{
+					property.LogError($"Partial '{SourceName}' property '{property.SourceName}' can't be FieldNotify, partials don't support field notifications");
+				}
+			}
+		}
+
+		private static bool IsVirtualDeclaration(UhtDeclaration declaration)
+		{
+			return declaration.IsVirtual || declaration.Tokens.Any(x => x.IsIdentifier("override"));
+		}
+
+		/// <summary>
+		/// Partials are plain structs, so a function with the name of a virtual function of the owner doesn't override it. The runtime only
+		/// calls BeginDestroy and GetLifetimeReplicatedProps of partials; the owner has to override anything else and forward to the partial.
+		/// </summary>
+		private void ValidateOwnerVirtuals()
+		{
+			if (Declarations == null)
+			{
+				return;
+			}
+
+			foreach (UhtDeclaration declaration in Declarations)
+			{
+				string name = declaration.FunctionName;
+				if (declaration.Function != null || name.Length == 0 || s_allowedOwnerVirtuals.Contains(name))
+				{
+					continue;
+				}
+
+				// The owner, or the owner of an overridden partial, declaring the function too is taken as it forwarding to the partial
+				bool forwarded = false;
+				for (UhtPartial? partial = this; partial != null && !forwarded; partial = partial.BasePartial)
+				{
+					forwarded = partial.OwnerClass != null && partial.OwnerClass.TryGetDeclaration(name, out _);
+				}
+				if (forwarded)
+				{
+					continue;
+				}
+
+				string? virtualOwnerName = s_objectVirtuals.Contains(name) ? "UObject" : null;
+				for (UhtClass? classObj = OwnerClass; classObj != null && virtualOwnerName == null; classObj = classObj.SuperClass)
+				{
+					if (classObj.Declarations != null && classObj.Declarations.Any(x => x.FunctionName.Equals(name, StringComparison.Ordinal) && IsVirtualDeclaration(x)))
+					{
+						virtualOwnerName = classObj.SourceName;
+					}
+				}
+				if (virtualOwnerName != null)
+				{
+					this.LogError(declaration.Tokens[0].InputLine, $"Partial '{SourceName}' declares '{name}', which doesn't override the virtual function of '{virtualOwnerName}' and is never called by it. " +
+						$"Override '{name}' in '{OwnerClassName}' and forward to the partial with GetPartial<{SourceName}>()");
+				}
+			}
+		}
+
+		/// <summary>
+		/// The thunk of a function of a partial calls the implementation on the partial that declares the function, so an overriding partial only
+		/// replaces an implementation that is virtual there. Otherwise the overriding partial hides it and the thunk never calls it.
+		/// </summary>
+		private void ValidateBasePartialOverrides()
+		{
+			if (Declarations == null)
+			{
+				return;
+			}
+
+			foreach (UhtDeclaration declaration in Declarations)
+			{
+				string name = declaration.FunctionName;
+				if (declaration.Function != null || name.Length == 0)
+				{
+					continue;
+				}
+
+				for (UhtPartial? basePartial = BasePartial; basePartial != null; basePartial = basePartial.BasePartial)
+				{
+					UhtFunction? function = basePartial.Functions.FirstOrDefault(x => x.CppImplName == name || x.CppValidationImplName == name);
+					if (function == null)
+					{
+						continue;
+					}
+
+					// A missing implementation is reported by the function
+					List<UhtDeclaration> baseDeclarations = basePartial.Declarations?.Where(x => x.FunctionName.Equals(name, StringComparison.Ordinal)).ToList() ?? [];
+					if (baseDeclarations.Count > 0 && !baseDeclarations.Any(IsVirtualDeclaration))
+					{
+						this.LogError(declaration.Tokens[0].InputLine, $"Partial '{SourceName}' declares '{name}', which hides the non-virtual '{name}' of '{basePartial.SourceName}'. " +
+							$"The generated code of '{function.SourceName}' calls it on '{basePartial.SourceName}', so declare it virtual there");
+					}
+					break;
+				}
+			}
 		}
 
 		#endregion

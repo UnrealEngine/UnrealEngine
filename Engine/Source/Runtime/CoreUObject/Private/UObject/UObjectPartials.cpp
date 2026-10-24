@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UObject/UObjectPartials.h"
+#include "Algo/Sort.h"
+#include "Modules/ModuleManager.h"
 #include "UObject/Class.h"
 #include "UObject/UnrealType.h"
 
@@ -13,6 +15,22 @@ namespace UECodeGen_Private
 
 namespace UE::CoreUObject::Private
 {
+	// Find the partial of Class or one of its base classes that owns the given static PartialOffset member
+	static FPartialClass* FindPartialByOffsetPtr(const UClass& Class, const int32* PartialOffsetPtr)
+	{
+		for (const UClass* It = &Class; It; It = It->GetSuperClass())
+		{
+			for (FPartialClass* Partial = It->Partials; Partial; Partial = Partial->NextPartial)
+			{
+				if (Partial->PartialOffsetPtr == PartialOffsetPtr && !Partial->bOverridesBasePartial)
+				{
+					return Partial;
+				}
+			}
+		}
+		return nullptr;
+	}
+
 	void ConstructUClassPartials(UClass& Class)
 	{
 		if (!Class.HasAnyClassFlags(CLASS_Partial) || Class.PropertiesStartOffset < 0)
@@ -38,67 +56,70 @@ namespace UE::CoreUObject::Private
 
 		check(Class.HasAnyClassFlags(CLASS_Partial));
 
+		if (IsReloadActive())
+		{
+			UE_LOGF(LogClass, Error, "Class '%ls' has partials, which don't support hot reload or live coding reinstancing", *Class.GetName());
+		}
+
 		int32 PropertiesStartOffset = SuperClass->PropertiesStartOffset;
 		int16 MemoryMinAlignment = FMath::Max(Class.MinAlignment, SuperClass->MinAlignment);
 
 		// Calculated needed size based on partials size and alignments
+		// Every partial gets memory, not just the ones with reflected properties, since native members, vtable pointers and
+		// interfaces live in it too. Empty partials report a size of zero. Overriding partials live in the memory of the partial they override.
 		int32 NeededSize = 0;
+		int32 PartialsAlignment = MemoryMinAlignment;
 		for (FPartialClass* It = FirstPartial; It ; It = It->NextPartial)
 		{
-#if UE_WITH_CONSTINIT_UOBJECT
-			if (It->FirstProperty)
+			if (It->bOverridesBasePartial)
 			{
-				NeededSize = Align(NeededSize, It->Alignment);
-				NeededSize += It->Size;
+				continue;
 			}
-#else
-			if (It->NumProperties)
-			{
-				NeededSize = Align(NeededSize, It->Alignment);
-				NeededSize += It->Size;
-			}
-#endif
+			NeededSize = Align(NeededSize, It->Alignment);
+			NeededSize += It->Size;
+			PartialsAlignment = FMath::Max(PartialsAlignment, (int32)It->Alignment);
 		}
-		// PropertiesStartOffset must take alignment of data stored after current partials in to account
-		PropertiesStartOffset = -Align(-PropertiesStartOffset + NeededSize, MemoryMinAlignment);
+		// A negative PropertiesStartOffset is what marks the class and the classes derived from it as having partials, so reserve
+		// a minimal slot when the hierarchy only has empty partials
+		if (PropertiesStartOffset == 0 && NeededSize == 0)
+		{
+			NeededSize = 1;
+		}
+		// PropertiesStartOffset must take alignment of data stored after current partials in to account. Aligning it to the largest
+		// partial alignment too places the partials below the same way NeededSize was computed, so they end before the base class's partials
+		PropertiesStartOffset = -Align(-PropertiesStartOffset + NeededSize, PartialsAlignment);
 
 
 
 		// Create the properties/functions of partials
 
+		// Partial properties go after the class's own properties, ordered by partial name instead of the layout order.
+		// Replication indices follow the property order, and UHT doesn't know the partial alignments when it generates ENetFields_Private.
+		FField* OwnerProperties = Class.ChildProperties;
+		Class.ChildProperties = nullptr;
+		TArray<FPartialClass*, TInlineAllocator<16>> PartialsByName;
+
 		int32 PartialOffset = PropertiesStartOffset;
 
 		for (FPartialClass* It = FirstPartial; It ; It = It->NextPartial)
 		{
-			PartialOffset = Align(PartialOffset, It->Alignment);
-			It->PartialOffset = PartialOffset;
-			*It->PartialOffsetPtr = PartialOffset;
+			PartialsByName.Add(It);
 
-#if UE_WITH_CONSTINIT_UOBJECT
-			if (It->FirstProperty)
+			if (It->bOverridesBasePartial)
 			{
-				FProperty* LastProperty = nullptr;
-				for (FProperty* P = It->FirstProperty; P; P = (FProperty*)(P->Next))
-				{
-					UEProperty_Private::FProperty_DoNotUse::Unsafe_AlterOffset(*P, PartialOffset + P->GetOffset_ForInternal());
-					LastProperty = P;
-				}
-				LastProperty->Next = Class.ChildProperties;
-				Class.ChildProperties = It->FirstProperty;
+				// The overriding partial inherits the static PartialOffset member of the partial it derives from
+				It->OverriddenPartial = FindPartialByOffsetPtr(*SuperClass, It->PartialOffsetPtr);
+				checkf(It->OverriddenPartial, TEXT("Partial '%s' of class '%s' overrides a partial that no base class has"), It->Name, *Class.GetName());
+				It->OverriddenPartial->bIsOverridden = true;
+				It->PartialOffset = It->OverriddenPartial->PartialOffset;
+			}
+			else
+			{
+				PartialOffset = Align(PartialOffset, It->Alignment);
+				It->PartialOffset = PartialOffset;
+				*It->PartialOffsetPtr = PartialOffset;
 				PartialOffset += It->Size;
 			}
-#else
-			if (int32 NumProperties = It->NumProperties)
-			{
-				const UECodeGen_Private::FPropertyParamsBase* const* PropertyArray = It->Properties + NumProperties;
-				while (PropertyArray > It->Properties)
-				{
-					FProperty* Property = UECodeGen_Private::ConstructFProperty(&Class, PropertyArray, NumProperties);
-					UEProperty_Private::FProperty_DoNotUse::Unsafe_AlterOffset(*Property, PartialOffset + Property->GetOffset_ForInternal());
-				}
-				PartialOffset += It->Size;
-			}
-#endif
 
 #if UE_WITH_CONSTINIT_UOBJECT
 			if (It->FirstChild)
@@ -115,8 +136,11 @@ namespace UE::CoreUObject::Private
 #else
 			if (It->NumFunctions > 0)
 			{
-				const UE::CodeGen::FClassNativeFunction* NativeFuncs = static_cast<const UE::CodeGen::FClassNativeFunction*>(It->NativeFunctions);
-				FNativeFunctionRegistrar::RegisterFunctions(&Class, MakeConstArrayView(NativeFuncs, It->NumFunctions));
+				if (It->NumNativeFunctions > 0)
+				{
+					const UE::CodeGen::FClassNativeFunction* NativeFuncs = static_cast<const UE::CodeGen::FClassNativeFunction*>(It->NativeFunctions);
+					FNativeFunctionRegistrar::RegisterFunctions(&Class, MakeConstArrayView(NativeFuncs, It->NumNativeFunctions));
+				}
 
 				// Hook up functions 
 				for (int32 FuncIdx = 0; FuncIdx < It->NumFunctions; ++FuncIdx)
@@ -133,7 +157,48 @@ namespace UE::CoreUObject::Private
 #endif
 		}
 
+		// Prepend the properties in reverse name order so they end up in name order
+		Algo::Sort(PartialsByName, [](const FPartialClass* A, const FPartialClass* B) { return FCString::Strcmp(A->Name, B->Name) > 0; });
+		for (FPartialClass* It : PartialsByName)
+		{
+#if UE_WITH_CONSTINIT_UOBJECT
+			if (It->FirstProperty)
+			{
+				FProperty* LastProperty = nullptr;
+				for (FProperty* P = It->FirstProperty; P; P = (FProperty*)(P->Next))
+				{
+					UEProperty_Private::FProperty_DoNotUse::Unsafe_AlterOffset(*P, It->PartialOffset + P->GetOffset_ForInternal());
+					LastProperty = P;
+				}
+				LastProperty->Next = Class.ChildProperties;
+				Class.ChildProperties = It->FirstProperty;
+			}
+#else
+			if (int32 NumProperties = It->NumProperties)
+			{
+				const UECodeGen_Private::FPropertyParamsBase* const* PropertyArray = It->Properties + NumProperties;
+				while (PropertyArray > It->Properties)
+				{
+					FProperty* Property = UECodeGen_Private::ConstructFProperty(&Class, PropertyArray, NumProperties);
+					UEProperty_Private::FProperty_DoNotUse::Unsafe_AlterOffset(*Property, It->PartialOffset + Property->GetOffset_ForInternal());
+				}
+			}
+#endif
+		}
+
+		if (OwnerProperties)
+		{
+			FField* LastOwnerProperty = OwnerProperties;
+			while (LastOwnerProperty->Next)
+			{
+				LastOwnerProperty = LastOwnerProperty->Next;
+			}
+			LastOwnerProperty->Next = Class.ChildProperties;
+			Class.ChildProperties = OwnerProperties;
+		}
+
 		check(((-PropertiesStartOffset) % Class.MinAlignment) == 0);
+		check(PartialOffset <= SuperClass->PropertiesStartOffset);
 
 		Class.SetPropertiesSize(Class.GetPropertiesSize() - PropertiesStartOffset);
 		Class.PropertiesStartOffset = PropertiesStartOffset;
@@ -144,6 +209,22 @@ namespace UE::CoreUObject::Private
 
 	void FPartialClass::LinkToClass(UClass& PartialClass)
 	{
+		// The layout of a constructed class is final, so a partial registered after that (from a module loaded after the module of
+		// its class, or by a reload) would have no memory in objects of the class. Its zero PartialOffset would make GetPartial<>()
+		// return the object header, so it's left unlinked
+		if (PartialClass.HasAnyClassFlags(CLASS_Constructed))
+		{
+			if (IsReloadActive())
+			{
+				UE_LOGF(LogClass, Error, "Class '%ls' has partials, which don't support hot reload or live coding reinstancing", *PartialClass.GetName());
+			}
+			else
+			{
+				checkf(false, TEXT("Partial '%s' was registered after its class '%s' was constructed, so objects of the class have no memory for it. Move the partial to the module of its class"), Name, *PartialClass.GetName());
+			}
+			return;
+		}
+
 		// Sort in partials based on alignment first and then name
 		FPartialClass* PrevPartial = nullptr;
 		for (FPartialClass* It = PartialClass.Partials; It; It = It->NextPartial)
@@ -168,65 +249,137 @@ namespace UE::CoreUObject::Private
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	// Classes derived at runtime from a partial class (e.g. Blueprint generated classes) don't have CLASS_Partial but inherit the partial memory
-	static bool HasPartials(const UClass& Class)
+	void AddPartialInterfaces(UClass& Class)
 	{
-		return Class.HasAnyClassFlags(CLASS_Partial) || Class.GetPropertiesStartOffset() < 0;
+		for (const FPartialClass* It = Class.Partials; It; It = It->NextPartial)
+		{
+			for (int32 Index = 0; Index < It->NumInterfaces; ++Index)
+			{
+				check(It->PartialOffset != MAX_int32);
+#if UE_WITH_CONSTINIT_UOBJECT
+				const UE::CodeGen::ConstInit::FClassImplementedInterface& Interface = It->Interfaces[Index];
+				Class.Interfaces.Emplace((UClass*)Interface.Class, It->PartialOffset + Interface.PointerOffset, false);
+#else
+				const UECodeGen_Private::FImplementedInterfaceParams& Interface = It->Interfaces[Index];
+				Class.Interfaces.Emplace(Interface.ClassFunc(ETypeConstructPhase::Outer), It->PartialOffset + Interface.Offset, false);
+#endif
+			}
+		}
+	}
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	// Find the partial that lives in Partial's memory in objects of ObjectClass: the override of the most derived class that has one, or Partial itself.
+	// OwnerClass is the class that Partial belongs to.
+	static const FPartialClass& FindMostDerivedOverride(const UClass& ObjectClass, const UClass& OwnerClass, const FPartialClass& Partial)
+	{
+		if (Partial.bIsOverridden)
+		{
+			for (const UClass* Class = &ObjectClass; Class != &OwnerClass; Class = Class->GetSuperClass())
+			{
+				for (const FPartialClass* It = Class->Partials; It; It = It->NextPartial)
+				{
+					if (It->OverriddenPartial == &Partial)
+					{
+						return *It;
+					}
+				}
+			}
+		}
+		return Partial;
+	}
+
+	// The walks below stop at the first base class without partials. Classes derived at runtime from a partial class
+	// (e.g. Blueprint generated classes) have no partials of their own but inherit the partial memory, so they are walked through.
+	static void ConstructPartials(const UClass& ObjectClass, const UClass& Class, UObject* Obj)
+	{
+		if (Class.HasPartials())
+		{
+			ConstructPartials(ObjectClass, *Class.GetSuperClass(), Obj);
+			for (const FPartialClass* It = Class.Partials; It; It = It->NextPartial)
+			{
+				// Overriding partials are constructed in place of the partial they override
+				if (!It->bOverridesBasePartial)
+				{
+					check(It->PartialOffset != MAX_int32);
+					FindMostDerivedOverride(ObjectClass, Class, *It).Constructor((uint8*)Obj + It->PartialOffset); // Call partial constructor to initialize C++ objects
+				}
+			}
+		}
 	}
 
 	void ConstructPartials(const UClass& Class, UObject* Obj)
 	{
-		if (HasPartials(Class))
+		ConstructPartials(Class, Class, Obj);
+	}
+
+	static void BeginDestroyPartials(const UClass& ObjectClass, const UClass& Class, UObject* Obj)
+	{
+		if (Class.HasPartials())
 		{
-			ConstructPartials(*Class.GetSuperClass(), Obj);
-			for (FPartialClass* It = Class.Partials; It; It = It->NextPartial)
+			for (const FPartialClass* It = Class.Partials; It; It = It->NextPartial)
 			{
-				check(It->PartialOffset != MAX_int32);
-				It->Constructor((uint8*)Obj + It->PartialOffset); // Call partial constructor to initialize C++ objects
+				if (!It->bOverridesBasePartial)
+				{
+					if (FPartialBeginDestroyFunc* BeginDestroy = FindMostDerivedOverride(ObjectClass, Class, *It).BeginDestroy)
+					{
+						BeginDestroy((uint8*)Obj + It->PartialOffset);
+					}
+				}
 			}
+			BeginDestroyPartials(ObjectClass, *Class.GetSuperClass(), Obj);
 		}
 	}
 
 	void BeginDestroyPartials(const UClass& Class, UObject* Obj)
 	{
-		if (HasPartials(Class))
+		BeginDestroyPartials(Class, Class, Obj);
+	}
+
+	static void DestructPartials(const UClass& ObjectClass, const UClass& Class, UObject* Obj)
+	{
+		if (Class.HasPartials())
 		{
-			for (FPartialClass* It = Class.Partials; It; It = It->NextPartial)
+			for (const FPartialClass* It = Class.Partials; It; It = It->NextPartial)
 			{
-				if (It->BeginDestroy)
+				if (!It->bOverridesBasePartial)
 				{
-					It->BeginDestroy((uint8*)Obj + It->PartialOffset);
+					if (FPartialDestructorFunc* Destructor = FindMostDerivedOverride(ObjectClass, Class, *It).Destructor)
+					{
+						Destructor((uint8*)Obj + It->PartialOffset);
+					}
 				}
 			}
-			BeginDestroyPartials(*Class.GetSuperClass(), Obj);
+			DestructPartials(ObjectClass, *Class.GetSuperClass(), Obj);
 		}
 	}
 
 	void DestructPartials(const UClass& Class, UObject* Obj)
 	{
-		if (HasPartials(Class))
+		DestructPartials(Class, Class, Obj);
+	}
+
+	static void CallPartialsGetLifetimeReplicatedProps(const UClass& ObjectClass, const UClass& Class, UObject* Obj, TArray<FLifetimeProperty>& OutLifetimeProps)
+	{
+		if (Class.HasPartials())
 		{
-			for (FPartialClass* It = Class.Partials; It; It = It->NextPartial)
+			CallPartialsGetLifetimeReplicatedProps(ObjectClass, *Class.GetSuperClass(), Obj, OutLifetimeProps);
+			for (const FPartialClass* It = Class.Partials; It; It = It->NextPartial)
 			{
-				It->Destructor((uint8*)Obj + It->PartialOffset);
+				if (!It->bOverridesBasePartial)
+				{
+					if (FPartialGetLifetimeReplicatedPropsFunc* GetLifetimeReplicatedProps = FindMostDerivedOverride(ObjectClass, Class, *It).GetLifetimeReplicatedProps)
+					{
+						GetLifetimeReplicatedProps((uint8*)Obj + It->PartialOffset, OutLifetimeProps);
+					}
+				}
 			}
-			DestructPartials(*Class.GetSuperClass(), Obj);
 		}
 	}
 
 	void CallPartialsGetLifetimeReplicatedProps(const UClass& Class, UObject* Obj, TArray<FLifetimeProperty>& OutLifetimeProps)
 	{
-		if (HasPartials(Class))
-		{
-			CallPartialsGetLifetimeReplicatedProps(*Class.GetSuperClass(), Obj, OutLifetimeProps);
-			for (FPartialClass* It = Class.Partials; It; It = It->NextPartial)
-			{
-				if (It->GetLifetimeReplicatedProps)
-				{
-					It->GetLifetimeReplicatedProps((uint8*)Obj + It->PartialOffset, OutLifetimeProps);
-				}
-			}
-		}
+		CallPartialsGetLifetimeReplicatedProps(Class, Class, Obj, OutLifetimeProps);
 	}
 
 } // UE::CoreUObject::Private

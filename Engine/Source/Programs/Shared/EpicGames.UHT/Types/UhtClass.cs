@@ -6,6 +6,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Text;
 using System.Text.Json.Serialization;
+using System.Threading;
 using EpicGames.Core;
 using EpicGames.UHT.Parsers;
 using EpicGames.UHT.Tables;
@@ -677,6 +678,8 @@ namespace EpicGames.UHT.Types
 		private List<UhtClass>? _uniqueVerseInterfaces = null;
 		private UhtClass? _interfaceClass = null;
 		private UhtClass? _nativeInterfaceClass = null;
+		private static readonly Lock s_modulePartialsLock = new();
+		private List<UhtPartial>? _modulePartials = null;
 
 		/// <summary>
 		/// Construct a new instance of the class
@@ -698,6 +701,40 @@ namespace EpicGames.UHT.Types
 			ClassWithin = this;
 		}
 		#endregion
+
+		/// <summary>
+		/// Returns the partials of the class, which must be declared in the class's own module. Only valid once the bases are resolved.
+		/// </summary>
+		/// <returns>Partials sorted by name, the order their properties follow the class's own properties in</returns>
+		public IReadOnlyList<UhtPartial> GetModulePartials()
+		{
+			return ClassFlags.HasAnyFlags(EClassFlags.Partial) && _modulePartials != null ? _modulePartials : [];
+		}
+
+		/// <summary>
+		/// True if the class declares replicated properties itself, rather than only through its partials
+		/// </summary>
+		[JsonIgnore]
+		public bool HasOwnReplicatedProperties => Properties.Any(x => x.PropertyFlags.HasAnyFlags(EPropertyFlags.Net));
+
+		/// <summary>
+		/// Add a partial of the class, called by the partial when it resolves the class
+		/// </summary>
+		/// <param name="partial">Partial declared in the class's module</param>
+		internal void AddModulePartial(UhtPartial partial)
+		{
+			// Partials in other headers resolve concurrently
+			lock (s_modulePartialsLock)
+			{
+				_modulePartials ??= [];
+				int index = 0;
+				while (index < _modulePartials.Count && String.CompareOrdinal(_modulePartials[index].SourceName, partial.SourceName) < 0)
+				{
+					++index;
+				}
+				_modulePartials.Insert(index, partial);
+			}
+		}
 
 		/// <summary>
 		/// Add the given list of tokens as a possible declaration
@@ -1224,6 +1261,39 @@ namespace EpicGames.UHT.Types
 						if (function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.FieldNotify))
 						{
 							ClassExportFlags |= UhtClassExportFlags.HasFieldNotify;
+						}
+					}
+
+					// Replicated properties of partials are replicated as part of this class, so the class declares their net fields
+					if (!ClassExportFlags.HasAnyFlags(UhtClassExportFlags.SelfHasReplicatedProperties) && GetModulePartials().Any(x => x.NetProperties.Any()))
+					{
+						ClassExportFlags |= UhtClassExportFlags.SelfHasReplicatedProperties;
+					}
+
+					// Config properties of partials are loaded as part of the owner class and the classes deriving from it.
+					// Partial properties aren't parsed yet when SetAndValidateConfigName runs, so the flag is set here.
+					if (!ClassFlags.HasAnyFlags(EClassFlags.Config))
+					{
+						for (UhtClass? classObj = this; classObj != null; classObj = classObj.SuperClass)
+						{
+							if (classObj.GetModulePartials().Any(x => x.Properties.Any(p => p.PropertyFlags.HasAnyFlags(EPropertyFlags.Config))))
+							{
+								ClassFlags |= EClassFlags.Config;
+								break;
+							}
+						}
+
+						if (ClassFlags.HasAnyFlags(EClassFlags.Config) && Config.Length == 0)
+						{
+							for (UhtClass? superClass = SuperClass; superClass != null && Config.Length == 0; superClass = superClass.SuperClass)
+							{
+								Config = superClass.Config;
+							}
+							if (Config.Length == 0)
+							{
+								this.LogError("Classes with config / globalconfig member variables need to specify config file.");
+								Config = "Engine";
+							}
 						}
 					}
 
@@ -1858,6 +1928,11 @@ namespace EpicGames.UHT.Types
 
 			ValidateProperties();
 
+			if (ClassFlags.HasAnyFlags(EClassFlags.Partial))
+			{
+				ValidatePartialMemberNames();
+			}
+
 			// Perform any validation specific to the class type
 			switch (ClassType)
 			{
@@ -1954,9 +2029,11 @@ namespace EpicGames.UHT.Types
 
 					if (!ClassFlags.HasAnyFlags(EClassFlags.Interface))
 					{
+						// UObject::GetLifetimeReplicatedProps registers the replicated properties of partials, so only the class's own ones need a declaration
 						if (ClassExportFlags.HasAnyFlags(UhtClassExportFlags.SelfHasReplicatedProperties) &&
 							!ClassExportFlags.HasAnyFlags(UhtClassExportFlags.HasGetLifetimeReplicatedProps) &&
-							GeneratedCodeVersion != EGeneratedCodeVersion.V1)
+							GeneratedCodeVersion != EGeneratedCodeVersion.V1 &&
+							HasOwnReplicatedProperties)
 						{
 							this.LogError($"Class {SourceName} has Net flagged properties and should declare member function: void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override");
 						}
@@ -2031,7 +2108,7 @@ namespace EpicGames.UHT.Types
 			return options |= UhtValidationOptions.Shadowing | UhtValidationOptions.Deprecated;
 		}
 
-		static void ValidateBlueprintPopertyGetter(UhtProperty property, string functionName, UhtFunction? targetFunction)
+		internal static void ValidateBlueprintPopertyGetter(UhtProperty property, string functionName, UhtFunction? targetFunction)
 		{
 			if (targetFunction == null)
 			{
@@ -2061,7 +2138,7 @@ namespace EpicGames.UHT.Types
 			}
 		}
 
-		static void ValidateBlueprintPopertySetter(UhtProperty property, string functionName, UhtFunction? targetFunction)
+		internal static void ValidateBlueprintPopertySetter(UhtProperty property, string functionName, UhtFunction? targetFunction)
 		{
 			if (targetFunction == null)
 			{
@@ -2095,7 +2172,7 @@ namespace EpicGames.UHT.Types
 			}
 		}
 
-		static void ValidateRepNotifyCallback(UhtProperty property, string functionName, UhtFunction? targetFunction)
+		internal static void ValidateRepNotifyCallback(UhtProperty property, string functionName, UhtFunction? targetFunction)
 		{
 			if (targetFunction == null)
 			{
@@ -2141,6 +2218,75 @@ namespace EpicGames.UHT.Types
 					targetFunction.LogError($"Replication notification function '{targetFunction.SourceName}' second (optional) parameter must be of type 'const TArray<uint8>&'.");
 				}
 			}
+		}
+
+		/// <summary>
+		/// The runtime adds the properties and functions of partials to their owner class, so their names must be unique across the class
+		/// hierarchy and all of its partials. The shadowing checks already cover the members of the classes themselves.
+		/// </summary>
+		private void ValidatePartialMemberNames()
+		{
+			bool superHasPartials = SuperClass != null && SuperClass.ClassFlags.HasAnyFlags(EClassFlags.Partial);
+			if (superHasPartials)
+			{
+				foreach (UhtType member in GetPartialMemberNameCandidates(this))
+				{
+					if (FindSuperPartialMember(member.EngineName) is UhtType existing)
+					{
+						LogPartialMemberNameClash(member, existing);
+					}
+				}
+			}
+
+			IReadOnlyList<UhtPartial> partials = GetModulePartials();
+			for (int index = 0; index < partials.Count; ++index)
+			{
+				foreach (UhtType member in GetPartialMemberNameCandidates(partials[index]))
+				{
+					UhtType? existing = FindEngineType(UhtFindOptions.PropertyOrFunction | UhtFindOptions.SelfAndParentsOnly, member.EngineName);
+
+					// Only check against the partials before this one, so a clash between two partials of the class is reported once
+					for (int otherIndex = 0; existing == null && otherIndex < index; ++otherIndex)
+					{
+						existing = partials[otherIndex].FindEngineType(UhtFindOptions.PropertyOrFunction | UhtFindOptions.SelfOnly, member.EngineName);
+					}
+					if (existing == null && superHasPartials)
+					{
+						existing = FindSuperPartialMember(member.EngineName);
+					}
+					if (existing != null)
+					{
+						LogPartialMemberNameClash(member, existing);
+					}
+				}
+			}
+		}
+
+		private static IEnumerable<UhtType> GetPartialMemberNameCandidates(UhtStruct structObj)
+		{
+			return structObj.Properties.Cast<UhtType>().Concat(structObj.Functions);
+		}
+
+		private UhtType? FindSuperPartialMember(string name)
+		{
+			// The partial flag is inherited, so a class without it has no partials in its hierarchy
+			for (UhtClass? superClass = SuperClass; superClass != null && superClass.ClassFlags.HasAnyFlags(EClassFlags.Partial); superClass = superClass.SuperClass)
+			{
+				foreach (UhtPartial partial in superClass.GetModulePartials())
+				{
+					if (partial.FindEngineType(UhtFindOptions.PropertyOrFunction | UhtFindOptions.SelfOnly, name) is UhtType existing)
+					{
+						return existing;
+					}
+				}
+			}
+			return null;
+		}
+
+		private static void LogPartialMemberNameClash(UhtType member, UhtType existing)
+		{
+			member.LogError($"'{member.SourceName}' in '{member.Outer?.SourceName}' has the same name as '{existing.SourceName}' in '{existing.Outer?.SourceName}'. " +
+				"The members of partials are added to their owner class, so their names must be unique across the class hierarchy and its partials");
 		}
 
 		void ValidateProperties()

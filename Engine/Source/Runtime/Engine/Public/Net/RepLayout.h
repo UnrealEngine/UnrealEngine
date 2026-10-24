@@ -392,7 +392,7 @@ public:
 	{
 	}
 
-	~FRepStateStaticBuffer();
+	ENGINE_API ~FRepStateStaticBuffer();
 
 	uint8* GetData()
 	{
@@ -1206,7 +1206,7 @@ public:
 	 *
 	 * @param Source	Memory buffer storing object property data.
 	 */
-	FRepStateStaticBuffer CreateShadowBuffer(const FConstRepObjectDataBuffer Source) const;
+	ENGINE_API FRepStateStaticBuffer CreateShadowBuffer(const FConstRepObjectDataBuffer Source) const;
 
 	/**
 	 * Creates and initializes a new FReplicationChangelistMgr.

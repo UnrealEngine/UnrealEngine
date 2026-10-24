@@ -1185,9 +1185,10 @@ void UObject::BeginDestroy()
 
 	// Aborted construction rolled back partial initialization, even when the constructor completed.
 	// The UObject vtable persists in open memory, so GC can still dispatch here on the aborted object.
-	if (!HasAnyInternalFlags(EInternalObjectFlags::AutoRTFMConstructionAborted))
+	const UClass* Class = GetClass();
+	if (Class->HasPartials() && !HasAnyInternalFlags(EInternalObjectFlags::AutoRTFMConstructionAborted))
 	{
-		UE::CoreUObject::Private::BeginDestroyPartials(*GetClass(), this);
+		UE::CoreUObject::Private::BeginDestroyPartials(*Class, this);
 	}
 
 	// Remove from linker's export table before unhashing the object.
@@ -1218,7 +1219,7 @@ void UObject::FinishDestroy()
 
 	UClass* Class = GetClass();
 	// Do not destruct partial members whose construction was rolled back by AutoRTFM.
-	if (Class->GetPropertiesStartOffset() && !HasAnyInternalFlags(EInternalObjectFlags::AutoRTFMConstructionAborted))
+	if (Class->HasPartials() && !HasAnyInternalFlags(EInternalObjectFlags::AutoRTFMConstructionAborted))
 	{
 		UE::CoreUObject::Private::DestructPartials(*Class, this);
 	}
@@ -5961,7 +5962,13 @@ void UObject::AbortInsideMemberFunction() const
 /** Returns properties that are replicated for the lifetime of the actor channel */
 void UObject::GetLifetimeReplicatedProps( TArray< class FLifetimeProperty > & OutLifetimeProps ) const
 {
-
+	// Partials can't override virtual functions of their owner, so the root implementation collects their replicated properties.
+	// Classes that don't call Super::GetLifetimeReplicatedProps won't replicate the properties of their partials.
+	const UClass* Class = GetClass();
+	if (Class->HasPartials())
+	{
+		UE::CoreUObject::Private::CallPartialsGetLifetimeReplicatedProps(*Class, const_cast<UObject*>(this), OutLifetimeProps);
+	}
 }
 
 /** Called when this object begins replicating to initialize the state of custom property conditions */

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "TestHarness.h"
+#include "TestMacros/Assertions.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectPartials.h"
@@ -10,6 +11,9 @@
 #include "Serialization/MemoryReader.h"
 #include "Serialization/ObjectAndNameAsStringProxyArchive.h"
 #include "Misc/ScopeExit.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Misc/OutputDeviceNull.h"
+#include "UObject/UnrealType.h"
 
 // Tags a test as allowed to fail in constinit builds, for known gaps that only exist with constinit UObjects
 #if UE_WITH_CONSTINIT_UOBJECT
@@ -680,6 +684,30 @@ TEST_CASE("Partials ObjectDuplication", "[CoreUObject][Partials][UHT]")
 	FTestObjectPartial& DupPartial = DuplicatedObj->GetPartial<FTestObjectPartial>();
 	DupPartial.PartialValue = SourcePartial.PartialValue;
 	DupPartial.PartialString = SourcePartial.PartialString;
+
+	SECTION("DuplicateObject copies partial properties")
+	{
+		SourcePartial.PartialArray = { 7, 8 };
+		SourceObj->GetPartial<FSecondObjectPartial>().PartialFloat = 2.5f;
+
+		UTestPartialObject* Copy = DuplicateObject<UTestPartialObject>(SourceObj, GetTransientPackage(), "DuplicateObjectCopy");
+		REQUIRE(Copy != nullptr);
+		CHECK(Copy != SourceObj);
+		CHECK(Copy->NativeValue == 12345);
+
+		FTestObjectPartial& CopyPartial = Copy->GetPartial<FTestObjectPartial>();
+		CHECK(&CopyPartial.GetOwner() == Copy);
+		CHECK(CopyPartial.PartialValue == 99999);
+		CHECK(CopyPartial.PartialString == TEXT("DuplicationTest"));
+		CHECK(CopyPartial.PartialArray == TArray<int32>{ 7, 8 });
+		CHECK(Copy->GetPartial<FSecondObjectPartial>().PartialFloat == 2.5f);
+
+		// The copy owns its own partial memory
+		CopyPartial.PartialValue = 1;
+		CHECK(SourcePartial.PartialValue == 99999);
+	}
+
+	CollectGarbage(RF_NoFlags);
 }
 
 TEST_CASE("Partials InheritanceWithoutPartialAttribute", "[CoreUObject][Partials][UHT]")
@@ -944,10 +972,10 @@ TEST_CASE("Partials NonPublicMembers", "[CoreUObject][Partials][UHT]")
 	}
 }
 
-// Bitfield bools in partials get the wrong offset with constinit UObjects: FBoolProperty::LinkInternal recomputes
-// the offset from SetBit relative to the partial and drops the partial offset added by ConstructUClassPartials.
-// Without constinit the offset is computed once in the FBoolProperty constructor, before the partial offset is added.
-TEST_CASE("Partials BitfieldBool", "[CoreUObject][Partials][UHT]" UE_WITH_CONSTINIT_UOBJECT_MAYFAIL_TAG)
+// With constinit UObjects FBoolProperty::LinkInternal computes a bitfield's offset from SetBit, which is relative to
+// the struct holding the bitfield, so it must be added to the partial offset that ConstructUClassPartials put in place.
+// Native bools already have their offset at compile time and must keep the partial offset as well.
+TEST_CASE("Partials BitfieldBool", "[CoreUObject][Partials][UHT]")
 {
 	UTestPartialObject* TestObj = NewObject<UTestPartialObject>();
 	FTestAccessPartial& Partial = TestObj->GetPartial<FTestAccessPartial>();
@@ -961,6 +989,163 @@ TEST_CASE("Partials BitfieldBool", "[CoreUObject][Partials][UHT]" UE_WITH_CONSTI
 	CHECK(Partial.GetPrivateValue() == 11);
 	BitProp->SetPropertyValue_InContainer(TestObj, true);
 	CHECK(Partial.GetPrivateBitfield());
+
+	FSecondObjectPartial& SecondPartial = TestObj->GetPartial<FSecondObjectPartial>();
+	FBoolProperty* NativeBoolProp = CastField<FBoolProperty>(TestObj->GetClass()->FindPropertyByName(FName("bPartialBool")));
+	REQUIRE(NativeBoolProp != nullptr);
+	CHECK(NativeBoolProp->IsNativeBool());
+	CHECK(NativeBoolProp->ContainerPtrToValuePtr<void>(TestObj) == &SecondPartial.bPartialBool);
+	CHECK(NativeBoolProp->GetPropertyValue_InContainer(TestObj));
+	NativeBoolProp->SetPropertyValue_InContainer(TestObj, false);
+	CHECK(!SecondPartial.bPartialBool);
+	CHECK(SecondPartial.PartialFloat == 3.14f);
+	NativeBoolProp->SetPropertyValue_InContainer(TestObj, true);
+	CHECK(SecondPartial.bPartialBool);
+}
+
+namespace UE::PartialTests::Private
+{
+	struct FNativeBool
+	{
+		const TCHAR* Name;
+		TFunction<bool()> Get;
+		bool bInitial;
+	};
+
+	// Flips every bool property of the object through reflection, one at a time, and checks that exactly the matching native member changed
+	void CheckBoolProperties(UObject* Obj, const TArray<FNativeBool>& NativeBools, TFunctionRef<void()> CheckOtherValues)
+	{
+		int32 NumBoolProperties = 0;
+		for (TFieldIterator<FBoolProperty> It(Obj->GetClass()); It; ++It)
+		{
+			++NumBoolProperties;
+		}
+		CHECK(NumBoolProperties == NativeBools.Num());
+
+		for (const FNativeBool& Flipped : NativeBools)
+		{
+			INFO("Flipping " << FString(Flipped.Name));
+			FBoolProperty* Prop = CastField<FBoolProperty>(Obj->GetClass()->FindPropertyByName(FName(Flipped.Name)));
+			REQUIRE(Prop != nullptr);
+			CHECK(Prop->GetPropertyValue_InContainer(Obj) == Flipped.bInitial);
+
+			Prop->SetPropertyValue_InContainer(Obj, !Flipped.bInitial);
+			for (const FNativeBool& Other : NativeBools)
+			{
+				INFO("Reading " << FString(Other.Name));
+				const bool bExpected = (&Other == &Flipped) ? !Other.bInitial : Other.bInitial;
+				CHECK(Other.Get() == bExpected);
+				FBoolProperty* OtherProp = CastField<FBoolProperty>(Obj->GetClass()->FindPropertyByName(FName(Other.Name)));
+				REQUIRE(OtherProp != nullptr);
+				CHECK(OtherProp->GetPropertyValue_InContainer(Obj) == bExpected);
+			}
+			CheckOtherValues();
+
+			Prop->SetPropertyValue_InContainer(Obj, Flipped.bInitial);
+			CHECK(Flipped.Get() == Flipped.bInitial);
+		}
+	}
+}
+
+TEST_CASE("Partials BitfieldBool spanning bytes", "[CoreUObject][Partials][UHT]")
+{
+	using namespace UE::PartialTests::Private;
+
+	UDerivedBitfieldPartialObject* Obj = NewObject<UDerivedBitfieldPartialObject>();
+	FBitfieldPartial& Partial = Obj->GetPartial<FBitfieldPartial>();
+	FBitfieldOtherPartial& Other = Obj->GetPartial<FBitfieldOtherPartial>();
+	FDerivedBitfieldPartial& Derived = Obj->GetPartial<FDerivedBitfieldPartial>();
+
+	TArray<FNativeBool> NativeBools =
+	{
+		{ TEXT("bOwnerBitA"), [Obj] { return !!Obj->bOwnerBitA; }, true },
+		{ TEXT("bOwnerBitB"), [Obj] { return !!Obj->bOwnerBitB; }, false },
+		{ TEXT("bDerivedOwnerBit"), [Obj] { return !!Obj->bDerivedOwnerBit; }, false },
+		{ TEXT("bBit0"), [&Partial] { return !!Partial.bBit0; }, true },
+		{ TEXT("bBit1"), [&Partial] { return !!Partial.bBit1; }, false },
+		{ TEXT("bBit2"), [&Partial] { return !!Partial.bBit2; }, true },
+		{ TEXT("bBit3"), [&Partial] { return !!Partial.bBit3; }, false },
+		{ TEXT("bBit4"), [&Partial] { return !!Partial.bBit4; }, true },
+		{ TEXT("bBit5"), [&Partial] { return !!Partial.bBit5; }, false },
+		{ TEXT("bBit6"), [&Partial] { return !!Partial.bBit6; }, true },
+		{ TEXT("bBit7"), [&Partial] { return !!Partial.bBit7; }, false },
+		{ TEXT("bBit8"), [&Partial] { return !!Partial.bBit8; }, true },
+		{ TEXT("bBit9"), [&Partial] { return !!Partial.bBit9; }, false },
+		{ TEXT("bNativeBool"), [&Partial] { return Partial.bNativeBool; }, true },
+		{ TEXT("bOtherNativeBool"), [&Other] { return Other.bOtherNativeBool; }, false },
+		{ TEXT("bOtherBit"), [&Other] { return !!Other.bOtherBit; }, true },
+		{ TEXT("bDerivedBit"), [&Derived] { return !!Derived.bDerivedBit; }, true },
+		{ TEXT("bDerivedNativeBool"), [&Derived] { return Derived.bDerivedNativeBool; }, true },
+	};
+
+	SECTION("Bool properties point into the partial that holds them")
+	{
+		auto ValuePtr = [Obj](const TCHAR* Name) -> const void*
+		{
+			FProperty* Prop = Obj->GetClass()->FindPropertyByName(FName(Name));
+			return Prop ? Prop->ContainerPtrToValuePtr<void>(Obj) : nullptr;
+		};
+		auto IsInside = [](const void* Ptr, const void* Start, SIZE_T Size)
+		{
+			return (const uint8*)Ptr >= (const uint8*)Start && (const uint8*)Ptr < (const uint8*)Start + Size;
+		};
+
+		CHECK(ValuePtr(TEXT("bNativeBool")) == &Partial.bNativeBool);
+		CHECK(ValuePtr(TEXT("bOtherNativeBool")) == &Other.bOtherNativeBool);
+		CHECK(ValuePtr(TEXT("bDerivedNativeBool")) == &Derived.bDerivedNativeBool);
+		for (const TCHAR* Name : { TEXT("bBit0"), TEXT("bBit7"), TEXT("bBit8"), TEXT("bBit9") })
+		{
+			INFO(FString(Name));
+			CHECK(IsInside(ValuePtr(Name), &Partial, sizeof(FBitfieldPartial)));
+		}
+		CHECK(IsInside(ValuePtr(TEXT("bOtherBit")), &Other, sizeof(FBitfieldOtherPartial)));
+		CHECK(IsInside(ValuePtr(TEXT("bDerivedBit")), &Derived, sizeof(FDerivedBitfieldPartial)));
+		CHECK(IsInside(ValuePtr(TEXT("bOwnerBitA")), Obj, sizeof(UDerivedBitfieldPartialObject)));
+		CHECK(IsInside(ValuePtr(TEXT("bDerivedOwnerBit")), Obj, sizeof(UDerivedBitfieldPartialObject)));
+		CHECK(ValuePtr(TEXT("bBit0")) != ValuePtr(TEXT("bBit8")));
+	}
+
+	SECTION("Each bool property changes only its own native member")
+	{
+		CheckBoolProperties(Obj, NativeBools, [Obj, &Partial]
+		{
+			CHECK(Obj->OwnerValue == 21);
+			CHECK(Partial.ValueBefore == 31);
+			CHECK(Partial.ValueAfter == 32);
+		});
+	}
+
+	SECTION("Base class without the derived partial")
+	{
+		UBitfieldPartialObject* BaseObj = NewObject<UBitfieldPartialObject>();
+		FBitfieldPartial& BasePartial = BaseObj->GetPartial<FBitfieldPartial>();
+		FBitfieldOtherPartial& BaseOther = BaseObj->GetPartial<FBitfieldOtherPartial>();
+
+		TArray<FNativeBool> BaseBools =
+		{
+			{ TEXT("bOwnerBitA"), [BaseObj] { return !!BaseObj->bOwnerBitA; }, true },
+			{ TEXT("bOwnerBitB"), [BaseObj] { return !!BaseObj->bOwnerBitB; }, false },
+			{ TEXT("bBit0"), [&BasePartial] { return !!BasePartial.bBit0; }, true },
+			{ TEXT("bBit1"), [&BasePartial] { return !!BasePartial.bBit1; }, false },
+			{ TEXT("bBit2"), [&BasePartial] { return !!BasePartial.bBit2; }, true },
+			{ TEXT("bBit3"), [&BasePartial] { return !!BasePartial.bBit3; }, false },
+			{ TEXT("bBit4"), [&BasePartial] { return !!BasePartial.bBit4; }, true },
+			{ TEXT("bBit5"), [&BasePartial] { return !!BasePartial.bBit5; }, false },
+			{ TEXT("bBit6"), [&BasePartial] { return !!BasePartial.bBit6; }, true },
+			{ TEXT("bBit7"), [&BasePartial] { return !!BasePartial.bBit7; }, false },
+			{ TEXT("bBit8"), [&BasePartial] { return !!BasePartial.bBit8; }, true },
+			{ TEXT("bBit9"), [&BasePartial] { return !!BasePartial.bBit9; }, false },
+			{ TEXT("bNativeBool"), [&BasePartial] { return BasePartial.bNativeBool; }, true },
+			{ TEXT("bOtherNativeBool"), [&BaseOther] { return BaseOther.bOtherNativeBool; }, false },
+			{ TEXT("bOtherBit"), [&BaseOther] { return !!BaseOther.bOtherBit; }, true },
+		};
+		CheckBoolProperties(BaseObj, BaseBools, [BaseObj, &BasePartial]
+		{
+			CHECK(BaseObj->OwnerValue == 21);
+			CHECK(BasePartial.ValueBefore == 31);
+			CHECK(BasePartial.ValueAfter == 32);
+		});
+	}
 }
 
 // ============================================================================
@@ -1260,4 +1445,901 @@ TEST_CASE("Partials RuntimeSubclass Alignment", "[CoreUObject][Partials]")
 		CHECK(FTestAccessPartial::GetBeginDestroyCount() == BeginDestroyCountBefore + 1);
 		CHECK(FTestAccessPartial::GetDestructCount() == DestructCountBefore + 1);
 	}
+}
+TEST_CASE("Partials NativeOnly Reservation", "[CoreUObject][Partials]")
+{
+	CollectGarbage(RF_NoFlags);
+
+	UNativeOnlyPartialObject* Obj = NewObject<UNativeOnlyPartialObject>();
+	FNativeOnlyPartial& Partial = Obj->GetPartial<FNativeOnlyPartial>();
+
+	// The partial must live in its own memory before the object, not on top of the object header
+	CHECK((uint8*)&Partial + sizeof(FNativeOnlyPartial) <= (uint8*)Obj);
+	CHECK(&Partial.GetOwner() == Obj);
+	CHECK(Partial.NativeA == 0x1111);
+	CHECK(Partial.NativeB == 0x2222);
+
+	Partial.NativeA = -1;
+	Partial.NativeB = -1;
+	CHECK(Obj->GetClass() == UNativeOnlyPartialObject::StaticClass());
+	CHECK(Obj->IsValidLowLevel());
+	CHECK(Obj->OwnerValue == 3);
+
+	CollectGarbage(RF_NoFlags);
+}
+
+TEST_CASE("Partials OverAligned", "[CoreUObject][Partials]")
+{
+	UClass* BaseClass = UAlignmentBasePartialObject::StaticClass();
+	UClass* DerivedClass = UAlignmentDerivedPartialObject::StaticClass();
+	const int32 PartialAlignment = (int32)alignof(FOverAlignedPartial);
+	REQUIRE(PartialAlignment > DerivedClass->GetMinAlignment()); // Otherwise this doesn't test anything
+
+	UAlignmentDerivedPartialObject* Obj = NewObject<UAlignmentDerivedPartialObject>();
+	FAlignmentBasePartial& BasePartial = Obj->GetPartial<FAlignmentBasePartial>();
+	FOverAlignedPartial& AlignedPartial = Obj->GetPartial<FOverAlignedPartial>();
+
+	// The partial block of the derived class starts aligned to its partials, so they're placed in front of the base class's partials
+	CHECK((-DerivedClass->GetPropertiesStartOffset()) % PartialAlignment == 0);
+	CHECK(DerivedClass->GetPropertiesStartOffset() <= BaseClass->GetPropertiesStartOffset() - (int32)sizeof(FOverAlignedPartial));
+	CHECK(((UPTRINT)Obj - (UPTRINT)&AlignedPartial) % PartialAlignment == 0);
+	CHECK((uint8*)&AlignedPartial + sizeof(FOverAlignedPartial) <= (uint8*)&BasePartial);
+
+	FMemory::Memset(AlignedPartial.Data, 0xff, sizeof(AlignedPartial.Data));
+	CHECK(BasePartial.BaseValue == 0x1234);
+	CHECK(Obj->OwnerValue == 4);
+	CHECK(&AlignedPartial.GetOwner() == Obj);
+	CHECK(&BasePartial.GetOwner() == Obj);
+	CHECK(Obj->IsValidLowLevel());
+}
+
+TEST_CASE("Partials Interfaces", "[CoreUObject][Partials][Interfaces]")
+{
+	CollectGarbage(RF_NoFlags);
+
+	UPartialInterfaceOwnerObject* Obj = NewObject<UPartialInterfaceOwnerObject>();
+	FTestInterfacePartial& Partial = Obj->GetPartial<FTestInterfacePartial>();
+	CHECK(Obj->OwnerValue == 7);
+	CHECK(Partial.InterfaceValue == 11);
+
+	SECTION("ImplementsInterface")
+	{
+		CHECK(Obj->GetClass()->ImplementsInterface(UTestPartialCallableInterface::StaticClass()));
+		CHECK(Obj->GetClass()->ImplementsInterface(UTestPartialEventInterface::StaticClass()));
+		CHECK(Obj->Implements<UTestPartialCallableInterface>());
+		CHECK(!UTestPartialObject::StaticClass()->ImplementsInterface(UTestPartialCallableInterface::StaticClass()));
+	}
+	SECTION("Cast to interface points into the partial")
+	{
+		ITestPartialCallableInterface* Callable = Cast<ITestPartialCallableInterface>(Obj);
+		ITestPartialEventInterface* Event = Cast<ITestPartialEventInterface>(Obj);
+		REQUIRE(Callable != nullptr);
+		REQUIRE(Event != nullptr);
+		CHECK(Callable == static_cast<ITestPartialCallableInterface*>(&Partial));
+		CHECK(Event == static_cast<ITestPartialEventInterface*>(&Partial));
+		CHECK(Obj->GetInterfaceAddress(UTestPartialCallableInterface::StaticClass()) == Callable);
+		CHECK(Obj->GetNativeInterfaceAddress(UTestPartialEventInterface::StaticClass()) == Event);
+
+		CHECK(Callable->GetPlainValue() == 11);
+		CHECK(Callable->GetCallableValue() == 12);
+
+		Partial.InterfaceValue = 20;
+		CHECK(Callable->GetPlainValue() == 20);
+	}
+	SECTION("Cast from interface back to the owner")
+	{
+		ITestPartialCallableInterface* Callable = Cast<ITestPartialCallableInterface>(Obj);
+		REQUIRE(Callable != nullptr);
+		CHECK(Cast<UObject>(Callable) == Obj);
+		CHECK(Cast<UPartialInterfaceOwnerObject>(Callable) == Obj);
+	}
+	SECTION("Execute_ on BlueprintNativeEvent")
+	{
+		CHECK(ITestPartialEventInterface::Execute_GetNativeEventValue(Obj) == 13);
+		Partial.InterfaceValue = 30;
+		CHECK(ITestPartialEventInterface::Execute_GetNativeEventValue(Obj) == 32);
+	}
+	SECTION("ProcessEvent on interface UFUNCTIONs")
+	{
+		struct FReturnParams
+		{
+			int32 ReturnValue = 0;
+		};
+
+		UFunction* CallableFunc = Obj->FindFunction(FName("GetCallableValue"));
+		REQUIRE(CallableFunc != nullptr);
+		CHECK(CallableFunc->GetOuterUClass() == UTestPartialCallableInterface::StaticClass());
+		FReturnParams CallableParams;
+		Obj->ProcessEvent(CallableFunc, &CallableParams);
+		CHECK(CallableParams.ReturnValue == 12);
+
+		UFunction* EventFunc = Obj->FindFunction(FName("GetNativeEventValue"));
+		REQUIRE(EventFunc != nullptr);
+		CHECK(EventFunc->GetOuterUClass() == UTestPartialEventInterface::StaticClass());
+		FReturnParams EventParams;
+		Obj->ProcessEvent(EventFunc, &EventParams);
+		CHECK(EventParams.ReturnValue == 13);
+	}
+	SECTION("TScriptInterface")
+	{
+		TScriptInterface<ITestPartialCallableInterface> Script(Obj);
+		CHECK(Script.GetObject() == Obj);
+		CHECK(Script.GetInterface() == static_cast<ITestPartialCallableInterface*>(&Partial));
+		CHECK(Script->GetCallableValue() == 12);
+
+		TScriptInterface<ITestPartialEventInterface> EventScript = Obj;
+		CHECK(EventScript.GetInterface() == static_cast<ITestPartialEventInterface*>(&Partial));
+		CHECK(ITestPartialEventInterface::Execute_GetNativeEventValue(EventScript.GetObject()) == 13);
+	}
+	SECTION("Subclass inherits the interfaces of the base class partial")
+	{
+		UDerivedPartialInterfaceOwnerObject* Derived = NewObject<UDerivedPartialInterfaceOwnerObject>();
+		FTestInterfacePartial& DerivedPartial = Derived->GetPartial<FTestInterfacePartial>();
+		CHECK(Derived->Implements<UTestPartialCallableInterface>());
+		CHECK(Cast<ITestPartialCallableInterface>(Derived) == static_cast<ITestPartialCallableInterface*>(&DerivedPartial));
+		CHECK(Cast<ITestPartialEventInterface>(Derived) == static_cast<ITestPartialEventInterface*>(&DerivedPartial));
+		CHECK(ITestPartialEventInterface::Execute_GetNativeEventValue(Derived) == 13);
+
+		struct FReturnParams
+		{
+			int32 ReturnValue = 0;
+		};
+		UFunction* CallableFunc = Derived->FindFunction(FName("GetCallableValue"));
+		REQUIRE(CallableFunc != nullptr);
+		FReturnParams Params;
+		Derived->ProcessEvent(CallableFunc, &Params);
+		CHECK(Params.ReturnValue == 12);
+	}
+
+	CollectGarbage(RF_NoFlags);
+}
+
+TEST_CASE("Partials Overrides", "[CoreUObject][Partials][Interfaces]")
+{
+	CollectGarbage(RF_NoFlags);
+
+	struct FReturnParams
+	{
+		int32 ReturnValue = 0;
+	};
+	auto CallUFunction = [](UObject* Obj, const TCHAR* Name)
+	{
+		UFunction* Func = Obj->FindFunction(FName(Name));
+		REQUIRE(Func != nullptr);
+		FReturnParams Params;
+		Obj->ProcessEvent(Func, &Params);
+		return Params.ReturnValue;
+	};
+
+	UOverridablePartialObject* BaseObj = NewObject<UOverridablePartialObject>();
+	UOverridingPartialObject* DerivedObj = NewObject<UOverridingPartialObject>();
+	UInheritedOverridePartialObject* InheritedObj = NewObject<UInheritedOverridePartialObject>();
+	UMoreDerivedOverridingPartialObject* MoreDerivedObj = NewObject<UMoreDerivedOverridingPartialObject>();
+
+	SECTION("Base class objects construct the base partial")
+	{
+		FOverridablePartial& Partial = BaseObj->GetPartial<FOverridablePartial>();
+		CHECK(Partial.GetKind() == 1);
+		CHECK(Partial.PartialValue == 10);
+		CHECK(Cast<ITestPartialCallableInterface>(BaseObj)->GetCallableValue() == 11);
+		CHECK(ITestPartialEventInterface::Execute_GetNativeEventValue(BaseObj) == 12);
+		CHECK(CallUFunction(BaseObj, TEXT("GetKindUFunction")) == 1);
+		CHECK(BaseObj->FindFunction(FName("GetOverridingValue")) == nullptr);
+	}
+	SECTION("Subclass objects construct the override in place of the base partial")
+	{
+		FOverridingPartial& Partial = DerivedObj->GetPartial<FOverridingPartial>();
+		CHECK(&DerivedObj->GetPartial<FOverridablePartial>() == &Partial);
+		CHECK(Partial.GetKind() == 2);
+		CHECK(DerivedObj->GetPartial<FOverridablePartial>().GetKind() == 2);
+		CHECK(&Partial.GetOwner() == DerivedObj);
+		CHECK(Partial.PartialValue == 10);
+		CHECK(Partial.GetPlainValue() == 210);
+
+		DerivedObj->DerivedOwnerValue = 300;
+		CHECK(Partial.GetPlainValue() == 310);
+	}
+	SECTION("Base class partial properties stay reachable through reflection")
+	{
+		FIntProperty* Prop = FindFProperty<FIntProperty>(UOverridingPartialObject::StaticClass(), TEXT("PartialValue"));
+		REQUIRE(Prop != nullptr);
+		CHECK(Prop->ContainerPtrToValuePtr<int32>(DerivedObj) == &DerivedObj->GetPartial<FOverridingPartial>().PartialValue);
+		Prop->SetPropertyValue_InContainer(DerivedObj, 20);
+		CHECK(DerivedObj->GetPartial<FOverridingPartial>().GetPlainValue() == 220);
+	}
+	SECTION("Regular partials of the subclass don't overlap the override")
+	{
+		const uint8* OverrideBegin = (const uint8*)&DerivedObj->GetPartial<FOverridingPartial>();
+		const uint8* OverrideEnd = OverrideBegin + sizeof(FOverridingPartial);
+		const uint8* Extra = (const uint8*)&DerivedObj->GetPartial<FOverridingObjectExtraPartial>();
+		CHECK((Extra + sizeof(FOverridingObjectExtraPartial) <= OverrideBegin || Extra >= OverrideEnd));
+		CHECK(Extra < (const uint8*)DerivedObj);
+		CHECK(DerivedObj->GetPartial<FOverridingObjectExtraPartial>().ExtraValue == 55);
+		CHECK(DerivedObj->DerivedOwnerValue == 200);
+		CHECK(DerivedObj->BaseOwnerValue == 100);
+	}
+	SECTION("Interfaces dispatch to the override")
+	{
+		FOverridingPartial& Partial = DerivedObj->GetPartial<FOverridingPartial>();
+		ITestPartialCallableInterface* Callable = Cast<ITestPartialCallableInterface>(DerivedObj);
+		REQUIRE(Callable != nullptr);
+		CHECK(Callable == static_cast<ITestPartialCallableInterface*>(&Partial));
+		CHECK(Callable->GetPlainValue() == 210);
+		CHECK(Callable->GetCallableValue() == 211);
+		CHECK(Cast<UOverridingPartialObject>(Callable) == DerivedObj);
+
+		CHECK(ITestPartialEventInterface::Execute_GetNativeEventValue(DerivedObj) == 212);
+		CHECK(CallUFunction(DerivedObj, TEXT("GetCallableValue")) == 211);
+		CHECK(CallUFunction(DerivedObj, TEXT("GetNativeEventValue")) == 212);
+
+		TScriptInterface<ITestPartialCallableInterface> Script(DerivedObj);
+		CHECK(Script.GetInterface() == Callable);
+		CHECK(Script->GetCallableValue() == 211);
+	}
+	SECTION("Virtual UFUNCTIONs dispatch to the native override in the overriding partial")
+	{
+		CHECK(CallUFunction(BaseObj, TEXT("GetVirtualUFunctionValue")) == 100);
+		CHECK(CallUFunction(DerivedObj, TEXT("GetVirtualUFunctionValue")) == 200);
+		CHECK(CallUFunction(InheritedObj, TEXT("GetVirtualUFunctionValue")) == 200);
+		CHECK(DerivedObj->FindFunction(FName("GetVirtualUFunctionValue")) == BaseObj->FindFunction(FName("GetVirtualUFunctionValue")));
+	}
+	SECTION("UFUNCTIONs of the base partial dispatch to the override")
+	{
+		CHECK(CallUFunction(DerivedObj, TEXT("GetKindUFunction")) == 2);
+	}
+	SECTION("UFUNCTIONs of the override are registered on its owner")
+	{
+		UFunction* Func = DerivedObj->FindFunction(FName("GetOverridingValue"));
+		REQUIRE(Func != nullptr);
+		CHECK(Func->GetOuterUClass() == UOverridingPartialObject::StaticClass());
+		CHECK(CallUFunction(DerivedObj, TEXT("GetOverridingValue")) == 420);
+	}
+	SECTION("Subclasses without partials inherit the override")
+	{
+		CHECK(InheritedObj->GetPartial<FOverridablePartial>().GetKind() == 2);
+		CHECK(Cast<ITestPartialCallableInterface>(InheritedObj)->GetCallableValue() == 211);
+		CHECK(ITestPartialEventInterface::Execute_GetNativeEventValue(InheritedObj) == 212);
+		CHECK(CallUFunction(InheritedObj, TEXT("GetOverridingValue")) == 420);
+	}
+	SECTION("Overrides of overrides")
+	{
+		FMoreDerivedOverridingPartial& Partial = MoreDerivedObj->GetPartial<FMoreDerivedOverridingPartial>();
+		CHECK(&MoreDerivedObj->GetPartial<FOverridablePartial>() == &Partial);
+		CHECK(Partial.GetKind() == 3);
+		CHECK(CallUFunction(MoreDerivedObj, TEXT("GetKindUFunction")) == 3);
+		CHECK(Cast<ITestPartialCallableInterface>(MoreDerivedObj)->GetCallableValue() == 211);
+		CHECK(CallUFunction(MoreDerivedObj, TEXT("GetOverridingValue")) == 420);
+		CHECK(MoreDerivedObj->GetPartial<FOverridingObjectExtraPartial>().ExtraValue == 55);
+	}
+	SECTION("CDOs construct the override")
+	{
+		CHECK(GetDefault<UOverridablePartialObject>()->GetPartial<FOverridablePartial>().GetKind() == 1);
+		CHECK(GetDefault<UOverridingPartialObject>()->GetPartial<FOverridablePartial>().GetKind() == 2);
+		CHECK(GetDefault<UMoreDerivedOverridingPartialObject>()->GetPartial<FOverridablePartial>().GetKind() == 3);
+	}
+	SECTION("BeginDestroy and destructors of the override run")
+	{
+		CollectGarbage(RF_NoFlags);
+
+		const int32 BeginDestroyCountBefore = FOverridablePartial::BeginDestroyCount;
+		const int32 MoreDerivedBeginDestroyCountBefore = FMoreDerivedOverridingPartial::MoreDerivedBeginDestroyCount;
+		const int32 DestructCountBefore = FOverridingPartial::DestructCount;
+		const int32 PrivateBeginDestroyCountBefore = FPrivateBeginDestroyPartial::BeginDestroyCount;
+		TWeakObjectPtr<UObject> WeakBase = NewObject<UOverridablePartialObject>();
+		TWeakObjectPtr<UObject> WeakDerived = NewObject<UOverridingPartialObject>();
+		TWeakObjectPtr<UObject> WeakMoreDerived = NewObject<UMoreDerivedOverridingPartialObject>();
+		CollectGarbage(RF_NoFlags);
+
+		CHECK(!WeakBase.IsValid());
+		CHECK(!WeakDerived.IsValid());
+		CHECK(!WeakMoreDerived.IsValid());
+		CHECK(FOverridablePartial::BeginDestroyCount == BeginDestroyCountBefore + 3);
+		CHECK(FMoreDerivedOverridingPartial::MoreDerivedBeginDestroyCount == MoreDerivedBeginDestroyCountBefore + 1);
+		CHECK(FOverridingPartial::DestructCount == DestructCountBefore + 2);
+		CHECK(FPrivateBeginDestroyPartial::BeginDestroyCount == PrivateBeginDestroyCountBefore + 3);
+	}
+	SECTION("Overrides inherit a private BeginDestroy of the partial they override")
+	{
+		CHECK(BaseObj->GetPartial<FPrivateBeginDestroyPartial>().GetKind() == 1);
+		CHECK(DerivedObj->GetPartial<FPrivateBeginDestroyPartial>().GetKind() == 2);
+		CHECK(MoreDerivedObj->GetPartial<FPrivateBeginDestroyPartial>().GetKind() == 2);
+	}
+
+	CollectGarbage(RF_NoFlags);
+}
+
+// FFriendPartial and FFriendOverridePartial only compile when their owners befriend them, the checks make sure they reach the right object
+TEST_CASE("Partials Friend Access", "[CoreUObject][Partials]")
+{
+	CollectGarbage(RF_NoFlags);
+
+	UPartialFriendOwnerObject* Obj = NewObject<UPartialFriendOwnerObject>();
+	UPartialFriendDerivedOwnerObject* DerivedObj = NewObject<UPartialFriendDerivedOwnerObject>();
+
+	SECTION("Partials reach non-public members of their owner")
+	{
+		FFriendPartial& Partial = Obj->GetPartial<FFriendPartial>();
+		CHECK(Partial.ReadOwner() == 55);
+		Partial.SetOwnerPrivateValue(40);
+		CHECK(Obj->GetPrivateOwnerValue() == 40);
+		CHECK(Partial.GetOwnerSumUFunction() == 61);
+	}
+	SECTION("Partial UFUNCTIONs reach non-public members of their owner")
+	{
+		struct FSetParams
+		{
+			int32 NewValue = 0;
+		};
+		struct FReturnParams
+		{
+			int32 ReturnValue = 0;
+		};
+
+		UFunction* SetFunc = Obj->FindFunction(FName("SetOwnerPrivateValue"));
+		REQUIRE(SetFunc != nullptr);
+		FSetParams SetParams{ 50 };
+		Obj->ProcessEvent(SetFunc, &SetParams);
+		CHECK(Obj->GetPrivateOwnerValue() == 50);
+
+		UFunction* SumFunc = Obj->FindFunction(FName("GetOwnerSumUFunction"));
+		REQUIRE(SumFunc != nullptr);
+		FReturnParams SumParams;
+		Obj->ProcessEvent(SumFunc, &SumParams);
+		CHECK(SumParams.ReturnValue == 71);
+	}
+	SECTION("Override partials reach non-public members of the subclass")
+	{
+		CHECK(DerivedObj->GetPartial<FFriendPartial>().ReadOwner() == 144);
+		DerivedObj->GetPartial<FFriendPartial>().SetOwnerPrivateValue(1);
+		CHECK(DerivedObj->GetPartial<FFriendOverridePartial>().ReadOwner() == 111);
+	}
+
+	CollectGarbage(RF_NoFlags);
+}
+
+TEST_CASE("Partials Replication", "[CoreUObject][Partials][Replication]")
+{
+	CollectGarbage(RF_NoFlags);
+
+	using ENetFields = UPartialReplicationOwnerObject::ENetFields_Private;
+	using EDerivedNetFields = UDerivedPartialReplicationOwnerObject::ENetFields_Private;
+
+	UClass* OwnerClass = UPartialReplicationOwnerObject::StaticClass();
+	UClass* DerivedClass = UDerivedPartialReplicationOwnerObject::StaticClass();
+	// Validates the generated net fields against the runtime rep indices when VALIDATE_CLASS_REPS is set
+	DerivedClass->SetUpRuntimeReplicationData();
+
+	UPartialReplicationOwnerObject* Obj = NewObject<UPartialReplicationOwnerObject>();
+	FReplicatedPartial& Partial = Obj->GetPartial<FReplicatedPartial>();
+
+	SECTION("Partial properties follow the owner's properties, ordered by partial name")
+	{
+		CHECK((int32)ENetFields::OwnerReplicatedValue == 0);
+		CHECK((int32)ENetFields::ExtraReplicatedValue == 1);
+		CHECK((int32)ENetFields::PartialReplicatedValue == 2);
+		CHECK((int32)ENetFields::PartialNotifiedValue == 3);
+		CHECK((int32)ENetFields::PartialReplicatedArray_STATIC_ARRAY == 4);
+		CHECK((int32)ENetFields::NETFIELD_REP_END == 5);
+		CHECK((int32)EDerivedNetFields::DerivedReplicatedValue == 6);
+	}
+	SECTION("Generated net fields match the runtime rep indices")
+	{
+		auto CheckRepIndex = [](UClass* Class, const TCHAR* Name, int32 ExpectedIndex)
+		{
+			FProperty* Prop = Class->FindPropertyByName(FName(Name));
+			REQUIRE(Prop != nullptr);
+			CHECK(Prop->RepIndex == ExpectedIndex);
+			REQUIRE(Class->ClassReps.IsValidIndex(ExpectedIndex));
+			CHECK(Class->ClassReps[ExpectedIndex].Property == Prop);
+		};
+		CheckRepIndex(OwnerClass, TEXT("OwnerReplicatedValue"), (int32)ENetFields::OwnerReplicatedValue);
+		CheckRepIndex(OwnerClass, TEXT("ExtraReplicatedValue"), (int32)ENetFields::ExtraReplicatedValue);
+		CheckRepIndex(OwnerClass, TEXT("PartialReplicatedValue"), (int32)ENetFields::PartialReplicatedValue);
+		CheckRepIndex(OwnerClass, TEXT("PartialNotifiedValue"), (int32)ENetFields::PartialNotifiedValue);
+		CheckRepIndex(OwnerClass, TEXT("PartialReplicatedArray"), (int32)ENetFields::PartialReplicatedArray_STATIC_ARRAY);
+		CheckRepIndex(DerivedClass, TEXT("DerivedReplicatedValue"), (int32)EDerivedNetFields::DerivedReplicatedValue);
+		CHECK(OwnerClass->ClassReps.Num() == (int32)ENetFields::NETFIELD_REP_END + 1);
+		CHECK(DerivedClass->ClassReps.Num() == (int32)EDerivedNetFields::NETFIELD_REP_END + 1);
+
+		FProperty* NotReplicatedProp = OwnerClass->FindPropertyByName(FName("PartialNotReplicatedValue"));
+		REQUIRE(NotReplicatedProp != nullptr);
+		CHECK(!NotReplicatedProp->HasAnyPropertyFlags(CPF_Net));
+	}
+	SECTION("GetLifetimeReplicatedProps collects the properties of the partials")
+	{
+		TArray<FLifetimeProperty> LifetimeProps;
+		DerivedClass->GetDefaultObject()->GetLifetimeReplicatedProps(LifetimeProps);
+
+		TArray<int32> RepIndices;
+		for (const FLifetimeProperty& LifetimeProp : LifetimeProps)
+		{
+			RepIndices.Add(LifetimeProp.RepIndex);
+		}
+		RepIndices.Sort();
+		CHECK(RepIndices == TArray<int32>({ 0, 1, 2, 3, 4, 5, 6 }));
+	}
+	SECTION("RepNotify functions are found on the owner")
+	{
+		FProperty* NotifiedProp = OwnerClass->FindPropertyByName(FName("PartialNotifiedValue"));
+		REQUIRE(NotifiedProp != nullptr);
+		CHECK(NotifiedProp->HasAnyPropertyFlags(CPF_RepNotify));
+		CHECK(NotifiedProp->RepNotifyFunc == FName("OnRep_PartialNotifiedValue"));
+
+		UFunction* RepNotifyFunc = OwnerClass->FindFunctionByName(NotifiedProp->RepNotifyFunc);
+		REQUIRE(RepNotifyFunc != nullptr);
+		Obj->ProcessEvent(RepNotifyFunc, nullptr);
+		CHECK(Partial.OnRepCount == 1);
+	}
+	SECTION("RPCs are net fields of the owner")
+	{
+		UFunction* ServerFunc = OwnerClass->FindFunctionByName(FName("ServerSetValue"));
+		UFunction* ClientFunc = OwnerClass->FindFunctionByName(FName("ClientNotify"));
+		REQUIRE(ServerFunc != nullptr);
+		REQUIRE(ClientFunc != nullptr);
+		CHECK(ServerFunc->HasAllFunctionFlags(FUNC_Net | FUNC_NetServer | FUNC_NetReliable | FUNC_NetValidate | FUNC_Native));
+		CHECK(ClientFunc->HasAllFunctionFlags(FUNC_Net | FUNC_NetClient | FUNC_Native));
+		CHECK(!ClientFunc->HasAnyFunctionFlags(FUNC_NetReliable));
+		CHECK(OwnerClass->NetFields.Contains(ServerFunc));
+		CHECK(OwnerClass->NetFields.Contains(ClientFunc));
+	}
+	SECTION("RPC wrappers reach the implementation through the owner")
+	{
+		// Objects run RPCs locally when nothing routes them remotely
+		Partial.ServerSetValue(20);
+		CHECK(Partial.PartialReplicatedValue == 20);
+
+		// Failed validation drops the call
+		Partial.ServerSetValue(-1);
+		CHECK(Partial.PartialReplicatedValue == 20);
+
+		Partial.ClientNotify(TEXT("Hello"));
+		CHECK(Partial.LastClientMessage == TEXT("Hello"));
+	}
+	SECTION("BlueprintNativeEvent wrapper and thunk call the implementation")
+	{
+		CHECK(Partial.GetPartialNativeEventValue(10) == 13);
+
+		UFunction* EventFunc = OwnerClass->FindFunctionByName(FName("GetPartialNativeEventValue"));
+		REQUIRE(EventFunc != nullptr);
+		CHECK(EventFunc->HasAllFunctionFlags(FUNC_Event | FUNC_BlueprintEvent | FUNC_Native));
+
+		struct FParams
+		{
+			int32 Value = 0;
+			int32 ReturnValue = 0;
+		};
+		FParams Params{ 20 };
+		Obj->ProcessEvent(EventFunc, &Params);
+		CHECK(Params.ReturnValue == 23);
+	}
+	SECTION("BlueprintImplementableEvent wrapper calls the event")
+	{
+		UFunction* EventFunc = OwnerClass->FindFunctionByName(FName("OnPartialImplementableEvent"));
+		REQUIRE(EventFunc != nullptr);
+		CHECK(EventFunc->HasAllFunctionFlags(FUNC_Event | FUNC_BlueprintEvent));
+		CHECK(!EventFunc->HasAnyFunctionFlags(FUNC_Native));
+
+		// Without a blueprint implementation the event returns the default value
+		CHECK(Partial.OnPartialImplementableEvent(5) == 0);
+	}
+#if WITH_PUSH_MODEL
+	SECTION("The owner is the replicated base class")
+	{
+		CHECK(Obj->GetNetPushId() == uint64(int64(INDEX_NONE)));
+	}
+#endif
+
+	CollectGarbage(RF_NoFlags);
+}
+
+TEST_CASE("Partials FunctionKinds", "[CoreUObject][Partials][UHT]")
+{
+	CollectGarbage(RF_NoFlags);
+
+	UPartialFunctionKindsObject* Obj = NewObject<UPartialFunctionKindsObject>();
+	REQUIRE(Obj != nullptr);
+	UClass* OwnerClass = Obj->GetClass();
+	FFunctionKindsPartial& Partial = Obj->GetPartial<FFunctionKindsPartial>();
+	CHECK(&Partial.GetOwner() == Obj);
+
+	SECTION("Static UFUNCTIONs call the partial's static function")
+	{
+		CHECK(FFunctionKindsPartial::StaticMultiply(3, 4) == 12);
+
+		UFunction* Func = OwnerClass->FindFunctionByName(FName("StaticMultiply"));
+		REQUIRE(Func != nullptr);
+		CHECK(Func->HasAllFunctionFlags(FUNC_Static | FUNC_Native));
+
+		struct FParams
+		{
+			int32 A = 0;
+			int32 B = 0;
+			int32 ReturnValue = 0;
+		};
+		FParams Params{ 6, 7 };
+		Obj->ProcessEvent(Func, &Params);
+		CHECK(Params.ReturnValue == 42);
+	}
+	SECTION("Exec UFUNCTIONs run from a command line")
+	{
+		UFunction* Func = OwnerClass->FindFunctionByName(FName("ExecSetValue"));
+		REQUIRE(Func != nullptr);
+		CHECK(Func->HasAllFunctionFlags(FUNC_Exec | FUNC_Native));
+
+		FOutputDeviceNull Ar;
+		CHECK(Obj->CallFunctionByNameWithArguments(TEXT("ExecSetValue 7"), Ar, nullptr, false));
+		CHECK(Partial.Value == 7);
+	}
+	SECTION("Out params are written through ProcessEvent")
+	{
+		Partial.Value = 11;
+		Partial.CallCount = 3;
+
+		UFunction* Func = OwnerClass->FindFunctionByName(FName("GetValues"));
+		REQUIRE(Func != nullptr);
+		CHECK(Func->HasAllFunctionFlags(FUNC_HasOutParms | FUNC_Const));
+		FProperty* OutValueProp = Func->FindPropertyByName(FName("OutValue"));
+		REQUIRE(OutValueProp != nullptr);
+		CHECK(OutValueProp->HasAllPropertyFlags(CPF_OutParm));
+
+		struct FParams
+		{
+			int32 OutValue = 0;
+			int32 OutCallCount = 0;
+		};
+		FParams Params;
+		Obj->ProcessEvent(Func, &Params);
+		CHECK(Params.OutValue == 11);
+		CHECK(Params.OutCallCount == 3);
+	}
+	SECTION("Ref params are read and written through ProcessEvent")
+	{
+		UFunction* Func = OwnerClass->FindFunctionByName(FName("DoubleInPlace"));
+		REQUIRE(Func != nullptr);
+		FProperty* InOutProp = Func->FindPropertyByName(FName("InOutValue"));
+		REQUIRE(InOutProp != nullptr);
+		CHECK(InOutProp->HasAllPropertyFlags(CPF_OutParm | CPF_ReferenceParm));
+
+		struct FParams
+		{
+			int32 InOutValue = 0;
+		};
+		FParams Params{ 21 };
+		Obj->ProcessEvent(Func, &Params);
+		CHECK(Params.InOutValue == 42);
+	}
+	SECTION("A UFUNCTION with a native overload next to it")
+	{
+		Partial.Value = 5;
+		CHECK(Partial.Scale(0.5f) == 2.5f);
+
+		UFunction* Func = OwnerClass->FindFunctionByName(FName("Scale"));
+		REQUIRE(Func != nullptr);
+
+		struct FParams
+		{
+			int32 Factor = 0;
+			int32 ReturnValue = 0;
+		};
+		FParams Params{ 3 };
+		Obj->ProcessEvent(Func, &Params);
+		CHECK(Params.ReturnValue == 15);
+	}
+	SECTION("Native virtuals on the owner forward to the partial")
+	{
+		CHECK(Partial.bPostInitPropertiesForwarded);
+	}
+
+	CollectGarbage(RF_NoFlags);
+}
+
+TEST_CASE("Partials DelegateBindings", "[CoreUObject][Partials][UHT]")
+{
+	CollectGarbage(RF_NoFlags);
+
+	UPartialFunctionKindsObject* Obj = NewObject<UPartialFunctionKindsObject>();
+	REQUIRE(Obj != nullptr);
+	Obj->AddToRoot();
+	ON_SCOPE_EXIT{ Obj->RemoveFromRoot(); };
+	FFunctionKindsPartial& Partial = Obj->GetPartial<FFunctionKindsPartial>();
+
+	SECTION("BindDynamic binds the owner and calls the partial")
+	{
+		FTestPartialDelegate Delegate;
+		Delegate.BindDynamic(&Partial, &FFunctionKindsPartial::HandleValue);
+		CHECK(Delegate.IsBound());
+		CHECK(Delegate.GetUObject() == Obj);
+		CHECK(Delegate.GetFunctionName() == FName("HandleValue"));
+
+		Delegate.Execute(12);
+		CHECK(Partial.Value == 12);
+		CHECK(Partial.CallCount == 1);
+	}
+	SECTION("Multicast AddDynamic, IsAlreadyBound, AddUniqueDynamic and RemoveDynamic")
+	{
+		FTestPartialMulticastDelegate Delegate;
+		Delegate.AddDynamic(&Partial, &FFunctionKindsPartial::HandleValue);
+		CHECK(Delegate.IsAlreadyBound(&Partial, &FFunctionKindsPartial::HandleValue));
+		CHECK(Delegate.Contains(Obj, FName("HandleValue")));
+
+		Delegate.AddUniqueDynamic(&Partial, &FFunctionKindsPartial::HandleValue);
+		Delegate.Broadcast(13);
+		CHECK(Partial.Value == 13);
+		CHECK(Partial.CallCount == 1);
+
+		Delegate.RemoveDynamic(&Partial, &FFunctionKindsPartial::HandleValue);
+		CHECK(!Delegate.IsAlreadyBound(&Partial, &FFunctionKindsPartial::HandleValue));
+		CHECK(!Delegate.IsBound());
+	}
+	SECTION("BindUFunction finds the partial function by name on the owner")
+	{
+		FTestPartialDelegate Delegate;
+		Delegate.BindUFunction(Obj, GET_FUNCTION_NAME_CHECKED(FFunctionKindsPartial, HandleValue));
+		Delegate.Execute(14);
+		CHECK(Partial.Value == 14);
+
+		FScriptDelegate ScriptDelegate;
+		ScriptDelegate.BindUFunction(Obj, GET_FUNCTION_NAME_CHECKED(FFunctionKindsPartial, HandleValue));
+		Partial.OnValueChanged.Add(ScriptDelegate);
+		Partial.OnValueChanged.Broadcast(15);
+		CHECK(Partial.Value == 15);
+		CHECK(Partial.CallCount == 2);
+	}
+	SECTION("BlueprintAssignable delegates are reached through their property")
+	{
+		UClass* OwnerClass = Obj->GetClass();
+		FMulticastDelegateProperty* Prop = CastField<FMulticastDelegateProperty>(OwnerClass->FindPropertyByName(FName("OnValueChanged")));
+		REQUIRE(Prop != nullptr);
+		CHECK(Prop->HasAllPropertyFlags(CPF_BlueprintAssignable));
+		CHECK(Prop->ContainerPtrToValuePtr<void>(Obj) == &Partial.OnValueChanged);
+
+		FScriptDelegate ScriptDelegate;
+		ScriptDelegate.BindUFunction(Obj, GET_FUNCTION_NAME_CHECKED(FFunctionKindsPartial, HandleValue));
+		Prop->AddDelegate(ScriptDelegate, Obj);
+		CHECK(Partial.OnValueChanged.Contains(ScriptDelegate));
+
+		Partial.OnValueChanged.Broadcast(16);
+		CHECK(Partial.Value == 16);
+
+		Prop->RemoveDelegate(ScriptDelegate, Obj);
+		CHECK(!Partial.OnValueChanged.IsBound());
+
+		FMulticastDelegateProperty* NestedProp = CastField<FMulticastDelegateProperty>(OwnerClass->FindPropertyByName(FName("OnNestedValueChanged")));
+		REQUIRE(NestedProp != nullptr);
+		CHECK(NestedProp->HasAllPropertyFlags(CPF_BlueprintAssignable));
+		REQUIRE(NestedProp->SignatureFunction != nullptr);
+		CHECK(NestedProp->SignatureFunction->NumParms == 1);
+
+		Partial.OnNestedValueChanged.AddDynamic(&Partial, &FFunctionKindsPartial::HandleValue);
+		Partial.OnNestedValueChanged.Broadcast(17);
+		CHECK(Partial.Value == 17);
+		Partial.OnNestedValueChanged.Clear();
+	}
+	SECTION("Native UObject delegates bind to partial member functions")
+	{
+		TDelegate<void()> Simple = TDelegate<void()>::CreateUObject(&Partial, &FFunctionKindsPartial::NativeHandleSimple);
+		CHECK(Simple.IsBound());
+		CHECK(Simple.GetUObject() == Obj);
+		CHECK(Simple.IsBoundToObject(Obj));
+		Simple.Execute();
+		CHECK(Partial.CallCount == 1);
+
+		// Payload variables follow the call arguments
+		TDelegate<void(int32)> WithPayload;
+		WithPayload.BindUObject(&Partial, &FFunctionKindsPartial::NativeHandleValue, 3);
+		WithPayload.Execute(4);
+		CHECK(Partial.Value == 7);
+		CHECK(Partial.CallCount == 2);
+
+		const FFunctionKindsPartial& ConstPartial = Partial;
+		TDelegate<int32()> Getter = TDelegate<int32()>::CreateUObject(&ConstPartial, &FFunctionKindsPartial::NativeGetValue);
+		CHECK(Getter.Execute() == 7);
+
+		TMulticastDelegate<void()> Multicast;
+		FDelegateHandle Handle = Multicast.AddUObject(&Partial, &FFunctionKindsPartial::NativeHandleSimple);
+		Multicast.Broadcast();
+		CHECK(Partial.CallCount == 3);
+
+		// The binding tracks the owner, so removal by the owner works too
+		Multicast.RemoveAll(Obj);
+		CHECK(!Multicast.IsBound());
+
+		TDelegate<void()> Raw = TDelegate<void()>::CreateRaw(&Partial, &FFunctionKindsPartial::NativeHandleSimple);
+		Raw.Execute();
+		CHECK(Partial.CallCount == 4);
+	}
+	SECTION("Native UObject delegates unbind when the owner is collected")
+	{
+		UPartialFunctionKindsObject* TempObj = NewObject<UPartialFunctionKindsObject>();
+		TDelegate<void()> Simple = TDelegate<void()>::CreateUObject(&TempObj->GetPartial<FFunctionKindsPartial>(), &FFunctionKindsPartial::NativeHandleSimple);
+		CHECK(Simple.IsBound());
+
+		TempObj->MarkAsGarbage();
+		CollectGarbage(RF_NoFlags);
+		CHECK(!Simple.IsBound());
+		CHECK(!Simple.ExecuteIfBound());
+	}
+	SECTION("Native UObject delegates match both the partial and the owner")
+	{
+		TMulticastDelegate<void()> Multicast;
+		Multicast.AddUObject(&Partial, &FFunctionKindsPartial::NativeHandleSimple);
+		CHECK(Multicast.IsBoundToObject(&Partial));
+		CHECK(Multicast.IsBoundToObject(Obj));
+
+		// The same partial of another object doesn't match
+		UPartialFunctionKindsObject* OtherObj = NewObject<UPartialFunctionKindsObject>();
+		FFunctionKindsPartial& OtherPartial = OtherObj->GetPartial<FFunctionKindsPartial>();
+		CHECK(!Multicast.IsBoundToObject(&OtherPartial));
+		CHECK(!Multicast.IsBoundToObject(OtherObj));
+		Multicast.RemoveAll(&OtherPartial);
+		CHECK(Multicast.IsBound());
+
+		// Code in the partial unbinds with its own this
+		Multicast.RemoveAll(&Partial);
+		CHECK(!Multicast.IsBound());
+		Multicast.Broadcast();
+		CHECK(Partial.CallCount == 0);
+
+		// Copies of the binding match the same way
+		TDelegate<void()> Simple = TDelegate<void()>::CreateUObject(&Partial, &FFunctionKindsPartial::NativeHandleSimple);
+		TDelegate<void()> Copy = Simple;
+		CHECK(Copy.IsBoundToObject(&Partial));
+		CHECK(Copy.IsBoundToObject(Obj));
+		CHECK(Copy.GetUObject() == Obj);
+		Copy.Execute();
+		CHECK(Partial.CallCount == 1);
+	}
+
+	CollectGarbage(RF_NoFlags);
+}
+
+TEST_CASE("Partials ConfigAndDeprecated", "[CoreUObject][Partials][UHT]")
+{
+	CollectGarbage(RF_NoFlags);
+
+	UPartialFunctionKindsObject* Obj = NewObject<UPartialFunctionKindsObject>();
+	REQUIRE(Obj != nullptr);
+	UClass* OwnerClass = Obj->GetClass();
+	FFunctionKindsPartial& Partial = Obj->GetPartial<FFunctionKindsPartial>();
+
+	SECTION("Config properties load into the partial")
+	{
+		FProperty* ConfigProp = OwnerClass->FindPropertyByName(FName("ConfigValue"));
+		REQUIRE(ConfigProp != nullptr);
+		CHECK(ConfigProp->HasAllPropertyFlags(CPF_Config));
+		CHECK(OwnerClass->HasAnyClassFlags(CLASS_Config));
+		CHECK(Partial.ConfigValue == 5);
+
+		FConfigFile File;
+		File.SetString(*OwnerClass->GetPathName(), TEXT("ConfigValue"), TEXT("42"));
+		UObject::FLoadConfigParams Params;
+		Params.OverrideFile_NoThreadSafety = &File;
+		Obj->LoadConfig(Params);
+		CHECK(Partial.ConfigValue == 42);
+	}
+	SECTION("Deprecated properties keep their flags and are reachable through reflection")
+	{
+		// Like on classes, the _DEPRECATED suffix is left out of the property name
+		FIntProperty* OldProp = CastField<FIntProperty>(OwnerClass->FindPropertyByName(FName("OldValue")));
+		REQUIRE(OldProp != nullptr);
+		CHECK(OldProp->HasAllPropertyFlags(CPF_Deprecated));
+		CHECK(OldProp->GetPropertyValue_InContainer(Obj) == 7);
+
+		FIntProperty* DeprecatedProp = CastField<FIntProperty>(OwnerClass->FindPropertyByName(FName("DeprecatedValue")));
+		REQUIRE(DeprecatedProp != nullptr);
+		CHECK(DeprecatedProp->GetPropertyValue_InContainer(Obj) == 6);
+	}
+
+	CollectGarbage(RF_NoFlags);
+}
+
+TEST_CASE("Partials GCReachability", "[CoreUObject][Partials][UHT]")
+{
+	CollectGarbage(RF_NoFlags);
+
+	UPartialFunctionKindsObject* Obj = NewObject<UPartialFunctionKindsObject>();
+	REQUIRE(Obj != nullptr);
+	Obj->AddToRoot();
+	ON_SCOPE_EXIT{ Obj->RemoveFromRoot(); };
+	FFunctionKindsPartial& Partial = Obj->GetPartial<FFunctionKindsPartial>();
+
+	TWeakObjectPtr<UObject> WeakReferenced = NewObject<UTestPartialObject>();
+	Partial.ReferencedObject = WeakReferenced.Get();
+
+	// Only the partial's property keeps it alive
+	CollectGarbage(RF_NoFlags);
+	CHECK(WeakReferenced.IsValid());
+	CHECK(Partial.ReferencedObject == WeakReferenced.Get());
+
+	Partial.ReferencedObject = nullptr;
+	CollectGarbage(RF_NoFlags);
+	CHECK(!WeakReferenced.IsValid());
+}
+
+TEST_CASE("Partials FunctionOnly", "[CoreUObject][Partials][UFunctions]")
+{
+	CollectGarbage(RF_NoFlags);
+
+	UClass* BaseClass = UFunctionOnlyPartialObject::StaticClass();
+	UClass* DerivedClass = UDerivedFunctionOnlyPartialObject::StaticClass();
+
+	SECTION("Classes are marked as having partials even though the partial needs no memory")
+	{
+		CHECK(BaseClass->GetPropertiesStartOffset() < 0);
+		CHECK(DerivedClass->GetPropertiesStartOffset() == BaseClass->GetPropertiesStartOffset());
+	}
+
+	SECTION("The partial function is linked once and found from the derived class")
+	{
+		int32 FunctionCount = 0;
+		for (TFieldIterator<UFunction> It(BaseClass, EFieldIteratorFlags::ExcludeSuper); It; ++It)
+		{
+			if (It->GetFName() == FName("GetFunctionOnlyValue"))
+			{
+				++FunctionCount;
+			}
+		}
+		CHECK(FunctionCount == 1);
+
+		UFunction* Function = DerivedClass->FindFunctionByName(FName("GetFunctionOnlyValue"));
+		REQUIRE(Function != nullptr);
+		CHECK(Function->GetOuter() == BaseClass);
+
+		UObject* Obj = NewObject<UDerivedFunctionOnlyPartialObject>();
+		struct { int32 ReturnValue; } Params = { 0 };
+		Obj->ProcessEvent(Function, &Params);
+		CHECK(Params.ReturnValue == 42);
+	}
+
+	SECTION("BeginDestroy and destructor run for base and derived instances")
+	{
+		const int32 BeginDestroyCountBefore = FFunctionOnlyPartial::BeginDestroyCount;
+		const int32 DestructCountBefore = FFunctionOnlyPartial::DestructCount;
+		TWeakObjectPtr<UObject> WeakBase = NewObject<UFunctionOnlyPartialObject>();
+		TWeakObjectPtr<UObject> WeakDerived = NewObject<UDerivedFunctionOnlyPartialObject>();
+
+		CollectGarbage(RF_NoFlags);
+
+		CHECK(!WeakBase.IsValid());
+		CHECK(!WeakDerived.IsValid());
+		CHECK(FFunctionOnlyPartial::BeginDestroyCount == BeginDestroyCountBefore + 2);
+		CHECK(FFunctionOnlyPartial::DestructCount == DestructCountBefore + 2);
+	}
+
+	CollectGarbage(RF_NoFlags);
+}
+
+// A partial registered after its class was constructed (from a module loaded later) has no memory in objects of the class,
+// so registration must fail loudly instead of leaving GetPartial<>() pointing at the object header
+TEST_CASE("Partials LateRegistration", "[CoreUObject][Partials]")
+{
+	CollectGarbage(RF_NoFlags);
+
+	UClass* Class = UNativeOnlyPartialObject::StaticClass();
+	REQUIRE(Class->HasAnyClassFlags(CLASS_Constructed));
+	REQUIRE(Class->HasPartials());
+	const int32 StartOffsetBefore = Class->GetPropertiesStartOffset();
+
+	UE::CoreUObject::Private::FPartialClass LatePartial;
+	LatePartial.Name = TEXT("FLatePartial");
+	LatePartial.Size = 4;
+	LatePartial.Alignment = 4;
+
+	REQUIRE_CHECK_MSG("was registered after its class", LatePartial.LinkToClass(*Class));
+
+	// Left unlinked, and the class layout is untouched
+	CHECK(LatePartial.NextPartial == nullptr);
+	CHECK(LatePartial.OverriddenPartial == nullptr);
+	CHECK(LatePartial.PartialOffset == MAX_int32);
+	CHECK(Class->GetPropertiesStartOffset() == StartOffsetBefore);
+
+	// Objects of the class still get their registered partials
+	UNativeOnlyPartialObject* Obj = NewObject<UNativeOnlyPartialObject>();
+	FNativeOnlyPartial& Partial = Obj->GetPartial<FNativeOnlyPartial>();
+	CHECK((uint8*)&Partial + sizeof(FNativeOnlyPartial) <= (uint8*)Obj);
+	CHECK(Partial.NativeA == 0x1111);
+	CHECK(Partial.NativeB == 0x2222);
+	CHECK(Obj->OwnerValue == 3);
+
+	CollectGarbage(RF_NoFlags);
 }

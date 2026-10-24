@@ -258,6 +258,82 @@ inline FProperty* GetReplicatedProperty(const UClass* CallingClass, const UClass
 
 #define DOREPLIFETIME(c,v) DOREPLIFETIME_WITH_PARAMS(c,v,FDoRepLifetimeParams())
 
+/**
+ * Registers a replicated property of a partial from the partial's GetLifetimeReplicatedProps.
+ * The owner class c declares the net fields of the replicated properties of its partials, p is the partial declaring property v.
+ */
+#define DOREPLIFETIME_PARTIAL_WITH_PARAMS_FAST(c,p,v,params) \
+{ \
+	const TCHAR* DoRepPropertyName_##p_##v(TEXT(#v)); \
+	const NetworkingPrivate::FRepPropertyDescriptor PropertyDescriptor_##p_##v(DoRepPropertyName_##p_##v, (int32)c::ENetFields_Private::v, 1); \
+\
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS \
+	RegisterReplicatedLifetimeProperty(PropertyDescriptor_##p_##v, OutLifetimeProps, FixupParams<decltype(p::v)>(params)); \
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS \
+}
+
+#define DOREPLIFETIME_PARTIAL_WITH_PARAMS_FAST_STATIC_ARRAY(c,p,v,params) \
+{ \
+	const TCHAR* DoRepPropertyName_##p_##v(TEXT(#v)); \
+	const NetworkingPrivate::FRepPropertyDescriptor PropertyDescriptor_##p_##v(DoRepPropertyName_##p_##v, (int32)c::ENetFields_Private::v##_STATIC_ARRAY, (int32)c::EArrayDims_Private::v); \
+	RegisterReplicatedLifetimeProperty(PropertyDescriptor_##p_##v, OutLifetimeProps, params); \
+}
+
+#define DOREPLIFETIME_PARTIAL(c,p,v) DOREPLIFETIME_PARTIAL_WITH_PARAMS_FAST(c,p,v,FDoRepLifetimeParams())
+
+/**
+ * Disables a replicated property from a partial's GetLifetimeReplicatedProps.
+ * Partials register their properties before the classes of the owner do, so this can only disable properties of partials of the owner's base classes.
+ * The owner class disables the properties of its partials with DISABLE_REPLICATED_PROPERTY_FAST.
+ */
+#define DISABLE_REPLICATED_PROPERTY_PARTIAL_FAST(c,v) \
+{ \
+	const TCHAR* DoRepPropertyName_##c_##v(TEXT(#v)); \
+	const NetworkingPrivate::FRepPropertyDescriptor PropertyDescriptor_##c_##v(DoRepPropertyName_##c_##v, (int32)c::ENetFields_Private::v, 1); \
+	DisableReplicatedLifetimeProperty(PropertyDescriptor_##c_##v, OutLifetimeProps); \
+}
+
+#define DISABLE_REPLICATED_PROPERTY_PARTIAL_FAST_STATIC_ARRAY(c,v) \
+{ \
+	const TCHAR* DoRepPropertyName_##c_##v(TEXT(#v)); \
+	const NetworkingPrivate::FRepPropertyDescriptor PropertyDescriptor_##c_##v(DoRepPropertyName_##c_##v, (int32)c::ENetFields_Private::v##_STATIC_ARRAY, (int32)c::EArrayDims_Private::v); \
+	DisableReplicatedLifetimeProperty(PropertyDescriptor_##c_##v, OutLifetimeProps); \
+}
+
+/** Variants of the condition macros below for use in the methods of a partial of owner class c, which act on the owner */
+#define DOREPLIFETIME_ACTIVE_OVERRIDE_PARTIAL_FAST(c,v,active) \
+{ \
+	UE::Net::Private::FNetPropertyConditionManager::Get().SetPropertyActiveOverride(&GetOwner(), (int32)c::ENetFields_Private::v, active); \
+}
+
+#define DOREPLIFETIME_ACTIVE_OVERRIDE_PARTIAL_FAST_STATIC_ARRAY(c,v,active) \
+{ \
+	UE::Net::Private::FNetPropertyConditionManager& PropertyConditionManager = UE::Net::Private::FNetPropertyConditionManager::Get(); \
+	for (int32 i = 0; i < (int32)c::EArrayDims_Private::v; ++i) \
+	{ \
+		PropertyConditionManager.SetPropertyActiveOverride(&GetOwner(), (int32)c::ENetFields_Private::v##_STATIC_ARRAY + i, active); \
+	} \
+}
+
+#define DOREPCUSTOMCONDITION_SETACTIVE_PARTIAL_FAST(c,v,active) \
+{ \
+	UE::Net::Private::FNetPropertyConditionManager::Get().SetPropertyActive(&GetOwner(), (uint16)c::ENetFields_Private::v, active); \
+}
+
+#define DOREPCUSTOMCONDITION_SETACTIVE_PARTIAL_FAST_STATIC_ARRAY(c,v,active) \
+{ \
+	UE::Net::Private::FNetPropertyConditionManager& PropertyConditionManager = UE::Net::Private::FNetPropertyConditionManager::Get(); \
+	for (int32 i = 0; i < (int32)c::EArrayDims_Private::v; ++i) \
+	{ \
+		PropertyConditionManager.SetPropertyActive(&GetOwner(), (uint16)c::ENetFields_Private::v##_STATIC_ARRAY + i, active); \
+	} \
+}
+
+#define DOREPDYNAMICCONDITION_SETCONDITION_PARTIAL_FAST(c,v,cond) \
+{ \
+	UE::Net::Private::FNetPropertyConditionManager::Get().SetPropertyDynamicCondition(&GetOwner(), (uint16)c::ENetFields_Private::v, cond); \
+}
+
 /** This macro is used by nativized code (DynamicClasses), so the Property may be recreated. */
 #define DOREPLIFETIME_DIFFNAMES(c,v, n) \
 { \

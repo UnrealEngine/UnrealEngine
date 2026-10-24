@@ -665,7 +665,7 @@ namespace EpicGames.UHT.Parsers
 							if (topScope.HeaderParser.CheckForBeginDestroy(partial, declaration))
 							{
 							}
-							// Add AddReferencedObjects, PostLoad, GetLifetimeReplicatedProps and friends later for feature complete
+							// GetLifetimeReplicatedProps is found with TryGetDeclaration. Add AddReferencedObjects, PostLoad and friends later for feature complete
 						}
 					}
 				}

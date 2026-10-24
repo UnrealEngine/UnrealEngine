@@ -333,3 +333,426 @@ protected:
 	UPROPERTY()
 	FString MovedString = TEXT("Default");
 };
+
+// Implements the interfaces on behalf of UPartialInterfaceOwnerObject
+UPARTIAL(UPartialInterfaceOwnerObject)
+struct FTestInterfacePartial : public ITestPartialCallableInterface, public ITestPartialEventInterface
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	int32 InterfaceValue = 11;
+
+	virtual int32 GetPlainValue() const override { return InterfaceValue; }
+	virtual int32 GetCallableValue() const override { return InterfaceValue + 1; }
+	virtual int32 GetNativeEventValue_Implementation() const override { return InterfaceValue + 2; }
+};
+
+// No reflected members, only native ones that still need memory of their own
+UPARTIAL(UNativeOnlyPartialObject)
+struct FNativeOnlyPartial
+{
+	GENERATED_BODY()
+
+	int64 NativeA = 0x1111;
+	int64 NativeB = 0x2222;
+};
+
+UPARTIAL(UAlignmentBasePartialObject)
+struct FAlignmentBasePartial
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	int32 BaseValue = 0x1234;
+};
+
+// Aligned to more than its owner class, so the partial memory in front of the base class's partials needs padding
+UPARTIAL(UAlignmentDerivedPartialObject)
+struct FOverAlignedPartial
+{
+	GENERATED_BODY()
+
+	alignas(16) uint8 Data[16] = {};
+};
+
+// Implements the interfaces on behalf of UOverridablePartialObject, with virtuals that partials of subclasses override
+UPARTIAL(UOverridablePartialObject)
+struct FOverridablePartial : public ITestPartialCallableInterface, public ITestPartialEventInterface
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	int32 PartialValue = 10;
+
+	// Identifies the partial type constructed in the object
+	virtual int32 GetKind() const { return 1; }
+
+	virtual int32 GetPlainValue() const override { return PartialValue; }
+	virtual int32 GetCallableValue() const override { return GetPlainValue() + 1; }
+	virtual int32 GetNativeEventValue_Implementation() const override { return GetPlainValue() + 2; }
+
+	UFUNCTION()
+	int32 GetKindUFunction() const { return GetKind(); }
+
+	// The thunk calls through the partial in the object, so ProcessEvent dispatches to the native override in an overriding partial
+	UFUNCTION()
+	virtual int32 GetVirtualUFunctionValue() const { return 100; }
+
+	// Counted across all instances, since GC frees the partial before the test can look at it
+	static inline int32 BeginDestroyCount = 0;
+
+protected:
+	void BeginDestroy()
+	{
+		++BeginDestroyCount;
+	}
+};
+
+// Constructed in place of FOverridablePartial in UOverridingPartialObject and its subclasses
+UPARTIAL(UOverridingPartialObject)
+struct FOverridingPartial : public FOverridablePartial
+{
+	GENERATED_BODY()
+
+	~FOverridingPartial()
+	{
+		++DestructCount;
+	}
+
+	virtual int32 GetKind() const override { return 2; }
+
+	virtual int32 GetVirtualUFunctionValue() const override { return 200; }
+
+	// GetOwner() returns the subclass, so the override reaches the subclass's state
+	virtual int32 GetPlainValue() const override { return PartialValue + GetOwner().DerivedOwnerValue; }
+
+	UFUNCTION()
+	int32 GetOverridingValue() const { return GetPlainValue() * 2; }
+
+	static inline int32 DestructCount = 0;
+};
+
+// Regular partial next to the override, which must get memory of its own
+UPARTIAL(UOverridingPartialObject)
+struct FOverridingObjectExtraPartial
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	int32 ExtraValue = 55;
+};
+
+// Second level override, constructed in place of FOverridablePartial in UMoreDerivedOverridingPartialObject
+UPARTIAL(UMoreDerivedOverridingPartialObject)
+struct FMoreDerivedOverridingPartial : public FOverridingPartial
+{
+	GENERATED_BODY()
+
+	virtual int32 GetKind() const override { return 3; }
+
+	static inline int32 MoreDerivedBeginDestroyCount = 0;
+
+protected:
+	void BeginDestroy()
+	{
+		FOverridingPartial::BeginDestroy();
+		++MoreDerivedBeginDestroyCount;
+	}
+};
+
+// Its BeginDestroy is private, so only the wrapper generated into this partial can call it
+UPARTIAL(UOverridablePartialObject)
+struct FPrivateBeginDestroyPartial
+{
+	GENERATED_BODY()
+
+	virtual int32 GetKind() const { return 1; }
+
+	// Counted across all instances, since GC frees the partial before the test can look at it
+	static inline int32 BeginDestroyCount = 0;
+
+private:
+	void BeginDestroy()
+	{
+		++BeginDestroyCount;
+	}
+};
+
+// Inherits the private BeginDestroy, which its own generated code can't call
+UPARTIAL(UOverridingPartialObject)
+struct FPrivateBeginDestroyOverridingPartial : public FPrivateBeginDestroyPartial
+{
+	GENERATED_BODY()
+
+	virtual int32 GetKind() const override { return 2; }
+};
+
+// Reaches protected and private members of its owner, which befriends it
+UPARTIAL(UPartialFriendOwnerObject)
+struct FFriendPartial
+{
+	GENERATED_BODY()
+
+	virtual ~FFriendPartial() = default;
+
+	virtual int32 ReadOwner() const { return GetOwner().ProtectedOwnerValue + GetOwner().PrivateOwnerValue; }
+
+	UFUNCTION()
+	int32 GetOwnerSumUFunction() const { return GetOwner().GetOwnerSum(); }
+
+	UFUNCTION()
+	void SetOwnerPrivateValue(int32 NewValue) { GetOwner().SetPrivateOwnerValue(NewValue); }
+};
+
+// Reaches private members of the subclass, which befriends the override
+UPARTIAL(UPartialFriendDerivedOwnerObject)
+struct FFriendOverridePartial : public FFriendPartial
+{
+	GENERATED_BODY()
+
+	virtual int32 ReadOwner() const override { return FFriendPartial::ReadOwner() + GetOwner().DerivedPrivateValue; }
+};
+
+// Bitfields spanning more than one byte, with a native bool and plain values around them to catch writes to the wrong place
+UPARTIAL(UBitfieldPartialObject)
+struct FBitfieldPartial
+{
+	GENERATED_BODY()
+
+	FBitfieldPartial()
+		: bBit0(true), bBit1(false), bBit2(true), bBit3(false), bBit4(true)
+		, bBit5(false), bBit6(true), bBit7(false), bBit8(true), bBit9(false)
+	{
+	}
+
+	UPROPERTY()
+	int32 ValueBefore = 31;
+
+	UPROPERTY()
+	uint8 bBit0 : 1;
+	UPROPERTY()
+	uint8 bBit1 : 1;
+	UPROPERTY()
+	uint8 bBit2 : 1;
+	UPROPERTY()
+	uint8 bBit3 : 1;
+	UPROPERTY()
+	uint8 bBit4 : 1;
+	UPROPERTY()
+	uint8 bBit5 : 1;
+	UPROPERTY()
+	uint8 bBit6 : 1;
+	UPROPERTY()
+	uint8 bBit7 : 1;
+	UPROPERTY()
+	uint8 bBit8 : 1;
+	UPROPERTY()
+	uint8 bBit9 : 1;
+
+	UPROPERTY()
+	bool bNativeBool = true;
+
+	UPROPERTY()
+	int32 ValueAfter = 32;
+};
+
+// Second partial on the same owner, so the two partials sit at different offsets
+UPARTIAL(UBitfieldPartialObject)
+struct FBitfieldOtherPartial
+{
+	GENERATED_BODY()
+
+	FBitfieldOtherPartial()
+		: bOtherBit(true)
+	{
+	}
+
+	UPROPERTY()
+	bool bOtherNativeBool = false;
+
+	UPROPERTY()
+	uint8 bOtherBit : 1;
+};
+
+UPARTIAL(UDerivedBitfieldPartialObject)
+struct FDerivedBitfieldPartial
+{
+	GENERATED_BODY()
+
+	FDerivedBitfieldPartial()
+		: bDerivedBit(true)
+	{
+	}
+
+	UPROPERTY()
+	uint8 bDerivedBit : 1;
+
+	UPROPERTY()
+	bool bDerivedNativeBool = true;
+};
+
+// Replicated state, RPCs and events moved out of UPartialReplicationOwnerObject
+UPARTIAL(UPartialReplicationOwnerObject)
+struct FReplicatedPartial
+{
+	GENERATED_BODY()
+
+	FReplicatedPartial()
+	{
+		PartialReplicatedArray[0] = 5;
+		PartialReplicatedArray[1] = 6;
+	}
+
+	UPROPERTY(Replicated)
+	int32 PartialReplicatedValue = 2;
+
+	UPROPERTY()
+	int32 PartialNotReplicatedValue = 4;
+
+	UPROPERTY(ReplicatedUsing = OnRep_PartialNotifiedValue)
+	int32 PartialNotifiedValue = 3;
+
+	UPROPERTY(Replicated)
+	int32 PartialReplicatedArray[2];
+
+	int32 OnRepCount = 0;
+	FString LastClientMessage;
+
+	UFUNCTION()
+	void OnRep_PartialNotifiedValue() { ++OnRepCount; }
+
+	UFUNCTION(Server, Reliable, WithValidation)
+	void ServerSetValue(int32 NewValue);
+	void ServerSetValue_Implementation(int32 NewValue) { PartialReplicatedValue = NewValue; }
+	bool ServerSetValue_Validate(int32 NewValue) { return NewValue >= 0; }
+
+	UFUNCTION(Client, Unreliable)
+	void ClientNotify(const FString& Message);
+	void ClientNotify_Implementation(const FString& Message) { LastClientMessage = Message; }
+
+	UFUNCTION(BlueprintImplementableEvent, Category = "PartialTest")
+	int32 OnPartialImplementableEvent(int32 Value);
+
+	UFUNCTION(BlueprintNativeEvent, Category = "PartialTest")
+	int32 GetPartialNativeEventValue(int32 Value) const;
+	int32 GetPartialNativeEventValue_Implementation(int32 Value) const { return Value + PartialReplicatedValue + GetOwner().OwnerReplicatedValue; }
+
+	void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+	{
+		using ENetFields = UPartialReplicationOwnerObject::ENetFields_Private;
+		OutLifetimeProps.Add(FLifetimeProperty((int32)ENetFields::PartialReplicatedValue));
+		OutLifetimeProps.Add(FLifetimeProperty((int32)ENetFields::PartialNotifiedValue));
+		OutLifetimeProps.Add(FLifetimeProperty((int32)ENetFields::PartialReplicatedArray_STATIC_ARRAY));
+		OutLifetimeProps.Add(FLifetimeProperty((int32)ENetFields::PartialReplicatedArray_STATIC_ARRAY_END));
+	}
+};
+
+// Sorts before FReplicatedPartial, and has a larger alignment, so its net fields check the order the runtime links partial properties in
+UPARTIAL(UPartialReplicationOwnerObject)
+struct FExtraReplicatedPartial
+{
+	GENERATED_BODY()
+
+	UPROPERTY(Replicated)
+	int64 ExtraReplicatedValue = 8;
+
+	void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+	{
+		OutLifetimeProps.Add(FLifetimeProperty((int32)UPartialReplicationOwnerObject::ENetFields_Private::ExtraReplicatedValue));
+	}
+};
+
+UPARTIAL(UPartialFunctionKindsObject)
+struct FFunctionKindsPartial
+{
+	GENERATED_BODY()
+
+	DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnNestedValueChanged, int32, NewValue);
+
+	UPROPERTY()
+	int32 Value = 0;
+
+	int32 CallCount = 0;
+
+	bool bPostInitPropertiesForwarded = false;
+
+	UPROPERTY(Config)
+	int32 ConfigValue = 5;
+
+	// Only referenced from here, so GC must find it through the partial
+	UPROPERTY()
+	TObjectPtr<UObject> ReferencedObject;
+
+	UPROPERTY(BlueprintAssignable, Category = "PartialTest")
+	FTestPartialMulticastDelegate OnValueChanged;
+
+	UPROPERTY(BlueprintAssignable, Category = "PartialTest")
+	FOnNestedValueChanged OnNestedValueChanged;
+
+	UE_DEPRECATED(5.8, "Only touched through reflection by the tests")
+	UPROPERTY()
+	int32 DeprecatedValue = 6;
+
+	UPROPERTY()
+	int32 OldValue_DEPRECATED = 7;
+
+	UFUNCTION()
+	static int32 StaticMultiply(int32 A, int32 B) { return A * B; }
+
+	UFUNCTION(Exec)
+	void ExecSetValue(int32 NewValue) { Value = NewValue; }
+
+	UFUNCTION()
+	void GetValues(int32& OutValue, int32& OutCallCount) const
+	{
+		OutValue = Value;
+		OutCallCount = CallCount;
+	}
+
+	UFUNCTION()
+	void DoubleInPlace(UPARAM(ref) int32& InOutValue) const { InOutValue *= 2; }
+
+	// UHT doesn't allow overloaded UFUNCTIONs, but native overloads next to one are fine
+	UFUNCTION()
+	int32 Scale(int32 Factor) const { return Value * Factor; }
+	float Scale(float Factor) const { return (float)Value * Factor; }
+
+	UFUNCTION()
+	void HandleValue(int32 NewValue)
+	{
+		Value = NewValue;
+		++CallCount;
+	}
+
+	UFUNCTION()
+	void HandleSimple() { ++CallCount; }
+
+	void NativeHandleSimple() { ++CallCount; }
+	void NativeHandleValue(int32 NewValue, int32 Payload) { Value = NewValue + Payload; ++CallCount; }
+	int32 NativeGetValue() const { return Value; }
+};
+
+// Has no data, so it reports a size of zero, but still has lifetime hooks and a UFUNCTION
+UPARTIAL(UFunctionOnlyPartialObject)
+struct FFunctionOnlyPartial
+{
+	GENERATED_BODY()
+
+	~FFunctionOnlyPartial()
+	{
+		++DestructCount;
+	}
+
+	void BeginDestroy()
+	{
+		++BeginDestroyCount;
+	}
+
+	UFUNCTION()
+	int32 GetFunctionOnlyValue() const { return 42; }
+
+	// Counted across all instances, since GC frees the partial before the test can look at it
+	static inline int32 BeginDestroyCount = 0;
+	static inline int32 DestructCount = 0;
+};

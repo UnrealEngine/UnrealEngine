@@ -97,13 +97,17 @@ namespace EpicGames.UHT.Parsers
 				topScope.TokenReader.LogError($"When compiling partial definition for '{partial.SourceName}', attempting to strip prefix results in an empty name. Did you leave off a prefix?");
 			}
 
-			// Partials cannot have inheritance
 			topScope.TokenReader.Optional("final");
 
-			// Check for inheritance - partials cannot inherit
-			if (topScope.TokenReader.TryOptional(':'))
+			// Partials can only inherit native interfaces (validated once the bases are bound)
+			UhtParserHelpers.ParseInheritance(topScope.HeaderParser, topScope.Session.Config!, out UhtInheritance inheritance);
+			if (inheritance.VerseInterfacesLine != 0)
 			{
-				topScope.TokenReader.LogError($"Partial '{partial.SourceName}' cannot have inheritance. Partials cannot inherit from other structs or partials.");
+				topScope.TokenReader.LogError($"Partial '{partial.SourceName}' cannot implement verse interfaces");
+			}
+			if (inheritance.SuperIdentifier.Tokens.Count > 0)
+			{
+				partial.BaseIdentifiers = [inheritance.SuperIdentifier, .. inheritance.BaseIdentifiers];
 			}
 
 			// Add the comments here for compatibility with old UHT

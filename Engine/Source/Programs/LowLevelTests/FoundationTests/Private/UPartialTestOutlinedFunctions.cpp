@@ -26,3 +26,9 @@ int32 FTestOutlinedFunctionPartial::GetOwnerNativeValue() const
 {
 	return GetOwner().NativeValue;
 }
+
+void UPartialFunctionKindsObject::PostInitProperties()
+{
+	Super::PostInitProperties();
+	GetPartial<FFunctionKindsPartial>().bPostInitPropertiesForwarded = true;
+}

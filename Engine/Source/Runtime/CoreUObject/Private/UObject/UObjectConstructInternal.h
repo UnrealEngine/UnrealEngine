@@ -10,6 +10,7 @@
 #include "UObject/UObjectAllocator.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectHash.h"
+#include "UObject/UObjectPartials.h"
 #include "Modules/ModuleManager.h"
 
 namespace UECodeGen_Private
@@ -272,6 +273,7 @@ void ConstructUClassHelper(UClass*& OutClass, const ClassParams& Params, PostNew
 			NewClass->Interfaces.Emplace(InterfaceClass, ImplementedInterface->Offset, ImplementedInterface->bImplementedByK2);
 		}
 	}
+	UE::CoreUObject::Private::AddPartialInterfaces(*NewClass);
 
 #if WITH_METADATA
 	AddMetaData(NewClass, Params.MetaDataArray, Params.NumMetaData);

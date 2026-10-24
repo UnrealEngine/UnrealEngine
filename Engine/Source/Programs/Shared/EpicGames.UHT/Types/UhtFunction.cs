@@ -705,30 +705,30 @@ namespace EpicGames.UHT.Types
 				case UhtResolvePhase.Final:
 					_baseOverrideFunction = GetBaseOverriddenFunction();
 
-					if (Outer is UhtClass classObj)
+					if (FunctionFlags.HasAnyFlags(EFunctionFlags.Native) &&
+						!FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.CustomThunk) &&
+						CppImplName != SourceName)
 					{
-						if (FunctionFlags.HasAnyFlags(EFunctionFlags.Native) &&
-							!FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.CustomThunk) &&
-							CppImplName != SourceName)
+						if (TryGetOuterDeclaration(CppImplName, out UhtFoundDeclaration declaration))
 						{
-							if (classObj.TryGetDeclaration(CppImplName, out UhtFoundDeclaration declaration))
+							FunctionExportFlags |= UhtFunctionExportFlags.ImplFound;
+							if (declaration.IsVirtual)
 							{
-								FunctionExportFlags |= UhtFunctionExportFlags.ImplFound;
-								if (declaration.IsVirtual)
-								{
-									FunctionExportFlags |= UhtFunctionExportFlags.ImplVirtual;
-								}
-							}
-							if (classObj.TryGetDeclaration(CppValidationImplName, out declaration))
-							{
-								FunctionExportFlags |= UhtFunctionExportFlags.ValidationImplFound;
-								if (declaration.IsVirtual)
-								{
-									FunctionExportFlags |= UhtFunctionExportFlags.ValidationImplVirtual;
-								}
+								FunctionExportFlags |= UhtFunctionExportFlags.ImplVirtual;
 							}
 						}
+						if (TryGetOuterDeclaration(CppValidationImplName, out declaration))
+						{
+							FunctionExportFlags |= UhtFunctionExportFlags.ValidationImplFound;
+							if (declaration.IsVirtual)
+							{
+								FunctionExportFlags |= UhtFunctionExportFlags.ValidationImplVirtual;
+							}
+						}
+					}
 
+					if (Outer is UhtClass)
+					{
 						// If the function has already been marked as blueprint pure, don't bother.  This is important to being
 						// able to detect interfaces where the value has been specified.
 						if (FunctionType == UhtFunctionType.Function && FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.DeclaredConst) && !FunctionFlags.HasAnyFlags(EFunctionFlags.BlueprintPure))
@@ -922,7 +922,8 @@ namespace EpicGames.UHT.Types
 
 					// if this function is an RPC in state scope, verify that it is an override
 					// this is required because the networking code only checks the class for RPCs when initializing network data, not any states within it
-					if (FunctionFlags.HasAnyFlags(EFunctionFlags.Net) && superFunction == null && Outer is not UhtClass)
+					// Partials are merged into their owner class, so their RPCs are found when the owner is initialized
+					if (FunctionFlags.HasAnyFlags(EFunctionFlags.Net) && superFunction == null && Outer is not UhtClass and not UhtPartial)
 					{
 						this.LogError($"Function '{SourceName}' base implementation of RPCs cannot be in a state. Add a stub outside state scope.");
 					}
@@ -960,12 +961,15 @@ namespace EpicGames.UHT.Types
 							}
 
 							// If all needed functions are declared, check if they have virtual specifiers.
-							if (needsImplementation && hasImplementation && !hasVirtualImplementation)
+							// Partial implementations are called on the partial type directly, so they only need to be virtual when an overriding partial replaces them,
+							// which UhtPartial validates
+							bool needsVirtual = Outer is not UhtPartial;
+							if (needsVirtual && needsImplementation && hasImplementation && !hasVirtualImplementation)
 							{
 								LogRpcFunctionError(true, CppImplName);
 							}
 
-							if (needsValidate && hasValidate && !hasVirtualValidate)
+							if (needsVirtual && needsValidate && hasValidate && !hasVirtualValidate)
 							{
 								LogRpcFunctionError(true, CppValidationImplName);
 							}
@@ -1461,6 +1465,20 @@ namespace EpicGames.UHT.Types
 				this.LogError($"The function \"{SourceName}\" is marked as override but no matching function was found in the base classes and/or interfaces");
 			}
 			return found;
+		}
+
+		private bool TryGetOuterDeclaration(string name, out UhtFoundDeclaration foundDeclaration)
+		{
+			switch (Outer)
+			{
+				case UhtClass classObj:
+					return classObj.TryGetDeclaration(name, out foundDeclaration);
+				case UhtPartial partial:
+					return partial.TryGetDeclaration(name, out foundDeclaration);
+				default:
+					foundDeclaration = new UhtFoundDeclaration();
+					return false;
+			}
 		}
 
 		private static UhtFunction? GetBaseOverriddenFunction(UhtClass? classObj, UhtFunction functionToMatch, HashSet<UhtClass> scannedInterfaces)

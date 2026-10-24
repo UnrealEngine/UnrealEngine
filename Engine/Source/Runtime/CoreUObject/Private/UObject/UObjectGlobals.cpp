@@ -4325,7 +4325,10 @@ void FObjectInitializer::PostConstructInit()
 	}
 #endif
 
-	UE::CoreUObject::Private::ConstructPartials(*Class, Obj);
+	if (Class->HasPartials())
+	{
+		UE::CoreUObject::Private::ConstructPartials(*Class, Obj);
+	}
 
 	if (bShouldInitializePropsFromArchetype)
 	{

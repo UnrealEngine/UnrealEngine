@@ -38,20 +38,39 @@ struct FPartialClass
 	int32 NumProperties = 0;
 
 	UFunction* (**FunctionConstructors)(ETypeConstructPhase) = nullptr;  // Array of function construction function pointers (for UFunction creation)
-	const void* NativeFunctions = nullptr;  // Array of FClassNativeFunction (for native binding registration)
 	int32 NumFunctions = 0;
+	const void* NativeFunctions = nullptr;  // Array of FClassNativeFunction (for native binding registration). Events without a native implementation have none
+	int32 NumNativeFunctions = 0;
 #endif
+
+	// Interfaces implemented by the partial struct. Offsets are relative to the start of the partial
+#if UE_WITH_CONSTINIT_UOBJECT
+	UE::CodeGen::ConstInit::FClassImplementedInterface* Interfaces = nullptr; // Not const since the class pointers are fixed up in non-monolithic builds
+#else
+	const UECodeGen_Private::FImplementedInterfaceParams* Interfaces = nullptr;
+#endif
+	int32 NumInterfaces = 0;
 
 	int32* PartialOffsetPtr = nullptr; // Pointer to the native partial struct's static PartialOffset member (for fast access when calling GetPartial<Type>())
 
+	// The partial derives from a partial of a base class and is constructed in its place in objects of the owner class.
+	// It shares the base partial's memory and PartialOffset member, so it can't add data members of its own.
+	bool bOverridesBasePartial = false;
+
 	FPartialConstructorFunc* Constructor = nullptr;
 	FPartialBeginDestroyFunc* BeginDestroy = nullptr;
-	FPartialDestructorFunc* Destructor = nullptr;
+	FPartialDestructorFunc* Destructor = nullptr; // Null for trivially destructible partials
 	FPartialGetLifetimeReplicatedPropsFunc* GetLifetimeReplicatedProps = nullptr;
 
 	// Runtime-assigned offset from start of partial region (in bytes)
 	// This is the offset from NativePropertiesSize to the start of this partial
 	mutable int32 PartialOffset = MAX_int32;
+
+	// Runtime-assigned base class partial that this partial is constructed in place of (when bOverridesBasePartial is set)
+	FPartialClass* OverriddenPartial = nullptr;
+
+	// Runtime-assigned when a partial of a subclass overrides this partial, so objects of that subclass construct the override instead
+	mutable bool bIsOverridden = false;
 
 	// Intrusive linked list - next partial for the same class
 	FPartialClass* NextPartial = nullptr;
@@ -64,11 +83,16 @@ struct FPartialClass
 
 // Run the constructors for partial classes associated with this object/class.
 // Does not do anything with properties added by the partials as those are in the list owned by the extended class
+// Callers check Class.HasPartials() first so that classes without partials don't pay for the call
 void ConstructPartials(const UClass& Class, UObject* Obj);
 void BeginDestroyPartials(const UClass& Class, UObject* Obj);
 // UNIMPLEMENTED: IsReadyForFinishDestroy/FinishDestroy
 void DestructPartials(const UClass& Class, UObject* Obj);
 void CallPartialsGetLifetimeReplicatedProps(const UClass& Class, UObject* Obj, TArray<FLifetimeProperty>& OutLifetimeProps);
+
+// Append the interfaces implemented by the class's own partials to Class.Interfaces, offset by the partial location.
+// Must run after the partials have been laid out and before anything looks up functions on the class.
+void AddPartialInterfaces(UClass& Class);
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 

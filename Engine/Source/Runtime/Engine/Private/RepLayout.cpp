@@ -6010,7 +6010,8 @@ static void BuildShadowOffsets(
 	TArray<FRepLayoutCmd>& Cmds,
 	int32& ShadowOffset)
 {
-	if (ShadowType == ERepBuildType::Class && !!GUsePackedShadowBuffers)
+	// Unpacked shadow buffers mirror the object's memory, which doesn't include the partials in front of it
+	if (ShadowType == ERepBuildType::Class && (!!GUsePackedShadowBuffers || static_cast<UClass*>(Owner)->HasPartials()))
 	{
 		ShadowOffset = 0;
 
@@ -6202,7 +6203,9 @@ void FRepLayout::InitFromClass(
 		Parents[ParentHandle].Flags |= ERepParentFlags::IsConditional;
 		Parents[ParentHandle].Offset = GetOffsetForProperty<ERepBuildType::Class>(*Property) + ParentOffset;
 
-		if (Parents[i].CmdEnd > Parents[i].CmdStart)
+		// Partial properties live in front of the object at negative offsets and are linked after the class's own properties,
+		// so only the object's own properties are expected to ascend
+		if (Parents[i].CmdEnd > Parents[i].CmdStart && Cmds[Parents[i].CmdStart].Offset >= 0)
 		{
 			check(Cmds[Parents[i].CmdStart].Offset >= LastOffset);		//>= since bool's can be combined
 			LastOffset = Cmds[Parents[i].CmdStart].Offset;

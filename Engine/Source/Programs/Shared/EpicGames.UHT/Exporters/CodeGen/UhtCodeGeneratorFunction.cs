@@ -294,7 +294,6 @@ static class UhtCodeGeneratorFunction
 					{
 						builder.Append($"DEFINE_FUNCTION({partial.SourceName}::{function.UnMarshalAndCallName})\r\n");
 						builder.Append("{\r\n");
-						builder.Append($"\ttypedef {classObj.Namespace.FullSourceName}{classObj.SourceName} ThisClass;\r\n");
 						builder.AppendFunctionThunk(classObj, function);
 						builder.Append("}\r\n");
 					}
@@ -322,10 +321,14 @@ static class UhtCodeGeneratorFunction
 			bool isInterfaceClass = classObj.ClassFlags.HasAnyFlags(EClassFlags.Interface);
 			using UhtPreprocessorConditionalBlock blockEmitter = new(builder, function.DefineScope);
 
+			// Events declared in a partial are members of the partial, so the wrapper is defined on the partial and calls ProcessEvent on the owner
+			UhtPartial? partial = function.Outer as UhtPartial;
+			string thisTypeName = partial != null ? $"{partial.Namespace.FullSourceName}{partial.SourceName}" : classObj.SourceName;
+
 			if (!isInterfaceClass)
 			{
 				// Do not make this a static const.  It causes issues with live coding
-				builder.Append("static FName NAME_").Append(classObj.SourceName).Append('_').Append(function.EngineName).Append(" = FName(TEXT(\"").Append(function.EngineName).Append("\"));\r\n");
+				builder.Append("static FName NAME_").Append(partial != null ? partial.SourceName : classObj.SourceName).Append('_').Append(function.EngineName).Append(" = FName(TEXT(\"").Append(function.EngineName).Append("\"));\r\n");
 			}
 
 			builder.AppendNativeFunctionHeader(function, UhtPropertyTextType.EventFunctionArgOrRetVal, false, null, null, UhtFunctionExportFlags.None, 0, "\r\n");
@@ -391,7 +394,11 @@ static class UhtCodeGeneratorFunction
 
 				// Cast away const just in case, because ProcessEvent isn't const
 				builder.Append('\t');
-				if (function.FunctionFlags.HasAnyFlags(EFunctionFlags.Const))
+				if (partial != null)
+				{
+					builder.Append("\tPartialOwner->");
+				}
+				else if (function.FunctionFlags.HasAnyFlags(EFunctionFlags.Const))
 				{
 					builder.Append($"\tconst_cast<{classObj.SourceName}*>(this)->");
 				}
@@ -411,7 +418,7 @@ static class UhtCodeGeneratorFunction
 					// Cast away const just in case, because ProcessEvent isn't const
 					if (function.FunctionFlags.HasAnyFlags(EFunctionFlags.Const))
 					{
-						builder.Append($"const_cast<{classObj.SourceName}*>(this)->");
+						builder.Append($"const_cast<{thisTypeName}*>(this)->");
 					}
 
 					// Begin the native function call...
@@ -535,10 +542,16 @@ static class UhtCodeGeneratorFunction
 			builder.Append("\tP_FINISH;\r\n");
 			builder.Append("\tP_NATIVE_BEGIN;\r\n");
 
+			// Functions in partials are called through GetPartial<>() on the owner. The owner type is named directly rather than through a
+			// ThisClass typedef, since a partial implementing an interface inherits the interface's ThisClass member
+			string thisObject = function.Outer is UhtPartial partial
+				? $"P_THIS_CAST({classObj.Namespace.FullSourceName}{classObj.SourceName})->GetPartial<{partial.SourceName}>()."
+				: "P_THIS->";
+
 			// Call the validate function if there is one
 			if (!function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.CppStatic) && function.FunctionFlags.HasAnyFlags(EFunctionFlags.NetValidate))
 			{
-				builder.Append("\tif (!P_THIS->").Append(function.CppValidationImplName).Append('(').AppendFunctionThunkParameterNames(function).Append("))\r\n");
+				builder.Append("\tif (!").Append(thisObject).Append(function.CppValidationImplName).Append('(').AppendFunctionThunkParameterNames(function).Append("))\r\n");
 				builder.Append("\t{\r\n");
 				builder.Append("\t\tRPC_ValidateFailed(TEXT(\"").Append(function.CppValidationImplName).Append("\"));\r\n");
 				builder.Append("\t\treturn;\r\n");   // If we got here, the validation function check failed
@@ -556,16 +569,13 @@ static class UhtCodeGeneratorFunction
 			// Export the call to the C++ version
 			if (function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.CppStatic))
 			{
-				builder.Append($"{classObj.SourceName}::{function.CppImplName}(").AppendFunctionThunkParameterNames(function).Append(");\r\n");
-			}
-			else if (function.Outer is UhtPartial partial)
-			{
-				// Function is in an partial - call through GetPartial<>()
-				builder.Append("P_THIS->GetPartial<").Append(partial.SourceName).Append(">().").Append(function.CppImplName).Append('(').AppendFunctionThunkParameterNames(function).Append(");\r\n");
+				// Static functions in partials are members of the partial, not the owner
+				string staticOwner = function.Outer is UhtPartial staticPartial ? staticPartial.SourceName : classObj.SourceName;
+				builder.Append($"{staticOwner}::{function.CppImplName}(").AppendFunctionThunkParameterNames(function).Append(");\r\n");
 			}
 			else
 			{
-				builder.Append("P_THIS->").Append(function.CppImplName).Append('(').AppendFunctionThunkParameterNames(function).Append(");\r\n");
+				builder.Append(thisObject).Append(function.CppImplName).Append('(').AppendFunctionThunkParameterNames(function).Append(");\r\n");
 			}
 			builder.Append("\tP_NATIVE_END;\r\n");
 			return builder;
@@ -582,6 +592,12 @@ static class UhtCodeGeneratorFunction
 		/// <returns></returns>
 		private StringBuilder AppendFindUFunction(UhtClass classObj, UhtFunction functionObj, int tabs, string endl = "\r\n")
 		{
+			if (functionObj.Outer is UhtPartial partial)
+			{
+				// The owner's UObject is at the start of the owner, so it can be found without the owner type being complete
+				builder.Append($"{tabs.Tabs}UObject* PartialOwner = reinterpret_cast<UObject*>(const_cast<uint8*>((const uint8*)this - PartialOffset));{endl}");
+				return builder.Append($"{tabs.Tabs}UFunction* Func = PartialOwner->FindFunctionChecked(NAME_{partial.SourceName}_{functionObj.EngineName});{endl}");
+			}
 			return builder.Append($"{tabs.Tabs}UFunction* Func = FindFunctionChecked(NAME_{classObj.SourceName}_{functionObj.EngineName});{endl}");
 		}
 
@@ -723,6 +739,10 @@ static class UhtCodeGeneratorFunction
 			if (!isDeclaration && outerClass != null)
 			{
 				builder.Append($"{outerClass.SelfOrNativeInterface.FullyQualifiedSourceName}::");
+			}
+			else if (!isDeclaration && functionObj.Outer is UhtPartial outerPartial)
+			{
+				builder.Append($"{outerPartial.FullyQualifiedSourceName}::");
 			}
 
 			if (alternateFunctionName != null)
