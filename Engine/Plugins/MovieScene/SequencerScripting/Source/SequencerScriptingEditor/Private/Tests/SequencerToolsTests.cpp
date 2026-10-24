@@ -41,7 +41,9 @@
 #include "ToolsetCore/ToolsetProvider.h"
 #include "Channels/MovieSceneDoubleChannel.h"
 #include "Sections/MovieScene3DTransformSection.h"
+#include "Sections/MovieSceneCinematicShotSection.h"
 #include "Tracks/MovieScene3DTransformTrack.h"
+#include "Tracks/MovieSceneCinematicShotTrack.h"
 #include "UObject/Class.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
@@ -198,6 +200,41 @@ namespace UE::SequencerScripting::SequencerToolsTests
 			Property->ContainerPtrToValuePtr<FMovieSceneFrameRange>(MovieScene)->Value = TRange<FFrameNumber>::All();
 		}
 	}
+
+	// A named, registered Level Sequence asset for an EDL or FCPXML import to find and reference by clip name.
+	struct FRegisteredShotSequence
+	{
+		explicit FRegisteredShotSequence(const FName Name)
+			: Package(CreatePackage(*FString::Printf(TEXT("/Game/Automation/SequencerToolsImportShots/%s/%s"), *FGuid::NewGuid().ToString(), *Name.ToString())))
+			, Sequence(NewObject<ULevelSequence>(Package.Get(), Name, RF_Public | RF_Standalone))
+		{
+			Sequence->Initialize();
+			Package->SetDirtyFlag(false);
+			FAssetRegistryModule::AssetCreated(Sequence.Get());
+		}
+
+		~FRegisteredShotSequence()
+		{
+			FAssetRegistryModule::AssetDeleted(Sequence.Get());
+			Sequence->ClearFlags(RF_Public | RF_Standalone);
+			Package->SetDirtyFlag(false);
+		}
+
+		TStrongObjectPtr<UPackage> Package;
+		TStrongObjectPtr<ULevelSequence> Sequence;
+	};
+
+	// Adds an active, fully-ranged cinematic shot section referencing ShotSequence, for export tests.
+	static UMovieSceneCinematicShotSection* AddShotSection(UMovieScene* MovieScene, ULevelSequence* ShotSequence, FFrameNumber StartFrame, int32 DurationFrames)
+	{
+		UMovieSceneCinematicShotTrack* ShotTrack = MovieScene->FindTrack<UMovieSceneCinematicShotTrack>();
+		if (!ShotTrack)
+		{
+			ShotTrack = MovieScene->AddTrack<UMovieSceneCinematicShotTrack>();
+		}
+
+		return Cast<UMovieSceneCinematicShotSection>(ShotTrack->AddSequence(ShotSequence, StartFrame, DurationFrames));
+	}
 }
 
 BEGIN_DEFINE_SPEC(FSequencerToolsSpec, "AI.Sequencer.SequencerTools",
@@ -240,6 +277,7 @@ END_DEFINE_SPEC(FSequencerToolsSpec)
 void FSequencerToolsSpec::Define()
 {
 	using UE::SequencerScripting::SequencerToolsTests::FEditorWorldDirtyGuard;
+	using UE::SequencerScripting::SequencerToolsTests::FRegisteredShotSequence;
 	using UE::SequencerScripting::SequencerToolsTests::FSequencerToolsAssetFixture;
 
 	BeforeEach([this]()
@@ -259,7 +297,7 @@ void FSequencerToolsSpec::Define()
 		Options.Reset();
 	});
 
-	It("exposes exactly the six reviewed native tools", [this]()
+	It("exposes exactly the ten reviewed native tools", [this]()
 	{
 		UClass* LibraryClass = USequencerToolsFunctionLibrary::StaticClass();
 		TestTrue(TEXT("Provider interface"), LibraryClass->ImplementsInterface(UToolsetProvider::StaticClass()));
@@ -270,6 +308,15 @@ void FSequencerToolsSpec::Define()
 			{ "GetAnimSequenceLinkFromLevelSequence", TEXT("Read") },
 			{ "ExportLevelSequenceFBX", TEXT("Write") },
 			{ "ImportLevelSequenceFBX", TEXT("Write") },
+			{ "ImportLevelSequenceEDL", TEXT("Write") },
+			{ "ImportLevelSequenceFCPXML", TEXT("Write") },
+			{ "ExportLevelSequenceEDL", TEXT("Write") },
+			{ "ExportLevelSequenceFCPXML", TEXT("Write") },
+		};
+		// Added alongside the others above as Python-only, so they carry no Blueprint surface to keep stable
+		const TSet<FName> PythonOnlyNames = {
+			"ImportLevelSequenceEDL", "ImportLevelSequenceFCPXML",
+			"ExportLevelSequenceEDL", "ExportLevelSequenceFCPXML"
 		};
 		int32 ToolCount = 0;
 		for (TFieldIterator<UFunction> Function(LibraryClass, EFieldIteratorFlags::ExcludeSuper); Function; ++Function)
@@ -281,8 +328,10 @@ void FSequencerToolsSpec::Define()
 			++ToolCount;
 			const FString* AccessMode = Expected.Find(Function->GetFName());
 			TestNotNull(TEXT("Only reviewed methods are exposed"), AccessMode);
+			const bool bPythonOnly = PythonOnlyNames.Contains(Function->GetFName());
 			TestTrue(TEXT("Static dispatch"), Function->HasAnyFunctionFlags(FUNC_Static));
-			TestTrue(TEXT("Blueprint callable"), Function->HasAnyFunctionFlags(FUNC_BlueprintCallable));
+			TestEqual(TEXT("Blueprint callable"), Function->HasAnyFunctionFlags(FUNC_BlueprintCallable), !bPythonOnly);
+			TestEqual(TEXT("Python-only exposure"), Function->HasMetaData(TEXT("PythonCallable")), bPythonOnly);
 			if (AccessMode)
 			{
 				TestEqual(TEXT("Access mode"), Function->GetMetaData("AIAccessMode"), *AccessMode);
@@ -291,7 +340,7 @@ void FSequencerToolsSpec::Define()
 		TestEqual(TEXT("Selected tool count"), ToolCount, Expected.Num());
 	});
 
-	It("hides only the arbitrary-path FBX export from a restricted provider", [this]()
+	It("hides only the arbitrary-path exports from a restricted provider", [this]()
 	{
 		const USequencerToolsFunctionLibrary* Definition = GetDefault<USequencerToolsFunctionLibrary>();
 		const TStrongObjectPtr<USequencerToolsTestPermissionProvider> Provider(
@@ -304,11 +353,19 @@ void FSequencerToolsSpec::Define()
 			IToolsetProvider::Execute_IsToolsetHidden(Definition, Provider.Get()));
 		Provider->bRestricted = true;
 		const TArray<FName> Hidden = IToolsetProvider::Execute_GetToolsToHide(Definition, Provider.Get());
-		TestEqual(TEXT("Only FBX export is hidden"), Hidden.Num(), 1);
+		TestEqual(TEXT("Only the three arbitrary-path exports are hidden"), Hidden.Num(), 3);
 		TestTrue(TEXT("FBX export is hidden"), Hidden.Contains(
 			GET_FUNCTION_NAME_CHECKED(USequencerToolsFunctionLibrary, ExportLevelSequenceFBX)));
+		TestTrue(TEXT("EDL export is hidden"), Hidden.Contains(
+			GET_FUNCTION_NAME_CHECKED(USequencerToolsFunctionLibrary, ExportLevelSequenceEDL)));
+		TestTrue(TEXT("FCPXML export is hidden"), Hidden.Contains(
+			GET_FUNCTION_NAME_CHECKED(USequencerToolsFunctionLibrary, ExportLevelSequenceFCPXML)));
 		TestFalse(TEXT("FBX import remains visible"), Hidden.Contains(
 			GET_FUNCTION_NAME_CHECKED(USequencerToolsFunctionLibrary, ImportLevelSequenceFBX)));
+		TestFalse(TEXT("EDL import remains visible"), Hidden.Contains(
+			GET_FUNCTION_NAME_CHECKED(USequencerToolsFunctionLibrary, ImportLevelSequenceEDL)));
+		TestFalse(TEXT("FCPXML import remains visible"), Hidden.Contains(
+			GET_FUNCTION_NAME_CHECKED(USequencerToolsFunctionLibrary, ImportLevelSequenceFCPXML)));
 		TestFalse(TEXT("Restricted provider does not hide the whole toolset"),
 			IToolsetProvider::Execute_IsToolsetHidden(Definition, Provider.Get()));
 	});
@@ -459,6 +516,283 @@ void FSequencerToolsSpec::Define()
 		ExpectRejected(TEXT("Read-only movie scene"), Import, TEXT("The owning movie scene is read-only"));
 		Scene->SetReadOnly(false);
 		TestFalse(TEXT("Rejected imports leave sequence package clean"), Restricted.SequencePackage->IsDirty());
+	});
+
+	It("rejects invalid EDL imports before touching the sequence", [this]()
+	{
+		const FString MissingPath = FPaths::CreateTempFilename(*FPaths::ProjectIntermediateDir(), TEXT("SequencerToolsEdlMissing-"), TEXT(".edl"));
+		ExpectRejected(TEXT("Null sequence"), [MissingPath]() { return USequencerToolsFunctionLibrary::ImportLevelSequenceEDL(nullptr, MissingPath); },
+			TEXT("A valid level sequence is required"));
+		ExpectRejected(TEXT("Missing file"), [this, &MissingPath]() { return USequencerToolsFunctionLibrary::ImportLevelSequenceEDL(Sequence.Get(), MissingPath); },
+			TEXT("EDL input file does not exist"));
+	});
+
+	It("rejects hidden and read-only EDL import destinations", [this]()
+	{
+		FSequencerToolsAssetFixture Restricted;
+		UMovieScene* Scene = Restricted.Sequence->GetMovieScene();
+		const FString InputPath = FPaths::CreateTempFilename(*FPaths::ProjectIntermediateDir(), TEXT("SequencerToolsEdlDenied-"), TEXT(".edl"));
+		TestTrue(TEXT("Input fixture created"), FFileHelper::SaveStringToFile(TEXT("TITLE: Test\n"), *InputPath));
+		ON_SCOPE_EXIT { IFileManager::Get().Delete(*InputPath); };
+		ULevelSequence* const LevelSequence = Restricted.Sequence.Get();
+		auto Import = [LevelSequence, InputPath]() { return USequencerToolsFunctionLibrary::ImportLevelSequenceEDL(LevelSequence, InputPath); };
+
+		IAssetTools::Get().GetFolderPermissionList()->AddDenyListItem(Restricted.Owner, Restricted.FolderPath);
+		ExpectRejected(TEXT("Hidden sequence"), Import, TEXT("The owning asset is not visible in this editor"));
+		IAssetTools::Get().GetFolderPermissionList()->UnregisterOwner(Restricted.Owner);
+		IAssetTools::Get().GetWritableFolderPermissionList()->AddDenyListItem(Restricted.Owner, Restricted.FolderPath);
+		ExpectRejected(TEXT("Read-only sequence asset"), Import, TEXT("The owning asset is read-only in this editor"));
+		IAssetTools::Get().GetWritableFolderPermissionList()->UnregisterOwner(Restricted.Owner);
+		Scene->SetReadOnly(true);
+		ExpectRejected(TEXT("Read-only movie scene"), Import, TEXT("The owning movie scene is read-only"));
+		Scene->SetReadOnly(false);
+		TestFalse(TEXT("Rejected imports leave sequence package clean"), Restricted.SequencePackage->IsDirty());
+	});
+
+	It("imports an EDL shot event onto the cinematic shot track", [this]()
+	{
+		const FRegisteredShotSequence Shot(TEXT("Shot0010"));
+		const FString EdlPath = FPaths::CreateTempFilename(*FPaths::ProjectIntermediateDir(), TEXT("SequencerToolsEdlValid-"), TEXT(".edl"));
+		const FString EdlContents = TEXT("TITLE: Test\nFCM: NON-DROP FRAME\n\n001  AX       V     C        00:00:00:00 00:00:01:00 00:00:00:00 00:00:01:00 \n* FROM CLIP NAME: Shot0010\n");
+		TestTrue(TEXT("EDL fixture created"), FFileHelper::SaveStringToFile(EdlContents, *EdlPath));
+		ON_SCOPE_EXIT { IFileManager::Get().Delete(*EdlPath); };
+
+		ExpectSucceeds(TEXT("Import EDL"), [this, &EdlPath]() { return USequencerToolsFunctionLibrary::ImportLevelSequenceEDL(Sequence.Get(), EdlPath); });
+
+		const UMovieSceneCinematicShotTrack* ShotTrack = Sequence->GetMovieScene()->FindTrack<UMovieSceneCinematicShotTrack>();
+		if (TestNotNull(TEXT("Shot track created"), ShotTrack) && TestEqual(TEXT("One shot section"), ShotTrack->GetAllSections().Num(), 1))
+		{
+			const UMovieSceneCinematicShotSection* ShotSection = Cast<UMovieSceneCinematicShotSection>(ShotTrack->GetAllSections()[0]);
+			if (TestNotNull(TEXT("Section is a cinematic shot"), ShotSection))
+			{
+				TestEqual(TEXT("Shot references the registered sequence"), ShotSection->GetSequence(), Cast<UMovieSceneSequence>(Shot.Sequence.Get()));
+			}
+		}
+	});
+
+	It("rejects an EDL import that would silently clear an existing shot track", [this]()
+	{
+		const FRegisteredShotSequence Shot(TEXT("Shot0030"));
+		UMovieSceneCinematicShotSection* const ShotSection = UE::SequencerScripting::SequencerToolsTests::AddShotSection(Sequence->GetMovieScene(), Shot.Sequence.Get(), FFrameNumber(0), 24);
+		TestNotNull(TEXT("Shot section created"), ShotSection);
+
+		const FString EdlPath = FPaths::CreateTempFilename(*FPaths::ProjectIntermediateDir(), TEXT("SequencerToolsEdlEmptyShots-"), TEXT(".edl"));
+		TestTrue(TEXT("EDL fixture created"), FFileHelper::SaveStringToFile(TEXT("TITLE: Test\n"), *EdlPath));
+		ON_SCOPE_EXIT { IFileManager::Get().Delete(*EdlPath); };
+
+		ExpectRejected(TEXT("No recognized shot events"), [this, &EdlPath]() { return USequencerToolsFunctionLibrary::ImportLevelSequenceEDL(Sequence.Get(), EdlPath); },
+			TEXT("has no recognized shot events"));
+
+		const UMovieSceneCinematicShotTrack* const ShotTrack = Sequence->GetMovieScene()->FindTrack<UMovieSceneCinematicShotTrack>();
+		if (TestNotNull(TEXT("Shot track still exists"), ShotTrack) && TestEqual(TEXT("Existing shot section was not removed"), ShotTrack->GetAllSections().Num(), 1))
+		{
+			const UMovieSceneCinematicShotSection* const SurvivingSection = Cast<UMovieSceneCinematicShotSection>(ShotTrack->GetAllSections()[0]);
+			if (TestNotNull(TEXT("Surviving section is a cinematic shot"), SurvivingSection))
+			{
+				TestEqual(TEXT("Surviving section still references the original sequence"), SurvivingSection->GetSequence(), Cast<UMovieSceneSequence>(Shot.Sequence.Get()));
+			}
+		}
+	});
+
+	It("rejects invalid FCPXML imports before touching the sequence", [this]()
+	{
+		const FString MissingPath = FPaths::CreateTempFilename(*FPaths::ProjectIntermediateDir(), TEXT("SequencerToolsFcpxmlMissing-"), TEXT(".xml"));
+		ExpectRejected(TEXT("Null sequence"), [MissingPath]() { return USequencerToolsFunctionLibrary::ImportLevelSequenceFCPXML(nullptr, MissingPath); },
+			TEXT("A valid level sequence is required"));
+		ExpectRejected(TEXT("Missing file"), [this, &MissingPath]() { return USequencerToolsFunctionLibrary::ImportLevelSequenceFCPXML(Sequence.Get(), MissingPath); },
+			TEXT("FCPXML input file does not exist"));
+	});
+
+	It("rejects hidden and read-only FCPXML import destinations", [this]()
+	{
+		FSequencerToolsAssetFixture Restricted;
+		UMovieScene* Scene = Restricted.Sequence->GetMovieScene();
+		const FString InputPath = FPaths::CreateTempFilename(*FPaths::ProjectIntermediateDir(), TEXT("SequencerToolsFcpxmlDenied-"), TEXT(".xml"));
+		TestTrue(TEXT("Input fixture created"), FFileHelper::SaveStringToFile(TEXT("<?xml version=\"1.0\"?><xmeml version=\"4\"></xmeml>"), *InputPath));
+		ON_SCOPE_EXIT { IFileManager::Get().Delete(*InputPath); };
+		ULevelSequence* const LevelSequence = Restricted.Sequence.Get();
+		auto Import = [LevelSequence, InputPath]() { return USequencerToolsFunctionLibrary::ImportLevelSequenceFCPXML(LevelSequence, InputPath); };
+
+		IAssetTools::Get().GetFolderPermissionList()->AddDenyListItem(Restricted.Owner, Restricted.FolderPath);
+		ExpectRejected(TEXT("Hidden sequence"), Import, TEXT("The owning asset is not visible in this editor"));
+		IAssetTools::Get().GetFolderPermissionList()->UnregisterOwner(Restricted.Owner);
+		IAssetTools::Get().GetWritableFolderPermissionList()->AddDenyListItem(Restricted.Owner, Restricted.FolderPath);
+		ExpectRejected(TEXT("Read-only sequence asset"), Import, TEXT("The owning asset is read-only in this editor"));
+		IAssetTools::Get().GetWritableFolderPermissionList()->UnregisterOwner(Restricted.Owner);
+		Scene->SetReadOnly(true);
+		ExpectRejected(TEXT("Read-only movie scene"), Import, TEXT("The owning movie scene is read-only"));
+		Scene->SetReadOnly(false);
+		TestFalse(TEXT("Rejected imports leave sequence package clean"), Restricted.SequencePackage->IsDirty());
+	});
+
+	It("raises a specific error when the FCPXML import file is corrupt", [this]()
+	{
+		const FString CorruptPath = FPaths::CreateTempFilename(*FPaths::ProjectIntermediateDir(), TEXT("SequencerToolsFcpxmlCorrupt-"), TEXT(".xml"));
+		TestTrue(TEXT("Corrupt fixture created"), FFileHelper::SaveStringToFile(TEXT("not valid xml <"), *CorruptPath));
+		ON_SCOPE_EXIT { IFileManager::Get().Delete(*CorruptPath); };
+
+		// The importer logs its own parse diagnostic to LogMovieScene. The raised tool error is what this test asserts.
+		AddExpectedErrorPlain(TEXT("Malformed Xml File"), EAutomationExpectedErrorFlags::Contains, -1);
+		ExpectRejected(TEXT("Corrupt file"), [this, &CorruptPath]() { return USequencerToolsFunctionLibrary::ImportLevelSequenceFCPXML(Sequence.Get(), CorruptPath); },
+			TEXT("Failed to import FCPXML file"));
+	});
+
+	It("imports an empty FCPXML document without error", [this]()
+	{
+		const FString FcpxmlPath = FPaths::CreateTempFilename(*FPaths::ProjectIntermediateDir(), TEXT("SequencerToolsFcpxmlValid-"), TEXT(".xml"));
+		TestTrue(TEXT("FCPXML fixture created"), FFileHelper::SaveStringToFile(TEXT("<?xml version=\"1.0\"?><xmeml version=\"4\"></xmeml>"), *FcpxmlPath));
+		ON_SCOPE_EXIT { IFileManager::Get().Delete(*FcpxmlPath); };
+
+		ExpectSucceeds(TEXT("Import FCPXML"), [this, &FcpxmlPath]() { return USequencerToolsFunctionLibrary::ImportLevelSequenceFCPXML(Sequence.Get(), FcpxmlPath); });
+	});
+
+	It("rejects a partial FCPXML import that already added a shot section", [this]()
+	{
+		const FRegisteredShotSequence Shot(TEXT("FcpxmlPartialShot0010"));
+
+		const TStrongObjectPtr<ULevelSequence> ExportSource(NewObject<ULevelSequence>(GetTransientPackage(), NAME_None, RF_Transactional));
+		ExportSource->Initialize();
+		UMovieSceneCinematicShotSection* const ShotSection = UE::SequencerScripting::SequencerToolsTests::AddShotSection(ExportSource->GetMovieScene(), Shot.Sequence.Get(), FFrameNumber(0), 24);
+		TestNotNull(TEXT("Shot section created"), ShotSection);
+
+		const FString ValidClipPath = FPaths::CreateTempFilename(*FPaths::ProjectIntermediateDir(), TEXT("SequencerToolsFcpxmlPartialSource-"), TEXT(".xml"));
+		ON_SCOPE_EXIT { IFileManager::Get().Delete(*ValidClipPath); };
+		TestTrue(TEXT("Export source fixture created"), USequencerToolsFunctionLibrary::ExportLevelSequenceFCPXML(ExportSource.Get(), ValidClipPath));
+
+		FString ExportedXml;
+		TestTrue(TEXT("Exported FCPXML read back"), FFileHelper::LoadFileToString(ExportedXml, *ValidClipPath));
+
+		const int32 TrackCloseIndex = ExportedXml.Find(TEXT("</track>"));
+		TestTrue(TEXT("Exported FCPXML has a track to splice into"), TrackCloseIndex != INDEX_NONE);
+
+		// A second clipitem with no <name> child fails FFCPXMLImportVisitor::GetClipItemNodeData, so the
+		// importer stops partway through the same track the first, valid clipitem already succeeded in
+		const FString BrokenClipItem = TEXT("<clipitem id=\"broken\"><rate><timebase>24</timebase></rate><start>24</start><end>48</end></clipitem>");
+		const FString DoctoredXml = ExportedXml.Left(TrackCloseIndex) + BrokenClipItem + ExportedXml.RightChop(TrackCloseIndex);
+
+		const FString DoctoredPath = FPaths::CreateTempFilename(*FPaths::ProjectIntermediateDir(), TEXT("SequencerToolsFcpxmlPartial-"), TEXT(".xml"));
+		ON_SCOPE_EXIT { IFileManager::Get().Delete(*DoctoredPath); };
+		TestTrue(TEXT("Doctored FCPXML fixture created"), FFileHelper::SaveStringToFile(DoctoredXml, *DoctoredPath));
+
+		ExpectRejected(TEXT("Partial FCPXML import"), [this, &DoctoredPath]() { return USequencerToolsFunctionLibrary::ImportLevelSequenceFCPXML(Sequence.Get(), DoctoredPath); },
+			TEXT("Failed to import FCPXML file"));
+
+		const UMovieSceneCinematicShotTrack* const ShotTrack = Sequence->GetMovieScene()->FindTrack<UMovieSceneCinematicShotTrack>();
+		TestNull(TEXT("The shot section the first clipitem added was undone along with the track that held it"), ShotTrack);
+	});
+
+	It("rejects invalid EDL exports before touching disk", [this]()
+	{
+		const FString SavePath = FPaths::CreateTempFilename(*FPaths::ProjectIntermediateDir(), TEXT("SequencerToolsEdlExport-"), TEXT(".edl"));
+		ExpectRejected(TEXT("Null sequence"), [SavePath]() { return USequencerToolsFunctionLibrary::ExportLevelSequenceEDL(nullptr, SavePath); },
+			TEXT("A valid level sequence is required"));
+		ExpectRejected(TEXT("Empty output path"), [this]() { return USequencerToolsFunctionLibrary::ExportLevelSequenceEDL(Sequence.Get(), FString()); },
+			TEXT("EDL output file path is empty"));
+		ExpectRejected(TEXT("Negative handle frames"), [this, &SavePath]() { return USequencerToolsFunctionLibrary::ExportLevelSequenceEDL(Sequence.Get(), SavePath, -1); },
+			TEXT("Handle frames must not be negative"));
+		TestFalse(TEXT("No file written on rejection"), IFileManager::Get().FileExists(*SavePath));
+	});
+
+	It("rejects a hidden EDL export source", [this]()
+	{
+		FSequencerToolsAssetFixture Restricted;
+		const FString SavePath = FPaths::CreateTempFilename(*FPaths::ProjectIntermediateDir(), TEXT("SequencerToolsEdlExportDenied-"), TEXT(".edl"));
+		ON_SCOPE_EXIT { IFileManager::Get().Delete(*SavePath); };
+		ULevelSequence* const LevelSequence = Restricted.Sequence.Get();
+
+		IAssetTools::Get().GetFolderPermissionList()->AddDenyListItem(Restricted.Owner, Restricted.FolderPath);
+		ExpectRejected(TEXT("Hidden sequence"), [LevelSequence, SavePath]() { return USequencerToolsFunctionLibrary::ExportLevelSequenceEDL(LevelSequence, SavePath); },
+			TEXT("The owning asset is not visible in this editor"));
+		IAssetTools::Get().GetFolderPermissionList()->UnregisterOwner(Restricted.Owner);
+		TestFalse(TEXT("No file written on rejection"), IFileManager::Get().FileExists(*SavePath));
+	});
+
+	It("exports a shot track to an EDL file alongside its sibling RV and BAT files", [this]()
+	{
+		const FRegisteredShotSequence Shot(TEXT("ExportShot0010"));
+		UMovieSceneCinematicShotSection* const ShotSection = UE::SequencerScripting::SequencerToolsTests::AddShotSection(Sequence->GetMovieScene(), Shot.Sequence.Get(), FFrameNumber(0), 24);
+		TestNotNull(TEXT("Shot section created"), ShotSection);
+
+		const FString EdlPath = FPaths::CreateTempFilename(*FPaths::ProjectIntermediateDir(), TEXT("SequencerToolsEdlExportValid-"), TEXT(".edl"));
+		const FString SaveBasename = FPaths::GetPath(EdlPath) / FPaths::GetBaseFilename(EdlPath);
+		const FString RvPath = SaveBasename + TEXT(".rv");
+		const FString BatPath = SaveBasename + TEXT(".bat");
+		ON_SCOPE_EXIT
+		{
+			IFileManager::Get().Delete(*EdlPath);
+			IFileManager::Get().Delete(*RvPath);
+			IFileManager::Get().Delete(*BatPath);
+		};
+
+		ExpectSucceeds(TEXT("Export EDL"), [this, &EdlPath]() { return USequencerToolsFunctionLibrary::ExportLevelSequenceEDL(Sequence.Get(), EdlPath); });
+
+		TestTrue(TEXT("EDL file written"), IFileManager::Get().FileExists(*EdlPath));
+		TestTrue(TEXT("Sibling RV file written"), IFileManager::Get().FileExists(*RvPath));
+		TestTrue(TEXT("Sibling BAT file written"), IFileManager::Get().FileExists(*BatPath));
+	});
+
+	It("rejects an EDL export whose output directory cannot be written", [this]()
+	{
+		const FRegisteredShotSequence Shot(TEXT("EdlExportFailWriteShot0010"));
+		UMovieSceneCinematicShotSection* const ShotSection = UE::SequencerScripting::SequencerToolsTests::AddShotSection(Sequence->GetMovieScene(), Shot.Sequence.Get(), FFrameNumber(0), 24);
+		TestNotNull(TEXT("Shot section created"), ShotSection);
+
+		// FFileManagerGeneric::CreateFileWriterInternal retries a failed open by creating the destination's
+		// missing parent directory tree, so a merely nonexistent directory does not reproduce a write
+		// failure. Routing the output through an existing file forces that retry to fail too, since a
+		// directory can never replace a file of the same name, on Windows, Mac or Linux alike.
+		const FString BlockingFilePath = FPaths::CreateTempFilename(*FPaths::ProjectIntermediateDir(), TEXT("SequencerToolsEdlBlockingFile-"));
+		TestTrue(TEXT("Blocking file created"), FFileHelper::SaveStringToFile(TEXT("not a directory"), *BlockingFilePath));
+		ON_SCOPE_EXIT { IFileManager::Get().Delete(*BlockingFilePath); };
+
+		const FString EdlPath = BlockingFilePath / TEXT("Shot.edl");
+
+		ExpectRejected(TEXT("Unwritable EDL export"), [this, &EdlPath]() { return USequencerToolsFunctionLibrary::ExportLevelSequenceEDL(Sequence.Get(), EdlPath); },
+			TEXT("Failed to write EDL output file"));
+
+		TestFalse(TEXT("Blocking path was not converted into a directory"), IFileManager::Get().DirectoryExists(*BlockingFilePath));
+	});
+
+	It("rejects invalid FCPXML exports before touching disk", [this]()
+	{
+		const FString SavePath = FPaths::CreateTempFilename(*FPaths::ProjectIntermediateDir(), TEXT("SequencerToolsFcpxmlExport-"), TEXT(".xml"));
+		ExpectRejected(TEXT("Null sequence"), [SavePath]() { return USequencerToolsFunctionLibrary::ExportLevelSequenceFCPXML(nullptr, SavePath); },
+			TEXT("A valid level sequence is required"));
+		ExpectRejected(TEXT("Empty output path"), [this]() { return USequencerToolsFunctionLibrary::ExportLevelSequenceFCPXML(Sequence.Get(), FString()); },
+			TEXT("FCPXML output file path is empty"));
+		ExpectRejected(TEXT("Zero resolution"), [this, &SavePath]() { return USequencerToolsFunctionLibrary::ExportLevelSequenceFCPXML(Sequence.Get(), SavePath, TEXT("{shot_name}"), 0, 720); },
+			TEXT("Resolution width and height must be positive"));
+		ExpectRejected(TEXT("Negative handle frames"), [this, &SavePath]() { return USequencerToolsFunctionLibrary::ExportLevelSequenceFCPXML(Sequence.Get(), SavePath, TEXT("{shot_name}"), 1280, 720, -1); },
+			TEXT("Handle frames must not be negative"));
+		TestFalse(TEXT("No file written on rejection"), IFileManager::Get().FileExists(*SavePath));
+	});
+
+	It("rejects a hidden FCPXML export source", [this]()
+	{
+		FSequencerToolsAssetFixture Restricted;
+		const FString SavePath = FPaths::CreateTempFilename(*FPaths::ProjectIntermediateDir(), TEXT("SequencerToolsFcpxmlExportDenied-"), TEXT(".xml"));
+		ON_SCOPE_EXIT { IFileManager::Get().Delete(*SavePath); };
+		ULevelSequence* const LevelSequence = Restricted.Sequence.Get();
+
+		IAssetTools::Get().GetFolderPermissionList()->AddDenyListItem(Restricted.Owner, Restricted.FolderPath);
+		ExpectRejected(TEXT("Hidden sequence"), [LevelSequence, SavePath]() { return USequencerToolsFunctionLibrary::ExportLevelSequenceFCPXML(LevelSequence, SavePath); },
+			TEXT("The owning asset is not visible in this editor"));
+		IAssetTools::Get().GetFolderPermissionList()->UnregisterOwner(Restricted.Owner);
+		TestFalse(TEXT("No file written on rejection"), IFileManager::Get().FileExists(*SavePath));
+	});
+
+	It("exports a shot track to an FCPXML file", [this]()
+	{
+		const FRegisteredShotSequence Shot(TEXT("ExportShot0020"));
+		UMovieSceneCinematicShotSection* const ShotSection = UE::SequencerScripting::SequencerToolsTests::AddShotSection(Sequence->GetMovieScene(), Shot.Sequence.Get(), FFrameNumber(0), 24);
+		TestNotNull(TEXT("Shot section created"), ShotSection);
+
+		const FString FcpxmlPath = FPaths::CreateTempFilename(*FPaths::ProjectIntermediateDir(), TEXT("SequencerToolsFcpxmlExportValid-"), TEXT(".xml"));
+		ON_SCOPE_EXIT { IFileManager::Get().Delete(*FcpxmlPath); };
+
+		ExpectSucceeds(TEXT("Export FCPXML"), [this, &FcpxmlPath]() { return USequencerToolsFunctionLibrary::ExportLevelSequenceFCPXML(Sequence.Get(), FcpxmlPath); });
+
+		TestTrue(TEXT("FCPXML file written"), IFileManager::Get().FileExists(*FcpxmlPath));
 	});
 
 	It("rejects an FBX export whose playback range is unbounded", [this]()

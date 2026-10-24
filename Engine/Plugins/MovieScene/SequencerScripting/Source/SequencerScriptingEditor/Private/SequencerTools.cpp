@@ -41,9 +41,14 @@
 #include "AnimSequenceLevelSequenceLink.h"
 
 #include "Compilation/MovieSceneCompiledDataManager.h"
+#include "Editor.h"
+#include "Editor/Transactor.h"
+#include "FCPXML/FCPXMLMovieSceneTranslator.h"
 #include "MovieSceneSpawnable.h"
+#include "MovieSceneTranslatorEDL.h"
 #include "SequencerScriptingAccess.h"
 #include "SequencerScriptingRange.h"
+#include "Tracks/MovieSceneCinematicShotTrack.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SequencerTools)
 
@@ -222,14 +227,32 @@ namespace SequencerToolsPrivate
 			TimerManager.SetTimer(Handle, WaitDelegate, Interval, false);
 		}
 	}
-}
+
+	// Joins every error-severity message in Context, for inclusion in a raised script error.
+	static FString CollectErrorMessages(const TSharedRef<FMovieSceneTranslatorContext>& Context)
+	{
+		TArray<FString> ErrorMessages;
+		for (const TSharedRef<FTokenizedMessage>& Message : Context->GetMessages())
+		{
+			if (Message->GetSeverity() == EMessageSeverity::Error)
+			{
+				ErrorMessages.Add(Message->ToText().ToString());
+			}
+		}
+		return FString::Join(ErrorMessages, TEXT(" | "));
+	}
+} // namespace SequencerToolsPrivate
 
 TArray<FName> USequencerToolsFunctionLibrary::GetToolsToHide_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
 {
 	if (Provider.GetObject() && Provider->IsRestricted())
 	{
-		// FBX export can write outside project content directories, so it is unavailable to restricted providers.
-		return { GET_FUNCTION_NAME_CHECKED(USequencerToolsFunctionLibrary, ExportLevelSequenceFBX) };
+		// FBX, EDL and FCPXML export can write outside project content directories, so they are unavailable to restricted providers
+		return {
+			GET_FUNCTION_NAME_CHECKED(USequencerToolsFunctionLibrary, ExportLevelSequenceFBX),
+			GET_FUNCTION_NAME_CHECKED(USequencerToolsFunctionLibrary, ExportLevelSequenceEDL),
+			GET_FUNCTION_NAME_CHECKED(USequencerToolsFunctionLibrary, ExportLevelSequenceFCPXML)
+		};
 	}
 	return {};
 }
@@ -525,7 +548,12 @@ bool USequencerToolsFunctionLibrary::ExportLevelSequenceFBX(const FSequencerExpo
 		return false;
 	}
 	ULevelSequence* RootSequence = InParams.RootSequence ? InParams.RootSequence : InParams.Sequence;
-	if (!IsValid(RootSequence) || !SequencerToolsPrivate::CheckToolAsset(InParams.World, false)
+	if (!IsValid(RootSequence))
+	{
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("A valid root sequence is required"));
+		return false;
+	}
+	if (!SequencerToolsPrivate::CheckToolAsset(InParams.World, false)
 		|| !SequencerToolsPrivate::CheckToolAsset(InParams.Sequence, false)
 		|| !SequencerToolsPrivate::CheckToolAsset(RootSequence, false)
 		|| (InParams.OverrideOptions && !SequencerToolsPrivate::CheckToolAsset(InParams.OverrideOptions, false)))
@@ -568,7 +596,6 @@ bool USequencerToolsFunctionLibrary::ExportLevelSequenceFBX(const FSequencerExpo
 
 	ALevelSequenceActor* OutActor;
 	FMovieSceneSequencePlaybackSettings Settings;
-	FLevelSequenceCameraSettings CameraSettings;
 
 	ULevelSequencePlayer* Player = ULevelSequencePlayer::CreateLevelSequencePlayer(InParams.World, RootSequence, Settings, OutActor);
 	if (!IsValid(Player))
@@ -684,7 +711,6 @@ bool USequencerToolsFunctionLibrary::ExportAnimSequenceWaitForDelegate(UWorld* W
 
 	ALevelSequenceActor* OutActor = nullptr;
 	FMovieSceneSequencePlaybackSettings Settings;
-	FLevelSequenceCameraSettings CameraSettings;
 	FMovieSceneSequenceIDRef Template = MovieSceneSequenceID::Root;
 	FMovieSceneSequenceTransform RootToLocalTransform;
 	ULevelSequencePlayer* Player = ULevelSequencePlayer::CreateLevelSequencePlayer(World, Sequence, Settings, OutActor);
@@ -1064,7 +1090,6 @@ bool USequencerToolsFunctionLibrary::ImportLevelSequenceFBX(UWorld* World, ULeve
 	}
 	ALevelSequenceActor* OutActor = nullptr;
 	FMovieSceneSequencePlaybackSettings Settings;
-	FLevelSequenceCameraSettings CameraSettings;
 	ULevelSequencePlayer* Player = ActorContext ? ActorContext->GetSequencePlayer() : ULevelSequencePlayer::CreateLevelSequencePlayer(World, Sequence, Settings, OutActor);
 	if (!IsValid(Player))
 	{
@@ -1076,6 +1101,338 @@ bool USequencerToolsFunctionLibrary::ImportLevelSequenceFBX(UWorld* World, ULeve
 	if(OutActor)
 	{
 		World->DestroyActor(OutActor);
+	}
+
+	return bSuccess;
+}
+
+bool USequencerToolsFunctionLibrary::ImportLevelSequenceEDL(ULevelSequence* const Sequence, const FString& ImportFilename)
+{
+	using namespace UE::SequencerScripting;
+
+	if (!IsValid(Sequence))
+	{
+		RaiseScriptingChannelError(TEXT("A valid level sequence is required"));
+		return false;
+	}
+
+	if (ImportFilename.IsEmpty() || !IFileManager::Get().FileExists(*ImportFilename))
+	{
+		RaiseScriptingChannelError(TEXT("EDL input file does not exist"));
+		return false;
+	}
+
+	if (!SequencerToolsPrivate::CheckToolAsset(Sequence, true))
+	{
+		return false;
+	}
+
+	UMovieScene* const MovieScene = Sequence->GetMovieScene();
+	if (!IsValid(MovieScene) || MovieScene->IsReadOnly())
+	{
+		RaiseScriptingChannelError(TEXT("The level sequence has no writable movie scene"));
+		return false;
+	}
+
+	UMovieSceneCinematicShotTrack* const ExistingShotTrack = MovieScene->FindTrack<UMovieSceneCinematicShotTrack>();
+	const int32 ShotSectionCountBeforeImport = ExistingShotTrack ? ExistingShotTrack->GetAllSections().Num() : 0;
+	bool bImportSucceeded = false;
+	bool bWipedExistingShots = false;
+	FGuid OwnTransactionId;
+
+	{
+		FScopedTransaction Transaction(LOCTEXT("ImportEDL", "Import EDL"));
+
+		// Capture our own transaction's unique ID immediately after BeginTransaction places it, so the check
+		// below can ask "does a transaction with this exact ID still exist" via FindTransactionIndex(), rather
+		// than inferring identity from a queue length or index. UTransBuffer::BeginInternal truncates existing
+		// redo history before appending the new transaction, and UTransBuffer::End() restores that same redo
+		// history if the transaction turns out transient (empty) -- the restored entries can land at the exact
+		// index or length ours occupied, so only a GUID-based identity check tells them apart.
+		if (Transaction.IsOutstanding() && GEditor && GEditor->Trans)
+		{
+			if (const FTransaction* const OwnTransaction = GEditor->Trans->GetTransaction(GEditor->Trans->GetQueueLength() - 1))
+			{
+				OwnTransactionId = OwnTransaction->GetContext().TransactionId;
+			}
+		}
+
+		// ImportEDL only calls Modify() on the shot track when it creates a new shot section. When every
+		// imported shot conforms an existing section instead, a stale section it removes afterward is never
+		// registered with this transaction, so Undo would not restore it. Modify the track ourselves first
+		// so removal is always covered, matching the "one undoable transaction" contract documented above.
+		if (ExistingShotTrack)
+		{
+			ExistingShotTrack->Modify();
+		}
+
+		bImportSucceeded = MovieSceneTranslatorEDL::ImportEDL(MovieScene, MovieScene->GetDisplayRate(), ImportFilename);
+
+		// ImportEDL reports success even when the file has no recognized shot events, which silently clears
+		// every existing shot section. A script caller has no editor view to notice that the way a human
+		// would, so treat a wipe of a previously non-empty track as a failure rather than a quiet success.
+		// ExistingShotTrack is reused here rather than looked up again: ImportEDL mutates the same track
+		// object in place and only calls AddTrack when FindTrack found none, so a non-null ExistingShotTrack
+		// is still the live track after the call.
+		if (bImportSucceeded && ShotSectionCountBeforeImport > 0 && ExistingShotTrack->GetAllSections().Num() == 0)
+		{
+			bWipedExistingShots = true;
+		}
+	}
+	// The transaction is always left to commit here, even on failure or a wipe. Canceling it would only
+	// drop it from the undo history, it would not revert what ImportEDL already did to MovieScene, so the
+	// real revert below goes through GEditor->UndoTransaction() instead, which replays the transaction's
+	// own recorded diffs. UTransBuffer::End() discards a transaction as transient, popping it back off the
+	// undo buffer, when none of its records actually changed anything, which happens whenever ImportEDL
+	// fails before mutating the scene. Looking our transaction up by ID catches both that case and
+	// BeginTransaction failing outright (OwnTransactionId stays invalid), without which UndoTransaction()
+	// would instead revert whatever unrelated transaction now occupies the slot ours used to.
+	const bool bTransactionWasRecorded = OwnTransactionId.IsValid() && GEditor && GEditor->Trans && GEditor->Trans->FindTransactionIndex(OwnTransactionId) != INDEX_NONE;
+
+	if (!bImportSucceeded)
+	{
+		const bool bReverted = bTransactionWasRecorded && GEditor->UndoTransaction(false);
+		RaiseScriptingChannelError(bReverted
+			? FString::Printf(TEXT("Failed to import EDL file '%s' into the level sequence"), *ImportFilename)
+			: FString::Printf(TEXT("Failed to import EDL file '%s' into the level sequence, and the partial change could not be undone"), *ImportFilename));
+		return false;
+	}
+
+	if (bWipedExistingShots)
+	{
+		const bool bReverted = bTransactionWasRecorded && GEditor->UndoTransaction(false);
+		RaiseScriptingChannelError(bReverted
+			? FString::Printf(TEXT("EDL file '%s' has no recognized shot events. The level sequence already had %d shot section(s)")
+				, *ImportFilename, ShotSectionCountBeforeImport)
+			: FString::Printf(TEXT("EDL file '%s' has no recognized shot events, and the change that cleared the level sequence's %d shot section(s) could not be undone")
+				, *ImportFilename, ShotSectionCountBeforeImport));
+		return false;
+	}
+
+	return true;
+}
+
+bool USequencerToolsFunctionLibrary::ImportLevelSequenceFCPXML(ULevelSequence* const Sequence, const FString& ImportFilename)
+{
+	using namespace UE::SequencerScripting;
+
+	if (!IsValid(Sequence))
+	{
+		RaiseScriptingChannelError(TEXT("A valid level sequence is required"));
+		return false;
+	}
+
+	if (ImportFilename.IsEmpty() || !IFileManager::Get().FileExists(*ImportFilename))
+	{
+		RaiseScriptingChannelError(TEXT("FCPXML input file does not exist"));
+		return false;
+	}
+
+	if (!SequencerToolsPrivate::CheckToolAsset(Sequence, true))
+	{
+		return false;
+	}
+
+	UMovieScene* const MovieScene = Sequence->GetMovieScene();
+	if (!IsValid(MovieScene) || MovieScene->IsReadOnly())
+	{
+		RaiseScriptingChannelError(TEXT("The level sequence has no writable movie scene"));
+		return false;
+	}
+
+	FFCPXMLImporter Importer;
+	const TSharedRef<FMovieSceneTranslatorContext> ImportContext(new FMovieSceneTranslatorContext);
+	ImportContext->Init();
+
+	bool bSuccess = false;
+	FGuid OwnTransactionId;
+
+	{
+		FScopedTransaction Transaction(LOCTEXT("ImportFCPXML", "Import FCPXML"));
+
+		// Capture our own transaction's unique ID immediately after BeginTransaction places it, so the check
+		// below can ask "does a transaction with this exact ID still exist" via FindTransactionIndex(), rather
+		// than inferring identity from a queue length or index. UTransBuffer::BeginInternal truncates existing
+		// redo history before appending the new transaction, and UTransBuffer::End() restores that same redo
+		// history if the transaction turns out transient (empty) -- the restored entries can land at the exact
+		// index or length ours occupied, so only a GUID-based identity check tells them apart.
+		if (Transaction.IsOutstanding() && GEditor && GEditor->Trans)
+		{
+			if (const FTransaction* const OwnTransaction = GEditor->Trans->GetTransaction(GEditor->Trans->GetQueueLength() - 1))
+			{
+				OwnTransactionId = OwnTransaction->GetContext().TransactionId;
+			}
+		}
+
+		bSuccess = Importer.Import(MovieScene, MovieScene->GetDisplayRate(), ImportFilename, ImportContext);
+	}
+	// The transaction is always left to commit here, even on failure. FFCPXMLImporter::Import can add shot
+	// and audio sections before a later part of the file fails to parse, and canceling the transaction
+	// instead would only drop it from the undo history, leaving those sections in MovieScene with no way
+	// back. GEditor->UndoTransaction() below performs the real revert by replaying the transaction's own
+	// recorded diffs. UTransBuffer::End() discards a transaction as transient, popping it back off the undo
+	// buffer, when none of its records actually changed anything, which happens whenever Import fails before
+	// mutating the scene. Looking our transaction up by ID catches both that case and BeginTransaction
+	// failing outright (OwnTransactionId stays invalid), without which UndoTransaction() would instead
+	// revert whatever unrelated transaction now occupies the slot ours used to.
+	const bool bTransactionWasRecorded = OwnTransactionId.IsValid() && GEditor && GEditor->Trans && GEditor->Trans->FindTransactionIndex(OwnTransactionId) != INDEX_NONE;
+
+	MovieSceneToolHelpers::MovieSceneTranslatorLogOutput(&Importer, ImportContext);
+	if (!bSuccess)
+	{
+		const bool bReverted = bTransactionWasRecorded && GEditor->UndoTransaction(false);
+
+		const FString ErrorMessages = SequencerToolsPrivate::CollectErrorMessages(ImportContext);
+		FString FailureReason = ErrorMessages.IsEmpty()
+			? FString::Printf(TEXT("Failed to import FCPXML file '%s' into the level sequence"), *ImportFilename)
+			: FString::Printf(TEXT("Failed to import FCPXML file '%s' into the level sequence: %s"), *ImportFilename, *ErrorMessages);
+		if (!bReverted)
+		{
+			FailureReason += TEXT(", and the partial change could not be undone");
+		}
+		RaiseScriptingChannelError(FailureReason);
+	}
+
+	return bSuccess;
+}
+
+bool USequencerToolsFunctionLibrary::ExportLevelSequenceEDL(ULevelSequence* const Sequence
+	, const FString& SaveFilename
+	, const int32 HandleFrames
+	, const FString& MovieExtension)
+{
+	using namespace UE::SequencerScripting;
+
+	if (!IsValid(Sequence))
+	{
+		RaiseScriptingChannelError(TEXT("A valid level sequence is required"));
+		return false;
+	}
+
+	if (SaveFilename.IsEmpty())
+	{
+		RaiseScriptingChannelError(TEXT("EDL output file path is empty"));
+		return false;
+	}
+
+	if (HandleFrames < 0)
+	{
+		RaiseScriptingChannelError(TEXT("Handle frames must not be negative"));
+		return false;
+	}
+
+	if (!SequencerToolsPrivate::CheckToolAsset(Sequence, false))
+	{
+		return false;
+	}
+
+	const UMovieScene* const MovieScene = Sequence->GetMovieScene();
+	if (!IsValid(MovieScene))
+	{
+		RaiseScriptingChannelError(TEXT("The level sequence has no valid movie scene"));
+		return false;
+	}
+
+	// ExportEDL always derives these three filenames from SaveFilename's base path and ignores the result of
+	// each one's write, so a disk failure during the write would otherwise be reported as success. Capture
+	// each file's timestamp and size beforehand so a write that silently fails to touch a stale file left
+	// over from an earlier export is caught too, not just a write into a path that never had a file there
+	// before. Checking size alongside the timestamp narrows, though it cannot fully close, the window where
+	// a successful overwrite within the same one-second timestamp resolution (notably on Linux, where
+	// FUnixPlatformFile::GetTimeStamp only has whole-second precision) would otherwise be misreported as a
+	// failure: a write that changes the file's byte count is still caught even when its timestamp is not.
+	static const TCHAR* const SiblingExtensions[] = { TEXT(".rv"), TEXT(".edl"), TEXT(".bat") };
+	const FString SaveBasename = FPaths::GetPath(SaveFilename) / FPaths::GetBaseFilename(SaveFilename);
+
+	FDateTime TimestampsBeforeExport[UE_ARRAY_COUNT(SiblingExtensions)];
+	int64 FileSizesBeforeExport[UE_ARRAY_COUNT(SiblingExtensions)];
+
+	for (int32 Index = 0; Index < UE_ARRAY_COUNT(SiblingExtensions); ++Index)
+	{
+		const FString SiblingFilename = SaveBasename + SiblingExtensions[Index];
+		TimestampsBeforeExport[Index] = IFileManager::Get().GetTimeStamp(*SiblingFilename);
+		FileSizesBeforeExport[Index] = IFileManager::Get().FileSize(*SiblingFilename);
+	}
+
+	if (!MovieSceneTranslatorEDL::ExportEDL(MovieScene, MovieScene->GetDisplayRate(), SaveFilename, HandleFrames, MovieExtension))
+	{
+		RaiseScriptingChannelError(FString::Printf(TEXT("Failed to export EDL file '%s' from the level sequence"), *SaveFilename));
+		return false;
+	}
+
+	for (int32 Index = 0; Index < UE_ARRAY_COUNT(SiblingExtensions); ++Index)
+	{
+		const FString SiblingFilename = SaveBasename + SiblingExtensions[Index];
+		const bool bTimestampUnchanged = IFileManager::Get().GetTimeStamp(*SiblingFilename) == TimestampsBeforeExport[Index];
+		const bool bSizeUnchanged = IFileManager::Get().FileSize(*SiblingFilename) == FileSizesBeforeExport[Index];
+		if (bTimestampUnchanged && bSizeUnchanged)
+		{
+			RaiseScriptingChannelError(FString::Printf(TEXT("Failed to write EDL output file '%s'"), *SiblingFilename));
+			return false;
+		}
+	}
+
+	return true;
+}
+
+bool USequencerToolsFunctionLibrary::ExportLevelSequenceFCPXML(ULevelSequence* const Sequence
+	, const FString& SaveFilename
+	, const FString& FilenameFormat
+	, const int32 ResX
+	, const int32 ResY
+	, const int32 HandleFrames
+	, const FString& MovieExtension)
+{
+	using namespace UE::SequencerScripting;
+
+	if (!IsValid(Sequence))
+	{
+		RaiseScriptingChannelError(TEXT("A valid level sequence is required"));
+		return false;
+	}
+
+	if (SaveFilename.IsEmpty())
+	{
+		RaiseScriptingChannelError(TEXT("FCPXML output file path is empty"));
+		return false;
+	}
+
+	if (ResX <= 0 || ResY <= 0)
+	{
+		RaiseScriptingChannelError(TEXT("Resolution width and height must be positive"));
+		return false;
+	}
+
+	if (HandleFrames < 0)
+	{
+		RaiseScriptingChannelError(TEXT("Handle frames must not be negative"));
+		return false;
+	}
+
+	if (!SequencerToolsPrivate::CheckToolAsset(Sequence, false))
+	{
+		return false;
+	}
+
+	const UMovieScene* const MovieScene = Sequence->GetMovieScene();
+	if (!IsValid(MovieScene))
+	{
+		RaiseScriptingChannelError(TEXT("The level sequence has no valid movie scene"));
+		return false;
+	}
+
+	FFCPXMLExporter Exporter;
+	const TSharedRef<FMovieSceneTranslatorContext> ExportContext(new FMovieSceneTranslatorContext);
+	ExportContext->Init();
+
+	const bool bSuccess = Exporter.Export(MovieScene, FilenameFormat, MovieScene->GetDisplayRate(), static_cast<uint32>(ResX), static_cast<uint32>(ResY), HandleFrames, SaveFilename, ExportContext, MovieExtension);
+	MovieSceneToolHelpers::MovieSceneTranslatorLogOutput(&Exporter, ExportContext);
+	if (!bSuccess)
+	{
+		const FString ErrorMessages = SequencerToolsPrivate::CollectErrorMessages(ExportContext);
+		RaiseScriptingChannelError(ErrorMessages.IsEmpty()
+			? FString::Printf(TEXT("Failed to export FCPXML file '%s' from the level sequence"), *SaveFilename)
+			: FString::Printf(TEXT("Failed to export FCPXML file '%s' from the level sequence: %s"), *SaveFilename, *ErrorMessages));
 	}
 
 	return bSuccess;
@@ -1104,7 +1461,6 @@ bool USequencerToolsFunctionLibrary::ImportFBXToControlRig(UWorld* World, ULevel
 			
 			ALevelSequenceActor* OutActor;
 			FMovieSceneSequencePlaybackSettings Settings;
-			FLevelSequenceCameraSettings CameraSettings;
 			ULevelSequencePlayer* Player = ULevelSequencePlayer::CreateLevelSequencePlayer(World, Sequence, Settings, OutActor);
 
 			const TArray<UMovieSceneTrack*>& Tracks = Binding.GetTracks();

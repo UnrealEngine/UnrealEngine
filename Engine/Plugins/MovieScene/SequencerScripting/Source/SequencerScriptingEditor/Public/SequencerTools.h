@@ -253,6 +253,67 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | FBX", meta=(AICallable, AIAccessMode="Write"))
 	static UE_API bool ImportLevelSequenceFBX(UWorld* InWorld, ULevelSequence* InSequence, const TArray<FMovieSceneBindingProxy>& InBindings, UMovieSceneUserImportFBXSettings* InImportFBXSettings, const FString& InImportFilename, ALevelSequenceActor* ActorContext = nullptr);
 
+	/**
+	 * Import an Edit Decision List (EDL) file onto a level sequence's cinematic shot track, as one undoable transaction.
+	 * The sequence's movie scene must be writable. Fails, leaving the shot track unchanged, if the file has no
+	 * recognized shot events and the track was not already empty.
+	 *
+	 * @param Sequence Level sequence to import into.
+	 * @param ImportFilename Path to an existing EDL file to import from.
+	 * @return True if the import succeeds. Returns false, with a script error, if validation or the import fails.
+	 */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	static UE_API bool ImportLevelSequenceEDL(ULevelSequence* const Sequence, const FString& ImportFilename);
+
+	/**
+	 * Import a Final Cut Pro 7 XML file onto a level sequence's cinematic shot and audio tracks, as one undoable transaction.
+	 * The sequence's movie scene must be writable.
+	 *
+	 * @param Sequence Level sequence to import into.
+	 * @param ImportFilename Path to an existing FCPXML file to import from.
+	 * @return True if the import succeeds. Returns false, with a script error, if validation or the import fails.
+	 */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	static UE_API bool ImportLevelSequenceFCPXML(ULevelSequence* const Sequence, const FString& ImportFilename);
+
+	/**
+	 * Export a level sequence's cinematic shot track to an Edit Decision List (EDL) file. Audio tracks are not exported.
+	 * Also writes sibling .rv and .bat files at the same base path, replacing SaveFilename's own extension.
+	 * Fails if the sequence has no cinematic shot track or no active, fully-ranged shot sections.
+	 *
+	 * @param Sequence Level sequence to export.
+	 * @param SaveFilename Path to write the .edl file to.
+	 * @param HandleFrames Extra frames of handle included before and after each shot. Must not be negative.
+	 * @param MovieExtension Movie file extension recorded for each shot's referenced movie file, for example ".avi" or ".mov".
+	 * @return True if the export succeeds. Returns false, with a script error, if validation or the export fails.
+	 */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	static UE_API bool ExportLevelSequenceEDL(ULevelSequence* const Sequence
+		, const FString& SaveFilename
+		, const int32 HandleFrames = 8
+		, const FString& MovieExtension = TEXT(".avi"));
+
+	/**
+	 * Export a level sequence's cinematic shot and audio tracks to a Final Cut Pro 7 XML file.
+	 *
+	 * @param Sequence Level sequence to export.
+	 * @param SaveFilename Path to write the .xml file to.
+	 * @param FilenameFormat Filename pattern recorded for each shot's referenced movie file. A value other than "{shot_name}" adds a warning message to the log, since that is the only format FCP 7 XML import expects.
+	 * @param ResX Resolution width recorded in the exported file. Must be positive.
+	 * @param ResY Resolution height recorded in the exported file. Must be positive.
+	 * @param HandleFrames Extra frames of handle included before and after each shot. Must not be negative.
+	 * @param MovieExtension Movie file extension recorded for each shot's referenced movie file, for example ".avi" or ".mov".
+	 * @return True if the export succeeds. Returns false, with a script error, if validation or the export fails.
+	 */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	static UE_API bool ExportLevelSequenceFCPXML(ULevelSequence* const Sequence
+		, const FString& SaveFilename
+		, const FString& FilenameFormat = TEXT("{shot_name}")
+		, const int32 ResX = 1280
+		, const int32 ResY = 720
+		, const int32 HandleFrames = 8
+		, const FString& MovieExtension = TEXT(".avi"));
+
 public:
 	/**
 	 * Create an event from a previously created blueprint endpoint and a payload. The resulting event should be added only
