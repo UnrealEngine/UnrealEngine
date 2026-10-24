@@ -428,19 +428,19 @@ Compiles C# project files, and their dependencies.
 
 Runs ASDTool generatesodb through AsdToolUtils.
 
-|                       |           |          |                                                                                                                                                                          |
-| --------------------- | --------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Project               | String    | Required | Path to the .uproject. All ASD paths are derived from its directory and name.                                                                                            |
-| CookPlatform          | String    | Required | Cook platform whose cooked output feeds the SODB, for example Windows or WindowsClient.                                                                                  |
-| ExeFilename           | String    | Required | Exe filename string baked into the SODB.                                                                                                                                 |
-| ManifestPath          | String    | Optional | CDN-relative PSDB manifest path written into ASD.ini, e.g. asd/&lt;artifact&gt;/&lt;build&gt;/manifest.json. No ini is written when empty.                               |
-| DistributionPointsUrl | String    | Optional | HTTPS endpoint returning the ordered CDN roots, written into ASD.ini. Required with ManifestPath. See DownloadPSDBManifest in ASDPSDBDownload.h for the response format. |
-| RequireManifestPath   | Boolean   | Optional | Fail when ManifestPath is empty. Set this on builds that publish, where a missing path would otherwise ship a build with no manifest and no warning.                     |
-| ArtifactId            | String    | Optional | Project identity written into ASDBuild.json (schemaVersion 1).                                                                                                           |
-| BuildVersion          | String    | Optional | Build version written into ASDBuild.json.                                                                                                                                |
-| UploadPath            | String    | Optional | S3 key prefix written into ASDBuild.json as uploadPath.                                                                                                                  |
-| Tag                   | TagList   | Optional | Tag to apply to the files produced by this task.                                                                                                                         |
-| If                    | Condition | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.                                                                                        |
+|                       |           |          |                                                                                                                                                                                          |
+| --------------------- | --------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Project               | String    | Required | Path to the .uproject. All ASD paths are derived from its directory and name.                                                                                                            |
+| CookPlatform          | String    | Required | Cook platform whose cooked output feeds the SODB, for example Windows or WindowsClient.                                                                                                  |
+| ExeFilename           | String    | Required | Exe filename string baked into the SODB.                                                                                                                                                 |
+| ManifestPath          | String    | Optional | Optional CDN-relative manifest path for callers that do not derive it from UploadPath. If both this and UploadPath are supplied when required, they must identify the same manifest.     |
+| DistributionPointsUrl | String    | Optional | HTTPS endpoint returning the ordered CDN roots, written into ASD.ini. Required when a manifest path is generated. See DownloadPSDBManifest in ASDPSDBDownload.h for the response format. |
+| RequireManifestPath   | Boolean   | Optional | Require a manifest path, deriving it from UploadPath when available. Set this on builds that publish, where a missing path would otherwise ship a build with no manifest and no warning. |
+| ArtifactId            | String    | Optional | Project identity written into ASDBuild.json (schemaVersion 1).                                                                                                                           |
+| BuildVersion          | String    | Optional | Build version written into ASDBuild.json.                                                                                                                                                |
+| UploadPath            | String    | Optional | S3 key prefix written into ASDBuild.json as uploadPath.                                                                                                                                  |
+| Tag                   | TagList   | Optional | Tag to apply to the files produced by this task.                                                                                                                                         |
+| If                    | Condition | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.                                                                                                        |
 
 ### Git
 
@@ -1009,6 +1009,16 @@ Abandons the Zen oplog shards named by ue.projectstore files. zenserver removes 
 | Platform     | String        | Optional | Cooked platform folder names, '+' separated (e.g. WindowsClient+LinuxServer); used with Project.               |
 | ShardId      | String        | Optional | Only abandon oplogs named '&lt;Group&gt;(&lt;ShardId&gt;)'. When empty every shard that is found is abandoned. |
 | If           | Condition     | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.                              |
+
+### ZenCaptureLogs
+
+Captures zenserver.log when the step or lease ends, after a failure too, without failing the step: through zen while a zenserver answers, else from the data path recorded by a zenserver.runcontext written during the step.
+
+|           |                    |          |                                                                                   |
+| --------- | ------------------ | -------- | --------------------------------------------------------------------------------- |
+| TargetDir | DirectoryReference | Optional | Directory zenserver.log is copied into. Defaults to the UAT log folder.           |
+| Lease     | Boolean            | Optional | Capture when the Horde lease ends instead of the step.                            |
+| If        | Condition          | Optional | Whether to execute this task. It is ignored if this condition evaluates to false. |
 
 ### ZenExportSnapshot
 

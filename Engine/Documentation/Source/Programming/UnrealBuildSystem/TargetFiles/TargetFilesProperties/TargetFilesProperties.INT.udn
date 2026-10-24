@@ -150,11 +150,13 @@ $ bAllowHotReload (Boolean): Whether this target supports hot reload
 
 $ bBuildAllModules (Boolean): Build all the modules that are valid for this target type. Used for CIS and making installed engine builds.
 
+$ bReplaceModuleManifests (Boolean): Write module manifests, and the class manifests beside them, that list only the modules this build produces, instead of also keeping the modules that the existing manifests list. Unless Build.version or bFormalBuild fixes the build ID, the build also gets a new build ID, so the engine ignores any manifest of the target that this build does not write. Not valid for a non-program target with a shared build environment, whose manifests also list other targets' modules.
+
 $ VSTestRunSettingsFile (FileReference): Set this to reference a VSTest run settings file from generated projects.
 
 $ BuildPlugins (List&lt;String&gt;): Additional plugins that are built for this target type but not enabled.
 
-$ bEnableAllTestPlugins (Boolean): When true, UBT compiles every discovered plugin marked bTestPlugin in its .uplugin, without each being named in BuildPlugins. Setting it on a Program target is an error; it runs in Shipping so test plugin content still cooks. Default false.
+$ bEnableAllTestPlugins (Boolean): When true, UBT compiles every discovered plugin marked TestPlugin in its .uplugin, without each being named in BuildPlugins. Setting it on a Program target is an error; it runs in Shipping so test plugin content still cooks. Default false.
 
 $ bRuntimeDependenciesComeFromBuildPlugins (Boolean): If this is true, then the BuildPlugins list will be used to populate RuntimeDependencies, rather than EnablePlugins
 
