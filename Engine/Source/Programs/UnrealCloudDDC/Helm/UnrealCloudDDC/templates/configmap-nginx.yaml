@@ -28,6 +28,9 @@ data:
 
       # increases the number of requests allowed per keepalive connection, reduces connection churn at a cost of some memory usage
       keepalive_requests 10000;
+      {{- with .Values.nginx.extraHttpConfig }}
+      {{- . | trim | nindent 6 }}
+      {{- end }}
 
       upstream jupiter_backend {
         zone upstreams 64K;
@@ -39,6 +42,9 @@ data:
       server {
         listen 81 backlog={{ .Values.nginx.backlog }};
         server_name public_http1;
+        {{- with .Values.nginx.extraServerConfig }}
+        {{- . | trim | nindent 8 }}
+        {{- end }}
 
         proxy_buffering on;
         proxy_request_buffering off;
@@ -94,6 +100,9 @@ data:
       server {
         listen 8009 backlog={{ .Values.nginx.backlog }};
         server_name corp_http1;
+        {{- with .Values.nginx.extraServerConfig }}
+        {{- . | trim | nindent 8 }}
+        {{- end }}
         
         proxy_buffering on;
         proxy_request_buffering off;
@@ -150,6 +159,9 @@ data:
         listen 8091 backlog={{ .Values.nginx.backlog }};
         server_name public_http2;
         http2 on;
+        {{- with .Values.nginx.extraServerConfig }}
+        {{- . | trim | nindent 8 }}
+        {{- end }}
 
         proxy_buffering on;
         proxy_request_buffering off;
@@ -206,6 +218,9 @@ data:
         listen 8092 backlog={{ .Values.nginx.backlog }};
         server_name corp_http2;
         http2 on;
+        {{- with .Values.nginx.extraServerConfig }}
+        {{- . | trim | nindent 8 }}
+        {{- end }}
 
         proxy_buffering on;
         proxy_request_buffering off;

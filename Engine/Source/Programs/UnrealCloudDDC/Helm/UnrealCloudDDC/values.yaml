@@ -418,6 +418,13 @@ nginx:
   ## Proxy read timeout. Increase this if experiencing 504 errors during large operations.
   readTimeout: 60s
 
+  ## Additional nginx config inserted into the http block
+  extraHttpConfig: ""
+
+  ## Additional nginx config inserted into each of the public and corp server blocks (both http1 and http2)
+  ## Use $server_name (public_http1, public_http2, corp_http1, corp_http2) to target specific servers
+  extraServerConfig: ""
+
   ## Liveness and readiness probes, defaults to corresponding endpoints
   ##
   livenessProbe:
