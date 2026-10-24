@@ -1340,8 +1340,10 @@ UMaterialExpression* UMaterialEditingLibrary::GetMaterialPropertyInputNode(UMate
 {
 	if (Material)
 	{
-		FExpressionInput*  ExpressionInput = Material->GetExpressionInputForProperty(Property);
-		return ExpressionInput->Expression;
+		if (FExpressionInput* ExpressionInput = Material->GetExpressionInputForProperty(Property))
+		{
+			return ExpressionInput->Expression;
+		}
 	}
 
 	return nullptr;
@@ -1380,7 +1382,8 @@ FString UMaterialEditingLibrary::GetMaterialPropertyInputNodeOutputName(UMateria
 	if (Material)
 	{
 		FExpressionInput* ExpressionInput = Material->GetExpressionInputForProperty(Property);
-		if (ExpressionInput->OutputIndex != INDEX_NONE
+		if (ExpressionInput
+			&& ExpressionInput->OutputIndex != INDEX_NONE
 			&& ExpressionInput->Expression
 			&& ExpressionInput->OutputIndex < ExpressionInput->Expression->Outputs.Num())
 		{
@@ -1500,7 +1503,10 @@ TArray<UTexture*> UMaterialEditingLibrary::GetUsedTextures(UMaterial* Material)
 TArray<UTexture*> UMaterialEditingLibrary::GetMaterialUsedTextures(UMaterialInterface* MaterialInterface)
 {
 	TArray<UTexture*> OutTextures;
-	MaterialInterface->GetUsedTextures(OutTextures, GetCurrentMaterialQualityLevelChecked());
+	if (MaterialInterface)
+	{
+		MaterialInterface->GetUsedTextures(OutTextures, GetCurrentMaterialQualityLevelChecked());
+	}
 	return OutTextures;
 }
 
@@ -2426,7 +2432,7 @@ FMaterialStatistics UMaterialEditingLibrary::GetStatistics(class UMaterialInterf
 
 UMaterialInterface* UMaterialEditingLibrary::GetNaniteOverrideMaterial(UMaterialInterface* Material)
 {
-	return Material->GetNaniteOverride();
+	return Material ? Material->GetNaniteOverride() : nullptr;
 }
 
 UMaterialExpressionComment* UMaterialEditingLibrary::AddCommentBox(UObject* MaterialOrFunction, const FString& Text, int32 X, int32 Y, int32 Width, int32 Height)
