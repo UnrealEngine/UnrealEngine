@@ -15,7 +15,7 @@ namespace UnrealToolbox.Tests
 	public class GeneralSettingsViewModelTests : IDisposable
 	{
 		readonly string _tempRoot = Path.Combine(
-			OperatingSystem.IsMacOS() ? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) : Path.GetTempPath(),
+			TestDirectories.GetTempPath(),
 			"UnrealToolbox.Tests",
 			nameof(GeneralSettingsViewModelTests),
 			Guid.NewGuid().ToString("N"));

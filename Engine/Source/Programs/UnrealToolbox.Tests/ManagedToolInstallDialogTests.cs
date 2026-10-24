@@ -19,7 +19,7 @@ namespace UnrealToolbox.Tests
 	public class ManagedToolInstallDialogTests : IDisposable
 	{
 		readonly string _tempRoot = Path.Combine(
-			OperatingSystem.IsMacOS() ? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) : Path.GetTempPath(),
+			TestDirectories.GetTempPath(),
 			"UnrealToolbox.Tests",
 			nameof(ManagedToolInstallDialogTests),
 			Guid.NewGuid().ToString("N"));
