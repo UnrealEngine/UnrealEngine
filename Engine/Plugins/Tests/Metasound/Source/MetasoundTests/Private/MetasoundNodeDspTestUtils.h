@@ -186,6 +186,12 @@ namespace MetasoundNodeTestsPrivate
 				{ TEXT("AbsTime"),  AtVersion({ "AbsoluteValue", "Abs", "Time" },  1, 0), WithVariant(AtHighestVersion({ "UE", "Abs", "" }), "DataType", "Time"),  0.f, EEquivalenceInput::Fuzz },
 				{ TEXT("AbsAudio"), AtVersion({ "AbsoluteValue", "Abs", "Audio" }, 1, 0), WithVariant(AtHighestVersion({ "UE", "Abs", "" }), "DataType", "Audio"), 0.f, EEquivalenceInput::GeneratedSine },
 
+				// Trigger Compare shipped under namespace "TriggerCompare" with the operator name "Clamp", so the old halves name that. The
+				// replacement's variant is "DataType", since "Type" is already the comparison input.
+				{ TEXT("TriggerCompareInt32"), AtVersion({ "TriggerCompare", "Clamp", "Int32" }, 1, 0), WithVariant(AtHighestVersion({ "UE", "Trigger Compare", "" }), "DataType", "Int32"), 0.f, EEquivalenceInput::Fuzz },
+				{ TEXT("TriggerCompareFloat"), AtVersion({ "TriggerCompare", "Clamp", "Float" }, 1, 0), WithVariant(AtHighestVersion({ "UE", "Trigger Compare", "" }), "DataType", "Float"), 0.f, EEquivalenceInput::Fuzz },
+				{ TEXT("TriggerCompareBool"),  AtVersion({ "TriggerCompare", "Clamp", "Bool" },  1, 0), WithVariant(AtHighestVersion({ "UE", "Trigger Compare", "" }), "DataType", "Bool"),  0.f, EEquivalenceInput::Fuzz },
+
 				// Clamp fuzzes its In/Min/Max inputs. The audio variant pins "In" to the sine and fuzzes Min/Max as noise buffers,
 				// which puts the clamp range in an arbitrary order per sample. Both nodes still see the identical range.
 				{ TEXT("ClampInt32"), AtVersion({ "Clamp", "Clamp", "Int32" }, 1, 0), WithVariant(AtHighestVersion({ "UE", "Clamp", "" }), "Type", "Int32"), 0.f, EEquivalenceInput::Fuzz },
