@@ -93,6 +93,18 @@ public:
 	 */
 	bool InitializeFromFields(const FNDIMediaTextureSample& InFirstField, const FNDIMediaTextureSample& InSecondField, bool bInBlend, TSharedPtr<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe> InSourceColorSettings, const FFrameRate& InFrameRate);
 
+	/**
+	 * Extracts one field of an interleaved frame, which holds both fields woven line by line, as NDI delivers interlaced
+	 * video in some color formats.
+	 *
+	 * @param InFrame The interleaved frame.
+	 * @param InFieldIndex 0 for the even lines, 1 for the odd lines.
+	 * @param OutBuffer Receives the field's planes; reused between calls.
+	 * @param OutField The field, pointing into OutBuffer, to pass to Initialize.
+	 * @return true if the frame could be split.
+	 */
+	static bool ExtractField(const NDIlib_video_frame_v2_t& InFrame, int32 InFieldIndex, TArray<uint8>& OutBuffer, NDIlib_video_frame_v2_t& OutField);
+
 	/** Size of the picture in the buffer: a whole frame, or one field. */
 	FIntPoint GetBufferDim() const
 	{

@@ -294,6 +294,53 @@ bool FNDIMediaTextureSample::InitializeFromFields(const FNDIMediaTextureSample& 
 	return bInitSuccess;
 }
 
+bool FNDIMediaTextureSample::ExtractField(const NDIlib_video_frame_v2_t& InFrame, int32 InFieldIndex, TArray<uint8>& OutBuffer, NDIlib_video_frame_v2_t& OutField)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FNDIMediaTextureSample::ExtractField);
+
+	if (!InFrame.p_data || InFrame.xres <= 0 || InFrame.yres < 2 || (InFrame.yres & 1) || InFrame.line_stride_in_bytes <= 0)
+	{
+		return false;
+	}
+
+	ECustomConversionMode PlaneLayout = ECustomConversionMode::None;
+	if (InFrame.FourCC == NDIlib_FourCC_video_type_UYVA)
+	{
+		PlaneLayout = ECustomConversionMode::UYVA8;
+	}
+	else if (InFrame.FourCC == NDIlib_FourCC_video_type_P216)
+	{
+		PlaneLayout = ECustomConversionMode::P216;
+	}
+	else if (InFrame.FourCC == NDIlib_FourCC_video_type_PA16)
+	{
+		PlaneLayout = ECustomConversionMode::PA16;
+	}
+
+	// Every plane of the frame is yres rows high, so the field's planes start at half the frame's offsets.
+	using UE::NDIMediaTextureSample::Private::FPlane;
+	const uint32 FieldHeight = static_cast<uint32>(InFrame.yres) / 2;
+	const TArray<FPlane, TInlineAllocator<3>> Planes = UE::NDIMediaTextureSample::Private::GetPlanes(PlaneLayout, InFrame.line_stride_in_bytes, InFrame.xres, InFrame.yres);
+	OutBuffer.SetNumUninitialized((Planes.Last().Offset + Planes.Last().Pitch * InFrame.yres) / 2, EAllowShrinking::No);
+
+	const uint8* const Frame = static_cast<const uint8*>(InFrame.p_data);
+	uint8* const Field = OutBuffer.GetData();
+	for (const FPlane& Plane : Planes)
+	{
+		ParallelFor(static_cast<int32>(FieldHeight), [&Plane, Frame, Field, InFieldIndex](int32 InRow)
+		{
+			const uint32 Row = static_cast<uint32>(InRow);
+			FMemory::Memcpy(Field + Plane.Offset / 2 + Row * Plane.Pitch, Frame + Plane.Offset + (2 * Row + InFieldIndex) * Plane.Pitch, Plane.Pitch);
+		});
+	}
+
+	OutField = InFrame;
+	OutField.p_data = Field;
+	OutField.yres = static_cast<int>(FieldHeight);
+	OutField.frame_format_type = InFieldIndex ? NDIlib_frame_format_type_field_1 : NDIlib_frame_format_type_field_0;
+	return true;
+}
+
 void FNDIMediaTextureSample::CommitConversionMode(ECustomConversionMode InMode, const TSharedPtr<FNDIMediaTextureSampleConverter>& InConverterBackup)
 {
 	bIsCustomFormat = true;

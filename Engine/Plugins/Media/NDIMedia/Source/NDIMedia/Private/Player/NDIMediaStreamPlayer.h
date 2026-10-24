@@ -95,13 +95,26 @@ private:
 	/** Publishes NDI metadata, a UTF-8 XML string, as a metadata sample. */
 	void AddNdiMetadataSample(const char* InData, const FTimespan& InTime, const FTimecode& InTimecode, const FFrameRate& InFrameRate);
 
-	void VerifyFrameDropCount();
+	/** Makes a sample of a progressive frame or a field, and queues it now or, if InReleaseSeconds is set, once FPlatformTime::Seconds() reaches it. */
+	void AddVideoFrame(const NDIlib_video_frame_v2_t& InVideoFrame, const FTimespan& InTime, const FTimecode& InTimecode, double InReleaseSeconds = 0.0);
+
+	/** Queues the held back field once its time has come, or now. */
+	void ReleaseDeferredField(bool bInNow);
+
+	/**
+	 * Returns InTime, or just after the last video sample's time if that is later, with platform time evaluation. Samples
+	 * are picked on the order of their times, which frames fetched closer together than they were sent would break, as
+	 * the second field of an interleaved frame is stamped after its arrival.
+	 */
+	FTimespan OrderVideoSampleTime(FTimespan InTime);
 
 	/**
 	 * Queues a frame, or what the deinterlace mode makes of a field: itself, nothing, or a frame made with the other field.
 	 * InNdiTimecode is the source's timecode of the frame, which tells whether two fields belong to the same frame.
 	 */
 	void AddVideoSampleOrField(const TSharedRef<FNDIMediaTextureSample>& InSample, const FFrameRate& InFrameRate, int64 InNdiTimecode);
+
+	void VerifyFrameDropCount();
 
 	/** Update the color settings resulting from Ndi setting + media source overrides. */
 	void UpdateNdiColorSettings();
@@ -165,8 +178,21 @@ private:
 	TSharedPtr<FNDIMediaTextureSample> PendingFirstField;
 	int64 PendingFirstFieldNdiTimecode = 0;
 
-	/** Protects PendingFirstField, as video frames may be received on another thread than the one opening or closing the player. */
+	/** The second field of an interleaved frame shown by Bob, held back until FPlatformTime::Seconds() reaches DeferredFieldReleaseSeconds. */
+	TSharedPtr<FNDIMediaTextureSample> DeferredField;
+	double DeferredFieldReleaseSeconds = 0.0;
+
+	/**
+	 * Protects PendingFirstField and DeferredField, and orders sample publication, as video frames may be received on
+	 * another thread than the one ticking or closing the player. Recursive.
+	 */
 	FCriticalSection PendingFieldSyncContext;
+
+	/** Time of the last video sample made, with platform time evaluation. */
+	FTimespan LastVideoSampleTime = FTimespan::MinValue();
+
+	/** Fields extracted from interleaved frames, reused between frames. */
+	TArray<uint8> InterleavedFieldBuffer;
 
 	/** Whether the last video frame received was a field, half the height of the frames the player outputs. */
 	std::atomic<bool> bReceivingFields = false;

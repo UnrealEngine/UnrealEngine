@@ -42,6 +42,27 @@ namespace UE::NDIMedia::Tests
 		int32 Stride = 0;
 		int64 NDITimecode = 0;
 
+		/** Deliver each frame as one field of interlaced video, alternating field 0 and field 1 from the first, instead of a progressive frame. */
+		bool bFields = false;
+
+		/** Deliver each frame as an interleaved frame, both fields woven line by line, as the runtime does for some color formats. */
+		bool bInterleaved = false;
+
+		/** Added to NDITimecode at each delivery (100 ns units), so that fields and frames carry their own time as from a real source. */
+		int64 TimecodeStep = 0;
+
+		/** Frame rate the frames are tagged with, in frames per second. */
+		int32 FrameRate = 30;
+
+		/**
+		 * When set, deliver this many progressive frames from Frames, twice Height high, then as many fields from
+		 * FieldFrames, and so on, as from a source that keeps changing between progressive and interlaced video. With
+		 * bInterleaved, FieldFrames hold interleaved frames, twice Height high, instead of fields.
+		 */
+		int32 ScanSwitchDeliveries = 0;
+		TArray<TArray<uint8>> FieldFrames;
+		int32 NextFieldFrame = 0;
+
 		/** Seconds between frames: captures sooner than that get no frame. Zero delivers a frame on every capture. */
 		double FrameInterval = 0.0;
 
@@ -89,14 +110,43 @@ namespace UE::NDIMedia::Tests
 			return NDIlib_frame_type_none;
 		}
 
-		const int32 Index = Source->NextFrame;
-		Source->NextFrame = (Index + 1) % Source->Frames.Num();
-		Source->DeliveryTimes[Index] = Now;
+		const bool bScanSwitching = Source->ScanSwitchDeliveries > 0;
+		const bool bSwitchedToFields = bScanSwitching && (Source->Timestamp / Source->ScanSwitchDeliveries) % 2 == 1;
+		if (bSwitchedToFields && Source->FieldFrames.IsEmpty())
+		{
+			return NDIlib_frame_type_none;
+		}
+
+		TArray<uint8>* Frame = nullptr;
+		if (bSwitchedToFields)
+		{
+			Frame = &Source->FieldFrames[Source->NextFieldFrame];
+			Source->NextFieldFrame = (Source->NextFieldFrame + 1) % Source->FieldFrames.Num();
+		}
+		else
+		{
+			const int32 Index = Source->NextFrame;
+			Source->NextFrame = (Index + 1) % Source->Frames.Num();
+			Source->DeliveryTimes[Index] = Now;
+			Frame = &Source->Frames[Index];
+		}
 		Source->LastDeliverySeconds = Now;
 
+		NDIlib_frame_format_type_e FrameFormatType = NDIlib_frame_format_type_progressive;
+		if (bScanSwitching ? bSwitchedToFields && Source->bInterleaved : Source->bInterleaved)
+		{
+			FrameFormatType = NDIlib_frame_format_type_interleaved;
+		}
+		else if (bScanSwitching ? bSwitchedToFields : Source->bFields)
+		{
+			FrameFormatType = Source->Timestamp % 2 == 0 ? NDIlib_frame_format_type_field_0 : NDIlib_frame_format_type_field_1;
+		}
+		const int32 FrameHeight = bScanSwitching && (!bSwitchedToFields || Source->bInterleaved) ? 2 * Source->Height : Source->Height;
+
 		// A new timestamp each time, so the receiver treats every capture as a new frame.
-		*OutVideo = NDIlib_video_frame_v2_t(Source->Width, Source->Height, Source->FourCC, 30, 1, 0.0f, NDIlib_frame_format_type_progressive,
-			Source->NDITimecode, Source->Frames[Index].GetData(), Source->Stride, nullptr, ++Source->Timestamp);
+		const int64 Timecode = Source->NDITimecode + Source->TimecodeStep * Source->Timestamp;
+		*OutVideo = NDIlib_video_frame_v2_t(Source->Width, FrameHeight, Source->FourCC, Source->FrameRate, 1, 0.0f, FrameFormatType,
+			Timecode, Frame->GetData(), Source->Stride, nullptr, ++Source->Timestamp);
 		return NDIlib_frame_type_video;
 	}
 

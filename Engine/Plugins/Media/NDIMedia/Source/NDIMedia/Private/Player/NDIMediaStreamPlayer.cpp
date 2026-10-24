@@ -324,6 +324,8 @@ bool FNDIMediaStreamPlayer::Open(const FString& InUrl, const IMediaOptions* InOp
 	{
 		FScopeLock PendingFieldLock(&PendingFieldSyncContext);
 		PendingFirstField.Reset();
+		DeferredField.Reset();
+		LastVideoSampleTime = FTimespan::MinValue();
 	}
 	bReceivingFields = false;
 
@@ -436,6 +438,8 @@ void FNDIMediaStreamPlayer::Close()
 	{
 		FScopeLock PendingFieldLock(&PendingFieldSyncContext);
 		PendingFirstField.Reset();
+		DeferredField.Reset();
+		LastVideoSampleTime = FTimespan::MinValue();
 	}
 	TextureSamplePool->Reset();
 	AudioSamplePool->Reset();
@@ -550,6 +554,8 @@ void FNDIMediaStreamPlayer::TickFetch(FTimespan InDeltaTime, FTimespan InTime)
 
 	if (CurrentState == EMediaState::Preparing || CurrentState == EMediaState::Playing)
 	{
+		ReleaseDeferredField(false);
+
 		if (Receiver != nullptr)
 		{
 			if (bCaptureAudio)
@@ -615,6 +621,15 @@ void FNDIMediaStreamPlayer::HandleVideoFrameReceived(FNDIStreamReceiver* InRecei
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FNDIMediaStreamPlayer::HandleVideoFrameReceived);
 
+	const double ArrivalSeconds = FPlatformTime::Seconds();
+
+	// Samples are published in the order frames arrive, even when the receiver delivers them on another thread than
+	// the one releasing a held back field.
+	FScopeLock PublishLock(&PendingFieldSyncContext);
+
+	// A held back second field goes out before anything newer.
+	ReleaseDeferredField(true);
+
 	if (!InReceiver)
 	{
 		return;
@@ -642,8 +657,6 @@ void FNDIMediaStreamPlayer::HandleVideoFrameReceived(FNDIStreamReceiver* InRecei
 
 	bReceivingFields = InVideoFrame.frame_format_type == NDIlib_frame_format_type_field_0 || InVideoFrame.frame_format_type == NDIlib_frame_format_type_field_1;
 
-	TSharedRef<FNDIMediaTextureSample> TextureSample = TextureSamplePool->AcquireShared();
-
 	FTimecode SourceTimecode = InReceiver->GetCurrentTimecode();
 
 	// Samples are stamped on the clock the player plays against, whichever thread fetched them.
@@ -660,7 +673,61 @@ void FNDIMediaStreamPlayer::HandleVideoFrameReceived(FNDIStreamReceiver* InRecei
 		AddNdiMetadataSample(InVideoFrame.p_metadata, SampleTime, SourceTimecode, InReceiver->GetCurrentFrameRate());
 	}
 
-	if (TextureSample->Initialize(InVideoFrame, NdiColorSettings, SampleTime, SourceTimecode))
+	// Some color formats deliver interlaced video as whole frames, both fields woven line by line, instead of as fields.
+	if (InVideoFrame.frame_format_type == NDIlib_frame_format_type_interleaved)
+	{
+		if (DeinterlaceMode == EDeinterlaceMode::Weave)
+		{
+			NDIlib_video_frame_v2_t WovenFrame = InVideoFrame;
+			WovenFrame.frame_format_type = NDIlib_frame_format_type_progressive;
+			AddVideoFrame(WovenFrame, OrderVideoSampleTime(SampleTime), SourceTimecode);
+			return;
+		}
+
+		// The other modes take its two fields, the first one first and the second one a field later. The two are stamped
+		// half a field either side of the frame's arrival, so that a player ticking at the field rate finds the first one
+		// due at the arrival tick and the second one at the next.
+		const FFrameRate FrameRate(InVideoFrame.frame_rate_N, InVideoFrame.frame_rate_D);
+		const FTimespan FieldDuration = InVideoFrame.frame_rate_N > 0 && InVideoFrame.frame_rate_D > 0 ? FTimespan::FromSeconds(0.5 * FrameRate.AsInterval()) : FTimespan::Zero();
+		const int32 FirstField = InterlaceFieldOrder == EMediaIOInterlaceFieldOrder::TopFieldFirst ? 0 : 1;
+		for (int32 Index = 0; Index < 2; ++Index)
+		{
+			NDIlib_video_frame_v2_t Field;
+			if (FNDIMediaTextureSample::ExtractField(InVideoFrame, Index == 0 ? FirstField : 1 - FirstField, InterleavedFieldBuffer, Field))
+			{
+				// Bob shows each field on its own: the second one is held back, or players that show the latest sample would
+				// never show the first. It goes out at the first tick half a field after the frame arrived, so that a player
+				// ticking at the field rate shows each field for one tick.
+				const bool bDefer = Index == 1 && DeinterlaceMode == EDeinterlaceMode::Bob;
+				const FTimespan FieldTime = OrderVideoSampleTime(SampleTime + FieldDuration * (Index - 0.5));
+				AddVideoFrame(Field, FieldTime, SourceTimecode, bDefer ? ArrivalSeconds + 0.5 * FieldDuration.GetTotalSeconds() : 0.0);
+			}
+		}
+		return;
+	}
+
+	AddVideoFrame(InVideoFrame, OrderVideoSampleTime(SampleTime), SourceTimecode);
+}
+
+FTimespan FNDIMediaStreamPlayer::OrderVideoSampleTime(FTimespan InTime)
+{
+	// Only just after the last one, so that a backlog does not delay what follows it.
+	if (EvaluationType == EMediaIOSampleEvaluationType::Timecode)
+	{
+		return InTime;
+	}
+	if (LastVideoSampleTime != FTimespan::MinValue())
+	{
+		InTime = FMath::Max(InTime, LastVideoSampleTime + FTimespan(1));
+	}
+	LastVideoSampleTime = InTime;
+	return InTime;
+}
+
+void FNDIMediaStreamPlayer::AddVideoFrame(const NDIlib_video_frame_v2_t& InVideoFrame, const FTimespan& InTime, const FTimecode& InTimecode, double InReleaseSeconds)
+{
+	TSharedRef<FNDIMediaTextureSample> TextureSample = TextureSamplePool->AcquireShared();
+	if (TextureSample->Initialize(InVideoFrame, NdiColorSettings, InTime, InTimecode))
 	{
 		if (TextureSample->CustomConverter)
 		{
@@ -703,12 +770,32 @@ void FNDIMediaStreamPlayer::HandleVideoFrameReceived(FNDIStreamReceiver* InRecei
 			if (bEncodeSupported)
 			{
 				FMediaIOCoreEncodeTime EncodeTime(EncodePixelFormat, const_cast<void*>(TextureSample->GetBuffer()), InVideoFrame.line_stride_in_bytes, InVideoFrame.xres, InVideoFrame.yres);
-				EncodeTime.Render(SourceTimecode.Hours, SourceTimecode.Minutes, SourceTimecode.Seconds, SourceTimecode.Frames);
+				EncodeTime.Render(InTimecode.Hours, InTimecode.Minutes, InTimecode.Seconds, InTimecode.Frames);
 			}
+		}
+
+		if (InReleaseSeconds > 0.0)
+		{
+			FScopeLock PendingFieldLock(&PendingFieldSyncContext);
+			DeferredField = TextureSample;
+			DeferredFieldReleaseSeconds = InReleaseSeconds;
+			return;
 		}
 
 		AddVideoSampleOrField(TextureSample, FFrameRate(InVideoFrame.frame_rate_N, InVideoFrame.frame_rate_D), InVideoFrame.timecode);
 	}
+}
+
+void FNDIMediaStreamPlayer::ReleaseDeferredField(bool bInNow)
+{
+	// Held while publishing, so that no newer sample can be published between taking the field and publishing it.
+	FScopeLock PendingFieldLock(&PendingFieldSyncContext);
+	if (!DeferredField || (!bInNow && FPlatformTime::Seconds() < DeferredFieldReleaseSeconds))
+	{
+		return;
+	}
+	TSharedPtr<FNDIMediaTextureSample> Field = MoveTemp(DeferredField);
+	AddVideoSample(Field.ToSharedRef());
 }
 
 void FNDIMediaStreamPlayer::AddVideoSampleOrField(const TSharedRef<FNDIMediaTextureSample>& InSample, const FFrameRate& InFrameRate, int64 InNdiTimecode)
