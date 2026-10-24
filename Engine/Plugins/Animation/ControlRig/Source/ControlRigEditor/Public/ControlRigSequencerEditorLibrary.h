@@ -76,6 +76,15 @@ enum class EAnimToolBlendOperation : uint8
 	BlendRelative,
 	BlendToEase,
 	SmoothRough,
+	ScaleFromNeighborLeft,
+	ScaleFromNeighborRight,
+	EasyEase,
+	BlendToTrajectory,
+	TimeOffset,
+	BlendToNoise,
+	BlendToWave,
+	BlendToBuffer,
+	BlendToMirror,
 };
 
 
@@ -722,6 +731,10 @@ public:
 	/**
 	* Perform the specified blend operation on the selected keys in the curve editor, or on the selected Control Rig controls at the current time.
 	* Requires Animation Mode to be active.
+	* TimeOffset, BlendToNoise, and BlendToWave only blend a curve editor key selection; they do not fall back to selected Control Rig controls.
+	* BlendToBuffer blends the key selection, or every key of every curve currently drawn in the curve editor if none is selected.
+	* BlendToMirror blends the curve editor key selection, falling back to a Sequencer panel key selection and then to the
+	* selected Control Rig controls at the current time, toward their mirrored pose.
 	* @param LevelSequence The LevelSequence focused in Sequencer
 	* @param BlendOperation The operation to perform
 	* @param BlendValue The blend value to use, range from -1(blend to previous) to 1(blend to next)

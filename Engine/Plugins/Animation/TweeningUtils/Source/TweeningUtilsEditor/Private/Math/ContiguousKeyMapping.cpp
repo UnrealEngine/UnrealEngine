@@ -141,4 +141,16 @@ void FContiguousKeyMapping::Append(const FCurveEditor& InCurveEditor, const FCur
 {
 	AppendKeyArray(InCurveEditor, InCurveId, InKeysToBlend, KeyMap);
 }
+
+bool FContiguousKeyMapping::HasAnyBlendRange() const
+{
+	for (const TPair<FCurveModelID, FContiguousKeysArray>& Pair : KeyMap)
+	{
+		if (!Pair.Value.KeysArray.IsEmpty())
+		{
+			return true;
+		}
+	}
+	return false;
+}
 }

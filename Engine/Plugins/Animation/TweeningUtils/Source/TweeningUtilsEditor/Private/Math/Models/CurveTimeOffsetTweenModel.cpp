@@ -87,6 +87,11 @@ void FCurveTimeOffsetTweenModel::StartBlendOperation()
 	OriginalKeyAttributes.Empty(OriginalKeyAttributes.Num());
 	for (const TPair<FCurveModelID, FContiguousKeyMapping::FContiguousKeysArray>& Pair : ContiguousKeySelection.KeyMap)
 	{
+		if (Pair.Value.KeysArray.IsEmpty())
+		{
+			continue;
+		}
+
 		const FCurveModelID CurveId = Pair.Key;
 		const FCurveModel* Curve = CurveEditor->FindCurve(CurveId);
 
@@ -157,6 +162,11 @@ void FCurveTimeOffsetTweenModel::BlendValues(float InNormalizedValue)
 
 	// Must run after the positions: setting them is what invalidates the auto computed tangents we are about to replace.
 	OffsetTangents(*CurveEditor, ScaledBlendValue);
+}
+
+bool FCurveTimeOffsetTweenModel::HasBlendTarget() const
+{
+	return !OriginalBlendedCurves.IsEmpty();
 }
 
 void FCurveTimeOffsetTweenModel::OffsetTangents(const FCurveEditor& InCurveEditor, double InBlendValue)

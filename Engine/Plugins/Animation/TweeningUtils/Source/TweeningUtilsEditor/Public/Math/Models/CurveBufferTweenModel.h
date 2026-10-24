@@ -18,6 +18,7 @@ class FCurveEditor;
 
 namespace UE::TweeningUtilsEditor
 {
+
 /**
  * Blends the target curves toward their buffered counterparts (see FCurveEditor's buffered curves).
  *
@@ -42,6 +43,12 @@ public:
 	UE_API virtual void BlendValues(float InNormalizedValue) override;
 	//~ End FTweenModel Interface
 
+	/** @return Whether it's worth attempting a blend: curves are selected or drawn, and something has ever been buffered */
+	UE_API bool HasBlendTarget() const;
+
+	/** @return Whether the most recent BlendValues call actually matched a buffered curve and applied it. Only meaningful after BlendValues has run. */
+	UE_API bool DidBlend() const;
+
 private:
 
 	/** The curve editor whose curves are blended. */
@@ -59,7 +66,11 @@ private:
 		TArray<FKeyPosition> Positions;
 	};
 	TMap<FCurveModelID, FCurveSnapshot> OriginalKeyState;
+
+	/** Set by BlendValues to BlendBufferedCurves' real result. */
+	bool bLastBlendApplied = false;
 };
-}
+
+} // namespace UE::TweeningUtilsEditor
 
 #undef UE_API

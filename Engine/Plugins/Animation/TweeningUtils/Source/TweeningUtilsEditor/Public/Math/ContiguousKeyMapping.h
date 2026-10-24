@@ -114,6 +114,13 @@ struct FContiguousKeyMapping
 	/** Appends keys from the given curve.*/
 	UE_API void Append(const FCurveEditor& InCurveEditor, const FCurveModelID& InCurveId, TConstArrayView<FKeyHandle> InKeysToBlend);
 
+	/**
+	 * @return Whether KeyMap has at least one curve with a non-empty blend range.
+	 * A KeyMap entry can exist with no blend ranges: Append adds it before computing ranges, so a curve whose
+	 * selected keys could not be resolved to a position leaves behind an entry with an empty KeysArray.
+	 */
+	UE_API bool HasAnyBlendRange() const;
+
 	TMap<FCurveModelID, FContiguousKeysArray> KeyMap;
 };
 }

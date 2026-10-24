@@ -65,6 +65,11 @@ void FCurveKeyOffsetTweenModel::BlendValues(float InNormalizedValue)
 	});
 }
 
+bool FCurveKeyOffsetTweenModel::HasBlendTarget() const
+{
+	return ContiguousKeySelection.HasAnyBlendRange();
+}
+
 void FCurveNoiseTweenModel::OnStartBlend()
 {
 	// Roll a fresh random offset into the noise field for each blended curve, so the pattern differs every drag and

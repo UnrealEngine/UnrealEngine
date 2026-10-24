@@ -56,7 +56,12 @@
 #include "EditMode/ControlRigEditMode.h"
 #include "SequencerTools.h"
 #include "EditMode/Tween/ControlRigTweenModel.h"
+#include "EditMode/Tween/ControlRigMirrorTweenModel.h"
 #include "Math/Abstraction/KeyBlendingAbstraction.h"
+#include "Math/Models/CurveBufferTweenModel.h"
+#include "Math/Models/CurveKeyOffsetTweenModel.h"
+#include "Math/Models/CurveTimeOffsetTweenModel.h"
+#include "Misc/SequencerUtils.h"
 #include "Tools/EvaluateSequencerTools.h"
 #include "Sequencer/AnimLayers/AnimLayers.h"
 #include "Sequencer/SelectionSets/SelectionSets.h"
@@ -821,6 +826,28 @@ bool UControlRigSequencerEditorLibrary::TweenControlRig(ULevelSequence* LevelSeq
 
 namespace UE::ControlRigEditor::SequencerLibraryDetail
 {
+
+// Constructs TModel from InArgs, blends once if StartBlendOperation found a target, and reports whether it did.
+// TModel must be default- or single-argument-constructible via brace-init so an empty InArgs pack (BlendToMirror) default-constructs it.
+// Whether this properly dirties/marks undo for what it changes depends entirely on TModel's own BlendValues; unlike
+// the live UI slider, this does not wrap the call in TTransactionalTweenModelProxy's FScopedCurveChange.
+template<typename TModel, typename... TArgs>
+static bool BlendOnce(double InBlendValue, TArgs... InArgs)
+{
+	TModel Model { InArgs... };
+	Model.StartBlendOperation();
+
+	const bool bHasTarget = Model.HasBlendTarget();
+	if (bHasTarget)
+	{
+		Model.BlendValues(static_cast<float>(InBlendValue));
+	}
+
+	Model.StopBlendOperation();
+
+	return bHasTarget;
+}
+
 static bool BlendSingle(
 	const TWeakPtr<ISequencer>& InWeakSequencer,
 	const TWeakPtr<FControlRigEditMode> InWeakMode,
@@ -829,7 +856,13 @@ static bool BlendSingle(
 	)
 {
 	using namespace TweeningUtilsEditor;
-	
+
+	// Only resolved for the operations that need it, not computed up front for every case.
+	const auto GetWeakCurveEditor = [&InWeakSequencer]() -> TWeakPtr<FCurveEditor>
+	{
+		return GetCurveEditorFromSequencer(InWeakSequencer.Pin());
+	};
+
 	switch (InOperation)
 	{
 	case EAnimToolBlendOperation::Tween:
@@ -844,10 +877,42 @@ static bool BlendSingle(
 		return TControlRigTweenModel<EBlendFunction::BlendEase>(InWeakSequencer, InWeakMode).BlendSingle(InBlendValue);
 	case EAnimToolBlendOperation::SmoothRough:
 		return TControlRigTweenModel<EBlendFunction::SmoothRough>(InWeakSequencer, InWeakMode).BlendSingle(InBlendValue);
+	case EAnimToolBlendOperation::ScaleFromNeighborLeft:
+		return TControlRigTweenModel<EBlendFunction::ScaleFromNeighborLeft>(InWeakSequencer, InWeakMode).BlendSingle(InBlendValue);
+	case EAnimToolBlendOperation::ScaleFromNeighborRight:
+		return TControlRigTweenModel<EBlendFunction::ScaleFromNeighborRight>(InWeakSequencer, InWeakMode).BlendSingle(InBlendValue);
+	case EAnimToolBlendOperation::EasyEase:
+		return TControlRigTweenModel<EBlendFunction::EasyEase>(InWeakSequencer, InWeakMode).BlendSingle(InBlendValue);
+	case EAnimToolBlendOperation::BlendToTrajectory:
+		return TControlRigTweenModel<EBlendFunction::BlendToTrajectory>(InWeakSequencer, InWeakMode).BlendSingle(InBlendValue);
+	case EAnimToolBlendOperation::TimeOffset:
+		return BlendOnce<FCurveTimeOffsetTweenModel>(InBlendValue, GetWeakCurveEditor());
+	case EAnimToolBlendOperation::BlendToNoise:
+		return BlendOnce<FCurveNoiseTweenModel>(InBlendValue, GetWeakCurveEditor());
+	case EAnimToolBlendOperation::BlendToWave:
+		return BlendOnce<FCurveWaveTweenModel>(InBlendValue, GetWeakCurveEditor());
+	case EAnimToolBlendOperation::BlendToBuffer:
+	{
+		FCurveBufferTweenModel Model{GetWeakCurveEditor()};
+		Model.StartBlendOperation();
+
+		bool bBlended = false;
+		if (Model.HasBlendTarget())
+		{
+			Model.BlendValues(static_cast<float>(InBlendValue));
+			bBlended = Model.DidBlend();
+		}
+
+		Model.StopBlendOperation();
+		return bBlended;
+	}
+	case EAnimToolBlendOperation::BlendToMirror:
+		return BlendOnce<FControlRigMirrorTweenModel>(InBlendValue);
 	default: ensure(false); return false;
 	}
 }
-}
+
+} // namespace UE::ControlRigEditor::SequencerLibraryDetail
 
 bool UControlRigSequencerEditorLibrary::BlendValuesOnSelected(ULevelSequence* LevelSequence, EAnimToolBlendOperation BlendOperation, float BlendValue)
 {
@@ -6223,4 +6288,3 @@ UControlRigSequencerControlTransformsAsyncResult* UControlRigSequencerEditorLibr
 }
 
 #undef LOCTEXT_NAMESPACE
-
