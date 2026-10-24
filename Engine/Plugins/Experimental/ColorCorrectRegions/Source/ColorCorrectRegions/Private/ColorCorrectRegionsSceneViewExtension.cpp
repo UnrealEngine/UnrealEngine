@@ -364,10 +364,8 @@ namespace
 				UpdateMinMaxWithFrustrumAABBIntersection(View, RegionState->BoxOrigin, RegionState->BoxExtent, BoundingRectangle, MaxDepth);
 			}
 
-			FIntRect ConstrainedViewRect = View.UnscaledViewRect;
-
-			// We need to make sure that Bounding Rectangle is offset by the position of the View's Viewport.
-			BoundingRectangle.Min -= ConstrainedViewRect.Min;
+			// ScreenToPixel returns absolute unscaled pixels, so make the rect view-relative before scaling.
+			BoundingRectangle -= View.UnscaledViewRect.Min;
 			UE::Math::TIntRect<int64> BoundingRectToBeTruncated(BoundingRectangle);
 
 			// As of UE5.5 Scale method has non templated 64 bit narrowing conversion check even if FIntRect is 32 bit. 
@@ -388,6 +386,7 @@ namespace
 				FIntPoint((int32)BoundingRectToBeTruncated.Min.X, (int32)BoundingRectToBeTruncated.Min.Y),
 				FIntPoint((int32)BoundingRectToBeTruncated.Max.X, (int32)BoundingRectToBeTruncated.Max.Y)
 				);
+			BoundingRectangle += PrimaryViewRect.Min;
 
 			// Clipping is required because as we get closer to the bounding box the bounds
 			// May extend beyond Allowed render target size.
