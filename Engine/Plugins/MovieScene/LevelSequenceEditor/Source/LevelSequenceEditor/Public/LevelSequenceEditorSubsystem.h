@@ -375,6 +375,22 @@ public:
 	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Read"))
 	UE_API bool IsCurveShown(const FSequencerChannelProxy& Channel);
 
+	/** Set how the active Sequencer's Curve Editor lays out its curves. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	UE_API void SetCurveEditorViewMode(const ESequencerCurveEditorViewMode ViewMode);
+
+	/** Report how the active Sequencer's Curve Editor lays out its curves. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Read"))
+	UE_API ESequencerCurveEditorViewMode GetCurveEditorViewMode();
+
+	/** Frame the active Sequencer's open Curve Editor on its time bounds and the values of every curve shown. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	UE_API void FrameAllCurves();
+
+	/** Frame the keys selected in the active Sequencer's open Curve Editor. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	UE_API void FrameCurveEditorSelection();
+
 	/** Called when the global time changes in the active sequencer */
 	UPROPERTY(BlueprintAssignable, Category = "Level Sequence Editor")
 	FOnLevelSequenceGlobalTimeChanged OnGlobalTimeChanged;

@@ -512,9 +512,9 @@ void SCurveEditorPanel::BindCommands()
 
 }
 
-void SCurveEditorPanel::SetViewMode(const ECurveEditorViewID NewViewMode)
+void SCurveEditorPanel::SetViewMode(const ECurveEditorViewID InViewMode)
 {
-	DefaultViewID = NewViewMode;
+	DefaultViewID = InViewMode;
 	bNeedsRefresh = true;
 }
 

@@ -96,13 +96,15 @@ bool FLevelSequenceEditorSubsystemAIToolTests::RunTest(const FString& Parameters
 		"CopyBindingsToText", "CopyTracksToText", "CopySectionsToText", "CopyFoldersToText",
 		"PasteBindingsFromText", "PasteTracksFromText", "PasteSectionsFromText", "PasteFoldersFromText",
 			"SetNodesExpandedByPath", "ExpandAllOutlinerNodes", "SetOutlinerSelection", "SetNodeExpanded", "SetNodeMuted", "SetNodeSolo", "SetNodeDeactivated", "SetNodeLocked", "SetNodePinned",
-		"SetPlaybackContext", "ResetPlaybackContext"
+		"SetPlaybackContext", "ResetPlaybackContext",
+		"SetCurveEditorViewMode", "FrameAllCurves", "FrameCurveEditorSelection"
 	};
 	const TSet<FName> ReadNames = {
 		"GetBoundObjectsForBinding", "IsCurveEditorOpen", "GetCurveEditorChannelsWithSelectedKeys", "GetCurveEditorSelectedKeys", "IsCurveShown",
 		"GetCustomBindingObjects", "GetCustomBindingsOfType", "GetCustomBindingType",
 			"GetOutlinerNodes", "GetOutlinerPaths", "IsNodeExpandedByPath", "GetOutlinerTree", "GetOutlinerChildren", "GetSectionsForNodes", "GetOutlinerSelection", "GetNodeLabel", "IsNodeExpanded", "GetMutedNodes", "GetSoloedNodes", "GetDeactivatedNodes", "GetLockedNodes", "GetPinnedNodes",
-		"GetPlaybackContextOptions", "GetPlaybackContext"
+		"GetPlaybackContextOptions", "GetPlaybackContext",
+		"GetCurveEditorViewMode"
 	};
 	const TSet<FName> OutlinerNames = { "GetOutlinerNodes", "GetOutlinerPaths", "SetNodesExpandedByPath", "IsNodeExpandedByPath", "ExpandAllOutlinerNodes", "GetOutlinerTree", "GetOutlinerChildren", "GetSectionsForNodes", "GetOutlinerSelection", "SetOutlinerSelection", "GetNodeLabel", "SetNodeExpanded", "IsNodeExpanded", "SetNodeMuted", "SetNodeSolo", "GetMutedNodes", "GetSoloedNodes", "SetNodeDeactivated", "GetDeactivatedNodes", "SetNodeLocked", "GetLockedNodes", "SetNodePinned", "GetPinnedNodes" };
 	int32 ToolCount = 0;
@@ -134,7 +136,8 @@ bool FLevelSequenceEditorSubsystemAIToolTests::RunTest(const FString& Parameters
 			|| Name == "PasteBindingsFromText" || Name == "PasteTracksFromText"
 			|| Name == "PasteSectionsFromText" || Name == "PasteFoldersFromText"
 			|| Name == "GetPlaybackContextOptions" || Name == "GetPlaybackContext"
-			|| Name == "SetPlaybackContext" || Name == "ResetPlaybackContext")
+			|| Name == "SetPlaybackContext" || Name == "ResetPlaybackContext"
+			|| Name == "SetCurveEditorViewMode" || Name == "GetCurveEditorViewMode" || Name == "FrameAllCurves" || Name == "FrameCurveEditorSelection")
 		{
 			TestTrue(TEXT("Python-only tool has Python exposure"), Function->HasMetaData("PythonCallable"));
 			TestFalse(TEXT("Python-only tool adds no Blueprint surface"), Function->HasAnyFunctionFlags(FUNC_BlueprintCallable));
@@ -144,7 +147,7 @@ bool FLevelSequenceEditorSubsystemAIToolTests::RunTest(const FString& Parameters
 			TestTrue(TEXT("Existing Blueprint signature remains callable"), Function->HasAnyFunctionFlags(FUNC_BlueprintCallable));
 		}
 	}
-	TestEqual(TEXT("Reviewed live subsystem method count"), ToolCount, 79);
+	TestEqual(TEXT("Reviewed live subsystem method count"), ToolCount, 83);
 	const UFunction* CreateCamera = SubsystemClass->FindFunctionByName("CreateCamera");
 	if (TestNotNull(TEXT("CreateCamera exists"), CreateCamera))
 	{

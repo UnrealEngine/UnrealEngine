@@ -37,6 +37,18 @@ struct FSequencerChannelProxy
 	TObjectPtr<UMovieSceneSection> Section;
 };
 
+/** How the Curve Editor lays out the curves it shows */
+UENUM(meta = (PythonType))
+enum class ESequencerCurveEditorViewMode : uint8
+{
+	/** Curves overlap on one proportionally scaled value axis */
+	Absolute,
+	/** Each curve has its own graph with its values normalized to [-1, 1] */
+	Stacked,
+	/** Curves overlap, each with its values normalized to [-1, 1] */
+	Normalized,
+};
+
 
 /*
 * Class to hold sequencer curve editor functions
@@ -55,7 +67,7 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Sequencer Curve Editor")
 	/** Is curve editor open*/
-	UE_API bool IsCurveEditorOpen();
+	UE_API bool IsCurveEditorOpen() const;
 
 	UFUNCTION(BlueprintCallable, Category = "Sequencer Curve Editor")
 	/** Close curve editor*/
@@ -90,6 +102,24 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer Curve Editor")
 	UE_API void EmptySelection();
 
+	/** Set how the Curve Editor lays out its curves. The panel holds the mode whether or not the Curve Editor is open
+	 * and applies it when it next updates. Raises when the Sequencer is gone. */
+	UFUNCTION(meta = (PythonCallable))
+	UE_API void SetViewMode(const ESequencerCurveEditorViewMode ViewMode);
+
+	/** Get how the Curve Editor lays out its curves. Raises when the Sequencer is gone or the panel holds a custom view mode. */
+	UFUNCTION(meta = (PythonCallable))
+	UE_API ESequencerCurveEditorViewMode GetViewMode() const;
+
+	/** Frame the open Curve Editor on the Sequencer time bounds and the values of every curve shown. Raises when the Sequencer is gone or the Curve Editor is closed. */
+	UFUNCTION(meta = (PythonCallable))
+	UE_API void FrameAll();
+
+	/** Frame the keys selected in the open Curve Editor. Raises when the Sequencer is gone, the Curve Editor is closed
+	 * or no keys are selected. */
+	UFUNCTION(meta = (PythonCallable))
+	UE_API void FrameSelection();
+
 public:
 
 	/** Get if a custom color for specified channel idendified by it's class and identifier exists */
@@ -118,10 +148,7 @@ public:
 
 public:
 
-	/**
-	 * Function to assign a sequencer singleton.
-	 * NOTE: Only to be called by ULevelSequenceBlueprintLibrary::SetSequencer.
-	 */
+	/** Binds this object to the Sequencer its functions act on */
 	UE_API void SetSequencer(TSharedPtr<ISequencer>& InSequencer);
 
 public:
@@ -134,9 +161,15 @@ public:
 	/**
 	Utility function to get curve editor
 	*/
-	UE_API TSharedPtr<FCurveEditor> GetCurveEditor();
+	UE_API TSharedPtr<FCurveEditor> GetCurveEditor() const;
 
 private:
+	/**
+	 * The curve editor behind CurrentSequencer, which always has a panel. Raises and returns null when the Sequencer
+	 * is gone, when it has no curve editor, or when bInRequireOpen is set and the curve editor is closed.
+	 */
+	TSharedPtr<FCurveEditor> GetCurveEditorOrRaise(const TCHAR* InOperation, bool bInRequireOpen) const;
+
 	//internal sequencer
 	TWeakPtr<ISequencer> CurrentSequencer;
 };

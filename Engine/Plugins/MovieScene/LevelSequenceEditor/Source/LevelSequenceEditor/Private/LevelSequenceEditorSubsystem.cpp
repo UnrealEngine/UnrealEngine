@@ -1132,6 +1132,45 @@ bool ULevelSequenceEditorSubsystem::IsCurveShown(const FSequencerChannelProxy& C
 	return CurveEditor && CurveEditor->IsCurveShown(Channel);
 }
 
+void ULevelSequenceEditorSubsystem::SetCurveEditorViewMode(const ESequencerCurveEditorViewMode ViewMode)
+{
+	USequencerCurveEditorObject* const CurveEditor = GetActiveCurveEditorOrReport(this, TEXT("SetCurveEditorViewMode"));
+	if (!CurveEditor)
+	{
+		return;
+	}
+
+	CurveEditor->SetViewMode(ViewMode);
+}
+
+ESequencerCurveEditorViewMode ULevelSequenceEditorSubsystem::GetCurveEditorViewMode()
+{
+	USequencerCurveEditorObject* const CurveEditor = GetActiveCurveEditorOrReport(this, TEXT("GetCurveEditorViewMode"));
+	return CurveEditor ? CurveEditor->GetViewMode() : ESequencerCurveEditorViewMode::Absolute;
+}
+
+void ULevelSequenceEditorSubsystem::FrameAllCurves()
+{
+	USequencerCurveEditorObject* const CurveEditor = GetActiveCurveEditorOrReport(this, TEXT("FrameAllCurves"));
+	if (!CurveEditor)
+	{
+		return;
+	}
+
+	CurveEditor->FrameAll();
+}
+
+void ULevelSequenceEditorSubsystem::FrameCurveEditorSelection()
+{
+	USequencerCurveEditorObject* const CurveEditor = GetActiveCurveEditorOrReport(this, TEXT("FrameCurveEditorSelection"));
+	if (!CurveEditor)
+	{
+		return;
+	}
+
+	CurveEditor->FrameSelection();
+}
+
 void ULevelSequenceEditorSubsystem::AddDefaultTracksForActor(TSharedRef<ISequencer> InSequencer, AActor& Actor, const FGuid Binding)
 {
 	static bool bReentrantUpdate = false;
