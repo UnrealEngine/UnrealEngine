@@ -184,6 +184,16 @@ namespace
 		}
 	}
 
+	static TArray<AActor*> GetAllCCRsInWorld(UWorld* World)
+	{
+		TArray<AActor*> CCRs;
+		for (TActorIterator<AColorCorrectRegion> It(World); It; ++It)
+		{
+			CCRs.Add(*It);
+		}
+		return CCRs;
+	}
+
 	/*
 	* Simple checking function that returns true if the provided actor is used by another CCR.
 	*/
@@ -325,8 +335,7 @@ void FColorCorrectRegionsStencilManager::RemoveStencilNumberForSelectedRegion(UW
 		}
 	}
 
-	ULevel* CurrentLevel = CurrentWorld->GetCurrentLevel();
-	TArray<AActor*> AllCCRsInCurrentLevel = ObjectPtrDecay(CurrentLevel->Actors).FilterByPredicate([](const AActor* Actor) { return Cast<AColorCorrectRegion>(Actor) != nullptr; });
+	const TArray<AActor*> AllCCRsInWorld = GetAllCCRsInWorld(CurrentWorld);
 
 	// For each actor that was removed, remove Ids if it is unused by any other CCR, or otherwise assign a new id.
 	for (TSoftObjectPtr<AActor> ActorToRemove : ActorsToCleanup)
@@ -334,7 +343,7 @@ void FColorCorrectRegionsStencilManager::RemoveStencilNumberForSelectedRegion(UW
 		Region->PerAffectedActorStencilData.Remove(ActorToRemove);
 
 		bool bUsedByAnotherActor = false;
-		for (AActor* ActorCCR : AllCCRsInCurrentLevel)
+		for (AActor* ActorCCR : AllCCRsInWorld)
 		{
 			AColorCorrectRegion* OtherCCR = Cast<AColorCorrectRegion>(ActorCCR);
 
@@ -357,14 +366,13 @@ void FColorCorrectRegionsStencilManager::RemoveStencilNumberForSelectedRegion(UW
 
 void FColorCorrectRegionsStencilManager::OnCCRRemoved(UWorld* CurrentWorld, AColorCorrectRegion* Region)
 {
-	ULevel* CurrentLevel = CurrentWorld->GetCurrentLevel();
-	TArray<AActor*> AllCCRsInCurrentLevel = ObjectPtrDecay(CurrentLevel->Actors).FilterByPredicate([](const AActor* Actor) { return Cast<AColorCorrectRegion>(Actor) != nullptr; });
+	const TArray<AActor*> AllCCRsInWorld = GetAllCCRsInWorld(CurrentWorld);
 
 	// For each actor that was removed, remove Ids if it is unused by any other CCR, or otherwise assign a new id.
 	for (const TPair<TSoftObjectPtr<AActor>, TSharedPtr<FStencilData>>& ActorDataPair : Region->PerAffectedActorStencilData)
 	{
 		bool bUsedByAnotherActor = false;
-		for (AActor* ActorCCR : AllCCRsInCurrentLevel)
+		for (AActor* ActorCCR : AllCCRsInWorld)
 		{
 			AColorCorrectRegion* OtherCCR = Cast<AColorCorrectRegion>(ActorCCR);
 			if (OtherCCR == Region)
