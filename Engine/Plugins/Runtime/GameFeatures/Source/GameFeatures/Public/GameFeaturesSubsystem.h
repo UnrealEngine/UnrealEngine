@@ -5,6 +5,7 @@
 #include "Containers/Union.h"
 #include "Delegates/Delegate.h"
 #include "Engine/Engine.h"
+#include "GameFeaturePluginChangeStateComplete.h"
 #include "GameFeatureTypesFwd.h"
 #include "GameFeaturePluginOperationResult.h"
 #include "JsonUtils/RapidJsonUtils.h"
@@ -204,14 +205,11 @@ private:
 };
 
 GAMEFEATURES_API DECLARE_LOG_CATEGORY_EXTERN(LogGameFeatures, Log, All);
-/** Notification that a game feature plugin install/register/load/unload has finished */
-DECLARE_DELEGATE_OneParam(FGameFeaturePluginChangeStateComplete, const UE::GameFeatures::FResult& /*Result*/);
 
 /** A request to update the state machine and process states */
 DECLARE_DELEGATE(FGameFeaturePluginRequestUpdateStateMachine);
 DECLARE_MULTICAST_DELEGATE(FNotifyGameFeaturePluginRequestUpdateStateMachine)
 
-using FGameFeaturePluginLoadComplete = FGameFeaturePluginChangeStateComplete;
 using FGameFeaturePluginDeactivateComplete = FGameFeaturePluginChangeStateComplete;
 using FGameFeaturePluginUnloadComplete = FGameFeaturePluginChangeStateComplete;
 using FGameFeaturePluginReleaseComplete = FGameFeaturePluginChangeStateComplete;

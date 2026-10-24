@@ -484,25 +484,7 @@ struct FGameplayAbilityTargetData_ActorArray : public FGameplayAbilityTargetData
 		return true;
 	}
 
-	virtual FTransform GetOrigin() const override
-	{
-		FTransform ReturnTransform = SourceLocation.GetTargetingTransform();
-
-		//Aim at first valid target, if we have one. Duplicating GetEndPoint() code here so we don't iterate through the target array twice.
-		for (int32 i = 0; i < TargetActorArray.Num(); ++i)
-		{
-			if (TargetActorArray[i].IsValid())
-			{
-				FVector Direction = (TargetActorArray[i].Get()->GetActorLocation() - ReturnTransform.GetLocation()).GetSafeNormal();
-				if (Direction.IsNormalized())
-				{
-					ReturnTransform.SetRotation(Direction.Rotation().Quaternion());
-					break;
-				}
-			}
-		}
-		return ReturnTransform;
-	}
+	GAMEPLAYABILITIES_API virtual FTransform GetOrigin() const override;
 
 	// -------------------------------------
 
@@ -519,17 +501,7 @@ struct FGameplayAbilityTargetData_ActorArray : public FGameplayAbilityTargetData
 		return false;
 	}
 
-	virtual FVector GetEndPoint() const override
-	{
-		for (int32 i = 0; i < TargetActorArray.Num(); ++i)
-		{
-			if (TargetActorArray[i].IsValid())
-			{
-				return TargetActorArray[i].Get()->GetActorLocation();
-			}
-		}
-		return FVector::ZeroVector;
-	}
+	GAMEPLAYABILITIES_API virtual FVector GetEndPoint() const override;
 
 	// -------------------------------------
 
@@ -570,15 +542,7 @@ struct FGameplayAbilityTargetData_SingleTargetHit : public FGameplayAbilityTarge
 
 	// -------------------------------------
 
-	virtual TArray<TWeakObjectPtr<AActor> >	GetActors() const override
-	{
-		TArray<TWeakObjectPtr<AActor> >	Actors;
-		if (HitResult.HasValidHitObjectHandle())
-		{
-			Actors.Push(HitResult.HitObjectHandle.FetchActor());
-		}
-		return Actors;
-	}
+	GAMEPLAYABILITIES_API virtual TArray<TWeakObjectPtr<AActor> >	GetActors() const override;
 
 	// SetActors() will not work here because the actor "array" is drawn from the hit result data, and changing that doesn't make sense.
 

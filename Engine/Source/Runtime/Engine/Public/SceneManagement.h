@@ -30,6 +30,7 @@
 #include "LightmapUniformShaderParameters.h"
 #include "DynamicBufferAllocator.h"
 #include "DynamicPrimitiveResource.h"
+#include "DynamicPrimitiveUniformBuffer.h"
 #include "Math/SHMath.h"
 #include "GlobalRenderResources.h"
 #include "ViewElementDrawer.h"
@@ -1461,17 +1462,6 @@ private:
 };
 
 
-/** 
- * Base class for a resource allocated from a FMeshElementCollector with AllocateOneFrameResource, which the collector releases.
- * This is useful for per-frame structures which are referenced by a mesh batch given to the FMeshElementCollector.
- */
-class FOneFrameResource
-{
-public:
-
-	virtual ~FOneFrameResource() = default;
-};
-
 /** One-frame resource that owns a TArray<FMeshBatch> for use as shared backing storage for mesh batch views. */
 struct FOneFrameMeshBatchArray : public FOneFrameResource
 {
@@ -1637,66 +1627,6 @@ private:
 };
 
 #endif
-
-class FDynamicPrimitiveUniformBuffer : public FOneFrameResource
-{
-public:
-	ENGINE_API FDynamicPrimitiveUniformBuffer();
-	// FDynamicPrimitiveUniformBuffer is non-copyable
-	FDynamicPrimitiveUniformBuffer(const FDynamicPrimitiveUniformBuffer&) = delete;
-	ENGINE_API virtual ~FDynamicPrimitiveUniformBuffer();
-
-	TUniformBuffer<FPrimitiveUniformShaderParameters> UniformBuffer;
-
-	ENGINE_API void Set(FRHICommandListBase& RHICmdList, FPrimitiveUniformShaderParametersBuilder& Builder);
-
-	ENGINE_API void Set(
-		FRHICommandListBase& RHICmdList,
-		const FMatrix& LocalToWorld,
-		const FMatrix& PreviousLocalToWorld,
-		const FVector& ActorPositionWS, 
-		const FBoxSphereBounds& WorldBounds,
-		const FBoxSphereBounds& LocalBounds,
-		const FBoxSphereBounds& PreSkinnedLocalBounds,
-		bool bReceivesDecals,
-		bool bHasPrecomputedVolumetricLightmap,
-		bool bOutputVelocity,
-		const FCustomPrimitiveData* CustomPrimitiveData);
-
-	ENGINE_API void Set(
-		FRHICommandListBase& RHICmdList,
-		const FMatrix& LocalToWorld,
-		const FMatrix& PreviousLocalToWorld,
-		const FBoxSphereBounds& WorldBounds,
-		const FBoxSphereBounds& LocalBounds,
-		const FBoxSphereBounds& PreSkinnedLocalBounds,
-		bool bReceivesDecals,
-		bool bHasPrecomputedVolumetricLightmap,
-		bool bOutputVelocity,
-		const FCustomPrimitiveData* CustomPrimitiveData);
-
-	ENGINE_API void Set(
-		FRHICommandListBase& RHICmdList,
-		const FMatrix& LocalToWorld,
-		const FMatrix& PreviousLocalToWorld,
-		const FBoxSphereBounds& WorldBounds,
-		const FBoxSphereBounds& LocalBounds,
-		const FBoxSphereBounds& PreSkinnedLocalBounds,
-		bool bReceivesDecals,
-		bool bHasPrecomputedVolumetricLightmap,
-		bool bOutputVelocity);
-
-	/** Pass-through implementation which calls the overloaded Set function with LocalBounds for PreSkinnedLocalBounds. */
-	ENGINE_API void Set(
-		FRHICommandListBase& RHICmdList,
-		const FMatrix& LocalToWorld,
-		const FMatrix& PreviousLocalToWorld,
-		const FBoxSphereBounds& WorldBounds,
-		const FBoxSphereBounds& LocalBounds,
-		bool bReceivesDecals,
-		bool bHasPrecomputedVolumetricLightmap,
-		bool bOutputVelocity);
-};
 
 extern ENGINE_API FVector CalcConeVert(float Angle1, float Angle2, float AzimuthAngle);
 extern ENGINE_API void BuildConeVerts(float Angle1, float Angle2, float Scale, float XOffset, uint32 NumSides, TArray<FDynamicMeshVertex>& OutVerts, TArray<uint32>& OutIndices);

@@ -10,6 +10,7 @@
 #include "GenericPlatform/GenericApplication.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "Input/FocusCause.h"
+#include "Input/VirtualPointerPosition.h"
 #include "Layout/Geometry.h"
 #include "Types/SlateVector2.h"
 #include "Events.generated.h"
@@ -34,10 +35,7 @@ public:
 	/**
 	 * UStruct Constructor.  Not meant for normal usage.
 	 */
-	FFocusEvent()
-		: Cause(EFocusCause::SetDirectly)
-		, UserIndex(0)
-	{ }
+	SLATECORE_API FFocusEvent();
 
 	/**
 	 * Constructor.  Events are immutable once constructed.
@@ -105,25 +103,6 @@ public:
 	int32 PointerIndex;
 };
 
-
-/**
- * Represents the current and last cursor position in a "virtual window" for events that are routed to widgets transformed in a 3D scene.
- */
-struct FVirtualPointerPosition
-{
-	FVirtualPointerPosition()
-		: CurrentCursorPosition(FVector2f::ZeroVector)
-		, LastCursorPosition(FVector2f::ZeroVector)
-	{}
-
-	FVirtualPointerPosition(const UE::Slate::FDeprecateVector2DParameter& InCurrentCursorPosition, const UE::Slate::FDeprecateVector2DParameter& InLastCursorPosition)
-		: CurrentCursorPosition(InCurrentCursorPosition)
-		, LastCursorPosition(InLastCursorPosition)
-	{}
-
-	UE::Slate::FDeprecateVector2DResult CurrentCursorPosition;
-	UE::Slate::FDeprecateVector2DResult LastCursorPosition;
-};
 
 /**
  * Base class for all mouse and keyevents.

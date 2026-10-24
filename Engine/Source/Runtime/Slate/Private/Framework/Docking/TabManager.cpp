@@ -1085,6 +1085,23 @@ void FTabManager::ClearLocalWorkspaceMenuCategories()
 	LocalWorkspaceMenuRoot->ClearItems();
 }
 
+namespace UE::Editor::HomeScreen
+{
+bool IsHomeScreenEnabled()
+{
+	static bool bIsHomeScreenEnabled = false;
+	UE_CALL_ONCE([&]()
+	{
+		if (const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("HomeScreen.EnableHomeScreen")))
+		{
+			(void)ensureAlwaysMsgf(!EnumHasAnyFlags(CVar->GetFlags(), ECVF_Default), TEXT("The CVar should have already been set from commandline."));
+			bIsHomeScreenEnabled = CVar->GetBool();
+		}
+	});
+	return bIsHomeScreenEnabled;
+}
+}
+
 TSharedPtr<FTabManager::FStack> FTabManager::FLayoutNode::AsStack()
 {
 	return TSharedPtr<FTabManager::FStack>();

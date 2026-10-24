@@ -4,6 +4,7 @@
 
 #include "InGamePerformanceTracker.h"
 #include "Misc/AssertionMacros.h"
+#include "NiagaraEmitterScalabilitySettings.h"
 #include "NiagaraPlatformSet.h"
 #include "NiagaraPerfBaseline.h"
 #include "NiagaraValidationRule.h"
@@ -87,28 +88,6 @@ struct FNiagaraSystemScalabilityOverride : public FNiagaraSystemScalabilitySetti
 	uint32 bOverrideCullProxySettings : 1;
 };
 
-/** Scalability settings for Niagara Emitters on a particular platform set. */
-USTRUCT()
-struct FNiagaraEmitterScalabilitySettings
-{
-	GENERATED_USTRUCT_BODY()
-
-	/** The platforms on which these settings are active (unless overridden). */
-	UPROPERTY(EditAnywhere, Category = "Scalability")
-	FNiagaraPlatformSet Platforms;
-
-	/** Enable spawn count scaling */
-	UPROPERTY(EditAnywhere, Category = "Scalability", meta = (InlineEditConditionToggle))
-	uint32 bScaleSpawnCount : 1;
-
-	/** Scale factor applied to spawn counts for this emitter. */
-	UPROPERTY(EditAnywhere, Category = "Scalability", meta = (EditCondition = "bScaleSpawnCount", DisplayInScalabilityValuesBar))
-	float SpawnCountScale;
-
-	NIAGARA_API FNiagaraEmitterScalabilitySettings();
-	NIAGARA_API void Clear();
-};
-
 /** Container struct for an array of emitter scalability settings. Enables details customization and data validation. */
 USTRUCT()
 struct FNiagaraEmitterScalabilitySettingsArray
@@ -117,28 +96,6 @@ struct FNiagaraEmitterScalabilitySettingsArray
 
 	UPROPERTY(EditAnywhere, Category = "Scalability")
 	TArray<FNiagaraEmitterScalabilitySettings> Settings;
-};
-
-USTRUCT()
-struct FNiagaraEmitterScalabilityOverride : public FNiagaraEmitterScalabilitySettings
-{
-	GENERATED_USTRUCT_BODY()
-
-	NIAGARA_API FNiagaraEmitterScalabilityOverride();
-
-	/** When enabled, this override's settings replace the effect type's emitter scalability settings on the selected platforms. */
-	UPROPERTY(EditAnywhere, Category = "Override", DisplayName = "Override Scalability Settings")
-	uint32 bOverrideSpawnCountScale : 1;
-};
-
-/** Container struct for an array of emitter scalability overrides. Enables details customization and data validation. */
-USTRUCT()
-struct FNiagaraEmitterScalabilityOverrides
-{
-	GENERATED_USTRUCT_BODY()
-
-	UPROPERTY(EditAnywhere, Category = "Override")
-	TArray<FNiagaraEmitterScalabilityOverride> Overrides;
 };
 
 //////////////////////////////////////////////////////////////////////////

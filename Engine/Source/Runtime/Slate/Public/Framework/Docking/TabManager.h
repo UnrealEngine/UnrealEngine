@@ -39,19 +39,7 @@ namespace UE::Slate
 
 namespace UE::Editor::HomeScreen
 {
-	inline bool IsHomeScreenEnabled()
-	{
-		static bool bIsHomeScreenEnabled = false;
-		UE_CALL_ONCE([&]()
-		{
-			if (const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("HomeScreen.EnableHomeScreen")))
-			{
-				(void)ensureAlwaysMsgf(!EnumHasAnyFlags(CVar->GetFlags(), ECVF_Default), TEXT("The CVar should have already been set from commandline."));
-				bIsHomeScreenEnabled = CVar->GetBool();
-			}
-		});
-		return bIsHomeScreenEnabled;
-	}
+	SLATE_API bool IsHomeScreenEnabled();
 }
 
 DECLARE_MULTICAST_DELEGATE_TwoParams(

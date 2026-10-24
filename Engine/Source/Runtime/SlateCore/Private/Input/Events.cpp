@@ -16,6 +16,11 @@
 const FTouchKeySet FTouchKeySet::StandardSet(EKeys::LeftMouseButton);
 const FTouchKeySet FTouchKeySet::EmptySet(EKeys::Invalid);
 
+FFocusEvent::FFocusEvent()
+	: Cause(EFocusCause::SetDirectly)
+	, UserIndex(0)
+{ }
+
 FInputEvent::~FInputEvent() = default;
 
 FPlatformUserId FInputEvent::GetPlatformUserId() const

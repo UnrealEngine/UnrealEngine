@@ -1462,6 +1462,26 @@ void FScene::UpdatePrimitiveInstances(FPrimitiveSceneDesc* Primitive)
 	UpdatePrimitiveInstances(UpdateParams);
 }
 
+bool FScene::IsSecondAtmosphereLightEnabledForCloud()
+{
+	if (IsSecondAtmosphereLightEnabled())
+	{
+		// Check the scattering scale of the second light to make sure it can contribute to the clouds before enabling it, as the second atmosphere light is an expensive feature.
+		FLightSceneInfo* AtmosphericLight1Info = AtmosphereLights[1];
+		FLightSceneProxy* AtmosphericLight1 = AtmosphericLight1Info ? AtmosphericLight1Info->Proxy : nullptr;
+		if (AtmosphericLight1)
+		{
+			FLinearColor ColorScale = AtmosphericLight1->GetCloudScatteredLuminanceScale();
+			if (ColorScale.R <= 0.0f && ColorScale.G <= 0.0f && ColorScale.B <= 0.0f)
+			{
+				return false;
+			}
+			return true;
+		}
+	}
+	return false;
+}
+
 void FScene::UpdatePrimitiveInstances(FUpdateInstanceCommand& UpdateParams)
 {	
 	UpdatePrimitiveInternal(UpdateParams.PrimitiveSceneProxy, MoveTemp(UpdateParams));

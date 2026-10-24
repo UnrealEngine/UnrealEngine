@@ -211,6 +211,8 @@ void FSlateRenderer::DestroyCachedFastPathElementData(struct FSlateCachedElement
 	delete ElementData;
 }
 
+EPixelFormat FSlateRenderer::GetSlateRecommendedColorFormat() { return PF_B8G8R8A8; }
+
 /* Global functions
  *****************************************************************************/
 

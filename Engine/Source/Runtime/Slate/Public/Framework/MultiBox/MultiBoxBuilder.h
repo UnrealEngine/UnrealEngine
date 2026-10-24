@@ -16,15 +16,13 @@
 #include "Framework/MultiBox/MultiBoxDefs.h"
 #include "Framework/MultiBox/MultiBoxExtender.h"
 #include "Framework/MultiBox/MultiBox.h"
+#include "Framework/MultiBox/NewMenuDelegate.h"
 
 class FUICommandInfo;
 class FUICommandList;
 struct FSlateIcon;
 struct FUIAction;
 struct FButtonArgs;
-
-/** Delegate used by multi-box to call a user function to populate a new menu.  Used for spawning sub-menus and pull-down menus. */
-DECLARE_DELEGATE_OneParam( FNewMenuDelegate, class FMenuBuilder& );
 
 
 /**

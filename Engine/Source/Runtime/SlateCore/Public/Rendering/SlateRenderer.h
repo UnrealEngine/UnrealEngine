@@ -644,7 +644,7 @@ public:
 	 */
 	virtual void AddWidgetRendererUpdate(const struct FRenderThreadUpdateContext& Context, bool bDeferredRenderTargetUpdate) {}
 
-	virtual EPixelFormat GetSlateRecommendedColorFormat() { return PF_B8G8R8A8; }
+	SLATECORE_API virtual EPixelFormat GetSlateRecommendedColorFormat();
 
 	virtual void OnVirtualDesktopSizeChanged(const FDisplayMetrics& NewDisplayMetric) {}
 private:

@@ -323,6 +323,38 @@ bool FGameplayAbilityTargetData_LocationInfo::NetSerialize(FArchive& Ar, class U
 	return true;
 }
 
+FTransform FGameplayAbilityTargetData_ActorArray::GetOrigin() const
+{
+	FTransform ReturnTransform = SourceLocation.GetTargetingTransform();
+
+	//Aim at first valid target, if we have one. Duplicating GetEndPoint() code here so we don't iterate through the target array twice.
+	for (int32 i = 0; i < TargetActorArray.Num(); ++i)
+	{
+		if (TargetActorArray[i].IsValid())
+		{
+			FVector Direction = (TargetActorArray[i].Get()->GetActorLocation() - ReturnTransform.GetLocation()).GetSafeNormal();
+			if (Direction.IsNormalized())
+			{
+				ReturnTransform.SetRotation(Direction.Rotation().Quaternion());
+				break;
+			}
+		}
+	}
+	return ReturnTransform;
+}
+
+FVector FGameplayAbilityTargetData_ActorArray::GetEndPoint() const
+{
+	for (int32 i = 0; i < TargetActorArray.Num(); ++i)
+	{
+		if (TargetActorArray[i].IsValid())
+		{
+			return TargetActorArray[i].Get()->GetActorLocation();
+		}
+	}
+	return FVector::ZeroVector;
+}
+
 bool FGameplayAbilityTargetData_ActorArray::NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess)
 {
 	SourceLocation.NetSerialize(Ar, Map, bOutSuccess);
@@ -330,6 +362,16 @@ bool FGameplayAbilityTargetData_ActorArray::NetSerialize(FArchive& Ar, class UPa
 
 	bOutSuccess = true;
 	return true;
+}
+
+TArray<TWeakObjectPtr<AActor> >	FGameplayAbilityTargetData_SingleTargetHit::GetActors() const
+{
+	TArray<TWeakObjectPtr<AActor> >	Actors;
+	if (HitResult.HasValidHitObjectHandle())
+	{
+		Actors.Push(HitResult.HitObjectHandle.FetchActor());
+	}
+	return Actors;
 }
 
 bool FGameplayAbilityTargetData_SingleTargetHit::NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess)
