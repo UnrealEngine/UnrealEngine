@@ -1,5 +1,5 @@
 WhyInclude.Ubt: WhyInclude commit 2c01b1237737f8a0aeda30330a98c24fe39e88e3
-WhyIncludeService: WhyInclude commit f29dd337d0a4521a674839cb2e12d184b496d260 (its whyincludeservice/WhyIncludeService sources are the same at bb1c62de0)
+WhyIncludeService: WhyInclude commit 55e5c2d6101fb63b6f1547a2e0ebabc75d4c0542 (GitHub main 7eb24847e holds the same whyincludeservice tree)
 .NET SDK 10.0.402; run on Engine/Binaries/ThirdParty/DotNet/10.0/<platform>/dotnet by WhyIncludeService.bat / .sh
 WhyIncludeService: dotnet publish whyincludeservice/WhyIncludeService/WhyIncludeService.csproj -c Release --no-self-contained -p:UseAppHost=false -o <staging>
 WhyInclude.Ubt: dotnet publish whyincludeservice/WhyInclude.Ubt/WhyInclude.Ubt.csproj -c Release -o <staging>
@@ -10,9 +10,9 @@ cea6795cf9f7b139b2215ff6de794a6f6e44e78640fb30fa4c0d5fa8472df8e5      56104  Sys
 f805f1dc13f29e8d5966a1cad6978301b11b6f275d0483216d496285f9501012      55240  WhyInclude.Ubt.pdb
 f471dbb0fdacf68c00242f057c74b9125ae89afde85f5392647a0ac0fe0a6be4       1190  WhyIncludeService.bat
 2d9d3a12cd4e90c92f645e6ad25363d5ac1382bbf7c6c4084a34c9a4d8997922       1079  WhyIncludeService.deps.json
-f9dc9d146f438237e318797b4fc7ca736427143cee78f3336479ae19101ccbb1    8417280  WhyIncludeService.dll
-f4b870ba8f7b83bb8041a23e01dfa726a6331c91e72744934065e178e7ded7c5    1622464  WhyIncludeService.pdb
-f06982b209e0ed54f06e191003a8c80b3790ca55e6a262046a9df0511accaa5e        710  WhyIncludeService.runtimeconfig.json
+2804ae5c0b366071a4e233394c128eaa0c194457ca079c0e2e0856799abdf7d9    8497152  WhyIncludeService.dll
+75980e782a587ef85a1efab93fc65daaa80193fbc312d9908fa02532e9ab8915    1636776  WhyIncludeService.pdb
+cc98a9d909252eda4f7a1c0e52f556b5bfb1a389816799e8551c3dd523df4f97        776  WhyIncludeService.runtimeconfig.json
 24d76eaa36cb9067f47631fbd798a33ebd0c06eee9be6241b93f9ac6608a4d52       1434  WhyIncludeService.sh
-e33003b958a14fcb536dcd8738c0b839c0fa995786bd9f33319acc7779b18a89       5031  service-project.json
+4400126bb363085b4c2e700c57324760ea3a87559be48aa569c8e9d9c5605d9e       5199  service-project.json
 8fe7a124348e2dda4499b4cef8ae19581bc77d62542eabdb26ac9113531a70c8       2649  unreal.json

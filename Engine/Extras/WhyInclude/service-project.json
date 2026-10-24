@@ -4,11 +4,12 @@
 	"testUnits": ["*/Source/Runtime/*/Tests/*"],
 	"externalOnlyHeaders": ["*/Source/Runtime/Core/Public/CoreMinimal.h"],
 	"newFilePreamble": ["// Copyright Epic Games, Inc. All Rights Reserved."],
+	"inlineGeneratedImplementation": {"directive": "#include UE_INLINE_GENERATED_CPP_BY_NAME({Stem})"},
 	"partialRules": {
 		"ownerSpecifier": "Partial",
 		"partialAnnotation": "UPARTIAL({Class})",
 		"partialName": "F{Feature}Partial",
-		"partialHeader": "{HeaderStem}{Feature}.h",
+		"partialHeader": "{HeaderStem}{Feature}Partial.h",
 		"featureSpecifier": "Category",
 		"accessor": "GetPartial<{Partial}>().",
 		"ownerAccessor": "GetOwner().",
@@ -31,11 +32,12 @@
 		},
 		"staticAnnotated": "UHT's thunk calls a static UFUNCTION as the owner class's member (UhtCodeGeneratorFunction.cs:557-559), which a partial's static is not",
 		"nonPublic": "a derived class or friend of the class loses access to a protected or private member the partial takes (the partial befriends the class alone)",
+		"accessorLinks": "GetPartial reads the partial's PartialOffset, which UHT declares <MODULE>_API static in the owner's module (UhtCodeGeneratorPartial.cs:30): a module calling it must link that module",
 		"ownerLifecycle": "partials are constructed in PostConstructInit (ConstructPartials, UObjectGlobals.cpp:4325, UObjectPartials.cpp:171) after the owner's constructor body: a statement no edit moves keeps the member",
 		"storage": {
 			"propertyAnnotation": "UPROPERTY",
 			"edit": "UPROPERTY(Transient)",
-			"reason": "a partial is given storage only when it registers a property: the class reserves its Size only for a partial with FirstProperty / NumProperties (UObjectPartials.cpp:48-59) and advances PartialOffset likewise (:91-100), UHT sets NumProperties only for a partial with properties and wraps it in WITH_EDITORONLY_DATA when all are editor-only (UhtCodeGeneratorPartial.cs:173-179), yet every partial is constructed at its PartialOffset (:191, UObjectPartials.cpp:179), over other memory",
+			"reason": "every non-static data member of a partial must be a UPROPERTY (a partial with no data member is fine): the partial lives at its PartialOffset inside the owner's memory (UObjectPartials.cpp:80-97) and only its properties are registered on the owner class (:100-109), so reflection, garbage collection and serialization see no other member",
 			"editNote": "Transient: the property is neither saved nor loaded, so serialization is unchanged",
 			"reflectedTypeAnnotations": [
 				"USTRUCT",
