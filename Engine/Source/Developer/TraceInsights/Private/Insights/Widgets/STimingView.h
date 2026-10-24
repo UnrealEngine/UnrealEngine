@@ -134,6 +134,9 @@ public:
 	bool IsPanningOnScreenEdgesEnabled() const;
 	void TogglePanningOnScreenEdges();
 
+	bool IsSmoothZoomingEnabled() const;
+	void ToggleSmoothZooming();
+
 	bool QuickFind_CanExecute() const;
 	void QuickFind_Execute();
 
@@ -414,6 +417,7 @@ public:
 
 	bool IsAutoScrollEnabled() const { return bAutoScroll; }
 	void SetAutoScroll(bool bOnOff);
+	void ApplyAutoScroll();
 
 	void ScrollAtPosY(float ScrollPosY);
 	void BringIntoViewY(float InTopY, float InBottomY);
@@ -572,6 +576,13 @@ protected:
 	bool CompareAutoScrollDelay(double Delay) const;
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
+	// Auto-Zoom / Linear Interpolated ScaleX
+
+	static double Interpolate(double Value, double Origin, double Target, double SpeedFactor, double Tolerance);
+	void UpdateAutoZooming(double InDeltaTime);
+	void CancelAutoZooming();
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	void UpdatePositionForScrollableTracks();
 
@@ -688,7 +699,7 @@ protected:
 	TArray<TSharedPtr<FBaseTimingTrack>> ForegroundTracks; /**< tracks to draw over top/scrollable/bottom tracks (can use entire area), in the order to be displayed (back to front) */
 
 	/** Whether the order of scrollable tracks is dirty and list need to be re-sorted */
-	bool bScrollableTracksOrderIsDirty;
+	bool bScrollableTracksOrderIsDirty = false;
 
 	////////////////////////////////////////////////////////////
 
@@ -739,58 +750,58 @@ protected:
 
 	/** Mouse position during the call on mouse button down. */
 	FVector2D MousePositionOnButtonDown;
-	double ViewportStartTimeOnButtonDown;
-	float ViewportScrollPosYOnButtonDown;
+	double ViewportStartTimeOnButtonDown = 0.0;
+	float ViewportScrollPosYOnButtonDown = 0.0f;
 
 	/** Mouse position during the call on mouse button up. */
 	FVector2D MousePositionOnButtonUp;
 
-	float LastScrollPosY;
+	float LastScrollPosY = 0.0f;
 
-	bool bIsLMB_Pressed;
-	bool bIsRMB_Pressed;
+	bool bIsLMB_Pressed = false;
+	bool bIsRMB_Pressed = false;
 
-	bool bIsSpaceBarKeyPressed;
-	bool bIsDragging;
+	bool bIsSpaceBarKeyPressed = false;
+	bool bIsDragging = false;
 
 	////////////////////////////////////////////////////////////
 	// Auto-Scroll
 
 	/** True if the viewport scrolls automatically. */
-	bool bAutoScroll;
+	bool bAutoScroll = false;
 
 	/**
 	 * Frame Alignment. Controls if auto-scroll should align center of the viewport with start of a frame or not.
 	 * Valid options: -1 to disable frame alignment or the type of frame to align with (0 = Game or 1 = Rendering; see ETraceFrameType).
 	 */
-	int32 AutoScrollFrameAlignment;
+	int32 AutoScrollFrameAlignment = 0;
 
 	/**
 	 * Viewport offset while auto-scrolling, as percent of viewport width.
 	 * If positive, it offsets the viewport forward, allowing an empty space at the right side of the viewport (i.e. after end of session).
 	 * If negative, it offsets the viewport backward (i.e. end of session will be outside viewport).
 	 */
-	double AutoScrollViewportOffsetPercent;
+	double AutoScrollViewportOffsetPercent = 0.0;
 
 	/** Minimum time between two auto-scroll updates, in [seconds]. */
-	double AutoScrollMinDelay;
+	double AutoScrollMinDelay = 0.0;
 
 	/** Timestamp of last auto-scroll update, in [cycle64]. */
-	uint64 LastAutoScrollTime;
+	uint64 LastAutoScrollTime = 0;
 
 	////////////////////////////////////////////////////////////
 	// Panning
 
 	/** True, if the user is currently interactively panning the view (horizontally and/or vertically). */
-	bool bIsPanning;
+	bool bIsPanning = false;
 
 	/** If enabled, the panning is allowed to continue when mouse cursor reaches the edges of the screen. */
-	bool bAllowPanningOnScreenEdges;
+	bool bAllowPanningOnScreenEdges = false;
 
-	float DPIScaleFactor;
+	float DPIScaleFactor = 1.0f;
 
-	uint32 EdgeFrameCountX;
-	uint32 EdgeFrameCountY;
+	uint32 EdgeFrameCountX = 0;
+	uint32 EdgeFrameCountY = 0;
 
 	/** How to pan. */
 	enum class EPanningMode : uint8
@@ -802,19 +813,28 @@ protected:
 	};
 	EPanningMode PanningMode;
 
-	float OverscrollLeft;
-	float OverscrollRight;
-	float OverscrollTop;
-	float OverscrollBottom;
+	float OverscrollLeft = 0.0f;
+	float OverscrollRight = 0.0f;
+	float OverscrollTop = 0.0f;
+	float OverscrollBottom = 0.0f;
+
+	////////////////////////////////////////////////////////////
+	// Zooming
+
+	bool bIsSmoothZoomingEnabled = true;
+	bool bIsAutoZooming = false;
+	double ZoomOriginScaleX = 0.0;
+	double ZoomTargetScaleX = 0.0;
+	float ZoomFixedX = 0.0f;
 
 	////////////////////////////////////////////////////////////
 	// Selection
 
 	/** True, if the user is currently changing the selection. */
-	bool bIsSelecting;
+	bool bIsSelecting = false;
 
-	double SelectionStartTime;
-	double SelectionEndTime;
+	double SelectionStartTime = 0.0;
+	double SelectionEndTime = 0.0;
 
 	TSharedPtr<FBaseTimingTrack> HoveredTrack;
 	TSharedPtr<const ITimingEvent> HoveredEvent;
@@ -837,26 +857,26 @@ protected:
 		TimeRange,
 		TimingEvent
 	};
-	ESelectionType LastSelectionType;
+	ESelectionType LastSelectionType = ESelectionType::None;
 
 	/** Throttle flag, allowing tracks to control whether Slate throttle should take place */
-	bool bPreventThrottling;
+	bool bPreventThrottling = false;
 
 	////////////////////////////////////////////////////////////
 	// Misc
 
 	FGeometry ThisGeometry;
 
-	const FSlateBrush* WhiteBrush;
+	const FSlateBrush* WhiteBrush = nullptr;
 	const FSlateFontInfo MainFont;
 
-	bool bDrawTopSeparatorLine;
-	bool bDrawBottomSeparatorLine;
+	bool bDrawTopSeparatorLine = false;
+	bool bDrawBottomSeparatorLine = false;
 
 	bool bBringSelectedEventIntoViewVerticallyOnNextTick = false;
 
 	// Debug stats
-	int32 NumUpdatedEvents;
+	int32 NumUpdatedEvents = 0;
 	typedef TFixedCircularBuffer<uint64, 32> FHistoryBuffer;
 	FHistoryBuffer PreUpdateTracksDurationHistory;
 	FHistoryBuffer UpdateTracksDurationHistory;
@@ -867,7 +887,7 @@ protected:
 	mutable FHistoryBuffer PostDrawTracksDurationHistory;
 	mutable FHistoryBuffer TotalDrawDurationHistory;
 	mutable FHistoryBuffer OnPaintDeltaTimeHistory;
-	mutable uint64 LastOnPaintTime;
+	mutable uint64 LastOnPaintTime = 0;
 
 	////////////////////////////////////////////////////////////
 	// Delegates

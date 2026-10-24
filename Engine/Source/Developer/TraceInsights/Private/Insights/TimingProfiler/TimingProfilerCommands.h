@@ -72,6 +72,9 @@ public:
 	/** Toggles "panning on screen edges". */
 	TSharedPtr<FUICommandInfo> PanningOnScreenEdges;
 
+	/** Toggles "smooth zooming". */
+	TSharedPtr<FUICommandInfo> ToggleSmoothZooming;
+
 	/** Toggles 'compact mode' for timing tracks. */
 	TSharedPtr<FUICommandInfo> ToggleCompactMode;
 

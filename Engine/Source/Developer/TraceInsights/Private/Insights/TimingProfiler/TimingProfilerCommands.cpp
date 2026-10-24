@@ -129,6 +129,12 @@ void FTimingViewCommands::RegisterCommands()
 		EUserInterfaceActionType::ToggleButton,
 		FInputChord());
 
+	UI_COMMAND(ToggleSmoothZooming,
+		"Smooth Zooming",
+		"If enabled, the zooming will be animated (smooth linear interpolation).\nThis option is persistent to the UnrealInsightsSettings.ini file.",
+		EUserInterfaceActionType::ToggleButton,
+		FInputChord());
+
 	UI_COMMAND(ToggleCompactMode,
 		"Compact Mode",
 		"Toggle compact mode for supporting tracks.\n(ex.: the timing tracks will be displayed with reduced height)",

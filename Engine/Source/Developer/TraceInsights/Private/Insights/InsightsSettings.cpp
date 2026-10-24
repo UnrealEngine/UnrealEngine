@@ -78,6 +78,7 @@ void FInsightsSettings::ResetToDefaults()
 	DefaultZoomLevel = Defaults.DefaultZoomLevel;
 	bAutoHideEmptyTracks = Defaults.bAutoHideEmptyTracks;
 	bAllowPanningOnScreenEdges = Defaults.bAllowPanningOnScreenEdges;
+	bIsSmoothZoomingEnabled = Defaults.bIsSmoothZoomingEnabled;
 	bAutoZoomOnFrameSelection = Defaults.bAutoZoomOnFrameSelection;
 	AutoScrollFrameAlignment = Defaults.AutoScrollFrameAlignment;
 	AutoScrollViewportOffsetPercent = Defaults.AutoScrollViewportOffsetPercent;
@@ -143,6 +144,7 @@ void FInsightsSettings::LoadFromConfig()
 	GConfig->GetDouble(TEXT("Insights.TimingProfiler"), TEXT("DefaultZoomLevel"), DefaultZoomLevel, SettingsIni);
 	GConfig->GetBool(TEXT("Insights.TimingProfiler"), TEXT("bAutoHideEmptyTracks"), bAutoHideEmptyTracks, SettingsIni);
 	GConfig->GetBool(TEXT("Insights.TimingProfiler"), TEXT("bAllowPanningOnScreenEdges"), bAllowPanningOnScreenEdges, SettingsIni);
+	GConfig->GetBool(TEXT("Insights.TimingProfiler"), TEXT("bIsSmoothZoomingEnabled"), bIsSmoothZoomingEnabled, SettingsIni);
 	GConfig->GetDouble(TEXT("Insights.TimingProfiler"), TEXT("ThreadsToUseRatio"), ThreadsToUseRatio, SettingsIni);
 	GConfig->GetBool(TEXT("Insights.TimingProfiler"), TEXT("bShowFormatInTimerNames"), bShowFormatInTimerNames, SettingsIni);
 	GConfig->GetBool(TEXT("Insights.TimingProfiler"), TEXT("bPanelHelpHintDismissed"), bPanelHelpHintDismissed, SettingsIni);
@@ -357,6 +359,7 @@ void FInsightsSettings::SaveToConfig()
 	GConfig->SetDouble(TEXT("Insights.TimingProfiler"), TEXT("DefaultZoomLevel"), DefaultZoomLevel, SettingsIni);
 	GConfig->SetBool(TEXT("Insights.TimingProfiler"), TEXT("bAutoHideEmptyTracks"), bAutoHideEmptyTracks, SettingsIni);
 	GConfig->SetBool(TEXT("Insights.TimingProfiler"), TEXT("bAllowPanningOnScreenEdges"), bAllowPanningOnScreenEdges, SettingsIni);
+	GConfig->SetBool(TEXT("Insights.TimingProfiler"), TEXT("bIsSmoothZoomingEnabled"), bIsSmoothZoomingEnabled, SettingsIni);
 	GConfig->SetDouble(TEXT("Insights.TimingProfiler"), TEXT("ThreadsToUseRatio"), ThreadsToUseRatio, SettingsIni);
 	GConfig->SetBool(TEXT("Insights.TimingProfiler"), TEXT("bShowFormatInTimerNames"), bShowFormatInTimerNames, SettingsIni);
 	GConfig->SetBool(TEXT("Insights.TimingProfiler"), TEXT("bPanelHelpHintDismissed"), bPanelHelpHintDismissed, SettingsIni);

@@ -352,6 +352,10 @@ public:
 	void SetPanningOnScreenEdges(bool bOnOff) { bAllowPanningOnScreenEdges = bOnOff; }
 	void SetAndSavePanningOnScreenEdges(bool bOnOff) { SET_AND_SAVE(bAllowPanningOnScreenEdges, bOnOff); }
 
+	bool IsSmoothZoomingEnabled() const { return bIsSmoothZoomingEnabled; }
+	void SetSmoothZooming(bool bOnOff) { bIsSmoothZoomingEnabled = bOnOff; }
+	void SetAndSaveSmoothZooming(bool bOnOff) { SET_AND_SAVE(bIsSmoothZoomingEnabled, bOnOff); }
+
 	int32 GetTimingTrackDepthLimitMin() const { return TimingTrackDepthLimitMin; }
 	void SetTimingTrackDepthLimitMin(int32 DepthLimit) { TimingTrackDepthLimitMin = DepthLimit; }
 	void SetAndSaveTimingTrackDepthLimitMin(int32 DepthLimit) { SET_AND_SAVE(TimingTrackDepthLimitMin, DepthLimit); }
@@ -634,6 +638,9 @@ private:
 
 	/** If enabled, the panning is allowed to continue when mouse cursor reaches the edges of the screen. */
 	bool bAllowPanningOnScreenEdges = false;
+
+	/** If enabled, the zooming will be animated (smooth liner interpolation). */
+	bool bIsSmoothZoomingEnabled = false;
 
 	/** The minimum number of lanes in a timing events track. */
 	int32 TimingTrackDepthLimitMin;

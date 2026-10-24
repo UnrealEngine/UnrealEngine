@@ -169,8 +169,7 @@ namespace UE::Insights::TimingProfiler
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 STimingView::STimingView()
-	: bScrollableTracksOrderIsDirty(false)
-	, FrameSharedState(MakeShared<FFrameSharedState>(this))
+	: FrameSharedState(MakeShared<FFrameSharedState>(this))
 	, ThreadTimingSharedState(MakeShared<FThreadTimingSharedState>(this))
 	, LoadingSharedState(MakeShared<LoadingProfiler::FLoadingSharedState>(this))
 	, FileActivitySharedState(MakeShared<FFileActivitySharedState>(this))
@@ -178,10 +177,6 @@ STimingView::STimingView()
 	, TimeRulerTrack(MakeShared<FTimeRulerTrack>())
 	, DefaultTimeMarker(MakeShared<FTimeMarker>())
 	, MarkersTrack(MakeShared<FMarkersTimingTrack>())
-	, bAllowPanningOnScreenEdges(false)
-	, DPIScaleFactor(1.0f)
-	, EdgeFrameCountX(0)
-	, EdgeFrameCountY(0)
 	, WhiteBrush(FInsightsStyle::Get().GetBrush("WhiteBrush"))
 	, MainFont(FAppStyle::Get().GetFontStyle("SmallFont"))
 {
@@ -677,6 +672,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	OverscrollTop = 0.0f;
 	OverscrollBottom = 0.0f;
 
+	bIsSmoothZoomingEnabled = Settings.IsSmoothZoomingEnabled();
+	bIsAutoZooming = false;
+	ZoomOriginScaleX = 0.0;
+	ZoomTargetScaleX = 0.0;
+	ZoomFixedX = 0.0f;
+
 	bIsSelecting = false;
 	SelectionStartTime = 0.0;
 	SelectionEndTime = 0.0;
@@ -850,6 +851,8 @@ void STimingView::Tick(const FGeometry& AllottedGeometry, const double InCurrent
 	Viewport.SetPosY(ToolbarHeight);
 	Viewport.UpdateSize(FMath::RoundToFloat(ViewWidth), FMath::RoundToFloat(ViewHeight) - Viewport.GetPosY() - HorizontalScrollBarHeight);
 
+	UpdateAutoZooming(static_cast<double>(InDeltaTime));
+
 	// Release the one-time auto-navigation hold (see bAutoNavToFirstData) once either the
 	// target position is within the normal horizontal scroll limits or the user has moved the viewport horizontally
 	if (bKeepAutoNavPosition)
@@ -866,7 +869,7 @@ void STimingView::Tick(const FGeometry& AllottedGeometry, const double InCurrent
 		}
 	}
 
-	if (!bIsPanning && !bAutoScroll && !bKeepAutoNavPosition)
+	if (!bIsPanning && !bAutoScroll && !bKeepAutoNavPosition && !bIsAutoZooming)
 	{
 		// Elastic snap to horizontal time limits.
 		if (Viewport.EnforceHorizontalScrollLimits(0.5)) // 0.5 is the interpolation factor
@@ -918,53 +921,7 @@ void STimingView::Tick(const FGeometry& AllottedGeometry, const double InCurrent
 		const uint64 CurrentTime = FPlatformTime::Cycles64();
 		if (static_cast<double>(CurrentTime - LastAutoScrollTime) * FPlatformTime::GetSecondsPerCycle64() > AutoScrollMinDelay)
 		{
-			const double ViewportDuration = Viewport.GetEndTime() - Viewport.GetStartTime(); // width of the viewport in [seconds]
-			const double AutoScrollViewportOffsetTime = ViewportDuration * AutoScrollViewportOffsetPercent;
-
-			// By default, align the current session time with the right side of the viewport + offset.
-			double MinStartTime = Viewport.GetMaxValidTime() - ViewportDuration + AutoScrollViewportOffsetTime;
-
-			if (AutoScrollFrameAlignment >= 0)
-			{
-				if (Session.IsValid())
-				{
-					TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
-					const TraceServices::IFrameProvider& FramesProvider = TraceServices::ReadFrameProvider(*Session.Get());
-
-					const ETraceFrameType FrameTpe = static_cast<ETraceFrameType>(AutoScrollFrameAlignment);
-					const uint64 FrameCount = FramesProvider.GetFrameCount(FrameTpe);
-
-					if (FrameCount > 0)
-					{
-						// Search the last frame with EndTime <= SessionTime.
-						uint64 FrameIndex = FrameCount;
-						while (FrameIndex > 0)
-						{
-							const TraceServices::FFrame* FramePtr = FramesProvider.GetFrame(FrameTpe, --FrameIndex);
-							if (FramePtr && FramePtr->EndTime <= Viewport.GetMaxValidTime())
-							{
-								// Align the start time of the frame with the right side of the viewport.
-								MinStartTime = FramePtr->EndTime - ViewportDuration + AutoScrollViewportOffsetTime;
-								break;
-							}
-						}
-
-						// Get the frame at the center of the viewport.
-						TraceServices::FFrame Frame;
-						const double ViewportCenter = MinStartTime + ViewportDuration / 2;
-						if (FramesProvider.GetFrameFromTime(FrameTpe, ViewportCenter, Frame))
-						{
-							if (Frame.EndTime > ViewportCenter)
-							{
-								// Align the start time of the frame with the center of the viewport.
-								MinStartTime = Frame.StartTime - ViewportDuration / 2;
-							}
-						}
-					}
-				}
-			}
-
-			ScrollAtTime(MinStartTime);
+			ApplyAutoScroll();
 			LastAutoScrollTime = CurrentTime;
 		}
 	}
@@ -981,9 +938,14 @@ void STimingView::Tick(const FGeometry& AllottedGeometry, const double InCurrent
 			if (AutoNavAccumTime > AutoNavPollingInterval)
 			{
 				AutoNavAccumTime = 0.0;
-				TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
-				const double SearchStartTime = 20.0;
-				const double SearchEndTime = Session->GetDurationSeconds();
+
+				constexpr double SearchStartTime = 20.0;
+				double SearchEndTime = 0.0;
+				{
+					TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
+					SearchEndTime = Session->GetDurationSeconds();
+				}
+
 				double FirstEventStart = std::numeric_limits<double>::max();
 				for (auto& Entry : AllTracks)
 				{
@@ -1005,6 +967,7 @@ void STimingView::Tick(const FGeometry& AllottedGeometry, const double InCurrent
 					constexpr double EmptyTimeToShow = 5.0;
 					if (FirstEventStart > MinValueToNav)
 					{
+						CancelAutoZooming();
 						ScrollAtTime(FirstEventStart - EmptyTimeToShow);
 						// Hold this position against the elastic scroll-limit snapping until the analyzed
 						// session grows enough to keep it on screen or the user moves the view.
@@ -2110,14 +2073,28 @@ int32 STimingView::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeom
 		}
 
 		//////////////////////////////////////////////////
-		// Display viewport's horizontal info.
+		// Display viewport's horizontal info (scale).
 
 		DrawContext.DrawText
 		(
 			DbgX, DbgY,
-			FString::Printf(TEXT("SX: %g, ST: %g, ET: %s"),
+			FString::Printf(TEXT("SX: %g (100px = %s)"),
 				Viewport.GetScaleX(),
+				*FormatTimeAuto(100.0 / Viewport.GetScaleX())), // duration for 100px
+			SummaryFont, DbgTextColor
+		);
+		DbgY += DbgDY;
+
+		//////////////////////////////////////////////////
+		// Display viewport's horizontal info (time).
+
+		DrawContext.DrawText
+		(
+			DbgX, DbgY,
+			FString::Printf(TEXT("Time: %gs + %gs = %gs,  Max: %s"),
 				Viewport.GetStartTime(),
+				Viewport.GetEndTime() - Viewport.GetStartTime(),
+				Viewport.GetEndTime(),
 				*FormatTimeAuto(Viewport.GetMaxValidTime())),
 			SummaryFont, DbgTextColor
 		);
@@ -2129,7 +2106,7 @@ int32 STimingView::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeom
 		DrawContext.DrawText
 		(
 			DbgX, DbgY,
-			FString::Printf(TEXT("Y: %.2f, H: %g, VH: %g"),
+			FString::Printf(TEXT("Y: %.2f,  H: %g,  VH: %g"),
 				Viewport.GetScrollPosY(),
 				Viewport.GetScrollHeight(),
 				Viewport.GetHeight()),
@@ -2147,6 +2124,7 @@ int32 STimingView::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeom
 		if (bIsPanning) InputStr += " Panning";
 		if (bIsSelecting) InputStr += " Selecting";
 		if (bIsDragging) InputStr += " Dragging";
+		if (bIsAutoZooming) InputStr += " Zooming";
 		if (TimeRulerTrack->IsScrubbing()) InputStr += " Scrubbing";
 		DrawContext.DrawText(DbgX, DbgY, InputStr, SummaryFont, DbgTextColor);
 		DbgY += DbgDY;
@@ -2376,6 +2354,9 @@ FReply STimingView::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointe
 
 	MousePositionOnButtonDown = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
 	MousePosition = MousePositionOnButtonDown;
+
+	// If a zoom animation is in progress, cancel it (snaps to the desired target position and scale).
+	CancelAutoZooming();
 
 	if (bAllowPanningOnScreenEdges)
 	{
@@ -3002,6 +2983,7 @@ FReply STimingView::OnMouseWheel(const FGeometry& MyGeometry, const FPointerEven
 		}
 
 		// Scroll horizontally.
+		CancelAutoZooming();
 		const double ScrollSpeedX = Viewport.GetDurationForViewportDX(16.0 * 3);
 		const double NewStartTime = Viewport.GetStartTime() - ScrollSpeedX * MouseEvent.GetWheelDelta();
 		ScrollAtTime(EnforceHorizontalScrollLimits(NewStartTime));
@@ -3015,9 +2997,37 @@ FReply STimingView::OnMouseWheel(const FGeometry& MyGeometry, const FPointerEven
 
 		// Zoom in/out horizontally.
 		const float Delta = MouseEvent.GetWheelDelta();
-		if (Viewport.RelativeZoomWithFixedX(Delta, static_cast<float>(MousePosition.X)))
+		if (bAutoScroll)
 		{
-			UpdateHorizontalScrollBar();
+			// While auto-scrolling, zooming only changes the scale X; it should not change the X position.
+			const double NewScaleX = Viewport.ComputeRelativeZoomScaleX(Viewport.GetScaleX(), Delta);
+			if (Viewport.SetScaleX(NewScaleX))
+			{
+				ApplyAutoScroll();
+				UpdateHorizontalScrollBar();
+			}
+		}
+		else if (bIsSmoothZoomingEnabled && !bIsDragging && !bIsPanning && !bIsSelecting)
+		{
+			const double CurrentScaleX = bIsAutoZooming ? ZoomTargetScaleX : Viewport.GetScaleX();
+			double NewScaleX = FTimingTrackViewport::ComputeRelativeZoomScaleX(CurrentScaleX, Delta);
+			NewScaleX = FMath::Clamp(NewScaleX, Viewport.GetMinScaleX(), Viewport.GetMaxScaleX());
+			if (NewScaleX != Viewport.GetScaleX())
+			{
+				bIsAutoZooming = true;
+				ZoomOriginScaleX = Viewport.GetScaleX();
+				ZoomTargetScaleX = NewScaleX;
+				ZoomFixedX = static_cast<float>(MousePosition.X);
+				UpdateAutoZooming(1.0 / 60.0);
+			}
+		}
+		else
+		{
+			CancelAutoZooming();
+			if (Viewport.RelativeZoomWithFixedX(Delta, static_cast<float>(MousePosition.X)))
+			{
+				UpdateHorizontalScrollBar();
+			}
 		}
 	}
 
@@ -3173,6 +3183,7 @@ FReply STimingView::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKe
 			 InKeyEvent.GetKey() == EKeys::Add)
 	{
 		// Zoom In
+		CancelAutoZooming();
 		const double ScaleX = Viewport.GetScaleX() * 1.25;
 		if (Viewport.ZoomWithFixedX(ScaleX, Viewport.GetWidth() / 2))
 		{
@@ -3184,6 +3195,7 @@ FReply STimingView::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKe
 			 InKeyEvent.GetKey() == EKeys::Subtract)
 	{
 		// Zoom Out
+		CancelAutoZooming();
 		const double ScaleX = Viewport.GetScaleX() / 1.25;
 		if (Viewport.ZoomWithFixedX(ScaleX, Viewport.GetWidth() / 2))
 		{
@@ -3196,6 +3208,7 @@ FReply STimingView::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKe
 		if (InKeyEvent.GetModifierKeys().IsControlDown())
 		{
 			// Scroll Left
+			CancelAutoZooming();
 			const double NewStartTime = Viewport.GetStartTime() - Viewport.GetDuration() * 0.05;
 			ScrollAtTime(EnforceHorizontalScrollLimits(NewStartTime));
 		}
@@ -3210,6 +3223,7 @@ FReply STimingView::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKe
 		if (InKeyEvent.GetModifierKeys().IsControlDown())
 		{
 			// Scroll Right
+			CancelAutoZooming();
 			const double NewStartTime = Viewport.GetStartTime() + Viewport.GetDuration() * 0.05;
 			ScrollAtTime(EnforceHorizontalScrollLimits(NewStartTime));
 		}
@@ -3675,6 +3689,12 @@ void STimingView::BindCommands()
 		FIsActionChecked::CreateSP(this, &STimingView::IsPanningOnScreenEdgesEnabled));
 
 	CommandList->MapAction(
+		Commands.ToggleSmoothZooming,
+		FExecuteAction::CreateSP(this, &STimingView::ToggleSmoothZooming),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP(this, &STimingView::IsSmoothZoomingEnabled));
+
+	CommandList->MapAction(
 		Commands.ToggleCompactMode,
 		FExecuteAction::CreateSP(this, &STimingView::ToggleCompactMode),
 		FCanExecuteAction(),
@@ -3777,6 +3797,11 @@ void STimingView::SetAutoScroll(bool bOnOff)
 {
 	bAutoScroll = bOnOff;
 
+	if (bAutoScroll)
+	{
+		CancelAutoZooming();
+	}
+
 	// Persistent option. Save it to the config file.
 	FInsightsSettings& Settings = FInsightsManager::Get()->GetSettings();
 	Settings.SetAndSaveAutoScroll(bAutoScroll);
@@ -3853,6 +3878,60 @@ bool STimingView::CompareAutoScrollDelay(double Delay) const
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+void STimingView::ApplyAutoScroll()
+{
+	const double ViewportDuration = Viewport.GetEndTime() - Viewport.GetStartTime(); // width of the viewport in [seconds]
+	const double AutoScrollViewportOffsetTime = ViewportDuration * AutoScrollViewportOffsetPercent;
+
+	// By default, align the current session time with the right side of the viewport + offset.
+	double MinStartTime = Viewport.GetMaxValidTime() - ViewportDuration + AutoScrollViewportOffsetTime;
+
+	if (AutoScrollFrameAlignment >= 0)
+	{
+		TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
+		if (Session.IsValid())
+		{
+			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
+			const TraceServices::IFrameProvider& FramesProvider = TraceServices::ReadFrameProvider(*Session.Get());
+
+			const ETraceFrameType FrameTpe = static_cast<ETraceFrameType>(AutoScrollFrameAlignment);
+			const uint64 FrameCount = FramesProvider.GetFrameCount(FrameTpe);
+
+			if (FrameCount > 0)
+			{
+				// Search the last frame with EndTime <= SessionTime.
+				uint64 FrameIndex = FrameCount;
+				while (FrameIndex > 0)
+				{
+					const TraceServices::FFrame* FramePtr = FramesProvider.GetFrame(FrameTpe, --FrameIndex);
+					if (FramePtr && FramePtr->EndTime <= Viewport.GetMaxValidTime())
+					{
+						// Align the start time of the frame with the right side of the viewport.
+						MinStartTime = FramePtr->EndTime - ViewportDuration + AutoScrollViewportOffsetTime;
+						break;
+					}
+				}
+
+				// Get the frame at the center of the viewport.
+				TraceServices::FFrame Frame;
+				const double ViewportCenter = MinStartTime + ViewportDuration / 2;
+				if (FramesProvider.GetFrameFromTime(FrameTpe, ViewportCenter, Frame))
+				{
+					if (Frame.EndTime > ViewportCenter)
+					{
+						// Align the start time of the frame with the center of the viewport.
+						MinStartTime = Frame.StartTime - ViewportDuration / 2;
+					}
+				}
+			}
+		}
+	}
+
+	ScrollAtTime(MinStartTime);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 double STimingView::EnforceHorizontalScrollLimits(const double InStartTime)
 {
 	double NewStartTime = InStartTime;
@@ -3906,6 +3985,8 @@ void STimingView::HorizontalScrollBar_OnUserScrolled(float ScrollOffset)
 {
 	// Disable auto-scroll if user starts scrolling with horizontal scrollbar.
 	SetAutoScroll(false);
+
+	CancelAutoZooming();
 
 	Viewport.OnUserScrolled(HorizontalScrollBar, ScrollOffset);
 }
@@ -3993,6 +4074,7 @@ void STimingView::ScrollAtTime(double StartTime)
 
 void STimingView::CenterOnTimeInterval(double IntervalStartTime, double IntervalDuration)
 {
+	CancelAutoZooming();
 	if (Viewport.CenterOnTimeInterval(IntervalStartTime, IntervalDuration))
 	{
 		Viewport.EnforceHorizontalScrollLimits(1.0); // 1.0 is to disable interpolation
@@ -4004,6 +4086,7 @@ void STimingView::CenterOnTimeInterval(double IntervalStartTime, double Interval
 
 void STimingView::ZoomOnTimeInterval(double IntervalStartTime, double IntervalDuration)
 {
+	CancelAutoZooming();
 	if (Viewport.ZoomOnTimeInterval(IntervalStartTime, IntervalDuration))
 	{
 		Viewport.EnforceHorizontalScrollLimits(1.0); // 1.0 is to disable interpolation
@@ -4013,8 +4096,74 @@ void STimingView::ZoomOnTimeInterval(double IntervalStartTime, double IntervalDu
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+double STimingView::Interpolate(double Value, double Origin, double Target, double SpeedFactor, double Tolerance)
+{
+	const double Dist = Target - Origin;
+	if (FMath::IsNearlyZero(Dist))
+	{
+		return Target;
+	}
+
+	// CurrentInterpFactor = (Value - Origin) / Dist
+	// NewInterpFactor = Clamp(CurrentInterpFactor + SpeedFactor, 0.0, 1.0)
+	// NewValue = Origin + Dist * NewInterpFactor
+	double NewValue = Origin + Dist * FMath::Clamp((Value - Origin) / Dist + SpeedFactor, 0.0, 1.0);
+
+	if (FMath::Abs(Target - NewValue) < Tolerance)
+	{
+		return Target;
+	}
+
+	return NewValue;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimingView::UpdateAutoZooming(double InDeltaTime)
+{
+	if (bIsAutoZooming)
+	{
+		const double SpeedFactor = 0.1 * 60.0 * InDeltaTime; // = 10% @ 60fps [%]
+		const double ToleranceScaleX = Viewport.GetMinScaleX(); // minimum increment is MinScaleX [px/s]
+		const double NewScaleX = Interpolate(Viewport.GetScaleX(), ZoomOriginScaleX, ZoomTargetScaleX, SpeedFactor, ToleranceScaleX);
+
+		if (Viewport.ZoomWithFixedX(NewScaleX, ZoomFixedX))
+		{
+			UpdateHorizontalScrollBar();
+		}
+		else
+		{
+			bIsAutoZooming = false;
+			ZoomOriginScaleX = 0.0;
+			ZoomTargetScaleX = 0.0;
+			ZoomFixedX = 0.0f;
+		}
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimingView::CancelAutoZooming()
+{
+	if (bIsAutoZooming)
+	{
+		if (Viewport.ZoomWithFixedX(ZoomTargetScaleX, ZoomFixedX))
+		{
+			UpdateHorizontalScrollBar();
+		}
+		bIsAutoZooming = false;
+		ZoomOriginScaleX = 0.0;
+		ZoomTargetScaleX = 0.0;
+		ZoomFixedX = 0.0f;
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 void STimingView::BringIntoView(double StartTime, double EndTime)
 {
+	CancelAutoZooming();
+
 	EndTime = Viewport.RestrictEndTime(EndTime);
 
 	// Increase interval with 8% (of view size) on each side.
@@ -4725,6 +4874,7 @@ void STimingView::FrameSelection()
 
 	if (EndTime > StartTime)
 	{
+		CancelAutoZooming();
 		const double Duration = EndTime - StartTime;
 		if (Viewport.ZoomOnTimeInterval(StartTime - Duration * 0.1, Duration * 1.2))
 		{
@@ -5355,6 +5505,7 @@ TSharedRef<SWidget> STimingView::MakeViewModeMenu()
 	MenuBuilder.BeginSection("Misc", LOCTEXT("ContextMenu_Section_Misc", "Misc Settings"));
 	{
 		MenuBuilder.AddMenuEntry(Commands.PanningOnScreenEdges);
+		MenuBuilder.AddMenuEntry(Commands.ToggleSmoothZooming);
 	}
 	MenuBuilder.EndSection();
 
@@ -5418,6 +5569,24 @@ void STimingView::TogglePanningOnScreenEdges()
 	// Persistent option. Save it to the config file.
 	FInsightsSettings& Settings = FInsightsManager::Get()->GetSettings();
 	Settings.SetAndSavePanningOnScreenEdges(bAllowPanningOnScreenEdges);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool STimingView::IsSmoothZoomingEnabled() const
+{
+	return bIsSmoothZoomingEnabled;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimingView::ToggleSmoothZooming()
+{
+	bIsSmoothZoomingEnabled = !bIsSmoothZoomingEnabled;
+
+	// Persistent option. Save it to the config file.
+	FInsightsSettings& Settings = FInsightsManager::Get()->GetSettings();
+	Settings.SetAndSaveSmoothZooming(bIsSmoothZoomingEnabled);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

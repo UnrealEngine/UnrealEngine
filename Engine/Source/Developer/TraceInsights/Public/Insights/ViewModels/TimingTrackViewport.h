@@ -79,9 +79,9 @@ public:
 		StartTime = 0.0;
 		EndTime = 0.0;
 
-		MinScaleX = (5 * 20) / 3600.0; // 1h between major tick marks
-		MaxScaleX = 1.0E10; // 10ns between major tick marks
-		ScaleX = (5 * 20) / 5.0; // 5s between major tick marks
+		MinScaleX = (5 * 20) / 3600.0; // 1h between major tick marks (i.e. 100px === 1h)
+		MaxScaleX = 1.0E10; // 10ns between major tick marks (i.e. 100px === 10ns)
+		ScaleX = (5 * 20) / 5.0; // 5s between major tick marks (i.e. 100px === 5s)
 
 		PosY = 0.0f;
 		TopOffset = 0.0f;
@@ -178,6 +178,10 @@ public:
 	// Zooming
 
 	UE_API bool ZoomOnTimeInterval(const double Time, const double Duration);
+
+	/** @returns the new ScaleX */
+	UE_API static double ComputeRelativeZoomScaleX(const double InScaleX, const float InDelta);
+
 	UE_API bool RelativeZoomWithFixedX(const float Delta, const float X);
 	UE_API bool ZoomWithFixedX(const double NewScaleX, const float X);
 	UE_API bool SetScaleX(const double NewScaleX);

@@ -80,21 +80,29 @@ bool FTimingTrackViewport::ZoomOnTimeInterval(const double Time, const double Du
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-bool FTimingTrackViewport::RelativeZoomWithFixedX(const float Delta, const float X)
+double FTimingTrackViewport::ComputeRelativeZoomScaleX(const double InScaleX, const float InDelta)
 {
 	constexpr double ZoomStep = 0.25; // as percent
 	double NewScaleX;
 
-	if (Delta > 0)
+	if (InDelta > 0)
 	{
-		NewScaleX = ScaleX * FMath::Pow(1.0 + ZoomStep, static_cast<double>(Delta));
+		NewScaleX = InScaleX * FMath::Pow(1.0 + ZoomStep, static_cast<double>(InDelta));
 	}
 	else
 	{
-		NewScaleX = ScaleX * FMath::Pow(1.0 / (1.0 + ZoomStep), static_cast<double>(-Delta));
+		NewScaleX = InScaleX * FMath::Pow(1.0 / (1.0 + ZoomStep), static_cast<double>(-InDelta));
 	}
 
-	return ZoomWithFixedX(NewScaleX, X);
+	return NewScaleX;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool FTimingTrackViewport::RelativeZoomWithFixedX(const float Delta, const float FixedX)
+{
+	const double NewScaleX = ComputeRelativeZoomScaleX(ScaleX, Delta);
+	return ZoomWithFixedX(NewScaleX, FixedX);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -125,6 +133,7 @@ bool FTimingTrackViewport::SetScaleX(const double NewScaleX)
 	if (LocalNewScaleX != ScaleX)
 	{
 		ScaleX = LocalNewScaleX;
+		EndTime = SlateUnitsToTime(Width);
 		AddDirtyFlags(ETimingTrackViewportDirtyFlags::HScaleChanged);
 		return true;
 	}
