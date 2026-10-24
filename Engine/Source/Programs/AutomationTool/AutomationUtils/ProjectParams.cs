@@ -446,6 +446,7 @@ namespace AutomationTool
 			this.IgnorePaksFromDifferentCookSource = InParams.IgnorePaksFromDifferentCookSource;
 			this.IoStore = InParams.IoStore;
 			this.IoStoreFile = InParams.IoStoreFile;
+			this.IoStoreFileWithPak = InParams.IoStoreFileWithPak;
 			this.ZenStore = InParams.ZenStore;
 			this.NoZenAutoLaunch = InParams.NoZenAutoLaunch;
 			this.GenerateOptimizationData = InParams.GenerateOptimizationData;
@@ -677,6 +678,7 @@ namespace AutomationTool
 			bool? IgnorePaksFromDifferentCookSource = null,
 			bool? IoStore = null,
 			bool? IoStoreFile = null,
+			bool? IoStoreFileWithPak = null,
 			bool? ZenStore = null,
 			string NoZenAutoLaunch = null,
 			string ZenWorkspaceSharePath = null,
@@ -912,10 +914,16 @@ namespace AutomationTool
 			this.IgnorePaksFromDifferentCookSource = GetParamValueIfNotSpecified(Command, IgnorePaksFromDifferentCookSource, this.IgnorePaksFromDifferentCookSource, "IgnorePaksFromDifferentCookSource");
 			this.IoStore = GetParamValueIfNotSpecified(Command, IoStore, this.IoStore, "iostore");
 			this.IoStoreFile = GetParamValueIfNotSpecified(Command, IoStoreFile, this.IoStoreFile, "iostorefile");
+			this.IoStoreFileWithPak = GetParamValueIfNotSpecified(Command, IoStoreFileWithPak, this.IoStoreFileWithPak, "iostorefilewithpak");
+			if (this.IoStoreFileWithPak)
+			{
+				this.IoStoreFile = true;
+			}
 			this.SkipIoStore = GetParamValueIfNotSpecified(Command, SkipIoStore, this.SkipIoStore, "skipiostore");
 			if (this.SkipIoStore)
 			{
 				this.IoStoreFile = false;
+				this.IoStoreFileWithPak = false;
 			}
 			this.ZenStore = GetParamValueIfNotSpecified(Command, ZenStore, this.ZenStore, "zenstore");
 			if (this.ZenStore && this.Cook && !this.SkipCook)
@@ -1647,6 +1655,12 @@ namespace AutomationTool
 		/// </summary>
 		[Help("IoStoreFile", "puts all data in I/O store container file(s)")]
 		public bool IoStoreFile { private set; get; }
+
+		/// <summary>
+		/// Shared: True if all data is put in I/O store container file(s) like IoStoreFile, and pak files are created as well
+		/// </summary>
+		[Help("IoStoreFileWithPak", "same as IoStoreFile, but also creates pak files with the files a normal build puts in pak files")]
+		public bool IoStoreFileWithPak { private set; get; }
 		
 		/// <summary>
 		/// Shared: True if the cooker should store the cooked output to the Zen storage server
@@ -3716,6 +3730,7 @@ namespace AutomationTool
 				Logger.LogDebug("IgnorePaksFromDifferentCookSource={IgnorePaksFromDifferentCookSource}", IgnorePaksFromDifferentCookSource);
 				Logger.LogDebug("IoStore={IoStore}", IoStore);
 				Logger.LogDebug("IoStoreFile={IoStoreFile}", IoStoreFile);
+				Logger.LogDebug("IoStoreFileWithPak={IoStoreFileWithPak}", IoStoreFileWithPak);
 				Logger.LogDebug("SkipIoStore={SkipIoStore}", SkipIoStore);
 				Logger.LogDebug("ZenStore={ZenStore}", ZenStore);
 				Logger.LogDebug("NoZenAutoLaunch={NoZenAutoLaunch}", NoZenAutoLaunch);

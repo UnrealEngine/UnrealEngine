@@ -22,7 +22,7 @@ public:
 	{
 		if (ShouldUseIoStorePlatformFile())
 		{
-			UE_LOGF(LogPakFile, Display, "Enabling I/O store platform file, found I/O store containers and no .pak files");
+			UE_LOGF(LogPakFile, Display, "Enabling I/O store platform file");
 			Singleton = MakeIoStorePlatformFile();
 		}
 		else

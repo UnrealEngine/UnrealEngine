@@ -21,6 +21,7 @@
 #include "IO/PlatformIoDispatcher.h"
 #include "IoDispatcherFileBackend.h"
 #include "Memory/MemoryView.h"
+#include "Misc/CommandLine.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/CoreMiscDefines.h"
 #include "MountPaksExArgs.h"
@@ -63,12 +64,12 @@ static FString MakeStandardPath(const TCHAR* Path)
 	return StandardPath;
 }
 
-/** Returns true if the directory contains one or more I/O store container files but no .pak files. */
-static bool ContainsOnlyIoStoreContainers(IPlatformFile& PlatformFile, const FString& Directory)
+/** Returns true if the directory contains one or more I/O store container files and, unless bAllowPakFiles is set, no .pak files. */
+static bool ContainsIoStoreContainers(IPlatformFile& PlatformFile, const FString& Directory, bool bAllowPakFiles)
 {
 	bool bFoundContainer = false;
 	bool bFoundPak = false;
-	PlatformFile.IterateDirectory(*Directory, [&bFoundContainer, &bFoundPak](const TCHAR* FilenameOrDirectory, bool bIsDirectory)
+	PlatformFile.IterateDirectory(*Directory, [&bFoundContainer, &bFoundPak, bAllowPakFiles](const TCHAR* FilenameOrDirectory, bool bIsDirectory)
 	{
 		if (!bIsDirectory)
 		{
@@ -76,15 +77,21 @@ static bool ContainsOnlyIoStoreContainers(IPlatformFile& PlatformFile, const FSt
 			bFoundContainer |= Extension.Equals(TEXTVIEW("utoc"), ESearchCase::IgnoreCase);
 			bFoundPak |= Extension.Equals(TEXTVIEW("pak"), ESearchCase::IgnoreCase);
 		}
-		return !bFoundPak;
+		return bAllowPakFiles ? !bFoundContainer : !bFoundPak;
 	});
 
-	return bFoundContainer && !bFoundPak;
+	return bFoundContainer && (bAllowPakFiles || !bFoundPak);
 }
 
 static FString GetPaksDirectory()
 {
 	return FPaths::ProjectContentDir() / TEXT("Paks");
+}
+
+static bool ShouldUseIoStorePlatformFile(IPlatformFile& PlatformFile, const TCHAR* CmdLine)
+{
+	const bool bAllowPakFiles = FParse::Param(CmdLine, TEXT("IoStoreFile"));
+	return ContainsIoStoreContainers(PlatformFile, GetPaksDirectory(), bAllowPakFiles);
 }
 
 /** Returns the directory index handle for the specified path or an invalid handle if the directory doesn't exist. */
@@ -1230,7 +1237,7 @@ void FIoStorePlatformFile::ForEachMountedPak(TFunctionRef<void(const FPakFileBas
 
 bool FIoStorePlatformFile::ShouldBeUsed(IPlatformFile* Inner, const TCHAR* CmdLine) const
 {
-	return UE::IoStore::Private::ContainsOnlyIoStoreContainers(*Inner, UE::IoStore::Private::GetPaksDirectory());
+	return UE::IoStore::Private::ShouldUseIoStorePlatformFile(*Inner, CmdLine);
 }
 
 bool FIoStorePlatformFile::Initialize(IPlatformFile* Inner, const TCHAR* CmdLine)
@@ -2027,5 +2034,5 @@ TUniquePtr<FPakPlatformFile> MakeIoStorePlatformFile()
 
 bool ShouldUseIoStorePlatformFile()
 {
-	return UE::IoStore::Private::ContainsOnlyIoStoreContainers(IPlatformFile::GetPlatformPhysical(), UE::IoStore::Private::GetPaksDirectory());
+	return UE::IoStore::Private::ShouldUseIoStorePlatformFile(IPlatformFile::GetPlatformPhysical(), FCommandLine::Get());
 }

@@ -4147,8 +4147,8 @@ namespace AutomationScripts
 			bool? bCustomDeploymentNeedsDiffPak = SC.CustomDeployment?.GetPlatformPatchesWithDiffPak(Params, SC);
 			bool bShouldCreateIoStoreContainerFiles = ShouldCreateIoStoreContainerFiles(Params, SC);
 
-			// With -IoStoreFile all files go into I/O store container file(s), so no pak files are created
-			bool bIoStoreFileOnly = bShouldCreateIoStoreContainerFiles && Params.IoStoreFile;
+			// With -IoStoreFile all files go into I/O store container file(s), so no pak files are created unless -IoStoreFileWithPak is set
+			bool bIoStoreFileOnly = bShouldCreateIoStoreContainerFiles && Params.IoStoreFile && !Params.IoStoreFileWithPak;
 			if (Params.IoStoreFile && !bShouldCreateIoStoreContainerFiles)
 			{
 				Logger.LogWarning("-IoStoreFile is ignored because I/O store container files are not created (SkipIoStore={SkipIoStore}, IsProgramTarget={IsProgramTarget}), creating pak files instead", Params.SkipIoStore, Params.IsProgramTarget);
@@ -4832,15 +4832,17 @@ namespace AutomationScripts
 									{
 										IoStoreResponseFile.Add(Entry.Key, Entry.Value);
 									}
+									if (Params.IoStoreFileWithPak && ShouldPutFileInPak(Params, SC, Entry.Key))
+									{
+										UnrealPakResponseFile.Add(Entry.Key, Entry.Value);
+									}
 									continue;
 								}
-								// Solution to filter non cooked packages from I/O store container file(s)
-								if (SC.OnlyAllowPackagesFromStdCookPathInIoStore &&
-									(!string.IsNullOrEmpty(Params.CookOutputDir) ?
-									!Entry.Key.StartsWith(Params.CookOutputDir, StringComparison.InvariantCultureIgnoreCase) :
-									// Temporarily leave the hardcoded path check since CookOutputDir can be empty in some cases 
-									!Entry.Key.ToLower().Contains("\\saved\\cooked\\")))
+
+								if (ShouldPutFileInPak(Params, SC, Entry.Key))
 								{
+									// all other extensions go in Pak not iostore
+									//	for example the compression-excluded extensions (ini,res) go in here
 									UnrealPakResponseFile.Add(Entry.Key, Entry.Value);
 									continue;
 								}
@@ -4866,12 +4868,6 @@ namespace AutomationScripts
 								else if (Path.GetExtension(Entry.Key).Contains(".ushaderbytecode"))
 								{
 									IoStoreResponseFile.Add(Entry.Key, Entry.Value);
-								}
-								else if (!Path.GetExtension(Entry.Key).Contains(".uexp"))
-								{
-									// all other extensions go in Pak not iostore
-									//	for example the compression-excluded extensions (ini,res) go in here
-									UnrealPakResponseFile.Add(Entry.Key, Entry.Value);
 								}
 
 							}
@@ -6613,6 +6609,23 @@ namespace AutomationScripts
 			bool bMakeBinaryConfig;
 			PlatformGameConfig.GetBool("/Script/UnrealEd.ProjectPackagingSettings", "bMakeBinaryConfig", out bMakeBinaryConfig);
 			return bMakeBinaryConfig;
+		}
+
+		private static bool ShouldPutFileInPak(ProjectParams Params, DeploymentContext SC, string Filename)
+		{
+			// Solution to filter non cooked packages from I/O store container file(s)
+			if (SC.OnlyAllowPackagesFromStdCookPathInIoStore &&
+				(!string.IsNullOrEmpty(Params.CookOutputDir) ?
+				!Filename.StartsWith(Params.CookOutputDir, StringComparison.InvariantCultureIgnoreCase) :
+				// Temporarily leave the hardcoded path check since CookOutputDir can be empty in some cases 
+				!Filename.ToLower().Contains("\\saved\\cooked\\")))
+			{
+				return true;
+			}
+
+			string Extension = Path.GetExtension(Filename);
+			return !Extension.Contains(".uasset") && !Extension.Contains(".umap") && !Extension.Contains(".ubulk") &&
+				!Extension.Contains(".uptnl") && !Extension.Contains(".ushaderbytecode") && !Extension.Contains(".uexp");
 		}
 
 		private static bool ShouldCreateIoStoreContainerFiles(ProjectParams Params, DeploymentContext SC)
