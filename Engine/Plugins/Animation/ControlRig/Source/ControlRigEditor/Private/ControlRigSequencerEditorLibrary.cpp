@@ -1367,9 +1367,8 @@ void UControlRigSequencerEditorLibrary::AddAutoBake(const TArray<FMovieSceneBind
 
 void UControlRigSequencerEditorLibrary::AddAutoBakeWithAnimSequences(const TArray<FMovieSceneBindingProxy>& InBindings, const TArray<UAnimSequence*>& InAnimSequences)
 {
-	using namespace UE::ControlRigEditor;
 	static const TCHAR* FunctionName = TEXT("AddAutoBakeWithAnimSequences");
-	TSharedPtr<ISequencer> Sequencer = SequencerLibraryScripting::RequireSequencer(FunctionName);
+	TSharedPtr<ISequencer> Sequencer = GetSequencerFromAsset();
 	if (!Sequencer.IsValid())
 	{
 		return;
@@ -1378,16 +1377,12 @@ void UControlRigSequencerEditorLibrary::AddAutoBakeWithAnimSequences(const TArra
 	if (!LevelSequence)
 	{
 		// Links are stored on a level sequence, and rejecting here stops the providers leaving an empty track behind.
-		Scripting::RaiseError(FString::Printf(TEXT("%s: The sequence focused in Sequencer is not a level sequence"), FunctionName));
-		return;
-	}
-	if (!Scripting::CheckAccess(LevelSequence, true, FunctionName, TEXT("The sequence focused in Sequencer is null")))
-	{
+		FFrame::KismetExecutionMessage(*FString::Printf(TEXT("%s: The sequence focused in Sequencer is not a level sequence"), FunctionName), ELogVerbosity::Error);
 		return;
 	}
 	if (InBindings.Num() != InAnimSequences.Num())
 	{
-		Scripting::RaiseError(FString::Printf(TEXT("%s: There are %d anim sequences for %d bindings, which must match"), FunctionName, InAnimSequences.Num(), InBindings.Num()));
+		FFrame::KismetExecutionMessage(*FString::Printf(TEXT("%s: There are %d anim sequences for %d bindings, which must match"), FunctionName, InAnimSequences.Num(), InBindings.Num()), ELogVerbosity::Error);
 		return;
 	}
 
@@ -1400,33 +1395,34 @@ void UControlRigSequencerEditorLibrary::AddAutoBakeWithAnimSequences(const TArra
 		UAnimSequence* AnimSequence = InAnimSequences[BindingIndex];
 		if (Guids.Contains(BindingID))
 		{
-			Scripting::RaiseError(FString::Printf(TEXT("%s: The binding at index %d is repeated"), FunctionName, BindingIndex));
+			FFrame::KismetExecutionMessage(*FString::Printf(TEXT("%s: The binding at index %d is repeated"), FunctionName, BindingIndex), ELogVerbosity::Error);
 			return;
 		}
 		if (InBindings[BindingIndex].Sequence != LevelSequence)
 		{
-			Scripting::RaiseError(FString::Printf(TEXT("%s: The binding at index %d does not belong to the sequence focused in Sequencer"), FunctionName, BindingIndex));
+			FFrame::KismetExecutionMessage(*FString::Printf(TEXT("%s: The binding at index %d does not belong to the sequence focused in Sequencer"), FunctionName, BindingIndex), ELogVerbosity::Error);
 			return;
 		}
-		if (!Scripting::CheckAccess(AnimSequence, true, FunctionName, *FString::Printf(TEXT("The anim sequence at index %d is null"), BindingIndex)))
+		if (!AnimSequence)
 		{
+			FFrame::KismetExecutionMessage(*FString::Printf(TEXT("%s: The anim sequence at index %d is null"), FunctionName, BindingIndex), ELogVerbosity::Error);
 			return;
 		}
 		if (!AnimSequence->GetSkeleton())
 		{
-			Scripting::RaiseError(FString::Printf(TEXT("%s: Anim sequence '%s' at index %d has no skeleton"), FunctionName, *AnimSequence->GetName(), BindingIndex));
+			FFrame::KismetExecutionMessage(*FString::Printf(TEXT("%s: Anim sequence '%s' at index %d has no skeleton"), FunctionName, *AnimSequence->GetName(), BindingIndex), ELogVerbosity::Error);
 			return;
 		}
 		if (!UE::Sequencer::FCommonAnimationTrackEditor::AcquireSkeletalMeshFromObjectGuid(BindingID, Sequencer))
 		{
 			// Without a skeletal mesh component ConfigureAutoBake can't create the recorder, so the link would never be baked.
-			Scripting::RaiseError(FString::Printf(TEXT("%s: The binding at index %d has no skeletal mesh component to auto bake"), FunctionName, BindingIndex));
+			FFrame::KismetExecutionMessage(*FString::Printf(TEXT("%s: The binding at index %d has no skeletal mesh component to auto bake"), FunctionName, BindingIndex), ELogVerbosity::Error);
 			return;
 		}
 		const USkeleton* BindingSkeleton = UE::Sequencer::FCommonAnimationTrackEditor::AcquireSkeletonFromObjectGuid(BindingID, Sequencer);
 		if (BindingSkeleton && !BindingSkeleton->IsCompatibleForEditor(AnimSequence->GetSkeleton()))
 		{
-			Scripting::RaiseError(FString::Printf(TEXT("%s: Anim sequence '%s' at index %d is not compatible with the skeleton of its binding"), FunctionName, *AnimSequence->GetName(), BindingIndex));
+			FFrame::KismetExecutionMessage(*FString::Printf(TEXT("%s: Anim sequence '%s' at index %d is not compatible with the skeleton of its binding"), FunctionName, *AnimSequence->GetName(), BindingIndex), ELogVerbosity::Error);
 			return;
 		}
 		if (IInterface_AssetUserData* AnimAssetUserData = Cast<IInterface_AssetUserData>(AnimSequence))
@@ -1435,18 +1431,18 @@ void UControlRigSequencerEditorLibrary::AddAutoBakeWithAnimSequences(const TArra
 			const ULevelSequence* LinkedLevelSequence = ExistingLink ? ExistingLink->ResolveLevelSequence() : nullptr;
 			if (LinkedLevelSequence && (LinkedLevelSequence != LevelSequence || ExistingLink->SkelTrackGuid != BindingID))
 			{
-				Scripting::RaiseError(FString::Printf(TEXT("%s: Anim sequence '%s' at index %d is already linked to another binding or level sequence ('%s')"), FunctionName, *AnimSequence->GetName(), BindingIndex, *LinkedLevelSequence->GetName()));
+				FFrame::KismetExecutionMessage(*FString::Printf(TEXT("%s: Anim sequence '%s' at index %d is already linked to another binding or level sequence ('%s')"), FunctionName, *AnimSequence->GetName(), BindingIndex, *LinkedLevelSequence->GetName()), ELogVerbosity::Error);
 				return;
 			}
 		}
 		if (InAnimSequences.IndexOfByKey(AnimSequence) != BindingIndex)
 		{
-			Scripting::RaiseError(FString::Printf(TEXT("%s: Anim sequence '%s' at index %d is also used by an earlier binding"), FunctionName, *AnimSequence->GetName(), BindingIndex));
+			FFrame::KismetExecutionMessage(*FString::Printf(TEXT("%s: Anim sequence '%s' at index %d is also used by an earlier binding"), FunctionName, *AnimSequence->GetName(), BindingIndex), ELogVerbosity::Error);
 			return;
 		}
 		if (!UE::Sequencer::FCommonAnimationTrackEditor::GetLinkedAnimSequences(Sequencer, BindingID).IsEmpty())
 		{
-			Scripting::RaiseError(FString::Printf(TEXT("%s: The binding at index %d already has a linked anim sequence, remove it first with DeleteLinkedAnimTrack"), FunctionName, BindingIndex));
+			FFrame::KismetExecutionMessage(*FString::Printf(TEXT("%s: The binding at index %d already has a linked anim sequence, remove it first with DeleteLinkedAnimTrack"), FunctionName, BindingIndex), ELogVerbosity::Error);
 			return;
 		}
 		Guids.Add(BindingID);
@@ -1468,7 +1464,7 @@ void UControlRigSequencerEditorLibrary::AddAutoBakeWithAnimSequences(const TArra
 			});
 		if (!bIsLinked)
 		{
-			Scripting::RaiseError(FString::Printf(TEXT("%s: Failed to link anim sequence '%s'"), FunctionName, *ExpectedAnimSequence->GetName()));
+			FFrame::KismetExecutionMessage(*FString::Printf(TEXT("%s: Failed to link anim sequence '%s'"), FunctionName, *ExpectedAnimSequence->GetName()), ELogVerbosity::Error);
 		}
 	}
 }
