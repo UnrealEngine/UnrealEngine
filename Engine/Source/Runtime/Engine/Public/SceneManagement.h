@@ -29,8 +29,10 @@
 #include "SceneUtils.h"
 #include "LightmapUniformShaderParameters.h"
 #include "DynamicBufferAllocator.h"
+#include "DynamicPrimitiveResource.h"
 #include "Math/SHMath.h"
 #include "GlobalRenderResources.h"
+#include "ViewElementDrawer.h"
 
 #if RHI_RAYTRACING
 #include "RayTracingInstance.h"
@@ -1295,29 +1297,6 @@ struct FLightRenderParameters
 
 
 extern ENGINE_API void ComputeShadowCullingVolume(bool bReverseCulling, const FVector* CascadeFrustumVerts, const FVector& LightDirection, FConvexVolume& ConvexVolumeOut, FPlane& NearPlaneOut, FPlane& FarPlaneOut);
-
-/**
- * An interface implemented by dynamic resources which need to be initialized and cleaned up by the rendering thread.
- */
-class FDynamicPrimitiveResource
-{
-public:
-	virtual void InitPrimitiveResource(FRHICommandListBase& RHICmdList) = 0;
-	virtual void ReleasePrimitiveResource() = 0;
-};
-
-/**
- * An interface to a scene interaction.
- */
-class FViewElementDrawer
-{
-public:
-
-	/**
-	 * Draws the interaction using the given draw interface.
-	 */
-	virtual void Draw(const FSceneView* View,FPrimitiveDrawInterface* PDI) {}
-};
 
 /**
  * An interface used to query a primitive for its static elements.

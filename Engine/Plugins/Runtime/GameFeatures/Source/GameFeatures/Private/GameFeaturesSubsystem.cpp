@@ -808,6 +808,8 @@ void UGameFeaturesSubsystem::Deinitialize()
 	GameFeaturesSubsystem::ShutdownPakUnmountBatching();
 }
 
+UGameFeaturesSubsystem& UGameFeaturesSubsystem::Get() { return *GEngine->GetEngineSubsystem<UGameFeaturesSubsystem>(); }
+
 void UGameFeaturesSubsystem::OnAssetManagerCreated()
 {
 	check(!bInitializedPolicyManager && (GameSpecificPolicies != nullptr));

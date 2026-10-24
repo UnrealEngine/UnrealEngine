@@ -405,6 +405,16 @@ namespace
 	}
 }
 
+IVerseNativeModule* IVerseNativeModule::GetPtr()
+{
+	return FModuleManager::GetModulePtr<IVerseNativeModule>(NAME_VerseNative);
+}
+
+IVerseNativeModule& IVerseNativeModule::Get()
+{
+	return FModuleManager::LoadModuleChecked<IVerseNativeModule>(NAME_VerseNative);
+}
+
 void IVerseNativeModule::RegisterVniPackage(_Verse_Private___::FVniPackageAutoRegistrar* Registrar)
 {
 	Insert(GPendingVniPackageRegistrations, Registrar);

@@ -18,6 +18,15 @@ const FTouchKeySet FTouchKeySet::EmptySet(EKeys::Invalid);
 
 FInputEvent::~FInputEvent() = default;
 
+FPlatformUserId FInputEvent::GetPlatformUserId() const
+{
+	if (PlatformUserId.IsValid())
+	{
+		return PlatformUserId;
+	}
+	return IPlatformInputDeviceMapper::Get().GetUserForInputDevice(InputDeviceId);
+}
+
 FGeometry FInputEvent::FindGeometry(const TSharedRef<SWidget>& WidgetToFind) const
 {
 	return EventPath->FindArrangedWidget(WidgetToFind).Get(FArrangedWidget::GetNullWidget()).Geometry;

@@ -23,6 +23,7 @@ struct FAssetEditorRequestOpenAsset;
 class FEditorModeTools;
 class IMessageContext;
 class UToolMenu;
+enum class EAssetOpenMethod : uint8;
 struct FToolMenuSection;
 
 /** The way that editors were requested to close */
@@ -88,7 +89,7 @@ public:
 	virtual TSharedPtr<class FTabManager> GetAssociatedTabManager() = 0;
 	virtual double GetLastActivationTime() = 0;
 	virtual void RemoveEditingAsset(UObject* Asset) = 0;
-	virtual EAssetOpenMethod GetOpenMethod() const { return EAssetOpenMethod::Edit; }
+	UNREALED_API virtual EAssetOpenMethod GetOpenMethod() const;
 
 protected:
 	// protected destructor since IAssetEditorInstance isn't meant to be used to delete derived class instances

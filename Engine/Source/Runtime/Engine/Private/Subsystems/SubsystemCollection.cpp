@@ -652,6 +652,10 @@ void FSubsystemCollectionBase::RemoveAndDeinitializeSubsystem(USubsystem* Subsys
 	}
 }
 
+void FSubsystemCollectionBase::OnPreRemoveSubsystem(TNonNullPtr<USubsystem> Subsystem) { }
+
+void FSubsystemCollectionBase::OnSubsystemAdded(TNonNullPtr<USubsystem> Subsystem) { }
+
 void FSubsystemCollectionBase::SetRequireLoadedModuleForAllSubsystems(bool bRequire)
 {
 	check(IsInGameThread());

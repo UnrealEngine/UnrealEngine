@@ -230,6 +230,12 @@ const UGameplayAbility* FGameplayEffectContext::GetAbilityInstance_NotReplicated
 	return AbilityInstanceNotReplicated.Get();
 }
 
+void FGameplayEffectContext::SetEffectCauser(AActor* InEffectCauser)
+{
+	EffectCauser = InEffectCauser;
+	bReplicateEffectCauser = CanActorReferenceBeReplicated(InEffectCauser);
+}
+
 
 void FGameplayEffectContext::AddActors(const TArray<TWeakObjectPtr<AActor>>& InActors, bool bReset)
 {

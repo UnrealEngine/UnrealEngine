@@ -774,6 +774,12 @@ const FString USkeletalMesh::ExportSkeletalMaterialsInfo() const
 	return OutText;
 }
 
+const TArray<FSkeletalMaterialMinimalInfo> USkeletalMesh::GetCopyOfSkeletalMaterialsInfo() const
+{
+	FScopeLock Lock(&MaterialsInfoCriticalSection);
+	return SkeletalMaterialsInfoCache;
+}
+
 const TArray<FSkeletalMaterialMinimalInfo> USkeletalMesh::ImportSkeletalMaterialsInfo(const FString& InData)
 {
 	TArray<FSkeletalMaterialMinimalInfo> OutArray;
@@ -7778,3 +7784,11 @@ void GetSkeletalMeshRefTangentBasis(const USkeletalMesh* Mesh, const FSkeletalMe
 }
 
 #undef LOCTEXT_NAMESPACE
+UFUNCTION(BlueprintSetter)
+void USkeletalMesh::SetMorphTargets(const TArray<UMorphTarget*>& InMorphTargets)
+{
+	WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::MorphTargets);
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	MorphTargets = InMorphTargets;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}

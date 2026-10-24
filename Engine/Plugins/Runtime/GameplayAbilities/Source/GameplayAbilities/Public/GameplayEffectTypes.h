@@ -19,6 +19,7 @@
 
 #define UE_API GAMEPLAYABILITIES_API
 
+class AActor;
 class USceneComponent;
 class UTexture2D;
 
@@ -317,11 +318,7 @@ struct FGameplayEffectContext
 	}
 
 	/** Modify the effect causer actor, useful when that information is added after creation */
-	void SetEffectCauser(AActor* InEffectCauser)
-	{
-		EffectCauser = InEffectCauser;
-		bReplicateEffectCauser = CanActorReferenceBeReplicated(InEffectCauser);
-	}
+	UE_API void SetEffectCauser(AActor* InEffectCauser);
 
 	/** Should always return the original instigator that started the whole chain. Subclasses can override what this does */
 	virtual AActor* GetOriginalInstigator() const

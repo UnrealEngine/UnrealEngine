@@ -20,25 +20,7 @@ struct FAnimDataModelNotifyCollector
 	FAnimDataModelNotifyCollector() : BracketDepth(0), bDataModified(false) {}
 
 	/** Handle a broadcasted notify, reset if we are opening a new top-level bracket*/
-	void Handle(EAnimDataModelNotifyType NotifyType)
-	{
-		if (BracketDepth == 0)
-		{
-			Reset();
-			bDataModified = false;
-		}
-		
-		NotifyTypes.Add(NotifyType);
-
-		if (NotifyType == EAnimDataModelNotifyType::BracketOpened)
-		{
-			++BracketDepth;
-		}
-		else if (NotifyType == EAnimDataModelNotifyType::BracketClosed)
-		{
-			--BracketDepth;
-		}
-	}
+	ENGINE_API void Handle(EAnimDataModelNotifyType NotifyType);
 	
 	/** Returns whether or not the notify of the provided types was broadcasted */
 	bool Contains(EAnimDataModelNotifyType NotifyType) const

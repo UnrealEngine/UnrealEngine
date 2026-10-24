@@ -45,6 +45,8 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogAssetEditorSubsystem, Log, All);
 
+EAssetOpenMethod IAssetEditorInstance::GetOpenMethod() const { return EAssetOpenMethod::Edit; }
+
 UAssetEditorSubsystem::UAssetEditorSubsystem()
 	: Super()
 	, bSavingOnShutdown(false)

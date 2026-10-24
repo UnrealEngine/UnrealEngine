@@ -9,6 +9,7 @@
 #include "Types/SlateEnums.h"
 #include "GenericPlatform/GenericApplication.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
+#include "Input/FocusCause.h"
 #include "Layout/Geometry.h"
 #include "Types/SlateVector2.h"
 #include "Events.generated.h"
@@ -18,31 +19,6 @@ class SWidget;
 class SWindow;
 enum class EGestureEvent : uint8;
 enum class EGesturePhase : uint8;
-
-/**
-* Context for focus change
-*/
-UENUM(BlueprintType)
-enum class EFocusCause : uint8
-{
-	/** Focus was changed because of a mouse action. */
-	Mouse,
-
-	/** Focus was changed in response to a navigation, such as the arrow keys, TAB key, controller DPad, ... */
-	Navigation,
-
-	/** Focus was changed because someone asked the application to change it. */
-	SetDirectly,
-
-	/** Focus was explicitly cleared via the escape key or other similar action. */
-	Cleared,
-
-	/** Focus was changed because another widget lost focus, and focus moved to a new widget. */
-	OtherWidgetLostFocus,
-
-	/** Focus was set in response to the owning window being activated. */
-	WindowActivate,
-};
 
 /**
  * FFocusEvent is used when notifying widgets about keyboard focus changes
@@ -369,14 +345,7 @@ public:
 	 * user is authoritative for routing - the device's live mapping may already reflect a later
 	 * state than this event (e.g. a disconnect remap processed while the event was in flight).
 	 */
-	FPlatformUserId GetPlatformUserId() const
-	{
-		if (PlatformUserId.IsValid())
-		{
-			return PlatformUserId;
-		}
-		return IPlatformInputDeviceMapper::Get().GetUserForInputDevice(InputDeviceId);
-	}
+	SLATECORE_API FPlatformUserId GetPlatformUserId() const;
 
 	/**
 	 * @return The CPU cycle timestamp of when this input event was created.  

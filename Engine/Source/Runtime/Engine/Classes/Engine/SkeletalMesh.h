@@ -62,9 +62,11 @@ struct FMeshUVChannelInfo;
 struct FSkeletalMaterial;
 struct FSkinWeightProfileInfo;
 class FSkinWeightVertexBuffer;
+class UMorphTarget;
 enum class ESkeletalMeshGeoImportVersions : uint8;
 enum class ESkeletalMeshSkinningImportVersions : uint8;
 struct FMeshDescription;
+struct FSkeletalMaterialMinimalInfo;
 
 /*-----------------------------------------------------------------------------
 	Async Skeletal Mesh Compilation
@@ -954,11 +956,7 @@ public:
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
-	const TArray<FSkeletalMaterialMinimalInfo> GetCopyOfSkeletalMaterialsInfo() const
-	{
-		FScopeLock Lock(&MaterialsInfoCriticalSection);
-		return SkeletalMaterialsInfoCache;
-	}
+	UE_API const TArray<FSkeletalMaterialMinimalInfo> GetCopyOfSkeletalMaterialsInfo() const;
 
 	ENGINE_API static const TArray<FSkeletalMaterialMinimalInfo> ImportSkeletalMaterialsInfo(const FString& InData);
 
@@ -2077,13 +2075,7 @@ public:
 	}
 
 	UFUNCTION(BlueprintSetter)
-	void SetMorphTargets(const TArray<UMorphTarget*>& InMorphTargets)
-	{
-		WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::MorphTargets);
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		MorphTargets = InMorphTargets;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
+	UE_API void SetMorphTargets(const TArray<UMorphTarget*>& InMorphTargets);
 
 	/**
 	 *	Returns the list of all morph targets of this skeletal mesh

@@ -43,14 +43,8 @@ public:
 
 	inline static const FName NAME_VerseNative = FName("VerseNative");
 
-	static IVerseNativeModule* GetPtr()
-	{
-		return FModuleManager::GetModulePtr<IVerseNativeModule>(NAME_VerseNative);
-	}
-	static IVerseNativeModule& Get()
-	{
-		return FModuleManager::LoadModuleChecked<IVerseNativeModule>(NAME_VerseNative);
-	}
+	VERSENATIVE_API static IVerseNativeModule* GetPtr();
+	VERSENATIVE_API static IVerseNativeModule& Get();
 
 	/**
 	 * Virtual module interface

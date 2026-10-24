@@ -9,6 +9,7 @@
 #include <type_traits>
 
 class USubsystem;
+template <typename ObjectType> class TNonNullPtr;
 
 struct FSubsystemCollectionInitialization;
 
@@ -150,10 +151,10 @@ protected:
 
 	/* Hooks for subclasses such as FWorldSubsystemCollection */
 	// Called after a subsystem has been initialized and added to the collection
-	virtual void OnSubsystemAdded(TNonNullPtr<USubsystem> Subsystem) { }
+	ENGINE_API virtual void OnSubsystemAdded(TNonNullPtr<USubsystem> Subsystem);
 
 	// Called before a subsystem is de-initialized and remove from the collection 
-	virtual void OnPreRemoveSubsystem(TNonNullPtr<USubsystem> Subsystem) { }
+	ENGINE_API virtual void OnPreRemoveSubsystem(TNonNullPtr<USubsystem> Subsystem);
 
 private:
 

@@ -478,7 +478,7 @@ public:
 	UE_API virtual void Deinitialize() override;
 	//~End of UEngineSubsystem interface
 
-	static UGameFeaturesSubsystem& Get() { return *GEngine->GetEngineSubsystem<UGameFeaturesSubsystem>(); }
+	UE_API static UGameFeaturesSubsystem& Get();
 
 	UE_API static FSimpleMulticastDelegate OnGameFeaturePolicyPreInit;
 	UE_API static FSimpleMulticastDelegate OnGameFeaturePolicyPostInit;

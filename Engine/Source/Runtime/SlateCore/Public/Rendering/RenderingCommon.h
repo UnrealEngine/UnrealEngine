@@ -19,6 +19,8 @@
 
 #include "RenderingCommon.generated.h"
 
+class FCursorReply;
+class FReply;
 class FRHICommandListImmediate;
 class FRHIBuffer;
 class FRDGBuilder;
@@ -591,10 +593,7 @@ public:
 	 * 
 	 * @return FCursorReply::Unhandled() if the event is not handled; FCursorReply::Cursor() otherwise.
 	 */
-	virtual FCursorReply OnCursorQuery( const FGeometry& MyGeometry, const FPointerEvent& CursorEvent )
-	{
-		return FCursorReply::Unhandled();
-	}
+	SLATECORE_API virtual FCursorReply OnCursorQuery( const FGeometry& MyGeometry, const FPointerEvent& CursorEvent );
 
 	/**
 	 * After OnCursorQuery has specified a cursor type the system asks each widget under the mouse to map that cursor to a widget. This event is bubbled.
@@ -630,10 +629,7 @@ public:
 	 *
 	 * @return Whether the event was handled along with possible requests for the system to take action.
 	 */
-	virtual FReply OnMouseButtonDown( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent )
-	{
-		return FReply::Unhandled();
-	}
+	SLATECORE_API virtual FReply OnMouseButtonDown( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent );
 
 	/**
 	 * Called by Slate when a mouse button is released inside the viewport
@@ -643,10 +639,7 @@ public:
 	 *
 	 * @return Whether the event was handled along with possible requests for the system to take action.
 	 */
-	virtual FReply OnMouseButtonUp( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent )
-	{
-		return FReply::Unhandled();
-	}
+	SLATECORE_API virtual FReply OnMouseButtonUp( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent );
 
 
 	virtual void OnMouseEnter( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent )
@@ -667,10 +660,7 @@ public:
 	 *
 	 * @return Whether the event was handled along with possible requests for the system to take action.
 	 */
-	virtual FReply OnMouseMove( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent )
-	{
-		return FReply::Unhandled();
-	}
+	SLATECORE_API virtual FReply OnMouseMove( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent );
 
 	/**
 	 * Called by Slate when the mouse wheel is used inside the viewport
@@ -680,10 +670,7 @@ public:
 	 *
 	 * @return Whether the event was handled along with possible requests for the system to take action.
 	 */
-	virtual FReply OnMouseWheel( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent )
-	{
-		return FReply::Unhandled();
-	}
+	SLATECORE_API virtual FReply OnMouseWheel( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent );
 
 	/**
 	 * Called by Slate when the mouse wheel is used inside the viewport
@@ -693,10 +680,7 @@ public:
 	 *
 	 * @return Whether the event was handled along with possible requests for the system to take action.
 	 */
-	virtual FReply OnMouseButtonDoubleClick( const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent )
-	{
-		return FReply::Unhandled();
-	}
+	SLATECORE_API virtual FReply OnMouseButtonDoubleClick( const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent );
 
 	/**
 	 * Called by Slate when a key is pressed inside the viewport
@@ -706,10 +690,7 @@ public:
 	 *
 	 * @return Whether the event was handled along with possible requests for the system to take action.
 	 */
-	virtual FReply OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent )
-	{
-		return FReply::Unhandled();
-	}
+	SLATECORE_API virtual FReply OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent );
 
 	/**
 	 * Called by Slate when a key is released inside the viewport
@@ -719,10 +700,7 @@ public:
 	 *
 	 * @return Whether the event was handled along with possible requests for the system to take action.
 	 */
-	virtual FReply OnKeyUp( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent )
-	{
-		return FReply::Unhandled();
-	}
+	SLATECORE_API virtual FReply OnKeyUp( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent );
 
 	/**
 	 * Called when an analog value changes on a button that supports analog
@@ -731,10 +709,7 @@ public:
 	 * @param InAnalogInputEvent Analog input event
 	 * @return Returns whether the event was handled, along with other possible actions
 	 */
-	virtual FReply OnAnalogValueChanged( const FGeometry& MyGeometry, const FAnalogInputEvent& InAnalogInputEvent )
-	{
-		return FReply::Unhandled();
-	}
+	SLATECORE_API virtual FReply OnAnalogValueChanged( const FGeometry& MyGeometry, const FAnalogInputEvent& InAnalogInputEvent );
 
 	/**
 	 * Called by Slate when a character key is pressed while the viewport has focus
@@ -744,80 +719,56 @@ public:
 	 *
 	 * @return Whether the event was handled along with possible requests for the system to take action.
 	 */
-	virtual FReply OnKeyChar( const FGeometry& MyGeometry, const FCharacterEvent& InCharacterEvent )
-	{
-		return FReply::Unhandled();
-	}
+	SLATECORE_API virtual FReply OnKeyChar( const FGeometry& MyGeometry, const FCharacterEvent& InCharacterEvent );
 
 	/**
 	 * Called when the viewport gains keyboard focus.  
 	 *
 	 * @param InFocusEvent	Information about what caused the viewport to gain focus
 	 */
-	virtual FReply OnFocusReceived( const FFocusEvent& InFocusEvent )
-	{
-		return FReply::Unhandled();
-	}
+	SLATECORE_API virtual FReply OnFocusReceived( const FFocusEvent& InFocusEvent );
 
 	/**
 	 * Called when a touchpad touch is started (finger down)
 	 * 
 	 * @param ControllerEvent	The controller event generated
 	 */
-	virtual FReply OnTouchStarted( const FGeometry& MyGeometry, const FPointerEvent& InTouchEvent )
-	{
-		return FReply::Unhandled();
-	}
+	SLATECORE_API virtual FReply OnTouchStarted( const FGeometry& MyGeometry, const FPointerEvent& InTouchEvent );
 
 	/**
 	 * Called when a touchpad touch is moved  (finger moved)
 	 * 
 	 * @param ControllerEvent	The controller event generated
 	 */
-	virtual FReply OnTouchMoved( const FGeometry& MyGeometry, const FPointerEvent& InTouchEvent )
-	{
-		return FReply::Unhandled();
-	}
+	SLATECORE_API virtual FReply OnTouchMoved( const FGeometry& MyGeometry, const FPointerEvent& InTouchEvent );
 
 	/**
 	 * Called when a touchpad touch is ended (finger lifted)
 	 * 
 	 * @param ControllerEvent	The controller event generated
 	 */
-	virtual FReply OnTouchEnded( const FGeometry& MyGeometry, const FPointerEvent& InTouchEvent )
-	{
-		return FReply::Unhandled();
-	}
+	SLATECORE_API virtual FReply OnTouchEnded( const FGeometry& MyGeometry, const FPointerEvent& InTouchEvent );
 
 	/**
 	 * Called when a touchpad touch force changes, but may or may not have moved
 	 * 
 	 * @param ControllerEvent	The controller event generated
 	 */
-	virtual FReply OnTouchForceChanged( const FGeometry& MyGeometry, const FPointerEvent& InTouchEvent )
-	{
-		return FReply::Unhandled();
-	}
+	SLATECORE_API virtual FReply OnTouchForceChanged( const FGeometry& MyGeometry, const FPointerEvent& InTouchEvent );
 
 	/**
 	 * Called when a touchpad touch has first moved after initial press
 	 * 
 	 * @param ControllerEvent	The controller event generated
 	 */
-	virtual FReply OnTouchFirstMove( const FGeometry& MyGeometry, const FPointerEvent& InTouchEvent )
-	{
-		return FReply::Unhandled();
-	}
+	SLATECORE_API virtual FReply OnTouchFirstMove( const FGeometry& MyGeometry, const FPointerEvent& InTouchEvent );
 
 	/**
 	 * Called on a touchpad gesture event
 	 *
 	 * @param InGestureEvent	The touch event generated
 	 */
-	virtual FReply OnTouchGesture( const FGeometry& MyGeometry, const FPointerEvent& InGestureEvent )
-	{
-		return FReply::Unhandled();
-	}
+	SLATECORE_API virtual FReply OnTouchGesture( const FGeometry& MyGeometry, const FPointerEvent& InGestureEvent );
 	
 	/**
 	 * Called when motion is detected (controller or device)
@@ -825,10 +776,7 @@ public:
 	 * 
 	 * @param InMotionEvent	The motion event generated
 	 */
-	virtual FReply OnMotionDetected( const FGeometry& MyGeometry, const FMotionEvent& InMotionEvent )
-	{
-		return FReply::Unhandled();
-	}
+	SLATECORE_API virtual FReply OnMotionDetected( const FGeometry& MyGeometry, const FMotionEvent& InMotionEvent );
 
 	/**
 	 * Called to determine if we should render the focus brush.
@@ -895,10 +843,7 @@ public:
 	 *
 	 * @return FReply::Handled if the close event was consumed (and the window should remain open).
 	 */
-	virtual FReply OnRequestWindowClose()
-	{
-		return FReply::Unhandled();
-	}
+	SLATECORE_API virtual FReply OnRequestWindowClose();
 
 	/**
 	 * Called when the viewport has been requested to close.
@@ -918,10 +863,7 @@ public:
 	/**
 	 * Called when the viewports top level window is being Activated
 	 */
-	virtual FReply OnViewportActivated(const FWindowActivateEvent& InActivateEvent)
-	{
-		return FReply::Unhandled();
-	}
+	SLATECORE_API virtual FReply OnViewportActivated(const FWindowActivateEvent& InActivateEvent);
 
 	/**
 	 * Called when the viewports top level window is being Deactivated
