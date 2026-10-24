@@ -350,8 +350,8 @@ public:
 		FSequencerSelection& Selection = *Sequencer.GetViewModel()->GetSelection();
 		FSequencerSelectionPreview& SelectionPreview = Sequencer.GetSelectionPreview();
 		
-		// Intention: Unless user wants to add to selection (using shift), we should clear most selection items, like marked frames - not just keys.
-		if (!MouseEvent.IsShiftDown())
+		// Intention: Unless user wants to add to (shift) or subtract from (alt) the selection, we should clear most selection items, like marked frames - not just keys.
+		if (!MouseEvent.IsShiftDown() && PreviewState != ESelectionPreviewState::NotSelected)
 		{
 			// Viewport selection should remain so don't clear outliner (clearing outliner would cause external selection to be synced to Sequencer).
 			Selection.Empty(~ESelectionTypeFlags::Outliner);
@@ -374,13 +374,25 @@ public:
 		{
 			if (TSharedPtr<FViewModel> Model = Pair.Key.Pin())
 			{
+				const bool bSelect = Pair.Value == ESelectionPreviewState::Selected;
 				if (TViewModelPtr<IOutlinerExtension> OutlinerItem = CastViewModel<IOutlinerExtension>(Model))
 				{
-					Selection.Outliner.Select(OutlinerItem);
+					if (bSelect)
+					{
+						Selection.Outliner.Select(OutlinerItem);
+					}
+					else
+					{
+						Selection.Outliner.Deselect(OutlinerItem);
+					}
+				}
+				else if (bSelect)
+				{
+					Selection.TrackArea.Select(Model);
 				}
 				else
 				{
-					Selection.TrackArea.Select(Model);
+					Selection.TrackArea.Deselect(Model);
 				}
 			}
 		}
