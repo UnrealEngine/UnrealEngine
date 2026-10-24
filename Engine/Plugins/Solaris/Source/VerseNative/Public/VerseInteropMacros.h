@@ -15,9 +15,10 @@
 #include "UObject/VerseStringProperty.h"
 #include "VerseFunctionReport.h"
 #include "VerseRuntimeType.h"
-#include "VerseInteropStatics.h"
+#include "VerseInteropStatics.h" // IWYU pragma: keep
 #include "VerseVM/VVMVerseClass.h"
 #include "VerseVM/VVMVerseNativeTypeDesc.h" // IWYU pragma: keep
+#include "VerseScope.h" // IWYU pragma: keep
 
 #include <memory> // For `std::addressof`, needed to take the address of template instantiations of incomplete types
 #include <type_traits> // For `std::void_t`
