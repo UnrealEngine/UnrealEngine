@@ -671,6 +671,24 @@ void UWorldPartition::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCoo
 	if (CookEvent == UE::Cook::ECookEvent::PlatformCookDependencies && CookContext.IsCooking())
 	{
 		FARFilter Filter = FExternalObjectAndActorDependencyGatherer::GetQueryFilter(GetPackage()->GetFName());
+
+		// Injected external content (external data layers, content bundles) keeps this level's actors under its own mount point, outside the folders the filter covers.
+		// Every registered content bundle injects a container into every world, so empty bundle containers are not recorded.
+		TArray<FString> ExternalContentPaths;
+		ForEachActorDescContainerInstance([&ExternalContentPaths](const UActorDescContainerInstance* InActorDescContainerInstance)
+		{
+			if (InActorDescContainerInstance->HasExternalContent() && (InActorDescContainerInstance->GetExternalDataLayerAsset() || !InActorDescContainerInstance->IsEmpty()))
+			{
+				ExternalContentPaths.Add(InActorDescContainerInstance->GetExternalActorPath());
+				ExternalContentPaths.Add(InActorDescContainerInstance->GetExternalObjectPath());
+			}
+		});
+		ExternalContentPaths.Sort();
+		for (const FString& ExternalContentPath : ExternalContentPaths)
+		{
+			Filter.PackagePaths.AddUnique(FName(ExternalContentPath));
+		}
+
 		CookContext.AddLoadBuildDependency(UE::Cook::FCookDependency::AssetRegistryQuery(MoveTemp(Filter)));
 	}
 }
