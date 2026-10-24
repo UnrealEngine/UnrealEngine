@@ -48,20 +48,20 @@ ENTRYPOINT dotnet Jupiter.dll
 
 # add some useful debug tooling
 FROM unreal-cloud-ddc-base AS unreal-cloud-ddc
-RUN apt-get update &&\ 
-    apt-get install curl unzip procps -y &&\
+RUN apt-get update &&\
+    apt-get install wget unzip procps -y &&\
     rm -rf /var/lib/apt/lists/* &&\
-    curl -sSL https://aka.ms/getvsdbgsh | /bin/sh /dev/stdin -v latest -l /vsdbg
+    wget -qO- https://aka.ms/getvsdbgsh | /bin/sh /dev/stdin -v latest -l /vsdbg
 ENTRYPOINT dotnet Jupiter.dll
 
 FROM unreal-cloud-ddc-base AS unreal-cloud-ddc-datadog
 # Add the debugger from the normal UnrealCloudDDC build
-RUN apt-get update &&\ 
-    apt-get install curl unzip procps -y &&\
+RUN apt-get update &&\
+    apt-get install wget unzip procps -y &&\
     rm -rf /var/lib/apt/lists/* &&\
-    curl -sSL https://aka.ms/getvsdbgsh | /bin/sh /dev/stdin -v latest -l /vsdbg
+    wget -qO- https://aka.ms/getvsdbgsh | /bin/sh /dev/stdin -v latest -l /vsdbg
 # Add the datadog tracer
-RUN curl -LO https://github.com/DataDog/dd-trace-dotnet/releases/download/v3.34.0/datadog-dotnet-apm_3.34.0_amd64.deb
+RUN wget -q https://github.com/DataDog/dd-trace-dotnet/releases/download/v3.34.0/datadog-dotnet-apm_3.34.0_amd64.deb
 RUN dpkg -i ./datadog-dotnet-apm_3.34.0_amd64.deb
 RUN /opt/datadog/createLogPath.sh
 
