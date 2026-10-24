@@ -15,6 +15,7 @@
 #include "AssetRegistryConsoleCommands.h"
 #include "AssetRegistryImpl.h"
 #include "AssetRegistryPrivate.h"
+#include "AssetRegistryTagFixupCache.h"
 #include "Async/Async.h"
 #include "Async/ParallelFor.h"
 #include "AutoRTFM.h"
@@ -5350,6 +5351,7 @@ Impl::EGatherStatus FAssetRegistryImpl::TickGatherer(Impl::FTickContext& TickCon
 		}
 
 		ConditionalRetryGatherAssetsForGameThread(TickContext);
+		PromoteResolvableGameThreadResults(TickContext);
 
 #if WITH_EDITOR
 		// For projects with millions of assets, growing the registry State hash tables from empty during
@@ -5688,6 +5690,82 @@ void FAssetRegistryImpl::ConditionalRetryGatherAssetsForGameThread(Impl::FTickCo
 		}
 		BackgroundResults.AssetsForGameThread.Empty();
 	}
+}
+
+void FAssetRegistryImpl::PromoteResolvableGameThreadResults(Impl::FTickContext& TickContext)
+{
+#if WITH_EDITOR
+	if (TickContext.bIsInGameThread
+		|| (BackgroundResults.AssetsForGameThread.IsEmpty() && BackgroundResults.DependenciesForGameThread.IsEmpty()))
+	{
+		return;
+	}
+	// The classes these packages wait on tend to load infrequently, so there is no need to check every tick
+	constexpr double PromotionPeriodSeconds = 1.0;
+	const double CurrentTime = FPlatformTime::Seconds();
+	if (CurrentTime - LastGameThreadResultsPromotionTime < PromotionPeriodSeconds)
+	{
+		return;
+	}
+	LastGameThreadResultsPromotionTime = CurrentTime;
+	TRACE_CPUPROFILER_EVENT_SCOPE(PromoteResolvableGameThreadResults);
+
+	// A package stays on the game thread if any of its assets with tags still needs the game thread for its fixups (see TryPostLoadAssetRegistryTags).
+	// Classes that cannot be resolved are only checked once per pass.
+	// All assets in a package are promoted as a whole since a package's assets must be processed in the same pass as its dependency data.
+	// DependencyData provides the version information TryPostLoadAssetRegistryTags requires, so we must process all assets on the same thread as where the
+	// DependencyData ends up. As such, we reschedule promoted packages if we see an asset from that package is blocked.
+	// Packages with assets the game thread has deferred are blocked too: their DependencyData stays in DependenciesForGameThread
+	// for the game thread's retry of those assets (see TickGatherPackage).
+	UE::AssetRegistry::Private::FTagFixupClassCache& ClassCache = UE::AssetRegistry::Private::FTagFixupClassCache::Get();
+	TSet<FTopLevelAssetPath> UnresolvedClasses;
+	TSet<FName> BlockedPackages;
+	TSet<FName> PromotedPackages;
+	for (auto It = BackgroundResults.AssetsForGameThread.CreateIterator(); It; ++It)
+	{
+		const FName PackageName = It->Key;
+		const FAssetData& AssetData = *It->Value;
+		bool bBlocked = BlockedPackages.Contains(PackageName);
+		if (!bBlocked && DeferredAssetsForGameThread.Contains(PackageName))
+		{
+			BlockedPackages.Add(PackageName);
+			bBlocked = true;
+		}
+		if (!bBlocked && AssetData.TagsAndValues.Num() > 0
+			&& (UnresolvedClasses.Contains(AssetData.AssetClassPath) || !ClassCache.FindOrResolve(AssetData.AssetClassPath)))
+		{
+			UnresolvedClasses.Add(AssetData.AssetClassPath);
+			BlockedPackages.Add(PackageName);
+			bBlocked = true;
+		}
+		if (!bBlocked)
+		{
+			BackgroundResults.Assets.Add(PackageName, MoveTemp(It->Value));
+			It.RemoveCurrent();
+			PromotedPackages.Add(PackageName);
+		}
+	}
+	for (FName PackageName : BlockedPackages)
+	{
+		if (PromotedPackages.Contains(PackageName))
+		{
+			for (auto It = BackgroundResults.Assets.CreateKeyIterator(PackageName); It; ++It)
+			{
+				BackgroundResults.AssetsForGameThread.Add(PackageName, MoveTemp(It.Value()));
+				It.RemoveCurrent();
+			}
+		}
+	}
+	for (auto It = BackgroundResults.DependenciesForGameThread.CreateIterator(); It; ++It)
+	{
+		// A package can have deferred assets and no assets left in AssetsForGameThread, so check DeferredAssetsForGameThread here too
+		if (!BlockedPackages.Contains(It->Key) && !DeferredAssetsForGameThread.Contains(It->Key))
+		{
+			BackgroundResults.Dependencies.Add(It->Key, MoveTemp(It->Value));
+			It.RemoveCurrent();
+		}
+	}
+#endif
 }
 
 void FAssetRegistryImpl::ConditionalClearGameThreadRequestedClasses(Impl::FTickContext& TickContext)
@@ -7671,6 +7749,17 @@ bool FAssetRegistryImpl::TryPostLoadAssetRegistryTags(FAssetData* AssetData,
 	}
 
 	// Slow legacy path below.
+
+	// The legacy fixups only need per-class data. When that is available (assets of loaded native classes), run them here on any thread.
+	// This is equivalent to the gamethread-only, reflection based path below.
+	if (TSharedPtr<const UE::AssetRegistry::Private::FTagFixupClassData> ClassData =
+		UE::AssetRegistry::Private::FTagFixupClassCache::Get().FindOrResolve(AssetData->AssetClassPath))
+	{
+		RunClassUpgraders(ClassData->ClassUpgraders);
+		UE::AssetRegistry::ApplySearchablePropertyTagFixups(ClassData->PropertyFixups, Context);
+		UE::AssetRegistry::Impl::ApplyPostLoadTagsToModify(AssetData, TagsToModify);
+		return true;
+	}
 
 	// Since the reflection-based fixup needs the game thread if we are on the gather thread defer 
 	// the remaining work (unless we are forcing completion e.g. gathering as part of WaitForCompletion)

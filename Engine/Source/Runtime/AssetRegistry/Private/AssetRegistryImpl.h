@@ -306,6 +306,12 @@ public:
 	 * retry all assets in AssetsForGameThread by moving them to the any-thread Assets queue.
 	 */
 	void ConditionalRetryGatherAssetsForGameThread(Impl::FTickContext& TickContext);
+	/**
+	 * If TickContext is on a background thread, move the packages in AssetsForGameThread and DependenciesForGameThread
+	 * whose legacy tag fixups no longer need the game thread (see FTagFixupClassCache) to the any-thread queues. The
+	 * gatherer routes such packages to the game thread when their classes are not yet loaded. Rate limited.
+	 */
+	void PromoteResolvableGameThreadResults(Impl::FTickContext& TickContext);
 	/** Clear GameThreadRequestedClasses if AssetsForGameThread is empty. */
 	void ConditionalClearGameThreadRequestedClasses(Impl::FTickContext& TickContext);
 	/** Add a class to GameThreadRequestedClasses and set the sentry flag to request processing. */
@@ -648,6 +654,10 @@ private:
 	/** Sentry values read by gamethread and gatherthread to performantly coordinate on GameThreadRequestedClasses. */
 	std::atomic<bool> bGameThreadRequestedClassesShouldRetry{ false };
 	std::atomic<bool> bGameThreadRequestedClassesShouldProcess{ false };
+#if WITH_EDITOR
+	/** Time of the last PromoteResolvableGameThreadResults pass. */
+	double LastGameThreadResultsPromotionTime = 0.;
+#endif
 
 #if !NO_LOGGING
 	/** Memory profiling information: How much memory is being used by the tags for each class. */
