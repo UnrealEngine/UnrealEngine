@@ -65,8 +65,14 @@ Ones<epic_internal>()<computes><predicts>:vector3 =
 
 @doc("Makes a `vector3` by inverting the `SurfaceNormal` component of `Direction`.")
 ReflectVector<public>(Direction:vector3, SurfaceNormal:vector3)<reads><predicts>:vector3=
-    Normal := SurfaceNormal.MakeUnitVector()
-    Direction - 2 * DotProduct(Direction, Normal) * Normal
+    # Direction - 2 * DotProduct(Direction, Normal) * Normal with Normal = SurfaceNormal.MakeUnitVector(), without
+    # building the unit normal, the scaled normal and the difference as vectors: same arithmetic, same order.
+    L := Sqrt(SurfaceNormal.Forward * SurfaceNormal.Forward + SurfaceNormal.Left * SurfaceNormal.Left + SurfaceNormal.Up * SurfaceNormal.Up)
+    UF := SurfaceNormal.Forward / L
+    UL := SurfaceNormal.Left / L
+    UU := SurfaceNormal.Up / L
+    S := 2.0 * (Direction.Forward * UF + Direction.Left * UL + Direction.Up * UU)
+    vector3{Forward := Direction.Forward - S * UF, Left := Direction.Left - S * UL, Up := Direction.Up - S * UU}
     
 @doc("Returns the dot product of `V1` and `V2`.")
 DotProduct<public>(V1:vector3, V2:vector3)<predicts><reads>:float=
@@ -83,19 +89,33 @@ CrossProduct<public>(V1:vector3, V2:vector3)<predicts><reads>:vector3=
 
 @doc("Returns the Euclidean distance between `V1` and `V2`.")
 Distance<public>(V1:vector3, V2:vector3)<reads><predicts>:float=
-    (V2 - V1).Length()
+    # (V2 - V1).Length() without building V2 - V1: same arithmetic, same order.
+    DF := V2.Forward - V1.Forward
+    DL := V2.Left - V1.Left
+    DU := V2.Up - V1.Up
+    Sqrt(DF * DF + DL * DL + DU * DU)
 
 @doc("Returns the squared Euclidean distance between `V1` and `V2`.")
 DistanceSquared<public>(V1:vector3, V2:vector3)<reads><predicts>:float=
-    (V2 - V1).LengthSquared()
+    # (V2 - V1).LengthSquared() without building V2 - V1: same arithmetic, same order.
+    DF := V2.Forward - V1.Forward
+    DL := V2.Left - V1.Left
+    DU := V2.Up - V1.Up
+    DF * DF + DL * DL + DU * DU
 
 @doc("Returns the 2-D Euclidean distance between `V1` and `V2` by ignoring the difference in `Up`.")
 DistanceForwardLeft<public>(V1:vector3, V2:vector3)<reads><predicts>:float=
-    (V2 - V1).LengthForwardLeft()
+    # (V2 - V1).LengthForwardLeft() without building V2 - V1: same arithmetic, same order.
+    DF := V2.Forward - V1.Forward
+    DL := V2.Left - V1.Left
+    Sqrt(DF * DF + DL * DL)
 
 @doc("Returns the squared 2-D Euclidean distance between `V1` and `V2` by ignoring their difference in `Up`.")
 DistanceSquaredForwardLeft<public>(V1:vector3, V2:vector3)<reads><predicts>:float=
-    (V2 - V1).LengthSquaredForwardLeft()
+    # (V2 - V1).LengthSquaredForwardLeft() without building V2 - V1: same arithmetic, same order.
+    DF := V2.Forward - V1.Forward
+    DL := V2.Left - V1.Left
+    DF * DF + DL * DL
 
 @doc("Makes a unit length `vector3` pointing in the same direction of `V`.")
 (V:vector3).MakeUnitVector<public>()<predicts><reads>:vector3=
@@ -166,7 +186,10 @@ operator'/'<public>(Left:vector3, Right:vector3)<computes><predicts>:vector3 =
 @doc("Returns `V` if all components are finite.\n{
      }Fails if any of the components are not finite.")
 (V:vector3).IsFinite<public>()<decides><computes><predicts>:vector3 =
-    vector3{Forward:=V.Forward.IsFinite[], Left:=V.Left.IsFinite[], Up:=V.Up.IsFinite[]}
+    # X - X is 0.0 for every finite X and NaN for +-Inf and NaN, so one comparison checks all three components,
+    # and V is returned as it is instead of being rebuilt.
+    (V.Forward - V.Forward) + (V.Left - V.Left) + (V.Up - V.Up) = 0.0
+    V
 
 # JIRA: FORT-576882
 #TODO: consider what happens with Inf and NaN.
