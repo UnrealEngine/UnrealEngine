@@ -123,9 +123,10 @@ static class UhtCodeGeneratorPartial
 
 			// Lifetime wrappers live in the statics struct, which the partial befriends, so they can reach a non-public constructor or destructor.
 			// The BeginDestroy and GetLifetimeReplicatedProps wrappers are declared in GENERATED_BODY instead, see AppendPartialDecl.
+			// The memory always holds exactly the partial, so the destructor call is qualified, which keeps clang from warning about partials with virtual functions.
 			string partialFullName = $"{partial.Namespace.FullSourceName}{partial.SourceName}";
 			builder.Append($"\tstatic void ConstructPartial(void* Memory) {{ new(Memory) {partialFullName}(); }}\r\n");
-			builder.Append($"\tstatic void DestructPartial(void* Memory) {{ (({partialFullName}*)Memory)->~{partial.SourceName}(); }}\r\n");
+			builder.Append($"\tstatic void DestructPartial(void* Memory) {{ (({partialFullName}*)Memory)->{partialFullName}::~{partial.SourceName}(); }}\r\n");
 			bool hasBeginDestroy = partial.HasBeginDestroyInHierarchy;
 			bool hasGetLifetimeReplicatedProps = partial.HasGetLifetimeReplicatedPropsInHierarchy;
 
