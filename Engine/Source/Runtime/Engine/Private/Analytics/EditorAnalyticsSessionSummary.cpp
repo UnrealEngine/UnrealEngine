@@ -18,6 +18,9 @@
 #include "HAL/PlatformMemory.h"
 #include "Interfaces/IAnalyticsPropertyStore.h"
 #include "Editor/IEditorMiscProvider.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#include "ParseExecCommands.h"
 #include "ProfilingDebugging/StallDetector.h"
 #include "ShaderCompiler.h"
 #include "UObject/Package.h"
@@ -34,6 +37,12 @@ namespace EditorAnalyticsProperties
 	static const TAnalyticsProperty<bool>    IsInVRMode             = TEXT("IsInVRMode");
 	static const TAnalyticsProperty<bool>    IsUnattended           = TEXT("IsUnattended");
 	static const TAnalyticsProperty<uint32>  DirtyPackageCount      = TEXT("DirtyPackageCount");
+
+	// Command-line switches used by scripted launches.
+	static const TAnalyticsProperty<bool>    HasPythonCommandLine   = TEXT("HasPythonCommandLine"); // -ExecutePythonScript, or a "py" command in -ExecCmds.
+	static const TAnalyticsProperty<bool>    HasRenderOffscreen     = TEXT("HasRenderOffscreen");
+	static const TAnalyticsProperty<bool>    HasAbsLog              = TEXT("HasAbsLog");
+	static const TAnalyticsProperty<bool>    HasMCPStartServer      = TEXT("HasMCPStartServer"); // -ModelContextProtocolStartServer, the deprecated -StartModelContextProtocolServer, or a "ModelContextProtocol.StartServer" command in -ExecCmds.
 
 	static const TAnalyticsProperty<uint32>  TotalStallCount        = TEXT("TotalStallCount");
 	static const TAnalyticsProperty<uint32>  TotalStallReported     = TEXT("TotalStallReported");
@@ -53,6 +62,48 @@ namespace EditorAnalyticsProperties
 	static const TAnalyticsProperty<uint64> MemoryUsedVirtual		= TEXT("MemoryUsedVirtual");
 	static const TAnalyticsProperty<uint64> MemoryPeakUsedPhysical	= TEXT("MemoryPeakUsedPhysical");
 	static const TAnalyticsProperty<uint64> MemoryPeakUsedVirtual	= TEXT("MemoryPeakUsedVirtual");
+}
+
+namespace EditorAnalyticsCommandLine
+{
+	static bool HasExecCommand(const TCHAR* CommandName)
+	{
+		for (const FString& Command : ParseExecCommands::ParseExecCmdsFromCommandLine(TEXT("ExecCmds")))
+		{
+			const TCHAR* CommandStream = *Command;
+			if (FParse::Command(&CommandStream, CommandName, /*bParseMightTriggerExecution*/false))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	static bool HasPythonCommandLine()
+	{
+		FString ScriptCommand;
+		return FParse::Value(FCommandLine::Get(), TEXT("ExecutePythonScript="), ScriptCommand)
+			|| HasExecCommand(TEXT("PY"));
+	}
+
+	static bool HasRenderOffscreen()
+	{
+		return FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen"));
+	}
+
+	static bool HasAbsLog()
+	{
+		FString AbsLogPath;
+		return FParse::Value(FCommandLine::Get(), TEXT("ABSLOG="), AbsLogPath);
+	}
+
+	static bool HasModelContextProtocolStartServer()
+	{
+		return FParse::Param(FCommandLine::Get(), TEXT("ModelContextProtocolStartServer"))
+			|| FParse::Param(FCommandLine::Get(), TEXT("StartModelContextProtocolServer"))
+			|| HasExecCommand(TEXT("ModelContextProtocol.StartServer"));
+	}
 }
 
 namespace EditorAnalyticsCVars
@@ -77,6 +128,10 @@ FEditorAnalyticsSessionSummary::FEditorAnalyticsSessionSummary(TSharedPtr<IAnaly
 	EditorAnalyticsProperties::IsInPIE.Set(GetStore(), GetEditorMiscProvider() ? GetEditorMiscProvider()->IsInPIE() : false);
 	EditorAnalyticsProperties::IsUnattended.Set(GetStore(), FApp::IsUnattended());
 	EditorAnalyticsProperties::DirtyPackageCount.Set(GetStore(), 0);
+	EditorAnalyticsProperties::HasPythonCommandLine.Set(GetStore(), EditorAnalyticsCommandLine::HasPythonCommandLine());
+	EditorAnalyticsProperties::HasRenderOffscreen.Set(GetStore(), EditorAnalyticsCommandLine::HasRenderOffscreen());
+	EditorAnalyticsProperties::HasAbsLog.Set(GetStore(), EditorAnalyticsCommandLine::HasAbsLog());
+	EditorAnalyticsProperties::HasMCPStartServer.Set(GetStore(), EditorAnalyticsCommandLine::HasModelContextProtocolStartServer());
 
 	EditorAnalyticsProperties::TopStallName.Set(GetStore(), TEXT(""), /*Capacity*/128);
 	EditorAnalyticsProperties::TopStallBudgetSeconds.Set(GetStore(), 0.0);
@@ -93,7 +148,8 @@ FEditorAnalyticsSessionSummary::FEditorAnalyticsSessionSummary(TSharedPtr<IAnaly
 	//    - V5 -> Added CPUInfo to the base class (EngineAnalyticsSessionSummary)
 	//    - V6 -> Added shader compilation statistics.
 	//    - V7 -> Added current and peak physical/virtual memory stats.
-	EditorAnalyticsProperties::SummaryEventVersion.Set(GetStore(), 7);
+	//    - V8 -> Added HasPythonCommandLine, HasRenderOffscreen, HasAbsLog and HasMCPStartServer.
+	EditorAnalyticsProperties::SummaryEventVersion.Set(GetStore(), 8);
 
 	EditorAnalyticsProperties::ShadersCompiled.Set(GetStore(), 0);
 	EditorAnalyticsProperties::ShaderDDCMisses.Set(GetStore(), 0);
