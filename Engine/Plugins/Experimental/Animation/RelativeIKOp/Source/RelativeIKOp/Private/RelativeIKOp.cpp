@@ -1024,18 +1024,26 @@ void FIKRetargetRelativeIKOp::PreupdatePins(
 
 void FIKRetargetRelativeIKOp::ApplyEdgeWeights(const FRelativeBodyGraphData& GraphData)
 {
+	const double PinConfWeight = (!bUseBakedData) ? Settings.PinBoundsConfidence : 1.0;
 	for (int32 ActiveEdgeIdx : NodeTargetContainer.GetActiveEdges())
 	{
 		const int32 EdgeIdx = NodeTargetContainer.GetEdgeIdx(ActiveEdgeIdx);
 		
-		int32 NodeIdxA = GraphData.EdgeNodes[2*EdgeIdx+0].NodeIndex;
-		int32 NodeIdxB = GraphData.EdgeNodes[2*EdgeIdx+1].NodeIndex;
+		const int32 NodeIdxA = GraphData.EdgeNodes[2*EdgeIdx+0].NodeIndex;
+		const int32 NodeIdxB = GraphData.EdgeNodes[2*EdgeIdx+1].NodeIndex;
 		
+		const int32 PinIdxA = NodePinIndex[NodeIdxA];
+		const int32 PinIdxB = NodePinIndex[NodeIdxB];
+		
+		const bool bUseConfA = (PinIdxA != INDEX_NONE) ? PinBoneData[PinIdxA].bUsingBounds : false;
+		const bool bUseConfB = (PinIdxB != INDEX_NONE) ? PinBoneData[PinIdxB].bUsingBounds : false;
+		
+		const double ConfidenceWeight = (bUseConfA || bUseConfB) ? PinConfWeight : 1.0;
 		const double NodeWeightA = NodeFrameData[NodeIdxA].Weight;
 		const double NodeWeightB = NodeFrameData[NodeIdxB].Weight;
 		const double EdgeWeight = (EdgeFrameData.Num() > 0) ? EdgeFrameData[EdgeIdx].Weight : 1.0;
 		
-		const double WeightMultiplier = EdgeWeight * sqrt(NodeWeightA * NodeWeightB);
+		const double WeightMultiplier = EdgeWeight * sqrt(NodeWeightA * NodeWeightB) * ConfidenceWeight;
 		FrameBoneConstraints[2*ActiveEdgeIdx+0].Weight *= WeightMultiplier;
 		FrameBoneConstraints[2*ActiveEdgeIdx+1].Weight *= WeightMultiplier;
 	}
@@ -2126,6 +2134,7 @@ void FIKRetargetRelativeIKOp::UpdateAttachPinData(const USkeletalMeshComponent& 
 		PinBoneData[PinIdx].ScaleMode = Settings.PinPropBones[SettingsIdx].ScaleMode;
 		PinBoneData[PinIdx].AttachScale = Settings.PinPropBones[SettingsIdx].AttachScale;
 		PinBoneData[PinIdx].bPhysAssetVolume = false;
+		PinBoneData[PinIdx].bUsingBounds = false;
 		
 		// TODO: Also a hack to assume scales are same, but probably fine for our cases
 		const FTransform SourceTfm = SourceMeshComponent.GetBoneTransform(PinBoneData[PinIdx].SourceBoneIndex, FTransform::Identity);
@@ -2196,6 +2205,7 @@ void FIKRetargetRelativeIKOp::UpdateAttachPinData(const USkeletalMeshComponent& 
 					Bounds.BoxExtent * RelativeTfm.GetScale3D()
 				};
 				
+				PinBoneData[PinIdx].bUsingBounds = true;
 				PinNodeVolumes.AddNodeElem(BoundVol);
 				if (!bFoundShape)
 				{
@@ -2266,6 +2276,7 @@ void FIKRetargetRelativeIKOp::UpdateAttachPinData(const USkeletalMeshComponent& 
 					Bounds.BoxExtent * RelativeTfm.GetScale3D()
 				};
 			
+				PinBoneData[PinIdx].bUsingBounds = true;
 				PinNodeVolumes.AddNodeElem(BoundVol);
 				if (!bFoundShape)
 				{
@@ -2283,6 +2294,7 @@ void FIKRetargetRelativeIKOp::UpdateAttachPinData(const USkeletalMeshComponent& 
 				Bounds.BoxExtent * RelativeTfm.GetScale3D()
 			};
 			
+			PinBoneData[PinIdx].bUsingBounds = true;
 			PinNodeVolumes.AddNodeElem(BoundVol);
 		}
 	}

@@ -104,6 +104,10 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Attach Bones", meta=(ReinitializeOnEdit, TitleProperty="BoneName"))
 	TArray<FPinExtraBone> PinExtraBones;
 	
+	// Confidence weighting on static/fallback bounds for all pin relationships
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Attach Bones", meta=(ClampMin = "0", ClampMax = "1"))
+	float PinBoundsConfidence = 1.0f; 
+	
 	// Ground plane constraint weight
 	UPROPERTY(Transient, EditAnywhere, BlueprintReadWrite, Category = "Ground Plane", meta=(ClampMin = "0", ClampMax = "1"))
 	double GroundConstraintWeight = 1.0;

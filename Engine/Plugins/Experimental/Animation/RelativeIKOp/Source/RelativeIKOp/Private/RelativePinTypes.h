@@ -108,4 +108,5 @@ struct FRelativePinBoneData
 	bool bIsForceFixed = false;
 	bool bIntersectPin = false;
 	bool bPhysAssetVolume = false;
+	bool bUsingBounds = false;
 };
