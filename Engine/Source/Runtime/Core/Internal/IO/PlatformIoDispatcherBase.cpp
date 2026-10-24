@@ -188,7 +188,7 @@ FIoFileBlockRequest* FIoQueue::GetByOffset(FPrioQueue& PrioQueue, bool bDequeue)
 		if (GIoDispatcherRequestLatencyCircuitBreakerMS > 0)
 		{
 			// If our oldest request has been unserviced for too long, grab that instead of the next sequential read
-			const uint64 ThresholdCycles = FPlatformTime::SecondsToCycles64(GIoDispatcherRequestLatencyCircuitBreakerMS * 1000.0);
+			const uint64 ThresholdCycles = FPlatformTime::SecondsToCycles64(GIoDispatcherRequestLatencyCircuitBreakerMS / 1000.0);
 			bHeadRequestTooOld = (FPlatformTime::Cycles64() - PrioQueue.BySequence.PeekHead()->TimeCreated) >= ThresholdCycles;
 		}
 
