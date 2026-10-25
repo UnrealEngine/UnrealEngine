@@ -31,10 +31,7 @@ public:
 	 *
 	 * @return Returns singleton instance, loading the module on demand if needed
 	 */
-	static inline FAnalyticsET& Get()
-	{
-		return FModuleManager::LoadModuleChecked< FAnalyticsET >( "AnalyticsET" );
-	}
+	ANALYTICSET_API static FAnalyticsET& Get();
 
 	//--------------------------------------------------------------------------
 	// Configuration functionality

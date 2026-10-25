@@ -22,6 +22,7 @@
 #include "Settings/EditorStyleSettings.h"
 #include "ViewModels/NiagaraParameterPanelViewModel.h"
 #include "Misc/MessageDialog.h"
+#include "NiagaraScript.h"
 #include "Widgets/SNiagaraParameterName.h"
 #include "Widgets/SNiagaraParameterMenu.h"
 #include "Widgets/SToolTip.h"
@@ -677,6 +678,11 @@ TSharedPtr<SWidget> FNiagaraParameterDragOperation::GetDefaultDecorator() const
 EVisibility FNiagaraParameterDragOperation::IsTextVisible() const
 {
 	return CurrentHoverText.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible;
+}
+
+FNiagaraScriptDragOperation::FNiagaraScriptDragOperation(UNiagaraScript* InPayloadScript, const FGuid& InVersion, const FText& InFriendlyName)
+	: Script(InPayloadScript), Version(InVersion), FriendlyName(InFriendlyName)
+{
 }
 
 //////////////////////////////////////////////////////////////////////////

@@ -33,5 +33,5 @@ public:
 	AIMODULE_API virtual TStatId GetStatId() const override;
 	// FTickableGameObject end
 
-	UWorld* GetWorldFast() const { return AISystem ? AISystem->GetOuterWorld() : GetOuter()->GetWorld(); }
+	AIMODULE_API UWorld* GetWorldFast() const;
 };

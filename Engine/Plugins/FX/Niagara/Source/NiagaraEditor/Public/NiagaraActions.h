@@ -14,6 +14,7 @@
 
 class UToolMenu;
 class UGraphNodeContextMenuContext;
+class UNiagaraScript;
 
 
 UENUM()
@@ -379,10 +380,7 @@ class FNiagaraScriptDragOperation : public FDecoratedDragDropOp
 public:
 	DRAG_DROP_OPERATOR_TYPE(FNiagaraScriptDragOperation, FDecoratedDragDropOp)
 
-		FNiagaraScriptDragOperation(UNiagaraScript* InPayloadScript, const FGuid& InVersion, const FText& InFriendlyName)
-		: Script(InPayloadScript), Version(InVersion), FriendlyName(InFriendlyName)
-	{
-	}
+		NIAGARAEDITOR_API FNiagaraScriptDragOperation(UNiagaraScript* InPayloadScript, const FGuid& InVersion, const FText& InFriendlyName);
 
 	TWeakObjectPtr<UNiagaraScript> Script;
 	FGuid Version;

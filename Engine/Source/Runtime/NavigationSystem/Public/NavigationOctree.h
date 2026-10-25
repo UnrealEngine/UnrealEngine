@@ -153,31 +153,13 @@ public:
 	 * Adds an element to the octree.
 	 * @param Element - The element to add.
 	 */
-	inline void AddElement(const FNavigationOctreeElement& Element)
-	{
-		LLM_SCOPE_BYTAG(NavigationOctree);
-
-		DEC_MEMORY_STAT_BY(STAT_NavigationMemory, OctreeSizeBytes);
-		DEC_MEMORY_STAT_BY(STAT_Navigation_CollisionTreeMemory, OctreeSizeBytes);
-		TOctree2<FNavigationOctreeElement, FNavigationOctreeSemantics>::AddElement(Element);
-		OctreeSizeBytes = GetSizeBytes();
-		INC_MEMORY_STAT_BY(STAT_NavigationMemory, OctreeSizeBytes);
-		INC_MEMORY_STAT_BY(STAT_Navigation_CollisionTreeMemory, OctreeSizeBytes);
-	}
+	NAVIGATIONSYSTEM_API void AddElement(const FNavigationOctreeElement& Element);
 
 	/**
 	 * Removes an element from the octree.
 	 * @param ElementId - The element to remove from the octree.
 	 */
-	inline void RemoveElement(FOctreeElementId2 ElementId)
-	{
-		DEC_MEMORY_STAT_BY(STAT_NavigationMemory, OctreeSizeBytes);
-		DEC_MEMORY_STAT_BY(STAT_Navigation_CollisionTreeMemory, OctreeSizeBytes);
-		TOctree2<FNavigationOctreeElement, FNavigationOctreeSemantics>::RemoveElement(ElementId);
-		OctreeSizeBytes = GetSizeBytes();
-		INC_MEMORY_STAT_BY(STAT_NavigationMemory, OctreeSizeBytes);
-		INC_MEMORY_STAT_BY(STAT_Navigation_CollisionTreeMemory, OctreeSizeBytes);
-	}
+	NAVIGATIONSYSTEM_API void RemoveElement(FOctreeElementId2 ElementId);
 
 	NAVIGATIONSYSTEM_API FNavigationOctree(const FVector& Origin, FVector::FReal Radius);
 	NAVIGATIONSYSTEM_API virtual ~FNavigationOctree();

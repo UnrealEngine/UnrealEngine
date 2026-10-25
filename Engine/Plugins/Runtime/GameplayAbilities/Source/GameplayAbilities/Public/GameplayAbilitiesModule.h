@@ -21,21 +21,14 @@ public:
 	 *
 	 * @return Returns singleton instance, loading the module on demand if needed
 	 */
-	static inline IGameplayAbilitiesModule& Get()
-	{
-		static IGameplayAbilitiesModule& Singleton = FModuleManager::LoadModuleChecked< IGameplayAbilitiesModule >("GameplayAbilities");
-		return Singleton;
-	}
+	GAMEPLAYABILITIES_API static IGameplayAbilitiesModule& Get();
 
 	/**
 	 * Checks to see if this module is loaded and ready.  It is only valid to call Get() if IsAvailable() returns true.
 	 *
 	 * @return True if the module is loaded and ready to use
 	 */
-	static inline bool IsAvailable()
-	{
-		return FModuleManager::Get().IsModuleLoaded( "GameplayAbilities" );
-	}
+	GAMEPLAYABILITIES_API static bool IsAvailable();
 
 	virtual class UAbilitySystemGlobals* GetAbilitySystemGlobals() = 0;
 

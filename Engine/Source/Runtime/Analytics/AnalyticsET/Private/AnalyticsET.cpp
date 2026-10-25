@@ -25,6 +25,11 @@ void FAnalyticsET::ShutdownModule()
 #endif
 }
 
+FAnalyticsET& FAnalyticsET::Get()
+{
+	return FModuleManager::LoadModuleChecked< FAnalyticsET >( "AnalyticsET" );
+}
+
 TSharedPtr<IAnalyticsProvider> FAnalyticsET::CreateAnalyticsProvider(const FAnalyticsProviderConfigurationDelegate& GetConfigValue) const
 {
 	return CreateAnalyticsProviderET(GetConfigValue);

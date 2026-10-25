@@ -3226,3 +3226,33 @@ int32 IInterpolationIndexProvider::GetPerBoneInterpolationIndex(int32 BoneIndex,
 {
 	return GetPerBoneInterpolationIndex(RequiredBones.MakeCompactPoseIndex(FMeshPoseBoneIndex(BoneIndex)), RequiredBones, Data);
 }
+
+const USkeleton* FBoneContainerRetargetBoneTransformContext::GetSkeleton(bool bEvenIfUnreachable) const
+{
+	return BoneContainer.GetSkeletonAsset(bEvenIfUnreachable);
+}
+
+int32 FBoneContainerRetargetBoneTransformContext::GetSkeletonBoneIndex(const int32& InContextBoneIndex) const
+{
+	return BoneContainer.GetSkeletonIndex(FCompactPoseBoneIndex(InContextBoneIndex));
+}
+
+int32 FBoneContainerRetargetBoneTransformContext::GetNumBonesInContext() const
+{
+	return BoneContainer.GetCompactPoseNumBones();
+}
+
+bool FBoneContainerRetargetBoneTransformContext::IsRetargetingDisabled() const
+{
+	return BoneContainer.GetDisableRetargeting();
+}
+
+const FTransform& FBoneContainerRetargetBoneTransformContext::GetRefPoseTransform(const int32& InContextBoneIndex) const
+{
+	return BoneContainer.GetRefPoseTransform(FCompactPoseBoneIndex(InContextBoneIndex));
+}
+
+const FRetargetSourceCachedData& FBoneContainerRetargetBoneTransformContext::GetRetargetSourceCachedData(const FName& InSourceName, const FSkeletonRemapping& InRemapping, const TArray<FTransform>& InRetargetTransforms) const
+{
+	return BoneContainer.GetRetargetSourceCachedData(InSourceName, InRemapping, InRetargetTransforms);
+}

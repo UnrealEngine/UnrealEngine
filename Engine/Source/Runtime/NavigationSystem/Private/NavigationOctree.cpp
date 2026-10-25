@@ -333,3 +333,25 @@ void FNavigationOctreeSemantics::SetElementId(FOctree& OctreeOwner, const FNavig
 {
 	static_cast<FNavigationOctree&>(OctreeOwner).SetElementIdImpl(Element.Data.Get().SourceElement.Get().GetHandle(), Id);
 }
+
+void FNavigationOctree::AddElement(const FNavigationOctreeElement& Element)
+{
+	LLM_SCOPE_BYTAG(NavigationOctree);
+
+	DEC_MEMORY_STAT_BY(STAT_NavigationMemory, OctreeSizeBytes);
+	DEC_MEMORY_STAT_BY(STAT_Navigation_CollisionTreeMemory, OctreeSizeBytes);
+	TOctree2<FNavigationOctreeElement, FNavigationOctreeSemantics>::AddElement(Element);
+	OctreeSizeBytes = GetSizeBytes();
+	INC_MEMORY_STAT_BY(STAT_NavigationMemory, OctreeSizeBytes);
+	INC_MEMORY_STAT_BY(STAT_Navigation_CollisionTreeMemory, OctreeSizeBytes);
+}
+
+void FNavigationOctree::RemoveElement(FOctreeElementId2 ElementId)
+{
+	DEC_MEMORY_STAT_BY(STAT_NavigationMemory, OctreeSizeBytes);
+	DEC_MEMORY_STAT_BY(STAT_Navigation_CollisionTreeMemory, OctreeSizeBytes);
+	TOctree2<FNavigationOctreeElement, FNavigationOctreeSemantics>::RemoveElement(ElementId);
+	OctreeSizeBytes = GetSizeBytes();
+	INC_MEMORY_STAT_BY(STAT_NavigationMemory, OctreeSizeBytes);
+	INC_MEMORY_STAT_BY(STAT_Navigation_CollisionTreeMemory, OctreeSizeBytes);
+}

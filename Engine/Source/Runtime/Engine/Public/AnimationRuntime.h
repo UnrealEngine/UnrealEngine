@@ -26,6 +26,8 @@ struct FA2CSPose;
 struct FA2Pose;
 struct FInputBlendPose;
 struct FAnimationPoseData;
+struct FBoneContainer;
+struct FRetargetSourceCachedData;
 using FMorphTargetWeightMap = TMap<const UMorphTarget*, int32>;
 
 namespace UE { namespace Anim { struct FStackAttributeContainer; }}
@@ -155,35 +157,17 @@ public:
 	{
 	}
 
-	virtual const USkeleton* GetSkeleton(bool bEvenIfUnreachable = false) const override
-	{
-		return BoneContainer.GetSkeletonAsset(bEvenIfUnreachable);
-	}
+	ENGINE_API virtual const USkeleton* GetSkeleton(bool bEvenIfUnreachable = false) const override;
 	
-	virtual int32 GetSkeletonBoneIndex(const int32& InContextBoneIndex) const override
-	{
-		return BoneContainer.GetSkeletonIndex(FCompactPoseBoneIndex(InContextBoneIndex));
-	}
+	ENGINE_API virtual int32 GetSkeletonBoneIndex(const int32& InContextBoneIndex) const override;
 	
-	virtual int32 GetNumBonesInContext() const override
-	{
-		return BoneContainer.GetCompactPoseNumBones();
-	}
+	ENGINE_API virtual int32 GetNumBonesInContext() const override;
 	
-	virtual bool IsRetargetingDisabled() const override
-	{
-		return BoneContainer.GetDisableRetargeting();
-	}
+	ENGINE_API virtual bool IsRetargetingDisabled() const override;
 	
-	virtual const FTransform& GetRefPoseTransform(const int32& InContextBoneIndex) const override
-	{
-		return BoneContainer.GetRefPoseTransform(FCompactPoseBoneIndex(InContextBoneIndex));
-	}
+	ENGINE_API virtual const FTransform& GetRefPoseTransform(const int32& InContextBoneIndex) const override;
 	
-	virtual const FRetargetSourceCachedData& GetRetargetSourceCachedData(const FName& InSourceName, const FSkeletonRemapping& InRemapping, const TArray<FTransform>& InRetargetTransforms) const override
-	{
-		return BoneContainer.GetRetargetSourceCachedData(InSourceName, InRemapping, InRetargetTransforms);
-	}
+	ENGINE_API virtual const FRetargetSourceCachedData& GetRetargetSourceCachedData(const FName& InSourceName, const FSkeletonRemapping& InRemapping, const TArray<FTransform>& InRetargetTransforms) const override;
 
 private:
 

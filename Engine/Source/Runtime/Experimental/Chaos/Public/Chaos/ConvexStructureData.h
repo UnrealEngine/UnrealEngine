@@ -332,15 +332,7 @@ namespace Chaos
 	private:
 
 		// Load data from an asset saved before we had a proper half-edge data structure
-		void LoadLegacyData(FArchive& Ar)
-		{
-			TArray<TArray<int32>> OldPlaneVertices;
-			int32 OldNumVertices = 0;
-
-			Legacy::FLegacyConvexStructureDataLoader::Load(Ar, OldPlaneVertices, OldNumVertices);
-
-			SetPlaneVertices(OldPlaneVertices, OldNumVertices);
-		}
+		CHAOS_API void LoadLegacyData(FArchive& Ar);
 
 		// Determine the minimum index size we need for the specified convex size
 		EIndexType GetRequiredIndexType(const TArray<TArray<int32>>& InPlaneVertices, int32 NumVerts)

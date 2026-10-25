@@ -12,6 +12,9 @@
 #include "Folder.h"
 
 class FUICommandList;
+class SWidget;
+struct FSceneOutlinerDragDropPayload;
+struct FSceneOutlinerDragValidationInfo;
 
 class ISceneOutlinerMode
 {
@@ -56,7 +59,7 @@ public:
 	virtual bool ParseDragDrop(FSceneOutlinerDragDropPayload& OutPayload, const FDragDropOperation& Operation) const { return false; /* Default does not support drag/drop */ }
 
 	/** Test whether the specified payload can be dropped onto this tree item */
-	virtual FSceneOutlinerDragValidationInfo ValidateDrop(const ISceneOutlinerTreeItem& DropTarget, const FSceneOutlinerDragDropPayload& Payload) const { return FSceneOutlinerDragValidationInfo::Invalid(); }
+	SCENEOUTLINER_API virtual FSceneOutlinerDragValidationInfo ValidateDrop(const ISceneOutlinerTreeItem& DropTarget, const FSceneOutlinerDragDropPayload& Payload) const;
 
 	/** Called when a payload is dropped onto a target */
 	virtual void OnDrop(ISceneOutlinerTreeItem& DropTarget, const FSceneOutlinerDragDropPayload& Payload, const FSceneOutlinerDragValidationInfo& ValidationInfo) const {}

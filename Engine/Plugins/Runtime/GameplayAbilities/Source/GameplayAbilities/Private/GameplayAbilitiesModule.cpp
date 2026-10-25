@@ -100,3 +100,14 @@ void FGameplayAbilitiesModule::ShutdownModule()
 	}
 #endif // WITH_GAMEPLAY_DEBUGGER
 }
+
+IGameplayAbilitiesModule& IGameplayAbilitiesModule::Get()
+{
+	static IGameplayAbilitiesModule& Singleton = FModuleManager::LoadModuleChecked< IGameplayAbilitiesModule >("GameplayAbilities");
+	return Singleton;
+}
+
+bool IGameplayAbilitiesModule::IsAvailable()
+{
+	return FModuleManager::Get().IsModuleLoaded( "GameplayAbilities" );
+}
