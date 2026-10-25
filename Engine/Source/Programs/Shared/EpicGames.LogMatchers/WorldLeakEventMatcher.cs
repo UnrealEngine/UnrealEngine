@@ -72,8 +72,8 @@ namespace EpicGames.LogMatchers
 		public LogEventMatch? Match(ILogCursor cursor)
 		{
 			Match? match;
-			bool bFoundLingeringReference = false;
-			bool bFoundFirstObject = false;
+			bool foundLingeringReference = false;
+			bool foundFirstObject = false;
 			if (cursor.TryMatch(ReportStartPattern, out _))
 			{
 				EventId eventId = KnownLogEvents.WorldLeak;
@@ -105,7 +105,7 @@ namespace EpicGames.LogMatchers
 
 					// Don't use else if as its possible the callstack walking above ended with
 					// a non-callstack line that we need to try matching for the cases below
-					if (!bFoundLingeringReference && builder.Next != null && builder.Next.TryMatch(ReportLingeringReferenceUnderlinePattern, out _))
+					if (!foundLingeringReference && builder.Next != null && builder.Next.TryMatch(ReportLingeringReferenceUnderlinePattern, out _))
 					{
 						// If we found the underline pattern, the current line should be our lingering reference
 						if (builder.Current.TryMatch(ReportLingeringReference, out match))
@@ -113,7 +113,7 @@ namespace EpicGames.LogMatchers
 							if (match.Groups.TryGetValue("ObjectText", out Group? group) && !String.IsNullOrEmpty(group.Value))
 							{
 								builder.Annotate(group, WorldLeakIssueHandler.LingeringReference);
-								bFoundLingeringReference = true;
+								foundLingeringReference = true;
 							}
 						}
 					}
@@ -121,7 +121,7 @@ namespace EpicGames.LogMatchers
 					{
 						return builder.ToMatch(LogEventPriority.High, reportLevel, eventId);
 					}
-					else if (!bFoundFirstObject && builder.Current.TryMatch(ReportBodyPattern, out match))
+					else if (!foundFirstObject && builder.Current.TryMatch(ReportBodyPattern, out match))
 					{
 						// optional
 						if (match.Groups.TryGetValue("ObjectFlags", out Group? objectFlagGroup) && !String.IsNullOrEmpty(objectFlagGroup.Value))
@@ -131,7 +131,7 @@ namespace EpicGames.LogMatchers
 						if (match.Groups.TryGetValue("ObjectText", out Group? objectTextGroup) && !String.IsNullOrEmpty(objectTextGroup.Value))
 						{
 							builder.TryAnnotate(objectTextGroup, WorldLeakIssueHandler.ObjectText);
-							bFoundFirstObject = true;
+							foundFirstObject = true;
 						}
 					}
 					builder.MoveNext();

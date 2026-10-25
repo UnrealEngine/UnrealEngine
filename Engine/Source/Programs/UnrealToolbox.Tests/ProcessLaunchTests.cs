@@ -100,7 +100,7 @@ namespace UnrealToolbox.Tests
 				}
 			}
 
-			ManagedProcessGroup group = new ManagedProcessGroup(bKillOnJobClose: true);
+			ManagedProcessGroup group = new ManagedProcessGroup(killOnJobClose: true);
 			CancellationTokenSource cts = new CancellationTokenSource();
 			ContainedProcessHandle? containedHandle = null;
 			try
@@ -534,7 +534,7 @@ namespace UnrealToolbox.Tests
 		public async Task ContainedDispose_concurrentCallersAwaitSharedTeardown()
 		{
 			(string executable, string[] arguments) = ShellCommand("exit 0");
-			ManagedProcessGroup group = new ManagedProcessGroup(bKillOnJobClose: true);
+			ManagedProcessGroup group = new ManagedProcessGroup(killOnJobClose: true);
 			CancellationTokenSource cts = new CancellationTokenSource();
 			TaskCompletionSource releasePump = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 			ContainedProcessHandle? handle = null;

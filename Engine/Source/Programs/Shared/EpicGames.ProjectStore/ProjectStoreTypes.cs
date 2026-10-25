@@ -334,10 +334,10 @@ namespace EpicGames.ProjectStore
 				}
 				if (inSection)
 				{
-					int eqIndex = line.IndexOf('=', StringComparison.Ordinal);
-					if (eqIndex > 0 && String.Equals(line.Substring(0, eqIndex), keyName, StringComparison.OrdinalIgnoreCase))
+					int equalsIndex = line.IndexOf('=', StringComparison.Ordinal);
+					if (equalsIndex > 0 && String.Equals(line.Substring(0, equalsIndex), keyName, StringComparison.OrdinalIgnoreCase))
 					{
-						string raw = line.Substring(eqIndex + 1);
+						string raw = line.Substring(equalsIndex + 1);
 						if (raw.Length >= 2 && raw[0] == '"' && raw[^1] == '"')
 						{
 							return UnescapeIniQuotedString(raw.AsSpan(1, raw.Length - 2));

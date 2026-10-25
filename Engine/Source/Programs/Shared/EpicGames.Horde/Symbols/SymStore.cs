@@ -90,20 +90,20 @@ namespace EpicGames.Horde.Symbols
 			const int OffsetOf_IMAGE_NT_HEADERS_TimeDateStamp = 8;
 			const int OffsetOf_IMAGE_NT_HEADERS_SizeOfImage = 80;
 
-			byte[] ntHeader = new byte[SizeOf_IMAGE_NT_HEADERS];
-			if (await stream.ReadAsync(ntHeader, cancellationToken) != ntHeader.Length)
+			byte[] peHeaders = new byte[SizeOf_IMAGE_NT_HEADERS];
+			if (await stream.ReadAsync(peHeaders, cancellationToken) != peHeaders.Length)
 			{
 				return null;
 			}
 
-			uint signature = BinaryPrimitives.ReadUInt16LittleEndian(ntHeader.AsSpan(OffsetOf_IMAGE_NT_HEADERS_Signature));
+			uint signature = BinaryPrimitives.ReadUInt16LittleEndian(peHeaders.AsSpan(OffsetOf_IMAGE_NT_HEADERS_Signature));
 			if (signature != (uint)('P' | ('E' << 8)))
 			{
 				return null;
 			}
 
-			uint timeDateStamp = BinaryPrimitives.ReadUInt32LittleEndian(ntHeader.AsSpan(OffsetOf_IMAGE_NT_HEADERS_TimeDateStamp));
-			uint sizeOfImage = BinaryPrimitives.ReadUInt32LittleEndian(ntHeader.AsSpan(OffsetOf_IMAGE_NT_HEADERS_SizeOfImage));
+			uint timeDateStamp = BinaryPrimitives.ReadUInt32LittleEndian(peHeaders.AsSpan(OffsetOf_IMAGE_NT_HEADERS_TimeDateStamp));
+			uint sizeOfImage = BinaryPrimitives.ReadUInt32LittleEndian(peHeaders.AsSpan(OffsetOf_IMAGE_NT_HEADERS_SizeOfImage));
 
 			// Return the hash value
 			return $"{timeDateStamp:X}{sizeOfImage:X}";

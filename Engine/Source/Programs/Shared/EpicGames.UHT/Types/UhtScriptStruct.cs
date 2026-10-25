@@ -1217,17 +1217,17 @@ namespace EpicGames.UHT.Types
 				// context pin so it can be scheduled as a mutable (non-pure) operation.
 				// A struct with ExternalVariable but no execute pin would be neither meaningfully
 				// pure nor mutable, which is an invalid state.
-				bool bHasInputVariableMember = false;
+				bool hasInputVariableMember = false;
 				foreach (UhtRigVMParameter m in RigVMStructInfo.Members)
 				{
 					if (m.InputVariable)
 					{
-						bHasInputVariableMember = true;
+						hasInputVariableMember = true;
 						break;
 					}
 				}
 
-				if (!RigVMStructInfo.HasAnyExecuteContextMember && bHasInputVariableMember)
+				if (!RigVMStructInfo.HasAnyExecuteContextMember && hasInputVariableMember)
 				{
 					this.LogError($"RigVM Struct '{SourceName}' has one or more ExternalVariable properties but no execute context pin. ExternalVariable requires a mutable node — either declare an FRigVMExecuteContext (or subclass) member with no metadata on this struct, or inherit one from a base struct.");
 				}

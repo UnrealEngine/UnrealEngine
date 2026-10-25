@@ -50,7 +50,7 @@ public sealed class ContainedLaunch : IAwaitableLaunchBlock
 	/// <inheritdoc/>
 	IAwaitableProcessHandle IAwaitableLaunchBlock.Launch()
 	{
-		ManagedProcessGroup group = new ManagedProcessGroup(bKillOnJobClose: true);
+		ManagedProcessGroup group = new ManagedProcessGroup(killOnJobClose: true);
 
 		ManagedProcess? process = null;
 		try

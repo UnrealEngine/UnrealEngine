@@ -36,7 +36,7 @@ public class CommandLineArgumentsTests
 		Gamma,
 	}
 
-#pragma warning disable IDE1006 // Naming Styles - data should be representative of what's actually in use.
+#pragma warning disable IDE1006, SA1305 // Naming Styles - data should be representative of what's actually in use.
 #pragma warning disable IDE0044 // Add readonly modifier - data should be representative of what's actually in use.
 	private class FieldTarget
 	{
@@ -106,7 +106,7 @@ public class CommandLineArgumentsTests
 		return (target, logger);
 	}
 #pragma warning restore IDE0044
-#pragma warning restore IDE1006
+#pragma warning restore IDE1006, SA1305
 
 	[TestMethod]
 	public void ApplyTo_TypicalArguments()

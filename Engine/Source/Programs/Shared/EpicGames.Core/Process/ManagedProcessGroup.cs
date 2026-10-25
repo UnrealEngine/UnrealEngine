@@ -50,15 +50,15 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Creates the group.
 		/// </summary>
-		/// <param name="bKillOnJobClose">Kill the managed processes when the group is disposed or this process exits</param>
-		public ManagedProcessGroup(bool bKillOnJobClose = true)
+		/// <param name="killOnJobClose">Kill the managed processes when the group is disposed or this process exits</param>
+		public ManagedProcessGroup(bool killOnJobClose = true)
 		{
-			_killOnJobClose = bKillOnJobClose;
+			_killOnJobClose = killOnJobClose;
 			if (SupportsJobObjects)
 			{
 				// Configure the job object to terminate the processes added to it when the handle is closed
 				JobObjectLimitFlags limitFlags = JobObjectLimitFlags.BreakawayOk;
-				if (bKillOnJobClose)
+				if (killOnJobClose)
 				{
 					limitFlags |= JobObjectLimitFlags.KillOnJobClose;
 				}
@@ -82,7 +82,7 @@ namespace EpicGames.Core
 					// Processes are not tracked if the group cannot be created
 				}
 
-				if (_controlGroup != null && bKillOnJobClose)
+				if (_controlGroup != null && killOnJobClose)
 				{
 					AppDomain.CurrentDomain.ProcessExit += OnProcessExit;
 				}
@@ -193,7 +193,7 @@ namespace EpicGames.Core
 		}
 
 		/// <summary>
-		/// Dispose of the process group, killing its processes if it was created with bKillOnJobClose.
+		/// Dispose of the process group, killing its processes if it was created with killOnJobClose.
 		/// </summary>
 		public void Dispose()
 		{
@@ -284,7 +284,7 @@ namespace EpicGames.Core
 		void OnProcessExit(object? sender, EventArgs e) => Dispose();
 
 		/// <summary>
-		/// Kills the processes in a control group if the group was created with bKillOnJobClose, then deletes it.
+		/// Kills the processes in a control group if the group was created with killOnJobClose, then deletes it.
 		/// </summary>
 		/// <param name="controlGroup">Control group to release</param>
 		[SupportedOSPlatform("linux")]

@@ -77,12 +77,12 @@ namespace EpicGames.Core.Tests
 			Assert.AreEqual(expectedResult, result,
 				$"[{testCaseName}] Build() returned {result} but expected {expectedResult}.");
 
-			List<int[]>                  sCCs            = builder.GetSCCs();
+			List<int[]>                  sccs            = builder.GetSCCs();
 			IReadOnlyDictionary<int, int> nodeToSCC      = builder.GetNodeToSCCIndex();
 			List<int[]>                  condensedEdges  = builder.GetCondensedEdges();
 
 			int numVertices   = _adjacency.Count;
-			int numOutVertices = sCCs.Count;
+			int numOutVertices = sccs.Count;
 
 			// (2) Verify that OutVertexToInVertices and InVertexToOutVertex are consistent:
 			//     every vertex appears in exactly one SCC and the two mappings agree.
@@ -90,7 +90,7 @@ namespace EpicGames.Core.Tests
 			bool[] assigned = new bool[numVertices];
 
 			int componentIndex = 0;
-			foreach (int[] componentVertices in sCCs)
+			foreach (int[] componentVertices in sccs)
 			{
 				foreach (int inVertex in componentVertices)
 				{
@@ -153,7 +153,7 @@ namespace EpicGames.Core.Tests
 				int actualSCCIndex   = actualInVertexToOutVertex[inVertex];
 				int expectedSCCIndex = expectedInVertexToOutVertex[inVertex];
 
-				int[] actualMembers   = [.. sCCs[actualSCCIndex].OrderBy(x => x)];
+				int[] actualMembers   = [.. sccs[actualSCCIndex].OrderBy(x => x)];
 				int[] expectedMembers = [.. allExpectedComponents[expectedSCCIndex].OrderBy(x => x)];
 
 				CollectionAssert.AreEqual(expectedMembers, actualMembers,
@@ -190,7 +190,7 @@ namespace EpicGames.Core.Tests
 				for (int outVertex = 0; outVertex < numOutVertices; ++outVertex)
 				{
 					HashSet<int> expectedOutEdges = [];
-					foreach (int inVertex in sCCs[outVertex])
+					foreach (int inVertex in sccs[outVertex])
 					{
 						foreach (int sourceEdgeVertex in _adjacency[inVertex])
 						{

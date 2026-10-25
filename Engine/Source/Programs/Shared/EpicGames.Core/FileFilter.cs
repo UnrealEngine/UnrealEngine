@@ -236,7 +236,7 @@ namespace EpicGames.Core
 		/// <param name="allowTags"></param>
 		public void ReadRulesFromFile(FileReference fileName, string sectionName, params string[] allowTags)
 		{
-			bool bInSection = false;
+			bool inSection = false;
 			foreach (string line in File.ReadAllLines(fileName.FullName))
 			{
 				string trimLine = line.Trim();
@@ -244,9 +244,9 @@ namespace EpicGames.Core
 				{
 					if (trimLine.StartsWith('['))
 					{
-						bInSection = (trimLine == "[" + sectionName + "]");
+						inSection = (trimLine == "[" + sectionName + "]");
 					}
-					else if (bInSection)
+					else if (inSection)
 					{
 						AddRule(line, allowTags);
 					}
@@ -459,23 +459,23 @@ namespace EpicGames.Core
 		/// Finds a list of files within a given directory which match the filter.
 		/// </summary>
 		/// <param name="directoryName">File to match</param>
-		/// <param name="bIgnoreSymlinks">Whether to ignore symlinks in the output</param>
+		/// <param name="ignoreSymlinks">Whether to ignore symlinks in the output</param>
 		/// <returns>List of files that pass the filter</returns>
-		public List<FileReference> ApplyToDirectory(DirectoryReference directoryName, bool bIgnoreSymlinks)
-			=> ApplyToDirectory(directoryName.ToDirectoryInfo(), bIgnoreSymlinks).ConvertAll(x => new FileReference(x));
+		public List<FileReference> ApplyToDirectory(DirectoryReference directoryName, bool ignoreSymlinks)
+			=> ApplyToDirectory(directoryName.ToDirectoryInfo(), ignoreSymlinks).ConvertAll(x => new FileReference(x));
 
 		/// <summary>
 		/// Finds a list of files within a given directory which match the filter.
 		/// </summary>
 		/// <param name="directoryInfo">File to match</param>
-		/// <param name="bIgnoreSymlinks">Whether to ignore symlinks in the output</param>
+		/// <param name="ignoreSymlinks">Whether to ignore symlinks in the output</param>
 		/// <returns>List of files that pass the filter</returns>
-		public List<FileInfo> ApplyToDirectory(DirectoryInfo directoryInfo, bool bIgnoreSymlinks)
+		public List<FileInfo> ApplyToDirectory(DirectoryInfo directoryInfo, bool ignoreSymlinks)
 		{
 			List<FileInfo> matchingFileNames = [];
 			if (directoryInfo.Exists)
 			{
-				FindMatchesFromDirectory(directoryInfo, "", bIgnoreSymlinks, matchingFileNames);
+				FindMatchesFromDirectory(directoryInfo, "", ignoreSymlinks, matchingFileNames);
 			}
 			return matchingFileNames;
 		}
@@ -485,24 +485,24 @@ namespace EpicGames.Core
 		/// </summary>
 		/// <param name="directoryName">File to match</param>
 		/// <param name="prefixPath"></param>
-		/// <param name="bIgnoreSymlinks">Whether to ignore symlinks in the output</param>
+		/// <param name="ignoreSymlinks">Whether to ignore symlinks in the output</param>
 		/// <returns>List of files that pass the filter</returns>
-		public List<FileReference> ApplyToDirectory(DirectoryReference directoryName, string prefixPath, bool bIgnoreSymlinks)
-			=> ApplyToDirectory(directoryName.ToDirectoryInfo(), prefixPath, bIgnoreSymlinks).ConvertAll(x => new FileReference(x));
+		public List<FileReference> ApplyToDirectory(DirectoryReference directoryName, string prefixPath, bool ignoreSymlinks)
+			=> ApplyToDirectory(directoryName.ToDirectoryInfo(), prefixPath, ignoreSymlinks).ConvertAll(x => new FileReference(x));
 
 		/// <summary>
 		/// Finds a list of files within a given directory which match the filter.
 		/// </summary>
 		/// <param name="directoryInfo">File to match</param>
 		/// <param name="prefixPath"></param>
-		/// <param name="bIgnoreSymlinks">Whether to ignore symlinks in the output</param>
+		/// <param name="ignoreSymlinks">Whether to ignore symlinks in the output</param>
 		/// <returns>List of files that pass the filter</returns>
-		public List<FileInfo> ApplyToDirectory(DirectoryInfo directoryInfo, string prefixPath, bool bIgnoreSymlinks)
+		public List<FileInfo> ApplyToDirectory(DirectoryInfo directoryInfo, string prefixPath, bool ignoreSymlinks)
 		{
 			List<FileInfo> matchingFileNames = [];
 			if (directoryInfo.Exists)
 			{
-				FindMatchesFromDirectory(directoryInfo, NormalizePath(prefixPath).TrimEnd('/') + "/", bIgnoreSymlinks, matchingFileNames);
+				FindMatchesFromDirectory(directoryInfo, NormalizePath(prefixPath).TrimEnd('/') + "/", ignoreSymlinks, matchingFileNames);
 			}
 			return matchingFileNames;
 		}
@@ -574,15 +574,15 @@ namespace EpicGames.Core
 		/// </summary>
 		/// <param name="currentDirectory">The current directory</param>
 		/// <param name="namePrefix">Current relative path prefix in the traversed directory tree</param>
-		/// <param name="bIgnoreSymlinks">Whether to ignore symlinks in the output</param>
+		/// <param name="ignoreSymlinks">Whether to ignore symlinks in the output</param>
 		/// <param name="matchingFileNames">Receives a list of matching files</param>
 		/// <returns>True if the file passes the filter</returns>
-		void FindMatchesFromDirectory(DirectoryInfo currentDirectory, string namePrefix, bool bIgnoreSymlinks, List<FileInfo> matchingFileNames)
+		void FindMatchesFromDirectory(DirectoryInfo currentDirectory, string namePrefix, bool ignoreSymlinks, List<FileInfo> matchingFileNames)
 		{
 			foreach (FileInfo nextFile in currentDirectory.EnumerateFiles())
 			{
 				string fileName = namePrefix + nextFile.Name;
-				if (Matches(fileName) && (!bIgnoreSymlinks || !nextFile.Attributes.HasFlag(FileAttributes.ReparsePoint)))
+				if (Matches(fileName) && (!ignoreSymlinks || !nextFile.Attributes.HasFlag(FileAttributes.ReparsePoint)))
 				{
 					matchingFileNames.Add(nextFile);
 				}
@@ -592,7 +592,7 @@ namespace EpicGames.Core
 				string nextNamePrefix = namePrefix + nextDirectory.Name;
 				if (PossiblyMatches(nextNamePrefix))
 				{
-					FindMatchesFromDirectory(nextDirectory, nextNamePrefix + "/", bIgnoreSymlinks, matchingFileNames);
+					FindMatchesFromDirectory(nextDirectory, nextNamePrefix + "/", ignoreSymlinks, matchingFileNames);
 				}
 			}
 		}

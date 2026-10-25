@@ -960,7 +960,7 @@ namespace EpicGames.Core
 		public static string Quote(string argument)
 		{
 			// See if the entire string is quoted correctly
-			bool bInQuotes = false;
+			bool inQuotes = false;
 			for (int idx = 0; ; idx++)
 			{
 				if (idx == argument.Length)
@@ -969,7 +969,7 @@ namespace EpicGames.Core
 				}
 				else if (argument[idx] == '\"')
 				{
-					bInQuotes ^= true;
+					inQuotes ^= true;
 				}
 				else if (argument[idx] == ' ')
 				{
@@ -1028,13 +1028,13 @@ namespace EpicGames.Core
 				if (!Char.IsWhiteSpace(commandLine[idx]))
 				{
 					argument.Clear();
-					for (bool bInQuotes = false; idx < commandLine.Length; idx++)
+					for (bool inQuotes = false; idx < commandLine.Length; idx++)
 					{
 						if (commandLine[idx] == '\"')
 						{
-							bInQuotes ^= true;
+							inQuotes ^= true;
 						}
-						else if (!bInQuotes && Char.IsWhiteSpace(commandLine[idx]))
+						else if (!inQuotes && Char.IsWhiteSpace(commandLine[idx]))
 						{
 							break;
 						}

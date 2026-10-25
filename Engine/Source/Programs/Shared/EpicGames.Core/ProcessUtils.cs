@@ -212,7 +212,7 @@ namespace EpicGames.Core
 			{
 				cancellationToken.ThrowIfCancellationRequested();
 
-				bool bNoMatches = true;
+				bool noMatches = true;
 
 				// Enumerate all the processes
 				Process[] processes = Process.GetProcesses();
@@ -247,7 +247,7 @@ namespace EpicGames.Core
 						const int MaxCount = 5;
 						if (!processToCount.TryGetValue(uniqueId, out int count) || count < MaxCount)
 						{
-							bNoMatches = false;
+							noMatches = false;
 							try
 							{
 								logger.LogInformation("Terminating {ImageName} ({ProcessId})", imageFile, process.Id);
@@ -276,7 +276,7 @@ namespace EpicGames.Core
 				}
 
 				// Return once we reach this point and haven't found anything else to terminate
-				if (bNoMatches)
+				if (noMatches)
 				{
 					return result;
 				}
@@ -348,17 +348,17 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Gets the command line for a process by reading its PEB (Windows only)
 		/// </summary>
-		/// <param name="hProcess">Handle to the process (must have PROCESS_QUERY_LIMITED_INFORMATION and PROCESS_VM_READ access)</param>
+		/// <param name="processHandle">Handle to the process (must have PROCESS_QUERY_LIMITED_INFORMATION and PROCESS_VM_READ access)</param>
 		/// <returns>The command line string, or null if it could not be retrieved</returns>
 		[SupportedOSPlatform("windows")]
-		public static string? GetProcessCommandLine(SafeProcessHandle hProcess)
+		public static string? GetProcessCommandLine(SafeProcessHandle processHandle)
 		{
-			if (hProcess == null || hProcess.IsInvalid)
+			if (processHandle == null || processHandle.IsInvalid)
 			{
 				return null;
 			}
 
-			if (!GetProcessBasicInfo(hProcess, out IntPtr pebBaseAddress, out _))
+			if (!GetProcessBasicInfo(processHandle, out IntPtr pebBaseAddress, out _))
 			{
 				return null;
 			}
@@ -368,7 +368,7 @@ namespace EpicGames.Core
 				return null;
 			}
 
-			return GetProcessCommandLineFromPeb(hProcess.DangerousGetHandle(), pebBaseAddress);
+			return GetProcessCommandLineFromPeb(processHandle.DangerousGetHandle(), pebBaseAddress);
 		}
 
 		/// <summary>
@@ -381,8 +381,8 @@ namespace EpicGames.Core
 		{
 			try
 			{
-				using SafeProcessHandle hProcess = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ, false, (uint)processId);
-				return GetProcessCommandLine(hProcess);
+				using SafeProcessHandle processHandle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ, false, (uint)processId);
+				return GetProcessCommandLine(processHandle);
 			}
 			catch
 			{
@@ -393,19 +393,19 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Gets the full image path for a process (Windows only)
 		/// </summary>
-		/// <param name="hProcess">Handle to the process (must have PROCESS_QUERY_LIMITED_INFORMATION access)</param>
+		/// <param name="processHandle">Handle to the process (must have PROCESS_QUERY_LIMITED_INFORMATION access)</param>
 		/// <returns>The full path to the process executable, or null if it could not be retrieved</returns>
 		[SupportedOSPlatform("windows")]
-		public static string? GetProcessImageName(SafeProcessHandle hProcess)
+		public static string? GetProcessImageName(SafeProcessHandle processHandle)
 		{
-			if (hProcess == null || hProcess.IsInvalid)
+			if (processHandle == null || processHandle.IsInvalid)
 			{
 				return null;
 			}
 
 			int capacity = 260;
 			StringBuilder imageNameBuilder = new(capacity);
-			if (QueryFullProcessImageName(hProcess, 0, imageNameBuilder, ref capacity) > 0)
+			if (QueryFullProcessImageName(processHandle, 0, imageNameBuilder, ref capacity) > 0)
 			{
 				return imageNameBuilder.ToString(0, capacity);
 			}
@@ -422,8 +422,8 @@ namespace EpicGames.Core
 		{
 			try
 			{
-				using SafeProcessHandle hProcess = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, (uint)processId);
-				return GetProcessImageName(hProcess);
+				using SafeProcessHandle processHandle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, (uint)processId);
+				return GetProcessImageName(processHandle);
 			}
 			catch
 			{
@@ -434,17 +434,17 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Gets the parent process ID for a process (Windows only)
 		/// </summary>
-		/// <param name="hProcess">Handle to the process (must have PROCESS_QUERY_LIMITED_INFORMATION access)</param>
+		/// <param name="processHandle">Handle to the process (must have PROCESS_QUERY_LIMITED_INFORMATION access)</param>
 		/// <returns>The parent process ID, or 0 if it could not be retrieved</returns>
 		[SupportedOSPlatform("windows")]
-		public static int GetParentProcessId(SafeProcessHandle hProcess)
+		public static int GetParentProcessId(SafeProcessHandle processHandle)
 		{
-			if (hProcess == null || hProcess.IsInvalid)
+			if (processHandle == null || processHandle.IsInvalid)
 			{
 				return 0;
 			}
 
-			if (GetProcessBasicInfo(hProcess, out _, out int parentPid))
+			if (GetProcessBasicInfo(processHandle, out _, out int parentPid))
 			{
 				return parentPid;
 			}
@@ -455,7 +455,7 @@ namespace EpicGames.Core
 		/// Gets basic process information including PEB address and parent PID
 		/// </summary>
 		[SupportedOSPlatform("windows")]
-		private static bool GetProcessBasicInfo(SafeProcessHandle hProcess, out IntPtr pebBaseAddress, out int parentPid)
+		private static bool GetProcessBasicInfo(SafeProcessHandle processHandle, out IntPtr pebBaseAddress, out int parentPid)
 		{
 			pebBaseAddress = IntPtr.Zero;
 			parentPid = 0;
@@ -464,7 +464,7 @@ namespace EpicGames.Core
 			{
 				ProcessBasicInformation pbi = new();
 				int status = NtQueryInformationProcess(
-					hProcess.DangerousGetHandle(),
+					processHandle.DangerousGetHandle(),
 					ProcessBasicInformationClass,
 					ref pbi,
 					Marshal.SizeOf(pbi),
@@ -489,7 +489,7 @@ namespace EpicGames.Core
 		/// Gets the command line for a process by reading its PEB
 		/// </summary>
 		[SupportedOSPlatform("windows")]
-		private static string? GetProcessCommandLineFromPeb(IntPtr hProcess, IntPtr pebBaseAddress)
+		private static string? GetProcessCommandLineFromPeb(IntPtr processHandle, IntPtr pebBaseAddress)
 		{
 			try
 			{
@@ -500,7 +500,7 @@ namespace EpicGames.Core
 
 				IntPtr processParametersPtr = IntPtr.Zero;
 				if (!ReadProcessMemory(
-					hProcess,
+					processHandle,
 					pebBaseAddress + processParametersOffset,
 					ref processParametersPtr,
 					IntPtr.Size,
@@ -517,7 +517,7 @@ namespace EpicGames.Core
 				// Read the UNICODE_STRING structure
 				byte[] unicodeStringBytes = new byte[Marshal.SizeOf<UnicodeString>()];
 				if (!ReadProcessMemory(
-					hProcess,
+					processHandle,
 					processParametersPtr + commandLineOffset,
 					unicodeStringBytes,
 					unicodeStringBytes.Length,
@@ -539,7 +539,7 @@ namespace EpicGames.Core
 					// Read the actual command line string
 					byte[] commandLineBytes = new byte[unicodeString.Length];
 					if (!ReadProcessMemory(
-						hProcess,
+						processHandle,
 						unicodeString.Buffer,
 						commandLineBytes,
 						commandLineBytes.Length,

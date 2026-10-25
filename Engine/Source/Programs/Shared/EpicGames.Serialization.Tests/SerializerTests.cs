@@ -46,21 +46,21 @@ namespace EpicGames.Serialization.Tests
 		public void RoundTrip()
 		{
 			TestObject obj1 = CreateTestObject(new Random(123));
-			CbObject cbObj1 = CbSerializer.Serialize(obj1);
-			ReadOnlyMemory<byte> mem1 = cbObj1.GetView();
+			CbObject serialized1 = CbSerializer.Serialize(obj1);
+			ReadOnlyMemory<byte> mem1 = serialized1.GetView();
 
 			TestObject obj2 = CbSerializer.Deserialize<TestObject>(mem1);
-			CbObject cbObj2 = CbSerializer.Serialize(obj2);
-			ReadOnlyMemory<byte> mem2 = cbObj2.GetView();
+			CbObject serialized2 = CbSerializer.Serialize(obj2);
+			ReadOnlyMemory<byte> mem2 = serialized2.GetView();
 
 			Assert.AreEqual(obj1, obj2);
 			Assert.IsTrue(mem1.Span.SequenceEqual(mem2.Span));
 
-			Assert.AreEqual("hello", cbObj1.Find("D").AsString());
-			Assert.IsFalse(cbObj1.Find(nameof(TestObject.PropertyWithCustomName)).HasValue());
-			Assert.IsFalse(cbObj1.Find(nameof(TestObject.IgnoredProperty)).HasValue());
+			Assert.AreEqual("hello", serialized1.Find("D").AsString());
+			Assert.IsFalse(serialized1.Find(nameof(TestObject.PropertyWithCustomName)).HasValue());
+			Assert.IsFalse(serialized1.Find(nameof(TestObject.IgnoredProperty)).HasValue());
 
-			Assert.AreEqual((int)TestEnum.Value3, cbObj2.Find("Enum").AsInt32());
+			Assert.AreEqual((int)TestEnum.Value3, serialized2.Find("Enum").AsInt32());
 		}
 
 		[TestMethod]
@@ -120,8 +120,8 @@ namespace EpicGames.Serialization.Tests
 			Assert.ThrowsExactly<CbEmptyClassException>(() => CbSerializer.Deserialize<EmptyObject>(CbField.Empty));
 
 			EmptyObjectWithAttribute obj2 = new();
-			CbObject cbObj2 = CbSerializer.Serialize(obj2);
-			CbSerializer.Deserialize<EmptyObjectWithAttribute>(cbObj2);
+			CbObject serialized2 = CbSerializer.Serialize(obj2);
+			CbSerializer.Deserialize<EmptyObjectWithAttribute>(serialized2);
 		}
 
 		class ObjectWithNullField

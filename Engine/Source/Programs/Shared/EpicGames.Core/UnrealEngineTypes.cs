@@ -1226,7 +1226,7 @@ namespace EpicGames.Core
 			FieldInfo[] Fields = typeof(EPropertyFlags).GetFields();
 			for (int Bit = 0; Bit < 64; ++Bit)
 			{
-				bool bFound = false;
+				bool found = false;
 				ulong Mask = (ulong)1 << Bit;
 				foreach (FieldInfo Field in Fields)
 				{
@@ -1240,12 +1240,12 @@ namespace EpicGames.Core
 						if (Mask == (ulong)Value)
 						{
 							Out.Add($"CPF_{Field.Name}");
-							bFound = true;
+							found = true;
 							break;
 						}
 					}
 				}
-				if (!bFound)
+				if (!found)
 				{
 					Out.Add($"0x{Mask:X16}");
 				}
@@ -1253,7 +1253,7 @@ namespace EpicGames.Core
 			return Out;
 		});
 
-		public static List<string> ToStringList(this EPropertyFlags InFlags, bool bIncludePrefix = true)
+		public static List<string> ToStringList(this EPropertyFlags InFlags, bool includePrefix = true)
 		{
 			List<string> LocalBitNames = BitNames.Value;
 			ulong IntFlags = (ulong)InFlags;
@@ -1267,7 +1267,7 @@ namespace EpicGames.Core
 				}
 				if ((Mask & IntFlags) != 0)
 				{
-					if (bIncludePrefix)
+					if (includePrefix)
 					{
 						Out.Add(LocalBitNames[Bit]);
 					}

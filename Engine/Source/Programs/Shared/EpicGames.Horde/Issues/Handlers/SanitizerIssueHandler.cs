@@ -54,8 +54,8 @@ namespace EpicGames.Horde.Issues.Handlers
 		public override bool HandleEvent(IssueEvent issueEvent)
 		{
 			int eventIdValue = (issueEvent.EventId.HasValue ? issueEvent.EventId.Value.Id : 0) - KnownLogEvents.Sanitizer.Id;
-			bool bIsSanitizerEvent = eventIdValue >= 0 && eventIdValue < 100; // 100 is the max range for unique events within a category
-			if (bIsSanitizerEvent)
+			bool isSanitizerEvent = eventIdValue >= 0 && eventIdValue < 100; // 100 is the max range for unique events within a category
+			if (isSanitizerEvent)
 			{
 				string summaryReason = "error";
 				string summaryFile = "";

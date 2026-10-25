@@ -272,29 +272,29 @@ public sealed class AppContainer : IDisposable
 		}
 
 		SECURITY_CAPABILITIES securityCapabilities = new() { AppContainerSid = _sid, Capabilities = IntPtr.Zero, CapabilityCount = 0, Reserved = 0 };
-		IntPtr lpSize = IntPtr.Zero;
+		IntPtr attributeListSize = IntPtr.Zero;
 
-		bool isSuccess = InitializeProcThreadAttributeList(IntPtr.Zero, 1, 0, ref lpSize);
-		if (isSuccess || lpSize == IntPtr.Zero)
+		bool isSuccess = InitializeProcThreadAttributeList(IntPtr.Zero, 1, 0, ref attributeListSize);
+		if (isSuccess || attributeListSize == IntPtr.Zero)
 		{
 			throw new Exception("Unable to initialize thread attribute list size", new Win32Exception());
 		}
 
-		IntPtr attribList = Marshal.AllocHGlobal(lpSize);
-		isSuccess = InitializeProcThreadAttributeList(attribList, 1, 0, ref lpSize);
+		IntPtr attribList = Marshal.AllocHGlobal(attributeListSize);
+		isSuccess = InitializeProcThreadAttributeList(attribList, 1, 0, ref attributeListSize);
 		if (!isSuccess)
 		{
 			throw new Exception("Unable to initialize thread attribute list", new Win32Exception());
 		}
 
-		IntPtr scPtr = Marshal.AllocHGlobal(Marshal.SizeOf(securityCapabilities));
-		Marshal.StructureToPtr(securityCapabilities, scPtr, false);
+		IntPtr securityCapabilitiesPtr = Marshal.AllocHGlobal(Marshal.SizeOf(securityCapabilities));
+		Marshal.StructureToPtr(securityCapabilities, securityCapabilitiesPtr, false);
 
 		isSuccess = UpdateProcThreadAttribute(
 			attribList,
 			0,
 			(IntPtr)PROC_THREAD_ATTRIBUTES.PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES,
-			scPtr,
+			securityCapabilitiesPtr,
 			(IntPtr)Marshal.SizeOf(securityCapabilities),
 			IntPtr.Zero,
 			IntPtr.Zero);

@@ -89,13 +89,13 @@ namespace EpicGames.OIDC
 			}
 
 			using Aes aes = Aes.Create();
-			int ivLength = aes.IV.Length;
-			byte[] iv = new byte[ivLength];
+			int initializationVectorLength = aes.IV.Length;
+			byte[] iv = new byte[initializationVectorLength];
 
-			Array.Copy(b, iv, ivLength);
+			Array.Copy(b, iv, initializationVectorLength);
 
 			byte[] key = Convert.FromHexString(encryptionKey);
-			MemoryStream ms = new(b, ivLength, b.Length - ivLength);
+			MemoryStream ms = new(b, initializationVectorLength, b.Length - initializationVectorLength);
 			await using CryptoStream cryptoStream = new(ms, aes.CreateDecryptor(key, iv), CryptoStreamMode.Read);
 			using StreamReader decryptReader = new(cryptoStream);
 

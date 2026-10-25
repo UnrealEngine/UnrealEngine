@@ -236,7 +236,7 @@ public sealed class OidcAuthState(
 		int authTaskId,
 		bool interactive,
 		BackgroundTask? prevAuthTask,
-		SingleThreadTaskScheduler myTaskScheduler,
+		SingleThreadTaskScheduler taskScheduler,
 		CancellationToken cancellationToken)
 	{
 		Task? disposeTask = null;
@@ -304,7 +304,7 @@ public sealed class OidcAuthState(
 		{
 			// We have to dispose the task scheduler we ran on, otherwise the program could hang on termination.
 			// Note that this doesn't interrupt the task currently running on the thread, just shuts the thread down once it's finished.
-			myTaskScheduler.Dispose();
+			taskScheduler.Dispose();
 
 			// Wait for the child task to finish being disposed
 			if (disposeTask != null)

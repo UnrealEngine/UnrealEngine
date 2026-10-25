@@ -230,7 +230,7 @@ public class BuildUgs : BgGraphBuilder
 	{
 		if (DirectoryReference.Exists(UgsOutputDir))
 		{
-			DirectoryReference.Delete(UgsOutputDir, bRecursive: true);
+			DirectoryReference.Delete(UgsOutputDir, recursive: true);
 		}
 
 		FileReference ugsProject = FileReference.Combine(UgsDir, "UnrealGameSync", "UnrealGameSync.csproj");
@@ -416,7 +416,7 @@ public class BuildUgs : BgGraphBuilder
 		DirectoryReference outputDir = DirectoryReference.Combine(UgsCmdOutputDir, outputSubdir);
 		if (DirectoryReference.Exists(outputDir))
 		{
-			DirectoryReference.Delete(outputDir, bRecursive: true);
+			DirectoryReference.Delete(outputDir, recursive: true);
 		}
 
 		string informationalVersion = GetInformationalVersion();

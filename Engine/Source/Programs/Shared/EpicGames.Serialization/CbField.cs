@@ -2834,16 +2834,16 @@ namespace EpicGames.Serialization
 		/// </summary>
 		public int Compare(CbObjectId x, CbObjectId y)
 		{
-			int aComparison = x._a.CompareTo(y._a);
-			if (aComparison != 0)
+			int comparisonA = x._a.CompareTo(y._a);
+			if (comparisonA != 0)
 			{
-				return aComparison;
+				return comparisonA;
 			}
 
-			int bComparison = x._b.CompareTo(y._b);
-			if (bComparison != 0)
+			int comparison = x._b.CompareTo(y._b);
+			if (comparison != 0)
 			{
-				return bComparison;
+				return comparison;
 			}
 
 			return x._c.CompareTo(y._c);

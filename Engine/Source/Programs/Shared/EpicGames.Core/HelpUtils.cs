@@ -37,26 +37,26 @@ namespace EpicGames.Core
 		/// <param name="parameters">List of parameters</param>
 		public static void PrintHelp(string? title, string? description, List<KeyValuePair<string, string>> parameters)
 		{
-			bool bFirstLine = true;
+			bool firstLine = true;
 			if (!String.IsNullOrEmpty(title))
 			{
 				PrintParagraph(title);
-				bFirstLine = false;
+				firstLine = false;
 			}
 
 			if (!String.IsNullOrEmpty(description))
 			{
-				if (!bFirstLine)
+				if (!firstLine)
 				{
 					Console.WriteLine("");
 				}
 				PrintParagraph(description);
-				bFirstLine = false;
+				firstLine = false;
 			}
 
 			if (parameters.Count > 0)
 			{
-				if (!bFirstLine)
+				if (!firstLine)
 				{
 					Console.WriteLine("");
 				}

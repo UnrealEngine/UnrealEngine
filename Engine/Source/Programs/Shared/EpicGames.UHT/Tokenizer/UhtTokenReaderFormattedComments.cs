@@ -129,9 +129,9 @@ namespace EpicGames.UHT.Tokenizer
 			int commentsLength = RemoveIgnoreComments(scratchChars, comments.Length);
 			ReadOnlySpan<char> span = scratchChars.AsSpan(0, commentsLength);
 			bool javaDocStyle = span.Contains("/**", StringComparison.Ordinal);
-			bool cStyle = javaDocStyle || span.Contains("/*", StringComparison.Ordinal);
+			bool isCStyle = javaDocStyle || span.Contains("/*", StringComparison.Ordinal);
 			bool cppStyle = span.StartsWith("//", StringComparison.Ordinal);
-			commentsLength = javaDocStyle || cStyle ? RemoveBlockCommentMarkers(scratchChars, commentsLength, javaDocStyle) : commentsLength;
+			commentsLength = javaDocStyle || isCStyle ? RemoveBlockCommentMarkers(scratchChars, commentsLength, javaDocStyle) : commentsLength;
 			commentsLength = cppStyle ? RemoveLineCommentMarkers(scratchChars, commentsLength) : commentsLength;
 
 			//wx widgets has a hard coded tab size of 8
@@ -201,7 +201,7 @@ namespace EpicGames.UHT.Tokenizer
 				line = line.TrimEnd();
 
 				// Remove leading "*" and "* " in javadoc comments.
-				if (javaDocStyle || cStyle)
+				if (javaDocStyle || isCStyle)
 				{
 					// Find first non-whitespace character
 					int pos = 0;

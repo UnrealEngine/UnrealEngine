@@ -37,24 +37,24 @@ namespace UnrealBuildBase
 		{
 			if (OperatingSystem.IsWindows())
 			{
-				string ntPath;
+				string nativePath;
 				if (directoryPath[0] == '\\')
 				{
-					ntPath = @"\??\UNC\" + directoryPath.TrimStart('\\'); // UNC -> \??\UNC\server\share\...
+					nativePath = @"\??\UNC\" + directoryPath.TrimStart('\\'); // UNC -> \??\UNC\server\share\...
 				}
 				else
 				{
-					ntPath = @"\??\" + directoryPath; // Drive -> \??\C:\...
+					nativePath = @"\??\" + directoryPath; // Drive -> \??\C:\...
 				}
 
 				IntPtr dirHandle = IntPtr.Zero;
 
-				fixed (char* p = ntPath)
+				fixed (char* p = nativePath)
 				{
 					UNICODE_STRING name = new()
 					{
-						Length = (ushort)(ntPath.Length * sizeof(char)),
-						MaximumLength = (ushort)((ntPath.Length + 1) * sizeof(char)),
+						Length = (ushort)(nativePath.Length * sizeof(char)),
+						MaximumLength = (ushort)((nativePath.Length + 1) * sizeof(char)),
 						Buffer = p
 					};
 
@@ -296,6 +296,7 @@ namespace UnrealBuildBase
 
 		[StructLayout(LayoutKind.Sequential)]
 		[SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "Field names match the Win32 definition")]
+		[SuppressMessage("StyleCop.CSharp.NamingRules", "SA1305:FieldNamesMustNotUseHungarianNotation", Justification = "Field names match the Win32 definition")]
 		private struct FILETIME
 		{
 			public uint dwLowDateTime;
@@ -304,6 +305,7 @@ namespace UnrealBuildBase
 
 		[StructLayout(LayoutKind.Sequential)]
 		[SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "Field names match the Win32 definition")]
+		[SuppressMessage("StyleCop.CSharp.NamingRules", "SA1305:FieldNamesMustNotUseHungarianNotation", Justification = "Field names match the Win32 definition")]
 		private struct WIN32_FILE_ATTRIBUTE_DATA
 		{
 			public uint dwFileAttributes;

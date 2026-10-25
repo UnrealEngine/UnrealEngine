@@ -246,7 +246,7 @@ namespace EpicGames.OIDC
 		}
 	}
 
-#pragma warning disable IDE1006 // Pinvoke code doesnt use the same naming conventions as C#
+#pragma warning disable IDE1006, SA1305 // Pinvoke code doesnt use the same naming conventions as C#
 	static class CryptProtectDataHelper
 	{
 		[DllImport("kernel32.dll", SetLastError = true)]
@@ -438,5 +438,5 @@ namespace EpicGames.OIDC
 			}
 		}
 	}
-#pragma warning restore IDE1006 // Naming Styles
+#pragma warning restore IDE1006, SA1305
 }

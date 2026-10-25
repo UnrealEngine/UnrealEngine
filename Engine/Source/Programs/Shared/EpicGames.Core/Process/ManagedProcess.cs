@@ -24,7 +24,7 @@ namespace EpicGames.Core
 	public sealed class ManagedProcess : IDisposable
 	{
 #pragma warning disable IDE0049 // Naming Styles
-#pragma warning disable IDE1006 // Naming Styles
+#pragma warning disable IDE1006, SA1305 // The field names match the Win32 headers these structs come from
 		[StructLayout(LayoutKind.Sequential)]
 		class SECURITY_ATTRIBUTES
 		{
@@ -163,7 +163,7 @@ namespace EpicGames.Core
 		static extern int SetThreadGroupAffinity(IntPtr hThread, GROUP_AFFINITY GroupAffinity, GROUP_AFFINITY? PreviousGroupAffinity);
 
 		const int ERROR_ACCESS_DENIED = 5;
-#pragma warning restore IDE1006 // Naming Styles
+#pragma warning restore IDE1006, SA1305
 #pragma warning restore IDE0049 // Naming Styles
 
 		/// <summary>
@@ -566,7 +566,7 @@ namespace EpicGames.Core
 					group?.AddProcess(processInfo.hProcess);
 
 					// Create a JobObject for each spawned process to do CPU usage accounting of spawned process and all its children
-					_accountingProcessGroup = new ManagedProcessGroup(bKillOnJobClose: false);
+					_accountingProcessGroup = new ManagedProcessGroup(killOnJobClose: false);
 					_accountingProcessGroup.AddProcess(processInfo.hProcess);
 
 					// On systems with more than one processor group (more than one CPU socket, or more than 64 cores), it is possible

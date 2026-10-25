@@ -1265,8 +1265,8 @@ namespace EpicGames.UHT.Parsers
 				return false;
 			}
 
-			bool oiCtor = false;
-			bool vtCtor = false;
+			bool objectInitializerCtor = false;
+			bool vtableHelperCtor = false;
 
 			if (!classObj.ClassExportFlags.HasAnyFlags(UhtClassExportFlags.HasDefaultConstructor) && replayReader.TryOptional(')'))
 			{
@@ -1289,8 +1289,8 @@ namespace EpicGames.UHT.Parsers
 					// Template instantiation or additional parameter excludes ObjectInitializer constructor.
 					if (token.IsValue(',') || token.IsValue('<'))
 					{
-						oiCtor = false;
-						vtCtor = false;
+						objectInitializerCtor = false;
+						vtableHelperCtor = false;
 						break;
 					}
 
@@ -1321,12 +1321,12 @@ namespace EpicGames.UHT.Parsers
 					// FPostConstructInitializeProperties is deprecated, but left here, so it won't break legacy code.
 					if (token.IsValue("FObjectInitializer") || token.IsValue("FPostConstructInitializeProperties"))
 					{
-						oiCtor = true;
+						objectInitializerCtor = true;
 					}
 
 					if (token.IsValue("FVTableHelper"))
 					{
-						vtCtor = true;
+						vtableHelperCtor = true;
 					}
 				}
 
@@ -1336,18 +1336,18 @@ namespace EpicGames.UHT.Parsers
 					replayReader.SkipBrackets('(', ')', parenthesesNestingLevel);
 				}
 
-				if (oiCtor && isRef && isConst)
+				if (objectInitializerCtor && isRef && isConst)
 				{
 					classObj.ClassExportFlags |= UhtClassExportFlags.HasObjectInitializerConstructor;
 					classObj.MetaData.Add(UhtNames.ObjectInitializerConstructorDeclared, "");
 				}
-				if (vtCtor && isRef)
+				if (vtableHelperCtor && isRef)
 				{
 					classObj.ClassExportFlags |= UhtClassExportFlags.HasCustomVTableHelperConstructor;
 				}
 			}
 
-			if (!vtCtor)
+			if (!vtableHelperCtor)
 			{
 				classObj.ClassExportFlags |= UhtClassExportFlags.HasConstructor;
 			}

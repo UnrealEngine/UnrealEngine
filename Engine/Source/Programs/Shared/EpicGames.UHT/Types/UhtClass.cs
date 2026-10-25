@@ -1208,7 +1208,7 @@ namespace EpicGames.UHT.Types
 					break;
 
 				case UhtResolvePhase.Final:
-					Dictionary<string, List<GetterSetterToResolve>>? gsToResolve = null;
+					Dictionary<string, List<GetterSetterToResolve>>? getterSettersToResolve = null;
 					foreach (UhtProperty property in Properties)
 					{
 						if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.FieldNotify))
@@ -1233,7 +1233,7 @@ namespace EpicGames.UHT.Types
 								}
 								else
 								{
-									gsToResolve = AddGetterSetter(gsToResolve, property.Getter ?? $"Get{property.SourceName}", property, false);
+									getterSettersToResolve = AddGetterSetter(getterSettersToResolve, property.Getter ?? $"Get{property.SourceName}", property, false);
 								}
 							}
 						}
@@ -1250,7 +1250,7 @@ namespace EpicGames.UHT.Types
 								}
 								else
 								{
-									gsToResolve = AddGetterSetter(gsToResolve, property.Setter ?? $"Set{property.SourceName}", property, true);
+									getterSettersToResolve = AddGetterSetter(getterSettersToResolve, property.Setter ?? $"Set{property.SourceName}", property, true);
 								}
 							}
 						}
@@ -1317,7 +1317,7 @@ namespace EpicGames.UHT.Types
 					}
 
 					// If we have any getters/setters to resolve 
-					if (gsToResolve != null)
+					if (getterSettersToResolve != null)
 					{
 						if (Declarations != null)
 						{
@@ -1335,17 +1335,17 @@ namespace EpicGames.UHT.Types
 								}
 
 								string name = declaration.Tokens[nameIndex].Value.ToString();
-								if (gsToResolve.TryGetValue(name, out List<GetterSetterToResolve>? gsList))
+								if (getterSettersToResolve.TryGetValue(name, out List<GetterSetterToResolve>? getterSetters))
 								{
-									for (int index = 0; index < gsList.Count; ++index)
+									for (int index = 0; index < getterSetters.Count; ++index)
 									{
-										GetterSetterToResolve gs = gsList[index];
+										GetterSetterToResolve gs = getterSetters[index];
 										if (!gs.Found)
 										{
 											if (TryMatchGetterSetter(gs.Property, gs.Setter, declaration, nameIndex))
 											{
 												gs.Found = true;
-												gsList[index] = gs;
+												getterSetters[index] = gs;
 												gs.Property.PropertyExportFlags |= gs.Setter ? UhtPropertyExportFlags.SetterFound : UhtPropertyExportFlags.GetterFound;
 												if (gs.Setter)
 												{
@@ -1831,21 +1831,21 @@ namespace EpicGames.UHT.Types
 		/// <summary>
 		/// Add a requested getter/setter function name
 		/// </summary>
-		/// <param name="gsToResolve">Dictionary containing the lookup by function name.  Will be created if null.</param>
+		/// <param name="getterSettersToResolve">Dictionary containing the lookup by function name.  Will be created if null.</param>
 		/// <param name="name">Name of the getter/setter</param>
 		/// <param name="property">Property requesting the getter/setter</param>
 		/// <param name="setter">True if this is a setter</param>
 		/// <returns>Resulting dictionary</returns>
-		private static Dictionary<string, List<GetterSetterToResolve>> AddGetterSetter(Dictionary<string, List<GetterSetterToResolve>>? gsToResolve, string name, UhtProperty property, bool setter)
+		private static Dictionary<string, List<GetterSetterToResolve>> AddGetterSetter(Dictionary<string, List<GetterSetterToResolve>>? getterSettersToResolve, string name, UhtProperty property, bool setter)
 		{
-			gsToResolve ??= [];
-			if (!gsToResolve.TryGetValue(name, out List<GetterSetterToResolve>? gsList))
+			getterSettersToResolve ??= [];
+			if (!getterSettersToResolve.TryGetValue(name, out List<GetterSetterToResolve>? getterSetters))
 			{
-				gsList = [];
-				gsToResolve.Add(name, gsList);
+				getterSetters = [];
+				getterSettersToResolve.Add(name, getterSetters);
 			}
-			gsList.Add(new GetterSetterToResolve { Property = property, Setter = setter });
-			return gsToResolve;
+			getterSetters.Add(new GetterSetterToResolve { Property = property, Setter = setter });
+			return getterSettersToResolve;
 		}
 		#endregion
 

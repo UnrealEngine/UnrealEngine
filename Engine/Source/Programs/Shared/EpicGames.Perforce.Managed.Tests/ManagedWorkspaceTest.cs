@@ -531,18 +531,18 @@ public class ManagedWorkspaceTest : BasePerforceFixtureTest
 	public async Task ReusePerforceClientWithoutHaveTableAsync()
 	{
 		// Sync with have-table as normal
-		ManagedWorkspace wsWithHave = await CreateManagedWorkspaceAsync(true);
-		await wsWithHave.SetupAsync(PerforceConnection, StreamName, CancellationToken.None);
+		ManagedWorkspace workspaceWithHave = await CreateManagedWorkspaceAsync(true);
+		await workspaceWithHave.SetupAsync(PerforceConnection, StreamName, CancellationToken.None);
 		ChangelistFixture cl = Stream.GetChangelist(6);
-		await SyncAsync(wsWithHave, cl.Number);
+		await SyncAsync(workspaceWithHave, cl.Number);
 		cl.AssertDepotFiles(SyncDir);
 		await cl.AssertHaveTableAsync(PerforceConnection);
 
 		// Create a new ManagedWorkspace without have-table but re-use same Perforce connection
 		// The have-table remnants from above should not interfere with this workspace
-		ManagedWorkspace wsWithoutHave = await CreateManagedWorkspaceAsync(false);
-		await wsWithoutHave.SetupAsync(PerforceConnection, StreamName, CancellationToken.None);
-		await SyncAsync(wsWithoutHave, cl.Number);
+		ManagedWorkspace workspaceWithoutHave = await CreateManagedWorkspaceAsync(false);
+		await workspaceWithoutHave.SetupAsync(PerforceConnection, StreamName, CancellationToken.None);
+		await SyncAsync(workspaceWithoutHave, cl.Number);
 		await AssertHaveTableFileCountAsync(0);
 		await cl.AssertHaveTableAsync(PerforceConnection, useHaveTable: false);
 		cl.AssertDepotFiles(SyncDir);

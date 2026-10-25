@@ -39,7 +39,7 @@ namespace EpicGames.OpenTelemetry.Exporters.Tests
 		public void Cleanup()
 		{
 			TestTracerProvider.Dispose();
-			DirectoryReference.Delete(TestDirectory, bRecursive: true);
+			DirectoryReference.Delete(TestDirectory, recursive: true);
 		}
 
 		[TestMethod]

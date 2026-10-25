@@ -78,7 +78,7 @@ namespace EpicGames.Redis
 
 		/// <inheritdoc/>
 		public override bool Equals(object? obj)
-			=> obj is SortedSetEntry ssObj && Equals(ssObj);
+			=> obj is SortedSetEntry other && Equals(other);
 
 		/// <inheritdoc/>
 		public override int GetHashCode()
@@ -94,7 +94,7 @@ namespace EpicGames.Redis
 
 		/// <inheritdoc/>
 		public int CompareTo(object? obj)
-			=> obj is SortedSetEntry<T> ssObj ? CompareTo(ssObj) : -1;
+			=> obj is SortedSetEntry<T> other ? CompareTo(other) : -1;
 
 		/// <inheritdoc/>
 		public static bool operator ==(SortedSetEntry<T> a, SortedSetEntry<T> b)

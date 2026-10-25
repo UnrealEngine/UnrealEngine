@@ -347,7 +347,7 @@ namespace EpicGames.UHT.Utils
 		public static void TabsToSpaces(ReadOnlySpan<char> span, int tabSpacing, bool emulateCrBug, int tabIndex, StringBuilder builder)
 		{
 			// Locate the last \n since all tabs have to be computed relative to 
-			int crPos = span[..tabIndex].LastIndexOf('\n') + 1;
+			int lineStartIndex = span[..tabIndex].LastIndexOf('\n') + 1;
 
 			int committed = 0;
 			do
@@ -358,7 +358,7 @@ namespace EpicGames.UHT.Utils
 				committed += tabIndex;
 
 				// Add the appropriate number of spaces
-				int adjustedCrPos = crPos;
+				int adjustedCrPos = lineStartIndex;
 				if (emulateCrBug && adjustedCrPos > 0)
 				{
 					--adjustedCrPos;
@@ -372,7 +372,7 @@ namespace EpicGames.UHT.Utils
 				{
 					if (span[tabIndex] == '\n')
 					{
-						crPos = committed + tabIndex + 1;
+						lineStartIndex = committed + tabIndex + 1;
 					}
 					else if (span[tabIndex] == '\t')
 					{

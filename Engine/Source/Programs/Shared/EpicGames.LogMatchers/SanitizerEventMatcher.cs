@@ -188,8 +188,8 @@ namespace EpicGames.LogMatchers
 		/// <inheritdoc/> 
 		public LogEventMatch? Match(ILogCursor cursor)
 		{
-			bool bIsRaceDetectorTrace = false;
-			bool bFoundFirstRaceDetectorStackTrace = false;
+			bool isRaceDetectorTrace = false;
+			bool foundFirstRaceDetectorStackTrace = false;
 
 			Match? match;
 			if (cursor.TryMatch(ReportStartPattern, out _))
@@ -202,11 +202,11 @@ namespace EpicGames.LogMatchers
 
 				while (builder.Current.CurrentLine != null)
 				{
-					if (bIsRaceDetectorTrace && builder.Current.TryMatch(RaceDetectorStackTracePattern, out match))
+					if (isRaceDetectorTrace && builder.Current.TryMatch(RaceDetectorStackTracePattern, out match))
 					{
-						if (!bFoundFirstRaceDetectorStackTrace)
+						if (!foundFirstRaceDetectorStackTrace)
 						{
-							bFoundFirstRaceDetectorStackTrace = true;
+							foundFirstRaceDetectorStackTrace = true;
 							builder.Annotate("SummarySourceFile", match.Groups["SourceFile"], SanitizerIssueHandler.SummarySourceFile);
 						}
 
@@ -220,7 +220,7 @@ namespace EpicGames.LogMatchers
 							builder.MoveNext();
 						} while (builder.Current.TryMatch(RaceDetectorStackTracePattern, out match));
 					}
-					else if (!bIsRaceDetectorTrace && builder.Current.TryMatch(StackTracePattern, out match))
+					else if (!isRaceDetectorTrace && builder.Current.TryMatch(StackTracePattern, out match))
 					{
 						do
 						{
@@ -240,7 +240,7 @@ namespace EpicGames.LogMatchers
 						{
 							sanitizerId = ConvertSanitizerNameToEventId(match.Groups["SanitizerName"].Value);
 							reportLevel = ConvertReportLevel(match.Groups["ReportLevel"].Value);
-							bIsRaceDetectorTrace = sanitizerId == KnownLogEvents.Sanitizer_RaceDetector;
+							isRaceDetectorTrace = sanitizerId == KnownLogEvents.Sanitizer_RaceDetector;
 
 							// These annotations are used by IssueHandler
 							Group summaryReason = match.Groups["SummaryReason"];

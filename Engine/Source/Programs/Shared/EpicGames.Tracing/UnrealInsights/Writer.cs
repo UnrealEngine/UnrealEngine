@@ -93,8 +93,8 @@ namespace EpicGames.Tracing.UnrealInsights
 			IEnumerable<(ushort Uid, ITraceEvent Event)> newEvents = _threadToEvents[TransportPacket.ThreadIdEvents].Select(e =>
 			{
 				ushort newEventUid = _eventTypeToUids[e.Type];
-				ITraceEvent myEventType = e.Type;
-				return (newEventUid, myEventType);
+				ITraceEvent eventType = e.Type;
+				return (newEventUid, eventType);
 			});
 			transportPacket.Serialize(writer, newEvents);
 		}

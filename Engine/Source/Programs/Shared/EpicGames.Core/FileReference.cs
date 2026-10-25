@@ -335,12 +335,12 @@ namespace EpicGames.Core
 		/// </summary>
 		/// <param name="sourceLocation">Location of the source file</param>
 		/// <param name="targetLocation">Location of the target file</param>
-		/// <param name="bOverwrite">Whether to overwrite the file in the target location</param>
-		public static void Copy(FileReference sourceLocation, FileReference targetLocation, bool bOverwrite)
+		/// <param name="overwrite">Whether to overwrite the file in the target location</param>
+		public static void Copy(FileReference sourceLocation, FileReference targetLocation, bool overwrite)
 		{
 			try
 			{
-				File.Copy(sourceLocation.FullName, targetLocation.FullName, bOverwrite);
+				File.Copy(sourceLocation.FullName, targetLocation.FullName, overwrite);
 			}
 			catch (Exception ex) when (FileUtils.AddFileLockContext(ex, sourceLocation.FullName, targetLocation.FullName))
 			{

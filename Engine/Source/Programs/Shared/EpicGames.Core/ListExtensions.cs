@@ -61,14 +61,14 @@ namespace EpicGames.Core
 		}
 
 		/// <summary>
-		/// Add to a list of definitions with the form of "Name=Value" where Value is 1 or 0 based on bValue.
+		/// Add to a list of definitions with the form of "Name=Value" where Value is 1 or 0 based on value.
 		/// </summary>
 		/// <param name="list">List to add to</param>
 		/// <param name="definitionName">Definition name</param>
-		/// <param name="bValue">Value to assign to Definition</param>
-		public static void AddDefinition(this List<string> list, string definitionName, bool bValue)
+		/// <param name="value">Value to assign to Definition</param>
+		public static void AddDefinition(this List<string> list, string definitionName, bool value)
 		{
-			list.Add($"{definitionName}={(bValue ? "1" : "0")}");
+			list.Add($"{definitionName}={(value ? "1" : "0")}");
 		}
 
 		/// <summary>

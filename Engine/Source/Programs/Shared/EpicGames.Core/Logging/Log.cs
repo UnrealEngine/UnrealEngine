@@ -352,13 +352,13 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Writes a formatted message to the console. All other functions should boil down to calling this method.
 		/// </summary>
-		/// <param name="bWriteOnce">If true, this message will be written only once</param>
+		/// <param name="writeOnce">If true, this message will be written only once</param>
 		/// <param name="verbosity">Message verbosity level. We only meaningfully use values up to Verbose</param>
 		/// <param name="formatOptions">Options for formatting messages</param>
 		/// <param name="format">Message format string.</param>
 		/// <param name="args">Optional arguments</param>
 		[StringFormatMethod("Format")]
-		private static void WriteLinePrivate(bool bWriteOnce, LogEventType verbosity, LogFormatOptions formatOptions, string format, params object?[] args)
+		private static void WriteLinePrivate(bool writeOnce, LogEventType verbosity, LogFormatOptions formatOptions, string format, params object?[] args)
 		{
 			if (Logger.IsEnabled((LogLevel)verbosity))
 			{
@@ -414,7 +414,7 @@ namespace EpicGames.Core
 				}
 
 				// if we want this message only written one time, check if it was already written out
-				if (bWriteOnce && !s_writeOnceSet.TryAdd(message.ToString(), true))
+				if (writeOnce && !s_writeOnceSet.TryAdd(message.ToString(), true))
 				{
 					return;
 				}
@@ -1076,9 +1076,9 @@ namespace EpicGames.Core
 			IncludeStartingTimestamp = true;
 			EventParser = new LogEventParser(this);
 
-			bool bJsonStdOut = Environment.CommandLine.Contains("JsonStdOut", StringComparison.Ordinal);
+			bool jsonStdOut = Environment.CommandLine.Contains("JsonStdOut", StringComparison.Ordinal);
 			string? envVar = Environment.GetEnvironmentVariable("UE_LOG_JSON_TO_STDOUT");
-			if (bJsonStdOut || envVar != null && Int32.TryParse(envVar, out int value) && value != 0)
+			if (jsonStdOut || envVar != null && Int32.TryParse(envVar, out int value) && value != 0)
 			{
 				WriteJsonToStdOut = true;
 			}
@@ -1346,18 +1346,18 @@ namespace EpicGames.Core
 				{
 					FlushStatusHeading();
 
-					bool bResetConsoleColor = false;
+					bool resetConsoleColor = false;
 					if (ColorConsoleOutput)
 					{
 						if (logLevel == LogLevel.Warning)
 						{
 							Console.ForegroundColor = ConsoleColor.Yellow;
-							bResetConsoleColor = true;
+							resetConsoleColor = true;
 						}
 						if (logLevel >= LogLevel.Error)
 						{
 							Console.ForegroundColor = ConsoleColor.Red;
-							bResetConsoleColor = true;
+							resetConsoleColor = true;
 						}
 					}
 					try
@@ -1381,7 +1381,7 @@ namespace EpicGames.Core
 					finally
 					{
 						// make sure we always put the console color back.
-						if (bResetConsoleColor)
+						if (resetConsoleColor)
 						{
 							Console.ResetColor();
 						}

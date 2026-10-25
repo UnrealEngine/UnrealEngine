@@ -300,8 +300,8 @@ namespace EpicGames.UHT.Types
 				// if EditorOnly, and not allowed, don't bother going into the children, but if we are allowed,
 				// we still need to go in because a child property may be disallowed, and when saving out, we
 				// don't propagate the ALlowedInOptional flag down to children during serialization
-				bool bPropertyHasAllowed = property.MetaData.ContainsKey("AllowedInOptional") || property.Deprecated;
-				if (property.PropertyFlags.HasAnyFlags(EPropertyFlags.EditorOnly) && !bPropertyHasAllowed)
+				bool propertyHasAllowed = property.MetaData.ContainsKey("AllowedInOptional") || property.Deprecated;
+				if (property.PropertyFlags.HasAnyFlags(EPropertyFlags.EditorOnly) && !propertyHasAllowed)
 				{
 					propPath = SourceName + " / " + property.SourceName;
 					return false;

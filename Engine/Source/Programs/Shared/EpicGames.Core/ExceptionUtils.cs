@@ -86,9 +86,9 @@ namespace EpicGames.Core
 		public static string FormatException(Exception ex)
 		{
 			StringBuilder errorMessage = new();
-			if (ex is AggregateException exAgg)
+			if (ex is AggregateException aggregateException)
 			{
-				Exception? innerException = exAgg.InnerException;
+				Exception? innerException = aggregateException.InnerException;
 				if (innerException != null)
 				{
 					errorMessage.Append(innerException.ToString());

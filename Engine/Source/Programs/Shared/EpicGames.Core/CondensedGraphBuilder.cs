@@ -161,11 +161,11 @@ namespace EpicGames.Core
 				_resultSCCs.Capacity = numVertices;
 				_resultNodeToSCCIndex.EnsureCapacity(numVertices);
 
-				for (int sCCIndex = 0; sCCIndex < numVertices; ++sCCIndex)
+				for (int sccIndex = 0; sccIndex < numVertices; ++sccIndex)
 				{
-					T nodeData = _nodes[postOrder[numVertices - 1 - sCCIndex]].Data;
+					T nodeData = _nodes[postOrder[numVertices - 1 - sccIndex]].Data;
 					_resultSCCs.Add([nodeData]);
-					_resultNodeToSCCIndex[nodeData] = sCCIndex;
+					_resultNodeToSCCIndex[nodeData] = sccIndex;
 				}
 
 				return false;
@@ -187,9 +187,9 @@ namespace EpicGames.Core
 						continue;
 					}
 
-					List<int> sCCVertices = [];
+					List<int> sccVertices = [];
 					assigned[root] = true;
-					sCCVertices.Add(root);
+					sccVertices.Add(root);
 					stack.Add((root, 0));
 
 					while (stack.Count > 0)
@@ -206,7 +206,7 @@ namespace EpicGames.Core
 							if (!assigned[edgeVertex])
 							{
 								assigned[edgeVertex] = true;
-								sCCVertices.Add(edgeVertex);
+								sccVertices.Add(edgeVertex);
 								stack[stack.Count - 1] = (vertex, nextEdge);
 								stack.Add((edgeVertex, 0));
 								pushed = true;
@@ -220,15 +220,15 @@ namespace EpicGames.Core
 						}
 					}
 
-					int sCCIndex = _resultSCCs.Count;
-					T[] sCCData = new T[sCCVertices.Count];
-					for (int j = 0; j < sCCVertices.Count; ++j)
+					int sccIndex = _resultSCCs.Count;
+					T[] sccData = new T[sccVertices.Count];
+					for (int j = 0; j < sccVertices.Count; ++j)
 					{
-						T nodeData = _nodes[sCCVertices[j]].Data;
-						sCCData[j] = nodeData;
-						_resultNodeToSCCIndex[nodeData] = sCCIndex;
+						T nodeData = _nodes[sccVertices[j]].Data;
+						sccData[j] = nodeData;
+						_resultNodeToSCCIndex[nodeData] = sccIndex;
 					}
-					_resultSCCs.Add(sCCData);
+					_resultSCCs.Add(sccData);
 				}
 			}
 
@@ -240,31 +240,31 @@ namespace EpicGames.Core
 				int numSCCs = _resultSCCs.Count;
 				bool[] edgeAdded = new bool[numSCCs];
 
-				for (int sCCIndex = 0; sCCIndex < numSCCs; ++sCCIndex)
+				for (int sccIndex = 0; sccIndex < numSCCs; ++sccIndex)
 				{
-					List<int> sCCEdges = [];
+					List<int> sccEdges = [];
 
-					foreach (T inNode in _resultSCCs[sCCIndex])
+					foreach (T inNode in _resultSCCs[sccIndex])
 					{
 						foreach (GraphNode neighbor in _nodeMap[inNode].Links)
 						{
 							int neighborSCC = _resultNodeToSCCIndex[neighbor.Data];
 							// NeighborSCC != SCCIndex also removes condensed self-edges
-							if (neighborSCC != sCCIndex && !edgeAdded[neighborSCC])
+							if (neighborSCC != sccIndex && !edgeAdded[neighborSCC])
 							{
 								edgeAdded[neighborSCC] = true;
-								sCCEdges.Add(neighborSCC);
+								sccEdges.Add(neighborSCC);
 							}
 						}
 					}
 
 					// Clear only the entries we touched — faster than resetting the whole array.
-					foreach (int edgeSCC in sCCEdges)
+					foreach (int edgeSCC in sccEdges)
 					{
 						edgeAdded[edgeSCC] = false;
 					}
 
-					_resultCondensedEdges.Add([.. sCCEdges]);
+					_resultCondensedEdges.Add([.. sccEdges]);
 				}
 			}
 

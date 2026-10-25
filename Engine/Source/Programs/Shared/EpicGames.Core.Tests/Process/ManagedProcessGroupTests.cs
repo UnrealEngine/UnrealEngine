@@ -84,7 +84,7 @@ public class ManagedProcessGroupTests
 		using Process process = StartIdleProcess();
 		try
 		{
-			using (ManagedProcessGroup group = new(bKillOnJobClose: false))
+			using (ManagedProcessGroup group = new(killOnJobClose: false))
 			{
 				group.AddProcess(process);
 			}

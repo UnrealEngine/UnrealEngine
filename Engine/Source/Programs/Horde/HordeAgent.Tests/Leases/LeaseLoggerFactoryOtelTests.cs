@@ -114,7 +114,7 @@ public sealed class LeaseLoggerFactoryOtelTests
 		}
 		finally
 		{
-			DirectoryReference.Delete(logDir, bRecursive: true);
+			DirectoryReference.Delete(logDir, recursive: true);
 		}
 	}
 
@@ -131,7 +131,7 @@ public sealed class LeaseLoggerFactoryOtelTests
 		}
 		finally
 		{
-			DirectoryReference.Delete(logDir, bRecursive: true);
+			DirectoryReference.Delete(logDir, recursive: true);
 		}
 	}
 

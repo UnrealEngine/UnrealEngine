@@ -932,13 +932,13 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Process any data in the buffer
 		/// </summary>
-		/// <param name="bFlush">Whether we've reached the end of the stream</param>
+		/// <param name="flush">Whether we've reached the end of the stream</param>
 		/// <param name="disableMatching">Whether to skip matching</param>
-		void ProcessData(bool bFlush, bool disableMatching = false)
+		void ProcessData(bool flush, bool disableMatching = false)
 		{
 			_activeTimer.Start();
 			int startLineCount = _buffer.Length;
-			if (ProcessIncomplete(bFlush))
+			if (ProcessIncomplete(flush))
 			{
 				while (_buffer.Length > 0)
 				{
@@ -964,7 +964,7 @@ namespace EpicGames.Core
 						(ILogEventMatcher? matcher, LogEventMatch? match) = MatchEvent();
 
 						// Bail out if we need more data, or match is incomplete
-						if (_buffer.Length < 1024 && !bFlush && (_buffer.NeedMoreData || match is { IsComplete: false }))
+						if (_buffer.Length < 1024 && !flush && (_buffer.NeedMoreData || match is { IsComplete: false }))
 						{
 							if (!_buffer.NeedMoreData && FindMatchingIgnorePattern(IgnorePatterns, line, _logger) == null)
 							{
@@ -1024,9 +1024,9 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Process any incomplete match
 		/// </summary>
-		/// <param name="bFlush">Whether we've reached the end of the stream</param>
+		/// <param name="flush">Whether we've reached the end of the stream</param>
 		/// <returns>Whether it finished processing the incomplete match</returns>
-		bool ProcessIncomplete(bool bFlush)
+		bool ProcessIncomplete(bool flush)
 		{
 			if (_incompleteMatcher != null)
 			{
@@ -1035,7 +1035,7 @@ namespace EpicGames.Core
 				WriteEvents(match.Events.Skip(_incompleteEventCount));
 
 				// Bail out if we need more data
-				if (_buffer.Length < 1024 && !bFlush && !match.IsComplete)
+				if (_buffer.Length < 1024 && !flush && !match.IsComplete)
 				{
 					_incompleteEventCount = match.Events.Count;
 					return false;

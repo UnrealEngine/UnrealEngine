@@ -252,6 +252,7 @@ public static class SystemUtils
 	[SupportedOSPlatform("windows")]
 	[StructLayout(LayoutKind.Sequential)]
 	[SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "Field names match the Win32 definition")]
+	[SuppressMessage("StyleCop.CSharp.NamingRules", "SA1305:FieldNamesMustNotUseHungarianNotation", Justification = "Field names match the Win32 definition")]
 	struct MemoryStatusEx
 	{
 		public uint dwLength;
@@ -396,14 +397,14 @@ public static class SystemUtils
 			int hostVmInfo64Count = Marshal.SizeOf<VmStatistics64>() / 4;
 			uint structSize = (uint)hostVmInfo64Count;
 			IntPtr host = mach_host_self();
-			if (host_statistics64(host, HOST_VM_INFO64, out VmStatistics64 vmStats, ref structSize) == 0)
+			if (host_statistics64(host, HOST_VM_INFO64, out VmStatistics64 memoryStatistics, ref structSize) == 0)
 			{
 				ulong outSize = 4;
 				if (0 != sysctlbyname("hw.pagesize", out int pageSize, ref outSize, IntPtr.Zero, 0))
 				{
 					pageSize = 4096;
 				}
-				long committed = (long)pageSize * ((long)vmStats.wire_count + vmStats.active_count + vmStats.inactive_count + vmStats.compressor_page_count);
+				long committed = (long)pageSize * ((long)memoryStatistics.wire_count + memoryStatistics.active_count + memoryStatistics.inactive_count + memoryStatistics.compressor_page_count);
 				return committed;
 			}
 		}

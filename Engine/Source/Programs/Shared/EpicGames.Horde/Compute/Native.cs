@@ -11,7 +11,7 @@ namespace EpicGames.Horde.Compute
 {
 	internal class Native
 	{
-#pragma warning disable IDE1006 // Naming Styles
+#pragma warning disable IDE1006, SA1305 // The field names match the Win32 headers this struct comes from
 		[StructLayout(LayoutKind.Sequential)]
 		public class SECURITY_ATTRIBUTES
 		{
@@ -19,7 +19,7 @@ namespace EpicGames.Horde.Compute
 			public IntPtr lpSecurityDescriptor;
 			public int bInheritHandle;
 		}
-#pragma warning restore IDE1006 // Naming Styles
+#pragma warning restore IDE1006, SA1305
 
 		[DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
 		public static extern SafeWaitHandle CreateEvent(SECURITY_ATTRIBUTES lpEventAttributes, bool bManualReset, bool bInitialState, string? lpName);

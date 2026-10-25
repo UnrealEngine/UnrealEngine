@@ -564,15 +564,15 @@ namespace EpicGames.Horde
 		/// </summary>
 		/// <param name="endDate">End date for the range</param>
 		/// <param name="range">Number of hours to return</param>
-		/// <param name="tzOffset">Timezone offset</param>
+		/// <param name="timeZoneOffset">Timezone offset</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
-		public Task<List<GetUtilizationDataResponse>> GetTelemetryAsync(DateTime endDate, int range, int? tzOffset = null, CancellationToken cancellationToken = default)
+		public Task<List<GetUtilizationDataResponse>> GetTelemetryAsync(DateTime endDate, int range, int? timeZoneOffset = null, CancellationToken cancellationToken = default)
 		{
 			QueryStringBuilder queryParams = new();
 			queryParams.Add("Range", range.ToString());
-			if (tzOffset != null)
+			if (timeZoneOffset != null)
 			{
-				queryParams.Add("TzOffset", tzOffset.Value.ToString());
+				queryParams.Add("TzOffset", timeZoneOffset.Value.ToString());
 			}
 			return GetAsync<List<GetUtilizationDataResponse>>(_httpClient, $"api/v1/reports/utilization/{endDate}?{queryParams}", cancellationToken);
 		}

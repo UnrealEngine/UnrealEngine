@@ -832,9 +832,9 @@ static class UhtCodeGeneratorFunction
 		}
 
 		#region Event support
-		public StringBuilder AppendEventFunctionPrologue(UhtFunction functionObj, string functionName, int tabs, string endl, bool addEventParameterStruct, bool bAddFunctionScopeBracket = true)
+		public StringBuilder AppendEventFunctionPrologue(UhtFunction functionObj, string functionName, int tabs, string endl, bool addEventParameterStruct, bool addFunctionScopeBracket = true)
 		{
-			if (bAddFunctionScopeBracket)
+			if (addFunctionScopeBracket)
 			{
 				builder.Append($"{tabs.Tabs}{{{endl}");
 			}
@@ -873,7 +873,7 @@ static class UhtCodeGeneratorFunction
 			return builder;
 		}
 
-		public StringBuilder AppendEventFunctionEpilogue(UhtFunction functionObj, int tabs, string endl, bool bAddFunctionScopeBracket = true)
+		public StringBuilder AppendEventFunctionEpilogue(UhtFunction functionObj, int tabs, string endl, bool addFunctionScopeBracket = true)
 		{
 			++tabs;
 
@@ -910,7 +910,7 @@ static class UhtCodeGeneratorFunction
 
 			--tabs;
 
-			if (bAddFunctionScopeBracket)
+			if (addFunctionScopeBracket)
 			{
 				builder.Append($"{tabs.Tabs}}}{endl}");
 			}

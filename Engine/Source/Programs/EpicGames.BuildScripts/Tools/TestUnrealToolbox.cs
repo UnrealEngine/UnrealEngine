@@ -86,7 +86,7 @@ public class TestUnrealToolbox : BgGraphBuilder
 	{
 		if (DirectoryReference.Exists(TestResultsDir))
 		{
-			DirectoryReference.Delete(TestResultsDir, bRecursive: true);
+			DirectoryReference.Delete(TestResultsDir, recursive: true);
 		}
 
 		FileReference diagLog = FileReference.Combine(TestResultsDir, "vstest.diag.log");
@@ -131,7 +131,7 @@ public class TestUnrealToolbox : BgGraphBuilder
 		{
 			if (DirectoryReference.Exists(dir))
 			{
-				DirectoryReference.Delete(dir, bRecursive: true);
+				DirectoryReference.Delete(dir, recursive: true);
 			}
 		}
 		DirectoryReference.CreateDirectory(MacLaunchLogDir);

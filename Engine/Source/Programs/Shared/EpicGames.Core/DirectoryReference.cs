@@ -350,10 +350,10 @@ namespace EpicGames.Core
 		/// Deletes a directory
 		/// </summary>
 		/// <param name="location">Location of the directory</param>
-		/// <param name="bRecursive">Whether to remove directories recursively</param>
-		public static void Delete(DirectoryReference location, bool bRecursive)
+		/// <param name="recursive">Whether to remove directories recursively</param>
+		public static void Delete(DirectoryReference location, bool recursive)
 		{
-			if (!bRecursive)
+			if (!recursive)
 			{
 				Delete(location);
 				return;

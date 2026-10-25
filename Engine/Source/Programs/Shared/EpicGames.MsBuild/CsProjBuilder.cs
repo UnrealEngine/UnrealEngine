@@ -55,35 +55,35 @@ namespace EpicGames.MsBuild
 		/// Builds multiple projects
 		/// </summary>
 		/// <param name="foundProjects">Collection of project to be built</param>
-		/// <param name="bForceCompile">If true, force the compilation of the projects</param>
-		/// <param name="bBuildSuccess">Set to true/false depending on if all projects compiled or are up-to-date</param>
+		/// <param name="forceCompile">If true, force the compilation of the projects</param>
+		/// <param name="buildSuccess">Set to true/false depending on if all projects compiled or are up-to-date</param>
 		/// <param name="hook">Interface to fetch data about the building environment</param>
 		/// <param name="baseDirectories">Base directories of the engine and project</param>
 		/// <param name="customGlobalProperties">Additional MSBuild global properties to set while building projects. Each value is joined into a semicolon-delimited property value.</param>
 		/// <param name="logger">Destination logger</param>
 		public static Dictionary<FileReference, CsProjBuildRecordEntry> Build(HashSet<FileReference> foundProjects,
-			bool bForceCompile, out bool bBuildSuccess, ICsProjBuildHook hook, IEnumerable<DirectoryReference> baseDirectories,
+			bool forceCompile, out bool buildSuccess, ICsProjBuildHook hook, IEnumerable<DirectoryReference> baseDirectories,
 			IReadOnlyDictionary<string, IEnumerable<string>> customGlobalProperties, ILogger logger)
 		{
 			// Register the MS build path prior to invoking the internal routine.  By not having the internal routine
 			// inline, we avoid having the issue of the Microsoft.Build libraries being resolved prior to the build path
 			// being set.
 			MsBuildSupport.RegisterMsBuildPath(hook);
-			return BuildInternal(foundProjects, bForceCompile, out bBuildSuccess, hook, baseDirectories, customGlobalProperties, logger);
+			return BuildInternal(foundProjects, forceCompile, out buildSuccess, hook, baseDirectories, customGlobalProperties, logger);
 		}
 
 		/// <summary>
 		/// Builds multiple projects.  This is the internal implementation invoked after the MS build path is set
 		/// </summary>
 		/// <param name="foundProjects">Collection of project to be built</param>
-		/// <param name="bForceCompile">If true, force the compilation of the projects</param>
-		/// <param name="bBuildSuccess">Set to true/false depending on if all projects compiled or are up-to-date</param>
+		/// <param name="forceCompile">If true, force the compilation of the projects</param>
+		/// <param name="buildSuccess">Set to true/false depending on if all projects compiled or are up-to-date</param>
 		/// <param name="hook">Interface to fetch data about the building environment</param>
 		/// <param name="baseDirectories">Base directories of the engine and project</param>
 		/// <param name="customGlobalProperties">Additional MSBuild global properties to set while building projects. Each value is joined into a semicolon-delimited property value.</param>
 		/// <param name="logger">Destination logger</param>
 		private static Dictionary<FileReference, CsProjBuildRecordEntry> BuildInternal(HashSet<FileReference> foundProjects,
-			bool bForceCompile, out bool bBuildSuccess, ICsProjBuildHook hook, IEnumerable<DirectoryReference> baseDirectories,
+			bool forceCompile, out bool buildSuccess, ICsProjBuildHook hook, IEnumerable<DirectoryReference> baseDirectories,
 			IReadOnlyDictionary<string, IEnumerable<string>> customGlobalProperties, ILogger logger)
 		{
 			Stopwatch stopwatch = Stopwatch.StartNew();
@@ -301,7 +301,7 @@ namespace EpicGames.MsBuild
 				}
 			}
 
-			if (bForceCompile)
+			if (forceCompile)
 			{
 				logger.LogDebug("Script modules will build: '-Compile' on command line");
 				outOfDateProjects = projects.Keys;
@@ -330,10 +330,10 @@ namespace EpicGames.MsBuild
 				}
 
 				// Dependents validated while an overridden project still looked valid; demote them transitively
-				bool bDemoted = overriddenProjects.Count > 0;
-				while (bDemoted)
+				bool demoted = overriddenProjects.Count > 0;
+				while (demoted)
 				{
-					bDemoted = false;
+					demoted = false;
 					foreach (CsProjBuildRecordEntry entry in buildRecords.Values.Where(x => x.Status == CsProjBuildRecordStatus.Valid))
 					{
 						foreach (CsProjBuildRecordRef reference in entry.BuildRecord.ProjectReferencesAndTimes)
@@ -344,7 +344,7 @@ namespace EpicGames.MsBuild
 								entry.Status = CsProjBuildRecordStatus.InvalidReference;
 								entry.InvalidReason = $"dependency {referencePath.GetFileName()} is not valid";
 								overriddenProjects.Add(entry.ProjectFile);
-								bDemoted = true;
+								demoted = true;
 								break;
 							}
 						}
@@ -374,29 +374,29 @@ namespace EpicGames.MsBuild
 				// The reference-assembly gate below is only sound when every content-changed project is part
 				// of the gated set; changes in skipped frameworks or platform-specific projects can affect
 				// dependents through channels the gate does not observe
-				bool bAllChangesGated = buildRecords.Values
+				bool allChangesGated = buildRecords.Values
 					.Where(x => x.Status == CsProjBuildRecordStatus.Invalid)
 					.All(x => changedProjects.Contains(x.ProjectFile));
 
-				bBuildSuccess = true;
-				bool bDependentsSkipped = false;
+				buildSuccess = true;
+				bool dependentsSkipped = false;
 
 				// Both skip paths reason about validation results, which a forced compile bypasses entirely
 				// (records remain Unknown), so the gate must not run in that case
-				if (bForceCompile)
+				if (forceCompile)
 				{
-					bAllChangesGated = false;
+					allChangesGated = false;
 				}
 
-				if (bAllChangesGated && changedProjects.Count == 0)
+				if (allChangesGated && changedProjects.Count == 0)
 				{
 					// No project content changed anywhere; every out-of-date project is stale only through
 					// recorded reference timestamps of otherwise valid references. Compiling would be a no-op,
 					// so just refresh the build records below.
 					logger.LogInformation("No project content changed; skipping build of {Count} projects and refreshing their build records", wrapperProjects.Count);
-					bDependentsSkipped = true;
+					dependentsSkipped = true;
 				}
-				else if (bAllChangesGated && changedProjects.Count < wrapperProjects.Count)
+				else if (allChangesGated && changedProjects.Count < wrapperProjects.Count)
 				{
 					// Stage 1: build only the projects whose own content changed. If none of their reference
 					// assemblies (public API surface) change as a result, msbuild would no-op the dependent
@@ -406,33 +406,33 @@ namespace EpicGames.MsBuild
 					Dictionary<FileReference, ulong?> preBuildRefHashes = changedProjects.ToDictionary(x => x, x => HashFile(refAssemblyPaths.GetValueOrDefault(x)));
 
 					logger.LogInformation("Building {Count} changed projects (of {Total} out-of-date)...", changedProjects.Count, wrapperProjects.Count);
-					bBuildSuccess = RunDotnetBuildAsync(changedProjects, globalProperties, hook, logger, default).Result;
+					buildSuccess = RunDotnetBuildAsync(changedProjects, globalProperties, hook, logger, default).Result;
 
-					if (bBuildSuccess && preBuildRefHashes.All(x => x.Value != null && x.Value == HashFile(refAssemblyPaths.GetValueOrDefault(x.Key))))
+					if (buildSuccess && preBuildRefHashes.All(x => x.Value != null && x.Value == HashFile(refAssemblyPaths.GetValueOrDefault(x.Key))))
 					{
 						logger.LogInformation("Reference assemblies unchanged; skipping build of {Count} dependent projects", wrapperProjects.Count - changedProjects.Count);
-						bDependentsSkipped = true;
+						dependentsSkipped = true;
 					}
 				}
 
-				if (bBuildSuccess && !bDependentsSkipped)
+				if (buildSuccess && !dependentsSkipped)
 				{
 					logger.LogInformation("Building {Count} projects...", wrapperProjects.Count);
-					bBuildSuccess = RunDotnetBuildAsync(wrapperProjects, globalProperties, hook, logger, default).Result;
+					buildSuccess = RunDotnetBuildAsync(wrapperProjects, globalProperties, hook, logger, default).Result;
 				}
 
 				// Projects that have a platform specific TargetFramework can't be built using EpicGames.ScriptBuild due to the mismatch
 				foreach (FileReference project in singleBuildProjects)
 				{
-					bBuildSuccess = RunDotnetBuildAsync([project], globalProperties, hook, logger, default).Result && bBuildSuccess;
+					buildSuccess = RunDotnetBuildAsync([project], globalProperties, hook, logger, default).Result && buildSuccess;
 				}
 			}
 			else
 			{
-				bBuildSuccess = true;
+				buildSuccess = true;
 			}
 
-			bool bBuildSuccessLocal = bBuildSuccess;
+			bool buildSuccessLocal = buildSuccess;
 			Parallel.ForEach(buildRecords.Values, entry =>
 			{
 				// Update the target times and hashes
@@ -450,7 +450,7 @@ namespace EpicGames.MsBuild
 				// happen after a successful build: hashing at evaluation time (or after a failed build)
 				// would make a freshly generated record self-consistent and mask sources that still need
 				// to be compiled.
-				if (bBuildSuccessLocal && entry.BuildRecord.DependencyHashes.Count == 0)
+				if (buildSuccessLocal && entry.BuildRecord.DependencyHashes.Count == 0)
 				{
 					foreach (string dependency in entry.BuildRecord.Dependencies)
 					{
@@ -463,7 +463,7 @@ namespace EpicGames.MsBuild
 
 				// Which host's assemblies a plugin left out, also only after a successful build, so that a plugin that failed to
 				// build for a changed host is built again
-				if (bBuildSuccessLocal)
+				if (buildSuccessLocal)
 				{
 					entry.BuildRecord.HostDepsFileHash = hook.GetHostDepsFileHash(entry.ProjectFile);
 				}
@@ -778,9 +778,9 @@ namespace EpicGames.MsBuild
 				}
 				return project;
 			}
-			catch (Microsoft.Build.Exceptions.InvalidProjectFileException iPFEx)
+			catch (Microsoft.Build.Exceptions.InvalidProjectFileException exception)
 			{
-				logger.LogWarning(iPFEx, "Could not load project file {ProjectPath}: {Message}", projectPath, iPFEx.BaseMessage);
+				logger.LogWarning(exception, "Could not load project file {ProjectPath}: {Message}", projectPath, exception.BaseMessage);
 				return null;
 			}
 		}

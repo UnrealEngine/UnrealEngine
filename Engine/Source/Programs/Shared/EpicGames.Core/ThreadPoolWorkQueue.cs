@@ -145,12 +145,12 @@ namespace EpicGames.Core
 		/// <returns>True if the queue completed, false if the timeout elapsed</returns>
 		public bool Wait(TimeSpan timeout)
 		{
-			bool bResult = GetEmptyEvent().WaitOne(timeout);
-			if (bResult)
+			bool result = GetEmptyEvent().WaitOne(timeout);
+			if (result)
 			{
 				RethrowExceptions();
 			}
-			return bResult;
+			return result;
 		}
 
 		/// <summary>

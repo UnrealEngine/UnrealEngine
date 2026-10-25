@@ -223,7 +223,7 @@ namespace UnrealBuildTool
 				if (wasHybrid)
 				{
 					logger.LogWarning("Cleaning old temporary Target files for {Project} because it no longer being treated as a code-based project for any enabled platform.", projectName);
-					DirectoryReference.Delete(tempDir, bRecursive: true);
+					DirectoryReference.Delete(tempDir, recursive: true);
 				}
 				return false;
 			}

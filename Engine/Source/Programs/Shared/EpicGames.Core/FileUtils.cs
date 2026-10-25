@@ -668,7 +668,7 @@ namespace EpicGames.Core
 		}
 
 		#region Win32 Native File Methods
-#pragma warning disable IDE1006 // Naming Styles
+#pragma warning disable IDE1006, SA1305 // The field names match the Win32 headers these structs come from
 
 		[StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
 		struct WIN32_FIND_DATA
@@ -731,7 +731,7 @@ namespace EpicGames.Core
 		const int ERROR_LOCK_VIOLATION = 33;
 		const int ERROR_DIR_NOT_EMPTY = 145;
 		const int ERROR_USER_MAPPED_FILE = 1224;
-#pragma warning restore IDE1006 // Naming Styles
+#pragma warning restore IDE1006, SA1305
 
 		[SupportedOSPlatform("windows")]
 		private static void ForceDeleteLongDirectoryContentsWin32(string dirName, bool usePosixFallback = false, ILogger? logger = null)
@@ -747,8 +747,8 @@ namespace EpicGames.Core
 				dirName += "\\";
 			}
 
-			IntPtr hFind = FindFirstFileW(dirName + "*", ref findData);
-			if (hFind != INVALID_HANDLE_VALUE)
+			IntPtr findHandle = FindFirstFileW(dirName + "*", ref findData);
+			if (findHandle != INVALID_HANDLE_VALUE)
 			{
 				try
 				{
@@ -787,7 +787,7 @@ namespace EpicGames.Core
 							ForceDeleteFileWin32(fullName, usePosixFallback, logger);
 						}
 
-						if (!FindNextFileW(hFind, ref findData))
+						if (!FindNextFileW(findHandle, ref findData))
 						{
 							break;
 						}
@@ -795,7 +795,7 @@ namespace EpicGames.Core
 				}
 				finally
 				{
-					FindClose(hFind);
+					FindClose(findHandle);
 				}
 			}
 		}
@@ -876,8 +876,8 @@ namespace EpicGames.Core
 				}
 
 				WIN32_FIND_DATA findData = new();
-				IntPtr hFind = FindFirstFileW(searchPath + "*", ref findData);
-				if (hFind == INVALID_HANDLE_VALUE)
+				IntPtr findHandle = FindFirstFileW(searchPath + "*", ref findData);
+				if (findHandle == INVALID_HANDLE_VALUE)
 				{
 					return null;
 				}
@@ -907,7 +907,7 @@ namespace EpicGames.Core
 							}
 						}
 
-						if (!FindNextFileW(hFind, ref findData))
+						if (!FindNextFileW(findHandle, ref findData))
 						{
 							break;
 						}
@@ -915,7 +915,7 @@ namespace EpicGames.Core
 				}
 				finally
 				{
-					FindClose(hFind);
+					FindClose(findHandle);
 				}
 
 				if (remainingFiles.Count == 0 && remainingDirs.Count == 0)
@@ -1182,13 +1182,13 @@ namespace EpicGames.Core
 				Flags = FILE_DISPOSITION_FLAG_DELETE | FILE_DISPOSITION_FLAG_POSIX_SEMANTICS
 			};
 
-			int ntStatus = NtSetInformationFile(h, out _, ref disp,
+			int status = NtSetInformationFile(h, out _, ref disp,
 				(uint)Marshal.SizeOf<FILE_DISPOSITION_INFORMATION_EX>(),
 				FILE_INFORMATION_CLASS.FileDispositionInformationEx);
 
-			if (ntStatus != 0)
+			if (status != 0)
 			{
-				errorCode = RtlNtStatusToDosError(ntStatus);
+				errorCode = RtlNtStatusToDosError(status);
 				return false;
 			}
 
@@ -1296,16 +1296,16 @@ namespace EpicGames.Core
 			string? imageName = null;
 			DateTime startTime = default;
 			int parentPid = 0;
-			using (SafeProcessHandle hProcess = OpenProcess(ProcessUtils.PROCESS_QUERY_LIMITED_INFORMATION, false, processId))
+			using (SafeProcessHandle processHandle = OpenProcess(ProcessUtils.PROCESS_QUERY_LIMITED_INFORMATION, false, processId))
 			{
-				if (hProcess is { IsInvalid: false })
+				if (processHandle is { IsInvalid: false })
 				{
-					if (GetProcessTimes(hProcess, out FILETIME createTime, out _, out _, out _))
+					if (GetProcessTimes(processHandle, out FILETIME createTime, out _, out _, out _))
 					{
 						startTime = DateTime.FromFileTime(FileTimeToTicks(createTime));
 					}
-					imageName = ProcessUtils.GetProcessImageName(hProcess);
-					parentPid = ProcessUtils.GetParentProcessId(hProcess);
+					imageName = ProcessUtils.GetProcessImageName(processHandle);
+					parentPid = ProcessUtils.GetParentProcessId(processHandle);
 				}
 			}
 
