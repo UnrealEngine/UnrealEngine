@@ -2270,10 +2270,9 @@ void UStaticMeshComponent::UpdateCollisionFromStaticMesh()
 #if WITH_EDITOR
 		// Templates are the delta-serialization base of every instance of their Blueprint. A cook must therefore not
 		// leave a template's collision to be filled in whenever the build happens to finish, since that would make the
-		// saved bytes of the instances depend on build timing; it waits for this one mesh instead. Finishing a build
-		// runs the post-compilation work on the game thread, so like UStaticMesh::Serialize this only happens outside
-		// the async loading thread.
-		if (IsTemplate() && IsRunningCookCommandlet() && IsInGameThread() && !IsInAsyncLoadingThread())
+		// saved bytes of the instances depend on build timing; it waits for this one mesh instead. A cook loads on the
+		// game thread, where IsInAsyncLoadingThread() is set for the whole loading tick, so that flag must not gate the wait.
+		if (IsTemplate() && IsRunningCookCommandlet() && IsInGameThread())
 		{
 			FStaticMeshCompilingManager::Get().FinishCompilation({ Mesh });
 		}
