@@ -309,48 +309,6 @@ namespace NiagaraComponentPrivate
 
 #if WITH_EDITORONLY_DATA
 	/**
-	 * Object name for a data interface of DataInterfaceClass that holds the value of ParameterName. Invalid object name
-	 * characters become '_'. When anything other than the namespace dot was replaced, a hash of the full parameter name is
-	 * appended, so parameters such as "User.My Mesh" and "User.My_Mesh" get different names.
-	 */
-	FName MakeDataInterfaceObjectName(const UClass* DataInterfaceClass, FName ParameterName)
-	{
-		TStringBuilder<256> NameBuilder;
-		DataInterfaceClass->GetFName().AppendString(NameBuilder);
-		NameBuilder << TEXT('_');
-		const int32 ParameterStart = NameBuilder.Len();
-		ParameterName.AppendString(NameBuilder);
-
-		const FStringView InvalidCharacters(INVALID_OBJECTNAME_CHARACTERS);
-		bool bFoundNamespaceDot = false;
-		bool bReplacedOtherCharacter = false;
-		int32 Index = 0;
-		for (TCHAR& Character : NameBuilder)
-		{
-			int32 InvalidIndex = INDEX_NONE;
-			if (InvalidCharacters.FindChar(Character, InvalidIndex))
-			{
-				if (Character == TEXT('.') && Index >= ParameterStart && !bFoundNamespaceDot)
-				{
-					bFoundNamespaceDot = true;
-				}
-				else
-				{
-					bReplacedOtherCharacter = true;
-				}
-				Character = TEXT('_');
-			}
-			++Index;
-		}
-
-		if (bReplacedOtherCharacter)
-		{
-			NameBuilder.Appendf(TEXT("_%08x"), FCrc::StrCrc32(*ParameterName.ToString().ToLower()));
-		}
-		return FName(NameBuilder.ToView());
-	}
-
-	/**
 	 * Name for a data interface that Component creates as the override parameter store value of Parameter; NAME_None keeps the
 	 * engine's default naming. NAME_None takes the next free _N suffix, which depends on how many times the component
 	 * synchronized, and a child template's data interface pairs with its archetype by name, so saved and cooked bytes of child
@@ -366,7 +324,7 @@ namespace NiagaraComponentPrivate
 			return NAME_None;
 		}
 
-		const FName Name = MakeDataInterfaceObjectName(DataInterfaceClass, Parameter.GetName());
+		const FName Name = UNiagaraDataInterface::MakeObjectNameForParameter(DataInterfaceClass, Parameter.GetName());
 		UObject* Existing = StaticFindObjectFast(nullptr, Component, Name);
 		if (Existing == nullptr)
 		{

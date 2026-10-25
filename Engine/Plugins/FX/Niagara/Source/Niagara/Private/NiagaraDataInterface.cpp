@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NiagaraDataInterface.h"
+#include "Misc/Crc.h"
+#include "Misc/StringBuilder.h"
+#include "UObject/NameTypes.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "NiagaraCompileHashVisitor.h"
 #include "NiagaraTypes.h"
@@ -393,6 +396,43 @@ EObjectFlags UNiagaraDataInterface::BuildObjectFlagsForOwner(UObject* OwnerObjec
 	}
 
 	return DefaultFlags;
+}
+
+FName UNiagaraDataInterface::MakeObjectNameForParameter(const UClass* DataInterfaceClass, FName ParameterName)
+{
+	TStringBuilder<256> NameBuilder;
+	DataInterfaceClass->GetFName().AppendString(NameBuilder);
+	NameBuilder << TEXT('_');
+	const int32 ParameterStart = NameBuilder.Len();
+	ParameterName.AppendString(NameBuilder);
+
+	const FStringView InvalidCharacters(INVALID_OBJECTNAME_CHARACTERS);
+	bool bFoundNamespaceDot = false;
+	bool bReplacedOtherCharacter = false;
+	int32 Index = 0;
+	for (TCHAR& Character : NameBuilder)
+	{
+		int32 InvalidIndex = INDEX_NONE;
+		if (InvalidCharacters.FindChar(Character, InvalidIndex))
+		{
+			if (Character == TEXT('.') && Index >= ParameterStart && !bFoundNamespaceDot)
+			{
+				bFoundNamespaceDot = true;
+			}
+			else
+			{
+				bReplacedOtherCharacter = true;
+			}
+			Character = TEXT('_');
+		}
+		++Index;
+	}
+
+	if (bReplacedOtherCharacter)
+	{
+		NameBuilder.Appendf(TEXT("_%08x"), FCrc::StrCrc32(*ParameterName.ToString().ToLower()));
+	}
+	return FName(NameBuilder.ToView());
 }
 
 //////////////////////////////////////////////////////////////////////////

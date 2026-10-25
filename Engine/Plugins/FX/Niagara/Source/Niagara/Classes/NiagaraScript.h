@@ -1436,7 +1436,8 @@ public:
 	TArray<FNiagaraScriptUObjectCompileInfo> CachedDefaultUObjects;
 #endif
 
-	static UNiagaraDataInterface* CopyDataInterface(UNiagaraDataInterface* Src, UObject* Owner);
+	/** Copy of Src under Owner, named from ParameterName when one is given, with a numbered suffix when another object under Owner holds that name. */
+	static UNiagaraDataInterface* CopyDataInterface(UNiagaraDataInterface* Src, UObject* Owner, FName ParameterName = NAME_None);
 
 	private :
 

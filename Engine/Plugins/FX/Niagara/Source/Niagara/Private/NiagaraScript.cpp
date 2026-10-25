@@ -2658,12 +2658,25 @@ void WriteTextFileToDisk(FString SaveDirectory, FString FileName, FString TextTo
 	}
 }
 
-UNiagaraDataInterface* UNiagaraScript::CopyDataInterface(UNiagaraDataInterface* Src, UObject* Owner)
+UNiagaraDataInterface* UNiagaraScript::CopyDataInterface(UNiagaraDataInterface* Src, UObject* Owner, FName ParameterName)
 {
 	if (Src)
 	{
 		const EObjectFlags DataInterfaceObjectFlags = UNiagaraDataInterface::BuildObjectFlagsForOwner(Owner, RF_Transactional);
-		UNiagaraDataInterface* DI = NewObject<UNiagaraDataInterface>(Owner, const_cast<UClass*>(Src->GetClass()), NAME_None, DataInterfaceObjectFlags);
+		// The engine's numbered name counts the data interfaces of the class created so far in the process, so a script compiled
+		// during a cook would export its data interfaces under names that follow the cook worker's history.
+		FName Name = NAME_None;
+		if (!ParameterName.IsNone())
+		{
+			// Two parameters can sanitize to one name. The holders are the copies made before this one, so the suffix is deterministic too.
+			const FName BaseName = UNiagaraDataInterface::MakeObjectNameForParameter(Src->GetClass(), ParameterName);
+			Name = BaseName;
+			for (int32 Duplicate = 2; StaticFindObjectFast(nullptr, Owner, Name) != nullptr; ++Duplicate)
+			{
+				Name = FName(*FString::Printf(TEXT("%s_%d"), *BaseName.ToString(), Duplicate));
+			}
+		}
+		UNiagaraDataInterface* DI = NewObject<UNiagaraDataInterface>(Owner, const_cast<UClass*>(Src->GetClass()), Name, DataInterfaceObjectFlags);
 		Src->CopyTo(DI);
 		return DI;
 	}
@@ -2810,7 +2823,7 @@ void UNiagaraScript::SetVMCompilationResults(const FNiagaraVMExecutableDataId& I
 		UNiagaraDataInterface* FindDIById = ResolveDataInterface(ObjectNameMap, CachedDefaultDataInterfaces[Idx].Name);
 		if (FindDIById != nullptr )
 		{
-			CachedDefaultDataInterfaces[Idx].DataInterface = CopyDataInterface(FindDIById, this);
+			CachedDefaultDataInterfaces[Idx].DataInterface = CopyDataInterface(FindDIById, this, CachedDefaultDataInterfaces[Idx].Name);
 			check(CachedDefaultDataInterfaces[Idx].DataInterface != nullptr);
 		}
 
@@ -2820,7 +2833,7 @@ void UNiagaraScript::SetVMCompilationResults(const FNiagaraVMExecutableDataId& I
 			{
 				// Use the CDO since we didn't have a default..
 				UObject* Obj = Info.Type.GetClass()->GetDefaultObject(true);
-				CachedDefaultDataInterfaces[Idx].DataInterface = Cast<UNiagaraDataInterface>(CopyDataInterface(CastChecked<UNiagaraDataInterface>(Obj), this));
+				CachedDefaultDataInterfaces[Idx].DataInterface = Cast<UNiagaraDataInterface>(CopyDataInterface(CastChecked<UNiagaraDataInterface>(Obj), this, CachedDefaultDataInterfaces[Idx].Name));
 
 				if (Info.bIsPlaceholder == false)
 				{
@@ -3953,7 +3966,7 @@ bool UNiagaraScript::SynchronizeExecutablesWithCompilation(const UNiagaraScript*
 		{
 			FNiagaraScriptDataInterfaceInfo AddInfo;
 			AddInfo = Info;
-			AddInfo.DataInterface = CopyDataInterface(Info.DataInterface, this);
+			AddInfo.DataInterface = CopyDataInterface(Info.DataInterface, this, Info.Name);
 			CachedDefaultDataInterfaces.Add(AddInfo);
 		}
 
@@ -4078,6 +4091,10 @@ void UNiagaraScript::BuildClassSchema(FAppendToClassSchemaContext& Context)
 		Context.Update(&NiagaraSettings->ConflictingParameterTypeSeverity, sizeof(NiagaraSettings->ConflictingParameterTypeSeverity));
 	}
 
+	// The default data interfaces a compile creates are named from their parameter; the guid changes with that naming so every
+	// package holding a script recooks together.
+	constexpr FGuid DefaultDataInterfaceNamingGuid(0x5C1E8B27, 0x9A4F43D1, 0xB06E7C52, 0xD3A9F184);
+	Context.Update(&DefaultDataInterfaceNamingGuid, sizeof(DefaultDataInterfaceNamingGuid));
 	FNiagaraShader::BuildClassSchema(Context);
 }
 #endif

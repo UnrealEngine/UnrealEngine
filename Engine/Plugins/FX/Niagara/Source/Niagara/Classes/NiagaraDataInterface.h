@@ -879,6 +879,13 @@ public:
 
 	static NIAGARA_API EObjectFlags BuildObjectFlagsForOwner(UObject* OwnerObject, EObjectFlags DefaultFlags = RF_NoFlags);
 
+	/**
+	 * Object name for a data interface of DataInterfaceClass that holds the value of ParameterName: the class name and the parameter name
+	 * with invalid object name characters replaced by '_', plus a hash of the full parameter name when anything other than the namespace
+	 * dot was replaced, so parameters such as "User.My Mesh" and "User.My_Mesh" get different names.
+	 */
+	static NIAGARA_API FName MakeObjectNameForParameter(const UClass* DataInterfaceClass, FName ParameterName);
+
 protected:
 	virtual void PushToRenderThreadImpl() {}
 
