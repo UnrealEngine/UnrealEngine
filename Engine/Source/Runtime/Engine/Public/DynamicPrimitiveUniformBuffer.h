@@ -7,11 +7,11 @@
 #include "HAL/Platform.h"
 #include "UniformBuffer.h"
 
-class FPrimitiveUniformShaderParameters;
 class FRHICommandListBase;
 struct FCustomPrimitiveData;
-
 struct FPrimitiveUniformShaderParametersBuilder;
+
+DECLARE_UNIFORM_BUFFER_STRUCT(FPrimitiveUniformShaderParameters, ENGINE_API)
 
 /** 
  * Base class for a resource allocated from a FMeshElementCollector with AllocateOneFrameResource, which the collector releases.
