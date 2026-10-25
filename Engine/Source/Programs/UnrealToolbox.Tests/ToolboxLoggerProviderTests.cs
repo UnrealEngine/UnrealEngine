@@ -11,6 +11,13 @@ using Xunit;
 
 namespace UnrealToolbox.Tests
 {
+	// Trace listeners are process-wide, so Trace output from parallel tests would reach the captured Epic text sink.
+	[CollectionDefinition("Trace listeners", DisableParallelization = true)]
+	public sealed class TraceListenerCollection
+	{
+	}
+
+	[Collection("Trace listeners")]
 	public class ToolboxLoggerProviderTests
 	{
 		[Fact]
