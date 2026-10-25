@@ -18,8 +18,6 @@
 #include "Serialization/CompactBinary.h"
 #include "Serialization/CompactBinarySerialization.h"
 #include "Serialization/CompactBinaryValidation.h"
-#include "Serialization/JsonReader.h"
-#include "Serialization/JsonSerializer.h"
 #include "ZenStoreHttpClient.h"
 
 #define COOKEDPACKAGESTORE_CPU_SCOPE(NAME) TRACE_CPUPROFILER_EVENT_SCOPE(CookedPackageStore##NAME);
@@ -94,52 +92,33 @@ FIoStatus FCookedPackageStore::LoadProjectStore(const TCHAR* ProjectStoreFilenam
 	COOKEDPACKAGESTORE_CPU_SCOPE(LoadCookedProjectStore);
 	double StartTime = FPlatformTime::Seconds();
 
-	TUniquePtr<FArchive> Ar(IFileManager::Get().CreateFileReader(ProjectStoreFilename));
-	if (!Ar)
+	UE::FZenProjectStoreInfo ProjectStoreInfo;
+	if (!UE::FZenProjectStoreInfo::Load(ProjectStoreFilename, ProjectStoreInfo))
 	{
 		return FIoStatus(EIoErrorCode::NotFound);
 	}
 
-	TSharedPtr<FJsonObject> ProjectStoreObject;
-	TSharedRef<TJsonReader<UTF8CHAR>> Reader = TJsonReaderFactory<UTF8CHAR>::Create(Ar.Get());
-	if (FJsonSerializer::Deserialize(Reader, ProjectStoreObject) && ProjectStoreObject.IsValid())
+	ZenStoreClient = ProjectStoreInfo.CreateClient();
+	ZenStoreClient->InitializeReadOnly(ProjectStoreInfo.ProjectId, ProjectStoreInfo.OplogId);
+
+	COOKEDPACKAGESTORE_CPU_SCOPE(FetchOplog);
+	TIoStatusOr<FCbObject> OplogStatus = ZenStoreClient->GetOplog().Get();
+	if (!OplogStatus.IsOk())
 	{
-		const TSharedPtr<FJsonObject>* ZenServerObjectPtr = nullptr;
-		if (ProjectStoreObject->TryGetObjectField(TEXT("zenserver"), ZenServerObjectPtr) && (ZenServerObjectPtr != nullptr))
-		{
-			FString ProjectId;
-			FString OplogId;
-
-			const TSharedPtr<FJsonObject>& ZenServerObject = *ZenServerObjectPtr;
-			if (ZenServerObject->TryGetStringField(TEXT("projectid"), ProjectId) && !ProjectId.IsEmpty() &&
-				ZenServerObject->TryGetStringField(TEXT("oplogid"), OplogId) && !OplogId.IsEmpty())
-			{
-				ZenStoreClient = MakeUnique<UE::FZenStoreHttpClient>();
-				ZenStoreClient->InitializeReadOnly(ProjectId, OplogId);
-
-				COOKEDPACKAGESTORE_CPU_SCOPE(FetchOplog);
-				TIoStatusOr<FCbObject> OplogStatus = ZenStoreClient->GetOplog().Get();
-				if (!OplogStatus.IsOk())
-				{
-					return OplogStatus.Status();
-				}
-				FCbObject OplogObject = OplogStatus.ConsumeValueOrDie();
-
-				UE_LOGF(LogIoStore, Display, "Fetched %lld oplog items from Zen in %.2lf seconds",
-					OplogObject["entries"].AsArrayView().Num(),
-					FPlatformTime::Seconds() - StartTime);
-
-				ParseOplog(OplogObject);
-				TryLoadChunkAssignment(OplogObject);
-				TryLoadReferencesOfUncooked(OplogObject);
-				LoadChunkHashes();
-
-				return FIoStatus::Ok;
-			}
-		}
+		return OplogStatus.Status();
 	}
+	FCbObject OplogObject = OplogStatus.ConsumeValueOrDie();
 
-	return FIoStatus(EIoErrorCode::NotFound);
+	UE_LOGF(LogIoStore, Display, "Fetched %lld oplog items from Zen in %.2lf seconds",
+		OplogObject["entries"].AsArrayView().Num(),
+		FPlatformTime::Seconds() - StartTime);
+
+	ParseOplog(OplogObject);
+	TryLoadChunkAssignment(OplogObject);
+	TryLoadReferencesOfUncooked(OplogObject);
+	LoadChunkHashes();
+
+	return FIoStatus::Ok;
 }
 
 void FCookedPackageStore::ParseOplog(FCbObject& OplogObject)

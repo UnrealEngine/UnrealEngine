@@ -32,6 +32,7 @@
 #include "PipelineCacheUtilities.h"
 #include "Serialization/ArrayWriter.h"
 #include "Serialization/BufferArchive.h"
+#include "Templates/UniquePtr.h"
 #include "ZenStoreHttpClient.h"
 
 
@@ -111,15 +112,13 @@ static bool LoadAllChunksInfoCsv(const FString& CsvPath, const FString& CookDir,
 }
 
 // Package -> class ("meta.cook.package.class") read from the oplog (the same oplog the chunk assignment came from)
-// and cached.
-static const TMap<FName, FString>& GetOplogPackageClassMap(const FString& ProjectId, const FString& OplogId)
+// and cached. ZenStoreClient is the client the chunk assignment was read with, already opened on that oplog.
+static const TMap<FName, FString>& GetOplogPackageClassMap(UE::FZenStoreHttpClient& ZenStoreClient, const FString& ProjectId, const FString& OplogId)
 {
-	static const TMap<FName, FString> ClassMap = [ProjectId, OplogId]() -> TMap<FName, FString>
+	static const TMap<FName, FString> ClassMap = [&ZenStoreClient, ProjectId, OplogId]() -> TMap<FName, FString>
 	{
 		TMap<FName, FString> Result;
 
-		UE::FZenStoreHttpClient ZenStoreClient;
-		ZenStoreClient.InitializeReadOnly(ProjectId, OplogId);
 		if (!ZenStoreClient.IsConnected())
 		{
 			UE_LOGF(LogUnrealChunkAssigner, Warning,
@@ -163,7 +162,7 @@ static const TMap<FName, FString>& GetOplogPackageClassMap(const FString& Projec
 	return ClassMap;
 }
 
-static int32 UpdateAllChunksInfoCsv(const FString& CsvPath, const FString& CookDir, const FString& ProjectId, const FString& OplogId, const TMap<FName, int64>& PackageSizes, const TMap<FName, TArray<int32>>& PackageChunks)
+static int32 UpdateAllChunksInfoCsv(const FString& CsvPath, const FString& CookDir, UE::FZenStoreHttpClient& ZenStoreClient, const FString& ProjectId, const FString& OplogId, const TMap<FName, int64>& PackageSizes, const TMap<FName, TArray<int32>>& PackageChunks)
 {
 	TArray<FString> Lines;
 	if (!LoadAllChunksInfoCsv(CsvPath, CookDir, Lines))
@@ -267,7 +266,7 @@ static int32 UpdateAllChunksInfoCsv(const FString& CsvPath, const FString& CookD
 
 		if (MissingPackages.Num() > 0)
 		{
-			const TMap<FName, FString>& PackageClasses = GetOplogPackageClassMap(ProjectId, OplogId);
+			const TMap<FName, FString>& PackageClasses = GetOplogPackageClassMap(ZenStoreClient, ProjectId, OplogId);
 
 			for (const FName& Package : MissingPackages)
 			{
@@ -554,23 +553,31 @@ int32 UChunkAssignerCommandlet::Main(const FString& CmdLineParams)
 		return 1;
 	}
 
-	// OplogChunkAssigner that produced the op supplies the
-	// Zen project / oplog IDs on the command line.
+	// OplogChunkAssigner that produced the op supplies the Zen project / oplog IDs on the command line. The quotes it puts
+	// around them do not survive the launch, and a shard oplog id ends in a parenthesised shard id, which the default
+	// separator handling would cut off.
 	FString ProjectId;
 	FString OplogId;
-	if (!FParse::Value(FCommandLine::Get(), TEXT("ProjectId="), ProjectId) || ProjectId.IsEmpty())
+	if (!FParse::Value(FCommandLine::Get(), TEXT("ProjectId="), ProjectId, /*bShouldStopOnSeparator*/ false) || ProjectId.IsEmpty())
 	{
 		UE_LOGF(LogUnrealChunkAssigner, Error, "-ProjectId is required (Zen project id for the cook platform)");
 		return 1;
 	}
-	if (!FParse::Value(FCommandLine::Get(), TEXT("OplogId="), OplogId) || OplogId.IsEmpty())
+	if (!FParse::Value(FCommandLine::Get(), TEXT("OplogId="), OplogId, /*bShouldStopOnSeparator*/ false) || OplogId.IsEmpty())
 	{
 		UE_LOGF(LogUnrealChunkAssigner, Error, "-OplogId is required (Zen oplog id for the cook platform)");
 		return 1;
 	}
 
+	// The cook's ue.projectstore names the zenserver holding the oplog; the command line ids say which oplog.
+	UE::FZenProjectStoreInfo ProjectStoreInfo;
+	TUniquePtr<UE::FZenStoreHttpClient> ZenStoreClient =
+		UE::FZenProjectStoreInfo::Load(*FPaths::Combine(CookDir, TEXT("ue.projectstore")), ProjectStoreInfo)
+		? ProjectStoreInfo.CreateClient()
+		: MakeUnique<UE::FZenStoreHttpClient>();
+
 	TIoStatusOr<UE::IoStore::Private::FChunkAssignment> AssignmentStatus =
-		UE::IoStore::Private::FChunkAssignment::FromOplog(ProjectId, OplogId);
+		UE::IoStore::Private::FChunkAssignment::FromOplog(*ZenStoreClient, ProjectId, OplogId);
 	if (!AssignmentStatus.IsOk())
 	{
 		UE_LOGF(LogUnrealChunkAssigner, Error,
@@ -653,7 +660,7 @@ int32 UChunkAssignerCommandlet::Main(const FString& CmdLineParams)
 		// AllChunksInfo.csv sits next to the development asset registry. Update it from disk or the Zen
 		// store (see LoadAllChunksInfoCsv) when present; it is optional, so a miss is silently skipped.
 		const FString AllChunksInfoFile = FPaths::Combine(FPaths::GetPath(DevAssetRegistryFile), TEXT("AllChunksInfo.csv"));
-		if (int32 Ret = UpdateAllChunksInfoCsv(AllChunksInfoFile, CookDir, ProjectId, OplogId, PackageSizes, PackageChunks))
+		if (int32 Ret = UpdateAllChunksInfoCsv(AllChunksInfoFile, CookDir, *ZenStoreClient, ProjectId, OplogId, PackageSizes, PackageChunks))
 		{
 			return Ret;
 		}

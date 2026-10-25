@@ -13,6 +13,7 @@
 #if PLATFORM_DESKTOP
 
 #include "Async/Async.h"
+#include "Dom/JsonObject.h"
 #include "HAL/PlatformFileManager.h"
 #include "Http/HttpClient.h"
 #include "IO/IoHash.h"
@@ -25,6 +26,8 @@
 #include "Serialization/BufferArchive.h"
 #include "Serialization/CompactBinaryValidation.h"
 #include "Serialization/CompactBinaryWriter.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 #include "Serialization/LargeMemoryWriter.h"
 #include "Tasks/Task.h"
 #include "ZenAsyncCbPackageReceiver.h"
@@ -1575,6 +1578,66 @@ FZenStoreHttpClient::EndBuildPass(FCbPackage OpEntry)
 	}
 }
 
+bool FZenProjectStoreInfo::Load(const TCHAR* ProjectStoreFilename, FZenProjectStoreInfo& OutInfo)
+{
+	TUniquePtr<FArchive> Ar(IFileManager::Get().CreateFileReader(ProjectStoreFilename));
+	if (!Ar)
+	{
+		return false;
+	}
+
+	TSharedPtr<FJsonObject> ProjectStoreObject;
+	TSharedRef<TJsonReader<UTF8CHAR>> Reader = TJsonReaderFactory<UTF8CHAR>::Create(Ar.Get());
+	if (!FJsonSerializer::Deserialize(Reader, ProjectStoreObject) || !ProjectStoreObject.IsValid())
+	{
+		return false;
+	}
+
+	const TSharedPtr<FJsonObject>* ZenServerObjectPtr = nullptr;
+	if (!ProjectStoreObject->TryGetObjectField(TEXT("zenserver"), ZenServerObjectPtr) || ZenServerObjectPtr == nullptr)
+	{
+		return false;
+	}
+	const FJsonObject& ZenServerObject = **ZenServerObjectPtr;
+
+	FZenProjectStoreInfo Info;
+	if (!ZenServerObject.TryGetStringField(TEXT("projectid"), Info.ProjectId) || Info.ProjectId.IsEmpty() ||
+		!ZenServerObject.TryGetStringField(TEXT("oplogid"), Info.OplogId) || Info.OplogId.IsEmpty())
+	{
+		return false;
+	}
+	ZenServerObject.TryGetStringField(TEXT("hostname"), Info.HostName);
+	int32 HostPort = 0;
+	if (ZenServerObject.TryGetNumberField(TEXT("hostport"), HostPort) && HostPort > 0 && HostPort <= MAX_uint16)
+	{
+		Info.HostPort = static_cast<uint16>(HostPort);
+	}
+	ZenServerObject.TryGetBoolField(TEXT("islocalhost"), Info.bIsLocalHost);
+	OutInfo = MoveTemp(Info);
+	return true;
+}
+
+TUniquePtr<FZenStoreHttpClient> FZenProjectStoreInfo::CreateClient() const
+{
+	// A loopback name is this machine whatever the flag says; ZenImportSnapshot records "[::1]" for the server it launched.
+	const bool bLoopbackHost = HostName.Equals(TEXT("localhost"), ESearchCase::IgnoreCase) || HostName == TEXT("127.0.0.1") || HostName == TEXT("[::1]");
+	if (bIsLocalHost || HostName.IsEmpty() || bLoopbackHost)
+	{
+		return MakeUnique<FZenStoreHttpClient>();
+	}
+
+	UE::Zen::FServiceSettings Settings;
+	if (HostPort == 0 || HostName.EndsWith(TEXT(".sock")))
+	{
+		Settings.ReadFromURL(HostName);
+	}
+	else
+	{
+		Settings.ReadFromURL(WriteToString<256>(HostName, TEXT(":"), HostPort));
+	}
+	return MakeUnique<FZenStoreHttpClient>(MoveTemp(Settings));
+}
+
 } // UE
 
 #else // not desktop platform
@@ -1738,6 +1801,16 @@ TFuture<TIoStatusOr<FCbObject>> FZenStoreHttpClient::GetFiles()
 TFuture<TIoStatusOr<FCbObject>> FZenStoreHttpClient::GetChunkInfos()
 {
 	return TFuture<TIoStatusOr<FCbObject>>();
+}
+
+bool FZenProjectStoreInfo::Load(const TCHAR* ProjectStoreFilename, FZenProjectStoreInfo& OutInfo)
+{
+	return false;
+}
+
+TUniquePtr<FZenStoreHttpClient> FZenProjectStoreInfo::CreateClient() const
+{
+	return MakeUnique<FZenStoreHttpClient>();
 }
 
 }

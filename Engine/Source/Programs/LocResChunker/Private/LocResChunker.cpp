@@ -20,7 +20,9 @@
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
 #include "Templates/SharedPointer.h"
+#include "Templates/UniquePtr.h"
 #include "UObject/NameTypes.h"
+#include "ZenStoreHttpClient.h"
 
 #define IMPLEMENT_ENCRYPTION_KEY_REGISTRATION()
 #define IMPLEMENT_SIGNING_KEY_REGISTRATION()
@@ -125,9 +127,11 @@ static int32 RunLocResChunker(const FString& ProjectName)
 	const TCHAR* CmdLine = FCommandLine::Get();
 
 	FString ProjectId, OplogId, CookDir, PlatformName;
+	// The ids are read without stopping at separators: the quotes UAT puts around them do not survive the launch, and a
+	// shard oplog id ends in a parenthesised shard id.
 	if (!FParse::Value(CmdLine, TEXT("CookDir="), CookDir) || CookDir.IsEmpty() ||
-		!FParse::Value(CmdLine, TEXT("OplogId="), OplogId) || OplogId.IsEmpty() ||
-		!FParse::Value(CmdLine, TEXT("ProjectId="), ProjectId) || ProjectId.IsEmpty() ||
+		!FParse::Value(CmdLine, TEXT("OplogId="), OplogId, /*bShouldStopOnSeparator*/ false) || OplogId.IsEmpty() ||
+		!FParse::Value(CmdLine, TEXT("ProjectId="), ProjectId, /*bShouldStopOnSeparator*/ false) || ProjectId.IsEmpty() ||
 		!FParse::Value(CmdLine, TEXT("Platform="), PlatformName) || PlatformName.IsEmpty())
 	{
 		UE_LOGF(LogLocResChunker, Error, "");
@@ -153,7 +157,14 @@ static int32 RunLocResChunker(const FString& ProjectName)
 		return 1;
 	}
 
-	TIoStatusOr<UE::IoStore::Private::FChunkAssignment> AssignmentStatus = UE::IoStore::Private::FChunkAssignment::FromOplog(ProjectId, OplogId);
+	// The cook's ue.projectstore names the zenserver holding the oplog; the command line ids say which oplog.
+	UE::FZenProjectStoreInfo ProjectStoreInfo;
+	TUniquePtr<UE::FZenStoreHttpClient> ZenStoreClient =
+		UE::FZenProjectStoreInfo::Load(*FPaths::Combine(CookDir, TEXT("ue.projectstore")), ProjectStoreInfo)
+		? ProjectStoreInfo.CreateClient()
+		: MakeUnique<UE::FZenStoreHttpClient>();
+
+	TIoStatusOr<UE::IoStore::Private::FChunkAssignment> AssignmentStatus = UE::IoStore::Private::FChunkAssignment::FromOplog(*ZenStoreClient, ProjectId, OplogId);
 	if (!AssignmentStatus.IsOk())
 	{
 		UE_LOGF(LogLocResChunker, Error, "Failed to read chunk assignment from oplog %ls.%ls: %ls", *ProjectId, *OplogId, *AssignmentStatus.Status().ToString());

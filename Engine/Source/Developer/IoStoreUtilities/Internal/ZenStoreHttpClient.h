@@ -7,6 +7,7 @@
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/StringView.h"
+#include "Containers/UnrealString.h"
 #include "Experimental/ZenServerInterface.h"
 #include "HAL/CriticalSection.h"
 #include "HAL/Platform.h"
@@ -182,6 +183,30 @@ private:
 	bool bAllowRead = false;
 	bool bAllowEdit = false;
 	bool bConnectionSucceeded = false;
+};
+
+/**
+ * The zenserver connection a cook recorded in its ue.projectstore, for readers of that cook's output. The file's hostauth
+ * is the credential of the cooking machine's own zenserver (see FZenProjectStoreWriter); it belongs to no other host and
+ * is not read here.
+ */
+struct FZenProjectStoreInfo
+{
+	FString HostName;
+	uint16 HostPort = 0;
+	/** The cook connected to a zenserver on its own machine. Readers on that machine use the default service instance. */
+	bool bIsLocalHost = true;
+	FString ProjectId;
+	FString OplogId;
+
+	/** Reads the zenserver section of ProjectStoreFilename. False when the file is missing or names no project and oplog. */
+	UE_API static bool Load(const TCHAR* ProjectStoreFilename, FZenProjectStoreInfo& OutInfo);
+
+	/**
+	 * A client for the recorded zenserver: the default service instance for a local cook, otherwise the recorded host,
+	 * a hostname and port or a Unix domain socket path. The client is not yet opened on any oplog.
+	 */
+	[[nodiscard]] UE_API TUniquePtr<FZenStoreHttpClient> CreateClient() const;
 };
 
 }

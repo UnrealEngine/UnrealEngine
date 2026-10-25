@@ -86,6 +86,12 @@ struct FChunkAssignment
 	static IOSTOREUTILITIES_API TIoStatusOr<FChunkAssignment> FromOplog(const FString& ProjectId, const FString& OplogId);
 
 	/**
+	 * As FromOplog(ProjectId, OplogId), but through ZenStoreClient, which is opened read-only on the oplog here. For a
+	 * cook stored on a zenserver other than the default service instance (see UE::FZenProjectStoreInfo).
+	 */
+	static IOSTOREUTILITIES_API TIoStatusOr<FChunkAssignment> FromOplog(UE::FZenStoreHttpClient& ZenStoreClient, const FString& ProjectId, const FString& OplogId);
+
+	/**
 	 * Parse a ChunkAssignment op out of an already-fetched oplog. Used by FCookedPackageStore,
 	 * which has already done GetOplog().Get() and built ZenStoreClient as part of
 	 * LoadProjectStore / LoadManifest — no second HTTP fetch happens here.

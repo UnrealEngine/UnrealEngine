@@ -88,17 +88,33 @@ static void ParseBulkDataSegments(
 	}
 }
 
+static FIoStatus MissingOplogIdsStatus(const FString& ProjectId, const FString& OplogId)
+{
+	return FIoStatusBuilder(EIoErrorCode::InvalidParameter)
+		<< TEXT("ProjectId and OplogId are both required (got '") << ProjectId << TEXT("'/'") << OplogId << TEXT("')");
+}
+
 } // namespace anonymous
 
 TIoStatusOr<FChunkAssignment> FChunkAssignment::FromOplog(const FString& ProjectId, const FString& OplogId)
 {
 	if (ProjectId.IsEmpty() || OplogId.IsEmpty())
 	{
-		return FIoStatusBuilder(EIoErrorCode::InvalidParameter)
-			<< TEXT("ProjectId and OplogId are both required (got '") << ProjectId << TEXT("'/'") << OplogId << TEXT("')");
+		return MissingOplogIdsStatus(ProjectId, OplogId);
 	}
 
+	// Constructed only once the ids are known to be usable: the default client connects to (and may launch) the default zenserver.
 	FZenStoreHttpClient ZenStoreClient;
+	return FromOplog(ZenStoreClient, ProjectId, OplogId);
+}
+
+TIoStatusOr<FChunkAssignment> FChunkAssignment::FromOplog(FZenStoreHttpClient& ZenStoreClient, const FString& ProjectId, const FString& OplogId)
+{
+	if (ProjectId.IsEmpty() || OplogId.IsEmpty())
+	{
+		return MissingOplogIdsStatus(ProjectId, OplogId);
+	}
+
 	ZenStoreClient.InitializeReadOnly(ProjectId, OplogId);
 	if (!ZenStoreClient.IsConnected())
 	{
