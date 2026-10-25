@@ -40,7 +40,8 @@ namespace UnrealToolbox.Cli
 
 		static int RunManifest(string[] args)
 		{
-			if (args.Length == 0 || IsHelp(args[0]))
+			if (args.Length == 0 || IsHelp(args[0])
+				|| (args.Length == 2 && IsHelp(args[1]) && args[0].ToLowerInvariant() is ("init" or "pack")))
 			{
 				PrintManifestUsage();
 				return args.Length == 0 ? 1 : 0;
@@ -50,6 +51,7 @@ namespace UnrealToolbox.Cli
 			{
 				"schema" => RunSchema(args.Skip(1).ToArray()),
 				"init" => RunInit(args.Skip(1).ToArray()),
+				"pack" => RunPack(args.Skip(1).ToArray()),
 				"validate" => RunValidate(args.Skip(1).ToArray()),
 				"add-vsix" => RunAddVsix(args.Skip(1).ToArray()),
 				"add-extension" => RunAddExtension(args.Skip(1).ToArray()),
@@ -195,41 +197,54 @@ namespace UnrealToolbox.Cli
 
 		static int RunInit(string[] args)
 		{
-			string? outputDir = null;
-			for (int idx = 0; idx < args.Length; idx++)
+			string[] valueOptions = new[] { "--out", "--run", "--command-alias", "--start-menu-name", "--working-directory", "--argument" };
+			if (!TryValidateArguments(args, valueOptions, maximumPositionals: 0, out string? error, repeatableOptions: new[] { "--argument" }))
 			{
-				string arg = args[idx];
-				if (arg.Equals("--out", StringComparison.OrdinalIgnoreCase))
-				{
-					if (outputDir != null)
-					{
-						return UsageError("manifest init accepts --out only once.");
-					}
-					outputDir = GetRequiredOptionValue(args, idx, "--out");
-					idx++;
-					continue;
-				}
-
-				const string OutputPrefix = "--out=";
-				if (arg.StartsWith(OutputPrefix, StringComparison.OrdinalIgnoreCase))
-				{
-					if (outputDir != null)
-					{
-						return UsageError("manifest init accepts --out only once.");
-					}
-					outputDir = arg.Substring(OutputPrefix.Length);
-					continue;
-				}
-
-				return UsageError($"manifest init does not support argument '{arg}'.");
+				return UsageError(error!);
 			}
+			string? outputDir = GetOptionValue(args, "--out");
 			if (String.IsNullOrWhiteSpace(outputDir))
 			{
 				return UsageError("manifest init requires --out <package-dir>.");
 			}
 
-			FileReference manifestFile = ToolManifestAuthoring.InitPackage(new DirectoryReference(outputDir));
+			string? executable = GetOptionValue(args, "--run");
+			string? alias = GetOptionValue(args, "--command-alias");
+			string? menuName = GetOptionValue(args, "--start-menu-name");
+			string? workingDirectory = GetOptionValue(args, "--working-directory");
+			IReadOnlyList<string> arguments = GetOptionValues(args, "--argument");
+			if (executable == null && (alias != null || menuName != null || workingDirectory != null || arguments.Count != 0))
+			{
+				return UsageError("Launcher options require --run <relative-path>.");
+			}
+			FileReference manifestFile = executable == null
+				? ToolManifestAuthoring.InitPackage(new DirectoryReference(outputDir))
+				: ToolManifestAuthoring.InitApplicationPackage(new DirectoryReference(outputDir), executable, alias, menuName, workingDirectory, arguments);
 			Console.WriteLine($"Initialized manifest: {manifestFile.FullName}");
+			Console.WriteLine($"Next: UnrealToolbox.Cli manifest validate \"{manifestFile.Directory.FullName}\"");
+			return 0;
+		}
+
+		static int RunPack(string[] args)
+		{
+			if (!TryValidateArguments(args, new[] { "--out" }, maximumPositionals: 1, out string? error))
+			{
+				return UsageError(error!);
+			}
+			string? packageDir = GetFirstPositional(args, new[] { "--out" });
+			string? outputFile = GetOptionValue(args, "--out");
+			if (String.IsNullOrWhiteSpace(packageDir) || String.IsNullOrWhiteSpace(outputFile))
+			{
+				return UsageError("manifest pack requires <package-dir> and --out <release.zip>.");
+			}
+			FileReference archive = new FileReference(outputFile);
+			ToolManifestValidationResult result = ToolManifestAuthoring.PackPackage(new DirectoryReference(packageDir), archive);
+			foreach (ToolManifestValidationIssue issue in result.Issues)
+			{
+				Console.WriteLine($"warning: {issue.Path}: {issue.Message}");
+			}
+			Console.WriteLine($"Created package: {archive.FullName}");
+			Console.WriteLine("The manifest passed validation. Test the package on a clean target machine before publication.");
 			return 0;
 		}
 
@@ -661,7 +676,9 @@ namespace UnrealToolbox.Cli
 			Console.WriteLine("  UnrealToolbox.Cli tool startup status <tool-id> <launcher-id> [--data-dir <folder>]");
 			Console.WriteLine("  UnrealToolbox.Cli tool startup set <tool-id> <launcher-id> --enabled true|false [--external-trigger <Startup-file>] [--data-dir <folder>]");
 			Console.WriteLine("  UnrealToolbox.Cli manifest schema [--kind managed|tool-owned] [--out <file>]");
-			Console.WriteLine("  UnrealToolbox.Cli manifest init --out <package-dir>");
+			Console.WriteLine("  UnrealToolbox.Cli manifest init --out <package-dir> [--run <relative-path>]");
+			Console.WriteLine("    [--command-alias <name>] [--start-menu-name <name>] [--working-directory <relative-path>] [--argument <value> ...]");
+			Console.WriteLine("  UnrealToolbox.Cli manifest pack <package-dir> --out <release.zip>");
 			Console.WriteLine("  UnrealToolbox.Cli manifest validate <manifest-file|package-dir> [--kind managed|tool-owned]");
 			Console.WriteLine("  UnrealToolbox.Cli manifest add-vsix <file.vsix> --out <package-dir>");
 			Console.WriteLine("  UnrealToolbox.Cli manifest add-extension --out <package-dir> --host <host> --kind <kind> --id <id>");
@@ -680,7 +697,9 @@ namespace UnrealToolbox.Cli
 		{
 			Console.WriteLine("Usage:");
 			Console.WriteLine("  UnrealToolbox.Cli manifest schema [--kind managed|tool-owned] [--out <file>]");
-			Console.WriteLine("  UnrealToolbox.Cli manifest init --out <package-dir>");
+			Console.WriteLine("  UnrealToolbox.Cli manifest init --out <package-dir> [--run <relative-path>]");
+			Console.WriteLine("    [--command-alias <name>] [--start-menu-name <name>] [--working-directory <relative-path>] [--argument <value> ...]");
+			Console.WriteLine("  UnrealToolbox.Cli manifest pack <package-dir> --out <release.zip>");
 			Console.WriteLine("  UnrealToolbox.Cli manifest validate <manifest-file|package-dir> [--kind managed|tool-owned]");
 			Console.WriteLine("  UnrealToolbox.Cli manifest add-vsix <file.vsix> --out <package-dir>");
 			Console.WriteLine("  UnrealToolbox.Cli manifest add-extension --out <package-dir> --host <host> --kind <kind> --id <id>");
@@ -689,6 +708,7 @@ namespace UnrealToolbox.Cli
 			Console.WriteLine("  UnrealToolbox.Cli manifest add-claude-plugin [<plugin-id>|--id <plugin-id>] --out <package-dir>");
 			Console.WriteLine("    [--display-name <name>] [--description <text>] [--version <version>] [--policy <policy>] [--marketplace <name>] [--marketplace-url <url>] [--scope <user>]");
 			Console.WriteLine("  Use --option=<value> when an option value begins with '-'.");
+			Console.WriteLine("  Publisher guide (source): UnrealToolbox-Docs/TOOL_PUBLISHING.md");
 		}
 	}
 }
