@@ -520,14 +520,14 @@ namespace EpicGames.UHT.Types
 				{
 					if (property.MetaData.TryGetValue(UhtNames.BlueprintGetter, out string? getter) && getter.Length > 0)
 					{
-						UhtClass.ValidateBlueprintPopertyGetter(property, getter, FindOwnerFunction(getter));
+						UhtClass.ValidateBlueprintPropertyGetter(property, getter, FindOwnerFunction(getter));
 					}
 
 					if (!property.PropertyFlags.HasAnyFlags(EPropertyFlags.BlueprintReadOnly))
 					{
 						if (property.MetaData.TryGetValue(UhtNames.BlueprintSetter, out string? setter) && setter.Length > 0)
 						{
-							UhtClass.ValidateBlueprintPopertySetter(property, setter, FindOwnerFunction(setter));
+							UhtClass.ValidateBlueprintPropertySetter(property, setter, FindOwnerFunction(setter));
 						}
 					}
 				}
