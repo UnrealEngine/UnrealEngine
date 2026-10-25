@@ -853,15 +853,16 @@ Stages files listed in a build receipt to an output directory.
 
 Strips debugging information from a set of files.
 
-|           |                      |          |                                                                                                                |
-| --------- | -------------------- | -------- | -------------------------------------------------------------------------------------------------------------- |
-| Platform  | UnrealTargetPlatform | Required | The platform toolchain to strip binaries.                                                                      |
-| BaseDir   | DirectoryReference   | Optional | The directory to find files in.                                                                                |
-| Files     | FileSpec             | Required | List of file specifications separated by semicolons (for example, Engine/.../*.pdb), or the name of a tag set. |
-| OutputDir | DirectoryReference   | Optional | Output directory for the stripped files. Defaults to the input path, overwriting the input files.              |
-| Tag       | TagList              | Optional | Tag to be applied to build products of this task.                                                              |
-| StripAll  | Boolean              | Optional | Whether all symbols should be stripped. Not relevant to all platforms.                                         |
-| If        | Condition            | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.                              |
+|                |                      |          |                                                                                                                                                    |
+| -------------- | -------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Platform       | UnrealTargetPlatform | Required | The platform toolchain to strip binaries.                                                                                                          |
+| BaseDir        | DirectoryReference   | Optional | The directory to find files in.                                                                                                                    |
+| Files          | FileSpec             | Required | List of file specifications separated by semicolons (for example, Engine/.../*.pdb), or the name of a tag set.                                     |
+| OutputDir      | DirectoryReference   | Optional | Output directory for the stripped files. Defaults to the input path, overwriting the input files.                                                  |
+| Tag            | TagList              | Optional | Tag to be applied to build products of this task.                                                                                                  |
+| StripAll       | Boolean              | Optional | Whether all symbols should be stripped. Not relevant to all platforms.                                                                             |
+| ErrorOnFailure | Boolean              | Optional | Whether a failure to strip a file fails the task. When false, the failure is logged as a warning and the file is left out of the outputs and tags. |
+| If             | Condition            | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.                                                                  |
 
 ### Submit
 
