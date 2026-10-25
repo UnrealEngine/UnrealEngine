@@ -5,6 +5,7 @@
 #include "Rig/IKRigSkeleton.h"
 
 #include "Algo/Accumulate.h"
+#include "Kismet/KismetSystemLibrary.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(IKRigStretchLimb)
 
@@ -627,7 +628,7 @@ void FIKRigStretchLimbSolver::GetBonesWithSettings(TSet<FName>& OutBonesWithSett
 
 UIKRigSolverControllerBase* FIKRigStretchLimbSolver::GetSolverController(UObject* Outer)
 {
-	return nullptr;
+	return CreateControllerIfNeeded(Outer, UIKRigStretchLimbController::StaticClass());
 }
 
 FText FIKRigStretchLimbSolver::GetNiceName() const
@@ -657,6 +658,38 @@ bool FIKRigStretchLimbSolver::IsBoneAffectedBySolver(const FName& InBoneName, co
 	return InIKRigSkeleton.IsBoneInDirectLineage(InBoneName, Settings.StartBone);
 }
 #endif
+
+FIKRigStretchLimbSettings UIKRigStretchLimbController::GetSolverSettings()
+{
+	return *static_cast<FIKRigStretchLimbSettings*>(SolverToControl->GetSolverSettings());
+}
+
+void UIKRigStretchLimbController::SetSolverSettings(FIKRigStretchLimbSettings InSettings)
+{
+	SolverToControl->SetSolverSettings(&InSettings);
+}
+
+FIKRigStretchLimbBoneSettings UIKRigStretchLimbController::GetBoneSettings(const FName InBoneName)
+{
+	if (const FIKRigStretchLimbBoneSettings* BoneSettings = static_cast<FIKRigStretchLimbBoneSettings*>(SolverToControl->GetBoneSettings(InBoneName)))
+	{
+		return *BoneSettings;
+	}
+
+	UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("GetBoneSettings: Bone has no settings on this solver: %s."), *InBoneName.ToString()));
+	return FIKRigStretchLimbBoneSettings(InBoneName);
+}
+
+void UIKRigStretchLimbController::SetBoneSettings(const FName InBoneName, FIKRigStretchLimbBoneSettings InSettings)
+{
+	if (!SolverToControl->HasSettingsOnBone(InBoneName))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("SetBoneSettings: Bone has no settings on this solver: %s."), *InBoneName.ToString()));
+		return;
+	}
+
+	SolverToControl->SetBoneSettings(InBoneName, &InSettings);
+}
 
 #undef LOCTEXT_NAMESPACE
 
