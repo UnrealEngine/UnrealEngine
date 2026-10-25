@@ -4,6 +4,8 @@
 #include "ChaosArchive.h"
 #include "UObject/ExternalPhysicsCustomObjectVersion.h"
 
+namespace Chaos { class FChaosArchive; }
+
 // Supported flags for Chaos filter, shares some flags with EPhysXFilterDataFlags
 // Shared flags should be kept in sync until unified. @see EPhysXFilterDataFlags
 // #TODO unify filter builder with this flag list
@@ -64,13 +66,15 @@ struct FCollisionFilterData
 	{
 		return A.Word0!=B.Word0 || A.Word1!=B.Word1 || A.Word2!=B.Word2 || A.Word3!=B.Word3;
 	}
-};
 
-inline Chaos::FChaosArchive& operator<<(Chaos::FChaosArchive& Ar, FCollisionFilterData& Filter)
-{
-	Ar << Filter.Word0 << Filter.Word1 << Filter.Word2 << Filter.Word3;
-	return Ar;
-}
+	CHAOS_API void Serialize(Chaos::FChaosArchive& Ar);
+
+	friend Chaos::FChaosArchive& operator<<(Chaos::FChaosArchive& Ar, FCollisionFilterData& Filter)
+	{
+		Filter.Serialize(Ar);
+		return Ar;
+	}
+};
 
 namespace Chaos::Filter
 {
@@ -111,6 +115,12 @@ namespace Chaos::Filter
 
 		CHAOS_API void Serialize(FChaosArchive& Ar);
 		CHAOS_API FString ToString() const;
+
+		friend FChaosArchive& operator<<(FChaosArchive& Ar, FInstanceData& Data)
+		{
+			Data.Serialize(Ar);
+			return Ar;
+		}
 
 	private:
 		friend class FShapeFilterBuilder;
@@ -155,6 +165,12 @@ namespace Chaos::Filter
 
 		CHAOS_API void Serialize(FChaosArchive& Ar);
 		CHAOS_API FString ToString() const;
+
+		friend FChaosArchive& operator<<(FChaosArchive& Ar, FShapeFilterData& Data)
+		{
+			Data.Serialize(Ar);
+			return Ar;
+		}
 
 		UE_INTERNAL uint32 GetLegacyWord3() const;
 
@@ -356,15 +372,3 @@ namespace Chaos::Filter
 		FQueryFilterData QueryFilterData;
 	};
 } // namespace Chaos::Filter
-
-inline Chaos::FChaosArchive& operator<<(Chaos::FChaosArchive& Ar, Chaos::Filter::FInstanceData& Data)
-{
-	Data.Serialize(Ar);
-	return Ar;
-}
-
-inline Chaos::FChaosArchive& operator<<(Chaos::FChaosArchive& Ar, Chaos::Filter::FShapeFilterData& Data)
-{
-	Data.Serialize(Ar);
-	return Ar;
-}

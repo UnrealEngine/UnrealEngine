@@ -895,3 +895,8 @@ namespace Chaos::Filter
 		return Builder.Build();
 	}
 } // namespace Chaos::Filter
+
+void FCollisionFilterData::Serialize(Chaos::FChaosArchive& Ar)
+{
+	Ar << Word0 << Word1 << Word2 << Word3;
+}
