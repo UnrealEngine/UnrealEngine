@@ -814,11 +814,11 @@ namespace UnrealBuildTool
 			return Task.WhenAll(projectParseTasks);
 		}
 
-		private VCSharpProjectFile CreateRulesAssemblyProject(Dictionary<RulesAssembly, DirectoryReference> rulesAssemblies, RulesAssembly rulesAssembly, DirectoryReference fsPathBase, ILogger logger)
+		private VCSharpProjectFile CreateRulesAssemblyProject(Dictionary<RulesAssembly, DirectoryReference> rulesAssemblies, RulesAssembly rulesAssembly, DirectoryReference pathBase, ILogger logger)
 		{
 			string projectFilename = rulesAssembly.GetSimpleAssemblyName() + ".csproj";
 			using TelemetrySpan _ = UbtTracer.StartActiveSpan(projectFilename);
-			DirectoryReference projectFilesDirectory = DirectoryReference.Combine(fsPathBase, "Intermediate/Build/BuildRulesProjects", rulesAssembly.GetSimpleAssemblyName()!);
+			DirectoryReference projectFilesDirectory = DirectoryReference.Combine(pathBase, "Intermediate/Build/BuildRulesProjects", rulesAssembly.GetSimpleAssemblyName()!);
 			DirectoryReference.CreateDirectory(projectFilesDirectory);
 			FileReference moduleFilesProjectLocation = FileReference.Combine(projectFilesDirectory, projectFilename);
 
@@ -838,12 +838,12 @@ namespace UnrealBuildTool
 			RulesAssembly? currentParent = rulesAssembly.Parent;
 			while (currentParent != null)
 			{
-				if (rulesAssemblies.TryGetValue(currentParent, out DirectoryReference? fsParentPathBase))
+				if (rulesAssemblies.TryGetValue(currentParent, out DirectoryReference? parentPathBase))
 				{
 					string? assemblyName = currentParent.GetSimpleAssemblyName();
 					if (assemblyName != null)
 					{
-						DirectoryReference projectFilesParentDirectory = DirectoryReference.Combine(fsParentPathBase, "Intermediate", "Build", "BuildRulesProjects", assemblyName);
+						DirectoryReference projectFilesParentDirectory = DirectoryReference.Combine(parentPathBase, "Intermediate", "Build", "BuildRulesProjects", assemblyName);
 						referencedProjects.Add(FileReference.Combine(projectFilesParentDirectory, currentParent.GetSimpleAssemblyName() + ".csproj"));
 					}
 				}
@@ -879,7 +879,7 @@ namespace UnrealBuildTool
 				foreach (FileReference moduleFile in rulesAssembly.AssemblySourceFiles!.OrderBy(x => x.FullName))
 				{
 					string csprojRelativePath = moduleFile.MakeRelativeTo(projectFilesDirectory);
-					string projectFolder = moduleFile.MakeRelativeTo(fsPathBase);
+					string projectFolder = moduleFile.MakeRelativeTo(pathBase);
 					writer.WriteLine($"  <Compile Include=\"{csprojRelativePath}\"><Link>{projectFolder}</Link></Compile>");
 				}
 				writer.WriteLine("  </ItemGroup>");
@@ -3017,14 +3017,14 @@ namespace UnrealBuildTool
 						}
 					}
 
-					foreach (ProjectFile aProjectFile in projectFiles)
+					foreach (ProjectFile projectFile in projectFiles)
 					{
-						lock (aProjectFile)
+						lock (projectFile)
 						{
-							if (!aProjectFile.Contains(curModuleFile))
+							if (!projectFile.Contains(curModuleFile))
 							{
 								// Skip if already added
-								aProjectFile.AddFilesToProject(foundFiles, baseFolder);
+								projectFile.AddFilesToProject(foundFiles, baseFolder);
 							}
 						}
 
@@ -3032,7 +3032,7 @@ namespace UnrealBuildTool
 						// Check if there's a plugin directory here
 						lock (projectsWithPlugins)
 						{
-							added = projectsWithPlugins.Add(aProjectFile);
+							added = projectsWithPlugins.Add(projectFile);
 						}
 						if (added)
 						{
@@ -3046,7 +3046,7 @@ namespace UnrealBuildTool
 									{
 										if (!modProjects.Any(x => x.BaseDir == pluginFileName.Directory))
 										{
-											pluginsToAdd.Add((pluginFileName, baseFolder, aProjectFile));
+											pluginsToAdd.Add((pluginFileName, baseFolder, projectFile));
 										}
 									}
 								}

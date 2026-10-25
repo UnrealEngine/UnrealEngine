@@ -889,14 +889,14 @@ namespace UnrealBuildTool
 				return false;
 			}
 
-			int i = 4, nDigitsApi = 0;
+			int i = 4, apiDigitCount = 0;
 			while (i < suffix.Length && Char.IsDigit(suffix[i]))
 			{
 				i++;
-				nDigitsApi++;
+				apiDigitCount++;
 			}
 
-			if (nDigitsApi == 0)
+			if (apiDigitCount == 0)
 			{
 				return false;
 			}
@@ -908,13 +908,13 @@ namespace UnrealBuildTool
 			}
 			i += 4;
 
-			int nDigitsNdk = 0;
+			int ndkDigitCount = 0;
 			while (i < suffix.Length && Char.IsDigit(suffix[i]))
 			{
 				i++;
-				nDigitsNdk++;
+				ndkDigitCount++;
 			}
-			return nDigitsNdk > 0 && i == suffix.Length;
+			return ndkDigitCount > 0 && i == suffix.Length;
 		}
 
 		private static Dictionary<UnrealArch, HashSet<string>> BuildDisallowed()
@@ -1455,8 +1455,8 @@ namespace UnrealBuildTool
 			}
 
 			// fix the executable (replace the last -ar with -strip and keep any extension)
-			int arIndex = stripExe.LastIndexOf("-ar", StringComparison.Ordinal);
-			stripExe = String.Concat(stripExe.AsSpan(0, arIndex), "-strip", stripExe.AsSpan(arIndex + 3));
+			int lastArIndex = stripExe.LastIndexOf("-ar", StringComparison.Ordinal);
+			stripExe = String.Concat(stripExe.AsSpan(0, lastArIndex), "-strip", stripExe.AsSpan(lastArIndex + 3));
 			return stripExe;
 		}
 

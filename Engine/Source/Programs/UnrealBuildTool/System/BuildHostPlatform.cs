@@ -263,10 +263,10 @@ namespace UnrealBuildTool
 				if (line.EndsWith(".dylib", StringComparison.Ordinal))
 				{
 					const int SharingModeLength = 6;
-					int smStart = line.IndexOf("SM=", StringComparison.Ordinal);
-					if (smStart != -1)
+					int sharingModeStart = line.IndexOf("SM=", StringComparison.Ordinal);
+					if (sharingModeStart != -1)
 					{
-						int pathStart = smStart + SharingModeLength;
+						int pathStart = sharingModeStart + SharingModeLength;
 						string module = line.Substring(pathStart).Trim();
 						if (Path.Exists(module))
 						{

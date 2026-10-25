@@ -781,8 +781,8 @@ namespace UnrealBuildTool
 							return null;
 						}
 
-						bool vProjectAvailable = reader.ReadBool();
-						if (!vProjectAvailable)
+						bool vprojectAvailable = reader.ReadBool();
+						if (!vprojectAvailable)
 						{
 							reasonNotLoaded = "makefile VProject availability does not match";
 							return null;

@@ -388,12 +388,12 @@ namespace UnrealBuildTool
 			}
 
 			// declare OS Game Mode support
-			ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bGCSupportsGameMode", out bool gcSupportsGameMode);
+			ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bGCSupportsGameMode", out bool gameControllerSupportsGameMode);
 			text.AppendLine("\t<key>GCSupportsGameMode</key>");
-			text.AppendLine(String.Format("\t<{0}/>", gcSupportsGameMode ? "true" : "false"));
-			ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bLSSupportsGameMode", out bool lsSupportsGameMode);
+			text.AppendLine(String.Format("\t<{0}/>", gameControllerSupportsGameMode ? "true" : "false"));
+			ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bLSSupportsGameMode", out bool launchServicesSupportsGameMode);
 			text.AppendLine("\t<key>LSSupportsGameMode</key>");
-			text.AppendLine(String.Format("\t<{0}/>", lsSupportsGameMode ? "true" : "false"));
+			text.AppendLine(String.Format("\t<{0}/>", launchServicesSupportsGameMode ? "true" : "false"));
 
 			// add location services descriptions if used
 			if (!String.IsNullOrWhiteSpace(locationAlwaysUsageDescription))

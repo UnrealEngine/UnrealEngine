@@ -1453,10 +1453,10 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 						{
 							// Get the .uappex details file for this extension
 							ExtensionConfig? extConfig;
-							string uExtPath = Path.Combine(di.FullName, di.Name) + ".uappex";
-							if (File.Exists(uExtPath))
+							string uappexPath = Path.Combine(di.FullName, di.Name) + ".uappex";
+							if (File.Exists(uappexPath))
 							{
-								string jsonText = File.ReadAllText(uExtPath);
+								string jsonText = File.ReadAllText(uappexPath);
 								extConfig = JsonSerializer.Deserialize<ExtensionConfig>(jsonText, s_extensionConfigSerializerOptions);
 								if (extConfig == null)
 								{
@@ -2065,11 +2065,11 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				FileInfo fileInfo = new(targetEntitlements);
 				fileInfo.IsReadOnly = false;
 
-				Process plUtilProcess = new();
-				plUtilProcess.StartInfo.FileName = "plutil";
-				plUtilProcess.StartInfo.Arguments = $"-insert \"com\\.apple\\.security\\.personal-information\\.addressbook\" -bool true \"{targetEntitlements}\"";
+				Process plutilProcess = new();
+				plutilProcess.StartInfo.FileName = "plutil";
+				plutilProcess.StartInfo.Arguments = $"-insert \"com\\.apple\\.security\\.personal-information\\.addressbook\" -bool true \"{targetEntitlements}\"";
 
-				Utils.RunLocalProcess(plUtilProcess);
+				Utils.RunLocalProcess(plutilProcess);
 
 				return targetEntitlements;
 			}
@@ -2525,12 +2525,12 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 					string fileRef = XcodeProjectFileGenerator.MakeXcodeGuid();
 					FileReference fr = new(fsi.FullName);
-					XcodeSourceFile xSourceFile = new(fr, fr.Directory, fileRef);
-					sourcesBuildPhase.AddFile(xSourceFile);
-					if (!project.FileCollection._allFiles.Contains(xSourceFile))
+					XcodeSourceFile xcodeSourceFile = new(fr, fr.Directory, fileRef);
+					sourcesBuildPhase.AddFile(xcodeSourceFile);
+					if (!project.FileCollection._allFiles.Contains(xcodeSourceFile))
 					{
-						project.FileCollection._allFiles.Add(xSourceFile);
-						project.FileCollection._buildableFilesToResponseFile[xSourceFile] = [];
+						project.FileCollection._allFiles.Add(xcodeSourceFile);
+						project.FileCollection._buildableFilesToResponseFile[xcodeSourceFile] = [];
 					}
 				}
 				

@@ -445,11 +445,11 @@ namespace UnrealBuildTool.Tests
 			return FixVerbatimStringIdentation(json);
 		}
 
-		private static string CreateUpluginWithTestPlugin(bool bIncludeTestPlugin, bool bIncludeExplicitlyLoaded = true)
+		private static string CreateUpluginWithTestPlugin(bool includeTestPlugin, bool includeExplicitlyLoaded = true)
 		{
-			string explicitlyLoadedField = bIncludeExplicitlyLoaded ? @"
+			string explicitlyLoadedField = includeExplicitlyLoaded ? @"
 					""ExplicitlyLoaded"": true," : "";
-			string testPluginField = bIncludeTestPlugin ? @"
+			string testPluginField = includeTestPlugin ? @"
 					""TestPlugin"": true," : "";
 			string json = $@"
 				{{
@@ -469,9 +469,9 @@ namespace UnrealBuildTool.Tests
 			return FixVerbatimStringIdentation(json);
 		}
 
-		private static string CreateUpluginWithMergeModules(bool bIncludeMergeModules)
+		private static string CreateUpluginWithMergeModules(bool includeMergeModules)
 		{
-			string mergeModulesField = bIncludeMergeModules ? @"
+			string mergeModulesField = includeMergeModules ? @"
 					""MergeModules"": true," : "";
 			string json = $@"
 				{{
@@ -505,7 +505,7 @@ namespace UnrealBuildTool.Tests
 			string[] lines = verbatimString.Split([Environment.NewLine], StringSplitOptions.None);
 			StringBuilder jsonStringBuilder = new();
 			int numberOfTabs = 0;
-			bool bFoundTabLevel = false;
+			bool foundTabLevel = false;
 			foreach (string line in lines)
 			{
 				// Should only apply to the first line. Skip 
@@ -514,10 +514,10 @@ namespace UnrealBuildTool.Tests
 					continue;
 				}
 				// Now we're on the first line with the { we're just going to assume that this is the first line 
-				if (!bFoundTabLevel)
+				if (!foundTabLevel)
 				{
 					numberOfTabs = line.TakeWhile(x => x == '\t').Count();
-					bFoundTabLevel = true;
+					foundTabLevel = true;
 				}
 				jsonStringBuilder.AppendLine(line.Substring(numberOfTabs));
 			}

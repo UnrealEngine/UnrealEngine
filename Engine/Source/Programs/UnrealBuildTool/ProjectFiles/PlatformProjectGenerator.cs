@@ -192,10 +192,10 @@ namespace UnrealBuildTool
 		/// <param name="targetType">The type of target (game or program)</param>
 		/// <param name="targetRulesPath">Path to the .target.cs file</param>
 		/// <param name="projectFilePath"></param>
-		/// <param name="nMakeOutputPath"></param>
+		/// <param name="nmakeOutputPath"></param>
 		/// <param name="projectFileBuilder">String builder for the project file</param>
 		/// <returns>The custom path lines for the project file; Empty string if it doesn't require one</returns>
-		public virtual void GetVisualStudioPathsEntries(VSSettings inVSSettings, TargetType targetType, FileReference targetRulesPath, FileReference projectFilePath, FileReference nMakeOutputPath, StringBuilder projectFileBuilder)
+		public virtual void GetVisualStudioPathsEntries(VSSettings inVSSettings, TargetType targetType, FileReference targetRulesPath, FileReference projectFilePath, FileReference nmakeOutputPath, StringBuilder projectFileBuilder)
 		{
 		}
 
@@ -235,11 +235,11 @@ namespace UnrealBuildTool
 		/// <param name="inVSSettings">The ProjectFileSettings that contains the project platform/configuration/etc info being built</param>
 		/// <param name="inConditionString"></param>
 		/// <param name="targetType">The type of target (game or program)</param>
-		/// <param name="nMakeOutputPath"></param>
+		/// <param name="nmakeOutputPath"></param>
 		/// <param name="projectFilePath"></param>
 		/// <param name="targetRulesPath"></param>
 		/// <returns>string    The custom property import lines for the project file; Empty string if it doesn't require one</returns>
-		public virtual string GetVisualStudioLayoutDirSection(VSSettings inVSSettings, string inConditionString, TargetType targetType, FileReference targetRulesPath, FileReference projectFilePath, FileReference nMakeOutputPath)
+		public virtual string GetVisualStudioLayoutDirSection(VSSettings inVSSettings, string inConditionString, TargetType targetType, FileReference targetRulesPath, FileReference projectFilePath, FileReference nmakeOutputPath)
 		{
 			return "";
 		}
@@ -316,12 +316,12 @@ namespace UnrealBuildTool
 		/// <param name="inTargetRules">The target rules </param>
 		/// <param name="targetRulesPath">The target rules path</param>
 		/// <param name="projectFilePath">The project file path</param>
-		/// <param name="nMakeOutputPath">Output path for NMake</param>
+		/// <param name="nmakeOutputPath">Output path for NMake</param>
 		/// <param name="projectName">The name of the project</param>
-		/// <param name="uProjectPath">Path to the project .uproject file</param>
+		/// <param name="uprojectPath">Path to the project .uproject file</param>
 		/// <param name="foreignUProjectPath">Path to foreign .uproject file, if any</param>
 		/// <returns>The string to append to the user file</returns>
-		public virtual string GetVisualStudioUserFileStrings(VisualStudioUserFileSettings vcUserFileSettings, VSSettings inVSSettings, string inConditionString, TargetRules inTargetRules, FileReference targetRulesPath, FileReference projectFilePath, FileReference? nMakeOutputPath, string projectName, string uProjectPath, string? foreignUProjectPath)
+		public virtual string GetVisualStudioUserFileStrings(VisualStudioUserFileSettings vcUserFileSettings, VSSettings inVSSettings, string inConditionString, TargetRules inTargetRules, FileReference targetRulesPath, FileReference projectFilePath, FileReference? nmakeOutputPath, string projectName, string uprojectPath, string? foreignUProjectPath)
 		{
 			return String.Empty;
 		}

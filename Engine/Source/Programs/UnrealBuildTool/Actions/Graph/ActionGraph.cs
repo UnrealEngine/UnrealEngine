@@ -243,20 +243,20 @@ namespace UnrealBuildTool
 				},
 			};
 
-			string aJson = JsonSerializer.Serialize(a, options);
-			string bJson = JsonSerializer.Serialize(b, options);
-			string aJsonPath = Path.Combine(Path.GetTempPath(), "UnrealBuildTool", $"{IoHash.Compute(Encoding.Default.GetBytes(aJson)).GetHashCode():X}") + ".json";
-			string bJsonPath = Path.Combine(Path.GetTempPath(), "UnrealBuildTool", $"{IoHash.Compute(Encoding.Default.GetBytes(bJson)).GetHashCode():X}") + ".json";
+			string jsonA = JsonSerializer.Serialize(a, options);
+			string jsonB = JsonSerializer.Serialize(b, options);
+			string jsonPathA = Path.Combine(Path.GetTempPath(), "UnrealBuildTool", $"{IoHash.Compute(Encoding.Default.GetBytes(jsonA)).GetHashCode():X}") + ".json";
+			string jsonPathB = Path.Combine(Path.GetTempPath(), "UnrealBuildTool", $"{IoHash.Compute(Encoding.Default.GetBytes(jsonB)).GetHashCode():X}") + ".json";
 
 			Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "UnrealBuildTool"));
-			File.WriteAllText(aJsonPath, aJson);
-			File.WriteAllText(bJsonPath, bJson);
+			File.WriteAllText(jsonPathA, jsonA);
+			File.WriteAllText(jsonPathB, jsonB);
 
 			logger.LogError("Unable to merge actions '{StatusA}' and '{StatusB}': {Reason} are different", a.StatusDescription, b.StatusDescription, reason);
-			logger.LogInformation("  First Action: {AJson}", aJson);
-			logger.LogInformation("  Second Action: {BJson}", bJson);
-			logger.LogInformation("  First Action json written to '{AJsonPath}'", aJsonPath);
-			logger.LogInformation("  Second Action json written to '{BJsonPath}'", bJsonPath);
+			logger.LogInformation("  First Action: {AJson}", jsonA);
+			logger.LogInformation("  Second Action: {BJson}", jsonB);
+			logger.LogInformation("  First Action json written to '{AJsonPath}'", jsonPathA);
+			logger.LogInformation("  Second Action json written to '{BJsonPath}'", jsonPathB);
 		}
 
 		/// <summary>
@@ -422,7 +422,7 @@ namespace UnrealBuildTool
 			// Force an aggressive garbage collection in the background before running actions to free up as much memory as possible as compiling and linking can use a significant amount of memory.
 			if (actionsToExecute.Count > 0)
 			{
-				Task gcTask = Task.Run(() => {
+				Task garbageCollectionTask = Task.Run(() => {
 					using TelemetrySpan _ = UbtTracer.StartActiveSpan("GarbageCollect");
 					GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
 					GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, true, true);

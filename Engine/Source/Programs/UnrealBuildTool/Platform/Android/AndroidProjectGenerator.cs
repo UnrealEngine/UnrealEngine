@@ -145,7 +145,7 @@ namespace UnrealBuildTool
 		}
 
 		/// <inheritdoc/>
-		public override void GetVisualStudioPathsEntries(VSSettings inVSSettings, TargetType targetType, FileReference targetRulesPath, FileReference projectFilePath, FileReference nMakeOutputPath, StringBuilder projectFileBuilder)
+		public override void GetVisualStudioPathsEntries(VSSettings inVSSettings, TargetType targetType, FileReference targetRulesPath, FileReference projectFilePath, FileReference nmakeOutputPath, StringBuilder projectFileBuilder)
 		{
 			if (AGDEInstalled)
 			{
@@ -153,11 +153,11 @@ namespace UnrealBuildTool
 				string longAbi = GetLongAbi(inVSSettings);
 
 				string apkLocation = Path.Combine(
-					Path.GetDirectoryName(nMakeOutputPath.FullName)!,
-					Path.GetFileNameWithoutExtension(nMakeOutputPath.FullName) + $"-{shortAbi}.apk");
+					Path.GetDirectoryName(nmakeOutputPath.FullName)!,
+					Path.GetFileNameWithoutExtension(nmakeOutputPath.FullName) + $"-{shortAbi}.apk");
 
 				projectFileBuilder.AppendLine($"    <AndroidApkLocation>{apkLocation}</AndroidApkLocation>");
-				string intermediateRootPath = Path.GetFullPath(Path.GetDirectoryName(nMakeOutputPath.FullName) + @"\..\..\Intermediate\Android\");
+				string intermediateRootPath = Path.GetFullPath(Path.GetDirectoryName(nmakeOutputPath.FullName) + @"\..\..\Intermediate\Android\");
 				List<string> symbolLocations =
 				[
 					Path.Combine(intermediateRootPath, shortAbi, "jni", longAbi),
@@ -168,7 +168,7 @@ namespace UnrealBuildTool
 			}
 			else
 			{
-				base.GetVisualStudioPathsEntries(inVSSettings, targetType, targetRulesPath, projectFilePath, nMakeOutputPath, projectFileBuilder);
+				base.GetVisualStudioPathsEntries(inVSSettings, targetType, targetRulesPath, projectFilePath, nmakeOutputPath, projectFileBuilder);
 			}
 		}
 
@@ -184,7 +184,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		public override string GetVisualStudioUserFileStrings(VisualStudioUserFileSettings vcUserFileSettings, VSSettings inVSSettings, string inConditionString, TargetRules inTargetRules, FileReference targetRulesPath, FileReference projectFilePath, FileReference? nMakeOutputPath, string projectName, string uProjectPath, string? foreignUProjectPath)
+		public override string GetVisualStudioUserFileStrings(VisualStudioUserFileSettings vcUserFileSettings, VSSettings inVSSettings, string inConditionString, TargetRules inTargetRules, FileReference targetRulesPath, FileReference projectFilePath, FileReference? nmakeOutputPath, string projectName, string uprojectPath, string? foreignUProjectPath)
 		{
 			if (AGDEInstalled
 				&& (inVSSettings.Platform == UnrealTargetPlatform.Android)
@@ -201,7 +201,7 @@ namespace UnrealBuildTool
 				output.AppendLine($"$(AndroidLldbStartupCommands)</AndroidLldbStartupCommands>");
 				vcUserFileSettings.PatchProperty("AndroidLldbStartupCommands");
 
-				if (nMakeOutputPath != null)
+				if (nmakeOutputPath != null)
 				{
 					// It's critical to have AndroidDebugTarget here and for it to be before properties that use it (e.g. AndroidPostApkInstallCommands), otherwise MSBuild will evaluate it to empty string.
 					output.AppendLine("    <AndroidDebugTarget></AndroidDebugTarget>");
@@ -214,19 +214,19 @@ namespace UnrealBuildTool
 					// MSBuild Property Functions allow to invoke limited C# expression from with-in MSBuild, see https://learn.microsoft.com/en-us/visualstudio/msbuild/property-functions?view=vs-2022
 					// They lack conditional statements, so this expression makes a branch-less variant by always appending "::" to AndroidDebugTarget,
 					// so regardless of what value it has, Split(':')[1] will never throw an exception.
-					if (uProjectPath.Length > 0)
+					if (uprojectPath.Length > 0)
 					{
 						string clientParam = inTargetRules.Type == TargetRules.TargetType.Client ? "-client" : "";
 						string getTargetDeviceSerial = "$([System.String]::Concat($(AndroidDebugTarget), \"::\").Split(':')[1])";
 						output.AppendLine(
-							$"    <AndroidPostApkInstallCommands>CALL \"{uatPath}\" BuildCookRun -project=\"{uProjectPath.Replace("\"", "", StringComparison.Ordinal)}\" -FastIterate -FromMsBuild {clientParam} -skipbuild -skipcook -skipstage -deploy -config={inVSSettings.Configuration} -platform={inVSSettings.Platform} -clientarchitecture={shortAbi} -device=\"{getTargetDeviceSerial}\";$(AndroidPostApkInstallCommands)</AndroidPostApkInstallCommands>");
+							$"    <AndroidPostApkInstallCommands>CALL \"{uatPath}\" BuildCookRun -project=\"{uprojectPath.Replace("\"", "", StringComparison.Ordinal)}\" -FastIterate -FromMsBuild {clientParam} -skipbuild -skipcook -skipstage -deploy -config={inVSSettings.Configuration} -platform={inVSSettings.Platform} -clientarchitecture={shortAbi} -device=\"{getTargetDeviceSerial}\";$(AndroidPostApkInstallCommands)</AndroidPostApkInstallCommands>");
 					}
 					else
 					{
 						// UAT deploy can only be called with a project file. Fallback to Push_..._so.bat script
 						string pushSOScript = Path.Combine(
-							Path.GetDirectoryName(nMakeOutputPath.FullName)!,
-							"Push_" + Path.GetFileNameWithoutExtension(nMakeOutputPath.FullName) + $"-{shortAbi}_so.bat");
+							Path.GetDirectoryName(nmakeOutputPath.FullName)!,
+							"Push_" + Path.GetFileNameWithoutExtension(nmakeOutputPath.FullName) + $"-{shortAbi}_so.bat");
 						string getTargetDeviceSerial = "$([System.String]::Concat($(AndroidDebugTarget), \"::\").Split(':')[1])";
 						output.AppendLine(
 							$"    <AndroidPostApkInstallCommands>IF EXIST {pushSOScript} {pushSOScript} {getTargetDeviceSerial};$(AndroidPostApkInstallCommands)</AndroidPostApkInstallCommands>");

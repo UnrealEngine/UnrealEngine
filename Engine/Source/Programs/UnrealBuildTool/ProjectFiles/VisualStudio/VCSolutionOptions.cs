@@ -160,6 +160,7 @@ namespace UnrealBuildTool
 		}
 #pragma warning restore CA1069
 
+#pragma warning disable SA1305 // The parameter names match the IStream declaration in the Windows headers
 		[ComImport, Guid("0000000c-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 		interface IOleStream
 		{
@@ -175,6 +176,7 @@ namespace UnrealBuildTool
 			void Stat(out STATSTG pstatstg, uint grfStatFlag);
 			void Clone(out IOleStream ppstm);
 		}
+#pragma warning restore SA1305
 
 		[ComImport, Guid("0000000b-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 		interface IOleStorage

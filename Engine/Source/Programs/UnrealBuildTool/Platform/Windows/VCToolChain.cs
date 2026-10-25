@@ -1294,26 +1294,26 @@ namespace UnrealBuildTool
 				arguments.Add("/dximplicitlyinstantiatevirtualfunction-");
 			}
 
-			FPSemanticsMode fpSemantics = compileEnvironment.FPSemantics;
+			FPSemanticsMode floatingPointSemantics = compileEnvironment.FPSemantics;
 			if (Target.WindowsPlatform.Compiler.IsClang())
 			{
 				// FMath::Sqrt calls get inlined and when reciprical is taken, turned into an rsqrtss instruction,
 				// which is *too* imprecise for, e.g., TestVectorNormalize_Sqrt in UnrealMathTest.cpp
 				// TODO: Observed in clang 7.0, presumably the same in Intel C++ Compiler?
-				fpSemantics = FPSemanticsMode.Precise;
+				floatingPointSemantics = FPSemanticsMode.Precise;
 			}
 
 			// If we are the editor we want to be precise to ensure more consistent data generation across builds.
 			// Programs may get used as child processes for data generation.
-			if (fpSemantics == FPSemanticsMode.Default && Target.DefaultBuildSettings >= BuildSettingsVersion.V7)
+			if (floatingPointSemantics == FPSemanticsMode.Default && Target.DefaultBuildSettings >= BuildSettingsVersion.V7)
 			{
 				if (Target.Type == TargetType.Editor || Target.Type == TargetType.Program)
 				{
-					fpSemantics = FPSemanticsMode.Precise;
+					floatingPointSemantics = FPSemanticsMode.Precise;
 				}
 			}
 
-			switch (fpSemantics)
+			switch (floatingPointSemantics)
 			{
 				case FPSemanticsMode.Default: // Default is imprecise FP semantics.
 				case FPSemanticsMode.Imprecise: arguments.Add("/fp:fast"); break;
@@ -1330,7 +1330,7 @@ namespace UnrealBuildTool
 					}
 					break;
 				default:
-					throw new BuildException($"Unsupported FP semantics: {fpSemantics}");
+					throw new BuildException($"Unsupported FP semantics: {floatingPointSemantics}");
 			}
 
 			if (Target.WindowsPlatform.Compiler.IsIntel())

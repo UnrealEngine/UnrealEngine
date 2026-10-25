@@ -1080,6 +1080,7 @@ namespace UnrealBuildTool
 				linkInputFiles.AddRange(toolChain.CompileAllISPCFiles(ispcCompileEnvironment, inputFiles.ISPCFiles, IntermediateDirectory, graph).ObjectFiles);
 			}
 
+#pragma warning disable SA1305 // The compile environments are named after the file types they compile, like cppCompileEnvironment
 			// Compile C files. Do not use a PCH here, because a C++ PCH is not compatible with C source files.
 			if (inputFiles.CFiles.Count > 0)
 			{
@@ -1174,6 +1175,7 @@ namespace UnrealBuildTool
 					linkInputFiles.AddRange(toolChain.CompileAllCPPFiles(mmCompileEnvironment, inputFiles.MMFiles, IntermediateDirectory, Name, graph).ObjectFiles);
 				}
 			}
+#pragma warning restore SA1305
 
 			// RC files for all modules in a binary will be compiled in UEBuildBinary.cs using the BinaryCompileEnvironment
 			ResourceFiles.UnionWith(inputFiles.RCFiles);

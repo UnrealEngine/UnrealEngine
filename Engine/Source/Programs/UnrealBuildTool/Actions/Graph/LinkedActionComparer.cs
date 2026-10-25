@@ -37,9 +37,9 @@ internal class LinkedActionComparer : Comparer<LinkedAction>
 		// Secondary sort criteria is a hash of the inputs based on the given seed.
 		// This is to accommodate cache population, where different hosts can run different actions first
 		// and be more likely to get cache hits for later actions.
-		ulong aHash = GetCachedSeededActionHash(a);
-		ulong bHash = GetCachedSeededActionHash(b);
-		return Comparer<ulong>.Default.Compare(aHash, bHash);
+		ulong hashA = GetCachedSeededActionHash(a);
+		ulong hashB = GetCachedSeededActionHash(b);
+		return Comparer<ulong>.Default.Compare(hashA, hashB);
 	}
 
 	private readonly XxHash3 _hasher;

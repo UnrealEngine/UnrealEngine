@@ -231,21 +231,21 @@ namespace UnrealBuildTool
 					// declared in the header but are required to link. If they are placed later in the list, you will see
 					// compile errors because the templated function is instantiated but is defined later in the same translation unit
 					// which results in 'error C2908: explicit specialization; '*****' has already been instantiated'
-					bool aIsGenerated = a.AbsolutePath.EndsWith(".gen.cpp", StringComparison.Ordinal) || compileEnvironment.FileMatchesExtraGeneratedCPPTypes(a.AbsolutePath);
-					bool isGenerated = b.AbsolutePath.EndsWith(".gen.cpp", StringComparison.Ordinal) || compileEnvironment.FileMatchesExtraGeneratedCPPTypes(b.AbsolutePath);
-					if (aIsGenerated != isGenerated)
+					bool isGeneratedA = a.AbsolutePath.EndsWith(".gen.cpp", StringComparison.Ordinal) || compileEnvironment.FileMatchesExtraGeneratedCPPTypes(a.AbsolutePath);
+					bool isGeneratedB = b.AbsolutePath.EndsWith(".gen.cpp", StringComparison.Ordinal) || compileEnvironment.FileMatchesExtraGeneratedCPPTypes(b.AbsolutePath);
+					if (isGeneratedA != isGeneratedB)
 					{
-						return aIsGenerated && !isGenerated ? -1 : 1;
+						return isGeneratedA && !isGeneratedB ? -1 : 1;
 					}
 
 					// Sort oversized files to the end of the list so they will be placed into their own unity file
 					if (!forceIntoSingleUnityFile)
 					{
-						bool aIsOversized = FileLength(a) > numIncludedBytesPerUnitySource;
-						bool isOversized = FileLength(b) > numIncludedBytesPerUnitySource;
-						if (aIsOversized != isOversized)
+						bool isOversizedA = FileLength(a) > numIncludedBytesPerUnitySource;
+						bool isOversizedB = FileLength(b) > numIncludedBytesPerUnitySource;
+						if (isOversizedA != isOversizedB)
 						{
-							return !aIsOversized && isOversized ? -1 : 1;
+							return !isOversizedA && isOversizedB ? -1 : 1;
 						}
 					}
 

@@ -893,8 +893,8 @@ namespace UnrealBuildTool
 			// If we don't have any resource file, use the default or compile a custom one for this module
 			IEnumerable<FileItem> defaultResourceFiles = [];
 			// Figure out if this binary has any custom resource files. Hacky check to ignore the resource file in the Launch module, since it contains dialogs that the engine needs and always needs to be included.
-			FileItem pcLaunchResource = FileItem.GetItemByFileReference(FileReference.Combine(Unreal.EngineSourceDirectory, "Runtime", "Launch", "Resources", "Windows", "PCLaunch.rc"));
-			if (!inputFiles.Any(x => x != pcLaunchResource))
+			FileItem launchResource = FileItem.GetItemByFileReference(FileReference.Combine(Unreal.EngineSourceDirectory, "Runtime", "Launch", "Resources", "Windows", "PCLaunch.rc"));
+			if (!inputFiles.Any(x => x != launchResource))
 			{
 				if (binaryLinkEnvironment.DefaultResourceFiles.Count > 0 && (binaryLinkEnvironment.IsBuildingDLL || binaryLinkEnvironment.IsBuildingLibrary))
 				{

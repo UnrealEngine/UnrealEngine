@@ -631,7 +631,7 @@ namespace UnrealBuildTool
 			string fullDestPathRoot = Path.ChangeExtension(fulldSYMPathRoot, ".udebugsymbols");
 			string pathToDWARF = Path.Combine(fulldSYMPathRoot, "Contents", "Resources", "DWARF", Path.GetFileName(executable.AbsolutePath));
 
-			FileItem dSYMFile = FileItem.GetItemByPath(fulldSYMPathRoot);
+			FileItem dsymFile = FileItem.GetItemByPath(fulldSYMPathRoot);
 
 			FileItem dwarfFile = FileItem.GetItemByPath(pathToDWARF);
 
@@ -646,8 +646,8 @@ namespace UnrealBuildTool
 					dwarfFile.AbsolutePath,
 					outputFile.AbsolutePath,
 					Path.GetDirectoryName(outputFile.AbsolutePath),
-					dSYMFile.AbsolutePath);
-			genDebugAction.PrerequisiteItems.Add(dSYMFile);
+					dsymFile.AbsolutePath);
+			genDebugAction.PrerequisiteItems.Add(dsymFile);
 			genDebugAction.ProducedItems.Add(outputFile);
 			genDebugAction.StatusDescription = genDebugAction.CommandArguments;// string.Format("Generating debug info for {0}", Path.GetFileName(Executable.AbsolutePath));
 			genDebugAction.CanExecuteRemotely = false;

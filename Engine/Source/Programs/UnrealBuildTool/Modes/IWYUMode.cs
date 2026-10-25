@@ -2065,8 +2065,8 @@ namespace UnrealBuildTool
 
 				// This is workaround for iwyu bug. If you include STableRow.h you also need SListViewEntry.h
 				// Need to fix iwyu bug but also I want the dependency in the code to go away
-				IWYUIncludeEntry? sTableRowEntry = null;
-				IWYUIncludeEntry? sListViewEntry = null;
+				IWYUIncludeEntry? tableRowEntry = null;
+				IWYUIncludeEntry? listViewEntry = null;
 
 				foreach (IWYUIncludeEntry include in info.Includes)
 				{
@@ -2092,16 +2092,16 @@ namespace UnrealBuildTool
 							}
 						}
 
-						sTableRowEntry ??= include.Printable == "Widgets/Views/STableRow.h" ? include : null;
-						sListViewEntry ??= include.Printable == "Widgets/Views/SListView.h" ? include : null;
+						tableRowEntry ??= include.Printable == "Widgets/Views/STableRow.h" ? include : null;
+						listViewEntry ??= include.Printable == "Widgets/Views/SListView.h" ? include : null;
 					}
 				}
 
-				if (sTableRowEntry != null && sListViewEntry == null)
+				if (tableRowEntry != null && listViewEntry == null)
 				{
-					sListViewEntry = new IWYUIncludeEntry() { Full = sTableRowEntry.Full.Replace("STableRow.h", "SListView.h", StringComparison.Ordinal), Printable = "Widgets/Views/SListView.h" };
-					info.Includes.Add(sListViewEntry);
-					infos.TryGetValue(sListViewEntry.Full, out sListViewEntry.Resolved);
+					listViewEntry = new IWYUIncludeEntry() { Full = tableRowEntry.Full.Replace("STableRow.h", "SListView.h", StringComparison.Ordinal), Printable = "Widgets/Views/SListView.h" };
+					info.Includes.Add(listViewEntry);
+					infos.TryGetValue(listViewEntry.Full, out listViewEntry.Resolved);
 				}
 			});
 

@@ -1339,41 +1339,41 @@ namespace UnrealBuildTool
 			// Yassine: The -clean is to bypass the FASTBuild internal
 			// dependencies checks (cached in the fdb) as it could create some conflicts with UBT.
 			// Basically we want FB to stupidly compile what UBT tells it to.
-			string fbCommandLine = $"-monitor -summary {distArgument} {cacheArgument} {ideArgument} {maxProcesses} -clean -config \"{bffFilePath}\" {noStopOnErrorArgument} {forceRemoteArgument}";
+			string fastBuildCommandLine = $"-monitor -summary {distArgument} {cacheArgument} {ideArgument} {maxProcesses} -clean -config \"{bffFilePath}\" {noStopOnErrorArgument} {forceRemoteArgument}";
 
-			logger.LogInformation("FBuild Command Line Arguments: '{FBCommandLine}", fbCommandLine);
+			logger.LogInformation("FBuild Command Line Arguments: '{FBCommandLine}", fastBuildCommandLine);
 
-			string fbExecutable = GetExecutablePath()!;
+			string fastBuildExecutable = GetExecutablePath()!;
 			string workingDirectory = Path.GetFullPath(Path.Combine(Unreal.EngineDirectory.MakeRelativeTo(DirectoryReference.GetCurrentDirectory()), "Source"));
 
-			ProcessStartInfo fbStartInfo = new(fbExecutable, fbCommandLine);
-			fbStartInfo.UseShellExecute = false;
-			fbStartInfo.WorkingDirectory = workingDirectory;
-			fbStartInfo.RedirectStandardError = true;
-			fbStartInfo.RedirectStandardOutput = true;
+			ProcessStartInfo fastBuildStartInfo = new(fastBuildExecutable, fastBuildCommandLine);
+			fastBuildStartInfo.UseShellExecute = false;
+			fastBuildStartInfo.WorkingDirectory = workingDirectory;
+			fastBuildStartInfo.RedirectStandardError = true;
+			fastBuildStartInfo.RedirectStandardOutput = true;
 
 			string? coordinator = GetCoordinator();
-			if (!String.IsNullOrEmpty(coordinator) && !fbStartInfo.EnvironmentVariables.ContainsKey("FASTBUILD_COORDINATOR"))
+			if (!String.IsNullOrEmpty(coordinator) && !fastBuildStartInfo.EnvironmentVariables.ContainsKey("FASTBUILD_COORDINATOR"))
 			{
-				fbStartInfo.EnvironmentVariables.Add("FASTBUILD_COORDINATOR", coordinator);
+				fastBuildStartInfo.EnvironmentVariables.Add("FASTBUILD_COORDINATOR", coordinator);
 			}
-			fbStartInfo.EnvironmentVariables.Remove("FASTBUILD_BROKERAGE_PATH"); // remove stale serialized value and defer to GetBrokeragePath
+			fastBuildStartInfo.EnvironmentVariables.Remove("FASTBUILD_BROKERAGE_PATH"); // remove stale serialized value and defer to GetBrokeragePath
 			string? brokeragePath = GetBrokeragePath();
-			if (!String.IsNullOrEmpty(brokeragePath) && !fbStartInfo.EnvironmentVariables.ContainsKey("FASTBUILD_BROKERAGE_PATH"))
+			if (!String.IsNullOrEmpty(brokeragePath) && !fastBuildStartInfo.EnvironmentVariables.ContainsKey("FASTBUILD_BROKERAGE_PATH"))
 			{
-				fbStartInfo.EnvironmentVariables.Add("FASTBUILD_BROKERAGE_PATH", brokeragePath);
+				fastBuildStartInfo.EnvironmentVariables.Add("FASTBUILD_BROKERAGE_PATH", brokeragePath);
 			}
 			string? cachePath = GetCachePath();
-			if (!String.IsNullOrEmpty(cachePath) && !fbStartInfo.EnvironmentVariables.ContainsKey("FASTBUILD_CACHE_PATH"))
+			if (!String.IsNullOrEmpty(cachePath) && !fastBuildStartInfo.EnvironmentVariables.ContainsKey("FASTBUILD_CACHE_PATH"))
 			{
-				fbStartInfo.EnvironmentVariables.Add("FASTBUILD_CACHE_PATH", cachePath);
+				fastBuildStartInfo.EnvironmentVariables.Add("FASTBUILD_CACHE_PATH", cachePath);
 			}
 
 			try
 			{
-				using Process fbProcess = new();
-				fbProcess.StartInfo = fbStartInfo;
-				fbProcess.EnableRaisingEvents = true;
+				using Process fastBuildProcess = new();
+				fastBuildProcess.StartInfo = fastBuildStartInfo;
+				fastBuildProcess.EnableRaisingEvents = true;
 
 				DataReceivedEventHandler outputEventHandler = (sender, args) =>
 				{
@@ -1383,16 +1383,16 @@ namespace UnrealBuildTool
 					}
 				};
 
-				fbProcess.OutputDataReceived += outputEventHandler;
-				fbProcess.ErrorDataReceived += outputEventHandler;
+				fastBuildProcess.OutputDataReceived += outputEventHandler;
+				fastBuildProcess.ErrorDataReceived += outputEventHandler;
 
-				fbProcess.Start();
+				fastBuildProcess.Start();
 
-				fbProcess.BeginOutputReadLine();
-				fbProcess.BeginErrorReadLine();
+				fastBuildProcess.BeginOutputReadLine();
+				fastBuildProcess.BeginErrorReadLine();
 
-				fbProcess.WaitForExit();
-				return fbProcess.ExitCode == 0;
+				fastBuildProcess.WaitForExit();
+				return fastBuildProcess.ExitCode == 0;
 			}
 			catch (Exception e)
 			{

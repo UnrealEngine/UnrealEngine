@@ -395,7 +395,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Executes the process, parsing progress markup as part of the output.
 		/// </summary>
-		private bool ExecuteProcessWithProgressMarkup(ProcessStartInfo snDbsStartInfo, int numActions, ILogger logger)
+		private bool ExecuteProcessWithProgressMarkup(ProcessStartInfo sndbsStartInfo, int numActions, ILogger logger)
 		{
 			using (ProgressWriter writer = new("Compiling C++ source files...", false, logger))
 			{
@@ -431,9 +431,9 @@ namespace UnrealBuildTool
 					// Start the process, redirecting stdout/stderr if requested.
 					DateTime startTimeUTC = DateTime.UtcNow;
 					using Process localProcess = new();
-					localProcess.StartInfo = snDbsStartInfo;
-					snDbsStartInfo.RedirectStandardError = true;
-					snDbsStartInfo.RedirectStandardOutput = true;
+					localProcess.StartInfo = sndbsStartInfo;
+					sndbsStartInfo.RedirectStandardError = true;
+					sndbsStartInfo.RedirectStandardOutput = true;
 					localProcess.EnableRaisingEvents = true;
 					localProcess.OutputDataReceived += eventHandlerWrapper;
 					localProcess.ErrorDataReceived += eventHandlerWrapper;

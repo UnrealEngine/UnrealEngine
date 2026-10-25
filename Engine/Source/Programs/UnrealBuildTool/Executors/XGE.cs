@@ -102,28 +102,28 @@ namespace UnrealBuildTool
 			// Try to get the path from the registry
 			if (OperatingSystem.IsWindows())
 			{
-				string? xgConsoleExe;
-				if (TryGetXgConsoleExecutableFromRegistry(RegistryView.Registry32, out xgConsoleExe))
+				string? xgeConsoleExe;
+				if (TryGetXgConsoleExecutableFromRegistry(RegistryView.Registry32, out xgeConsoleExe))
 				{
-					outXgConsoleExe = xgConsoleExe;
+					outXgConsoleExe = xgeConsoleExe;
 					return true;
 				}
-				if (TryGetXgConsoleExecutableFromRegistry(RegistryView.Registry64, out xgConsoleExe))
+				if (TryGetXgConsoleExecutableFromRegistry(RegistryView.Registry64, out xgeConsoleExe))
 				{
-					outXgConsoleExe = xgConsoleExe;
+					outXgConsoleExe = xgeConsoleExe;
 					return true;
 				}
 			}
 
 			// Get the name of the XgConsole executable.
-			string xgConsole = "xgConsole";
+			string xgeConsole = "xgConsole";
 			if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64)
 			{
-				xgConsole = "xgConsole.exe";
+				xgeConsole = "xgConsole.exe";
 			}
 			else if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Linux)
 			{
-				xgConsole = "ib_console";
+				xgeConsole = "ib_console";
 			}
 
 			// Search the path for it
@@ -134,7 +134,7 @@ namespace UnrealBuildTool
 				{
 					try
 					{
-						string potentialPath = Path.Combine(searchPath, xgConsole);
+						string potentialPath = Path.Combine(searchPath, xgeConsole);
 						if (File.Exists(potentialPath))
 						{
 							outXgConsoleExe = potentialPath;
@@ -308,8 +308,8 @@ namespace UnrealBuildTool
 
 		public static bool IsAvailable(ILogger logger)
 		{
-			string? xgConsoleExe;
-			if (!TryGetXgConsoleExecutable(out xgConsoleExe))
+			string? xgeConsoleExe;
+			if (!TryGetXgConsoleExecutable(out xgeConsoleExe))
 			{
 				return false;
 			}
@@ -349,7 +349,7 @@ namespace UnrealBuildTool
 				Process xgeProcess = new()
 				{
 					StartInfo = new ProcessStartInfo(
-					xgConsoleExe,
+					xgeConsoleExe,
 					"/Command=Unused /nowait /silent")  // The actual command here doesn't matter - it will fail with a different error code (1) than "in use" (4)
 					{
 						UseShellExecute = false
@@ -639,8 +639,8 @@ namespace UnrealBuildTool
 				}
 			}
 
-			string? xgConsolePath;
-			if (!TryGetXgConsoleExecutable(out xgConsolePath))
+			string? xgeConsolePath;
+			if (!TryGetXgConsoleExecutable(out xgeConsolePath))
 			{
 				throw new BuildException("Unable to find xgConsole executable.");
 			}
@@ -649,7 +649,7 @@ namespace UnrealBuildTool
 			string silentOption = silentCompileOutput ? "/Silent" : "";
 
 			ProcessStartInfo xgeStartInfo = new(
-				xgConsolePath,
+				xgeConsolePath,
 				String.Format("\"{0}\" /Rebuild /NoWait {1} /NoLogo {2} /ShowAgent /ShowTime {3}",
 					taskFilePath,
 					_stopXGECompilationAfterErrors ? "/StopOnErrors" : "",

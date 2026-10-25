@@ -1123,45 +1123,45 @@ namespace UnrealBuildTool
 
 			if (projectDir != null)
 			{
-				DirectoryReference nflDir;
-				DirectoryReference nrDir;
-				DirectoryReference laDir;
+				DirectoryReference notForLicenseesDir;
+				DirectoryReference noRedistDir;
+				DirectoryReference limitedAccessDir;
 				string optionalSubDir = "";
 
 				if (projectDir.IsUnderDirectory(Unreal.EngineDirectory))
 				{
 					optionalSubDir = projectDir.MakeRelativeTo(Unreal.EngineDirectory) + "/";
-					nflDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Restricted/NotForLicensees");
-					nrDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Restricted/NoRedist");
-					laDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Restricted/LimitedAccess");
+					notForLicenseesDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Restricted/NotForLicensees");
+					noRedistDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Restricted/NoRedist");
+					limitedAccessDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Restricted/LimitedAccess");
 				}
 				else
 				{
-					nflDir = DirectoryReference.Combine(projectDir, "Restricted/NotForLicensees");
-					nrDir = DirectoryReference.Combine(projectDir, "Restricted/NoRedist");
-					laDir = DirectoryReference.Combine(projectDir, "Restricted/LimitedAccess");
+					notForLicenseesDir = DirectoryReference.Combine(projectDir, "Restricted/NotForLicensees");
+					noRedistDir = DirectoryReference.Combine(projectDir, "Restricted/NoRedist");
+					limitedAccessDir = DirectoryReference.Combine(projectDir, "Restricted/LimitedAccess");
 				}
 
-				if (projectDir.IsUnderDirectory(nflDir))
+				if (projectDir.IsUnderDirectory(notForLicenseesDir))
 				{
-					optionalSubDir = projectDir.MakeRelativeTo(nflDir) + "/";
+					optionalSubDir = projectDir.MakeRelativeTo(notForLicenseesDir) + "/";
 				}
-				else if (projectDir.IsUnderDirectory(nrDir))
+				else if (projectDir.IsUnderDirectory(noRedistDir))
 				{
-					optionalSubDir = projectDir.MakeRelativeTo(nrDir) + "/";
+					optionalSubDir = projectDir.MakeRelativeTo(noRedistDir) + "/";
 				}
-				else if (projectDir.IsUnderDirectory(laDir))
+				else if (projectDir.IsUnderDirectory(limitedAccessDir))
 				{
-					optionalSubDir = projectDir.MakeRelativeTo(laDir) + "/";
+					optionalSubDir = projectDir.MakeRelativeTo(limitedAccessDir) + "/";
 				}
 
 				string platformExtensionProjectConfigDir = DirectoryReference.Combine(projectDir, "Platforms", platformName).FullName;
 
 				outString = outString.Replace("{PROJECT}", projectDir.FullName, StringComparison.Ordinal);
 				outString = outString.Replace("{EXTPROJECT}", platformExtensionProjectConfigDir, StringComparison.Ordinal);
-				outString = outString.Replace("{RESTRICTEDPROJECT_NFL}", nflDir.FullName, StringComparison.Ordinal);
-				outString = outString.Replace("{RESTRICTEDPROJECT_NR}", nrDir.FullName, StringComparison.Ordinal);
-				outString = outString.Replace("{RESTRICTEDPROJECT_LA}", laDir.FullName, StringComparison.Ordinal);
+				outString = outString.Replace("{RESTRICTEDPROJECT_NFL}", notForLicenseesDir.FullName, StringComparison.Ordinal);
+				outString = outString.Replace("{RESTRICTEDPROJECT_NR}", noRedistDir.FullName, StringComparison.Ordinal);
+				outString = outString.Replace("{RESTRICTEDPROJECT_LA}", limitedAccessDir.FullName, StringComparison.Ordinal);
 				outString = outString.Replace("{OPT_SUBDIR}", optionalSubDir, StringComparison.Ordinal);
 
 			}
@@ -1555,9 +1555,9 @@ namespace UnrealBuildTool
 
 			// now make a dictionary from the properties
 			Dictionary<string, string> keyValues = [];
-			foreach (string aProp in props)
+			foreach (string untrimmedProp in props)
 			{
-				string prop = aProp.Trim(" \t".ToCharArray());
+				string prop = untrimmedProp.Trim(" \t".ToCharArray());
 				// find the first = (UE properties can't have an equal sign, so it's valid to do)
 				int equals = prop.IndexOf('=', StringComparison.Ordinal);
 				// we must have one

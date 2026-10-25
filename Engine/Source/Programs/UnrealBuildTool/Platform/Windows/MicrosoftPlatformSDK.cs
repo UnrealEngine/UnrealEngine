@@ -1666,10 +1666,10 @@ namespace UnrealBuildTool
 		/// <returns></returns>
 		public static VersionNumber GetClangVersionForIntelCompiler(FileReference intelCompilerPath)
 		{
-			FileReference ldLLdPath = FileReference.Combine(intelCompilerPath.Directory, "compiler", "ld.lld.exe");
-			if (FileReference.Exists(ldLLdPath))
+			FileReference lldPath = FileReference.Combine(intelCompilerPath.Directory, "compiler", "ld.lld.exe");
+			if (FileReference.Exists(lldPath))
 			{
-				FileVersionInfo versionInfo = FileVersionInfo.GetVersionInfo(ldLLdPath.FullName);
+				FileVersionInfo versionInfo = FileVersionInfo.GetVersionInfo(lldPath.FullName);
 				VersionNumber version = new(versionInfo.FileMajorPart, versionInfo.FileMinorPart, versionInfo.FileBuildPart);
 				return version;
 			}

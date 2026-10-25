@@ -88,7 +88,7 @@ namespace UnrealBuildTool
 		}
 
 		/// <inheritdoc/>
-		public override string GetVisualStudioUserFileStrings(VisualStudioUserFileSettings vcUserFileSettings, VSSettings inVSSettings, string inConditionString, TargetRules inTargetRules, FileReference targetRulesPath, FileReference projectFilePath, FileReference? nMakeOutputPath, string projectName, string uProjectPath, string? foreignUProjectPath)
+		public override string GetVisualStudioUserFileStrings(VisualStudioUserFileSettings vcUserFileSettings, VSSettings inVSSettings, string inConditionString, TargetRules inTargetRules, FileReference targetRulesPath, FileReference projectFilePath, FileReference? nmakeOutputPath, string projectName, string uprojectPath, string? foreignUProjectPath)
 		{
 			StringBuilder vcUserFileContent = new();
 
@@ -120,9 +120,9 @@ namespace UnrealBuildTool
 		}
 
 		/// <inheritdoc/>
-		public override void GetVisualStudioPathsEntries(VSSettings inVSSettings, TargetType targetType, FileReference targetRulesPath, FileReference projectFilePath, FileReference nMakeOutputPath, StringBuilder projectFileBuilder)
+		public override void GetVisualStudioPathsEntries(VSSettings inVSSettings, TargetType targetType, FileReference targetRulesPath, FileReference projectFilePath, FileReference nmakeOutputPath, StringBuilder projectFileBuilder)
 		{
-			base.GetVisualStudioPathsEntries(inVSSettings, targetType, targetRulesPath, projectFilePath, nMakeOutputPath, projectFileBuilder);
+			base.GetVisualStudioPathsEntries(inVSSettings, targetType, targetRulesPath, projectFilePath, nmakeOutputPath, projectFileBuilder);
 
 			if (ConfigureVSRemoteDebugger && 
 				(targetType == TargetType.Game || targetType == TargetType.Client || targetType == TargetType.Server) &&
@@ -130,10 +130,10 @@ namespace UnrealBuildTool
 			{			
 				string targetName = targetRulesPath.GetFileNameWithoutAnyExtensions();
 				string remoteDeployFolder = (inVSSettings.Platform == UnrealTargetPlatform.Win64) ? targetName : $"{targetName}_{inVSSettings.Platform}";
-				DirectoryReference baseDir = DirectoryReference.Combine(nMakeOutputPath.Directory, @"..\..\..");
+				DirectoryReference baseDir = DirectoryReference.Combine(nmakeOutputPath.Directory, @"..\..\..");
 
 				DirectoryReference remoteWorkingDir = DirectoryReference.Combine( new DirectoryReference(RemoteWinRoot), remoteDeployFolder);
-				FileReference remoteDebugCommand = FileReference.Combine(remoteWorkingDir, nMakeOutputPath.Directory.MakeRelativeTo(baseDir), nMakeOutputPath.GetFileName());
+				FileReference remoteDebugCommand = FileReference.Combine(remoteWorkingDir, nmakeOutputPath.Directory.MakeRelativeTo(baseDir), nmakeOutputPath.GetFileName());
 				string remoteAuthentication = RemoteDebuggerAuthentication ? "RemoteWithAuthentication" : "RemoteWithoutAuthentication";
 				string outDir = ProjectFile.NormalizeProjectPath(baseDir); // need to override OutDir for remote debugging so that VS deploys the executable relative to the project root, not the engine root
 

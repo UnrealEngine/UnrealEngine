@@ -1720,7 +1720,7 @@ namespace UnrealBuildTool
 
 				// Precompute these once per i
 				int baseI = i * words;
-				int wI = i >> 6;
+				int wordI = i >> 6;
 				ulong maskI = 1UL << (i & 63);
 
 				for (int pos = 0; pos < outIdx.Count; pos++)
@@ -1729,13 +1729,13 @@ namespace UnrealBuildTool
 					int baseJ = j * words;
 
 					// earlierDependsOnNode? (does j depend on i)
-					if ((depBits[baseJ + wI] & maskI) != 0)
+					if ((depBits[baseJ + wordI] & maskI) != 0)
 					{
 						// Only if needed, check mutual dep (does i depend on j)
-						int wJ = j >> 6;
+						int wordJ = j >> 6;
 						ulong maskJ = 1UL << (j & 63);
 
-						if ((depBits[baseI + wJ] & maskJ) == 0)
+						if ((depBits[baseI + wordJ] & maskJ) == 0)
 						{
 							insertAt = pos;
 							break;

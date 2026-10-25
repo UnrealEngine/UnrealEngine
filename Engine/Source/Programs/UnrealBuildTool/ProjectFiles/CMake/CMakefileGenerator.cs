@@ -337,11 +337,11 @@ namespace UnrealBuildTool
 
 			foreach (string preprocessorDefinition in preprocessorDefinitions)
 			{
-				int eqPos = preprocessorDefinition.IndexOf('=', StringComparison.Ordinal);
-				if (eqPos >= 0)
+				int equalsIndex = preprocessorDefinition.IndexOf('=', StringComparison.Ordinal);
+				if (equalsIndex >= 0)
 				{
-					string key = preprocessorDefinition.Substring(0, eqPos);
-					string value = preprocessorDefinition.Substring(eqPos).Replace("\"", "\\\"", StringComparison.Ordinal);
+					string key = preprocessorDefinition.Substring(0, equalsIndex);
+					string value = preprocessorDefinition.Substring(equalsIndex).Replace("\"", "\\\"", StringComparison.Ordinal);
 					preprocessorDefinitionsList.Append("\t\"-D" + key + value + "\"\n");
 				}
 				else

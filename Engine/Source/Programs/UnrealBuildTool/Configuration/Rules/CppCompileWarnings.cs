@@ -159,14 +159,14 @@ namespace UnrealBuildTool
 			List<string> warningArguments = [];
 			List<(ApplyWarningsAttribute Attribute, WarningLevel Level, string Name)> warningAttributesBuffer = [];
 
-			foreach ((MemberInfo mi, List<ApplyWarningsAttribute> miAttr) in s_membersWithApplyWarningsAttribute.Value)
+			foreach ((MemberInfo mi, List<ApplyWarningsAttribute> memberAttributes) in s_membersWithApplyWarningsAttribute.Value)
 			{
 				ApplyWarningsAttribute? applyWarningsAttribute = null;
 
 				bool isFirst = true;
 
 				// We only want to iterate this enumerator once since it does quite a lot of work. Also, this is called a lot so avoid Linq
-				foreach (ApplyWarningsAttribute? attr in miAttr)
+				foreach (ApplyWarningsAttribute? attr in memberAttributes)
 				{
 					if (!attr.CanApplyToContext(toolChainContext))
 					{
@@ -213,9 +213,9 @@ namespace UnrealBuildTool
 			List<string> warningArguments = [];
 			List<(ApplyWarningsAttribute Attribute, WarningLevel Level, string Name)> warningAttributesBuffer = [];
 
-			foreach ((MemberInfo mi, List<ApplyWarningsAttribute> miAttr) in s_membersWithApplyWarningsAttribute.Value)
+			foreach ((MemberInfo mi, List<ApplyWarningsAttribute> memberAttributes) in s_membersWithApplyWarningsAttribute.Value)
 			{
-				foreach (ApplyWarningsAttribute attr in miAttr)
+				foreach (ApplyWarningsAttribute attr in memberAttributes)
 				{
 					if (attr is WarningsEpicClangToolChainAttribute epicClangAttr && epicClangAttr.CanApplyToEpicClangContext(toolChainContext))
 					{
@@ -247,10 +247,10 @@ namespace UnrealBuildTool
 		{
 			cppCompileWarnings._logger?.LogTrace("Applying default C++ Compiler warnings for the Target({TargetName}) context.", cppCompileWarnings.BuildContextProvider?._targetRulesPrivate?.Name);
 
-			foreach ((MemberInfo mi, List<WarningLevelDefaultAttribute> miAttr) in s_membersWithWarningLevelDefaultAttribute.Value)
+			foreach ((MemberInfo mi, List<WarningLevelDefaultAttribute> memberAttributes) in s_membersWithWarningLevelDefaultAttribute.Value)
 			{
 				WarningLevel defaultWarningLevel = WarningLevel.Default;
-				defaultWarningLevel = CoalesceDefaultWarningFromMemberInfo(mi, miAttr, InitializationContext.Target, defaultWarningLevel, cppCompileWarnings.BuildContextProvider, cppCompileWarnings._logger);
+				defaultWarningLevel = CoalesceDefaultWarningFromMemberInfo(mi, memberAttributes, InitializationContext.Target, defaultWarningLevel, cppCompileWarnings.BuildContextProvider, cppCompileWarnings._logger);
 
 				// Obtain instance value, and see if we need to preserve the TargetRules' constructor setting, or apply the default.
 				WarningLevel currentWarningLevel = GetCurrentWarningLevel(mi, cppCompileWarnings);
@@ -261,12 +261,12 @@ namespace UnrealBuildTool
 			}
 		}
 
-		internal static WarningLevel CoalesceDefaultWarningFromMemberInfo(MemberInfo mi, List<WarningLevelDefaultAttribute> miAttr, InitializationContext defaultWarningContext, WarningLevel defaultWarningLevel, BuildSystemContext? buildSystemContext, ILogger? logger)
+		internal static WarningLevel CoalesceDefaultWarningFromMemberInfo(MemberInfo mi, List<WarningLevelDefaultAttribute> memberAttributes, InitializationContext defaultWarningContext, WarningLevel defaultWarningLevel, BuildSystemContext? buildSystemContext, ILogger? logger)
 		{
 			// This is really slow so needs to be cached.
 			Dictionary<Type, List<WarningLevelDefaultAttribute>> groupedAttributes = s_groupedAttributes[(int)defaultWarningContext].GetOrAdd(mi, new Lazy<Dictionary<Type, List<WarningLevelDefaultAttribute>>>(() =>
 			{
-				IList<WarningLevelDefaultAttribute> attributes = [.. miAttr.Where(prop => prop.Context == InitializationContext.Any || prop.Context == defaultWarningContext)];
+				IList<WarningLevelDefaultAttribute> attributes = [.. memberAttributes.Where(prop => prop.Context == InitializationContext.Any || prop.Context == defaultWarningContext)];
 				Type fallbackType = typeof(BasicWarningLevelDefaultAttribute);
 				return attributes
 					.GroupBy(attr => attr.GetType())
@@ -350,10 +350,10 @@ namespace UnrealBuildTool
 		{
 			_logger?.LogTrace("Applying default C++ Compiler warnings for the default construction context.");
 
-			foreach ((MemberInfo mi, List<WarningLevelDefaultAttribute> miAttr) in s_membersWithWarningLevelDefaultAttribute.Value)
+			foreach ((MemberInfo mi, List<WarningLevelDefaultAttribute> memberAttributes) in s_membersWithWarningLevelDefaultAttribute.Value)
 			{
 				WarningLevel defaultWarningLevel = WarningLevel.Default;
-				defaultWarningLevel = CoalesceDefaultWarningFromMemberInfo(mi, miAttr, InitializationContext.Constructor, defaultWarningLevel, BuildContextProvider, _logger);
+				defaultWarningLevel = CoalesceDefaultWarningFromMemberInfo(mi, memberAttributes, InitializationContext.Constructor, defaultWarningLevel, BuildContextProvider, _logger);
 
 				SetWarningLevel(mi, this, defaultWarningLevel);
 			}
