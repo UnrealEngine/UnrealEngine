@@ -59,7 +59,7 @@ namespace UnrealToolbox
 			}
 		}
 
-		async Task<ToolOperationResult> InstallAsync(Item item, DirectoryReference toolDir, ToolDeploymentInfo deploymentInfo, ToolOperationContext operationContext, CancellationToken cancellationToken)
+		async Task<ToolOperationResult> InstallAsync(Item item, DirectoryReference toolDir, ToolDeploymentInfo deploymentInfo, ToolOperationContext operationContext, IReadOnlyDictionary<string, string>? extractedMsiSha256, CancellationToken cancellationToken)
 		{
 			ItemState stateBeforeInstall = GetItemStateSnapshot(item);
 			ThrowIfLifecycleTransitionBlocked(stateBeforeInstall);
@@ -100,7 +100,7 @@ namespace UnrealToolbox
 			}
 			if (manifestInstaller != null)
 			{
-				return await InstallManifestMsiAsync(item, toolDir, deploymentInfo, manifestInstaller, installKind, operationContext, cancellationToken);
+				return await InstallManifestMsiAsync(item, toolDir, deploymentInfo, manifestInstaller, installKind, operationContext, extractedMsiSha256, cancellationToken);
 			}
 			if (isManagedPortable)
 			{
@@ -127,7 +127,6 @@ namespace UnrealToolbox
 				&& toolConfig.InstallCommand == null
 				&& isLegacyMsi)
 			{
-				string expectedProductCode = legacyMsiProductId ?? throw new InvalidOperationException("Legacy MSI ProductCode was not captured before installation.");
 				legacyMsiFile = DirectoryReference.EnumerateFiles(toolDir, "*.msi").FirstOrDefault();
 				if (legacyMsiFile == null)
 				{
@@ -135,6 +134,15 @@ namespace UnrealToolbox
 					UpdateStateAndNotify(item, state => state with { Pending = pending });
 					return new ToolOperationResult(false, ToolboxTelemetryErrorKind.MissingFile, null, installKind, toolConfig.RequiresElevation);
 				}
+			}
+
+			// Hold the package with read-only sharing until msiexec exits, so the hashed bytes are the bytes msiexec reads.
+			using FileStream? legacyMsiLease = legacyMsiFile == null ? null : new FileStream(legacyMsiFile.FullName, FileMode.Open, FileAccess.Read, FileShare.Read);
+			string? legacyMsiSha256 = null;
+			if (legacyMsiFile != null && legacyMsiLease != null)
+			{
+				legacyMsiSha256 = await VerifyMsiPackageAsync(item, legacyMsiLease, legacyMsiFile, toolDir, extractedMsiSha256, null, cancellationToken);
+				string expectedProductCode = legacyMsiProductId ?? throw new InvalidOperationException("Legacy MSI ProductCode was not captured before installation.");
 				if (!_msiPackageIdentityReader(legacyMsiFile, out MsiPackageIdentityInfo? packageIdentity)
 					|| packageIdentity == null
 					|| !String.Equals(packageIdentity.ProductCode, expectedProductCode, StringComparison.Ordinal))
@@ -198,7 +206,7 @@ namespace UnrealToolbox
 			{
 				string expectedProductCode = legacyMsiProductId ?? throw new InvalidOperationException("Legacy MSI ProductCode was not captured before installation.");
 				FileReference msiFile = legacyMsiFile ?? throw new InvalidOperationException("Legacy MSI package validation did not run before installation.");
-				await PersistMsiInstallIntentAsync(item, deploymentInfo, expectedProductCode, null, isUpdate: stateBeforeInstall.Current != null);
+				await PersistMsiInstallIntentAsync(item, deploymentInfo, expectedProductCode, null, isUpdate: stateBeforeInstall.Current != null, expectedPackageSha256: legacyMsiSha256);
 
 				PendingToolDeploymentInfo waiting = new PendingToolDeploymentInfo(false, "Waiting to install...", deploymentInfo);
 				PendingToolDeploymentInfo running = new PendingToolDeploymentInfo(false, "Running installer...", deploymentInfo);
@@ -267,6 +275,7 @@ namespace UnrealToolbox
 					CurrentMsiManualInstall = false,
 					CurrentMsiRequiresElevation = false,
 					CurrentMsiRequiresToolbox = false,
+					CurrentMsiPackageSha256 = installedLegacyInstance != null ? legacyMsiSha256 : null,
 					ObservedVersion = null,
 					MsiLifecycleIntent = null,
 					MsiLifecycleBlocked = false,
@@ -346,6 +355,7 @@ namespace UnrealToolbox
 					CurrentMsiUpgradeCode = null,
 					CurrentMsiInstallContext = null,
 					CurrentMsiUserSid = null,
+					CurrentMsiPackageSha256 = null,
 					CurrentMsiManualInstall = false,
 					CurrentMsiRequiresElevation = false,
 					CurrentMsiRequiresToolbox = false,
@@ -652,6 +662,10 @@ namespace UnrealToolbox
 			if (ex is FileNotFoundException or DirectoryNotFoundException)
 			{
 				return ToolboxTelemetryErrorKind.MissingFile;
+			}
+			if (ex is MsiPackageHashMismatchException)
+			{
+				return ToolboxTelemetryErrorKind.MsiHashMismatch;
 			}
 			if (ex is InvalidDataException or JsonException)
 			{

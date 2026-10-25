@@ -137,6 +137,7 @@ namespace UnrealToolbox
 			string? currentMsiUpgradeCode = null;
 			MsiInstallContext? currentMsiInstallContext = null;
 			string? currentMsiUserSid = null;
+			string? currentMsiPackageSha256 = null;
 			bool currentMsiManualInstall = false;
 			bool currentMsiRequiresElevation = false;
 			MsiLifecycleIntent? msiLifecycleIntent = source.Kind == ToolSourceKind.UnrealGameSync ? null : jsonItem.MsiLifecycleIntent;
@@ -177,6 +178,7 @@ namespace UnrealToolbox
 					currentMsiUpgradeCode = jsonItem.CurrentMsiUpgradeCode;
 					currentMsiInstallContext = jsonItem.CurrentMsiInstallContext;
 					currentMsiUserSid = jsonItem.CurrentMsiUserSid;
+					currentMsiPackageSha256 = jsonItem.CurrentMsiPackageSha256;
 					if (jsonItem.CurrentMsiManualInstall.HasValue && jsonItem.CurrentMsiRequiresElevation.HasValue)
 					{
 						hasValidManifestMsiState = !requiresManifestMsiPolicyHydration;
@@ -196,6 +198,7 @@ namespace UnrealToolbox
 					currentMsiProductCode = normalizedProductCode;
 					currentMsiInstallContext = jsonItem.CurrentMsiInstallContext;
 					currentMsiUserSid = jsonItem.CurrentMsiUserSid;
+					currentMsiPackageSha256 = jsonItem.CurrentMsiPackageSha256;
 				}
 			}
 
@@ -215,6 +218,7 @@ namespace UnrealToolbox
 						currentMsiUpgradeCode = null;
 						currentMsiInstallContext = null;
 						currentMsiUserSid = null;
+						currentMsiPackageSha256 = null;
 						currentMsiManualInstall = false;
 						currentMsiRequiresElevation = false;
 					}
@@ -335,6 +339,7 @@ namespace UnrealToolbox
 								currentMsiUpgradeCode = null;
 								currentMsiInstallContext = null;
 								currentMsiUserSid = null;
+								currentMsiPackageSha256 = null;
 								currentMsiManualInstall = false;
 								currentMsiRequiresElevation = false;
 							}
@@ -404,7 +409,7 @@ namespace UnrealToolbox
 				: null;
 			bool sourceIdentityUnverified = !jsonItem.SourceKind.HasValue || String.IsNullOrWhiteSpace(jsonItem.SourceDetail)
 				|| (jsonItem.SourceIdentityUnverified ?? String.Equals(jsonItem.SourceDetail, source.Kind.ToString(), StringComparison.Ordinal));
-			return new ItemState(jsonItem.Name, jsonItem.Description, jsonItem.MsiProductId, current, pendingHandoff, latestMarketplace, source, jsonItem.IsPinned, jsonItem.PinOrder, jsonItem.DependencyNames, jsonItem.DependencyIds, CurrentMsiProductCode: currentMsiProductCode, CurrentMsiManualInstall: currentMsiManualInstall, CurrentMsiRequiresElevation: currentMsiRequiresElevation, ManagedToolsRoot: managedToolsRoot, LifecycleError: lifecycleError, CurrentMsiUpgradeCode: currentMsiUpgradeCode, CurrentMsiInstallContext: currentMsiInstallContext, CurrentMsiUserSid: currentMsiUserSid, MsiLifecycleIntent: msiLifecycleIntent, MsiLifecycleBlocked: msiLifecycleBlocked, IsManifestMsi: isManifestMsi, HasValidManifestMsiPolicy: hasValidManifestMsiState, CurrentMsiRequiresToolbox: jsonItem.CurrentMsiRequiresToolbox == true, LifecycleTransitionBlocked: jsonItem.LifecycleTransitionBlocked, SourceIdentityUnverified: sourceIdentityUnverified)
+			return new ItemState(jsonItem.Name, jsonItem.Description, jsonItem.MsiProductId, current, pendingHandoff, latestMarketplace, source, jsonItem.IsPinned, jsonItem.PinOrder, jsonItem.DependencyNames, jsonItem.DependencyIds, CurrentMsiProductCode: currentMsiProductCode, CurrentMsiManualInstall: currentMsiManualInstall, CurrentMsiRequiresElevation: currentMsiRequiresElevation, ManagedToolsRoot: managedToolsRoot, LifecycleError: lifecycleError, CurrentMsiUpgradeCode: currentMsiUpgradeCode, CurrentMsiInstallContext: currentMsiInstallContext, CurrentMsiUserSid: currentMsiUserSid, CurrentMsiPackageSha256: currentMsiPackageSha256, MsiLifecycleIntent: msiLifecycleIntent, MsiLifecycleBlocked: msiLifecycleBlocked, IsManifestMsi: isManifestMsi, HasValidManifestMsiPolicy: hasValidManifestMsiState, CurrentMsiRequiresToolbox: jsonItem.CurrentMsiRequiresToolbox == true, LifecycleTransitionBlocked: jsonItem.LifecycleTransitionBlocked, SourceIdentityUnverified: sourceIdentityUnverified)
 			{
 				PostInstallPending = current != null && jsonItem.PostInstallPending,
 				Pending = current != null && jsonItem.PostInstallPending

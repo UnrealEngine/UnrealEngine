@@ -536,6 +536,7 @@ namespace UnrealToolbox
 							CurrentMsiUpgradeCode = isUnrealGameSync ? null : item._state.CurrentMsiUpgradeCode,
 							CurrentMsiInstallContext = isUnrealGameSync ? null : item._state.CurrentMsiInstallContext,
 							CurrentMsiUserSid = isUnrealGameSync ? null : item._state.CurrentMsiUserSid,
+							CurrentMsiPackageSha256 = isUnrealGameSync ? null : item._state.CurrentMsiPackageSha256,
 							CurrentMsiManualInstall = isUnrealGameSync ? false : item._state.CurrentMsiManualInstall,
 							CurrentMsiRequiresElevation = isUnrealGameSync ? false : item._state.CurrentMsiRequiresElevation,
 							ObservedVersion = isUnrealGameSync ? null : item._state.ObservedVersion,

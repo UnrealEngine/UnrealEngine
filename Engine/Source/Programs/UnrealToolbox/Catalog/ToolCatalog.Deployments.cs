@@ -707,6 +707,7 @@ namespace UnrealToolbox
 				ThrowIfToolProcessRunning(toolDir);
 
 				UpdateStateAndNotify(item, state => state with { Pending = new PendingToolDeploymentInfo(false, $"Updating to {deployment.Version}", deploymentInfo) });
+				IReadOnlyDictionary<string, string>? extractedMsiSha256 = null;
 				if (!CanResumeRetainedMsi(previousState, deploymentInfo.Id))
 				{
 					DirectoryReference toolRootDir = DirectoryReference.Combine(new DirectoryReference(deploymentRoot), item.Id.ToString());
@@ -719,7 +720,14 @@ namespace UnrealToolbox
 						{
 							try
 							{
-								await deployment.ExtractAsync(stagingDir.ToDirectoryInfo(), cancellationToken);
+								if (deployment.ExtractWithMsiHashesAsync != null)
+								{
+									extractedMsiSha256 = await deployment.ExtractWithMsiHashesAsync(stagingDir.ToDirectoryInfo(), cancellationToken);
+								}
+								else
+								{
+									await deployment.ExtractAsync(stagingDir.ToDirectoryInfo(), cancellationToken);
+								}
 								stage?.SetOutcome("success");
 							}
 							catch (Exception ex)
@@ -805,7 +813,7 @@ namespace UnrealToolbox
 				{
 					try
 					{
-						operationResult = await InstallAsync(item, toolDir, deploymentInfo, operationContext, cancellationToken);
+						operationResult = await InstallAsync(item, toolDir, deploymentInfo, operationContext, extractedMsiSha256, cancellationToken);
 						CompleteSentryToolOperation(stage, operationResult);
 					}
 					catch (Exception ex)

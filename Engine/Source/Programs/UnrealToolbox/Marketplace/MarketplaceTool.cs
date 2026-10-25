@@ -52,5 +52,12 @@ namespace UnrealToolbox
 		/// For other sources, this could copy files, checkout from git, etc.
 		/// </summary>
 		public required Func<DirectoryInfo, CancellationToken, Task> ExtractAsync { get; init; }
+
+		/// <summary>
+		/// Optional extraction from a verified archive that also returns the SHA-256 hex of each extracted MSI,
+		/// keyed by path relative to the given directory. Toolbox uses it in place of <see cref="ExtractAsync"/>
+		/// and checks each MSI against its hash just before msiexec runs it.
+		/// </summary>
+		public Func<DirectoryInfo, CancellationToken, Task<IReadOnlyDictionary<string, string>>>? ExtractWithMsiHashesAsync { get; init; }
 	}
 }

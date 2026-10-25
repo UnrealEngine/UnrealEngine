@@ -32,7 +32,8 @@ namespace UnrealToolbox
 		string? InstallHandoff = null,
 		string? ExpectedPackageCode = null,
 		Guid? ToolboxOperationId = null,
-		bool ToolboxRetryAllowed = false);
+		bool ToolboxRetryAllowed = false,
+		string? ExpectedPackageSha256 = null);
 
 	internal sealed class MsiLifecycleIntentConverter : JsonConverter<MsiLifecycleIntent>
 	{
@@ -62,7 +63,8 @@ namespace UnrealToolbox
 				GetProperty<string>(value, "installHandoff", options),
 				GetProperty<string>(value, "expectedPackageCode", options),
 				GetProperty<Guid?>(value, "toolboxOperationId", options),
-				GetProperty<bool>(value, "toolboxRetryAllowed", options));
+				GetProperty<bool>(value, "toolboxRetryAllowed", options),
+				GetProperty<string>(value, "expectedPackageSha256", options));
 		}
 
 		public override void Write(Utf8JsonWriter writer, MsiLifecycleIntent value, JsonSerializerOptions options)
@@ -110,6 +112,10 @@ namespace UnrealToolbox
 			if (value.ToolboxRetryAllowed)
 			{
 				WriteProperty(writer, "toolboxRetryAllowed", true, options);
+			}
+			if (value.ExpectedPackageSha256 != null)
+			{
+				WriteProperty(writer, "expectedPackageSha256", value.ExpectedPackageSha256, options);
 			}
 			writer.WriteEndObject();
 		}
@@ -172,6 +178,8 @@ namespace UnrealToolbox
 			[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
 			public string? CurrentMsiUserSid { get; set; }
 			[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+			public string? CurrentMsiPackageSha256 { get; set; }
+			[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
 			public bool? CurrentMsiManualInstall { get; set; }
 			[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
 			public bool? CurrentMsiRequiresElevation { get; set; }
@@ -230,6 +238,7 @@ namespace UnrealToolbox
 					CurrentMsiUpgradeCode = state.CurrentMsiUpgradeCode;
 					CurrentMsiInstallContext = state.CurrentMsiInstallContext;
 					CurrentMsiUserSid = state.CurrentMsiUserSid;
+					CurrentMsiPackageSha256 = state.CurrentMsiPackageSha256;
 					if (state.IsManifestMsi && state.HasValidManifestMsiPolicy)
 					{
 						CurrentMsiManualInstall = state.CurrentMsiManualInstall;

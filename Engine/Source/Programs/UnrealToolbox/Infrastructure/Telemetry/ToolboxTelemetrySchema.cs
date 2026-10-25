@@ -54,6 +54,7 @@ namespace UnrealToolbox
 		Cancelled,
 		Unknown,
 		Io,
+		MsiHashMismatch,
 	}
 
 	enum ToolboxTelemetryFailureStage

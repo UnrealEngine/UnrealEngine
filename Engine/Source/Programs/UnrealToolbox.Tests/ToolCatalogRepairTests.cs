@@ -3,12 +3,14 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Headless.XUnit;
 using EpicGames.Core;
+using EpicGames.Horde;
 using EpicGames.Horde.Tools;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
@@ -591,6 +593,61 @@ namespace UnrealToolbox.Tests
 					return 0;
 				});
 			Assert.Equal(RepairPackageCode, code);
+		}
+
+		// Repair runs the retained package long after the download, sometimes as administrator, so the hash must survive a restart.
+		[Fact]
+		public async Task MsiRepairAfterRestartRefusesRetainedPackageChangedSinceDownload()
+		{
+			ToolId toolId = new ToolId("launchit-retained-msi");
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000303"));
+			string packagePath = Path.Combine(_toolsDir.FullName, toolId.ToString(), deploymentId.ToString(), "LaunchIt.msi");
+			int repairs = 0;
+			MsiCommandRunner runner = (_, start, _) =>
+			{
+				if (start.ArgumentList[0] == "/favums")
+				{
+					Interlocked.Increment(ref repairs);
+				}
+				return Task.FromResult(new MsiProcessResult(true, true, false, 0, null));
+			};
+
+			await using (ToolCatalog catalog = CreateRepairCatalog(runner))
+			{
+				MarketplaceToolDeployment deployment = MakeHashedMsiDeployment(deploymentId.Id.ToString(), directory =>
+					WriteManifestMsi(directory, "Toolbox.json", "LaunchIt.msi", ManifestProductCode, manualInstall: true));
+				ApplyAndFlush(catalog, MakeTool(toolId, "LaunchIt", latest: deployment, source: s_verifiedArchiveSource));
+				IToolCatalogItem installed = Assert.Single(((IToolCatalog)catalog).Items);
+				installed.Install();
+				await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+				catalog.UpdateMainThread();
+				Assert.NotNull(installed.Current);
+			}
+			using (JsonDocument document = JsonDocument.Parse(FileReference.ReadAllBytes(_configFile)))
+			{
+				JsonElement savedItem = Assert.Single(document.RootElement.GetProperty("items").EnumerateArray());
+				Assert.Equal(Convert.ToHexString(SHA256.HashData(Array.Empty<byte>())), savedItem.GetProperty("currentMsiPackageSha256").GetString());
+			}
+
+			File.WriteAllText(packagePath, "changed");
+			await using ToolCatalog restarted = CreateRepairCatalog(runner);
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)restarted).Items);
+			item.Repair();
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(restarted, toolId));
+			restarted.UpdateMainThread();
+
+			Assert.Equal(0, Volatile.Read(ref repairs));
+			Assert.NotNull(item.Pending);
+			Assert.True(item.Pending.Failed);
+			Assert.Contains("changed after Toolbox downloaded it", item.Pending.Message, StringComparison.Ordinal);
+
+			File.WriteAllBytes(packagePath, Array.Empty<byte>());
+			item.Repair();
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(restarted, toolId));
+			restarted.UpdateMainThread();
+
+			Assert.Equal(1, Volatile.Read(ref repairs));
+			Assert.Null(item.Pending);
 		}
 	}
 }

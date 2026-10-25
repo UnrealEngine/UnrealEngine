@@ -81,16 +81,10 @@ namespace UnrealToolbox
 				{
 					throw new InvalidOperationException("Repair is not available for a package that requires an install handoff. Its native maintenance safety boundary must be qualified first.");
 				}
-				for (string? path = declaration.PackageFile.FullName; path != null; path = Path.GetDirectoryName(path))
-				{
-					if (ManagedToolStorage.IsReparsePoint(path))
-					{
-						throw new InvalidDataException("The retained Repair package path is a link.");
-					}
-				}
 
 				// Keep the validated package read-only for the native operation. Repair never extracts Latest.
 				using FileStream packageLease = new FileStream(declaration.PackageFile.FullName, FileMode.Open, FileAccess.Read, FileShare.Read);
+				await VerifyMsiPackageAsync(item, packageLease, declaration.PackageFile, toolDir, null, state.CurrentMsiPackageSha256, cancellationToken);
 				if (declaration.ProductCode != state.CurrentMsiProductCode || declaration.UpgradeCode != state.CurrentMsiUpgradeCode
 					|| !_msiPackageIdentityReader(declaration.PackageFile, out MsiPackageIdentityInfo? identity) || identity == null
 					|| identity.ProductCode != state.CurrentMsiProductCode || identity.UpgradeCode != state.CurrentMsiUpgradeCode
@@ -109,7 +103,8 @@ namespace UnrealToolbox
 				cancellationToken.ThrowIfCancellationRequested();
 				MsiLifecycleIntent intent = new MsiLifecycleIntent(MsiLifecycleOperation.Repair, root,
 					expectedCurrent.Id, expectedCurrent.Version, declaration.ProductCode, declaration.ProductCode,
-					declaration.UpgradeCode, state.CurrentMsiInstallContext, state.CurrentMsiUserSid, ExpectedPackageCode: packageCode);
+					declaration.UpgradeCode, state.CurrentMsiInstallContext, state.CurrentMsiUserSid, ExpectedPackageCode: packageCode,
+					ExpectedPackageSha256: state.CurrentMsiPackageSha256);
 				ToolOperationContext context = new ToolOperationContext();
 				ProcessStartInfo startInfo = CreateMsiProcessStartInfo(toolDir.FullName,
 					new[] { "/favums", declaration.PackageFile.FullName, "/norestart" }, state.CurrentMsiRequiresElevation, declaration.Config.Hidden);

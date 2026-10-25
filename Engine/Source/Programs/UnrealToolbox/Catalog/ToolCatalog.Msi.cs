@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.Diagnostics;
+using System.Security.Cryptography;
 using EpicGames.Core;
 using EpicGames.Horde;
 using EpicGames.Horde.Tools;
@@ -87,6 +88,7 @@ namespace UnrealToolbox
 				|| jsonItem.CurrentMsiUpgradeCode != null
 				|| jsonItem.CurrentMsiInstallContext != null
 				|| jsonItem.CurrentMsiUserSid != null
+				|| jsonItem.CurrentMsiPackageSha256 != null
 				|| jsonItem.CurrentMsiManualInstall != null
 				|| jsonItem.CurrentMsiRequiresElevation != null
 				|| jsonItem.CurrentMsiRequiresToolbox != null
@@ -97,6 +99,7 @@ namespace UnrealToolbox
 			jsonItem.CurrentMsiUpgradeCode = null;
 			jsonItem.CurrentMsiInstallContext = null;
 			jsonItem.CurrentMsiUserSid = null;
+			jsonItem.CurrentMsiPackageSha256 = null;
 			jsonItem.CurrentMsiManualInstall = null;
 			jsonItem.CurrentMsiRequiresElevation = null;
 			jsonItem.CurrentMsiRequiresToolbox = null;
@@ -118,6 +121,7 @@ namespace UnrealToolbox
 			jsonItem.CurrentMsiUpgradeCode = intent.DeclaredUpgradeCode;
 			jsonItem.CurrentMsiInstallContext = instance.Context;
 			jsonItem.CurrentMsiUserSid = instance.UserSid;
+			jsonItem.CurrentMsiPackageSha256 = intent.ExpectedPackageSha256;
 			jsonItem.ManagedToolsRoot = intent.ManagedStagingRoot;
 			jsonItem.MsiLifecycleIntent = null;
 		}
@@ -130,6 +134,7 @@ namespace UnrealToolbox
 			jsonItem.CurrentMsiUpgradeCode = null;
 			jsonItem.CurrentMsiInstallContext = null;
 			jsonItem.CurrentMsiUserSid = null;
+			jsonItem.CurrentMsiPackageSha256 = null;
 			jsonItem.CurrentMsiManualInstall = null;
 			jsonItem.CurrentMsiRequiresElevation = null;
 			jsonItem.CurrentMsiRequiresToolbox = null;
@@ -249,7 +254,7 @@ namespace UnrealToolbox
 			return null;
 		}
 
-		async Task<ToolOperationResult> InstallManifestMsiAsync(Item item, DirectoryReference toolDir, ToolDeploymentInfo deploymentInfo, MsiInstallerDeclaration declaration, ToolboxTelemetryInstallKind installKind, ToolOperationContext operationContext, CancellationToken cancellationToken)
+		async Task<ToolOperationResult> InstallManifestMsiAsync(Item item, DirectoryReference toolDir, ToolDeploymentInfo deploymentInfo, MsiInstallerDeclaration declaration, ToolboxTelemetryInstallKind installKind, ToolOperationContext operationContext, IReadOnlyDictionary<string, string>? extractedMsiSha256, CancellationToken cancellationToken)
 		{
 			if (!_isWindows())
 			{
@@ -260,6 +265,8 @@ namespace UnrealToolbox
 				RejectRetiredToolboxOwnedMsi(item);
 			}
 
+			// Hold the package with read-only sharing until the installer exits, so the hashed bytes are the bytes msiexec reads.
+			using FileStream packageLease = new FileStream(declaration.PackageFile.FullName, FileMode.Open, FileAccess.Read, FileShare.Read);
 			if (!_msiPackageIdentityReader(declaration.PackageFile, out MsiPackageIdentityInfo? packageIdentity)
 				|| packageIdentity == null
 				|| !String.Equals(packageIdentity.ProductCode, declaration.ProductCode, StringComparison.Ordinal)
@@ -285,12 +292,13 @@ namespace UnrealToolbox
 			{
 				throw new InvalidDataException("The retained install handoff does not match this package.");
 			}
+			string? packageSha256 = await VerifyMsiPackageAsync(item, packageLease, declaration.PackageFile, toolDir, extractedMsiSha256, previousIntent?.ExpectedPackageSha256, cancellationToken);
 			bool useInstallHandoff = declaration.InstallHandoff != null
 				&& (previousIntent != null || await RequiresInstallHandoffAsync(item, declaration, declaration.InstallHandoff, cancellationToken));
 			if (previousIntent == null)
 			{
 				await PersistMsiInstallIntentAsync(item, deploymentInfo, declaration.ProductCode, declaration.UpgradeCode,
-					useInstallHandoff ? declaration.Config.Installer?.InstallHandoff : null);
+					useInstallHandoff ? declaration.Config.Installer?.InstallHandoff : null, expectedPackageSha256: packageSha256);
 			}
 			PendingToolDeploymentInfo waiting = new PendingToolDeploymentInfo(false, "Waiting to install...", deploymentInfo);
 			PendingToolDeploymentInfo running = new PendingToolDeploymentInfo(false, "Running installer...", deploymentInfo);
@@ -382,6 +390,7 @@ namespace UnrealToolbox
 				CurrentMsiManualInstall = declaration.Config.ManualInstall,
 				CurrentMsiRequiresElevation = declaration.Config.RequiresElevation,
 				CurrentMsiRequiresToolbox = declaration.Config.Installer?.RequiresToolbox == true,
+				CurrentMsiPackageSha256 = packageSha256,
 				ObservedVersion = null,
 				MsiLifecycleIntent = null,
 				MsiLifecycleBlocked = false,
@@ -439,7 +448,44 @@ namespace UnrealToolbox
 			}
 		}
 
-		async Task PersistMsiInstallIntentAsync(Item item, ToolDeploymentInfo deploymentInfo, string expectedProductCode, string? upgradeCode, string? installHandoff = null, bool isUpdate = false)
+		// Call after the package lease opens. The lease blocks renames of the package and its folders, but a link in its path can still be retargeted.
+		static void ThrowIfMsiPackagePathHasLink(FileReference packageFile)
+		{
+			for (string? path = packageFile.FullName; path != null; path = Path.GetDirectoryName(path))
+			{
+				if (ManagedToolStorage.IsReparsePoint(path))
+				{
+					throw new InvalidDataException("The MSI package path contains a link.");
+				}
+			}
+		}
+
+		// A separate type lets telemetry count these refusals apart from malformed manifests.
+		sealed class MsiPackageHashMismatchException(string message) : Exception(message);
+
+		async Task<string?> VerifyMsiPackageAsync(Item item, FileStream packageLease, FileReference packageFile, DirectoryReference toolDir, IReadOnlyDictionary<string, string>? extractedMsiSha256, string? retainedSha256, CancellationToken cancellationToken)
+		{
+			ThrowIfMsiPackagePathHasLink(packageFile);
+			string? expectedSha256 = retainedSha256;
+			if (extractedMsiSha256 != null && !extractedMsiSha256.TryGetValue(Path.GetRelativePath(toolDir.FullName, packageFile.FullName), out expectedSha256))
+			{
+				throw new MsiPackageHashMismatchException("The MSI package was not in the verified download. Toolbox did not run it.");
+			}
+			if (expectedSha256 == null)
+			{
+				_logger.LogInformation("Running MSI package {PackageFile} for {ToolId} without a hash check because Toolbox has no verified hash for it", packageFile.FullName, item.Id);
+				return null;
+			}
+			string actualSha256 = Convert.ToHexString(await SHA256.HashDataAsync(packageLease, cancellationToken));
+			if (!String.Equals(actualSha256, expectedSha256, StringComparison.OrdinalIgnoreCase))
+			{
+				_logger.LogWarning("MSI package {PackageFile} for {ToolId} has SHA-256 {ActualSha256}, expected {ExpectedSha256}", packageFile.FullName, item.Id, actualSha256, expectedSha256);
+				throw new MsiPackageHashMismatchException("The MSI package changed after Toolbox downloaded it. Toolbox did not run it.");
+			}
+			return expectedSha256;
+		}
+
+		async Task PersistMsiInstallIntentAsync(Item item, ToolDeploymentInfo deploymentInfo, string expectedProductCode, string? upgradeCode, string? installHandoff = null, bool isUpdate = false, string? expectedPackageSha256 = null)
 		{
 			ItemState state = GetItemStateSnapshot(item);
 			MsiLifecycleOperation operation = isUpdate || state.Current != null ? MsiLifecycleOperation.Update : MsiLifecycleOperation.Install;
@@ -461,7 +507,7 @@ namespace UnrealToolbox
 				previousProductCode,
 				upgradeCode,
 				intendedInstallContext,
-				intendedUserSid, InstallHandoff: installHandoff);
+				intendedUserSid, InstallHandoff: installHandoff, ExpectedPackageSha256: expectedPackageSha256);
 			await PersistMsiLifecycleIntentAsync(item, intent);
 		}
 
@@ -852,6 +898,7 @@ namespace UnrealToolbox
 				CurrentMsiUpgradeCode = null,
 				CurrentMsiInstallContext = null,
 				CurrentMsiUserSid = null,
+				CurrentMsiPackageSha256 = null,
 				CurrentMsiManualInstall = false,
 				CurrentMsiRequiresElevation = false,
 				CurrentMsiRequiresToolbox = false,
@@ -872,6 +919,7 @@ namespace UnrealToolbox
 				CurrentMsiUpgradeCode = null,
 				CurrentMsiInstallContext = null,
 				CurrentMsiUserSid = null,
+				CurrentMsiPackageSha256 = null,
 				CurrentMsiManualInstall = false,
 				CurrentMsiRequiresElevation = false,
 				CurrentMsiRequiresToolbox = false,
