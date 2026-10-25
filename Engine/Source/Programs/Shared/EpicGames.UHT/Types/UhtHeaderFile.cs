@@ -527,7 +527,7 @@ namespace EpicGames.UHT.Types
 		/// <summary>
 		/// Bind all the super structs and base classes
 		/// </summary>
-		public void BindSuperAndBases()
+		public override void BindSuperAndBases()
 		{
 			foreach (UhtType child in Children)
 			{

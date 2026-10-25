@@ -190,6 +190,11 @@ namespace EpicGames.UHT.Types
 		public UhtReferenceCollector AnonymousReferences { get; init; }
 
 		/// <summary>
+		/// If true, this is a built-in module and should not be included in normal source processing
+		/// </summary>
+		public bool IsBuiltInModule { get; set; } = false;
+
+		/// <summary>
 		/// If true, compile and apply verse types to matching UE types
 		/// </summary>
 		[System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "Read from the module, so that it can become a per-module setting")]
@@ -636,6 +641,77 @@ namespace EpicGames.UHT.Types
 					engineSymbolTable.AddType(child);
 				}
 			}
+		}
+
+		/// <summary>
+		/// Name of the module containing the Verse built-ins
+		/// </summary>
+		private const string VerseBuiltInsModuleName = "VerseBuiltIns";
+
+		/// <summary>
+		/// Create a module to contain the /Verse.org/Verse built-ins, such as the "attribute" class, which the uLang compiler
+		/// creates by hand instead of defining in Verse source.  The module isn't part of the manifest, so it doesn't have any
+		/// headers or Verse files and no code is generated or exported for it.
+		/// </summary>
+		/// <param name="session">Running session</param>
+		/// <param name="index">Index of the module.  Since the module isn't in the manifest, this should not collide with
+		/// the indices of the manifest modules (i.e. the number of manifest modules).</param>
+		/// <returns>The built-ins module</returns>
+		public static UhtModule CreateVerseBuiltInsModule(UhtSession session, int index)
+		{
+			UHTManifest.Module manifestModule = new()
+			{
+				Name = VerseBuiltInsModuleName,
+				ModuleType = UHTModuleType.EngineRuntime,
+				BaseDirectory = Unreal.EngineDirectory.FullName,
+				SaveExportedHeaders = false,
+				HasVerse = true,
+				VersePath = UhtNames.VerseModulePath,
+				VerseMountPoint = "Verse",
+
+				// The engine's Verse module also contributes to /Verse.org/Verse, so the package name must be unique
+				VersePackageName = $"Verse/{VerseBuiltInsModuleName}",
+				VerseScope = UHTVerseScope.PublicAPI,
+				VerseEnableVNI = false,
+			};
+			return new UhtModule(session, manifestModule, index) { IsBuiltInModule = true };
+		}
+
+		/// <summary>
+		/// Create a built in source file for the built in module.
+		/// </summary>
+		/// <returns>The created source file</returns>
+		public UhtVerseSourceFile CreateVerseBuiltInsSourceFile()
+		{
+			// Create the /Verse.org/Verse module parts the same way PrepareVerseFiles creates the root module parts
+			UhtVerseSourceFile builtInFile = new(this, "__builtins__");
+			UhtVerseModulePart rootModulePart = new(builtInFile, "Verse.org");
+			UhtVerseModulePart verseModulePart = new(UhtVerseModuleKind.RootModule, rootModulePart, "Verse", 1);
+			rootModulePart.AddChild(verseModulePart);
+			builtInFile.RootModulePart = rootModulePart;
+			builtInFile.PackageModulePart = verseModulePart;
+			_verseFiles.Add(builtInFile);
+			return builtInFile;
+		}
+
+		/// <summary>
+		/// Create the built-in Verse "attribute" class.  The class isn't defined in Verse source.  Like the uLang compiler
+		/// (CSemanticProgram::PopulateCoreAPI), the class is created by hand in /Verse.org/Verse as a class without a super class,
+		/// with &lt;computes&gt; constructor effects and &lt;epic_internal&gt; access.  All attribute classes derive from it.
+		/// </summary>
+		/// <param name="verseSourceFile">The built in source file to add definition to</param>
+		/// <returns>The attribute class</returns>
+		public static UhtVerseClass CreateVerseAttributeClass(UhtVerseSourceFile verseSourceFile)
+		{
+
+			// attribute<epic_internal> := class<computes>
+			UhtVerseClass attributeClass = new(verseSourceFile.PackageModulePart!, "attribute", 1, UhtVerseClassKind.Class)
+			{
+				ConstructorEffects = UhtVerseEffects.Computes,
+				AccessLevel = UhtVerseAccessLevel.EpicInternal,
+			};
+			verseSourceFile.PackageModulePart!.AddChild(attributeClass);
+			return attributeClass;
 		}
 
 		/// <summary>

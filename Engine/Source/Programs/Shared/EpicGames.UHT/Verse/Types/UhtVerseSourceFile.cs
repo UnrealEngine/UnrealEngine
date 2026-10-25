@@ -58,6 +58,14 @@ public sealed class UhtVerseSourceFile(UhtModule module, string path) : UhtSourc
 		UhtVerseFileParser.Parse(this, tables);
 	}
 
+	/// <summary>
+	/// Bind all the super structs and base classes
+	/// </summary>
+	public override void BindSuperAndBases()
+	{
+		PackageModulePart?.BindBases(Session.VerseSymbolTable);
+	}
+
 	/// <inheritdoc/>
 	public override string ToString() { return FilePath; }
 }

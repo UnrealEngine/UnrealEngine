@@ -765,6 +765,27 @@ public abstract class UhtVerseType : IUhtMessageSite
 			child.ResolveBindings(sourceSymbolTable, verseSymbolTable, package);
 		}
 	}
+
+	/// <summary>
+	/// Lookup all the base class references
+	/// </summary>
+	/// <param name="verseSymbolTable">Verse symbol table</param>
+	public void BindBases(IUhtReadOnlyVerseSymbolTable verseSymbolTable)
+	{
+		BindBasesSelf(verseSymbolTable);
+		foreach (UhtVerseType child in Children)
+		{
+			child.BindBases(verseSymbolTable);
+		}
+	}
+
+	/// <summary>
+	/// Lookup all the base class references
+	/// </summary>
+	/// <param name="verseSymbolTable">Verse symbol table</param>
+	protected virtual void BindBasesSelf(IUhtReadOnlyVerseSymbolTable verseSymbolTable)
+	{
+	}
 	#endregion
 
 	#region UE type validation

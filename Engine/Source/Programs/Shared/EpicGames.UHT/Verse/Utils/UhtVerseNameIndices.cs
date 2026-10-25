@@ -10,21 +10,25 @@ namespace EpicGames.UHT.Verse.Utils;
 /// </summary>
 /// <param name="Indices">The name indices</param>
 /// <param name="IsAbsolute">If true, this is an absolute path</param>
-/// <param name="IsComplete">If true, all indices were found when invoking FromExistingTokenList</param>
-public readonly record struct UhtVerseNameIndices(UhtValueFastList<int> Indices, bool IsAbsolute, bool IsComplete)
+public readonly record struct UhtVerseNameIndices(UhtValueFastList<int> Indices, bool IsAbsolute)
 {
 
 	/// <summary>
 	/// Create the name indices from a name.  Each name will be added to the name table
 	/// </summary>
 	/// <param name="verseNameTable">Verse's name table</param>
-	/// <param name="messageSite">Message site for possible errors</param>
 	/// <param name="name">Name of fetch indices for</param>
-	/// <returns>List of indices</returns>
-	public static UhtVerseNameIndices FromAddedVerseName(IUhtNameTable verseNameTable, IUhtMessageSite? messageSite, string name)
+	/// <param name="indices">Collection of indices</param>
+	/// <returns>True if the name was parsed</returns>
+	public static bool TryFromAddedVerseName(IUhtNameTable verseNameTable, string name, out UhtVerseNameIndices indices)
 	{
-		UhtVerseTokenList tokenList = UhtVerseTokenList.FromVerseName(messageSite, name);
-		return FromAddedTokenList(verseNameTable, tokenList);
+		if (!UhtVerseTokenList.TryFromVerseName(name, out UhtVerseTokenList tokenList))
+		{
+			indices = new();
+			return false;
+		}
+		indices = FromAddedTokenList(verseNameTable, tokenList);
+		return true;
 	}
 
 	/// <summary>
@@ -40,7 +44,7 @@ public readonly record struct UhtVerseNameIndices(UhtValueFastList<int> Indices,
 		{
 			indices.Add(verseNameTable.AddName(token.Value.ToString()));
 		}
-		return new(indices, tokenList.IsAbsolute, true);
+		return new(indices, tokenList.IsAbsolute);
 	}
 
 	/// <summary>
@@ -48,20 +52,22 @@ public readonly record struct UhtVerseNameIndices(UhtValueFastList<int> Indices,
 	/// </summary>
 	/// <param name="verseNameTable">Verse's name table</param>
 	/// <param name="tokenList">Token list of the name</param>
-	/// <returns>List of indices</returns>
-	public static UhtVerseNameIndices FromExistingTokenList(IUhtReadOnlyNameTable verseNameTable, UhtVerseTokenList tokenList)
+	/// <param name="nameIndices">Collection of indices for each name</param>
+	/// <returns>True if all elements in the token list are present in the symbol table</returns>
+	public static bool TryFromExistingTokenList(IUhtReadOnlyNameTable verseNameTable, UhtVerseTokenList tokenList, out UhtVerseNameIndices nameIndices)
 	{
-		bool isComplete = true;
 		UhtValueFastList<int> indices = new();
 		foreach (UhtVerseToken token in tokenList.Tokens)
 		{
 			int index = verseNameTable.FindName(token.Value.ToString());
-			indices.Add(index);
 			if (index <= 0)
 			{
-				isComplete = false;
+				nameIndices = new();
+				return false;
 			}
+			indices.Add(index);
 		}
-		return new(indices, tokenList.IsAbsolute, isComplete);
+		nameIndices = new(indices, tokenList.IsAbsolute);
+		return true;
 	}
 }

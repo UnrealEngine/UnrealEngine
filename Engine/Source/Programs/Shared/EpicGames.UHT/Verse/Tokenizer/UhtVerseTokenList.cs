@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using EpicGames.Core;
 using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Verse.Tokenizer;
@@ -35,39 +36,92 @@ public struct UhtVerseTokenList
 	public readonly IReadOnlyList<UhtVerseToken> Tokens => _tokens;
 
 	/// <summary>
-	/// Return a token list from a verse identifier formatted as "/n1/n2/..." or "n1/n2/..."
+	/// Return a token list from a verse identifier formatted as "/n1/n2/.../name", "n1/n2/.../name",
+	/// "(path:).../name", "(/path:).../name", "name" or "module.name".  If the name has a trailing
+	/// parametric arg list (i.e. name(args)), then the arg list is removed.
 	/// </summary>
-	/// <param name="messageSite">Message site used for any exceptions</param>
 	/// <param name="qualifiedName">Verse identifier</param>
-	/// <returns></returns>
-	/// <exception cref="UhtException"></exception>
-	public static UhtVerseTokenList FromVerseName(IUhtMessageSite? messageSite, string qualifiedName)
+	/// <param name="tokenList">Destination token list</param>
+	/// <returns>True if the name was parsed without issue</returns>
+	public static bool TryFromVerseName(string qualifiedName, out UhtVerseTokenList tokenList)
 	{
 		UhtVerseTokenList tokens = new();
-		int start = 0;
-		if (qualifiedName.StartsWith('/'))
+
+		// If we start with strings such as "@available{...}", then strip that
+		if (qualifiedName.StartsWith('@'))
 		{
-			tokens.IsAbsolute = true;
-			start = 1;
+			int end = qualifiedName.IndexOf('}', StringComparison.Ordinal);
+			if (end < 0)
+			{
+				tokenList = new();
+				return false;
+			}
+			qualifiedName = qualifiedName[(end + 1)..].TrimStart();
 		}
 
-		while (true)
+		// If we are in the form of "(...:)..."
+		if (qualifiedName.StartsWith('('))
 		{
-			int end = qualifiedName.IndexOf('/', start);
-			int length = (end == -1 ? qualifiedName.Length : end) - start;
-			if (length == 0 && messageSite != null)
+			int qualifierEnd = qualifiedName.IndexOf(":)", StringComparison.Ordinal);
+			if (qualifierEnd < 0)
 			{
-				throw new UhtException(messageSite, $"\"{qualifiedName}\" is not a valid value identifier");
+				tokenList = new();
+				return false;
 			}
+			tokens.AddTokens(new(qualifiedName, 1, qualifierEnd - 1), true, false);
+			tokens.AddTokens(new(qualifiedName, qualifierEnd + 2), false, false);
+		}
+		else
+		{
+			tokens.AddTokens(qualifiedName, true, true);
+		}
+		tokenList = tokens;
+		return true;
+	}
 
-			UhtVerseToken token = new() { TokenType = UhtVerseTokenType.Identifier, Value = new(qualifiedName, start, length) };
-			tokens.AddToken(token);
-
-			if (end == -1)
+	private void AddTokens(StringView name, bool isStart, bool allowTrailingDot)
+	{
+		// Remove any trailing parametric argument list
+		{
+			int length = name.Span.IndexOf('(');
+			if (length > 0)
 			{
-				return tokens;
+				name = new(name, 0, length);
 			}
-			start = end + 1;
+		}
+
+		// Check for an absolute path
+		int start = 0;
+		ReadOnlySpan<char> nameSpan = name.Span;
+		if (isStart && nameSpan.StartsWith('/'))
+		{
+			IsAbsolute = true;
+			start = 1;
+			allowTrailingDot = false;
+		}
+
+		// Process the remaining names
+		while (start < nameSpan.Length)
+		{
+			int length = nameSpan[start..].IndexOf('/');
+			if (length < 0 && allowTrailingDot)
+			{
+				int dot = nameSpan[start..].IndexOf('.');
+				if (dot >= 0)
+				{
+					length = dot;
+				}
+			}
+			if (length < 0)
+			{
+				length = nameSpan.Length - start;
+			}
+			if (length > 0)
+			{
+				UhtVerseToken token = new() { TokenType = UhtVerseTokenType.Identifier, Value = new(name, start, length) };
+				AddToken(token);
+			}
+			start += length + 1;
 		}
 	}
 

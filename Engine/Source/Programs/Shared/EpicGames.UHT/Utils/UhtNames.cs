@@ -72,6 +72,7 @@ namespace EpicGames.UHT.Utils
 		// Verse names
 		public const string VerseNotNativePrefix = "__VerseOnly_";
 		public const string VerseMangledPrefix = "__verse_0x";
+		public const string VerseModulePath = "/Verse.org/Verse";
 
 		// Compiler directives
 		public const string WithHotReload = "WITH_HOT_RELOAD";

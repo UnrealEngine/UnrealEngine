@@ -1412,6 +1412,17 @@ namespace EpicGames.UHT.Utils
 		/// </summary>
 		/// <param name="startingScope">If specified, this represents the starting scope to use when searching base/owner chain for a match</param>
 		/// <param name="options">Options controlling what is searched</param>
+		/// <param name="name">Name of the type being searched</param>
+		/// <param name="messageSite">If supplied, then a error message will be generated if the type can not be found</param>
+		/// <param name="lineNumber">Source code line number requesting the lookup.</param>
+		/// <returns>The located type of null if not found</returns>
+		public UhtVerseType? FindType(UhtVerseType? startingScope, UhtVerseFindOptions options, string name, IUhtMessageSite? messageSite = null, int lineNumber = -1);
+
+		/// <summary>
+		/// Find the given type in the type hierarchy
+		/// </summary>
+		/// <param name="startingScope">If specified, this represents the starting scope to use when searching base/owner chain for a match</param>
+		/// <param name="options">Options controlling what is searched</param>
 		/// <param name="identifiers">Enumeration of identifiers.</param>
 		/// <param name="messageSite">If supplied, then a error message will be generated if the type can not be found</param>
 		/// <param name="lineNumber">Source code line number requesting the lookup.</param>
@@ -1454,7 +1465,10 @@ namespace EpicGames.UHT.Utils
 		public UhtVerseSymbolTable()
 			: base(UhtTypeTableType.Verse, StringComparer.Ordinal, 1 << 16)
 		{
-			_verseBuildInModuleIndices = UhtVerseNameIndices.FromAddedVerseName((IUhtNameTable)this, null, "/Verse.org/Verse");
+			if (!UhtVerseNameIndices.TryFromAddedVerseName(this, UhtNames.VerseModulePath, out _verseBuildInModuleIndices))
+			{
+				throw new UhtIceException($"Unable to parse using module '{UhtNames.VerseModulePath}'");
+			}
 		}
 
 		/// <inheritdoc/>
@@ -1482,6 +1496,18 @@ namespace EpicGames.UHT.Utils
 		}
 
 		/// <inheritdoc/>
+		public UhtVerseType? FindType(UhtVerseType? startingScope, UhtVerseFindOptions options, string name, IUhtMessageSite? messageSite = null, int lineNumber = -1)
+		{
+			if (!UhtVerseTokenList.TryFromVerseName(name, out UhtVerseTokenList tokenList))
+			{
+				FindTypeError(messageSite, lineNumber, options, name, [], []);
+				return null;
+			}
+
+			return FindType(startingScope, options, tokenList, messageSite, lineNumber);
+		}
+
+		/// <inheritdoc/>
 		public UhtVerseType? FindType(UhtVerseType? startingScope, UhtVerseFindOptions options, UhtVerseTokenList identifiers, IUhtMessageSite? messageSite = null, int lineNumber = -1)
 		{
 			UhtSymbolTableErrors.ValidateFindOptions(options);
@@ -1492,8 +1518,7 @@ namespace EpicGames.UHT.Utils
 			}
 
 			// Convert all the strings in the identifiers to indices
-			UhtVerseNameIndices identifierIndices = UhtVerseNameIndices.FromExistingTokenList((IUhtReadOnlyNameTable)this, identifiers);
-			if (!identifierIndices.IsComplete)
+			if (!UhtVerseNameIndices.TryFromExistingTokenList(this, identifiers, out UhtVerseNameIndices identifierIndices))
 			{
 				FindTypeError(messageSite, lineNumber, options, identifiers, [], []);
 				return null;
@@ -1751,14 +1776,12 @@ namespace EpicGames.UHT.Utils
 			}
 		}
 
-		private static void FindTypeError(IUhtMessageSite? messageSite, int lineNumber, UhtVerseFindOptions options, UhtVerseTokenList identifiers, UhtValueFastList<UhtVerseType> found, UhtValueFastList<UhtVerseType> candidates)
+		private static void FindTypeError(IUhtMessageSite? messageSite, int lineNumber, UhtVerseFindOptions options, string name, UhtValueFastList<UhtVerseType> found, UhtValueFastList<UhtVerseType> candidates)
 		{
 			if (messageSite == null)
 			{
 				return;
 			}
-
-			string name = identifiers.ToString();
 
 			if (found.Count > 1)
 			{
@@ -1766,7 +1789,7 @@ namespace EpicGames.UHT.Utils
 			}
 			else if (candidates.Count > 0)
 			{
-				messageSite.LogError(lineNumber, $"Unknown identifier '{name}'.  Did you forget to specify using {{ {candidates[0].Outer!.GetPath(UhtVersePathSettings.WithAllModulesAndSlashes)} }}?");
+				messageSite.LogError(lineNumber, $"Unknown identifier '{name}'.  Did you forget to specify using {{ /{candidates[0].Outer!.GetPath(UhtVersePathSettings.WithAllModulesAndSlashes)} }}?");
 			}
 			else
 			{
@@ -1794,6 +1817,11 @@ namespace EpicGames.UHT.Utils
 
 				messageSite.LogError(lineNumber, $"Unable to find a Verse {String.Join(" or ", kinds)} with name '{name}'");
 			}
+		}
+
+		private static void FindTypeError(IUhtMessageSite? messageSite, int lineNumber, UhtVerseFindOptions options, UhtVerseTokenList identifiers, UhtValueFastList<UhtVerseType> found, UhtValueFastList<UhtVerseType> candidates)
+		{
+			FindTypeError(messageSite, lineNumber, options, identifiers.ToString(), found, candidates);
 		}
 
 		/// <summary>

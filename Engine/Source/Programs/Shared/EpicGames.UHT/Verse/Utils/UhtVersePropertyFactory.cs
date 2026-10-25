@@ -387,7 +387,11 @@ static class UhtVersePropertyFactory
 			}
 			_tokenReader.Require(':');
 			_tokenReader.Require(')');
-			return UhtVerseTokenList.FromVerseName(_tokenReader, pathToken.Value.ToString());
+			if (!UhtVerseTokenList.TryFromVerseName(pathToken.Value.ToString(), out UhtVerseTokenList tokens))
+			{
+				throw Error(openToken, "expected a qualifier of the form \"(/Path:)\"");
+			}
+			return tokens;
 		}
 
 		/// <summary>

@@ -79,5 +79,12 @@ namespace EpicGames.UHT.Types
 		{
 			Data = source;
 		}
+
+		/// <summary>
+		/// Bind all the super and base class types
+		/// </summary>
+		public virtual void BindSuperAndBases()
+		{
+		}
 	}
 }

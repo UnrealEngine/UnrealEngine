@@ -2192,6 +2192,13 @@ namespace EpicGames.UHT.Utils
 						}
 					}
 				}
+
+				// Create the built-ins
+				UhtModule verseBuiltIns = UhtModule.CreateVerseBuiltInsModule(this, ManifestFile.Manifest.Modules.Count);
+				UhtVerseSourceFile verseBuiltInsSourceFile = verseBuiltIns.CreateVerseBuiltInsSourceFile();
+				UhtModule.CreateVerseAttributeClass(verseBuiltInsSourceFile);
+				verseBuiltIns.PopulateSymbolTable(_sourceSymbolTable, _verseSymbolTable);
+				_modules.Add(verseBuiltIns);
 			});
 		}
 
@@ -2222,6 +2229,11 @@ namespace EpicGames.UHT.Utils
 				// Check for duplicates
 				foreach (UhtModule module in Modules)
 				{
+					if (module.IsBuiltInModule)
+					{
+						continue;
+					}
+
 					_headerFiles.AddRange(module.Headers);
 					foreach (UhtHeaderFile headerFile in module.Headers)
 					{
@@ -2414,7 +2426,7 @@ namespace EpicGames.UHT.Utils
 		{
 			using TelemetrySpan _ = UbtTracer.StartActiveSpan("UHT - Bind super and bases");
 			Logger.LogTrace("Step - Bind super and bases");
-			ForEachHeader(headerFile => headerFile.BindSuperAndBases(), true);
+			ForEachSource(sourceFile => sourceFile.BindSuperAndBases(), true);
 		}
 
 		private void StepResolveBases()

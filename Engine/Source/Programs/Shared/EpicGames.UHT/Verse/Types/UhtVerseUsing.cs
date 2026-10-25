@@ -29,6 +29,10 @@ public sealed class UhtVerseUsing(UhtVerseType outer, string path, int lineNumbe
 	/// <inheritdoc/>
 	protected override void ResolveTypeSpecificBindings(IUhtSourceSymbolTable sourceSymbolTable, IUhtVerseSymbolTable verseSymbolTable, UhtPackage? package)
 	{
-		NameIndices = UhtVerseNameIndices.FromAddedVerseName(verseSymbolTable, this, Name);
+		if (!UhtVerseNameIndices.TryFromAddedVerseName(verseSymbolTable, Name, out UhtVerseNameIndices nameIndices))
+		{
+			this.LogError($"The using's referenced module '{Name}' is invalid");
+		}
+		NameIndices = nameIndices;
 	}
 }

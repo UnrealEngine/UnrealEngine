@@ -47,6 +47,7 @@ public enum UhtVerseClassKind
 /// <param name="classKind">Kind of class</param>
 public sealed class UhtVerseClass(UhtVerseType outer, string name, int lineNumber, UhtVerseClassKind classKind) : UhtVerseType(outer, name, lineNumber)
 {
+	private IReadOnlyList<UhtVerseClass>? _resolvedBases = null;
 
 	/// <summary>
 	/// Kind of class
@@ -62,6 +63,11 @@ public sealed class UhtVerseClass(UhtVerseType outer, string name, int lineNumbe
 	/// Super class and interfaces (class(base, interface))
 	/// </summary>
 	public List<UhtVerseExpression> Bases { get; } = [];
+
+	/// <summary>
+	/// The super class and interfaces named referenced in the bases.  This list isn't populated until bases are resolved.
+	/// </summary>
+	public IReadOnlyList<UhtVerseClass> ResolvedBases => _resolvedBases ?? [];
 
 	/// <summary>
 	/// Type parameters of parametric types (name(t:type) := class)
@@ -124,6 +130,29 @@ public sealed class UhtVerseClass(UhtVerseType outer, string name, int lineNumbe
 			}
 		}
 	}
+
+	/// <inheritdoc/>
+	protected override void BindBasesSelf(IUhtReadOnlyVerseSymbolTable verseSymbolTable)
+	{
+		base.BindBasesSelf(verseSymbolTable);
+
+		if (Module.ApplyVerseTypes || Module.ValidateVerseTypes)
+		{
+			// The bases are named in the class header, so they are resolved in the scope containing the class
+			List<UhtVerseClass> bases = [];
+			UhtVerseType scope = Outer ?? this;
+			foreach (UhtVerseExpression baseExpression in Bases)
+			{
+				UhtVerseClass? verseClass = (UhtVerseClass?)Session.VerseSymbolTable.FindType(scope, UhtVerseFindOptions.Class | UhtVerseFindOptions.Struct | UhtVerseFindOptions.Interface, baseExpression.Text.ToString(), this);
+				if (verseClass != null && verseClass != this && !bases.Contains(verseClass))
+				{
+					bases.Add(verseClass);
+				}
+			}
+			_resolvedBases = bases;
+		}
+	}
+
 	#endregion
 
 	#region Diagnostics support
