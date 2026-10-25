@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Iris/Serialization/IrisPackageMapExports.h"
 #include "UObject/CoreNet.h"
 #include "Net/Core/NetToken/NetToken.h"
 #include "IrisObjectReferencePackageMap.generated.h"
@@ -14,28 +15,6 @@ namespace UE::Net
 {
 	class FIrisObjectReferencePackageMapWriteScope;
 	class FIrisObjectReferencePackageMapReadScope;
-
-	// In order to properly capture exported data when calling in to old style NetSerialize methods
-	// we need to capture and inject certain types.
-	struct FIrisPackageMapExports
-	{
-		typedef TArray<TObjectPtr<UObject>, TInlineAllocator<4>> FObjectReferenceArray;
-		typedef TArray<FName, TInlineAllocator<4>> FNameArray;
-
-		bool IsEmpty() const
-		{
-			return References.IsEmpty() && Names.IsEmpty();
-		}
-
-		void Reset()
-		{
-			References.Reset();
-			Names.Reset();
-		}
-
-		FObjectReferenceArray References;
-		FNameArray Names;
-	};
 
 	// Scope that calls InitForRead on target PackageMap and invalidates set PackageMapExports on scope exit.
 	class FIrisObjectReferencePackageMapReadScope

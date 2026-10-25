@@ -7,16 +7,7 @@
 #include "Misc/EnumRange.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Framework/SlateDelegates.h"
-
-namespace EPlaybackMode
-{
-	enum Type
-	{
-		Stopped,
-		PlayingForward,
-		PlayingReverse,
-	};
-}
+#include "PlaybackMode.h"
 
 DECLARE_DELEGATE_RetVal(bool, FOnGetLooping)
 DECLARE_DELEGATE_RetVal(bool, FOnGetRecording)

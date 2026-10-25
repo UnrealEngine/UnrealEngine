@@ -741,6 +741,22 @@ void FPopupSupport::UnregisterClickNotification( FDelegateHandle Handle )
 	}	
 }
 
+TOptional<int32> ISlateInputManager::GetUserIndexForInputDevice(FInputDeviceId InputDeviceId) const
+{
+	// There is a 1:1 mapping of the platform user ID to a slate user index.
+	return GetUserIndexForPlatformUser(IPlatformInputDeviceMapper::Get().GetUserForInputDevice(InputDeviceId));
+}
+
+FInputDeviceId FSlateDefaultInputMapping::GetInputDeviceIdForMouse() const
+{
+	return IPlatformInputDeviceMapper::Get().GetDefaultInputDevice();
+}
+
+FInputDeviceId FSlateDefaultInputMapping::GetInputDeviceIdForKeyboard() const
+{
+	return IPlatformInputDeviceMapper::Get().GetDefaultInputDevice();
+}
+
 void FPopupSupport::SendNotifications( const FWidgetPath& WidgetsUnderCursor )
 {
 	struct FArrangedWidgetMatcher

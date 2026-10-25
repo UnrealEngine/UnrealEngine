@@ -150,23 +150,7 @@ DECLARE_MEMORY_STAT_EXTERN(TEXT("Shader Memory"),STAT_Shaders_ShaderMemory,STATG
 DECLARE_MEMORY_STAT_EXTERN(TEXT("Shader Resource Mem"),STAT_Shaders_ShaderResourceMemory,STATGROUP_Shaders, RENDERCORE_API);
 DECLARE_MEMORY_STAT_EXTERN(TEXT("Shader Preload Mem"), STAT_Shaders_ShaderPreloadMemory, STATGROUP_Shaders, RENDERCORE_API);
 
-inline TStatId GetMemoryStatType(EShaderFrequency ShaderFrequency)
-{
-	static_assert(12 == SF_NumFrequencies, "EShaderFrequency has a bad size.");
-
-	switch(ShaderFrequency)
-	{
-		case SF_Pixel:					return GET_STATID(STAT_PixelShaderMemory);
-		case SF_Compute:				return GET_STATID(STAT_PixelShaderMemory);
-		case SF_RayGen:					return GET_STATID(STAT_PixelShaderMemory);
-		case SF_RayMiss:				return GET_STATID(STAT_PixelShaderMemory);
-		case SF_RayHitGroup:			return GET_STATID(STAT_PixelShaderMemory);
-		case SF_RayCallable:			return GET_STATID(STAT_PixelShaderMemory);
-		case SF_WorkGraphRoot:			return GET_STATID(STAT_PixelShaderMemory);
-		case SF_WorkGraphComputeNode:	return GET_STATID(STAT_PixelShaderMemory);
-	}
-	return GET_STATID(STAT_VertexShaderMemory);
-}
+RENDERCORE_API TStatId GetMemoryStatType(EShaderFrequency ShaderFrequency);
 
 /** Initializes shader hash cache from IShaderFormatModules. This must be called before reading any shader include. */
 extern RENDERCORE_API void InitializeShaderHashCache();

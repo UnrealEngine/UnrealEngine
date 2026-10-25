@@ -34,6 +34,7 @@ class IAnimBlueprintNodeCopyTermDefaultsContext;
 class IAnimBlueprintNodeOverrideAssetsContext;
 class UAnimBlueprintExtension;
 class UAnimGraphNodeBinding;
+class USkeleton;
 typedef FName FEditorModeID;
 
 struct FPoseLinkMappingRecord
@@ -275,7 +276,7 @@ public:
 	UE_API virtual void ExpandNode(class FKismetCompilerContext& CompilerContext, UEdGraph* SourceGraph) override;
 
 	// By default return any animation assets we have
-	virtual UObject* GetJumpTargetForDoubleClick() const override { return GetAnimationAsset(); }
+	UE_API virtual UObject* GetJumpTargetForDoubleClick() const override;
 	UE_API virtual bool CanJumpToDefinition() const override;
 	UE_API virtual void JumpToDefinition() const override;
 	UE_API virtual void HandleVariableRenamed(UBlueprint* InBlueprint, UClass* InVariableClass, UEdGraph* InGraph, const FName& InOldVarName, const FName& InNewVarName) override;

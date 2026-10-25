@@ -141,11 +141,7 @@ public:
 	virtual FInputDeviceId GetInputDeviceIdForMouse() const = 0;
 	virtual FInputDeviceId GetInputDeviceIdForKeyboard() const = 0;
 	
-	virtual TOptional<int32> GetUserIndexForInputDevice(FInputDeviceId InputDeviceId) const
-	{
-		// There is a 1:1 mapping of the platform user ID to a slate user index.
-		return GetUserIndexForPlatformUser(IPlatformInputDeviceMapper::Get().GetUserForInputDevice(InputDeviceId));
-	}
+	SLATE_API virtual TOptional<int32> GetUserIndexForInputDevice(FInputDeviceId InputDeviceId) const;
 
 	virtual TOptional<int32> GetUserIndexForPlatformUser(FPlatformUserId PlatformUser) const
 	{
@@ -169,15 +165,8 @@ public:
 	virtual int32 GetUserIndexForMouse() const override { return 0; }
 	virtual int32 GetUserIndexForKeyboard() const override { return 0; }
 	
-	virtual FInputDeviceId GetInputDeviceIdForMouse() const override
-	{
-		return IPlatformInputDeviceMapper::Get().GetDefaultInputDevice();
-	};
-	
-	virtual FInputDeviceId GetInputDeviceIdForKeyboard() const override
-	{
-		return IPlatformInputDeviceMapper::Get().GetDefaultInputDevice();
-	};
+	SLATE_API virtual FInputDeviceId GetInputDeviceIdForMouse() const override;
+	SLATE_API virtual FInputDeviceId GetInputDeviceIdForKeyboard() const override;
 	
 	virtual int32 GetUserIndexForController(int32 ControllerId) const override { return ControllerId; }
 	virtual TOptional<int32> GetUserIndexForController(int32 ControllerId, FKey InKey) const override { return GetUserIndexForController(ControllerId); }

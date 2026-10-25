@@ -69,6 +69,8 @@ void UAnimGraphNode_Base::ExpandNode(FKismetCompilerContext& CompilerContext, UE
 	}
 }
 
+UObject* UAnimGraphNode_Base::GetJumpTargetForDoubleClick() const { return GetAnimationAsset(); }
+
 void UAnimGraphNode_Base::PreEditChange(FProperty* PropertyThatWillChange)
 {
 	Super::PreEditChange(PropertyThatWillChange);

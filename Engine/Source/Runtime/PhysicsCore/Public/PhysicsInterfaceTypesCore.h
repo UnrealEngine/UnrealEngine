@@ -9,6 +9,7 @@
 struct FBodyInstanceCore;
 struct FChaosQueryFlag;
 class FChaosScene;
+struct FQueryFlags;
 
 struct FActorCreationParams
 {
@@ -380,31 +381,7 @@ private:
 
 typedef ChaosFlags<FChaosQueryFlag::Enum, uint16> FChaosQueryFlags;
 
-inline FChaosQueryFlags U2CQueryFlags(FQueryFlags Flags)
-{
-	uint16 Result = 0;
-	if (Flags & EQueryFlags::PreFilter)
-	{
-		Result |= FChaosQueryFlag::ePREFILTER;
-	}
-
-	if (Flags & EQueryFlags::PostFilter)
-	{
-		Result |= FChaosQueryFlag::ePOSTFILTER;
-	}
-
-	if (Flags & EQueryFlags::AnyHit)
-	{
-		Result |= FChaosQueryFlag::eANY_HIT;
-	}
-
-	if (Flags & EQueryFlags::SkipNarrowPhase)
-	{
-		Result |= FChaosQueryFlag::eSKIPNARROWPHASE;
-	}
-	
-	return (FChaosQueryFlags)Result;
-}
+PHYSICSCORE_API FChaosQueryFlags U2CQueryFlags(FQueryFlags Flags);
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 struct UE_DEPRECATED(5.8, "Use ChaosInterface::FSceneQueryCommonParams instead.") FChaosQueryFilterData

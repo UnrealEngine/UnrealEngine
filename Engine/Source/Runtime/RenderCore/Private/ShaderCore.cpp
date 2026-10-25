@@ -22,6 +22,7 @@
 #include "Math/BigInt.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigAccessTracking.h"
+#include "Misc/CoreStats.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Compression.h"
 #include "Misc/CoreMisc.h"
@@ -6009,4 +6010,22 @@ const TCHAR* LexToString(ECompilerFlags InValue)
 	{
 		return nullptr;
 	}
+}
+
+TStatId GetMemoryStatType(EShaderFrequency ShaderFrequency)
+{
+	static_assert(12 == SF_NumFrequencies, "EShaderFrequency has a bad size.");
+
+	switch(ShaderFrequency)
+	{
+		case SF_Pixel:					return GET_STATID(STAT_PixelShaderMemory);
+		case SF_Compute:				return GET_STATID(STAT_PixelShaderMemory);
+		case SF_RayGen:					return GET_STATID(STAT_PixelShaderMemory);
+		case SF_RayMiss:				return GET_STATID(STAT_PixelShaderMemory);
+		case SF_RayHitGroup:			return GET_STATID(STAT_PixelShaderMemory);
+		case SF_RayCallable:			return GET_STATID(STAT_PixelShaderMemory);
+		case SF_WorkGraphRoot:			return GET_STATID(STAT_PixelShaderMemory);
+		case SF_WorkGraphComputeNode:	return GET_STATID(STAT_PixelShaderMemory);
+	}
+	return GET_STATID(STAT_VertexShaderMemory);
 }
