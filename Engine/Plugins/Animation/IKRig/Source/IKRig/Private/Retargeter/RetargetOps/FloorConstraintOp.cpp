@@ -522,7 +522,13 @@ bool FIKRetargetFloorConstraintOp::Initialize(
     FIKRigLogger& InLog)
 {
 	bIsInitialized = false;
-	
+
+	// this op requires a parent to supply an IK Rig
+	if (!ensure(InParentOp))
+	{
+		return false;
+	}
+
 	// validate that an IK rig has been assigned to the parent op
 	const FIKRetargetRunIKRigOp* ParentOp = reinterpret_cast<const FIKRetargetRunIKRigOp*>(InParentOp);
 	if (ParentOp->Settings.IKRigAsset == nullptr)

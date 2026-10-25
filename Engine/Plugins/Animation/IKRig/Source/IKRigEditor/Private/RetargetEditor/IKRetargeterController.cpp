@@ -804,6 +804,35 @@ int32 UIKRetargeterController::AddRetargetOp(const UScriptStruct* InRetargetOpTy
 		return INDEX_NONE;
 	}
 
+	// an op that runs under a parent op (ie Run IK Rig) cannot live in the stack without one: it never gets its chain settings and its Initialize() reads the parent
+	if (const UScriptStruct* ParentOpType = NewOpStruct.GetPtr<FIKRetargetOpBase>()->GetParentOpType())
+	{
+		if (InParentOpName != NAME_None)
+		{
+			const FIKRetargetOpBase* ParentOp = GetRetargetOpByName(InParentOpName);
+			if (!ParentOp || ParentOp->GetType() != ParentOpType)
+			{
+				UE_LOGF(LogIKRigEditor, Warning, "Could not add retarget operation. %ls needs a parent op of type %ls, and %ls is not one.", *InRetargetOpType->GetName(), *ParentOpType->GetName(), *InParentOpName.ToString());
+				UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("AddRetargetOp: %s needs a parent op of type %s, and %s is not one."), *InRetargetOpType->GetName(), *ParentOpType->GetName(), *InParentOpName.ToString()));
+				return INDEX_NONE;
+			}
+		}
+		else
+		{
+			// with no parent named, CleanOpStack() parents the op to the first op of the parent type, so there has to be one
+			const bool bStackHasParentType = Asset->RetargetOps.ContainsByPredicate([ParentOpType](const FInstancedStruct& Op)
+			{
+				return Op.GetScriptStruct() == ParentOpType;
+			});
+			if (!bStackHasParentType)
+			{
+				UE_LOGF(LogIKRigEditor, Warning, "Could not add retarget operation. %ls needs a parent op of type %ls, and the stack has none.", *InRetargetOpType->GetName(), *ParentOpType->GetName());
+				UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("AddRetargetOp: %s needs a parent op of type %s, and the stack has none. Add one first."), *InRetargetOpType->GetName(), *ParentOpType->GetName()));
+				return INDEX_NONE;
+			}
+		}
+	}
+
 	// check if the op is a singleton and the stack already contains an op of that type
 	if (NewOpStruct.GetPtr<FIKRetargetOpBase>()->IsSingleton())
 	{

@@ -105,6 +105,7 @@ public:
 
 	/** Add a new retarget op of the given type to the bottom of the stack. Returns the stack index, or -1 if the op was not added.
 	 * A type that is not found, is not a retarget op, or is abstract also raises a script error.
+	 * So does an op that runs under a parent op (ie Retarget IK Goals under Run IK Rig) when the stack has no op of that parent type: add the parent op first.
 	 * @param InIKRetargetOpType: the full package path of the UStruct type, ie /Script/IKRig.IKRetargetPinBoneOp */
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Retarget")
 	UE_API int32 AddRetargetOp(const FString InIKRetargetOpType) const;
@@ -214,7 +215,8 @@ public:
 	// RETARGET OPS C++ ONLY API
 	//
 	
-	// add a new retarget op to the stack
+	// add a new retarget op to the stack. An op that needs a parent op is refused (returns -1) unless InParentOpName names one of the right type,
+	// or, with no name, the stack has an op of that type to parent it to.
 	UE_API int32 AddRetargetOp(const UScriptStruct* InRetargetOpType, const FName InParentOpName = NAME_None) const;
 
 	// Gather up all the ops that are children of this op

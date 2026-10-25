@@ -9,7 +9,10 @@
 #include "RetargetEditor/IKRetargeterController.h"
 #include "Retargeter/IKRetargeter.h"
 #include "Retargeter/IKRetargetOps.h"
+#include "Retargeter/RetargetOps/FloorConstraintOp.h"
+#include "Retargeter/RetargetOps/IKChainsOp.h"
 #include "Retargeter/RetargetOps/PinBoneOp.h"
+#include "Retargeter/RetargetOps/RunIKRigOp.h"
 #include "Retargeter/RetargetOps/RetargetCurvesOp.h"
 #include "Rig/IKRigDefinition.h"
 #include "Rig/Solvers/IKRigFullBodyIK.h"
@@ -99,6 +102,99 @@ bool FIKRigAddRetargetOpUnknownTypeTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("A struct that is not an op raises a script error"), Raised.Contains(TEXT("AddRetargetOp")) && Raised.Contains(TEXT("child of")));
 
 	TestEqual(TEXT("Refused ops leave the stack alone"), Controller->GetNumRetargetOps(), NumOpsAtStart);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FIKRigAddRetargetOpMissingParentTest, "Animation.IKRig.Scripting.AddRetargetOp.ChildOpsNeedTheirParentOp", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FIKRigAddRetargetOpMissingParentTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::IKRigEditor::Tests;
+	ExpectRefusalWarnings(*this);
+
+	FTestRetargeter Fixture;
+	UIKRetargeterController* Controller = Fixture.Controller;
+	if (!TestNotNull(TEXT("Retargeter controller"), Controller))
+	{
+		return false;
+	}
+
+	int32 OpIndex = 0;
+	auto AddOp = [&](const UScriptStruct* OpType, const FName ParentOpName = NAME_None)
+	{
+		return CaptureScriptErrors([&]() { OpIndex = Controller->AddRetargetOp(OpType, ParentOpName); });
+	};
+	auto AddOpByPath = [&](const FString& OpPath)
+	{
+		return CaptureScriptErrors([&]() { OpIndex = Controller->AddRetargetOp(OpPath); });
+	};
+
+	// a child op on a stack with no Run IK Rig op used to go in without a parent: Retarget IK Goals tripped ensure(ParentOp) and got no chain settings,
+	// and Floor Constraint crashed in Initialize() when the retargeter editor was open, so both are refused with a script error instead
+	FString Raised = AddOp(FIKRetargetIKChainsOp::StaticStruct());
+	TestEqual(TEXT("A child op on an empty stack is refused"), OpIndex, INDEX_NONE);
+	TestTrue(TEXT("A child op on an empty stack raises a script error"), Raised.Contains(TEXT("AddRetargetOp")) && Raised.Contains(TEXT("the stack has none")));
+
+	Raised = AddOpByPath(FIKRetargetFloorConstraintOp::StaticStruct()->GetPathName());
+	TestEqual(TEXT("A child op path on an empty stack is refused"), OpIndex, INDEX_NONE);
+	TestTrue(TEXT("A child op path on an empty stack raises a script error"), Raised.Contains(TEXT("AddRetargetOp")) && Raised.Contains(TEXT("the stack has none")));
+
+	// an op that is not of the parent type does not count as a parent
+	Raised = AddOp(FIKRetargetPinBoneOp::StaticStruct());
+	if (!TestEqual(TEXT("A pin bone op is added"), OpIndex, 0))
+	{
+		return false;
+	}
+	TestRaisedNothing(*this, TEXT("An op that needs no parent raises nothing"), Raised);
+	const FName PinOpName = Controller->GetOpName(0);
+
+	Raised = AddOp(FIKRetargetIKChainsOp::StaticStruct());
+	TestEqual(TEXT("A child op with no op of its parent type in the stack is refused"), OpIndex, INDEX_NONE);
+	TestTrue(TEXT("A child op with no op of its parent type raises a script error"), Raised.Contains(TEXT("AddRetargetOp")) && Raised.Contains(TEXT("the stack has none")));
+
+	// a named parent has to exist and be of the right type
+	Raised = AddOp(FIKRetargetIKChainsOp::StaticStruct(), PinOpName);
+	TestEqual(TEXT("A child op under a parent of the wrong type is refused"), OpIndex, INDEX_NONE);
+	TestTrue(TEXT("A child op under a parent of the wrong type raises a script error"), Raised.Contains(TEXT("AddRetargetOp")) && Raised.Contains(TEXT("is not one")));
+
+	Raised = AddOp(FIKRetargetIKChainsOp::StaticStruct(), TEXT("NoSuchOp"));
+	TestEqual(TEXT("A child op under a parent that does not exist is refused"), OpIndex, INDEX_NONE);
+	TestTrue(TEXT("A child op under a parent that does not exist raises a script error"), Raised.Contains(TEXT("AddRetargetOp")) && Raised.Contains(TEXT("NoSuchOp")));
+
+	TestEqual(TEXT("Refused ops leave the stack alone"), Controller->GetNumRetargetOps(), 1);
+
+	// once the stack has a Run IK Rig op, child ops go in under it, by type or by path, with or without naming it
+	Raised = AddOp(FIKRetargetRunIKRigOp::StaticStruct());
+	TestRaisedNothing(*this, TEXT("A Run IK Rig op raises nothing"), Raised);
+	if (!TestTrue(TEXT("A Run IK Rig op is added"), OpIndex != INDEX_NONE))
+	{
+		return false;
+	}
+	const FName RunIKRigOpName = Controller->GetOpName(OpIndex);
+
+	Raised = AddOp(FIKRetargetIKChainsOp::StaticStruct());
+	TestRaisedNothing(*this, TEXT("A child op with its parent type in the stack raises nothing"), Raised);
+	if (TestTrue(TEXT("A child op with its parent type in the stack is added"), OpIndex != INDEX_NONE))
+	{
+		TestEqual(TEXT("The child op is parented to the Run IK Rig op"), Controller->GetParentOpByName(Controller->GetOpName(OpIndex)), RunIKRigOpName);
+	}
+
+	Raised = AddOpByPath(FIKRetargetFloorConstraintOp::StaticStruct()->GetPathName());
+	TestRaisedNothing(*this, TEXT("A child op path with its parent type in the stack raises nothing"), Raised);
+	if (TestTrue(TEXT("A child op path with its parent type in the stack is added"), OpIndex != INDEX_NONE))
+	{
+		TestEqual(TEXT("The child op added by path is parented to the Run IK Rig op"), Controller->GetParentOpByName(Controller->GetOpName(OpIndex)), RunIKRigOpName);
+	}
+
+	Raised = AddOp(FIKRetargetIKChainsOp::StaticStruct(), RunIKRigOpName);
+	TestRaisedNothing(*this, TEXT("A child op under its named parent raises nothing"), Raised);
+	if (TestTrue(TEXT("A child op under its named parent is added"), OpIndex != INDEX_NONE))
+	{
+		TestEqual(TEXT("The child op is parented to the named Run IK Rig op"), Controller->GetParentOpByName(Controller->GetOpName(OpIndex)), RunIKRigOpName);
+	}
+
+	TestEqual(TEXT("The stack holds the pin bone op, the Run IK Rig op and three child ops"), Controller->GetNumRetargetOps(), 5);
 
 	return true;
 }
