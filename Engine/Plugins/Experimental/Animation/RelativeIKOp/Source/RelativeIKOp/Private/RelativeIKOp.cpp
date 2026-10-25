@@ -2183,6 +2183,12 @@ void FIKRetargetRelativeIKOp::UpdateAttachPinData(const USkeletalMeshComponent& 
 							continue;
 						}
 						
+						const double CheckVol = ShapeVol.ScaleSize.X*ShapeVol.ScaleSize.Y*ShapeVol.ScaleSize.Z;
+						if (FMath::IsNearlyZero(CheckVol))
+						{
+							continue;
+						}
+						
 						bFoundShape = true;
 						PinIntersectVolumes.AddNodeElem(ShapeVol);
 						if (bUsePhysVolumes)
@@ -2206,6 +2212,14 @@ void FIKRetargetRelativeIKOp::UpdateAttachPinData(const USkeletalMeshComponent& 
 				};
 				
 				PinBoneData[PinIdx].bUsingBounds = true;
+				
+				// TODO: Should we still look for extra bones?
+				const double CheckVol = BoundVol.ScaleSize.X*BoundVol.ScaleSize.Y*BoundVol.ScaleSize.Z;
+				if (FMath::IsNearlyZero(CheckVol))
+				{
+					continue;
+				}
+				
 				PinNodeVolumes.AddNodeElem(BoundVol);
 				if (!bFoundShape)
 				{
@@ -2254,6 +2268,12 @@ void FIKRetargetRelativeIKOp::UpdateAttachPinData(const USkeletalMeshComponent& 
 						continue;
 					}
 					
+					const double CheckVol = ShapeVol.ScaleSize.X*ShapeVol.ScaleSize.Y*ShapeVol.ScaleSize.Z;
+					if (FMath::IsNearlyZero(CheckVol))
+					{
+						continue;
+					}
+					
 					bFoundShape = true;
 					PinIntersectVolumes.AddNodeElem(ShapeVol);
 					if (bUsePhysVolumes)
@@ -2275,6 +2295,12 @@ void FIKRetargetRelativeIKOp::UpdateAttachPinData(const USkeletalMeshComponent& 
 					RelativeTfm.GetRotation(),
 					Bounds.BoxExtent * RelativeTfm.GetScale3D()
 				};
+				
+				const double CheckVol = BoundVol.ScaleSize.X*BoundVol.ScaleSize.Y*BoundVol.ScaleSize.Z;
+				if (FMath::IsNearlyZero(CheckVol))
+				{
+					continue;
+				}
 			
 				PinBoneData[PinIdx].bUsingBounds = true;
 				PinNodeVolumes.AddNodeElem(BoundVol);
