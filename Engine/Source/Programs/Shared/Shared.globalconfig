@@ -1655,7 +1655,15 @@ dotnet_diagnostic.SA1303.severity = none
 dotnet_diagnostic.SA1304.severity = none
 
 # SA1305: Names should not use Hungarian notation
-dotnet_diagnostic.SA1305.severity = none
+# StyleCop takes one or two lowercase letters followed by a capital to be a Hungarian prefix. It already allows common English
+# words such as "in", "is" and "to". These are the acronyms and product names that camelCase leaves at the start of a name:
+# cf (Core Foundation), cl (the MSVC compiler and its ClCompile items, and changelists), cs (C#), i (iCloud and iTunes),
+# id (identifier), io (input/output and IoStore), ms (Microsoft), os (operating system), pe (Portable Executable),
+# py (Python), rc (resource scripts), so (shared object libraries), ue (Unreal Engine), ui (user interface), vc (Visual C++),
+# vs (Visual Studio and Visual Studio Code), x (System.Xml.Linq types such as XDocument) and xc (Xcode).
+dotnet_diagnostic.SA1305.severity = warning
+stylecop.naming.allowCommonHungarianPrefixes = true
+stylecop.naming.allowedHungarianPrefixes = cf, cl, cs, i, id, io, ms, os, pe, py, rc, so, ue, ui, vc, vs, x, xc
 
 # SA1306: Field names should begin with lower-case letter
 dotnet_diagnostic.SA1306.severity = none
