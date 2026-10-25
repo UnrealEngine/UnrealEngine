@@ -50,26 +50,26 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Constructs a new instance of <see cref="TimingData"/>.
 		/// </summary>
-		public TimingData(string Name, TimingDataType Type)
+		public TimingData(string name, TimingDataType type)
 		{
-			this.Name = Name;
-			this.Type = Type;
+			Name = name;
+			Type = type;
 		}
 
 		/// <summary>
 		/// Constructs a new instance of <see cref="TimingData"/> using data from a <see cref="BinaryReader"/>.
 		/// </summary>
-		/// <param name="Reader">The <see cref="BinaryReader"/> to get the data from.</param>
-		public TimingData(BinaryReader Reader)
+		/// <param name="reader">The <see cref="BinaryReader"/> to get the data from.</param>
+		public TimingData(BinaryReader reader)
 		{
-			Name = Reader.ReadString();
-			Type = (TimingDataType)Reader.ReadByte();
-			Count = Reader.ReadInt32();
-			ExclusiveDuration = Reader.ReadDouble();
-			int childCount = Reader.ReadInt32();
+			Name = reader.ReadString();
+			Type = (TimingDataType)reader.ReadByte();
+			Count = reader.ReadInt32();
+			ExclusiveDuration = reader.ReadDouble();
+			int childCount = reader.ReadInt32();
 			for (int i = 0; i < childCount; ++i)
 			{
-				TimingData newChild = new(Reader);
+				TimingData newChild = new(reader);
 				Children.Add(newChild.Name, newChild);
 			}
 		}
@@ -113,21 +113,21 @@ namespace UnrealBuildTool
 		/// Adds a sub-event (child) to this event if it doesn't exist, or increase the duration by the
 		/// duration of the provided event.
 		/// </summary>
-		/// <param name="ChildData">The sub-event to add to this event.</param>
-		public void AddChild(TimingData ChildData)
+		/// <param name="childData">The sub-event to add to this event.</param>
+		public void AddChild(TimingData childData)
 		{
 			TimingData? matchingData;
-			if (Children.TryGetValue(ChildData.Name, out matchingData))
+			if (Children.TryGetValue(childData.Name, out matchingData))
 			{
-				matchingData.ExclusiveDuration += ChildData.ExclusiveDuration;
-				foreach (TimingData childChildData in ChildData.Children.Values)
+				matchingData.ExclusiveDuration += childData.ExclusiveDuration;
+				foreach (TimingData childChildData in childData.Children.Values)
 				{
 					matchingData.AddChild(childChildData);
 				}
 			}
 			else
 			{
-				Children.Add(ChildData.Name, ChildData);
+				Children.Add(childData.Name, childData);
 			}
 		}
 
@@ -153,17 +153,17 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Writes a binary representation of this event and its sub-events.
 		/// </summary>
-		/// <param name="Writer">The <see cref="BinaryWriter"/> to write the binary representation to.</param>
-		public void Write(BinaryWriter Writer)
+		/// <param name="writer">The <see cref="BinaryWriter"/> to write the binary representation to.</param>
+		public void Write(BinaryWriter writer)
 		{
-			Writer.Write(Name);
-			Writer.Write((byte)Type);
-			Writer.Write(Count);
-			Writer.Write(ExclusiveDuration);
-			Writer.Write(Children.Count);
+			writer.Write(Name);
+			writer.Write((byte)Type);
+			writer.Write(Count);
+			writer.Write(ExclusiveDuration);
+			writer.Write(Children.Count);
 			foreach (TimingData child in Children.Values)
 			{
-				Writer.Write(child);
+				writer.Write(child);
 			}
 		}
 	}

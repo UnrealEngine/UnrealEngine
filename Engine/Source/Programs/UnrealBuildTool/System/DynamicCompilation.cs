@@ -331,24 +331,24 @@ namespace UnrealBuildTool
 		/// current domain.  If an assembly has already been compiled and is not out of date, then it will be loaded and
 		/// no compilation is necessary.
 		/// </summary>
-		/// <param name="OutputAssemblyPath">Full path to the assembly to be created</param>
-		/// <param name="SourceFileNames">List of source file name</param>
-		/// <param name="Logger">Logger for output</param>
-		/// <param name="ReferencedAssembies"></param>
-		/// <param name="PreprocessorDefines"></param>
-		/// <param name="DoNotCompile"></param>
-		/// <param name="ForceCompile"></param>
-		/// <param name="TreatWarningsAsErrors"></param>
+		/// <param name="outputAssemblyPath">Full path to the assembly to be created</param>
+		/// <param name="sourceFileNames">List of source file name</param>
+		/// <param name="logger">Logger for output</param>
+		/// <param name="referencedAssembies"></param>
+		/// <param name="preprocessorDefines"></param>
+		/// <param name="doNotCompile"></param>
+		/// <param name="forceCompile"></param>
+		/// <param name="treatWarningsAsErrors"></param>
 		/// <returns>The assembly that was loaded</returns>
-		public static async Task<Assembly?> CompileAndLoadAssemblyAsync(FileReference OutputAssemblyPath, IEnumerable<FileReference> SourceFileNames, ILogger Logger, IEnumerable<string>? ReferencedAssembies = null, IEnumerable<string>? PreprocessorDefines = null, bool DoNotCompile = false, bool ForceCompile = false, bool TreatWarningsAsErrors = false)
+		public static async Task<Assembly?> CompileAndLoadAssemblyAsync(FileReference outputAssemblyPath, IEnumerable<FileReference> sourceFileNames, ILogger logger, IEnumerable<string>? referencedAssembies = null, IEnumerable<string>? preprocessorDefines = null, bool doNotCompile = false, bool forceCompile = false, bool treatWarningsAsErrors = false)
 		{
 			// Check to see if the resulting assembly is compiled and up to date
-			FileReference assemblyManifestFilePath = FileReference.Combine(OutputAssemblyPath.Directory, Path.GetFileNameWithoutExtension(OutputAssemblyPath.FullName) + "Manifest.json");
+			FileReference assemblyManifestFilePath = FileReference.Combine(outputAssemblyPath.Directory, Path.GetFileNameWithoutExtension(outputAssemblyPath.FullName) + "Manifest.json");
 
-			bool needsCompilation = ForceCompile;
-			if (!DoNotCompile)
+			bool needsCompilation = forceCompile;
+			if (!doNotCompile)
 			{
-				needsCompilation = RequiresCompilation(SourceFileNames, assemblyManifestFilePath, OutputAssemblyPath, Logger);
+				needsCompilation = RequiresCompilation(sourceFileNames, assemblyManifestFilePath, outputAssemblyPath, logger);
 			}
 
 			// Load the assembly to ensure it is correct
@@ -358,34 +358,34 @@ namespace UnrealBuildTool
 				try
 				{
 					// Load the previously-compiled assembly from disk
-					compiledAssembly = Assembly.LoadFrom(OutputAssemblyPath.FullName);
+					compiledAssembly = Assembly.LoadFrom(outputAssemblyPath.FullName);
 				}
 				catch (FileLoadException ex)
 				{
-					Logger.LogInformation("Unable to load the previously-compiled assembly file '{File}'.  Unreal Build Tool will try to recompile this assembly now.  (Exception: {Ex})", OutputAssemblyPath, ex.Message);
+					logger.LogInformation("Unable to load the previously-compiled assembly file '{File}'.  Unreal Build Tool will try to recompile this assembly now.  (Exception: {Ex})", outputAssemblyPath, ex.Message);
 					needsCompilation = true;
 				}
 				catch (BadImageFormatException ex)
 				{
-					Logger.LogInformation("Compiled assembly file '{File}' appears to be for a newer CLR version or is otherwise invalid.  Unreal Build Tool will try to recompile this assembly now.  (Exception: {Ex})", OutputAssemblyPath, ex.Message);
+					logger.LogInformation("Compiled assembly file '{File}' appears to be for a newer CLR version or is otherwise invalid.  Unreal Build Tool will try to recompile this assembly now.  (Exception: {Ex})", outputAssemblyPath, ex.Message);
 					needsCompilation = true;
 				}
 				catch (FileNotFoundException)
 				{
-					throw new BuildException("Precompiled rules assembly '{0}' does not exist.", OutputAssemblyPath);
+					throw new BuildException("Precompiled rules assembly '{0}' does not exist.", outputAssemblyPath);
 				}
 				catch (Exception ex)
 				{
-					throw new BuildException(ex, "Error while loading previously-compiled assembly file '{0}'.  (Exception: {1})", OutputAssemblyPath, ex.Message);
+					throw new BuildException(ex, "Error while loading previously-compiled assembly file '{0}'.  (Exception: {1})", outputAssemblyPath, ex.Message);
 				}
 			}
 
 			// Compile the assembly if me
 			if (needsCompilation)
 			{
-				using (UbtTracer.StartActiveSpan($"Compiling rules assembly ({OutputAssemblyPath.GetFileName()})"))
+				using (UbtTracer.StartActiveSpan($"Compiling rules assembly ({outputAssemblyPath.GetFileName()})"))
 				{
-					compiledAssembly = await CompileAssemblyAsync(OutputAssemblyPath, SourceFileNames, Logger, ReferencedAssembies, PreprocessorDefines, TreatWarningsAsErrors);
+					compiledAssembly = await CompileAssemblyAsync(outputAssemblyPath, sourceFileNames, logger, referencedAssembies, preprocessorDefines, treatWarningsAsErrors);
 				}
 
 				using (JsonWriter writer = new(assemblyManifestFilePath))
@@ -395,13 +395,13 @@ namespace UnrealBuildTool
 					writer.WriteObjectStart();
 					// Save out a list of all the source files we compiled.  This is so that we can tell if whole files were added or removed
 					// since the previous time we compiled the assembly.  In that case, we'll always want to recompile it!
-					writer.WriteStringArrayField("SourceFiles", SourceFileNames.Select(x => x.FullName));
+					writer.WriteStringArrayField("SourceFiles", sourceFileNames.Select(x => x.FullName));
 					writer.WriteValue("EngineVersion", FormatVersionNumber(version));
 					writer.WriteObjectEnd();
 				}
 
 				// RequiresCompilation reads these through FileItem, which may hold info cached before they were written
-				FileItem.ResetCachedInfo(OutputAssemblyPath.FullName);
+				FileItem.ResetCachedInfo(outputAssemblyPath.FullName);
 				FileItem.ResetCachedInfo(assemblyManifestFilePath.FullName);
 			}
 
@@ -413,18 +413,18 @@ namespace UnrealBuildTool
 		/// current domain.  If an assembly has already been compiled and is not out of date, then it will be loaded and
 		/// no compilation is necessary.
 		/// </summary>
-		/// <param name="OutputAssemblyPath">Full path to the assembly to be created</param>
-		/// <param name="SourceFileNames">List of source file name</param>
-		/// <param name="Logger">Logger for output</param>
-		/// <param name="ReferencedAssembies"></param>
-		/// <param name="PreprocessorDefines"></param>
-		/// <param name="DoNotCompile"></param>
-		/// <param name="ForceCompile"></param>
-		/// <param name="TreatWarningsAsErrors"></param>
+		/// <param name="outputAssemblyPath">Full path to the assembly to be created</param>
+		/// <param name="sourceFileNames">List of source file name</param>
+		/// <param name="logger">Logger for output</param>
+		/// <param name="referencedAssembies"></param>
+		/// <param name="preprocessorDefines"></param>
+		/// <param name="doNotCompile"></param>
+		/// <param name="forceCompile"></param>
+		/// <param name="treatWarningsAsErrors"></param>
 		/// <returns>The assembly that was loaded</returns>
-		public static Assembly? CompileAndLoadAssembly(FileReference OutputAssemblyPath, IEnumerable<FileReference> SourceFileNames, ILogger Logger, IEnumerable<string>? ReferencedAssembies = null, IEnumerable<string>? PreprocessorDefines = null, bool DoNotCompile = false, bool ForceCompile = false, bool TreatWarningsAsErrors = false)
+		public static Assembly? CompileAndLoadAssembly(FileReference outputAssemblyPath, IEnumerable<FileReference> sourceFileNames, ILogger logger, IEnumerable<string>? referencedAssembies = null, IEnumerable<string>? preprocessorDefines = null, bool doNotCompile = false, bool forceCompile = false, bool treatWarningsAsErrors = false)
 		{
-			return CompileAndLoadAssemblyAsync(OutputAssemblyPath, SourceFileNames, Logger, ReferencedAssembies, PreprocessorDefines, DoNotCompile, ForceCompile, TreatWarningsAsErrors).Result;
+			return CompileAndLoadAssemblyAsync(outputAssemblyPath, sourceFileNames, logger, referencedAssembies, preprocessorDefines, doNotCompile, forceCompile, treatWarningsAsErrors).Result;
 		}
 
 		private static string FormatVersionNumber(ReadOnlyBuildVersion version) => $"{version.MajorVersion}.{version.MinorVersion}.{version.PatchVersion}";

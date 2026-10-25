@@ -13,21 +13,21 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// 
 		/// </summary>
-		/// <param name="SourceFile"></param>
-		/// <param name="TargetFile"></param>
-		/// <param name="Logger">Logger for output</param>
-		public static void StripSymbols(FileReference SourceFile, FileReference TargetFile, ILogger Logger)
+		/// <param name="sourceFile"></param>
+		/// <param name="targetFile"></param>
+		/// <param name="logger">Logger for output</param>
+		public static void StripSymbols(FileReference sourceFile, FileReference targetFile, ILogger logger)
 		{
 			LinuxPlatformSDK? linuxSDK = UEBuildPlatformSDK.GetSDKForPlatform("Linux") as LinuxPlatformSDK;
 
 			if (linuxSDK == null)
 			{
-				linuxSDK = new LinuxPlatformSDK(Logger);
+				linuxSDK = new LinuxPlatformSDK(logger);
 				UEBuildPlatformSDK.RegisterSDKForPlatform(linuxSDK, "Linux", true);
 			}
 
-			LinuxToolChain toolChain = new(LinuxPlatform.DefaultHostArchitecture, linuxSDK, ClangToolChainOptions.None, Logger);
-			toolChain.StripSymbols(SourceFile, TargetFile, Logger);
+			LinuxToolChain toolChain = new(LinuxPlatform.DefaultHostArchitecture, linuxSDK, ClangToolChainOptions.None, logger);
+			toolChain.StripSymbols(sourceFile, targetFile, logger);
 		}
 	}
 }

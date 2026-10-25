@@ -54,11 +54,11 @@ namespace UnrealBuildTool
 			public Dictionary<CustomInstallActionType, InstallCommand> Commands;
 
 			/// read the given config key and return the actions
-			public static IEnumerable<CustomInstallAction> GetFromConfig(ConfigHierarchy EngineIni, string IniSection)
+			public static IEnumerable<CustomInstallAction> GetFromConfig(ConfigHierarchy engineIni, string iniSection)
 			{
 				List<CustomInstallAction> customInstallActions = [];
 
-				if (EngineIni!.TryGetValuesGeneric(IniSection, "CustomInstallActions", out CustomInstallAction[]? customInstallActionsArray) && customInstallActionsArray != null)
+				if (engineIni!.TryGetValuesGeneric(iniSection, "CustomInstallActions", out CustomInstallAction[]? customInstallActionsArray) && customInstallActionsArray != null)
 				{
 					// set the default target folder
 					for (int i = 0; i < customInstallActionsArray.Length; i++)
@@ -77,7 +77,7 @@ namespace UnrealBuildTool
 				}
 
 				// inject the GameInput dependency if requested
-				if (EngineIni.GetBool(IniSection, "bAlwaysIncludeGameInputDependency", out bool alwaysIncludeGameInputDependency) && alwaysIncludeGameInputDependency)
+				if (engineIni.GetBool(iniSection, "bAlwaysIncludeGameInputDependency", out bool alwaysIncludeGameInputDependency) && alwaysIncludeGameInputDependency)
 				{
 					DirectoryReference gameInputRedistDir = DirectoryReference.Combine(UnrealBuildBase.Unreal.EngineDirectory, @"Extras\Redist\en-us\");
 					FileReference gameInputRedist = FileReference.Combine(gameInputRedistDir, "GameInputRedist.msi");
@@ -114,9 +114,9 @@ namespace UnrealBuildTool
 			}
 
 			/// the target root folder for staging custom install actions, relative to the package root
-			public static string GetTargetRootFolder(ConfigHierarchy EngineIni, string IniSection)
+			public static string GetTargetRootFolder(ConfigHierarchy engineIni, string iniSection)
 			{
-				if (EngineIni.TryGetValue(IniSection, "CustomInstallStagingRoot", out string? targetRootFolder ) && !String.IsNullOrEmpty(targetRootFolder))
+				if (engineIni.TryGetValue(iniSection, "CustomInstallStagingRoot", out string? targetRootFolder ) && !String.IsNullOrEmpty(targetRootFolder))
 				{
 					return targetRootFolder;
 				}

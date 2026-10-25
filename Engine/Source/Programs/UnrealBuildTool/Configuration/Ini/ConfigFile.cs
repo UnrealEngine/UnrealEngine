@@ -61,26 +61,26 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Constructor.
 		/// </summary>
-		/// <param name="Action">Action to take when merging this key/value pair with an existing value</param>
-		/// <param name="Key">Name of the key to modify</param>
-		/// <param name="Value">Value to assign</param>
-		public ConfigLine(ConfigLineAction Action, string Key, string Value)
+		/// <param name="action">Action to take when merging this key/value pair with an existing value</param>
+		/// <param name="key">Name of the key to modify</param>
+		/// <param name="value">Value to assign</param>
+		public ConfigLine(ConfigLineAction action, string key, string value)
 		{
-			this.Action = Action;
-			this.Key = Key;
-			this.Value = Value;
+			Action = action;
+			Key = key;
+			Value = value;
 		}
 
 		/// <summary>
 		/// Constructor.
 		/// </summary>
-		/// <param name="Action">Action to take when merging this key/value pair with an existing value</param>
-		/// <param name="Key">Name of the key to modify</param>
-		/// <param name="Value">Value to assign</param>
-		/// <param name="ShouldPreserveValueQuotations">Whether to preserve enclosing quotations around <see cref="Value"/></param>
-		public ConfigLine(ConfigLineAction Action, string Key, string Value, bool ShouldPreserveValueQuotations) : this(Action, Key, Value)
+		/// <param name="action">Action to take when merging this key/value pair with an existing value</param>
+		/// <param name="key">Name of the key to modify</param>
+		/// <param name="value">Value to assign</param>
+		/// <param name="shouldPreserveValueQuotations">Whether to preserve enclosing quotations around <see cref="Value"/></param>
+		public ConfigLine(ConfigLineAction action, string key, string value, bool shouldPreserveValueQuotations) : this(action, key, value)
 		{
-			_shouldPreserveValueQuotations = ShouldPreserveValueQuotations;
+			_shouldPreserveValueQuotations = shouldPreserveValueQuotations;
 		}
 
 		/// <summary>
@@ -112,29 +112,29 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Construct an empty config section with the given name
 		/// </summary>
-		/// <param name="Name">Name of the config section</param>
-		public ConfigFileSection(string Name)
+		/// <param name="name">Name of the config section</param>
+		public ConfigFileSection(string name)
 		{
-			this.Name = Name;
+			Name = name;
 		}
 
 		/// <summary>
 		/// try to get a line using it's name, if the line doesn't exist returns false
 		/// </summary>
-		/// <param name="Name">Name of the line you want to get</param>
-		/// <param name="OutLine">The result of the operation</param>
+		/// <param name="name">Name of the line you want to get</param>
+		/// <param name="outLine">The result of the operation</param>
 		/// <returns>return true if the line is retrieved return false and null OutLine if Name isn't found in this section</returns>
-		public bool TryGetLine(string Name, [NotNullWhen(true)] out ConfigLine? OutLine)
+		public bool TryGetLine(string name, [NotNullWhen(true)] out ConfigLine? outLine)
 		{
 			foreach (ConfigLine line in Lines)
 			{
-				if (line.Key.Equals(Name, StringComparison.Ordinal))
+				if (line.Key.Equals(name, StringComparison.Ordinal))
 				{
-					OutLine = line;
+					outLine = line;
 					return true;
 				}
 			}
-			OutLine = null;
+			outLine = null;
 			return false;
 		}
 	}
@@ -225,19 +225,19 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Constructs a new, empty config file
 		/// </summary>
-		/// <param name="DefaultAction">The default action to take when encountering arrays without a '+' prefix</param>
-		public ConfigFile(ConfigLineAction DefaultAction = ConfigLineAction.Set)
+		/// <param name="defaultAction">The default action to take when encountering arrays without a '+' prefix</param>
+		public ConfigFile(ConfigLineAction defaultAction = ConfigLineAction.Set)
 		{
 		}
 
 		/// <summary>
 		/// Reads config data from the given file.
 		/// </summary>
-		/// <param name="Location">File to read from</param>
-		/// <param name="DefaultAction">The default action to take when encountering arrays without a '+' prefix</param>
-		public ConfigFile(FileReference Location, ConfigLineAction DefaultAction = ConfigLineAction.Set)
+		/// <param name="location">File to read from</param>
+		/// <param name="defaultAction">The default action to take when encountering arrays without a '+' prefix</param>
+		public ConfigFile(FileReference location, ConfigLineAction defaultAction = ConfigLineAction.Set)
 		{
-			ReadIntoSections(Location, _sections, DefaultAction);
+			ReadIntoSections(location, _sections, defaultAction);
 		}
 
 		private static void ReadIntoSections(FileReference location, Dictionary<string, ConfigFileSection> sections, ConfigLineAction defaultAction)
@@ -332,13 +332,13 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Reads config data from the given string.
 		/// </summary>
-		/// <param name="IniText">Single line string of config settings in the format [Section1]:Key1=Value1,[Section2]:Key2=Value2</param>
-		/// <param name="DefaultAction">The default action to take when encountering arrays without a '+' prefix</param>
-		public ConfigFile(string IniText, ConfigLineAction DefaultAction = ConfigLineAction.Set)
+		/// <param name="iniText">Single line string of config settings in the format [Section1]:Key1=Value1,[Section2]:Key2=Value2</param>
+		/// <param name="defaultAction">The default action to take when encountering arrays without a '+' prefix</param>
+		public ConfigFile(string iniText, ConfigLineAction defaultAction = ConfigLineAction.Set)
 		{
 
 			// Break into individual settings of the form [Section]:Key=Value
-			string[] settingLines = IniText.Split([',']);
+			string[] settingLines = iniText.Split([',']);
 			Dictionary<string, string>? currentRemap;
 			foreach (string setting in settingLines)
 			{
@@ -359,7 +359,7 @@ namespace UnrealBuildTool
 					if (currentSection != null)
 					{
 						string iniKeyValue = setting.Substring(setting.IndexOf(':', StringComparison.Ordinal) + 1);
-						TryAddConfigLine(currentSection, currentRemap, "unknown source file", iniKeyValue, 0, iniKeyValue.Length, DefaultAction, _sections);
+						TryAddConfigLine(currentSection, currentRemap, "unknown source file", iniKeyValue, 0, iniKeyValue.Length, defaultAction, _sections);
 					}
 				}
 			}
@@ -482,15 +482,15 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Tries to get a config section by name, or creates one if it doesn't exist
 		/// </summary>
-		/// <param name="SectionName">Name of the section to look for</param>
+		/// <param name="sectionName">Name of the section to look for</param>
 		/// <returns>The config section</returns>
-		public ConfigFileSection FindOrAddSection(string SectionName)
+		public ConfigFileSection FindOrAddSection(string sectionName)
 		{
 			ConfigFileSection? section;
-			if (!_sections.TryGetValue(SectionName, out section))
+			if (!_sections.TryGetValue(sectionName, out section))
 			{
-				section = new ConfigFileSection(SectionName);
-				_sections.Add(SectionName, section);
+				section = new ConfigFileSection(sectionName);
+				_sections.Add(sectionName, section);
 			}
 			return section;
 		}
@@ -498,21 +498,21 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Tries to get a config section by name
 		/// </summary>
-		/// <param name="SectionName">Name of the section to look for</param>
-		/// <param name="RawSection">On success, the config section that was found</param>
+		/// <param name="sectionName">Name of the section to look for</param>
+		/// <param name="rawSection">On success, the config section that was found</param>
 		/// <returns>True if the section was found, false otherwise</returns>
-		public bool TryGetSection(string SectionName, [NotNullWhen(true)] out ConfigFileSection? RawSection)
+		public bool TryGetSection(string sectionName, [NotNullWhen(true)] out ConfigFileSection? rawSection)
 		{
-			return _sections.TryGetValue(SectionName, out RawSection);
+			return _sections.TryGetValue(sectionName, out rawSection);
 		}
 
 		/// <summary>
 		/// Write the config file out to the given location. Useful for debugging.
 		/// </summary>
-		/// <param name="Location">The file to write</param>
-		public void Write(FileReference Location)
+		/// <param name="location">The file to write</param>
+		public void Write(FileReference location)
 		{
-			using (StreamWriter writer = new(Location.FullName))
+			using (StreamWriter writer = new(location.FullName))
 			{
 				foreach (ConfigFileSection section in _sections.Values)
 				{

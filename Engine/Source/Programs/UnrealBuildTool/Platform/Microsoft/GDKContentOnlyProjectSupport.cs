@@ -78,33 +78,33 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Stores the path to the content-only debug project in the target receipt
 		/// </summary>
-		public static bool ModifyTargetReceipt(ReadOnlyTargetRules Target, TargetReceipt Receipt, ILogger Logger)
+		public static bool ModifyTargetReceipt(ReadOnlyTargetRules target, TargetReceipt receipt, ILogger logger)
 		{
-			string? projectFileName = GetProjectFileFromTargetInternal(Target, Logger);
+			string? projectFileName = GetProjectFileFromTargetInternal(target, logger);
 			if (projectFileName == null)
 			{
 				return false;
 			}
 
 			// add the receipt property
-			Receipt.AdditionalProperties.Add(new ReceiptProperty("ContentOnlyDebugProject", projectFileName));
-			Logger.LogInformation("*** GDK F5 debugging for content-only projects is enabled via ContentOnlyDebugProject. Using project {ProjectFileName} ***", projectFileName);
+			receipt.AdditionalProperties.Add(new ReceiptProperty("ContentOnlyDebugProject", projectFileName));
+			logger.LogInformation("*** GDK F5 debugging for content-only projects is enabled via ContentOnlyDebugProject. Using project {ProjectFileName} ***", projectFileName);
 			return true;
 		}
 
 		/// <summary>
 		/// Retrieves the path to the project from the given target receipt
 		/// </summary>
-		public static FileReference? GetProjectFileFromTargetReceipt(TargetReceipt Receipt, ILogger Logger)
+		public static FileReference? GetProjectFileFromTargetReceipt(TargetReceipt receipt, ILogger logger)
 		{
-			FileReference? projectFile = Receipt.ProjectFile;
+			FileReference? projectFile = receipt.ProjectFile;
 
 			// No project file was specified - this might be the UE5 project & someone wants to F5 debug it.
 			// We need to know the project so the MicrosoftGame.config can be generated with the correct package data
-			if (projectFile == null && Receipt.TargetType != TargetType.Program && Environment.CommandLine.Contains("-frommsbuild", StringComparison.OrdinalIgnoreCase))
+			if (projectFile == null && receipt.TargetType != TargetType.Program && Environment.CommandLine.Contains("-frommsbuild", StringComparison.OrdinalIgnoreCase))
 			{
-				string? projectFilePath = Receipt.AdditionalProperties.FirstOrDefault(x => x.Name == "ContentOnlyDebugProject")?.Value;
-				projectFile = GetVerifiedProjectFile(projectFilePath, Logger, true);
+				string? projectFilePath = receipt.AdditionalProperties.FirstOrDefault(x => x.Name == "ContentOnlyDebugProject")?.Value;
+				projectFile = GetVerifiedProjectFile(projectFilePath, logger, true);
 				if (projectFile == null)
 				{
 					return null;
@@ -164,24 +164,24 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Retrieves the path to the project from the given target
 		/// </summary>
-		public static FileReference? GetProjectFileFromTarget(ReadOnlyTargetRules Target, ILogger Logger, bool bUseLog = true)
+		public static FileReference? GetProjectFileFromTarget(ReadOnlyTargetRules target, ILogger logger, bool useLog = true)
 		{
-			FileReference? projectFile = Target.ProjectFile;
+			FileReference? projectFile = target.ProjectFile;
 
 			// No project file was specified - this might be the UE5 project & someone wants to F5 debug it.
 			// We need to know the project so the MicrosoftGame.config can be generated with the correct package data
-			if (projectFile == null && Target.Type != TargetType.Program && Environment.CommandLine.Contains("-frommsbuild", StringComparison.OrdinalIgnoreCase))
+			if (projectFile == null && target.Type != TargetType.Program && Environment.CommandLine.Contains("-frommsbuild", StringComparison.OrdinalIgnoreCase))
 			{
-				string? projectFilePath = GetProjectFileFromTargetInternal(Target, Logger);
-				projectFile = GetVerifiedProjectFile(projectFilePath, Logger, bUseLog);
+				string? projectFilePath = GetProjectFileFromTargetInternal(target, logger);
+				projectFile = GetVerifiedProjectFile(projectFilePath, logger, useLog);
 				if (projectFile == null)
 				{
 					return null;
 				}
 
-				if (bUseLog)
+				if (useLog)
 				{
-					Logger.LogInformation("*** GDK F5 debugging for content-only projects is enabled via ContentOnlyDebugProject. Using project {ProjectFileName} ***", projectFilePath);
+					logger.LogInformation("*** GDK F5 debugging for content-only projects is enabled via ContentOnlyDebugProject. Using project {ProjectFileName} ***", projectFilePath);
 				}
 			}
 

@@ -10,7 +10,7 @@ namespace UnrealBuildTool
 {
 	class MacToolChainSettings : AppleToolChainSettings
 	{
-		public override string GetTargetVersionForTargetType(TargetType Type) => ((ApplePlatformSDK)UEBuildPlatformSDK.GetSDKForPlatform("Mac")!).GetBuildTargetVersion(Type);
+		public override string GetTargetVersionForTargetType(TargetType type) => ((ApplePlatformSDK)UEBuildPlatformSDK.GetSDKForPlatform("Mac")!).GetBuildTargetVersion(type);
 
 		/// <summary>
 		/// Which version of the Mac OS X to allow at run time

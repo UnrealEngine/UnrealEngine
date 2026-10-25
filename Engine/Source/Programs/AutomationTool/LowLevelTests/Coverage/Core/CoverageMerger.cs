@@ -61,7 +61,7 @@ namespace LowLevelTests.Coverage.Core
 		{
 			try
 			{
-				EpicGames.Core.FileReference ReceiptPath = TargetReceipt.GetDefaultPath(Unreal.EngineDirectory, TargetName, Platform, Configuration, BuildArchitectures: null);
+				EpicGames.Core.FileReference ReceiptPath = TargetReceipt.GetDefaultPath(Unreal.EngineDirectory, TargetName, Platform, Configuration, buildArchitectures: null);
 				if (!EpicGames.Core.FileReference.Exists(ReceiptPath))
 				{
 					Log.Info("No target receipt at {0} for {1}; compiler version unknown.", ReceiptPath, TargetName);

@@ -44,11 +44,11 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Constructs the module map with the given changelist
 		/// </summary>
-		/// <param name="InBuildId">The unique build id</param>
+		/// <param name="inBuildId">The unique build id</param>
 		[SetsRequiredMembers]
-		public ModuleManifest(string InBuildId)
+		public ModuleManifest(string inBuildId)
 		{
-			BuildId = InBuildId;
+			BuildId = inBuildId;
 		}
 
 		[JsonConstructor]
@@ -59,10 +59,10 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Merge another manifest into this one
 		/// </summary>
-		/// <param name="Other">The manifest to merge in</param>
-		public void Include(ModuleManifest Other)
+		/// <param name="other">The manifest to merge in</param>
+		public void Include(ModuleManifest other)
 		{
-			foreach (KeyValuePair<string, string> pair in Other.ModuleNameToFileName)
+			foreach (KeyValuePair<string, string> pair in other.ModuleNameToFileName)
 			{
 				if (!ModuleNameToFileName.ContainsKey(pair.Key))
 				{
@@ -74,22 +74,22 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Gets the standard path for an manifest
 		/// </summary>
-		/// <param name="AppName">The modular app name being built</param>
-		/// <param name="Configuration">The target configuration</param>
-		/// <param name="Platform">The target platform</param>
-		/// <param name="BuildArchitectures">The architecture of the target platform</param>
-		/// <param name="bIsGameDirectory"></param>
+		/// <param name="appName">The modular app name being built</param>
+		/// <param name="configuration">The target configuration</param>
+		/// <param name="platform">The target platform</param>
+		/// <param name="buildArchitectures">The architecture of the target platform</param>
+		/// <param name="isGameDirectory"></param>
 		/// <returns>Filename for the app receipt</returns>
-		public static string GetStandardFileName(string AppName, UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration, UnrealArchitectures BuildArchitectures, bool bIsGameDirectory)
+		public static string GetStandardFileName(string appName, UnrealTargetPlatform platform, UnrealTargetConfiguration configuration, UnrealArchitectures buildArchitectures, bool isGameDirectory)
 		{
-			string baseName = AppName;
-			if (Configuration != UnrealTargetConfiguration.Development && !(Configuration == UnrealTargetConfiguration.DebugGame && !bIsGameDirectory))
+			string baseName = appName;
+			if (configuration != UnrealTargetConfiguration.Development && !(configuration == UnrealTargetConfiguration.DebugGame && !isGameDirectory))
 			{
-				baseName += String.Format("-{0}-{1}", Platform.ToString(), Configuration.ToString());
+				baseName += String.Format("-{0}-{1}", platform.ToString(), configuration.ToString());
 			}
-			if (UnrealArchitectureConfig.ForPlatform(Platform).RequiresArchitectureFilenames(BuildArchitectures))
+			if (UnrealArchitectureConfig.ForPlatform(platform).RequiresArchitectureFilenames(buildArchitectures))
 			{
-				baseName += BuildArchitectures.ToString();
+				baseName += buildArchitectures.ToString();
 			}
 			return String.Format("{0}.modules", baseName);
 		}
@@ -97,11 +97,11 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Read an app receipt from disk
 		/// </summary>
-		/// <param name="FileName">Filename to read from</param>
+		/// <param name="fileName">Filename to read from</param>
 		/// <returns>The receipt that was read</returns>
-		public static ModuleManifest Read(FileReference FileName)
+		public static ModuleManifest Read(FileReference fileName)
 		{
-			JsonObject jsonObject = JsonObject.Read(FileName);
+			JsonObject jsonObject = JsonObject.Read(fileName);
 
 			ModuleManifest receipt = new(jsonObject.GetStringField("BuildId"));
 
@@ -126,24 +126,24 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Tries to read a receipt from disk.
 		/// </summary>
-		/// <param name="FileName">The filename that was read</param>
-		/// <param name="Result">If successful, the receipt that was read. Null otherwise.</param>
+		/// <param name="fileName">The filename that was read</param>
+		/// <param name="result">If successful, the receipt that was read. Null otherwise.</param>
 		/// <returns>True if the file was read succesfully.</returns>
-		public static bool TryRead(FileReference FileName, [NotNullWhen(true)] out ModuleManifest? Result)
+		public static bool TryRead(FileReference fileName, [NotNullWhen(true)] out ModuleManifest? result)
 		{
-			if (!FileReference.Exists(FileName))
+			if (!FileReference.Exists(fileName))
 			{
-				Result = null;
+				result = null;
 				return false;
 			}
 			try
 			{
-				Result = Read(FileName);
+				result = Read(fileName);
 				return true;
 			}
 			catch (Exception)
 			{
-				Result = null;
+				result = null;
 				return false;
 			}
 		}
@@ -151,11 +151,11 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Write the receipt to disk.
 		/// </summary>
-		/// <param name="FileName">The file to write to</param>
-		public void Write(FileReference FileName)
+		/// <param name="fileName">The file to write to</param>
+		public void Write(FileReference fileName)
 		{
-			DirectoryReference.CreateDirectory(FileName.Directory);
-			using (StreamWriter writer = new(FileName.FullName))
+			DirectoryReference.CreateDirectory(fileName.Directory);
+			using (StreamWriter writer = new(fileName.FullName))
 			{
 				Write(writer);
 			}
@@ -164,10 +164,10 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Write the receipt to disk.
 		/// </summary>
-		/// <param name="Writer">The writer to output to</param>
-		public void Write(TextWriter Writer)
+		/// <param name="writer">The writer to output to</param>
+		public void Write(TextWriter writer)
 		{
-			using (JsonWriter outputWriter = new(Writer, true))
+			using (JsonWriter outputWriter = new(writer, true))
 			{
 				outputWriter.WriteObjectStart();
 				outputWriter.WriteValue("BuildId", BuildId);

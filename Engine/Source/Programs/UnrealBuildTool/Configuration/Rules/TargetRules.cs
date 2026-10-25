@@ -3339,7 +3339,7 @@ namespace UnrealBuildTool
 
 			// Create the target rules for it
 			// we need to validate the target, but we don't care about SDK versions at all
-			TargetRules baseRules = rulesAssembly.CreateTargetRules(baseTargetName, thisRules.Platform, thisRules.Configuration, thisRules.Architectures, null, arguments, Logger, IntermediateEnvironment: thisRules.IntermediateEnvironment, ValidationOptions: TargetRulesValidationOptions.ValidateTargetOnly);
+			TargetRules baseRules = rulesAssembly.CreateTargetRules(baseTargetName, thisRules.Platform, thisRules.Configuration, thisRules.Architectures, null, arguments, Logger, intermediateEnvironment: thisRules.IntermediateEnvironment, validationOptions: TargetRulesValidationOptions.ValidateTargetOnly);
 
 			// Get all the configurable objects
 			object[] baseObjects = [.. baseRules.GetConfigurableObjects()];

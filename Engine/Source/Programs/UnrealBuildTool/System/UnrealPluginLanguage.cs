@@ -929,12 +929,12 @@ namespace UnrealBuildTool
 		}
 
 		[return: NotNullIfNotNull(nameof(fallback))]
-		private string? GetAttribute(UPLContext context, XElement node, string attributeName, bool expand = true, bool bRequired = true, string? fallback = null)
+		private string? GetAttribute(UPLContext context, XElement node, string attributeName, bool expand = true, bool required = true, string? fallback = null)
 		{
 			XAttribute? attribute = node.Attribute(attributeName);
 			if (attribute == null)
 			{
-				if (bRequired)
+				if (required)
 				{
 					_logger.LogWarning("\nMissing attribute '{Attribute}' in '{Node}' (skipping instruction)", attributeName, TraceNodeString(context, node));
 				}
@@ -945,12 +945,12 @@ namespace UnrealBuildTool
 		}
 
 		[return: NotNullIfNotNull(nameof(fallback))]
-		private string? GetAttributeWithNamespace(UPLContext context, XElement node, XNamespace xmlNamespace, string attributeName, bool expand = true, bool bRequired = true, string? fallback = null)
+		private string? GetAttributeWithNamespace(UPLContext context, XElement node, XNamespace xmlNamespace, string attributeName, bool expand = true, bool required = true, string? fallback = null)
 		{
 			XAttribute? attribute = node.Attribute(xmlNamespace + attributeName);
 			if (attribute == null)
 			{
-				if (bRequired)
+				if (required)
 				{
 					_logger.LogWarning("\nMissing attribute '{Attribute}' in '{Node}' (skipping instruction)", attributeName, TraceNodeString(context, node));
 				}
@@ -3459,7 +3459,7 @@ namespace UnrealBuildTool
 		static IEnumerable<FileReference> EnumerateConfigFileLocations(UnrealTargetPlatform platform, string baseIniName, DirectoryReference? projectDirectory)
 		{
 			ConfigHierarchyType type = Enum.Parse<ConfigHierarchyType>(baseIniName, ignoreCase: true);
-			return ConfigHierarchy.EnumerateConfigFileLocations(type, projectDirectory, platform, CustomConfig: String.Empty, IncludePluginsForTargetType: null);
+			return ConfigHierarchy.EnumerateConfigFileLocations(type, projectDirectory, platform, customConfig: String.Empty, includePluginsForTargetType: null);
 		}
 	}
 }

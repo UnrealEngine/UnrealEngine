@@ -36,20 +36,20 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Is the current project using modern xcode?
 		/// </summary>
-		/// <param name="ProjectFile"></param>
+		/// <param name="projectFile"></param>
 		/// <returns></returns>
 		[Obsolete("Deprecated in UE5.8. Use !CreatingAppOnWindows")]
-		public static bool UseModernXcode(FileReference? ProjectFile)
+		public static bool UseModernXcode(FileReference? projectFile)
 		{
-			return !CreatingAppOnWindows(ProjectFile);
+			return !CreatingAppOnWindows(projectFile);
 		}
 
 		/// <summary>
 		/// Is the current project being built in Apple on Windows mode?
 		/// </summary>
-		/// <param name="ProjectFile"></param>
+		/// <param name="projectFile"></param>
 		/// <returns></returns>
-		public static bool CreatingAppOnWindows(FileReference? ProjectFile)
+		public static bool CreatingAppOnWindows(FileReference? projectFile)
 		{
 			if (OperatingSystem.IsWindows())
 			{
@@ -64,92 +64,92 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Get the given project's Swift settings
 		/// </summary>
-		/// <param name="ProjectFile"></param>
-		/// <param name="TargetType"></param>
-		/// <param name="Platform"></param>
-		/// <param name="bUseSwiftUIMain"></param>
-		/// <param name="bCreateBridgingHeader"></param>
-		public static void GetSwiftIntegrationSettings(FileReference? ProjectFile, TargetType TargetType, UnrealTargetPlatform Platform, out bool bUseSwiftUIMain, out bool bCreateBridgingHeader)
+		/// <param name="projectFile"></param>
+		/// <param name="targetType"></param>
+		/// <param name="platform"></param>
+		/// <param name="useSwiftUIMain"></param>
+		/// <param name="createBridgingHeader"></param>
+		public static void GetSwiftIntegrationSettings(FileReference? projectFile, TargetType targetType, UnrealTargetPlatform platform, out bool useSwiftUIMain, out bool createBridgingHeader)
 		{
-			if (TargetType == TargetType.Editor)
+			if (targetType == TargetType.Editor)
 			{
-				bUseSwiftUIMain = false;
+				useSwiftUIMain = false;
 			}
 			else
 			{
-				ConfigHierarchy ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, ProjectFile?.Directory, Platform);
-				ini.TryGetValue("/Script/MacTargetPlatform.XcodeProjectSettings", "bUseSwiftUIMain", out bUseSwiftUIMain);
+				ConfigHierarchy ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, projectFile?.Directory, platform);
+				ini.TryGetValue("/Script/MacTargetPlatform.XcodeProjectSettings", "bUseSwiftUIMain", out useSwiftUIMain);
 			}
 			// for now always create bridging headers (which let's cpp call into swift)
-			bCreateBridgingHeader = true;
+			createBridgingHeader = true;
 		}
 
 		/// <summary>
 		///  This is a FilePath from UE settings, like /Game/Foo/Bar.txt
 		/// </summary>
-		/// <param name="ProductDirectory">Directory to use for /Game paths</param>
-		/// <param name="FilePath"></param>
+		/// <param name="productDirectory">Directory to use for /Game paths</param>
+		/// <param name="filePath"></param>
 		/// <returns></returns>
-		public static FileReference ConvertFilePath(DirectoryReference? ProductDirectory, string FilePath)
+		public static FileReference ConvertFilePath(DirectoryReference? productDirectory, string filePath)
 		{
 			// for FilePath params, pull the path out of the struct
-			if (FilePath.StartsWith("(FilePath=", StringComparison.OrdinalIgnoreCase))
+			if (filePath.StartsWith("(FilePath=", StringComparison.OrdinalIgnoreCase))
 			{
-				string? readPath = ConfigHierarchy.GetStructEntry(FilePath, "FilePath", false);
+				string? readPath = ConfigHierarchy.GetStructEntry(filePath, "FilePath", false);
 				if (readPath == null)
 				{
 					throw new Exception(" Failed to read file path from config");
 				}
 	
-				FilePath = readPath;
+				filePath = readPath;
 			}
 
-			if (FilePath.StartsWith("/Engine/", StringComparison.OrdinalIgnoreCase))
+			if (filePath.StartsWith("/Engine/", StringComparison.OrdinalIgnoreCase))
 			{
-				return FileReference.Combine(Unreal.EngineDirectory, FilePath.Substring(8));
+				return FileReference.Combine(Unreal.EngineDirectory, filePath.Substring(8));
 			}
-			else if (ProductDirectory != null && FilePath.StartsWith("/Game/", StringComparison.OrdinalIgnoreCase))
+			else if (productDirectory != null && filePath.StartsWith("/Game/", StringComparison.OrdinalIgnoreCase))
 			{
-				return FileReference.Combine(ProductDirectory, FilePath.Substring(6));
+				return FileReference.Combine(productDirectory, filePath.Substring(6));
 			}
-			else if (FilePath.StartsWith('/'))
+			else if (filePath.StartsWith('/'))
 			{
 				// Absolute path
-				return new FileReference(FilePath);
+				return new FileReference(filePath);
 			}
 			else
 			{
 				// UE-193103, using the file selector in UE will set the path relative to /Engine/Binaries/Mac
-				return FileReference.Combine(Unreal.EngineDirectory, "Binaries", "Mac", FilePath);
+				return FileReference.Combine(Unreal.EngineDirectory, "Binaries", "Mac", filePath);
 			}
 		}
 
 		/// <summary>
 		/// Convert UnrealTargetPlatform to the platform that Xcode uses for -destination
 		/// </summary>
-		/// <param name="Platform"></param>
-		/// <param name="Architectures">The architecture we are targeting (really, this is for Simulators)</param>
+		/// <param name="platform"></param>
+		/// <param name="architectures">The architecture we are targeting (really, this is for Simulators)</param>
 		/// <returns></returns>
-		public static string GetDestinationPlatform(UnrealTargetPlatform Platform, UnrealArchitectures Architectures)
+		public static string GetDestinationPlatform(UnrealTargetPlatform platform, UnrealArchitectures architectures)
 		{
-			if (Platform == UnrealTargetPlatform.Mac)
+			if (platform == UnrealTargetPlatform.Mac)
 			{
 				return "macOS";
 			}
-			else if (Platform == UnrealTargetPlatform.IOS)
+			else if (platform == UnrealTargetPlatform.IOS)
 			{
-				return Architectures.SingleArchitecture == UnrealArch.IOSSimulator ? "iOS Simulator" : "iOS";
+				return architectures.SingleArchitecture == UnrealArch.IOSSimulator ? "iOS Simulator" : "iOS";
 			}
-			else if (Platform == UnrealTargetPlatform.TVOS)
+			else if (platform == UnrealTargetPlatform.TVOS)
 			{
-				return Architectures.SingleArchitecture == UnrealArch.TVOSSimulator ? "tvOS Simulator" : "tvOS";
+				return architectures.SingleArchitecture == UnrealArch.TVOSSimulator ? "tvOS Simulator" : "tvOS";
 			}
-			else if (Platform == UnrealTargetPlatform.VisionOS)
+			else if (platform == UnrealTargetPlatform.VisionOS)
 			{
-				return Architectures.SingleArchitecture == UnrealArch.IOSSimulator ? "visionOS Simulator" : "visionOS";
+				return architectures.SingleArchitecture == UnrealArch.IOSSimulator ? "visionOS Simulator" : "visionOS";
 			}
 
-			throw new BuildException($"Unknown plaform {Platform}");
+			throw new BuildException($"Unknown plaform {platform}");
 		}
 
 		/// <summary>
@@ -182,16 +182,16 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Gets the AppStoreConnect auth options for a given project. Will return empty string if the project isn't set up to use ASC
 		/// </summary>
-		/// <param name="ProjectFile"></param>
+		/// <param name="projectFile"></param>
 		/// <returns></returns>
-		public static string GetXcodeBuildAuthOptions(FileReference? ProjectFile)
+		public static string GetXcodeBuildAuthOptions(FileReference? projectFile)
 		{
 			string options = "";
 			
 			// handle AppStore Connect settings
 			bool useAppStoreConnect;
 		
-			ConfigHierarchy sharedPlatformIni = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, ProjectFile?.Directory, UnrealTargetPlatform.Mac);
+			ConfigHierarchy sharedPlatformIni = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, projectFile?.Directory, UnrealTargetPlatform.Mac);
 			sharedPlatformIni.TryGetValue("/Script/MacTargetPlatform.XcodeProjectSettings", "bUseAppStoreConnect", out useAppStoreConnect);
 			if (useAppStoreConnect)
 			{
@@ -200,7 +200,7 @@ namespace UnrealBuildTool
 					sharedPlatformIni.TryGetValue("/Script/MacTargetPlatform.XcodeProjectSettings", "AppStoreConnectKeyID", out keyID) &&
 					sharedPlatformIni.TryGetValue("/Script/MacTargetPlatform.XcodeProjectSettings", "AppStoreConnectKeyPath", out keyPath))
 				{
-					FileReference keyFile = ConvertFilePath(ProjectFile?.Directory, keyPath);
+					FileReference keyFile = ConvertFilePath(projectFile?.Directory, keyPath);
 					options += $" -authenticationKeyIssuerID {issuerID}";
 					options += $" -authenticationKeyID {keyID}";
 					options += $" -authenticationKeyPath \"{keyFile}\"";
@@ -213,23 +213,23 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Generates a stub xcode project for the given project/platform/target combo, then builds or archives it
 		/// </summary>
-		/// <param name="ProjectFile">Project to build</param>
-		/// <param name="Platform">Platform to build</param>
-		/// <param name="Architectures">The architecture we are targeting (really, this is for Simulator to pass in the -destination field)</param>
-		/// <param name="Configuration">Configuration to build</param>
-		/// <param name="TargetName">Target to build</param>
-		/// <param name="BuildMode">Sets an envvar used inside the xcode project to control certain features</param>
-		/// <param name="Logger"></param>
-		/// <param name="ExtraOptions">Any extra options to pass to xcodebuild</param>
-		/// <param name="bForceDummySigning">If true, force signing with the - identity</param>
-		/// <param name="DestinationIds">Optional list of devices to target, mainly for adding to provision if needed</param>
+		/// <param name="projectFile">Project to build</param>
+		/// <param name="platform">Platform to build</param>
+		/// <param name="architectures">The architecture we are targeting (really, this is for Simulator to pass in the -destination field)</param>
+		/// <param name="configuration">Configuration to build</param>
+		/// <param name="targetName">Target to build</param>
+		/// <param name="buildMode">Sets an envvar used inside the xcode project to control certain features</param>
+		/// <param name="logger"></param>
+		/// <param name="extraOptions">Any extra options to pass to xcodebuild</param>
+		/// <param name="forceDummySigning">If true, force signing with the - identity</param>
+		/// <param name="destinationIds">Optional list of devices to target, mainly for adding to provision if needed</param>
 		/// <returns>xcode's exit code</returns>
-		public static int BuildWithStubXcodeProject(FileReference? ProjectFile, UnrealTargetPlatform Platform, UnrealArchitectures Architectures, UnrealTargetConfiguration Configuration,
-			string TargetName, XcodeBuildMode BuildMode, ILogger Logger, string ExtraOptions = "", bool bForceDummySigning = false, List<string>? DestinationIds = null)
+		public static int BuildWithStubXcodeProject(FileReference? projectFile, UnrealTargetPlatform platform, UnrealArchitectures architectures, UnrealTargetConfiguration configuration,
+			string targetName, XcodeBuildMode buildMode, ILogger logger, string extraOptions = "", bool forceDummySigning = false, List<string>? destinationIds = null)
 		{
 			DirectoryReference? generatedProjectFile;
 			// we don't use distro flag when making a modern project
-			AppleExports.GenerateRunOnlyXcodeProject(ProjectFile, Platform, TargetName, bForDistribution: false, bNoEntitlements: s_noEntitlements, Logger, out generatedProjectFile);
+			AppleExports.GenerateRunOnlyXcodeProject(projectFile, platform, targetName, forDistribution: false, noEntitlements: s_noEntitlements, logger, out generatedProjectFile);
 
 			if (generatedProjectFile == null)
 			{
@@ -237,97 +237,97 @@ namespace UnrealBuildTool
 			}
 
 			bool useAutomaticCodeSigning = false;
-			if (bForceDummySigning)
+			if (forceDummySigning)
 			{
-				ExtraOptions += " CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY= PROVISIONING_PROFILE_SPECIFIER=";
+				extraOptions += " CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY= PROVISIONING_PROFILE_SPECIFIER=";
 			}
 			else
 			{
 				// look for the special app store connect key information
-				ConfigHierarchy sharedPlatformIni = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, ProjectFile?.Directory, UnrealTargetPlatform.Mac);
+				ConfigHierarchy sharedPlatformIni = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, projectFile?.Directory, UnrealTargetPlatform.Mac);
 				sharedPlatformIni.TryGetValue("/Script/MacTargetPlatform.XcodeProjectSettings", "bUseAutomaticCodeSigning", out useAutomaticCodeSigning);
 
 				// disable automatic signing, if some extra options imply manual
-				if (ExtraOptions.Contains("CODE_SIGN_IDENTITY", StringComparison.Ordinal))
+				if (extraOptions.Contains("CODE_SIGN_IDENTITY", StringComparison.Ordinal))
 				{
 					useAutomaticCodeSigning = false;
 				}
 
 				if (useAutomaticCodeSigning)
 				{
-					ExtraOptions += " -allowProvisioningUpdates";
+					extraOptions += " -allowProvisioningUpdates";
 
-					ExtraOptions += GetXcodeBuildAuthOptions(ProjectFile);
+					extraOptions += GetXcodeBuildAuthOptions(projectFile);
 
 				}
 			}
 
 			// run xcodebuild on the generated project to make the .app
-			string xcodeBuildAction = BuildMode == XcodeBuildMode.Distribute ? "archive" : "build";
-			return AppleExports.FinalizeAppWithXcode(generatedProjectFile!, Platform, Architectures, useAutomaticCodeSigning, TargetName, Configuration.ToString(), xcodeBuildAction, ExtraOptions + $" UE_XCODE_BUILD_MODE={BuildMode}", Logger, DestinationIds);
+			string xcodeBuildAction = buildMode == XcodeBuildMode.Distribute ? "archive" : "build";
+			return AppleExports.FinalizeAppWithXcode(generatedProjectFile!, platform, architectures, useAutomaticCodeSigning, targetName, configuration.ToString(), xcodeBuildAction, extraOptions + $" UE_XCODE_BUILD_MODE={buildMode}", logger, destinationIds);
 		}
 
 		/// <summary>
 		/// Genearate an run-only Xcode project, that is not meant to be used for anything else besides code-signing/running/etc of the native .app bundle
 		/// </summary>
-		/// <param name="UProjectFile">Location of .uproject file (or null for the engine project</param>
-		/// <param name="Platform">The platform to generate a project for</param>
-		/// <param name="TargetName">The name of the target being built, so we can generate a more minimal project</param>
-		/// <param name="bForDistribution">True if this is making a bild for uploading to app store</param>
-		/// <param name="bNoEntitlements">True if we should disable entitlements</param>
-		/// <param name="Logger">Logging object</param>
-		/// <param name="GeneratedProjectFile">Returns the .xcworkspace that was made</param>
-		public static void GenerateRunOnlyXcodeProject(FileReference? UProjectFile, UnrealTargetPlatform Platform, string TargetName, bool bForDistribution, bool bNoEntitlements, ILogger Logger, out DirectoryReference? GeneratedProjectFile)
+		/// <param name="uprojectFile">Location of .uproject file (or null for the engine project</param>
+		/// <param name="platform">The platform to generate a project for</param>
+		/// <param name="targetName">The name of the target being built, so we can generate a more minimal project</param>
+		/// <param name="forDistribution">True if this is making a bild for uploading to app store</param>
+		/// <param name="noEntitlements">True if we should disable entitlements</param>
+		/// <param name="logger">Logging object</param>
+		/// <param name="generatedProjectFile">Returns the .xcworkspace that was made</param>
+		public static void GenerateRunOnlyXcodeProject(FileReference? uprojectFile, UnrealTargetPlatform platform, string targetName, bool forDistribution, bool noEntitlements, ILogger logger, out DirectoryReference? generatedProjectFile)
 		{
-			GeneratedProjectFile = AppleToolChain.GenerateRunOnlyXcodeProjectAsync(UProjectFile, Platform, TargetName, bForDistribution, bNoEntitlements, Logger).GetAwaiter().GetResult();
+			generatedProjectFile = AppleToolChain.GenerateRunOnlyXcodeProjectAsync(uprojectFile, platform, targetName, forDistribution, noEntitlements, logger).GetAwaiter().GetResult();
 		}
 
 		/// <summary>
 		/// Version of FinalizeAppWithXcode that is meant for modern xcode mode, where we assume all codesigning is setup already in the project, so nothing else is needed
 		/// </summary>
-		/// <param name="XcodeProject">The .xcworkspace file to build</param>
-		/// <param name="Platform">THe platform to make the .app for</param>
-		/// <param name="Architectures">The architecture we are targeting (really, this is for Simulator to pass in the -destination field)</param>
-		/// <param name="bUseAutomaticCodeSigning">True when using automatic codesigning via xcodebuild</param>
-		/// <param name="SchemeName">The name of the scheme (basically the target on the .xcworkspace)</param>
-		/// <param name="Configuration">Which configuration to make (Debug, etc)</param>
-		/// <param name="Action">Action (build, archive, etc)</param>
-		/// <param name="ExtraOptions">Extra options to pass to xcodebuild</param>
-		/// <param name="Logger">Logging object</param>
-		/// <param name="DestinationIds">Optional list of devices to target, mainly for adding to provision if needed</param>
+		/// <param name="xcodeProject">The .xcworkspace file to build</param>
+		/// <param name="platform">THe platform to make the .app for</param>
+		/// <param name="architectures">The architecture we are targeting (really, this is for Simulator to pass in the -destination field)</param>
+		/// <param name="useAutomaticCodeSigning">True when using automatic codesigning via xcodebuild</param>
+		/// <param name="schemeName">The name of the scheme (basically the target on the .xcworkspace)</param>
+		/// <param name="configuration">Which configuration to make (Debug, etc)</param>
+		/// <param name="action">Action (build, archive, etc)</param>
+		/// <param name="extraOptions">Extra options to pass to xcodebuild</param>
+		/// <param name="logger">Logging object</param>
+		/// <param name="destinationIds">Optional list of devices to target, mainly for adding to provision if needed</param>
 		/// <returns>xcode's exit code</returns>
-		public static int FinalizeAppWithXcode(DirectoryReference XcodeProject, UnrealTargetPlatform Platform, UnrealArchitectures Architectures, bool bUseAutomaticCodeSigning, string SchemeName, string Configuration, string Action, string ExtraOptions, ILogger Logger, List<string>? DestinationIds=null)
+		public static int FinalizeAppWithXcode(DirectoryReference xcodeProject, UnrealTargetPlatform platform, UnrealArchitectures architectures, bool useAutomaticCodeSigning, string schemeName, string configuration, string action, string extraOptions, ILogger logger, List<string>? destinationIds=null)
 		{
-			return AppleToolChain.FinalizeAppWithXcode(XcodeProject, Platform, Architectures, bUseAutomaticCodeSigning, SchemeName, Configuration, Action, ExtraOptions, Logger, DestinationIds);
+			return AppleToolChain.FinalizeAppWithXcode(xcodeProject, platform, architectures, useAutomaticCodeSigning, schemeName, configuration, action, extraOptions, logger, destinationIds);
 		}
 
 		/// <summary>
 		/// Pass along the call to UEBuildTarget.MakeBinaryFileName, but taking an extension instead of a binary type, since the type is hidden
 		/// </summary>
-		/// <param name="BinaryName"></param>
-		/// <param name="Separator"></param>
-		/// <param name="Platform"></param>
-		/// <param name="Configuration"></param>
-		/// <param name="Architectures"></param>
-		/// <param name="UndecoratedConfiguration"></param>
-		/// <param name="Extension"></param>
+		/// <param name="binaryName"></param>
+		/// <param name="separator"></param>
+		/// <param name="platform"></param>
+		/// <param name="configuration"></param>
+		/// <param name="architectures"></param>
+		/// <param name="undecoratedConfiguration"></param>
+		/// <param name="extension"></param>
 		/// <returns></returns>
-		public static string MakeBinaryFileName(string BinaryName, string Separator, UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration, UnrealArchitectures Architectures, UnrealTargetConfiguration UndecoratedConfiguration, string? Extension)
+		public static string MakeBinaryFileName(string binaryName, string separator, UnrealTargetPlatform platform, UnrealTargetConfiguration configuration, UnrealArchitectures architectures, UnrealTargetConfiguration undecoratedConfiguration, string? extension)
 		{
-			string standardBinaryName = UEBuildTarget.MakeBinaryFileName(BinaryName, Separator, Platform, Configuration, Architectures, UndecoratedConfiguration, UEBuildBinaryType.Executable);
-			return System.IO.Path.ChangeExtension(standardBinaryName, Extension);
+			string standardBinaryName = UEBuildTarget.MakeBinaryFileName(binaryName, separator, platform, configuration, architectures, undecoratedConfiguration, UEBuildBinaryType.Executable);
+			return System.IO.Path.ChangeExtension(standardBinaryName, extension);
 		}
 
 		/// <summary>
 		/// Finds the latest .xcarchive for a given Target name (the .xcarchive will start with this name then have a data appended)
 		/// </summary>
-		/// <param name="TargetName">Name of the target to look for, this will be the prefix for the .xcarchive to search for</param>
-		/// <param name="SearchPath">If null, look in Xcode Archives library, otherwiwse, look here</param>
+		/// <param name="targetName">Name of the target to look for, this will be the prefix for the .xcarchive to search for</param>
+		/// <param name="searchPath">If null, look in Xcode Archives library, otherwiwse, look here</param>
 		/// <returns></returns>
-		public static DirectoryReference? FindLatestXcArchive(string TargetName, DirectoryReference? SearchPath=null)
+		public static DirectoryReference? FindLatestXcArchive(string targetName, DirectoryReference? searchPath=null)
 		{
 			DirectoryReference userDir = new(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
-			DirectoryReference library = SearchPath ?? DirectoryReference.Combine(userDir, "Library/Developer/Xcode/Archives");
+			DirectoryReference library = searchPath ?? DirectoryReference.Combine(userDir, "Library/Developer/Xcode/Archives");
 
 			// order date named folders (use creating data, not name, but same thing)
 			List<DirectoryReference> dateDirs = [.. DirectoryReference.EnumerateDirectories(library)];
@@ -335,7 +335,7 @@ namespace UnrealBuildTool
 			dateDirs.Reverse();
 
 			// go through each folder, starting at most recent, looking for an archive for the target
-			string wildcard = $"{TargetName} *.xcarchive";
+			string wildcard = $"{targetName} *.xcarchive";
 			foreach (DirectoryReference dateDir in dateDirs)
 			{
 				List<DirectoryReference> xcArchives = [.. DirectoryReference.EnumerateDirectories(dateDir, wildcard)];

@@ -1756,7 +1756,7 @@ namespace AutomationScripts
 				return;
 			}
 
-			ConfigHierarchy PlatformGameConfig = ConfigCache.ReadHierarchy(ConfigHierarchyType.Game, DirectoryReference.FromFile(Params.RawProjectPath), SC.StageTargetPlatform.IniPlatformType, SC.CustomConfig, IncludePluginsForTargetType:TargetType.Game);
+			ConfigHierarchy PlatformGameConfig = ConfigCache.ReadHierarchy(ConfigHierarchyType.Game, DirectoryReference.FromFile(Params.RawProjectPath), SC.StageTargetPlatform.IniPlatformType, SC.CustomConfig, includePluginsForTargetType:TargetType.Game);
 			DirectoryReference GameFeaturePluginDir = DirectoryReference.Combine(SC.ProjectRoot, "Plugins", "GameFeatures");
 
 			if (Params.HasIterateSharedCookedBuild)
@@ -2349,7 +2349,7 @@ namespace AutomationScripts
 						{
 							if (PlatformExports.IsPlatformAvailable(CrashReportPlatform))
 							{
-								Architecture = UnrealArchitectureConfig.ForPlatform(CrashReportPlatform).ActiveArchitectures(Params.RawProjectPath, TargetName: null);
+								Architecture = UnrealArchitectureConfig.ForPlatform(CrashReportPlatform).ActiveArchitectures(Params.RawProjectPath, targetName: null);
 							}
 						}
 

@@ -77,32 +77,32 @@ namespace UnrealBuildTool
 			return MacExports.IsRunningOnAppleArchitecture ? UnrealArch.Arm64 : UnrealArch.X64;
 		}
 
-		public override string ConvertToReadableArchitecture(UnrealArch Architecture)
+		public override string ConvertToReadableArchitecture(UnrealArch architecture)
 		{
-			if (Architecture == UnrealArch.X64)
+			if (architecture == UnrealArch.X64)
 			{
 				return "Intel";
 			}
-			if (Architecture == UnrealArch.Arm64)
+			if (architecture == UnrealArch.Arm64)
 			{
 				return "Apple";
 			}
-			return base.ConvertToReadableArchitecture(Architecture);
+			return base.ConvertToReadableArchitecture(architecture);
 		}
 
-		public override UnrealArchitectures ActiveArchitectures(FileReference? ProjectFile, string? TargetName)
+		public override UnrealArchitectures ActiveArchitectures(FileReference? projectFile, string? targetName)
 		{
-			return GetProjectArchitectures(ProjectFile, TargetName, false, false);
+			return GetProjectArchitectures(projectFile, targetName, false, false);
 		}
 
-		public override UnrealArchitectures DistributionArchitectures(FileReference? ProjectFile, string? TargetName)
+		public override UnrealArchitectures DistributionArchitectures(FileReference? projectFile, string? targetName)
 		{
-			return GetProjectArchitectures(ProjectFile, TargetName, false, true);
+			return GetProjectArchitectures(projectFile, targetName, false, true);
 		}
 
-		public override UnrealArchitectures ProjectSupportedArchitectures(FileReference? ProjectFile, string? TargetName = null)
+		public override UnrealArchitectures ProjectSupportedArchitectures(FileReference? projectFile, string? targetName = null)
 		{
-			return GetProjectArchitectures(ProjectFile, TargetName, true, false);
+			return GetProjectArchitectures(projectFile, targetName, true, false);
 		}
 
 		private static readonly Dictionary<string, UnrealArchitectures> s_projectArchitectureCache = [];
@@ -139,7 +139,7 @@ namespace UnrealBuildTool
 					// CreateTargetRules here needs to have an UnrealArchitectures object, because otherwise with 'null', it will call
 					// back to this function to get the ActiveArchitectures! in this case the arch is unimportant
 					UnrealArchitectures dummyArchitectures = new(UnrealArch.X64);
-					TargetRules? rules = rulesAsm.CreateTargetRules(targetName, UnrealTargetPlatform.Mac, UnrealTargetConfiguration.Development, dummyArchitectures, projectFile, null, Log.Logger, ValidationOptions: TargetRulesValidationOptions.ValidateNothing);
+					TargetRules? rules = rulesAsm.CreateTargetRules(targetName, UnrealTargetPlatform.Mac, UnrealTargetConfiguration.Development, dummyArchitectures, projectFile, null, Log.Logger, validationOptions: TargetRulesValidationOptions.ValidateNothing);
 					isEditor = rules.Type == TargetType.Editor;
 
 					// the projectfile passed in may be a game's uproject file that we are compiling a program in the context of, 

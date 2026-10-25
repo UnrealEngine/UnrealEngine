@@ -56,33 +56,33 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Tests for equality between two restricted folder instances
 		/// </summary>
-		/// <param name="A">First instance</param>
-		/// <param name="B">Second instance</param>
+		/// <param name="a">First instance</param>
+		/// <param name="b">Second instance</param>
 		/// <returns>True if the two instances are equal</returns>
-		public static bool operator ==(RestrictedFolder A, RestrictedFolder B)
+		public static bool operator ==(RestrictedFolder a, RestrictedFolder b)
 		{
-			return A._id == B._id;
+			return a._id == b._id;
 		}
 
 		/// <summary>
 		/// Tests for inequality between two restricted folder instances
 		/// </summary>
-		/// <param name="A">First instance</param>
-		/// <param name="B">Second instance</param>
+		/// <param name="a">First instance</param>
+		/// <param name="b">Second instance</param>
 		/// <returns>True if the two instances are not equal</returns>
-		public static bool operator !=(RestrictedFolder A, RestrictedFolder B)
+		public static bool operator !=(RestrictedFolder a, RestrictedFolder b)
 		{
-			return A._id != B._id;
+			return a._id != b._id;
 		}
 
 		/// <summary>
 		/// Tests whether two restricted folder instances are equal
 		/// </summary>
-		/// <param name="Other">The restricted folder to compare against</param>
+		/// <param name="obj">The restricted folder to compare against</param>
 		/// <returns>True if the restricted folder is equal to the other instance</returns>
-		public override bool Equals(object? Other)
+		public override bool Equals(object? obj)
 		{
-			return Other is RestrictedFolder folder && _id == folder._id;
+			return obj is RestrictedFolder folder && _id == folder._id;
 		}
 
 		/// <inheritdoc/>
@@ -214,18 +214,18 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Finds all the restricted folder names relative to a base directory
 		/// </summary>
-		/// <param name="BaseDir">The base directory to check against</param>
-		/// <param name="OtherDir">The file or directory to check</param>
+		/// <param name="baseDir">The base directory to check against</param>
+		/// <param name="otherDir">The file or directory to check</param>
 		/// <returns>Array of restricted folder names</returns>
-		public static List<RestrictedFolder> FindRestrictedFolders(DirectoryReference BaseDir, DirectoryReference OtherDir)
+		public static List<RestrictedFolder> FindRestrictedFolders(DirectoryReference baseDir, DirectoryReference otherDir)
 		{
 			List<RestrictedFolder> folders = [];
-			if (OtherDir.IsUnderDirectory(BaseDir))
+			if (otherDir.IsUnderDirectory(baseDir))
 			{
 				foreach (RestrictedFolder value in RestrictedFolder.GetValues())
 				{
 					string name = value.ToString();
-					if (OtherDir.ContainsName(name, BaseDir.FullName.Length))
+					if (otherDir.ContainsName(name, baseDir.FullName.Length))
 					{
 						folders.Add(value);
 					}
@@ -237,12 +237,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Finds all the permitted restricted folder references for a given path
 		/// </summary>
-		/// <param name="BaseDir">The base directory to check against</param>
-		/// <param name="OtherDir">The file or directory to check</param>
+		/// <param name="baseDir">The base directory to check against</param>
+		/// <param name="otherDir">The file or directory to check</param>
 		/// <returns>Array of restricted folder names</returns>
-		public static List<RestrictedFolder> FindPermittedRestrictedFolderReferences(DirectoryReference BaseDir, DirectoryReference OtherDir)
+		public static List<RestrictedFolder> FindPermittedRestrictedFolderReferences(DirectoryReference baseDir, DirectoryReference otherDir)
 		{
-			List<RestrictedFolder> folders = FindRestrictedFolders(BaseDir, OtherDir);
+			List<RestrictedFolder> folders = FindRestrictedFolders(baseDir, otherDir);
 			for (int idx = 0; idx < folders.Count; idx++)
 			{
 				foreach (RestrictedFolder folder in folders[idx].GetPermittedReferences())

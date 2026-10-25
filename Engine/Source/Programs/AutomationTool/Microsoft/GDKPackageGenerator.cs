@@ -683,7 +683,7 @@ namespace AutomationUtils.GDK
 
 			// generate a GDK manifest that just contains the selected configurations
 			List<AppXManifestExecutable> Executables = GDKAutomationUtils.GetGameConfigExecutables(Params, SC, GDKAutomationUtils.GameConfigPurpose.ForPackaging, IniSection_TargetSettings, OnlyConfig);
-			GDKGameConfigGenerator.Create(PlatformType, Logger, IntermediatePath, SC.ShortProjectName, Params.RawProjectPath, Executables, bDeleteIntermediates: true, DLCFile: Params.DLCFile, DLCPackage: DLCPackage, CustomConfig: SC.CustomConfig, NoBootstrapExe: Params.NoBootstrapExe);
+			GDKGameConfigGenerator.Create(PlatformType, Logger, IntermediatePath, SC.ShortProjectName, Params.RawProjectPath, Executables, deleteIntermediates: true, dlcFile: Params.DLCFile, dlcPackage: DLCPackage, customConfig: SC.CustomConfig, noBootstrapExe: Params.NoBootstrapExe);
 			IEnumerable<StagedFileReference> GeneratedFilesToInclude =  GetGDKManifestFilesInDirectory(IntermediatePath)
 				.Select( File => StagedFileReference.Combine(File.MakeRelativeTo(IntermediatePath)));
 
@@ -983,7 +983,7 @@ namespace AutomationUtils.GDK
 
 								// see if there is an image resource for this feature (it will be added in GDKGameConfigGenerator)
 								string ImageFilename = $"Feature_{Mapping.Id}.png";
-								bool bHasImageFilename = GDKGameConfigGenerator.DoesDefaultResourceBinaryFileExistForPlatform(SC.RawProjectPath, SC.StageTargetPlatform.PlatformType, Logger, ImageFilename, bAllowEngineFallback: false);
+								bool bHasImageFilename = GDKGameConfigGenerator.DoesDefaultResourceBinaryFileExistForPlatform(SC.RawProjectPath, SC.StageTargetPlatform.PlatformType, Logger, ImageFilename, allowEngineFallback: false);
 								Mapping.ImageFileName = bHasImageFilename ? $@"Resources\{ImageFilename}" : null;
 							}
 
@@ -1706,7 +1706,7 @@ namespace AutomationUtils.GDK
 
 				// generate the manifest and gather the files
 				List<AppXManifestExecutable> Executables = GDKAutomationUtils.GetGameConfigExecutables(Params, SC, Purpose: GDKAutomationUtils.GameConfigPurpose.ForStaging, IniSection_TargetSettings, OnlyConfig);
-				GDKGameConfigGenerator.Create(PlatformType, Logger, PackageMetadataDir, SC.ShortProjectName, Params.RawProjectPath, Executables, bDeleteIntermediates: true, DLCFile: Params.DLCFile, DLCPackage: DLCPackage, CustomConfig: SC.CustomConfig);
+				GDKGameConfigGenerator.Create(PlatformType, Logger, PackageMetadataDir, SC.ShortProjectName, Params.RawProjectPath, Executables, deleteIntermediates: true, dlcFile: Params.DLCFile, dlcPackage: DLCPackage, customConfig: SC.CustomConfig);
 				GeneratedFilesToInclude = GeneratedFilesToInclude.Union( GetGDKManifestFilesInDirectory(PackageMetadataDir)
 					.Select(File => StagedFileReference.Combine(File.MakeRelativeTo(PackageMetadataDir)))
 				);

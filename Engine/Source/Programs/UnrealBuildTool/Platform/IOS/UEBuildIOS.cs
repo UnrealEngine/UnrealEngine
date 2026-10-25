@@ -389,29 +389,29 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		/// <param name="ProjectFile">The project file to read settings for</param>
-		/// <param name="Bundle">Bundle identifier needed when project file is empty</param>
-		public IOSProjectSettings(FileReference? ProjectFile, string? Bundle)
-			: this(ProjectFile, UnrealTargetPlatform.IOS, Bundle)
+		/// <param name="projectFile">The project file to read settings for</param>
+		/// <param name="bundle">Bundle identifier needed when project file is empty</param>
+		public IOSProjectSettings(FileReference? projectFile, string? bundle)
+			: this(projectFile, UnrealTargetPlatform.IOS, bundle)
 		{
 		}
 
 		/// <summary>
 		/// Protected constructor. Used by TVOSProjectSettings.
 		/// </summary>
-		/// <param name="ProjectFile">The project file to read settings for</param>
-		/// <param name="Platform">The platform to read settings for</param>
-		/// <param name="Bundle">Bundle identifier needed when project file is empty</param>
-		protected IOSProjectSettings(FileReference? ProjectFile, UnrealTargetPlatform Platform, string? Bundle)
+		/// <param name="projectFile">The project file to read settings for</param>
+		/// <param name="platform">The platform to read settings for</param>
+		/// <param name="bundle">Bundle identifier needed when project file is empty</param>
+		protected IOSProjectSettings(FileReference? projectFile, UnrealTargetPlatform platform, string? bundle)
 		{
-			this.ProjectFile = ProjectFile;
-			ConfigCache.ReadSettings(DirectoryReference.FromFile(ProjectFile), Platform, this);
-			if ((ProjectFile == null || String.IsNullOrEmpty(ProjectFile.FullName)) && !String.IsNullOrEmpty(Bundle))
+			ProjectFile = projectFile;
+			ConfigCache.ReadSettings(DirectoryReference.FromFile(projectFile), platform, this);
+			if ((projectFile == null || String.IsNullOrEmpty(projectFile.FullName)) && !String.IsNullOrEmpty(bundle))
 			{
-				BundleIdentifier = Bundle;
+				BundleIdentifier = bundle;
 			}
 
-			string projectName = (ProjectFile != null) ? ProjectFile.GetFileNameWithoutAnyExtensions() : "UnrealGame";
+			string projectName = (projectFile != null) ? projectFile.GetFileNameWithoutAnyExtensions() : "UnrealGame";
 			BundleIdentifier = BundleIdentifier.Replace("[PROJECT_NAME]", projectName, System.StringComparison.Ordinal).Replace("_", "", StringComparison.Ordinal);
 		}
 	}
@@ -586,7 +586,7 @@ namespace UnrealBuildTool
 
 		}
 
-		public override UnrealArchitectures ActiveArchitectures(FileReference? ProjectFile, string? TargetName)
+		public override UnrealArchitectures ActiveArchitectures(FileReference? projectFile, string? targetName)
 		{
 			// always use arm64 unless overridden on command line
 			return new UnrealArchitectures(UnrealArch.Arm64);

@@ -16,11 +16,11 @@ namespace UnrealBuildTool
 	public struct AppXManifestExecutable
 	{
 		/// Constructor
-		public AppXManifestExecutable(UnrealTargetConfiguration InConfiguration, string InExecutablePath, UnrealArch? InArchitecture = null)
+		public AppXManifestExecutable(UnrealTargetConfiguration inConfiguration, string inExecutablePath, UnrealArch? inArchitecture = null)
 		{
-			Configuration = InConfiguration;
-			ExecutablePath = InExecutablePath;
-			Architecture = InArchitecture;
+			Configuration = inConfiguration;
+			ExecutablePath = inExecutablePath;
+			Architecture = inArchitecture;
 		}
 
 		/// The build configuration
@@ -91,18 +91,18 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Create a manifest generator for the given platform variant.
 		/// </summary>
-		protected AppXManifestGeneratorBase(UnrealTargetPlatform InPlatform, ILogger InLogger)
+		protected AppXManifestGeneratorBase(UnrealTargetPlatform inPlatform, ILogger inLogger)
 		{
-			Platform = InPlatform;
-			Logger = InLogger;
+			Platform = inPlatform;
+			Logger = inLogger;
 		}
 
 		/// <summary>
 		/// Returns a valid version of the given package version string
 		/// </summary>
-		protected string? ValidatePackageVersion(string InVersionNumber)
+		protected string? ValidatePackageVersion(string inVersionNumber)
 		{
-			string workingVersionNumber = Regex.Replace(InVersionNumber, "[^.0-9]", "");
+			string workingVersionNumber = Regex.Replace(inVersionNumber, "[^.0-9]", "");
 			string completedVersionString = "";
 			if (workingVersionNumber != null)
 			{
@@ -143,7 +143,7 @@ namespace UnrealBuildTool
 			}
 			if (completedVersionString == null || completedVersionString.Length <= 0)
 			{
-				Logger.LogError("Invalid package version {Ver}. Package versions must be in the format #.#.#.# where # is a number 0-65535.", InVersionNumber);
+				Logger.LogError("Invalid package version {Ver}. Package versions must be in the format #.#.#.# where # is a number 0-65535.", inVersionNumber);
 				Logger.LogError("Consider setting [{IniSection}]:PackageVersion to provide a specific value.", IniSection_PlatformTargetSettings);
 			}
 			return completedVersionString;
@@ -152,9 +152,9 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Returns a valid version of the given application id
 		/// </summary>
-		protected string? ValidateProjectBaseName(string InApplicationId)
+		protected string? ValidateProjectBaseName(string inApplicationId)
 		{
-			string returnVal = Regex.Replace(InApplicationId, "[^A-Za-z0-9]", "");
+			string returnVal = Regex.Replace(inApplicationId, "[^A-Za-z0-9]", "");
 			if (returnVal != null)
 			{
 				// Remove any leading numbers (must start with a letter)
@@ -162,7 +162,7 @@ namespace UnrealBuildTool
 			}
 			if (returnVal == null || returnVal.Length <= 0)
 			{
-				Logger.LogError("Invalid application ID {AppId}. Application IDs must only contain letters and numbers. And they must begin with a letter.", InApplicationId);
+				Logger.LogError("Invalid application ID {AppId}. Application IDs must only contain letters and numbers. And they must begin with a letter.", inApplicationId);
 			}
 			return returnVal;
 		}
@@ -170,51 +170,51 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Reads an integer from the cached ini files
 		/// </summary>
-		[return: NotNullIfNotNull(nameof(DefaultValue))]
-		protected string? ReadIniString(string? Key, string Section, string? DefaultValue = null)
+		[return: NotNullIfNotNull(nameof(defaultValue))]
+		protected string? ReadIniString(string? key, string section, string? defaultValue = null)
 		{
-			if (Key == null)
+			if (key == null)
 			{
-				return DefaultValue;
+				return defaultValue;
 			}
 
 			string value;
-			if (GameIni!.GetString(Section, Key, out value) && !String.IsNullOrWhiteSpace(value))
+			if (GameIni!.GetString(section, key, out value) && !String.IsNullOrWhiteSpace(value))
 			{
 				return value;
 			}
 
-			if (EngineIni!.GetString(Section, Key, out value) && !String.IsNullOrWhiteSpace(value))
+			if (EngineIni!.GetString(section, key, out value) && !String.IsNullOrWhiteSpace(value))
 			{
 				return value;
 			}
 
-			return DefaultValue;
+			return defaultValue;
 		}
 
 		/// <summary>
 		/// Reads a string from the cached ini files
 		/// </summary>
-		[return: NotNullIfNotNull(nameof(DefaultValue))]
-		protected string? GetConfigString(string PlatformKey, string? GenericKey, string? DefaultValue = null)
+		[return: NotNullIfNotNull(nameof(defaultValue))]
+		protected string? GetConfigString(string platformKey, string? genericKey, string? defaultValue = null)
 		{
-			string? generalPlatformValue = (IniSection_GeneralPlatformSettings != null) ? ReadIniString(PlatformKey, IniSection_GeneralPlatformSettings) : null;
-			string? genericValue = ReadIniString(GenericKey, IniSection_GeneralProjectSettings, DefaultValue);
-			return generalPlatformValue ?? ReadIniString(PlatformKey, IniSection_PlatformTargetSettings, genericValue);
+			string? generalPlatformValue = (IniSection_GeneralPlatformSettings != null) ? ReadIniString(platformKey, IniSection_GeneralPlatformSettings) : null;
+			string? genericValue = ReadIniString(genericKey, IniSection_GeneralProjectSettings, defaultValue);
+			return generalPlatformValue ?? ReadIniString(platformKey, IniSection_PlatformTargetSettings, genericValue);
 		}
 
 		/// <summary>
 		/// Reads a bool from the cached ini files
 		/// </summary>
-		protected bool GetConfigBool(string PlatformKey, string? GenericKey, bool DefaultValue = false)
+		protected bool GetConfigBool(string platformKey, string? genericKey, bool defaultValue = false)
 		{
-			string? generalPlatformValue = (IniSection_GeneralPlatformSettings != null) ? ReadIniString(PlatformKey, IniSection_GeneralPlatformSettings) : null;
-			string? genericValue = ReadIniString(GenericKey, IniSection_GeneralProjectSettings, null);
-			string? resultStr = generalPlatformValue ?? ReadIniString(PlatformKey, IniSection_PlatformTargetSettings, genericValue);
+			string? generalPlatformValue = (IniSection_GeneralPlatformSettings != null) ? ReadIniString(platformKey, IniSection_GeneralPlatformSettings) : null;
+			string? genericValue = ReadIniString(genericKey, IniSection_GeneralProjectSettings, null);
+			string? resultStr = generalPlatformValue ?? ReadIniString(platformKey, IniSection_PlatformTargetSettings, genericValue);
 
 			if (resultStr == null)
 			{
-				return DefaultValue;
+				return defaultValue;
 			}
 
 			resultStr = resultStr.Trim().ToUpperInvariant();
@@ -225,12 +225,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Reads a color from the cached ini files
 		/// </summary>
-		protected string GetConfigColor(string PlatformConfigKey, string DefaultValue)
+		protected string GetConfigColor(string platformConfigKey, string defaultValue)
 		{
-			string? configValue = GetConfigString(PlatformConfigKey, null, null);
+			string? configValue = GetConfigString(platformConfigKey, null, null);
 			if (configValue == null)
 			{
-				return DefaultValue;
+				return defaultValue;
 			}
 
 			Dictionary<string, string>? pairs;
@@ -244,7 +244,7 @@ namespace UnrealBuildTool
 			}
 
 			Logger.LogWarning("Failed to parse color config value. Using default.");
-			return DefaultValue;
+			return defaultValue;
 		}
 
 		/// <summary>
@@ -412,13 +412,13 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Get the package identity element
 		/// </summary>
-		protected XElement GetIdentity(out string IdentityName)
+		protected XElement GetIdentity(out string identityName)
 		{
 			string packageName = GetIdentityPackageName();
 			string publisherName = GetIdentityPublisherName();
 			string? versionNumber = GetIdentityVersionNumber();
 
-			IdentityName = packageName;
+			identityName = packageName;
 
 			return new XElement("Identity",
 				new XAttribute("Name", packageName),
@@ -429,21 +429,21 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Updates the given package version to include the engine build version, if requested
 		/// </summary>
-		protected virtual string? IncludeBuildVersionInPackageVersion(string? VersionNumber)
+		protected virtual string? IncludeBuildVersionInPackageVersion(string? versionNumber)
 		{
 			BuildVersion? buildVersionForPackage;
-			if (VersionNumber != null && BuildVersion.TryRead(BuildVersion.GetDefaultFileName(), out buildVersionForPackage) && buildVersionForPackage.Changelist != 0)
+			if (versionNumber != null && BuildVersion.TryRead(BuildVersion.GetDefaultFileName(), out buildVersionForPackage) && buildVersionForPackage.Changelist != 0)
 			{
 				// Break apart the version number into individual elements
-				string[] splitVersionString = VersionNumber.Split('.');
-				VersionNumber = String.Format("{0}.{1}.{2}.{3}",
+				string[] splitVersionString = versionNumber.Split('.');
+				versionNumber = String.Format("{0}.{1}.{2}.{3}",
 					splitVersionString[0],
 					splitVersionString[1],
 					buildVersionForPackage.Changelist / 10000,
 					buildVersionForPackage.Changelist % 10000);
 			}
 
-			return VersionNumber;
+			return versionNumber;
 		}
 
 		/// <summary>
@@ -481,12 +481,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Return the entire manifest element
 		/// </summary>
-		protected abstract XElement GetManifest(IEnumerable<AppXManifestExecutable> InExecutables, out string IdentityName);
+		protected abstract XElement GetManifest(IEnumerable<AppXManifestExecutable> inExecutables, out string identityName);
 
 		/// <summary>
 		/// Perform any platform-specific processing on the manifest before it is saved
 		/// </summary>
-		protected virtual void ProcessManifest(IEnumerable<AppXManifestExecutable> InExecutables, string ManifestName, string ManifestTargetPath, string ManifestIntermediatePath)
+		protected virtual void ProcessManifest(IEnumerable<AppXManifestExecutable> inExecutables, string manifestName, string manifestTargetPath, string manifestIntermediatePath)
 		{
 		}
 
@@ -500,24 +500,24 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Create a manifest and return the list of modified files
 		/// </summary>
-		public List<string>? CreateManifest(string InManifestName, DirectoryReference OutputDirectory, string? InTargetName, FileReference? InProjectFile, IEnumerable<AppXManifestExecutable> InExecutables)
+		public List<string>? CreateManifest(string inManifestName, DirectoryReference outputDirectory, string? inTargetName, FileReference? inProjectFile, IEnumerable<AppXManifestExecutable> inExecutables)
 		{
-			FileUtils.CreateDirectoryTree(OutputDirectory);
+			FileUtils.CreateDirectoryTree(outputDirectory);
 
-			DirectoryReference projectRoot = (InProjectFile != null) ? InProjectFile.Directory : Unreal.EngineDirectory;
+			DirectoryReference projectRoot = (inProjectFile != null) ? inProjectFile.Directory : Unreal.EngineDirectory;
 			DirectoryReference intermediateDirectory = DirectoryReference.Combine(projectRoot, "Intermediate", "Manifest", Platform.ToString());
 			FileUtils.ForceDeleteDirectory(intermediateDirectory);
 			FileUtils.CreateDirectoryTree(intermediateDirectory);
 
-			TargetName = InTargetName;
-			ProjectFile = InProjectFile;
+			TargetName = inTargetName;
+			ProjectFile = inProjectFile;
 			AppXResources = new(Logger, GetMakePriBinaryPath());
 			PrepareResourceBinaryPaths();
 
 			// Load up INI settings. We'll use engine settings to retrieve the manifest configuration, but these may reference
 			// values in either game or engine settings, so we'll keep both.
-			GameIni = ConfigCache.ReadHierarchy(ConfigHierarchyType.Game, DirectoryReference.FromFile(InProjectFile), Platform, CustomConfig);
-			EngineIni = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(InProjectFile), Platform, CustomConfig);
+			GameIni = ConfigCache.ReadHierarchy(ConfigHierarchyType.Game, DirectoryReference.FromFile(inProjectFile), Platform, CustomConfig);
+			EngineIni = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(inProjectFile), Platform, CustomConfig);
 			PostConfigurationInit();
 
 			// Load and verify/clean culture list
@@ -567,18 +567,18 @@ namespace UnrealBuildTool
 
 			// Create the manifest document
 			string? identityName = null;
-			XDocument manifestXmlDocument = new(GetManifest(InExecutables, out identityName));
+			XDocument manifestXmlDocument = new(GetManifest(inExecutables, out identityName));
 
 			// Export manifest to the intermediate directory and add it to the manifest resources files for copying
-			FileReference manifestIntermediateFile = FileReference.Combine(intermediateDirectory, InManifestName);
-			FileReference manifestTargetFile = FileReference.Combine(OutputDirectory, InManifestName);
+			FileReference manifestIntermediateFile = FileReference.Combine(intermediateDirectory, inManifestName);
+			FileReference manifestTargetFile = FileReference.Combine(outputDirectory, inManifestName);
 			manifestXmlDocument.Save(manifestIntermediateFile.FullName);
-			AppXResources.AddFileReference(manifestIntermediateFile, InManifestName);
-			ProcessManifest(InExecutables, InManifestName, manifestTargetFile.FullName, manifestIntermediateFile.FullName);
+			AppXResources.AddFileReference(manifestIntermediateFile, inManifestName);
+			ProcessManifest(inExecutables, inManifestName, manifestTargetFile.FullName, manifestIntermediateFile.FullName);
 
 			// Generate the package resource index and copy all resource files to the output
-			FileReference manifestTargetPath = FileReference.Combine(OutputDirectory, InManifestName);
-			List<FileReference> updatedFiles = AppXResources.GenerateAppXResources(OutputDirectory, intermediateDirectory, manifestTargetFile, DefaultAppXCultureId, identityName);
+			FileReference manifestTargetPath = FileReference.Combine(outputDirectory, inManifestName);
+			List<FileReference> updatedFiles = AppXResources.GenerateAppXResources(outputDirectory, intermediateDirectory, manifestTargetFile, DefaultAppXCultureId, identityName);
 
 			// Clean up and reutrn the list of updated files
 			FileUtils.ForceDeleteDirectory(intermediateDirectory);

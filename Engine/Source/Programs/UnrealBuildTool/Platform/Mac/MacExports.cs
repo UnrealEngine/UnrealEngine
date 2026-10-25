@@ -66,13 +66,13 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Strips symbols from a file
 		/// </summary>
-		/// <param name="SourceFile">The input file</param>
-		/// <param name="TargetFile">The output file</param>
-		/// <param name="Logger"></param>
-		public static void StripSymbols(FileReference SourceFile, FileReference TargetFile, ILogger Logger)
+		/// <param name="sourceFile">The input file</param>
+		/// <param name="targetFile">The output file</param>
+		/// <param name="logger"></param>
+		public static void StripSymbols(FileReference sourceFile, FileReference targetFile, ILogger logger)
 		{
-			MacToolChain toolChain = new(null, ClangToolChainOptions.None, Logger);
-			toolChain.StripSymbols(SourceFile, TargetFile);
+			MacToolChain toolChain = new(null, ClangToolChainOptions.None, logger);
+			toolChain.StripSymbols(sourceFile, targetFile);
 		}
 	}
 }

@@ -198,31 +198,31 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Returns if this compiler toolchain based on Clang
 		/// </summary>
-		/// <param name="Compiler">The compiler to check</param>
+		/// <param name="compiler">The compiler to check</param>
 		/// <returns>true if Clang based</returns>
-		public static bool IsClang(this WindowsCompiler Compiler)
+		public static bool IsClang(this WindowsCompiler compiler)
 		{
-			return Compiler == WindowsCompiler.Clang || Compiler == WindowsCompiler.EpicClang || Compiler == WindowsCompiler.ClangCustom || Compiler == WindowsCompiler.Intel;
+			return compiler == WindowsCompiler.Clang || compiler == WindowsCompiler.EpicClang || compiler == WindowsCompiler.ClangCustom || compiler == WindowsCompiler.Intel;
 		}
 
 		/// <summary>
 		/// Returns if this compiler toolchain based on Intel
 		/// </summary>
-		/// <param name="Compiler">The compiler to check</param>
+		/// <param name="compiler">The compiler to check</param>
 		/// <returns>true if Intel based</returns>
-		public static bool IsIntel(this WindowsCompiler Compiler)
+		public static bool IsIntel(this WindowsCompiler compiler)
 		{
-			return Compiler == WindowsCompiler.Intel;
+			return compiler == WindowsCompiler.Intel;
 		}
 
 		/// <summary>
 		/// Returns if this compiler toolchain based on MSVC
 		/// </summary>
-		/// <param name="Compiler">The compiler to check</param>
+		/// <param name="compiler">The compiler to check</param>
 		/// <returns>true if MSVC based</returns>
-		public static bool IsMSVC(this WindowsCompiler Compiler)
+		public static bool IsMSVC(this WindowsCompiler compiler)
 		{
-			return Compiler >= WindowsCompiler.VisualStudio2022;
+			return compiler >= WindowsCompiler.VisualStudio2022;
 		}
 	}
 
@@ -1126,16 +1126,16 @@ namespace UnrealBuildTool
 
 		}
 
-		public override UnrealArchitectures ActiveArchitectures(FileReference? ProjectFile, string? TargetName)
+		public override UnrealArchitectures ActiveArchitectures(FileReference? projectFile, string? targetName)
 		{
 			// for now always compile X64 unless overridden on commandline
 			return new UnrealArchitectures(UnrealArch.X64);
 		}
 
-		public override bool RequiresArchitectureFilenames(UnrealArchitectures Architectures)
+		public override bool RequiresArchitectureFilenames(UnrealArchitectures architectures)
 		{
 			// for now x64 only uses architecture-less filenames.
-			return Architectures.bIsMultiArch || !Architectures.Contains(UnrealArch.X64);
+			return architectures.bIsMultiArch || !architectures.Contains(UnrealArch.X64);
 		}
 
 		public override UnrealArch GetHostArchitecture()

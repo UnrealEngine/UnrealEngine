@@ -96,22 +96,22 @@ namespace UnrealBuildTool
 			/// <summary>
 			/// Constructor
 			/// </summary>
-			/// <param name="InConfiguration"></param>
-			/// <param name="InPlatform"></param>
-			/// <param name="InPlatformType"></param>
-			/// <param name="InArchitecture"></param>
-			/// <param name="InRequiredFile"></param>
-			/// <param name="InProjectType"></param>
-			/// <param name="bInCanBeDisplayed"></param>
-			public InstalledPlatformConfiguration(UnrealTargetConfiguration InConfiguration, UnrealTargetPlatform InPlatform, TargetType InPlatformType, UnrealArch InArchitecture, string InRequiredFile, EProjectType InProjectType, bool bInCanBeDisplayed)
+			/// <param name="inConfiguration"></param>
+			/// <param name="inPlatform"></param>
+			/// <param name="inPlatformType"></param>
+			/// <param name="inArchitecture"></param>
+			/// <param name="inRequiredFile"></param>
+			/// <param name="inProjectType"></param>
+			/// <param name="inCanBeDisplayed"></param>
+			public InstalledPlatformConfiguration(UnrealTargetConfiguration inConfiguration, UnrealTargetPlatform inPlatform, TargetType inPlatformType, UnrealArch inArchitecture, string inRequiredFile, EProjectType inProjectType, bool inCanBeDisplayed)
 			{
-				Configuration = InConfiguration;
-				Platform = InPlatform;
-				PlatformType = InPlatformType;
-				Architecture = InArchitecture;
-				RequiredFile = InRequiredFile;
-				ProjectType = InProjectType;
-				CanBeDisplayed = bInCanBeDisplayed;
+				Configuration = inConfiguration;
+				Platform = inPlatform;
+				PlatformType = inPlatformType;
+				Architecture = inArchitecture;
+				RequiredFile = inRequiredFile;
+				ProjectType = inProjectType;
+				CanBeDisplayed = inCanBeDisplayed;
 			}
 		}
 #pragma warning restore CA1034
@@ -263,17 +263,17 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Determine if the given configuration is available for any platform
 		/// </summary>
-		/// <param name="Configuration">Configuration type to check</param>
-		/// <param name="ProjectType">The type of project</param>
+		/// <param name="configuration">Configuration type to check</param>
+		/// <param name="projectType">The type of project</param>
 		/// <returns>True if supported</returns>
-		public static bool IsValidConfiguration(UnrealTargetConfiguration Configuration, EProjectType ProjectType = EProjectType.Any)
+		public static bool IsValidConfiguration(UnrealTargetConfiguration configuration, EProjectType projectType = EProjectType.Any)
 		{
 			return ContainsValidConfiguration(
 				(InstalledPlatformConfiguration curConfig) =>
 				{
-					return curConfig.Configuration == Configuration
-						&& (ProjectType == EProjectType.Any || curConfig.ProjectType == EProjectType.Any
-						|| curConfig.ProjectType == ProjectType);
+					return curConfig.Configuration == configuration
+						&& (projectType == EProjectType.Any || curConfig.ProjectType == EProjectType.Any
+						|| curConfig.ProjectType == projectType);
 				}
 			);
 		}
@@ -281,13 +281,13 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Determine if the given platform is available
 		/// </summary>
-		/// <param name="Platform">Platform to check</param>
-		/// <param name="ProjectType">The type of project</param>
+		/// <param name="platform">Platform to check</param>
+		/// <param name="projectType">The type of project</param>
 		/// <returns>True if supported</returns>
-		public static bool IsValidPlatform(UnrealTargetPlatform Platform, EProjectType ProjectType = EProjectType.Any)
+		public static bool IsValidPlatform(UnrealTargetPlatform platform, EProjectType projectType = EProjectType.Any)
 		{
 			// HACK: For installed builds, we always need to treat Mac as a valid platform for generating project files. When remote building from PC, we won't have all the libraries to do this, so we need to fake it.
-			if (Platform == UnrealTargetPlatform.Mac && ProjectType == EProjectType.Any && BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Mac && Unreal.IsEngineInstalled())
+			if (platform == UnrealTargetPlatform.Mac && projectType == EProjectType.Any && BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Mac && Unreal.IsEngineInstalled())
 			{
 				return true;
 			}
@@ -295,9 +295,9 @@ namespace UnrealBuildTool
 			return ContainsValidConfiguration(
 				(InstalledPlatformConfiguration curConfig) =>
 				{
-					return curConfig.Platform == Platform
-						&& (ProjectType == EProjectType.Any || curConfig.ProjectType == EProjectType.Any
-						|| curConfig.ProjectType == ProjectType);
+					return curConfig.Platform == platform
+						&& (projectType == EProjectType.Any || curConfig.ProjectType == EProjectType.Any
+						|| curConfig.ProjectType == projectType);
 				}
 			);
 		}
@@ -305,18 +305,18 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Determine whether the given platform/configuration/project type combination is supported
 		/// </summary>
-		/// <param name="Configuration">Configuration for the project</param>
-		/// <param name="Platform">Platform for the project</param>
-		/// <param name="ProjectType">Type of the project</param>
+		/// <param name="configuration">Configuration for the project</param>
+		/// <param name="platform">Platform for the project</param>
+		/// <param name="projectType">Type of the project</param>
 		/// <returns>True if the combination is supported</returns>
-		public static bool IsValidPlatformAndConfiguration(UnrealTargetConfiguration Configuration, UnrealTargetPlatform Platform, EProjectType ProjectType = EProjectType.Any)
+		public static bool IsValidPlatformAndConfiguration(UnrealTargetConfiguration configuration, UnrealTargetPlatform platform, EProjectType projectType = EProjectType.Any)
 		{
 			return ContainsValidConfiguration(
 				(InstalledPlatformConfiguration curConfig) =>
 				{
-					return curConfig.Configuration == Configuration && curConfig.Platform == Platform
-						&& (ProjectType == EProjectType.Any || curConfig.ProjectType == EProjectType.Any
-						|| curConfig.ProjectType == ProjectType);
+					return curConfig.Configuration == configuration && curConfig.Platform == platform
+						&& (projectType == EProjectType.Any || curConfig.ProjectType == EProjectType.Any
+						|| curConfig.ProjectType == projectType);
 				}
 			);
 		}
@@ -324,13 +324,13 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Determines whether the given target type is supported
 		/// </summary>
-		/// <param name="TargetType">The target type being built</param>
-		/// <param name="Platform">The platform being built</param>
-		/// <param name="Configuration">The configuration being built</param>
-		/// <param name="ProjectType">The project type required</param>
-		/// <param name="State">State of the given platform support</param>
+		/// <param name="targetType">The target type being built</param>
+		/// <param name="platform">The platform being built</param>
+		/// <param name="configuration">The configuration being built</param>
+		/// <param name="projectType">The project type required</param>
+		/// <param name="state">State of the given platform support</param>
 		/// <returns>True if the target can be built</returns>
-		public static bool IsValid(TargetType? TargetType, UnrealTargetPlatform? Platform, UnrealTargetConfiguration? Configuration, EProjectType ProjectType, InstalledPlatformState State)
+		public static bool IsValid(TargetType? targetType, UnrealTargetPlatform? platform, UnrealTargetConfiguration? configuration, EProjectType projectType, InstalledPlatformState state)
 		{
 			if (!Unreal.IsEngineInstalled() || s_installedPlatformConfigurations == null)
 			{
@@ -340,23 +340,23 @@ namespace UnrealBuildTool
 			foreach (InstalledPlatformConfiguration config in s_installedPlatformConfigurations)
 			{
 				// Check whether this configuration matches all the criteria
-				if (TargetType.HasValue && config.PlatformType != TargetType.Value)
+				if (targetType.HasValue && config.PlatformType != targetType.Value)
 				{
 					continue;
 				}
-				if (Platform.HasValue && config.Platform != Platform.Value)
+				if (platform.HasValue && config.Platform != platform.Value)
 				{
 					continue;
 				}
-				if (Configuration.HasValue && config.Configuration != Configuration.Value)
+				if (configuration.HasValue && config.Configuration != configuration.Value)
 				{
 					continue;
 				}
-				if (ProjectType != EProjectType.Any && config.ProjectType != EProjectType.Any && config.ProjectType != ProjectType)
+				if (projectType != EProjectType.Any && config.ProjectType != EProjectType.Any && config.ProjectType != projectType)
 				{
 					continue;
 				}
-				if (State == InstalledPlatformState.Downloaded && !String.IsNullOrEmpty(config.RequiredFile) && !File.Exists(config.RequiredFile))
+				if (state == InstalledPlatformState.Downloaded && !String.IsNullOrEmpty(config.RequiredFile) && !File.Exists(config.RequiredFile))
 				{
 					continue;
 				}
@@ -391,17 +391,17 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// 
 		/// </summary>
-		/// <param name="Configs"></param>
-		/// <param name="OutEntries"></param>
-		public static void WriteConfigFileEntries(List<InstalledPlatformConfiguration> Configs, List<string> OutEntries)
+		/// <param name="configs"></param>
+		/// <param name="outEntries"></param>
+		public static void WriteConfigFileEntries(List<InstalledPlatformConfiguration> configs, List<string> outEntries)
 		{
 			// Write config section header
-			OutEntries.Add("[InstalledPlatforms]");
-			OutEntries.Add("HasInstalledPlatformInfo=true");
+			outEntries.Add("[InstalledPlatforms]");
+			outEntries.Add("HasInstalledPlatformInfo=true");
 
-			foreach (InstalledPlatformConfiguration config in Configs)
+			foreach (InstalledPlatformConfiguration config in configs)
 			{
-				WriteConfigFileEntry(config, OutEntries);
+				WriteConfigFileEntry(config, outEntries);
 			}
 		}
 

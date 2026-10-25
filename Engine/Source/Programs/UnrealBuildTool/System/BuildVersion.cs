@@ -78,18 +78,18 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Try to read a version file from disk
 		/// </summary>
-		/// <param name="FileName">Path to the version file</param>
-		/// <param name="Version">The version information</param>
+		/// <param name="fileName">Path to the version file</param>
+		/// <param name="version">The version information</param>
 		/// <returns>True if the version was read successfully, false otherwise</returns>
-		public static bool TryRead(FileReference FileName, [NotNullWhen(true)] out BuildVersion? Version)
+		public static bool TryRead(FileReference fileName, [NotNullWhen(true)] out BuildVersion? version)
 		{
 			JsonObject? jsonObject;
-			if (!JsonObject.TryRead(FileName, out jsonObject))
+			if (!JsonObject.TryRead(fileName, out jsonObject))
 			{
-				Version = null;
+				version = null;
 				return false;
 			}
-			return TryParse(jsonObject, out Version);
+			return TryParse(jsonObject, out version);
 		}
 
 		/// <summary>
@@ -104,89 +104,89 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Get the default path for a target's version file.
 		/// </summary>
-		/// <param name="OutputDirectory">The output directory for the executable. For MacOS, this is the directory containing the app bundle.</param>
-		/// <param name="TargetName">Name of the target being built</param>
-		/// <param name="Platform">Platform the target is being built for</param>
-		/// <param name="Configuration">The configuration being built</param>
-		/// <param name="Architectures">Architecture of the target being built</param>
+		/// <param name="outputDirectory">The output directory for the executable. For MacOS, this is the directory containing the app bundle.</param>
+		/// <param name="targetName">Name of the target being built</param>
+		/// <param name="platform">Platform the target is being built for</param>
+		/// <param name="configuration">The configuration being built</param>
+		/// <param name="architectures">Architecture of the target being built</param>
 		/// <returns>Path to the target's version file</returns>
-		public static FileReference GetFileNameForTarget(DirectoryReference OutputDirectory, string TargetName, UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration, UnrealArchitectures Architectures)
+		public static FileReference GetFileNameForTarget(DirectoryReference outputDirectory, string targetName, UnrealTargetPlatform platform, UnrealTargetConfiguration configuration, UnrealArchitectures architectures)
 		{
 			// Get the architecture suffix. Platforms have the option of overriding whether to include this string in filenames.
 			string architectureSuffix = "";
-			if (UnrealArchitectureConfig.ForPlatform(Platform).RequiresArchitectureFilenames(Architectures))
+			if (UnrealArchitectureConfig.ForPlatform(platform).RequiresArchitectureFilenames(architectures))
 			{
-				architectureSuffix = Architectures.ToString();
+				architectureSuffix = architectures.ToString();
 			}
 
 			// Build the output filename
-			if (String.IsNullOrEmpty(architectureSuffix) && Configuration == UnrealTargetConfiguration.Development)
+			if (String.IsNullOrEmpty(architectureSuffix) && configuration == UnrealTargetConfiguration.Development)
 			{
-				return FileReference.Combine(OutputDirectory, String.Format("{0}.version", TargetName));
+				return FileReference.Combine(outputDirectory, String.Format("{0}.version", targetName));
 			}
 			else
 			{
-				return FileReference.Combine(OutputDirectory, String.Format("{0}-{1}-{2}{3}.version", TargetName, Platform.ToString(), Configuration.ToString(), architectureSuffix));
+				return FileReference.Combine(outputDirectory, String.Format("{0}-{1}-{2}{3}.version", targetName, platform.ToString(), configuration.ToString(), architectureSuffix));
 			}
 		}
 
 		/// <summary>
 		/// Parses a build version from a JsonObject
 		/// </summary>
-		/// <param name="Object">The object to read from</param>
-		/// <param name="Version">The resulting version field</param>
+		/// <param name="jsonObject">The object to read from</param>
+		/// <param name="version">The resulting version field</param>
 		/// <returns>True if the build version could be read, false otherwise</returns>
-		public static bool TryParse(JsonObject Object, [NotNullWhen(true)] out BuildVersion? Version)
+		public static bool TryParse(JsonObject jsonObject, [NotNullWhen(true)] out BuildVersion? version)
 		{
 			BuildVersion newVersion = new();
 
 			// Properties can't be passed as 'out' arguments, so read each field into a local first and then assign.
-			if (!Object.TryGetIntegerField("MajorVersion", out int majorVersion) || !Object.TryGetIntegerField("MinorVersion", out int minorVersion) || !Object.TryGetIntegerField("PatchVersion", out int patchVersion))
+			if (!jsonObject.TryGetIntegerField("MajorVersion", out int majorVersion) || !jsonObject.TryGetIntegerField("MinorVersion", out int minorVersion) || !jsonObject.TryGetIntegerField("PatchVersion", out int patchVersion))
 			{
-				Version = null;
+				version = null;
 				return false;
 			}
 			newVersion.MajorVersion = majorVersion;
 			newVersion.MinorVersion = minorVersion;
 			newVersion.PatchVersion = patchVersion;
 
-			Object.TryGetIntegerField("Changelist", out int changelist);
+			jsonObject.TryGetIntegerField("Changelist", out int changelist);
 			newVersion.Changelist = changelist;
 
-			Object.TryGetIntegerField("CompatibleChangelist", out int compatibleChangelist);
+			jsonObject.TryGetIntegerField("CompatibleChangelist", out int compatibleChangelist);
 			newVersion.CompatibleChangelist = compatibleChangelist;
 
 			int isLicenseeVersionInt;
-			Object.TryGetIntegerField("IsLicenseeVersion", out isLicenseeVersionInt);
+			jsonObject.TryGetIntegerField("IsLicenseeVersion", out isLicenseeVersionInt);
 			newVersion.IsLicenseeVersion = isLicenseeVersionInt != 0;
 
 			int isPromotedBuildInt;
-			Object.TryGetIntegerField("IsPromotedBuild", out isPromotedBuildInt);
+			jsonObject.TryGetIntegerField("IsPromotedBuild", out isPromotedBuildInt);
 			newVersion.IsPromotedBuild = isPromotedBuildInt != 0;
 
-			Object.TryGetStringField("BranchName", out string? branchName);
+			jsonObject.TryGetStringField("BranchName", out string? branchName);
 			newVersion.BranchName = branchName;
 
-			Object.TryGetStringField("BuildId", out string? buildId);
+			jsonObject.TryGetStringField("BuildId", out string? buildId);
 			newVersion.BuildId = buildId;
 
-			Object.TryGetStringField("BuildVersion", out string? buildVersionString);
+			jsonObject.TryGetStringField("BuildVersion", out string? buildVersionString);
 			newVersion.BuildVersionString = buildVersionString;
 
-			Object.TryGetStringField("BuildURL", out string? buildURL);
+			jsonObject.TryGetStringField("BuildURL", out string? buildURL);
 			newVersion.BuildURL = buildURL;
 
-			Version = newVersion;
+			version = newVersion;
 			return true;
 		}
 
 		/// <summary>
 		/// Exports this object as Json
 		/// </summary>
-		/// <param name="FileName">The filename to write to</param>
-		public void Write(FileReference FileName)
+		/// <param name="fileName">The filename to write to</param>
+		public void Write(FileReference fileName)
 		{
-			using (StreamWriter writer = new(FileName.FullName))
+			using (StreamWriter writer = new(fileName.FullName))
 			{
 				Write(writer);
 			}
@@ -195,22 +195,22 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Exports this object as Json
 		/// </summary>
-		/// <param name="FileName">The filename to write to</param>
-		/// <param name="Logger">Logger for output</param>
-		public void WriteIfModified(FileReference FileName, ILogger Logger)
+		/// <param name="fileName">The filename to write to</param>
+		/// <param name="logger">Logger for output</param>
+		public void WriteIfModified(FileReference fileName, ILogger logger)
 		{
 			using StringWriter writer = new();
 			Write(writer);
-			Utils.WriteFileIfChanged(FileName, writer.ToString(), Logger);
+			Utils.WriteFileIfChanged(fileName, writer.ToString(), logger);
 		}
 
 		/// <summary>
 		/// Exports this object as Json
 		/// </summary>
-		/// <param name="Writer">Writer for output text</param>
-		public void Write(TextWriter Writer)
+		/// <param name="writer">Writer for output text</param>
+		public void Write(TextWriter writer)
 		{
-			using (JsonWriter otherWriter = new(Writer))
+			using (JsonWriter otherWriter = new(writer))
 			{
 				otherWriter.WriteObjectStart();
 				WriteProperties(otherWriter);
@@ -221,29 +221,29 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Exports this object as Json
 		/// </summary>
-		/// <param name="Writer">The json writer to receive the version settings</param>
+		/// <param name="writer">The json writer to receive the version settings</param>
 		/// <returns>True if the build version could be read, false otherwise</returns>
-		public void WriteProperties(JsonWriter Writer)
+		public void WriteProperties(JsonWriter writer)
 		{
-			Writer.WriteValue("MajorVersion", MajorVersion);
-			Writer.WriteValue("MinorVersion", MinorVersion);
-			Writer.WriteValue("PatchVersion", PatchVersion);
-			Writer.WriteValue("Changelist", Changelist);
-			Writer.WriteValue("CompatibleChangelist", CompatibleChangelist);
-			Writer.WriteValue("IsLicenseeVersion", IsLicenseeVersion ? 1 : 0);
-			Writer.WriteValue("IsPromotedBuild", IsPromotedBuild ? 1 : 0);
-			Writer.WriteValue("BranchName", BranchName);
+			writer.WriteValue("MajorVersion", MajorVersion);
+			writer.WriteValue("MinorVersion", MinorVersion);
+			writer.WriteValue("PatchVersion", PatchVersion);
+			writer.WriteValue("Changelist", Changelist);
+			writer.WriteValue("CompatibleChangelist", CompatibleChangelist);
+			writer.WriteValue("IsLicenseeVersion", IsLicenseeVersion ? 1 : 0);
+			writer.WriteValue("IsPromotedBuild", IsPromotedBuild ? 1 : 0);
+			writer.WriteValue("BranchName", BranchName);
 			if (!String.IsNullOrEmpty(BuildId))
 			{
-				Writer.WriteValue("BuildId", BuildId);
+				writer.WriteValue("BuildId", BuildId);
 			}
 			if (!String.IsNullOrEmpty(BuildVersionString))
 			{
-				Writer.WriteValue("BuildVersion", BuildVersionString);
+				writer.WriteValue("BuildVersion", BuildVersionString);
 			}
 			if (!String.IsNullOrEmpty(BuildURL))
 			{
-				Writer.WriteValue("BuildURL", BuildURL);
+				writer.WriteValue("BuildURL", BuildURL);
 			}
 		}
 	}

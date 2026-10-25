@@ -13,11 +13,11 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Checks whether the given platform is available
 		/// </summary>
-		/// <param name="Platform">Platform to check</param>
+		/// <param name="platform">Platform to check</param>
 		/// <returns>True if the platform is available, false otherwise</returns>
-		public static bool IsPlatformAvailable(UnrealTargetPlatform Platform)
+		public static bool IsPlatformAvailable(UnrealTargetPlatform platform)
 		{
-			return UEBuildPlatform.IsPlatformAvailable(Platform);
+			return UEBuildPlatform.IsPlatformAvailable(platform);
 		}
 
 		/// <summary>
@@ -32,25 +32,25 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Checks whether the given project has a default build configuration
 		/// </summary>
-		/// <param name="ProjectFile">The project file</param>
-		/// <param name="Platform">Platform to check settings for</param>
+		/// <param name="projectFile">The project file</param>
+		/// <param name="platform">Platform to check settings for</param>
 		/// <returns>True if the project uses the default build configuration</returns>
-		public static bool HasDefaultBuildConfig(FileReference ProjectFile, UnrealTargetPlatform Platform)
+		public static bool HasDefaultBuildConfig(FileReference projectFile, UnrealTargetPlatform platform)
 		{
-			UEBuildPlatform.TryGetBuildPlatform(Platform, out UEBuildPlatform? buildPlat);
-			return (buildPlat == null) || buildPlat.HasDefaultBuildConfig(Platform, ProjectFile.Directory);
+			UEBuildPlatform.TryGetBuildPlatform(platform, out UEBuildPlatform? buildPlat);
+			return (buildPlat == null) || buildPlat.HasDefaultBuildConfig(platform, projectFile.Directory);
 		}
 
 		/// <summary>
 		/// Checks whether the given project requires a build because of platform needs
 		/// </summary>
-		/// <param name="ProjectFile">The project file</param>
-		/// <param name="Platform">Platform to check settings for</param>
+		/// <param name="projectFile">The project file</param>
+		/// <param name="platform">Platform to check settings for</param>
 		/// <returns>True if the project requires a build for the platform</returns>
-		public static bool RequiresBuild(FileReference ProjectFile, UnrealTargetPlatform Platform)
+		public static bool RequiresBuild(FileReference projectFile, UnrealTargetPlatform platform)
 		{
-			UEBuildPlatform.TryGetBuildPlatform(Platform, out UEBuildPlatform? buildPlat);
-			return buildPlat?.RequiresBuild(Platform, ProjectFile.Directory) == true;
+			UEBuildPlatform.TryGetBuildPlatform(platform, out UEBuildPlatform? buildPlat);
+			return buildPlat?.RequiresBuild(platform, projectFile.Directory) == true;
 		}
 
 		/// <summary>
@@ -65,44 +65,44 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Returns an array of all platform folder names
 		/// </summary>
-		/// <param name="Platform">The platform to get the included folder names for</param>
+		/// <param name="platform">The platform to get the included folder names for</param>
 		/// <returns>All platform folder names</returns>
-		public static string[] GetIncludedFolderNames(UnrealTargetPlatform Platform)
+		public static string[] GetIncludedFolderNames(UnrealTargetPlatform platform)
 		{
-			UEBuildPlatform buildPlatform = UEBuildPlatform.GetBuildPlatform(Platform);
+			UEBuildPlatform buildPlatform = UEBuildPlatform.GetBuildPlatform(platform);
 			return [.. buildPlatform.GetIncludedFolderNames()];
 		}
 
 		/// <summary>
 		/// Returns all the excluded folder names for a given platform
 		/// </summary>
-		/// <param name="Platform">The platform to get the excluded folder names for</param>
+		/// <param name="platform">The platform to get the excluded folder names for</param>
 		/// <returns>Array of folder names</returns>
-		public static string[] GetExcludedFolderNames(UnrealTargetPlatform Platform)
+		public static string[] GetExcludedFolderNames(UnrealTargetPlatform platform)
 		{
-			UEBuildPlatform buildPlatform = UEBuildPlatform.GetBuildPlatform(Platform);
+			UEBuildPlatform buildPlatform = UEBuildPlatform.GetBuildPlatform(platform);
 			return [.. buildPlatform.GetExcludedFolderNames()];
 		}
 
 		/// <summary>
 		/// Check whether the given platform supports XGE
 		/// </summary>
-		/// <param name="Platform">Platform to check</param>
-		/// <param name="Logger">Logger for output</param>
+		/// <param name="platform">Platform to check</param>
+		/// <param name="logger">Logger for output</param>
 		/// <returns>True if the platform supports XGE</returns>
-		public static bool CanUseXGE(UnrealTargetPlatform Platform, ILogger Logger)
+		public static bool CanUseXGE(UnrealTargetPlatform platform, ILogger logger)
 		{
-			return UEBuildPlatform.IsPlatformAvailable(Platform) && UEBuildPlatform.GetBuildPlatform(Platform).CanUseXGE() && XGE.IsAvailable(Logger);
+			return UEBuildPlatform.IsPlatformAvailable(platform) && UEBuildPlatform.GetBuildPlatform(platform).CanUseXGE() && XGE.IsAvailable(logger);
 		}
 
 		/// <summary>
 		/// Check whether the given platform supports the parallel executor in UAT
 		/// </summary>
-		/// <param name="Platform">Platform to check</param>
-		/// <param name="Logger">Logger for output</param>
+		/// <param name="platform">Platform to check</param>
+		/// <param name="logger">Logger for output</param>
 		/// <returns>True if the platform supports the parallel executor in UAT</returns>
 		[Obsolete("Deprecated in UE5.8. All platforms support the parallel executor")]
-		public static bool CanUseParallelExecutor(UnrealTargetPlatform Platform, ILogger Logger)
+		public static bool CanUseParallelExecutor(UnrealTargetPlatform platform, ILogger logger)
 		{
 			return true;
 		}
@@ -110,17 +110,17 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Gets the path for the XGE console executable
 		/// </summary>
-		/// <param name="OutXgConsoleExe">On success, receives the path to the XGE console executable</param>
+		/// <param name="outXgConsoleExe">On success, receives the path to the XGE console executable</param>
 		/// <returns>True if the path was found, false otherwise</returns>
-		public static bool TryGetXgConsoleExecutable(out string? OutXgConsoleExe)
+		public static bool TryGetXgConsoleExecutable(out string? outXgConsoleExe)
 		{
 			if (!OperatingSystem.IsWindows())
 			{
-				OutXgConsoleExe = null;
+				outXgConsoleExe = null;
 				return false;
 			}
 
-			return XGE.TryGetXgConsoleExecutable(out OutXgConsoleExe);
+			return XGE.TryGetXgConsoleExecutable(out outXgConsoleExe);
 		}
 
 		/// <summary>
@@ -134,25 +134,25 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// 
 		/// </summary>
-		/// <param name="Path"></param>
-		public static void SetRemoteIniPath(string Path)
+		/// <param name="path"></param>
+		public static void SetRemoteIniPath(string path)
 		{
-			UnrealBuildTool.SetRemoteIniPath(Path);
+			UnrealBuildTool.SetRemoteIniPath(path);
 		}
 
 		/// <summary>
 		/// Initialize UBT in the context of another host process (presumably UAT)
 		/// </summary>
-		/// <param name="CommandLineArgs">Command Line arguments that UBT may need access to for initializing platforms</param>
-		/// <param name="Logger">Logger for output</param>
+		/// <param name="commandLineArgs">Command Line arguments that UBT may need access to for initializing platforms</param>
+		/// <param name="logger">Logger for output</param>
 		/// <returns>True if initialization was successful</returns>
-		public static bool Initialize(string[] CommandLineArgs, ILogger Logger)
+		public static bool Initialize(string[] commandLineArgs, ILogger logger)
 		{
 			// Read the XML configuration files
-			XmlConfig.ReadConfigFiles(null, null, Logger);
+			XmlConfig.ReadConfigFiles(null, null, logger);
 
 			// Register all the platform classes
-			UEBuildPlatform.RegisterPlatforms(false, false, CommandLineArgs, Logger);
+			UEBuildPlatform.RegisterPlatforms(false, false, commandLineArgs, logger);
 			return true;
 		}
 	}

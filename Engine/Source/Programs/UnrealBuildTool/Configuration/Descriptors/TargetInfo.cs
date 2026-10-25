@@ -54,44 +54,44 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Constructs a TargetInfo for passing to the TargetRules constructor.
 		/// </summary>
-		/// <param name="Name">Name of the target being built</param>
-		/// <param name="Platform">The platform that the target is being built for</param>
-		/// <param name="Configuration">The configuration being built</param>
-		/// <param name="Architectures">The architectures being built for</param>
-		/// <param name="ProjectFile">Path to the project file containing the target</param>
-		/// <param name="Arguments">Additional command line arguments for this target</param>
-		/// <param name="IntermediateEnvironment">Intermediate environment to use</param>
-		public TargetInfo(string Name, UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration, UnrealArchitectures? Architectures, FileReference? ProjectFile, CommandLineArguments? Arguments, UnrealIntermediateEnvironment IntermediateEnvironment = UnrealIntermediateEnvironment.Default)
+		/// <param name="name">Name of the target being built</param>
+		/// <param name="platform">The platform that the target is being built for</param>
+		/// <param name="configuration">The configuration being built</param>
+		/// <param name="architectures">The architectures being built for</param>
+		/// <param name="projectFile">Path to the project file containing the target</param>
+		/// <param name="arguments">Additional command line arguments for this target</param>
+		/// <param name="intermediateEnvironment">Intermediate environment to use</param>
+		public TargetInfo(string name, UnrealTargetPlatform platform, UnrealTargetConfiguration configuration, UnrealArchitectures? architectures, FileReference? projectFile, CommandLineArguments? arguments, UnrealIntermediateEnvironment intermediateEnvironment = UnrealIntermediateEnvironment.Default)
 		{
-			this.Name = Name;
-			this.Platform = Platform;
-			this.Configuration = Configuration;
-			this.IntermediateEnvironment = IntermediateEnvironment;
-			this.ProjectFile = ProjectFile;
-			this.Arguments = Arguments;
+			Name = name;
+			Platform = platform;
+			Configuration = configuration;
+			IntermediateEnvironment = intermediateEnvironment;
+			ProjectFile = projectFile;
+			Arguments = arguments;
 
-			if (Architectures == null)
+			if (architectures == null)
 			{
-				this.Architectures = UnrealArchitectureConfig.ForPlatform(Platform).ActiveArchitectures(ProjectFile, Name);
+				Architectures = UnrealArchitectureConfig.ForPlatform(platform).ActiveArchitectures(projectFile, name);
 			}
 			else
 			{
-				this.Architectures = Architectures;
+				Architectures = architectures;
 			}
 		}
 
 		/// <summary>
 		/// Construct a TargetInfo from an archive on disk
 		/// </summary>
-		/// <param name="Reader">Archive to read from</param>
-		public TargetInfo(BinaryArchiveReader Reader)
+		/// <param name="reader">Archive to read from</param>
+		public TargetInfo(BinaryArchiveReader reader)
 		{
-			Name = Reader.ReadString()!;
-			Platform = UnrealTargetPlatform.Parse(Reader.ReadString()!);
-			string configurationStr = Reader.ReadString()!;
-			Architectures = new UnrealArchitectures(Reader.ReadArray(() => Reader.ReadString()!)!);
-			ProjectFile = Reader.ReadFileReferenceOrNull();
-			string[]? argumentStrs = Reader.ReadArray(() => Reader.ReadString()!);
+			Name = reader.ReadString()!;
+			Platform = UnrealTargetPlatform.Parse(reader.ReadString()!);
+			string configurationStr = reader.ReadString()!;
+			Architectures = new UnrealArchitectures(reader.ReadArray(() => reader.ReadString()!)!);
+			ProjectFile = reader.ReadFileReferenceOrNull();
+			string[]? argumentStrs = reader.ReadArray(() => reader.ReadString()!);
 
 			if (!UnrealTargetConfiguration.TryParse(configurationStr, out Configuration))
 			{
@@ -99,7 +99,7 @@ namespace UnrealBuildTool
 					String.Join(",", Enum.GetValues(typeof(UnrealTargetConfiguration)).Cast<UnrealTargetConfiguration>().Select(x => x.ToString()))));
 			}
 
-			string? intermediateEnvironmentStr = Reader.ReadString();
+			string? intermediateEnvironmentStr = reader.ReadString();
 			if (intermediateEnvironmentStr != null)
 			{
 				// @TODO Should this log or throw on failure?
@@ -112,16 +112,16 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Write a TargetInfo to an archive on disk
 		/// </summary>
-		/// <param name="Writer">Archive to write to</param>
-		public void Write(BinaryArchiveWriter Writer)
+		/// <param name="writer">Archive to write to</param>
+		public void Write(BinaryArchiveWriter writer)
 		{
-			Writer.WriteString(Name);
-			Writer.WriteString(Platform.ToString());
-			Writer.WriteString(Configuration.ToString());
-			Writer.WriteArray(Architectures.Architectures.ToArray(), item => Writer.WriteString(item.ToString()));
-			Writer.WriteFileReference(ProjectFile);
-			Writer.WriteArray(Arguments?.GetRawArray(), item => Writer.WriteString(item));
-			Writer.WriteString(IntermediateEnvironment.ToString());
+			writer.WriteString(Name);
+			writer.WriteString(Platform.ToString());
+			writer.WriteString(Configuration.ToString());
+			writer.WriteArray(Architectures.Architectures.ToArray(), item => writer.WriteString(item.ToString()));
+			writer.WriteFileReference(ProjectFile);
+			writer.WriteArray(Arguments?.GetRawArray(), item => writer.WriteString(item));
+			writer.WriteString(IntermediateEnvironment.ToString());
 		}
 	}
 }

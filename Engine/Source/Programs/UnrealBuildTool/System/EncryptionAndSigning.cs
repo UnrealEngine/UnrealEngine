@@ -192,30 +192,30 @@ namespace UnrealBuildTool
 			/// <summary>
 			/// 
 			/// </summary>
-			public void Save(FileReference InFile)
+			public void Save(FileReference inFile)
 			{
-				DirectoryReference.CreateDirectory(InFile.Directory);
-				FileReference.WriteAllTextIfDifferent(InFile, JsonSerializer.Serialize(this));
+				DirectoryReference.CreateDirectory(inFile.Directory);
+				FileReference.WriteAllTextIfDifferent(inFile, JsonSerializer.Serialize(this));
 			}
 
 			/// <summary>
 			/// Returns whether the specified encryption key exist.
 			/// </summary>
-			public bool ContainsEncryptionKey(string KeyGuid)
+			public bool ContainsEncryptionKey(string keyGuid)
 			{
-				if (String.IsNullOrEmpty(KeyGuid))
+				if (String.IsNullOrEmpty(keyGuid))
 				{
 					return false;
 				}
 
-				if (EncryptionKey != null && EncryptionKey.Guid == KeyGuid)
+				if (EncryptionKey != null && EncryptionKey.Guid == keyGuid)
 				{
 					return true;
 				}
 
 				if (SecondaryEncryptionKeys != null)
 				{
-					return SecondaryEncryptionKeys.Any(key => key.Guid == KeyGuid);
+					return SecondaryEncryptionKeys.Any(key => key.Guid == keyGuid);
 				}
 
 				return false;
@@ -261,11 +261,11 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Parse crypto settings from INI file
 		/// </summary>
-		public static CryptoSettings ParseCryptoSettings(DirectoryReference? InProjectDirectory, UnrealTargetPlatform InTargetPlatform, ILogger Logger)
+		public static CryptoSettings ParseCryptoSettings(DirectoryReference? inProjectDirectory, UnrealTargetPlatform inTargetPlatform, ILogger logger)
 		{
 			CryptoSettings settings = new();
 
-			ConfigHierarchy ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, InProjectDirectory, InTargetPlatform);
+			ConfigHierarchy ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, inProjectDirectory, inTargetPlatform);
 			ini.GetBool("PlatformCrypto", "PlatformRequiresDataCrypto", out bool dataCryptoRequired);
 			settings.DataCryptoRequired = dataCryptoRequired;
 
@@ -277,7 +277,7 @@ namespace UnrealBuildTool
 
 			{
 				// Start by parsing the legacy encryption.ini settings
-				ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Encryption, InProjectDirectory, InTargetPlatform);
+				ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Encryption, inProjectDirectory, inTargetPlatform);
 
 				ini.GetBool("Core.Encryption", "SignPak", out bool enablePakSigning);
 				settings.EnablePakSigning = enablePakSigning;
@@ -299,7 +299,7 @@ namespace UnrealBuildTool
 						(settings.SigningKey.PublicKey.Exponent.Length > 64) ||
 						(settings.SigningKey.PublicKey.Modulus.Length > 64))
 					{
-						throw new Exception(String.Format("[{0}] Signing keys parsed from encryption.ini are too long. They must be a maximum of 64 bytes long!", InProjectDirectory));
+						throw new Exception(String.Format("[{0}] Signing keys parsed from encryption.ini are too long. They must be a maximum of 64 bytes long!", inProjectDirectory));
 					}
 				}
 
@@ -318,18 +318,18 @@ namespace UnrealBuildTool
 				{
 					if (encryptionKeyString.Length < 32)
 					{
-						Logger.LogWarning("AES key parsed from encryption.ini is too short. It must be 32 bytes, so will be padded with 0s, giving sub-optimal security!");
+						logger.LogWarning("AES key parsed from encryption.ini is too short. It must be 32 bytes, so will be padded with 0s, giving sub-optimal security!");
 					}
 					else if (encryptionKeyString.Length > 32)
 					{
-						Logger.LogWarning("AES key parsed from encryption.ini is too long. It must be 32 bytes, so will be truncated!");
+						logger.LogWarning("AES key parsed from encryption.ini is too long. It must be 32 bytes, so will be truncated!");
 					}
 
 					settings.EncryptionKey.Key = ParseAnsiStringToByteArray(encryptionKeyString, 32);
 				}
 			}
 
-			ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Crypto, InProjectDirectory, InTargetPlatform);
+			ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Crypto, inProjectDirectory, inTargetPlatform);
 			string sectionName = "/Script/CryptoKeys.CryptoKeysSettings";
 			ConfigHierarchySection cryptoSection = ini.FindSection(sectionName);
 
@@ -375,7 +375,7 @@ namespace UnrealBuildTool
 
 						if (!match.Success)
 						{
-							Logger.LogWarning("Failed to parse SecondaryEncryptionKeys entry, it will be ignored: {KeySource}", keySource);
+							logger.LogWarning("Failed to parse SecondaryEncryptionKeys entry, it will be ignored: {KeySource}", keySource);
 							continue;
 						}
 
@@ -420,15 +420,15 @@ namespace UnrealBuildTool
 			}
 
 			// Parse project dynamic keychain keys
-			if (InProjectDirectory != null)
+			if (inProjectDirectory != null)
 			{
-				ConfigHierarchy gameIni = ConfigCache.ReadHierarchy(ConfigHierarchyType.Game, InProjectDirectory, InTargetPlatform);
+				ConfigHierarchy gameIni = ConfigCache.ReadHierarchy(ConfigHierarchyType.Game, inProjectDirectory, inTargetPlatform);
 				if (gameIni != null)
 				{
 					string filename;
 					if (gameIni.GetString("ContentEncryption", "ProjectKeyChain", out filename))
 					{
-						FileReference projectKeyChainFile = FileReference.Combine(InProjectDirectory, "Content", filename);
+						FileReference projectKeyChainFile = FileReference.Combine(inProjectDirectory, "Content", filename);
 						List<EncryptionKey>? encryptionKeysInFile = s_encryptionKeyCache.GetOrAdd(projectKeyChainFile, static projectKeyChainFile => new Lazy<List<EncryptionKey>?>(() =>
 						{
 							if (!FileReference.Exists(projectKeyChainFile))
@@ -506,7 +506,7 @@ namespace UnrealBuildTool
 			// Check if we have a valid signing key that is of the old short form
 			if (settings.SigningKey != null && settings.SigningKey.IsValid() && settings.SigningKey.IsUnsecureLegacyKey())
 			{
-				Log.TraceWarningOnce("Project signing keys found in '{0}' are of the old insecure short format. Please regenerate them using the project crypto settings panel in the editor!", InProjectDirectory);
+				Log.TraceWarningOnce("Project signing keys found in '{0}' are of the old insecure short format. Please regenerate them using the project crypto settings panel in the editor!", inProjectDirectory);
 			}
 
 			// Validate the settings we have read

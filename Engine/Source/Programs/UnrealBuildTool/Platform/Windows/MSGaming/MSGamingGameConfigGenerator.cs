@@ -83,9 +83,9 @@ namespace UnrealBuildTool.GDK
 			AppXResources!.EngineFallbackBinaryResourceDirectories.Add(DirectoryReference.Combine(Unreal.EngineDirectory, @"Plugins\Runtime\Windows\MSGamingSupport\Build\DefaultImages"));
 		}
 
-		protected override XElement GetGame(IEnumerable<AppXManifestExecutable> InExecutables, out string IdentityName)
+		protected override XElement GetGame(IEnumerable<AppXManifestExecutable> inExecutables, out string identityName)
 		{
-			XElement game = base.GetGame(InExecutables, out IdentityName);
+			XElement game = base.GetGame(inExecutables, out identityName);
 
 			game.Add(GetDesktopRegistration());
 
@@ -240,22 +240,22 @@ namespace UnrealBuildTool.GDK
 			return windowsOsVersion.HasAttributes ? windowsOsVersion : null;
 		}
 
-		protected override string? IncludeBuildVersionInPackageVersion(string? VersionNumber)
+		protected override string? IncludeBuildVersionInPackageVersion(string? versionNumber)
 		{
 			// GDK on Windows reserves the lowest version element (Revision) for internal use so package versioning needs to be a little different
 
-			if (VersionNumber != null && BuildVersion.TryRead(BuildVersion.GetDefaultFileName(), out BuildVersion? buildVersionForPackage) && buildVersionForPackage.Changelist != 0)
+			if (versionNumber != null && BuildVersion.TryRead(BuildVersion.GetDefaultFileName(), out BuildVersion? buildVersionForPackage) && buildVersionForPackage.Changelist != 0)
 			{
 				// Break apart the version number into individual elements
-				string[] splitVersionString = VersionNumber.Split('.');
-				VersionNumber = String.Format("{0}.{1}.{2}.{3}",
+				string[] splitVersionString = versionNumber.Split('.');
+				versionNumber = String.Format("{0}.{1}.{2}.{3}",
 					splitVersionString[0],
 					buildVersionForPackage.Changelist / 10000,
 					buildVersionForPackage.Changelist % 10000,
 					0); //must be zero
 			}
 
-			return VersionNumber;
+			return versionNumber;
 		}
 	}
 }

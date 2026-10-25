@@ -322,10 +322,10 @@ namespace UnrealBuildTool
 			return FileReference.Combine(linkEnvironment.IntermediateDirectory!, "ExportSymbols.ldscript");
 		}
 
-		public int GetNdkApiLevelInt(int MinNdk = MinimumNDKAPILevel)
+		public int GetNdkApiLevelInt(int minNdk = MinimumNDKAPILevel)
 		{
 			string ndkVersion = GetNdkApiLevel();
-			int ndkVersionInt = MinNdk;
+			int ndkVersionInt = minNdk;
 			if (ndkVersion.Contains('-', StringComparison.Ordinal))
 			{
 				int version;

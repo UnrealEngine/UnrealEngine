@@ -94,27 +94,27 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Constructs a PluginInfo object
 		/// </summary>
-		/// <param name="InFile">Path to the plugin descriptor</param>
-		/// <param name="InType">The type of this plugin</param>
-		public PluginInfo(FileReference InFile, PluginType InType)
+		/// <param name="inFile">Path to the plugin descriptor</param>
+		/// <param name="inType">The type of this plugin</param>
+		public PluginInfo(FileReference inFile, PluginType inType)
 		{
-			Name = Path.GetFileNameWithoutExtension(InFile.FullName);
-			File = InFile;
+			Name = Path.GetFileNameWithoutExtension(inFile.FullName);
+			File = inFile;
 			Directory = File.Directory;
 			Descriptor = PluginDescriptor.FromFile(File);
-			Type = InType;
+			Type = inType;
 		}
 
 		/// <summary>
 		/// Determines whether the plugin should be enabled by default
 		/// </summary>
-		public bool IsEnabledByDefault(bool bAllowEnginePluginsEnabledByDefault)
+		public bool IsEnabledByDefault(bool allowEnginePluginsEnabledByDefault)
 		{
 			if (Descriptor.EnabledByDefault.HasValue)
 			{
 				if (Descriptor.EnabledByDefault.Value)
 				{
-					return (LoadedFrom == PluginLoadedFrom.Project || bAllowEnginePluginsEnabledByDefault);
+					return (LoadedFrom == PluginLoadedFrom.Project || allowEnginePluginsEnabledByDefault);
 				}
 				else
 				{
@@ -166,25 +166,25 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Constructor which takes the specified PluginInfo and adds it to the set.
 		/// </summary>
-		/// <param name="FirstPlugin">The fist plugin discovered for this set -- will automatically be prioritized as the "choice" plugin.</param>
-		public PluginSet(PluginInfo FirstPlugin)
+		/// <param name="firstPlugin">The fist plugin discovered for this set -- will automatically be prioritized as the "choice" plugin.</param>
+		public PluginSet(PluginInfo firstPlugin)
 		{
-			Name = FirstPlugin.Name;
-			Add(FirstPlugin, /*bPromoteToChoiceVersion =*/true);
+			Name = firstPlugin.Name;
+			Add(firstPlugin, /*bPromoteToChoiceVersion =*/true);
 		}
 
 		/// <summary>
 		/// Pushes the specified PluginInfo into the set, and optionally promotes it to the new "choice" version.
 		/// </summary>
-		/// <param name="Plugin">The new plugin to add to this set (its name should match this set's name)</param>
-		/// <param name="bPromoteToChoiceVersion">Whether or not to make this the new prioritized "choice" plugin in the set.</param>
-		public void Add(PluginInfo Plugin, bool bPromoteToChoiceVersion = true)
+		/// <param name="plugin">The new plugin to add to this set (its name should match this set's name)</param>
+		/// <param name="promoteToChoiceVersion">Whether or not to make this the new prioritized "choice" plugin in the set.</param>
+		public void Add(PluginInfo plugin, bool promoteToChoiceVersion = true)
 		{
-			if (bPromoteToChoiceVersion || KnownVersions.Count == 0)
+			if (promoteToChoiceVersion || KnownVersions.Count == 0)
 			{
 				_indexOfChoiceVersion = KnownVersions.Count;
 			}
-			KnownVersions.Add(Plugin);
+			KnownVersions.Add(plugin);
 		}
 
 		/// <summary>
@@ -256,11 +256,11 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Add a means to retrieve a plugin to determine if it is present.
 		/// </summary>
-		/// <param name="PluginName">The name of the plugin.</param>
+		/// <param name="pluginName">The name of the plugin.</param>
 		/// <returns>The cached plugin info, or null if not found.</returns>
-		public static PluginInfo? GetPlugin(string PluginName)
+		public static PluginInfo? GetPlugin(string pluginName)
 		{
-			if (s_pluginInfoCache.TryGetValue(PluginName, out PluginInfo? plugin))
+			if (s_pluginInfoCache.TryGetValue(pluginName, out PluginInfo? plugin))
 			{
 				return plugin;
 			}
@@ -271,12 +271,12 @@ namespace UnrealBuildTool
 		/// Returns a filtered list of plugins as a name:plugin dictionary to ensure that any game plugins override engine plugins with the same
 		/// name, and otherwise that no two plugins with the same name exist. 
 		/// </summary>
-		/// <param name="Plugins">List of plugins to filter</param>
+		/// <param name="plugins">List of plugins to filter</param>
 		/// <returns>Filtered Dictionary of plugins</returns>
-		public static Dictionary<string, PluginSet> ToFilteredDictionary(IEnumerable<PluginInfo> Plugins)
+		public static Dictionary<string, PluginSet> ToFilteredDictionary(IEnumerable<PluginInfo> plugins)
 		{
 			Dictionary<string, PluginSet> nameToPluginInfos = new(StringComparer.OrdinalIgnoreCase);
-			foreach (PluginInfo plugin in Plugins)
+			foreach (PluginInfo plugin in plugins)
 			{
 				PluginSet? existingPluginSet;
 				if (!nameToPluginInfos.TryGetValue(plugin.Name, out existingPluginSet))
@@ -300,36 +300,36 @@ namespace UnrealBuildTool
 		/// Filters the list of plugins to ensure that any game plugins override engine plugins with the same name, and otherwise that no two
 		/// plugins with the same name exist. 
 		/// </summary>
-		/// <param name="Plugins">List of plugins to filter</param>
+		/// <param name="plugins">List of plugins to filter</param>
 		/// <returns>Filtered list of plugins in the original order</returns>
-		public static IEnumerable<PluginSet> FilterPlugins(IEnumerable<PluginInfo> Plugins)
+		public static IEnumerable<PluginSet> FilterPlugins(IEnumerable<PluginInfo> plugins)
 		{
-			Dictionary<string, PluginSet> nameToPluginInfos = ToFilteredDictionary(Plugins);
+			Dictionary<string, PluginSet> nameToPluginInfos = ToFilteredDictionary(plugins);
 			return nameToPluginInfos.Values.AsEnumerable();
 		}
 
 		/// <summary>
 		/// Read all the plugins available to a given project
 		/// </summary>
-		/// <param name="EngineDir">Path to the engine directory</param>
-		/// <param name="ProjectDir">Path to the project directory (or null)</param>
-		/// <param name="AdditionalDirectories">List of additional directories to scan for available plugins</param>
+		/// <param name="engineDir">Path to the engine directory</param>
+		/// <param name="projectDir">Path to the project directory (or null)</param>
+		/// <param name="additionalDirectories">List of additional directories to scan for available plugins</param>
 		/// <returns>Sequence of PluginInfo objects, one for each discovered plugin</returns>
-		public static List<PluginInfo> ReadAvailablePlugins(DirectoryReference EngineDir, DirectoryReference? ProjectDir, List<DirectoryReference>? AdditionalDirectories)
+		public static List<PluginInfo> ReadAvailablePlugins(DirectoryReference engineDir, DirectoryReference? projectDir, List<DirectoryReference>? additionalDirectories)
 		{
 			// Read all the engine plugins
-			List<PluginInfo> plugins = [.. ReadEnginePlugins(EngineDir)];
+			List<PluginInfo> plugins = [.. ReadEnginePlugins(engineDir)];
 
 			// Read all the project plugins
-			if (ProjectDir != null)
+			if (projectDir != null)
 			{
-				plugins.AddRange(ReadProjectPlugins(ProjectDir));
+				plugins.AddRange(ReadProjectPlugins(projectDir));
 			}
 
 			// Scan for shared plugins in project specified additional directories
-			if (AdditionalDirectories != null)
+			if (additionalDirectories != null)
 			{
-				foreach (DirectoryReference additionalDirectory in AdditionalDirectories)
+				foreach (DirectoryReference additionalDirectory in additionalDirectories)
 				{
 					plugins.AddRange(ReadPluginsFromDirectory(additionalDirectory, "", PluginType.External));
 				}
@@ -341,24 +341,24 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Read all the plugin descriptors under the given engine directory
 		/// </summary>
-		/// <param name="EngineDirectory">The parent directory to look in.</param>
+		/// <param name="engineDirectory">The parent directory to look in.</param>
 		/// <returns>Sequence of the found PluginInfo object.</returns>
-		public static IReadOnlyList<PluginInfo> ReadEnginePlugins(DirectoryReference EngineDirectory)
+		public static IReadOnlyList<PluginInfo> ReadEnginePlugins(DirectoryReference engineDirectory)
 		{
-			return ReadPluginsFromDirectory(EngineDirectory, "Plugins", PluginType.Engine);
+			return ReadPluginsFromDirectory(engineDirectory, "Plugins", PluginType.Engine);
 		}
 
 		/// <summary>
 		/// Read all the plugin descriptors under the given project directory
 		/// </summary>
-		/// <param name="ProjectDirectory">The parent directory to look in.</param>
+		/// <param name="projectDirectory">The parent directory to look in.</param>
 		/// <returns>Sequence of the found PluginInfo object.</returns>
-		public static IReadOnlyList<PluginInfo> ReadProjectPlugins(DirectoryReference ProjectDirectory)
+		public static IReadOnlyList<PluginInfo> ReadProjectPlugins(DirectoryReference projectDirectory)
 		{
 			List<PluginInfo> plugins =
 			[
-				.. ReadPluginsFromDirectory(ProjectDirectory, "Plugins", PluginType.Project),
-				.. ReadPluginsFromDirectory(ProjectDirectory, "Mods", PluginType.Mod),
+				.. ReadPluginsFromDirectory(projectDirectory, "Plugins", PluginType.Project),
+				.. ReadPluginsFromDirectory(projectDirectory, "Mods", PluginType.Mod),
 			];
 			return plugins.AsReadOnly();
 		}
@@ -366,17 +366,17 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Read all of the plugins found in the project specified additional plugin directories
 		/// </summary>
-		/// <param name="AdditionalDirectory">The additional directory to scan</param>
-		/// <param name="Logger">Logger for output</param>
+		/// <param name="additionalDirectory">The additional directory to scan</param>
+		/// <param name="logger">Logger for output</param>
 		/// <returns>List of the found PluginInfo objects</returns>
-		public static IReadOnlyList<PluginInfo> ReadAdditionalPlugins(DirectoryReference AdditionalDirectory, ILogger Logger)
+		public static IReadOnlyList<PluginInfo> ReadAdditionalPlugins(DirectoryReference additionalDirectory, ILogger logger)
 		{
-			DirectoryReference fullPath = DirectoryReference.Combine(AdditionalDirectory, "");
+			DirectoryReference fullPath = DirectoryReference.Combine(additionalDirectory, "");
 			if (!DirectoryReference.Exists(fullPath))
 			{
-				Logger.LogWarning("AdditionalPluginDirectory {FullPath} not found. Path should be relative to the project", fullPath);
+				logger.LogWarning("AdditionalPluginDirectory {FullPath} not found. Path should be relative to the project", fullPath);
 			}
-			return ReadPluginsFromDirectory(AdditionalDirectory, "", PluginType.External);
+			return ReadPluginsFromDirectory(additionalDirectory, "", PluginType.External);
 		}
 
 		/// <summary>
@@ -615,18 +615,18 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Read all the plugin descriptors under the given directory
 		/// </summary>
-		/// <param name="RootDirectory">The directory to look in.</param>
-		/// <param name="Subdirectory">A subdirectory to look in in RootDirectory and any other Platform directories under Root</param>
-		/// <param name="Type">The plugin type</param>
+		/// <param name="rootDirectory">The directory to look in.</param>
+		/// <param name="subdirectory">A subdirectory to look in in RootDirectory and any other Platform directories under Root</param>
+		/// <param name="type">The plugin type</param>
 		/// <returns>Sequence of the found PluginInfo object.</returns>
-		public static IReadOnlyList<PluginInfo> ReadPluginsFromDirectory(DirectoryReference RootDirectory, string Subdirectory, PluginType Type)
+		public static IReadOnlyList<PluginInfo> ReadPluginsFromDirectory(DirectoryReference rootDirectory, string subdirectory, PluginType type)
 		{
-			DirectoryReference pluginDir = DirectoryReference.Combine(RootDirectory, Subdirectory);
+			DirectoryReference pluginDir = DirectoryReference.Combine(rootDirectory, subdirectory);
 
 			return s_pluginDirectoryCache.GetOrAdd(pluginDir, new Lazy<List<PluginInfo>>(() =>
 			{
 				// look for directories in RootDirectory and and extension directories under RootDirectory
-				List<DirectoryReference> rootDirectories = Unreal.GetExtensionDirs(RootDirectory, Subdirectory);
+				List<DirectoryReference> rootDirectories = Unreal.GetExtensionDirs(rootDirectory, subdirectory);
 
 				Dictionary<PluginInfo, FileReference> childPlugins = [];
 				List<PluginInfo> allParentPlugins = [];
@@ -635,7 +635,7 @@ namespace UnrealBuildTool
 				ConcurrentDictionary<FileReference, PluginInfo> createdInfos = [];
 				Parallel2.ForEach(rootDirectories.SelectMany(dir => PluginsBase.EnumeratePlugins(dir)), (pluginFileName) =>
 				{
-					createdInfos.TryAdd(pluginFileName, new PluginInfo(pluginFileName, Type));
+					createdInfos.TryAdd(pluginFileName, new PluginInfo(pluginFileName, type));
 				});
 
 				// Then add them properly sorted
@@ -676,28 +676,28 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Determine if a plugin is enabled for a given project
 		/// </summary>
-		/// <param name="Project">The project to check. May be null.</param>
-		/// <param name="Plugin">Information about the plugin</param>
-		/// <param name="Platform">The target platform</param>
-		/// <param name="Configuration">The target configuration</param>
-		/// <param name="TargetType">The type of target being built</param>
+		/// <param name="project">The project to check. May be null.</param>
+		/// <param name="plugin">Information about the plugin</param>
+		/// <param name="platform">The target platform</param>
+		/// <param name="configuration">The target configuration</param>
+		/// <param name="targetType">The type of target being built</param>
 		/// <returns>True if the plugin should be enabled for this project</returns>
-		public static bool IsPluginEnabledForTarget(PluginInfo Plugin, ProjectDescriptor? Project, UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration, TargetType TargetType)
+		public static bool IsPluginEnabledForTarget(PluginInfo plugin, ProjectDescriptor? project, UnrealTargetPlatform platform, UnrealTargetConfiguration configuration, TargetType targetType)
 		{
-			if (!Plugin.Descriptor.SupportsTargetPlatform(Platform))
+			if (!plugin.Descriptor.SupportsTargetPlatform(platform))
 			{
 				return false;
 			}
 
-			bool allowEnginePluginsEnabledByDefault = (Project == null || !Project.DisableEnginePluginsByDefault);
-			bool enabled = Plugin.IsEnabledByDefault(allowEnginePluginsEnabledByDefault);
-			if (Project != null && Project.Plugins != null)
+			bool allowEnginePluginsEnabledByDefault = (project == null || !project.DisableEnginePluginsByDefault);
+			bool enabled = plugin.IsEnabledByDefault(allowEnginePluginsEnabledByDefault);
+			if (project != null && project.Plugins != null)
 			{
-				foreach (PluginReferenceDescriptor pluginReference in Project.Plugins)
+				foreach (PluginReferenceDescriptor pluginReference in project.Plugins)
 				{
-					if (String.Equals(pluginReference.Name, Plugin.Name, StringComparison.OrdinalIgnoreCase) && !pluginReference.Optional)
+					if (String.Equals(pluginReference.Name, plugin.Name, StringComparison.OrdinalIgnoreCase) && !pluginReference.Optional)
 					{
-						enabled = pluginReference.IsEnabledForPlatform(Platform) && pluginReference.IsEnabledForTargetConfiguration(Configuration) && pluginReference.IsEnabledForTarget(TargetType);
+						enabled = pluginReference.IsEnabledForPlatform(platform) && pluginReference.IsEnabledForTargetConfiguration(configuration) && pluginReference.IsEnabledForTarget(targetType);
 					}
 				}
 			}
@@ -707,23 +707,23 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Determine if a plugin is enabled for a given project
 		/// </summary>
-		/// <param name="Project">The project to check. May be null.</param>
-		/// <param name="Plugin">Information about the plugin</param>
-		/// <param name="Platform">The target platform</param>
-		/// <param name="Configuration">The target configuration</param>
-		/// <param name="TargetType">The type of target being built</param>
-		/// <param name="bRequiresCookedData">Whether the target requires cooked data</param>
-		/// <param name="Architectures">The architectures being built</param>
+		/// <param name="project">The project to check. May be null.</param>
+		/// <param name="plugin">Information about the plugin</param>
+		/// <param name="platform">The target platform</param>
+		/// <param name="configuration">The target configuration</param>
+		/// <param name="targetType">The type of target being built</param>
+		/// <param name="requiresCookedData">Whether the target requires cooked data</param>
+		/// <param name="architectures">The architectures being built</param>
 		/// <returns>True if the plugin should be enabled for this project</returns>
-		public static bool IsPluginCompiledForTarget(PluginInfo Plugin, ProjectDescriptor Project, UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration, TargetType TargetType, bool bRequiresCookedData, UnrealArchitectures? Architectures = null)
+		public static bool IsPluginCompiledForTarget(PluginInfo plugin, ProjectDescriptor project, UnrealTargetPlatform platform, UnrealTargetConfiguration configuration, TargetType targetType, bool requiresCookedData, UnrealArchitectures? architectures = null)
 		{
 			bool compiledForTarget = false;
-			if (IsPluginEnabledForTarget(Plugin, Project, Platform, Configuration, TargetType) && Plugin.Descriptor.Modules != null)
+			if (IsPluginEnabledForTarget(plugin, project, platform, configuration, targetType) && plugin.Descriptor.Modules != null)
 			{
-				bool buildDeveloperTools = (TargetType == TargetType.Editor || TargetType == TargetType.Program || (Configuration != UnrealTargetConfiguration.Test && Configuration != UnrealTargetConfiguration.Shipping));
-				foreach (ModuleDescriptor module in Plugin.Descriptor.Modules)
+				bool buildDeveloperTools = (targetType == TargetType.Editor || targetType == TargetType.Program || (configuration != UnrealTargetConfiguration.Test && configuration != UnrealTargetConfiguration.Shipping));
+				foreach (ModuleDescriptor module in plugin.Descriptor.Modules)
 				{
-					if (module.IsCompiledInConfiguration(Platform, Configuration, "", TargetType, buildDeveloperTools, bRequiresCookedData, Architectures))
+					if (module.IsCompiledInConfiguration(platform, configuration, "", targetType, buildDeveloperTools, requiresCookedData, architectures))
 					{
 						compiledForTarget = true;
 						break;

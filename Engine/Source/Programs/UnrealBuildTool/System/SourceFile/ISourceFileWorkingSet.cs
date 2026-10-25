@@ -13,15 +13,15 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Checks if the given file is part of the working set
 		/// </summary>
-		/// <param name="File">File to check</param>
+		/// <param name="file">File to check</param>
 		/// <returns>True if the file is part of the working set, false otherwise</returns>
-		abstract bool Contains(FileItem File);
+		abstract bool Contains(FileItem file);
 
 		/// <summary>
 		/// Checks if the given file is part of the working set
 		/// </summary>
-		/// <param name="File">File to check</param>
+		/// <param name="file">File to check</param>
 		/// <returns>True if the file is part of the working set, false otherwise</returns>
-		bool Contains(FileReference File) => Contains(FileItem.GetItemByFileReference(File));
+		bool Contains(FileReference file) => Contains(FileItem.GetItemByFileReference(file));
 	}
 }

@@ -203,13 +203,13 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Return the data driven info for the given platform name 
 		/// </summary>
-		/// <param name="PlatformName"></param>
+		/// <param name="platformName"></param>
 		/// <returns></returns>
-		public static ConfigDataDrivenPlatformInfo? GetDataDrivenInfoForPlatform(string PlatformName)
+		public static ConfigDataDrivenPlatformInfo? GetDataDrivenInfoForPlatform(string platformName)
 		{
 			// lookup the platform name (which is not guaranteed to be there)
 			ConfigDataDrivenPlatformInfo? info;
-			GetAllPlatformInfos().TryGetValue(PlatformName, out info);
+			GetAllPlatformInfos().TryGetValue(platformName, out info);
 
 			// return what we found of null if nothing
 			return info;
@@ -218,11 +218,11 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Return the data driven info for the given UnrealTargetPlatform
 		/// </summary>
-		/// <param name="TargetPlatform"></param>
+		/// <param name="targetPlatform"></param>
 		/// <returns></returns>
-		public static ConfigDataDrivenPlatformInfo? GetDataDrivenInfoForPlatform(UnrealTargetPlatform TargetPlatform)
+		public static ConfigDataDrivenPlatformInfo? GetDataDrivenInfoForPlatform(UnrealTargetPlatform targetPlatform)
 		{
-			string platformName = ConfigHierarchy.GetIniPlatformName(TargetPlatform);
+			string platformName = ConfigHierarchy.GetIniPlatformName(targetPlatform);
 
 			return GetDataDrivenInfoForPlatform(platformName);
 		}

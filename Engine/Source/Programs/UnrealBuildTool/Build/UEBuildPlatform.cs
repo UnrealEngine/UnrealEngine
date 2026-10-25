@@ -44,11 +44,11 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Get the architecture configuration object for a given platform
 		/// </summary>
-		/// <param name="Platform"></param>
+		/// <param name="platform"></param>
 		/// <returns></returns>
-		public static UnrealArchitectureConfig ForPlatform(UnrealTargetPlatform Platform)
+		public static UnrealArchitectureConfig ForPlatform(UnrealTargetPlatform platform)
 		{
-			return UEBuildPlatform.GetBuildPlatform(Platform).ArchitectureConfig;
+			return UEBuildPlatform.GetBuildPlatform(platform).ArchitectureConfig;
 		}
 
 		/// <summary>
@@ -74,10 +74,10 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// This determines what architecture(s) to compile/package when no architeecture is specified on the commandline
 		/// </summary>
-		/// <param name="ProjectFile"></param>
-		/// <param name="TargetName"></param>
+		/// <param name="projectFile"></param>
+		/// <param name="targetName"></param>
 		/// <returns></returns>
-		public virtual UnrealArchitectures ActiveArchitectures(FileReference? ProjectFile, string? TargetName)
+		public virtual UnrealArchitectures ActiveArchitectures(FileReference? projectFile, string? targetName)
 		{
 			if (Mode != UnrealArchitectureMode.SingleArchitecture || AllSupportedArchitectures.bIsMultiArch)
 			{
@@ -89,22 +89,22 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Like ProjectSupportedArchitectures, except when building in distribution mode. Defaults to ActiveArchitectures
 		/// </summary>
-		/// <param name="ProjectFile"></param>
-		/// <param name="TargetName"></param>
+		/// <param name="projectFile"></param>
+		/// <param name="targetName"></param>
 		/// <returns></returns>
-		public virtual UnrealArchitectures DistributionArchitectures(FileReference? ProjectFile, string? TargetName)
+		public virtual UnrealArchitectures DistributionArchitectures(FileReference? projectFile, string? targetName)
 		{
-			return ActiveArchitectures(ProjectFile, TargetName);
+			return ActiveArchitectures(projectFile, targetName);
 		}
 
 		/// <summary>
 		/// Returns the set all architectures potentially supported by this project. Can be used by project file gnenerators to restrict IDE architecture options
 		/// Defaults to AllSupportedArchitectures
 		/// </summary>
-		/// <param name="ProjectFile"></param>
-		/// <param name="TargetName"></param>
+		/// <param name="projectFile"></param>
+		/// <param name="targetName"></param>
 		/// <returns></returns>
-		public virtual UnrealArchitectures ProjectSupportedArchitectures(FileReference? ProjectFile, string? TargetName)
+		public virtual UnrealArchitectures ProjectSupportedArchitectures(FileReference? projectFile, string? targetName)
 		{
 			return AllSupportedArchitectures;
 		}
@@ -114,7 +114,7 @@ namespace UnrealBuildTool
 		/// It is virtual, so a platform can choose to skip architecture name for one platform, but not another 
 		/// </summary>
 		/// <returns></returns>
-		public virtual bool RequiresArchitectureFilenames(UnrealArchitectures Architectures)
+		public virtual bool RequiresArchitectureFilenames(UnrealArchitectures architectures)
 		{
 			// @todo: this needs to also have directory vs file (we may need directory names but not filenames in the case of Single-target multi-arch)
 			return Mode == UnrealArchitectureMode.OneTargetPerArchitecture;
@@ -123,29 +123,29 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Convert user specified architecture strings to what the platform wants
 		/// </summary>
-		/// <param name="Architecture"></param>
+		/// <param name="architecture"></param>
 		/// <returns></returns>
-		public virtual string ConvertToReadableArchitecture(UnrealArch Architecture)
+		public virtual string ConvertToReadableArchitecture(UnrealArch architecture)
 		{
-			return Architecture.ToString();
+			return architecture.ToString();
 		}
 
 		/// <summary>
 		/// Get name for architecture-specific directories (can be shorter than architecture name itself)
 		/// </summary>
-		public virtual string GetFolderNameForArchitecture(UnrealArch Architecture)
+		public virtual string GetFolderNameForArchitecture(UnrealArch architecture)
 		{
 			// by default, use the architecture name
-			return Architecture.ToString();
+			return architecture.ToString();
 		}
 
 		/// <summary>
 		/// Get name for architecture-specific directories (can be shorter than architecture name itself)
 		/// </summary>
-		public virtual string GetFolderNameForArchitectures(UnrealArchitectures Architectures)
+		public virtual string GetFolderNameForArchitectures(UnrealArchitectures architectures)
 		{
 			// by default, use the architecture names combined with +
-			return Architectures.GetFolderNameForPlatform(this);
+			return architectures.GetFolderNameForPlatform(this);
 		}
 
 		/// <summary>
@@ -165,22 +165,22 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Simple constructor for platforms with a single architecture
 		/// </summary>
-		/// <param name="SingleArchitecture"></param>
-		public UnrealArchitectureConfig(UnrealArch SingleArchitecture)
+		/// <param name="singleArchitecture"></param>
+		public UnrealArchitectureConfig(UnrealArch singleArchitecture)
 		{
 			Mode = UnrealArchitectureMode.SingleArchitecture;
-			AllSupportedArchitectures = new UnrealArchitectures(SingleArchitecture);
+			AllSupportedArchitectures = new UnrealArchitectures(singleArchitecture);
 		}
 
 		/// <summary>
 		/// Full constructor for platforms that support multiple architectures
 		/// </summary>
-		/// <param name="Mode"></param>
-		/// <param name="SupportedArchitectures"></param>
-		protected UnrealArchitectureConfig(UnrealArchitectureMode Mode, IEnumerable<UnrealArch> SupportedArchitectures)
+		/// <param name="mode"></param>
+		/// <param name="supportedArchitectures"></param>
+		protected UnrealArchitectureConfig(UnrealArchitectureMode mode, IEnumerable<UnrealArch> supportedArchitectures)
 		{
-			this.Mode = Mode;
-			AllSupportedArchitectures = new UnrealArchitectures([.. SupportedArchitectures]);
+			Mode = mode;
+			AllSupportedArchitectures = new UnrealArchitectures([.. supportedArchitectures]);
 		}
 	}
 

@@ -127,7 +127,7 @@ namespace UnrealBuildTool
 				try
 				{
 					UnrealArchitectures architectures = UnrealArchitectureConfig.ForPlatform(BuildHostPlatform.Current.Platform).ActiveArchitectures(projectFile, targetName);
-					targetRules = assembly.CreateTargetRules(targetName, BuildHostPlatform.Current.Platform, UnrealTargetConfiguration.Development, architectures, projectFile, arguments, logger, ValidationOptions: TargetRulesValidationOptions.ValidateNothing);
+					targetRules = assembly.CreateTargetRules(targetName, BuildHostPlatform.Current.Platform, UnrealTargetConfiguration.Development, architectures, projectFile, arguments, logger, validationOptions: TargetRulesValidationOptions.ValidateNothing);
 				}
 				catch (Exception ex)
 				{

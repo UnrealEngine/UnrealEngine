@@ -14,7 +14,7 @@ namespace UnrealBuildTool
 		/// Returns the Android NDK Level
 		/// </summary>
 		/// <returns>The NDK Level</returns>
-		int GetNdkApiLevelInt(int MinNDK);
+		int GetNdkApiLevelInt(int minNDK);
 
 		/// <summary>
 		/// Returns the Current NDK Version
@@ -47,44 +47,44 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// 
 		/// </summary>
-		/// <param name="Configuration"></param>
-		/// <param name="bIsArchive"></param>
-		/// <param name="bIsFromUAT"></param>
-		bool GetDontBundleLibrariesInAPK(UnrealTargetConfiguration Configuration, bool bIsArchive, bool bIsFromUAT);
+		/// <param name="configuration"></param>
+		/// <param name="isArchive"></param>
+		/// <param name="isFromUAT"></param>
+		bool GetDontBundleLibrariesInAPK(UnrealTargetConfiguration configuration, bool isArchive, bool isFromUAT);
 		
 		/// <summary>
 		/// 
 		/// </summary>
-		/// <param name="Architectures"></param>
+		/// <param name="architectures"></param>
 		/// <param name="inPluginExtraData"></param>
-		void SetAndroidPluginData(UnrealArchitectures Architectures, List<string> inPluginExtraData);
+		void SetAndroidPluginData(UnrealArchitectures architectures, List<string> inPluginExtraData);
 
 		/// <summary>
 		/// 
 		/// </summary>
-		/// <param name="ProjectFile"></param>
-		/// <param name="ProjectName"></param>
-		/// <param name="ProjectDirectory"></param>
-		/// <param name="ExecutablePath"></param>
-		/// <param name="EngineDirectory"></param>
-		/// <param name="bForDistribution"></param>
-		/// <param name="CookFlavor"></param>
-		/// <param name="Configuration"></param>
-		/// <param name="bIsDataDeploy"></param>
-		/// <param name="bDisallowExternalFilesDir"></param>
-		/// <param name="bSkipGradleBuild"></param>
-		/// <param name="bIsArchive"></param>
+		/// <param name="projectFile"></param>
+		/// <param name="projectName"></param>
+		/// <param name="projectDirectory"></param>
+		/// <param name="executablePath"></param>
+		/// <param name="engineDirectory"></param>
+		/// <param name="forDistribution"></param>
+		/// <param name="cookFlavor"></param>
+		/// <param name="configuration"></param>
+		/// <param name="isDataDeploy"></param>
+		/// <param name="disallowExternalFilesDir"></param>
+		/// <param name="skipGradleBuild"></param>
+		/// <param name="isArchive"></param>
 		/// <returns></returns>
-		bool PrepForUATPackageOrDeploy(FileReference ProjectFile, string ProjectName, DirectoryReference ProjectDirectory, string ExecutablePath, string EngineDirectory, bool bForDistribution, string CookFlavor, UnrealTargetConfiguration Configuration, bool bIsDataDeploy, bool bDisallowExternalFilesDir, bool bSkipGradleBuild, bool bIsArchive);
+		bool PrepForUATPackageOrDeploy(FileReference projectFile, string projectName, DirectoryReference projectDirectory, string executablePath, string engineDirectory, bool forDistribution, string cookFlavor, UnrealTargetConfiguration configuration, bool isDataDeploy, bool disallowExternalFilesDir, bool skipGradleBuild, bool isArchive);
 
 		/// <summary>
 		/// 
 		/// </summary>
-		/// <param name="ProjectName"></param>
-		/// <param name="ProjectDirectoryFullName"></param>
-		/// <param name="Type"></param>
-		/// <param name="bIsEmbedded"></param>
-		bool SavePackageInfo(string ProjectName, string ProjectDirectoryFullName, TargetType Type, bool bIsEmbedded);
+		/// <param name="projectName"></param>
+		/// <param name="projectDirectoryFullName"></param>
+		/// <param name="type"></param>
+		/// <param name="isEmbedded"></param>
+		bool SavePackageInfo(string projectName, string projectDirectoryFullName, TargetType type, bool isEmbedded);
 	}
 
 	/// <summary>
@@ -106,12 +106,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		///
 		/// </summary>
-		/// <param name="ProjectFile"></param>
-		/// <param name="InForcePackageData"></param>
+		/// <param name="projectFile"></param>
+		/// <param name="inForcePackageData"></param>
 		/// <returns></returns>
-		public static IAndroidDeploy CreateDeploymentHandler(FileReference ProjectFile, bool InForcePackageData)
+		public static IAndroidDeploy CreateDeploymentHandler(FileReference projectFile, bool inForcePackageData)
 		{
-			return new UEDeployAndroid(ProjectFile, InForcePackageData, Log.Logger);
+			return new UEDeployAndroid(projectFile, inForcePackageData, Log.Logger);
 		}
 
 		/// <summary>
@@ -126,100 +126,100 @@ namespace UnrealBuildTool
 		/// <summary>
 		///
 		/// </summary>
-		/// <param name="NDKArch"></param>
+		/// <param name="ndkArch"></param>
 		/// <returns></returns>
-		public static UnrealArch GetUnrealArch(string NDKArch)
+		public static UnrealArch GetUnrealArch(string ndkArch)
 		{
-			return UEDeployAndroid.GetUnrealArch(NDKArch);
+			return UEDeployAndroid.GetUnrealArch(ndkArch);
 		}
 
 		/// <summary>
 		///
 		/// </summary>
-		/// <param name="SourceFile"></param>
-		/// <param name="TargetFile"></param>
-		/// <param name="Logger">Logger for output</param>
-		/// <param name="bStripAll">Whether to strip unneeded symbols or just debug symbols</param>
-		public static void StripSymbols(FileReference SourceFile, FileReference TargetFile, ILogger Logger, bool bStripAll = false)
+		/// <param name="sourceFile"></param>
+		/// <param name="targetFile"></param>
+		/// <param name="logger">Logger for output</param>
+		/// <param name="stripAll">Whether to strip unneeded symbols or just debug symbols</param>
+		public static void StripSymbols(FileReference sourceFile, FileReference targetFile, ILogger logger, bool stripAll = false)
 		{
 			// This forces ToolChain's static init to run, which will populate the strip binary paths
 			if (s_cachedToolChain == null)
 			{
-				GetToolChain(null, Logger);
+				GetToolChain(null, logger);
 			}
 
-			AndroidToolChain.StripSymbols(SourceFile, TargetFile, Logger, bStripAll);
+			AndroidToolChain.StripSymbols(sourceFile, targetFile, logger, stripAll);
 		}
 
 		/// <summary>
 		/// Replaces a shared object file within an apk, copying the resulting apk to a requested destination
 		/// </summary>
-		/// <param name="SourceApk">Base apk</param>
-		/// <param name="TargetApk">Output location</param>
-		/// <param name="SOFile">The so file to replace</param>
-		/// <param name="RelativeSOFile">Path of the new SO file, relative to the apk</param>
-		/// <param name="Logger">Logger</param>
-		public static void ReplaceSO(FileReference SourceApk, FileReference TargetApk, FileReference SOFile, string RelativeSOFile, ILogger Logger)
+		/// <param name="sourceApk">Base apk</param>
+		/// <param name="targetApk">Output location</param>
+		/// <param name="soFile">The so file to replace</param>
+		/// <param name="relativeSOFile">Path of the new SO file, relative to the apk</param>
+		/// <param name="logger">Logger</param>
+		public static void ReplaceSO(FileReference sourceApk, FileReference targetApk, FileReference soFile, string relativeSOFile, ILogger logger)
 		{
-			UEDeployAndroid.CopyAPKAndReplaceSO(SourceApk, TargetApk, SOFile, RelativeSOFile, Logger);
+			UEDeployAndroid.CopyAPKAndReplaceSO(sourceApk, targetApk, soFile, relativeSOFile, logger);
 		}
 
 		/// <summary>
 		/// Signs the source APK for debug/development usage
 		/// </summary>
-		/// <param name="ProjectFile">UE Project file</param>
-		/// <param name="SourceApkFile">APK to sign</param>
-		/// <param name="TargetApkFile">Location the signed APK is output to</param>
-		/// <param name="Logger">Logger for output</param>
-		/// <param name="bZipAlign">Whether or not to align the zip before signing</param>
-		public static void SignDebugApk(FileReference ProjectFile, FileReference SourceApkFile, FileReference TargetApkFile, ILogger Logger, bool bZipAlign = false)
+		/// <param name="projectFile">UE Project file</param>
+		/// <param name="sourceApkFile">APK to sign</param>
+		/// <param name="targetApkFile">Location the signed APK is output to</param>
+		/// <param name="logger">Logger for output</param>
+		/// <param name="zipAlign">Whether or not to align the zip before signing</param>
+		public static void SignDebugApk(FileReference projectFile, FileReference sourceApkFile, FileReference targetApkFile, ILogger logger, bool zipAlign = false)
 		{
-			if (ProjectFile == null || !FileReference.Exists(ProjectFile))
+			if (projectFile == null || !FileReference.Exists(projectFile))
 			{
 				throw new BuildException("Failed to sign apk. Project file reference is null or it does not exist");
 			}
-			if (SourceApkFile == null || !FileReference.Exists(SourceApkFile))
+			if (sourceApkFile == null || !FileReference.Exists(sourceApkFile))
 			{
 				throw new BuildException("Failed to sign apk. Source file reference is null or it does not exist");
 			}
-			if (TargetApkFile == null)
+			if (targetApkFile == null)
 			{
 				throw new BuildException("Failed to sign apk. Target file reference is null");
 			}
 
-			GetToolChain(ProjectFile, Logger).SignApk(SourceApkFile, TargetApkFile, bZipAlign);
+			GetToolChain(projectFile, logger).SignApk(sourceApkFile, targetApkFile, zipAlign);
 		}
 
 		/// <summary>
 		/// Obtains the version of Android build tools
 		/// </summary>
-		/// <param name="ProjectFile">UE project file</param>
-		/// <param name="Logger">Logger for output</param>
+		/// <param name="projectFile">UE project file</param>
+		/// <param name="logger">Logger for output</param>
 		/// <returns>Version of Android build tools</returns>
-		public static string GetBuildToolsVersion(FileReference ProjectFile, ILogger Logger)
+		public static string GetBuildToolsVersion(FileReference projectFile, ILogger logger)
 		{
-			return GetToolChain(ProjectFile, Logger).GetBuildToolsVersion();
+			return GetToolChain(projectFile, logger).GetBuildToolsVersion();
 		}
 
 		/// <summary>
 		/// Obtains the path of Android build tools
 		/// </summary>
-		/// <param name="ProjectFile">UE project file</param>
-		/// <param name="Logger">Logger for output</param>
+		/// <param name="projectFile">UE project file</param>
+		/// <param name="logger">Logger for output</param>
 		/// <returns>Path to Android build tools</returns>
-		public static string GetBuildToolsPath(FileReference ProjectFile, ILogger Logger)
+		public static string GetBuildToolsPath(FileReference projectFile, ILogger logger)
 		{
-			return GetToolChain(ProjectFile, Logger).GetBuildToolsPath();
+			return GetToolChain(projectFile, logger).GetBuildToolsPath();
 		}
 
 		/// <summary>
 		///
 		/// </summary>
-		/// <param name="Target"></param>
-		/// <param name="Logger"></param>
-		public static string GetAFSExecutable(UnrealTargetPlatform Target, ILogger Logger)
+		/// <param name="target"></param>
+		/// <param name="logger"></param>
+		public static string GetAFSExecutable(UnrealTargetPlatform target, ILogger logger)
 		{
-			return UEDeployAndroid.GetAFSExecutable(Target, Logger);
+			return UEDeployAndroid.GetAFSExecutable(target, logger);
 		}
 	}
 }

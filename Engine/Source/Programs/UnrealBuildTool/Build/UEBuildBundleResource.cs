@@ -10,12 +10,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// 
 		/// </summary>
-		/// <param name="BundleResource"></param>
-		public UEBuildBundleResource(ModuleRules.BundleResource BundleResource)
+		/// <param name="bundleResource"></param>
+		public UEBuildBundleResource(ModuleRules.BundleResource bundleResource)
 		{
-			ResourcePath = BundleResource.ResourcePath;
-			BundleContentsSubdir = BundleResource.BundleContentsSubdir;
-			ShouldLog = BundleResource.bShouldLog;
+			ResourcePath = bundleResource.ResourcePath;
+			BundleContentsSubdir = bundleResource.BundleContentsSubdir;
+			ShouldLog = bundleResource.bShouldLog;
 		}
 
 		/// <summary>

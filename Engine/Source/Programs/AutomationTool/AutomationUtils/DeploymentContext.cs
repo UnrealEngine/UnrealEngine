@@ -619,14 +619,14 @@ public class DeploymentContext //: ProjectParams
 				{
 					throw new AutomationException("Missing 'From' property in '{0}'", RemapDirectory);
 				}
-				FromDir = Utils.ExpandVariables(FromDir, SubstitutionVariables, bUseAdditionalVariablesOnly:true);
+				FromDir = Utils.ExpandVariables(FromDir, SubstitutionVariables, useAdditionalVariablesOnly:true);
 
 				string ToDir;
 				if (!Properties.TryGetValue("To", out ToDir))
 				{
 					throw new AutomationException("Missing 'To' property in '{0}'", RemapDirectory);
 				}
-				ToDir = Utils.ExpandVariables(ToDir, SubstitutionVariables, bUseAdditionalVariablesOnly:true);
+				ToDir = Utils.ExpandVariables(ToDir, SubstitutionVariables, useAdditionalVariablesOnly:true);
 
 				RemapDirectories.Add(Tuple.Create(new StagedDirectoryReference(FromDir), new StagedDirectoryReference(ToDir)));
 			}
@@ -638,7 +638,7 @@ public class DeploymentContext //: ProjectParams
 		{
 			foreach (string AllowedDir in DirectoriesAllowListStrings)
 			{
-				string AllowedDirAdjusted = Utils.ExpandVariables(AllowedDir, SubstitutionVariables, bUseAdditionalVariablesOnly:true);
+				string AllowedDirAdjusted = Utils.ExpandVariables(AllowedDir, SubstitutionVariables, useAdditionalVariablesOnly:true);
 
 				DirectoriesAllowList.Add(new StagedDirectoryReference(AllowedDirAdjusted));
 			}

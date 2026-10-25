@@ -19,12 +19,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Checks if the given file is part of the working set
 		/// </summary>
-		/// <param name="File">File to check</param>
+		/// <param name="file">File to check</param>
 		/// <returns>True if the file is part of the working set, false otherwise</returns>
-		public bool Contains(FileItem File)
+		public bool Contains(FileItem file)
 		{
 			// Generated .cpp files should never be treated as part of the working set
-			if (File.HasExtension(".gen.cpp"))
+			if (file.HasExtension(".gen.cpp"))
 			{
 				return false;
 			}
@@ -32,7 +32,7 @@ namespace UnrealBuildTool
 			// Check if the file is read-only
 			try
 			{
-				return !File.Attributes.HasFlag(FileAttributes.ReadOnly);
+				return !file.Attributes.HasFlag(FileAttributes.ReadOnly);
 			}
 			catch (FileNotFoundException)
 			{

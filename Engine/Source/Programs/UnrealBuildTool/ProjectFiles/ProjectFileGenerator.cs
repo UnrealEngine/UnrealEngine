@@ -758,7 +758,7 @@ namespace UnrealBuildTool
 
 			List<Task> projectParseTasks = [];
 
-			string[] unsupportedPlatformNames = [.. Utils.MakeListOfUnsupportedPlatforms(SupportedPlatforms, bIncludeUnbuildablePlatforms: true, logger)];
+			string[] unsupportedPlatformNames = [.. Utils.MakeListOfUnsupportedPlatforms(SupportedPlatforms, includeUnbuildablePlatforms: true, logger)];
 			foreach (FileReference foundProject in foundProjects)
 			{
 				foreach (DirectoryReference projectDir in projectDirs)
@@ -1680,7 +1680,7 @@ namespace UnrealBuildTool
 				using TelemetrySpan dotNetTimer = UbtTracer.StartActiveSpan("Adding DotNet Programs");
 
 				// gather engine directories across extension dirs
-				string[] unsupportedPlatformNames = [.. Utils.MakeListOfUnsupportedPlatforms(SupportedPlatforms, bIncludeUnbuildablePlatforms: true, logger)];
+				string[] unsupportedPlatformNames = [.. Utils.MakeListOfUnsupportedPlatforms(SupportedPlatforms, includeUnbuildablePlatforms: true, logger)];
 				List<DirectoryReference> allEngineDirectories =
 					[.. Unreal.GetExtensionDirs(Unreal.EngineDirectory, "Source/Programs").Where(x =>
 					{
@@ -2193,7 +2193,7 @@ namespace UnrealBuildTool
 			List<FileReference> allTargetFiles = [];
 
 			// Make a list of all platform name strings that we're *not* including in the project files
-			List<string> unsupportedPlatformNameStrings = Utils.MakeListOfUnsupportedPlatforms(supportedPlatforms, bIncludeUnbuildablePlatforms: true, logger);
+			List<string> unsupportedPlatformNameStrings = Utils.MakeListOfUnsupportedPlatforms(supportedPlatforms, includeUnbuildablePlatforms: true, logger);
 
 			// Locate all targets (*.Target.cs files)
 			List<FileReference> foundTargetFiles = Rules.FindAllRulesSourceFiles(Rules.RulesFileType.Target, [.. allGameProjects.Select(x => x.Directory)], foreignPlugins: null, additionalSearchPaths: null, includeEngine: includeEngineSource, includeTempTargets: includeTempTargets);

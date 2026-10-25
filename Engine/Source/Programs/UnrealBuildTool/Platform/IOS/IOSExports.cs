@@ -16,46 +16,46 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// 
 		/// </summary>
-		/// <param name="InProject"></param>
-		/// <param name="Distribution"></param>
-		/// <param name="MobileProvision"></param>
-		/// <param name="SigningCertificate"></param>
-		/// <param name="TeamUUID"></param>
-		/// <param name="bAutomaticSigning"></param>
-		public static void GetProvisioningData(FileReference InProject, bool Distribution, out string? MobileProvision, out string? SigningCertificate, out string? TeamUUID, out bool bAutomaticSigning)
+		/// <param name="inProject"></param>
+		/// <param name="distribution"></param>
+		/// <param name="mobileProvision"></param>
+		/// <param name="signingCertificate"></param>
+		/// <param name="teamUUID"></param>
+		/// <param name="automaticSigning"></param>
+		public static void GetProvisioningData(FileReference inProject, bool distribution, out string? mobileProvision, out string? signingCertificate, out string? teamUUID, out bool automaticSigning)
 		{
-			IOSProjectSettings projectSettings = ((IOSPlatform)UEBuildPlatform.GetBuildPlatform(UnrealTargetPlatform.IOS)).ReadProjectSettings(InProject);
+			IOSProjectSettings projectSettings = ((IOSPlatform)UEBuildPlatform.GetBuildPlatform(UnrealTargetPlatform.IOS)).ReadProjectSettings(inProject);
 			if (projectSettings == null)
 			{
-				MobileProvision = null;
-				SigningCertificate = null;
-				TeamUUID = null;
-				bAutomaticSigning = false;
+				mobileProvision = null;
+				signingCertificate = null;
+				teamUUID = null;
+				automaticSigning = false;
 				return;
 			}
 			if (projectSettings.AutomaticSigning)
 			{
-				MobileProvision = null;
-				SigningCertificate = null;
-				TeamUUID = projectSettings.TeamID;
-				bAutomaticSigning = true;
+				mobileProvision = null;
+				signingCertificate = null;
+				teamUUID = projectSettings.TeamID;
+				automaticSigning = true;
 			}
 			else
 			{
-				IOSProvisioningData data = ((IOSPlatform)UEBuildPlatform.GetBuildPlatform(UnrealTargetPlatform.IOS)).ReadProvisioningData(projectSettings, Distribution);
+				IOSProvisioningData data = ((IOSPlatform)UEBuildPlatform.GetBuildPlatform(UnrealTargetPlatform.IOS)).ReadProvisioningData(projectSettings, distribution);
 				if (data == null)
 				{ // no provisioning, swith to automatic
-					MobileProvision = null;
-					SigningCertificate = null;
-					TeamUUID = projectSettings.TeamID;
-					bAutomaticSigning = true;
+					mobileProvision = null;
+					signingCertificate = null;
+					teamUUID = projectSettings.TeamID;
+					automaticSigning = true;
 				}
 				else
 				{
-					MobileProvision = data.MobileProvision;
-					SigningCertificate = data.SigningCertificate;
-					TeamUUID = data.TeamUUID;
-					bAutomaticSigning = false;
+					mobileProvision = data.MobileProvision;
+					signingCertificate = data.SigningCertificate;
+					teamUUID = data.TeamUUID;
+					automaticSigning = false;
 				}
 			}
 		}
@@ -63,72 +63,72 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// 
 		/// </summary>
-		/// <param name="Config"></param>
-		/// <param name="ProjectFile"></param>
-		/// <param name="InProjectName"></param>
-		/// <param name="InProjectDirectory"></param>
-		/// <param name="Executable"></param>
-		/// <param name="InEngineDir"></param>
-		/// <param name="bForDistribution"></param>
-		/// <param name="CookFlavor"></param>
-		/// <param name="bIsDataDeploy"></param>
-		/// <param name="bCreateStubIPA"></param>
-		/// <param name="BuildReceiptFileName"></param>
-		/// <param name="Logger">Logger for output</param>
+		/// <param name="config"></param>
+		/// <param name="projectFile"></param>
+		/// <param name="inProjectName"></param>
+		/// <param name="inProjectDirectory"></param>
+		/// <param name="executable"></param>
+		/// <param name="inEngineDir"></param>
+		/// <param name="forDistribution"></param>
+		/// <param name="cookFlavor"></param>
+		/// <param name="isDataDeploy"></param>
+		/// <param name="createStubIPA"></param>
+		/// <param name="buildReceiptFileName"></param>
+		/// <param name="logger">Logger for output</param>
 		/// <returns></returns>
-		public static bool PrepForUATPackageOrDeploy(UnrealTargetConfiguration Config, FileReference ProjectFile, string InProjectName, DirectoryReference InProjectDirectory, FileReference Executable, DirectoryReference InEngineDir, bool bForDistribution, string CookFlavor, bool bIsDataDeploy, bool bCreateStubIPA, FileReference BuildReceiptFileName, ILogger Logger)
+		public static bool PrepForUATPackageOrDeploy(UnrealTargetConfiguration config, FileReference projectFile, string inProjectName, DirectoryReference inProjectDirectory, FileReference executable, DirectoryReference inEngineDir, bool forDistribution, string cookFlavor, bool isDataDeploy, bool createStubIPA, FileReference buildReceiptFileName, ILogger logger)
 		{
-			TargetReceipt receipt = TargetReceipt.Read(BuildReceiptFileName);
-			return new UEDeployIOS(Logger).PrepForUATPackageOrDeploy(Config, ProjectFile, InProjectName, InProjectDirectory.FullName, Executable, InEngineDir.FullName, bCreateStubIPA, receipt);
+			TargetReceipt receipt = TargetReceipt.Read(buildReceiptFileName);
+			return new UEDeployIOS(logger).PrepForUATPackageOrDeploy(config, projectFile, inProjectName, inProjectDirectory.FullName, executable, inEngineDir.FullName, createStubIPA, receipt);
 		}
 
 		/// <summary>
 		/// 
 		/// </summary>
-		/// <param name="ProjectFile"></param>
-		/// <param name="Config"></param>
-		/// <param name="ProjectDirectory"></param>
-		/// <param name="bIsUnrealGame"></param>
-		/// <param name="GameName"></param>
-		/// <param name="bIsClient"></param>
-		/// <param name="ProjectName"></param>
-		/// <param name="InEngineDir"></param>
-		/// <param name="AppDirectory"></param>
-		/// <param name="Receipt"></param>
-		/// <param name="Logger">Logger for output</param>
+		/// <param name="projectFile"></param>
+		/// <param name="config"></param>
+		/// <param name="projectDirectory"></param>
+		/// <param name="isUnrealGame"></param>
+		/// <param name="gameName"></param>
+		/// <param name="isClient"></param>
+		/// <param name="projectName"></param>
+		/// <param name="inEngineDir"></param>
+		/// <param name="appDirectory"></param>
+		/// <param name="receipt"></param>
+		/// <param name="logger">Logger for output</param>
 		/// <returns></returns>
-		public static bool GeneratePList(FileReference ProjectFile, UnrealTargetConfiguration Config, DirectoryReference ProjectDirectory, bool bIsUnrealGame, string GameName, bool bIsClient, string ProjectName, DirectoryReference InEngineDir, DirectoryReference AppDirectory, TargetReceipt Receipt, ILogger Logger)
+		public static bool GeneratePList(FileReference projectFile, UnrealTargetConfiguration config, DirectoryReference projectDirectory, bool isUnrealGame, string gameName, bool isClient, string projectName, DirectoryReference inEngineDir, DirectoryReference appDirectory, TargetReceipt receipt, ILogger logger)
 		{
-			return new UEDeployIOS(Logger).GeneratePList(ProjectFile, Config, ProjectDirectory.FullName, bIsUnrealGame, GameName, bIsClient, ProjectName, InEngineDir.FullName, AppDirectory.FullName, Receipt);
+			return new UEDeployIOS(logger).GeneratePList(projectFile, config, projectDirectory.FullName, isUnrealGame, gameName, isClient, projectName, inEngineDir.FullName, appDirectory.FullName, receipt);
 		}
 
 		/// <summary>
 		/// 
 		/// </summary>
-		/// <param name="PlatformType"></param>
-		/// <param name="SourceFile"></param>
-		/// <param name="TargetFile"></param>
-		/// <param name="Logger"></param>
-		public static void StripSymbols(UnrealTargetPlatform PlatformType, FileReference SourceFile, FileReference TargetFile, ILogger Logger)
+		/// <param name="platformType"></param>
+		/// <param name="sourceFile"></param>
+		/// <param name="targetFile"></param>
+		/// <param name="logger"></param>
+		public static void StripSymbols(UnrealTargetPlatform platformType, FileReference sourceFile, FileReference targetFile, ILogger logger)
 		{
-			IOSProjectSettings projectSettings = ((IOSPlatform)UEBuildPlatform.GetBuildPlatform(PlatformType)).ReadProjectSettings(null);
-			IOSToolChain toolChain = new(null, projectSettings, ClangToolChainOptions.None, Logger);
-			toolChain.StripSymbols(SourceFile, TargetFile);
+			IOSProjectSettings projectSettings = ((IOSPlatform)UEBuildPlatform.GetBuildPlatform(platformType)).ReadProjectSettings(null);
+			IOSToolChain toolChain = new(null, projectSettings, ClangToolChainOptions.None, logger);
+			toolChain.StripSymbols(sourceFile, targetFile);
 		}
 
 		/// <summary>
 		/// 
 		/// </summary>
-		/// <param name="ProjectFile"></param>
-		/// <param name="Executable"></param>
-		/// <param name="StageDirectory"></param>
-		/// <param name="Platform"></param>
-		/// <param name="Logger"></param>
-		public static void GenerateAssetCatalog(FileReference ProjectFile, FileReference Executable, DirectoryReference StageDirectory, UnrealTargetPlatform Platform, ILogger Logger)
+		/// <param name="projectFile"></param>
+		/// <param name="executable"></param>
+		/// <param name="stageDirectory"></param>
+		/// <param name="platform"></param>
+		/// <param name="logger"></param>
+		public static void GenerateAssetCatalog(FileReference projectFile, FileReference executable, DirectoryReference stageDirectory, UnrealTargetPlatform platform, ILogger logger)
 		{
 			// Determine whether the user has modified icons that require a remote Mac to build.
 			bool userImagesExist = false;
-			DirectoryReference resourcesDir = IOSToolChain.GenerateAssetCatalog(ProjectFile, Platform, ref userImagesExist);
+			DirectoryReference resourcesDir = IOSToolChain.GenerateAssetCatalog(projectFile, platform, ref userImagesExist);
 
 			// Don't attempt to do anything remotely if the user is using the default UE images.
 			if (!userImagesExist)
@@ -137,7 +137,7 @@ namespace UnrealBuildTool
 			}
 
 			// Also don't attempt to use a remote Mac if packaging for TVOS on PC.
-			if (Platform == UnrealTargetPlatform.TVOS && BuildHostPlatform.Current.Platform != UnrealTargetPlatform.Mac)
+			if (platform == UnrealTargetPlatform.TVOS && BuildHostPlatform.Current.Platform != UnrealTargetPlatform.Mac)
 			{
 				return;
 			}
@@ -145,15 +145,15 @@ namespace UnrealBuildTool
 			// Compile the asset catalog immediately
 			if (BuildHostPlatform.Current.Platform != UnrealTargetPlatform.Mac)
 			{
-				FileReference outputFile = FileReference.Combine(StageDirectory, "Assets.car");
+				FileReference outputFile = FileReference.Combine(stageDirectory, "Assets.car");
 
-				RemoteMac remote = new(ProjectFile, Logger);
-				remote.RunAssetCatalogTool(Platform, resourcesDir, outputFile, Logger);
+				RemoteMac remote = new(projectFile, logger);
+				remote.RunAssetCatalogTool(platform, resourcesDir, outputFile, logger);
 			}
 			else
 			{
 				// Get the output file
-				FileReference outputFile = IOSToolChain.GetAssetCatalogFile(Platform, Executable);
+				FileReference outputFile = IOSToolChain.GetAssetCatalogFile(platform, executable);
 
 				// Delete the Assets.car file to force the asset catalog to build every time, because
 				// removals of files or copies of icons (for instance) with a timestamp earlier than
@@ -168,7 +168,7 @@ namespace UnrealBuildTool
 				// Resolve everything that can throw BEFORE constructing the Process, so a failure here can't
 				// leak an undisposed instance.
 				string processFileName = "/usr/bin/xcrun";
-				string processArguments = IOSToolChain.GetAssetCatalogArgs(Platform, resourcesDir.FullName, outputFile.Directory.FullName);
+				string processArguments = IOSToolChain.GetAssetCatalogArgs(platform, resourcesDir.FullName, outputFile.Directory.FullName);
 
 				Process process = new();
 				process.StartInfo.FileName = processFileName;
@@ -182,7 +182,7 @@ namespace UnrealBuildTool
 				{
 					if (args.Data != null)
 					{
-						Logger.LogInformation("{Output}", args.Data);
+						logger.LogInformation("{Output}", args.Data);
 						lock (capturedOutput)
 						{
 							capturedOutput.AppendLine(args.Data);
@@ -208,39 +208,39 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <returns></returns>
 
-		public static void SetSecondaryRemoteMac(string ClientPlatform, FileReference ProjectFile, ILogger Logger)
+		public static void SetSecondaryRemoteMac(string clientPlatform, FileReference projectFile, ILogger logger)
 		{
-			RemoteMac remote = new(ProjectFile, Logger, null, true, true);
-			remote.RetrieveFilesGeneratedOnPrimaryMac(ProjectFile, Logger, ClientPlatform);
+			RemoteMac remote = new(projectFile, logger, null, true, true);
+			remote.RetrieveFilesGeneratedOnPrimaryMac(projectFile, logger, clientPlatform);
 
-			RemoteMac secondaryRemote = new(ProjectFile, Logger, null, false);
-			secondaryRemote.UploadToSecondaryMac(ProjectFile, Logger);
+			RemoteMac secondaryRemote = new(projectFile, logger, null, false);
+			secondaryRemote.UploadToSecondaryMac(projectFile, logger);
 		}
 
 		/// <summary>
 		/// Prepare the build and project on a Remote Mac to be able to debug an iOS or tvOS package built remotely
 		/// </summary>
-		/// <param name="ClientPlatform">TargetPlatform, iOS or tvOS</param>
-		/// <param name="ProjectFile">Location of .uproject file</param>
-		/// <param name="Logger">A logger</param>
+		/// <param name="clientPlatform">TargetPlatform, iOS or tvOS</param>
+		/// <param name="projectFile">Location of .uproject file</param>
+		/// <param name="logger">A logger</param>
 		/// <returns></returns>
-		public static void PrepareRemoteMacForDebugging(string ClientPlatform, FileReference ProjectFile, ILogger Logger)
+		public static void PrepareRemoteMacForDebugging(string clientPlatform, FileReference projectFile, ILogger logger)
 		{
-			RemoteMac remote = new(ProjectFile, Logger);
-			remote.PrepareToDebug(ClientPlatform, Logger);
+			RemoteMac remote = new(projectFile, logger);
+			remote.PrepareToDebug(clientPlatform, logger);
 		}
 
 		/// <summary>
 		/// 
 		/// </summary>
-		/// <param name="Platform"></param>
-		/// <param name="PlatformGameConfig"></param>
-		/// <param name="AppName"></param>
-		/// <param name="MobileProvisionFile"></param>
-		/// <param name="bForDistribution"></param>
-		/// <param name="IntermediateDir"></param>
-		public static void WriteEntitlements(UnrealTargetPlatform Platform, ConfigHierarchy PlatformGameConfig,
-		string AppName, FileReference? MobileProvisionFile, bool bForDistribution, string IntermediateDir)
+		/// <param name="platform"></param>
+		/// <param name="platformGameConfig"></param>
+		/// <param name="appName"></param>
+		/// <param name="mobileProvisionFile"></param>
+		/// <param name="forDistribution"></param>
+		/// <param name="intermediateDir"></param>
+		public static void WriteEntitlements(UnrealTargetPlatform platform, ConfigHierarchy platformGameConfig,
+		string appName, FileReference? mobileProvisionFile, bool forDistribution, string intermediateDir)
 		{
 			// get some info from the mobileprovisioning file
 			// the iCloud identifier and the bundle id may differ
@@ -250,34 +250,34 @@ namespace UnrealBuildTool
 			string iCloudServicesXML = "<array><string>CloudKit</string><string>CloudDocuments</string></array>";
 			string ubiquityKVStoreIdentifiersXML = "\t<string>$(TeamIdentifierPrefix)$(CFBundleIdentifier)</string>";
 
-			string outputFileName = Path.Combine(IntermediateDir, AppName + ".entitlements");
+			string outputFileName = Path.Combine(intermediateDir, appName + ".entitlements");
 
-			if (MobileProvisionFile != null && File.Exists(MobileProvisionFile.FullName))
+			if (mobileProvisionFile != null && File.Exists(mobileProvisionFile.FullName))
 			{
-				Console.WriteLine("Write entitlements from provisioning file {0}", MobileProvisionFile);
+				Console.WriteLine("Write entitlements from provisioning file {0}", mobileProvisionFile);
 
-				MobileProvisionContents mobileProvisionContent = MobileProvisionContents.Read(MobileProvisionFile);
+				MobileProvisionContents mobileProvisionContent = MobileProvisionContents.Read(mobileProvisionFile);
 
 				iCloudContainerIdentifier = mobileProvisionContent.GetNodeValueByName("com.apple.developer.icloud-container-identifiers");
 				iCloudContainerIdentifiersXML = mobileProvisionContent.GetNodeXMLValueByName("com.apple.developer.icloud-container-identifiers");
 
 				string entitlementXML = mobileProvisionContent.GetNodeXMLValueByName("com.apple.developer.icloud-services");
 
-				if (!entitlementXML.Contains('*', StringComparison.Ordinal) || Platform == UnrealTargetPlatform.TVOS)
+				if (!entitlementXML.Contains('*', StringComparison.Ordinal) || platform == UnrealTargetPlatform.TVOS)
 				{
 					// for iOS, replace the generic value (*) with the default
 					iCloudServicesXML = entitlementXML;
 				}
 
 				entitlementXML = mobileProvisionContent.GetNodeXMLValueByName("com.apple.developer.ubiquity-container-identifiers");
-				if (!entitlementXML.Contains('*', StringComparison.Ordinal) || !bForDistribution)
+				if (!entitlementXML.Contains('*', StringComparison.Ordinal) || !forDistribution)
 				{
 					// for distribution, replace the generic value (*) with the default
 					ubiquityContainerIdentifiersXML = entitlementXML;
 				}
 
 				entitlementXML = mobileProvisionContent.GetNodeXMLValueByName("com.apple.developer.ubiquity-kvstore-identifier");
-				if (!entitlementXML.Contains('*', StringComparison.Ordinal) || !bForDistribution)
+				if (!entitlementXML.Contains('*', StringComparison.Ordinal) || !forDistribution)
 				{
 					// for distribution, replace the generic value (*) with the default
 					ubiquityKVStoreIdentifiersXML = entitlementXML;
@@ -285,13 +285,13 @@ namespace UnrealBuildTool
 			}
 			else
 			{
-				Console.WriteLine("Couldn't locate the mobile provisioning file {0}", MobileProvisionFile);
+				Console.WriteLine("Couldn't locate the mobile provisioning file {0}", mobileProvisionFile);
 			}
 
 			// write the entitlements file
 			{
 				bool cloudKitSupported = false;
-				PlatformGameConfig.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bEnableCloudKitSupport", out cloudKitSupported);
+				platformGameConfig.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bEnableCloudKitSupport", out cloudKitSupported);
 				Directory.CreateDirectory(Path.GetDirectoryName(outputFileName)!);
 				// we need to have something so Xcode will compile, so we just set the get-task-allow, since we know the value,
 				// which is based on distribution or not (true means debuggable)
@@ -301,7 +301,7 @@ namespace UnrealBuildTool
 				text.AppendLine("<plist version=\"1.0\">");
 				text.AppendLine("<dict>");
 				text.AppendLine("\t<key>get-task-allow</key>");
-				text.AppendLine(String.Format("\t<{0}/>", bForDistribution ? "false" : "true"));
+				text.AppendLine(String.Format("\t<{0}/>", forDistribution ? "false" : "true"));
 				if (cloudKitSupported)
 				{
 					if (!String.IsNullOrEmpty(iCloudContainerIdentifiersXML))
@@ -329,14 +329,14 @@ namespace UnrealBuildTool
 					}
 
 					text.AppendLine("\t<key>com.apple.developer.icloud-container-environment</key>");
-					text.AppendLine(String.Format("\t<string>{0}</string>", bForDistribution ? "Production" : "Development"));
+					text.AppendLine(String.Format("\t<string>{0}</string>", forDistribution ? "Production" : "Development"));
 				}
 
 				bool remoteNotificationsSupported = false;
-				PlatformGameConfig.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bEnableRemoteNotificationsSupport", out remoteNotificationsSupported);
+				platformGameConfig.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bEnableRemoteNotificationsSupport", out remoteNotificationsSupported);
 
 				// for TVOS we need push notifications when building for distribution with CloudKit
-				if (cloudKitSupported && bForDistribution && Platform == UnrealTargetPlatform.TVOS)
+				if (cloudKitSupported && forDistribution && platform == UnrealTargetPlatform.TVOS)
 				{
 					remoteNotificationsSupported = true;
 				}
@@ -344,12 +344,12 @@ namespace UnrealBuildTool
 				if (remoteNotificationsSupported)
 				{
 					text.AppendLine("\t<key>aps-environment</key>");
-					text.AppendLine(String.Format("\t<string>{0}</string>", bForDistribution ? "production" : "development"));
+					text.AppendLine(String.Format("\t<string>{0}</string>", forDistribution ? "production" : "development"));
 				}
 
 				// for Sign in with Apple
 				bool signInWithAppleSupported = false;
-				PlatformGameConfig.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bEnableSignInWithAppleSupport", out signInWithAppleSupported);
+				platformGameConfig.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bEnableSignInWithAppleSupport", out signInWithAppleSupported);
 
 				if (signInWithAppleSupported)
 				{
@@ -359,8 +359,8 @@ namespace UnrealBuildTool
 
 				// Add Multi-user support for tvOS
 				bool userSwitching = false;
-				PlatformGameConfig.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bUserSwitching", out userSwitching);
-				if (userSwitching && Platform == UnrealTargetPlatform.TVOS)
+				platformGameConfig.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bUserSwitching", out userSwitching);
+				if (userSwitching && platform == UnrealTargetPlatform.TVOS)
 				{
 					text.AppendLine("\t<key>com.apple.developer.user-management</key>");
 					text.AppendLine("\t<array><string>runs-as-current-user</string></array>");
@@ -368,7 +368,7 @@ namespace UnrealBuildTool
 
 				// As of iOS15, to support GameCenter, "com.apple.developer.game-center" entitlement must be set
 				bool enableGameCenterSupport = false;
-				PlatformGameConfig.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bEnableGameCenterSupport", out enableGameCenterSupport);
+				platformGameConfig.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bEnableGameCenterSupport", out enableGameCenterSupport);
 				if (enableGameCenterSupport)
 				{
 					text.AppendLine("\t<key>com.apple.developer.game-center</key>");
@@ -400,7 +400,7 @@ namespace UnrealBuildTool
 			// to be used at run-time when intializing the CloudKit services
 			if (!String.IsNullOrEmpty(iCloudContainerIdentifier))
 			{
-				string plistFile = IntermediateDir + "/" + AppName + "-Info.plist";
+				string plistFile = intermediateDir + "/" + appName + "-Info.plist";
 				if (File.Exists(plistFile))
 				{
 					string oldPListData = File.ReadAllText(plistFile);

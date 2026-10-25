@@ -84,10 +84,10 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Construct a merged config section from the given per-file config sections
 		/// </summary>
-		/// <param name="FileSections">Config sections from individual files</param>
-		public ConfigHierarchySection(IEnumerable<ConfigFileSection> FileSections)
+		/// <param name="fileSections">Config sections from individual files</param>
+		public ConfigHierarchySection(IEnumerable<ConfigFileSection> fileSections)
 		{
-			foreach (ConfigFileSection fileSection in FileSections)
+			foreach (ConfigFileSection fileSection in fileSections)
 			{
 				foreach (ConfigLine line in fileSection.Lines)
 				{
@@ -148,20 +148,20 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Tries to find the value for a given key
 		/// </summary>
-		/// <param name="KeyName">The key name to search for</param>
-		/// <param name="Value">On success, receives the corresponding value</param>
+		/// <param name="keyName">The key name to search for</param>
+		/// <param name="value">On success, receives the corresponding value</param>
 		/// <returns>True if the key was found, false otherwise</returns>
-		public bool TryGetValue(string KeyName, [NotNullWhen(true)] out string? Value)
+		public bool TryGetValue(string keyName, [NotNullWhen(true)] out string? value)
 		{
 			List<string>? valuesList;
-			if (_keyToValue.TryGetValue(KeyName, out valuesList) && valuesList.Count > 0)
+			if (_keyToValue.TryGetValue(keyName, out valuesList) && valuesList.Count > 0)
 			{
-				Value = valuesList[0];
+				value = valuesList[0];
 				return true;
 			}
 			else
 			{
-				Value = null;
+				value = null;
 				return false;
 			}
 		}
@@ -169,20 +169,20 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Tries to find the values for a given key
 		/// </summary>
-		/// <param name="KeyName">The key name to search for</param>
-		/// <param name="Values">On success, receives a list of the corresponding values</param>
+		/// <param name="keyName">The key name to search for</param>
+		/// <param name="values">On success, receives a list of the corresponding values</param>
 		/// <returns>True if the key was found, false otherwise</returns>
-		public bool TryGetValues(string KeyName, [NotNullWhen(true)] out IReadOnlyList<string>? Values)
+		public bool TryGetValues(string keyName, [NotNullWhen(true)] out IReadOnlyList<string>? values)
 		{
 			List<string>? valuesList;
-			if (_keyToValue.TryGetValue(KeyName, out valuesList))
+			if (_keyToValue.TryGetValue(keyName, out valuesList))
 			{
-				Values = valuesList;
+				values = valuesList;
 				return true;
 			}
 			else
 			{
-				Values = null;
+				values = null;
 				return false;
 			}
 		}
@@ -220,12 +220,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Construct a config hierarchy from the given files
 		/// </summary>
-		/// <param name="Files">Set of files to include (in order)</param>
-		/// <param name="FileReferences">Set of file paths, for tracking</param>
-		public ConfigHierarchy(IEnumerable<ConfigFile> Files, IEnumerable<FileReference>? FileReferences = null)
+		/// <param name="files">Set of files to include (in order)</param>
+		/// <param name="fileReferences">Set of file paths, for tracking</param>
+		public ConfigHierarchy(IEnumerable<ConfigFile> files, IEnumerable<FileReference>? fileReferences = null)
 		{
-			_files = [.. Files];
-			this.FileReferences = FileReferences ?? [];
+			_files = [.. files];
+			FileReferences = fileReferences ?? [];
 		}
 
 		#region IDisposible
@@ -244,18 +244,18 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Finds a config section with the given name
 		/// </summary>
-		/// <param name="SectionName">Name of the section to look for</param>
+		/// <param name="sectionName">Name of the section to look for</param>
 		/// <returns>The merged config section</returns>
-		public ConfigHierarchySection FindSection(string SectionName)
+		public ConfigHierarchySection FindSection(string sectionName)
 		{
-			return _nameToSection.GetOrAdd(SectionName, new Lazy<ConfigHierarchySection>(() =>
+			return _nameToSection.GetOrAdd(sectionName, new Lazy<ConfigHierarchySection>(() =>
 			{
 				// Find all the raw sections from the file hierarchy
 				List<ConfigFileSection> rawSections = [];
 				foreach (ConfigFile file in _files)
 				{
 					ConfigFileSection? rawSection;
-					if (file.TryGetSection(SectionName, out rawSection))
+					if (file.TryGetSection(sectionName, out rawSection))
 					{
 						rawSections.Add(rawSection);
 					}
@@ -269,33 +269,33 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Legacy function for ease of transition from ConfigCacheIni to ConfigHierarchy. Gets a bool with the given key name.
 		/// </summary>
-		/// <param name="SectionName">Section name</param>
-		/// <param name="KeyName">Key name</param>
-		/// <param name="Value">Value associated with the specified key. If the key has more than one value, only the first one is returned</param>
+		/// <param name="sectionName">Section name</param>
+		/// <param name="keyName">Key name</param>
+		/// <param name="value">Value associated with the specified key. If the key has more than one value, only the first one is returned</param>
 		/// <returns>True if the key exists</returns>
-		public bool GetBool(string SectionName, string KeyName, out bool Value)
+		public bool GetBool(string sectionName, string keyName, out bool value)
 		{
-			return TryGetValue(SectionName, KeyName, out Value);
+			return TryGetValue(sectionName, keyName, out value);
 		}
 
 		/// <summary>
 		/// Legacy function for ease of transition from ConfigCacheIni to ConfigHierarchy. Gets an array with the given key name, returning null on failure.
 		/// </summary>
-		/// <param name="SectionName">Section name</param>
-		/// <param name="KeyName">Key name</param>
-		/// <param name="Values">Value associated with the specified key. If the key has more than one value, only the first one is returned</param>
+		/// <param name="sectionName">Section name</param>
+		/// <param name="keyName">Key name</param>
+		/// <param name="values">Value associated with the specified key. If the key has more than one value, only the first one is returned</param>
 		/// <returns>True if the key exists</returns>
-		public bool GetArray(string SectionName, string KeyName, [NotNullWhen(true)] out List<string>? Values)
+		public bool GetArray(string sectionName, string keyName, [NotNullWhen(true)] out List<string>? values)
 		{
 			IReadOnlyList<string>? valuesEnumerable;
-			if (TryGetValues(SectionName, KeyName, out valuesEnumerable))
+			if (TryGetValues(sectionName, keyName, out valuesEnumerable))
 			{
-				Values = [.. valuesEnumerable];
+				values = [.. valuesEnumerable];
 				return true;
 			}
 			else
 			{
-				Values = null;
+				values = null;
 				return false;
 			}
 		}
@@ -303,21 +303,21 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Legacy function for ease of transition from ConfigCacheIni to ConfigHierarchy. Gets a string with the given key name, returning an empty string on failure.
 		/// </summary>
-		/// <param name="SectionName">Section name</param>
-		/// <param name="KeyName">Key name</param>
-		/// <param name="Value">Value associated with the specified key. If the key has more than one value, only the first one is returned</param>
+		/// <param name="sectionName">Section name</param>
+		/// <param name="keyName">Key name</param>
+		/// <param name="value">Value associated with the specified key. If the key has more than one value, only the first one is returned</param>
 		/// <returns>True if the key exists</returns>
-		public bool GetString(string SectionName, string KeyName, out string Value)
+		public bool GetString(string sectionName, string keyName, out string value)
 		{
 			string? retrievedValue;
-			if (TryGetValue(SectionName, KeyName, out retrievedValue))
+			if (TryGetValue(sectionName, keyName, out retrievedValue))
 			{
-				Value = retrievedValue;
+				value = retrievedValue;
 				return true;
 			}
 			else
 			{
-				Value = "";
+				value = "";
 				return false;
 			}
 		}
@@ -325,134 +325,134 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Legacy function for ease of transition from ConfigCacheIni to ConfigHierarchy. Gets an int with the given key name.
 		/// </summary>
-		/// <param name="SectionName">Section name</param>
-		/// <param name="KeyName">Key name</param>
-		/// <param name="Value">Value associated with the specified key. If the key has more than one value, only the first one is returned</param>
+		/// <param name="sectionName">Section name</param>
+		/// <param name="keyName">Key name</param>
+		/// <param name="value">Value associated with the specified key. If the key has more than one value, only the first one is returned</param>
 		/// <returns>True if the key exists</returns>
-		public bool GetInt32(string SectionName, string KeyName, out int Value)
+		public bool GetInt32(string sectionName, string keyName, out int value)
 		{
-			return TryGetValue(SectionName, KeyName, out Value);
+			return TryGetValue(sectionName, keyName, out value);
 		}
 
 		/// <summary>
 		/// Gets a single string value associated with the specified key.
 		/// </summary>
-		/// <param name="SectionName">Section name</param>
-		/// <param name="KeyName">Key name</param>
-		/// <param name="Value">Value associated with the specified key. If the key has more than one value, only the first one is returned</param>
+		/// <param name="sectionName">Section name</param>
+		/// <param name="keyName">Key name</param>
+		/// <param name="value">Value associated with the specified key. If the key has more than one value, only the first one is returned</param>
 		/// <returns>True if the key exists</returns>
-		public bool TryGetValue(string SectionName, string KeyName, [NotNullWhen(true)] out string? Value)
+		public bool TryGetValue(string sectionName, string keyName, [NotNullWhen(true)] out string? value)
 		{
-			return FindSection(SectionName).TryGetValue(KeyName, out Value);
+			return FindSection(sectionName).TryGetValue(keyName, out value);
 		}
 
 		/// <summary>
 		/// Gets a single bool value associated with the specified key.
 		/// </summary>
-		/// <param name="SectionName">Section name</param>
-		/// <param name="KeyName">Key name</param>
-		/// <param name="Value">Value associated with the specified key. If the key has more than one value, only the first one is returned</param>
+		/// <param name="sectionName">Section name</param>
+		/// <param name="keyName">Key name</param>
+		/// <param name="value">Value associated with the specified key. If the key has more than one value, only the first one is returned</param>
 		/// <returns>True if the key exists</returns>
-		public bool TryGetValue(string SectionName, string KeyName, out bool Value)
+		public bool TryGetValue(string sectionName, string keyName, out bool value)
 		{
 			string? text;
-			if (!TryGetValue(SectionName, KeyName, out text))
+			if (!TryGetValue(sectionName, keyName, out text))
 			{
-				Value = false;
+				value = false;
 				return false;
 			}
-			return TryParse(text, out Value);
+			return TryParse(text, out value);
 		}
 
 		/// <summary>
 		/// Gets a single Int32 value associated with the specified key.
 		/// </summary>
-		/// <param name="SectionName">Section name</param>
-		/// <param name="KeyName">Key name</param>
-		/// <param name="Value">Value associated with the specified key. If the key has more than one value, only the first one is returned</param>
+		/// <param name="sectionName">Section name</param>
+		/// <param name="keyName">Key name</param>
+		/// <param name="value">Value associated with the specified key. If the key has more than one value, only the first one is returned</param>
 		/// <returns>True if the key exists</returns>
-		public bool TryGetValue(string SectionName, string KeyName, out int Value)
+		public bool TryGetValue(string sectionName, string keyName, out int value)
 		{
 			string? text;
-			if (!TryGetValue(SectionName, KeyName, out text))
+			if (!TryGetValue(sectionName, keyName, out text))
 			{
-				Value = 0;
+				value = 0;
 				return false;
 			}
-			return TryParse(text, out Value);
+			return TryParse(text, out value);
 		}
 
 		/// <summary>
 		/// Gets a single GUID value associated with the specified key.
 		/// </summary>
-		/// <param name="SectionName">Section name</param>
-		/// <param name="KeyName">Key name</param>
-		/// <param name="Value">Value associated with the specified key. If the key has more than one value, only the first one is returned</param>
+		/// <param name="sectionName">Section name</param>
+		/// <param name="keyName">Key name</param>
+		/// <param name="value">Value associated with the specified key. If the key has more than one value, only the first one is returned</param>
 		/// <returns>True if the key exists</returns>
-		public bool TryGetValue(string SectionName, string KeyName, out Guid Value)
+		public bool TryGetValue(string sectionName, string keyName, out Guid value)
 		{
 			string? text;
-			if (!TryGetValue(SectionName, KeyName, out text))
+			if (!TryGetValue(sectionName, keyName, out text))
 			{
-				Value = Guid.Empty;
+				value = Guid.Empty;
 				return false;
 			}
-			return TryParse(text, out Value);
+			return TryParse(text, out value);
 		}
 
 		/// <summary>
 		/// Gets a single-precision floating point value associated with the specified key.
 		/// </summary>
-		/// <param name="SectionName">Section name</param>
-		/// <param name="KeyName">Key name</param>
-		/// <param name="Value">Value associated with the specified key. If the key has more than one value, only the first one is returned</param>
+		/// <param name="sectionName">Section name</param>
+		/// <param name="keyName">Key name</param>
+		/// <param name="value">Value associated with the specified key. If the key has more than one value, only the first one is returned</param>
 		/// <returns>True if the key exists</returns>
-		public bool TryGetValue(string SectionName, string KeyName, out float Value)
+		public bool TryGetValue(string sectionName, string keyName, out float value)
 		{
 			string? text;
-			if (!TryGetValue(SectionName, KeyName, out text))
+			if (!TryGetValue(sectionName, keyName, out text))
 			{
-				Value = 0;
+				value = 0;
 				return false;
 			}
-			return TryParse(text, out Value);
+			return TryParse(text, out value);
 		}
 
 		/// <summary>
 		/// Gets a double-precision floating point value associated with the specified key.
 		/// </summary>
-		/// <param name="SectionName">Section name</param>
-		/// <param name="KeyName">Key name</param>
-		/// <param name="Value">Value associated with the specified key. If the key has more than one value, only the first one is returned</param>
+		/// <param name="sectionName">Section name</param>
+		/// <param name="keyName">Key name</param>
+		/// <param name="value">Value associated with the specified key. If the key has more than one value, only the first one is returned</param>
 		/// <returns>True if the key exists</returns>
-		public bool TryGetValue(string SectionName, string KeyName, out double Value)
+		public bool TryGetValue(string sectionName, string keyName, out double value)
 		{
 			string? text;
-			if (!TryGetValue(SectionName, KeyName, out text))
+			if (!TryGetValue(sectionName, keyName, out text))
 			{
-				Value = 0;
+				value = 0;
 				return false;
 			}
-			return TryParse(text, out Value);
+			return TryParse(text, out value);
 		}
 
 		/// <summary>
 		/// Gets an enumeration value associated with the specified key.
 		/// </summary>
 		/// <typeparam name="T"></typeparam>
-		/// <param name="SectionName">Section name</param>
-		/// <param name="KeyName">Key name</param>
-		/// <param name="Value">Value associated with the specified key. If the key has more than one value, only the first one is returned</param>
+		/// <param name="sectionName">Section name</param>
+		/// <param name="keyName">Key name</param>
+		/// <param name="value">Value associated with the specified key. If the key has more than one value, only the first one is returned</param>
 		/// <returns>True if the key exists</returns>
-		public bool TryGetValue<T>(string SectionName, string KeyName, out T Value) where T : struct
+		public bool TryGetValue<T>(string sectionName, string keyName, out T value) where T : struct
 		{
 			string? text;
-			if (!TryGetValue(SectionName, KeyName, out text))
+			if (!TryGetValue(sectionName, keyName, out text))
 			{
-				Value = default;
+				value = default;
 				return false;
 			}
-			return Enum.TryParse<T>(text, out Value);
+			return Enum.TryParse<T>(text, out value);
 		}
 
 		/// <summary>
@@ -460,16 +460,16 @@ namespace UnrealBuildTool
 		/// inline map format (eg. <c>(("Key1","Value1"),("Key2","Value2"))</c>). Simplifies reading config TMap
 		/// properties
 		/// </summary>
-		/// <param name="SectionName">Section name</param>
-		/// <param name="KeyName">Key name</param>
-		/// <param name="Value">On success, receives the parsed key/value pairs (with quotes trimmed)</param>
+		/// <param name="sectionName">Section name</param>
+		/// <param name="keyName">Key name</param>
+		/// <param name="value">On success, receives the parsed key/value pairs (with quotes trimmed)</param>
 		/// <returns>True if the key exists and every value line could be parsed as a map</returns>
-		public bool TryGetValue(string SectionName, string KeyName, [NotNullWhen(true)] out Dictionary<string, string>? Value)
+		public bool TryGetValue(string sectionName, string keyName, [NotNullWhen(true)] out Dictionary<string, string>? value)
 		{
 			IReadOnlyList<string>? lines;
-			if (!TryGetValues(SectionName, KeyName, out lines) || lines.Count == 0)
+			if (!TryGetValues(sectionName, keyName, out lines) || lines.Count == 0)
 			{
-				Value = null;
+				value = null;
 				return false;
 			}
 
@@ -478,7 +478,7 @@ namespace UnrealBuildTool
 			{
 				if (!TryParseAsMap(line, out Dictionary<string, string>? lineMap))
 				{
-					Value = null;
+					value = null;
 					return false;
 				}
 				foreach (KeyValuePair<string, string> pair in lineMap)
@@ -487,80 +487,80 @@ namespace UnrealBuildTool
 				}
 			}
 
-			Value = map;
+			value = map;
 			return true;
 		}
 
 		/// <summary>
 		/// Gets all values associated with the specified key
 		/// </summary>
-		/// <param name="SectionName">Section where the key is located</param>
-		/// <param name="KeyName">Key name</param>
-		/// <param name="Values">Copy of the list containing all values associated with the specified key</param>
+		/// <param name="sectionName">Section where the key is located</param>
+		/// <param name="keyName">Key name</param>
+		/// <param name="values">Copy of the list containing all values associated with the specified key</param>
 		/// <returns>True if the key exists</returns>
-		public bool TryGetValues(string SectionName, string KeyName, [NotNullWhen(true)] out IReadOnlyList<string>? Values)
+		public bool TryGetValues(string sectionName, string keyName, [NotNullWhen(true)] out IReadOnlyList<string>? values)
 		{
-			return FindSection(SectionName).TryGetValues(KeyName, out Values);
+			return FindSection(sectionName).TryGetValues(keyName, out values);
 		}
 
 		/// <summary>
 		/// Gets the value for the given type. Can return a full struct hierarchy.
 		/// </summary>
-		/// <param name="SectionName">Section where the key is located</param>
-		/// <param name="KeyName">Key name</param>
-		/// <param name="Value">Value hierarchy associated with the specified key. All field names must exist</param>
+		/// <param name="sectionName">Section where the key is located</param>
+		/// <param name="keyName">Key name</param>
+		/// <param name="value">Value hierarchy associated with the specified key. All field names must exist</param>
 		/// <returns>True if the key exists and could be parsed</returns>
-		public bool TryGetValueGeneric<T>(string SectionName, string KeyName, [NotNullWhen(true)] out T? Value) where T : new()
+		public bool TryGetValueGeneric<T>(string sectionName, string keyName, [NotNullWhen(true)] out T? value) where T : new()
 		{
-			if (TryGetValue(SectionName, KeyName, out string? line))
+			if (TryGetValue(sectionName, keyName, out string? line))
 			{
-				return ConfigValueParser.TryParseGeneric(line, out Value);
+				return ConfigValueParser.TryParseGeneric(line, out value);
 			}
 
-			Value = default;
+			value = default;
 			return false;
 		}
 
 		/// <summary>
 		/// Gets the array of values for the given type. Can return a full struct hierarchy.
 		/// </summary>
-		/// <param name="SectionName">Section where the key is located</param>
-		/// <param name="KeyName">Key name</param>
-		/// <param name="Values">Array of values associated with the specified key. All field names must exist</param>
+		/// <param name="sectionName">Section where the key is located</param>
+		/// <param name="keyName">Key name</param>
+		/// <param name="values">Array of values associated with the specified key. All field names must exist</param>
 		/// <returns>True if the key exists and could be parsed</returns>
-		public bool TryGetValuesGeneric<T>(string SectionName, string KeyName, [NotNullWhen(true)] out T[]? Values) where T : new()
+		public bool TryGetValuesGeneric<T>(string sectionName, string keyName, [NotNullWhen(true)] out T[]? values) where T : new()
 		{
-			if (TryGetValues(SectionName, KeyName, out IReadOnlyList<string>? lines))
+			if (TryGetValues(sectionName, keyName, out IReadOnlyList<string>? lines))
 			{
-				return ConfigValueParser.TryParseArrayGeneric([.. lines], out Values);
+				return ConfigValueParser.TryParseArrayGeneric([.. lines], out values);
 			}
 
-			Values = null;
+			values = null;
 			return false;
 		}
 
 		/// <summary>
 		/// Parse a string as a boolean value
 		/// </summary>
-		/// <param name="Text">The text to parse</param>
-		/// <param name="Value">The parsed value, if successful</param>
+		/// <param name="text">The text to parse</param>
+		/// <param name="value">The parsed value, if successful</param>
 		/// <returns>True if the text was parsed, false otherwise</returns>
-		public static bool TryParse(string Text, out bool Value)
+		public static bool TryParse(string text, out bool value)
 		{
 			// C# Boolean type expects "False" or "True" but since we're not case sensitive, we need to suppor that manually
-			if (Text == "1" || Text.Equals("true", StringComparison.OrdinalIgnoreCase))
+			if (text == "1" || text.Equals("true", StringComparison.OrdinalIgnoreCase))
 			{
-				Value = true;
+				value = true;
 				return true;
 			}
-			else if (Text == "0" || Text.Equals("false", StringComparison.OrdinalIgnoreCase))
+			else if (text == "0" || text.Equals("false", StringComparison.OrdinalIgnoreCase))
 			{
-				Value = false;
+				value = false;
 				return true;
 			}
 			else
 			{
-				Value = false;
+				value = false;
 				return false;
 			}
 		}
@@ -568,31 +568,31 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Parse a string as an integer value
 		/// </summary>
-		/// <param name="Text">The text to parse</param>
-		/// <param name="Value">The parsed value, if successful</param>
+		/// <param name="text">The text to parse</param>
+		/// <param name="value">The parsed value, if successful</param>
 		/// <returns>True if the text was parsed, false otherwise</returns>
-		public static bool TryParse(string Text, out int Value)
+		public static bool TryParse(string text, out int value)
 		{
-			return Int32.TryParse(Text, out Value);
+			return Int32.TryParse(text, out value);
 		}
 
 		/// <summary>
 		/// Parse a string as a GUID value
 		/// </summary>
-		/// <param name="Text">The text to parse</param>
-		/// <param name="Value">The parsed value, if successful</param>
+		/// <param name="text">The text to parse</param>
+		/// <param name="value">The parsed value, if successful</param>
 		/// <returns>True if the text was parsed, false otherwise</returns>
-		public static bool TryParse(string Text, out Guid Value)
+		public static bool TryParse(string text, out Guid value)
 		{
 			bool textContainsAbcd =
-				Text.Contains("A=", StringComparison.Ordinal) &&
-				Text.Contains("B=", StringComparison.Ordinal) &&
-				Text.Contains("C=", StringComparison.Ordinal) &&
-				Text.Contains("D=", StringComparison.Ordinal);
+				text.Contains("A=", StringComparison.Ordinal) &&
+				text.Contains("B=", StringComparison.Ordinal) &&
+				text.Contains("C=", StringComparison.Ordinal) &&
+				text.Contains("D=", StringComparison.Ordinal);
 			if (textContainsAbcd)
 			{
 				char[] separators = ['(', ')', '=', ',', ' ', 'A', 'B', 'C', 'D'];
-				string[] componentValues = Text.Split(separators, StringSplitOptions.RemoveEmptyEntries);
+				string[] componentValues = text.Split(separators, StringSplitOptions.RemoveEmptyEntries);
 				if (componentValues.Length == 4)
 				{
 					StringBuilder hexString = new();
@@ -601,64 +601,64 @@ namespace UnrealBuildTool
 						int integerValue;
 						if (!Int32.TryParse(componentValues[componentIndex], out integerValue))
 						{
-							Value = Guid.Empty;
+							value = Guid.Empty;
 							return false;
 						}
 						hexString.Append(integerValue.ToString("X8"));
 					}
-					Text = hexString.ToString();
+					text = hexString.ToString();
 				}
 			}
-			return Guid.TryParseExact(Text, "N", out Value);
+			return Guid.TryParseExact(text, "N", out value);
 		}
 
 		/// <summary>
 		/// Parse a string as a single-precision floating point value
 		/// </summary>
-		/// <param name="Text">The text to parse</param>
-		/// <param name="Value">The parsed value, if successful</param>
+		/// <param name="text">The text to parse</param>
+		/// <param name="value">The parsed value, if successful</param>
 		/// <returns>True if the text was parsed, false otherwise</returns>
-		public static bool TryParse(string Text, out float Value)
+		public static bool TryParse(string text, out float value)
 		{
-			if (Text.EndsWith('f'))
+			if (text.EndsWith('f'))
 			{
-				return Single.TryParse(Text.AsSpan(0, Text.Length - 1), out Value);
+				return Single.TryParse(text.AsSpan(0, text.Length - 1), out value);
 			}
 			else
 			{
-				return Single.TryParse(Text, out Value);
+				return Single.TryParse(text, out value);
 			}
 		}
 
 		/// <summary>
 		/// Parse a string as a double-precision floating point value
 		/// </summary>
-		/// <param name="Text">The text to parse</param>
-		/// <param name="Value">The parsed value, if successful</param>
+		/// <param name="text">The text to parse</param>
+		/// <param name="value">The parsed value, if successful</param>
 		/// <returns>True if the text was parsed, false otherwise</returns>
-		public static bool TryParse(string Text, out double Value)
+		public static bool TryParse(string text, out double value)
 		{
-			if (Text.EndsWith('f'))
+			if (text.EndsWith('f'))
 			{
-				return Double.TryParse(Text.AsSpan(0, Text.Length - 1), out Value);
+				return Double.TryParse(text.AsSpan(0, text.Length - 1), out value);
 			}
 			else
 			{
-				return Double.TryParse(Text, out Value);
+				return Double.TryParse(text, out value);
 			}
 		}
 
 		/// <summary>
 		/// Attempts to parse the given line as a UE config object (eg. (Name="Foo",Number=1234)).
 		/// </summary>
-		/// <param name="Line">Line of text to parse</param>
-		/// <param name="Properties">Receives key/value pairs for the config object</param>
+		/// <param name="line">Line of text to parse</param>
+		/// <param name="properties">Receives key/value pairs for the config object</param>
 		/// <returns>True if an object was parsed, false otherwise</returns>
-		public static bool TryParse(string Line, [NotNullWhen(true)] out Dictionary<string, string>? Properties)
+		public static bool TryParse(string line, [NotNullWhen(true)] out Dictionary<string, string>? properties)
 		{
 			// Convert the string to a zero-terminated array, to make parsing easier.
-			char[] chars = new char[Line.Length + 1];
-			Line.CopyTo(0, chars, 0, Line.Length);
+			char[] chars = new char[line.Length + 1];
+			line.CopyTo(0, chars, 0, line.Length);
 
 			// Get the opening paren
 			int idx = 0;
@@ -668,7 +668,7 @@ namespace UnrealBuildTool
 			}
 			if (chars[idx] != '(')
 			{
-				Properties = null;
+				properties = null;
 				return false;
 			}
 
@@ -696,7 +696,7 @@ namespace UnrealBuildTool
 					}
 					if (idx == nameIdx)
 					{
-						Properties = null;
+						properties = null;
 						return false;
 					}
 
@@ -704,7 +704,7 @@ namespace UnrealBuildTool
 					string key = new(chars, nameIdx, idx - nameIdx);
 					if (newProperties.ContainsKey(key))
 					{
-						Properties = null;
+						properties = null;
 						return false;
 					}
 
@@ -715,7 +715,7 @@ namespace UnrealBuildTool
 					}
 					if (chars[idx] != '=')
 					{
-						Properties = null;
+						properties = null;
 						return false;
 					}
 
@@ -743,7 +743,7 @@ namespace UnrealBuildTool
 						{
 							if (chars[idx] == '\0')
 							{
-								Properties = null;
+								properties = null;
 								return false;
 							}
 							else
@@ -762,7 +762,7 @@ namespace UnrealBuildTool
 						{
 							if (chars[idx] == '\0')
 							{
-								Properties = null;
+								properties = null;
 								return false;
 							}
 							else if (chars[idx] == '(' && !inQuotes)
@@ -782,7 +782,7 @@ namespace UnrealBuildTool
 					}
 					else if (chars[idx] != ')' && chars[idx] != ',')
 					{
-						Properties = null;
+						properties = null;
 						return false;
 					}
 
@@ -800,7 +800,7 @@ namespace UnrealBuildTool
 					}
 					if (chars[idx] != ',')
 					{
-						Properties = null;
+						properties = null;
 						return false;
 					}
 
@@ -821,25 +821,25 @@ namespace UnrealBuildTool
 			}
 			if (chars[idx] != '\0')
 			{
-				Properties = null;
+				properties = null;
 				return false;
 			}
 
-			Properties = newProperties;
+			properties = newProperties;
 			return true;
 		}
 
 		/// <summary>
 		/// Attempts to parse the given line as a UE config array (eg. ("one", "two", "three") ).
 		/// </summary>
-		/// <param name="Line">Line of text to parse</param>
-		/// <param name="Array">Receives array for the config array</param>
+		/// <param name="line">Line of text to parse</param>
+		/// <param name="array">Receives array for the config array</param>
 		/// <returns>True if an array was parsed, false otherwise</returns>
-		public static bool TryParse(string Line, [NotNullWhen(true)] out string[]? Array)
+		public static bool TryParse(string line, [NotNullWhen(true)] out string[]? array)
 		{
 			// Convert the string to a zero-terminated array, to make parsing easier.
-			char[] chars = new char[Line.Length + 1];
-			Line.CopyTo(0, chars, 0, Line.Length);
+			char[] chars = new char[line.Length + 1];
+			line.CopyTo(0, chars, 0, line.Length);
 
 			// Get the opening paren
 			int idx = 0;
@@ -849,7 +849,7 @@ namespace UnrealBuildTool
 			}
 			if (chars[idx] != '(')
 			{
-				Array = null;
+				array = null;
 				return false;
 			}
 
@@ -892,7 +892,7 @@ namespace UnrealBuildTool
 						{
 							if (chars[idx] == '\0')
 							{
-								Array = null;
+								array = null;
 								return false;
 							}
 							else
@@ -911,7 +911,7 @@ namespace UnrealBuildTool
 						{
 							if (chars[idx] == '\0')
 							{
-								Array = null;
+								array = null;
 								return false;
 							}
 							else if (chars[idx] == '(' && !inQuotes)
@@ -931,7 +931,7 @@ namespace UnrealBuildTool
 					}
 					else
 					{
-						Array = null;
+						array = null;
 						return false;
 					}
 
@@ -949,7 +949,7 @@ namespace UnrealBuildTool
 					}
 					if (chars[idx] != ',')
 					{
-						Array = null;
+						array = null;
 						return false;
 					}
 
@@ -970,26 +970,26 @@ namespace UnrealBuildTool
 			}
 			if (chars[idx] != '\0')
 			{
-				Array = null;
+				array = null;
 				return false;
 			}
 
-			Array = [.. newArray];
+			array = [.. newArray];
 			return true;
 		}
 
 		/// <summary>
 		/// Attempts to parse the given line as a UE map (eg. (("key1","value1"), ("key2","value2")).
 		/// </summary>
-		/// <param name="Line">Line of text to parse</param>
-		/// <param name="Map">Receives dictionary for the config map</param>
+		/// <param name="line">Line of text to parse</param>
+		/// <param name="map">Receives dictionary for the config map</param>
 		/// <returns>True if a map was parsed, false otherwise</returns>
-		public static bool TryParseAsMap(string Line, [NotNullWhen(true)] out Dictionary<string, string>? Map)
+		public static bool TryParseAsMap(string line, [NotNullWhen(true)] out Dictionary<string, string>? map)
 		{
 			// read outer array
-			if (!TryParse(Line, out string[]? array))
+			if (!TryParse(line, out string[]? array))
 			{
-				Map = null;
+				map = null;
 				return false;
 			}
 
@@ -999,14 +999,14 @@ namespace UnrealBuildTool
 			{
 				if (!TryParse(arrayItem, out string[]? pairs) || pairs.Length != 2)
 				{
-					Map = null;
+					map = null;
 					return false;
 				}
 
 				newMap[pairs[0]] = pairs[1];
 			}
 
-			Map = newMap;
+			map = newMap;
 			return true;
 		}
 
@@ -1172,24 +1172,24 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Returns a list of INI filenames for the given project
 		/// </summary>
-		public static IEnumerable<FileReference> EnumerateConfigFileLocations(ConfigHierarchyType Type, DirectoryReference? ProjectDir, UnrealTargetPlatform Platform, string CustomConfig, TargetType? IncludePluginsForTargetType)
+		public static IEnumerable<FileReference> EnumerateConfigFileLocations(ConfigHierarchyType type, DirectoryReference? projectDir, UnrealTargetPlatform platform, string customConfig, TargetType? includePluginsForTargetType)
 		{
-			string baseIniName = Enum.GetName(typeof(ConfigHierarchyType), Type) ?? String.Empty;
-			string platformName = GetIniPlatformName(Platform);
+			string baseIniName = Enum.GetName(typeof(ConfigHierarchyType), type) ?? String.Empty;
+			string platformName = GetIniPlatformName(platform);
 			List<DirectoryReference> pluginDirs = [];
 			List<DirectoryReference> pluginPlatformExtDirs = [];
 
-			if (IncludePluginsForTargetType.HasValue)
+			if (includePluginsForTargetType.HasValue)
 			{
 				ProjectDescriptor? project = null;
-				if (ProjectDir != null)
+				if (projectDir != null)
 				{
-					project = ProjectDescriptor.FromDirectory(ProjectDir);
+					project = ProjectDescriptor.FromDirectory(projectDir);
 				}
-				List<PluginInfo> allPLugins = Plugins.ReadAvailablePlugins(Unreal.EngineDirectory, ProjectDir, null);
+				List<PluginInfo> allPLugins = Plugins.ReadAvailablePlugins(Unreal.EngineDirectory, projectDir, null);
 				foreach (PluginInfo plugin in allPLugins)
 				{
-					if (Plugins.IsPluginEnabledForTarget(plugin, project, Platform, UnrealTargetConfiguration.Development, IncludePluginsForTargetType.Value))
+					if (Plugins.IsPluginEnabledForTarget(plugin, project, platform, UnrealTargetConfiguration.Development, includePluginsForTargetType.Value))
 					{
 						pluginDirs.Add(plugin.Directory);
 						foreach (FileReference childPlugin in plugin.ChildFiles)
@@ -1220,14 +1220,14 @@ namespace UnrealBuildTool
 
 				// skip certain layers if we are platform-less, project-less, or userdir-less
 				if ((hasPlatformTag && platformName == "None") ||
-					(hasProjectTag && ProjectDir == null) ||
+					(hasProjectTag && projectDir == null) ||
 					(hasUserTag && Unreal.UserSettingDirectory == null) ||
-					(hasCustomConfigTag && String.IsNullOrEmpty(CustomConfig)))
+					(hasCustomConfigTag && String.IsNullOrEmpty(customConfig)))
 				{
 					continue;
 				}
 
-				string layerPath = PerformBasicReplacements(layer, baseIniName, CustomConfig);
+				string layerPath = PerformBasicReplacements(layer, baseIniName, customConfig);
 
 				// we only expand engine/project inis
 				if (layer.Contains("{ENGINE}", StringComparison.Ordinal) || layer.Contains("{PROJECT}", StringComparison.Ordinal))
@@ -1256,15 +1256,15 @@ namespace UnrealBuildTool
 									// may not even exist as a UnrealTargetPlatform, and all we have is a string to look up, and it would just get the same
 									// string back, if we did look it up. This could become an issue if Win64 becomes a PlatformExtension, and wants to have 
 									// a parent Platform, of ... something. This is likely to never be an issue, but leaving this note here just in case.
-									yield return new FileReference(PerformFinalExpansions(expandedPath, parentPlatform, ProjectDir));
+									yield return new FileReference(PerformFinalExpansions(expandedPath, parentPlatform, projectDir));
 								}
 							}
 							// always yield the active platform last 
-							yield return new FileReference(PerformFinalExpansions(expandedPath, platformName, ProjectDir));
+							yield return new FileReference(PerformFinalExpansions(expandedPath, platformName, projectDir));
 						}
 						else
 						{
-							yield return new FileReference(PerformFinalExpansions(expandedPath, "", ProjectDir));
+							yield return new FileReference(PerformFinalExpansions(expandedPath, "", projectDir));
 						}
 					}
 				}
@@ -1276,16 +1276,16 @@ namespace UnrealBuildTool
 
 			foreach (DirectoryReference pluginDir in pluginDirs)
 			{
-				yield return FileReference.Combine(pluginDir, "Config", $"{Type}.ini");
-				yield return FileReference.Combine(pluginDir, "Config", platformName, $"{platformName}{Type}.ini");
+				yield return FileReference.Combine(pluginDir, "Config", $"{type}.ini");
+				yield return FileReference.Combine(pluginDir, "Config", platformName, $"{platformName}{type}.ini");
 			}
 			foreach (DirectoryReference pluginDir in pluginPlatformExtDirs)
 			{
-				yield return FileReference.Combine(pluginDir, "Config", $"{platformName}{Type}.ini");
+				yield return FileReference.Combine(pluginDir, "Config", $"{platformName}{type}.ini");
 			}
 
 			// Find all the generated config files
-			foreach (FileReference generatedConfigFile in EnumerateGeneratedConfigFileLocations(Type, ProjectDir, Platform))
+			foreach (FileReference generatedConfigFile in EnumerateGeneratedConfigFileLocations(type, projectDir, platform))
 			{
 				yield return generatedConfigFile;
 			}
@@ -1294,23 +1294,23 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Returns a list of INI filenames for the given project
 		/// </summary>
-		public static IEnumerable<FileReference> EnumerateGeneratedConfigFileLocations(ConfigHierarchyType Type, DirectoryReference? ProjectDir, UnrealTargetPlatform Platform)
+		public static IEnumerable<FileReference> EnumerateGeneratedConfigFileLocations(ConfigHierarchyType type, DirectoryReference? projectDir, UnrealTargetPlatform platform)
 		{
-			string baseIniName = Enum.GetName(typeof(ConfigHierarchyType), Type)!;
-			string platformName = GetIniPlatformName(Platform);
+			string baseIniName = Enum.GetName(typeof(ConfigHierarchyType), type)!;
+			string platformName = GetIniPlatformName(platform);
 
 			// Get the generated config file too. EditorSettings overrides this from 
-			if (Type == ConfigHierarchyType.EditorSettings)
+			if (type == ConfigHierarchyType.EditorSettings)
 			{
 				yield return FileReference.Combine(GetGameAgnosticSavedDir(), "Config", platformName + "Editor", baseIniName + ".ini");
 			}
-			else if (Type == ConfigHierarchyType.EditorPerProjectUserSettings)
+			else if (type == ConfigHierarchyType.EditorPerProjectUserSettings)
 			{
-				yield return FileReference.Combine(GetGeneratedConfigDir(ProjectDir), platformName + "Editor", baseIniName + ".ini");
+				yield return FileReference.Combine(GetGeneratedConfigDir(projectDir), platformName + "Editor", baseIniName + ".ini");
 			}
 			else
 			{
-				yield return FileReference.Combine(GetGeneratedConfigDir(ProjectDir), platformName, baseIniName + ".ini");
+				yield return FileReference.Combine(GetGeneratedConfigDir(projectDir), platformName, baseIniName + ".ini");
 			}
 		}
 
@@ -1318,15 +1318,15 @@ namespace UnrealBuildTool
 		/// Determines the path to the generated config directory (same as FPaths::GeneratedConfigDir())
 		/// </summary>
 		/// <returns></returns>
-		public static DirectoryReference GetGeneratedConfigDir(DirectoryReference? ProjectDir)
+		public static DirectoryReference GetGeneratedConfigDir(DirectoryReference? projectDir)
 		{
-			if (ProjectDir == null)
+			if (projectDir == null)
 			{
 				return DirectoryReference.Combine(Unreal.EngineDirectory, "Saved", "Config");
 			}
 			else
 			{
-				return DirectoryReference.Combine(ProjectDir, "Saved", "Config");
+				return DirectoryReference.Combine(projectDir, "Saved", "Config");
 			}
 		}
 
@@ -1350,15 +1350,15 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Returns the platform name to use as part of platform-specific config files
 		/// </summary>
-		public static string GetIniPlatformName(UnrealTargetPlatform TargetPlatform)
+		public static string GetIniPlatformName(UnrealTargetPlatform targetPlatform)
 		{
-			if (TargetPlatform == UnrealTargetPlatform.Win64)
+			if (targetPlatform == UnrealTargetPlatform.Win64)
 			{
 				return "Windows";
 			}
 			else
 			{
-				return TargetPlatform.ToString();
+				return targetPlatform.ToString();
 			}
 		}
 
@@ -1369,16 +1369,16 @@ namespace UnrealBuildTool
 		///   [SomeSection]
 		///   SomeStruct=(Foo=Bar,Prop="My Value")
 		/// </summary>
-		/// <param name="Section">Ini section ('SomeSection' in this example)</param>
-		/// <param name="Setting">Name of the struct setting ('SomeStruct' in this example)</param>
-		/// <param name="Property">Name of the property inside the struct ('Prop' in this example)</param>
+		/// <param name="section">Ini section ('SomeSection' in this example)</param>
+		/// <param name="setting">Name of the struct setting ('SomeStruct' in this example)</param>
+		/// <param name="property">Name of the property inside the struct ('Prop' in this example)</param>
 		/// <returns>The value retrieved from the struct ('My Value' in this example), or null if anything was not found</returns>
-		public string? GetStructEntryForSetting(string Section, string Setting, string Property)
+		public string? GetStructEntryForSetting(string section, string setting, string property)
 		{
 			string configEntry;
-			if (GetString(Section, Setting, out configEntry))
+			if (GetString(section, setting, out configEntry))
 			{
-				return GetStructEntry(configEntry, Property, false);
+				return GetStructEntry(configEntry, property, false);
 			}
 			return null;
 		}
@@ -1387,31 +1387,31 @@ namespace UnrealBuildTool
 		/// Pulls the value for a property out of a struct in the given input, in the format:
 		///   (Foo=Bar,Prop="My Value")
 		/// </summary>
-		/// <param name="Input">The entire struct as retrieved from the ini via GetString()</param>
-		/// <param name="Property">Name of the property inside the struct ('Prop' in this example)</param>
-		/// <param name="bIsArrayProperty">Pass true when the value pulled is an array, like (Foo=(X=1,Y=2)), this would return X=1,Y=2</param>
+		/// <param name="input">The entire struct as retrieved from the ini via GetString()</param>
+		/// <param name="property">Name of the property inside the struct ('Prop' in this example)</param>
+		/// <param name="isArrayProperty">Pass true when the value pulled is an array, like (Foo=(X=1,Y=2)), this would return X=1,Y=2</param>
 		/// <returns>The value retrieved from the struct ('My Value' in this example), or null if anything was not found</returns>
-		public static string? GetStructEntry(string Input, string Property, bool bIsArrayProperty)
+		public static string? GetStructEntry(string input, string property, bool isArrayProperty)
 		{
 			string primaryRegex;
 			string? altRegex = null;
-			if (bIsArrayProperty)
+			if (isArrayProperty)
 			{
-				primaryRegex = String.Format("{0}\\s*=\\s*\\((.*?)\\)", Property);
+				primaryRegex = String.Format("{0}\\s*=\\s*\\((.*?)\\)", property);
 			}
 			else
 			{
 				// handle quoted strings, allowing for escaped quotation marks (basically doing " followed by whatever, until we see a quote that was not proceeded by a \, and gather the whole mess in an outer group)
-				primaryRegex = String.Format("{0}\\s*=\\s*\"((.*?)[^\\\\])\"", Property);
+				primaryRegex = String.Format("{0}\\s*=\\s*\"((.*?)[^\\\\])\"", property);
 				// when no quotes, we skip over whitespace, and we end when we see whitespace, a comma or a ). This will handle (Ip = 192.168.0.1 , Name=....) , and return only '192.168.0.1'
-				altRegex = String.Format("{0}\\s*=\\s*(.*?)[\\s,\\)]", Property);
+				altRegex = String.Format("{0}\\s*=\\s*(.*?)[\\s,\\)]", property);
 			}
 
 			// attempt to match it!
-			Match result = Regex.Match(Input, primaryRegex);
+			Match result = Regex.Match(input, primaryRegex);
 			if (!result.Success && altRegex != null)
 			{
-				result = Regex.Match(Input, altRegex);
+				result = Regex.Match(input, altRegex);
 			}
 
 			// if we got a success, return the main match value
@@ -1428,16 +1428,16 @@ namespace UnrealBuildTool
 		///   [SomeSection]
 		///   SomeMap=((Foo=Bar),(SomeKey="My Value"))
 		/// </summary>
-		/// <param name="Section">Ini section ('SomeSection' in this example)</param>
-		/// <param name="Setting">Name of the struct setting ('SomeMap' in this example)</param>
-		/// <param name="Key">Name of the key inside the struct ('SomeKey' in this example)</param>
+		/// <param name="section">Ini section ('SomeSection' in this example)</param>
+		/// <param name="setting">Name of the struct setting ('SomeMap' in this example)</param>
+		/// <param name="key">Name of the key inside the struct ('SomeKey' in this example)</param>
 		/// <returns>The value retrieved from the map ('My Value' in this example), or null if anything was not found</returns>
-		public string? GetMapValueForSetting(string Section, string Setting, string Key)
+		public string? GetMapValueForSetting(string section, string setting, string key)
 		{
 			string configEntry;
-			if (GetString(Section, Setting, out configEntry))
+			if (GetString(section, setting, out configEntry))
 			{
-				return GetMapValue(configEntry, Key);
+				return GetMapValue(configEntry, key);
 			}
 			return null;
 		}
@@ -1446,20 +1446,20 @@ namespace UnrealBuildTool
 		/// Pulls the value for a property out of a struct in the given input, in the format:
 		///   ((Foo=Bar),(SomeKey="My Value"))
 		/// </summary>
-		/// <param name="Input">The entire struct as retrieved from the ini via GetString()</param>
-		/// <param name="Key">Name of the key inside the struct ('SomeKey' in this example). Key cannot have escaped quotes or commas</param>
+		/// <param name="input">The entire struct as retrieved from the ini via GetString()</param>
+		/// <param name="key">Name of the key inside the struct ('SomeKey' in this example). Key cannot have escaped quotes or commas</param>
 		/// <returns>The value retrieved from the map ('My Value' in this example), or null if anything was not found</returns>
-		public static string? GetMapValue(string Input, string Key)
+		public static string? GetMapValue(string input, string key)
 		{
 			// handle quoted strings, allowing for escaped quotation marks (and possibly the key in quotes as well)
-			string primaryRegex = String.Format("{0}\"?\\s*,\\s*\"((.*?)[^\\\\])\"", Key);
-			string altRegex = String.Format("{0}\"?\\s*,\\s*(.*?)[\\s,\\)]", Key);
+			string primaryRegex = String.Format("{0}\"?\\s*,\\s*\"((.*?)[^\\\\])\"", key);
+			string altRegex = String.Format("{0}\"?\\s*,\\s*(.*?)[\\s,\\)]", key);
 
 			// attempt to match it!
-			Match result = Regex.Match(Input, primaryRegex);
+			Match result = Regex.Match(input, primaryRegex);
 			if (!result.Success && altRegex != null)
 			{
-				result = Regex.Match(Input, altRegex);
+				result = Regex.Match(input, altRegex);
 			}
 
 			// if we got a success, return the main match value
@@ -1474,13 +1474,13 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Load a ini value for the given key, then use GetStructKeyValuePairs to return the key/value pairs of the struct
 		/// </summary>
-		/// <param name="Section">Ini section to read from</param>
-		/// <param name="Setting">Name of the ini key to read from</param>
+		/// <param name="section">Ini section to read from</param>
+		/// <param name="setting">Name of the ini key to read from</param>
 		/// <returns>Dictionary of struct vars/values</returns>
-		public Dictionary<string, string>? GetStructKeyValuePairsForSetting(string Section, string Setting)
+		public Dictionary<string, string>? GetStructKeyValuePairsForSetting(string section, string setting)
 		{
 			string configEntry;
-			if (GetString(Section, Setting, out configEntry))
+			if (GetString(section, setting, out configEntry))
 			{
 				return GetStructKeyValuePairs(configEntry);
 			}
@@ -1491,63 +1491,63 @@ namespace UnrealBuildTool
 		/// Given a string input (a struct loaded from a .ini file usually), like (Foo=A, Bar="Hello world"), this will return a dictionary of all values, with quotes trimmed off
 		/// In this example, { { Foo, A } , { Bar, Hello world } }
 		/// </summary>
-		/// <param name="Input">String containing a struct representation</param>
+		/// <param name="input">String containing a struct representation</param>
 		/// <returns>Dictionary of struct vars/values</returns>
-		public static Dictionary<string, string> GetStructKeyValuePairs(string Input)
+		public static Dictionary<string, string> GetStructKeyValuePairs(string input)
 		{
 			// we expect parens around a properly encoded struct
-			if (!Input.StartsWith('(') || !Input.EndsWith(')'))
+			if (!input.StartsWith('(') || !input.EndsWith(')'))
 			{
 				return [];
 			}
 			// strip ()
-			Input = Input.Substring(1, Input.Length - 2);
+			input = input.Substring(1, input.Length - 2);
 
 			List<string> props = [];
 
 			int tokenStart = 0;
-			int strLen = Input.Length;
+			int strLen = input.Length;
 			while (tokenStart < strLen)
 			{
 				// get the next location of each special character
-				int nextComma = Input.IndexOf(',', tokenStart);
-				int nextQuote = Input.IndexOf('\"', tokenStart);
+				int nextComma = input.IndexOf(',', tokenStart);
+				int nextQuote = input.IndexOf('\"', tokenStart);
 				// comma first? easy
 				if (nextComma != -1 && nextComma < nextQuote)
 				{
-					props.Add(Input.Substring(tokenStart, nextComma - tokenStart));
+					props.Add(input.Substring(tokenStart, nextComma - tokenStart));
 					tokenStart = nextComma + 1;
 				}
 				// comma but no quotes
 				else if (nextComma != -1 && nextQuote == -1)
 				{
-					props.Add(Input.Substring(tokenStart, nextComma - tokenStart));
+					props.Add(input.Substring(tokenStart, nextComma - tokenStart));
 					tokenStart = nextComma + 1;
 				}
 				// neither found, use the rest
 				else if (nextComma == -1 && nextQuote == -1)
 				{
-					props.Add(Input.Substring(tokenStart));
+					props.Add(input.Substring(tokenStart));
 					break;
 				}
 				// quote first? look for quote after
 				else
 				{
-					nextQuote = Input.IndexOf('\"', nextQuote + 1);
+					nextQuote = input.IndexOf('\"', nextQuote + 1);
 					// are we at the end?
 					if (nextQuote + 1 == strLen)
 					{
 						// use the rest of the string
-						props.Add(Input.Substring(tokenStart));
+						props.Add(input.Substring(tokenStart));
 						break;
 					}
 					// it's expected that the following character is a comma, if not, give up
-					if (Input[nextQuote + 1] != ',')
+					if (input[nextQuote + 1] != ',')
 					{
 						break;
 					}
 					// if next is comma, we are done this token
-					props.Add(Input.Substring(tokenStart, (nextQuote - tokenStart) + 1));
+					props.Add(input.Substring(tokenStart, (nextQuote - tokenStart) + 1));
 					// skip over the quote and following commma
 					tokenStart = nextQuote + 2;
 				}

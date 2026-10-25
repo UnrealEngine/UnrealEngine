@@ -64,9 +64,9 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// For platforms that need a different min version for editor vs game, this can be overridden
 		/// </summary>
-		/// <param name="Type"></param>
+		/// <param name="type"></param>
 		/// <returns></returns>
-		public virtual string GetTargetVersionForTargetType(TargetType Type) => MinTargetVersion;
+		public virtual string GetTargetVersionForTargetType(TargetType type) => MinTargetVersion;
 
 		/// <summary>
 		/// Cache SDK dir for device and simulator (for non-Mac)
@@ -82,49 +82,49 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Constructor, called by platform sybclasses
 		/// </summary>
-		/// <param name="OSPrefix">SDK name (like "MacOSX")</param>
-		/// <param name="SimulatorOSPrefix">Sinulator SDK name (like "iPhoneOSSimulator")</param>
-		/// <param name="TargetOSName">Platform name used in the -target parameter</param>
-		/// <param name="TargetOSVersion">min OS version this project wants to target (not what it's being built with)</param>
-		/// <param name="bVerbose"></param>
-		/// <param name="Logger"></param>
-		protected AppleToolChainSettings(string OSPrefix, string? SimulatorOSPrefix, string TargetOSName, string TargetOSVersion, bool bVerbose, ILogger Logger)
+		/// <param name="osPrefix">SDK name (like "MacOSX")</param>
+		/// <param name="simulatorOSPrefix">Sinulator SDK name (like "iPhoneOSSimulator")</param>
+		/// <param name="targetOSName">Platform name used in the -target parameter</param>
+		/// <param name="targetOSVersion">min OS version this project wants to target (not what it's being built with)</param>
+		/// <param name="verbose"></param>
+		/// <param name="logger"></param>
+		protected AppleToolChainSettings(string osPrefix, string? simulatorOSPrefix, string targetOSName, string targetOSVersion, bool verbose, ILogger logger)
 		{
-			_targetOSName = TargetOSName;
-			_deviceOSPrefix = OSPrefix;
+			_targetOSName = targetOSName;
+			_deviceOSPrefix = osPrefix;
 #pragma warning disable CA1308 // Normalize strings to uppercase - file path should use the correct case
-			PlatformDirName = OSPrefix.ToLowerInvariant();
+			PlatformDirName = osPrefix.ToLowerInvariant();
 #pragma warning restore CA1308
 
 			// set up directories
-			_sdkDir = ApplePlatformSDK.GetPlatformSDKDirectory(OSPrefix);
-			if (SimulatorOSPrefix != null)
+			_sdkDir = ApplePlatformSDK.GetPlatformSDKDirectory(osPrefix);
+			if (simulatorOSPrefix != null)
 			{
-				_simulatorSDKDir = ApplePlatformSDK.GetPlatformSDKDirectory(SimulatorOSPrefix);
+				_simulatorSDKDir = ApplePlatformSDK.GetPlatformSDKDirectory(simulatorOSPrefix);
 #pragma warning disable CA1308 // Normalize strings to uppercase - file path should use the correct case
-				SimulatorPlatformDirName = SimulatorOSPrefix.ToLowerInvariant();
+				SimulatorPlatformDirName = simulatorOSPrefix.ToLowerInvariant();
 #pragma warning restore CA1308
 			}
 
-			MinTargetVersion = TargetOSVersion;
+			MinTargetVersion = targetOSVersion;
 			MinTargetVersionFloat = Single.Parse(MinTargetVersion, System.Globalization.CultureInfo.InvariantCulture);
 
 			// cache some info for this OS
-			SDKVersion = ApplePlatformSDK.GetPlatformSDKVersion(OSPrefix) ?? "";
-			SDKVersionFloat = ApplePlatformSDK.GetPlatformSDKVersionFloat(OSPrefix);
+			SDKVersion = ApplePlatformSDK.GetPlatformSDKVersion(osPrefix) ?? "";
+			SDKVersionFloat = ApplePlatformSDK.GetPlatformSDKVersionFloat(osPrefix);
 
-			TestXcode(bVerbose);
+			TestXcode(verbose);
 		}
 
 		/// <summary>
 		/// Get the path to the SDK diretory in xcode for the given architecture
 		/// </summary>
-		/// <param name="Architecture"></param>
+		/// <param name="architecture"></param>
 		/// <returns></returns>
-		public DirectoryReference GetSDKPath(UnrealArch Architecture)
+		public DirectoryReference GetSDKPath(UnrealArch architecture)
 		{
 			// note that VisionOS uses IOSSimulator (as TVOS should eventually do as well)
-			if (Architecture == UnrealArch.IOSSimulator || Architecture == UnrealArch.TVOSSimulator)
+			if (architecture == UnrealArch.IOSSimulator || architecture == UnrealArch.TVOSSimulator)
 			{
 				return _simulatorSDKDir!;
 			}
@@ -134,16 +134,16 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Gets the string used by xcode to taget a platform and version (will return something like "arm64-apple-ios17.0-simulator"
 		/// </summary>
-		/// <param name="Architecture"></param>
-		/// <param name="Platform"></param>
-		/// <param name="TargetType"></param>
-		/// <param name="ForcedVersion"></param>
+		/// <param name="architecture"></param>
+		/// <param name="platform"></param>
+		/// <param name="targetType"></param>
+		/// <param name="forcedVersion"></param>
 		/// <returns></returns>
-		public virtual string GetTargetTuple(UnrealArch Architecture, UnrealTargetPlatform Platform, TargetType TargetType, string? ForcedVersion = null)
+		public virtual string GetTargetTuple(UnrealArch architecture, UnrealTargetPlatform platform, TargetType targetType, string? forcedVersion = null)
 		{
-			string prefix = Architecture.AppleName;
-			string suffix = (Architecture == UnrealArch.IOSSimulator || Architecture == UnrealArch.TVOSSimulator) ? "-simulator" : "";
-			string targetVersion = ForcedVersion ?? GetTargetVersionForTargetType(TargetType);
+			string prefix = architecture.AppleName;
+			string suffix = (architecture == UnrealArch.IOSSimulator || architecture == UnrealArch.TVOSSimulator) ? "-simulator" : "";
+			string targetVersion = forcedVersion ?? GetTargetVersionForTargetType(targetType);
 
 			return $"{prefix}-apple-{_targetOSName}{targetVersion}{suffix}";
 		}

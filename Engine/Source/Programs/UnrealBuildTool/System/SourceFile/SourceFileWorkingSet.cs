@@ -52,11 +52,11 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Create an ISourceFileWorkingSet instance suitable for the given project or root directory
 		/// </summary>
-		/// <param name="RootDir">The root directory</param>
-		/// <param name="ProjectDirs">The project directories</param>
-		/// <param name="Logger">Logger for output</param>
+		/// <param name="rootDir">The root directory</param>
+		/// <param name="projectDirs">The project directories</param>
+		/// <param name="logger">Logger for output</param>
 		/// <returns>Working set instance for the given directory</returns>
-		public static ISourceFileWorkingSet Create(DirectoryReference RootDir, IEnumerable<DirectoryReference> ProjectDirs, ILogger Logger)
+		public static ISourceFileWorkingSet Create(DirectoryReference rootDir, IEnumerable<DirectoryReference> projectDirs, ILogger logger)
 		{
 			if (s_provider == ProviderType.None || ProjectFileGenerator.GenerateProjectFiles)
 			{
@@ -67,11 +67,11 @@ namespace UnrealBuildTool
 				ISourceFileWorkingSet? workingSet;
 				if (!String.IsNullOrEmpty(s_repositoryPath))
 				{
-					workingSet = new GitSourceFileWorkingSet(s_gitPath, DirectoryReference.Combine(RootDir, s_repositoryPath), null, Logger);
+					workingSet = new GitSourceFileWorkingSet(s_gitPath, DirectoryReference.Combine(rootDir, s_repositoryPath), null, logger);
 				}
-				else if (!TryCreateGitWorkingSet(RootDir, ProjectDirs, Logger, out workingSet))
+				else if (!TryCreateGitWorkingSet(rootDir, projectDirs, logger, out workingSet))
 				{
-					workingSet = new GitSourceFileWorkingSet(s_gitPath, RootDir, null, Logger);
+					workingSet = new GitSourceFileWorkingSet(s_gitPath, rootDir, null, logger);
 				}
 				return workingSet;
 			}
@@ -80,11 +80,11 @@ namespace UnrealBuildTool
 				ISourceFileWorkingSet? workingSet;
 				if (!String.IsNullOrEmpty(s_repositoryPath))
 				{
-					workingSet = new LoreSourceFileWorkingSet(s_lorePath, DirectoryReference.Combine(RootDir, s_repositoryPath), null, Logger);
+					workingSet = new LoreSourceFileWorkingSet(s_lorePath, DirectoryReference.Combine(rootDir, s_repositoryPath), null, logger);
 				}
-				else if (!TryCreateLoreWorkingSet(RootDir, ProjectDirs, Logger, out workingSet))
+				else if (!TryCreateLoreWorkingSet(rootDir, projectDirs, logger, out workingSet))
 				{
-					workingSet = new LoreSourceFileWorkingSet(s_lorePath, RootDir, null, Logger);
+					workingSet = new LoreSourceFileWorkingSet(s_lorePath, rootDir, null, logger);
 				}
 				return workingSet;
 			}
@@ -104,15 +104,15 @@ namespace UnrealBuildTool
 					return new HordePreflightSourceFileWorkingSet();
 				}
 #pragma warning disable CA2000 // False positive, the TryCreate methods only return false with a null working set
-				else if (TryCreateGitWorkingSet(RootDir, ProjectDirs, Logger, out workingSet))
+				else if (TryCreateGitWorkingSet(rootDir, projectDirs, logger, out workingSet))
 				{
 					return workingSet;
 				}
-				else if (TryCreateLoreWorkingSet(RootDir, ProjectDirs, Logger, out workingSet))
+				else if (TryCreateLoreWorkingSet(rootDir, projectDirs, logger, out workingSet))
 				{
 					return workingSet;
 				}
-				else if (TryCreateWritableWorkingSet(RootDir, out workingSet))
+				else if (TryCreateWritableWorkingSet(rootDir, out workingSet))
 				{
 					return workingSet;
 				}

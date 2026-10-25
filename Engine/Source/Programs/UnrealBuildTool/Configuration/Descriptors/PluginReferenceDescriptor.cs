@@ -94,84 +94,84 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		/// <param name="InName">Name of the plugin</param>
-		/// <param name="InMarketplaceURL">The marketplace URL for plugins which are not installed</param>
-		/// <param name="bInEnabled">Whether the plugin is enabled</param>
+		/// <param name="inName">Name of the plugin</param>
+		/// <param name="inMarketplaceURL">The marketplace URL for plugins which are not installed</param>
+		/// <param name="inEnabled">Whether the plugin is enabled</param>
 #pragma warning disable CA1054 // URI parameters should not be strings - URL is not processed, so does not need to be modelled or validated
-		public PluginReferenceDescriptor(string InName, string? InMarketplaceURL, bool bInEnabled)
+		public PluginReferenceDescriptor(string inName, string? inMarketplaceURL, bool inEnabled)
 #pragma warning restore CA1054
 		{
-			Name = InName;
-			MarketplaceURL = InMarketplaceURL;
-			Enabled = bInEnabled;
+			Name = inName;
+			MarketplaceURL = inMarketplaceURL;
+			Enabled = inEnabled;
 		}
 
 		/// <summary>
 		/// Construct a PluginReferenceDescriptor from a Json object
 		/// </summary>
-		/// <param name="Writer">The writer for output fields</param>
-		public void Write(JsonWriter Writer)
+		/// <param name="writer">The writer for output fields</param>
+		public void Write(JsonWriter writer)
 		{
-			Writer.WriteObjectStart();
-			Writer.WriteValue("Name", Name);
-			Writer.WriteValue("Enabled", Enabled);
+			writer.WriteObjectStart();
+			writer.WriteValue("Name", Name);
+			writer.WriteValue("Enabled", Enabled);
 			if (Enabled && Optional)
 			{
-				Writer.WriteValue("Optional", Optional);
+				writer.WriteValue("Optional", Optional);
 			}
 			if (Enabled && Activate)
 			{
-				Writer.WriteValue("Activate", Activate);
+				writer.WriteValue("Activate", Activate);
 			}
 			if (!String.IsNullOrEmpty(Description))
 			{
-				Writer.WriteValue("Description", Description);
+				writer.WriteValue("Description", Description);
 			}
 			if (!String.IsNullOrEmpty(MarketplaceURL))
 			{
-				Writer.WriteValue("MarketplaceURL", MarketplaceURL);
+				writer.WriteValue("MarketplaceURL", MarketplaceURL);
 			}
 			if (PlatformAllowList != null && PlatformAllowList.Length > 0)
 			{
-				Writer.WriteStringArrayField("PlatformAllowList", [.. PlatformAllowList.Select(x => x.ToString())]);
+				writer.WriteStringArrayField("PlatformAllowList", [.. PlatformAllowList.Select(x => x.ToString())]);
 			}
 			if (PlatformDenyList != null && PlatformDenyList.Length > 0)
 			{
-				Writer.WriteStringArrayField("PlatformDenyList", [.. PlatformDenyList.Select(x => x.ToString())]);
+				writer.WriteStringArrayField("PlatformDenyList", [.. PlatformDenyList.Select(x => x.ToString())]);
 			}
 			if (TargetConfigurationAllowList != null && TargetConfigurationAllowList.Length > 0)
 			{
-				Writer.WriteEnumArrayField("TargetConfigurationAllowList", TargetConfigurationAllowList);
+				writer.WriteEnumArrayField("TargetConfigurationAllowList", TargetConfigurationAllowList);
 			}
 			if (TargetConfigurationDenyList != null && TargetConfigurationDenyList.Length > 0)
 			{
-				Writer.WriteEnumArrayField("TargetConfigurationDenyList", TargetConfigurationDenyList);
+				writer.WriteEnumArrayField("TargetConfigurationDenyList", TargetConfigurationDenyList);
 			}
 			if (TargetAllowList != null && TargetAllowList.Length > 0)
 			{
-				Writer.WriteEnumArrayField("TargetAllowList", TargetAllowList);
+				writer.WriteEnumArrayField("TargetAllowList", TargetAllowList);
 			}
 			if (TargetDenyList != null && TargetDenyList.Length > 0)
 			{
-				Writer.WriteEnumArrayField("TargetDenyList", TargetDenyList);
+				writer.WriteEnumArrayField("TargetDenyList", TargetDenyList);
 			}
 			if (TargetsToExplicitlyLoad != null && TargetsToExplicitlyLoad.Length > 0)
 			{
-				Writer.WriteEnumArrayField("TargetsToExplicitlyLoad", TargetsToExplicitlyLoad);
+				writer.WriteEnumArrayField("TargetsToExplicitlyLoad", TargetsToExplicitlyLoad);
 			}
 			if (SupportedTargetPlatforms != null && SupportedTargetPlatforms.Length > 0)
 			{
-				Writer.WriteStringArrayField("SupportedTargetPlatforms", [.. SupportedTargetPlatforms.Select(x => x.ToString())]);
+				writer.WriteStringArrayField("SupportedTargetPlatforms", [.. SupportedTargetPlatforms.Select(x => x.ToString())]);
 			}
 			if (HasExplicitPlatforms)
 			{
-				Writer.WriteValue("HasExplicitPlatforms", HasExplicitPlatforms);
+				writer.WriteValue("HasExplicitPlatforms", HasExplicitPlatforms);
 			}
 			if (Enabled && RequestedVersion != null)
 			{
-				Writer.WriteValue("Version", RequestedVersion.Value);
+				writer.WriteValue("Version", RequestedVersion.Value);
 			}
-			Writer.WriteObjectEnd();
+			writer.WriteObjectEnd();
 		}
 
 		private JsonObject ToJsonObject()
@@ -241,34 +241,34 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Write an array of module descriptors
 		/// </summary>
-		/// <param name="Writer">The Json writer to output to</param>
-		/// <param name="Name">Name of the array</param>
-		/// <param name="Plugins">Array of plugins</param>
-		public static void WriteArray(JsonWriter Writer, string Name, PluginReferenceDescriptor[]? Plugins)
+		/// <param name="writer">The Json writer to output to</param>
+		/// <param name="name">Name of the array</param>
+		/// <param name="plugins">Array of plugins</param>
+		public static void WriteArray(JsonWriter writer, string name, PluginReferenceDescriptor[]? plugins)
 		{
-			if (Plugins != null && Plugins.Length > 0)
+			if (plugins != null && plugins.Length > 0)
 			{
-				Writer.WriteArrayStart(Name);
-				foreach (PluginReferenceDescriptor plugin in Plugins)
+				writer.WriteArrayStart(name);
+				foreach (PluginReferenceDescriptor plugin in plugins)
 				{
-					plugin.Write(Writer);
+					plugin.Write(writer);
 				}
-				Writer.WriteArrayEnd();
+				writer.WriteArrayEnd();
 			}
 		}
 
 		/// <summary>
 		/// Updates the json object with an array of plugin descriptors.
 		/// </summary>
-		/// <param name="InObject">The Json object to update.</param>
-		/// <param name="Name">Name of the array</param>
-		/// <param name="Plugins">Array of plugins</param>
-		public static void UpdateJson(JsonObject InObject, string Name, PluginReferenceDescriptor[]? Plugins)
+		/// <param name="inObject">The Json object to update.</param>
+		/// <param name="name">Name of the array</param>
+		/// <param name="plugins">Array of plugins</param>
+		public static void UpdateJson(JsonObject inObject, string name, PluginReferenceDescriptor[]? plugins)
 		{
-			if (Plugins != null && Plugins.Length > 0)
+			if (plugins != null && plugins.Length > 0)
 			{
-				JsonObject[] jsonObjects = [.. Plugins.Select(x => x.ToJsonObject())];
-				InObject.AddOrSetFieldValue(Name, jsonObjects);
+				JsonObject[] jsonObjects = [.. plugins.Select(x => x.ToJsonObject())];
+				inObject.AddOrSetFieldValue(name, jsonObjects);
 			}
 		}
 
@@ -293,38 +293,38 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Construct a PluginReferenceDescriptor from a Json object
 		/// </summary>
-		/// <param name="RawObject">The Json object containing a plugin reference descriptor</param>
+		/// <param name="rawObject">The Json object containing a plugin reference descriptor</param>
 		/// <returns>New PluginReferenceDescriptor object</returns>
-		public static PluginReferenceDescriptor FromJsonObject(JsonObject RawObject)
+		public static PluginReferenceDescriptor FromJsonObject(JsonObject rawObject)
 		{
 			string? pluginReferenceName = null;
 			try
 			{
-				pluginReferenceName = RawObject.GetStringField("Name");
+				pluginReferenceName = rawObject.GetStringField("Name");
 
-				PluginReferenceDescriptor descriptor = new(pluginReferenceName, null, RawObject.GetBoolField("Enabled"));
-				RawObject.TryGetBoolField("Optional", out descriptor.Optional);
-				RawObject.TryGetBoolField("Activate", out descriptor.Activate);
-				RawObject.TryGetStringField("Description", out descriptor.Description);
-				RawObject.TryGetStringField("MarketplaceURL", out descriptor.MarketplaceURL);
+				PluginReferenceDescriptor descriptor = new(pluginReferenceName, null, rawObject.GetBoolField("Enabled"));
+				rawObject.TryGetBoolField("Optional", out descriptor.Optional);
+				rawObject.TryGetBoolField("Activate", out descriptor.Activate);
+				rawObject.TryGetStringField("Description", out descriptor.Description);
+				rawObject.TryGetStringField("MarketplaceURL", out descriptor.MarketplaceURL);
 
 				// Only parse platform information if enabled
 				if (descriptor.Enabled)
 				{
-					RawObject.TryGetStringArrayFieldWithDeprecatedFallback("PlatformAllowList", "WhitelistPlatforms", out descriptor.PlatformAllowList);
-					RawObject.TryGetStringArrayFieldWithDeprecatedFallback("PlatformDenyList", "BlacklistPlatforms", out descriptor.PlatformDenyList);
+					rawObject.TryGetStringArrayFieldWithDeprecatedFallback("PlatformAllowList", "WhitelistPlatforms", out descriptor.PlatformAllowList);
+					rawObject.TryGetStringArrayFieldWithDeprecatedFallback("PlatformDenyList", "BlacklistPlatforms", out descriptor.PlatformDenyList);
 
-					descriptor.TargetAllowList = RawObject.GetEnumArrayFieldWithDeprecatedFallback<TargetType>("TargetAllowList", "WhitelistTargets");
-					descriptor.TargetDenyList = RawObject.GetEnumArrayFieldWithDeprecatedFallback<TargetType>("TargetDenyList", "BlacklistTargets");
-					descriptor.TargetConfigurationAllowList = RawObject.GetEnumArrayFieldWithDeprecatedFallback<UnrealTargetConfiguration>("TargetConfigurationAllowList", "WhitelistTargetConfigurations");
-					descriptor.TargetConfigurationDenyList = RawObject.GetEnumArrayFieldWithDeprecatedFallback<UnrealTargetConfiguration>("TargetConfigurationDenyList", "BlacklistTargetConfigurations");
+					descriptor.TargetAllowList = rawObject.GetEnumArrayFieldWithDeprecatedFallback<TargetType>("TargetAllowList", "WhitelistTargets");
+					descriptor.TargetDenyList = rawObject.GetEnumArrayFieldWithDeprecatedFallback<TargetType>("TargetDenyList", "BlacklistTargets");
+					descriptor.TargetConfigurationAllowList = rawObject.GetEnumArrayFieldWithDeprecatedFallback<UnrealTargetConfiguration>("TargetConfigurationAllowList", "WhitelistTargetConfigurations");
+					descriptor.TargetConfigurationDenyList = rawObject.GetEnumArrayFieldWithDeprecatedFallback<UnrealTargetConfiguration>("TargetConfigurationDenyList", "BlacklistTargetConfigurations");
 
-					RawObject.TryGetEnumArrayField<TargetType>("TargetsToExplicitlyLoad", out descriptor.TargetsToExplicitlyLoad);
-					RawObject.TryGetStringArrayField("SupportedTargetPlatforms", out descriptor.SupportedTargetPlatforms);
-					RawObject.TryGetBoolField("HasExplicitPlatforms", out descriptor.HasExplicitPlatforms);
+					rawObject.TryGetEnumArrayField<TargetType>("TargetsToExplicitlyLoad", out descriptor.TargetsToExplicitlyLoad);
+					rawObject.TryGetStringArrayField("SupportedTargetPlatforms", out descriptor.SupportedTargetPlatforms);
+					rawObject.TryGetBoolField("HasExplicitPlatforms", out descriptor.HasExplicitPlatforms);
 
 					int requestedVersion = -1;
-					if (RawObject.TryGetIntegerField("Version", out requestedVersion))
+					if (rawObject.TryGetIntegerField("Version", out requestedVersion))
 					{
 						descriptor.RequestedVersion = requestedVersion;
 					}
@@ -346,9 +346,9 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Determines if this reference enables the plugin for a given platform
 		/// </summary>
-		/// <param name="Platform">The platform to check</param>
+		/// <param name="platform">The platform to check</param>
 		/// <returns>True if the plugin should be enabled</returns>
-		public bool IsEnabledForPlatform(UnrealTargetPlatform Platform)
+		public bool IsEnabledForPlatform(UnrealTargetPlatform platform)
 		{
 			if (!Enabled)
 			{
@@ -356,16 +356,16 @@ namespace UnrealBuildTool
 			}
 			if (HasExplicitPlatforms)
 			{
-				if (PlatformAllowList == null || !PlatformAllowList.Contains(Platform.ToString()))
+				if (PlatformAllowList == null || !PlatformAllowList.Contains(platform.ToString()))
 				{
 					return false;
 				}
 			}
-			else if (PlatformAllowList != null && PlatformAllowList.Length > 0 && !PlatformAllowList.Contains(Platform.ToString()))
+			else if (PlatformAllowList != null && PlatformAllowList.Length > 0 && !PlatformAllowList.Contains(platform.ToString()))
 			{
 				return false;
 			}
-			if (PlatformDenyList != null && PlatformDenyList.Contains(Platform.ToString()))
+			if (PlatformDenyList != null && PlatformDenyList.Contains(platform.ToString()))
 			{
 				return false;
 			}
@@ -375,19 +375,19 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Determines if this reference enables the plugin for a given target configuration
 		/// </summary>
-		/// <param name="TargetConfiguration">The target configuration to check</param>
+		/// <param name="targetConfiguration">The target configuration to check</param>
 		/// <returns>True if the plugin should be enabled</returns>
-		public bool IsEnabledForTargetConfiguration(UnrealTargetConfiguration TargetConfiguration)
+		public bool IsEnabledForTargetConfiguration(UnrealTargetConfiguration targetConfiguration)
 		{
 			if (!Enabled)
 			{
 				return false;
 			}
-			if (TargetConfigurationAllowList != null && TargetConfigurationAllowList.Length > 0 && !TargetConfigurationAllowList.Contains(TargetConfiguration))
+			if (TargetConfigurationAllowList != null && TargetConfigurationAllowList.Length > 0 && !TargetConfigurationAllowList.Contains(targetConfiguration))
 			{
 				return false;
 			}
-			if (TargetConfigurationDenyList != null && TargetConfigurationDenyList.Contains(TargetConfiguration))
+			if (TargetConfigurationDenyList != null && TargetConfigurationDenyList.Contains(targetConfiguration))
 			{
 				return false;
 			}
@@ -397,19 +397,19 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Determines if this reference enables the plugin for a given target
 		/// </summary>
-		/// <param name="Target">The target to check</param>
+		/// <param name="target">The target to check</param>
 		/// <returns>True if the plugin should be enabled</returns>
-		public bool IsEnabledForTarget(TargetType Target)
+		public bool IsEnabledForTarget(TargetType target)
 		{
 			if (!Enabled)
 			{
 				return false;
 			}
-			if (TargetAllowList != null && TargetAllowList.Length > 0 && !TargetAllowList.Contains(Target))
+			if (TargetAllowList != null && TargetAllowList.Length > 0 && !TargetAllowList.Contains(target))
 			{
 				return false;
 			}
-			if (TargetDenyList != null && TargetDenyList.Contains(Target))
+			if (TargetDenyList != null && TargetDenyList.Contains(target))
 			{
 				return false;
 			}
@@ -419,17 +419,17 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Determines if this reference is valid for the given target platform.
 		/// </summary>
-		/// <param name="Platform">The platform to check</param>
+		/// <param name="platform">The platform to check</param>
 		/// <returns>True if the plugin for this target platform</returns>
-		public bool IsSupportedTargetPlatform(UnrealTargetPlatform Platform)
+		public bool IsSupportedTargetPlatform(UnrealTargetPlatform platform)
 		{
 			if (HasExplicitPlatforms)
 			{
-				return SupportedTargetPlatforms != null && SupportedTargetPlatforms.Contains(Platform.ToString());
+				return SupportedTargetPlatforms != null && SupportedTargetPlatforms.Contains(platform.ToString());
 			}
 			else
 			{
-				return SupportedTargetPlatforms == null || SupportedTargetPlatforms.Length == 0 || SupportedTargetPlatforms.Contains(Platform.ToString());
+				return SupportedTargetPlatforms == null || SupportedTargetPlatforms.Length == 0 || SupportedTargetPlatforms.Contains(platform.ToString());
 			}
 		}
 	}

@@ -19,9 +19,9 @@ class IPhonePackager : BuildCommand
 		string BundleIdentifier = ParseParamValue("bundleid");
 		bool bIsTVOS = ParseParam("tvos");
 
-		CodeSigningConfig.Initialize(new FileReference(ProjectFile), bIsTVOS:bIsTVOS);
+		CodeSigningConfig.Initialize(new FileReference(ProjectFile), isTVOS:bIsTVOS);
 		List<string> Certs = AppleCodeSign.FindCertificates();
-		List<FileReference> Provisions = AppleCodeSign.FindProvisions(BundleIdentifier, bForDistribution:false, out _);
+		List<FileReference> Provisions = AppleCodeSign.FindProvisions(BundleIdentifier, forDistribution:false, out _);
 
 
 		Logger.LogInformation("Certs:");

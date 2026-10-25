@@ -77,23 +77,23 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Constructor.
 		/// </summary>
-		/// <param name="Path">Path to the build product</param>
-		/// <param name="Type">Type of the build product</param>
+		/// <param name="path">Path to the build product</param>
+		/// <param name="type">Type of the build product</param>
 		[JsonConstructor]
-		public BuildProduct(FileReference Path, BuildProductType Type)
+		public BuildProduct(FileReference path, BuildProductType type)
 		{
-			this.Path = Path;
-			this.Type = Type;
+			Path = path;
+			Type = type;
 		}
 
 		/// <summary>
 		/// Copy constructor.
 		/// </summary>
-		/// <param name="Other">Build product to copy settings from</param>
-		public BuildProduct(BuildProduct Other)
+		/// <param name="other">Build product to copy settings from</param>
+		public BuildProduct(BuildProduct other)
 		{
-			Path = Other.Path;
-			Type = Other.Type;
+			Path = other.Path;
+			Type = other.Type;
 		}
 
 		/// <summary>
@@ -159,23 +159,23 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		/// <param name="Path">Path to the runtime dependency</param>
-		/// <param name="Type">How to stage the given path</param>
+		/// <param name="path">Path to the runtime dependency</param>
+		/// <param name="type">How to stage the given path</param>
 		[JsonConstructor]
-		public RuntimeDependency(FileReference Path, StagedFileType Type = StagedFileType.NonUFS)
+		public RuntimeDependency(FileReference path, StagedFileType type = StagedFileType.NonUFS)
 		{
-			this.Path = Path;
-			this.Type = Type;
+			Path = path;
+			Type = type;
 		}
 
 		/// <summary>
 		/// Copy constructor
 		/// </summary>
-		/// <param name="Other">Runtime dependency to copy settings from</param>
-		public RuntimeDependency(RuntimeDependency Other)
+		/// <param name="other">Runtime dependency to copy settings from</param>
+		public RuntimeDependency(RuntimeDependency other)
 		{
-			Path = Other.Path;
-			Type = Other.Type;
+			Path = other.Path;
+			Type = other.Type;
 		}
 
 		/// <summary>
@@ -204,19 +204,19 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Copy constructor
 		/// </summary>
-		/// <param name="Other">Sequence of runtime dependencies to initialize with</param>
-		public RuntimeDependencyList(IEnumerable<RuntimeDependency> Other) : base(Other)
+		/// <param name="other">Sequence of runtime dependencies to initialize with</param>
+		public RuntimeDependencyList(IEnumerable<RuntimeDependency> other) : base(other)
 		{
 		}
 
 		/// <summary>
 		/// Add a runtime dependency to the list
 		/// </summary>
-		/// <param name="InPath">Path to the runtime dependency. May include wildcards.</param>
-		/// <param name="InType">How to stage this file</param>
-		public void Add(FileReference InPath, StagedFileType InType)
+		/// <param name="inPath">Path to the runtime dependency. May include wildcards.</param>
+		/// <param name="inType">How to stage this file</param>
+		public void Add(FileReference inPath, StagedFileType inType)
 		{
-			Add(new RuntimeDependency(InPath, InType));
+			Add(new RuntimeDependency(inPath, inType));
 		}
 	}
 
@@ -241,12 +241,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Construct a property with the given name and value
 		/// </summary>
-		/// <param name="Name">Name of the property</param>
-		/// <param name="Value">Value of the property</param>
-		public ReceiptProperty(string Name, string Value)
+		/// <param name="name">Name of the property</param>
+		/// <param name="value">Value of the property</param>
+		public ReceiptProperty(string name, string value)
 		{
-			this.Name = Name;
-			this.Value = Value;
+			Name = name;
+			Value = value;
 		}
 	}
 
@@ -359,30 +359,30 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		/// <param name="InProjectFile">Path to the project file for this target</param>
-		/// <param name="InTargetName">The name of the target being compiled</param>
-		/// <param name="InTargetType">The type of target</param>
-		/// <param name="InPlatform">Platform for the target being compiled</param>
-		/// <param name="InConfiguration">Configuration of the target being compiled</param>
-		/// <param name="InVersion">Version information for the target</param>
-		/// <param name="InArchitectures">Architecture information for the target</param>
-		/// <param name="InIsTestTarget">Whether it's a target for low level tests</param>
-		/// <param name="InBuildSettingsVersion">Build settings version of the target.</param>
-		/// <param name="InTargetBuildEnvironment">Build environment used to produce the target.</param>
+		/// <param name="inProjectFile">Path to the project file for this target</param>
+		/// <param name="inTargetName">The name of the target being compiled</param>
+		/// <param name="inTargetType">The type of target</param>
+		/// <param name="inPlatform">Platform for the target being compiled</param>
+		/// <param name="inConfiguration">Configuration of the target being compiled</param>
+		/// <param name="inVersion">Version information for the target</param>
+		/// <param name="inArchitectures">Architecture information for the target</param>
+		/// <param name="inIsTestTarget">Whether it's a target for low level tests</param>
+		/// <param name="inBuildSettingsVersion">Build settings version of the target.</param>
+		/// <param name="inTargetBuildEnvironment">Build environment used to produce the target.</param>
 		[SetsRequiredMembers]
-		public TargetReceipt(FileReference? InProjectFile, string InTargetName, TargetType InTargetType, UnrealTargetPlatform InPlatform, UnrealTargetConfiguration InConfiguration, BuildVersion InVersion, UnrealArchitectures InArchitectures, bool InIsTestTarget, BuildSettingsVersion InBuildSettingsVersion, TargetBuildEnvironment InTargetBuildEnvironment)
+		public TargetReceipt(FileReference? inProjectFile, string inTargetName, TargetType inTargetType, UnrealTargetPlatform inPlatform, UnrealTargetConfiguration inConfiguration, BuildVersion inVersion, UnrealArchitectures inArchitectures, bool inIsTestTarget, BuildSettingsVersion inBuildSettingsVersion, TargetBuildEnvironment inTargetBuildEnvironment)
 		{
-			ProjectFile = InProjectFile;
-			ProjectDir = DirectoryReference.FromFile(InProjectFile);
-			TargetName = InTargetName;
-			BuildSettingsVersion = InBuildSettingsVersion;
-			TargetBuildEnvironment = InTargetBuildEnvironment;
-			Platform = InPlatform;
-			Configuration = InConfiguration;
-			TargetType = InTargetType;
-			Version = InVersion;
-			Architectures = InArchitectures;
-			IsTestTarget = InIsTestTarget;
+			ProjectFile = inProjectFile;
+			ProjectDir = DirectoryReference.FromFile(inProjectFile);
+			TargetName = inTargetName;
+			BuildSettingsVersion = inBuildSettingsVersion;
+			TargetBuildEnvironment = inTargetBuildEnvironment;
+			Platform = inPlatform;
+			Configuration = inConfiguration;
+			TargetType = inTargetType;
+			Version = inVersion;
+			Architectures = inArchitectures;
+			IsTestTarget = inIsTestTarget;
 		}
 
 		/// <summary>
@@ -396,12 +396,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Adds a build product to the receipt. Does not check whether it already exists.
 		/// </summary>
-		/// <param name="Path">Path to the build product.</param>
-		/// <param name="Type">Type of build product.</param>
+		/// <param name="path">Path to the build product.</param>
+		/// <param name="type">Type of build product.</param>
 		/// <returns>The BuildProduct object that was created</returns>
-		public BuildProduct AddBuildProduct(FileReference Path, BuildProductType Type)
+		public BuildProduct AddBuildProduct(FileReference path, BuildProductType type)
 		{
-			BuildProduct newBuildProduct = new(Path, Type);
+			BuildProduct newBuildProduct = new(path, type);
 			BuildProducts.Add(newBuildProduct);
 			return newBuildProduct;
 		}
@@ -409,28 +409,28 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Merges another receipt to this one.
 		/// </summary>
-		/// <param name="Other">Receipt which should be merged</param>
-		public void Merge(TargetReceipt Other)
+		/// <param name="other">Receipt which should be merged</param>
+		public void Merge(TargetReceipt other)
 		{
-			foreach (BuildProduct otherBuildProduct in Other.BuildProducts)
+			foreach (BuildProduct otherBuildProduct in other.BuildProducts)
 			{
 				BuildProducts.Add(otherBuildProduct);
 			}
-			foreach (RuntimeDependency otherRuntimeDependency in Other.RuntimeDependencies)
+			foreach (RuntimeDependency otherRuntimeDependency in other.RuntimeDependencies)
 			{
 				if (!RuntimeDependencies.Any(x => x.Path == otherRuntimeDependency.Path))
 				{
 					RuntimeDependencies.Add(otherRuntimeDependency);
 				}
 			}
-			foreach (KeyValuePair<string, bool> pair in Other.PluginNameToEnabledState)
+			foreach (KeyValuePair<string, bool> pair in other.PluginNameToEnabledState)
 			{
 				if (!PluginNameToEnabledState.ContainsKey(pair.Key))
 				{
 					PluginNameToEnabledState.Add(pair.Key, pair.Value);
 				}
 			}
-			foreach (string pluginName in Other.BuildPlugins)
+			foreach (string pluginName in other.BuildPlugins)
 			{
 				if (!BuildPlugins.Contains(pluginName))
 				{
@@ -489,40 +489,40 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Returns the standard path to the build receipt for a given target
 		/// </summary>
-		/// <param name="BaseDir">Base directory for the target being built; either the project directory or engine directory.</param>
-		/// <param name="TargetName">The target being built</param>
-		/// <param name="Platform">The target platform</param>
-		/// <param name="Configuration">The target configuration</param>
-		/// <param name="BuildArchitectures">The architecture being built</param>
+		/// <param name="baseDir">Base directory for the target being built; either the project directory or engine directory.</param>
+		/// <param name="targetName">The target being built</param>
+		/// <param name="platform">The target platform</param>
+		/// <param name="configuration">The target configuration</param>
+		/// <param name="buildArchitectures">The architecture being built</param>
 		/// <returns>Path to the receipt for this target</returns>
-		public static FileReference GetDefaultPath(DirectoryReference BaseDir, string TargetName, UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration, UnrealArchitectures? BuildArchitectures)
+		public static FileReference GetDefaultPath(DirectoryReference baseDir, string targetName, UnrealTargetPlatform platform, UnrealTargetConfiguration configuration, UnrealArchitectures? buildArchitectures)
 		{
 			// Get the architecture suffix. Platforms have the option of overriding whether to include this string in filenames.
 			string architectureSuffix = "";
 			// @todo disallow null here?
-			if (BuildArchitectures != null && UnrealArchitectureConfig.ForPlatform(Platform).RequiresArchitectureFilenames(BuildArchitectures))
+			if (buildArchitectures != null && UnrealArchitectureConfig.ForPlatform(platform).RequiresArchitectureFilenames(buildArchitectures))
 			{
-				architectureSuffix = BuildArchitectures.ToString();
+				architectureSuffix = buildArchitectures.ToString();
 			}
 
 			// Build the output filename
-			if (String.IsNullOrEmpty(architectureSuffix) && Configuration == UnrealTargetConfiguration.Development)
+			if (String.IsNullOrEmpty(architectureSuffix) && configuration == UnrealTargetConfiguration.Development)
 			{
-				return FileReference.Combine(BaseDir, "Binaries", Platform.ToString(), String.Format("{0}.target", TargetName));
+				return FileReference.Combine(baseDir, "Binaries", platform.ToString(), String.Format("{0}.target", targetName));
 			}
 			else
 			{
-				return FileReference.Combine(BaseDir, "Binaries", Platform.ToString(), String.Format("{0}-{1}-{2}{3}.target", TargetName, Platform.ToString(), Configuration.ToString(), architectureSuffix));
+				return FileReference.Combine(baseDir, "Binaries", platform.ToString(), String.Format("{0}-{1}-{2}{3}.target", targetName, platform.ToString(), configuration.ToString(), architectureSuffix));
 			}
 		}
 
 		/// <summary>
 		/// Determine whether a BuildProduct Type is NonUFS or DebugNonUFS
 		/// </summary>
-		/// <param name="BuildProduct">The build product to check</param>
-		public static StagedFileType GetStageTypeFromBuildProductType(BuildProduct BuildProduct)
+		/// <param name="buildProduct">The build product to check</param>
+		public static StagedFileType GetStageTypeFromBuildProductType(BuildProduct buildProduct)
 		{
-			if (BuildProduct.Type == BuildProductType.SymbolFile || BuildProduct.Type == BuildProductType.MapFile)
+			if (buildProduct.Type == BuildProductType.SymbolFile || buildProduct.Type == BuildProductType.MapFile)
 			{
 				return StagedFileType.DebugNonUFS;
 			}
@@ -532,17 +532,17 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Checks the Additional properties for one with the given name that matches the given value
 		/// </summary>
-		/// <param name="PropertyName">Property name to search for</param>
-		/// <param name="Value">Value to compare against (with StringComparison.OrdinalIgnoreCase)</param>
+		/// <param name="propertyName">Property name to search for</param>
+		/// <param name="value">Value to compare against (with StringComparison.OrdinalIgnoreCase)</param>
 		/// <returns>True if any property with PropertyName has a value matching Value</returns>
-		public bool HasValueForAdditionalProperty(string PropertyName, string Value)
+		public bool HasValueForAdditionalProperty(string propertyName, string value)
 		{
 			// get all properties with the given name?
-			IEnumerable<ReceiptProperty> results = AdditionalProperties.Where(x => PropertyName.Equals(x.Name, StringComparison.Ordinal));
+			IEnumerable<ReceiptProperty> results = AdditionalProperties.Where(x => propertyName.Equals(x.Name, StringComparison.Ordinal));
 			foreach (ReceiptProperty property in results)
 			{
 				// does the property value match?
-				if (property.Value.Equals(Value, StringComparison.OrdinalIgnoreCase))
+				if (property.Value.Equals(value, StringComparison.OrdinalIgnoreCase))
 				{
 					return true;
 				}
@@ -554,20 +554,20 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Read a receipt from disk.
 		/// </summary>
-		/// <param name="Location">Filename to read from</param>
-		public static TargetReceipt Read(FileReference Location)
+		/// <param name="location">Filename to read from</param>
+		public static TargetReceipt Read(FileReference location)
 		{
-			return Read(Location, Unreal.EngineDirectory);
+			return Read(location, Unreal.EngineDirectory);
 		}
 
 		/// <summary>
 		/// Read a receipt from disk.
 		/// </summary>
-		/// <param name="Location">Filename to read from</param>
-		/// <param name="EngineDir">Engine directory for expanded variables</param>
-		public static TargetReceipt Read(FileReference Location, DirectoryReference EngineDir)
+		/// <param name="location">Filename to read from</param>
+		/// <param name="engineDir">Engine directory for expanded variables</param>
+		public static TargetReceipt Read(FileReference location, DirectoryReference engineDir)
 		{
-			JsonObject rawObject = JsonObject.Read(Location);
+			JsonObject rawObject = JsonObject.Read(location);
 
 			// Read the initial fields
 			string targetName = rawObject.GetStringField("TargetName");
@@ -579,7 +579,7 @@ namespace UnrealBuildTool
 			BuildVersion? version;
 			if (!BuildVersion.TryParse(rawObject.GetObjectField("Version"), out version))
 			{
-				throw new JsonException("Invalid 'Version' field", Location.FullName, null, null);
+				throw new JsonException("Invalid 'Version' field", location.FullName, null, null);
 			}
 
 			// Read the project path
@@ -588,7 +588,7 @@ namespace UnrealBuildTool
 			string? relativeProjectFile;
 			if (rawObject.TryGetStringField("Project", out relativeProjectFile))
 			{
-				projectFile = FileReference.Combine(Location.Directory, relativeProjectFile);
+				projectFile = FileReference.Combine(location.Directory, relativeProjectFile);
 			}
 			else
 			{
@@ -645,12 +645,12 @@ namespace UnrealBuildTool
 			string? launch;
 			if (rawObject.TryGetStringField("Launch", out launch))
 			{
-				receipt.Launch = ExpandPathVariables(launch, EngineDir, projectDir);
+				receipt.Launch = ExpandPathVariables(launch, engineDir, projectDir);
 			}
 			string? launchCmd;
 			if (rawObject.TryGetStringField("LaunchCmd", out launchCmd))
 			{
-				receipt.LaunchCmd = ExpandPathVariables(launchCmd, EngineDir, projectDir);
+				receipt.LaunchCmd = ExpandPathVariables(launchCmd, engineDir, projectDir);
 			}
 
 			// Read the build products
@@ -663,7 +663,7 @@ namespace UnrealBuildTool
 					BuildProductType type;
 					if (buildProductObject.TryGetStringField("Path", out path) && buildProductObject.TryGetEnumField("Type", out type))
 					{
-						FileReference file = ExpandPathVariables(path, EngineDir, projectDir);
+						FileReference file = ExpandPathVariables(path, engineDir, projectDir);
 
 						receipt.AddBuildProduct(file, type);
 					}
@@ -679,7 +679,7 @@ namespace UnrealBuildTool
 					string? path;
 					if (runtimeDependencyObject.TryGetStringField("Path", out path))
 					{
-						FileReference file = ExpandPathVariables(path, EngineDir, projectDir);
+						FileReference file = ExpandPathVariables(path, engineDir, projectDir);
 
 						StagedFileType type;
 						if (!runtimeDependencyObject.TryGetEnumField("Type", out type))
@@ -747,37 +747,37 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Try to read a receipt from disk, failing gracefully if it can't be read.
 		/// </summary>
-		/// <param name="Location">Filename to read from</param>
-		/// <param name="Receipt">If successful, the receipt that was read</param>
+		/// <param name="location">Filename to read from</param>
+		/// <param name="receipt">If successful, the receipt that was read</param>
 		/// <returns>True if successful</returns>
-		public static bool TryRead(FileReference Location, [NotNullWhen(true)] out TargetReceipt? Receipt)
+		public static bool TryRead(FileReference location, [NotNullWhen(true)] out TargetReceipt? receipt)
 		{
-			return TryRead(Location, Unreal.EngineDirectory, out Receipt);
+			return TryRead(location, Unreal.EngineDirectory, out receipt);
 		}
 
 		/// <summary>
 		/// Try to read a receipt from disk, failing gracefully if it can't be read.
 		/// </summary>
-		/// <param name="Location">Filename to read from</param>
-		/// <param name="EngineDir">Engine directory for expanded paths</param>
-		/// <param name="Receipt">If successful, the receipt that was read</param>
+		/// <param name="location">Filename to read from</param>
+		/// <param name="engineDir">Engine directory for expanded paths</param>
+		/// <param name="receipt">If successful, the receipt that was read</param>
 		/// <returns>True if successful</returns>
-		public static bool TryRead(FileReference Location, DirectoryReference EngineDir, [NotNullWhen(true)] out TargetReceipt? Receipt)
+		public static bool TryRead(FileReference location, DirectoryReference engineDir, [NotNullWhen(true)] out TargetReceipt? receipt)
 		{
-			if (!FileReference.Exists(Location))
+			if (!FileReference.Exists(location))
 			{
-				Receipt = null;
+				receipt = null;
 				return false;
 			}
 
 			try
 			{
-				Receipt = Read(Location, EngineDir);
+				receipt = Read(location, engineDir);
 				return true;
 			}
 			catch (Exception)
 			{
-				Receipt = null;
+				receipt = null;
 				return false;
 			}
 		}
@@ -785,20 +785,20 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Write the receipt to disk.
 		/// </summary>
-		/// <param name="Location">Output filename</param>
-		public void Write(FileReference Location)
+		/// <param name="location">Output filename</param>
+		public void Write(FileReference location)
 		{
-			Write(Location, Unreal.EngineDirectory);
+			Write(location, Unreal.EngineDirectory);
 		}
 
 		/// <summary>
 		/// Write the receipt to disk.
 		/// </summary>
-		/// <param name="Location">Output filename</param>
-		/// <param name="EngineDir">Engine directory for expanded paths</param>
-		public void Write(FileReference Location, DirectoryReference EngineDir)
+		/// <param name="location">Output filename</param>
+		/// <param name="engineDir">Engine directory for expanded paths</param>
+		public void Write(FileReference location, DirectoryReference engineDir)
 		{
-			using (JsonWriter writer = new(Location.FullName))
+			using (JsonWriter writer = new(location.FullName))
 			{
 				writer.WriteObjectStart();
 				writer.WriteValue("TargetName", TargetName);
@@ -822,17 +822,17 @@ namespace UnrealBuildTool
 
 				if (ProjectFile != null)
 				{
-					writer.WriteValue("Project", ProjectFile.MakeRelativeTo(Location.Directory).Replace(Path.DirectorySeparatorChar, '/'));
+					writer.WriteValue("Project", ProjectFile.MakeRelativeTo(location.Directory).Replace(Path.DirectorySeparatorChar, '/'));
 				}
 
 				if (Launch != null)
 				{
-					writer.WriteValue("Launch", InsertPathVariables(Launch, EngineDir, ProjectDir));
+					writer.WriteValue("Launch", InsertPathVariables(Launch, engineDir, ProjectDir));
 				}
 
 				if (LaunchCmd != null)
 				{
-					writer.WriteValue("LaunchCmd", InsertPathVariables(LaunchCmd, EngineDir, ProjectDir));
+					writer.WriteValue("LaunchCmd", InsertPathVariables(LaunchCmd, engineDir, ProjectDir));
 				}
 
 				writer.WriteObjectStart("Version");
@@ -843,7 +843,7 @@ namespace UnrealBuildTool
 				foreach (BuildProduct buildProduct in BuildProducts.OrderBy(x => x.Path.FullName))
 				{
 					writer.WriteObjectStart();
-					writer.WriteValue("Path", InsertPathVariables(buildProduct.Path, EngineDir, ProjectDir));
+					writer.WriteValue("Path", InsertPathVariables(buildProduct.Path, engineDir, ProjectDir));
 					writer.WriteValue("Type", buildProduct.Type.ToString());
 					writer.WriteObjectEnd();
 				}
@@ -853,7 +853,7 @@ namespace UnrealBuildTool
 				foreach (RuntimeDependency runtimeDependency in RuntimeDependencies.OrderBy(x => x.Path.FullName))
 				{
 					writer.WriteObjectStart();
-					writer.WriteValue("Path", InsertPathVariables(runtimeDependency.Path, EngineDir, ProjectDir));
+					writer.WriteValue("Path", InsertPathVariables(runtimeDependency.Path, engineDir, ProjectDir));
 					writer.WriteValue("Type", runtimeDependency.Type.ToString());
 					writer.WriteObjectEnd();
 				}

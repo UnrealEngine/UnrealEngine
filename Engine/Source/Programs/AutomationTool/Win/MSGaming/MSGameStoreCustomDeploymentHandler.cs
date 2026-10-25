@@ -265,7 +265,7 @@ public class MSGameStoreCustomDeploymentHandler : CustomDeploymentHandler
 				// create a placeholder MicrosoftGame.config
 				Logger.LogInformation("Game has not been staged or deployed. Creating placeholder MicrosoftGame.config in {BaseLaunchDir}", BaseLaunchDir);
 				List<AppXManifestExecutable> Executables = [ new( Configuration, Path.GetFileName(ClientApp)! ) ];
-				GDKGameConfigGenerator.Create(SC.StageTargetPlatform.PlatformType, Logger, DirectoryReference.FromString(BaseLaunchDir), SC.ShortProjectName, Params.RawProjectPath, Executables, CustomConfig: SC.CustomConfig);
+				GDKGameConfigGenerator.Create(SC.StageTargetPlatform.PlatformType, Logger, DirectoryReference.FromString(BaseLaunchDir), SC.ShortProjectName, Params.RawProjectPath, Executables, customConfig: SC.CustomConfig);
 			}
 		}
 

@@ -15,11 +15,11 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Tries to get the directory for an installed Visual Studio version
 		/// </summary>
-		/// <param name="Compiler">The compiler version</param>
+		/// <param name="compiler">The compiler version</param>
 		/// <returns>True if successful</returns>
-		public static IEnumerable<DirectoryReference>? TryGetVSInstallDirs(WindowsCompiler Compiler)
+		public static IEnumerable<DirectoryReference>? TryGetVSInstallDirs(WindowsCompiler compiler)
 		{
-			return WindowsPlatform.TryGetVSInstallDirs(Compiler, Log.Logger);
+			return WindowsPlatform.TryGetVSInstallDirs(compiler, Log.Logger);
 		}
 
 		/// <summary>
@@ -45,20 +45,20 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Tries to get the directory for an installed Windows SDK
 		/// </summary>
-		/// <param name="DesiredVersion">Receives the desired version on success</param>
-		/// <param name="OutSdkVersion">Version of SDK</param>
-		/// <param name="OutSdkDir">Path to SDK root folder</param>
+		/// <param name="desiredVersion">Receives the desired version on success</param>
+		/// <param name="outSdkVersion">Version of SDK</param>
+		/// <param name="outSdkDir">Path to SDK root folder</param>
 		/// <returns>String with the name</returns>
 		[SupportedOSPlatform("windows")]
-		public static bool TryGetWindowsSdkDir(string DesiredVersion, [NotNullWhen(true)] out Version? OutSdkVersion, [NotNullWhen(true)] out DirectoryReference? OutSdkDir)
+		public static bool TryGetWindowsSdkDir(string desiredVersion, [NotNullWhen(true)] out Version? outSdkVersion, [NotNullWhen(true)] out DirectoryReference? outSdkDir)
 		{
 			VersionNumber? vn;
-			if (WindowsPlatform.TryGetWindowsSdkDir(DesiredVersion, Log.Logger, out vn, out OutSdkDir))
+			if (WindowsPlatform.TryGetWindowsSdkDir(desiredVersion, Log.Logger, out vn, out outSdkDir))
 			{
-				OutSdkVersion = new Version(vn.ToString());
+				outSdkVersion = new Version(vn.ToString());
 				return true;
 			}
-			OutSdkVersion = new Version();
+			outSdkVersion = new Version();
 			return false;
 		}
 
@@ -95,41 +95,41 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Enumerates all the Windows 10 SDK root directories
 		/// </summary>
-		/// <param name="RootDirs">Receives all the Windows 10 sdk root directories</param>
-		/// <param name="Logger">Logger for output</param>
+		/// <param name="rootDirs">Receives all the Windows 10 sdk root directories</param>
+		/// <param name="logger">Logger for output</param>
 		[SupportedOSPlatform("windows")]
-		public static void EnumerateSdkRootDirs(List<DirectoryReference> RootDirs, ILogger Logger)
+		public static void EnumerateSdkRootDirs(List<DirectoryReference> rootDirs, ILogger logger)
 		{
-			MicrosoftPlatformSDK.EnumerateSdkRootDirs(RootDirs, Logger);
+			MicrosoftPlatformSDK.EnumerateSdkRootDirs(rootDirs, logger);
 		}
 
 		/// <summary>
 		/// Determines the directory containing the MSVC toolchain
 		/// </summary>
-		/// <param name="Compiler">Major version of the compiler to use</param>
-		/// <param name="CompilerVersion">The minimum compiler version to use</param>
-		/// <param name="Architecture">Architecture that is required</param>
-		/// <param name="Logger">Logger for output</param>
-		/// <param name="OutToolChainVersion">Receives the chosen toolchain version</param>
-		/// <param name="OutToolChainDir">Receives the directory containing the toolchain</param>
-		/// <param name="OutRedistDir">Receives the optional directory containing redistributable components</param>
+		/// <param name="compiler">Major version of the compiler to use</param>
+		/// <param name="compilerVersion">The minimum compiler version to use</param>
+		/// <param name="architecture">Architecture that is required</param>
+		/// <param name="logger">Logger for output</param>
+		/// <param name="outToolChainVersion">Receives the chosen toolchain version</param>
+		/// <param name="outToolChainDir">Receives the directory containing the toolchain</param>
+		/// <param name="outRedistDir">Receives the optional directory containing redistributable components</param>
 		/// <returns>True if the toolchain directory was found correctly</returns>
 		[SupportedOSPlatform("windows")]
-		public static bool TryGetToolChainDir(WindowsCompiler Compiler, string? CompilerVersion, UnrealArch Architecture, ILogger Logger, [NotNullWhen(true)] out VersionNumber? OutToolChainVersion, [NotNullWhen(true)] out DirectoryReference? OutToolChainDir, out DirectoryReference? OutRedistDir)
+		public static bool TryGetToolChainDir(WindowsCompiler compiler, string? compilerVersion, UnrealArch architecture, ILogger logger, [NotNullWhen(true)] out VersionNumber? outToolChainVersion, [NotNullWhen(true)] out DirectoryReference? outToolChainDir, out DirectoryReference? outRedistDir)
 		{
-			return MicrosoftPlatformSDK.TryGetToolChainDir(Compiler, CompilerVersion, Architecture, Logger, out OutToolChainVersion, out OutToolChainDir, out OutRedistDir);
+			return MicrosoftPlatformSDK.TryGetToolChainDir(compiler, compilerVersion, architecture, logger, out outToolChainVersion, out outToolChainDir, out outRedistDir);
 		}
 
 		/// <summary>
 		/// Gets the directory containing the tool binaries (llvm-profdata etc.) for a Clang toolchain directory returned by TryGetToolChainDir
 		/// </summary>
-		/// <param name="Compiler">The compiler the toolchain directory belongs to</param>
-		/// <param name="ClangToolChainDir">Base directory for the Clang toolchain</param>
+		/// <param name="compiler">The compiler the toolchain directory belongs to</param>
+		/// <param name="clangToolChainDir">Base directory for the Clang toolchain</param>
 		/// <returns>Directory containing the toolchain binaries for the current host architecture</returns>
 		[SupportedOSPlatform("windows")]
-		public static DirectoryReference GetClangToolPath(WindowsCompiler Compiler, DirectoryReference ClangToolChainDir)
+		public static DirectoryReference GetClangToolPath(WindowsCompiler compiler, DirectoryReference clangToolChainDir)
 		{
-			return VCEnvironment.GetClangToolPath(Compiler, ClangToolChainDir);
+			return VCEnvironment.GetClangToolPath(compiler, clangToolChainDir);
 		}
 	}
 }

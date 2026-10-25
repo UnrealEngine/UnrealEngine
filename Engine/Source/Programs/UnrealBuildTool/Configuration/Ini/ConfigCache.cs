@@ -280,21 +280,21 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Reads a config hierarchy (or retrieve it from the cache)
 		/// </summary>
-		/// <param name="Type">The type of hierarchy to read</param>
-		/// <param name="ProjectDir">The project directory to read the hierarchy for</param>
-		/// <param name="Platform">Which platform to read platform-specific config files for</param>
-		/// <param name="CustomConfig">Optional override config directory to search, for support of multiple target types</param>
-		/// <param name="CustomArgs">Optional list of command line arguments added to the existing command line arguments</param>
-		/// <param name="HotfixDir">A hotfix directory where modifications/additions to config files can be read from</param>
-		/// <param name="IncludePluginsForTargetType">If specified, this hierarchy will unclude plugins enabled for the given target type</param>
+		/// <param name="type">The type of hierarchy to read</param>
+		/// <param name="projectDir">The project directory to read the hierarchy for</param>
+		/// <param name="platform">Which platform to read platform-specific config files for</param>
+		/// <param name="customConfig">Optional override config directory to search, for support of multiple target types</param>
+		/// <param name="customArgs">Optional list of command line arguments added to the existing command line arguments</param>
+		/// <param name="hotfixDir">A hotfix directory where modifications/additions to config files can be read from</param>
+		/// <param name="includePluginsForTargetType">If specified, this hierarchy will unclude plugins enabled for the given target type</param>
 		/// <returns>The requested config hierarchy</returns>
-		public static ConfigHierarchy ReadHierarchy(ConfigHierarchyType Type, DirectoryReference? ProjectDir, UnrealTargetPlatform Platform, string CustomConfig = "", string[]? CustomArgs = null, DirectoryReference? HotfixDir = null, TargetType? IncludePluginsForTargetType = null)
+		public static ConfigHierarchy ReadHierarchy(ConfigHierarchyType type, DirectoryReference? projectDir, UnrealTargetPlatform platform, string customConfig = "", string[]? customArgs = null, DirectoryReference? hotfixDir = null, TargetType? includePluginsForTargetType = null)
 		{
 			CommandLineArguments combinedArgs;
-			if (CustomArgs != null)
+			if (customArgs != null)
 			{
 				List<string> commandLineArgs = [.. Environment.GetCommandLineArgs()];
-				foreach (string customArg in CustomArgs)
+				foreach (string customArg in customArgs)
 				{
 					if (customArg.StartsWith('-'))
 					{
@@ -312,30 +312,30 @@ namespace UnrealBuildTool
 				combinedArgs = new CommandLineArguments(Environment.GetCommandLineArgs());
 			}
 
-			return ReadHierarchy(Type, ProjectDir, Platform, CustomConfig, combinedArgs, HotfixDir, IncludePluginsForTargetType);
+			return ReadHierarchy(type, projectDir, platform, customConfig, combinedArgs, hotfixDir, includePluginsForTargetType);
 		}
 
 		/// <summary>
 		/// Reads a config hierarchy (or retrieve it from the cache)
 		/// </summary>
-		/// <param name="Type">The type of hierarchy to read</param>
-		/// <param name="ProjectDir">The project directory to read the hierarchy for</param>
-		/// <param name="Platform">Which platform to read platform-specific config files for</param>
-		/// <param name="CustomConfig">Optional override config directory to search, for support of multiple target types</param>
-		/// <param name="CmdLineArgs">The command line arguments to parse</param>
-		/// <param name="HotfixDir">A hotfix directory where modifications/additions to config files can be read from</param>
-		/// <param name="IncludePluginsForTargetType">If specified, this hierarchy will unclude plugins enabled for the given target type</param>
+		/// <param name="type">The type of hierarchy to read</param>
+		/// <param name="projectDir">The project directory to read the hierarchy for</param>
+		/// <param name="platform">Which platform to read platform-specific config files for</param>
+		/// <param name="customConfig">Optional override config directory to search, for support of multiple target types</param>
+		/// <param name="cmdLineArgs">The command line arguments to parse</param>
+		/// <param name="hotfixDir">A hotfix directory where modifications/additions to config files can be read from</param>
+		/// <param name="includePluginsForTargetType">If specified, this hierarchy will unclude plugins enabled for the given target type</param>
 		/// <returns>The requested config hierarchy</returns>
-		public static ConfigHierarchy ReadHierarchy(ConfigHierarchyType Type, DirectoryReference? ProjectDir, UnrealTargetPlatform Platform,
-			string CustomConfig, CommandLineArguments CmdLineArgs, DirectoryReference? HotfixDir = null, TargetType? IncludePluginsForTargetType = null)
+		public static ConfigHierarchy ReadHierarchy(ConfigHierarchyType type, DirectoryReference? projectDir, UnrealTargetPlatform platform,
+			string customConfig, CommandLineArguments cmdLineArgs, DirectoryReference? hotfixDir = null, TargetType? includePluginsForTargetType = null)
 		{
 			// Handle command line overrides
 			List<string> overrideStrings = [];
 
-			string iniConfigArgPrefix = "-ini:" + Enum.GetName(typeof(ConfigHierarchyType), Type) + ":";
+			string iniConfigArgPrefix = "-ini:" + Enum.GetName(typeof(ConfigHierarchyType), type) + ":";
 			string customConfigPrefix = "-CustomConfig=";
 			bool dumpIniLoads = false;
-			foreach (string cmdLineArg in CmdLineArgs)
+			foreach (string cmdLineArg in cmdLineArgs)
 			{
 				if (cmdLineArg.StartsWith(iniConfigArgPrefix, StringComparison.OrdinalIgnoreCase))
 				{
@@ -343,7 +343,7 @@ namespace UnrealBuildTool
 				}
 				if (cmdLineArg.StartsWith(customConfigPrefix, StringComparison.OrdinalIgnoreCase))
 				{
-					CustomConfig = cmdLineArg.Substring(customConfigPrefix.Length);
+					customConfig = cmdLineArg.Substring(customConfigPrefix.Length);
 				}
 				if (cmdLineArg.Equals("-dumpiniloads", StringComparison.OrdinalIgnoreCase))
 				{
@@ -351,10 +351,10 @@ namespace UnrealBuildTool
 				}
 			}
 
-			CustomConfig ??= String.Empty;
+			customConfig ??= String.Empty;
 
 			// Get the key to use for the cache. It cannot be null, so we use the engine directory if a project directory is not given.
-			ConfigHierarchyKey key = new(Type, ProjectDir, Platform, CustomConfig, overrideStrings, HotfixDir, IncludePluginsForTargetType);
+			ConfigHierarchyKey key = new(type, projectDir, platform, customConfig, overrideStrings, hotfixDir, includePluginsForTargetType);
 
 			ILogger logger = NullLogger.Instance;
 
@@ -364,8 +364,8 @@ namespace UnrealBuildTool
 			}
 
 			// Try to get the cached hierarchy with this key
-			logger.LogInformation("Requested Hierarchy: {Type},{ProjectDir},{Platform},{CustomConfig}", Type, ProjectDir, Platform, CustomConfig);
-			return s_hierarchyKeyToHierarchy.GetOrAdd(key, new Lazy<ConfigHierarchy>(() => InternalReadHierarchy(logger, Type, ProjectDir, Platform, CustomConfig, HotfixDir, IncludePluginsForTargetType, overrideStrings))).Value;
+			logger.LogInformation("Requested Hierarchy: {Type},{ProjectDir},{Platform},{CustomConfig}", type, projectDir, platform, customConfig);
+			return s_hierarchyKeyToHierarchy.GetOrAdd(key, new Lazy<ConfigHierarchy>(() => InternalReadHierarchy(logger, type, projectDir, platform, customConfig, hotfixDir, includePluginsForTargetType, overrideStrings))).Value;
 		}
 
 		static ConfigHierarchy InternalReadHierarchy(ILogger logger, ConfigHierarchyType type, DirectoryReference? projectDir, UnrealTargetPlatform platform, string customConfig
@@ -465,13 +465,13 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Read config settings for the given object
 		/// </summary>
-		/// <param name="ProjectDir">Path to the project directory</param>
-		/// <param name="Platform">The platform being built</param>
-		/// <param name="TargetObject">Object to receive the settings</param>
-		/// <param name="CustomConfig">Optional override config directory to search, for support of multiple target types</param>
-		public static void ReadSettings(DirectoryReference? ProjectDir, UnrealTargetPlatform Platform, object TargetObject, string CustomConfig = "")
+		/// <param name="projectDir">Path to the project directory</param>
+		/// <param name="platform">The platform being built</param>
+		/// <param name="targetObject">Object to receive the settings</param>
+		/// <param name="customConfig">Optional override config directory to search, for support of multiple target types</param>
+		public static void ReadSettings(DirectoryReference? projectDir, UnrealTargetPlatform platform, object targetObject, string customConfig = "")
 		{
-			ReadSettings(ProjectDir, Platform, TargetObject, null, null, CustomConfig);
+			ReadSettings(projectDir, platform, targetObject, null, null, customConfig);
 		}
 
 		/// <summary>
@@ -547,103 +547,103 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Attempts to parse the given text into an object which matches a specific field type
 		/// </summary>
-		/// <param name="Text">The text to parse</param>
-		/// <param name="FieldType">The type of field to parse</param>
-		/// <param name="Value">If successful, a value of type 'FieldType'</param>
+		/// <param name="text">The text to parse</param>
+		/// <param name="fieldType">The type of field to parse</param>
+		/// <param name="value">If successful, a value of type 'FieldType'</param>
 		/// <returns>True if the value could be parsed, false otherwise</returns>
-		public static bool TryParseValue(string Text, Type FieldType, out object? Value)
+		public static bool TryParseValue(string text, Type fieldType, out object? value)
 		{
-			if (FieldType == typeof(string))
+			if (fieldType == typeof(string))
 			{
-				Value = Text;
+				value = text;
 				return true;
 			}
-			else if (FieldType == typeof(bool))
+			else if (fieldType == typeof(bool))
 			{
 				bool boolValue;
-				if (ConfigHierarchy.TryParse(Text, out boolValue))
+				if (ConfigHierarchy.TryParse(text, out boolValue))
 				{
-					Value = boolValue;
+					value = boolValue;
 					return true;
 				}
 				else
 				{
-					Value = null;
+					value = null;
 					return false;
 				}
 			}
-			else if (FieldType == typeof(int))
+			else if (fieldType == typeof(int))
 			{
 				int intValue;
-				if (ConfigHierarchy.TryParse(Text, out intValue))
+				if (ConfigHierarchy.TryParse(text, out intValue))
 				{
-					Value = intValue;
+					value = intValue;
 					return true;
 				}
 				else
 				{
-					Value = null;
+					value = null;
 					return false;
 				}
 			}
-			else if (FieldType == typeof(float))
+			else if (fieldType == typeof(float))
 			{
 				float floatValue;
-				if (ConfigHierarchy.TryParse(Text, out floatValue))
+				if (ConfigHierarchy.TryParse(text, out floatValue))
 				{
-					Value = floatValue;
+					value = floatValue;
 					return true;
 				}
 				else
 				{
-					Value = null;
+					value = null;
 					return false;
 				}
 			}
-			else if (FieldType == typeof(double))
+			else if (fieldType == typeof(double))
 			{
 				double doubleValue;
-				if (ConfigHierarchy.TryParse(Text, out doubleValue))
+				if (ConfigHierarchy.TryParse(text, out doubleValue))
 				{
-					Value = doubleValue;
+					value = doubleValue;
 					return true;
 				}
 				else
 				{
-					Value = null;
+					value = null;
 					return false;
 				}
 			}
-			else if (FieldType == typeof(Guid))
+			else if (fieldType == typeof(Guid))
 			{
 				Guid guidValue;
-				if (ConfigHierarchy.TryParse(Text, out guidValue))
+				if (ConfigHierarchy.TryParse(text, out guidValue))
 				{
-					Value = guidValue;
+					value = guidValue;
 					return true;
 				}
 				else
 				{
-					Value = null;
+					value = null;
 					return false;
 				}
 			}
-			else if (FieldType.IsEnum)
+			else if (fieldType.IsEnum)
 			{
 				try
 				{
-					Value = Enum.Parse(FieldType, Text);
+					value = Enum.Parse(fieldType, text);
 					return true;
 				}
 				catch
 				{
-					Value = null;
+					value = null;
 					return false;
 				}
 			}
-			else if (FieldType.GetGenericTypeDefinition() == typeof(Nullable<>))
+			else if (fieldType.GetGenericTypeDefinition() == typeof(Nullable<>))
 			{
-				return TryParseValue(Text, FieldType.GetGenericArguments()[0], out Value);
+				return TryParseValue(text, fieldType.GetGenericArguments()[0], out value);
 			}
 			else
 			{
@@ -656,94 +656,94 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Calculates the path to where the project's Default config of the type given (ie DefaultEngine.ini)
 		/// </summary>
-		/// <param name="ConfigType">Game, Engine, etc</param>
-		/// <param name="ProjectDir">Project directory, used to find Config/Default[Type].ini</param>
-		public static FileReference GetDefaultConfigFileReference(ConfigHierarchyType ConfigType, DirectoryReference ProjectDir)
+		/// <param name="configType">Game, Engine, etc</param>
+		/// <param name="projectDir">Project directory, used to find Config/Default[Type].ini</param>
+		public static FileReference GetDefaultConfigFileReference(ConfigHierarchyType configType, DirectoryReference projectDir)
 		{
-			return FileReference.Combine(ProjectDir, "Config", $"Default{ConfigType}.ini");
+			return FileReference.Combine(projectDir, "Config", $"Default{configType}.ini");
 		}
 
 		/// <summary>
 		/// Calculates the path to where the project's platform specific config of the type given (ie DefaultEngine.ini)
 		/// </summary>
-		/// <param name="ConfigType">Game, Engine, etc</param>
-		/// <param name="ProjectDir">Project directory, used to find Config/Default[Type].ini</param>
-		/// <param name="Platform">Platform name</param>
-		public static FileReference GetPlatformConfigFileReference(ConfigHierarchyType ConfigType, DirectoryReference ProjectDir, string Platform)
+		/// <param name="configType">Game, Engine, etc</param>
+		/// <param name="projectDir">Project directory, used to find Config/Default[Type].ini</param>
+		/// <param name="platform">Platform name</param>
+		public static FileReference GetPlatformConfigFileReference(ConfigHierarchyType configType, DirectoryReference projectDir, string platform)
 		{
-			return FileReference.Combine(ProjectDir, "Platforms", Platform, "Config", $"{Platform}{ConfigType}.ini");
+			return FileReference.Combine(projectDir, "Platforms", platform, "Config", $"{platform}{configType}.ini");
 		}
 
 		/// <summary>
 		/// Updates a section in a Default***.ini, and will write it out. If the file is not writable, p4 can attempt to check it out.
 		/// </summary>
-		/// <param name="ConfigType">Game, Engine, etc</param>
-		/// <param name="ProjectDir">Project directory, used to find Config/Default[Type].ini</param>
-		/// <param name="UpdateType">How to modify the secion</param>
-		/// <param name="Section">Name of the section with the Key in it</param>
-		/// <param name="Key">Key to update</param>
-		/// <param name="Value">Value to write for te Key</param>
-		/// <param name="Logger">Logger for output</param>
+		/// <param name="configType">Game, Engine, etc</param>
+		/// <param name="projectDir">Project directory, used to find Config/Default[Type].ini</param>
+		/// <param name="updateType">How to modify the secion</param>
+		/// <param name="section">Name of the section with the Key in it</param>
+		/// <param name="key">Key to update</param>
+		/// <param name="value">Value to write for te Key</param>
+		/// <param name="logger">Logger for output</param>
 		/// <returns></returns>		
-		public static bool WriteSettingToDefaultConfig(ConfigHierarchyType ConfigType, DirectoryReference ProjectDir, ConfigDefaultUpdateType UpdateType, string Section, string Key, string Value, ILogger Logger)
+		public static bool WriteSettingToDefaultConfig(ConfigHierarchyType configType, DirectoryReference projectDir, ConfigDefaultUpdateType updateType, string section, string key, string value, ILogger logger)
 		{
-			FileReference defaultConfigFile = GetDefaultConfigFileReference(ConfigType, ProjectDir);
-			return WriteSettingToConfigFile(defaultConfigFile, UpdateType, Section, Key, Value, Logger);
+			FileReference defaultConfigFile = GetDefaultConfigFileReference(configType, projectDir);
+			return WriteSettingToConfigFile(defaultConfigFile, updateType, section, key, value, logger);
 		}
 
 		/// <summary>
 		/// Updates a section in a Default***.ini, and will write it out. If the file is not writable, p4 can attempt to check it out.
 		/// </summary>
-		/// <param name="ConfigType">Game, Engine, etc</param>
-		/// <param name="ProjectDir">Project directory, used to find Config/Default[Type].ini</param>
-		/// <param name="Platform">Platform name. Must have a directory under projects Platforms subdirectory</param>
-		/// <param name="UpdateType">How to modify the secion</param>
-		/// <param name="Section">Name of the section with the Key in it</param>
-		/// <param name="Key">Key to update</param>
-		/// <param name="Value">Value to write for te Key</param>
-		/// <param name="Logger">Logger for output</param>
+		/// <param name="configType">Game, Engine, etc</param>
+		/// <param name="projectDir">Project directory, used to find Config/Default[Type].ini</param>
+		/// <param name="platform">Platform name. Must have a directory under projects Platforms subdirectory</param>
+		/// <param name="updateType">How to modify the secion</param>
+		/// <param name="section">Name of the section with the Key in it</param>
+		/// <param name="key">Key to update</param>
+		/// <param name="value">Value to write for te Key</param>
+		/// <param name="logger">Logger for output</param>
 		/// <returns></returns>		
-		public static bool WriteSettingToPlatformConfigFile(ConfigHierarchyType ConfigType, DirectoryReference ProjectDir, string Platform, ConfigDefaultUpdateType UpdateType, string Section, string Key, string Value, ILogger Logger)
+		public static bool WriteSettingToPlatformConfigFile(ConfigHierarchyType configType, DirectoryReference projectDir, string platform, ConfigDefaultUpdateType updateType, string section, string key, string value, ILogger logger)
 		{
-			FileReference platformConfigFile = GetPlatformConfigFileReference(ConfigType, ProjectDir, Platform);
-			return WriteSettingToConfigFile(platformConfigFile, UpdateType, Section, Key, Value, Logger);
+			FileReference platformConfigFile = GetPlatformConfigFileReference(configType, projectDir, platform);
+			return WriteSettingToConfigFile(platformConfigFile, updateType, section, key, value, logger);
 		}
 
 		/// <summary>
 		/// Updates a section in config file, and will write it out. If the file is not writable, p4 can attempt to check it out.
 		/// </summary>
-		/// <param name="ConfigFile">Config file (.ini) name</param>
-		/// <param name="UpdateType">How to modify the secion</param>
-		/// <param name="Section">Name of the section with the Key in it</param>
-		/// <param name="Key">Key to update</param>
-		/// <param name="Value">Value to write for te Key</param>
-		/// <param name="Logger">Logger for output</param>
+		/// <param name="configFile">Config file (.ini) name</param>
+		/// <param name="updateType">How to modify the secion</param>
+		/// <param name="section">Name of the section with the Key in it</param>
+		/// <param name="key">Key to update</param>
+		/// <param name="value">Value to write for te Key</param>
+		/// <param name="logger">Logger for output</param>
 		/// <returns></returns>		
-		public static bool WriteSettingToConfigFile(FileReference ConfigFile, ConfigDefaultUpdateType UpdateType, string Section, string Key, string Value, ILogger Logger)
+		public static bool WriteSettingToConfigFile(FileReference configFile, ConfigDefaultUpdateType updateType, string section, string key, string value, ILogger logger)
 		{
 
-			if (!FileReference.Exists(ConfigFile))
+			if (!FileReference.Exists(configFile))
 			{
-				Logger.LogWarning("Failed to find config file '{DefaultConfigFile}' to update", ConfigFile);
+				logger.LogWarning("Failed to find config file '{DefaultConfigFile}' to update", configFile);
 				return false;
 			}
 
-			if (File.GetAttributes(ConfigFile.FullName).HasFlag(FileAttributes.ReadOnly))
+			if (File.GetAttributes(configFile.FullName).HasFlag(FileAttributes.ReadOnly))
 			{
-				Logger.LogWarning("Config file '{ConfigFile}' is read-only, unable to write setting {Key}", ConfigFile.FullName, Key);
+				logger.LogWarning("Config file '{ConfigFile}' is read-only, unable to write setting {Key}", configFile.FullName, key);
 				return false;
 			}
 
 			// generate the section header
-			string sectionString = $"[{Section}]";
+			string sectionString = $"[{section}]";
 
 			// genrate the line we are going to write to the config
-			string keyWithEquals = $"{Key}=";
-			string lineToWrite = (UpdateType == ConfigDefaultUpdateType.AddArrayEntry ? "+" : "");
-			lineToWrite += keyWithEquals + Value;
+			string keyWithEquals = $"{key}=";
+			string lineToWrite = (updateType == ConfigDefaultUpdateType.AddArrayEntry ? "+" : "");
+			lineToWrite += keyWithEquals + value;
 
 			// read in all the lines so we can insert or replace one
-			List<string> lines = [.. File.ReadAllLines(ConfigFile.FullName)];
+			List<string> lines = [.. File.ReadAllLines(configFile.FullName)];
 
 			// look for the section
 			int sectionIndex = -1;
@@ -762,7 +762,7 @@ namespace UnrealBuildTool
 				lines.Add(sectionString);
 				lines.Add(lineToWrite);
 
-				File.WriteAllLines(ConfigFile.FullName, lines);
+				File.WriteAllLines(configFile.FullName, lines);
 				return true;
 			}
 
@@ -812,7 +812,7 @@ namespace UnrealBuildTool
 			// otherwise, insert after, or replace, a line, depending on type
 			else
 			{
-				if (UpdateType == ConfigDefaultUpdateType.AddArrayEntry)
+				if (updateType == ConfigDefaultUpdateType.AddArrayEntry)
 				{
 					lines.Insert(lastIndexOfPrefix + 1, lineToWrite);
 				}
@@ -823,7 +823,7 @@ namespace UnrealBuildTool
 			}
 
 			// now the lines are updated, we can overwrite the file
-			File.WriteAllLines(ConfigFile.FullName, lines);
+			File.WriteAllLines(configFile.FullName, lines);
 			return true;
 		}
 

@@ -12,10 +12,10 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Create a new resource writer at the given path
 		/// </summary>
-		public UEResXWriter(string InPath)
+		public UEResXWriter(string inPath)
 		{
 
-			_filename = InPath;
+			_filename = inPath;
 			_document = new XmlDocument();
 			_document.AppendChild(_document.CreateXmlDeclaration("1.0", "utf-8", null));
 			_rootElement = _document.CreateElement("root");
@@ -38,9 +38,9 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Add the given resource reference
 		/// </summary>
-		public void AddResource(string InName, string InValue)
+		public void AddResource(string inName, string inValue)
 		{
-			_rootElement.AppendChild(CreateEntry(InName, InValue, "preserve"));
+			_rootElement.AppendChild(CreateEntry(inName, inValue, "preserve"));
 		}
 
 		private XmlNode CreateEntry(string inName, string inValue, string? inSpace)

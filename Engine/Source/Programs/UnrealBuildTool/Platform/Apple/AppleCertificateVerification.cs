@@ -30,14 +30,14 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Constructor
 		/// </summary>
-	    public AppleCertificateVerification(ILogger Logger)
+	    public AppleCertificateVerification(ILogger logger)
 	    {
 	    	// the config entries shouldn't be in a platform-specific ini file, so we are just
 	    	// using the mac platform because we install the certs on mac and the certs are used across
 	    	// all apple platforms.
 	        ConfigCache.ReadSettings(null, UnrealTargetPlatform.Mac, this);
 
-	        _logger = Logger;
+	        _logger = logger;
 	    }
 
 		/// <summary>

@@ -19,8 +19,8 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Checks if the given file is part of the working set
 		/// </summary>
-		/// <param name="File">File to check</param>
+		/// <param name="file">File to check</param>
 		/// <returns>True if the file is part of the working set, false otherwise</returns>
-		public bool Contains(FileItem File) => false;
+		public bool Contains(FileItem file) => false;
 	}
 }

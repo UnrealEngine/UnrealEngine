@@ -57,12 +57,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Creates the engine rules assembly
 		/// </summary>
-		/// <param name="bUsePrecompiled">Whether to use a precompiled engine</param>
-		/// <param name="bSkipCompile">Whether to skip compilation for this assembly</param>
-		/// <param name="bForceCompile">Whether to always compile this assembly</param>
-		/// <param name="Logger">Logger for output</param>
+		/// <param name="usePrecompiled">Whether to use a precompiled engine</param>
+		/// <param name="skipCompile">Whether to skip compilation for this assembly</param>
+		/// <param name="forceCompile">Whether to always compile this assembly</param>
+		/// <param name="logger">Logger for output</param>
 		/// <returns>New rules assembly</returns>
-		public static RulesAssembly CreateEngineRulesAssembly(bool bUsePrecompiled, bool bSkipCompile, bool bForceCompile, ILogger Logger)
+		public static RulesAssembly CreateEngineRulesAssembly(bool usePrecompiled, bool skipCompile, bool forceCompile, ILogger logger)
 		{
 			lock (s_engineRulesAssemblyLock)
 			{
@@ -88,11 +88,11 @@ namespace UnrealBuildTool
 								}
 							}
 						}
-						s_engineRulesAssembly = CreateEngineRulesAssemblyInternal(Unreal.GetExtensionDirs(Unreal.EngineDirectory), ProjectFileGenerator.EngineRulesAssemblyName, enginePlugins, Unreal.IsEngineInstalled() || bUsePrecompiled, bSkipCompile, bForceCompile, null, Logger);
+						s_engineRulesAssembly = CreateEngineRulesAssemblyInternal(Unreal.GetExtensionDirs(Unreal.EngineDirectory), ProjectFileGenerator.EngineRulesAssemblyName, enginePlugins, Unreal.IsEngineInstalled() || usePrecompiled, skipCompile, forceCompile, null, logger);
 
 						if (marketplacePlugins.Count > 0)
 						{
-							s_engineRulesAssembly = CreateMarketplaceRulesAssembly(marketplacePlugins, Unreal.IsEngineInstalled() || bUsePrecompiled, bSkipCompile, bForceCompile, s_engineRulesAssembly, Logger);
+							s_engineRulesAssembly = CreateMarketplaceRulesAssembly(marketplacePlugins, Unreal.IsEngineInstalled() || usePrecompiled, skipCompile, forceCompile, s_engineRulesAssembly, logger);
 						}
 					}
 				}
@@ -270,30 +270,30 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Creates a rules assembly with the given parameters.
 		/// </summary>
-		/// <param name="ProjectFileName">The project file to create rules for. Null for the engine.</param>
-		/// <param name="bUsePrecompiled">Whether to use a precompiled engine</param>
-		/// <param name="bSkipCompile">Whether to skip compilation for this assembly</param>
-		/// <param name="bForceCompile">Whether to always compile this assembly</param>
-		/// <param name="Logger">Logger for output</param>
+		/// <param name="projectFileName">The project file to create rules for. Null for the engine.</param>
+		/// <param name="usePrecompiled">Whether to use a precompiled engine</param>
+		/// <param name="skipCompile">Whether to skip compilation for this assembly</param>
+		/// <param name="forceCompile">Whether to always compile this assembly</param>
+		/// <param name="logger">Logger for output</param>
 		/// <returns>New rules assembly</returns>
-		public static RulesAssembly CreateProjectRulesAssembly(FileReference ProjectFileName, bool bUsePrecompiled, bool bSkipCompile, bool bForceCompile, ILogger Logger)
+		public static RulesAssembly CreateProjectRulesAssembly(FileReference projectFileName, bool usePrecompiled, bool skipCompile, bool forceCompile, ILogger logger)
 		{
 			// Check if there's an existing assembly for this project
-			return s_loadedAssemblyMap.GetOrAdd(ProjectFileName, new Lazy<RulesAssembly>(() =>
+			return s_loadedAssemblyMap.GetOrAdd(projectFileName, new Lazy<RulesAssembly>(() =>
 			{
 				// Prevent multiple conflicting processes building rules assembly at the same time
-				using IDisposable _ = SingleInstanceMutex.Acquire(GlobalSingleInstanceMutex.GetUniqueMutexForPath("UnrealBuildTool_CreateTargetRulesAssembly", ProjectFileName));
+				using IDisposable _ = SingleInstanceMutex.Acquire(GlobalSingleInstanceMutex.GetUniqueMutexForPath("UnrealBuildTool_CreateTargetRulesAssembly", projectFileName));
 
-				Logger.LogTrace("Creating project rules assembly for {Project}...", ProjectFileName);
+				logger.LogTrace("Creating project rules assembly for {Project}...", projectFileName);
 
-				ProjectDescriptor project = ProjectDescriptor.FromFile(ProjectFileName);
+				ProjectDescriptor project = ProjectDescriptor.FromFile(projectFileName);
 
 				// Create the parent assembly
-				RulesAssembly parent = CreateEngineRulesAssembly(bUsePrecompiled, bSkipCompile, bForceCompile, Logger);
+				RulesAssembly parent = CreateEngineRulesAssembly(usePrecompiled, skipCompile, forceCompile, logger);
 
 				using TelemetrySpan ite = UbtTracer.StartActiveSpan("ProjectRulesAssembly");
 
-				DirectoryReference mainProjectDirectory = ProjectFileName.Directory;
+				DirectoryReference mainProjectDirectory = projectFileName.Directory;
 				//DirectoryReference MainProjectSourceDirectory = DirectoryReference.Combine(MainProjectDirectory, "Source");
 
 				// Create a scope for things in this assembly
@@ -311,7 +311,7 @@ namespace UnrealBuildTool
 				List<FileReference> targetFiles = [];
 
 				// Find all the project directories
-				List<DirectoryReference> projectDirectories = Unreal.GetExtensionDirs(ProjectFileName.Directory);
+				List<DirectoryReference> projectDirectories = Unreal.GetExtensionDirs(projectFileName.Directory);
 				if (project.AdditionalRootDirectories != null)
 				{
 					projectDirectories.AddRange(project.AdditionalRootDirectories);
@@ -325,7 +325,7 @@ namespace UnrealBuildTool
 				{
 					foreach (DirectoryReference additionalPluginDirectory in project.AdditionalPluginDirectories)
 					{
-						projectPlugins.AddRange(Plugins.ReadAdditionalPlugins(additionalPluginDirectory, Logger));
+						projectPlugins.AddRange(Plugins.ReadAdditionalPlugins(additionalPluginDirectory, logger));
 					}
 				}
 
@@ -358,17 +358,17 @@ namespace UnrealBuildTool
 					targetFiles.AddRange(Rules.Get([projectSourceDirectory], Rules.RulesFileType.Target));
 				}
 
-				Logger.LogTrace(" Found {Count} Plugins:", projectPlugins.Count);
-				projectPlugins.ForEach(x => { Logger.LogTrace("  {Plugin}", x.File); });
+				logger.LogTrace(" Found {Count} Plugins:", projectPlugins.Count);
+				projectPlugins.ForEach(x => { logger.LogTrace("  {Plugin}", x.File); });
 
 				// Find all the plugin module rules as well as plugin test target and module rules
 				FindModuleRulesForPlugins(projectPlugins, defaultModuleContext, moduleFiles);
 				FindTestRulesForPlugins(projectPlugins, defaultModuleContext, moduleFiles, targetFiles);
 
-				Logger.LogTrace(" Found {Count} Modules:", moduleFiles.Count);
+				logger.LogTrace(" Found {Count} Modules:", moduleFiles.Count);
 				foreach (KeyValuePair<FileReference, ModuleRulesContext> item in moduleFiles)
 				{
-					Logger.LogTrace("  {Module}", item.Key);
+					logger.LogTrace("  {Module}", item.Key);
 				}
 
 				// Add the games project's intermediate source folder
@@ -381,14 +381,14 @@ namespace UnrealBuildTool
 
 				RulesAssembly projectRulesAssembly;
 				// Compile the assembly. If there are no module or target files, just use the parent assembly.
-				FileReference assemblyFileName = FileReference.Combine(mainProjectDirectory, "Intermediate", "Build", "BuildRules", ProjectFileName.GetFileNameWithoutExtension() + "ModuleRules" + FrameworkAssemblyExtension);
+				FileReference assemblyFileName = FileReference.Combine(mainProjectDirectory, "Intermediate", "Build", "BuildRules", projectFileName.GetFileNameWithoutExtension() + "ModuleRules" + FrameworkAssemblyExtension);
 				if (moduleFiles.Count == 0 && targetFiles.Count == 0 && projectPlugins.Count == 0)
 				{
 					projectRulesAssembly = parent;
 				}
 				else
 				{
-					projectRulesAssembly = new RulesAssembly(scope, [mainProjectDirectory], projectPlugins, moduleFiles, targetFiles, assemblyFileName, containsEngineModules: false, defaultBuildSettings: null, readOnly: Unreal.IsProjectInstalled(), skipCompile: bSkipCompile, forceCompile: bForceCompile, parent: parent, logger: Logger);
+					projectRulesAssembly = new RulesAssembly(scope, [mainProjectDirectory], projectPlugins, moduleFiles, targetFiles, assemblyFileName, containsEngineModules: false, defaultBuildSettings: null, readOnly: Unreal.IsProjectInstalled(), skipCompile: skipCompile, forceCompile: forceCompile, parent: parent, logger: logger);
 				}
 				return projectRulesAssembly;
 			})).Value;
@@ -397,23 +397,23 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Creates a rules assembly with the given parameters.
 		/// </summary>
-		/// <param name="PluginFileName">The plugin file to create rules for</param>
-		/// <param name="bSkipCompile">Whether to skip compilation for this assembly</param>
-		/// <param name="bForceCompile">Whether to always compile this assembly</param>
-		/// <param name="Parent">The parent rules assembly</param>
-		/// <param name="bBuildPluginAsLocal">Whether the plugin should be built as though it is a local plugin.</param>
-		/// <param name="bContainsEngineModules">Whether the plugin contains engine modules. Used to initialize the default value for ModuleRules.bTreatAsEngineModule.</param>
-		/// <param name="Logger">Logger for ouptut</param>
+		/// <param name="pluginFileName">The plugin file to create rules for</param>
+		/// <param name="skipCompile">Whether to skip compilation for this assembly</param>
+		/// <param name="forceCompile">Whether to always compile this assembly</param>
+		/// <param name="parent">The parent rules assembly</param>
+		/// <param name="buildPluginAsLocal">Whether the plugin should be built as though it is a local plugin.</param>
+		/// <param name="containsEngineModules">Whether the plugin contains engine modules. Used to initialize the default value for ModuleRules.bTreatAsEngineModule.</param>
+		/// <param name="logger">Logger for ouptut</param>
 		/// <returns>The new rules assembly</returns>
-		public static RulesAssembly CreatePluginRulesAssembly(FileReference PluginFileName, bool bSkipCompile, bool bForceCompile, RulesAssembly Parent, bool bBuildPluginAsLocal, bool bContainsEngineModules, ILogger Logger)
+		public static RulesAssembly CreatePluginRulesAssembly(FileReference pluginFileName, bool skipCompile, bool forceCompile, RulesAssembly parent, bool buildPluginAsLocal, bool containsEngineModules, ILogger logger)
 		{
 			// Check if there's an existing assembly for this project
-			return s_loadedAssemblyMap.GetOrAdd(PluginFileName, new Lazy<RulesAssembly>(() =>
+			return s_loadedAssemblyMap.GetOrAdd(pluginFileName, new Lazy<RulesAssembly>(() =>
 			{
 				// Prevent multiple conflicting processes building rules assembly at the same time
-				using IDisposable _ = SingleInstanceMutex.Acquire(GlobalSingleInstanceMutex.GetUniqueMutexForPath("UnrealBuildTool_CreateTargetRulesAssembly", PluginFileName));
+				using IDisposable _ = SingleInstanceMutex.Acquire(GlobalSingleInstanceMutex.GetUniqueMutexForPath("UnrealBuildTool_CreateTargetRulesAssembly", pluginFileName));
 
-				Logger.LogTrace("Creating plugin rules assembly for {Plugin}...", PluginFileName);
+				logger.LogTrace("Creating plugin rules assembly for {Plugin}...", pluginFileName);
 
 				// Find all the rules source files
 				Dictionary<FileReference, ModuleRulesContext> moduleFiles = [];
@@ -422,25 +422,25 @@ namespace UnrealBuildTool
 				// Create a list of plugins for this assembly. We need to override the parent plugin, if it exists, due to overriding the
 				// setting for bClassifyAsGameModuleForUHT below.
 				List<PluginInfo> foreignPlugins = [];
-				if (!Parent.EnumeratePlugins().Any(x => x.ChoiceVersion != null && x.ChoiceVersion.File == PluginFileName && x.ChoiceVersion.Type == PluginType.Engine))
+				if (!parent.EnumeratePlugins().Any(x => x.ChoiceVersion != null && x.ChoiceVersion.File == pluginFileName && x.ChoiceVersion.Type == PluginType.Engine))
 				{
-					PluginInfo foreignPluginInfo = new(PluginFileName, PluginType.External)
+					PluginInfo foreignPluginInfo = new(pluginFileName, PluginType.External)
 					{
 						ExplicitPluginTarget = true
 					};
 					foreignPlugins.Add(foreignPluginInfo);
 				}
 
-				Logger.LogTrace(" Found {Count} ForeignPlugins:", foreignPlugins.Count);
-				foreignPlugins.ForEach(x => { Logger.LogTrace("  {ForeignPlugin}", x.File); });
+				logger.LogTrace(" Found {Count} ForeignPlugins:", foreignPlugins.Count);
+				foreignPlugins.ForEach(x => { logger.LogTrace("  {ForeignPlugin}", x.File); });
 
 				// Create a new scope for the plugin. It should not reference anything else.
-				RulesScope scope = new("Plugin", Parent._scope);
+				RulesScope scope = new("Plugin", parent._scope);
 
 				// Find all the modules
-				ModuleRulesContext pluginModuleContext = new(scope, PluginFileName.Directory);
-				pluginModuleContext.ClassifyAsGameModuleForUHT = !bContainsEngineModules;
-				if (bBuildPluginAsLocal)
+				ModuleRulesContext pluginModuleContext = new(scope, pluginFileName.Directory);
+				pluginModuleContext.ClassifyAsGameModuleForUHT = !containsEngineModules;
+				if (buildPluginAsLocal)
 				{
 					pluginModuleContext.CanBuildDebugGame = true;
 					pluginModuleContext.CanHotReload = true;
@@ -449,44 +449,44 @@ namespace UnrealBuildTool
 				}
 				FindModuleRulesForPlugins(foreignPlugins, pluginModuleContext, moduleFiles);
 
-				Logger.LogTrace(" Found {Count} Modules:", moduleFiles.Count);
+				logger.LogTrace(" Found {Count} Modules:", moduleFiles.Count);
 				foreach (KeyValuePair<FileReference, ModuleRulesContext> item in moduleFiles)
 				{
-					Logger.LogTrace("  {Module}", item.Key);
+					logger.LogTrace("  {Module}", item.Key);
 				}
 
 				// Compile the assembly
-				FileReference assemblyFileName = FileReference.Combine(PluginFileName.Directory, "Intermediate", "Build", "BuildRules", Path.GetFileNameWithoutExtension(PluginFileName.FullName) + "ModuleRules" + FrameworkAssemblyExtension);
-				return new RulesAssembly(scope, [PluginFileName.Directory], foreignPlugins, moduleFiles, targetFiles, assemblyFileName, bContainsEngineModules, defaultBuildSettings: null, readOnly: false, skipCompile: bSkipCompile, forceCompile: bForceCompile, parent: Parent, logger: Logger);
+				FileReference assemblyFileName = FileReference.Combine(pluginFileName.Directory, "Intermediate", "Build", "BuildRules", Path.GetFileNameWithoutExtension(pluginFileName.FullName) + "ModuleRules" + FrameworkAssemblyExtension);
+				return new RulesAssembly(scope, [pluginFileName.Directory], foreignPlugins, moduleFiles, targetFiles, assemblyFileName, containsEngineModules, defaultBuildSettings: null, readOnly: false, skipCompile: skipCompile, forceCompile: forceCompile, parent: parent, logger: logger);
 			})).Value;
 		}
 
 		/// <summary>
 		/// Compile a rules assembly for the current target
 		/// </summary>
-		/// <param name="ProjectFile">The project file being compiled</param>
-		/// <param name="TargetName">The target being built</param>
-		/// <param name="bSkipRulesCompile">Whether to skip compiling any rules assemblies</param>
-		/// <param name="bForceRulesCompile">Whether to always compile all rules assemblies</param>
-		/// <param name="bUsePrecompiled">Whether to use a precompiled engine build</param>
-		/// <param name="ForeignPlugin">Foreign plugin to be compiled</param>
-		/// <param name="bBuildPluginAsLocal">Whether the plugin should be built as though it is a local plugin</param>
-		/// <param name="Logger">Logger for output</param>
+		/// <param name="projectFile">The project file being compiled</param>
+		/// <param name="targetName">The target being built</param>
+		/// <param name="skipRulesCompile">Whether to skip compiling any rules assemblies</param>
+		/// <param name="forceRulesCompile">Whether to always compile all rules assemblies</param>
+		/// <param name="usePrecompiled">Whether to use a precompiled engine build</param>
+		/// <param name="foreignPlugin">Foreign plugin to be compiled</param>
+		/// <param name="buildPluginAsLocal">Whether the plugin should be built as though it is a local plugin</param>
+		/// <param name="logger">Logger for output</param>
 		/// <returns>The compiled rules assembly</returns>
-		public static RulesAssembly CreateTargetRulesAssembly(FileReference? ProjectFile, string TargetName, bool bSkipRulesCompile, bool bForceRulesCompile, bool bUsePrecompiled, FileReference? ForeignPlugin, bool bBuildPluginAsLocal, ILogger Logger)
+		public static RulesAssembly CreateTargetRulesAssembly(FileReference? projectFile, string targetName, bool skipRulesCompile, bool forceRulesCompile, bool usePrecompiled, FileReference? foreignPlugin, bool buildPluginAsLocal, ILogger logger)
 		{
 			RulesAssembly rulesAssembly;
-			if (ProjectFile != null)
+			if (projectFile != null)
 			{
-				rulesAssembly = CreateProjectRulesAssembly(ProjectFile, bUsePrecompiled, bSkipRulesCompile, bForceRulesCompile, Logger);
+				rulesAssembly = CreateProjectRulesAssembly(projectFile, usePrecompiled, skipRulesCompile, forceRulesCompile, logger);
 			}
 			else
 			{
-				rulesAssembly = CreateEngineRulesAssembly(bUsePrecompiled, bSkipRulesCompile, bForceRulesCompile, Logger);
+				rulesAssembly = CreateEngineRulesAssembly(usePrecompiled, skipRulesCompile, forceRulesCompile, logger);
 			}
-			if (ForeignPlugin != null)
+			if (foreignPlugin != null)
 			{
-				rulesAssembly = CreatePluginRulesAssembly(ForeignPlugin, bSkipRulesCompile, bForceRulesCompile, rulesAssembly, bBuildPluginAsLocal, true, Logger);
+				rulesAssembly = CreatePluginRulesAssembly(foreignPlugin, skipRulesCompile, forceRulesCompile, rulesAssembly, buildPluginAsLocal, true, logger);
 			}
 			return rulesAssembly;
 		}
@@ -548,19 +548,19 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Gets the filename that declares the given type.
 		/// </summary>
-		/// <param name="ExistingType">The type to search for.</param>
+		/// <param name="existingType">The type to search for.</param>
 		/// <returns>The filename that declared the given type, or null</returns>
-		public static string? GetFileNameFromType(Type ExistingType)
+		public static string? GetFileNameFromType(Type existingType)
 		{
 			FileReference? fileName;
-			if (s_engineRulesAssembly != null && s_engineRulesAssembly.TryGetFileNameFromType(ExistingType, out fileName))
+			if (s_engineRulesAssembly != null && s_engineRulesAssembly.TryGetFileNameFromType(existingType, out fileName))
 			{
 				return fileName.FullName;
 			}
 
 			foreach (Lazy<RulesAssembly> rulesAssembly in s_loadedAssemblyMap.Values)
 			{
-				if (rulesAssembly.Value.TryGetFileNameFromType(ExistingType, out fileName))
+				if (rulesAssembly.Value.TryGetFileNameFromType(existingType, out fileName))
 				{
 					return fileName.FullName;
 				}

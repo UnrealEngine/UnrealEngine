@@ -8,10 +8,6 @@ global_level = 100
 # Don't warn about public methods that are shipped to licensees
 dotnet_code_quality_unused_parameters = non_public
 
-# IDE1006: Enforce naming conventions
-#@TODO Fix where possible and remove to use the warning from Shared.globalconfig
-dotnet_diagnostic.IDE1006.severity = silent
-
 # CA1014: Mark assemblies with CLSCompliant
 dotnet_diagnostic.CA1014.severity = warning
 

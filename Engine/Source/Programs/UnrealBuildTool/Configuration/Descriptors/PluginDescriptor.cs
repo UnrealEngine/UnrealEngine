@@ -301,16 +301,16 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Reads a plugin descriptor from a json object
 		/// </summary>
-		/// <param name="RawObject">The object to read from</param>
-		/// <param name="PluginPath"></param>
+		/// <param name="rawObject">The object to read from</param>
+		/// <param name="pluginPath"></param>
 		/// <returns>New plugin descriptor</returns>
-		public PluginDescriptor(JsonObject RawObject, FileReference PluginPath)
+		public PluginDescriptor(JsonObject rawObject, FileReference pluginPath)
 		{
-			_cachedJson = RawObject;
+			_cachedJson = rawObject;
 			// Read the version
-			if (!RawObject.TryGetIntegerField("FileVersion", out FileVersion))
+			if (!rawObject.TryGetIntegerField("FileVersion", out FileVersion))
 			{
-				if (!RawObject.TryGetIntegerField("PluginFileVersion", out FileVersion))
+				if (!rawObject.TryGetIntegerField("PluginFileVersion", out FileVersion))
 				{
 					throw new BuildException("Plugin descriptor does not contain a valid FileVersion entry");
 				}
@@ -323,15 +323,15 @@ namespace UnrealBuildTool
 			}
 
 			// Read the other fields
-			RawObject.TryGetIntegerField("Version", out Version);
-			RawObject.TryGetStringField("VersionName", out VersionName);
-			RawObject.TryGetStringField("FriendlyName", out FriendlyName);
-			RawObject.TryGetStringField("Description", out Description);
+			rawObject.TryGetIntegerField("Version", out Version);
+			rawObject.TryGetStringField("VersionName", out VersionName);
+			rawObject.TryGetStringField("FriendlyName", out FriendlyName);
+			rawObject.TryGetStringField("Description", out Description);
 
-			if (!RawObject.TryGetStringField("Category", out Category))
+			if (!rawObject.TryGetStringField("Category", out Category))
 			{
 				// Category used to be called CategoryPath in .uplugin files
-				RawObject.TryGetStringField("CategoryPath", out Category);
+				rawObject.TryGetStringField("CategoryPath", out Category);
 			}
 
 			// Due to a difference in command line parsing between Windows and Mac, we shipped a few Mac samples containing
@@ -341,18 +341,18 @@ namespace UnrealBuildTool
 				Category = Category.Substring(1, Category.Length - 2);
 			}
 
-			RawObject.TryGetStringField("CreatedBy", out CreatedBy);
-			RawObject.TryGetStringField("CreatedByURL", out CreatedByURL);
-			RawObject.TryGetStringField("DocsURL", out DocsURL);
-			RawObject.TryGetStringField("MarketplaceURL", out MarketplaceURL);
-			RawObject.TryGetStringField("SupportURL", out SupportURL);
-			RawObject.TryGetStringField("EngineVersion", out EngineVersion);
-			RawObject.TryGetStringField("DeprecatedEngineVersion", out DeprecatedEngineVersion);
-			RawObject.TryGetStringArrayField("SupportedPrograms", out SupportedPrograms);
-			RawObject.TryGetBoolField("bIsPluginExtension", out IsPluginExtension);
+			rawObject.TryGetStringField("CreatedBy", out CreatedBy);
+			rawObject.TryGetStringField("CreatedByURL", out CreatedByURL);
+			rawObject.TryGetStringField("DocsURL", out DocsURL);
+			rawObject.TryGetStringField("MarketplaceURL", out MarketplaceURL);
+			rawObject.TryGetStringField("SupportURL", out SupportURL);
+			rawObject.TryGetStringField("EngineVersion", out EngineVersion);
+			rawObject.TryGetStringField("DeprecatedEngineVersion", out DeprecatedEngineVersion);
+			rawObject.TryGetStringArrayField("SupportedPrograms", out SupportedPrograms);
+			rawObject.TryGetBoolField("bIsPluginExtension", out IsPluginExtension);
 
 			string[]? supportedTargetPlatformNames;
-			if (RawObject.TryGetStringArrayField("SupportedTargetPlatforms", out supportedTargetPlatformNames))
+			if (rawObject.TryGetStringArrayField("SupportedTargetPlatforms", out supportedTargetPlatformNames))
 			{
 				SupportedTargetPlatforms = [];
 				foreach (string targetPlatformName in supportedTargetPlatformNames)
@@ -362,148 +362,148 @@ namespace UnrealBuildTool
 					{
 						SupportedTargetPlatforms.Add(platform);
 					}
-					else if ( !IsAllowableMissingPlatform(targetPlatformName, PluginPath.Directory) )
+					else if ( !IsAllowableMissingPlatform(targetPlatformName, pluginPath.Directory) )
 					{
-						Log.TraceWarningTask(PluginPath, $"Unknown platform {targetPlatformName} listed in plugin with FriendlyName \"{FriendlyName}\"");
+						Log.TraceWarningTask(pluginPath, $"Unknown platform {targetPlatformName} listed in plugin with FriendlyName \"{FriendlyName}\"");
 					}
 				}
 			}
 
 			JsonObject[]? modulesArray;
-			if (RawObject.TryGetObjectArrayField("Modules", out modulesArray))
+			if (rawObject.TryGetObjectArrayField("Modules", out modulesArray))
 			{
-				Modules = [.. Array.ConvertAll(modulesArray, x => ModuleDescriptor.FromJsonObject(x, PluginPath))];
+				Modules = [.. Array.ConvertAll(modulesArray, x => ModuleDescriptor.FromJsonObject(x, pluginPath))];
 			}
 
 			JsonObject[]? localizationTargetsArray;
-			if (RawObject.TryGetObjectArrayField("LocalizationTargets", out localizationTargetsArray))
+			if (rawObject.TryGetObjectArrayField("LocalizationTargets", out localizationTargetsArray))
 			{
 				LocalizationTargets = Array.ConvertAll(localizationTargetsArray, x => LocalizationTargetDescriptor.FromJsonObject(x));
 			}
 
-			RawObject.TryGetStringField("VersePath", out VersePath);
+			rawObject.TryGetStringField("VersePath", out VersePath);
 
 			VerseScope pluginVerseScope;
-			if (RawObject.TryGetEnumField<VerseScope>("VerseScope", out pluginVerseScope))
+			if (rawObject.TryGetEnumField<VerseScope>("VerseScope", out pluginVerseScope))
 			{
 				VerseScope = pluginVerseScope;
 			}
 
 			uint pluginVerseVersion;
-			if (RawObject.TryGetUnsignedIntegerField("VerseVersion", out pluginVerseVersion))
+			if (rawObject.TryGetUnsignedIntegerField("VerseVersion", out pluginVerseVersion))
 			{
 				VerseVersion = pluginVerseVersion;
 			}
 
 			bool pluginEnableVerseAssetReflection;
-			if (RawObject.TryGetBoolField("EnableVerseAssetReflection", out pluginEnableVerseAssetReflection))
+			if (rawObject.TryGetBoolField("EnableVerseAssetReflection", out pluginEnableVerseAssetReflection))
 			{
 				EnableVerseAssetReflection = pluginEnableVerseAssetReflection;
 			}
 
 			bool pluginEnableSceneGraph;
-			if (RawObject.TryGetBoolField("EnableSceneGraph", out pluginEnableSceneGraph))
+			if (rawObject.TryGetBoolField("EnableSceneGraph", out pluginEnableSceneGraph))
 			{
 				EnableSceneGraph = pluginEnableSceneGraph;
 			}
 
 			bool pluginEnableSceneGraphAnimation;
-			if (RawObject.TryGetBoolField("EnableSceneGraphAnimation", out pluginEnableSceneGraphAnimation))
+			if (rawObject.TryGetBoolField("EnableSceneGraphAnimation", out pluginEnableSceneGraphAnimation))
 			{
 				EnableSceneGraphAnimation = pluginEnableSceneGraphAnimation;
 			}
 
 			bool pluginEnableVerseAssetRedirectorReflection;
-			if (RawObject.TryGetBoolField("EnableVerseAssetRedirectorReflection", out pluginEnableVerseAssetRedirectorReflection))
+			if (rawObject.TryGetBoolField("EnableVerseAssetRedirectorReflection", out pluginEnableVerseAssetRedirectorReflection))
 			{
 				EnableVerseAssetRedirectorReflection = pluginEnableVerseAssetRedirectorReflection;
 			}
 
 			VerseAssetAccessSpecifier pluginAssetAccessSpecifier;
-			if (RawObject.TryGetEnumField<VerseAssetAccessSpecifier>("DefaultVerseAssetAccessSpecifier", out pluginAssetAccessSpecifier))
+			if (rawObject.TryGetEnumField<VerseAssetAccessSpecifier>("DefaultVerseAssetAccessSpecifier", out pluginAssetAccessSpecifier))
 			{
 				DefaultVerseAssetAccessSpecifier = pluginAssetAccessSpecifier;
 			}
 
 			bool enabledByDefaultValue;
-			if (RawObject.TryGetBoolField("EnabledByDefault", out enabledByDefaultValue))
+			if (rawObject.TryGetBoolField("EnabledByDefault", out enabledByDefaultValue))
 			{
 				EnabledByDefault = enabledByDefaultValue;
 			}
 
-			RawObject.TryGetBoolField("CanContainContent", out CanContainContent);
-			RawObject.TryGetBoolField("CanContainVerse", out CanContainVerse);
-			RawObject.TryGetBoolField("IsBetaVersion", out IsBetaVersion);
-			RawObject.TryGetBoolField("IsExperimentalVersion", out IsExperimentalVersion);
-			RawObject.TryGetBoolField("Installed", out Installed);
+			rawObject.TryGetBoolField("CanContainContent", out CanContainContent);
+			rawObject.TryGetBoolField("CanContainVerse", out CanContainVerse);
+			rawObject.TryGetBoolField("IsBetaVersion", out IsBetaVersion);
+			rawObject.TryGetBoolField("IsExperimentalVersion", out IsExperimentalVersion);
+			rawObject.TryGetBoolField("Installed", out Installed);
 
 			bool canBeUsedWithUnrealHeaderTool;
-			if (RawObject.TryGetBoolField("CanBeUsedWithUnrealHeaderTool", out canBeUsedWithUnrealHeaderTool) && canBeUsedWithUnrealHeaderTool)
+			if (rawObject.TryGetBoolField("CanBeUsedWithUnrealHeaderTool", out canBeUsedWithUnrealHeaderTool) && canBeUsedWithUnrealHeaderTool)
 			{
 				Array.Resize(ref SupportedPrograms, (SupportedPrograms == null) ? 1 : SupportedPrograms.Length + 1);
 				SupportedPrograms[^1] = "UnrealHeaderTool";
 			}
 
-			RawObject.TryGetBoolField("RequiresBuildPlatform", out RequiresBuildPlatform);
-			RawObject.TryGetBoolField("Sealed", out IsSealed);
-			RawObject.TryGetBoolField("NoCode", out NoCode);
-			RawObject.TryGetBoolField("MergeModules", out MergeModules);
-			RawObject.TryGetBoolField("NoGameFeatureContent", out NoGameFeatureContent);
-			RawObject.TryGetBoolField("ExplicitlyLoaded", out ExplicitlyLoaded);
-			RawObject.TryGetBoolField("TestPlugin", out TestPlugin);
-			RawObject.TryGetBoolField("HasExplicitPlatforms", out HasExplicitPlatforms);
+			rawObject.TryGetBoolField("RequiresBuildPlatform", out RequiresBuildPlatform);
+			rawObject.TryGetBoolField("Sealed", out IsSealed);
+			rawObject.TryGetBoolField("NoCode", out NoCode);
+			rawObject.TryGetBoolField("MergeModules", out MergeModules);
+			rawObject.TryGetBoolField("NoGameFeatureContent", out NoGameFeatureContent);
+			rawObject.TryGetBoolField("ExplicitlyLoaded", out ExplicitlyLoaded);
+			rawObject.TryGetBoolField("TestPlugin", out TestPlugin);
+			rawObject.TryGetBoolField("HasExplicitPlatforms", out HasExplicitPlatforms);
 
-			CustomBuildSteps.TryRead(RawObject, "PreCleanSteps", out PreCleanSteps);
-			CustomBuildSteps.TryRead(RawObject, "PostCleanSteps", out PostCleanSteps);
-			CustomBuildSteps.TryRead(RawObject, "PreBuildSteps", out PreBuildSteps);
-			CustomBuildSteps.TryRead(RawObject, "PostBuildSteps", out PostBuildSteps);
+			CustomBuildSteps.TryRead(rawObject, "PreCleanSteps", out PreCleanSteps);
+			CustomBuildSteps.TryRead(rawObject, "PostCleanSteps", out PostCleanSteps);
+			CustomBuildSteps.TryRead(rawObject, "PreBuildSteps", out PreBuildSteps);
+			CustomBuildSteps.TryRead(rawObject, "PostBuildSteps", out PostBuildSteps);
 
 			JsonObject[]? pluginsArray;
-			if (RawObject.TryGetObjectArrayField("Plugins", out pluginsArray))
+			if (rawObject.TryGetObjectArrayField("Plugins", out pluginsArray))
 			{
 				Plugins = [.. Array.ConvertAll(pluginsArray, x => PluginReferenceDescriptor.FromJsonObject(x))];
 			}
 
 			JsonObject[]? disallowedPluginsArray;
-			if (RawObject.TryGetObjectArrayField("DisallowedPlugins", out disallowedPluginsArray))
+			if (rawObject.TryGetObjectArrayField("DisallowedPlugins", out disallowedPluginsArray))
 			{
 				DisallowedPlugins = Array.ConvertAll(disallowedPluginsArray, x => x.GetStringField("Name"));
 			}
 			else
 			{
 				// Backwards compatibility still check for a simple array.
-				RawObject.TryGetStringArrayField("DisallowedPlugins", out DisallowedPlugins);
+				rawObject.TryGetStringArrayField("DisallowedPlugins", out DisallowedPlugins);
 			}
 		}
 
 		/// <summary>
 		/// Creates a plugin descriptor from a file on disk preserving all custom fields in the file.
 		/// </summary>
-		/// <param name="FileName">The filename to read</param>
+		/// <param name="fileName">The filename to read</param>
 		/// <returns>New plugin descriptor</returns>
-		public static PluginDescriptor FromFile(FileReference FileName)
+		public static PluginDescriptor FromFile(FileReference fileName)
 		{
 			try
 			{
-				JsonObject rawObject = JsonObject.Read(FileName);
+				JsonObject rawObject = JsonObject.Read(fileName);
 
-				PluginDescriptor descriptor = new(rawObject, FileName);
-				descriptor.Validate(FileName);
+				PluginDescriptor descriptor = new(rawObject, fileName);
+				descriptor.Validate(fileName);
 				return descriptor;
 			}
 			catch (JsonException ex)
 			{
-				throw new JsonException($"{ex.Message} (in {FileName})", FileName.FullName, ex.LineNumber, ex.BytePositionInLine, ex);
+				throw new JsonException($"{ex.Message} (in {fileName})", fileName.FullName, ex.LineNumber, ex.BytePositionInLine, ex);
 			}
 		}
 
 		/// <summary>
 		/// Saves the descriptor to disk. This only saves the default fields in a .uplugin and does not account for cusotm fields.
 		/// </summary>
-		/// <param name="FileName">The filename to write to</param>
-		public void Save(string FileName)
+		/// <param name="fileName">The filename to write to</param>
+		public void Save(string fileName)
 		{
-			using (JsonWriter writer = new(FileName))
+			using (JsonWriter writer = new(fileName))
 			{
 				writer.WriteObjectStart();
 				Write(writer);
@@ -526,151 +526,151 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Writes the plugin descriptor to an existing Json writer
 		/// </summary>
-		/// <param name="Writer">The writer to receive plugin data</param>
-		public void Write(JsonWriter Writer)
+		/// <param name="writer">The writer to receive plugin data</param>
+		public void Write(JsonWriter writer)
 		{
-			Writer.WriteValue("FileVersion", (int)ProjectDescriptorVersion.Latest);
-			Writer.WriteValue("Version", Version);
-			Writer.WriteValue("VersionName", VersionName);
-			Writer.WriteValue("FriendlyName", FriendlyName);
-			Writer.WriteValue("Description", Description);
-			Writer.WriteValue("Category", Category);
-			Writer.WriteValue("CreatedBy", CreatedBy);
-			Writer.WriteValue("CreatedByURL", CreatedByURL);
-			Writer.WriteValue("DocsURL", DocsURL);
-			Writer.WriteValue("MarketplaceURL", MarketplaceURL);
-			Writer.WriteValue("SupportURL", SupportURL);
+			writer.WriteValue("FileVersion", (int)ProjectDescriptorVersion.Latest);
+			writer.WriteValue("Version", Version);
+			writer.WriteValue("VersionName", VersionName);
+			writer.WriteValue("FriendlyName", FriendlyName);
+			writer.WriteValue("Description", Description);
+			writer.WriteValue("Category", Category);
+			writer.WriteValue("CreatedBy", CreatedBy);
+			writer.WriteValue("CreatedByURL", CreatedByURL);
+			writer.WriteValue("DocsURL", DocsURL);
+			writer.WriteValue("MarketplaceURL", MarketplaceURL);
+			writer.WriteValue("SupportURL", SupportURL);
 			if (!String.IsNullOrEmpty(EngineVersion))
 			{
-				Writer.WriteValue("EngineVersion", EngineVersion);
+				writer.WriteValue("EngineVersion", EngineVersion);
 			}
 			if (!String.IsNullOrEmpty(DeprecatedEngineVersion))
 			{
-				Writer.WriteValue("DeprecatedEngineVersion", DeprecatedEngineVersion);
+				writer.WriteValue("DeprecatedEngineVersion", DeprecatedEngineVersion);
 			}
 			if (!String.IsNullOrEmpty(VersePath))
 			{
-				Writer.WriteValue("VersePath", VersePath);
+				writer.WriteValue("VersePath", VersePath);
 			}
 			if (VerseScope != VerseScope.PublicUser)
 			{
-				Writer.WriteValue("VerseScope", VerseScope.ToString());
+				writer.WriteValue("VerseScope", VerseScope.ToString());
 			}
 			if (VerseVersion.HasValue)
 			{
-				Writer.WriteValue("VerseVersion", VerseVersion.Value);
+				writer.WriteValue("VerseVersion", VerseVersion.Value);
 			}
 			if (EnableSceneGraph == true)
 			{
-				Writer.WriteValue("EnableSceneGraph", true);
+				writer.WriteValue("EnableSceneGraph", true);
 			}
 			if (EnableSceneGraphAnimation == true)
 			{
-				Writer.WriteValue("EnableSceneGraphAnimation", true);
+				writer.WriteValue("EnableSceneGraphAnimation", true);
 			}
 			if (EnableVerseAssetReflection == true)
 			{
-				Writer.WriteValue("EnableVerseAssetReflection", true);
+				writer.WriteValue("EnableVerseAssetReflection", true);
 			}
 			if (EnabledByDefault.HasValue)
 			{
-				Writer.WriteValue("EnabledByDefault", EnabledByDefault.Value);
+				writer.WriteValue("EnabledByDefault", EnabledByDefault.Value);
 			}
-			Writer.WriteValue("CanContainContent", CanContainContent);
+			writer.WriteValue("CanContainContent", CanContainContent);
 			if (CanContainVerse)
 			{
-				Writer.WriteValue("CanContainVerse", CanContainVerse);
+				writer.WriteValue("CanContainVerse", CanContainVerse);
 			}
 			if (IsBetaVersion)
 			{
-				Writer.WriteValue("IsBetaVersion", IsBetaVersion);
+				writer.WriteValue("IsBetaVersion", IsBetaVersion);
 			}
 			if (IsExperimentalVersion)
 			{
-				Writer.WriteValue("IsExperimentalVersion", IsExperimentalVersion);
+				writer.WriteValue("IsExperimentalVersion", IsExperimentalVersion);
 			}
 			if (Installed)
 			{
-				Writer.WriteValue("Installed", Installed);
+				writer.WriteValue("Installed", Installed);
 			}
 
 			if (RequiresBuildPlatform)
 			{
-				Writer.WriteValue("RequiresBuildPlatform", RequiresBuildPlatform);
+				writer.WriteValue("RequiresBuildPlatform", RequiresBuildPlatform);
 			}
 
 			if (IsSealed)
 			{
-				Writer.WriteValue("Sealed", IsSealed);
+				writer.WriteValue("Sealed", IsSealed);
 			}
 
 			if (NoCode)
 			{
-				Writer.WriteValue("NoCode", NoCode);
+				writer.WriteValue("NoCode", NoCode);
 			}
 
 			if (MergeModules)
 			{
-				Writer.WriteValue("MergeModules", MergeModules);
+				writer.WriteValue("MergeModules", MergeModules);
 			}
 
 			if (NoGameFeatureContent)
 			{
-				Writer.WriteValue("NoGameFeatureContent", NoGameFeatureContent);
+				writer.WriteValue("NoGameFeatureContent", NoGameFeatureContent);
 			}
 
 			if (ExplicitlyLoaded)
 			{
-				Writer.WriteValue("ExplicitlyLoaded", ExplicitlyLoaded);
+				writer.WriteValue("ExplicitlyLoaded", ExplicitlyLoaded);
 			}
 
 			if (TestPlugin)
 			{
-				Writer.WriteValue("TestPlugin", TestPlugin);
+				writer.WriteValue("TestPlugin", TestPlugin);
 			}
 
 			if (HasExplicitPlatforms)
 			{
-				Writer.WriteValue("HasExplicitPlatforms", HasExplicitPlatforms);
+				writer.WriteValue("HasExplicitPlatforms", HasExplicitPlatforms);
 			}
 
 			if (SupportedTargetPlatforms != null && SupportedTargetPlatforms.Count > 0)
 			{
-				Writer.WriteStringArrayField("SupportedTargetPlatforms", [.. SupportedTargetPlatforms.Select<UnrealTargetPlatform, string>(x => x.ToString())]);
+				writer.WriteStringArrayField("SupportedTargetPlatforms", [.. SupportedTargetPlatforms.Select<UnrealTargetPlatform, string>(x => x.ToString())]);
 			}
 
 			if (SupportedPrograms != null && SupportedPrograms.Length > 0)
 			{
-				Writer.WriteStringArrayField("SupportedPrograms", SupportedPrograms);
+				writer.WriteStringArrayField("SupportedPrograms", SupportedPrograms);
 			}
 			if (IsPluginExtension)
 			{
-				Writer.WriteValue("bIsPluginExtension", IsPluginExtension);
+				writer.WriteValue("bIsPluginExtension", IsPluginExtension);
 			}
 
 			if (Modules != null && Modules.Count > 0)
 			{
-				ModuleDescriptor.WriteArray(Writer, "Modules", [.. Modules]);
+				ModuleDescriptor.WriteArray(writer, "Modules", [.. Modules]);
 			}
 
-			LocalizationTargetDescriptor.WriteArray(Writer, "LocalizationTargets", LocalizationTargets);
+			LocalizationTargetDescriptor.WriteArray(writer, "LocalizationTargets", LocalizationTargets);
 
-			PreCleanSteps?.Write(Writer, "PreCleanSteps");
+			PreCleanSteps?.Write(writer, "PreCleanSteps");
 
-			PostCleanSteps?.Write(Writer, "PostCleanSteps");
+			PostCleanSteps?.Write(writer, "PostCleanSteps");
 
-			PreBuildSteps?.Write(Writer, "PreBuildSteps");
+			PreBuildSteps?.Write(writer, "PreBuildSteps");
 
-			PostBuildSteps?.Write(Writer, "PostBuildSteps");
+			PostBuildSteps?.Write(writer, "PostBuildSteps");
 
 			if (Plugins != null && Plugins.Count > 0)
 			{
-				PluginReferenceDescriptor.WriteArray(Writer, "Plugins", [.. Plugins]);
+				PluginReferenceDescriptor.WriteArray(writer, "Plugins", [.. Plugins]);
 			}
 
 			if (DisallowedPlugins != null && DisallowedPlugins.Length > 0)
 			{
-				Writer.WriteStringArrayField("DisallowedPlugins", DisallowedPlugins);
+				writer.WriteStringArrayField("DisallowedPlugins", DisallowedPlugins);
 			}
 		}
 
@@ -825,14 +825,14 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Produces any warnings and errors for the plugin descriptor
 		/// </summary>
-		/// <param name="FileName">File containing the plugin</param>
-		public void Validate(FileReference FileName)
+		/// <param name="fileName">File containing the plugin</param>
+		public void Validate(FileReference fileName)
 		{
 			if (Modules != null)
 			{
 				foreach (ModuleDescriptor module in Modules)
 				{
-					module.Validate(FileName);
+					module.Validate(fileName);
 				}
 
 				if (IsPluginExtension)
@@ -843,7 +843,7 @@ namespace UnrealBuildTool
 						{
 							// The order that child plugins are merged into the parent is undefined - there is no hierarchy. Only the PlatformAllowList and PlatformDenyList are currently merged into the parent
 							// Having an explicity-empty list here suggests someone is trying to create a hierarchy and may get caught out if their module declaration also includes TargetAllowList, ProgramAllowList etc. as these properties will be ignored
-							Log.TraceWarningOnce(FileName, $"Plugin extensions should not declare HasExplicitPlatforms with an empty PlatformAllowList. (module {childModule.Name})");
+							Log.TraceWarningOnce(fileName, $"Plugin extensions should not declare HasExplicitPlatforms with an empty PlatformAllowList. (module {childModule.Name})");
 						}
 					}
 				}
@@ -853,17 +853,17 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Determines if this reference enables the plugin for a given platform
 		/// </summary>
-		/// <param name="Platform">The platform to check</param>
+		/// <param name="platform">The platform to check</param>
 		/// <returns>True if the plugin should be enabled</returns>
-		public bool SupportsTargetPlatform(UnrealTargetPlatform Platform)
+		public bool SupportsTargetPlatform(UnrealTargetPlatform platform)
 		{
 			if (HasExplicitPlatforms)
 			{
-				return SupportedTargetPlatforms != null && SupportedTargetPlatforms.Contains(Platform);
+				return SupportedTargetPlatforms != null && SupportedTargetPlatforms.Contains(platform);
 			}
 			else
 			{
-				return SupportedTargetPlatforms == null || SupportedTargetPlatforms.Count == 0 || SupportedTargetPlatforms.Contains(Platform);
+				return SupportedTargetPlatforms == null || SupportedTargetPlatforms.Count == 0 || SupportedTargetPlatforms.Contains(platform);
 			}
 		}
 
@@ -906,18 +906,18 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Determines whether the given plugin module is part of the current build.
 		/// </summary>
-		/// <param name="Name">The name of the module</param>
-		/// <param name="Platform">The platform being compiled for</param>
-		/// <param name="Configuration">The target configuration being compiled for</param>
-		/// <param name="TargetName">Name of the target being built</param>
-		/// <param name="TargetType">The type of the target being compiled</param>
-		/// <param name="bBuildDeveloperTools">Whether the configuration includes developer tools (typically UEBuildConfiguration.bBuildDeveloperTools for UBT callers)</param>
-		/// <param name="bBuildRequiresCookedData">Whether the configuration requires cooked content (typically UEBuildConfiguration.bBuildRequiresCookedData for UBT callers)</param>
-		/// <param name="Architectures">The architectures being built</param>
+		/// <param name="name">The name of the module</param>
+		/// <param name="platform">The platform being compiled for</param>
+		/// <param name="configuration">The target configuration being compiled for</param>
+		/// <param name="targetName">Name of the target being built</param>
+		/// <param name="targetType">The type of the target being compiled</param>
+		/// <param name="buildDeveloperTools">Whether the configuration includes developer tools (typically UEBuildConfiguration.bBuildDeveloperTools for UBT callers)</param>
+		/// <param name="buildRequiresCookedData">Whether the configuration requires cooked content (typically UEBuildConfiguration.bBuildRequiresCookedData for UBT callers)</param>
+		/// <param name="architectures">The architectures being built</param>
 		/// <param name="invalidReason">Out parameter, reason why this plugin module is invalid</param>
-		public bool IsModuleCompiledInConfiguration(string Name, UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration, string TargetName, TargetType TargetType, bool bBuildDeveloperTools, bool bBuildRequiresCookedData, UnrealArchitectures? Architectures, [NotNullWhen(false)] out string? invalidReason)
+		public bool IsModuleCompiledInConfiguration(string name, UnrealTargetPlatform platform, UnrealTargetConfiguration configuration, string targetName, TargetType targetType, bool buildDeveloperTools, bool buildRequiresCookedData, UnrealArchitectures? architectures, [NotNullWhen(false)] out string? invalidReason)
 		{
-			IEnumerable<ModuleDescriptor>? descriptors = Modules?.Where(x => x.Name == Name);
+			IEnumerable<ModuleDescriptor>? descriptors = Modules?.Where(x => x.Name == name);
 			if (descriptors == null)
 			{
 				invalidReason = null;
@@ -928,7 +928,7 @@ namespace UnrealBuildTool
 
 			foreach (ModuleDescriptor moduleInfo in descriptors)
 			{
-				if (!moduleInfo.IsCompiledInConfiguration(Platform, Configuration, TargetName, TargetType, bBuildDeveloperTools, bBuildRequiresCookedData, Architectures, out string? moduleInvalidReason))
+				if (!moduleInfo.IsCompiledInConfiguration(platform, configuration, targetName, targetType, buildDeveloperTools, buildRequiresCookedData, architectures, out string? moduleInvalidReason))
 				{
 					invalidReasons.Add(moduleInvalidReason);
 				}

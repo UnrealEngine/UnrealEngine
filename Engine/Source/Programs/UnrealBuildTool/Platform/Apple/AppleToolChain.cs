@@ -1188,7 +1188,7 @@ namespace UnrealBuildTool
 					};
 
 					// if first pass succeeded, return 0, otherwise return whatever the exit code is
-					int exitCode = Utils.RunLocalProcess(localProcess, bProvideEmptyStandardInput: true);
+					int exitCode = Utils.RunLocalProcess(localProcess, provideEmptyStandardInput: true);
 					if (exitCode == 0 || pass > 0)
 					{
 						return exitCode;
@@ -1339,7 +1339,7 @@ namespace UnrealBuildTool
 			}
 
 			int exitCode = AppleExports.BuildWithStubXcodeProject(target.ProjectFile, target.Platform, target.Architectures, target.Configuration, target.TargetName,
-				AppleExports.XcodeBuildMode.PostBuildSync, logger, extraOptions, bForceDummySigning: useDummySigning);
+				AppleExports.XcodeBuildMode.PostBuildSync, logger, extraOptions, forceDummySigning: useDummySigning);
 
 			// restore the keychain as soon as possible
 			if (useLegacyStubSigning)

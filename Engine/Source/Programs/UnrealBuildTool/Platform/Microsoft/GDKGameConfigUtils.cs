@@ -68,24 +68,24 @@ namespace UnrealBuildTool.GDK
 		/// <summary>
 		/// Create a manifest based on a given package full name. e.g. "GameName_1.0.0.0_neutral__z844xmwvfmpty"
 		/// </summary>
-		public GDKGameConfigInfo(string InPackageFullName) : this()
+		public GDKGameConfigInfo(string inPackageFullName) : this()
 		{
-			if (!SetFromPackageFullName(InPackageFullName))
+			if (!SetFromPackageFullName(inPackageFullName))
 			{
-				throw new Exception($"Invalid Package Full Name : {InPackageFullName}");
+				throw new Exception($"Invalid Package Full Name : {inPackageFullName}");
 			}
 		}
 
 		/// <summary>
 		/// Create a manifest identity from the given manifest file
 		/// </summary>
-		public GDKGameConfigInfo(FileReference ManifestFile) : this()
+		public GDKGameConfigInfo(FileReference manifestFile) : this()
 		{
 			try
 			{
 				// read the Identity
 				XmlDocument xmlDoc = new();
-				xmlDoc.Load(ManifestFile.FullName);
+				xmlDoc.Load(manifestFile.FullName);
 				XmlNodeList identityNodes = xmlDoc.GetElementsByTagName("Identity");
 				if (identityNodes.Count == 1)
 				{
@@ -94,7 +94,7 @@ namespace UnrealBuildTool.GDK
 				}
 				else
 				{
-					throw new Exception($"Found more than one Identity node in manifest {ManifestFile.FullName}");
+					throw new Exception($"Found more than one Identity node in manifest {manifestFile.FullName}");
 				}
 
 				// read the executables (NB. MicrosoftGame.config only... old AppXManifest.xml uses "Applications")
@@ -118,7 +118,7 @@ namespace UnrealBuildTool.GDK
 			}
 			catch
 			{
-				throw new Exception($"Unable to parse Xml manifest {ManifestFile.FullName}");
+				throw new Exception($"Unable to parse Xml manifest {manifestFile.FullName}");
 			}
 		}
 
@@ -206,11 +206,11 @@ namespace UnrealBuildTool.GDK
 		/// Look up the relative path to the given executable, if it is mentioned
 		/// </summary>
 		/// <returns></returns>
-		public string? GetExecutableRelativePath(string ExecutableName)
+		public string? GetExecutableRelativePath(string executableName)
 		{
 			if (IdToExecuatable != null)
 			{
-				string executableFileName = Path.GetFileName(ExecutableName);
+				string executableFileName = Path.GetFileName(executableName);
 				foreach (KeyValuePair<string, string> pair in IdToExecuatable)
 				{
 					if (Path.GetFileName(pair.Value).Equals(executableFileName, StringComparison.OrdinalIgnoreCase))
@@ -226,11 +226,11 @@ namespace UnrealBuildTool.GDK
 		/// <summary>
 		/// Returns the AUMID for the given manifest and executable file name. e.g. GameName_z844xmwvfmpty!AppGameNameDevelopment
 		/// </summary>
-		public string? GetAUMIDForExecutable(string ExecutableName)
+		public string? GetAUMIDForExecutable(string executableName)
 		{
 			if (IdToExecuatable != null)
 			{
-				string executableFileName = Path.GetFileName(ExecutableName);
+				string executableFileName = Path.GetFileName(executableName);
 				foreach (KeyValuePair<string, string> pair in IdToExecuatable)
 				{
 					if (Path.GetFileName(pair.Value).Equals(executableFileName, StringComparison.OrdinalIgnoreCase))
@@ -246,11 +246,11 @@ namespace UnrealBuildTool.GDK
 		/// <summary>
 		/// Returns the AUMID that matches the given configuration
 		/// </summary>
-		public string GetAUMIDForConfiguration(UnrealTargetConfiguration Configuration)
+		public string GetAUMIDForConfiguration(UnrealTargetConfiguration configuration)
 		{
 			if (IdToExecuatable != null && AUMIDs != null)
 			{
-				return GetAUMIDForConfiguration(AUMIDs, Configuration);
+				return GetAUMIDForConfiguration(AUMIDs, configuration);
 			}
 			else
 			{
@@ -261,7 +261,7 @@ namespace UnrealBuildTool.GDK
 		/// <summary>
 		/// Returns the executable that matches the given configuration
 		/// </summary>
-		public string GetExecutableForConfiguration(UnrealTargetConfiguration Configuration)
+		public string GetExecutableForConfiguration(UnrealTargetConfiguration configuration)
 		{
 			if (IdToExecuatable == null)
 			{
@@ -272,7 +272,7 @@ namespace UnrealBuildTool.GDK
 				throw new Exception("no executables");
 			}
 
-			string? executable = IdToExecuatable.Values.FirstOrDefault(x => x.EndsWith(Configuration.ToString(), StringComparison.Ordinal));
+			string? executable = IdToExecuatable.Values.FirstOrDefault(x => x.EndsWith(configuration.ToString(), StringComparison.Ordinal));
 			// fall back to any executable not tagged as Dev/Test/Shipping
 			executable ??= IdToExecuatable.Values.FirstOrDefault(x =>
 				!x.EndsWith(@"Development", StringComparison.Ordinal) &&
@@ -281,7 +281,7 @@ namespace UnrealBuildTool.GDK
 
 			if (executable == null)
 			{
-				throw new Exception($"Unable to find executable for configuration {Configuration} from {String.Join(',', IdToExecuatable.Values)}");
+				throw new Exception($"Unable to find executable for configuration {configuration} from {String.Join(',', IdToExecuatable.Values)}");
 			}
 
 			return executable!;
@@ -290,14 +290,14 @@ namespace UnrealBuildTool.GDK
 		/// <summary>
 		/// Returns the executable that matches the given AUMID
 		/// </summary>
-		public string? GetExecutableForAUMID(string AUMID)
+		public string? GetExecutableForAUMID(string aumid)
 		{
 			if (IdToExecuatable != null)
 			{
 				foreach (KeyValuePair<string, string> pair in IdToExecuatable)
 				{
 					string thisAUMID = $"{PackageFamilyName}!{pair.Key}";
-					if (AUMID.Equals(thisAUMID, StringComparison.OrdinalIgnoreCase))
+					if (aumid.Equals(thisAUMID, StringComparison.OrdinalIgnoreCase))
 					{
 						return pair.Value;
 					}
@@ -320,9 +320,9 @@ namespace UnrealBuildTool.GDK
 		/// <summary>
 		/// Converts a human-readable Publisher Name into the Publisher Id used by MS app manifests
 		/// </summary>
-		public static string EncodePublisherNameForPackageName(string PublisherName)
+		public static string EncodePublisherNameForPackageName(string publisherName)
 		{
-			byte[] publisherBytes = Encoding.Unicode.GetBytes(PublisherName);
+			byte[] publisherBytes = Encoding.Unicode.GetBytes(publisherName);
 			byte[] publisherBytesHash = System.Security.Cryptography.SHA256.HashData(publisherBytes);
 
 			byte[] firstBytes = new byte[8];
@@ -390,35 +390,35 @@ namespace UnrealBuildTool.GDK
 		/// <summary>
 		/// Returns the full package name from the given manifest. e.g.  GameName_1.0.0.0_neutral__z844xmwvfmpty
 		/// </summary>
-		public static string GetPackageFullNameFromManifest(string PathToManifest)
+		public static string GetPackageFullNameFromManifest(string pathToManifest)
 		{
-			GDKGameConfigInfo manifest = new(new FileReference(PathToManifest));
+			GDKGameConfigInfo manifest = new(new FileReference(pathToManifest));
 			return manifest.PackageFullName;
 		}
 
 		/// <summary>
 		/// Returns the package family name from the given manifest. e.g. GameName_z844xmwvfmpty
 		/// </summary>
-		public static string GetPackageFamilyNameFromManifest(string PathToManifest)
+		public static string GetPackageFamilyNameFromManifest(string pathToManifest)
 		{
-			GDKGameConfigInfo manifest = new(new FileReference(PathToManifest));
+			GDKGameConfigInfo manifest = new(new FileReference(pathToManifest));
 			return manifest.PackageFamilyName;
 		}
 
 		/// <summary>
 		/// Returns the AUMID for the given manifest and executable file name. e.g. GameName_z844xmwvfmpty!AppGameNameDevelopment
 		/// </summary>
-		public static string GetAUMIDFromManifest(string PathToManifest, string ExecutableName, string? AlternativeExecutableName = null)
+		public static string GetAUMIDFromManifest(string pathToManifest, string executableName, string? alternativeExecutableName = null)
 		{
-			GDKGameConfigInfo manifest = new(new FileReference(PathToManifest));
-			string? aumid = manifest.GetAUMIDForExecutable(ExecutableName);
-			if (aumid == null && AlternativeExecutableName != null)
+			GDKGameConfigInfo manifest = new(new FileReference(pathToManifest));
+			string? aumid = manifest.GetAUMIDForExecutable(executableName);
+			if (aumid == null && alternativeExecutableName != null)
 			{
-				aumid = manifest.GetAUMIDForExecutable(AlternativeExecutableName);
+				aumid = manifest.GetAUMIDForExecutable(alternativeExecutableName);
 			}
 			if (aumid == null)
 			{
-				throw new Exception($"Unable to find AUMID for Executable {ExecutableName} {AlternativeExecutableName ?? ""} in manifest {PathToManifest}");
+				throw new Exception($"Unable to find AUMID for Executable {executableName} {alternativeExecutableName ?? ""} in manifest {pathToManifest}");
 			}
 
 			return aumid;
@@ -427,23 +427,23 @@ namespace UnrealBuildTool.GDK
 		/// <summary>
 		/// Returns the AUMID that matches the given configuration from a list of AUMIDs
 		/// </summary>
-		public static string GetAUMIDForConfiguration(IEnumerable<string> AUMIDs, UnrealTargetConfiguration Configuration)
+		public static string GetAUMIDForConfiguration(IEnumerable<string> aumids, UnrealTargetConfiguration configuration)
 		{
-			if (!AUMIDs.Any())
+			if (!aumids.Any())
 			{
 				throw new Exception("No AUMIDs");
 			}
 
-			string? aumid = AUMIDs.FirstOrDefault(a => a.EndsWith(Configuration.ToString(), StringComparison.Ordinal));
+			string? aumid = aumids.FirstOrDefault(a => a.EndsWith(configuration.ToString(), StringComparison.Ordinal));
 			// fall back on any AUMIDs that are not tagged as Dev/Test/shipping
-			aumid ??= AUMIDs.FirstOrDefault(a =>
+			aumid ??= aumids.FirstOrDefault(a =>
 				!a.EndsWith(@"Development", StringComparison.Ordinal) &&
 				!a.EndsWith(@"Test", StringComparison.Ordinal) &&
 				!a.EndsWith(@"Shipping", StringComparison.Ordinal));
 
 			if (aumid == null)
 			{
-				throw new Exception($"Unable to find AUMID for configuration {Configuration} from {String.Join(',', AUMIDs)}");
+				throw new Exception($"Unable to find AUMID for configuration {configuration} from {String.Join(',', aumids)}");
 			}
 
 			return aumid;
@@ -527,11 +527,11 @@ namespace UnrealBuildTool.GDK
 		/// <summary>
 		/// Returns a list of all applications from the given app list /json output
 		/// </summary>
-		/// <param name="JsonAppList"></param>
+		/// <param name="jsonAppList"></param>
 		/// <returns>List of all applications</returns>
-		public static IEnumerable<GDKInstalledApp> ParseAppList(JsonDocument JsonAppList)
+		public static IEnumerable<GDKInstalledApp> ParseAppList(JsonDocument jsonAppList)
 		{
-			foreach (JsonElement jsonPkg in JsonAppList.RootElement.GetProperty("Packages").EnumerateArray())
+			foreach (JsonElement jsonPkg in jsonAppList.RootElement.GetProperty("Packages").EnumerateArray())
 			{
 				yield return new GDKInstalledApp(jsonPkg);
 			}

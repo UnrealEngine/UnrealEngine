@@ -28,7 +28,7 @@ namespace Turnkey.Commands
 			// get a list of builds from config
 			foreach (UnrealTargetPlatform Platform in Platforms)
 			{
-				ConfigHierarchy Config = ConfigCache.ReadHierarchy(Branch, ProjectFile == null ? null : ProjectFile.Directory, Platform, IncludePluginsForTargetType:TargetType.Game);
+				ConfigHierarchy Config = ConfigCache.ReadHierarchy(Branch, ProjectFile == null ? null : ProjectFile.Directory, Platform, includePluginsForTargetType:TargetType.Game);
 
 				string Value;
 				Config.GetString(Section, Key, out Value);

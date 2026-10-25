@@ -16,62 +16,62 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Attempts to parse the given line as the given type. Struct member variables are expected to match
 		/// </summary>
-		/// <param name="T">Type to attempt to parse</param>
-		/// <param name="Line">Line of text to parse</param>
-		/// <param name="Result">Receives parse result</param>
+		/// <param name="t">Type to attempt to parse</param>
+		/// <param name="line">Line of text to parse</param>
+		/// <param name="result">Receives parse result</param>
 		/// <returns>True if the parse was successful, false otherwise</returns>
-		public static bool TryParseTyped(Type T, string Line, [NotNullWhen(true)] out object? Result)
+		public static bool TryParseTyped(Type t, string line, [NotNullWhen(true)] out object? result)
 		{
 			try
 			{
-				if (T == typeof(string))
+				if (t == typeof(string))
 				{
-					Result = Line;
+					result = line;
 					return true;
 				}
-				else if (T.IsPrimitive)
+				else if (t.IsPrimitive)
 				{
-					if (T == typeof(bool) && TryParse(Line, out bool boolValue))
+					if (t == typeof(bool) && TryParse(line, out bool boolValue))
 					{
-						Result = boolValue;
+						result = boolValue;
 						return true;
 					}
-					else if (T == typeof(int) && TryParse(Line, out int intValue))
+					else if (t == typeof(int) && TryParse(line, out int intValue))
 					{
-						Result = intValue;
+						result = intValue;
 						return true;
 					}
-					else if (T == typeof(float) && TryParse(Line, out float floatValue))
+					else if (t == typeof(float) && TryParse(line, out float floatValue))
 					{
-						Result = floatValue;
+						result = floatValue;
 						return true;
 					}
-					else if (T == typeof(double) && TryParse(Line, out double doubleValue))
+					else if (t == typeof(double) && TryParse(line, out double doubleValue))
 					{
-						Result = doubleValue;
+						result = doubleValue;
 						return true;
 					}
 
-					throw new Exception($"Cannot parse \"{Line}\" for primitive type {T}");
+					throw new Exception($"Cannot parse \"{line}\" for primitive type {t}");
 				}
-				else if (T.IsEnum)
+				else if (t.IsEnum)
 				{
-					if (Enum.TryParse(T, Line, out Result) && Result != null)
+					if (Enum.TryParse(t, line, out result) && result != null)
 					{
 						return true;
 					}
 
-					throw new Exception($"Cannot parse \"{Line}\" for enum {T}");
+					throw new Exception($"Cannot parse \"{line}\" for enum {t}");
 				}
-				else if (T.IsArray)
+				else if (t.IsArray)
 				{
-					if (TryParse(Line, out string[]? arrayValues))
+					if (TryParse(line, out string[]? arrayValues))
 					{
 						// check type & early out if we can
-						Type itemType = T.GetElementType()!;
+						Type itemType = t.GetElementType()!;
 						if (itemType == typeof(string))
 						{
-							Result = arrayValues;
+							result = arrayValues;
 							return true;
 						}
 
@@ -85,39 +85,39 @@ namespace UnrealBuildTool
 							}
 							else
 							{
-								Result = null;
+								result = null;
 								return false;
 							}
 						}
-						Result = resultArray;
+						result = resultArray;
 						return true;
 					}
 				}
-				else if (T == typeof(Guid))
+				else if (t == typeof(Guid))
 				{
-					if (TryParse(Line, out Guid guidValue))
+					if (TryParse(line, out Guid guidValue))
 					{
-						Result = guidValue;
+						result = guidValue;
 						return true;
 					}
 
-					throw new Exception($"Cannot parse Guid from {Line}");
+					throw new Exception($"Cannot parse Guid from {line}");
 				}
-				else if (T.IsGenericType)
+				else if (t.IsGenericType)
 				{
-					if (T.GetGenericTypeDefinition() == typeof(Dictionary<,>) && TryParseAsMap(Line, out Dictionary<string, string>? dictValues))
+					if (t.GetGenericTypeDefinition() == typeof(Dictionary<,>) && TryParseAsMap(line, out Dictionary<string, string>? dictValues))
 					{
 						// check types & early out if we can
-						Type keyType = T.GetGenericArguments()[0];
-						Type valType = T.GetGenericArguments()[1];
+						Type keyType = t.GetGenericArguments()[0];
+						Type valType = t.GetGenericArguments()[1];
 						if (keyType == typeof(string) && valType == typeof(string))
 						{
-							Result = dictValues;
+							result = dictValues;
 							return true;
 						}
 
 						// make a generic dictionary
-						IDictionary resultDict = (IDictionary)Activator.CreateInstance(T)!;
+						IDictionary resultDict = (IDictionary)Activator.CreateInstance(t)!;
 						foreach (KeyValuePair<string, string> dictValue in dictValues)
 						{
 							if (TryParseTyped(keyType, dictValue.Key, out object? key) && key != null &&
@@ -127,26 +127,26 @@ namespace UnrealBuildTool
 							}
 							else
 							{
-								Result = null;
+								result = null;
 								return false;
 							}
 						}
 
-						Result = resultDict;
+						result = resultDict;
 						return true;
 					}
-					else if (T.GetGenericTypeDefinition() == typeof(List<>) && TryParse(Line, out string[]? listValues))
+					else if (t.GetGenericTypeDefinition() == typeof(List<>) && TryParse(line, out string[]? listValues))
 					{
 						// check types & early out if we can
-						Type itemType = T.GetGenericArguments()[0];
+						Type itemType = t.GetGenericArguments()[0];
 						if (itemType == typeof(string))
 						{
-							Result = listValues.ToList();
+							result = listValues.ToList();
 							return true;
 						}
 
 						// make a generic list
-						IList resultList = (IList)Activator.CreateInstance(T)!;
+						IList resultList = (IList)Activator.CreateInstance(t)!;
 						foreach (string value in listValues)
 						{
 							if (TryParseTyped(itemType, value, out object? itemValue))
@@ -155,85 +155,85 @@ namespace UnrealBuildTool
 							}
 							else
 							{
-								Result = null;
+								result = null;
 								return false;
 							}
 						}
-						Result = resultList;
+						result = resultList;
 						return true;
 					}
 
-					throw new Exception($"Cannot parse \"{Line}\" for generic type {T}");
+					throw new Exception($"Cannot parse \"{line}\" for generic type {t}");
 				}
 
 				// try to extract fields
-				if (!TryParse(Line, out Dictionary<string, string>? properties))
+				if (!TryParse(line, out Dictionary<string, string>? properties))
 				{
 					properties = null;
 				}
 
 				// some special cases that may or may not use Properties
-				if (T == typeof(FileReference))
+				if (t == typeof(FileReference))
 				{
 					if (properties != null && properties.TryGetValue("FilePath", out string? filePath)) // FFilePath
 					{
-						Result = FileReference.Combine(Unreal.EngineDirectory, "Binaries", BuildHostPlatform.Current.Platform.ToString(), filePath);
+						result = FileReference.Combine(Unreal.EngineDirectory, "Binaries", BuildHostPlatform.Current.Platform.ToString(), filePath);
 						return true;
 					}
 					else if (properties == null)
 					{
-						Result = new FileReference(Line);
+						result = new FileReference(line);
 						return true;
 					}
 					else
 					{
-						throw new Exception($"Cannot parse FileReference from {Line}");
+						throw new Exception($"Cannot parse FileReference from {line}");
 					}
 				}
-				else if (T == typeof(DirectoryReference))
+				else if (t == typeof(DirectoryReference))
 				{
 					if (properties != null && properties.TryGetValue("Path", out string? path)) // FDirectoryPath
 					{
-						Result = DirectoryReference.Combine(Unreal.EngineDirectory, "Binaries", BuildHostPlatform.Current.Platform.ToString(), path);
+						result = DirectoryReference.Combine(Unreal.EngineDirectory, "Binaries", BuildHostPlatform.Current.Platform.ToString(), path);
 						return true;
 					}
 					else if (properties == null)
 					{
-						Result = new DirectoryReference(Line);
+						result = new DirectoryReference(line);
 						return true;
 					}
 					else
 					{
-						throw new Exception($"Cannot parse DirectoryReference from {Line}");
+						throw new Exception($"Cannot parse DirectoryReference from {line}");
 					}
 				}
 
 				// must have Properties from this point onwards
 				if (properties == null)
 				{
-					Result = null;
+					result = null;
 					return false;
 				}
 
 				// parse out structure
-				Result = Activator.CreateInstance(T);
-				if (Result == null)
+				result = Activator.CreateInstance(t);
+				if (result == null)
 				{
 					return false;
 				}
 				const System.Reflection.FieldAttributes IgnoreFlags = System.Reflection.FieldAttributes.Static | System.Reflection.FieldAttributes.InitOnly;
-				foreach (System.Reflection.FieldInfo field in T.GetFields().Where(x => !x.Attributes.HasFlag(IgnoreFlags)))
+				foreach (System.Reflection.FieldInfo field in t.GetFields().Where(x => !x.Attributes.HasFlag(IgnoreFlags)))
 				{
 					if (properties.ContainsKey(field.Name))
 					{
 						if (TryParseTyped(field.FieldType, properties[field.Name], out object? fieldValue))
 						{
-							field.SetValue(Result, fieldValue);
+							field.SetValue(result, fieldValue);
 							continue;
 						}
 						else
 						{
-							Result = null;
+							result = null;
 							return false;
 						}
 					}
@@ -245,7 +245,7 @@ namespace UnrealBuildTool
 			catch (Exception)
 			{
 				//Log.TraceInformation(e.Message);
-				Result = null;
+				result = null;
 				return false;
 			}
 		}
@@ -253,41 +253,41 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Attempts to parse the given line as the given template type
 		/// </summary>
-		/// <param name="Line">Line of text to parse</param>
-		/// <param name="Result">Receives parse result</param>
+		/// <param name="line">Line of text to parse</param>
+		/// <param name="result">Receives parse result</param>
 		/// <returns>True if the parse was successful, false otherwise</returns>
-		public static bool TryParseGeneric<T>(string Line, [NotNullWhen(true)] out T? Result) where T : new()
+		public static bool TryParseGeneric<T>(string line, [NotNullWhen(true)] out T? result) where T : new()
 		{
-			if (TryParseTyped(typeof(T), Line, out object? objResult) && objResult != null)
+			if (TryParseTyped(typeof(T), line, out object? objResult) && objResult != null)
 			{
-				Result = (T)objResult;
+				result = (T)objResult;
 				return true;
 			}
 
-			Result = default;
+			result = default;
 			return false;
 		}
 
 		/// <summary>
 		/// Attempts to parse the given array of lines as array of the given template type
 		/// </summary>
-		/// <param name="Lines">Line of text to parse</param>
-		/// <param name="Result">Receives parse result</param>
+		/// <param name="lines">Line of text to parse</param>
+		/// <param name="result">Receives parse result</param>
 		/// <returns>True if the parse was successful, false otherwise</returns>
-		public static bool TryParseArrayGeneric<T>(string[] Lines, [NotNullWhen(true)] out T[]? Result) where T : new()
+		public static bool TryParseArrayGeneric<T>(string[] lines, [NotNullWhen(true)] out T[]? result) where T : new()
 		{
-			if (Lines.Length == 0)
+			if (lines.Length == 0)
 			{
-				Result = [];
+				result = [];
 				return true;
 			}
 
-			Result = new T[Lines.Length];
-			for (int i = 0; i < Lines.Length; i++)
+			result = new T[lines.Length];
+			for (int i = 0; i < lines.Length; i++)
 			{
-				if (!TryParseGeneric(Lines[i], out Result[i]!))
+				if (!TryParseGeneric(lines[i], out result[i]!))
 				{
-					Result = null;
+					result = null;
 					return false;
 				}
 			}

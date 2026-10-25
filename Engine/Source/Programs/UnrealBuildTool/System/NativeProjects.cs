@@ -42,22 +42,22 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Get the project folder for the given target name
 		/// </summary>
-		/// <param name="InTargetName">Name of the target of interest</param>
-		/// <param name="Logger">Logger for output</param>
-		/// <param name="OutProjectFileName">The project filename</param>
+		/// <param name="inTargetName">Name of the target of interest</param>
+		/// <param name="logger">Logger for output</param>
+		/// <param name="outProjectFileName">The project filename</param>
 		/// <returns>True if the target was found</returns>
-		public static bool TryGetProjectForTarget(string InTargetName, ILogger Logger, [NotNullWhen(true)] out FileReference? OutProjectFileName)
+		public static bool TryGetProjectForTarget(string inTargetName, ILogger logger, [NotNullWhen(true)] out FileReference? outProjectFileName)
 		{
 			if (s_cachedTargetNameToProjectFile == null)
 			{
 				lock (s_lockObject)
 				{
 #pragma warning disable CA1508 // Avoid dead conditional code - required to check for null again after locking
-					s_cachedTargetNameToProjectFile ??= BuildTargetNameToProjectFileMap(Logger);
+					s_cachedTargetNameToProjectFile ??= BuildTargetNameToProjectFileMap(logger);
 #pragma warning restore CA1508
 				}
 			}
-			return s_cachedTargetNameToProjectFile.TryGetValue(InTargetName, out OutProjectFileName);
+			return s_cachedTargetNameToProjectFile.TryGetValue(inTargetName, out outProjectFileName);
 		}
 
 		/// <summary>
@@ -177,34 +177,34 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Returns true if this project is a Hybrid content only project that requires it to be built as code
 		/// </summary>
-		/// <param name="UProjectFile"></param>
-		/// <param name="Reason"></param>
-		/// <param name="Logger"></param>
+		/// <param name="uprojectFile"></param>
+		/// <param name="reason"></param>
+		/// <param name="logger"></param>
 		/// <returns></returns>
-		public static bool IsHybridContentOnlyProject(FileReference UProjectFile, [NotNullWhen(true)] out string? Reason, ILogger Logger)
+		public static bool IsHybridContentOnlyProject(FileReference uprojectFile, [NotNullWhen(true)] out string? reason, ILogger logger)
 		{
 			return RequiresTempTarget(
-				UProjectFile,
+				uprojectFile,
 				[UnrealTargetConfiguration.Development, UnrealTargetConfiguration.Shipping],
-				out Reason,
-				Logger);
+				out reason,
+				logger);
 		}
 
 		/// <summary>
 		/// Creates temporary target files, if needed, for a hybrid content only project
 		/// </summary>
-		/// <param name="UProjectFile"></param>
-		/// <param name="Logger"></param>
+		/// <param name="uprojectFile"></param>
+		/// <param name="logger"></param>
 		/// <returns>True if the project is hybrid</returns>
-		public static bool ConditionalMakeTempTargetForHybridProject(FileReference UProjectFile, ILogger Logger)
+		public static bool ConditionalMakeTempTargetForHybridProject(FileReference uprojectFile, ILogger logger)
 		{
 			string? reason;
-			bool isHybrid = IsHybridContentOnlyProject(UProjectFile, out reason, Logger);
+			bool isHybrid = IsHybridContentOnlyProject(uprojectFile, out reason, logger);
 
-			DirectoryReference tempDir = DirectoryReference.Combine(UProjectFile.Directory, "Intermediate", "Source");
+			DirectoryReference tempDir = DirectoryReference.Combine(uprojectFile.Directory, "Intermediate", "Source");
 
 			// Get the project name for use in temporary files
-			string projectName = UProjectFile.GetFileNameWithoutExtension();
+			string projectName = uprojectFile.GetFileNameWithoutExtension();
 			Dictionary<TargetType, FileReference> targetFiles = new()
 			{
 				{ TargetType.Editor, FileReference.Combine(tempDir, $"{projectName}Editor.Target.cs") },
@@ -222,7 +222,7 @@ namespace UnrealBuildTool
 				// clean up if needed
 				if (wasHybrid)
 				{
-					Logger.LogWarning("Cleaning old temporary Target files for {Project} because it no longer being treated as a code-based project for any enabled platform.", projectName);
+					logger.LogWarning("Cleaning old temporary Target files for {Project} because it no longer being treated as a code-based project for any enabled platform.", projectName);
 					DirectoryReference.Delete(tempDir, bRecursive: true);
 				}
 				return false;
@@ -234,7 +234,7 @@ namespace UnrealBuildTool
 				return true;
 			}
 
-			Logger.LogInformation("{Reason} Creating temporary .Target.cs files.", reason);
+			logger.LogInformation("{Reason} Creating temporary .Target.cs files.", reason);
 
 			// make sure directory exists
 			DirectoryReference.CreateDirectory(tempDir);
@@ -295,9 +295,9 @@ namespace UnrealBuildTool
 
 			// need to clear out some caches now that we've added a Target
 			ClearCache();
-			Rules.InvalidateRulesFileCache(UProjectFile.Directory.FullName);
+			Rules.InvalidateRulesFileCache(uprojectFile.Directory.FullName);
 			Rules.InvalidateRulesFileCache(tempDir.FullName);
-			DirectoryItem.ResetCachedInfo(UProjectFile.Directory.FullName);
+			DirectoryItem.ResetCachedInfo(uprojectFile.Directory.FullName);
 			DirectoryItem.ResetCachedInfo(tempDir.FullName);
 
 			return true;
@@ -306,20 +306,20 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Determines if a project (given a .uproject file) has source code. This is determined by finding at least one .Target.cs file
 		/// </summary>
-		/// <param name="UProjectFile">Path to a .uproject file</param>
-		/// <param name="bCheckForTempTargets">If true, search Intermediate/Source for target files</param>
+		/// <param name="uprojectFile">Path to a .uproject file</param>
+		/// <param name="checkForTempTargets">If true, search Intermediate/Source for target files</param>
 		/// <returns>True if this is a source-based project</returns>
-		public static bool ProjectHasCode(FileReference UProjectFile, bool bCheckForTempTargets)
+		public static bool ProjectHasCode(FileReference uprojectFile, bool checkForTempTargets)
 		{
-			DirectoryReference sourceDir = DirectoryReference.Combine(UProjectFile.Directory, "Source");
-			DirectoryReference tempSourceDir = DirectoryReference.Combine(UProjectFile.Directory, "Intermediate", "Source");
+			DirectoryReference sourceDir = DirectoryReference.Combine(uprojectFile.Directory, "Source");
+			DirectoryReference tempSourceDir = DirectoryReference.Combine(uprojectFile.Directory, "Intermediate", "Source");
 
 			// check to see if we have a Target.cs file in Source or Intermediate/Source
 			if (DirectoryReference.Exists(sourceDir) && DirectoryReference.EnumerateFiles(sourceDir, "*.Target.cs", SearchOption.TopDirectoryOnly).Any())
 			{
 				return true;
 			}
-			if (bCheckForTempTargets && DirectoryReference.Exists(tempSourceDir) && DirectoryReference.EnumerateFiles(tempSourceDir, "*.Target.cs", SearchOption.TopDirectoryOnly).Any())
+			if (checkForTempTargets && DirectoryReference.Exists(tempSourceDir) && DirectoryReference.EnumerateFiles(tempSourceDir, "*.Target.cs", SearchOption.TopDirectoryOnly).Any())
 			{
 				return true;
 			}
@@ -347,7 +347,7 @@ namespace UnrealBuildTool
 				.Where(x => x.Value.IsEnabled)
 				.Select(x => UnrealTargetPlatform.Parse(x.Key.Replace("Windows", "Win64", StringComparison.Ordinal)))];
 
-			bool hasCode = ProjectHasCode(uprojectFile, bCheckForTempTargets: false);
+			bool hasCode = ProjectHasCode(uprojectFile, checkForTempTargets: false);
 			foreach (UnrealTargetPlatform platform in platforms)
 			{
 				foreach (UnrealTargetConfiguration configuration in configurations)

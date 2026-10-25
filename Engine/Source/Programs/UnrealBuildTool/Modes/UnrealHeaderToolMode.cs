@@ -172,52 +172,52 @@ namespace UnrealBuildTool.Modes
 		public string ValkyrieDeprecationStatusValueDeprecated => _valkyrieDeprecationStatusValueDeprecated;
 
 		/// <inheritdoc/>
-		public void RedirectTypeIdentifier(ref UhtToken Token)
+		public void RedirectTypeIdentifier(ref UhtToken token)
 		{
-			if (!Token.IsIdentifier())
+			if (!token.IsIdentifier())
 			{
 				throw new Exception("Attempt to redirect type identifier when the token isn't an identifier.");
 			}
 
-			if (_typeRedirectMap.TryGetValue(Token.Value, out StringView redirect))
+			if (_typeRedirectMap.TryGetValue(token.Value, out StringView redirect))
 			{
-				Token.Value = redirect;
+				token.Value = redirect;
 			}
 		}
 
 		/// <inheritdoc/>
-		public bool RedirectMetaDataKey(string Key, out string NewKey)
+		public bool RedirectMetaDataKey(string key, out string newKey)
 		{
-			if (_metaDataRedirectMap.TryGetValue(Key, out string? redirect))
+			if (_metaDataRedirectMap.TryGetValue(key, out string? redirect))
 			{
-				NewKey = redirect;
-				return Key != NewKey;
+				newKey = redirect;
+				return key != newKey;
 			}
 			else
 			{
-				NewKey = Key;
+				newKey = key;
 				return false;
 			}
 		}
 
 		/// <inheritdoc/>
-		public bool IsValidUnits(StringView Units)
+		public bool IsValidUnits(StringView units)
 		{
-			return _units.Contains(Units);
+			return _units.Contains(units);
 		}
 
 		/// <inheritdoc/>
-		public bool IsStructWithTPrefix(StringView Name)
+		public bool IsStructWithTPrefix(StringView name)
 		{
-			return _structsWithTPrefix.Contains(Name);
+			return _structsWithTPrefix.Contains(name);
 		}
 
 		/// <inheritdoc/>
-		public int FindDelegateParameterCount(StringView DelegateMacro)
+		public int FindDelegateParameterCount(StringView delegateMacro)
 		{
 			for (int index = 0, count = _delegateParameterCountStrings.Count; index < count; ++index)
 			{
-				if (DelegateMacro.Span.Contains(_delegateParameterCountStrings[index].Span, StringComparison.Ordinal))
+				if (delegateMacro.Span.Contains(_delegateParameterCountStrings[index].Span, StringComparison.Ordinal))
 				{
 					return index;
 				}
@@ -226,15 +226,15 @@ namespace UnrealBuildTool.Modes
 		}
 
 		/// <inheritdoc/>
-		public StringView GetDelegateParameterCountString(int Index)
+		public StringView GetDelegateParameterCountString(int index)
 		{
-			return Index >= 0 ? _delegateParameterCountStrings[Index] : "";
+			return index >= 0 ? _delegateParameterCountStrings[index] : "";
 		}
 
 		/// <inheritdoc/>
-		public bool IsExporterEnabled(string Name)
+		public bool IsExporterEnabled(string name)
 		{
-			_ini.GetBool("UnrealHeaderTool", Name, out bool value);
+			_ini.GetBool("UnrealHeaderTool", name, out bool value);
 			return value;
 		}
 
@@ -267,11 +267,11 @@ namespace UnrealBuildTool.Modes
 		/// <summary>
 		/// Read the UHT configuration
 		/// </summary>
-		/// <param name="Args">Extra command line arguments</param>
-		public UhtConfigImpl(CommandLineArguments Args)
+		/// <param name="args">Extra command line arguments</param>
+		public UhtConfigImpl(CommandLineArguments args)
 		{
 			DirectoryReference configDirectory = DirectoryReference.Combine(Unreal.EngineDirectory, "Programs", "UnrealHeaderTool");
-			_ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, configDirectory, BuildHostPlatform.Current.Platform, "", Args.GetRawArray());
+			_ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, configDirectory, BuildHostPlatform.Current.Platform, "", args.GetRawArray());
 
 			_typeRedirectMap = GetRedirectsStringView("UnrealHeaderTool", "TypeRedirects", "OldType", "NewType");
 			_metaDataRedirectMap = GetRedirectsString("CoreUObject.Metadata", "MetadataRedirects", "OldKey", "NewKey");
@@ -294,14 +294,14 @@ namespace UnrealBuildTool.Modes
 		/// <summary>
 		/// Read any game configuration for the editor...
 		/// </summary>
-		/// <param name="ProjectPath"></param>
-		public void ProjectSpecificConfigs(string? ProjectPath)
+		/// <param name="projectPath"></param>
+		public void ProjectSpecificConfigs(string? projectPath)
 		{
-			if (String.IsNullOrEmpty(ProjectPath))
+			if (String.IsNullOrEmpty(projectPath))
 			{
 				return;
 			}
-			DirectoryReference? projectDirectory = DirectoryReference.FromString(ProjectPath);
+			DirectoryReference? projectDirectory = DirectoryReference.FromString(projectPath);
 			if (projectDirectory == null)
 			{
 				return;
@@ -315,13 +315,13 @@ namespace UnrealBuildTool.Modes
 			_valkyrieDeprecationStatusValueDeprecated = GetString(editorConfig, "/Script/Engine.ValkyrieMetaData", "DeprecationStatusValue_Deprecated", _valkyrieDeprecationStatusValueDeprecated);
 		}
 
-		private bool GetBoolean(string sectionName, string keyName, bool bDefault)
+		private bool GetBoolean(string sectionName, string keyName, bool defaultValue)
 		{
 			if (_ini.TryGetValue(sectionName, keyName, out bool value))
 			{
 				return value;
 			}
-			return bDefault;
+			return defaultValue;
 		}
 
 		private string GetString(string sectionName, string keyName, string defaultValue)

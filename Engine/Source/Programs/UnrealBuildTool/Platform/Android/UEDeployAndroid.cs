@@ -137,11 +137,11 @@ namespace UnrealBuildTool
 		private bool _eosSDKPluginEnabled = false;
 		private UnrealArchitectures? _architectures = null;
 
-		public void SetAndroidPluginData(UnrealArchitectures Architectures, List<string> inPluginExtraData)
+		public void SetAndroidPluginData(UnrealArchitectures architectures, List<string> inPluginExtraData)
 		{
-			_architectures = Architectures;
+			_architectures = architectures;
 
-			List<(string UEArch, string NativeArch)> archs = [.. Architectures.Architectures.Select(x => (x.ToString(), GetNDKArch(x)))];
+			List<(string UEArch, string NativeArch)> archs = [.. architectures.Architectures.Select(x => (x.ToString(), GetNDKArch(x)))];
 
 			// check if certain plugins are enabled
 			_arCorePluginEnabled = false;
@@ -4486,7 +4486,7 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 			File.WriteAllText(gradleBuildScriptAdditionsFilename, _upl.ProcessPluginNode(ndkArch, "buildscriptGradleAdditions", ""));
 		}
 
-		public bool GetDontBundleLibrariesInAPK(UnrealTargetConfiguration Configuration, bool isArchive, bool isFromUAT)
+		public bool GetDontBundleLibrariesInAPK(UnrealTargetConfiguration configuration, bool isArchive, bool isFromUAT)
 		{
 			if (ForceDontBundleLibrariesInAPK.HasValue)
 			{
@@ -4508,7 +4508,7 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 				return false;
 			}
 
-			if (Configuration == UnrealTargetConfiguration.Shipping)
+			if (configuration == UnrealTargetConfiguration.Shipping)
 			{
 				Logger?.LogInformation("bDontBundleLibrariesInAPK is set to false, due to a shipping build.");
 				return false;
@@ -6301,17 +6301,17 @@ popd
 		}
 
 		// Store generated package name in a text file for builds that do not generate an apk file 
-		public bool SavePackageInfo(string TargetName, string ProjectDirectory, TargetType InTargetType, bool isEmbedded)
+		public bool SavePackageInfo(string targetName, string projectDirectory, TargetType inTargetType, bool isEmbedded)
 		{
-			string packageName = GetPackageName(TargetName);
-			string destPackageNameFileName = Path.Combine(ProjectDirectory, "Binaries", "Android", "packageInfo.txt");
+			string packageName = GetPackageName(targetName);
+			string destPackageNameFileName = Path.Combine(projectDirectory, "Binaries", "Android", "packageInfo.txt");
 
 			string[] packageInfoSource =
 			[
 				packageName,
 				GetStoreVersion(null).ToString(),
 				GetVersionDisplayName(isEmbedded),
-				String.Format("name='com.epicgames.unreal.GameActivity.AppType' value='{0}'", InTargetType == TargetType.Game ? "" : InTargetType.ToString()),
+				String.Format("name='com.epicgames.unreal.GameActivity.AppType' value='{0}'", inTargetType == TargetType.Game ? "" : inTargetType.ToString()),
 			];
 
 			Logger.LogInformation("Writing packageInfo pkgName:{PkgName} storeVersion:{StoreVer} versionDisplayName:{Version} to {DestFile}", packageInfoSource[0], packageInfoSource[1], packageInfoSource[2], destPackageNameFileName);
@@ -6343,16 +6343,16 @@ popd
 			// 			return bSeparateApks;
 		}
 
-		public bool PrepForUATPackageOrDeploy(FileReference ProjectFile, string ProjectName, DirectoryReference ProjectDirectory, string ExecutablePath, string EngineDirectory, bool forDistribution, string CookFlavor, UnrealTargetConfiguration Configuration, bool isDataDeploy, bool disallowExternalFilesDir, bool skipGradleBuild, bool isArchive)
+		public bool PrepForUATPackageOrDeploy(FileReference projectFile, string projectName, DirectoryReference projectDirectory, string executablePath, string engineDirectory, bool forDistribution, string cookFlavor, UnrealTargetConfiguration configuration, bool isDataDeploy, bool disallowExternalFilesDir, bool skipGradleBuild, bool isArchive)
 		{
 			//Logger.LogInformation("$$$$$$$$$$$$$$ PrepForUATPackageOrDeploy $$$$$$$$$$$$$$$$$");
 
 			TargetType type = TargetType.Game;
-			if (CookFlavor.EndsWith("Client", StringComparison.Ordinal))
+			if (cookFlavor.EndsWith("Client", StringComparison.Ordinal))
 			{
 				type = TargetType.Client;
 			}
-			else if (CookFlavor.EndsWith("Server", StringComparison.Ordinal))
+			else if (cookFlavor.EndsWith("Server", StringComparison.Ordinal))
 			{
 				type = TargetType.Server;
 			}
@@ -6362,11 +6362,11 @@ popd
 			AndroidTargetRules targetRules = new();
 			new CommandLineArguments(Environment.GetCommandLineArgs()).ApplyTo(targetRules, Logger);
 			ClangToolChainOptions options = AndroidPlatform.CreateToolChainOptions(targetRules);
-			AndroidToolChain toolChain = new(ProjectFile, options, Logger);
+			AndroidToolChain toolChain = new(projectFile, options, Logger);
 
-			SavePackageInfo(ProjectName, ProjectDirectory.FullName, type, skipGradleBuild);
+			SavePackageInfo(projectName, projectDirectory.FullName, type, skipGradleBuild);
 
-			MakeApk(toolChain, ProjectName, type, ProjectDirectory.FullName, ExecutablePath, EngineDirectory, forDistribution: forDistribution, cookFlavor: CookFlavor, configuration: Configuration,
+			MakeApk(toolChain, projectName, type, projectDirectory.FullName, executablePath, engineDirectory, forDistribution: forDistribution, cookFlavor: cookFlavor, configuration: configuration,
 				makeSeparateApks: ShouldMakeSeparateApks(), disallowPackagingDataInApk: isDataDeploy, disallowExternalFilesDir: disallowExternalFilesDir,
 				skipGradleBuild: skipGradleBuild, isArchive: isArchive, isFromUAT: true);
 			return true;

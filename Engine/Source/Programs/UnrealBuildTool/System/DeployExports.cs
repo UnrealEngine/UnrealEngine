@@ -18,12 +18,12 @@ namespace UnrealBuildTool
 		/// Gets the default deploy folder name on the format ShortProjectName-RootDirectoryName-UserName,
 		/// truncated to DeployFolderMaxLength characters, with dots '.' and whitespace ' ' stripped.
 		/// </summary>
-		/// <param name="ShortProjectName">Project to deploy</param>
+		/// <param name="shortProjectName">Project to deploy</param>
 		/// <returns>The default deploy folder name.</returns>
-		public static string GetDefaultDeployFolder(string ShortProjectName)
+		public static string GetDefaultDeployFolder(string shortProjectName)
 		{
 			string deployFolder = String.Format("{0}-{1}-{2}",
-				ShortProjectName,
+				shortProjectName,
 				Unreal.RootDirectory.GetDirectoryName(),
 				Environment.UserName);
 

@@ -154,7 +154,7 @@ public abstract class ApplePlatform : Platform
 					}
 				}
 
-				AppleExports.BuildWithStubXcodeProject(SC.RawProjectPath, Target.Platform, Target.Architectures, Target.Configuration, TargetName, AppleExports.XcodeBuildMode.Stage, Logger, ExtraOptions, DestinationIds:Params.DeviceNames);
+				AppleExports.BuildWithStubXcodeProject(SC.RawProjectPath, Target.Platform, Target.Architectures, Target.Configuration, TargetName, AppleExports.XcodeBuildMode.Stage, Logger, ExtraOptions, destinationIds:Params.DeviceNames);
 			}
 		}
 	}
@@ -277,7 +277,7 @@ public abstract class ApplePlatform : Platform
 			// the archive will be created in the standard Archives location accessible via Xcode. Using -archive will copy it out into
 			// the specified location for use as needed
 			AppleExports.XcodeBuildMode BuildMode = Params.Distribution ? AppleExports.XcodeBuildMode.Distribute : AppleExports.XcodeBuildMode.Package;
-			if (AppleExports.BuildWithStubXcodeProject(Params.RawProjectPath, Receipt.Platform, Receipt.Architectures, Receipt.Configuration, TargetName, BuildMode, Logger, ExtraOptions, DestinationIds:Params.DeviceNames) == 0)
+			if (AppleExports.BuildWithStubXcodeProject(Params.RawProjectPath, Receipt.Platform, Receipt.Architectures, Receipt.Configuration, TargetName, BuildMode, Logger, ExtraOptions, destinationIds:Params.DeviceNames) == 0)
 			{
 				Logger.LogInformation("==================================================================================================================================================");
 				if (Params.Distribution)

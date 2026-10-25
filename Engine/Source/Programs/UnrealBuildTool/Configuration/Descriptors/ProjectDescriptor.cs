@@ -146,15 +146,15 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		/// <param name="RawObject">Raw JSON object to parse</param>
-		/// <param name="BaseDir">Base directory for resolving relative paths</param>
-		/// <param name="JsonFilePath"></param>
-		public ProjectDescriptor(JsonObject RawObject, DirectoryReference BaseDir, FileReference JsonFilePath)
+		/// <param name="rawObject">Raw JSON object to parse</param>
+		/// <param name="baseDir">Base directory for resolving relative paths</param>
+		/// <param name="jsonFilePath"></param>
+		public ProjectDescriptor(JsonObject rawObject, DirectoryReference baseDir, FileReference jsonFilePath)
 		{
 			// Read the version
-			if (!RawObject.TryGetIntegerField("FileVersion", out FileVersion))
+			if (!rawObject.TryGetIntegerField("FileVersion", out FileVersion))
 			{
-				if (!RawObject.TryGetIntegerField("ProjectFileVersion", out FileVersion))
+				if (!rawObject.TryGetIntegerField("ProjectFileVersion", out FileVersion))
 				{
 					throw new BuildException("Project does not contain a valid FileVersion entry");
 				}
@@ -167,107 +167,107 @@ namespace UnrealBuildTool
 			}
 
 			// Read simple fields
-			RawObject.TryGetStringField("EngineAssociation", out EngineAssociation);
-			RawObject.TryGetStringField("Category", out Category);
-			RawObject.TryGetStringField("Description", out Description);
-			RawObject.TryGetBoolField("Enterprise", out IsEnterpriseProject);
-			RawObject.TryGetBoolField("DisableEnginePluginsByDefault", out DisableEnginePluginsByDefault);
+			rawObject.TryGetStringField("EngineAssociation", out EngineAssociation);
+			rawObject.TryGetStringField("Category", out Category);
+			rawObject.TryGetStringField("Description", out Description);
+			rawObject.TryGetBoolField("Enterprise", out IsEnterpriseProject);
+			rawObject.TryGetBoolField("DisableEnginePluginsByDefault", out DisableEnginePluginsByDefault);
 
 			// Read the modules
 			JsonObject[]? modulesArray;
-			if (RawObject.TryGetObjectArrayField("Modules", out modulesArray))
+			if (rawObject.TryGetObjectArrayField("Modules", out modulesArray))
 			{
-				Modules = Array.ConvertAll(modulesArray, x => ModuleDescriptor.FromJsonObject(x, JsonFilePath));
+				Modules = Array.ConvertAll(modulesArray, x => ModuleDescriptor.FromJsonObject(x, jsonFilePath));
 			}
 
 			// Read the plugins
 			JsonObject[]? pluginsArray;
-			if (RawObject.TryGetObjectArrayField("Plugins", out pluginsArray))
+			if (rawObject.TryGetObjectArrayField("Plugins", out pluginsArray))
 			{
 				Plugins = Array.ConvertAll(pluginsArray, x => PluginReferenceDescriptor.FromJsonObject(x));
 			}
 
 			// Read the additional root directories
 			string[]? rootDirectoryStrings;
-			if (RawObject.TryGetStringArrayField("AdditionalRootDirectories", out rootDirectoryStrings))
+			if (rawObject.TryGetStringArrayField("AdditionalRootDirectories", out rootDirectoryStrings))
 			{
-				AdditionalRootDirectories.AddRange(rootDirectoryStrings.Select(x => DirectoryReference.Combine(BaseDir, x)));
+				AdditionalRootDirectories.AddRange(rootDirectoryStrings.Select(x => DirectoryReference.Combine(baseDir, x)));
 			}
 
 			// Read the additional plugin directories
 			string[]? pluginDirectoryStrings;
-			if (RawObject.TryGetStringArrayField("AdditionalPluginDirectories", out pluginDirectoryStrings))
+			if (rawObject.TryGetStringArrayField("AdditionalPluginDirectories", out pluginDirectoryStrings))
 			{
-				AdditionalPluginDirectories.AddRange(pluginDirectoryStrings.Select(x => DirectoryReference.Combine(BaseDir, x)));
+				AdditionalPluginDirectories.AddRange(pluginDirectoryStrings.Select(x => DirectoryReference.Combine(baseDir, x)));
 			}
 
 			// Read the target platforms
-			RawObject.TryGetStringArrayField("TargetPlatforms", out TargetPlatforms);
+			rawObject.TryGetStringArrayField("TargetPlatforms", out TargetPlatforms);
 
 			// Get the sample name hash
-			RawObject.TryGetUnsignedIntegerField("EpicSampleNameHash", out EpicSampleNameHash);
+			rawObject.TryGetUnsignedIntegerField("EpicSampleNameHash", out EpicSampleNameHash);
 
 			// Read the init, pre/post-clean and pre/post-build steps
-			CustomBuildSteps.TryRead(RawObject, "InitSteps", out InitSteps);
-			CustomBuildSteps.TryRead(RawObject, "PreCleanSteps", out PreCleanSteps);
-			CustomBuildSteps.TryRead(RawObject, "PostCleanSteps", out PostCleanSteps);
-			CustomBuildSteps.TryRead(RawObject, "PreBuildSteps", out PreBuildSteps);
-			CustomBuildSteps.TryRead(RawObject, "PostBuildSteps", out PostBuildSteps);
+			CustomBuildSteps.TryRead(rawObject, "InitSteps", out InitSteps);
+			CustomBuildSteps.TryRead(rawObject, "PreCleanSteps", out PreCleanSteps);
+			CustomBuildSteps.TryRead(rawObject, "PostCleanSteps", out PostCleanSteps);
+			CustomBuildSteps.TryRead(rawObject, "PreBuildSteps", out PreBuildSteps);
+			CustomBuildSteps.TryRead(rawObject, "PostBuildSteps", out PostBuildSteps);
 		}
 
 		/// <summary>
 		/// Creates a plugin descriptor from a file on disk
 		/// </summary>
-		/// <param name="FileName">The filename to read</param>
+		/// <param name="fileName">The filename to read</param>
 		/// <returns>New plugin descriptor</returns>
-		public static ProjectDescriptor FromFile(FileReference FileName)
+		public static ProjectDescriptor FromFile(FileReference fileName)
 		{
 			try
 			{
-				JsonObject rawObject = JsonObject.Read(FileName);
+				JsonObject rawObject = JsonObject.Read(fileName);
 
-				ProjectDescriptor descriptor = new(rawObject, FileName.Directory, FileName);
+				ProjectDescriptor descriptor = new(rawObject, fileName.Directory, fileName);
 				if (descriptor.Modules != null)
 				{
 					foreach (ModuleDescriptor module in descriptor.Modules)
 					{
-						module.Validate(FileName);
+						module.Validate(fileName);
 					}
 				}
 				return descriptor;
 			}
 			catch (JsonException ex)
 			{
-				throw new JsonException($"{ex.Message} (in {FileName})", FileName.FullName, ex.LineNumber, ex.BytePositionInLine, ex);
+				throw new JsonException($"{ex.Message} (in {fileName})", fileName.FullName, ex.LineNumber, ex.BytePositionInLine, ex);
 			}
 			catch (Exception ex)
 			{
-				throw new Exception($"{ex.Message} (while reading project file {FileName})", ex);
+				throw new Exception($"{ex.Message} (while reading project file {fileName})", ex);
 			}
 		}
 
 		/// <summary>
 		/// Creates a plugin descriptor based on a directory, searching for best uproject
 		/// </summary>
-		/// <param name="DirectoryName">The directory to search for a uproject</param>
+		/// <param name="directoryName">The directory to search for a uproject</param>
 		/// <returns>New plugin descriptor</returns>
-		public static ProjectDescriptor FromDirectory(DirectoryReference DirectoryName)
+		public static ProjectDescriptor FromDirectory(DirectoryReference directoryName)
 		{
-			FileReference projectFile = FileReference.Combine(DirectoryName, DirectoryName.GetDirectoryName() + ".uproject");
+			FileReference projectFile = FileReference.Combine(directoryName, directoryName.GetDirectoryName() + ".uproject");
 			if (FileReference.Exists(projectFile))
 			{
 				return ProjectDescriptor.FromFile(projectFile);
 			}
 
 			// find any uproject file, in case the name doesn't match
-			List<FileReference> foundProjects = [.. DirectoryReference.EnumerateFiles(DirectoryName, "*.uproject", SearchOption.TopDirectoryOnly)];
+			List<FileReference> foundProjects = [.. DirectoryReference.EnumerateFiles(directoryName, "*.uproject", SearchOption.TopDirectoryOnly)];
 			if (foundProjects.Count == 0)
 			{
-				throw new FileNotFoundException($"Unable to find a .uproject file in {DirectoryName}");
+				throw new FileNotFoundException($"Unable to find a .uproject file in {directoryName}");
 			}
 			if (foundProjects.Count > 1)
 			{
-				Log.TraceWarningOnce("Found multiple uproject files in {0}, choosing {1}", DirectoryName, foundProjects[0].GetFileName());
+				Log.TraceWarningOnce("Found multiple uproject files in {0}, choosing {1}", directoryName, foundProjects[0].GetFileName());
 			}
 			return ProjectDescriptor.FromFile(foundProjects[0]);
 		}
@@ -277,24 +277,24 @@ namespace UnrealBuildTool
 		/// then it is considered to have additional paths.  The additional paths will be relative
 		/// to the provided directory.
 		/// </summary>
-		/// <param name="RootDirectories">The directory set to add the paths too.</param>
-		/// <param name="ProjectDir">The directory which is used to setup the additional paths</param>
-		public void AddAdditionalPaths(List<DirectoryReference> RootDirectories, DirectoryReference ProjectDir)
+		/// <param name="rootDirectories">The directory set to add the paths too.</param>
+		/// <param name="projectDir">The directory which is used to setup the additional paths</param>
+		public void AddAdditionalPaths(List<DirectoryReference> rootDirectories, DirectoryReference projectDir)
 		{
-			RootDirectories.AddRange(AdditionalRootDirectories);
-			RootDirectories.AddRange(AdditionalPluginDirectories);
+			rootDirectories.AddRange(AdditionalRootDirectories);
+			rootDirectories.AddRange(AdditionalPluginDirectories);
 		}
 
 		/// <summary>
 		/// Saves the descriptor to disk
 		/// </summary>
-		/// <param name="FileName">The filename to write to</param>
-		public void Save(FileReference FileName)
+		/// <param name="fileName">The filename to write to</param>
+		public void Save(FileReference fileName)
 		{
-			using (JsonWriter writer = new(FileName))
+			using (JsonWriter writer = new(fileName))
 			{
 				writer.WriteObjectStart();
-				Write(writer, FileName.Directory);
+				Write(writer, fileName.Directory);
 				writer.WriteObjectEnd();
 			}
 		}
@@ -302,62 +302,62 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Writes the plugin descriptor to an existing Json writer
 		/// </summary>
-		/// <param name="Writer">The writer to receive plugin data</param>
-		/// <param name="BaseDir">Base directory to save paths relative to</param>
-		public void Write(JsonWriter Writer, DirectoryReference BaseDir)
+		/// <param name="writer">The writer to receive plugin data</param>
+		/// <param name="baseDir">Base directory to save paths relative to</param>
+		public void Write(JsonWriter writer, DirectoryReference baseDir)
 		{
-			Writer.WriteValue("FileVersion", (int)ProjectDescriptorVersion.Latest);
-			Writer.WriteValue("EngineAssociation", EngineAssociation);
-			Writer.WriteValue("Category", Category);
-			Writer.WriteValue("Description", Description);
+			writer.WriteValue("FileVersion", (int)ProjectDescriptorVersion.Latest);
+			writer.WriteValue("EngineAssociation", EngineAssociation);
+			writer.WriteValue("Category", Category);
+			writer.WriteValue("Description", Description);
 
 			if (DisableEnginePluginsByDefault)
 			{
-				Writer.WriteValue("DisableEnginePluginsByDefault", DisableEnginePluginsByDefault);
+				writer.WriteValue("DisableEnginePluginsByDefault", DisableEnginePluginsByDefault);
 			}
 
 			// Write the enterprise flag
 			if (IsEnterpriseProject)
 			{
-				Writer.WriteValue("Enterprise", IsEnterpriseProject);
+				writer.WriteValue("Enterprise", IsEnterpriseProject);
 			}
 
 			// Write the module list
-			ModuleDescriptor.WriteArray(Writer, "Modules", Modules);
+			ModuleDescriptor.WriteArray(writer, "Modules", Modules);
 
 			// Write the plugin list
-			PluginReferenceDescriptor.WriteArray(Writer, "Plugins", Plugins);
+			PluginReferenceDescriptor.WriteArray(writer, "Plugins", Plugins);
 
 			// Write the custom module roots
 			if (AdditionalRootDirectories.Count > 0)
 			{
-				Writer.WriteStringArrayField("AdditionalRootDirectories", AdditionalRootDirectories.Select(x => x.MakeRelativeTo(BaseDir).Replace(Path.DirectorySeparatorChar, '/')));
+				writer.WriteStringArrayField("AdditionalRootDirectories", AdditionalRootDirectories.Select(x => x.MakeRelativeTo(baseDir).Replace(Path.DirectorySeparatorChar, '/')));
 			}
 
 			// Write out the additional plugin directories to scan
 			if (AdditionalPluginDirectories.Count > 0)
 			{
-				Writer.WriteStringArrayField("AdditionalPluginDirectories", AdditionalPluginDirectories.Select(x => x.MakeRelativeTo(BaseDir).Replace(Path.DirectorySeparatorChar, '/')));
+				writer.WriteStringArrayField("AdditionalPluginDirectories", AdditionalPluginDirectories.Select(x => x.MakeRelativeTo(baseDir).Replace(Path.DirectorySeparatorChar, '/')));
 			}
 
 			// Write the target platforms
 			if (TargetPlatforms != null && TargetPlatforms.Length > 0)
 			{
-				Writer.WriteStringArrayField("TargetPlatforms", TargetPlatforms);
+				writer.WriteStringArrayField("TargetPlatforms", TargetPlatforms);
 			}
 
 			// If it's a signed sample, write the name hash
 			if (EpicSampleNameHash != 0)
 			{
-				Writer.WriteValue("EpicSampleNameHash", (uint)EpicSampleNameHash);
+				writer.WriteValue("EpicSampleNameHash", (uint)EpicSampleNameHash);
 			}
 
 			// Write the custom build steps
-			InitSteps?.Write(Writer, "InitSteps");
-			PreCleanSteps?.Write(Writer, "PreCleanSteps");
-			PostCleanSteps?.Write(Writer, "PostCleanSteps");
-			PreBuildSteps?.Write(Writer, "PreBuildSteps");
-			PostBuildSteps?.Write(Writer, "PostBuildSteps");
+			InitSteps?.Write(writer, "InitSteps");
+			PreCleanSteps?.Write(writer, "PreCleanSteps");
+			PostCleanSteps?.Write(writer, "PostCleanSteps");
+			PreBuildSteps?.Write(writer, "PreBuildSteps");
+			PostBuildSteps?.Write(writer, "PostBuildSteps");
 		}
 	}
 }

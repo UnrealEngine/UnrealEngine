@@ -13,46 +13,46 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// 
 		/// </summary>
-		/// <param name="InProject"></param>
-		/// <param name="Distribution"></param>
-		/// <param name="MobileProvision"></param>
-		/// <param name="SigningCertificate"></param>
-		/// <param name="TeamUUID"></param>
-		/// <param name="bAutomaticSigning"></param>
-		public static void GetProvisioningData(FileReference InProject, bool Distribution, out string? MobileProvision, out string? SigningCertificate, out string? TeamUUID, out bool bAutomaticSigning)
+		/// <param name="inProject"></param>
+		/// <param name="distribution"></param>
+		/// <param name="mobileProvision"></param>
+		/// <param name="signingCertificate"></param>
+		/// <param name="teamUUID"></param>
+		/// <param name="automaticSigning"></param>
+		public static void GetProvisioningData(FileReference inProject, bool distribution, out string? mobileProvision, out string? signingCertificate, out string? teamUUID, out bool automaticSigning)
 		{
-			IOSProjectSettings projectSettings = ((TVOSPlatform)UEBuildPlatform.GetBuildPlatform(UnrealTargetPlatform.TVOS)).ReadProjectSettings(InProject);
+			IOSProjectSettings projectSettings = ((TVOSPlatform)UEBuildPlatform.GetBuildPlatform(UnrealTargetPlatform.TVOS)).ReadProjectSettings(inProject);
 			if (projectSettings == null)
 			{
-				MobileProvision = null;
-				SigningCertificate = null;
-				TeamUUID = null;
-				bAutomaticSigning = false;
+				mobileProvision = null;
+				signingCertificate = null;
+				teamUUID = null;
+				automaticSigning = false;
 				return;
 			}
 			if (projectSettings.AutomaticSigning)
 			{
-				MobileProvision = null;
-				SigningCertificate = null;
-				TeamUUID = projectSettings.TeamID;
-				bAutomaticSigning = true;
+				mobileProvision = null;
+				signingCertificate = null;
+				teamUUID = projectSettings.TeamID;
+				automaticSigning = true;
 			}
 			else
 			{
-				IOSProvisioningData data = ((IOSPlatform)UEBuildPlatform.GetBuildPlatform(UnrealTargetPlatform.TVOS)).ReadProvisioningData(projectSettings, Distribution);
+				IOSProvisioningData data = ((IOSPlatform)UEBuildPlatform.GetBuildPlatform(UnrealTargetPlatform.TVOS)).ReadProvisioningData(projectSettings, distribution);
 				if (data == null)
 				{
-					MobileProvision = null;
-					SigningCertificate = null;
-					TeamUUID = projectSettings.TeamID;
-					bAutomaticSigning = true;
+					mobileProvision = null;
+					signingCertificate = null;
+					teamUUID = projectSettings.TeamID;
+					automaticSigning = true;
 				}
 				else
 				{
-					MobileProvision = data.MobileProvision;
-					SigningCertificate = data.SigningCertificate;
-					TeamUUID = data.TeamUUID;
-					bAutomaticSigning = false;
+					mobileProvision = data.MobileProvision;
+					signingCertificate = data.SigningCertificate;
+					teamUUID = data.TeamUUID;
+					automaticSigning = false;
 				}
 			}
 		}
@@ -60,43 +60,43 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// 
 		/// </summary>
-		/// <param name="Config"></param>
-		/// <param name="ProjectFile"></param>
-		/// <param name="InProjectName"></param>
-		/// <param name="InProjectDirectory"></param>
-		/// <param name="Executable"></param>
-		/// <param name="InEngineDir"></param>
-		/// <param name="bForDistribution"></param>
-		/// <param name="CookFlavor"></param>
-		/// <param name="bIsDataDeploy"></param>
-		/// <param name="bCreateStubIPA"></param>
-		/// <param name="BuildReceiptFileName"></param>
-		/// <param name="Logger"></param>
+		/// <param name="config"></param>
+		/// <param name="projectFile"></param>
+		/// <param name="inProjectName"></param>
+		/// <param name="inProjectDirectory"></param>
+		/// <param name="executable"></param>
+		/// <param name="inEngineDir"></param>
+		/// <param name="forDistribution"></param>
+		/// <param name="cookFlavor"></param>
+		/// <param name="isDataDeploy"></param>
+		/// <param name="createStubIPA"></param>
+		/// <param name="buildReceiptFileName"></param>
+		/// <param name="logger"></param>
 		/// <returns></returns>
-		public static bool PrepForUATPackageOrDeploy(UnrealTargetConfiguration Config, FileReference ProjectFile, string InProjectName, DirectoryReference InProjectDirectory, FileReference Executable, DirectoryReference InEngineDir, bool bForDistribution, string CookFlavor, bool bIsDataDeploy, bool bCreateStubIPA, FileReference BuildReceiptFileName, ILogger Logger)
+		public static bool PrepForUATPackageOrDeploy(UnrealTargetConfiguration config, FileReference projectFile, string inProjectName, DirectoryReference inProjectDirectory, FileReference executable, DirectoryReference inEngineDir, bool forDistribution, string cookFlavor, bool isDataDeploy, bool createStubIPA, FileReference buildReceiptFileName, ILogger logger)
 		{
-			TargetReceipt receipt = TargetReceipt.Read(BuildReceiptFileName);
-			return new UEDeployTVOS(Logger).PrepForUATPackageOrDeploy(Config, ProjectFile, InProjectName, InProjectDirectory.FullName, Executable, InEngineDir.FullName, bCreateStubIPA, receipt);
+			TargetReceipt receipt = TargetReceipt.Read(buildReceiptFileName);
+			return new UEDeployTVOS(logger).PrepForUATPackageOrDeploy(config, projectFile, inProjectName, inProjectDirectory.FullName, executable, inEngineDir.FullName, createStubIPA, receipt);
 		}
 
 		/// <summary>
 		/// 
 		/// </summary>
-		/// <param name="ProjectFile"></param>
-		/// <param name="Config"></param>
-		/// <param name="ProjectDirectory"></param>
-		/// <param name="bIsUnrealGame"></param>
-		/// <param name="GameName"></param>
-		/// <param name="bIsClient"></param>
-		/// <param name="ProjectName"></param>
-		/// <param name="InEngineDir"></param>
-		/// <param name="AppDirectory"></param>
-		/// <param name="Receipt"></param>
-		/// <param name="Logger"></param>
+		/// <param name="projectFile"></param>
+		/// <param name="config"></param>
+		/// <param name="projectDirectory"></param>
+		/// <param name="isUnrealGame"></param>
+		/// <param name="gameName"></param>
+		/// <param name="isClient"></param>
+		/// <param name="projectName"></param>
+		/// <param name="inEngineDir"></param>
+		/// <param name="appDirectory"></param>
+		/// <param name="receipt"></param>
+		/// <param name="logger"></param>
 		/// <returns></returns>
-		public static bool GeneratePList(FileReference ProjectFile, UnrealTargetConfiguration Config, DirectoryReference ProjectDirectory, bool bIsUnrealGame, string GameName, bool bIsClient, string ProjectName, DirectoryReference InEngineDir, DirectoryReference AppDirectory, TargetReceipt Receipt, ILogger Logger)
+		public static bool GeneratePList(FileReference projectFile, UnrealTargetConfiguration config, DirectoryReference projectDirectory, bool isUnrealGame, string gameName, bool isClient, string projectName, DirectoryReference inEngineDir, DirectoryReference appDirectory, TargetReceipt receipt, ILogger logger)
 		{
-			return new UEDeployTVOS(Logger).GeneratePList(ProjectFile, Config, ProjectDirectory.FullName, bIsUnrealGame, GameName, bIsClient, ProjectName, InEngineDir.FullName, AppDirectory.FullName, Receipt);
+			return new UEDeployTVOS(logger).GeneratePList(projectFile, config, projectDirectory.FullName, isUnrealGame, gameName, isClient, projectName, inEngineDir.FullName, appDirectory.FullName, receipt);
 		}
 	}
 }

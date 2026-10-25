@@ -55,10 +55,10 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Create a new instance
 		/// </summary>
-		public UEAppXResources(ILogger InLogger, FileReference InMakePriExe)
+		public UEAppXResources(ILogger inLogger, FileReference inMakePriExe)
 		{
-			_logger = InLogger;
-			_makePriExe = InMakePriExe;
+			_logger = inLogger;
+			_makePriExe = inMakePriExe;
 			ProjectBinaryResourceDirectories = [];
 			EngineFallbackBinaryResourceDirectories = [];
 			TargetOSVersion = "10.0.0";
@@ -75,21 +75,21 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Adds a reference to the given culture
 		/// </summary>
-		public void AddCulture(string AppXCultureId)
+		public void AddCulture(string appXCultureId)
 		{
-			if (!_perCultureResources.TryGetValue(AppXCultureId, out Resources? result) || result == null)
+			if (!_perCultureResources.TryGetValue(appXCultureId, out Resources? result) || result == null)
 			{
-				_perCultureResources.Add(AppXCultureId, new());
+				_perCultureResources.Add(appXCultureId, new());
 			}
 		}
 
 		/// <summary>
 		/// Adds a reference to all of the given cultures
 		/// </summary>
-		/// <param name="AppXCultureIds"></param>
-		public void AddCultures(IEnumerable<string> AppXCultureIds)
+		/// <param name="appXCultureIds"></param>
+		public void AddCultures(IEnumerable<string> appXCultureIds)
 		{
-			foreach (string appXCultureId in AppXCultureIds)
+			foreach (string appXCultureId in appXCultureIds)
 			{
 				AddCulture(appXCultureId);
 			}
@@ -107,34 +107,34 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Add the given string to the default culture
 		/// </summary>
-		public void AddDefaultString(string ConfigKey, string Value)
+		public void AddDefaultString(string configKey, string value)
 		{
-			AddCultureString(DefaultResources, ConfigKey, Value);
+			AddCultureString(DefaultResources, configKey, value);
 		}
 
 		/// <summary>
 		/// Adds all of the given strings to the default culture
 		/// </summary>
-		public void AddDefaultStrings(Dictionary<string, string> Strings)
+		public void AddDefaultStrings(Dictionary<string, string> strings)
 		{
-			AddCultureStrings(DefaultResources, Strings);
+			AddCultureStrings(DefaultResources, strings);
 		}
 
 		/// <summary>
 		/// Add the given string to the given culture
 		/// </summary>
-		public void AddCultureString(string AppXCultureId, string ConfigKey, string Value)
+		public void AddCultureString(string appXCultureId, string configKey, string value)
 		{
-			GetCultureResources(AppXCultureId).SourceStrings[ConfigKey] = Value;
+			GetCultureResources(appXCultureId).SourceStrings[configKey] = value;
 		}
 
 		/// <summary>
 		/// Adds all of the given strings to the given culture
 		/// </summary>
-		public void AddCultureStrings(string AppXCultureId, Dictionary<string, string> Strings)
+		public void AddCultureStrings(string appXCultureId, Dictionary<string, string> strings)
 		{
-			Resources thisCultureResources = GetCultureResources(AppXCultureId);
-			foreach (KeyValuePair<string, string> entry in Strings)
+			Resources thisCultureResources = GetCultureResources(appXCultureId);
+			foreach (KeyValuePair<string, string> entry in strings)
 			{
 				thisCultureResources.SourceStrings[entry.Key] = entry.Value;
 			}
@@ -143,9 +143,9 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Returns whether the given string is known
 		/// </summary>
-		public bool HasString(string Key)
+		public bool HasString(string key)
 		{
-			return GetDefaultResources().SourceStrings.ContainsKey(Key);
+			return GetDefaultResources().SourceStrings.ContainsKey(key);
 		}
 
 		/// <summary>
@@ -293,37 +293,37 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Determines whether the given resource binary file can be found in one of the known folder locations for the given culture
 		/// </summary>
-		public bool DoesCultureResourceBinaryFileExist(string ResourceFileName, string CultureId, bool AllowEngineFallback = true)
+		public bool DoesCultureResourceBinaryFileExist(string resourceFileName, string cultureId, bool allowEngineFallback = true)
 		{
-			return FindResourceBinaryFile(out FileReference? _, ResourceFileName, CultureId, AllowEngineFallback);
+			return FindResourceBinaryFile(out FileReference? _, resourceFileName, cultureId, allowEngineFallback);
 		}
 
 		/// <summary>
 		/// Determines whether the given default resource binary file can be found in one of the known folder locations
 		/// </summary>
-		public bool DoesDefaultResourceBinaryFileExist(string ResourceFileName, bool AllowEngineFallback = true)
+		public bool DoesDefaultResourceBinaryFileExist(string resourceFileName, bool allowEngineFallback = true)
 		{
-			return DoesCultureResourceBinaryFileExist(ResourceFileName, DefaultResources, AllowEngineFallback);
+			return DoesCultureResourceBinaryFileExist(resourceFileName, DefaultResources, allowEngineFallback);
 		}
 
 		/// <summary>
 		/// Adds the given resource binary file(s) to the manifest files
 		/// </summary>
-		public bool AddResourceBinaryFileReference(string ResourceFileName, bool AllowEngineFallback = true)
+		public bool AddResourceBinaryFileReference(string resourceFileName, bool allowEngineFallback = true)
 		{
 			// At least the default culture entry for any resource binary must always exist
-			if (!FindResourceBinaryFile(out FileReference? sourceFilePath, ResourceFileName, DefaultResources, AllowEngineFallback))
+			if (!FindResourceBinaryFile(out FileReference? sourceFilePath, resourceFileName, DefaultResources, allowEngineFallback))
 			{
 				return false;
 			}
-			AddFileReference(sourceFilePath, Path.Combine(BuildResourceSubPath, ResourceFileName));
+			AddFileReference(sourceFilePath, Path.Combine(BuildResourceSubPath, resourceFileName));
 
 			// Copy all per-culture resource files
 			foreach (string cultureId in GetAllCultureIds())
 			{
-				if (FindResourceBinaryFile(out sourceFilePath, ResourceFileName, cultureId, AllowEngineFallback))
+				if (FindResourceBinaryFile(out sourceFilePath, resourceFileName, cultureId, allowEngineFallback))
 				{
-					AddFileReference(sourceFilePath, Path.Combine(BuildResourceSubPath, cultureId, ResourceFileName));
+					AddFileReference(sourceFilePath, Path.Combine(BuildResourceSubPath, cultureId, resourceFileName));
 				}
 			}
 
@@ -333,9 +333,9 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Adds the given file to the manifest files
 		/// </summary>
-		public void AddFileReference(FileReference SourcePath, string TargetPathFragment)
+		public void AddFileReference(FileReference sourcePath, string targetPathFragment)
 		{
-			_filesToCopy.Add(SourcePath, TargetPathFragment);
+			_filesToCopy.Add(sourcePath, targetPathFragment);
 		}
 
 		private static bool AreFilesDifferent(FileReference file1, FileReference file2)
@@ -423,45 +423,45 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Adds the given string to the culture string writers
 		/// </summary>
-		public string AddResourceString(string ResourceEntryName, string ConfigKey, string DefaultValue, string ValueSuffix = "")
+		public string AddResourceString(string resourceEntryName, string configKey, string defaultValue, string valueSuffix = "")
 		{
 			// Get the default culture value
 			Resources defaultCultureResources = GetDefaultResources();
 			string? defaultCultureString = null;
-			if (defaultCultureResources.SourceStrings.TryGetValue(ConfigKey, out string? value) && value != null)
+			if (defaultCultureResources.SourceStrings.TryGetValue(configKey, out string? value) && value != null)
 			{
 				defaultCultureString = value;
 			}
 			if (String.IsNullOrEmpty(defaultCultureString))
 			{
-				defaultCultureString = DefaultValue;
+				defaultCultureString = defaultValue;
 			}
-			defaultCultureResources.StringResources.Add(ResourceEntryName, defaultCultureString + ValueSuffix);
+			defaultCultureResources.StringResources.Add(resourceEntryName, defaultCultureString + valueSuffix);
 
 			// Get the localized culture values
 			foreach (string cultureId in GetAllCultureIds())
 			{
 				Resources thisCultureResources = GetCultureResources(cultureId);
-				if (thisCultureResources.SourceStrings.TryGetValue(ConfigKey, out string? cultureString) && !String.IsNullOrEmpty(cultureString))
+				if (thisCultureResources.SourceStrings.TryGetValue(configKey, out string? cultureString) && !String.IsNullOrEmpty(cultureString))
 				{
-					thisCultureResources.StringResources.Add(ResourceEntryName, cultureString + ValueSuffix);
+					thisCultureResources.StringResources.Add(resourceEntryName, cultureString + valueSuffix);
 				}
 				else if (FallBackMissingCultureStringsToDefault)
 				{
-					thisCultureResources.StringResources.Add(ResourceEntryName, defaultCultureString + ValueSuffix);
+					thisCultureResources.StringResources.Add(resourceEntryName, defaultCultureString + valueSuffix);
 				}
 			}
 
-			return "ms-resource:" + ResourceEntryName;
+			return "ms-resource:" + resourceEntryName;
 		}
 
 		/// <summary>
 		/// Generate the package resource index and copies all resources files to the output
 		/// </summary>
-		public List<FileReference> GenerateAppXResources(DirectoryReference OutputDirectory, DirectoryReference IntermediateDirectory, FileReference ManifestFile, string DefaultAppXCultureId, string? PackageIdentityName)
+		public List<FileReference> GenerateAppXResources(DirectoryReference outputDirectory, DirectoryReference intermediateDirectory, FileReference manifestFile, string defaultAppXCultureId, string? packageIdentityName)
 		{
 			// Clean out the resources intermediate path so that we know there are no stale binary files.
-			FileUtils.ForceDeleteDirectory(DirectoryReference.Combine(IntermediateDirectory, BuildResourceSubPath));
+			FileUtils.ForceDeleteDirectory(DirectoryReference.Combine(intermediateDirectory, BuildResourceSubPath));
 
 			// Finalize all cultures
 			foreach (KeyValuePair<string, Resources> itr in _perCultureResources)
@@ -469,13 +469,13 @@ namespace UnrealBuildTool
 				string appXCultureId = itr.Key;
 
 				// Create the culture folders
-				DirectoryReference intermediateCultureResourceDirectory = DirectoryReference.Combine(IntermediateDirectory, BuildResourceSubPath, appXCultureId);
-				DirectoryReference outputCultureResourceDirectory = DirectoryReference.Combine(OutputDirectory, BuildResourceSubPath, appXCultureId);
+				DirectoryReference intermediateCultureResourceDirectory = DirectoryReference.Combine(intermediateDirectory, BuildResourceSubPath, appXCultureId);
+				DirectoryReference outputCultureResourceDirectory = DirectoryReference.Combine(outputDirectory, BuildResourceSubPath, appXCultureId);
 				FileUtils.CreateDirectoryTree(intermediateCultureResourceDirectory);
 				FileUtils.CreateDirectoryTree(outputCultureResourceDirectory);
 
 				// Export the resource tables & add them to the list of files to copy
-				FileReference intermediateResWIndexerFile = FileReference.Combine(IntermediateDirectory, BuildResourceSubPath, appXCultureId, "resources.resw");
+				FileReference intermediateResWIndexerFile = FileReference.Combine(intermediateDirectory, BuildResourceSubPath, appXCultureId, "resources.resw");
 				UEResXWriter resourceWriter = new(intermediateResWIndexerFile.FullName);
 				foreach (KeyValuePair<string, string> stringResourcePair in itr.Value.StringResources)
 				{
@@ -488,15 +488,15 @@ namespace UnrealBuildTool
 
 			// The resource database is dependent on everything else calculated here (manifest, resource string tables, binary resources).
 			// So if any file has been updated we'll need to run the config.
-			bool hadStaleResources = RemoveStaleResourceFiles(_filesToCopy.Values, OutputDirectory);
-			List<FileReference> updatedFilePaths = CopyFilesToOutput(OutputDirectory);
-			FileReference targetResourceIndexFile = FileReference.Combine(OutputDirectory, "resources.pri");
+			bool hadStaleResources = RemoveStaleResourceFiles(_filesToCopy.Values, outputDirectory);
+			List<FileReference> updatedFilePaths = CopyFilesToOutput(outputDirectory);
+			FileReference targetResourceIndexFile = FileReference.Combine(outputDirectory, "resources.pri");
 
 			if (hadStaleResources || updatedFilePaths.Count != 0 || !FileReference.Exists(targetResourceIndexFile))
 			{
 				// Create resource index configuration
-				FileReference resourceConfigFile = FileReference.Combine(IntermediateDirectory, "priconfig.xml");
-				RunMakePri($"createconfig /cf \"{resourceConfigFile}\" /dq {DefaultAppXCultureId} /o /pv {TargetOSVersion}");
+				FileReference resourceConfigFile = FileReference.Combine(intermediateDirectory, "priconfig.xml");
+				RunMakePri($"createconfig /cf \"{resourceConfigFile}\" /dq {defaultAppXCultureId} /o /pv {TargetOSVersion}");
 
 				// Load the new resource index configuration
 				XmlDocument priConfig = new();
@@ -507,7 +507,7 @@ namespace UnrealBuildTool
 				packagingNode.ParentNode!.RemoveChild(packagingNode);
 
 				// all required resources are explicitly listed in resources.resfiles, rather than relying on makepri to discover them
-				FileReference resourcesResFile = FileReference.Combine(IntermediateDirectory, "resources.resfiles");
+				FileReference resourcesResFile = FileReference.Combine(intermediateDirectory, "resources.resfiles");
 				XmlNode priIndexNode = priConfig.SelectSingleNode("/resources/index")!;
 				XmlAttribute priStartIndex = priIndexNode.Attributes!["startIndexAt"]!;
 				priStartIndex.Value = resourcesResFile.FullName;
@@ -521,11 +521,11 @@ namespace UnrealBuildTool
 				priConfig.Save(resourceConfigFile.FullName);
 
 				// generate resources.resfiles
-				IEnumerable<FileReference> resources = DirectoryReference.EnumerateFiles(DirectoryReference.Combine(OutputDirectory, BuildResourceSubPath), "*.*", SearchOption.AllDirectories);
+				IEnumerable<FileReference> resources = DirectoryReference.EnumerateFiles(DirectoryReference.Combine(outputDirectory, BuildResourceSubPath), "*.*", SearchOption.AllDirectories);
 				System.Text.StringBuilder resourcesList = new();
 				foreach (FileReference resource in resources)
 				{
-					resourcesList.AppendLine(resource.MakeRelativeTo(OutputDirectory));
+					resourcesList.AppendLine(resource.MakeRelativeTo(outputDirectory));
 				}
 				File.WriteAllText(resourcesResFile.FullName, resourcesList.ToString());
 
@@ -533,19 +533,19 @@ namespace UnrealBuildTool
 				FileUtils.ForceDeleteFile(targetResourceIndexFile);
 
 				// generate new Package Resource Index
-				FileReference resourceLogFile = FileReference.Combine(IntermediateDirectory, "ResIndexLog.xml");
-				string makePriCommandLine = $"new /pr \"{OutputDirectory}\" /cf \"{resourceConfigFile}\" /mn \"{ManifestFile}\" /il \"{resourceLogFile}\" /of \"{targetResourceIndexFile}\" /o";
-				if (PackageIdentityName != null)
+				FileReference resourceLogFile = FileReference.Combine(intermediateDirectory, "ResIndexLog.xml");
+				string makePriCommandLine = $"new /pr \"{outputDirectory}\" /cf \"{resourceConfigFile}\" /mn \"{manifestFile}\" /il \"{resourceLogFile}\" /of \"{targetResourceIndexFile}\" /o";
+				if (packageIdentityName != null)
 				{
-					makePriCommandLine += $" /indexName \"{PackageIdentityName}\"";
+					makePriCommandLine += $" /indexName \"{packageIdentityName}\"";
 				}
 
-				_logger.LogDebug("    generating {Path}", targetResourceIndexFile.MakeRelativeTo(OutputDirectory));
+				_logger.LogDebug("    generating {Path}", targetResourceIndexFile.MakeRelativeTo(outputDirectory));
 				RunMakePri(makePriCommandLine);
 				updatedFilePaths.Add(targetResourceIndexFile);
 
 				// .resw files are not needed - the data is embedded in the resources.pri
-				foreach (FileReference resW in DirectoryReference.EnumerateFiles(OutputDirectory, "*.resw", SearchOption.AllDirectories))
+				foreach (FileReference resW in DirectoryReference.EnumerateFiles(outputDirectory, "*.resw", SearchOption.AllDirectories))
 				{
 					FileUtils.ForceDeleteFile(resW);
 				}

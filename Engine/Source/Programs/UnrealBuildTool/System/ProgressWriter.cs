@@ -40,16 +40,16 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		/// <param name="InMessage">The message to display before the progress percentage</param>
-		/// <param name="bInUpdateStatus">Whether to write messages to the console</param>
-		/// <param name="InLogger">Logger for output</param>
-		public ProgressWriter(string InMessage, bool bInUpdateStatus, ILogger InLogger)
+		/// <param name="inMessage">The message to display before the progress percentage</param>
+		/// <param name="inUpdateStatus">Whether to write messages to the console</param>
+		/// <param name="inLogger">Logger for output</param>
+		public ProgressWriter(string inMessage, bool inUpdateStatus, ILogger inLogger)
 		{
-			_message = InMessage;
-			_logger = InLogger;
-			if (bInUpdateStatus)
+			_message = inMessage;
+			_logger = inLogger;
+			if (inUpdateStatus)
 			{
-				_status = new LogStatusScope(InMessage);
+				_status = new LogStatusScope(inMessage);
 			}
 			Write(0, 100);
 		}
@@ -66,11 +66,11 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Writes the current progress
 		/// </summary>
-		/// <param name="Numerator">Numerator for the progress fraction</param>
-		/// <param name="Denominator">Denominator for the progress fraction</param>
-		public void Write(int Numerator, int Denominator)
+		/// <param name="numerator">Numerator for the progress fraction</param>
+		/// <param name="denominator">Denominator for the progress fraction</param>
+		public void Write(int numerator, int denominator)
 		{
-			float progressValueFloat = Denominator > 0 ? ((float)Numerator / (float)Denominator) : 1.0f;
+			float progressValueFloat = denominator > 0 ? ((float)numerator / (float)denominator) : 1.0f;
 			int progressValue = (int)Math.Round(progressValueFloat * 100.0f);
 
 			if (progressValue != _currentProgressValue)

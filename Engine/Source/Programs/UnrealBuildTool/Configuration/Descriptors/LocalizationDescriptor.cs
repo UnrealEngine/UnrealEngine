@@ -83,12 +83,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		/// <param name="InName">Name of the target</param>
-		/// <param name="InLoadingPolicy">When should the localization data associated with a target should be loaded?</param>
-		public LocalizationTargetDescriptor(string InName, LocalizationTargetDescriptorLoadingPolicy InLoadingPolicy)
+		/// <param name="inName">Name of the target</param>
+		/// <param name="inLoadingPolicy">When should the localization data associated with a target should be loaded?</param>
+		public LocalizationTargetDescriptor(string inName, LocalizationTargetDescriptorLoadingPolicy inLoadingPolicy)
 		{
-			Name = InName;
-			LoadingPolicy = InLoadingPolicy;
+			Name = inName;
+			LoadingPolicy = inLoadingPolicy;
 			// Older plugins and localization target descriptors won't have the generation policy. We default it to Never.
 			ConfigGenerationPolicy = LocalizationConfigGenerationPolicy.Never;
 		}
@@ -96,26 +96,26 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		/// <param name="InName">The name of the localization target.</param>
-		/// <param name="InLoadingPolicy"> When the localization data associated with this localization target should be loaded.</param>
-		/// <param name="InGenerationPolicy">How the localization config files should be generated during a localization gather to create the localization data files.</param>
-		public LocalizationTargetDescriptor(string InName, LocalizationTargetDescriptorLoadingPolicy InLoadingPolicy, LocalizationConfigGenerationPolicy InGenerationPolicy)
+		/// <param name="inName">The name of the localization target.</param>
+		/// <param name="inLoadingPolicy"> When the localization data associated with this localization target should be loaded.</param>
+		/// <param name="inGenerationPolicy">How the localization config files should be generated during a localization gather to create the localization data files.</param>
+		public LocalizationTargetDescriptor(string inName, LocalizationTargetDescriptorLoadingPolicy inLoadingPolicy, LocalizationConfigGenerationPolicy inGenerationPolicy)
 		{
-			Name = InName;
-			LoadingPolicy = InLoadingPolicy;
-			ConfigGenerationPolicy = InGenerationPolicy;
+			Name = inName;
+			LoadingPolicy = inLoadingPolicy;
+			ConfigGenerationPolicy = inGenerationPolicy;
 		}
 
 		/// <summary>
 		/// Constructs a LocalizationTargetDescriptor from a Json object
 		/// </summary>
-		/// <param name="InObject"></param>
+		/// <param name="inObject"></param>
 		/// <returns>The new localization target descriptor</returns>
-		public static LocalizationTargetDescriptor FromJsonObject(JsonObject InObject)
+		public static LocalizationTargetDescriptor FromJsonObject(JsonObject inObject)
 		{
-			LocalizationTargetDescriptor descriptor = new(InObject.GetStringField("Name"), InObject.GetEnumField<LocalizationTargetDescriptorLoadingPolicy>("LoadingPolicy"));
+			LocalizationTargetDescriptor descriptor = new(inObject.GetStringField("Name"), inObject.GetEnumField<LocalizationTargetDescriptorLoadingPolicy>("LoadingPolicy"));
 			LocalizationConfigGenerationPolicy policy;
-			if (InObject.TryGetEnumField<LocalizationConfigGenerationPolicy>("ConfigGenerationPolicy", out policy))
+			if (inObject.TryGetEnumField<LocalizationConfigGenerationPolicy>("ConfigGenerationPolicy", out policy))
 			{
 				descriptor.ConfigGenerationPolicy = policy;
 			}
@@ -148,40 +148,40 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Write an array of target descriptors
 		/// </summary>
-		/// <param name="Writer">The Json writer to output to</param>
-		/// <param name="Name">Name of the array</param>
-		/// <param name="Targets">Array of targets</param>
-		public static void WriteArray(JsonWriter Writer, string Name, LocalizationTargetDescriptor[]? Targets)
+		/// <param name="writer">The Json writer to output to</param>
+		/// <param name="name">Name of the array</param>
+		/// <param name="targets">Array of targets</param>
+		public static void WriteArray(JsonWriter writer, string name, LocalizationTargetDescriptor[]? targets)
 		{
-			if (Targets != null && Targets.Length > 0)
+			if (targets != null && targets.Length > 0)
 			{
-				Writer.WriteArrayStart(Name);
-				foreach (LocalizationTargetDescriptor target in Targets)
+				writer.WriteArrayStart(name);
+				foreach (LocalizationTargetDescriptor target in targets)
 				{
-					target.Write(Writer);
+					target.Write(writer);
 				}
-				Writer.WriteArrayEnd();
+				writer.WriteArrayEnd();
 			}
 		}
 
 		/// <summary>
 		/// Updates a JsonObject with an array of localization target descriptors.
 		/// </summary>
-		/// <param name="InObject">The Json object to update.</param>
-		/// <param name="Name">Name of the array</param>
-		/// <param name="Targets">Array of targets</param>
-		public static void UpdateJson(JsonObject InObject, string Name, LocalizationTargetDescriptor[]? Targets)
+		/// <param name="inObject">The Json object to update.</param>
+		/// <param name="name">Name of the array</param>
+		/// <param name="targets">Array of targets</param>
+		public static void UpdateJson(JsonObject inObject, string name, LocalizationTargetDescriptor[]? targets)
 		{
-			if (Targets != null && Targets.Length > 0)
+			if (targets != null && targets.Length > 0)
 			{
-				JsonObject[] jsonObjects = [.. Targets.Select(x => x.ToJsonObject())];
-				InObject.AddOrSetFieldValue(Name, jsonObjects);
+				JsonObject[] jsonObjects = [.. targets.Select(x => x.ToJsonObject())];
+				inObject.AddOrSetFieldValue(name, jsonObjects);
 			}
 			else
 			{
 				// The loaded plugin descriptor could have an existing localization target descriptor 
 				// If we remove it in memory, we should try and also remove it from the cached json in this case 
-				InObject.RemoveField(Name);
+				inObject.RemoveField(name);
 			}
 		}
 	}

@@ -15,14 +15,14 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Construct a custom build steps object from a Json object.
 		/// </summary>
-		public CustomBuildSteps(JsonObject RawObject)
+		public CustomBuildSteps(JsonObject rawObject)
 		{
-			foreach (string hostPlatformName in RawObject.KeyNames)
+			foreach (string hostPlatformName in rawObject.KeyNames)
 			{
 				UnrealTargetPlatform platform;
 				if (UnrealTargetPlatform.TryParse(hostPlatformName, out platform))
 				{
-					_hostPlatformToCommands.Add(platform, RawObject.GetStringArrayField(hostPlatformName));
+					_hostPlatformToCommands.Add(platform, rawObject.GetStringArrayField(hostPlatformName));
 				}
 			}
 		}
@@ -30,21 +30,21 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Reads a list of build steps from a Json project or plugin descriptor
 		/// </summary>
-		/// <param name="RawObject">The json descriptor object</param>
-		/// <param name="FieldName">Name of the field to read</param>
-		/// <param name="OutBuildSteps">Output variable to store the sorted dictionary that was read</param>
+		/// <param name="rawObject">The json descriptor object</param>
+		/// <param name="fieldName">Name of the field to read</param>
+		/// <param name="outBuildSteps">Output variable to store the sorted dictionary that was read</param>
 		/// <returns>True if the field was read (and OutBuildSteps is set), false otherwise.</returns>
-		public static bool TryRead(JsonObject RawObject, string FieldName, [NotNullWhen(true)] out CustomBuildSteps? OutBuildSteps)
+		public static bool TryRead(JsonObject rawObject, string fieldName, [NotNullWhen(true)] out CustomBuildSteps? outBuildSteps)
 		{
 			JsonObject? buildStepsObject;
-			if (RawObject.TryGetObjectField(FieldName, out buildStepsObject))
+			if (rawObject.TryGetObjectField(fieldName, out buildStepsObject))
 			{
-				OutBuildSteps = new CustomBuildSteps(buildStepsObject);
+				outBuildSteps = new CustomBuildSteps(buildStepsObject);
 				return true;
 			}
 			else
 			{
-				OutBuildSteps = null;
+				outBuildSteps = null;
 				return false;
 			}
 		}
@@ -52,22 +52,22 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Reads a list of build steps from a Json project or plugin descriptor
 		/// </summary>
-		/// <param name="Writer">Writer to receive json output</param>
-		/// <param name="FieldName">Name of the field to read</param>
+		/// <param name="writer">Writer to receive json output</param>
+		/// <param name="fieldName">Name of the field to read</param>
 		/// <returns>True if the field was read (and OutBuildSteps is set), false otherwise.</returns>
-		public void Write(JsonWriter Writer, string FieldName)
+		public void Write(JsonWriter writer, string fieldName)
 		{
-			Writer.WriteObjectStart(FieldName);
+			writer.WriteObjectStart(fieldName);
 			foreach (KeyValuePair<UnrealTargetPlatform, string[]> pair in _hostPlatformToCommands.OrderBy(x => x.Key.ToString()))
 			{
-				Writer.WriteArrayStart(pair.Key.ToString());
+				writer.WriteArrayStart(pair.Key.ToString());
 				foreach (string line in pair.Value)
 				{
-					Writer.WriteValue(line);
+					writer.WriteValue(line);
 				}
-				Writer.WriteArrayEnd();
+				writer.WriteArrayEnd();
 			}
-			Writer.WriteObjectEnd();
+			writer.WriteObjectEnd();
 		}
 
 		/// <summary>
@@ -87,20 +87,20 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Tries to get the commands for a given host platform
 		/// </summary>
-		/// <param name="HostPlatform">The host platform to look for</param>
-		/// <param name="OutCommands">Array of commands</param>
+		/// <param name="hostPlatform">The host platform to look for</param>
+		/// <param name="outCommands">Array of commands</param>
 		/// <returns>True if a list of commands was generated</returns>
-		public bool TryGetCommands(UnrealTargetPlatform HostPlatform, [NotNullWhen(true)] out string[]? OutCommands)
+		public bool TryGetCommands(UnrealTargetPlatform hostPlatform, [NotNullWhen(true)] out string[]? outCommands)
 		{
 			string[]? commands;
-			if (_hostPlatformToCommands.TryGetValue(HostPlatform, out commands) && commands.Length > 0)
+			if (_hostPlatformToCommands.TryGetValue(hostPlatform, out commands) && commands.Length > 0)
 			{
-				OutCommands = commands;
+				outCommands = commands;
 				return true;
 			}
 			else
 			{
-				OutCommands = null;
+				outCommands = null;
 				return false;
 			}
 		}

@@ -76,11 +76,11 @@ namespace UnrealBuildTool
 		{
 		}
 
-		public override UnrealArchitectures ActiveArchitectures(FileReference? ProjectFile, string? TargetName) => GetProjectArchitectures(ProjectFile);
+		public override UnrealArchitectures ActiveArchitectures(FileReference? projectFile, string? targetName) => GetProjectArchitectures(projectFile);
 
-		public override string GetFolderNameForArchitecture(UnrealArch Architecture)
+		public override string GetFolderNameForArchitecture(UnrealArch architecture)
 		{
-			return Architecture == UnrealArch.Arm64 ? "a" : "x";
+			return architecture == UnrealArch.Arm64 ? "a" : "x";
 		}
 
 		private static UnrealArchitectures? s_cachedActiveArchitectures = null;
@@ -589,7 +589,7 @@ namespace UnrealBuildTool
 			FileReference? projectFile = receipt.ProjectFile;
 			if (projectFile == null)
 			{
-				Utils.TryParseProjectFileArgument(new CommandLineArguments(Environment.GetCommandLineArgs()), Logger, out projectFile, MarkArgumentAsUsed: false);
+				Utils.TryParseProjectFileArgument(new CommandLineArguments(Environment.GetCommandLineArgs()), Logger, out projectFile, markArgumentAsUsed: false);
 				if (projectFile != null)
 				{
 					Logger.LogInformation("Deploy: receipt has no ProjectFile; recovered {ProjectFile} from command line.", projectFile);

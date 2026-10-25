@@ -59,21 +59,21 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// 
 		/// </summary>
-		/// <param name="Info"></param>
-		/// <param name="Context"></param>
-		public void GetObjectData(SerializationInfo Info, StreamingContext Context)
+		/// <param name="info"></param>
+		/// <param name="context"></param>
+		public void GetObjectData(SerializationInfo info, StreamingContext context)
 		{
-			Info.AddValue("Name", ToString());
+			info.AddValue("Name", ToString());
 		}
 
 		/// <summary>
 		/// 
 		/// </summary>
-		/// <param name="Info"></param>
-		/// <param name="Context"></param>
-		public UnrealTargetPlatform(SerializationInfo Info, StreamingContext Context)
+		/// <param name="info"></param>
+		/// <param name="context"></param>
+		public UnrealTargetPlatform(SerializationInfo info, StreamingContext context)
 		{
-			_id = GetUniqueStringRegistry().FindOrAddByName((string)Info.GetValue("Name", typeof(string))!);
+			_id = GetUniqueStringRegistry().FindOrAddByName((string)info.GetValue("Name", typeof(string))!);
 		}
 
 		/// <summary>
@@ -103,36 +103,36 @@ namespace UnrealBuildTool
 		/// <summary>
 		///
 		/// </summary>
-		/// <param name="A"></param>
-		/// <param name="B"></param>
+		/// <param name="a"></param>
+		/// <param name="b"></param>
 		/// <returns></returns>
-		public static bool operator ==(UnrealTargetPlatform A, UnrealTargetPlatform B)
+		public static bool operator ==(UnrealTargetPlatform a, UnrealTargetPlatform b)
 		{
-			return A._id == B._id;
+			return a._id == b._id;
 		}
 		/// <summary>
 		/// 
 		/// </summary>
-		/// <param name="A"></param>
-		/// <param name="B"></param>
+		/// <param name="a"></param>
+		/// <param name="b"></param>
 		/// <returns></returns>
-		public static bool operator !=(UnrealTargetPlatform A, UnrealTargetPlatform B)
+		public static bool operator !=(UnrealTargetPlatform a, UnrealTargetPlatform b)
 		{
-			return A._id != B._id;
+			return a._id != b._id;
 		}
 		/// <summary>
 		/// 
 		/// </summary>
-		/// <param name="B"></param>
+		/// <param name="obj"></param>
 		/// <returns></returns>
-		public override bool Equals(object? B)
+		public override bool Equals(object? obj)
 		{
-			if (B is null)
+			if (obj is null)
 			{
 				return false;
 			}
 
-			return _id == ((UnrealTargetPlatform)B)._id;
+			return _id == ((UnrealTargetPlatform)obj)._id;
 		}
 
 		/// <inheritdoc/>
@@ -161,46 +161,46 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// 
 		/// </summary>
-		/// <param name="Name"></param>
-		/// <param name="Platform"></param>
+		/// <param name="name"></param>
+		/// <param name="platform"></param>
 		/// <returns></returns>
-		public static bool TryParse(string Name, out UnrealTargetPlatform Platform)
+		public static bool TryParse(string name, out UnrealTargetPlatform platform)
 		{
-			if (GetUniqueStringRegistry().HasString(Name))
+			if (GetUniqueStringRegistry().HasString(name))
 			{
-				Platform._id = GetUniqueStringRegistry().FindOrAddByName(Name);
+				platform._id = GetUniqueStringRegistry().FindOrAddByName(name);
 				return true;
 			}
 
-			if (GetUniqueStringRegistry().HasAlias(Name))
+			if (GetUniqueStringRegistry().HasAlias(name))
 			{
-				Platform._id = GetUniqueStringRegistry().FindExistingAlias(Name);
+				platform._id = GetUniqueStringRegistry().FindExistingAlias(name);
 				return true;
 			}
 
-			Platform._id = -1;
+			platform._id = -1;
 			return false;
 		}
 
 		/// <summary>
 		/// 
 		/// </summary>
-		/// <param name="Name"></param>
+		/// <param name="name"></param>
 		/// <returns></returns>
-		public static UnrealTargetPlatform Parse(string Name)
+		public static UnrealTargetPlatform Parse(string name)
 		{
-			if (GetUniqueStringRegistry().HasString(Name))
+			if (GetUniqueStringRegistry().HasString(name))
 			{
-				return new UnrealTargetPlatform(Name);
+				return new UnrealTargetPlatform(name);
 			}
 
-			if (GetUniqueStringRegistry().HasAlias(Name))
+			if (GetUniqueStringRegistry().HasAlias(name))
 			{
-				int id = GetUniqueStringRegistry().FindExistingAlias(Name);
+				int id = GetUniqueStringRegistry().FindExistingAlias(name);
 				return new UnrealTargetPlatform(id);
 			}
 
-			throw new BuildException(String.Format("The platform name {0} is not a valid platform name. Valid names are ({1})", Name,
+			throw new BuildException(String.Format("The platform name {0} is not a valid platform name. Valid names are ({1})", name,
 				String.Join(",", GetUniqueStringRegistry().GetStringNames())));
 		}
 
@@ -225,31 +225,31 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// 
 		/// </summary>
-		/// <param name="Name"></param>
+		/// <param name="name"></param>
 		/// <returns></returns>
-		public static bool IsValidName(string Name)
+		public static bool IsValidName(string name)
 		{
-			return GetUniqueStringRegistry().HasString(Name);
+			return GetUniqueStringRegistry().HasString(name);
 		}
 
 		/// <summary>
 		/// Helper that just calls UEBuildPlatform.IsPlatformInGroup
 		/// </summary>
-		/// <param name="Group"></param>
+		/// <param name="group"></param>
 		/// <returns></returns>
-		public bool IsInGroup(UnrealPlatformGroup Group)
+		public bool IsInGroup(UnrealPlatformGroup group)
 		{
-			return UEBuildPlatform.IsPlatformInGroup(this, Group);
+			return UEBuildPlatform.IsPlatformInGroup(this, group);
 		}
 
 		/// <summary>
 		/// Helper that just calls UEBuildPlatform.IsPlatformInGroup
 		/// </summary>
-		/// <param name="Group"></param>
+		/// <param name="group"></param>
 		/// <returns></returns>
-		public bool IsInGroup(string Group)
+		public bool IsInGroup(string group)
 		{
-			return UnrealPlatformGroup.TryParse(Group, out UnrealPlatformGroup actualGroup) && UEBuildPlatform.IsPlatformInGroup(this, actualGroup);
+			return UnrealPlatformGroup.TryParse(group, out UnrealPlatformGroup actualGroup) && UEBuildPlatform.IsPlatformInGroup(this, actualGroup);
 		}
 
 		/// <summary>
@@ -419,21 +419,21 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// 
 		/// </summary>
-		/// <param name="Info"></param>
-		/// <param name="Context"></param>
-		public void GetObjectData(SerializationInfo Info, StreamingContext Context)
+		/// <param name="info"></param>
+		/// <param name="context"></param>
+		public void GetObjectData(SerializationInfo info, StreamingContext context)
 		{
-			Info.AddValue("Name", ToString());
+			info.AddValue("Name", ToString());
 		}
 
 		/// <summary>
 		/// 
 		/// </summary>
-		/// <param name="Info"></param>
-		/// <param name="Context"></param>
-		public UnrealPlatformGroup(SerializationInfo Info, StreamingContext Context)
+		/// <param name="info"></param>
+		/// <param name="context"></param>
+		public UnrealPlatformGroup(SerializationInfo info, StreamingContext context)
 		{
-			_id = GetUniqueStringRegistry().FindOrAddByName((string)Info.GetValue("Name", typeof(string))!);
+			_id = GetUniqueStringRegistry().FindOrAddByName((string)info.GetValue("Name", typeof(string))!);
 		}
 
 		/// <summary>
@@ -449,36 +449,36 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// 
 		/// </summary>
-		/// <param name="A"></param>
-		/// <param name="B"></param>
+		/// <param name="a"></param>
+		/// <param name="b"></param>
 		/// <returns></returns>
-		public static bool operator ==(UnrealPlatformGroup A, UnrealPlatformGroup B)
+		public static bool operator ==(UnrealPlatformGroup a, UnrealPlatformGroup b)
 		{
-			return A._id == B._id;
+			return a._id == b._id;
 		}
 		/// <summary>
 		/// 
 		/// </summary>
-		/// <param name="A"></param>
-		/// <param name="B"></param>
+		/// <param name="a"></param>
+		/// <param name="b"></param>
 		/// <returns></returns>
-		public static bool operator !=(UnrealPlatformGroup A, UnrealPlatformGroup B)
+		public static bool operator !=(UnrealPlatformGroup a, UnrealPlatformGroup b)
 		{
-			return A._id != B._id;
+			return a._id != b._id;
 		}
 		/// <summary>
 		/// 
 		/// </summary>
-		/// <param name="B"></param>
+		/// <param name="obj"></param>
 		/// <returns></returns>
-		public override bool Equals(object? B)
+		public override bool Equals(object? obj)
 		{
-			if (B is null)
+			if (obj is null)
 			{
 				return false;
 			}
 
-			return _id == ((UnrealPlatformGroup)B)._id;
+			return _id == ((UnrealPlatformGroup)obj)._id;
 		}
 
 		/// <inheritdoc/>
@@ -507,18 +507,18 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// 
 		/// </summary>
-		/// <param name="Name"></param>
-		/// <param name="Group"></param>
+		/// <param name="name"></param>
+		/// <param name="group"></param>
 		/// <returns></returns>
-		public static bool TryParse(string Name, out UnrealPlatformGroup Group)
+		public static bool TryParse(string name, out UnrealPlatformGroup group)
 		{
-			if (GetUniqueStringRegistry().HasString(Name))
+			if (GetUniqueStringRegistry().HasString(name))
 			{
-				Group._id = GetUniqueStringRegistry().FindOrAddByName(Name);
+				group._id = GetUniqueStringRegistry().FindOrAddByName(name);
 				return true;
 			}
 
-			Group._id = -1;
+			group._id = -1;
 			return false;
 		}
 
@@ -543,11 +543,11 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// 
 		/// </summary>
-		/// <param name="Name"></param>
+		/// <param name="name"></param>
 		/// <returns></returns>
-		public static bool IsValidName(string Name)
+		public static bool IsValidName(string name)
 		{
-			return GetUniqueStringRegistry().HasString(Name);
+			return GetUniqueStringRegistry().HasString(name);
 		}
 
 		/// <summary>
@@ -655,21 +655,21 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// 
 		/// </summary>
-		/// <param name="Info"></param>
-		/// <param name="Context"></param>
-		public void GetObjectData(SerializationInfo Info, StreamingContext Context)
+		/// <param name="info"></param>
+		/// <param name="context"></param>
+		public void GetObjectData(SerializationInfo info, StreamingContext context)
 		{
-			Info.AddValue("Name", ToString());
+			info.AddValue("Name", ToString());
 		}
 
 		/// <summary>
 		/// 
 		/// </summary>
-		/// <param name="Info"></param>
-		/// <param name="Context"></param>
-		public UnrealArch(SerializationInfo Info, StreamingContext Context)
+		/// <param name="info"></param>
+		/// <param name="context"></param>
+		public UnrealArch(SerializationInfo info, StreamingContext context)
 		{
-			_id = GetUniqueStringRegistry().FindOrAddByName((string)Info.GetValue("Name", typeof(string))!);
+			_id = GetUniqueStringRegistry().FindOrAddByName((string)info.GetValue("Name", typeof(string))!);
 		}
 
 		/// <summary>
@@ -691,36 +691,36 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// 
 		/// </summary>
-		/// <param name="A"></param>
-		/// <param name="B"></param>
+		/// <param name="a"></param>
+		/// <param name="b"></param>
 		/// <returns></returns>
-		public static bool operator ==(UnrealArch A, UnrealArch B)
+		public static bool operator ==(UnrealArch a, UnrealArch b)
 		{
-			return A._id == B._id;
+			return a._id == b._id;
 		}
 		/// <summary>
 		/// 
 		/// </summary>
-		/// <param name="A"></param>
-		/// <param name="B"></param>
+		/// <param name="a"></param>
+		/// <param name="b"></param>
 		/// <returns></returns>
-		public static bool operator !=(UnrealArch A, UnrealArch B)
+		public static bool operator !=(UnrealArch a, UnrealArch b)
 		{
-			return A._id != B._id;
+			return a._id != b._id;
 		}
 		/// <summary>
 		/// 
 		/// </summary>
-		/// <param name="B"></param>
+		/// <param name="obj"></param>
 		/// <returns></returns>
-		public override bool Equals(object? B)
+		public override bool Equals(object? obj)
 		{
-			if (B is null)
+			if (obj is null)
 			{
 				return false;
 			}
 
-			return _id == ((UnrealArch)B)._id;
+			return _id == ((UnrealArch)obj)._id;
 		}
 
 		/// <inheritdoc/>
@@ -789,63 +789,63 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// 
 		/// </summary>
-		/// <param name="Name"></param>
-		/// <param name="Arch"></param>
+		/// <param name="name"></param>
+		/// <param name="arch"></param>
 		/// <returns></returns>
-		public static bool TryParse(string Name, out UnrealArch Arch)
+		public static bool TryParse(string name, out UnrealArch arch)
 		{
 			// handle the Host string
-			if (Name.Equals("Host", StringComparison.OrdinalIgnoreCase))
+			if (name.Equals("Host", StringComparison.OrdinalIgnoreCase))
 			{
-				Arch._id = UnrealArch.Host.Value._id;
+				arch._id = UnrealArch.Host.Value._id;
 				return true;
 			}
 
-			Name = FixName(Name);
+			name = FixName(name);
 
-			if (GetUniqueStringRegistry().HasString(Name))
+			if (GetUniqueStringRegistry().HasString(name))
 			{
-				Arch._id = GetUniqueStringRegistry().FindOrAddByName(Name);
+				arch._id = GetUniqueStringRegistry().FindOrAddByName(name);
 				return true;
 			}
 
-			if (GetUniqueStringRegistry().HasAlias(Name))
+			if (GetUniqueStringRegistry().HasAlias(name))
 			{
-				Arch._id = GetUniqueStringRegistry().FindExistingAlias(Name);
+				arch._id = GetUniqueStringRegistry().FindExistingAlias(name);
 				return true;
 			}
 
-			Arch._id = -1;
+			arch._id = -1;
 			return false;
 		}
 
 		/// <summary>
 		/// 
 		/// </summary>
-		/// <param name="Name"></param>
+		/// <param name="name"></param>
 		/// <returns></returns>
-		public static UnrealArch Parse(string Name)
+		public static UnrealArch Parse(string name)
 		{
 			// handle the Host string
-			if (Name.Equals("Host", StringComparison.OrdinalIgnoreCase))
+			if (name.Equals("Host", StringComparison.OrdinalIgnoreCase))
 			{
 				return UnrealArch.Host.Value;
 			}
 
-			Name = FixName(Name);
+			name = FixName(name);
 
-			if (GetUniqueStringRegistry().HasString(Name))
+			if (GetUniqueStringRegistry().HasString(name))
 			{
-				return new UnrealArch(Name);
+				return new UnrealArch(name);
 			}
 
-			if (GetUniqueStringRegistry().HasAlias(Name))
+			if (GetUniqueStringRegistry().HasAlias(name))
 			{
-				int id = GetUniqueStringRegistry().FindExistingAlias(Name);
+				int id = GetUniqueStringRegistry().FindExistingAlias(name);
 				return new UnrealArch(id);
 			}
 
-			throw new BuildException(String.Format("The Architecture name {0} is not a valid Architecture name. Valid names are ({1})", Name,
+			throw new BuildException(String.Format("The Architecture name {0} is not a valid Architecture name. Valid names are ({1})", name,
 				String.Join(",", GetUniqueStringRegistry().GetStringNames())));
 		}
 
@@ -870,11 +870,11 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// 
 		/// </summary>
-		/// <param name="Name"></param>
+		/// <param name="name"></param>
 		/// <returns></returns>
-		public static bool IsValidName(string Name)
+		public static bool IsValidName(string name)
 		{
-			return GetUniqueStringRegistry().HasString(Name);
+			return GetUniqueStringRegistry().HasString(name);
 		}
 
 		/// <summary>
@@ -980,66 +980,66 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Construct a UnrealArchitectures object from a list of Architectures
 		/// </summary>
-		/// <param name="Architectures"></param>
-		public UnrealArchitectures(IEnumerable<UnrealArch> Architectures)
+		/// <param name="architectures"></param>
+		public UnrealArchitectures(IEnumerable<UnrealArch> architectures)
 		{
-			this.Architectures = [.. Architectures.Distinct()];
+			Architectures = [.. architectures.Distinct()];
 		}
 
 		/// <summary>
 		/// Construct a UnrealArchitectures object from a list of string Architectures
 		/// </summary>
-		/// <param name="Architectures"></param>
-		/// <param name="ValidationPlatform"></param>
-		public UnrealArchitectures(IEnumerable<string> Architectures, UnrealTargetPlatform? ValidationPlatform = null)
+		/// <param name="architectures"></param>
+		/// <param name="validationPlatform"></param>
+		public UnrealArchitectures(IEnumerable<string> architectures, UnrealTargetPlatform? validationPlatform = null)
 		{
 			// validate before conversion (make sure all given architectures can be converted to an UnrealArch that is supported by the platform)
-			if (ValidationPlatform != null)
+			if (validationPlatform != null)
 			{
-				UnrealArchitectureConfig archConfig = UnrealArchitectureConfig.ForPlatform(ValidationPlatform.Value);
-				foreach (string archString in Architectures)
+				UnrealArchitectureConfig archConfig = UnrealArchitectureConfig.ForPlatform(validationPlatform.Value);
+				foreach (string archString in architectures)
 				{
 					UnrealArch arch;
 					if (!UnrealArch.TryParse(archString, out arch) || !archConfig.AllSupportedArchitectures.Contains(arch))
 					{
 						string validArches = String.Join("\n  ", archConfig.AllSupportedArchitectures.Architectures);
-						throw new BuildException($"Platform {ValidationPlatform} does not support architecture {archString}. Valid options are:\n  {validArches}");
+						throw new BuildException($"Platform {validationPlatform} does not support architecture {archString}. Valid options are:\n  {validArches}");
 					}
 				}
 			}
 
 			// now we know we can convert to final form
-			this.Architectures = [.. Architectures.Select(x => UnrealArch.Parse(x)).Distinct()];
+			Architectures = [.. architectures.Select(x => UnrealArch.Parse(x)).Distinct()];
 
 			// standardize order so that passing in { X64, Arm64 } will always result in "arm64+x64" filenames, etc
-			this.Architectures.SortBy(x => x.ToString());
+			Architectures.SortBy(x => x.ToString());
 		}
 
 		/// <summary>
 		/// Construct a UnrealArchitectures object from a single Architecture
 		/// </summary>
-		/// <param name="Architecture"></param>
-		public UnrealArchitectures(UnrealArch Architecture)
-			: this(new UnrealArch[] { Architecture })
+		/// <param name="architecture"></param>
+		public UnrealArchitectures(UnrealArch architecture)
+			: this(new UnrealArch[] { architecture })
 		{
 		}
 
 		/// <summary>
 		/// Construct a UnrealArchitectures object from a single string Architecture
 		/// </summary>
-		/// <param name="ArchitectureString"></param>
-		/// <param name="ValidationPlatform"></param>
-		public UnrealArchitectures(string ArchitectureString, UnrealTargetPlatform? ValidationPlatform)
-			: this(ArchitectureString.Split('+', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries), ValidationPlatform)
+		/// <param name="architectureString"></param>
+		/// <param name="validationPlatform"></param>
+		public UnrealArchitectures(string architectureString, UnrealTargetPlatform? validationPlatform)
+			: this(architectureString.Split('+', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries), validationPlatform)
 		{
 		}
 
 		/// <summary>
 		/// Construct a UnrealArchitectures object from another one
 		/// </summary>
-		/// <param name="Other"></param>
-		public UnrealArchitectures(UnrealArchitectures Other)
-			: this(Other.Architectures)
+		/// <param name="other"></param>
+		public UnrealArchitectures(UnrealArchitectures other)
+			: this(other.Architectures)
 		{
 		}
 
@@ -1052,12 +1052,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Creates an UnrealArchitectures from a string (created via ToString() or similar)
 		/// </summary>
-		/// <param name="ArchString"></param>
-		/// <param name="ValidationPlatform"></param>
+		/// <param name="archString"></param>
+		/// <param name="validationPlatform"></param>
 		/// <returns></returns>
-		public static UnrealArchitectures? FromString(string? ArchString, UnrealTargetPlatform? ValidationPlatform)
+		public static UnrealArchitectures? FromString(string? archString, UnrealTargetPlatform? validationPlatform)
 		{
-			if (String.IsNullOrEmpty(ArchString))
+			if (String.IsNullOrEmpty(archString))
 			{
 				return null;
 			}
@@ -1065,12 +1065,12 @@ namespace UnrealBuildTool
 			// if this validation platform was passed in, but was too early for the build platform to be registered, we can return
 			// null here. we don't want to catch all exceptions and return null, because if ValidationPlatform is good, but the 
 			// architecture is invalid, we want to keep the exception 
-			if (ValidationPlatform != null && !UEBuildPlatform.TryGetBuildPlatform(ValidationPlatform.Value, out _))
+			if (validationPlatform != null && !UEBuildPlatform.TryGetBuildPlatform(validationPlatform.Value, out _))
 			{
 				return null;
 			}
 
-			return new UnrealArchitectures(ArchString, ValidationPlatform);
+			return new UnrealArchitectures(archString, validationPlatform);
 		}
 
 		/// <summary>
@@ -1118,11 +1118,11 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Convenience function to check if the given architecture is in this set
 		/// </summary>
-		/// <param name="Arch"></param>
+		/// <param name="arch"></param>
 		/// <returns></returns>
-		public bool Contains(UnrealArch Arch)
+		public bool Contains(UnrealArch arch)
 		{
-			return Architectures.Contains(Arch);
+			return Architectures.Contains(arch);
 		}
 	}
 
@@ -1237,11 +1237,11 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Returns if this environment should default to a unity build
 		/// </summary>
-		/// <param name="Environment">The environment to check</param>
+		/// <param name="environment">The environment to check</param>
 		/// <returns>true if shold build unity by default</returns>
-		public static bool IsUnity(this UnrealIntermediateEnvironment Environment)
+		public static bool IsUnity(this UnrealIntermediateEnvironment environment)
 		{
-			switch (Environment)
+			switch (environment)
 			{
 				case UnrealIntermediateEnvironment.IWYU:
 				case UnrealIntermediateEnvironment.GenerateClangDatabase:
@@ -1255,9 +1255,9 @@ namespace UnrealBuildTool
 		/// Expose UEBuildTarget.MakeBinaryFileName to external code, broadening who can use the single point of truth for
 		/// naming an output binary, like Foo.exe or Foo-Win64-Debug.exe.
 		/// </summary>
-		public static string MakeExecutableFileName(string BinaryName, string Separator, UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration, UnrealArchitectures Architectures, UnrealTargetConfiguration UndecoratedConfiguration)
+		public static string MakeExecutableFileName(string binaryName, string separator, UnrealTargetPlatform platform, UnrealTargetConfiguration configuration, UnrealArchitectures architectures, UnrealTargetConfiguration undecoratedConfiguration)
 		{
-			return UEBuildTarget.MakeBinaryFileName(BinaryName, Separator, Platform, Configuration, Architectures, UndecoratedConfiguration, UEBuildBinaryType.Executable);
+			return UEBuildTarget.MakeBinaryFileName(binaryName, separator, platform, configuration, architectures, undecoratedConfiguration, UEBuildBinaryType.Executable);
 		}
 	}
 
@@ -1286,10 +1286,10 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// 
 		/// </summary>
-		/// <param name="FileName"></param>
-		public void AddBuildProduct(string FileName)
+		/// <param name="fileName"></param>
+		public void AddBuildProduct(string fileName)
 		{
-			string fullFileName = Path.GetFullPath(FileName);
+			string fullFileName = Path.GetFullPath(fileName);
 			if (!BuildProducts.Contains(fullFileName))
 			{
 				BuildProducts.Add(fullFileName);
@@ -1299,14 +1299,14 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// 
 		/// </summary>
-		/// <param name="FileName"></param>
-		/// <param name="DebugInfoExtension"></param>
-		public void AddBuildProduct(string FileName, string DebugInfoExtension)
+		/// <param name="fileName"></param>
+		/// <param name="debugInfoExtension"></param>
+		public void AddBuildProduct(string fileName, string debugInfoExtension)
 		{
-			AddBuildProduct(FileName);
-			if (!String.IsNullOrEmpty(DebugInfoExtension))
+			AddBuildProduct(fileName);
+			if (!String.IsNullOrEmpty(debugInfoExtension))
 			{
-				AddBuildProduct(Path.ChangeExtension(FileName, DebugInfoExtension));
+				AddBuildProduct(Path.ChangeExtension(fileName, debugInfoExtension));
 			}
 		}
 	}
@@ -1398,7 +1398,7 @@ namespace UnrealBuildTool
 			TargetRules rulesObject;
 			using (UbtTracer.StartActiveSpan("RulesAssembly.CreateTargetRules()"))
 			{
-				rulesObject = rulesAssembly.CreateTargetRules(descriptor.Name, descriptor.Platform, descriptor.Configuration, descriptor.Architectures, descriptor.ProjectFile, descriptor.AdditionalArguments, logger, descriptor.IsTestsTarget, IntermediateEnvironment: intermediateEnvironment);
+				rulesObject = rulesAssembly.CreateTargetRules(descriptor.Name, descriptor.Platform, descriptor.Configuration, descriptor.Architectures, descriptor.ProjectFile, descriptor.AdditionalArguments, logger, descriptor.IsTestsTarget, intermediateEnvironment: intermediateEnvironment);
 			}
 			if ((ProjectFileGenerator.GenerateProjectFiles == false) && !TestModuleRules.InTestMode && !rulesObject.GetSupportedPlatforms().Contains(descriptor.Platform))
 			{

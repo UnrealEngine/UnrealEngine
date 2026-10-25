@@ -79,10 +79,10 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Returns the directory where GDK Extension SDKs are located. Only returns valid paths for SDKs using the legacy folder structure (pre-October 2025)
 		/// </summary>
-		/// <param name="ExtensionName"></param>
-		/// <param name="bIsForRedist"></param>
+		/// <param name="extensionName"></param>
+		/// <param name="isForRedist"></param>
 		/// <returns></returns>
-		public static string GetExtensionDirectory(string ExtensionName, bool bIsForRedist = false)
+		public static string GetExtensionDirectory(string extensionName, bool isForRedist = false)
 		{
 			if (IsGRDKEditionValid())
 			{
@@ -90,18 +90,18 @@ namespace UnrealBuildTool
 
 				if (GetGDKVersionNumber() >= 241000)
 				{
-					if (bIsForRedist)
+					if (isForRedist)
 					{
-						return Path.Combine(baseGDKExtensionPath, ExtensionName, "Redist", "x64");
+						return Path.Combine(baseGDKExtensionPath, extensionName, "Redist", "x64");
 					}
 					else
 					{
-						return Path.Combine(baseGDKExtensionPath, ExtensionName);
+						return Path.Combine(baseGDKExtensionPath, extensionName);
 					}
 				}
 				else
 				{
-					return Path.Combine(baseGDKExtensionPath, ExtensionName, bIsForRedist ? "Redist" : "DesignTime", "CommonConfiguration", "Neutral");
+					return Path.Combine(baseGDKExtensionPath, extensionName, isForRedist ? "Redist" : "DesignTime", "CommonConfiguration", "Neutral");
 				}
 			}
 			else
@@ -137,10 +137,10 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Returns whether the GDK supports MSIXVC2 for the given platform
 		/// </summary>
-		public static bool IsMSIXVC2Supported(UnrealTargetPlatform Platform)
+		public static bool IsMSIXVC2Supported(UnrealTargetPlatform platform)
 		{
 			// MSIXVC2 packaging is only from April 2026 GDK onwards, only on Windows
-			return Platform.IsInGroup(UnrealPlatformGroup.Windows) && GetGDKVersionNumber() >= 260400;
+			return platform.IsInGroup(UnrealPlatformGroup.Windows) && GetGDKVersionNumber() >= 260400;
 		}
 
 		/// <summary>
@@ -157,16 +157,16 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Returns whether the GDK supports the given architecture
 		/// </summary>
-		public static bool IsArchitectureSupported(UnrealArch Arch)
+		public static bool IsArchitectureSupported(UnrealArch arch)
 		{
 			// X64 always supported
-			if (Arch == UnrealArch.X64 || Arch == UnrealArch.Arm64ec)
+			if (arch == UnrealArch.X64 || arch == UnrealArch.Arm64ec)
 			{
 				return true;
 			}
 
 			// Native ARM64 runtime is only supported in the April 2026 GDK onwards, with the modern folder structure
-			if (Arch == UnrealArch.Arm64 && GetGDKVersionNumber() >= 260400 && !IsLegacyFolderStructure())
+			if (arch == UnrealArch.Arm64 && GetGDKVersionNumber() >= 260400 && !IsLegacyFolderStructure())
 			{
 				return true;
 			}
@@ -222,47 +222,47 @@ namespace UnrealBuildTool
 		/// </code>
 		///
 		/// </summary>
-		/// <param name="TargetRules"></param>
-		/// <param name="Target"></param>
-		/// <param name="bUseCustomConfig">Whether you have put all MSGameStore config settings in Config/Custom/MSGameStore/*.ini - typically done with a custom MSG build target MyGameMSGTarget : MyGameTarget </param>
-		/// <param name="bWithOSS">Whether to include the OnlineSubsystemGDK plugin. Requires additional config settings</param>
-		/// <param name="bWithPlayFab">Whether to include the PlayFab plugin. Requires additional config settings</param>
-		/// <param name="bWithXCurl">Whether to use XCurl instead of libCurl</param>
-		public static void MakeMSGamingRuntimeTarget(TargetRules TargetRules, TargetInfo Target, bool bUseCustomConfig = true, bool bWithOSS = true, bool bWithPlayFab = false, bool bWithXCurl = false)
+		/// <param name="targetRules"></param>
+		/// <param name="target"></param>
+		/// <param name="useCustomConfig">Whether you have put all MSGameStore config settings in Config/Custom/MSGameStore/*.ini - typically done with a custom MSG build target MyGameMSGTarget : MyGameTarget </param>
+		/// <param name="withOSS">Whether to include the OnlineSubsystemGDK plugin. Requires additional config settings</param>
+		/// <param name="withPlayFab">Whether to include the PlayFab plugin. Requires additional config settings</param>
+		/// <param name="withXCurl">Whether to use XCurl instead of libCurl</param>
+		public static void MakeMSGamingRuntimeTarget(TargetRules targetRules, TargetInfo target, bool useCustomConfig = true, bool withOSS = true, bool withPlayFab = false, bool withXCurl = false)
 		{
-			if (Target.Platform == UnrealTargetPlatform.Win64)
+			if (target.Platform == UnrealTargetPlatform.Win64)
 			{
 				// Add override directory for Microsoft Game Store config files. This allows you to keep the MSGameStore specific configuration separate (such as DefaultPlatformService for OSS etc)
-				if (bUseCustomConfig)
+				if (useCustomConfig)
 				{
-					TargetRules.BuildEnvironment = TargetBuildEnvironment.Unique;
-					TargetRules.CustomConfig = "MSGameStore";
+					targetRules.BuildEnvironment = TargetBuildEnvironment.Unique;
+					targetRules.CustomConfig = "MSGameStore";
 				}
 
 				// Add override for the toolchain. The main purpose of this is to enable automatic MicrosoftGame.config generation when F5 debugging in Visual Studio
-				TargetRules.ToolChainName = "MSGamingToolChain";
+				targetRules.ToolChainName = "MSGamingToolChain";
 
 				// Configure the platform for GDK
-				TargetRules.WindowsPlatform.WindowsSdkVersion = "10.0.19041.0";   // GRDK requires a minimum of this windows sdk version
-				TargetRules.WindowsPlatform.bUseBundledDbgHelp = false;           // not necessary as Win 10 minimum version is at least 1903
+				targetRules.WindowsPlatform.WindowsSdkVersion = "10.0.19041.0";   // GRDK requires a minimum of this windows sdk version
+				targetRules.WindowsPlatform.bUseBundledDbgHelp = false;           // not necessary as Win 10 minimum version is at least 1903
 				//TargetRules.WindowsPlatform.TargetWindowsVersion = 0x0A00;      // GDK only runs on Win 10 (@todo: Not enabling this at the moment due to compile issues with WindowsMemoryTrace.cpp & VirtualAlloc2 bugs
 
-				TargetRules.GlobalDefinitions.Add("WINDOWS_USE_WER=1");           // this will mean that exceptions are caught by Windows Error Reporting and crash callstacks uploaded to Partner Center
-				TargetRules.GlobalDefinitions.Add("_GAMING_DESKTOP");             // this isn't checked in many places, so it's probably not necessary
+				targetRules.GlobalDefinitions.Add("WINDOWS_USE_WER=1");           // this will mean that exceptions are caught by Windows Error Reporting and crash callstacks uploaded to Partner Center
+				targetRules.GlobalDefinitions.Add("_GAMING_DESKTOP");             // this isn't checked in many places, so it's probably not necessary
 
-				TargetRules.EnablePlugins.Add("MSGamingRuntime");                 // this includes all of the required GDK runtime modules
+				targetRules.EnablePlugins.Add("MSGamingRuntime");                 // this includes all of the required GDK runtime modules
 
-				if (bWithPlayFab)
+				if (withPlayFab)
 				{
-					TargetRules.EnablePlugins.Add("PlayFabParty");
+					targetRules.EnablePlugins.Add("PlayFabParty");
 				}
-				if (bWithOSS)
+				if (withOSS)
 				{
-					TargetRules.EnablePlugins.Add("OnlineSubsystemGDK");
+					targetRules.EnablePlugins.Add("OnlineSubsystemGDK");
 				}
-				if (bWithXCurl)
+				if (withXCurl)
 				{
-					TargetRules.WindowsPlatform.bUseXCurl = true;				
+					targetRules.WindowsPlatform.bUseXCurl = true;				
 				}
 			}
 		}

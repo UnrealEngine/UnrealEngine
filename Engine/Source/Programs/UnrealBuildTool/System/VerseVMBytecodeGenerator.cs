@@ -797,10 +797,10 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Entrypoint to generate the bytecode. Generated code will go in Directory.
 		/// </summary>
-		public static void Generate(ILogger Logger, DirectoryReference Directory)
+		public static void Generate(ILogger logger, DirectoryReference directory)
 		{
-			Logger.LogDebug("VerseVMBytecodeGenerator.Generate, generating CPP headers in: '{OutputDirectory}'", Directory);
-			_ = new VerseVMBytecodeGenerator(Logger, Directory);
+			logger.LogDebug("VerseVMBytecodeGenerator.Generate, generating CPP headers in: '{OutputDirectory}'", directory);
+			_ = new VerseVMBytecodeGenerator(logger, directory);
 		}
 
 		void DefineOps()

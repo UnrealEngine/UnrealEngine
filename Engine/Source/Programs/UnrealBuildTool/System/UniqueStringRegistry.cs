@@ -27,30 +27,30 @@ namespace UnrealBuildTool
 		/// See if string is in registry
 		/// </summary>
 		/// <returns>True if string is present in registry</returns>
-		public bool HasString(string Name)
+		public bool HasString(string name)
 		{
-			return _stringToInstanceMap.ContainsKey(Name);
+			return _stringToInstanceMap.ContainsKey(name);
 		}
 
 		/// <summary>
 		/// Add string if missing and/or lookup
 		/// </summary>
 		/// <returns>String instance id</returns>
-		public int FindOrAddByName(string Name)
+		public int FindOrAddByName(string name)
 		{
 			// look for existing one
-			if (!_stringToInstanceMap.TryGetValue(Name, out int instance))
+			if (!_stringToInstanceMap.TryGetValue(name, out int instance))
 			{
 				lock (_lockObject)
 				{
-					if (!_stringToInstanceMap.TryGetValue(Name, out instance))
+					if (!_stringToInstanceMap.TryGetValue(name, out instance))
 					{
 						// copy over the dictionary and add, so that other threads can keep reading out of the old one until it's time
 						Dictionary<string, int> newStringToInstanceMap = new(_stringToInstanceMap, StringComparer.OrdinalIgnoreCase);
 
 						// make and add a new instance number
 						instance = _stringToInstanceMap.Count;
-						newStringToInstanceMap[Name] = instance;
+						newStringToInstanceMap[name] = instance;
 
 						// replace the class's map
 						_stringToInstanceMap = newStringToInstanceMap;
@@ -82,30 +82,30 @@ namespace UnrealBuildTool
 		/// Get string given instance id
 		/// </summary>
 		/// <returns>String</returns>
-		public string GetStringForId(int Id)
+		public string GetStringForId(int id)
 		{
-			return _stringToInstanceMap.First(x => x.Value == Id).Key;
+			return _stringToInstanceMap.First(x => x.Value == id).Key;
 		}
 
 		/// <summary>
 		/// See if alias exists in registry
 		/// </summary>
 		/// <returns>True if alias exists</returns>
-		public bool HasAlias(string Alias)
+		public bool HasAlias(string alias)
 		{
-			return _aliasToStringMap.ContainsKey(Alias);
+			return _aliasToStringMap.ContainsKey(alias);
 		}
 
 		/// <summary>
 		/// Get instance id of alias
 		/// </summary>
 		/// <returns>Instance id of alias</returns>
-		public int FindExistingAlias(string Alias)
+		public int FindExistingAlias(string alias)
 		{
 			string? name;
-			if (!_aliasToStringMap.TryGetValue(Alias, out name) || name == null)
+			if (!_aliasToStringMap.TryGetValue(alias, out name) || name == null)
 			{
-				throw new BuildException($"Alias {Alias} not found");
+				throw new BuildException($"Alias {alias} not found");
 			}
 
 			return FindOrAddByName(name);
@@ -115,10 +115,10 @@ namespace UnrealBuildTool
 		/// Add alias if missing and/or lookup
 		/// </summary>
 		/// <returns>Instance id of alias</returns>
-		public int FindOrAddAlias(string Alias, string OriginalName)
+		public int FindOrAddAlias(string alias, string originalName)
 		{
 			string? name;
-			if (!_aliasToStringMap.TryGetValue(Alias, out name))
+			if (!_aliasToStringMap.TryGetValue(alias, out name))
 			{
 				lock (_lockObject)
 				{
@@ -126,18 +126,18 @@ namespace UnrealBuildTool
 					Dictionary<string, string> newAliasToStringMap = new(_aliasToStringMap, StringComparer.OrdinalIgnoreCase);
 
 					// add a new alias
-					newAliasToStringMap[Alias] = OriginalName;
+					newAliasToStringMap[alias] = originalName;
 
 					// replace the instance map
 					_aliasToStringMap = newAliasToStringMap;
 				}
-				name = OriginalName;
+				name = originalName;
 			}
 			else
 			{
-				if (name != OriginalName || name == null)
+				if (name != originalName || name == null)
 				{
-					throw new BuildException($"{Alias} is already an alias for {name}. Can't associate with {OriginalName}");
+					throw new BuildException($"{alias} is already an alias for {name}. Can't associate with {originalName}");
 				}
 			}
 

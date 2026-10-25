@@ -191,7 +191,7 @@ namespace UnrealBuildTool
 				}
 
 				PreprocessorDefines = GetPreprocessorDefinitions();
-				_compiledAssembly = DynamicCompilation.CompileAndLoadAssembly(assemblyFileName, AssemblySourceFiles, logger, ReferencedAssembies: referencedAssembies, PreprocessorDefines: PreprocessorDefines, DoNotCompile: skipCompile, ForceCompile: forceCompile);
+				_compiledAssembly = DynamicCompilation.CompileAndLoadAssembly(assemblyFileName, AssemblySourceFiles, logger, referencedAssembies: referencedAssembies, preprocessorDefines: PreprocessorDefines, doNotCompile: skipCompile, forceCompile: forceCompile);
 			}
 
 			// Setup the module map
@@ -283,17 +283,17 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Determines if the given path is read-only
 		/// </summary>
-		/// <param name="Location">The location to check</param>
+		/// <param name="location">The location to check</param>
 		/// <returns>True if the path is read-only, false otherwise</returns>
-		public bool IsReadOnly(FileSystemReference Location)
+		public bool IsReadOnly(FileSystemReference location)
 		{
-			if (_baseDirs.Any(x => Location.IsUnderDirectory(x)))
+			if (_baseDirs.Any(x => location.IsUnderDirectory(x)))
 			{
 				return _readOnly;
 			}
 			else if (Parent != null)
 			{
-				return Parent.IsReadOnly(Location);
+				return Parent.IsReadOnly(location);
 			}
 			else
 			{
@@ -333,42 +333,42 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Fills a list with all the module names in this assembly (or its parent)
 		/// </summary>
-		/// <param name="ModuleNames">List to receive the module names</param>
-		public void GetAllModuleNames(List<string> ModuleNames)
+		/// <param name="moduleNames">List to receive the module names</param>
+		public void GetAllModuleNames(List<string> moduleNames)
 		{
-			Parent?.GetAllModuleNames(ModuleNames);
+			Parent?.GetAllModuleNames(moduleNames);
 			if (_compiledAssembly != null)
 			{
-				ModuleNames.AddRange(_compiledAssembly.GetTypes().Where(x => x.IsClass && x.IsSubclassOf(typeof(ModuleRules)) && _moduleNameToModuleFile.ContainsKey(x.Name)).Select(x => x.Name));
+				moduleNames.AddRange(_compiledAssembly.GetTypes().Where(x => x.IsClass && x.IsSubclassOf(typeof(ModuleRules)) && _moduleNameToModuleFile.ContainsKey(x.Name)).Select(x => x.Name));
 			}
 		}
 
 		/// <summary>
 		/// Fills a list with all the target names in this assembly
 		/// </summary>
-		/// <param name="TargetNames">List to receive the target names</param>
-		/// <param name="bIncludeParentAssembly">Whether to include targets in the parent assembly</param>
-		public void GetAllTargetNames(List<string> TargetNames, bool bIncludeParentAssembly)
+		/// <param name="targetNames">List to receive the target names</param>
+		/// <param name="includeParentAssembly">Whether to include targets in the parent assembly</param>
+		public void GetAllTargetNames(List<string> targetNames, bool includeParentAssembly)
 		{
-			if (Parent != null && bIncludeParentAssembly)
+			if (Parent != null && includeParentAssembly)
 			{
-				Parent.GetAllTargetNames(TargetNames, true);
+				Parent.GetAllTargetNames(targetNames, true);
 			}
-			TargetNames.AddRange(_targetNameToTargetFile.Keys);
+			targetNames.AddRange(_targetNameToTargetFile.Keys);
 		}
 
 		/// <summary>
 		/// Tries to get the filename that declared the given type
 		/// </summary>
-		/// <param name="ExistingType"></param>
-		/// <param name="File"></param>
+		/// <param name="existingType"></param>
+		/// <param name="file"></param>
 		/// <returns>True if the type was found, false otherwise</returns>
-		public bool TryGetFileNameFromType(Type ExistingType, [NotNullWhen(true)] out FileReference? File)
+		public bool TryGetFileNameFromType(Type existingType, [NotNullWhen(true)] out FileReference? file)
 		{
-			if (ExistingType.Assembly == _compiledAssembly)
+			if (existingType.Assembly == _compiledAssembly)
 			{
-				string name = ExistingType.Name;
-				if (_moduleNameToModuleFile.TryGetValue(name, out File))
+				string name = existingType.Name;
+				if (_moduleNameToModuleFile.TryGetValue(name, out file))
 				{
 					return true;
 				}
@@ -378,55 +378,55 @@ namespace UnrealBuildTool
 				{
 					nameWithoutTarget = nameWithoutTarget.Substring(0, nameWithoutTarget.Length - 6);
 				}
-				if (_targetNameToTargetFile.TryGetValue(nameWithoutTarget, out File))
+				if (_targetNameToTargetFile.TryGetValue(nameWithoutTarget, out file))
 				{
 					return true;
 				}
 			}
 			else
 			{
-				if (Parent != null && Parent.TryGetFileNameFromType(ExistingType, out File))
+				if (Parent != null && Parent.TryGetFileNameFromType(existingType, out file))
 				{
 					return true;
 				}
 			}
 
-			File = null;
+			file = null;
 			return false;
 		}
 
 		/// <summary>
 		/// Gets the source file containing rules for the given module
 		/// </summary>
-		/// <param name="ModuleName">The name of the module</param>
+		/// <param name="moduleName">The name of the module</param>
 		/// <returns>The filename containing rules for this module, or an empty string if not found</returns>
-		public FileReference? GetModuleFileName(string ModuleName)
+		public FileReference? GetModuleFileName(string moduleName)
 		{
 			FileReference? moduleFile;
-			if (_moduleNameToModuleFile.TryGetValue(ModuleName, out moduleFile))
+			if (_moduleNameToModuleFile.TryGetValue(moduleName, out moduleFile))
 			{
 				return moduleFile;
 			}
 			else
 			{
-				return Parent?.GetModuleFileName(ModuleName);
+				return Parent?.GetModuleFileName(moduleName);
 			}
 		}
 
 		/// <summary>
 		/// Gets the type defining rules for the given module
 		/// </summary>
-		/// <param name="ModuleName">The name of the module</param>
+		/// <param name="moduleName">The name of the module</param>
 		/// <returns>The rules type for this module, or null if not found</returns>
-		public Type? GetModuleRulesType(string ModuleName)
+		public Type? GetModuleRulesType(string moduleName)
 		{
-			if (_moduleNameToModuleFile.ContainsKey(ModuleName))
+			if (_moduleNameToModuleFile.ContainsKey(moduleName))
 			{
-				return GetModuleRulesTypeInternal(ModuleName);
+				return GetModuleRulesTypeInternal(moduleName);
 			}
 			else
 			{
-				return Parent?.GetModuleRulesType(ModuleName);
+				return Parent?.GetModuleRulesType(moduleName);
 			}
 		}
 
@@ -456,38 +456,38 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Gets the source file containing rules for the given target
 		/// </summary>
-		/// <param name="TargetName">The name of the target</param>
+		/// <param name="targetName">The name of the target</param>
 		/// <returns>The filename containing rules for this target, or an empty string if not found</returns>
-		public FileReference? GetTargetFileName(string TargetName)
+		public FileReference? GetTargetFileName(string targetName)
 		{
 			FileReference? targetFile;
-			if (_targetNameToTargetFile.TryGetValue(TargetName, out targetFile))
+			if (_targetNameToTargetFile.TryGetValue(targetName, out targetFile))
 			{
 				return targetFile;
 			}
 			else
 			{
-				return Parent?.GetTargetFileName(TargetName);
+				return Parent?.GetTargetFileName(targetName);
 			}
 		}
 
 		/// <summary>
 		/// Creates an instance of a module rules descriptor object for the specified module name
 		/// </summary>
-		/// <param name="ModuleName">Name of the module</param>
-		/// <param name="Target">Information about the target associated with this module</param>
-		/// <param name="ReferenceChain">Chain of references leading to this module</param>
-		/// <param name="Logger">Logger for output</param>
+		/// <param name="moduleName">Name of the module</param>
+		/// <param name="target">Information about the target associated with this module</param>
+		/// <param name="referenceChain">Chain of references leading to this module</param>
+		/// <param name="logger">Logger for output</param>
 		/// <returns>Compiled module rule info</returns>
-		public ModuleRules CreateModuleRules(string ModuleName, ReadOnlyTargetRules Target, ReferenceChain ReferenceChain, ILogger Logger)
+		public ModuleRules CreateModuleRules(string moduleName, ReadOnlyTargetRules target, ReferenceChain referenceChain, ILogger logger)
 		{
-			if (Target.IsTestTarget && !Target.ExplicitTestsTarget)
+			if (target.IsTestTarget && !target.ExplicitTestsTarget)
 			{
-				ModuleName = TargetDescriptor.GetTestedName(ModuleName);
+				moduleName = TargetDescriptor.GetTestedName(moduleName);
 			}
 
 			// Currently, we expect the user's rules object type name to be the same as the module name
-			string moduleTypeName = ModuleName;
+			string moduleTypeName = moduleName;
 
 			// Make sure the base module file is known to us
 			FileReference? moduleFileName;
@@ -495,11 +495,11 @@ namespace UnrealBuildTool
 			{
 				if (Parent == null)
 				{
-					throw new CompilationResultException(CompilationResult.RulesError, KnownLogEvents.RulesAssembly, "Could not find definition for module '{ModuleTypeName}', (referenced via {ReferenceChain})", moduleTypeName, ReferenceChain.Format());
+					throw new CompilationResultException(CompilationResult.RulesError, KnownLogEvents.RulesAssembly, "Could not find definition for module '{ModuleTypeName}', (referenced via {ReferenceChain})", moduleTypeName, referenceChain.Format());
 				}
 				else
 				{
-					return Parent.CreateModuleRules(ModuleName, Target, ReferenceChain, Logger);
+					return Parent.CreateModuleRules(moduleName, target, referenceChain, logger);
 				}
 			}
 
@@ -507,19 +507,19 @@ namespace UnrealBuildTool
 			Type baseRulesObjectType = GetModuleRulesTypeInternal(moduleTypeName)!;
 
 			// look around for platform/group modules that we will use instead of the basic module
-			Type? platformRulesObjectType = GetModuleRulesTypeInternal(moduleTypeName + "_" + Target.Platform.ToString());
+			Type? platformRulesObjectType = GetModuleRulesTypeInternal(moduleTypeName + "_" + target.Platform.ToString());
 			if (platformRulesObjectType == null)
 			{
-				foreach (UnrealPlatformGroup group in UEBuildPlatform.GetPlatformGroups(Target.Platform))
+				foreach (UnrealPlatformGroup group in UEBuildPlatform.GetPlatformGroups(target.Platform))
 				{
 					// look to see if the group has an override
-					Type? groupRulesObjectType = GetModuleRulesTypeInternal(ModuleName + "_" + group.ToString());
+					Type? groupRulesObjectType = GetModuleRulesTypeInternal(moduleName + "_" + group.ToString());
 
 					// we expect only one platform group to be found in the extensions
 					if (groupRulesObjectType != null && platformRulesObjectType != null)
 					{
 						throw new CompilationResultException(CompilationResult.RulesError, KnownLogEvents.RulesAssembly, "Found multiple platform group overrides ({GroupRulesName} and {PlatformRulesName}) for module {ModuleName} without a platform specific override. Create a platform override with the class hierarchy as needed.",
-							groupRulesObjectType.Name, platformRulesObjectType.Name, ModuleName);
+							groupRulesObjectType.Name, platformRulesObjectType.Name, moduleName);
 					}
 					// remember the platform group if we found it, but keep searching to verify there isn't more than one
 					if (groupRulesObjectType != null)
@@ -530,17 +530,17 @@ namespace UnrealBuildTool
 			}
 
 			// verify that we aren't creating a platform module when we definitely don't want it
-			if (Target.OptedInModulePlatforms != null)
+			if (target.OptedInModulePlatforms != null)
 			{
 				// figure out what platforms/groups aren't allowed with this opted in list
-				List<string> disallowedPlatformsAndGroups = Utils.MakeListOfUnsupportedPlatforms([.. Target.OptedInModulePlatforms], false, Logger);
+				List<string> disallowedPlatformsAndGroups = Utils.MakeListOfUnsupportedPlatforms([.. target.OptedInModulePlatforms], false, logger);
 
 				// check if the module file is disallowed
 				if (moduleFileName.ContainsAnyNames(disallowedPlatformsAndGroups, Unreal.EngineDirectory) ||
-					(Target.ProjectFile != null && moduleFileName.ContainsAnyNames(disallowedPlatformsAndGroups, Target.ProjectFile.Directory)))
+					(target.ProjectFile != null && moduleFileName.ContainsAnyNames(disallowedPlatformsAndGroups, target.ProjectFile.Directory)))
 				{
 					throw new CompilationResultException(CompilationResult.RulesError, KnownLogEvents.RulesAssembly, "Platform module file {ModuleFileName} is not allowed (only platforms '{Platforms}', and their groups, are allowed. This indicates a module reference not being checked with something like IsPlatformAvailableForTarget()).",
-						moduleFileName, String.Join(",", Target.OptedInModulePlatforms));
+						moduleFileName, String.Join(",", target.OptedInModulePlatforms));
 				}
 			}
 
@@ -560,7 +560,7 @@ namespace UnrealBuildTool
 
 				// even if we created a platform-extension version of the module rules, we are pretending to be
 				// the base type, so that no one else needs to manage this
-				rulesObject.Name = ModuleName;
+				rulesObject.Name = moduleName;
 				rulesObject.File = moduleFileName;
 				rulesObject.Directory = moduleFileName.Directory;
 				rulesObject.Context = _moduleFileToContext[rulesObject.File];
@@ -570,7 +570,7 @@ namespace UnrealBuildTool
 				{
 					rulesObject.DefaultBuildSettings = _defaultBuildSettings.Value;
 				}
-				rulesObject.bPrecompile = (rulesObject.bTreatAsEngineModule || ModuleName.Equals("UnrealGame", StringComparison.OrdinalIgnoreCase)) && Target.bPrecompile;
+				rulesObject.bPrecompile = (rulesObject.bTreatAsEngineModule || moduleName.Equals("UnrealGame", StringComparison.OrdinalIgnoreCase)) && target.bPrecompile;
 				rulesObject.bUsePrecompiled = _readOnly;
 				rulesObject._rulesAssembly = this;
 				rulesObject._directoriesForModuleSubClasses = [];
@@ -602,7 +602,7 @@ namespace UnrealBuildTool
 				ConstructorInfo? constructor = rulesObjectType.GetConstructor([typeof(ReadOnlyTargetRules)]);
 				if (constructor == null)
 				{
-					throw new CompilationResultException(CompilationResult.RulesError, KnownLogEvents.RulesAssembly, "No valid constructor found for {ModuleName}.", ModuleName);
+					throw new CompilationResultException(CompilationResult.RulesError, KnownLogEvents.RulesAssembly, "No valid constructor found for {ModuleName}.", moduleName);
 				}
 
 				// Add the parent assemblies to the assembly cache so the types in them can be used when the constructor is called
@@ -616,17 +616,17 @@ namespace UnrealBuildTool
 					currentParent = currentParent.Parent;
 				}
 
-				constructor.Invoke(rulesObject, [Target]);
+				constructor.Invoke(rulesObject, [target]);
 
-				if (Target.IsTestTarget && !rulesObject.IsTestModule)
+				if (target.IsTestTarget && !rulesObject.IsTestModule)
 				{
-					if (!Target.ExplicitTestsTarget)
+					if (!target.ExplicitTestsTarget)
 					{
-						if (Target.LaunchModuleName != null && ModuleName == TargetDescriptor.GetTestedName(Target.LaunchModuleName))
+						if (target.LaunchModuleName != null && moduleName == TargetDescriptor.GetTestedName(target.LaunchModuleName))
 						{
-							if (Target.SelectedTestModuleNames.Count > 0)
+							if (target.SelectedTestModuleNames.Count > 0)
 							{
-								rulesObject = new TestModuleRules(rulesObject, [.. Target.SelectedTestModuleNames]);
+								rulesObject = new TestModuleRules(rulesObject, [.. target.SelectedTestModuleNames]);
 							}
 							else
 							{
@@ -642,7 +642,7 @@ namespace UnrealBuildTool
 			catch (Exception ex)
 			{
 				Exception messageEx = (ex is TargetInvocationException && ex.InnerException != null) ? ex.InnerException : ex;
-				throw new CompilationResultException(CompilationResult.RulesError, ex, KnownLogEvents.RulesAssembly, "Unable to instantiate module '{ModuleName}': {ExceptionMessage}\n(referenced via {ReferenceChain})", ModuleName, messageEx.ToString(), ReferenceChain.Format());
+				throw new CompilationResultException(CompilationResult.RulesError, ex, KnownLogEvents.RulesAssembly, "Unable to instantiate module '{ModuleName}': {ExceptionMessage}\n(referenced via {ReferenceChain})", moduleName, messageEx.ToString(), referenceChain.Format());
 			}
 		}
 
@@ -650,37 +650,37 @@ namespace UnrealBuildTool
 		/// Construct an instance of the given target rules
 		/// Will return null if the requested type name does not exist in the assembly 
 		/// </summary>
-		/// <param name="TypeName">Type name of the target rules</param>
-		/// <param name="TargetInfo">Target configuration information to pass to the constructor</param>
-		/// <param name="Logger">Logger for output</param>
-		/// <param name="IsTestTarget">If building a low level tests target</param>
-		/// <param name="ValidationOptions">Controls validation of target and SDK</param>
+		/// <param name="typeName">Type name of the target rules</param>
+		/// <param name="targetInfo">Target configuration information to pass to the constructor</param>
+		/// <param name="logger">Logger for output</param>
+		/// <param name="isTestTarget">If building a low level tests target</param>
+		/// <param name="validationOptions">Controls validation of target and SDK</param>
 		/// <returns>Instance of the corresponding TargetRules or null if requested type name does not exist</returns>
-		protected TargetRules? CreateTargetRulesInstance(string TypeName, TargetInfo TargetInfo, ILogger Logger, bool IsTestTarget = false, TargetRulesValidationOptions ValidationOptions = TargetRulesValidationOptions.ValidateTargetAndSDK)
+		protected TargetRules? CreateTargetRulesInstance(string typeName, TargetInfo targetInfo, ILogger logger, bool isTestTarget = false, TargetRulesValidationOptions validationOptions = TargetRulesValidationOptions.ValidateTargetAndSDK)
 		{
 			// The build module must define a type named '<TargetName>Target' that derives from our 'TargetRules' type.  
-			Type? baseRulesType = _compiledAssembly?.GetType(TypeName);
+			Type? baseRulesType = _compiledAssembly?.GetType(typeName);
 			if (baseRulesType == null)
 			{
 				return null;
 			}
 
 			// Look for platform/group rules that we will use instead of the base rules
-			string platformRulesName = TargetInfo.Name + "_" + TargetInfo.Platform.ToString();
-			Type? platformRulesType = _compiledAssembly?.GetType(TypeName + "_" + TargetInfo.Platform.ToString());
+			string platformRulesName = targetInfo.Name + "_" + targetInfo.Platform.ToString();
+			Type? platformRulesType = _compiledAssembly?.GetType(typeName + "_" + targetInfo.Platform.ToString());
 			if (platformRulesType == null)
 			{
-				foreach (UnrealPlatformGroup group in UEBuildPlatform.GetPlatformGroups(TargetInfo.Platform))
+				foreach (UnrealPlatformGroup group in UEBuildPlatform.GetPlatformGroups(targetInfo.Platform))
 				{
 					// look to see if the group has an override
-					string groupRulesName = TargetInfo.Name + "_" + group.ToString();
-					Type? groupRulesObjectType = _compiledAssembly?.GetType(TypeName + "_" + group.ToString());
+					string groupRulesName = targetInfo.Name + "_" + group.ToString();
+					Type? groupRulesObjectType = _compiledAssembly?.GetType(typeName + "_" + group.ToString());
 
 					// we expect only one platform group to be found in the extensions
 					if (groupRulesObjectType != null && platformRulesType != null)
 					{
 						throw new CompilationResultException(CompilationResult.RulesError, KnownLogEvents.RulesAssembly, "Found multiple platform group overrides ({GroupRulesName} and {PlatformRulesName}) for rules {TypeName} without a platform specific override. Create a platform override with the class hierarchy as needed.",
-							groupRulesObjectType.Name, platformRulesType.Name, TypeName);
+							groupRulesObjectType.Name, platformRulesType.Name, typeName);
 					}
 					// remember the platform group if we found it, but keep searching to verify there isn't more than one
 					if (groupRulesObjectType != null)
@@ -697,11 +697,11 @@ namespace UnrealBuildTool
 
 			// Create an instance of the module's rules object, and set some defaults before calling the constructor.
 			Type rulesType = platformRulesType ?? baseRulesType;
-			FileReference baseFile = _targetNameToTargetFile[TargetInfo.Name];
+			FileReference baseFile = _targetNameToTargetFile[targetInfo.Name];
 			FileReference platformFile = _targetNameToTargetFile.TryGetValue(platformRulesName, out FileReference? platformTargetFile) ? platformTargetFile : baseFile;
-			TargetRules rules = TargetRules.Create(rulesType, TargetInfo, baseFile, platformFile, _targetNameToTargetFile.Values, _defaultBuildSettings, Logger);
-			bool validateTarget = ValidationOptions == TargetRulesValidationOptions.ValidateTargetAndSDK || ValidationOptions == TargetRulesValidationOptions.ValidateTargetOnly;
-			bool validateSDK = ValidationOptions == TargetRulesValidationOptions.ValidateTargetAndSDK || ValidationOptions == TargetRulesValidationOptions.ValidateSDKOnly;
+			TargetRules rules = TargetRules.Create(rulesType, targetInfo, baseFile, platformFile, _targetNameToTargetFile.Values, _defaultBuildSettings, logger);
+			bool validateTarget = validationOptions == TargetRulesValidationOptions.ValidateTargetAndSDK || validationOptions == TargetRulesValidationOptions.ValidateTargetOnly;
+			bool validateSDK = validationOptions == TargetRulesValidationOptions.ValidateTargetAndSDK || validationOptions == TargetRulesValidationOptions.ValidateSDKOnly;
 
 			// Set the default overriddes for the configured target type
 			rules.SetOverridesForTargetType();
@@ -715,7 +715,7 @@ namespace UnrealBuildTool
 			if (validateTarget)
 			{
 				// Delayed-fixup of TargetBuildEnvironment.UniqueIfNeeded
-				rules.UpdateBuildEnvironmentIfNeeded(this, arguments: null, Logger);
+				rules.UpdateBuildEnvironmentIfNeeded(this, arguments: null, logger);
 
 				// Set the default value for whether to use the shared build environment
 				if (rules.BuildEnvironment == TargetBuildEnvironment.Unique && Unreal.IsEngineInstalled())
@@ -726,7 +726,7 @@ namespace UnrealBuildTool
 				// Ensure SharedEnvironmentBaseTargetName exists
 				if (rules.SharedEnvironmentBaseTargetName != null && GetTargetFileName(rules.SharedEnvironmentBaseTargetName) == null)
 				{
-					throw new CompilationResultException(CompilationResult.RulesError, KnownLogEvents.RulesAssembly, "Target '{TargetName}' declares SharedEnvironmentBaseTargetName '{BaseTargetName}', but no target rules file of that name was found in rules assembly '{RulesAssembly}' or its parents.Return null to use the default baseline for the target's TargetType.", TargetInfo.Name, rules.SharedEnvironmentBaseTargetName, _compiledAssembly?.FullName ?? "Unknown Assembly");
+					throw new CompilationResultException(CompilationResult.RulesError, KnownLogEvents.RulesAssembly, "Target '{TargetName}' declares SharedEnvironmentBaseTargetName '{BaseTargetName}', but no target rules file of that name was found in rules assembly '{RulesAssembly}' or its parents.Return null to use the default baseline for the target's TargetType.", targetInfo.Name, rules.SharedEnvironmentBaseTargetName, _compiledAssembly?.FullName ?? "Unknown Assembly");
 				}
 			}
 
@@ -801,7 +801,7 @@ namespace UnrealBuildTool
 			if (rules.OptedInModulePlatforms != null)
 			{
 				// figure out what platforms/groups aren't allowed with this opted in list
-				List<string> disallowedPlatformsAndGroups = Utils.MakeListOfUnsupportedPlatforms([.. rules.OptedInModulePlatforms], false, Logger);
+				List<string> disallowedPlatformsAndGroups = Utils.MakeListOfUnsupportedPlatforms([.. rules.OptedInModulePlatforms], false, logger);
 
 				// This is really slow (disallow list can contain 20 items and there can be 1000 plugins with long paths.. so search space is huuuuge)
 				// Use a bloom filter to minimize the expensive testing
@@ -851,7 +851,7 @@ namespace UnrealBuildTool
 					}
 				}
 
-				disallowedPluginsList.ForEach(x => Logger.LogDebug("Disallowing non-opted-in platform plugin {PluginFile}", x.File));
+				disallowedPluginsList.ForEach(x => logger.LogDebug("Disallowing non-opted-in platform plugin {PluginFile}", x.File));
 				// and, disable these plugins
 				rules.DisablePlugins.AddRange(disallowedPluginsList.Select(x => x.Name));
 			}
@@ -878,9 +878,9 @@ namespace UnrealBuildTool
 				throw new CompilationResultException(CompilationResult.RulesError, KnownLogEvents.RulesAssembly, "{RulesName}: {RulesPlatform} does not support modular builds", rules.Name, rules.Platform);
 			}
 
-			if (IsTestTarget)
+			if (isTestTarget)
 			{
-				rules = TestTargetRules.Create(rules, TargetInfo);
+				rules = TestTargetRules.Create(rules, targetInfo);
 			}
 
 			return rules;
@@ -926,30 +926,30 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Creates a target rules object for the specified target name.
 		/// </summary>
-		/// <param name="TargetName">Name of the target</param>
-		/// <param name="Platform">Platform being compiled</param>
-		/// <param name="Configuration">Configuration being compiled</param>
-		/// <param name="Architectures">Architectures being built</param>
-		/// <param name="ProjectFile">Path to the project file for this target</param>
-		/// <param name="Arguments">Command line arguments for this target</param>
-		/// <param name="InLogger"></param>
-		/// <param name="IsTestTarget">If building a low level test target</param>
-		/// <param name="ValidationOptions">Controls validation of target and SDK</param>
-		/// <param name="IntermediateEnvironment">Intermediate environment to use</param>
+		/// <param name="targetName">Name of the target</param>
+		/// <param name="platform">Platform being compiled</param>
+		/// <param name="configuration">Configuration being compiled</param>
+		/// <param name="architectures">Architectures being built</param>
+		/// <param name="projectFile">Path to the project file for this target</param>
+		/// <param name="arguments">Command line arguments for this target</param>
+		/// <param name="inLogger"></param>
+		/// <param name="isTestTarget">If building a low level test target</param>
+		/// <param name="validationOptions">Controls validation of target and SDK</param>
+		/// <param name="intermediateEnvironment">Intermediate environment to use</param>
 		/// <returns>The build target rules for the specified target</returns>
-		public TargetRules CreateTargetRules(string TargetName, UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration, UnrealArchitectures? Architectures, FileReference? ProjectFile, CommandLineArguments? Arguments, ILogger InLogger, bool IsTestTarget = false, TargetRulesValidationOptions ValidationOptions = TargetRulesValidationOptions.ValidateTargetAndSDK, UnrealIntermediateEnvironment IntermediateEnvironment = UnrealIntermediateEnvironment.Default)
+		public TargetRules CreateTargetRules(string targetName, UnrealTargetPlatform platform, UnrealTargetConfiguration configuration, UnrealArchitectures? architectures, FileReference? projectFile, CommandLineArguments? arguments, ILogger inLogger, bool isTestTarget = false, TargetRulesValidationOptions validationOptions = TargetRulesValidationOptions.ValidateTargetAndSDK, UnrealIntermediateEnvironment intermediateEnvironment = UnrealIntermediateEnvironment.Default)
 		{
-			if (IsTestTarget)
+			if (isTestTarget)
 			{
-				TargetName = TargetDescriptor.GetTestedName(TargetName);
+				targetName = TargetDescriptor.GetTestedName(targetName);
 			}
 
 			// Suppress TargetRules logging during project gen
-			ILogger logger = ProjectFileGenerator.GenerateProjectFiles ? NullLogger.Instance : InLogger;
+			ILogger logger = ProjectFileGenerator.GenerateProjectFiles ? NullLogger.Instance : inLogger;
 
-			Architectures ??= UnrealArchitectureConfig.ForPlatform(Platform).ActiveArchitectures(ProjectFile, TargetName);
+			architectures ??= UnrealArchitectureConfig.ForPlatform(platform).ActiveArchitectures(projectFile, targetName);
 
-			bool foundTargetName = _targetNameToTargetFile.ContainsKey(TargetName);
+			bool foundTargetName = _targetNameToTargetFile.ContainsKey(targetName);
 			if (foundTargetName == false)
 			{
 				if (Parent == null)
@@ -966,19 +966,19 @@ namespace UnrealBuildTool
 					}
 
 					throw new CompilationResultException(CompilationResult.RulesError, KnownLogEvents.RulesAssembly, exceptionMessage,
-						TargetName, _compiledAssembly?.FullName ?? "Unknown Assembly", _compiledAssembly?.Location ?? "Unknown Location");
+						targetName, _compiledAssembly?.FullName ?? "Unknown Assembly", _compiledAssembly?.Location ?? "Unknown Location");
 				}
 				else
 				{
-					return Parent.CreateTargetRules(TargetName, Platform, Configuration, Architectures, ProjectFile, Arguments, logger, IsTestTarget, ValidationOptions, IntermediateEnvironment);
+					return Parent.CreateTargetRules(targetName, platform, configuration, architectures, projectFile, arguments, logger, isTestTarget, validationOptions, intermediateEnvironment);
 				}
 			}
 
 			// Currently, we expect the user's rules object type name to be the same as the module name + 'Target'
-			string targetTypeName = TargetName + "Target";
+			string targetTypeName = targetName + "Target";
 
 			// The build module must define a type named '<TargetName>Target' that derives from our 'TargetRules' type.  
-			TargetRules? targetRules = CreateTargetRulesInstance(targetTypeName, new TargetInfo(TargetName, Platform, Configuration, Architectures, ProjectFile, Arguments, IntermediateEnvironment), logger, IsTestTarget, ValidationOptions);
+			TargetRules? targetRules = CreateTargetRulesInstance(targetTypeName, new TargetInfo(targetName, platform, configuration, architectures, projectFile, arguments, intermediateEnvironment), logger, isTestTarget, validationOptions);
 
 			if (targetRules == null)
 			{
@@ -991,20 +991,20 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Determines a target name based on the type of target we're trying to build
 		/// </summary>
-		/// <param name="Type">The type of target to look for</param>
-		/// <param name="Platform">The platform being built</param>
-		/// <param name="Configuration">The configuration being built</param>
-		/// <param name="ProjectFile">Project file for the target being built</param>
-		/// <param name="Logger">Logger for output</param>
+		/// <param name="type">The type of target to look for</param>
+		/// <param name="platform">The platform being built</param>
+		/// <param name="configuration">The configuration being built</param>
+		/// <param name="projectFile">Project file for the target being built</param>
+		/// <param name="logger">Logger for output</param>
 		/// <returns>Name of the target for the given type</returns>
-		public string GetTargetNameByType(TargetType Type, UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration, FileReference? ProjectFile, ILogger Logger)
+		public string GetTargetNameByType(TargetType type, UnrealTargetPlatform platform, UnrealTargetConfiguration configuration, FileReference? projectFile, ILogger logger)
 		{
 			// Create all the targets in this assembly 
 			List<string> matches = [];
 			foreach (KeyValuePair<string, FileReference> targetPair in _targetNameToTargetFile)
 			{
-				TargetRules? rules = CreateTargetRulesInstance(targetPair.Key + "Target", new TargetInfo(targetPair.Key, Platform, Configuration, null, ProjectFile, null), Logger);
-				if (rules != null && rules.Type == Type && !rules.bExplicitTargetForType)
+				TargetRules? rules = CreateTargetRulesInstance(targetPair.Key + "Target", new TargetInfo(targetPair.Key, platform, configuration, null, projectFile, null), logger);
+				if (rules != null && rules.Type == type && !rules.bExplicitTargetForType)
 				{
 					matches.Add(targetPair.Key);
 				}
@@ -1015,11 +1015,11 @@ namespace UnrealBuildTool
 			{
 				if (Parent == null)
 				{
-					throw new CompilationResultException(CompilationResult.RulesError, KnownLogEvents.RulesAssembly, "Unable to find target of type '{Type}' for project '{1}'", Type, ProjectFile?.FullName ?? "NoProject");
+					throw new CompilationResultException(CompilationResult.RulesError, KnownLogEvents.RulesAssembly, "Unable to find target of type '{Type}' for project '{1}'", type, projectFile?.FullName ?? "NoProject");
 				}
 				else
 				{
-					return Parent.GetTargetNameByType(Type, Platform, Configuration, ProjectFile, Logger);
+					return Parent.GetTargetNameByType(type, platform, configuration, projectFile, logger);
 				}
 			}
 			else
@@ -1030,10 +1030,10 @@ namespace UnrealBuildTool
 				}
 
 				// attempt to get a default target (like DefaultEditorTarget) from the Engine.ini
-				string keyName = $"Default{Type}Target";
+				string keyName = $"Default{type}Target";
 				string? defaultTargetName;
 				// read in the engine config hierarchy and get the value
-				ConfigHierarchy engineConfig = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, ProjectFile?.Directory, Platform);
+				ConfigHierarchy engineConfig = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, projectFile?.Directory, platform);
 				if (engineConfig.GetString("/Script/BuildSettings.BuildSettings", keyName, out defaultTargetName))
 				{
 					// if a value was found, make sure that this is one of the found targets
@@ -1043,7 +1043,7 @@ namespace UnrealBuildTool
 					}
 				}
 
-				throw new CompilationResultException(CompilationResult.RulesError, KnownLogEvents.RulesAssembly, "Found multiple targets with TargetType={Type}: {Matches}.\nSpecify a default with a {KeyName} entry in [/Script/BuildSettings.BuildSettings] section of your DefaultEngine.ini", Type, String.Join(", ", matches), keyName);
+				throw new CompilationResultException(CompilationResult.RulesError, KnownLogEvents.RulesAssembly, "Found multiple targets with TargetType={Type}: {Matches}.\nSpecify a default with a {KeyName} entry in [/Script/BuildSettings.BuildSettings] section of your DefaultEngine.ini", type, String.Join(", ", matches), keyName);
 			}
 		}
 

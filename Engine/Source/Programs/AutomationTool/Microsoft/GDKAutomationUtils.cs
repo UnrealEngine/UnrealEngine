@@ -21,7 +21,7 @@ namespace AutomationUtils.GDK
 			InternalUtils.SafeDeleteDirectory(ManifestTargetDirectory.FullName);
 
 			List<AppXManifestExecutable> Executables = GetGameConfigExecutables(Params, SC, GameConfigPurpose.ForStaging, IniSection_TargetSettings);
-			GDKGameConfigGenerator.Create(SC.StageTargetPlatform.PlatformType, Logger, ManifestTargetDirectory, SC.ShortProjectName, Params.RawProjectPath, Executables, DLCFile: Params.DLCFile, CustomConfig: SC.CustomConfig, NoBootstrapExe: Params.NoBootstrapExe);
+			GDKGameConfigGenerator.Create(SC.StageTargetPlatform.PlatformType, Logger, ManifestTargetDirectory, SC.ShortProjectName, Params.RawProjectPath, Executables, dlcFile: Params.DLCFile, customConfig: SC.CustomConfig, noBootstrapExe: Params.NoBootstrapExe);
 
 			if (Params.ApplyIoStoreOnDemand)
 			{
