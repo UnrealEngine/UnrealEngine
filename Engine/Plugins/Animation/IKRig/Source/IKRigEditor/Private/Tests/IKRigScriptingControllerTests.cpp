@@ -1,0 +1,570 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "Algo/IsSorted.h"
+#include "Misc/AutomationTest.h"
+#include "UObject/Package.h"
+#include "UObject/StrongObjectPtr.h"
+
+#include "Rig/IKRigDefinition.h"
+#include "Rig/Solvers/IKRigFullBodyIK.h"
+#include "Rig/Solvers/IKRigLimbSolver.h"
+#include "Rig/Solvers/IKRigStretchLimb.h"
+#include "RigEditor/IKRigController.h"
+
+#include "IKRigScriptingTestUtils.h"
+
+// These tests cover the IK Rig controller functions that let a script read and edit what the editor already could: solver types, the bones and
+// goals that have settings, goal transforms, the retarget definition, the order and mirroring of chains, and the auto characterize and
+// auto FBIK reports. Each one builds its assets in memory, so nothing is written to disk.
+
+namespace UE::IKRigEditor::Tests
+{
+	// Raised errors and the warnings logged next to them, registered as expected so the tests also pass where log warnings are errors.
+	// The patterns also apply to the text of a failed assertion, so do not quote a raised message in one (see TestRaisedNothing).
+	inline void ExpectControllerWarnings(FAutomationTestBase& Test)
+	{
+		static const TCHAR* const Warnings[] =
+		{
+			TEXT("GetBonesWithSettings: "), TEXT("GetGoalsWithSettings: "), TEXT("GetSolverType: "), TEXT("GetSolverName: "),
+			TEXT("GetGoalCurrentTransform: "), TEXT("SetGoalCurrentTransform: "), TEXT("ApplyRetargetDefinition: "), TEXT("MoveRetargetChain: "),
+			TEXT("MirrorRetargetChain: "), TEXT("GetCharacterizationReport: "), TEXT("ApplyAutoFBIKWithReport: "),
+			TEXT("Cannot list bones with settings"), TEXT("Cannot list goals with settings"), TEXT("Cannot get the solver type"),
+			TEXT("Cannot get the solver name"), TEXT("Cannot set the goal transform"), TEXT("Cannot apply the retarget definition"),
+			TEXT("Cannot move retarget chain"), TEXT("Cannot mirror retarget chain"), TEXT("Cannot characterize the skeleton"),
+			TEXT("Cannot set up Full Body IK"),
+			// the characterizer and the auto FBIK setup log about the template bones the small test skeleton does not have
+			TEXT("Auto FBIK using a template with settings for a bone that is not in this skeletal mesh"),
+		};
+		for (const TCHAR* Warning : Warnings)
+		{
+			Test.AddExpectedMessagePlain(Warning, ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
+		}
+	}
+
+	// A character with a left and a right leg, mirrored across the YZ plane:
+	// Root > Pelvis > (Spine > Head, LeftThigh > LeftFoot, RightThigh > RightFoot)
+	struct FSymmetricCharacter
+	{
+		TStrongObjectPtr<USkeleton> Skeleton;
+		TStrongObjectPtr<USkeletalMesh> Mesh;
+		TStrongObjectPtr<UIKRigDefinition> IKRig;
+		UIKRigController* Controller = nullptr;
+
+		FSymmetricCharacter()
+		{
+			Skeleton.Reset(NewObject<USkeleton>(GetTransientPackage(), NAME_None, RF_Transient));
+			Mesh.Reset(NewObject<USkeletalMesh>(GetTransientPackage(), NAME_None, RF_Transient));
+			{
+				FReferenceSkeletonModifier Modifier(Mesh->GetRefSkeleton(), Skeleton.Get());
+				Modifier.Add(FMeshBoneInfo(TEXT("Root"), TEXT("Root"), INDEX_NONE), FTransform::Identity);
+				Modifier.Add(FMeshBoneInfo(TEXT("Pelvis"), TEXT("Pelvis"), 0), FTransform(FVector(0.0, 0.0, 100.0)));
+				Modifier.Add(FMeshBoneInfo(TEXT("Spine"), TEXT("Spine"), 1), FTransform(FVector(0.0, 0.0, 20.0)));
+				Modifier.Add(FMeshBoneInfo(TEXT("Head"), TEXT("Head"), 2), FTransform(FVector(0.0, 0.0, 40.0)));
+				Modifier.Add(FMeshBoneInfo(TEXT("LeftThigh"), TEXT("LeftThigh"), 1), FTransform(FVector(10.0, 0.0, -5.0)));
+				Modifier.Add(FMeshBoneInfo(TEXT("LeftFoot"), TEXT("LeftFoot"), 4), FTransform(FVector(0.0, 0.0, -95.0)));
+				Modifier.Add(FMeshBoneInfo(TEXT("RightThigh"), TEXT("RightThigh"), 1), FTransform(FVector(-10.0, 0.0, -5.0)));
+				Modifier.Add(FMeshBoneInfo(TEXT("RightFoot"), TEXT("RightFoot"), 6), FTransform(FVector(0.0, 0.0, -95.0)));
+			}
+			Mesh->SetSkeleton(Skeleton.Get());
+			Skeleton->MergeAllBonesToBoneTree(Mesh.Get(), false);
+
+			IKRig.Reset(NewObject<UIKRigDefinition>(GetTransientPackage(), NAME_None, RF_Transient));
+			Controller = UIKRigController::GetController(IKRig.Get());
+			if (Controller)
+			{
+				Controller->SetSkeletalMesh(Mesh.Get());
+			}
+		}
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FIKRigControllerSolverTypesTest, "Animation.IKRig.Scripting.Controller.SolverTypesAreListed", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FIKRigControllerSolverTypesTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::IKRigEditor::Tests;
+	ExpectRefusalWarnings(*this);
+	ExpectControllerWarnings(*this);
+
+	FSymmetricCharacter Character;
+	UIKRigController* Controller = Character.Controller;
+	if (!TestNotNull(TEXT("IK Rig controller"), Controller))
+	{
+		return false;
+	}
+
+	// the list holds the types AddSolver() takes, and every one of them can be added
+	const TArray<FString> SolverTypes = Controller->GetSolverTypes();
+	const FString FullBodyIKPath = FIKRigFullBodyIKSolver::StaticStruct()->GetPathName();
+	TestTrue(TEXT("Full Body IK is a solver type"), SolverTypes.Contains(FullBodyIKPath));
+	TestTrue(TEXT("Limb is a solver type"), SolverTypes.Contains(FIKRigLimbSolver::StaticStruct()->GetPathName()));
+	TestTrue(TEXT("Stretch Limb is a solver type"), SolverTypes.Contains(FIKRigStretchLimbSolver::StaticStruct()->GetPathName()));
+	TestFalse(TEXT("The solver base struct is not a solver type"), SolverTypes.Contains(FIKRigSolverBase::StaticStruct()->GetPathName()));
+	TestTrue(TEXT("The list is sorted"), Algo::IsSorted(SolverTypes));
+	for (const FString& SolverType : SolverTypes)
+	{
+		const int32 SolverIndex = Controller->AddSolver(SolverType);
+		TestTrue(*FString::Printf(TEXT("AddSolver takes the listed type %s"), *SolverType), SolverIndex != INDEX_NONE);
+	}
+
+	// the type and name of each solver in the stack read back, in stack order
+	for (int32 SolverIndex = 0; SolverIndex < Controller->GetNumSolvers(); ++SolverIndex)
+	{
+		TestEqual(*FString::Printf(TEXT("Solver %d reads back the type it was added with"), SolverIndex), Controller->GetSolverType(SolverIndex), SolverTypes[SolverIndex]);
+		TestFalse(*FString::Printf(TEXT("Solver %d has a name"), SolverIndex), Controller->GetSolverName(SolverIndex).IsEmpty());
+	}
+
+	FString Name;
+	FString Raised = CaptureScriptErrors([&]() { Name = Controller->GetSolverName(Controller->GetSolverTypes().Find(FullBodyIKPath)); });
+	TestEqual(TEXT("Full Body IK has its display name"), Name, FString(TEXT("Full Body IK")));
+	TestRaisedNothing(*this, TEXT("A real solver index raises nothing"), Raised);
+
+	// an index with no solver raises a script error and returns nothing
+	for (const int32 BadIndex : { -1, Controller->GetNumSolvers(), 99 })
+	{
+		FString Type = TEXT("not empty");
+		Raised = CaptureScriptErrors([&]() { Type = Controller->GetSolverType(BadIndex); });
+		TestTrue(*FString::Printf(TEXT("GetSolverType(%d) returns nothing"), BadIndex), Type.IsEmpty());
+		TestTrue(*FString::Printf(TEXT("GetSolverType(%d) raises a script error"), BadIndex), Raised.Contains(TEXT("GetSolverType")) && Raised.Contains(TEXT("does not exist at index")));
+
+		Name = TEXT("not empty");
+		Raised = CaptureScriptErrors([&]() { Name = Controller->GetSolverName(BadIndex); });
+		TestTrue(*FString::Printf(TEXT("GetSolverName(%d) returns nothing"), BadIndex), Name.IsEmpty());
+		TestTrue(*FString::Printf(TEXT("GetSolverName(%d) raises a script error"), BadIndex), Raised.Contains(TEXT("GetSolverName")) && Raised.Contains(TEXT("does not exist at index")));
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FIKRigControllerSettingsListTest, "Animation.IKRig.Scripting.Controller.BonesAndGoalsWithSettingsAreListed", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FIKRigControllerSettingsListTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::IKRigEditor::Tests;
+	ExpectRefusalWarnings(*this);
+	ExpectControllerWarnings(*this);
+
+	FSymmetricCharacter Character;
+	UIKRigController* Controller = Character.Controller;
+	if (!TestNotNull(TEXT("IK Rig controller"), Controller))
+	{
+		return false;
+	}
+
+	const int32 FullBodyIndex = Controller->AddSolver(FIKRigFullBodyIKSolver::StaticStruct());
+	const int32 LimbIndex = Controller->AddSolver(FIKRigLimbSolver::StaticStruct());
+	Controller->AddNewGoal(TEXT("LeftFootGoal"), TEXT("LeftFoot"));
+	Controller->AddNewGoal(TEXT("RightFootGoal"), TEXT("RightFoot"));
+
+	// nothing has settings yet
+	FString Raised;
+	TArray<FName> Bones;
+	Raised = CaptureScriptErrors([&]() { Bones = Controller->GetBonesWithSettings(FullBodyIndex); });
+	TestTrue(TEXT("No bone has settings at first"), Bones.IsEmpty());
+	TestRaisedNothing(*this, TEXT("Listing bones raises nothing"), Raised);
+	TestFalse(TEXT("A bone with no settings"), Controller->DoesBoneHaveSettings(TEXT("Spine")));
+
+	// settings added to bones are listed in skeleton order, whatever order they were added in
+	TestTrue(TEXT("Settings are added to the Head"), Controller->AddBoneSetting(TEXT("Head"), FullBodyIndex));
+	TestTrue(TEXT("Settings are added to the Spine"), Controller->AddBoneSetting(TEXT("Spine"), FullBodyIndex));
+	Bones = Controller->GetBonesWithSettings(FullBodyIndex);
+	TestEqual(TEXT("Two bones have settings"), Bones.Num(), 2);
+	if (Bones.Num() == 2)
+	{
+		TestEqual(TEXT("The Spine comes first, as it does in the skeleton"), Bones[0], FName(TEXT("Spine")));
+		TestEqual(TEXT("The Head comes second"), Bones[1], FName(TEXT("Head")));
+	}
+	TestTrue(TEXT("A bone with settings"), Controller->DoesBoneHaveSettings(TEXT("Spine")));
+	TestFalse(TEXT("A bone without settings"), Controller->DoesBoneHaveSettings(TEXT("Pelvis")));
+	TestFalse(TEXT("A bone that is not in the skeleton has none"), Controller->DoesBoneHaveSettings(TEXT("NoSuchBone")));
+	TestTrue(TEXT("The other solver has no bone with settings"), Controller->GetBonesWithSettings(LimbIndex).IsEmpty());
+
+	// goals with settings: Full Body IK keeps settings per goal once the goal is connected, the Limb solver keeps none
+	TestTrue(TEXT("No goal has settings before it is connected"), Controller->GetGoalsWithSettings(FullBodyIndex).IsEmpty());
+	TestTrue(TEXT("The left goal is connected"), Controller->ConnectGoalToSolver(TEXT("LeftFootGoal"), FullBodyIndex));
+	TestTrue(TEXT("The left goal is connected to the Limb solver"), Controller->ConnectGoalToSolver(TEXT("LeftFootGoal"), LimbIndex));
+	const TArray<FName> Goals = Controller->GetGoalsWithSettings(FullBodyIndex);
+	TestEqual(TEXT("One goal has settings"), Goals.Num(), 1);
+	if (Goals.Num() == 1)
+	{
+		TestEqual(TEXT("It is the connected goal"), Goals[0], FName(TEXT("LeftFootGoal")));
+	}
+	TestTrue(TEXT("A solver that keeps no settings per goal lists none"), Controller->GetGoalsWithSettings(LimbIndex).IsEmpty());
+
+	// an index with no solver raises a script error and lists nothing
+	for (const int32 BadIndex : { -1, 2, 99 })
+	{
+		TArray<FName> Listed = { TEXT("not empty") };
+		Raised = CaptureScriptErrors([&]() { Listed = Controller->GetBonesWithSettings(BadIndex); });
+		TestTrue(*FString::Printf(TEXT("GetBonesWithSettings(%d) lists nothing"), BadIndex), Listed.IsEmpty());
+		TestTrue(*FString::Printf(TEXT("GetBonesWithSettings(%d) raises a script error"), BadIndex), Raised.Contains(TEXT("GetBonesWithSettings")) && Raised.Contains(TEXT("does not exist at index")));
+
+		Listed = { TEXT("not empty") };
+		Raised = CaptureScriptErrors([&]() { Listed = Controller->GetGoalsWithSettings(BadIndex); });
+		TestTrue(*FString::Printf(TEXT("GetGoalsWithSettings(%d) lists nothing"), BadIndex), Listed.IsEmpty());
+		TestTrue(*FString::Printf(TEXT("GetGoalsWithSettings(%d) raises a script error"), BadIndex), Raised.Contains(TEXT("GetGoalsWithSettings")) && Raised.Contains(TEXT("does not exist at index")));
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FIKRigControllerGoalTransformsTest, "Animation.IKRig.Scripting.Controller.GoalTransformsCanBeReadWrittenAndReset", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FIKRigControllerGoalTransformsTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::IKRigEditor::Tests;
+	ExpectRefusalWarnings(*this);
+	ExpectControllerWarnings(*this);
+
+	FSymmetricCharacter Character;
+	UIKRigController* Controller = Character.Controller;
+	if (!TestNotNull(TEXT("IK Rig controller"), Controller))
+	{
+		return false;
+	}
+
+	Controller->AddNewGoal(TEXT("LeftFootGoal"), TEXT("LeftFoot"));
+	Controller->AddNewGoal(TEXT("RightFootGoal"), TEXT("RightFoot"));
+	const FTransform LeftFootRefPose = Controller->GetRefPoseTransformOfBone(TEXT("LeftFoot"));
+	const FTransform RightFootRefPose = Controller->GetRefPoseTransformOfBone(TEXT("RightFoot"));
+
+	// a new goal starts on its bone
+	FTransform Transform;
+	FString Raised = CaptureScriptErrors([&]() { Transform = Controller->GetGoalCurrentTransform(TEXT("LeftFootGoal")); });
+	TestTrue(TEXT("A new goal starts at the transform of its bone"), Transform.Equals(LeftFootRefPose, 0.01f));
+	TestRaisedNothing(*this, TEXT("Reading a goal raises nothing"), Raised);
+
+	// a written transform reads back, and only on that goal
+	const FTransform Moved(FQuat(FRotator(0.0, 45.0, 0.0)), FVector(15.0, 5.0, 12.0));
+	Raised = CaptureScriptErrors([&]() { Controller->SetGoalCurrentTransform(TEXT("LeftFootGoal"), Moved); });
+	TestRaisedNothing(*this, TEXT("Writing a goal raises nothing"), Raised);
+	TestTrue(TEXT("The written transform reads back"), Controller->GetGoalCurrentTransform(TEXT("LeftFootGoal")).Equals(Moved, 0.01f));
+	TestTrue(TEXT("The other goal is unchanged"), Controller->GetGoalCurrentTransform(TEXT("RightFootGoal")).Equals(RightFootRefPose, 0.01f));
+
+	// a goal that does not exist raises a script error: reading returns the identity, and writing used to hit a check() that took the editor down
+	Transform = Moved;
+	Raised = CaptureScriptErrors([&]() { Transform = Controller->GetGoalCurrentTransform(TEXT("NoSuchGoal")); });
+	TestTrue(TEXT("Reading an unknown goal returns the identity"), Transform.Equals(FTransform::Identity));
+	TestTrue(TEXT("Reading an unknown goal raises a script error"), Raised.Contains(TEXT("GetGoalCurrentTransform")) && Raised.Contains(TEXT("does not exist")));
+	Raised = CaptureScriptErrors([&]() { Controller->SetGoalCurrentTransform(TEXT("NoSuchGoal"), Moved); });
+	TestTrue(TEXT("Writing an unknown goal raises a script error"), Raised.Contains(TEXT("SetGoalCurrentTransform")) && Raised.Contains(TEXT("does not exist")));
+	TestTrue(TEXT("Writing an unknown goal changes no other goal"), Controller->GetGoalCurrentTransform(TEXT("RightFootGoal")).Equals(RightFootRefPose, 0.01f));
+
+	// reset puts every goal back on its bone
+	Controller->SetGoalCurrentTransform(TEXT("RightFootGoal"), Moved);
+	Raised = CaptureScriptErrors([&]() { Controller->ResetGoalTransforms(); });
+	TestRaisedNothing(*this, TEXT("Resetting raises nothing"), Raised);
+	TestTrue(TEXT("The left goal is back on its bone"), Controller->GetGoalCurrentTransform(TEXT("LeftFootGoal")).Equals(LeftFootRefPose, 0.01f));
+	TestTrue(TEXT("The right goal is back on its bone"), Controller->GetGoalCurrentTransform(TEXT("RightFootGoal")).Equals(RightFootRefPose, 0.01f));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FIKRigControllerRetargetDefinitionTest, "Animation.IKRig.Scripting.Controller.RetargetDefinitionCanBeCopiedBetweenRigs", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FIKRigControllerRetargetDefinitionTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::IKRigEditor::Tests;
+	ExpectRefusalWarnings(*this);
+	ExpectControllerWarnings(*this);
+
+	FSymmetricCharacter Source;
+	FSymmetricCharacter Target;
+	if (!TestNotNull(TEXT("Source controller"), Source.Controller) || !TestNotNull(TEXT("Target controller"), Target.Controller))
+	{
+		return false;
+	}
+
+	Source.Controller->SetRetargetRoot(TEXT("Pelvis"));
+	Source.Controller->SetRootMotionBone(TEXT("Root"));
+	Source.Controller->AddRetargetChain(TEXT("Spine"), TEXT("Spine"), TEXT("Head"), NAME_None);
+	Source.Controller->AddRetargetChain(TEXT("LeftLeg"), TEXT("LeftThigh"), TEXT("LeftFoot"), NAME_None);
+
+	// the definition reads back whole, and applies to another rig that has the same bones
+	FRetargetDefinition Definition;
+	FString Raised = CaptureScriptErrors([&]() { Definition = Source.Controller->GetRetargetDefinition(); });
+	TestRaisedNothing(*this, TEXT("Reading the definition raises nothing"), Raised);
+	TestEqual(TEXT("The definition has the pelvis"), Definition.PelvisBone, FName(TEXT("Pelvis")));
+	TestEqual(TEXT("The definition has the root motion bone"), Definition.RootBone, FName(TEXT("Root")));
+	TestEqual(TEXT("The definition has both chains"), Definition.BoneChains.Num(), 2);
+
+	Raised = CaptureScriptErrors([&]() { Target.Controller->ApplyRetargetDefinition(Definition); });
+	TestRaisedNothing(*this, TEXT("Applying a valid definition raises nothing"), Raised);
+	TestEqual(TEXT("The target has the pelvis"), Target.Controller->GetRetargetRoot(), FName(TEXT("Pelvis")));
+	TestEqual(TEXT("The target has the root motion bone"), Target.Controller->GetRootMotionBone(), FName(TEXT("Root")));
+	TestEqual(TEXT("The target has both chains"), Target.Controller->GetRetargetChains().Num(), 2);
+	TestEqual(TEXT("The target's left leg starts at the thigh"), Target.Controller->GetRetargetChainStartBone(TEXT("LeftLeg")), FName(TEXT("LeftThigh")));
+	TestEqual(TEXT("The target's left leg ends at the foot"), Target.Controller->GetRetargetChainEndBone(TEXT("LeftLeg")), FName(TEXT("LeftFoot")));
+
+	// a definition that points at a bone the rig does not have, or names a chain twice, is refused and leaves the rig as it was
+	auto ExpectRefused = [&](const TCHAR* What, const FRetargetDefinition& Bad, const TCHAR* Reason)
+	{
+		const FString RaisedForBad = CaptureScriptErrors([&]() { Target.Controller->ApplyRetargetDefinition(Bad); });
+		TestTrue(*FString::Printf(TEXT("%s raises a script error"), What), RaisedForBad.Contains(TEXT("ApplyRetargetDefinition")) && RaisedForBad.Contains(Reason));
+		TestEqual(*FString::Printf(TEXT("%s keeps the pelvis"), What), Target.Controller->GetRetargetRoot(), FName(TEXT("Pelvis")));
+		TestEqual(*FString::Printf(TEXT("%s keeps the chains"), What), Target.Controller->GetRetargetChains().Num(), 2);
+	};
+
+	FRetargetDefinition Bad = Definition;
+	Bad.PelvisBone = TEXT("NoSuchBone");
+	ExpectRefused(TEXT("An unknown pelvis"), Bad, TEXT("Pelvis bone does not exist"));
+
+	Bad = Definition;
+	Bad.RootBone = TEXT("NoSuchBone");
+	ExpectRefused(TEXT("An unknown root motion bone"), Bad, TEXT("Root motion bone does not exist"));
+
+	Bad = Definition;
+	Bad.BoneChains[1].StartBone = FBoneReference(TEXT("NoSuchBone"));
+	ExpectRefused(TEXT("An unknown start bone"), Bad, TEXT("Start bone of chain"));
+
+	Bad = Definition;
+	Bad.BoneChains[1].EndBone = FBoneReference(TEXT("NoSuchBone"));
+	ExpectRefused(TEXT("An unknown end bone"), Bad, TEXT("End bone of chain"));
+
+	Bad = Definition;
+	Bad.BoneChains[1].ChainName = Bad.BoneChains[0].ChainName;
+	ExpectRefused(TEXT("A repeated chain name"), Bad, TEXT("More than one chain"));
+
+	// None is how a definition says "no bone", so an empty definition clears it
+	Raised = CaptureScriptErrors([&]() { Target.Controller->ApplyRetargetDefinition(FRetargetDefinition()); });
+	TestRaisedNothing(*this, TEXT("An empty definition raises nothing"), Raised);
+	TestTrue(TEXT("An empty definition clears the chains"), Target.Controller->GetRetargetChains().IsEmpty());
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FIKRigControllerChainOrderTest, "Animation.IKRig.Scripting.Controller.ChainsCanBeSortedAndMoved", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FIKRigControllerChainOrderTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::IKRigEditor::Tests;
+	ExpectRefusalWarnings(*this);
+	ExpectControllerWarnings(*this);
+
+	FSymmetricCharacter Character;
+	UIKRigController* Controller = Character.Controller;
+	if (!TestNotNull(TEXT("IK Rig controller"), Controller))
+	{
+		return false;
+	}
+
+	// added out of skeleton order: head, then foot, then spine
+	Controller->AddRetargetChain(TEXT("HeadChain"), TEXT("Head"), TEXT("Head"), NAME_None);
+	Controller->AddRetargetChain(TEXT("FootChain"), TEXT("LeftFoot"), TEXT("LeftFoot"), NAME_None);
+	Controller->AddRetargetChain(TEXT("SpineChain"), TEXT("Spine"), TEXT("Spine"), NAME_None);
+
+	auto ChainNames = [&]()
+	{
+		TArray<FName> Names;
+		for (const FBoneChain& Chain : Controller->GetRetargetChains())
+		{
+			Names.Add(Chain.ChainName);
+		}
+		return Names;
+	};
+	auto IsOrder = [&](const TArray<FName>& Expected)
+	{
+		return ChainNames() == Expected;
+	};
+
+	// sorting puts the chains in skeleton order: spine, head, left foot
+	FString Raised = CaptureScriptErrors([&]() { Controller->SortRetargetChains(); });
+	TestRaisedNothing(*this, TEXT("Sorting raises nothing"), Raised);
+	TestTrue(TEXT("The chains are in skeleton order"), IsOrder({ TEXT("SpineChain"), TEXT("HeadChain"), TEXT("FootChain") }));
+
+	// moving puts a chain at the given position and shifts the others
+	Raised = CaptureScriptErrors([&]() { Controller->MoveRetargetChain(TEXT("FootChain"), 0); });
+	TestRaisedNothing(*this, TEXT("Moving raises nothing"), Raised);
+	TestTrue(TEXT("The foot chain is first"), IsOrder({ TEXT("FootChain"), TEXT("SpineChain"), TEXT("HeadChain") }));
+	Controller->MoveRetargetChain(TEXT("FootChain"), 2);
+	TestTrue(TEXT("The foot chain is last"), IsOrder({ TEXT("SpineChain"), TEXT("HeadChain"), TEXT("FootChain") }));
+	Controller->MoveRetargetChain(TEXT("HeadChain"), 1);
+	TestTrue(TEXT("Moving a chain to where it is changes nothing"), IsOrder({ TEXT("SpineChain"), TEXT("HeadChain"), TEXT("FootChain") }));
+
+	// a chain that does not exist, or a position that is not in the list, raises a script error and leaves the order alone
+	Raised = CaptureScriptErrors([&]() { Controller->MoveRetargetChain(TEXT("NoSuchChain"), 0); });
+	TestTrue(TEXT("An unknown chain raises a script error"), Raised.Contains(TEXT("MoveRetargetChain")) && Raised.Contains(TEXT("does not exist")));
+	for (const int32 BadIndex : { -1, 3, 99 })
+	{
+		Raised = CaptureScriptErrors([&]() { Controller->MoveRetargetChain(TEXT("HeadChain"), BadIndex); });
+		TestTrue(*FString::Printf(TEXT("Position %d raises a script error"), BadIndex), Raised.Contains(TEXT("MoveRetargetChain")) && Raised.Contains(TEXT("not a position")));
+	}
+	TestTrue(TEXT("Refused moves leave the order alone"), IsOrder({ TEXT("SpineChain"), TEXT("HeadChain"), TEXT("FootChain") }));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FIKRigControllerMirrorChainTest, "Animation.IKRig.Scripting.Controller.ChainsCanBeMirrored", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FIKRigControllerMirrorChainTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::IKRigEditor::Tests;
+	ExpectRefusalWarnings(*this);
+	ExpectControllerWarnings(*this);
+
+	FSymmetricCharacter Character;
+	UIKRigController* Controller = Character.Controller;
+	if (!TestNotNull(TEXT("IK Rig controller"), Controller))
+	{
+		return false;
+	}
+
+	const int32 SolverIndex = Controller->AddSolver(FIKRigFullBodyIKSolver::StaticStruct());
+	Controller->AddNewGoal(TEXT("LeftFootGoal"), TEXT("LeftFoot"));
+	Controller->AddNewGoal(TEXT("RightFootGoal"), TEXT("RightFoot"));
+	Controller->ConnectGoalToSolver(TEXT("LeftFootGoal"), SolverIndex);
+	Controller->AddRetargetChain(TEXT("LeftLeg"), TEXT("LeftThigh"), TEXT("LeftFoot"), TEXT("LeftFootGoal"));
+	Controller->AddRetargetChain(TEXT("Spine"), TEXT("Spine"), TEXT("Head"), NAME_None);
+
+	// mirroring a left chain adds a right one, on the mirrored bones, with the goal that is on the mirrored end bone
+	FName NewChainName = NAME_None;
+	FString Raised = CaptureScriptErrors([&]() { NewChainName = Controller->MirrorRetargetChain(TEXT("LeftLeg")); });
+	TestRaisedNothing(*this, TEXT("Mirroring a left chain raises nothing"), Raised);
+	TestEqual(TEXT("A chain was added"), Controller->GetRetargetChains().Num(), 3);
+	TestTrue(TEXT("The new chain is named"), NewChainName != NAME_None);
+	TestEqual(TEXT("The new chain starts at the right thigh"), Controller->GetRetargetChainStartBone(NewChainName), FName(TEXT("RightThigh")));
+	TestEqual(TEXT("The new chain ends at the right foot"), Controller->GetRetargetChainEndBone(NewChainName), FName(TEXT("RightFoot")));
+	TestEqual(TEXT("The new chain has the right foot's goal"), Controller->GetRetargetChainGoal(NewChainName), FName(TEXT("RightFootGoal")));
+	TestEqual(TEXT("The original chain is untouched"), Controller->GetRetargetChainStartBone(TEXT("LeftLeg")), FName(TEXT("LeftThigh")));
+
+	// the solvers are not changed: the new chain's goal is not connected to any of them, and the original goal still is
+	TestFalse(TEXT("The right goal is not connected to the solver"), Controller->IsGoalConnectedToSolver(TEXT("RightFootGoal"), SolverIndex));
+	TestTrue(TEXT("The left goal is still connected to the solver"), Controller->IsGoalConnectedToSolver(TEXT("LeftFootGoal"), SolverIndex));
+
+	// mirroring the new chain again is allowed too: it makes a second left chain with a unique name
+	FName SecondName = NAME_None;
+	Raised = CaptureScriptErrors([&]() { SecondName = Controller->MirrorRetargetChain(NewChainName); });
+	TestRaisedNothing(*this, TEXT("Mirroring a right chain raises nothing"), Raised);
+	TestEqual(TEXT("A fourth chain was added"), Controller->GetRetargetChains().Num(), 4);
+	TestTrue(TEXT("Its name is unique"), SecondName != TEXT("LeftLeg") && SecondName != NewChainName);
+
+	// still only the left goal has settings on the solver, however many chains were mirrored
+	const FIKRigFullBodyIKSolver* FullBodySolver = static_cast<const FIKRigFullBodyIKSolver*>(Controller->GetSolverAtIndex(SolverIndex));
+	TestEqual(TEXT("The solver still has one set of goal settings"), FullBodySolver->AllGoalSettings.Num(), 1);
+
+	// a chain that does not exist, one in the center of the skeleton, and one that is not valid are refused with a script error and add nothing
+	const int32 NumChains = Controller->GetRetargetChains().Num();
+	Raised = CaptureScriptErrors([&]() { NewChainName = Controller->MirrorRetargetChain(TEXT("NoSuchChain")); });
+	TestEqual(TEXT("An unknown chain returns None"), NewChainName, FName(NAME_None));
+	TestTrue(TEXT("An unknown chain raises a script error"), Raised.Contains(TEXT("MirrorRetargetChain")) && Raised.Contains(TEXT("does not exist")));
+
+	Raised = CaptureScriptErrors([&]() { NewChainName = Controller->MirrorRetargetChain(TEXT("Spine")); });
+	TestEqual(TEXT("A center chain returns None"), NewChainName, FName(NAME_None));
+	TestTrue(TEXT("A center chain raises a script error"), Raised.Contains(TEXT("MirrorRetargetChain")) && Raised.Contains(TEXT("center")));
+
+	Controller->AddRetargetChain(TEXT("Backwards"), TEXT("LeftFoot"), TEXT("LeftThigh"), NAME_None);
+	Raised = CaptureScriptErrors([&]() { NewChainName = Controller->MirrorRetargetChain(TEXT("Backwards")); });
+	TestEqual(TEXT("A chain that is not valid returns None"), NewChainName, FName(NAME_None));
+	TestTrue(TEXT("A chain that is not valid raises a script error"), Raised.Contains(TEXT("MirrorRetargetChain")) && Raised.Contains(TEXT("not valid")));
+	TestEqual(TEXT("Refused mirrors add nothing"), Controller->GetRetargetChains().Num(), NumChains + 1);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FIKRigControllerMirrorChainSolversTest, "Animation.IKRig.Scripting.Controller.MirroringLeavesTheSolversAlone", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FIKRigControllerMirrorChainSolversTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::IKRigEditor::Tests;
+	ExpectRefusalWarnings(*this);
+	ExpectControllerWarnings(*this);
+
+	FSymmetricCharacter Character;
+	UIKRigController* Controller = Character.Controller;
+	if (!TestNotNull(TEXT("IK Rig controller"), Controller))
+	{
+		return false;
+	}
+
+	// a Limb solver takes one goal, and connecting another replaces the first, so mirroring must leave it with the goal it has
+	const int32 FullBodyIndex = Controller->AddSolver(FIKRigFullBodyIKSolver::StaticStruct());
+	const int32 LimbIndex = Controller->AddSolver(FIKRigLimbSolver::StaticStruct());
+	Controller->SetStartBone(TEXT("LeftThigh"), LimbIndex);
+	Controller->AddNewGoal(TEXT("LeftFootGoal"), TEXT("LeftFoot"));
+	Controller->AddNewGoal(TEXT("RightFootGoal"), TEXT("RightFoot"));
+	Controller->ConnectGoalToSolver(TEXT("LeftFootGoal"), FullBodyIndex);
+	Controller->ConnectGoalToSolver(TEXT("LeftFootGoal"), LimbIndex);
+	Controller->AddRetargetChain(TEXT("LeftLeg"), TEXT("LeftThigh"), TEXT("LeftFoot"), TEXT("LeftFootGoal"));
+
+	FName NewChainName = NAME_None;
+	const FString Raised = CaptureScriptErrors([&]() { NewChainName = Controller->MirrorRetargetChain(TEXT("LeftLeg")); });
+	TestRaisedNothing(*this, TEXT("Mirroring raises nothing"), Raised);
+	TestTrue(TEXT("A chain was added"), NewChainName != NAME_None);
+
+	// no solver is changed: the new goal is connected to none, and the old goal stays where it was
+	TestFalse(TEXT("The right goal is not connected to the Full Body IK solver"), Controller->IsGoalConnectedToSolver(TEXT("RightFootGoal"), FullBodyIndex));
+	TestTrue(TEXT("The left goal is still connected to the Full Body IK solver"), Controller->IsGoalConnectedToSolver(TEXT("LeftFootGoal"), FullBodyIndex));
+	TestTrue(TEXT("The Limb solver keeps the left goal"), Controller->IsGoalConnectedToSolver(TEXT("LeftFootGoal"), LimbIndex));
+	TestFalse(TEXT("The Limb solver was not given the right goal"), Controller->IsGoalConnectedToSolver(TEXT("RightFootGoal"), LimbIndex));
+	TestEqual(TEXT("The Limb solver was not given a second goal"), Controller->GetNumSolvers(), 2);
+	const FIKRigLimbSolver* LimbSolver = static_cast<const FIKRigLimbSolver*>(Controller->GetSolverAtIndex(LimbIndex));
+	TestEqual(TEXT("The Limb solver still ends at the left foot"), LimbSolver->Settings.EndBone, FName(TEXT("LeftFoot")));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FIKRigControllerAutoReportsTest, "Animation.IKRig.Scripting.Controller.AutoSetupReportsWhatItFound", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FIKRigControllerAutoReportsTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::IKRigEditor::Tests;
+	ExpectRefusalWarnings(*this);
+	ExpectControllerWarnings(*this);
+
+	// the report says what the characterizer found without changing the rig, and the apply calls agree with it
+	FSymmetricCharacter Character;
+	FSymmetricCharacter AppliedCharacter;
+	UIKRigController* Controller = Character.Controller;
+	UIKRigController* AppliedController = AppliedCharacter.Controller;
+	if (!TestNotNull(TEXT("IK Rig controller"), Controller) || !TestNotNull(TEXT("Second IK Rig controller"), AppliedController))
+	{
+		return false;
+	}
+
+	FIKRigCharacterizationReport Report;
+	FString Raised = CaptureScriptErrors([&]() { Report = Controller->GetCharacterizationReport(); });
+	TestRaisedNothing(*this, TEXT("Characterizing raises nothing"), Raised);
+	TestTrue(TEXT("The score is a fraction"), Report.TemplateScore >= 0.0f && Report.TemplateScore <= 1.0f);
+	TestTrue(TEXT("The report did not change the rig"), Controller->GetRetargetChains().IsEmpty() && Controller->GetRetargetRoot().IsNone());
+
+	const bool bApplied = AppliedController->ApplyAutoGeneratedRetargetDefinition();
+	TestEqual(TEXT("Applying agrees with the report on whether a template matched"), bApplied, Report.bUsedTemplate);
+	if (bApplied)
+	{
+		TestEqual(TEXT("The report holds the pelvis that was applied"), Report.RetargetDefinition.PelvisBone, AppliedController->GetRetargetRoot());
+		TestEqual(TEXT("The report holds the chains that were applied"), Report.RetargetDefinition.BoneChains.Num(), AppliedController->GetRetargetChains().Num());
+		TestTrue(TEXT("The characterizer made at least one chain"), Report.RetargetDefinition.BoneChains.Num() > 0);
+	}
+
+	// the Full Body IK report says what happened, and the plain call agrees on whether it worked
+	FSymmetricCharacter PlainCharacter;
+	FIKRigAutoFBIKReport FBIKReport;
+	Raised = CaptureScriptErrors([&]() { FBIKReport = Controller->ApplyAutoFBIKWithReport(); });
+	TestRaisedNothing(*this, TEXT("A report for a rig with a mesh raises nothing"), Raised);
+	TestFalse(TEXT("The outcome is named"), FBIKReport.Outcome.IsNone());
+	TestEqual(TEXT("The outcome says AllOk exactly when it worked"), FBIKReport.Outcome == FName(TEXT("AllOk")), FBIKReport.bSuccess);
+	TestEqual(TEXT("The plain call agrees on whether it worked"), PlainCharacter.Controller->ApplyAutoFBIK(), FBIKReport.bSuccess);
+
+	// a rig with no skeletal mesh cannot be characterized: both raise a script error
+	TStrongObjectPtr<UIKRigDefinition> EmptyRig(NewObject<UIKRigDefinition>(GetTransientPackage(), NAME_None, RF_Transient));
+	UIKRigController* EmptyController = UIKRigController::GetController(EmptyRig.Get());
+	if (!TestNotNull(TEXT("Empty rig controller"), EmptyController))
+	{
+		return false;
+	}
+
+	Raised = CaptureScriptErrors([&]() { Report = EmptyController->GetCharacterizationReport(); });
+	TestTrue(TEXT("A rig with no mesh raises a script error"), Raised.Contains(TEXT("GetCharacterizationReport")) && Raised.Contains(TEXT("no skeletal mesh")));
+	TestFalse(TEXT("A rig with no mesh matches no template"), Report.bUsedTemplate);
+
+	Raised = CaptureScriptErrors([&]() { FBIKReport = EmptyController->ApplyAutoFBIKWithReport(); });
+	TestTrue(TEXT("Full Body IK on a rig with no mesh raises a script error"), Raised.Contains(TEXT("ApplyAutoFBIKWithReport")) && Raised.Contains(TEXT("no skeletal mesh")));
+	TestFalse(TEXT("It does not succeed"), FBIKReport.bSuccess);
+	TestEqual(TEXT("The outcome is a missing mesh"), FBIKReport.Outcome, FName(TEXT("MissingMesh")));
+
+	return true;
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS
