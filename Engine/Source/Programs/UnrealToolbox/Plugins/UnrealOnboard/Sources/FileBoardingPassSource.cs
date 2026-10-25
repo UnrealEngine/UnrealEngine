@@ -9,8 +9,7 @@ namespace UnrealToolbox.Plugins.UnrealOnboard;
 
 /// <summary>
 /// A boarding pass source backed by files in the plugin's <c>file-passes</c> data directory — pure <i>transport</i>.
-/// Files on disk are the canonical catalog: dropping a file copies it in, already-fetched content is written in,
-/// deleting removes it. The source knows no
+/// Files on disk are the canonical catalog: dropping a file copies it in, deleting removes it. The source knows no
 /// schema — it reads bytes and asks the registered <see cref="IPackageParser"/>s (first non-null wins) to turn
 /// them into packages; a file no parser recognizes is ignored. The parsed catalog is cached and rebuilt off the
 /// calling thread on demand, and invalidated when a file is added or removed.
@@ -103,25 +102,8 @@ sealed class FileBoardingPassSource : IMutableTravelPackageSource
 	{
 		FileReference source = new FileReference(filePath);
 		string? rawJson = TryReadText(source);
-		return rawJson == null
-			? null
-			: Store(IdentifierFor(source.FullName), rawJson, dest =>
-			{
-				if (source != dest)
-				{
-					File.Copy(source.FullName, dest.FullName, overwrite: true);
-				}
-			});
+		return rawJson == null ? null : Store(source, rawJson);
 	}
-
-	/// <summary>
-	/// Stores already-fetched boarding-pass text as a file-backed pass, under an identifier derived from
-	/// <paramref name="suggestedName"/> exactly as a dropped file's is derived from its file name, and returns its
-	/// catalog entry. Returns null if no registered parser recognizes the content or it cannot be stored. The ingest path
-	/// for a pass whose bytes arrive from somewhere other than a local file — a <c>p4 print</c> of a depot path.
-	/// </summary>
-	public CatalogEntry? AddPassFromContent(string suggestedName, string rawJson)
-		=> Store(IdentifierFor(suggestedName), rawJson, dest => FileReference.WriteAllText(dest, rawJson));
 
 	/// <summary>The file-backed passes currently on disk, so the UI can list and remove them.</summary>
 	public IReadOnlyList<CatalogEntry> AddedPasses => GetEntries();
@@ -145,12 +127,42 @@ sealed class FileBoardingPassSource : IMutableTravelPackageSource
 		}
 	}
 
-	// The ingest step every add shares: confirm a parser recognizes the payload, land it in the data directory under
-	// its identifier (so id == on-disk name), drop the scan cache, and return the stored entry. The write itself is the
-	// caller's. A dropped file is copied byte-for-byte and fetched content is written as text. Null, with nothing written,
-	// when no parser recognizes the payload or storage is unavailable.
-	CatalogEntry? Store(string identifier, string rawJson, Action<FileReference> write)
+	/// <summary>
+	/// Deletes the file-backed pass stored under the identifier a file name maps to if <paramref name="accept"/> accepts
+	/// its text, and returns whether it did.
+	/// </summary>
+	public async Task<bool> RemoveAddedIfAsync(string fileName, Func<string, CancellationToken, Task<bool>> accept, CancellationToken ct)
 	{
+		string identifier = IdentifierFor(fileName);
+		try
+		{
+			FileReference? file = FindStoredFile(identifier);
+			if (file == null || TryReadText(file) is not string text || !await accept(text, ct))
+			{
+				return false;
+			}
+			// accept can wait on Perforce, so a pass dropped under this name in the meantime replaced the text it accepted.
+			if (TryReadText(file) != text)
+			{
+				return false;
+			}
+			FileReference.Delete(file);
+			InvalidateCache();
+			return true;
+		}
+		catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or AppDirectoryException)
+		{
+			_logger.LogWarning(ex, "Unable to remove boarding pass '{Identifier}'.", identifier);
+			return false;
+		}
+	}
+
+	// Confirms a parser recognizes the payload, copies the file byte-for-byte into the data directory under its
+	// identifier (so id == on-disk name), drops the scan cache, and returns the stored entry. Null, with nothing written,
+	// when no parser recognizes the payload or storage is unavailable.
+	CatalogEntry? Store(FileReference source, string rawJson)
+	{
+		string identifier = IdentifierFor(source.FullName);
 		try
 		{
 			FileReference dest = FindStoredFile(identifier) ?? FileReference.Combine(PassesDir(), identifier + ".json");
@@ -161,7 +173,10 @@ sealed class FileBoardingPassSource : IMutableTravelPackageSource
 				_logger.LogWarning("Ignoring boarding pass '{Identifier}': no parser recognizes it.", identifier);
 				return null;
 			}
-			write(dest);
+			if (source != dest)
+			{
+				File.Copy(source.FullName, dest.FullName, overwrite: true);
+			}
 			InvalidateCache();
 			return entry;
 		}
@@ -172,7 +187,7 @@ sealed class FileBoardingPassSource : IMutableTravelPackageSource
 		}
 	}
 
-	// A URL-safe identifier from a file name or a suggested name, so it needs no percent-encoding as a deep link's
+	// A URL-safe identifier from a file name, so it needs no percent-encoding as a deep link's
 	// locator (unreal-onboard://launch/travel-package/catalog/byId/<id>).
 	static string IdentifierFor(string name) => Slugify(Path.GetFileNameWithoutExtension(name));
 

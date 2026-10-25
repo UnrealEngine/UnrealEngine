@@ -7,7 +7,8 @@ namespace UnrealToolbox.Plugins.UnrealOnboard;
 
 /// <summary>
 /// Opens flight-plan and journey windows through <see cref="IToolboxPluginHost.ShowWindow"/>.
-/// Catalog actions and deep links resolve a pass through <see cref="OpenFlightPlanAsync"/>.
+/// Catalog actions and deep links resolve a pass through <see cref="OpenFlightPlanAsync"/> or
+/// <see cref="OpenFlightPlanFromDepotPathAsync"/>.
 /// <see cref="RetryJourneyAsync"/> reuses the journey's saved pass and inputs. The host owns the windows.
 /// </summary>
 sealed class FlightLauncher
@@ -39,11 +40,52 @@ sealed class FlightLauncher
 	/// (D-A-18) rather than opening the flight plan.
 	/// </summary>
 	public async void OpenFlightPlanAsync(string identifier)
+		=> await OpenFlightPlanCoreAsync(identifier, ct => _coordinator.ResolveAsync(identifier, ct), _ => identifier);
+
+	/// <summary>
+	/// Fetches the boarding pass at a Perforce depot path and shows its flight plan under the depot path as its
+	/// identifier. The pass stays in memory: anyone who can write that depot path controls its content, so a link must
+	/// not add a catalog entry or replace one. The window heading is the pass label, or the depot file name when the
+	/// pass has none, because the window sizes to its content and a full depot path would widen it. A ticket that
+	/// cannot be fetched or parsed surfaces as a warning window naming the depot path (D-A-18) rather than opening the
+	/// flight plan. After a fetched pass opens, the copy that earlier versions saved for the link is removed.
+	/// </summary>
+	public async void OpenFlightPlanFromDepotPathAsync(string depotPath)
+	{
+		string fileName = depotPath[(depotPath.LastIndexOf('/') + 1)..];
+		if (await OpenFlightPlanCoreAsync(depotPath, ct => _p4Source.ResolveDepotPathAsync(depotPath, ct), package => package.Label ?? fileName))
+		{
+			await RemoveLinkCopyAsync(depotPath, fileName);
+		}
+	}
+
+	// Earlier versions saved a link's pass in file-passes under the depot file name, where it no longer updates from the
+	// depot. A file there whose text is a revision of that depot file is such a copy. Matching the text keeps a link from
+	// removing a pass that the user added under the same name. The check runs after the flight plan opens because it
+	// can print every revision.
+	async Task RemoveLinkCopyAsync(string depotPath, string fileName)
+	{
+		try
+		{
+			if (await _coordinator.RemoveFileIfAsync(fileName, (text, ct) => _p4Source.IsDepotRevisionAsync(depotPath, text, ct), CancellationToken.None))
+			{
+				_logger.LogInformation("Removed the file boarding pass '{FileName}' that an earlier link to '{DepotPath}' saved.", fileName, depotPath);
+			}
+		}
+		catch (Exception ex)
+		{
+			// async void backstop: a failed cleanup leaves the copy in place and stays off the dispatcher.
+			_logger.LogWarning(ex, "Failed to remove the saved copy of the boarding pass at '{DepotPath}'.", depotPath);
+		}
+	}
+
+	// Returns whether the pass resolved, including when its flight plan then fails to open.
+	async Task<bool> OpenFlightPlanCoreAsync(string identifier, Func<CancellationToken, Task<TravelPackage>> resolve, Func<TravelPackage, string> heading)
 	{
 		TravelPackage package;
 		try
 		{
-			package = await _coordinator.ResolveAsync(identifier, CancellationToken.None);
+			package = await resolve(CancellationToken.None);
 		}
 		catch (PackageNotFoundException)
 		{
@@ -51,14 +93,14 @@ sealed class FlightLauncher
 			// dismissible warning window (a toast can be missed) — there is no page in this flow to host an inline error.
 			ShowMessage("Boarding pass not found",
 				$"No boarding pass with the identifier '{identifier}' is in the catalog. Check the identifier under Settings -> Catalog sources and try again.");
-			return;
+			return false;
 		}
 		catch (PackageResolutionException ex)
 		{
 			// D-A-18: the pass is listed but its ticket could not be fetched/parsed (e.g. Perforce unavailable) — the
 			// typed failure surfaces at the point of use with its specific cause rather than failing silently.
 			ShowMessage("Boarding pass unavailable", ex.Message);
-			return;
+			return false;
 		}
 		catch (Exception ex)
 		{
@@ -67,12 +109,12 @@ sealed class FlightLauncher
 			_logger.LogError(ex, "Failed to resolve the flight plan for '{Identifier}'.", identifier);
 			ShowMessage("Couldn't open boarding pass",
 				$"Something went wrong opening the boarding pass '{identifier}'. See the log for details.");
-			return;
+			return false;
 		}
 
 		try
 		{
-			FlightPlanViewModel vm = CreateForm(identifier, new OnboardInputDraft(package));
+			FlightPlanViewModel vm = CreateForm(heading(package), new OnboardInputDraft(package));
 			ShowFlightPlan(vm);
 			await vm.LoadInputsAsync();
 		}
@@ -96,48 +138,7 @@ sealed class FlightLauncher
 			ShowMessage("Couldn't open boarding pass",
 				$"Something went wrong opening the boarding pass '{identifier}'. See the log for details.");
 		}
-	}
-
-	/// <summary>
-	/// Fetches the boarding pass at a Perforce depot path and ingests it into the catalog — the same ingest a dropped
-	/// file takes, so the pass gets a catalog entry identified by its file name — then opens its flight plan by that
-	/// identifier. A ticket that cannot be fetched, or content no parser recognizes, surfaces as a warning window naming
-	/// the depot path (D-A-18) rather than opening the flight plan.
-	/// </summary>
-	public async void OpenFlightPlanFromDepotPathAsync(string depotPath)
-	{
-		CatalogEntry? entry;
-		try
-		{
-			string? ticket = await _p4Source.FetchTicketTextAsync(depotPath, CancellationToken.None);
-			if (ticket == null)
-			{
-				ShowMessage("Boarding pass unavailable",
-					$"Could not fetch the boarding pass from Perforce. Check that you are signed in to Perforce and that the depot path '{depotPath}' exists.");
-				return;
-			}
-			// The depot path's leaf name plays the part a dropped file's name plays, so the same identifier is derived
-			// either way a given pass arrives.
-			entry = _coordinator.IngestContent(depotPath[(depotPath.LastIndexOf('/') + 1)..], ticket);
-		}
-		catch (Exception ex)
-		{
-			// async void backstop: an unexpected failure degrades to a dismissible warning rather than escaping onto
-			// the dispatcher (which faults the whole host).
-			_logger.LogError(ex, "Failed to add the boarding pass at '{DepotPath}' to the catalog.", depotPath);
-			ShowMessage("Couldn't open boarding pass",
-				$"Something went wrong opening the boarding pass at '{depotPath}'. See the log for details.");
-			return;
-		}
-
-		if (entry == null)
-		{
-			ShowMessage("Boarding pass unavailable",
-				$"The file at '{depotPath}' is not a recognized boarding pass.");
-			return;
-		}
-
-		OpenFlightPlanAsync(entry.Identifier);
+		return true;
 	}
 
 	public async void RetryJourneyAsync(Journey journey)

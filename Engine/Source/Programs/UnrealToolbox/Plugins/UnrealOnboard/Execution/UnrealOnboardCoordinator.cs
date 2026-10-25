@@ -511,26 +511,6 @@ sealed partial class UnrealOnboardCoordinator : IUnrealOnboardCoordinator, IAsyn
 		return added;
 	}
 
-	/// <summary>
-	/// Ingests already-fetched boarding-pass content as a file-backed boarding pass and refreshes the catalog — the same
-	/// ingest a dropped file takes, for a pass whose bytes came from elsewhere (a <c>p4 print</c> of a depot path). The
-	/// identifier is derived from <paramref name="suggestedName"/>. Null if the content is unrecognized or no writable
-	/// source is registered.
-	/// </summary>
-	public CatalogEntry? IngestContent(string suggestedName, string rawJson)
-	{
-		if (_writableSource == null)
-		{
-			return null;
-		}
-		CatalogEntry? added = _writableSource.AddPassFromContent(suggestedName, rawJson);
-		if (added != null)
-		{
-			Notify(_catalogObservers);
-		}
-		return added;
-	}
-
 	/// <summary>The passes added at runtime (drop / "Add file…"); empty if there is no writable source.</summary>
 	public IReadOnlyList<CatalogEntry> AddedFilePasses => _writableSource?.AddedPasses ?? Array.Empty<CatalogEntry>();
 
@@ -564,6 +544,20 @@ sealed partial class UnrealOnboardCoordinator : IUnrealOnboardCoordinator, IAsyn
 		}
 		_writableSource.RemoveAdded(identifier);
 		Notify(_catalogObservers);
+	}
+
+	/// <summary>
+	/// Removes the runtime-added pass stored under the name of a file if <paramref name="accept"/> accepts its text, and
+	/// refreshes the catalog when it does. Returns whether the pass was removed.
+	/// </summary>
+	public async Task<bool> RemoveFileIfAsync(string fileName, Func<string, CancellationToken, Task<bool>> accept, CancellationToken ct)
+	{
+		if (_writableSource == null || !await _writableSource.RemoveAddedIfAsync(fileName, accept, ct))
+		{
+			return false;
+		}
+		Notify(_catalogObservers);
+		return true;
 	}
 
 	/// <summary>Commits a confirmed journey and its retained completion before queue advancement.</summary>

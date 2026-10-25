@@ -110,6 +110,56 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
+		public async Task A_depot_path_resolves_under_its_own_path_without_joining_the_catalog()
+		{
+			using TempSource temp = new TempSource(
+				(path, _) => Task.FromResult<string?>(path == Manifest ? ManifestText : path == Ticket ? NewTicketText : throw new InvalidOperationException($"Unexpected depot path '{path}'.")),
+				new IPackageParser[] { new BoardingPassParser() });
+			temp.Source.AddManifestPath(Manifest);
+			Assert.Equal("tool", Assert.Single(await ListEntriesAsync(temp.Source)).Identifier);
+
+			TravelPackage package = await temp.Source.ResolveDepotPathAsync(Ticket, CancellationToken.None);
+
+			// The depot path is the identity, so a linked pass cannot match a catalog id and replace that entry.
+			Assert.Equal(Ticket, package.Identifier);
+			Assert.Equal(NewTicketText, package.RawJson);
+			Assert.Equal(new[] { Manifest }, temp.Source.ConfiguredPaths);
+			Assert.Equal("tool", Assert.Single(await ListEntriesAsync(temp.Source)).Identifier);
+		}
+
+		[Theory]
+		[InlineData(null)]
+		[InlineData("""{"version":"v0.01"}""")]
+		[InlineData("""{"version":"v0.02","parameters":{"--secret":{"type":"password","label":"Secret","default":"synthetic-secret"}}}""")]
+		public async Task A_depot_path_that_yields_no_package_reports_resolution_failure_for_that_path(string? ticketText)
+		{
+			using TempSource temp = new TempSource((_, _) => Task.FromResult(ticketText), new IPackageParser[] { new BoardingPassParser() });
+
+			PackageResolutionException exception = await Assert.ThrowsAsync<PackageResolutionException>(
+				() => temp.Source.ResolveDepotPathAsync(Ticket, CancellationToken.None));
+
+			Assert.Equal(Ticket, exception.Identifier);
+		}
+
+		[Theory]
+		[InlineData(OldTicketText, true)]
+		[InlineData(NewTicketText, true)]
+		[InlineData("""{"version":"v0.02","description":"Edited","stream":"//Fortnite/New"}""", false)]
+		public async Task Only_text_that_a_revision_of_the_depot_file_had_is_a_depot_revision(string text, bool expected)
+		{
+			// Two revisions. A print past the head revision fails, as p4 print does.
+			using TempSource temp = new TempSource((path, _) => Task.FromResult<string?>(path switch
+			{
+				Ticket + "#1" => OldTicketText,
+				Ticket + "#2" => NewTicketText,
+				_ => null,
+			}));
+
+			// The depot file can change after a link saved a copy of it, so every revision counts, not only the head.
+			Assert.Equal(expected, await temp.Source.IsDepotRevisionAsync(Ticket, text, CancellationToken.None));
+		}
+
+		[Fact]
 		public async Task A_hydration_started_before_refresh_cannot_become_current()
 		{
 			TaskCompletionSource<string?> firstTicket = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -230,7 +280,7 @@ namespace UnrealToolbox.Tests
 				stopping = temp.Source.StopAsync();
 				await cancelled.Task.WaitAsync(TimeSpan.FromSeconds(5));
 				Assert.False(stopping.IsCompleted);
-				await Assert.ThrowsAsync<ObjectDisposedException>(() => temp.Source.FetchTicketTextAsync(Ticket, CancellationToken.None));
+				await Assert.ThrowsAsync<ObjectDisposedException>(() => temp.Source.ResolveDepotPathAsync(Ticket, CancellationToken.None));
 			}
 			catch (Exception exception)
 			{

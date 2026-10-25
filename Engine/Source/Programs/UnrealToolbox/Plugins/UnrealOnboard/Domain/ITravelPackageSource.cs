@@ -55,15 +55,14 @@ interface IMutableTravelPackageSource : ITravelPackageSource
 	/// <summary>Adds a package from a file and returns the created catalog entry, or null if it is invalid or cannot be stored.</summary>
 	CatalogEntry? AddDroppedPass(string filePath);
 
-	/// <summary>
-	/// Adds a package from already-fetched content, under an identifier derived from <paramref name="suggestedName"/>
-	/// as a file's is derived from its file name, and returns the created catalog entry, or null if the content is invalid
-	/// or cannot be stored.
-	/// </summary>
-	CatalogEntry? AddPassFromContent(string suggestedName, string rawJson);
-
 	/// <summary>Removes a previously-added package by identifier.</summary>
 	void RemoveAdded(string identifier);
+
+	/// <summary>
+	/// Removes the previously-added package stored under the name of a file if <paramref name="accept"/> accepts its text,
+	/// and returns whether it was removed.
+	/// </summary>
+	Task<bool> RemoveAddedIfAsync(string fileName, Func<string, CancellationToken, Task<bool>> accept, CancellationToken ct);
 }
 
 /// <summary>No travel package with the given identifier exists in this source.</summary>

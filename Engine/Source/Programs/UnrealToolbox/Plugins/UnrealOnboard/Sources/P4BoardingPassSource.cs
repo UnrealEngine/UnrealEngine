@@ -321,12 +321,52 @@ sealed class P4BoardingPassSource : ITravelPackageSource, IAsyncDisposable
 	}
 
 	/// <summary>
-	/// The raw text of the object at a depot path, by the same <c>p4 print</c> a ticket fetch uses; null on any Perforce
-	/// failure (unreachable, not signed in, missing path, no permission). Reads through no cache and knows no schema —
-	/// the fetch on its own, for a caller that owns what happens to the content.
+	/// The package at a depot path, fetched by the same <c>p4 print</c> a ticket fetch uses and parsed with the depot path
+	/// as its identifier. Reads through no cache and adds nothing to the catalog.
 	/// </summary>
-	public Task<string?> FetchTicketTextAsync(string depotPath, CancellationToken ct)
-		=> _work.RunAsync(token => _printAsync(depotPath, token), ct);
+	/// <exception cref="PackageResolutionException">
+	/// The ticket could not be fetched (unreachable, not signed in, missing path, no permission) or no parser recognizes it.
+	/// </exception>
+	public async Task<TravelPackage> ResolveDepotPathAsync(string depotPath, CancellationToken ct)
+	{
+		string? ticket = await _work.RunAsync(token => _printAsync(depotPath, token), ct);
+		if (ticket == null)
+		{
+			throw new PackageResolutionException(depotPath,
+				$"Could not fetch the boarding pass from Perforce. Check that you are signed in to Perforce and that the depot path '{depotPath}' exists.");
+		}
+		foreach (IPackageParser parser in _parsers)
+		{
+			if (parser.TryParsePackage(depotPath, ticket) is TravelPackage package)
+			{
+				return package;
+			}
+		}
+		throw new PackageResolutionException(depotPath, $"The file at '{depotPath}' is not a recognized boarding pass.");
+	}
+
+	/// <summary>
+	/// Whether <paramref name="text"/> is a revision of the file at a depot path, as the <c>p4 print</c> that
+	/// <see cref="ResolveDepotPathAsync"/> uses returns it. Prints revisions from the first until one matches or a print
+	/// fails. A print fails past the head revision, at a deleted revision, and when Perforce is unreachable, so a revision
+	/// after a deleted one is never compared.
+	/// </summary>
+	public async Task<bool> IsDepotRevisionAsync(string depotPath, string text, CancellationToken ct)
+	{
+		for (int revision = 1; ; revision++)
+		{
+			string fileSpec = $"{depotPath}#{revision}";
+			string? printed = await _work.RunAsync(token => _printAsync(fileSpec, token), ct);
+			if (printed == null)
+			{
+				return false;
+			}
+			if (printed == text)
+			{
+				return true;
+			}
+		}
+	}
 
 	CatalogEntry? FindLoaded(string identifier, out int generation)
 	{

@@ -178,6 +178,116 @@ namespace UnrealToolbox.Tests
 		}
 
 		[AvaloniaFact]
+		public async Task A_depot_path_link_opens_its_pass_without_replacing_a_stored_pass_of_the_same_name()
+		{
+			const string depotPath = "//depot/usr/onboard/fixture-pass.json";
+			const string storedTicket = """{"version":"v0.02","description":"Stored","stream":"//Fortnite/Main"}""";
+			const string linkedTicket = """{"version":"v0.02","description":"Linked","stream":"//Fortnite/Linked"}""";
+			TaskCompletionSource revisionsChecked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			await using LauncherHarness harness = new LauncherHarness(() => LegRegistry.Build(new[] { new RetryLeg() }),
+				printAsync: (path, _) =>
+				{
+					// The depot file has one revision, so the print of #2 ends the comparison with the stored pass.
+					if (path == depotPath + "#2")
+					{
+						revisionsChecked.TrySetResult();
+					}
+					return Task.FromResult<string?>(path == depotPath || path == depotPath + "#1" ? linkedTicket : null);
+				});
+			harness.Host.CaptureWindows = true;
+			TaskCompletionSource<Control> shown = new TaskCompletionSource<Control>(TaskCreationOptions.RunContinuationsAsynchronously);
+			harness.Host.BeforeShow = content => shown.TrySetResult(content);
+			// The file source wins id collisions, so a link stored under the depot file's name would replace this pass.
+			FileReference stored = FileReference.Combine(harness.DataDirectory, "file-passes", "fixture-pass.json");
+			DirectoryReference.CreateDirectory(stored.Directory);
+			FileReference.WriteAllText(stored, storedTicket);
+
+			harness.Launcher.OpenFlightPlanFromDepotPathAsync(depotPath);
+			FlightPlanViewModel plan = Assert.IsType<FlightPlanViewModel>((await shown.Task.WaitAsync(TimeSpan.FromSeconds(5))).DataContext);
+
+			try
+			{
+				// The cleanup of earlier link copies runs after the window shows, and must keep a pass that is no revision of the file.
+				await revisionsChecked.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				Assert.Equal(depotPath, plan.Package?.Identifier);
+				Assert.Equal(linkedTicket, plan.Package?.RawJson);
+				Assert.Equal(storedTicket, FileReference.ReadAllText(stored));
+				Assert.Equal("Stored", Assert.Single(harness.Coordinator.AddedFilePasses).Label);
+			}
+			finally
+			{
+				plan.Cancel();
+			}
+		}
+
+		[AvaloniaFact]
+		public async Task A_depot_path_link_removes_the_copy_an_earlier_link_saved()
+		{
+			const string depotPath = "//depot/usr/onboard/fixture-pass.json";
+			const string savedTicket = """{"version":"v0.02","description":"Saved","stream":"//Fortnite/Main"}""";
+			const string linkedTicket = """{"version":"v0.02","description":"Linked","stream":"//Fortnite/Linked"}""";
+			// The depot file changed after an earlier link saved its first revision.
+			await using LauncherHarness harness = new LauncherHarness(() => LegRegistry.Build(new[] { new RetryLeg() }),
+				printAsync: (path, _) => Task.FromResult<string?>(path switch
+				{
+					depotPath => linkedTicket,
+					depotPath + "#1" => savedTicket,
+					depotPath + "#2" => linkedTicket,
+					_ => null,
+				}));
+			harness.Host.CaptureWindows = true;
+			TaskCompletionSource<Control> shown = new TaskCompletionSource<Control>(TaskCreationOptions.RunContinuationsAsynchronously);
+			harness.Host.BeforeShow = content => shown.TrySetResult(content);
+			TaskCompletionSource catalogChanged = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			harness.Coordinator.CatalogChanged += () => catalogChanged.TrySetResult();
+			FileReference saved = FileReference.Combine(harness.DataDirectory, "file-passes", "fixture-pass.json");
+			DirectoryReference.CreateDirectory(saved.Directory);
+			FileReference.WriteAllText(saved, savedTicket);
+
+			harness.Launcher.OpenFlightPlanFromDepotPathAsync(depotPath);
+			FlightPlanViewModel plan = Assert.IsType<FlightPlanViewModel>((await shown.Task.WaitAsync(TimeSpan.FromSeconds(5))).DataContext);
+
+			try
+			{
+				// The saved copy no longer updates from the depot, so the catalog must stop listing it.
+				await catalogChanged.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				Assert.Equal(linkedTicket, plan.Package?.RawJson);
+				Assert.False(FileReference.Exists(saved));
+				Assert.Empty(harness.Coordinator.AddedFilePasses);
+			}
+			finally
+			{
+				plan.Cancel();
+			}
+		}
+
+		[AvaloniaTheory]
+		[InlineData("""{"version":"v0.02","description":"Linked","stream":"//Fortnite/Linked"}""", "Linked")]
+		[InlineData("""{"version":"v0.02","stream":"//Fortnite/Linked"}""", "fixture-pass.json")]
+		public async Task A_depot_path_link_heads_its_flight_plan_with_the_pass_label_or_else_the_depot_file_name(string ticket, string heading)
+		{
+			const string depotPath = "//depot/usr/onboard/fixture-pass.json";
+			await using LauncherHarness harness = new LauncherHarness(() => LegRegistry.Build(new[] { new RetryLeg() }),
+				printAsync: (path, _) => Task.FromResult<string?>(path == depotPath ? ticket : null));
+			harness.Host.CaptureWindows = true;
+			TaskCompletionSource<Control> shown = new TaskCompletionSource<Control>(TaskCreationOptions.RunContinuationsAsynchronously);
+			harness.Host.BeforeShow = content => shown.TrySetResult(content);
+
+			harness.Launcher.OpenFlightPlanFromDepotPathAsync(depotPath);
+			FlightPlanViewModel plan = Assert.IsType<FlightPlanViewModel>((await shown.Task.WaitAsync(TimeSpan.FromSeconds(5))).DataContext);
+
+			try
+			{
+				// The window sizes to its content, so a heading of the full depot path would widen it.
+				Assert.Equal(heading, plan.Identifier);
+			}
+			finally
+			{
+				plan.Cancel();
+			}
+		}
+
+		[AvaloniaFact]
 		public async Task A_host_failure_after_input_collection_cancellation_is_logged()
 		{
 			using CancellationTokenSource caller = new CancellationTokenSource();
@@ -488,8 +598,10 @@ namespace UnrealToolbox.Tests
 			public ThrowingHost Host { get; } = new ThrowingHost();
 			public CapturingErrorLogger<FlightLauncher> Logger { get; } = new CapturingErrorLogger<FlightLauncher>();
 			public FlightLauncher Launcher { get; }
+			public DirectoryReference DataDirectory => _dirs.GetDataDirectory();
 
-			public LauncherHarness(Func<LegRegistry>? registry = null, bool failDirectoryLookup = false, FakeWorkspaces? workspaces = null)
+			public LauncherHarness(Func<LegRegistry>? registry = null, bool failDirectoryLookup = false, FakeWorkspaces? workspaces = null,
+				Func<string, CancellationToken, Task<string?>>? printAsync = null)
 			{
 				_settingsFile = new FileReference(Path.Combine(Path.GetTempPath(), $"uc-flight-launcher-{Guid.NewGuid():N}.json"));
 				JsonConfig<UnrealOnboardSettings> settings = new JsonConfig<UnrealOnboardSettings>(_settingsFile);
@@ -498,9 +610,11 @@ namespace UnrealToolbox.Tests
 					settings,
 					new ManifestLoader(NullLogger<ManifestLoader>.Instance),
 					new[] { parser },
-					NullLogger<P4BoardingPassSource>.Instance);
+					NullLogger<P4BoardingPassSource>.Instance,
+					printAsync);
 
 				_dirs = new TempAppDirectories { FailLookup = failDirectoryLookup };
+				FileBoardingPassSource fileSource = new FileBoardingPassSource(new[] { parser }, _dirs, NullLogger<FileBoardingPassSource>.Instance);
 				bool useDeploy = workspaces != null;
 				FakeToolService tools = new FakeToolService();
 				workspaces ??= new FakeWorkspaces();
@@ -511,7 +625,7 @@ namespace UnrealToolbox.Tests
 					new EmptyEnvironment(), tools, NullLogger<OnboardInputPreparation>.Instance, () => Array.Empty<OnboardDrive>());
 				Inputs = inputs;
 				Coordinator = new UnrealOnboardCoordinator(
-					new ITravelPackageSource[] { p4Source },
+					new ITravelPackageSource[] { fileSource, p4Source },
 					new IPackageParser[] { parser },
 					journey => new JourneyExecution(journey, _dirs, NullLogger<JourneyExecution>.Instance),
 					_dirs,
