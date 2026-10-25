@@ -25,6 +25,7 @@
 #include "GameFramework/InputSettings.h"
 #include "HAL/LowLevelMemStats.h"
 #include "Logging/MessageLog.h"
+#include "Math/Box.h"
 #include "Misc/MapErrors.h"
 #include "Misc/ScopeRWLock.h"
 #include "Misc/TransactionallySafeRWLock.h"
@@ -1470,6 +1471,10 @@ bool UActorComponent::IsSelectedInEditor() const
 {
 	return IsValidChecked(this) && GIsComponentSelectedInEditor && GIsComponentSelectedInEditor(this);
 }
+
+FBox UActorComponent::GetStreamingBounds() const { return FBox(ForceInit); }
+
+FBox UActorComponent::GetStreamingBoundsEditor() const { return GetStreamingBounds(); }
 
 void UActorComponent::ConsolidatedPostEditChange(const FPropertyChangedEvent& PropertyChangedEvent)
 {

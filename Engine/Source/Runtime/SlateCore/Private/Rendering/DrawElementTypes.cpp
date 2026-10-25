@@ -2,6 +2,7 @@
 
 #include "Rendering/DrawElementTypes.h"
 #include "Rendering/DrawElements.h"
+#include "Types/SlateBox2.h"
 #include "Widgets/SWidget.h"
 #include "Widgets/SWindow.h"
 #include "HAL/IConsoleManager.h"
@@ -336,6 +337,28 @@ FSlateDrawElement& FSlateDrawElement::MakeBoxInternal(
 			Element.Init(ElementList, ElementType, InLayer, PaintGeometry, InDrawEffects);
 			return Element;
 		}
+	}
+}
+
+void FSlateBoxElement::SetBrush(const FSlateBrush* InBrush, UE::Slate::FDeprecateVector2DParameter InLocalSize, float DrawScale)
+{
+	check(InBrush);
+	ensureMsgf(InBrush->GetDrawType() != ESlateBrushDrawType::NoDrawType, TEXT("This should have been filtered out earlier in the Make... call."));
+
+	// Note: Do not store the brush.  It is possible brushes are destroyed after an element is enqueued for rendering
+	Margin = InBrush->GetMargin();
+	UVRegion = InBrush->GetUVRegion();
+	Tiling = InBrush->GetTiling();
+	Mirroring = InBrush->GetMirroring();
+	DrawType = InBrush->GetDrawType();
+	const FSlateResourceHandle& Handle = InBrush->GetRenderingResource(InLocalSize, DrawScale);
+	if (Handle.IsValid())
+	{
+		ResourceProxy = Handle.GetResourceProxy();
+	}
+	else
+	{
+		ResourceProxy = nullptr;
 	}
 }
 

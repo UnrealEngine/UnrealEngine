@@ -4,6 +4,7 @@
 
 #include "Components/StaticMeshComponent.h"
 #include "Editor.h"
+#include "Engine/Engine.h"
 #include "Engine/Selection.h"
 #include "LevelEditor.h"
 #include "LevelEditorViewport.h"
@@ -446,6 +447,18 @@ bool UFractureModalTool::CanExecute() const
 void UFractureModalTool::PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent)
 {
 	FractureContextChanged();
+}
+
+void UFractureModalTool::Setup(TWeakPtr<FFractureEditorModeToolkit> InToolkit)
+{
+	GEngine->OnComponentTransformChanged().AddUObject(this, &UFractureModalTool::OnComponentTransformChangedInternal);
+}
+
+void UFractureModalTool::Shutdown() 
+{
+	GEngine->OnComponentTransformChanged().RemoveAll(this);
+	ClearVisualizations();
+	RestoreEditorViewFlags();
 }
 
 

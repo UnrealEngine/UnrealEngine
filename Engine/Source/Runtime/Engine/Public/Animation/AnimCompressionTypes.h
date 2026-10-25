@@ -30,6 +30,8 @@
 
 #include "AnimCompressionTypes.generated.h"
 
+struct FBoneContainer;
+
 /**
  * Indicates animation data key format.
  */
@@ -893,10 +895,7 @@ struct FRootMotionReset
 		}
 	}
 
-	void ResetRootBoneForRootMotion(FTransform& BoneTransform, const FBoneContainer& RequiredBones) const
-	{
-		ResetRootBoneForRootMotion(BoneTransform, RequiredBones.GetRefPoseArray()[0]);
-	}
+	ENGINE_API void ResetRootBoneForRootMotion(FTransform& BoneTransform, const FBoneContainer& RequiredBones) const;
 };
 
 #if WITH_EDITORONLY_DATA

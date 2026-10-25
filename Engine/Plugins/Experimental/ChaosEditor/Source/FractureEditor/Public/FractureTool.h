@@ -187,18 +187,10 @@ public:
 	virtual void SelectedBonesChanged() {}
 
 	// Called when the modal tool is entered
-	virtual void Setup(TWeakPtr<FFractureEditorModeToolkit> InToolkit)
-	{
-		GEngine->OnComponentTransformChanged().AddUObject(this, &UFractureModalTool::OnComponentTransformChangedInternal);
-	}
+	FRACTUREEDITOR_API virtual void Setup(TWeakPtr<FFractureEditorModeToolkit> InToolkit);
 
 	// Called when the modal tool is exited (on switching to a new modal tool or exiting the fracture editor mode)
-	virtual void Shutdown() 
-	{
-		GEngine->OnComponentTransformChanged().RemoveAll(this);
-		ClearVisualizations();
-		RestoreEditorViewFlags();
-	}
+	FRACTUREEDITOR_API virtual void Shutdown();
 
 	// Called when a selected geometry collection component is moved in the scene
 	virtual void OnComponentTransformChanged(UGeometryCollectionComponent* Component)

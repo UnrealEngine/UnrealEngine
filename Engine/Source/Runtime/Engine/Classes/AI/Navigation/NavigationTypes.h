@@ -684,13 +684,7 @@ namespace NavMeshMemory
 			}
 
 			/** Destructor. */
-			~ForAnyElementType()
-			{
-				if (AllocatedSize)
-				{
-					DEC_DWORD_STAT_BY(STAT_NavigationMemory, AllocatedSize);
-				}
-			}
+			ENGINE_API ~ForAnyElementType();
 
 			inline void ResizeAllocation(int32 PreviousNumElements, int32 NumElements, int32 NumBytesPerElement, uint32 AlignmentOfElement)
 			{
@@ -699,14 +693,7 @@ namespace NavMeshMemory
 				ResizeAllocation(PreviousNumElements, NumElements, NumBytesPerElement);
 			}
 
-			inline void ResizeAllocation(SizeType PreviousNumElements, SizeType NumElements, SIZE_T NumBytesPerElement)
-			{
-				const int64 NewSize = NumElements * NumBytesPerElement;
-				INC_DWORD_STAT_BY(STAT_NavigationMemory, NewSize - AllocatedSize);
-				AllocatedSize = NewSize;
-
-				Super::ResizeAllocation(PreviousNumElements, NumElements, NumBytesPerElement);
-			}
+			ENGINE_API void ResizeAllocation(SizeType PreviousNumElements, SizeType NumElements, SIZE_T NumBytesPerElement);
 
 		private:
 			ForAnyElementType(const ForAnyElementType&);

@@ -603,6 +603,8 @@ UPreviewMesh* UMeshVertexSculptTool::MakeBrushIndicatorMesh(UObject* Parent, UWo
 	return PlaneMesh;
 }
 
+UBaseDynamicMeshComponent* UMeshVertexSculptTool::GetSculptMeshComponent() { return DynamicMeshComponent; }
+
 void UMeshVertexSculptTool::InitializeIndicator()
 {
 	UMeshSculptToolBase::InitializeIndicator();

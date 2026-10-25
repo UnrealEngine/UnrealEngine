@@ -30,7 +30,6 @@
 #include "UObject/Object.h"
 #include "UObject/UObjectGlobals.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(SNodePanel)
 
 class FWidgetStyle;
 

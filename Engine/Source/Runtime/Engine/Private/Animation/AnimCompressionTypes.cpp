@@ -1932,6 +1932,11 @@ bool FCompressedAnimSequence::IsCurveDataValid(const UAnimSequence* AnimSequence
 #endif
 }
 
+void FRootMotionReset::ResetRootBoneForRootMotion(FTransform& BoneTransform, const FBoneContainer& RequiredBones) const
+{
+	ResetRootBoneForRootMotion(BoneTransform, RequiredBones.GetRefPoseArray()[0]);
+}
+
 FArchive& operator<<(FArchive& Ar, FCompressedOffsetData& D)
 	{
 	Ar << D.OffsetData << D.StripSize;

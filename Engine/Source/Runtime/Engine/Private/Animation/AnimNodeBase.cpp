@@ -6,6 +6,7 @@
 #include "Animation/AnimNodeFunctionRef.h"
 #include "Animation/AnimSubsystem_Base.h"
 #include "Animation/AnimTrace.h"
+#include "Logging/TokenizedMessage.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNodeBase)
 
@@ -98,6 +99,10 @@ void FAnimationBaseContext::LogMessageInternal(FName InLogType, const TSharedRef
 {
 	AnimInstanceProxy->LogMessage(InLogType, InMessage);
 }
+
+void FAnimationUpdateContext::LogMessage(EMessageSeverity::Type InSeverity, FText InMessage) const { LogMessage(FTokenizedMessage::Create(InSeverity, InMessage)); }
+
+void FPoseContext::LogMessage(EMessageSeverity::Type InSeverity, FText InMessage) const { LogMessage(FTokenizedMessage::Create(InSeverity, InMessage)); }
 /////////////////////////////////////////////////////
 // FPoseContext
 
@@ -110,6 +115,8 @@ void FPoseContext::InitializeImpl(FAnimInstanceProxy* InAnimInstanceProxy)
 	Pose.SetBoneContainer(&RequiredBone);
 	Curve.InitFrom(RequiredBone);
 }
+
+void FComponentSpacePoseContext::LogMessage(EMessageSeverity::Type InSeverity, FText InMessage) const { LogMessage(FTokenizedMessage::Create(InSeverity, InMessage)); }
 
 /////////////////////////////////////////////////////
 // FComponentSpacePoseContext

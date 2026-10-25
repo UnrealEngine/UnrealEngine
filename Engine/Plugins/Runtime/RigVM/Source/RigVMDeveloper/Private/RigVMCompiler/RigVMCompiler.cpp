@@ -2105,6 +2105,41 @@ void FRigVMCompilerWorkData::RemoveOverrideReportDelegate()
 	OriginalReportDelegate = FRigVMReportDelegate();
 }
 
+void FRigVMCompilerWorkData::Clear()
+{
+	if (VM)
+	{
+		if (Context)
+		{
+			VM->ClearMemory(*Context);
+			VM->Reset(*Context);
+		}
+		else
+		{
+			VM->Reset_Internal();
+		}
+	}
+	Graphs.Reset();
+	if (PinPathToOperand)
+	{
+		PinPathToOperand->Reset();
+	}
+	ExprToOperand.Reset();
+	ExprComplete.Reset();
+	ExprToSkip.Reset();
+	ProcessedLinks.Reset();
+	CachedProxiesWithSharedOperand.Reset();
+	ProxyTargets.Reset();
+	BranchInfos.Reset();
+	FunctionRegisterToOperand.Reset();
+	WatchedPins.Reset();
+	PropertyDescriptions.Reset();
+	PropertyPathDescriptions.Reset();
+	DeferredCopyOps.Reset();
+	PendingLoopJumps.Reset();
+	PendingReturnJumps.Reset();
+}
+
 URigVMCompiler::URigVMCompiler()
 	: CurrentlyCompilingFunctionNode(nullptr)
 {

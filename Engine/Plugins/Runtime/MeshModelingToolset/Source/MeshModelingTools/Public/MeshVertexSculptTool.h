@@ -30,6 +30,7 @@ class UMaterialInstanceDynamic;
 class FMeshVertexChangeBuilder;
 class UPreviewMesh;
 namespace UE::Geometry { class FDynamicMeshSculptLayers; }
+class UDynamicMeshComponent;
 PREDECLARE_GEOMETRY(class FMeshPlanarSymmetry);
 class UMeshSculptLayerProperties;
 
@@ -346,7 +347,7 @@ protected:
 	UE_API virtual void InitializeIndicator() override;
 	UE_API virtual UPreviewMesh* MakeBrushIndicatorMesh(UObject* Parent, UWorld* World) override;
 
-	virtual UBaseDynamicMeshComponent* GetSculptMeshComponent() override { return DynamicMeshComponent; }
+	UE_API virtual UBaseDynamicMeshComponent* GetSculptMeshComponent() override;
 	virtual FDynamicMesh3* GetBaseMesh() override{ return &BaseMesh; }
 	virtual const FDynamicMesh3* GetBaseMesh() const override{ return &BaseMesh; }
 

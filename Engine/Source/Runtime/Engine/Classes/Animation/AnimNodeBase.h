@@ -22,6 +22,7 @@
 #define DECLARE_SCOPE_HIERARCHICAL_COUNTER_ANIMNODE(Method) \
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
+class FTokenizedMessage;
 class IAnimClassInterface;
 class UAnimBlueprint;
 class UAnimInstance;
@@ -337,7 +338,7 @@ public:
 
 	// Log update message
 	void LogMessage(const TSharedRef<FTokenizedMessage>& InMessage) const { LogMessageInternal("Update", InMessage); }
-	void LogMessage(EMessageSeverity::Type InSeverity, FText InMessage) const { LogMessage(FTokenizedMessage::Create(InSeverity, InMessage)); }
+	ENGINE_API void LogMessage(EMessageSeverity::Type InSeverity, FText InMessage) const;
 };
 
 
@@ -384,7 +385,7 @@ public:
 
 	// Log evaluation message
 	void LogMessage(const TSharedRef<FTokenizedMessage>& InMessage) const { LogMessageInternal("Evaluate", InMessage); }
-	void LogMessage(EMessageSeverity::Type InSeverity, FText InMessage) const { LogMessage(FTokenizedMessage::Create(InSeverity, InMessage)); }
+	ENGINE_API void LogMessage(EMessageSeverity::Type InSeverity, FText InMessage) const;
 
 	void ResetToRefPose()
 	{
@@ -490,7 +491,7 @@ public:
 
 	// Log evaluation message
 	void LogMessage(const TSharedRef<FTokenizedMessage>& InMessage) const { LogMessageInternal("Evaluate", InMessage); }
-	void LogMessage(EMessageSeverity::Type InSeverity, FText InMessage) const { LogMessage(FTokenizedMessage::Create(InSeverity, InMessage)); }
+	ENGINE_API void LogMessage(EMessageSeverity::Type InSeverity, FText InMessage) const;
 
 	ENGINE_API void ResetToRefPose();
 

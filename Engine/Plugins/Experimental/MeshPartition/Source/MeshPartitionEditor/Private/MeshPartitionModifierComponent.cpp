@@ -16,6 +16,7 @@
 #include "MeshPartitionClusterDescInfo.h"
 #include "MeshPartitionEditorComponent.h"
 #include "MeshPartitionEditorModule.h"
+#include "MeshPartitionMeshView.h"
 #include "MeshPartitionModule.h" // FCustomVersion
 #include "Misc/Optional.h"
 #include "Misc/UObjectToken.h"
@@ -1043,5 +1044,20 @@ void UModifierComponent::CheckForErrors()
 				"Modifier references cluster '{0}', which cannot be found; it will build with its own priority layer. Re-cluster it, or clear the membership with MeshPartition.Cluster.UnclusterSelected."),
 				FText::FromString(GetClusterPath().ToString())))));
 	}
+}
+
+bool IModifierBackgroundOp::AddDefaultInstanceIfIntersects(const FBox& ModifierBounds, const FBox& QueryBounds, TArray<FInstanceInfo>& InstanceInfosOut)
+{
+	if (ModifierBounds.Intersect(QueryBounds))
+	{
+		FInstanceInfo Info;
+		Info.Bounds = ModifierBounds;
+		Info.InstanceID = 0;
+		Info.ReadViewComponents = EMeshViewComponents::VertexPos;
+		Info.WriteViewComponents = EMeshViewComponents::VertexPos;
+		InstanceInfosOut.Add(Info);
+		return true;
+	}
+	return false;
 }
 } // namespace UE::MeshPartition

@@ -1277,8 +1277,8 @@ public:
 	ENGINE_API virtual void PostEditUndo() override;
 	ENGINE_API virtual bool IsSelectedInEditor() const override;
 	virtual void SetPackageExternal(bool bExternal, bool bShouldDirty) {}
-	virtual FBox GetStreamingBounds() const { return FBox(ForceInit); }
-	virtual FBox GetStreamingBoundsEditor() const { return GetStreamingBounds(); }
+	ENGINE_API virtual FBox GetStreamingBounds() const;
+	ENGINE_API virtual FBox GetStreamingBoundsEditor() const;
 	virtual bool ForceActorNonSpatiallyLoaded() const { return false; }
 	virtual bool ForceActorNoDataLayers() const { return false; }
 #endif // WITH_EDITOR

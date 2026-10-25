@@ -863,6 +863,38 @@ void FAccumulatedParticlePerfStats::ResetMaxArray(TArray<uint64, TInlineAllocato
 	}
 };
 
+FAccumulatedParticlePerfStats_RT& FAccumulatedParticlePerfStats::GetRenderThreadStats(bool bFlushForGameThread)
+{
+	if ( IsInGameThread() )
+	{
+		if ( bFlushForGameThread )
+		{
+			FlushRenderingCommands();
+		}
+	}
+	else
+	{
+		ensure(IsInRenderingThread());
+	}
+	return RenderThreadStats;
+}
+
+FAccumulatedParticlePerfStats_GPU& FAccumulatedParticlePerfStats::GetGPUStats(bool bFlushForGameThread)
+{
+	if (IsInGameThread())
+	{
+		if (bFlushForGameThread)
+		{
+			FlushRenderingCommands();
+		}
+	}
+	else
+	{
+		ensure(IsInRenderingThread());
+	}
+	return GPUStats;
+}
+
 //////////////////////////////////////////////////////////////////////////
 
 void FParticlePerfStatsListener_GatherAll::Begin()

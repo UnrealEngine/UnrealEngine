@@ -12,11 +12,7 @@ class FDelayedDrag
 public:
 
 	/** Construct this drag helper with an initial posision, and a key (probably mouse button) required for dragging */
-	FDelayedDrag(FVector2D InInitialPosition, FKey InEffectiveKey)
-		: InitialPosition(InInitialPosition), bHasInitiatedDrag(false), DistanceDragged(0), EffectiveKey(InEffectiveKey)
-	{
-		TriggerDistance = FSlateApplication::Get().GetDragTriggerDistance();
-	}
+	SLATE_API FDelayedDrag(FVector2D InInitialPosition, FKey InEffectiveKey);
 
 	/** Get the initial start position (before any drag has started) */
 	const FVector2D& GetInitialPosition() const { return InitialPosition; }
@@ -43,10 +39,7 @@ public:
 	}
 
 	/** Assign a new scale factor to apply to the drag trigger distance */
-	void SetTriggerScaleFactor(float InTriggerScaleFactor)
-	{
-		TriggerDistance = FMath::Max(FSlateApplication::Get().GetDragTriggerDistance() * InTriggerScaleFactor, 1.f);
-	}
+	SLATE_API void SetTriggerScaleFactor(float InTriggerScaleFactor);
 
 protected:
 

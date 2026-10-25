@@ -138,38 +138,10 @@ struct FAccumulatedParticlePerfStats
 	}
 
 	/** Returns the RenderThread stats with an optional flush when on the GameThread. */
-	inline FAccumulatedParticlePerfStats_RT& GetRenderThreadStats(bool bFlushForGameThread = false)
-	{
-		if ( IsInGameThread() )
-		{
-			if ( bFlushForGameThread )
-			{
-				FlushRenderingCommands();
-			}
-		}
-		else
-		{
-			ensure(IsInRenderingThread());
-		}
-		return RenderThreadStats;
-	}
+	ENGINE_API FAccumulatedParticlePerfStats_RT& GetRenderThreadStats(bool bFlushForGameThread = false);
 
 	/** Returns the GPU stats with an optional flush when on the GameThread. */
-	inline FAccumulatedParticlePerfStats_GPU& GetGPUStats(bool bFlushForGameThread = false)
-	{
-		if (IsInGameThread())
-		{
-			if (bFlushForGameThread)
-			{
-				FlushRenderingCommands();
-			}
-		}
-		else
-		{
-			ensure(IsInRenderingThread());
-		}
-		return GPUStats;
-	}
+	ENGINE_API FAccumulatedParticlePerfStats_GPU& GetGPUStats(bool bFlushForGameThread = false);
 };
 
 class FParticlePerfStatsListener : public TSharedFromThis<FParticlePerfStatsListener, ESPMode::ThreadSafe>

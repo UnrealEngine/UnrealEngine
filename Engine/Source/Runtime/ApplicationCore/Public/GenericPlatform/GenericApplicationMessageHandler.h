@@ -586,76 +586,10 @@ public:
 
 	}
 	
-	virtual bool OnTouchStarted(const TSharedPtr< FGenericWindow >& Window, const FVector2D& Location, float Force, int32 TouchIndex, int32 ControllerId)
-	{ 
-		if (ShouldUsePlatformUserId())
-		{
-			// Remap the old int32 ControlerId to the new Platform user for backwards compat
-			FPlatformUserId UserId = FGenericPlatformMisc::GetPlatformUserForUserIndex(ControllerId);
-			FInputDeviceId DeviceId = INPUTDEVICEID_NONE;
-			IPlatformInputDeviceMapper::Get().RemapControllerIdToPlatformUserAndDevice(ControllerId, UserId, DeviceId);
-			return OnTouchStarted(Window, Location, Force, TouchIndex, UserId, DeviceId);
-		}
-		return false;
-	}
-	virtual bool OnTouchMoved(const FVector2D& Location, float Force, int32 TouchIndex, int32 ControllerId)
-	{
-		if (ShouldUsePlatformUserId())
-		{
-			// Remap the old int32 ControlerId to the new Platform user for backwards compat
-			FPlatformUserId UserId = FGenericPlatformMisc::GetPlatformUserForUserIndex(ControllerId);
-			FInputDeviceId DeviceId = INPUTDEVICEID_NONE;
-			IPlatformInputDeviceMapper::Get().RemapControllerIdToPlatformUserAndDevice(ControllerId, UserId, DeviceId);
-			return OnTouchMoved(Location, Force, TouchIndex, UserId, DeviceId);
-		}
-		return false;
-	}
-	virtual bool OnTouchEnded(const FVector2D& Location, int32 TouchIndex, int32 ControllerId)
-	{
-		if (ShouldUsePlatformUserId())
-		{
-			// Remap the old int32 ControlerId to the new Platform user for backwards compat
-			FPlatformUserId UserId = FGenericPlatformMisc::GetPlatformUserForUserIndex(ControllerId);
-			FInputDeviceId DeviceId = INPUTDEVICEID_NONE;
-			IPlatformInputDeviceMapper::Get().RemapControllerIdToPlatformUserAndDevice(ControllerId, UserId, DeviceId);
-			return OnTouchEnded(Location, TouchIndex, UserId, DeviceId);
-		}
-		return false;
-	}
-	virtual bool OnTouchForceChanged(const FVector2D& Location, float Force, int32 TouchIndex, int32 ControllerId)
-	{
-		if (ShouldUsePlatformUserId())
-		{
-			// Remap the old int32 ControlerId to the new Platform user for backwards compat
-			FPlatformUserId UserId = FGenericPlatformMisc::GetPlatformUserForUserIndex(ControllerId);
-			FInputDeviceId DeviceId = INPUTDEVICEID_NONE;
-			IPlatformInputDeviceMapper::Get().RemapControllerIdToPlatformUserAndDevice(ControllerId, UserId, DeviceId);
-			return OnTouchForceChanged(Location, Force, TouchIndex, UserId, DeviceId);
-		}
-		return false;
-	}
-	virtual bool OnTouchFirstMove(const FVector2D& Location, float Force, int32 TouchIndex, int32 ControllerId)
-	{
-		if (ShouldUsePlatformUserId())
-		{
-			// Remap the old int32 ControlerId to the new Platform user for backwards compat
-			FPlatformUserId UserId = FGenericPlatformMisc::GetPlatformUserForUserIndex(ControllerId);
-			FInputDeviceId DeviceId = INPUTDEVICEID_NONE;
-			IPlatformInputDeviceMapper::Get().RemapControllerIdToPlatformUserAndDevice(ControllerId, UserId, DeviceId);
-			return OnTouchFirstMove(Location, Force, TouchIndex, UserId, DeviceId);
-		}
-		return false;
-	}
-	virtual bool OnMotionDetected(const FVector& Tilt, const FVector& RotationRate, const FVector& Gravity, const FVector& Acceleration, int32 ControllerId)
-	{
-		if (ShouldUsePlatformUserId())
-		{
-			// Remap the old int32 ControlerId to the new Platform user for backwards compat
-			FPlatformUserId UserId = FGenericPlatformMisc::GetPlatformUserForUserIndex(ControllerId);
-			FInputDeviceId DeviceId = INPUTDEVICEID_NONE;
-			IPlatformInputDeviceMapper::Get().RemapControllerIdToPlatformUserAndDevice(ControllerId, UserId, DeviceId);
-			return OnMotionDetected(Tilt, RotationRate, Gravity, Acceleration, UserId, DeviceId);
-		}
-		return false;
-	}
+	APPLICATIONCORE_API virtual bool OnTouchStarted(const TSharedPtr< FGenericWindow >& Window, const FVector2D& Location, float Force, int32 TouchIndex, int32 ControllerId);
+	APPLICATIONCORE_API virtual bool OnTouchMoved(const FVector2D& Location, float Force, int32 TouchIndex, int32 ControllerId);
+	APPLICATIONCORE_API virtual bool OnTouchEnded(const FVector2D& Location, int32 TouchIndex, int32 ControllerId);
+	APPLICATIONCORE_API virtual bool OnTouchForceChanged(const FVector2D& Location, float Force, int32 TouchIndex, int32 ControllerId);
+	APPLICATIONCORE_API virtual bool OnTouchFirstMove(const FVector2D& Location, float Force, int32 TouchIndex, int32 ControllerId);
+	APPLICATIONCORE_API virtual bool OnMotionDetected(const FVector& Tilt, const FVector& RotationRate, const FVector& Gravity, const FVector& Acceleration, int32 ControllerId);
 };

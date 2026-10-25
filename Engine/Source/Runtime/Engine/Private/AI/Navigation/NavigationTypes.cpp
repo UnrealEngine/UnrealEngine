@@ -10,6 +10,7 @@
 #include "Engine/Level.h"
 #include "EngineStats.h"
 #include "GameFramework/WorldSettings.h"
+#include "Misc/CoreStats.h"
 #include "WorldPartition/DataLayer/DataLayerAsset.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NavigationTypes)
@@ -127,6 +128,28 @@ FString FNavDataConfig::GetDescription() const
 	return FString::Printf(TEXT("Name %s class %s agent radius %.1f")
 		, *Name.ToString(), *NavDataClass.ToString(), AgentRadius);
 }
+
+#if STATS
+namespace NavMeshMemory
+{
+FNavigationMemoryStat::ForAnyElementType::~ForAnyElementType()
+{
+	if (AllocatedSize)
+	{
+		DEC_DWORD_STAT_BY(STAT_NavigationMemory, AllocatedSize);
+	}
+}
+
+void FNavigationMemoryStat::ForAnyElementType::ResizeAllocation(SizeType PreviousNumElements, SizeType NumElements, SIZE_T NumBytesPerElement)
+{
+	const int64 NewSize = NumElements * NumBytesPerElement;
+	INC_DWORD_STAT_BY(STAT_NavigationMemory, NewSize - AllocatedSize);
+	AllocatedSize = NewSize;
+
+	Super::ResizeAllocation(PreviousNumElements, NumElements, NumBytesPerElement);
+}
+}
+#endif
 
 //----------------------------------------------------------------------//
 // FNavigationRelevantData

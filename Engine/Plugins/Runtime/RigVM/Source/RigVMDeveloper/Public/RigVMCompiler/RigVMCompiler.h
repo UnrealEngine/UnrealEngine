@@ -20,6 +20,7 @@
 
 #define UE_API RIGVMDEVELOPER_API
 
+class URigVM;
 class URigVMCompiler;
 class URigVMFunctionReferenceNode;
 struct FRigVMGraphFunctionData;
@@ -358,40 +359,7 @@ public:
 	UE_API void OverrideReportDelegate(bool& bEncounteredASTError, bool& bSurpressedASTError);
 	UE_API void RemoveOverrideReportDelegate();
 
-	void Clear()
-	{
-		if (VM)
-		{
-			if (Context)
-			{
-				VM->ClearMemory(*Context);
-				VM->Reset(*Context);
-			}
-			else
-			{
-				VM->Reset_Internal();
-			}
-		}
-		Graphs.Reset();
-		if (PinPathToOperand)
-		{
-			PinPathToOperand->Reset();
-		}
-		ExprToOperand.Reset();
-		ExprComplete.Reset();
-		ExprToSkip.Reset();
-		ProcessedLinks.Reset();
-		CachedProxiesWithSharedOperand.Reset();
-		ProxyTargets.Reset();
-		BranchInfos.Reset();
-		FunctionRegisterToOperand.Reset();
-		WatchedPins.Reset();
-		PropertyDescriptions.Reset();
-		PropertyPathDescriptions.Reset();
-		DeferredCopyOps.Reset();
-		PendingLoopJumps.Reset();
-		PendingReturnJumps.Reset();
-	}
+	UE_API void Clear();
 };
 
 DECLARE_DELEGATE_RetVal_OneParam(const FRigVMFunctionCompilationData*, FRigVMCompiler_GetFunctionCompilationData, const FRigVMGraphFunctionHeader& Header);

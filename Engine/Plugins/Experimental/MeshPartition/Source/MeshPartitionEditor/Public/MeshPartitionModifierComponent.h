@@ -100,20 +100,7 @@ public:
 
 protected:
 	/** Helper that adds a single instance with ID 0 that edits vertex positions if the given bounds intersect the query bounds. */
-	static bool AddDefaultInstanceIfIntersects(const FBox& ModifierBounds, const FBox& QueryBounds, TArray<FInstanceInfo>& InstanceInfosOut)
-	{
-		if (ModifierBounds.Intersect(QueryBounds))
-		{
-			FInstanceInfo Info;
-			Info.Bounds = ModifierBounds;
-			Info.InstanceID = 0;
-			Info.ReadViewComponents = EMeshViewComponents::VertexPos;
-			Info.WriteViewComponents = EMeshViewComponents::VertexPos;
-			InstanceInfosOut.Add(Info);
-			return true;
-		}
-		return false;
-	}
+	UE_API static bool AddDefaultInstanceIfIntersects(const FBox& ModifierBounds, const FBox& QueryBounds, TArray<FInstanceInfo>& InstanceInfosOut);
 
 protected:
 	friend class MeshPartition::UModifierComponent;
