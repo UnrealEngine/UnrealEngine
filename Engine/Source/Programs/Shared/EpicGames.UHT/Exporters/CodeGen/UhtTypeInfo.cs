@@ -48,7 +48,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			Factory = factory;
 			Headers = new HeaderInfo[Factory.Session.HeaderFileTypeCount];
 			Objects = new ObjectInfo[Factory.Session.ObjectTypeCount];
-			Modules = new ModuleInfo[Factory.Session.Modules.Count];
+			Modules = new ModuleInfo[Factory.Session.Manifest!.Modules.Count];
 
 			// Perform some startup initialization to compute things we need over and over again
 			if (Session.GoWide)
