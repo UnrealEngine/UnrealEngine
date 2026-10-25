@@ -5257,3 +5257,11 @@ namespace UE::EntityOverrideHelpers
 
 
 #undef LOCTEXT_NAMESPACE
+
+namespace verse
+{
+component* entity::GetComponentByType(const TSubclassOf<component>& ComponentType) const
+{
+	return GetComponentByClass(ComponentType.Get());
+}
+}

@@ -6,6 +6,7 @@
 #include "Delegates/DelegateCombinations.h"
 #include "Templates/SharedPointer.h"
 #include "Views/DashboardViewFactory.h"
+#include "Views/SoundAssetDashboardEntry.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Views/SHeaderRow.h"
 #include "Widgets/Views/SListView.h"
@@ -33,34 +34,6 @@ namespace UE::Audio::Insights
 
 		DECLARE_MULTICAST_DELEGATE(FOnMouseWheel);
 		FOnMouseWheel OnMouseWheelDetected;
-	};
-
-	class IObjectDashboardEntry : public IDashboardDataViewEntry
-	{
-	public:
-		virtual ~IObjectDashboardEntry() = default;
-
-		virtual FText GetDisplayName() const = 0;
-		virtual FString GetObjectPath() const { return FString(); }
-		virtual const UObject* GetObject() const = 0;
-		virtual UObject* GetObject() = 0;
-	};
-
-	struct FSoundAssetDashboardEntry : public IObjectDashboardEntry
-	{
-		virtual ~FSoundAssetDashboardEntry() = default;
-
-		UE_API virtual FText GetDisplayName() const override;
-		virtual FString GetObjectPath() const override { return Name; }
-		UE_API virtual const UObject* GetObject() const override;
-		UE_API virtual UObject* GetObject() override;
-		UE_API virtual bool IsValid() const override;
-
-		::Audio::FDeviceId DeviceId = INDEX_NONE;
-		uint32 PlayOrder = INDEX_NONE;
-		uint64 ComponentId = TNumericLimits<uint64>::Max();
-		double Timestamp = 0.0;
-		FString Name;
 	};
 
 	class FTraceTableDashboardViewFactory : public FTraceDashboardViewFactoryBase, public TSharedFromThis<FTraceTableDashboardViewFactory>

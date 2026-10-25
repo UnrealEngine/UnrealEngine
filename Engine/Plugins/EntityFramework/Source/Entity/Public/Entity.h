@@ -402,10 +402,7 @@ public:
 	 * @param ComponentType The subclass of 'component' representing the type of the component to retrieve.
 	 * @return a valid component pointer or null in the case the component does not exist.
 	 */
-	inline component* GetComponentByType(const TSubclassOf<component>& ComponentType) const
-	{
-		return GetComponentByClass(ComponentType.Get());
-	}
+	ENTITY_API component* GetComponentByType(const TSubclassOf<component>& ComponentType) const;
 
 	/**
 	 * Templated version of above function which derives the type from the template argument.

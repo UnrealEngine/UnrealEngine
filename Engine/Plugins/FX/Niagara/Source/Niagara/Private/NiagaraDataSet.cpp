@@ -252,6 +252,18 @@ void FNiagaraDataSet::ResetBuffersInternal()
 #endif
 }
 
+void FNiagaraDataSet::CheckCorrectThread()const
+{
+	// In some rare occasions, the render thread might be null, like when offloading work to Lightmass 
+	// The final GIsThreadedRendering check keeps us from inadvertently failing when that happens.
+#if DO_GUARD_SLOW
+	ENiagaraSimTarget SimTarget = GetSimTarget();
+	bool CPUSimOK = (SimTarget == ENiagaraSimTarget::CPUSim && !IsInRenderingThread());
+	bool GPUSimOK = (SimTarget == ENiagaraSimTarget::GPUComputeSim && IsInRenderingThread());
+	checkfSlow(!GIsThreadedRendering || CPUSimOK || GPUSimOK, TEXT("NiagaraDataSet function being called on incorrect thread."));
+#endif
+}
+
 FNiagaraDataBuffer& FNiagaraDataSet::AllocateBuffer()
 {
 	//Find a free buffer we can write into.
@@ -688,6 +700,18 @@ void FNiagaraDataBuffer::ZeroCPUBuffers()
 	{
 		FMemory::Memzero(HalfData.GetData(), HalfData.Num());
 	}
+}
+
+void FNiagaraDataBuffer::CheckUsage(bool bReadOnly)const
+{
+	checkSlow(Owner);
+
+	//We can read on the RT but any modifications must be GT (or GT Task).
+	//For GPU sims we must be on the RT.
+	checkSlow(
+		(Owner->GetSimTarget() == ENiagaraSimTarget::CPUSim && (IsInGameThread() || bReadOnly || !GIsThreadedRendering || !IsInRenderingThread())) ||
+		(Owner->GetSimTarget() == ENiagaraSimTarget::GPUComputeSim && IsInParallelRenderingThread())
+	);
 }
 
 void FNiagaraDataBuffer::Allocate(uint32 InNumInstances, bool bMaintainExisting)

@@ -44,6 +44,9 @@
 #endif
 
 #include <atomic>
+#include "StaticMeshVertexBuffers.h"
+#include "StaticMeshLODGroup.h"
+#include "StaticMeshSection.h"
 
 class FDistanceFieldVolumeData;
 class FStaticMeshRenderData;
@@ -51,200 +54,9 @@ class UBodySetup;
 class USimpleConstructionScript;
 
 /** The maximum number of static mesh LODs allowed. */
-#define MAX_STATIC_MESH_LODS 8
 
 struct FStaticMaterial;
 
-/**
- * The LOD settings to use for a group of static meshes.
- */
-class FStaticMeshLODGroup
-{
-public:
-	/** Default values. */
-	FStaticMeshLODGroup()
-		: DefaultNumLODs(1)
-		, DefaultMaxNumStreamedLODs(0)
-		, DefaultMaxNumOptionalLODs(0)
-		, DefaultLightMapResolution(64)
-		, BasePercentTrianglesMult(1.0f)
-		, BasePercentVerticesMult(1.0f)
-		, bSupportLODStreaming(false)
-		, DisplayName( NSLOCTEXT( "UnrealEd", "None", "None" ) )
-	{
-		FMemory::Memzero(SettingsBias);
-		SettingsBias.PercentTriangles = 1.0f;
-		SettingsBias.PercentVertices = 1.0f;
-	}
-
-	/** Returns the default number of LODs to build. */
-	int32 GetDefaultNumLODs() const
-	{
-		return DefaultNumLODs;
-	}
-
-	/** Returns the default maximum of streamed LODs */
-	int32 GetDefaultMaxNumStreamedLODs() const
-	{
-		return DefaultMaxNumStreamedLODs;
-	}
-
-	/** Returns the default maximum of optional LODs */
-	int32 GetDefaultMaxNumOptionalLODs() const
-	{
-		return DefaultMaxNumOptionalLODs;
-	}
-
-	/** Returns the default lightmap resolution. */
-	int32 GetDefaultLightMapResolution() const
-	{
-		return DefaultLightMapResolution;
-	}
-
-	/** Returns whether this LOD group supports LOD streaming. */
-	bool IsLODStreamingSupported() const
-	{
-		return bSupportLODStreaming;
-	}
-
-	/** Returns default reduction settings for the specified LOD. */
-	FMeshReductionSettings GetDefaultSettings(int32 LODIndex) const
-	{
-		check(LODIndex >= 0 && LODIndex < MAX_STATIC_MESH_LODS);
-		return DefaultSettings[LODIndex];
-	}
-
-	/** Applies global settings tweaks for the specified LOD. */
-	ENGINE_API FMeshReductionSettings GetSettings(const FMeshReductionSettings& InSettings, int32 LODIndex) const;
-
-private:
-	/** FStaticMeshLODSettings initializes group entries. */
-	friend class FStaticMeshLODSettings;
-	/** The default number of LODs to build. */
-	int32 DefaultNumLODs;
-	/** Maximum number of streamed LODs */
-	int32 DefaultMaxNumStreamedLODs;
-	/** Maximum number of optional LODs (currently, need to be either 0 or > max number of LODs below MinLOD) */
-	int32 DefaultMaxNumOptionalLODs;
-	/** Default lightmap resolution. */
-	int32 DefaultLightMapResolution;
-	/** An additional reduction of base meshes in this group. */
-	float BasePercentTrianglesMult;
-	/** An additional reduction of base meshes in this group. */
-	float BasePercentVerticesMult;
-	/** Whether static meshes in this LOD group can be streamed. */
-	bool bSupportLODStreaming;
-	/** Display name. */
-	FText DisplayName;
-	/** Default reduction settings for meshes in this group. */
-	FMeshReductionSettings DefaultSettings[MAX_STATIC_MESH_LODS];
-	/** Biases applied to reduction settings. */
-	FMeshReductionSettings SettingsBias;
-};
-
-/**
- * Per-group LOD settings for static meshes.
- */
-class FStaticMeshLODSettings
-{
-public:
-
-	/**
-	 * Initializes LOD settings by reading them from the passed in config file section.
-	 * @param IniFile Preloaded ini file object to load from
-	 */
-	ENGINE_API void Initialize(const ITargetPlatform* TargetPlatform);
-	ENGINE_API void Initialize(const class ITargetPlatformSettings* TargetPlatform);
-
-	/** Retrieve the settings for the specified LOD group. */
-	const FStaticMeshLODGroup& GetLODGroup(FName LODGroup) const
-	{
-		const FStaticMeshLODGroup* Group = Groups.Find(LODGroup);
-		if (Group == NULL)
-		{
-			Group = Groups.Find(NAME_None);
-		}
-		check(Group);
-		return *Group;
-	}
-
-	int32 GetLODGroupIdx(FName GroupName) const
-	{
-		const int32* IdxPtr = GroupName2Index.Find(GroupName);
-		return IdxPtr ? *IdxPtr : INDEX_NONE;
-	}
-
-	/** Retrieve the names of all defined LOD groups. */
-	void GetLODGroupNames(TArray<FName>& OutNames) const;
-
-	/** Retrieves the localized display names of all LOD groups. */
-	void GetLODGroupDisplayNames(TArray<FText>& OutDisplayNames) const;
-
-private:
-	/** Reads an entry from the INI to initialize settings for an LOD group. */
-	void ReadEntry(FStaticMeshLODGroup& Group, FString Entry);
-	/** Per-group settings. */
-	TMap<FName,FStaticMeshLODGroup> Groups;
-	/** For fast index lookup. Must not change after initialization */
-	TMap<FName, int32> GroupName2Index;
-};
-
-
-/**
- * A set of static mesh triangles which are rendered with the same material.
- */
-struct FStaticMeshSection
-{
-	/** The index of the material with which to render this section. */
-	int32 MaterialIndex;
-
-	/** Range of vertices and indices used when rendering this section. */
-	uint32 FirstIndex;
-	uint32 NumTriangles;
-	uint32 MinVertexIndex;
-	uint32 MaxVertexIndex;
-
-	/** If true, collision is enabled for this section. */
-	bool bEnableCollision;
-
-	/** If true, this section will cast a shadow. */
-	bool bCastShadow;
-	/** If true, this section will be visible in ray tracing effects. */
-	bool bVisibleInRayTracing;
-	/** If true, this section will affect lighting methods that use Distance Fields. */
-	bool bAffectDistanceFieldLighting;
-	/** If true, this section will be considered opaque in ray tracing effects. */
-	bool bForceOpaque;
-#if WITH_EDITORONLY_DATA
-	/** The UV channel density in LocalSpaceUnit / UV Unit. */
-	float UVDensities[MAX_STATIC_TEXCOORDS];
-
-	/** The weights to apply to the UV density, based on the area. */
-	float Weights[MAX_STATIC_TEXCOORDS];
-#endif
-
-	/** Constructor. */
-	FStaticMeshSection()
-		: MaterialIndex(0)
-		, FirstIndex(0)
-		, NumTriangles(0)
-		, MinVertexIndex(0)
-		, MaxVertexIndex(0)
-		, bEnableCollision(false)
-		, bCastShadow(true)
-		, bVisibleInRayTracing(true)
-		, bAffectDistanceFieldLighting(true)
-		, bForceOpaque(false)
-	{
-#if WITH_EDITORONLY_DATA
-		FMemory::Memzero(UVDensities);
-		FMemory::Memzero(Weights);
-#endif
-	}
-
-	/** Serializer. */
-	ENGINE_API friend FArchive& operator<<(FArchive& Ar,FStaticMeshSection& Section);
-};
 
 
 struct FStaticMeshLODResources;
@@ -311,80 +123,6 @@ private:
 struct FDynamicMeshVertex;
 struct FModelVertex;
 
-struct FStaticMeshVertexBuffers
-{
-	/** The buffer containing vertex data. */
-	FStaticMeshVertexBuffer StaticMeshVertexBuffer;
-
-	/** The buffer containing the position vertex data. */
-	FPositionVertexBuffer PositionVertexBuffer;
-
-	/** The buffer containing the vertex color data. */
-	FColorVertexBuffer ColorVertexBuffer;
-
-	void inline InitWithDummyData(FRHICommandListBase& RHICmdList, FLocalVertexFactory* VertexFactory, uint32 NumVertices, uint32 NumTexCoords = 1, uint32 LightMapIndex = 0)
-	{
-		InitWithDummyData(&RHICmdList, nullptr, VertexFactory, NumVertices, NumTexCoords, LightMapIndex);
-	}
-
-	void inline InitWithDummyData(FRenderCommandPipe* RenderCommandPipe, FLocalVertexFactory* VertexFactory, uint32 NumVertices, uint32 NumTexCoords = 1, uint32 LightMapIndex = 0)
-	{
-		InitWithDummyData(nullptr, RenderCommandPipe, VertexFactory, NumVertices, NumTexCoords, LightMapIndex);
-	}
-
-	void inline InitWithDummyData(FLocalVertexFactory* VertexFactory, uint32 NumVertices, uint32 NumTexCoords = 1, uint32 LightMapIndex = 0)
-	{
-		InitWithDummyData(nullptr, nullptr, VertexFactory, NumVertices, NumTexCoords, LightMapIndex);
-	}
-
-	inline void InitFromDynamicVertex(FRHICommandListBase& RHICmdList, FLocalVertexFactory* VertexFactory, TArray<FDynamicMeshVertex>& Vertices, uint32 NumTexCoords = 1, uint32 LightMapIndex = 0)
-	{
-		InitFromDynamicVertex(&RHICmdList, nullptr, VertexFactory, Vertices, NumTexCoords, LightMapIndex);
-	}
-
-	inline void InitFromDynamicVertex(FRenderCommandPipe* RenderCommandPipe, FLocalVertexFactory* VertexFactory, TArray<FDynamicMeshVertex>& Vertices, uint32 NumTexCoords = 1, uint32 LightMapIndex = 0)
-	{
-		InitFromDynamicVertex(nullptr, RenderCommandPipe, VertexFactory, Vertices, NumTexCoords, LightMapIndex);
-	}
-
-	inline void InitFromDynamicVertex(FLocalVertexFactory* VertexFactory, TArray<FDynamicMeshVertex>& Vertices, uint32 NumTexCoords = 1, uint32 LightMapIndex = 0)
-	{
-		InitFromDynamicVertex(nullptr, nullptr, VertexFactory, Vertices, NumTexCoords, LightMapIndex);
-	}
-
-	void ENGINE_API InitModelBuffers(TArray<FModelVertex>& Vertices);
-	void ENGINE_API InitComponentVF(FLocalVertexFactory* VertexFactory, int32 LightMapCoordinateIndex, bool bOverrideColorVertexBuffer, FLocalVertexFactory::FDataType& OutDat) const;
-
-	inline void InitModelVF(FRHICommandListBase& RHICmdList, FLocalVertexFactory* VertexFactory)
-	{
-		InitModelVF(&RHICmdList, nullptr, VertexFactory);
-	}
-
-	inline void InitModelVF(FRenderCommandPipe* RenderCommandPipe, FLocalVertexFactory* VertexFactory)
-	{
-		InitModelVF(nullptr, RenderCommandPipe, VertexFactory);
-	}
-
-	inline void InitModelVF(FLocalVertexFactory* VertexFactory)
-	{
-		InitModelVF(nullptr, nullptr, VertexFactory);
-	}
-
-	void SetOwnerName(FName OwnerName)
-	{
-#if RHI_ENABLE_RESOURCE_INFO
-		PositionVertexBuffer.SetOwnerName(OwnerName);
-		StaticMeshVertexBuffer.SetOwnerName(OwnerName);
-		ColorVertexBuffer.SetOwnerName(OwnerName);
-#endif
-	}
-
-private:
-	void ENGINE_API InitWithDummyData(FRHICommandListBase* RHICmdList, FRenderCommandPipe* RenderCommandPipe, FLocalVertexFactory* VertexFactory, uint32 NumVertices, uint32 NumTexCoords, uint32 LightMapIndex);
-	void ENGINE_API InitFromDynamicVertex(FRHICommandListBase* RHICmdList, FRenderCommandPipe* RenderCommandPipe, FLocalVertexFactory* VertexFactory, TArray<FDynamicMeshVertex>& Vertices, uint32 NumTexCoords, uint32 LightMapIndex);
-	void ENGINE_API InitModelVF(FRHICommandListBase* RHICmdList, FRenderCommandPipe* RenderCommandPipe, FLocalVertexFactory* VertexFactory);
-};
-
 struct FAdditionalStaticMeshIndexBuffers
 {
 	/** Reversed index buffer, used to prevent changing culling state between drawcalls. */
@@ -395,21 +133,6 @@ struct FAdditionalStaticMeshIndexBuffers
 	FRawStaticIndexBuffer WireframeIndexBuffer;
 };
 
-class FStaticMeshSectionArray : public TArray<FStaticMeshSection, TInlineAllocator<1>>
-{
-	using Super = TArray<FStaticMeshSection, TInlineAllocator<1>>;
-public:
-	using Super::Super;
-};
-
-template <>
-struct TIsZeroConstructType<FStaticMeshSectionArray> : TIsZeroConstructType<TArray<FStaticMeshSection, TInlineAllocator<1>>>
-{
-};
-template <>
-struct TIsContiguousContainer<FStaticMeshSectionArray> : TIsContiguousContainer<TArray<FStaticMeshSection, TInlineAllocator<1>>>
-{
-};
 //using FStaticMeshSectionArray = TArray<FStaticMeshSection, TInlineAllocator<1>>;
 
 /** 

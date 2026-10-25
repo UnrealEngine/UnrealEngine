@@ -10,40 +10,14 @@
 
 class FVertexFactoryType;
 class UMaterialInterface;
+namespace EComponentMobility { enum Type : int; }
 
 /**
  * Parameters which are needed to collect all possible PSOs used by the PSO collectors
  */
 struct FPSOPrecacheParams
 {
-	FPSOPrecacheParams()
-	{
-		PrimitiveType = (uint8)PT_TriangleList;
-		bDefaultMaterial = false;
-		bCanvasMaterial = false;
-		bSplineMesh = false;
-		bSkinnedMesh = false;
-		bRenderInMainPass = true;
-		bRenderInDepthPass = true;
-		bStaticLighting = true;
-		bCastShadow = true;
-		bRenderCustomDepth = false;
-		bAffectDynamicIndirectLighting = true;
-		bReverseCulling = false;
-		bDisableBackFaceCulling = false;
-		bCastShadowAsTwoSided = false;
-		bForceLODModel = false;
-		Mobility = (uint8)EComponentMobility::Static;
-		bAnyMaterialHasWorldPositionOffset = false;
-		StencilWriteMask = (uint8)EStencilMask::SM_Default;
-		BasePassPixelFormat = (uint16)PF_Unknown;
-		bHasWPODistance = false;
-		bHasPixelDistance = false;
-		bIgnoreMaskMaterial = false;
-		bRequireRTDynamicGeometryUpdate = false;
-
-		Unused = 0;
-	}
+	ENGINE_API FPSOPrecacheParams();
 
 	bool operator==(const FPSOPrecacheParams& Other) const
 	{
@@ -70,10 +44,7 @@ struct FPSOPrecacheParams
 		return TEnumAsByte<EComponentMobility::Type>((EComponentMobility::Type)Mobility);
 	}
 
-	bool IsMoveable() const
-	{
-		return Mobility == EComponentMobility::Movable || Mobility == EComponentMobility::Stationary;
-	}
+	ENGINE_API bool IsMoveable() const;
 
 	void SetStencilWriteMask(EStencilMask InStencilMask)
 	{

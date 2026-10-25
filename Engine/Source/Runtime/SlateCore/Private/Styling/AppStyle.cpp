@@ -2,6 +2,7 @@
 
 #include "Styling/AppStyle.h"
 
+#include "Fonts/SlateFontInfo.h"
 #include "Styling/CoreStyle.h"
 #include "Styling/SlateStyleRegistry.h"
 
@@ -32,5 +33,10 @@ const FName FAppStyle::GetAppStyleSetName()
 void FAppStyle::SetAppStyleSet(const ISlateStyle& InStyle)
 {
 	AppStyleName = InStyle.GetStyleSetName();
+}
+
+FSlateFontInfo FAppStyle::GetFontStyle(FName PropertyName, const ANSICHAR* Specifier)
+{
+	return FAppStyle::Get().GetFontStyle(PropertyName, Specifier);
 }
 

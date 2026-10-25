@@ -5,6 +5,8 @@
 #include "uLang/Diagnostics/Diagnostics.h"
 #include "uLang/CompilerPasses/ApiLayerInjections.h"
 
+namespace uLang { class CSemanticProgram; }
+
 namespace uLang
 {
 
@@ -214,9 +216,7 @@ struct SProgramContext
     /// Whole view of checked program ready for conversion to runtime equivalent - its types, routines and code bodies of expressions
     TSRef<CSemanticProgram> _Program;
 
-    SProgramContext(const TSRef<CSemanticProgram>& Program)
-        : _Program(Program)
-    {}
+    VERSECOMPILER_API SProgramContext(const TSRef<CSemanticProgram>& Program);
 };
 
 } // namespace uLang

@@ -86,26 +86,7 @@ void BindForLegacyShaderParameters(FShader* Shader, int32 PermutationId, const F
 	}
 
  /** Dereferences the RHI resource from a shader parameter struct. */
-inline FRHIResource* GetShaderParameterResourceRHI(const void* Contents, uint16 MemberOffset, EUniformBufferBaseType MemberType)
-{
-	checkSlow(Contents);
-	if (IsShaderParameterTypeIgnoredByRHI(MemberType))
-	{
-		return nullptr;
-	}
-
-	const uint8* MemberPtr = (const uint8*)Contents + MemberOffset;
-
-	if (IsRDGResourceReferenceShaderParameterType(MemberType))
-	{
-		const FRDGResource* ResourcePtr = *reinterpret_cast<const FRDGResource* const*>(MemberPtr);
-		return ResourcePtr ? ResourcePtr->GetRHI() : nullptr;
-	}
-	else
-	{
-		return *reinterpret_cast<FRHIResource* const*>(MemberPtr);
-	}
-}
+RENDERCORE_API FRHIResource* GetShaderParameterResourceRHI(const void* Contents, uint16 MemberOffset, EUniformBufferBaseType MemberType);
 
 /** Validates that all resource parameters of a uniform buffer are set. */
 #if DO_CHECK

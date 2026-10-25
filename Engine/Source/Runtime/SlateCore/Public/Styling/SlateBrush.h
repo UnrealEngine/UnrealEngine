@@ -11,6 +11,8 @@
 #include "Types/SlateVector2.h"
 #include "SlateBrush.generated.h"
 
+namespace UE::Slate { struct FDeprecateBox2D; }
+
 /**
  * Enumerates ways in which an image can be drawn.
  */
@@ -375,10 +377,7 @@ public:
 	 *
 	 * @return UV region
 	 */
-	UE::Slate::FDeprecateBox2D GetUVRegion() const
-	{
-		return UVRegion;
-	}
+	SLATECORE_API UE::Slate::FDeprecateBox2D GetUVRegion() const;
 
 	/**
 	 * Set brush UV region

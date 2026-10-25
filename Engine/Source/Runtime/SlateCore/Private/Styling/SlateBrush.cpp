@@ -3,6 +3,7 @@
 #include "Styling/SlateBrush.h"
 #include "SlateGlobals.h"
 #include "Application/SlateApplicationBase.h"
+#include "Types/SlateBox2.h"
 #include "Types/SlateVector2.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SlateBrush)
@@ -206,4 +207,9 @@ void FSlateBrush::SetResourceObject(class UObject* InResourceObject)
 		// Invalidate resource handle
 		ResourceHandle = FSlateResourceHandle();
 	}
+}
+
+UE::Slate::FDeprecateBox2D FSlateBrush::GetUVRegion() const
+{
+	return UVRegion;
 }

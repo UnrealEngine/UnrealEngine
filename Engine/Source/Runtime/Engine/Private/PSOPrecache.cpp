@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "PSOPrecache.h"
+#include "Engine/EngineTypes.h"
 #include "Misc/App.h"
 #include "HAL/IConsoleManager.h"
 #include "Containers/Ticker.h"
@@ -254,6 +255,40 @@ void BoostPrecachedPSORequestsOnDraw(const FPrimitiveSceneInfo* SceneInfo)
 		SceneInfo->Proxy->BoostPrecachedPSORequestsOnDraw();
 	}
 #endif
+}
+
+FPSOPrecacheParams::FPSOPrecacheParams()
+{
+	PrimitiveType = (uint8)PT_TriangleList;
+	bDefaultMaterial = false;
+	bCanvasMaterial = false;
+	bSplineMesh = false;
+	bSkinnedMesh = false;
+	bRenderInMainPass = true;
+	bRenderInDepthPass = true;
+	bStaticLighting = true;
+	bCastShadow = true;
+	bRenderCustomDepth = false;
+	bAffectDynamicIndirectLighting = true;
+	bReverseCulling = false;
+	bDisableBackFaceCulling = false;
+	bCastShadowAsTwoSided = false;
+	bForceLODModel = false;
+	Mobility = (uint8)EComponentMobility::Static;
+	bAnyMaterialHasWorldPositionOffset = false;
+	StencilWriteMask = (uint8)EStencilMask::SM_Default;
+	BasePassPixelFormat = (uint16)PF_Unknown;
+	bHasWPODistance = false;
+	bHasPixelDistance = false;
+	bIgnoreMaskMaterial = false;
+	bRequireRTDynamicGeometryUpdate = false;
+
+	Unused = 0;
+}
+
+bool FPSOPrecacheParams::IsMoveable() const
+{
+	return Mobility == EComponentMobility::Movable || Mobility == EComponentMobility::Stationary;
 }
 
 FPSOPrecacheVertexFactoryData::FPSOPrecacheVertexFactoryData(

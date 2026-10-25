@@ -427,11 +427,7 @@ namespace UE::RenderAssetStreaming
 	 * Invalidating makes the streamer re-probe optional mip availability, which lets it reissue the
 	 * read that just failed.
 	 */
-	inline bool ShouldInvalidateMountedStateOnIoError(const UE::UnifiedError::FError& Error)
-	{
-		// UE::IoStore::NotInstalled means the chunk has not been downloaded, so retrying only produces the same failure again.
-		return !(Error == UE::IoStore::NotInstalled);
-	}
+	ENGINE_API bool ShouldInvalidateMountedStateOnIoError(const UE::UnifiedError::FError& Error);
 }
 
 /**

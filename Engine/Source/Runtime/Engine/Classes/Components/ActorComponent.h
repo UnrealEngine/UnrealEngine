@@ -39,6 +39,9 @@ namespace UE::Net
 {
 	struct FReplicationSystemUtil;
 }
+enum ENetRole : int;
+namespace EEndPlayReason { enum Type : int; }
+struct FReplicationFlags;
 
 ENGINE_API extern int32 GEnableDeferredPhysicsCreation;
 
@@ -732,7 +735,7 @@ public:
 #endif
 
 	/** Returns true if we are replicating and this client is not authoritative */
-	bool IsNetSimulating() const;
+	ENGINE_API bool IsNetSimulating() const;
 
 	/** Get the network role of the Owner, or ROLE_None if there is no owner. */
 	ENGINE_API ENetRole GetOwnerRole() const;
@@ -1516,11 +1519,6 @@ protected:
 inline bool UActorComponent::CanEverAffectNavigation() const
 {
 	return bCanEverAffectNavigation;
-}
-
-inline bool UActorComponent::IsNetSimulating() const
-{
-	return GetIsReplicated() && GetOwnerRole() != ROLE_Authority;
 }
 
 inline ENetMode UActorComponent::GetNetMode() const

@@ -14,6 +14,9 @@
 
 #include <type_traits>
 
+template<class T> class FInterpCurvePoint;
+struct FTwoVectors;
+
 /** Generic (struct) implementation */
 template<typename T>
 inline bool IsConcreteTypeCompatibleWithReflectedType_Impl(FProperty* Property)
@@ -234,40 +237,22 @@ inline bool IsConcreteTypeCompatibleWithReflectedType_Impl<FGuid>(FProperty* Pro
 }
 
 template<>
-inline bool IsConcreteTypeCompatibleWithReflectedType_Impl<FInterpCurvePointFloat>(FProperty* Property)
-{
-	return IsConcreteTypeCompatibleWithReflectedType_BuiltInStruct<FInterpCurvePointFloat>(Property);
-}
+PROPERTYPATH_API bool IsConcreteTypeCompatibleWithReflectedType_Impl<FInterpCurvePoint<float>>(FProperty* Property);
 
 template<>
-inline bool IsConcreteTypeCompatibleWithReflectedType_Impl<FInterpCurvePointVector>(FProperty* Property)
-{
-	return IsConcreteTypeCompatibleWithReflectedType_BuiltInStruct<FInterpCurvePointVector>(Property);
-}
+PROPERTYPATH_API bool IsConcreteTypeCompatibleWithReflectedType_Impl<FInterpCurvePoint<FVector>>(FProperty* Property);
 
 template<>
-inline bool IsConcreteTypeCompatibleWithReflectedType_Impl<FInterpCurvePointVector2D>(FProperty* Property)
-{
-	return IsConcreteTypeCompatibleWithReflectedType_BuiltInStruct<FInterpCurvePointVector2D>(Property);
-}
+PROPERTYPATH_API bool IsConcreteTypeCompatibleWithReflectedType_Impl<FInterpCurvePoint<FVector2D>>(FProperty* Property);
 
 template<>
-inline bool IsConcreteTypeCompatibleWithReflectedType_Impl<FInterpCurvePointQuat>(FProperty* Property)
-{
-	return IsConcreteTypeCompatibleWithReflectedType_BuiltInStruct<FInterpCurvePointQuat>(Property);
-}
+PROPERTYPATH_API bool IsConcreteTypeCompatibleWithReflectedType_Impl<FInterpCurvePoint<FQuat>>(FProperty* Property);
 
 template<>
-inline bool IsConcreteTypeCompatibleWithReflectedType_Impl<FInterpCurvePointTwoVectors>(FProperty* Property)
-{
-	return IsConcreteTypeCompatibleWithReflectedType_BuiltInStruct<FInterpCurvePointTwoVectors>(Property);
-}
+PROPERTYPATH_API bool IsConcreteTypeCompatibleWithReflectedType_Impl<FInterpCurvePoint<FTwoVectors>>(FProperty* Property);
 
 template<>
-inline bool IsConcreteTypeCompatibleWithReflectedType_Impl<FInterpCurvePointLinearColor>(FProperty* Property)
-{
-	return IsConcreteTypeCompatibleWithReflectedType_BuiltInStruct<FInterpCurvePointLinearColor>(Property);
-}
+PROPERTYPATH_API bool IsConcreteTypeCompatibleWithReflectedType_Impl<FInterpCurvePoint<FLinearColor>>(FProperty* Property);
 
 template<>
 inline bool IsConcreteTypeCompatibleWithReflectedType_Impl<FFloatRangeBound>(FProperty* Property)

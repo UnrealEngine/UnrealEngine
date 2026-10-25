@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "Styling/ISlateStyle.h"
 
+struct FSlateFontInfo;
+
 /**
  * AppStyle class
  *
@@ -88,10 +90,7 @@ public:
 		return FAppStyle::Get().GetSound(PropertyName, Specifier);
 	}
 
-	static FSlateFontInfo GetFontStyle(FName PropertyName, const ANSICHAR* Specifier = NULL)
-	{
-		return FAppStyle::Get().GetFontStyle(PropertyName, Specifier);
-	}
+	SLATECORE_API static FSlateFontInfo GetFontStyle(FName PropertyName, const ANSICHAR* Specifier = NULL);
 
 	static const FSlateBrush* GetDefaultBrush()
 	{

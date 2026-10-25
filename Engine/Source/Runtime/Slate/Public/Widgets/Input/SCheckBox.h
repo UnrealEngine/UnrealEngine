@@ -15,12 +15,10 @@
 #include "Styling/SlateTypes.h"
 #include "Styling/CoreStyle.h"
 #include "Framework/SlateDelegates.h"
+#include "Widgets/Input/OnCheckStateChanged.h"
 
 class SBorder;
 
-
-/** Delegate that is executed when the check box state changes */
-DECLARE_DELEGATE_OneParam( FOnCheckStateChanged, ECheckBoxState );
 
 template<>
 struct TWidgetTypeTraits<class SCheckBox>

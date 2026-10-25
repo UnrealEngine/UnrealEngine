@@ -1340,3 +1340,24 @@ void SetRayTracingShaderParameters(
 
 
 #endif // RHI_RAYTRACING
+
+FRHIResource* GetShaderParameterResourceRHI(const void* Contents, uint16 MemberOffset, EUniformBufferBaseType MemberType)
+{
+	checkSlow(Contents);
+	if (IsShaderParameterTypeIgnoredByRHI(MemberType))
+	{
+		return nullptr;
+	}
+
+	const uint8* MemberPtr = (const uint8*)Contents + MemberOffset;
+
+	if (IsRDGResourceReferenceShaderParameterType(MemberType))
+	{
+		const FRDGResource* ResourcePtr = *reinterpret_cast<const FRDGResource* const*>(MemberPtr);
+		return ResourcePtr ? ResourcePtr->GetRHI() : nullptr;
+	}
+	else
+	{
+		return *reinterpret_cast<FRHIResource* const*>(MemberPtr);
+	}
+}

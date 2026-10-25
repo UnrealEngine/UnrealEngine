@@ -8,6 +8,7 @@
 #include "Components/PrimitiveComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/Texture2D.h"
+#include "Experimental/IO/IoStatusError.h"
 #include "Misc/ConfigCacheIni.h"
 #include "RHI.h"
 #include "UObject/UObjectIterator.h"
@@ -53,6 +54,15 @@ TArray<IStreamingManager::FSecondaryLocation> IStreamingManager::SecondaryLocati
 
 /** Set when Tick() has been called. The first time a new view is added, it will clear out all old views. */
 bool IStreamingManager::bPendingRemoveViews = false;
+
+namespace UE::RenderAssetStreaming
+{
+bool ShouldInvalidateMountedStateOnIoError(const UE::UnifiedError::FError& Error)
+{
+	// UE::IoStore::NotInstalled means the chunk has not been downloaded, so retrying only produces the same failure again.
+	return !(Error == UE::IoStore::NotInstalled);
+}
+}
 
 /**
  * Helper function to flush resource streaming from within Core project.

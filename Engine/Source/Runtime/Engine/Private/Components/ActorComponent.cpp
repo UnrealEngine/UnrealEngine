@@ -3094,6 +3094,11 @@ bool UActorComponent::IsReplicatedSubObjectRegistered(const UObject* SubObject) 
 	return false;
 }
 
+bool UActorComponent::IsNetSimulating() const
+{
+	return GetIsReplicated() && GetOwnerRole() != ROLE_Authority;
+}
+
 bool UActorComponent::ReplicateSubobjects(UActorChannel* Channel, FOutBunch* Bunch, FReplicationFlags* RepFlags)
 {
 	UActorChannel::SetCurrentSubObjectOwner(this);
