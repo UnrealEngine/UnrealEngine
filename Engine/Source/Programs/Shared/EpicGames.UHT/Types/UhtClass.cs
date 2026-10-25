@@ -2108,7 +2108,7 @@ namespace EpicGames.UHT.Types
 			return options |= UhtValidationOptions.Shadowing | UhtValidationOptions.Deprecated;
 		}
 
-		internal static void ValidateBlueprintPopertyGetter(UhtProperty property, string functionName, UhtFunction? targetFunction)
+		internal static void ValidateBlueprintPropertyGetter(UhtProperty property, string functionName, UhtFunction? targetFunction)
 		{
 			if (targetFunction == null)
 			{
@@ -2138,7 +2138,7 @@ namespace EpicGames.UHT.Types
 			}
 		}
 
-		internal static void ValidateBlueprintPopertySetter(UhtProperty property, string functionName, UhtFunction? targetFunction)
+		internal static void ValidateBlueprintPropertySetter(UhtProperty property, string functionName, UhtFunction? targetFunction)
 		{
 			if (targetFunction == null)
 			{
@@ -2303,14 +2303,14 @@ namespace EpicGames.UHT.Types
 				{
 					if (property.MetaData.TryGetValue(UhtNames.BlueprintGetter, out string? getter) && getter.Length > 0)
 					{
-						ValidateBlueprintPopertyGetter(property, getter, (UhtFunction?)FindEngineType(UhtFindOptions.Function, getter));
+						ValidateBlueprintPropertyGetter(property, getter, (UhtFunction?)FindEngineType(UhtFindOptions.Function, getter));
 					}
 
 					if (!property.PropertyFlags.HasAnyFlags(EPropertyFlags.BlueprintReadOnly))
 					{
 						if (property.MetaData.TryGetValue(UhtNames.BlueprintSetter, out string? setter) && setter.Length > 0)
 						{
-							ValidateBlueprintPopertySetter(property, setter, (UhtFunction?)FindEngineType(UhtFindOptions.Function, setter));
+							ValidateBlueprintPropertySetter(property, setter, (UhtFunction?)FindEngineType(UhtFindOptions.Function, setter));
 						}
 					}
 
