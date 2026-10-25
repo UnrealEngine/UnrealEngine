@@ -11,6 +11,7 @@
 #include "DefaultMovementSet/Modes/FallingMode.h"
 #include "DefaultMovementSet/Modes/FlyingMode.h"
 #include "MoveLibrary/FloorQueryUtils.h"
+#include "MoveLibrary/MovementUtils.h"
 #include "MoveLibrary/MoverGameplayTagUtils.h"
 #include "MoveLibrary/RollbackBlackboardWrappers.h"
 #include "InputContainerStruct.h"

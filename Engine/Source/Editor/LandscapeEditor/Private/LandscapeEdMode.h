@@ -31,6 +31,7 @@ class ULandscapeComponent;
 class ULandscapeEditorObject;
 class UViewportInteractor;
 class ULandscapeEditLayerBase;
+class UMaterialInstanceConstant;
 struct FHeightmapToolTarget;
 struct FViewportActionKeyInput;
 struct FViewportClick;
@@ -82,18 +83,7 @@ struct FLandscapeTargetListInfo
 	int32 DebugColorChannel = -1;									// ignored for heightmap
 	bool bIsLayerReferencedByMaterial = false;
 
-	FLandscapeTargetListInfo(FText InTargetLayerDisplayName, ELandscapeToolTargetType InTargetType, const FLandscapeInfoLayerSettings& InLayerSettings, bool bInIsLayerReferencedByMaterial)
-		: TargetLayerDisplayName(InTargetLayerDisplayName)
-		, TargetType(InTargetType)
-		, LandscapeInfo(InLayerSettings.Owner->GetLandscapeInfo())
-		, LayerInfoObj(InLayerSettings.LayerInfoObj)
-		, LayerName(InLayerSettings.LayerName)
-		, Owner(InLayerSettings.Owner)
-		, ThumbnailMIC(InLayerSettings.ThumbnailMIC)
-		, DebugColorChannel(InLayerSettings.DebugColorChannel)
-		, bIsLayerReferencedByMaterial(bInIsLayerReferencedByMaterial)
-	{
-	}
+	FLandscapeTargetListInfo(FText InTargetLayerDisplayName, ELandscapeToolTargetType InTargetType, const FLandscapeInfoLayerSettings& InLayerSettings, bool bInIsLayerReferencedByMaterial);
 
 	FLandscapeTargetListInfo(FText InTargetLayerDisplayName, ELandscapeToolTargetType InTargetType, ULandscapeInfo* InLandscapeInfo, bool bInIsLayerReferencedByMaterial)
 		: TargetLayerDisplayName(InTargetLayerDisplayName)

@@ -9,6 +9,7 @@
 #include "Engine/Blueprint.h" // For gathering CDO info from a BP
 #include "Engine/SCS_Node.h" // For gathering CDO info from a BP
 #include "Engine/SimpleConstructionScript.h" // For gathering CDO info from a BP
+#include "MoveLibrary/TrajectorySampleInfo.h"
 
 #include "MovementUtils.generated.h"
 
@@ -22,33 +23,6 @@ namespace UE::MoverUtils
 	MOVER_API extern const double SMALL_MOVE_DISTANCE;
 	MOVER_API extern const double VERTICAL_SLOPE_NORMAL_MAX_DOT;
 }
-
-/** Encapsulates detailed trajectory sample info, from a move that has already occurred or one projected into the future */
-USTRUCT(BlueprintType)
-struct FTrajectorySampleInfo
-{
-	GENERATED_BODY()
-
-	// Position and orientation (world space)
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
-	FTransform Transform;
-
-	// Velocity at the time of this sample (world space, units/sec)
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
-	FVector LinearVelocity = FVector::ZeroVector;
-
-	// Acceleration at the time of this sample (world space, units/sec^2)
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
-	FVector InstantaneousAcceleration = FVector::ZeroVector;
-
-	// Rotational velocity (world space, degrees/sec)
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
-	FRotator AngularVelocity = FRotator::ZeroRotator;
-
-	// Time stamp of this sample, in server simulation time
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
-	double SimTimeMs = 0.0f;
-};
 
 // Input parameters for compute velocity function
 USTRUCT(BlueprintType)

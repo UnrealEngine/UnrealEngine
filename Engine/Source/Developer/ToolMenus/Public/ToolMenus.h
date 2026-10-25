@@ -109,15 +109,7 @@ public:
 	static UE_API UToolMenus* Get();
 
 	/** Try to get UToolMenus without forcing ToolMenus module to load. */
-	static inline UToolMenus* TryGet()
-	{
-		if (IToolMenusModule::IsAvailable())
-		{
-			return Get();
-		}
-
-		return nullptr;
-	}
+	UE_API static UToolMenus* TryGet();
 
 	/** Unregister everything associated with the given owner without forcing ToolMenus module to load. */
 	static inline void UnregisterOwner(FToolMenuOwner Owner)

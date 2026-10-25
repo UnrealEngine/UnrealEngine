@@ -259,7 +259,7 @@ namespace Chaos
 		
 		/**/
 		FEventManager* GetEventManager() { return MEventManager.Get(); }
-		virtual void FlipEventManagerBuffer() { MEventManager->FlipBuffersIfRequired(); }
+		CHAOS_API virtual void FlipEventManagerBuffer();
 
 		/**/
 		FSolverEventFilters* GetEventFilters() { return MSolverEventFilters.Get(); }

@@ -8,6 +8,7 @@
 #include "Algo/Sort.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialInstanceConstant.h"
 #include "SceneView.h"
 #include "Elements/Framework/EngineElementsLibrary.h"
 #include "Engine/Texture2D.h"
@@ -75,6 +76,19 @@
 #define LOCTEXT_NAMESPACE "Landscape"
 
 DEFINE_LOG_CATEGORY(LogLandscapeEdMode);
+
+FLandscapeTargetListInfo::FLandscapeTargetListInfo(FText InTargetLayerDisplayName, ELandscapeToolTargetType InTargetType, const FLandscapeInfoLayerSettings& InLayerSettings, bool bInIsLayerReferencedByMaterial)
+	: TargetLayerDisplayName(InTargetLayerDisplayName)
+	, TargetType(InTargetType)
+	, LandscapeInfo(InLayerSettings.Owner->GetLandscapeInfo())
+	, LayerInfoObj(InLayerSettings.LayerInfoObj)
+	, LayerName(InLayerSettings.LayerName)
+	, Owner(InLayerSettings.Owner)
+	, ThumbnailMIC(InLayerSettings.ThumbnailMIC)
+	, DebugColorChannel(InLayerSettings.DebugColorChannel)
+	, bIsLayerReferencedByMaterial(bInIsLayerReferencedByMaterial)
+{
+}
 
 void FLandscapeTool::SetEditRenderType()
 {

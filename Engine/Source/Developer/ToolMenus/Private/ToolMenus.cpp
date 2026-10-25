@@ -519,6 +519,16 @@ UToolMenus* UToolMenus::Get()
 	return Singleton;
 }
 
+UToolMenus* UToolMenus::TryGet()
+{
+	if (IToolMenusModule::IsAvailable())
+	{
+		return Get();
+	}
+
+	return nullptr;
+}
+
 void UToolMenus::BeginDestroy()
 {
 	if (Singleton == this)

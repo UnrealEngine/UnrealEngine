@@ -77,6 +77,11 @@ static TAutoConsoleVariable<bool> CVarFxCascadeUseVelocityForMotionBlur(
 	Helper functions.
 -----------------------------------------------------------------------------*/
 
+int32 FParticleRandomSeedInfo::GetInstancePayloadSize() const
+{
+	return ((RandomSeeds.Num() > 0) ? sizeof(FParticleRandomSeedInstancePayload) : 0);
+}
+
 /*-----------------------------------------------------------------------------
 	UParticleModule implementation.
 -----------------------------------------------------------------------------*/

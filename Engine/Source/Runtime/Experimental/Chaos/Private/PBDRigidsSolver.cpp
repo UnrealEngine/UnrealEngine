@@ -3759,5 +3759,10 @@ TRACE_COUNTER_SET(ChaosTraceCounter_##Name, Value)
 		GetPerSolverField().FieldForcesUpdateCallback(this);
 	}
 
+	void FPBDRigidsSolver::FlipEventManagerBuffer()
+	{
+		MEventManager->FlipBuffersIfRequired();
+	}
+
 }; // namespace Chaos
 

@@ -9,6 +9,8 @@
 #include "ParticleHelper.h"
 #include "ParticleModule.generated.h"
 
+class FPrimitiveDrawInterface;
+class FSceneView;
 class UDistribution;
 class UDistributionFloat;
 class UDistributionVector;
@@ -16,9 +18,12 @@ class UInterpCurveEdSetup;
 class UParticleEmitter;
 class UParticleLODLevel;
 class UParticleModuleTypeDataBase;
+class UParticleSystem;
 class UParticleSystemComponent;
+struct FBaseParticle;
 struct FCurveEdEntry;
 struct FParticleEmitterInstance;
+struct FParticleRandomSeedInstancePayload;
 
 /** ModuleType
  *	Indicates the kind of emitter the module can be applied to.
@@ -137,10 +142,7 @@ struct FParticleRandomSeedInfo
 		, bRandomlySelectSeedArray(false)
 		{
 		}
-		inline int32 GetInstancePayloadSize() const
-		{
-			return ((RandomSeeds.Num() > 0) ? sizeof(FParticleRandomSeedInstancePayload) : 0);
-		}
+		CASCADERUNTIME_API int32 GetInstancePayloadSize() const;
 	
 };
 
