@@ -22,6 +22,7 @@
 #include "PhysicsProxy/ClusterUnionPhysicsProxy.h"
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 #include "PhysicsProxy/GeometryCollectionPhysicsProxy.h"
+#include "Physics/GenericPhysicsInterface.h"
 
 int32 GetItemIndex(const FOverlapResult& InResult)
 {
@@ -934,6 +935,66 @@ bool ConvertOverlapResults(int32 NumOverlaps, FHitOverlap* OverlapResults, const
 bool ConvertOverlapResults(int32 NumOverlaps, ChaosInterface::FPTOverlapHit* OverlapResults, const Chaos::Filter::FQueryFilterData& QueryFilter, TArray<FOverlapResult>& OutOverlaps)
 {
 	return ConvertOverlapResultsImp(NumOverlaps, OverlapResults, QueryFilter, OutOverlaps);
+}
+
+/** The physics object owning a physics thread particle; welded shapes already live on the parent particle. */
+static Chaos::FPhysicsObjectHandle GetPTPhysicsObject(const Chaos::FGeometryParticleHandle& Particle)
+{
+	const IPhysicsProxyBase* Proxy = Particle.PhysicsProxy();
+	if (Proxy == nullptr)
+	{
+		return nullptr;
+	}
+
+	switch (Proxy->GetType())
+	{
+	case EPhysicsProxyType::SingleParticleProxy:
+		return static_cast<const Chaos::FSingleParticlePhysicsProxy*>(Proxy)->GetPhysicsObject();
+	case EPhysicsProxyType::ClusterUnionProxy:
+		return static_cast<const Chaos::FClusterUnionPhysicsProxy*>(Proxy)->GetPhysicsObjectHandle();
+	case EPhysicsProxyType::GeometryCollectionType:
+	{
+		// Geometry collection hits resolve to the collection's initial root.
+		const FGeometryCollectionPhysicsProxy* GeometryCollectionProxy = static_cast<const FGeometryCollectionPhysicsProxy*>(Proxy);
+		return GeometryCollectionProxy->GetPhysicsObjectByIndex(GeometryCollectionProxy->GetSimParameters().InitialRootIndex);
+	}
+	default:
+		return nullptr;
+	}
+}
+
+bool ConvertOverlapResults(int32 NumOverlaps, ChaosInterface::FPTOverlapHit* OverlapResults, const Chaos::Filter::FQueryFilterData& QueryFilter, TArray<Chaos::Private::FPhysicsObjectOverlap>& OutOverlaps)
+{
+	SCOPE_CYCLE_COUNTER(STAT_CollisionConvertOverlap);
+
+	OutOverlaps.Reserve(OutOverlaps.Num() + NumOverlaps);
+	bool bBlockingFound = false;
+	for (int32 Index = 0; Index < NumOverlaps; ++Index)
+	{
+		const Chaos::FGeometryParticleHandle* Particle = ChaosInterface::GetActor(OverlapResults[Index]);
+		const FPhysicsShape* Shape = ChaosInterface::GetShape(OverlapResults[Index]);
+		Chaos::FPhysicsObjectHandle PhysicsObject = Particle ? GetPTPhysicsObject(*Particle) : nullptr;
+		if (PhysicsObject == nullptr || Shape == nullptr)
+		{
+			continue;
+		}
+
+		// Counted after the skip above, so the return value only reflects entries in OutOverlaps.
+		const bool bBlock = IsBlocking(*Shape, QueryFilter);
+		bBlockingFound |= bBlock;
+
+		// A body can overlap with several shapes; keep one entry per object and let any blocking shape win.
+		if (Chaos::Private::FPhysicsObjectOverlap* Existing = OutOverlaps.FindByPredicate([PhysicsObject](const Chaos::Private::FPhysicsObjectOverlap& Overlap) { return Overlap.PhysicsObject == PhysicsObject; }))
+		{
+			Existing->bBlockingHit |= bBlock;
+		}
+		else
+		{
+			OutOverlaps.Add({ PhysicsObject, bBlock });
+		}
+	}
+
+	return bBlockingFound;
 }
 
 FHitResult ConvertOverlapToHitResult(const FOverlapResult& Overlap)

@@ -20,6 +20,7 @@
 #include "ChaosModularVehicle/ModularVehicleDebug.h"
 #include "Components/PrimitiveComponent.h"
 #include "Engine/OverlapResult.h"
+#include "Physics/GenericPhysicsInterface.h"
 #include "Runtime/Experimental/Chaos/Private/Chaos/PhysicsObjectInternal.h"
 
 #include "AutoRTFM.h"
@@ -45,6 +46,9 @@ FAutoConsoleVariableRef CVarModularVehicleIgnoreQueryOnlyShapesForSuspension(TEX
 
 bool bModularVehicle_OutputData_Reuse = true;
 FAutoConsoleVariableRef CVarModularVehicleOutputDataReuse(TEXT("p.ModularVehicle.OutputData.Reuse"), bModularVehicle_OutputData_Reuse, TEXT("Refill the physics thread output data of an earlier step instead of allocating new output data on every step. Applies only to output data types that support reuse."));
+
+bool bModularVehicle_SuspensionPhysicsObjectOverlap = false;
+FAutoConsoleVariableRef CVarModularVehicleSuspensionPhysicsObjectOverlap(TEXT("p.ModularVehicle.SuspensionPhysicsObjectOverlap"), bModularVehicle_SuspensionPhysicsObjectOverlap, TEXT("Find suspension ground candidates with the physics thread overlap that returns physics objects, skipping the FOverlapResult conversion and its game thread reads."));
 
 namespace ModularVehicleOutputReuse
 {
@@ -486,36 +490,53 @@ void FModularVehicleSimulation::PerformAdditionalSimWork(float DeltaSeconds, UWo
 		TraceParams.bSkipNarrowPhase = true;
 		TraceParams.bTraceComplex = true;
 		
-		TArray<FOverlapResult> Overlaps;
+		TArray<FConstPhysicsObjectHandle, TInlineAllocator<8>> BlockingPhysicsObjects;
 		bool bHasOverlap = false;
 		if (InWorld && Box.IsValid && !Box.ContainsNaN() && Box.GetSize().Length() > 0)
 		{
 			FCollisionShape Shape = FCollisionShape::MakeBox(Box.GetExtent());
 			// Note: Make sure to query PT explicitly.
-			bHasOverlap = Chaos::Private::FGenericPhysicsInterface_Internal::GeomOverlapMulti(
-				InWorld,
-				Shape,
-				Box.GetCenter(),
-				FQuat::Identity,
-				Overlaps,
-				SpringCollisionChannel,
-				TraceParams,
-				ResponseParams,
-				FCollisionObjectQueryParams::DefaultObjectQueryParam);
-		}
-
-		TArray<FConstPhysicsObjectHandle> BlockingPhysicsObjects;
-		TArray<FOverlapResult> BlockingOverlaps;
-		if(bHasOverlap)
-		{
-			for(FOverlapResult& Overlap : Overlaps)
+			if (bModularVehicle_SuspensionPhysicsObjectOverlap)
 			{
-				if (Overlap.PhysicsObject && Overlap.bBlockingHit)
+				TArray<Chaos::Private::FPhysicsObjectOverlap> Overlaps;
+				bHasOverlap = Chaos::Private::FGenericPhysicsInterface_Internal::GeomOverlapMultiPhysicsObjects(
+					InWorld,
+					Shape,
+					Box.GetCenter(),
+					FQuat::Identity,
+					Overlaps,
+					SpringCollisionChannel,
+					TraceParams,
+					ResponseParams,
+					FCollisionObjectQueryParams::DefaultObjectQueryParam);
+
+				for (const Chaos::Private::FPhysicsObjectOverlap& Overlap : Overlaps)
 				{
-					if (TThreadParticle<EThreadContext::Internal>* Part = Overlap.PhysicsObject->GetParticle<EThreadContext::Internal>())
+					if (Overlap.bBlockingHit && Overlap.PhysicsObject->GetParticle<EThreadContext::Internal>())
 					{
 						BlockingPhysicsObjects.Add(Overlap.PhysicsObject);
-						BlockingOverlaps.Add(Overlap);
+					}
+				}
+			}
+			else
+			{
+				TArray<FOverlapResult> Overlaps;
+				bHasOverlap = Chaos::Private::FGenericPhysicsInterface_Internal::GeomOverlapMulti(
+					InWorld,
+					Shape,
+					Box.GetCenter(),
+					FQuat::Identity,
+					Overlaps,
+					SpringCollisionChannel,
+					TraceParams,
+					ResponseParams,
+					FCollisionObjectQueryParams::DefaultObjectQueryParam);
+
+				for (const FOverlapResult& Overlap : Overlaps)
+				{
+					if (Overlap.PhysicsObject && Overlap.bBlockingHit && Overlap.PhysicsObject->GetParticle<EThreadContext::Internal>())
+					{
+						BlockingPhysicsObjects.Add(Overlap.PhysicsObject);
 					}
 				}
 			}
@@ -652,8 +673,7 @@ void FModularVehicleSimulation::PerformAdditionalSimWork(float DeltaSeconds, UWo
 						}
 					}
 					
-					FOverlapResult ActualHitOverlapResult;
-					FConstPhysicsObjectHandle ActualHitObjectHandle;
+					FConstPhysicsObjectHandle ActualHitObjectHandle = nullptr;
 					bool bHasGroundInteraction = false;
 					Chaos::FPBDRigidParticleHandle* GroundInteractionParticle = nullptr;
 					if (bHasActualHit)
@@ -664,17 +684,15 @@ void FModularVehicleSimulation::PerformAdditionalSimWork(float DeltaSeconds, UWo
 						}
 						else
 						{
-							for (int32 Idx = 0; Idx < BlockingPhysicsObjects.Num(); ++Idx)
+							for (const FConstPhysicsObjectHandle BlockingObject : BlockingPhysicsObjects)
 							{
-							
-								if (HitResult.Actor->PhysicsProxy() == BlockingPhysicsObjects[Idx]->PhysicsProxy())
+								if (HitResult.Actor->PhysicsProxy() == BlockingObject->PhysicsProxy())
 								{
-									ActualHitOverlapResult = BlockingOverlaps[Idx];
-									ActualHitObjectHandle = BlockingPhysicsObjects[Idx];
+									ActualHitObjectHandle = BlockingObject;
 									break;
 								}
 							}
-							if (!ActualHitOverlapResult.bBlockingHit)
+							if (ActualHitObjectHandle == nullptr)
 							{
 								bHasActualHit = false;
 							}

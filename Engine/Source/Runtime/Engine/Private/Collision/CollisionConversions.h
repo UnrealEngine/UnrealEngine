@@ -9,6 +9,11 @@
 #include "PhysicsEngine/BodyInstance.h"
 #include "PhysicsPublic.h"
 
+namespace Chaos::Private
+{
+	struct UE_INTERNAL FPhysicsObjectOverlap;
+}
+
 enum class EConvertQueryResult
 {
 	Valid,
@@ -83,6 +88,9 @@ bool IsBlocking(const FPhysicsShape& PShape, const Chaos::Filter::FQueryFilterDa
  */
 bool ConvertOverlapResults(int32 NumOverlaps, FHitOverlap* POverlapResults, const Chaos::Filter::FQueryFilterData& QueryFilter, TArray<FOverlapResult>& OutOverlaps);
 bool ConvertOverlapResults(int32 NumOverlaps, ChaosInterface::FPTOverlapHit* POverlapResults, const Chaos::Filter::FQueryFilterData& QueryFilter, TArray<FOverlapResult>& OutOverlaps);
+
+/** Physics thread only: one entry per overlapping physics object, without reading game thread data. */
+bool ConvertOverlapResults(int32 NumOverlaps, ChaosInterface::FPTOverlapHit* POverlapResults, const Chaos::Filter::FQueryFilterData& QueryFilter, TArray<Chaos::Private::FPhysicsObjectOverlap>& OutOverlaps);
 
 /**
  * Converts an overlap result to a hit result.

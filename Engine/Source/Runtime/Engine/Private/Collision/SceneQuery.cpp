@@ -1096,8 +1096,8 @@ bool FGenericPhysicsInterface::GeomSweepMulti(const UWorld* World, const FPhysic
 
 using EQueryInfo = Chaos::EQueryInfo;
 
-template <typename OverlapHitType, EQueryInfo InfoType, typename CollisionAnalyzerType, typename AccelContainerType>
-bool GeomOverlapMultiImp(const UWorld* World, const FPhysicsGeometry& Geom, const CollisionAnalyzerType& CollisionAnalyzerShape, const FTransform& GeomPose, TArray<FOverlapResult>& OutOverlaps, ECollisionChannel TraceChannel, const struct FCollisionQueryParams& Params, const struct FCollisionResponseParams& ResponseParams, const struct FCollisionObjectQueryParams& ObjectParams, const AccelContainerType& AccelContainer)
+template <typename OverlapHitType, EQueryInfo InfoType, typename CollisionAnalyzerType, typename AccelContainerType, typename OverlapResultType>
+bool GeomOverlapMultiImp(const UWorld* World, const FPhysicsGeometry& Geom, const CollisionAnalyzerType& CollisionAnalyzerShape, const FTransform& GeomPose, TArray<OverlapResultType>& OutOverlaps, ECollisionChannel TraceChannel, const struct FCollisionQueryParams& Params, const struct FCollisionResponseParams& ResponseParams, const struct FCollisionObjectQueryParams& ObjectParams, const AccelContainerType& AccelContainer)
 {
 	using namespace ChaosInterface;
 
@@ -1239,12 +1239,15 @@ bool GeomOverlapMultiImp(const UWorld* World, const FPhysicsGeometry& Geom, cons
 	}
 
 #if ENABLE_COLLISION_ANALYZER
-	if (GCollisionAnalyzerIsRecording)
+	if constexpr (std::is_same_v<OverlapResultType, FOverlapResult>)
 	{
-		// Determine query mode ('single' doesn't really exist for overlaps)
-		ECAQueryMode::Type QueryMode = (InfoType == EQueryInfo::GatherAll) ? ECAQueryMode::Multi : ECAQueryMode::Test;
+		if (GCollisionAnalyzerIsRecording)
+		{
+			// Determine query mode ('single' doesn't really exist for overlaps)
+			ECAQueryMode::Type QueryMode = (InfoType == EQueryInfo::GatherAll) ? ECAQueryMode::Multi : ECAQueryMode::Test;
 
-		CAPTUREGEOMOVERLAP(World, CollisionAnalyzerShape, GeomPose, QueryMode, TraceChannel, Params, ResponseParams, ObjectParams, OutOverlaps);
+			CAPTUREGEOMOVERLAP(World, CollisionAnalyzerShape, GeomPose, QueryMode, TraceChannel, Params, ResponseParams, ObjectParams, OutOverlaps);
+		}
 	}
 #endif // ENABLE_COLLISION_ANALYZER
 
@@ -1414,7 +1417,8 @@ bool FGenericPhysicsInterface::GeomOverlapMulti(const UWorld* World, const FPhys
 
 namespace Chaos::Private
 {
-	bool FGenericPhysicsInterface_Internal::GeomOverlapMulti(const UWorld* World, const FCollisionShape& InGeom, const FVector& InPosition, const FQuat& InRotation, TArray<FOverlapResult>& OutOverlaps, ECollisionChannel TraceChannel, const FCollisionQueryParams& Params, const FCollisionResponseParams& ResponseParams, const FCollisionObjectQueryParams& ObjectParams)
+	template <typename OverlapResultType>
+	bool GeomOverlapMultiPT(const UWorld* World, const FCollisionShape& InGeom, const FVector& InPosition, const FQuat& InRotation, TArray<OverlapResultType>& OutOverlaps, ECollisionChannel TraceChannel, const FCollisionQueryParams& Params, const FCollisionResponseParams& ResponseParams, const FCollisionObjectQueryParams& ObjectParams)
 	{
 		SCOPE_CYCLE_COUNTER(STAT_Collision_SceneQueryTotal);
 		SCOPE_CYCLE_COUNTER(STAT_Collision_GeomOverlapMultiple_Internal);
@@ -1435,6 +1439,16 @@ namespace Chaos::Private
 
 		// Do an explicit PT query. The FPTOverlapHit type selects the internal solver structure inside LowLevelOverlap.
 		return GeomOverlapMultiImp<ChaosInterface::FPTOverlapHit, EQueryInfo::GatherAll>(World, Geom, CollisionAnalyzerShape, GeomTransform, OutOverlaps, TraceChannel, Params, ResponseParams, ObjectParams, FDefaultAccelContainer{});
+	}
+
+	bool FGenericPhysicsInterface_Internal::GeomOverlapMulti(const UWorld* World, const FCollisionShape& InGeom, const FVector& InPosition, const FQuat& InRotation, TArray<FOverlapResult>& OutOverlaps, ECollisionChannel TraceChannel, const FCollisionQueryParams& Params, const FCollisionResponseParams& ResponseParams, const FCollisionObjectQueryParams& ObjectParams)
+	{
+		return GeomOverlapMultiPT(World, InGeom, InPosition, InRotation, OutOverlaps, TraceChannel, Params, ResponseParams, ObjectParams);
+	}
+
+	bool FGenericPhysicsInterface_Internal::GeomOverlapMultiPhysicsObjects(const UWorld* World, const FCollisionShape& InGeom, const FVector& InPosition, const FQuat& InRotation, TArray<FPhysicsObjectOverlap>& OutOverlaps, ECollisionChannel TraceChannel, const FCollisionQueryParams& Params, const FCollisionResponseParams& ResponseParams, const FCollisionObjectQueryParams& ObjectParams)
+	{
+		return GeomOverlapMultiPT(World, InGeom, InPosition, InRotation, OutOverlaps, TraceChannel, Params, ResponseParams, ObjectParams);
 	}
 }
 

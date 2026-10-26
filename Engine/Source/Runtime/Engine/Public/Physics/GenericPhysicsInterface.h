@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Chaos/PhysicsObject.h"
 #include "Chaos/SpatialAccelerationFwd.h"
 #include "Engine/EngineTypes.h"
 #include "CollisionQueryParams.h"
@@ -107,6 +108,15 @@ ENGINE_API bool FGenericPhysicsInterface::GeomOverlapMulti(const UWorld* World, 
 
 namespace Chaos::Private
 {
+	/** One physics object found by FGenericPhysicsInterface_Internal::GeomOverlapMultiPhysicsObjects. */
+	struct UE_INTERNAL FPhysicsObjectOverlap
+	{
+		Chaos::FPhysicsObjectHandle PhysicsObject = nullptr;
+
+		/** True if any overlapping shape of this object blocks the query. */
+		bool bBlockingHit = false;
+	};
+
 	struct FGenericPhysicsInterface_Internal
 	{
 		/**
@@ -125,6 +135,14 @@ namespace Chaos::Private
 		*  Find overlapping shapes with a given shape, gathering all touching and blocking hits.
 		*/
 		UE_INTERNAL	static ENGINE_API bool GeomOverlapMulti(const UWorld* World, const FCollisionShape& InGeom, const FVector& InPosition, const FQuat& InRotation, TArray<FOverlapResult>& OutOverlaps, ECollisionChannel TraceChannel, const FCollisionQueryParams& Params, const FCollisionResponseParams& ResponseParams, const FCollisionObjectQueryParams& ObjectParams = FCollisionObjectQueryParams::DefaultObjectQueryParam);
+
+		/**
+		*  INTERNAL USE ONLY
+		*  Physics thread overlap query:
+		*  Same filtering as GeomOverlapMulti, but returns one entry per overlapping physics object and skips the
+		*  conversion to FOverlapResult, which reads game thread data. Returns true if any object blocks.
+		*/
+		UE_INTERNAL	static ENGINE_API bool GeomOverlapMultiPhysicsObjects(const UWorld* World, const FCollisionShape& InGeom, const FVector& InPosition, const FQuat& InRotation, TArray<FPhysicsObjectOverlap>& OutOverlaps, ECollisionChannel TraceChannel, const FCollisionQueryParams& Params, const FCollisionResponseParams& ResponseParams, const FCollisionObjectQueryParams& ObjectParams = FCollisionObjectQueryParams::DefaultObjectQueryParam);
 
 		/**
 		*  INTERNAL USE ONLY
