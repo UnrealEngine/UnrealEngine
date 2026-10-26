@@ -28,6 +28,10 @@ namespace UE::UAF
 		UPROPERTY(EditAnywhere, Category = Properties, meta = (ShowOnNode))
 		FBindableObject Asset;
 
+		// Initial position in seconds, driven via node timeline interface.
+		UPROPERTY(EditAnywhere, Category = Properties, meta = (Units = "s"))
+		FBindableFloat StartTime = 0.0f;
+
 		// Evaluation Frequency: should we select resolve the object binding once at creation time, or every frame.
 		UPROPERTY(EditAnywhere, Category = Properties)
 		EBlendStackEvaluationFrequency EvaluationFrequency = EBlendStackEvaluationFrequency::OnUpdate;
