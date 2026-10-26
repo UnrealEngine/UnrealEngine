@@ -871,15 +871,6 @@ namespace AmbientLightingVolumeDebug
 	// Scale applied to volumes that were culled never reached the GPU instance buffer.
 	static constexpr float DroppedVolumeColorScale = 0.25f;
 
-	/**
-	 * The proxy caches the packed priority (PackVolumeSortPriority stores MaxAbsVolumeSortPriority - Priority), which
-	 * inverts the ordering, so unpack back to the value authored on the component before displaying or coloring by it.
-	 */
-	static int32 GetAuthoredPriority(const FAmbientLightingVolumeSceneProxy* Proxy)
-	{
-		return FAmbientLightingVolumeRenderData::MaxAbsVolumeSortPriority - int32(Proxy->VolumeSortPriority);
-	}
-
 	/** Range of authored priorities across the scene's volumes.  False when the scene has none, leaving the outputs untouched. */
 	static bool GetScenePriorityRange(const FScene* Scene, int32& OutMinPriority, int32& OutMaxPriority)
 	{
@@ -892,7 +883,7 @@ namespace AmbientLightingVolumeDebug
 		OutMaxPriority = MIN_int32;
 		for (const FAmbientLightingVolumeSceneProxy* Proxy : Scene->AmbientLightingVolumes)
 		{
-			const int32 Priority = GetAuthoredPriority(Proxy);
+			const int32 Priority = Proxy->VolumeSortPriority;
 			OutMinPriority = FMath::Min(OutMinPriority, Priority);
 			OutMaxPriority = FMath::Max(OutMaxPriority, Priority);
 		}
@@ -931,7 +922,7 @@ static void DrawAmbientLightingVolumeDebugWireframes(const FScene* Scene, FViewI
 	{
 		FAmbientLightingVolumeSceneProxy* Proxy = Scene->AmbientLightingVolumes[VolumeIndex];
 
-		FLinearColor Color = AmbientLightingVolumeDebug::GetPriorityRampColor(AmbientLightingVolumeDebug::GetAuthoredPriority(Proxy), MinPriority, MaxPriority);
+		FLinearColor Color = AmbientLightingVolumeDebug::GetPriorityRampColor(Proxy->VolumeSortPriority, MinPriority, MaxPriority);
 		if (!SubmittedMask.IsValidIndex(VolumeIndex) || !SubmittedMask[VolumeIndex])
 		{
 			Color *= AmbientLightingVolumeDebug::DroppedVolumeColorScale;
@@ -1193,7 +1184,7 @@ static void CreateViewAmbientLightingVolumeBufferSRV(const FScene* Scene, FViewI
 		FAmbientLightingVolumeSortKey* SortKey	= &SortKeys[FinalCount];
 		SortKey->AmbientLightVolume.Index			= FinalCount;
 		SortKey->AmbientLightVolume.Distance		= 0;	// Filled up right before sorting according to a view
-		SortKey->AmbientLightVolume.Priority		= Proxy->VolumeSortPriority;
+		SortKey->AmbientLightVolume.Priority		= FAmbientLightingVolumeRenderData::MaxAbsVolumeSortPriority - Proxy->VolumeSortPriority; // Inverted so that the ascending sort puts the highest priority first
 
 		FinalCount++;
 	}
@@ -1207,7 +1198,7 @@ static void CreateViewAmbientLightingVolumeBufferSRV(const FScene* Scene, FViewI
 	// Shrink the array to only what is needed in order for the sort to correctly work on only what is needed.
 	SortKeys.SetNum(FinalCount, EAllowShrinking::No);
 
-	// 1. Sort all the volumes by priority then distance (analogous to FLocalFogVolumeSortKey sorting).
+	// 1. Sort all the volumes by priority then distance, highest priority and nearest first.
 	const FVector3f ViewTranslatedWorldPosition = FVector3f(View.ViewMatrices.GetTranslatedViewMatrix().GetOrigin());
 	for (uint32 i = 0; i < FinalCount; ++i)
 	{
@@ -1219,7 +1210,6 @@ static void CreateViewAmbientLightingVolumeBufferSRV(const FScene* Scene, FViewI
 
 	// We limit the instance count to the maximum of instance we can have per tile. Lower priority/back-most volumes are discarded first.
 	const uint32 AmbientLightingVolumeTileMaxInstanceCount = GetAmbientLightingVolumeTileMaxInstanceCount();
-	const uint32 DiscardedOffset = (uint32)FMath::Max(0, int32(FinalCount) - int32(AmbientLightingVolumeTileMaxInstanceCount));
 	FinalCount = FMath::Min(FinalCount, AmbientLightingVolumeTileMaxInstanceCount);
 
 	FBox3d TranslatedWorldAABB(EForceInit::ForceInit);
@@ -1229,7 +1219,7 @@ static void CreateViewAmbientLightingVolumeBufferSRV(const FScene* Scene, FViewI
 	FVector4f* TranslatedWorldCullingData = (FVector4f*)GraphBuilder.Alloc(sizeof(FVector4f) * FinalCount, 16);
 	for (uint32 i = 0; i < FinalCount; ++i)
 	{
-		const FAmbientLightingVolumeSortKey SortedKey = SortKeys[i + DiscardedOffset];
+		const FAmbientLightingVolumeSortKey SortedKey = SortKeys[i];
 		const int32 CompactedIndex = int32(SortedKey.AmbientLightVolume.Index);
 		InstanceData[i] = UnsortedInstanceData[CompactedIndex];
 

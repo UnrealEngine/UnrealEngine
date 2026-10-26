@@ -27,11 +27,6 @@ int32 FAmbientLightingVolumeRenderData::SanitizeVolumeSortPriority(int32 In)
 	return FMath::Clamp(In, -MaxAbsVolumeSortPriority, MaxAbsVolumeSortPriority);
 }
 
-uint8 FAmbientLightingVolumeRenderData::PackVolumeSortPriority(int32 In)
-{
-	return uint8(MaxAbsVolumeSortPriority - int8(SanitizeVolumeSortPriority(In)));
-}
-
 bool FAmbientLightingVolumeRenderData::IsValidVolumeShape(UAmbientLightingVolumeComponentShape In)
 {
 	return In == UAmbientLightingVolumeComponentShape::Box || In == UAmbientLightingVolumeComponentShape::Sphere;
@@ -65,7 +60,7 @@ FAmbientLightingVolumeRenderData FAmbientLightingVolumeRenderData::FromComponent
 	Data.SpecularTint					= SanitizeTint(Component.SpecularTint);
 	Data.SoftTransitionDistance			= SanitizeSoftTransitionDistance(Component.SoftTransitionDistance);
 	Data.VolumeShape					= static_cast<EAmbientLightingVolumeShape>(ComponentShape);
-	Data.VolumeSortPriority				= PackVolumeSortPriority(Component.VolumeSortPriority);
+	Data.VolumeSortPriority				= int8(SanitizeVolumeSortPriority(Component.VolumeSortPriority));
 	Data.bTintEnabled					= Component.bUseSkyLightingTint;
 	Data.BlendMode						= static_cast<EAmbientLightingVolumeBlendMode>(ComponentBlendMode);
 	return Data;

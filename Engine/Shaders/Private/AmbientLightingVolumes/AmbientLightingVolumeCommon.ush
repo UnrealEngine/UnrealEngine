@@ -343,9 +343,9 @@ FALVSample SampleAmbientLightingVolumesFromWorld(float3 TranslatedWorldPosition,
 		DebugALVCount = ALVCount;
 
 		// For each visible volume in the current world voxel
-		// The instance buffer is in ascending priority order, higher priority will be blended above the low priority volume.
+		// The instance buffer is in descending priority order, so walk it backwards to blend higher priority volumes above the low priority ones.
 		LOOP
-		for (int ALVIndex = 0; ALVIndex < ALVCount; ++ALVIndex)
+		for (int ALVIndex = int(ALVCount) - 1; ALVIndex >= 0; --ALVIndex)
 		{
 		#if BRUTEFORCE_ALV_SAMPLING
 			const uint InstanceIndex = ALVIndex;
@@ -378,10 +378,10 @@ FALVSample SampleAmbientLightingVolumesFromTile(float2 SVPos, float2 ViewRectMin
 		const uint ALVCount = ALVTileDataTex[uint3(ALVTilePos, 0)];
 
 		// For each visible volume in the current screen tile
-		// The instance buffer is in ascending priority order, higher priority will be blended above the low priority volume.
+		// The instance buffer is in descending priority order, so walk it backwards to blend higher priority volumes above the low priority ones.
 		LOOP
 
-		for (int ALVIndex = 0; ALVIndex < ALVCount; ++ALVIndex)
+		for (int ALVIndex = int(ALVCount) - 1; ALVIndex >= 0; --ALVIndex)
 		{
 			const uint InstanceIndex = ALVTileDataTex[uint3(ALVTilePos, 1 + uint(ALVIndex))];
 			ApplyAmbientLightingVolumeInstance(ALVSample, InstanceIndex, TranslatedWorldPosition);

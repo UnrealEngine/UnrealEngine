@@ -42,8 +42,8 @@ struct FAmbientLightingVolumeRenderData
 	float							SoftTransitionDistance	= MinSoftTransitionDistance;
 	EAmbientLightingVolumeShape		VolumeShape				= EAmbientLightingVolumeShape::Box;
 
-	/** Already packed into proxy space by PackVolumeSortPriority; not the component's [-127,127] value. */
-	uint8							VolumeSortPriority		= uint8(MaxAbsVolumeSortPriority);
+	/** The component's VolumeSortPriority, sanitized by SanitizeVolumeSortPriority. */
+	int8							VolumeSortPriority		= 0;
 
 	bool							bTintEnabled			= false;
 	EAmbientLightingVolumeBlendMode	BlendMode				= EAmbientLightingVolumeBlendMode::Multiply;
@@ -55,9 +55,6 @@ struct FAmbientLightingVolumeRenderData
 	static ENGINE_API int32 SanitizeVolumeSortPriority(int32 In);
 	static ENGINE_API bool IsValidVolumeShape(UAmbientLightingVolumeComponentShape In);
 	static ENGINE_API bool IsValidVolumeBlendMode(UAmbientLightingVolumeComponentBlendMode In);
-
-	/** Converts a component-space priority to the proxy's packed form.  Sanitizes first, so the int8 narrowing cannot wrap. */
-	static ENGINE_API uint8 PackVolumeSortPriority(int32 In);
 };
 
 /** Represents a UAmbientLightingVolumeComponent to the rendering thread, created game side from the component. */
@@ -91,7 +88,7 @@ public:
 	FLinearColor DiffuseTint;
 	FLinearColor SpecularTint;
 	uint8 BlendMode;
-	uint8 VolumeSortPriority;
+	int8 VolumeSortPriority;
 
 	/** Scene capture info */
 	bool bSceneCaptureContributesSpecular;

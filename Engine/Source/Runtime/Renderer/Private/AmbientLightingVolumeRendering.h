@@ -88,7 +88,7 @@ public:
 
 	FORCEINLINE bool operator<(FAmbientLightingVolumeSortKey B) const
 	{
-		return PackedData > B.PackedData;
+		return PackedData < B.PackedData;
 	}
 };
 
