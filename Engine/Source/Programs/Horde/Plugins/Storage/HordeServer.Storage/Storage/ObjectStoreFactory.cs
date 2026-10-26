@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Diagnostics.Metrics;
 using EpicGames.Core;
 using EpicGames.Horde.Storage;
 using EpicGames.Horde.Storage.ObjectStores;
@@ -18,15 +19,17 @@ namespace HordeServer.Storage
 		readonly IServerInfo _serverInfo;
 		readonly object _lockObject = new object();
 		IReadOnlyDictionary<IoHash, IObjectStore> _objectStores = new Dictionary<IoHash, IObjectStore>();
+		readonly ObjectStoreMetrics _metrics;
 		readonly ILogger _logger;
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public ObjectStoreFactory(IServiceProvider serviceProvider, IServerInfo serverInfo, ILogger<ObjectStoreFactory> logger)
+		public ObjectStoreFactory(IServiceProvider serviceProvider, IServerInfo serverInfo, Meter meter, ILogger<ObjectStoreFactory> logger)
 		{
 			_serviceProvider = serviceProvider;
 			_serverInfo = serverInfo;
+			_metrics = new ObjectStoreMetrics(meter);
 			_logger = logger;
 		}
 
@@ -62,7 +65,22 @@ namespace HordeServer.Storage
 		/// <returns>New storage backend instance</returns>
 		IObjectStore CreateObjectStoreInternal(BackendConfig config)
 		{
-			switch (config.Type ?? StorageBackendType.FileSystem)
+			StorageBackendType type = config.Type ?? StorageBackendType.FileSystem;
+			IObjectStore objectStore = CreateUninstrumentedObjectStore(type, config);
+
+			// In-memory stores are only used for testing, and callers rely on getting the concrete type back
+			if (type == StorageBackendType.Memory)
+			{
+				return objectStore;
+			}
+#pragma warning disable CA1308 // Metric tag values are lower case
+			return new InstrumentedObjectStore(objectStore, _metrics, type.ToString().ToLowerInvariant());
+#pragma warning restore CA1308
+		}
+
+		IObjectStore CreateUninstrumentedObjectStore(StorageBackendType type, BackendConfig config)
+		{
+			switch (type)
 			{
 				case StorageBackendType.FileSystem:
 					return _serviceProvider.GetRequiredService<FileObjectStoreFactory>().CreateStore(DirectoryReference.Combine(_serverInfo.DataDir, config.BaseDir ?? "Storage"));
