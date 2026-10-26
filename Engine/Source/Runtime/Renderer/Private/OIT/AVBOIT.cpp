@@ -368,9 +368,9 @@ IMPLEMENT_GLOBAL_SHADER(FAVBOITWarpBuildCS, "/Engine/Private/AVBOIT/AVBOITOccupa
 // A purely dynamic primitive's mesh batches are already gathered, so unlike static ones it can be filtered at material level.
 // Its translucency relevance is often conservative: e.g. FLineBatcherSceneProxy always reports translucency with HALF_WORLD_MAX
 // bounds, yet its lines and points are PDI simple elements that never reach the extinction pass.
-static bool HasAnyDynamicExtinctionMesh(const FViewInfo& View, int32 PrimitiveIndex)
+static bool HasAnyDynamicExtinctionMesh(const FViewInfo& View, SceneData::FPrimitiveId ScenePrimitiveId)
 {
-	const FInt32Range Range = View.GetDynamicMeshElementRange(PrimitiveIndex);
+	const FInt32Range Range = View.GetDynamicMeshElementRange(ScenePrimitiveId);
 	for (int32 ElementIndex = Range.GetLowerBoundValue(); ElementIndex < Range.GetUpperBoundValue(); ++ElementIndex)
 	{
 		if (!View.DynamicMeshElementsPassRelevance[ElementIndex].Get(EMeshPass::AVBOITExtinction))
@@ -450,7 +450,7 @@ void InitViewResources(FRDGBuilder& GraphBuilder, const FScene* Scene, FViewInfo
 			continue;
 		}
 
-		if (!bIsNanite && Relevance.bDynamicRelevance && !Relevance.bStaticRelevance && !HasAnyDynamicExtinctionMesh(View, PrimitiveIndex))
+		if (!bIsNanite && Relevance.bDynamicRelevance && !Relevance.bStaticRelevance && !HasAnyDynamicExtinctionMesh(View, ScenePrimitiveId))
 		{
 			continue;
 		}
