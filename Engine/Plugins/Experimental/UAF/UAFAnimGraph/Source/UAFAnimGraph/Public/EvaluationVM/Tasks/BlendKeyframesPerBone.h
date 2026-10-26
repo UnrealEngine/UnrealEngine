@@ -114,10 +114,10 @@ struct FAnimNextBlendKeyframePerBoneWithScaleTask : public FAnimNextBlendAddKeyf
 	UE_API virtual void Execute(UE::UAF::FEvaluationVM& VM) const override;
 
 private:
-	const UUAFSkeletonBlendMask::FSkeletonBoneWeightArray* BoneMaskWeights;
-	const UUAFSkeletonBlendMask::FSkeletonCurveWeightArray* CurveMaskWeights;
-	const UUAFSkeletonBlendMask::FSkeletonAttributeWeightArray* AttributeMaskWeights;
-	
+	const UUAFSkeletonBlendMask::FSkeletonBoneWeightArray* BoneMaskWeights = nullptr;
+	const UUAFSkeletonBlendMask::FSkeletonCurveWeightArray* CurveMaskWeights = nullptr;
+	const UUAFSkeletonBlendMask::FSkeletonAttributeWeightArray* AttributeMaskWeights = nullptr;
+
 	const USkeleton* SourceSkeleton = nullptr;
 };
 

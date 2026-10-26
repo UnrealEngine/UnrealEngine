@@ -287,8 +287,8 @@ namespace UE::UAF
 		const uint32 NumberOfTypes = UniqueTypes.Num();
 		for (uint32 TypeIndex = 0; TypeIndex < NumberOfTypes; ++TypeIndex)
 		{
-			const TArray<Anim::FAttributeId>& Keys = Input.GetKeys(TypeIndex);
-			const auto& Values = Input.GetValues(TypeIndex);
+			const TConstArrayView<Anim::FAttributeId> Keys = Input.GetIdentifiers(TypeIndex);
+			const TConstArrayView<Anim::FAttributeReference> Values = Input.GetValuesView(TypeIndex);
 			UScriptStruct* Type = UniqueTypes[TypeIndex].Get();
 
 			if (FBoundValueMap* BoundValues = Output.GetBoundValueMaps().Find(FAttributeMappingKey::MakeFromTo(Type)))

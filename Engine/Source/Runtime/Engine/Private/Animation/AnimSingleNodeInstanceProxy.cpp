@@ -542,6 +542,7 @@ void FAnimNode_SingleNode::Evaluate_AnyThread(FPoseContext& Output)
 						}
 
 						// once we get it, we have to blend by weight
+						Output.CustomAttributes.Empty();
 						FAnimationPoseData AnimationPoseData = { Output.Pose, Output.Curve, Output.CustomAttributes };
 
 						const FAnimationPoseData SourceAnimationPoseData(LocalSourcePose);

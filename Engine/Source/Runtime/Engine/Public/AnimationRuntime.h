@@ -210,16 +210,20 @@ public:
 	* The blend is done by taking a weighted sum of each atom, and re-normalizing the quaternion part at the end, not using SLERP.
 	* This allows n-way blends, and makes the code much faster, though the angular velocity will not be constant across the blend.
 	*
-	* @param	ResultPose		Output pose of relative bone transforms.
+	* @param	SourcePoses				Compact poses to blend
+	* @param	SourceCurves			Blended curves to blend
+	* @param	SourceAttributes		Attribute containers (ptrs) to blend
+	* @param	SourceWeights			Blend weight for each entry in SourceArrays
+	* @param	OutAnimationPoseData	Output pose data (bones, curves and attributes)
 	*/
-	UE_DEPRECATED(4.26, "Use BlendPosesTogether with other signature")
 	static ENGINE_API void BlendPosesTogether(
-		TArrayView<const FCompactPose> SourcePoses,
-		TArrayView<const FBlendedCurve> SourceCurves,
-		TArrayView<const float> SourceWeights,
-		/*out*/ FCompactPose& ResultPose, 
-		/*out*/ FBlendedCurve& ResultCurve);
+		TConstArrayView<FCompactPose> SourcePoses,
+		TConstArrayView<FBlendedCurve> SourceCurves,
+		TConstArrayView<const UE::Anim::FStackAttributeContainer*> SourceAttributes,
+		TConstArrayView<float> SourceWeights,
+		FAnimationPoseData& OutAnimationPoseData);
 
+	UE_DEPRECATED(6.0, "Use BlendPosesTogether with other signature")
 	static ENGINE_API void BlendPosesTogether(
 		TArrayView<const FCompactPose> SourcePoses,
 		TArrayView<const FBlendedCurve> SourceCurves,
@@ -236,17 +240,23 @@ public:
 	*
 	* SourceWeightsIndices is used to index SourceWeights, to prevent caller having to supply an ordered weights array 
 	*
-	* @param	ResultPose		Output pose of relative bone transforms.
+	* @param	SourcePoses				Compact poses to blend
+	* @param	SourceCurves			Blended curves to blend
+	* @param	SourceAttributes		Attribute containers (ptrs) to blend
+	* @param	SourceWeights			Blend weights for entries in SourceArrays
+	* @param	SourceWeightsIndices	Remapping indices for indexing into SourceWeights
+	* @param	OutAnimationPoseData	Output pose data (bones, curves and attributes)
 	*/
-	UE_DEPRECATED(4.26, "Use BlendPosesTogether with other signature")
 	static ENGINE_API void BlendPosesTogether(
-		TArrayView<const FCompactPose> SourcePoses,
-		TArrayView<const FBlendedCurve> SourceCurves,
-		TArrayView<const float> SourceWeights,
-		TArrayView<const int32> SourceWeightsIndices,
-		/*out*/ FCompactPose& ResultPose,
-		/*out*/ FBlendedCurve& ResultCurve);
+		TConstArrayView<FCompactPose> SourcePoses,
+		TConstArrayView<FBlendedCurve> SourceCurves,
+		TConstArrayView<const UE::Anim::FStackAttributeContainer*> SourceAttributes,
+		TConstArrayView<float> SourceWeights,
+		TConstArrayView<int32> SourceWeightsIndices,
+		/*out*/ FAnimationPoseData& OutAnimationPoseData
+		);
 
+	UE_DEPRECATED(6.0, "Use BlendPosesTogether with other signature")
 	static ENGINE_API void BlendPosesTogether(
 		TArrayView<const FCompactPose> SourcePoses,
 		TArrayView<const FBlendedCurve> SourceCurves,
@@ -263,22 +273,18 @@ public:
 	* The blend is done by taking a weighted sum of each atom, and re-normalizing the quaternion part at the end, not using SLERP.
 	* This allows n-way blends, and makes the code much faster, though the angular velocity will not be constant across the blend.
 	*
-	* @param	ResultPose		Output pose of relative bone transforms.
+	* @param	SourcePoses				Compact poses (ptrs) to blend
+	* @param	SourceCurves			Blended curves (ptrs) to blend
+	* @param	SourceAttributes		Attribute containers (ptrs) to blend
+	* @param	SourceWeights			Blend weights for entries in SourceArrays
+	* @param	OutAnimationPoseData	Output pose data (bones, curves and attributes)
 	*/
-	UE_DEPRECATED(4.26, "Use BlendPosesTogetherIndirect with other signature")
 	static ENGINE_API void BlendPosesTogetherIndirect(
 		TArrayView<const FCompactPose* const> SourcePoses,
 		TArrayView<const FBlendedCurve* const> SourceCurves,
+		TConstArrayView<const UE::Anim::FStackAttributeContainer*> SourceAttributes,
 		TArrayView<const float> SourceWeights,
-		/*out*/ FCompactPose& ResultPose,
-		/*out*/ FBlendedCurve& ResultCurve);
-
-	static ENGINE_API void BlendPosesTogetherIndirect(
-		TArrayView<const FCompactPose* const> SourcePoses,
-		TArrayView<const FBlendedCurve* const> SourceCurves,
-		TArrayView<const UE::Anim::FStackAttributeContainer* const> SourceAttributes,
-		TArrayView<const float> SourceWeights,
-		FAnimationPoseData& OutPoseData);
+		FAnimationPoseData& OutAnimationPoseData);
 
 	/**
 	* Blends together two poses.
@@ -286,17 +292,11 @@ public:
 	*
 	* The blend is done by taking a weighted sum of each atom, and re-normalizing the quaternion part at the end, not using SLERP.
 	*
-	* @param	ResultPose		Output pose of relative bone transforms.
+	* @param	SourcePoseOneData		Source Animation Pose Data
+	* @param	SourcePoseTwoData		Target Animation Pose Data
+	* @param	WeightOfPoseOne			Blend weight of PoseOne 
+	* @param	OutAnimationPoseData	Output pose data (bones, curves and attributes)
 	*/
-	UE_DEPRECATED(4.26, "Use BlendTwoPosesTogether with other signature")
-	static ENGINE_API void BlendTwoPosesTogether(
-		const FCompactPose& SourcePose1,
-		const FCompactPose& SourcePose2,
-		const FBlendedCurve& SourceCurve1,
-		const FBlendedCurve& SourceCurve2,
-		const float WeightOfPose1,
-		/*out*/ FCompactPose& ResultPose,
-		/*out*/ FBlendedCurve& ResultCurve);
 			   
 	static ENGINE_API void BlendTwoPosesTogether(
 		const FAnimationPoseData& SourcePoseOneData,
@@ -316,33 +316,37 @@ public:
 
 	/**
 	* Blends together a set of poses, each with a given weight.
-	* This function is for BlendSpace per bone blending. BlendSampleDataCache contains the weight information
+	* This function is for BlendSpace per bone blending. WeightsOfSource2 contains the weight information
 	*
 	* This blends in local space
 	*
-	* @param	ResultPose		Output pose of relative bone transforms.
+	* @param	SourcePoseOneData		Source Animation Pose Data
+	* @param	SourcePoseTwoData		Target Animation Pose Data
+	* @param	WeightsOfSource2		Set of blend weights (expecting entry for each bone index in SourcePoseTwoData)
+	* @param	OutAnimationPoseData	Output pose data (bones, curves and attributes)
 	*/
-	UE_DEPRECATED(4.26, "Use BlendTwoPosesTogether with other signature")
-	static ENGINE_API void BlendTwoPosesTogetherPerBone(
-		const FCompactPose& SourcePose1,
-		const FCompactPose& SourcePose2,
-		const FBlendedCurve& SourceCurve1,
-		const FBlendedCurve& SourceCurve2,
-		const TArray<float>& WeightsOfSource2,
-		/*out*/ FCompactPose& ResultPose,
-		/*out*/ FBlendedCurve& ResultCurve);
-		
 	static ENGINE_API void BlendTwoPosesTogetherPerBone(
 		const FAnimationPoseData& SourcePoseOneData,
 		const FAnimationPoseData& SourcePoseTwoData,
 		const TArray<float>& WeightsOfSource2,
 		/*out*/ FAnimationPoseData& OutAnimationPoseData);
 
+	/**
+	* Blends together a set of poses, each with a given weight.
+	* This function is for BlendSpace per bone blending. BlendSampleDataCache contains the weight information
+	*
+	* This blends in local space
+	*
+	* @param	SourcePoseOneData		Source Compact Pose
+	* @param	SourcePoseTwoData		Target Compact Pose
+	* @param	WeightsOfSource2		Set of blend weights (expecting entry for each bone index in SourcePoseTwoData)
+	* @param	OutCompactPose			Output compact pose (bones only)
+	*/
 	static ENGINE_API void BlendTwoPosesTogetherPerBone(
 		const FCompactPose& SourcePoseOneData,
 		const FCompactPose& SourcePoseTwoData,
 		const TArray<float>& WeightsOfSource2,
-		/*out*/ FCompactPose& OutAnimationPoseData);
+		/*out*/ FCompactPose& OutCompactPose);
 		
 	/**
 	* Blends together a set of poses, each with a given weight.
@@ -350,17 +354,22 @@ public:
 	*
 	* This blends in local space
 	*
-	* @param	ResultPose		Output pose of relative bone transforms.
+	* @param	SourcePoses					Compact poses to blend
+	* @param	SourceCurves				Blended curves to blend
+	* @param	SourceAttributes			Attribute containers (ptrs) to blend
+	* @param	InterpolationIndexProvider	Provides mapping of bone indices to weights in BlendSampleDataCache
+	* @param	BlendSampleDataCache		Blend sample data used for weighting
+	* @param	OutAnimationPoseData		Output pose data (bones, curves and attributes)
 	*/
-	UE_DEPRECATED(4.26, "Use BlendPosesTogetherPerBone with other signature")
 	static ENGINE_API void BlendPosesTogetherPerBone(
-		TArrayView<const FCompactPose> SourcePoses,
-		TArrayView<const FBlendedCurve> SourceCurves,
+		TConstArrayView<FCompactPose> SourcePoses,
+		TConstArrayView<FBlendedCurve> SourceCurves,
+		TConstArrayView<const UE::Anim::FStackAttributeContainer*> SourceAttributes,
 		const IInterpolationIndexProvider* InterpolationIndexProvider,
-		TArrayView<const FBlendSampleData> BlendSampleDataCache,
-		/*out*/ FCompactPose& ResultPose,
-		/*out*/ FBlendedCurve& ResultCurve);
+		TConstArrayView<FBlendSampleData> BlendSampleDataCache,
+		/*out*/ FAnimationPoseData& OutAnimationPoseData);
 
+	UE_DEPRECATED(6.0, "Use BlendPosesTogetherPerBone with other signature")
 	static ENGINE_API void BlendPosesTogetherPerBone(
 		TArrayView<const FCompactPose> SourcePoses,
 		TArrayView<const FBlendedCurve> SourceCurves,
@@ -369,6 +378,32 @@ public:
 		TArrayView<const FBlendSampleData> BlendSampleDataCache,
 		/*out*/ FAnimationPoseData& OutAnimationPoseData);
 
+	/**
+	* Blends together a set of poses, each with a given weight.
+	* This function is for BlendSpace per bone blending. BlendSampleDataCache contains the weight information
+	*
+	* This blends in local space
+	*
+	* @param	SourcePoses					Compact poses to blend
+	* @param	SourceCurves				Blended curves to blend
+	* @param	SourceAttributes			Attribute containers (ptrs) to blend
+	* @param	InterpolationIndexProvider	Provides mapping of bone indices to weights in BlendSampleDataCache
+	* @param	BlendSampleDataCache		Blend sample data used for weighting
+	* @param	BlendSampleDataCacheIndices	Index remapping for BlendSampleDataCache
+	* @param	SkeletonRemapping			Remapping of source-to-target skeleton bone indices
+	* @param	OutAnimationPoseData		Output pose data (bones, curves and attributes)
+	*/
+	static ENGINE_API void BlendPosesTogetherPerBoneRemapped(
+		TConstArrayView<FCompactPose> SourcePoses, 
+		TConstArrayView<FBlendedCurve> SourceCurves, 
+		TConstArrayView<const UE::Anim::FStackAttributeContainer*> SourceAttributes, 
+		const IInterpolationIndexProvider* InterpolationIndexProvider,
+		TConstArrayView<FBlendSampleData> BlendSampleDataCache,
+		TConstArrayView<int32> BlendSampleDataCacheIndices, 
+		const FSkeletonRemapping& SkeletonRemapping,
+		/*out*/ FAnimationPoseData& OutAnimationPoseData);
+
+	UE_DEPRECATED(6.0, "Use BlendPosesTogetherPerBoneRemapped with other signature")
 	static ENGINE_API void BlendPosesTogetherPerBoneRemapped(
 		TArrayView<const FCompactPose> SourcePoses, 
 		TArrayView<const FBlendedCurve> SourceCurves, 
@@ -379,26 +414,29 @@ public:
 		const FSkeletonRemapping& SkeletonRemapping,
 		/*out*/ FAnimationPoseData& OutAnimationPoseData);
 
-
 	/**
 	* Blends together a set of poses, each with a given weight.
 	* This function is for BlendSpace per bone blending. BlendSampleDataCache contains the weight information 
 	* and is indexed using BlendSampleDataCacheIndices, to prevent caller having to supply an ordered array 
 	*
-	* This blends in local space
-	*
-	* @param	ResultPose		Output pose of relative bone transforms.
+	* @param	SourcePoses					Compact poses to blend
+	* @param	SourceCurves				Blended curves to blend
+	* @param	SourceAttributes			Attribute containers (ptrs) to blend
+	* @param	InterpolationIndexProvider	Provides mapping of bone indices to weights in BlendSampleDataCache
+	* @param	BlendSampleDataCache		Blend sample data used for weighting
+	* @param	BlendSampleDataCacheIndices	Index remapping for BlendSampleDataCache
+	* @param	OutAnimationPoseData		Output pose data (bones, curves and attributes)
 	*/
-	UE_DEPRECATED(4.26, "Use BlendPosesTogetherPerBone with other signature")
 	static ENGINE_API void BlendPosesTogetherPerBone(
-		TArrayView<const FCompactPose> SourcePoses,
-		TArrayView<const FBlendedCurve> SourceCurves,
+		TConstArrayView<FCompactPose> SourcePoses,
+		TConstArrayView<FBlendedCurve> SourceCurves,
+		TConstArrayView<const UE::Anim::FStackAttributeContainer*> SourceAttributes,
 		const IInterpolationIndexProvider* InterpolationIndexProvider,
-		TArrayView<const FBlendSampleData> BlendSampleDataCache,
-		TArrayView<const int32> BlendSampleDataCacheIndices,
-		/*out*/ FCompactPose& ResultPose,
-		/*out*/ FBlendedCurve& ResultCurve);
+		TConstArrayView<FBlendSampleData> BlendSampleDataCache,
+		TConstArrayView<int32> BlendSampleDataCacheIndices,
+		/*out*/ FAnimationPoseData& OutAnimationPoseData);
 
+	UE_DEPRECATED(6.0, "Use BlendPosesTogetherPerBone with other signature")
 	static ENGINE_API void BlendPosesTogetherPerBone(
 		TArrayView<const FCompactPose> SourcePoses,
 		TArrayView<const FBlendedCurve> SourceCurves,
@@ -410,38 +448,31 @@ public:
 
 	/**
 	* Blends together a set of local space (not mesh space) poses, each with a given weight.
-	* This function is for BlendSpace per bone blending. BlendSampleDataCache contains the
-	* weight information
-	*
-	* This blends the rotations in mesh space, so is performance intensive as it requires a
-	* conversion from joint rotations into mesh space, then the blend, then a conversion back.
-	*
-	* @param OutResultPose Output blended pose of relative bone transforms.
-	* @param OutResultCurve Output blended curves
-	*/
-	UE_DEPRECATED(4.26, "Use BlendPosesTogetherPerBone with other signature")
-	static ENGINE_API void BlendPosesTogetherPerBoneInMeshSpace(
-		TArrayView<FCompactPose>           SourcePoses,
-		TArrayView<const FBlendedCurve>    SourceCurves,
-		const UBlendSpace*                 BlendSpace,
-		TArrayView<const FBlendSampleData> BlendSampleDataCache,
-		FCompactPose&                      OutResultPose,
-		FBlendedCurve&                     OutResultCurve);
-
-	/**
-	* Blends together a set of local space (not mesh space) poses, each with a given weight.
 	* This function is for BlendSpace per bone blending. BlendSampleDataCache contains the 
 	* weight information
 	*
 	* This blends the rotations in mesh space, so is performance intensive as it requires a 
 	* conversion from joint rotations into mesh space, then the blend, then a conversion back.
 	*
-	* @param OutAnimationPoseData Output pose, curves and attributes.
+	* @param	SourcePoses					Compact poses to blend
+	* @param	SourceCurves				Blended curves to blend
+	* @param	SourceAttributes			Attribute containers (ptrs) to blend
+	* @param	BlendSampleDataCache		Blend sample data used for weighting
+	* @param	OutAnimationPoseData		Output pose data (bones, curves and attributes)
 	*/
 	static ENGINE_API void BlendPosesTogetherPerBoneInMeshSpace(
 		TArrayView<FCompactPose>                             SourcePoses,
+		TConstArrayView<FBlendedCurve>                      SourceCurves,
+		TConstArrayView<const UE::Anim::FStackAttributeContainer*> SourceAttributes,	
+		const UBlendSpace*                                   BlendSpace,
+		TConstArrayView<FBlendSampleData>                   BlendSampleDataCache,
+		FAnimationPoseData&                                  OutAnimationPoseData);
+
+	UE_DEPRECATED(6.0, "Use BlendPosesTogetherPerBoneInMeshSpace with other signature")
+	static ENGINE_API void BlendPosesTogetherPerBoneInMeshSpace(
+		TArrayView<FCompactPose>                             SourcePoses,
 		TArrayView<const FBlendedCurve>                      SourceCurves,
-		TArrayView<const UE::Anim::FStackAttributeContainer> SourceAttributes,	
+		TArrayView<const UE::Anim::FStackAttributeContainer> SourceAttributes,
 		const UBlendSpace*                                   BlendSpace,
 		TArrayView<const FBlendSampleData>                   BlendSampleDataCache,
 		FAnimationPoseData&                                  OutAnimationPoseData);
@@ -467,7 +498,30 @@ public:
 	* but it so much simplifies multiple purpose for this function instead of searching bonenames or
 	* having multiple bone names with multiple weights, and filtering through which one is correct one
 	* I assume all those things should be determined before coming here and this only cares about weights
+	*
+	* @param	BasePose					Base pose to blend from
+	* @param	BlendPoses					Compact poses to blend
+	* @param	BaseCurve					Base curve to blend from	
+	* @param	BlendCurves					BlendedCurves to blend
+	* @param	CustomAttributes			Base set of attributes to blend from	
+	* @param	BlendAttributes				Sets of attributes to blend
+	* @param	OutAnimationPoseData		Output pose data (bones, curves and attributes)
+	* @param	BlendFlags					Determines which space the bone blending is performed in see EBlendPosesPerBoneFilterFlags
+	* @param	CurveBlendOption			Determines how curves will be blended together see ECurveBlendOption
 	**/
+	static ENGINE_API void BlendPosesPerBoneFilter(
+		FCompactPose& BasePose,
+		const TConstArrayView<FCompactPose> BlendPoses,
+		FBlendedCurve& BaseCurve,
+		const TConstArrayView<FBlendedCurve> BlendedCurves,
+		UE::Anim::FStackAttributeContainer& BaseAttributes,
+		const TConstArrayView<const UE::Anim::FStackAttributeContainer*> BlendAttributes,
+		FAnimationPoseData& OutAnimationPoseData,
+		const TArrayView<FPerBoneBlendWeight> BoneBlendWeights,
+		EBlendPosesPerBoneFilterFlags BlendFlags,
+		enum ECurveBlendOption::Type CurveBlendOption);
+	
+	UE_DEPRECATED(6.0, "Please use the BlendPosesPerBoneFilter with different signature.")
 	static ENGINE_API void BlendPosesPerBoneFilter(
 		FCompactPose& BasePose,
 		const TConstArrayView<FCompactPose> BlendPoses,
@@ -534,9 +588,6 @@ public:
 	static ENGINE_API void ConvertMeshRotationPoseToLocalSpace(FCompactPose& Pose);
 
 	/** Accumulate Additive Pose based on AdditiveType*/
-	UE_DEPRECATED(4.26, "Use AccumulateAdditivePose with other signature")
-	static ENGINE_API void AccumulateAdditivePose(FCompactPose& BasePose, const FCompactPose& AdditivePose, FBlendedCurve& BaseCurve, const FBlendedCurve& AdditiveCurve, float Weight, enum EAdditiveAnimationType AdditiveType);
-	
 	static ENGINE_API void AccumulateAdditivePose(FAnimationPoseData& BaseAnimationPoseData, const FAnimationPoseData& AdditiveAnimationPoseData, float Weight, enum EAdditiveAnimationType AdditiveType);
 
 private:
@@ -552,15 +603,9 @@ private:
 public:
 
 	/** Accumulates weighted AdditivePose to BasePose. Rotations are NOT normalized. */
-	UE_DEPRECATED(4.26, "Use AccumulateAdditivePose with other signature")
-	static ENGINE_API void AccumulateLocalSpaceAdditivePose(FCompactPose& BasePose, const FCompactPose& AdditivePose, FBlendedCurve& BaseCurve, const FBlendedCurve& AdditiveCurve, float Weight);
-
 	static ENGINE_API void AccumulateLocalSpaceAdditivePose(FAnimationPoseData& BaseAnimationPoseData, const FAnimationPoseData& AdditiveAnimationPoseData, float Weight);
 
 	/** Accumulate a MeshSpaceRotation Additive pose to a local pose. Rotations are NOT normalized */
-	UE_DEPRECATED(4.26, "Use AccumulateAdditivePose with other signature")
-	static ENGINE_API void AccumulateMeshSpaceRotationAdditiveToLocalPose(FCompactPose& BasePose, const FCompactPose& MeshSpaceRotationAdditive, FBlendedCurve& BaseCurve, const FBlendedCurve& AdditiveCurve, float Weight);
-
 	static ENGINE_API void AccumulateMeshSpaceRotationAdditiveToLocalPose(FAnimationPoseData& BaseAnimationPoseData, const FAnimationPoseData& MeshSpaceRotationAdditiveAnimationPoseData, float Weight);
 
 	static ENGINE_API void AccumulateRootSpaceRotationAdditiveToLocalPose(FAnimationPoseData& BaseAnimationPoseData, const FAnimationPoseData& MeshSpaceRotationAdditiveAnimationPoseData, float Weight);

@@ -49,6 +49,7 @@ namespace UE
 		protected:
 			static ENGINE_API TArray<TWeakObjectPtr<const UScriptStruct>> RegisteredTypes;
 			static ENGINE_API TArray<TUniquePtr<IAttributeBlendOperator>> Operators;
+			static ENGINE_API TMap<TWeakObjectPtr<const UScriptStruct>, IAttributeBlendOperator*> OperatorMap;
 			static ENGINE_API TArray<TWeakObjectPtr<const UScriptStruct>> InterpolatableTypes;
 			static ENGINE_API FOnAttributeTypesChanged OnAttributeTypesChangedDelegate;
 
@@ -57,11 +58,14 @@ namespace UE
 
 			/** Unregisters a specific attribute type and deletes its associated blend operator */
 			static ENGINE_API void UnregisterType(const UScriptStruct* InScriptStruct);
-			
-		public:
-			UE_DEPRECATED(5.4, "This function is no longer used, the system will initialize built-in and user-defined types at the appropriate times")
-			static void LazyInitialize() {}
 
+			/** Verbose registration trace; reads the struct's own flags so it also serves Blueprint structs, which have no C++ struct ops */
+			static ENGINE_API void LogTypeRegistration(const UScriptStruct* InScriptStruct, bool bIsBlendable, bool bRequiresNormalization, bool bStepInterpolate, bool bCustomOperator);
+
+			/** Removal shared by both unregister paths; only the non-template path broadcasts the change, as its listeners expect Blueprint structs */
+			static ENGINE_API void RemoveRegisteredType(const UScriptStruct* InScriptStruct);
+
+		public:
 			static FOnAttributeTypesChanged& GetOnAttributeTypesChanged() { return OnAttributeTypesChangedDelegate; };
 			
 			/** Used for registering an attribute type for which TAttributeTypeTraits::WithCustomBlendOperator is set to true, use RegisterType() otherwise */
@@ -70,14 +74,21 @@ namespace UE
 			{
 				static_assert(TAttributeTypeTraits<AttributeType>::WithCustomBlendOperator, "Attribute type does not require a custom blend operation");
 				UScriptStruct* ScriptStruct = AttributeType::StaticStruct();
+				if (IsTypeRegistered(ScriptStruct))
+				{
+					return;
+				}
 
 				AttributeTypes::RegisteredTypes.Add(ScriptStruct);
-				AttributeTypes::Operators.Add(MakeUnique<OperatorType>(Forward<OperatorArgs>(args)...));
+				IAttributeBlendOperator* RawOp = AttributeTypes::Operators.Add_GetRef(MakeUnique<OperatorType>(Forward<OperatorArgs>(args)...)).Get();
+				AttributeTypes::OperatorMap.Add(ScriptStruct, RawOp);
 
 				if constexpr (!UE::Anim::TAttributeTypeTraits<AttributeType>::StepInterpolate)
 				{
 					AttributeTypes::InterpolatableTypes.Add(ScriptStruct);
 				}
+
+				LogTypeRegistration(ScriptStruct, TAttributeTypeTraits<AttributeType>::IsBlendable, TAttributeTypeTraits<AttributeType>::RequiresNormalization, TAttributeTypeTraits<AttributeType>::StepInterpolate, true);
 			}
 
 			/** Used for registering an attribute type for which TAttributeTypeTraits::WithCustomBlendOperator is set to false, use RegisterTypeWithOperator() otherwise */
@@ -87,6 +98,10 @@ namespace UE
 				static_assert(!TAttributeTypeTraits<AttributeType>::WithCustomBlendOperator, "Attribute type requires a custom blend operation");
 
 				UScriptStruct* ScriptStruct = AttributeType::StaticStruct();
+				if (IsTypeRegistered(ScriptStruct))
+				{
+					return;
+				}
 				AttributeTypes::RegisteredTypes.Add(ScriptStruct);
 				
 				if constexpr (UE::Anim::TAttributeTypeTraits<AttributeType>::IsBlendable)	
@@ -104,32 +119,26 @@ namespace UE
 					}
 				}
 
-				AttributeTypes::Operators.Add(MakeUnique<TAttributeBlendOperator<AttributeType>>());
+				LogTypeRegistration(ScriptStruct, TAttributeTypeTraits<AttributeType>::IsBlendable, TAttributeTypeTraits<AttributeType>::RequiresNormalization, TAttributeTypeTraits<AttributeType>::StepInterpolate, false);
+
+				IAttributeBlendOperator* RawOp = AttributeTypes::Operators.Add_GetRef(MakeUnique<TAttributeBlendOperator<AttributeType>>()).Get();
+				AttributeTypes::OperatorMap.Add(ScriptStruct, RawOp);
 			}
 
 			/** Unregisters a specific attribute type and deletes its associated blend operator */
 			template<typename AttributeType>
 			static void UnregisterType()
 			{
-				if (UObjectInitialized())
-				{
-					UScriptStruct* ScriptStruct = AttributeType::StaticStruct();
-					const int32 Index = AttributeTypes::RegisteredTypes.IndexOfByKey(ScriptStruct);
-					if (Index != INDEX_NONE)
-					{
-						AttributeTypes::RegisteredTypes.RemoveAtSwap(Index);
-						AttributeTypes::Operators.RemoveAtSwap(Index);
-					}
-				}
+				RemoveRegisteredType(AttributeType::StaticStruct());
 			}
 
 			/** Returns the blend operator for the provided type, asserts when the type is not registered */
 			static const IAttributeBlendOperator* GetTypeOperator(TWeakObjectPtr<const UScriptStruct> WeakStruct)
 			{
-				const int32 Index = AttributeTypes::RegisteredTypes.IndexOfByKey(WeakStruct);
 				ensure(WeakStruct.IsValid());
-				checkf(Index != INDEX_NONE, TEXT("Missing operator for attribute, type %s was not registered previously"), *WeakStruct->GetName());
-				return AttributeTypes::Operators[Index].Get();
+				IAttributeBlendOperator* const* Found = AttributeTypes::OperatorMap.Find(WeakStruct);
+				checkf(Found, TEXT("Missing operator for attribute, type %s was not registered previously"), *WeakStruct->GetName());
+				return *Found;
 			}
 
 			/** Returns whether or not the provided type can be interpolated, defaults to false when the type is not registered */

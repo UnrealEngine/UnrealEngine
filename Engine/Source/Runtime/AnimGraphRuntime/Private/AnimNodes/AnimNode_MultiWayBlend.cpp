@@ -155,14 +155,21 @@ void FAnimNode_MultiWayBlend::Evaluate_AnyThread(FPoseContext& Output)
 	if (SourcePosesAdded > 0)
 	{
 		// obtain views onto the ends of our stacks
-		TArrayView<FCompactPose> SourcePosesView = MakeArrayView(&SourcePoses[SourcePosesInitialNum], SourcePosesAdded);
-		TArrayView<FBlendedCurve> SourceCurvesView = MakeArrayView(&SourceCurves[SourcePosesInitialNum], SourcePosesAdded);
-		TArrayView<UE::Anim::FStackAttributeContainer> SourceAttributesView = MakeArrayView(&SourceAttributes[SourcePosesInitialNum], SourcePosesAdded);
-		TArrayView<float> SourceWeightsView = MakeArrayView(&SourceWeights[SourcePosesInitialNum], SourcePosesAdded);
+		TConstArrayView<FCompactPose> SourcePosesView = MakeArrayView(&SourcePoses[SourcePosesInitialNum], SourcePosesAdded);
+		TConstArrayView<FBlendedCurve> SourceCurvesView = MakeArrayView(&SourceCurves[SourcePosesInitialNum], SourcePosesAdded);
+		TConstArrayView<float> SourceWeightsView = MakeArrayView(&SourceWeights[SourcePosesInitialNum], SourcePosesAdded);
+
+		// Taken only once every input has been pushed: the scratch stacks are shared with reentrant evaluations, so any push can reallocate them
+		TArray<const UE::Anim::FStackAttributeContainer*, TInlineAllocator<8>> SourceAttributePtrs;
+		SourceAttributePtrs.Reserve(SourcePosesAdded);
+		for (int32 SourceIndex = SourcePosesInitialNum; SourceIndex < SourcePosesInitialNum + SourcePosesAdded; ++SourceIndex)
+		{
+			SourceAttributePtrs.Add(&SourceAttributes[SourceIndex]);
+		}
 
 		FAnimationPoseData AnimationPoseData(Output);
 
-		FAnimationRuntime::BlendPosesTogether(SourcePosesView, SourceCurvesView, SourceAttributesView, SourceWeightsView, AnimationPoseData);
+		FAnimationRuntime::BlendPosesTogether(SourcePosesView, SourceCurvesView, SourceAttributePtrs, SourceWeightsView, AnimationPoseData);
 		
 		// normalize rotation - some cases, where additive is applied less than 1, it will use non normalized rotation
 		Output.Pose.NormalizeRotations();

@@ -36,6 +36,7 @@ bool FAnimNode_BlendProfileLayeredBlend::ArePerBoneBlendWeightsValid(const USkel
 		;
 #endif
 }
+
 void FAnimNode_BlendProfileLayeredBlend::UpdateCachedBoneData(const FBoneContainer& RequiredBones, USkeleton* Skeleton)
 {
 	if (ArePerBoneBlendWeightsValid(Skeleton) && RequiredBonesSerialNumber == RequiredBones.GetSerialNumber())
@@ -321,21 +322,20 @@ void FAnimNode_BlendProfileLayeredBlend::Evaluate_AnyThread(FPoseContext& Output
 		// i.e. an attribute's weight is determined by the weight of its attached bone.
 		UE::Anim::Attributes::BlendAttributesPerBone(BasePoseData.GetAttributes(), BlendPoseData.GetAttributes(), CurrentBoneBlendWeights, OutputAttributes);
 
+		// Removing an entry can drop its type, which reorders the types iterated below, so removals are applied after the loop
+		TArray<TPair<const UScriptStruct*, UE::Anim::FAttributeId>, TInlineAllocator<4>> PendingRemovals;
+
 		// 2. For each attribute that has a custom weight, i.e. one's that shouldn't be weighted by its attached bone, go and correct the blended value.
 		for (const FBlendProfileStandaloneCachedData::FMaskedAttributeWeight& MaskedAttribute : CachedAttributeMaskWeights)
 		{
-			const TConstArrayView<TWeakObjectPtr<UScriptStruct>> UniqueTypes = OutputAttributes.GetUniqueTypes();
+			const TConstArrayView<TWeakObjectPtr<UScriptStruct>> UniqueTypes = OutputAttributes.GetUniqueTypesView();
 
 			for (int32 UniqueTypeIndex = 0; UniqueTypeIndex < UniqueTypes.Num(); ++UniqueTypeIndex)
 			{
-				const TConstArrayView<FAttributeId> AttributeKeys = OutputAttributes.GetKeys(UniqueTypeIndex);
-				const TConstArrayView<TWrappedAttribute<FAnimStackAllocator>> AttributeValues = OutputAttributes.GetValues(UniqueTypeIndex);
-				
 				const TWeakObjectPtr<UScriptStruct> AttributeType = UniqueTypes[UniqueTypeIndex];
 				const IAttributeBlendOperator* Operator = UE::Anim::AttributeTypes::GetTypeOperator(AttributeType);
 
 				TWrappedAttribute<FAnimStackAllocator> DefaultData(AttributeType.Get());
-				AttributeType->InitializeStruct(DefaultData.GetPtr<void>());
 
 				uint8* OutputData = OutputAttributes.Find(AttributeType.Get(), MaskedAttribute.Attribute);
 				if (OutputData)
@@ -361,7 +361,7 @@ void FAnimNode_BlendProfileLayeredBlend::Evaluate_AnyThread(FPoseContext& Output
 						// a    | -     | k      | a
 						// a    | -     | 0.0    | a
 
-						*OutputData = *BaseData;
+						AttributeType->CopyScriptStruct(OutputData, BaseData);
 					}
 					else if (!BaseData && BlendData)
 					{
@@ -378,11 +378,16 @@ void FAnimNode_BlendProfileLayeredBlend::Evaluate_AnyThread(FPoseContext& Output
 						}
 						else
 						{
-							OutputAttributes.Remove(AttributeType.Get(), MaskedAttribute.Attribute);
+							PendingRemovals.Emplace(AttributeType.Get(), MaskedAttribute.Attribute);
 						}
 					}
-				}				
+				}
 			}
+		}
+
+		for (const TPair<const UScriptStruct*, UE::Anim::FAttributeId>& PendingRemoval : PendingRemovals)
+		{
+			OutputAttributes.Remove(PendingRemoval.Key, PendingRemoval.Value);
 		}
 
 		Output.CustomAttributes.MoveFrom(OutputAttributes);

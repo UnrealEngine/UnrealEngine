@@ -1791,7 +1791,11 @@ void FAnimInstanceProxy::SlotEvaluatePoseWithBlendProfiles(const FName& SlotNode
 		check(AdditivePoseIndices.Num() > 0); // If there are no non-additive poses, there should be at least an additive.
 		BlendedPose = SourcePose;
 		BlendedCurve = SourceCurve;
-		BlendedAttributes = SourceAttributes;
+		// With the source in the blend arrays the attribute blend below writes the output; a copy here would only be blended onto
+		if (!bHasSourcePose)
+		{
+			BlendedAttributes = SourceAttributes;
+		}
 	}
 	else
 	{

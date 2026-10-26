@@ -338,10 +338,12 @@ void FAnimNode_BlendListBase::Evaluate_AnyThread(FPoseContext& Output)
 			TArray<FCompactPose, TInlineAllocator<8>> FilteredPoses;
 			TArray<FBlendedCurve, TInlineAllocator<8>> FilteredCurve;
 			TArray<UE::Anim::FStackAttributeContainer, TInlineAllocator<8>> FilteredAttributes;
+			TArray<const UE::Anim::FStackAttributeContainer*, TInlineAllocator<8>> FilteredAttributePtrs;
 
 			FilteredPoses.SetNum(NumPoses, EAllowShrinking::No);
 			FilteredCurve.SetNum(NumPoses, EAllowShrinking::No);
 			FilteredAttributes.SetNum(NumPoses, EAllowShrinking::No);
+			FilteredAttributePtrs.SetNum(NumPoses, EAllowShrinking::No);
 
 			int32 NumActivePoses = 0;
 			for (int32 i = 0; i < PosesToEvaluate.Num(); ++i)
@@ -356,6 +358,7 @@ void FAnimNode_BlendListBase::Evaluate_AnyThread(FPoseContext& Output)
 				FilteredPoses[i].MoveBonesFrom(EvaluateContext.Pose);
 				FilteredCurve[i].MoveFrom(EvaluateContext.Curve);
 				FilteredAttributes[i].MoveFrom(EvaluateContext.CustomAttributes);
+				FilteredAttributePtrs[i] = &FilteredAttributes[i];
 			}
 
 			FAnimationPoseData OutAnimationPoseData(Output);
@@ -368,16 +371,16 @@ void FAnimNode_BlendListBase::Evaluate_AnyThread(FPoseContext& Output)
 				const FSkeletonRemapping& SkeletonRemapping = UE::Anim::FSkeletonRemappingRegistry::Get().GetRemapping(SourceSkeleton, TargetSkeleton);
 				if (SkeletonRemapping.IsValid())
 				{
-					FAnimationRuntime::BlendPosesTogetherPerBoneRemapped(FilteredPoses, FilteredCurve, FilteredAttributes, CurrentBlendProfile, PerBoneSampleData, PosesToEvaluate, SkeletonRemapping, OutAnimationPoseData);
+					FAnimationRuntime::BlendPosesTogetherPerBoneRemapped(FilteredPoses, FilteredCurve, FilteredAttributePtrs, CurrentBlendProfile, PerBoneSampleData, PosesToEvaluate, SkeletonRemapping, OutAnimationPoseData);
 				}
 				else
 				{
-					FAnimationRuntime::BlendPosesTogetherPerBone(FilteredPoses, FilteredCurve, FilteredAttributes, CurrentBlendProfile, PerBoneSampleData, PosesToEvaluate, OutAnimationPoseData);
+					FAnimationRuntime::BlendPosesTogetherPerBone(FilteredPoses, FilteredCurve, FilteredAttributePtrs, CurrentBlendProfile, PerBoneSampleData, PosesToEvaluate, OutAnimationPoseData);
 				}
 			}
 			else
 			{
-				FAnimationRuntime::BlendPosesTogether(FilteredPoses, FilteredCurve, FilteredAttributes, BlendWeights, PosesToEvaluate, OutAnimationPoseData);
+				FAnimationRuntime::BlendPosesTogether(FilteredPoses, FilteredCurve, FilteredAttributePtrs, BlendWeights, PosesToEvaluate, OutAnimationPoseData);
 			}
 		}
 	}

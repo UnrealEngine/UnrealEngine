@@ -43,7 +43,7 @@ public:
 	FName GetBoneName() const { return Identifier.GetBoneName(); }
 	int32 GetBoneIndex() const { return Identifier.GetBoneIndex(); }
 	FName GetTypeName() const { return CachedTypeName; }
-	UScriptStruct* GetScriptStruct() const { return Identifier.GetType(); }
+	const UScriptStruct* GetScriptStruct() const { return Identifier.GetType(); }
 	FName GetSnapshotDisplayName() const { return SnapshotDisplayName; }
 	
 	FName GetDisplayName() const;
@@ -165,12 +165,12 @@ public:
 
 				CachedIdentifiers.AddDefaulted(AttributeContainer.Num());
 				
-				const TArray<TWeakObjectPtr<UScriptStruct>>& Types = AttributeContainer.GetUniqueTypes();
+				TConstArrayView<TWeakObjectPtr<UScriptStruct>> Types = AttributeContainer.GetUniqueTypesView();
 
 				int32 CachedListIdentifierIndex = 0;
 				for (int32 TypeIndex = 0; TypeIndex < Types.Num(); TypeIndex++)
 				{
-					const TArray<UE::Anim::FAttributeId>& Ids = AttributeContainer.GetKeys(TypeIndex);
+					const TConstArrayView<UE::Anim::FAttributeId> Ids = AttributeContainer.GetIdentifiers(TypeIndex);
 				
 					for (int32 IdIndex = 0; IdIndex < Ids.Num(); IdIndex++)
 					{
@@ -258,12 +258,12 @@ private:
 			const ContainerType& AttributeContainer = Snapshot.Value;
 			const TArray<FAnimationAttributeIdentifier>& CachedIdentifiers = CachedIdentifierList.Value;
 		
-			const TArray<TWeakObjectPtr<UScriptStruct>>& Types = AttributeContainer.GetUniqueTypes();
+			TConstArrayView<TWeakObjectPtr<UScriptStruct>> Types = AttributeContainer.GetUniqueTypesView();
 
 			int32 CachedListIdentifierIndex = 0;
 			for (int32 TypeIndex = 0; TypeIndex < Types.Num(); TypeIndex++)
 			{
-				const TArray<UE::Anim::FAttributeId>& Ids = AttributeContainer.GetKeys(TypeIndex);
+				const TConstArrayView<UE::Anim::FAttributeId> Ids = AttributeContainer.GetIdentifiers(TypeIndex);
 			
 				for (int32 IdIndex = 0; IdIndex < Ids.Num(); IdIndex++)
 				{
@@ -318,7 +318,7 @@ private:
 
 	int32 CachedNumSnapshots;
 	// cache all attributes in the attribute container that the list view is observing
-	// such that we can use it to detect if a change to the attribute container occured
+	// such that we can use it to detect if a change to the attribute container occurred
 	// and refresh the list accordingly
 	TArray<TTuple<FName, TArray<FAnimationAttributeIdentifier>>> CachedAttributeIdentifierLists;
 
@@ -346,13 +346,9 @@ private:
 		void UpdateValue(const ContainerType& InAttributeContainer) const
 		{
 			const uint8* ValuePtr = InAttributeContainer.Find(SubjectAttribute.GetScriptStruct(), SubjectAttribute.GetAttributeId());
-
 			if (ensure(ValuePtr))
 			{
-				FMemory::Memcpy(
-					StructData->GetStructMemory(),
-					ValuePtr,
-					StructData->GetStruct()->GetStructureSize());
+				SubjectAttribute.GetScriptStruct()->CopyScriptStruct(StructData->GetStructMemory(), ValuePtr, 1);
 			}
 		}
 

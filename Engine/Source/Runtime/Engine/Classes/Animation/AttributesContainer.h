@@ -12,6 +12,10 @@
 #include "Animation/AnimTypes.h"
 #include "Animation/WrappedAttribute.h"
 #include "BoneContainer.h"
+#include "Traits/ElementType.h"
+#include "Containers/ContainerAllocationPolicies.h"
+#include "AttributeId.h"
+#include "AttributeReference.h"
 
 #include "BoneIndices.h"
 
@@ -21,33 +25,6 @@ namespace UE
 {
 	namespace Anim
 	{
-		extern ENGINE_API const FName BoneAttributeNamespace;
-
-		/** Runtime identifier for an attribute */
-		struct FAttributeId
-		{
-			FAttributeId(const FName& InName, const FCompactPoseBoneIndex& InCompactBoneIndex) : Namespace(BoneAttributeNamespace), Name(InName), Index(InCompactBoneIndex.GetInt()) {}
-			FAttributeId(const FName& InName, int32 InIndex, const FName& InNamespace) : Namespace(InNamespace), Name(InName), Index(InIndex) {}
-			
-			bool operator==(const FAttributeId& Other) const
-			{
-				return Index == Other.Index && Name == Other.Name && Namespace == Other.Namespace;
-			}
-			
-			friend inline uint32 GetTypeHash(const FAttributeId& AttributeId)
-			{
-				return HashCombine(GetTypeHash(AttributeId.Index), GetTypeHash(AttributeId.Name), GetTypeHash(AttributeId.Namespace));
-			}
-
-			int32 GetIndex() const { return Index; }
-			const FName& GetName() const { return Name; }
-			const FName& GetNamespace() const { return Namespace; }			
-		protected:
-			FName Namespace;
-			FName Name;
-			int32 Index;
-		};
-
 		namespace Conversion
 		{
 			template<typename BoneIndexTypeA, typename BoneIndexTypeB>
@@ -72,70 +49,61 @@ namespace UE
 		}
 
 		/** Runtime container for Animation Attributes, providing a TMap like interface. Used in FStack*/
-		template<class BoneIndexType, typename InAllocator>
+		template<typename BoneIndexType, typename AllocatorType = FDefaultAllocator>
 		struct TAttributeContainer
 		{
+			/** Bookkeeping allocator: stack containers use FAnimStackAllocator, heap containers use TInlineAllocator<8> */
+			using BookkeepingAllocator = std::conditional_t<std::is_same_v<AllocatorType, FAnimStackAllocator>,	FAnimStackAllocator, TInlineAllocator<8>>;
+
+		public:		
+			TAttributeContainer() = default;
+							
+			TAttributeContainer(const TAttributeContainer& Other)
+			{
+				CopyFrom(Other);
+			}
+			
+			TAttributeContainer& operator=(const TAttributeContainer& Other) 
+			{
+				CopyFrom(Other);
+				return *this;
+			}
+			
+			TAttributeContainer(TAttributeContainer&& Other)
+			{
+				MoveFrom(Other);
+			}
+			
+			TAttributeContainer& operator=(TAttributeContainer&& Other)
+			{
+				MoveFrom(Other);
+				return *this;
+			}
+			
 			/** Copies all contained data from another Container instance using another memory allocator */
 			template <typename OtherAllocator>
 			void CopyFrom(const TAttributeContainer<BoneIndexType, OtherAllocator>& Other)
 			{
-				AttributeIdentifiers = Other.AttributeIdentifiers;
-				UniqueTypedBoneIndices = Other.UniqueTypedBoneIndices;
 				UniqueTypes = Other.UniqueTypes;
-				Values.Empty(Other.Values.Num());
-				const int32 NumTypes = UniqueTypes.Num();
+				const int32 NumTypes = Other.TypeEntries.Num();
+				TypeEntries.Reset(NumTypes);
+				TypeEntries.SetNum(NumTypes);
 				for (int32 TypeIndex = 0; TypeIndex < NumTypes; ++TypeIndex)
 				{
-					const TArray<TWrappedAttribute<OtherAllocator>>& Array = Other.Values[TypeIndex];
-					TArray<TWrappedAttribute<InAllocator>>& ValuesArray = Values.AddDefaulted_GetRef();
-
-					const TWeakObjectPtr<const UScriptStruct>& WeakScriptStruct = UniqueTypes[TypeIndex];
-					for (const TWrappedAttribute<OtherAllocator>& StructOnScope : Array)
-					{
-						TWrappedAttribute<InAllocator>& StructData = ValuesArray.Add_GetRef(WeakScriptStruct.Get());
-						WeakScriptStruct->CopyScriptStruct(StructData.template GetPtr<void>(), StructOnScope.template GetPtr<void>());
-					}
+					TypeEntries[TypeIndex].CopyFrom(Other.TypeEntries[TypeIndex]);
 				}
 			}
-					
-		public:
 			template<class OtherBoneIndexType, typename OtherAllocator>
 			void CopyFrom(const TAttributeContainer<OtherBoneIndexType, OtherAllocator>& Other, const TMap<OtherBoneIndexType, BoneIndexType>& IndexMapping)
 			{
 				UniqueTypes = Other.UniqueTypes;
-				AttributeIdentifiers.Empty(Other.AttributeIdentifiers.Num());
-				UniqueTypedBoneIndices.Empty(Other.UniqueTypedBoneIndices.Num());
-				Values.Empty(Other.Values.Num());
+				const int32 NumTypes = Other.TypeEntries.Num();
+				TypeEntries.Reset(NumTypes);
+				TypeEntries.SetNum(NumTypes);
 				
-				const int32 NumTypes = Other.UniqueTypedBoneIndices.Num();
 				for (int32 TypeIndex = 0; TypeIndex < NumTypes; ++TypeIndex)
 				{					
-					const TWeakObjectPtr<const UScriptStruct>& WeakScriptStruct = UniqueTypes[TypeIndex];
-					const TArray<FAttributeId>& OtherTypeAttributeIdentifiers = Other.AttributeIdentifiers[TypeIndex];
-					const TArray<TWrappedAttribute<OtherAllocator>>& OtherValuesArray = Other.Values[TypeIndex];					
-
-					// Populate an array entry for the type
-					TArray<FAttributeId>& TypeAttributeIdentifiers = AttributeIdentifiers.AddDefaulted_GetRef();
-					TArray<TWrappedAttribute<InAllocator>>& ValuesArray = Values.AddDefaulted_GetRef();
-					TArray<int32>& TypeBoneIndices = UniqueTypedBoneIndices.AddDefaulted_GetRef();
-
-					const int32 NumOtherAttributes = OtherTypeAttributeIdentifiers.Num();
-					for (int32 AttributeIndex = 0; AttributeIndex < NumOtherAttributes; ++AttributeIndex)
-					{
-						const FAttributeId& Id = OtherTypeAttributeIdentifiers[AttributeIndex];
-						const TWrappedAttribute<OtherAllocator>& Value = OtherValuesArray[AttributeIndex];
-
-						// If the bone index was mapped successfully - add the remapped attribute
-						if (const BoneIndexType* MyIndexPtr = IndexMapping.Find(OtherBoneIndexType(Id.GetIndex())))
-						{
-							FAttributeId MappedId(Id.GetName(), MyIndexPtr->GetInt(), Id.GetNamespace());
-							TypeAttributeIdentifiers.Add(MappedId);
-							TWrappedAttribute<InAllocator>& StructData = ValuesArray.Add_GetRef(WeakScriptStruct.Get());							
-							WeakScriptStruct->CopyScriptStruct(StructData.template GetPtr<void>(), Value.template GetPtr<void>());
-							
-							TypeBoneIndices.AddUnique(MyIndexPtr->GetInt());
-						}
-					}	
+					TypeEntries[TypeIndex].CopyFrom(Other.TypeEntries[TypeIndex], IndexMapping);
 				}
 			}
 
@@ -143,163 +111,121 @@ namespace UE
 			void CopyFrom(const TAttributeContainer<OtherBoneIndexType, OtherAllocator>& Other, const FBoneContainer& BoneContainer)
 			{
 				UniqueTypes = Other.UniqueTypes;
-				AttributeIdentifiers.Empty(Other.AttributeIdentifiers.Num());
-				UniqueTypedBoneIndices.Empty(Other.UniqueTypedBoneIndices.Num());
-				Values.Empty(Other.Values.Num());
-				
-				const int32 NumTypes = Other.UniqueTypedBoneIndices.Num();
+				const int32 NumTypes = Other.TypeEntries.Num();
+				TypeEntries.Reset(NumTypes);
+				TypeEntries.SetNum(NumTypes);
 				for (int32 TypeIndex = 0; TypeIndex < NumTypes; ++TypeIndex)
 				{
-					// Generate mapping for all contained unique bones to other container its index type
-					TMap<int32, BoneIndexType> IndexMapping;
-					const TArray<int32>& OtherTypeBoneIndices = Other.UniqueTypedBoneIndices[TypeIndex];
-					for (int32 Index : OtherTypeBoneIndices)
+					// Build bone index mapping on demand from the other container's identifiers
+					TMap<OtherBoneIndexType, BoneIndexType> IndexMapping;
+					for (const FAttributeId& OtherId : Other.TypeEntries[TypeIndex].GetIdentifiers())
 					{
-						OtherBoneIndexType OtherIndex(Index);						
-						BoneIndexType MyIndex = Conversion::MakeIndex<OtherBoneIndexType, BoneIndexType>(OtherIndex, BoneContainer);
-						if (MyIndex.IsValid())
+						OtherBoneIndexType OtherIndex(OtherId.GetIndex());
+						if (!IndexMapping.Contains(OtherIndex))
 						{
-							IndexMapping.Add(Index, MyIndex);
-						}			
+							BoneIndexType MyIndex = Conversion::MakeIndex<OtherBoneIndexType, BoneIndexType>(OtherIndex, BoneContainer);
+							if (MyIndex.IsValid())
+							{
+								IndexMapping.Add(OtherIndex, MyIndex);
+							}
+						}
 					}
 					
-					const TWeakObjectPtr<const UScriptStruct>& WeakScriptStruct = UniqueTypes[TypeIndex];
-					const TArray<FAttributeId>& OtherTypeAttributeIdentifiers = Other.AttributeIdentifiers[TypeIndex];
-					const TArray<TWrappedAttribute<OtherAllocator>>& OtherValuesArray = Other.Values[TypeIndex];					
-
-					// Populate an array entry for the type
-					TArray<FAttributeId>& TypeAttributeIdentifiers = AttributeIdentifiers.AddDefaulted_GetRef();
-					TArray<TWrappedAttribute<InAllocator>>& ValuesArray = Values.AddDefaulted_GetRef();
-					TArray<int32>& TypeBoneIndices = UniqueTypedBoneIndices.AddDefaulted_GetRef();
-
-					const int32 NumOtherAttributes = OtherTypeAttributeIdentifiers.Num();
-					for (int32 AttributeIndex = 0; AttributeIndex < NumOtherAttributes; ++AttributeIndex)
-					{
-						const FAttributeId& Id = OtherTypeAttributeIdentifiers[AttributeIndex];
-						const TWrappedAttribute<OtherAllocator>& Value = OtherValuesArray[AttributeIndex];
-
-						// If the bone index was mapped successfully - add the remapped attribute
-						if (const BoneIndexType* MyIndexPtr = IndexMapping.Find(Id.GetIndex()))
-						{
-							FAttributeId MappedId(Id.GetName(), MyIndexPtr->GetInt(), Id.GetNamespace());
-							TypeAttributeIdentifiers.Add(MappedId);
-							TWrappedAttribute<InAllocator>& StructData = ValuesArray.Add_GetRef(WeakScriptStruct.Get());							
-							WeakScriptStruct->CopyScriptStruct(StructData.template GetPtr<void>(), Value.template GetPtr<void>());
-							
-							TypeBoneIndices.AddUnique(MyIndexPtr->GetInt());
-						}
-					}	
+					TypeEntries[TypeIndex].CopyFrom(Other.TypeEntries[TypeIndex], IndexMapping);
 				}
 			}
 
 			/** Copies all contained data from another Container instance using the same memory allocator */
-			void CopyFrom(const TAttributeContainer<BoneIndexType, InAllocator>& Other)
+			void CopyFrom(const TAttributeContainer<BoneIndexType, AllocatorType>& Other)
 			{
-				/** Ensure a copy to self is never performed */
 				if (&Other != this)
 				{
-					AttributeIdentifiers = Other.AttributeIdentifiers;
-					UniqueTypedBoneIndices = Other.UniqueTypedBoneIndices;
 					UniqueTypes = Other.UniqueTypes;
-					Values.Empty(Other.Values.Num());
-
-					const int32 NumTypes = UniqueTypes.Num();
+					const int32 NumTypes = Other.TypeEntries.Num();
+					TypeEntries.Reset(NumTypes);
+					TypeEntries.SetNum(NumTypes);
 					for (int32 TypeIndex = 0; TypeIndex < NumTypes; ++TypeIndex)
 					{
-						const TArray<TWrappedAttribute<InAllocator>>& Array = Other.Values[TypeIndex];
-						TArray<TWrappedAttribute<InAllocator>>& ValuesArray = Values.AddDefaulted_GetRef();
-
-						const TWeakObjectPtr<const UScriptStruct>& WeakScriptStruct = UniqueTypes[TypeIndex];
-						for (const TWrappedAttribute<InAllocator>& StructOnScope : Array)
-						{
-							TWrappedAttribute<InAllocator>& StructData = ValuesArray.Add_GetRef(WeakScriptStruct.Get());
-							WeakScriptStruct->CopyScriptStruct(StructData.template GetPtr<void>(), StructOnScope.template GetPtr<void>());
-						}
+						TypeEntries[TypeIndex].CopyFrom(Other.TypeEntries[TypeIndex]);
 					}
 				}
 			}
 
 			/** Moves all contained data from another Container instance, once moved the other Container instance data is invalid */
-			void MoveFrom(TAttributeContainer<BoneIndexType, InAllocator>& Other)
+			void MoveFrom(TAttributeContainer<BoneIndexType, AllocatorType>& Other)
 			{
-				AttributeIdentifiers = MoveTemp(Other.AttributeIdentifiers);
-				UniqueTypedBoneIndices = MoveTemp(Other.UniqueTypedBoneIndices);
-				Values = MoveTemp(Other.Values);
+				if (&Other == this)
+				{
+					return;
+				}
+
 				UniqueTypes = MoveTemp(Other.UniqueTypes);
+				const int32 NumTypes = Other.TypeEntries.Num();
+				TypeEntries.SetNum(NumTypes);
+				for (int32 TypeIndex = 0; TypeIndex < NumTypes; ++TypeIndex)
+				{
+					TypeEntries[TypeIndex].MoveFrom(Other.TypeEntries[TypeIndex]);
+				}
+				// Leave the source genuinely empty: reset entries with no unique types would fail the size ensure on its next add
+				Other.TypeEntries.Empty();
 			}
 
 			/** Returns whether or not any this container contains any entries */
 			bool ContainsData() const
 			{
-				return Values.Num() != 0;
+				return TypeEntries.Num() != 0;
 			}
 
 			/** Cleans out all contained entries and types */
 			void Empty()
 			{
-				AttributeIdentifiers.Empty();
-				UniqueTypedBoneIndices.Empty();
-				Values.Empty();
+				TypeEntries.Empty();
 				UniqueTypes.Empty();
 			}
 
-			bool operator!=(const TAttributeContainer<BoneIndexType, InAllocator>& Other)
+			bool operator==(const TAttributeContainer<BoneIndexType, AllocatorType>& Other) const
 			{
-				/** Number of types should match */
-				if (UniqueTypes.Num() == Other.UniqueTypes.Num())
+				return !(*this != Other);
+			}
+
+			bool operator!=(const TAttributeContainer<BoneIndexType, AllocatorType>& Other) const
+			{
+				if (TypeEntries.Num() != Other.TypeEntries.Num())
 				{
-					for (int32 ThisTypeIndex = 0; ThisTypeIndex < UniqueTypes.Num(); ++ThisTypeIndex)
+					return true;
+				}
+
+				for (int32 ThisTypeIndex = 0; ThisTypeIndex < TypeEntries.Num(); ++ThisTypeIndex)
+				{
+					const FAttributeTypeEntry& Entry = TypeEntries[ThisTypeIndex];
+					const UScriptStruct* ThisType = Entry.WeakTypeScriptStruct.Get();
+
+					// The same type can sit at a different index in the other container, so look it up rather than reuse this index
+					const int32 OtherTypeIndex = Other.FindTypeIndex(ThisType);
+					if (OtherTypeIndex == INDEX_NONE)
 					{
-						const TWeakObjectPtr<const UScriptStruct>& ThisType = UniqueTypes[ThisTypeIndex];
+						return true;
+					}
+					const FAttributeTypeEntry& OtherEntry = Other.TypeEntries[OtherTypeIndex];
 
-						const int32 OtherTypeIndex = Other.FindTypeIndex(ThisType.Get());
+					TConstArrayView<FAttributeReference> Values = Entry.GetValues();
+					TConstArrayView<FAttributeReference> OtherValues = OtherEntry.GetValues();
+					if (Values.Num() != OtherValues.Num())
+					{
+						return true;
+					}
 
-						/** Other should contain ThisType */
-						if (OtherTypeIndex != INDEX_NONE)
-						{ 
-							/** Number of entries for type should match */
-							if (Values[ThisTypeIndex].Num() == Other.Values[OtherTypeIndex].Num())
-							{
-								for (int32 ThisAttributeIndex = 0; ThisAttributeIndex < Values[ThisTypeIndex].Num(); ++ThisAttributeIndex)
-								{
-									const FAttributeId& ThisAttributeId = AttributeIdentifiers[ThisTypeIndex][ThisAttributeIndex];
-
-									/** Other should contain ThisAttributeId */
-									const int32 OtherAttributeIndex = Other.AttributeIdentifiers[OtherTypeIndex].IndexOfByKey(ThisAttributeId);
-									if (OtherAttributeIndex != INDEX_NONE)
-									{
-										const TWrappedAttribute<InAllocator>& ThisAttributeValue = Values[ThisTypeIndex][ThisAttributeIndex];
-										const TWrappedAttribute<InAllocator>& OtherAttributeValue = Other.Values[OtherTypeIndex][OtherAttributeIndex];
-
-										/** Other value should match ThisAttributeValue */
-										if (!ThisType->CompareScriptStruct(ThisAttributeValue.template GetPtr<void>(), OtherAttributeValue.template GetPtr<void>(), 0))
-										{
-											return true;
-										}
-									}
-									else
-									{
-										return true;
-									}
-								}
-							}
-							else
-							{
-								return true;
-							}
-						}
-						else
+					TConstArrayView<FAttributeId> AttributeIdentifiers = Entry.GetIdentifiers();
+					for (int32 ThisAttributeIndex = 0; ThisAttributeIndex < Values.Num(); ++ThisAttributeIndex)
+					{
+						const int32 OtherAttributeIndex = OtherEntry.IndexOfIdentifier(AttributeIdentifiers[ThisAttributeIndex]);
+						if (OtherAttributeIndex == INDEX_NONE || !ThisType->CompareScriptStruct(Values[ThisAttributeIndex].GetPtr<void>(), OtherValues[OtherAttributeIndex].GetPtr<void>(), 0))
 						{
 							return true;
 						}
 					}
 				}
-				else
-				{
-					return true;
-				}
 
-				// If absolutely everything matches
 				return false;
 			}
 			
@@ -314,13 +240,20 @@ namespace UE
 			template<typename AttributeType>
 			AttributeType* Add(const FAttributeId& InAttributeId, const AttributeType& Attribute)
 			{
-				AttributeType* AddedPtr = (AttributeType*)Add(AttributeType::StaticStruct(), InAttributeId);
-				if (AddedPtr)
+				const int32 TypeIndex = FindOrAddTypeIndex(AttributeType::StaticStruct());
+				FAttributeTypeEntry& TypeEntry = TypeEntries[TypeIndex];
+
+				const int32 ExistingAttributeIndex = TypeEntry.IndexOfIdentifier(InAttributeId);
+
+				// Should only add an attribute once
+				if (ensure(ExistingAttributeIndex == INDEX_NONE))
 				{
-					AttributeType::StaticStruct()->CopyScriptStruct(AddedPtr, &Attribute);
+					uint8* EntryMemory = TypeEntry.Add(InAttributeId);
+					TypeEntry.CopyIntoEntry(EntryMemory, &Attribute);
+					return (AttributeType*)EntryMemory;
 				}
 
-				return AddedPtr;
+				return nullptr;
 			}
 
 			/**
@@ -333,33 +266,74 @@ namespace UE
 			*/
 			uint8* Add(const UScriptStruct* InScriptStruct, const FAttributeId& InAttributeId)
 			{
-				const int32 TypeIndex = FindOrAddTypeIndex(InScriptStruct);
+				const int32 TypeIndex = FindOrAddTypeIndex(const_cast<UScriptStruct*>(InScriptStruct));
+				FAttributeTypeEntry& TypeEntry = TypeEntries[TypeIndex];
 
-				TArray<FAttributeId>& AttributeIds = AttributeIdentifiers[TypeIndex];
-
-				const int32 ExistingAttributeIndex = AttributeIds.IndexOfByKey(InAttributeId);
+				const int32 ExistingAttributeIndex = TypeEntry.IndexOfIdentifier(InAttributeId);
 
 				// Should only add an attribute once
 				if (ensure(ExistingAttributeIndex == INDEX_NONE))
 				{
-					int32 NewIndex = INDEX_NONE;
-
-					AttributeIds.Add(InAttributeId);
-
-					UniqueTypedBoneIndices[TypeIndex].AddUnique(InAttributeId.GetIndex());
-
-					TArray<TWrappedAttribute<InAllocator>>& TypedArray = Values[TypeIndex];
-					NewIndex = TypedArray.Add(InScriptStruct);
-					TWrappedAttribute<InAllocator>& StructData = TypedArray[NewIndex];
-					InScriptStruct->InitializeStruct(StructData.template GetPtr<void>());
-
-					// Ensure arrays match in size
-					ensure(AttributeIds.Num() == TypedArray.Num());
-
-					return StructData.template GetPtr<uint8>();
+					uint8* EntryMemory = TypeEntry.Add(InAttributeId);
+					TypeEntry.InitializeEntry(EntryMemory);
+					return EntryMemory;
 				}
 
 				return nullptr;
+			}
+
+			/**
+			* Adds a new attribute type/value entry of the specified AttributeType, without checking whether it already exists.
+			* Only safe when the caller guarantees the identifier is not yet present in the container.
+			*
+			* @param	InAttributeId		Key to be used for the entry
+			*
+			* @return	The ptr to the added entry, to be used for populating the data
+			*/
+			template<typename AttributeType>
+			AttributeType* AddUnchecked(const FAttributeId& InAttributeId)
+			{
+				const int32 TypeIndex = FindOrAddTypeIndex(AttributeType::StaticStruct());
+				FAttributeTypeEntry& TypeEntry = TypeEntries[TypeIndex];
+				checkSlow(TypeEntry.IndexOfIdentifier(InAttributeId) == INDEX_NONE);
+
+				uint8* EntryMemory = TypeEntry.Add(InAttributeId);
+				TypeEntry.InitializeEntry(EntryMemory);
+				return (AttributeType*)EntryMemory;
+			}
+
+			template<typename AttributeType>
+			AttributeType* AddUnchecked(const FAttributeId& InAttributeId, const AttributeType& Attribute)
+			{
+				const int32 TypeIndex = FindOrAddTypeIndex(AttributeType::StaticStruct());
+				FAttributeTypeEntry& TypeEntry = TypeEntries[TypeIndex];
+				checkSlow(TypeEntry.IndexOfIdentifier(InAttributeId) == INDEX_NONE);
+
+				uint8* EntryMemory = TypeEntry.Add(InAttributeId);
+				TypeEntry.CopyIntoEntry(EntryMemory, &Attribute);
+				return (AttributeType*)EntryMemory;
+			}
+
+			uint8* AddUnchecked(const UScriptStruct* InScriptStruct, const FAttributeId& InAttributeId)
+			{
+				const int32 TypeIndex = FindOrAddTypeIndex(const_cast<UScriptStruct*>(InScriptStruct));
+				FAttributeTypeEntry& TypeEntry = TypeEntries[TypeIndex];
+				checkSlow(TypeEntry.IndexOfIdentifier(InAttributeId) == INDEX_NONE);
+
+				uint8* EntryMemory = TypeEntry.Add(InAttributeId);
+				TypeEntry.InitializeEntry(EntryMemory);
+				return EntryMemory;
+			}
+
+			uint8* AddUnchecked(const UScriptStruct* InScriptStruct, const FAttributeId& InAttributeId, const void* InSourceValue)
+			{
+				const int32 TypeIndex = FindOrAddTypeIndex(const_cast<UScriptStruct*>(InScriptStruct));
+				FAttributeTypeEntry& TypeEntry = TypeEntries[TypeIndex];
+				checkSlow(TypeEntry.IndexOfIdentifier(InAttributeId) == INDEX_NONE);
+
+				uint8* EntryMemory = TypeEntry.Add(InAttributeId);
+				TypeEntry.CopyIntoEntry(EntryMemory, InSourceValue);
+				return EntryMemory;
 			}
 
 			/**
@@ -375,6 +349,30 @@ namespace UE
 				return (AttributeType*)FindOrAdd(AttributeType::StaticStruct(), InAttributeId);
 			}
 
+			template<typename AttributeType>
+			AttributeType* FindOrAdd(const FAttributeId& InAttributeId, bool& bOutAdded)
+			{
+				return (AttributeType*)FindOrAdd(AttributeType::StaticStruct(), InAttributeId, bOutAdded);
+			}
+
+			/** FindOrAdd reporting whether the entry was newly added, so callers do not need a separate existence lookup */
+			uint8* FindOrAdd(const UScriptStruct* InScriptStruct, const FAttributeId& InAttributeId, bool& bOutAdded)
+			{
+				const int32 TypeIndex = FindOrAddTypeIndex(const_cast<UScriptStruct*>(InScriptStruct));
+				FAttributeTypeEntry& TypeEntry = TypeEntries[TypeIndex];
+
+				const int32 ExistingAttributeIndex = TypeEntry.IndexOfIdentifier(InAttributeId);
+				bOutAdded = ExistingAttributeIndex == INDEX_NONE;
+				if (bOutAdded)
+				{
+					uint8* EntryMemory = TypeEntry.Add(InAttributeId);
+					TypeEntry.InitializeEntry(EntryMemory);
+					return EntryMemory;
+				}
+
+				return TypeEntry.GetValues()[ExistingAttributeIndex].template GetPtr<uint8>();
+			}
+
 			/**
 			* Adds, if not yet existing, a new attribute type/value entry for the specified InScriptType.
 			*
@@ -385,35 +383,20 @@ namespace UE
 			*/
 			uint8* FindOrAdd(const UScriptStruct* InScriptStruct, const FAttributeId& InAttributeId)
 			{
-				const int32 TypeIndex = FindOrAddTypeIndex(InScriptStruct);
-				TArray<FAttributeId>& AttributeIds = AttributeIdentifiers[TypeIndex];
+				const int32 TypeIndex = FindOrAddTypeIndex(const_cast<UScriptStruct*>(InScriptStruct));
+				FAttributeTypeEntry& TypeEntry = TypeEntries[TypeIndex];
 
-				int32 AttributeIndex = AttributeIds.IndexOfByKey(InAttributeId);
-
-				ensure(Values.IsValidIndex(TypeIndex));
-				TArray<TWrappedAttribute<InAllocator>>& TypedArray = Values[TypeIndex];
+				const int32 ExistingAttributeIndex = TypeEntry.IndexOfIdentifier(InAttributeId);
 
 				// Should only add an attribute once
-				if (AttributeIndex == INDEX_NONE)
+				if (ExistingAttributeIndex == INDEX_NONE)
 				{
-					AttributeIds.Add(InAttributeId);
-
-					UniqueTypedBoneIndices[TypeIndex].AddUnique(InAttributeId.GetIndex());
-
-					AttributeIndex = TypedArray.Add(InScriptStruct);
-					TWrappedAttribute<InAllocator>& StructData = TypedArray[AttributeIndex];
-					InScriptStruct->InitializeStruct(StructData.template GetPtr<void>());
-
-					// Ensure arrays match in size
-					ensure(AttributeIds.Num() == TypedArray.Num());
-
-					return StructData.template GetPtr<uint8>();
+					uint8* EntryMemory = TypeEntry.Add(InAttributeId);
+					TypeEntry.InitializeEntry(EntryMemory);
+					return EntryMemory;
 				}
 
-				ensure(TypedArray.IsValidIndex(AttributeIndex));
-				TWrappedAttribute<InAllocator>& StructData = TypedArray[AttributeIndex];
-
-				return StructData.template GetPtr<uint8>();
+				return TypeEntry.GetValues()[ExistingAttributeIndex].template GetPtr<uint8>();
 			}
 			
 			/**
@@ -442,17 +425,13 @@ namespace UE
 				const int32 TypeIndex = FindTypeIndex(InScriptStruct);
 				if (TypeIndex != INDEX_NONE)
 				{
-					const TArray<FAttributeId>& AttributeIds = AttributeIdentifiers[TypeIndex];
+					FAttributeTypeEntry& TypeEntry = TypeEntries[TypeIndex];
 
-					const int32 AttributeIndex = AttributeIds.IndexOfByKey(InAttributeId);
-					ensure(Values.IsValidIndex(TypeIndex));
-					TArray<TWrappedAttribute<InAllocator>>& TypedArray = Values[TypeIndex];
+					const int32 ExistingAttributeIndex = TypeEntry.IndexOfIdentifier(InAttributeId);
 
-					if (AttributeIndex != INDEX_NONE)
+					if (ExistingAttributeIndex != INDEX_NONE)
 					{
-						ensure(TypedArray.IsValidIndex(AttributeIndex));
-						TWrappedAttribute<InAllocator>& StructData = TypedArray[AttributeIndex];
-						return StructData.template GetPtr<uint8>();
+						return TypeEntry.GetValues()[ExistingAttributeIndex].template GetPtr<uint8>();
 					}
 				}
 
@@ -485,17 +464,13 @@ namespace UE
 				const int32 TypeIndex = FindTypeIndex(InScriptStruct);
 				if (TypeIndex != INDEX_NONE)
 				{
-					const TArray<FAttributeId>& AttributeIds = AttributeIdentifiers[TypeIndex];
-					const int32 AttributeIndex = AttributeIds.IndexOfByKey(InAttributeId);
+					const FAttributeTypeEntry& TypeEntry = TypeEntries[TypeIndex];
 
-					ensure(Values.IsValidIndex(TypeIndex));
-					const TArray<TWrappedAttribute<InAllocator>>& TypedArray = Values[TypeIndex];
+					const int32 ExistingAttributeIndex = TypeEntry.IndexOfIdentifier(InAttributeId);
 
-					if (AttributeIndex != INDEX_NONE)
+					if (ExistingAttributeIndex != INDEX_NONE)
 					{
-						ensure(TypedArray.IsValidIndex(AttributeIndex));
-						const TWrappedAttribute<InAllocator>& StructData = TypedArray[AttributeIndex];
-						return StructData.template GetPtr<uint8>();
+						return TypeEntry.GetValues()[ExistingAttributeIndex].template GetPtr<uint8>();
 					}
 				}
 
@@ -513,29 +488,20 @@ namespace UE
 			template<typename AttributeType>
 			AttributeType& FindChecked(const FAttributeId& InAttributeId)
 			{
+				AttributeType* AttributePtr = nullptr;
 				const int32 TypeIndex = FindTypeIndex(AttributeType::StaticStruct());
 				if (TypeIndex != INDEX_NONE)
 				{
-					const TArray<FAttributeId>& AttributeIds = AttributeIdentifiers[TypeIndex];
-					const int32 AttributeIndex = AttributeIds.IndexOfByKey(InAttributeId);
-
-					ensure(Values.IsValidIndex(TypeIndex));
-					const TArray<TWrappedAttribute<InAllocator>>& TypedArray = Values[TypeIndex];
-
-					if (AttributeIndex != INDEX_NONE)
+					FAttributeTypeEntry& TypeEntry = TypeEntries[TypeIndex];
+					const int32 ExistingAttributeIndex = TypeEntry.IndexOfIdentifier(InAttributeId);
+					if (ExistingAttributeIndex != INDEX_NONE)
 					{
-						ensure(TypedArray.IsValidIndex(AttributeIndex));
-						TWrappedAttribute<InAllocator>& StructData = TypedArray[AttributeIndex];
-						return *(AttributeType*)(TypedArray[AttributeIndex].template GetPtr<void>());
-					}
-					else
-					{
-						checkf(false, TEXT("Failed TAttributeContainer::FindChecked"));
+						AttributePtr = TypeEntry.GetValues()[ExistingAttributeIndex].template GetPtr<AttributeType>();
 					}
 				}
 
-				checkf(false, TEXT("Failed TAttributeContainer::FindChecked"));
-				return AttributeType();
+				checkf(AttributePtr, TEXT("Failed TAttributeContainer::FindChecked"));
+				return *AttributePtr;
 			}
 
 			/**
@@ -549,25 +515,20 @@ namespace UE
 			template<typename AttributeType>
 			const AttributeType& FindChecked(const FAttributeId& InAttributeId) const
 			{
+				const AttributeType* AttributePtr = nullptr;
 				const int32 TypeIndex = FindTypeIndex(AttributeType::StaticStruct());
 				if (TypeIndex != INDEX_NONE)
 				{
-					const TArray<FAttributeId>& AttributeIds = AttributeIdentifiers[TypeIndex];
-					const int32 AttributeIndex = AttributeIds.IndexOfByKey(InAttributeId);
-
-					ensure(Values.IsValidIndex(TypeIndex));
-					const TArray<TWrappedAttribute<InAllocator>>& TypedArray = Values[TypeIndex];
-
-					if (AttributeIndex != INDEX_NONE)
+					const FAttributeTypeEntry& TypeEntry = TypeEntries[TypeIndex];
+					const int32 ExistingAttributeIndex = TypeEntry.IndexOfIdentifier(InAttributeId);
+					if (ExistingAttributeIndex != INDEX_NONE)
 					{
-						ensure(TypedArray.IsValidIndex(AttributeIndex));
-						const TWrappedAttribute<InAllocator>& StructData = TypedArray[AttributeIndex];
-						return *(const AttributeType*)(TypedArray[AttributeIndex].template GetPtr<void>());
+						AttributePtr = TypeEntry.GetValues()[ExistingAttributeIndex].template GetPtr<AttributeType>();
 					}
 				}
 
-				checkf(false, TEXT("Failed TAttributeContainer::FindChecked"));
-				return AttributeType();
+				checkf(AttributePtr, TEXT("Failed TAttributeContainer::FindChecked"));
+				return *AttributePtr;
 			}
 
 			/**
@@ -580,28 +541,14 @@ namespace UE
 			template<typename AttributeType>
 			int32 IndexOfByKey(const FAttributeId& InAttributeId) const
 			{
-				const int32 TypeIndex = FindTypeIndex(AttributeType::StaticStruct());
-				if (TypeIndex != INDEX_NONE)
-				{
-					const TArray<int32>& UniqueBoneIndices = UniqueTypedBoneIndices[TypeIndex];
-
-					// Early out if for this bone index no attributes are currently contained
-					if (UniqueBoneIndices.Contains(InAttributeId.GetIndex()))
-					{
-						const TArray<FAttributeId>& AttributeIds = AttributeIdentifiers[TypeIndex];
-						const int32 AttributeIndex = AttributeIds.IndexOfByKey(InAttributeId);
-						
-						return AttributeIndex;
-					}
-				}
-
-				return INDEX_NONE;
+				return IndexOfByKey(AttributeType::StaticStruct(), InAttributeId);
 			}
 
 			/**
-			* Tries to find and return the indedx of a attribute type/value entry of the specified AttributeType.
+			* Tries to find and return the index of a attribute type/value entry of the specified AttributeType.
 			*
-			* @param	InAttributeId		Key to be used for seraching the entry
+			* @param	InScriptStruct		Attribute ScriptStruct to search for 
+			* @param	InAttributeId		Key to be used for searching the entry
 			*
 			* @return	Index to the entry, INDEX_NONE if not found
 			*/
@@ -610,16 +557,8 @@ namespace UE
 				const int32 TypeIndex = FindTypeIndex(InScriptStruct);
 				if (TypeIndex != INDEX_NONE)
 				{
-					const TArray<int32>& UniqueBoneIndices = UniqueTypedBoneIndices[TypeIndex];
-
-					// Early out if for this bone index no attributes are currently contained
-					if (UniqueBoneIndices.Contains(InAttributeId.GetIndex()))
-					{
-						const TArray<FAttributeId>& AttributeIds = AttributeIdentifiers[TypeIndex];
-						const int32 AttributeIndex = AttributeIds.IndexOfByKey(InAttributeId);
-						
-						return AttributeIndex;
-					}
+					const int32 ExistingAttributeIndex = TypeEntries[TypeIndex].IndexOfIdentifier(InAttributeId);
+					return ExistingAttributeIndex;
 				}
 
 				return INDEX_NONE;
@@ -650,31 +589,23 @@ namespace UE
 				const int32 TypeIndex = FindTypeIndex(InScriptStruct);
 				if (TypeIndex != INDEX_NONE)
 				{
-					TArray<FAttributeId>& AttributeIds = AttributeIdentifiers[TypeIndex];
-
-					const int32 AttributeIndex = AttributeIds.IndexOfByKey(InAttributeId);
+					const int32 AttributeIndex = TypeEntries[TypeIndex].IndexOfIdentifier(InAttributeId);
 
 					// Can only remove if it exists
 					if (AttributeIndex != INDEX_NONE)
 					{
-						TArray<TWrappedAttribute<InAllocator>>& TypedArray = Values[TypeIndex];
-
+						TConstArrayView<FAttributeReference> TypedArray = TypeEntries[TypeIndex].GetValues();
 						// If removing the last one, remove all data for the attribute type
 						if (TypedArray.Num() == 1)
 						{
+							// UniqueTypes is index-parallel to TypeEntries (consumers pair them by index), so both are swap-removed at the same index
 							UniqueTypes.RemoveAtSwap(TypeIndex);
-							UniqueTypedBoneIndices.RemoveAtSwap(TypeIndex);
-							AttributeIdentifiers.RemoveAtSwap(TypeIndex);
-							Values.RemoveAtSwap(TypeIndex);
-
-							check(UniqueTypedBoneIndices.Num() == UniqueTypes.Num());
-							check(AttributeIdentifiers.Num() == UniqueTypes.Num());
-							check(Values.Num() == UniqueTypes.Num());
+							TypeEntries[TypeIndex].Reset();
+							TypeEntries.RemoveAtSwap(TypeIndex);
 						}
 						else
 						{
-							AttributeIds.RemoveAtSwap(AttributeIndex);
-							TypedArray.RemoveAtSwap(AttributeIndex);
+							TypeEntries[TypeIndex].Remove(AttributeIndex);
 						}
 
 						return true;
@@ -685,11 +616,10 @@ namespace UE
 				return false;
 			}
 
-
 			/**
 			* Removes all, if existing, an attribute type/value entries of the specified AttributeType.
 			*
-			* @return	Whether or not the removal was succesful
+			* @return	Whether or not the removal was successful
 			*/
 			template<typename AttributeType>
 			bool RemoveAll()
@@ -702,20 +632,15 @@ namespace UE
 			*
 			* @return	Whether or not the removal was succesful
 			*/
-			bool RemoveAll(const UScriptStruct* InScriptStruct, const FAttributeId& InAttributeId)
+			bool RemoveAll(const UScriptStruct* InScriptStruct)
 			{
 				const int32 TypeIndex = FindTypeIndex(InScriptStruct);
 				if (TypeIndex != INDEX_NONE)
 				{
-					AttributeIdentifiers.RemoveAtSwap(TypeIndex);
-
-					UniqueTypedBoneIndices.RemoveAtSwap(TypeIndex);
-					AttributeIdentifiers.RemoveAtSwap(TypeIndex);
-					Values.RemoveAtSwap(TypeIndex);
-
-					ensure(UniqueTypedBoneIndices.Num() == UniqueTypes.Num());
-					ensure(AttributeIdentifiers.Num() == UniqueTypes.Num());
-					ensure(Values.Num() == UniqueTypes.Num());
+					// UniqueTypes is index-parallel to TypeEntries (consumers pair them by index), so both are swap-removed at the same index
+					UniqueTypes.RemoveAtSwap(TypeIndex);
+					TypeEntries[TypeIndex].Reset();
+					TypeEntries.RemoveAtSwap(TypeIndex);
 
 					return true;
 				}
@@ -723,23 +648,61 @@ namespace UE
 				return false;
 			}
 
+			UE_DEPRECATED(6.0, "RemoveAll has been deprecated, please use other signature")			
+			bool RemoveAll(const UScriptStruct* InScriptStruct, const FAttributeId& InAttributeId) { return RemoveAll(InScriptStruct); }
+
 			/*
 			* @return The TypeIndex for the specified InScriptStruct type, INDEX_NONE if not found
 			*/
 			int32 FindTypeIndex(const UScriptStruct* InScriptStruct) const
 			{
-				return UniqueTypes.IndexOfByKey(InScriptStruct);
+				// Hash first as the cheap reject; the struct compare on a hit keeps two structs whose pointer hashes collide from aliasing
+				return TypeEntries.IndexOfByPredicate([InScriptStruct, Hash = GetTypeHash(InScriptStruct)](const FAttributeTypeEntry& Entry)
+				{
+					return Entry.TypeHash == Hash && Entry.WeakTypeScriptStruct == InScriptStruct;
+				});
 			}
 			 
 			/*
-			* @return Array of all the contained keys for the provided TypeIndex
+			* @return ArrayView of all the contained keys for the provided TypeIndex
 			*/
-			const TArray<FAttributeId>& GetKeys(int32 TypeIndex) const { return AttributeIdentifiers[TypeIndex]; }
+			TConstArrayView<FAttributeId> GetIdentifiers(int32 TypeIndex) const
+			{
+				return TypeEntries[TypeIndex].GetIdentifiers();
+			}
+
+			UE_DEPRECATED(6.0, "GetKeys has been deprecated please use GetIdentifiers instead")
+			TConstArrayView<FAttributeId> GetKeys(int32 TypeIndex) const
+			{
+				return GetIdentifiers(TypeIndex);
+			}
 
 			/*
-			* @return Array of all the contained values for the provided TypeIndex
+			* @return ArrayView of the precomputed identifier hashes for the provided TypeIndex, parallel to GetIdentifiers; a matching hash is only a candidate, the identifier decides
 			*/
-			const TArray<TWrappedAttribute<InAllocator>>& GetValues(int32 TypeIndex) const { return Values[TypeIndex]; }
+			TConstArrayView<uint32> GetIdentifierHashes(int32 TypeIndex) const
+			{
+				return TypeEntries[TypeIndex].GetIdentifierHashes();
+			}
+
+			/*
+			* @return ArrayView of all the contained values for the provided TypeIndex
+			*/
+			TConstArrayView<FAttributeReference> GetValuesView(int32 TypeIndex) const
+			{
+				return TypeEntries[TypeIndex].GetValues();
+			}
+
+			TArrayView<FAttributeReference> GetValuesView(int32 TypeIndex)
+			{
+				return TypeEntries[TypeIndex].GetValues();
+			}
+
+			UE_DEPRECATED(6.0, "GetValues has been deprecated please use GetValuesView instead")
+			TConstArrayView<FAttributeReference> GetValues(int32 TypeIndex) const
+			{
+				return GetValuesView(TypeIndex);
+			}
 
 			/*
 			* @return Array of all the contained attribute types (UScriptStruct)
@@ -747,85 +710,501 @@ namespace UE
 			const TArray<TWeakObjectPtr<UScriptStruct>>& GetUniqueTypes() const { return UniqueTypes; }
 
 			/*
-			* Populate out parameter OutAttributeKeyNames for all contained attribute key names
+			* @return ArrayView of all the contained attribute types (UScriptStruct)
+			*/
+			TConstArrayView<TWeakObjectPtr<UScriptStruct>> GetUniqueTypesView() const { return UniqueTypes; }
+
+			/*
+			* @return Whether or not the container holds any attribute types
+			*/
+			bool ContainsTypes() const { return UniqueTypes.Num() > 0; }
+
+			/*
+			* Populate out parameter OutAttributeKeyNames for all contained attribute identifiers
 			* 
 			* @return bool, whether or not any attribute key names were present 
 			*/
 			template<typename ArrayAllocator>
-			bool GetAllKeyNames(TArray<FName, ArrayAllocator>& OutAttributeKeyNames) const
+			bool GetAllIdentifierNames(TArray<FName, ArrayAllocator>& OutAttributeIdentifierNames) const
 			{
-				if (!AttributeIdentifiers.IsEmpty())
+				if (!TypeEntries.IsEmpty())
 				{
-					for (const TArray<FAttributeId>& AttributeTypeEntry : AttributeIdentifiers)
+					for(const FAttributeTypeEntry& TypeEntry : TypeEntries)
 					{
-						for (const FAttributeId& AttributeId : AttributeTypeEntry)
+						for (const FAttributeId& AttributeId : TypeEntry.GetIdentifiers())
 						{
-							OutAttributeKeyNames.AddUnique(AttributeId.GetName());
+							OutAttributeIdentifierNames.AddUnique(AttributeId.GetName());
 						}
 					}
-
+				
 					return true;
 				}
 
 				return false;
 			}
 
-		/*
-		* @return Unique bone indices for all contained entries of a specific attribute type
-		*/
-		const TArray<int32>& GetUniqueTypedBoneIndices(int32 TypeIndex) const { return UniqueTypedBoneIndices[TypeIndex]; }
-
-		/*
-		* @return total number of attributes
-		*/
-		int32 Num() const
-		{
-			int32 NumAttributes = 0;
-			for (const TArray<FAttributeId>& AttributesPerType : AttributeIdentifiers)
+			template<typename ArrayAllocator>
+			UE_DEPRECATED(6.0, "GetAllKeyNames has been deprecated please use GetAllIdentifierNames instead")
+			bool GetAllKeyNames(TArray<FName, ArrayAllocator>& OutAttributeIdentifierNames) const
 			{
-				NumAttributes += AttributesPerType.Num();
+				return GetAllIdentifierNames<ArrayAllocator>(OutAttributeIdentifierNames);
 			}
-				
-			return NumAttributes;
-		}
-			
-		protected:
 
+		UE_DEPRECATED(6.0, "Use BuildUniqueBoneIndices instead")
+		TArray<int32> GetUniqueTypedBoneIndices(int32 TypeIndex) const
+		{
+			TArray<int32> BoneIndices;
+			BuildUniqueBoneIndices(TypeIndex, BoneIndices);
+			return BoneIndices;
+		}
+
+		/** Build unique bone indices on demand for a specific attribute type */
+		template<typename ArrayAllocator = FDefaultAllocator>
+		void BuildUniqueBoneIndices(int32 TypeIndex, TArray<int32, ArrayAllocator>& OutBoneIndices) const
+		{
+			OutBoneIndices.Reset();
+			for (const FAttributeId& Id : TypeEntries[TypeIndex].GetIdentifiers())
+			{
+				OutBoneIndices.AddUnique(Id.GetIndex());
+			}
+		}
+
+		/** Returns the number of attribute entries for a specific type */
+		int32 GetNumEntriesForType(int32 TypeIndex) const
+		{
+			return TypeEntries[TypeIndex].GetIdentifiers().Num();
+		}
+
+			/*
+			* @return total number of attributes
+			*/
+			int32 Num() const
+			{
+				int32 NumAttributes = 0;
+				for(const FAttributeTypeEntry& TypeEntry : TypeEntries)
+				{
+					NumAttributes += TypeEntry.GetIdentifiers().Num();
+				}
+
+				return NumAttributes;
+			}
+
+			/*
+			* @return Whether the container holds no entries of the provided type; the blend operators require this of their output type before their unchecked adds
+			*/
+			bool IsTypeEmpty(const UScriptStruct* InScriptStruct) const
+			{
+				const int32 TypeIndex = FindTypeIndex(InScriptStruct);
+				return TypeIndex == INDEX_NONE || TypeEntries[TypeIndex].GetIdentifiers().Num() == 0;
+			}
+
+		protected:
 			/*
 			* @return Array of all the contained values for the provided TypeIndex
 			*/
-			TArray<TWrappedAttribute<InAllocator>>& GetValuesInternal(int32 TypeIndex)  { return Values[TypeIndex]; }
+			TArray<FAttributeReference, BookkeepingAllocator>& GetValuesInternal(int32 TypeIndex)
+			{
+				return TypeEntries[TypeIndex].GetValuesArray();
+			}
 
 			/*
 			* @return Array of all the contained keys for the provided TypeIndex
 			*/
-			TArray<FAttributeId>& GetKeysInternal(int32 TypeIndex) { return AttributeIdentifiers[TypeIndex]; }
-			
-			/** Find or add a new root-level entry for the provided attribute data type, returning the index into the arrays representing the type */
-			int32 FindOrAddTypeIndex(const UScriptStruct* InScriptStruct)
+			TArray<FAttributeId, BookkeepingAllocator>& GetKeysInternal(int32 TypeIndex)
 			{
-				const int32 OldNum = UniqueTypes.Num();
-				// Technically we could have avoided using const cast here if we made UniqueTypes use const UScriptStruct*
-				// but a bit of refactoring is required
-				const int32 TypeIndex = UniqueTypes.AddUnique(const_cast<UScriptStruct*>(InScriptStruct));
+				return TypeEntries[TypeIndex].GetIdentifiersArray();
+			}
 
-				if (UniqueTypes.Num() > OldNum)
+			/** Find or add a new root-level entry for the provided attribute data type, returning the index into the arrays representing the type */
+			int32 FindOrAddTypeIndex(UScriptStruct* InScriptStruct)
+			{
+				int32 TypeIndex = FindTypeIndex(InScriptStruct);
+
+				if (TypeIndex == INDEX_NONE)
 				{
-					UniqueTypedBoneIndices.AddDefaulted();
-					AttributeIdentifiers.AddDefaulted();
-					Values.AddDefaulted();
-					ensure(UniqueTypedBoneIndices.Num() == UniqueTypes.Num());
-					ensure(AttributeIdentifiers.Num() == UniqueTypes.Num());
-					ensure(Values.Num() == UniqueTypes.Num());
+					UniqueTypes.AddUnique(InScriptStruct);
+					TypeIndex = TypeEntries.AddDefaulted();
+					TypeEntries[TypeIndex].Init(InScriptStruct);
+					ensure(TypeEntries.Num() == UniqueTypes.Num());
 				}
 
+				check(TypeIndex != INDEX_NONE);
 				return TypeIndex;
 			}
+				
+			const TArray<FAttributeId, BookkeepingAllocator>& GetIdentifiersArray(int32 TypeIndex) const
+			{
+				return TypeEntries[TypeIndex].GetIdentifiersArray();
+			}			
 		protected:
-			/** Unique bone indices for all contained entries of a specific attribute type */
-			TArray<TArray<int32>> UniqueTypedBoneIndices;
-			TArray<TArray<FAttributeId>> AttributeIdentifiers;
-			TArray<TArray<TWrappedAttribute<InAllocator>>> Values;
+			struct FAttributeTypeEntry
+			{
+				typedef uint8* FAttributeBlock;
+				typedef uint8* FAttributeEntry;
+				
+				TArrayView<FAttributeReference> GetValues() { return Values; }
+				TConstArrayView<FAttributeReference> GetValues() const { return Values; }
+				TConstArrayView<FAttributeId> GetIdentifiers() const { return Identifiers; }
+
+				TConstArrayView<uint32> GetIdentifierHashes() const { return IdentifierHashes; }
+
+				TArray<FAttributeReference, BookkeepingAllocator>& GetValuesArray() { return Values; }
+				const TArray<FAttributeReference, BookkeepingAllocator>& GetValuesArray() const { return Values; }
+				
+				TArray<FAttributeId, BookkeepingAllocator>& GetIdentifiersArray() { return Identifiers; }
+				const TArray<FAttributeId, BookkeepingAllocator>& GetIdentifiersArray() const { return Identifiers; }
+
+				TWeakObjectPtr<const UScriptStruct> GetScriptStruct() const { return WeakTypeScriptStruct; }
+
+				/** Index of the entry for InAttributeId; the hash scan is the fast path, the identifier compare on a hit keeps colliding identifiers apart */
+				int32 IndexOfIdentifier(const FAttributeId& InAttributeId) const
+				{
+					const uint32 Hash = GetTypeHash(InAttributeId);
+					const int32 NumEntries = IdentifierHashes.Num();
+					for (int32 Index = 0; Index < NumEntries; ++Index)
+					{
+						if (IdentifierHashes[Index] == Hash && Identifiers[Index] == InAttributeId)
+						{
+							return Index;
+						}
+					}
+					return INDEX_NONE;
+				}
+
+				template<typename AttributeTypeEntry>
+				void CopyFrom(const AttributeTypeEntry& Other)
+				{
+					Reset();
+					
+					Identifiers = Other.GetIdentifiers();
+					IdentifierHashes = Other.GetIdentifierHashes();
+					Init(Other.GetScriptStruct().Get());
+					
+					TConstArrayView<FAttributeReference> OtherValues = Other.GetValues();
+
+					Values.SetNum(OtherValues.Num());
+					PreAllocate(OtherValues.Num());
+					
+					for (int32 Index = 0; Index < OtherValues.Num(); ++Index)
+					{
+						const FAttributeReference& OtherValue = OtherValues[Index];
+						uint8* EntryMemoryPtr = AllocateEntry();
+						CopyIntoEntry(EntryMemoryPtr, OtherValue.GetPtr<void>());
+						Values[Index] = FAttributeReference(EntryMemoryPtr);
+					}
+				}
+
+				template<typename AttributeTypeEntry, typename OtherBoneIndexType>
+				void CopyFrom(const AttributeTypeEntry& Other, const TMap<OtherBoneIndexType, BoneIndexType>& InBoneIndexMapping)
+				{
+					Reset();
+					
+					
+					Init(Other.GetScriptStruct().Get());
+
+					TConstArrayView<FAttributeId> OtherIds = Other.GetIdentifiers();
+					TConstArrayView<FAttributeReference> OtherValues = Other.GetValues();
+
+					Identifiers.Reserve(OtherValues.Num());
+					Values.Reserve(OtherValues.Num());
+					IdentifierHashes.Reserve(OtherValues.Num());
+					PreAllocate(OtherValues.Num());
+					
+					for (int32 Index = 0; Index < OtherValues.Num(); ++Index)
+					{
+						const FAttributeId OtherId = OtherIds[Index];
+						if (const BoneIndexType* BoneIndex = InBoneIndexMapping.Find(OtherBoneIndexType(OtherId.GetIndex())))
+						{
+							const FAttributeId Id(OtherId.GetName(), BoneIndex->GetInt(), OtherId.GetNamespace());
+							Identifiers.Add(Id);
+							IdentifierHashes.Add(GetTypeHash(Id));
+						
+							uint8* EntryMemoryPtr = AllocateEntry();
+							CopyIntoEntry(EntryMemoryPtr, OtherValues[Index].GetPtr<void>());
+							Values.Add(FAttributeReference(EntryMemoryPtr));
+						}
+					}
+				}
+
+				/** Once moved, source is invalid */
+				void MoveFrom(FAttributeTypeEntry& Other)
+				{
+					Reset();
+							
+					CachedStructSize = Other.CachedStructSize;
+					CachedStructAlignment = Other.CachedStructAlignment;
+					CachedEntrySize = Other.CachedEntrySize;
+					BlockSize = Other.BlockSize;
+					NumUsedEntriesInNewestBlock = Other.NumUsedEntriesInNewestBlock;
+
+					AllocatedBlocks = MoveTemp(Other.AllocatedBlocks);
+					FreeEntries = MoveTemp(Other.FreeEntries);
+					Identifiers = MoveTemp(Other.Identifiers);
+					IdentifierHashes = MoveTemp(Other.IdentifierHashes);
+					Values = MoveTemp(Other.Values);
+					WeakTypeScriptStruct = MoveTemp(Other.WeakTypeScriptStruct);
+					TypeHash = Other.TypeHash;
+					
+					bRequiresDestructor = Other.bRequiresDestructor;
+					bIsPOD = Other.bIsPOD;
+					bZeroConstructible = Other.bZeroConstructible;
+
+					Other.Reset();
+				}
+
+				uint8* Add(const FAttributeId& Identifier)
+				{
+					uint8* EntryMemoryPtr = AllocateEntry();
+					Values.Add(FAttributeReference(EntryMemoryPtr));
+
+					Identifiers.Add(Identifier);
+					IdentifierHashes.Add(GetTypeHash(Identifier));
+
+					return EntryMemoryPtr;
+				}
+
+				/** Default-initializes a freshly added entry; zero-constructible types (declared or engine-discovered) only need their memory zeroed */
+				void InitializeEntry(uint8* EntryMemory) const
+				{
+					if (bZeroConstructible)
+					{
+						FMemory::Memzero(EntryMemory, CachedEntrySize);
+					}
+					else
+					{
+						WeakTypeScriptStruct->InitializeStruct(EntryMemory);
+					}
+				}
+
+				/** Populates a freshly added entry from a source value; POD types copy in a single pass, without the default-initialization a copy-assign requires */
+				void CopyIntoEntry(uint8* EntryMemory, const void* SourceValue) const
+				{
+					if (bIsPOD)
+					{
+						FMemory::Memcpy(EntryMemory, SourceValue, CachedEntrySize);
+					}
+					else
+					{
+						// CopyScriptStruct copy-assigns and may read the destination (heap-allocating attribute types release their current allocation), so the entry must be constructed first
+						InitializeEntry(EntryMemory);
+						WeakTypeScriptStruct->CopyScriptStruct(EntryMemory, SourceValue);
+					}
+				}
+
+				void Remove(int32 Index)
+				{
+					Identifiers.RemoveAtSwap(Index);
+					IdentifierHashes.RemoveAtSwap(Index);
+					FreeEntry(static_cast<FAttributeEntry>(Values[Index].template GetPtr<uint8>()));
+					Values.RemoveAtSwap(Index);
+				}
+
+				void Reset(bool bFreeMemory = true)
+				{
+					if (bFreeMemory && BlockSize)
+					{
+						FreeMemory();
+					}
+
+					AllocatedBlocks.Empty();
+					FreeEntries.Empty();
+					Values.Empty();
+
+					NumUsedEntriesInNewestBlock = 0;
+					BlockSize = 0;
+					CachedStructSize = 0;
+					CachedStructAlignment = 0;
+					CachedEntrySize = 0;
+					
+					Identifiers.Empty();
+					IdentifierHashes.Empty();
+
+					WeakTypeScriptStruct = nullptr;
+					TypeHash = INDEX_NONE;
+				}
+
+				void Init(const UScriptStruct* InStruct)
+				{
+					CachedStructSize = InStruct->GetPropertiesSize();
+					CachedStructAlignment = InStruct->GetMinAlignment();
+					CachedEntrySize = Align(CachedStructSize, CachedStructAlignment);
+					BlockSize = (CachedEntrySize * NumEntriesPerBlock);
+
+					WeakTypeScriptStruct = const_cast<UScriptStruct*>(InStruct);
+					TypeHash = GetTypeHash(InStruct);
+
+					// Read off the struct, not its C++ ops: Blueprint user-defined structs have none, and the link step mirrors the same answers onto the flags
+					bRequiresDestructor = (InStruct->StructFlags & STRUCT_NoDestructor) == 0;
+					bIsPOD = (InStruct->StructFlags & STRUCT_IsPlainOldData) != 0;
+					// POD only vouches for copies; zero-constructibility is a separate claim (a forced-POD type may default-construct to non-zero values, e.g. an identity transform)
+					bZeroConstructible = (InStruct->StructFlags & STRUCT_ZeroConstructor) != 0;
+				}
+
+
+				template<typename ClassAllocatorType>
+				static typename TEnableIf<std::is_same_v<ClassAllocatorType, FAnimStackAllocator>, void*>::Type AllocateMemory(SIZE_T Count, uint32 Alignment)
+				{
+					return FMemStack::Get().Alloc(Count, Alignment);
+				}
+				
+				template<typename ClassAllocatorType>
+				static typename TEnableIf<std::is_same_v<ClassAllocatorType, FDefaultAllocator>, void*>::Type AllocateMemory(SIZE_T Count, uint32 Alignment)
+				{
+					return FMemory::Malloc(Count, Alignment);
+				}
+
+				template<typename ClassAllocatorType>
+				static typename TEnableIf<std::is_same_v<ClassAllocatorType, FAnimStackAllocator>, void>::Type FreeMemory(void* Memory) { /** Nothing to do here StackAllocator is 'freed' automatically */ }
+
+				template<typename ClassAllocatorType>
+				static typename TEnableIf<std::is_same_v<ClassAllocatorType, FDefaultAllocator>, void>::Type FreeMemory(void* Memory)
+				{
+					return FMemory::Free(Memory);
+				}
+				
+				void AllocateBlock()
+				{
+					FAttributeBlock BlockMemory = static_cast<uint8*>(AllocateMemory<AllocatorType>(BlockSize, CachedStructAlignment));
+					// An aligned block with an aligned entry stride keeps every entry aligned
+					checkSlow(IsAligned(BlockMemory, CachedStructAlignment));
+
+					AllocatedBlocks.Add(BlockMemory);
+					NumUsedEntriesInNewestBlock = 0;
+				}
+
+				void FreeMemory()
+				{
+					// The type can be gone before its last container is (a deleted or garbage Blueprint struct); then only the blocks are released
+					if (const UScriptStruct* ScriptStruct = GetDestructibleScriptStruct())
+					{
+						for (FAttributeReference& Value : Values)
+						{
+							ScriptStruct->DestroyStruct(Value.GetPtr<void>(), 1);
+						}
+					}
+
+					for (const FAttributeBlock& Block : AllocatedBlocks)
+					{
+						FreeMemory<AllocatorType>(Block);
+					}
+				}
+
+				void PreAllocate(int32 NumRequiredEntries)
+				{
+					int32 NumAvailableEntries = FreeEntries.Num();
+					if (!AllocatedBlocks.IsEmpty())
+					{
+						NumAvailableEntries += NumEntriesPerBlock - NumUsedEntriesInNewestBlock;
+					}
+
+					while (NumAvailableEntries < NumRequiredEntries)
+					{
+						// Spill the newest block's remaining span to the free list so allocating the next block cannot orphan it
+						if (!AllocatedBlocks.IsEmpty())
+						{
+							uint8* Entry = AllocatedBlocks.Last() + (NumUsedEntriesInNewestBlock * CachedEntrySize);
+							for (int32 Index = NumUsedEntriesInNewestBlock; Index < NumEntriesPerBlock; ++Index)
+							{
+								FreeEntries.Push(Entry);
+								Entry += CachedEntrySize;
+							}
+						}
+
+						AllocateBlock();
+						NumAvailableEntries += NumEntriesPerBlock;
+					}
+				}
+
+				uint8* AllocateEntry()
+				{
+					// Recycle freed entries first, otherwise bump-allocate from the newest block
+					if (!FreeEntries.IsEmpty())
+					{
+						return FreeEntries.Pop(EAllowShrinking::No);
+					}
+
+					if (AllocatedBlocks.IsEmpty() || NumUsedEntriesInNewestBlock == NumEntriesPerBlock)
+					{
+						AllocateBlock();
+					}
+
+					uint8* Entry = AllocatedBlocks.Last() + (NumUsedEntriesInNewestBlock * CachedEntrySize);
+					++NumUsedEntriesInNewestBlock;
+					return Entry;
+				}
+
+				void FreeEntry(FAttributeEntry EntryPtr)
+				{
+					check(EntryPtr);
+
+					if (const UScriptStruct* ScriptStruct = GetDestructibleScriptStruct())
+					{
+						ScriptStruct->DestroyStruct(EntryPtr);
+					}
+
+					FreeEntries.Push(EntryPtr);
+				}
+
+				/** The type to run destructors through, or null when the type needs none or is being destroyed itself (same guard as FInstancedStruct) */
+				const UScriptStruct* GetDestructibleScriptStruct() const
+				{
+					if (!bRequiresDestructor)
+					{
+						return nullptr;
+					}
+					const UScriptStruct* ScriptStruct = WeakTypeScriptStruct.Get();
+					if (!ScriptStruct || ScriptStruct->HasAnyFlags(RF_BeginDestroyed | RF_FinishDestroyed | RF_MirroredGarbage))
+					{
+						return nullptr;
+					}
+					return ScriptStruct;
+				}
+
+				FAttributeTypeEntry() = default;
+
+				/** Entries own their blocks: they move, never copy */
+				FAttributeTypeEntry(const FAttributeTypeEntry&) = delete;
+				FAttributeTypeEntry& operator=(const FAttributeTypeEntry&) = delete;
+				FAttributeTypeEntry(FAttributeTypeEntry&& Other) { MoveFrom(Other); }
+				FAttributeTypeEntry& operator=(FAttributeTypeEntry&& Other)
+				{
+					if (&Other != this)
+					{
+						MoveFrom(Other);
+					}
+					return *this;
+				}
+
+				~FAttributeTypeEntry()
+				{
+					Reset();
+				}
+
+				/** Leading so the container's type-index scan touches only the front of each entry */
+				uint32 TypeHash = INDEX_NONE;
+				int32 CachedStructSize = 0;
+				int32 CachedStructAlignment = 0;
+				int32 CachedEntrySize = 0;
+				int32 BlockSize = 0;
+				/** Bump cursor into the newest block; earlier blocks are fully handed out or recycled through the free list */
+				int32 NumUsedEntriesInNewestBlock = 0;
+				static constexpr int32 NumEntriesPerBlock = 16;
+				uint8 bRequiresDestructor : 1 = false;
+				uint8 bIsPOD : 1 = false;
+				uint8 bZeroConstructible : 1 = false;
+				TWeakObjectPtr<UScriptStruct> WeakTypeScriptStruct;
+
+				/** Per-entry bookkeeping, scanned on lookups */
+				TArray<uint32, BookkeepingAllocator> IdentifierHashes;
+				TArray<FAttributeId, BookkeepingAllocator> Identifiers;
+				TArray<FAttributeReference, BookkeepingAllocator> Values;
+
+				/** Entry memory blocks and recycled entries */
+				TArray<FAttributeBlock, BookkeepingAllocator> AllocatedBlocks;
+				TArray<FAttributeEntry, BookkeepingAllocator> FreeEntries;
+			};
+
+			TArray<FAttributeTypeEntry> TypeEntries;
 			TArray<TWeakObjectPtr<UScriptStruct>> UniqueTypes;
 
 			template <typename OtherBoneIndexType, typename OtherAllocator>
@@ -833,6 +1212,8 @@ namespace UE
 
 			template<class OtherBoneIndexType, typename OtherAllocator>
 			friend struct TAttributeContainerAccessor;
+
+			friend struct Attributes;
 		};
 	}
 }

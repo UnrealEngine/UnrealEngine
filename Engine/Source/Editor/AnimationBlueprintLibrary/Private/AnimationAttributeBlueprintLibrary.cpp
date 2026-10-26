@@ -173,7 +173,7 @@ bool UAnimationAttributeBlueprintLibrary::Generic_GetAttributeKey(TScriptInterfa
 		{
 			// Copy out the value to ptr
 			const FAttributeKey& Key = Curve.GetKey(KeyHandle);
-			ScriptStruct->CopyScriptStruct(ValuePtr, Key.GetValuePtr<void>(), 1);
+			ScriptStruct->CopyScriptStruct(ValuePtr, Key.GetValueMemory(), 1);
 			
 			return true;
 		}
@@ -260,7 +260,7 @@ bool UAnimationAttributeBlueprintLibrary::Generic_GetAttributeKeys(TScriptInterf
 			Times[KeyIndex] = Key.Time;
 
 			uint8* ValuePtr = ArrayHelper.GetRawPtr(KeyIndex);
-			InnerStructProperty->Struct->CopyScriptStruct(ValuePtr, Key.GetValuePtr<void>(), 1);
+			InnerStructProperty->Struct->CopyScriptStruct(ValuePtr, Key.GetValueMemory(), 1);
 		}
 	}
 

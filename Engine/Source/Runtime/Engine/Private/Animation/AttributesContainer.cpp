@@ -4,5 +4,4 @@
 
 namespace UE::Anim
 {
-	const FName BoneAttributeNamespace{"bone"};
 }

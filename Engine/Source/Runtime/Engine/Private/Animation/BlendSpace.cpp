@@ -1293,6 +1293,9 @@ void UBlendSpace::GetAnimationPose_Internal(TArray<FBlendSampleData>& BlendSampl
 
 	TArray<UE::Anim::FStackAttributeContainer, TInlineAllocator<8>> ChildrenAttributes;
 	ChildrenAttributes.AddZeroed(NumPoses);
+	
+	TArray<const UE::Anim::FStackAttributeContainer*, TInlineAllocator<8>> ChildrenAttributePtrs;
+	ChildrenAttributePtrs.AddZeroed(NumPoses);
 
 	TArray<float, TInlineAllocator<8>> ChildrenWeights;
 	ChildrenWeights.AddZeroed(NumPoses);
@@ -1308,6 +1311,7 @@ void UBlendSpace::GetAnimationPose_Internal(TArray<FBlendSampleData>& BlendSampl
 	for (int32 I = 0; I < NumPoses; ++I)
 	{
 		FCompactPose& Pose = ChildrenPoses[I];
+		ChildrenAttributePtrs[I] = &ChildrenAttributes[I];
 
 		if (SampleData.IsValidIndex(BlendSampleDataCache[I].SampleDataIndex))
 		{
@@ -1389,13 +1393,13 @@ void UBlendSpace::GetAnimationPose_Internal(TArray<FBlendSampleData>& BlendSampl
 			// everything moving at the same rate. However, note that if the samples contain mesh-space
 			// rotations then the regular blend will already happen in mesh space automatically.
 			FAnimationRuntime::BlendPosesTogetherPerBoneInMeshSpace(
-				ChildrenPosesView, ChildrenCurves, ChildrenAttributes,
+				ChildrenPosesView, ChildrenCurves, ChildrenAttributePtrs,
 				this, BlendSampleDataCache, OutAnimationPoseData);
 		}
 		else
 		{
 			FAnimationRuntime::BlendPosesTogetherPerBone(
-				ChildrenPosesView, ChildrenCurves, ChildrenAttributes,
+				ChildrenPosesView, ChildrenCurves, ChildrenAttributePtrs,
 				this, BlendSampleDataCache, OutAnimationPoseData);
 		}
 	}
@@ -1404,7 +1408,7 @@ void UBlendSpace::GetAnimationPose_Internal(TArray<FBlendSampleData>& BlendSampl
 		// We could allow mesh space blending here, when there are no per-bone smoothing settings. However, it's
 		// unlikely that it would actually provide a benefit, but is a lot more expensive.
 		FAnimationRuntime::BlendPosesTogether(
-			ChildrenPosesView, ChildrenCurves, ChildrenAttributes, ChildrenWeights, OutAnimationPoseData);
+			ChildrenPosesView, ChildrenCurves, ChildrenAttributePtrs, ChildrenWeights, OutAnimationPoseData);
 	}
 
 	// Once all the accumulation and blending has been done, normalize rotations.

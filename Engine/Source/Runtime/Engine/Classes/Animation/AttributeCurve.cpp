@@ -42,7 +42,7 @@ void FAttributeCurve::SetKeyTime(FKeyHandle KeyHandle, float NewTime)
 		const FAttributeKey OldKey = GetKey(KeyHandle);
 
 		DeleteKey(KeyHandle);
-		AddKey(NewTime, (void*)OldKey.Value.GetPtr<void>(), KeyHandle);
+		AddKey(NewTime, OldKey.Value.GetMemory(), KeyHandle);
 		
 		// Copy all properties from old key, but then fix time to be the new time
 		FAttributeKey& NewKey = GetKey(KeyHandle);
@@ -65,7 +65,7 @@ void FAttributeCurve::EvaluateToPtr(const UScriptStruct* InScriptStruct, float T
 {
 	if (CanEvaluate() && InScriptStruct == ScriptStruct)
 	{
-		const void* DataPtr = Keys[0].Value.GetPtr<void>();
+		const void* DataPtr = Keys[0].Value.GetMemory();
 
 		if (bShouldInterpolate)
 		{	
@@ -77,7 +77,7 @@ void FAttributeCurve::EvaluateToPtr(const UScriptStruct* InScriptStruct, float T
 			}
 			else if (NumKeys < 2 || (Time <= Keys[0].Time))
 			{
-				DataPtr = Keys[0].Value.GetPtr<void>();
+				DataPtr = Keys[0].Value.GetMemory();
 			}
 			else if (Time < Keys[NumKeys - 1].Time)
 			{
@@ -109,18 +109,18 @@ void FAttributeCurve::EvaluateToPtr(const UScriptStruct* InScriptStruct, float T
 				if (Diff > 0.f)
 				{
 					const float Alpha = (Time - Key.Time) / Diff;
-					Operator->Interpolate(Key.Value.GetPtr<void>(), Key1.Value.GetPtr<void>(), Alpha, InOutDataPtr);
+					Operator->Interpolate(Key.Value.GetMemory(), Key1.Value.GetMemory(), Alpha, InOutDataPtr);
 					return;
 				}
 				else
 				{
-					DataPtr = Key.Value.GetPtr<void>();
+					DataPtr = Key.Value.GetMemory();
 				}
 			}
 			else
 			{
 				// Key is beyon the last point in the curve.  Return it's value
-				DataPtr = Keys[Keys.Num() - 1].Value.GetPtr<void>();
+				DataPtr = Keys[Keys.Num() - 1].Value.GetMemory();
 			}
 		}
 		else
@@ -132,7 +132,7 @@ void FAttributeCurve::EvaluateToPtr(const UScriptStruct* InScriptStruct, float T
 			else if (Keys.Num() < 2 || Time < Keys[0].Time)
 			{
 				// There is only one key or the time is before the first value. Return the first value
-				DataPtr = Keys[0].Value.GetPtr<void>();
+				DataPtr = Keys[0].Value.GetMemory();
 			}
 			else if (Time < Keys[Keys.Num() - 1].Time)
 			{
@@ -141,7 +141,7 @@ void FAttributeCurve::EvaluateToPtr(const UScriptStruct* InScriptStruct, float T
 				{
 					if (Time < Keys[i].Time)
 					{
-						DataPtr = Keys[FMath::Max(0, i - 1)].Value.GetPtr<void>();
+						DataPtr = Keys[FMath::Max(0, i - 1)].Value.GetMemory();
 						break;
 					}
 				}
@@ -149,7 +149,7 @@ void FAttributeCurve::EvaluateToPtr(const UScriptStruct* InScriptStruct, float T
 			else
 			{
 				// Key is beyon the last point in the curve.  Return it's value
-				DataPtr = Keys[Keys.Num() - 1].Value.GetPtr<void>();
+				DataPtr = Keys[Keys.Num() - 1].Value.GetMemory();
 			}
 		}
 
@@ -170,12 +170,14 @@ TArray<FAttributeKey>::TConstIterator FAttributeCurve::GetKeyIterator() const
 FKeyHandle FAttributeCurve::AddKey(float InTime, const void* InValue, FKeyHandle InKeyHandle)
 {
 	int32 Index = 0;
-	for (; Index < Keys.Num() && Keys[Index].Time < InTime; ++Index);
+	while (Index < Keys.Num() && Keys[Index].Time < InTime)
+	{
+		++Index;
+	}
 
+	check(ScriptStruct);
 	FAttributeKey& NewKey = Keys.Insert_GetRef(FAttributeKey(InTime), Index);
-	NewKey.Value.Allocate(ScriptStruct);
-	ScriptStruct->CopyScriptStruct(NewKey.Value.GetPtr<void>(), InValue);
-	
+	NewKey.Value.InitializeAs(ScriptStruct, static_cast<const uint8*>(InValue));
 
 	KeyHandlesToIndices.Add(InKeyHandle, Index);
 
@@ -199,7 +201,7 @@ FKeyHandle FAttributeCurve::UpdateOrAddKey(float InTime, const void* InValue, fl
 
 		if (FMath::IsNearlyEqual(KeyTime, InTime, KeyTimeTolerance))
 		{
-			ScriptStruct->CopyScriptStruct(Keys[KeyIndex].Value.GetPtr<void>(), InValue, 1);
+			ScriptStruct->CopyScriptStruct(Keys[KeyIndex].Value.GetMutableMemory(), InValue, 1);
 			return GetKeyHandle(KeyIndex);
 		}
 
@@ -308,8 +310,8 @@ void FAttributeCurve::RemoveRedundantKeys()
 			const FAttributeKey& NextKeyOne = Keys[KeyIndex + 1];
 			const FAttributeKey& NextKeyTwo = Keys[KeyIndex + 2];
 
-			if (ScriptStruct->CompareScriptStruct(CurrentKey.Value.GetPtr<void>(), NextKeyOne.Value.GetPtr<void>(), 0)
-				&& ScriptStruct->CompareScriptStruct(NextKeyOne.Value.GetPtr<void>(), NextKeyTwo.Value.GetPtr<void>(), 0))
+			if (ScriptStruct->CompareScriptStruct(CurrentKey.Value.GetMemory(), NextKeyOne.Value.GetMemory(), 0)
+				&& ScriptStruct->CompareScriptStruct(NextKeyOne.Value.GetMemory(), NextKeyTwo.Value.GetMemory(), 0))
 			{
 				KeyIndicesToRemove.Add(KeyIndex + 1);
 			}
@@ -334,7 +336,7 @@ void FAttributeCurve::RemoveRedundantKeys()
 	}
 
 	// If only two keys left and they are identical as well, remove the 2nd one.
-	if (Keys.Num() == 2 && ScriptStruct->CompareScriptStruct(Keys[0].Value.GetPtr<void>(), Keys[1].Value.GetPtr<void>(), 0))
+	if (Keys.Num() == 2 && ScriptStruct->CompareScriptStruct(Keys[0].Value.GetMemory(), Keys[1].Value.GetMemory(), 0))
 	{
 		DeleteKey(GetKeyHandle(1));
 	}
@@ -352,7 +354,7 @@ bool FAttributeCurve::Serialize(FArchive& Ar)
 			ensure(ScriptStruct);
 			for (FAttributeKey& Key : Keys)
 			{
-				ScriptStruct->SerializeItem(Ar, Key.Value.GetPtr<void>(), nullptr);
+				ScriptStruct->SerializeItem(Ar, Key.Value.GetMutableMemory(), nullptr);
 			}
 		}
 		else if (Ar.IsLoading())
@@ -362,8 +364,8 @@ bool FAttributeCurve::Serialize(FArchive& Ar)
 
 			for (FAttributeKey& Key : Keys)
 			{
-				Key.Value.Allocate(ScriptStruct);
-				ScriptStruct->SerializeItem(Ar, Key.Value.GetPtr<void>(), nullptr);
+				Key.Value.InitializeAs(ScriptStruct);
+				ScriptStruct->SerializeItem(Ar, Key.Value.GetMutableMemory(), nullptr);
 			}
 
 			Operator = UE::Anim::AttributeTypes::GetTypeOperator(ScriptStruct);
@@ -382,9 +384,10 @@ void FAttributeCurve::Reset()
 	KeyHandlesToIndices.Empty();
 }
 
-void FAttributeCurve::SetKeys(TArrayView<const float> InTimes, TArrayView<const void*> InValues)
+void FAttributeCurve::SetKeys(TConstArrayView<float> InTimes, TArrayView<const void*> InValues)
 {
 	check(InTimes.Num() == InValues.Num());
+	check(ScriptStruct);
 
 	Reset();
 
@@ -393,9 +396,7 @@ void FAttributeCurve::SetKeys(TArrayView<const float> InTimes, TArrayView<const 
 	for (int32 KeyIndex = 0; KeyIndex < Keys.Num(); ++KeyIndex)
 	{
 		Keys[KeyIndex].Time = InTimes[KeyIndex];
-		Keys[KeyIndex].Value.Allocate(ScriptStruct);
-
-		ScriptStruct->CopyScriptStruct(Keys[KeyIndex].Value.GetPtr<void>(), InValues[KeyIndex]);
+		Keys[KeyIndex].Value.InitializeAs(ScriptStruct, static_cast<const uint8*>(InValues[KeyIndex]));
 	}
 }
 
@@ -422,8 +423,7 @@ void FAttributeCurve::ReadjustTimeRange(float NewMinTimeRange, float NewMaxTimeR
 		// since we only allow one key at a given time, we will just cache the value that needs to be saved
 		// this is the key to be replaced when this section is gone
 		bool bAddNewKey = false;
-		FWrappedAttribute NewValue;
-		NewValue.Allocate(ScriptStruct);
+		FInstancedStruct NewValue(ScriptStruct);
 
 		TArray<int32> KeysToDelete;
 
@@ -446,13 +446,13 @@ void FAttributeCurve::ReadjustTimeRange(float NewMinTimeRange, float NewMaxTimeR
 				bAddNewKey = true;
 				if (OldStartTime != 0.f)
 				{	
-					ScriptStruct->InitializeDefaultValue(NewValue.GetPtr<uint8>());
-					EvaluateToPtr(ScriptStruct, OldStartTime, NewValue.GetPtr<uint8>());
+					NewValue.InitializeAs(ScriptStruct);
+					EvaluateToPtr(ScriptStruct, OldStartTime, NewValue.GetMutableMemory());
 				}
 				else
 				{
-					ScriptStruct->InitializeDefaultValue(NewValue.GetPtr<uint8>());
-					EvaluateToPtr(ScriptStruct, OldEndTime, NewValue.GetPtr<uint8>());
+					NewValue.InitializeAs(ScriptStruct);
+					EvaluateToPtr(ScriptStruct, OldEndTime, NewValue.GetMutableMemory());
 				}
 				// remove this key, but later because it might change eval result
 				KeysToDelete.Add(KeyIndex);
@@ -475,7 +475,7 @@ void FAttributeCurve::ReadjustTimeRange(float NewMinTimeRange, float NewMaxTimeR
 
 			}
 
-			UpdateOrAddKey(OldStartTime, (void*)NewValue.GetPtr<void>());
+			UpdateOrAddKey(OldStartTime, NewValue.GetMemory());
 		}
 	}
 
@@ -501,11 +501,10 @@ void FAttributeCurve::ReadjustTimeRange(float NewMinTimeRange, float NewMaxTimeR
 	// if there is key below min time, just add key at new min range, 
 	if (MinTime < NewMinTimeRange)
 	{
-		FWrappedAttribute NewValue;
-		NewValue.Allocate(ScriptStruct);
-		EvaluateToPtr(ScriptStruct, NewMinTimeRange, NewValue.GetPtr<uint8>());
+		FInstancedStruct NewValue(ScriptStruct);
+		EvaluateToPtr(ScriptStruct, NewMinTimeRange, NewValue.GetMutableMemory());
 
-		UpdateOrAddKey(NewMinTimeRange, (void*)NewValue.GetPtr<void>());
+		UpdateOrAddKey(NewMinTimeRange, NewValue.GetMemory());
 
 		bNeedToDeleteKey = true;
 	}
@@ -513,11 +512,10 @@ void FAttributeCurve::ReadjustTimeRange(float NewMinTimeRange, float NewMaxTimeR
 	// if there is key after max time, just add key at new max range, 
 	if (MaxTime > NewMaxTimeRange)
 	{
-		FWrappedAttribute NewValue;
-		NewValue.Allocate(ScriptStruct);
-		EvaluateToPtr(ScriptStruct, NewMaxTimeRange, NewValue.GetPtr<uint8>());
+		FInstancedStruct NewValue(ScriptStruct);
+		EvaluateToPtr(ScriptStruct, NewMaxTimeRange, NewValue.GetMutableMemory());
 
-		UpdateOrAddKey(NewMaxTimeRange, (void*)NewValue.GetPtr<void>());
+		UpdateOrAddKey(NewMaxTimeRange, NewValue.GetMemory());
 
 		bNeedToDeleteKey = true;
 	}
