@@ -18,6 +18,7 @@ namespace UnrealBuildTool
 		TargetDetails,
 		TargetModuleReferences,
 		CompileDetails,
+		EnabledPlugins,
 	}
 
 	internal class TargetIntellisenseInfo
@@ -125,8 +126,8 @@ namespace UnrealBuildTool
 			XmlConfig.ApplyTo(_buildConfiguration);
 			arguments.ApplyTo(_buildConfiguration);
 
-			// TODO: Document this hack 
-			ProjectFileGenerator.GenerateProjectFiles = true;
+			// Enabled plugin queries must use build selection, rather than IDE project-generation selection.
+			ProjectFileGenerator.GenerateProjectFiles = Query != QueryType.EnabledPlugins;
 
 			if (Query == null)
 			{
@@ -152,6 +153,9 @@ namespace UnrealBuildTool
 				case QueryType.TargetModuleReferences:
 					logger.LogInformation("QueryTargetModuleReferences");
 					return QueryTargetModuleReferencesAsync(arguments, logger, responseOptions);
+				case QueryType.EnabledPlugins:
+					logger.LogInformation("QueryEnabledPlugins");
+					return QueryEnabledPluginsAsync(arguments, logger, responseOptions);
 				case QueryType.CompileDetails:
 					logger.LogInformation("QueryCompileDetails");
 					return QueryCompileDetailsAsync(arguments, logger, responseOptions);
@@ -167,6 +171,7 @@ namespace UnrealBuildTool
 				Console.WriteLine(JsonSerializer.Serialize(value, jsonOptions));
 				return;
 			}
+			DirectoryReference.CreateDirectory(OutputPath.Directory);
 			using FileStream stream = new(OutputPath.FullName, FileMode.Create, FileAccess.Write);
 			logger.LogInformation("Writing {File}...", OutputPath.FullName);
 			await JsonSerializer.SerializeAsync(stream, value, jsonOptions);
@@ -183,10 +188,62 @@ namespace UnrealBuildTool
 					QueryType.TargetDetails.ToString(),
 					QueryType.TargetModuleReferences.ToString(),
 					QueryType.CompileDetails.ToString(),
+					QueryType.EnabledPlugins.ToString(),
 				}
 			};
 			await WriteResultsAsync(reply, jsonOptions, logger);
 			return 0;
+		}
+
+		/// <summary>
+		/// Queries the resolved enabled plugins using the target's normal build rules.
+		/// </summary>
+		private async Task<int> QueryEnabledPluginsAsync(CommandLineArguments arguments, ILogger logger, JsonSerializerOptions jsonOptions)
+		{
+			if (TargetName == null || TargetConfiguration == null || TargetPlatform == null)
+			{
+				logger.LogError("EnabledPlugins requires Target, Configuration and Platform arguments");
+				return 1;
+			}
+
+			Utils.TryParseProjectFileArgument(arguments, logger, out FileReference? projectFileArg);
+			List<string> rawArgs = [TargetName, TargetConfiguration, TargetPlatform];
+			if (projectFileArg != null)
+			{
+				rawArgs.Add(projectFileArg.ToString());
+			}
+			rawArgs.AddRange(arguments.GetUnusedArguments());
+			List<TargetDescriptor> targetDescriptors = [];
+			TargetDescriptor.ParseSingleCommandLine(new CommandLineArguments([.. rawArgs]), false, false, false, targetDescriptors, logger);
+			if (targetDescriptors.Count != 1)
+			{
+				logger.LogError("EnabledPlugins requires exactly one target");
+				return 1;
+			}
+
+			try
+			{
+				UEBuildTarget target;
+				string mutexName = GlobalSingleInstanceMutex.GetUniqueMutexForPath(UEBuildTargetCreateMutexName, Unreal.RootDirectory);
+				using (await SingleInstanceMutex.AcquireAsync(mutexName))
+				{
+					target = UEBuildTarget.Create(targetDescriptors[0], _buildConfiguration, logger);
+				}
+
+				var result = new
+				{
+					EnabledPlugins = new SortedSet<string>(target.EnabledPlugins?.Select(plugin => plugin.Name) ?? [])
+				};
+
+				await WriteResultsAsync(result, jsonOptions, logger);
+				return 0;
+			}
+			catch (Exception ex)
+			{
+				logger.LogError(ex, "Failed to query enabled plugins: {Error}", ex.Message);
+				logger.LogDebug(ex, "Unhandled exception: {Ex}", ExceptionUtils.FormatExceptionDetails(ex));
+				return 1;
+			}
 		}
 
 		private async Task<int> QueryAvailableTargetsAsync(CommandLineArguments arguments, ILogger logger, JsonSerializerOptions jsonOptions)
