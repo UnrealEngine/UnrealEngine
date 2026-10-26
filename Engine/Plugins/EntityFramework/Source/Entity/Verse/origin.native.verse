@@ -32,7 +32,7 @@ entity_origin_proxy<native><epic_internal> := class<final>(origin, origin_proxy)
 
     GetTransform<override>()<transacts>:transform = Entity.GetGlobalTransform()
 
-# Deprecated. entity now inherits from origin, so entity_origin is no longer needed.
+# Deprecated from 4400: entity is an origin. Still required by projects uploaded before 4400.
 @doc("class to provide alternative origin to the 'transform_component' as an entity")
 entity_origin<native><public> := class<final>(origin, origin_proxy):
     @editable
