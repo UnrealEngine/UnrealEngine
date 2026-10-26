@@ -781,6 +781,17 @@ namespace Gauntlet
 			return false;
 		}
 
+		/// <summary>
+		/// The device constraint a session role is reserved with. Allows test nodes to individually configure device constraints
+		/// </summary>
+		/// <param name="TestRole">Role the test asked for</param>
+		/// <param name="SessionPlatform">Platform the role will run on</param>
+		/// <param name="bUseContextConstraint">Default decision: true when the role is a client with no platform override</param>
+		protected virtual UnrealDeviceTargetConstraint GetRoleConstraint(UnrealTestRole TestRole, UnrealTargetPlatform SessionPlatform, bool bUseContextConstraint)
+		{
+			return bUseContextConstraint ? Context.Constraint : new UnrealDeviceTargetConstraint(SessionPlatform);
+		}
+
 		protected bool PrepareUnrealApp()
 		{
 			// Get our configuration
@@ -864,7 +875,7 @@ namespace Gauntlet
 					SessionRole.DeferredLaunch = TestRole.DeferredLaunch;
 					SessionRole.CommandLineParams = TestRole.CommandLineParams;
 					SessionRole.RoleModifier = TestRole.RoleType;
-					SessionRole.Constraint = UseContextConstraint ? Context.Constraint : new UnrealDeviceTargetConstraint(SessionPlatform);
+					SessionRole.Constraint = GetRoleConstraint(TestRole, SessionPlatform, UseContextConstraint);
 					SessionRole.SkipCleanDeviceArtifacts = TestRole.SkipCleanDeviceArtifacts;
 					SessionRole.ArchiveDevArtifacts = TestRole.ArchiveDevArtifacts;
 					SessionRole.RespawnProcessOnUnexpectedExit = TestRole.RespawnProcessOnUnexpectedExit;
