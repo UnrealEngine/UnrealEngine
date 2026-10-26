@@ -21,7 +21,7 @@ public:
 	static const ISlateStyle& Get();
 
 	static FName GetStyleSetName();
-	static FString RelativePathToPluginPath(const FString& RelativePath, const ANSICHAR* Extension);
+	static FString RelativePathToPluginPath(const FString& RelativePath, const TCHAR* Extension);
 
 
 private:

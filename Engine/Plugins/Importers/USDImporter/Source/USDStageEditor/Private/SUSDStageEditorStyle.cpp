@@ -4,18 +4,12 @@
 
 #include "Interfaces/IPluginManager.h"
 #include "SlateOptMacros.h"
+#include "Styling/CoreStyle.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "Styling/SlateTypes.h"
 #include "Styling/SlateStyleMacros.h"
 
-#define IMAGE_PLUGIN_BRUSH(RelativePath, ...) FSlateImageBrush(FUsdStageEditorStyle::InContent(RelativePath, ".png"), __VA_ARGS__)
 #define RootToContentDir StyleSet->RootToContentDir
-
-FString FUsdStageEditorStyle::InContent(const FString& RelativePath, const ANSICHAR* Extension)
-{
-	static FString ContentDir = IPluginManager::Get().FindPlugin(TEXT("USDImporter"))->GetContentDir();
-	return (ContentDir / RelativePath) + Extension;
-}
 
 TSharedPtr<FSlateStyleSet> FUsdStageEditorStyle::StyleSet = nullptr;
 TSharedPtr<class ISlateStyle> FUsdStageEditorStyle::Get()
@@ -33,13 +27,6 @@ BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
 void FUsdStageEditorStyle::Initialize()
 {
-	// Const icon sizes
-	const FVector2D Icon8x8(8.0f, 8.0f);
-	const FVector2D Icon14x14(14.0f, 14.0f);
-	const FVector2D Icon16x16(16.0f, 16.0f);
-	const FVector2D Icon20x20(20.0f, 20.0f);
-	const FVector2D Icon40x40(40.0f, 40.0f);
-
 	// Only register once
 	if (StyleSet.IsValid())
 	{
@@ -64,7 +51,7 @@ void FUsdStageEditorStyle::Initialize()
 		 * Checkmark that is always white. We can't use the editor style one in some places (which by default is styled blue)
 		 * because the highlight color is also the same blue, so the checkbox would be invisible
 		 */
-		StyleSet->Set("UsdStageEditor.CheckBoxImage", new IMAGE_BRUSH("Common/Check", Icon14x14, FLinearColor::White));
+		StyleSet->Set("UsdStageEditor.CheckBoxImage", new IMAGE_BRUSH("Common/Check", CoreStyleConstants::Icon14x14, FLinearColor::White));
 
 		StyleSet->Set("UsdStageEditor.ActorPickerFlashBrush", new FSlateRoundedBoxBrush(FLinearColor::White, 4.0f));
 
@@ -87,7 +74,6 @@ void FUsdStageEditorStyle::Initialize()
 
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
-#undef IMAGE_PLUGIN_BRUSH
 #undef RootToContentDir
 
 void FUsdStageEditorStyle::Shutdown()

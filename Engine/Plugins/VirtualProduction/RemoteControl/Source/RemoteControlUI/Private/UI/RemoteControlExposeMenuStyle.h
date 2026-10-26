@@ -32,7 +32,7 @@ public:
 	static FName GetStyleSetName();
 private:
 	/** Get a path to the module's resources folder. */
-	static FString InContent(const FString& RelativePath, const ANSICHAR* Extension);
+	static FString InContent(const FString& RelativePath, const TCHAR* Extension);
 
 private:
 	/** Holds the style set. */

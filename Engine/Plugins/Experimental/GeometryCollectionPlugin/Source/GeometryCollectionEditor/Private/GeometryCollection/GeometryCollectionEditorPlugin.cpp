@@ -27,6 +27,7 @@
 #include "GeometryCollection/DetailCustomizations/WarningMessageCustomization.h"
 #include "GeometryCollection/DetailCustomizations/GeometryCollectionCustomization.h"
 #include "Styling/SlateStyle.h"
+#include "Styling/SlateStyleMacros.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "Styling/CoreStyle.h"
 #include "ToolMenus.h"
@@ -37,8 +38,7 @@ TOptional<FGeometryCollectionEditorStyle> FGeometryCollectionEditorStyle::Single
 
 IMPLEMENT_MODULE( IGeometryCollectionEditorPlugin, GeometryCollectionEditor )
 
-#define BOX_BRUSH(StyleSet, RelativePath, ...) FSlateBoxBrush(StyleSet->RootToContentDir(RelativePath, TEXT(".png")), __VA_ARGS__)
-#define DEFAULT_FONT(...) FCoreStyle::GetDefaultFontStyle(__VA_ARGS__)
+#define RootToContentDir StyleSet->RootToContentDir
 
 void IGeometryCollectionEditorPlugin::StartupModule()
 {
@@ -239,9 +239,9 @@ void IGeometryCollectionEditorPlugin::StartupModule()
 	StyleSet->SetContentRoot(FPaths::EngineContentDir() / TEXT("Editor/Slate"));
 	StyleSet->SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Slate"));
 
-	StyleSet->Set("GeomCacheCompat.Error", new BOX_BRUSH(StyleSet, "Common/RoundedSelection_16x", 4.0f / 16.0f, FLinearColor(0.728f, 0.0f, 0.0f)));
-	StyleSet->Set("GeomCacheCompat.Warning", new BOX_BRUSH(StyleSet, "Common/RoundedSelection_16x", 4.0f / 16.0f, FLinearColor(0.728f, 0.364f, 0.003f)));
-	StyleSet->Set("GeomCacheCompat.OK", new BOX_BRUSH(StyleSet, "Common/RoundedSelection_16x", 4.0f / 16.0f, FLinearColor(0.10616f, 0.48777f, 0.10616f)));
+	StyleSet->Set("GeomCacheCompat.Error", new BOX_BRUSH("Common/RoundedSelection_16x", 4.0f / 16.0f, FLinearColor(0.728f, 0.0f, 0.0f)));
+	StyleSet->Set("GeomCacheCompat.Warning", new BOX_BRUSH("Common/RoundedSelection_16x", 4.0f / 16.0f, FLinearColor(0.728f, 0.364f, 0.003f)));
+	StyleSet->Set("GeomCacheCompat.OK", new BOX_BRUSH("Common/RoundedSelection_16x", 4.0f / 16.0f, FLinearColor(0.10616f, 0.48777f, 0.10616f)));
 
 	StyleSet->Set("GeomCacheCompat.Font", FTextBlockStyle()
 		.SetFont(DEFAULT_FONT("Bold", 10))
@@ -265,6 +265,8 @@ void IGeometryCollectionEditorPlugin::StartupModule()
 
 	DataflowMenusHandle = UE::DataflowAssetDefinitionHelpers::RegisterDataflowAssetMenus(UGeometryCollection::StaticClass());
 }
+
+#undef RootToContentDir
 
 
 void IGeometryCollectionEditorPlugin::ShutdownModule()

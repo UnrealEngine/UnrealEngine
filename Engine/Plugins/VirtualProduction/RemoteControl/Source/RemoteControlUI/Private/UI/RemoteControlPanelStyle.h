@@ -30,7 +30,7 @@ public:
 	static FName GetStyleSetName();
 private:
 	/** Get a path to the module's resources folder. */
-	static FString InContent(const FString& RelativePath, const ANSICHAR* Extension);
+	static FString InContent(const FString& RelativePath, const TCHAR* Extension);
 
 	static void SetupPanelStyles(TSharedRef<FSlateStyleSet> InStyle);
 

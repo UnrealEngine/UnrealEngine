@@ -20,7 +20,9 @@
 #include "OpenColorIOColorTransform.h"
 #include "PropertyEditorModule.h"
 #include "SLevelViewport.h"
+#include "Styling/CoreStyle.h"
 #include "Styling/SlateStyle.h"
+#include "Styling/SlateStyleMacros.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "ToolMenus.h"
 #include "Widgets/SOpenColorIODisplay.h"
@@ -138,7 +140,7 @@ void FOpenColorIOEditorModule::CleanFeatureLevelDelegate()
 
 void FOpenColorIOEditorModule::RegisterStyle()
 {
-#define IMAGE_BRUSH_SVG(RelativePath, ...) FSlateVectorImageBrush(StyleInstance->RootToContentDir(RelativePath, TEXT(".svg")), __VA_ARGS__)
+#define RootToContentDir StyleInstance->RootToContentDir
 
 	StyleInstance = MakeUnique<FSlateStyleSet>("OpenColorIOStyle");
 
@@ -148,15 +150,12 @@ void FOpenColorIOEditorModule::RegisterStyle()
 		StyleInstance->SetContentRoot(FPaths::Combine(Plugin->GetContentDir(), TEXT("Editor/Icons")));
 	}
 
-	const FVector2D Icon16x16(16.0f, 16.0f);
-	const FVector2D Icon64x64(64.0f, 64.0f);
-
-	StyleInstance->Set("ClassThumbnail.OpenColorIOConfiguration", new IMAGE_BRUSH_SVG("OpenColorIOConfiguration_64", Icon64x64));
-	StyleInstance->Set("ClassIcon.OpenColorIOConfiguration", new IMAGE_BRUSH_SVG("OpenColorIOConfiguration_16", Icon16x16));
+	StyleInstance->Set("ClassThumbnail.OpenColorIOConfiguration", new IMAGE_BRUSH_SVG("OpenColorIOConfiguration_64", CoreStyleConstants::Icon64x64));
+	StyleInstance->Set("ClassIcon.OpenColorIOConfiguration", new IMAGE_BRUSH_SVG("OpenColorIOConfiguration_16", CoreStyleConstants::Icon16x16));
 
 	FSlateStyleRegistry::RegisterSlateStyle(*StyleInstance.Get());
 
-#undef IMAGE_BRUSH
+#undef RootToContentDir
 }
 
 void FOpenColorIOEditorModule::UnregisterStyle()

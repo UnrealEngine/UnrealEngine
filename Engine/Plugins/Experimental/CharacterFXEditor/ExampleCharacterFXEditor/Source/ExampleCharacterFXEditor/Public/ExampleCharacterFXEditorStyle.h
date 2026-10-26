@@ -18,7 +18,7 @@ public:
 	static FExampleCharacterFXEditorStyle& Get();
 
 private:
-	static FString InContent(const FString& RelativePath, const ANSICHAR* Extension);
+	static FString InContent(const FString& RelativePath, const TCHAR* Extension);
 
 	FExampleCharacterFXEditorStyle();
 	~FExampleCharacterFXEditorStyle();

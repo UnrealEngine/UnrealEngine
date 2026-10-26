@@ -6,6 +6,7 @@
 #include "Interfaces/IPluginManager.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Slate/SlateGameResources.h"
+#include "Styling/SlateStyleMacros.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "Styling/StyleColors.h"
 
@@ -33,10 +34,7 @@ FName FVPRolesEditorStyle::GetStyleSetName()
 	return StyleSetName;
 }
 
-#define IMAGE_BRUSH_SVG( RelativePath, ... ) FSlateVectorImageBrush( Style->RootToContentDir( RelativePath, TEXT(".svg") ), __VA_ARGS__ )
-
-const FVector2D Icon16x16(16.0f, 16.0f);
-const FVector2D Icon40x40(40.0f, 40.0f);
+#define RootToContentDir Style->RootToContentDir
 
 TSharedRef<FSlateStyleSet> FVPRolesEditorStyle::Create()
 {
@@ -56,4 +54,4 @@ const ISlateStyle& FVPRolesEditorStyle::Get()
 	return *StyleInstance;
 }
 
-#undef IMAGE_BRUSH_SVG
+#undef RootToContentDir

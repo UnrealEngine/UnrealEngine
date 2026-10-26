@@ -9,11 +9,12 @@
 #include "Styling/CoreStyle.h"
 #include "Styling/SlateStyle.h"
 #include "Styling/SlateStyleRegistry.h"
+#include "Styling/SlateStyleMacros.h"
 
-#define IMAGE_PLUGIN_BRUSH( RelativePath, ... ) FSlateImageBrush( FToolPresetEditorStyle::InContent( RelativePath, ".png" ), __VA_ARGS__ )
+#define RootToPluginContentDir FToolPresetEditorStyle::InContent
 #define RootToContentDir StyleSet->RootToContentDir
 
-FString FToolPresetEditorStyle::InContent(const FString& RelativePath, const ANSICHAR* Extension)
+FString FToolPresetEditorStyle::InContent(const FString& RelativePath, const TCHAR* Extension)
 {
 	static FString ContentDir = IPluginManager::Get().FindPlugin(TEXT("ToolPresets"))->GetContentDir();
 	return (ContentDir / RelativePath) + Extension;
@@ -39,11 +40,7 @@ BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 void FToolPresetEditorStyle::Initialize()
 {
 	// Const icon sizes
-	const FVector2D Icon8x8(8.0f, 8.0f);
-	const FVector2D Icon16x16(16.0f, 16.0f);
-	const FVector2D Icon20x20(20.0f, 20.0f);
 	const FVector2D Icon28x28(28.0f, 28.0f);
-	const FVector2D Icon40x40(40.0f, 40.0f);
 	const FVector2D Icon120(120.0f, 120.0f);
 
 	// Only register once
@@ -62,7 +59,7 @@ void FToolPresetEditorStyle::Initialize()
 
 	// Icons
 	{
-		StyleSet->Set("ManagerIcons.Tools", new IMAGE_PLUGIN_BRUSH("Icons/Primitive_40x", Icon40x40));
+		StyleSet->Set("ManagerIcons.Tools", new IMAGE_PLUGIN_BRUSH("Icons/Primitive_40x", CoreStyleConstants::Icon40x40));
 
 
     }
@@ -72,7 +69,7 @@ void FToolPresetEditorStyle::Initialize()
 
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
-#undef IMAGE_PLUGIN_BRUSH
+#undef RootToPluginContentDir
 #undef RootToContentDir
 
 void FToolPresetEditorStyle::Shutdown()

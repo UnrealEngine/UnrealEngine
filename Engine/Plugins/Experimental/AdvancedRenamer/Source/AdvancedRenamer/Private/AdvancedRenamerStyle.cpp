@@ -5,10 +5,11 @@
 #include "Styling/AppStyle.h"
 #include "Styling/CoreStyle.h"
 #include "Styling/SlateStyle.h"
+#include "Styling/SlateStyleMacros.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "Styling/SlateTypes.h"
 
-#define IMAGE_BRUSH(RelativePath, ...) FSlateImageBrush(StyleInstance->RootToContentDir(RelativePath, TEXT(".png") ), __VA_ARGS__)
+#define RootToContentDir StyleInstance->RootToContentDir
 
 TSharedPtr<FSlateStyleSet> FAdvancedRenamerStyle::StyleInstance = nullptr;
 
@@ -90,4 +91,4 @@ const ISlateStyle& FAdvancedRenamerStyle::Get()
 	return *StyleInstance;
 }
 
-#undef IMAGE_BRUSH
+#undef RootToContentDir

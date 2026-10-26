@@ -5,11 +5,11 @@
 #include "Styling/SlateStyleRegistry.h"
 #include "Interfaces/IPluginManager.h"
 #include "Styling/SlateStyle.h"
+#include "Styling/SlateStyleMacros.h"
 
 TSharedPtr< FSlateStyleSet > FEditorDebugToolsStyle::StyleInstance = NULL;
 
-#define LOCAL_IMAGE_BRUSH( RelativePath, ... ) FSlateImageBrush( FPaths::EngineContentDir() / "Editor/Slate"/ RelativePath + TEXT(".png"), __VA_ARGS__ )
-#define IMAGE_PLUGIN_BRUSH( RelativePath, ... ) FSlateImageBrush( Style->RootToContentDir( RelativePath, TEXT(".png") ), __VA_ARGS__ )
+#define RootToPluginContentDir Style->RootToContentDir
 
 void FEditorDebugToolsStyle::Initialize()
 {
@@ -33,11 +33,6 @@ FName FEditorDebugToolsStyle::GetStyleSetName()
 	return StyleSetName;
 }
 
-
-const FVector2D Icon16x16(16.0f, 16.0f);
-const FVector2D Icon20x20(20.0f, 20.0f);
-const FVector2D Icon40x40(40.0f, 40.0f);
-
 TSharedRef< FSlateStyleSet > FEditorDebugToolsStyle::Create()
 {
 	TSharedRef< FSlateStyleSet > Style = MakeShareable(new FSlateStyleSet("EditorDebugToolsStyle"));
@@ -56,5 +51,4 @@ const ISlateStyle& FEditorDebugToolsStyle::Get()
 	return *StyleInstance;
 }
 
-#undef LOCAL_IMAGE_BRUSH
-#undef IMAGE_PLUGIN_BRUSH
+#undef RootToPluginContentDir

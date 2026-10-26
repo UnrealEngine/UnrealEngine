@@ -20,8 +20,7 @@
 #include "Widgets/Views/SListView.h"
 #include "Brushes/SlateImageBrush.h"
 #include "SlateOptMacros.h"
-
-#define IMAGE_BRUSH( RelativePath, ... ) FSlateImageBrush( FPaths::EngineContentDir() / TEXT("Editor/Slate") / RelativePath + TEXT(".png"), __VA_ARGS__ )
+#include "Styling/SlateStyleMacros.h"
 
 DECLARE_DELEGATE_OneParam(FOnProvisionChanged, FString);
 
@@ -57,6 +56,11 @@ public:
 		/* Set images for various SCheckBox states ... */
 		if (!bInitialized)
 		{
+			auto RootToContentDir = [](const FString& RelativePath, const TCHAR* Extension) -> FString
+			{
+				return (FPaths::EngineContentDir() / TEXT("Editor/Slate") / RelativePath) + Extension;
+			};
+
 			ProvisionCheckBoxStyle = FCheckBoxStyle()
 				.SetCheckBoxType(ESlateCheckBoxType::CheckBox)
 				.SetUncheckedImage( FSlateNoResource() )

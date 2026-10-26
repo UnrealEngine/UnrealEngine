@@ -7,12 +7,14 @@
 #include "Interfaces/IPluginManager.h"
 #include "Misc/Paths.h"
 
+#include "Styling/CoreStyle.h"
 #include "Styling/SlateTypes.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "Styling/SlateStyle.h"
 #include "Styling/StyleColors.h"
+#include "Styling/SlateStyleMacros.h"
 
-#define IMAGE_PLUGIN_BRUSH( RelativePath, ... ) FSlateImageBrush( FMultiUserReplicationStyle::InContent( RelativePath, ".png" ), __VA_ARGS__ )
+#define RootToPluginContentDir  FMultiUserReplicationStyle::InContent
 
 namespace UE::MultiUserClient
 {
@@ -33,7 +35,7 @@ namespace UE::MultiUserClient
 		}
 	};
 	
-	FString FMultiUserReplicationStyle::InContent(const FString& RelativePath, const ANSICHAR* Extension)
+	FString FMultiUserReplicationStyle::InContent(const FString& RelativePath, const TCHAR* Extension)
 	{
 		static FString ContentDir = IPluginManager::Get().FindPlugin(TEXT("MultiUserClient"))->GetContentDir();
 		return (ContentDir / RelativePath) + Extension;
@@ -57,10 +59,6 @@ namespace UE::MultiUserClient
 		StyleSet = MakeShared<FSlateStyleSet>(GetStyleSetName());
 		StyleSet->SetContentRoot(FPaths::EngineContentDir() / TEXT("Editor/Slate"));
 		StyleSet->SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Slate"));
-		
-		const FVector2D Icon16x16(16.0f, 16.0f); 
-		const FVector2D Icon24x24(24.0f, 24.0f); 
-		const FVector2D Icon48x48(48.0f, 48.0f);
 
 		const FLinearColor IconColorAndOpacity(FLinearColor(1.f, 1.f, 1.f, 1.f));
 
@@ -73,24 +71,24 @@ namespace UE::MultiUserClient
 		StyleSet->Set("AllClients.Reassignment.DisplayThrobberAfterSeconds", 0.2f);
 
 		// Icons
-		StyleSet->Set("MultiUser.Icons.AddProperty",				new IMAGE_PLUGIN_BRUSH("icon_AddProperty_48x", Icon48x48, IconColorAndOpacity));
-		StyleSet->Set("MultiUser.Icons.AddProperty.Small",		new IMAGE_PLUGIN_BRUSH("icon_AddProperty_48x", Icon24x24, IconColorAndOpacity));
-		StyleSet->Set("MultiUser.Icons.RemoveProperty",			new IMAGE_PLUGIN_BRUSH("icon_RemoveProperty_48x", Icon48x48, IconColorAndOpacity));
-		StyleSet->Set("MultiUser.Icons.RemoveProperty.Small",	new IMAGE_PLUGIN_BRUSH("icon_RemoveProperty_48x", Icon24x24, IconColorAndOpacity));
+		StyleSet->Set("MultiUser.Icons.AddProperty",				new IMAGE_PLUGIN_BRUSH("icon_AddProperty_48x", CoreStyleConstants::Icon48x48, IconColorAndOpacity));
+		StyleSet->Set("MultiUser.Icons.AddProperty.Small",		new IMAGE_PLUGIN_BRUSH("icon_AddProperty_48x", CoreStyleConstants::Icon24x24, IconColorAndOpacity));
+		StyleSet->Set("MultiUser.Icons.RemoveProperty",			new IMAGE_PLUGIN_BRUSH("icon_RemoveProperty_48x", CoreStyleConstants::Icon48x48, IconColorAndOpacity));
+		StyleSet->Set("MultiUser.Icons.RemoveProperty.Small",	new IMAGE_PLUGIN_BRUSH("icon_RemoveProperty_48x", CoreStyleConstants::Icon24x24, IconColorAndOpacity));
 
 		// Muting
-		FSlateImageBrush* PlayBrush = new IMAGE_PLUGIN_BRUSH("generic_play_16x", Icon16x16);
-		FSlateImageBrush* PauseBrush = new IMAGE_PLUGIN_BRUSH("generic_pause_16x", Icon16x16);
+		FSlateImageBrush* PlayBrush = new IMAGE_PLUGIN_BRUSH("generic_play_16x", CoreStyleConstants::Icon16x16);
+		FSlateImageBrush* PauseBrush = new IMAGE_PLUGIN_BRUSH("generic_pause_16x", CoreStyleConstants::Icon16x16);
 		StyleSet->Set("MultiUser.Icons.Play", PlayBrush);
 		StyleSet->Set("MultiUser.Icons.Pause", PauseBrush);
 		StyleSet->Set("AllClients.MuteToggle.Style", FCheckBoxStyle()		
 			.SetCheckBoxType(ESlateCheckBoxType::CheckBox)
-			.SetUncheckedImage(IMAGE_PLUGIN_BRUSH("generic_pause_16x", Icon16x16, FStyleColors::Foreground))
-			.SetUncheckedHoveredImage(IMAGE_PLUGIN_BRUSH("generic_pause_16x", Icon16x16, FStyleColors::ForegroundHover))  
-			.SetUncheckedPressedImage(IMAGE_PLUGIN_BRUSH("generic_pause_16x", Icon16x16, FStyleColors::ForegroundHover)) 
-			.SetCheckedImage(IMAGE_PLUGIN_BRUSH("generic_play_16x", Icon16x16, FStyleColors::Foreground)) 
-			.SetCheckedHoveredImage(IMAGE_PLUGIN_BRUSH("generic_play_16x", Icon16x16, FStyleColors::ForegroundHover)) 
-			.SetCheckedPressedImage(IMAGE_PLUGIN_BRUSH("generic_play_16x", Icon16x16, FStyleColors::ForegroundHover)) 
+			.SetUncheckedImage(IMAGE_PLUGIN_BRUSH("generic_pause_16x", CoreStyleConstants::Icon16x16, FStyleColors::Foreground))
+			.SetUncheckedHoveredImage(IMAGE_PLUGIN_BRUSH("generic_pause_16x", CoreStyleConstants::Icon16x16, FStyleColors::ForegroundHover))  
+			.SetUncheckedPressedImage(IMAGE_PLUGIN_BRUSH("generic_pause_16x", CoreStyleConstants::Icon16x16, FStyleColors::ForegroundHover)) 
+			.SetCheckedImage(IMAGE_PLUGIN_BRUSH("generic_play_16x", CoreStyleConstants::Icon16x16, FStyleColors::Foreground)) 
+			.SetCheckedHoveredImage(IMAGE_PLUGIN_BRUSH("generic_play_16x", CoreStyleConstants::Icon16x16, FStyleColors::ForegroundHover)) 
+			.SetCheckedPressedImage(IMAGE_PLUGIN_BRUSH("generic_play_16x", CoreStyleConstants::Icon16x16, FStyleColors::ForegroundHover)) 
 		);
 		
 		FSlateStyleRegistry::RegisterSlateStyle(*StyleSet.Get());
@@ -112,4 +110,4 @@ namespace UE::MultiUserClient
 	}
 }
 
-#undef IMAGE_PLUGIN_BRUSH
+#undef RootToPluginContentDir

@@ -11,6 +11,7 @@
 #include "PropertyEditorDelegates.h"
 #include "PropertyEditorModule.h"
 #include "Styling/SlateStyle.h"
+#include "Styling/SlateStyleMacros.h"
 #include "Styling/SlateStyleRegistry.h"
 
 #include "Customizations/MediaCaptureOptionsCustomization.h"
@@ -71,7 +72,7 @@ private:
 	/** Register slate style */
 	void RegisterStyle()
 	{
-#define IMAGE_BRUSH(RelativePath, ...) FSlateImageBrush(StyleInstance->RootToContentDir(RelativePath, TEXT(".png")), __VA_ARGS__)
+#define RootToContentDir StyleInstance->RootToContentDir
 
 		StyleInstance = MakeUnique<FSlateStyleSet>(TEXT("MediaIOStyle"));
 		StyleInstance->SetContentRoot(FPaths::EnginePluginsDir() / TEXT("Media/MediaIOFramework/Content/Editor/Icons/"));
@@ -79,7 +80,7 @@ private:
 		StyleInstance->Set("ClassThumbnail.FileMediaOutput", new IMAGE_BRUSH("FileMediaOutput_64x", FVector2D(64, 64)));
 		StyleInstance->Set("ClassIcon.FileMediaOutput", new IMAGE_BRUSH("FileMediaOutput_16x", FVector2D(16, 16)));
 
-#undef IMAGE_BRUSH
+#undef RootToContentDir
 
 		FSlateStyleRegistry::RegisterSlateStyle(*StyleInstance.Get());
 	}

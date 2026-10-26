@@ -9,7 +9,9 @@
 #include "Styling/AppStyle.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Interfaces/IPluginManager.h"
+#include "Styling/CoreStyle.h"
 #include "Styling/SlateStyle.h"
+#include "Styling/SlateStyleMacros.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "Styling/StyleColors.h"
 
@@ -48,16 +50,7 @@ const FSlateBrush* FLevelSnapshotsEditorStyle::GetBrush(FName PropertyName, cons
 	return StyleInstance->GetBrush(PropertyName, Specifier);
 }
 
-#define IMAGE_BRUSH( RelativePath, ... ) FSlateImageBrush( Style->RootToContentDir( RelativePath, TEXT(".png") ), __VA_ARGS__ )
-#define BOX_BRUSH( RelativePath, ... ) FSlateBoxBrush( Style->RootToContentDir( RelativePath, TEXT(".png") ), __VA_ARGS__ )
-#define BORDER_BRUSH( RelativePath, ... ) FSlateBorderBrush( Style->RootToContentDir( RelativePath, TEXT(".png") ), __VA_ARGS__ )
-#define IMAGE_BRUSH_SVG( RelativePath, ... ) FSlateVectorImageBrush(Style->RootToContentDir(RelativePath, TEXT(".svg")), __VA_ARGS__)
-
-const FVector2D Icon64x64(64.f, 64.f);
-const FVector2D Icon40x40(40.0f, 40.0f);
-const FVector2D Icon20x20(20.0f, 20.0f);
-const FVector2D Icon16x16(16.0f, 16.0f);
-const FVector2D Icon12x12(12.0f, 12.0f);
+#define RootToContentDir Style->RootToContentDir
 
 TSharedRef< FSlateStyleSet > FLevelSnapshotsEditorStyle::Create()
 {
@@ -71,12 +64,12 @@ TSharedRef< FSlateStyleSet > FLevelSnapshotsEditorStyle::Create()
 	}
 
 	// Toolbar
-	Style->Set("LevelSnapshots.ToolbarButton", new IMAGE_BRUSH_SVG("Icons/Icon", Icon20x20));
-	Style->Set("LevelSnapshots.ToolbarButton.Small", new IMAGE_BRUSH_SVG("Icons/Icon", Icon16x16));
-	Style->Set("ClassIcon.LevelSnapshotsEditorData", new IMAGE_BRUSH_SVG("Icons/Icon", Icon16x16));
+	Style->Set("LevelSnapshots.ToolbarButton", new IMAGE_BRUSH_SVG("Icons/Icon", CoreStyleConstants::Icon20x20));
+	Style->Set("LevelSnapshots.ToolbarButton.Small", new IMAGE_BRUSH_SVG("Icons/Icon", CoreStyleConstants::Icon16x16));
+	Style->Set("ClassIcon.LevelSnapshotsEditorData", new IMAGE_BRUSH_SVG("Icons/Icon", CoreStyleConstants::Icon16x16));
 
 	// Button Icons
-	Style->Set( "LevelSnapshotsEditor.Add", new IMAGE_BRUSH_SVG("Starship/MainToolbar/ToolBadgePlus", Icon20x20));
+	Style->Set( "LevelSnapshotsEditor.Add", new IMAGE_BRUSH_SVG("Starship/MainToolbar/ToolBadgePlus", CoreStyleConstants::Icon20x20));
 
 	// Border Brushes
 	Style->Set("LevelSnapshotsEditor.GroupBorder", new FSlateRoundedBoxBrush(FStyleColors::Secondary, 4.0f));
@@ -115,10 +108,7 @@ TSharedRef< FSlateStyleSet > FLevelSnapshotsEditorStyle::Create()
 	return Style;
 }
 
-#undef IMAGE_BRUSH
-#undef BOX_BRUSH
-#undef BORDER_BRUSH
-#undef IMAGE_BRUSH_SVG
+#undef RootToContentDir
 
 void FLevelSnapshotsEditorStyle::ReloadTextures()
 {

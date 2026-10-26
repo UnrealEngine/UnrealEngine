@@ -13,9 +13,7 @@
 #include "Widgets/Input/SButton.h"
 #include "Styling/SlateStyleMacros.h"
 
-#define IMAGE_PLUGIN_BRUSH( RelativePath, ... ) FSlateImageBrush(FRemoteControlPanelStyle::InContent(RelativePath, ".png" ), __VA_ARGS__)
-#define IMAGE_PLUGIN_BRUSH_SVG( RelativePath, ... ) FSlateVectorImageBrush(FRemoteControlPanelStyle::InContent(RelativePath, ".svg" ), __VA_ARGS__)
-#define BOX_PLUGIN_BRUSH( RelativePath, ... ) FSlateBoxBrush(FRemoteControlPanelStyle::InContent( RelativePath, ".png" ), __VA_ARGS__)
+#define RootToPluginContentDir FRemoteControlPanelStyle::InContent
 #define RootToContentDir StyleSet->RootToContentDir
 
 TSharedPtr<FSlateStyleSet> FRemoteControlPanelStyle::StyleSet;
@@ -27,19 +25,14 @@ void FRemoteControlPanelStyle::Initialize()
 		return;
 	}
 	
-	const FVector2D Icon8x8(8.0f, 8.0f);
-	const FVector2D Icon16x16(16.0f, 16.0f);
-	const FVector2D Icon20x20(20.0f, 20.0f);
-	const FVector2D Icon32x32(32.f);
 	const FVector2D Icon28x14(28.0f, 14.0f);
-	const FVector2D Icon64x64(64.0f, 64.0f);
 
 	StyleSet = MakeShared<FSlateStyleSet>(GetStyleSetName());
 	StyleSet->SetContentRoot(FPaths::EngineContentDir() / TEXT("Editor/Slate"));
 	StyleSet->SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Slate"));
 
-	StyleSet->Set("ClassThumbnail.RemoteControlPreset", new IMAGE_PLUGIN_BRUSH("Icons/RemoteControlAPI_64x", Icon64x64));
-	StyleSet->Set("Icons.RemoteControlPanel", new IMAGE_PLUGIN_BRUSH_SVG("Icons/RemoteControlPanel_16", Icon16x16));
+	StyleSet->Set("ClassThumbnail.RemoteControlPreset", new IMAGE_PLUGIN_BRUSH("Icons/RemoteControlAPI_64x", CoreStyleConstants::Icon64x64));
+	StyleSet->Set("Icons.RemoteControlPanel", new IMAGE_PLUGIN_BRUSH_SVG("Icons/RemoteControlPanel_16", CoreStyleConstants::Icon16x16));
 
 	const ISlateStyle& AppStyle = FAppStyle::Get();
 
@@ -77,7 +70,7 @@ void FRemoteControlPanelStyle::Initialize()
 	SectionNameTextBoxStyle.BackgroundImageNormal = BOX_BRUSH("Common/GroupBorderLight", FMargin(4.0f / 16.0f));
 	StyleSet->Set("RemoteControlPanel.SectionNameTextBox", SectionNameTextBoxStyle);
 
-	StyleSet->Set("RemoteControlPanel.Settings", new IMAGE_BRUSH("Icons/GeneralTools/Settings_40x", Icon20x20));
+	StyleSet->Set("RemoteControlPanel.Settings", new IMAGE_BRUSH("Icons/GeneralTools/Settings_40x", CoreStyleConstants::Icon20x20));
 	
 	StyleSet->Set("RemoteControlPanel.GroupBorder", new BOX_BRUSH("Common/GroupBorder", FMargin(4.0f / 16.0f), FLinearColor(.5,.5,.5, 1.0f)));
 	StyleSet->Set("RemoteControlPanel.HorizontalDash", new IMAGE_BRUSH("Common/HorizontalDottedLine_16x1px", FVector2D(16.0f, 1.0f), FLinearColor::White, ESlateBrushTileType::Horizontal));
@@ -101,7 +94,7 @@ void FRemoteControlPanelStyle::Initialize()
 
 	// Remote Control Logic UI
 	StyleSet->Set("RemoteControlPanel.Behaviours.BehaviourDescription", FCoreStyle::GetDefaultFontStyle("Regular", 10));
-	StyleSet->Set("RemoteControlPanel.Behaviours.CustomBlueprint", new IMAGE_BRUSH_SVG("Starship/MainToolbar/blueprints", Icon20x20));
+	StyleSet->Set("RemoteControlPanel.Behaviours.CustomBlueprint", new IMAGE_BRUSH_SVG("Starship/MainToolbar/blueprints", CoreStyleConstants::Icon20x20));
 	StyleSet->Set("RemoteControlPanel.Actions.ValuePanelHeader", FCoreStyle::GetDefaultFontStyle("Bold", 12));
 
 	// Remote Control Panel UI
@@ -131,7 +124,7 @@ FName FRemoteControlPanelStyle::GetStyleSetName()
 	return RemoteControlPanelStyleName;
 }
 
-FString FRemoteControlPanelStyle::InContent(const FString& RelativePath, const ANSICHAR* Extension)
+FString FRemoteControlPanelStyle::InContent(const FString& RelativePath, const TCHAR* Extension)
 {
 	static const FString ContentDir = IPluginManager::Get().FindPlugin(TEXT("RemoteControl"))->GetBaseDir() + TEXT("/Resources");
 	return (ContentDir / RelativePath) + Extension;
@@ -248,7 +241,5 @@ void FRemoteControlPanelStyle::SetupPanelStyles(TSharedRef<FSlateStyleSet> InSty
 	StyleSet->Set("RemoteControlPanel.BehaviourPanel", RCBehaviourPanelStyle);
 }
 
-#undef IMAGE_PLUGIN_BRUSH
-#undef IMAGE_PLUGIN_BRUSH_SVG
-#undef BOX_PLUGIN_BRUSH
+#undef RootToPluginContentDir
 #undef RootToContentDir

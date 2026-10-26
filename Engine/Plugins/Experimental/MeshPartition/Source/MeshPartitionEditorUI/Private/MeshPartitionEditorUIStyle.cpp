@@ -6,6 +6,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/Paths.h"
+#include "Styling/CoreStyle.h"
 #include "Styling/SlateStyleMacros.h"
 #include "Styling/SlateStyle.h"
 #include "Styling/SlateStyleRegistry.h"
@@ -14,15 +15,14 @@
 #include "Trace/Detail/LogScope.inl"
 #include "SlateOptMacros.h"
 
-#define IMAGE_PLUGIN_BRUSH( RelativePath, ... ) FSlateImageBrush( FMegaMeshEditorUIStyle::InContent( RelativePath, ".png" ), __VA_ARGS__ )
-#define SVG_PLUGIN_BRUSH( RelativePath, ... ) FSlateVectorImageBrush( FMegaMeshEditorUIStyle::InContent( RelativePath, ".svg" ), __VA_ARGS__ )
+#define RootToPluginContentDir FMegaMeshEditorUIStyle::InContent
 
 // This is to fix the issue that SlateStyleMacros like IMAGE_BRUSH look for RootToContentDir but StyleSet->RootToContentDir is how this style is set up
 #define RootToContentDir Style->RootToContentDir
 
 TSharedPtr<FSlateStyleSet> FMegaMeshEditorUIStyle::StyleInstance = nullptr;
 
-FString FMegaMeshEditorUIStyle::InContent(const FString& InRelativePath, const ANSICHAR* InExtension)
+FString FMegaMeshEditorUIStyle::InContent(const FString& InRelativePath, const TCHAR* InExtension)
 {
 	static FString ContentDir = IPluginManager::Get().FindPlugin(TEXT("MeshPartition"))->GetContentDir();
 	return (ContentDir / InRelativePath) + InExtension;
@@ -50,11 +50,6 @@ FName FMegaMeshEditorUIStyle::GetStyleSetName()
 	return StyleSetName;
 }
 
-const FVector2D Icon8x8(8.0f, 8.0f);
-const FVector2D Icon16x16(16.0f, 16.0f);
-const FVector2D Icon20x20(20.0f, 20.0f);
-const FVector2D Icon40x40(40.0f, 40.0f);
-const FVector2D Icon64x64(64.0f, 64.0f);
 
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 TSharedRef< FSlateStyleSet > FMegaMeshEditorUIStyle::Create()
@@ -63,19 +58,19 @@ TSharedRef< FSlateStyleSet > FMegaMeshEditorUIStyle::Create()
 	Style->SetContentRoot(IPluginManager::Get().FindPlugin(TEXT("MeshPartition"))->GetContentDir());
 	Style->SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Slate"));
 
-	Style->Set("MeshPartition.ViewportToolBar", new SVG_PLUGIN_BRUSH("Icons/ModelingSphere", Icon16x16));
+	Style->Set("MeshPartition.ViewportToolBar", new IMAGE_PLUGIN_BRUSH_SVG("Icons/ModelingSphere", CoreStyleConstants::Icon16x16));
 
-	Style->Set("MeshPartitionDefinition", new SVG_PLUGIN_BRUSH("Icons/ModelingSphere", Icon16x16));
+	Style->Set("MeshPartitionDefinition", new IMAGE_PLUGIN_BRUSH_SVG("Icons/ModelingSphere", CoreStyleConstants::Icon16x16));
 
 	/* Style for a checkbox to represent visibility in the editor level */
 	static const FCheckBoxStyle VisibilityToggleStyle = FCheckBoxStyle()
 		.SetCheckBoxType(ESlateCheckBoxType::ToggleButton)
-		.SetUncheckedImage(SVG_PLUGIN_BRUSH("Icons/NoVisibility", Icon20x20))
-		.SetUncheckedHoveredImage(SVG_PLUGIN_BRUSH("Icons/NoVisibility", Icon20x20))
-		.SetUncheckedPressedImage(SVG_PLUGIN_BRUSH("Icons/NoVisibility", Icon20x20))
-		.SetCheckedImage(SVG_PLUGIN_BRUSH("Icons/Visibility", Icon20x20))
-		.SetCheckedHoveredImage(SVG_PLUGIN_BRUSH("Icons/Visibility", Icon20x20))
-		.SetCheckedPressedImage(SVG_PLUGIN_BRUSH("Icons/Visibility", Icon20x20));
+		.SetUncheckedImage(IMAGE_PLUGIN_BRUSH_SVG("Icons/NoVisibility", CoreStyleConstants::Icon20x20))
+		.SetUncheckedHoveredImage(IMAGE_PLUGIN_BRUSH_SVG("Icons/NoVisibility", CoreStyleConstants::Icon20x20))
+		.SetUncheckedPressedImage(IMAGE_PLUGIN_BRUSH_SVG("Icons/NoVisibility", CoreStyleConstants::Icon20x20))
+		.SetCheckedImage(IMAGE_PLUGIN_BRUSH_SVG("Icons/Visibility", CoreStyleConstants::Icon20x20))
+		.SetCheckedHoveredImage(IMAGE_PLUGIN_BRUSH_SVG("Icons/Visibility", CoreStyleConstants::Icon20x20))
+		.SetCheckedPressedImage(IMAGE_PLUGIN_BRUSH_SVG("Icons/Visibility", CoreStyleConstants::Icon20x20));
 	Style->Set("VisibilityToggleStyle", VisibilityToggleStyle);
 
 	FSlateColor SelectorColor = FAppStyle::GetSlateColor("SelectorColor");
@@ -83,17 +78,17 @@ TSharedRef< FSlateStyleSet > FMegaMeshEditorUIStyle::Create()
 	FSlateColor SelectionColor_Inactive = FAppStyle::GetSlateColor("SelectionColor_Inactive");
 	FSlateColor SelectionColor_Pressed = FAppStyle::GetSlateColor("SelectionColor_Pressed");
 
-	Style->Set("AutoVisibleIcon16x", new SVG_PLUGIN_BRUSH("Icons/visible_secondary", Icon16x16));
-	Style->Set("AutoVisibleHighlightIcon16x", new SVG_PLUGIN_BRUSH("Icons/visible_secondary", Icon16x16));
-	Style->Set("VisibleIcon16x", new SVG_PLUGIN_BRUSH("Icons/visible", Icon16x16));
-	Style->Set("VisibleHighlightIcon16x", new SVG_PLUGIN_BRUSH("Icons/visible", Icon16x16));
-	Style->Set("NotVisibleIcon16x", new SVG_PLUGIN_BRUSH("Icons/hidden", Icon16x16));
-	Style->Set("NotVisibleHighlightIcon16x", new SVG_PLUGIN_BRUSH("Icons/hidden", Icon16x16));
+	Style->Set("AutoVisibleIcon16x", new IMAGE_PLUGIN_BRUSH_SVG("Icons/visible_secondary", CoreStyleConstants::Icon16x16));
+	Style->Set("AutoVisibleHighlightIcon16x", new IMAGE_PLUGIN_BRUSH_SVG("Icons/visible_secondary", CoreStyleConstants::Icon16x16));
+	Style->Set("VisibleIcon16x", new IMAGE_PLUGIN_BRUSH_SVG("Icons/visible", CoreStyleConstants::Icon16x16));
+	Style->Set("VisibleHighlightIcon16x", new IMAGE_PLUGIN_BRUSH_SVG("Icons/visible", CoreStyleConstants::Icon16x16));
+	Style->Set("NotVisibleIcon16x", new IMAGE_PLUGIN_BRUSH_SVG("Icons/hidden", CoreStyleConstants::Icon16x16));
+	Style->Set("NotVisibleHighlightIcon16x", new IMAGE_PLUGIN_BRUSH_SVG("Icons/hidden", CoreStyleConstants::Icon16x16));
 
-	Style->Set("BuildToHeader", new SVG_PLUGIN_BRUSH("Icons/BuildToHeader", Icon16x16));
-	Style->Set("BoundingBoxHeader", new SVG_PLUGIN_BRUSH("Icons/ModifierBounds_16", Icon16x16));
+	Style->Set("BuildToHeader", new IMAGE_PLUGIN_BRUSH_SVG("Icons/BuildToHeader", CoreStyleConstants::Icon16x16));
+	Style->Set("BoundingBoxHeader", new IMAGE_PLUGIN_BRUSH_SVG("Icons/ModifierBounds_16", CoreStyleConstants::Icon16x16));
 
-	Style->Set("LayerIcon", new SVG_PLUGIN_BRUSH("Icons/Layer_16", Icon16x16));
+	Style->Set("LayerIcon", new IMAGE_PLUGIN_BRUSH_SVG("Icons/Layer_16", CoreStyleConstants::Icon16x16));
 
 	Style->Set("VisibleAutoColor", FSlateColor(FLinearColor::Yellow));
 	Style->Set("VisibleColor", FSlateColor(FLinearColor::Green));
@@ -102,19 +97,19 @@ TSharedRef< FSlateStyleSet > FMegaMeshEditorUIStyle::Create()
 	Style->Set("BlackBorderFillBrush", new FSlateColorBrush(FStyleColors::Panel));
 	Style->Set("BuildCostToolTipTitle", new FSlateColorBrush(FStyleColors::Header));
 
-	Style->Set("BuildCostLow", new SVG_PLUGIN_BRUSH("Icons/BuildCostLow", Icon16x16));
-	Style->Set("BuildCostMedium", new SVG_PLUGIN_BRUSH("Icons/BuildCostMedium", Icon16x16));
-	Style->Set("BuildCostHigh", new SVG_PLUGIN_BRUSH("Icons/BuildCostHigh", Icon16x16));
-	Style->Set("BuildCostAggregate", new SVG_PLUGIN_BRUSH("Icons/BuildTo_Circle", Icon16x16));
+	Style->Set("BuildCostLow", new IMAGE_PLUGIN_BRUSH_SVG("Icons/BuildCostLow", CoreStyleConstants::Icon16x16));
+	Style->Set("BuildCostMedium", new IMAGE_PLUGIN_BRUSH_SVG("Icons/BuildCostMedium", CoreStyleConstants::Icon16x16));
+	Style->Set("BuildCostHigh", new IMAGE_PLUGIN_BRUSH_SVG("Icons/BuildCostHigh", CoreStyleConstants::Icon16x16));
+	Style->Set("BuildCostAggregate", new IMAGE_PLUGIN_BRUSH_SVG("Icons/BuildTo_Circle", CoreStyleConstants::Icon16x16));
 
 	auto SetModifierIcon = [&Style](const FName PropertyName, const FString& RelativePath)
 	{
 		const FString PropertyNameStr = PropertyName.ToString();
 		const FName ClassIconName("ClassIcon." + PropertyNameStr);
 		const FName ClassThumbnailName("ClassThumbnail." + PropertyNameStr);
-		Style->Set(PropertyName, new SVG_PLUGIN_BRUSH(RelativePath, Icon16x16));
-		Style->Set(ClassIconName, new SVG_PLUGIN_BRUSH(RelativePath, Icon16x16));
-		Style->Set(ClassThumbnailName, new SVG_PLUGIN_BRUSH(RelativePath, Icon64x64));
+		Style->Set(PropertyName, new IMAGE_PLUGIN_BRUSH_SVG(RelativePath, CoreStyleConstants::Icon16x16));
+		Style->Set(ClassIconName, new IMAGE_PLUGIN_BRUSH_SVG(RelativePath, CoreStyleConstants::Icon16x16));
+		Style->Set(ClassThumbnailName, new IMAGE_PLUGIN_BRUSH_SVG(RelativePath, CoreStyleConstants::Icon64x64));
 	};
 
 	SetModifierIcon("BooleanModifier", "Icons/ModifierBoolean_16");
@@ -131,12 +126,12 @@ TSharedRef< FSlateStyleSet > FMegaMeshEditorUIStyle::Create()
 	//SetModifierIcon("MegaMeshInstancedProjectionModifier", "Icons/ModifierInstancedProjection_16");
 	//SetModifierIcon("MegaMeshSplineRemeshModifier", "Icons/ModifierSplineRemesh_16");
 
-	Style->Set("BuildTo_Disabled", new SVG_PLUGIN_BRUSH("Icons/BuildTo_CircleHidden", Icon16x16));
-	Style->Set("BuildTo_Target", new SVG_PLUGIN_BRUSH("Icons/BuildTo_Circle", Icon16x16));
-	Style->Set("BuildTo_Layer_Auto", new SVG_PLUGIN_BRUSH("Icons/BuildTo_UpDown_Slim", Icon16x16));
-	Style->Set("BuildTo_Layer_Targeted", new SVG_PLUGIN_BRUSH("Icons/BuildTo_CircleDown", Icon16x16));
-	Style->Set("BuildTo_Modifier_Auto", new SVG_PLUGIN_BRUSH("Icons/BuildTo_UpDown_Slim", Icon16x16));
-	Style->Set("BuildTo_Modifier_Targeted", new SVG_PLUGIN_BRUSH("Icons/BuildTo_CircleDown_Slim", Icon16x16));
+	Style->Set("BuildTo_Disabled", new IMAGE_PLUGIN_BRUSH_SVG("Icons/BuildTo_CircleHidden", CoreStyleConstants::Icon16x16));
+	Style->Set("BuildTo_Target", new IMAGE_PLUGIN_BRUSH_SVG("Icons/BuildTo_Circle", CoreStyleConstants::Icon16x16));
+	Style->Set("BuildTo_Layer_Auto", new IMAGE_PLUGIN_BRUSH_SVG("Icons/BuildTo_UpDown_Slim", CoreStyleConstants::Icon16x16));
+	Style->Set("BuildTo_Layer_Targeted", new IMAGE_PLUGIN_BRUSH_SVG("Icons/BuildTo_CircleDown", CoreStyleConstants::Icon16x16));
+	Style->Set("BuildTo_Modifier_Auto", new IMAGE_PLUGIN_BRUSH_SVG("Icons/BuildTo_UpDown_Slim", CoreStyleConstants::Icon16x16));
+	Style->Set("BuildTo_Modifier_Targeted", new IMAGE_PLUGIN_BRUSH_SVG("Icons/BuildTo_CircleDown_Slim", CoreStyleConstants::Icon16x16));
 
 
 
@@ -182,6 +177,5 @@ TSharedRef<ISlateStyle> FMegaMeshEditorUIStyle::Get()
 	return StyleInstance.ToSharedRef();
 }
 
-#undef IMAGE_PLUGIN_BRUSH
-#undef SVG_PLUGIN_BRUSH
+#undef RootToPluginContentDir
 #undef RootToContentDir

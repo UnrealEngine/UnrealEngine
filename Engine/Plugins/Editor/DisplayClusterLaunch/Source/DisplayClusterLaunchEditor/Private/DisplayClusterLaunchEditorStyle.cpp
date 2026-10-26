@@ -5,6 +5,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Interfaces/IPluginManager.h"
 #include "Styling/CoreStyle.h"
+#include "Styling/SlateStyleMacros.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "Styling/SlateTypes.h"
 #include "Styling/StyleColors.h"
@@ -48,20 +49,9 @@ const FSlateBrush* FDisplayClusterLaunchEditorStyle::GetBrush(const FName Proper
 	return StyleInstance->GetBrush(PropertyName, Specifier);
 }
 
-#define IMAGE_BRUSH( RelativePath, ... ) FSlateImageBrush( Style->RootToContentDir( RelativePath, TEXT(".png") ), __VA_ARGS__ )
-#define BOX_BRUSH( RelativePath, ... ) FSlateBoxBrush( Style->RootToContentDir( RelativePath, TEXT(".png") ), __VA_ARGS__ )
-#define BORDER_BRUSH( RelativePath, ... ) FSlateBorderBrush( Style->RootToContentDir( RelativePath, TEXT(".png") ), __VA_ARGS__ )
-#define IMAGE_BRUSH_SVG( RelativePath, ... ) FSlateVectorImageBrush( Style->RootToContentDir(RelativePath, TEXT(".svg") ), __VA_ARGS__)
-#define IMAGE_PLUGIN_BRUSH_SVG( PluginName, RelativePath, ... ) FSlateVectorImageBrush( FDisplayClusterLaunchEditorStyle::GetExternalPluginContent(PluginName, RelativePath, ".svg"), __VA_ARGS__)
+#define RootToContentDir Style->RootToContentDir
 
-const FVector2D Icon64x64(64.f, 64.f);
-const FVector2D Icon40x40(40.0f, 40.0f);
-const FVector2D Icon20x20(20.0f, 20.0f);
-const FVector2D Icon16x16(16.0f, 16.0f);
-const FVector2D Icon12x12(12.0f, 12.0f);
-const FVector2D Icon8x8(8.f, 8.f);
-
-FString FDisplayClusterLaunchEditorStyle::GetExternalPluginContent(const FString& PluginName, const FString& RelativePath, const ANSICHAR* Extension)
+FString FDisplayClusterLaunchEditorStyle::GetExternalPluginContent(const FString& PluginName, const FString& RelativePath, const TCHAR* Extension)
 {
 	FString ContentDir = IPluginManager::Get().FindPlugin(PluginName)->GetBaseDir() / RelativePath + Extension;
 	return ContentDir;
@@ -79,19 +69,15 @@ TSharedRef< FSlateStyleSet > FDisplayClusterLaunchEditorStyle::Create()
 	Style->SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Slate"));
 
 	// Icons
-	Style->Set("Icons.DisplayClusterLaunchPlay", new IMAGE_BRUSH_SVG("Icons/nDisplayQuickLaunchPlay_20", Icon16x16));
-	Style->Set("Icons.DisplayClusterLaunchStop", new IMAGE_BRUSH_SVG("Icons/nDisplayQuickLaunchX_20", Icon16x16));
+	Style->Set("Icons.DisplayClusterLaunchPlay", new IMAGE_BRUSH_SVG("Icons/nDisplayQuickLaunchPlay_20", CoreStyleConstants::Icon16x16));
+	Style->Set("Icons.DisplayClusterLaunchStop", new IMAGE_BRUSH_SVG("Icons/nDisplayQuickLaunchX_20", CoreStyleConstants::Icon16x16));
 
 	// External plugin icons
-	
-	Style->Set("Icons.MultiUser", new IMAGE_PLUGIN_BRUSH_SVG("ConcertSharedSlate","Content/Icons/icon_MultiUser", Icon16x16));
-	Style->Set("Icons.DisplayCluster", new IMAGE_PLUGIN_BRUSH_SVG("nDisplay","Content/Icons/RootActor/nDisplay", Icon16x16));
-	Style->Set("Icons.DisplayClusterNode", new IMAGE_PLUGIN_BRUSH_SVG("nDisplay","Content/Icons/Cluster/ClusterNode", Icon16x16));
-	
+	Style->Set("Icons.MultiUser", new FSlateVectorImageBrush(GetExternalPluginContent(TEXT("ConcertSharedSlate"), TEXT("Content/Icons/icon_MultiUser"), TEXT(".svg")), CoreStyleConstants::Icon16x16));
+	Style->Set("Icons.DisplayCluster", new FSlateVectorImageBrush(GetExternalPluginContent(TEXT("nDisplay"), TEXT("Content/Icons/RootActor/nDisplay"), TEXT(".svg")), CoreStyleConstants::Icon16x16));
+	Style->Set("Icons.DisplayClusterNode", new FSlateVectorImageBrush(GetExternalPluginContent(TEXT("nDisplay"), TEXT("Content/Icons/Cluster/ClusterNode"), TEXT(".svg")), CoreStyleConstants::Icon16x16));
 	
 	return Style;
 }
 
-#undef IMAGE_BRUSH
-#undef BOX_BRUSH
-#undef BORDER_BRUSH
+#undef RootToContentDir

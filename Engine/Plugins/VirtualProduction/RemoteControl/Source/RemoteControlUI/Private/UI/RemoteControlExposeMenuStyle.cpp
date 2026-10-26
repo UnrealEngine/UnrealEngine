@@ -12,9 +12,7 @@
 #include "Styling/StyleColors.h"
 #include "Styling/SlateStyleMacros.h"
 
-#define IMAGE_PLUGIN_BRUSH( RelativePath, ... ) FSlateImageBrush(FRemoteControlExposeMenuStyle::InContent(RelativePath, ".png" ), __VA_ARGS__)
-#define IMAGE_PLUGIN_BRUSH_SVG( RelativePath, ... ) FSlateVectorImageBrush(FRemoteControlExposeMenuStyle::InContent(RelativePath, ".svg"), __VA_ARGS__)
-#define BOX_PLUGIN_BRUSH( RelativePath, ... ) FSlateBoxBrush(FRemoteControlExposeMenuStyle::InContent( RelativePath, ".png" ), __VA_ARGS__)
+#define RootToPluginContentDir FRemoteControlExposeMenuStyle::InContent
 #define RootToContentDir StyleSet->RootToContentDir
 
 TSharedPtr<FSlateStyleSet> FRemoteControlExposeMenuStyle::StyleSet;
@@ -25,16 +23,6 @@ void FRemoteControlExposeMenuStyle::Initialize()
 	{
 		return;
 	}
-
-	const FVector2D Icon8x8(8.0f, 8.0f);
-	const FVector2D Icon3x10(3.0f, 10.0f);
-	const FVector2D Icon12x12(12.0f, 12.0f);
-	const FVector2D Icon16x16(16.0f, 16.0f);
-	const FVector2D Icon20x20(20.0f, 20.0f);
-	const FVector2D Icon32x32(32.0f);
-	const FVector2D Icon48x48(48.0f, 48.0f);
-	const FVector2D Icon28x14(28.0f, 14.0f);
-	const FVector2D Icon64x64(64.0f, 64.0f);
 
 	StyleSet = MakeShared<FSlateStyleSet>(GetStyleSetName());
 	
@@ -64,12 +52,11 @@ void FRemoteControlExposeMenuStyle::Initialize()
 
 	// DetailsView icons
 	StyleSet->Set("RemoteControlExposeMenu.NoBrush", new FSlateNoResource());
-	StyleSet->Set("RemoteControlExposeMenu.VisibleAndVisibleChildren", new IMAGE_PLUGIN_BRUSH("Icons/Visible_Children_Exposed", Icon16x16));
-	StyleSet->Set("RemoteControlExposeMenu.Visible", new IMAGE_PLUGIN_BRUSH("Icons/Visible", Icon16x16));
-	StyleSet->Set("RemoteControlExposeMenu.HiddenAndVisibleChildren", new IMAGE_PLUGIN_BRUSH("Icons/Hidden_Children_Exposed", Icon16x16));
-	StyleSet->Set("RemoteControlExposeMenu.Hidden", new IMAGE_PLUGIN_BRUSH("Icons/Hidden", Icon16x16));
-	// StyleSet->Set("RemoteControlExposeMenu.Expand", new IMAGE_PLUGIN_BRUSH("Icons/Expand", Icon3x10));
-	StyleSet->Set("RemoteControlExposeMenu.Expand", new IMAGE_PLUGIN_BRUSH("Icons/ellipsis_12x", Icon12x12));
+	StyleSet->Set("RemoteControlExposeMenu.VisibleAndVisibleChildren", new IMAGE_PLUGIN_BRUSH("Icons/Visible_Children_Exposed", CoreStyleConstants::Icon16x16));
+	StyleSet->Set("RemoteControlExposeMenu.Visible", new IMAGE_PLUGIN_BRUSH("Icons/Visible", CoreStyleConstants::Icon16x16));
+	StyleSet->Set("RemoteControlExposeMenu.HiddenAndVisibleChildren", new IMAGE_PLUGIN_BRUSH("Icons/Hidden_Children_Exposed", CoreStyleConstants::Icon16x16));
+	StyleSet->Set("RemoteControlExposeMenu.Hidden", new IMAGE_PLUGIN_BRUSH("Icons/Hidden", CoreStyleConstants::Icon16x16));
+	StyleSet->Set("RemoteControlExposeMenu.Expand", new IMAGE_PLUGIN_BRUSH("Icons/ellipsis_12x", CoreStyleConstants::Icon12x12));
 
 	FCheckBoxStyle MenuCheckBoxStyle = FAppStyle::Get().GetWidgetStyle<FCheckBoxStyle>("Menu.CheckBox");
 	StyleSet->Set("RemoteControlExposeMenu.CheckBox", MenuCheckBoxStyle);
@@ -103,7 +90,7 @@ void FRemoteControlExposeMenuStyle::Initialize()
 	StyleSet->Set("RemoteControlExposeMenu.Block.IndentedPadding", MenuBlockPadding + FMargin(18.0f, 0, 0, 0));
 	StyleSet->Set("RemoteControlExposeMenu.Block.Padding", MenuBlockPadding);
 
-	StyleSet->Set("RemoteControlExposeMenu.SubMenuIndicator", new IMAGE_BRUSH_SVG("Starship/Common/chevron-right", Icon16x16, FStyleColors::Foreground));
+	StyleSet->Set("RemoteControlExposeMenu.SubMenuIndicator", new IMAGE_BRUSH_SVG("Starship/Common/chevron-right", CoreStyleConstants::Icon16x16, FStyleColors::Foreground));
 	StyleSet->Set("RemoteControlExposeMenu.Separator", new FSlateColorBrush(FStyleColors::White25));
 	StyleSet->Set("RemoteControlExposeMenu.Separator.Padding", FMargin(12.0f, 6.f, 12.0f, 6.f));
 
@@ -118,9 +105,7 @@ void FRemoteControlExposeMenuStyle::Initialize()
 	FSlateStyleRegistry::RegisterSlateStyle(*StyleSet.Get());
 }
 
-#undef IMAGE_PLUGIN_BRUSH
-#undef IMAGE_PLUGIN_BRUSH_SVG
-#undef BOX_PLUGIN_BRUSH
+#undef RootToPluginContentDir
 #undef RootToContentDir
 
 void FRemoteControlExposeMenuStyle::Shutdown()
@@ -144,7 +129,7 @@ FName FRemoteControlExposeMenuStyle::GetStyleSetName()
 	return RemoteControlPanelStyleName;
 }
 
-FString FRemoteControlExposeMenuStyle::InContent(const FString& RelativePath, const ANSICHAR* Extension)
+FString FRemoteControlExposeMenuStyle::InContent(const FString& RelativePath, const TCHAR* Extension)
 {
 	static const FString ContentDir = IPluginManager::Get().FindPlugin(TEXT("RemoteControl"))->GetBaseDir() + TEXT("/Resources");
 	return (ContentDir / RelativePath) + Extension;

@@ -4,8 +4,9 @@
 #include "Modules/ModuleManager.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "Styling/SlateStyle.h"
+#include "Styling/SlateStyleMacros.h"
 
-#define IMAGE_BRUSH(RelativePath, ...) FSlateImageBrush(StyleSet->RootToContentDir(RelativePath, TEXT(".png")), __VA_ARGS__)
+#define RootToContentDir StyleSet->RootToContentDir
 
 
 class FGeoReferencingEditorModule : public IModuleInterface
@@ -32,5 +33,7 @@ class FGeoReferencingEditorModule : public IModuleInterface
 		StyleSet.Reset();
 	}
 };
+
+#undef RootToContentDir
 
 IMPLEMENT_MODULE(FGeoReferencingEditorModule, GeoReferencingEditor)

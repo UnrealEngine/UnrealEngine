@@ -28,7 +28,7 @@ public:
 
 private:
 
-	static FString GetExternalPluginContent(const FString& PluginName, const FString& RelativePath, const ANSICHAR* Extension);
+	static FString GetExternalPluginContent(const FString& RelativePath, const TCHAR* Extension);
 	
 	static TSharedRef<FSlateStyleSet> Create();
 

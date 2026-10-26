@@ -4,11 +4,10 @@
 
 #include "Interfaces/IPluginManager.h"
 #include "Brushes/SlateImageBrush.h"
+#include "Styling/CoreStyle.h"
 #include "Styling/SlateStyle.h"
+#include "Styling/SlateStyleMacros.h"
 #include "Styling/SlateStyleRegistry.h"
-
-#define IMAGE_BRUSH(RelativePath, ...) FSlateImageBrush(RootToContentDir(RelativePath, TEXT(".png")), __VA_ARGS__)
-#define IMAGE_BRUSH_SVG( RelativePath, ... ) FSlateVectorImageBrush( RootToContentDir( RelativePath, TEXT(".svg") ), __VA_ARGS__ )
 
 /**
  * Implements the visual style of the Groom asset editor UI.
@@ -21,21 +20,17 @@ public:
 	FGroomEditorStyle()
 		: FSlateStyleSet(GetStyleName())
 	{
-		const FVector2D Icon16x16(16.0f, 16.0f);
-		const FVector2D Icon20x20(20.0f, 20.0f);
-		const FVector2D Icon40x40(40.0f, 40.0f);
-
 		const FString BaseDir = IPluginManager::Get().FindPlugin(TEXT("HairStrands"))->GetBaseDir();
 		SetContentRoot(BaseDir / TEXT("Content/Icons"));
 
 		// Set the icon and thumbnail for this class
-		Set("Icon16x16.GroomAsset", new IMAGE_BRUSH("S_Groom_16", Icon16x16));
-		Set("ClassThumbnail.GroomAsset", new IMAGE_BRUSH("S_Groom_64", Icon40x40));
-//		Set("HairToolsManagerCommands.BeginAddPrimitiveTool", new IMAGE_BRUSH("HairSpray128", Icon40x40));
-		Set("GroomEditor.SimulationOptions", new IMAGE_BRUSH("S_SimulationOptions_40x", Icon40x40));
-		Set("GroomEditor.SimulationOptions.Small", new IMAGE_BRUSH("S_SimulationOptions_40x", Icon20x20));
-		Set("GroomEditor.GroomCardGenerator", new IMAGE_BRUSH_SVG("S_GroomCardGenerator", Icon16x16));
-		// Set("GroomEditor.GroomCardGenerator", new IMAGE_BRUSH("S_GroomCardGenerator_128", Icon16x16));
+		Set("Icon16x16.GroomAsset", new IMAGE_BRUSH("S_Groom_16", CoreStyleConstants::Icon16x16));
+		Set("ClassThumbnail.GroomAsset", new IMAGE_BRUSH("S_Groom_64", CoreStyleConstants::Icon40x40));
+		// Set("HairToolsManagerCommands.BeginAddPrimitiveTool", new IMAGE_BRUSH("HairSpray128", CoreStyleConstants::Icon40x40));
+		Set("GroomEditor.SimulationOptions", new IMAGE_BRUSH("S_SimulationOptions_40x", CoreStyleConstants::Icon40x40));
+		Set("GroomEditor.SimulationOptions.Small", new IMAGE_BRUSH("S_SimulationOptions_40x", CoreStyleConstants::Icon20x20));
+		Set("GroomEditor.GroomCardGenerator", new IMAGE_BRUSH_SVG("S_GroomCardGenerator", CoreStyleConstants::Icon16x16));
+		// Set("GroomEditor.GroomCardGenerator", new IMAGE_BRUSH("S_GroomCardGenerator_128", CoreStyleConstants::Icon16x16));
 		if (FSlateStyleRegistry::FindSlateStyle(GetStyleName()) == nullptr)
 		{
 			FSlateStyleRegistry::RegisterSlateStyle(*this);
@@ -55,7 +50,3 @@ public:
 		FSlateStyleRegistry::UnRegisterSlateStyle(*this);
 	}
 };
-
-#undef IMAGE_BRUSH
-
-

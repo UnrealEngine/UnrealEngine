@@ -18,8 +18,6 @@ public:
 		return StyleSet->GetBrush(PropertyName, Specifier);
 	}
 
-	static FString InContent(const FString& RelativePath, const ANSICHAR* Extension);
-
 private:
 	static TSharedPtr<FSlateStyleSet> StyleSet;
 };

@@ -13,8 +13,10 @@
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
+#include "Styling/CoreStyle.h"
 #include "Styling/SlateStyle.h"
 #include "Styling/SlateStyleRegistry.h"
+#include "Styling/SlateStyleMacros.h"
 
 LLM_DEFINE_TAG(LiveLink);
 #define LOCTEXT_NAMESPACE "LiveLinkModule"
@@ -22,7 +24,7 @@ LLM_DEFINE_TAG(LiveLink);
 
 namespace LiveLinkModuleUtils
 {
-	FString InPluginContent(const FString& RelativePath, const ANSICHAR* Extension)
+	FString InPluginContent(const FString& RelativePath, const TCHAR* Extension)
 	{
 		static FString ContentDir = IPluginManager::Get().FindPlugin(TEXT("LiveLink"))->GetContentDir();
 		return (ContentDir / RelativePath) + Extension;
@@ -30,7 +32,7 @@ namespace LiveLinkModuleUtils
 }
 
 
-#define IMAGE_PLUGIN_BRUSH_SVG( RelativePath, ... ) FSlateVectorImageBrush( LiveLinkModuleUtils::InPluginContent( RelativePath, ".svg" ), __VA_ARGS__ )
+#define RootToPluginContentDir LiveLinkModuleUtils::InPluginContent
 
 FLiveLinkClient* FLiveLinkModule::LiveLinkClient_AnyThread = nullptr;
 
@@ -110,9 +112,8 @@ void FLiveLinkModule::CreateStyle()
 
 	FString ContentDir = IPluginManager::Get().FindPlugin(TEXT("LiveLink"))->GetContentDir();
 
-	const FVector2D Icon16x16(16.0f, 16.0f);
 
-	StyleSet->Set("LiveLinkIcon", new FSlateImageBrush((ContentDir / TEXT("LiveLink_16x")) + TEXT(".png"), Icon16x16));
+	StyleSet->Set("LiveLinkIcon", new FSlateImageBrush((ContentDir / TEXT("LiveLink_16x")) + TEXT(".png"), CoreStyleConstants::Icon16x16));
 
 	const FSlateColor ValidColor = FSlateColor(FLinearColor(0.0146f, 0.7874f, 0.0736f));
 	const FSlateColor InvalidColor = FSlateColor(FLinearColor(1.0f, 0.4654f, 0.0f));
@@ -125,10 +126,10 @@ void FLiveLinkModule::CreateStyle()
 	StyleSet->Set("LiveLink.Color.Error", ErrorColor);
 	StyleSet->Set("LiveLink.Color.Paused", PausedColor);
 
-	StyleSet->Set("LiveLink.Subject.Okay", new IMAGE_PLUGIN_BRUSH_SVG(TEXT("Starship/Checkmark"), Icon16x16, ValidColor));
-	StyleSet->Set("LiveLink.Subject.Warning", new IMAGE_PLUGIN_BRUSH_SVG(TEXT("Starship/Warning"), Icon16x16, InvalidColor));
-	StyleSet->Set("LiveLink.Subject.Pause", new IMAGE_PLUGIN_BRUSH_SVG(TEXT("Starship/Pause"), Icon16x16, PausedColor));
-	StyleSet->Set("LiveLink.Subject.Error", new IMAGE_PLUGIN_BRUSH_SVG(TEXT("Starship/Error"), Icon16x16, ErrorColor));
+	StyleSet->Set("LiveLink.Subject.Okay", new IMAGE_PLUGIN_BRUSH_SVG(TEXT("Starship/Checkmark"), CoreStyleConstants::Icon16x16, ValidColor));
+	StyleSet->Set("LiveLink.Subject.Warning", new IMAGE_PLUGIN_BRUSH_SVG(TEXT("Starship/Warning"), CoreStyleConstants::Icon16x16, InvalidColor));
+	StyleSet->Set("LiveLink.Subject.Pause", new IMAGE_PLUGIN_BRUSH_SVG(TEXT("Starship/Pause"), CoreStyleConstants::Icon16x16, PausedColor));
+	StyleSet->Set("LiveLink.Subject.Error", new IMAGE_PLUGIN_BRUSH_SVG(TEXT("Starship/Error"), CoreStyleConstants::Icon16x16, ErrorColor));
 }
 
 void FLiveLinkModule::OnEngineLoopInitComplete()
@@ -176,4 +177,5 @@ void FLiveLinkModule::OnEngineLoopInitComplete()
 
 IMPLEMENT_MODULE(FLiveLinkModule, LiveLink);
 
+#undef RootToPluginContentDir
 #undef LOCTEXT_NAMESPACE

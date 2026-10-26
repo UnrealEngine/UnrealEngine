@@ -5,16 +5,19 @@
 #include "RenderDocPluginStyle.h"
 #include "Styling/SlateStyle.h"
 #include "Styling/SlateStyleRegistry.h"
+#include "Styling/SlateStyleMacros.h"
 #include "HAL/FileManager.h"
 #include "Interfaces/IPluginManager.h"
 
-FString FRenderDocPluginStyle::InContent(const FString& RelativePath, const ANSICHAR* Extension)
+FString FRenderDocPluginStyle::InContent(const FString& RelativePath, const TCHAR* Extension)
 {
 	auto myself = IPluginManager::Get().FindPlugin(TEXT("RenderDocPlugin"));
 	check(myself.IsValid());
 	static FString ContentDir = myself->GetBaseDir() / TEXT("Resources");
 	return (ContentDir / RelativePath) + Extension;
 }
+
+#define RootToPluginContentDir FRenderDocPluginStyle::InContent
 
 TSharedPtr<FSlateStyleSet> FRenderDocPluginStyle::StyleSet = nullptr;
 TSharedPtr<class ISlateStyle> FRenderDocPluginStyle::Get() { return StyleSet; }
@@ -43,8 +46,8 @@ void FRenderDocPluginStyle::Initialize()
 		StyleSet->SetCoreContentRoot(EngineResourceDir);
 	}
 
-	StyleSet->Set("RenderDocPlugin.Icon", new FSlateImageBrush(FRenderDocPluginStyle::InContent("Icon40", ".png"), FVector2D(40.0f, 40.0f)));
-	StyleSet->Set("RenderDocPlugin.CaptureFrame", new FSlateImageBrush(FRenderDocPluginStyle::InContent("ViewportIcon16", ".png"), FVector2D(16.0f, 16.0f)));
+	StyleSet->Set("RenderDocPlugin.Icon", new IMAGE_PLUGIN_BRUSH("Icon40", FVector2D(40.0f, 40.0f)));
+	StyleSet->Set("RenderDocPlugin.CaptureFrame", new IMAGE_PLUGIN_BRUSH("ViewportIcon16", FVector2D(16.0f, 16.0f)));
 	
 	FSlateStyleRegistry::RegisterSlateStyle(*StyleSet.Get());
 };
@@ -58,5 +61,7 @@ void FRenderDocPluginStyle::Shutdown()
 		StyleSet.Reset();
 	}
 }
+
+#undef RootToPluginContentDir
 
 #endif //WITH_EDITOR

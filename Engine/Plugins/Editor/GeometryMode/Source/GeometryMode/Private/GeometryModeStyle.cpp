@@ -2,6 +2,7 @@
 
 #include "GeometryModeStyle.h"
 #include "Brushes/SlateImageBrush.h"
+#include "Styling/CoreStyle.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "Misc/Paths.h"
 #include "Styling/SlateTypes.h"
@@ -10,10 +11,10 @@
 #include "Styling/SlateStyle.h"
 #include "Styling/SlateStyleMacros.h"
 
-#define IMAGE_PLUGIN_BRUSH( RelativePath, ... ) FSlateImageBrush( FGeometryModeStyle::InContent( RelativePath, ".png" ), __VA_ARGS__ )
+#define RootToPluginContentDir FGeometryModeStyle::InContent
 #define RootToContentDir StyleSet->RootToContentDir
 
-FString FGeometryModeStyle::InContent(const FString& RelativePath, const ANSICHAR* Extension)
+FString FGeometryModeStyle::InContent(const FString& RelativePath, const TCHAR* Extension)
 {
 	static FString ContentDir = IPluginManager::Get().FindPlugin(TEXT("GeometryMode"))->GetContentDir();
 	return (ContentDir / RelativePath) + Extension;
@@ -30,9 +31,6 @@ FName FGeometryModeStyle::GetStyleSetName()
 
 void FGeometryModeStyle::Initialize()
 {
-	// Const icon sizes
-	const FVector2D Icon20x20(20.0f, 20.0f);
-
 	// Only register once
 	if (StyleSet.IsValid())
 	{
@@ -45,32 +43,32 @@ void FGeometryModeStyle::Initialize()
 
 	const FTextBlockStyle& NormalText = FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>("NormalText");
 
-	StyleSet->Set("GeometryMode.EditTool",              new IMAGE_PLUGIN_BRUSH("Icons/BSP_Edit_20x", Icon20x20));
-	StyleSet->Set("GeometryMode.EditTool.Small",        new IMAGE_PLUGIN_BRUSH("Icons/BSP_Edit_20x", Icon20x20));
-	StyleSet->Set("GeometryMode.ExtrudeTool",           new IMAGE_PLUGIN_BRUSH("Icons/BSP_Extrude_20x", Icon20x20));
-	StyleSet->Set("GeometryMode.ExtrudeTool.Small",     new IMAGE_PLUGIN_BRUSH("Icons/BSP_Extrude_20x", Icon20x20));
-	StyleSet->Set("GeometryMode.LatheTool",             new IMAGE_PLUGIN_BRUSH("Icons/BSP_Lathe_20x", Icon20x20));
-	StyleSet->Set("GeometryMode.LatheTool.Small",       new IMAGE_PLUGIN_BRUSH("Icons/BSP_Lathe_20x", Icon20x20));
-	StyleSet->Set("GeometryMode.PenTool",               new IMAGE_PLUGIN_BRUSH("Icons/BSP_Pen_20x", Icon20x20));
-	StyleSet->Set("GeometryMode.PenTool.Small",         new IMAGE_PLUGIN_BRUSH("Icons/BSP_Pen_20x", Icon20x20));
-	StyleSet->Set("GeometryMode.ClipTool",              new IMAGE_PLUGIN_BRUSH("Icons/BSP_Clip_20x", Icon20x20));
-	StyleSet->Set("GeometryMode.ClipTool.Small",        new IMAGE_PLUGIN_BRUSH("Icons/BSP_Clip_20x", Icon20x20));
-	StyleSet->Set("GeometryMode.FlipTool",              new IMAGE_PLUGIN_BRUSH("Icons/BSP_Flip_20x", Icon20x20));
-	StyleSet->Set("GeometryMode.FlipTool.Small",        new IMAGE_PLUGIN_BRUSH("Icons/BSP_Flip_20x", Icon20x20));
-	StyleSet->Set("GeometryMode.SplitTool",             new IMAGE_PLUGIN_BRUSH("Icons/BSP_Split_20x", Icon20x20));
-	StyleSet->Set("GeometryMode.SplitTool.Small",       new IMAGE_PLUGIN_BRUSH("Icons/BSP_Split_20x", Icon20x20));
-	StyleSet->Set("GeometryMode.TriangulateTool",       new IMAGE_PLUGIN_BRUSH("Icons/BSP_Triangulate_20x", Icon20x20));
-	StyleSet->Set("GeometryMode.TriangulateTool.Small", new IMAGE_PLUGIN_BRUSH("Icons/BSP_Triangulate_20x", Icon20x20));
-	StyleSet->Set("GeometryMode.OptimizeTool",          new IMAGE_PLUGIN_BRUSH("Icons/BSP_Optimize_20x", Icon20x20));
-	StyleSet->Set("GeometryMode.OptimizeTool.Small",    new IMAGE_PLUGIN_BRUSH("Icons/BSP_Optimize_20x", Icon20x20));
-	StyleSet->Set("GeometryMode.TurnTool",              new IMAGE_PLUGIN_BRUSH("Icons/BSP_Turn_20x", Icon20x20));
-	StyleSet->Set("GeometryMode.TurnTool.Small",        new IMAGE_PLUGIN_BRUSH("Icons/BSP_Turn_20x", Icon20x20));
-	StyleSet->Set("GeometryMode.weldTool",              new IMAGE_PLUGIN_BRUSH("Icons/BSP_Weld_20x", Icon20x20));
-	StyleSet->Set("GeometryMode.weldTool.Small",        new IMAGE_PLUGIN_BRUSH("Icons/BSP_Weld_20x", Icon20x20));
+	StyleSet->Set("GeometryMode.EditTool",              new IMAGE_PLUGIN_BRUSH("Icons/BSP_Edit_20x", CoreStyleConstants::Icon20x20));
+	StyleSet->Set("GeometryMode.EditTool.Small",        new IMAGE_PLUGIN_BRUSH("Icons/BSP_Edit_20x", CoreStyleConstants::Icon20x20));
+	StyleSet->Set("GeometryMode.ExtrudeTool",           new IMAGE_PLUGIN_BRUSH("Icons/BSP_Extrude_20x", CoreStyleConstants::Icon20x20));
+	StyleSet->Set("GeometryMode.ExtrudeTool.Small",     new IMAGE_PLUGIN_BRUSH("Icons/BSP_Extrude_20x", CoreStyleConstants::Icon20x20));
+	StyleSet->Set("GeometryMode.LatheTool",             new IMAGE_PLUGIN_BRUSH("Icons/BSP_Lathe_20x", CoreStyleConstants::Icon20x20));
+	StyleSet->Set("GeometryMode.LatheTool.Small",       new IMAGE_PLUGIN_BRUSH("Icons/BSP_Lathe_20x", CoreStyleConstants::Icon20x20));
+	StyleSet->Set("GeometryMode.PenTool",               new IMAGE_PLUGIN_BRUSH("Icons/BSP_Pen_20x", CoreStyleConstants::Icon20x20));
+	StyleSet->Set("GeometryMode.PenTool.Small",         new IMAGE_PLUGIN_BRUSH("Icons/BSP_Pen_20x", CoreStyleConstants::Icon20x20));
+	StyleSet->Set("GeometryMode.ClipTool",              new IMAGE_PLUGIN_BRUSH("Icons/BSP_Clip_20x", CoreStyleConstants::Icon20x20));
+	StyleSet->Set("GeometryMode.ClipTool.Small",        new IMAGE_PLUGIN_BRUSH("Icons/BSP_Clip_20x", CoreStyleConstants::Icon20x20));
+	StyleSet->Set("GeometryMode.FlipTool",              new IMAGE_PLUGIN_BRUSH("Icons/BSP_Flip_20x", CoreStyleConstants::Icon20x20));
+	StyleSet->Set("GeometryMode.FlipTool.Small",        new IMAGE_PLUGIN_BRUSH("Icons/BSP_Flip_20x", CoreStyleConstants::Icon20x20));
+	StyleSet->Set("GeometryMode.SplitTool",             new IMAGE_PLUGIN_BRUSH("Icons/BSP_Split_20x", CoreStyleConstants::Icon20x20));
+	StyleSet->Set("GeometryMode.SplitTool.Small",       new IMAGE_PLUGIN_BRUSH("Icons/BSP_Split_20x", CoreStyleConstants::Icon20x20));
+	StyleSet->Set("GeometryMode.TriangulateTool",       new IMAGE_PLUGIN_BRUSH("Icons/BSP_Triangulate_20x", CoreStyleConstants::Icon20x20));
+	StyleSet->Set("GeometryMode.TriangulateTool.Small", new IMAGE_PLUGIN_BRUSH("Icons/BSP_Triangulate_20x", CoreStyleConstants::Icon20x20));
+	StyleSet->Set("GeometryMode.OptimizeTool",          new IMAGE_PLUGIN_BRUSH("Icons/BSP_Optimize_20x", CoreStyleConstants::Icon20x20));
+	StyleSet->Set("GeometryMode.OptimizeTool.Small",    new IMAGE_PLUGIN_BRUSH("Icons/BSP_Optimize_20x", CoreStyleConstants::Icon20x20));
+	StyleSet->Set("GeometryMode.TurnTool",              new IMAGE_PLUGIN_BRUSH("Icons/BSP_Turn_20x", CoreStyleConstants::Icon20x20));
+	StyleSet->Set("GeometryMode.TurnTool.Small",        new IMAGE_PLUGIN_BRUSH("Icons/BSP_Turn_20x", CoreStyleConstants::Icon20x20));
+	StyleSet->Set("GeometryMode.weldTool",              new IMAGE_PLUGIN_BRUSH("Icons/BSP_Weld_20x", CoreStyleConstants::Icon20x20));
+	StyleSet->Set("GeometryMode.weldTool.Small",        new IMAGE_PLUGIN_BRUSH("Icons/BSP_Weld_20x", CoreStyleConstants::Icon20x20));
 	FSlateStyleRegistry::RegisterSlateStyle(*StyleSet.Get());
 };
 
-#undef IMAGE_PLUGIN_BRUSH
+#undef RootToPluginContentDir
 #undef RootToContentDir
 
 void FGeometryModeStyle::Shutdown()

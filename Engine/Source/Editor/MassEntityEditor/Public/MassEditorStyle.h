@@ -19,8 +19,6 @@ public:
 		return StyleSet->GetBrush(PropertyName, Specifier);
 	}
 
-	static UE_API FString InContent(const FString& RelativePath, const ANSICHAR* Extension);
-
 
 private:
 

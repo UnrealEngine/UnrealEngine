@@ -21,7 +21,7 @@ private:
 	
 	static TSharedPtr<FSlateStyleSet> StyleInstance;
 	
-	static FString InContent(const FString& RelativePath, const ANSICHAR* Extension);
+	static FString InContent(const FString& RelativePath, const TCHAR* Extension);
 	static TSharedRef<FSlateStyleSet> Create();
 
 };

@@ -19,7 +19,6 @@ namespace UE::ConcertInsightsVisualizer
 	
 	private:
 	
-		static FString InContent(const FString& RelativePath, const ANSICHAR* Extension);
 		static TSharedPtr<FSlateStyleSet> StyleSet;
 	};
 }

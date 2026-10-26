@@ -12,7 +12,6 @@
 
 #include "Interfaces/IPluginManager.h"
 
-#define BOX_PLUGIN_BRUSH( RelativePath, ... ) FSlateBoxBrush(FProtocolPanelStyle::InContent( RelativePath, ".png" ), __VA_ARGS__)
 #define RootToContentDir StyleSet->RootToContentDir
 
 TSharedPtr<FSlateStyleSet> FProtocolPanelStyle::StyleSet;
@@ -55,12 +54,6 @@ FName FProtocolPanelStyle::GetStyleSetName()
 	return ProtocolPanelStyleName;
 }
 
-FString FProtocolPanelStyle::InContent(const FString& RelativePath, const ANSICHAR* Extension)
-{
-	static const FString ContentDir = IPluginManager::Get().FindPlugin(TEXT("RemoteControl"))->GetBaseDir() + TEXT("/Resources");
-	return (ContentDir / RelativePath) + Extension;
-}
-
 void FProtocolPanelStyle::SetupWidgetStyles(TSharedRef<FSlateStyleSet> InStyle)
 {
 	const ISlateStyle& AppStyle = FAppStyle::Get();
@@ -93,5 +86,4 @@ void FProtocolPanelStyle::SetupWidgetStyles(TSharedRef<FSlateStyleSet> InStyle)
 	StyleSet->Set("ProtocolsPanel.Widgets.Mask", ProtocolMaskWidgetStyle);
 }
 
-#undef BOX_PLUGIN_BRUSH
 #undef RootToContentDir

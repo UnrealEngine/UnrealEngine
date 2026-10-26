@@ -10,9 +10,9 @@
 #include "Styling/SlateStyleRegistry.h"
 #include "Styling/SlateTypes.h"
 #include "Styling/StyleColors.h"
+#include "Styling/SlateStyleMacros.h"
 
-#define IMAGE_PLUGIN_BRUSH( RelativePath, ... ) FSlateImageBrush( FDatasmithContentEditorStyle::InContent( RelativePath, TEXT(".png") ), __VA_ARGS__ )
-#define IMAGE_PLUGIN_BRUSH_SVG(RelativePath, ...) FSlateVectorImageBrush(FDatasmithContentEditorStyle::InContent(RelativePath, TEXT(".svg")), __VA_ARGS__)
+#define RootToPluginContentDir FDatasmithContentEditorStyle::InContent
 
 TSharedPtr<FSlateStyleSet> FDatasmithContentEditorStyle::StyleSet;
 
@@ -79,5 +79,4 @@ FString FDatasmithContentEditorStyle::InContent(const FString& RelativePath, con
 	return (ContentDir / RelativePath) + Extension;
 }
 
-#undef IMAGE_PLUGIN_BRUSH_SVG
-#undef IMAGE_PLUGIN_BRUSH
+#undef RootToPluginContentDir

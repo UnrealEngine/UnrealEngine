@@ -5,16 +5,19 @@
 #include "PixWinPluginStyle.h"
 #include "Styling/SlateStyle.h"
 #include "Styling/SlateStyleRegistry.h"
+#include "Styling/SlateStyleMacros.h"
 #include "HAL/FileManager.h"
 #include "Interfaces/IPluginManager.h"
 
-FString FPixWinPluginStyle::InContent(const FString& RelativePath, const ANSICHAR* Extension)
+FString FPixWinPluginStyle::InContent(const FString& RelativePath, const TCHAR* Extension)
 {
 	TSharedPtr<IPlugin> ThisPlugin = IPluginManager::Get().FindPlugin(TEXT("PixWinPlugin"));
 	check(ThisPlugin.IsValid());
 	static FString ContentDir = ThisPlugin->GetBaseDir() / TEXT("Resources");
 	return (ContentDir / RelativePath) + Extension;
 }
+
+#define RootToPluginContentDir FPixWinPluginStyle::InContent
 
 TSharedPtr<FSlateStyleSet> FPixWinPluginStyle::StyleSet = nullptr;
 TSharedPtr<class ISlateStyle> FPixWinPluginStyle::Get() { return StyleSet; }
@@ -43,8 +46,8 @@ void FPixWinPluginStyle::Initialize()
 		StyleSet->SetCoreContentRoot(EngineResourceDir);
 	}
 
-	StyleSet->Set("PixWinPlugin.Icon", new FSlateImageBrush(FPixWinPluginStyle::InContent("Icon40", ".png"), FVector2D(40.0f, 40.0f)));
-	StyleSet->Set("PixWinPlugin.CaptureFrame", new FSlateImageBrush(FPixWinPluginStyle::InContent("ViewportIcon16", ".png"), FVector2D(16.0f, 16.0f)));
+	StyleSet->Set("PixWinPlugin.Icon", new IMAGE_PLUGIN_BRUSH("Icon40", FVector2D(40.0f, 40.0f)));
+	StyleSet->Set("PixWinPlugin.CaptureFrame", new IMAGE_PLUGIN_BRUSH("ViewportIcon16", FVector2D(16.0f, 16.0f)));
 
 	FSlateStyleRegistry::RegisterSlateStyle(*StyleSet.Get());
 };
@@ -58,5 +61,7 @@ void FPixWinPluginStyle::Shutdown()
 		StyleSet.Reset();
 	}
 }
+
+#undef RootToPluginContentDir
 
 #endif //WITH_EDITOR

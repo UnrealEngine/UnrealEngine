@@ -5,16 +5,19 @@
 #include "XcodeGPUDebuggerPluginStyle.h"
 #include "Styling/SlateStyle.h"
 #include "Styling/SlateStyleRegistry.h"
+#include "Styling/SlateStyleMacros.h"
 #include "HAL/FileManager.h"
 #include "Interfaces/IPluginManager.h"
 
-FString FXcodeGPUDebuggerPluginStyle::InContent(const FString& RelativePath, const ANSICHAR* Extension)
+FString FXcodeGPUDebuggerPluginStyle::InContent(const FString& RelativePath, const TCHAR* Extension)
 {
 	auto myself = IPluginManager::Get().FindPlugin(TEXT("XcodeGPUDebuggerPlugin"));
 	check(myself.IsValid());
 	static FString ContentDir = myself->GetBaseDir() / TEXT("Resources");
 	return (ContentDir / RelativePath) + Extension;
 }
+
+#define RootToPluginContentDir FXcodeGPUDebuggerPluginStyle::InContent
 
 TSharedPtr<FSlateStyleSet> FXcodeGPUDebuggerPluginStyle::StyleSet = nullptr;
 TSharedPtr<class ISlateStyle> FXcodeGPUDebuggerPluginStyle::Get() { return StyleSet; }
@@ -43,8 +46,8 @@ void FXcodeGPUDebuggerPluginStyle::Initialize()
 		StyleSet->SetCoreContentRoot(EngineResourceDir);
 	}
 
-	StyleSet->Set("XcodeGPUDebuggerPlugin.Icon", new FSlateImageBrush(FXcodeGPUDebuggerPluginStyle::InContent("Icon128", ".png"), FVector2D(128.0f, 128.0f)));
-	StyleSet->Set("XcodeGPUDebuggerPlugin.CaptureFrame", new FSlateImageBrush(FXcodeGPUDebuggerPluginStyle::InContent("ViewportIcon16", ".png"), FVector2D(16.0f, 16.0f)));
+	StyleSet->Set("XcodeGPUDebuggerPlugin.Icon", new IMAGE_PLUGIN_BRUSH("Icon128", FVector2D(128.0f, 128.0f)));
+	StyleSet->Set("XcodeGPUDebuggerPlugin.CaptureFrame", new IMAGE_PLUGIN_BRUSH("ViewportIcon16", FVector2D(16.0f, 16.0f)));
 
 	FSlateStyleRegistry::RegisterSlateStyle(*StyleSet.Get());
 };
@@ -58,5 +61,7 @@ void FXcodeGPUDebuggerPluginStyle::Shutdown()
 		StyleSet.Reset();
 	}
 }
+
+#undef RootToPluginContentDir
 
 #endif //WITH_EDITOR

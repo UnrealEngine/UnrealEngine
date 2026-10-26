@@ -23,7 +23,7 @@ public:
 	static UE_API const FSlateBrush* GetBrush(FName PropertyName, const ANSICHAR* Specifier = NULL);
 
 private:
-	static UE_API FString InContent(const FString& RelativePath, const ANSICHAR* Extension);
+	static UE_API FString InContent(const FString& RelativePath, const TCHAR* Extension);
 
 private:
 	static UE_API TSharedPtr< class FSlateStyleSet > StyleSet;

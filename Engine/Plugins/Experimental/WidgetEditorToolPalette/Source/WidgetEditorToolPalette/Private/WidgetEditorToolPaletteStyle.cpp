@@ -9,10 +9,10 @@
 #include "Styling/SlateStyleMacros.h"
 #include "Styling/AppStyle.h"
 
-#define IMAGE_PLUGIN_BRUSH( RelativePath, ... ) FSlateImageBrush( FWidgetEditorToolPaletteStyle::InContent( RelativePath, ".png" ), __VA_ARGS__ )
+#define RootToPluginContentDir FWidgetEditorToolPaletteStyle::InContent
 #define RootToContentDir StyleSet->RootToContentDir
 
-FString FWidgetEditorToolPaletteStyle::InContent(const FString& RelativePath, const ANSICHAR* Extension)
+FString FWidgetEditorToolPaletteStyle::InContent(const FString& RelativePath, const TCHAR* Extension)
 {
 	static FString ContentDir = IPluginManager::Get().FindPlugin(TEXT("WidgetEditorToolPalette"))->GetContentDir();
 	return (ContentDir / RelativePath) + Extension;
@@ -38,11 +38,7 @@ BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 void FWidgetEditorToolPaletteStyle::Initialize()
 {
 	// Const icon sizes
-	const FVector2D Icon8x8(8.0f, 8.0f);
-	const FVector2D Icon16x16(16.0f, 16.0f);
-	const FVector2D Icon20x20(20.0f, 20.0f);
 	const FVector2D Icon28x28(28.0f, 28.0f);
-	const FVector2D Icon40x40(40.0f, 40.0f);
 	const FVector2D Icon120(120.0f, 120.0f);
 
 	// Only register once
@@ -69,13 +65,13 @@ void FWidgetEditorToolPaletteStyle::Initialize()
 		// 	StyleSet->Set("LevelEditor.ModelingToolsMode.Small", new IMAGE_PLUGIN_BRUSH("Icons/icon_WidgetEditorToolPalette", FVector2D(20.0f, 20.0f)));
 		// }
 
-		StyleSet->Set("WidgetEditorToolPaletteCommands.ToggleWidgetEditorToolPalette", new IMAGE_BRUSH("Icons/GeneralTools/Paint_40x", Icon20x20));
-		StyleSet->Set("WidgetEditorToolPaletteCommands.ToggleWidgetEditorToolPalette.Small", new IMAGE_BRUSH("Icons/GeneralTools/Paint_40x", Icon20x20));
+		StyleSet->Set("WidgetEditorToolPaletteCommands.ToggleWidgetEditorToolPalette", new IMAGE_BRUSH("Icons/GeneralTools/Paint_40x", CoreStyleConstants::Icon20x20));
+		StyleSet->Set("WidgetEditorToolPaletteCommands.ToggleWidgetEditorToolPalette.Small", new IMAGE_BRUSH("Icons/GeneralTools/Paint_40x", CoreStyleConstants::Icon20x20));
 
-		StyleSet->Set("WidgetEditorToolPaletteCommands.DefaultSelectTool", 		new IMAGE_BRUSH("Icons/GeneralTools/Select_40x", Icon20x20));
-		StyleSet->Set("WidgetEditorToolPaletteCommands.DefaultSelectTool.Small", new IMAGE_BRUSH("Icons/GeneralTools/Select_40x", Icon20x20));
-		StyleSet->Set("WidgetEditorToolPaletteCommands.BeginRectangleSelectTool", new IMAGE_BRUSH_SVG("Icons/GeneralTools/Marque", Icon20x20));
-		StyleSet->Set("WidgetEditorToolPaletteCommands.BeginRectangleSelectTool.Small", new IMAGE_BRUSH_SVG("Icons/GeneralTools/Marque", Icon20x20));
+		StyleSet->Set("WidgetEditorToolPaletteCommands.DefaultSelectTool", 		new IMAGE_BRUSH("Icons/GeneralTools/Select_40x", CoreStyleConstants::Icon20x20));
+		StyleSet->Set("WidgetEditorToolPaletteCommands.DefaultSelectTool.Small", new IMAGE_BRUSH("Icons/GeneralTools/Select_40x", CoreStyleConstants::Icon20x20));
+		StyleSet->Set("WidgetEditorToolPaletteCommands.BeginRectangleSelectTool", new IMAGE_BRUSH_SVG("Icons/GeneralTools/Marque", CoreStyleConstants::Icon20x20));
+		StyleSet->Set("WidgetEditorToolPaletteCommands.BeginRectangleSelectTool.Small", new IMAGE_BRUSH_SVG("Icons/GeneralTools/Marque", CoreStyleConstants::Icon20x20));
 	}
 
 	FSlateStyleRegistry::RegisterSlateStyle(*StyleSet.Get());
@@ -83,7 +79,7 @@ void FWidgetEditorToolPaletteStyle::Initialize()
 
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
-#undef IMAGE_PLUGIN_BRUSH
+#undef RootToPluginContentDir
 #undef RootToContentDir
 
 void FWidgetEditorToolPaletteStyle::Shutdown()

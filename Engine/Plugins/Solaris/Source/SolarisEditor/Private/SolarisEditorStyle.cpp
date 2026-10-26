@@ -8,6 +8,7 @@
 #include "Styling/SlateStyleRegistry.h"
 #include "Styling/CoreStyle.h"
 #include "Styling/StyleColors.h"
+#include "Styling/SlateStyleMacros.h"
 #include "Brushes/SlateImageBrush.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Interfaces/IPluginManager.h"
@@ -61,8 +62,7 @@ FName FSolarisEditorStyle::GetStyleSetName()
 	return StyleSetName;
 }
 
-#define IMAGE_BRUSH( RelativePath, ... ) FSlateImageBrush( Style->RootToContentDir( RelativePath, TEXT(".png") ), __VA_ARGS__ )
-#define IMAGE_BRUSH_SVG( RelativePath, ... ) FSlateVectorImageBrush( Style->RootToContentDir( RelativePath, TEXT(".svg") ), __VA_ARGS__ )
+#define RootToContentDir Style->RootToContentDir
 
 TSharedRef<FSlateStyleSet> FSolarisEditorStyle::Create()
 {
@@ -89,5 +89,4 @@ TSharedRef<FSlateStyleSet> FSolarisEditorStyle::Create()
 	return Style;
 }
 
-#undef IMAGE_BRUSH
-#undef IMAGE_BRUSH_SVG
+#undef RootToContentDir

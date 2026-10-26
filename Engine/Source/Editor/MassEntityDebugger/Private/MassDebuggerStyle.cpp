@@ -17,21 +17,14 @@
 class FMassDebuggerStyleSet final : public FSlateStyleSet
 {
 public:
-	static FString InContent(const FString& RelativePath, const ANSICHAR* Extension)
-	{
-		static FString ContentDir = IPluginManager::Get().FindPlugin(TEXT("MassEntity"))->GetContentDir() / TEXT("Slate");
-		return (ContentDir / RelativePath) + Extension;
-	}
-
 	FMassDebuggerStyleSet(const FName& InStyleSetName)
 		: FSlateStyleSet(InStyleSetName)
 	{
-		const FVector2f Icon16x16(16.0f, 16.0f);
 
 		SetContentRoot(FPaths::EngineContentDir() / TEXT("Editor/Slate"));
 		SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Slate"));
 
-		Set("MassDebuggerApp.TabIcon", new IMAGE_BRUSH_SVG("Starship/Common/Debug", Icon16x16));
+		Set("MassDebuggerApp.TabIcon", new IMAGE_BRUSH_SVG("Starship/Common/Debug", CoreStyleConstants::Icon16x16));
 
 		const FTextBlockStyle& NormalText = FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>("NormalText");
 

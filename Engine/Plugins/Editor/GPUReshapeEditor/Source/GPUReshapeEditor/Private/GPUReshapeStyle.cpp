@@ -5,6 +5,7 @@
 #include "GPUReshapeStyle.h"
 #include "Styling/SlateStyle.h"
 #include "Styling/SlateStyleRegistry.h"
+#include "Styling/SlateStyleMacros.h"
 #include "HAL/FileManager.h"
 #include "Interfaces/IPluginManager.h"
 #include "GPUReshapeEditorModule.h"
@@ -24,10 +25,12 @@ static FString GetAssetResourcePath()
 	return ThisPlugin->GetBaseDir() / TEXT("Resources");
 }
 
-static FString GetAssetPath(const FString& RelativePath, const ANSICHAR* Extension)
+static FString GetAssetPath(const FString& RelativePath, const TCHAR* Extension)
 {
 	return GetAssetResourcePath() / RelativePath + Extension;
 }
+
+#define RootToPluginContentDir GetAssetPath
 
 void FGPUReshapeStyle::Initialize()
 {
@@ -45,8 +48,8 @@ void FGPUReshapeStyle::Initialize()
 	GPUReshapeStyleSet->SetCoreContentRoot(EngineResourceDir);
 
 	// Load resources
-	GPUReshapeStyleSet->Set("GPUReshape.Icon", new FSlateImageBrush(GetAssetPath("IconNoFrame", ".png"), FVector2D(40.0f, 40.0f)));
-	GPUReshapeStyleSet->Set("GPUReshape.OpenApp", new FSlateImageBrush(GetAssetPath("IconNoFrame16", ".png"), FVector2D(16.0f, 16.0f)));
+	GPUReshapeStyleSet->Set("GPUReshape.Icon", new IMAGE_PLUGIN_BRUSH("IconNoFrame", FVector2D(40.0f, 40.0f)));
+	GPUReshapeStyleSet->Set("GPUReshape.OpenApp", new IMAGE_PLUGIN_BRUSH("IconNoFrame16", FVector2D(16.0f, 16.0f)));
 
 	// Register
 	FSlateStyleRegistry::RegisterSlateStyle(*GPUReshapeStyleSet.Get());
@@ -65,5 +68,7 @@ TSharedPtr<ISlateStyle> FGPUReshapeStyle::Get()
 {
 	return GPUReshapeStyleSet;
 }
+
+#undef RootToPluginContentDir
 
 #endif // WITH_EDITOR

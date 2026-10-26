@@ -4,19 +4,18 @@
 #include "MacGraphicsSwitchingModule.h"
 #include "Styling/SlateStyle.h"
 #include "Styling/AppStyle.h"
+#include "Styling/CoreStyle.h"
 #include "Styling/SlateTypes.h"
 #include "Styling/SlateStyleRegistry.h"
+#include "Styling/SlateStyleMacros.h"
 
-#define IMAGE_PLUGIN_BRUSH( RelativePath, ... ) FSlateImageBrush( FPaperStyle::InContent( RelativePath, ".png" ), __VA_ARGS__ )
-#define IMAGE_BRUSH(RelativePath, ...) FSlateImageBrush(StyleSet->RootToContentDir(RelativePath, TEXT(".png")), __VA_ARGS__)
-#define BOX_BRUSH(RelativePath, ...) FSlateBoxBrush(StyleSet->RootToContentDir(RelativePath, TEXT(".png")), __VA_ARGS__)
+#define RootToContentDir StyleSet->RootToContentDir
 
 TSharedPtr< FSlateStyleSet > FMacGraphicsSwitchingStyle::StyleSet = NULL;
 TSharedPtr< class ISlateStyle > FMacGraphicsSwitchingStyle::Get() { return StyleSet; }
 
 void FMacGraphicsSwitchingStyle::Initialize()
 {
-	const FVector2D Icon8x8(8.0f, 8.0f);
 	const FLinearColor DisabledColor(FColor(0xaaaaaa));
 
 	// Only register once
@@ -40,7 +39,7 @@ void FMacGraphicsSwitchingStyle::Initialize()
 		
 		const FComboButtonStyle ComboButton = FComboButtonStyle()
 		.SetButtonStyle(FAppStyle::Get().GetWidgetStyle<FButtonStyle>("Button"))
-		.SetDownArrowImage(IMAGE_BRUSH("Common/ComboArrow", Icon8x8))
+		.SetDownArrowImage(IMAGE_BRUSH("Common/ComboArrow", CoreStyleConstants::Icon8x8))
 		.SetMenuBorderBrush(BOX_BRUSH("Tutorials/FlatColorSquare", FVector2D(1.0f, 1.0f), FMargin(1), FLinearColor(0.05f,0.05f,0.05f)))
 		.SetMenuBorderPadding(FMargin(0.0f));
 		
@@ -56,9 +55,7 @@ void FMacGraphicsSwitchingStyle::Initialize()
 	FSlateStyleRegistry::RegisterSlateStyle(*StyleSet.Get());
 };
 
-#undef IMAGE_PLUGIN_BRUSH
-#undef IMAGE_BRUSH
-#undef BOX_BRUSH
+#undef RootToContentDir
 
 void FMacGraphicsSwitchingStyle::Shutdown()
 {

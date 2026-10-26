@@ -9,15 +9,13 @@
 #include "Styling/CoreStyle.h"
 #include "Styling/SlateColor.h"
 #include "Styling/SlateStyle.h"
+#include "Styling/SlateStyleMacros.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "Styling/SlateTypes.h"
 #include "Styling/StyleColors.h"
 #include "UObject/Class.h"
 
-
-#define BORDER_BRUSH( RelativePath, ... ) FSlateBorderBrush( Instance->RootToContentDir( RelativePath, TEXT(".png") ), __VA_ARGS__ )
-#define BOX_BRUSH( RelativePath, ... ) FSlateBoxBrush( Instance->RootToContentDir( RelativePath, TEXT(".png") ), __VA_ARGS__ )
-#define IMAGE_BRUSH_SVG( RelativePath, ... ) FSlateVectorImageBrush( Instance->RootToContentDir(RelativePath, TEXT(".svg") ), __VA_ARGS__)
+#define RootToContentDir Instance->RootToContentDir
 
 namespace UE::AdvancedWidgets
 {
@@ -115,4 +113,4 @@ void FAdvancedWidgetsStyle::Destroy()
 
 } //namespace
 
-#undef BORDER_BRUSH
+#undef RootToContentDir

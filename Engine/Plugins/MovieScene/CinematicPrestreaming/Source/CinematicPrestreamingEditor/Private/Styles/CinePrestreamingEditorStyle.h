@@ -3,11 +3,11 @@
 #pragma once
 
 #include "Misc/Paths.h"
+#include "Styling/CoreStyle.h"
 #include "Brushes/SlateImageBrush.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "Styling/SlateStyle.h"
-
-#define IMAGE_BRUSH_SVG(RelativePath, ...) FSlateVectorImageBrush(RootToContentDir(RelativePath, TEXT(".svg")), __VA_ARGS__)
+#include "Styling/SlateStyleMacros.h"
 
 /**
  * Implements the visual style of the cinematic prestreaming sequence editor.
@@ -19,15 +19,10 @@ public:
 	FCinePrestreamingEditorStyle()
 		: FSlateStyleSet("CinePrestreamingEditorStyle")
 	{
-		const FVector2D Icon16x16(16.0f, 16.0f);
-		const FVector2D Icon24x24(24.0f, 24.0f);
-		const FVector2D Icon48x48(48.0f, 48.0f);
-		const FVector2D Icon64x64(64.0f, 64.0f);
-
 		SetContentRoot(FPaths::EnginePluginsDir() / TEXT("MovieScene/CinematicPrestreaming/Resources"));
 
-		Set("Sequencer.Tracks.CinePrestreaming_16", new IMAGE_BRUSH_SVG("CinePrestreaming_16", Icon16x16));
-		Set("Sequencer.Tracks.CinePrestreaming_64", new IMAGE_BRUSH_SVG("CinePrestreaming_64", Icon64x64));
+		Set("Sequencer.Tracks.CinePrestreaming_16", new IMAGE_BRUSH_SVG("CinePrestreaming_16", CoreStyleConstants::Icon16x16));
+		Set("Sequencer.Tracks.CinePrestreaming_64", new IMAGE_BRUSH_SVG("CinePrestreaming_64", CoreStyleConstants::Icon64x64));
 
 		FSlateStyleRegistry::RegisterSlateStyle(*this);
 	}
@@ -50,5 +45,3 @@ private:
 
 	static TSharedPtr<FCinePrestreamingEditorStyle> Singleton;
 };
-
-#undef IMAGE_BRUSH_SVG

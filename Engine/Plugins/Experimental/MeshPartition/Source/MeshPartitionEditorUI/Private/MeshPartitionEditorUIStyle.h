@@ -22,7 +22,7 @@ public:
 
 private:
 	static TSharedRef<class FSlateStyleSet> Create();
-	static FString InContent(const FString& InRelativePath, const ANSICHAR* InExtension);
+	static FString InContent(const FString& InRelativePath, const TCHAR* InExtension);
 private:
 	static TSharedPtr<class FSlateStyleSet> StyleInstance;
 };

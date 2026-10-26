@@ -1,13 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "WidgetCarouselStyle.h"
+#include "Styling/SlateStyleMacros.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "Framework/Application/SlateApplication.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(WidgetCarouselStyle)
 
-#define IMAGE_BRUSH( RelativePath, ... ) FSlateImageBrush( Style->RootToContentDir( RelativePath, TEXT(".png") ), __VA_ARGS__ )
-#define BOX_BRUSH( RelativePath, ... ) FSlateBoxBrush( Style->RootToContentDir( RelativePath, TEXT(".png") ), __VA_ARGS__ )
+#define RootToContentDir Style->RootToContentDir
 
 /**
 	Navigation button style
@@ -132,6 +132,5 @@ const ISlateStyle& FWidgetCarouselModuleStyle::Get()
 	return *WidgetCarouselStyleInstance;
 }
 
-#undef IMAGE_BRUSH
-#undef BOX_BRUSH
+#undef RootToContentDir
 

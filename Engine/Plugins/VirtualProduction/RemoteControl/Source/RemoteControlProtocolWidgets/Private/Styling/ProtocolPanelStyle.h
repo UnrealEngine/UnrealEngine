@@ -35,9 +35,6 @@ public:
 
 private:
 
-	/** Get a path to the module's resources folder. */
-	static FString InContent(const FString& RelativePath, const ANSICHAR* Extension);
-
 	/** Initializes Protocol Widget Styles. */
 	static void SetupWidgetStyles(TSharedRef<FSlateStyleSet> InStyle);
 

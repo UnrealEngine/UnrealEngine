@@ -6,7 +6,9 @@
 #include "Interfaces/IPluginManager.h"
 #include "Misc/Paths.h"
 #include "Styling/AppStyle.h"
+#include "Styling/CoreStyle.h"
 #include "Styling/SlateStyle.h"
+#include "Styling/SlateStyleMacros.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "Styling/SlateTypes.h"
 
@@ -49,120 +51,112 @@ FName FCustomizableObjectEditorStyle::GetStyleSetName()
 }
 
 
-FString FCustomizableObjectEditorStyle::RelativePathToPluginPath(const FString& RelativePath, const ANSICHAR* Extension)
+FString FCustomizableObjectEditorStyle::RelativePathToPluginPath(const FString& RelativePath, const TCHAR* Extension)
 {
 	static FString ContentDir = IPluginManager::Get().FindPlugin(TEXT("Mutable"))->GetContentDir();
 	return (ContentDir / RelativePath) + Extension;
 }
 
 
-#define IMAGE_PLUGIN_BRUSH(Style, RelativePath, ... ) FSlateImageBrush(Style->RootToContentDir( RelativePath, TEXT(".png")), __VA_ARGS__)
-
-#define IMAGE_BRUSH(Style, RelativePath, ... ) FSlateImageBrush(Style->RootToCoreContentDir( RelativePath, TEXT(".png")), __VA_ARGS__)
-#define IMAGE_BRUSH_SVG( Style, RelativePath, ... ) FSlateVectorImageBrush(Style->RootToCoreContentDir(RelativePath, TEXT(".svg")), __VA_ARGS__)
+#define RootToCoreContentDir Style->RootToCoreContentDir
+#define RootToPluginContentDir FCustomizableObjectEditorStyle::RelativePathToPluginPath
 
 
 TSharedRef<FSlateStyleSet> FCustomizableObjectEditorStyle::Create()
 {
-	const FVector2D Icon20x20(20.0f, 20.0f);
-	const FVector2D Icon16x16(16.0f, 16.0f);
-	const FVector2D Icon8x8(8.0f, 8.0f);
-	const FVector2D Icon40x40(40.0f, 40.0f);
-	const FVector2D Icon64x64(64.0f, 64.0f);
-
 	TSharedRef< FSlateStyleSet > Style = MakeShareable(new FSlateStyleSet("CustomizableObjectEditorStyle"));
 	Style->SetCoreContentRoot(FPaths::EngineContentDir());
 	Style->SetContentRoot(FPaths::EnginePluginsDir() / TEXT("Mutable/Content"));
 	
-	Style->Set("CustomizableObjectEditor.Save", new IMAGE_BRUSH_SVG(Style, "Editor/Slate/Starship/Common/SaveCurrent", Icon40x40));
-	Style->Set("CustomizableObjectEditor.Save.Small", new IMAGE_BRUSH_SVG(Style, "Editor/Slate/Starship/Common/SaveCurrent", Icon20x20));
-	Style->Set("CustomizableObjectEditor.Compile", new IMAGE_BRUSH_SVG(Style, "Editor/Slate/Starship/MainToolbar/compile", Icon40x40));
-	Style->Set("CustomizableObjectEditor.Compile.Small", new IMAGE_BRUSH_SVG(Style, "Editor/Slate/Starship/MainToolbar/compile", Icon20x20));
-	Style->Set("CustomizableObjectEditor.CompileOnlySelected", new IMAGE_BRUSH_SVG(Style, "Editor/Slate/Starship/MainToolbar/compile", Icon40x40));
-	Style->Set("CustomizableObjectEditor.CompileOnlySelected.Small", new IMAGE_BRUSH_SVG(Style, "Editor/Slate/Starship/MainToolbar/compile", Icon20x20));
-	Style->Set("CustomizableObjectEditor.ResetCompileOptions", new IMAGE_BRUSH_SVG(Style, "Editor/Slate/Starship/MainToolbar/compile", Icon40x40));
-	Style->Set("CustomizableObjectEditor.ResetCompileOptions.Small", new IMAGE_BRUSH_SVG(Style, "Editor/Slate/Starship/MainToolbar/compile", Icon20x20));
-	Style->Set("CustomizableObjectEditor.GraphViewer", new IMAGE_BRUSH_SVG(Style, "Editor/Slate/Starship/Common/BlueprintDebugger", Icon40x40));
-	Style->Set("CustomizableObjectEditor.GraphViewer.Small", new IMAGE_BRUSH_SVG(Style, "Editor/Slate/Starship/Common/BlueprintDebugger", Icon20x20));
-	Style->Set("CustomizableObjectEditor.CodeViewer", new IMAGE_BRUSH_SVG(Style, "Editor/Slate/Starship/Common/Debug", Icon40x40));
-	Style->Set("CustomizableObjectEditor.CodeViewer.Small", new IMAGE_BRUSH_SVG(Style, "Editor/Slate/Starship/Common/Debug", Icon20x20));
-	Style->Set("CustomizableObjectEditor.TextureAnalyzer", new IMAGE_BRUSH_SVG(Style, "Editor/Slate/Starship/Common/IssueTracker", Icon40x40));
-	Style->Set("CustomizableObjectEditor.TextureAnalyzer.Small", new IMAGE_BRUSH_SVG(Style, "Editor/Slate/Starship/Common/IssueTracker", Icon20x20));
-	Style->Set("CustomizableObjectEditor.PerformanceReport", new IMAGE_BRUSH_SVG(Style, "Editor/Slate/Starship/MainToolbar/simulate", Icon40x40));
-	Style->Set("CustomizableObjectEditor.PerformanceReport.Small", new IMAGE_BRUSH_SVG(Style, "Editor/Slate/Starship/MainToolbar/simulate", Icon20x20));
-	Style->Set("CustomizableObjectEditor.PerformanceAnalyzer", new IMAGE_BRUSH_SVG(Style, "Editor/Slate/Starship/MainToolbar/simulate", Icon40x40));
-	Style->Set("CustomizableObjectEditor.PerformanceAnalyzer.Small", new IMAGE_BRUSH_SVG(Style, "Editor/Slate/Starship/MainToolbar/simulate", Icon20x20));
+	Style->Set("CustomizableObjectEditor.Save", new CORE_IMAGE_BRUSH_SVG("Editor/Slate/Starship/Common/SaveCurrent", CoreStyleConstants::Icon40x40));
+	Style->Set("CustomizableObjectEditor.Save.Small", new CORE_IMAGE_BRUSH_SVG("Editor/Slate/Starship/Common/SaveCurrent", CoreStyleConstants::Icon20x20));
+	Style->Set("CustomizableObjectEditor.Compile", new CORE_IMAGE_BRUSH_SVG("Editor/Slate/Starship/MainToolbar/compile", CoreStyleConstants::Icon40x40));
+	Style->Set("CustomizableObjectEditor.Compile.Small", new CORE_IMAGE_BRUSH_SVG("Editor/Slate/Starship/MainToolbar/compile", CoreStyleConstants::Icon20x20));
+	Style->Set("CustomizableObjectEditor.CompileOnlySelected", new CORE_IMAGE_BRUSH_SVG("Editor/Slate/Starship/MainToolbar/compile", CoreStyleConstants::Icon40x40));
+	Style->Set("CustomizableObjectEditor.CompileOnlySelected.Small", new CORE_IMAGE_BRUSH_SVG("Editor/Slate/Starship/MainToolbar/compile", CoreStyleConstants::Icon20x20));
+	Style->Set("CustomizableObjectEditor.ResetCompileOptions", new CORE_IMAGE_BRUSH_SVG("Editor/Slate/Starship/MainToolbar/compile", CoreStyleConstants::Icon40x40));
+	Style->Set("CustomizableObjectEditor.ResetCompileOptions.Small", new CORE_IMAGE_BRUSH_SVG("Editor/Slate/Starship/MainToolbar/compile", CoreStyleConstants::Icon20x20));
+	Style->Set("CustomizableObjectEditor.GraphViewer", new CORE_IMAGE_BRUSH_SVG("Editor/Slate/Starship/Common/BlueprintDebugger", CoreStyleConstants::Icon40x40));
+	Style->Set("CustomizableObjectEditor.GraphViewer.Small", new CORE_IMAGE_BRUSH_SVG("Editor/Slate/Starship/Common/BlueprintDebugger", CoreStyleConstants::Icon20x20));
+	Style->Set("CustomizableObjectEditor.CodeViewer", new CORE_IMAGE_BRUSH_SVG("Editor/Slate/Starship/Common/Debug", CoreStyleConstants::Icon40x40));
+	Style->Set("CustomizableObjectEditor.CodeViewer.Small", new CORE_IMAGE_BRUSH_SVG("Editor/Slate/Starship/Common/Debug", CoreStyleConstants::Icon20x20));
+	Style->Set("CustomizableObjectEditor.TextureAnalyzer", new CORE_IMAGE_BRUSH_SVG("Editor/Slate/Starship/Common/IssueTracker", CoreStyleConstants::Icon40x40));
+	Style->Set("CustomizableObjectEditor.TextureAnalyzer.Small", new CORE_IMAGE_BRUSH_SVG("Editor/Slate/Starship/Common/IssueTracker", CoreStyleConstants::Icon20x20));
+	Style->Set("CustomizableObjectEditor.PerformanceReport", new CORE_IMAGE_BRUSH_SVG("Editor/Slate/Starship/MainToolbar/simulate", CoreStyleConstants::Icon40x40));
+	Style->Set("CustomizableObjectEditor.PerformanceReport.Small", new CORE_IMAGE_BRUSH_SVG("Editor/Slate/Starship/MainToolbar/simulate", CoreStyleConstants::Icon20x20));
+	Style->Set("CustomizableObjectEditor.PerformanceAnalyzer", new CORE_IMAGE_BRUSH_SVG("Editor/Slate/Starship/MainToolbar/simulate", CoreStyleConstants::Icon40x40));
+	Style->Set("CustomizableObjectEditor.PerformanceAnalyzer.Small", new CORE_IMAGE_BRUSH_SVG("Editor/Slate/Starship/MainToolbar/simulate", CoreStyleConstants::Icon20x20));
 
-	Style->Set("CustomizableObjectEditor.CompileGatherReferences", new IMAGE_BRUSH_SVG(Style, "Editor/Slate/Starship/MainToolbar/compile", Icon40x40));
-	Style->Set("CustomizableObjectEditor.CompileGatherReferences.Small", new IMAGE_BRUSH_SVG(Style, "Editor/Slate/Starship/MainToolbar/compile", Icon20x20));
-	Style->Set("CustomizableObjectEditor.ClearGatheredReferences", new IMAGE_BRUSH_SVG(Style, "Slate/Starship/Common/Delete", Icon40x40));
-	Style->Set("CustomizableObjectEditor.ClearGatheredReferences.Small", new IMAGE_BRUSH_SVG(Style, "Slate/Starship/Common/Delete", Icon20x20));
+	Style->Set("CustomizableObjectEditor.CompileGatherReferences", new CORE_IMAGE_BRUSH_SVG("Editor/Slate/Starship/MainToolbar/compile", CoreStyleConstants::Icon40x40));
+	Style->Set("CustomizableObjectEditor.CompileGatherReferences.Small", new CORE_IMAGE_BRUSH_SVG("Editor/Slate/Starship/MainToolbar/compile", CoreStyleConstants::Icon20x20));
+	Style->Set("CustomizableObjectEditor.ClearGatheredReferences", new CORE_IMAGE_BRUSH_SVG("Slate/Starship/Common/Delete", CoreStyleConstants::Icon40x40));
+	Style->Set("CustomizableObjectEditor.ClearGatheredReferences.Small", new CORE_IMAGE_BRUSH_SVG("Slate/Starship/Common/Delete", CoreStyleConstants::Icon20x20));
 	
-	Style->Set("CustomizableObjectEditor.Tabs.Preview", new IMAGE_BRUSH_SVG(Style, "Editor/Slate/Starship/Persona/PersonaPreviewAnimation", Icon20x20));
-	Style->Set("CustomizableObjectEditor.Tabs.PreviewSettings", new IMAGE_BRUSH_SVG(Style, "Editor/Slate/Starship/AssetIcons/CameraActor_64", Icon20x20));
-	Style->Set("CustomizableObjectEditor.Tabs.CustomizableObjectProperties", new IMAGE_BRUSH_SVG(Style, "Editor/Slate/Starship/Persona/SectionSelection", Icon20x20));
-	Style->Set("CustomizableObjectEditor.Tabs.CustomizableInstanceProperties", new IMAGE_BRUSH_SVG(Style, "Editor/Slate/Starship/Common/Details", Icon20x20));
-	Style->Set("CustomizableObjectEditor.Tabs.NodeGraph", new IMAGE_BRUSH_SVG(Style, "Editor/Slate/Starship/Common/blueprint", Icon20x20));
-	Style->Set("CustomizableObjectEditor.Tabs.NodeProperties", new IMAGE_BRUSH_SVG(Style, "Editor/Slate/Starship/Blueprints/icon_BlueprintEditor_EventGraph", Icon20x20));
+	Style->Set("CustomizableObjectEditor.Tabs.Preview", new CORE_IMAGE_BRUSH_SVG("Editor/Slate/Starship/Persona/PersonaPreviewAnimation", CoreStyleConstants::Icon20x20));
+	Style->Set("CustomizableObjectEditor.Tabs.PreviewSettings", new CORE_IMAGE_BRUSH_SVG("Editor/Slate/Starship/AssetIcons/CameraActor_64", CoreStyleConstants::Icon20x20));
+	Style->Set("CustomizableObjectEditor.Tabs.CustomizableObjectProperties", new CORE_IMAGE_BRUSH_SVG("Editor/Slate/Starship/Persona/SectionSelection", CoreStyleConstants::Icon20x20));
+	Style->Set("CustomizableObjectEditor.Tabs.CustomizableInstanceProperties", new CORE_IMAGE_BRUSH_SVG("Editor/Slate/Starship/Common/Details", CoreStyleConstants::Icon20x20));
+	Style->Set("CustomizableObjectEditor.Tabs.NodeGraph", new CORE_IMAGE_BRUSH_SVG("Editor/Slate/Starship/Common/blueprint", CoreStyleConstants::Icon20x20));
+	Style->Set("CustomizableObjectEditor.Tabs.NodeProperties", new CORE_IMAGE_BRUSH_SVG("Editor/Slate/Starship/Blueprints/icon_BlueprintEditor_EventGraph", CoreStyleConstants::Icon20x20));
 
-	Style->Set("CustomizableObjectInstanceEditor.SetShowWireframe", new IMAGE_BRUSH(Style, "Editor/Slate/Icons/icon_StaticMeshEd_Wireframe_40x", Icon40x40));
-	Style->Set("CustomizableObjectInstanceEditor.SetShowWireframe.Small", new IMAGE_BRUSH(Style, "Editor/Slate/Icons/icon_StaticMeshEd_Wireframe_40x", Icon20x20));
+	Style->Set("CustomizableObjectInstanceEditor.SetShowWireframe", new CORE_IMAGE_BRUSH("Editor/Slate/Icons/icon_StaticMeshEd_Wireframe_40x", CoreStyleConstants::Icon40x40));
+	Style->Set("CustomizableObjectInstanceEditor.SetShowWireframe.Small", new CORE_IMAGE_BRUSH("Editor/Slate/Icons/icon_StaticMeshEd_Wireframe_40x", CoreStyleConstants::Icon20x20));
 
-	Style->Set("CustomizableObjectInstanceEditor.Save", new IMAGE_BRUSH_SVG(Style, "Editor/Slate/Starship/Common/SaveCurrent", Icon40x40));
-	Style->Set("CustomizableObjectInstanceEditor.Save.Small", new IMAGE_BRUSH_SVG(Style, "Editor/Slate/Starship/Common/SaveCurrent", Icon20x20));
-	Style->Set("CustomizableObjectInstanceEditor.ShowParentCO", new IMAGE_BRUSH_SVG(Style, "Editor/Slate/Starship/MainToolbar/eject", Icon40x40));
-	Style->Set("CustomizableObjectInstanceEditor.ShowParentCO.Small", new IMAGE_BRUSH_SVG(Style, "Editor/Slate/Starship/MainToolbar/eject", Icon20x20));
-	Style->Set("CustomizableObjectInstanceEditor.EditParentCO", new IMAGE_BRUSH_SVG(Style, "Editor/Slate/Starship/Common/EditorModes", Icon40x40));
-	Style->Set("CustomizableObjectInstanceEditor.EditParentCO.Small", new IMAGE_BRUSH_SVG(Style, "Editor/Slate/Starship/Common/EditorModes", Icon20x20));
-	Style->Set("CustomizableObjectInstanceEditor.TextureAnalyzer", new IMAGE_BRUSH_SVG(Style, "Editor/Slate/Starship/Common/IssueTracker", Icon40x40));
-	Style->Set("CustomizableObjectInstanceEditor.TextureAnalyzer.Small", new IMAGE_BRUSH_SVG(Style, "Editor/Slate/Starship/Common/IssueTracker", Icon20x20));
+	Style->Set("CustomizableObjectInstanceEditor.Save", new CORE_IMAGE_BRUSH_SVG("Editor/Slate/Starship/Common/SaveCurrent", CoreStyleConstants::Icon40x40));
+	Style->Set("CustomizableObjectInstanceEditor.Save.Small", new CORE_IMAGE_BRUSH_SVG("Editor/Slate/Starship/Common/SaveCurrent", CoreStyleConstants::Icon20x20));
+	Style->Set("CustomizableObjectInstanceEditor.ShowParentCO", new CORE_IMAGE_BRUSH_SVG("Editor/Slate/Starship/MainToolbar/eject", CoreStyleConstants::Icon40x40));
+	Style->Set("CustomizableObjectInstanceEditor.ShowParentCO.Small", new CORE_IMAGE_BRUSH_SVG("Editor/Slate/Starship/MainToolbar/eject", CoreStyleConstants::Icon20x20));
+	Style->Set("CustomizableObjectInstanceEditor.EditParentCO", new CORE_IMAGE_BRUSH_SVG("Editor/Slate/Starship/Common/EditorModes", CoreStyleConstants::Icon40x40));
+	Style->Set("CustomizableObjectInstanceEditor.EditParentCO.Small", new CORE_IMAGE_BRUSH_SVG("Editor/Slate/Starship/Common/EditorModes", CoreStyleConstants::Icon20x20));
+	Style->Set("CustomizableObjectInstanceEditor.TextureAnalyzer", new CORE_IMAGE_BRUSH_SVG("Editor/Slate/Starship/Common/IssueTracker", CoreStyleConstants::Icon40x40));
+	Style->Set("CustomizableObjectInstanceEditor.TextureAnalyzer.Small", new CORE_IMAGE_BRUSH_SVG("Editor/Slate/Starship/Common/IssueTracker", CoreStyleConstants::Icon20x20));
 
-	Style->Set("CustomizableObjectEditorViewport.SetShowWireframe", new IMAGE_BRUSH(Style, "Editor/Slate/Icons/icon_StaticMeshEd_Wireframe_40x", Icon40x40));
-	Style->Set("CustomizableObjectEditorViewport.SetShowWireframe.Small", new IMAGE_BRUSH(Style, "Editor/Slate/Icons/icon_StaticMeshEd_Wireframe_40x", Icon20x20));
-	Style->Set("CustomizableObjectEditorViewport.SetRealtimePreview", new IMAGE_BRUSH(Style, "Editor/Slate/Icons/icon_MatEd_Realtime_40x", Icon40x40));
-	Style->Set("CustomizableObjectEditorViewport.SetRealtimePreview.Small", new IMAGE_BRUSH(Style, "Editor/Slate/Icons/icon_MatEd_Realtime_40x", Icon20x20));
-	Style->Set("CustomizableObjectEditorViewport.SetShowBounds", new IMAGE_BRUSH(Style, "Editor/Slate/Icons/icon_StaticMeshEd_Bounds_40x", Icon40x40));
-	Style->Set("CustomizableObjectEditorViewport.SetShowBounds.Small", new IMAGE_BRUSH(Style, "Editor/Slate/Icons/icon_StaticMeshEd_Bounds_40x", Icon20x20));
-	Style->Set("CustomizableObjectEditorViewport.SetShowNormals", new IMAGE_BRUSH(Style, "Editor/Slate/Icons/icon_StaticMeshEd_Normals_40x", Icon40x40));
-	Style->Set("CustomizableObjectEditorViewport.SetShowNormals.Small", new IMAGE_BRUSH(Style, "Editor/Slate/Icons/icon_StaticMeshEd_Normals_40x", Icon20x20));
-	Style->Set("CustomizableObjectEditorViewport.SetShowTangents", new IMAGE_BRUSH(Style, "Editor/Slate/Icons/icon_StaticMeshEd_Tangents_40x", Icon40x40));
-	Style->Set("CustomizableObjectEditorViewport.SetShowTangents.Small", new IMAGE_BRUSH(Style, "Editor/Slate/Icons/icon_StaticMeshEd_Tangents_40x", Icon20x20));
-	Style->Set("CustomizableObjectEditorViewport.SetShowBinormals", new IMAGE_BRUSH(Style, "Editor/Slate/Icons/icon_StaticMeshEd_Binormals_40x", Icon40x40));
-	Style->Set("CustomizableObjectEditorViewport.SetShowBinormals.Small", new IMAGE_BRUSH(Style, "Editor/Slate/Icons/icon_StaticMeshEd_Binormals_40x", Icon20x20));
-	Style->Set("CustomizableObjectEditorViewport.SaveThumbnail", new IMAGE_BRUSH(Style, "Editor/Slate/Icons/icon_StaticMeshEd_SaveThumbnail_40x", Icon40x40));
-	Style->Set("CustomizableObjectEditorViewport.SaveThumbnail.Small", new IMAGE_BRUSH(Style, "Editor/Slate/Icons/icon_StaticMeshEd_SaveThumbnail_40x", Icon20x20));
-	Style->Set("CustomizableObjectEditorViewport.SetShowPivot", new IMAGE_BRUSH(Style, "Editor/Slate/Icons/icon_StaticMeshEd_ShowPivot_40x", Icon40x40));
-	Style->Set("CustomizableObjectEditorViewport.SetShowPivot.Small", new IMAGE_BRUSH(Style, "Editor/Slate/Icons/icon_StaticMeshEd_ShowPivot_40x", Icon20x20));
+	Style->Set("CustomizableObjectEditorViewport.SetShowWireframe", new CORE_IMAGE_BRUSH("Editor/Slate/Icons/icon_StaticMeshEd_Wireframe_40x", CoreStyleConstants::Icon40x40));
+	Style->Set("CustomizableObjectEditorViewport.SetShowWireframe.Small", new CORE_IMAGE_BRUSH("Editor/Slate/Icons/icon_StaticMeshEd_Wireframe_40x", CoreStyleConstants::Icon20x20));
+	Style->Set("CustomizableObjectEditorViewport.SetRealtimePreview", new CORE_IMAGE_BRUSH("Editor/Slate/Icons/icon_MatEd_Realtime_40x", CoreStyleConstants::Icon40x40));
+	Style->Set("CustomizableObjectEditorViewport.SetRealtimePreview.Small", new CORE_IMAGE_BRUSH("Editor/Slate/Icons/icon_MatEd_Realtime_40x", CoreStyleConstants::Icon20x20));
+	Style->Set("CustomizableObjectEditorViewport.SetShowBounds", new CORE_IMAGE_BRUSH("Editor/Slate/Icons/icon_StaticMeshEd_Bounds_40x", CoreStyleConstants::Icon40x40));
+	Style->Set("CustomizableObjectEditorViewport.SetShowBounds.Small", new CORE_IMAGE_BRUSH("Editor/Slate/Icons/icon_StaticMeshEd_Bounds_40x", CoreStyleConstants::Icon20x20));
+	Style->Set("CustomizableObjectEditorViewport.SetShowNormals", new CORE_IMAGE_BRUSH("Editor/Slate/Icons/icon_StaticMeshEd_Normals_40x", CoreStyleConstants::Icon40x40));
+	Style->Set("CustomizableObjectEditorViewport.SetShowNormals.Small", new CORE_IMAGE_BRUSH("Editor/Slate/Icons/icon_StaticMeshEd_Normals_40x", CoreStyleConstants::Icon20x20));
+	Style->Set("CustomizableObjectEditorViewport.SetShowTangents", new CORE_IMAGE_BRUSH("Editor/Slate/Icons/icon_StaticMeshEd_Tangents_40x", CoreStyleConstants::Icon40x40));
+	Style->Set("CustomizableObjectEditorViewport.SetShowTangents.Small", new CORE_IMAGE_BRUSH("Editor/Slate/Icons/icon_StaticMeshEd_Tangents_40x", CoreStyleConstants::Icon20x20));
+	Style->Set("CustomizableObjectEditorViewport.SetShowBinormals", new CORE_IMAGE_BRUSH("Editor/Slate/Icons/icon_StaticMeshEd_Binormals_40x", CoreStyleConstants::Icon40x40));
+	Style->Set("CustomizableObjectEditorViewport.SetShowBinormals.Small", new CORE_IMAGE_BRUSH("Editor/Slate/Icons/icon_StaticMeshEd_Binormals_40x", CoreStyleConstants::Icon20x20));
+	Style->Set("CustomizableObjectEditorViewport.SaveThumbnail", new CORE_IMAGE_BRUSH("Editor/Slate/Icons/icon_StaticMeshEd_SaveThumbnail_40x", CoreStyleConstants::Icon40x40));
+	Style->Set("CustomizableObjectEditorViewport.SaveThumbnail.Small", new CORE_IMAGE_BRUSH("Editor/Slate/Icons/icon_StaticMeshEd_SaveThumbnail_40x", CoreStyleConstants::Icon20x20));
+	Style->Set("CustomizableObjectEditorViewport.SetShowPivot", new CORE_IMAGE_BRUSH("Editor/Slate/Icons/icon_StaticMeshEd_ShowPivot_40x", CoreStyleConstants::Icon40x40));
+	Style->Set("CustomizableObjectEditorViewport.SetShowPivot.Small", new CORE_IMAGE_BRUSH("Editor/Slate/Icons/icon_StaticMeshEd_ShowPivot_40x", CoreStyleConstants::Icon20x20));
 
-	Style->Set("CustomizableObjectEditorViewport.SetShowGrid", new IMAGE_BRUSH_SVG(Style, "Editor/Slate/Starship/Common/Grid", Icon20x20));
-	Style->Set("CustomizableObjectEditorViewport.SetShowSky", new IMAGE_BRUSH_SVG(Style, "Editor/Slate/Starship/Common/Reflections", Icon20x20));
-	Style->Set("CustomizableObjectEditorViewport.SetDrawUVs", new IMAGE_BRUSH_SVG(Style, "Editor/Slate/Starship/Common/SetDrawUVs", Icon20x20));
-	Style->Set("CustomizableObjectEditorViewport.BakeInstance", new IMAGE_PLUGIN_BRUSH(Style, "Icons/BakerIcon", Icon40x40));
+	Style->Set("CustomizableObjectEditorViewport.SetShowGrid", new CORE_IMAGE_BRUSH_SVG("Editor/Slate/Starship/Common/Grid", CoreStyleConstants::Icon20x20));
+	Style->Set("CustomizableObjectEditorViewport.SetShowSky", new CORE_IMAGE_BRUSH_SVG("Editor/Slate/Starship/Common/Reflections", CoreStyleConstants::Icon20x20));
+	Style->Set("CustomizableObjectEditorViewport.SetDrawUVs", new CORE_IMAGE_BRUSH_SVG("Editor/Slate/Starship/Common/SetDrawUVs", CoreStyleConstants::Icon20x20));
+	Style->Set("CustomizableObjectEditorViewport.BakeInstance", new IMAGE_PLUGIN_BRUSH("Icons/BakerIcon", CoreStyleConstants::Icon40x40));
 
-	Style->Set("COEditorViewportLODCommands.TranslateMode", new IMAGE_BRUSH_SVG(Style, "Editor/Slate/Starship/EditorViewport/translate", Icon20x20));
-	Style->Set("COEditorViewportLODCommands.RotateMode", new IMAGE_BRUSH_SVG(Style, "Editor/Slate/Starship/EditorViewport/rotate", Icon20x20));
-	Style->Set("COEditorViewportLODCommands.ScaleMode", new IMAGE_BRUSH_SVG(Style, "Editor/Slate/Starship/EditorViewport/scale", Icon20x20));
-	Style->Set("COEditorViewportLODCommands.RotationGridSnap", new IMAGE_BRUSH_SVG(Style, "Editor/Slate/Starship/EditorViewport/angle", Icon20x20));
+	Style->Set("COEditorViewportLODCommands.TranslateMode", new CORE_IMAGE_BRUSH_SVG("Editor/Slate/Starship/EditorViewport/translate", CoreStyleConstants::Icon20x20));
+	Style->Set("COEditorViewportLODCommands.RotateMode", new CORE_IMAGE_BRUSH_SVG("Editor/Slate/Starship/EditorViewport/rotate", CoreStyleConstants::Icon20x20));
+	Style->Set("COEditorViewportLODCommands.ScaleMode", new CORE_IMAGE_BRUSH_SVG("Editor/Slate/Starship/EditorViewport/scale", CoreStyleConstants::Icon20x20));
+	Style->Set("COEditorViewportLODCommands.RotationGridSnap", new CORE_IMAGE_BRUSH_SVG("Editor/Slate/Starship/EditorViewport/angle", CoreStyleConstants::Icon20x20));
 
-	Style->Set("LayoutEditorCommands.AddBlock", new IMAGE_BRUSH_SVG(Style, "Editor/Slate/Starship/Common/Layout", Icon40x40));
-	Style->Set("LayoutEditorCommands.AddBlock.Small", new IMAGE_BRUSH_SVG(Style, "Editor/Slate/Starship/Common/Layout", Icon20x20));
-	Style->Set("LayoutEditorCommands.RemoveBlock", new IMAGE_BRUSH_SVG(Style, "Editor/Slate/Starship/Common/LayoutRemove", Icon40x40));
-	Style->Set("LayoutEditorCommands.RemoveBlock.Small", new IMAGE_BRUSH_SVG(Style, "Editor/Slate/Starship/Common/LayoutRemove", Icon20x20));
-	Style->Set("LayoutEditorCommands.GenerateBlocks", new IMAGE_BRUSH_SVG(Style, "Editor/Slate/Starship/Persona/AnimationPreviewMesh", Icon40x40));
-	Style->Set("LayoutEditorCommands.GenerateBlocks.Small", new IMAGE_BRUSH_SVG(Style, "Editor/Slate/Starship/Persona/AnimationPreviewMesh", Icon20x20));
+	Style->Set("LayoutEditorCommands.AddBlock", new CORE_IMAGE_BRUSH_SVG("Editor/Slate/Starship/Common/Layout", CoreStyleConstants::Icon40x40));
+	Style->Set("LayoutEditorCommands.AddBlock.Small", new CORE_IMAGE_BRUSH_SVG("Editor/Slate/Starship/Common/Layout", CoreStyleConstants::Icon20x20));
+	Style->Set("LayoutEditorCommands.RemoveBlock", new CORE_IMAGE_BRUSH_SVG("Editor/Slate/Starship/Common/LayoutRemove", CoreStyleConstants::Icon40x40));
+	Style->Set("LayoutEditorCommands.RemoveBlock.Small", new CORE_IMAGE_BRUSH_SVG("Editor/Slate/Starship/Common/LayoutRemove", CoreStyleConstants::Icon20x20));
+	Style->Set("LayoutEditorCommands.GenerateBlocks", new CORE_IMAGE_BRUSH_SVG("Editor/Slate/Starship/Persona/AnimationPreviewMesh", CoreStyleConstants::Icon40x40));
+	Style->Set("LayoutEditorCommands.GenerateBlocks.Small", new CORE_IMAGE_BRUSH_SVG("Editor/Slate/Starship/Persona/AnimationPreviewMesh", CoreStyleConstants::Icon20x20));
 
-	Style->Set("LayoutBlockSelector.SelectAll", new IMAGE_BRUSH_SVG(Style, "Editor/Slate/Starship/Common/LayoutLoad", Icon40x40));
-	Style->Set("LayoutBlockSelector.SelectAll.Small", new IMAGE_BRUSH_SVG(Style, "Editor/Slate/Starship/Common/LayoutLoad", Icon20x20));
-	Style->Set("LayoutBlockSelector.SelectNone", new IMAGE_BRUSH_SVG(Style, "Editor/Slate/Starship/Common/LayoutSave", Icon40x40));
-	Style->Set("LayoutBlockSelector.SelectNone.Small", new IMAGE_BRUSH_SVG(Style, "Editor/Slate/Starship/Common/LayoutSave", Icon20x20));
+	Style->Set("LayoutBlockSelector.SelectAll", new CORE_IMAGE_BRUSH_SVG("Editor/Slate/Starship/Common/LayoutLoad", CoreStyleConstants::Icon40x40));
+	Style->Set("LayoutBlockSelector.SelectAll.Small", new CORE_IMAGE_BRUSH_SVG("Editor/Slate/Starship/Common/LayoutLoad", CoreStyleConstants::Icon20x20));
+	Style->Set("LayoutBlockSelector.SelectNone", new CORE_IMAGE_BRUSH_SVG("Editor/Slate/Starship/Common/LayoutSave", CoreStyleConstants::Icon40x40));
+	Style->Set("LayoutBlockSelector.SelectNone.Small", new CORE_IMAGE_BRUSH_SVG("Editor/Slate/Starship/Common/LayoutSave", CoreStyleConstants::Icon20x20));
 
-	Style->Set("Nodes.ArrowUp", new IMAGE_BRUSH(Style, "Editor/Slate/Old/ArrowUp", Icon16x16));
-	Style->Set("Nodes.ArrowDown", new IMAGE_BRUSH(Style, "Editor/Slate/Old/ArrowDown", Icon16x16));
+	Style->Set("Nodes.ArrowUp", new CORE_IMAGE_BRUSH("Editor/Slate/Old/ArrowUp", CoreStyleConstants::Icon16x16));
+	Style->Set("Nodes.ArrowDown", new CORE_IMAGE_BRUSH("Editor/Slate/Old/ArrowDown", CoreStyleConstants::Icon16x16));
 
-	Style->Set("CustomizableObjectDebugger.GenerateMutableGraph", new IMAGE_BRUSH_SVG(Style, "Editor/Slate/Starship/Common/blueprint", Icon40x40));
-	Style->Set("CustomizableObjectDebugger.GenerateMutableGraph.Small", new IMAGE_BRUSH_SVG(Style, "Editor/Slate/Starship/Common/blueprint", Icon20x20));
-	Style->Set("CustomizableObjectDebugger.CompileMutableCode", new IMAGE_BRUSH_SVG(Style, "Editor/Slate/Starship/MainToolbar/Compile", Icon40x40));
-	Style->Set("CustomizableObjectDebugger.CompileMutableCode.Small", new IMAGE_BRUSH_SVG(Style, "Editor/Slate/Starship/MainToolbar/Compile", Icon20x20));
+	Style->Set("CustomizableObjectDebugger.GenerateMutableGraph", new CORE_IMAGE_BRUSH_SVG("Editor/Slate/Starship/Common/blueprint", CoreStyleConstants::Icon40x40));
+	Style->Set("CustomizableObjectDebugger.GenerateMutableGraph.Small", new CORE_IMAGE_BRUSH_SVG("Editor/Slate/Starship/Common/blueprint", CoreStyleConstants::Icon20x20));
+	Style->Set("CustomizableObjectDebugger.CompileMutableCode", new CORE_IMAGE_BRUSH_SVG("Editor/Slate/Starship/MainToolbar/Compile", CoreStyleConstants::Icon40x40));
+	Style->Set("CustomizableObjectDebugger.CompileMutableCode.Small", new CORE_IMAGE_BRUSH_SVG("Editor/Slate/Starship/MainToolbar/Compile", CoreStyleConstants::Icon20x20));
 	
 	FTableRowStyle PerformanceReportRowStyle = FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("TableView.Row");
 	PerformanceReportRowStyle.SetEvenRowBackgroundBrush(*FAppStyle::Get().GetBrush("Brushes.AccentBrown"));
@@ -183,6 +177,5 @@ TSharedRef<FSlateStyleSet> FCustomizableObjectEditorStyle::Create()
 	return Style;
 }
 
-#undef IMAGE_PLUGIN_BRUSH
-#undef IMAGE_BRUSH
-#undef IMAGE_BRUSH_SVG
+#undef RootToCoreContentDir
+#undef RootToPluginContentDir

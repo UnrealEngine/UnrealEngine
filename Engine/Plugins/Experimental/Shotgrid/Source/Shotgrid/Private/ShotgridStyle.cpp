@@ -6,6 +6,8 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Misc/Paths.h"
 #include "Styling/SlateStyle.h"
+#include "Styling/CoreStyle.h"
+#include "Styling/SlateStyleMacros.h"
 #include "Rendering/SlateRenderer.h"
 #include "Styling/SlateStyleRegistry.h"
 
@@ -41,10 +43,7 @@ FName FShotgridStyle::GetContextName()
 	return ContextName;
 }
 
-#define IMAGE_BRUSH( RelativePath, ... ) FSlateImageBrush( Style->RootToContentDir( RelativePath, TEXT(".png") ), __VA_ARGS__ )
-
-const FVector2D Icon20x20(20.0f, 20.0f);
-const FVector2D Icon40x40(40.0f, 40.0f);
+#define RootToContentDir Style->RootToContentDir
 
 TUniquePtr< FSlateStyleSet > FShotgridStyle::Create()
 {
@@ -60,15 +59,15 @@ void FShotgridStyle::SetIcon(const FString& StyleName, const FString& ResourcePa
 
 	FString Name(GetContextName().ToString());
 	Name = Name + "." + StyleName;
-	Style->Set(*Name, new IMAGE_BRUSH(ResourcePath, Icon40x40));
+	Style->Set(*Name, new IMAGE_BRUSH(ResourcePath, CoreStyleConstants::Icon40x40));
 
 	Name += ".Small";
-	Style->Set(*Name, new IMAGE_BRUSH(ResourcePath, Icon20x20));
+	Style->Set(*Name, new IMAGE_BRUSH(ResourcePath, CoreStyleConstants::Icon20x20));
 
 	FSlateApplication::Get().GetRenderer()->ReloadTextureResources();
 }
 
-#undef IMAGE_BRUSH
+#undef RootToContentDir
 
 const ISlateStyle& FShotgridStyle::Get()
 {

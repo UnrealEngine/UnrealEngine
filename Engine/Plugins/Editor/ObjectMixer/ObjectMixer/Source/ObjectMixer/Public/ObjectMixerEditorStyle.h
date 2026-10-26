@@ -30,8 +30,6 @@ public:
 
 private:
 
-	static UE_API FString GetExternalPluginContent(const FString& PluginName, const FString& RelativePath, const ANSICHAR* Extension);
-	
 	static UE_API TSharedRef<FSlateStyleSet> Create();
 
 	static UE_API TSharedPtr<FSlateStyleSet> StyleInstance;

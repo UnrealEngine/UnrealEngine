@@ -30,10 +30,12 @@
 #include "IPixelStreaming2Module.h"
 #include "UtilsAsync.h"
 #include "LevelEditor.h"
+#include "Styling/CoreStyle.h"
+#include "Styling/SlateStyleMacros.h"
 
 #define LOCTEXT_NAMESPACE "PixelStreaming2EditorModule"
 
-#define IMAGE_BRUSH_SVG(Style, RelativePath, ...) FSlateVectorImageBrush(Style.RootToContentDir(RelativePath, TEXT(".svg")), __VA_ARGS__)
+#define RootToContentDir StyleInstance.RootToContentDir
 
 namespace
 {
@@ -79,15 +81,12 @@ namespace UE::EditorPixelStreaming2
 		FPixelStreaming2Style::Initialize();
 		FSlateStyleSet& StyleInstance = UE::EditorPixelStreaming2::FPixelStreaming2Style::Get();
 
-		const FVector2D Icon20x20(20.0f, 20.0f);
-		const FVector2D Icon64x64(64.0f, 64.0f);
-
-		StyleInstance.Set("ClassThumbnail.PixelStreaming2VideoProducerBackBuffer", new IMAGE_BRUSH_SVG(StyleInstance, "PixelStreaming2_64", Icon64x64));
-		StyleInstance.Set("ClassIcon.PixelStreaming2VideoProducerBackBuffer", new IMAGE_BRUSH_SVG(StyleInstance, "PixelStreaming2_20", Icon20x20));
-		StyleInstance.Set("ClassThumbnail.PixelStreaming2VideoProducerRenderTarget", new IMAGE_BRUSH_SVG(StyleInstance, "PixelStreaming2_64", Icon64x64));
-		StyleInstance.Set("ClassIcon.PixelStreaming2VideoProducerRenderTarget", new IMAGE_BRUSH_SVG(StyleInstance, "PixelStreaming2_20", Icon20x20));
-		StyleInstance.Set("ClassThumbnail.PixelStreaming2VideoProducerMediaCapture", new IMAGE_BRUSH_SVG(StyleInstance, "PixelStreaming2_64", Icon64x64));
-		StyleInstance.Set("ClassIcon.PixelStreaming2VideoProducerMediaCapture", new IMAGE_BRUSH_SVG(StyleInstance, "PixelStreaming2_20", Icon20x20));
+		StyleInstance.Set("ClassThumbnail.PixelStreaming2VideoProducerBackBuffer", new IMAGE_BRUSH_SVG("PixelStreaming2_64", CoreStyleConstants::Icon64x64));
+		StyleInstance.Set("ClassIcon.PixelStreaming2VideoProducerBackBuffer", new IMAGE_BRUSH_SVG("PixelStreaming2_20", CoreStyleConstants::Icon20x20));
+		StyleInstance.Set("ClassThumbnail.PixelStreaming2VideoProducerRenderTarget", new IMAGE_BRUSH_SVG("PixelStreaming2_64", CoreStyleConstants::Icon64x64));
+		StyleInstance.Set("ClassIcon.PixelStreaming2VideoProducerRenderTarget", new IMAGE_BRUSH_SVG("PixelStreaming2_20", CoreStyleConstants::Icon20x20));
+		StyleInstance.Set("ClassThumbnail.PixelStreaming2VideoProducerMediaCapture", new IMAGE_BRUSH_SVG("PixelStreaming2_64", CoreStyleConstants::Icon64x64));
+		StyleInstance.Set("ClassIcon.PixelStreaming2VideoProducerMediaCapture", new IMAGE_BRUSH_SVG("PixelStreaming2_20", CoreStyleConstants::Icon20x20));
 
 		FPixelStreaming2Style::ReloadTextures();
 
@@ -729,7 +728,7 @@ namespace UE::EditorPixelStreaming2
 #endif
 } // namespace UE::EditorPixelStreaming2
 
-#undef IMAGE_BRUSH_SVG
+#undef RootToContentDir
 
 #undef LOCTEXT_NAMESPACE
 

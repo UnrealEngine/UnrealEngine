@@ -108,6 +108,7 @@ namespace CoreStyleConstants
 	extern SLATECORE_API const UE::Slate::FDeprecateVector2DResult Icon26x26;
 	extern SLATECORE_API const UE::Slate::FDeprecateVector2DResult Icon32x32;
 	extern SLATECORE_API const UE::Slate::FDeprecateVector2DResult Icon40x40;
+	extern SLATECORE_API const UE::Slate::FDeprecateVector2DResult Icon48x48;
 	extern SLATECORE_API const UE::Slate::FDeprecateVector2DResult Icon64x64;
 	extern SLATECORE_API const UE::Slate::FDeprecateVector2DResult Icon36x24;
 	extern SLATECORE_API const UE::Slate::FDeprecateVector2DResult Icon128x128;

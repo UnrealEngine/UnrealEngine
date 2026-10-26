@@ -2,6 +2,7 @@
 
 #include "ScriptableToolsEditorModeStyle.h"
 #include "Brushes/SlateImageBrush.h"
+#include "Styling/CoreStyle.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "Misc/Paths.h"
 #include "Styling/SlateTypes.h"
@@ -10,14 +11,14 @@
 #include "SlateOptMacros.h"
 #include "Styling/SlateStyle.h"
 #include "Styling/StyleColors.h"
+#include "Styling/SlateStyleMacros.h"
 
-#define IMAGE_PLUGIN_BRUSH( RelativePath, ... ) FSlateImageBrush( FScriptableToolsEditorModeStyle::InContent( RelativePath, ".png" ), __VA_ARGS__ )
-#define IMAGE_PLUGIN_BRUSH_SVG( RelativePath, ... ) FSlateVectorImageBrush(FScriptableToolsEditorModeStyle::InContent( RelativePath, ".svg"), __VA_ARGS__)
+#define RootToPluginContentDir FScriptableToolsEditorModeStyle::InContent
 #define RootToContentDir StyleSet->RootToContentDir
 
 TMap<FName, FSlateBrush*> FScriptableToolsEditorModeStyle::IconTextureBrushes;
 
-FString FScriptableToolsEditorModeStyle::InContent(const FString& RelativePath, const ANSICHAR* Extension)
+FString FScriptableToolsEditorModeStyle::InContent(const FString& RelativePath, const TCHAR* Extension)
 {
 	static FString ContentDir = IPluginManager::Get().FindPlugin(TEXT("ScriptableToolsEditorMode"))->GetContentDir();
 	return (ContentDir / RelativePath) + Extension;
@@ -43,11 +44,7 @@ BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 void FScriptableToolsEditorModeStyle::Initialize()
 {
 	// Const icon sizes
-	const FVector2D Icon8x8(8.0f, 8.0f);
-	const FVector2D Icon16x16(16.0f, 16.0f);
-	const FVector2D Icon20x20(20.0f, 20.0f);
 	const FVector2D Icon28x28(28.0f, 28.0f);
-	const FVector2D Icon40x40(40.0f, 40.0f);
 	const FVector2D Icon120(120.0f, 120.0f);
 
 	// Only register once
@@ -65,12 +62,12 @@ void FScriptableToolsEditorModeStyle::Initialize()
 	{
 		StyleSet->Set("LevelEditor.ScriptableToolsEditorMode", new IMAGE_PLUGIN_BRUSH("Icons/ScriptableToolsEditorMode_Icon_40x", FVector2D(20.0f, 20.0f)));
 
-		StyleSet->Set("ScriptableToolsEditorModeToolCommands.DefaultToolIcon", new IMAGE_PLUGIN_BRUSH("Icons/Tool_DefaultIcon_40px", Icon20x20));
-		StyleSet->Set("ScriptableToolsEditorModeToolCommands.DefaultToolIcon.Small", new IMAGE_PLUGIN_BRUSH("Icons/Tool_DefaultIcon_40px", Icon20x20));
+		StyleSet->Set("ScriptableToolsEditorModeToolCommands.DefaultToolIcon", new IMAGE_PLUGIN_BRUSH("Icons/Tool_DefaultIcon_40px", CoreStyleConstants::Icon20x20));
+		StyleSet->Set("ScriptableToolsEditorModeToolCommands.DefaultToolIcon.Small", new IMAGE_PLUGIN_BRUSH("Icons/Tool_DefaultIcon_40px", CoreStyleConstants::Icon20x20));
 
 	}
 
-	StyleSet->Set("ToolPalette.MenuIndicator", new IMAGE_PLUGIN_BRUSH_SVG("Icons/chevron-right", Icon20x20, FStyleColors::Foreground));
+	StyleSet->Set("ToolPalette.MenuIndicator", new IMAGE_PLUGIN_BRUSH_SVG("Icons/chevron-right", CoreStyleConstants::Icon20x20, FStyleColors::Foreground));
 
 	FSlateStyleRegistry::RegisterSlateStyle(*StyleSet.Get());
 };
@@ -83,7 +80,6 @@ bool FScriptableToolsEditorModeStyle::TryRegisterCustomIcon(FName StyleIdentifie
 		return false;
 	}
 
-	const FVector2D Icon20x20(20.0f, 20.0f);
 
 	if (ExternalRelativePath.IsEmpty())
 	{
@@ -109,12 +105,12 @@ bool FScriptableToolsEditorModeStyle::TryRegisterCustomIcon(FName StyleIdentifie
 	if (Extension.Equals("svg", ESearchCase::IgnoreCase))
 	{
 		StyleSet->Set(StyleIdentifier,
-			new FSlateVectorImageBrush(FileNameWithPath, Icon20x20));
+			new FSlateVectorImageBrush(FileNameWithPath, CoreStyleConstants::Icon20x20));
 	}
 	else if (Extension.Equals("png", ESearchCase::IgnoreCase))
 	{
 		StyleSet->Set(StyleIdentifier,
-			new FSlateImageBrush(FileNameWithPath, Icon20x20) );
+			new FSlateImageBrush(FileNameWithPath, CoreStyleConstants::Icon20x20) );
 	}
 
 	FSlateStyleRegistry::RegisterSlateStyle(*StyleSet.Get());
@@ -138,7 +134,6 @@ void FScriptableToolsEditorModeStyle::RegisterIconTextures(const FIconTextureMap
 	// need to re-register style to be able to modify it
 	FSlateStyleRegistry::UnRegisterSlateStyle(*StyleSet.Get());
 
-	const FVector2D Icon20x20(20.0f, 20.0f);
 	for (const TPair<FName, TObjectPtr<UTexture2D>>& IconData : InIcons)
 	{
 		if (IconData.Value)
@@ -147,7 +142,7 @@ void FScriptableToolsEditorModeStyle::RegisterIconTextures(const FIconTextureMap
 			{
 				delete *OldBrush;
 			}
-			FSlateBrush* NewBrush = new FSlateImageBrush(static_cast<UObject*>(IconData.Value), Icon20x20);
+			FSlateBrush* NewBrush = new FSlateImageBrush(static_cast<UObject*>(IconData.Value), CoreStyleConstants::Icon20x20);
 			IconTextureBrushes.Add(IconData.Key, NewBrush);
 			StyleSet->Set(IconData.Key, NewBrush);
 		}
@@ -160,8 +155,7 @@ void FScriptableToolsEditorModeStyle::RegisterIconTextures(const FIconTextureMap
 
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
-#undef IMAGE_PLUGIN_BRUSH
-#undef IMAGE_PLUGIN_BRUSH_SVG
+#undef RootToPluginContentDir
 #undef RootToContentDir
 
 void FScriptableToolsEditorModeStyle::Shutdown()

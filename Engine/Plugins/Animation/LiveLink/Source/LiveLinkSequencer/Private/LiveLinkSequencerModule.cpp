@@ -12,8 +12,10 @@
 #include "LiveLinkSequencerPrivate.h"
 #include "MovieSceneLiveLinkControllerMapTrackRecorder.h"
 #include "Sequencer/LiveLinkPropertyTrackEditor.h"
+#include "Styling/CoreStyle.h"
 #include "Styling/SlateStyle.h"
 #include "Styling/SlateStyleRegistry.h"
+#include "Styling/SlateStyleMacros.h"
 #include "TakeRecorderSource/TakeRecorderLiveLinkSource.h"
 #include "TakeRecorderSources.h"
 
@@ -35,14 +37,14 @@ static TArray<TSubclassOf<ULiveLinkRole>> SupportedRecordingRoles;
 
 namespace LiveLinkSequencerModuleUtils
 {
-	FString InPluginContent(const FString& RelativePath, const ANSICHAR* Extension)
+	FString InPluginContent(const FString& RelativePath, const TCHAR* Extension)
 	{
 		static FString ContentDir = IPluginManager::Get().FindPlugin(TEXT("LiveLink"))->GetContentDir();
 		return (ContentDir / RelativePath) + Extension;
 	}
 }
 
-#define IMAGE_PLUGIN_BRUSH( RelativePath, ... ) FSlateImageBrush( LiveLinkSequencerModuleUtils::InPluginContent( RelativePath, ".png" ), __VA_ARGS__ )
+#define RootToPluginContentDir LiveLinkSequencerModuleUtils::InPluginContent
 
 
 class FLiveLinkSequencerModule : public IModuleInterface
@@ -68,14 +70,12 @@ public:
 
 		ModulesChangedHandle = FModuleManager::Get().OnModulesChanged().AddRaw(this, &FLiveLinkSequencerModule::ModulesChangesCallback);
 
-		const FVector2D Icon16x16(16.0f, 16.0f);
-		const FVector2D Icon64x64(64.0f, 64.0f);
 
 		StyleSet->SetContentRoot(FPaths::EngineContentDir() / TEXT("Editor/Slate"));
 		StyleSet->SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Slate"));
 
-		StyleSet->Set("ClassIcon.TakeRecorderLiveLinkSource", new IMAGE_PLUGIN_BRUSH(TEXT("TakeRecorderLiveLinkSource_16x"), Icon16x16));
-		StyleSet->Set("ClassThumbnail.TakeRecorderLiveLinkSource", new IMAGE_PLUGIN_BRUSH(TEXT("TakeRecorderLiveLinkSource_64x"), Icon64x64));
+		StyleSet->Set("ClassIcon.TakeRecorderLiveLinkSource", new IMAGE_PLUGIN_BRUSH(TEXT("TakeRecorderLiveLinkSource_16x"), CoreStyleConstants::Icon16x16));
+		StyleSet->Set("ClassThumbnail.TakeRecorderLiveLinkSource", new IMAGE_PLUGIN_BRUSH(TEXT("TakeRecorderLiveLinkSource_64x"), CoreStyleConstants::Icon64x64));
 
 		FSlateStyleRegistry::RegisterSlateStyle(*StyleSet.Get());
 
@@ -198,4 +198,5 @@ private:
 
 IMPLEMENT_MODULE(FLiveLinkSequencerModule, LiveLinkSequencer);
 
+#undef RootToPluginContentDir
 #undef LOCTEXT_NAMESPACE

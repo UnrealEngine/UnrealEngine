@@ -7,6 +7,8 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Interfaces/IPluginManager.h"
 #include "Styling/SlateStyle.h"
+#include "Styling/CoreStyle.h"
+#include "Styling/SlateStyleMacros.h"
 #include "Styling/SlateStyleRegistry.h"
 
 
@@ -62,21 +64,8 @@ const FSlateBrush* UE::RenderGrid::Private::FRenderGridEditorStyle::GetBrush(FNa
 	return StyleInstance->GetBrush(PropertyName, Specifier);
 }
 
-#define IMAGE_BRUSH(RelativePath, ...) FSlateImageBrush(Style->RootToContentDir(RelativePath, TEXT(".png")), __VA_ARGS__)
-#define BOX_BRUSH(RelativePath, ...) FSlateBoxBrush(Style->RootToContentDir(RelativePath, TEXT(".png")), __VA_ARGS__)
-#define BORDER_BRUSH(RelativePath, ...) FSlateBorderBrush(Style->RootToContentDir(RelativePath, TEXT(".png")), __VA_ARGS__)
-#define IMAGE_BRUSH_SVG(RelativePath, ...) FSlateVectorImageBrush(Style->RootToContentDir(RelativePath, TEXT(".svg")), __VA_ARGS__)
-
-#define CORE_IMAGE_BRUSH(RelativePath, ...) FSlateImageBrush(Style->RootToCoreContentDir(RelativePath, TEXT(".png")), __VA_ARGS__)
-#define CORE_BOX_BRUSH(RelativePath, ...) FSlateBoxBrush(Style->RootToCoreContentDir(RelativePath, TEXT(".png")), __VA_ARGS__)
-#define CORE_BORDER_BRUSH(RelativePath, ...) FSlateBorderBrush(Style->RootToCoreContentDir(RelativePath, TEXT(".png")), __VA_ARGS__)
-#define CORE_IMAGE_BRUSH_SVG(RelativePath, ...) FSlateVectorImageBrush(Style->RootToCoreContentDir(RelativePath, TEXT(".svg")), __VA_ARGS__)
-
-const FVector2D Icon64x64(64.f, 64.f);
-const FVector2D Icon40x40(40.0f, 40.0f);
-const FVector2D Icon20x20(20.0f, 20.0f);
-const FVector2D Icon16x16(16.0f, 16.0f);
-const FVector2D Icon12x12(12.0f, 12.0f);
+#define RootToContentDir Style->RootToContentDir
+#define RootToCoreContentDir Style->RootToCoreContentDir
 
 TSharedRef<FSlateStyleSet> UE::RenderGrid::Private::FRenderGridEditorStyle::Create()
 {
@@ -89,10 +78,10 @@ TSharedRef<FSlateStyleSet> UE::RenderGrid::Private::FRenderGridEditorStyle::Crea
 		Style->SetContentRoot(FPaths::Combine(Plugin->GetBaseDir(), TEXT("Resources")));
 	}
 
-	Style->Set("ClassIcon.RenderGrid", new IMAGE_BRUSH_SVG("Icons/RenderGrid_16", Icon16x16));
-	Style->Set("ClassIcon.RenderGridBlueprint", new IMAGE_BRUSH_SVG("Icons/RenderGrid_16", Icon16x16));
-	Style->Set("ClassThumbnail.RenderGrid", new IMAGE_BRUSH_SVG("Icons/RenderGrid_64", Icon64x64));
-	Style->Set("ClassThumbnail.RenderGridBlueprint", new IMAGE_BRUSH_SVG("Icons/RenderGrid_64", Icon64x64));
+	Style->Set("ClassIcon.RenderGrid", new IMAGE_BRUSH_SVG("Icons/RenderGrid_16", CoreStyleConstants::Icon16x16));
+	Style->Set("ClassIcon.RenderGridBlueprint", new IMAGE_BRUSH_SVG("Icons/RenderGrid_16", CoreStyleConstants::Icon16x16));
+	Style->Set("ClassThumbnail.RenderGrid", new IMAGE_BRUSH_SVG("Icons/RenderGrid_64", CoreStyleConstants::Icon64x64));
+	Style->Set("ClassThumbnail.RenderGridBlueprint", new IMAGE_BRUSH_SVG("Icons/RenderGrid_64", CoreStyleConstants::Icon64x64));
 
 	Style->Set("Invisible",
 		FButtonStyle()
@@ -114,12 +103,6 @@ TSharedRef<FSlateStyleSet> UE::RenderGrid::Private::FRenderGridEditorStyle::Crea
 	return Style;
 }
 
-#undef IMAGE_BRUSH
-#undef BOX_BRUSH
-#undef BORDER_BRUSH
-#undef IMAGE_BRUSH_SVG
+#undef RootToContentDir
+#undef RootToCoreContentDir
 
-#undef CORE_IMAGE_BRUSH
-#undef CORE_BOX_BRUSH
-#undef CORE_BORDER_BRUSH
-#undef CORE_IMAGE_BRUSH_SVG

@@ -43,7 +43,7 @@ public:
 
 
 private:
-	static UE_API FString InContent(const FString& RelativePath, const ANSICHAR* Extension);
+	static UE_API FString InContent(const FString& RelativePath, const TCHAR* Extension);
 
 private:
 	static UE_API TSharedPtr< class FSlateStyleSet > StyleSet;
