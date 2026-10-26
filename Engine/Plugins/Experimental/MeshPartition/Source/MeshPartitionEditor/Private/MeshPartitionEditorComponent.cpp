@@ -514,25 +514,25 @@ MeshPartition::ACompiledSection* UMeshPartitionEditorComponent::PrepareCompiledS
 
 	MeshPartition::ACompiledSection* Section = InParams.ReuseSection;
 
-	if (Section == nullptr)
-	{
-		Section = World->SpawnActor<MeshPartition::ACompiledSection>(MeshPartition::ACompiledSection::StaticClass(), FTransform::Identity);
-
 		if (Section == nullptr)
 		{
+			Section = World->SpawnActor<MeshPartition::ACompiledSection>(MeshPartition::ACompiledSection::StaticClass(), FTransform::Identity);
+
+			if (Section == nullptr)
+			{
 			UE_LOGF(LogMegaMeshEditor, Error, "Failed to spawn ACompiledSection for variant '%ls'", *InBuildInfo.BuildVariantName.ToString());
-			return nullptr;
-		}
+				return nullptr;
+			}
 
 		Section->SetActorLabel(TEXT("CompiledSection_") + InBuildInfo.BuildVariantName.ToString());
-	}
+		}
 
-	Section->SetParent(Cast<AMeshPartition>(GetOwner()));
+		Section->SetParent(Cast<AMeshPartition>(GetOwner()));
 
-	if (Section->GetRootComponent())
-	{
+		if (Section->GetRootComponent())
+		{
 		Section->GetRootComponent()->SetMobility(EComponentMobility::Static);
-	}
+		}
 
 	Section->SetBuildInfo(InBuildInfo);
 
@@ -541,10 +541,10 @@ MeshPartition::ACompiledSection* UMeshPartitionEditorComponent::PrepareCompiledS
 	// level package, so per-actor names collide and NewObject silently replaces the previous section's MIC,
 	// aliasing one MaterialInstance across every section (last SetChannelTexture wins for all of them).
 	UCompiledSectionMaterialInstance* MIC = NewObject<UCompiledSectionMaterialInstance>(Section->GetPackage(), MakeUniqueObjectName(Section->GetPackage(), UCompiledSectionMaterialInstance::StaticClass(), TEXT("CompiledSectionMIC")));
-	MIC->SetParentEditorOnly(BaseMaterial);
-	Section->SetMaterialInstance(MIC);
+		MIC->SetParentEditorOnly(BaseMaterial);
+		Section->SetMaterialInstance(MIC);
 
-	return Section;
+		return Section;
 }
 
 TUniquePtr<MeshPartition::FTransformerContext> UMeshPartitionEditorComponent::LaunchTransformers(TArray<MeshPartition::FTransformerUnit>&& InTransformerUnits, const MeshPartition::UMeshPartitionDefinition* InDefinition, const MeshPartition::FCommonBuildVariant& InBuildVariant)
@@ -596,9 +596,9 @@ TUniquePtr<MeshPartition::FTransformerContext> UMeshPartitionEditorComponent::La
 		TransformersContext->JoinTask = UE::Tasks::Launch(TEXT("Transformer_Task"), [Index, TransformersContextPtr = TransformersContext.Get()]()
 			{
 				if (TransformersContextPtr->bWasCancelled)
-				{
+			  	{
 					return;
-				}
+			  	}
 
 				const MeshPartition::FTransformer& Transformer = TransformersContextPtr->Transformers[Index].Get();
 				UE::Tasks::AddNested(Transformer.Launch(*TransformersContextPtr));
@@ -1260,9 +1260,12 @@ void UMeshPartitionEditorComponent::DestroyPreviewSections(TArray<TObjectPtr<Mes
 	}
 
 	// Safety measure in case some handle still exist on actors we are about to destroy.
-	if (USelection* Selection = GEditor->GetSelectedActors())
+	if (GEditor)
 	{
-		Selection->DeselectAll(MeshPartition::APreviewSection::StaticClass());
+		if (USelection* SelectedActors = GEditor->GetSelectedActors())
+		{
+			SelectedActors->DeselectAll(MeshPartition::APreviewSection::StaticClass());
+		}
 	}
 	
 	TArray<UObject*> ObjectsToCancel;
@@ -1707,7 +1710,7 @@ void UMeshPartitionEditorComponent::FinalizePreviewSectionBuilds()
 			PostBuildSectionMesh(PreviewSection, *PreviewSection->GetPreviewMesh(), ModifierPtrs);
 
 			PreviewSection->SetIsTransformerPipelinePaused(bIsTransformerPipelinePaused);
-			
+
 			if (const MeshPartition::UTransformerPipeline* TransformerPipeline = GetPreviewBuildVariant().TransformerPipeline)
 			{
 				for (const TInstancedStruct<MeshPartition::FTransformer>& Transformer : TransformerPipeline->GetTransformers())
