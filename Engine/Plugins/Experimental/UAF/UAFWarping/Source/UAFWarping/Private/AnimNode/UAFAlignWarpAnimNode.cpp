@@ -6,7 +6,6 @@
 #include "AnimNextWarpingLog.h"
 #include "Module/AnimNextModuleInstance.h"
 #include "Notify/UAFNotifyPayload.h"
-#include "UAF/AnimNodeCore/UAFAnimNodeDescContainer.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
 #include "UAF/AnimNodes/IUAFAnimNodeTimeline.h"
 #include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
@@ -273,7 +272,7 @@ UStruct* FUAFAlignWarpAnimNode::GetDebugStruct() const
 
 FUAFAnimNodePtr FUAFAlignWarpAnimNodeDesc::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
 {
-	return MakeAnimNodeWithDesc<FUAFAlignWarpAnimNode>(Context, *this);
+	return MakeAnimNode<FUAFAlignWarpAnimNode>(Context, *this);
 }
 
 UUAFAlignWarpNotifyState::UUAFAlignWarpNotifyState(const FObjectInitializer& ObjectInitializer)
