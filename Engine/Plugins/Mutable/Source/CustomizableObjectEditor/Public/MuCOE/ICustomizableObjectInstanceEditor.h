@@ -62,7 +62,7 @@ public:
 	
 	/** Show the projector value gizmo of the given parameter.
 	 * Synchronizes all editor widgets so that the selection and the widgets is always consistent. */
-	virtual void ShowGizmoProjectorParameter(const FString& ParamName, int32 RangeIndex = -1) = 0;
+	virtual void ShowGizmoProjectorParameter(const FString& ParamName) = 0;
 
 	/** Hide the projector value gizmo of the given parameter.
 	 * Synchronizes all editor widgets so that the selection and the widgets is always consistent. */

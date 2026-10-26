@@ -22,7 +22,6 @@
 #include "MuT/ASTOpImageMultiCompose.h"
 #include "MuT/ASTOpImageLayer.h"
 #include "MuT/ASTOpImageLayerColor.h"
-#include "MuT/ASTOpImageMultiLayer.h"
 #include "MuT/ASTOpImagePlainColor.h"
 #include "MuT/ASTOpImageDisplace.h"
 #include "MuT/ASTOpMeshExtractLayoutBlocks.h"
@@ -178,25 +177,6 @@ namespace UE::Mutable::Private
                 {
                     NewState[(int32)EImageFormat::L_UByte] = true;
                     NewState[(int32)EImageFormat::L_UByteRLE] = true;
-
-                    RecurseWithState( op->mask.child(), NewState );
-                }
-                break;
-            }
-
-            case EOpType::IM_MULTILAYER:
-            {
-                recurse = false;
-				const ASTOpImageMultiLayer* op = static_cast<const ASTOpImageMultiLayer*>(node.get());
-				TArray<bool> NewState;
-				NewState.Init(false, int32(EImageFormat::Count));
-				RecurseWithState( op->base.child(), NewState );
-                RecurseWithState( op->blend.child(), NewState );
-
-                if (op->mask)
-                {
-                    NewState[(size_t)EImageFormat::L_UByte] = true;
-                    NewState[(size_t)EImageFormat::L_UByteRLE] = true;
 
                     RecurseWithState( op->mask.child(), NewState );
                 }

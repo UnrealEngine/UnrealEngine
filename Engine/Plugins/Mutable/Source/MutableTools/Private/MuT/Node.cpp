@@ -35,7 +35,6 @@
 #include "MuT/NodeImageLayerColor.h"
 #include "MuT/NodeImageLuminance.h"
 #include "MuT/NodeImageMipmap.h"
-#include "MuT/NodeImageMultiLayer.h"
 #include "MuT/NodeImageNormalComposite.h"
 #include "MuT/NodeImagePlainColor.h"
 #include "MuT/NodeImageProject.h"
@@ -117,8 +116,6 @@
 #include "MuT/NodeProjector.h"
 #include "MuT/NodeProjectorConditional.h"
 #include "MuT/NodeProjectorSwitch.h"
-#include "MuT/NodeRange.h"
-#include "MuT/NodeRangeFromScalar.h"
 #include "MuT/NodeMaterial.h"
 #include "MuT/NodeImageMaterialBreak.h"
 #include "MuT/NodeImageConvert.h"
@@ -271,7 +268,6 @@ namespace UE::Mutable::Private
 	FNodeType NodeImageLayerColor::StaticType = FNodeType(Node::EType::ImageLayerColor, NodeImage::GetStaticType());
 	FNodeType NodeImageLuminance::StaticType = FNodeType(Node::EType::ImageLuminance, NodeImage::GetStaticType());
 	FNodeType NodeImageMipmap::StaticType = FNodeType(Node::EType::ImageMipmap, NodeImage::GetStaticType());
-	FNodeType NodeImageMultiLayer::StaticType = FNodeType(Node::EType::ImageMultiLayer, NodeImage::GetStaticType());
 	FNodeType NodeImageNormalComposite::StaticType = FNodeType(Node::EType::ImageNormalComposite, NodeImage::GetStaticType());
 	FNodeType NodeImagePlainColor::StaticType = FNodeType(Node::EType::ImagePlainColor, NodeImage::GetStaticType());
 	FNodeType NodeImageProject::StaticType = FNodeType(Node::EType::ImageProject, NodeImage::GetStaticType());
@@ -360,8 +356,6 @@ namespace UE::Mutable::Private
 	FNodeType NodeProjectorConditional::StaticType = FNodeType(Node::EType::ProjectorConditional, NodeProjector::GetStaticType());
 	FNodeType NodeProjectorSwitch::StaticType = FNodeType(Node::EType::ProjectorSwitch, NodeProjector::GetStaticType());
 
-	FNodeType NodeRange::StaticType = FNodeType(Node::EType::Range, Node::GetStaticType());
-	FNodeType NodeRangeFromScalar::StaticType = FNodeType(Node::EType::RangeFromScalar, NodeRange::GetStaticType());
 
 	FNodeType NodeMaterial::StaticType = FNodeType(Node::EType::Material, Node::GetStaticType());
 	FNodeType NodeMaterialConstant::StaticType = FNodeType(Node::EType::MaterialConstant, NodeMaterial::GetStaticType());

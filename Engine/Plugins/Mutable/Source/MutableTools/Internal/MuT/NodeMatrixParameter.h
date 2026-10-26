@@ -4,7 +4,6 @@
 
 #include "MuT/NodeMatrix.h"
 
-#include "MuT/NodeRange.h"
 #include "Math/Matrix.h"
 
 #define UE_API MUTABLETOOLS_API
@@ -20,8 +19,6 @@ namespace UE::Mutable::Private
 		FString Name;
 		FString Uid;
 
-		TArray<Ptr<NodeRange>> Ranges;
-		
 		// Node interface
 		const FNodeType* GetType() const override { return &StaticType; }
 		static const FNodeType* GetStaticType() { return &StaticType; }

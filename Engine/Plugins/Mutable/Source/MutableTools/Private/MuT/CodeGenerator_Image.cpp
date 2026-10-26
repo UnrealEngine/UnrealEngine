@@ -22,7 +22,6 @@
 #include "MuT/ASTOpImageMipmap.h"
 #include "MuT/ASTOpImageLayer.h"
 #include "MuT/ASTOpImageLayerColor.h"
-#include "MuT/ASTOpImageMultiLayer.h"
 #include "MuT/ASTOpImageNormalComposite.h"
 #include "MuT/ASTOpImagePixelFormat.h"
 #include "MuT/ASTOpImageConform.h"
@@ -75,7 +74,6 @@
 #include "MuT/NodeImageLuminance.h"
 #include "MuT/NodeImageMaterialBreak.h"
 #include "MuT/NodeImageMipmap.h"
-#include "MuT/NodeImageMultiLayer.h"
 #include "MuT/NodeImageNormalComposite.h"
 #include "MuT/NodeImageObject.h"
 #include "MuT/NodeImageObjectParameter.h"
@@ -138,7 +136,6 @@ namespace UE::Mutable::Private
 		case Node::EType::ImageFormat: GenerateImage_Format(Options, Result, static_cast<const NodeImageFormat*>(Node)); break;
 		case Node::EType::ImageConform: GenerateImage_Conform(Options, Result, static_cast<const NodeImageConform*>(Node)); break;
 		case Node::EType::ImageObjectParameter: GenerateImage_Parameter(Options, Result, static_cast<const NodeImageObjectParameter*>(Node)); break;
-		case Node::EType::ImageMultiLayer: GenerateImage_MultiLayer(Options, Result, static_cast<const NodeImageMultiLayer*>(Node)); break;
 		case Node::EType::ImageInvert: GenerateImage_Invert(Options, Result, static_cast<const NodeImageInvert*>(Node)); break;
 		case Node::EType::ImageVariation: GenerateImage_Variation(Options, Result, static_cast<const NodeImageVariation*>(Node)); break;
 		case Node::EType::ImageNormalComposite: GenerateImage_NormalComposite(Options, Result, static_cast<const NodeImageNormalComposite*>(Node)); break;
@@ -301,17 +298,6 @@ namespace UE::Mutable::Private
 			else
 			{
 				op = *Found;
-			}
-		}
-
-		if (!Found)
-		{
-			// Generate the code for the ranges
-			for (int32 a = 0; a < TypedNode->Ranges.Num(); ++a)
-			{
-				FRangeGenerationResult rangeResult;
-				GenerateRange(rangeResult, Options.GenericOptions, TypedNode->Ranges[a]);
-				op->Ranges.Emplace(op.get(), rangeResult.sizeOp, rangeResult.rangeName, rangeResult.rangeUID);
 			}
 		}
 
@@ -496,98 +482,6 @@ namespace UE::Mutable::Private
 
         Result.op = op;
 		Result.bCanMulticompose = bCanMulticompose;
-    }
-
-
-	void CodeGenerator::GenerateImage_MultiLayer(const FImageGenerationOptions& Options, FImageGenerationResult& Result, const NodeImageMultiLayer* Node)
-	{
-		MUTABLE_CPUPROFILER_SCOPE(NodeImageMultiLayer);
-
-
-		// Image not suitable for multicompose operations
-		Result.bCanMulticompose = false;
-
-        Ptr<ASTOpImageMultiLayer> op = new ASTOpImageMultiLayer();
-
-		op->blendType = Node->Type;
-
-        // Base image
-        Ptr<ASTOp> base;
-        if (Node->Base )
-        {
-			FImageGenerationResult BaseResult;
-			GenerateImage(Options, BaseResult, Node->Base);
-			base = BaseResult.op;
-			
-			Result.CanNormalLAEncode = BaseResult.CanNormalLAEncode; 
-		}
-        else
-        {
-            // This argument is required
-            base = GenerateMissingImageCode(TEXT("Image MultiLayer base"), EImageFormat::RGB_UByte, Node->GetMessageContext(), Options);
-        }
-
-		FImageDesc BaseDesc = base->GetImageDesc(true);
-
-		UE::Math::TIntVector2<int32> TargetSize = Options.RectSize;
-
-		// If no target size was specified in the generation options, get the base size to apply it to the mask and blend.
-		if (TargetSize == UE::Math::TIntVector2<int32>(0, 0))
-		{
-			TargetSize = UE::Math::TIntVector2<int32>(BaseDesc.m_size);
-		}
-
-		EImageFormat baseFormat = BaseDesc.m_format;
-        base = GenerateImageSize( base, TargetSize);
-        op->base = base;
-
-        // Mask of the effect
-        Ptr<ASTOp> mask;
-        if (Node->Mask )
-        {
-			FImageGenerationResult MaskResult;
-			GenerateImage(Options, MaskResult, Node->Mask);
-			mask = MaskResult.op;
-
-			mask = GenerateImageFormat( mask, EImageFormat::L_UByte );
-            mask = GenerateImageSize( mask, TargetSize);
-        }
-        op->mask = mask;
-
-        // Image to apply
-        Ptr<ASTOp> blended;
-        if (Node->Blended)
-        {
-			FImageGenerationResult BlendedResult;
-			GenerateImage(Options, BlendedResult, Node->Blended);
-			blended = BlendedResult.op;
-
-			if (BlendedResult.CanNormalLAEncode != Result.CanNormalLAEncode)
-			{
-				Result.CanNormalLAEncode = EYesNoQuery::Mixed;
-			}
-        }
-        else
-        {
-            // This argument is required
-            blended = GeneratePlainImageCode(FVector4f( 1,1,0,1 ), Options);
-        }
-        blended = GenerateImageFormat( blended, baseFormat );
-        blended = GenerateImageSize( blended, TargetSize);
-        op->blend = blended;
-
-        // Range of iteration
-        if (Node->Range )
-        {
-            FRangeGenerationResult rangeResult;
-            GenerateRange( rangeResult, Options.GenericOptions, Node->Range );
-
-            op->range.rangeSize = rangeResult.sizeOp;
-            op->range.rangeName = rangeResult.rangeName;
-            op->range.rangeUID = rangeResult.rangeUID;
-        }
-
-        Result.op = op;
     }
 
 

@@ -49,7 +49,6 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeBool> GenerateMutableSourceB
 	Parameter->DefaultValue = Node.DefaultValue;
 	Parameter->Name = ParameterName;
 	Parameter->UID = GenerationContext.GetNodeIdUnique(&Node).ToString();
-	Parameter->Ranges.SetNum(0);
 	
 	GenerationContext.ParameterUIDataMap.Add(ParameterName, FMutableParameterData(
 		Node.ParamUIMetadata,

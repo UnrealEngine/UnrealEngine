@@ -118,17 +118,6 @@ namespace UE::Mutable::Private
 			}
 		}
 
-		if (!Found)
-		{
-			// Generate the code for the ranges
-			for (int32 a = 0; a < Node->Ranges.Num(); ++a)
-			{
-				FRangeGenerationResult RangeResult;
-				GenerateRange(RangeResult, Options, Node->Ranges[a]);
-				op->Ranges.Emplace(op.get(), RangeResult.sizeOp, RangeResult.rangeName, RangeResult.rangeUID);
-			}
-		}
-
 		result.op = op;
 	}
 

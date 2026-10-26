@@ -108,7 +108,6 @@ namespace UE::Mutable::Private
 	class NodeImageLuminance;
 	class NodeImageMaterialBreak;
 	class NodeImageMipmap;
-	class NodeImageMultiLayer;
 	class NodeImageNormalComposite;
 	class NodeImageObjectParameter;
 	class NodeImagePlainColor;
@@ -147,7 +146,6 @@ namespace UE::Mutable::Private
 	class NodeMeshTransform;
 	class NodeMeshVariation;
 	class NodeMeshSkeletalMeshObjectBreak;
-	class NodeRange;
 	class NodeScalarArithmeticOperation;
 	class NodeScalarConstant;
 	class NodeScalarCurve;
@@ -668,7 +666,6 @@ namespace UE::Mutable::Private
 		void GenerateImage_Format(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageFormat*);
 		void GenerateImage_Conform(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageConform*);
 		void GenerateImage_Parameter(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageObjectParameter*);
-		void GenerateImage_MultiLayer(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageMultiLayer*);
 		void GenerateImage_Invert(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageInvert*);
 		void GenerateImage_Variation(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageVariation*);
 		void GenerateImage_NormalComposite(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageNormalComposite*);
@@ -1319,25 +1316,6 @@ namespace UE::Mutable::Private
     	void GeneratePrimitive_Parameter(FPrimitiveGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodePrimitiveParameter>&);
     	void GeneratePrimitive_Switch(FPrimitiveGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodePrimitiveSwitch>&);
     	void GeneratePrimitive_Conditional(FPrimitiveGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodePrimitiveConditional>&);
-
-        //-----------------------------------------------------------------------------------------
-        // Ranges
-        struct FRangeGenerationResult
-        {
-            //
-            Ptr<ASTOp> sizeOp;
-
-            //
-            FString rangeName;
-
-            //
-			FString rangeUID;
-        };
-
-        typedef TMap<FGeneratedCacheKey,FRangeGenerationResult> FGeneratedRangeMap;
-		TDeterministicCache<FGeneratedRangeMap::KeyType, FGeneratedRangeMap::ValueType> GeneratedRanges;
-
-        void GenerateRange(FRangeGenerationResult&, const FGenericGenerationOptions&, Ptr<const NodeRange>);
 
 		//-----------------------------------------------------------------------------------------
 

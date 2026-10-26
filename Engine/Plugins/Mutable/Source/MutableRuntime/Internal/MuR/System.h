@@ -172,12 +172,6 @@ namespace UE::Mutable::Private
 
 	constexpr uint64 AllParametersMask = TNumericLimits<uint64>::Max();
  
-	/** ExecutinIndex stores the location inside all ranges of the execution of a specific
-	* operation. The first integer on each pair is the dimension/range index in the program
-	* array of ranges, and the second integer is the value inside that range.
-	* The vector order is undefined.
-	*/
-
 	/** Class to log update messages */
 	class FLiveInstanceLogger
 	{

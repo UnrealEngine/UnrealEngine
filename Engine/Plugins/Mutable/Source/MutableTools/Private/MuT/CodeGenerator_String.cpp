@@ -13,7 +13,6 @@
 #include "MuT/ASTOpConstantString.h"
 #include "MuT/ASTOpParameter.h"
 #include "MuT/CodeGenerator.h"
-#include "MuT/NodeRange.h"
 #include "MuT/NodeString.h"
 #include "MuT/NodeStringConstant.h"
 #include "MuT/NodeStringParameter.h"
@@ -93,17 +92,6 @@ namespace UE::Mutable::Private
 			else
 			{
 				op = *Found;
-			}
-		}
-
-		if (!Found)
-		{
-			// Generate the code for the ranges
-			for (int32 a = 0; a < Node->Ranges.Num(); ++a)
-			{
-				FRangeGenerationResult rangeResult;
-				GenerateRange(rangeResult, Options, Node->Ranges[a]);
-				op->Ranges.Emplace(op.get(), rangeResult.sizeOp, rangeResult.rangeName, rangeResult.rangeUID);
 			}
 		}
 

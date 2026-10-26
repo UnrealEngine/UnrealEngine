@@ -170,30 +170,43 @@ struct FCustomizableObjectInstanceDescriptor
 	
 	UE_API int32 FindTypedParameterIndex(const FString& ParamName, EMutableParameterType Type) const;
 
+	UE_DEPRECATED(6.0, "Ranges are no longer supported. This function has no effect.")
 	UE_API int32 GetProjectorValueRange(const FString& ParamName) const;
 
+	UE_DEPRECATED(6.0, "Ranges are no longer supported. This function has no effect.")
 	UE_API int32 GetIntValueRange(const FString& ParamName) const;
 
+	UE_DEPRECATED(6.0, "Ranges are no longer supported. This function has no effect.")
 	UE_API int32 GetFloatValueRange(const FString& ParamName) const;
 
+	UE_DEPRECATED(6.0, "Ranges are no longer supported. This function has no effect.")
 	UE_API int32 GetTextureValueRange(const FString& ParamName) const;
 
+	UE_DEPRECATED(6.0, "Ranges are no longer supported. This function has no effect.")
 	UE_API int32 AddValueToIntRange(const FString& ParamName);
 
+	UE_DEPRECATED(6.0, "Ranges are no longer supported. This function has no effect.")
 	UE_API int32 AddValueToFloatRange(const FString& ParamName);
 
+	UE_DEPRECATED(6.0, "Ranges are no longer supported. This function has no effect.")
 	UE_API int32 AddValueToTextureRange(const FString& ParamName);
 
+	UE_DEPRECATED(6.0, "Ranges are no longer supported. This function has no effect.")
 	UE_API int32 AddValueToProjectorRange(const FString& ParamName);
 
+	UE_DEPRECATED(6.0, "Ranges are no longer supported. This function has no effect.")
 	UE_API int32 RemoveValueFromIntRange(const FString& ParamName, int32 RangeIndex = -1);
 
+	UE_DEPRECATED(6.0, "Ranges are no longer supported. This function has no effect.")
 	UE_API int32 RemoveValueFromFloatRange(const FString& ParamName, int32 RangeIndex = -1);
 
+	UE_DEPRECATED(6.0, "Ranges are no longer supported. This function has no effect.")
 	UE_API int32 RemoveValueFromTextureRange(const FString& ParamName);
 
+	UE_DEPRECATED(6.0, "Ranges are no longer supported. This function has no effect.")
 	UE_API int32 RemoveValueFromTextureRange(const FString& ParamName, int32 RangeIndex);
 	
+	UE_DEPRECATED(6.0, "Ranges are no longer supported. This function has no effect.")
 	UE_API int32 RemoveValueFromProjectorRange(const FString& ParamName, int32 RangeIndex = -1);
 
 	UE_API int32 GetState() const;
@@ -212,16 +225,22 @@ struct FCustomizableObjectInstanceDescriptor
 
 	UE_API void SetDefaultValues();
 	
+	UE_DEPRECATED(6.0, "Multilayer projectors rely on ranges, which are no longer supported. This function has no effect.")
 	UE_API bool IsMultilayerProjector(const FString& ParamName) const;
 
+	UE_DEPRECATED(6.0, "Multilayer projectors rely on ranges, which are no longer supported. This function has no effect.")
 	UE_API int32 NumProjectorLayers(const FName& ParamName) const;
 
+	UE_DEPRECATED(6.0, "Multilayer projectors rely on ranges, which are no longer supported. This function has no effect.")
 	UE_API void CreateLayer(const FName& ParamName, int32 Index);
 
+	UE_DEPRECATED(6.0, "Multilayer projectors rely on ranges, which are no longer supported. This function has no effect.")
 	UE_API void RemoveLayerAt(const FName& ParamName, int32 Index);
 
+	UE_DEPRECATED(6.0, "Multilayer projectors rely on ranges, which are no longer supported. This function has no effect.")
 	UE_API FMultilayerProjectorLayer GetLayer(const FName& ParamName, int32 Index) const;
 
+	UE_DEPRECATED(6.0, "Multilayer projectors rely on ranges, which are no longer supported. This function has no effect.")
 	UE_API void UpdateLayer(const FName& ParamName, int32 Index, const FMultilayerProjectorLayer& Layer);
 
 	/** Return a Mutable Core object containing all parameters. */

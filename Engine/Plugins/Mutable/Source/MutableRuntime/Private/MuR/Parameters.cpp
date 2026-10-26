@@ -17,9 +17,9 @@
 
 namespace UE::Mutable::Private
 {
-    MUTABLE_IMPLEMENT_ENUM_SERIALISABLE(EParameterType)              
+    MUTABLE_IMPLEMENT_ENUM_SERIALISABLE(EParameterType)
     MUTABLE_IMPLEMENT_ENUM_SERIALISABLE(EProjectorType)
-	
+
 
 	void FParameters::Serialise( const FParameters* p, FOutputArchive& arch )
 	{
@@ -36,18 +36,16 @@ namespace UE::Mutable::Private
 		return pResult;
 	}
 
-	
+
 	void FParameters::Serialise(FOutputArchive& Arch) const
 	{
     	Arch << Values;
-    	Arch << MultiValues;
 	}
 
-	
+
 	void FParameters::Unserialise(FInputArchive& Arch)
 	{
 		Arch >> Values;
-		Arch >> MultiValues;
 	}
 
 
@@ -59,7 +57,6 @@ namespace UE::Mutable::Private
 
 		pRes->Model = Model;
 		pRes->Values = Values;
-		pRes->MultiValues = MultiValues;
 
 		return pRes;
 	}
@@ -118,78 +115,7 @@ namespace UE::Mutable::Private
 	}
 
 
-    TSharedPtr<FRangeIndex> FParameters::NewRangeIndex( int32 ParamIndex ) const
-    {
-		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
-
-        const FProgram& Program = Model->GetProgram();
-        check( ParamIndex>=0 && ParamIndex<Program.Parameters.Num() );
-		TSharedPtr<FRangeIndex> Range;
-
-        if ( ParamIndex>=0 && ParamIndex<int32(Program.Parameters.Num()) )
-        {
-            int32 RangeCount = Program.Parameters[ParamIndex].Ranges.Num();
-            if (RangeCount >0 )
-            {
-				Range = MakeShared<FRangeIndex>();
-				Range->Parameters = this->AsShared();
-				Range->Parameter = ParamIndex;
-				Range->Values.SetNumZeroed(RangeCount);
-            }
-        }
-
-        return Range;
-    }
-
-
-    int32 FParameters::GetValueCount( int32 ParamIndex ) const
-    {
-        if (ParamIndex<0 || ParamIndex >= int32(MultiValues.Num()) )
-        {
-            return 0;
-        }
-
-        return int32( MultiValues[ParamIndex].Num() );
-    }
-
-
-    TSharedPtr<FRangeIndex> FParameters::GetValueIndex( int32 ParamIndex, int32 ValueIndex ) const
-    {
-        if (ParamIndex<0 || ParamIndex >= MultiValues.Num() )
-        {
-            return nullptr;
-        }
-
-        if (ValueIndex <0 || ValueIndex >= int32(MultiValues[ParamIndex].Num()) )
-        {
-            return nullptr;
-        }
-
-		TMap<TArray<int32>, FParameterValue>::TConstIterator it = MultiValues[ParamIndex].CreateConstIterator();
-        for ( int32 i=0; i< ValueIndex; ++i )
-        {
-            ++it;
-        }
-
-		TSharedPtr<FRangeIndex> result = NewRangeIndex( ParamIndex );
-        result->Values = it->Key;
-
-        return result;
-    }
-
-
-    void FParameters::ClearAllValues( int32 ParamIndex )
-    {
-        if (ParamIndex<0 || ParamIndex >= int32(MultiValues.Num()) )
-        {
-            return;
-        }
-
-        MultiValues[ParamIndex].Empty();
-    }
-
-
-    bool FParameters::GetBoolValue( int32 Index, const FRangeIndex* Pos ) const
+    bool FParameters::GetBoolValue( int32 Index ) const
 	{
 		check( Index>=0 && Index<(int32)Values.Num() );
         check( GetType(Index)==EParameterType::Bool );
@@ -204,33 +130,11 @@ namespace UE::Mutable::Private
             return false;
         }
 
-        // Single value case
-        if (!Pos)
-        {
-            // Return the single value
-            return Values[Index].Get<FParamBoolType>();
-        }
-
-        // Multivalue case
-        check( Pos->Parameter==Index );
-
-        if ( Index<int32(MultiValues.Num()))
-        {
-            const TMap< TArray<int32>, FParameterValue >& m = MultiValues[Index];
-			const FParameterValue* it = m.Find(Pos->Values);
-            if (it)
-            {
-                return it->Get<FParamBoolType>();
-            }
-        }
-
-        // Multivalue parameter, but no multivalue set. Return single value.
         return Values[Index].Get<FParamBoolType>();
 	}
 
 
-    void FParameters::SetBoolValue( int32 Index, bool value,
-                                   const FRangeIndex* Pos )
+    void FParameters::SetBoolValue( int32 Index, bool value )
 	{
 		check( Index>=0 && Index<(int32)Values.Num() );
 		check( GetType(Index)== EParameterType::Bool );
@@ -245,32 +149,7 @@ namespace UE::Mutable::Private
             return;
         }
 
-        // Single value case
-        if (!Pos)
-        {
-            // Clear multivalue, if set.
-            if (Index<int32(MultiValues.Num()))
-            {
-                MultiValues[Index].Empty();
-            }
-
-            Values[Index].Set<FParamBoolType>(value);
-        }
-
-        // Multivalue case
-        else
-        {
-            check( Pos->Parameter==Index );
-
-            if ( Index>=int32(MultiValues.Num()))
-            {
-                MultiValues.SetNum(Index+1);
-            }
-
-			TMap< TArray<int32>, FParameterValue >& m = MultiValues[Index];
-			FParameterValue& it = m.FindOrAdd(Pos->Values);
-            it.Set<FParamBoolType>(value);
-        }
+        Values[Index].Set<FParamBoolType>(value);
 	}
 
 
@@ -342,7 +221,7 @@ namespace UE::Mutable::Private
 	}
 
 
-    int32 FParameters::GetIntValue( int32 Index, const FRangeIndex* Pos ) const
+    int32 FParameters::GetIntValue( int32 Index ) const
 	{
 		check( Index>=0 && Index<(int32)Values.Num() );
 		check( GetType(Index)== EParameterType::Int );
@@ -357,33 +236,11 @@ namespace UE::Mutable::Private
             return 0;
         }
 
-        // Single value case
-        if (!Pos)
-        {
-            // Return the single value
-            return Values[Index].Get<FParamIntType>();
-        }
-
-        // Multivalue case
-        check( Pos->Parameter==Index );
-
-        if ( Index<int32(MultiValues.Num()))
-        {
-            const TMap< TArray<int32>, FParameterValue >& m = MultiValues[Index];
-			const FParameterValue* it = m.Find(Pos->Values);
-            if (it)
-            {
-                return it->Get<FParamIntType>();
-            }
-        }
-
-        // Multivalue parameter, but no multivalue set. Return single value.
         return Values[Index].Get<FParamIntType>();
     }
 
 
-    void FParameters::SetIntValue( int32 Index, int32 value,
-                                  const FRangeIndex* Pos )
+    void FParameters::SetIntValue( int32 Index, int32 value )
 	{
 		check( Index>=0 && Index<(int32)Values.Num() );
 		check( GetType(Index)== EParameterType::Int );
@@ -398,37 +255,11 @@ namespace UE::Mutable::Private
             return;
         }
 
-        // Single value case
-        if (!Pos)
-        {
-            // Clear multivalue, if set.
-            if (Index<int32(MultiValues.Num()))
-            {
-                MultiValues[Index].Empty();
-            }
-
-            Values[Index].Set<FParamIntType>(value);
-        }
-
-        // Multivalue case
-        else
-        {
-            check( Pos->Parameter==Index );
-
-            if ( Index>=int32(MultiValues.Num()))
-            {
-                MultiValues.SetNum(Index+1);
-            }
-
-			TMap< TArray<int32>, FParameterValue >& m = MultiValues[Index];
-			FParameterValue& it = m.FindOrAdd(Pos->Values);
-            it.Set<FParamIntType>(value);
-        }
+        Values[Index].Set<FParamIntType>(value);
     }
 
 
-    float FParameters::GetFloatValue( int32 Index,
-                                     const FRangeIndex* Pos ) const
+    float FParameters::GetFloatValue( int32 Index ) const
 	{
 		check( Index>=0 && Index<(int32)Values.Num() );
 		check( GetType(Index)== EParameterType::Float );
@@ -443,33 +274,11 @@ namespace UE::Mutable::Private
             return 0.0f;
         }
 
-        // Single value case
-        if (!Pos)
-        {
-            // Return the single value
-            return Values[Index].Get<FParamFloatType>();
-        }
-
-        // Multivalue case
-        check( Pos->Parameter==Index );
-
-        if ( Index<int32(MultiValues.Num()))
-        {
-            const TMap< TArray<int32>, FParameterValue >& m = MultiValues[Index];
-			const FParameterValue* it = m.Find(Pos->Values);
-            if (it)
-            {
-                return it->Get<FParamFloatType>();
-            }
-        }
-
-        // Multivalue parameter, but no multivalue set. Return single value.
         return Values[Index].Get<FParamFloatType>();
     }
 
 
-    void FParameters::SetFloatValue( int32 Index, float value,
-                                    const FRangeIndex* Pos )
+    void FParameters::SetFloatValue( int32 Index, float value )
 	{
 		check( Index>=0 && Index<(int32)Values.Num() );
 		check( GetType(Index)== EParameterType::Float );
@@ -484,36 +293,11 @@ namespace UE::Mutable::Private
             return;
         }
 
-        // Single value case
-        if (!Pos)
-        {
-            // Clear multivalue, if set.
-            if (Index<int32(MultiValues.Num()))
-            {
-                MultiValues[Index].Empty();
-            }
-
-            Values[Index].Set<FParamFloatType>(value);
-        }
-
-        // Multivalue case
-        else
-        {
-            check( Pos->Parameter==Index );
-
-            if ( Index>=int32(MultiValues.Num()))
-            {
-                MultiValues.SetNum(Index+1);
-            }
-
-			TMap< TArray<int32>, FParameterValue >& m = MultiValues[Index];
-			FParameterValue& it = m.FindOrAdd(Pos->Values);
-            it.Set<FParamFloatType>(value);
-        }
+        Values[Index].Set<FParamFloatType>(value);
     }
 
 
-    void FParameters::GetColorValue( int32 Index, FVector4f& OutValue, const FRangeIndex* Pos ) const
+    void FParameters::GetColorValue( int32 Index, FVector4f& OutValue ) const
     {
         check( Index>=0 && Index<(int32)Values.Num() );
         check( GetType(Index)== EParameterType::Color );
@@ -528,34 +312,11 @@ namespace UE::Mutable::Private
             return;
         }
 
-        // Single value case
-        if (!Pos)
-        {
-			OutValue = Values[Index].Get<FParamColorType>();
-            return;
-        }
-
-        // Multivalue case
-        check( Pos->Parameter==Index );
-
-        if ( Index<int32(MultiValues.Num()))
-        {
-            const TMap< TArray<int32>, FParameterValue >& m = MultiValues[Index];
-			const FParameterValue* it = m.Find(Pos->Values);
-            if (it)
-            {
-				OutValue = it->Get<FParamColorType>();
-                return;
-            }
-        }
-
-        // Multivalue parameter, but no multivalue set. Return single value.
 		OutValue = Values[Index].Get<FParamColorType>();
-        return;
     }
 
 
-    void FParameters::SetColorValue( int32 Index, FVector4f InValue, const FRangeIndex* Pos )
+    void FParameters::SetColorValue( int32 Index, FVector4f InValue )
     {
         check( Index>=0 && Index<(int32)Values.Num() );
         check( GetType(Index)== EParameterType::Color );
@@ -570,37 +331,11 @@ namespace UE::Mutable::Private
             return;
         }
 
-        // Single value case
-        if (!Pos)
-        {
-            // Clear multivalue, if set.
-            if (Index<int32(MultiValues.Num()))
-            {
-                MultiValues[Index].Empty();
-            }
-
-        	Values[Index].Set<FParamColorType>(InValue);
-        }
-
-        // Multivalue case
-        else
-        {
-            check( Pos->Parameter==Index );
-
-            if ( Index>=int32(MultiValues.Num()))
-            {
-                MultiValues.SetNum(Index+1);
-            }
-
-			TMap< TArray<int32>, FParameterValue >& m = MultiValues[Index];
-			FParameterValue& it = m.FindOrAdd(Pos->Values);
-
-        	it.Set<FParamColorType>(InValue);
-        }
+        Values[Index].Set<FParamColorType>(InValue);
     }
 
 
-	TSoftObjectPtr<UObject> FParameters::GetSoftObjectValue(int32 Index, const FRangeIndex* Pos) const
+	TSoftObjectPtr<UObject> FParameters::GetSoftObjectValue(int32 Index) const
 	{
 		check(Index >= 0 && Index < (int32)Values.Num());
 		check(IsSoftObjectParameterType(GetType(Index)));
@@ -615,31 +350,11 @@ namespace UE::Mutable::Private
 			return {};
 		}
 
-		// Single value case
-		if (!Pos)
-		{
-			return Values[Index].Get<FParamSoftObjectType>();
-		}
-
-		// Multivalue case
-		check(Pos->Parameter == Index);
-
-		if (Index < int32(MultiValues.Num()))
-		{
-			const TMap< TArray<int32>, FParameterValue >& m = MultiValues[Index];
-			const FParameterValue* it = m.Find(Pos->Values);
-			if (it)
-			{
-				return it->Get<FParamSoftObjectType>();
-			}
-		}
-
-		// Multivalue parameter, but no multivalue set. Return single value.
 		return Values[Index].Get<FParamSoftObjectType>();
 	}
 
 
-	void FParameters::SetSoftObjectValue(int32 Index, const TSoftObjectPtr<UObject>& Value, const FRangeIndex* Pos)
+	void FParameters::SetSoftObjectValue(int32 Index, const TSoftObjectPtr<UObject>& Value)
 	{
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 
@@ -656,36 +371,11 @@ namespace UE::Mutable::Private
 			return;
 		}
 
-		// Single value case
-		if (!Pos)
-		{
-			// Clear multivalue, if set.
-			if (Index < int32(MultiValues.Num()))
-			{
-				MultiValues[Index].Empty();
-			}
-
-			Values[Index].Set<FParamSoftObjectType>(Value);
-		}
-
-		// Multivalue case
-		else
-		{
-			check(Pos->Parameter == Index);
-
-			if (Index >= int32(MultiValues.Num()))
-			{
-				MultiValues.SetNum(Index + 1);
-			}
-
-			TMap< TArray<int32>, FParameterValue >& m = MultiValues[Index];
-			FParameterValue& it = m.FindOrAdd(Pos->Values);
-			it.Set<FParamSoftObjectType>(Value);
-		}
+		Values[Index].Set<FParamSoftObjectType>(Value);
 	}
 
 
-    void FParameters::GetStringValue( int32 Index, FString& OutValue, const FRangeIndex* Pos ) const
+    void FParameters::GetStringValue( int32 Index, FString& OutValue ) const
     {
         check( Index >= 0 && Index < (int32)Values.Num() );
         check( GetType( Index ) == EParameterType::String );
@@ -698,35 +388,11 @@ namespace UE::Mutable::Private
 			return;
         }
 
-        // Single value case
-        if ( !Pos )
-        {
-            // Return the single value
-			OutValue = Values[Index].Get<FParamStringType>();
-            return;
-        }
-
-        // Multivalue case
-        check( Pos->Parameter == Index );
-
-        if ( Index < int32( MultiValues.Num() ) )
-        {
-            const TMap< TArray<int32>, FParameterValue >& m = MultiValues[Index];
-			const FParameterValue* it = m.Find( Pos->Values );
-            if ( it )
-            {
-				OutValue = it->Get<FParamStringType>();
-                return;
-            }
-        }
-
-        // Multivalue parameter, but no multivalue set. Return single value.
 		OutValue = Values[Index].Get<FParamStringType>();
-        return;
     }
 
 
-    void FParameters::SetStringValue( int32 Index, const FString& Value, const FRangeIndex* Pos )
+    void FParameters::SetStringValue( int32 Index, const FString& Value )
     {
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 
@@ -740,35 +406,10 @@ namespace UE::Mutable::Private
             return;
         }
 
-        // Single value case
-        if ( !Pos )
-        {
-            // Clear multivalue, if set.
-            if ( Index < int32( MultiValues.Num() ) )
-            {
-                MultiValues[Index].Empty();
-            }
-
-        	Values[Index].Set<FParamStringType>(Value);
-        }
-
-        // Multivalue case
-        else
-        {
-            check( Pos->Parameter == Index );
-
-            if ( Index >= int32( MultiValues.Num() ) )
-            {
-                MultiValues.SetNum( Index + 1 );
-            }
-
-			TMap< TArray<int32>, FParameterValue >& m = MultiValues[Index];
-			FParameterValue& it = m.FindOrAdd( Pos->Values );
-        	it.Set<FParamStringType>(Value);
-        }
+        Values[Index].Set<FParamStringType>(Value);
     }
 
-    void FParameters::GetMatrixValue(int32 Index, FMatrix44f& OutValue, const FRangeIndex* Pos) const
+    void FParameters::GetMatrixValue(int32 Index, FMatrix44f& OutValue) const
     {
     	check( Index >= 0 && Index < (int32)Values.Num() );
     	check( GetType( Index ) == EParameterType::Matrix );
@@ -781,33 +422,10 @@ namespace UE::Mutable::Private
     		return;
     	}
 
-    	// Single value case
-    	if ( !Pos )
-    	{
-    		// Return the single value
-    		OutValue = Values[Index].Get<FParamMatrixType>();
-    		return;
-    	}
-
-    	// Multivalue case
-    	check( Pos->Parameter == Index );
-
-    	if ( Index < int32( MultiValues.Num() ) )
-    	{
-    		const TMap< TArray<int32>, FParameterValue >& m = MultiValues[Index];
-    		const FParameterValue* it = m.Find( Pos->Values );
-    		if ( it )
-    		{
-    			OutValue = it->Get<FParamMatrixType>();
-    			return;
-    		}
-    	}
-
-    	// Multivalue parameter, but no multivalue set. Return single value.
     	OutValue = Values[Index].Get<FParamMatrixType>();
     }
 
-    void FParameters::SetMatrixValue(int32 Index, const FMatrix44f& Value, const FRangeIndex* Pos)
+    void FParameters::SetMatrixValue(int32 Index, const FMatrix44f& Value)
     {
     	LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 
@@ -821,36 +439,11 @@ namespace UE::Mutable::Private
     		return;
     	}
 
-    	// Single value case
-    	if ( !Pos )
-    	{
-    		// Clear multivalue, if set.
-    		if ( Index < int32( MultiValues.Num() ) )
-    		{
-    			MultiValues[Index].Empty();
-    		}
-
-    		Values[Index].Set<FParamMatrixType>(Value);
-    	}
-
-    	// Multivalue case
-    	else
-    	{
-    		check( Pos->Parameter == Index );
-
-    		if ( Index >= int32( MultiValues.Num() ) )
-    		{
-    			MultiValues.SetNum( Index + 1 );
-    		}
-
-    		TMap< TArray<int32>, FParameterValue >& m = MultiValues[Index];
-    		FParameterValue& it = m.FindOrAdd( Pos->Values );
-    		it.Set<FParamMatrixType>(Value);
-    	}
+    	Values[Index].Set<FParamMatrixType>(Value);
     }
 
 
-	TManagedPtr<const FInstancedStruct> FParameters::GetInstancedStructValue(int32 Index, const FRangeIndex* RangeIndex) const
+	TManagedPtr<const FInstancedStruct> FParameters::GetInstancedStructValue(int32 Index) const
 	{
     	check(Index >= 0 && Index < (int32)Values.Num());
     	check(GetType(Index) == EParameterType::InstancedStruct);
@@ -862,32 +455,11 @@ namespace UE::Mutable::Private
     		return {};
     	}
 
-    	// Single value case
-    	if (!RangeIndex)
-    	{
-    		// Return the single value
-    		return Values[Index].Get<FParamInstancedStructType>();
-    	}
-
-    	// Multivalue case
-    	check(RangeIndex->Parameter == Index);
-
-    	if (Index < int32(MultiValues.Num()))
-    	{
-    		const TMap< TArray<int32>, FParameterValue >& m = MultiValues[Index];
-    		const FParameterValue* it = m.Find(RangeIndex->Values);
-    		if (it)
-    		{
-    			return it->Get<FParamInstancedStructType>();
-    		}
-    	}
-
-    	// Multivalue parameter, but no multivalue set. Return single value.
     	return Values[Index].Get<FParamInstancedStructType>();
 	}
 
 
-	void FParameters::SetInstancedStructValue(int32 Index, const TManagedPtr<const FInstancedStruct>& Value, const FRangeIndex* RangeIndex)
+	void FParameters::SetInstancedStructValue(int32 Index, const TManagedPtr<const FInstancedStruct>& Value)
 	{
     	LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 
@@ -901,35 +473,10 @@ namespace UE::Mutable::Private
     		return;
     	}
 
-    	// Single value case
-    	if (!RangeIndex)
-    	{
-    		// Clear multivalue, if set.
-    		if (Index < int32(MultiValues.Num()))
-    		{
-    			MultiValues[Index].Empty();
-    		}
-
-    		Values[Index].Set<FParamInstancedStructType>(Value);
-    	}
-
-    	// Multivalue case
-    	else
-    	{
-    		check(RangeIndex->Parameter == Index);
-
-    		if (Index >= int32(MultiValues.Num()))
-    		{
-    			MultiValues.SetNum(Index + 1);
-    		}
-
-    		TMap< TArray<int32>, FParameterValue >& m = MultiValues[Index];
-    		FParameterValue& it = m.FindOrAdd(RangeIndex->Values);
-    		it.Set<FParamInstancedStructType>(Value);
-    	}
+    	Values[Index].Set<FParamInstancedStructType>(Value);
 	}
 
-	void FParameters::GetPrimitiveValue(int32 Index, FPrimitiveExpr& OutValue, const FRangeIndex* RangeIndex) const
+	void FParameters::GetPrimitiveValue(int32 Index, FPrimitiveExpr& OutValue) const
 	{
     	check(Index >= 0 && Index < (int32)Values.Num());
     	check(GetType(Index) == EParameterType::Primitive);
@@ -940,33 +487,10 @@ namespace UE::Mutable::Private
     		return;
     	}
 
-    	// Single value case
-		if (!RangeIndex)
-    	{
-    		// Return the single value
-    		OutValue = Values[Index].Get<FParamPrimitiveType>().Get();
-    		return;
-    	}
-
-    	// Multivalue case
-    	check(RangeIndex->Parameter == Index);
-
-    	if (Index < MultiValues.Num())
-    	{
-    		const FParameterValue* Found = MultiValues[Index].Find(RangeIndex->Values);
-    		
-			if (Found)
-    		{
-    			OutValue = Found->Get<FParamPrimitiveType>().Get();
-    			return;
-    		}
-    	}
-
-    	// Multivalue parameter, but no multivalue set. Return single value.
     	OutValue = Values[Index].Get<FParamPrimitiveType>().Get();
 	}
 
-	void FParameters::SetPrimitiveValue(int32 Index, const FPrimitiveExpr& Value, const FRangeIndex* RangeIndex)
+	void FParameters::SetPrimitiveValue(int32 Index, const FPrimitiveExpr& Value)
 	{
     	LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 
@@ -979,33 +503,10 @@ namespace UE::Mutable::Private
     		return;
     	}
 
-    	// Single value case
-    	if (!RangeIndex)
-    	{
-    		// Clear multivalue, if set.
-    		if (Index < MultiValues.Num())
-    		{
-    			MultiValues[Index].Empty();
-    		}
-
-    		Values[Index].Set<FParamPrimitiveType>(Value);
-    	}
-
-    	// Multivalue case
-    	else
-    	{
-    		check(RangeIndex->Parameter == Index);
-
-    		if (Index >= MultiValues.Num())
-    		{
-    			MultiValues.SetNum(Index + 1);
-    		}
-
-    		MultiValues[Index].FindOrAdd(RangeIndex->Values).Set<FParamPrimitiveType>(Value);
-    	}
+    	Values[Index].Set<FParamPrimitiveType>(Value);
 	}
 
-	FProjector FParameters::GetProjectorValue( int32 Index, const FRangeIndex* Pos ) const
+	FProjector FParameters::GetProjectorValue( int32 Index ) const
     {
         const FProgram& Program = Model->GetProgram();
 
@@ -1013,7 +514,7 @@ namespace UE::Mutable::Private
         if ( Index < 0
              ||
              Index >= Values.Num()
-			 || 
+			 ||
 			 Index >= Program.Parameters.Num()
              ||
              Program.Parameters[Index].Type != EParameterType::Projector )
@@ -1022,29 +523,7 @@ namespace UE::Mutable::Private
             return FProjector();
         }
 
-        // Single value case
-        if (!Pos)
-        {
-            // Return the single value
-			return Values[Index].Get<FParamProjectorType>();
-        }
-
-		const FProjector* Result = nullptr;
-
-        // Multivalue case
-        check( Pos->Parameter==Index );
-
-        if ( Index<MultiValues.Num())
-        {
-            const FParameterValue* it = MultiValues[Index].Find(Pos->Values);
-            if (it)
-            {
-				return it->Get<FParamProjectorType>();
-            }
-        }
-
-        // Multivalue parameter, but no multivalue set. Return single value.
-        return Values[Index].Get<FParamProjectorType>();
+		return Values[Index].Get<FParamProjectorType>();
     }
 
 	void FParameters::GetProjectorValue( int32 ParameterIndex,
@@ -1053,8 +532,7 @@ namespace UE::Mutable::Private
 		FVector3f* OutDir,
 		FVector3f* OutUp,
 		FVector3f* OutScale,
-		float* OutProjectionAngle,
-		const FRangeIndex* Pos ) const
+		float* OutProjectionAngle ) const
 	{
 		check(ParameterIndex >=0 && ParameterIndex <Values.Num() );
 		check( GetType(ParameterIndex)== EParameterType::Projector );
@@ -1069,7 +547,7 @@ namespace UE::Mutable::Private
             return;
         }
 
-        FProjector result = GetProjectorValue(ParameterIndex, Pos );
+        FProjector result = GetProjectorValue(ParameterIndex);
 
         // Copy results
         if (OutType) *OutType = result.type;
@@ -1088,8 +566,7 @@ namespace UE::Mutable::Private
 		const FVector3f& dir,
 		const FVector3f& up,
 		const FVector3f& scale,
-        float projectionAngle,
-        const FRangeIndex* RangePosition)
+        float projectionAngle )
 	{
 		check(ParameterIndex >=0 && ParameterIndex <Values.Num() );
 		check( GetType(ParameterIndex)== EParameterType::Projector );
@@ -1116,37 +593,12 @@ namespace UE::Mutable::Private
 
         Value.position = Pos;
         Value.direction = dir;
-        Value.up = up;        
+        Value.up = up;
         Value.scale = scale;
 
         Value.projectionAngle = projectionAngle;
-		
-        // Single value case
-        if (!RangePosition)
-        {
-            // Clear multivalue, if set.
-            if (ParameterIndex<MultiValues.Num())
-            {
-                MultiValues[ParameterIndex].Empty();
-            }
 
-            Values[ParameterIndex].Set<FParamProjectorType>(Value);
-        }
-
-        // Multivalue case
-        else
-        {
-            check(RangePosition->Parameter== ParameterIndex);
-
-            if (ParameterIndex >=MultiValues.Num())
-            {
-                MultiValues.SetNum(ParameterIndex+1);
-            }
-
-			TMap< TArray<int32>, FParameterValue >& m = MultiValues[ParameterIndex];
-			FParameterValue& it = m.FindOrAdd(RangePosition->Values);
-            it.Set<FParamProjectorType>(Value);
-        }
+        Values[ParameterIndex].Set<FParamProjectorType>(Value);
     }
 
 
@@ -1159,102 +611,6 @@ namespace UE::Mutable::Private
             return false;
         }
 
-        if ( !(Values[thisParamIndex]==other->Values[otherParamIndex] ) )
-        {
-            return false;
-        }
-
-        size_t thisNumMultiValues = 0;
-        bool thisHasMultiValues = int32(MultiValues.Num()) > thisParamIndex;
-        if (thisHasMultiValues)
-        {
-            thisNumMultiValues = MultiValues[thisParamIndex].Num();
-        }
-
-        size_t otherNumMultiValues = 0;
-        bool otherHasMultiValues = int32(other->MultiValues.Num()) > otherParamIndex;
-        if (otherHasMultiValues)
-        {
-            otherNumMultiValues = other->MultiValues[otherParamIndex].Num();
-        }
-
-        if ( thisNumMultiValues != otherNumMultiValues )
-        {
-            return false;
-        }
-
-        if ( thisHasMultiValues
-             &&
-             otherHasMultiValues
-             &&
-             !(MultiValues[thisParamIndex]==other->MultiValues[otherParamIndex] ))
-        {
-            return false;
-        }
-
-        return true;
-    }
-	
-	
-	bool FParameters::HasMultipleValues(int32 ParamIndex) const
-    {
-    	if (ParamIndex >= MultiValues.Num())
-    	{
-    		return false;
-    	}
-
-    	return MultiValues[ParamIndex].Num()>0;
-    }
-	
-
-    int32 FRangeIndex::GetRangeCount() const
-    {
-        return int32( Values.Num() );
-    }
-
-
-    const FString& FRangeIndex::GetRangeName( int32 Index ) const
-    {
-        check( Index >= 0 && Index < GetRangeCount() );
-        check( Index < int32(Parameters->Values.Num()) );
-        TSharedPtr<const FModel> Model = Parameters->Model;
-        check(Model);
-        check( Index < int32(Model->GetProgram().Ranges.Num()) );
-
-        return Model->GetProgram().Ranges[Index].Name;
-    }
-
-
-    const FString& FRangeIndex::GetRangeUid( int32 Index ) const
-    {
-        check( Index >= 0 && Index < GetRangeCount() );
-        check( Index < int32(Parameters->Values.Num()) );
-		TSharedPtr<const FModel> Model = Parameters->Model;
-		check(Model);
-        check( Index < int32(Model->GetProgram().Ranges.Num()) );
-
-        return Model->GetProgram().Ranges[Index].UID;
-    }
-
-
-    void FRangeIndex::SetPosition( int32 Index, int32 Position )
-    {
-        check( Index >= 0 && Index < GetRangeCount() );
-        if ( Index >= 0 && Index < GetRangeCount() )
-        {
-            Values[Index] = Position;
-        }
-    }
-
-
-    int32 FRangeIndex::GetPosition( int32 Index ) const
-    {
-        check( Index >= 0 && Index < GetRangeCount() );
-        if ( Index >= 0 && Index < GetRangeCount() )
-        {
-            return Values[Index];
-        }
-        return 0;
+        return Values[thisParamIndex]==other->Values[otherParamIndex];
     }
 }
-

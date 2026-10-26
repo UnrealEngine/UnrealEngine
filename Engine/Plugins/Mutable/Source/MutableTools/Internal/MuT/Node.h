@@ -75,7 +75,6 @@ namespace UE::Mutable::Private
 			ImageConditional,
 			ImageFormat,
 			ImageConform,
-			ImageMultiLayer,
 			ImageInvert,
 			ImageVariation,
 			ImageNormalComposite,
@@ -130,9 +129,6 @@ namespace UE::Mutable::Private
 			ProjectorParameter,
 			ProjectorConditional,
 			ProjectorSwitch,
-
-			Range,
-			RangeFromScalar,
 
 			Layout,
 

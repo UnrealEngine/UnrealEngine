@@ -6,7 +6,6 @@
 #include "MuR/RefCounted.h"
 #include "MuT/Node.h"
 #include "MuT/NodeColor.h"
-#include "MuT/NodeRange.h"
 #include "Math/Vector4.h"
 #include "Math/MathFwd.h"
 
@@ -24,8 +23,6 @@ namespace UE::Mutable::Private
 		FVector4f DefaultValue;
 		FString Name;
 		FString Uid;
-
-		TArray<Ptr<NodeRange>> Ranges;
 
 	public:
 

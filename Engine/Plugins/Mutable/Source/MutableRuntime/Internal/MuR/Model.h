@@ -298,8 +298,6 @@ namespace UE::Mutable::Private
         /** The value stored here is the default value. */
 		TArray<FParameterDesc> Parameters;
 
-        /** Ranges for iteration of the model operations. */
-		TArray<FRangeDesc> Ranges;
 
         /** 
 		 * List of parameter lists. These are used in several places, like storing the
@@ -480,8 +478,6 @@ namespace UE::Mutable::Private
 		//! default values.
         static UE_API TSharedPtr<FParameters> NewParameters(TSharedPtr<const FModel> Model, const FParameters* OldParameters = nullptr);
 
-		/** Return true if the parameter is multi-dimensional */
-		UE_API bool IsParameterMultidimensional(int32 ParameterIndex) const;
 
 		//! Get the number of states in the model.
 		UE_API int32 GetStateCount() const;

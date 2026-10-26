@@ -7,6 +7,8 @@
 #include "Engine/SkeletalMesh.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/Skeleton.h"
+#include "Async/Mutex.h"
+#include "Async/UniqueLock.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
 #include "Input/Reply.h"
@@ -1748,16 +1750,30 @@ TInstancedStruct<FCustomizableObjectPrimitive> UCustomizableObject::GetPrimitive
 }
 
 
-bool UCustomizableObject::IsParameterMultidimensional(const FString& InParameterName) const
+void LogDeprecatedRangeFunction(const TCHAR* FunctionName)
 {
-	const int32 ParameterIndex = GetPrivate()->FindParameter(InParameterName);
-	if (ParameterIndex == INDEX_NONE)
+	// Log once per function to avoid spamming when called every frame.
+	static UE::FMutex Mutex;
+	static TSet<FString> LoggedFunctions;
+
+	bool bAlreadyLogged = false;
 	{
-		UE_LOGF(LogMutable, Error, "Tried to access the default value of the nonexistent parameter [%ls] in the CustomizableObject [%ls].", *InParameterName, *GetName());
-		return false;
+		UE::TUniqueLock Lock(Mutex);
+		LoggedFunctions.Add(FunctionName, &bAlreadyLogged);
 	}
 
-	return GetPrivate()->IsParameterMultidimensional(ParameterIndex);
+	if (!bAlreadyLogged)
+	{
+		UE_LOGF(LogMutable, Warning, "[%ls] Ranges are no longer supported, this function does nothing and will be removed.", FunctionName);
+	}
+}
+
+
+bool UCustomizableObject::IsParameterMultidimensional(const FString& InParameterName) const
+{
+	LogDeprecatedRangeFunction(TEXT("UCustomizableObject::IsParameterMultidimensional"));
+
+	return false;
 }
 
 
@@ -1776,19 +1792,6 @@ void UCustomizableObject::Compile(const FCompileParams& Params)
 		Params.Callback.ExecuteIfBound(CallbackParams);
 		Params.CallbackNative.ExecuteIfBound(CallbackParams);
 	}
-}
-
-
-bool UCustomizableObjectPrivate::IsParameterMultidimensional(const int32& InParamIndex) const
-{
-	check(InParamIndex != INDEX_NONE);
-	
-	if (const TSharedPtr<const UE::Mutable::Private::FModel>& Model = GetModel())
-	{
-		return Model->IsParameterMultidimensional(InParamIndex);
-	}
-
-	return false;
 }
 
 
@@ -1812,11 +1815,6 @@ void UCustomizableObjectPrivate::ApplyStateForcedValuesToParameters(FCustomizabl
 		if (const FString* Result = StateData->ForcedParameterValues.Find(IntParameter.ParameterName))
 		{
 			IntParameter.ParameterValueName = *Result;
-
-			for (FString& Range : IntParameter.ParameterRangeValueNames)
-			{
-				Range = *Result;
-			}
 		}
 	}
 
@@ -3147,7 +3145,7 @@ void UCustomizableObjectPrivate::LogMemory()
 		int32 ParametersTotal = Program.Parameters.GetAllocatedSize();
 		for (const UE::Mutable::Private::FParameterDesc& Entry : Program.Parameters)
 		{
-			ParametersTotal += Entry.Ranges.GetAllocatedSize() + Entry.PossibleValues.GetAllocatedSize();
+			ParametersTotal += Entry.PossibleValues.GetAllocatedSize();
 			for (const UE::Mutable::Private::FParameterDesc::FIntValueDesc& ValueDesc : Entry.PossibleValues)
 			{
 				ParametersTotal += ValueDesc.Name.GetAllocatedSize();

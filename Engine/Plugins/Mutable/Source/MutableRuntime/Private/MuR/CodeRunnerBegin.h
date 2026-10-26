@@ -18,33 +18,29 @@ namespace UE::Mutable::Private
 
 	struct FScheduledOpInline
 	{
-		explicit FScheduledOpInline(FOperation::ADDRESS InAt = 0, const uint16 InStage = 0, const uint16 InExecutionIndex = 0, bool bInEvaluate = true) :
+		explicit FScheduledOpInline(FOperation::ADDRESS InAt = 0, const uint16 InStage = 0, bool bInEvaluate = true) :
 			At(InAt),
 			Stage(InStage),
-			bEvaluate(bInEvaluate),
-			ExecutionIndex(InExecutionIndex)
+			bEvaluate(bInEvaluate)
 		{
 		}
 
 		explicit FScheduledOpInline(FOperation::ADDRESS InAt, const FScheduledOpInline& InOpTemplate) :
 			At(InAt),
-			bEvaluate(InOpTemplate.bEvaluate),
-			ExecutionIndex(InOpTemplate.ExecutionIndex)
+			bEvaluate(InOpTemplate.bEvaluate)
 		{
 		}
 		
 		explicit FScheduledOpInline(FOperation::ADDRESS InAt, const FScheduledOpInline& InOpTemplate, bool bInEvaluate) :
 			At(InAt),
-			bEvaluate(bInEvaluate),
-			ExecutionIndex(InOpTemplate.ExecutionIndex)
+			bEvaluate(bInEvaluate)
 		{
 		}
 		
 		FScheduledOpInline(const FScheduledOpInline& InOpTemplate, uint16 InStage) :
 			At(InOpTemplate.At),
          	Stage(InStage),
-			bEvaluate(InOpTemplate.bEvaluate),
-			ExecutionIndex(InOpTemplate.ExecutionIndex)
+			bEvaluate(InOpTemplate.bEvaluate)
 		{
 		}
 
@@ -53,7 +49,6 @@ namespace UE::Mutable::Private
 		FOperation::ADDRESS At = 0;
 		uint8 Stage = 0;
 		uint8 bEvaluate = 0;
-		uint16 ExecutionIndex = 0;
 		FOperation::ADDRESS CustomState = 0;
 	};
 
@@ -71,11 +66,9 @@ namespace UE::Mutable::Private
 		FCacheAddressInline(const FScheduledOpInline& Item)
 		{
 			At = Item.At;
-			ExecutionIndex = Item.ExecutionIndex;
 		}
 		
 		FOperation::ADDRESS At = 0;
-		uint16 ExecutionIndex = 0;
 
 		bool operator==(const FCacheAddressInline&) const = default;
 	};

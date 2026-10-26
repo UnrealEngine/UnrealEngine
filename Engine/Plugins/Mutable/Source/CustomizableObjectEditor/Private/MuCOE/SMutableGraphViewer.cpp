@@ -21,7 +21,6 @@
 #include "MuT/NodeImageLayer.h"
 #include "MuT/NodeImageLayerColor.h"
 #include "MuT/NodeImageMipmap.h"
-#include "MuT/NodeImageMultiLayer.h"
 #include "MuT/NodeImagePlainColor.h"
 #include "MuT/NodeImageProject.h"
 #include "MuT/NodeImageResize.h"
@@ -162,7 +161,6 @@ static const char* MutableNodeNames[] =
 	"ImageConditional",
 	"ImageFormat",
 	"ImageConform",
-	"ImageMultiLayer",
 	"ImageInvert",
 	"ImageVariation",
 	"ImageNormalComposite",
@@ -217,9 +215,6 @@ static const char* MutableNodeNames[] =
 	"ProjectorParameter",
 	"ProjectorConditional",
 	"ProjectorSwitch",
-
-	"Range",
-	"RangeFromScalar",
 
 	"Layout",
 
@@ -671,11 +666,7 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 	
 	else if (ParentNodeType == UE::Mutable::Private::NodeSkeletalMeshObjectParameter::GetStaticType())
 	{
-		UE::Mutable::Private::NodeSkeletalMeshObjectParameter* SkeletalMeshVar = StaticCast<UE::Mutable::Private::NodeSkeletalMeshObjectParameter*>(ParentNode);
-		for (int32 RangeIndex = 0; RangeIndex < SkeletalMeshVar->Ranges.Num(); RangeIndex++)
-		{
-			AddChildFunc(SkeletalMeshVar->Ranges[RangeIndex].get(), FString::Printf(TEXT("RANGE [%d]"), RangeIndex));
-		}
+		// Nothing to show
 	}
 	
 	else if (ParentNodeType == UE::Mutable::Private::NodeSkeletalMeshObjectReference::GetStaticType())
@@ -984,11 +975,7 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 
 	else if (ParentNodeType == UE::Mutable::Private::NodeScalarEnumParameter::GetStaticType())
 	{
-		UE::Mutable::Private::NodeScalarEnumParameter* ScalarEnumParameterVar = StaticCast<UE::Mutable::Private::NodeScalarEnumParameter*>(ParentNode);
-		for (int32 RangeIndex = 0; RangeIndex < ScalarEnumParameterVar->Ranges.Num(); RangeIndex++)
-		{
-			AddChildFunc(ScalarEnumParameterVar->Ranges[RangeIndex].get(), FString::Printf(TEXT("RANGE [%d]"), RangeIndex));
-		}
+		// Nothing to show
 	}
 
 	else if (ParentNodeType == UE::Mutable::Private::NodeMeshFragment::GetStaticType())
@@ -1022,20 +1009,12 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 
 	else if (ParentNodeType == UE::Mutable::Private::NodeScalarParameter::GetStaticType())
 	{
-		UE::Mutable::Private::NodeScalarParameter* ScalarParameterVar = StaticCast<UE::Mutable::Private::NodeScalarParameter*>(ParentNode);
-		for (int32 RangeIndex = 0; RangeIndex < ScalarParameterVar->Ranges.Num(); RangeIndex++)
-		{
-			AddChildFunc(ScalarParameterVar->Ranges[RangeIndex].get(), FString::Printf(TEXT("RANGE [%d]"), RangeIndex));
-		}
+		// Nothing to show
 	}
 
 	else if (ParentNodeType == UE::Mutable::Private::NodeColorParameter::GetStaticType())
 	{
-		UE::Mutable::Private::NodeColorParameter* ColorParameterVar = StaticCast<UE::Mutable::Private::NodeColorParameter*>(ParentNode);
-		for (int32 RangeIndex = 0; RangeIndex < ColorParameterVar->Ranges.Num(); RangeIndex++)
-		{
-			AddChildFunc(ColorParameterVar->Ranges[RangeIndex].get(), FString::Printf(TEXT("RANGE [%d]"), RangeIndex));
-		}
+		// Nothing to show
 	}
 
 	else if (ParentNodeType == UE::Mutable::Private::NodeColorConstant::GetStaticType())
@@ -1051,12 +1030,7 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 
 	else if (ParentNodeType == UE::Mutable::Private::NodeMatrixParameter::GetStaticType())
 	{
-		const UE::Mutable::Private::NodeMatrixParameter* NodeMatrix = StaticCast<UE::Mutable::Private::NodeMatrixParameter*>(ParentNode);
-			
-		for (int32 RangeIndex = 0; RangeIndex < NodeMatrix->Ranges.Num(); RangeIndex++)
-		{
-			AddChildFunc(NodeMatrix->Ranges[RangeIndex].get(), FString::Printf(TEXT("RANGE [%d]"), RangeIndex));
-		}
+		// Nothing to show
 	}
 	
 	else if (ParentNodeType == UE::Mutable::Private::NodeMatrixConstant::GetStaticType())
@@ -1097,11 +1071,7 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 	
 	else if (ParentNodeType == UE::Mutable::Private::NodeProjectorParameter::GetStaticType())
 	{
-		UE::Mutable::Private::NodeProjectorParameter* ProjectorParameterVar = StaticCast<UE::Mutable::Private::NodeProjectorParameter*>(ParentNode);
-		for (int32 RangeIndex = 0; RangeIndex < ProjectorParameterVar->Ranges.Num(); RangeIndex++)
-		{
-			AddChildFunc(ProjectorParameterVar->Ranges[RangeIndex].get(), FString::Printf(TEXT("RANGE [%d]"), RangeIndex));
-		}
+		// Nothing to show
 	}
 
 	else if (ParentNodeType == UE::Mutable::Private::NodeProjectorConstant::GetStaticType())
@@ -1152,15 +1122,6 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		AddChildFunc(ImageInvertVar->Base.get(), TEXT("BASE"));
 	}
 
-	else if (ParentNodeType == UE::Mutable::Private::NodeImageMultiLayer::GetStaticType())
-	{
-		UE::Mutable::Private::NodeImageMultiLayer* ImageMultilayerVar = StaticCast<UE::Mutable::Private::NodeImageMultiLayer*>(ParentNode);
-		AddChildFunc(ImageMultilayerVar->Base.get(), FString::Printf(TEXT("BASE")));
-		AddChildFunc(ImageMultilayerVar->Mask.get(), FString::Printf(TEXT("MASK")));
-		AddChildFunc(ImageMultilayerVar->Blended.get(), FString::Printf(TEXT("BLEND")));
-		AddChildFunc(ImageMultilayerVar->Range.get(), FString::Printf(TEXT("RANGE")));
-	}
-	
 	else if (ParentNodeType == UE::Mutable::Private::NodeImageConform::GetStaticType())
 	{
 		UE::Mutable::Private::NodeImageConform* ImageConform = StaticCast<UE::Mutable::Private::NodeImageConform*>(ParentNode);
@@ -1254,11 +1215,7 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 
 	else if (ParentNodeType == UE::Mutable::Private::NodeMaterialObjectParameter::GetStaticType())
 	{
-		const UE::Mutable::Private::NodeMaterialObjectParameter* NodeMaterialObjectParameter = StaticCast<UE::Mutable::Private::NodeMaterialObjectParameter*>(ParentNode);
-		for (int32 RangeIndex = 0; RangeIndex < NodeMaterialObjectParameter->Ranges.Num(); RangeIndex++)
-		{
-			AddChildFunc(NodeMaterialObjectParameter->Ranges[RangeIndex].get(), FString::Printf(TEXT("RANGE [%d]"), RangeIndex));
-		}
+		// Nothing to show
 	}
 
 	else if (ParentNodeType == UE::Mutable::Private::NodeMaterialObjectReference::GetStaticType())
@@ -1320,11 +1277,7 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 	
 	else if (ParentNodeType == UE::Mutable::Private::NodeBoolParameter::GetStaticType())
 	{
-		const UE::Mutable::Private::NodeBoolParameter* NodeBoolParameter = StaticCast<UE::Mutable::Private::NodeBoolParameter*>(ParentNode);
-		for (int32 RangeIndex = 0; RangeIndex < NodeBoolParameter->Ranges.Num(); RangeIndex++)
-		{
-			AddChildFunc(NodeBoolParameter->Ranges[RangeIndex].get(), FString::Printf(TEXT("RANGE [%d]"), RangeIndex));
-		}
+		// Nothing to show
 	}
 	
 	else if (ParentNodeType == UE::Mutable::Private::NodeBoolAnd::GetStaticType())
@@ -1360,11 +1313,7 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 	
 	else if (ParentNodeType == UE::Mutable::Private::NodeImageObjectParameter::GetStaticType())
 	{
-		const UE::Mutable::Private::NodeImageObjectParameter* NodeImageObjectParameter = StaticCast<UE::Mutable::Private::NodeImageObjectParameter*>(ParentNode);
-		for (int32 RangeIndex = 0; RangeIndex < NodeImageObjectParameter->Ranges.Num(); RangeIndex++)
-		{
-			AddChildFunc(NodeImageObjectParameter->Ranges[RangeIndex].get(), FString::Printf(TEXT("RANGE [%d]"), RangeIndex));
-		}
+		// Nothing to show
 	}
 	
 	else if (ParentNodeType == UE::Mutable::Private::NodeMeshExternal::GetStaticType())

@@ -23,7 +23,6 @@ namespace  UE::Mutable::Private
 {
 	class FModel;
 	class FParameters;
-	class FRangeIndex;
 	class FAnimClass;
 
     /** Code execution of the mutable virtual machine. */
@@ -36,7 +35,7 @@ namespace  UE::Mutable::Private
 		/**
 		 * Creates a runner that computes all Roots in a single run. Each root gets one hit, the caller must load it or
 		 * release the hit once the run has finished, see StartRun.
-		 * Roots must be unique and have ExecutionIndex 0. An ImageDesc run takes a single root, the image desc
+		 * Roots must be unique. An ImageDesc run takes a single root, the image desc
 		 * intermediate results are not tracked per root.
 		 */
 		[[nodiscard]] static TSharedRef<CodeRunner> Create(
@@ -82,13 +81,6 @@ namespace  UE::Mutable::Private
 
 				struct
 				{
-					int32 Iterations;
-					EImageFormat OriginalBaseFormat;
-					bool bBlendOnlyOneMip;
-				} MultiLayer;
-
-				struct
-				{
 					uint8 Mip;
 					float MipValue;
 				} RasterMesh;
@@ -122,7 +114,6 @@ namespace  UE::Mutable::Private
 		// Assertion to know when FScheduledOpData size changes. It is ok to modifiy if needed. 
 		static_assert(sizeof(FScheduledOpData) == 4*4+sizeof(TManagedPtr<FResource>), "FScheduledOpData size changed.");
     	
-        TSharedPtr<FRangeIndex> BuildCurrentOpRangeIndex( const FScheduledOp&, int32 ParameterIndex);
 
         void RunCode( const FScheduledOp&);
 
@@ -705,7 +696,6 @@ namespace  UE::Mutable::Private
 	extern FImageOperator MakeImageOperator(CodeRunner* Runner);
 
 	
-	TSharedPtr<FRangeIndex> BuildCurrentOpRangeIndex(const FScheduledOp& Item, const FParameters& Params, const FModel& InModel, FProgramCache& ProgramCache, int32 ParameterIndex);
 }
 
 #if MUTABLE_DEBUG_CODERUNNER_TASK_SCHEDULE_CALLSTACK

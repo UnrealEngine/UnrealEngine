@@ -88,7 +88,6 @@ private:
 
 	// Function to determine if a parameter widget should be generated
 	bool IsVisible(int32 ParamIndexInObject);
-	bool IsMultidimensionalProjector(int32 ParamIndexInObject);
 
 	// @return true if the parameter doesn't match the current filter.
 	bool IsIntParameterFilteredOut(const UCustomizableObject& CustomizableObject, const FString& ParamName, const FString& ParamOption) const;
@@ -105,11 +104,11 @@ private:
 	
 	// Float FParameters Functions
 	TSharedRef<SWidget> GenerateFloatWidget(const UCustomizableObject& CustomizableObject, const FString& ParamName);
-	float GetFloatParameterValue(const FString ParamName, int32 RangeIndex) const;
-	void OnFloatParameterChanged(float Value, const FString ParamName, int32 RangeIndex);
-	void OnFloatParameterSliderBegin(const FString ParamName, int32 RangeIndex);
-	void OnFloatParameterSliderEnd(const FString ParamName, int32 RangeIndex);
-	void OnFloatParameterCommited(float Value, ETextCommit::Type Type, const FString ParamName, int32 RangeIndex);	// Needed to have undo/redo
+	float GetFloatParameterValue(const FString ParamName) const;
+	void OnFloatParameterChanged(float Value, const FString ParamName);
+	void OnFloatParameterSliderBegin(const FString ParamName);
+	void OnFloatParameterSliderEnd(const FString ParamName);
+	void OnFloatParameterCommited(float Value, ETextCommit::Type Type, const FString ParamName);	// Needed to have undo/redo
 
 	// Texture FParameters Functions
 	void OnTextureParameterSelected(const FAssetData& AssetData, const FString ParamName);
@@ -153,15 +152,11 @@ private:
 
 	// Projector FParameters Functions
 	TSharedRef<SWidget> GenerateSimpleProjector(const FString& ParamName);
-	TSharedRef<SWidget> GenerateMultidimensionalProjector(const UCustomizableObject& CustomizableObject, const FString& ParamName, const int32 ParamIndexInObject);
 	TSharedPtr<ICustomizableObjectInstanceEditor> GetEditorChecked() const;
-	FReply OnProjectorSelectChanged(const FString ParamName, const int32 RangeIndex) const;
-	FReply OnProjectorCopyTransform(const FString ParamName, const int32 RangeIndex) const;
-	FReply OnProjectorPasteTransform(const FString ParamName, const int32 RangeIndex);
-	FReply OnProjectorResetTransform(const FString ParamName, const int32 RangeIndex);
-	FReply OnProjectorLayerAdded(const FString ParamName);
-	FReply OnProjectorLayerRemoved(const FString ParamName, const int32 RangeIndex);
-	void OnProjectorTextureParameterComboBoxChanged(TSharedPtr<FString> Selection, ESelectInfo::Type SelectInfo, const FString ParamName, int32 RangeIndex);
+	FReply OnProjectorSelectChanged(const FString ParamName) const;
+	FReply OnProjectorCopyTransform(const FString ParamName) const;
+	FReply OnProjectorPasteTransform(const FString ParamName);
+	FReply OnProjectorResetTransform(const FString ParamName);
 	TSharedRef<SWidget> MakeTextureComboEntryWidget(TSharedPtr<FString> InItem) const;
 	TSharedRef<SWidget> OnGenerateWidgetProjectorParameter(TSharedPtr<FString> InItem) const;
 

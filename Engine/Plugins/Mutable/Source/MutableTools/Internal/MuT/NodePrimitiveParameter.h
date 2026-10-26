@@ -4,7 +4,6 @@
 
 #include "MuR/PrimitiveExpr.h"
 #include "MuT/NodePrimitive.h"
-#include "MuT/NodeRange.h"
 
 #define UE_API MUTABLETOOLS_API
 
@@ -19,8 +18,6 @@ namespace UE::Mutable::Private
 
 		FString Name;
 		FString Uid;
-
-		TArray<Ptr<NodeRange>> Ranges;
 
 		// Node interface
 		const FNodeType* GetType() const override { return &StaticType; }

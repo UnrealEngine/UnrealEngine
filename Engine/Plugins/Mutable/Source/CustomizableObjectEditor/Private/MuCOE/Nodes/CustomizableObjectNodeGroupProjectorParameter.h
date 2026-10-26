@@ -87,6 +87,7 @@ public:
 
 	// UCustomizableObjectNode interface.
 	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
+	UE_API virtual bool IsDeprecated() const override;
 
 	// CustomizableObjectNodeParameter interface
 	UE_API virtual FName GetCategory() const override;

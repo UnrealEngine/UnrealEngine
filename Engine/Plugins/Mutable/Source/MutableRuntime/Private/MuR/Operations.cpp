@@ -381,16 +381,6 @@ namespace UE::Mutable::Private
             break;
         }
 
-        case EOpType::IM_MULTILAYER:
-        {
-			FOperation::ImageMultiLayerArgs args = program.GetOpArgs<FOperation::ImageMultiLayerArgs>(at);
-            f(args.rangeSize );
-            f(args.base );
-            f(args.mask );
-            f(args.blended );
-            break;
-        }
-
 		case EOpType::IM_NORMALCOMPOSITE:
 		{
 			FOperation::ImageNormalCompositeArgs args = program.GetOpArgs<FOperation::ImageNormalCompositeArgs>(at);

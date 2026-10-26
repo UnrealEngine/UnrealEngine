@@ -10,7 +10,6 @@
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceFloat.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceSurface.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceLayout.h"
-#include "MuCOE/GenerateMutableSource/GenerateMutableSourceGroupProjector.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceTransform.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/MutableUtils.h"
@@ -318,32 +317,19 @@ namespace UE::Mutable::Private
 				const int32 MaterialParameterLayerIndex = Node.GetParameterLayerIndex(EMaterialParameterType::Texture, ImageIndex);
 				check(MaterialParameterLayerIndex <= MAX_int8);
 
-				if (!ImageNode) // If
+				const FNodeMaterialParameterId ImageId = Node.GetParameterId(EMaterialParameterType::Texture, ImageIndex);
+
+				if (Node.UsesImage(ImageId))
 				{
-					bool bIsGroupProjectorImage = false;
-					UTexture2D* GroupProjectionReferenceTexture = nullptr;
+					// TODO
+					//check(ParentMaterialNode->IsImageMutableMode(ImageIndex)); // Ensured at graph time. If it fails, something is wrong.
 
-					ImageNode = GenerateMutableSourceGroupProjector(LOD, ImageIndex, AddMeshNode, GenerationContext,
-						nullptr, &Node, bIsGroupProjectorImage,
-						GroupProjectionReferenceTexture);
-				}
-
-				if (!ImageNode) // Else if
-				{
-					const FNodeMaterialParameterId ImageId = Node.GetParameterId(EMaterialParameterType::Texture, ImageIndex);
-
-					if (Node.UsesImage(ImageId))
+					if (const UEdGraphPin* ConnectedPin = FollowInputPin(*Node.GetUsedImagePin(ImageId)))
 					{
-						// TODO
-						//check(ParentMaterialNode->IsImageMutableMode(ImageIndex)); // Ensured at graph time. If it fails, something is wrong.
+						// ReferenceTextureSize is used to limit the size of textures contributing to the final image.
+						const int32 ReferenceTextureSize = 0; // TODO GetBaseTextureSize(GenerationContext, TypedNodeExt, ImageIndex);
 
-						if (const UEdGraphPin* ConnectedPin = FollowInputPin(*Node.GetUsedImagePin(ImageId)))
-						{
-							// ReferenceTextureSize is used to limit the size of textures contributing to the final image.
-							const int32 ReferenceTextureSize = 0; // TODO GetBaseTextureSize(GenerationContext, TypedNodeExt, ImageIndex);
-
-							ImageNode = GenerateMutableSourceImage(ConnectedPin, GenerationContext, ReferenceTextureSize);
-						}
+						ImageNode = GenerateMutableSourceImage(ConnectedPin, GenerationContext, ReferenceTextureSize);
 					}
 				}
 

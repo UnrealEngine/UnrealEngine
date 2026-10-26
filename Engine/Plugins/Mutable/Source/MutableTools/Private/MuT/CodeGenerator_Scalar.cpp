@@ -24,7 +24,6 @@
 #include "MuT/ErrorLog.h"
 #include "MuT/NodeImage.h"
 #include "MuT/NodeMeshTable.h"
-#include "MuT/NodeRange.h"
 #include "MuT/NodeScalar.h"
 #include "MuT/NodeScalarArithmeticOperation.h"
 #include "MuT/NodeScalarConstant.h"
@@ -166,17 +165,6 @@ namespace UE::Mutable::Private
 			}
 		}
 
-		if (!Found)
-		{
-			// Generate the code for the ranges
-			for (int32 a = 0; a < Node->Ranges.Num(); ++a)
-			{
-				FRangeGenerationResult rangeResult;
-				GenerateRange(rangeResult, Options, Node->Ranges[a]);
-				op->Ranges.Emplace(op.get(), rangeResult.sizeOp, rangeResult.rangeName, rangeResult.rangeUID);
-			}
-		}
-
 		result.op = op;
 	}
 
@@ -217,17 +205,6 @@ namespace UE::Mutable::Private
 			else
 			{
 				op = *Found;
-			}
-		}
-
-		if (!Found)
-		{
-			// Generate the code for the ranges
-			for (int32 RangeIndex = 0; RangeIndex < Node->Ranges.Num(); ++RangeIndex)
-			{
-				FRangeGenerationResult RangeResult;
-				GenerateRange(RangeResult, Options, Node->Ranges[RangeIndex]);
-				op->Ranges.Emplace(op.get(), RangeResult.sizeOp, RangeResult.rangeName, RangeResult.rangeUID);
 			}
 		}
 

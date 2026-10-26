@@ -36,14 +36,8 @@ class UCustomizableObjectExtension;
 class UModelResources;
 
 
-// Log texts
-extern const FString MULTILAYER_PROJECTOR_PARAMETERS_INVALID;
-
-	
 // FParameters encoding
 CUSTOMIZABLEOBJECT_API extern const FString NUM_LAYERS_PARAMETER_POSTFIX;
-CUSTOMIZABLEOBJECT_API extern const FString OPACITY_PARAMETER_POSTFIX;
-CUSTOMIZABLEOBJECT_API extern const FString IMAGE_PARAMETER_POSTFIX;
 CUSTOMIZABLEOBJECT_API extern const FString POSE_PARAMETER_POSTFIX;
 
 

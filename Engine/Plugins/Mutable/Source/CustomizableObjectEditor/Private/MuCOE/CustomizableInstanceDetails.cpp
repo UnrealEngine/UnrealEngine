@@ -577,33 +577,11 @@ bool FCustomizableInstanceDetails::GenerateParametersView(IDetailCategoryBuilder
 				IDetailGroup* CurrentSection = GenerateParameterSection(DetailsCategory, *CustomizableObject, ParamInfo.ParamName);
 				check(CurrentSection);
 
-				if (!IsMultidimensionalProjector(ParamInfo.ParamIndexInObject))
-				{
-					GenerateWidgetRow(CurrentSection->AddWidgetRow(), *CustomizableObject, ParamInfo.ParamName, ParamInfo.ParamIndexInObject);
-				}
-				else
-				{
-					IDetailGroup* ProjectorGroup = &CurrentSection->AddGroup(FName(*ParamInfo.ParamName), FText::GetEmpty());
-
-					// Call Order between the following lines maters.
-					ParentsGroups.Add(ParamInfo.ParamName, ProjectorGroup);
-					GenerateWidgetRow(ProjectorGroup->HeaderRow(), *CustomizableObject, ParamInfo.ParamName, ParamInfo.ParamIndexInObject);
-				}
+				GenerateWidgetRow(CurrentSection->AddWidgetRow(), *CustomizableObject, ParamInfo.ParamName, ParamInfo.ParamIndexInObject);
 			}
 			else
 			{
-				if (!IsMultidimensionalProjector(ParamInfo.ParamIndexInObject))
-				{
-					GenerateWidgetRow(DetailsCategory.AddCustomRow(FText::FromString(ParamInfo.ParamName)), *CustomizableObject, ParamInfo.ParamName, ParamInfo.ParamIndexInObject);
-				}
-				else
-				{
-					IDetailGroup* ProjectorGroup = &DetailsCategory.AddGroup(FName(*ParamInfo.ParamName), FText::GetEmpty());
-
-					// Call Order between the following lines maters.
-					ParentsGroups.Add(ParamInfo.ParamName, ProjectorGroup);
-					GenerateWidgetRow(ProjectorGroup->HeaderRow(), *CustomizableObject, ParamInfo.ParamName, ParamInfo.ParamIndexInObject);
-				}
+				GenerateWidgetRow(DetailsCategory.AddCustomRow(FText::FromString(ParamInfo.ParamName)), *CustomizableObject, ParamInfo.ParamName, ParamInfo.ParamIndexInObject);
 			}
 		}
 	}
@@ -667,7 +645,7 @@ void FCustomizableInstanceDetails::RecursivelyAddParamAndChildren(const UCustomi
 			IDetailGroup* CurrentSection = GenerateParameterSection(DetailsCategory, CustomizableObject, ParamName);
 			check(CurrentSection);
 
-			if (Children.Num() == 0 && !IsMultidimensionalProjector(ParamIndexInObject) && !IsInstancedStructParameter(ParamIndexInObject))
+			if (Children.Num() == 0 && !IsInstancedStructParameter(ParamIndexInObject))
 			{
 				GenerateWidgetRow(CurrentSection->AddWidgetRow(), CustomizableObject, ParamName, ParamIndexInObject);
 			}
@@ -683,7 +661,7 @@ void FCustomizableInstanceDetails::RecursivelyAddParamAndChildren(const UCustomi
 		}
 		else
 		{
-			if (Children.Num() == 0 && !IsMultidimensionalProjector(ParamIndexInObject) && !IsInstancedStructParameter(ParamIndexInObject))
+			if (Children.Num() == 0 && !IsInstancedStructParameter(ParamIndexInObject))
 			{
 				GenerateWidgetRow(DetailsCategory.AddCustomRow(FText::FromString(ParamName)), CustomizableObject, ParamName, ParamIndexInObject);
 			}
@@ -702,7 +680,7 @@ void FCustomizableInstanceDetails::RecursivelyAddParamAndChildren(const UCustomi
 	{
 		IDetailGroup* ParentGroup = *ParentsGroups.Find(ParentName);
 
-		if (Children.Num() == 0 && !IsMultidimensionalProjector(ParamIndexInObject) && !IsInstancedStructParameter(ParamIndexInObject))
+		if (Children.Num() == 0 && !IsInstancedStructParameter(ParamIndexInObject))
 		{
 			GenerateWidgetRow(ParentGroup->AddWidgetRow(), CustomizableObject, ParamName, ParamIndexInObject);
 		}
@@ -747,16 +725,6 @@ bool FCustomizableInstanceDetails::IsVisible(int32 ParamIndexInObject)
 	const FString& ParamName = CustomizableObject->GetParameterName(ParamIndexInObject);
 	FMutableParamUIMetadata UIMetadata = CustomizableObject->GetParameterUIMetadata(ParamName);
 	const FString* ParentName = UIMetadata.ExtraInformation.Find(FString("__ParentParamName"));
-
-	const bool bIsAProjectorParam = ParamName.EndsWith(NUM_LAYERS_PARAMETER_POSTFIX)
-		|| (ParamName.EndsWith(IMAGE_PARAMETER_POSTFIX) && CustomizableObject->GetPrivate()->IsParameterMultidimensional(ParamIndexInObject))
-		|| (ParamName.EndsWith(OPACITY_PARAMETER_POSTFIX) && CustomizableObject->GetPrivate()->IsParameterMultidimensional(ParamIndexInObject))
-		|| (ParamName.EndsWith(POSE_PARAMETER_POSTFIX));
-
-	if (bIsAProjectorParam)
-	{
-		return false;
-	}
 
 	if (ParentName)
 	{
@@ -811,14 +779,6 @@ bool FCustomizableInstanceDetails::IsIntParameterFilteredOut(const UCustomizable
 	}
 }
 
-
-
-bool FCustomizableInstanceDetails::IsMultidimensionalProjector(int32 ParamIndexInObject)
-{
-	const UCustomizableObject* CustomizableObject = CustomInstance->GetCustomizableObject();
-
-	return CustomizableObject->GetPrivate()->GetParameterType(ParamIndexInObject) == EMutableParameterType::Projector && CustomInstance->GetCustomizableObject()->GetPrivate()->IsParameterMultidimensional(ParamIndexInObject);
-}
 
 
 bool FCustomizableInstanceDetails::IsInstancedStructParameter(int32 ParamIndexInObject) const
@@ -1160,16 +1120,7 @@ TSharedRef<SWidget> FCustomizableInstanceDetails::GenerateParameterWidget(const 
 		}
 		case EMutableParameterType::Projector:
 		{
-			bool bIsParamMultidimensional = CustomInstance->GetCustomizableObject()->GetPrivate()->IsParameterMultidimensional(ParamIndexInObject);
-
-			if (!bIsParamMultidimensional)
-			{
-				return GenerateSimpleProjector(ParamName);
-			}
-			else 
-			{
-				return GenerateMultidimensionalProjector(CustomizableObject, ParamName, ParamIndexInObject);
-			}
+			return GenerateSimpleProjector(ParamName);
 		}
 		case EMutableParameterType::Int:
 		{
@@ -1189,12 +1140,6 @@ TSharedRef<SWidget> FCustomizableInstanceDetails::GenerateParameterWidget(const 
 
 TSharedRef<SWidget> FCustomizableInstanceDetails::GenerateIntWidget(const UCustomizableObject& CustomizableObject, const FString& ParamName, const int32 ParamIndexInObject)
 {
-	const bool bMultidimensional = CustomInstance->GetCustomizableObject()->GetPrivate()->IsParameterMultidimensional(ParamIndexInObject);
-	if (bMultidimensional)
-	{
-		return SNew(STextBlock).Text(LOCTEXT("MultidimensionalINTParameter_Text", "Multidimensional INT Parameter not supported"));
-	}
-
 	const int32 NumValues = CustomizableObject.GetPrivate()->GetEnumParameterNumValues(ParamIndexInObject);
 	if (!NumValues)
 	{
@@ -1374,12 +1319,12 @@ TSharedRef<SWidget> FCustomizableInstanceDetails::GenerateFloatWidget(const UCus
 			+ SOverlay::Slot()
 			[
 				SNew(SSlider)
-				.Value(this, &FCustomizableInstanceDetails::GetFloatParameterValue, ParamName, -1)
+				.Value(this, &FCustomizableInstanceDetails::GetFloatParameterValue, ParamName)
 				.MinValue(UIMetadata.MinimumValue)
 				.MaxValue(UIMetadata.MaximumValue)
-				.OnValueChanged(this, &FCustomizableInstanceDetails::OnFloatParameterChanged, ParamName, -1)
-				.OnMouseCaptureBegin(this, &FCustomizableInstanceDetails::OnFloatParameterSliderBegin, ParamName, -1)
-				.OnMouseCaptureEnd(this, &FCustomizableInstanceDetails::OnFloatParameterSliderEnd, ParamName, -1)
+				.OnValueChanged(this, &FCustomizableInstanceDetails::OnFloatParameterChanged, ParamName)
+				.OnMouseCaptureBegin(this, &FCustomizableInstanceDetails::OnFloatParameterSliderBegin, ParamName)
+				.OnMouseCaptureEnd(this, &FCustomizableInstanceDetails::OnFloatParameterSliderEnd, ParamName)
 				.Style(&FAppStyle::Get().GetWidgetStyle<FSliderStyle>("ColorPicker.Slider"))
 				.IndentHandle(false)
 				.SliderBarColor(FLinearColor::Transparent)
@@ -1388,16 +1333,16 @@ TSharedRef<SWidget> FCustomizableInstanceDetails::GenerateFloatWidget(const UCus
 	}
 
 	return SNew(SSpinBox<float>)
-		.Value(this, &FCustomizableInstanceDetails::GetFloatParameterValue, ParamName, -1)
+		.Value(this, &FCustomizableInstanceDetails::GetFloatParameterValue, ParamName)
 		.MinValue(UIMetadata.MinimumValue)
 		.MaxValue(UIMetadata.MaximumValue)
-		.OnValueChanged(this, &FCustomizableInstanceDetails::OnFloatParameterChanged, ParamName, -1)
-		.OnValueCommitted(this, &FCustomizableInstanceDetails::OnFloatParameterCommited, ParamName, -1)
-		.OnBeginSliderMovement(this, &FCustomizableInstanceDetails::OnFloatParameterSliderBegin, ParamName, -1);
+		.OnValueChanged(this, &FCustomizableInstanceDetails::OnFloatParameterChanged, ParamName)
+		.OnValueCommitted(this, &FCustomizableInstanceDetails::OnFloatParameterCommited, ParamName)
+		.OnBeginSliderMovement(this, &FCustomizableInstanceDetails::OnFloatParameterSliderBegin, ParamName);
 }
 
 
-float FCustomizableInstanceDetails::GetFloatParameterValue(FString ParamName, int32 RangeIndex) const
+float FCustomizableInstanceDetails::GetFloatParameterValue(FString ParamName) const
 {
 	if (CustomInstance->GetCustomizableObject()->GetPrivate()->IsLocked()) // TODO Move, if necessary, to GetFloatParameterSelectedOption. UE-224815
 	{
@@ -1405,55 +1350,42 @@ float FCustomizableInstanceDetails::GetFloatParameterValue(FString ParamName, in
 		return -1.f;
 	}
 
-	if (RangeIndex == INDEX_NONE)
-	{
-		return CustomInstance->GetFloatParameterSelectedOption(ParamName, RangeIndex);
-	}
-	else //multidimensional
-	{
-		// We may have deleted a range but the Instance has not been updated yet
-		if (CustomInstance->GetFloatValueRange(ParamName) > RangeIndex)
-		{
-			return CustomInstance->GetFloatParameterSelectedOption(ParamName, RangeIndex);
-		}
-	}
-
-	return 0;
+	return CustomInstance->GetFloatParameterSelectedOption(ParamName);
 }
 
 
-void FCustomizableInstanceDetails::OnFloatParameterChanged(float Value, FString ParamName, int32 RangeIndex)
+void FCustomizableInstanceDetails::OnFloatParameterChanged(float Value, FString ParamName)
 {
-	float OldValue = CustomInstance->GetFloatParameterSelectedOption(ParamName, RangeIndex);
+	float OldValue = CustomInstance->GetFloatParameterSelectedOption(ParamName);
 
 	if (OldValue != Value)
 	{
-		CustomInstance->SetFloatParameterSelectedOption(ParamName, Value, RangeIndex);
+		CustomInstance->SetFloatParameterSelectedOption(ParamName, Value);
 		UpdateInstance();
 	}
 }
 
 
-void FCustomizableInstanceDetails::OnFloatParameterSliderBegin(const FString ParamName, int32 RangeIndex)
+void FCustomizableInstanceDetails::OnFloatParameterSliderBegin(const FString ParamName)
 {
 	bUpdatingSlider = true;
-	SliderStartValue = CustomInstance->GetFloatParameterSelectedOption(ParamName, RangeIndex);
+	SliderStartValue = CustomInstance->GetFloatParameterSelectedOption(ParamName);
 }
 
 
-void FCustomizableInstanceDetails::OnFloatParameterSliderEnd(const FString ParamName, int32 RangeIndex)
+void FCustomizableInstanceDetails::OnFloatParameterSliderEnd(const FString ParamName)
 {
-	float Value = CustomInstance->GetFloatParameterSelectedOption(ParamName, RangeIndex);
+	float Value = CustomInstance->GetFloatParameterSelectedOption(ParamName);
 	
 	if (bUpdatingSlider)
 	{
-		CustomInstance->SetFloatParameterSelectedOption(ParamName, SliderStartValue, RangeIndex); // To be able to undo before the slide movement, before doing the transaction set the value to that original slider position.
+		CustomInstance->SetFloatParameterSelectedOption(ParamName, SliderStartValue); // To be able to undo before the slide movement, before doing the transaction set the value to that original slider position.
 	}
 	
 	{
 		FScopedTransaction LocalTransaction(FText::Format(LOCTEXT("OnFloatParameterCommited", "Set Float Parameter: {0}"), FText::FromString(ParamName)));
 		CustomInstance->Modify();
-		CustomInstance->SetFloatParameterSelectedOption(ParamName, Value, RangeIndex);
+		CustomInstance->SetFloatParameterSelectedOption(ParamName, Value);
 	}
 
 	UpdateInstance();
@@ -1462,21 +1394,21 @@ void FCustomizableInstanceDetails::OnFloatParameterSliderEnd(const FString Param
 }
 
 
-void FCustomizableInstanceDetails::OnFloatParameterCommited(float Value, ETextCommit::Type Type, const FString ParamName, int32 RangeIndex)
+void FCustomizableInstanceDetails::OnFloatParameterCommited(float Value, ETextCommit::Type Type, const FString ParamName)
 {
-	float OldValue = CustomInstance->GetFloatParameterSelectedOption(ParamName, RangeIndex);
+	float OldValue = CustomInstance->GetFloatParameterSelectedOption(ParamName);
 
 	if (OldValue != Value)
 	{
 		if (bUpdatingSlider)
 		{
-			CustomInstance->SetFloatParameterSelectedOption(ParamName, SliderStartValue, RangeIndex); // To be able to undo before the slide movement, before doing the transaction set the value to that original slider position.
+			CustomInstance->SetFloatParameterSelectedOption(ParamName, SliderStartValue); // To be able to undo before the slide movement, before doing the transaction set the value to that original slider position.
 		}
 	
 		{
 			FScopedTransaction LocalTransaction(FText::Format(LOCTEXT("OnFloatParameterCommited", "Set Float Parameter: {0}"), FText::FromString(ParamName)));
 			CustomInstance->Modify();
-			CustomInstance->SetFloatParameterSelectedOption(ParamName, Value, RangeIndex);
+			CustomInstance->SetFloatParameterSelectedOption(ParamName, Value);
 		}
 
 		UpdateInstance();
@@ -2104,7 +2036,7 @@ TSharedRef<SWidget> FCustomizableInstanceDetails::GenerateSimpleProjector(const 
 	.FillWidth(0.25f)
 	[
 		SAssignNew(Button, SButton)
-		.OnClicked(this, &FCustomizableInstanceDetails::OnProjectorSelectChanged, ParamName, -1)
+		.OnClicked(this, &FCustomizableInstanceDetails::OnProjectorSelectChanged, ParamName)
 		.HAlign(HAlign_Center)
 		.Content()
 		[
@@ -2120,7 +2052,7 @@ TSharedRef<SWidget> FCustomizableInstanceDetails::GenerateSimpleProjector(const 
 	[
 		SNew(SButton)
 		.HAlign(HAlign_Center)
-		.OnClicked(this, &FCustomizableInstanceDetails::OnProjectorCopyTransform, ParamName, -1)
+		.OnClicked(this, &FCustomizableInstanceDetails::OnProjectorCopyTransform, ParamName)
 		.Content()
 		[
 			SNew(STextBlock)
@@ -2135,7 +2067,7 @@ TSharedRef<SWidget> FCustomizableInstanceDetails::GenerateSimpleProjector(const 
 	[
 		SNew(SButton)
 		.HAlign(HAlign_Center)
-		.OnClicked(this, &FCustomizableInstanceDetails::OnProjectorPasteTransform, ParamName, -1)
+		.OnClicked(this, &FCustomizableInstanceDetails::OnProjectorPasteTransform, ParamName)
 		.Content()
 		[
 			SNew(STextBlock)
@@ -2150,7 +2082,7 @@ TSharedRef<SWidget> FCustomizableInstanceDetails::GenerateSimpleProjector(const 
 	[
 		SNew(SButton)
 		.HAlign(HAlign_Center)
-		.OnClicked(this, &FCustomizableInstanceDetails::OnProjectorResetTransform, ParamName, -1)
+		.OnClicked(this, &FCustomizableInstanceDetails::OnProjectorResetTransform, ParamName)
 		.Content()
 		[
 			SNew(STextBlock)
@@ -2166,25 +2098,25 @@ TSharedRef<SWidget> FCustomizableInstanceDetails::GenerateSimpleProjector(const 
 }
 
 
-FReply FCustomizableInstanceDetails::OnProjectorSelectChanged(const FString ParamName, const int32 RangeIndex) const
+FReply FCustomizableInstanceDetails::OnProjectorSelectChanged(const FString ParamName) const
 {
 	const TSharedPtr<ICustomizableObjectInstanceEditor> Editor = GetEditorChecked();
 
 	const UProjectorParameter* ProjectorParameter = Editor->GetProjectorParameter();
-	if (ProjectorParameter->IsProjectorSelected(ParamName, RangeIndex))
+	if (ProjectorParameter->IsProjectorSelected(ParamName))
 	{
 		Editor->HideGizmo();
 	}
 	else
 	{
-		Editor->ShowGizmoProjectorParameter(ParamName, RangeIndex);
+		Editor->ShowGizmoProjectorParameter(ParamName);
 	}
 
 	return FReply::Handled();
 }
 
 
-FReply FCustomizableInstanceDetails::OnProjectorCopyTransform(const FString ParamName, const int32 RangeIndex) const
+FReply FCustomizableInstanceDetails::OnProjectorCopyTransform(const FString ParamName) const
 {
 	const int32 ParameterIndexInObject = CustomInstance->GetCustomizableObject()->GetPrivate()->FindParameter(ParamName);
 	const int32 ProjectorParamIndex = CustomInstance->GetPrivate()->FindProjectorParameterNameIndex(ParamName);
@@ -2194,18 +2126,7 @@ FReply FCustomizableInstanceDetails::OnProjectorCopyTransform(const FString Para
 		const TArray<FCustomizableObjectProjectorParameterValue>& ProjectorParameters = CustomInstance->GetPrivate()->GetDescriptor().ProjectorParameters;
 		FCustomizableObjectProjector Value;
 
-		if (RangeIndex == -1)
-		{
-			Value = ProjectorParameters[ProjectorParamIndex].Value;
-		}
-		else if (ProjectorParameters[ProjectorParamIndex].RangeValues.IsValidIndex(RangeIndex))
-		{
-			Value = ProjectorParameters[ProjectorParamIndex].RangeValues[RangeIndex];
-		}
-		else
-		{
-			check(false);
-		}
+		Value = ProjectorParameters[ProjectorParamIndex].Value;
 
 		const UScriptStruct* Struct = Value.StaticStruct();
 		FString Output = TEXT("");
@@ -2218,7 +2139,7 @@ FReply FCustomizableInstanceDetails::OnProjectorCopyTransform(const FString Para
 }
 
 
-FReply FCustomizableInstanceDetails::OnProjectorPasteTransform(const FString ParamName, const int32 RangeIndex)
+FReply FCustomizableInstanceDetails::OnProjectorPasteTransform(const FString ParamName)
 {
 	FString ClipboardText;
 	FPlatformApplicationMisc::ClipboardPaste(ClipboardText);
@@ -2229,415 +2150,34 @@ FReply FCustomizableInstanceDetails::OnProjectorPasteTransform(const FString Par
 	{
 		FScopedTransaction LocalTransaction(LOCTEXT("PasteTransform", "Paste Projector Transform"));
 		CustomInstance->Modify();
-		CustomInstance->SetProjectorParameterSelectedOption(ParamName, DefaultValue, RangeIndex);
+		CustomInstance->SetProjectorParameterSelectedOption(ParamName, DefaultValue);
 	}
 
 	const TSharedPtr<ICustomizableObjectInstanceEditor> Editor = GetEditorChecked();
 
-	Editor->ShowGizmoProjectorParameter(ParamName, RangeIndex);
+	Editor->ShowGizmoProjectorParameter(ParamName);
 	UpdateInstance();
 
 	return FReply::Handled();
 }
 
 
-FReply FCustomizableInstanceDetails::OnProjectorResetTransform(const FString ParamName, const int32 RangeIndex)
+FReply FCustomizableInstanceDetails::OnProjectorResetTransform(const FString ParamName)
 {
 	const FCustomizableObjectProjector DefaultValue = CustomInstance->GetCustomizableObject()->GetProjectorParameterDefaultValue(ParamName);
 
 	{
 		FScopedTransaction LocalTransaction(LOCTEXT("ResetTransform", "Reset Projector Transform"));
 		CustomInstance->Modify();
-		CustomInstance->SetProjectorParameterSelectedOption(ParamName, DefaultValue, RangeIndex);
+		CustomInstance->SetProjectorParameterSelectedOption(ParamName, DefaultValue);
 	}
 
 	const TSharedPtr<ICustomizableObjectInstanceEditor> Editor = GetEditorChecked();
 
-	Editor->ShowGizmoProjectorParameter(ParamName, RangeIndex);
+	Editor->ShowGizmoProjectorParameter(ParamName);
 	UpdateInstance();
 
 	return FReply::Handled();
-}
-
-
-TSharedRef<SWidget> FCustomizableInstanceDetails::GenerateMultidimensionalProjector(const UCustomizableObject& CustomizableObject, const FString& ParamName, const int32 ParamIndexInObject)
-{
-	const TSharedPtr<ICustomizableObjectInstanceEditor> Editor = GetEditorChecked();
-	const TArray<FCustomizableObjectProjectorParameterValue>& ProjectorParameters = CustomInstance->GetPrivate()->GetDescriptor().ProjectorParameters;
-	const int32 ProjectorParamIndex = CustomInstance->GetPrivate()->FindProjectorParameterNameIndex(ParamName);
-
-	check(ProjectorParamIndex < ProjectorParameters.Num());
-
-	// Selected Pose UI
-	const FString PoseSwitchEnumParamName = ParamName + POSE_PARAMETER_POSTFIX;
-	const int32 PoseSwitchEnumParamIndexInObject = CustomizableObject.GetPrivate()->FindParameter(PoseSwitchEnumParamName);
-	TSharedPtr<SVerticalBox> ProjectorBox = SNew(SVerticalBox);
-
-	if (PoseSwitchEnumParamIndexInObject != INDEX_NONE)
-	{
-		const int32 NumPoseValues = CustomizableObject.GetPrivate()->GetEnumParameterNumValues(PoseSwitchEnumParamIndexInObject);
-
-		TSharedPtr<TArray<TSharedPtr<FString>>>* FoundOptions = ProjectorParameterPoseOptions.Find(PoseSwitchEnumParamIndexInObject);
-		TArray<TSharedPtr<FString>>& PoseOptionNamesAttribute = FoundOptions && FoundOptions->IsValid() ?
-																*FoundOptions->Get()
-																: *(ProjectorParameterPoseOptions.Add(PoseSwitchEnumParamIndexInObject, MakeShared<TArray<TSharedPtr<FString>>>()).Get());
-
-		PoseOptionNamesAttribute.Empty();
-
-		FString PoseValue = CustomInstance->GetIntParameterSelectedOption(PoseSwitchEnumParamName, -1);
-		int32 PoseValueIndex = 0;
-
-		for (int32 j = 0; j < NumPoseValues; ++j)
-		{
-			const FString PossibleValue = CustomizableObject.GetPrivate()->GetIntParameterAvailableOption(PoseSwitchEnumParamIndexInObject, j);
-			if (PossibleValue == PoseValue)
-			{
-				PoseValueIndex = j;
-			}
-
-			PoseOptionNamesAttribute.Add(MakeShared<FString>(PossibleValue));
-		}
-
-		ProjectorBox->AddSlot()
-		.HAlign(HAlign_Right)
-		.VAlign(VAlign_Fill)
-		.FillHeight(10.f)
-		[
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			.HAlign(HAlign_Fill)
-			.VAlign(VAlign_Center)
-			.FillWidth(0.45f)
-			[
-				SNew(SSearchableComboBox)
-				.ToolTipText(LOCTEXT("Pose selector tooltip", "Select the skeletal mesh pose used for projection. This does not control the actual visual mesh pose in the viewport (or during gameplay for that matter). It has to be manually set. You can drag&drop a pose onto the preview viewport."))
-				.OptionsSource(&PoseOptionNamesAttribute)
-				.InitiallySelectedItem(PoseOptionNamesAttribute[PoseValueIndex])
-				.Method(EPopupMethod::UseCurrentWindow)
-				.OnSelectionChanged(this, &FCustomizableInstanceDetails::OnProjectorTextureParameterComboBoxChanged, PoseSwitchEnumParamName, -1)
-				.OnGenerateWidget(this, &FCustomizableInstanceDetails::OnGenerateWidgetProjectorParameter)
-				.Content()
-				[
-					SNew(STextBlock)
-						.Text(FText::FromString(*PoseOptionNamesAttribute[PoseValueIndex]))
-				]
-			]
-
-			+ SHorizontalBox::Slot()
-			.HAlign(HAlign_Fill)
-			.VAlign(VAlign_Center)
-			.FillWidth(0.3f)
-			[
-				SNew(SButton)
-				.ToolTipText(LOCTEXT("Add Layer", "Add Layer"))
-				.Text(LOCTEXT("Add Layer", "Add Layer"))
-				.OnClicked(this, &FCustomizableInstanceDetails::OnProjectorLayerAdded, ParamName)
-				.HAlign(HAlign_Fill)
-			]
-		];
-	}
-	else
-	{
-		ProjectorBox->AddSlot()
-		.HAlign(HAlign_Right)
-		.VAlign(VAlign_Fill)
-		//.FillHeight(10.f)
-		[
-			SNew(SButton)
-			.ToolTipText(LOCTEXT("Add Layer", "Add Layer"))
-			.Text(LOCTEXT("Add Layer", "Add Layer"))
-			.OnClicked(this, &FCustomizableInstanceDetails::OnProjectorLayerAdded, ParamName)
-			.HAlign(HAlign_Fill)
-			.VAlign(VAlign_Center)
-		];
-	}
-
-	const FString TextureSwitchEnumParamName = ParamName + IMAGE_PARAMETER_POSTFIX;
-	const FString OpacitySliderParamName = ParamName + OPACITY_PARAMETER_POSTFIX;
-
-	IDetailGroup* ProjectorGroup = *ParentsGroups.Find(ParamName);
-
-	for (int32 RangeIndex = 0; RangeIndex < ProjectorParameters[ProjectorParamIndex].RangeValues.Num(); ++RangeIndex)
-	{
-		const int32 TextureSwitchEnumParamIndexInObject = CustomizableObject.GetPrivate()->FindParameter(TextureSwitchEnumParamName);
-		check(TextureSwitchEnumParamIndexInObject >= 0); TSharedPtr<FString> CurrentStateName = nullptr;
-
-		const UProjectorParameter* ProjectorParameter = Editor->GetProjectorParameter();
-		const bool bSelectedProjector = ProjectorParameter->IsProjectorSelected(ParamName, RangeIndex);
-
-		//Vertical box that owns all the layer properties
-		TSharedPtr<SVerticalBox> LayerProperties = SNew(SVerticalBox);
-		//Horizontal box that owns all the projector properties
-		TSharedPtr<SHorizontalBox> ProjectorProperties;
-		// Widget to set the opacity and remove a layer
-		TSharedPtr<SHorizontalBox> OpacityRemoveWidget = SNew(SHorizontalBox);
-		// Button Ptr needed to edit its style
-		TSharedPtr<SButton> Button;
-
-		SAssignNew(ProjectorProperties, SHorizontalBox)
-		+ SHorizontalBox::Slot()
-		.Padding(1, 0)
-		[
-			SNew(SBox)
-			.MinDesiredWidth(115.f)
-			.MaxDesiredWidth(115.f)
-			[
-				SAssignNew(Button, SButton)
-				.OnClicked(this, &FCustomizableInstanceDetails::OnProjectorSelectChanged, ParamName, RangeIndex)
-				.VAlign(VAlign_Center)
-				.HAlign(HAlign_Center)
-				.Content()
-				[
-					SNew(STextBlock)
-					.Text(bSelectedProjector ? LOCTEXT("Unselect Projector", "Unselect Projector") : LOCTEXT("Select Projector", "Select Projector"))
-					.ToolTipText(bSelectedProjector ? LOCTEXT("Unselect Projector", "Unselect Projector") : LOCTEXT("Select Projector", "Select Projector"))
-					.Justification(ETextJustify::Center)
-					.Font(LayoutBuilder.Pin()->GetDetailFont())
-				]
-			]
-		]
-
-		+ SHorizontalBox::Slot()
-		.Padding(1, 0)
-		[
-			SNew(SButton)
-				.OnClicked(this, &FCustomizableInstanceDetails::OnProjectorCopyTransform, ParamName, RangeIndex)
-				.VAlign(VAlign_Center)
-				.HAlign(HAlign_Center)
-				.Content()
-				[
-					SNew(STextBlock)
-						.ToolTipText(LOCTEXT("Copy Transform", "Copy Transform"))
-						.Text(LOCTEXT("Copy Transform", "Copy Transform"))
-						.AutoWrapText(true)
-						.Justification(ETextJustify::Center)
-						.Font(LayoutBuilder.Pin()->GetDetailFont())
-				]
-		]
-
-		+ SHorizontalBox::Slot()
-		.Padding(1, 0)
-		[
-			SNew(SButton)
-				.OnClicked(this, &FCustomizableInstanceDetails::OnProjectorPasteTransform, ParamName, RangeIndex)
-				.VAlign(VAlign_Center)
-				.HAlign(HAlign_Center)
-				.Content()
-				[
-					SNew(STextBlock)
-						.ToolTipText(LOCTEXT("Paste Transform", "Paste Transform"))
-						.Text(LOCTEXT("Paste Transform", "Paste Transform"))
-						.Justification(ETextJustify::Center)
-						.AutoWrapText(true)
-						.Font(LayoutBuilder.Pin()->GetDetailFont())
-				]
-		]
-
-		+ SHorizontalBox::Slot()
-		.Padding(1, 0)
-		[
-			SNew(SButton)
-				.OnClicked(this, &FCustomizableInstanceDetails::OnProjectorResetTransform, ParamName, RangeIndex)
-				.VAlign(VAlign_Center)
-				.HAlign(HAlign_Center)
-				.Content()
-				[
-					SNew(STextBlock)
-						.ToolTipText(LOCTEXT("Reset Transform", "Reset Transform"))
-						.Text(LOCTEXT("Reset Transform", "Reset Transform"))
-						.Justification(ETextJustify::Center)
-						.AutoWrapText(true)
-						.Font(LayoutBuilder.Pin()->GetDetailFont())
-				]
-		];
-
-		Button->SetBorderBackgroundColor(bSelectedProjector ? FLinearColor::Green : FLinearColor::White);
-
-		// If number of options is equal to 1, Mutable does not consider it multidimensional parameters
-		int32 NumValues = CustomizableObject.GetPrivate()->GetEnumParameterNumValues(TextureSwitchEnumParamIndexInObject);
-		FString Value = CustomizableObject.IsParameterMultidimensional(TextureSwitchEnumParamName) ? 
-			CustomInstance->GetIntParameterSelectedOption(TextureSwitchEnumParamName, RangeIndex) : CustomInstance->GetIntParameterSelectedOption(TextureSwitchEnumParamName);
-
-		TArray<TSharedPtr<FString>> OptionNamesAttribute;
-		int32 ValueIndex = 0;
-
-		for (int32 CandidateIndex = 0; CandidateIndex < NumValues; ++CandidateIndex)
-		{
-			FString PossibleValue = CustomizableObject.GetPrivate()->GetIntParameterAvailableOption(TextureSwitchEnumParamIndexInObject, CandidateIndex);
-			if (PossibleValue == Value)
-			{
-				ValueIndex = CandidateIndex;
-			}
-
-			OptionNamesAttribute.Add(MakeShared<FString>(CustomizableObject.GetPrivate()->GetIntParameterAvailableOption(TextureSwitchEnumParamIndexInObject, CandidateIndex)));
-		}
-		
-		// Avoid filling this arraw with repeated array  options
-		if (RangeIndex == 0)
-		{
-			ProjectorTextureOptions.Add(MakeShared<TArray<TSharedPtr<FString>>>(OptionNamesAttribute));
-		}
-
-		if (NumValues > 1)
-		{
-			OpacityRemoveWidget->AddSlot()
-			.Padding(1, 0)
-			.FillWidth(0.3f)
-			[
-				SNew(SBox)
-				[
-					SNew(SSearchableComboBox)
-					.OptionsSource(ProjectorTextureOptions.Last().Get())
-					.InitiallySelectedItem((*ProjectorTextureOptions.Last())[ValueIndex])
-					.OnGenerateWidget(this, &FCustomizableInstanceDetails::MakeTextureComboEntryWidget)
-					.OnSelectionChanged(this, &FCustomizableInstanceDetails::OnProjectorTextureParameterComboBoxChanged, TextureSwitchEnumParamName, RangeIndex)
-					.Content()
-					[
-						SNew(STextBlock)
-						.Text(FText::FromString(*(*ProjectorTextureOptions.Last())[ValueIndex]))
-					]
-				]
-			];
-		}
-		
-		OpacityRemoveWidget->AddSlot()
-		.HAlign(HAlign_Fill)
-		.Padding(1, 0)
-		.FillWidth(0.7f)
-		[
-			SNew(SHorizontalBox)
-			+SHorizontalBox::Slot()
-			.Padding(1, 0)
-			.HAlign(EHorizontalAlignment::HAlign_Fill)
-			[
-				SNew(SSpinBox<float>)
-				.MinValue(0.0f)
-				.MaxValue(1.0f)
-				.Value(this, &FCustomizableInstanceDetails::GetFloatParameterValue, OpacitySliderParamName, RangeIndex)
-				.OnValueChanged(this, &FCustomizableInstanceDetails::OnFloatParameterChanged, OpacitySliderParamName, RangeIndex)
-				.OnValueCommitted(this, &FCustomizableInstanceDetails::OnFloatParameterCommited, OpacitySliderParamName, RangeIndex)
-				.OnBeginSliderMovement(this, &FCustomizableInstanceDetails::OnFloatParameterSliderBegin, OpacitySliderParamName, RangeIndex)
-				.Font(LayoutBuilder.Pin()->GetDetailFont())
-			]
-
-			+ SHorizontalBox::Slot()
-			.Padding(1, 0)
-			.AutoWidth()
-			[
-				SNew(SButton)
-				.OnClicked(this, &FCustomizableInstanceDetails::OnProjectorLayerRemoved, ParamName, RangeIndex)
-				.VAlign(VAlign_Center)
-				.HAlign(HAlign_Center)
-				.Content()
-				[
-					SNew(STextBlock)
-						.ToolTipText(LOCTEXT("LayerProjectorRemoveLayer_ToolTip", "Remove Layer"))
-						.Text(LOCTEXT("LayerProjectorRemoveLayer_Text", "X"))
-						.Justification(ETextJustify::Center)
-						.AutoWrapText(true)
-						.Font(LayoutBuilder.Pin()->GetDetailFont())
-				]
-			]
-		];
-
-		LayerProperties->AddSlot()
-		.AutoHeight()
-		[
-			OpacityRemoveWidget.ToSharedRef()
-		];
-		LayerProperties->AddSlot()
-		.AutoHeight()
-		.Padding(0.0f,5.0f,0.0f,0.0f)
-		[
-			ProjectorProperties.ToSharedRef()
-		];
-
-		// Final composed widget
-		ProjectorGroup->AddWidgetRow()
-		.NameContent()
-		.VAlign(EVerticalAlignment::VAlign_Center)
-		.HAlign(EHorizontalAlignment::HAlign_Left)
-		[
-			SNew(STextBlock)
-			.Text(FText::FromString("Layer " + FString::FromInt(RangeIndex)))
-		]
-		.ValueContent()
-		.HAlign(EHorizontalAlignment::HAlign_Fill)
-		.VAlign(EVerticalAlignment::VAlign_Fill)
-		[
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			.HAlign(HAlign_Fill)
-			.Padding(0.0f, 5.0f, 0.0f, 5.0f)
-			[
-				LayerProperties.ToSharedRef()
-			]
-		];
-	}
-	
-	return ProjectorBox.ToSharedRef();
-}
-
-
-TSharedRef<SWidget> FCustomizableInstanceDetails::OnGenerateWidgetProjectorParameter(TSharedPtr<FString> InItem) const
-{
-	return SNew(STextBlock).Text(FText::FromString(*InItem.Get()));
-}
-
-
-FReply FCustomizableInstanceDetails::OnProjectorLayerAdded(FString ParamName)
-{
-	{
-		FScopedTransaction LocalTransaction(LOCTEXT("AddProjectorLayer", "Add Projector Layer"));
-		CustomInstance->Modify();
-
-		const int32 NumLayers = CustomInstance->MultilayerProjectorNumLayers(*ParamName);
-		CustomInstance->MultilayerProjectorCreateLayer(*ParamName, NumLayers);
-	}
-
-	UpdateInstance();
-
-	FCoreUObjectDelegates::BroadcastOnObjectModified(CustomInstance.Get());
-
-	return FReply::Handled();
-}
-
-
-FReply FCustomizableInstanceDetails::OnProjectorLayerRemoved(const FString ParamName, const int32 RangeIndex)
-{
-	{
-		FScopedTransaction LocalTransaction(LOCTEXT("RemoveProjectorLayer", "Remove Projector Layer"));
-		CustomInstance->Modify();
-
-		// Unselect projector if it's the deleted one
-		if (GetEditorChecked()->GetProjectorParameter()->IsProjectorSelected(ParamName, RangeIndex))
-		{
-			GetEditorChecked()->HideGizmo();
-		}
-
-		CustomInstance->MultilayerProjectorRemoveLayerAt(*ParamName, RangeIndex);
-	}
-
-	UpdateInstance();
-
-	FCoreUObjectDelegates::BroadcastOnObjectModified(CustomInstance.Get());
-
-	return FReply::Handled();
-}
-
-
-void FCustomizableInstanceDetails::OnProjectorTextureParameterComboBoxChanged(TSharedPtr<FString> Selection, ESelectInfo::Type SelectInfo, FString ParamName, int32 RangeIndex)
-{
-	if (Selection.IsValid())
-	{
-		{
-			FScopedTransaction LocalTransaction(LOCTEXT("SelectProjectorImage", "Select Projector Image"));
-			CustomInstance->Modify();
-			CustomInstance->SetIntParameterSelectedOption(ParamName, *Selection, RangeIndex);
-		}
-
-		UpdateInstance();
-	}
 }
 
 

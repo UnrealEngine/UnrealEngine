@@ -827,7 +827,7 @@ void FCustomizableObjectEditor::HideGizmoProjectorNodeProjectorParameter()
 }
 
 
-void FCustomizableObjectEditor::ShowGizmoProjectorParameter(const FString& ParamName, int32 RangeIndex)
+void FCustomizableObjectEditor::ShowGizmoProjectorParameter(const FString& ParamName)
 {
 	if (GizmoType != EGizmoType::ProjectorParameter)
 	{
@@ -835,7 +835,7 @@ void FCustomizableObjectEditor::ShowGizmoProjectorParameter(const FString& Param
 		GizmoType = EGizmoType::ProjectorParameter;
 	}
 	
-	FCustomizableObjectInstanceEditor::ShowGizmoProjectorParameter(ParamName, RangeIndex, SharedThis(this), Viewport, CustomizableInstanceDetailsView, ProjectorParameter, PreviewInstance);
+	FCustomizableObjectInstanceEditor::ShowGizmoProjectorParameter(ParamName, SharedThis(this), Viewport, CustomizableInstanceDetailsView, ProjectorParameter, PreviewInstance);
 }
 
 

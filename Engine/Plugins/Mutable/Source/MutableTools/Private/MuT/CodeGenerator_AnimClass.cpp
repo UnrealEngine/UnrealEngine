@@ -110,17 +110,6 @@ namespace UE::Mutable::Private
 			}
 		}
 
-		if (!Found)
-		{
-			// Generate the code for the ranges
-			for (int32 RangeIndex = 0; RangeIndex < Node->Ranges.Num(); ++RangeIndex)
-			{
-				FRangeGenerationResult rangeResult;
-				GenerateRange(rangeResult, Options, Node->Ranges[RangeIndex]);
-				Op->Ranges.Emplace(Op.get(), rangeResult.sizeOp, rangeResult.rangeName, rangeResult.rangeUID);
-			}
-		}
-
 		// The parameter yields a soft object, so it has to be loaded and then wrapped as an Anim Class.
 		Ptr<ASTOpObjectLoad> LoadOp = new ASTOpObjectLoad();
 		LoadOp->SoftObject = Op;

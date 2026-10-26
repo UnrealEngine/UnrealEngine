@@ -26,8 +26,6 @@ namespace UE::Mutable::Private
 		//!
 		FParameterDesc Parameter;
 
-		//** Ranges adding dimensions to this parameter. */
-		TArray<FRangeData> Ranges;
 
 		/** Index of the parameter in the final program parameter list.
 		* This is generated at link time, because the parameters may be reordered. 

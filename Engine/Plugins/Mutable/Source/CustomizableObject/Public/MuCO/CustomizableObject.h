@@ -384,10 +384,9 @@ public:
 	  * @return The authored default primitive, unset if the parameter does not exist or was compiled without one. */
 	CUSTOMIZABLEOBJECT_API TInstancedStruct<FCustomizableObjectPrimitive> GetPrimitiveParameterDefaultValue(const FString& ParameterName) const;
 
-	/** Return true if the parameter at the index provided is multidimensional.
-	  * @param InParameterName The name of the parameter to check.
-	  * @return True if the parameter is multidimensional and false if it is not. */
-	UFUNCTION(BlueprintCallable, Category = CustomizableObject)
+	/** Ranges are no longer supported. Always returns false. */
+	UE_DEPRECATED(6.0, "Ranges are no longer supported. This function has no effect.")
+	UFUNCTION(BlueprintCallable, Category = CustomizableObject, meta = (DeprecatedFunction, DeprecationMessage = "Ranges are no longer supported. This function has no effect."))
 	CUSTOMIZABLEOBJECT_API bool IsParameterMultidimensional(UPARAM(DisplayName = "Parameter Name") const FString& InParameterName) const;
 	
 	/** Compile the Customizable Object. */

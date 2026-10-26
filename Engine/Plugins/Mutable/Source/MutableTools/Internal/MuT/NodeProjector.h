@@ -7,7 +7,6 @@
 #include "MuR/Ptr.h"
 #include "MuR/RefCounted.h"
 #include "MuT/Node.h"
-#include "MuT/NodeRange.h"
 
 #define UE_API MUTABLETOOLS_API
 
@@ -94,8 +93,6 @@ namespace UE::Mutable::Private
 		FString Name;
 		FString UID;
 
-		TArray<Ptr<NodeRange>> Ranges;
-
 	public:
 
 		// Node Interface
@@ -119,10 +116,6 @@ namespace UE::Mutable::Private
 			FVector3f scale,
 			float projectionAngle );
 
-        //! Set the number of ranges (dimensions) for this parameter.
-        //! By default a parameter has 0 ranges, meaning it only has one value.
-        UE_API void SetRangeCount( int32 i );
-        UE_API void SetRange( int32 i, Ptr<NodeRange> Range );
 
 	protected:
 

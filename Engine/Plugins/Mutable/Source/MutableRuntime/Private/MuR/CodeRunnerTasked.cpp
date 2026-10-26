@@ -498,13 +498,13 @@ namespace UE::Mutable::Private
 
 		ImageCompressionQuality = Runner->Settings.ImageCompressionQuality;
 
-		TManagedPtr<const FImage> Base = Runner->LoadImage({ Args.base, Op.ExecutionIndex, Op.ExecutionOptions });
+		TManagedPtr<const FImage> Base = Runner->LoadImage({ Args.base, Op.ExecutionOptions });
 		check(!Base || Base->GetFormat() < EImageFormat::Count);
 
-		Blended = Runner->LoadImage({ Args.blended, Op.ExecutionIndex, Op.ExecutionOptions });
+		Blended = Runner->LoadImage({ Args.blended, Op.ExecutionOptions });
 		if (Args.mask)
 		{
-			Mask = Runner->LoadImage({ Args.mask, Op.ExecutionIndex, Op.ExecutionOptions });
+			Mask = Runner->LoadImage({ Args.mask, Op.ExecutionOptions });
 			check(!Mask || Mask->GetFormat() < EImageFormat::Count);
 		}
 
@@ -722,13 +722,13 @@ namespace UE::Mutable::Private
 
 		ImageCompressionQuality = Runner->Settings.ImageCompressionQuality;
 
-		TManagedPtr<const FImage> Base = Runner->LoadImage({ Args.base, Op.ExecutionIndex, Op.ExecutionOptions });
+		TManagedPtr<const FImage> Base = Runner->LoadImage({ Args.base, Op.ExecutionOptions });
 		check(!Base || Base->GetFormat() < EImageFormat::Count);
 
-		Color = Runner->LoadColor({ Args.color, Op.ExecutionIndex, 0 });
+		Color = Runner->LoadColor({ Args.color, 0 });
 		if (Args.mask)
 		{
-			Mask = Runner->LoadImage({ Args.mask, Op.ExecutionIndex, Op.ExecutionOptions });
+			Mask = Runner->LoadImage({ Args.mask, Op.ExecutionOptions });
 			check(!Mask || Mask->GetFormat() < EImageFormat::Count);
 		}
 
@@ -896,7 +896,7 @@ namespace UE::Mutable::Private
 
 		ImageCompressionQuality = Runner->Settings.ImageCompressionQuality;
 
-		Base = Runner->LoadImage({ Args.source, Op.ExecutionIndex, Op.ExecutionOptions });
+		Base = Runner->LoadImage({ Args.source, Op.ExecutionOptions });
 		check(!Base || Base->GetFormat() < EImageFormat::Count);		
 
 		// Shortcuts
@@ -996,7 +996,7 @@ namespace UE::Mutable::Private
 
 		ImageCompressionQuality = Runner->Settings.ImageCompressionQuality;
 
-		Base = Runner->LoadImage({ Args.source, Op.ExecutionIndex, Op.ExecutionOptions });
+		Base = Runner->LoadImage({ Args.source, Op.ExecutionOptions });
 		check(!Base || Base->GetFormat() < EImageFormat::Count);
 
 		// Shortcuts
@@ -1125,7 +1125,7 @@ namespace UE::Mutable::Private
 		{
 			if (Args.sources[SourceIndex])
 			{
-				Sources[SourceIndex] = Runner->LoadImage({ Args.sources[SourceIndex], Op.ExecutionIndex, Op.ExecutionOptions });
+				Sources[SourceIndex] = Runner->LoadImage({ Args.sources[SourceIndex], Op.ExecutionOptions });
 			}
 		}
 
@@ -1562,7 +1562,7 @@ namespace UE::Mutable::Private
 		MUTABLE_CPUPROFILER_SCOPE(FImageInvertTask_Prepare);
 		bOutFailed = false;
 
-		TManagedPtr<const FImage> Source = Runner->LoadImage({ Args.Base, Op.ExecutionIndex, Op.ExecutionOptions });
+		TManagedPtr<const FImage> Source = Runner->LoadImage({ Args.Base, Op.ExecutionOptions });
 
 		if (Source)
 		{
@@ -1631,7 +1631,7 @@ namespace UE::Mutable::Private
 
 		ImageCompressionQuality = Runner->Settings.ImageCompressionQuality;
 
-		TManagedPtr<const FImage> Base = Runner->LoadImage({ Args.base, Op.ExecutionIndex, Op.ExecutionOptions });
+		TManagedPtr<const FImage> Base = Runner->LoadImage({ Args.base, Op.ExecutionOptions });
 
 		int32 RelBlockIndex = Layout->FindBlock(Args.BlockId);
 
@@ -1643,10 +1643,10 @@ namespace UE::Mutable::Private
 		}
 
 		// Only load the image is RelBlockIndex is valid, otherwise, we won't have requested it.
-		Block = Runner->LoadImage({ Args.blockImage, Op.ExecutionIndex, Op.ExecutionOptions });
+		Block = Runner->LoadImage({ Args.blockImage, Op.ExecutionOptions });
 		if (Args.mask)
 		{
-			Mask = Runner->LoadImage({ Args.mask, Op.ExecutionIndex, Op.ExecutionOptions });
+			Mask = Runner->LoadImage({ Args.mask, Op.ExecutionOptions });
 		}
 
 		box<FIntVector2> RectInblocks;

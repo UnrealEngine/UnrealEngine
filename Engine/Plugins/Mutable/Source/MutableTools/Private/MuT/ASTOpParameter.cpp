@@ -19,12 +19,8 @@ namespace UE::Mutable::Private
 	}
 
 
-	void ASTOpParameter::ForEachChild(const TFunctionRef<void(ASTChild&)> f)
+	void ASTOpParameter::ForEachChild(const TFunctionRef<void(ASTChild&)>)
 	{
-		for (FRangeData& c : Ranges)
-		{
-			f(c.rangeSize);
-		}
 	}
 
 
@@ -34,8 +30,7 @@ namespace UE::Mutable::Private
 		{
 			const ASTOpParameter* Other = static_cast<const ASTOpParameter*>(&OtherUntyped);
 			return Type == Other->Type &&
-				Parameter == Other->Parameter &&
-				Ranges == Other->Ranges;
+				Parameter == Other->Parameter;
 		}
 		return false;
 	}
@@ -47,10 +42,6 @@ namespace UE::Mutable::Private
 		n->Type = Type;
 		n->Parameter = Parameter;
 
-		for (const FRangeData& c : Ranges)
-		{
-			n->Ranges.Emplace(n.get(), MapChild(c.rangeSize.child()), c.rangeName, c.rangeUID);
-		}
 
 		return n;
 	}
@@ -99,13 +90,6 @@ namespace UE::Mutable::Private
 			FMemory::Memzero(Args);
 			Args.variable = (FOperation::ADDRESS)LinkedParameterIndex;
 
-			for (const FRangeData& d : Ranges)
-			{
-				FOperation::ADDRESS sizeAt = 0;
-				uint16 rangeId = 0;
-				LinkRange(Program, d, sizeAt, rangeId);
-				Program.Parameters[LinkedParameterIndex].Ranges.Add(rangeId);
-			}
 
 			AppendCode(Program.ByteCode, Args);
 		}

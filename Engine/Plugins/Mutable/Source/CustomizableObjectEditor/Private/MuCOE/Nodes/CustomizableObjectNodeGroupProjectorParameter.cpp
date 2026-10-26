@@ -47,6 +47,12 @@ void UCustomizableObjectNodeGroupProjectorParameter::BackwardsCompatibleFixup(in
 }
 
 
+bool UCustomizableObjectNodeGroupProjectorParameter::IsDeprecated() const
+{
+	return true;
+}
+
+
 FName UCustomizableObjectNodeGroupProjectorParameter::GetCategory() const
 {
 	return UEdGraphSchema_CustomizableObject::PC_GroupProjector;

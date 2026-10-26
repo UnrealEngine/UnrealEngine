@@ -5,7 +5,6 @@
 #include "MuT/NodeSkeletalMeshObject.h"
 
 #include "MuR/Ptr.h"
-#include "MuT/NodeRange.h"
 
 #define UE_API MUTABLETOOLS_API
 
@@ -19,8 +18,6 @@ namespace UE::Mutable::Private
 
 		FString UID;
 
-		TArray<Ptr<NodeRange>> Ranges;
-		
 		// Node Interface
 		virtual const FNodeType* GetType() const override { return &StaticType; }
 		static const FNodeType* GetStaticType() { return &StaticType; }

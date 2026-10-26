@@ -207,7 +207,7 @@ namespace UE::Mutable::Private
     	CodeRunnerBegin Runner(LiveInstance, InLodMask);
 
     	check(LiveInstance->State >= 0);
-    	FScheduledOpInline Root(LiveInstance->Model->GetProgram().States[LiveInstance->State].Root, 0, 0, true);
+    	FScheduledOpInline Root(LiveInstance->Model->GetProgram().States[LiveInstance->State].Root, 0, true);
     	Runner.RunCode(FScheduledOpInline(Root, 0));
 	}
 
@@ -374,12 +374,12 @@ namespace UE::Mutable::Private
 				const FProgram::FState& State = Program.States[LiveInstanceState];
 				for (uint32 Address : State.m_updateCache)
 				{
-					LiveInstance->Cache->LockAddress(FCacheAddress(Address, 0, 0));
+					LiveInstance->Cache->LockAddress(FCacheAddress(Address, 0));
 				}
 			}
     	}
 
-		const FCacheAddress Root(Program.States[LiveInstanceState].Root, 0, 0);
+		const FCacheAddress Root(Program.States[LiveInstanceState].Root, 0);
 
 		return LaunchCodeRun<TManagedPtr<const FInstance>>(TEXT("FSystem::BeginUpdate_MutableThread"), UE::Tasks::FTask(), AsShared(), LiveInstance, Root,
 			[LiveInstance](const FCodeRunCompletion& Completion)
@@ -420,7 +420,7 @@ namespace UE::Mutable::Private
 			return LaunchResultAfter(TEXT("FSystem::GetImageInvalid"), Prerequisite, MoveTemp(Output));
 		}
 
-		const FCacheAddress Root(ImageId.GetKey()->Address, 0, MipsToSkip);
+		const FCacheAddress Root(ImageId.GetKey()->Address, MipsToSkip);
 
 		return LaunchCodeRun<FGetImageResult>(TEXT("FSystem::GetImage"), Prerequisite, AsShared(), LiveInstance, Root,
 			[](const FCodeRunCompletion& Completion)
@@ -458,7 +458,7 @@ namespace UE::Mutable::Private
 		}
 
 		// GetImageDesc may call normal execution paths where meshes are computed.
-		const FCacheAddress Root(ImageId.GetKey()->Address, 0, 0, FScheduledOp::EType::ImageDesc);
+		const FCacheAddress Root(ImageId.GetKey()->Address, 0, FScheduledOp::EType::ImageDesc);
 
 		return LaunchCodeRun<FGetImageDescResult>(TEXT("FSystem::GetImageDesc"), Prerequisite, AsShared(), LiveInstance, Root,
 			[](const FCodeRunCompletion& Completion)
@@ -493,7 +493,7 @@ namespace UE::Mutable::Private
 			return LaunchResultAfter(TEXT("FSystem::GetSkeletalMeshInvalid"), Prerequisite, MoveTemp(Output));
 		}
 
-		const FCacheAddress Root(RootAddress, 0, ExecutionOptions);
+		const FCacheAddress Root(RootAddress, ExecutionOptions);
 
 		return LaunchCodeRun<FGetSkeletalMeshResult>(TEXT("FSystem::GetSkeletalMesh"), Prerequisite, AsShared(), LiveInstance, Root,
 			[](const FCodeRunCompletion& Completion)
@@ -551,7 +551,7 @@ namespace UE::Mutable::Private
 			return LaunchResultAfter(TEXT("FSystem::GetAnimClassInvalid"), Prerequisite, MoveTemp(Output));
 		}
 
-		const FCacheAddress Root(AnimClassId.GetKey()->Address, 0, 0);
+		const FCacheAddress Root(AnimClassId.GetKey()->Address, 0);
 
 		return LaunchCodeRun<FGetAnimClassResult>(TEXT("FSystem::GetAnimClass"), Prerequisite, AsShared(), LiveInstance, Root,
 			[](const FCodeRunCompletion& Completion)
@@ -592,7 +592,7 @@ namespace UE::Mutable::Private
 			return LaunchResultAfter(TEXT("FSystem::GetMaterialInvalid"), Prerequisite, MoveTemp(Output));
 		}
 
-		const FCacheAddress Root(MaterialId.GetKey()->Address, 0, 0);
+		const FCacheAddress Root(MaterialId.GetKey()->Address, 0);
 
 		return LaunchCodeRun<FGetMaterialResult>(TEXT("FSystem::GetMaterial"), Prerequisite, AsShared(), LiveInstance, Root,
 			[](const FCodeRunCompletion& Completion)
@@ -620,56 +620,56 @@ namespace UE::Mutable::Private
 
 	UE::Tasks::TTask<TGetResult<bool>> FSystem::GetBool(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, FOperation::ADDRESS Address)
 	{
-		return LaunchGetValue(TEXT("FSystem::GetBool"), Prerequisite, AsShared(), LiveInstance, FCacheAddress(Address, 0, 0), EDataType::Bool, &FProgramCache::LoadBool);
+		return LaunchGetValue(TEXT("FSystem::GetBool"), Prerequisite, AsShared(), LiveInstance, FCacheAddress(Address, 0), EDataType::Bool, &FProgramCache::LoadBool);
 	}
 
 
 	UE::Tasks::TTask<TGetResult<int32>> FSystem::GetInt(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, FOperation::ADDRESS Address)
 	{
-		return LaunchGetValue(TEXT("FSystem::GetInt"), Prerequisite, AsShared(), LiveInstance, FCacheAddress(Address, 0, 0), EDataType::Int, &FProgramCache::LoadInt);
+		return LaunchGetValue(TEXT("FSystem::GetInt"), Prerequisite, AsShared(), LiveInstance, FCacheAddress(Address, 0), EDataType::Int, &FProgramCache::LoadInt);
 	}
 
 
 	UE::Tasks::TTask<TGetResult<float>> FSystem::GetScalar(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, FOperation::ADDRESS Address)
 	{
-		return LaunchGetValue(TEXT("FSystem::GetScalar"), Prerequisite, AsShared(), LiveInstance, FCacheAddress(Address, 0, 0), EDataType::Scalar, &FProgramCache::LoadScalar);
+		return LaunchGetValue(TEXT("FSystem::GetScalar"), Prerequisite, AsShared(), LiveInstance, FCacheAddress(Address, 0), EDataType::Scalar, &FProgramCache::LoadScalar);
 	}
 
 
 	UE::Tasks::TTask<TGetResult<FVector4f>> FSystem::GetColor(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, FOperation::ADDRESS Address)
 	{
-		return LaunchGetValue(TEXT("FSystem::GetColor"), Prerequisite, AsShared(), LiveInstance, FCacheAddress(Address, 0, 0), EDataType::Color, &FProgramCache::LoadColor, FVector4f(0, 0, 0, 1));
+		return LaunchGetValue(TEXT("FSystem::GetColor"), Prerequisite, AsShared(), LiveInstance, FCacheAddress(Address, 0), EDataType::Color, &FProgramCache::LoadColor, FVector4f(0, 0, 0, 1));
 	}
 
 
 	UE::Tasks::TTask<TGetResult<FProjector>> FSystem::GetProjector(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, FOperation::ADDRESS Address)
 	{
-		return LaunchGetValue(TEXT("FSystem::GetProjector"), Prerequisite, AsShared(), LiveInstance, FCacheAddress(Address, 0, 0), EDataType::Projector, &FProgramCache::LoadProjector);
+		return LaunchGetValue(TEXT("FSystem::GetProjector"), Prerequisite, AsShared(), LiveInstance, FCacheAddress(Address, 0), EDataType::Projector, &FProgramCache::LoadProjector);
 	}
 
 
 	UE::Tasks::TTask<TGetResult<TManagedPtr<const String>>> FSystem::GetString(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, FOperation::ADDRESS Address)
 	{
-		return LaunchGetValue(TEXT("FSystem::GetString"), Prerequisite, AsShared(), LiveInstance, FCacheAddress(Address, 0, 0), EDataType::String, &FProgramCache::LoadString);
+		return LaunchGetValue(TEXT("FSystem::GetString"), Prerequisite, AsShared(), LiveInstance, FCacheAddress(Address, 0), EDataType::String, &FProgramCache::LoadString);
 	}
 
 
 	UE::Tasks::TTask<TGetResult<TManagedPtr<const FLayout>>> FSystem::GetLayout(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, FOperation::ADDRESS Address)
 	{
-		return LaunchGetValue(TEXT("FSystem::GetLayout"), Prerequisite, AsShared(), LiveInstance, FCacheAddress(Address, 0, 0), EDataType::Layout, &FProgramCache::LoadLayout);
+		return LaunchGetValue(TEXT("FSystem::GetLayout"), Prerequisite, AsShared(), LiveInstance, FCacheAddress(Address, 0), EDataType::Layout, &FProgramCache::LoadLayout);
 	}
 
 
 	UE::Tasks::TTask<TGetResult<TManagedPtr<const FMesh>>> FSystem::GetMesh(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, FOperation::ADDRESS Address, EMeshContentFlags MeshContentFilter)
 	{
-		const FCacheAddress Root(Address, 0, static_cast<uint16>(MeshContentFilter));
+		const FCacheAddress Root(Address, static_cast<uint16>(MeshContentFilter));
 		return LaunchGetValue(TEXT("FSystem::GetMesh"), Prerequisite, AsShared(), LiveInstance, Root, EDataType::Mesh, &FProgramCache::LoadMesh);
 	}
 
 
 	UE::Tasks::TTask<TGetResult<TManagedPtr<const FImage>>> FSystem::GetImage(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, FOperation::ADDRESS Address, int32 MipsToSkip)
 	{
-		const FCacheAddress Root(Address, 0, MipsToSkip);
+		const FCacheAddress Root(Address, MipsToSkip);
 		return LaunchGetValue(TEXT("FSystem::GetImageFromAddress"), Prerequisite, AsShared(), LiveInstance, Root, EDataType::Image, &FProgramCache::LoadImage);
 	}
 
@@ -740,7 +740,7 @@ namespace UE::Mutable::Private
 			Roots.Reserve(Selectors.Num());
 			for (FOperation::ADDRESS Selector : Selectors)
 			{
-				Roots.Emplace(Selector, 0, 0);
+				Roots.Emplace(Selector, 0);
 			}
 
 			TSharedRef<FParameterRelevancyVisitor> Visitor = AsShared();
@@ -1116,19 +1116,6 @@ namespace UE::Mutable::Private
     }
 	
 
-	static void AddMultiValueKeys(FBitWriter& Blob, const TMap< TArray<int32>, FParameterValue >& Multi)
-	{
-		uint16 Num = uint16(Multi.Num());
-		Blob.Serialize(&Num, 2);
-
-		for (const TPair< TArray<int32>, FParameterValue >& v : Multi)
-		{
-			uint16 RangeNum = uint16(v.Key.Num());
-			Blob.Serialize(&RangeNum, 2);
-			Blob.Serialize((void*)v.Key.GetData(), RangeNum * sizeof(int32));
-		}
-	}
-
 
 	void GetResourceKey(const FModel& Model, const FParameters& Params, uint32 ParamListIndex, TMemoryTrackedArray<uint8>& ParameterValuesBlob)
 	{
@@ -1154,22 +1141,18 @@ namespace UE::Mutable::Private
 		const TArray<FParameterDesc>& ParamDescs = Program.Parameters;
 
 		// First make a mask with a bit for each relevant parameter. It will be on for parameters included in the blob.
-		// A parameter will be excluded from the blob if it has the default value, and no multivalues.
+		// A parameter will be excluded from the blob if it has the default value.
 		TBitArray IncludedParameters(0, RelevantParams->Num());
 		if (RelevantParams->Num())
 		{
 			for (int32 IndexIndex = 0; IndexIndex < RelevantParams->Num(); ++IndexIndex)
 			{
 				int32 ParamIndex = (*RelevantParams)[IndexIndex];
-				bool bInclude = Params.HasMultipleValues(ParamIndex);
-				if (!bInclude)
-				{
-					bInclude = !(
-						Params.Values[ParamIndex]
-						==
-						ParamDescs[ParamIndex].DefaultValue
-						);
-				}
+				const bool bInclude = !(
+					Params.Values[ParamIndex]
+					==
+					ParamDescs[ParamIndex].DefaultValue
+					);
 
 				IncludedParameters[IndexIndex] = bInclude;
 			}
@@ -1191,17 +1174,6 @@ namespace UE::Mutable::Private
 			{
 			case EParameterType::Bool:
 				Blob.WriteBit(Params.Values[ParamIndex].Get<FParamBoolType>() ? 1 : 0);
-
-				// Multi-values
-				if (Params.HasMultipleValues(ParamIndex))
-				{
-					const TMap< TArray<int32>, FParameterValue >& Multi = Params.MultiValues[ParamIndex];
-					AddMultiValueKeys(Blob, Multi);
-					for (const TPair< TArray<int32>, FParameterValue >& v : Multi)
-					{
-						Blob.WriteBit(v.Value.Get<FParamBoolType>() ? 1 : 0);
-					}
-				}
 				break;
 
 			case EParameterType::Int:
@@ -1220,62 +1192,17 @@ namespace UE::Mutable::Private
 					DataSize = sizeof(FParamIntType);
 					Blob.Serialize(&Value, DataSize);
 				}
-
-				// Multi-values
-				if (Params.HasMultipleValues(ParamIndex))
-				{
-					const TMap< TArray<int32>, FParameterValue >& Multi = Params.MultiValues[ParamIndex];
-					AddMultiValueKeys(Blob, Multi);
-					for (const TPair< TArray<int32>, FParameterValue >& v : Multi)
-					{
-						Value = v.Value.Get<FParamIntType>();
-						if (MaxValue)
-						{
-							// It is an enum
-							uint32 LimitedValue = Value;
-							Blob.SerializeInt(LimitedValue, uint32(MaxValue));
-						}
-						else
-						{
-							// It may have any value
-							DataSize = sizeof(FParamIntType);
-							Blob.Serialize(&Value, DataSize);
-						}
-					}
-				}
 				break;
 			}
 
 			case EParameterType::Float:
 				DataSize = sizeof(FParamFloatType);
 				Blob.Serialize(&const_cast<FParameters*>(&Params)->Values[ParamIndex].Get<FParamFloatType>(), DataSize);
-
-				// Multi-values
-				if (Params.HasMultipleValues(ParamIndex))
-				{
-					const TMap< TArray<int32>, FParameterValue >& Multi = Params.MultiValues[ParamIndex];
-					AddMultiValueKeys(Blob, Multi);
-					for (const TPair< TArray<int32>, FParameterValue >& v : Multi)
-					{
-						Blob.Serialize((void*)&v.Value.Get<FParamFloatType>(), DataSize);
-					}
-				}
 				break;
 
 			case EParameterType::Color:
 				DataSize = sizeof(FParamColorType);
 				Blob.Serialize(&const_cast<FParameters*>(&Params)->Values[ParamIndex].Get<FParamColorType>(), DataSize);
-
-				// Multi-values
-				if (Params.HasMultipleValues(ParamIndex))
-				{
-					const TMap< TArray<int32>, FParameterValue >& Multi = Params.MultiValues[ParamIndex];
-					AddMultiValueKeys(Blob, Multi);
-					for (const TPair< TArray<int32>, FParameterValue >& v : Multi)
-					{
-						Blob.Serialize((void*)&v.Value.Get<FParamColorType>(), DataSize);
-					}
-				}
 				break;
 
 			case EParameterType::Projector:
@@ -1289,24 +1216,6 @@ namespace UE::Mutable::Private
 				Blob.Serialize(&TempVec, sizeof(FPackedNormal));
 				Blob.Serialize((void*)&Value.scale, sizeof(FVector3f));
 				Blob.Serialize((void*)&Value.projectionAngle, sizeof(float));
-
-				// Multi-values
-				if (Params.HasMultipleValues(ParamIndex))
-				{
-					const TMap< TArray<int32>, FParameterValue >& Multi = Params.MultiValues[ParamIndex];
-					AddMultiValueKeys(Blob, Multi);
-					for (const TPair< TArray<int32>, FParameterValue >& v : Multi)
-					{
-						const FProjector& MultiValue = v.Value.Get<FParamProjectorType>();
-						Blob.Serialize((void*)&MultiValue.position, sizeof(FVector3f));
-						TempVec = FPackedNormal(MultiValue.direction);
-						Blob.Serialize(&TempVec, sizeof(FPackedNormal));
-						TempVec = FPackedNormal(MultiValue.up);
-						Blob.Serialize(&TempVec, sizeof(FPackedNormal));
-						Blob.Serialize((void*)&MultiValue.scale, sizeof(FVector3f));
-						Blob.Serialize((void*)&MultiValue.projectionAngle, sizeof(float));
-					}
-				}
 				break;
 			}
 
@@ -1319,18 +1228,6 @@ namespace UE::Mutable::Private
 				// would make every unloaded object collide on the same key.
 				FString Path = Params.Values[ParamIndex].Get<FParamSoftObjectType>().ToString();
 				Blob.Serialize(GetData(Path), Path.Len() * sizeof(FString::ElementType));
-
-				// Multi-values
-				if (Params.HasMultipleValues(ParamIndex))
-				{
-					const TMap< TArray<int32>, FParameterValue >& Multi = Params.MultiValues[ParamIndex];
-					AddMultiValueKeys(Blob, Multi);
-					for (const TPair< TArray<int32>, FParameterValue >& v : Multi)
-					{
-						Path = v.Value.Get<FParamSoftObjectType>().ToString();
-						Blob.Serialize(GetData(Path), Path.Len() * sizeof(FString::ElementType));
-					}
-				}
 				break;
 			}
 
@@ -1340,18 +1237,6 @@ namespace UE::Mutable::Private
 
 				const FMatrix44f& Value = Params.Values[ParamIndex].Get<FParamMatrixType>();
 				Blob.Serialize((void*)&Value, DataSize);
-
-				// Multi-values
-				if (Params.HasMultipleValues(ParamIndex))
-				{
-					const TMap<TArray<int32>, FParameterValue>& Multi = Params.MultiValues[ParamIndex];
-					AddMultiValueKeys(Blob, Multi);
-					for (const TPair<TArray<int32>, FParameterValue>& MultiValuePair : Multi)
-					{
-						const FMatrix44f& MultiValue = MultiValuePair.Value.Get<FParamMatrixType>();
-						Blob.Serialize((void*)&MultiValue, DataSize);
-					}
-				}
 				break;
 			}
 
@@ -1361,20 +1246,6 @@ namespace UE::Mutable::Private
 
 				FInstancedStruct* ValueInstancedStruct = const_cast<FInstancedStruct*>(Value.Get());
 				ValueInstancedStruct->Serialize(Blob);
-
-				// Multi-values
-				if (Params.HasMultipleValues(ParamIndex))
-				{
-					const TMap<TArray<int32>, FParameterValue>& Multi = Params.MultiValues[ParamIndex];
-					AddMultiValueKeys(Blob, Multi);
-					for (const TPair<TArray<int32>, FParameterValue>& MultiValuePair : Multi)
-					{
-						const FParamInstancedStructType& MultiValue = MultiValuePair.Value.Get<FParamInstancedStructType>();
-
-						FInstancedStruct* MultiValueInstancedStruct = const_cast<FInstancedStruct*>(MultiValue.Get());
-						MultiValueInstancedStruct->Serialize(Blob);
-					}
-				}
 				break;
 			}
 			
@@ -1388,22 +1259,6 @@ namespace UE::Mutable::Private
 				BufferSerialize(ScratchBuffer, SingleValue);
 
 				Blob.Serialize(ScratchBuffer.GetData(), ScratchBuffer.Num());
-
-				if (Params.HasMultipleValues(ParamIndex))
-				{
-					const TMap<TArray<int32>, FParameterValue>& Multi = Params.MultiValues[ParamIndex];
-					AddMultiValueKeys(Blob, Multi);
-
-					for (const TPair<TArray<int32>, FParameterValue>& MultiValuePair : Multi)
-					{
-						const FParamPrimitiveType& MultiValue = MultiValuePair.Value.Get<FParamPrimitiveType>().Get();
-
-						ScratchBuffer.SetNumUninitialized(BufferSizeSerialize(MultiValue), EAllowShrinking::No);
-						BufferSerialize(ScratchBuffer, MultiValue);
-
-						Blob.Serialize(ScratchBuffer.GetData(), ScratchBuffer.Num());
-					}
-				}
 
 				break;
 			}

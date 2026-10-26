@@ -8,7 +8,6 @@
 #include "MuR/RefCounted.h"
 #include "MuT/Node.h"
 #include "MuT/NodeProjector.h"
-#include "MuT/NodeRange.h"
 
 
 namespace UE::Mutable::Private
@@ -47,21 +46,8 @@ namespace UE::Mutable::Private
     }
 
 
-    void NodeProjectorParameter::SetRangeCount( int32 i )
-    {
-        check(i>=0);
-        Ranges.SetNum(i);
-    }
 
 
-    void NodeProjectorParameter::SetRange( int32 i, Ptr<NodeRange> InRange )
-    {
-        check( i>=0 && i<Ranges.Num() );
-        if ( i>=0 && i<Ranges.Num() )
-        {
-            Ranges[i] = InRange;
-        }
-    }
 
 }
 

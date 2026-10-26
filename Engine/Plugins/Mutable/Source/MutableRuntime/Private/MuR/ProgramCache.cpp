@@ -952,75 +952,6 @@ namespace ProgramCacheInternals
 		}
 	};
 
-	struct FRangesCache
-	{	
-		mutable FMutex Mutex;
-
-		using FRangeEntry = TPair<int32, int32>;
-
-		using FExecutionIndex = TArray<FRangeEntry, TInlineAllocator<2>>;
-		
-		// The zero-th element represents the null entry. Add and empty entry.
-		TArray<FExecutionIndex, TInlineAllocator<1>> Storage = {{}};
-
-		FRangesCache& operator=(const FRangesCache& Other) = delete;
-		FRangesCache& operator=(FRangesCache&& Other) = delete;
-
-		/** Set or add a value to the index */
-		int32 GetOrAddModifiedExecutionIndex(int32 TemplateExecutionIndex, uint16 RangeIndex, int32 RangeValue)
-		{
-			TScopeLock<FMutex> LockGuard(Mutex);
-			
-			FExecutionIndex NewExecutionIndex;
-			
-			if (TemplateExecutionIndex > 0)
-			{
-				NewExecutionIndex = Storage[TemplateExecutionIndex];
-			}
-
-			FRangeEntry* FoundEntry = NewExecutionIndex.FindByPredicate([RangeIndex](const FRangeEntry& Entry)
-			{
-				return Entry.Key == RangeIndex;
-			});
-
-			if (!FoundEntry)
-			{
-				FoundEntry = &NewExecutionIndex.AddDefaulted_GetRef();
-			}
-
-			*FoundEntry = FRangeEntry { RangeIndex, RangeValue };
-
-			int32 FoundExecutionIndexIndex = Storage.Find(NewExecutionIndex);
-
-			if (FoundExecutionIndexIndex == INDEX_NONE) 
-			{
-				FoundExecutionIndexIndex = Storage.Add(MoveTemp(NewExecutionIndex));
-			}
-
-			return FoundExecutionIndexIndex;
-		}
-
-		/** Get the value of the index from the range index in the model. */
-		int32 GetExecutionIndexValue(int32 ExecutionIndex, int32 RangeIndex) const
-		{
-			TScopeLock<FMutex> LockGuard(Mutex);
-
-			check(Storage.IsValidIndex(ExecutionIndex));
-
-			const FRangeEntry* FoundEntry = Storage[ExecutionIndex].FindByPredicate([RangeIndex](const FRangeEntry& Entry)
-			{
-				return Entry.Key == RangeIndex;
-			});
-
-			if (FoundEntry)
-			{
-				return FoundEntry->Value;
-			}
-
-			return 0;
-		}
-	};
-
 	struct FWaitEvents
 	{
 		FMutex Mutex;
@@ -1088,8 +1019,6 @@ namespace ProgramCacheInternals
 		
 		TOpCacheData<FVoidType> VoidCache;
 
-		FRangesCache RangesCache;
-		
 		FWaitEvents WaitEvents;
 	};
 
@@ -1917,16 +1846,6 @@ namespace ProgramCacheInternals
 		Result = Result && GetInternals()->VoidCache.CheckHitCountsCleared();
 
 		return Result;
-	}
-
-	int32 FProgramCache::GetOrAddModifiedExecutionIndex(int32 TemplateExecutionIndex, uint16 RangeIndex, int32 RangeValue)
-	{
-		return GetInternals()->RangesCache.GetOrAddModifiedExecutionIndex(TemplateExecutionIndex, RangeIndex, RangeValue);
-	}
-
-	int32 FProgramCache::GetExecutionIndexValue(int32 ExecutionIndex, uint16 RangeIndex) const
-	{
-		return GetInternals()->RangesCache.GetExecutionIndexValue(ExecutionIndex, RangeIndex);
 	}
 
 	Tasks::FTaskEvent& FProgramCache::RegisterWaitEvent(const TCHAR* DebugName)

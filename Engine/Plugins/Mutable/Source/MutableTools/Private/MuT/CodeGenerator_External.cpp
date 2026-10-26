@@ -268,40 +268,6 @@ namespace UE::Mutable::Private
 			}
 		}
 
-		if (!Found)
-		{
-			// Generate the code for the ranges
-			for (int32 RangeIndex = 0; RangeIndex < ExternalNode->Ranges.Num(); ++RangeIndex)
-			{
-				FGenericGenerationOptions GenericOptions;
-
-				if (Options.MeshStaticOptions.IsSet())
-				{
-					GenericOptions = Options.MeshStaticOptions.GetValue();
-				}
-				else if (Options.ColorOptions.IsSet())
-				{
-					GenericOptions = Options.ColorOptions.GetValue();
-				}
-				else if (Options.ImageOptions.IsSet())
-				{
-					GenericOptions = Options.ImageOptions.GetValue().GenericOptions;
-				}
-				else if (Options.MaterialOptions.IsSet())
-				{
-					GenericOptions = Options.MaterialOptions.GetValue().GenericOptions;
-				}
-				else if (Options.ScalarOptions.IsSet())
-				{
-					GenericOptions = Options.ScalarOptions.GetValue();
-				}
-				
-				FRangeGenerationResult rangeResult;
-				GenerateRange(rangeResult, GenericOptions, ExternalNode->Ranges[RangeIndex]);
-				Op->Ranges.Emplace(Op.get(), rangeResult.sizeOp, rangeResult.rangeName, rangeResult.rangeUID);
-			}
-		}
-
 		FExternalGenerationResult Result;
 		Result.Op = Op;
 		

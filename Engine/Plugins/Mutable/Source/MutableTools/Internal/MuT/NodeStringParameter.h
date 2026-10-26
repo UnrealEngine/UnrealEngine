@@ -7,7 +7,6 @@
 #include "MuR/RefCounted.h"
 #include "MuT/Node.h"
 #include "MuT/NodeString.h"
-#include "MuT/NodeRange.h"
 
 #define UE_API MUTABLETOOLS_API
 
@@ -22,8 +21,6 @@ namespace UE::Mutable::Private
 		FString DefaultValue;
 		FString Name;
 		FString UID;
-
-		TArray<Ptr<NodeRange>> Ranges;
 
 	public:
 

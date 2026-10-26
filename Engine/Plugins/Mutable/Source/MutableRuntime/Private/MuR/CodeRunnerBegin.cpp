@@ -31,7 +31,7 @@ namespace UE::Mutable::Private
 	
 	bool FScheduledOpInline::operator==(const FScheduledOpInline& Other) const
 	{
-		return At == Other.At && Stage == Other.Stage && ExecutionIndex == Other.ExecutionIndex;
+		return At == Other.At && Stage == Other.Stage;
 	}
 
 
@@ -40,7 +40,6 @@ namespace UE::Mutable::Private
 		uint32 Hash = Op.At;
 		
 		Hash = HashCombineFast(Hash, Op.Stage);
-		Hash = HashCombineFast(Hash, Op.ExecutionIndex);
 
 		return Hash;
 	}
@@ -48,7 +47,7 @@ namespace UE::Mutable::Private
 
 	uint32 GetTypeHash(const FCacheAddressInline& Address)
 	{
-		return HashCombineFast(Address.At, static_cast<uint32>(Address.ExecutionIndex));
+		return ::GetTypeHash(Address.At);
 	}
 
 
@@ -353,13 +352,8 @@ namespace UE::Mutable::Private
 				{
 					if (Item.bEvaluate)
 					{
-						FScheduledOp Op;
-						Op.At = Item.At;
-						Op.ExecutionIndex = Item.ExecutionIndex;
-					
 						FOperation::ParameterArgs Args = Program.GetOpArgs<FOperation::ParameterArgs>(Item.At);
-						TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(Op, *Params, *Model.Get(), *ProgramCache, Args.variable);
-						TSoftObjectPtr<UObject> Object = Params->GetSoftObjectValue(Args.variable, Index.Get());
+						TSoftObjectPtr<UObject> Object = Params->GetSoftObjectValue(Args.variable);
 
 						const bool bIsNull = Object.IsNull();
 						StoreBool(Item, bIsNull);
@@ -444,7 +438,7 @@ namespace UE::Mutable::Private
 						{
 						case 0:
 							{
-								PushOp(FScheduledOpInline(Item.At, 1, Item.ExecutionIndex, true));
+								PushOp(FScheduledOpInline(Item.At, 1, true));
 								PushOp(FScheduledOpInline(Args.SoftObject, Item , true));
 								break;
 							}
@@ -1226,12 +1220,7 @@ namespace UE::Mutable::Private
 
 					if (Item.bEvaluate)
 					{
-						FScheduledOp Op;
-						Op.At = Item.At;
-						Op.ExecutionIndex = Item.ExecutionIndex;
-        		
-						TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(Op, *Params, *Model.Get(), *ProgramCache, Args.variable);
-						const bool Value = Params->GetBoolValue(Args.variable, Index.Get());
+						const bool Value = Params->GetBoolValue(Args.variable);
 					
 						StoreBool(Item, Value);
 					}
@@ -1428,12 +1417,7 @@ namespace UE::Mutable::Private
 
 					if (Item.bEvaluate)
 					{
-						FScheduledOp Op;
-						Op.At = Item.At;
-						Op.ExecutionIndex = Item.ExecutionIndex;
-					
-						TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(Op, *Params, *Model.Get(), *ProgramCache, Args.variable);
-						const float Result = Params->GetFloatValue( Args.variable, Index.Get());
+						const float Result = Params->GetFloatValue(Args.variable);
 
 						StoreFloat(Item, Result);
 					}
@@ -2093,60 +2077,6 @@ namespace UE::Mutable::Private
 					break;
 				}
 
-			case EOpType::IM_MULTILAYER:
-				{
-					check(!Item.bEvaluate);
-					
-					FOperation::ImageMultiLayerArgs Args = Program.GetOpArgs<FOperation::ImageMultiLayerArgs>(Item.At);
-
-					switch (Item.Stage)
-					{
-					case 0:
-						{
-							PushOp(FScheduledOpInline(Item, 1));
-							PushOp(FScheduledOpInline(Args.rangeSize, Item, true));
-							PushOp(FScheduledOpInline(Args.base, Item));
-
-							break;
-						}
-
-					case 1:
-						{
-							int32 NumIterations = 0;
-							if (Args.rangeSize)
-							{
-								const EDataType RangeSizeType = GetOpDataType(Model->GetProgram().GetOpType(Args.rangeSize) );
-								if (RangeSizeType == EDataType::Int)
-								{
-									NumIterations = LoadInt(Args.rangeSize);
-								}
-								else if (RangeSizeType == EDataType::Scalar)
-								{
-									NumIterations = LoadFloat(Args.rangeSize);
-								}
-							}
-
-							for (int32 IterationIndex = 0; IterationIndex < NumIterations; ++IterationIndex)
-							{
-								FScheduledOpInline ItemCopy = Item;
-								ItemCopy.ExecutionIndex = ProgramCache->GetOrAddModifiedExecutionIndex(
-										Item.ExecutionIndex, Args.rangeId, IterationIndex);
-
-								PushOp(FScheduledOpInline(Args.mask, Item));
-								PushOp(FScheduledOpInline(Args.blended, Item));
-							}
-
-							StoreNone(Item);
-							break;
-						}
-
-					default:
-						unimplemented()
-					}
-
-					break;
-				}
-
 			case EOpType::IM_NORMALCOMPOSITE:
 				{
 					check(!Item.bEvaluate);
@@ -2457,7 +2387,7 @@ namespace UE::Mutable::Private
 						{
 						case 0:
 							{
-								PushOp(FScheduledOpInline(Item.At, 1, Item.ExecutionIndex, true));
+								PushOp(FScheduledOpInline(Item.At, 1, true));
 								PushOp(FScheduledOpInline(Args.Object, Item , true));
 								break;
 							}
@@ -2605,7 +2535,7 @@ namespace UE::Mutable::Private
 					{
 					case 0:
 						{
-							PushOp(FScheduledOpInline(Item.At, 1, Item.ExecutionIndex, false));
+							PushOp(FScheduledOpInline(Item.At, 1, false));
 
 							for (int32 Index = 0; Index < Args.NumOperants; ++Index)
 							{

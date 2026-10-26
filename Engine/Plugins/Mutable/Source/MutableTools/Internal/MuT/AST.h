@@ -623,62 +623,6 @@ namespace UE::Mutable::Private
 		*/
         virtual void Link( FProgram&, FLinkerOptions* ) = 0;
 
-    protected:
-
-        //---------------------------------------------------------------------------------------------
-        //!
-        //---------------------------------------------------------------------------------------------
-        struct FRangeData
-        {
-            //!
-            ASTChild rangeSize;
-
-            //!
-            FString rangeName;
-
-            //!
-			FString rangeUID;
-
-            //!
-            FRangeData( ASTOp* parentOp, Ptr<ASTOp> childOp, const FString& name, const FString& uid )
-                : rangeSize( parentOp, childOp )
-                , rangeName(name)
-                , rangeUID(uid)
-            {
-            }
-
-            FRangeData(const FRangeData&) = delete;
-            FRangeData& operator=(const FRangeData&) = delete;
-            FRangeData& operator=(FRangeData&&) = delete;
-
-
-            // move constructor
-            FRangeData(FRangeData&& rhs)
-                 : rangeSize(MoveTemp(rhs.rangeSize))
-                 , rangeName(MoveTemp(rhs.rangeName))
-                 , rangeUID(MoveTemp(rhs.rangeUID))
-            {
-            }
-
-            //!
-
-            //!
-            bool operator==(const FRangeData& o) const
-            {
-                return rangeSize==o.rangeSize
-                        &&
-                        rangeName==o.rangeName
-                        &&
-                        rangeUID==o.rangeUID;
-            }
-        };
-
-        //!
-		static void LinkRange(FProgram& program,
-			const FRangeData& range,
-			FOperation::ADDRESS& rangeSize,
-			uint16& rangeId);
-
     public:
 
         // Generic traversals
@@ -798,9 +742,6 @@ namespace UE::Mutable::Private
         //! nodes in the hierarchy.
         uint32 m_traverseIndex = 0;
         static std::atomic<uint32> s_lastTraverseIndex;
-
-        //!
-        int8 linkedRange = -1;
 
         /** Embedded node data for the constant subtree detection.This flag is only valid if the
          * constant detection process has been executed and no relevant AST transformations have

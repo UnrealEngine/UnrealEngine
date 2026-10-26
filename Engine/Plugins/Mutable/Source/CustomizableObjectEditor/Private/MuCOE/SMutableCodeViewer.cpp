@@ -1606,18 +1606,6 @@ void SMutableCodeViewer::GenerateElement(const int32& InStateIndex, UE::Mutable:
 				break;
 			}
 
-		case UE::Mutable::Private::EOpType::IM_MULTILAYER:
-			{
-				uint32 ChildIndex = 0;
-			
-				UE::Mutable::Private::FOperation::ImageMultiLayerArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::FOperation::ImageMultiLayerArgs>(Address);
-				AddOpFunc(Address, Args.rangeSize, TEXT("range "), ChildIndex);
-				AddOpFunc(Address, Args.base, TEXT("base "), ChildIndex);
-				AddOpFunc(Address, Args.mask, TEXT("mask "), ChildIndex);
-				AddOpFunc(Address, Args.blended, TEXT("blended "), ChildIndex);
-				break;
-			}
-
 		case UE::Mutable::Private::EOpType::ME_ADDMETADATA:
 			{
 				uint32 ChildIndex = 0;
@@ -3661,19 +3649,6 @@ void FMutableCodeTreeElement::GenerateLabelText()
 	{
 		UE::Mutable::Private::FOperation::ImageResizeRelArgs Args = Program.GetOpArgs<UE::Mutable::Private::FOperation::ImageResizeRelArgs>(MutableOperation);
 		OpName += FString::Printf(TEXT(" %.3f x %.3f"), Args.Factor[0], Args.Factor[1]);
-		break;
-	}
-
-	case UE::Mutable::Private::EOpType::IM_MULTILAYER:
-	{
-		UE::Mutable::Private::FOperation::ImageMultiLayerArgs Args = Program.GetOpArgs<UE::Mutable::Private::FOperation::ImageMultiLayerArgs>(MutableOperation);
-		OpName += TEXT(" rgb: ");
-		OpName += UE::Mutable::Private::TypeInfo::s_blendModeName[int32(Args.blendType)];
-		OpName += TEXT(", a: ");
-		OpName += UE::Mutable::Private::TypeInfo::s_blendModeName[int32(Args.blendTypeAlpha)];
-		OpName += FString::Printf(TEXT(" a from %d "), Args.BlendAlphaSourceChannel);
-		OpName += FString::Printf(TEXT(" range-id: %d"), Args.rangeId);
-		OpName += FString::Printf(TEXT(" mask-from-alpha: %d"), int32(Args.bUseMaskFromBlended));
 		break;
 	}
 

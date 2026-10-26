@@ -131,7 +131,6 @@ namespace UE::Mutable::Private
 		Arch << ConstantCurves;
 		Arch << ConstantSkeletons;
 		Arch << Parameters;
-		Arch << Ranges;
 		Arch << ParameterLists;
 		Arch << RelevantParameterList;
 		Arch << PartialRelevantParameterList;
@@ -168,7 +167,6 @@ namespace UE::Mutable::Private
 		Arch >> ConstantCurves;
 		Arch >> ConstantSkeletons;
 		Arch >> Parameters;
-		Arch >> Ranges;
 		Arch >> ParameterLists;
 		Arch >> RelevantParameterList;
 		Arch >> PartialRelevantParameterList;
@@ -928,15 +926,6 @@ namespace UE::Mutable::Private
     }
 
 
-    bool FModel::IsParameterMultidimensional(const int32 ParamIndex) const
-    {
-		if (Program.Parameters.IsValidIndex(ParamIndex))
-		{
-			return Program.Parameters[ParamIndex].Ranges.Num() > 0;
-		}
-
-		return false;
-    }
 	
 
     int32 FModel::GetStateCount() const

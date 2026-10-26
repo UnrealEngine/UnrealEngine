@@ -74,16 +74,6 @@ namespace UE::Mutable::Private
 			}
 		}
 
-		if (!Found)
-		{
-			for (const Ptr<NodeRange>& RangeNode : Node->Ranges)
-			{
-				FRangeGenerationResult RangeResult;
-				GenerateRange(RangeResult, Options, RangeNode);
-				ParameterOp->Ranges.Emplace(ParameterOp.get(), RangeResult.sizeOp, RangeResult.rangeName, RangeResult.rangeUID);
-			}
-		}
-
 		Ptr<ASTOpObjectLoad> LoadOp = new ASTOpObjectLoad();
 		LoadOp->SoftObject = ParameterOp;
 

@@ -283,9 +283,6 @@ namespace UE::Mutable::Private
         /** Apply an image displacement on another image. */
         IM_DISPLACE,
 
-        /** Repeately apply */
-        IM_MULTILAYER,
-
         /** Inverts the colors of an image */
         IM_INVERT,
 
@@ -1072,24 +1069,6 @@ namespace UE::Mutable::Private
 				F_BLENDED_RGB_FROM_ALPHA = 1 << 4,
 			} FLAGS;
         };
-
-        struct ImageMultiLayerArgs
-        {
-            ADDRESS base;
-            ADDRESS mask;
-            ADDRESS blended;
-            ADDRESS rangeSize;
-            uint16 rangeId;
-			uint8 blendType;		// One of EBlendType
-			
-			/** One of EBlendType. If this is different than NONE, it will be applied to the alpha with the channel BlendAlphaSourceChannel of the blended. */
-			uint8 blendTypeAlpha;
-
-			/** Channel to use from the source color argument to apply blendTypeAlpha, if any. */
-			uint8 BlendAlphaSourceChannel;
-
-			uint8 bUseMaskFromBlended;	
-		};
 
         struct ImageLayerColorArgs
         {

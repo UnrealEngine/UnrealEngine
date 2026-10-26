@@ -46,7 +46,6 @@
 
 
 class UCONodeComponentSkeletalMesh;
-class UCustomizableObjectNodeGroupProjectorParameter;
 class UCONodeSkeletalMeshSection;
 class UCONodeSwitch;
 class UCustomizableObjectNodeModifierClipWithMesh;
@@ -421,28 +420,6 @@ inline uint32 GetTypeHash(const FGeneratedImagePropertiesKey& Key)
 	return GuidHash;
 }
 
-struct FPoseBoneData
-{
-	TArray<FName> ArrayBoneName;
-	TArray<FTransform> ArrayTransform;
-};
-
-struct FGroupProjectorTempData
-{
-	class UCustomizableObjectNodeGroupProjectorParameter* CustomizableObjectNodeGroupProjectorParameter;
-	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeProjectorParameter> NodeProjectorParameterPtr;
-	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> NodeImagePtr;
-	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeRange> NodeRange;
-	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalarParameter> NodeOpacityParameter;
-
-	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalarEnumParameter> PoseOptionsParameter;
-	TArray<FPoseBoneData> PoseBoneDataArray;
-
-	bool bAlternateResStateNameWarningDisplayed = false; // Used to display this warning only once
-
-	int32 TextureSize = 512;
-};
-
 
 struct FGroupNodeIdsTempData
 {
@@ -514,17 +491,6 @@ private:
 		return {}; \
 	} \
 
-
-
-struct FGeneratedGroupProjectorsKey
-{
-	UCustomizableObjectNodeGroupProjectorParameter* Node = nullptr;
-	UE::Mutable::Private::FComponentId CurrentComponent;
-
-	bool operator==(const FGeneratedGroupProjectorsKey&) const = default;
-};
-
-uint32 GetTypeHash(const FGeneratedGroupProjectorsKey& Key);
 
 
 /** This structure stores the information that is used during the CustomizableObject compilation. 
@@ -636,8 +602,6 @@ struct FMutableGraphGenerationContext
 
 	// Cache of generated Node Tables
 	TMap<FGeneratedMutableDataTableKey, FGeneratedDataTablesData> GeneratedTables;
-
-	TMap<FGeneratedGroupProjectorsKey, FGroupProjectorTempData> GeneratedGroupProjectors;
 
 	/** Key is the Node Uid and the parameter name. */
 	TMap<FGeneratedParameterKey, UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalarParameter>> GeneratedScalarParameters;
@@ -763,10 +727,6 @@ struct FMutableGraphGenerationContext
 
 	// Stack of Layout generation flags. The last one is the currently valid.
 	TArray<FLayoutGenerationFlags> LayoutGenerationFlags;
-
-	/** Stack of Group Projector nodes. Each time a Group Object node is visited, a set of Group Projector nodes get pushed
-	 * When a Mesh Section node is found, it will compile all Group Projector nodes in the stack. */
-	TArray<TArray<UCustomizableObjectNodeGroupProjectorParameter*>> CurrentGroupProjectors;
 
 	/** Message logging */
 	FString GetObjectName() const;

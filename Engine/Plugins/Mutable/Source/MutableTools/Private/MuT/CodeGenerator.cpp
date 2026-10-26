@@ -71,8 +71,6 @@
 #include "MuT/NodeSurfaceModifierSurfaceEdit.h"
 #include "MuT/NodeObject.h"
 #include "MuT/NodeObjectNew.h"
-#include "MuT/NodeRange.h"
-#include "MuT/NodeRangeFromScalar.h"
 #include "MuT/NodeScalar.h"
 #include "MuT/NodeScalarConstant.h"
 #include "MuT/NodeScalarEnumParameter.h"
@@ -335,46 +333,6 @@ namespace UE::Mutable::Private
 		GeneratedObjects.Add(Key, OutResult);
 	}
 
-
-	void CodeGenerator::GenerateRange(FRangeGenerationResult& Result, const FGenericGenerationOptions& Options, Ptr<const NodeRange> Untyped)
-	{
-		if (!Untyped)
-		{
-			Result = FRangeGenerationResult();
-			return;
-		}
-
-		// See if it was already generated
-		FGeneratedCacheKey Key;
-		Key.Node = Untyped;
-		Key.Options = Options;
-
-		if (TOptional<FRangeGenerationResult> Found = GeneratedRanges.Find(Key))
-		{
-			Result = *Found;
-			return;
-		}
-
-		// Generate for each different type of node
-		if (Untyped->GetType()==NodeRangeFromScalar::GetStaticType())
-		{
-			const NodeRangeFromScalar* FromScalar = static_cast<const NodeRangeFromScalar*>(Untyped.get());
-
-			Result = FRangeGenerationResult();
-			Result.rangeName = FromScalar->Name;
-
-			FScalarGenerationResult ChildResult;
-			GenerateScalar(ChildResult, Options, FromScalar->Size);
-			Result.sizeOp = ChildResult.op;
-		}
-		else
-		{
-			check(false);
-		}
-
-		// Cache the result
-		Result = GeneratedRanges.FindOrAdd(Key, Result);
-	}
 
 
 	Ptr<NodeScalar> CodeGenerator::GenerateTableVariableNode(const Node& InNode, const FTableCacheKey& CacheKey, bool bAddNoneOption, const FString& DefaultRowName)

@@ -5,7 +5,6 @@
 #include "MuR/Ptr.h"
 #include "MuR/RefCounted.h"
 #include "MuT/Node.h"
-#include "MuT/NodeRange.h"
 #include "MuT/NodeScalar.h"
 
 #define UE_API MUTABLETOOLS_API
@@ -29,8 +28,6 @@ namespace UE::Mutable::Private
 		};
 
 		TArray<FOption> Options;
-
-		TArray<Ptr<NodeRange>> Ranges;
 
 	public:
 

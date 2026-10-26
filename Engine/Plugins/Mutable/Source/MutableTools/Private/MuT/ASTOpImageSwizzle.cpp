@@ -17,7 +17,6 @@
 #include "MuT/ASTOpImagePatch.h"
 #include "MuT/ASTOpImagePixelFormat.h"
 #include "MuT/ASTOpImageConform.h"
-#include "MuT/ASTOpImageMultiLayer.h"
 #include "MuT/ASTOpImageLayer.h"
 #include "MuT/ASTOpImageLayerColor.h"
 #include "MuT/ASTOpImageRasterMesh.h"
@@ -282,66 +281,6 @@ namespace UE::Mutable::Private
 		if (!at && bAllChannelsAreTheSameType)
 		{
 			// Maybe we can still sink the instruction in some cases
-
-			// If we have RGB being the same IM_MULTILAYER, and alpha a compatible IM_MULTILAYER we can optimize with
-			// a special multilayer blend mode. This happens often because of higher level group projector nodes.
-			if (!at
-				&&
-				Format == EImageFormat::RGBA_UByte
-				&&
-				Sources[0] == Sources[1] && Sources[0] == Sources[2]
-				&&
-				Sources[0] && Sources[0]->GetOpType() == EOpType::IM_MULTILAYER
-				&&
-				Sources[3] && Sources[3]->GetOpType() == EOpType::IM_MULTILAYER
-				&&
-				SourceChannels[0] == 0 && SourceChannels[1] == 1 && SourceChannels[2] == 2 && SourceChannels[3] == 0
-				)
-			{
-				const ASTOpImageMultiLayer* ColorMultiLayer = static_cast<const ASTOpImageMultiLayer*>(Sources[0].child().get());
-				check(ColorMultiLayer);
-				const ASTOpImageMultiLayer* AlphaMultiLayer = static_cast<const ASTOpImageMultiLayer*>(Sources[3].child().get());
-				check(AlphaMultiLayer);
-
-				bool bIsSpecialMultiLayer = !AlphaMultiLayer->mask
-					&&
-					ColorMultiLayer->range == AlphaMultiLayer->range;
-
-				if (bIsSpecialMultiLayer)
-				{
-					// We can combine the 2 multilayers into the composite blend+lighten mode
-
-					Ptr<ASTOpImageSwizzle> NewBase = UE::Mutable::Private::Clone<ASTOpImageSwizzle>(this);
-					NewBase->Sources[0] = ColorMultiLayer->base.child();
-					NewBase->Sources[1] = ColorMultiLayer->base.child();
-					NewBase->Sources[2] = ColorMultiLayer->base.child();
-					NewBase->Sources[3] = AlphaMultiLayer->base.child();
-
-					Ptr<ASTOpImageSwizzle> NewBlended = UE::Mutable::Private::Clone<ASTOpImageSwizzle>(this);
-					NewBlended->Sources[0] = ColorMultiLayer->blend.child();
-					NewBlended->Sources[1] = ColorMultiLayer->blend.child();
-					NewBlended->Sources[2] = ColorMultiLayer->blend.child();
-					NewBlended->Sources[3] = AlphaMultiLayer->blend.child();
-
-					Ptr<ASTOpImageMultiLayer> NewMultiLayer = UE::Mutable::Private::Clone<ASTOpImageMultiLayer>(ColorMultiLayer);
-					NewMultiLayer->blendTypeAlpha = AlphaMultiLayer->blendType;
-					NewMultiLayer->BlendAlphaSourceChannel = 3;
-					NewMultiLayer->base = NewBase;
-					NewMultiLayer->blend = NewBlended;
-
-					if ( NewMultiLayer->mask.child() == AlphaMultiLayer->blend.child()
-						&&
-						NewBlended->Format==EImageFormat::RGBA_UByte
-						)
-					{
-						// Additional optimization is possible here.
-						NewMultiLayer->bUseMaskFromBlended = true;
-						NewMultiLayer->mask = nullptr;
-					}
-
-					at = NewMultiLayer;
-				}
-			}
 
 			// If we have RGB being the same IM_LAYER, and alpha a compatible IM_LAYER we can optimize with a special layer blend mode.
 			if (!at

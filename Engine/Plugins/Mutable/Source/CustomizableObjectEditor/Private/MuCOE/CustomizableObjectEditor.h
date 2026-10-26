@@ -146,7 +146,7 @@ public:
 	virtual void HideGizmoProjectorNodeProjectorConstant() override;
 	virtual void ShowGizmoProjectorNodeProjectorParameter(UCustomizableObjectNodeProjectorParameter& Node) override;
 	virtual void HideGizmoProjectorNodeProjectorParameter() override;
-	virtual void ShowGizmoProjectorParameter(const FString& ParamName, int32 RangeIndex = -1) override;
+	virtual void ShowGizmoProjectorParameter(const FString& ParamName) override;
 	virtual void HideGizmoProjectorParameter() override;
 	virtual void ShowGizmoClipMorph(UCustomizableObjectNodeModifierClipMorph& Node) override;
 	virtual void HideGizmoClipMorph(bool bClearGraphSelectionSet = true) override;

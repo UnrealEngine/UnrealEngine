@@ -15,7 +15,6 @@
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceColor.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceFloat.h"
-#include "MuCOE/GenerateMutableSource/GenerateMutableSourceGroupProjector.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceImage.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceMacro.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceTable.h"
@@ -190,15 +189,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 			}
 			else
 			{
-				bool bIsGroupProjectorImage = false;
-					
-				UTexture2D* GroupProjectionReferenceTexture = nullptr;
-
-				UE::Mutable::Private::NodeImagePtr GroupProjectionImg = GenerateMutableSourceGroupProjector(GenerationContext.CurrentLOD, ImageIndex, MaterialOptions.SurfaceNode->Mesh, GenerationContext,
-					TypedNodeMaterialBase, nullptr, bIsGroupProjectorImage,
-					GroupProjectionReferenceTexture);
-
-				if (GroupProjectionImg.get() || TypedNodeMaterialBase->IsImageMutableMode(ImageIndex))
+				if (TypedNodeMaterialBase->IsImageMutableMode(ImageIndex))
 				{
 					// Get the reference texture
 					UTexture2D* ReferenceTexture = nullptr;
@@ -209,15 +200,9 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 						GenerationContext.CurrentMaterialTableParameter = ImageName.ToString();
 						GenerationContext.CurrentMaterialParameterId = ImageId.ParameterId.ToString();
 
-						ReferenceTexture = GroupProjectionImg.get() ? GroupProjectionReferenceTexture : nullptr;
+						ReferenceTexture = TypedNodeMaterialBase->GetImageReferenceTexture(ImageIndex);
 
-						if (!ReferenceTexture)
-						{
-							ReferenceTexture = TypedNodeMaterialBase->GetImageReferenceTexture(ImageIndex);
-						}
-
-						// In case of group projector, don't follow the pin to find the reference texture.
-						if (!GroupProjectionImg.get() && !ReferenceTexture && ImagePin)
+						if (!ReferenceTexture && ImagePin)
 						{
 							if (const UEdGraphPin* ConnectedPin = FollowInputPin(*ImagePin))
 							{
@@ -298,11 +283,6 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 						}();
 
 					GenerationContext.CurrentImageProperties = nullptr;
-
-					if (GroupProjectionImg.get())
-					{
-						ImageNode = GroupProjectionImg;
-					}
 
 					// NOTE: Important step to generate a texture with the correct format and size
 					ImageNode = GenerateMipMapAndFormatNodes(Node, GenerationContext, ImageNode, ReferenceTexture);

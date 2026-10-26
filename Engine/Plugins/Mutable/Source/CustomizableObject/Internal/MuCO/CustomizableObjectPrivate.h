@@ -59,6 +59,9 @@ struct FObjectAndNameAsStringProxyArchive;
 struct FCustomizableObjectInstanceDescriptor;
 
 
+/** Logs a warning telling that a public function that only made sense with ranges was called. Ranges are no longer supported. */
+void CUSTOMIZABLEOBJECT_API LogDeprecatedRangeFunction(const TCHAR* FunctionName);
+
 FGuid CUSTOMIZABLEOBJECT_API GenerateIdentifier(const UCustomizableObject& CustomizableObject);
 
 FString CUSTOMIZABLEOBJECT_API GetModelResourcesNameForPlatform(const UCustomizableObject& CustomizableObject, const ITargetPlatform& Platform);
@@ -1249,6 +1252,8 @@ enum class ECustomizableObjectVersions : int32
 
 	SkeletalMeshMakeOverlayMaterial,
 
+	RemovedCodeRunnerRanges,
+
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };
@@ -1430,8 +1435,6 @@ public:
 	CUSTOMIZABLEOBJECT_API int32 FindState(const FString& Name) const;
 
 	CUSTOMIZABLEOBJECT_API int32 GetStateParameterIndex(int32 StateIndex, int32 ParameterIndex) const;
-
-	CUSTOMIZABLEOBJECT_API bool IsParameterMultidimensional(const int32& InParamIndex) const;
 
 	/** Cache of merged Skeletons */
 	FSkeletonCache SkeletonCache;

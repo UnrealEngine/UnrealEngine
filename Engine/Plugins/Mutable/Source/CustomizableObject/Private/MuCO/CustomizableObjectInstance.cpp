@@ -87,11 +87,7 @@ static FAutoConsoleVariableRef CVarDisableNotifyComponentsOfTextureUpdates(
 
 }
 
-const FString MULTILAYER_PROJECTOR_PARAMETERS_INVALID = TEXT("Invalid Multilayer Projector Parameters.");
-
 const FString NUM_LAYERS_PARAMETER_POSTFIX = FString("_NumLayers");
-const FString OPACITY_PARAMETER_POSTFIX = FString("_Opacity");
-const FString IMAGE_PARAMETER_POSTFIX = FString("_SelectedImages");
 const FString POSE_PARAMETER_POSTFIX = FString("_SelectedPoses");
 
 
@@ -421,25 +417,33 @@ FString UCustomizableObjectInstance::GetDesc()
 
 int32 UCustomizableObjectInstance::GetProjectorValueRange(const FString& ParamName) const
 {
-	return Descriptor.GetProjectorValueRange(ParamName);
+	LogDeprecatedRangeFunction(TEXT("UCustomizableObjectInstance::GetProjectorValueRange"));
+
+	return 0;
 }
 
 
 int32 UCustomizableObjectInstance::GetIntValueRange(const FString& ParamName) const
 {
-	return Descriptor.GetIntValueRange(ParamName);
+	LogDeprecatedRangeFunction(TEXT("UCustomizableObjectInstance::GetIntValueRange"));
+
+	return 0;
 }
 
 
 int32 UCustomizableObjectInstance::GetFloatValueRange(const FString& ParamName) const
 {
-	return Descriptor.GetFloatValueRange(ParamName);
+	LogDeprecatedRangeFunction(TEXT("UCustomizableObjectInstance::GetFloatValueRange"));
+
+	return 0;
 }
 
 
 int32 UCustomizableObjectInstance::GetTextureValueRange(const FString& ParamName) const
 {
-	return Descriptor.GetTextureValueRange(ParamName);
+	LogDeprecatedRangeFunction(TEXT("UCustomizableObjectInstance::GetTextureValueRange"));
+
+	return 0;
 }
 
 
@@ -570,21 +574,7 @@ bool UCustomizableObjectInstance::IsParameterDirty(const FString& ParamName, con
 			
 			if (Result && ResultCommited)
 			{
-				if (RangeIndex == INDEX_NONE)
-				{
-					return Result->Value == ResultCommited->Value;					
-				}
-				else
-				{
-					if (Result->RangeValues.IsValidIndex(RangeIndex) && ResultCommited->RangeValues.IsValidIndex(RangeIndex))
-					{
-						return Result->RangeValues[RangeIndex] == ResultCommited->RangeValues[RangeIndex];
-					}
-					else
-					{
-						return Result->RangeValues.Num() != ResultCommited->RangeValues.Num();
-					}
-				}
+				return Result->Value == ResultCommited->Value;
 			}
 			else
 			{
@@ -605,21 +595,7 @@ bool UCustomizableObjectInstance::IsParameterDirty(const FString& ParamName, con
 			
 			if (Result && ResultCommited)
 			{
-				if (RangeIndex == INDEX_NONE)
-				{
-					return Result->ParameterValue == ResultCommited->ParameterValue;					
-				}
-				else
-				{
-					if (Result->ParameterRangeValues.IsValidIndex(RangeIndex) && ResultCommited->ParameterRangeValues.IsValidIndex(RangeIndex))
-					{
-						return Result->ParameterRangeValues[RangeIndex] == ResultCommited->ParameterRangeValues[RangeIndex];
-					}
-					else
-					{
-						return Result->ParameterRangeValues.Num() != ResultCommited->ParameterRangeValues.Num();
-					}
-				}
+				return Result->ParameterValue == ResultCommited->ParameterValue;
 			}
 			else
 			{
@@ -641,14 +617,7 @@ bool UCustomizableObjectInstance::IsParameterDirty(const FString& ParamName, con
 			
 			if (Result && ResultCommited)
 			{
-				if (RangeIndex == INDEX_NONE)
-				{
-					return Result->ParameterValue == ResultCommited->ParameterValue;					
-				}
-				else
-				{
-					return false;
-				}
+				return Result->ParameterValue == ResultCommited->ParameterValue;
 			}
 			else
 			{
@@ -669,21 +638,7 @@ bool UCustomizableObjectInstance::IsParameterDirty(const FString& ParamName, con
 			
 			if (Result && ResultCommited)
 			{
-				if (RangeIndex == INDEX_NONE)
-				{
-					return Result->ParameterValueName == ResultCommited->ParameterValueName;					
-				}
-				else
-				{
-					if (Result->ParameterRangeValueNames.IsValidIndex(RangeIndex) && ResultCommited->ParameterRangeValueNames.IsValidIndex(RangeIndex))
-					{
-						return Result->ParameterRangeValueNames[RangeIndex] == ResultCommited->ParameterRangeValueNames[RangeIndex];
-					}
-					else
-					{
-						return Result->ParameterRangeValueNames.Num() != ResultCommited->ParameterRangeValueNames.Num();
-					}
-				}
+				return Result->ParameterValueName == ResultCommited->ParameterValueName;
 			}
 			else
 			{
@@ -705,21 +660,7 @@ bool UCustomizableObjectInstance::IsParameterDirty(const FString& ParamName, con
 			
 			if (Result && ResultCommited)
 			{
-				if (RangeIndex == INDEX_NONE)
-				{
-					return Result->ParameterValue == ResultCommited->ParameterValue;					
-				}
-				else
-				{
-					if (Result->ParameterRangeValues.IsValidIndex(RangeIndex) && ResultCommited->ParameterRangeValues.IsValidIndex(RangeIndex))
-					{
-						return Result->ParameterRangeValues[RangeIndex] == ResultCommited->ParameterRangeValues[RangeIndex];
-					}
-					else
-					{
-						return Result->ParameterRangeValues.Num() != ResultCommited->ParameterRangeValues.Num();
-					}
-				}
+				return Result->ParameterValue == ResultCommited->ParameterValue;
 			}
 			else
 			{
@@ -741,14 +682,7 @@ bool UCustomizableObjectInstance::IsParameterDirty(const FString& ParamName, con
 			
 			if (Result && ResultCommited)
 			{
-				if (RangeIndex == INDEX_NONE)
-				{
-					return Result->ParameterValue == ResultCommited->ParameterValue;					
-				}
-				else
-				{
-					return false;
-				}
+				return Result->ParameterValue == ResultCommited->ParameterValue;
 			}
 			else
 			{
@@ -1734,68 +1668,83 @@ void UCustomizableObjectInstance::CopyParametersFromInstance(UCustomizableObject
 
 int32 UCustomizableObjectInstance::AddValueToIntRange(const FString& ParamName)
 {
-	return Descriptor.AddValueToIntRange(ParamName);
+	LogDeprecatedRangeFunction(TEXT("UCustomizableObjectInstance::AddValueToIntRange"));
+
+	return INDEX_NONE;
 }
 
 
 int32 UCustomizableObjectInstance::AddValueToFloatRange(const FString& ParamName)
 {
-	return Descriptor.AddValueToFloatRange(ParamName);
+	LogDeprecatedRangeFunction(TEXT("UCustomizableObjectInstance::AddValueToFloatRange"));
+
+	return INDEX_NONE;
 }
 
 
 int32 UCustomizableObjectInstance::AddValueToProjectorRange(const FString& ParamName)
 {
-	return Descriptor.AddValueToProjectorRange(ParamName);
+	LogDeprecatedRangeFunction(TEXT("UCustomizableObjectInstance::AddValueToProjectorRange"));
+
+	return INDEX_NONE;
 }
 
 
 int32 UCustomizableObjectInstance::RemoveValueFromIntRange(const FString& ParamName, int32 RangeIndex)
 {
-	return Descriptor.RemoveValueFromIntRange(ParamName, RangeIndex);
+	LogDeprecatedRangeFunction(TEXT("UCustomizableObjectInstance::RemoveValueFromIntRange"));
 
+	return INDEX_NONE;
 }
 
 
 int32 UCustomizableObjectInstance::RemoveValueFromFloatRange(const FString& ParamName, const int32 RangeIndex)
 {
-	return Descriptor.RemoveValueFromFloatRange(ParamName, RangeIndex);
+	LogDeprecatedRangeFunction(TEXT("UCustomizableObjectInstance::RemoveValueFromFloatRange"));
+
+	return INDEX_NONE;
 }
 
 
 int32 UCustomizableObjectInstance::RemoveValueFromProjectorRange(const FString& ParamName, const int32 RangeIndex)
 {
-	return Descriptor.RemoveValueFromProjectorRange(ParamName, RangeIndex);
+	LogDeprecatedRangeFunction(TEXT("UCustomizableObjectInstance::RemoveValueFromProjectorRange"));
+
+	return INDEX_NONE;
 }
 
 
 int32 UCustomizableObjectInstance::MultilayerProjectorNumLayers(const FName& ProjectorParamName) const
 {
-	return Descriptor.NumProjectorLayers(ProjectorParamName);
+	LogDeprecatedRangeFunction(TEXT("UCustomizableObjectInstance::MultilayerProjectorNumLayers"));
+
+	return INDEX_NONE;
 }
 
 
 void UCustomizableObjectInstance::MultilayerProjectorCreateLayer(const FName& ProjectorParamName, int32 Index)
 {
-	Descriptor.CreateLayer(ProjectorParamName, Index);
+	LogDeprecatedRangeFunction(TEXT("UCustomizableObjectInstance::MultilayerProjectorCreateLayer"));
 }
 
 
 void UCustomizableObjectInstance::MultilayerProjectorRemoveLayerAt(const FName& ProjectorParamName, int32 Index)
 {
-	Descriptor.RemoveLayerAt(ProjectorParamName, Index);
+	LogDeprecatedRangeFunction(TEXT("UCustomizableObjectInstance::MultilayerProjectorRemoveLayerAt"));
 }
 
 
 FMultilayerProjectorLayer UCustomizableObjectInstance::MultilayerProjectorGetLayer(const FName& ProjectorParamName, int32 Index) const
 {
-	return Descriptor.GetLayer(ProjectorParamName, Index);
+	LogDeprecatedRangeFunction(TEXT("UCustomizableObjectInstance::MultilayerProjectorGetLayer"));
+
+	return FMultilayerProjectorLayer();
 }
 
 
 void UCustomizableObjectInstance::MultilayerProjectorUpdateLayer(const FName& ProjectorParamName, int32 Index, const FMultilayerProjectorLayer& Layer)
 {
-	Descriptor.UpdateLayer(ProjectorParamName, Index, Layer);
+	LogDeprecatedRangeFunction(TEXT("UCustomizableObjectInstance::MultilayerProjectorUpdateLayer"));
 }
 
 
@@ -3496,15 +3445,6 @@ void CollectExternalTypeParameterAssets(const FCustomizableObjectInstanceDescrip
 				Param.ParameterValue.GetPtr<FCustomizableObjectExternalAssetCollector>())
 		{
 			AssetCollector->CollectAssets(OutAssets);
-		}
-
-		for (const FInstancedStruct& RangeValue : Param.ParameterRangeValues)
-		{
-			if (const FCustomizableObjectExternalAssetCollector* AssetCollector = 
-					RangeValue.GetPtr<FCustomizableObjectExternalAssetCollector>())
-			{
-				AssetCollector->CollectAssets(OutAssets);
-			}
 		}
 	}
 }

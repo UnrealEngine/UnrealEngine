@@ -171,18 +171,6 @@ namespace UE::Mutable::Private
 		 */
 		[[nodiscard]] SSIZE_T CountBytes() const;
 
-		/** 
-		 * Adds a copy the element at TemplateExecutionIndex modifing the RangeIndex to RangeValue. 
-		 *
-		 * Returns the Id of the new ExecutionIndex.
-		 */
-		int32 GetOrAddModifiedExecutionIndex(int32 TemplateExecutionIndex, uint16 RangeIndex, int32 RangeValue);
-
-		/** 
-		 * Get the value of the index from the range index in the model. 
-		 */
-		int32 GetExecutionIndexValue(int32 ExecutionIndex, uint16 RangeIndex) const;
-
 		/**
 		 * Register WaitEvent 
 		 */

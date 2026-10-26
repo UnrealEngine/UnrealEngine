@@ -122,16 +122,6 @@ void CheckNode(const UEdGraphPin& Pin, const FMutableGraphGenerationContext& Gen
 }
 
 
-uint32 GetTypeHash(const FGeneratedGroupProjectorsKey& Key)
-{
-	uint32 Hash = GetTypeHash(Key.Node);
-
-	Hash = HashCombine(Hash, GetTypeHash(Key.CurrentComponent));
-	
-	return Hash; 
-}
-
-
 void FMutableCompilationContext::Log(const FText& Message, const TArray<const UObject*>& Context, const EMessageSeverity::Type MessageSeverity, const bool bAddBaseObjectInfo, const ELoggerSpamBin SpamBin) const
 {
 	if (TSharedPtr<FCustomizableObjectCompiler> Compiler = WeakCompiler.Pin())
@@ -937,7 +927,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableSourc
 		GroupNode->SetName(TypedNodeGroup->GetGroupName(&GenerationContext.MacroNodesStack));
 		GroupNode->SetUid(GroupNodeId.ToString());
 		
-		TArray<UCustomizableObjectNodeGroupProjectorParameter*> GroupProjectors;
+		// Group Projector nodes are deprecated and generate nothing, but still warn about them.
 		if (UEdGraphPin* ProjectorsPin = TypedNodeGroup->GroupProjectorsPin())
 		{
 			for (const UEdGraphPin* ConnectedPin : FollowInputPinArray(*ProjectorsPin))
@@ -945,19 +935,10 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableSourc
 				// Checking if it's linked to a Macro or tunnel node
 				if (const UEdGraphPin* GroupProjectorPin = GraphTraversal::FindIOPinSourceThroughMacroContext(*ConnectedPin, &GenerationContext.MacroNodesStack))
 				{
-					if (UCustomizableObjectNodeGroupProjectorParameter* GroupProjectorNode = Cast<UCustomizableObjectNodeGroupProjectorParameter>(GroupProjectorPin->GetOwningNode()))
-					{
-						GroupProjectors.Add(GroupProjectorNode);
-					}
+					CheckNode(*GroupProjectorPin, GenerationContext);
 				}
 			}
 		}
-
-		GenerationContext.CurrentGroupProjectors.Push(GroupProjectors);
-		ON_SCOPE_EXIT
-		{
-			GenerationContext.CurrentGroupProjectors.Pop();
-		};
 
 		UE::Mutable::Private::NodeObjectGroup::EChildSelection Type = UE::Mutable::Private::NodeObjectGroup::CS_ALWAYS_ALL;
 		switch (TypedNodeGroup->GroupType)
