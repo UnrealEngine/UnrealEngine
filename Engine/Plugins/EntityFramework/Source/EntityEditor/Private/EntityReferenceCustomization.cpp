@@ -154,6 +154,7 @@ TSharedRef<SWidget> FEntityReferenceCustomization::OnGetMenuContent()
 			.HeightOverride(300.0f)
 			+ SEverythingPicker::Context()
 			.Label(LOCTEXT("EntityReferenceContext", "Reference"))
+			.ToolTip(LOCTEXT("EntityReferenceContextToolTip", "Reference any existing object in the scene"))
 			[
 				SNew(SVerseObjectReferenceContextView)
 				.ScopeRow(ScopeRow)
@@ -166,7 +167,8 @@ TSharedRef<SWidget> FEntityReferenceCustomization::OnGetMenuContent()
 				.SearchingEnabled(true)
 			]
 			+ SEverythingPicker::Context()
-			.Label(LOCTEXT("EntityReferenceContextInstance", "Instance"))
+			.Label(LOCTEXT("EntityReferenceContextInstance", "Create"))
+			.ToolTip(LOCTEXT("EntityReferenceContextInstanceToolTip", "Create a new object to use"))
 			[
 				SNew(SVerseTypeListContextView)
 					.ScopeRow(ScopeRow)

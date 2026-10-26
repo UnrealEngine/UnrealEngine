@@ -397,11 +397,13 @@ TSharedRef<SWidget> SVerseObjectPickerBase::BuildPicker()
 		.HeightOverride(300.0f)
 		+ SEverythingPicker::Context()
 		.Label(LOCTEXT("VerseObjectReferenceContext", "Reference"))
+		.ToolTip(LOCTEXT("VerseObjectReferenceContextToolTip", "Reference any existing object in the scene"))
 		[
 			MakeReferenceContextView()
 		]
 		+ SEverythingPicker::Context()
-		.Label(LOCTEXT("VerseObjectInstanceContext", "Instance"))
+		.Label(LOCTEXT("VerseObjectInstanceContext", "Create"))
+		.ToolTip(LOCTEXT("VerseObjectInstanceContextToolTip", "Create a new object to use"))
 		[
 			MakeInstanceContextView()
 		];

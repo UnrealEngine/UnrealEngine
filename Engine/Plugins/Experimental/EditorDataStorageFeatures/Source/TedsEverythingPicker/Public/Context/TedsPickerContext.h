@@ -17,6 +17,7 @@ namespace UE::Editor::DataStorage
 
 		SLATE_SLOT_BEGIN_ARGS(FPickerContext, TSlotBase<FPickerContext>)
 			SLATE_ARGUMENT(FText, Label)
+			SLATE_ARGUMENT(FText, ToolTip)
 		SLATE_SLOT_END_ARGS()
 	};
 }

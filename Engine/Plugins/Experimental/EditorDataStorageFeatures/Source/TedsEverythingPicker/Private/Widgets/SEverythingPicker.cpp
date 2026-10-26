@@ -117,6 +117,7 @@ namespace UE::Editor::DataStorage::Picker
 			.Style(&FAppStyle::GetWidgetStyle<FCheckBoxStyle>("ToggleButtonCheckBox"))
 			.IsChecked(this, &SEverythingPicker::IsContextTabSelected, NextContextId)
 			.OnCheckStateChanged(this, &SEverythingPicker::OnActiveContextChanged, NextContextId)
+			.ToolTipText(SlotArgs._ToolTip)
 			[
 				SNew(STextBlock)
 				.Text(SlotArgs._Label)
