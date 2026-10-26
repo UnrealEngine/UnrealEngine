@@ -5,6 +5,7 @@
 #include "AnimMixerBakeEvaluation.h"
 #include "AnimMixerFocusedInstance.h"
 #include "AnimMixerBakeHelper.h"
+#include "AnimMixerRootTransformMode.h"
 #include "AnimMixerTrailHierarchy.h"
 #include "AnimMixerBoneMatching.h"
 #include "Algo/StableSort.h"
@@ -1193,7 +1194,7 @@ void UAnimationMixerTrackEditMode::KeyOffsetChannels(
 	// All other modes (Offset, Override, AccumulatedOffset, BoneMatch) already apply offsets additively.
 	if (Decoration->GetRootTransformMode() == EMovieSceneRootMotionTransformMode::Asset)
 	{
-		Decoration->TransformMode.SetDefault((uint8)EMovieSceneRootMotionTransformMode::Offset);
+		UE::Sequencer::AnimMixerRootMotion::SetRootTransformMode(*Decoration, EMovieSceneRootMotionTransformMode::Offset);
 	}
 }
 
