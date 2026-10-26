@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Sequencer/MovieSceneControlRigParameterTrack.h"
+#include "Misc/CoreMisc.h"
 #include "Compilation/MovieSceneCompilerRules.h"
 #include "Constraints/ControlRigTransformableHandle.h"
 #include "Evaluation/MovieSceneEvaluationTrack.h"
@@ -801,16 +802,27 @@ void UMovieSceneControlRigParameterTrack::PostLoad()
 #if WITH_EDITOR
 	BindPIEDelegates();
 
-	FCoreUObjectDelegates::OnEndLoadPackage.AddUObject(this, &UMovieSceneControlRigParameterTrack::HandlePackageDone);
-	// If we have a control Rig and it's not a native one, register OnEndLoadPackage callback on instance directly
-	if (ControlRig && !ControlRig->GetAssetReference().IsNative())
+	const bool bIsBlueprintRig = ControlRig && !ControlRig->GetAssetReference().IsNative();
+	// A cook saves the track with a Blueprint rig as loaded. Reconstructing it when its package finishes loading would run
+	// before or after the save depending on load timing, and it rewrites the rig's module instances and the sections'
+	// control masks; the cooked game reconstructs the rig in its own PostLoad.
+	const bool bReconstructOnEndLoad = !(bIsBlueprintRig && IsRunningCookCommandlet());
+	if (bReconstructOnEndLoad)
 	{
-		ControlRig->OnEndLoadPackage().AddUObject(this, &UMovieSceneControlRigParameterTrack::HandleControlRigPackageDone);
+		FCoreUObjectDelegates::OnEndLoadPackage.AddUObject(this, &UMovieSceneControlRigParameterTrack::HandlePackageDone);
+	}
+	// If we have a control Rig and it's not a native one, register OnEndLoadPackage callback on instance directly
+	if (bIsBlueprintRig)
+	{
+		if (bReconstructOnEndLoad)
+		{
+			ControlRig->OnEndLoadPackage().AddUObject(this, &UMovieSceneControlRigParameterTrack::HandleControlRigPackageDone);
+		}
 	}
 	// Otherwise try and reconstruct the control rig directly (which is fine for native classes)
 	else
 #endif
-	{		
+	{
 		ReconstructControlRig();
 	}
 

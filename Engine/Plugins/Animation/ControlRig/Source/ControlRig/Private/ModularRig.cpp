@@ -10,6 +10,7 @@
 #include "ControlRigRuntimeAsset.h"
 #include "RigVMRuntimeAsset.h"
 #include "RigVMCore/RigVMExecuteContext.h"
+#include "UObject/ObjectSaveContext.h"
 #include "Units/Modules/RigUnit_ConnectorExecution.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ModularRig)
@@ -326,6 +327,27 @@ void UModularRig::PostLoad()
 	Super::PostLoad();
 	ModularRigModel.UpdateCachedChildren();
 	ModularRigModel.Connections.UpdateFromConnectionList();
+}
+
+void UModularRig::CollectSaveOverrides(FObjectCollectSaveOverridesContext SaveContext)
+{
+	Super::CollectSaveOverrides(SaveContext);
+
+	// An instance never reads its own copy of the model (GetModularRigModel answers from the class default or the runtime
+	// asset) and rebuilds its execution queue whenever it initializes, yet both are filled in whenever the instance happens
+	// to initialize or to be reinstanced before a save, so a cooked instance carried them or not depending on load order.
+	if (SaveContext.IsCooking() && !HasAnyFlags(RF_ClassDefaultObject))
+	{
+		FObjectSaveOverride ObjSaveOverride;
+		for (const FName PropertyName : { GET_MEMBER_NAME_CHECKED(UModularRig, ModularRigModel), GET_MEMBER_NAME_CHECKED(UModularRig, ExecutionQueue) })
+		{
+			FPropertySaveOverride PropOverride;
+			PropOverride.PropertyPath = FFieldPath(UModularRig::StaticClass()->FindPropertyByName(PropertyName));
+			PropOverride.bMarkTransient = true;
+			ObjSaveOverride.PropOverrides.Add(MoveTemp(PropOverride));
+		}
+		SaveContext.AddSaveOverride(this, MoveTemp(ObjSaveOverride));
+	}
 }
 
 void UModularRig::InitializeVMs(bool bRequestInit)

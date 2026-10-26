@@ -190,6 +190,7 @@ public:
 	UE_API virtual void PostInitInstance(URigVMHost* InCDO) override;
 	UE_API virtual void Serialize(FArchive& Ar) override;
 	UE_API virtual void PostLoad() override;
+	UE_API virtual void CollectSaveOverrides(FObjectCollectSaveOverridesContext SaveContext) override;
 	UE_API virtual void InitializeVMs(bool bRequestInit = true) override;
 	UE_API virtual bool InitializeVMs(const FName& InEventName) override;
 	virtual void InitializeVMsFromCDO() override { URigVMHost::InitializeFromCDO(); }
