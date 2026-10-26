@@ -294,8 +294,9 @@ def _():
             "tris": mesh.get_num_triangles(0), "bounds": [box.min, box.max]}
 
 
-@check("import.sound", requires=("import.generate_sources",))
+@check("import.sound", requires=("import.generate_sources", "editor"))
 def _():
+    # USoundFactory dereferences GEditor, so without the editor engine this is a crash, not a failure
     paths = import_file("S_Regression.wav")
     sound = load(paths[0])
     return {"paths": paths, "class": sound.get_class().get_name(), "duration": sound.get_editor_property("duration"),
@@ -304,8 +305,9 @@ def _():
 
 # --- Asset creation -------------------------------------------------------------------------------------------
 
-@check("create.material")
+@check("create.material", requires=("editor",))
 def _():
+    # recompile_material refreshes open material instance editors through GEditor, so without the editor engine this crashes
     material = asset_tools().create_asset("M_Regression", CREATED_DIR, unreal.Material, unreal.MaterialFactoryNew())
     require(material is not None, "create_asset returned None")
     mel = unreal.MaterialEditingLibrary
