@@ -59,7 +59,7 @@ public:
 			MeshIn->MultiSizeIndexContainer.GetIndexBuffer(SrcIndexBuffer);
 
 			const FSkinWeightVertexBuffer* SkinWeightBuffer = &MeshIn->SkinWeightVertexBuffer;
-			const bool bSkinWeightsValid = SkinWeightBuffer->GetDataVertexBuffer() && SkinWeightBuffer->GetDataVertexBuffer()->IsInitialized() && SkinWeightBuffer->GetDataVertexBuffer()->GetNumVertices() > 0;
+			const bool bSkinWeightsValid = SkinWeightBuffer->GetNeedsCPUAccess() && SkinWeightBuffer->GetDataVertexBuffer()->GetWeightData() && SkinWeightBuffer->GetNumVertices() > 0;
 			if (bSkinWeightsValid)
 			{
 				const int32 NumVerts = Mesh && Mesh->StaticVertexBuffers.PositionVertexBuffer.GetAllowCPUAccess() ? Mesh->GetNumVertices() : 0;
@@ -311,14 +311,9 @@ public:
 		C2 = GetColor(VtxIndices.C);
 	}
 
-	inline bool HasSkinWeights()
-	{	
-		const bool bSkinWeightsValid = Mesh && 
-									   Mesh->SkinWeightVertexBuffer.GetDataVertexBuffer() && 
-									   Mesh->SkinWeightVertexBuffer.GetDataVertexBuffer()->IsInitialized() && 
-									   Mesh->SkinWeightVertexBuffer.GetDataVertexBuffer()->GetNumVertices() > 0;
-		
-		return bSkinWeightsValid;
+	inline bool HasSkinWeights() const
+	{
+		return !SkinWeights.IsEmpty() && SkinWeights.Num() == VertexCount();
 	}
 	
 	inline FSkinWeightInfo GetSkinWeightInfo(int32 VID)
