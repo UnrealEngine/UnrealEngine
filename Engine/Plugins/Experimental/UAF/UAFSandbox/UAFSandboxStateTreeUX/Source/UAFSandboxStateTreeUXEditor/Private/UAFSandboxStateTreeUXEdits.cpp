@@ -98,7 +98,7 @@ namespace Private
 				ValueProperty = ArrayProperty->Inner;
 			}
 			const FStructProperty* StructProperty = CastField<FStructProperty>(ValueProperty);
-			OwnerStruct = StructProperty ? StructProperty->Struct : nullptr;
+			OwnerStruct = StructProperty ? StructProperty->Struct.Get() : nullptr;
 		}
 		PropertyChain.SetActiveMemberPropertyNode(RootProperty);
 		PropertyChain.SetActivePropertyNode(LeafProperty);
