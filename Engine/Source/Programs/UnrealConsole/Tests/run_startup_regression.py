@@ -42,7 +42,6 @@ SCRIPT = os.path.join(TESTS_DIR, "startup_regression.py")
 
 MODES = {
     "default": [],
-    "nominimalengine": ["-nominimalengine"],
 }
 
 LOG_LINE = re.compile(r"^(?:\[[^\]]*\]\[\s*\d+\])?(?P<cat>\w+): (?P<verb>Error|Warning): (?P<msg>.*)$")

@@ -330,7 +330,7 @@ static bool VirtualizationUsesRevisionControl()
 // already initialized here would trip its Initialize. Loading it costs ~190ms (mostly RegisterClasses), so it is
 // deferred to the first world or actor PreSave, CDOs included, instead of every boot.
 // OnObjectPreSave rather than UPackage::PreSavePackageWithContextEvent: only UEditorEngine::SavePackage
-// broadcasts the latter, and with -nominimalengine this host saves through UPackage::SavePackage directly.
+// broadcasts the latter, and saves here don't all go through it.
 void FUnrealConsole::LoadWorldPartitionEditorOnFirstLevelSave(UObject* InObject, FObjectPreSaveContext InSaveContext)
 {
 	if (!InObject->IsA<UWorld>() && !InObject->IsA<AActor>())
@@ -552,8 +552,7 @@ void FUnrealConsole::Startup(const FString& InCmdLine, UE::UnrealConsole::EUnrea
 
 	// FEngineLoop::PreInit fills the scalability CVar cache, and this boot skips it. Saving a loaded level
 	// registers its components (ULevel::PreSaveFromRoot), and primitive registration reads the cache through
-	// GetCachedScalabilityCVars(), which asserts bInitialized. UEngine::PreExit unregisters the sink; with
-	// -nominimalengine it stays registered, which is harmless since it is a static function.
+	// GetCachedScalabilityCVars(), which asserts bInitialized. UEngine::PreExit unregisters the sink.
 	extern ENGINE_API void InitializeRenderingCVarsCaching();
 	InitializeRenderingCVarsCaching();
 	LOG_TIME("rendering cvars cache");
@@ -768,61 +767,56 @@ void FUnrealConsole::Startup(const FString& InCmdLine, UE::UnrealConsole::EUnrea
 	// Engine object, for the code that dereferences GEngine/GEditor unconditionally, and the place to hang
 	// on-demand initialization off the engine's own entry points. It goes here because both paths that build
 	// an engine - FEngineLoop::Init and HandleCommandletExecution - construct and initialize it before
-	// broadcasting OnPostEngineInit. -nominimalengine leaves GEngine null, for comparing against the old boot.
-	// The loop has static storage duration because UEngine keeps a raw pointer to it for as long as the
-	// engine lives.
-	if (!FParse::Param(FCommandLine::Get(), TEXT("nominimalengine")))
+	// broadcasting OnPostEngineInit. The loop has static storage duration because UEngine keeps a raw pointer
+	// to it for as long as the engine lives.
+	static FUCNullEngineLoop NullEngineLoop;
+
+	// EditorFramework owns UPlacementSubsystem, which is what turns an asset into an actor -
+	// spawning a class does not need it, but placing an asset resolves its factory through that
+	// subsystem and quietly produces nothing when it is missing. Loaded here to land inside both
+	// ordering constraints: before the editor subsystem collection is built below, so the collection
+	// picks the subsystem up, and before the OnPostEngineInit broadcast the subsystem hooks to register
+	// its factories.
+	FModuleManager::Get().LoadModule(TEXT("EditorFramework"));
+
+	// Close the DisregardForGC window before the engine exists, as FEngineLoop does - it closes it in
+	// PreInitPostStartupScreen, well before GEngine->Init. Everything created while the window is open
+	// is rooted when it closes, and the editor world must not be: loading a map destroys the current
+	// world, and CheckForWorldGCLeaks fails fatally if a collection cannot free it. Single-shot boots
+	// need this too, because while the window is open CollectGarbage is a no-op and the same check
+	// fails. RunConsole's later call for long-lived sessions then finds the window closed and returns.
+	FlushAsyncLoading();
+	UUnrealConsoleHostToolset::EnableGarbageCollectionForLongLivedSession();
+
+	// Both globals, GUnrealEd left null - the same assignment HandleCommandletExecution makes
+	// for every -run= commandlet. GEditor is what the editor-side asserts actually test; the
+	// level-instance editor module is one of them.
+	UUnrealConsoleMinimalEngine* MinimalEngine = NewObject<UUnrealConsoleMinimalEngine>(GetTransientPackage());
+	GEngine = MinimalEngine;
+	GEditor = MinimalEngine;
+	GEngine->Init(&NullEngineLoop);
+	UE::UnrealConsole::AddShutdownCleanup(TEXT("minimal engine"), []()
 	{
-		static FUCNullEngineLoop NullEngineLoop;
-
-		// EditorFramework owns UPlacementSubsystem, which is what turns an asset into an actor -
-		// spawning a class does not need it, but placing an asset resolves its factory through that
-		// subsystem and quietly produces nothing when it is missing. Loading it here rather than with
-		// the other modules keeps it off -nominimalengine boots, and still lands inside both ordering
-		// constraints: before the editor subsystem collection is built below, so the collection picks
-		// the subsystem up, and before the OnPostEngineInit broadcast the subsystem hooks to register
-		// its factories.
-		FModuleManager::Get().LoadModule(TEXT("EditorFramework"));
-
-		// Close the DisregardForGC window before the engine exists, as FEngineLoop does - it closes it in
-		// PreInitPostStartupScreen, well before GEngine->Init. Everything created while the window is open
-		// is rooted when it closes, and the editor world must not be: loading a map destroys the current
-		// world, and CheckForWorldGCLeaks fails fatally if a collection cannot free it. Single-shot boots
-		// need this too, because while the window is open CollectGarbage is a no-op and the same check
-		// fails. RunConsole's later call for long-lived sessions then finds the window closed and returns.
+		// Flush first for the reason FEngineLoop::Exit gives: PreExit shuts systems down, and
+		// in-flight loading afterwards crashes. Shutdown's later flush stays for the rest of shutdown.
 		FlushAsyncLoading();
-		UUnrealConsoleHostToolset::EnableGarbageCollectionForLongLivedSession();
 
-		// Both globals, GUnrealEd left null - the same assignment HandleCommandletExecution makes
-		// for every -run= commandlet. GEditor is what the editor-side asserts actually test; the
-		// level-instance editor module is one of them.
-		UUnrealConsoleMinimalEngine* MinimalEngine = NewObject<UUnrealConsoleMinimalEngine>(GetTransientPackage());
-		GEngine = MinimalEngine;
-		GEditor = MinimalEngine;
-		GEngine->Init(&NullEngineLoop);
-		UE::UnrealConsole::AddShutdownCleanup(TEXT("minimal engine"), []()
+		// Stock Exit broadcasts this immediately before GEngine->PreExit whenever GIsEditor, which
+		// this host sets - and GEditor is a real UEditorEngine, so editor-side listeners have
+		// teardown to run before the editor subsystems go away.
+		if (GIsEditor)
 		{
-			// Flush first for the reason FEngineLoop::Exit gives: PreExit shuts systems down, and
-			// in-flight loading afterwards crashes. Shutdown's later flush stays for the rest of shutdown.
-			FlushAsyncLoading();
+			FEditorDelegates::OnEditorPreExit.Broadcast();
+		}
 
-			// Stock Exit broadcasts this immediately before GEngine->PreExit whenever GIsEditor, which
-			// this host sets - and GEditor is a real UEditorEngine, so editor-side listeners have
-			// teardown to run before the editor subsystems go away.
-			if (GIsEditor)
-			{
-				FEditorDelegates::OnEditorPreExit.Broadcast();
-			}
+		GEngine->PreExit();
+	});
 
-			GEngine->PreExit();
-		});
-
-		// FEngineLoop::Init sets this once the engine has started, and editor code gates real work on it:
-		// UEditorEngine::Cleanse, which runs the collection a map load depends on, does nothing without it.
-		// Cleared again in Shutdown.
-		GIsRunning = true;
-		LOG_TIME("minimal engine");
-	}
+	// FEngineLoop::Init sets this once the engine has started, and editor code gates real work on it:
+	// UEditorEngine::Cleanse, which runs the collection a map load depends on, does nothing without it.
+	// Cleared again in Shutdown.
+	GIsRunning = true;
+	LOG_TIME("minimal engine");
 
 	FCoreDelegates::GetOnPostEngineInit().Broadcast();
 	LOG_TIME("post-init");

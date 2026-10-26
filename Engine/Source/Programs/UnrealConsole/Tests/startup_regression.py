@@ -173,6 +173,7 @@ def _():
 @check("env.editor_subsystem_available")
 def _():
     STATE["editor"] = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem) is not None
+    require(STATE["editor"], "no editor engine")
     return STATE["editor"]
 
 
@@ -416,7 +417,7 @@ def _():
     return sorted(str(p) for p in ar.get_referencers(CREATED_DIR + "/M_Regression", options))
 
 
-# --- Levels (need the editor engine; -nominimalengine boots record skips) --------------------------------------
+# --- Levels (need the editor engine) ---------------------------------------------------------------------------
 
 @check("level.new_and_populate", requires=("editor",))
 def _():
