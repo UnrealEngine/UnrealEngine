@@ -1,0 +1,28 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "BlueprintGraphFormatterCommands.h"
+#include "Framework/Commands/InputChord.h"
+#include "InputCoreTypes.h"
+#include "Styling/AppStyle.h"
+
+#define LOCTEXT_NAMESPACE "BlueprintGraphFormatter"
+
+FBlueprintGraphFormatterCommands::FBlueprintGraphFormatterCommands()
+	: TCommands<FBlueprintGraphFormatterCommands>(
+		TEXT("BlueprintGraphFormatter"),
+		LOCTEXT("ContextName", "Blueprint Graph Formatter"),
+		NAME_None,
+		FAppStyle::GetAppStyleSetName())
+{
+}
+
+void FBlueprintGraphFormatterCommands::RegisterCommands()
+{
+	// F is the team's chord and also a hold-and-click spawn key. A tap formats on release; a press that ends
+	// in a click spawns the node and formats nothing (see FFormatterKeyTrace).
+	UI_COMMAND(FormatGraph, "Format Graph",
+		"Formats the selected nodes, or the whole graph when nothing is selected, to the Blueprint coding standard.",
+		EUserInterfaceActionType::Button, FInputChord(EKeys::F));
+}
+
+#undef LOCTEXT_NAMESPACE

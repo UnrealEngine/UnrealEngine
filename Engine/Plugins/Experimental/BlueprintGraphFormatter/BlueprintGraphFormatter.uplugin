@@ -1,0 +1,26 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "0.1",
+	"FriendlyName": "Blueprint Graph Formatter",
+	"Description": "Formats Blueprint graphs to the team coding standard: left-to-right execution, straight wires, placed inputs, fitted comment boxes, stacked event blocks. Press F in a graph (rebind under Keyboard Shortcuts).",
+	"Category": "Experimental",
+	"CreatedBy": "Epic Games, Inc.",
+	"CreatedByURL": "https://epicgames.com",
+	"DocsURL": "https://leela.on.epicgames.com/w/bfb20e2e-8ffd-4953-b81d-ddfcfc1df9b5",
+	"MarketplaceURL": "",
+	"SupportURL": "",
+	"EnabledByDefault": false,
+	"CanContainContent": false,
+	"CanContainVerse": false,
+	"IsBetaVersion": false,
+	"IsExperimentalVersion": true,
+	"Installed": false,
+	"Modules": [
+		{
+			"Name": "BlueprintGraphFormatter",
+			"Type": "Editor",
+			"LoadingPhase": "PostEngineInit"
+		}
+	]
+}
