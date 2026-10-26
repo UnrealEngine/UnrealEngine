@@ -78,6 +78,14 @@ TAutoConsoleVariable<bool> CVarNetIpNetDriverEnableProcessingDeadlineOnServer(
 		"Off by default so enabling it server-side is a deliberate choice; when on it sheds load from any single source as a DoS mitigation. "
 		"Clients are unaffected by this CVar (they are gated only by the duration CVar)."));
 
+// Deferring suits a sender with a queue-based congestion controller (net.CongestionControl, FCongestionController); dropping suits only one that
+// does not respond to queueing latency.
+TAutoConsoleVariable<bool> CVarNetIpNetDriverProcessingDeadlineDropsPackets(
+	TEXT("net.IpNetDriverProcessingDeadlineDropsPackets"),
+	false,
+	TEXT("At the per-peer processing deadline, drop the rest of the tick's packets and report receiver congestion (true), or stop reading and leave "
+		"them queued for the next tick (false). Servers and RecvMulti always drop."));
+
 TAutoConsoleVariable<int32> CVarNetIpNetDriverUseReceiveThread(
 	TEXT("net.IpNetDriverUseReceiveThread"),
 	0,
@@ -338,6 +346,11 @@ private:
 		return !bBreak;
 	}
 
+	/** Stop reading after the current packet; what remains in the socket waits for the next tick. */
+	void StopAfterCurrentPacket()
+	{
+		bBreak = true;
+	}
 
 	/**
 	 * Retrieves the packet information from the current iteration. Avoid calling more than once, per iteration.
@@ -1087,6 +1100,26 @@ bool UIpNetDriver::InitListen( FNetworkNotify* InNotify, FURL& LocalURL, bool bR
 	return true;
 }
 
+bool UIpNetDriver::ShouldDeferAtProcessingDeadline() const
+{
+	// Server always drops rather than deferring to avoid one client blocking input from others.
+	// RecvMulti always drops; deferring would silently discard read-but-not-processed packets when new packets arrive, overwriting them.
+	if (IsServer() || RecvMultiState.IsValid() || CVarNetIpNetDriverProcessingDeadlineDropsPackets.GetValueOnAnyThread())
+	{
+		return false;
+	}
+
+	if (SocketReceiveThreadRunnable.IsValid())
+	{
+		// With the receive thread (application-layer queuing) active, defer only while at least half the queue is free for packets arriving
+		// before the next tick; otherwise drop and report. The margin is a heuristic: an overflow in the receive thread is a silent drop that
+		// the sender reads as path loss rather than application-level congestion, so it is kept unlikely rather than impossible.
+		return SocketReceiveThreadRunnable->QueueCapacity / 2 > SocketReceiveThreadRunnable->ReceiveQueue.Count();
+	}
+
+	return true;
+}
+
 void UIpNetDriver::TickDispatch(float DeltaTime)
 {
 	LLM_SCOPE_BYTAG(NetDriver);
@@ -1151,6 +1184,7 @@ void UIpNetDriver::TickDispatch(float DeltaTime)
 	}
 	uint32 PacketsDroppedDueToDeadline = 0;
 	uint32 PacketsConsideredForDeadline = 0;
+	bool bDeferredThisTick = false;
 
 	{
 		// Wall time since the last dispatch, not DeltaTime, which carries time dilation and the fixed-timestep clamp. An overrun exceeds both the
@@ -1410,7 +1444,21 @@ void UIpNetDriver::TickDispatch(float DeltaTime)
 
 					++PacketsConsideredForDeadline;
 
-					if (*PerPeerProcessingTime >= MaxPerPeerProcessingTime)
+					if (*PerPeerProcessingTime >= MaxPerPeerProcessingTime && ShouldDeferAtProcessingDeadline())
+					{
+						// This packet has been read, so it is processed. The rest stay in the socket, unacknowledged, until the next tick.
+						UE_LOGF(
+							LogNet,
+							VeryVerbose,
+							"Deferring remaining packets from %ls to the next tick after %.0f ms of processing",
+							*FromAddr->ToString(/*bAppendPort*/ true),
+							MaxPerPeerProcessingTime.GetTotalMilliseconds());
+
+						Connection->ReceivedRawPacket((uint8*)ReceivedPacket.DataView.GetData(), ReceivedPacket.DataView.NumBytes());
+						It.StopAfterCurrentPacket();
+						bDeferredThisTick = true;
+					}
+					else if (*PerPeerProcessingTime >= MaxPerPeerProcessingTime)
 					{
 						UE_LOGF(
 							LogNet,
@@ -1449,18 +1497,22 @@ void UIpNetDriver::TickDispatch(float DeltaTime)
 		// Rate-limited so the drops are visible at default verbosity; per-packet detail stays VeryVerbose above.
 		constexpr double DeadlineDropLogIntervalSeconds = 10.0;
 		PacketsDroppedDueToDeadlineSinceLastLog += PacketsDroppedDueToDeadline;
+		DeferralsSinceLastLog += bDeferredThisTick ? 1 : 0;
 		const double NowSeconds = FPlatformTime::Seconds();
 		if (LastDeadlineDropLogTimeSeconds == 0.0)
 		{
 			// Anchor the logging window at the first tracked tick so the first summary reports a meaningful interval.
 			LastDeadlineDropLogTimeSeconds = NowSeconds;
 		}
-		else if (PacketsDroppedDueToDeadlineSinceLastLog > 0 && (NowSeconds - LastDeadlineDropLogTimeSeconds) >= DeadlineDropLogIntervalSeconds)
+		else if ((PacketsDroppedDueToDeadlineSinceLastLog > 0 || DeferralsSinceLastLog > 0)
+			&& (NowSeconds - LastDeadlineDropLogTimeSeconds) >= DeadlineDropLogIntervalSeconds)
 		{
-			UE_LOGF(LogNet, Log, "Dropped %" PRIu64 " inbound packet(s) exceeding the per-peer processing deadline in the last %.1f s.",
-				PacketsDroppedDueToDeadlineSinceLastLog, NowSeconds - LastDeadlineDropLogTimeSeconds);
+			UE_LOGF(LogNet, Log, "Per-peer processing deadline in the last %.1f s: dropped %" PRIu64 " inbound packet(s), deferred the rest of the tick on %" PRIu64
+				" tick(s).",
+				NowSeconds - LastDeadlineDropLogTimeSeconds, PacketsDroppedDueToDeadlineSinceLastLog, DeferralsSinceLastLog);
 			LastDeadlineDropLogTimeSeconds = NowSeconds;
 			PacketsDroppedDueToDeadlineSinceLastLog = 0;
+			DeferralsSinceLastLog = 0;
 		}
 	}
 
@@ -2170,7 +2222,8 @@ void UIpNetDriver::SetSocket_Internal(const TSharedPtr<FSocket>& InSocket, UE::N
 }
 
 UIpNetDriver::FReceiveThreadRunnable::FReceiveThreadRunnable(UIpNetDriver* InOwningNetDriver)
-	: ReceiveQueue(CVarNetIpNetDriverReceiveThreadQueueMaxPackets.GetValueOnAnyThread())
+	: QueueCapacity(static_cast<uint32>(FMath::Max(1, CVarNetIpNetDriverReceiveThreadQueueMaxPackets.GetValueOnAnyThread())))
+	, ReceiveQueue(QueueCapacity)
 	, bIsRunning(true)
 	, OwningNetDriver(InOwningNetDriver)
 {

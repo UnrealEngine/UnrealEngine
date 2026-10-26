@@ -387,6 +387,9 @@ private:
 		void SetSocket(const TSharedPtr<FSocket>& InGameThreadSocket, UE::Net::Private::FSetSocketComplete InGameThreadSetCallback=nullptr);
 
 	public:
+		/** ReceiveQueue's size, from net.IpNetDriverReceiveThreadQueueMaxPackets at construction; the cvar is not read again. */
+		const uint32 QueueCapacity;
+
 		/** Thread-safe queue of received packets. The Run() function is the producer, UIpNetDriver::TickDispatch on the game thread is the consumer. */
 		TCircularQueue<FReceivedPacket> ReceiveQueue;
 
@@ -456,8 +459,14 @@ private:
 	/** Packets dropped due to the per-tick deadline, accumulated since the last rate-limited summary log. */
 	uint64 PacketsDroppedDueToDeadlineSinceLastLog = 0;
 
+	/** Ticks that left packets queued for the next tick at the deadline. Counts ticks, not packets. */
+	uint64 DeferralsSinceLastLog = 0;
+
 	/** FPlatformTime::Seconds() when the rate-limited deadline-drop summary was last logged (0 until the first tracked tick). */
 	double LastDeadlineDropLogTimeSeconds = 0.0;
+
+	/** Whether a client at its processing deadline leaves the rest of the tick's packets queued rather than dropping them. */
+	bool ShouldDeferAtProcessingDeadline() const;
 
 	/** New IP aggregated logging entry */
 	struct FAggregatedIP
