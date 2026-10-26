@@ -340,7 +340,7 @@ static class UhtVerseFindOptionsMasks
 /// <remarks>
 /// Construct a new type
 /// </remarks>
-public abstract class UhtVerseType : IUhtMessageSite
+public abstract class UhtVerseType : UhtResolvable, IUhtMessageSite
 {
 	private List<UhtVerseType>? _children = null;
 
@@ -384,6 +384,41 @@ public abstract class UhtVerseType : IUhtMessageSite
 	/// Optional qualifier from the (qualifier:)Name syntax
 	/// </summary>
 	public string? Qualifier { get; set; }
+
+	#region Override support
+	/// <summary>
+	/// The inherited definition this definition overrides, or null if it doesn't override anything.  This mirrors
+	/// LinkFunctionOverride and LinkDataDefinitionOverride in the uLang compiler.  Only functions and data members of
+	/// classes can override.  The value is computed on first use and requires the Verse symbol table to be populated.
+	/// </summary>
+	[JsonIgnore]
+	public UhtVerseType? OverriddenDefinition { get; internal set; } = null;
+
+	/// <summary>
+	/// The original definition at the root of the override chain.  This is the definition itself if it doesn't
+	/// override anything.  The class containing the base overridden definition is the implicit qualifier of the
+	/// definition.
+	/// </summary>
+	[JsonIgnore]
+	public UhtVerseType BaseOverriddenDefinition
+	{
+		get
+		{
+			UhtVerseType definition = this;
+			for (UhtVerseType? overridden = definition.OverriddenDefinition; overridden != null && overridden != this; overridden = overridden.OverriddenDefinition)
+			{
+				definition = overridden;
+			}
+			return definition;
+		}
+	}
+
+	/// <summary>
+	/// True if the definition overrides an inherited definition
+	/// </summary>
+	[JsonIgnore]
+	public bool IsOverride => OverriddenDefinition != null;
+	#endregion
 
 	/// <summary>
 	/// Line number where the type was defined
@@ -597,6 +632,33 @@ public abstract class UhtVerseType : IUhtMessageSite
 	}
 	#endregion
 
+	#region Resolution support
+
+	/// <inheritdoc/>
+	public override void BindSuperAndBases()
+	{
+		if (_children != null)
+		{
+			foreach (UhtVerseType child in _children)
+			{
+				child.BindSuperAndBases();
+			}
+		}
+	}
+
+	/// <inheritdoc/>
+	protected override void ResolveChildren(UhtResolvePhase phase)
+	{
+		if (_children != null)
+		{
+			foreach (UhtVerseType child in _children)
+			{
+				child.Resolve(phase);
+			}
+		}
+	}
+	#endregion
+
 	#region UE type binding support
 	/// <summary>
 	/// The UE C++ name of the definition.  If VNI is disabled for the containing module, this is the
@@ -764,27 +826,6 @@ public abstract class UhtVerseType : IUhtMessageSite
 		{
 			child.ResolveBindings(sourceSymbolTable, verseSymbolTable, package);
 		}
-	}
-
-	/// <summary>
-	/// Lookup all the base class references
-	/// </summary>
-	/// <param name="verseSymbolTable">Verse symbol table</param>
-	public void BindBases(IUhtReadOnlyVerseSymbolTable verseSymbolTable)
-	{
-		BindBasesSelf(verseSymbolTable);
-		foreach (UhtVerseType child in Children)
-		{
-			child.BindBases(verseSymbolTable);
-		}
-	}
-
-	/// <summary>
-	/// Lookup all the base class references
-	/// </summary>
-	/// <param name="verseSymbolTable">Verse symbol table</param>
-	protected virtual void BindBasesSelf(IUhtReadOnlyVerseSymbolTable verseSymbolTable)
-	{
 	}
 	#endregion
 

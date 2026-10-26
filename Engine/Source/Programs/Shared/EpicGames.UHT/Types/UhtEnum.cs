@@ -272,7 +272,7 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		protected override bool ResolveSelf(UhtResolvePhase phase)
+		protected override void ResolveSelf(UhtResolvePhase phase)
 		{
 			if (phase == UhtResolvePhase.Bases && (Session.TargetSettings?.GenerateEnumMaxValues ?? false))
 			{
@@ -314,7 +314,7 @@ namespace EpicGames.UHT.Types
 					}
 				}
 			}
-			return base.ResolveSelf(phase);
+			base.ResolveSelf(phase);
 		}
 
 		/// <summary>

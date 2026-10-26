@@ -42,14 +42,22 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		public UHTManifest? Manifest { get; set; } = null;
 
-		/// <summary>
-		/// Read the contents of the file
-		/// </summary>
+		/// <inheritdoc/>
 		public override void Read()
 		{
 			base.Read();
 			// Span overload also avoids materializing the multi-megabyte manifest as a string
 			Manifest = JsonSerializer.Deserialize(Data.Span, UhtManifestJsonContext.Default.UHTManifest);
+		}
+
+		/// <inheritdoc/>
+		public override void BindSuperAndBases()
+		{
+		}
+
+		/// <inheritdoc/>
+		public override void Resolve(UhtResolvePhase resolvePhase)
+		{
 		}
 	}
 }

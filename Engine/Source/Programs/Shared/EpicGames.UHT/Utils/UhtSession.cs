@@ -1324,6 +1324,21 @@ namespace EpicGames.UHT.Utils
 		/// </summary>
 		public int ObjectTypeCount => _objectTypeCount.Count;
 		private readonly TypeCounter _objectTypeCount = new();
+
+		/// <summary>
+		/// Return the index for a newly defined verse class
+		/// </summary>
+		/// <returns>New index</returns>
+		public int GetNextVerseClassIndex()
+		{
+			return _verseClassCount.GetNext();
+		}
+
+		/// <summary>
+		/// Return the total number of UVerseClass types that have been defined
+		/// </summary>
+		public int VerseClassCount => _verseClassCount.Count;
+		private readonly TypeCounter _verseClassCount = new();
 		#endregion
 
 		/// <summary>
@@ -2433,7 +2448,7 @@ namespace EpicGames.UHT.Utils
 		{
 			using TelemetrySpan _ = UbtTracer.StartActiveSpan("UHT - Resolve bases");
 			Logger.LogTrace("Step - Resolve bases");
-			ResolveAllHeaders(UhtResolvePhase.Bases);
+			ResolveAllSources(UhtResolvePhase.Bases);
 		}
 
 		private void StepPresortTypes()
@@ -2447,14 +2462,14 @@ namespace EpicGames.UHT.Utils
 		{
 			using TelemetrySpan _ = UbtTracer.StartActiveSpan("UHT - Resolve properties");
 			Logger.LogTrace("Step - Resolve properties");
-			ResolveAllHeaders(UhtResolvePhase.Properties);
+			ResolveAllSources(UhtResolvePhase.Properties);
 		}
 
 		private void StepResolveFinal()
 		{
 			using TelemetrySpan _ = UbtTracer.StartActiveSpan("UHT - Resolve final");
 			Logger.LogTrace("Step - Resolve final");
-			ResolveAllHeaders(UhtResolvePhase.Final);
+			ResolveAllSources(UhtResolvePhase.Final);
 		}
 
 		private void StepResolveValidate()
@@ -2495,9 +2510,9 @@ namespace EpicGames.UHT.Utils
 			}
 		}
 
-		private void ResolveAllHeaders(UhtResolvePhase resolvePhase)
+		private void ResolveAllSources(UhtResolvePhase resolvePhase)
 		{
-			ForEachHeader(headerFile => headerFile.Resolve(resolvePhase), true);
+			ForEachSource(sourceFile => sourceFile.Resolve(resolvePhase), true);
 		}
 
 		private void TrySource(Action<UhtSourceFile> action, UhtSourceFile sourceFile)
@@ -2752,19 +2767,84 @@ namespace EpicGames.UHT.Utils
 			structStack.RemoveAt(structStack.Count - 1);
 		}
 
+		private void TopologicalStructVisitChildren(int[] verified, UhtVerseType visit, List<UhtVerseClass> classStack)
+		{
+			foreach (UhtVerseType child in visit.Children)
+			{
+				if (child is UhtVerseClass childClass)
+				{
+					TopologicalStructVisit(verified, childClass, classStack);
+				}
+				else
+				{
+					TopologicalStructVisitChildren(verified, child, classStack);
+				}
+			}
+		}
+
+		private void TopologicalStructVisit(int[] verified, UhtVerseClass visit, List<UhtVerseClass> classStack)
+		{
+			// The verified table is shared between the parallel workers but only ever transitions
+			// 0 -> 1 (subtree proven acyclic).  Racing workers can at worst traverse the same
+			// subtree twice; they can never see a false cycle because the on-path state lives in
+			// each worker's own stack rather than the shared table.
+			if (Volatile.Read(ref verified[visit.VerseClassIndex]) != 0)
+			{
+				return;
+			}
+
+			int pathIndex = classStack.IndexOf(visit);
+			classStack.Add(visit);
+			if (pathIndex != -1)
+			{
+				visit.LogError("Recursive class/struct definition:");
+				UhtVerseClass previous = visit;
+				for (int loopIndex = pathIndex + 1; loopIndex < classStack.Count; loopIndex++)
+				{
+					UhtVerseClass next = classStack[loopIndex];
+					previous.LogError($"'{previous.Name}' inherits '{next.Name}'");
+					previous = next;
+				}
+			}
+			else
+			{
+				foreach (UhtVerseClass baseClass in visit.ResolvedBases)
+				{
+					TopologicalStructVisit(verified, baseClass, classStack);
+				}
+				TopologicalStructVisitChildren(verified, visit, classStack);
+				Volatile.Write(ref verified[visit.VerseClassIndex], 1);
+			}
+			classStack.RemoveAt(classStack.Count - 1);
+		}
+
 		private void RecursiveStructCheck()
 		{
 			Try(null, () =>
 			{
-				using TelemetrySpan _ = UbtTracer.StartActiveSpan("UHT - Check for recursive structs");
-				Logger.LogTrace("Step - Check for recursive structs");
-
-				int[] verified = new int[ObjectTypeCount];
-				ForEachHeader(headerFile =>
 				{
-					List<UhtStruct> structStack = new(32); // arbitrary capacity
-					TopologicalStructVisitChildren(verified, headerFile, structStack);
-				}, true);
+					using TelemetrySpan _ = UbtTracer.StartActiveSpan("UHT - Check for recursive structs and verse classes");
+					Logger.LogTrace("Step - Check for recursive structs and verse classes");
+
+					int[] objectTypeVerified = new int[ObjectTypeCount];
+					int[] verseClassVerified = new int[VerseClassCount];
+					ForEachSource(sourceFile =>
+					{
+						if (sourceFile is UhtHeaderFile headerFile)
+						{
+							List<UhtStruct> structStack = new(32); // arbitrary capacity
+							TopologicalStructVisitChildren(objectTypeVerified, headerFile, structStack);
+						}
+						else if (sourceFile is UhtVerseSourceFile verseSourceFile)
+						{
+							if (verseSourceFile.PackageModulePart != null)
+							{
+								List<UhtVerseClass> classStack = new(32); // arbitrary capacity
+								TopologicalStructVisitChildren(verseClassVerified, verseSourceFile.PackageModulePart, classStack);
+							}
+						}
+					}, true);
+				}
 			});
 		}
 		#endregion

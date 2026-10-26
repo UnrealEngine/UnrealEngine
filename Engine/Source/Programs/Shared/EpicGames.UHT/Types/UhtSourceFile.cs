@@ -11,7 +11,7 @@ namespace EpicGames.UHT.Types
 	/// <summary>
 	/// Represents a source file in UHT
 	/// </summary>
-	public class UhtSourceFile : IUhtMessageSite
+	public abstract class UhtSourceFile : IUhtMessageSite
 	{
 
 		/// <summary>
@@ -56,7 +56,7 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		/// <param name="session">The owning session</param>
 		/// <param name="filePath">The full file path</param>
-		public UhtSourceFile(UhtSession session, string filePath)
+		protected UhtSourceFile(UhtSession session, string filePath)
 		{
 			Session = session;
 			FilePath = filePath;
@@ -83,8 +83,12 @@ namespace EpicGames.UHT.Types
 		/// <summary>
 		/// Bind all the super and base class types
 		/// </summary>
-		public virtual void BindSuperAndBases()
-		{
-		}
+		public abstract void BindSuperAndBases();
+
+		/// <summary>
+		/// Resolve all types owned by the header
+		/// </summary>
+		/// <param name="resolvePhase">Phase of the resolution process</param>
+		public abstract void Resolve(UhtResolvePhase resolvePhase);
 	}
 }

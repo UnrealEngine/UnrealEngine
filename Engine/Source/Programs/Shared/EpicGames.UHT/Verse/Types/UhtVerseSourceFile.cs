@@ -3,6 +3,7 @@
 using System;
 using System.Text.Json.Serialization;
 using EpicGames.UHT.Types;
+using EpicGames.UHT.Utils;
 using EpicGames.UHT.Verse.Parsers;
 using EpicGames.UHT.Verse.Tables;
 
@@ -63,7 +64,13 @@ public sealed class UhtVerseSourceFile(UhtModule module, string path) : UhtSourc
 	/// </summary>
 	public override void BindSuperAndBases()
 	{
-		PackageModulePart?.BindBases(Session.VerseSymbolTable);
+		PackageModulePart?.BindSuperAndBases();
+	}
+
+	/// <inheritdoc/>
+	public override void Resolve(UhtResolvePhase resolvePhase)
+	{
+		PackageModulePart?.Resolve(resolvePhase);
 	}
 
 	/// <inheritdoc/>

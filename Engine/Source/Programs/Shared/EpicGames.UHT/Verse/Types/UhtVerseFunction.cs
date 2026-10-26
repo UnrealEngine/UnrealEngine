@@ -2,6 +2,7 @@
 
 using System.Collections.Generic;
 using System.Text;
+using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Verse.Types;
 
@@ -59,6 +60,92 @@ public sealed class UhtVerseFunction(UhtVerseType outer, string name, int lineNu
 
 	/// <inheritdoc/>
 	public override UhtVerseTypeKind TypeKind => UhtVerseTypeKind.Function;
+
+	/// <inheritdoc/>
+	protected override void ResolveSelf(UhtResolvePhase phase)
+	{
+		base.ResolveSelf(phase);
+		switch (phase)
+		{
+			case UhtResolvePhase.Bases:
+				ResolveOverride();
+				break;
+
+			case UhtResolvePhase.Properties:
+				break;
+
+			case UhtResolvePhase.Final:
+				break;
+		}
+		return;
+	}
+
+	/// <summary>
+	/// Check to see if this function overrides a base function</summary>
+	/// <remarks>
+	/// This mirrors LinkFunctionOverride in the uLang compiler:
+	/// <list type="bullet">
+	/// <item><description>A function qualified with its own class, (this_class:)F, is explicitly new and doesn't override anything.</description></item>
+	/// <item><description>Functions in interfaces don't override.</description></item>
+	/// <item><description>A function qualified with a base, (base:)F, only overrides functions originally defined in that base.</description></item>
+	/// <item><description>The compiler selects between inherited overloads by testing if the signature is a subtype.  Without
+	/// types, the overloads are selected by the number of parameters and then by the text of the parameter types.</description></item>
+	/// </list>
+	/// </remarks>
+	private void ResolveOverride()
+	{
+		if (Outer is not UhtVerseClass outerClass || outerClass.ClassKind == UhtVerseClassKind.Interface)
+		{
+			return;
+		}
+
+		// Resolve the qualifier.  The qualifier is resolved from within the class.
+		UhtVerseClass? qualifierClass = null;
+		if (Qualifier != null)
+		{
+			const UhtVerseFindOptions FindOptions = UhtVerseFindOptions.Class | UhtVerseFindOptions.Struct | UhtVerseFindOptions.Interface;
+			qualifierClass = (UhtVerseClass?)Session.VerseSymbolTable.FindType(this, FindOptions, Qualifier, this);
+			if (qualifierClass == outerClass)
+			{
+				return;
+			}
+		}
+
+		List<UhtVerseFunction> candidates = outerClass.FindInheritedMembers<UhtVerseFunction>(NameIndex);
+		if (qualifierClass != null)
+		{
+			candidates.RemoveAll(x => x.BaseOverriddenDefinition.Outer != qualifierClass);
+		}
+
+		// Select between overloads.
+		if (candidates.Count > 1)
+		{
+			candidates.RemoveAll(x => Parameters.Count != x.Parameters.Count);
+		}
+		if (candidates.Count > 1)
+		{
+			candidates.RemoveAll(x => !HasSameParameterTypes(x));
+		}
+		OverriddenDefinition = candidates.Count == 1 ? candidates[0] : null;
+	}
+
+	private bool HasSameParameterTypes(UhtVerseFunction other)
+	{
+		if (Parameters.Count != other.Parameters.Count)
+		{
+			return false;
+		}
+		for (int index = 0; index < Parameters.Count; index++)
+		{
+			string? type = Parameters[index].Type?.Text.ToString().Trim();
+			string? otherType = other.Parameters[index].Type?.Text.ToString().Trim();
+			if (!System.String.Equals(type, otherType, System.StringComparison.Ordinal))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
 
 	/// <inheritdoc/>
 	protected override void AppendDetails(StringBuilder builder)

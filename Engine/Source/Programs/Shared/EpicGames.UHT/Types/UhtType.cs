@@ -6,7 +6,6 @@ using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using System.Text.Json.Serialization;
-using System.Threading;
 using EpicGames.Core;
 using EpicGames.UHT.Parsers;
 using EpicGames.UHT.Tables;
@@ -485,38 +484,6 @@ namespace EpicGames.UHT.Types
 	}
 
 	/// <summary>
-	/// Requested resolve phase
-	/// </summary>
-	public enum UhtResolvePhase : int
-	{
-		/// <summary>
-		/// Initial resolve phase
-		/// </summary>
-		None,
-
-		/// <summary>
-		/// Check for any type that is invalid.  Invalid items will be removed from the children. 
-		/// Used to detect things that looked like native interfaces but no interface was found
-		/// </summary>
-		InvalidCheck,
-
-		/// <summary>
-		/// Resolve any super references
-		/// </summary>
-		Bases,
-
-		/// <summary>
-		/// Resolve property types that reference other types
-		/// </summary>
-		Properties,
-
-		/// <summary>
-		/// Final resolve phase for anything that needs fully resolved properties.
-		/// </summary>
-		Final,
-	}
-
-	/// <summary>
 	/// Flags for required documentation
 	/// </summary>
 	public class UhtDocumentationPolicy
@@ -596,7 +563,7 @@ namespace EpicGames.UHT.Types
 	/// These mostly map to UnrealEngine types.
 	/// </summary>
 	[DebuggerDisplay("SourceName = {SourceName}")]
-	public abstract class UhtType : IUhtMessageSite
+	public abstract class UhtType : UhtResolvable, IUhtMessageSite
 	{
 		/// <summary>
 		/// Empty list of type used when children are requested but no children have been added.
@@ -767,15 +734,6 @@ namespace EpicGames.UHT.Types
 		private string? _engineName = null;
 		private List<UhtType>? _children = null;
 		private readonly UhtHeaderFile? _headerFile = null;
-		private int _resolveState = (int)UhtResolvePhase.None * 2;
-
-		/// <summary>
-		/// Managed thread id of the thread currently resolving this type, or 0.  Lets a reentrant
-		/// Resolve call on the resolving thread (a cycle in referenced types) return instead of
-		/// spin-waiting on itself.  Set after winning the resolve CAS, cleared before the resolve
-		/// completion is published.
-		/// </summary>
-		private int _resolvingThreadId;
 
 		#region IUhtMessageSite Implementation
 		/// <inheritdoc/>
@@ -929,90 +887,20 @@ namespace EpicGames.UHT.Types
 		}
 
 		#region Type resolution
-
-		/// <summary>
-		/// Resolve the type.  To customize behavior, override ResolveSuper, ResolveSelf, or ResolveChildren.
-		/// </summary>
-		/// <param name="phase">Resolution phase</param>
-		/// <returns>False if the type fails any invalid checks during InvalidPhase check.</returns>
-		public bool Resolve(UhtResolvePhase phase)
+		/// <inheritdoc/>
+		public override void BindSuperAndBases()
 		{
-			int initState = (int)phase << 1;
-			int currentState = Interlocked.Add(ref _resolveState, 0);
-
-			// If we are already passed the init phase for this state, then we are good
-			if (currentState > initState)
+			if (_children != null)
 			{
-				return true;
-			}
-
-			// Attempt to make myself the resolve thread for this type.  If we aren't the ones
-			// to get the init state, then we have to wait until the thread that did completes
-			currentState = Interlocked.CompareExchange(ref _resolveState, initState, currentState);
-			if (currentState > initState)
-			{
-				return true;
-			}
-			else if (currentState == initState)
-			{
-				// If this thread is the one performing the resolve, this is a reentrant call caused
-				// by a cycle in on-demand referenced-type resolves (e.g. mutually referencing
-				// structs).  Waiting would deadlock on ourselves; the outer call finishes the work.
-				if (_resolvingThreadId == Environment.CurrentManagedThreadId)
+				foreach (UhtType child in _children)
 				{
-					return true;
+					child.BindSuperAndBases();
 				}
-				do
-				{
-					Thread.Yield();
-					currentState = Interlocked.Add(ref _resolveState, 0);
-				} while (currentState == initState);
-				return true;
-			}
-			else
-			{
-				_resolvingThreadId = Environment.CurrentManagedThreadId;
-				bool result = true;
-				try
-				{
-					ResolveSuper(phase);
-					result = ResolveSelf(phase);
-					ResolveChildren(phase);
-				}
-				finally
-				{
-					// Clear before publishing completion so a waiter can never observe a stale id
-					// equal to its own thread while the state still reads as in-progress
-					_resolvingThreadId = 0;
-					Interlocked.Increment(ref _resolveState);
-				}
-				return result;
 			}
 		}
 
-		/// <summary>
-		/// Resolve any super types
-		/// </summary>
-		/// <param name="phase">Resolution phase</param>
-		protected virtual void ResolveSuper(UhtResolvePhase phase)
-		{
-		}
-
-		/// <summary>
-		/// Resolve self
-		/// </summary>
-		/// <param name="phase">Resolution phase</param>
-		/// <returns>False if the type fails any invalid checks during InvalidPhase check.</returns>
-		protected virtual bool ResolveSelf(UhtResolvePhase phase)
-		{
-			return true;
-		}
-
-		/// <summary>
-		/// Resolve children
-		/// </summary>
-		/// <param name="phase">Resolution phase</param>
-		protected virtual void ResolveChildren(UhtResolvePhase phase)
+		/// <inheritdoc/>
+		protected override void ResolveChildren(UhtResolvePhase phase)
 		{
 			if (_children != null)
 			{
@@ -1030,20 +918,6 @@ namespace EpicGames.UHT.Types
 			foreach (UhtType child in children)
 			{
 				child.Resolve(phase);
-			}
-		}
-
-		/// <summary>
-		/// Resolve all the super and base structures and classes
-		/// </summary>
-		public virtual void BindSuperAndBases()
-		{
-			if (_children != null)
-			{
-				foreach (UhtType child in _children)
-				{
-					child.BindSuperAndBases();
-				}
 			}
 		}
 

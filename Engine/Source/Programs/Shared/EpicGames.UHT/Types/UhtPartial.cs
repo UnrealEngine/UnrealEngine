@@ -137,9 +137,9 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		protected override bool ResolveSelf(UhtResolvePhase resolvePhase)
+		protected override void ResolveSelf(UhtResolvePhase resolvePhase)
 		{
-			bool result = base.ResolveSelf(resolvePhase);
+			base.ResolveSelf(resolvePhase);
 
 			switch (resolvePhase)
 			{
@@ -266,8 +266,6 @@ namespace EpicGames.UHT.Types
 					}
 					break;
 			}
-
-			return result;
 		}
 
 		/// <summary>

@@ -58,9 +58,9 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		protected override bool ResolveSelf(UhtResolvePhase phase)
+		protected override void ResolveSelf(UhtResolvePhase phase)
 		{
-			bool results = base.ResolveSelf(phase);
+			base.ResolveSelf(phase);
 			switch (phase)
 			{
 				case UhtResolvePhase.Final:
@@ -72,7 +72,6 @@ namespace EpicGames.UHT.Types
 					PropagateFlagsFromInnerAndHandlePersistentInstanceMetadata(this, MetaData, ValueProperty);
 					break;
 			}
-			return results;
 		}
 
 		private void UpdateCaps()

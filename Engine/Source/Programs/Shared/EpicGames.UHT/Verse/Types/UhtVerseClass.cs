@@ -41,18 +41,19 @@ public enum UhtVerseClassKind
 /// <remarks>
 /// Construct a new class
 /// </remarks>
-/// <param name="outer">Containing type</param>
-/// <param name="name">Name of the class</param>
-/// <param name="lineNumber">Line number</param>
-/// <param name="classKind">Kind of class</param>
-public sealed class UhtVerseClass(UhtVerseType outer, string name, int lineNumber, UhtVerseClassKind classKind) : UhtVerseType(outer, name, lineNumber)
+public sealed class UhtVerseClass : UhtVerseType
 {
 	private IReadOnlyList<UhtVerseClass>? _resolvedBases = null;
 
 	/// <summary>
+	/// Index of the verse class.  This is unique
+	/// </summary>
+	public int VerseClassIndex { get; }
+
+	/// <summary>
 	/// Kind of class
 	/// </summary>
-	public UhtVerseClassKind ClassKind { get; } = classKind;
+	public UhtVerseClassKind ClassKind { get; }
 
 	/// <summary>
 	/// Specifiers on the class macro (class&lt;abstract&gt;)
@@ -95,6 +96,117 @@ public sealed class UhtVerseClass(UhtVerseType outer, string name, int lineNumbe
 		_ => throw new NotImplementedException("Unexpected class kind"),
 	};
 
+	/// <summary>
+	/// Construct a new instance
+	/// </summary>
+	/// <param name="outer">Containing type</param>
+	/// <param name="name">Name of the class</param>
+	/// <param name="lineNumber">Line number</param>
+	/// <param name="classKind">Kind of class</param>
+	public UhtVerseClass(UhtVerseType outer, string name, int lineNumber, UhtVerseClassKind classKind) : base(outer, name, lineNumber)
+	{
+		ClassKind = classKind;
+		VerseClassIndex = Session.GetNextVerseClassIndex();
+	}
+
+	#region Inheritance support
+	/// <summary>
+	/// Enumerate all the super classes and interfaces of the class, nearest first.  Each class is returned once.
+	/// </summary>
+	public IEnumerable<UhtVerseClass> Ancestors
+	{
+		get
+		{
+			HashSet<UhtVerseClass> visited = [this];
+			Queue<UhtVerseClass> pending = new(ResolvedBases);
+			while (pending.TryDequeue(out UhtVerseClass? ancestor))
+			{
+				if (visited.Add(ancestor))
+				{
+					yield return ancestor;
+					foreach (UhtVerseClass baseClass in ancestor.ResolvedBases)
+					{
+						pending.Enqueue(baseClass);
+					}
+				}
+			}
+		}
+	}
+
+	/// <summary>
+	/// Find the inherited members with the given name.  Like FindInstanceMember in the uLang compiler, a member that is
+	/// overridden by another inherited member is not returned, so only the most derived definitions are returned.
+	/// </summary>
+	/// <param name="nameIndex">Name index of the member</param>
+	/// <returns>The inherited members</returns>
+	public List<T> FindInheritedMembers<T>(int nameIndex) where T : UhtVerseType
+	{
+		List<T> members = [];
+		foreach (UhtVerseClass ancestor in Ancestors)
+		{
+			foreach (UhtVerseType child in ancestor.Children)
+			{
+				if (child is T childOfType && child.NameIndex == nameIndex)
+				{
+					members.Add(childOfType);
+				}
+			}
+		}
+
+		// Remove any member that is overridden by another member
+		if (members.Count > 1)
+		{
+			HashSet<UhtVerseType> overridden = [];
+			foreach (UhtVerseType member in members)
+			{
+				for (UhtVerseType? definition = member.OverriddenDefinition; definition != null && overridden.Add(definition); definition = definition.OverriddenDefinition)
+				{
+				}
+			}
+			members.RemoveAll(overridden.Contains);
+		}
+		return members;
+	}
+	#endregion
+
+	#region Type resolution
+	/// <inheritdoc/>
+	public override void BindSuperAndBases()
+	{
+		base.BindSuperAndBases();
+
+		if (Module.ApplyVerseTypes || Module.ValidateVerseTypes)
+		{
+			// The bases are named in the class header, so they are resolved in the scope containing the class
+			const UhtVerseFindOptions FindOptions = UhtVerseFindOptions.Class | UhtVerseFindOptions.Struct | UhtVerseFindOptions.Interface;
+			IUhtReadOnlyVerseSymbolTable verseSymbolTable = Session.VerseSymbolTable;
+			List<UhtVerseClass> bases = [];
+			UhtVerseType scope = Outer ?? this;
+			foreach (UhtVerseExpression baseExpression in Bases)
+			{
+				UhtVerseClass? verseClass = (UhtVerseClass?)verseSymbolTable.FindType(scope, FindOptions, baseExpression.Text.ToString(), this);
+				if (verseClass != null && verseClass != this && !bases.Contains(verseClass))
+				{
+					bases.Add(verseClass);
+				}
+			}
+			_resolvedBases = bases;
+		}
+	}
+
+	/// <inheritdoc/>
+	protected override void ResolveSuper(UhtResolvePhase phase)
+	{
+		base.ResolveSuper(phase);
+
+		// Make sure the bases are fully resolved.
+		foreach (UhtVerseType baseType in ResolvedBases)
+		{
+			baseType.Resolve(phase);
+		}
+	}
+	#endregion
+
 	#region UE type binding support
 	/// <inheritdoc/>
 	public override string? GetUEBindingSourceName()
@@ -130,29 +242,6 @@ public sealed class UhtVerseClass(UhtVerseType outer, string name, int lineNumbe
 			}
 		}
 	}
-
-	/// <inheritdoc/>
-	protected override void BindBasesSelf(IUhtReadOnlyVerseSymbolTable verseSymbolTable)
-	{
-		base.BindBasesSelf(verseSymbolTable);
-
-		if (Module.ApplyVerseTypes || Module.ValidateVerseTypes)
-		{
-			// The bases are named in the class header, so they are resolved in the scope containing the class
-			List<UhtVerseClass> bases = [];
-			UhtVerseType scope = Outer ?? this;
-			foreach (UhtVerseExpression baseExpression in Bases)
-			{
-				UhtVerseClass? verseClass = (UhtVerseClass?)Session.VerseSymbolTable.FindType(scope, UhtVerseFindOptions.Class | UhtVerseFindOptions.Struct | UhtVerseFindOptions.Interface, baseExpression.Text.ToString(), this);
-				if (verseClass != null && verseClass != this && !bases.Contains(verseClass))
-				{
-					bases.Add(verseClass);
-				}
-			}
-			_resolvedBases = bases;
-		}
-	}
-
 	#endregion
 
 	#region Diagnostics support

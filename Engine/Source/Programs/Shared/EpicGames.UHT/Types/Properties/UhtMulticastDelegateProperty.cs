@@ -49,16 +49,15 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		protected override bool ResolveSelf(UhtResolvePhase phase)
+		protected override void ResolveSelf(UhtResolvePhase phase)
 		{
-			bool results = base.ResolveSelf(phase);
+			base.ResolveSelf(phase);
 			switch (phase)
 			{
 				case UhtResolvePhase.Final:
 					PropertyFlags |= EPropertyFlags.InstancedReference & ~DisallowPropertyFlags;
 					break;
 			}
-			return results;
 		}
 
 		/// <inheritdoc/>

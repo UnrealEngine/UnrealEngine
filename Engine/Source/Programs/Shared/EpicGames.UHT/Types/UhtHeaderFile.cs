@@ -441,11 +441,17 @@ namespace EpicGames.UHT.Types
 			_anonymousTypes.Add(new(anonymousType, referencingType));
 		}
 
-		/// <summary>
-		/// Resolve all types owned by the header
-		/// </summary>
-		/// <param name="resolvePhase">Phase of the resolution process</param>
-		public void Resolve(UhtResolvePhase resolvePhase)
+		/// <inheritdoc/>
+		public override void BindSuperAndBases()
+		{
+			foreach (UhtType child in Children)
+			{
+				child.BindSuperAndBases();
+			}
+		}
+
+		/// <inheritdoc/>
+		public override void Resolve(UhtResolvePhase resolvePhase)
 		{
 			// Remember the number of anonymous types.  ResolveChildren below might add new ones
 			int initialAnonymousCount = _anonymousTypes.Count;
@@ -522,17 +528,6 @@ namespace EpicGames.UHT.Types
 				}
 			}
 			_children.RemoveRange(outCount, _children.Count - outCount);
-		}
-
-		/// <summary>
-		/// Bind all the super structs and base classes
-		/// </summary>
-		public override void BindSuperAndBases()
-		{
-			foreach (UhtType child in Children)
-			{
-				child.BindSuperAndBases();
-			}
 		}
 
 		/// <summary>

@@ -2,6 +2,7 @@
 
 using System.Collections.Generic;
 using System.Text;
+using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Verse.Types;
 
@@ -54,6 +55,41 @@ public sealed class UhtVerseData(UhtVerseType outer, string name, int lineNumber
 
 	/// <inheritdoc/>
 	public override UhtVerseTypeKind TypeKind => IsVar ? UhtVerseTypeKind.Var : UhtVerseTypeKind.Data;
+
+	/// <inheritdoc/>
+	protected override void ResolveSelf(UhtResolvePhase phase)
+	{
+		base.ResolveSelf(phase);
+		switch (phase)
+		{
+			case UhtResolvePhase.Bases:
+				ResolveOverride();
+				break;
+
+			case UhtResolvePhase.Properties:
+				break;
+
+			case UhtResolvePhase.Final:
+				break;
+		}
+		return;
+	}
+
+	/// <summary>
+	/// This mirrors LinkDataDefinitionOverride in the uLang compiler.  A data member of a class overrides the inherited
+	/// data member with the same name.  Like the compiler, the qualifier is not used.  The compiler also requires the type
+	/// to be a subtype of the overridden member's type, which is not tested.
+	/// </summary>
+	private void ResolveOverride()
+	{
+		if (Outer is not UhtVerseClass outerClass)
+		{
+			return;
+		}
+
+		List<UhtVerseData> datum = outerClass.FindInheritedMembers<UhtVerseData>(NameIndex);
+		OverriddenDefinition = datum.Count == 1 ? datum[0] : null;
+	}
 
 	/// <inheritdoc/>
 	protected override void AppendDetails(StringBuilder builder)

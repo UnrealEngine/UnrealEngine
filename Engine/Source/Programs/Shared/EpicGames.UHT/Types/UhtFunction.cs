@@ -641,9 +641,9 @@ namespace EpicGames.UHT.Types
 
 		#region Resolution support
 		/// <inheritdoc/>
-		protected override bool ResolveSelf(UhtResolvePhase phase)
+		protected override void ResolveSelf(UhtResolvePhase phase)
 		{
-			bool results = base.ResolveSelf(phase);
+			base.ResolveSelf(phase);
 
 			// If true, we need to echo the default values into the meta data
 			bool storeCppDefaultValueInMetaData = 
@@ -771,7 +771,6 @@ namespace EpicGames.UHT.Types
 
 					break;
 			}
-			return results;
 		}
 		#endregion
 
