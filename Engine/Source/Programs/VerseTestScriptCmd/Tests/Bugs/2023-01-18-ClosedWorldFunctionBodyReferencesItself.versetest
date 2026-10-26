@@ -2,3 +2,6 @@
 
 assert_semantic_error(3542, 3502):
     F():=F
+
+assert_semantic_error(3542, 3502):
+    F<public>():=F

@@ -250,6 +250,7 @@ assert_semantic_error(3509):
 assert_semantic_error(3502){t(u:type) := []t(u)}
 assert_semantic_error(3502){t(u:type) := [int]t(u)}
 assert_semantic_error(3502){t(u:type) := ?t(u)}
+assert_semantic_error(3502){t<public>(u:type) := []t(u)}
 assert_semantic_error(3502){t(u:type) := u->t(u)}
 assert_semantic_error(3502){t(u:type) := t(u)->u}
 assert_semantic_error(3590){t(u:type) := class(t(u)){}}
