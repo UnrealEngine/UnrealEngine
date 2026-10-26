@@ -149,10 +149,8 @@ private:
 	 */
 	void OnLANSearchTimeout();
 
-	/**
-	 * Attempt to set the host port in the session info based on the actual port the netdriver is using.
-	 */
-	static void SetPortFromNetDriver(const FOnlineSubsystemNull& Subsystem, const TSharedPtr<FOnlineSessionInfo>& SessionInfo);
+	/** Set the host port in the session info from SETTING_GAMEPORT when set, else from the net driver */
+	static void SetPortFromNetDriver(const FOnlineSubsystemNull& Subsystem, const TSharedPtr<FOnlineSessionInfo>& SessionInfo, const FOnlineSessionSettings& SessionSettings);
 
 	/**
 	 * Returns true if the session owner is also the host.

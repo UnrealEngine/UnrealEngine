@@ -20,6 +20,8 @@
 #define SETTING_GAMEMODE FName(TEXT("GAMEMODE"))
 /** Setting describing the beacon host port (value is int32) */
 #define SETTING_BEACONPORT FName(TEXT("BEACONPORT"))
+/** Setting describing the game host port, used instead of the default game net driver port when set (value is int32) */
+#define SETTING_GAMEPORT FName(TEXT("GAMEPORT"))
 /** Server responds to Qos beacon requests (value is int32) */
 #define SETTING_QOS FName(TEXT("QOS"))
 /** Setting describing the region of the world you are in (value is FString) */

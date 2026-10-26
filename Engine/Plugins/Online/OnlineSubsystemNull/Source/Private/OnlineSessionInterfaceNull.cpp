@@ -4,6 +4,7 @@
 
 #include "UObject/CoreNet.h"
 #include "Online/OnlineBase.h"
+#include "Online/OnlineSessionNames.h"
 #include "Interfaces/OnlineIdentityInterface.h"
 
 #include "NboSerializerNull.h"
@@ -222,6 +223,7 @@ bool FOnlineSessionNull::CreateSession(int32 HostingPlayerNum, FName SessionName
 		FOnlineSessionInfoNull* NewSessionInfo = new FOnlineSessionInfoNull();
 		NewSessionInfo->Init(*NullSubsystem);
 		Session->SessionInfo = MakeShareable(NewSessionInfo);
+		SetPortFromNetDriver(*NullSubsystem, Session->SessionInfo, Session->SessionSettings);
 
 		Result = UpdateLANStatus();
 
@@ -1005,7 +1007,7 @@ void FOnlineSessionNull::AppendSessionToPacket(FNboSerializeToBufferNull& Packet
 		<< Session->NumOpenPublicConnections;
 
 	// Try to get the actual port the netdriver is using
-	SetPortFromNetDriver(*NullSubsystem, Session->SessionInfo);
+	SetPortFromNetDriver(*NullSubsystem, Session->SessionInfo, Session->SessionSettings);
 
 	// Write host info (host addr, session id, and key)
 	Packet << *StaticCastSharedPtr<FOnlineSessionInfoNull>(Session->SessionInfo);
@@ -1294,14 +1296,19 @@ void FOnlineSessionNull::UnregisterLocalPlayer(const FUniqueNetId& PlayerId, FNa
 	Delegate.ExecuteIfBound(PlayerId, true);
 }
 
-void FOnlineSessionNull::SetPortFromNetDriver(const FOnlineSubsystemNull& Subsystem, const TSharedPtr<FOnlineSessionInfo>& SessionInfo)
+void FOnlineSessionNull::SetPortFromNetDriver(const FOnlineSubsystemNull& Subsystem, const TSharedPtr<FOnlineSessionInfo>& SessionInfo, const FOnlineSessionSettings& SessionSettings)
 {
 #if WITH_ENGINE
-	auto NetDriverPort = GetPortFromNetDriver(Subsystem.GetInstanceName());
 	auto SessionInfoNull = StaticCastSharedPtr<FOnlineSessionInfoNull>(SessionInfo);
 	if (SessionInfoNull.IsValid() && SessionInfoNull->HostAddr.IsValid())
 	{
-		SessionInfoNull->HostAddr->SetPort(NetDriverPort);
+		// GetPortFromNetDriver only knows the default game net driver, so a session served by any other driver must provide its port
+		int32 HostPort = 0;
+		if (!SessionSettings.Get(SETTING_GAMEPORT, HostPort) || HostPort <= 0 || !SessionInfoNull->HostAddr->IsPortValid(HostPort))
+		{
+			HostPort = GetPortFromNetDriver(Subsystem.GetInstanceName());
+		}
+		SessionInfoNull->HostAddr->SetPort(HostPort);
 	}
 #endif //WITH_ENGINE
 }
