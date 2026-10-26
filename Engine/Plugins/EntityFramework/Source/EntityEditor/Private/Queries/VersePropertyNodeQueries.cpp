@@ -35,6 +35,13 @@ void UVersePropertyNodeQueries::RegisterQueries(UE::Editor::DataStorage::ICorePr
 					FBuilderScope StagedScope = Context.CreateStagedBuilderScope(PropertyRow);
 					Context.ChangeColumns(StagedScope).AddZeroed<FVerseComponentBasePropertyTag>().Commit();
 				}
+				// Since entity implements origin, any asset backed entity subclass causes origin to get FPropertyVerseAssetColumn and
+				// not get included by the query below this. So we manually add the columns for origin for now.
+				else if (VerseClass == verse::origin::StaticClass())
+				{
+					FBuilderScope StagedScope = Context.CreateStagedBuilderScope(PropertyRow);
+					Context.ChangeColumns(StagedScope).AddZeroed<FVerseInterfacePropertyTag, FVerseOriginPropertyTag>().Commit();
+				}
 			})
 		.Compile());
 
@@ -46,12 +53,7 @@ void UVersePropertyNodeQueries::RegisterQueries(UE::Editor::DataStorage::ICorePr
 			[](IQueryContext& Context, RowHandle PropertyRow, const FPropertyVerseClassColumn& VerseClassColumn)
 			{
 				const UVerseClass* VerseClass = VerseClassColumn.VerseClass.Get();
-				if (VerseClass == verse::origin::StaticClass())
-				{
-					FBuilderScope StagedScope = Context.CreateStagedBuilderScope(PropertyRow);
-					Context.ChangeColumns(StagedScope).AddZeroed<FVerseInterfacePropertyTag, FVerseOriginPropertyTag>().Commit();
-				}
-				else if (VerseClass && VerseClass->HasAnyClassFlags(CLASS_Interface))
+				if (VerseClass && VerseClass->HasAnyClassFlags(CLASS_Interface))
 				{
 					FBuilderScope StagedScope = Context.CreateStagedBuilderScope(PropertyRow);
 					Context.ChangeColumns(StagedScope).AddZeroed<FVerseInterfacePropertyTag>().Commit();
