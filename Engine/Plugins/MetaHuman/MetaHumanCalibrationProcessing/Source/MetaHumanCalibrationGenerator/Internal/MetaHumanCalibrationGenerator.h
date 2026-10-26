@@ -141,6 +141,33 @@ public:
 		FMetaHumanCalibrationBoardConfig BoardConfig,
 		FMetaHumanCalibrationGenerateParams Params = FMetaHumanCalibrationGenerateParams());
 
+	/**
+	 * Save a chessboard description to a JSON file, the board config file the Calibration Generator's Config > Save Config
+	 * writes, so the editor can open it too. Overwrites an existing file and creates missing folders.
+	 * Raises with a [Label]-prefixed reason:
+	 *   [InvalidBoardConfig] BoardConfig is invalid; nothing is written.
+	 *   [InvalidFilePath] FilePath is empty or relative (including drive-relative, like C:Board.json); nothing is written.
+	 *   [FileError] The file could not be written.
+	 *
+	 * @param BoardConfig  The chessboard to save - see FMetaHumanCalibrationBoardConfig.
+	 * @param FilePath     Absolute path of the .json file to write.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "MetaHuman|Calibration")
+	static UE_API void SaveBoardConfig(FMetaHumanCalibrationBoardConfig BoardConfig, const FString& FilePath);
+
+	/**
+	 * Load a chessboard description from a board config file written by SaveBoardConfig or the Calibration Generator's
+	 * Config > Save Config, ready to pass to GenerateCalibration or ProposeCalibrationFrames.
+	 * Raises with a [Label]-prefixed reason:
+	 *   [InvalidFilePath] FilePath is empty, relative (including drive-relative, like C:Board.json), or no file exists there.
+	 *   [FileError] The file is not a board config: not JSON, a board field is missing or not a number, or a square count is not a whole number.
+	 *   [InvalidBoardConfig] The file describes an invalid board.
+	 *
+	 * @param FilePath  Absolute path of the .json file to read.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "MetaHuman|Calibration")
+	static UE_API FMetaHumanCalibrationBoardConfig LoadBoardConfig(const FString& FilePath);
+
 private:
 
 	TSharedPtr<UE::Wrappers::FMetaHumanStereoCalibrator> StereoCalibrator;

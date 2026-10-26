@@ -2,6 +2,9 @@
 
 #include "UMetaHumanRobustFeatureMatcher.h"
 
+#include "Algo/AllOf.h"
+#include "Algo/AnyOf.h"
+
 #include "ImageSequenceUtils.h"
 #include "ImgMediaSource.h"
 
@@ -60,6 +63,98 @@ static TOptional<FCameraCalibration> GetCalibrationForView(const TArray<FCameraC
 
 }
 
+namespace UE::MetaHuman::CalibrationDiagnostics
+{
+
+TOptional<TArray<TOptional<FBox2D>>> GetAreasOfInterest(const TArray<FMetaHumanAreaOfInterest>& InAreas)
+{
+	static constexpr int32 NumberOfCameras = 2;
+	if (InAreas.Num() > NumberOfCameras)
+	{
+		UE_LOGF(LogMetaHumanRobustFeatureMatcher, Error, "Found %d areas of interest; pass at most one per camera (%d).", InAreas.Num(), NumberOfCameras);
+		return {};
+	}
+
+	TArray<TOptional<FBox2D>> Areas;
+	for (int32 Index = 0; Index < InAreas.Num(); ++Index)
+	{
+		const FMetaHumanAreaOfInterest& Area = InAreas[Index];
+		if (Area.TopLeft == Area.BottomRight)
+		{
+			Areas.Add({});
+			continue;
+		}
+
+		if (Area.BottomRight.X <= Area.TopLeft.X || Area.BottomRight.Y <= Area.TopLeft.Y)
+		{
+			UE_LOGF(LogMetaHumanRobustFeatureMatcher, Error, "Area of interest %d is inverted: BottomRight (%ls) must be right of and below TopLeft (%ls).",
+				Index, *Area.BottomRight.ToString(), *Area.TopLeft.ToString());
+			return {};
+		}
+
+		Areas.Add(Area.GetBox2D());
+	}
+
+	return Areas;
+}
+
+void KeepPointsInAreasOfInterest(const TArray<TOptional<FBox2D>>& InAreas, FDetectedFeatures& InOutFeatures)
+{
+	const int32 NumberOfPoints = InOutFeatures.Points3d.Num();
+	const int32 NumberOfCameras = InOutFeatures.CameraPoints.Num();
+
+	const bool bParallel = InOutFeatures.Points3dReprojected.Num() == NumberOfCameras
+		&& Algo::AllOf(InOutFeatures.CameraPoints, [NumberOfPoints](const FCameraPoints& InPoints) { return InPoints.Points.Num() == NumberOfPoints; })
+		&& Algo::AllOf(InOutFeatures.Points3dReprojected, [NumberOfPoints](const FCameraPoints& InPoints) { return InPoints.Points.Num() == NumberOfPoints; });
+
+	if (!ensureMsgf(bParallel, TEXT("Detected features are not one entry per point; the areas of interest are not applied.")))
+	{
+		return;
+	}
+
+	TBitArray<> Keep(true, NumberOfPoints);
+	for (int32 CameraIndex = 0; CameraIndex < FMath::Min(InAreas.Num(), NumberOfCameras); ++CameraIndex)
+	{
+		if (!InAreas[CameraIndex].IsSet())
+		{
+			continue;
+		}
+
+		const FBox2D& Area = InAreas[CameraIndex].GetValue();
+		const TArray<FVector2D>& Points = InOutFeatures.CameraPoints[CameraIndex].Points;
+		for (int32 PointIndex = 0; PointIndex < NumberOfPoints; ++PointIndex)
+		{
+			if (!Area.IsInside(Points[PointIndex]))
+			{
+				Keep[PointIndex] = false;
+			}
+		}
+	}
+
+	auto Filter = [&Keep](auto& InOutArray)
+	{
+		std::remove_reference_t<decltype(InOutArray)> Kept;
+		Kept.Reserve(InOutArray.Num());
+		for (int32 PointIndex = 0; PointIndex < InOutArray.Num(); ++PointIndex)
+		{
+			if (Keep[PointIndex])
+			{
+				Kept.Add(InOutArray[PointIndex]);
+			}
+		}
+		InOutArray = MoveTemp(Kept);
+	};
+
+	Filter(InOutFeatures.Points3d);
+	for (int32 CameraIndex = 0; CameraIndex < NumberOfCameras; ++CameraIndex)
+	{
+		Filter(InOutFeatures.CameraPoints[CameraIndex].Points);
+		Filter(InOutFeatures.Points3dReprojected[CameraIndex].Points);
+	}
+}
+
+}
+
 bool FDetectedFeatures::IsValid() const
 {
 	if (FrameIndex == INDEX_NONE || Points3d.IsEmpty() || CameraPoints.IsEmpty() || Points3dReprojected.IsEmpty())
@@ -77,6 +172,13 @@ UMetaHumanRobustFeatureMatcher::UMetaHumanRobustFeatureMatcher()
 
 bool UMetaHumanRobustFeatureMatcher::Init(UFootageCaptureData* InCaptureData, UMetaHumanCalibrationDiagnosticsOptions* InOptions)
 {
+	// Start from nothing and fill the members only once every check has passed, so any failed Init leaves the matcher
+	// uninitialized rather than on the previous capture or half set up.
+	StereoPairImagePaths.Reset();
+	StereoPairImageSizes.Reset();
+	AreasOfInterest.Reset();
+	FeatureMatcher = MakeShared<UE::Wrappers::FMetaHumanRobustFeatureMatcher>();
+
 	if (!InOptions->CameraCalibration)
 	{
 		UE_LOGF(LogMetaHumanRobustFeatureMatcher, Error, "Missing Camera Calibration asset");
@@ -92,6 +194,12 @@ bool UMetaHumanRobustFeatureMatcher::Init(UFootageCaptureData* InCaptureData, UM
 	if (!(IsValid(InCaptureData->ImageSequences[0]) && IsValid(InCaptureData->ImageSequences[1])))
 	{
 		UE_LOGF(LogMetaHumanRobustFeatureMatcher, Error, "Image sequences are invalid");
+		return false;
+	}
+
+	TOptional<TArray<TOptional<FBox2D>>> AreasOfInterestOpt = UE::MetaHuman::CalibrationDiagnostics::GetAreasOfInterest(InOptions->AreaOfInterestsForCameras);
+	if (!AreasOfInterestOpt.IsSet())
+	{
 		return false;
 	}
 
@@ -111,6 +219,8 @@ bool UMetaHumanRobustFeatureMatcher::Init(UFootageCaptureData* InCaptureData, UM
 
 	
 	static constexpr int32 ExpectedNumberOfCameras = 2;
+	TMap<FString, TArray<FString>> ImagePaths;
+	TMap<FString, FIntVector2> ImageSizes;
 	TArray<FCameraCalibration> MatchedCalibrations;
 	MatchedCalibrations.Reserve(ExpectedNumberOfCameras);
 
@@ -120,7 +230,7 @@ bool UMetaHumanRobustFeatureMatcher::Init(UFootageCaptureData* InCaptureData, UM
 
 		FString CameraId = UE::MetaHuman::Image::GetCameraId(View);
 
-		TArray<FString>& ImagePath = StereoPairImagePaths.Add(CameraId);
+		TArray<FString>& ImagePath = ImagePaths.Add(CameraId);
 		Resolver.GetFramePathsForCameraIndex(Index, ImagePath);
 
 		TOptional<FCameraCalibration> CameraCalibrationOpt = Private::GetCalibrationForView(Calibrations, View, Index);
@@ -128,7 +238,7 @@ bool UMetaHumanRobustFeatureMatcher::Init(UFootageCaptureData* InCaptureData, UM
 		if (CameraCalibrationOpt.IsSet())
 		{
 			FCameraCalibration CameraCalibration = MoveTemp(CameraCalibrationOpt.GetValue());
-			StereoPairImageSizes.Add(CameraId, FIntVector2(CameraCalibration.ImageSize.X, CameraCalibration.ImageSize.Y));
+			ImageSizes.Add(CameraId, FIntVector2(CameraCalibration.ImageSize.X, CameraCalibration.ImageSize.Y));
 
 			MatchedCalibrations.Add(MoveTemp(CameraCalibration));
 		}
@@ -145,7 +255,8 @@ bool UMetaHumanRobustFeatureMatcher::Init(UFootageCaptureData* InCaptureData, UM
 		return false;
 	}
 
-	bool bSuccess = FeatureMatcher->Init(MatchedCalibrations, InOptions->FeatureMatchErrorThreshold, InOptions->RatioThreshold);
+	TSharedPtr<UE::Wrappers::FMetaHumanRobustFeatureMatcher> NewFeatureMatcher = MakeShared<UE::Wrappers::FMetaHumanRobustFeatureMatcher>();
+	bool bSuccess = NewFeatureMatcher->Init(MatchedCalibrations, InOptions->FeatureMatchErrorThreshold, InOptions->RatioThreshold);
 	if (!bSuccess)
 	{
 		UE_LOGF(LogMetaHumanRobustFeatureMatcher, Error, "Failed to initialize the feature matching process.");
@@ -154,8 +265,13 @@ bool UMetaHumanRobustFeatureMatcher::Init(UFootageCaptureData* InCaptureData, UM
 
 	for (const FCameraCalibration& CameraCalibration : MatchedCalibrations)
 	{
-		FeatureMatcher->AddCamera(CameraCalibration.CameraId, CameraCalibration.ImageSize.X, CameraCalibration.ImageSize.Y);
+		NewFeatureMatcher->AddCamera(CameraCalibration.CameraId, CameraCalibration.ImageSize.X, CameraCalibration.ImageSize.Y);
 	}
+
+	StereoPairImagePaths = MoveTemp(ImagePaths);
+	StereoPairImageSizes = MoveTemp(ImageSizes);
+	FeatureMatcher = MoveTemp(NewFeatureMatcher);
+	AreasOfInterest = MoveTemp(AreasOfInterestOpt.GetValue());
 
 	return true;
 }
@@ -227,6 +343,11 @@ FDetectedFeatures UMetaHumanRobustFeatureMatcher::GetFeatures(int64 InFrame)
 						CameraPoints.Points = InElem;
 						return CameraPoints;
 					});
+
+	if (Algo::AnyOf(AreasOfInterest, [](const TOptional<FBox2D>& InArea) { return InArea.IsSet(); }))
+	{
+		UE::MetaHuman::CalibrationDiagnostics::KeepPointsInAreasOfInterest(AreasOfInterest, DetectedFeatures);
+	}
 
 	return DetectedFeatures;
 }

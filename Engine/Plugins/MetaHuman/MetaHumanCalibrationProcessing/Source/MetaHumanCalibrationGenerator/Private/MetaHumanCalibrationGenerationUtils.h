@@ -8,6 +8,7 @@
 #include "MetaHumanAreaOfInterest.h"
 #include "MetaHumanCalibrationGenerationTypes.h"
 
+class FJsonObject;
 class UFootageCaptureData;
 class UMetaHumanCalibrationGeneratorConfig;
 class UMetaHumanCalibrationGeneratorOptions;
@@ -28,6 +29,8 @@ namespace ErrorLabel
 	inline const TCHAR* InvalidBoardConfig = TEXT("InvalidBoardConfig");
 	inline const TCHAR* InvalidOptions = TEXT("InvalidOptions");
 	inline const TCHAR* InvalidOutputPath = TEXT("InvalidOutputPath");
+	inline const TCHAR* InvalidFilePath = TEXT("InvalidFilePath");
+	inline const TCHAR* FileError = TEXT("FileError");
 	inline const TCHAR* NoMatchingFrames = TEXT("NoMatchingFrames");
 	inline const TCHAR* FrameResolutionFailed = TEXT("FrameResolutionFailed");
 	inline const TCHAR* ChessboardNotFound = TEXT("ChessboardNotFound");
@@ -43,6 +46,9 @@ FString FormatError(const TCHAR* InLabel, const FString& InMessage);
 
 /** The message without its leading "[Label] ", for showing to a person. */
 FString StripErrorLabel(const FString& InError);
+
+/** Checks the board's square counts, square size and asymmetry. Returns the labelled error, or an unset optional when it is valid. */
+TOptional<FString> ValidateBoardConfig(const FMetaHumanCalibrationBoardConfig& InBoardConfig);
 
 /**
  * Checks the board and the options both calls use (search regions, edge blur), without touching the capture.
@@ -106,6 +112,18 @@ void FinishProgressToast(const TSharedPtr<FCaptureProgressNotifier>& InToast, co
 
 /** Game thread only. */
 UMetaHumanCalibrationGeneratorConfig* BuildGeneratorConfig(const FMetaHumanCalibrationBoardConfig& InBoardConfig);
+
+/** Writes InConfig to InFilePath as JSON, the board config file format of the Calibration Generator's Config menu. Returns false if the file can't be written. */
+bool WriteBoardConfigFile(const UMetaHumanCalibrationGeneratorConfig& InConfig, const FString& InFilePath);
+
+/** Reads a board config file written by WriteBoardConfigFile, or the same JSON in UTF-8. Returns null if the file is missing or is not a JSON object. */
+TSharedPtr<FJsonObject> ReadBoardConfigFile(const FString& InFilePath);
+
+/**
+ * Creates a config from a board config file's JSON. Fields the JSON lacks keep their defaults; returns null only if a
+ * field has the wrong type. Game thread only.
+ */
+UMetaHumanCalibrationGeneratorConfig* BoardConfigFromJson(const TSharedRef<FJsonObject>& InJsonObject);
 
 /** Game thread only. */
 UMetaHumanCalibrationGeneratorOptions* BuildGeneratorOptions(const UFootageCaptureData* InCaptureData,

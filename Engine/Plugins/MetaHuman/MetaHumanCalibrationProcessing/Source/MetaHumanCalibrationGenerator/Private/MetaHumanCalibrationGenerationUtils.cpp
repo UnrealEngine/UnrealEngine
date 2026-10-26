@@ -13,8 +13,14 @@
 
 #include "CaptureProgressNotifier.h"
 
+#include "Dom/JsonObject.h"
+#include "HAL/FileManager.h"
+#include "JsonObjectConverter.h"
 #include "Misc/App.h"
+#include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 #include "UObject/Package.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogMetaHumanCalibrationGeneration, Log, All);
@@ -127,8 +133,7 @@ FString StripErrorLabel(const FString& InError)
 	return InError;
 }
 
-TOptional<FString> ValidateCommonArguments(const FMetaHumanCalibrationBoardConfig& InBoardConfig,
-										   const FMetaHumanCalibrationGenerateParams& InOptions)
+TOptional<FString> ValidateBoardConfig(const FMetaHumanCalibrationBoardConfig& InBoardConfig)
 {
 	if (InBoardConfig.BoardPatternWidth <= 0 || InBoardConfig.BoardPatternHeight <= 0
 		|| !FMath::IsFinite(InBoardConfig.BoardSquareSizeCm) || InBoardConfig.BoardSquareSizeCm <= 0.0f)
@@ -143,6 +148,17 @@ TOptional<FString> ValidateCommonArguments(const FMetaHumanCalibrationBoardConfi
 	{
 		return FormatError(ErrorLabel::InvalidBoardConfig,
 			TEXT("BoardConfig is symmetrical (equal dimensions or both dimensions with the same parity). Symmetrical chessboards cause a 180-degree orientation ambiguity and stereo calibration failure. Use an asymmetric board with one odd and one even dimension (e.g. 11x16)."));
+	}
+
+	return {};
+}
+
+TOptional<FString> ValidateCommonArguments(const FMetaHumanCalibrationBoardConfig& InBoardConfig,
+										   const FMetaHumanCalibrationGenerateParams& InOptions)
+{
+	if (TOptional<FString> Error = ValidateBoardConfig(InBoardConfig))
+	{
+		return Error;
 	}
 
 	auto CheckRegion = [](const FMetaHumanCalibrationRegionOfInterest& InRegion, const TCHAR* InName) -> TOptional<FString>
@@ -381,6 +397,68 @@ UMetaHumanCalibrationGeneratorConfig* BuildGeneratorConfig(const FMetaHumanCalib
 	Config->BoardPatternWidth = InBoardConfig.BoardPatternWidth;
 	Config->BoardPatternHeight = InBoardConfig.BoardPatternHeight;
 	Config->BoardSquareSize = InBoardConfig.BoardSquareSizeCm;
+	return Config;
+}
+
+bool WriteBoardConfigFile(const UMetaHumanCalibrationGeneratorConfig& InConfig, const FString& InFilePath)
+{
+	const TUniquePtr<FArchive> Archive(IFileManager::Get().CreateFileWriter(*InFilePath));
+	if (!Archive)
+	{
+		return false;
+	}
+
+	const TSharedRef<FJsonObject> JsonObject = MakeShared<FJsonObject>();
+	FJsonObjectConverter::UStructToJsonObject(UMetaHumanCalibrationGeneratorConfig::StaticClass(), &InConfig, JsonObject);
+
+	const TSharedRef<TJsonWriter<>> JsonWriter = TJsonWriterFactory<>::Create(Archive.Get(), 0);
+	const bool bSerialized = FJsonSerializer::Serialize(JsonObject, JsonWriter);
+
+	return Archive->Close() && bSerialized;
+}
+
+TSharedPtr<FJsonObject> ReadBoardConfigFile(const FString& InFilePath)
+{
+	TArray<uint8> Bytes;
+	if (!FFileHelper::LoadFileToArray(Bytes, *InFilePath, FILEREAD_Silent))
+	{
+		return nullptr;
+	}
+
+	// WriteBoardConfigFile writes UTF-16LE without a byte order mark; a file written by hand or by a script is usually UTF-8.
+	FString Text;
+	const bool bUtf16WithoutBom = Bytes.Num() >= 2 && Bytes.Num() % 2 == 0 && Bytes[0] != 0 && Bytes[1] == 0;
+	if (bUtf16WithoutBom)
+	{
+		const auto Converted = StringCast<TCHAR>(reinterpret_cast<const UTF16CHAR*>(Bytes.GetData()), Bytes.Num() / 2);
+		Text = FString::ConstructFromPtrSize(Converted.Get(), Converted.Length());
+	}
+	else
+	{
+		FFileHelper::BufferToString(Text, Bytes.GetData(), Bytes.Num());
+	}
+
+	const TSharedRef<TJsonReader<>> JsonReader = TJsonReaderFactory<>::Create(Text);
+
+	TSharedPtr<FJsonObject> JsonObject;
+	if (!FJsonSerializer::Deserialize(JsonReader, JsonObject) || !JsonObject.IsValid())
+	{
+		return nullptr;
+	}
+
+	return JsonObject;
+}
+
+UMetaHumanCalibrationGeneratorConfig* BoardConfigFromJson(const TSharedRef<FJsonObject>& InJsonObject)
+{
+	check(IsInGameThread());
+
+	UMetaHumanCalibrationGeneratorConfig* Config = NewObject<UMetaHumanCalibrationGeneratorConfig>(GetTransientPackage());
+	if (!FJsonObjectConverter::JsonObjectToUStruct(InJsonObject, UMetaHumanCalibrationGeneratorConfig::StaticClass(), Config))
+	{
+		return nullptr;
+	}
+
 	return Config;
 }
 

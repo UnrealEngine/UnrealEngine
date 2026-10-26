@@ -31,6 +31,7 @@
 #include "Settings/MetaHumanCalibrationGeneratorSettings.h"
 
 #include "Utils/MetaHumanCalibrationAutoFrameSelection.h"
+#include "MetaHumanCalibrationGenerationUtils.h"
 
 #include "Misc/MessageDialog.h"
 
@@ -42,22 +43,6 @@
 
 namespace UE::MetaHuman::Private
 {
-
-TSharedRef<FJsonObject> ConfigToJson(const UMetaHumanCalibrationGeneratorConfig* InConfig)
-{
-	TSharedRef<FJsonObject> JsonObject = MakeShared<FJsonObject>();
-	FJsonObjectConverter::UStructToJsonObject(UMetaHumanCalibrationGeneratorConfig::StaticClass(), InConfig, JsonObject);
-
-	return JsonObject;
-}
-
-UMetaHumanCalibrationGeneratorConfig* JsonToConfig(TSharedRef<FJsonObject> InJsonObject)
-{
-	UMetaHumanCalibrationGeneratorConfig* OutConfigData = NewObject<UMetaHumanCalibrationGeneratorConfig>(GetTransientPackage());
-	FJsonObjectConverter::JsonObjectToUStruct(InJsonObject, UMetaHumanCalibrationGeneratorConfig::StaticClass(), OutConfigData);
-
-	return OutConfigData;
-}
 
 FString ConfigToString(const UMetaHumanCalibrationGeneratorConfig* InConfig)
 {
@@ -75,40 +60,6 @@ UMetaHumanCalibrationGeneratorConfig* StringToConfig(const FString& InConfig)
 	FJsonObjectConverter::JsonObjectStringToUStruct(InConfig, OutConfigData);
 
 	return OutConfigData;
-}
-
-void SaveConfig(const UMetaHumanCalibrationGeneratorConfig* InConfig, const FString& InPath)
-{
-	const TUniquePtr<FArchive> Archive(IFileManager::Get().CreateFileWriter(*InPath));
-	if (Archive)
-	{
-		const TSharedPtr<FJsonObject> JsonObject = UE::MetaHuman::Private::ConfigToJson(InConfig);
-
-		const TSharedRef<TJsonWriter<>> JsonWriter = TJsonWriterFactory<>::Create(Archive.Get(), 0);
-		FJsonSerializer::Serialize(JsonObject.ToSharedRef(), JsonWriter);
-
-		ensure(Archive->Close());
-	}
-}
-
-UMetaHumanCalibrationGeneratorConfig* OpenConfig(const FString& InPath)
-{
-	if (IFileManager::Get().FileExists(*InPath))
-	{
-		const TUniquePtr<FArchive> Archive(IFileManager::Get().CreateFileReader(*InPath));
-		if (Archive)
-		{
-			const TSharedRef<TJsonReader<>> JsonReader = TJsonReaderFactory<>::Create(Archive.Get());
-
-			TSharedPtr<FJsonObject> JsonObject = MakeShared<FJsonObject>();
-			if (FJsonSerializer::Deserialize(JsonReader, JsonObject) && JsonObject.IsValid())
-			{
-				return JsonToConfig(JsonObject.ToSharedRef());
-			}
-		}
-	}
-
-	return nullptr;
 }
 
 static const FName ImageViewerTabName("ImageViewerTab");
@@ -423,10 +374,14 @@ void SMetaHumanCalibrationGeneratorWindow::OpenConfig()
 
 	if (bFileSelected && OpenFileNames.Num() > 0)
 	{
-		UMetaHumanCalibrationGeneratorConfig* NewConfig = UE::MetaHuman::Private::OpenConfig(OpenFileNames[0]);
-		if (NewConfig)
+		using namespace UE::MetaHuman::CalibrationGeneration;
+
+		if (TSharedPtr<FJsonObject> JsonObject = ReadBoardConfigFile(OpenFileNames[0]))
 		{
-			SetConfig(NewConfig);
+			if (UMetaHumanCalibrationGeneratorConfig* NewConfig = BoardConfigFromJson(JsonObject.ToSharedRef()))
+			{
+				SetConfig(NewConfig);
+			}
 		}
 	}
 }
@@ -455,7 +410,7 @@ void SMetaHumanCalibrationGeneratorWindow::SaveConfig()
 
 	if (bFileSelected && SaveFileNames.Num() > 0)
 	{
-		UE::MetaHuman::Private::SaveConfig(State->Config.Get(), SaveFileNames[0]);
+		UE::MetaHuman::CalibrationGeneration::WriteBoardConfigFile(*State->Config.Get(), SaveFileNames[0]);
 	}
 }
 

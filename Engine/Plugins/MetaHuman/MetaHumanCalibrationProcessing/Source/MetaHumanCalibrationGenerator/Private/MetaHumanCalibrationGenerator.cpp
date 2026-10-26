@@ -18,6 +18,10 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "FileHelpers.h"
 #include "HAL/FileManager.h"
+#include "Dom/JsonObject.h"
+#include "JsonObjectConverter.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "Misc/Paths.h"
 
 #include "Utils/MetaHumanCalibrationNotificationManager.h"
 #include "Utils/MetaHumanCalibrationUtils.h"
@@ -932,6 +936,122 @@ UMetaHumanCalibrateAsyncResult* UMetaHumanCalibrationGenerator::GenerateCalibrat
 		});
 
 	return Result;
+}
+
+namespace UE::MetaHuman::Private
+{
+
+static TOptional<FString> ValidateBoardConfigFilePath(const FString& InFilePath)
+{
+	using namespace UE::MetaHuman::CalibrationGeneration;
+
+	// FPaths::IsRelative counts any "<letter>:" prefix as rooted, but "C:Board.json" is relative to that drive's current folder.
+	const bool bDriveRelative = InFilePath.Len() >= 2 && InFilePath[1] == TEXT(':')
+		&& (InFilePath.Len() == 2 || (InFilePath[2] != TEXT('/') && InFilePath[2] != TEXT('\\')));
+
+	if (InFilePath.IsEmpty() || FPaths::IsRelative(InFilePath) || bDriveRelative)
+	{
+		return FormatError(ErrorLabel::InvalidFilePath, FString::Printf(TEXT("FilePath must be an absolute file path, not '%s'."), *InFilePath));
+	}
+
+	return {};
+}
+
+}
+
+void UMetaHumanCalibrationGenerator::SaveBoardConfig(FMetaHumanCalibrationBoardConfig BoardConfig, const FString& FilePath)
+{
+	using namespace UE::MetaHuman::CalibrationGeneration;
+
+	if (TOptional<FString> Error = ValidateBoardConfig(BoardConfig))
+	{
+		UKismetSystemLibrary::RaiseScriptError(Error.GetValue());
+		return;
+	}
+
+	if (TOptional<FString> Error = UE::MetaHuman::Private::ValidateBoardConfigFilePath(FilePath))
+	{
+		UKismetSystemLibrary::RaiseScriptError(Error.GetValue());
+		return;
+	}
+
+	if (!WriteBoardConfigFile(*BuildGeneratorConfig(BoardConfig), FilePath))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FormatError(ErrorLabel::FileError, FString::Printf(TEXT("Could not write '%s'."), *FilePath)));
+	}
+}
+
+FMetaHumanCalibrationBoardConfig UMetaHumanCalibrationGenerator::LoadBoardConfig(const FString& FilePath)
+{
+	using namespace UE::MetaHuman::CalibrationGeneration;
+
+	if (TOptional<FString> Error = UE::MetaHuman::Private::ValidateBoardConfigFilePath(FilePath))
+	{
+		UKismetSystemLibrary::RaiseScriptError(Error.GetValue());
+		return {};
+	}
+
+	if (!IFileManager::Get().FileExists(*FilePath))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FormatError(ErrorLabel::InvalidFilePath, FString::Printf(TEXT("No file exists at '%s'."), *FilePath)));
+		return {};
+	}
+
+	const TSharedPtr<FJsonObject> JsonObject = ReadBoardConfigFile(FilePath);
+	if (!JsonObject)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FormatError(ErrorLabel::FileError, FString::Printf(TEXT("'%s' is not a JSON board config."), *FilePath)));
+		return {};
+	}
+
+	// The editor's Open Config keeps defaults for missing fields; a script asked for this file's board, so require all of it.
+	// Fields are looked up under the key names WriteBoardConfigFile writes (the converter's standardized case).
+	struct FRequiredField
+	{
+		const TCHAR* Name;
+		bool bWholeNumber;
+	};
+	for (const FRequiredField& Field : { FRequiredField{ GET_MEMBER_NAME_STRING_CHECKED(UMetaHumanCalibrationGeneratorConfig, BoardPatternWidth), true },
+										 FRequiredField{ GET_MEMBER_NAME_STRING_CHECKED(UMetaHumanCalibrationGeneratorConfig, BoardPatternHeight), true },
+										 FRequiredField{ GET_MEMBER_NAME_STRING_CHECKED(UMetaHumanCalibrationGeneratorConfig, BoardSquareSize), false } })
+	{
+		const FString Key = FJsonObjectConverter::StandardizeCase(Field.Name);
+		if (!JsonObject->HasTypedField<EJson::Number>(Key))
+		{
+			UKismetSystemLibrary::RaiseScriptError(FormatError(ErrorLabel::FileError,
+				FString::Printf(TEXT("'%s' is not a board config: it has no numeric '%s' field."), *FilePath, *Key)));
+			return {};
+		}
+
+		// The converter truncates a fractional number into an integer field, which would silently load a different board.
+		const double Value = JsonObject->GetNumberField(Key);
+		if (Field.bWholeNumber && Value != FMath::FloorToDouble(Value))
+		{
+			UKismetSystemLibrary::RaiseScriptError(FormatError(ErrorLabel::FileError,
+				FString::Printf(TEXT("'%s' must be a whole number in '%s', not %s."), *Key, *FilePath, *FString::SanitizeFloat(Value))));
+			return {};
+		}
+	}
+
+	const UMetaHumanCalibrationGeneratorConfig* Config = BoardConfigFromJson(JsonObject.ToSharedRef());
+	if (!Config)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FormatError(ErrorLabel::FileError, FString::Printf(TEXT("'%s' is not a board config."), *FilePath)));
+		return {};
+	}
+
+	FMetaHumanCalibrationBoardConfig BoardConfig;
+	BoardConfig.BoardPatternWidth = Config->BoardPatternWidth;
+	BoardConfig.BoardPatternHeight = Config->BoardPatternHeight;
+	BoardConfig.BoardSquareSizeCm = Config->BoardSquareSize;
+
+	if (TOptional<FString> Error = ValidateBoardConfig(BoardConfig))
+	{
+		UKismetSystemLibrary::RaiseScriptError(Error.GetValue());
+		return {};
+	}
+
+	return BoardConfig;
 }
 
 #undef LOCTEXT_NAMESPACE

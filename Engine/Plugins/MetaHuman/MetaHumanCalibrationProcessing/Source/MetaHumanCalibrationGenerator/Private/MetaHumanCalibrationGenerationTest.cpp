@@ -6,8 +6,16 @@
 #include "MetaHumanCalibrationGeneratorOptions.h"
 #include "MetaHumanCalibrationGenerationTypes.h"
 #include "MetaHumanCalibrationGenerationUtils.h"
+#include "Settings/MetaHumanCalibrationGeneratorSettings.h"
 #include "CaptureData.h"
 #include "ImgMediaSource.h"
+
+#include "Blueprint/ScriptExceptionCapture.h"
+#include "Dom/JsonObject.h"
+#include "Framework/Docking/TabManager.h"
+#include "Misc/Guid.h"
+#include "Misc/NamePermissionList.h"
+#include "UObject/StrongObjectPtr.h"
 
 #include "IImageWrapperModule.h"
 #include "HAL/FileManager.h"
@@ -624,6 +632,315 @@ bool FCalibrationGeneration_GeneratorProcessCanceled::RunTest(const FString& Par
 }
 
 // ============================================================
+// Board config files and settings (sync; errors are raised)
+// ============================================================
+
+// RaiseScriptError only reports from inside a script frame, which a direct C++ call doesn't have.
+static FString CaptureScriptErrors(TFunction<void()>&& InCall)
+{
+	FScopedScriptExceptionCapture Capture;
+	FScopedScriptExceptionCapture::CallWithinScriptContext(MoveTemp(InCall));
+	return Capture.GetCapturedMessage();
+}
+
+static void CopyConfigProperties(const UObject& InFrom, UObject& InTo)
+{
+	for (TFieldIterator<FProperty> It(InFrom.GetClass()); It; ++It)
+	{
+		if (It->HasAnyPropertyFlags(CPF_Config))
+		{
+			It->CopyCompleteValue_InContainer(&InTo, &InFrom);
+		}
+	}
+}
+
+/** The settings as last saved, read from config into a new object; the live settings object is left alone. */
+static TStrongObjectPtr<UMetaHumanCalibrationGeneratorSettings> LoadSavedCalibrationSettings()
+{
+	TStrongObjectPtr<UMetaHumanCalibrationGeneratorSettings> Saved(NewObject<UMetaHumanCalibrationGeneratorSettings>(GetTransientPackage()));
+	Saved->LoadConfig();
+	return Saved;
+}
+
+/**
+ * Keeps the settings both as saved and as currently in memory, and puts both back when it goes out of scope: the saved
+ * values are saved again, then the in-memory values are restored without saving. A test can then change and save the
+ * settings without losing, or saving, edits the person running it had not saved.
+ */
+class FCalibrationSettingsSnapshot
+{
+public:
+
+	explicit FCalibrationSettingsSnapshot(UMetaHumanCalibrationGeneratorSettings& InSettings)
+		: Settings(InSettings)
+		, Saved(LoadSavedCalibrationSettings())
+		, InMemory(NewObject<UMetaHumanCalibrationGeneratorSettings>(GetTransientPackage()))
+	{
+		CopyConfigProperties(Settings, *InMemory);
+	}
+
+	~FCalibrationSettingsSnapshot()
+	{
+		CopyConfigProperties(*Saved, Settings);
+		Settings.SaveConfig();
+		CopyConfigProperties(*InMemory, Settings);
+	}
+
+	FCalibrationSettingsSnapshot(const FCalibrationSettingsSnapshot&) = delete;
+	FCalibrationSettingsSnapshot& operator=(const FCalibrationSettingsSnapshot&) = delete;
+
+private:
+
+	UMetaHumanCalibrationGeneratorSettings& Settings;
+	TStrongObjectPtr<UMetaHumanCalibrationGeneratorSettings> Saved;
+	TStrongObjectPtr<UMetaHumanCalibrationGeneratorSettings> InMemory;
+};
+
+static FString MakeBoardConfigTestDir()
+{
+	return FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::AutomationTransientDir(), TEXT("CalibrationBoardConfig"), FGuid::NewGuid().ToString()));
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCalibrationGeneration_BoardConfigFileRoundTrip,
+	"MetaHuman.Calibration.Generator.BoardConfigFile.RoundTrip", TestFlags)
+
+bool FCalibrationGeneration_BoardConfigFileRoundTrip::RunTest(const FString& Parameters)
+{
+	using namespace UE::MetaHuman::CalibrationGeneration;
+
+	const FString Dir = MakeBoardConfigTestDir();
+	ON_SCOPE_EXIT { IFileManager::Get().DeleteDirectory(*Dir, false, true); };
+
+	FMetaHumanCalibrationBoardConfig Board;
+	Board.BoardPatternWidth = 9;
+	Board.BoardPatternHeight = 14;
+	Board.BoardSquareSizeCm = 1.5f;
+
+	// The folder doesn't exist yet: saving creates it.
+	const FString File = FPaths::Combine(Dir, TEXT("Nested"), TEXT("Board.json"));
+	TestEqual(TEXT("Save raises nothing"), CaptureScriptErrors([&Board, &File]() { UMetaHumanCalibrationGenerator::SaveBoardConfig(Board, File); }), FString());
+
+	// The writer lower-cases the first letter of each key; LoadBoardConfig looks the fields up by their C++ names, and
+	// FJsonObject field lookup ignores case, so the file still loads.
+	// The file is UTF-16LE without a byte order mark (see WriteBoardConfigFile), so decode it as such to read the raw keys.
+	TArray<uint8> SavedBytes;
+	TestTrue(TEXT("Read the saved file"), FFileHelper::LoadFileToArray(SavedBytes, *File));
+	const auto SavedChars = StringCast<TCHAR>(reinterpret_cast<const UTF16CHAR*>(SavedBytes.GetData()), SavedBytes.Num() / 2);
+	const FString SavedText = FString::ConstructFromPtrSize(SavedChars.Get(), SavedChars.Length());
+	TestTrue(TEXT("Saved keys are lower camel case"), SavedText.Contains(TEXT("\"boardPatternWidth\""), ESearchCase::CaseSensitive));
+
+	FMetaHumanCalibrationBoardConfig Loaded;
+	TestEqual(TEXT("Load raises nothing"), CaptureScriptErrors([&Loaded, &File]() { Loaded = UMetaHumanCalibrationGenerator::LoadBoardConfig(File); }), FString());
+	TestEqual(TEXT("Width round-trips"), Loaded.BoardPatternWidth, 9);
+	TestEqual(TEXT("Height round-trips"), Loaded.BoardPatternHeight, 14);
+	TestEqual(TEXT("Square size round-trips"), Loaded.BoardSquareSizeCm, 1.5f);
+
+	// The editor's Config > Open Config reads the same file.
+	const TSharedPtr<FJsonObject> Json = ReadBoardConfigFile(File);
+	const UMetaHumanCalibrationGeneratorConfig* EditorConfig = Json ? BoardConfigFromJson(Json.ToSharedRef()) : nullptr;
+	if (TestNotNull(TEXT("Open Config reads the saved file"), EditorConfig))
+	{
+		TestEqual(TEXT("Open Config width"), EditorConfig->BoardPatternWidth, 9);
+		TestEqual(TEXT("Open Config height"), EditorConfig->BoardPatternHeight, 14);
+		TestEqual(TEXT("Open Config square size"), EditorConfig->BoardSquareSize, 1.5f);
+	}
+
+	// And a file the editor's Config > Save Config wrote loads from script.
+	const FString EditorFile = FPaths::Combine(Dir, TEXT("EditorBoard.json"));
+	UMetaHumanCalibrationGeneratorConfig* EditorSaved = NewObject<UMetaHumanCalibrationGeneratorConfig>();
+	EditorSaved->BoardPatternWidth = 7;
+	EditorSaved->BoardPatternHeight = 10;
+	EditorSaved->BoardSquareSize = 2.0f;
+	TestTrue(TEXT("Save Config writes the file"), WriteBoardConfigFile(*EditorSaved, EditorFile));
+
+	TestEqual(TEXT("Load of an editor file raises nothing"), CaptureScriptErrors([&Loaded, &EditorFile]() { Loaded = UMetaHumanCalibrationGenerator::LoadBoardConfig(EditorFile); }), FString());
+	TestEqual(TEXT("Editor file width"), Loaded.BoardPatternWidth, 7);
+	TestEqual(TEXT("Editor file height"), Loaded.BoardPatternHeight, 10);
+	TestEqual(TEXT("Editor file square size"), Loaded.BoardSquareSizeCm, 2.0f);
+
+	// A script or a text editor usually writes UTF-8; the editor writes UTF-16. Both load.
+	const FString Utf8File = FPaths::Combine(Dir, TEXT("Utf8Board.json"));
+	TestTrue(TEXT("Write a UTF-8 file"), FFileHelper::SaveStringToFile(TEXT("{\"boardPatternWidth\": 5, \"boardPatternHeight\": 8, \"boardSquareSize\": 3.0}"),
+		*Utf8File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM));
+
+	TestEqual(TEXT("Load of a UTF-8 file raises nothing"), CaptureScriptErrors([&Loaded, &Utf8File]() { Loaded = UMetaHumanCalibrationGenerator::LoadBoardConfig(Utf8File); }), FString());
+	TestEqual(TEXT("UTF-8 file width"), Loaded.BoardPatternWidth, 5);
+	TestEqual(TEXT("UTF-8 file height"), Loaded.BoardPatternHeight, 8);
+	TestEqual(TEXT("UTF-8 file square size"), Loaded.BoardSquareSizeCm, 3.0f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCalibrationGeneration_BoardConfigFileRejects,
+	"MetaHuman.Calibration.Generator.BoardConfigFile.Rejects", TestFlags)
+
+bool FCalibrationGeneration_BoardConfigFileRejects::RunTest(const FString& Parameters)
+{
+	const FString Dir = MakeBoardConfigTestDir();
+	ON_SCOPE_EXIT { IFileManager::Get().DeleteDirectory(*Dir, false, true); };
+
+	// Expected log messages are shared by the whole test and a message is matched by the first expectation it fits, so each
+	// distinct message is expected once, by text no other message contains.
+	TSet<FString> RegisteredMessages;
+	auto ExpectRaise = [this, &RegisteredMessages](const TCHAR* InWhat, const TCHAR* InLabel, const FString& InMessage, TFunction<void()>&& InCall)
+	{
+		if (!RegisteredMessages.Contains(InMessage))
+		{
+			RegisteredMessages.Add(InMessage);
+			AddExpectedMessagePlain(InMessage, ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
+		}
+
+		const FString Raised = CaptureScriptErrors(MoveTemp(InCall));
+		const FString Label = FString::Printf(TEXT("[%s]"), InLabel);
+		TestTrue(FString::Printf(TEXT("%s: '%s' starts with '%s' and contains '%s'"), InWhat, *Raised, *Label, *InMessage),
+			Raised.StartsWith(Label) && Raised.Contains(InMessage));
+	};
+
+	FMetaHumanCalibrationBoardConfig SquareBoard;
+	SquareBoard.BoardPatternWidth = 10;
+	SquareBoard.BoardPatternHeight = 10;
+
+	const FString InvalidBoardFile = FPaths::Combine(Dir, TEXT("Square.json"));
+	ExpectRaise(TEXT("Save of a symmetrical board"), TEXT("InvalidBoardConfig"), TEXT("BoardConfig is symmetrical"),
+		[&SquareBoard, &InvalidBoardFile]() { UMetaHumanCalibrationGenerator::SaveBoardConfig(SquareBoard, InvalidBoardFile); });
+	TestFalse(TEXT("Nothing is written for an invalid board"), FPaths::FileExists(InvalidBoardFile));
+
+	ExpectRaise(TEXT("Save to a relative path"), TEXT("InvalidFilePath"), TEXT("must be an absolute file path"),
+		[]() { UMetaHumanCalibrationGenerator::SaveBoardConfig(FMetaHumanCalibrationBoardConfig(), TEXT("Relative/Board.json")); });
+	ExpectRaise(TEXT("Save to an empty path"), TEXT("InvalidFilePath"), TEXT("must be an absolute file path"),
+		[]() { UMetaHumanCalibrationGenerator::SaveBoardConfig(FMetaHumanCalibrationBoardConfig(), FString()); });
+	ExpectRaise(TEXT("Save to a drive-relative path"), TEXT("InvalidFilePath"), TEXT("must be an absolute file path"),
+		[]() { UMetaHumanCalibrationGenerator::SaveBoardConfig(FMetaHumanCalibrationBoardConfig(), TEXT("C:Board.json")); });
+
+	ExpectRaise(TEXT("Load from a relative path"), TEXT("InvalidFilePath"), TEXT("must be an absolute file path"),
+		[]() { UMetaHumanCalibrationGenerator::LoadBoardConfig(TEXT("Relative/Board.json")); });
+	ExpectRaise(TEXT("Load from a drive-relative path"), TEXT("InvalidFilePath"), TEXT("must be an absolute file path"),
+		[]() { UMetaHumanCalibrationGenerator::LoadBoardConfig(TEXT("C:Board.json")); });
+	ExpectRaise(TEXT("Load of a missing file"), TEXT("InvalidFilePath"), TEXT("No file exists at"),
+		[&Dir]() { UMetaHumanCalibrationGenerator::LoadBoardConfig(FPaths::Combine(Dir, TEXT("Missing.json"))); });
+
+	// Written as UTF-8, as a script or a text editor would.
+	auto LoadText = [this, &Dir](const TCHAR* InName, const TCHAR* InText)
+	{
+		const FString File = FPaths::Combine(Dir, InName);
+		TestTrue(FString::Printf(TEXT("Write %s"), InName), FFileHelper::SaveStringToFile(InText, *File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM));
+		return [File]() { UMetaHumanCalibrationGenerator::LoadBoardConfig(File); };
+	};
+
+	ExpectRaise(TEXT("Load of a file that is not JSON"), TEXT("FileError"), TEXT("is not a JSON board config"),
+		LoadText(TEXT("NotJson.json"), TEXT("not json")));
+	ExpectRaise(TEXT("Load of a file without a square size"), TEXT("FileError"), TEXT("no numeric 'boardSquareSize' field"),
+		LoadText(TEXT("NoSquareSize.json"), TEXT("{\"boardPatternWidth\": 11, \"boardPatternHeight\": 16}")));
+	ExpectRaise(TEXT("Load of a file with a text width"), TEXT("FileError"), TEXT("no numeric 'boardPatternWidth' field"),
+		LoadText(TEXT("TextWidth.json"), TEXT("{\"boardPatternWidth\": \"11\", \"boardPatternHeight\": 16, \"boardSquareSize\": 0.75}")));
+	ExpectRaise(TEXT("Load of a file with a fractional width"), TEXT("FileError"), TEXT("'boardPatternWidth' must be a whole number"),
+		LoadText(TEXT("FractionalWidth.json"), TEXT("{\"boardPatternWidth\": 9.7, \"boardPatternHeight\": 16, \"boardSquareSize\": 0.75}")));
+	ExpectRaise(TEXT("Load of a symmetrical board"), TEXT("InvalidBoardConfig"), TEXT("BoardConfig is symmetrical"),
+		LoadText(TEXT("SquareBoard.json"), TEXT("{\"boardPatternWidth\": 10, \"boardPatternHeight\": 10, \"boardSquareSize\": 0.75}")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCalibrationGeneration_SaveSettings,
+	"MetaHuman.Calibration.Generator.Settings.SaveSettings", TestFlags)
+
+bool FCalibrationGeneration_SaveSettings::RunTest(const FString& Parameters)
+{
+	UMetaHumanCalibrationGeneratorSettings* Settings = UMetaHumanCalibrationGeneratorSettings::GetMetaHumanCalibrationGeneratorSettings();
+	if (!TestTrue(TEXT("The getter returns the settings object"), Settings && Settings == GetMutableDefault<UMetaHumanCalibrationGeneratorSettings>()))
+	{
+		return false;
+	}
+
+	// Saving needs the Project Settings tab; where the editor hides it (UEFN) only the refusal can be tested, and that is
+	// covered below by hiding the tab.
+	if (!FGlobalTabmanager::Get()->GetTabPermissionList()->PassesFilter(FName(TEXT("ProjectSettings"))))
+	{
+		AddInfo(TEXT("Skipped: this editor hides Project Settings, so SaveSettings refuses by design."));
+		return true;
+	}
+
+	// Edits are made directly on the settings object, as set_editor_property does from Python. The snapshot puts back both
+	// the saved and the in-memory settings, so edits the person running the test hadn't saved stay unsaved.
+	const FCalibrationSettingsSnapshot Snapshot(*Settings);
+
+	const int32 SavedTargetNumberOfFrames = LoadSavedCalibrationSettings()->TargetNumberOfFrames == 7 ? 8 : 7;
+	Settings->TargetNumberOfFrames = SavedTargetNumberOfFrames;
+	TestEqual(TEXT("Save raises nothing"), CaptureScriptErrors([Settings]() { Settings->SaveSettings(); }), FString());
+
+	// Reloading from config discards in-memory edits, so only what was saved comes back.
+	Settings->TargetNumberOfFrames = 99;
+	Settings->ReloadConfig();
+	TestEqual(TEXT("Target Number of Frames is saved"), Settings->TargetNumberOfFrames, SavedTargetNumberOfFrames);
+
+	auto ExpectRaise = [this, Settings](const FString& InExpected)
+	{
+		AddExpectedMessagePlain(InExpected, ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+		const FString Raised = CaptureScriptErrors([Settings]() { Settings->SaveSettings(); });
+		TestTrue(FString::Printf(TEXT("'%s' contains '%s'"), *Raised, *InExpected), Raised.Contains(InExpected));
+
+		Settings->ReloadConfig();
+	};
+
+	Settings->TargetNumberOfFrames = 0;
+	ExpectRaise(TEXT("must be at least 1, not 0"));
+	TestEqual(TEXT("Nothing is saved when a value is out of range"), Settings->TargetNumberOfFrames, SavedTargetNumberOfFrames);
+
+	Settings->CoverageMap = FIntVector2(8, 65);
+	ExpectRaise(TEXT("Coverage Map Y must be 1 to 64, not 65"));
+
+	Settings->ScaleFactor = 2.0f;
+	ExpectRaise(TEXT("Scale Factor must be 0.1 to 1.0, not 2"));
+
+	// NaN fails every comparison; it must still be rejected rather than saved.
+	Settings->ScaleFactor = std::numeric_limits<float>::quiet_NaN();
+	const FNumericProperty* ScaleFactorProperty = CastField<FNumericProperty>(
+		UMetaHumanCalibrationGeneratorSettings::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCalibrationGeneratorSettings, ScaleFactor)));
+	const FString NaNText = ScaleFactorProperty ? ScaleFactorProperty->GetNumericPropertyValueToString(&Settings->ScaleFactor) : FString();
+	ExpectRaise(FString::Printf(TEXT("Scale Factor must be 0.1 to 1.0, not %s"), *NaNText));
+	TestTrue(TEXT("Nothing is saved for a NaN Scale Factor"), FMath::IsFinite(Settings->ScaleFactor));
+
+	{
+		const FName Owner(TEXT("MetaHumanCalibrationGenerationTest"));
+		TSharedRef<FNamePermissionList>& TabPermissions = FGlobalTabmanager::Get()->GetTabPermissionList();
+		TabPermissions->AddDenyListItem(Owner, FName(TEXT("ProjectSettings")));
+		ON_SCOPE_EXIT
+		{
+			TabPermissions->UnregisterOwner(Owner);
+		};
+
+		Settings->TargetNumberOfFrames = SavedTargetNumberOfFrames + 1;
+		ExpectRaise(TEXT("Project Settings aren't available"));
+		TestEqual(TEXT("Nothing is saved where Project Settings are hidden"), Settings->TargetNumberOfFrames, SavedTargetNumberOfFrames);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCalibrationGeneration_SettingsSnapshot,
+	"MetaHuman.Calibration.Generator.Settings.TestSnapshotKeepsUnsavedEdits", TestFlags)
+
+bool FCalibrationGeneration_SettingsSnapshot::RunTest(const FString& Parameters)
+{
+	UMetaHumanCalibrationGeneratorSettings* Settings = GetMutableDefault<UMetaHumanCalibrationGeneratorSettings>();
+	const FCalibrationSettingsSnapshot Outer(*Settings);
+
+	const TStrongObjectPtr<UMetaHumanCalibrationGeneratorSettings> SavedBefore = LoadSavedCalibrationSettings();
+	const int32 UnsavedMinimumPointsPerBlock = SavedBefore->MinimumPointsPerBlock + 1;
+
+	// An edit made before the test runs and never saved, then a test that changes and saves other settings.
+	Settings->MinimumPointsPerBlock = UnsavedMinimumPointsPerBlock;
+	{
+		const FCalibrationSettingsSnapshot Snapshot(*Settings);
+		Settings->TargetNumberOfFrames = SavedBefore->TargetNumberOfFrames == 7 ? 8 : 7;
+		Settings->SaveSettings();
+	}
+
+	const TStrongObjectPtr<UMetaHumanCalibrationGeneratorSettings> SavedAfter = LoadSavedCalibrationSettings();
+	TestEqual(TEXT("The unsaved edit is still in memory"), Settings->MinimumPointsPerBlock, UnsavedMinimumPointsPerBlock);
+	TestEqual(TEXT("The unsaved edit was not saved"), SavedAfter->MinimumPointsPerBlock, SavedBefore->MinimumPointsPerBlock);
+	TestEqual(TEXT("The test's saved change was undone"), SavedAfter->TargetNumberOfFrames, SavedBefore->TargetNumberOfFrames);
+	return true;
+}
+
+// ============================================================
 // Reflected API contract
 // ============================================================
 
@@ -660,6 +977,8 @@ bool FCalibrationGeneration_ApiContract::RunTest(const FString& Parameters)
 	};
 
 	CheckEntryPoint(UMetaHumanCalibrationGenerator::StaticClass(), TEXT("GenerateCalibration"));
+	CheckEntryPoint(UMetaHumanCalibrationGenerator::StaticClass(), TEXT("SaveBoardConfig"));
+	CheckEntryPoint(UMetaHumanCalibrationGenerator::StaticClass(), TEXT("LoadBoardConfig"));
 	CheckEntryPoint(UMetaHumanCalibrationAutoFrameSelector::StaticClass(), TEXT("ProposeCalibrationFrames"));
 
 	for (const UClass* ResultClass : { UMetaHumanCalibrateAsyncResult::StaticClass(), UMetaHumanProposeFramesAsyncResult::StaticClass() })
@@ -672,6 +991,18 @@ bool FCalibrationGeneration_ApiContract::RunTest(const FString& Parameters)
 			TestTrue(FString::Printf(TEXT("%s::%s is PythonCallable"), *ResultClass->GetName(), FunctionName), Function && Function->HasMetaData(TEXT("PythonCallable")));
 #else
 			TestNotNull(FString::Printf(TEXT("%s::%s exists"), *ResultClass->GetName(), FunctionName), Function);
+#endif
+		}
+	}
+
+	for (const TCHAR* FunctionName : { TEXT("GetMetaHumanCalibrationGeneratorSettings"), TEXT("SaveSettings") })
+	{
+		const UFunction* Function = UMetaHumanCalibrationGeneratorSettings::StaticClass()->FindFunctionByName(FunctionName);
+		if (TestNotNull(FString::Printf(TEXT("Settings %s exists"), FunctionName), Function))
+		{
+			TestFalse(FString::Printf(TEXT("Settings %s is not BlueprintCallable"), FunctionName), Function->HasAnyFunctionFlags(FUNC_BlueprintCallable));
+#if WITH_EDITORONLY_DATA
+			TestTrue(FString::Printf(TEXT("Settings %s is PythonCallable"), FunctionName), Function->HasMetaData(TEXT("PythonCallable")));
 #endif
 		}
 	}
