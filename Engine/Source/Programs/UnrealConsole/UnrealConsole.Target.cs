@@ -108,7 +108,6 @@ public class UnrealConsoleTarget : TargetRules
 		bBuildDeveloperTools = true; //!
 
 		// Disabled whatever we can and we don't need
-		bEnableTrace = false;
 		bCompileCEF3 = false;
 		bUsesCEF3 = false;
 		bCompileICU = false;

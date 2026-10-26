@@ -43,6 +43,7 @@
 #include "Misc/QueuedThreadPool.h"
 #include "Misc/QueuedThreadPoolWrapper.h"
 #include "Modules/ModuleManager.h"
+#include "ProfilingDebugging/TraceAuxiliary.h"
 #include "RenderingThread.h"
 #include "Serialization/BulkDataRegistry.h"
 #include "Styling/StarshipCoreStyle.h"
@@ -148,6 +149,18 @@ namespace UE::UnrealConsole
 		// stack, so GWarn must point at a real context or the first slow task crashes.
 		GWarn = FPlatformOutputDevices::GetFeedbackContext();
 
+		// Only when a trace is asked for: setting up the tracer costs ~80-125ms of startup even when it records
+		// nothing. After the output devices, as in FEngineLoop: the trace worker thread can log from the start. No
+		// TryAutoConnect: a trace server that happens to be running locally shouldn't start a trace nobody asked for.
+		const TCHAR* const TraceCommandLine = FCommandLine::Get();
+		const bool bTraceRequested = FParse::Param(TraceCommandLine, TEXT("trace")) || FCString::Strifind(TraceCommandLine, TEXT("-trace="))
+			|| FParse::Param(TraceCommandLine, TEXT("tracefile")) || FCString::Strifind(TraceCommandLine, TEXT("-tracefile="))
+			|| FCString::Strifind(TraceCommandLine, TEXT("-tracehost"));
+		if (bTraceRequested)
+		{
+			FTraceAuxiliary::Initialize(TraceCommandLine);
+		}
+
 		// Layer pak support over the base platform file. Must precede config init and the data-driven platform
 		// scan below so both can read from the pak. Fatal for the standalone install (content exists only in
 		// the pak); non-fatal for the editor (the in-tree tree always has loose files to fall back on).
@@ -186,6 +199,10 @@ namespace UE::UnrealConsole
 		LogPhase(TEXT("taskgraph"));
 
 		FConfigCacheIni::InitializeConfigSystem();
+		if (bTraceRequested)
+		{
+			FTraceAuxiliary::InitializePresets(TraceCommandLine);
+		}
 		LogPhase(TEXT("config"));
 
 		// -LogCmds= and [Core.Log] are applied here and nowhere else: the only other caller reacts to that
