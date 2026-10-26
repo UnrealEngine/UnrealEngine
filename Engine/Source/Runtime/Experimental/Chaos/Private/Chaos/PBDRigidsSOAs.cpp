@@ -1,10 +1,37 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Chaos/PBDRigidsSOAs.h"
+#include "HAL/IConsoleManager.h"
 
 namespace Chaos
 {
+	namespace CVars
+	{
+		bool bChaosUpdateViewsRefreshSizeOnly = false;
+		FAutoConsoleVariableRef CVarChaosUpdateViewsRefreshSizeOnly(TEXT("p.Chaos.Particles.UpdateViewsRefreshSizeOnly"), bChaosUpdateViewsRefreshSizeOnly, TEXT("When the particle views are already built, only refresh their cached sizes instead of rebuilding them"));
+	}
+
 	void FPBDRigidsSOAs::UpdateViews()
 	{
+		// If the views already point at the right containers, only their cached sizes can be stale
+		const bool bViewContainersUpToDate = bViewsBuilt && (bViewsBuiltForResim == bResimulating);
+		if (CVars::bChaosUpdateViewsRefreshSizeOnly && bViewContainersUpToDate)
+		{
+			NonDisabledView.RefreshSize();
+			NonDisabledDynamicView.RefreshSize();
+			ActiveDynamicMovingKinematicParticlesView.RefreshSize();
+			ActiveParticlesView.RefreshSize();
+			DirtyParticlesView.RefreshSize();
+			AllParticlesView.RefreshSize();
+			ActiveKinematicParticlesView.RefreshSize();
+			ActiveMovingKinematicParticlesView.RefreshSize();
+			ActiveStaticParticlesView.RefreshSize();
+			ActiveGeometryCollectionParticlesView.RefreshSize();
+			NonDisabledClusteredView.RefreshSize();
+			return;
+		}
+		bViewsBuilt = true;
+		bViewsBuiltForResim = bResimulating;
+
 		//build various views. Group SOA types together for better branch prediction
 		{
 			auto TmpArray = bResimulating

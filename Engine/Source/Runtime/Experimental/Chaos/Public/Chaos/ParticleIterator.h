@@ -605,6 +605,16 @@ public:
 		return Size;
 	}
 
+	/** Recompute the cached size after particles were added to or removed from the underlying containers. */
+	void RefreshSize()
+	{
+		Size = 0;
+		for (const TSOAView<TSOA>& SOAView : SOAViews)
+		{
+			Size += SOAView.Size();
+		}
+	}
+
 	TConstParticleIterator<TSOA> Begin() const { return MakeConstParticleIterator(SOAViews); }
 	TConstParticleIterator<TSOA> begin() const { return Begin(); }
 

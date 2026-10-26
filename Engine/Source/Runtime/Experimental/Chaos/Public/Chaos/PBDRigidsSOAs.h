@@ -1135,6 +1135,9 @@ public:
 		if (Ar.IsLoading())
 		{
 			SetContainerListMasks();
+
+			// Loading replaced the SOAs the views point at
+			bViewsBuilt = false;
 		}
 
 		//if (!GeometryCollectionParticles || !GeometryCollectionParticles->Size())
@@ -1511,6 +1514,7 @@ private:
 	}
 
 	//Organized by SOA type
+	// Replacing any of these SOAs must clear bViewsBuilt, since the views point at them
 	TUniquePtr<FGeometryParticles> StaticParticles;
 	TUniquePtr<FGeometryParticles> StaticDisabledParticles;
 
@@ -1551,6 +1555,12 @@ private:
 	TParticleArray<FGeometryParticleHandle> ResimStaticParticles;
 	TParticleArray<FKinematicGeometryParticleHandle> ResimKinematicParticles;
 	bool bResimulating = false;
+
+	// True once the views point at the current containers; cleared when the SOAs are replaced (e.g. by Serialize)
+	bool bViewsBuilt = false;
+
+	// The resim mode the views were built for, since resim views point at different containers
+	bool bViewsBuiltForResim = false;
 
 	// NonDisabled clustered particle arrays
 	TParticleMapArray<FPBDRigidClusteredParticleHandle> StaticClusteredMapArray;
