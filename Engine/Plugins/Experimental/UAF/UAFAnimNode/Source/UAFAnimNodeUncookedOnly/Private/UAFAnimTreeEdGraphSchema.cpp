@@ -453,6 +453,11 @@ namespace UE::UAF::UncookedOnly::AnimTreeGraph::Private
 			{
 				Result.Add(Asset);
 			}
+			else if (OutRejectionReason.IsEmpty() && Asset != nullptr && FUAFAnimNodeDescFactoryBridge::GetAssetRefusedReason.IsBound())
+			{
+				// For example, an anim tree that reads an input that no node provides
+				OutRejectionReason = FUAFAnimNodeDescFactoryBridge::GetAssetRefusedReason.Execute(Asset).ToString();
+			}
 		}
 
 		return Result;

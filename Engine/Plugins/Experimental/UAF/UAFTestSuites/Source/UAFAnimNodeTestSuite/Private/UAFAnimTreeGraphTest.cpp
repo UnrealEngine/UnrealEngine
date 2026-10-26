@@ -1705,11 +1705,15 @@ namespace UE::UAF::AnimNode::Tests
 		// The times that a drop refused the asset
 		int32 NumRefusals = 0;
 
+		// The reason that the factory gives for an asset that it refuses
+		FText RefusedReason;
+
 		explicit FScopedTestFactoryBridge(const UObject* InAsset)
 			: Asset(InAsset)
 			, SavedIsAssetSupported(FUAFAnimNodeDescFactoryBridge::IsAssetSupported)
 			, SavedMakeDescFromAsset(FUAFAnimNodeDescFactoryBridge::MakeDescFromAsset)
 			, SavedSpawnAssetRefusedNotification(FUAFAnimNodeDescFactoryBridge::SpawnAssetRefusedNotification)
+			, SavedGetAssetRefusedReason(FUAFAnimNodeDescFactoryBridge::GetAssetRefusedReason)
 		{
 			FUAFAnimNodeDescFactoryBridge::IsAssetSupported.BindLambda([this](const UObject* Query)
 			{
@@ -1723,6 +1727,10 @@ namespace UE::UAF::AnimNode::Tests
 			{
 				++NumRefusals;
 			});
+			FUAFAnimNodeDescFactoryBridge::GetAssetRefusedReason.BindLambda([this](const UObject* Query)
+			{
+				return Query == Asset ? FText::GetEmpty() : RefusedReason;
+			});
 		}
 
 		~FScopedTestFactoryBridge()
@@ -1730,6 +1738,7 @@ namespace UE::UAF::AnimNode::Tests
 			FUAFAnimNodeDescFactoryBridge::IsAssetSupported = SavedIsAssetSupported;
 			FUAFAnimNodeDescFactoryBridge::MakeDescFromAsset = SavedMakeDescFromAsset;
 			FUAFAnimNodeDescFactoryBridge::SpawnAssetRefusedNotification = SavedSpawnAssetRefusedNotification;
+			FUAFAnimNodeDescFactoryBridge::GetAssetRefusedReason = SavedGetAssetRefusedReason;
 		}
 
 	private:
@@ -1737,6 +1746,7 @@ namespace UE::UAF::AnimNode::Tests
 		FUAFAnimNodeDescFactoryBridge::FIsAssetSupported SavedIsAssetSupported;
 		FUAFAnimNodeDescFactoryBridge::FMakeDescFromAsset SavedMakeDescFromAsset;
 		FUAFAnimNodeDescFactoryBridge::FSpawnAssetRefusedNotification SavedSpawnAssetRefusedNotification;
+		FUAFAnimNodeDescFactoryBridge::FGetAssetRefusedReason SavedGetAssetRefusedReason;
 	};
 
 	/** The descriptor types that the context menu offers when the author drags from FromPin. */
@@ -1922,6 +1932,40 @@ namespace UE::UAF::AnimNode::Tests
 			TestEqual(TEXT("A drop that succeeds does not refuse"), Bridge.NumRefusals, 2);
 		}
 
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimTreeGraph_AssetRefusedReason, "Animation.AnimNext.Editor.AnimTree.AssetRefusedReason", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	// A drag of an asset that the factory refuses shows the reason that the factory gives, in place of the general
+	// message. The test bridge supports one asset only, so a second object stands in for the refused asset
+	bool FAnimTreeGraph_AssetRefusedReason::RunTest(const FString& InParameters)
+	{
+		FTestAnimTree Tree;
+		const UUAFAnimTreeEdGraphSchema* Schema = CastChecked<UUAFAnimTreeEdGraphSchema>(Tree.Graph->GetSchema());
+
+		UCurveFloat* SupportedAsset = NewObject<UCurveFloat>(GetTransientPackage(), NAME_None, RF_Transient);
+		UCurveFloat* RefusedAsset = NewObject<UCurveFloat>(GetTransientPackage(), NAME_None, RF_Transient);
+		const TArray<FAssetData> RefusedAssets = { FAssetData(RefusedAsset) };
+		FScopedTestFactoryBridge Bridge(SupportedAsset);
+
+		FString Tooltip;
+		bool bOkIcon = true;
+
+		Schema->GetAssetsGraphHoverMessage(RefusedAssets, Tree.Graph, Tooltip, bOkIcon);
+		TestFalse(TEXT("The hover refuses an asset that the factory refuses"), bOkIcon);
+		TestFalse(TEXT("A refusal without a reason shows the general message"), Tooltip.IsEmpty());
+		const FString GeneralMessage = Tooltip;
+
+		Bridge.RefusedReason = FText::FromString(TEXT("This test asset reads an input that no node provides."));
+		Schema->GetAssetsGraphHoverMessage(RefusedAssets, Tree.Graph, Tooltip, bOkIcon);
+		TestFalse(TEXT("The hover still refuses the asset when the factory gives a reason"), bOkIcon);
+		TestEqual(TEXT("The hover shows the reason that the factory gives"), Tooltip, Bridge.RefusedReason.ToString());
+		TestNotEqual(TEXT("The reason replaces the general message"), Tooltip, GeneralMessage);
+
+		// The hover over an asset that the factory supports shows no reason
+		Schema->GetAssetsGraphHoverMessage({ FAssetData(SupportedAsset) }, Tree.Graph, Tooltip, bOkIcon);
+		TestTrue(FString::Printf(TEXT("The hover accepts a supported asset (tooltip '%s')"), *Tooltip), bOkIcon);
 		return true;
 	}
 }

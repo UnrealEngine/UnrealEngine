@@ -5,12 +5,12 @@
 #include "Containers/Array.h"
 #include "CoreTypes.h"
 #include "Delegates/Delegate.h"
+#include "Internationalization/Text.h"
 #include "Math/MathFwd.h"
 #include "StructUtils/InstancedStruct.h"
 #include "Templates/SharedPointer.h"
 
 class FCompilerResultsLog;
-class FText;
 class IAssetReferenceFilter;
 class UClass;
 class UEdGraph;
@@ -50,12 +50,16 @@ namespace UE::UAF::UncookedOnly::AnimTreeGraph
 		DECLARE_DELEGATE_RetVal_OneParam(bool, FIsAssetSupported, const UObject*);
 		DECLARE_DELEGATE_RetVal_TwoParams(TInstancedStruct<FUAFAnimNodeDesc>, FMakeDescFromAsset, UObject*, const TInstancedStruct<FUAFAnimNodeDesc>&);
 		DECLARE_DELEGATE_OneParam(FSpawnAssetRefusedNotification, const UObject*);
+		DECLARE_DELEGATE_RetVal_OneParam(FText, FGetAssetRefusedReason, const UObject*);
 
 		static UE_API FIsAssetSupported IsAssetSupported;
 		static UE_API FMakeDescFromAsset MakeDescFromAsset;
 
 		/** Shows the author a notification that the factory refused Asset after the asset filter let it through. Once per action. */
 		static UE_API FSpawnAssetRefusedNotification SpawnAssetRefusedNotification;
+
+		/** Why the factory refuses Asset in a graph, for the drag tooltip. Empty text when it gives no specific reason. */
+		static UE_API FGetAssetRefusedReason GetAssetRefusedReason;
 
 		/**
 		 * Whether a node can be built for this asset: the factory knows its class and allows the asset in a graph. A

@@ -49,13 +49,22 @@ FTopLevelAssetPath FUAFAnimNodeDataFactory::RegisterAsset(TSubScriptStructOf<FUA
 	return ClassPathName;
 }
 
-FTopLevelAssetPath FUAFAnimNodeDataFactory::RegisterAssetWithChosenDesc(TSubScriptStructOf<FUAFAnimNodeDesc> DeclaredDataType, UClass* ObjectClass, FChosenDescInitializer&& Initializer, FAssetFilter&& AssetFilter)
+FTopLevelAssetPath FUAFAnimNodeDataFactory::RegisterAssetWithChosenDesc(TSubScriptStructOf<FUAFAnimNodeDesc> DeclaredDataType, UClass* ObjectClass, FChosenDescInitializer&& Initializer, FAssetFilter&& AssetFilter, FLoadedAssetFilter&& LoadedAssetFilter)
 {
 	const FTopLevelAssetPath ClassPathName = RegisterAsset(DeclaredDataType, ObjectClass, FAssetInitializer());
+
+	// The loaded overload of IsAssetAllowed asks LoadedAssetFilter in place of AssetFilter. Without an AssetFilter, the
+	// registry overload applies the fixed type rule, which the loaded overload would skip, so the two would disagree
+	const bool bKeepLoadedAssetFilter = ensureMsgf(!LoadedAssetFilter || AssetFilter,
+		TEXT("RegisterAssetWithChosenDesc: %s gives a LoadedAssetFilter without an AssetFilter. The factory ignores it"), *ClassPathName.ToString());
 
 	FInitializerInfo& InitializerInfo = AssetInitializers.FindChecked(ClassPathName);
 	InitializerInfo.Initializer = MoveTemp(Initializer);
 	InitializerInfo.AssetFilter = MoveTemp(AssetFilter);
+	if (bKeepLoadedAssetFilter)
+	{
+		InitializerInfo.LoadedAssetFilter = MoveTemp(LoadedAssetFilter);
+	}
 
 	return ClassPathName;
 }
@@ -65,18 +74,33 @@ bool FUAFAnimNodeDataFactory::IsDescTypeAllowed(const UScriptStruct* DescType, c
 	return Context.bAllowModifiers || DescType == nullptr || !DescType->IsChildOf(FUAFModifierAnimNodeDesc::StaticStruct());
 }
 
-bool FUAFAnimNodeDataFactory::IsAllowedByInitializer(const FInitializerInfo& InitializerInfo, TFunctionRef<FAssetData()> MakeAssetData, const FAssetFilterContext& Context)
+bool FUAFAnimNodeDataFactory::IsAllowedByInitializer(const FInitializerInfo& InitializerInfo, TFunctionRef<FAssetData()> MakeAssetData, const FAssetFilterContext& Context, FText* OutReason)
 {
 	if (InitializerInfo.AssetFilter)
 	{
-		return InitializerInfo.AssetFilter(MakeAssetData(), Context);
+		return InitializerInfo.AssetFilter(MakeAssetData(), Context, OutReason);
 	}
 
-	return IsDescTypeAllowed(InitializerInfo.AnimNodeDataType.Get(), Context);
+	if (IsDescTypeAllowed(InitializerInfo.AnimNodeDataType.Get(), Context))
+	{
+		return true;
+	}
+
+	if (OutReason != nullptr)
+	{
+		*OutReason = LOCTEXT("ModifierRefused", "This asset makes a modifier, which needs an input pose, and this slot gives no input pose.");
+	}
+	return false;
 }
 
-bool FUAFAnimNodeDataFactory::IsAssetAllowed(const FAssetData& AssetData, const FAssetFilterContext& Context)
+bool FUAFAnimNodeDataFactory::IsAssetAllowed(const FAssetData& AssetData, const FAssetFilterContext& Context, FText* OutReason)
 {
+	// A filter writes the reason only when it refuses, so a reason from an earlier call must not survive
+	if (OutReason != nullptr)
+	{
+		*OutReason = FText::GetEmpty();
+	}
+
 	const UClass* AssetClass = AssetData.GetClass();
 	if (AssetClass == nullptr)
 	{
@@ -89,7 +113,7 @@ bool FUAFAnimNodeDataFactory::IsAssetAllowed(const FAssetData& AssetData, const 
 		return false;
 	}
 
-	return IsAllowedByInitializer(*InitializerInfo, [&AssetData]() { return AssetData; }, Context);
+	return IsAllowedByInitializer(*InitializerInfo, [&AssetData]() { return AssetData; }, Context, OutReason);
 }
 
 bool FUAFAnimNodeDataFactory::IsAssetAllowed(const UObject* Asset, const FAssetFilterContext& Context)
@@ -105,10 +129,36 @@ bool FUAFAnimNodeDataFactory::IsAssetAllowed(const UObject* Asset, const FAssetF
 		return false;
 	}
 
-	return IsAllowedByInitializer(*InitializerInfo, [Asset]() { return FAssetData(Asset); }, Context);
+	if (InitializerInfo->LoadedAssetFilter)
+	{
+		return InitializerInfo->LoadedAssetFilter(Asset, Context, nullptr);
+	}
+
+	return IsAllowedByInitializer(*InitializerInfo, [Asset]() { return FAssetData(Asset); }, Context, nullptr);
 }
 
-void FUAFAnimNodeDataFactory::SpawnAssetRefusedNotification(const UObject* Asset)
+FText FUAFAnimNodeDataFactory::GetAssetRefusedReason(const UObject* Asset, const FAssetFilterContext& Context)
+{
+	const FInitializerInfo* InitializerInfo = Asset != nullptr ? FindAssetInitializer(Asset->GetClass()) : nullptr;
+	if (InitializerInfo == nullptr)
+	{
+		return FText::GetEmpty();
+	}
+
+	FText Reason;
+	const bool bAllowed = InitializerInfo->LoadedAssetFilter
+		? InitializerInfo->LoadedAssetFilter(Asset, Context, &Reason)
+		: IsAllowedByInitializer(*InitializerInfo, [Asset]() { return FAssetData(Asset); }, Context, &Reason);
+	if (bAllowed)
+	{
+		return FText::GetEmpty();
+	}
+
+	ensureMsgf(!Reason.IsEmpty(), TEXT("The filter for %s refused %s without a reason"), *Asset->GetClass()->GetName(), *Asset->GetName());
+	return Reason;
+}
+
+void FUAFAnimNodeDataFactory::SpawnAssetRefusedNotification(const UObject* Asset, const FAssetFilterContext& Context)
 {
 	// A commandlet or an automation run without a UI has no notification area
 	if (!FSlateApplication::IsInitialized())
@@ -116,9 +166,27 @@ void FUAFAnimNodeDataFactory::SpawnAssetRefusedNotification(const UObject* Asset
 		return;
 	}
 
-	FNotificationInfo Info(FText::Format(
-		LOCTEXT("AssetRefused", "Cannot use '{0}' here, because the node it makes does not suit this slot."),
-		FText::FromString(GetNameSafe(Asset))));
+	SpawnAssetRefusedNotification(Asset, GetAssetRefusedReason(Asset, Context));
+}
+
+void FUAFAnimNodeDataFactory::SpawnAssetRefusedNotification(const UObject* Asset, const FText& Reason)
+{
+	// A commandlet or an automation run without a UI has no notification area
+	if (!FSlateApplication::IsInitialized())
+	{
+		return;
+	}
+
+	// Every filter gives a reason when it refuses. The general message is for a refusal that no filter makes: an
+	// initializer that makes no descriptor after the filter allowed the asset, for example because the registry tags
+	// are out of date, or a refusal by another factory
+	FNotificationInfo Info(Reason.IsEmpty()
+		? FText::Format(
+			LOCTEXT("AssetRefused", "Cannot use '{0}' here, because the node it makes does not suit this slot."),
+			FText::FromString(GetNameSafe(Asset)))
+		: FText::Format(
+			LOCTEXT("AssetRefusedWithReason", "Cannot use '{0}': {1}"),
+			FText::FromString(GetNameSafe(Asset)), Reason));
 	Info.ExpireDuration = 8.0f;
 	FSlateNotificationManager::Get().AddNotification(Info);
 }

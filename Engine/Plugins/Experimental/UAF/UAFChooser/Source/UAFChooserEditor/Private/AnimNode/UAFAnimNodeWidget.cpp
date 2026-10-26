@@ -98,7 +98,7 @@ TSharedRef<SWidget> CreateUAFAnimNodeWidget(bool bReadOnly, UObject* Transaction
 				NewBase = FUAFAnimNodeDataFactory::CreateUAFAnimNodeDataFromObjectForSlot(Asset, FilterContext);
 				if (!NewBase.IsValid())
 				{
-					FUAFAnimNodeDataFactory::SpawnAssetRefusedNotification(Asset);
+					FUAFAnimNodeDataFactory::SpawnAssetRefusedNotification(Asset, FilterContext);
 					return;
 				}
 			}

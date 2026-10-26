@@ -396,6 +396,7 @@ namespace UE::UAF::UncookedOnly::AnimTreeGraph
 	FUAFAnimNodeDescFactoryBridge::FIsAssetSupported FUAFAnimNodeDescFactoryBridge::IsAssetSupported;
 	FUAFAnimNodeDescFactoryBridge::FMakeDescFromAsset FUAFAnimNodeDescFactoryBridge::MakeDescFromAsset;
 	FUAFAnimNodeDescFactoryBridge::FSpawnAssetRefusedNotification FUAFAnimNodeDescFactoryBridge::SpawnAssetRefusedNotification;
+	FUAFAnimNodeDescFactoryBridge::FGetAssetRefusedReason FUAFAnimNodeDescFactoryBridge::GetAssetRefusedReason;
 
 	bool FUAFAnimNodeDescFactoryBridge::CanMakeNodeFromAsset(const UObject* Asset)
 	{

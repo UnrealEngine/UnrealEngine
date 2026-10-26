@@ -280,7 +280,9 @@ bool FUAFLayerAssetProvider::SetLayerAsset(UObject* InNewAsset)
 	const bool bCreatesTraitData = !bCreateAnimNodeData || EditorData->ShouldCreateTraitData();
 	if (InNewAsset != nullptr && bCreatesTraitData && UE::UAF::Layering::Private::IsRefusedForTraitData(FAssetData(InNewAsset)))
 	{
-		UE::UAF::FUAFAnimNodeDataFactory::SpawnAssetRefusedNotification(InNewAsset);
+		// The trait data factory refused the asset, and it gives no reason. The reason of the anim node data factory
+		// could name a different cause, or a refusal that did not occur where the layer makes no anim node data
+		UE::UAF::FUAFAnimNodeDataFactory::SpawnAssetRefusedNotification(InNewAsset, FText::GetEmpty());
 		return false;
 	}
 
@@ -295,7 +297,7 @@ bool FUAFLayerAssetProvider::SetLayerAsset(UObject* InNewAsset)
 		NewAnimNodeDesc = UE::UAF::FUAFAnimNodeDataFactory::CreateUAFAnimNodeDataFromObjectForSlot(InNewAsset, LayerBaseSlot);
 		if (!NewAnimNodeDesc.IsValid())
 		{
-			UE::UAF::FUAFAnimNodeDataFactory::SpawnAssetRefusedNotification(InNewAsset);
+			UE::UAF::FUAFAnimNodeDataFactory::SpawnAssetRefusedNotification(InNewAsset, LayerBaseSlot);
 			return false;
 		}
 	}

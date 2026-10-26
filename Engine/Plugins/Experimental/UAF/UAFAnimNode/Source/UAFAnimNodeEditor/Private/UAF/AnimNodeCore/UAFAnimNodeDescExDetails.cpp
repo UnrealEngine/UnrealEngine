@@ -309,7 +309,10 @@ namespace UE::UAF::AnimNodeEditor
 
 			if (bAnyRefused)
 			{
-				FUAFAnimNodeDataFactory::SpawnAssetRefusedNotification(Asset);
+				// The base slot that refused the asset above
+				FUAFAnimNodeDataFactory::FAssetFilterContext BaseSlot;
+				BaseSlot.bAllowModifiers = false;
+				FUAFAnimNodeDataFactory::SpawnAssetRefusedNotification(Asset, BaseSlot);
 			}
 
 			if (!NewBases.ContainsByPredicate([](const TInstancedStruct<FUAFAnimNodeDesc>& NewBase) { return NewBase.IsValid(); }))
