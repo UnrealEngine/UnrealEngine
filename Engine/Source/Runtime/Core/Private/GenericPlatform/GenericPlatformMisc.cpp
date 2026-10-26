@@ -1361,12 +1361,18 @@ const FString FGenericPlatformMisc::VersionCheckPlatformName()
 	if (!GConfig->GetString(TEXT("PatchConfig"), TEXT("PlatformOverrideName"), OverrideVersionCheckPlatformName, GEngineIni))
 	{
 		OverrideVersionCheckPlatformName = ANSI_TO_TCHAR(FPlatformProperties::IniPlatformName());
-		FString PlatformNameSuffix;
-		if (FParse::Value(FCommandLine::Get(), TEXT("PlatformSuffix="), PlatformNameSuffix))
+
+		// KILL-Switch to be removed once tested
+		if (FParse::Param(FCommandLine::Get(), TEXT("DisablePlatformDetection")))
 		{
-			OverrideVersionCheckPlatformName += PlatformNameSuffix;
+			FString PlatformNameSuffix;
+			if (FParse::Value(FCommandLine::Get(), TEXT("PlatformSuffix="), PlatformNameSuffix))
+			{
+				OverrideVersionCheckPlatformName += PlatformNameSuffix;
+			}
 		}
 	}
+
 	return OverrideVersionCheckPlatformName;
 }
 
