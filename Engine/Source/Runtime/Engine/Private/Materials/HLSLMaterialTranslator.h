@@ -380,6 +380,12 @@ protected:
 	int32 NextVertexInterpolatorIndex;
 	/** Current float-width offset for custom vertex interpolators */
 	int32 CurrentCustomVertexInterpolatorOffset;
+	/** Type, definitions and body of the most recent custom output. */
+	FString LastCustomOutputCode;
+	/** Input code of each custom vertex interpolator from its last compile, used to dedup interpolators. */
+	TMap<const UMaterialExpressionVertexInterpolator*, FString> VertexInterpolatorCodes;
+	/** Maps a custom vertex interpolator index to the index of an earlier duplicate interpolator. */
+	TMap<int32, int32> VertexInterpolatorAliases;
 
 	/** VT Stacks */
 	TArray<FMaterialVTStackEntry> VTStacks;

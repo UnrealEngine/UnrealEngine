@@ -781,11 +781,22 @@ void FHLSLMaterialTranslator::GatherCustomVertexInterpolators(const ExpressionsA
 			CompileErrorsSink = &Interpolator->CompileErrors;
 			CompileErrorExpressionsSink = &Interpolator->CompileErrorExpressions;
 
+			// Number symbols from the same base for every interpolator so identical inputs produce identical code for dedup.
+			// Symbols are local to each custom output function, so reusing names across interpolators can't collide.
+			const int32 SavedSymbolIndex = NextSymbolIndex;
+			NextSymbolIndex = INDEX_NONE;
+
 			// Compile node and store those successfully translated
+			LastCustomOutputCode.Reset();
 			int32 Ret = Interpolator->CompileInput(this, NextVertexInterpolatorIndex);
+			NextSymbolIndex = FMath::Max(SavedSymbolIndex, NextSymbolIndex);
 			if (Ret != INDEX_NONE)
 			{
 				CustomVertexInterpolators.AddUnique(Interpolator);
+
+				// An interpolator in a function called more than once is recompiled with a new index, so only its last compile is kept
+				VertexInterpolatorCodes.Add(Interpolator, MoveTemp(LastCustomOutputCode));
+
 				NextVertexInterpolatorIndex++;
 
 				for (FShaderCodeChunk& ShaderCodeChunk : CustomExpressionChunks)
@@ -1435,6 +1446,8 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 	// Translate all custom vertex interpolators before main attributes so type information is available
 	{
 		CustomVertexInterpolators.Empty();
+		VertexInterpolatorCodes.Empty();
+		VertexInterpolatorAliases.Empty();
 		CurrentCustomVertexInterpolatorOffset = 0;
 		NextVertexInterpolatorIndex = 0;
 		MaterialProperty = MP_MAX;
@@ -1443,6 +1456,28 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 		TArray<UMaterialExpression*> Expressions;
 		Material->GatherExpressionsForCustomInterpolators(Expressions);
 		GatherCustomVertexInterpolators(Expressions);
+
+		// Interpolators whose input compiles to identical code interpolate the same value, so later ones alias the first and share its slots
+		{
+			TMap<FString, int32> InterpolatorIndexByCode;
+			for (UMaterialExpressionVertexInterpolator const* Interpolator : CustomVertexInterpolators)
+			{
+				FString const* Code = VertexInterpolatorCodes.Find(Interpolator);
+				if (!Code || Code->IsEmpty() || Interpolator->InterpolatorIndex == INDEX_NONE || !Interpolator->CompileErrors.IsEmpty())
+				{
+					continue;
+				}
+
+				if (int32 const* CanonicalIndex = InterpolatorIndexByCode.Find(*Code))
+				{
+					VertexInterpolatorAliases.Add(Interpolator->InterpolatorIndex, *CanonicalIndex);
+				}
+				else
+				{
+					InterpolatorIndexByCode.Add(*Code, Interpolator->InterpolatorIndex);
+				}
+			}
+		}
 
 		// Reset shared stack data
 		while (FunctionStacks[SF_Vertex].Num() > 1)
@@ -1845,8 +1880,10 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 	// Finished compilation, verify final interpolator count restrictions
 	if (CurrentCustomVertexInterpolatorOffset > 0)
 	{
-		const int32 MaxNumScalars = 8 * 2;
-		const int32 TotalUsedScalars = FinalAllocatedCoords.FindLast(true) + 1;
+		// 16 float2 slots, matching FMaterialIRToHLSLTranslation::MaxNumVertexInterpolatorPages
+		const int32 MaxNumScalars = 16 * 2;
+		// Each allocated coord is a float2 slot
+		const int32 TotalUsedScalars = (FinalAllocatedCoords.FindLast(true) + 1) * 2;
 
 		if (TotalUsedScalars > MaxNumScalars)
 		{
@@ -9420,6 +9457,12 @@ int32 FHLSLMaterialTranslator::VertexInterpolator(uint32 InterpolatorIndex)
 		return Errorf(TEXT("Custom interpolator outputs only available in pixel shaders."));
 	}
 
+	// Read from the interpolator that owns the slots when this one's input is identical to an earlier one
+	if (int32 const* CanonicalIndex = VertexInterpolatorAliases.Find((int32)InterpolatorIndex))
+	{
+		InterpolatorIndex = (uint32)*CanonicalIndex;
+	}
+
 	UMaterialExpressionVertexInterpolator** InterpolatorPtr = CustomVertexInterpolators.FindByPredicate([InterpolatorIndex](const UMaterialExpressionVertexInterpolator* Item) { return Item && Item->InterpolatorIndex == InterpolatorIndex; });
 	if (InterpolatorPtr == nullptr)
 	{
@@ -14916,6 +14959,8 @@ int32 FHLSLMaterialTranslator::CustomOutput(const FString& CustomOutputName, con
 			GetFixedParameterCode(OutputCode, *CurrentScopeChunks, DefinitionsAnalytic, BodyAnalytic, CompiledPDV_Analytic);
 		}
 	}
+
+	LastCustomOutputCode = FString::Printf(TEXT("%s\n%s\n%s"), *OutputTypeString, *Definitions, *Body);
 
 	const FString FunctionNameBase = FString::Printf(TEXT("%s%d%s"), *FunctionName, OutputIndex, bCompilingPreviousFrame ? TEXT("Prev") : TEXT(""));
 
