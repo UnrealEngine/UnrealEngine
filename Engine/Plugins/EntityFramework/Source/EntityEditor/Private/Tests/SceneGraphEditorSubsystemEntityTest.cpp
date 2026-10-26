@@ -14,13 +14,19 @@
 #include "Misc/Guid.h"
 #include "Misc/ScopeExit.h"
 #include "SceneGraph/SceneGraphEditorSubsystem.h"
+#include "SceneGraph/SceneGraphInspectionUtil.h"
 #include "SceneGraphUtil.h"  // a nested root for the root specs; CreateEmptyPrefab for the template fixture
 #include "SimulationEntity.h"  // verse::simulation_entity: the nested-root fixture
 #include "TagComponent.h"  // verse::tag_component: an @hide_in_editor component AddComponent must refuse
 #include "Templates/Function.h"
 #include "Templates/UniquePtr.h"
 #include "Tests/SceneGraphEditorSubsystemTestUtils.h"
+#include "TransformEntityComponent.h"
+#include "UObject/OverridableManager.h"
+#include "UObject/OverriddenPropertySet.h"
 #include "UObject/Package.h"
+#include "VerseVM/VVMNames.h"
+#include "VerseVM/VVMVerseAccessSpecifier.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -1565,6 +1571,392 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 				Subsystem->CreateEntity(
 					verse::entity::StaticClass(), FTransform::Identity, TEXT("Rejected"), DefaultEntity);
 			});
+		});
+	});
+
+	Describe(TEXT("DescribeArchetypeChain"), [this]()
+	{
+		It(TEXT("Follows a transient object to its class default object without touching either"), [this]()
+		{
+			UObject* Object = NewObject<USceneGraphEditorSubsystemTestSubobject>();
+			UObject* Archetype = Object->GetArchetype();
+			const bool bWasDirty = Object->GetPackage()->IsDirty();
+			FOverridableManager* Manager = FOverridableManager::TryGet();
+			const bool bWasTracked = Manager && Manager->IsEnabled(Object);
+
+			FSceneGraphArchetypeReport Report;
+			RaisedErrors->CaptureErrorsIn([this, &Report, Object]() { Report = Subsystem->DescribeArchetypeChain(Object); });
+			ExpectNoException();
+			if (!TestEqual(TEXT("One source is reported"), Report.Sources.Num(), 1))
+			{
+				return;
+			}
+			const FSceneGraphArchetypeSource& Source = Report.Sources[0];
+			TestSamePtr(TEXT("The source is the object"), Source.Object.Get(), Object);
+			TestEqual(TEXT("An object under no entity is a plain object"), Source.Role, ESceneGraphArchetypeSourceRole::Object);
+			TestEqual(TEXT("The chain ends at an object without an archetype"), Source.ChainEnd, ESceneGraphArchetypeChainEnd::NoArchetype);
+			TestEqual(TEXT("No chain is incomplete"), Report.NumIncompleteChains, 0);
+			TestFalse(TEXT("Nothing is truncated"), Report.bTruncated);
+			if (!TestTrue(TEXT("The chain reaches past the object"), Source.Chain.Num() > 1))
+			{
+				return;
+			}
+			const FSceneGraphArchetypeObject& Record = Report.Objects[Source.Chain[0]];
+			const FSceneGraphArchetypeObject& ArchetypeRecord = Report.Objects[Source.Chain[1]];
+			TestSamePtr(TEXT("The second record is the archetype"), ArchetypeRecord.Object.Get(), Archetype);
+			TestTrue(TEXT("The archetype is a class default object"), ArchetypeRecord.bIsClassDefaultObject);
+			TestEqual(TEXT("The first record links to the second"), Record.ArchetypeId, ArchetypeRecord.Id);
+			TestNull(TEXT("A transient object has no owning class default object"), Record.OwningClassDefaultObject.Get());
+			TestSamePtr(TEXT("Inspection leaves the archetype alone"), Object->GetArchetype(), Archetype);
+			TestEqual(TEXT("Inspection leaves the package dirty state alone"), Object->GetPackage()->IsDirty(), bWasDirty);
+			TestEqual(TEXT("Inspection does not enable override tracking"), Manager && Manager->IsEnabled(Object), bWasTracked);
+		});
+
+		It(TEXT("Stops at MaxChainDepth and keeps the archetype's identity"), [this]()
+		{
+			UObject* Object = NewObject<USceneGraphEditorSubsystemTestSubobject>();
+			FSceneGraphArchetypeReport Report;
+			RaisedErrors->CaptureErrorsIn([this, &Report, Object]() { Report = Subsystem->DescribeArchetypeChain(Object, /*MaxChainDepth=*/ 1); });
+			ExpectNoException();
+			if (!TestEqual(TEXT("One source is reported"), Report.Sources.Num(), 1) || !TestEqual(TEXT("One record is kept"), Report.Objects.Num(), 1))
+			{
+				return;
+			}
+			TestEqual(TEXT("The chain holds the object alone"), Report.Sources[0].Chain.Num(), 1);
+			TestEqual(TEXT("The chain ends at the depth cap"), Report.Sources[0].ChainEnd, ESceneGraphArchetypeChainEnd::MaxChainDepth);
+			TestTrue(TEXT("The cap is reported"), Report.bTruncated);
+			TestEqual(TEXT("The capped chain counts as incomplete"), Report.NumIncompleteChains, 1);
+			TestSamePtr(TEXT("The unlisted archetype is still named"), Report.Objects[0].Archetype.Get(), Object->GetArchetype());
+			TestEqual(TEXT("No record id is made up for it"), Report.Objects[0].ArchetypeId, INDEX_NONE);
+		});
+
+		It(TEXT("Reports a placed entity's component under that entity"), [this]()
+		{
+			UBaseEntity* Entity = CreateScratchEntity();
+			ON_SCOPE_EXIT { DeleteScratchEntity(Entity); };
+			ExpectNoException();
+			if (!Entity)
+			{
+				return;
+			}
+			TArray<FSceneGraphEntityComponentInfo> Components;
+			RaisedErrors->CaptureErrorsIn([this, &Components, Entity]() { Components = Subsystem->GetComponents(Entity); });
+			ExpectNoException();
+			if (!TestEqual(TEXT("The scratch entity carries its transform component"), Components.Num(), 1))
+			{
+				return;
+			}
+			UObject* Component = Components[0].Component.Get();
+			FSceneGraphArchetypeReport Report;
+			RaisedErrors->CaptureErrorsIn([this, &Report, Component]() { Report = Subsystem->DescribeArchetypeChain(Component); });
+			ExpectNoException();
+			if (!TestEqual(TEXT("One source is reported"), Report.Sources.Num(), 1) || !TestTrue(TEXT("The chain is not empty"), Report.Sources[0].Chain.Num() > 0))
+			{
+				return;
+			}
+			TestEqual(TEXT("The source is a component"), Report.Sources[0].Role, ESceneGraphArchetypeSourceRole::Component);
+			TestSamePtr(TEXT("The source is under its entity"), Report.Sources[0].Entity.Get(), Entity);
+			TestTrue(TEXT("The record is a transform component"), Report.Objects[Report.Sources[0].Chain[0]].bIsTransformComponent);
+		});
+
+		It(TEXT("Refuses a null object and a non-positive depth"), [this]()
+		{
+			ExpectRaise(TEXT("No object"), [this]() { Subsystem->DescribeArchetypeChain(nullptr); });
+			UObject* Object = NewObject<USceneGraphEditorSubsystemTestSubobject>();
+			ExpectRaise(TEXT("MaxChainDepth"), [this, Object]() { Subsystem->DescribeArchetypeChain(Object, /*MaxChainDepth=*/ 0); });
+		});
+	});
+
+	Describe(TEXT("Archetype graph builder"), [this]()
+	{
+		It(TEXT("Records a shared class default object once, with a chain per object"), [this]()
+		{
+			UObject* ObjectA = NewObject<USceneGraphEditorSubsystemTestSubobject>();
+			UObject* ObjectB = NewObject<USceneGraphEditorSubsystemTestSubobject>();
+			FSceneGraphArchetypeReport Report;
+			UE::SceneGraphInspection::FArchetypeGraphBuilder Builder{ Report, 100, 64, true, false };
+			Builder.AddSource(ObjectA, nullptr, ESceneGraphArchetypeSourceRole::Object);
+			Builder.AddSource(ObjectB, nullptr, ESceneGraphArchetypeSourceRole::Object);
+			Builder.Finish();
+			if (!TestEqual(TEXT("Each object is its own source"), Report.Sources.Num(), 2))
+			{
+				return;
+			}
+			if (!TestTrue(TEXT("Both chains reach an archetype"), Report.Sources[0].Chain.Num() > 1 && Report.Sources[1].Chain.Num() > 1))
+			{
+				return;
+			}
+			TestNotEqual(TEXT("The sources keep separate records"), Report.Sources[0].Chain[0], Report.Sources[1].Chain[0]);
+			TestEqual(TEXT("The shared archetype has one record"), Report.Sources[0].Chain[1], Report.Sources[1].Chain[1]);
+			TestEqual(TEXT("The shared record counts both chains"), Report.Objects[Report.Sources[0].Chain[1]].NumSourceChains, 2);
+			TestEqual(TEXT("Both chains are complete"), Report.NumIncompleteChains, 0);
+		});
+
+		It(TEXT("Ends a chain at the object cap and at a cycle"), [this]()
+		{
+			UObject* Object = NewObject<USceneGraphEditorSubsystemTestSubobject>();
+			FSceneGraphArchetypeReport Capped;
+			UE::SceneGraphInspection::FArchetypeGraphBuilder CapBuilder{ Capped, 1, 64, false, false };
+			CapBuilder.AddSource(Object, nullptr, ESceneGraphArchetypeSourceRole::Object);
+			CapBuilder.Finish();
+			TestEqual(TEXT("One record is kept"), Capped.Objects.Num(), 1);
+			if (TestEqual(TEXT("The capped source is reported"), Capped.Sources.Num(), 1))
+			{
+				TestEqual(TEXT("The chain ends at the object cap"), Capped.Sources[0].ChainEnd, ESceneGraphArchetypeChainEnd::MaxObjects);
+			}
+			TestTrue(TEXT("The cap is reported"), Capped.bTruncated);
+
+			FSceneGraphArchetypeReport Cyclic;
+			UE::SceneGraphInspection::FArchetypeGraphBuilder CycleBuilder{ Cyclic, 100, 64, false, false };
+			// A corrupt edge in the builder's own snapshot; the object is never touched.
+			const int32 ObjectId = CycleBuilder.Intern(Object);
+			CycleBuilder.Archetypes[ObjectId] = Object;
+			CycleBuilder.AddSource(Object, nullptr, ESceneGraphArchetypeSourceRole::Object);
+			if (TestEqual(TEXT("The cyclic source is reported"), Cyclic.Sources.Num(), 1))
+			{
+				TestEqual(TEXT("The cycle is detected"), Cyclic.Sources[0].ChainEnd, ESceneGraphArchetypeChainEnd::Cycle);
+			}
+			TestEqual(TEXT("The cycle counts as incomplete"), Cyclic.NumIncompleteChains, 1);
+			TestTrue(TEXT("The cycle is a coverage gap"), Cyclic.CoverageGaps.Contains(ESceneGraphCoverageGap::ArchetypeCycle));
+		});
+
+		It(TEXT("Counts only leaf transform overrides on a transform component as placement overrides"), [this]()
+		{
+			TArray<FSceneGraphOverrideEntry> Entries;
+			FSceneGraphOverrideEntry& Local = Entries.AddDefaulted_GetRef();
+			Local.PropertyPath = ::Verse::Names::VersePropToUEFName(TEXT("LocalTransformInternal")).ToString() + TEXT(".Translation");
+			FSceneGraphOverrideEntry& Origin = Entries.AddDefaulted_GetRef();
+			Origin.PropertyPath = ::Verse::Names::VersePropToUEFName(TEXT("Origin")).ToString();
+			FSceneGraphOverrideEntry& Intermediate = Entries.AddDefaulted_GetRef();
+			Intermediate.PropertyPath = ::Verse::Names::VersePropToUEFName(TEXT("GlobalTransformInternal")).ToString();
+			Intermediate.bIntermediate = true;
+			TestEqual(TEXT("Only the leaf local transform entry counts"),
+				UE::SceneGraphInspection::CountPlacementOverrides(verse::transform_component::StaticClass()->GetDefaultObject(), Entries), 1);
+			TestEqual(TEXT("The same paths on another object are not placement"),
+				UE::SceneGraphInspection::CountPlacementOverrides(NewObject<USceneGraphEditorSubsystemTestSubobject>(), Entries), 0);
+		});
+
+		It(TEXT("Adds nothing for a zero entity budget and says so"), [this]()
+		{
+			verse::entity* Root = NewObject<verse::entity>();
+			FSceneGraphArchetypeReport Report;
+			UE::SceneGraphInspection::BuildArchetypeGraph({ Root }, Report, /*MaxEntities=*/ 0, /*MaxObjects=*/ 10, /*MaxChainDepth=*/ 64,
+				/*bIncludeComponents=*/ true, /*bIncludeSubobjects=*/ false, /*bIncludeOverrides=*/ false, /*bIncludeProperties=*/ false);
+			TestTrue(TEXT("No source is added"), Report.Sources.IsEmpty());
+			TestTrue(TEXT("The omission is reported"), Report.bTruncated);
+		});
+	});
+
+	Describe(TEXT("DescribeArchetypeGraph"), [this]()
+	{
+		It(TEXT("Describes a placed entity's subtree with a chain for the entity and each component"), [this]()
+		{
+			UBaseEntity* Entity = CreateScratchEntity();
+			ON_SCOPE_EXIT { DeleteScratchEntity(Entity); };
+			ExpectNoException();
+			if (!Entity)
+			{
+				return;
+			}
+			FSceneGraphArchetypeReport Report;
+			RaisedErrors->CaptureErrorsIn([this, &Report, Entity]() { Report = Subsystem->DescribeArchetypeGraph(Entity); });
+			ExpectNoException();
+			TestEqual(TEXT("The entity is the one visited"), Report.NumEntitiesVisited, 1);
+			TestTrue(TEXT("The entity is a source"), Report.Sources.ContainsByPredicate([Entity](const FSceneGraphArchetypeSource& Source)
+			{
+				return Source.Object.Get() == Entity && Source.Role == ESceneGraphArchetypeSourceRole::Entity;
+			}));
+			TestTrue(TEXT("Its transform component is a source under it"), Report.Sources.ContainsByPredicate([Entity](const FSceneGraphArchetypeSource& Source)
+			{
+				return Source.Entity.Get() == Entity && Source.Role == ESceneGraphArchetypeSourceRole::Component;
+			}));
+			TestFalse(TEXT("Nothing is truncated"), Report.bTruncated);
+		});
+
+		It(TEXT("Visits nothing with a zero entity cap and says so"), [this]()
+		{
+			UBaseEntity* Entity = CreateScratchEntity();
+			ON_SCOPE_EXIT { DeleteScratchEntity(Entity); };
+			ExpectNoException();
+			if (!Entity)
+			{
+				return;
+			}
+			FSceneGraphArchetypeReport Report;
+			RaisedErrors->CaptureErrorsIn([this, &Report, Entity]() { Report = Subsystem->DescribeArchetypeGraph(Entity, /*MaxEntities=*/ 0); });
+			ExpectNoException();
+			TestEqual(TEXT("No entity is visited"), Report.NumEntitiesVisited, 0);
+			TestTrue(TEXT("No source is added"), Report.Sources.IsEmpty());
+			TestTrue(TEXT("The omission is reported"), Report.bTruncated);
+		});
+
+		It(TEXT("Refuses an entity that is neither placed nor a prefab's contents"), [this]()
+		{
+			UBaseEntity* DefaultEntity = Cast<UBaseEntity>(verse::entity::StaticClass()->GetDefaultObject());
+			ExpectRaise(TEXT("neither placed"), [this, DefaultEntity]() { Subsystem->DescribeArchetypeGraph(DefaultEntity); });
+		});
+	});
+
+	Describe(TEXT("Inspection helpers"), [this]()
+	{
+		It(TEXT("Resolves inherited field access and tells a local access edit from a whole-object replacement"), [this]()
+		{
+			// The fixture's class default object supplies the inherited public access; every edit is on a transient instance.
+			USceneGraphEditorSubsystemTestSubobject* Object = NewObject<USceneGraphEditorSubsystemTestSubobject>();
+			FOverridableManager& Manager = FOverridableManager::Get();
+			Manager.Enable(Object);
+			FOverriddenPropertySet* Set = Manager.GetOverriddenProperties(Object);
+			if (!TestNotNull(TEXT("The fixture has override tracking"), Set))
+			{
+				return;
+			}
+			Set->SetWasAdded(false);
+			FSceneGraphVerseAccess StoredAccess;
+			FSceneGraphFieldAccessInfo Access;
+			bool bDeclaredHere = true;
+			UE::SceneGraphInspection::DescribeFieldAccess(Object, StoredAccess, bDeclaredHere, Access);
+			TestFalse(TEXT("The field presence is inherited"), bDeclaredHere);
+			TestTrue(TEXT("Inherited field access resolves"), Access.bResolved);
+			TestFalse(TEXT("Inherited public access is not a local edit"), Access.bHasInvalidLocalAccessOverride);
+			TestEqual(TEXT("The effective access is the inherited one"), Access.EffectiveReadAccess.Level, FString(TEXT("public")));
+			TestEqual(TEXT("The declaration is the archetype"), Access.DeclaringObjectPath, Object->GetArchetype()->GetPathName());
+
+			UE::AccessSpecifier::SetOwningFieldAccessSpecifier(Object, FVerseAccessSpecifier(EVerseAccessLevel::Private));
+			UE::SceneGraphInspection::DescribeFieldAccess(Object, StoredAccess, bDeclaredHere, Access);
+			TestTrue(TEXT("A changed inherited access value is diagnosed"), Access.bHasInvalidLocalAccessOverride);
+			TestEqual(TEXT("The ignored local access leaves the effective access"), Access.EffectiveReadAccess.Level, FString(TEXT("public")));
+
+			UE::AccessSpecifier::SetOwningFieldAccessSpecifier(Object, FVerseAccessSpecifier(EVerseAccessLevel::Public));
+			Set->GetRootOverriddenPropertyNode().SetOperation(EOverriddenPropertyOperation::Replace);
+			UE::SceneGraphInspection::DescribeFieldAccess(Object, StoredAccess, bDeclaredHere, Access);
+			TestFalse(TEXT("A whole-object replacement alone is not an access edit"), Access.bHasInvalidLocalAccessOverride);
+
+			TArray<FSceneGraphPropertyValue> Properties;
+			UE::SceneGraphInspection::DescribeProperties(Object, UObject::StaticClass(), Properties);
+			const FSceneGraphPropertyValue* Value = Properties.FindByPredicate([](const FSceneGraphPropertyValue& Entry) { return Entry.RawName == TEXT("TestValue"); });
+			if (TestNotNull(TEXT("The fixture property is inspectable"), Value))
+			{
+				TestTrue(TEXT("A whole-object Replace overrides a property without a child entry"), Value->bOverrideStateKnown && Value->bOverridden);
+				TestEqual(TEXT("The effective operation is kept"), Value->OverrideOperation, FString(TEXT("Replace")));
+			}
+			TestEqual(TEXT("The root replacement is inspectable"), UE::SceneGraphInspection::GetRootOverrideOperation(Object), FString(TEXT("Replace")));
+
+			Manager.Disable(Object);
+			Properties.Reset();
+			UE::SceneGraphInspection::DescribeProperties(Object, UObject::StaticClass(), Properties);
+			TestTrue(TEXT("Untracked is explicit, not a known false override"),
+				!Properties.IsEmpty() && !Properties[0].bOverrideStateKnown && Properties[0].OverrideOperation == TEXT("NotTracked"));
+		});
+
+		It(TEXT("Walks a transient entity tree with handles, transforms and nested subobjects"), [this]()
+		{
+			verse::entity* Root = NewObject<verse::entity>();
+			verse::entity* Child = NewObject<verse::entity>(Root);
+			if (!TestTrue(TEXT("The child is attached"), Root->AddEntitiesNative({ Child })))
+			{
+				return;
+			}
+			verse::transform_component* Transform = NewObject<verse::transform_component>(Child);
+			if (!TestTrue(TEXT("The transform is attached"), Child->AddComponentsNative({ Transform })))
+			{
+				return;
+			}
+			UObject* Wrapper = NewObject<USceneGraphEditorSubsystemTestSubobject>(Transform);
+			UObject* NestedWrapper = NewObject<USceneGraphEditorSubsystemTestSubobject>(Wrapper);
+
+			UE::SceneGraphInspection::FWalkOptions Options;
+			Options.bDescendIntoNestedInstances = true;
+			Options.bIncludeProperties = true;
+			Options.bIncludeSubobjects = true;
+			TArray<FSceneGraphEntityDescription> Entities;
+			UE::SceneGraphInspection::FWalkCounters Counters;
+			UE::SceneGraphInspection::WalkEntityTree(Root, nullptr, {}, Root->GetPackage(), Options, Entities, Counters);
+			if (!TestEqual(TEXT("The tree is the root and the child"), Entities.Num(), 2))
+			{
+				return;
+			}
+			TestSamePtr(TEXT("The entity handle is the child"), Entities[1].Entity.Entity.Get(), static_cast<UBaseEntity*>(Child));
+			TestSamePtr(TEXT("The parent is kept"), Entities[1].ParentEntity.Get(), static_cast<UBaseEntity*>(Root));
+			TestFalse(TEXT("The root has no transform component"), Entities[0].bHasTransformComponent);
+			TestTrue(TEXT("The child has its transform component"), Entities[1].bHasTransformComponent);
+			TestTrue(TEXT("The local transform is read"), Entities[1].bHasLocalTransform);
+			if (!TestEqual(TEXT("The component is described"), Entities[1].Components.Num(), 1))
+			{
+				return;
+			}
+			TestSamePtr(TEXT("The component handle is the transform"), Entities[1].Components[0].Component.Component.Get(), static_cast<UBaseComponent*>(Transform));
+			TestTrue(TEXT("Nested subobjects carry their identity and outer"), Entities[1].Components[0].Subobjects.ContainsByPredicate(
+				[Wrapper, NestedWrapper](const FSceneGraphSubobjectInfo& Info) { return Info.ObjectPath == NestedWrapper->GetPathName() && Info.OuterPath == Wrapper->GetPathName(); }));
+			FSceneGraphArchetypeReport Chain;
+			RaisedErrors->CaptureErrorsIn([this, &Chain, Transform]() { Chain = Subsystem->DescribeArchetypeChain(Transform); });
+			ExpectNoException();
+			TestEqual(TEXT("A described component feeds the chain tool"), Chain.Sources.Num(), 1);
+
+			Entities.Reset();
+			Counters = {};
+			Options.MaxDepth = 0;
+			UE::SceneGraphInspection::WalkEntityTree(Root, nullptr, {}, Root->GetPackage(), Options, Entities, Counters);
+			TestTrue(TEXT("A depth limit is marked on the entity, not as truncation"),
+				Entities.Num() == 1 && Entities[0].ChildrenOmitted == ESceneGraphChildrenOmission::MaxDepth && !Counters.bTruncated);
+
+			Entities.Reset();
+			Counters = {};
+			Options.MaxDepth = -1;
+			Options.MaxEntities = 0;
+			UE::SceneGraphInspection::WalkEntityTree(Root, nullptr, {}, Root->GetPackage(), Options, Entities, Counters);
+			TestTrue(TEXT("A zero entity budget returns nothing and says so"), Entities.IsEmpty() && Counters.bTruncated);
+
+			UE::SceneGraphInspection::FLevelRoot Selected;
+			TestTrue(TEXT("An attached descendant belongs to its root"), UE::SceneGraphInspection::ResolveEditorSubtree({ { nullptr, Root } }, Child, Selected));
+			TestFalse(TEXT("A detached entity is outside every root"), UE::SceneGraphInspection::ResolveEditorSubtree({}, Root, Selected));
+			TestFalse(TEXT("A class default object is not an editor root"),
+				UE::SceneGraphInspection::ResolveEditorSubtree({ { nullptr, Root } }, verse::entity::StaticClass()->GetDefaultObject<verse::entity>(), Selected));
+		});
+
+		It(TEXT("Counts placements under a selected root but not a prefab's own default object"), [this]()
+		{
+			UEntityPrefab* Prefab = nullptr;
+			CreateScratchPrefab(Prefab);
+			ON_SCOPE_EXIT { DeleteScratchPrefab(Prefab); };
+			UClass* FixtureClass = Prefab ? Prefab->GeneratedClass.Get() : nullptr;
+			// A plain null test rather than TestNotNull, so the static analyzer can see the dereferences below are safe.
+			if (FixtureClass == nullptr)
+			{
+				AddError(TEXT("The scratch prefab has no generated class."));
+				return;
+			}
+			verse::entity* Placement = NewObject<verse::entity>(GetTransientPackage(), FixtureClass);
+			int32 Entities = 0;
+			int32 Components = 0;
+			int32 Instances = 0;
+			TSet<const UEntityPrefab*> DistinctPrefabs;
+			TArray<ESceneGraphCoverageGap> Gaps;
+			UE::SceneGraphInspection::CountSubtree(Placement, Entities, Components, Instances, &DistinctPrefabs, Gaps);
+			TestTrue(TEXT("A selected leaf placement is one instance of one prefab"), Instances == 1 && DistinctPrefabs.Num() == 1);
+
+			verse::entity* NestedPlacement = NewObject<verse::entity>(Placement, FixtureClass);
+			verse::entity* Interior = NewObject<verse::entity>(NestedPlacement);
+			if (!TestTrue(TEXT("The nested placement is attached"), Placement->AddEntitiesNative({ NestedPlacement }) && NestedPlacement->AddEntitiesNative({ Interior })))
+			{
+				return;
+			}
+			Entities = Components = Instances = 0;
+			DistinctPrefabs.Reset();
+			UE::SceneGraphInspection::CountSubtree(Placement, Entities, Components, Instances, &DistinctPrefabs, Gaps);
+			TestEqual(TEXT("The selected root and the nested placement both count"), Instances, 2);
+			TestEqual(TEXT("One prefab is instanced"), DistinctPrefabs.Num(), 1);
+			Entities = Components = Instances = 0;
+			UE::SceneGraphInspection::CountSubtree(FixtureClass->GetDefaultObject<verse::entity>(), Entities, Components, Instances, nullptr, Gaps);
+			TestEqual(TEXT("A prefab's own default object is not a placement"), Instances, 0);
+
+			UE::SceneGraphInspection::FWalkOptions Options;
+			Options.bWorld = true;
+			TArray<FSceneGraphEntityDescription> Described;
+			UE::SceneGraphInspection::FWalkCounters Counters;
+			UE::SceneGraphInspection::WalkEntityTree(Placement, nullptr, {}, Placement->GetPackage(), Options, Described, Counters);
+			TestTrue(TEXT("Nested contents are left out and marked on the nested root"),
+				Described.Num() == 2 && Described[1].ChildrenOmitted == ESceneGraphChildrenOmission::NestedPrefabInstance);
+			TestEqual(TEXT("The selected root counts as a placement too"), Counters.NumPrefabInstanceRoots, 2);
 		});
 	});
 }

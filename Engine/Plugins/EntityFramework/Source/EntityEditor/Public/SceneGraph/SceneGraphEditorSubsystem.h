@@ -329,4 +329,55 @@ public:
 	 */
 	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"))
 	FSceneGraphOverrideList GetPrefabOverrides(UBaseEntity* Entity, int32 MaxResults = 100) const;
+
+	/**
+	 * Follows one loaded object's archetype chain: the object, the template it was instanced from, that template's
+	 * archetype, and so on to a class default object. Object inheritance, not the class hierarchy. Inspecting loads
+	 * nothing, changes nothing and leaves override tracking as it is.
+	 * @param Object An entity, component, subobject or class default object. Objects from a prefab asset's contents are accepted.
+	 * @param MaxChainDepth Cap on objects in the chain, the object itself included. Must be positive.
+	 * @param bIncludeOverrides Return the recorded override operations on each object; the counts and the tracking state
+	 *        come either way.
+	 * @param bIncludeProperties Also return every reflected property value on each object, as text. Large.
+	 * @return One source with its chain, and one record per object the chain reaches. A null or invalid object raises.
+	 */
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"))
+	FSceneGraphArchetypeReport DescribeArchetypeChain(UObject* Object, int32 MaxChainDepth = 64, bool bIncludeOverrides = true,
+		bool bIncludeProperties = false) const;
+
+	/**
+	 * The archetype chains of every entity under a root, and of their components and owned subobjects when asked, with
+	 * each template and class default object listed once however many chains reach it. Which placed entities share a
+	 * template, and which templates a prefab's contents inherit from, is read off the shared records.
+	 * @param RootEntity A placed entity for its subtree, or a prefab's root entity (as GetPrefab returns it) for the
+	 *        prefab's contents. Omit to walk every loaded level from its root.
+	 * @param MaxEntities Cap on entities visited. Negative is unlimited; zero visits none and reports whether there were any.
+	 * @param MaxObjects Cap on object records, archetypes included. Negative is unlimited; zero records none.
+	 * @param MaxChainDepth Cap on objects per chain, the source included. Must be positive.
+	 * @param bIncludeComponents Add a source per component on each visited entity.
+	 * @param bIncludeSubobjects Add a source per object outered to each entity and component, Verse asset-reference
+	 *        wrappers and the like.
+	 * @param bIncludeOverrides Return the recorded override operations on each object; the counts and the tracking state
+	 *        come either way.
+	 * @param bIncludeProperties Also return every reflected property value on each object, as text. Large; prefer
+	 *        DescribeArchetypeChain on one object.
+	 * @return The graph. bTruncated says a cap left something out, and each source says where its chain ended. An entity
+	 *         that is neither placed in a loaded level nor part of a prefab's contents raises.
+	 */
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"))
+	FSceneGraphArchetypeReport DescribeArchetypeGraph(UBaseEntity* RootEntity = nullptr, int32 MaxEntities = 5000, int32 MaxObjects = 50000,
+		int32 MaxChainDepth = 64, bool bIncludeComponents = true, bool bIncludeSubobjects = false, bool bIncludeOverrides = true,
+		bool bIncludeProperties = false) const;
+
+	/**
+	 * What depends on a prefab, as evidence for how to pack it: the prefabs deriving from it and the packages referencing
+	 * it, read from the asset registry without loading them, and the entities placed in the loaded levels that are
+	 * instances of it or of a derived prefab, with their root override counts. States no verdict.
+	 * @param Prefab The prefab asset.
+	 * @param MaxResults Cap applied to each list separately. Negative is unlimited; zero returns the counts alone.
+	 * @return The context. Unloaded levels are not surveyed, and a registry reference is a package dependency, not proof of
+	 *         an override.
+	 */
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"))
+	FSceneGraphPrefabPackingContext DescribePrefabPackingContext(UEntityPrefab* Prefab, int32 MaxResults = 200) const;
 };

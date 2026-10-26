@@ -2,19 +2,39 @@
 
 #pragma once
 
-#include "Misc/AutomationTest.h"
-
-#if WITH_DEV_AUTOMATION_TESTS
-
 #include "Blueprint/BlueprintExceptionInfo.h"
 #include "Containers/UnrealString.h"
 #include "Delegates/IDelegateInstance.h"
 #include "Editor.h"
+#include "Misc/AutomationTest.h"
 #include "SceneGraph/SceneGraphEditorSubsystem.h"
 #include "Templates/Function.h"
 #include "UObject/Class.h"
+#include "UObject/ObjectMacros.h"
 #include "UObject/Script.h"
 #include "UObject/Stack.h"
+#include "VerseVM/VVMVerseAccessSpecifier.h"
+#include "VerseVM/VVMVerseSubobjectBase.h"
+
+#include "SceneGraphEditorSubsystemTestUtils.generated.h"
+
+/** Transient fixture for the inspection specs: its class default object carries public field access, and TestValue is reflected. */
+UCLASS()
+class USceneGraphEditorSubsystemTestSubobject : public UBaseVerseSubobject
+{
+	GENERATED_BODY()
+
+public:
+	USceneGraphEditorSubsystemTestSubobject()
+	{
+		UE::AccessSpecifier::SetOwningFieldAccessSpecifier(this, FVerseAccessSpecifier(EVerseAccessLevel::Public));
+	}
+
+	UPROPERTY()
+	int32 TestValue = 7;
+};
+
+#if WITH_DEV_AUTOMATION_TESTS
 
 namespace UE::SceneGraphEditorSubsystem::Tests
 {

@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "AssetRegistry/AssetData.h"
 #include "Containers/UnrealString.h"
 #include "Entity.h"  // verse::entity::StaticClass(), for the CDO cases
 #include "EntityPrefab.h"
@@ -11,6 +12,7 @@
 #include "Misc/NamePermissionList.h"
 #include "Misc/ScopeExit.h"
 #include "SceneGraph/SceneGraphEditorSubsystem.h"
+#include "SceneGraph/SceneGraphInspectionUtil.h"
 #include "SimulationEntity.h" // verse::simulation_entity: hidden, yet an offered prefab base
 #include "SphereLightEntityComponent.h"
 #include "Templates/Function.h"
@@ -19,6 +21,7 @@
 #include "UObject/OverridableManager.h"
 #include "UObject/Package.h"
 #include "UObject/PropertyVisitor.h"
+#include "UObject/SoftObjectPath.h"
 #include "UObject/UnrealType.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectIterator.h"
@@ -1475,6 +1478,248 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 			TestEqual(TEXT("The entry is an Add"), AddEntry->Operation, ESceneGraphOverrideOperation::Add);
 			TestEqual(TEXT("The entry is pathed under the components property by the component's exported reference"), AddEntry->PropertyPath, ComponentsProperty + TEXT(".") + FObjectPropertyBase::GetExportPath(Transform));
 			TestTrue(TEXT("The Add is counted"), Tree.NumOverriddenProperties >= 1);
+		});
+	});
+
+	Describe(TEXT("DescribeArchetypeGraph"), [this]()
+	{
+		It(TEXT("Describes a prefab's contents from its root entity, each object owned by the prefab's default object"), [this]()
+		{
+			const FSceneGraphPrefabInfo Created = CreateScratchPrefab();
+			ON_SCOPE_EXIT { DeleteScratchPrefab(Created.Prefab); };
+			ExpectNoException();
+			if (!Created.Prefab || !Created.RootEntity)
+			{
+				return;
+			}
+			FSceneGraphEntityInfo Child;
+			RaisedErrors->CaptureErrorsIn([this, &Child, &Created]()
+			{
+				Child = Subsystem->CreateEntity(verse::entity::StaticClass(), FTransform::Identity, TEXT("ArchetypeChild"), Created.RootEntity);
+			});
+			ExpectNoException();
+			if (!Child.Entity)
+			{
+				return;
+			}
+
+			FSceneGraphArchetypeReport Report;
+			RaisedErrors->CaptureErrorsIn([this, &Report, &Created]() { Report = Subsystem->DescribeArchetypeGraph(Created.RootEntity); });
+			ExpectNoException();
+			TestEqual(TEXT("The root and the child are visited"), Report.NumEntitiesVisited, 2);
+			const FSceneGraphArchetypeObject* RootRecord = Report.Objects.FindByPredicate(
+				[&Created](const FSceneGraphArchetypeObject& Record) { return Record.Object.Get() == Created.RootEntity.Get(); });
+			const FSceneGraphArchetypeObject* ChildRecord = Report.Objects.FindByPredicate(
+				[&Child](const FSceneGraphArchetypeObject& Record) { return Record.Object.Get() == Child.Entity.Get(); });
+			if (!TestNotNull(TEXT("The root has a record"), RootRecord) || !TestNotNull(TEXT("The child has a record"), ChildRecord))
+			{
+				return;
+			}
+			TestTrue(TEXT("The root is the prefab's class default object"), RootRecord->bIsClassDefaultObject);
+			TestSamePtr(TEXT("The root's class is the prefab's"), RootRecord->ClassPrefab.Get(), Created.Prefab.Get());
+			TestSamePtr(TEXT("The child is owned by the root"), ChildRecord->OwningClassDefaultObject.Get(), static_cast<UObject*>(Created.RootEntity.Get()));
+			TestSamePtr(TEXT("The child's owning prefab is the prefab"), ChildRecord->OwningPrefab.Get(), Created.Prefab.Get());
+			TestFalse(TEXT("The child has a path inside the default object"), ChildRecord->PathWithinOwningClassDefaultObject.IsEmpty());
+			TestSamePtr(TEXT("The child's parent is the root"), ChildRecord->ParentEntity.Get(), Created.RootEntity.Get());
+		});
+	});
+
+	Describe(TEXT("DescribePrefabPackingContext"), [this]()
+	{
+		It(TEXT("Lists the derived prefab and the placed instances, flagging the derived and the nested ones"), [this]()
+		{
+			const FSceneGraphPrefabInfo Base = CreateScratchPrefab();
+			ON_SCOPE_EXIT { DeleteScratchPrefab(Base.Prefab); };
+			ExpectNoException();
+			if (!Base.Prefab || !Base.GeneratedClass || !Base.RootEntity)
+			{
+				return;
+			}
+			FSceneGraphPrefabInfo Derived;
+			ON_SCOPE_EXIT { DeleteScratchPrefab(Derived.Prefab); };
+			const FString AssetName = UniqueAssetName();
+			RaisedErrors->CaptureErrorsIn([this, &Derived, &AssetName, &Base]() { Derived = Subsystem->CreatePrefab(PrefabScratchFolder, AssetName, Base.GeneratedClass); });
+			ExpectNoException();
+			if (!Derived.Prefab || !Derived.GeneratedClass)
+			{
+				return;
+			}
+			UBaseEntity* Instance = PlaceScratchEntity(Base.GeneratedClass);
+			ON_SCOPE_EXIT { DeleteScratchEntity(Instance); };
+			UBaseEntity* DerivedInstance = PlaceScratchEntity(Derived.GeneratedClass);
+			ON_SCOPE_EXIT { DeleteScratchEntity(DerivedInstance); };
+			ExpectNoException();
+			if (!Instance || !DerivedInstance)
+			{
+				return;
+			}
+			// Deleting the instance takes the nested placement with it.
+			UBaseEntity* Nested = PlaceScratchEntity(Base.GeneratedClass, Instance);
+			ExpectNoException();
+			if (!Nested)
+			{
+				return;
+			}
+
+			FSceneGraphPrefabPackingContext Context;
+			RaisedErrors->CaptureErrorsIn([this, &Context, &Base]() { Context = Subsystem->DescribePrefabPackingContext(Base.Prefab); });
+			ExpectNoException();
+			TestSamePtr(TEXT("The context names the prefab"), Context.Prefab.Prefab.Get(), Base.Prefab.Get());
+			TestTrue(TEXT("The prefab's package is loaded"), Context.Package.bLoaded);
+			TestFalse(TEXT("A chain ending at the native entity class is not unresolved"), Context.CoverageGaps.Contains(ESceneGraphCoverageGap::ParentClassUnresolved));
+			const FSceneGraphDerivedPrefab* DerivedEntry = Context.DerivedPrefabs.FindByPredicate(
+				[&Derived](const FSceneGraphDerivedPrefab& Entry) { return Entry.PrefabPath == FSoftObjectPath(Derived.Prefab.Get()); });
+			if (TestNotNull(TEXT("The derived prefab is listed"), DerivedEntry))
+			{
+				TestEqual(TEXT("It derives directly"), DerivedEntry->InheritanceDepth, 1);
+				TestEqual(TEXT("Its parent class is the prefab's class"), DerivedEntry->ParentClassPath.ToString(), Base.GeneratedClass->GetPathName());
+			}
+			TestTrue(TEXT("The derived count covers it"), Context.NumDerivedPrefabs >= 1);
+			TestEqual(TEXT("The three placements are counted"), Context.NumLoadedPlacements, 3);
+			auto FindPlacement = [&Context](UBaseEntity* Entity)
+			{
+				return Context.LoadedPlacements.FindByPredicate([Entity](const FSceneGraphPackingPlacement& Placement) { return Placement.Entity.Entity.Get() == Entity; });
+			};
+			const FSceneGraphPackingPlacement* Plain = FindPlacement(Instance);
+			const FSceneGraphPackingPlacement* OfDerived = FindPlacement(DerivedInstance);
+			const FSceneGraphPackingPlacement* Inner = FindPlacement(Nested);
+			if (!TestNotNull(TEXT("The instance is listed"), Plain) || !TestNotNull(TEXT("The derived instance is listed"), OfDerived) ||
+				!TestNotNull(TEXT("The nested placement is listed"), Inner))
+			{
+				return;
+			}
+			TestSamePtr(TEXT("The instance's archetype is the prefab's default object"), Plain->Archetype.Get(), static_cast<UObject*>(Base.RootEntity.Get()));
+			TestFalse(TEXT("The instance is of the exact class"), Plain->bDerivedClass);
+			TestFalse(TEXT("The instance is not nested"), Plain->bNestedInPrefab);
+			TestTrue(TEXT("The derived instance is flagged derived"), OfDerived->bDerivedClass);
+			TestTrue(TEXT("The nested placement is flagged nested"), Inner->bNestedInPrefab);
+			TestFalse(TEXT("The nested placement's package is known"), Inner->Package.PackageName.IsEmpty());
+		});
+
+		It(TEXT("Returns the counts alone with a zero cap"), [this]()
+		{
+			const FSceneGraphPrefabInfo Base = CreateScratchPrefab();
+			ON_SCOPE_EXIT { DeleteScratchPrefab(Base.Prefab); };
+			ExpectNoException();
+			if (!Base.Prefab || !Base.GeneratedClass)
+			{
+				return;
+			}
+			UBaseEntity* Instance = PlaceScratchEntity(Base.GeneratedClass);
+			ON_SCOPE_EXIT { DeleteScratchEntity(Instance); };
+			ExpectNoException();
+			if (!Instance)
+			{
+				return;
+			}
+			FSceneGraphPrefabPackingContext Context;
+			RaisedErrors->CaptureErrorsIn([this, &Context, &Base]() { Context = Subsystem->DescribePrefabPackingContext(Base.Prefab, /*MaxResults=*/ 0); });
+			ExpectNoException();
+			TestEqual(TEXT("The placement is counted"), Context.NumLoadedPlacements, 1);
+			TestTrue(TEXT("No placement is listed"), Context.LoadedPlacements.IsEmpty());
+			TestTrue(TEXT("No derived prefab is listed"), Context.DerivedPrefabs.IsEmpty());
+			TestTrue(TEXT("No referencer is listed"), Context.ReferencerPackages.IsEmpty());
+		});
+
+		It(TEXT("Refuses a null prefab"), [this]()
+		{
+			ExpectRaise(TEXT("No prefab"), [this]() { Subsystem->DescribePrefabPackingContext(nullptr); });
+		});
+	});
+
+	Describe(TEXT("Inspection helpers"), [this]()
+	{
+		It(TEXT("Reads the Verse metadata saved on the asset in each of its states"), [this]()
+		{
+			const FSceneGraphPrefabInfo Created = CreateScratchPrefab();
+			ON_SCOPE_EXIT { DeleteScratchPrefab(Created.Prefab); };
+			ExpectNoException();
+			if (!Created.Prefab)
+			{
+				return;
+			}
+			auto Metadata = [&Created](const FAssetData& Data)
+			{
+				FSceneGraphPrefabDescription PrefabDescription;
+				UE::SceneGraphInspection::ReadPrefabVerseData(Created.Prefab, Data, PrefabDescription);
+				return PrefabDescription;
+			};
+			auto AssetWithTags = [](FAssetDataTagMap Tags)
+			{
+				return FAssetData(TEXT("/Temp/SceneGraphInspection"), TEXT("/Temp"), TEXT("SceneGraphInspection"), UEntityPrefab::StaticClass()->GetClassPathName(), MoveTemp(Tags));
+			};
+			const FSceneGraphPrefabDescription MissingEntry = Metadata(FAssetData());
+			TestTrue(TEXT("A missing registry entry is a gap, not a read"),
+				!MissingEntry.bVerseDataFromLastSave && MissingEntry.CoverageGaps.Contains(ESceneGraphCoverageGap::VerseRegistryEntryUnavailable));
+			const FSceneGraphPrefabDescription MissingTag = Metadata(AssetWithTags({}));
+			TestTrue(TEXT("An entry without the tag is a gap"),
+				!MissingTag.bVerseDataFromLastSave && MissingTag.CoverageGaps.Contains(ESceneGraphCoverageGap::MissingVerseMetadata));
+			FAssetDataTagMap Tags;
+			Tags.Add(EntityPrefabMetaData::Name_EntityPrefabMetaDataAssetRegistryTag.Resolve(), TEXT("not a struct"));
+			const FSceneGraphPrefabDescription Malformed = Metadata(AssetWithTags(Tags));
+			TestTrue(TEXT("Malformed metadata is a gap"),
+				!Malformed.bVerseDataFromLastSave && Malformed.CoverageGaps.Contains(ESceneGraphCoverageGap::InvalidVerseMetadata));
+			Tags.FindChecked(EntityPrefabMetaData::Name_EntityPrefabMetaDataAssetRegistryTag.Resolve()) = TEXT("(bIsConcrete=True)");
+			const FSceneGraphPrefabDescription Valid = Metadata(AssetWithTags(Tags));
+			TestTrue(TEXT("Valid metadata is read"), Valid.bVerseDataFromLastSave && Valid.bIsConcrete);
+			TestTrue(TEXT("Valid metadata leaves no gap"), Valid.CoverageGaps.IsEmpty());
+			Tags.FindChecked(EntityPrefabMetaData::Name_EntityPrefabMetaDataAssetRegistryTag.Resolve()) = TEXT("(bIsConcrete=True) trailing");
+			TestFalse(TEXT("Trailing text is not valid metadata"), Metadata(AssetWithTags(Tags)).bVerseDataFromLastSave);
+		});
+
+		It(TEXT("Discloses partial findings when a walk left entities out"), [this]()
+		{
+			const FSceneGraphPrefabInfo Created = CreateScratchPrefab();
+			ON_SCOPE_EXIT { DeleteScratchPrefab(Created.Prefab); };
+			ExpectNoException();
+			if (!Created.Prefab || !Created.GeneratedClass)
+			{
+				return;
+			}
+			auto HasPartialFinding = [](const FSceneGraphPrefabDescription& PrefabDescription)
+			{
+				return PrefabDescription.Findings.ContainsByPredicate([](const FSceneGraphFinding& Finding) { return Finding.Code == TEXT("FindingsPartialDueToTruncation"); });
+			};
+
+			// Depth limited: the child is counted but not returned.
+			verse::entity* Root = NewObject<verse::entity>();
+			verse::entity* Child = NewObject<verse::entity>(Root);
+			if (!TestTrue(TEXT("The child is attached"), Root->AddEntitiesNative({ Child })))
+			{
+				return;
+			}
+			UE::SceneGraphInspection::FWalkOptions Options;
+			Options.MaxDepth = 0;
+			FSceneGraphPrefabDescription DepthLimited;
+			DepthLimited.Prefab.Prefab = Created.Prefab;
+			DepthLimited.NumEntitiesExpanded = 2;
+			UE::SceneGraphInspection::FWalkCounters Counters;
+			UE::SceneGraphInspection::WalkEntityTree(Root, nullptr, {}, Root->GetPackage(), Options, DepthLimited.Entities, Counters);
+			DepthLimited.NumEntitiesReturned = DepthLimited.Entities.Num();
+			UE::SceneGraphInspection::AppendCoverageGaps(DepthLimited.CoverageGaps, Counters.CoverageGaps);
+			UE::SceneGraphInspection::LintPrefabDescription(Created.Prefab, DepthLimited);
+			TestTrue(TEXT("A depth-limited walk discloses partial findings"), HasPartialFinding(DepthLimited));
+
+			// Nested contents omitted: a placement of the prefab inside another placement of it, walked as a world.
+			UClass* FixtureClass = Created.GeneratedClass.Get();
+			verse::entity* Placement = NewObject<verse::entity>(GetTransientPackage(), FixtureClass);
+			verse::entity* NestedPlacement = NewObject<verse::entity>(Placement, FixtureClass);
+			verse::entity* Interior = NewObject<verse::entity>(NestedPlacement);
+			if (!TestTrue(TEXT("The nested placement is attached"), Placement->AddEntitiesNative({ NestedPlacement }) && NestedPlacement->AddEntitiesNative({ Interior })))
+			{
+				return;
+			}
+			Options = {};
+			Options.bWorld = true;
+			Counters = {};
+			FSceneGraphPrefabDescription NestedLimited;
+			NestedLimited.Prefab.Prefab = Created.Prefab;
+			NestedLimited.NumEntitiesExpanded = 3;
+			UE::SceneGraphInspection::WalkEntityTree(Placement, nullptr, {}, Placement->GetPackage(), Options, NestedLimited.Entities, Counters);
+			NestedLimited.NumEntitiesReturned = NestedLimited.Entities.Num();
+			UE::SceneGraphInspection::AppendCoverageGaps(NestedLimited.CoverageGaps, Counters.CoverageGaps);
+			UE::SceneGraphInspection::LintPrefabDescription(Created.Prefab, NestedLimited);
+			TestTrue(TEXT("A walk that skipped nested contents discloses partial findings"), HasPartialFinding(NestedLimited));
 		});
 	});
 }

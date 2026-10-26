@@ -111,37 +111,6 @@ struct FSceneGraphPrefabConversion
 	FSceneGraphEntityInfo Instance;
 };
 
-/** Whether the requested inspection completed within its declared scope and data projection. */
-UENUM(BlueprintType)
-enum class ESceneGraphCoverageStatus : uint8
-{
-	Unavailable,
-	Partial,
-	Complete
-};
-
-/** Status block of the SceneGraphToolset results. Subsystem results list ESceneGraphCoverageGap instead. */
-USTRUCT(BlueprintType)
-struct FSceneGraphCoverage
-{
-	GENERATED_BODY()
-
-	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
-	ESceneGraphCoverageStatus Status = ESceneGraphCoverageStatus::Unavailable;
-
-	/** Exact requested scope. Loaded editor scopes never include unloaded cells, PIE or asset previews. */
-	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
-	FString Scope;
-
-	/** Stable reason codes for missing coverage */
-	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
-	TArray<FString> Reasons;
-
-	/** Requested data categories. Unrequested properties/overrides/subobjects are not evidence of absence. */
-	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
-	TArray<FString> IncludedData;
-};
-
 /**
  * Something inside a result's requested scope that the tool could not inspect. A result with no gaps covered its whole
  * scope; what a cap the caller set dropped is reported by the result's counts and flags, not here.
@@ -178,6 +147,18 @@ enum class ESceneGraphCoverageGap : uint8
 
 	/** The prefab's Verse metadata tag did not parse. */
 	InvalidVerseMetadata,
+
+	/** An archetype pointed back at an object already in its chain, so the chain could not be followed to its end. */
+	ArchetypeCycle,
+
+	/** A prefab's parent class is neither a native class nor a prefab the asset registry knows, so its chain was not followed. */
+	ParentClassUnresolved,
+
+	/** A prefab's parent class chain loops, so it was not followed. */
+	ParentClassCycle,
+
+	/** The asset registry refused the referencer or dependency query, so those package lists are empty without meaning it. */
+	PackageReferencesUnavailable,
 };
 
 /** The operation the override system recorded on a property. None is never listed. */
@@ -1040,4 +1021,365 @@ struct FSceneGraphPrefabDescription
 	/** Total across ObjectClassCounts. Subject to the walk's limits, unlike NumEntitiesExpanded. */
 	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
 	int32 NumObjectsTotal = 0;
+};
+
+/** What the source of an archetype chain is, relative to the entity it was found under. */
+UENUM(BlueprintType)
+enum class ESceneGraphArchetypeSourceRole : uint8
+{
+	/** An entity, placed in a level or inside a prefab's contents. */
+	Entity,
+
+	/** A component on the source's entity. */
+	Component,
+
+	/** Another object outered to the entity or one of its components, such as a Verse asset-reference wrapper. */
+	Subobject,
+
+	/** An object given directly that sits under no entity. */
+	Object
+};
+
+/** Where an archetype chain stopped. Only NoArchetype means the chain was followed to its end. */
+UENUM(BlueprintType)
+enum class ESceneGraphArchetypeChainEnd : uint8
+{
+	/** The last object has no archetype. */
+	NoArchetype,
+
+	/** An archetype pointed back at an object already in the chain. */
+	Cycle,
+
+	/** The chain holds MaxChainDepth objects. */
+	MaxChainDepth,
+
+	/** The report holds MaxObjects records, so the next archetype could not be added. */
+	MaxObjects,
+
+	/** The source or one of its archetypes is invalid. */
+	InvalidObject,
+
+	/** The last object still needs load or postload, so its archetype was not read. */
+	NotFullyLoaded
+};
+
+/** One object in an archetype graph: a source, a template it was instanced from, or a class default object. Ids are local to the report. */
+USTRUCT(BlueprintType)
+struct FSceneGraphArchetypeObject
+{
+	GENERATED_BODY()
+
+	/** Index in Objects. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	int32 Id = INDEX_NONE;
+
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	TObjectPtr<UObject> Object;
+
+	/** The object's own class, which can differ from the class of the default object it sits in. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	TSubclassOf<UObject> ObjectClass;
+
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	FString OuterPath;
+
+	/** The Scene Graph parent of an entity; null for other objects. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	TObjectPtr<UBaseEntity> ParentEntity;
+
+	/** The object's immediate archetype. Null at the end of a chain, or when bNeedsLoad. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	TObjectPtr<UObject> Archetype;
+
+	/** Index of Archetype in Objects, or INDEX_NONE when a cap kept it out of the report. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	int32 ArchetypeId = INDEX_NONE;
+
+	/** True for a class default object itself, not for an object contained in one. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	bool bIsClassDefaultObject = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	bool bIsArchetypeObject = false;
+
+	/** The nearest class default object along the outer chain, the object itself included; null for a placed object. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	TObjectPtr<UObject> OwningClassDefaultObject;
+
+	/** The prefab that generated the owning default object's class; null for a native class or a placed object. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	TObjectPtr<UEntityPrefab> OwningPrefab;
+
+	/** The object's path relative to OwningClassDefaultObject; empty when it is that object or has none. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	FString PathWithinOwningClassDefaultObject;
+
+	/** The default object of the object's own class, which is not necessarily its archetype. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	TObjectPtr<UObject> ClassDefaultObject;
+
+	/** The prefab that generated the object's own class; null for a native class. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	TObjectPtr<UEntityPrefab> ClassPrefab;
+
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	FString OuterPackageName;
+
+	/** The package the object is saved in, which differs from OuterPackageName for an external package. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	FString StoragePackageName;
+
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	bool bInExternalPackage = false;
+
+	/** The storage package has unsaved changes, so live state can differ from what is on disk. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	bool bStoragePackageDirty = false;
+
+	/** The object still needs load or postload; its archetype, overrides and properties were not read. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	bool bNeedsLoad = false;
+
+	/** False means no override tracking, not that the object matches its archetype. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	bool bOverrideTrackingEnabled = false;
+
+	/** NoOverrides, HasOverrides, AllOverridden, SubObjectsHasOverrides, Added, NotOverridable, or NotInspected when bNeedsLoad. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	FString OverriddenState;
+
+	/** Whole-object operation: None, Modified, Replace, Add, Remove, SubObjectsShadowing, Externalized, or NotTracked. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	FString RootOverrideOperation;
+
+	/** Properties a creator changed on this object; ancestors of a change and serialization bookkeeping excluded. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	int32 NumOverriddenProperties = 0;
+
+	/** Those of NumOverriddenProperties on the local and global transform values of a transform component. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	int32 NumPlacementOverrides = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	bool bIsTransformComponent = false;
+
+	/** The recorded overrides, when requested. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	TArray<FSceneGraphOverrideEntry> Overrides;
+
+	/** Every reflected property value as text, inherited fields included, when requested. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	TArray<FSceneGraphPropertyValue> Properties;
+
+	/** Source chains in this report that pass through the object. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	int32 NumSourceChains = 0;
+
+	/** The first asset a reflected reference on the object points at, for asset wrappers; null otherwise. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	FSoftObjectPath ReferencedAsset;
+};
+
+/** One inspected object and the chain of archetypes it inherits from. */
+USTRUCT(BlueprintType)
+struct FSceneGraphArchetypeSource
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	TObjectPtr<UObject> Object;
+
+	/** The entity the object was found under, the object itself for an entity; null for an object under no entity. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	TObjectPtr<UBaseEntity> Entity;
+
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	ESceneGraphArchetypeSourceRole Role = ESceneGraphArchetypeSourceRole::Object;
+
+	/** Indices in Objects: the source first, then each successive archetype. Object inheritance, not the class hierarchy. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	TArray<int32> Chain;
+
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	ESceneGraphArchetypeChainEnd ChainEnd = ESceneGraphArchetypeChainEnd::NoArchetype;
+};
+
+/** The archetype graph of a set of objects: each source's chain, and every object the chains reach listed once. */
+USTRUCT(BlueprintType)
+struct FSceneGraphArchetypeReport
+{
+	GENERATED_BODY()
+
+	/** Objects the walk could not inspect, and chains that could not be followed. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	TArray<ESceneGraphCoverageGap> CoverageGaps;
+
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	TArray<FSceneGraphArchetypeSource> Sources;
+
+	/** The sources, the templates and the class default objects their chains reach, each once. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	TArray<FSceneGraphArchetypeObject> Objects;
+
+	/** Entities visited for sources; zero for a single object's chain. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	int32 NumEntitiesVisited = 0;
+
+	/** Sources whose ChainEnd is not NoArchetype. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	int32 NumIncompleteChains = 0;
+
+	/** True when MaxEntities, MaxObjects or MaxChainDepth left something out. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	bool bTruncated = false;
+};
+
+/** A package as the asset registry knows it, and whether it is loaded in the editor. */
+USTRUCT(BlueprintType)
+struct FSceneGraphPackingPackage
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	FString PackageName;
+
+	/** The package's size on disk per the asset registry, or -1 when the registry has none. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	int64 RegistryDiskSize = -1;
+
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	bool bLoaded = false;
+
+	/** The loaded package has unsaved changes, so the registry data can differ from live state. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	bool bDirty = false;
+};
+
+/** A prefab whose parent class chain, read from the asset registry, reaches the described prefab. */
+USTRUCT(BlueprintType)
+struct FSceneGraphDerivedPrefab
+{
+	GENERATED_BODY()
+
+	/** The asset's object path. Accepted wherever a prefab handle is, loading the asset then. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	FSoftObjectPath PrefabPath;
+
+	/** The prefab's immediate parent class. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	FSoftClassPath ParentClassPath;
+
+	/** One for a prefab deriving from the described prefab directly. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	int32 InheritanceDepth = 0;
+
+	/** The registry entry has no generated class tag, so the class path was taken to be the asset path plus _C. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	bool bGeneratedClassPathInferred = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	FSceneGraphPackingPackage Package;
+};
+
+/** A placed entity whose class is the described prefab's or derives from it. Override counts cover the root entity and its components. */
+USTRUCT(BlueprintType)
+struct FSceneGraphPackingPlacement
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	FSceneGraphEntityInfo Entity;
+
+	/** The entity's immediate archetype, not necessarily the class default object. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	TObjectPtr<UObject> Archetype;
+
+	/** The entity's class derives from the described prefab's class rather than being it. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	bool bDerivedClass = false;
+
+	/** An ancestor entity is itself a prefab instance root. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	bool bNestedInPrefab = false;
+
+	/** Properties a creator changed on the root entity and its components; ancestors of a change and bookkeeping excluded. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	int32 NumRootOverrides = 0;
+
+	/** Those of NumRootOverrides on the local and global transform values. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	int32 NumRootPlacementOverrides = 0;
+
+	/** Root entity or components whose whole-object operation is neither None nor Modified, which property counts miss. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	int32 NumRootWholeObjectOverrides = 0;
+
+	/** Root entity or components without usable override tracking, for which zero overrides proves nothing. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	int32 NumRootUntrackedObjects = 0;
+
+	/** The package the root entity is saved in. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	FSceneGraphPackingPackage Package;
+};
+
+/** What depends on a prefab: the prefabs deriving from it, the packages referencing it and referenced by it, and its loaded placements. */
+USTRUCT(BlueprintType)
+struct FSceneGraphPrefabPackingContext
+{
+	GENERATED_BODY()
+
+	/** The registry still scanning, prefab chains it could not follow, a refused reference query, or a stopped placement survey. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	TArray<ESceneGraphCoverageGap> CoverageGaps;
+
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	FSceneGraphPrefabInfo Prefab;
+
+	/** Public, EpicInternal or Private */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	FString AccessSpecifier;
+
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	FSceneGraphPackingPackage Package;
+
+	/** Prefabs deriving from this one, directly or through other prefabs, per the asset registry. Capped by MaxResults. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	TArray<FSceneGraphDerivedPrefab> DerivedPrefabs;
+
+	/** Before MaxResults. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	int32 NumDerivedPrefabs = 0;
+
+	/** Packages referencing the prefab's package on disk: maps, nesting prefabs or anything else. Capped by MaxResults. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	TArray<FSceneGraphPackingPackage> ReferencerPackages;
+
+	/** Before MaxResults. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	int32 NumReferencerPackages = 0;
+
+	/** Packages the prefab's package references on disk, not transitively. Capped by MaxResults. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	TArray<FSceneGraphPackingPackage> DependencyPackages;
+
+	/** Before MaxResults. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	int32 NumDependencyPackages = 0;
+
+	/** Entities placed in the loaded levels whose class is the prefab's or derives from it. Capped by MaxResults. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	TArray<FSceneGraphPackingPlacement> LoadedPlacements;
+
+	/** Before MaxResults. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	int32 NumLoadedPlacements = 0;
+
+	/** Registry prefab entries without a parent class tag, which the derived list cannot follow. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	int32 NumPrefabsMissingParentTags = 0;
+
+	/** Registry prefab entries whose generated class path had to be taken from the asset path. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	int32 NumInferredGeneratedClassPaths = 0;
 };

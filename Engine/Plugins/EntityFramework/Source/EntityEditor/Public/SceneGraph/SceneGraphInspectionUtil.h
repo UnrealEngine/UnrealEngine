@@ -27,32 +27,20 @@ namespace verse
 	class entity;
 }
 
-/** Helpers shared by the Scene Graph inspection tools: coverage bookkeeping, handle structs, guarded entity traversal and override description. */
+/** Helpers shared by the Scene Graph inspection tools: coverage gaps, handle structs, entity walks, override and archetype description. */
 namespace UE::SceneGraphInspection
 {
-	/** Status bookkeeping of the SceneGraphToolset results. Subsystem results append ESceneGraphCoverageGap values instead. */
-	ENTITYEDITOR_API void BeginCoverage(FSceneGraphCoverage& Coverage, FString Scope, TArray<FString> IncludedData);
-	ENTITYEDITOR_API void MarkIncomplete(FSceneGraphCoverage& Coverage, const FString& Reason);
-	ENTITYEDITOR_API void MarkUnavailable(FSceneGraphCoverage& Coverage, const TCHAR* Reason);
-	ENTITYEDITOR_API void IncludeOptionalData(FSceneGraphCoverage& Coverage, bool bProperties, bool bOverrides, bool bSubobjects);
-
 	/** Adds every gap of Other that Gaps does not list yet. */
-	ENTITYEDITOR_API void AppendCoverageGaps(TArray<ESceneGraphCoverageGap>& Gaps, const TArray<ESceneGraphCoverageGap>& Other);
+	void AppendCoverageGaps(TArray<ESceneGraphCoverageGap>& Gaps, const TArray<ESceneGraphCoverageGap>& Other);
 
 	/** The entity as the reflectable handle struct every tool hands back, with its friendly Verse name and class. */
-	ENTITYEDITOR_API FSceneGraphEntityInfo MakeEntityInfo(verse::entity* Entity);
+	FSceneGraphEntityInfo MakeEntityInfo(verse::entity* Entity);
 
 	/** The component as the reflectable handle struct every tool hands back, with its friendly Verse name and class. */
-	ENTITYEDITOR_API FSceneGraphEntityComponentInfo MakeComponentInfo(verse::component* Component);
+	FSceneGraphEntityComponentInfo MakeComponentInfo(verse::component* Component);
 
 	/** The prefab as the reflectable handle struct every tool hands back, with its classes and contents root. Needs a generated class. */
-	ENTITYEDITOR_API FSceneGraphPrefabInfo MakePrefabInfo(UEntityPrefab* Prefab);
-
-	/**
-	 * True on the game thread. Otherwise marks Coverage unavailable, raises an error and returns false, since every tool
-	 * reads live UObject and Scene Graph state and must not race the editor.
-	 */
-	ENTITYEDITOR_API bool RequireGameThread(FSceneGraphCoverage& Coverage, const TCHAR* InToolName);
+	FSceneGraphPrefabInfo MakePrefabInfo(UEntityPrefab* Prefab);
 
 	/** A scene graph root and the level it belongs to. The gather functions always set Level, it is null only when Root is a prefab default object. */
 	struct FLevelRoot
@@ -62,91 +50,94 @@ namespace UE::SceneGraphInspection
 	};
 
 	/** The package the root is saved in: the level's when there is one, otherwise the root entity's own. */
-	ENTITYEDITOR_API FString GetLevelPackageName(const FLevelRoot& LevelRoot);
+	FString GetLevelPackageName(const FLevelRoot& LevelRoot);
 
 	/** The scene graph root of every level of World that has one. Read-only: a level with no Scene Graph is skipped, not given a root. */
-	ENTITYEDITOR_API TArray<FLevelRoot> GatherLevelRoots(UWorld& World);
+	TArray<FLevelRoot> GatherLevelRoots(UWorld& World);
 
 	/** GatherLevelRoots over the level editor's world. Empty when no level is open. */
-	ENTITYEDITOR_API TArray<FLevelRoot> GatherEditorLevelRoots();
+	TArray<FLevelRoot> GatherEditorLevelRoots();
 
 	/** True with OutRoots filled when a level open for editing has a scene graph. Otherwise raises and returns false. */
-	ENTITYEDITOR_API bool RequireEditorLevelRoots(TArray<FLevelRoot>& OutRoots);
+	bool RequireEditorLevelRoots(TArray<FLevelRoot>& OutRoots);
 
 	/** True when Selected is a loaded, non-default entity whose ancestry reaches one of Roots; OutRoot then pairs that root's level with Selected. */
-	ENTITYEDITOR_API bool ResolveEditorSubtree(const TArray<FLevelRoot>& Roots, verse::entity* Selected, FLevelRoot& OutRoot);
+	bool ResolveEditorSubtree(const TArray<FLevelRoot>& Roots, verse::entity* Selected, FLevelRoot& OutRoot);
 
 	/** The prefab whose compilation generated Class, or null for a native class. */
-	ENTITYEDITOR_API UEntityPrefab* GetGeneratingPrefab(const UClass* Class);
+	UEntityPrefab* GetGeneratingPrefab(const UClass* Class);
 
 	/** InObject itself when it is a class default object, else the nearest outer that is one, else null. */
-	ENTITYEDITOR_API const UObject* FindOwningClassDefaultObject(const UObject* InObject);
-	ENTITYEDITOR_API UObject* FindOwningClassDefaultObject(UObject* InObject);
+	const UObject* FindOwningClassDefaultObject(const UObject* InObject);
+	UObject* FindOwningClassDefaultObject(UObject* InObject);
 
 	/** Depth-first visit of InRoot and its descendants. Invalid ownership stops the walk and is recorded in Gaps. */
-	ENTITYEDITOR_API void VisitEntitySubtree(verse::entity* InRoot, TArray<ESceneGraphCoverageGap>& Gaps, TFunctionRef<void(verse::entity*)> Visitor);
+	void VisitEntitySubtree(verse::entity* InRoot, TArray<ESceneGraphCoverageGap>& Gaps, TFunctionRef<void(verse::entity*)> Visitor);
 
 	/** Counts entities, components and prefab instance roots under InRoot. A selected world prefab root counts, an asset CDO does not. */
-	ENTITYEDITOR_API void CountSubtree(verse::entity* InRoot, int32& OutEntities, int32& OutComponents, int32& OutInstanceRoots,
+	void CountSubtree(verse::entity* InRoot, int32& OutEntities, int32& OutComponents, int32& OutInstanceRoots,
 		TSet<const UEntityPrefab*>* OutDistinctPrefabs, TArray<ESceneGraphCoverageGap>& Gaps);
 
 	/** Asset registry filter for every entity prefab asset, unsaved in-memory ones included. */
-	ENTITYEDITOR_API FARFilter MakePrefabFilter();
+	FARFilter MakePrefabFilter();
 
 	/** True for a prefab's generated class path, "<Package>.<Prefab>_C", never for a native class path. Needs no load. */
-	ENTITYEDITOR_API bool IsPrefabGeneratedClassPath(const FString& ClassPath);
+	bool IsPrefabGeneratedClassPath(const FString& ClassPath);
 
 	/**
 	 * Reads the parent class off the asset registry tag UBlueprint writes, so nothing has to load. The path is empty
 	 * when the tag is missing, and bOutDerivesFromPrefab tells a prefab's generated class from a native class.
 	 */
-	ENTITYEDITOR_API void ReadParentClassTag(const FAssetData& InAssetData, FString& OutParentClassPath, bool& bOutDerivesFromPrefab);
+	void ReadParentClassTag(const FAssetData& InAssetData, FString& OutParentClassPath, bool& bOutDerivesFromPrefab);
+
+	/** Generated class path from the registry entry, no load. Inferred from the asset path (bOutInferred set) when the tag is missing. */
+	void ReadGeneratedClassTag(const FAssetData& InAssetData, FString& OutClassPath, bool& bOutInferred);
 
 	/** The access specifier of the object's package as text: Public, EpicInternal or Private. Empty for a null object. */
-	ENTITYEDITOR_API FString GetAccessSpecifierString(const UObject* Object);
+	FString GetAccessSpecifierString(const UObject* Object);
 
 	/** The Verse path the prefab's class is reachable at, read from the asset registry. Empty without a registry entry. */
-	ENTITYEDITOR_API FString GetVersePathString(const UEntityPrefab* InPrefab);
+	FString GetVersePathString(const UEntityPrefab* InPrefab);
 
 	/** Base prefabs of InPrefab, nearest first, stopping at the first native class. OutChainSet holds the same prefabs for membership tests. */
-	ENTITYEDITOR_API void BuildParentChain(const UEntityPrefab* InPrefab, FSceneGraphPrefabParentChain& OutChain, TSet<const UEntityPrefab*>& OutChainSet);
+	void BuildParentChain(const UEntityPrefab* InPrefab, FSceneGraphPrefabParentChain& OutChain, TSet<const UEntityPrefab*>& OutChainSet);
 
 	/** The operation's name as the override system spells it, "Unknown" for a value added since. */
-	ENTITYEDITOR_API const TCHAR* OverriddenOperationToString(EOverriddenPropertyOperation Operation);
+	const TCHAR* OverriddenOperationToString(EOverriddenPropertyOperation Operation);
 
 	/** The reported operation for a recorded one. Unset for None, which no entry lists, and for a value added since. */
-	ENTITYEDITOR_API TOptional<ESceneGraphOverrideOperation> ToSceneGraphOverrideOperation(EOverriddenPropertyOperation Operation);
+	TOptional<ESceneGraphOverrideOperation> ToSceneGraphOverrideOperation(EOverriddenPropertyOperation Operation);
 
 	/** The operation recorded on the object as a whole, or NotTracked when the object has no usable override tracking. */
-	ENTITYEDITOR_API FString GetRootOverrideOperation(const UObject* Object);
+	FString GetRootOverrideOperation(const UObject* Object);
 
 	/** True for SubObjectsShadowing and Externalized, which record how an override was serialized rather than a change a creator made. */
-	ENTITYEDITOR_API bool IsSerializationBookkeeping(ESceneGraphOverrideOperation Operation);
+	bool IsSerializationBookkeeping(ESceneGraphOverrideOperation Operation);
 
 	/** Entries that name a property a creator changed: not the ancestors recorded on the way down to one, and not serialization bookkeeping. */
-	ENTITYEDITOR_API int32 CountLeafOverrides(const TArray<FSceneGraphOverrideEntry>& InEntries);
+	int32 CountLeafOverrides(const TArray<FSceneGraphOverrideEntry>& InEntries);
 
 	/** Fills DisplayName and the TopLevel* fields from Property, for a producer that already holds the reflected property. */
-	ENTITYEDITOR_API void SetTopLevelProperty(FSceneGraphOverrideEntry& Entry, const FProperty& Property);
+	void SetTopLevelProperty(FSceneGraphOverrideEntry& Entry, const FProperty& Property);
 
 	/** The object's recorded overrides, minus removed container elements and anything below an always-overridden property. */
-	ENTITYEDITOR_API void DescribeOverrides(UObject* InObject, FString& OutState, TArray<FSceneGraphOverrideEntry>& OutEntries);
+	void DescribeOverrides(UObject* InObject, FString& OutState, TArray<FSceneGraphOverrideEntry>& OutEntries);
 
 	/** Read access of the Verse field that owns InObject, whether InObject declares that field, and the access resolved at the declaration. */
-	ENTITYEDITOR_API void DescribeFieldAccess(const UObject* InObject, FSceneGraphVerseAccess& OutAccess, bool& bOutDeclaredHere,
+	void DescribeFieldAccess(const UObject* InObject, FSceneGraphVerseAccess& OutAccess, bool& bOutDeclaredHere,
 		FSceneGraphFieldAccessInfo& OutInfo);
 
 	/** Every non-transient property the object's class declares below InBase, as export text with its override state. */
-	ENTITYEDITOR_API void DescribeProperties(const UObject* InObject, const UClass* InBase, TArray<FSceneGraphPropertyValue>& OutProperties);
+	void DescribeProperties(const UObject* InObject, const UClass* InBase, TArray<FSceneGraphPropertyValue>& OutProperties);
 
 	/** The first asset a reflected object or soft reference on InObject points at, or empty. */
-	ENTITYEDITOR_API FString DescribeReferencedAsset(const UObject* InObject);
+	FString DescribeReferencedAsset(const UObject* InObject);
 
 	/** Fills the Verse metadata block of OutDescription from the prefab's asset registry entry, marking coverage when it cannot. */
-	ENTITYEDITOR_API void ReadPrefabVerseData(const UEntityPrefab* InPrefab, const FAssetData& AssetData, FSceneGraphPrefabDescription& OutDescription);
+	void ReadPrefabVerseData(const UEntityPrefab* InPrefab, const FAssetData& AssetData, FSceneGraphPrefabDescription& OutDescription);
 
 	/** Appends access and exposure findings to OutDescription from its Verse metadata, package and returned entities. */
-	ENTITYEDITOR_API void LintPrefabDescription(const UEntityPrefab* InPrefab, FSceneGraphPrefabDescription& OutDescription);
+	void LintPrefabDescription(const UEntityPrefab* InPrefab, FSceneGraphPrefabDescription& OutDescription);
 
 	/** What a tree walk returns per entity, and how far it goes. */
 	struct FWalkOptions
@@ -189,7 +180,7 @@ namespace UE::SceneGraphInspection
 
 		TMap<FString, FClassTally> ClassTallies;
 
-		ENTITYEDITOR_API void TallyObject(const UObject* InObject, const FString& InReferencedAsset);
+		void TallyObject(const UObject* InObject, const FString& InReferencedAsset);
 	};
 
 	/**
@@ -200,9 +191,46 @@ namespace UE::SceneGraphInspection
 	 * @param ChainSet The prefab's base prefabs, for telling inherited entities apart from nested instances. Empty for a world walk.
 	 * @param HomePackage The package entities are expected to live in; anything elsewhere is reported as external.
 	 */
-	ENTITYEDITOR_API void WalkEntityTree(verse::entity* RootEntity, const UEntityPrefab* Prefab, const TSet<const UEntityPrefab*>& ChainSet,
+	void WalkEntityTree(verse::entity* RootEntity, const UEntityPrefab* Prefab, const TSet<const UEntityPrefab*>& ChainSet,
 		const UPackage* HomePackage, const FWalkOptions& Options, TArray<FSceneGraphEntityDescription>& OutEntities, FWalkCounters& Counters);
 
 	/** Flattens the tallies into the reported array, most numerous first so the head of the list is the cost. */
-	ENTITYEDITOR_API void EmitClassCounts(const FWalkCounters& Counters, TArray<FSceneGraphClassCount>& OutCounts, int32& OutTotal);
+	void EmitClassCounts(const FWalkCounters& Counters, TArray<FSceneGraphClassCount>& OutCounts, int32& OutTotal);
+
+	/** Leaf overrides on the local and global transform values of a transform component; zero for any other object. */
+	int32 CountPlacementOverrides(const UObject* Object, const TArray<FSceneGraphOverrideEntry>& Overrides);
+
+	/**
+	 * Builds an archetype report one source at a time: AddSource follows the object's archetype chain, recording every
+	 * object once, and Finish links each record to its archetype's record. Caps and flags are the tool parameters.
+	 */
+	struct FArchetypeGraphBuilder
+	{
+		FSceneGraphArchetypeReport& Report;
+		int32 MaxObjects;
+		int32 MaxChainDepth;
+		bool bIncludeOverrides;
+		bool bIncludeProperties;
+		TMap<UObject*, int32> ObjectIds;
+
+		/** Each record's archetype by record id, read once so a chain is followed through this snapshot rather than the live objects. */
+		TArray<UObject*> Archetypes;
+		TSet<UObject*> SourceObjects;
+		bool bObjectLimitReached = false;
+
+		/** The record id of Object, adding its record when new; INDEX_NONE once MaxObjects is reached. */
+		int32 Intern(UObject* Object);
+
+		/** Adds Object as a source with its chain. Entity is the entity it was found under, null outside any entity. */
+		void AddSource(UObject* Object, UBaseEntity* Entity, ESceneGraphArchetypeSourceRole Role);
+
+		void Finish();
+	};
+
+	/**
+	 * Appends to Report the archetype graph of the entities under Roots, depth-first, with their components and owned
+	 * subobjects when asked. A zero MaxEntities or MaxObjects adds nothing and sets bTruncated when there was something.
+	 */
+	void BuildArchetypeGraph(const TArray<verse::entity*>& Roots, FSceneGraphArchetypeReport& Report, int32 MaxEntities, int32 MaxObjects,
+		int32 MaxChainDepth, bool bIncludeComponents, bool bIncludeSubobjects, bool bIncludeOverrides, bool bIncludeProperties);
 }

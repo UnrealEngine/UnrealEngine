@@ -32,6 +32,7 @@
 #include "Templates/SubclassOf.h"
 #include "TransformEntityComponent.h"
 #include "UObject/NameTypes.h"
+#include "UObject/OverridableManager.h"
 #include "UObject/OverriddenPropertySet.h"
 #include "UObject/Package.h"
 #include "UObject/SoftObjectPath.h"
@@ -483,6 +484,69 @@ namespace UE::SceneGraphEditorSubsystem::Private
 			return nullptr;
 		}
 		return Entity;
+	}
+
+	// The nearest ancestor that is a prefab instance root, or null. Guarded like the other ancestor walks: a looping or
+	// invalid parent chain ends the search.
+	static const verse::entity* FindEnclosingInstanceRoot(const verse::entity* Entity)
+	{
+		TSet<const verse::entity*> Seen;
+		for (const verse::entity* Ancestor = Entity->GetParentNative(); IsValid(Ancestor) && !Seen.Contains(Ancestor); Ancestor = Ancestor->GetParentNative())
+		{
+			Seen.Add(Ancestor);
+			if (UE::SceneGraphInspection::GetGeneratingPrefab(Ancestor->GetClass()) != nullptr)
+			{
+				return Ancestor;
+			}
+		}
+		return nullptr;
+	}
+
+	// True when the cap can hold a chain's own source. Raises otherwise.
+	static bool ValidateMaxChainDepth(int32 MaxChainDepth)
+	{
+		if (MaxChainDepth < 1)
+		{
+			UKismetSystemLibrary::RaiseScriptError(TEXT("MaxChainDepth must be positive: it counts the object itself."));
+			return false;
+		}
+		return true;
+	}
+
+	static FSceneGraphPackingPackage DescribePackingPackage(IAssetRegistry& Registry, FName PackageName)
+	{
+		FSceneGraphPackingPackage Result;
+		Result.PackageName = PackageName.ToString();
+		FAssetPackageData Data;
+		if (Registry.TryGetAssetPackageData(PackageName, Data) == UE::AssetRegistry::EExists::Exists)
+		{
+			Result.RegistryDiskSize = Data.DiskSize;
+		}
+		const UPackage* Package = FindPackage(nullptr, *Result.PackageName);
+		Result.bLoaded = Package != nullptr;
+		Result.bDirty = Package && Package->IsDirty();
+		return Result;
+	}
+
+	// Adds one object of a placement's root, the entity or one of its components, to the placement's override counts.
+	static void CountRootOverrides(FSceneGraphPackingPlacement& Placement, UObject* Object)
+	{
+		FOverridableManager* Manager = FOverridableManager::TryGet();
+		if (!IsValid(Object) || Object->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad) || !Manager || !Manager->IsEnabled(Object))
+		{
+			++Placement.NumRootUntrackedObjects;
+			return;
+		}
+		FString State;
+		TArray<FSceneGraphOverrideEntry> Overrides;
+		UE::SceneGraphInspection::DescribeOverrides(Object, State, Overrides);
+		Placement.NumRootOverrides += UE::SceneGraphInspection::CountLeafOverrides(Overrides);
+		Placement.NumRootPlacementOverrides += UE::SceneGraphInspection::CountPlacementOverrides(Object, Overrides);
+		if (const FOverriddenPropertySet* Set = Manager->GetOverriddenProperties(Object))
+		{
+			const EOverriddenPropertyOperation Operation = Set->GetRootOverriddenPropertyNode().GetOperation();
+			Placement.NumRootWholeObjectOverrides += Operation != EOverriddenPropertyOperation::None && Operation != EOverriddenPropertyOperation::Modified ? 1 : 0;
+		}
 	}
 
 	// Returns the class a new prefab derives from, or null (raised). An omitted class means the plain entity base.
@@ -1662,6 +1726,241 @@ FSceneGraphOverrideList USceneGraphEditorSubsystem::GetPrefabOverrides(UBaseEnti
 	}
 	MarkIntermediateOverrides(Out.Overrides, EntryProperties);
 	return Out;
+}
+
+FSceneGraphArchetypeReport USceneGraphEditorSubsystem::DescribeArchetypeChain(UObject* Object, int32 MaxChainDepth, bool bIncludeOverrides,
+	bool bIncludeProperties) const
+{
+	using namespace UE::SceneGraphEditorSubsystem::Private;
+	using namespace UE::SceneGraphInspection;
+
+	FSceneGraphArchetypeReport Report;
+	if (!Object)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("No object was provided."));
+		return Report;
+	}
+	if (!IsValid(Object))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Object '%s' is pending deletion or otherwise invalid."), *Object->GetPathName()));
+		return Report;
+	}
+	if (!ValidateMaxChainDepth(MaxChainDepth))
+	{
+		return Report;
+	}
+
+	verse::entity* Entity = Cast<verse::entity>(Object);
+	ESceneGraphArchetypeSourceRole Role = ESceneGraphArchetypeSourceRole::Entity;
+	if (!Entity)
+	{
+		Entity = Object->GetTypedOuter<verse::entity>();
+		if (Object->IsA<verse::component>())
+		{
+			Role = ESceneGraphArchetypeSourceRole::Component;
+		}
+		else
+		{
+			Role = Entity ? ESceneGraphArchetypeSourceRole::Subobject : ESceneGraphArchetypeSourceRole::Object;
+		}
+	}
+
+	FArchetypeGraphBuilder Builder{ Report, MaxChainDepth, MaxChainDepth, bIncludeOverrides, bIncludeProperties };
+	Builder.AddSource(Object, Entity, Role);
+	Builder.Finish();
+	return Report;
+}
+
+FSceneGraphArchetypeReport USceneGraphEditorSubsystem::DescribeArchetypeGraph(UBaseEntity* RootEntity, int32 MaxEntities, int32 MaxObjects,
+	int32 MaxChainDepth, bool bIncludeComponents, bool bIncludeSubobjects, bool bIncludeOverrides, bool bIncludeProperties) const
+{
+	using namespace UE::SceneGraphEditorSubsystem::Private;
+	using namespace UE::SceneGraphInspection;
+
+	FSceneGraphArchetypeReport Report;
+	if (!ValidateMaxChainDepth(MaxChainDepth))
+	{
+		return Report;
+	}
+
+	TArray<verse::entity*> Roots;
+	if (RootEntity == nullptr)
+	{
+		TArray<FLevelRoot> LevelRoots;
+		if (!RequireEditorLevelRoots(LevelRoots))
+		{
+			return Report;
+		}
+		for (const FLevelRoot& LevelRoot : LevelRoots)
+		{
+			Roots.Add(LevelRoot.Root);
+		}
+	}
+	else
+	{
+		verse::entity* Selected = ResolveEntity(RootEntity);
+		if (Selected == nullptr)
+		{
+			return Report;
+		}
+		FLevelRoot SelectedRoot;
+		if (!IsVersePrefabTemplate(Selected) && !ResolveEditorSubtree(GatherEditorLevelRoots(), Selected, SelectedRoot))
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("'%s' is neither placed in a loaded level nor part of a prefab's contents."), *Selected->GetPathName()));
+			return Report;
+		}
+		Roots.Add(Selected);
+	}
+
+	BuildArchetypeGraph(Roots, Report, MaxEntities, MaxObjects, MaxChainDepth, bIncludeComponents, bIncludeSubobjects, bIncludeOverrides, bIncludeProperties);
+	return Report;
+}
+
+FSceneGraphPrefabPackingContext USceneGraphEditorSubsystem::DescribePrefabPackingContext(UEntityPrefab* Prefab, int32 MaxResults) const
+{
+	using namespace UE::SceneGraphEditorSubsystem::Private;
+	using namespace UE::SceneGraphInspection;
+
+	FSceneGraphPrefabPackingContext Context;
+	UEntityPrefab* Resolved = ResolvePrefab(Prefab);
+	if (!Resolved)
+	{
+		return Context;
+	}
+	IAssetRegistry& Registry = IAssetRegistry::GetChecked();
+	const FName PrefabPackageName = Resolved->GetPackage()->GetFName();
+	const UClass* GeneratedClass = Resolved->GeneratedClass;
+	Context.Prefab = MakePrefabInfo(Resolved);
+	Context.AccessSpecifier = GetAccessSpecifierString(Resolved);
+	Context.Package = DescribePackingPackage(Registry, PrefabPackageName);
+	if (Registry.IsLoadingAssets())
+	{
+		Context.CoverageGaps.AddUnique(ESceneGraphCoverageGap::AssetRegistryLoading);
+	}
+
+	// Derived prefabs: every prefab asset's parent class tag, followed up until it reaches this prefab's class or leaves the registry.
+	const FString GeneratedClassPath = GeneratedClass->GetPathName();
+	TArray<FAssetData> Assets;
+	Registry.GetAssets(MakePrefabFilter(), Assets);
+	Assets.Sort([](const FAssetData& A, const FAssetData& B) { return A.GetObjectPathString() < B.GetObjectPathString(); });
+	TArray<FString> Parents;
+	TArray<bool> Inferred;
+	TMap<FString, int32> ClassToAsset;
+	for (const FAssetData& Asset : Assets)
+	{
+		FString Parent;
+		bool bDerivesFromPrefab = false;
+		ReadParentClassTag(Asset, Parent, bDerivesFromPrefab);
+		Context.NumPrefabsMissingParentTags += Parent.IsEmpty() ? 1 : 0;
+		Parents.Add(Parent);
+		FString ClassPath;
+		bool bInferred = false;
+		ReadGeneratedClassTag(Asset, ClassPath, bInferred);
+		Inferred.Add(bInferred);
+		Context.NumInferredGeneratedClassPaths += bInferred ? 1 : 0;
+		ClassToAsset.Add(ClassPath, Parents.Num() - 1);
+	}
+	if (Context.NumPrefabsMissingParentTags > 0)
+	{
+		Context.CoverageGaps.AddUnique(ESceneGraphCoverageGap::MissingParentMetadata);
+	}
+	for (int32 Index = 0; Index < Assets.Num(); ++Index)
+	{
+		FString Parent = Parents[Index];
+		TSet<FString> Seen;
+		int32 Depth = 1;
+		while (!Parent.IsEmpty())
+		{
+			if (Seen.Contains(Parent))
+			{
+				Context.CoverageGaps.AddUnique(ESceneGraphCoverageGap::ParentClassCycle);
+				break;
+			}
+			if (Parent == GeneratedClassPath)
+			{
+				++Context.NumDerivedPrefabs;
+				if (MaxResults < 0 || Context.DerivedPrefabs.Num() < MaxResults)
+				{
+					FSceneGraphDerivedPrefab& Derived = Context.DerivedPrefabs.AddDefaulted_GetRef();
+					Derived.PrefabPath = Assets[Index].GetSoftObjectPath();
+					Derived.ParentClassPath = FSoftClassPath(Parents[Index]);
+					Derived.InheritanceDepth = Depth;
+					Derived.bGeneratedClassPathInferred = Inferred[Index];
+					Derived.Package = DescribePackingPackage(Registry, Assets[Index].PackageName);
+				}
+				break;
+			}
+			Seen.Add(Parent);
+			const int32* ParentIndex = ClassToAsset.Find(Parent);
+			if (!ParentIndex)
+			{
+				// A native parent, /Script/ or a Verse VNI class, ends a healthy chain; a prefab class the registry does not list does not.
+				if (IsPrefabGeneratedClassPath(Parent))
+				{
+					Context.CoverageGaps.AddUnique(ESceneGraphCoverageGap::ParentClassUnresolved);
+				}
+				break;
+			}
+			Parent = Parents[*ParentIndex];
+			++Depth;
+		}
+	}
+
+	TArray<FName> Referencers;
+	TArray<FName> Dependencies;
+	const bool bReferencersKnown = Registry.GetReferencers(PrefabPackageName, Referencers);
+	const bool bDependenciesKnown = Registry.GetDependencies(PrefabPackageName, Dependencies);
+	if (!bReferencersKnown || !bDependenciesKnown)
+	{
+		Context.CoverageGaps.AddUnique(ESceneGraphCoverageGap::PackageReferencesUnavailable);
+	}
+	auto DescribePackages = [&Registry, MaxResults](TArray<FName>& Packages, TArray<FSceneGraphPackingPackage>& Output, int32& OutCount)
+	{
+		Packages.Sort(FNameLexicalLess());
+		OutCount = Packages.Num();
+		for (const FName Package : Packages)
+		{
+			if (MaxResults >= 0 && Output.Num() >= MaxResults)
+			{
+				break;
+			}
+			Output.Add(DescribePackingPackage(Registry, Package));
+		}
+	};
+	DescribePackages(Referencers, Context.ReferencerPackages, Context.NumReferencerPackages);
+	DescribePackages(Dependencies, Context.DependencyPackages, Context.NumDependencyPackages);
+
+	TArray<TNonNullPtr<verse::component>> Components;
+	for (const FLevelRoot& LevelRoot : GatherEditorLevelRoots())
+	{
+		VisitEntitySubtree(LevelRoot.Root, Context.CoverageGaps, [&Context, &Registry, &Components, GeneratedClass, MaxResults](verse::entity* Entity)
+		{
+			if (!Entity->IsA(GeneratedClass))
+			{
+				return;
+			}
+			++Context.NumLoadedPlacements;
+			if (MaxResults >= 0 && Context.LoadedPlacements.Num() >= MaxResults)
+			{
+				return;
+			}
+			FSceneGraphPackingPlacement& Placement = Context.LoadedPlacements.AddDefaulted_GetRef();
+			Placement.Entity = MakeEntityInfo(Entity);
+			Placement.Archetype = Entity->GetArchetype();
+			Placement.bDerivedClass = Entity->GetClass() != GeneratedClass;
+			Placement.bNestedInPrefab = FindEnclosingInstanceRoot(Entity) != nullptr;
+			Placement.Package = DescribePackingPackage(Registry, Entity->GetPackage()->GetFName());
+			CountRootOverrides(Placement, Entity);
+			Components.Reset();
+			Entity->GetComponents(Components);
+			for (const TNonNullPtr<verse::component>& Component : Components)
+			{
+				CountRootOverrides(Placement, Component);
+			}
+		});
+	}
+	return Context;
 }
 
 #undef LOCTEXT_NAMESPACE
