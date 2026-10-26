@@ -492,8 +492,10 @@ void UBooleanModifier::RefreshToolPreviewMesh(const FDynamicMesh3& MeshInstanceD
 	{
 		if (!ToolPreviewComponent)
 		{
-			ToolPreviewComponent = NewObject<UDynamicMeshComponent>(this, NAME_None, RF_Transient);
+			ToolPreviewComponent = NewObject<UDynamicMeshComponent>(this,
+				MakeUniqueObjectName(this, UDynamicMeshComponent::StaticClass(), TEXT("BooleanToolPreview")), RF_Transient);
 			ToolPreviewComponent->SetIsVisualizationComponent(true);
+			ToolPreviewComponent->bDisableCollision = true;
 			ToolPreviewComponent->SetupAttachment(this);
 			ToolPreviewComponent->RegisterComponent();
 		}
