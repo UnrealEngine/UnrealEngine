@@ -5,7 +5,10 @@
 #include "CoreGlobals.h"
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/PlatformTime.h"
+#include "Math/UnrealMathUtility.h"
 #include "Misc/CoreDelegates.h"
+#include "Misc/CoreMisc.h"
+#include "Misc/SlowTask.h"
 #include "Templates/UnrealTemplate.h"
 
 #if PLATFORM_WINDOWS
@@ -18,8 +21,11 @@
 
 namespace UE::ModelContextProtocol::Private
 {
-	/** How often the timer services the server while a native dialog is open. */
-	static constexpr double NativeDialogTimerIntervalSeconds = 0.1;
+	/** How often the server is serviced while a native dialog or a slow task blocks the core ticker. */
+	static constexpr double BlockedServiceIntervalSeconds = 0.1;
+
+	/** Caps the delta time of one slow-task service, as FSlateApplication::TickTime's MaxQuantumBeforeClamp does for modal-loop ticks, so a gap since the previous service adds at most one quantum to connection idle time. */
+	static constexpr double MaxSlowTaskServiceDeltaSeconds = 1.0 / 8.0;
 
 #if PLATFORM_WINDOWS
 	/** A Win32 thread timer, which the dialog's modal loop dispatches as WM_TIMER on the game thread. */
@@ -192,6 +198,7 @@ FModelContextProtocolModalDialogPump::FModelContextProtocolModalDialogPump(TFunc
 	}
 
 	PreModalHandle = FCoreDelegates::PreModal.AddRaw(this, &FModelContextProtocolModalDialogPump::HandlePreModal);
+	SlowTaskProgressHandle = FSlowTask::OnProgress().AddRaw(this, &FModelContextProtocolModalDialogPump::HandleSlowTaskProgress);
 	PostModalHandle = FCoreDelegates::PostModal.AddRaw(this, &FModelContextProtocolModalDialogPump::HandlePostModal);
 }
 
@@ -205,6 +212,7 @@ FModelContextProtocolModalDialogPump::~FModelContextProtocolModalDialogPump()
 	}
 
 	FCoreDelegates::PreModal.Remove(PreModalHandle);
+	FSlowTask::OnProgress().Remove(SlowTaskProgressHandle);
 	FCoreDelegates::PostModal.Remove(PostModalHandle);
 
 	StopNativeDialogTimer();
@@ -218,6 +226,22 @@ bool FModelContextProtocolModalDialogPump::IsNativeDialogTimerActive() const
 void FModelContextProtocolModalDialogPump::HandleSlateModalLoopTick(float DeltaTime)
 {
 	Service(DeltaTime);
+}
+
+void FModelContextProtocolModalDialogPump::HandleSlowTaskProgress()
+{
+	if (GIsEditor && !IsRunningCommandlet())
+	{
+		const double CurrentTime = FPlatformTime::Seconds();
+		const double ElapsedSeconds = CurrentTime - LastSlowTaskServiceTime;
+		if (ElapsedSeconds < UE::ModelContextProtocol::Private::BlockedServiceIntervalSeconds)
+		{
+			return;
+		}
+
+		LastSlowTaskServiceTime = CurrentTime;
+		Service(static_cast<float>(FMath::Min(ElapsedSeconds, UE::ModelContextProtocol::Private::MaxSlowTaskServiceDeltaSeconds)));
+	}
 }
 
 void FModelContextProtocolModalDialogPump::HandlePreModal()
@@ -253,7 +277,7 @@ void FModelContextProtocolModalDialogPump::StartNativeDialogTimer()
 	LastNativeDialogServiceTime = FPlatformTime::Seconds();
 
 	// No engine timer fires inside a native dialog, so use a platform timer.
-	NativeDialogTimer->Start(UE::ModelContextProtocol::Private::NativeDialogTimerIntervalSeconds);
+	NativeDialogTimer->Start(UE::ModelContextProtocol::Private::BlockedServiceIntervalSeconds);
 }
 
 void FModelContextProtocolModalDialogPump::StopNativeDialogTimer()

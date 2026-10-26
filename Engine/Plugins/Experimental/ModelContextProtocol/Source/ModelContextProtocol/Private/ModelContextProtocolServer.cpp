@@ -15,6 +15,8 @@
 #include "Containers/StringView.h"
 #include "CoreGlobals.h"
 #include "Dom/JsonObject.h"
+#include "Misc/CoreMisc.h"
+#include "Misc/SlowTask.h"
 #include "Misc/EngineVersion.h"
 #include "Misc/ScopeExit.h"
 #include "HttpServerModule.h"
@@ -34,6 +36,12 @@
 namespace UE::ModelContextProtocol::Private
 {
 	static int32 NumUnfinishedToolInvocations = 0;
+
+	// Slow tasks outside the interactive editor (commandlets, -game) never service the transport, so they need no refusal.
+	static bool IsInInteractiveEditorSlowTask()
+	{
+		return GIsEditor && !IsRunningCommandlet() && FSlowTask::IsInSlowTask();
+	}
 
 	// Tool registration can change while an invocation still owns UObject references.
 	class FToolInvocation : public FGCObject
@@ -92,8 +100,8 @@ namespace UE::ModelContextProtocol::Private
 	}
 
 	/**
-	 * Post-initialize methods served while a modal dialog is open. The rest run tool or resource-provider code, so they are refused with a retryable error.
-	 * ping and initialize are routed before this check and always served, so a client with a stale session can reinitialize during a modal.
+	 * Post-initialize methods served while a modal dialog or slow task blocks execution. The rest run tool or resource-provider code, so they are refused with a retryable error.
+	 * ping and initialize are routed before this check and always served, so a client with a stale session can reinitialize while execution is blocked.
 	 */
 	bool IsServedDuringModalLoop(const FString& Method)
 	{
@@ -200,13 +208,16 @@ namespace UE::ModelContextProtocol::Private
 		return true;
 	}
 
-	void CompleteWithModalDialogRejection(const FHttpResultCallback& OnComplete, const TSharedPtr<FJsonValue>& RequestId)
+	// A slow task can also hold a modal; the slow task takes precedence because it is what the client waits on.
+	void CompleteWithExecutionBlockedRejection(const FHttpResultCallback& OnComplete, const TSharedPtr<FJsonValue>& RequestId, bool bSlowTaskInProgress)
 	{
-		const FString ErrorMessage = TEXT("An editor modal dialog is open; retry when it closes.");
+		const FString ErrorMessage = bSlowTaskInProgress
+			? TEXT("The editor is running a slow task; retry when it finishes.")
+			: TEXT("An editor modal dialog is open; retry when it closes.");
 		UE_LOGF(LogModelContextProtocol, Verbose, "%ls", *ErrorMessage);
 
 		const TSharedRef<FJsonObject> ErrorData = MakeShared<FJsonObject>();
-		ErrorData->SetStringField(TEXT("reason"), TEXT("modalDialogOpen"));
+		ErrorData->SetStringField(TEXT("reason"), bSlowTaskInProgress ? TEXT("slowTaskInProgress") : TEXT("modalDialogOpen"));
 		OnComplete(CreateJsonRpcErrorResponse(RequestId, static_cast<int32>(EJsonRpcErrorCode::InternalError), ErrorMessage, EHttpServerResponseCodes::BadRequest, ErrorData));
 	}
 
@@ -384,6 +395,11 @@ namespace UE::ModelContextProtocol
 	}
 }
 #endif
+
+bool FModelContextProtocolServer::IsExecutionBlockedByModalOrSlowTask()
+{
+	return bIsTickingDuringModalLoop || UE::ModelContextProtocol::Private::IsInInteractiveEditorSlowTask();
+}
 
 FModelContextProtocolServer::~FModelContextProtocolServer()
 {
@@ -908,10 +924,10 @@ bool FModelContextProtocolServer::ProcessJsonRpcCall(const FHttpServerRequest& R
 		}
 	}
 
-	// Run this check after session validation so a stale session gets 404 and can reinitialize during a modal loop.
-	if (bIsTickingDuringModalLoop && !UE::ModelContextProtocol::Private::IsServedDuringModalLoop(Method))
+	// Run this check after session validation so a stale session gets 404 and can reinitialize during a modal or slow task.
+	if (IsExecutionBlockedByModalOrSlowTask() && !UE::ModelContextProtocol::Private::IsServedDuringModalLoop(Method))
 	{
-		UE::ModelContextProtocol::Private::CompleteWithModalDialogRejection(OnComplete, RequestId);
+		UE::ModelContextProtocol::Private::CompleteWithExecutionBlockedRejection(OnComplete, RequestId, UE::ModelContextProtocol::Private::IsInInteractiveEditorSlowTask());
 		return true;
 	}
 
@@ -1069,7 +1085,7 @@ bool FModelContextProtocolServer::ProcessNotificationCancelledJsonRpcCall(const 
 	FModelContextProtocolToolRequestId ToolRequestId(CancelId.ToSharedRef());
 
 	// A request that already finished is a no-op, not an error, per MCP spec; only the notification is acked.
-	CancelActiveRequest(Session->RequestState, ToolRequestId, Session->ID, /*bWriteCancelledResponse*/false, bIsTickingDuringModalLoop ? &DeferredToolCancellations : nullptr);
+	CancelActiveRequest(Session->RequestState, ToolRequestId, Session->ID, /*bWriteCancelledResponse*/false, IsExecutionBlockedByModalOrSlowTask() ? &DeferredToolCancellations : nullptr);
 
 	// Accept notification
 	UE::ModelContextProtocol::Private::CompleteWithResponseCode(OnComplete, EHttpServerResponseCodes::Accepted);
@@ -1372,7 +1388,7 @@ bool FModelContextProtocolServer::ProcessToolCallJsonRpcCall(const FHttpServerRe
 	check(StartingContext && StartingContext->InvocationSerial == InvocationSerial);
 	StartingContext->Tool = Tool;
 
-	checkf(!bIsTickingDuringModalLoop, TEXT("Tool code must not run inside a modal loop; ProcessJsonRpcCall refuses tools/call there."));
+	checkf(!IsExecutionBlockedByModalOrSlowTask(), TEXT("Tool code must not run inside a modal or slow-task scope; ProcessJsonRpcCall refuses tools/call there."));
 	Tool->RunAsync(InvocationRequestId, ToolArguments, SelectedVersion, [HandleToolResult = MoveTemp(HandleToolResult)](const FModelContextProtocolToolResult& Result)
 	{
 		if (IsInGameThread())
@@ -1540,7 +1556,7 @@ void FModelContextProtocolServer::SweepDisconnectedRequests()
 	}
 
 	const TWeakPtr<bool> WeakServerLifetimeToken = ServerLifetimeToken;
-	TArray<FDeferredToolCancellation>* CancellationQueue = bIsTickingDuringModalLoop ? &DeferredToolCancellations : nullptr;
+	TArray<FDeferredToolCancellation>* CancellationQueue = IsExecutionBlockedByModalOrSlowTask() ? &DeferredToolCancellations : nullptr;
 	for (const FDisconnectedRequest& Entry : Disconnected)
 	{
 		FModelContextProtocolRequestState& State = Entry.Session.IsValid() ? Entry.Session->RequestState : RequestState;
@@ -1604,8 +1620,8 @@ void FModelContextProtocolServer::Tick(float DeltaTime)
 	}
 
 	const TWeakPtr<bool> WeakServerLifetimeToken = ServerLifetimeToken;
-	// CancelAsync is tool code, which must not run inside a modal loop because tools may assume an ordinary engine tick, so the queue waits for the next ordinary Tick or Stop.
-	if (!bIsTickingDuringModalLoop)
+	// CancelAsync is tool code, which must not run inside a modal loop because tools may assume an ordinary engine tick, so the queue waits for the next ordinary Tick outside a modal or slow task, or Stop.
+	if (!IsExecutionBlockedByModalOrSlowTask())
 	{
 		DrainDeferredToolCancellations(MoveTemp(DeferredToolCancellations));
 		// A tool's CancelAsync can re-enter and destroy this server.
@@ -1726,7 +1742,7 @@ bool FModelContextProtocolServer::ProcessDeleteRequest(const FHttpServerRequest&
 
 		if (Session.IsValid())
 		{
-			CancelActiveRequests(*Session, bIsTickingDuringModalLoop ? &DeferredToolCancellations : nullptr);
+			CancelActiveRequests(*Session, IsExecutionBlockedByModalOrSlowTask() ? &DeferredToolCancellations : nullptr);
 		}
 
 		if (RemovedCount > 0)

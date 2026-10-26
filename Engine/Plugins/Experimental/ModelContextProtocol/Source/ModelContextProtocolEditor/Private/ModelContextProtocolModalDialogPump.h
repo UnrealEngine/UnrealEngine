@@ -13,8 +13,8 @@ namespace UE::ModelContextProtocol
 }
 
 /**
- * Services the MCP server while a modal dialog stalls the core ticker: Slate modals from the modal-loop tick, native dialogs
- * from a platform timer between FCoreDelegates::PreModal and PostModal.
+ * Services the MCP server while a modal dialog or slow task stalls the core ticker: Slate modals from the modal-loop tick, native dialogs
+ * from a platform timer between FCoreDelegates::PreModal and PostModal, and slow tasks from their progress updates.
  * FPlatformMisc::MessageBoxExt does not broadcast PreModal, so it is not covered.
  */
 class FModelContextProtocolModalDialogPump
@@ -41,6 +41,7 @@ private:
 	struct FNativeDialogTimer;
 
 	UE_INTERNAL MODELCONTEXTPROTOCOLEDITOR_API void HandleSlateModalLoopTick(float DeltaTime);
+	void HandleSlowTaskProgress();
 	UE_INTERNAL MODELCONTEXTPROTOCOLEDITOR_API void HandlePreModal();
 	UE_INTERNAL MODELCONTEXTPROTOCOLEDITOR_API void HandlePostModal();
 
@@ -53,6 +54,7 @@ private:
 	TFunction<void(float)> ServiceServer;
 
 	FDelegateHandle SlateModalLoopTickHandle;
+	FDelegateHandle SlowTaskProgressHandle;
 	FDelegateHandle PreModalHandle;
 	FDelegateHandle PostModalHandle;
 
@@ -61,6 +63,9 @@ private:
 
 	/** Used to compute DeltaTime for the native dialog timer. */
 	double LastNativeDialogServiceTime = 0.0;
+
+	/** Used to compute and throttle DeltaTime for slow-task progress. */
+	double LastSlowTaskServiceTime = 0.0;
 
 	/** Blocks re-entry from a route handler that pumps events. */
 	bool bIsServicing = false;

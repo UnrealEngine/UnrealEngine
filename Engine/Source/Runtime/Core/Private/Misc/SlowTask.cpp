@@ -15,6 +15,12 @@
 #include "Misc/SlowTaskStack.h"
 #include "ProfilingDebugging/MiscTrace.h"
 
+namespace UE::Core::Private
+{
+	/** Enabled scopes across every feedback context, not only GWarn. */
+	static int32 ActiveSlowTaskScopeCount = 0;
+}
+
 static int32 GSlowTaskMaxTraceRegionDepth = 2;
 static FAutoConsoleVariableRef CVarSlowTaskMaxTraceRegionDepth (
 	TEXT("Trace.SlowTaskMaxRegionDepth"),
@@ -35,6 +41,18 @@ bool FSlowTask::ShouldCreateThrottledSlowTask()
 	}
 
 	return false;
+}
+
+FSlowTask::FOnProgress& FSlowTask::OnProgress()
+{
+	static FOnProgress Event;
+	return Event;
+}
+
+bool FSlowTask::IsInSlowTask()
+{
+	check(IsInGameThread());
+	return UE::Core::Private::ActiveSlowTaskScopeCount > 0;
 }
 
 FSlowTask::FSlowTask(float InAmountOfWork, const FText& InDefaultMessage, bool bInEnabled, FFeedbackContext& InContext)
@@ -101,6 +119,7 @@ void FSlowTask::Initialize()
 	if (bEnabled)
 	{
 		Context.ScopeStack.Push(this);
+		++UE::Core::Private::ActiveSlowTaskScopeCount;
 #if MISCTRACE_ENABLED
 		if (Context.ScopeStack.Num() <= GSlowTaskMaxTraceRegionDepth)
 		{
@@ -154,6 +173,11 @@ void FSlowTask::Destroy()
 			{
 				Stack.RemoveSingleSwap(this, EAllowShrinking::No);
 			}
+		}
+
+		if (ensure(UE::Core::Private::ActiveSlowTaskScopeCount > 0))
+		{
+			--UE::Core::Private::ActiveSlowTaskScopeCount;
 		}
 
 		if (Stack.Num() != 0)
@@ -212,6 +236,7 @@ void FSlowTask::TickProgress()
 		MakeRecursiveDialogIfNeeded();
 	
 		Context.RequestUpdateUI();
+		OnProgress().Broadcast();
 	}
 }
 
@@ -247,6 +272,14 @@ void FSlowTask::MakeDialog(bool bShowCancelButton, bool bAllowInPIE)
 
 bool FSlowTask::ShouldCancel() const
 {
+	if (bEnabled)
+	{
+		check(IsInGameThread()); // FSlowTask is only meant to be used on the main thread currently
+
+		// Hidden scopes that only poll for cancellation still reach subscribers.
+		OnProgress().Broadcast();
+	}
+
 	if (bEnabled && GIsSlowTask)
 	{
 		check(IsInGameThread()); // FSlowTask is only meant to be used on the main thread currently

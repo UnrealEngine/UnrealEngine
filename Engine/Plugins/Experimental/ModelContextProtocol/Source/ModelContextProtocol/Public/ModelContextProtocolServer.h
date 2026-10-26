@@ -66,7 +66,7 @@ public:
 
 	/**
 	 * Keeps the server responsive while a modal loop stalls the core ticker.
-	 * Requests that would run tool or resource-provider code get a retryable error with `data.reason = "modalDialogOpen"`.
+	 * Requests that would run tool or resource-provider code get a retryable error with `data.reason` set to `"modalDialogOpen"`, or `"slowTaskInProgress"` during a slow task.
 	 */
 	MODELCONTEXTPROTOCOL_API void TickDuringModalLoop(float DeltaTime);
 
@@ -92,7 +92,10 @@ private:
 	/** Set while TickDuringModalLoop runs. Static so it can be reset after a handler destroys the server. */
 	static bool bIsTickingDuringModalLoop;
 
-	/** A CancelAsync postponed by the modal loop. */
+	/** Tool and resource callbacks can observe partially updated editor state during a slow task, even without a dialog or modal tick. */
+	static bool IsExecutionBlockedByModalOrSlowTask();
+
+	/** A CancelAsync postponed by a modal loop or slow task. */
 	struct FDeferredToolCancellation
 	{
 		TSharedPtr<IModelContextProtocolTool> Tool;
