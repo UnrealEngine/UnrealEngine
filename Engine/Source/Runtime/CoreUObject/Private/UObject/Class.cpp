@@ -7498,6 +7498,7 @@ FTopLevelAssetPath UClass::TryConvertShortTypeNameToPathName(UClass* TypeClass, 
 		{
 			Options |= EFindFirstObjectOptions::EnsureIfAmbiguous;
 		}
+		FGCScopeGuard GCScope; // Required for Find call below
 		UField* FoundType = (UField*)StaticFindFirstObject(TypeClass, InShortTypeName, Options, AmbiguousMessageVerbosity, AmbiguousClassMessage);
 		if (FoundType)
 		{
