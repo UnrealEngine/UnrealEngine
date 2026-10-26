@@ -246,6 +246,9 @@ private:
 
 	bool bAnimationRecorderCreated = false;
 
+	/** True when CreateTrackImpl found no skeletal mesh, until a valid mesh is assigned and the first section actually starts recording. */
+	bool bFirstSectionDeferred = false;
+
 	/**
 	 * True from a resume until a section has started recording again. While set, a mesh and skeleton that match the last
 	 * section recording count as a continuation across the pause, so opening a section for them is not gated by

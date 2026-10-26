@@ -1986,9 +1986,12 @@ void UTakeRecorderActorSource::PostProcessTrackRecorders(ULevelSequence* InSeque
 		{
 			RootTransformRecorder = Cast<UMovieScene3DTransformTrackRecorder>(TrackRecorder);
 		}
-		if (!FirstAnimationRecorder && TrackRecorder->IsA<UMovieSceneAnimationTrackRecorder>())
+
+		// Cache the first animation recorder that has actual recorded animation.
+		UMovieSceneAnimationTrackRecorder* AnimationRecorder = Cast<UMovieSceneAnimationTrackRecorder>(TrackRecorder);
+		if (!FirstAnimationRecorder && AnimationRecorder && AnimationRecorder->GetAnimSequence())
 		{
-			FirstAnimationRecorder = Cast<UMovieSceneAnimationTrackRecorder>(TrackRecorder);
+			FirstAnimationRecorder = AnimationRecorder;
 		}
 
 		// Early out once we have both of them.

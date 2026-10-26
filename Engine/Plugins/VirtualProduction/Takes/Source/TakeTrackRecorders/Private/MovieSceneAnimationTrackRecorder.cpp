@@ -132,8 +132,10 @@ bool FMovieSceneAnimationTrackRecorderFactory::CanRecordObject(UObject* InObject
 {
 	if (InObjectToRecord->IsA<USkeletalMeshComponent>())
 	{
+		// A component without a valid skeletal mesh asset is accepted, because some actors do not assign the mesh until after the actor has spawned.
+		// RecordSampleImpl will open the first animation section once a mesh is assigned.
 		USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(InObjectToRecord);
-		if (SkeletalMeshComponent && SkeletalMeshComponent->GetSkeletalMeshAsset())
+		if (SkeletalMeshComponent)
 		{
 		#if !WITH_EDITOR
 
@@ -294,8 +296,16 @@ void UMovieSceneAnimationTrackRecorder::CreateTrackImpl()
 			// Create (or reset) the skeletal animation track for the component being recorded
 			CreateAnimTrack();
 
-			// Create the initial section recording
-			CreateSectionRecording(FFrameNumber(0));
+			// If the component has a valid mesh asset, open the first animation section.
+			// Otherwise, there is no skeleton to record, so the first section is deferred until a mesh is assigned.
+			if (SkeletalMeshComponent->GetSkeletalMeshAsset())
+			{
+				CreateSectionRecording(FFrameNumber(0));
+			}
+			else
+			{
+				bFirstSectionDeferred = true;
+			}
 
 			UAnimSequence* const AnimSequence = GetAnimSequence();
 			if (AnimSequence)
@@ -441,6 +451,16 @@ void UMovieSceneAnimationTrackRecorder::FinalizeTrackImpl()
 
 		const FFrameNumber EndFrame = (AnimSequenceLength.Value > 0) ? FMath::Min(AnimSequenceEndFrame, SectionRecordingEndFrame) : SectionRecordingEndFrame;
 		Section->SetEndFrame(TRangeBound<FFrameNumber>::Exclusive(EndFrame));
+	}
+
+	// Remove a track that never created any sections.
+	UMovieSceneSkeletalAnimationTrack* const Track = AnimTrack.Get();
+	if (SectionRecordings.IsEmpty() && Track && Track->GetAllSections().IsEmpty() && MovieScene.IsValid())
+	{
+		MovieScene->RemoveTrack(*Track);
+		AnimTrack.Reset();
+
+		UE_LOGF(LogAnimationTrackRecorder, Log, "Removed empty animation track for component '%ls'.", *GetNameSafe(SkeletalMeshComponent.Get()));
 	}
 
 	FTrackRecorderSettings TrackRecorderSettings = OwningTakeRecorderSource->GetTrackRecorderSettings();
@@ -637,7 +657,7 @@ void UMovieSceneAnimationTrackRecorder::RecordSampleImpl(const FQualifiedFrameTi
 
 	PreviousSeconds = CurrentSeconds;
 
-	if (SkeletalMeshComponent.IsValid())
+	if (SkeletalMeshComponent.IsValid() && GetActiveSectionRecordingIndex() != INDEX_NONE)
 	{
 		// re-force updates on as gameplay can sometimes turn these back off!
 		SkeletalMeshComponent->bEnableUpdateRateOptimizations = false;
@@ -730,10 +750,16 @@ void UMovieSceneAnimationTrackRecorder::StartSectionRecording(FFrameNumber InSta
 	// can never be pulled in front of the range it was created with. The timecode it carries belongs to the frame it
 	// was created at, so that has to move with the range, sampled live as the take recorder samples it for the
 	// opening section.
-	if (SectionRecording.Section.IsValid() && InStartFrame > SectionRecording.Section->GetInclusiveStartFrame())
+	// A deferred first section is created at the frame it starts at, so its range never moves, but the timecode it was given is the
+	// take's start and would shift it back there when Sequencer synchronizes source timecodes.
+	const bool bMovesSectionStart = SectionRecording.Section.IsValid() && InStartFrame > SectionRecording.Section->GetInclusiveStartFrame();
+	if (bMovesSectionStart)
 	{
 		SectionRecording.Section->SetRange(TRange<FFrameNumber>(InStartFrame, InStartFrame + 1));
+	}
 
+	if (SectionRecording.Section.IsValid() && (bMovesSectionStart || bFirstSectionDeferred))
+	{
 		if (const TOptional<FQualifiedFrameTime> CurrentFrameTime = FApp::GetCurrentFrameTime())
 		{
 			SectionRecording.Section->TimecodeSource = FMovieSceneTimecodeSource(CurrentFrameTime->ToTimecode());
@@ -816,8 +842,9 @@ void UMovieSceneAnimationTrackRecorder::StartSectionRecording(FFrameNumber InSta
 	// later section, whether opened by a skeleton change, a recorder stopping itself or a resume, would load as if contiguous with the
 	// first. Later sections therefore skip the serializer, and a recovered take only contains the first section's animation.
 	// @todo: Known limitation. Give each section recording its own serialized file, starting at its section's start, so that recovery
-	// restores every section.
-	FAnimationSerializer* const SectionSerializer = (SectionRecordings.Num() == 1) ? &AnimationSerializer : nullptr;
+	// restores every section. The serializer is only opened in CreateTrackImpl, so a first section opened later because the component
+	// had no skeletal mesh then has nothing to write to.
+	FAnimationSerializer* const SectionSerializer = (SectionRecordings.Num() == 1 && AnimationSerializer.IsOpen()) ? &AnimationSerializer : nullptr;
 
 	SectionRecording.Recorder->Init(SkeletalMeshComponent.Get(), SectionRecording.AnimSequence.Get(), SectionSerializer, RecordingSettings);
 	SectionRecording.Recorder->BeginRecording();
@@ -830,6 +857,16 @@ void UMovieSceneAnimationTrackRecorder::StartSectionRecording(FFrameNumber InSta
 	// decide whether the section can still be recorded into.
 	SectionRecording.SkeletalMesh = SkelMesh;
 	SectionRecording.SkinnedAsset = UE::AnimationTrackRecorder::Private::GetRecordedSkinnedAsset(SkeletalMeshComponent.Get());
+
+	// The transform captured at CreateTrack predates whatever assigned the mesh, which often moves the component as well, so a
+	// deferred first section refreshes it.
+	if (bFirstSectionDeferred && SkeletalMeshComponent == ComponentTransformSource)
+	{
+		if (const AActor* const Owner = SkeletalMeshComponent->GetOwner())
+		{
+			ComponentTransform = SkeletalMeshComponent->GetComponentToWorld().GetRelativeTransform(Owner->GetTransform());
+		}
+	}
 
 	// The opening section keeps the transform captured at CreateTrack, before any countdown, unless the component was replaced before
 	// it started. A replaced component, or a later section, has its transform captured from the component it binds to.
@@ -860,6 +897,7 @@ void UMovieSceneAnimationTrackRecorder::StartSectionRecording(FFrameNumber InSta
 
 	// The section after a resume is open, so what comes next is an ordinary skeleton change again.
 	bOpenSectionOnResume = false;
+	bFirstSectionDeferred = false;
 
 	UE_LOGF(LogAnimationTrackRecorder, Log, "Created animation section %d for component '%ls' at display frame %d (tick frame %d): skeletal mesh='%ls' skeleton='%ls'",
 		SectionRecordings.Num() - 1, *GetNameSafe(SkeletalMeshComponent.Get()),

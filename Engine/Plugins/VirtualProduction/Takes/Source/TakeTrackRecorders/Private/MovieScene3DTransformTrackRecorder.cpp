@@ -113,6 +113,58 @@ static FName FindRootBoneName(const UAnimSequence& InAnimSequence, const USkinne
 	return NAME_None;
 }
 
+/**
+ * Returns the recorded keys that come before InFrame, unchanged, so that the movement they describe is held up to InFrame.
+ * Recorded keys are de-duplicated, so a key is also added on the frame before InFrame to hold the last of them, as it would
+ * otherwise interpolate towards whatever key is added at InFrame. Empty when no recorded key comes before InFrame.
+ */
+static UE::TrackRecorders::FBufferedTransformKeys HoldRecordedKeysUntilFrame(const UE::TrackRecorders::FBufferedTransformKeys& InRecordedKeys, FFrameNumber InFrame)
+{
+	UE::TrackRecorders::FBufferedTransformKeys HeldKeys;
+	for (int32 KeyIndex = 0; KeyIndex < InRecordedKeys.Num() && InRecordedKeys.Times[KeyIndex] < InFrame; ++KeyIndex)
+	{
+		HeldKeys.Times.Add(InRecordedKeys.Times[KeyIndex]);
+		HeldKeys.LocationX.Add(InRecordedKeys.LocationX[KeyIndex]);
+		HeldKeys.LocationY.Add(InRecordedKeys.LocationY[KeyIndex]);
+		HeldKeys.LocationZ.Add(InRecordedKeys.LocationZ[KeyIndex]);
+		HeldKeys.RotationX.Add(InRecordedKeys.RotationX[KeyIndex]);
+		HeldKeys.RotationY.Add(InRecordedKeys.RotationY[KeyIndex]);
+		HeldKeys.RotationZ.Add(InRecordedKeys.RotationZ[KeyIndex]);
+		HeldKeys.ScaleX.Add(InRecordedKeys.ScaleX[KeyIndex]);
+		HeldKeys.ScaleY.Add(InRecordedKeys.ScaleY[KeyIndex]);
+		HeldKeys.ScaleZ.Add(InRecordedKeys.ScaleZ[KeyIndex]);
+	}
+
+	const FFrameNumber HoldFrame = InFrame - 1;
+	if (HeldKeys.Num() > 0 && HeldKeys.Times.Last() < HoldFrame)
+	{
+		// Copied out first, as adding an element of an array to that same array is not allowed.
+		const int32 LastHeldIndex = HeldKeys.Num() - 1;
+		const double HeldLocationX = HeldKeys.LocationX[LastHeldIndex];
+		const double HeldLocationY = HeldKeys.LocationY[LastHeldIndex];
+		const double HeldLocationZ = HeldKeys.LocationZ[LastHeldIndex];
+		const double HeldRotationX = HeldKeys.RotationX[LastHeldIndex];
+		const double HeldRotationY = HeldKeys.RotationY[LastHeldIndex];
+		const double HeldRotationZ = HeldKeys.RotationZ[LastHeldIndex];
+		const double HeldScaleX = HeldKeys.ScaleX[LastHeldIndex];
+		const double HeldScaleY = HeldKeys.ScaleY[LastHeldIndex];
+		const double HeldScaleZ = HeldKeys.ScaleZ[LastHeldIndex];
+
+		HeldKeys.Times.Add(HoldFrame);
+		HeldKeys.LocationX.Add(HeldLocationX);
+		HeldKeys.LocationY.Add(HeldLocationY);
+		HeldKeys.LocationZ.Add(HeldLocationZ);
+		HeldKeys.RotationX.Add(HeldRotationX);
+		HeldKeys.RotationY.Add(HeldRotationY);
+		HeldKeys.RotationZ.Add(HeldRotationZ);
+		HeldKeys.ScaleX.Add(HeldScaleX);
+		HeldKeys.ScaleY.Add(HeldScaleY);
+		HeldKeys.ScaleZ.Add(HeldScaleZ);
+	}
+
+	return HeldKeys;
+}
+
 #endif // WITH_EDITOR
 
 } // namespace UE::MovieScene3DTransformTrackRecorder::Private
@@ -804,7 +856,28 @@ void UMovieScene3DTransformTrackRecorder::ApplyRootMotionToSection(FTransformSec
 		? InOutSectionRecording.DefaultTransform.GetValue()
 		: FTransform::Identity;
 
+	// It is possible for animation recording to begin after transform recording does. In this case, any transforms recorded before
+	// animation will have no root motion to replace it, so those keys should be held in the section as-is.
 	UE::TrackRecorders::FBufferedTransformKeys SectionKeys;
+
+	// Find the first Root Motion Frame so we know how many keys before it should be held.
+	TOptional<FFrameNumber> FirstRootMotionFrame;
+	for (const FRootMotionKey& RootMotionKey : InRootMotionKeys)
+	{
+		if (InKeyRange.Contains(RootMotionKey.Frame) && (!FirstRootMotionFrame.IsSet() || RootMotionKey.Frame < FirstRootMotionFrame.GetValue()))
+		{
+			FirstRootMotionFrame = RootMotionKey.Frame;
+		}
+	}
+
+	// Initialize SectionKeys with all of the recorded keys up to the first root motion frame
+	if (!bLayerRecordedKeys && FirstRootMotionFrame.IsSet())
+	{
+		SectionKeys = UE::MovieScene3DTransformTrackRecorder::Private::HoldRecordedKeysUntilFrame(InOutSectionRecording.Keys, FirstRootMotionFrame.GetValue());
+	}
+
+	const int32 NumHeldKeys = SectionKeys.Num();
+
 	TOptional<FTransform> FirstSectionTransform;
 	for (const FRootMotionKey& RootMotionKey : InRootMotionKeys)
 	{
@@ -827,8 +900,11 @@ void UMovieScene3DTransformTrackRecorder::ApplyRootMotionToSection(FTransformSec
 		return;
 	}
 
-	// The first key of this section's root motion becomes the transform its channels default to.
-	InOutSectionRecording.DefaultTransform = FirstSectionTransform.GetValue();
+	// The first key of this section's root motion becomes the transform its channels default to, unless earlier recorded keys come first.
+	if (NumHeldKeys == 0)
+	{
+		InOutSectionRecording.DefaultTransform = FirstSectionTransform.GetValue();
+	}
 
 	InOutSectionRecording.Keys = bLayerRecordedKeys ? SectionKeys.Collapse(InOutSectionRecording.Keys) : MoveTemp(SectionKeys);
 }
