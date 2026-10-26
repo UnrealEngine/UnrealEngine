@@ -5107,7 +5107,7 @@ void FAssetRegistryState::Dump(const TArray<FString>& Arguments, TArray<FString>
 	}
 	LinesPerPage = FMath::Max(0, LinesPerPage);
 	const int32 ExpectedNumPages = LinesPerPage > 0 ? (ExpectedNumLines / LinesPerPage) : 1;
-	const int32 PageEndSearchLength = FMath::Min(LinesPerPage, ExpectedNumLines) / 20;
+	const int32 PageEndSearchLength = FMath::Max(1, FMath::Min(LinesPerPage, ExpectedNumLines) / 20);
 	// Pick a large starting value to bias against picking empty string
 	const uint32 HashStartValue = MAX_uint32 - 49979693; 
 	const uint32 HashMultiplier = 67867967;
@@ -5127,7 +5127,8 @@ void FAssetRegistryState::Dump(const TArray<FString>& Arguments, TArray<FString>
 		&OutPages, &OverflowText, LineTerminatorLen](bool bManualPageBreak)
 	{
 		int32 PageEndIndex = PageBuffer.Len();
-		const TCHAR* BufferEnd = PageBuffer.GetData() + PageEndIndex;
+		const TCHAR* BufferStart = PageBuffer.GetData();
+		const TCHAR* BufferEnd = BufferStart + PageEndIndex;
 		int32 NumOverflowLines = 0;
 		// We want to facilitate diffing dumps between two different versions that should be similar,
 		// but naively breaking up the dump into pages makes this difficult.
@@ -5147,10 +5148,17 @@ void FAssetRegistryState::Dump(const TArray<FString>& Arguments, TArray<FString>
 			{
 				uint32 LineValue = HashStartValue;
 				const TCHAR* LineStart = LineEnd;
-				while (LineStart[-LineTerminatorLen] != LINE_TERMINATOR[0]
-					|| TCString<TCHAR>::Strncmp(LINE_TERMINATOR,
-						LineStart - LineTerminatorLen, LineTerminatorLen) != 0)
+				for (;;)
 				{
+					// NumLinesInPage > PageEndSearchLength >= 1, so we know LINE_TERMINATOR occurs earlier in the
+					// buffer and can read backwards from LineEnd until we find it, without underflow.
+					check(LineStart - LineTerminatorLen >= BufferStart);
+					if (LineStart[-LineTerminatorLen] == LINE_TERMINATOR[0]
+						&& 0 == TCString<TCHAR>::Strncmp(LINE_TERMINATOR,
+							LineStart - LineTerminatorLen, LineTerminatorLen))
+					{
+						break;
+					}
 					--LineStart;
 					LineValue = LineValue * HashMultiplier + static_cast<uint32>(TChar<TCHAR>::ToLower(*LineStart));
 				}
