@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "Engine/NetConnection.h"
+#include "Async/UniqueLock.h"
 #include "Net/TrafficControl.h"
 #include "Engine/ReplicationDriver.h"
 #include "Engine/GameInstance.h"
@@ -5052,7 +5053,7 @@ void UNetConnection::Tick(float DeltaSeconds)
 
 	// Acquire a coarse grain lock which protects access to shared state such as NetDriver internals, lag simulation, disconnect logic etc
 	// It is unlocked whilst ticking individual channels which is where the most time consuming work is done
-	UE_IRIS_PARALLEL_EXPR(UE::TScopeLock ScopeLock(GetSharedNetTickMutex()));
+	UE_IRIS_PARALLEL_EXPR(UE::TDynamicUniqueLock SharedNetTickLock(GetSharedNetTickMutex()));
 
 	// Get frame time.
 	const double CurrentRealtimeSeconds = FPlatformTime::Seconds();
@@ -5244,20 +5245,23 @@ void UNetConnection::Tick(float DeltaSeconds)
 		{
 			for (int32 i = ChannelsToTick.Num()-1; i >= 0; i--)
 			{
-				UE_IRIS_PARALLEL_EXPR(UE::TScopeUnlock<FTransactionallySafeCriticalSection> ScopeUnlock(ChannelsToTick[i]->SupportsParallelTick() ? &GetSharedNetTickMutex() : nullptr ));
+				UE_IRIS_PARALLEL_EXPR(const bool bUnlockForTick = ChannelsToTick[i]->SupportsParallelTick());
+				UE_IRIS_PARALLEL_EXPR(if (bUnlockForTick) { SharedNetTickLock.Unlock(); });
 				ChannelsToTick[i]->Tick();
 
 				if (ChannelsToTick[i]->CanStopTicking())
 				{
 					ChannelsToTick.RemoveAt(i);
 				}
+				UE_IRIS_PARALLEL_EXPR(if (bUnlockForTick) { SharedNetTickLock.Lock(); });
 			}
 		}
 		else
 		{
 			for (int32 i = OpenChannels.Num() - 1; i >= 0; i--)
 			{
-				UE_IRIS_PARALLEL_EXPR(UE::TScopeUnlock<FTransactionallySafeCriticalSection> ScopeUnlock(OpenChannels[i]->SupportsParallelTick() ? &GetSharedNetTickMutex() : nullptr ));
+				UE_IRIS_PARALLEL_EXPR(const bool bUnlockForTick = OpenChannels[i]->SupportsParallelTick());
+				UE_IRIS_PARALLEL_EXPR(if (bUnlockForTick) { SharedNetTickLock.Unlock(); });
 				if (OpenChannels[i])
 				{
 					OpenChannels[i]->Tick();
@@ -5266,6 +5270,7 @@ void UNetConnection::Tick(float DeltaSeconds)
 				{
 					UE_LOGF(LogNet, Warning, "UNetConnection::Tick: null channel in OpenChannels array. %ls", *Describe());
 				}
+				UE_IRIS_PARALLEL_EXPR(if (bUnlockForTick) { SharedNetTickLock.Lock(); });
 			}
 		}
 
@@ -5328,8 +5333,9 @@ void UNetConnection::Tick(float DeltaSeconds)
 		// Delay any packet sends on the server, until we've verified that a packet has been received from the client.
 		if (bHandlerHandshakeComplete && HasReceivedClientPacket())
 		{
-			UE_IRIS_PARALLEL_EXPR(UE::TScopeUnlock<FTransactionallySafeCriticalSection> ScopeUnlock(&GetSharedNetTickMutex()));
+			UE_IRIS_PARALLEL_EXPR(SharedNetTickLock.Unlock());
 			FlushNet();
+			UE_IRIS_PARALLEL_EXPR(SharedNetTickLock.Lock());
 		}
 	}
 
