@@ -843,6 +843,20 @@ void FConfigSettingsToolsetSpec::Define()
 
 			ISourceControlModule& SCModule = ISourceControlModule::Get();
 			const FString ConfigPath = SettingsObject ? FPaths::ConvertRelativePathToFull(SettingsObject->GetDefaultConfigFilename()) : FString();
+
+			// Build machines sync the file read-only with source control off, so there the save must be refused.
+			if (!SCModule.IsEnabled() && !ConfigPath.IsEmpty() && IFileManager::Get().IsReadOnly(*ConfigPath))
+			{
+				bool bSaved = true;
+				ExceptionHandler->CaptureErrorsIn([&bSaved]()
+				{
+					bSaved = UConfigSettingsToolset::SaveSection(TestContainer, TestCategory, TestSection);
+				});
+				ExpectExceptionContains(TEXT("read-only default config file"));
+				TestFalse(TEXT("Saved"), bSaved);
+				return;
+			}
+
 			FSourceControlStatePtr StateBefore = (SCModule.IsEnabled() && !ConfigPath.IsEmpty())
 				? SCModule.GetProvider().GetState(ConfigPath, EStateCacheUsage::ForceUpdate) : nullptr;
 			const bool bRevertAfter = StateBefore.IsValid() && StateBefore->IsSourceControlled()
@@ -868,6 +882,44 @@ void FConfigSettingsToolsetSpec::Define()
 				TestTrue(TEXT("Saved"), bSaved);
 			});
 			ExpectNoException();
+		});
+
+		It(TEXT("saves a registered writable section"), [this]()
+		{
+			// The test settings object saves to Saved/Config, which is writable on every machine, so the save
+			// path runs even where the project's Default*.ini files are read-only.
+			ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings");
+			if (!SettingsModule)
+			{
+				AddInfo(TEXT("Settings module not available; skipping."));
+				ExceptionHandler.Reset();
+				return;
+			}
+
+			const FString WritableContainer = TEXT("ConfigSettingsToolsetTest");
+			const FString WritableCategory  = TEXT("Test");
+			const FString WritableSection   = TEXT("Save");
+
+			UConfigSettingsToolsetTestSettings* TestObj = NewObject<UConfigSettingsToolsetTestSettings>();
+			TestObj->AddToRoot();
+			SettingsModule->RegisterSettings(
+				FName(*WritableContainer), FName(*WritableCategory), FName(*WritableSection),
+				INVTEXT("Test Section"), INVTEXT("Automation test settings"),
+				TestObj);
+			ON_SCOPE_EXIT
+			{
+				SettingsModule->UnregisterSettings(
+					FName(*WritableContainer), FName(*WritableCategory), FName(*WritableSection));
+				TestObj->RemoveFromRoot();
+			};
+
+			bool bSaved = false;
+			ExceptionHandler->CaptureErrorsIn([&bSaved, &WritableContainer, &WritableCategory, &WritableSection]()
+			{
+				bSaved = UConfigSettingsToolset::SaveSection(WritableContainer, WritableCategory, WritableSection);
+			});
+			ExpectNoException();
+			TestTrue(TEXT("Saved"), bSaved);
 		});
 
 		It(TEXT("raises error when section does not support saving"), [this]()
