@@ -11,14 +11,14 @@ public class DevHttp : ModuleRules
 	{
 		PrivateDependencyModuleNames.AddRange(new string[] { "Core", "SSL", "HTTP" });
 		
+		// XCurl lacks APIs that DevHttp requires, such as curl_multi_get_handles, and libcurl cannot be used
+		// instead because HTTP exposes the XCurl headers and definitions to its dependents.
 		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) && Target.WindowsPlatform.bUseXCurl)
 		{
-			PublicDependencyModuleNames.Add("XCurl");
+			throw new BuildException("DevHttp requires libcurl and does not support targets with bUseXCurl enabled.");
 		}
-		else
-		{
-			AddEngineThirdPartyPrivateStaticDependencies(Target, "libcurl");
-		}
+
+		AddEngineThirdPartyPrivateStaticDependencies(Target, "libcurl");
 		AddEngineThirdPartyPrivateStaticDependencies(Target, "OpenSSL");
 
 		PrivateDefinitions.Add("WITH_CURL=1");

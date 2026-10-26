@@ -10,6 +10,7 @@
 #include "Containers/StringView.h"
 #include "Containers/Utf8String.h"
 #include "HAL/PlatformProcess.h"
+#include "HAL/PlatformTime.h"
 #include "HAL/Thread.h"
 #include "Logging/StructuredLog.h"
 #include "Memory/CompositeBuffer.h"
@@ -34,11 +35,7 @@
 #if PLATFORM_MICROSOFT
 #include "Microsoft/AllowMicrosoftPlatformTypes.h"
 #endif
-#ifdef PLATFORM_CURL_INCLUDE
-#include PLATFORM_CURL_INCLUDE
-#else
 #include "curl/curl.h"
-#endif
 #if PLATFORM_MICROSOFT
 #include "Microsoft/HideMicrosoftPlatformTypes.h"
 #endif
@@ -52,6 +49,23 @@ namespace UE { class FCurlHttpResponse; }
 
 namespace UE::CurlHttp::Private
 {
+
+// Recovery policy for a failing curl_multi_poll.
+
+/** Sleep between poll retries, doubling from the minimum up to the maximum for each consecutive failure. */
+constexpr float MinPollBackoffSeconds = 0.001f;
+constexpr float MaxPollBackoffSeconds = 0.25f;
+/** Repeat the warning at most this often while the poll keeps failing. */
+constexpr double PollFailureLogPeriodSeconds = 5.0;
+/** Fail every transfer in the multi once the poll has been failing for this long without recovering. */
+constexpr double PollFailureRequestTimeoutSeconds = 30.0;
+
+// Fallback for a multi handle that cannot be woken.
+
+/** Poll timeout used once the multi handle is known to be unable to wake the pool thread. */
+constexpr int WakeupUnavailablePollTimeoutMs = 20;
+/** Poll timeout used when commands wake the pool thread. */
+constexpr int PollTimeoutMs = 60'000;
 
 template <typename T>
 static bool TryIncrement(std::atomic<T>& Value, const T Max)
@@ -176,8 +190,15 @@ private:
 	~FCurlHttpConnectionPool() final;
 	void Destroy() final { delete this; }
 
+	void Wakeup();
+
 	void ThreadLoop();
 	void CompleteRequest(CURL* Curl, CURLcode ReturnCode);
+	void FinishRequest(CURL* Curl, CURLcode ReturnCode, FAnsiStringView ErrorText);
+
+	void OnPollFailed(CURLMcode Code);
+	void OnPollRecovered();
+	void FailActiveRequests(FAnsiStringView ErrorText);
 
 	static void CurlLock(CURL* Curl, curl_lock_data Data, curl_lock_access Access, void* Param);
 	static void CurlUnlock(CURL* Curl, curl_lock_data Data, void* Param);
@@ -210,6 +231,14 @@ private:
 	FThread Thread;
 	std::atomic<bool> bThreadStarting;
 	std::atomic<bool> bThreadStopping;
+	std::atomic<bool> bWakeupUnavailable = false;
+
+	// State for the current run of curl_multi_poll failures. Only accessed by the pool thread.
+	uint32 PollFailureCount = 0;
+	float PollBackoffSeconds = 0.0f;
+	double PollFailureStartTime = 0.0;
+	double PollFailureLogTime = 0.0;
+	double PollFailureRequestTime = 0.0;
 };
 
 class FCurlHttpClient final : public IHttpClient
@@ -255,7 +284,7 @@ public:
 	void Send(TNotNull<IHttpReceiver*> Receiver, THttpUniquePtr<IHttpResponse>& OutResponse) final;
 	void SendAsync(TNotNull<IHttpReceiver*> Receiver, THttpUniquePtr<IHttpResponse>& OutResponse) final;
 
-	void OnComplete(CURLcode Code);
+	void OnComplete(CURLcode Code, FAnsiStringView ErrorText = {});
 
 	inline bool IsIdle() const { return !Response.load(std::memory_order_relaxed); }
 
@@ -305,7 +334,7 @@ public:
 
 	CURL* GetCurl() const { return Curl.load(std::memory_order_relaxed); }
 	void SetClient(FCurlHttpClient* InClient) { Client.store(InClient, std::memory_order_release); }
-	void SetComplete(CURLcode Code);
+	void SetComplete(CURLcode Code, FAnsiStringView ErrorText = {});
 
 	TRefCountPtr<IHttpResponseMonitor> GetMonitor() final { return this; }
 
@@ -458,6 +487,25 @@ FCurlHttpConnectionPool::FCurlHttpConnectionPool(FCurlHttpManager& InManager, co
 		curl_multi_setopt(CurlMulti, CURLMOPT_MAX_CONCURRENT_STREAMS, (long)FMath::Min(Params.MaxRequestsPerConnection, (uint32)MAX_int32));
 	}
 	curl_multi_setopt(CurlMulti, CURLMOPT_PIPELINING, CURLPIPE_MULTIPLEX);
+
+	// curl_multi_init succeeds even when it fails to create the wakeup descriptor, so probe for it here to
+	// distinguish that from a descriptor that is lost later. A successful probe only makes the first poll
+	// return early.
+	if (!bThreadStopping.load(std::memory_order_relaxed))
+	{
+		if (const CURLMcode Code = curl_multi_wakeup(CurlMulti); Code == CURLM_WAKEUP_FAILURE)
+		{
+			bWakeupUnavailable.store(true, std::memory_order_relaxed);
+			UE_LOGF(LogHttp, Warning,
+				"Error in curl_multi operation: %hs. The process is likely out of file descriptors. "
+				"Requests will be polled every %d ms instead of being started immediately.",
+				curl_multi_strerror(Code), CurlHttp::Private::WakeupUnavailablePollTimeoutMs);
+		}
+		else
+		{
+			AssertMultiCodeOk(Code);
+		}
+	}
 }
 
 FCurlHttpConnectionPool::~FCurlHttpConnectionPool()
@@ -466,9 +514,9 @@ FCurlHttpConnectionPool::~FCurlHttpConnectionPool()
 		TEXT("Connection pool has %u clients that were not deleted."), ClientCount.load());
 
 	bThreadStopping.store(true, std::memory_order_relaxed);
-	AssertMultiCodeOk(curl_multi_wakeup(CurlMulti));
 	if (Thread.IsJoinable())
 	{
+		Wakeup();
 		Thread.Join();
 	}
 
@@ -504,7 +552,7 @@ bool FCurlHttpConnectionPool::BeginAsyncRequest(FCurlHttpResponse* Response)
 	}
 	if (ThreadCommands.ProduceItem(FThreadCommand{Response, EThreadCommandType::Begin}) == EConsumeAllMpmcQueueResult::WasEmpty)
 	{
-		AssertMultiCodeOk(curl_multi_wakeup(CurlMulti));
+		Wakeup();
 	}
 	if (!bThreadStarting.load(std::memory_order_relaxed) && !bThreadStarting.exchange(true, std::memory_order_relaxed))
 	{
@@ -521,7 +569,29 @@ void FCurlHttpConnectionPool::CancelAsyncRequest(FCurlHttpResponse* Response)
 	}
 	if (ThreadCommands.ProduceItem(FThreadCommand{Response, EThreadCommandType::Cancel}) == EConsumeAllMpmcQueueResult::WasEmpty)
 	{
-		AssertMultiCodeOk(curl_multi_wakeup(CurlMulti));
+		Wakeup();
+	}
+}
+
+void FCurlHttpConnectionPool::Wakeup()
+{
+	const CURLMcode Code = curl_multi_wakeup(CurlMulti);
+	if (Code != CURLM_WAKEUP_FAILURE)
+	{
+		AssertMultiCodeOk(Code);
+		return;
+	}
+
+	// The failure is permanent, so log only the transition. If the probe in the constructor succeeded, the
+	// wakeup descriptor was closed by something other than libcurl, which suggests a double close elsewhere.
+	// The pool thread may already be waiting out a full poll timeout and will only see the flag after it.
+	if (!bWakeupUnavailable.exchange(true, std::memory_order_relaxed))
+	{
+		UE_LOGF(LogHttp, Error,
+			"Error in curl_multi operation: %hs. The wakeup descriptor of the multi handle stopped working, "
+			"which suggests that it was closed by something other than libcurl. Requests will be polled every "
+			"%d ms instead of being started immediately.",
+			curl_multi_strerror(Code), CurlHttp::Private::WakeupUnavailablePollTimeoutMs);
 	}
 }
 
@@ -556,17 +626,103 @@ void FCurlHttpConnectionPool::ThreadLoop()
 			}
 		}
 
-		constexpr int WaitTimeMs = 60'000;
-		AssertMultiCodeOk(curl_multi_poll(CurlMulti, nullptr, 0, WaitTimeMs, nullptr));
+		// A failing poll is an environmental failure rather than a programming error: it means select()
+		// on the transfer sockets failed, which the OS reports when the process is out of resources.
+		// Log it, back off, and retry the poll instead of killing the process. See UE-386596.
+		const int WaitTimeMs = bWakeupUnavailable.load(std::memory_order_relaxed)
+			? CurlHttp::Private::WakeupUnavailablePollTimeoutMs
+			: CurlHttp::Private::PollTimeoutMs;
+		if (const CURLMcode PollCode = curl_multi_poll(CurlMulti, nullptr, 0, WaitTimeMs, nullptr); PollCode != CURLM_OK)
+		{
+			OnPollFailed(PollCode);
+		}
+		else if (PollFailureCount)
+		{
+			OnPollRecovered();
+		}
 	}
+}
+
+void FCurlHttpConnectionPool::OnPollFailed(const CURLMcode Code)
+{
+	using namespace CurlHttp::Private;
+
+	const double Now = FPlatformTime::Seconds();
+
+	if (PollFailureCount++ == 0)
+	{
+		PollFailureStartTime = Now;
+		PollFailureLogTime = Now;
+		PollFailureRequestTime = Now;
+		PollBackoffSeconds = MinPollBackoffSeconds;
+		UE_LOGF(LogHttp, Warning,
+			"Error in curl_multi operation: %hs. The system is likely out of resources such as memory, handles or "
+			"socket buffers. Backing off and retrying; in-flight requests will be failed if this persists.",
+			curl_multi_strerror(Code));
+	}
+	else if (Now - PollFailureLogTime >= PollFailureLogPeriodSeconds)
+	{
+		PollFailureLogTime = Now;
+		UE_LOGF(LogHttp, Warning, "Error in curl_multi operation: %hs. %u consecutive failures over %.1f seconds.",
+			curl_multi_strerror(Code), PollFailureCount, Now - PollFailureStartTime);
+	}
+
+	// The poll has been dead long enough that anything still in the multi is unlikely to make progress.
+	// Fail those transfers so that their receivers observe an error now instead of waiting out the full
+	// request timeout, and so that the sockets they hold are released back to the system.
+	if (Now - PollFailureRequestTime >= PollFailureRequestTimeoutSeconds)
+	{
+		PollFailureRequestTime = Now;
+		FailActiveRequests(ANSITEXTVIEW("Failed because curl_multi_poll is failing; the system may be out of resources"));
+	}
+
+	FPlatformProcess::SleepNoStats(PollBackoffSeconds);
+	PollBackoffSeconds = FMath::Min(PollBackoffSeconds * 2.0f, MaxPollBackoffSeconds);
+}
+
+void FCurlHttpConnectionPool::OnPollRecovered()
+{
+	UE_LOGF(LogHttp, Display, "Recovered from %u consecutive curl_multi_poll failures over %.1f seconds.",
+		PollFailureCount, FPlatformTime::Seconds() - PollFailureStartTime);
+	PollFailureCount = 0;
+	PollBackoffSeconds = 0.0f;
+}
+
+void FCurlHttpConnectionPool::FailActiveRequests(const FAnsiStringView ErrorText)
+{
+	CURL** const Handles = curl_multi_get_handles(CurlMulti);
+	if (!Handles)
+	{
+		UE_LOGF(LogHttp, Warning, "curl_multi_get_handles failed; in-flight requests were left in the multi handle.");
+		return;
+	}
+
+	uint32 FailedCount = 0;
+	for (CURL** Handle = Handles; *Handle; ++Handle)
+	{
+		const CURLMcode RemoveCode = curl_multi_remove_handle(CurlMulti, *Handle);
+		UE_CLOGF(RemoveCode != CURLM_OK, LogHttp, Warning, "Error in curl_multi operation: %hs. Failing the request anyway.",
+			curl_multi_strerror(RemoveCode));
+		FinishRequest(*Handle, CURLE_RECV_ERROR, ErrorText);
+		++FailedCount;
+	}
+	curl_free(Handles);
+
+	UE_CLOGF(FailedCount > 0, LogHttp, Error, "Failed %u in-flight request(s) because curl_multi_poll has been failing "
+		"for %.1f seconds.", FailedCount, CurlHttp::Private::PollFailureRequestTimeoutSeconds);
 }
 
 void FCurlHttpConnectionPool::CompleteRequest(CURL* Curl, CURLcode ReturnCode)
 {
 	AssertMultiCodeOk(curl_multi_remove_handle(CurlMulti, Curl));
+	FinishRequest(Curl, ReturnCode, {});
+}
+
+void FCurlHttpConnectionPool::FinishRequest(CURL* Curl, CURLcode ReturnCode, FAnsiStringView ErrorText)
+{
 	void* Request = nullptr;
 	curl_easy_getinfo(Curl, CURLINFO_PRIVATE, &Request);
-	((FCurlHttpRequest*)Request)->OnComplete(ReturnCode);
+	((FCurlHttpRequest*)Request)->OnComplete(ReturnCode, ErrorText);
 }
 
 void FCurlHttpConnectionPool::CurlLock(CURL* Curl, curl_lock_data Data, curl_lock_access Access, void* Param)
@@ -914,7 +1070,7 @@ FCurlHttpResponse* FCurlHttpRequest::CreateResponse(TNotNull<IHttpReceiver*> Rec
 	return nullptr;
 }
 
-void FCurlHttpRequest::OnComplete(CURLcode Code)
+void FCurlHttpRequest::OnComplete(CURLcode Code, FAnsiStringView ErrorText)
 {
 	if (FCurlHttpResponse* LocalResponse = Response.exchange(nullptr, std::memory_order_acquire))
 	{
@@ -922,7 +1078,7 @@ void FCurlHttpRequest::OnComplete(CURLcode Code)
 			"{Method} {Uri}: OnComplete for request {Request:#018x} with Curl {Curl:#018x} found response {Response:#018x} "
 			"with Curl {ResponseCurl:#018x} was reused while in flight.",
 			LexToString(Method), Uri, uint64(this), uint64(Curl), uint64(LocalResponse), uint64(LocalResponse->GetCurl()));
-		LocalResponse->SetComplete(Code);
+		LocalResponse->SetComplete(Code, ErrorText);
 	}
 }
 
@@ -1187,7 +1343,7 @@ bool FCurlHttpResponse::WriteBody(FMemoryView Body)
 	return !IsCanceled();
 }
 
-void FCurlHttpResponse::SetComplete(CURLcode Code)
+void FCurlHttpResponse::SetComplete(CURLcode Code, FAnsiStringView ErrorText)
 {
 	CURL* const LocalCurl = GetCurl();
 
@@ -1214,7 +1370,11 @@ void FCurlHttpResponse::SetComplete(CURLcode Code)
 	else
 	{
 		ErrorCode = ConvertErrorCode(Code);
-		if (Error.IsEmpty())
+		if (!ErrorText.IsEmpty())
+		{
+			Error = ErrorText;
+		}
+		else if (Error.IsEmpty())
 		{
 			Error = curl_easy_strerror(Code);
 		}
