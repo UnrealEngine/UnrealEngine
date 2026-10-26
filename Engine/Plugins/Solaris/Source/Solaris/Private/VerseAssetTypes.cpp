@@ -5,6 +5,7 @@
 #if WITH_VERSE_COMPILER || defined(__INTELLISENSE__)
 #include "AutoRTFM/Defines.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Interfaces/IPluginManager.h"
 #include "ISolarisModule.h"
 #include "Misc/ConfigCacheIni.h"
 #include "IVerseNativeModule.h"
@@ -23,6 +24,7 @@
 #include "VerseDigest.h"
 #include "VerseInteropTypes.h"
 #include "VerseScope.h"
+#include "UObject/Package.h"
 #include "uLang/Parser/ReservedSymbols.h"
 #include "uLang/SourceProject/UploadedAtFNVersion.h"
 #include "ULangUEUtils.h"
@@ -55,6 +57,18 @@ FAutoConsoleVariableRef CVarEnableVerseRelativeAssetRemapping(
 	TEXT("0 = Disabled\n")
 	TEXT("1 = Enabled when CanHackPublicAccess is true\n")
 	TEXT("2 = Enabled when upload version is 43.00 or later")
+);
+
+int32 GEnableVerseExternalParentReflection = 2;
+FAutoConsoleVariableRef CVarEnableVerseExternalParentReflection(
+	TEXT("Valkyrie.EnableVerseExternalParentReflection"),
+	GEnableVerseExternalParentReflection,
+	TEXT("Copy the parent of a material instance that lives under another mount point into the asset manifest, so the instance inherits\n")
+	TEXT("from the copy and only declares its overrides. Epic-internal projects copy from any mount point, other projects from Epic content.\n")
+	TEXT("Off while asset reflection DDC is enabled.\n")
+	TEXT("0 = Disabled\n")
+	TEXT("1 = Enabled\n")
+	TEXT("2 = Enabled when upload version is 44.00 or later")
 );
 
 void Verse::AssetReflection::FModule::AddAsset(TArray<FString>& PathParts, FModuleAsset&& Asset)
@@ -171,6 +185,43 @@ bool Verse::AssetReflection::FModule::ValidateAsset(const FModuleAsset& Asset)
 	return !bDuplicatesFound;
 }
 
+void Verse::AssetReflection::FRootModule::AddExternalParentAssets(const FString& ModuleName, TArray<FModuleAsset>&& ExternalParents)
+{
+	const uLang::CUTF8String Utf8ModuleName = FULangConversionUtils::FStringToULangStr(ModuleName);
+	if (!uLang::CSourceFileProject::IsValidModuleName(Utf8ModuleName) || ReservedWords.Contains(Utf8ModuleName)
+		|| Submodules.Contains(ModuleName) || Assets.Contains(ModuleName) || Definitions.Contains(ModuleName))
+	{
+		return;
+	}
+
+	FModule Module(this);
+	Module.Name = ModuleName;
+	Module.bIsValid = true;
+	// Added after ComputeAccessLevel() ran, so this holds: children in sibling modules can only reach the copies through a <public> module
+	Module.AccessLevel = EAccessLevel::Public;
+	const FString ModuleFolder = FString::Printf(TEXT("/%s/%s"), *MountPoint, *ModuleName);
+	for (FModuleAsset& ExternalParent : ExternalParents)
+	{
+		FString AssetName = ExternalParent.Asset.GetAssetName();
+		if (!UE::Core::FVersePath::IsValidIdent(*AssetName) || ReservedWords.Contains(FULangConversionUtils::FStringToULangStr(AssetName))
+			|| Module.Assets.Contains(AssetName) || !Module.ValidateAsset(ExternalParent))
+		{
+			continue;
+		}
+
+		ExternalParent.ValidationState = EAssetValidationState::Valid;
+		ExternalParentFolders.Add(ExternalParent.Asset.Data.PackageName, ModuleFolder);
+		UsingPaths.Add(FULangConversionUtils::TCharToULangStr(ExternalParent.Asset.Type.ClassDesc.VerseModulePath));
+		DependencyPackages.Add(FULangConversionUtils::TCharToULangStr(ExternalParent.Asset.Type.ClassDesc.VersePackageName));
+		Module.Assets.Emplace(MoveTemp(AssetName), MoveTemp(ExternalParent));
+	}
+
+	if (!Module.Assets.IsEmpty())
+	{
+		Submodules.Add(ModuleName, MoveTemp(Module));
+	}
+}
+
 void Verse::AssetReflection::FModule::ComputeAccessLevel()
 {
 	using namespace Verse::AssetReflection;
@@ -270,9 +321,7 @@ bool Verse::AssetReflection::FModule::IsRootModule() const
 const uLang::CUTF8String Verse::AssetReflection::FRootModule::FindVerseAssetDecl(const EAccessLevel& RequiredAccessLevel, EAssetDeclKind Kind, const FString& FolderPath, const FString& AssetName, const FString& ReferencingFolderPath) const
 {
 	uLang::CUTF8String Decl;
-	if (GEnableVerseRelativeAssetRemapping == 0
-		|| (GEnableVerseRelativeAssetRemapping == 1 && !CanHackPublicAccess())
-		|| (GEnableVerseRelativeAssetRemapping == 2 && !VerseFN::UploadedAtFNVersion::EnableVerseRelativeAssetRemapping(VerseUploadedAtFNVersion)))
+	if (!IsRelativeAssetRemappingEnabled())
 	{
 		//Modules must be accessible to reference known asset types
 		return Decl;
@@ -469,7 +518,24 @@ const uLang::CUTF8String Verse::AssetReflection::FRootModule::FindVerseAssetDecl
 
 const uLang::CUTF8String Verse::AssetReflection::FRootModule::FindVerseAssetDecl(const EAccessLevel& RequiredAccessLevel, EAssetDeclKind Kind, const FSoftObjectPath& SoftObjectPath, const FString& ReferencingFolderPath) const
 {
-	return FindVerseAssetDecl(RequiredAccessLevel, Kind, FPaths::GetPath(SoftObjectPath.GetLongPackageName()), SoftObjectPath.GetAssetName(), ReferencingFolderPath);
+	// For a child allowed to inherit it, a parent copied in from another mount point is declared in the submodule standing in for it
+	const FString* ExternalParentFolder = CanInheritExternalParent(RequiredAccessLevel) ? ExternalParentFolders.Find(SoftObjectPath.GetLongPackageFName()) : nullptr;
+	return FindVerseAssetDecl(RequiredAccessLevel, Kind, ExternalParentFolder ? *ExternalParentFolder : FPaths::GetPath(SoftObjectPath.GetLongPackageName()), SoftObjectPath.GetAssetName(), ReferencingFolderPath);
+}
+
+bool Verse::AssetReflection::FRootModule::IsRelativeAssetRemappingEnabled() const
+{
+	switch (GEnableVerseRelativeAssetRemapping)
+	{
+	case 0:
+		return false;
+	case 1:
+		return CanHackPublicAccess();
+	case 2:
+		return VerseFN::UploadedAtFNVersion::EnableVerseRelativeAssetRemapping(VerseUploadedAtFNVersion);
+	default:
+		return true;
+	}
 }
 
 bool Verse::AssetReflection::FRootModule::CanHackPublicAccess() const
@@ -667,6 +733,9 @@ struct AUTORTFM_DISABLE FGeneratorContext
 	TSet<FString> LoadingAssets;
 	TArray<int> LoadingAssetIds;
 
+	// Owns the FAssetData of parents copied in from other mount points, which the module tree only references
+	TArray<TUniquePtr<FAssetData>> ExternalParentAssetData;
+
 #if WITH_EDITORONLY_DATA
 	// ObjectPath to DDC Key
 	TMap<UE::FSharedString, UE::DerivedData::FCacheKey> AssetDDCKeys;
@@ -772,7 +841,7 @@ namespace
 
 // Bump GAssetManifestCacheVersion whenever verse asset manifest generation logic changes.
 // Bump GTypeSystemCacheVersion whenever KnownAssetTypes registration/type system changes.
-static constexpr FGuid GAssetManifestCacheVersion(0x96CE4D34, 0x900D4A85, 0xB17A5B85, 0x1F89C17F);
+static constexpr FGuid GAssetManifestCacheVersion(0x608517DC, 0xF30A46E0, 0xBFEA094F, 0x5DB49E84);
 static constexpr FGuid GTypeSystemCacheVersion(0x1E3F9B47, 0xC6A28D50, 0x73E4012C, 0xB95D8A67);
 
 // Per-asset payload stored in DDC. Captures everything Fragment.Function() writes for one asset.
@@ -936,6 +1005,22 @@ private:
 		return InstancedAsset ? *InstancedAsset : &DefaultInstancedAsset;
 	}
 
+	// Collects the fragments and definitions Asset generates into Output.  False when the asset isn't reflected at all.
+	bool QueryAsset(const FGeneratorContext& Ctx, const FAsset& Asset, Verse::AssetReflection::FInstancedAssetQueryOutput& Output) const
+	{
+		const Verse::AssetReflection::FInstancedAssetQueryInput QueryInput =
+		{
+			.Asset = Asset,
+			.AssetsConfig = *Ctx.AssetsConfig,
+			.bIsSceneGraphEnabled = Ctx.bIsSceneGraphEnabled,
+			.bIsSceneGraphAnimationEnabled = Ctx.bIsSceneGraphAnimationEnabled,
+			.bProjectRequiresInternalAPI = Ctx.bProjectRequiresInternalAPI,
+			.bIsRedirector = Ctx.bIsSceneGraphEnabled && Ctx.bAllowRedirectorReflection && Asset.Data.IsRedirector(),
+			.VerseUploadedAtFNVersion = Ctx.VerseUploadedAtFNVersion,
+		};
+		return FindInstancedAssetMapping(&Asset.Type)->Query(Output, QueryInput);
+	}
+
 	const FVniTypeDesc* GetPublifiedType(
 		IVerseNativeModule& NativeModule,
 		UVerseClass* VerseClass);
@@ -957,6 +1042,8 @@ private:
 		FGeneratorContext& Ctx,
 		const TArray<FAssetData>& BinaryAssets,
 		const TSet<FStringView>& DDCHitAssets) const;
+
+	void ReflectExternalParentAssets(FGeneratorContext& Ctx, FRootModule& RootModule) const;
 
 	void ReflectAssetsForModule(
 		FGeneratorContext& Ctx,
@@ -1359,6 +1446,9 @@ uLang::CUTF8String FKnownAssetTypesImpl::GenerateAssetManifest(
 		TRACE_CPUPROFILER_EVENT_SCOPE(FSolarisModule::GenerateAssetManifest::PreloadAssets);
 		FlushAsyncLoading(Ctx.LoadingAssetIds);
 	}
+
+	// Needs the preloaded assets to follow their parent links
+	ReflectExternalParentAssets(Ctx, RootModule);
 
 	// Generate the verse scripts
 	if (RootModule.Assets.IsEmpty() && RootModule.Submodules.IsEmpty())
@@ -1765,9 +1855,6 @@ FRootModule FKnownAssetTypesImpl::SplitAssetsIntoModules(
 			continue;
 		}
 
-		// Get the IInstanceAsset for the given type.  If none is available, then a default implementation is returned.
-		IInstancedAsset* InstancedAsset = FindInstancedAssetMapping(AssetType);
-
 		// Generate the asset
 		FAsset Asset =
 		{
@@ -1788,18 +1875,7 @@ FRootModule FKnownAssetTypesImpl::SplitAssetsIntoModules(
 			bIsDDCHit ? DummyLoadingAssets : Ctx.LoadingAssets,
 			bIsDDCHit ? DummyLoadingAssetIds : Ctx.LoadingAssetIds);
 
-		FInstancedAssetQueryInput QueryInput =
-		{
-			.Asset = Asset,
-			.AssetsConfig = *Ctx.AssetsConfig,
-			.bIsSceneGraphEnabled = Ctx.bIsSceneGraphEnabled,
-			.bIsSceneGraphAnimationEnabled = Ctx.bIsSceneGraphAnimationEnabled,
-			.bProjectRequiresInternalAPI = Ctx.bProjectRequiresInternalAPI,
-			.bIsRedirector = Ctx.bIsSceneGraphEnabled && Ctx.bAllowRedirectorReflection && Asset.Data.IsRedirector(),
-			.VerseUploadedAtFNVersion = Ctx.VerseUploadedAtFNVersion,
-		};
-
-		if (InstancedAsset->Query(QueryOutput, QueryInput))
+		if (QueryAsset(Ctx, Asset, QueryOutput))
 		{
 			RootModule.AddAsset(PathParts,
 				{
@@ -1811,6 +1887,121 @@ FRootModule FKnownAssetTypesImpl::SplitAssetsIntoModules(
 		}
 	}
 	return RootModule;
+}
+
+// Content shipped with the engine or the game: a mount point that isn't a plugin (Engine, Game), or a plugin without Verse or with an
+// Epic API Verse scope.  UEFN modules, Epic-internal ones included, always declare a VersePath with a user scope.
+static bool IsEpicContentMountPoint(const FString& MountPoint)
+{
+	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(MountPoint);
+	return !Plugin || Plugin->GetVersePath().IsEmpty()
+		|| Plugin->GetDescriptor().VerseScope == ::EVerseScope::PublicAPI || Plugin->GetDescriptor().VerseScope == ::EVerseScope::InternalAPI;
+}
+
+// A child whose parent lives under another mount point finds no class to inherit from, so each such parent is copied once into a
+// submodule standing in for its mount point and the child only declares its overrides.  Copies are reflected parentless: full set.
+// The submodule only exists in the generated asset manifest, with no content folder behind it; its classes still make the original
+// parent assets, and the project's Verse code can reference them like any other reflected asset.
+void FKnownAssetTypesImpl::ReflectExternalParentAssets(FGeneratorContext& Ctx, FRootModule& RootModule) const
+{
+	using namespace Verse::AssetReflection;
+	TRACE_CPUPROFILER_EVENT_SCOPE(FSolarisModule::GenerateAssetManifest::ReflectExternalParentAssets);
+
+	// Never alongside DDC payloads: their per-asset keys don't cover the copies a child resolves against
+	if (GEnableVerseExternalParentReflection == 0
+		|| (GEnableVerseExternalParentReflection == 2 && !VerseFN::UploadedAtFNVersion::EnableVerseExternalParentReflection(Ctx.VerseUploadedAtFNVersion))
+		|| bEnableVerseAssetReflectionDDC || !RootModule.IsRelativeAssetRemappingEnabled())
+	{
+		return;
+	}
+
+	// Epic-internal projects copy from any mount point, as <epic_internal> classes that every child resolves through the access hack.
+	// Other projects copy Epic content only, as <scoped> classes for their <scoped> children (see CanInheritExternalParent).
+	const bool bHackPublicAccess = RootModule.CanHackPublicAccess();
+	const EAccessLevel CopyAccessLevel = bHackPublicAccess ? EAccessLevel::EpicInternal : EAccessLevel::Scoped;
+
+	// Keyed by mount point, then by object path, so that the output doesn't depend on traversal order
+	TSortedMap<FString, TSortedMap<FString, const UObject*>> ParentsByMountPoint;
+	TArray<const FModule*> PendingModules{ &RootModule };
+	while (!PendingModules.IsEmpty())
+	{
+		const FModule* Module = PendingModules.Pop();
+		for (const TPair<FString, FModule>& Submodule : Module->Submodules)
+		{
+			PendingModules.Add(&Submodule.Value);
+		}
+
+		for (const TPair<FString, FModuleAsset>& KV : Module->Assets)
+		{
+			const FModuleAsset& ModuleAsset = KV.Value;
+			if (ModuleAsset.ValidationState != EAssetValidationState::Valid)
+			{
+				continue;
+			}
+
+			const UObject* Parent = FindInstancedAssetMapping(&ModuleAsset.Asset.Type)->GetParentAsset(ModuleAsset.Asset.Data, RootModule);
+			if (Parent == nullptr)
+			{
+				continue;
+			}
+
+			const FString ParentMountPoint = ::FPackageName::SplitPackageNameRoot(Parent->GetPackage()->GetFName(), nullptr);
+			if (ParentMountPoint != RootModule.MountPoint
+				&& (bHackPublicAccess || IsEpicContentMountPoint(ParentMountPoint))
+				&& RootModule.CanInheritExternalParent(ModuleAsset.Asset.GetAccessLevel()))
+			{
+				ParentsByMountPoint.FindOrAdd(ParentMountPoint).Add(Parent->GetPathName(), Parent);
+			}
+		}
+	}
+
+	for (const TPair<FString, TSortedMap<FString, const UObject*>>& MountPointParents : ParentsByMountPoint)
+	{
+		TArray<FModuleAsset> ExternalParents;
+		for (const TPair<FString, const UObject*>& ParentByPath : MountPointParents.Value)
+		{
+			FAssetData& ParentData = *Ctx.ExternalParentAssetData.Emplace_GetRef(MakeUnique<FAssetData>(ParentByPath.Value, FAssetData::ECreationFlags::SkipAssetRegistryTagsGathering));
+			// The copy takes the project-wide access chosen above, whatever the parent's own; Scoped is Private in package-flag terms
+			ParentData.PackageFlags = CopyAccessLevel == EAccessLevel::Scoped
+				? ParentData.PackageFlags | PKG_NotExternallyReferenceable
+				: (ParentData.PackageFlags & ~PKG_NotExternallyReferenceable) | PKG_AccessSpecifierEpicInternal;
+
+			const FAssetType* AssetType = FindAssetType(Ctx, ParentData, ParentData);
+			if (AssetType == nullptr)
+			{
+				continue;
+			}
+
+			FAsset Asset =
+			{
+				.Data = ParentData,
+				.Type = *AssetType,
+				.RedirectorTarget = ParentData,
+				.AssetTypeConfig = Ctx.AssetsConfig->GetAssetConfig(AssetType->ClassDesc.UEName),
+			};
+
+			// A copy is only worth emitting when it yields a class for the children to inherit from.  The parent is already in
+			// memory, so Query's PreloadAsset queues no load request after the flush in GenerateAssetManifest.
+			FInstancedAssetQueryOutput QueryOutput(Ctx.LoadingAssets, Ctx.LoadingAssetIds);
+			const bool bGeneratesType = QueryAsset(Ctx, Asset, QueryOutput)
+				&& QueryOutput.Definitions.ContainsByPredicate([](const FDefinition& Definition) { return Definition.Kind == EAssetDeclKind::Type; });
+			if (bGeneratesType)
+			{
+				ExternalParents.Add(FModuleAsset
+					{
+						.Asset = MoveTemp(Asset),
+						.Fragments = MoveTemp(QueryOutput.Fragments),
+						.Definitions = MoveTemp(QueryOutput.Definitions),
+					});
+			}
+		}
+
+		// Prefixed to keep clear of authored identifiers, which aren't checked: only generated names and keywords are
+		const FString ModuleName = UE::Core::MakeValidVerseIdentifier(TEXT("ExternalParent_") + MountPointParents.Key);
+		RootModule.AddExternalParentAssets(ModuleName, MoveTemp(ExternalParents));
+	}
+
+	UE_CLOGF(!RootModule.ExternalParentFolders.IsEmpty(), LogSolaris, Log, "Asset reflection copied %d parents from other mount points into package %s", RootModule.ExternalParentFolders.Num(), Ctx.PackageName.AsCString());
 }
 
 } // namespace Verse::Assets::Private

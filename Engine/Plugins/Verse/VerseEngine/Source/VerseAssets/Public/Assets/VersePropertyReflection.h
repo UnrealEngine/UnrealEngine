@@ -437,6 +437,12 @@ namespace IPropertyReflection
 		virtual bool UsesParentChildAssetMapping() const { return false; }
 
 		/**
+		* Whether classes are generated as children of their parent class: the shared console variable, limited to
+		* Epic-internal projects, or the reflector's own opt-in above.
+		*/
+		UE_API bool IsParentChildAssetMappingEnabled(const Verse::AssetReflection::FRootModule* RootModule) const;
+
+		/**
 		* This is an optional override function for when remapping parent->child types. E.g. an MIC to it's parent Material
 		* This avoids bloating the digest text as we just set overrides, and it means we can cast parent->child types for re-use and simplifying other code areas.
 		*

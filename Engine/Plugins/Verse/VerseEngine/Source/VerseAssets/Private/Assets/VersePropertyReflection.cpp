@@ -50,9 +50,9 @@ namespace IPropertyReflection
 
 
 #if WITH_VERSE_COMPILER
-	bool CanEnableParentChildAssetMapping(const Verse::AssetReflection::FRootModule* RootModule)
+	bool InstancedReflection::IsParentChildAssetMappingEnabled(const Verse::AssetReflection::FRootModule* RootModule) const
 	{
-		return bEnableVerseParentChildAssetMapping && RootModule && RootModule->CanHackPublicAccess();
+		return (bEnableVerseParentChildAssetMapping && RootModule && RootModule->CanHackPublicAccess()) || UsesParentChildAssetMapping();
 	}
 
 	bool CanEnableGetterSetterPropertyReflection(const Verse::AssetReflection::FRootModule* RootModule)
@@ -310,7 +310,7 @@ namespace IPropertyReflection
 		
 		uLang::CUTF8String InheritedType;
 		bool bUsesParent = false;
-		if (CanEnableParentChildAssetMapping(Input.RootModule) || UsesParentChildAssetMapping())
+		if (IsParentChildAssetMappingEnabled(Input.RootModule))
 		{
 			bUsesParent = OptionalParentRemapping(Input, ThisQualifier, ThisType, InheritedType);
 		}

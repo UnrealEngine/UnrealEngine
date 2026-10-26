@@ -23,6 +23,7 @@
 #include "uLang/SourceProject/UploadedAtFNVersion.h"
 #include "ULangUEUtils.h"
 #include "UObject/NameTypes.h"
+#include "UObject/Package.h"
 #include "UObject/UnrealType.h"
 #include "VerseAssetsConfig.h"
 #include "VerseAssetReflection.h"
@@ -235,6 +236,64 @@ namespace MaterialReflection
 		return false;
 	}
 
+	/** Loads the asset if it is exactly a MIC (not a subclass), the only kind OptionalParentRemapping gives a parent to. */
+	static const UMaterialInstanceConstant* GetMaterialInstanceConstant(const FAssetData& AssetData)
+	{
+		if (AssetData.AssetClassPath != UMaterialInstanceConstant::StaticClass()->GetClassPathName())
+		{
+			return nullptr;
+		}
+		return Cast<UMaterialInstanceConstant>(AssetData.GetAsset());
+	}
+
+	/**
+	* Whether the instance has a parent with the same layer stack, the precondition for generating it as a child of its parent.
+	*
+	* An instance whose layer stack differs from its parent's is deliberately reflected as parentless, so it declares its
+	* whole parameter list rather than inheriting one.  Layer overrides can introduce new parameters, and the assumption is
+	* made that the base material class declares a full parameter set, and child classes can subsequently assume all member
+	* parameters should be marked <override>.
+	*
+	* Compares the resolved function lists rather than merely checking FStaticParameterSet::bHasMaterialLayers.  That flag is
+	* set from FMaterialLayersFunctions::MatchesParent, whose final check reads:
+	*
+	*     if (LayerIndex > 0 && Runtime.Blends[LayerIndex - 1] == ParentRuntime.Blends[...])
+	*         return false;
+	*
+	* Which seems like a bug -- the comparison appears inverted and that it should be "!=".  Even if that were fixed, this
+	* comparison is narrower, only checking what specifically matters to reflection, so it's not unreasonable to separate
+	* it out either way (although that bug should be independently investigated).
+	*/
+	static bool SharesParentLayerStack(const UMaterialInstanceConstant& Material)
+	{
+		const UMaterialInterface* MICParent = Material.Parent;
+		if (!MICParent)
+		{
+			return false;
+		}
+
+		FMaterialLayersFunctions InstanceLayers;
+		FMaterialLayersFunctions ParentLayers;
+		const bool bInstanceHasLayers = Material.GetMaterialLayers(InstanceLayers);
+		const bool bParentHasLayers = MICParent->GetMaterialLayers(ParentLayers);
+
+		return bInstanceHasLayers == bParentHasLayers
+			&& (!bInstanceHasLayers || (InstanceLayers.Layers == ParentLayers.Layers && InstanceLayers.Blends == ParentLayers.Blends));
+	}
+
+	/**
+	* The parent an instance is generated as a child of, or null when it's generated without one.  A parent copied in from
+	* another mount point is the base of its chain: it declares every parameter rather than inheriting from a copy of its own parent.
+	*/
+	static const UMaterialInterface* GetVerseParent(const Verse::AssetReflection::FRootModule& RootModule, const UMaterialInstanceConstant& Material)
+	{
+		if (RootModule.IsExternalParentPackage(Material.GetPackage()->GetFName()) || !SharesParentLayerStack(Material))
+		{
+			return nullptr;
+		}
+		return Material.Parent;
+	}
+
 	/**
 	* Resolves the Verse type that an instance's generated class inherits from, or returns empty if it's generated without a
 	* parent.  AccessLevel and ReferencingFolderPath are the instance's own, as the asset doing the referencing.
@@ -245,38 +304,8 @@ namespace MaterialReflection
 		Verse::AssetReflection::EAccessLevel AccessLevel,
 		const FString& ReferencingFolderPath)
 	{
-		UMaterialInterface* MICParent = Material.Parent;
-		if (!MICParent)
-		{
-			return {};
-		}
-
-		/**
-		* An instance whose layer stack differs from its parent's is deliberately reflected as parentless, so it declares its
-		* whole parameter list rather than inheriting one.  Layer overrides can introduce new parameters, and the assumption is
-		* made that the base material class declares a full parameter set, and child classes can subsequently assume all member
-		* parameters should be marked <override>.
-		*
-		* Compares the resolved function lists rather than merely checking FStaticParameterSet::bHasMaterialLayers.  That flag is
-		* set from FMaterialLayersFunctions::MatchesParent, whose final check reads:
-		*
-		*     if (LayerIndex > 0 && Runtime.Blends[LayerIndex - 1] == ParentRuntime.Blends[...])
-		*         return false;
-		*
-		* Which seems like a bug -- the comparison appears inverted and that it should be "!=".  Even if that were fixed, this
-		* comparison is narrower, only checking what specifically matters to reflection, so it's not unreasonable to separate
-		* it out either way (although that bug should be independently investigated).
-		*/
-		FMaterialLayersFunctions InstanceLayers;
-		FMaterialLayersFunctions ParentLayers;
-		const bool bInstanceHasLayers = Material.GetMaterialLayers(InstanceLayers);
-		const bool bParentHasLayers = MICParent->GetMaterialLayers(ParentLayers);
-
-		const bool bLayerStackDiffers = bInstanceHasLayers != bParentHasLayers
-			|| (bInstanceHasLayers
-				&& (InstanceLayers.Layers != ParentLayers.Layers || InstanceLayers.Blends != ParentLayers.Blends));
-
-		if (bLayerStackDiffers)
+		const UMaterialInterface* Parent = GetVerseParent(RootModule, Material);
+		if (!Parent)
 		{
 			return {};
 		}
@@ -287,8 +316,14 @@ namespace MaterialReflection
 		return RootModule.FindVerseAssetDecl(
 			AccessLevel,
 			Verse::AssetReflection::EAssetDeclKind::Type,
-			MICParent->GetPathName(),
+			Parent->GetPathName(),
 			ReferencingFolderPath);
+	}
+
+	const UObject* FMaterialInstancedReflection::GetParentAsset(const FAssetData& AssetData, const Verse::AssetReflection::FRootModule& RootModule) const
+	{
+		const UMaterialInstanceConstant* Material = IsParentChildAssetMappingEnabled(&RootModule) ? GetMaterialInstanceConstant(AssetData) : nullptr;
+		return Material ? GetVerseParent(RootModule, *Material) : nullptr;
 	}
 
 	/**
@@ -326,10 +361,9 @@ namespace MaterialReflection
 		const uLang::CUTF8String& DefaultType,
 		uLang::CUTF8String& OutInheritedType) const
 	{
-		static const FTopLevelAssetPath MICPath(TEXT("/Script/Engine"), TEXT("MaterialInstanceConstant"));
-		if(Input.RootModule && Input.Asset.Data.AssetClassPath == MICPath)
-		{ 
-			if (const UMaterialInstanceConstant* Material = Cast<UMaterialInstanceConstant>(Input.Asset.Data.GetAsset()))
+		if (Input.RootModule)
+		{
+			if (const UMaterialInstanceConstant* Material = GetMaterialInstanceConstant(Input.Asset.Data))
 			{
 				const uLang::CUTF8String MICParentVersePath = FindVerseParentType(
 					*Input.RootModule,

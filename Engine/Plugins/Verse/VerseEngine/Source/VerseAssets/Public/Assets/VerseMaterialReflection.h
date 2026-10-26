@@ -28,6 +28,7 @@ namespace MaterialReflection
 		explicit FMaterialInstancedReflection(const FString& AssetTypeName);
 
 		virtual uint32 GetReflectionConfigHash() const override;
+		virtual const UObject* GetParentAsset(const FAssetData& AssetData, const Verse::AssetReflection::FRootModule& RootModule) const override;
 
 	protected:
 		virtual bool IsReflectionEnabledForAssetClass() const override;

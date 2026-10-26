@@ -373,6 +373,13 @@ struct AUTORTFM_OVERRIDE_MAY_DISABLE IInstancedAsset
 	// Contributes reflector-owned configuration state to the asset manifest DDC key.  Handles the influence
 	// of asset specific CVars which affect reflection, but aren't accessible from the Solaris plugin itself.
 	virtual uint32 GetReflectionConfigHash() const { return 0; }
+
+	// The asset this one is generated as a child of, or null.  Returned whether or not a class exists for it: a parent under
+	// another mount point gets one copied into the manifest on demand (see FRootModule::AddExternalParentAssets).
+	virtual const UObject* GetParentAsset(const FAssetData& AssetData, const FRootModule& RootModule) const
+	{
+		return nullptr;
+	}
 };
 
 struct FInstancedAssetImpl : IInstancedAsset
@@ -530,6 +537,26 @@ struct FRootModule : public FModule
 		return FindVerseAssetDecl(RequiredAccessLevel, Kind, FSoftObjectPath(ObjectPathString), ReferencingPath);
 	}
 
+	// Copies parents from another mount point into the submodule ModuleName, which stands in for that mount point, and routes their
+	// package lookups there.  A taken module name, or an invalid or taken asset name, leaves the children declaring every parameter.
+	void AddExternalParentAssets(const FString& ModuleName, TArray<FModuleAsset>&& ExternalParents);
+
+	// Whether an asset of PackageName was copied in by AddExternalParentAssets.  Copies are reflected as parentless base classes.
+	bool IsExternalParentPackage(FName PackageName) const
+	{
+		return ExternalParentFolders.Contains(PackageName);
+	}
+
+	// Whether FindVerseAssetDecl may resolve references at all, per Valkyrie.EnableVerseRelativeAssetRemapping
+	bool IsRelativeAssetRemappingEnabled() const;
+
+	// Whether a child of ChildAccessLevel may inherit from a copied parent: any child under the access hack, otherwise only a <scoped>
+	// one, as an <epic_internal> or <public> child would narrow its inherited parameters to the <scoped> copy's package scope
+	bool CanInheritExternalParent(EAccessLevel ChildAccessLevel) const
+	{
+		return CanHackPublicAccess() || ChildAccessLevel == EAccessLevel::Scoped;
+	}
+
 	// TODO: This is a hack until module access is resolved.
 	SOLARIS_API bool CanHackPublicAccess() const;
 
@@ -545,6 +572,9 @@ struct FRootModule : public FModule
 	// Mount point (the first path segment, e.g. "MyPlugin") shared by every asset in this root module.  The module tree
 	// omits the mount point, and a path under any other mount point must not be resolved against this module's tree.
 	const FString MountPoint;
+
+	// Package name of each parent copied in from another mount point, to the folder of the submodule standing in for it
+	TMap<FName, FString> ExternalParentFolders;
 };
 
 } // namespace Verse::AssetReflection
