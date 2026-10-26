@@ -2450,6 +2450,14 @@ bool FReplicationWriter::CanSendObject(uint32 InternalIndex) const
 		}
 	}
 
+	// Destroys are sent by WriteObjectsPendingDestroy, so a root object pending destroy must not send state even if it was scheduled earlier in this write.
+	// Subobjects pending destroy are skipped by their owner and must not block it.
+	if (State == EReplicatedObjectState::PendingDestroy && !Info.IsSubObject)
+	{
+		UE_NET_REPLICATIONWRITER_WARN_IF_CANNOT_SEND("Due to State (%ls)", LexToString(State));
+		return false;
+	}
+
 	// Currently we do wait for CreateConfirmation before sending more data
 	// We might want to change this and allow "bombing" creation info until we get confirmation to minimize latency
 	// We also prevent objects from being transmitted if they are waiting on destroy/tear-off confirmation or cancelling destroy.
