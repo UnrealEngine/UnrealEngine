@@ -7,7 +7,7 @@ status_remark: 'Editor-only. This README documents only the USceneGraphEditorSub
 
 ## Scope
 
-This file covers `USceneGraphEditorSubsystem` (`Public/SceneGraph/`). The rest of the module (outliner, details, prefab editor mode, placement, visualizers) is not documented here; its absence below means undocumented, not nonexistent.
+This file covers `USceneGraphEditorSubsystem` (`Private/SceneGraph/`). The rest of the module (outliner, details, prefab editor mode, placement, visualizers) is not documented here; its absence below means undocumented, not nonexistent.
 
 ## Usage Notes
 
@@ -16,7 +16,7 @@ This file covers `USceneGraphEditorSubsystem` (`Public/SceneGraph/`). The rest o
 - Entity and prefab arguments are typed handles, `UBaseEntity*` and `UEntityPrefab*`, because `verse::entity` is not yet usable in reflection. Over the toolset registry a handle may also be given as the object's path, which the registry loads on the way in; Python callers load the object themselves. Given entities from a prefab asset's contents, the edit tools edit the prefab rather than a placed hierarchy; those edits reach placed instances only once `ApplyPrefabEdits` recompiles the prefab.
 - Failures raise through `UKismetSystemLibrary::RaiseScriptError` and return an empty result. The registry surfaces the raise as a tool exception. `RaiseScriptError` is silent without a script frame, so direct C++ and test callers see nothing unless they open one, which the specs do through `FRaisedErrors`.
 - Writes transact so they participate in undo. Prefab creation and `ApplyPrefabEdits` compile a Blueprint and are deliberately not transacted: an undone compile leaves the class invalid.
-- A result lists `CoverageGaps` (`ESceneGraphCoverageGap`, `Public/SceneGraph/SceneGraphEditorTypes.h`) when part of its scope could not be inspected: the asset registry still scanning, an entity under the root invalid or still loading so what hangs below it was not visited, a prefab's Verse metadata unavailable. An empty list means the call saw everything in its scope, and a result without the field is complete whenever the call did not raise. What a cap the caller set dropped is not a gap, since the caller knows the cap: the lists carry a `NumMatching*` count taken before `MaxResults`, the Describe tools `bTruncated` with `NumEntitiesExpanded` against `NumEntitiesReturned`, and an entity whose children were not walked says why in `ChildrenOmitted`. A refused call raises and returns a default result.
+- A result lists `CoverageGaps` (`ESceneGraphCoverageGap`, `Private/SceneGraph/SceneGraphEditorTypes.h`) when part of its scope could not be inspected: the asset registry still scanning, an entity under the root invalid or still loading so what hangs below it was not visited, a prefab's Verse metadata unavailable. An empty list means the call saw everything in its scope, and a result without the field is complete whenever the call did not raise. What a cap the caller set dropped is not a gap, since the caller knows the cap: the lists carry a `NumMatching*` count taken before `MaxResults`, the Describe tools `bTruncated` with `NumEntitiesExpanded` against `NumEntitiesReturned`, and an entity whose children were not walked says why in `ChildrenOmitted`. A refused call raises and returns a default result.
 - Property values are not read or written here. Pass an entity or component handle to `ObjectToolset` (`EditorToolset`), whose `GetProperties` and `SetProperties` take the object and dotted property paths. The Describe tools' `bIncludeProperties` is a diagnostic dump of the values as text, not the edit path.
 - Over MCP, field names are lower camel case (`returnValue.coverageGaps`, `returnValue.entities`) and reflected booleans keep their `b` prefix.
 
@@ -70,11 +70,6 @@ Every write transacts and participates in undo, except `CreatePrefab`, `CreatePr
 
 - Specs live in `Private/Tests/`, registered as `AIAssistant.Toolsets.SceneGraph.Entity` and `AIAssistant.Toolsets.SceneGraph.Prefabs` (EditorContext, `WITH_DEV_AUTOMATION_TESTS`): the `AIAssistant.Toolsets.` root is where every toolset's specs live, and the Fortnite Scene Graph presubmit still runs them because its `-RunTest=SceneGraph.` filters are substring matches (`FortniteGame/Build/SceneGraphBuild.xml`, `PresubmitVerse.xml`). They run against the live editor subsystem and the open editor world, and create their scratch entities and prefabs through the tools themselves.
 - `Tests/SceneGraphEditorSubsystemTestUtils.h` provides the transient `UBaseVerseSubobject` fixture the inspection helper specs instantiate, and `FRaisedErrors`, which opens a script frame on the subsystem around a call so `RaiseScriptError` reports, and collects the raised descriptions. Assert tool failures through it; a direct call with no frame raises nothing and looks like success. Each spec wraps a call that must refuse in `ExpectRaise`, which registers the LogScript warning `ThrowScriptException` logs for every raise as an expected message before the call. Without that, each refusal leaves the spec "passed with warnings" on a project that does not set `bSuppressLogWarnings`, as the Verse presubmit's VersePrototypes project does not.
-
-## Dependencies
-
-- `UnrealEd`, `Slate`, `PropertyEditor`, `TypedElementFramework` and the TEDS modules are public because this module is the editor boundary for the Scene Graph. `ToolsetCore` is public for `IToolsetProvider`; the registry itself (`ToolsetRegistry`) is not a dependency, registration is reached through `ToolsetCore`.
-- `USceneGraphEditorSubsystem` is not a C++ API. The class is `MinimalAPI` and none of its members are exported, so it is reached through Python, MCP and reflection only, and a direct call from another module fails to link. That is what lets its functions change without a deprecation cycle; export a member only as a deliberate decision for a named caller.
 
 ## Adding new code
 

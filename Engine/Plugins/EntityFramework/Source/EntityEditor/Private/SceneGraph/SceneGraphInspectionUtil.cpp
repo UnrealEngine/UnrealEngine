@@ -109,9 +109,14 @@ namespace UE::SceneGraphInspection
 		return Roots;
 	}
 
+	UWorld* FindEditorWorld()
+	{
+		return GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+	}
+
 	TArray<FLevelRoot> GatherEditorLevelRoots()
 	{
-		UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+		UWorld* World = FindEditorWorld();
 		return IsValid(World) ? GatherLevelRoots(*World) : TArray<FLevelRoot>();
 	}
 

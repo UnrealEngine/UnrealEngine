@@ -34,11 +34,9 @@ namespace UnrealBuildTool.Rules
 				"EpicGamesTemporary",
 				"WidgetRegistration",
 				"TedsOutliner",
-				"PropertyEditor",
 				"EditorSubsystem",
 				"TedsEverythingPicker",
-				"TedsVersePathRegistry",
-				"ToolsetCore"
+				"TedsVersePathRegistry"
 			}
 			);
 
@@ -46,7 +44,6 @@ namespace UnrealBuildTool.Rules
 			new string[] {
 				"AssetDefinition",
 				"AssetRegistry",
-				"Component",
 				"ContentBrowser",
 				"ContentBrowserData",
 				"ClassViewer",
@@ -59,7 +56,6 @@ namespace UnrealBuildTool.Rules
 				"KismetWidgets",
 				"MassCore",
 				"MassEntity",
-				"PropertyEditor",
 				"ToolMenus",
 				"BlueprintGraph",
 				"Solaris",
@@ -80,6 +76,7 @@ namespace UnrealBuildTool.Rules
 				"TedsPropertyEditor",
 				"TedsTypedElementBridge",
 				"ToolWidgets",
+				"ToolsetCore",
 				"TypedElementRuntime",
 				"GameProjectGeneration",
 				"Projects",

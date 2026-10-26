@@ -46,16 +46,10 @@
 
 namespace UE::SceneGraphEditorSubsystem::Private
 {
-	// Returns the current editor world, or null if none is available.
-	static UWorld* FindEditorWorld()
-	{
-		return GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
-	}
-
 	// Returns the current editor world, or null (with a raised error) if none is available.
 	static UWorld* GetEditorWorld()
 	{
-		UWorld* World = FindEditorWorld();
+		UWorld* World = UE::SceneGraphInspection::FindEditorWorld();
 		if (!World)
 		{
 			UKismetSystemLibrary::RaiseScriptError(TEXT("No editor world is available."));
@@ -577,7 +571,7 @@ namespace UE::SceneGraphEditorSubsystem::Private
 	// A mount that cannot hold assets, such as /Temp for an unsaved level, falls back to Game.
 	static FString GetProjectContentRoot()
 	{
-		if (const UWorld* World = FindEditorWorld())
+		if (const UWorld* World = UE::SceneGraphInspection::FindEditorWorld())
 		{
 			const FName MountRoot = FPackageName::GetPackageMountPoint(World->GetPackage()->GetName());
 			if (IsWritableContentRoot(MountRoot))

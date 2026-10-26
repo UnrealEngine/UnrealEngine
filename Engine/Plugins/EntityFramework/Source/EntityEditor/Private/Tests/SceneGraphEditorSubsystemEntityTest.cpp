@@ -2,7 +2,6 @@
 
 #include "Component.h"  // verse::component::StaticClass() for the class-discovery specs
 #include "Containers/UnrealString.h"
-#include "Editor.h"  // GEditor: the editor world the scratch entities live in
 #include "Engine/Level.h"
 #include "Engine/World.h"
 #include "Entity.h"  // verse::entity::StaticClass() for the lifecycle round-trip
@@ -80,7 +79,7 @@ BEGIN_DEFINE_SPEC(
 
 	ULevel* GetEditorPersistentLevel()
 	{
-		UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+		UWorld* World = UE::SceneGraphInspection::FindEditorWorld();
 		return World ? World->PersistentLevel : nullptr;
 	}
 

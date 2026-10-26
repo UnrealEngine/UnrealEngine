@@ -55,6 +55,9 @@ namespace UE::SceneGraphInspection
 	/** The scene graph root of every level of World that has one. Read-only: a level with no Scene Graph is skipped, not given a root. */
 	TArray<FLevelRoot> GatherLevelRoots(UWorld& World);
 
+	/** The level editor's world, or null when none is open. */
+	UWorld* FindEditorWorld();
+
 	/** GatherLevelRoots over the level editor's world. Empty when no level is open. */
 	TArray<FLevelRoot> GatherEditorLevelRoots();
 
