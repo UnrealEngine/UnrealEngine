@@ -5779,7 +5779,7 @@ void FLevelEditorViewportClient::DrawBrushDetails(const FSceneView* View, FPrimi
 			for (FSelectionIterator It(*ModeTools->GetSelectedActors()); It; ++It)
 			{
 				ABrush* Brush = Cast<ABrush>(*It);
-				if(Brush && Brush->Brush && !FActorEditorUtils::IsABuilderBrush(Brush))
+				if(Brush && Brush->Brush && Brush->Brush->Polys && !FActorEditorUtils::IsABuilderBrush(Brush))
 				{
 					for(int32 p = 0; p < Brush->Brush->Polys->Element.Num(); ++p)
 					{
