@@ -324,6 +324,12 @@
 	#define AA_DYNAMIC_ANTIGHOST 0
 #endif
 
+// 1 = Dynamic mask only counts pixels whose velocity differs from camera motion.
+// 0 = Dynamic mask counts every pixel that writes velocity.
+#ifndef TAA_DYNAMIC_MASK_MAGNITUDE
+	#define TAA_DYNAMIC_MASK_MAGNITUDE 0
+#endif
+
 // Sample the stencil buffer inline rather than multiple masked passes.
 #ifndef AA_SINGLE_PASS_RESPONSIVE
 	#define AA_SINGLE_PASS_RESPONSIVE	0
@@ -507,6 +513,7 @@ static const uint kNeighborsCount = 9;
 
 float HistoryPreExposureCorrection;
 float CurrentFrameWeight;
+float DynamicMaskMagnitudeThreshold;
 int bCameraCut;
 
 DECLARE_SCALAR_ARRAY(float, SampleWeights, 9);
@@ -2031,6 +2038,39 @@ FTAAHistoryPayload ClampHistory(inout FTAAIntermediaryResult IntermediaryResult,
 }
 
 
+#if AA_DYNAMIC_ANTIGHOST && AA_DYNAMIC && HISTORY_PAYLOAD_COMPONENTS == 3
+// Whether the input pixel at PixelOffset counts as dynamic for the antighosting mask.
+// Must run before PrecacheInputSceneColor, which overwrites the LDS depth cache.
+bool IsDynamicVelocitySample(in FTAAInputParameters InputParams, int2 PixelOffset)
+{
+	ENCODED_VELOCITY_TYPE EncodedVelocity = SampleVelocityTexture(InputParams.NearestBufferUV, PixelOffset);
+
+	#if TAA_DYNAMIC_MASK_MAGNITUDE
+	{
+		// Static geometry with WPO writes velocity too, so presence alone cannot tell moving objects apart.
+		if (EncodedVelocity.x <= 0.0)
+		{
+			return false;
+		}
+
+		// Each neighboring pixel uses its own depth, camera motion differs across a depth step due to parallax.
+		// The screen position is shared, the sub pixel offset is negligible.
+		float DeviceZ = SampleCachedSceneDepthTexture(InputParams, PixelOffset);
+		float4 PrevClip = mul(float4(InputParams.ScreenPos, DeviceZ, 1), View.ClipToPrevClip);
+		float2 CameraVelocity = InputParams.ScreenPos - PrevClip.xy / PrevClip.w;
+
+		float2 VelocityDeltaPixels = (DecodeVelocityFromTexture(EncodedVelocity).xy - CameraVelocity) * OutputViewportSize.xy * 0.5;
+		return dot(VelocityDeltaPixels, VelocityDeltaPixels) > DynamicMaskMagnitudeThreshold * DynamicMaskMagnitudeThreshold;
+	}
+	#else
+	{
+		return EncodedVelocity.x > 0.0;
+	}
+	#endif
+}
+#endif
+
+
 //------------------------------------------------------- TAA MAIN FUNCTION
 
 FTAAHistoryPayload TemporalAASample(uint2 GroupId, uint2 GroupThreadId, uint GroupThreadIndex, float2 ViewportUV, float FrameExposureScale)
@@ -2097,6 +2137,16 @@ FTAAHistoryPayload TemporalAASample(uint2 GroupId, uint2 GroupThreadId, uint Gro
 
 	PrecacheInputSceneDepth(InputParams);
 	PosN.z = SampleCachedSceneDepthTexture(InputParams, int2(0, 0));
+
+	// Dynamic antighosting mask, computed while the LDS depth cache is still valid.
+	#if AA_DYNAMIC_ANTIGHOST && AA_DYNAMIC && HISTORY_PAYLOAD_COMPONENTS == 3
+		bool Dynamic1 = IsDynamicVelocitySample(InputParams, int2( 0, -1));
+		bool Dynamic3 = IsDynamicVelocitySample(InputParams, int2(-1,  0));
+		bool Dynamic4 = IsDynamicVelocitySample(InputParams, int2( 0,  0));
+		bool Dynamic5 = IsDynamicVelocitySample(InputParams, int2( 1,  0));
+		bool Dynamic7 = IsDynamicVelocitySample(InputParams, int2( 0,  1));
+		bool Dynamic = Dynamic1 || Dynamic3 || Dynamic4 || Dynamic5 || Dynamic7;
+	#endif
 
 	// Screen position of minimum depth.
 	float2 VelocityOffset = float2(0.0, 0.0);
@@ -2219,19 +2269,10 @@ FTAAHistoryPayload TemporalAASample(uint2 GroupId, uint2 GroupThreadId, uint Gro
 	// DYNAMIC ANTI GHOSTING
 	// ---------------------
 	#if AA_DYNAMIC_ANTIGHOST && AA_DYNAMIC && HISTORY_PAYLOAD_COMPONENTS == 3
-	bool Dynamic4;
 	{
 		#if !AA_DYNAMIC
 			#error AA_DYNAMIC_ANTIGHOST requires AA_DYNAMIC
 		#endif
-		// TODO: try a 2x2 for AA_UPSAMPLE
-		bool Dynamic1 = SampleVelocityTexture(InputParams.NearestBufferUV, int2( 0, -1)).x > 0;
-		bool Dynamic3 = SampleVelocityTexture(InputParams.NearestBufferUV, int2(-1,  0)).x > 0;
-		Dynamic4 = SampleVelocityTexture(InputParams.NearestBufferUV).x > 0;
-		bool Dynamic5 = SampleVelocityTexture(InputParams.NearestBufferUV, int2( 1,  0)).x > 0;
-		bool Dynamic7 = SampleVelocityTexture(InputParams.NearestBufferUV, int2( 0,  1)).x > 0;
-
-		bool Dynamic = Dynamic1 || Dynamic3 || Dynamic4 || Dynamic5 || Dynamic7;
 		IgnoreHistory = IgnoreHistory || (!Dynamic && History.Color.a > 0);
 	}
 	#endif

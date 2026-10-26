@@ -58,6 +58,36 @@ TAutoConsoleVariable<int32> CVarTemporalAAQuality(
 	TEXT(" 3: Quality 1 input filtering, enable anti-ghosting"),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 
+TAutoConsoleVariable<bool> CVarTemporalAADynamicMaskEnableMagnitude(
+	TEXT("r.TemporalAA.DynamicMask.EnableMagnitude"),
+	false,
+	TEXT("Whether the antighosting dynamic mask only counts a pixel as dynamic when its velocity differs from camera motion by more than\n")
+	TEXT("r.TemporalAA.DynamicMask.MagnitudeThreshold, instead of any pixel that writes velocity. Static geometry with WPO writes velocity,\n")
+	TEXT("which otherwise stops the mask from rejecting history. Only affects qualities 2 and 3.\n")
+	TEXT(" 0: any written velocity is dynamic (default);\n")
+	TEXT(" 1: magnitude based.\n"),
+	ECVF_RenderThreadSafe);
+
+TAutoConsoleVariable<float> CVarTemporalAADynamicMaskMagnitudeThreshold(
+	TEXT("r.TemporalAA.DynamicMask.MagnitudeThreshold"),
+	0.5f,
+	TEXT("Minimum difference, in output pixels, between a pixel's written velocity and camera motion for it to count as dynamic.\n")
+	TEXT("Only used when r.TemporalAA.DynamicMask.EnableMagnitude is 1.\n"),
+	ECVF_RenderThreadSafe);
+
+TAutoConsoleVariable<bool> CVarTemporalAADynamicMaskSupported(
+	TEXT("r.TemporalAA.DynamicMask.Supported"),
+	false,
+	TEXT("Whether the dynamic mask magnitude TAA permutation is supported on this platform. Read-only.\n")
+	TEXT("Set to true in the platform's engine ini [ConsoleVariables] to cook it. Only useful where WPO velocity is on (r.Velocity.EnableVertexDeformation is not 0).\n"),
+	ECVF_ReadOnly | ECVF_RenderThreadSafe);
+
+static bool IsTemporalAADynamicMaskSupportedForPlatform(EShaderPlatform Platform)
+{
+	static FShaderPlatformCachedIniValue<bool> CachedValue(TEXT("r.TemporalAA.DynamicMask.Supported"));
+	return CachedValue.Get(Platform);
+}
+
 TAutoConsoleVariable<float> CVarTemporalAAHistorySP(
 	TEXT("r.TemporalAA.HistoryScreenPercentage"),
 	100.0f,
@@ -162,6 +192,14 @@ public:
 	class FTAAPassConfigDim : SHADER_PERMUTATION_ENUM_CLASS("TAA_PASS_CONFIG", ETAAPassConfig);
 	class FTAAQualityDim : SHADER_PERMUTATION_ENUM_CLASS("TAA_QUALITY", ETAAQuality);
 	class FTAAScreenPercentageDim : SHADER_PERMUTATION_INT("TAA_SCREEN_PERCENTAGE_RANGE", 4);
+	class FTAADynamicMaskMagnitudeDim : SHADER_PERMUTATION_BOOL("TAA_DYNAMIC_MASK_MAGNITUDE");
+
+	// The dynamic mask only exists in the Main, MainUpsampling and MainSuperSampling pass configs, at the qualities with antighosting.
+	static bool SupportsDynamicMaskMagnitude(ETAAPassConfig PassConfig, ETAAQuality Quality)
+	{
+		return (PassConfig == ETAAPassConfig::Main || PassConfig == ETAAPassConfig::MainUpsampling || PassConfig == ETAAPassConfig::MainSuperSampling) &&
+			(Quality == ETAAQuality::High || Quality == ETAAQuality::MediumHigh);
+	}
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER(FVector4f, ViewportUVToInputBufferUV)
@@ -169,6 +207,7 @@ public:
 		SHADER_PARAMETER(FVector2f, ScreenPosAbsMax)
 		SHADER_PARAMETER(float, HistoryPreExposureCorrection)
 		SHADER_PARAMETER(float, CurrentFrameWeight)
+		SHADER_PARAMETER(float, DynamicMaskMagnitudeThreshold)
 		SHADER_PARAMETER(int32, bCameraCut)
 
 		SHADER_PARAMETER_SCALAR_ARRAY(float, SampleWeights, [9])
@@ -245,7 +284,8 @@ class FTemporalAAPS : public FTemporalAA
 		FTemporalAA::FAlphaChannelDim,
 		FTemporalAA::FTAAPassConfigDim,
 		FTemporalAA::FTAAQualityDim,
-		FTemporalAA::FTAAScreenPercentageDim>;
+		FTemporalAA::FTAAScreenPercentageDim,
+		FTemporalAA::FTAADynamicMaskMagnitudeDim>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FTemporalAA::FParameters, Common)
@@ -254,6 +294,13 @@ class FTemporalAAPS : public FTemporalAA
 		
 	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
 	{
+		if (!SupportsDynamicMaskMagnitude(
+			PermutationVector.Get<FTemporalAA::FTAAPassConfigDim>(),
+			PermutationVector.Get<FTemporalAA::FTAAQualityDim>()))
+		{
+			PermutationVector.Set<FTemporalAA::FTAADynamicMaskMagnitudeDim>(false);
+		}
+
 		if (PermutationVector.Get<FTemporalAA::FTAAPassConfigDim>() == ETAAPassConfig::Main ||
 			PermutationVector.Get<FTemporalAA::FTAAPassConfigDim>() == ETAAPassConfig::MainUpsampling ||
 			PermutationVector.Get<FTemporalAA::FTAAPassConfigDim>() == ETAAPassConfig::MainSuperSampling ||
@@ -317,6 +364,12 @@ class FTemporalAAPS : public FTemporalAA
 			return false;
 		}
 
+		if (PermutationVector.Get<FTemporalAA::FTAADynamicMaskMagnitudeDim>() &&
+			!IsTemporalAADynamicMaskSupportedForPlatform(Parameters.Platform))
+		{
+			return false;
+		}
+
 		return SupportsGen4TAA(Parameters.Platform);
 	}
 
@@ -342,7 +395,8 @@ class FTemporalAACS : public FTemporalAA
 		FTemporalAA::FTAAScreenPercentageDim,
 		FTAADownsampleDim,
 		FTAAVgprOptDim,
-		FTAALargeGroupDim>;
+		FTAALargeGroupDim,
+		FTemporalAA::FTAADynamicMaskMagnitudeDim>;
 
 	// Output tile size per dispatched group. Differs from the [numthreads(...)] for LargeGroup,
 	// where each thread processes a horizontal pair of output pixels.
@@ -445,6 +499,11 @@ class FTemporalAACS : public FTemporalAA
 			PermutationVector.Set<FTAALargeGroupDim>(false);
 		}
 
+		if (!SupportsDynamicMaskMagnitude(PermutationVector.Get<FTAAPassConfigDim>(), Quality))
+		{
+			PermutationVector.Set<FTemporalAA::FTAADynamicMaskMagnitudeDim>(false);
+		}
+
 		return PermutationVector;
 	}
 
@@ -509,6 +568,12 @@ class FTemporalAACS : public FTemporalAA
 
 		if (PermutationVector.Get<FTAALargeGroupDim>() &&
 			!IsTemporalAALargeGroupSupportedForPlatform(Parameters.Platform))
+		{
+			return false;
+		}
+
+		if (PermutationVector.Get<FTemporalAA::FTAADynamicMaskMagnitudeDim>() &&
+			!IsTemporalAADynamicMaskSupportedForPlatform(Parameters.Platform))
 		{
 			return false;
 		}
@@ -829,6 +894,7 @@ FTAAOutputs AddTemporalAAPass(
 
 		PassParameters->ViewUniformBuffer = View.ViewUniformBuffer;
 		PassParameters->CurrentFrameWeight = CVarTemporalAACurrentFrameWeight.GetValueOnRenderThread();
+		PassParameters->DynamicMaskMagnitudeThreshold = CVarTemporalAADynamicMaskMagnitudeThreshold.GetValueOnRenderThread();
 		PassParameters->bCameraCut = bCameraCut;
 
 		PassParameters->SceneDepthTexture = Inputs.SceneDepthTexture;
@@ -983,6 +1049,9 @@ FTAAOutputs AddTemporalAAPass(
 		PermutationVector.Set<FTemporalAA::FTAAPassConfigDim>(Inputs.Pass);
 		PermutationVector.Set<FTemporalAA::FTAAQualityDim>(Inputs.Quality);
 		PermutationVector.Set<FTemporalAACS::FTAADownsampleDim>(Inputs.bDownsample);
+		PermutationVector.Set<FTemporalAA::FTAADynamicMaskMagnitudeDim>(
+			IsTemporalAADynamicMaskSupportedForPlatform(View.GetShaderPlatform()) &&
+			CVarTemporalAADynamicMaskEnableMagnitude.GetValueOnRenderThread());
 		PermutationVector.Set<FTemporalAACS::FTAAVgprOptDim>(
 			IsTemporalAAVGPROptSupportedForPlatform(View.GetShaderPlatform()) &&
 			CVarTemporalAAVGPROpt.GetValueOnRenderThread() != 0);
@@ -1077,12 +1146,13 @@ FTAAOutputs AddTemporalAAPass(
 
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
-			RDG_EVENT_NAME("TAA(%s Quality=%s%s%s%s) %dx%d -> %dx%d",
+			RDG_EVENT_NAME("TAA(%s Quality=%s%s%s%s%s) %dx%d -> %dx%d",
 				PassName,
 				kTAAQualityNames[int32(PermutationVector.Get<FTemporalAA::FTAAQualityDim>())],
 				PermutationVector.Get<FTemporalAA::FAlphaChannelDim>() ? TEXT(" Alpha") : TEXT(""),
 				PermutationVector.Get<FTemporalAACS::FTAAVgprOptDim>() ? TEXT(" VGPROpt") : TEXT(""),
 				PermutationVector.Get<FTemporalAACS::FTAALargeGroupDim>() ? TEXT(" LargeGroup") : TEXT(""),
+				PermutationVector.Get<FTemporalAA::FTAADynamicMaskMagnitudeDim>() ? TEXT(" DynamicMaskMagnitude") : TEXT(""),
 				PracticableSrcRect.Width(), PracticableSrcRect.Height(),
 				PracticableDestRect.Width(), PracticableDestRect.Height()),
 			ComputeShader,
@@ -1097,6 +1167,9 @@ FTAAOutputs AddTemporalAAPass(
 		PermutationVector.Set<FTemporalAA::FAlphaChannelDim>(bSupportsAlpha);
 		PermutationVector.Set<FTemporalAA::FTAAPassConfigDim>(Inputs.Pass);
 		PermutationVector.Set<FTemporalAA::FTAAQualityDim>(Inputs.Quality);
+		PermutationVector.Set<FTemporalAA::FTAADynamicMaskMagnitudeDim>(
+			IsTemporalAADynamicMaskSupportedForPlatform(View.GetShaderPlatform()) &&
+			CVarTemporalAADynamicMaskEnableMagnitude.GetValueOnRenderThread());
 
 		if (IsTAAUpsamplingConfig(Inputs.Pass))
 		{
@@ -1136,10 +1209,11 @@ FTAAOutputs AddTemporalAAPass(
 		FPixelShaderUtils::AddFullscreenPass(
 			GraphBuilder,
 			View.ShaderMap,
-			RDG_EVENT_NAME("TAA(%s Quality=%s%s) %dx%d -> %dx%d",
+			RDG_EVENT_NAME("TAA(%s Quality=%s%s%s) %dx%d -> %dx%d",
 				PassName,
 				kTAAQualityNames[int32(PermutationVector.Get<FTemporalAA::FTAAQualityDim>())],
 				PermutationVector.Get<FTemporalAA::FAlphaChannelDim>() ? TEXT(" Alpha") : TEXT(""),
+				PermutationVector.Get<FTemporalAA::FTAADynamicMaskMagnitudeDim>() ? TEXT(" DynamicMaskMagnitude") : TEXT(""),
 				PracticableSrcRect.Width(), PracticableSrcRect.Height(),
 				PracticableDestRect.Width(), PracticableDestRect.Height()),
 			PixelShader,
