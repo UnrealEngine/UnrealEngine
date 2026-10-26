@@ -2,6 +2,9 @@
 
 #include "Linux/DirectoryWatchRequestLinux.h"
 #include "HAL/FileManager.h"
+#include "HAL/IConsoleManager.h"
+#include "HAL/PlatformTime.h"
+#include "Misc/DateTime.h"
 #include "DirectoryWatcherPrivate.h"
 
 #if !UE_BUILD_SHIPPING
@@ -16,14 +19,52 @@
 
 #define VERBOSE_STATS  1
 
+static TAutoConsoleVariable<float> CVarWatchRetryIntervalSeconds(
+	TEXT("DirectoryWatcher.Linux.WatchRetryIntervalSeconds"),
+	30.0f,
+	TEXT("After inotify watches run out, how often to retry watching the directories that could not be watched. 0 disables retrying."));
+
+static TAutoConsoleVariable<float> CVarWatchRetryBudgetMs(
+	TEXT("DirectoryWatcher.Linux.WatchRetryBudgetMs"),
+	2.0f,
+	TEXT("Maximum time per tick spent watching directories that were left unwatched after inotify watches ran out."));
+
 static bool GDumpStats = false;
 static bool GDumpedError = false;
 static FString GINotifyErrorMsg;
 
+/** True from the first time inotify watches run out until every unwatched directory has been watched */
+static bool GOutOfWatches = false;
+static double GNextWatchRetryTime = 0.0;
+
+/** UTC Unix time after which events may have been lost if the inotify queue overflows */
+static int64 GLastDrainedTimestamp = 0;
+
 int FDirectoryWatchRequestLinux::GFileDescriptor = -1;
 TMultiMap<int32, FDirectoryWatchRequestLinux::FWatchInfo> FDirectoryWatchRequestLinux::GWatchDescriptorsToWatchInfo;
 
-static uint32 GetPathNameHash(const FString& Key)
+static void ScheduleWatchRetry()
+{
+	const float RetryIntervalSeconds = CVarWatchRetryIntervalSeconds.GetValueOnGameThread();
+	GNextWatchRetryTime = (RetryIntervalSeconds > 0.0f) ? FPlatformTime::Seconds() + RetryIntervalSeconds : TNumericLimits<double>::Max();
+
+	if (!GOutOfWatches)
+	{
+		GOutOfWatches = true;
+		UE_LOGF(LogDirectoryWatcher, Warning, "Out of inotify watches, some directory changes will be missed. Raise fs.inotify.max_user_watches to watch every directory; unwatched directories are retried every %.0f seconds.",
+			RetryIntervalSeconds);
+	}
+}
+
+static void ClearOutOfWatches()
+{
+	GOutOfWatches = false;
+	GNextWatchRetryTime = 0.0;
+	GINotifyErrorMsg.Empty();
+	GDumpedError = false;
+}
+
+static uint64 GetPathNameHash(const FString& Key)
 {
 	const TCHAR* Str = &Key[0];
 	uint32 StrLen = sizeof(TCHAR) * Key.Len();
@@ -67,6 +108,8 @@ void FDirectoryWatchRequestLinux::Shutdown()
 	}
 
 	PathNameHashSet.Empty();
+	UnwatchedDirectories.Empty();
+	UnwatchedPathNameHashes.Empty();
 	NumFailedWatches = 0;
 
 	if (GWatchDescriptorsToWatchInfo.IsEmpty() && (GFileDescriptor != -1))
@@ -95,26 +138,39 @@ bool FDirectoryWatchRequestLinux::Init(const FString& InDirectory, uint32 Flags)
 
 	UE_LOGF(LogDirectoryWatcher, Verbose, "Adding watch for directory tree '%ls'", *WatchDirectory);
 
-	if (GFileDescriptor == -1)
+	if (!InitFileDescriptor())
 	{
-		GFileDescriptor = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
-		if (GFileDescriptor == -1)
-		{
-			if (errno == EMFILE)
-			{
-				SetINotifyErrorMsg(TEXT("Failed to init inotify (ran out of inotify instances)"));
-			}
-			else
-			{
-				UE_LOGF(LogDirectoryWatcher, Error, "Failed to init inotify (errno=%d, %s)", errno, strerror(errno));
-			}
-			return false;
-		}
+		return false;
 	}
 
 	// Find all subdirs and add inotify watch requests
 	WatchDirectoryTree(WatchDirectory, nullptr);
 
+	return true;
+}
+
+bool FDirectoryWatchRequestLinux::InitFileDescriptor()
+{
+	if (GFileDescriptor != -1)
+	{
+		return true;
+	}
+
+	GFileDescriptor = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+	if (GFileDescriptor == -1)
+	{
+		if (errno == EMFILE)
+		{
+			SetINotifyErrorMsg(TEXT("Failed to init inotify (ran out of inotify instances)"));
+		}
+		else
+		{
+			UE_LOGF(LogDirectoryWatcher, Error, "Failed to init inotify (errno=%d, %s)", errno, strerror(errno));
+		}
+		return false;
+	}
+
+	GLastDrainedTimestamp = FDateTime::UtcNow().ToUnixTimestamp();
 	return true;
 }
 
@@ -141,12 +197,12 @@ void FDirectoryWatchRequestLinux::EndWatchRequest()
 	bEndWatchRequestInvoked = true;
 }
 
-void FDirectoryWatchRequestLinux::ProcessNotifications(TMap<FString, FDirectoryWatchRequestLinux*>& RequestMap)
+void FDirectoryWatchRequestLinux::ProcessNotifications(FDirectoryWatchRequestMap& RequestMap)
 {
 	checkf(IsInGameThread(), TEXT("INotify operations only support on main thread"));
 
-	ProcessAllINotifyChanges();
-	
+	ProcessAllINotifyChanges(RequestMap);
+
 	// Create a list of the WatchRequests to process this tick. Do not iterate over RequestMap when calling ProcessPendingNotifications because
 	// calls to Register or Unregister requests while processing delegates would modify it while we are iterating over it
 	TArray<FDirectoryWatchRequestLinux*> WatchRequestsToProcessThisFrame;
@@ -155,7 +211,9 @@ void FDirectoryWatchRequestLinux::ProcessNotifications(TMap<FString, FDirectoryW
 	{
 		WatchRequestsToProcessThisFrame.Add(MapIt.Value());
 	}
-	
+
+	RetryUnwatchedDirectories(WatchRequestsToProcessThisFrame);
+
 	// Trigger any file change notification delegates
 	for (FDirectoryWatchRequestLinux* WatchRequest : WatchRequestsToProcessThisFrame)
 	{
@@ -165,10 +223,22 @@ void FDirectoryWatchRequestLinux::ProcessNotifications(TMap<FString, FDirectoryW
 	DumpINotifyErrorDetails(RequestMap);
 }
 
-void FDirectoryWatchRequestLinux::DumpStats(TMap<FString, FDirectoryWatchRequestLinux*>& RequestMap)
+void FDirectoryWatchRequestLinux::DumpStats(FDirectoryWatchRequestMap& RequestMap)
 {
 	GDumpStats = true;
 	DumpINotifyErrorDetails(RequestMap);
+}
+
+void FDirectoryWatchRequestLinux::ReleaseAllWatches()
+{
+	// Closing the descriptor removes every watch in one step instead of an inotify_rm_watch per directory
+	if (GFileDescriptor != -1)
+	{
+		close(GFileDescriptor);
+		GFileDescriptor = -1;
+	}
+	GWatchDescriptorsToWatchInfo.Empty();
+	ClearOutOfWatches();
 }
 
 void FDirectoryWatchRequestLinux::ProcessPendingNotifications()
@@ -234,68 +304,204 @@ void FDirectoryWatchRequestLinux::WatchDirectoryTree(const FString & RootAbsolut
 
 	UE_LOGF(LogDirectoryWatcher, VeryVerbose, "Watching tree '%ls'", *RootAbsolutePath);
 
-	TArray<FString> AllFiles;
-	if (bWatchSubtree)
+	TArray<FUnwatchedDirectory> Directories;
+	if (bWatchSubtree && FileChangesPtr)
 	{
+		// A directory created or moved in at runtime: its existing contents must be reported now, so the whole subtree is enumerated up front
 		IPlatformFile::GetPlatformPhysical().IterateDirectoryRecursively(*RootAbsolutePath,
-			[&AllFiles, FileChangesPtr](const TCHAR* Name, bool bIsDirectory)
+			[&Directories, FileChangesPtr](const TCHAR* Name, bool bIsDirectory)
 				{
 					if (bIsDirectory)
 					{
-						AllFiles.Add(Name);
+						Directories.Add({ Name, false });
 					}
 
-					if (FileChangesPtr)
-					{
-						FileChangesPtr->Emplace(FFileChangeData(Name, FFileChangeData::FCA_Added), bIsDirectory);
-					}
+					FileChangesPtr->Emplace(FFileChangeData(Name, FFileChangeData::FCA_Added), bIsDirectory);
 					return true;
 				});
+		Directories.Add({ RootAbsolutePath, false });
+	}
+	else
+	{
+		// Subdirectories are listed only after their parent is watched, so running out of watches stops the walk instead of enumerating subtrees that cannot be watched
+		Directories.Add({ RootAbsolutePath, bWatchSubtree });
 	}
 
-	// Add root path
-	AllFiles.Add(RootAbsolutePath);
-
-	for (const FString& FolderName: AllFiles)
+	if (!WatchDirectories(Directories, TNumericLimits<double>::Max(), nullptr))
 	{
-		uint32 PathNameHash = GetPathNameHash(FolderName);
-
-		// Check if we're already watching this directory
-		if (!PathNameHashSet.Contains(PathNameHash))
+		// Nothing reports subdirectories created in these before they are watched, so list them again once they are
+		for (FUnwatchedDirectory& Directory : Directories)
 		{
-			// If we watch a directory twice, it'll return the same Watch Descriptor
-			int32 NotifyFilter = IN_CREATE | IN_MOVE | IN_MODIFY | IN_DELETE | IN_ONLYDIR;
-			int32 WatchDescriptor = inotify_add_watch(GFileDescriptor, TCHAR_TO_UTF8(*FolderName), NotifyFilter);
-
-			if (WatchDescriptor == -1)
-			{
-				++NumFailedWatches;
-
-				// ENOSPC: The user limit on the total number of inotify watches was reached or the kernel failed to allocate a needed resource.
-				if (errno == ENOSPC)
-				{
-					FString ErrorMsg = FString::Printf(
-						TEXT("inotify_add_watch cannot watch folder %s (Out of inotify watches)"), *FolderName);
-					SetINotifyErrorMsg(ErrorMsg);
-				}
-				else
-				{
-					UE_LOGF(LogDirectoryWatcher, Warning, "inotify_add_watch cannot watch folder %ls (errno = %d, %s)",
-							*FolderName, errno, strerror(errno));
-				}
-			}
-			else
-			{
-				UE_LOGF(LogDirectoryWatcher, VeryVerbose, "+ Added WatchDescriptor %d for '%ls'", WatchDescriptor, *FolderName);
-
-				// Set the inotify watch descriptor -> folder name mapping
-				FWatchInfo WatchInfo{ FolderName, *this };
-				GWatchDescriptorsToWatchInfo.Add(WatchDescriptor, WatchInfo);
-
-				// Add hashed directory path
-				PathNameHashSet.Add(PathNameHash);
-			}
+			Directory.bWatchSubdirectories = bWatchSubtree;
 		}
+		DeferUnwatchedDirectories(Directories);
+	}
+}
+
+FDirectoryWatchRequestLinux::EAddWatchResult FDirectoryWatchRequestLinux::AddWatch(const FString& FolderName)
+{
+	const uint64 PathNameHash = GetPathNameHash(FolderName);
+
+	// Check if we're already watching this directory
+	if (PathNameHashSet.Contains(PathNameHash))
+	{
+		return EAddWatchResult::AlreadyWatched;
+	}
+
+	// If we watch a directory twice, it'll return the same Watch Descriptor
+	int32 NotifyFilter = IN_CREATE | IN_MOVE | IN_MODIFY | IN_DELETE | IN_ONLYDIR;
+	int32 WatchDescriptor = inotify_add_watch(GFileDescriptor, TCHAR_TO_UTF8(*FolderName), NotifyFilter);
+
+	if (WatchDescriptor == -1)
+	{
+		// ENOSPC: The user limit on the total number of inotify watches was reached or the kernel failed to allocate a needed resource.
+		if (errno == ENOSPC)
+		{
+			FString ErrorMsg = FString::Printf(
+				TEXT("inotify_add_watch cannot watch folder %s (Out of inotify watches)"), *FolderName);
+			SetINotifyErrorMsg(ErrorMsg);
+			return EAddWatchResult::OutOfWatches;
+		}
+
+		++NumFailedWatches;
+
+		// Directories waiting for a retry can be deleted before they are watched
+		if (errno == ENOENT)
+		{
+			UE_LOGF(LogDirectoryWatcher, Verbose, "inotify_add_watch cannot watch folder %ls (no longer exists)", *FolderName);
+		}
+		else
+		{
+			UE_LOGF(LogDirectoryWatcher, Warning, "inotify_add_watch cannot watch folder %ls (errno = %d, %s)",
+					*FolderName, errno, strerror(errno));
+		}
+		return EAddWatchResult::Failed;
+	}
+
+	UE_LOGF(LogDirectoryWatcher, VeryVerbose, "+ Added WatchDescriptor %d for '%ls'", WatchDescriptor, *FolderName);
+
+	// Set the inotify watch descriptor -> folder name mapping
+	FWatchInfo WatchInfo{ FolderName, *this };
+	GWatchDescriptorsToWatchInfo.Add(WatchDescriptor, WatchInfo);
+
+	// Add hashed directory path
+	PathNameHashSet.Add(PathNameHash);
+	return EAddWatchResult::Watched;
+}
+
+bool FDirectoryWatchRequestLinux::WatchDirectories(TArray<FUnwatchedDirectory>& InOutDirectories, double EndTime, TSet<uint64>* InOutQueuedPathNameHashes)
+{
+	while (InOutDirectories.Num() > 0 && FPlatformTime::Seconds() < EndTime)
+	{
+		const EAddWatchResult Result = AddWatch(InOutDirectories.Last().Path);
+		if (Result == EAddWatchResult::OutOfWatches)
+		{
+			return false;
+		}
+
+		FUnwatchedDirectory Directory = InOutDirectories.Pop(EAllowShrinking::No);
+		if (InOutQueuedPathNameHashes)
+		{
+			InOutQueuedPathNameHashes->Remove(GetPathNameHash(Directory.Path));
+		}
+
+		// An already watched directory had its subdirectories listed when it was first watched; a failed one may still have watchable subdirectories
+		if (Directory.bWatchSubdirectories && Result != EAddWatchResult::AlreadyWatched)
+		{
+			IPlatformFile::GetPlatformPhysical().IterateDirectory(*Directory.Path,
+				[&InOutDirectories, InOutQueuedPathNameHashes](const TCHAR* Name, bool bIsDirectory)
+					{
+						if (bIsDirectory)
+						{
+							FString Path(Name);
+							bool bAlreadyQueued = false;
+							if (InOutQueuedPathNameHashes)
+							{
+								InOutQueuedPathNameHashes->Add(GetPathNameHash(Path), &bAlreadyQueued);
+							}
+
+							if (!bAlreadyQueued)
+							{
+								InOutDirectories.Add({ MoveTemp(Path), true });
+							}
+						}
+						return true;
+					});
+		}
+	}
+
+	return true;
+}
+
+void FDirectoryWatchRequestLinux::DeferUnwatchedDirectories(TArray<FUnwatchedDirectory>& Directories)
+{
+	UnwatchedDirectories.Reserve(UnwatchedDirectories.Num() + Directories.Num());
+	for (FUnwatchedDirectory& Directory : Directories)
+	{
+		bool bAlreadyQueued = false;
+		UnwatchedPathNameHashes.Add(GetPathNameHash(Directory.Path), &bAlreadyQueued);
+		if (!bAlreadyQueued)
+		{
+			UnwatchedDirectories.Add(MoveTemp(Directory));
+		}
+	}
+	Directories.Empty();
+
+	// Directories created while out of watches must not keep pushing the retry back
+	if (!GOutOfWatches)
+	{
+		ScheduleWatchRetry();
+	}
+}
+
+void FDirectoryWatchRequestLinux::RetryUnwatchedDirectories(const TArray<FDirectoryWatchRequestLinux*>& WatchRequests)
+{
+	if (!GOutOfWatches || FPlatformTime::Seconds() < GNextWatchRetryTime)
+	{
+		return;
+	}
+
+	// The waiting requests may all have been removed; don't reopen inotify just to find that out
+	const bool bAnyRequestWaiting = WatchRequests.ContainsByPredicate([](const FDirectoryWatchRequestLinux* WatchRequest)
+	{
+		return !WatchRequest->bEndWatchRequestInvoked && WatchRequest->UnwatchedDirectories.Num() > 0;
+	});
+	if (!bAnyRequestWaiting)
+	{
+		ClearOutOfWatches();
+		return;
+	}
+
+	if (!InitFileDescriptor())
+	{
+		ScheduleWatchRetry();
+		return;
+	}
+
+	// Once a retry succeeds, keep going each tick within the budget until everything is watched or watches run out again
+	const double EndTime = FPlatformTime::Seconds() + CVarWatchRetryBudgetMs.GetValueOnGameThread() / 1000.0;
+	bool bHasUnwatchedDirectories = false;
+
+	for (FDirectoryWatchRequestLinux* WatchRequest : WatchRequests)
+	{
+		if (WatchRequest->bEndWatchRequestInvoked)
+		{
+			continue;
+		}
+
+		if (!WatchRequest->WatchDirectories(WatchRequest->UnwatchedDirectories, EndTime, &WatchRequest->UnwatchedPathNameHashes))
+		{
+			ScheduleWatchRetry();
+			return;
+		}
+
+		bHasUnwatchedDirectories |= WatchRequest->UnwatchedDirectories.Num() > 0;
+	}
+
+	if (!bHasUnwatchedDirectories)
+	{
+		UE_LOGF(LogDirectoryWatcher, Display, "inotify watches are available again, all watched directories are now covered.");
+		ClearOutOfWatches();
 	}
 }
 
@@ -459,7 +665,7 @@ void FDirectoryWatchRequestLinux::ProcessNotifyChanges(const FString& FolderName
 	}
 }
 
-void FDirectoryWatchRequestLinux::ProcessAllINotifyChanges()
+void FDirectoryWatchRequestLinux::ProcessAllINotifyChanges(FDirectoryWatchRequestMap& RequestMap)
 {
 	uint8_t Buffer[EVENT_BUF_LEN] __attribute__ ((aligned(__alignof__(struct inotify_event))));
 
@@ -467,6 +673,9 @@ void FDirectoryWatchRequestLinux::ProcessAllINotifyChanges()
 	{
 		return;
 	}
+
+	const int64 PreviousDrainedTimestamp = GLastDrainedTimestamp;
+	bool bOverflowed = false;
 
 	// Loop while events can be read from inotify file descriptor
 	for (;;)
@@ -484,6 +693,7 @@ void FDirectoryWatchRequestLinux::ProcessAllINotifyChanges()
 
 		if (Len <= 0)
 		{
+			GLastDrainedTimestamp = FDateTime::UtcNow().ToUnixTimestamp();
 			break;
 		}
 
@@ -496,8 +706,11 @@ void FDirectoryWatchRequestLinux::ProcessAllINotifyChanges()
 			Event = reinterpret_cast<const struct inotify_event *>(Ptr);
 			Ptr += EVENT_SIZE + Event->len;
 
-			// Skip if overflowed
-			if ((Event->wd != -1) && (Event->mask & IN_Q_OVERFLOW) == 0)
+			if (Event->mask & IN_Q_OVERFLOW)
+			{
+				bOverflowed = true;
+			}
+			else if (Event->wd != -1)
 			{
 				TArray<FWatchInfo> WatchInfos;
 				GWatchDescriptorsToWatchInfo.MultiFind(Event->wd, WatchInfos);
@@ -506,6 +719,23 @@ void FDirectoryWatchRequestLinux::ProcessAllINotifyChanges()
 				{
 					WatchInfo.WatchRequest.ProcessNotifyChanges(WatchInfo.FolderName, Event);
 				}
+			}
+		}
+	}
+
+	if (bOverflowed)
+	{
+		UE_LOGF(LogDirectoryWatcher, Display, "inotify event queue overflowed, requesting a rescan for each of the %d watch requests.", RequestMap.Num());
+
+		for (const FDirectoryWatchRequestMap::ElementType& Pair : RequestMap)
+		{
+			FDirectoryWatchRequestLinux* WatchRequest = Pair.Value;
+			if (!WatchRequest->bEndWatchRequestInvoked)
+			{
+				// Not flagged as a directory change so that every delegate receives it
+				FFileChangeData ChangeData(WatchRequest->WatchDirectory, FFileChangeData::FCA_RescanRequired);
+				ChangeData.TimeStamp = PreviousDrainedTimestamp;
+				WatchRequest->FileChanges.Emplace(MoveTemp(ChangeData), false);
 			}
 		}
 	}
@@ -680,7 +910,7 @@ static void INotifyDumpProcessStats()
 	UE_LOGF(LogDirectoryWatcher, Warning, "Total inotify Watches:%u Instances:%u", INotifyCountTotal, INotifyInstancesTotal);
 }
 
-void FDirectoryWatchRequestLinux::DumpINotifyErrorDetails(TMap<FString, FDirectoryWatchRequestLinux*>& RequestMap)
+void FDirectoryWatchRequestLinux::DumpINotifyErrorDetails(FDirectoryWatchRequestMap& RequestMap)
 {
 	if (!GDumpStats)
 	{
@@ -710,6 +940,7 @@ void FDirectoryWatchRequestLinux::DumpINotifyErrorDetails(TMap<FString, FDirecto
 
 	uint32 Count = 0;
 	uint32 FailedCount = 0;
+	int32 UnwatchedCount = 0;
 	UE_LOGF(LogDirectoryWatcher, Warning, "Current watch requests");
 
 	for (auto MapIt = RequestMap.CreateConstIterator(); MapIt; ++MapIt)
@@ -724,16 +955,17 @@ void FDirectoryWatchRequestLinux::DumpINotifyErrorDetails(TMap<FString, FDirecto
 		else
 		{
 			// Diagnostics run on the main thread; report failures counted while watching instead of rescanning watched trees.
-			UE_LOGF(LogDirectoryWatcher, Warning, "  %ls: %u watches, %u failed to watch",
-					*WatchRequest.WatchDirectory, WatchRequest.PathNameHashSet.Num(), WatchRequest.NumFailedWatches);
+			UE_LOGF(LogDirectoryWatcher, Warning, "  %ls: %u watches, %u failed to watch, %d waiting for watches",
+					*WatchRequest.WatchDirectory, WatchRequest.PathNameHashSet.Num(), WatchRequest.NumFailedWatches, WatchRequest.UnwatchedDirectories.Num());
 
 			Count += WatchRequest.PathNameHashSet.Num();
 			FailedCount += WatchRequest.NumFailedWatches;
+			UnwatchedCount += WatchRequest.UnwatchedDirectories.Num();
 		}
 	}
 
-	UE_LOGF(LogDirectoryWatcher, Warning, "Total UE inotify Watches:%u FailedWatches:%u WatchDescriptors:%u Instances:%u ",
-			Count, FailedCount, GWatchDescriptorsToWatchInfo.Num(), RequestMap.Num());
+	UE_LOGF(LogDirectoryWatcher, Warning, "Total UE inotify Watches:%u FailedWatches:%u WaitingForWatches:%d WatchDescriptors:%u Instances:%u ",
+			Count, FailedCount, UnwatchedCount, GWatchDescriptorsToWatchInfo.Num(), RequestMap.Num());
 }
 
 #if !UE_BUILD_SHIPPING

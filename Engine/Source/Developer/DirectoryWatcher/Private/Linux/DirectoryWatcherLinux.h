@@ -4,8 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "IDirectoryWatcher.h"
-
-class FDirectoryWatchRequestLinux;
+#include "Linux/DirectoryWatchRequestLinux.h"
 
 class FDirectoryWatcherLinux : public IDirectoryWatcher
 {
@@ -18,8 +17,8 @@ public:
 	virtual void Tick (float DeltaSeconds) override;
 	virtual bool DumpStats() override;
 
-	/** Map of directory paths to requests */
-	TMap<FString, FDirectoryWatchRequestLinux*> RequestMap;
+	/** Map of (directory path, IgnoreChangesInSubtree flag) to requests; a directory can have one request of each kind */
+	FDirectoryWatchRequestMap RequestMap;
 	TArray<FDirectoryWatchRequestLinux*> RequestsPendingDelete;
 
 	/** A count of FDirectoryWatchRequestLinux created to ensure they are cleaned up on shutdown */

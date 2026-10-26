@@ -10,10 +10,13 @@ FDirectoryWatcherLinux::FDirectoryWatcherLinux()
 
 FDirectoryWatcherLinux::~FDirectoryWatcherLinux()
 {
+	// Every request is deleted below, so drop all watches at once rather than one by one per request
+	FDirectoryWatchRequestLinux::ReleaseAllWatches();
+
 	if (RequestMap.Num() != 0)
 	{
 		// Delete any remaining requests here. These requests are likely from modules which are still loaded at the time that this module unloads.
-		for (TMap<FString, FDirectoryWatchRequestLinux*>::TConstIterator RequestIt(RequestMap); RequestIt; ++RequestIt)
+		for (FDirectoryWatchRequestMap::TConstIterator RequestIt(RequestMap); RequestIt; ++RequestIt)
 		{
 			if (ensure(RequestIt.Value()))
 			{
@@ -42,7 +45,8 @@ bool FDirectoryWatcherLinux::RegisterDirectoryChangedCallback_Handle(const FStri
 {
 	// Make sure the path is absolute. Without this, we were missing and duplicating some directories.
 	FString WatchDirectory = FPaths::ConvertRelativePathToFull(InDirectory);
-	FDirectoryWatchRequestLinux** RequestPtr = RequestMap.Find(WatchDirectory);
+	const FDirectoryWatchRequestKey RequestKey(WatchDirectory, Flags & IDirectoryWatcher::WatchOptions::IgnoreChangesInSubtree);
+	FDirectoryWatchRequestLinux** RequestPtr = RequestMap.Find(RequestKey);
 	FDirectoryWatchRequestLinux* Request = NULL;
 
 	if (RequestPtr)
@@ -66,7 +70,7 @@ bool FDirectoryWatcherLinux::RegisterDirectoryChangedCallback_Handle(const FStri
 			return false;
 		}
 
-		RequestMap.Add(WatchDirectory, Request);
+		RequestMap.Add(RequestKey, Request);
 	}
 
 	OutHandle = Request->AddDelegate(InDelegate, Flags);
@@ -79,10 +83,18 @@ bool FDirectoryWatcherLinux::UnregisterDirectoryChangedCallback_Handle(const FSt
 {
 	// Make sure the path is absolute
 	FString WatchDirectory = FPaths::ConvertRelativePathToFull(InDirectory);
-	FDirectoryWatchRequestLinux** RequestPtr = RequestMap.Find(WatchDirectory);
 
-	if (RequestPtr)
+	// A directory can have both a recursive and a non-recursive request
+	const uint32 SubtreeFlags[] = { 0, IDirectoryWatcher::WatchOptions::IgnoreChangesInSubtree };
+	for (const uint32 SubtreeFlag : SubtreeFlags)
 	{
+		const FDirectoryWatchRequestKey RequestKey(WatchDirectory, SubtreeFlag);
+		FDirectoryWatchRequestLinux** RequestPtr = RequestMap.Find(RequestKey);
+		if (!RequestPtr)
+		{
+			continue;
+		}
+
 		// There should be no NULL entries in the map
 		check (*RequestPtr);
 
@@ -93,7 +105,7 @@ bool FDirectoryWatcherLinux::UnregisterDirectoryChangedCallback_Handle(const FSt
 			if (!Request->HasDelegates())
 			{
 				// Remove from the active map and add to the pending delete list
-				RequestMap.Remove(WatchDirectory);
+				RequestMap.Remove(RequestKey);
 				RequestsPendingDelete.AddUnique(Request);
 
 				// Signal to end the watch which will mark this request for deletion
@@ -102,7 +114,6 @@ bool FDirectoryWatcherLinux::UnregisterDirectoryChangedCallback_Handle(const FSt
 
 			return true;
 		}
-
 	}
 
 	return false;

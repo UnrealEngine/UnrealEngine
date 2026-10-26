@@ -361,6 +361,46 @@ bool FDirectoryWatcherIgnoreSubtreeTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// A recursive watch must see subtree changes even when the same directory is already watched with IgnoreChangesInSubtree.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDirectoryWatcherMixedSubtreeFlagsTest, "System.Plugins.Directory Watcher.Mixed Subtree Flags", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FDirectoryWatcherMixedSubtreeFlagsTest::RunTest(const FString& Parameters)
+{
+	const FString WorkingDir = DirectoryWatcherTests::GetWorkingDir();
+
+	static const TCHAR* ChildDirectory = TEXT("child");
+	static const TCHAR* GrandchildFile = TEXT("child/grandchild.tmp");
+
+	IFileManager::Get().DeleteDirectory(*(WorkingDir / ChildDirectory), false, true);
+	IFileManager::Get().MakeDirectory(*(WorkingDir / ChildDirectory), true);
+
+	// Give the stream time to start up before doing the test
+	AddCommand(new FDelayedFunctionLatentCommand([this, WorkingDir]{
+
+		TSharedPtr<FDirectoryWatcherTestPayload> ShallowTest = MakeShareable(new FDirectoryWatcherTestPayload(WorkingDir, IDirectoryWatcher::WatchOptions::IgnoreChangesInSubtree));
+		TSharedPtr<FDirectoryWatcherTestPayload> RecursiveTest = MakeShareable(new FDirectoryWatcherTestPayload(WorkingDir));
+
+		// Give the stream time to start up before doing the test
+		AddCommand(new FDelayedFunctionLatentCommand([this, WorkingDir, ShallowTest, RecursiveTest]{
+
+			FFileHelper::SaveStringToFile(TEXT(""), *(WorkingDir / GrandchildFile));
+
+			AddCommand(new FDelayedFunctionLatentCommand([this, ShallowTest, RecursiveTest]{
+
+				FFileChangeData::EFileChangeAction* Action = RecursiveTest->ReportedChanges.Find(GrandchildFile);
+				if (!Action || *Action != FFileChangeData::FCA_Added)
+				{
+					UE_LOGF(LogDirectoryWatcherTests, Error, "New file '%ls' was not reported to the recursive watcher of a directory that also has a non-recursive watcher.", GrandchildFile);
+				}
+
+			}, TestTickDelay));
+
+		}, TestTickDelay));
+
+	}, TestTickDelay));
+
+	return true;
+}
+
 // Test dual directory watchers for the same directory using both relative and absolute paths.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDirectoryWatcherCreateDualWatchersTest, "System.Plugins.Directory Watcher.Create Dual Watchers", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FDirectoryWatcherCreateDualWatchersTest::RunTest(const FString& Parameters)
