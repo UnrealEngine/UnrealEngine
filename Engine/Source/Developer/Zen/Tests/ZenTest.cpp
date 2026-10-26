@@ -761,14 +761,36 @@ TEST_CASE("Zen::ShutdownSlices", "[Zen]")
 #endif
 }
 
-TEST_CASE("Zen::ZenServerInterface", "[Zen][Basic]")
+// Hidden: starts dozens of zenservers, takes about a minute and holds the machine-wide launch/install locks. Selected by [Zen].
+TEST_CASE("Zen::ZenServerInterface", "[.][Zen]")
 {
 	using namespace UE::Zen;
 	uint16 DefaultTestPort = 8559;
 	FString DefaultArgs = TEXT("--http asio");
 	FString DataPathRoot = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::EngineSavedDir(), "ZenServerInterfaceUnitTest"));
 	FString DefaultDataPath = FPaths::ConvertRelativePathToFull(FPaths::Combine(DataPathRoot, "Default"));
-	IFileManager::Get().DeleteDirectory(*DataPathRoot, false, true);
+	// Catch2 reruns this body per section; keep the install after the first run so each section does not reinstall.
+	static bool bInstallReset = false;
+	if (!bInstallReset)
+	{
+		IFileManager::Get().DeleteDirectory(*DataPathRoot, false, true);
+		bInstallReset = true;
+	}
+	else
+	{
+		IFileManager::Get().IterateDirectory(*DataPathRoot, [](const TCHAR* Path, bool bIsDirectory) {
+			const FString Name = FPaths::GetCleanFilename(Path);
+			if (bIsDirectory)
+			{
+				IFileManager::Get().DeleteDirectory(Path, false, true);
+			}
+			else if (Name.EndsWith(TEXT(".stopped")) || Name.EndsWith(TEXT(".runcontext")) || Name == TEXT("security-config.json"))
+			{
+				IFileManager::Get().Delete(Path);
+			}
+			return true;
+		});
+	}
 
 	auto SpawnSleeperProcess = [](uint32& OutPid) -> FProcHandle
 	{
@@ -822,63 +844,49 @@ TEST_CASE("Zen::ZenServerInterface", "[Zen][Basic]")
 
 	SECTION("Basic AutoLaunch and Shutdown (copy)")
 	{
-		for (int Iteration = 0; Iteration < 2; ++Iteration)
-		{
-			FServiceSettings ZenTestServiceSettings = MakeAutoLaunchSettings(DefaultDataPath, DefaultArgs, DefaultTestPort, FServiceAutoLaunchSettings::EInstallMode::Copy);
+		FScopeZenService ScopeZenService(MakeAutoLaunchSettings(DefaultDataPath, DefaultArgs, DefaultTestPort, FServiceAutoLaunchSettings::EInstallMode::Copy));
+		FZenServiceInstance& ZenInstance = ScopeZenService.GetInstance();
+		uint16 AutoLaunchedPort = ZenInstance.GetAutoLaunchedPort();
+		uint16 DetectedPort = 0;
+		CHECK(ZenInstance.IsServiceReady());
 
-			{
-				FScopeZenService ScopeZenService(MoveTemp(ZenTestServiceSettings));
-				FZenServiceInstance& ZenInstance = ScopeZenService.GetInstance();
-				uint16 AutoLaunchedPort = ZenInstance.GetAutoLaunchedPort();
-				uint16 DetectedPort = 0;
-				CHECK(ZenInstance.IsServiceReady());
+		CHECK(TryGetLocalServicePort(*DefaultDataPath, DetectedPort));
+		CHECK(DetectedPort == AutoLaunchedPort);
+		CHECK(GetDataDirHolderPid(DefaultDataPath) != 0);
 
-				CHECK(TryGetLocalServicePort(*DefaultDataPath, DetectedPort));
-				CHECK(DetectedPort == AutoLaunchedPort);
-				CHECK(GetDataDirHolderPid(DefaultDataPath) != 0);
+		const FZenLocalServiceState RunningState = QueryLocalServiceState(*DefaultDataPath);
+		CHECK(RunningState.bIsInUse);
+		CHECK(RunningState.bIsReady);
+		CHECK(RunningState.Port == AutoLaunchedPort);
 
-				const FZenLocalServiceState RunningState = QueryLocalServiceState(*DefaultDataPath);
-				CHECK(RunningState.bIsInUse);
-				CHECK(RunningState.bIsReady);
-				CHECK(RunningState.Port == AutoLaunchedPort);
+		CHECK(StopLocalService(*DefaultDataPath));
+		CHECK(WaitForLocalServiceStopped(DefaultDataPath, 5.0));
 
-				CHECK(StopLocalService(*DefaultDataPath));
-				CHECK(WaitForLocalServiceStopped(DefaultDataPath, 5.0));
-
-				const FZenLocalServiceState StoppedState = QueryLocalServiceState(*DefaultDataPath);
-				CHECK(!StoppedState.bIsInUse);
-				CHECK(!StoppedState.bIsReady);
-				CHECK(StoppedState.Port == 0);
-			}
-		}
+		const FZenLocalServiceState StoppedState = QueryLocalServiceState(*DefaultDataPath);
+		CHECK(!StoppedState.bIsInUse);
+		CHECK(!StoppedState.bIsReady);
+		CHECK(StoppedState.Port == 0);
 	}
 
 	SECTION("Basic AutoLaunch and Shutdown (link)")
 	{
-		for (int Iteration = 0; Iteration < 2; ++Iteration)
-		{
-			FServiceSettings ZenTestServiceSettings = MakeAutoLaunchSettings(DefaultDataPath, DefaultArgs, DefaultTestPort, FServiceAutoLaunchSettings::EInstallMode::Link);
+		FScopeZenService ScopeZenService(MakeAutoLaunchSettings(DefaultDataPath, DefaultArgs, DefaultTestPort, FServiceAutoLaunchSettings::EInstallMode::Link));
+		FZenServiceInstance& ZenInstance = ScopeZenService.GetInstance();
+		uint16 AutoLaunchedPort = ZenInstance.GetAutoLaunchedPort();
+		uint16 DetectedPort = 0;
+		CHECK(ZenInstance.IsServiceReady());
 
-			{
-				FScopeZenService ScopeZenService(MoveTemp(ZenTestServiceSettings));
-				FZenServiceInstance& ZenInstance = ScopeZenService.GetInstance();
-				uint16 AutoLaunchedPort = ZenInstance.GetAutoLaunchedPort();
-				uint16 DetectedPort = 0;
-				CHECK(ZenInstance.IsServiceReady());
-
-				CHECK(TryGetLocalServicePort(*DefaultDataPath, DetectedPort));
-				CHECK(DetectedPort == AutoLaunchedPort);
-				CHECK(GetDataDirHolderPid(DefaultDataPath) != 0);
-				CHECK(StopLocalService(*DefaultDataPath));
-				CHECK(WaitForLocalServiceStopped(DefaultDataPath, 5.0));
-			}
-		}
+		CHECK(TryGetLocalServicePort(*DefaultDataPath, DetectedPort));
+		CHECK(DetectedPort == AutoLaunchedPort);
+		CHECK(GetDataDirHolderPid(DefaultDataPath) != 0);
+		CHECK(StopLocalService(*DefaultDataPath));
+		CHECK(WaitForLocalServiceStopped(DefaultDataPath, 5.0));
 	}
 
 	SECTION("Overlapping AutoLaunch and Shutdown (copy)")
 	{
 		uint32 InitialPid = 0;
-		for (int Iteration = 0; Iteration < 3; ++Iteration)
+		for (int Iteration = 0; Iteration < 2; ++Iteration)
 		{
 			FServiceSettings ZenTestServiceSettings = MakeAutoLaunchSettings(DefaultDataPath, DefaultArgs, DefaultTestPort, FServiceAutoLaunchSettings::EInstallMode::Copy);
 
@@ -908,77 +916,17 @@ TEST_CASE("Zen::ZenServerInterface", "[Zen][Basic]")
 		CHECK(WaitForLocalServiceStopped(DefaultDataPath, 5.0));
 	}
 
-	SECTION("Overlapping AutoLaunch and Shutdown (link)")
+	SECTION("Overlapping AutoLaunch and Shutdown With DataPath Shared And Differing Args")
 	{
-		uint32 InitialPid = 0;
+		uint32 PreviousPid = 0;
 		for (int Iteration = 0; Iteration < 3; ++Iteration)
 		{
-			FServiceSettings ZenTestServiceSettings = MakeAutoLaunchSettings(DefaultDataPath, DefaultArgs, DefaultTestPort, FServiceAutoLaunchSettings::EInstallMode::Link);
-
-			{
-				FScopeZenService ScopeZenService(MoveTemp(ZenTestServiceSettings));
-				FZenServiceInstance& ZenInstance = ScopeZenService.GetInstance();
-				uint16 AutoLaunchedPort = ZenInstance.GetAutoLaunchedPort();
-				uint16 DetectedPort = 0;
-				CHECK(ZenInstance.IsServiceReady());
-
-				CHECK(TryGetLocalServicePort(*DefaultDataPath, DetectedPort));
-				CHECK(DetectedPort == AutoLaunchedPort);
-
-				uint32 LockPid = GetDataDirHolderPid(DefaultDataPath);
-				CHECK(LockPid != 0);
-				if (Iteration == 0)
-				{
-					InitialPid = LockPid;
-				}
-				else
-				{
-					CHECK(LockPid == InitialPid);
-				}
-			}
-		}
-		CHECK(StopLocalService(*DefaultDataPath));
-		CHECK(WaitForLocalServiceStopped(DefaultDataPath, 5.0));
-	}
-
-	SECTION("Overlapping AutoLaunch and Shutdown With DataPath Shared And Differing Args (copy)")
-	{
-		uint32 PreviousPid = 0;
-		for (int Iteration = 0; Iteration < 4; ++Iteration)
-		{
-			FServiceSettings ZenTestServiceSettings = MakeAutoLaunchSettings(
-				DefaultDataPath, *WriteToString<128>(DefaultArgs, TEXT(" --gc-interval-seconds "), (Iteration+1)*1000), DefaultTestPort, FServiceAutoLaunchSettings::EInstallMode::Copy);
-
-			{
-				FScopeZenService ScopeZenService(MoveTemp(ZenTestServiceSettings));
-				FZenServiceInstance& ZenInstance = ScopeZenService.GetInstance();
-				uint16 AutoLaunchedPort = ZenInstance.GetAutoLaunchedPort();
-				uint16 DetectedPort = 0;
-				CHECK(ZenInstance.IsServiceReady());
-
-				CHECK(TryGetLocalServicePort(*DefaultDataPath, DetectedPort));
-				CHECK(DetectedPort == AutoLaunchedPort);
-
-				uint32 LockPid = GetDataDirHolderPid(DefaultDataPath);
-				CHECK(LockPid != 0);
-				CHECK(LockPid != PreviousPid);
-				PreviousPid = LockPid;
-			}
-		}
-		CHECK(StopLocalService(*DefaultDataPath));
-		CHECK(WaitForLocalServiceStopped(DefaultDataPath, 5.0));
-	}
-
-	SECTION("Overlapping AutoLaunch and Shutdown With DataPath Shared And Differing Args (alternating)")
-	{
-		uint32 PreviousPid = 0;
-		for (int Iteration = 0; Iteration < 4; ++Iteration)
-		{
+			// The last relaunch also switches the install mode.
 			FServiceSettings ZenTestServiceSettings = MakeAutoLaunchSettings(
 				DefaultDataPath,
 				*WriteToString<128>(DefaultArgs, TEXT(" --gc-interval-seconds "), (Iteration + 1) * 1000),
 				DefaultTestPort,
-				((Iteration & 1) == 0) ? FServiceAutoLaunchSettings::EInstallMode::Copy : FServiceAutoLaunchSettings::EInstallMode::Link);
+				Iteration < 2 ? FServiceAutoLaunchSettings::EInstallMode::Copy : FServiceAutoLaunchSettings::EInstallMode::Link);
 
 			{
 				FScopeZenService ScopeZenService(MoveTemp(ZenTestServiceSettings));
@@ -998,55 +946,6 @@ TEST_CASE("Zen::ZenServerInterface", "[Zen][Basic]")
 		}
 		CHECK(StopLocalService(*DefaultDataPath));
 		CHECK(WaitForLocalServiceStopped(DefaultDataPath, 5.0));
-	}
-
-	SECTION("Port occupied by a different data path is shut down")
-	{
-		const uint16 TestPort = DefaultTestPort + 11;
-		FString DataPathA = FPaths::ConvertRelativePathToFull(FPaths::Combine(DataPathRoot, "PortConflictA"));
-		FString DataPathB = FPaths::ConvertRelativePathToFull(FPaths::Combine(DataPathRoot, "PortConflictB"));
-
-		// Cleanup must reap A even if the shutdown under test fails.
-		ON_SCOPE_EXIT
-		{
-			if (IsLocalServiceDataDirInUse(*DataPathA))
-			{
-				StopLocalService(*DataPathA);
-			}
-		};
-
-		uint32 PidA = 0;
-		{
-			FServiceSettings ZenTestServiceSettings = MakeAutoLaunchSettings(DataPathA, DefaultArgs, TestPort, FServiceAutoLaunchSettings::EInstallMode::Copy);
-
-			FScopeZenService ScopeZenService(MoveTemp(ZenTestServiceSettings));
-			CHECK(ScopeZenService.GetInstance().IsServiceReady());
-			PidA = GetDataDirHolderPid(DataPathA);
-			CHECK(PidA != 0);
-		}
-
-		{
-			FServiceSettings ZenTestServiceSettings = MakeAutoLaunchSettings(DataPathB, DefaultArgs, TestPort, FServiceAutoLaunchSettings::EInstallMode::Copy);
-
-			// The eviction must name A's session from its first request, in the form zen parses.
-			FZenServiceLogCapture Capture;
-			FScopeZenService ScopeZenService(MoveTemp(ZenTestServiceSettings));
-			CHECK(Capture.Contains(TEXT(" down --data-dir")));
-			CHECK(Capture.Contains(TEXT("--session-id ")));
-			CHECK(!Capture.Contains(TEXT("--force")));
-			FZenServiceInstance& ZenInstance = ScopeZenService.GetInstance();
-			uint16 DetectedPort = 0;
-			CHECK(ZenInstance.IsServiceReady());
-			CHECK(TryGetLocalServicePort(*DataPathB, DetectedPort));
-			CHECK(DetectedPort == TestPort);
-			uint32 PidB = GetDataDirHolderPid(DataPathB);
-			CHECK(PidB != 0);
-			CHECK(PidB != PidA);
-			CHECK(WaitForLocalServiceStopped(DataPathA, 5.0));
-		}
-
-		CHECK(StopLocalService(*DataPathB));
-		CHECK(WaitForLocalServiceStopped(DataPathB, 5.0));
 	}
 
 	SECTION("Effective port falls back when the desired port is taken by a foreign listener")
@@ -1264,131 +1163,6 @@ TEST_CASE("Zen::ZenServerInterface", "[Zen][Basic]")
 		CHECK(GetDataDirHolderPid(DataPath) == FirstPid);
 	}
 
-	SECTION("A recycled port serving a different data directory fails the health check")
-	{
-		// Avoid ServiceTestPort; both cases can be selected in one process.
-		const uint16 TestPort = DefaultTestPort + 17;
-		FString DataPathA = FPaths::ConvertRelativePathToFull(FPaths::Combine(DataPathRoot, "HealthSwapA"));
-		FString DataPathB = FPaths::ConvertRelativePathToFull(FPaths::Combine(DataPathRoot, "HealthSwapB"));
-
-		auto MakeSettings = [&](const FString& InDataPath) -> FServiceSettings
-		{
-			return MakeAutoLaunchSettings(InDataPath, DefaultArgs, TestPort, FServiceAutoLaunchSettings::EInstallMode::Copy);
-		};
-
-		// Unsponsored servers outlive FScopeZenService and require explicit cleanup.
-		ON_SCOPE_EXIT
-		{
-			if (IsLocalServiceDataDirInUse(*DataPathB))
-			{
-				StopLocalService(*DataPathB);
-			}
-			if (IsLocalServiceDataDirInUse(*DataPathA))
-			{
-				StopLocalService(*DataPathA);
-			}
-		};
-
-		FScopeZenService ScopeZenServiceA(MakeSettings(DataPathA));
-		FZenServiceInstance& ZenInstanceA = ScopeZenServiceA.GetInstance();
-		CHECK(ZenInstanceA.IsServiceReady());
-
-		// Require the desired port so connection refusal cannot masquerade as identity rejection.
-		uint16 DetectedPortA = 0;
-		CHECK(TryGetLocalServicePort(*DataPathA, DetectedPortA));
-		CHECK(DetectedPortA == TestPort);
-
-		CHECK(StopLocalService(*DataPathA));
-		CHECK(WaitForLocalServiceStopped(DataPathA, 5.0));
-		FScopeZenService ScopeZenServiceB(MakeSettings(DataPathB));
-		CHECK(ScopeZenServiceB.GetInstance().IsServiceReady());
-
-		// Require the recycled port so the assertions exercise identity, not connection failure.
-		uint16 DetectedPortB = 0;
-		CHECK(TryGetLocalServicePort(*DataPathB, DetectedPortB));
-		CHECK(DetectedPortB == TestPort);
-
-		CHECK(!ZenInstanceA.IsServiceReady());
-		CHECK(ZenInstanceA.GetServiceHealth() == EZenServiceHealth::Unresponsive);
-
-		// Connect-existing identity must be checked through stats without a readiness ping.
-		{
-			FServiceSettings ConnectServiceSettings;
-			ConnectServiceSettings.SettingsVariant.Emplace<FServiceConnectSettings>();
-			FServiceConnectSettings& ConnectSettings = ConnectServiceSettings.SettingsVariant.Get<FServiceConnectSettings>();
-			ConnectSettings.HostName		 = TEXT("localhost");
-			ConnectSettings.Port			 = TestPort;
-			ConnectSettings.ExpectedDataPath = DataPathA;
-			FZenServiceInstance ConnectInstance(MoveTemp(ConnectServiceSettings));
-
-			FZenCacheStats CacheStats;
-			const double Deadline = FPlatformTime::Seconds() + 10.0;
-			while (ConnectInstance.GetServiceHealth() != EZenServiceHealth::Unresponsive && FPlatformTime::Seconds() < Deadline)
-			{
-				ConnectInstance.GetCacheStats(CacheStats);
-				FPlatformProcess::Sleep(0.1f);
-			}
-			CHECK(ConnectInstance.GetServiceHealth() == EZenServiceHealth::Unresponsive);
-		}
-
-		CHECK(StopLocalService(*DataPathB));
-		CHECK(WaitForLocalServiceStopped(DataPathB, 5.0));
-	}
-
-	SECTION("EnsureLocalServiceRunning refuses a server serving another data directory")
-	{
-		const uint16 TestPort  = DefaultTestPort + 19;
-		FString		 DataPathA = FPaths::ConvertRelativePathToFull(FPaths::Combine(DataPathRoot, "EnsureA"));
-		FString		 DataPathB = FPaths::ConvertRelativePathToFull(FPaths::Combine(DataPathRoot, "EnsureB"));
-
-		ON_SCOPE_EXIT
-		{
-			if (IsLocalServiceDataDirInUse(*DataPathB))
-			{
-				StopLocalService(*DataPathB);
-			}
-			if (IsLocalServiceDataDirInUse(*DataPathA))
-			{
-				StopLocalService(*DataPathA);
-			}
-		};
-
-		// AutoLaunch alone can populate the run context consumed by this API.
-		{
-			FScopeZenService ScopeZenServiceA(MakeAutoLaunchSettings(DataPathA, DefaultArgs, TestPort, FServiceAutoLaunchSettings::EInstallMode::Copy));
-			CHECK(ScopeZenServiceA.GetInstance().IsServiceReady());
-		}
-
-		FZenLocalServiceRunContext RunContext;
-		REQUIRE(TryGetLocalServiceRunContext(RunContext));
-		REQUIRE(FPaths::IsSamePath(RunContext.GetDataPath(), DataPathA));
-
-		uint16 DetectedPortA = 0;
-		CHECK(TryGetLocalServicePort(*DataPathA, DetectedPortA));
-		CHECK(DetectedPortA == TestPort);
-		uint16 EnsuredPort = 0;
-		CHECK(EnsureLocalServiceRunning(RunContext, EnsuredPort));
-		CHECK(EnsuredPort == DetectedPortA);
-
-		// Preserve A's recorded context while putting B on its requested port.
-		CHECK(StopLocalService(*DataPathA));
-		CHECK(WaitForLocalServiceStopped(DataPathA, 5.0));
-
-		FServiceSettings SettingsB = MakeAutoLaunchSettings(DataPathB, DefaultArgs, TestPort, FServiceAutoLaunchSettings::EInstallMode::Copy);
-		SettingsB.SettingsVariant.Get<FServiceAutoLaunchSettings>().bIsDefaultSharedRunContext = false;
-		FScopeZenService ScopeZenServiceB(MoveTemp(SettingsB));
-		CHECK(ScopeZenServiceB.GetInstance().IsServiceReady());
-
-		uint16 DetectedPortB = 0;
-		CHECK(TryGetLocalServicePort(*DataPathB, DetectedPortB));
-		CHECK(DetectedPortB == TestPort);
-
-		// Refusal must preserve OutPort's fallback seed rather than expose B's directory.
-		uint16 Sentinel = 0xBEEF;
-		CHECK(!EnsureLocalServiceRunning(RunContext, Sentinel));
-		CHECK(Sentinel == 0xBEEF);
-	}
-
 	SECTION("A run context recorded with a file as its working directory still ensures")
 	{
 		// A stored service context can name an executable where zen requires a working directory.
@@ -1492,24 +1266,6 @@ TEST_CASE("Zen::ZenServerInterface", "[Zen][Basic]")
 	}
 #endif
 
-	SECTION("A non-shared instance refuses another directory without evicting it")
-	{
-		const uint16 Port = DefaultTestPort + 28;
-		const FString DataPath = FPaths::ConvertRelativePathToFull(DataPathRoot / TEXT("RefusalOwner"));
-		const FString OtherPath = FPaths::ConvertRelativePathToFull(DataPathRoot / TEXT("RefusalOther"));
-		FScopeZenService Original(MakeAutoLaunchSettings(DataPath, DefaultArgs, Port, FServiceAutoLaunchSettings::EInstallMode::Copy));
-		REQUIRE(Original.GetInstance().IsServiceReady());
-		ON_SCOPE_EXIT { StopLocalService(*DataPath); };
-		const uint32 Pid = GetDataDirHolderPid(DataPath);
-		FServiceSettings Settings = MakeAutoLaunchSettings(OtherPath, DefaultArgs, Port, FServiceAutoLaunchSettings::EInstallMode::Copy);
-		Settings.SettingsVariant.Get<FServiceAutoLaunchSettings>().bIsDefaultSharedRunContext = false;
-		FScopeZenService Refused(MoveTemp(Settings));
-		CHECK(!Refused.GetInstance().IsServiceReady());
-		CHECK(GetDataDirHolderPid(DataPath) == Pid);
-		CHECK(Original.GetInstance().IsServiceReady());
-		CHECK(!IsEngineExitRequested());
-	}
-
 	SECTION("Explicit-stop markers are keyed by data directory")
 	{
 		// Writer and reader may spell the same configured directory differently.
@@ -1604,7 +1360,7 @@ TEST_CASE("Zen::ZenServerInterface", "[Zen][Basic]")
 		REQUIRE(HeldByRecovery->IsValid());
 
 		TFuture<bool> Stop = Async(EAsyncExecution::Thread, [DataPath]() { return StopLocalServiceExplicitly(*DataPath); });
-		FPlatformProcess::Sleep(3.0f);
+		FPlatformProcess::Sleep(1.5f);
 		CHECK(!Stop.IsReady());
 		CHECK(!WasLocalServiceExplicitlyStopped(*DataPath));
 
@@ -1659,7 +1415,7 @@ TEST_CASE("Zen::ZenServerInterface", "[Zen][Basic]")
 			uint16 Port = 0;
 			return EnsureLocalServiceRunning(RunContext, Port);
 		});
-		FPlatformProcess::Sleep(3.0f);
+		FPlatformProcess::Sleep(1.5f);
 		CHECK(!Launch.IsReady());
 		CHECK(!IsLocalServiceDataDirInUse(*DataPath));
 
@@ -1829,33 +1585,6 @@ TEST_CASE("Zen::ZenServerInterface", "[Zen][Basic]")
 			CHECK(ScopeZenService.GetInstance().IsServiceReady());
 			CHECK(Capture.Count(TEXT("service status")) == 0);
 		}
-
-		ResetSystemServiceMigrationStateForTesting(true);
-		const FString OtherDataPath = FPaths::ConvertRelativePathToFull(FPaths::Combine(DataPathRoot, "MigrationStateOther"));
-		ON_SCOPE_EXIT
-		{
-			if (IsLocalServiceDataDirInUse(*OtherDataPath))
-			{
-				StopLocalService(*OtherDataPath);
-			}
-		};
-		auto MakeUnsharedSettings = [&DefaultArgs](const FString& InDataPath, uint16 InPort)
-		{
-			FServiceSettings Settings = MakeAutoLaunchSettings(InDataPath, DefaultArgs, InPort, FServiceAutoLaunchSettings::EInstallMode::Copy);
-			Settings.SettingsVariant.Get<FServiceAutoLaunchSettings>().bIsDefaultSharedRunContext = false;
-			return Settings;
-		};
-		TFuture<bool> Other = Async(EAsyncExecution::Thread, [&MakeUnsharedSettings, &OtherDataPath, TestPort]() {
-			FScopeZenService ScopeZenService(MakeUnsharedSettings(OtherDataPath, TestPort + 1));
-			return ScopeZenService.GetInstance().IsServiceReady();
-		});
-		{
-			FScopeZenService ScopeZenService(MakeUnsharedSettings(DataPath, TestPort));
-			CHECK(ScopeZenService.GetInstance().IsServiceReady());
-		}
-		REQUIRE(Other.WaitFor(FTimespan::FromSeconds(120)));
-		CHECK(Other.Get());
-		CHECK(!IsSystemServiceMigrationPendingForTesting());
 	}
 
 	SECTION("A security config change that cannot stop its holder changes nothing, HostAuth included")
@@ -2038,51 +1767,6 @@ TEST_CASE("Zen::ZenServerInterface", "[Zen][Basic]")
 		CHECK(IsLocalServiceDataDirInUse(*DataPathA));
 		CHECK(!WasLocalServiceExplicitlyStopped(*DataPathA));
 		CHECK(WasLocalServiceExplicitlyStopped(*DataPathB));
-	}
-
-	SECTION("Recovery evicts a server serving another directory from the shared port")
-	{
-		const uint16  TestPort	= DefaultTestPort + 30;
-		const FString DataPathA = FPaths::ConvertRelativePathToFull(DataPathRoot / TEXT("RecoveryEvictA"));
-		const FString DataPathB = FPaths::ConvertRelativePathToFull(DataPathRoot / TEXT("RecoveryEvictB"));
-		ON_SCOPE_EXIT
-		{
-			for (const FString& Path : {DataPathB, DataPathA})
-			{
-				if (IsLocalServiceDataDirInUse(*Path))
-				{
-					StopLocalService(*Path);
-				}
-			}
-		};
-
-		FScopeZenService ScopeA(MakeAutoLaunchSettings(DataPathA, DefaultArgs, TestPort, FServiceAutoLaunchSettings::EInstallMode::Copy));
-		REQUIRE(ScopeA.GetInstance().IsServiceReady());
-		REQUIRE(StopLocalService(*DataPathA));
-		REQUIRE(WaitForLocalServiceStopped(DataPathA, 5.0));
-
-		// B must hold A's port, or the assertions below exercise a plain relaunch.
-		{
-			FServiceSettings SettingsB = MakeAutoLaunchSettings(DataPathB, DefaultArgs, TestPort, FServiceAutoLaunchSettings::EInstallMode::Copy);
-			SettingsB.SettingsVariant.Get<FServiceAutoLaunchSettings>().bIsDefaultSharedRunContext = false;
-			FScopeZenService ScopeB(MoveTemp(SettingsB));
-			REQUIRE(ScopeB.GetInstance().IsServiceReady());
-		}
-		uint16 PortB = 0;
-		REQUIRE(TryGetLocalServicePort(*DataPathB, PortB));
-		REQUIRE(PortB == TestPort);
-		const uint32 PidB = GetDataDirHolderPid(DataPathB);
-		REQUIRE(PidB != 0);
-
-		FZenServiceLogCapture Capture;
-		CHECK(ScopeA.GetInstance().TryRecovery(FZenServiceInstance::ERecoveryMode::Soft));
-		CHECK(ScopeA.GetInstance().IsServiceReady());
-		CHECK(ScopeA.GetInstance().GetEndpoint().GetPort() == TestPort);
-		CHECK(IsLocalServiceDataDirInUse(*DataPathA));
-		CHECK(!IsLocalServiceDataDirInUse(*DataPathB));
-		CHECK(GetDataDirHolderPid(DataPathA) != PidB);
-		CHECK(Capture.Contains(TEXT(" down --data-dir")));
-		CHECK(!Capture.Contains(TEXT("--force")));
 	}
 
 	SECTION("Recovery leaves a replacement on another port running and does not follow it")

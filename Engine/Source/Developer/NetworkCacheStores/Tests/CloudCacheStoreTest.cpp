@@ -12,25 +12,15 @@
 #include "DerivedDataRequestOwner.h"
 #include "DerivedDataValue.h"
 #include "DerivedDataValueId.h"
-#include "Experimental/ZenServerInterface.h"
-#include "HAL/FileManager.h"
 #include "Memory/CompositeBuffer.h"
 #include "Misc/Optional.h"
-#include "Misc/Paths.h"
 #include "ProfilingDebugging/ScopedTimers.h"
 #include "Serialization/CompactBinaryWriter.h"
 
 #include "TestHarness.h"
 
-#define UE_HTTPCACHESTORETEST_USE_ZEN PLATFORM_WINDOWS
-
 namespace UE::DerivedData
 {
-
-ICacheStore* GetAnyHttpCacheStore(
-	FString& OutDomain,
-	FString& OutAccessToken,
-	FString& OutNamespace);
 
 class FHttpCacheStoreFixture
 {
@@ -38,74 +28,6 @@ public:
 	FHttpCacheStoreFixture()
 		: CloudCache(CreateCache(TEXTVIEW("(Cloud)")))
 	{
-		if (!CloudCache)
-		{
-			return;
-		}
-
-		// Call GetAnyHttpCacheStore to populate the credentials for Zen upstream configuration,
-		// but use CreateCache for the actual test cache.
-		GetAnyHttpCacheStore(TestDomain, TestAccessToken, TestNamespace);
-
-#if UE_HTTPCACHESTORETEST_USE_ZEN
-		Zen::Private::SetLocalInstallPathOverride(*FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::EngineSavedDir(), "ZenUnitTestInstall")));
-		ON_SCOPE_EXIT
-		{
-			Zen::Private::SetLocalInstallPathOverride(TEXT(""));
-		};
-
-		using namespace UE::Zen;
-		FServiceSettings ZenUpstreamTestServiceSettings;
-		FServiceAutoLaunchSettings& ZenUpstreamTestAutoLaunchSettings = ZenUpstreamTestServiceSettings.SettingsVariant.Get<FServiceAutoLaunchSettings>();
-		ZenUpstreamTestAutoLaunchSettings.DataPath = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::EngineSavedDir(), "ZenUpstreamUnitTest"));
-		ZenUpstreamTestAutoLaunchSettings.ExtraArgs =
-			FString::Printf(TEXT("--http asio --upstream-jupiter-url \"%s\" --upstream-jupiter-token \"%s\" --upstream-jupiter-namespace \"%s\""),
-				*TestDomain, *TestAccessToken, *TestNamespace);
-		ZenUpstreamTestAutoLaunchSettings.DesiredPort = 23337; // Avoid the normal default port
-		ZenUpstreamTestAutoLaunchSettings.bShowConsole = true;
-		ZenUpstreamTestAutoLaunchSettings.bLimitProcessLifetime = true;
-		ScopeZenUpstreamService.Emplace(MoveTemp(ZenUpstreamTestServiceSettings));
-
-		IFileManager::Get().DeleteDirectory(*FPaths::Combine(FPaths::EngineSavedDir(), "ZenUpstreamSiblingUnitTest"), false, true);
-		FServiceSettings ZenUpstreamSiblingTestServiceSettings;
-		FServiceAutoLaunchSettings& ZenUpstreamSiblingTestAutoLaunchSettings = ZenUpstreamSiblingTestServiceSettings.SettingsVariant.Get<FServiceAutoLaunchSettings>();
-		ZenUpstreamSiblingTestAutoLaunchSettings.DataPath = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::EngineSavedDir(), "ZenUpstreamSiblingUnitTest"));
-		ZenUpstreamSiblingTestAutoLaunchSettings.ExtraArgs =
-			FString::Printf(TEXT("--http asio --upstream-jupiter-url \"%s\" --upstream-jupiter-token \"%s\" --upstream-jupiter-namespace \"%s\""),
-				*TestDomain, *TestAccessToken, *TestNamespace);
-		ZenUpstreamSiblingTestAutoLaunchSettings.DesiredPort = 23338; // Avoid the normal default port
-		ZenUpstreamSiblingTestAutoLaunchSettings.bShowConsole = true;
-		ZenUpstreamSiblingTestAutoLaunchSettings.bLimitProcessLifetime = true;
-		ScopeZenUpstreamSiblingService.Emplace(MoveTemp(ZenUpstreamSiblingTestServiceSettings));
-
-		FServiceSettings ZenTestServiceSettings;
-		FServiceAutoLaunchSettings& ZenTestAutoLaunchSettings = ZenTestServiceSettings.SettingsVariant.Get<FServiceAutoLaunchSettings>();
-		ZenTestAutoLaunchSettings.DataPath = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::EngineSavedDir(), "ZenUnitTest"));
-		ZenTestAutoLaunchSettings.ExtraArgs = FString::Printf(TEXT("--http asio --upstream-zen-url \"http://localhost:%d\""),
-			ScopeZenUpstreamService->GetInstance().GetEndpoint().GetPort());
-		ZenTestAutoLaunchSettings.DesiredPort = 13337; // Avoid the normal default port
-		ZenTestAutoLaunchSettings.bShowConsole = true;
-		ZenTestAutoLaunchSettings.bLimitProcessLifetime = true;
-
-		IFileManager::Get().DeleteDirectory(*FPaths::Combine(FPaths::EngineSavedDir(), "ZenUnitTestSibling"), false, true);
-		FServiceSettings ZenTestServiceSiblingSettings;
-		FServiceAutoLaunchSettings& ZenTestSiblingAutoLaunchSettings = ZenTestServiceSiblingSettings.SettingsVariant.Get<FServiceAutoLaunchSettings>();
-		ZenTestSiblingAutoLaunchSettings.DataPath = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::EngineSavedDir(), "ZenUnitTestSibling"));
-		ZenTestSiblingAutoLaunchSettings.ExtraArgs = FString::Printf(TEXT("--http asio --upstream-zen-url \"http://localhost:%d\""),
-			ScopeZenUpstreamSiblingService->GetInstance().GetEndpoint().GetPort());
-		ZenTestSiblingAutoLaunchSettings.DesiredPort = 13338; // Avoid the normal default port
-		ZenTestSiblingAutoLaunchSettings.bShowConsole = true;
-		ZenTestSiblingAutoLaunchSettings.bLimitProcessLifetime = true;
-
-		ScopeZenSiblingService.Emplace(MoveTemp(ZenTestServiceSiblingSettings));
-		ZenIntermediarySiblingCache.Reset(CreateCache(FString::Printf(TEXT("(TestSibling=(Type=Zen, Host=%s, StructuredNamespace=%s))"),
-			*ScopeZenSiblingService->GetInstance().GetEndpoint().GetURL(), *TestNamespace)));
-
-		ScopeZenService.Emplace(MoveTemp(ZenTestServiceSettings));
-		ZenIntermediaryCache.Reset(CreateCache(FString::Printf(TEXT("(Test=(Type=Zen, Host=%s, StructuredNamespace=%s))"),
-			*ScopeZenService->GetInstance().GetEndpoint().GetURL(), *TestNamespace)));
-		CHECK(ZenIntermediaryCache);
-	#endif // UE_HTTPCACHESTORETEST_USE_ZEN
 	}
 
 protected:
@@ -622,33 +544,7 @@ protected:
 		return Values;
 	}
 
-#if UE_HTTPCACHESTORETEST_USE_ZEN
-	void WaitForZenPushToUpstream(ICache* ZenBackend, TConstArrayView<FCacheRecord> Records) const
-	{
-		// TODO: Expecting a legitimate means to wait for zen to finish pushing records to its upstream in the future
-		FPlatformProcess::Sleep(1.0f);
-	}
-
-	void WaitForZenPushValuesToUpstream(ICache* ZenBackend, TConstArrayView<FValue> Values) const
-	{
-		// TODO: Expecting a legitimate means to wait for zen to finish pushing records to its upstream in the future
-		FPlatformProcess::Sleep(1.0f);
-	}
-#endif // UE_HTTPCACHESTORETEST_USE_ZEN
-
 	TUniquePtr<ICache> CloudCache;
-	FString TestDomain;
-	FString TestAccessToken;
-	FString TestNamespace;
-
-#if UE_HTTPCACHESTORETEST_USE_ZEN
-	TOptional<Zen::FScopeZenService> ScopeZenUpstreamService;
-	TOptional<Zen::FScopeZenService> ScopeZenUpstreamSiblingService;
-	TOptional<Zen::FScopeZenService> ScopeZenSiblingService;
-	TUniquePtr<ICache> ZenIntermediarySiblingCache;
-	TOptional<Zen::FScopeZenService> ScopeZenService;
-	TUniquePtr<ICache> ZenIntermediaryCache;
-#endif // UE_HTTPCACHESTORETEST_USE_ZEN
 };
 
 TEST_CASE_PERSISTENT_FIXTURE(FHttpCacheStoreFixture, "DerivedData::CacheStore::Cloud::Upstream", "[DerivedData]")
@@ -664,20 +560,9 @@ TEST_CASE_PERSISTENT_FIXTURE(FHttpCacheStoreFixture, "DerivedData::CacheStore::C
 	SECTION("SimpleValue")
 	{
 		TArray<FCacheRecord> PutRecords = CreateTestCacheRecords(*CloudCache, RecordsInBatch, 1);
-		TArray<FCacheRecord> RecievedRecords = GetAndValidateRecordsAndChunks(*CloudCache, TEXT("SimpleValue"), PutRecords, ECachePolicy::Default);
-		TArray<FCacheRecord> RecievedRecordsSkipMeta = GetAndValidateRecordsAndChunks(*CloudCache, TEXT("SimpleValueSkipMeta"), PutRecords, ECachePolicy::Default | ECachePolicy::SkipMeta);
-		TArray<FCacheRecord> RecievedRecordsSkipData = GetAndValidateRecordsAndChunks(*CloudCache, TEXT("SimpleValueSkipData"), PutRecords, ECachePolicy::Default | ECachePolicy::SkipData);
-
-#if UE_HTTPCACHESTORETEST_USE_ZEN
-		if (ZenIntermediaryCache)
-		{
-			TArray<FCacheRecord> PutRecordsZen = CreateTestCacheRecords(*ZenIntermediaryCache, RecordsInBatch, 1, FCbObject(), "AutoTestDummyZen");
-			WaitForZenPushToUpstream(ZenIntermediaryCache.Get(), PutRecordsZen);
-			ValidateRecords(TEXT("SimpleValueZenAndDirect"), GetAndValidateRecords(*ZenIntermediaryCache, TEXT("SimpleValueZen"), PutRecordsZen, ECachePolicy::Default), RecievedRecords, ECachePolicy::Default);
-			ValidateRecords(TEXT("SimpleValueSkipMetaZenAndDirect"), GetAndValidateRecords(*ZenIntermediaryCache, TEXT("SimpleValueSkipMetaZen"), PutRecordsZen, ECachePolicy::Default | ECachePolicy::SkipMeta), RecievedRecordsSkipMeta, ECachePolicy::Default | ECachePolicy::SkipMeta);
-			ValidateRecords(TEXT("SimpleValueSkipDataZenAndDirect"), GetAndValidateRecords(*ZenIntermediaryCache, TEXT("SimpleValueSkipDataZen"), PutRecordsZen, ECachePolicy::Default | ECachePolicy::SkipData), RecievedRecordsSkipData, ECachePolicy::Default | ECachePolicy::SkipData);
-		}
-#endif // UE_HTTPCACHESTORETEST_USE_ZEN
+		GetAndValidateRecordsAndChunks(*CloudCache, TEXT("SimpleValue"), PutRecords, ECachePolicy::Default);
+		GetAndValidateRecordsAndChunks(*CloudCache, TEXT("SimpleValueSkipMeta"), PutRecords, ECachePolicy::Default | ECachePolicy::SkipMeta);
+		GetAndValidateRecordsAndChunks(*CloudCache, TEXT("SimpleValueSkipData"), PutRecords, ECachePolicy::Default | ECachePolicy::SkipData);
 	}
 
 	SECTION("SimpleValueWithMeta")
@@ -689,62 +574,24 @@ TEST_CASE_PERSISTENT_FIXTURE(FHttpCacheStoreFixture, "DerivedData::CacheStore::C
 		FCbObject MetaObject = MetaWriter.Save().AsObject();
 
 		TArray<FCacheRecord> PutRecords = CreateTestCacheRecords(*CloudCache, RecordsInBatch, 1, MetaObject);
-		TArray<FCacheRecord> RecievedRecords = GetAndValidateRecordsAndChunks(*CloudCache, TEXT("SimpleValueWithMeta"), PutRecords, ECachePolicy::Default);
-		TArray<FCacheRecord> RecievedRecordsSkipMeta = GetAndValidateRecordsAndChunks(*CloudCache, TEXT("SimpleValueWithMetaSkipMeta"), PutRecords, ECachePolicy::Default | ECachePolicy::SkipMeta);
-		TArray<FCacheRecord> RecievedRecordsSkipData = GetAndValidateRecordsAndChunks(*CloudCache, TEXT("SimpleValueWithMetaSkipData"), PutRecords, ECachePolicy::Default | ECachePolicy::SkipData);
-
-#if UE_HTTPCACHESTORETEST_USE_ZEN
-		if (ZenIntermediaryCache)
-		{
-			TArray<FCacheRecord> PutRecordsZen = CreateTestCacheRecords(*ZenIntermediaryCache, RecordsInBatch, 1, MetaObject, "AutoTestDummyZen");
-			WaitForZenPushToUpstream(ZenIntermediaryCache.Get(), PutRecordsZen);
-			ValidateRecords(TEXT("SimpleValueWithMetaZenAndDirect"), GetAndValidateRecords(*ZenIntermediaryCache, TEXT("SimpleValueWithMetaZen"), PutRecordsZen, ECachePolicy::Default), RecievedRecords, ECachePolicy::Default);
-			ValidateRecords(TEXT("SimpleValueWithMetaSkipMetaZenAndDirect"), GetAndValidateRecords(*ZenIntermediaryCache, TEXT("SimpleValueWithMetaSkipMetaZen"), PutRecordsZen, ECachePolicy::Default | ECachePolicy::SkipMeta), RecievedRecordsSkipMeta, ECachePolicy::Default | ECachePolicy::SkipMeta);
-			ValidateRecords(TEXT("SimpleValueWithMetaSkipDataZenAndDirect"), GetAndValidateRecords(*ZenIntermediaryCache, TEXT("SimpleValueWithMetaSkipDataZen"), PutRecordsZen, ECachePolicy::Default | ECachePolicy::SkipData), RecievedRecordsSkipData, ECachePolicy::Default | ECachePolicy::SkipData);
-		}
-#endif // UE_HTTPCACHESTORETEST_USE_ZEN
+		GetAndValidateRecordsAndChunks(*CloudCache, TEXT("SimpleValueWithMeta"), PutRecords, ECachePolicy::Default);
+		GetAndValidateRecordsAndChunks(*CloudCache, TEXT("SimpleValueWithMetaSkipMeta"), PutRecords, ECachePolicy::Default | ECachePolicy::SkipMeta);
+		GetAndValidateRecordsAndChunks(*CloudCache, TEXT("SimpleValueWithMetaSkipData"), PutRecords, ECachePolicy::Default | ECachePolicy::SkipData);
 	}
 
 	SECTION("MultiValue")
 	{
 		TArray<FCacheRecord> PutRecords = CreateTestCacheRecords(*CloudCache, RecordsInBatch, 5);
-		TArray<FCacheRecord> RecievedRecords = GetAndValidateRecordsAndChunks(*CloudCache, TEXT("MultiValue"), PutRecords, ECachePolicy::Default);
-		TArray<FCacheRecord> RecievedRecordsSkipMeta = GetAndValidateRecordsAndChunks(*CloudCache, TEXT("MultiValueSkipMeta"), PutRecords, ECachePolicy::Default | ECachePolicy::SkipMeta);
-		TArray<FCacheRecord> RecievedRecordsSkipData = GetAndValidateRecordsAndChunks(*CloudCache, TEXT("MultiValueSkipData"), PutRecords, ECachePolicy::Default | ECachePolicy::SkipData);
-
-#if UE_HTTPCACHESTORETEST_USE_ZEN
-		if (ZenIntermediaryCache)
-		{
-			TArray<FCacheRecord> PutRecordsZen = CreateTestCacheRecords(*ZenIntermediaryCache, RecordsInBatch, 5, FCbObject(), "AutoTestDummyZen");
-			WaitForZenPushToUpstream(ZenIntermediaryCache.Get(), PutRecordsZen);
-			ValidateRecords(TEXT("MultiValueZenAndDirect"), GetAndValidateRecords(*ZenIntermediaryCache, TEXT("MultiValueZen"), PutRecordsZen, ECachePolicy::Default), RecievedRecords, ECachePolicy::Default);
-			ValidateRecords(TEXT("MultiValueSkipMetaZenAndDirect"), GetAndValidateRecords(*ZenIntermediaryCache, TEXT("MultiValueSkipMetaZen"), PutRecordsZen, ECachePolicy::Default | ECachePolicy::SkipMeta), RecievedRecordsSkipMeta, ECachePolicy::Default | ECachePolicy::SkipMeta);
-			ValidateRecords(TEXT("MultiValueSkipDataZenAndDirect"), GetAndValidateRecords(*ZenIntermediaryCache, TEXT("MultiValueSkipDataZen"), PutRecordsZen, ECachePolicy::Default | ECachePolicy::SkipData), RecievedRecordsSkipData, ECachePolicy::Default | ECachePolicy::SkipData);
-		}
-#endif // UE_HTTPCACHESTORETEST_USE_ZEN
+		GetAndValidateRecordsAndChunks(*CloudCache, TEXT("MultiValue"), PutRecords, ECachePolicy::Default);
+		GetAndValidateRecordsAndChunks(*CloudCache, TEXT("MultiValueSkipMeta"), PutRecords, ECachePolicy::Default | ECachePolicy::SkipMeta);
+		GetAndValidateRecordsAndChunks(*CloudCache, TEXT("MultiValueSkipData"), PutRecords, ECachePolicy::Default | ECachePolicy::SkipData);
 	}
 
 	SECTION("SimpleValues")
 	{
 		TArray<FValue> PutValues = CreateTestCacheValues(*CloudCache, ValuesInBatch);
-		TArray<FValue> ReceivedValues = GetAndValidateValues(*CloudCache, TEXT("SimpleValue"), PutValues, ECachePolicy::Default);
-		TArray<FValue> ReceivedValuesSkipData = GetAndValidateValues(*CloudCache, TEXT("SimpleValueSkipData"), PutValues, ECachePolicy::Default | ECachePolicy::SkipData);
-
-#if UE_HTTPCACHESTORETEST_USE_ZEN
-		if (ZenIntermediaryCache)
-		{
-			TArray<FValue> PutValuesZen = CreateTestCacheValues(*ZenIntermediaryCache, ValuesInBatch);
-			WaitForZenPushValuesToUpstream(ZenIntermediaryCache.Get(), PutValuesZen);
-			ValidateValues(TEXT("SimpleValueZenAndDirect"), GetAndValidateValues(*ZenIntermediaryCache, TEXT("SimpleValueZen"), PutValuesZen, ECachePolicy::Default), ReceivedValues, ECachePolicy::Default);
-			ValidateValues(TEXT("SimpleValueSkipDataZenAndDirect"), GetAndValidateValues(*ZenIntermediaryCache, TEXT("SimpleValueSkipDataZen"), PutValuesZen, ECachePolicy::Default | ECachePolicy::SkipData), ReceivedValuesSkipData, ECachePolicy::Default | ECachePolicy::SkipData);
-		}
-		// Disabled because we have no guarantee that the upstream server received the put in any particular timeframe.
-		//CHECKED_IF(ZenIntermediarySiblingCache)
-		//{
-		//	GetAndValidateValues(*ZenIntermediarySiblingCache, TEXT("SimpleValueZen"), PutValues, ECachePolicy::Default);
-		//	GetAndValidateValues(*ZenIntermediarySiblingCache, TEXT("SimpleValueSkipDataZen"), PutValues, ECachePolicy::Default | ECachePolicy::SkipData);
-		//}
-#endif // UE_HTTPCACHESTORETEST_USE_ZEN
+		GetAndValidateValues(*CloudCache, TEXT("SimpleValue"), PutValues, ECachePolicy::Default);
+		GetAndValidateValues(*CloudCache, TEXT("SimpleValueSkipData"), PutValues, ECachePolicy::Default | ECachePolicy::SkipData);
 	}
 }
 

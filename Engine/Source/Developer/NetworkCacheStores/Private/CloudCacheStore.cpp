@@ -282,16 +282,6 @@ public:
 	ICacheStoreOwner& GetOwner() const final { return StoreOwner; }
 	FCacheStoreIndex GetIndex() const final { return StoreIndex; }
 
-	static FCloudCacheStore* GetAny()
-	{
-		return AnyInstance;
-	}
-
-	const FString& GetDomain() const { return Domain; }
-	const FString& GetNamespace() const { return Namespace; }
-
-	const FString GetAccessToken() const { return FString(Access.GetHeader()); }
-
 private:
 	FSharedString NodeName;
 	FString Domain;
@@ -338,8 +328,6 @@ private:
 
 	mutable FMutex OverwriteKeysMutex;
 	TSet<FCacheKey> OverwriteKeys;
-
-	static inline FCloudCacheStore* AnyInstance = nullptr;
 
 	FHttpClientParams GetDefaultClientParams() const;
 
@@ -2342,8 +2330,6 @@ FCloudCacheStore::FCloudCacheStore(const FCloudCacheStoreParams& Params, ICacheS
 		StoreStats->SetAttribute(TEXTVIEW("InteractiveLoginAttempts"), WriteToString<16>(InteractiveLoginAttempts.load(std::memory_order_relaxed)));
 		StoreStats->SetAttribute(TEXTVIEW("FailedLoginAttempts"), WriteToString<16>(FailedLoginAttempts.load(std::memory_order_relaxed)));
 	}
-
-	AnyInstance = this;
 }
 
 FCloudCacheStore::~FCloudCacheStore()
@@ -2359,11 +2345,6 @@ FCloudCacheStore::~FCloudCacheStore()
 		Delay->Trigger();
 	}
 	RefreshAccessTokenOwner.Cancel();
-
-	if (AnyInstance == this)
-	{
-		AnyInstance = nullptr;
-	}
 }
 
 template <typename CharType>
@@ -3563,20 +3544,5 @@ bool CreateHttpCacheStore(FStringView NodeName, FStringView Config, ICacheStoreO
 
 static const TCacheStoreFactory<TEXT("Cloud")> CloudFactory(CreateHttpCacheStore);
 static const TCacheStoreFactory<TEXT("Http")> HttpFactory(CreateHttpCacheStore);
-
-ICacheStore* GetAnyHttpCacheStore(
-	FString& OutDomain,
-	FString& OutAccessToken,
-	FString& OutNamespace)
-{
-	if (FCloudCacheStore* HttpBackend = FCloudCacheStore::GetAny())
-	{
-		OutDomain = HttpBackend->GetDomain();
-		OutAccessToken = HttpBackend->GetAccessToken();
-		OutNamespace = HttpBackend->GetNamespace();
-		return HttpBackend;
-	}
-	return nullptr;
-}
 
 } // UE::DerivedData
