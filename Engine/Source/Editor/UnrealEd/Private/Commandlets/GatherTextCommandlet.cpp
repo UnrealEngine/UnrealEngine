@@ -43,7 +43,7 @@ UGatherTextCommandlet::UGatherTextCommandlet(const FObjectInitializer& ObjectIni
 const FString UGatherTextCommandlet::UsageText
 	(
 	TEXT("GatherTextCommandlet usage...\r\n")
-	TEXT("    <GameName> GatherTextCommandlet -Config=<path to config ini file> [-Preview -EnableSCC -DisableSCCSubmit -GatherType=<All | Source | Asset | Metadata>]\r\n")
+	TEXT("    <GameName> GatherTextCommandlet -Config=<path to config ini file> [-Preview -EnableSCC -DisableSCCSubmit -GatherType=<All | Source | Asset | Metadata> -WorkspaceRevision=<revision>]\r\n")
 	TEXT("    \r\n")
 	TEXT("    <path to config ini file> Full path to the .ini config file that defines what gather steps the commandlet will run.\r\n")
 	TEXT("    Preview\t Runs the commandlet and its child commandlets in preview. Some commandlets will not be executed in preview mode. Use this to dump all generated warnings without writing any files. Using this switch implies -DisableSCCSubmit\r\n")
@@ -51,6 +51,7 @@ const FString UGatherTextCommandlet::UsageText
 	TEXT("    DisableSCCSubmit\t Prevents the commandlet from submitting checked out files in revision control that have been edited.\r\n")
 	TEXT("    GatherType\t Only performs a gather on the specified type of file (currently only works in preview mode). Source only runs commandlets that gather source files. Asset only runs commandlets that gather asset files. All runs commandlets that gather both source and asset files. Leaving this param out implies a gather type of All.")
 	TEXT("Metadata only runs commandlets that gather metadata files. All runs commandlets that gather both source and asset files. Leaving this param out implies a gather type of All.\r\n")
+	TEXT("    WorkspaceRevision\t The revision control revision that the whole workspace is synced to (eg, a Perforce changelist number), recorded next to each manifest as its gather revision. Only pass it when it's known for sure. Leaving this param out leaves the recorded gather revisions untouched.\r\n")
 	);
 
 
@@ -166,6 +167,28 @@ int32 UGatherTextCommandlet::Execute(const FString& Params, const TSharedPtr<con
 				("id", GatherTextCommandlet::LocalizationLogIdentifier)
 			);
 			return -1;
+		}
+	}
+
+	// The workspace revision being gathered is recorded next to the manifests as their gather revision (see UGenerateGatherManifestCommandlet)
+	// It's only taken from the command line, given by whoever synced the workspace when they know it for sure, as it can't be reliably
+	// queried from revision control: a workspace can have files synced at different revisions (eg, UAT Localize syncs the localization data
+	// to head), so the newest synced revision can be newer than the gathered files
+	{
+		const FString* WorkspaceRevision = ParamVals.Find(UGatherTextCommandletBase::WorkspaceRevisionParam);
+		if (WorkspaceRevision && !WorkspaceRevision->IsEmpty())
+		{
+			UE_LOGFMT(LogGatherTextCommandlet, Display, "Gathering at workspace revision {revision}.",
+				("revision", *WorkspaceRevision),
+				("id", GatherTextCommandlet::LocalizationLogIdentifier)
+			);
+		}
+		else
+		{
+			ParamVals.Remove(UGatherTextCommandletBase::WorkspaceRevisionParam);
+			UE_LOGFMT(LogGatherTextCommandlet, Display, "The workspace revision is unknown (no -WorkspaceRevision); the recorded gather revisions will be kept.",
+				("id", GatherTextCommandlet::LocalizationLogIdentifier)
+			);
 		}
 	}
 

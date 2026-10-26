@@ -7,7 +7,9 @@
 #include "Containers/Map.h"
 #include "HAL/Platform.h"
 #include "Internationalization/Text.h"
+#include "JsonUtils/RapidJsonUtils.h"
 #include "LocTextHelper.h"
+#include "LocalizationFileUtil.h"
 #include "Logging/LogCategory.h"
 #include "Logging/LogMacros.h"
 #include "Logging/StructuredLog.h"
@@ -38,6 +40,15 @@ namespace GenerateManifestHelper
 	{
 		return InManifestFilename.EndsWith(GenerateManifestHelper::GetManifestFileExtension());
 	}
+
+	FString GetLocInfoFileExtension()
+	{
+		static const FString LocInfoFileExtension = TEXT(".locinfo");
+		return LocInfoFileExtension;
+	}
+
+	/** Format version of the localization info file; bump it when making a change that readers of an older version can't handle */
+	constexpr int32 LocInfoFormatVersion = 1;
 } // namespace GenerateManifestHelper
 
 namespace GeneratePreviewManifestHelper
@@ -233,6 +244,36 @@ int32 UGenerateGatherManifestCommandlet::Main( const FString& Params )
 			("id", GenerateGatherManifestCommandlet::LocalizationLogIdentifier)
 		);
 		return -1;
+	}
+
+	// Record the revision control revision that the manifest was gathered at (the workspace revision passed on by UGatherTextCommandlet),
+	// so that a later gather knows what has changed since
+	// This goes in a small file next to the manifest rather than in the manifest itself, so that recording a new revision doesn't rewrite
+	// a potentially large manifest
+	// Note: Preview runs don't record it, as they don't use revision control and their manifests are temporary
+	const FString* WorkspaceRevision = ParamVals.Find(WorkspaceRevisionParam);
+	if (WorkspaceRevision && !WorkspaceRevision->IsEmpty() && !bRunningInPreview)
+	{
+		const FString LocInfoName = FPaths::GetBaseFilename(ManifestName) + GenerateManifestHelper::GetLocInfoFileExtension();
+		const FString LocInfoPath = FPaths::ConvertRelativePathToFull(DestinationPath) / LocInfoName;
+		const bool bSavedLocInfo = UE::Localization::FileUtil::WriteFileIfModified(LocInfoPath,
+			[WorkspaceRevision](const FString& Filename)
+			{
+				UE::Json::FDocument LocInfoDocument(rapidjson::kObjectType);
+				UE::Json::FAllocator& Allocator = LocInfoDocument.GetAllocator();
+				LocInfoDocument.AddMember(UE::Json::MakeStringRef(TEXT("FormatVersion")), UE::Json::FValue(GenerateManifestHelper::LocInfoFormatVersion), Allocator);
+				LocInfoDocument.AddMember(UE::Json::MakeStringRef(TEXT("Revision")), UE::Json::MakeStringValue(*WorkspaceRevision, Allocator), Allocator);
+				return FFileHelper::SaveStringToFile(UE::Json::WritePretty(LocInfoDocument), *Filename, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+			}, &UE::Localization::FileUtil::TextHash, GatherManifestHelper->GetLocFileNotifies());
+
+		if (!bSavedLocInfo)
+		{
+			UE_LOGFMT(LogGenerateManifestCommandlet, Error, "Failed to save the localization info file {file}.",
+				("file", *LocInfoPath),
+				("id", GenerateGatherManifestCommandlet::LocalizationLogIdentifier)
+			);
+			return -1;
+		}
 	}
 
 	return 0;

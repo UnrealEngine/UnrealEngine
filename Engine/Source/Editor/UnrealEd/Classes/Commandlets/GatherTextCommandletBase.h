@@ -227,6 +227,7 @@ protected:
 	static UNREALED_API const TCHAR* PreviewSwitch;
 	static UNREALED_API const TCHAR* GatherTypeParam;
 	static UNREALED_API const TCHAR* SkipNestedMacroPrepassSwitch;
+	static UNREALED_API const TCHAR* WorkspaceRevisionParam;
 
 private:
 	UNREALED_API virtual void CreateCustomEngine(const FString& Params) override ; //Disallow other text commandlets to make their own engine.	

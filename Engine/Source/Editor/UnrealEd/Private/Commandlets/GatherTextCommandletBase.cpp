@@ -83,6 +83,7 @@ const TCHAR* UGatherTextCommandletBase::DisableSubmitSwitch = TEXT("DisableSCCSu
 const TCHAR* UGatherTextCommandletBase::PreviewSwitch = TEXT("Preview");
 const TCHAR* UGatherTextCommandletBase::GatherTypeParam = TEXT("GatherType");
 const TCHAR* UGatherTextCommandletBase::SkipNestedMacroPrepassSwitch = TEXT("SkipNestedMacroPrepass");
+const TCHAR* UGatherTextCommandletBase::WorkspaceRevisionParam = TEXT("WorkspaceRevision");
 
 UGatherTextCommandletBase::UGatherTextCommandletBase(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
