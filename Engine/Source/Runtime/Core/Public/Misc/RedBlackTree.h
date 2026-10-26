@@ -169,6 +169,8 @@ public:
 			return;
 		}
 		checkSlow(HasNode(Node));
+		// Static analysis infers Node == nullptr from the (FixParent == Node) test below on the path where FixParent is null, which cannot happen
+		CA_ASSUME(Node != nullptr);
 
 		// Bottom-up removal. Splice out Node itself when it has at most one child, otherwise its in-order successor - one load from the threaded list;
 		// it lives in the right subtree and never has a left child - and move that successor into Node's structural position afterwards.

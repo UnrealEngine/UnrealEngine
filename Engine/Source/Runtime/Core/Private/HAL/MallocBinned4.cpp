@@ -375,7 +375,7 @@ FORCEINLINE uint32 FMallocBinned4::FPoolList::IndexOf(const FPoolInfo* Pool) con
 }
 
 FMallocBinned4::FMallocBinned4()
-	: PlatformHeap(*FPlatformMemory::GetPlatformHeapAllocator())
+	: PlatformHeap(*FPlatformMemory::GetPlatformHeapAllocator())	//-V522 MB4 should be used only on platforms that implement the platform heap
 {
 	check(&PlatformHeap);
 
