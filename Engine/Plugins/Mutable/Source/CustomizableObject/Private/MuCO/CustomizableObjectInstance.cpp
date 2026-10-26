@@ -24,7 +24,7 @@
 #include "Components/SkeletalMeshComponent.h"
 
 #include "MuCO/CustomizableObjectSystemPrivate.h"
-#include "MuR/CustomizableObjectSkeletalMesh.h"
+#include "MuCO/CustomizableObjectSkeletalMesh.h"
 #include "MuCO/CustomizableObjectInstancePrivate.h"
 #include "MuCO/CustomizableObjectExtension.h"
 #include "MuCO/CustomizableObjectMipDataProvider.h"
@@ -1595,7 +1595,7 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 		if (UCustomizableObjectSkeletalMesh* StreamableMesh = Cast<UCustomizableObjectSkeletalMesh>(SkeletalMesh))
 		{
 			check(Component->SkeletalMesh);
-			StreamableMesh->InitMutableStreamingData(Context->LiveInstance, Context->MutableSystem, *Component->SkeletalMesh, UCustomizableObjectSystem::ShouldClearWorkingMemoryOnUpdateEnd());
+			StreamableMesh->InitMutableStreamingData(Context->LiveInstance, Context->MutableSystem, *Component->SkeletalMesh);
 		}
 	}
 

@@ -5,16 +5,16 @@ CustomizableObjectMeshUpdate.cpp: Helpers to stream in CustomizableObject skelet
 =============================================================================*/
 
 
-#include "MuR/CustomizableObjectMeshUpdate.h"
+#include "MuCO/CustomizableObjectMeshUpdate.h"
 
 #include "Components/SkinnedMeshComponent.h"
 
-#include "MuR/CustomizableObjectSkeletalMesh.h"
+#include "MuCO/CustomizableObject.h"
+#include "MuCO/CustomizableObjectSkeletalMesh.h"
 
 #include "MuR/Model.h"
 #include "MuR/MeshBufferSet.h"
 #include "MuR/MutableTaskGraph.h"
-#include "MuR/MutableRuntimeModule.h"
 #include "MuR/MutableTrace.h"
 #include "MuR/ProgramCache.h"
 #include "MuR/SkeletalMeshConversionUtils.h"
@@ -291,7 +291,7 @@ void FCustomizableObjectMeshStreamIn::ConvertMesh(const FContext& Context, bool&
 
 	if (UpdateContext->FailedLODIndex != INDEX_NONE)
 	{
-		UE_LOGF(LogMutableCore, Warning, "Failed to generate LOD %d of %ls, its data may not be available. Cancelling the LOD streaming request.", UpdateContext->FailedLODIndex, *GetNameSafe(Mesh));
+		UE_LOGF(LogMutable, Warning, "Failed to generate LOD %d of %ls, its data may not be available. Cancelling the LOD streaming request.", UpdateContext->FailedLODIndex, *GetNameSafe(Mesh));
 
 		// The streamer would request the same LODs again. Stop it from requesting the failed LOD and the more detailed ones, until the mesh is regenerated.
 		ExecuteOnGameThread(UE_SOURCE_LOCATION,

@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MuR/CustomizableObjectSkeletalMesh.h"
-#include "MuR/CustomizableObjectMeshUpdate.h"
+#include "MuCO/CustomizableObjectSkeletalMesh.h"
+#include "MuCO/CustomizableObjectMeshUpdate.h"
 
 #include "MuR/SkeletalMesh.h"
 #include "MuR/LOD.h"
@@ -29,14 +29,13 @@ void FMutableMeshContext::ClearPendingRenderStateDirtyLODs()
 
 
 void UCustomizableObjectSkeletalMesh::InitMutableStreamingData(const TSharedPtr<UE::Mutable::Private::FLiveInstance>& InLiveInstance, const TSharedPtr<UE::Mutable::Private::FSystem>& InMutableSystem,
-	const UE::Mutable::Private::FSkeletalMesh& InSkeletalMesh, bool bInClearWorkingMemoryOnUpdateEnd)
+	const UE::Mutable::Private::FSkeletalMesh& InSkeletalMesh)
 {
 	// Init properties
 	check(InLiveInstance.IsValid());
 	MeshContext = MakeShared<FMutableMeshContext>(InLiveInstance.ToSharedRef());
 	MeshContext->System = InMutableSystem;
 	MeshContext->SkeletalMeshAddress = InSkeletalMesh.SkeletalMeshAddress;
-	MeshContext->bClearWorkingMemoryOnUpdateEnd = bInClearWorkingMemoryOnUpdateEnd;
 	
 	const int32 LODCount = InSkeletalMesh.LODs.Num();
 	MeshContext->SurfaceIDs.SetNum(LODCount);
@@ -83,7 +82,7 @@ bool UCustomizableObjectSkeletalMesh::StreamIn(int32 NewMipCount, bool bHighPrio
 		PendingUpdate = new FCustomizableObjectMeshStreamIn(
 			this,
 			CreateResourcesThread,
-			MeshContext->bClearWorkingMemoryOnUpdateEnd);
+			UCustomizableObjectSystem::ShouldClearWorkingMemoryOnUpdateEnd());
 
 		return !PendingUpdate->IsCancelled();
 	}

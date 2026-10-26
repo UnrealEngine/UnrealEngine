@@ -52,6 +52,8 @@
 #include "Engine/Engine.h"
 #endif
 
+#include "MuCO/CustomizableObjectSkeletalMesh.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectSystem)
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectSystemPrivate)
 
