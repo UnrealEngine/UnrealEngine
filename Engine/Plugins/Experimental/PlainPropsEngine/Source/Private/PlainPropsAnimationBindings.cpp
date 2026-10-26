@@ -203,7 +203,7 @@ struct FAttributeCurveBinding : ICustomBinding
 				return true;
 			}
 			// compare the non-reflected dynamic struct properties
-			if (DiffStructs((KeysA[I].*_Value).GetPtr<void>(), (KeysB[I].*_Value).GetPtr<void>(), DynamicKeyId, Ctx))
+			if (!ScriptStruct->CompareScriptStruct((KeysA[I].*_Value).GetMemory(), (KeysB[I].*_Value).GetMemory(), PPF_None))
 			{
 				return true;
 			}
