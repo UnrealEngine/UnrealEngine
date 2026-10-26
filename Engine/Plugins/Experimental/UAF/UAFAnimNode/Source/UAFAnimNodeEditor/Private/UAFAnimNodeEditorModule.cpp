@@ -255,7 +255,15 @@ void FModule::RegisterAnimTreeGraphEditor()
 	using FFactoryBridge = UncookedOnly::AnimTreeGraph::FUAFAnimNodeDescFactoryBridge;
 	FFactoryBridge::IsAssetSupported.BindStatic(&Private::CanMakeGraphNodeFromAsset);
 	FFactoryBridge::MakeDescFromAsset.BindStatic(&FUAFAnimNodeDataFactory::CreateUAFAnimNodeDescFromObjectWithSettings);
-	FFactoryBridge::SpawnAssetRefusedNotification.BindStatic(&FUAFAnimNodeDataFactory::SpawnAssetRefusedNotification);
+	// A graph node allows modifiers, see CreateUAFAnimNodeDescFromObjectWithSettings
+	FFactoryBridge::SpawnAssetRefusedNotification.BindLambda([](const UObject* Asset)
+		{
+			FUAFAnimNodeDataFactory::SpawnAssetRefusedNotification(Asset, FUAFAnimNodeDataFactory::FAssetFilterContext());
+		});
+	FFactoryBridge::GetAssetRefusedReason.BindLambda([](const UObject* Asset)
+		{
+			return FUAFAnimNodeDataFactory::GetAssetRefusedReason(Asset, FUAFAnimNodeDataFactory::FAssetFilterContext());
+		});
 
 	// The compile also lives in uncooked only, and calls this callback to update node widgets
 	using FEditorHooks = UncookedOnly::AnimTreeGraph::FUAFAnimTreeGraphEditorHooks;
@@ -549,6 +557,7 @@ void FModule::UnregisterAnimTreeGraphEditor()
 	FFactoryBridge::IsAssetSupported.Unbind();
 	FFactoryBridge::MakeDescFromAsset.Unbind();
 	FFactoryBridge::SpawnAssetRefusedNotification.Unbind();
+	FFactoryBridge::GetAssetRefusedReason.Unbind();
 
 	using FEditorHooks = UncookedOnly::AnimTreeGraph::FUAFAnimTreeGraphEditorHooks;
 	FEditorHooks::OnCompilerMessagesChanged.Unbind();

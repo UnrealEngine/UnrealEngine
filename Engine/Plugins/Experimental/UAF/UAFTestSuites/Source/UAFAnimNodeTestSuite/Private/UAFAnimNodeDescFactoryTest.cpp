@@ -49,9 +49,13 @@ namespace UE::UAF::AnimNode::Tests::DescFactory
 			{
 				return TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFSequencePlayerNodeDesc>(FUAFSequencePlayerNodeDesc());
 			},
-			[&ReceivedContext](const FAssetData& AssetData, const FUAFAnimNodeDataFactory::FAssetFilterContext& Context)
+			[&ReceivedContext](const FAssetData& AssetData, const FUAFAnimNodeDataFactory::FAssetFilterContext& Context, FText* OutReason)
 			{
 				ReceivedContext = Context;
+				if (!Context.bAllowModifiers && OutReason != nullptr)
+				{
+					*OutReason = FText::FromString(TEXT("This test asset needs a slot that allows modifiers."));
+				}
 				return Context.bAllowModifiers;
 			});
 
@@ -79,6 +83,25 @@ namespace UE::UAF::AnimNode::Tests::DescFactory
 			FUAFAnimNodeDataFactory::IsAssetAllowed(FAssetData(ModifierAsset), FUAFAnimNodeDataFactory::FAssetFilterContext()));
 		TestFalse(TEXT("A fixed modifier type is refused where modifiers are not allowed"),
 			FUAFAnimNodeDataFactory::IsAssetAllowed(FAssetData(ModifierAsset), SlotWithoutModifiers));
+
+		// A refusal gives the reason of the filter, or of the factory for a fixed type
+		FText FilterReason;
+		TestFalse(TEXT("The filter refuses the asset and gives a reason"), FUAFAnimNodeDataFactory::IsAssetAllowed(FAssetData(ChosenAsset), SlotWithoutModifiers, &FilterReason));
+		TestEqual(TEXT("A refusal by the filter gives the reason of the filter"), FilterReason.ToString(), FString(TEXT("This test asset needs a slot that allows modifiers.")));
+
+		FText FixedTypeReason;
+		TestFalse(TEXT("The factory refuses a fixed modifier type and gives a reason"), FUAFAnimNodeDataFactory::IsAssetAllowed(FAssetData(ModifierAsset), SlotWithoutModifiers, &FixedTypeReason));
+		TestFalse(TEXT("A refusal of a fixed modifier type gives a reason"), FixedTypeReason.IsEmpty());
+
+		// A caller can reuse the text of an earlier refusal
+		FText AllowedReason = FixedTypeReason;
+		TestTrue(TEXT("The factory allows a fixed modifier type where modifiers are allowed"), FUAFAnimNodeDataFactory::IsAssetAllowed(FAssetData(ModifierAsset), FUAFAnimNodeDataFactory::FAssetFilterContext(), &AllowedReason));
+		TestTrue(TEXT("An allowed asset clears the reason of an earlier refusal"), AllowedReason.IsEmpty());
+
+		TestTrue(TEXT("The reason for a loaded asset of a fixed modifier type is the reason of the factory"),
+			FUAFAnimNodeDataFactory::GetAssetRefusedReason(ModifierAsset, SlotWithoutModifiers).EqualTo(FixedTypeReason));
+		TestTrue(TEXT("A loaded asset of a fixed modifier type has no reason where modifiers are allowed"),
+			FUAFAnimNodeDataFactory::GetAssetRefusedReason(ModifierAsset, FUAFAnimNodeDataFactory::FAssetFilterContext()).IsEmpty());
 
 		// The overload for a loaded asset skips the registry tags where it can, and must still give the same answers
 		TestTrue(TEXT("The loaded overload asks the filter, which allows the asset where modifiers are allowed"),
@@ -185,6 +208,98 @@ namespace UE::UAF::AnimNode::Tests::DescFactory
 			FUAFAnimNodeDataFactory::CreateUAFAnimNodeDescFromObjectForSlot(ChosenAsset, NoDesc, /*bAllowModifiers*/ true).IsValid());
 		TestFalse(TEXT("A modifier from a chosen type is refused where modifiers are not allowed"),
 			FUAFAnimNodeDataFactory::CreateUAFAnimNodeDescFromObjectForSlot(ChosenAsset, NoDesc, /*bAllowModifiers*/ false).IsValid());
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimNodeDescFactory_LoadedAssetFilter, "Animation.UAF.AnimNode.DescFactory.LoadedAssetFilter", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	// A drag hover asks for a loaded asset on every mouse move. A class registered with a filter for a loaded asset
+	// must not gather the registry tags for it, and the factory must report the reason that filter gives. A class
+	// without a filter for a loaded asset gives the reason of its registry filter.
+	bool FAnimNodeDescFactory_LoadedAssetFilter::RunTest(const FString& InParameters)
+	{
+		UCurveLinearColor* ChosenAsset = NewObject<UCurveLinearColor>(GetTransientPackage(), NAME_None, RF_Transient);
+		UCurveFloat* RegistryOnlyAsset = NewObject<UCurveFloat>(GetTransientPackage(), NAME_None, RF_Transient);
+
+		if (!TestFalse(TEXT("No UAF code registers the stand-in classes"),
+			FUAFAnimNodeDataFactory::IsAssetRegistered(UCurveLinearColor::StaticClass()) || FUAFAnimNodeDataFactory::IsAssetRegistered(UCurveFloat::StaticClass())))
+		{
+			return false;
+		}
+
+		int32 NumAssetFilterCalls = 0;
+		int32 NumLoadedFilterCalls = 0;
+		const FText RefusedReason = FText::FromString(TEXT("This test asset needs a slot that allows modifiers."));
+
+		const FTopLevelAssetPath ChosenClassPath = FUAFAnimNodeDataFactory::RegisterAssetWithChosenDesc(
+			FUAFAnimNodeDesc::StaticStruct(),
+			UCurveLinearColor::StaticClass(),
+			[](UObject* Object, const FUAFAnimNodeDataFactory::FAssetFilterContext& Context)
+			{
+				return TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFSequencePlayerNodeDesc>(FUAFSequencePlayerNodeDesc());
+			},
+			[&NumAssetFilterCalls, &RefusedReason](const FAssetData& AssetData, const FUAFAnimNodeDataFactory::FAssetFilterContext& Context, FText* OutReason)
+			{
+				++NumAssetFilterCalls;
+				if (!Context.bAllowModifiers && OutReason != nullptr)
+				{
+					*OutReason = RefusedReason;
+				}
+				return Context.bAllowModifiers;
+			},
+			[&NumLoadedFilterCalls, &RefusedReason](const UObject* Asset, const FUAFAnimNodeDataFactory::FAssetFilterContext& Context, FText* OutReason)
+			{
+				++NumLoadedFilterCalls;
+				if (!Context.bAllowModifiers && OutReason != nullptr)
+				{
+					*OutReason = RefusedReason;
+				}
+				return Context.bAllowModifiers;
+			});
+
+		ON_SCOPE_EXIT
+		{
+			FUAFAnimNodeDataFactory::UnregisterAsset(ChosenClassPath);
+		};
+
+		FUAFAnimNodeDataFactory::FAssetFilterContext SlotWithoutModifiers;
+		SlotWithoutModifiers.bAllowModifiers = false;
+
+		TestTrue(TEXT("The loaded overload asks the loaded filter, which allows the asset"), FUAFAnimNodeDataFactory::IsAssetAllowed(ChosenAsset, FUAFAnimNodeDataFactory::FAssetFilterContext()));
+		TestFalse(TEXT("The loaded overload asks the loaded filter, which refuses the asset"), FUAFAnimNodeDataFactory::IsAssetAllowed(ChosenAsset, SlotWithoutModifiers));
+		TestEqual(TEXT("The loaded overload calls the loaded filter"), NumLoadedFilterCalls, 2);
+		TestEqual(TEXT("The loaded overload gathers no registry data"), NumAssetFilterCalls, 0);
+
+		TestTrue(TEXT("The registry overload still asks the registry filter"), FUAFAnimNodeDataFactory::IsAssetAllowed(FAssetData(ChosenAsset), FUAFAnimNodeDataFactory::FAssetFilterContext()));
+		TestEqual(TEXT("The registry overload calls the registry filter"), NumAssetFilterCalls, 1);
+
+		TestTrue(TEXT("A refusal gives the reason of the loaded filter"), FUAFAnimNodeDataFactory::GetAssetRefusedReason(ChosenAsset, SlotWithoutModifiers).EqualTo(RefusedReason));
+		TestTrue(TEXT("An allowed asset has no refusal reason"), FUAFAnimNodeDataFactory::GetAssetRefusedReason(ChosenAsset, FUAFAnimNodeDataFactory::FAssetFilterContext()).IsEmpty());
+
+		const FText RegistryReason = FText::FromString(TEXT("This test asset needs a slot that allows modifiers, says the registry."));
+		const FTopLevelAssetPath RegistryOnlyClassPath = FUAFAnimNodeDataFactory::RegisterAssetWithChosenDesc(
+			FUAFAnimNodeDesc::StaticStruct(),
+			UCurveFloat::StaticClass(),
+			[](UObject* Object, const FUAFAnimNodeDataFactory::FAssetFilterContext& Context)
+			{
+				return TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFSequencePlayerNodeDesc>(FUAFSequencePlayerNodeDesc());
+			},
+			[&RegistryReason](const FAssetData& AssetData, const FUAFAnimNodeDataFactory::FAssetFilterContext& Context, FText* OutReason)
+			{
+				if (!Context.bAllowModifiers && OutReason != nullptr)
+				{
+					*OutReason = RegistryReason;
+				}
+				return Context.bAllowModifiers;
+			});
+
+		ON_SCOPE_EXIT
+		{
+			FUAFAnimNodeDataFactory::UnregisterAsset(RegistryOnlyClassPath);
+		};
+
+		TestFalse(TEXT("The registry filter refuses the asset without a filter for a loaded asset"), FUAFAnimNodeDataFactory::IsAssetAllowed(RegistryOnlyAsset, SlotWithoutModifiers));
+		TestTrue(TEXT("Without a filter for a loaded asset, a refusal gives the reason of the registry filter"), FUAFAnimNodeDataFactory::GetAssetRefusedReason(RegistryOnlyAsset, SlotWithoutModifiers).EqualTo(RegistryReason));
 		return true;
 	}
 }

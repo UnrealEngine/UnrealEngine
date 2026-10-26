@@ -5,6 +5,7 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
 #include "AnimNode/UAFAnimTreeEdGraph.h"
+#include "AssetRegistry/AssetData.h"
 #include "AnimNode/UAFAnimTreeEdGraphNode.h"
 #include "AnimNode/UAFAnimTreeEdGraphSchema.h"
 #include "AnimNode/UAFAnimTreeGraphUtils.h"
@@ -685,6 +686,55 @@ namespace UE::UAF::AnimNode::Tests::ControlRigNode
 		TestTrue(TEXT("A slot without modifiers takes a generator rig"), CanPlaceRig(Generator, false));
 		TestFalse(TEXT("A slot without modifiers refuses a modifier rig"), CanPlaceRig(Modifier, false));
 		TestTrue(TEXT("A slot without modifiers takes a rig of unknown kind"), CanPlaceRig(Unknown, false));
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FControlRigNode_FilterGivesTheReason, "Animation.UAF.AnimNode.ControlRig.Picker.FilterGivesTheReason", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	// A slot that refuses a rig tells the author why. The filter reads the registry data of the rig, so the rigs here
+	// exist only as registry data.
+	bool FControlRigNode_FilterGivesTheReason::RunTest(const FString& InParameters)
+	{
+		// The kind limits under test hold only while the kind is enforced, whatever the console variable holds
+		const ControlRig::FScopedRigKindEnforcement EnforceRigKind(true);
+
+		if (!TestTrue(TEXT("The Control Rig editor module registers the rig class"), FUAFAnimNodeDataFactory::IsAssetRegistered(UControlRigRuntimeAsset::StaticClass())))
+		{
+			return false;
+		}
+
+		auto MakeRigAssetData = [](const TCHAR* TagName, const FString& TagValue)
+		{
+			FAssetDataTagMap Tags;
+			Tags.Add(FName(TagName), TagValue);
+			return FAssetData(
+				FName(TEXT("/Game/Test/UAFControlRigFilterFixture")),
+				FName(TEXT("/Game/Test")),
+				FName(TEXT("UAFControlRigFilterFixture")),
+				UControlRigRuntimeAsset::StaticClass()->GetClassPathName(),
+				MoveTemp(Tags));
+		};
+
+		const FAssetData RigModule = MakeRigAssetData(TEXT("ControlRigType"), TEXT("RigModule"));
+		const FAssetData ModifierRig = MakeRigAssetData(TEXT("SupportedEventNames"),
+			FString::Printf(TEXT("Forward Solve,%s"), *FRigUnit_InverseExecution::EventName.ToString()));
+
+		const FUAFAnimNodeDataFactory::FAssetFilterContext SlotWithModifiers;
+		FUAFAnimNodeDataFactory::FAssetFilterContext SlotWithoutModifiers;
+		SlotWithoutModifiers.bAllowModifiers = false;
+
+		FText RigModuleReason;
+		TestFalse(TEXT("A slot refuses a rig module"), FUAFAnimNodeDataFactory::IsAssetAllowed(RigModule, SlotWithModifiers, &RigModuleReason));
+		TestFalse(TEXT("The refusal of a rig module gives a reason"), RigModuleReason.IsEmpty());
+
+		FText ModifierRigReason;
+		TestFalse(TEXT("A slot without modifiers refuses a modifier rig"), FUAFAnimNodeDataFactory::IsAssetAllowed(ModifierRig, SlotWithoutModifiers, &ModifierRigReason));
+		TestFalse(TEXT("The refusal of a modifier rig gives a reason"), ModifierRigReason.IsEmpty());
+		TestFalse(TEXT("The two refusals give different reasons"), ModifierRigReason.EqualTo(RigModuleReason));
+
+		FText AllowedReason;
+		TestTrue(TEXT("A slot with modifiers takes a modifier rig"), FUAFAnimNodeDataFactory::IsAssetAllowed(ModifierRig, SlotWithModifiers, &AllowedReason));
+		TestTrue(TEXT("An allowed rig gets no reason"), AllowedReason.IsEmpty());
 		return true;
 	}
 

@@ -355,7 +355,8 @@ namespace UE::UAF::AnimNodeEditor::AnimTreeGraph
 			// node at all, so the refusal message does not apply to it
 			if (Asset != nullptr && FUAFAnimNodeDataFactory::IsAssetRegistered(Asset->GetClass()))
 			{
-				FUAFAnimNodeDataFactory::SpawnAssetRefusedNotification(Asset);
+				// A graph node allows modifiers, see CreateUAFAnimNodeDescFromObjectWithSettings
+				FUAFAnimNodeDataFactory::SpawnAssetRefusedNotification(Asset, FUAFAnimNodeDataFactory::FAssetFilterContext());
 			}
 			return false;
 		}

@@ -29,6 +29,8 @@
 
 extern UNREALED_API UEditorEngine* GEditor;
 
+#define LOCTEXT_NAMESPACE "AnimNextControlRigEditorModule"
+
 namespace UE::UAF::ControlRig::Editor
 {
 
@@ -96,10 +98,27 @@ namespace Private
 
 	// Leaves out rig modules, and keeps a modifier rig out of a slot that allows no modifier. Anywhere else the rig
 	// picks its node
-	static bool IsRigAllowedInSlot(const FAssetData& AssetData, const FUAFAnimNodeDataFactory::FAssetFilterContext& Context)
+	static bool IsRigAllowedInSlot(const FAssetData& AssetData, const FUAFAnimNodeDataFactory::FAssetFilterContext& Context, FText* OutReason)
 	{
-		return !UE::UAF::ControlRig::IsRigModule(AssetData)
-			&& UE::UAF::ControlRig::CanPlaceRig(UE::UAF::ControlRig::GetControlRigKind(AssetData), Context.bAllowModifiers);
+		if (UE::UAF::ControlRig::IsRigModule(AssetData))
+		{
+			if (OutReason != nullptr)
+			{
+				*OutReason = LOCTEXT("RigModuleRefused", "This rig is a rig module, which runs only inside a modular rig.");
+			}
+			return false;
+		}
+
+		if (!UE::UAF::ControlRig::CanPlaceRig(UE::UAF::ControlRig::GetControlRigKind(AssetData), Context.bAllowModifiers))
+		{
+			if (OutReason != nullptr)
+			{
+				*OutReason = LOCTEXT("ModifierRigRefused", "This rig modifies an input pose, and this slot gives no input pose.");
+			}
+			return false;
+		}
+
+		return true;
 	}
 }
 
@@ -250,5 +269,7 @@ void FAnimNextControlRigEditorModule::ShutdownModule()
 }
 
 } // end namespace
+
+#undef LOCTEXT_NAMESPACE
 
 IMPLEMENT_MODULE(UE::UAF::ControlRig::Editor::FAnimNextControlRigEditorModule, UAFControlRigEditor)
