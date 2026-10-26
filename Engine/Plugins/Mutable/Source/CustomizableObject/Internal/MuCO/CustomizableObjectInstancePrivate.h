@@ -24,6 +24,7 @@ namespace UE::Mutable::Private
 	class FMesh;
 	class FAnimClass;
 	class FSkeletalMesh;
+	class FGeneratedResourceCache;
 }
 
 struct FMutableModelImageProperties;
@@ -279,13 +280,13 @@ public:
 
 UE_API UPhysicsAsset* GetOrBuildMainPhysicsAsset(TObjectPtr<UPhysicsAsset> TamplateAsset, const UE::Mutable::Private::FSkeletalMesh& MutableSkeletalMesh, bool bDisableCollisionBetweenAssets);
 
-UE_API USkeleton* MergeSkeletons(const TArray<TObjectPtr<USkeleton>>& SkeletonsToMerge, UCustomizableObject& CustomizableObject, bool& bOutCreatedNewSkeleton);
+UE_API USkeleton* MergeSkeletons(const TArray<TObjectPtr<USkeleton>>& SkeletonsToMerge, UCustomizableObject& CustomizableObject, UE::Mutable::Private::FGeneratedResourceCache& ResourceCache, bool& bOutCreatedNewSkeleton);
 
 UE_API void InitSkeletalMeshData(USkeletalMesh& SkeletalMesh, const UE::Mutable::Private::FSkeletalMesh& MutableSkeletalMesh);
 
 UE_API void BuildOrCopyClothingData(USkeletalMesh& SkeletalMesh, const UE::Mutable::Private::FSkeletalMesh& MutableSkeletalMesh);
 
-UE_API bool BuildSkeletonData(UCustomizableObject& CustomizableObject, USkeletalMesh& SkeletalMesh, const UE::Mutable::Private::FSkeletalMesh& MutableSkeletalMesh);
+UE_API bool BuildSkeletonData(UCustomizableObject& CustomizableObject, UE::Mutable::Private::FGeneratedResourceCache& ResourceCache, USkeletalMesh& SkeletalMesh, const UE::Mutable::Private::FSkeletalMesh& MutableSkeletalMesh);
 
 UE_API void BuildMeshSockets(USkeletalMesh& SkeletalMesh, const UE::Mutable::Private::FSkeletalMesh& MutableSkeletalMesh);
 

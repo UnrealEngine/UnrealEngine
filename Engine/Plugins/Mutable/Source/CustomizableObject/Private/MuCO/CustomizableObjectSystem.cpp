@@ -2098,7 +2098,7 @@ namespace impl
 				Component->SkeletalMeshId = Instance->GetSkeletalMeshId(ComponentIndex);
 				Component->SkeletalMeshGeometryId = Instance->GetSkeletalMeshGeometryId(ComponentIndex);
 
-				UE::Mutable::Private::FGeneratedResourceCache& ResourceCache = OperationData->Model->ResourceCache;
+				UE::Mutable::Private::FGeneratedResourceCache& ResourceCache = *OperationData->Model->ResourceCache;
 
 				const UE::Mutable::Private::FGeneratedResourceCache::FSkeletalMeshKey SkeletalMeshKey(Component->SkeletalMeshId, !!OperationData->bNeverStreamMips, !!OperationData->bStreamMeshLODs, !!OperationData->bBake);
 				const UE::Mutable::Private::FGeneratedResourceCache::FGeometryKey GeometryKey(Component->SkeletalMeshGeometryId, !!OperationData->bNeverStreamMips, !!OperationData->bStreamMeshLODs, !!OperationData->bBake);
@@ -2343,7 +2343,7 @@ namespace impl
 				// Access the CO resource cache and try to grab the texture from there if found.
 				if (OperationData->bUseCaches)
 				{
-					UE::Mutable::Private::FGeneratedResourceCache& ResourceCache = OperationData->Model->ResourceCache;
+					UE::Mutable::Private::FGeneratedResourceCache& ResourceCache = *OperationData->Model->ResourceCache;
 					const UE::Mutable::Private::FGeneratedResourceCache::FTextureKey TextureCacheKey(Image->ImageID, !!OperationData->bNeverStreamMips, !!OperationData->bStreamMeshLODs, !!OperationData->bBake);
 
 					if (const TStrongObjectPtr<const UTexture> CachedTexture = ResourceCache.FindShared(TextureCacheKey, OperationData->Instance))

@@ -860,7 +860,7 @@ bool AreSkeletonsCompatible(const TArray<TObjectPtr<USkeleton>>& InSkeletons)
 #endif
 
 
-USkeleton* MergeSkeletons(const TArray<TObjectPtr<USkeleton>>& SkeletonsToMerge, UCustomizableObject& CustomizableObject)
+USkeleton* MergeSkeletons(const TArray<TObjectPtr<USkeleton>>& SkeletonsToMerge, UCustomizableObject& CustomizableObject, UE::Mutable::Private::FGeneratedResourceCache& ResourceCache)
 {
 	MUTABLE_CPUPROFILER_SCOPE(BuildSkeletonData_MergeSkeletons);
 	
@@ -884,12 +884,12 @@ USkeleton* MergeSkeletons(const TArray<TObjectPtr<USkeleton>>& SkeletonsToMerge,
 		SkeletonIds.Add(Skeleton->GetFName());
 	}
 
-	if (USkeleton* Skeleton = CustomizableObject.GetPrivate()->SkeletonCache.Get(SkeletonIds))
+	if (const TStrongObjectPtr<USkeleton> Skeleton = ResourceCache.FindMergedSkeleton(SkeletonIds))
 	{
 		// Merged skeleton found in the cache
-		if (IsValid(Skeleton))
+		if (IsValid(Skeleton.Get()))
 		{
-			return Skeleton;
+			return Skeleton.Get();
 		}
 	}
 
@@ -949,7 +949,7 @@ USkeleton* MergeSkeletons(const TArray<TObjectPtr<USkeleton>>& SkeletonsToMerge,
 #endif
 		
 		// Add Skeleton to the cache
-		CustomizableObject.GetPrivate()->SkeletonCache.Add(SkeletonIds, FinalSkeleton);
+		ResourceCache.PublishMergedSkeleton(SkeletonIds, FinalSkeleton);
 	}
 	
 	return FinalSkeleton;
@@ -1536,7 +1536,7 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 		InitSkeletalMeshData(*SkeletalMesh, MutableSkeletalMesh);
 		
 		// Construct a new skeleton, fix up ActiveBones and Bonemap arrays and recompute the RefInvMatrices
-		const bool bBuildSkeletonDataSuccess = BuildSkeletonData(*CustomizableObject, *SkeletalMesh, MutableSkeletalMesh);
+		const bool bBuildSkeletonDataSuccess = BuildSkeletonData(*CustomizableObject, *Context->Model->ResourceCache, *SkeletalMesh, MutableSkeletalMesh);
 		if (!bBuildSkeletonDataSuccess)
 		{
 			Context->UpdateResult = EUpdateResult::Error;
@@ -2821,7 +2821,7 @@ void InitSkeletalMeshData(USkeletalMesh& SkeletalMesh, const UE::Mutable::Privat
 }
 
 
-bool BuildSkeletonData(UCustomizableObject& CustomizableObject, USkeletalMesh& SkeletalMesh, const UE::Mutable::Private::FSkeletalMesh& MutableSkeletalMesh)
+bool BuildSkeletonData(UCustomizableObject& CustomizableObject, UE::Mutable::Private::FGeneratedResourceCache& ResourceCache, USkeletalMesh& SkeletalMesh, const UE::Mutable::Private::FSkeletalMesh& MutableSkeletalMesh)
 {
 	MUTABLE_CPUPROFILER_SCOPE(UCustomizableInstancePrivate::BuildSkeletonData);
 
@@ -2853,7 +2853,7 @@ bool BuildSkeletonData(UCustomizableObject& CustomizableObject, USkeletalMesh& S
 		return false;
 	}
 
-	const TObjectPtr<USkeleton> Skeleton = MergeSkeletons(SkeletonsToMerge, CustomizableObject);
+	const TObjectPtr<USkeleton> Skeleton = MergeSkeletons(SkeletonsToMerge, CustomizableObject, ResourceCache);
 	if (!Skeleton)
 	{
 		return false;
@@ -3633,7 +3633,7 @@ FBuildTextureOut BuildTexture(const TSharedRef<FUpdateContextPrivate>& Context, 
 	const UModelResources& ModelResources = *Context->Object->GetPrivate()->GetModelResources();
 
 	// Get the cache of resources of all live instances of this object
-	UE::Mutable::Private::FGeneratedResourceCache& ResourceCache = Context->Model->ResourceCache;
+	UE::Mutable::Private::FGeneratedResourceCache& ResourceCache = *Context->Model->ResourceCache;
 
 	FString CurrentState = Context->Instance->GetCurrentState();
 	bool bNeverStream = Context->bNeverStreamMips;
@@ -3845,7 +3845,7 @@ FBuildMaterialOut BuildMaterial(const TSharedRef<FUpdateContextPrivate>& Context
 		return Out;
 	}
 	
-	UE::Mutable::Private::FGeneratedResourceCache& ResourceCache = Context->Model->ResourceCache;
+	UE::Mutable::Private::FGeneratedResourceCache& ResourceCache = *Context->Model->ResourceCache;
 	const UE::Mutable::Private::FGeneratedResourceCache::FMaterialKey MaterialCacheKey(Material->MaterialId, !!Context->bNeverStreamMips, !!Context->bStreamMeshLODs, !!Context->bBake);
 
 	if (Context->bUseCaches)
@@ -4284,7 +4284,7 @@ void UCustomizableInstancePrivate::BuildResources(const TSharedRef<FUpdateContex
 
 			// Publishing pins the materials now in the slots of the mesh, and their textures, so no instance can patch
 			// them while the mesh is shared.
-			Context->Model->ResourceCache.Publish(SkeletalMeshKey, GeometryKey, SkeletalMesh, Context->Instance);
+			Context->Model->ResourceCache->Publish(SkeletalMeshKey, GeometryKey, SkeletalMesh, Context->Instance);
 		}
 	}
 
@@ -4442,7 +4442,7 @@ void UCustomizableInstancePrivate::BuildResources(const TSharedRef<FUpdateContex
 			HeldResources.Add(Texture.Get());
 		}
 
-		Context->Model->ResourceCache.ReplaceHoldsFor(Context->Instance, HeldResources);
+		Context->Model->ResourceCache->ReplaceHoldsFor(Context->Instance, HeldResources);
 	}
 }
 

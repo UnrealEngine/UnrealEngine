@@ -2,6 +2,7 @@
 
 #include "MuR/GeneratedResourceCache.h"
 
+#include "Animation/Skeleton.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/Texture2D.h"
 #include "Materials/MaterialInstance.h"
@@ -76,6 +77,7 @@ namespace UE::Mutable::Private
 		RemoveStaleKeys(SkeletalMeshesGeometry);
 		RemoveStaleKeys(Materials);
 		RemoveStaleKeys(Textures);
+		RemoveStaleKeys(MergedSkeletons);
 	}
 
 
@@ -374,6 +376,27 @@ namespace UE::Mutable::Private
 	}
 
 
+	TStrongObjectPtr<USkeleton> FGeneratedResourceCache::FindMergedSkeleton(const TArray<FName>& SourceSkeletons)
+	{
+		UE::TScopeLock<UE::FMutex> LockGuard(Lock);
+
+		return FindAndPin(MergedSkeletons, SourceSkeletons);
+	}
+
+
+	void FGeneratedResourceCache::PublishMergedSkeleton(const TArray<FName>& SourceSkeletons, USkeleton* Value)
+	{
+		if (!Value)
+		{
+			return;
+		}
+
+		UE::TScopeLock<UE::FMutex> LockGuard(Lock);
+
+		MergedSkeletons.Add(SourceSkeletons, Value);
+	}
+
+
 	void FGeneratedResourceCache::Clear()
 	{
 		UE::TScopeLock<UE::FMutex> LockGuard(Lock);
@@ -383,5 +406,6 @@ namespace UE::Mutable::Private
 		SkeletalMeshesGeometry.Empty();
 		Materials.Empty();
 		Textures.Empty();
+		MergedSkeletons.Empty();
 	}
 }

@@ -140,20 +140,6 @@ struct FMutableModelParameterProperties
 };
 
 
-class FSkeletonCache
-{
-public:
-	USkeleton* Get(const TArray<FName>& Key);
-
-	void Add(const TArray<FName>& Key, USkeleton* Value);
-
-	void Clear();
-
-private:
-	TMap<TArray<FName>, TWeakObjectPtr<USkeleton>> MergedSkeletons;
-};
-
-
 struct FCustomizableObjectStatusTypes
 {
 	enum class EState : uint8
@@ -1436,9 +1422,6 @@ public:
 
 	CUSTOMIZABLEOBJECT_API int32 GetStateParameterIndex(int32 StateIndex, int32 ParameterIndex) const;
 
-	/** Cache of merged Skeletons */
-	FSkeletonCache SkeletonCache;
-	
 	TSharedPtr<UE::Mutable::Private::FModel> SerializedModel;
 	
 	// See UCustomizableObjectSystem::LockObject. Must only be modified from the game thread

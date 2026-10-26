@@ -944,8 +944,6 @@ FString UCustomizableObject::GetStateParameterName(const FString& StateName, int
 #if WITH_EDITORONLY_DATA
 void UCustomizableObjectPrivate::PostCompile()
 {
-	SkeletonCache.Clear();
-
 	for (TObjectIterator<UCustomizableObjectInstance> It; It; ++It)
 	{
 		if (It->GetCustomizableObject() == this->GetPublic())
@@ -1831,39 +1829,6 @@ void UCustomizableObjectPrivate::ApplyStateForcedValuesToParameters(FCustomizabl
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
-
-
-USkeleton* FSkeletonCache::Get(const TArray<FName>& Key)
-{
-	const TWeakObjectPtr<USkeleton>* Result = MergedSkeletons.Find(Key);
-	return Result ? Result->Get() : nullptr;
-}
-
-
-void FSkeletonCache::Add(const TArray<FName>& Key, USkeleton* Value)
-{
-	if (!Value)
-	{
-		return;
-	}
-
-	MergedSkeletons.Add(Key, Value);
-
-	// Remove invalid Skeletons from the cache.
-	for (auto SkeletonIterator = MergedSkeletons.CreateIterator(); SkeletonIterator; ++SkeletonIterator)
-	{
-		if (SkeletonIterator.Value().IsStale())
-		{
-			SkeletonIterator.RemoveCurrent();
-		}
-	}
-}
-
-
-void FSkeletonCache::Clear()
-{
-	MergedSkeletons.Empty();
-}
 
 
 FArchive& operator<<(FArchive& Ar, FIntegerParameterUIData& Struct)

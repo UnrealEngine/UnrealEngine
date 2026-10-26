@@ -953,7 +953,7 @@ namespace UE::Mutable::Private
 		/** Skeletal Meshes, Materials and Textures generated from this model, keyed by the ids above. Passthrough
 		  * resources are not contemplated. A resource published here is shared between instances and must not be
 		  * modified; see FGeneratedResourceCache::AcquireExclusive to reuse one instead. Never serialised. */
-		FGeneratedResourceCache ResourceCache;
+		TSharedRef<FGeneratedResourceCache> ResourceCache = MakeShared<FGeneratedResourceCache>();
 	};
 
 }

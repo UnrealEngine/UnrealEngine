@@ -7,11 +7,13 @@
 #include "Containers/Map.h"
 #include "MuR/ResourceID.h"
 #include "Templates/TypeHash.h"
+#include "UObject/NameTypes.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
 class UObject;
 class USkeletalMesh;
+class USkeleton;
 class UMaterialInterface;
 class UTexture2D;
 
@@ -146,6 +148,13 @@ namespace UE::Mutable::Private
 		 * others and to itself without any paired release call to get wrong. */
 		UE_API void ReplaceHoldsFor(const TWeakObjectPtr<UObject>& Holder, TConstArrayView<UObject*> Objects);
 
+		/** Find the skeleton previously merged from the given source skeletons, keyed by their names in merge order.
+		 * Merged skeletons are never modified after being published, so they need no holders. */
+		UE_API TStrongObjectPtr<USkeleton> FindMergedSkeleton(const TArray<FName>& SourceSkeletons);
+
+		/** Make a merged skeleton available to every instance of the model. */
+		UE_API void PublishMergedSkeleton(const TArray<FName>& SourceSkeletons, USkeleton* Value);
+
 		UE_API void Clear();
 
 	private:
@@ -182,6 +191,8 @@ namespace UE::Mutable::Private
 		TMap<FMaterialKey, TWeakObjectPtr<UMaterialInterface>> Materials;
 
 		TMap<FTextureKey, TWeakObjectPtr<UTexture2D>> Textures;
+
+		TMap<TArray<FName>, TWeakObjectPtr<USkeleton>> MergedSkeletons;
 
 		UE::FMutex Lock;
 	};
