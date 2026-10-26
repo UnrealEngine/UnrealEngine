@@ -46,6 +46,9 @@ BEGIN_SHADER_PARAMETER_STRUCT(FTSROutlineParameters, )
 	SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, PrevDepthInfo)
 END_SHADER_PARAMETER_STRUCT()
 
+/** The platform supports TSR, so the outline shaders are compiled and the path may run. */
+bool IsOutlineSupported(EShaderPlatform Platform);
+
 /** The TSR outline path runs on this view. */
 bool IsTSROutlineEnabled(const FViewInfo& View);
 

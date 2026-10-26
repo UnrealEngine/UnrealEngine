@@ -11,6 +11,7 @@
 #include "Materials/MaterialExpressionOutlineLerp.h"
 #include "Materials/MaterialInterface.h"
 #include "RenderGraphUtils.h"
+#include "RenderUtils.h"
 
 TAutoConsoleVariable<int32> CVarTSROutline(
 	TEXT("r.TSR.Outline"), 0,
@@ -72,11 +73,17 @@ TAutoConsoleVariable<float> CVarTSROutlineMovingSilhouetteThreshold(
 	TEXT(" < 0: marks on a reprojection edge instead (no velocity loads, effective threshold about 0.1)."),
 	ECVF_RenderThreadSafe);
 
+bool IsOutlineSupported(EShaderPlatform Platform)
+{
+	return SupportsTSR(Platform);
+}
+
 bool IsTSROutlineEnabled(const FViewInfo& View)
 {
 	const int32 AlphaChannel = GetTSRMainPassConfig(View).AlphaChannel;
 	const bool bSupportsAlpha = AlphaChannel >= 0 ? (AlphaChannel > 0) : IsPostProcessingWithAlphaChannelSupported();
-	return GetMainTAAPassConfig(View) == EMainTAAPassConfig::TSR
+	return IsOutlineSupported(View.GetShaderPlatform())
+		&& GetMainTAAPassConfig(View) == EMainTAAPassConfig::TSR
 		&& !bSupportsAlpha
 		&& CVarTSROutline.GetValueOnRenderThread() != 0
 		&& View.Family->EngineShowFlags.PostProcessing;

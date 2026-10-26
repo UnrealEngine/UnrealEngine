@@ -262,6 +262,7 @@ public:
 	{
 		FMaterialShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 		OutEnvironment.SetDefine(TEXT("POST_PROCESS_MATERIAL"), 1);
+		OutEnvironment.SetDefine(TEXT("OUTLINE_LERP_SIDE_OUTPUT"), IsOutlineSupported(Parameters.Platform) ? 1 : 0);
 
 		EBlendableLocation Location = EBlendableLocation(Parameters.MaterialParameters.BlendableLocation);
 		OutEnvironment.SetDefine(TEXT("POST_PROCESS_MATERIAL_BEFORE_TONEMAP"), (Location == BL_SceneColorAfterTonemapping || Location == BL_ReplacingTonemapper) ? 0 : 1);
@@ -585,7 +586,7 @@ FPostProcessMaterialParameters* GetPostProcessMaterialParameters(
 	{
 		const bool bOutlineLerpSideOutput = Inputs.OutlineLerpSideOutput != nullptr && MaterialInterface == Inputs.OutlineLerpMaterialInterface && !Inputs.bUserSceneTextureOutput && !IsMaterialBlendEnabled(Material);
 		FRDGTextureRef OutlineLerpTexture = bOutlineLerpSideOutput ? Inputs.OutlineLerpSideOutput : nullptr;
-		if (!OutlineLerpTexture && HasOutlineMaterialNode(*Material) && View.GetFeatureLevel() > ERHIFeatureLevel::ES3_1)
+		if (!OutlineLerpTexture && HasOutlineMaterialNode(*Material) && IsOutlineSupported(View.GetShaderPlatform()))
 		{
 			OutlineLerpTexture = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(FIntPoint(1, 1), PF_R16_UINT, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV), TEXT("OutlineLerp.Dummy"));
 		}
