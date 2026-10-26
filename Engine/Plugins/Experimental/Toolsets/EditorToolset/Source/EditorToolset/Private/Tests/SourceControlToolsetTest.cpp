@@ -1320,6 +1320,39 @@ void FSourceControlToolsetSpec::Define()
 			TestEqual(TEXT("Nothing submitted"), Scoped.GetFake().LastSubmittedChangelistId, FString());
 		});
 	});
+	Describe(TEXT("LoadAssetFromFile"), [this]()
+	{
+		It(TEXT("Loads a copy of an asset file and returns its temporary content path"), [this]()
+		{
+			const FString LocalPath = USourceControlHelpers::PackageFilename(TestAssetPath);
+			FString LoadedPath;
+			ExceptionHandler->CaptureErrorsIn([this, &LocalPath, &LoadedPath]()
+			{
+				LoadedPath = USourceControlToolset::LoadAssetFromFile(LocalPath, TestAssetPath);
+			});
+			ExpectNoException();
+			TestTrue(TEXT("Path is a temporary package"), LoadedPath.StartsWith(TEXT("/Temp/")));
+			TestTrue(TEXT("Asset is loaded"), FindObject<UObject>(nullptr, *LoadedPath) != nullptr);
+		});
+
+		It(TEXT("Raises when the file extension is not a package extension"), [this]()
+		{
+			ExceptionHandler->CaptureErrorsIn([]()
+			{
+				USourceControlToolset::LoadAssetFromFile(TEXT("C:/Temp/NotAnAsset.txt"), FString());
+			});
+			ExpectExceptionContains(TEXT("is not a .uasset or .umap file"));
+		});
+
+		It(TEXT("Raises when the file does not exist"), [this]()
+		{
+			ExceptionHandler->CaptureErrorsIn([]()
+			{
+				USourceControlToolset::LoadAssetFromFile(TEXT("C:/Temp/DoesNotExist.uasset"), FString());
+			});
+			ExpectExceptionContains(TEXT("file does not exist"));
+		});
+	});
 }
 
 #endif  // WITH_DEV_AUTOMATION_TESTS

@@ -8,6 +8,7 @@
 #include "DiffUtils.h"
 #include "Editor.h"
 #include "EditorValidatorSubsystem.h"
+#include "HAL/FileManager.h"
 #include "ISourceControlModule.h"
 #include "ISourceControlWindowsModule.h"
 #include "ISourceControlProvider.h"
@@ -15,6 +16,8 @@
 #include "ISourceControlState.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Misc/PackageName.h"
+#include "Misc/PackagePath.h"
+#include "Misc/Paths.h"
 #include "SourceControlHelpers.h"
 #include "SourceControlOperations.h"
 #include "SourceControlWindows.h"
@@ -341,6 +344,57 @@ UAsyncFunctionResultString* USourceControlToolset::LoadAssetRevision(
 	}
 
 	return AsyncResult;
+}
+
+FString USourceControlToolset::LoadAssetFromFile(const FString& FilePath, const FString& OriginalAssetPath)
+{
+	const FString Extension = FPaths::GetExtension(FilePath, /*bIncludeDot=*/true);
+	if (!FPackageName::IsPackageExtension(*Extension))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("LoadAssetFromFile: '%s' is not a .uasset or .umap file"), *FilePath));
+		return FString();
+	}
+	if (!IFileManager::Get().FileExists(*FilePath))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("LoadAssetFromFile: file does not exist: '%s'"), *FilePath));
+		return FString();
+	}
+
+	// Package names cannot contain these characters, so the copy gets a sanitized file name.
+	// The view excludes the literal's terminator; ReplaceCharInline would otherwise overwrite the string's own.
+	FString BaseName = FPaths::GetBaseFilename(FilePath) + TEXT("-");
+	for (const TCHAR Char : FStringView(TEXT("#(){}[].")))
+	{
+		BaseName.ReplaceCharInline(Char, TEXT('-'));
+	}
+	IFileManager::Get().MakeDirectory(*FPaths::DiffDir(), /*Tree=*/true);
+	const FString TempFilePath = FPaths::ConvertRelativePathToFull(
+		FPaths::CreateTempFilename(*FPaths::DiffDir(), *BaseName, *Extension));
+	// An uncooked package is one file. The .uexp and .ubulk sidecars only exist in cooked output, so this copy is complete.
+	if (IFileManager::Get().Copy(*TempFilePath, *FilePath) != COPY_OK)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("LoadAssetFromFile: failed to copy '%s' to '%s'"), *FilePath, *TempFilePath));
+		return FString();
+	}
+
+	FPackagePath OriginalPackagePath;
+	if (!OriginalAssetPath.IsEmpty())
+	{
+		const FString OriginalPackageName = FPackageName::ObjectPathToPackageName(OriginalAssetPath);
+		FPackagePath::TryFromPackageName(*OriginalPackageName, OriginalPackagePath);
+	}
+	UPackage* Package = DiffUtils::LoadPackageForDiff(FPackagePath::FromLocalPath(TempFilePath), OriginalPackagePath);
+	UObject* Asset = Package ? Package->FindAssetInPackage() : nullptr;
+	if (!Asset)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("LoadAssetFromFile: failed to load an asset from '%s'"), *FilePath));
+		return FString();
+	}
+	return Asset->GetPathName();
 }
 
 UToolCallAsyncResultAssetRevisions* USourceControlToolset::ListAssetRevisions(
