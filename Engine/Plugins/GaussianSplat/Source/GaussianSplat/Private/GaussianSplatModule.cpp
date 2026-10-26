@@ -27,20 +27,6 @@ namespace GaussianSplat
 
 void FGaussianSplatModule::StartupModule()
 {
-	if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.GaussianSplat.Renderer")))
-	{
-		CVar->SetOnChangedCallback(FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*)
-		{
-			for (TObjectIterator<UGaussianSplatComponent> It; It; ++It)
-			{
-				if (UGaussianSplatComponent* C = *It; IsValid(C) && C->IsRegistered())
-				{
-					C->ReregisterComponent();
-				}
-			}
-		}));
-	}
-
 #if WITH_EDITORONLY_DATA
 	OnSplatDataChangedHandle = UGaussianSplat::GetOnDataChanged().AddLambda([](UGaussianSplat* ChangedAsset)
 	{

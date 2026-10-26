@@ -8,8 +8,6 @@
 class FGaussianSplatSceneViewExtensionRenderer : public IGaussianSplatRenderer
 {
 public:
-	virtual EGaussianSplatRenderer GetType() const override { return EGaussianSplatRenderer::SceneViewExtension; }
-	virtual int32 GetPriority() const override { return 100; }
 	virtual bool IsSupportedOn(EShaderPlatform Platform) const override;
 
 	virtual void OnComponentRegistered(UGaussianSplatComponent* Component) override;
