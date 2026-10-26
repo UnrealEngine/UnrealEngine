@@ -12,6 +12,14 @@
 #define UE_API MUTABLERUNTIME_API
 
 
+/**
+ * Schedules the Mutable work of the Customizable Object System.
+ *
+ * Nothing may block waiting for its tasks, on any thread: Game Thread tasks only run when Tick pumps them, so a blocked
+ * Game Thread would never complete work that depends on them. Consumers continue in tasks that have the work as a
+ * prerequisite, or poll it from a tick. The owner must keep calling Tick while GetRemainingWork is not zero, and call
+ * DrainOnShutdown before destroying it.
+ */
 class FMutableTaskGraph
 {
 public:
@@ -25,13 +33,16 @@ public:
 
 	UE_API UE::Tasks::FTask AddMeshStreamingTask(const TCHAR* DebugName, TUniqueFunction<void()>&& TaskBody, const TArray<UE::Tasks::FTask>& Prerequisites = {});
 	
-	/** Wait for all Mutable Thread tasks. */
-	UE_API void WaitForMutableTasks();
-
 	UE_API void Tick();
 	
 	/** Returns the number of remaining tasks. */
 	UE_API int32 GetRemainingWork() const;
+
+	/**
+	 * Runs the Game Thread tasks until no work is left. For the owner's shutdown only: Game Thread only, and nothing may add
+	 * tasks anymore. Anything else the tasks wait on must complete without engine ticks, e.g. pending loads.
+	 */
+	UE_API void DrainOnShutdown();
 
 private:
 	/** Game Thread tasks that need to be executed. Pumped from Tick, never picked up by the scheduler workers. */

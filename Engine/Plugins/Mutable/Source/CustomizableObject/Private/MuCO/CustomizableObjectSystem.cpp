@@ -617,7 +617,11 @@ void UCustomizableObjectSystem::BeginDestroy()
 			{
 				Streamer->EndStreaming();
 			});
-		Private->MutableTaskGraph->WaitForMutableTasks();
+
+		// Nothing ticks the engine anymore, the loads the pending tasks wait for must complete right away.
+		check(IsEngineExitRequested());
+		Private->StreamableManager->Shutdown();
+		Private->MutableTaskGraph->DrainOnShutdown();
 
 		// Clear the ongoing operation
 		Private->CurrentMutableOperation = nullptr;
@@ -1537,17 +1541,13 @@ bool UCustomizableObjectSystem::LockObject(UCustomizableObject* InObject)
 			return false;
 		}
 
-		// Ensure that we don't try to handle any further streaming operations for this object
+		// Ensure that we don't try to handle any further streaming operations for this object. No Mutable Thread work
+		// can stream from it anymore: an update only stops being the current operation once its Mutable Thread tasks
+		// have finished, and new updates of a locked object do not start.
 		check(GetPrivate() != nullptr);
 		if (GetPrivate()->Streamer)
 		{
-			UE::Tasks::FTask Task = Private->MutableTaskGraph->AddMutableThreadTask(TEXT("EndStream"), [InObject, Streamer = GetPrivate()->Streamer]()
-				{
-					Streamer->CancelStreamingForObject(InObject);
-				});
-
-			
-			Task.Wait();
+			GetPrivate()->Streamer->CancelStreamingForObject(InObject);
 		}
 
 		check(InObject->GetPrivate()->bLocked);
@@ -2791,8 +2791,9 @@ namespace impl
 		
 			SystemPrivate->StreamableManager->RequestAsyncLoad(Textures, FStreamableDelegate::CreateLambda([Operation, Event]() mutable
 			{
+				// Once exit is requested the textures are not loaded, caching them would load them synchronously.
 				UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstance();
-				if (!System)
+				if (!System || IsEngineExitRequested())
 				{
 					Event.Trigger();
 					return;

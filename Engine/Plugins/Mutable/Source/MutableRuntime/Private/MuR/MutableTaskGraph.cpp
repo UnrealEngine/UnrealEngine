@@ -2,6 +2,7 @@
 
 #include "MuR/MutableTaskGraph.h"
 
+#include "HAL/PlatformProcess.h"
 #include "Misc/Timeout.h"
 #include "MuR/MutableRuntimeModule.h"
 #include "MuR/MutableTrace.h"
@@ -18,12 +19,8 @@ static TAutoConsoleVariable<float> CVarGameThreadTaskMaxTime(
 
 FMutableTaskGraph::~FMutableTaskGraph()
 {
-	// FManualPipe is a checked runtime error to destroy with tasks still in flight. Game Thread tasks are
-	// only ever gated on Mutable Thread tasks or on events triggered by other Game Thread tasks, so waiting
-	// for the former and then pumping drains everything that is left.
-	WaitForMutableTasks();
-
-	GameThreadPipe.PumpUntilIdle();
+	// Pending tasks are not waited for here, the owner must let them finish first, ticking the task graph.
+	ensureMsgf(GetRemainingWork() == 0, TEXT("Mutable task graph destroyed with pending tasks."));
 }
 
 
@@ -78,40 +75,6 @@ UE::Tasks::FTask FMutableTaskGraph::AddMeshStreamingTask(const TCHAR* DebugName,
 }
 
 
-void FMutableTaskGraph::WaitForMutableTasks()
-{
-	{
-		FScopeLock Lock(&CriticalSectionLastGenerationTask);
-		
-		if (LastGenerationTask.IsValid())
-		{
-			LastGenerationTask.Wait();
-			LastGenerationTask = {};
-		}
-	}
-	
-	{
-		FScopeLock Lock(&CriticalSectionLastImageStreaming);
-
-		if (LastImageStreamingTask.IsValid())
-		{
-			LastImageStreamingTask.Wait();
-			LastImageStreamingTask = {};
-		}
-	}
-	
-	{
-		FScopeLock Lock(&CriticalSectionLastMeshStreamingTask);
-
-		if (LastMeshStreamingTask.IsValid())
-		{
-			LastMeshStreamingTask.Wait();
-			LastMeshStreamingTask = {};
-		}
-	}
-}
-
-
 void FMutableTaskGraph::Tick()
 {
 	MUTABLE_CPUPROFILER_SCOPE(FMutableTaskGraph::Tick);
@@ -122,8 +85,43 @@ void FMutableTaskGraph::Tick()
 }
 
 
+void FMutableTaskGraph::DrainOnShutdown()
+{
+	MUTABLE_CPUPROFILER_SCOPE(FMutableTaskGraph::DrainOnShutdown);
+	check(IsInGameThread());
+
+	// Only the Game Thread tasks need this thread, the other tasks run in the workers.
+	while (GetRemainingWork() > 0)
+	{
+		Tick();
+		FPlatformProcess::YieldThread();
+	}
+}
+
+
 int32 FMutableTaskGraph::GetRemainingWork() const
 {
-	return !LastGenerationTask.IsCompleted() + !LastImageStreamingTask.IsCompleted() + !LastMeshStreamingTask.IsCompleted() + GameThreadPipe.HasWork();
+	// The last tasks are replaced from other threads, e.g. the mip updates add image streaming tasks from worker threads.
+	int32 RemainingWork = 0;
+
+	{
+		FScopeLock Lock(&CriticalSectionLastGenerationTask);
+		RemainingWork += !LastGenerationTask.IsCompleted();
+	}
+
+	{
+		FScopeLock Lock(&CriticalSectionLastImageStreaming);
+		RemainingWork += !LastImageStreamingTask.IsCompleted();
+	}
+
+	{
+		FScopeLock Lock(&CriticalSectionLastMeshStreamingTask);
+		RemainingWork += !LastMeshStreamingTask.IsCompleted();
+	}
+
+	// Read last: a task can add Game Thread tasks and then complete.
+	RemainingWork += GameThreadPipe.HasWork();
+
+	return RemainingWork;
 }
 
