@@ -267,7 +267,7 @@ class FHairEnvironmentLightingPS : public FGlobalShader
 		SHADER_PARAMETER(float, ProbeOcclusionBias)	
 		SHADER_PARAMETER(float, MaxRoughnessToEvaluateRoughSpecular)	
 		SHADER_PARAMETER(float, SkylightPrefilterMipBias)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, ProbeValid)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float>, ProbeValid)
 
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FReflectionUniformParameters, ReflectionsParameters)

@@ -343,7 +343,7 @@ class FInterpolateIrradianceProbesToPixelsCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FReflectionUniformParameters, ReflectionStruct)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FAmbientLightingVolumeUniformParameters, ALV)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, ProbeAdaptiveIndices)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, ProbeValid)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float>, ProbeValid)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWProbeLastUsedFrame)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWProbeInterpolationMisses)
 		SHADER_PARAMETER(uint32, InterpolationFeedbackTileWrapMask)

@@ -14,7 +14,7 @@ Texture2D<float3> RadianceCacheFinalIrradianceAtlas;
 Texture2D<float2> RadianceCacheProbeOcclusionAtlas;
 RWBuffer<uint> RWProbeLastUsedFrame;
 Buffer<uint> ProbeAdaptiveIndices;
-Buffer<uint> ProbeValid;
+Buffer<float> ProbeValid;
 uint FinalIrradianceProbeResolution;
 float2 FinalIrradianceAtlasTexelSize;
 uint CalculateIrradiance;
@@ -42,7 +42,7 @@ float2 SampleProbeRelativeOcclusion(float2 ProbeAtlasBaseUV, float3 NormalizedWo
 
 float SampleProbeValid(uint ProbeIndex)
 {
-	return ProbeValid[ProbeIndex] != 0 ? 1.0f : 0.0f;
+	return ProbeValid[ProbeIndex];
 }
 
 float3 SampleIrradianceCacheProbeCoord(uint3 ProbeCoord, uint ProbeClipmapIndex, float2 FinalProbeUV)

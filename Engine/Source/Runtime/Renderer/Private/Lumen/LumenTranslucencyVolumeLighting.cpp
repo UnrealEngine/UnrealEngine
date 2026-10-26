@@ -99,9 +99,9 @@ static TAutoConsoleVariable<float> CVarTranslucencyVolumeSpatialFilterStandardDe
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<int32> CVarTranslucencyVolumeTemporalReprojection(
+static TAutoConsoleVariable<bool> CVarTranslucencyVolumeTemporalReprojection(
 	TEXT("r.Lumen.TranslucencyVolume.TemporalReprojection"),
-	1,
+	true,
 	TEXT("Whether to use temporal reprojection."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 	);
@@ -713,6 +713,8 @@ LumenRadianceCache::FUpdateInputs FDeferredShadingSceneRenderer::GetLumenTranslu
 
 	FRadianceCacheConfiguration Configuration;
 	Configuration.bFarField = CVarTranslucencyVolumeRadianceCacheFarField.GetValueOnRenderThread() != 0;
+	// To reduce lag, disable temporal accumulation for radiance probes if the volume already has its own accumulation
+	Configuration.bAllowTemporalAccumulation = !CVarTranslucencyVolumeTemporalReprojection.GetValueOnRenderThread();
 
 	FMarkUsedRadianceCacheProbes MarkUsedRadianceCacheProbesCallbacks;
 

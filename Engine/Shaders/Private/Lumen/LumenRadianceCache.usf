@@ -121,9 +121,9 @@ void SetupProbeIndirectArgsCS()
 
 #endif
 
-#ifdef ComputeProbeWorldOffsetsCS
+RWBuffer<float4> RWProbeTraceData;
 
-Buffer<float4> ProbeTraceData;
+#ifdef ComputeProbeWorldOffsetsCS
 
 groupshared float4 SharedBestOffset[THREADGROUP_SIZE];
 groupshared float4 SharedBestOffset2[THREADGROUP_SIZE];
@@ -136,14 +136,15 @@ void ComputeProbeWorldOffsetsCS(
 {
 	uint ProbeTraceIndex = GroupId.z;
 
-	FProbeTraceData TraceData = GetProbeTraceDataNoOffset(ProbeTraceData[ProbeTraceIndex]);
+	FProbeTraceData TraceData = GetProbeTraceDataNoOffset(RWProbeTraceData[ProbeTraceIndex]);
 	const float3 ProbeTranslatedWorldCenter = TraceData.ProbeTranslatedWorldCenter + RWProbeWorldOffset[TraceData.ProbeIndex].xyz;
 	float CellSize = GetRadianceProbeClipmapCellSize(TraceData.ClipmapIndex);
 
 #if OFFSET_USING_GBUFFER
 	
 	float CellPrecision = 128.0f;
-	
+	bool bProbeWasHiddenFromCamera = false;
+
 	if (GroupThreadId == 0)
 	{
 		SharedIdealProbeOffset = 0;
@@ -164,6 +165,7 @@ void ComputeProbeWorldOffsetsCS(
 		if (all(SampleSvPosition.xy >= (int2)View.ViewRectMinAndSize.xy) && all((uint2)SampleSvPosition.xy < View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw))
 		{
 			float SampleSceneDepth = CalcSceneDepth(SampleScreenUV);
+			bProbeWasHiddenFromCamera = ProbeProjectedPosition.w > SampleSceneDepth;
 
 			if (ProbeProjectedPosition.w > SampleSceneDepth - .05f * CellSize)
 			{
@@ -207,6 +209,13 @@ void ComputeProbeWorldOffsetsCS(
 
 			float3 AccumulatedIdealProbePosition = (SharedIdealProbeOffset.xyz / NumSamples - QuantizeScaleAndBias.y) / QuantizeScaleAndBias.x;
 			RWProbeWorldOffset[TraceData.ProbeIndex] = float4(AccumulatedIdealProbePosition, 1);
+
+			// Reset temporal accumulation if probe was hidden from camera before offset. It could be on the other side of a wall and saw very different lighting
+			if (bProbeWasHiddenFromCamera)
+			{
+				TraceData.bFirstTrace = true;
+				RWProbeTraceData[ProbeTraceIndex] = PackProbeTraceData(TraceData);
+			}
 		}
 	}
 
@@ -368,7 +377,13 @@ void GenerateUniformProbeTraceTilesCS(
 
 	if (ProbeTraceIndex < ProbeTraceAllocator[0])
 	{
-		FProbeTraceData TraceData = GetProbeTraceDataNoOffset(ProbeTraceData[ProbeTraceIndex]);
+		float4 PackedTraceData;
+	#if USE_RW_PROBE_TRACE_DATA
+		PackedTraceData = RWProbeTraceData[ProbeTraceIndex];
+	#else
+		PackedTraceData = ProbeTraceData[ProbeTraceIndex];
+	#endif
+		FProbeTraceData TraceData = GetProbeTraceDataNoOffset(PackedTraceData);
 
 		float DistanceFromCameraSq = GetDistanceToCameraFromViewVectorSqr(PrimaryView.TranslatedWorldCameraOrigin - TraceData.ProbeTranslatedWorldCenter);
 
@@ -820,7 +835,9 @@ void TraceFromProbesCS(
 
 		if (all(ProbeTexelCoord < TraceResolution))
 		{
-			float2 ProbeTexelCenter = float2(0.5, 0.5);
+			// Trace towards top-left texel center instead of quad center when downsampled. When the probe traces again at normal
+			// resolution, a quarter of the texels will have matching values. It gives smoother transition from half to full res
+			float2 ProbeTexelCenter = TraceResolution < RadianceProbeResolution ? float2(0.25, 0.25) : float2(0.5, 0.5);
 
 			// No temporal accumulation, so just reads as dirty lighting
 #define JITTER_TRACE_DIRECTION 0
@@ -968,6 +985,8 @@ Texture2D<float3> RadianceProbeAtlasTexture;
 Texture2D<float> SkyVisibilityProbeAtlasTexture;
 Texture2D<uint> DepthProbeAtlasTexture;
 
+float NewDataTemporalWeight;
+
 #ifdef FilterProbeRadianceWithGatherCS
 
 RWTexture2D<float3> RWRadianceProbeAtlasTexture;
@@ -979,6 +998,31 @@ float SpatialFilterMaxRadianceHitAngle;
 
 uint TempProbeAtlasResolutionModuloMask;
 uint TempProbeAtlasResolutionDivideShift;
+
+float3 UpdateProbeLightingHistory(float3 Lighting, uint2 FinalAtlasCoord, float NewDataAlpha)
+{
+	if (NewDataAlpha < 1.0)
+	{
+		float3 HistoryLighting = RadianceCacheFinalRadianceAtlas.Load(uint3(FinalAtlasCoord, 0));
+		Lighting = lerp(HistoryLighting, Lighting, NewDataAlpha);
+	}
+
+	return Lighting;
+}
+
+#if RADIANCE_CACHE_SKY_VISIBILITY
+float UpdateProbeSkyVisibilityHistory(float SkyVisibility, uint2 FinalAtlasCoord, float NewDataAlpha)
+{
+	if (NewDataAlpha < 1.0)
+	{
+		float HistorySkyVisibility = RadianceCacheFinalSkyVisibilityAtlas.Load(uint3(FinalAtlasCoord, 0));
+		float Delta = SkyVisibility - HistorySkyVisibility;
+		SkyVisibility = HistorySkyVisibility + (Delta > 0.0 ? 1.0 : -1.0) * min(max(abs(Delta) * NewDataAlpha, 1.0 / 255.0), abs(Delta));
+	}
+
+	return SkyVisibility;
+}
+#endif
 
 [numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
 void FilterProbeRadianceWithGatherCS(
@@ -1000,8 +1044,10 @@ void FilterProbeRadianceWithGatherCS(
 #if RADIANCE_CACHE_SKY_VISIBILITY
 		float SkyVisibility = SkyVisibilityProbeAtlasTexture[ProbeTexelCoord + ProbeAtlasBaseCoord].x;
 #endif
-		float HitDistance = DecodeProbeDepth(DepthProbeAtlasTexture[ProbeTexelCoord + ProbeAtlasBaseCoord]).HitDistance;
 		float TotalWeight = 1.0f;
+
+	#if SPATIAL_FILTER
+		float HitDistance = DecodeProbeDepth(DepthProbeAtlasTexture[ProbeTexelCoord + ProbeAtlasBaseCoord]).HitDistance;
 
 		float2 ProbeTexelCenter = float2(0.5, 0.5);
 		float2 ProbeUV = (ProbeTexelCoord + ProbeTexelCenter) / (float)RadianceProbeResolution;
@@ -1089,15 +1135,22 @@ void FilterProbeRadianceWithGatherCS(
 				}
 			}
 		}
+	#endif // SPATIAL_FILTER
 
 		float RandomScalar = BlueNoiseScalar(ProbeTexelCoord + ProbeAtlasBaseCoord, View.StateFrameIndexMod8);
 
 		uint2 TempProbeCoord = uint2(ProbeTraceIndex & TempProbeAtlasResolutionModuloMask, ProbeTraceIndex >> TempProbeAtlasResolutionDivideShift);
 		uint2 TempProbeAtlasBaseCoord = RadianceProbeResolution * TempProbeCoord;
 
-		RWRadianceProbeAtlasTexture[ProbeTexelCoord + TempProbeAtlasBaseCoord] = QuantizeForFloatRenderTarget(Lighting / TotalWeight, RandomScalar);
+		uint2 FinalAtlasCoord = ProbeCoordInAtlas * FinalProbeResolution + (1u << FinalRadianceAtlasMaxMip) + ProbeTexelCoord;
+		float NewDataAlpha = TraceData.bFirstTrace ? 1.0 : NewDataTemporalWeight;
+
+		Lighting = UpdateProbeLightingHistory(Lighting / TotalWeight, FinalAtlasCoord, NewDataAlpha);
+		RWRadianceProbeAtlasTexture[ProbeTexelCoord + TempProbeAtlasBaseCoord] = QuantizeForFloatRenderTarget(Lighting, RandomScalar);
+
 #if RADIANCE_CACHE_SKY_VISIBILITY
-		RWSkyVisibilityProbeAtlasTexture[ProbeTexelCoord + TempProbeAtlasBaseCoord] = SkyVisibility / TotalWeight;
+		SkyVisibility = UpdateProbeSkyVisibilityHistory(SkyVisibility / TotalWeight, FinalAtlasCoord, NewDataAlpha);
+		RWSkyVisibilityProbeAtlasTexture[ProbeTexelCoord + TempProbeAtlasBaseCoord] = SkyVisibility;
 #endif
 	}
 }
@@ -1215,7 +1268,7 @@ void CalculateProbeIrradianceCS(
 #ifdef PrepareProbeOcclusionCS
 
 RWTexture2D<float2> RWProbeOcclusionAtlas;
-RWBuffer<uint> RWProbeValid;
+RWBuffer<float> RWProbeValid;
 Buffer<float4> ProbeTraceData;
 float OcclusionKernelCosineExponent;
 
@@ -1235,6 +1288,7 @@ void PrepareProbeOcclusionCS(
 	uint2 AtlasBaseCoord = uint2(ProbeIndex & ProbeAtlasResolutionModuloMask, ProbeIndex >> ProbeAtlasResolutionDivideShift);
 
 	uint OcclusionBorderSize = 1;
+	float NewDataAlpha = ProbeData.bFirstTrace ? 1.0 : NewDataTemporalWeight;
 
 #if PROBE_OCCLUSION_HWRT
 	if (all(GroupThreadId.xy == 0))
@@ -1332,7 +1386,15 @@ void PrepareProbeOcclusionCS(
 #endif
 			uint2 FinalAtlasCoord = FinalOcclusionTexelCoord + FinalOcclusionProbeResolution * AtlasBaseCoord;
 			float InvCellSize = GetRadianceProbeClipmapInvCellSize(ProbeData.ClipmapIndex);
-			RWProbeOcclusionAtlas[FinalAtlasCoord] = min(float2(AccumulatedDepth, AccumulatedDepthSq) * float2(InvCellSize, Square(InvCellSize)), MaxHalfFloat);
+
+			float2 Occlusion = min(float2(AccumulatedDepth, AccumulatedDepthSq) * float2(InvCellSize, Square(InvCellSize)), MaxHalfFloat);
+			if (NewDataAlpha < 1.0)
+			{
+				float2 HistoryOcclusion = RWProbeOcclusionAtlas[FinalAtlasCoord];
+				Occlusion = lerp(HistoryOcclusion, Occlusion, NewDataAlpha);
+			}
+
+			RWProbeOcclusionAtlas[FinalAtlasCoord] = Occlusion;
 		}
 	}
 
@@ -1341,8 +1403,8 @@ void PrepareProbeOcclusionCS(
 	if (all(GroupThreadId.xy == 0))
 	{
 		#if PROBE_OCCLUSION_HWRT
-			uint Valid = (SharedNumBackfaces < .1f * RadianceProbeResolution * RadianceProbeResolution
-				&& SharedClosestFrontfaceDistance > .01f * GetRadianceProbeClipmapCellSize(ProbeData.ClipmapIndex)) ? 1 : 0;
+			float Valid = (SharedNumBackfaces < .1f * RadianceProbeResolution * RadianceProbeResolution
+				&& SharedClosestFrontfaceDistance > .01f * GetRadianceProbeClipmapCellSize(ProbeData.ClipmapIndex)) ? 1.0 : 0.0;
 		#else
 			// SWRT does not have access to bBackface, probes are invalid if they are inside the Global SDF
 			ProbeData.ProbeTranslatedWorldCenter += ProbeWorldOffset[ProbeData.ProbeIndex].xyz;
@@ -1362,8 +1424,15 @@ void PrepareProbeOcclusionCS(
 				}
 			}
 	
-			uint Valid = DistanceToSurface > SampledClipmapVoxelExtent * .5f * CoveredExpandSurfaceScale ? 1 : 0;
+			float Valid = DistanceToSurface > SampledClipmapVoxelExtent * .5f * CoveredExpandSurfaceScale ? 1.0 : 0.0;
 		#endif
+
+		if (NewDataAlpha < 1.0)
+		{
+			float HistoryValid = RWProbeValid[ProbeIndex];
+			Valid = saturate(HistoryValid + (Valid == 0.0 ? -1.0 : 1.0) * max(abs(Valid - HistoryValid) * NewDataAlpha, 1.0 / 255.0));
+		}
+
 		RWProbeValid[ProbeIndex] = Valid;
 	}
 }

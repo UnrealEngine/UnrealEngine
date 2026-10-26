@@ -27,6 +27,7 @@ struct FRadianceCacheConfiguration
 {
 	bool bFarField = true;
 	bool bSkyVisibility = false;
+	bool bAllowTemporalAccumulation = true;
 };
 
 namespace LumenRadianceCache
