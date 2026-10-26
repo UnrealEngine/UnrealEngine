@@ -2214,13 +2214,15 @@ bool FAudioTrackEditor::CheckSequenceClockSource()
 		if (UMovieScene* MovieScene = RootSequence->GetMovieScene())
 		{
 			const bool bHasAudioTrack = SequenceContainsAudioTrack(RootSequence);
-			const bool bIsUsingAudioClock = (MovieScene->GetClockSource() == EUpdateClockSource::Audio);
+			const EUpdateClockSource ClockSource = MovieScene->GetClockSource();
+			const bool bIsUsingAudioClock = (ClockSource == EUpdateClockSource::Audio);
+			const bool bIsUsingCustomClock = (ClockSource == EUpdateClockSource::Custom);
 
-			if (bIsUsingAudioClock)
+			if (bIsUsingAudioClock || bIsUsingCustomClock)
 			{
-				// If sequence is already using audio clock, we're done
+				// Already on the audio clock, or on a deliberately chosen custom clock (e.g. a music clock) that we shouldn't offer to replace
 				return true;
-			} 
+			}
 			else if (bHasAudioTrack)
 			{
 				if (!MovieScene->IsReadOnly())
