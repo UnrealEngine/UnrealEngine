@@ -26,7 +26,9 @@ namespace UE
 			virtual void Interpolate(const void* FromData, const void* ToData, float Alpha, void* InOutData) const final { Interpolate_Internal<AttributeType>(FromData, ToData, Alpha, InOutData); }
 			virtual void Override(const FAttributeBlendData& BlendData, FStackAttributeContainer* OutAttributes) const final { Override_Internal<AttributeType>(BlendData, OutAttributes); }
 			virtual void Blend(const FAttributeBlendData& BlendData, FStackAttributeContainer* OutAttributes) const final { Blend_Internal<AttributeType>(BlendData, OutAttributes); }
+			virtual void BlendInPlace(const FAttributeBlendData& BlendData, FStackAttributeContainer* InOutAttributes) const final { BlendInPlace_Internal<AttributeType>(BlendData, InOutAttributes); }
 			virtual void BlendPerBone(const FAttributeBlendData& BlendData, FStackAttributeContainer* OutAttributes) const final { BlendPerBone_Internal<AttributeType>(BlendData, OutAttributes); }
+			virtual void BlendPerBoneInPlace(const FAttributeBlendData& BlendData, FStackAttributeContainer* InOutAttributes) const final { BlendPerBoneInPlace_Internal<AttributeType>(BlendData, InOutAttributes); }
 			virtual void ConvertToAdditive(const FAttributeBlendData& BlendData, FStackAttributeContainer* OutAdditiveAttributes) const final { ConvertToAdditive_Internal<AttributeType>(BlendData, OutAdditiveAttributes);	}
 			/** End IAttributeBlendOperator overrides */
 
@@ -125,6 +127,169 @@ namespace UE
 						OutAttributes->Add<AttributeType>(Identifier, It.GetValue());
 					}
 				});
+			}
+
+			/* Blend operation for blendable attribute types, using the first of the two inputs as the output container */
+			template <typename Type>
+			inline typename TEnableIf<TAttributeTypeTraits<Type>::IsBlendable, void>::Type BlendInPlace_Internal(const FAttributeBlendData& BlendData, FStackAttributeContainer* InOutAttributes) const
+			{
+				BlendData.ForEachAttributeSet<AttributeType>([InOutAttributes](typename FAttributeBlendData::template TAttributeSetIterator<AttributeType>& It) -> void
+				{
+					const FAttributeId& Identifier = It.GetIdentifier();
+
+					// Part of both inputs, so the entry holding the first input its value is expected to be contained already
+					AttributeType* OutAttributePtr = InOutAttributes->Find<AttributeType>(Identifier);
+					if (!ensure(OutAttributePtr))
+					{
+						return;
+					}
+
+					AttributeType& OutAttribute = *OutAttributePtr;
+
+					const ECustomAttributeBlendType BlendType = Attributes::GetAttributeBlendType(Identifier);
+					if (BlendType == ECustomAttributeBlendType::Override)
+					{
+						// Not iterating over each attribute, but just picking highest weighted value
+						OutAttribute = It.GetHighestWeightedValue();
+					}
+					else
+					{
+						// Iterate over each attribute while accumulating final value according to provided weightings
+						while (It.Next())
+						{
+							const AttributeType& Attribute = It.GetValue();
+							const float AttributeWeight = It.GetWeight();
+
+							if (It.GetIndex() == 0)
+							{
+								// Attribute aliases OutAttribute, the multiplication is applied to a temporary value
+								OutAttribute = Attribute.Multiply(AttributeWeight);
+							}
+							else
+							{
+								OutAttribute.Accumulate(Attribute, AttributeWeight, It.GetAdditiveType());
+							}
+						}
+
+						if constexpr (UE::Anim::TAttributeTypeTraits<AttributeType>::RequiresNormalization)
+						{
+							OutAttribute.Normalize();
+						}
+					}
+				});
+
+				/** Attribute that is unique to the second input, and therefore missing from the output container */
+				struct FMissingAttribute
+				{
+					const FAttributeId* Identifier;
+					const AttributeType* Value;
+					float Weight;
+				};
+
+				// Adding entries invalidates the attribute identifiers BlendData refers to, so the missing ones are only added once
+				// it is no longer iterated over. Their data lives in the second input, which is left untouched by any of the additions.
+				TArray<FMissingAttribute, FAnimStackAllocator> MissingAttributes;
+
+				BlendData.ForEachUniqueAttribute<AttributeType>([InOutAttributes, &MissingAttributes](typename FAttributeBlendData::template TSingleIterator<AttributeType>& It) -> void
+				{
+					while (It.Next())
+					{
+						const FAttributeId& Identifier = It.GetIdentifier();
+
+						AttributeType* OutAttributePtr = InOutAttributes->Find<AttributeType>(Identifier);
+						if (!OutAttributePtr)
+						{
+							MissingAttributes.Add(FMissingAttribute{ &Identifier, &It.GetValue(), It.GetWeight() });
+							continue;
+						}
+
+						// Unique to the first input, so the contained value is interpolated towards the type its default value
+						AttributeType& OutAttribute = *OutAttributePtr;
+
+						const ECustomAttributeBlendType BlendType = Attributes::GetAttributeBlendType(Identifier);
+						if (BlendType != ECustomAttributeBlendType::Override)
+						{
+							AttributeType BlendedAttribute;
+							BlendedAttribute.Interpolate(OutAttribute, It.GetWeight());
+							OutAttribute = BlendedAttribute;
+						}
+
+						if constexpr (UE::Anim::TAttributeTypeTraits<AttributeType>::RequiresNormalization)
+						{
+							OutAttribute.Normalize();
+						}
+					}
+				});
+
+				for (const FMissingAttribute& MissingAttribute : MissingAttributes)
+				{
+					const ECustomAttributeBlendType BlendType = Attributes::GetAttributeBlendType(*MissingAttribute.Identifier);
+
+					AttributeType& OutAttribute = *InOutAttributes->FindOrAdd<AttributeType>(*MissingAttribute.Identifier);
+					if (BlendType == ECustomAttributeBlendType::Override)
+					{
+						OutAttribute = *MissingAttribute.Value;
+					}
+					else
+					{
+						OutAttribute.Interpolate(*MissingAttribute.Value, MissingAttribute.Weight);
+					}
+
+					if constexpr (UE::Anim::TAttributeTypeTraits<AttributeType>::RequiresNormalization)
+					{
+						OutAttribute.Normalize();
+					}
+				}
+			}
+
+			/* Blend operation for non-blendable attribute types, using the first of the two inputs as the output container */
+			template <typename Type>
+			inline typename TEnableIf<!TAttributeTypeTraits<Type>::IsBlendable, void>::Type BlendInPlace_Internal(const FAttributeBlendData& BlendData, FStackAttributeContainer* InOutAttributes) const
+			{
+				BlendData.ForEachAttributeSet<AttributeType>([InOutAttributes](typename FAttributeBlendData::template TAttributeSetIterator<AttributeType>& It) -> void
+				{
+					AttributeType* OutAttribute = InOutAttributes->Find<AttributeType>(It.GetIdentifier());
+					if (!ensure(OutAttribute))
+					{
+						return;
+					}
+
+					// Not iterating over each attribute, but just picking highest weighted value
+					const AttributeType& HighestWeightedValue = It.GetHighestWeightedValue();
+					if (OutAttribute != &HighestWeightedValue)
+					{
+						AttributeType::StaticStruct()->CopyScriptStruct(OutAttribute, &HighestWeightedValue);
+					}
+				});
+
+				/** Attribute that is unique to the second input, and therefore missing from the output container */
+				struct FMissingAttribute
+				{
+					const FAttributeId* Identifier;
+					const AttributeType* Value;
+				};
+
+				// Adding entries invalidates the attribute identifiers BlendData refers to, so the missing ones are only added once
+				// it is no longer iterated over. Their data lives in the second input, which is left untouched by any of the additions.
+				TArray<FMissingAttribute, FAnimStackAllocator> MissingAttributes;
+
+				BlendData.ForEachUniqueAttribute<AttributeType>([InOutAttributes, &MissingAttributes](typename FAttributeBlendData::template TSingleIterator<AttributeType>& It) -> void
+				{
+					while (It.Next())
+					{
+						// Values that are unique to the first input are kept as-is, non-blendable attributes are never weighted down
+						const FAttributeId& Identifier = It.GetIdentifier();
+						if (!InOutAttributes->Find<AttributeType>(Identifier))
+						{
+							MissingAttributes.Add(FMissingAttribute{ &Identifier, &It.GetValue() });
+						}
+					}
+				});
+
+				for (const FMissingAttribute& MissingAttribute : MissingAttributes)
+				{
+					InOutAttributes->Add<AttributeType>(*MissingAttribute.Identifier, *MissingAttribute.Value);
+				}
 			}
 
 			/* Per-bone weighted blend operation for blendable attribute types */
@@ -249,6 +414,172 @@ namespace UE
 				});				
 			}
 			
+			/* Per-bone weighted blend operation for blendable attribute types, using the first of the two inputs as the output container */
+			template <typename Type>
+			inline typename TEnableIf<TAttributeTypeTraits<Type>::IsBlendable, void>::Type BlendPerBoneInPlace_Internal(const FAttributeBlendData& BlendData, FStackAttributeContainer* InOutAttributes) const
+			{
+				BlendData.ForEachAttributeSet<AttributeType>([InOutAttributes](typename FAttributeBlendData::template TAttributeSetIterator<AttributeType>& It) -> void
+				{
+					const FAttributeId& Identifier = It.GetIdentifier();
+
+					// Part of both inputs, so the entry holding the first input its value is expected to be contained already
+					AttributeType* OutAttributePtr = InOutAttributes->Find<AttributeType>(Identifier);
+					if (!ensure(OutAttributePtr))
+					{
+						return;
+					}
+
+					AttributeType& OutAttribute = *OutAttributePtr;
+
+					const ECustomAttributeBlendType BlendType = Attributes::GetAttributeBlendType(Identifier);
+					if (BlendType == ECustomAttributeBlendType::Override)
+					{
+						// Not iterating over each attribute, but just picking highest weighted value
+						OutAttribute = It.GetHighestBoneWeightedValue();
+					}
+					else
+					{
+						while (It.Next())
+						{
+							const float AttributeWeight = It.GetBoneWeight();
+							const AttributeType& Attribute = It.GetValue();
+							if (FAnimWeight::IsFullWeight(AttributeWeight))
+							{
+								OutAttribute = Attribute;
+								break;
+							}
+							else if (It.GetIndex() == 0)
+							{
+								// Attribute aliases OutAttribute, the multiplication is applied to a temporary value
+								OutAttribute = Attribute.Multiply(AttributeWeight);
+							}
+							else
+							{
+								OutAttribute.Accumulate(Attribute, AttributeWeight, It.GetAdditiveType());
+							}
+						}
+
+						if constexpr (UE::Anim::TAttributeTypeTraits<AttributeType>::RequiresNormalization)
+						{
+							OutAttribute.Normalize();
+						}
+					}
+				});
+
+				/** Attribute that is unique to the second input, and therefore missing from the output container */
+				struct FMissingAttribute
+				{
+					const FAttributeId* Identifier;
+					const AttributeType* Value;
+					float Weight;
+				};
+
+				// Adding entries invalidates the attribute identifiers BlendData refers to, so the missing ones are only added once
+				// it is no longer iterated over. Their data lives in the second input, which is left untouched by any of the additions.
+				TArray<FMissingAttribute, FAnimStackAllocator> MissingAttributes;
+
+				BlendData.ForEachUniqueAttribute<AttributeType>([InOutAttributes, &MissingAttributes](typename FAttributeBlendData::template TSingleIterator<AttributeType>& It) -> void
+				{
+					while (It.Next())
+					{
+						const FAttributeId& Identifier = It.GetIdentifier();
+
+						AttributeType* OutAttributePtr = InOutAttributes->Find<AttributeType>(Identifier);
+						if (!OutAttributePtr)
+						{
+							MissingAttributes.Add(FMissingAttribute{ &Identifier, &It.GetValue(), It.GetBoneWeight() });
+							continue;
+						}
+
+						// Unique to the first input, so the contained value is interpolated towards the type its default value
+						AttributeType& OutAttribute = *OutAttributePtr;
+
+						const ECustomAttributeBlendType BlendType = Attributes::GetAttributeBlendType(Identifier);
+						if (BlendType != ECustomAttributeBlendType::Override)
+						{
+							AttributeType BlendedAttribute;
+							BlendedAttribute.Interpolate(OutAttribute, It.GetBoneWeight());
+							OutAttribute = BlendedAttribute;
+						}
+
+						if constexpr (UE::Anim::TAttributeTypeTraits<AttributeType>::RequiresNormalization)
+						{
+							OutAttribute.Normalize();
+						}
+					}
+				});
+
+				for (const FMissingAttribute& MissingAttribute : MissingAttributes)
+				{
+					const ECustomAttributeBlendType BlendType = Attributes::GetAttributeBlendType(*MissingAttribute.Identifier);
+
+					AttributeType& OutAttribute = *InOutAttributes->FindOrAdd<AttributeType>(*MissingAttribute.Identifier);
+					if (BlendType == ECustomAttributeBlendType::Override)
+					{
+						OutAttribute = *MissingAttribute.Value;
+					}
+					else
+					{
+						OutAttribute.Interpolate(*MissingAttribute.Value, MissingAttribute.Weight);
+					}
+
+					if constexpr (UE::Anim::TAttributeTypeTraits<AttributeType>::RequiresNormalization)
+					{
+						OutAttribute.Normalize();
+					}
+				}
+			}
+
+			/* Per-bone weighted blend operation for non-blendable attribute types, using the first of the two inputs as the output container */
+			template <typename Type>
+			inline typename TEnableIf<!TAttributeTypeTraits<Type>::IsBlendable, void>::Type BlendPerBoneInPlace_Internal(const FAttributeBlendData& BlendData, FStackAttributeContainer* InOutAttributes) const
+			{
+				BlendData.ForEachAttributeSet<AttributeType>([InOutAttributes](typename FAttributeBlendData::template TAttributeSetIterator<AttributeType>& It) -> void
+				{
+					AttributeType* OutAttribute = InOutAttributes->Find<AttributeType>(It.GetIdentifier());
+					if (!ensure(OutAttribute))
+					{
+						return;
+					}
+
+					const AttributeType& HighestBoneWeightedValue = It.GetHighestBoneWeightedValue();
+					if (OutAttribute != &HighestBoneWeightedValue)
+					{
+						AttributeType::StaticStruct()->CopyScriptStruct(OutAttribute, &HighestBoneWeightedValue);
+					}
+				});
+
+				/** Attribute that is unique to the second input, and therefore missing from the output container */
+				struct FMissingAttribute
+				{
+					const FAttributeId* Identifier;
+					const AttributeType* Value;
+				};
+
+				// Adding entries invalidates the attribute identifiers BlendData refers to, so the missing ones are only added once
+				// it is no longer iterated over. Their data lives in the second input, which is left untouched by any of the additions.
+				TArray<FMissingAttribute, FAnimStackAllocator> MissingAttributes;
+
+				BlendData.ForEachUniqueAttribute<AttributeType>([InOutAttributes, &MissingAttributes](typename FAttributeBlendData::template TSingleIterator<AttributeType>& It) -> void
+				{
+					while (It.Next())
+					{
+						// Values that are unique to the first input are kept as-is, non-blendable attributes are never weighted down
+						const FAttributeId& Identifier = It.GetIdentifier();
+						if (!InOutAttributes->Find<AttributeType>(Identifier))
+						{
+							MissingAttributes.Add(FMissingAttribute{ &Identifier, &It.GetValue() });
+						}
+					}
+				});
+
+				for (const FMissingAttribute& MissingAttribute : MissingAttributes)
+				{
+					AttributeType* OutAttribute = InOutAttributes->FindOrAdd<AttributeType>(*MissingAttribute.Identifier);
+					AttributeType::StaticStruct()->CopyScriptStruct(OutAttribute, MissingAttribute.Value);
+				}
+			}
+
 			/* Override operation for blendable attribute types */
 			template <typename Type>
 			inline typename TEnableIf<TAttributeTypeTraits<Type>::IsBlendable, void>::Type Override_Internal(const FAttributeBlendData& BlendData, FStackAttributeContainer* OutAttributes) const
@@ -591,6 +922,54 @@ namespace UE
 					}
 				});
 			};
+			virtual void BlendInPlace(const FAttributeBlendData& BlendData, FStackAttributeContainer* InOutAttributes) const final
+			{
+				BlendData.ForEachAttributeSet([this, InOutAttributes](FAttributeBlendData::TAttributeSetRawIterator& It) -> void
+				{
+					uint8* OutAttribute = InOutAttributes->Find(ScriptStructPtr.Get(), It.GetIdentifier());
+					if (!ensure(OutAttribute))
+					{
+						return;
+					}
+
+					// Not iterating over each attribute, but just picking highest weighted value
+					const uint8* HighestWeightedValue = It.GetHighestWeightedValue();
+					if (OutAttribute != HighestWeightedValue)
+					{
+						ScriptStructPtr.Get()->CopyScriptStruct(OutAttribute, HighestWeightedValue);
+					}
+				});
+
+				/** Attribute that is unique to the second input, and therefore missing from the output container */
+				struct FMissingAttribute
+				{
+					const FAttributeId* Identifier;
+					const uint8* Value;
+				};
+
+				// Adding entries invalidates the attribute identifiers BlendData refers to, so the missing ones are only added once
+				// it is no longer iterated over. Their data lives in the second input, which is left untouched by any of the additions.
+				TArray<FMissingAttribute, FAnimStackAllocator> MissingAttributes;
+
+				BlendData.ForEachUniqueAttribute([this, InOutAttributes, &MissingAttributes](FAttributeBlendData::TSingleRawIterator& It) -> void
+				{
+					while (It.Next())
+					{
+						// Values that are unique to the first input are kept as-is, non-blendable attributes are never weighted down
+						const FAttributeId& Identifier = It.GetIdentifier();
+						if (!InOutAttributes->Find(ScriptStructPtr.Get(), Identifier))
+						{
+							MissingAttributes.Add(FMissingAttribute{ &Identifier, It.GetValuePtr() });
+						}
+					}
+				});
+
+				for (const FMissingAttribute& MissingAttribute : MissingAttributes)
+				{
+					uint8* OutAttribute = InOutAttributes->Add(ScriptStructPtr.Get(), *MissingAttribute.Identifier);
+					ScriptStructPtr.Get()->CopyScriptStruct(OutAttribute, MissingAttribute.Value);
+				}
+			};
 			virtual void BlendPerBone(const FAttributeBlendData& BlendData, FStackAttributeContainer* OutAttributes) const final
 			{
 				BlendData.ForEachAttributeSet([&, OutAttributes](FAttributeBlendData::TAttributeSetRawIterator& It) -> void
@@ -622,6 +1001,53 @@ namespace UE
 						}
 					}
 				});
+			};
+			virtual void BlendPerBoneInPlace(const FAttributeBlendData& BlendData, FStackAttributeContainer* InOutAttributes) const final
+			{
+				BlendData.ForEachAttributeSet([this, InOutAttributes](FAttributeBlendData::TAttributeSetRawIterator& It) -> void
+				{
+					uint8* OutAttribute = InOutAttributes->Find(ScriptStructPtr.Get(), It.GetIdentifier());
+					if (!ensure(OutAttribute))
+					{
+						return;
+					}
+
+					const uint8* HighestBoneWeightedValue = It.GetHighestBoneWeightedValue();
+					if (OutAttribute != HighestBoneWeightedValue)
+					{
+						ScriptStructPtr.Get()->CopyScriptStruct(OutAttribute, HighestBoneWeightedValue);
+					}
+				});
+
+				/** Attribute that is unique to the second input, and therefore missing from the output container */
+				struct FMissingAttribute
+				{
+					const FAttributeId* Identifier;
+					const uint8* Value;
+				};
+
+				// Adding entries invalidates the attribute identifiers BlendData refers to, so the missing ones are only added once
+				// it is no longer iterated over. Their data lives in the second input, which is left untouched by any of the additions.
+				TArray<FMissingAttribute, FAnimStackAllocator> MissingAttributes;
+
+				BlendData.ForEachUniqueAttribute([this, InOutAttributes, &MissingAttributes](FAttributeBlendData::TSingleRawIterator& It) -> void
+				{
+					while (It.Next())
+					{
+						// Values that are unique to the first input are kept as-is, non-blendable attributes are never weighted down
+						const FAttributeId& Identifier = It.GetIdentifier();
+						if (!InOutAttributes->Find(ScriptStructPtr.Get(), Identifier))
+						{
+							MissingAttributes.Add(FMissingAttribute{ &Identifier, It.GetValuePtr() });
+						}
+					}
+				});
+
+				for (const FMissingAttribute& MissingAttribute : MissingAttributes)
+				{
+					uint8* OutAttribute = InOutAttributes->FindOrAdd(ScriptStructPtr.Get(), *MissingAttribute.Identifier);
+					ScriptStructPtr.Get()->CopyScriptStruct(OutAttribute, MissingAttribute.Value);
+				}
 			};
 			virtual void ConvertToAdditive(const FAttributeBlendData& BlendData, FStackAttributeContainer* OutAdditiveAttributes) const final
 			{

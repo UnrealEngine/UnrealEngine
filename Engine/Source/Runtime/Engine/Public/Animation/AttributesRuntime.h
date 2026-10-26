@@ -71,8 +71,14 @@ namespace UE
 			/** Blend custom attribute values from N set of inputs, using input weight remapping */
 			static ENGINE_API void BlendAttributes(const TArrayView<const FStackAttributeContainer> SourceAttributes, const TArrayView<const float> SourceWeights, const TArrayView<const int32> SourceWeightsIndices, FStackAttributeContainer& OutAttributes);
 
+			/** Blend custom attribute values from 2 inputs, where the first input doubles as the output to avoid having to copy the result over from a separate container */
+			static ENGINE_API void BlendAttributesInPlace(FStackAttributeContainer& InOutSourceAttributes1, const FStackAttributeContainer& SourceAttributes2, const float WeightOfSource1, const float WeightOfSource2);
+
 			/* Blend custom attribute values from 2 inputs, using per-bone weights */
 			static ENGINE_API void BlendAttributesPerBone(const FStackAttributeContainer& SourceAttributes1, const FStackAttributeContainer& SourceAttributes2, const TArrayView<const float> WeightsOfSource2, FStackAttributeContainer& OutAttributes);
+
+			/* Blend custom attribute values from 2 inputs, using per-bone weights, where the first input doubles as the output to avoid having to copy the result over from a separate container */
+			static ENGINE_API void BlendAttributesPerBoneInPlace(FStackAttributeContainer& InOutSourceAttributes1, const FStackAttributeContainer& SourceAttributes2, const TArrayView<const float> WeightsOfSource2);
 
 			/* Blend custom attribute values from N set of inputs, using N number of blend samples */
 			static ENGINE_API void BlendAttributesPerBone(TArrayView<const FStackAttributeContainer> SourceAttributes, TArrayView<const int32> PerBoneInterpolationIndices, TArrayView<const FBlendSampleData> BlendSampleDataCache, FStackAttributeContainer& OutAttributes);

@@ -33,6 +33,38 @@ void Attributes::GetAttributeValue(FStackAttributeContainer& OutAttributes, cons
 }
 #endif // WITH_EDITOR
 
+/** Overwrites the entries of InOutAttributes with the ones a blend staged in a separate container, leaving the entries of any other attribute type it holds intact */
+static void ApplyBlendedAttributes(const FStackAttributeContainer& BlendedAttributes, FStackAttributeContainer& InOutAttributes)
+{
+	const TArray<TWeakObjectPtr<UScriptStruct>>& BlendedTypes = BlendedAttributes.GetUniqueTypes();
+	for (int32 TypeIndex = 0; TypeIndex < BlendedTypes.Num(); ++TypeIndex)
+	{
+		const UScriptStruct* ScriptStruct = BlendedTypes[TypeIndex].Get();
+		const TArray<FAttributeId>& AttributeIdentifiers = BlendedAttributes.GetKeys(TypeIndex);
+		const TArray<TWrappedAttribute<FAnimStackAllocator>>& Values = BlendedAttributes.GetValues(TypeIndex);
+
+		for (int32 AttributeIndex = 0; AttributeIndex < AttributeIdentifiers.Num(); ++AttributeIndex)
+		{
+			uint8* OutAttributeData = InOutAttributes.FindOrAdd(ScriptStruct, AttributeIdentifiers[AttributeIndex]);
+			ScriptStruct->CopyScriptStruct(OutAttributeData, Values[AttributeIndex].GetPtr<uint8>());
+		}
+	}
+}
+
+void IAttributeBlendOperator::BlendInPlace(const FAttributeBlendData& BlendData, FStackAttributeContainer* InOutAttributes) const
+{
+	FStackAttributeContainer BlendedAttributes;
+	Blend(BlendData, &BlendedAttributes);
+	ApplyBlendedAttributes(BlendedAttributes, *InOutAttributes);
+}
+
+void IAttributeBlendOperator::BlendPerBoneInPlace(const FAttributeBlendData& BlendData, FStackAttributeContainer* InOutAttributes) const
+{
+	FStackAttributeContainer BlendedAttributes;
+	BlendPerBone(BlendData, &BlendedAttributes);
+	ApplyBlendedAttributes(BlendedAttributes, *InOutAttributes);
+}
+
 void Attributes::BlendAttributes(const TArrayView<const FStackAttributeContainer> SourceAttributes, const TArrayView<const float> SourceWeights, FStackAttributeContainer& OutAttributes)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_BlendAttributes);
@@ -93,6 +125,25 @@ void Attributes::BlendAttributes(const TArrayView<const FStackAttributeContainer
 			FAttributeBlendData AttributeBlendData = FAttributeBlendData::PerContainerRemappedWeighted(SourceAttributes, SourceWeights, SourceWeightsIndices, WeakScriptStruct.Get());
 			Operator->Blend(AttributeBlendData, &OutAttributes);
 		}
+	}
+}
+
+void Attributes::BlendAttributesInPlace(FStackAttributeContainer& InOutSourceAttributes1, const FStackAttributeContainer& SourceAttributes2, const float WeightOfSource1, const float WeightOfSource2)
+{
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_BlendAttributesInPlace);
+
+	TSet<TWeakObjectPtr<UScriptStruct>, DefaultKeyFuncs<TWeakObjectPtr<UScriptStruct>>, TInlineSetAllocator<4>> UniqueStructs;
+	UniqueStructs.Append(InOutSourceAttributes1.GetUniqueTypes());
+	UniqueStructs.Append(SourceAttributes2.GetUniqueTypes());
+
+	const FStackAttributeContainer* SourceAttributes[] = { &InOutSourceAttributes1, &SourceAttributes2 };
+	const float SourceWeights[] = { WeightOfSource1, WeightOfSource2 };
+
+	for (const TWeakObjectPtr<UScriptStruct>& WeakScriptStruct : UniqueStructs)
+	{
+		const IAttributeBlendOperator* Operator = AttributeTypes::GetTypeOperator(WeakScriptStruct);
+		FAttributeBlendData AttributeBlendData = FAttributeBlendData::PerContainerPtrWeighted(SourceAttributes, SourceWeights, WeakScriptStruct.Get());
+		Operator->BlendInPlace(AttributeBlendData, &InOutSourceAttributes1);
 	}
 }
 
@@ -352,6 +403,22 @@ void Attributes::BlendAttributesPerBone(const FStackAttributeContainer& SourceAt
 		const IAttributeBlendOperator* Operator = AttributeTypes::GetTypeOperator(WeakScriptStruct);
 		FAttributeBlendData AttributeBlendData = FAttributeBlendData::PerBoneSingleContainerWeighted(SourceAttributes1, SourceAttributes2, WeightsOfSource2, WeakScriptStruct.Get());
 		Operator->BlendPerBone(AttributeBlendData, &OutAttributes);
+	}
+}
+
+void Attributes::BlendAttributesPerBoneInPlace(FStackAttributeContainer& InOutSourceAttributes1, const FStackAttributeContainer& SourceAttributes2, const TArrayView<const float> WeightsOfSource2)
+{
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_BlendAttributesPerBoneInPlace);
+
+	TSet<TWeakObjectPtr<UScriptStruct>, DefaultKeyFuncs<TWeakObjectPtr<UScriptStruct>>, TInlineSetAllocator<4>> UniqueStructs;
+	UniqueStructs.Append(InOutSourceAttributes1.GetUniqueTypes());
+	UniqueStructs.Append(SourceAttributes2.GetUniqueTypes());
+
+	for (const TWeakObjectPtr<UScriptStruct>& WeakScriptStruct : UniqueStructs)
+	{
+		const IAttributeBlendOperator* Operator = AttributeTypes::GetTypeOperator(WeakScriptStruct);
+		FAttributeBlendData AttributeBlendData = FAttributeBlendData::PerBoneSingleContainerWeighted(InOutSourceAttributes1, SourceAttributes2, WeightsOfSource2, WeakScriptStruct.Get());
+		Operator->BlendPerBoneInPlace(AttributeBlendData, &InOutSourceAttributes1);
 	}
 }
 
