@@ -3515,15 +3515,15 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 		PassParameters->OutlineDepthTexture = (bOutline && History.DepthArray) ? History.DepthArray : BlackArrayDummy;
 		if (bOutlineComposite)
 		{
-			FIntPoint MipClampedOutputExtent = FIntPoint(FMath::Max(OutputExtent.X, bAllocateOutputMip1 ? 2 : 1),
-			                                             FMath::Max(OutputExtent.Y, bAllocateOutputMip1 ? 2 : 1));
+			FIntPoint MipClampedOutputExtent = FIntPoint(FMath::Max(OutputExtent.X, bWriteOutputMip1 ? 2 : 1),
+			                                             FMath::Max(OutputExtent.Y, bWriteOutputMip1 ? 2 : 1));
 			FRDGTextureDesc OutputDesc = FRDGTextureDesc::Create2DArray(
 				MipClampedOutputExtent,
 				ColorFormat,
 				FClearValueBinding::None,
 				/* InFlags = */ TexCreate_ShaderResource | TexCreate_UAV | TexCreate_RenderTargetable,
 				/* ArraySize = */ 1,
-				/* NumMips = */ bAllocateOutputMip1 ? 2 : 1);
+				/* NumMips = */ bWriteOutputMip1 ? 2 : 1);
 			FRDGTextureRef OutlineCompositeOutputTexture = GraphBuilder.CreateTexture(OutputDesc, TEXT("TSR.Output"));
 			PassParameters->OutlineSceneColorOutput = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(OutlineCompositeOutputTexture, /* InMipLevel = */ 0));
 			OutlineCompositeOutputTextureSRV = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForSlice(OutlineCompositeOutputTexture, /* SliceIndex = */ 0));
