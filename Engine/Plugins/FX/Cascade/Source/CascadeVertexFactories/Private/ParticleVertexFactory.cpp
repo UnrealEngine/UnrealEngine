@@ -310,3 +310,9 @@ IMPLEMENT_VERTEX_FACTORY_TYPE(FParticleSpriteVertexFactory,"/Plugin/FX/Cascade/P
 	| EVertexFactoryFlags::SupportsDynamicLighting
 	| EVertexFactoryFlags::SupportsPSOPrecaching
 );
+
+void FParticleVertexFactoryBase::ModifyCompilationEnvironment(const FVertexFactoryShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment) 
+{
+	FVertexFactory::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+	OutEnvironment.SetDefine(TEXT("PARTICLE_FACTORY"),TEXT("1"));
+}

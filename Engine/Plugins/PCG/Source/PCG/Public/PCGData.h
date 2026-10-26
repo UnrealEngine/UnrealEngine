@@ -24,6 +24,8 @@ class UPCGParamData;
 class UPCGSettings;
 class UPCGSettingsInterface;
 class UPCGSpatialData;
+struct FPCGAttributePropertyInputSelector;
+struct FPCGAttributePropertySelector;
 struct FPCGContext;
 struct FPCGDescriptionParams;
 
@@ -112,7 +114,7 @@ public:
 	virtual bool HasCachedLastSelector() const { return false; }
 
 	/** Returns the cached last selector. Used to know how to convert `@Last` in an attribute selector. */
-	virtual FPCGAttributePropertyInputSelector GetCachedLastSelector() const { return FPCGAttributePropertyInputSelector{}; }
+	UE_API virtual FPCGAttributePropertyInputSelector GetCachedLastSelector() const;
 
 	/** Set the last selector used to modify an attribute. */
 	virtual void SetLastSelector(const FPCGAttributePropertySelector& InSelector) {};

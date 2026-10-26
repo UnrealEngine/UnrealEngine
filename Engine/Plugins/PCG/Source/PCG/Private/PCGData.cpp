@@ -774,3 +774,5 @@ TArray<FPCGTaggedData> UPCGDataFunctionLibrary::GetAllSettings(const FPCGDataCol
 {
 	return InCollection.GetAllSettings();
 }
+
+FPCGAttributePropertyInputSelector UPCGData::GetCachedLastSelector() const { return FPCGAttributePropertyInputSelector{}; }

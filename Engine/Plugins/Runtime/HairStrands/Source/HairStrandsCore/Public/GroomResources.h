@@ -19,10 +19,7 @@ DECLARE_RENDER_COMMAND_PIPE(Groom, HAIRSTRANDSCORE_API);
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 // Helpers
 
-inline uint32 GetBufferTotalNumBytes(const FRDGExternalBuffer& In) 
-{
-	return In.Buffer ? In.Buffer->GetSize() : 0;
-}
+HAIRSTRANDSCORE_API uint32 GetBufferTotalNumBytes(const FRDGExternalBuffer& In);
 
 enum class EHairStrandsResourcesType : uint8
 {

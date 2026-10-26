@@ -7,6 +7,12 @@
 #include "ISourceControlModule.h"
 #include "Misc/PathViews.h"
 #include "Misc/Paths.h"
+#include "SourceControlPreferences.h"
+
+bool FRevert::ShouldDeleteNewFiles() const
+{
+	return USourceControlPreferences::ShouldDeleteNewFilesOnRevert();
+}
 
 bool FUpdateStatus::IsDirectoryPath(const FString& Path) const
 {

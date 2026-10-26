@@ -306,10 +306,7 @@ public:
 		return bIsRevertAll;
 	}
 
-	bool ShouldDeleteNewFiles() const
-	{
-		return USourceControlPreferences::ShouldDeleteNewFilesOnRevert();
-	}
+	SOURCECONTROL_API bool ShouldDeleteNewFiles() const;
 
 	const TArray<FString>& GetDeletedFiles() const { return DeletedFiles; }
 

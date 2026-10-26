@@ -44,6 +44,11 @@
 
 DEFINE_RENDER_COMMAND_PIPE(Groom, ERenderCommandPipeFlags::None);
 
+uint32 GetBufferTotalNumBytes(const FRDGExternalBuffer& In) 
+{
+	return In.Buffer ? In.Buffer->GetSize() : 0;
+}
+
 static int32 GHairStrandsBulkData_ReleaseAfterUse = 0;
 static FAutoConsoleVariableRef CVarHairStrandsBulkData_ReleaseAfterUse(TEXT("r.HairStrands.Strands.BulkData.ReleaseAfterUse"), GHairStrandsBulkData_ReleaseAfterUse, TEXT("Release CPU bulk data once hair groom/groom binding asset GPU resources are created. This saves memory"));
 

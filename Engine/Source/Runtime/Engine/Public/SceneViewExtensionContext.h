@@ -66,10 +66,7 @@ public:
 		return nullptr;
 	}
 
-	bool IsStereoSupported() const
-	{
-		return bStereoEnabled && GEngine && GEngine->IsStereoscopic3D(Viewport);
-	}
+	ENGINE_API bool IsStereoSupported() const;
 
 	// Return true, if HMD supported
 	virtual bool IsHMDSupported() const

@@ -8,6 +8,8 @@
 
 #include "AnimNextExports.generated.h"
 
+class URigVMGraph;
+
 namespace UE::UAF
 {
 static const FLazyName ExportsAnimNextAssetRegistryTag = TEXT("AnimNextExports");
@@ -115,13 +117,7 @@ struct FAnimNextManifestNodeData : public FAnimNextExportData
 
 	FAnimNextManifestNodeData() = default;
 
-	FAnimNextManifestNodeData(const TObjectPtr<URigVMGraph>& InModelGraph, const FString& InNodeName, const FString& InNodeCategory, const FString& InMenuDesc, const FString& InToolTip)
-		: ModelGraph(FSoftObjectPath::ConstructFromObject(InModelGraph))
-		, NodeName(InNodeName)
-		, NodeCategory(InNodeCategory)
-		, MenuDesc(InMenuDesc)
-		, ToolTip(InToolTip)
-	{}
+	UAFUNCOOKEDONLY_API FAnimNextManifestNodeData(const TObjectPtr<URigVMGraph>& InModelGraph, const FString& InNodeName, const FString& InNodeCategory, const FString& InMenuDesc, const FString& InToolTip);
 
 	bool operator==(const FAnimNextManifestNodeData& Other) const
 	{

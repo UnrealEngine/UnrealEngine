@@ -11,6 +11,8 @@
 #include "UniformBuffer.h"
 #include "VertexFactory.h"
 
+struct FShaderCompilerEnvironment;
+
 class FMaterial;
 
 /**
@@ -41,11 +43,7 @@ public:
 	{
 	}
 
-	static void ModifyCompilationEnvironment(const FVertexFactoryShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment) 
-	{
-		FVertexFactory::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		OutEnvironment.SetDefine(TEXT("PARTICLE_FACTORY"),TEXT("1"));
-	}
+	CASCADEVERTEXFACTORIES_API static void ModifyCompilationEnvironment(const FVertexFactoryShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment);
 
 	/** Return the vertex factory type */
 	inline EParticleVertexFactoryType GetParticleFactoryType() const
