@@ -10,7 +10,3 @@ dotnet_code_quality_unused_parameters = non_public
 
 # CA1014: Mark assemblies with CLSCompliant
 dotnet_diagnostic.CA1014.severity = warning
-
-# CA1051: Do not declare visible instance fields
-#@TODO Fix and remove to use the warning from Shared.globalconfig
-dotnet_diagnostic.CA1051.severity = none

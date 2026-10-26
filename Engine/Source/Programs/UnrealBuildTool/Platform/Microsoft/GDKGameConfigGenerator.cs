@@ -20,19 +20,21 @@ namespace UnrealBuildTool.GDK
 		protected virtual string DefaultArchitecture => "neutral";
 
 		/// DLC plugin file to use, if any
-		protected FileReference? DLCFile;
+		protected FileReference? DLCFile { get; set; }
 
 		/// DLC package name (when generating DLC alongside the main package)
-		protected string? DLCPackage;
+		protected string? DLCPackage { get; set; }
 
+#pragma warning disable CA2227 // Collection properties should be read only - preserve user-facing API
 		/// Cached properties for the current DLC
-		protected Dictionary<string, string>? DLCConfig;
+		protected Dictionary<string, string>? DLCConfig { get; set; }
+#pragma warning restore CA2227
 
 		/// Helper to check if we are dealing with DLC
 		protected bool IsDLC => (DLCFile != null) || (DLCPackage != null);
 
 		/// Whether we have a bootstrap exe (Windows only) - affects dependencies
-		protected bool NoBootstrapExe = false;
+		protected bool NoBootstrapExe { get; set; } = false;
 
 		/// Curent GDKEdition
 		protected static int GDKEdition => GDKExports.GetGDKVersionNumber() ?? 0;

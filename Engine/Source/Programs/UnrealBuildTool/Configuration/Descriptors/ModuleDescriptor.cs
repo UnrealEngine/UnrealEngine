@@ -157,87 +157,89 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Name of this module
 		/// </summary>
-		public readonly string Name;
+		public string Name { get; }
 
 		/// <summary>
 		/// Usage type of module
 		/// </summary>
-		public ModuleHostType Type;
+		public ModuleHostType Type { get; set; }
 
 		/// <summary>
 		/// When should the module be loaded during the startup sequence?  This is sort of an advanced setting.
 		/// </summary>
-		public ModuleLoadingPhase LoadingPhase = ModuleLoadingPhase.Default;
+		public ModuleLoadingPhase LoadingPhase { get; set; } = ModuleLoadingPhase.Default;
 
+#pragma warning disable CA2227 // Collection properties should be read only - preserve user-facing API
 		/// <summary>
 		/// List of allowed platforms
 		/// </summary>
-		public List<UnrealTargetPlatform>? PlatformAllowList;
+		public List<UnrealTargetPlatform>? PlatformAllowList { get; set; }
 
 		/// <summary>
 		/// List of disallowed platforms
 		/// </summary>
-		public List<UnrealTargetPlatform>? PlatformDenyList;
+		public List<UnrealTargetPlatform>? PlatformDenyList { get; set; }
 		
 		/// <summary>
 		/// Collection of allowed architectures per platform
 		/// </summary>
-		public Dictionary<UnrealTargetPlatform,List<UnrealArch>>? PlatformArchitectureAllowList;
+		public Dictionary<UnrealTargetPlatform,List<UnrealArch>>? PlatformArchitectureAllowList { get; set; }
 
 		/// <summary>
 		/// Collection of disallowed architectures per platform
 		/// </summary>
-		public Dictionary<UnrealTargetPlatform,List<UnrealArch>>? PlatformArchitectureDenyList;
+		public Dictionary<UnrealTargetPlatform,List<UnrealArch>>? PlatformArchitectureDenyList { get; set; }
+#pragma warning restore CA2227
 
 		/// <summary>
 		/// List of allowed targets
 		/// </summary>
-		public TargetType[]? TargetAllowList;
+		public TargetType[]? TargetAllowList { get; set; }
 
 		/// <summary>
 		/// List of disallowed targets
 		/// </summary>
-		public TargetType[]? TargetDenyList;
+		public TargetType[]? TargetDenyList { get; set; }
 
 		/// <summary>
 		/// List of allowed target configurations
 		/// </summary>
-		public UnrealTargetConfiguration[]? TargetConfigurationAllowList;
+		public UnrealTargetConfiguration[]? TargetConfigurationAllowList { get; set; }
 
 		/// <summary>
 		/// List of disallowed target configurations
 		/// </summary>
-		public UnrealTargetConfiguration[]? TargetConfigurationDenyList;
+		public UnrealTargetConfiguration[]? TargetConfigurationDenyList { get; set; }
 
 		/// <summary>
 		/// List of allowed programs
 		/// </summary>
-		public string[]? ProgramAllowList;
+		public string[]? ProgramAllowList { get; set; }
 
 		/// <summary>
 		/// List of disallowed programs
 		/// </summary>
-		public string[]? ProgramDenyList;
+		public string[]? ProgramDenyList { get; set; }
 		
 		/// <summary>
 		/// List of allowed game targets
 		/// </summary>
-		public string[]? GameTargetAllowList;
+		public string[]? GameTargetAllowList { get; set; }
 
 		/// <summary>
 		/// List of disallowed game targets
 		/// </summary>
-		public string[]? GameTargetDenyList;
+		public string[]? GameTargetDenyList { get; set; }
 
 		/// <summary>
 		/// List of additional dependencies for building this module.
 		/// </summary>
-		public string[]? AdditionalDependencies;
+		public string[]? AdditionalDependencies { get; set; }
 
 		/// <summary>
 		/// When true, an empty PlatformAllowList is interpreted as 'no platforms' with the expectation that explicit platforms will be added in plugin extensions */
 		/// </summary>
-		public bool HasExplicitPlatforms;
+		public bool HasExplicitPlatforms { get; set; }
 
 		/// <summary>
 		/// Constructor

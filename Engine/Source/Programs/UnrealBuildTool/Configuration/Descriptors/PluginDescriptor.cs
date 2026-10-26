@@ -54,237 +54,243 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Descriptor version number
 		/// </summary>
-		public int FileVersion;
+		public int FileVersion { get; set; }
 
 		/// <summary>
 		/// Version number for the plugin.  The version number must increase with every version of the plugin, so that the system 
 		/// can determine whether one version of a plugin is newer than another, or to enforce other requirements.  This version
 		/// number is not displayed in front-facing UI.  Use the VersionName for that.
 		/// </summary>
-		public int Version;
+		public int Version { get; set; }
 
 		/// <summary>
 		/// Name of the version for this plugin.  This is the front-facing part of the version number.  It doesn't need to match
 		/// the version number numerically, but should be updated when the version number is increased accordingly.
 		/// </summary>
-		public string? VersionName;
+		public string? VersionName { get; set; }
 
 		/// <summary>
 		/// Friendly name of the plugin
 		/// </summary>
-		public string? FriendlyName;
+		public string? FriendlyName { get; set; }
 
 		/// <summary>
 		/// Description of the plugin
 		/// </summary>
-		public string? Description;
+		public string? Description { get; set; }
 
 		/// <summary>
 		/// The name of the category this plugin
 		/// </summary>
-		public string? Category;
+		public string? Category { get; set; }
 
 		/// <summary>
 		/// The company or individual who created this plugin.  This is an optional field that may be displayed in the user interface.
 		/// </summary>
-		public string? CreatedBy;
+		public string? CreatedBy { get; set; }
 
+#pragma warning disable CA1056 // URI-like properties should not be strings - URL is not processed, so does not need to be modelled or validated
 		/// <summary>
 		/// Hyperlink URL string for the company or individual who created this plugin.  This is optional.
 		/// </summary>
-		public string? CreatedByURL;
+		public string? CreatedByURL { get; set; }
 
 		/// <summary>
 		/// Documentation URL string.
 		/// </summary>
-		public string? DocsURL;
+		public string? DocsURL { get; set; }
 
 		/// <summary>
 		/// Marketplace URL for this plugin. This URL will be embedded into projects that enable this plugin, so we can redirect to the marketplace if a user doesn't have it installed.
 		/// </summary>
-		public string? MarketplaceURL;
+		public string? MarketplaceURL { get; set; }
 
 		/// <summary>
 		/// Support URL/email for this plugin.
 		/// </summary>
-		public string? SupportURL;
+		public string? SupportURL { get; set; }
+#pragma warning restore CA1056
 
 		/// <summary>
 		/// Sets the version of the engine that this plugin is compatible with.
 		/// </summary>
-		public string? EngineVersion;
+		public string? EngineVersion { get; set; }
 		
 		/// <summary>
 		/// Sets the version of the engine at which this plugin has been deprecated.
 		/// </summary>
-		public string? DeprecatedEngineVersion;
+		public string? DeprecatedEngineVersion { get; set; }
 
 		/// <summary>
 		/// If true, this plugin from a platform extension extending another plugin */
 		/// </summary>
-		public bool IsPluginExtension;
+		public bool IsPluginExtension { get; set; }
 
+#pragma warning disable CA2227 // Collection properties should be read only - preserve user-facing API
 		/// <summary>
 		/// List of platforms supported by this plugin. This list will be copied to any plugin reference from a project file, to allow filtering entire plugins from staged builds.
 		/// </summary>
-		public List<UnrealTargetPlatform>? SupportedTargetPlatforms;
+		public List<UnrealTargetPlatform>? SupportedTargetPlatforms { get; set; }
 
 		/// <summary>
 		/// List of programs supported by this plugin.
 		/// </summary>
-		public string[]? SupportedPrograms;
+		public string[]? SupportedPrograms { get; set; }
 
 		/// <summary>
 		/// List of all modules associated with this plugin
 		/// </summary>
-		public List<ModuleDescriptor>? Modules;
+		public List<ModuleDescriptor>? Modules { get; set; }
+#pragma warning restore CA2227
 
 		/// <summary>
 		/// List of all localization targets associated with this plugin
 		/// </summary>
-		public LocalizationTargetDescriptor[]? LocalizationTargets;
+		public LocalizationTargetDescriptor[]? LocalizationTargets { get; set; }
 
 		/// <summary>
 		/// The Verse path to the root of this plugin's content directory
 		/// </summary>
-		public string? VersePath;
+		public string? VersePath { get; set; }
 
 		/// <summary>
 		/// Origin/visibility of Verse code in this plugin's Content/Verse folder
 		/// </summary>
-		public VerseScope VerseScope = VerseScope.PublicUser;
+		public VerseScope VerseScope { get; set; } = VerseScope.PublicUser;
 
 		/// <summary>
 		/// The version of the Verse language that this plugin targets.
 		/// If no value is specified, the latest stable version is used.
 		/// </summary>
-		public uint? VerseVersion;
+		public uint? VerseVersion { get; set; }
 
 		/// <summary>
 		/// Whether to generate Verse source code definitions from assets contained in this plugin
 		/// </summary>
-		public bool? EnableVerseAssetReflection = false;
+		public bool? EnableVerseAssetReflection { get; set; } = false;
 
 		/// <summary>
 		/// Whether this plugin has SceneGraph enabled, which impacts the generated Verse Asset Digest.
 		/// </summary>
-		public bool? EnableSceneGraph = false;
+		public bool? EnableSceneGraph { get; set; } = false;
 
 		/// <summary>
 		/// Whether this plugin has SceneGraph Animation enabled, which impacts the generated Verse Asset Digest.
 		/// </summary>
-		public bool? EnableSceneGraphAnimation = false;
+		public bool? EnableSceneGraphAnimation { get; set; } = false;
 
 		/// <summary>
 		/// Whether to include asset redirectors in the generated Verse Asset Digest.
 		/// </summary>
-		public bool? EnableVerseAssetRedirectorReflection = false;
+		public bool? EnableVerseAssetRedirectorReflection { get; set; } = false;
 
 		/// <summary>
 		/// Default accessibility of Verse modules created by asset reflection.
 		/// </summary>
-		public VerseAssetAccessSpecifier DefaultVerseAssetAccessSpecifier = VerseAssetAccessSpecifier.Private;
+		public VerseAssetAccessSpecifier DefaultVerseAssetAccessSpecifier { get; set; } = VerseAssetAccessSpecifier.Private;
 
 		/// <summary>
 		/// Whether this plugin should be enabled by default for all projects
 		/// </summary>
-		public Nullable<bool> EnabledByDefault;
+		public Nullable<bool> EnabledByDefault { get; set; }
 
 		/// <summary>
 		/// Can this plugin contain content?
 		/// </summary>
-		public bool CanContainContent;
+		public bool CanContainContent { get; set; }
 
 		/// <summary>
 		/// Can this plugin contain Verse code (either in content directory or in any of its modules)?
 		/// </summary>
-		public bool CanContainVerse;
+		public bool CanContainVerse { get; set; }
 
 		/// <summary>
 		/// Marks the plugin as beta in the UI
 		/// </summary>
-		public bool IsBetaVersion;
+		public bool IsBetaVersion { get; set; }
 
 		/// <summary>
 		/// Marks the plugin as experimental in the UI
 		/// </summary>
-		public bool IsExperimentalVersion;
+		public bool IsExperimentalVersion { get; set; }
 
 		/// <summary>
 		/// Set for plugins which are installed
 		/// </summary>
-		public bool Installed;
+		public bool Installed { get; set; }
 
 		/// <summary>
 		/// For plugins that are under a platform folder (eg. /IOS/), determines whether compiling the plugin requires the build platform and/or SDK to be available
 		/// </summary>
-		public bool RequiresBuildPlatform;
+		public bool RequiresBuildPlatform { get; set; }
 
 		/// <summary>
 		/// When true, prevents other plugins from depending on this plugin
 		/// </summary>
-		public bool IsSealed;
+		public bool IsSealed { get; set; }
 
 		/// <summary>
 		/// When true, this plugin should not contain any code or modules.
 		/// </summary>
-		public bool NoCode;
+		public bool NoCode { get; set; }
 
 		/// <summary>
 		/// When true, link all plugin modules into one binary in modular builds.
 		/// Ignored in a platform extension, which only contributes SupportedTargetPlatforms and Modules to its parent.
 		/// </summary>
-		public bool MergeModules;
+		public bool MergeModules { get; set; }
 
 		/// <summary>
 		/// If true, the GameFeaturePlugin this is on should have no content other than the GameFeatureData asset.
 		/// </summary>
-		public bool NoGameFeatureContent;
+		public bool NoGameFeatureContent { get; set; }
 
 		/// <summary>
 		/// When true, this plugin's modules will not be loaded automatically nor will it's content be mounted automatically. It will load/mount when explicitly requested and LoadingPhases will be ignored
 		/// </summary>
-		public bool ExplicitlyLoaded;
+		public bool ExplicitlyLoaded { get; set; }
 
 		/// <summary>
 		/// Marks this plugin as a test plugin. Compiled by targets that set bEnableAllTestPlugins, except Program builds. Keeping its code out of Shipping is the plugin's own concern (module Type or a compile guard).
 		/// </summary>
-		public bool TestPlugin;
+		public bool TestPlugin { get; set; }
 
 		/// <summary>
 		/// When true, an empty SupportedTargetPlatforms is interpreted as 'no platforms' with the expectation that explicit platforms will be added in plugin platform extensions
 		/// </summary>
-		public bool HasExplicitPlatforms;
+		public bool HasExplicitPlatforms { get; set; }
 
 		/// <summary>
 		/// Set of pre-clean steps to execute, keyed by host platform name.
 		/// </summary>
-		public CustomBuildSteps? PreCleanSteps;
+		public CustomBuildSteps? PreCleanSteps { get; set; }
 
 		/// <summary>
 		/// Set of post-clean steps to execute, keyed by host platform name.
 		/// </summary>
-		public CustomBuildSteps? PostCleanSteps;
+		public CustomBuildSteps? PostCleanSteps { get; set; }
 
 		/// <summary>
 		/// Set of pre-build steps to execute, keyed by host platform name.
 		/// </summary>
-		public CustomBuildSteps? PreBuildSteps;
+		public CustomBuildSteps? PreBuildSteps { get; set; }
 
 		/// <summary>
 		/// Set of post-build steps to execute, keyed by host platform name.
 		/// </summary>
-		public CustomBuildSteps? PostBuildSteps;
+		public CustomBuildSteps? PostBuildSteps { get; set; }
 
+#pragma warning disable CA2227 // Collection properties should be read only - preserve user-facing API
 		/// <summary>
 		/// Additional plugins that this plugin depends on
 		/// </summary>
-		public List<PluginReferenceDescriptor>? Plugins;
+		public List<PluginReferenceDescriptor>? Plugins { get; set; }
+#pragma warning restore CA2227
 
 		/// <summary>
 		/// Plugins that this plugin should never depend on
 		/// </summary>
-		public string[]? DisallowedPlugins;
+		public string[]? DisallowedPlugins { get; set; }
 
 		/// <summary>
 		/// The JsonObject created from reading a .uplugin on disk or from parsing a json text
@@ -308,13 +314,14 @@ namespace UnrealBuildTool
 		{
 			_cachedJson = rawObject;
 			// Read the version
-			if (!rawObject.TryGetIntegerField("FileVersion", out FileVersion))
+			if (!rawObject.TryGetIntegerField("FileVersion", out int fileVersion))
 			{
-				if (!rawObject.TryGetIntegerField("PluginFileVersion", out FileVersion))
+				if (!rawObject.TryGetIntegerField("PluginFileVersion", out fileVersion))
 				{
 					throw new BuildException("Plugin descriptor does not contain a valid FileVersion entry");
 				}
 			}
+			FileVersion = fileVersion;
 
 			// Check it's not newer than the latest version we can parse
 			if (FileVersion > (int)PluginDescriptorVersion.Latest)
@@ -323,15 +330,27 @@ namespace UnrealBuildTool
 			}
 
 			// Read the other fields
-			rawObject.TryGetIntegerField("Version", out Version);
-			rawObject.TryGetStringField("VersionName", out VersionName);
-			rawObject.TryGetStringField("FriendlyName", out FriendlyName);
-			rawObject.TryGetStringField("Description", out Description);
-
-			if (!rawObject.TryGetStringField("Category", out Category))
+			if (rawObject.TryGetIntegerField("Version", out int version))
 			{
-				// Category used to be called CategoryPath in .uplugin files
-				rawObject.TryGetStringField("CategoryPath", out Category);
+				Version = version;
+			}
+			if (rawObject.TryGetStringField("VersionName", out string? versionName))
+			{
+				VersionName = versionName;
+			}
+			if (rawObject.TryGetStringField("FriendlyName", out string? friendlyName))
+			{
+				FriendlyName = friendlyName;
+			}
+			if (rawObject.TryGetStringField("Description", out string? description))
+			{
+				Description = description;
+			}
+
+			// Category used to be called CategoryPath in .uplugin files
+			if (rawObject.TryGetStringField("Category", out string? category) || rawObject.TryGetStringField("CategoryPath", out category))
+			{
+				Category = category;
 			}
 
 			// Due to a difference in command line parsing between Windows and Mac, we shipped a few Mac samples containing
@@ -341,15 +360,42 @@ namespace UnrealBuildTool
 				Category = Category.Substring(1, Category.Length - 2);
 			}
 
-			rawObject.TryGetStringField("CreatedBy", out CreatedBy);
-			rawObject.TryGetStringField("CreatedByURL", out CreatedByURL);
-			rawObject.TryGetStringField("DocsURL", out DocsURL);
-			rawObject.TryGetStringField("MarketplaceURL", out MarketplaceURL);
-			rawObject.TryGetStringField("SupportURL", out SupportURL);
-			rawObject.TryGetStringField("EngineVersion", out EngineVersion);
-			rawObject.TryGetStringField("DeprecatedEngineVersion", out DeprecatedEngineVersion);
-			rawObject.TryGetStringArrayField("SupportedPrograms", out SupportedPrograms);
-			rawObject.TryGetBoolField("bIsPluginExtension", out IsPluginExtension);
+			if (rawObject.TryGetStringField("CreatedBy", out string? createdBy))
+			{
+				CreatedBy = createdBy;
+			}
+			if (rawObject.TryGetStringField("CreatedByURL", out string? createdByURL))
+			{
+				CreatedByURL = createdByURL;
+			}
+			if (rawObject.TryGetStringField("DocsURL", out string? docsURL))
+			{
+				DocsURL = docsURL;
+			}
+			if (rawObject.TryGetStringField("MarketplaceURL", out string? marketplaceURL))
+			{
+				MarketplaceURL = marketplaceURL;
+			}
+			if (rawObject.TryGetStringField("SupportURL", out string? supportURL))
+			{
+				SupportURL = supportURL;
+			}
+			if (rawObject.TryGetStringField("EngineVersion", out string? engineVersion))
+			{
+				EngineVersion = engineVersion;
+			}
+			if (rawObject.TryGetStringField("DeprecatedEngineVersion", out string? deprecatedEngineVersion))
+			{
+				DeprecatedEngineVersion = deprecatedEngineVersion;
+			}
+			if (rawObject.TryGetStringArrayField("SupportedPrograms", out string[]? supportedPrograms))
+			{
+				SupportedPrograms = supportedPrograms;
+			}
+			if (rawObject.TryGetBoolField("bIsPluginExtension", out bool isPluginExtension))
+			{
+				IsPluginExtension = isPluginExtension;
+			}
 
 			string[]? supportedTargetPlatformNames;
 			if (rawObject.TryGetStringArrayField("SupportedTargetPlatforms", out supportedTargetPlatformNames))
@@ -381,7 +427,10 @@ namespace UnrealBuildTool
 				LocalizationTargets = Array.ConvertAll(localizationTargetsArray, x => LocalizationTargetDescriptor.FromJsonObject(x));
 			}
 
-			rawObject.TryGetStringField("VersePath", out VersePath);
+			if (rawObject.TryGetStringField("VersePath", out string? versePath))
+			{
+				VersePath = versePath;
+			}
 
 			VerseScope pluginVerseScope;
 			if (rawObject.TryGetEnumField<VerseScope>("VerseScope", out pluginVerseScope))
@@ -431,32 +480,82 @@ namespace UnrealBuildTool
 				EnabledByDefault = enabledByDefaultValue;
 			}
 
-			rawObject.TryGetBoolField("CanContainContent", out CanContainContent);
-			rawObject.TryGetBoolField("CanContainVerse", out CanContainVerse);
-			rawObject.TryGetBoolField("IsBetaVersion", out IsBetaVersion);
-			rawObject.TryGetBoolField("IsExperimentalVersion", out IsExperimentalVersion);
-			rawObject.TryGetBoolField("Installed", out Installed);
+			if (rawObject.TryGetBoolField("CanContainContent", out bool canContainContent))
+			{
+				CanContainContent = canContainContent;
+			}
+			if (rawObject.TryGetBoolField("CanContainVerse", out bool canContainVerse))
+			{
+				CanContainVerse = canContainVerse;
+			}
+			if (rawObject.TryGetBoolField("IsBetaVersion", out bool isBetaVersion))
+			{
+				IsBetaVersion = isBetaVersion;
+			}
+			if (rawObject.TryGetBoolField("IsExperimentalVersion", out bool isExperimentalVersion))
+			{
+				IsExperimentalVersion = isExperimentalVersion;
+			}
+			if (rawObject.TryGetBoolField("Installed", out bool installed))
+			{
+				Installed = installed;
+			}
 
 			bool canBeUsedWithUnrealHeaderTool;
 			if (rawObject.TryGetBoolField("CanBeUsedWithUnrealHeaderTool", out canBeUsedWithUnrealHeaderTool) && canBeUsedWithUnrealHeaderTool)
 			{
-				Array.Resize(ref SupportedPrograms, (SupportedPrograms == null) ? 1 : SupportedPrograms.Length + 1);
-				SupportedPrograms[^1] = "UnrealHeaderTool";
+				SupportedPrograms = [.. SupportedPrograms ?? [], "UnrealHeaderTool"];
 			}
 
-			rawObject.TryGetBoolField("RequiresBuildPlatform", out RequiresBuildPlatform);
-			rawObject.TryGetBoolField("Sealed", out IsSealed);
-			rawObject.TryGetBoolField("NoCode", out NoCode);
-			rawObject.TryGetBoolField("MergeModules", out MergeModules);
-			rawObject.TryGetBoolField("NoGameFeatureContent", out NoGameFeatureContent);
-			rawObject.TryGetBoolField("ExplicitlyLoaded", out ExplicitlyLoaded);
-			rawObject.TryGetBoolField("TestPlugin", out TestPlugin);
-			rawObject.TryGetBoolField("HasExplicitPlatforms", out HasExplicitPlatforms);
+			if (rawObject.TryGetBoolField("RequiresBuildPlatform", out bool requiresBuildPlatform))
+			{
+				RequiresBuildPlatform = requiresBuildPlatform;
+			}
+			if (rawObject.TryGetBoolField("Sealed", out bool isSealed))
+			{
+				IsSealed = isSealed;
+			}
+			if (rawObject.TryGetBoolField("NoCode", out bool noCode))
+			{
+				NoCode = noCode;
+			}
+			if (rawObject.TryGetBoolField("MergeModules", out bool mergeModules))
+			{
+				MergeModules = mergeModules;
+			}
+			if (rawObject.TryGetBoolField("NoGameFeatureContent", out bool noGameFeatureContent))
+			{
+				NoGameFeatureContent = noGameFeatureContent;
+			}
+			if (rawObject.TryGetBoolField("ExplicitlyLoaded", out bool explicitlyLoaded))
+			{
+				ExplicitlyLoaded = explicitlyLoaded;
+			}
+			if (rawObject.TryGetBoolField("TestPlugin", out bool testPlugin))
+			{
+				TestPlugin = testPlugin;
+			}
+			if (rawObject.TryGetBoolField("HasExplicitPlatforms", out bool hasExplicitPlatforms))
+			{
+				HasExplicitPlatforms = hasExplicitPlatforms;
+			}
 
-			CustomBuildSteps.TryRead(rawObject, "PreCleanSteps", out PreCleanSteps);
-			CustomBuildSteps.TryRead(rawObject, "PostCleanSteps", out PostCleanSteps);
-			CustomBuildSteps.TryRead(rawObject, "PreBuildSteps", out PreBuildSteps);
-			CustomBuildSteps.TryRead(rawObject, "PostBuildSteps", out PostBuildSteps);
+			if (CustomBuildSteps.TryRead(rawObject, "PreCleanSteps", out CustomBuildSteps? preCleanSteps))
+			{
+				PreCleanSteps = preCleanSteps;
+			}
+			if (CustomBuildSteps.TryRead(rawObject, "PostCleanSteps", out CustomBuildSteps? postCleanSteps))
+			{
+				PostCleanSteps = postCleanSteps;
+			}
+			if (CustomBuildSteps.TryRead(rawObject, "PreBuildSteps", out CustomBuildSteps? preBuildSteps))
+			{
+				PreBuildSteps = preBuildSteps;
+			}
+			if (CustomBuildSteps.TryRead(rawObject, "PostBuildSteps", out CustomBuildSteps? postBuildSteps))
+			{
+				PostBuildSteps = postBuildSteps;
+			}
 
 			JsonObject[]? pluginsArray;
 			if (rawObject.TryGetObjectArrayField("Plugins", out pluginsArray))
@@ -469,10 +568,10 @@ namespace UnrealBuildTool
 			{
 				DisallowedPlugins = Array.ConvertAll(disallowedPluginsArray, x => x.GetStringField("Name"));
 			}
-			else
+			else if (rawObject.TryGetStringArrayField("DisallowedPlugins", out string[]? disallowedPlugins))
 			{
 				// Backwards compatibility still check for a simple array.
-				rawObject.TryGetStringArrayField("DisallowedPlugins", out DisallowedPlugins);
+				DisallowedPlugins = disallowedPlugins;
 			}
 		}
 

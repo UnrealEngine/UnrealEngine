@@ -14,82 +14,84 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Name of the plugin
 		/// </summary>
-		public string Name;
+		public string Name { get; set; }
 
 		/// <summary>
 		/// Whether it should be enabled by default
 		/// </summary>
-		public bool Enabled;
+		public bool Enabled { get; set; }
 
 		/// <summary>
 		/// Whether this plugin is optional, and the game should silently ignore it not being present
 		/// </summary>
-		public bool Optional;
+		public bool Optional { get; set; }
 
 		/// <summary>
 		/// Whether this plugin should be activated, if it is a Game Feature Plugin
 		/// </summary>
-		public bool Activate;
+		public bool Activate { get; set; }
 
 		/// <summary>
 		/// Description of the plugin for users that do not have it installed.
 		/// </summary>
-		public string? Description;
+		public string? Description { get; set; }
 
+#pragma warning disable CA1056 // URI-like properties should not be strings - URL is not processed, so does not need to be modelled or validated
 		/// <summary>
 		/// URL for this plugin on the marketplace, if the user doesn't have it installed.
 		/// </summary>
-		public string? MarketplaceURL;
+		public string? MarketplaceURL { get; set; }
+#pragma warning restore CA1056
 
 		/// <summary>
 		/// If enabled, list of platforms for which the plugin should be enabled (or all platforms if blank).
 		/// </summary>
-		public string[]? PlatformAllowList;
+		public string[]? PlatformAllowList { get; set; }
 
 		/// <summary>
 		/// If enabled, list of platforms for which the plugin should be disabled.
 		/// </summary>
-		public string[]? PlatformDenyList;
+		public string[]? PlatformDenyList { get; set; }
 
 		/// <summary>
 		/// If enabled, list of target configurations for which the plugin should be enabled (or all target configurations if blank).
 		/// </summary>
-		public UnrealTargetConfiguration[]? TargetConfigurationAllowList;
+		public UnrealTargetConfiguration[]? TargetConfigurationAllowList { get; set; }
 
 		/// <summary>
 		/// If enabled, list of target configurations for which the plugin should be disabled.
 		/// </summary>
-		public UnrealTargetConfiguration[]? TargetConfigurationDenyList;
+		public UnrealTargetConfiguration[]? TargetConfigurationDenyList { get; set; }
 
 		/// <summary>
 		/// If enabled, list of targets for which the plugin should be enabled (or all targets if blank).
 		/// </summary>
-		public TargetType[]? TargetAllowList;
+		public TargetType[]? TargetAllowList { get; set; }
 
 		/// <summary>
 		/// If enabled, list of targets for which the plugin should be disabled.
 		/// </summary>
-		public TargetType[]? TargetDenyList;
+		public TargetType[]? TargetDenyList { get; set; }
 
 		/// <summary>
 		/// Overrides the loading phase in uplugin so that a plugin can be explicitly loaded for specified targets.
 		/// </summary>
-		public TargetType[]? TargetsToExplicitlyLoad;
+		public TargetType[]? TargetsToExplicitlyLoad { get; set; }
 
 		/// <summary>
 		/// The list of supported platforms for this plugin. This field is copied from the plugin descriptor, and supplements the user's allowed/denied platforms.
 		/// </summary>
-		public string[]? SupportedTargetPlatforms;
+		public string[]? SupportedTargetPlatforms { get; set; }
 
 		/// <summary>
 		/// When true, empty SupportedTargetPlatforms and PlatformAllowList are interpreted as 'no platforms' with the expectation that explicit platforms will be added in plugin platform extensions
 		/// </summary>
-		public bool HasExplicitPlatforms;
+		public bool HasExplicitPlatforms { get; set; }
 
 		/// <summary>
 		/// When set, specifies a specific version of the plugin that this references.
 		/// </summary>
-		public int? RequestedVersion;
+		public int? RequestedVersion { get; set; }
 
 		/// <summary>
 		/// Constructor
@@ -303,25 +305,52 @@ namespace UnrealBuildTool
 				pluginReferenceName = rawObject.GetStringField("Name");
 
 				PluginReferenceDescriptor descriptor = new(pluginReferenceName, null, rawObject.GetBoolField("Enabled"));
-				rawObject.TryGetBoolField("Optional", out descriptor.Optional);
-				rawObject.TryGetBoolField("Activate", out descriptor.Activate);
-				rawObject.TryGetStringField("Description", out descriptor.Description);
-				rawObject.TryGetStringField("MarketplaceURL", out descriptor.MarketplaceURL);
+				if (rawObject.TryGetBoolField("Optional", out bool optional))
+				{
+					descriptor.Optional = optional;
+				}
+				if (rawObject.TryGetBoolField("Activate", out bool activate))
+				{
+					descriptor.Activate = activate;
+				}
+				if (rawObject.TryGetStringField("Description", out string? description))
+				{
+					descriptor.Description = description;
+				}
+				if (rawObject.TryGetStringField("MarketplaceURL", out string? marketplaceURL))
+				{
+					descriptor.MarketplaceURL = marketplaceURL;
+				}
 
 				// Only parse platform information if enabled
 				if (descriptor.Enabled)
 				{
-					rawObject.TryGetStringArrayFieldWithDeprecatedFallback("PlatformAllowList", "WhitelistPlatforms", out descriptor.PlatformAllowList);
-					rawObject.TryGetStringArrayFieldWithDeprecatedFallback("PlatformDenyList", "BlacklistPlatforms", out descriptor.PlatformDenyList);
+					if (rawObject.TryGetStringArrayFieldWithDeprecatedFallback("PlatformAllowList", "WhitelistPlatforms", out string[]? platformAllowList))
+					{
+						descriptor.PlatformAllowList = platformAllowList;
+					}
+					if (rawObject.TryGetStringArrayFieldWithDeprecatedFallback("PlatformDenyList", "BlacklistPlatforms", out string[]? platformDenyList))
+					{
+						descriptor.PlatformDenyList = platformDenyList;
+					}
 
 					descriptor.TargetAllowList = rawObject.GetEnumArrayFieldWithDeprecatedFallback<TargetType>("TargetAllowList", "WhitelistTargets");
 					descriptor.TargetDenyList = rawObject.GetEnumArrayFieldWithDeprecatedFallback<TargetType>("TargetDenyList", "BlacklistTargets");
 					descriptor.TargetConfigurationAllowList = rawObject.GetEnumArrayFieldWithDeprecatedFallback<UnrealTargetConfiguration>("TargetConfigurationAllowList", "WhitelistTargetConfigurations");
 					descriptor.TargetConfigurationDenyList = rawObject.GetEnumArrayFieldWithDeprecatedFallback<UnrealTargetConfiguration>("TargetConfigurationDenyList", "BlacklistTargetConfigurations");
 
-					rawObject.TryGetEnumArrayField<TargetType>("TargetsToExplicitlyLoad", out descriptor.TargetsToExplicitlyLoad);
-					rawObject.TryGetStringArrayField("SupportedTargetPlatforms", out descriptor.SupportedTargetPlatforms);
-					rawObject.TryGetBoolField("HasExplicitPlatforms", out descriptor.HasExplicitPlatforms);
+					if (rawObject.TryGetEnumArrayField<TargetType>("TargetsToExplicitlyLoad", out TargetType[]? targetsToExplicitlyLoad))
+					{
+						descriptor.TargetsToExplicitlyLoad = targetsToExplicitlyLoad;
+					}
+					if (rawObject.TryGetStringArrayField("SupportedTargetPlatforms", out string[]? supportedTargetPlatforms))
+					{
+						descriptor.SupportedTargetPlatforms = supportedTargetPlatforms;
+					}
+					if (rawObject.TryGetBoolField("HasExplicitPlatforms", out bool hasExplicitPlatforms))
+					{
+						descriptor.HasExplicitPlatforms = hasExplicitPlatforms;
+					}
 
 					int requestedVersion = -1;
 					if (rawObject.TryGetIntegerField("Version", out requestedVersion))

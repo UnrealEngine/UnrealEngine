@@ -1076,7 +1076,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// The list of architecture names in this set, sorted by architecture name
 		/// </summary>
-		public readonly List<UnrealArch> Architectures;
+		public List<UnrealArch> Architectures { get; }
 
 		/// <summary>
 		/// Gets the Architecture in the normal case where there is a single Architecture in Architectures, or throw an Exception if not single
@@ -1269,12 +1269,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// 
 		/// </summary>
-		public readonly List<string> BuildProducts = [];
+		public List<string> BuildProducts { get; } = [];
 
 		/// <summary>
 		/// 
 		/// </summary>
-		public readonly List<string> DeployTargetFiles = [];
+		public List<string> DeployTargetFiles { get; } = [];
 
 		/// <summary>
 		/// 

@@ -260,7 +260,7 @@ namespace AutomationToolDriver
 
 		private static void ParseProfile(ref string[] CommandLine)
 		{
-			// find if there is a profile file to read
+			// Find if there is a profile file to read
 			string Profile = "";
 			List<string> Arguments = new List<string>();
 			for (int Index = 0; Index < CommandLine.Length; ++Index)

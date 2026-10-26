@@ -24,13 +24,13 @@ namespace UnrealBuildTool
 		}
 
 		/// The build configuration
-		public readonly UnrealTargetConfiguration Configuration;
+		public UnrealTargetConfiguration Configuration { get; }
 
 		/// The path to the executable - relative or absolute
-		public readonly string ExecutablePath;
+		public string ExecutablePath { get; }
 
 		/// The executable architecture (optional)
-		public readonly UnrealArch? Architecture;
+		public UnrealArch? Architecture { get; }
 	};
 
 	/// <summary>
@@ -59,34 +59,36 @@ namespace UnrealBuildTool
 		protected const int MaxResourceEntries = 200;
 
 		/// cached engine ini
-		protected ConfigHierarchy? EngineIni;
+		protected ConfigHierarchy? EngineIni { get; set; }
 
 		/// cached game ini
-		protected ConfigHierarchy? GameIni;
+		protected ConfigHierarchy? GameIni { get; set; }
 
 		/// AppX package resource generator
-		protected UEAppXResources? AppXResources;
+		protected UEAppXResources? AppXResources { get; set; }
 
 		/// the default culture to use
-		protected string? DefaultAppXCultureId;
+		protected string? DefaultAppXCultureId { get; set; }
 
+#pragma warning disable CA2227 // Collection properties should be read only - preserve user-facing API
 		/// lookup table for UE's CultureToStage StageId to AppX CultureId
-		protected Dictionary<string, string> UEStageIdToAppXCultureId = [];
+		protected Dictionary<string, string> UEStageIdToAppXCultureId { get; set; } = [];
+#pragma warning restore CA2227
 
 		/// the platform to generate the manifest for
-		protected UnrealTargetPlatform Platform;
+		protected UnrealTargetPlatform Platform { get; set; }
 
 		/// project file to use
-		protected FileReference? ProjectFile;
+		protected FileReference? ProjectFile { get; set; }
 
 		/// target name to use
-		protected string? TargetName;
+		protected string? TargetName { get; set; }
 
 		/// Logger for output
-		protected readonly ILogger Logger;
+		protected ILogger Logger { get; }
 
 		/// CustomConfig to use when reading the ini files
-		public string CustomConfig = "";
+		public string CustomConfig { get; set; } = "";
 
 		/// <summary>
 		/// Create a manifest generator for the given platform variant.
@@ -558,12 +560,13 @@ namespace UnrealBuildTool
 			}
 
 			// look up the default AppX culture
-			if (!UEStageIdToAppXCultureId.TryGetValue(defaultUECultureId, out DefaultAppXCultureId) || String.IsNullOrEmpty(DefaultAppXCultureId))
+			if (!UEStageIdToAppXCultureId.TryGetValue(defaultUECultureId, out string? defaultAppXCultureId) || String.IsNullOrEmpty(defaultAppXCultureId))
 			{
 				// use the default culture directly - no remapping required
-				DefaultAppXCultureId = defaultUECultureId;
-				UEStageIdToAppXCultureId[defaultUECultureId] = DefaultAppXCultureId;
+				defaultAppXCultureId = defaultUECultureId;
+				UEStageIdToAppXCultureId[defaultUECultureId] = defaultAppXCultureId;
 			}
+			DefaultAppXCultureId = defaultAppXCultureId;
 
 			// Create the manifest document
 			string? identityName = null;

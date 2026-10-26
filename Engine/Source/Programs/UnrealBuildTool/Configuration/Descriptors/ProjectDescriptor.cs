@@ -51,87 +51,89 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Descriptor version number.
 		/// </summary>
-		public int FileVersion;
+		public int FileVersion { get; set; }
 
 		/// <summary>
 		/// The engine to open this project with.
 		/// </summary>
-		public string? EngineAssociation;
+		public string? EngineAssociation { get; set; }
 
 		/// <summary>
 		/// Category to show under the project browser
 		/// </summary>
-		public string? Category;
+		public string? Category { get; set; }
 
 		/// <summary>
 		/// Description to show in the project browser
 		/// </summary>
-		public string? Description;
+		public string? Description { get; set; }
 
 		/// <summary>
 		/// List of all modules associated with this project
 		/// </summary>
-		public ModuleDescriptor[]? Modules;
+		public ModuleDescriptor[]? Modules { get; set; }
 
 		/// <summary>
 		/// List of plugins for this project (may be enabled/disabled)
 		/// </summary>
-		public PluginReferenceDescriptor[]? Plugins;
+		public PluginReferenceDescriptor[]? Plugins { get; set; }
 
+#pragma warning disable CA2227 // Collection properties should be read only - preserve user-facing API
 		/// <summary>
 		/// Array of additional root directories
 		/// </summary>
-		public List<DirectoryReference> AdditionalRootDirectories = [];
+		public List<DirectoryReference> AdditionalRootDirectories { get; set; } = [];
 
 		/// <summary>
 		/// List of additional plugin directories to scan for available plugins
 		/// </summary>
-		public List<DirectoryReference> AdditionalPluginDirectories = [];
+		public List<DirectoryReference> AdditionalPluginDirectories { get; set; } = [];
+#pragma warning restore CA2227
 
 		/// <summary>
 		/// Array of platforms that this project is targeting
 		/// </summary>
-		public string[]? TargetPlatforms;
+		public string[]? TargetPlatforms { get; set; }
 
 		/// <summary>
 		/// A hash that is used to determine if the project was forked from a sample
 		/// </summary>
-		public uint EpicSampleNameHash;
+		public uint EpicSampleNameHash { get; set; }
 
 		/// <summary>
 		/// Steps to execute before creating rules assemblies in this project
 		/// </summary>
-		public CustomBuildSteps? InitSteps;
+		public CustomBuildSteps? InitSteps { get; set; }
 
 		/// <summary>
 		/// Steps to execute before cleaning targets in this project
 		/// </summary>
-		public CustomBuildSteps? PreCleanSteps;
+		public CustomBuildSteps? PreCleanSteps { get; set; }
 
 		/// <summary>
 		/// Steps to execute after cleaning targets in this project
 		/// </summary>
-		public CustomBuildSteps? PostCleanSteps;
+		public CustomBuildSteps? PostCleanSteps { get; set; }
 
 		/// <summary>
 		/// Steps to execute before building targets in this project
 		/// </summary>
-		public CustomBuildSteps? PreBuildSteps;
+		public CustomBuildSteps? PreBuildSteps { get; set; }
 
 		/// <summary>
 		/// Steps to execute after building targets in this project
 		/// </summary>
-		public CustomBuildSteps? PostBuildSteps;
+		public CustomBuildSteps? PostBuildSteps { get; set; }
 
 		/// <summary>
 		/// Indicates if this project is an Enterprise project
 		/// </summary>
-		public bool IsEnterpriseProject;
+		public bool IsEnterpriseProject { get; set; }
 
 		/// <summary>
 		/// Indicates that enabled by default engine plugins should not be enabled unless explicitly enabled by the project or target files.
 		/// </summary>
-		public bool DisableEnginePluginsByDefault;
+		public bool DisableEnginePluginsByDefault { get; set; }
 
 		/// <summary>
 		/// Constructor.
@@ -152,13 +154,14 @@ namespace UnrealBuildTool
 		public ProjectDescriptor(JsonObject rawObject, DirectoryReference baseDir, FileReference jsonFilePath)
 		{
 			// Read the version
-			if (!rawObject.TryGetIntegerField("FileVersion", out FileVersion))
+			if (!rawObject.TryGetIntegerField("FileVersion", out int fileVersion))
 			{
-				if (!rawObject.TryGetIntegerField("ProjectFileVersion", out FileVersion))
+				if (!rawObject.TryGetIntegerField("ProjectFileVersion", out fileVersion))
 				{
 					throw new BuildException("Project does not contain a valid FileVersion entry");
 				}
 			}
+			FileVersion = fileVersion;
 
 			// Check it's not newer than the latest version we can parse
 			if (FileVersion > (int)PluginDescriptorVersion.Latest)
@@ -167,11 +170,26 @@ namespace UnrealBuildTool
 			}
 
 			// Read simple fields
-			rawObject.TryGetStringField("EngineAssociation", out EngineAssociation);
-			rawObject.TryGetStringField("Category", out Category);
-			rawObject.TryGetStringField("Description", out Description);
-			rawObject.TryGetBoolField("Enterprise", out IsEnterpriseProject);
-			rawObject.TryGetBoolField("DisableEnginePluginsByDefault", out DisableEnginePluginsByDefault);
+			if (rawObject.TryGetStringField("EngineAssociation", out string? engineAssociation))
+			{
+				EngineAssociation = engineAssociation;
+			}
+			if (rawObject.TryGetStringField("Category", out string? category))
+			{
+				Category = category;
+			}
+			if (rawObject.TryGetStringField("Description", out string? description))
+			{
+				Description = description;
+			}
+			if (rawObject.TryGetBoolField("Enterprise", out bool isEnterpriseProject))
+			{
+				IsEnterpriseProject = isEnterpriseProject;
+			}
+			if (rawObject.TryGetBoolField("DisableEnginePluginsByDefault", out bool disableEnginePluginsByDefault))
+			{
+				DisableEnginePluginsByDefault = disableEnginePluginsByDefault;
+			}
 
 			// Read the modules
 			JsonObject[]? modulesArray;
@@ -202,17 +220,38 @@ namespace UnrealBuildTool
 			}
 
 			// Read the target platforms
-			rawObject.TryGetStringArrayField("TargetPlatforms", out TargetPlatforms);
+			if (rawObject.TryGetStringArrayField("TargetPlatforms", out string[]? targetPlatforms))
+			{
+				TargetPlatforms = targetPlatforms;
+			}
 
 			// Get the sample name hash
-			rawObject.TryGetUnsignedIntegerField("EpicSampleNameHash", out EpicSampleNameHash);
+			if (rawObject.TryGetUnsignedIntegerField("EpicSampleNameHash", out uint epicSampleNameHash))
+			{
+				EpicSampleNameHash = epicSampleNameHash;
+			}
 
 			// Read the init, pre/post-clean and pre/post-build steps
-			CustomBuildSteps.TryRead(rawObject, "InitSteps", out InitSteps);
-			CustomBuildSteps.TryRead(rawObject, "PreCleanSteps", out PreCleanSteps);
-			CustomBuildSteps.TryRead(rawObject, "PostCleanSteps", out PostCleanSteps);
-			CustomBuildSteps.TryRead(rawObject, "PreBuildSteps", out PreBuildSteps);
-			CustomBuildSteps.TryRead(rawObject, "PostBuildSteps", out PostBuildSteps);
+			if (CustomBuildSteps.TryRead(rawObject, "InitSteps", out CustomBuildSteps? initSteps))
+			{
+				InitSteps = initSteps;
+			}
+			if (CustomBuildSteps.TryRead(rawObject, "PreCleanSteps", out CustomBuildSteps? preCleanSteps))
+			{
+				PreCleanSteps = preCleanSteps;
+			}
+			if (CustomBuildSteps.TryRead(rawObject, "PostCleanSteps", out CustomBuildSteps? postCleanSteps))
+			{
+				PostCleanSteps = postCleanSteps;
+			}
+			if (CustomBuildSteps.TryRead(rawObject, "PreBuildSteps", out CustomBuildSteps? preBuildSteps))
+			{
+				PreBuildSteps = preBuildSteps;
+			}
+			if (CustomBuildSteps.TryRead(rawObject, "PostBuildSteps", out CustomBuildSteps? postBuildSteps))
+			{
+				PostBuildSteps = postBuildSteps;
+			}
 		}
 
 		/// <summary>

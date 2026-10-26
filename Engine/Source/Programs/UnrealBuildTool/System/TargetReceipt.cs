@@ -59,12 +59,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Path to the file.
 		/// </summary>
-		public FileReference Path;
+		public FileReference Path { get; set; }
 
 		/// <summary>
 		/// Type of the build product.
 		/// </summary>
-		public BuildProductType Type;
+		public BuildProductType Type { get; set; }
 
 		/// <summary>
 		/// Private constructor, for serialization.
@@ -141,12 +141,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// The file that should be staged. Should use $(EngineDir) and $(ProjectDir) variables as a root, so that the target can be relocated to different machines.
 		/// </summary>
-		public FileReference Path;
+		public FileReference Path { get; set; }
 
 		/// <summary>
 		/// How to stage this file.
 		/// </summary>
-		public StagedFileType Type;
+		public StagedFileType Type { get; set; }
 
 		/// <summary>
 		/// Private constructor, for serialization.
@@ -230,13 +230,13 @@ namespace UnrealBuildTool
 		/// Property name
 		/// </summary>
 		[XmlAttribute]
-		public string Name;
+		public string Name { get; set; }
 
 		/// <summary>
 		/// Value of the property
 		/// </summary>
 		[XmlAttribute]
-		public string Value;
+		public string Value { get; set; }
 
 		/// <summary>
 		/// Construct a property with the given name and value
@@ -259,102 +259,104 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Path to the project file for this target
 		/// </summary>
-		public FileReference? ProjectFile;
+		public FileReference? ProjectFile { get; set; }
 
 		/// <summary>
 		/// The project directory
 		/// </summary>
-		public DirectoryReference? ProjectDir;
+		public DirectoryReference? ProjectDir { get; set; }
 
 		/// <summary>
 		/// The name of this target
 		/// </summary>
-		public required string TargetName;
+		public required string TargetName { get; set; }
 
 		/// <summary>
 		/// The build settings version used for this target.
 		/// </summary>
-		public BuildSettingsVersion BuildSettingsVersion;
+		public BuildSettingsVersion BuildSettingsVersion { get; set; }
 
 		/// <summary>
 		/// The build environment used for this target.
 		/// </summary>
-		public TargetBuildEnvironment TargetBuildEnvironment;
+		public TargetBuildEnvironment TargetBuildEnvironment { get; set; }
 
 		/// <summary>
 		/// Which platform the target is compiled for
 		/// </summary>
-		public UnrealTargetPlatform Platform;
+		public UnrealTargetPlatform Platform { get; set; }
 
 		/// <summary>
 		/// Which platform the target is compiled for
 		/// </summary>
-		public required UnrealArchitectures Architectures;
+		public required UnrealArchitectures Architectures { get; set; }
 
 		/// <summary>
 		/// Which configuration this target is compiled in
 		/// </summary>
-		public UnrealTargetConfiguration Configuration;
+		public UnrealTargetConfiguration Configuration { get; set; }
 
 		/// <summary>
 		/// The type of the target
 		/// </summary>
-		public TargetType TargetType;
+		public TargetType TargetType { get; set; }
 
 		/// <summary>
 		/// Whether it's a low level tests target
 		/// </summary>
-		public bool IsTestTarget;
+		public bool IsTestTarget { get; set; }
 
 		/// <summary>
 		/// Compiler used to build this target. Null on non-Microsoft platforms, or for receipts written before this field existed.
 		/// </summary>
-		public WindowsCompiler? Compiler;
+		public WindowsCompiler? Compiler { get; set; }
 
 		/// <summary>
 		/// Version of the compiler used to build this target. Null on non-Microsoft platforms, or for receipts written before this field existed.
 		/// </summary>
-		public VersionNumber? CompilerVersion;
+		public VersionNumber? CompilerVersion { get; set; }
 
 		/// <summary>
 		/// Version information for this target.
 		/// </summary>
-		public required BuildVersion Version;
+		public required BuildVersion Version { get; set; }
 
 		/// <summary>
 		/// The exectuable to launch for this target
 		/// </summary>
-		public FileReference? Launch;
+		public FileReference? Launch { get; set; }
 
 		/// <summary>
 		/// The console subsystem/commmandlet exectuable to launch for this target
 		/// </summary>
-		public FileReference? LaunchCmd;
+		public FileReference? LaunchCmd { get; set; }
 
+#pragma warning disable CA2227 // Collection properties should be read only - preserve user-facing API
 		/// <summary>
 		/// The build products which are part of this target
 		/// </summary>
-		public List<BuildProduct> BuildProducts = [];
+		public List<BuildProduct> BuildProducts { get; set; } = [];
 
 		/// <summary>
 		/// All the runtime dependencies that this target relies on
 		/// </summary>
-		public RuntimeDependencyList RuntimeDependencies = [];
+		public RuntimeDependencyList RuntimeDependencies { get; set; } = [];
 
 		/// <summary>
 		/// All plugins that were either enabled or disabled via the target rules.
 		/// </summary>
-		public Dictionary<string, bool> PluginNameToEnabledState = [];
+		public Dictionary<string, bool> PluginNameToEnabledState { get; set; } = [];
 
 		/// <summary>
 		/// All plugins that were built via the target rules.
 		/// </summary>
-		public List<string> BuildPlugins = [];
+		public List<string> BuildPlugins { get; set; } = [];
 
 		/// <summary>
 		/// Additional build properties passed through from the module rules
 		/// </summary>
-		public List<ReceiptProperty> AdditionalProperties = [];
+		public List<ReceiptProperty> AdditionalProperties { get; set; } = [];
+#pragma warning restore CA2227
 
 		/// <summary>
 		/// Constructor

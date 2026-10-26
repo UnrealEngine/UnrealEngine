@@ -47,7 +47,7 @@ namespace UnrealBuildTool.GDK
 		public string PackageFamilyName => Identity + "_" + PublisherId;
 
 		/// only valid if we are created from a MicrosoftGame.config
-		public readonly Dictionary<string, string>? IdToExecuatable;
+		public Dictionary<string, string>? IdToExecuatable { get; }
 
 		/// only valid if we are created from a MicrosoftGame.config or via ParseAppList
 		public List<string>? AUMIDs => _internalAUMIDs;

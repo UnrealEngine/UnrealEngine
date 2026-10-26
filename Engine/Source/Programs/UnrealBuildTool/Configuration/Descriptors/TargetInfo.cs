@@ -12,32 +12,32 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Name of the target
 		/// </summary>
-		public readonly string Name;
+		public string Name { get; }
 
 		/// <summary>
 		/// The platform that the target is being built for
 		/// </summary>
-		public readonly UnrealTargetPlatform Platform;
+		public UnrealTargetPlatform Platform { get; }
 
 		/// <summary>
 		/// The configuration being built
 		/// </summary>
-		public readonly UnrealTargetConfiguration Configuration;
+		public UnrealTargetConfiguration Configuration { get; }
 
 		/// <summary>
 		/// Architecture that the target is being built for
 		/// </summary>
-		public readonly UnrealArchitectures Architectures;
+		public UnrealArchitectures Architectures { get; }
 
 		/// <summary>
 		/// Intermediate environment. Determines if the intermediates end up in a different folder than normal.
 		/// </summary>
-		public UnrealIntermediateEnvironment IntermediateEnvironment;
+		public UnrealIntermediateEnvironment IntermediateEnvironment { get; set; }
 
 		/// <summary>
 		/// The project containing the target
 		/// </summary>
-		public readonly FileReference? ProjectFile;
+		public FileReference? ProjectFile { get; }
 
 		/// <summary>
 		/// The current build version
@@ -49,7 +49,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Additional command line arguments for this target
 		/// </summary>
-		public CommandLineArguments? Arguments;
+		public CommandLineArguments? Arguments { get; set; }
 
 		/// <summary>
 		/// Constructs a TargetInfo for passing to the TargetRules constructor.
@@ -93,17 +93,18 @@ namespace UnrealBuildTool
 			ProjectFile = reader.ReadFileReferenceOrNull();
 			string[]? argumentStrs = reader.ReadArray(() => reader.ReadString()!);
 
-			if (!UnrealTargetConfiguration.TryParse(configurationStr, out Configuration))
+			if (!UnrealTargetConfiguration.TryParse(configurationStr, out UnrealTargetConfiguration configuration))
 			{
 				throw new BuildException(String.Format("The configration name {0} is not a valid configration name. Valid names are ({1})", Name,
 					String.Join(",", Enum.GetValues(typeof(UnrealTargetConfiguration)).Cast<UnrealTargetConfiguration>().Select(x => x.ToString()))));
 			}
+			Configuration = configuration;
 
 			string? intermediateEnvironmentStr = reader.ReadString();
-			if (intermediateEnvironmentStr != null)
+			// @TODO Should this log or throw on failure?
+			if (intermediateEnvironmentStr != null && UnrealIntermediateEnvironment.TryParse(intermediateEnvironmentStr, out UnrealIntermediateEnvironment intermediateEnvironment))
 			{
-				// @TODO Should this log or throw on failure?
-				_ = UnrealIntermediateEnvironment.TryParse(intermediateEnvironmentStr, out IntermediateEnvironment);
+				IntermediateEnvironment = intermediateEnvironment;
 			}
 
 			Arguments = argumentStrs == null ? null : new CommandLineArguments(argumentStrs);

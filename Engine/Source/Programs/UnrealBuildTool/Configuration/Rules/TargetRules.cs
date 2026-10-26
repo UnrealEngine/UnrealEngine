@@ -545,7 +545,9 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Internal name->value property lookup
 		/// </summary>
+#pragma warning disable CA1051 // @TODO Make this private protected, which breaks any subclass outside UnrealBuildTool that uses it
 		protected Dictionary<string, string?> _properties = [];
+#pragma warning restore CA1051
 	}
 
 	/// <summary>
@@ -687,7 +689,7 @@ namespace UnrealBuildTool
 		/// Override IncludeTestsFolder value.
 		/// </summary>
 		[CommandLine("-WithTestsFolder")]
-		protected bool bForceIncludeTestsFolder = false;
+		protected bool bForceIncludeTestsFolder { get; set; } = false;
 
 		/// <summary>
 		/// File containing the general type for this target (not including platform/group)
@@ -1348,7 +1350,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// variable backing bCompileAgainstEngine
 		/// </summary>
-		protected bool bCompileAgainstEnginePrivate = true;
+		protected bool bCompileAgainstEnginePrivate { get; set; } = true;
 
 		/// <summary>
 		/// Enabled for all builds that include the CoreUObject project.  Disabled only when building standalone apps that only link with Core.

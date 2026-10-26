@@ -169,40 +169,40 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// The cached project file location
 		/// </summary>
-		public readonly FileReference? ProjectFile;
+		public FileReference? ProjectFile { get; }
 
 		/// <summary>
 		/// Whether to build the iOS project as a framework.
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bBuildAsFramework")]
 		[CommandLine("-build-as-framework")]
-		public readonly bool BuildAsFramework = false;
+		public bool BuildAsFramework { get; private set; } = false;
 
 		/// <summary>
 		/// Whether to generate a native Xcode project as a wrapper for the framework.
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bGenerateFrameworkWrapperProject")]
-		public readonly bool GenerateFrameworkWrapperProject = false;
+		public bool GenerateFrameworkWrapperProject { get; private set; } = false;
 
 		/// <summary>
 		/// Whether to generate a dSYM file or not.
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bGeneratedSYMFile")]
 		[CommandLine("-generatedsymfile")]
-		public readonly bool GenerateDsymFile = false;
+		public bool GenerateDsymFile { get; private set; } = false;
 
 		/// <summary>
 		/// Whether to generate a dSYM bundle (as opposed to single file dSYM)
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bGeneratedSYMBundle")]
 		[CommandLine("-generatedsymbundle")]
-		public readonly bool GenerateDsymBundle = false;
+		public bool GenerateDsymBundle { get; private set; } = false;
 
 		/// <summary>
 		/// Whether to generate a dSYM file or not.
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bGenerateCrashReportSymbols")]
-		public readonly bool GenerateCrashReportSymbols = false;
+		public bool GenerateCrashReportSymbols { get; private set; } = false;
 
 		/// <summary>
 		/// The minimum supported version
@@ -226,103 +226,103 @@ namespace UnrealBuildTool
 		/// additional linker flags for shipping
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/IOSRuntimeSettings.IOSRuntimeSettings", "AdditionalShippingLinkerFlags")]
-		public readonly string AdditionalShippingLinkerFlags = "";
+		public string AdditionalShippingLinkerFlags { get; private set; } = "";
 
 		/// <summary>
 		/// additional linker flags for non-shipping
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/IOSRuntimeSettings.IOSRuntimeSettings", "AdditionalLinkerFlags")]
-		public readonly string AdditionalLinkerFlags = "";
+		public string AdditionalLinkerFlags { get; private set; } = "";
 
 		/// <summary>
 		/// mobile provision to use for code signing
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/IOSRuntimeSettings.IOSRuntimeSettings", "MobileProvision")]
-		public readonly string MobileProvision = "";
+		public string MobileProvision { get; private set; } = "";
 
 		/// <summary>
 		/// signing certificate to use for code signing
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/IOSRuntimeSettings.IOSRuntimeSettings", "SigningCertificate")]
-		public readonly string SigningCertificate = "";
+		public string SigningCertificate { get; private set; } = "";
 
 		/// <summary>
 		/// true if notifications are enabled
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bEnableStoreKitSupport")]
-		public readonly bool EnableStoreKitSupport = true;
+		public bool EnableStoreKitSupport { get; private set; } = true;
 
 		/// <summary>
 		/// true if notifications are enabled
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bEnableRemoteNotificationsSupport")]
-		public readonly bool NotificationsEnabled = false;
+		public bool NotificationsEnabled { get; private set; } = false;
 
 		/// <summary>
 		/// true if notifications are enabled
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bEnableBackgroundFetch")]
-		public readonly bool BackgroundFetchEnabled = false;
+		public bool BackgroundFetchEnabled { get; private set; } = false;
 
 		/// <summary>
 		/// true if iTunes file sharing support is enabled
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsITunesFileSharing")]
-		public readonly bool FileSharingEnabled = false;
+		public bool FileSharingEnabled { get; private set; } = false;
 
 		/// <summary>
 		/// true if the iOS app should adopt the UIScene-based lifecycle (TN3187). Compile-time only.
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bUseSceneBasedLifecycle")]
-		public readonly bool UseSceneBasedLifecycle = false;
+		public bool UseSceneBasedLifecycle { get; private set; } = false;
 
 		/// <summary>
 		/// The bundle identifier
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/IOSRuntimeSettings.IOSRuntimeSettings", "BundleIdentifier")]
-		public readonly string BundleIdentifier = "";
+		public string BundleIdentifier { get; private set; } = "";
 
 		/// <summary>
 		/// true if using Xcode managed provisioning, else false
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bAutomaticSigning")]
-		public readonly bool AutomaticSigning = false;
+		public bool AutomaticSigning { get; private set; } = false;
 
 		/// <summary>
 		/// The IOS Team ID
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/IOSRuntimeSettings.IOSRuntimeSettings", "IOSTeamID")]
-		public readonly string TeamID = "";
+		public string TeamID { get; private set; } = "";
 
 		/// <summary>
 		/// true to change FORCEINLINE to a regular INLINE.
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bDisableForceInline")]
-		public readonly bool DisableForceInline = false;
+		public bool DisableForceInline { get; private set; } = false;
 
 		/// <summary>
 		/// true if IDFA are enabled
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bEnableAdvertisingIdentifier")]
-		public readonly bool EnableAdvertisingIdentifier = false;
+		public bool EnableAdvertisingIdentifier { get; private set; } = false;
 
 		/// <summary>
 		/// true when building for distribution
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Game, "/Script/UnrealEd.ProjectPackagingSettings", "ForDistribution")]
-		public readonly bool ForDistribution = false;
+		public bool ForDistribution { get; private set; } = false;
 
 		/// <summary>
 		/// override for the app's display name if different from the project name
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Game, "/Script/UnrealEd.ProjectPackagingSettings", "BundleName")]
-		public readonly string BundleName = "";
+		public string BundleName { get; private set; } = "";
 
 		/// <summary>
 		/// longer display name than BundleName if needed
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Game, "/Script/UnrealEd.ProjectPackagingSettings", "BundleDisplayName")]
-		public readonly string BundleDisplayName = "";
+		public string BundleDisplayName { get; private set; } = "";
 
 		/// <summary>
 		/// Which version of the iOS to allow at run time
@@ -362,7 +362,7 @@ namespace UnrealBuildTool
 		/// Enables iOS 16 dynamic linker workaround
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bEnableIOS16DynLinkerBugWAR")]
-		public readonly bool EnableIOS16DynLinkerBugWAR = false;
+		public bool EnableIOS16DynLinkerBugWAR { get; private set; } = false;
 
 		/// <summary>
 		/// which devices the game is allowed to run on

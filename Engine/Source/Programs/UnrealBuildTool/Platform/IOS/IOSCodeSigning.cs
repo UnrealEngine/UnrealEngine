@@ -609,67 +609,69 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Tag
 		/// </summary>
-		public object? Tag;
+		public object? Tag { get; set; }
 
 		/// <summary>
 		/// ApplicationIdentifierPrefix
 		/// </summary>
-		public string ApplicationIdentifierPrefix = "";
+		public string ApplicationIdentifierPrefix { get; set; } = "";
 
 		/// <summary>
 		/// ApplicationIdentifier
 		/// </summary>
-		public string ApplicationIdentifier = "";
+		public string ApplicationIdentifier { get; set; } = "";
 
+#pragma warning disable CA2227 // Collection properties should be read only - preserve user-facing API
 		/// <summary>
 		/// DeveloperCertificates
 		/// </summary>
-		public List<X509Certificate2> DeveloperCertificates = [];
+		public List<X509Certificate2> DeveloperCertificates { get; set; } = [];
 
 		/// <summary>
 		/// ProvisionedDeviceIDs
 		/// </summary>
-		public List<string>? ProvisionedDeviceIDs;
+		public List<string>? ProvisionedDeviceIDs { get; set; }
+#pragma warning restore CA2227
 
 		/// <summary>
 		/// ProvisionName
 		/// </summary>
-		public string? ProvisionName;
+		public string? ProvisionName { get; set; }
 
 		/// <summary>
 		/// Whether the provision's entitlements allow debugging (get-task-allow)
 		/// </summary>
-		public bool Debug;
+		public bool Debug { get; set; }
 
 		/// <summary>
 		/// Data
 		/// </summary>
-		public PListHelper? Data;
+		public PListHelper? Data { get; set; }
 
 		/// <summary>
 		/// CreationDate
 		/// </summary>
-		public DateTime CreationDate;
+		public DateTime CreationDate { get; set; }
 
 		/// <summary>
 		/// ExpirationDate
 		/// </summary>
-		public DateTime ExpirationDate;
+		public DateTime ExpirationDate { get; set; }
 
 		/// <summary>
 		/// FileName
 		/// </summary>
-		public string? FileName;
+		public string? FileName { get; set; }
 
 		/// <summary>
 		/// UUID
 		/// </summary>
-		public string? UUID;
+		public string? UUID { get; set; }
 
 		/// <summary>
 		/// The Platform
 		/// </summary>
-		public string? Platform;
+		public string? Platform { get; set; }
 
 		/// <summary>
 		/// Cache the mobile provisions
@@ -1191,10 +1193,7 @@ namespace UnrealBuildTool
 			}
 
 			// Key: Name, String
-			if (!Data.GetString("Name", out ProvisionName))
-			{
-				ProvisionName = "(unknown)";
-			}
+			ProvisionName = Data.GetString("Name", out string provisionName) ? provisionName : "(unknown)";
 
 			// Key: ProvisionedDevices, Array<String>
 			ProvisionedDeviceIDs = Data.GetArray("ProvisionedDevices", "string");
@@ -1208,11 +1207,8 @@ namespace UnrealBuildTool
 
 			// Modify the application-identifier to be fully qualified if needed
 #pragma warning disable CS8602
-			if (!xcentPlist.GetString("application-identifier", out ApplicationIdentifier))
+			ApplicationIdentifier = xcentPlist.GetString("application-identifier", out string applicationIdentifier) ? applicationIdentifier : "(unknown)";
 #pragma warning restore CS8602
-			{
-				ApplicationIdentifier = "(unknown)";
-			}
 
 			// check for get-task-allow
 			if (xcentPlist != null)
@@ -1220,10 +1216,7 @@ namespace UnrealBuildTool
 				Debug = xcentPlist.GetBool("get-task-allow");
 			}
 
-			if (!Data.GetString("UUID", out UUID))
-			{
-				UUID = "(unkown)";
-			}
+			UUID = Data.GetString("UUID", out string uuid) ? uuid : "(unkown)";
 
 			List<string> platforms = Data.GetArray("Platform", "string");
 			if (platforms.Contains("iOS"))

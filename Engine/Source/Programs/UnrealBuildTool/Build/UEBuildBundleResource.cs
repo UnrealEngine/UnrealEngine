@@ -21,16 +21,16 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// 
 		/// </summary>
-		public string? ResourcePath = null;
+		public string? ResourcePath { get; set; } = null;
 
 		/// <summary>
 		/// 
 		/// </summary>
-		public string? BundleContentsSubdir = null;
+		public string? BundleContentsSubdir { get; set; } = null;
 
 		/// <summary>
 		/// 
 		/// </summary>
-		public bool ShouldLog = true;
+		public bool ShouldLog { get; set; } = true;
 	}
 }

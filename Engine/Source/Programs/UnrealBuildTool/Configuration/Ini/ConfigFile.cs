@@ -41,17 +41,17 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// The action to take when merging this key/value pair with an existing value
 		/// </summary>
-		public ConfigLineAction Action;
+		public ConfigLineAction Action { get; set; }
 
 		/// <summary>
 		/// Name of the key to modify
 		/// </summary>
-		public string Key;
+		public string Key { get; set; }
 
 		/// <summary>
 		/// Value to assign to the key
 		/// </summary>
-		public string Value;
+		public string Value { get; set; }
 
 		/// <summary>
 		/// Whether to preserve enclosing quotations around <see cref="Value"/>
@@ -102,12 +102,14 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Name of the section
 		/// </summary>
-		public string Name;
+		public string Name { get; set; }
 
+#pragma warning disable CA2227 // Collection properties should be read only - preserve user-facing API
 		/// <summary>
 		/// Lines which appeared in the config section
 		/// </summary>
-		public List<ConfigLine> Lines = [];
+		public List<ConfigLine> Lines { get; set; } = [];
+#pragma warning restore CA2227
 
 		/// <summary>
 		/// Construct an empty config section with the given name

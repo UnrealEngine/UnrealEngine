@@ -19,12 +19,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Name for Xcode plaform directory under Toolchains
 		/// </summary>
-		public string PlatformDirName;
+		public string PlatformDirName { get; set; }
 
 		/// <summary>
 		/// Name for Xcode simulator platform directory under Toolchains
 		/// </summary>
-		public string SimulatorPlatformDirName = "";
+		public string SimulatorPlatformDirName { get; set; } = "";
 
 		/// <summary>
 		/// A portion of the target "tuple"
@@ -44,22 +44,22 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// The version of the SDK being used to build with
 		/// </summary>
-		public string SDKVersion;
+		public string SDKVersion { get; set; }
 
 		/// <summary>
 		/// The version of the iOS SDK to target at build time.
 		/// </summary>
-		public string MinTargetVersion;
+		public string MinTargetVersion { get; set; }
 
 		/// <summary>
 		/// The build version in a floating point value for easy comparison
 		/// </summary>
-		public readonly float SDKVersionFloat;
+		public float SDKVersionFloat { get; }
 
 		/// <summary>
 		/// The target version in a floating point value for easy comparison
 		/// </summary>
-		public readonly float MinTargetVersionFloat;
+		public float MinTargetVersionFloat { get; }
 
 		/// <summary>
 		/// For platforms that need a different min version for editor vs game, this can be overridden

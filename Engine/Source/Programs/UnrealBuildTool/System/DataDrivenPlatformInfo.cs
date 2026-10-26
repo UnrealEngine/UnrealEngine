@@ -19,47 +19,47 @@ namespace UnrealBuildTool
 			/// <summary>
 			/// Is the platform a confidential ("console-style") platform
 			/// </summary>
-			public bool IsConfidential = false;
+			public bool IsConfidential { get; set; } = false;
 
 			/// <summary>
 			/// Is the platform enabled on this host platform
 			/// </summary>
-			public bool IsEnabled = false;
+			public bool IsEnabled { get; set; } = false;
 
 			/// <summary>
 			/// If true, this platform can stage the crashreporter
 			/// </summary>
-			public bool CanUseCrashReporter = false;
+			public bool CanUseCrashReporter { get; set; } = false;
 
 			/// <summary>
 			/// Additional restricted folders for this platform.
 			/// </summary>
-			public string[]? AdditionalRestrictedFolders = null;
+			public string[]? AdditionalRestrictedFolders { get; set; } = null;
 
 			/// <summary>
 			/// the compression format that this platform wants; overrides game unless bForceUseProjectCompressionFormat
 			/// </summary>
-			public string? HardwareCompressionFormat = null;
+			public string? HardwareCompressionFormat { get; set; } = null;
 
 			/// <summary>
 			/// The ICU data directory name this platform ships (e.g. "icudt64l", "icudt78l"). Null if unset.
 			/// </summary>
-			public string? ICUDataVersion = null;
+			public string? ICUDataVersion { get; set; } = null;
 
 			/// <summary>
 			/// The online account can't be set from the command line
 			/// </summary>
-			public bool NoAccountOverride = false;
+			public bool NoAccountOverride { get; set; } = false;
 
 			/// <summary>
 			/// Entire ini parent chain, ending with this platform
 			/// </summary>
-			public string[]? IniParentChain = null;
+			public string[]? IniParentChain { get; set; } = null;
 
 			/// <summary>
 			/// The raw DataDrivenPlatformInfo.ini file
 			/// </summary>
-			public ConfigFile? PlatformConfig = null;
+			public ConfigFile? PlatformConfig { get; set; } = null;
 		}
 #pragma warning restore CA1034
 
@@ -123,36 +123,33 @@ namespace UnrealBuildTool
 								string? temp;
 								if (parsedSection.TryGetValue("bIsConfidential", out temp))
 								{
-									_ = ConfigHierarchy.TryParse(temp, out newInfo.IsConfidential);
+									_ = ConfigHierarchy.TryParse(temp, out bool isConfidential);
+									newInfo.IsConfidential = isConfidential;
 								}
 								// unspecified means true for this property
 								newInfo.CanUseCrashReporter = true;
 								if (parsedSection.TryGetValue("bCanUseCrashReporter", out temp))
 								{
-									_ = ConfigHierarchy.TryParse(temp, out newInfo.CanUseCrashReporter);
+									_ = ConfigHierarchy.TryParse(temp, out bool canUseCrashReporter);
+									newInfo.CanUseCrashReporter = canUseCrashReporter;
 								}
 
 								string hostKey = ConfigHierarchy.GetIniPlatformName(BuildHostPlatform.Current.Platform) + ":bIsEnabled";
 								string normalKey = "bIsEnabled";
 								if (parsedSection.TryGetValue(hostKey, out temp) == true || parsedSection.TryGetValue(normalKey, out temp) == true)
 								{
-									_ =ConfigHierarchy.TryParse(temp, out newInfo.IsEnabled);
+									_ = ConfigHierarchy.TryParse(temp, out bool isEnabled);
+									newInfo.IsEnabled = isEnabled;
 								}
 
-								if (parsedSection.TryGetValue("HardwareCompressionFormat", out newInfo.HardwareCompressionFormat) == false)
-								{
-									newInfo.HardwareCompressionFormat = null;
-								}
-
-								if (parsedSection.TryGetValue("ICUDataVersion", out newInfo.ICUDataVersion) == false)
-								{
-									newInfo.ICUDataVersion = null;
-								}
+								newInfo.HardwareCompressionFormat = parsedSection.TryGetValue("HardwareCompressionFormat", out string? hardwareCompressionFormat) ? hardwareCompressionFormat : null;
+								newInfo.ICUDataVersion = parsedSection.TryGetValue("ICUDataVersion", out string? icuDataVersion) ? icuDataVersion : null;
 
 								newInfo.NoAccountOverride = false;
 								if (parsedSection.TryGetValue("bNoAccountOverride", out temp))
 								{
-									_ = ConfigHierarchy.TryParse(temp, out newInfo.NoAccountOverride);
+									_ = ConfigHierarchy.TryParse(temp, out bool noAccountOverride);
+									newInfo.NoAccountOverride = noAccountOverride;
 								}
 
 								// get a list of additional restricted folders

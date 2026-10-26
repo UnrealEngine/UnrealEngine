@@ -15,7 +15,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Helper for info plist
 		/// </summary>
-		public XmlDocument Doc;
+		public XmlDocument Doc { get; set; }
 
 		bool _readOnly = false;
 

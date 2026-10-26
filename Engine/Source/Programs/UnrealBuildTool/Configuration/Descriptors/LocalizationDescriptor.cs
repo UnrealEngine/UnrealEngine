@@ -69,17 +69,17 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Name of this target
 		/// </summary>
-		public readonly string Name;
+		public string Name { get; }
 
 		/// <summary>
 		/// When should the localization data associated with a target should be loaded?
 		/// </summary>
-		public LocalizationTargetDescriptorLoadingPolicy LoadingPolicy;
+		public LocalizationTargetDescriptorLoadingPolicy LoadingPolicy { get; set; }
 
 		/// <summary>
 		/// How should this localization target's localization config files be generated during a localization gather.
 		/// </summary>
-		public LocalizationConfigGenerationPolicy ConfigGenerationPolicy;
+		public LocalizationConfigGenerationPolicy ConfigGenerationPolicy { get; set; }
 		/// <summary>
 		/// Constructor
 		/// </summary>

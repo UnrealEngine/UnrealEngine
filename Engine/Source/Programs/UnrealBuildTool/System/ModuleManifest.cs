@@ -19,27 +19,29 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Unique build id for the modules described in the manifest.
 		/// </summary>
-		public required string BuildId;
+		public required string BuildId { get; set; }
 
 		/// <summary>
 		/// Compiler used to build these modules. Null on non-Microsoft platforms, or for manifests written before this field existed.
 		/// </summary>
-		public WindowsCompiler? Compiler;
+		public WindowsCompiler? Compiler { get; set; }
 
 		/// <summary>
 		/// Version of the compiler used to build these modules. Null on non-Microsoft platforms, or for manifests written before this field existed.
 		/// </summary>
-		public VersionNumber? CompilerVersion;
+		public VersionNumber? CompilerVersion { get; set; }
 
+#pragma warning disable CA2227 // Collection properties should be read only - preserve user-facing API
 		/// <summary>
 		/// Map of module name to file name.
 		/// </summary>
-		public Dictionary<string, string> ModuleNameToFileName = [];
+		public Dictionary<string, string> ModuleNameToFileName { get; set; } = [];
 
 		/// <summary>
 		/// Map of dependencies for each merged library.
 		/// </summary>
-		public Dictionary<string, HashSet<string>> LibraryDependencies = [];
+		public Dictionary<string, HashSet<string>> LibraryDependencies { get; set; } = [];
+#pragma warning restore CA2227
 
 		/// <summary>
 		/// Constructs the module map with the given changelist

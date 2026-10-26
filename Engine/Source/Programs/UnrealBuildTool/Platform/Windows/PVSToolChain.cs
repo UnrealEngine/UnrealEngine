@@ -87,57 +87,57 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Masks for paths excluded for analysis
 		/// </summary>
-		public string[]? PathMasks;
+		public string[]? PathMasks { get; set; }
 
 		/// <summary>
 		/// Registered username
 		/// </summary>
-		public string? UserName;
+		public string? UserName { get; set; }
 
 		/// <summary>
 		/// Registered serial number
 		/// </summary>
-		public string? SerialNumber;
+		public string? SerialNumber { get; set; }
 
 		/// <summary>
 		/// Disable the 64-bit Analysis
 		/// </summary>
-		public bool Disable64BitAnalysis;
+		public bool Disable64BitAnalysis { get; set; }
 
 		/// <summary>
 		/// Disable the General Analysis
 		/// </summary>
-		public bool DisableGAAnalysis;
+		public bool DisableGAAnalysis { get; set; }
 
 		/// <summary>
 		/// Disable the Optimization Analysis
 		/// </summary>
-		public bool DisableOPAnalysis;
+		public bool DisableOPAnalysis { get; set; }
 
 		/// <summary>
 		/// Disable the Customer's Specific diagnostic rules
 		/// </summary>
-		public bool DisableCSAnalysis;
+		public bool DisableCSAnalysis { get; set; }
 
 		/// <summary>
 		/// Disable the MISRA Analysis
 		/// </summary>
-		public bool DisableMISRAAnalysis;
+		public bool DisableMISRAAnalysis { get; set; }
 
 		/// <summary>
 		/// File analysis timeout
 		/// </summary>
-		public AnalysisTimeout AnalysisTimeout;
+		public AnalysisTimeout AnalysisTimeout { get; set; }
 
 		/// <summary>
 		/// Disable analyzer Level 3 (Low) messages
 		/// </summary>
-		public bool NoNoise;
+		public bool NoNoise { get; set; }
 
 		/// <summary>
 		/// Enable the display of analyzer rules exceptions which can be specified by comments and .pvsconfig files.
 		/// </summary>
-		public bool ReportDisabledRules;
+		public bool ReportDisabledRules { get; set; }
 
 		/// <summary>
 		/// Gets the analysis mode flags from the settings

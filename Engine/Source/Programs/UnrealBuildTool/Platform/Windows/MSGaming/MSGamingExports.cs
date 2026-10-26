@@ -25,6 +25,7 @@ namespace UnrealBuildTool
 		};
 
 #pragma warning disable CA1034 // Nested types should not be visible - preserve API of APIs exposed to UAT
+#pragma warning disable CA1051 // @TODO ConfigValueParser.TryParseTyped only sets fields, so these stay fields until it can set properties
 		/// a custom install action
 		public struct CustomInstallAction
 		{
@@ -126,6 +127,7 @@ namespace UnrealBuildTool
 				}
 			}
 		}
+#pragma warning restore CA1051
 #pragma warning restore CA1034
 
 		#endregion

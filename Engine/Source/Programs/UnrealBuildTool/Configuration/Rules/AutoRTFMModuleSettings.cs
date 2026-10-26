@@ -25,10 +25,12 @@ public class AutoRTFMModuleSettings
 		set => _defaultModePrivate = value;
 	}
 
+#pragma warning disable CA2227 // Collection properties should be read only - preserve user-facing API
 	/// <summary>
 	/// AutoRTFM external open -> closed mapping files
 	/// </summary>
-	public List<string> ExternalMappingFiles = [];
+	public List<string> ExternalMappingFiles { get; set; } = [];
+#pragma warning restore CA2227
 
 	internal AutoRTFMModuleSettings(ModuleRules rules) => _rules = rules;
 

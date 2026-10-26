@@ -59,37 +59,37 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Plugin name
 		/// </summary>
-		public readonly string Name;
+		public string Name { get; }
 
 		/// <summary>
 		/// Path to the plugin
 		/// </summary>
-		public readonly FileReference File;
+		public FileReference File { get; }
 
 		/// <summary>
 		/// Path to the plugin's root directory
 		/// </summary>
-		public readonly DirectoryReference Directory;
+		public DirectoryReference Directory { get; }
 
 		/// <summary>
 		/// Children plugin files that can be added to this plugin (platform extensions)
 		/// </summary>
-		public readonly List<FileReference> ChildFiles = [];
+		public List<FileReference> ChildFiles { get; } = [];
 
 		/// <summary>
 		/// The plugin descriptor
 		/// </summary>
-		public PluginDescriptor Descriptor;
+		public PluginDescriptor Descriptor { get; set; }
 
 		/// <summary>
 		/// The type of this plugin
 		/// </summary>
-		public PluginType Type;
+		public PluginType Type { get; set; }
 
 		/// <summary>
 		/// Used to indicate whether a plugin is being explicitly packaged via the -plugin command line
 		/// </summary>
-		public bool ExplicitPluginTarget = false;
+		public bool ExplicitPluginTarget { get; set; } = false;
 
 		/// <summary>
 		/// Constructs a PluginInfo object
@@ -156,12 +156,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Shared name that all the plugins in the set go by.
 		/// </summary>
-		public readonly string Name;
+		public string Name { get; }
 
 		/// <summary>
 		/// Unordered list of all the discovered plugins matching the above name.
 		/// </summary>
-		public readonly List<PluginInfo> KnownVersions = [];
+		public List<PluginInfo> KnownVersions { get; } = [];
 
 		/// <summary>
 		/// Constructor which takes the specified PluginInfo and adds it to the set.

@@ -44,10 +44,12 @@ namespace UnrealBuildTool
 		[SuppressMessage("Usage", "CA2211:Non-constant fields should not be visible", Justification = "Rules API assigned by Build.cs files and read by TestMode through reflection")]
 		protected static Metadata TestMetadata = new();
 
+#pragma warning disable CA2227 // Collection properties should be read only - preserve user-facing API
 		/// <summary>
 		/// Additional directories to be included for compilation for implicit tests.
 		/// </summary>
-		public List<DirectoryReference> ImplicitAdditionalDirectories = [];
+		public List<DirectoryReference> ImplicitAdditionalDirectories { get; set; } = [];
+#pragma warning restore CA2227
 
 		/// <summary>
 		/// Constructs a TestModuleRules object as its own test module.

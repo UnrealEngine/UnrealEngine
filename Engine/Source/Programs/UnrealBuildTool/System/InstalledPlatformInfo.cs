@@ -61,37 +61,37 @@ namespace UnrealBuildTool
 			/// <summary>
 			/// Build Configuration of this combination
 			/// </summary>
-			public UnrealTargetConfiguration Configuration;
+			public UnrealTargetConfiguration Configuration { get; set; }
 
 			/// <summary>
 			/// Platform for this combination
 			/// </summary>
-			public UnrealTargetPlatform Platform;
+			public UnrealTargetPlatform Platform { get; set; }
 
 			/// <summary>
 			/// Type of Platform for this combination
 			/// </summary>
-			public TargetType PlatformType;
+			public TargetType PlatformType { get; set; }
 
 			/// <summary>
 			/// Architecture for this combination
 			/// </summary>
-			public UnrealArch Architecture;
+			public UnrealArch Architecture { get; set; }
 
 			/// <summary>
 			/// Location of a file that must exist for this combination to be valid (optional)
 			/// </summary>
-			public string RequiredFile;
+			public string RequiredFile { get; set; }
 
 			/// <summary>
 			/// Type of project this configuration can be used for
 			/// </summary>
-			public EProjectType ProjectType;
+			public EProjectType ProjectType { get; set; }
 
 			/// <summary>
 			/// Whether to display this platform as an option even if it is not valid
 			/// </summary>
-			public bool CanBeDisplayed;
+			public bool CanBeDisplayed { get; set; }
 
 			/// <summary>
 			/// Constructor
