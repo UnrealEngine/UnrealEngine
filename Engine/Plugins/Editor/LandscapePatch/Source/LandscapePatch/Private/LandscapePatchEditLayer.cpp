@@ -102,7 +102,7 @@ void ULandscapePatchEditLayer::NotifyOfPatchRemoval(ULandscapePatchComponent* Pa
 		return;
 	}
 
-	if (!Patch->IsPatchInWorld() && ensure(!PatchToIndex.Contains(Patch)))
+	if (!Patch->IsPatchInWorld() && !PatchToIndex.Contains(Patch))
 	{
 		return;
 	}
