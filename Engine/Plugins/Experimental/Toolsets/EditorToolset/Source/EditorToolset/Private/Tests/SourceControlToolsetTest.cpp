@@ -856,8 +856,10 @@ void FSourceControlToolsetSpec::Define()
 			// Under the project's Source folder rather than Saved, which the engine mounts as a content root.
 			const FString SourceFile = FPaths::ConvertRelativePathToFull(
 				FPaths::ProjectDir() / TEXT("Source/FakeChangelistFile.cpp"));
+			// An absolute path in the form Mac and Linux use, outside every mounted content root.
+			const FString RootedFile = TEXT("/NotAContentRoot/FakeChangelistFile.cpp");
 			FFakeChangelistData Data{ TEXT("111"), TEXT("desc") };
-			Data.Files = { AssetFile, SourceFile };
+			Data.Files = { AssetFile, SourceFile, RootedFile };
 			Scoped.GetFake().AddChangelist(MoveTemp(Data));
 
 			TArray<FChangelistFileInfo> Result;
@@ -866,7 +868,7 @@ void FSourceControlToolsetSpec::Define()
 				Result = USourceControlToolset::GetChangelistFiles(TEXT("111"));
 			});
 			ExpectNoException();
-			if (!TestEqual(TEXT("Two files"), Result.Num(), 2))
+			if (!TestEqual(TEXT("Three files"), Result.Num(), 3))
 			{
 				return;
 			}
@@ -875,6 +877,8 @@ void FSourceControlToolsetSpec::Define()
 			TestEqual(TEXT("Asset action"), Result[0].Action, FString(TEXT("edit")));
 			TestEqual(TEXT("Source file path"), Result[1].FilePath, SourceFile);
 			TestEqual(TEXT("Source file has no content path"), Result[1].ContentPath, FString());
+			TestEqual(TEXT("Rooted file path"), Result[2].FilePath, RootedFile);
+			TestEqual(TEXT("Rooted file outside content roots has no content path"), Result[2].ContentPath, FString());
 		});
 	});
 

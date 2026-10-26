@@ -206,6 +206,15 @@ namespace
 		OutError = FString::Printf(TEXT("changelist does not exist: %s"), *ChangelistId);
 		return nullptr;
 	}
+
+	/// Converts a local file path to the package name of its mounted content root. Returns false for a
+	/// file outside every mounted content root. FPackageName::TryConvertFilenameToLongPackageName is not
+	/// used because it accepts any unmounted absolute path that starts with '/' as a package name.
+	bool TryGetMountedPackageName(const FString& FilePath, FString& OutPackageName)
+	{
+		return FPackageName::TryConvertToMountedPath(
+			FilePath, nullptr, &OutPackageName, nullptr, nullptr, nullptr);
+	}
 }
 
 FAssetSourceControlState USourceControlToolset::GetAssetSourceControlState(const FString& AssetPath)
@@ -564,7 +573,7 @@ TArray<FString> USourceControlToolset::GetCheckedOutAssets()
 		// Keep only files that map to a mounted content root; this drops source,
 		// config and other non-package files that share the workspace.
 		FString PackageName;
-		if (FPackageName::TryConvertFilenameToLongPackageName(State->GetFilename(), PackageName))
+		if (TryGetMountedPackageName(State->GetFilename(), PackageName))
 		{
 			Result.Add(MoveTemp(PackageName));
 		}
@@ -688,7 +697,7 @@ TArray<FChangelistFileInfo> USourceControlToolset::GetChangelistFiles(const FStr
 		Info.FilePath = FileState->GetFilename();
 		// Files that don't map to a mounted content root (source, config, etc.) have no content path.
 		FString PackageName;
-		if (FPackageName::TryConvertFilenameToLongPackageName(Info.FilePath, PackageName))
+		if (TryGetMountedPackageName(Info.FilePath, PackageName))
 		{
 			Info.ContentPath = MoveTemp(PackageName);
 		}
