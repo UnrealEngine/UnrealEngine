@@ -143,11 +143,8 @@ namespace verse
 	void physics_replication_component::OnUninitializingInternal()
 	{
 		// Notify listeners before uninitializing so they can clean up PT user data
-		if (CachedPhysicsObject)
-		{
-			GOnEntityPhysicsSimulationStopped.Broadcast(GetWorld(), CachedPhysicsObject);
-			CachedPhysicsObject = nullptr;
-		}
+		BroadcastPhysicsSimulationStopped();
+		UnbindRigidBodyCallbacks();
 
 		SetTickableTickType(ETickableTickType::Never);
 		UpdatePreTickFlushRegistration(/*bShouldBeRegistered*/false);
@@ -192,6 +189,9 @@ namespace verse
 
 		// Notify listeners that an entity physics body has started simulation.
 		// FortniteGame uses this to conditionally add PT user data for impulse device interactions.
+		BindRigidBodyCallbacks();
+		UpdatePublishedPhysicsObject();
+
 		if (IsValid(Entity.Get()))
 		{
 			const bool bIsServerWorld = UE::Net::EntityReplicationUtil::IsServerWorld(Entity.Get());
@@ -200,13 +200,6 @@ namespace verse
 			{
 				if (FVerseRigidBody* Body = MC->GetVerseRigidBody())
 				{
-					TArray<Chaos::FPhysicsObjectHandle> PhysObjArray = Body->GetAllPhysicsObjects();
-					if (!PhysObjArray.IsEmpty())
-					{
-						CachedPhysicsObject = PhysObjArray[0];
-						GOnEntityPhysicsSimulationStarted.Broadcast(GetWorld(), CachedPhysicsObject);
-					}
-
 					// Earliest point where World and the rigid body are both valid, and the only client
 					// chance to register: PostNetReceive runs before the entity is in the scene, so
 					// GetWorld() is null there. The condition is a per-world role question, not a
@@ -227,11 +220,8 @@ namespace verse
 	void physics_replication_component::OnEndSimulationInternal()
 	{
 		// Notify listeners before ending simulation so they can clean up PT user data
-		if (CachedPhysicsObject)
-		{
-			GOnEntityPhysicsSimulationStopped.Broadcast(GetWorld(), CachedPhysicsObject);
-			CachedPhysicsObject = nullptr;
-		}
+		BroadcastPhysicsSimulationStopped();
+		UnbindRigidBodyCallbacks();
 
 		SetTickableTickType(ETickableTickType::Never);
 		UpdatePreTickFlushRegistration(/*bShouldBeRegistered*/false);
@@ -240,6 +230,95 @@ namespace verse
 		UpdatePhysicsReplicationQuantizationRegistration(this, /*bShouldBeRegistered*/false);
 
 		Super::OnEndSimulationInternal();
+	}
+
+	FVerseRigidBody* physics_replication_component::FindVerseRigidBody() const
+	{
+		if (IsValid(Entity.Get()))
+		{
+			if (verse::mesh_component* MeshComponent = Entity->GetComponentByType<verse::mesh_component>())
+			{
+				return MeshComponent->GetVerseRigidBody();
+			}
+		}
+		return nullptr;
+	}
+
+	void physics_replication_component::BindRigidBodyCallbacks()
+	{
+		UnbindRigidBodyCallbacks();
+
+		if (FVerseRigidBody* Body = FindVerseRigidBody())
+		{
+			RigidBodyEventHandle = Body->AddOnBodyEventCallback(
+				FOnVerseRigidBodyEvent::FDelegate::CreateUObject(this, &physics_replication_component::OnRigidBodyEvent));
+			BoundRigidBody = Body->AsWeak();
+		}
+	}
+
+	void physics_replication_component::UnbindRigidBodyCallbacks()
+	{
+		if (TSharedPtr<FVerseRigidBody> Body = BoundRigidBody.Pin())
+		{
+			Body->RemoveOnBodyEventCallback(RigidBodyEventHandle);
+		}
+		BoundRigidBody.Reset();
+		RigidBodyEventHandle.Reset();
+	}
+
+	void physics_replication_component::OnRigidBodyEvent(FVerseRigidBody& /*RigidBody*/, EVerseRigidBodyEvent Event, Chaos::FPhysicsObjectHandle PhysicsObject)
+	{
+		if (Event == EVerseRigidBodyEvent::BodyInstanceDestroying)
+		{
+			// The body still reports this handle, so a refresh would keep it; retract it before it is freed
+			if (PhysicsObject && PhysicsObject == CachedPhysicsObject)
+			{
+				BroadcastPhysicsSimulationStopped();
+			}
+			return;
+		}
+
+		UpdatePublishedPhysicsObject();
+	}
+
+	void physics_replication_component::UpdatePublishedPhysicsObject()
+	{
+		FVerseRigidBody* Body = FindVerseRigidBody();
+
+		// A cached handle the body no longer owns was freed without a BodyInstanceDestroying event. Never broadcast it.
+		if (CachedPhysicsObject && !(Body && Body->OwnsPhysicsObject(CachedPhysicsObject)))
+		{
+			ensureMsgf(false, TEXT("physics_replication_component: cached physics object was freed without a BodyInstanceDestroying event"));
+			CachedPhysicsObject = nullptr;
+		}
+
+		const bool bShouldPublish = IsSimulating().IsSet() && Body && Body->GetIsDynamic();
+		const Chaos::FPhysicsObjectHandle DesiredHandle = bShouldPublish ? Body->GetPhysicsObject() : nullptr;
+		if (DesiredHandle != CachedPhysicsObject)
+		{
+			BroadcastPhysicsSimulationStopped();
+			BroadcastPhysicsSimulationStarted(DesiredHandle);
+		}
+	}
+
+	void physics_replication_component::BroadcastPhysicsSimulationStarted(Chaos::FPhysicsObjectHandle PhysicsObject)
+	{
+		if (!PhysicsObject || PhysicsObject == CachedPhysicsObject)
+		{
+			return;
+		}
+
+		CachedPhysicsObject = PhysicsObject;
+		GOnEntityPhysicsSimulationStarted.Broadcast(GetWorld(), CachedPhysicsObject);
+	}
+
+	void physics_replication_component::BroadcastPhysicsSimulationStopped()
+	{
+		if (CachedPhysicsObject)
+		{
+			GOnEntityPhysicsSimulationStopped.Broadcast(GetWorld(), CachedPhysicsObject);
+			CachedPhysicsObject = nullptr;
+		}
 	}
 
 	void physics_replication_component::UpdateIsDynamic(bool IsDynamic)

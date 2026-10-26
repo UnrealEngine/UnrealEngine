@@ -29,6 +29,22 @@ namespace verse
 
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnVerseRigidBodyCollisionCallback, verse::FVerseRigidBody* /*RigidBody*/, const Chaos::FCollisionEventData& /*CollisionEventData*/);
 
+/**
+ * Events a FVerseRigidBody raises about itself. Naming rule: subject first, past tense for a change that has already
+ * been applied (BodyInstanceCreated, IsDynamicChanged), present participle for something about to happen while the
+ * old state is still readable (BodyInstanceDestroying).
+ */
+enum class EVerseRigidBodyEvent : uint8
+{
+	/** A body instance was created; PhysicsObject is the new handle. */
+	BodyInstanceCreated,
+	/** The body instance is about to be freed; PhysicsObject is still valid. Listeners that cached it must drop it now. */
+	BodyInstanceDestroying,
+	/** The dynamic flag changed; PhysicsObject is the current handle, null when there is no body instance. */
+	IsDynamicChanged,
+};
+DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnVerseRigidBodyEvent, verse::FVerseRigidBody& /*RigidBody*/, EVerseRigidBodyEvent /*Event*/, Chaos::FPhysicsObject* /*PhysicsObject*/);
+
 namespace verse
 {
 	class component;
@@ -163,6 +179,10 @@ namespace verse
 
 		UE_API FDelegateHandle AddOnCollisionCallback(const TFunction<void(FVerseRigidBody* RigidBody, const Chaos::FCollisionEventData&)>& InOnCollisionCallback);
 
+		/** Body instance lifetime and dynamic-flag changes, see EVerseRigidBodyEvent. Raised on the game thread outside the scene lock. */
+		UE_API FDelegateHandle AddOnBodyEventCallback(const FOnVerseRigidBodyEvent::FDelegate& InDelegate);
+		UE_API void RemoveOnBodyEventCallback(FDelegateHandle InHandle);
+
 		// Called by collision-callback handlers that ended their dispatch with non-empty
 		// prior-contact tracking state. Ensures the scene re-dispatches this body next frame
 		// so the handler can emit exit events even if the body has no current-frame collisions.
@@ -189,6 +209,7 @@ namespace verse
 		TSharedPtr<FEntityComponentChaosData> ChaosUserData;
 
 		FOnVerseRigidBodyCollisionCallback OnCollisionCallback;
+		FOnVerseRigidBodyEvent OnBodyEvent;
 
 		// Applies this body's FCC_Trace_Interaction response: ECR_Block if the entity is interactable,
 		// otherwise AuthoredInteractionResponse.

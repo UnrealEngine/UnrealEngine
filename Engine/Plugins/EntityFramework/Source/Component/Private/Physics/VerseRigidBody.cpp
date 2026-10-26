@@ -420,6 +420,7 @@ namespace verse
 			{
 				UE::SceneGraphAPI::Mass::AddTag<FMassPhysicsDynamicBodyTag>(Entity);
 			}
+			// TODO: Mass-completed bodies raise no BodyInstanceCreated and register no proxy; add both where the Mass processor finishes the body
 			return;
 		}
 
@@ -442,11 +443,16 @@ namespace verse
 
 		if (Chaos::FSingleParticlePhysicsProxy* ProxyHandle = BodyInstance.GetPhysicsActor())
 		{
-			TArray<Chaos::FPhysicsObjectHandle> PhysicsObjects{ ProxyHandle->GetPhysicsObject() };
-			FLockedWritePhysicsObjectExternalInterface Interface = FPhysicsObjectExternalInterface::LockWrite(PhysicsObjects);
-			Interface->SetUserDefinedEntity(PhysicsObjects, ChaosUserData.Get());
+			{
+				TArray<Chaos::FPhysicsObjectHandle> PhysicsObjects{ ProxyHandle->GetPhysicsObject() };
+				FLockedWritePhysicsObjectExternalInterface Interface = FPhysicsObjectExternalInterface::LockWrite(PhysicsObjects);
+				Interface->SetUserDefinedEntity(PhysicsObjects, ChaosUserData.Get());
 
-			PhysicsScene->RegisterProxy(ProxyHandle, this);
+				PhysicsScene->RegisterProxy(ProxyHandle, this);
+			}
+
+			// Outside the write lock: listeners may take their own scene lock
+			OnBodyEvent.Broadcast(*this, EVerseRigidBodyEvent::BodyInstanceCreated, ProxyHandle->GetPhysicsObject());
 		}
 	}
 
@@ -467,11 +473,16 @@ namespace verse
 		// when collision events are dispatched on the game thread.
 		if (Chaos::FSingleParticlePhysicsProxy* ProxyHandle = BodyInstance.GetPhysicsActor())
 		{
-			PhysicsScene->UnregisterProxy(ProxyHandle);
+			{
+				PhysicsScene->UnregisterProxy(ProxyHandle);
 
-			TArray<Chaos::FPhysicsObjectHandle> PhysicsObjects{ ProxyHandle->GetPhysicsObject() };
-			FLockedWritePhysicsObjectExternalInterface Interface = FPhysicsObjectExternalInterface::LockWrite(PhysicsObjects);
-			Interface->SetUserDefinedEntity(PhysicsObjects, nullptr);
+				TArray<Chaos::FPhysicsObjectHandle> PhysicsObjects{ ProxyHandle->GetPhysicsObject() };
+				FLockedWritePhysicsObjectExternalInterface Interface = FPhysicsObjectExternalInterface::LockWrite(PhysicsObjects);
+				Interface->SetUserDefinedEntity(PhysicsObjects, nullptr);
+			}
+
+			// Before TermBody frees the handle. Outside the write lock: listeners may take their own scene lock
+			OnBodyEvent.Broadcast(*this, EVerseRigidBodyEvent::BodyInstanceDestroying, ProxyHandle->GetPhysicsObject());
 		}
 
 		if (BodyInstance.IsValidBodyInstance())
@@ -524,6 +535,8 @@ namespace verse
 
 	void FVerseRigidBody::SetIsDynamic(const bool bInIsDynamic)
 	{
+		const bool bWasDynamic = GetIsDynamic();
+
 		FBodyInstance& BodyInstance = GetBodyInstance();
 		BodyInstance.bStartAwake = true;
 		BodyInstance.SetInstanceSimulatePhysics(bInIsDynamic);
@@ -545,6 +558,11 @@ namespace verse
 				PhysicsScene->RemoveDynamicRigidBody(AsShared());
 				UE::SceneGraphAPI::Mass::RemoveTag<FMassPhysicsSimulatedBodyTag>(Entity);
 			}
+		}
+
+		if (GetIsDynamic() != bWasDynamic)
+		{
+			OnBodyEvent.Broadcast(*this, EVerseRigidBodyEvent::IsDynamicChanged, GetPhysicsObject());
 		}
 	}
 
@@ -819,6 +837,16 @@ namespace verse
 	FDelegateHandle FVerseRigidBody::AddOnCollisionCallback(const TFunction<void(FVerseRigidBody* RigidBody, const Chaos::FCollisionEventData&)>& InOnCollisionCallback)
 	{
 		return OnCollisionCallback.AddLambda(InOnCollisionCallback);
+	}
+
+	FDelegateHandle FVerseRigidBody::AddOnBodyEventCallback(const FOnVerseRigidBodyEvent::FDelegate& InDelegate)
+	{
+		return OnBodyEvent.Add(InDelegate);
+	}
+
+	void FVerseRigidBody::RemoveOnBodyEventCallback(FDelegateHandle InHandle)
+	{
+		OnBodyEvent.Remove(InHandle);
 	}
 
 	void FVerseRigidBody::SetPhysicalMaterialOverride(UPhysicalMaterial* InPhysicalMaterialOverride)

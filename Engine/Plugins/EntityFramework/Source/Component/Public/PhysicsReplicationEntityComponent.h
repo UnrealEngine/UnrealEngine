@@ -10,6 +10,7 @@
 #include "Chaos/PhysicsObject.h"
 #include "SpatialMath/Rotation.h"
 #include "SpatialMath/Vector3.h"
+#include "Templates/SharedPointer.h"
 #include "Tickable.h"
 
 #include "SceneGraph.vector_quantization.gen.h"
@@ -18,15 +19,22 @@
 
 #include "SceneGraph.physics_replication_component.gen.h"
 
-// Delegates for entity physics body lifecycle.
-// Used by FortniteGame to conditionally tag entity physics objects with PT user data.
+// Fired by physics_replication_component for the physics object of an entity body.
+// Started: the entity is simulating and its body is dynamic. The handle is valid from now on.
+// Stopped: that handle is about to be freed, or the body stopped being dynamic, or the entity stopped simulating.
+// Every Started gets a matching Stopped before the handle is freed.
+// FortniteGame listens to tag entity physics objects with physics-thread user data.
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnEntityPhysicsSimulationEvent, UWorld* /*World*/, Chaos::FPhysicsObjectHandle /*PhysicsObject*/);
 extern COMPONENT_API FOnEntityPhysicsSimulationEvent GOnEntityPhysicsSimulationStarted;
 extern COMPONENT_API FOnEntityPhysicsSimulationEvent GOnEntityPhysicsSimulationStopped;
 
 #define UE_API COMPONENT_API
 
+enum class EVerseRigidBodyEvent : uint8;
+
 namespace verse {
+
+	class FVerseRigidBody;
 
 	struct VerseRepMovement
 	{
@@ -160,7 +168,27 @@ namespace verse {
 		*  transform state can be flushed via ForceNetUpdate first. */
 		bool bPendingDisableTransformReplication = false;
 
-		// Cached physics object handle for cleanup in OnUninitializingInternal
+		FVerseRigidBody* FindVerseRigidBody() const;
+
+		/** Subscribes to the mesh component's rigid body events from BeginSimulation to EndSimulation. */
+		void BindRigidBodyCallbacks();
+		void UnbindRigidBodyCallbacks();
+		void OnRigidBodyEvent(FVerseRigidBody& RigidBody, EVerseRigidBodyEvent Event, Chaos::FPhysicsObjectHandle PhysicsObject);
+
+		/** Publishes the body's physics object through GOnEntityPhysicsSimulationStarted while the entity simulates
+		  * and the body is dynamic, and retracts it through GOnEntityPhysicsSimulationStopped when either stops.
+		  * Safe to call repeatedly.
+		  */
+		void UpdatePublishedPhysicsObject();
+		void BroadcastPhysicsSimulationStarted(Chaos::FPhysicsObjectHandle PhysicsObject);
+		void BroadcastPhysicsSimulationStopped();
+
+		TWeakPtr<FVerseRigidBody> BoundRigidBody;
+		FDelegateHandle RigidBodyEventHandle;
+
+		/** Handle published through GOnEntityPhysicsSimulationStarted. Valid only while the body instance that
+		  * created it is alive; the body's BodyInstanceDestroying event retracts it before the instance is freed.
+		  */
 		Chaos::FPhysicsObjectHandle CachedPhysicsObject = nullptr;
 
 		/** Gathers the replicated movement right before the net send, so it goes out in the same frame, and from the
