@@ -519,6 +519,7 @@ static FCommand ConvertTocCommand(
 		TArgument<FStringView>(TEXT("-Path"), TEXT("Path to a .uondemandtoc file or a directory")),
 		TArgument<bool>(TEXT("-IncludePackageStoreEntries"), TEXT("Whether to include package store information.")),
 		TArgument<bool>(TEXT("-ExcludeChunkEntries"), TEXT("Whether to exclude chunk entry information.")),
+		TArgument<bool>(TEXT("-IncludeTagSets"), TEXT("Whether to include tag sets (JSON only).")),
 		TArgument<FStringView>(TEXT("-Out"), TEXT("Output file path"))
 	}
 );
