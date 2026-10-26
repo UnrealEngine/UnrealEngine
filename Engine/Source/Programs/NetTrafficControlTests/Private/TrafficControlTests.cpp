@@ -2804,6 +2804,19 @@ TEST_CASE("Net::TrafficControl::ReceiverPause", "[Net][TrafficControl]")
 	}
 }
 
+TEST_CASE("Net::TrafficControl::SendSpan", "[Net][TrafficControl]")
+{
+	UE::Net::FSendSpan Span;
+	CHECK(Span.GetSeconds() == 0.0);
+	Span.Add(10.0);
+	CHECK(Span.GetSeconds() == 0.0); // one send has no span
+	Span.Add(9.5);
+	Span.Add(10.2); // out of order, as acknowledgements can arrive
+	CHECK(FMath::IsNearlyEqual(Span.GetSeconds(), 0.7, 1e-9));
+	Span.Reset();
+	CHECK(Span.GetSeconds() == 0.0);
+}
+
 TEST_CASE("Net::TrafficControl::RateCruise", "[Net][TrafficControl]")
 {
 	const FTimespan MinRTT = FTimespan::FromMilliseconds(200);
@@ -2835,6 +2848,30 @@ TEST_CASE("Net::TrafficControl::RateCruise", "[Net][TrafficControl]")
 		Rate.AddBytes(25000);
 		Rate.OnSamplePeriodEnd(FTimespan::FromSeconds(3.0), StartSeconds + 0.2, /*bMayRetire*/ true, StartSeconds + 0.7);
 		CHECK(FMath::IsNearlyEqual(Rate.GetBytesPerSecond().GetValue(), 125000.0, 1.0));
+	}
+
+	SECTION("A backlog acknowledged in a short interval reads as the rate it was sent at")
+	{
+		// Ten packets sent 100 ms apart while the receiver paused, all acknowledged within the 200 ms interval after: 125 kB over the 0.9 s from first
+		// send to last, not 625 kB/s over the interval's wall time. The byte count, RFC 7661's pipeACK, is what it was.
+		UE::Net::FDeliveryRate Rate(StartSeconds);
+		for (int32 Index = 0; Index < 10; ++Index)
+		{
+			Rate.AddBytes(12500, StartSeconds - 1.0 + 0.1 * Index);
+		}
+		Rate.AddBytes(0, StartSeconds + 0.2); // a keep-alive's acknowledgement extends nothing
+		Rate.OnSamplePeriodEnd(FTimespan::FromSeconds(3.0), StartSeconds + 0.2, /*bMayRetire*/ true, StartSeconds + 0.2);
+		CHECK(FMath::IsNearlyEqual(Rate.GetBytesPerSecond().GetValue(), 125000.0 / 0.9, 1.0));
+		CHECK(Rate.GetBytesDeliveredPerRTT().GetValue() == 125000);
+
+		// A steady interval is unchanged: its packets were sent over no more than its own length, so its wall time is the denominator.
+		for (int32 Index = 0; Index < 4; ++Index)
+		{
+			Rate.AddBytes(6250, StartSeconds + 0.25 + 0.05 * Index);
+		}
+		Rate.OnSamplePeriodEnd(FTimespan::FromSeconds(3.0), StartSeconds + 0.4, /*bMayRetire*/ true, StartSeconds + 0.4);
+		// 25 kB over 0.2 s is 125 kB/s; the max filter keeps the larger.
+		CHECK(FMath::IsNearlyEqual(Rate.GetBytesPerSecond().GetValue(), 125000.0 / 0.9, 1.0));
 	}
 
 	SECTION("The cap is the cruise gain times rate times MinRTT; the probe gain multiplies it while probing, and startup runs at 2")

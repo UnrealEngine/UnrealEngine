@@ -64,6 +64,12 @@ namespace
 		double HitchEverySeconds = 0.0;
 		double HitchSeconds = 0.0;
 		double HitchOffsetSeconds = 0.0; // the first hitch begins this long after the burst is offered
+		// A processing-bound receiver: each packet costs its frame this much, so frames run long under a burst. With a receive budget the frame
+		// stops reading at the budget and the rest wait in the socket, unacknowledged, for the next frame, as MaxSecondsInReceive or the deferring
+		// processing deadline does. Zero cost keeps the frame-grid receiver above.
+		double ProcessingSecondsPerPacket = 0.0;
+		double ReceiveBudgetSeconds = 0.0; // 0: read everything that has arrived
+		double ReceiverFrameBaseSeconds = ReceiverFrameSeconds; // the frame with nothing to process
 	};
 
 	struct FPacket
@@ -94,6 +100,10 @@ namespace
 		// burst was acknowledged or reported lost.
 		bool bStartupAtBurst = false;
 		double BurstDrainSeconds = -1.0;
+		// A processing-bound receiver's frames over the measured window.
+		double ReceiverFrameMaxMs = 0.0;
+		double ReceiverStallSeconds = 0.0; // time in frames over 250 ms
+		double ReceiverQueueMaxPackets = 0.0; // the most waiting unread in the socket as a frame began
 	};
 
 	struct FCoDel // RFC 8289 § 5.5's reference dequeue logic
@@ -228,6 +238,10 @@ namespace
 		bool bLoneLossPending = Demand && Demand->LoneLossAtSeconds >= 0.0;
 		bool bBurstJudged = false;
 
+		const bool bProcessingBound = Demand && Demand->ProcessingSecondsPerPacket > 0.0;
+		std::deque<TPair<double, FPacket>> ReceiverQueue; // arrival time -> packet, unread in the socket
+		double NextReceiverFrameStart = 0.0;
+
 		for (double T = 0.0; T < DurationSeconds; T += StepSeconds)
 		{
 			const double Now = StartTime + T;
@@ -285,11 +299,68 @@ namespace
 				AckedSinceBoundary = 0;
 			}
 
+			// A processing-bound receiver's frame: it reads what arrived before the frame began, each packet costing its share, until the budget if
+			// there is one; the frame ends after the base time plus the processing, or at the end of a scheduled hitch, and acknowledges what it read.
+			if (bProcessingBound && T >= NextReceiverFrameStart)
+			{
+				const double FrameStart = T;
+				if (bMeasuring)
+				{
+					Result.ReceiverQueueMaxPackets = FMath::Max(Result.ReceiverQueueMaxPackets, static_cast<double>(ReceiverQueue.size()));
+				}
+				double Spent = 0.0;
+				TArray<uint64> Read;
+				while (!ReceiverQueue.empty() && ReceiverQueue.front().Key <= FrameStart
+					&& (Demand->ReceiveBudgetSeconds <= 0.0 || Spent < Demand->ReceiveBudgetSeconds))
+				{
+					Read.Add(ReceiverQueue.front().Value.Id);
+					ReceiverQueue.pop_front();
+					Spent += Demand->ProcessingSecondsPerPacket;
+				}
+				double FrameEnd = FrameStart + Demand->ReceiverFrameBaseSeconds + Spent;
+				if (Demand->HitchEverySeconds > 0.0 && T >= Demand->QuietSeconds + Demand->HitchOffsetSeconds)
+				{
+					const double Phase = FMath::Fmod(T - Demand->QuietSeconds - Demand->HitchOffsetSeconds, Demand->HitchEverySeconds);
+					if (Phase < Demand->HitchSeconds)
+					{
+						FrameEnd = FMath::Max(FrameEnd, T - Phase + Demand->HitchSeconds);
+					}
+				}
+				for (const uint64 Id : Read)
+				{
+					FAck Ack;
+					Ack.ArrivesAt = StartTime + FrameEnd + Pipe.OneWayDelaySeconds;
+					Ack.Id = Id;
+					for (uint64 Missing = ReceiverNextExpected; Missing < Id; ++Missing)
+					{
+						Ack.Naks.Add(Missing);
+					}
+					ReceiverNextExpected = Id + 1;
+					Acks.push_back(MoveTemp(Ack));
+				}
+				if (bMeasuring)
+				{
+					const double FrameSeconds = FrameEnd - FrameStart;
+					Result.ReceiverFrameMaxMs = FMath::Max(Result.ReceiverFrameMaxMs, FrameSeconds * 1000.0);
+					if (FrameSeconds > 0.25) { Result.ReceiverStallSeconds += FrameSeconds; }
+				}
+				NextReceiverFrameStart = FrameEnd;
+			}
+
 			// Arrivals at the receiver, which reports the gap before each packet.
 			while (!InTransit.empty() && InTransit.front().Key <= Now)
 			{
 				const FPacket Packet = InTransit.front().Value;
 				InTransit.pop_front();
+				if (bProcessingBound)
+				{
+					ReceiverQueue.emplace_back(T, Packet); // read, and acknowledged, by a frame
+					if (bMeasuring)
+					{
+						DeliveredBytes += PacketBytes;
+					}
+					continue;
+				}
 				FAck Ack;
 				// Read at the next frame's start, acknowledged at that frame's end.
 				double ReceiverFrameEnd = StartTime + (FMath::CeilToDouble(T / ReceiverFrameSeconds) + 1.0) * ReceiverFrameSeconds;
@@ -638,5 +709,56 @@ TEST_CASE("Net::TrafficControl::SimulationJoin", "[Net][TrafficControl][Sim]")
 			CHECK(Expired.bStartupAtBurst);
 			CHECK(Expired.BurstDrainSeconds <= 1.3 * Uncontrolled.BurstDrainSeconds);
 		}
+	}
+}
+
+TEST_CASE("Net::TrafficControl::SimulationClient", "[Net][TrafficControl][Sim]")
+{
+	// The join against a receiver whose frames pay for every packet they read, as a slow client does during a load-in: reading
+	// everything that arrived, each long frame takes in more and the next runs longer. A receive budget stops the frame at its limit and leaves
+	// the rest unread, so a sender pacing to acknowledgement delay slows to the receiver's rate while an uncontrolled one fills the socket.
+	const FPipe Pipe{"1 Mbit/s 100 ms, deep", 125000.0, 0.1, 1048576, false, 0.0};
+	constexpr double Quiet = 20.0;
+	constexpr uint32 Burst = 300 * PacketBytes;
+	struct FClient { const char* Name; double CostSeconds; double BudgetSeconds; double FrameSeconds; };
+	const FClient Clients[] = {
+		{"5.8 ms/packet at 60 Hz, reads all", 0.0058, 0.0, 1.0 / 60.0},        // a slow client
+		{"5.8 ms/packet at 60 Hz, 8 ms budget", 0.0058, 0.008, 1.0 / 60.0},    // the same with half a frame's budget
+		{"8.9 ms/packet at 30 Hz, 16 ms budget", 0.0089, 0.016, 1.0 / 30.0},   // a slow 30 Hz client with MaxSecondsInReceive at half its frame
+		{"2 ms/packet at 60 Hz, reads all", 0.002, 0.0, 1.0 / 60.0},           // a fast client
+	};
+	std::printf("\n%-36s %-30s %4s %8s %8s %9s %8s %8s\n", "client", "sender", "/tick", "drain s", "q p99", "frame max", "stall s", "unread");
+	for (const int32 PacketsPerTick : {3, 6})
+	{
+		const FSender Reference{"no controller", false, 0.0f, PacketsPerTick};
+		const FSender Capped{"CUBIC + cap 1.2 / probe 1.25", true, 1.2f, PacketsPerTick};
+		for (const FClient& Client : Clients)
+		{
+			FDemand Demand{Quiet, /*QuietIntervalSeconds*/ 0.5, /*LoneLossAtSeconds*/ -1.0, Burst};
+			Demand.ProcessingSecondsPerPacket = Client.CostSeconds;
+			Demand.ReceiveBudgetSeconds = Client.BudgetSeconds;
+			Demand.ReceiverFrameBaseSeconds = Client.FrameSeconds;
+			FResult Results[2];
+			for (int32 Index = 0; Index < 2; ++Index)
+			{
+				const FSender& Sender = Index == 0 ? Reference : Capped;
+				const FResult R = Simulate(Pipe, Sender, Quiet + 40.0, Quiet, false, &Demand);
+				Results[Index] = R;
+				std::printf("%-36s %-30s %4d %8.2f %8.0f %9.0f %8.2f %8.0f\n", Client.Name, Sender.Name, PacketsPerTick, R.BurstDrainSeconds, R.QueueP99Ms,
+					R.ReceiverFrameMaxMs, R.ReceiverStallSeconds, R.ReceiverQueueMaxPackets);
+				if (Client.BudgetSeconds > 0.0)
+				{
+					// The budget bounds the frame: the base, the budget, and the packet that crossed it.
+					CHECK(R.ReceiverFrameMaxMs <= (Client.FrameSeconds + Client.BudgetSeconds + Client.CostSeconds) * 1000.0 + 0.5);
+				}
+			}
+			if (Client.BudgetSeconds > 0.0)
+			{
+				// What the budget is for: the unread backlog is acknowledgement delay, and a sender that paces to it keeps the backlog shorter than one
+				// that does not.
+				CHECK(Results[1].ReceiverQueueMaxPackets <= Results[0].ReceiverQueueMaxPackets);
+			}
+		}
+		std::printf("\n");
 	}
 }

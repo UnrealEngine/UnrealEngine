@@ -298,9 +298,25 @@ namespace UE::Net
 		int32 CurrentBucket = 0;
 	};
 
+	/** The time from the earliest to the latest send among a set of acknowledged packets. */
+	class FSendSpan final
+	{
+	public:
+		ENGINE_API void Add(const double SendTimeSeconds);
+		void Reset() { bHasSample = false; }
+		[[nodiscard]] double GetSeconds() const { return bHasSample ? LatestSeconds - EarliestSeconds : 0.0; }
+
+	private:
+		double EarliestSeconds = 0.0;
+		double LatestSeconds = 0.0;
+		bool bHasSample = false;
+	};
+
 	/**
-	 * Delivered bytes per RTT, RFC 7661's pipeACK, and the same intervals as a rate. Both are windowed maxima over the sampling period (§ 4.2,
-	 * bucketed as § 4.5.1 sketches), so one constrained interval cannot define the path's capacity.
+	 * Delivered bytes per RTT, RFC 7661's pipeACK, and the same intervals as a rate; both windowed maxima over the sampling period (§ 4.2,
+	 * bucketed as § 4.5.1 sketches), so one constrained interval cannot define the path's capacity. The rate's denominator is the longer of the
+	 * interval's wall time and its acknowledged data's send span (draft-ietf-ccwg-bbr § 4.1's send_elapsed), so a backlog a paused receiver
+	 * acknowledges in a batch reads as the rate it was sent at. The byte count keeps § 4.2's definition and carries such a batch whole.
 	 */
 	class FDeliveryRate final
 	{
@@ -313,7 +329,8 @@ namespace UE::Net
 		// Delivery as a rate, from the same intervals, independent of the round trip each was measured over.
 		[[nodiscard]] TOptional<double> GetBytesPerSecond() const { return RateBytesPerSecond.Get(); }
 
-		void AddBytes(const uint32 Bytes);
+		// The send time, when known, extends the interval's send span; keep-alives do not count.
+		void AddBytes(const uint32 Bytes, const double SendTimeSeconds = -1.0);
 
 		// Ends the interval and enters its sample. The retained maxima age over SamplingPeriod on the bound clock NowSeconds; bMayRetire false lets
 		// the sample raise them but not age an earlier one out. The rate's denominator is wall time to WallNowSeconds, or NowSeconds if unset.
@@ -328,6 +345,7 @@ namespace UE::Net
 		{
 			AckedBytesThisInterval = 0;
 			IntervalStartSeconds = WallNowSeconds;
+			AckedSendSpan.Reset();
 		}
 
 		// RFC 7661 § 4.4.1's discard after a reduction taken from pipeACK; the rate took no part in it and is kept.
@@ -336,6 +354,9 @@ namespace UE::Net
 	private:
 		uint64 AckedBytesThisInterval = 0;
 		double IntervalStartSeconds = 0.0; // Wall clock.
+		FSendSpan AckedSendSpan; // Of the data this interval acknowledged.
+		// The rate denominator: the longer of the wall time to WallNowSeconds and the acknowledged data's send span.
+		[[nodiscard]] double GetRateIntervalSeconds(const double WallNowSeconds) const;
 
 		TWindowedMax<uint32, 5> DeliveredPerRTT; // 5 buckets as RFC 7661 § 4.5.1 works through.
 		TWindowedMax<double, 5> RateBytesPerSecond;

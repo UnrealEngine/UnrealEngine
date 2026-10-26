@@ -16,5 +16,6 @@ public class NetTrafficControlTestsTarget : TestTargetRules
 		bUsesSlate = false;
 
 		IncludeOrderVersion = EngineIncludeOrderVersion.Latest;
+		GlobalDefinitions.Add("EXPLICIT_TESTS_TARGET=1");
 	}
 }

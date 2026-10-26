@@ -308,9 +308,20 @@ namespace UE::Net
 		IntervalStartSeconds = NowSeconds;
 	}
 
-	void FDeliveryRate::AddBytes(const uint32 Bytes)
+	void FSendSpan::Add(const double SendTimeSeconds)
+	{
+		EarliestSeconds = bHasSample ? FMath::Min(EarliestSeconds, SendTimeSeconds) : SendTimeSeconds;
+		LatestSeconds = bHasSample ? FMath::Max(LatestSeconds, SendTimeSeconds) : SendTimeSeconds;
+		bHasSample = true;
+	}
+
+	void FDeliveryRate::AddBytes(const uint32 Bytes, const double SendTimeSeconds)
 	{
 		AckedBytesThisInterval += Bytes;
+		if (Bytes > 0 && SendTimeSeconds >= 0.0)
+		{
+			AckedSendSpan.Add(SendTimeSeconds);
+		}
 	}
 
 	void FDeliveryRate::OnSamplePeriodEnd(
@@ -319,7 +330,7 @@ namespace UE::Net
 		const uint32 Sample = static_cast<uint32>(
 			FMath::Clamp<uint64>(AckedBytesThisInterval, 0, std::numeric_limits<uint32>::max()));
 		const double WallNow = WallNowSeconds >= 0.0 ? WallNowSeconds : NowSeconds;
-		const double IntervalSeconds = WallNow - IntervalStartSeconds;
+		const double IntervalSeconds = GetRateIntervalSeconds(WallNow);
 		const double Rate = IntervalSeconds > 0.0 ? static_cast<double>(Sample) / IntervalSeconds : 0.0;
 
 		if (bMayRetire)
@@ -335,6 +346,13 @@ namespace UE::Net
 
 		AckedBytesThisInterval = 0;
 		IntervalStartSeconds = WallNow;
+		AckedSendSpan.Reset();
+	}
+
+	double FDeliveryRate::GetRateIntervalSeconds(const double WallNowSeconds) const
+	{
+		const double SendSpanSeconds = AckedSendSpan.GetSeconds();
+		return FMath::Max(WallNowSeconds - IntervalStartSeconds, SendSpanSeconds);
 	}
 
 	bool FDeliveryRate::IsIntervalBelowHalfRetained(const double WallNowSeconds) const
@@ -342,7 +360,7 @@ namespace UE::Net
 		// As a rate, so a round trip that shortened once a queue drained does not read as lean. draft-ietf-ccwg-bbr judges application-limited
 		// intervals by delivery rate for the same reason.
 		const TOptional<double> Retained = RateBytesPerSecond.Get();
-		const double IntervalSeconds = WallNowSeconds - IntervalStartSeconds;
+		const double IntervalSeconds = GetRateIntervalSeconds(WallNowSeconds);
 		return Retained.IsSet() && IntervalSeconds > 0.0 && (static_cast<double>(AckedBytesThisInterval) / IntervalSeconds) * 2.0 < Retained.GetValue();
 	}
 
@@ -713,7 +731,7 @@ namespace UE::Net
 		LastAckReceivedTimeSeconds = Now;
 		LocalOverrunExcessAtLastAckSeconds = LocalOverrunExcessTotalSeconds;
 
-		DeliveryRateTracker.AddBytes(NumBytes);
+		DeliveryRateTracker.AddBytes(NumBytes, Packet.SendTimeSeconds);
 
 		if (DeliveryIntervalEndPacketId.IsSet() && PacketId >= DeliveryIntervalEndPacketId.GetValue())
 		{
