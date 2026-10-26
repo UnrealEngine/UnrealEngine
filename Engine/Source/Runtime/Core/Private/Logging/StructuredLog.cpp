@@ -1381,6 +1381,10 @@ FORCENOINLINE static void DispatchDynamicLogToTrace(const FLogRecord& Record)
 			return (*EntryPtr)->TraceId;
 		}
 		UE::TUniqueLock Lock(Mutex);
+		if (TUniqueObj<FDynamicLogTraceEntry>* EntryPtr = TraceIds.FindByHash(KeyHash, Key))
+		{
+			return (*EntryPtr)->TraceId;
+		}
 		return TraceIds[TraceIds.EmplaceByHash(KeyHash, Key)]->TraceId;
 	};
 
