@@ -595,6 +595,47 @@ template <typename T>        constexpr bool TIsFormattedStringBuilderType_V<cons
 template <typename T>        constexpr bool TIsFormattedStringBuilderType_V<      volatile T> = TIsFormattedStringBuilderType_V<T>;
 template <typename T>        constexpr bool TIsFormattedStringBuilderType_V<const volatile T> = TIsFormattedStringBuilderType_V<T>;
 
+namespace UE::Core::Private
+{
+
+/** Appends the same text as Appendf with the TFormatSpecifier of IntType, without parsing a format string. */
+template <typename CharType, typename IntType>
+TStringBuilderBase<CharType>& AppendInteger(TStringBuilderBase<CharType>& Builder, IntType Value)
+{
+	using UnsignedType = std::conditional_t<sizeof(IntType) <= sizeof(uint32), uint32, uint64>;
+
+	// Negate in the unsigned type so that the minimum value of a signed type does not overflow.
+	bool bIsNegative = false;
+	UnsignedType Magnitude = static_cast<UnsignedType>(Value);
+	if constexpr (std::is_signed_v<IntType>)
+	{
+		if (Value < 0)
+		{
+			bIsNegative = true;
+			Magnitude = UnsignedType(0) - Magnitude;
+		}
+	}
+
+	// 20 digits for MAX_uint64, or 19 digits and a sign for MIN_int64.
+	CharType Buffer[20];
+	int32 Index = UE_ARRAY_COUNT(Buffer);
+	do
+	{
+		Buffer[--Index] = static_cast<CharType>('0' + Magnitude % 10);
+		Magnitude /= 10;
+	}
+	while (Magnitude != 0);
+
+	if (bIsNegative)
+	{
+		Buffer[--Index] = static_cast<CharType>('-');
+	}
+
+	return Builder.Append(Buffer + Index, UE_ARRAY_COUNT(Buffer) - Index);
+}
+
+} // UE::Core::Private
+
 // Formatted Append Operators
 
 template <
@@ -605,7 +646,15 @@ template <
 inline TStringBuilderBase<CharType>& operator<<(TStringBuilderBase<CharType>& Builder, const T& Value)
 {
 	// std::remove_cv_t to remove potential volatile decorations. Removing const is pointless, but harmless because it's specified in the param declaration.
-	return Builder.Appendf(TFormatSpecifier<std::remove_cv_t<T>>::template GetFormatSpecifier<CharType>(), Value);
+	using ValueType = std::remove_cv_t<T>;
+	if constexpr (std::is_integral_v<ValueType>)
+	{
+		return UE::Core::Private::AppendInteger(Builder, static_cast<ValueType>(Value));
+	}
+	else
+	{
+		return Builder.Appendf(TFormatSpecifier<ValueType>::template GetFormatSpecifier<CharType>(), Value);
+	}
 }
 
 /**

@@ -336,6 +336,51 @@ TEST_CASE("Core::String::StringBuilder", "[Core][String][Smoke]")
 		CHECK(Builder == TEXTVIEW("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"));
 	}
 
+	SECTION("Append Integer")
+	{
+		TStringBuilder<128> Builder;
+		Builder << int32(0) << ' ' << int32(7) << ' ' << int32(-7) << ' ' << int32(10) << ' ' << MAX_int32 << ' ' << MIN_int32;
+		CHECK(Builder == TEXTVIEW("0 7 -7 10 2147483647 -2147483648"));
+
+		Builder.Reset();
+		Builder << MAX_int64 << ' ' << MIN_int64 << ' ' << MAX_uint64 << ' ' << MAX_uint32;
+		CHECK(Builder == TEXTVIEW("9223372036854775807 -9223372036854775808 18446744073709551615 4294967295"));
+
+		Builder.Reset();
+		Builder << MIN_int8 << ' ' << MAX_uint8 << ' ' << MIN_int16 << ' ' << MAX_uint16 << ' ' << long(-12) << ' ' << (unsigned long)(12);
+		CHECK(Builder == TEXTVIEW("-128 255 -32768 65535 -12 12"));
+
+		const volatile int32 Volatile = -42;
+		Builder.Reset();
+		Builder << Volatile;
+		CHECK(Builder == TEXTVIEW("-42"));
+	}
+
+	SECTION("Append Integer Matches Appendf")
+	{
+		const int64 Values[] = { 0, 1, -1, 9, 10, -10, 99, 100, 123456789, -123456789, MAX_int32, MIN_int32, MAX_int64, MIN_int64 };
+		for (int64 Value : Values)
+		{
+			TStringBuilder<64> Expected;
+			Expected.Appendf(TEXT("%lld %d %u"), Value, int32(Value), uint32(Value));
+			TStringBuilder<64> Actual;
+			Actual << Value << ' ' << int32(Value) << ' ' << uint32(Value);
+			CHECK(Actual.ToView() == Expected.ToView());
+
+			TAnsiStringBuilder<64> ExpectedAnsi;
+			ExpectedAnsi.Appendf("%lld", Value);
+			TAnsiStringBuilder<64> ActualAnsi;
+			ActualAnsi << Value;
+			CHECK(ActualAnsi.ToView() == ExpectedAnsi.ToView());
+
+			TUtf8StringBuilder<64> ExpectedUtf8;
+			ExpectedUtf8.Appendf(UTF8TEXT("%lld"), Value);
+			TUtf8StringBuilder<64> ActualUtf8;
+			ActualUtf8 << Value;
+			CHECK(ActualUtf8.ToView() == ExpectedUtf8.ToView());
+		}
+	}
+
 	SECTION("NullTerminator")
 	{
 		// Validate that space for a null terminator is only allocated when null termination is requested.
