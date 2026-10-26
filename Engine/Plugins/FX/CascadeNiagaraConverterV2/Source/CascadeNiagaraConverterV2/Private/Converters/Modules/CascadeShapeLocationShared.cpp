@@ -4,6 +4,7 @@
 #include "Conversion/CascadeNiagaraConverterPaths.h"
 #include "Conversion/CascadeNiagaraDistributions.h"
 #include "Conversion/CascadeNiagaraScriptInputs.h"
+#include "Conversion/CascadeNiagaraUtils.h"
 #include "Core/CascadeNiagaraConversionContexts.h"
 
 UCascadeConvScriptContext* CascadeConvShapeLocation::AddShapeLocationScript(UCascadeConvEmitterContext* Emitter)
@@ -25,7 +26,31 @@ UCascadeConvScriptContext* CascadeConvShapeLocation::AddShapeLocationScript(UCas
 		ShapeScript->SetPreserveStackOrder(true);
 	}
 
+	// The module writes Particles.Position = Shape Origin + shape offset; Shape Origin defaults to the simulation position.
+	ShapeScript->SetParameter(TEXT("Shape Origin"), CreateScriptInputLinkedParameter(TEXT("Particles.Position"), ECascadeConvScriptInputType::Position));
+
 	return ShapeScript;
+}
+
+void CascadeConvShapeLocation::ApplyEmitterRotation(UCascadeConvEmitterContext* Emitter, UCascadeConvScriptContext* ShapeScript, const UParticleModuleRequired* Required)
+{
+	using namespace CascadeConv;
+
+	if (!Utils::HasEmitterRotation(Required))
+	{
+		return;
+	}
+
+	const FString ShapeVectorName = ShapeScript->MakeModuleOutputParameter(TEXT("Particles"), TEXT("ShapeVector"));
+
+	UCascadeConvScriptContext* DeltaScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_SubtractVector)));
+	DeltaScript->SetParameter(TEXT("A"), Utils::RotateByEmitterRotation(CreateScriptInputLinkedParameter(ShapeVectorName, ECascadeConvScriptInputType::Vec3), Required));
+	DeltaScript->SetParameter(TEXT("B"), CreateScriptInputLinkedParameter(ShapeVectorName, ECascadeConvScriptInputType::Vec3));
+
+	UCascadeConvScriptContext* AddPosScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_AddVectorToPosition)));
+	AddPosScript->SetParameter(TEXT("Position"), CreateScriptInputLinkedParameter(TEXT("Particles.Position"), ECascadeConvScriptInputType::Position));
+	AddPosScript->SetParameter(TEXT("Vector"), Utils::TransformLocalToSimulation(CreateScriptInputDynamic(DeltaScript, ECascadeConvScriptInputType::Vec3)));
+	Emitter->SetParameterDirectly(TEXT("Particles.Position"), CreateScriptInputDynamic(AddPosScript, ECascadeConvScriptInputType::Position), ECascadeConvScriptExecutionCategory::ParticleSpawn);
 }
 
 UCascadeConvScriptInput* CascadeConvShapeLocation::BuildRadialVelocityVector(UCascadeConvScriptContext* ShapeScript, UCascadeConvScriptInput* OffsetInput, bool bLocalSpace)
@@ -95,7 +120,7 @@ uint8 CascadeConvShapeLocation::MakeSphereAxisMask(bool PX, bool NX, bool PY, bo
 	return (PX ? 0x01 : 0) | (NX ? 0x02 : 0) | (PY ? 0x04 : 0) | (NY ? 0x08 : 0) | (PZ ? 0x10 : 0) | (NZ ? 0x20 : 0);
 }
 
-void CascadeConvShapeLocation::ApplyAxisRestrictionFold(UCascadeConvEmitterContext* Emitter, UCascadeConvScriptContext* ShapeScript, bool PX, bool NX, bool PY, bool NY, bool PZ, bool NZ)
+void CascadeConvShapeLocation::ApplyAxisRestrictionFold(UCascadeConvEmitterContext* Emitter, UCascadeConvScriptContext* ShapeScript, const UParticleModuleRequired* Required, bool PX, bool NX, bool PY, bool NY, bool PZ, bool NZ)
 {
 	using namespace CascadeConv;
 
@@ -140,18 +165,31 @@ void CascadeConvShapeLocation::ApplyAxisRestrictionFold(UCascadeConvEmitterConte
 	FoldedScript->SetParameter(TEXT("A"), CreateScriptInputDynamic(SignPartScript, ECascadeConvScriptInputType::Vec3));
 	FoldedScript->SetParameter(TEXT("B"), CreateScriptInputDynamic(AbsPartScript, ECascadeConvScriptInputType::Vec3));
 
-	// delta = foldedVector - ShapeVector (= foldedVector + ShapeVector * -1).
-	UCascadeConvScriptContext* NegShapeScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_MultiplyVector)));
-	NegShapeScript->SetParameter(TEXT("A"), ShapeVector());
-	NegShapeScript->SetParameter(TEXT("B"), CreateScriptInputVector(FVector(-1.0, -1.0, -1.0)));
+	UCascadeConvScriptInput* DeltaInput = nullptr;
+	if (Utils::HasEmitterRotation(Required))
+	{
+		// delta = LocalToSim(R * foldedVector - ShapeVector): fold in the emitter frame, then rotate the restricted vector.
+		UCascadeConvScriptContext* RotatedDeltaScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_SubtractVector)));
+		RotatedDeltaScript->SetParameter(TEXT("A"), Utils::RotateByEmitterRotation(CreateScriptInputDynamic(FoldedScript, ECascadeConvScriptInputType::Vec3), Required));
+		RotatedDeltaScript->SetParameter(TEXT("B"), ShapeVector());
+		DeltaInput = Utils::TransformLocalToSimulation(CreateScriptInputDynamic(RotatedDeltaScript, ECascadeConvScriptInputType::Vec3));
+	}
+	else
+	{
+		// delta = foldedVector - ShapeVector (= foldedVector + ShapeVector * -1).
+		UCascadeConvScriptContext* NegShapeScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_MultiplyVector)));
+		NegShapeScript->SetParameter(TEXT("A"), ShapeVector());
+		NegShapeScript->SetParameter(TEXT("B"), CreateScriptInputVector(FVector(-1.0, -1.0, -1.0)));
 
-	UCascadeConvScriptContext* DeltaScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_AddVector)));
-	DeltaScript->SetParameter(TEXT("A"), CreateScriptInputDynamic(FoldedScript, ECascadeConvScriptInputType::Vec3));
-	DeltaScript->SetParameter(TEXT("B"), CreateScriptInputDynamic(NegShapeScript, ECascadeConvScriptInputType::Vec3));
+		UCascadeConvScriptContext* DeltaScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_AddVector)));
+		DeltaScript->SetParameter(TEXT("A"), CreateScriptInputDynamic(FoldedScript, ECascadeConvScriptInputType::Vec3));
+		DeltaScript->SetParameter(TEXT("B"), CreateScriptInputDynamic(NegShapeScript, ECascadeConvScriptInputType::Vec3));
+		DeltaInput = CreateScriptInputDynamic(DeltaScript, ECascadeConvScriptInputType::Vec3);
+	}
 
 	// Particles.Position += delta, after ShapeLocation has written the full-shape position.
 	UCascadeConvScriptContext* AddPosScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_AddVectorToPosition)));
 	AddPosScript->SetParameter(TEXT("Position"), CreateScriptInputLinkedParameter(TEXT("Particles.Position"), ECascadeConvScriptInputType::Position));
-	AddPosScript->SetParameter(TEXT("Vector"), CreateScriptInputDynamic(DeltaScript, ECascadeConvScriptInputType::Vec3));
+	AddPosScript->SetParameter(TEXT("Vector"), DeltaInput);
 	Emitter->SetParameterDirectly(TEXT("Particles.Position"), CreateScriptInputDynamic(AddPosScript, ECascadeConvScriptInputType::Position), ECascadeConvScriptExecutionCategory::ParticleSpawn);
 }

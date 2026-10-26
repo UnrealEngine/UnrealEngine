@@ -47,6 +47,7 @@ namespace CascadeConvPaths
 	extern const TCHAR* const DI_RandomRangeInt;
 	extern const TCHAR* const DI_RandomRangeVec2;
 	extern const TCHAR* const DI_RandomRangeVector;
+	extern const TCHAR* const DI_RotateVectorByQuaternion;
 	extern const TCHAR* const DI_SelectVectorFromArray;
 	extern const TCHAR* const DI_SetBoolByFloatComparison;
 	extern const TCHAR* const DI_SplitVector;
@@ -152,7 +153,8 @@ namespace CascadeConvPaths
 	extern const TCHAR* const Enum_WrapClamp;
 
 	// Enum values
-	// MakeQuaternion DI "Quaternion From" == build from X/Y/Z Euler angles.
+	// MakeQuaternion DI "Quaternion From" values.
+	constexpr int32 MakeQuaternionFromAxisAngle = 0;
 	constexpr int32 MakeQuaternionFromXYZ = 2;
 
 	// Empty emitter template

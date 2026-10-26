@@ -5,6 +5,7 @@
 #include "Particles/ParticleEmitter.h"
 #include "Particles/ParticleLODLevel.h"
 #include "Particles/ParticleModule.h"
+#include "Particles/ParticleModuleRequired.h"
 #include "Particles/TypeData/ParticleModuleTypeDataBase.h"
 
 namespace CascadeConvLWE
@@ -113,6 +114,14 @@ namespace CascadeConvLWE
 		if (!TypeDataReason.IsEmpty())
 		{
 			Result.Modules.Add({ FString::Printf(TEXT("[TypeData] %s"), *Result.TypeData), Result.Verdict, TypeDataReason });
+		}
+
+		// The stateful path applies the emitter frame per module; stateless can only pre-rotate constants.
+		const UParticleModuleRequired* Required = Lod->RequiredModule;
+		if (Required != nullptr && (!Required->EmitterRotation.IsZero() || Required->EmitterOrigin != FVector::ZeroVector))
+		{
+			Result.Verdict = Worse(Result.Verdict, EVerdict::Blocked);
+			Result.Modules.Add({ TEXT("[Required] Emitter Origin / Rotation"), EVerdict::Blocked, TEXT("non-identity emitter transform is only converted on the stateful path") });
 		}
 
 		// Lod->Modules covers the stack (incl. SpawnPerUnit, the spawn-related blocker). The standard rate/burst

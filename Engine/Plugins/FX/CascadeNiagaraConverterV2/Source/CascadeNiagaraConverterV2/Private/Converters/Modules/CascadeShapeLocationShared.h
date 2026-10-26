@@ -8,16 +8,25 @@ class UCascadeConvEmitterContext;
 class UCascadeConvScriptContext;
 class UCascadeConvScriptInput;
 class UDistribution;
+class UParticleModuleRequired;
 
 namespace CascadeConvShapeLocation
 {
 	/**
 	 * Find or add the Shape Location spawn module, giving every additional shape module (a second Sphere, a Cylinder
 	 * after a Sphere, ...) its own instance instead of collapsing onto the last one. Sphere and cylinder share the chain
-	 * key, so mixed shapes chain too; each instance adds its shape vector to Particles.Position, matching Cascade's
-	 * additive location modules. Chained instances opt out of stack-dependency fixup to keep authored order.
+	 * key, so mixed shapes chain too. Shape Origin links to the running Particles.Position so each instance adds its
+	 * shape vector on top of the emitter origin and earlier location modules, matching Cascade's additive location
+	 * modules. Chained instances opt out of stack-dependency fixup to keep authored order.
 	 */
 	UCascadeConvScriptContext* AddShapeLocationScript(UCascadeConvEmitterContext* Emitter);
+
+	/**
+	 * Rotate the shape's spawn offset by the Required module's EmitterRotation: Particles.Position += LocalToSim(R*V - V),
+	 * where V is Particles.ShapeLocation.ShapeVector. Call after the shape module is configured. No-op without rotation.
+	 * Do not combine with ApplyAxisRestrictionFold, which applies the rotation to the folded vector itself.
+	 */
+	void ApplyEmitterRotation(UCascadeConvEmitterContext* Emitter, UCascadeConvScriptContext* ShapeScript, const UParticleModuleRequired* Required);
 
 	/**
 	 * Fold Particles.ShapeLocation.ShapeVector into the octant selected by Cascade's Positive/Negative XYZ flags, then
@@ -25,8 +34,9 @@ namespace CascadeConvShapeLocation
 	 * -|c|; neither -> 0. Keeps every particle at uniform density (unlike hemisphere/hemicircle restriction) and is
 	 * exact for local-space emitters, since the shape vector is in simulation space aligned with the emitter's axes.
 	 * Shared by the sphere and cylinder location converters. Call after the ShapeLocation module is configured.
+	 * With a Required module EmitterRotation the shift becomes LocalToSim(R*Folded - V), so the restricted shape is rotated.
 	 */
-	void ApplyAxisRestrictionFold(UCascadeConvEmitterContext* Emitter, UCascadeConvScriptContext* ShapeScript, bool PX, bool NX, bool PY, bool NY, bool PZ, bool NZ);
+	void ApplyAxisRestrictionFold(UCascadeConvEmitterContext* Emitter, UCascadeConvScriptContext* ShapeScript, const UParticleModuleRequired* Required, bool PX, bool NX, bool PY, bool NY, bool PZ, bool NZ);
 
 	/** Pack Cascade's Positive/Negative XYZ flags into the Niagara sphere axis mask (bits +X, -X, +Y, -Y, +Z, -Z). */
 	uint8 MakeSphereAxisMask(bool PX, bool NX, bool PY, bool NY, bool PZ, bool NZ);

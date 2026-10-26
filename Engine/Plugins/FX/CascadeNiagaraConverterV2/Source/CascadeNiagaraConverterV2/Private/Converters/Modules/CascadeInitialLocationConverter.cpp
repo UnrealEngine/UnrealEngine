@@ -5,6 +5,7 @@
 #include "Conversion/CascadeNiagaraConverterPaths.h"
 #include "Conversion/CascadeNiagaraDistributions.h"
 #include "Conversion/CascadeNiagaraScriptInputs.h"
+#include "Conversion/CascadeNiagaraUtils.h"
 #include "Core/CascadeNiagaraConversionContexts.h"
 
 #include "Particles/Location/ParticleModuleLocation.h"
@@ -40,7 +41,7 @@ public:
 		UCascadeConvScriptInput* PositionInput = CreateScriptInputForDistribution(Module->StartLocation.Distribution, Options);
 
 		UCascadeConvScriptContext* TransformScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_TransformVector)));
-		TransformScript->SetParameter(TEXT("Vector"), PositionInput);
+		TransformScript->SetParameter(TEXT("Vector"), Utils::RotateByEmitterRotation(PositionInput, Args.RequiredModule));
 		UCascadeConvScriptInput* TransformInput = CreateScriptInputDynamic(TransformScript, ECascadeConvScriptInputType::Vec3);
 
 		// Particles.Position += offset, via the core AddVectorToPosition dynamic input.

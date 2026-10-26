@@ -40,6 +40,7 @@ namespace CascadeConvPaths
 	const TCHAR* const DI_RandomRangeInt = TEXT("/Niagara/DynamicInputs/UniformRange/V2/RandomRangeInt.RandomRangeInt");
 	const TCHAR* const DI_RandomRangeVec2 = TEXT("/Niagara/DynamicInputs/UniformRange/V2/RandomRangeVector2D.RandomRangeVector2D");
 	const TCHAR* const DI_RandomRangeVector = TEXT("/Niagara/DynamicInputs/UniformRange/V2/RandomRangeVector.RandomRangeVector");
+	const TCHAR* const DI_RotateVectorByQuaternion = TEXT("/Niagara/DynamicInputs/Vectors/RotateVectorByQuaternion.RotateVectorByQuaternion");
 	const TCHAR* const DI_SelectVectorFromArray = TEXT("/Niagara/DynamicInputs/Arrays/SelectVectorFromArray.SelectVectorFromArray");
 	const TCHAR* const DI_SetBoolByFloatComparison = TEXT("/Niagara/DynamicInputs/Bool/SetBoolByFloatComparison.SetBoolByFloatComparison");
 	const TCHAR* const DI_SplitVector = TEXT("/Niagara/DynamicInputs/CascadeConversion/SplitVector.SplitVector");

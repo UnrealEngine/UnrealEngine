@@ -5,8 +5,10 @@
 #include "Conversion/CascadeNiagaraConverterPaths.h"
 #include "Conversion/CascadeNiagaraDistributions.h"
 #include "Conversion/CascadeNiagaraScriptInputs.h"
+#include "Conversion/CascadeNiagaraUtils.h"
 #include "Core/CascadeNiagaraConversionContexts.h"
 
+#include "Particles/ParticleModuleRequired.h"
 #include "Particles/Velocity/ParticleModuleVelocity.h"
 
 class FCascadeParticleVelocityConverter : public IFXModuleConverter
@@ -32,11 +34,16 @@ public:
 			// deduping onto the first.
 			UCascadeConvScriptContext* AddVelocityScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_AddVelocity), FCascadeConvScriptVersion(1, 2)));
 			Emitter->AddModuleScript(TEXT("AddVelocityInCone"), AddVelocityScript, ECascadeConvScriptExecutionCategory::ParticleSpawn);
-			AddVelocityScript->SetParameter(TEXT("Velocity"), CreateScriptInputForDistribution(Module->StartVelocity.Distribution, CascadeConvPaths::Attr_EmitterLoopedAge));
+			UCascadeConvScriptInput* VelocityInput = CreateScriptInputForDistribution(Module->StartVelocity.Distribution, CascadeConvPaths::Attr_EmitterLoopedAge);
 			if (bWorldSpace)
 			{
 				AddVelocityScript->SetParameter(TEXT("Rotation Coordinate Space"), CreateScriptInputEnum(CascadeConvPaths::Enum_CoordinateSpace, TEXT("World")));
 			}
+			else
+			{
+				VelocityInput = Utils::RotateByEmitterRotation(VelocityInput, Args.RequiredModule);
+			}
+			AddVelocityScript->SetParameter(TEXT("Velocity"), VelocityInput);
 		}
 
 		if (!DistributionAlwaysEqualsFloat(Module->StartVelocityRadial.Distribution, 0.0f))
@@ -46,6 +53,14 @@ public:
 			UCascadeConvScriptContext* PointForceScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_AddVelocityFromPoint)));
 			Emitter->AddModuleScript(TEXT("PointForce"), PointForceScript, ECascadeConvScriptExecutionCategory::ParticleSpawn);
 			PointForceScript->SetParameter(TEXT("Velocity Strength"), CreateScriptInputForDistribution(Module->StartVelocityRadial.Distribution, CascadeConvPaths::Attr_EmitterLoopedAge));
+
+			// Cascade radiates from the emitter origin (EmitterToSimulation.GetOrigin()), not the component origin.
+			const FVector EmitterOrigin = Args.RequiredModule != nullptr ? Args.RequiredModule->EmitterOrigin : FVector::ZeroVector;
+			if (EmitterOrigin != FVector::ZeroVector)
+			{
+				PointForceScript->SetParameter(TEXT("Origin Offset"), CreateScriptInputVector(EmitterOrigin));
+				PointForceScript->SetParameter(TEXT("Origin Offset Coordinate Space"), CreateScriptInputEnum(CascadeConvPaths::Enum_CoordinateSpace, TEXT("Local")));
+			}
 		}
 
 		if (bNeedSolver)

@@ -5,9 +5,11 @@
 #include "Conversion/CascadeNiagaraConverterPaths.h"
 #include "Conversion/CascadeNiagaraDistributions.h"
 #include "Conversion/CascadeNiagaraScriptInputs.h"
+#include "Conversion/CascadeNiagaraUtils.h"
 #include "Core/CascadeNiagaraConversionContexts.h"
 
 #include "Particles/Acceleration/ParticleModuleAcceleration.h"
+#include "Particles/ParticleModuleRequired.h"
 
 class FCascadeAccelerationConverter : public IFXModuleConverter
 {
@@ -33,6 +35,11 @@ public:
 		}
 
 		UCascadeConvScriptInput* AccelInput = CreateScriptInputForDistribution(Module->Acceleration.Distribution, CascadeConvPaths::Attr_EmitterLoopedAge);
+		// Cascade only applies the emitter frame to acceleration on local-space emitters.
+		if (Args.RequiredModule != nullptr && Args.RequiredModule->bUseLocalSpace && !Module->bAlwaysInWorldSpace)
+		{
+			AccelInput = Utils::RotateByEmitterRotation(AccelInput, Args.RequiredModule);
+		}
 
 		Emitter->SetParameterDirectly(TEXT("Particles.Acceleration"), AccelInput, ECascadeConvScriptExecutionCategory::ParticleSpawn);
 		AccelScript->SetParameter(TEXT("Acceleration"), CreateScriptInputLinkedParameter(TEXT("Particles.Acceleration"), ECascadeConvScriptInputType::Vec3));

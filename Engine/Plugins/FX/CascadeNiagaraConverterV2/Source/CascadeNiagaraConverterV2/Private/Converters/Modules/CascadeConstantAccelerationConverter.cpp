@@ -4,9 +4,11 @@
 #include "Converters/FXConverterFactories.h"
 #include "Conversion/CascadeNiagaraConverterPaths.h"
 #include "Conversion/CascadeNiagaraScriptInputs.h"
+#include "Conversion/CascadeNiagaraUtils.h"
 #include "Core/CascadeNiagaraConversionContexts.h"
 
 #include "Particles/Acceleration/ParticleModuleAccelerationConstant.h"
+#include "Particles/ParticleModuleRequired.h"
 
 class FCascadeConstantAccelerationConverter : public IFXModuleConverter
 {
@@ -25,7 +27,10 @@ public:
 		UCascadeConvScriptContext* AccelScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_AccelerationForce)));
 		Emitter->AddModuleScript(TEXT("ConstantAccelerationForce"), AccelScript, ECascadeConvScriptExecutionCategory::ParticleUpdate);
 
-		AccelScript->SetParameter(TEXT("Acceleration"), CreateScriptInputVector(Module->Acceleration));
+		// Cascade only applies the emitter frame to acceleration on local-space emitters.
+		UCascadeConvScriptInput* AccelInput = CreateScriptInputVector(Module->Acceleration);
+		const bool bApplyEmitterFrame = Args.RequiredModule != nullptr && Args.RequiredModule->bUseLocalSpace && !Module->bAlwaysInWorldSpace;
+		AccelScript->SetParameter(TEXT("Acceleration"), bApplyEmitterFrame ? Utils::RotateByEmitterRotation(AccelInput, Args.RequiredModule) : AccelInput);
 
 		Emitter->FindOrAddModuleScript(
 			TEXT("SolveForcesAndVelocity"),

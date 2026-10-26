@@ -35,14 +35,6 @@ public:
 		{
 			Emitter->Log(TEXT("Emitter significance (SignificanceLevel / bDisableWhenInsignficant) has no per-emitter Niagara equivalent and was skipped."), ENiagaraMessageSeverity::Warning);
 		}
-		if (!Required->EmitterRotation.IsZero())
-		{
-			Emitter->Log(FString::Printf(TEXT("Required module Emitter Rotation (%s) is not converted; spawn locations, velocities and accelerations are not rotated."), *Required->EmitterRotation.ToString()), ENiagaraMessageSeverity::Error);
-		}
-		if (Required->EmitterOrigin != FVector::ZeroVector)
-		{
-			Emitter->Log(FString::Printf(TEXT("Required module Emitter Origin (%s) is only applied as an initial position offset; shape locations and radial velocity ignore it."), *Required->EmitterOrigin.ToString()), ENiagaraMessageSeverity::Error);
-		}
 
 		// Local space.
 		Emitter->SetLocalSpace(Required->bUseLocalSpace);
@@ -111,9 +103,10 @@ public:
 			FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_InitializeParticle)),
 			ECascadeConvScriptExecutionCategory::ParticleSpawn);
 
+		// Always seed Particles.Position: location modules (including Shape Location) add on top of it, as in Cascade.
+		InitializeScript->SetParameter(TEXT("Position Mode"), CreateScriptInputEnum(CascadeConvPaths::Enum_PositionInitializationMode, TEXT("Simulation Position")));
 		if (Required->EmitterOrigin != FVector::ZeroVector)
 		{
-			InitializeScript->SetParameter(TEXT("Position Mode"), CreateScriptInputEnum(CascadeConvPaths::Enum_PositionInitializationMode, TEXT("Simulation Position")));
 			InitializeScript->SetParameter(TEXT("UsePositionOffset"), CreateScriptInputBool(true));
 			InitializeScript->SetParameter(TEXT("Position Offset"), CreateScriptInputVector(Required->EmitterOrigin));
 			InitializeScript->SetParameter(TEXT("Position Offset Coordinate Space"), CreateScriptInputEnum(CascadeConvPaths::Enum_CoordinateSpace, TEXT("Local")));

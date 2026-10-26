@@ -55,9 +55,10 @@ public:
 
 		// Cascade restricts the spawn region per Positive/Negative XYZ; Niagara's cylinder can't express that natively.
 		// Fold the shape vector into the requested octant instead (uniform-correct for local-space emitters).
-		if (!(PX && PY && PZ && NX && NY && NZ))
+		const bool bFolded = !(PX && PY && PZ && NX && NY && NZ);
+		if (bFolded)
 		{
-			CascadeConvShapeLocation::ApplyAxisRestrictionFold(Emitter, ShapeScript, PX, NX, PY, NY, PZ, NZ);
+			CascadeConvShapeLocation::ApplyAxisRestrictionFold(Emitter, ShapeScript, Args.RequiredModule, PX, NX, PY, NY, PZ, NZ);
 			if (!Emitter->GetLocalSpace())
 			{
 				Emitter->LogWithTitle(
@@ -76,6 +77,10 @@ public:
 
 		// Apply the prepared offset to the shape module (config only; the Set was already emitted before the module).
 		CascadeConvShapeLocation::ApplyShapeOffset(ShapeScript, Offset);
+		if (!bFolded)
+		{
+			CascadeConvShapeLocation::ApplyEmitterRotation(Emitter, ShapeScript, Args.RequiredModule);
+		}
 
 		if (Module->Velocity)
 		{
@@ -119,7 +124,7 @@ public:
 				VelocityInput = CreateScriptInputDynamic(MultiplyScript, ECascadeConvScriptInputType::Vec3);
 			}
 
-			AddVelocityScript->SetParameter(TEXT("Velocity"), CascadeConv::Utils::TransformLocalToSimulation(VelocityInput));
+			AddVelocityScript->SetParameter(TEXT("Velocity"), Utils::TransformLocalToSimulation(Utils::RotateByEmitterRotation(VelocityInput, Args.RequiredModule)));
 
 			Emitter->FindOrAddModuleScript(
 				TEXT("SolveForcesAndVelocity"),
