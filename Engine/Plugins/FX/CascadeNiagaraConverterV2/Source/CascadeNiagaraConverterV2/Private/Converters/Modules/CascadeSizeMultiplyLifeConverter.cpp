@@ -8,6 +8,7 @@
 #include "Core/CascadeNiagaraConversionContexts.h"
 
 #include "NiagaraRendererProperties.h"
+#include "Particles/Light/ParticleModuleLight.h"
 #include "Particles/ParticleModuleRequired.h"
 #include "Particles/ParticleSpriteEmitter.h"
 #include "Particles/Size/ParticleModuleSizeMultiplyLife.h"
@@ -31,8 +32,9 @@ public:
 		{
 			ConvertMeshSize(Module, Emitter);
 		}
-		else if (Emitter->FindRenderer(TEXT("SpriteRenderer")) != nullptr)
+		else if (Emitter->FindRenderer(TEXT("SpriteRenderer")) != nullptr || HasEnabledSimpleLightModule(Args.AllModules))
 		{
+			// Light radius is derived from SpriteSize; the light renderer may not have been added yet.
 			ConvertSpriteSize(Module, Args.RequiredModule, Emitter);
 		}
 		else
@@ -42,6 +44,16 @@ public:
 	}
 
 private:
+	// High-quality lights are excluded: their converted radius does not read SpriteSize.
+	static bool HasEnabledSimpleLightModule(TArrayView<UParticleModule*> Modules)
+	{
+		return Modules.ContainsByPredicate([](const UParticleModule* Candidate)
+		{
+			const UParticleModuleLight* Light = Cast<UParticleModuleLight>(Candidate);
+			return Light != nullptr && Light->bEnabled && !Light->bHighQualityLights;
+		});
+	}
+
 	void ConvertRibbonSize(UParticleModuleSizeMultiplyLife* Module, UCascadeConvEmitterContext* Emitter, UNiagaraRendererProperties* Renderer)
 	{
 		using namespace CascadeConv;

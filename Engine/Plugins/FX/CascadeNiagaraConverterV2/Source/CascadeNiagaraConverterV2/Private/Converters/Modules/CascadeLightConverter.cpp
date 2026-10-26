@@ -11,6 +11,7 @@
 #include "NiagaraComponentRendererProperties.h"
 #include "NiagaraLightRendererProperties.h"
 #include "Particles/Light/ParticleModuleLight.h"
+#include "Particles/ParticleModuleRequired.h"
 
 class FCascadeLightConverter : public IFXModuleConverter
 {
@@ -28,15 +29,28 @@ public:
 		}
 		else
 		{
-			ConvertLowQualityLight(Module, Args.EmitterContext);
+			ConvertLowQualityLight(Module, Args.RequiredModule, Args.EmitterContext);
 		}
 	}
 
 private:
-	void WarnSpawnFraction(UParticleModuleLight* Module, UCascadeConvEmitterContext* Emitter)
+	void ApplySpawnFraction(UParticleModuleLight* Module, UCascadeConvEmitterContext* Emitter, UNiagaraRendererProperties* RendererProps)
 	{
-		const bool bVerbose = (Module->SpawnFraction == 1.0f);
-		Emitter->Log(TEXT("Cascade light specified a spawn fraction but this mode is not supported by the asset converter."), ENiagaraMessageSeverity::Warning, bVerbose);
+		using namespace CascadeConv;
+		if (Module->SpawnFraction >= 1.0f)
+		{
+			return;
+		}
+
+		// Cascade lights a particle when rand < SpawnFraction; floor(rand + 1 - SpawnFraction) is 0 for exactly those particles.
+		const float SpawnFraction = FMath::Max(Module->SpawnFraction, 0.0f);
+		UCascadeConvScriptContext* IntFromFloatScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_IntFromFloat)));
+		IntFromFloatScript->SetParameter(TEXT("Float"), CreateScriptInputRandomRangeFloat(1.0f - SpawnFraction, 2.0f - SpawnFraction));
+		IntFromFloatScript->SetParameter(TEXT("Conversion Mode"), CreateScriptInputEnum(CascadeConvPaths::Enum_IntegerConversionMode, TEXT("Floor")));
+
+		// Own attribute rather than Particles.VisibilityTag so a sprite renderer on the same emitter is unaffected.
+		Emitter->SetParameterDirectly(TEXT("Particles.LightVisibilityTag"), CreateScriptInputDynamic(IntFromFloatScript, ECascadeConvScriptInputType::Int), ECascadeConvScriptExecutionCategory::ParticleSpawn);
+		Emitter->SetRendererBinding(RendererProps, TEXT("RendererVisibilityTagBinding"), TEXT("Particles.LightVisibilityTag"), ENiagaraRendererSourceDataMode::Particles);
 	}
 
 	void ApplyLightExponent(UParticleModuleLight* Module, UCascadeConvEmitterContext* Emitter)
@@ -48,7 +62,7 @@ private:
 		}
 	}
 
-	void ConvertLowQualityLight(UParticleModuleLight* Module, UCascadeConvEmitterContext* Emitter)
+	void ConvertLowQualityLight(UParticleModuleLight* Module, UParticleModuleRequired* Required, UCascadeConvEmitterContext* Emitter)
 	{
 		using namespace CascadeConv;
 
@@ -57,7 +71,12 @@ private:
 		LightProps->bAlphaScalesBrightness = true;
 		LightProps->bAffectsTranslucency = Module->bAffectsTranslucency;
 
-		WarnSpawnFraction(Module, Emitter);
+		// Cascade scales light radius by component scale at render time, square alignments by X only (GetParticleSize).
+		const EParticleScreenAlignment Alignment = Required->ScreenAlignment;
+		const bool bSquare = Alignment == PSA_Square || Alignment == PSA_FacingCameraPosition || Alignment == PSA_FacingCameraDistanceBlend;
+		LightProps->RadiusOwnerScaleMode = bSquare ? ENiagaraLightRadiusOwnerScaleMode::XAxis : ENiagaraLightRadiusOwnerScaleMode::AverageXY;
+
+		ApplySpawnFraction(Module, Emitter, LightProps);
 		ApplyLightExponent(Module, Emitter);
 
 		// Use the conversion script to replicate Cascade's light scaling behaviour.
@@ -83,7 +102,7 @@ private:
 		UNiagaraComponentRendererProperties* ComponentProps = NewObject<UNiagaraComponentRendererProperties>();
 		ComponentProps->ComponentType = UPointLightComponent::StaticClass();
 
-		WarnSpawnFraction(Module, Emitter);
+		ApplySpawnFraction(Module, Emitter, ComponentProps);
 		ApplyLightExponent(Module, Emitter);
 
 		Emitter->SetParameterDirectly(TEXT("Particles.LightColor"), CreateScriptInputForDistribution(Module->ColorScaleOverLife.Distribution, CascadeConvPaths::Attr_ParticlesNormalizedAge), ECascadeConvScriptExecutionCategory::ParticleUpdate);
