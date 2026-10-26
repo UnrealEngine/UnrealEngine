@@ -15,6 +15,7 @@
 #include "Chaos/Framework/MultiBufferResource.h"
 #include "PhysicsSolver.h"
 #include "Chaos/ChaosMarshallingManager.h"
+#include "Chaos/Collision/CollisionConstraintFlags.h"
 #include "Chaos/PullPhysicsDataImp.h"
 #include "RewindData.h"
 #include "Chaos/DebugDrawQueue.h"
@@ -591,6 +592,22 @@ void FRigidBodyHandle_External::SetShapeFilterInstanceData(int32 InShapeIndex, c
 {
 	VerifyContext();
 	GetParticle_LowLevel()->SetShapeFilterInstanceData(InShapeIndex, InstanceData);
+}
+
+void FRigidBodyHandle_External::SetSmoothEdgeCollisionsEnabled(bool bEnabled)
+{
+	VerifyContext();
+	if (TPBDRigidParticle<FReal, 3>*Rigid = GetParticle_LowLevel()->CastToRigidParticle())
+	{
+		if (bEnabled)
+		{
+			Rigid->AddCollisionConstraintFlag(ECollisionConstraintFlags::CCF_SmoothEdgeCollisions);
+		}
+		else
+		{
+			Rigid->RemoveCollisionConstraintFlag(ECollisionConstraintFlags::CCF_SmoothEdgeCollisions);
+		}
+	}
 }
 
 }

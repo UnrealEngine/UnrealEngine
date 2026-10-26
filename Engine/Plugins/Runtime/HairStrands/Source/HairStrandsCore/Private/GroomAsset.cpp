@@ -228,6 +228,48 @@ static FAutoConsoleVariableRef CVarHairStrandsDump_All(
 	TEXT("Dump all the loaded groom assets, groom binding assets, and instanciated groom components."),
 	FConsoleVariableDelegate::CreateStatic(DumpLoadedGroomData));
 
+uint32 FHairGroupResources::FGuides::GetResourcesSize() const
+{
+	uint32 Total = 0;
+	if (RestResource) Total += RestResource->GetResourcesSize();
+	return Total;
+}
+
+uint32 FHairGroupResources::FStrands::GetResourcesSize() const
+{
+	uint32 Total = 0;
+	if (RestResource) 			Total += RestResource->GetResourcesSize();
+	if (InterpolationResource) 	Total += InterpolationResource->GetResourcesSize();
+	if (ClusterResource) 		Total += ClusterResource->GetResourcesSize();
+	#if RHI_RAYTRACING
+	if (RaytracingResource) 	Total += RaytracingResource->GetResourcesSize();
+	#endif
+	return Total;
+}
+
+uint32 FHairGroupResources::FCards::FLOD::GetResourcesSize() const
+{
+	uint32 Total = 0;
+	if (RestResource) 				Total += RestResource->GetResourcesSize();
+	if (InterpolationResource) 		Total += InterpolationResource->GetResourcesSize();
+	if (GuideRestResource) 			Total += GuideRestResource->GetResourcesSize();
+	if (GuideInterpolationResource) Total += GuideInterpolationResource->GetResourcesSize();
+	#if RHI_RAYTRACING
+	if (RaytracingResource) 		Total += RaytracingResource->GetResourcesSize();
+	#endif
+	return Total;
+}
+
+uint32 FHairGroupResources::FMeshes::FLOD::GetResourcesSize() const
+{
+	uint32 Total = 0;
+	if (RestResource) 		Total += RestResource->GetResourcesSize();
+	#if RHI_RAYTRACING
+	if (RaytracingResource) Total += RaytracingResource->GetResourcesSize();
+	#endif
+	return Total;
+}
+
 uint32 FHairGroupPlatformData::FStrands::GetDataSize() const
 {
 	uint32 ATotal = 0;

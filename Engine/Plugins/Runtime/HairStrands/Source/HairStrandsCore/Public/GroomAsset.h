@@ -38,6 +38,10 @@ struct FHairStrandsRestResource;
 struct FHairStrandsInterpolationResource;
 struct FHairStrandsRaytracingResource;
 namespace Nanite { struct FMaterialAudit; }
+struct FHairCardsInterpolationResource;
+struct FHairCardsRestResource;
+struct FHairMeshesRestResource;
+struct FHairStrandsClusterResource;
 
 enum class EHairGroupInfoFlags : uint8
 {
@@ -114,12 +118,7 @@ struct FHairGroupResources
 		bool IsValid() const { return RestResource != nullptr; }
 
 		/* Return the memory size for GPU resources */
-		uint32 GetResourcesSize() const
-		{
-			uint32 Total = 0;
-			if (RestResource) Total += RestResource->GetResourcesSize();
-			return Total;
-		}
+		UE_API uint32 GetResourcesSize() const;
 
 		FHairStrandsRestResource* RestResource = nullptr;
 
@@ -130,17 +129,7 @@ struct FHairGroupResources
 		bool IsValid() const { return RestResource != nullptr; }
 
 		/* Return the memory size for GPU resources */
-		uint32 GetResourcesSize() const
-		{
-			uint32 Total = 0;
-			if (RestResource) 			Total += RestResource->GetResourcesSize();
-			if (InterpolationResource) 	Total += InterpolationResource->GetResourcesSize();
-			if (ClusterResource) 		Total += ClusterResource->GetResourcesSize();
-			#if RHI_RAYTRACING
-			if (RaytracingResource) 	Total += RaytracingResource->GetResourcesSize();
-			#endif
-			return Total;
-		}
+		UE_API uint32 GetResourcesSize() const;
 
 		FHairStrandsRestResource*			RestResource = nullptr;
 		FHairStrandsInterpolationResource*	InterpolationResource = nullptr;
@@ -168,18 +157,7 @@ struct FHairGroupResources
 		struct FLOD
 		{
 			/* Return the memory size for GPU resources */
-			uint32 GetResourcesSize() const
-			{
-				uint32 Total = 0;
-				if (RestResource) 				Total += RestResource->GetResourcesSize();
-				if (InterpolationResource) 		Total += InterpolationResource->GetResourcesSize();
-				if (GuideRestResource) 			Total += GuideRestResource->GetResourcesSize();
-				if (GuideInterpolationResource) Total += GuideInterpolationResource->GetResourcesSize();
-				#if RHI_RAYTRACING
-				if (RaytracingResource) 		Total += RaytracingResource->GetResourcesSize();
-				#endif
-				return Total;
-			}
+			UE_API uint32 GetResourcesSize() const;
 
 			bool IsValid() const { return RestResource != nullptr; }
 
@@ -212,15 +190,7 @@ struct FHairGroupResources
 		struct FLOD
 		{
 			/* Return the memory size for GPU resources */
-			uint32 GetResourcesSize() const
-			{
-				uint32 Total = 0;
-				if (RestResource) 		Total += RestResource->GetResourcesSize();
-				#if RHI_RAYTRACING
-				if (RaytracingResource) Total += RaytracingResource->GetResourcesSize();
-				#endif
-				return Total;
-			}
+			UE_API uint32 GetResourcesSize() const;
 
 			bool IsValid() const { return RestResource != nullptr; }
 

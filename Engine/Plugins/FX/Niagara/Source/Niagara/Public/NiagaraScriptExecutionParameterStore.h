@@ -57,37 +57,7 @@ public:
 	void AddScriptParams(UNiagaraScript* Script, const FNiagaraScriptRuntimeCompiledData* ScriptRuntimeData);
 #endif
 
-	virtual bool AddParameter(const FNiagaraVariable& Param, bool bInitInterfaces = true, bool bTriggerRebind = true, int32* OutOffset = nullptr) override
-	{
-#if WITH_EDITORONLY_DATA
-		int32 NewParamOffset = INDEX_NONE;
-		bool bAdded;
-		if (FNiagaraTypeHelper::IsLWCType(Param.GetType()))
-		{
-			// Custom structs containing LWC type data are converted into SWC structs for the runtime 
-			UScriptStruct* Struct = FNiagaraTypeHelper::FindNiagaraFriendlyTopLevelStruct(Param.GetType().GetScriptStruct(), ENiagaraStructConversion::Simulation);
-			FNiagaraVariable SimParam(FNiagaraTypeDefinition(Struct), Param.GetName());
-			if (Param.IsDataAllocated())
-			{
-				SimParam.AllocateData();
-				FNiagaraTypeRegistry::GetStructConverter(Param.GetType()).ConvertDataToSimulation(SimParam.GetData(), Param.GetData());
-			}
-			bAdded = FNiagaraParameterStore::AddParameter(SimParam, bInitInterfaces, bTriggerRebind, &NewParamOffset);
-		}
-		else
-		{
-			bAdded = FNiagaraParameterStore::AddParameter(Param, bInitInterfaces, bTriggerRebind, &NewParamOffset);
-		}
-		if (OutOffset)
-		{
-			*OutOffset = NewParamOffset;
-		}
-		return bAdded;
-#else
-		check(0);
-		return false;
-#endif
-	}
+	NIAGARA_API virtual bool AddParameter(const FNiagaraVariable& Param, bool bInitInterfaces = true, bool bTriggerRebind = true, int32* OutOffset = nullptr) override;
 
 	virtual bool RemoveParameter(const FNiagaraVariableBase& Param) override
 	{

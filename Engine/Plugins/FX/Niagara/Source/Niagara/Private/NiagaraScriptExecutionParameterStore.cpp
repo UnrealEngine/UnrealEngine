@@ -6,6 +6,7 @@
 #include "NiagaraScript.h"
 #include "NiagaraScriptRuntimeData.h"
 #include "NiagaraSystem.h"
+#include "NiagaraTypeRegistry.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraScriptExecutionParameterStore)
 
@@ -349,3 +350,35 @@ TArrayView<const uint8> FNiagaraScriptInstanceParameterStore::GetScriptLiterals(
 	return MakeArrayView<const uint8>(nullptr, 0);
 }
 #endif
+
+bool FNiagaraScriptExecutionParameterStore::AddParameter(const FNiagaraVariable& Param, bool bInitInterfaces, bool bTriggerRebind, int32* OutOffset)
+{
+#if WITH_EDITORONLY_DATA
+	int32 NewParamOffset = INDEX_NONE;
+	bool bAdded;
+	if (FNiagaraTypeHelper::IsLWCType(Param.GetType()))
+	{
+		// Custom structs containing LWC type data are converted into SWC structs for the runtime 
+		UScriptStruct* Struct = FNiagaraTypeHelper::FindNiagaraFriendlyTopLevelStruct(Param.GetType().GetScriptStruct(), ENiagaraStructConversion::Simulation);
+		FNiagaraVariable SimParam(FNiagaraTypeDefinition(Struct), Param.GetName());
+		if (Param.IsDataAllocated())
+		{
+			SimParam.AllocateData();
+			FNiagaraTypeRegistry::GetStructConverter(Param.GetType()).ConvertDataToSimulation(SimParam.GetData(), Param.GetData());
+		}
+		bAdded = FNiagaraParameterStore::AddParameter(SimParam, bInitInterfaces, bTriggerRebind, &NewParamOffset);
+	}
+	else
+	{
+		bAdded = FNiagaraParameterStore::AddParameter(Param, bInitInterfaces, bTriggerRebind, &NewParamOffset);
+	}
+	if (OutOffset)
+	{
+		*OutOffset = NewParamOffset;
+	}
+	return bAdded;
+#else
+	check(0);
+	return false;
+#endif
+}
