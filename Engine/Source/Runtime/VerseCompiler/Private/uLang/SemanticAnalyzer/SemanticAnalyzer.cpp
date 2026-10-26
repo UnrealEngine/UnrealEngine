@@ -179,6 +179,35 @@ bool BecameCastableAfterUpload(const uLang::CClass& Class, const uint32_t Upload
     return false;
 }
 
+// @HACK: UE-400422 Modules that were path-resolvable before they were gated with @available. A project
+// uploaded before the gate may carry a `using` of such a path that imports nothing from it, and the VST
+// filter removes the gated module from that project's digests entirely, so the path no longer resolves.
+// Such a `using` is treated as importing nothing, whether or not the path resolves, rather than failing the project.
+struct SModuleGatedAfterUpload
+{
+    const char* VersePath;
+    bool (*IsGateEnforced)(uint32_t);
+};
+
+constexpr SModuleGatedAfterUpload GModulesGatedAfterUpload[] =
+{
+    { "/Verse.org/SceneGraph/UI", &VerseFN::UploadedAtFNVersion::EnforceSceneGraphUIModuleGate },
+};
+
+// Returns true if `VersePath` names a module that was only gated after `UploadedAtFNVersion`, meaning a
+// `using` of it from that upload must keep compiling, and import nothing, even though the module is absent.
+bool WasModuleGatedAfterUpload(const uLang::CUTF8String& VersePath, const uint32_t UploadedAtFNVersion)
+{
+    for (const SModuleGatedAfterUpload& GatedModule : GModulesGatedAfterUpload)
+    {
+        if (!GatedModule.IsGateEnforced(UploadedAtFNVersion) && VersePath == GatedModule.VersePath)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 // Flags to record what kind of jumps occur in some code that skip past the succeeding code.
 enum class ESkipFlags : uint8_t
 {
@@ -7223,7 +7252,10 @@ private:
                         }
                     }
 
-                    Module = ResolvePathToModule(Path._Path, Path);
+                    if (!WasModuleGatedAfterUpload(Path._Path, _Context._Package->_UploadedAtFNVersion))
+                    {
+                        Module = ResolvePathToModule(Path._Path, Path);
+                    }
                 }
                 else
                 {
