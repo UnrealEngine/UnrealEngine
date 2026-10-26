@@ -729,14 +729,14 @@ void UCascadeConvEmitterContext::InternalFinalizeStackEntryAddActions()
 	//   Collision computes the collision response into velocity/advection and requires (PostDependency) SolveForcesAndVelocity
 	//   immediately after it; SolveForcesAndVelocity then integrates that into the final velocity/position; SolveOrbit layers a
 	//   render-space orbit offset onto the solved (un-orbited) position; UpdateMeshOrientation orients from the final velocity;
-	//   MeshCameraFacingOption then composes the camera-facing rotation on top of that orientation; SourceMovement is Cascade's
-	//   FinalUpdate and must run last.
+	//   MeshCameraFacingOptionToNiagara then writes the camera-facing orientation the mesh renderer binds to; SourceMovement is
+	//   Cascade's FinalUpdate and must run last. Names must match the FindOrAddModuleScript names exactly.
 	static const TArray<FName> DeferredModuleOrder = {
 		FName(TEXT("Collision")),
 		FName(TEXT("SolveForcesAndVelocity")),
 		FName(TEXT("SolveOrbit")),
 		FName(TEXT("UpdateMeshOrientation")),
-		FName(TEXT("MeshCameraFacingOption")),
+		FName(TEXT("MeshCameraFacingOptionToNiagara")),
 		FName(TEXT("SourceMovement")),
 	};
 
