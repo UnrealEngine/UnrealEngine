@@ -25,6 +25,7 @@ public:
         _Program = ProgramContext._Program;
         _Diagnostics = BuildContext._Diagnostics;
         _TargetVM = BuildContext._Params._TargetVM;
+        _Dialect = BuildContext._Params._Dialect;
     }
 
     virtual void CleanUp(void) override
@@ -38,13 +39,14 @@ public:
     {
         ULANG_ASSERTF(_Program, "ProcesAst called without initializing.");
 
-        GenerateIr(_Program.AsRef(), _Diagnostics.AsRef(), _TargetVM);
+        GenerateIr(_Program.AsRef(), _Diagnostics.AsRef(), _TargetVM, _Dialect);
     }
     //~ End IIrGeneratorPass interface
 private:
     TSPtr<CSemanticProgram> _Program;
     TSPtr<CDiagnostics> _Diagnostics;
     SBuildParams::EWhichVM _TargetVM;
+    EVerseDialect _Dialect = EVerseDialect::Standard;
 };  // CIrGeneratorPass
 
 }  // namespace uLang

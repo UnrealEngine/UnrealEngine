@@ -9,6 +9,7 @@
 #include "uLang/Common/Text/FilePathUtils.h"
 #include "uLang/JSON/JSON.h"
 #include "uLang/SourceProject/VerseScope.h"
+#include "uLang/CompilerPasses/VerseDialect.h"
 
 namespace uLang
 {
@@ -69,6 +70,15 @@ bool ToJSON(const EVerseScope Scope, JSONValue* JSON, JSONMemoryPoolAllocator& A
     return ToJSON(CUTF8StringView(ToString(Scope)), JSON, Allocator);
 }
 
+bool ToJSON(const EVerseDialect Dialect, JSONValue* JSON, JSONMemoryPoolAllocator& Allocator)
+{
+    if (!JSON)
+    {
+        return false;
+    }
+    return ToJSON(CUTF8StringView(ToString(Dialect)), JSON, Allocator);
+}
+
 bool ToJSON(const EPackageRole Role, JSONValue* JSON, JSONMemoryPoolAllocator& Allocator)
 {
     if (!JSON)
@@ -98,6 +108,7 @@ bool ToJSON(const CSourcePackage::SSettings& Value, JSONValue* JSON, JSONMemoryP
 
     return ToJSON(Value._VersePath, "versePath", JSON, Allocator)
         && ToJSON(Value._VerseScope, "verseScope", JSON, Allocator)
+        && (Value._Dialect == EVerseDialect::Standard || ToJSON(Value._Dialect, "verseDialect", JSON, Allocator))
         && ToJSON(Value._Role, "role", JSON, Allocator)
         && ToJSON(Value._VerseVersion, "verseVersion", JSON, Allocator)
         && (!Value._bTreatModulesAsImplicit || ToJSON(Value._bTreatModulesAsImplicit, "treatModulesAsImplicit", JSON, Allocator))

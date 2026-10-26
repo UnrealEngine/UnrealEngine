@@ -1328,9 +1328,7 @@ int32 USubobjectDataSubsystem::DeleteSubobjects(const FSubobjectDataHandle& Cont
 
 								for (UClass* ChildClass : ChildrenOfClass)
 								{
-									UBlueprintGeneratedClass* BPChildClass = CastChecked<UBlueprintGeneratedClass>(ChildClass);
-
-									if (UActorComponent* Component = (UActorComponent*)FindObjectWithOuter(BPChildClass, UActorComponent::StaticClass(), TemplateName))
+									if (UActorComponent* Component = (UActorComponent*)FindObjectWithOuter(ChildClass, UActorComponent::StaticClass(), TemplateName))
 									{
 										Component->Modify();
 										Component->Rename(*RemovedName, /*NewOuter =*/nullptr, REN_DontCreateRedirectors);

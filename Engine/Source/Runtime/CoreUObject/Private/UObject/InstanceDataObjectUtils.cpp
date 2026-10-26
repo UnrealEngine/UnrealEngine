@@ -30,6 +30,7 @@
 #include "UObject/PropertyPathNameTree.h"
 #include "UObject/UnrealType.h"
 #include "UObject/UObjectAnnotation.h"
+#include "Verse/VerseUObjectBinding.h"
 #include "VerseVM/VVMVerseClass.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogInstanceDataObject, Log, VeryVerbose);
@@ -721,7 +722,8 @@ namespace UE
 
 	bool IsInstanceDataObjectPlaceholderObjectSupportEnabled()
 	{
-		return bEnableIDOPlaceholderObjects && !IsRunningCookCommandlet(); // don't create placeholders when running a cook process
+		// Don't create placeholders when running a cook process, unless a Verse build with UObject binding completes them before anything is saved.
+		return bEnableIDOPlaceholderObjects && (!IsRunningCookCommandlet() || UE::Private::GIsVerseUObjectBindingActive);
 	}
 
 	bool IsInstanceDataObjectOuterChainEnabled()

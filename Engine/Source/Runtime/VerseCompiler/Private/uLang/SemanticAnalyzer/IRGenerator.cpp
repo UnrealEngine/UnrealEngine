@@ -159,12 +159,13 @@ class CIrGeneratorImpl
 {
 public:
 
-    CIrGeneratorImpl(const TSRef<CSemanticProgram>& Program, const TSRef<CDiagnostics>& Diagnostics, SBuildParams::EWhichVM TargetVM)
+    CIrGeneratorImpl(const TSRef<CSemanticProgram>& Program, const TSRef<CDiagnostics>& Diagnostics, SBuildParams::EWhichVM TargetVM, EVerseDialect Dialect)
         : _SemanticProgram(Program)
         , _Program(*Program)
         , _Diagnostics(*Diagnostics)
         , _Scope(Program.Get())
         , _TargetVM(TargetVM)
+        , _Dialect(Dialect)
     {}
 
     bool ProcessAst()
@@ -267,6 +268,7 @@ private:
             AstNode._Name,
             AstNode._VersePath,
             AstNode._VerseScope,
+            AstNode._Dialect,
             AstNode._Role,
             AstNode._EffectiveVerseVersion,
             AstNode._UploadedAtFNVersion,
@@ -1937,6 +1939,12 @@ private:
         const CFunctionType* PrototypeCalleeType = AstIdentifierFunction._Function.IsNative() ?
             AstIdentifierFunction._Function.GetBaseOverriddenDefinition().GetPrototypeDefinition()->_Signature.GetFunctionType() :
             AstIdentifierFunction._Function.GetPrototypeDefinition()->_Signature.GetFunctionType();
+        // A call of a `<suspends>` RPC is a plain synchronous call (the semantic analyzer typed it so, see
+        // CSemanticProgram::IsRpcCoroutine); the callee keeps that shape here so the backend emits an ordinary call.
+        if (_Program.IsRpcCoroutine(AstIdentifierFunction._Function) && PrototypeCalleeType->GetEffects()[EEffect::suspends])
+        {
+            PrototypeCalleeType = &_Program.GetOrCreateSynchronousFunctionType(*PrototypeCalleeType);
+        }
         TSRef<CExpressionBase> IrCallee = NewIrNode<CExprIdentifierFunction>(
             PrototypeCalleeFunction,
             TArray<SInstantiatedTypeVariable>{},
@@ -3041,6 +3049,17 @@ private:
                     const CFunctionType* PrototypeBaseOverriddenFunctionType = PrototypeBaseOverriddenFunction->_Signature.GetFunctionType();
                     const CFunctionType& CanonicalPrototypeBaseOverriddenType = SemanticTypeUtils::Canonicalize(*PrototypeBaseOverriddenFunctionType);
 
+                    // In the BPVerse dialect a `<suspends>` override of a non-suspending function is admitted for a
+                    // host-provided (engine-reflected) base (see IsSuspendingOverrideOfHostProvidedFunction). It is
+                    // not coerced: a synchronous wrapper could not run the coroutine, and the backend dispatches to
+                    // the override through a trampoline of its own that spawns it.
+                    if (_Dialect == EVerseDialect::BPVerse
+                        && CanonicalType.GetEffects()[EEffect::suspends]
+                        && !CanonicalPrototypeBaseOverriddenType.GetEffects()[EEffect::suspends])
+                    {
+                        break;
+                    }
+
                     // If the original function matches the overridden function
                     // for which code will be generated (i.e., the prototype
                     // function), no coercion is needed.
@@ -3301,6 +3320,7 @@ private:
 
     CScope* _Scope{nullptr};
     SBuildParams::EWhichVM _TargetVM;
+    EVerseDialect _Dialect;
     const Vst::Node* _MappedVstNode{nullptr};
 
 	EffectCollector* CurrentEffectCollector{nullptr};
@@ -3311,9 +3331,9 @@ private:
 //====================================================================================
 
 //-------------------------------------------------------------------------------------------------
-bool GenerateIr(const TSRef<CSemanticProgram>& Program, const TSRef<CDiagnostics>& Diagnostics, SBuildParams::EWhichVM TargetVM)
+bool GenerateIr(const TSRef<CSemanticProgram>& Program, const TSRef<CDiagnostics>& Diagnostics, SBuildParams::EWhichVM TargetVM, EVerseDialect Dialect)
 {
-    TURef<CIrGeneratorImpl> IrGenerator = TURef<CIrGeneratorImpl>::New(Program, Diagnostics, TargetVM);
+    TURef<CIrGeneratorImpl> IrGenerator = TURef<CIrGeneratorImpl>::New(Program, Diagnostics, TargetVM, Dialect);
     return IrGenerator->ProcessAst();
 }
 }

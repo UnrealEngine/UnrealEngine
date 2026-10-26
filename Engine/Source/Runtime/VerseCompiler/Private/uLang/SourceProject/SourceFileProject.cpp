@@ -153,6 +153,21 @@ bool FromJSON(const JSONValue& JSON, EVerseScope* Value)
     return false;
 }
 
+bool FromJSON(const JSONValue& JSON, EVerseDialect* Value)
+{
+    if (JSON.IsString())
+    {
+        const CUTF8StringView ValueString(JSON.GetString(), JSON.GetStringLength());
+        if (const TOptional<EVerseDialect> Dialect = ToVerseDialect(ValueString))
+        {
+            *Value = *Dialect;
+            return true;
+        }
+    }
+
+    return false;
+}
+
 bool FromJSON(const JSONValue& JSON, EPackageRole* Value)
 {
     if (JSON.IsString())
@@ -189,6 +204,7 @@ bool FromJSON(const JSONValue& JSON, CSourcePackage::SSettings* Value)
 {
     return FromJSON(JSON, "versePath", &Value->_VersePath, false)
         && FromJSON(JSON, "verseScope", &Value->_VerseScope, false)
+        && FromJSON(JSON, "verseDialect", &Value->_Dialect, false)
         && FromJSON(JSON, "dependencyPackages", &Value->_DependencyPackages, false)
         && FromJSON(JSON, "role", &Value->_Role, false)
         && FromJSON(JSON, "verseVersion", &Value->_VerseVersion, false)

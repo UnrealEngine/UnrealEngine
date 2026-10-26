@@ -78,6 +78,15 @@ public:
 
 	FSolarisScopeBindingDataSimple* FindBindingDataForTuple(UPackage* Package, const uLang::CTupleType* SemanticTupleType) const;
 
+	/**
+	 * The wrapper coroutine through which a function of SpawningClass spawns the reflected latent LatentFunction
+	 * (FSolarisLatentSpawnWrapper), created on first use: a static task-init function on SpawningClass and a task class
+	 * next to the class's own. Null, with a glitch reported, if it could not be made.
+	 */
+	FSolarisLatentSpawnWrapper* FindOrCreateLatentSpawnWrapper(UVerseClass* SpawningClass, UFunction* LatentFunction, const uLang::CFunction* SemanticFunction, const uLang::CTypeBase* ResultType, FName WorldContextParameterName, const uLang::CAstPackage* Package, const uLang::CAstNode* Locus);
+	/** The wrappers created since the last call, whose task-init and `Update` bytecode the assembler still has to generate. */
+	TArray<FSolarisLatentSpawnWrapper*> TakeLatentSpawnWrappersPendingCode();
+
 	const FSolarisFunctionBindingData* FindBindingDataForFunction(const uLang::CFunction* SemanticFunction, const uLang::CScope* Scope) const
 	{
 		return FunctionBindingDatas.Find(FFunctionBindingKey{SemanticFunction, Scope});
@@ -136,6 +145,17 @@ public:
 	const uLang::SBuildParams& GetBuildParams() const { return BuildParams; }
 
 	void AddLinkDependencyOnFunction(const uLang::CDefinition* Function, UObject* Object) { LinkDependencyOnFunction.FindOrAdd(Function).Add(Object); }
+
+	/**
+	 * True if the binding refers to an existing, non-Verse UE type that Verse::ScriptReflection exposed.
+	 * Members of such "reflected" types are not generated: they resolve by name to the UFunctions/FProperties
+	 * the type already has, and calls use the standard UE calling convention. Hand-written digests that bind to
+	 * `/Script/` types through `@import_as` are not reflected bindings.
+	 */
+	static bool IsReflectedBinding(const FSolarisScopeBindingDataSimple* BindingData)
+	{
+		return BindingData != nullptr && BindingData->bIsReflected;
+	}
 	// The returned pointer is only valid until the next call to AddLinkDependencyOnFunction
 	TSet<UObject*>* GetLinkDependencyOnFunction(const uLang::CDefinition* Function) { return LinkDependencyOnFunction.Find(Function); }
 private:
@@ -143,7 +163,9 @@ private:
 
 	using FFunctionMap = TMap<FName, UVerseFunction*>;
 
-	static bool ShouldGenerateUClassForModule(const uLang::CModule* Module, const uLang::CAstPackage* Package);
+	bool ShouldGenerateUClassForModule(const uLang::CModule* Module, const uLang::CAstPackage* Package) const;
+	/** Binds a module's reflected delegate operations (VerseScriptReflection.cpp) as reflected functions with no UFunction. */
+	void BindDelegateOperations(const uLang::CModule* Module, const uLang::CAstPackage* Package);
 	UPackage* FindOrCreateUPackage(const uLang::CAstPackage* Package);
 	void CreateDataProperty(FSolarisScopeBindingData* BindingData, const uLang::CDefinition* Definition, FSolPropertyGenerator& PropertyGenerator, const uLang::CDataDefinition* DataDefinition, bool bIsVirtual = false);
 	void PopulateDataMembersFromInterfaces(FSolarisScopeBindingData* BindingData, const uLang::CClass* SemanticClass, const uLang::TArray<const uLang::CDataDefinition*>& ImmediateOverrides, FSolPropertyGenerator& PropertyGenerator, uLang::TArray<uLang::CClass*>& InheritedInterfaces, uLang::CClass* Interface);
@@ -158,6 +180,27 @@ private:
 	bool PopulateModuleMembers(const uLang::CModulePart* SemanticModule, const uint32_t PackageRevision);
 	UFunction* FindOrGenerateFunctionForClass(const uLang::CFunction* SemanticFunction, const uLang::CScope* Scope, FSolarisScopeBindingData* OwningClassBindingData, const uint32_t PackageRevision, const FFunctionMap& UHTNativeFunctionMap);
 	UFunction* FindOrGenerateFunctionFromFunction(const uLang::CFunction* SemanticFunction, FSolarisFunctionBindingData& FuncBindingData, FSolarisScopeBindingData* OwningClassBindingData, const FFunctionMap& UHTNativeFunctionMap);
+
+	// Reflected (`/Script/`-imported) types: bind the scope's `<native>` functions to the UFunctions of the imported type by name.
+	bool BindReflectedFunctions(const uLang::CLogicalScope& Scope, FSolarisScopeBindingData* ScopeBindingData, const uLang::CAstPackage* Package);
+	// If SemanticFunction (transitively) overrides a function of a reflected type, returns that UFunction, otherwise nullptr.
+	UFunction* FindReflectedOverriddenFunction(const uLang::CFunction* SemanticFunction) const;
+	// Finds (external unit, re-run) or creates the UFunction the engine dispatches to for a Verse override of a reflected UFunction: the parent's name and parameter
+	// layout, whose bytecode forwards to the Verse function (FCodeGenerator::EmitReflectedOverride).
+	UFunction* FindOrCreateReflectedOverrideUFunction(const uLang::CFunction* SemanticFunction, FSolarisScopeBindingData* OwningClassBindingData, UFunction* ParentFunction);
+	// A UFunction on OwningClass with ParentFunction's name and parameter layout, for the engine's name-based dispatch to find: the override UFunction, or an
+	// interface stub, which has no bytecode.
+	UFunction* CreateFunctionWithParentShape(UVerseClass* OwningClass, UFunction* ParentFunction, const uLang::CAstNode* Locus, bool bCanAccessEpicInternal);
+	// For each native function of a reflected interface the class adds and does not implement, a stub so that the native thunk is never reached through the class.
+	void StubUnimplementedReflectedInterfaceFunctions(const uLang::CClass* SemanticClass, FSolarisScopeBindingData* ClassBindingData);
+	// The ordinary (non-reflected) path of FindOrGenerateFunctionFromFunction: a Verse UFunction under its mangled name, plus the task class and init function for a coroutine.
+	// With bHasEntryStub the function is reached through an entry stub (FSolarisFunctionBindingData::EEntryStubKind) that takes the name callers and the engine look up:
+	// the reflected name for an override of a reflected UFunction (which may be the mangled name itself, as a parameterless function's decorated name is bare), the
+	// mangled name for a `<suspends>` RPC. The Verse function then gets a `$Impl` suffix, a coroutine's task-init function `$Task`.
+	UFunction* FindOrGenerateVerseFunction(const uLang::CFunction* SemanticFunction, FSolarisFunctionBindingData& FuncBindingData, FSolarisScopeBindingData* OwningClassBindingData, const FFunctionMap& UHTNativeFunctionMap, bool bHasEntryStub = false);
+	// Finds (external unit, re-run) or creates the entry stub of a `<suspends>` RPC: a UFunction under the method's mangled name with the plain calling convention (one
+	// `Argument` parameter of the Verse parameter type, no result), whose bytecode spawns the task (FCodeGenerator::EmitRpcEntryStub).
+	UFunction* FindOrCreateRpcEntryStub(const uLang::CFunction* SemanticFunction, FSolarisFunctionBindingData& FuncBindingData, FSolarisScopeBindingData* OwningClassBindingData);
 	UFunction* FindOrCreateClassFunction(UClass* UeClass, FName InitFunctionName);
 	bool FindOrCreateInitFunctionForCDO(FSolarisScopeBindingData* ScopeBindingData);
 	bool FindOrCreateBlockFunctionForInstance(FSolarisScopeBindingData* ScopeBindingData);
@@ -226,6 +269,10 @@ private:
 		TMap<FString, TUniquePtr<FSolarisScopeBindingDataSimple>> TupleNameBindingDatas;
 	};
 	mutable TMap<const UPackage*, FPackageInfo> PackageInfoMap;
+
+	/** Spawn wrappers by (spawning class, latent UFunction), and those whose bytecode is not generated yet. */
+	TMap<TPair<UVerseClass*, UFunction*>, TUniquePtr<FSolarisLatentSpawnWrapper>> LatentSpawnWrappers;
+	TArray<FSolarisLatentSpawnWrapper*> LatentSpawnWrappersPendingCode;
 
 	TMap<const uLang::CScope*, FSolarisScopeBindingData> ScopeBindingDatas;
 	TMap<FFunctionBindingKey, FSolarisFunctionBindingData> FunctionBindingDatas;

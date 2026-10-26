@@ -16,6 +16,7 @@
 #include "uLang/SourceProject/PackageRole.h"
 #include "uLang/SourceProject/UploadedAtFNVersion.h"
 #include "uLang/SourceProject/VerseScope.h"
+#include "uLang/CompilerPasses/VerseDialect.h"
 #include "uLang/Syntax/NodeDecls.inl"
 
 #define UE_API VERSECOMPILER_API
@@ -1144,6 +1145,7 @@ namespace Vst
 
         // Origin/visibility of Verse code in this package
         EVerseScope _VerseScope = EVerseScope::PublicUser;
+        uLang::EVerseDialect _Dialect = uLang::EVerseDialect::Standard;
 
         // The language version targetted by the Verse code in this package.
         uLang::TOptional<uint32_t> _VerseVersion;

@@ -1174,6 +1174,15 @@ DEFINE_FUNCTION(UObject::execCallMathFunction)
 }
 IMPLEMENT_VM_FUNCTION(EX_CallMath, execCallMathFunction);
 
+// The exec functor for a script function reached from bytecode. UFunction::Bind leaves a non-native function on
+// UObject::ProcessInternal; a function redirected off it since (UFunction::SetNativeFunc) runs through the redirect
+// from script-to-script calls as well as from ProcessEvent, so the redirect sees every entry into the function.
+static FORCEINLINE FNativeFuncPtr GetScriptFunctionExec(const UFunction* Function, FNativeFuncPtr DefaultExec)
+{
+	const FNativeFuncPtr Redirect = Function->GetNativeFunc();
+	return Redirect != nullptr && Redirect != &UObject::ProcessInternal ? Redirect : DefaultExec;
+}
+
 void UObject::CallFunction( FFrame& Stack, RESULT_DECL, UFunction* Function )
 {
 #if PER_FUNCTION_SCRIPT_STATS
@@ -1249,7 +1258,7 @@ void UObject::CallFunction( FFrame& Stack, RESULT_DECL, UFunction* Function )
 	}
 	else
 	{
-		ProcessScriptFunction(this, Function, Stack, RESULT_PARAM, ProcessInternal);
+		ProcessScriptFunction(this, Function, Stack, RESULT_PARAM, GetScriptFunctionExec(Function, &UObject::ProcessInternal));
 	}
 }
 
@@ -1384,7 +1393,7 @@ void ProcessLocalFunction(UObject* Context, UFunction* Fn, FFrame& Stack, RESULT
 			const bool bShouldTrackFunction = (Stack.DepthCounter <= GMaxFunctionStatDepth);
 			SCOPE_CYCLE_UOBJECT(FunctionScope, bShouldTrackFunction ? Fn : nullptr);
 	#endif // PER_FUNCTION_SCRIPT_STATS
-			ProcessScriptFunction(Context, Fn, Stack, RESULT_PARAM, ProcessLocalScriptFunction);
+			ProcessScriptFunction(Context, Fn, Stack, RESULT_PARAM, GetScriptFunctionExec(Fn, &ProcessLocalScriptFunction));
 		}
 	};
 

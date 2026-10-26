@@ -127,7 +127,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 UWidgetBlueprintGeneratedClass* UUserWidget::GetWidgetTreeOwningClass() const
 {
-	UWidgetBlueprintGeneratedClass* WidgetClass = Cast<UWidgetBlueprintGeneratedClass>(GetClass());
+	UWidgetBlueprintGeneratedClass* WidgetClass = UWidgetBlueprintGeneratedClass::FindNearestWidgetBlueprintGeneratedClass(GetClass());
 	if (WidgetClass != nullptr)
 	{
 		WidgetClass = WidgetClass->FindWidgetTreeOwningClass();
@@ -150,7 +150,7 @@ bool UUserWidget::Initialize()
 			SetPlayerContext(OwningUserWidget->GetPlayerContext());
 		}
 
-		UWidgetBlueprintGeneratedClass* BGClass = Cast<UWidgetBlueprintGeneratedClass>(GetClass());
+		UWidgetBlueprintGeneratedClass* BGClass = UWidgetBlueprintGeneratedClass::FindNearestWidgetBlueprintGeneratedClass(GetClass());
 		// Only do this if this widget is of a blueprint class
 		if (BGClass)
 		{
@@ -181,7 +181,7 @@ bool UUserWidget::Initialize()
 #if WITH_EDITOR
 		else if (IsDesignTime())
 		{
-			if (UWidgetBlueprintGeneratedClass* BPClass = Cast<UWidgetBlueprintGeneratedClass>(GetClass()))
+			if (UWidgetBlueprintGeneratedClass* BPClass = UWidgetBlueprintGeneratedClass::FindNearestWidgetBlueprintGeneratedClass(GetClass()))
 			{
 				BPClass->ForEachExtension([this](UWidgetBlueprintGeneratedClassExtension* Extension)
 					{
@@ -364,7 +364,7 @@ void UUserWidget::DuplicateAndInitializeFromWidgetTree(UWidgetTree* InWidgetTree
 
 		TSet<FName> const* ConflictingWidgetNames = nullptr;
 #if WITH_EDITOR
-		if (UWidgetBlueprintGeneratedClass* BGClass = Cast<UWidgetBlueprintGeneratedClass>(GetClass()))
+		if (UWidgetBlueprintGeneratedClass* BGClass = UWidgetBlueprintGeneratedClass::FindNearestWidgetBlueprintGeneratedClass(GetClass()))
 		{
 			ConflictingWidgetNames = &(BGClass->NameClashingInHierarchy);
 		}
@@ -1374,7 +1374,7 @@ UWidget* UUserWidget::GetWidgetFromName(const FName& Name) const
 void UUserWidget::GetSlotNames(TArray<FName>& SlotNames) const
 {
 	// Only do this if this widget is of a blueprint class
-	if (const UWidgetBlueprintGeneratedClass* BGClass = Cast<UWidgetBlueprintGeneratedClass>(GetClass()))
+	if (const UWidgetBlueprintGeneratedClass* BGClass = UWidgetBlueprintGeneratedClass::FindNearestWidgetBlueprintGeneratedClass(GetClass()))
 	{
 		SlotNames.Append(BGClass->InstanceNamedSlots);
 	}
@@ -1950,7 +1950,7 @@ void UUserWidget::NativeOnInitialized()
 {
 	CreateInputComponent();
 	
-	if (UWidgetBlueprintGeneratedClass* BPClass = Cast<UWidgetBlueprintGeneratedClass>(GetClass()))
+	if (UWidgetBlueprintGeneratedClass* BPClass = UWidgetBlueprintGeneratedClass::FindNearestWidgetBlueprintGeneratedClass(GetClass()))
 	{
 		BPClass->ForEachExtension([this](UWidgetBlueprintGeneratedClassExtension* Extension)
 			{
@@ -1973,7 +1973,7 @@ void UUserWidget::NativePreConstruct()
 {
 	LLM_SCOPE_BYTAG(UI_UMG);
 	const bool bIsDesignTime = IsDesignTime();
-	if (UWidgetBlueprintGeneratedClass* BPClass = Cast<UWidgetBlueprintGeneratedClass>(GetClass()))
+	if (UWidgetBlueprintGeneratedClass* BPClass = UWidgetBlueprintGeneratedClass::FindNearestWidgetBlueprintGeneratedClass(GetClass()))
 	{
 		BPClass->ForEachExtension([this, bIsDesignTime](UWidgetBlueprintGeneratedClassExtension* Extension)
 			{
@@ -2004,7 +2004,7 @@ void UUserWidget::NativeConstruct()
 	StartProcessingInputScriptDelegates();
 	StartListeningForPlayerControllerChanges();
 	
-	if (UWidgetBlueprintGeneratedClass* BPClass = Cast<UWidgetBlueprintGeneratedClass>(GetClass()))
+	if (UWidgetBlueprintGeneratedClass* BPClass = UWidgetBlueprintGeneratedClass::FindNearestWidgetBlueprintGeneratedClass(GetClass()))
 	{
 		BPClass->ForEachExtension([this](UWidgetBlueprintGeneratedClassExtension* Extension)
 			{
@@ -2063,7 +2063,7 @@ void UUserWidget::NativeDestruct()
 		}
 	}
 
-	if (UWidgetBlueprintGeneratedClass* BPClass = Cast<UWidgetBlueprintGeneratedClass>(GetClass()))
+	if (UWidgetBlueprintGeneratedClass* BPClass = UWidgetBlueprintGeneratedClass::FindNearestWidgetBlueprintGeneratedClass(GetClass()))
 	{
 		BPClass->ForEachExtension([this](UWidgetBlueprintGeneratedClassExtension* Extension)
 			{
@@ -2481,6 +2481,8 @@ void UUserWidget::UpdateCanTick()
 		if (TickFrequency == EWidgetTickFrequency::Auto)
 		{
 			// Note: WidgetBPClass can be NULL in a cooked build.
+			// Deliberately not the nearest widget blueprint class: its tick requirement says nothing about a class derived
+			// from it by another generator (Verse, for example), which may implement Tick itself.
 			UWidgetBlueprintGeneratedClass* WidgetBPClass = Cast<UWidgetBlueprintGeneratedClass>(GetClass());
 			bCanTick |= !WidgetBPClass || WidgetBPClass->ClassRequiresNativeTick();
 			bCanTick |= bHasScriptImplementedTick;
@@ -2778,7 +2780,7 @@ void UUserWidget::PreSave(FObjectPreSaveContext ObjectSaveContext)
 	}
 
 	// Remove bindings that are no longer contained in the class.
-	if ( UWidgetBlueprintGeneratedClass* BGClass = Cast<UWidgetBlueprintGeneratedClass>(GetClass()))
+	if ( UWidgetBlueprintGeneratedClass* BGClass = UWidgetBlueprintGeneratedClass::FindNearestWidgetBlueprintGeneratedClass(GetClass()))
 	{
 		RemoveObsoleteBindings(BGClass->NamedSlots);
 	}

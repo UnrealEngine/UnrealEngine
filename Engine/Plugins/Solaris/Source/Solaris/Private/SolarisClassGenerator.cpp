@@ -20,6 +20,7 @@
 #include "VerseUObjectGenerator.h"
 #include "VerseUObjectGenerator.inl"
 #include "SolarisIde.h"
+#include "SolarisLatentTask.h"
 #include "SolarisRuntime.h"
 #include "UObject/Class.h"
 #include "UObject/Package.h"
@@ -34,6 +35,7 @@
 #include "uLang/Semantics/Expression.h"
 #include "uLang/Semantics/SemanticFunction.h"
 #include "uLang/Semantics/SemanticEnumeration.h"
+#include "VerseScriptReflection.h"
 #include "uLang/Semantics/TypeAlias.h"
 #include "uLang/Semantics/TypeVariable.h"
 #include "uLang/SourceProject/UploadedAtFNVersion.h"
@@ -373,6 +375,7 @@ TOptional<TArray<const uLang::CScope*>> FSolClassGenerator::GenerateUClassesForC
 							continue; // Continue package loop
 						}
 
+						BindDelegateOperations(SemanticModule, Package);
 						if (ShouldGenerateUClassForModule(SemanticModule, Package))
 						{
 							const EEnsure ProcessedModule = FindOrCreateType<UVerseClass, uLang::CModulePart>(ModulePart);
@@ -856,6 +859,10 @@ void FSolClassGenerator::Prepare(const Verse::FInitOrValidateUVerseClass& InitOr
 	// class may contain a reference to an instanced (owned) subobject, which is always true for Verse class types.
 	InitOrValidate.ForceVerseClassFlags(VCLASS_HasInstancedSemantics, Verse::uLangUtils::ShouldUseInstancedReferenceSemantics(BuildParams));
 
+	// The dialect the build was compiled with travels with the class: the runtime keys per-actor content scopes and the
+	// engine entry thunk on it (VerseBPVerseDialect.h), and a loaded class carries it like a generated one.
+	InitOrValidate.ForceVerseClassFlags(VCLASS_BPVerseDialect, BuildParams._Dialect == uLang::EVerseDialect::BPVerse);
+
 	if constexpr (FQuery::bIsClass || FQuery::bIsModule)
 	{
 		auto* Definition = SemanticType->ScopeAsDefinition();
@@ -1063,7 +1070,16 @@ FSolClassGenerator::EEnsure FSolClassGenerator::FindOrCreateType(const ULangSema
 	// Check to see if this is an import
 	if constexpr (FQuery::bIsClass || FQuery::bIsEnum || FQuery::bIsModule)
 	{
-		if (!ImportAsResolve(BindingData, FQuery::GetDefinition(SemanticType), SemanticType, FQuery::GetScope(SemanticType)))
+		if (UObject* Reflected = Verse::ScriptReflection::FindReflectedObject(*FQuery::GetDefinition(SemanticType)))
+		{
+			// Materialized from reflection at name lookup (VerseScriptReflection.cpp): the UE object is known, there is no
+			// `@import_as` attribute to resolve.
+			BindingData.UEObject = CastChecked<std::remove_pointer_t<decltype(BindingData.UEObject)>>(Reflected);
+			BindingData.ImportType = ESolarisImportType::Script;
+			BindingData.ImportName = Reflected->GetPathName();
+			BindingData.bIsReflected = true;
+		}
+		else if (!ImportAsResolve(BindingData, FQuery::GetDefinition(SemanticType), SemanticType, FQuery::GetScope(SemanticType)))
 		{
 			return EEnsure::Failure;
 		}
@@ -1202,27 +1218,210 @@ FSolarisScopeBindingDataSimple* FSolClassGenerator::FindBindingDataForTuple(UPac
 	return &BindingData;
 }
 
-bool FSolClassGenerator::ShouldGenerateUClassForModule(const uLang::CModule* Module, const uLang::CAstPackage* Package)
+FSolarisLatentSpawnWrapper* FSolClassGenerator::FindOrCreateLatentSpawnWrapper(UVerseClass* SpawningClass, UFunction* LatentFunction, const uLang::CFunction* SemanticFunction, const uLang::CTypeBase* ResultType, FName WorldContextParameterName, const uLang::CAstPackage* Package, const uLang::CAstNode* Locus)
+{
+	check(!bCurrentCompilationUnitIsExternal);
+	TUniquePtr<FSolarisLatentSpawnWrapper>& Slot = LatentSpawnWrappers.FindOrAdd(TPair<UVerseClass*, UFunction*>(SpawningClass, LatentFunction));
+	if (Slot)
+	{
+		return Slot.Get();
+	}
+	if (GenericTaskClass == nullptr || GenericTaskClassBinding == nullptr)
+	{
+		AppendLinkerGlitch(TCHAR_TO_UTF8(*LatentFunction->GetName()), "task class of a spawned latent function", Locus);
+		return nullptr;
+	}
+
+	TUniquePtr<FSolarisLatentSpawnWrapper> Wrapper = MakeUnique<FSolarisLatentSpawnWrapper>();
+	Wrapper->LatentFunction = LatentFunction;
+	Wrapper->SemanticFunction = SemanticFunction;
+	Wrapper->Package = Package;
+	Wrapper->ResultType = ResultType;
+	Wrapper->WorldContextParameterName = WorldContextParameterName;
+
+	// Named for the latent function. `$` keeps the name apart from anything a Verse identifier can mangle to
+	// (Verse::Names::VerseFuncToUEName only emits letters, digits and `_`), like a `<suspends>` override's `$Task`.
+	const FString InitName = FString::Printf(TEXT("$LatentSpawn_%s_%s"), *LatentFunction->GetOuterUClass()->GetName(), *LatentFunction->GetName());
+	if (InitName.Len() >= NAME_SIZE || SpawningClass->FindFunctionByName(FName(*InitName), EIncludeSuperFlag::ExcludeSuper) != nullptr)
+	{
+		AppendLinkerGlitch(TCHAR_TO_UTF8(*InitName), "task-init function of a spawned latent function", Locus);
+		return nullptr;
+	}
+
+	//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+	// The task class, as FindOrGenerateVerseFunction makes a coroutine's: the inputs with CPF_Parm (the task-init
+	// function copies its parameters into them in order, FCodeGenerator::EmitTaskInitFunction), `_RetVal`, and `Update`.
+	const FString TaskClassName = Verse::FPackageName::GetTaskUClassName(*SpawningClass, *InitName);
+	Wrapper->TaskClass.DefinitionAstNode = Locus;
+	UVerseClass* TaskClass = nullptr;
+	FindOrCreateType(&Wrapper->TaskClass, (void*)nullptr, SpawningClass->GetOutermost(), *TaskClassName, TaskClass);
+	if (TaskClass == nullptr)
+	{
+		return nullptr;
+	}
+	TaskClass->SolClassFlags |= VCLASS_InternalCodegen;
+	SpawningClass->TaskClasses.Add(TaskClass);
+	{
+		FSolPropertyGenerator PropertyGenerator(this, TaskClass, Locus);
+		if (!LatentFunction->HasAnyFunctionFlags(FUNC_Static))
+		{
+			FObjectProperty* Receiver = PropertyGenerator.Add(new FObjectProperty(TaskClass, TEXT("Receiver")));
+			Receiver->PropertyFlags |= CPF_Parm;
+			Receiver->SetPropertyClass(LatentFunction->GetOuterUClass());
+			Wrapper->ReceiverProperty = Receiver;
+			Wrapper->InputProperties.Add(Receiver);
+		}
+		for (TFieldIterator<FProperty> ParamIt(LatentFunction, EFieldIterationFlags::None); ParamIt && ParamIt->HasAnyPropertyFlags(CPF_Parm); ++ParamIt)
+		{
+			const FProperty* Parameter = *ParamIt;
+			if (Parameter->HasAnyPropertyFlags(CPF_ReturnParm)
+				|| !Verse::ScriptReflection::IsInputParameter(Parameter)
+				|| (!WorldContextParameterName.IsNone() && Parameter->GetFName() == WorldContextParameterName)
+				|| Verse::ScriptReflection::GetHiddenParameter(*LatentFunction, *Parameter) == Verse::ScriptReflection::EHiddenParameter::LatentInfo)
+			{
+				continue; // Not a Verse-visible input: the latent call task supplies it (SolarisLatentTask.h).
+			}
+			// The parameter's exact UE type, which the spawn site converts into; held by value whatever the parameter's passing mode.
+			FProperty* Input = CastFieldChecked<FProperty>(FField::Duplicate(Parameter, TaskClass, Parameter->GetFName()));
+			Input->PropertyFlags = (Input->PropertyFlags & ~CPF_ParmFlags) | CPF_Parm;
+			PropertyGenerator.Add(Input);
+			Wrapper->InputProperties.Add(Input);
+		}
+		PropertyGenerator.Add("_RetVal", ResultType, CPF_Parm | CPF_ReturnParm | CPF_OutParm);
+	}
+	UVerseFunction* UpdateFunction;
+	{
+		UField::FLinkedListBuilder FunctionListBuilder(ToRawPtr(MutableView(TaskClass->Children)));
+		UpdateFunction = NewObject<UVerseFunction>(TaskClass, "Update", RF_Public);
+		if (UE::VersePathRegistry::UVersePathRegistryPayload* Payload = UE::VersePathRegistry::FVersePathRegistry::Get().FindCompilationPayload(UpdateFunction->GetOutermost()->GetFName()))
+		{
+			// Synthesized function with no semantic definition, so there's no Verse path to record
+			UpdateFunction->SetVersePathRegistryPayloadAndPath(Payload, {});
+		}
+		GetUObjectGenerator().AddBindAndLinkTask(UpdateFunction, FSolDiagnosticLocus::Make(Locus));
+		UpdateFunction->SetSuperStruct(nullptr);
+		UpdateFunction->ReturnValueOffset = MAX_uint16;
+		UpdateFunction->FirstPropertyToInit = nullptr;
+		UpdateFunction->FunctionFlags |= FUNC_Public | FUNC_HasOutParms;
+#if WITH_EDITOR
+		UpdateFunction->SetMetaData(TEXT("ScriptNoExport"), TEXT("true"));  // Don't export to other scripting languages
+#endif
+		// Update's signature: no parameters, only the ECoroutineResult return value
+		FSolPropertyGenerator PropertyGenerator(this, UpdateFunction, Locus);
+		PropertyGenerator.Add("RetVal", SemanticProgram->_intType, CPF_Parm | CPF_ReturnParm | CPF_OutParm);
+		FunctionListBuilder.AppendNoTerminate(*UpdateFunction);
+		TaskClass->AddFunctionToFunctionMap(UpdateFunction, UpdateFunction->GetFName());
+	}
+	Wrapper->TaskClass.UEObject = TaskClass;
+	Wrapper->TaskClass.TaskUpdateFunction = UpdateFunction;
+	{
+		// Under the generic task class, as LinkFunction does for a Verse coroutine's task class.
+		FSolarisInitOrValidate<UVerseClass> InitOrValidate(Diagnostics, &Wrapper->TaskClass);
+		LinkSuperClass(InitOrValidate, GenericTaskClassBinding);
+	}
+
+	//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+	// The task-init function, static on the spawning class, with a coroutine's parameters: the caller state, then
+	// one parameter per input of the task class in the same order, returning the task.
+	UVerseFunction* InitFunction = NewObject<UVerseFunction>(SpawningClass, *InitName, RF_Public);
+	if (UE::VersePathRegistry::UVersePathRegistryPayload* Payload = UE::VersePathRegistry::FVersePathRegistry::Get().FindCompilationPayload(InitFunction->GetOutermost()->GetFName()))
+	{
+		// Synthesized function with no semantic definition, so there's no Verse path to record
+		InitFunction->SetVersePathRegistryPayloadAndPath(Payload, {});
+	}
+	GetUObjectGenerator().AddBindAndLinkTask(InitFunction, FSolDiagnosticLocus::Make(Locus));
+	InitFunction->SetSuperStruct(nullptr);
+	InitFunction->ReturnValueOffset = MAX_uint16;
+	InitFunction->FirstPropertyToInit = nullptr;
+	InitFunction->FunctionFlags |= FUNC_Public | FUNC_Static | FUNC_HasOutParms;
+#if WITH_EDITOR
+	InitFunction->SetMetaData(TEXT("ScriptNoExport"), TEXT("true"));  // Don't export to other scripting languages
+#endif
+	{
+		FSolPropertyGenerator PropertyGenerator(this, InitFunction, Locus);
+		PropertyGenerator.Add("CallingTask", GenericTaskClass, CPF_Parm);
+		PropertyGenerator.Add("CallerResumeState", SemanticProgram->_intType, CPF_Parm);
+		PropertyGenerator.Add("CallerCancelState", SemanticProgram->_intType, CPF_Parm);
+		for (const FProperty* Input : Wrapper->InputProperties)
+		{
+			FProperty* Parameter = CastFieldChecked<FProperty>(FField::Duplicate(Input, InitFunction, Input->GetFName()));
+			Parameter->PropertyFlags = (Parameter->PropertyFlags & ~CPF_ParmFlags) | CPF_Parm;
+			PropertyGenerator.Add(Parameter);
+		}
+		PropertyGenerator.Add("RetVal", SemanticProgram->InstantiateTaskType(ResultType), CPF_Parm | CPF_ReturnParm | CPF_OutParm);
+	}
+	InitFunction->Next = SpawningClass->Children;
+	SpawningClass->Children = InitFunction;
+	SpawningClass->AddFunctionToFunctionMap(InitFunction, InitFunction->GetFName());
+	Wrapper->InitFunction = InitFunction;
+	bNewFunctionsGenerated = true;
+
+	LatentSpawnWrappersPendingCode.Add(Wrapper.Get());
+	Slot = MoveTemp(Wrapper);
+	return Slot.Get();
+}
+
+TArray<FSolarisLatentSpawnWrapper*> FSolClassGenerator::TakeLatentSpawnWrappersPendingCode()
+{
+	return MoveTemp(LatentSpawnWrappersPendingCode);
+}
+
+bool FSolClassGenerator::ShouldGenerateUClassForModule(const uLang::CModule* Module, const uLang::CAstPackage* Package) const
 {
 	for (const uLang::TSRef<uLang::CDefinition>& Definition : Module->GetDefinitions())
 	{
 		if (Definition->_EnclosingScope.GetPackage() == Package)
 		{
-			if (Definition->GetKind() == uLang::Cases<uLang::CDefinition::EKind::Function, uLang::CDefinition::EKind::Data>)
+			if (Definition->GetKind() == uLang::CDefinition::EKind::Data)
 			{
 				return true;
+			}
+			else if (Definition->GetKind() == uLang::CDefinition::EKind::Function)
+			{
+				// Check whether this function is a delegate extension function before creating a UClass:
+				// A reflected delegate's extension methods (Bind, Unbind, Call etc) compile to bytecode directly (EmitDelegateOperation),
+				// and since there is no actual UFunction here in these cases, we don't need a uclass for these types
+				const FSolarisFunctionBindingData* Binding = FindBindingDataForFunction(&Definition->AsChecked<uLang::CFunction>(), &Definition->_EnclosingScope);
+				if (!Binding || !Binding->bIsReflected)
+				{
+					return true;
+				}
 			}
 			else if (Definition->GetKind() == uLang::CDefinition::EKind::Class)
 			{
 				if (Definition->AsChecked<uLang::CClass>().GetClassKind() == uLang::Cases<uLang::EClassKind::Struct, uLang::EClassKind::Interface>)
 				{
-					// Only have to keep if a struct or interface contains any data members with default values, but it's ok to keep anyway.
-					return true;
+					// The module class hosts a struct's factory and init functions. A reflected struct has none, and its
+					// `/Script/` package has no UPackage to put a module class in.
+					if (Verse::ScriptReflection::FindReflectedObject(*Definition) == nullptr)
+					{
+						return true;
+					}
 				}
 			}
 		}
 	}
 	return false;
+}
+
+void FSolClassGenerator::BindDelegateOperations(const uLang::CModule* Module, const uLang::CAstPackage* Package)
+{
+	// A reflected delegate type's extension methods compile to opcodes on their receiver (EmitDelegateOperation). They are
+	// reflected functions with no UFunction: the code generator takes a call down the reflected path, and refuses them as values.
+	for (const uLang::TSRef<uLang::CDefinition>& Definition : Module->GetDefinitions())
+	{
+		if (Definition->_EnclosingScope.GetPackage() != Package || Definition->GetKind() != uLang::CDefinition::EKind::Function)
+		{
+			continue;
+		}
+		const uLang::CFunction& Function = Definition->AsChecked<uLang::CFunction>();
+		if (Verse::ScriptReflection::FindDelegateOperation(Function))
+		{
+			FSolarisFunctionBindingData& Binding = FunctionBindingDatas.FindOrAdd(FFunctionBindingKey{&Function, &Function._EnclosingScope});
+			Binding.bIsNative = true;
+			Binding.bIsReflected = true;
+		}
+	}
 }
 
 UPackage* FSolClassGenerator::FindOrCreateUPackage(const uLang::CAstPackage* AstPackage)
@@ -1417,6 +1616,12 @@ bool FSolClassGenerator::PopulateClassMembers(const uLang::CClass* SemanticClass
 		}
 	}
 
+	if (IsReflectedBinding(ClassBindingData))
+	{
+		// Reflected types have no generated members: bind the declared functions to the UFunctions the imported type already has.
+		return BindReflectedFunctions(*SemanticClass, ClassBindingData, SemanticClass->GetPackage());
+	}
+
 	uLang::TArray<const uLang::CFunction*> InstFunctions = GetSortedFunctionsFromScope(*SemanticClass);
 	if (UVerseClass* UeVerseClass = Cast<UVerseClass>(ClassBindingData->UEObject))
 	{
@@ -1441,6 +1646,10 @@ bool FSolClassGenerator::PopulateClassMembers(const uLang::CClass* SemanticClass
 				// Process custom attributes with handlers, if any
 				GetUObjectGenerator().AddCustomAttributes(ClassBindingData->UEObject, Function, Verse::CustomAttributes::Collect(SemanticProgram, InstFunction, Function));
 			}
+		}
+		if (!bCurrentCompilationUnitIsExternal)
+		{
+			StubUnimplementedReflectedInterfaceFunctions(SemanticClass, ClassBindingData);
 		}
 	}
 	else
@@ -1768,6 +1977,11 @@ bool FSolClassGenerator::PopulateInterfaceMembers(const uLang::CClass* SemanticI
 {
 	FSolarisScopeBindingData* InterfaceBindingData = FindBindingDataForScope(SemanticInterface);
 	ULANG_ASSERTF(InterfaceBindingData, "Missing expected interface binding data!");
+	if (IsReflectedBinding(InterfaceBindingData))
+	{
+		// A reflected UInterface has no generated members: bind the declared functions to the UFunctions it already has.
+		return BindReflectedFunctions(*SemanticInterface, InterfaceBindingData, SemanticInterface->GetPackage());
+	}
 
 	FFunctionMap UHTNativeFunctionMap = CollectUHTNativeFunctions(InterfaceBindingData);
 	for (const uLang::CFunction* SemFunction : GetSortedFunctionsFromScope(*SemanticInterface))
@@ -1873,6 +2087,12 @@ bool FSolClassGenerator::PopulateModuleMembers(const uLang::CModulePart* Semanti
 
 	const uLang::CAstPackage* Package = SemanticModule->GetPackage();
 
+	if (IsReflectedBinding(ModuleBindingData))
+	{
+		// A module bound to a reflected class (typically a UBlueprintFunctionLibrary) exposes that class's static UFunctions.
+		return BindReflectedFunctions(*SemanticModule->GetModule(), ModuleBindingData, Package);
+	}
+
 	FFunctionMap UHTNativeFunctionMap = CollectUHTNativeFunctions(ModuleBindingData);
 	for (const uLang::CFunction* SemFunction : GetSortedFunctionsFromScope(*SemanticModule->GetModule()))
 	{
@@ -1953,6 +2173,276 @@ bool FSolClassGenerator::PopulateModuleMembers(const uLang::CModulePart* Semanti
 	return true;
 }
 
+namespace SolarisReflected
+{
+	// Number of values a Verse type stands for, as the UE side sees them: none for void, one per tuple element, else one.
+	AUTORTFM_DISABLE static int32 CountElements(const uLang::CTypeBase* Type)
+	{
+		if (Type == nullptr)
+		{
+			return 0;
+		}
+		const uLang::CNormalType& NormalType = uLang::SemanticTypeUtils::Canonicalize(*Type).GetNormalType();
+		if (NormalType.IsA<uLang::CVoidType>())
+		{
+			return 0;
+		}
+		if (const uLang::CTupleType* TupleType = NormalType.AsNullable<uLang::CTupleType>())
+		{
+			return TupleType->GetElements().Num();
+		}
+		return 1;
+	}
+
+	// Inputs and results (return value plus output parameters) of a UFunction, the split Verse::ScriptReflection declares.
+	// A hidden parameter and a latent function's FLatentActionInfo parameter are not declared: the call supplies them.
+	static void CountUEParameters(const UFunction* Function, int32& OutInputs, int32& OutResults)
+	{
+		OutInputs = 0;
+		OutResults = Function->GetReturnProperty() ? 1 : 0;
+		for (TFieldIterator<FProperty> It(Function, EFieldIterationFlags::None); It && It->HasAnyPropertyFlags(CPF_Parm); ++It)
+		{
+			OutInputs += Verse::ScriptReflection::IsInputParameter(*It) && Verse::ScriptReflection::GetHiddenParameter(*Function, **It) == Verse::ScriptReflection::EHiddenParameter::None ? 1 : 0;
+			OutResults += Verse::ScriptReflection::IsOutputParameter(*It) ? 1 : 0;
+		}
+	}
+}
+
+bool FSolClassGenerator::BindReflectedFunctions(const uLang::CLogicalScope& Scope, FSolarisScopeBindingData* ScopeBindingData, const uLang::CAstPackage* Package)
+{
+	UClass* ReflectedClass = Cast<UClass>(ScopeBindingData->UEObject);
+	const uLang::CUTF8String ImportName = FULangConversionUtils::FStringToULangStr(ScopeBindingData->ImportName);
+	const bool bScopeIsModule = Scope.GetKind() == uLang::CScope::EKind::Module;
+
+	for (const uLang::CFunction* SemanticFunction : GetSortedFunctionsFromScope(Scope))
+	{
+		if (SemanticFunction->IsBuiltIn() || SemanticFunction->GetPackage() != Package)
+		{
+			continue;
+		}
+		const uLang::CTypeBase* ReturnType = SemanticFunction->_Signature.GetReturnType();
+		if (ReturnType && uLang::SemanticTypeUtils::IsAttributeType(ReturnType))
+		{
+			continue;
+		}
+
+		FSolarisFunctionBindingData& FuncBindingData = FunctionBindingDatas.FindOrAdd(FFunctionBindingKey{SemanticFunction, &SemanticFunction->_EnclosingScope});
+		if (FuncBindingData.GetUEFunctionNullable() != nullptr)
+		{
+			// Already bound by a previous (incremental) build.
+			continue;
+		}
+
+		const uLang::CAstNode* Locus = SemanticFunction->GetIrNode();
+		const char* ScopeName = SemanticFunction->_EnclosingScope.GetScopeName().AsCString();
+
+		if (!SemanticFunction->IsNative())
+		{
+			Diagnostics->AppendGlitch(
+				{ uLang::EDiagnostic::ErrAssembler_Internal,
+					uLang::CUTF8String("The reflected type `%s` (`%s`) can only declare `<native>` functions, but `%s` has a Verse body.", ScopeName, ImportName.AsCString(), SemanticFunction->AsNameCString()) },
+				{ Locus });
+			return false;
+		}
+		if (ReflectedClass == nullptr)
+		{
+			Diagnostics->AppendGlitch(
+				{ uLang::EDiagnostic::ErrAssembler_Internal,
+					uLang::CUTF8String("The reflected type `%s` (`%s`) is not a class and cannot declare the function `%s`.", ScopeName, ImportName.AsCString(), SemanticFunction->AsNameCString()) },
+				{ Locus });
+			return false;
+		}
+
+		const FName FunctionName(UTF8_TO_TCHAR(SemanticFunction->AsNameCString()));
+		UFunction* Function = ReflectedClass->FindFunctionByName(FunctionName, EIncludeSuperFlag::IncludeSuper);
+		if (Function == nullptr)
+		{
+			Diagnostics->AppendGlitch(
+				{ uLang::EDiagnostic::ErrAssembler_Internal,
+					uLang::CUTF8String("The reflected type `%s` (`%s`) has no UFunction named `%s`.", ScopeName, ImportName.AsCString(), SemanticFunction->AsNameCString()) },
+				{ Locus });
+			return false;
+		}
+		// Only a Blueprint latent function is `<suspends>`: the call runs as a latent call task (SolarisLatentTask.h). Any
+		// other UFunction returns when it returns.
+		if (SemanticFunction->_Signature.GetEffects()[uLang::EEffect::suspends] != Verse::LatentTask::IsLatentFunction(*Function))
+		{
+			Diagnostics->AppendGlitch(
+				{ uLang::EDiagnostic::ErrAssembler_Internal,
+					SemanticFunction->_Signature.GetEffects()[uLang::EEffect::suspends]
+						? uLang::CUTF8String("The reflected function `%s.%s` cannot be `<suspends>`: the UFunction is not latent.", ScopeName, SemanticFunction->AsNameCString())
+						: uLang::CUTF8String("The reflected function `%s.%s` must be `<suspends>`: the UFunction is latent.", ScopeName, SemanticFunction->AsNameCString()) },
+				{ Locus });
+			return false;
+		}
+		if (bScopeIsModule != Function->HasAnyFunctionFlags(FUNC_Static))
+		{
+			Diagnostics->AppendGlitch(
+				{ uLang::EDiagnostic::ErrAssembler_Internal,
+					uLang::CUTF8String("The reflected function `%s.%s` is declared %s, but the UFunction is %s.", ScopeName, SemanticFunction->AsNameCString(),
+						bScopeIsModule ? "in a module (static)" : "as a class member", Function->HasAnyFunctionFlags(FUNC_Static) ? "static" : "an instance function") },
+				{ Locus });
+			return false;
+		}
+		const int32 NumVerseInputs = SolarisReflected::CountElements(SemanticFunction->_Signature.GetParamsType());
+		const int32 NumVerseResults = SolarisReflected::CountElements(SemanticFunction->_Signature.GetReturnType());
+		int32 NumUEInputs = 0;
+		int32 NumUEResults = 0;
+		SolarisReflected::CountUEParameters(Function, NumUEInputs, NumUEResults);
+		if (SemanticFunction->_Signature.GetEffects()[uLang::EEffect::decides])
+		{
+			// The bool return value is the success flag of a `<decides>` function, not one of its results.
+			const FProperty* ReturnProperty = Function->GetReturnProperty();
+			if (ReturnProperty == nullptr || !ReturnProperty->IsA<FBoolProperty>())
+			{
+				Diagnostics->AppendGlitch(
+					{ uLang::EDiagnostic::ErrAssembler_Internal,
+						uLang::CUTF8String("The reflected function `%s.%s` is `<decides>` but the UFunction does not return bool.", ScopeName, SemanticFunction->AsNameCString()) },
+					{ Locus });
+				return false;
+			}
+			--NumUEResults;
+		}
+		if (NumVerseInputs != NumUEInputs || NumVerseResults != NumUEResults)
+		{
+			Diagnostics->AppendGlitch(
+				{ uLang::EDiagnostic::ErrAssembler_Internal,
+					uLang::CUTF8String("The reflected function `%s.%s` declares %d parameter(s) and %d result(s) but the UFunction has %d input(s) and %d result(s) (return value and output parameters).",
+						ScopeName, SemanticFunction->AsNameCString(), NumVerseInputs, NumVerseResults, NumUEInputs, NumUEResults) },
+				{ Locus });
+			return false;
+		}
+
+		FuncBindingData.bIsNative = true;
+		FuncBindingData.bIsReflected = true;
+		FuncBindingData.SetUEFunction(Function);
+	}
+	return true;
+}
+
+UFunction* FSolClassGenerator::FindReflectedOverriddenFunction(const uLang::CFunction* SemanticFunction) const
+{
+	const uLang::CDefinition& BaseDefinition = SemanticFunction->GetBaseOverriddenDefinition();
+	if (&BaseDefinition == SemanticFunction || BaseDefinition.GetKind() != uLang::CDefinition::EKind::Function)
+	{
+		return nullptr;
+	}
+	const uLang::CFunction& BaseFunction = static_cast<const uLang::CFunction&>(BaseDefinition);
+	const FSolarisFunctionBindingData* BaseBinding = FindBindingDataForFunction(&BaseFunction, &BaseFunction._EnclosingScope);
+	return (BaseBinding && BaseBinding->bIsReflected) ? BaseBinding->GetUEFunctionNullable() : nullptr;
+}
+
+UFunction* FSolClassGenerator::FindOrCreateReflectedOverrideUFunction(const uLang::CFunction* SemanticFunction, FSolarisScopeBindingData* OwningClassBindingData, UFunction* ParentFunction)
+{
+	UVerseClass* OwningClass = CastChecked<UVerseClass>(OwningClassBindingData->UEObject);
+	const uLang::CAstNode* FunctionLocusExpr = SemanticFunction->GetIrNode();
+	const FName FunctionName = ParentFunction->GetFName();
+
+	// An override that already exists (external unit, or a re-run over the same class) is simply reused.
+	if (UFunction* ExistingFunction = OwningClass->FindFunctionByName(FunctionName, EIncludeSuperFlag::ExcludeSuper))
+	{
+		return ExistingFunction;
+	}
+	if (bCurrentCompilationUnitIsExternal)
+	{
+		AppendLinkerGlitch(SemanticFunction->AsNameCString(), "reflected override function", FunctionLocusExpr);
+		return nullptr;
+	}
+	if (SemanticFunction->_Signature.GetEffects()[uLang::EEffect::suspends])
+	{
+		// A `<suspends>` override runs as a spawned task (see FindOrGenerateFunctionFromFunction): the engine's synchronous
+		// call hands it its parameters but nothing could read a result. The semantic analyzer reports this first
+		// (IsSuspendingOverrideOfHostProvidedFunction); this is the backstop.
+		int32 NumInputs, NumResults;
+		SolarisReflected::CountUEParameters(ParentFunction, NumInputs, NumResults);
+		if (NumResults != 0)
+		{
+			Diagnostics->AppendGlitch(
+				{ uLang::EDiagnostic::ErrAssembler_Unsupported,
+					uLang::CUTF8String("Overriding the reflected function `%s` with a `<suspends>` function is not supported: `%s` has a return value or output parameters, and only a `void` UFunction without output parameters can be overridden with `<suspends>`.", SemanticFunction->AsNameCString(), SemanticFunction->AsNameCString()) },
+				{ FunctionLocusExpr });
+			return nullptr;
+		}
+	}
+
+	return CreateFunctionWithParentShape(OwningClass, ParentFunction, FunctionLocusExpr, SemanticFunction->_EnclosingScope.CanAccessEpicInternal());
+}
+
+UFunction* FSolClassGenerator::CreateFunctionWithParentShape(UVerseClass* OwningClass, UFunction* ParentFunction, const uLang::CAstNode* Locus, bool bCanAccessEpicInternal)
+{
+	UVerseFunction* NewFunction = NewObject<UVerseFunction>(OwningClass, ParentFunction->GetFName(), RF_Public);
+	if (UE::VersePathRegistry::UVersePathRegistryPayload* Payload = UE::VersePathRegistry::FVersePathRegistry::Get().FindCompilationPayload(NewFunction->GetOutermost()->GetFName()))
+	{
+		// Synthesized function with no semantic definition, so there's no Verse path to record
+		NewFunction->SetVersePathRegistryPayloadAndPath(Payload, {});
+	}
+	GetUObjectGenerator().AddBindAndLinkTask(NewFunction, FSolDiagnosticLocus::Make(Locus));
+
+	// Mirror the parent's shape exactly: the engine invokes this by name through ProcessEvent with the parent's parameter
+	// buffer. The parameters are the parent's, in order and with their flags; the link task lays them out
+	// (UFunction::InitializeDerivedMembers). FUNC_HasOutParms is what makes ProcessEvent set up the out-parameter records
+	// that writes to the outputs and the return value go through, so it comes from the parameters rather than from the
+	// parent, as the Blueprint compiler sets it. The net flags (FUNC_Net and its direction/reliability, authority-only,
+	// cosmetic) are the parent's too, so an override of an RPC event stays an RPC: AActor::GetFunctionCallspace decides on
+	// the flags of the function it is handed, which is this override when the engine resolves the parent's name on a
+	// Verse subclass, and UClass::SetUpRuntimeReplicationData checks that an override's FUNC_NetFuncFlags equal its
+	// super function's (as the Blueprint compiler copies them in FKismetCompilerContext::FinishCompilingClass).
+	NewFunction->SetSuperStruct(ParentFunction);
+	NewFunction->ReturnValueOffset = MAX_uint16;
+	NewFunction->FirstPropertyToInit = nullptr;
+	{
+		FSolPropertyGenerator PropertyGenerator(this, NewFunction, Locus);
+		for (TFieldIterator<FProperty> ParamIt(ParentFunction, EFieldIterationFlags::None); ParamIt && ParamIt->HasAnyPropertyFlags(CPF_Parm); ++ParamIt)
+		{
+			PropertyGenerator.Add(CastFieldChecked<FProperty>(FField::Duplicate(*ParamIt, NewFunction, ParamIt->GetFName())));
+			if (ParamIt->HasAnyPropertyFlags(CPF_OutParm))
+			{
+				NewFunction->FunctionFlags |= FUNC_HasOutParms;
+			}
+		}
+	}
+	NewFunction->FunctionFlags |= FUNC_Public | (ParentFunction->FunctionFlags & (FUNC_Event | FUNC_BlueprintEvent | FUNC_BlueprintCallable | FUNC_Const | FUNC_NetFuncFlags | FUNC_BlueprintAuthorityOnly | FUNC_BlueprintCosmetic));
+	if (bCanAccessEpicInternal)
+	{
+		NewFunction->VerseFunctionFlags |= EVerseFunctionFlags::CanAccessEpicInternal;
+	}
+#if WITH_EDITOR
+	NewFunction->SetMetaData(TEXT("ScriptNoExport"), TEXT("true"));  // Don't export to other scripting languages
+#endif
+
+	NewFunction->Next = OwningClass->Children;
+	OwningClass->Children = NewFunction;
+	OwningClass->AddFunctionToFunctionMap(NewFunction, NewFunction->GetFName());
+	return NewFunction;
+}
+
+void FSolClassGenerator::StubUnimplementedReflectedInterfaceFunctions(const uLang::CClass* SemanticClass, FSolarisScopeBindingData* ClassBindingData)
+{
+	// A reflected interface the class adds is implemented by Verse code alone, so a native interface function the class
+	// leaves unimplemented must not be reached: the engine would run the native thunk through a null interface pointer
+	// (UFunction::Invoke, UObject::GetInterfaceAddress). As the Blueprint compiler does for the events a Blueprint leaves
+	// out, each gets a function with the parent's shape and no bytecode, which ProcessEvent treats as doing nothing, so
+	// the outputs keep what the caller initialized them to. An interface the superclass implements is its business.
+	UVerseClass* OwningClass = CastChecked<UVerseClass>(ClassBindingData->UEObject);
+	const uLang::TArray<uLang::CClass*> Inherited = SemanticClass->_Superclass ? SemanticClass->_Superclass->GetImplementedInterfaces() : uLang::TArray<uLang::CClass*>();
+	for (const uLang::CClass* Interface : SemanticClass->_SuperInterfaces)
+	{
+		const FSolarisScopeBindingData* InterfaceBindingData = FindBindingDataForScope(Interface->_Generalized);
+		const bool bInherited = Inherited.ContainsByPredicate([Interface](const uLang::CClass* Implemented) { return Implemented->_Generalized == Interface->_Generalized; });
+		if (!IsReflectedBinding(InterfaceBindingData) || bInherited)
+		{
+			continue;
+		}
+		for (TFieldIterator<UFunction> FunctionIt(CastChecked<UClass>(InterfaceBindingData->UEObject), EFieldIterationFlags::IncludeSuper); FunctionIt; ++FunctionIt)
+		{
+			if (FunctionIt->HasAnyFunctionFlags(FUNC_Native) && OwningClass->FindFunctionByName(FunctionIt->GetFName(), EIncludeSuperFlag::ExcludeSuper) == nullptr)
+			{
+				CreateFunctionWithParentShape(OwningClass, *FunctionIt, ClassBindingData->DefinitionAstNode, SemanticClass->CanAccessEpicInternal());
+			}
+		}
+	}
+}
+
 UFunction* FSolClassGenerator::FindOrGenerateFunctionForClass(const uLang::CFunction* SemanticFunction, const uLang::CScope* Scope, FSolarisScopeBindingData* OwningClassBindingData, const uint32_t PackageRevision, const FFunctionMap& UHTNativeFunctionMap)
 {
 	check(!SemanticFunction->HasAttributeClass(SemanticProgram->_intrinsicClass, *SemanticProgram));
@@ -1963,7 +2453,7 @@ UFunction* FSolClassGenerator::FindOrGenerateFunctionForClass(const uLang::CFunc
 	{
 		if (ULANG_ENSURE(FuncBindingData.GetUEFunctionNullable()))
 		{
-			return FuncBindingData.GetUEFunctionNullable();
+			return FuncBindingData.GetCallTargetChecked();
 		}
 	}
 
@@ -2013,11 +2503,133 @@ UFunction* FSolClassGenerator::FindOrGenerateFunctionFromFunction(const uLang::C
 {
 	// Validation of input parameters
 	check(OwningClassBindingData && OwningClassBindingData->UEObject);
+
+	// Two kinds of function are reached through an entry stub in front of the Verse function (FSolarisFunctionBindingData::EEntryStubKind):
+	//
+	// A Verse override of a reflected UFunction is reached two ways: by the engine's name-based dispatch (ProcessEvent,
+	// FindFunction), which expects the parent's name and parameter layout, and by Verse code through the binding, which
+	// expects a Verse function (its argument tuple, its result). So it is two UFunctions: the Verse function, generated
+	// like any other under a name of its own, and the override UFunction with the parent's name and shape, whose bytecode converts
+	// the parameters, calls the Verse function and converts the results back (FCodeGenerator::EmitReflectedOverride).
+	// For a `<suspends>` override the Verse function is the coroutine's task-init function and the override UFunction's body is
+	// `spawn{ Body(Argument) }`, which the semantic analyzer admits only for a `void` parent (IsSuspendingOverrideOfHostProvidedFunction).
+	//
+	// A `<suspends>` RPC (CSemanticProgram::IsRpcCoroutine) is called like a plain function (the analyzer types the call synchronous)
+	// and the engine routes it by the `@rpc_*` flags, which need a plain `void` UFunction. So the Verse function is the coroutine's
+	// task-init function `$Task`, and the stub under the method's ordinary mangled name takes the plain calling convention (one
+	// `Argument` parameter, no result), carries the `@rpc_*` flags, and spawns the task (FCodeGenerator::EmitRpcEntryStub). The stub
+	// is what the class-level consumers get (the display-name map, the attribute handlers), while the binding's `UEFunction` stays the
+	// task-init function so the coroutine's codegen is unchanged.
+	UFunction* ReflectedParent = FindReflectedOverriddenFunction(SemanticFunction);
+	const bool bRpcCoroutine = ReflectedParent == nullptr && SemanticProgram->IsRpcCoroutine(*SemanticFunction);
+	if (ReflectedParent == nullptr && !bRpcCoroutine)
+	{
+		return FindOrGenerateVerseFunction(SemanticFunction, FuncBindingData, OwningClassBindingData, UHTNativeFunctionMap);
+	}
+	UFunction* VerseFunction = FindOrGenerateVerseFunction(SemanticFunction, FuncBindingData, OwningClassBindingData, UHTNativeFunctionMap, /*bHasEntryStub*/ true);
+	if (VerseFunction == nullptr || (SemanticFunction->_Signature.GetEffects()[uLang::EEffect::suspends] && !FuncBindingData.TaskClass.IsSet()))
+	{
+		return nullptr;
+	}
+	if (bRpcCoroutine)
+	{
+		FuncBindingData.EntryStubFunction = FindOrCreateRpcEntryStub(SemanticFunction, FuncBindingData, OwningClassBindingData);
+		if (FuncBindingData.EntryStubFunction == nullptr)
+		{
+			return nullptr;
+		}
+		FuncBindingData.EntryStubKind = FSolarisFunctionBindingData::EEntryStubKind::RpcCoroutine;
+		return FuncBindingData.EntryStubFunction;
+	}
+	FuncBindingData.EntryStubFunction = FindOrCreateReflectedOverrideUFunction(SemanticFunction, OwningClassBindingData, ReflectedParent);
+	if (FuncBindingData.EntryStubFunction == nullptr)
+	{
+		return nullptr;
+	}
+	FuncBindingData.EntryStubKind = FSolarisFunctionBindingData::EEntryStubKind::ReflectedOverride;
+	return VerseFunction;
+}
+
+UFunction* FSolClassGenerator::FindOrCreateRpcEntryStub(const uLang::CFunction* SemanticFunction, FSolarisFunctionBindingData& FuncBindingData, FSolarisScopeBindingData* OwningClassBindingData)
+{
 	UVerseClass* OwningClass = CastChecked<UVerseClass>(OwningClassBindingData->UEObject);
 	const uLang::CAstNode* FunctionLocusExpr = SemanticFunction->GetIrNode();
 
 	FName OldMangledName, NewMangledName;
 	GetMangledNamesForFunction(OldMangledName, NewMangledName, SemanticFunction, OwningClassBindingData, Diagnostics);
+
+	// A stub that already exists (external unit, or a re-run over the same class) is simply reused.
+	UFunction* ExistingFunction = OwningClass->FindFunctionByName(NewMangledName, EIncludeSuperFlag::ExcludeSuper);
+	if (!ExistingFunction && bCurrentCompilationUnitIsExternal)
+	{
+		ExistingFunction = OwningClass->FindFunctionByName(OldMangledName, EIncludeSuperFlag::ExcludeSuper);
+	}
+	if (ExistingFunction)
+	{
+		return ExistingFunction;
+	}
+	if (bCurrentCompilationUnitIsExternal)
+	{
+		AppendLinkerGlitch(SemanticFunction->AsNameCString(), "rpc entry stub function", FunctionLocusExpr);
+		return nullptr;
+	}
+
+	// The shape of an ordinary non-suspending `void` Verse method (FindOrGenerateVerseFunction): one `Argument` parameter, no
+	// result, so Verse call sites and the `@rpc_*` attribute handler see a plain function. An override in a subclass gets the
+	// same name, so by-name dispatch stays virtual.
+	UVerseFunction* NewFunction = NewObject<UVerseFunction>(OwningClass, NewMangledName, RF_Public);
+	ULANG_ASSERTF(NewFunction->GetOwnerClass()->GetClass()->IsChildOf<UVerseClass>(), "Only UVerseClass types should contain UFunctions from Verse code.");
+	if (UE::VersePathRegistry::UVersePathRegistryPayload* Payload = UE::VersePathRegistry::FVersePathRegistry::Get().FindCompilationPayload(NewFunction->GetOutermost()->GetFName()))
+	{
+		// Synthesized function with no semantic definition, so there's no Verse path to record
+		NewFunction->SetVersePathRegistryPayloadAndPath(Payload, {});
+	}
+	GetUObjectGenerator().AddBindAndLinkTask(NewFunction, FSolDiagnosticLocus::Make(FunctionLocusExpr));
+	NewFunction->SetSuperStruct(nullptr);
+	NewFunction->ReturnValueOffset = MAX_uint16;
+	NewFunction->FirstPropertyToInit = nullptr;
+	NewFunction->FunctionFlags |= FUNC_Public;
+	if (SemanticFunction->DerivedAccessLevel()._Kind == uLang::SAccessLevel::EKind::Public)
+	{
+		NewFunction->VerseFunctionFlags |= EVerseFunctionFlags::AccessibleFromEngineGameplay;
+	}
+	if (SemanticFunction->_EnclosingScope.CanAccessEpicInternal())
+	{
+		NewFunction->VerseFunctionFlags |= EVerseFunctionFlags::CanAccessEpicInternal;
+	}
+	{
+		FSolPropertyGenerator PropertyGenerator(this, NewFunction, FunctionLocusExpr);
+		PropertyGenerator.Add("Argument", SemanticFunction->_Signature.GetParamsType(), CPF_Parm);
+	}
+#if WITH_EDITOR
+	NewFunction->SetMetaData(TEXT("ScriptNoExport"), TEXT("true"));  // Don't export to other scripting languages
+#endif
+
+	NewFunction->Next = OwningClass->Children;
+	OwningClass->Children = NewFunction;
+	OwningClass->AddFunctionToFunctionMap(NewFunction, NewFunction->GetFName());
+	return NewFunction;
+}
+
+UFunction* FSolClassGenerator::FindOrGenerateVerseFunction(const uLang::CFunction* SemanticFunction, FSolarisFunctionBindingData& FuncBindingData, FSolarisScopeBindingData* OwningClassBindingData, const FFunctionMap& UHTNativeFunctionMap, bool bHasEntryStub)
+{
+	UVerseClass* OwningClass = CastChecked<UVerseClass>(OwningClassBindingData->UEObject);
+	const uLang::CAstNode* FunctionLocusExpr = SemanticFunction->GetIrNode();
+
+	FName OldMangledName, NewMangledName;
+	GetMangledNamesForFunction(OldMangledName, NewMangledName, SemanticFunction, OwningClassBindingData, Diagnostics);
+	if (bHasEntryStub)
+	{
+		// The looked-up name belongs to the entry stub: the reflected parent's name for the override UFunction the engine dispatches
+		// to (FindOrCreateReflectedOverrideUFunction), which for a parameterless function is the bare mangled name itself, or the
+		// mangled name for a `<suspends>` RPC's stub (FindOrCreateRpcEntryStub). So the Verse function takes a name no encoded Verse
+		// identifier can produce (Verse::Names::VerseFuncToUEName only emits letters, digits and `_`): `$Impl`, or `$Task` for
+		// a coroutine's task-init function. Verse callers reach it by this name through the binding (EmitIdentifierFunction;
+		// an RPC's callers go to the stub instead), and a further override in a subclass gets the same name, so by-name
+		// dispatch stays virtual.
+		NewMangledName = FName(*(NewMangledName.ToString() + (SemanticFunction->_Signature.GetEffects()[uLang::EEffect::suspends] ? TEXT("$Task") : TEXT("$Impl"))));
+		OldMangledName = NewMangledName;
+	}
 
 	// Native methods are required to implement the prototype of the base
 	// overridden definition - i.e., the type-erased form of the root-most
@@ -2708,6 +3320,14 @@ FProperty* FSolClassGenerator::FindPropertyForDataDef(const uLang::CDataDefiniti
 
 FProperty* FSolClassGenerator::FindPropertyForDataDef(const uLang::CDataDefinition& DataDef, const FSolarisScopeBindingData* ClassBindingData) const
 {
+	if (IsReflectedBinding(ClassBindingData))
+	{
+		// A reflected member's Verse name is its authored name, which for a struct asset differs from the property's name. The
+		// search covers the whole UE hierarchy: the Verse view of it may be partial.
+		const FString VerseName(UTF8_TO_TCHAR(DataDef.AsNameCString()));
+		return Verse::ScriptReflection::FindReflectedProperty(*ClassBindingData->UEObject, *VerseName);
+	}
+
 	uLang::CUTF8StringView PropertyName = DataDef.AsNameStringView();
 	// The extra code below is explained in CreateDataProperty above.
 	const uLang::CDataDefinition& BaseDataDef = *DataDef.GetBaseOverriddenDefinition().GetPrototypeDefinition();
@@ -2747,10 +3367,31 @@ void FSolClassGenerator::LinkClassHierarchy(const uLang::CClass* SemanticClass)
 			: nullptr;
 		LinkSuperClass(InitOrValidate, ClassBindingData->SuperClassBindingData);
 
-		// Link the class's interfaces.
+		// Link the class's interfaces. A reflected UInterface is implemented by Verse code alone, so it is recorded the way
+		// the Blueprint compiler records one on a Blueprint (FKismetCompilerContext::AddInterfacesFromBlueprint), with no
+		// native interface pointer; the validator tracks Verse interfaces only, so it does not go through AddInterface.
 		for (const uLang::CClass* Interface : SemanticClass->_SuperInterfaces)
 		{
-			LinkSuperInterface(InitOrValidate, Interface->_Generalized, Verse::EAddInterfaceType::Direct);
+			const FSolarisScopeBindingData* InterfaceBindingData = FindBindingDataForScope(Interface->_Generalized);
+			if (!IsReflectedBinding(InterfaceBindingData))
+			{
+				LinkSuperInterface(InitOrValidate, Interface->_Generalized, Verse::EAddInterfaceType::Direct);
+				continue;
+			}
+			UClass* InterfaceClass = CastChecked<UClass>(InterfaceBindingData->UEObject);
+			if (!Verse::ScriptReflection::CanImplementInterface(*InterfaceClass))
+			{
+				Diagnostics->AppendGlitch(
+					{ uLang::EDiagnostic::ErrAssembler_Unsupported,
+						uLang::CUTF8String("A Verse class cannot implement `%s`: a Blueprint cannot either (NotBlueprintable, or CannotImplementInterfaceInBlueprint).", Interface->AsNameCString()) },
+					{ ClassBindingData->DefinitionAstNode });
+				continue;
+			}
+			UVerseClass* VerseClass = CastChecked<UVerseClass>(ClassBindingData->UEObject);
+			if (!VerseClass->ImplementsInterface(InterfaceClass))
+			{
+				VerseClass->Interfaces.Emplace(InterfaceClass, 0, /*bImplementedByK2*/ true);
+			}
 		}
 		InitOrValidate.ValidateInterfaces();
 		break;

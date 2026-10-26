@@ -8,6 +8,7 @@
 #include "Verse/VersePathRegistry.h"
 #include "VerseVM/VVMPackageName.h"
 #include "VerseVM/VVMPackageTypes.h"
+#include "VerseScriptReflection.h"
 #include "uLang/CompilerPasses/CompilerTypes.h"
 #include "uLang/Semantics/Expression.h"
 #include "uLang/Semantics/SemanticFunction.h"
@@ -283,6 +284,11 @@ UE::Core::FStrongVersePath FVersePathVisitor::ProcessClass(const uLang::CClass* 
 	::TArray<UE::Core::FStrongVersePath> SuperInterfacePaths;
 	for (const CClass* SuperInterface : Class->_SuperInterfaces)
 	{
+		// A UE type the binding exposed has no Verse accessibility, so the registry records no edge to it.
+		if (Verse::ScriptReflection::IsBoundUObjectType(*SuperInterface->Definition()))
+		{
+			continue;
+		}
 		// Since verse lets users define types in any order, 
 		// we can't be certain if we have seen the type yet
 		UE::Core::FStrongVersePath SuperInterfacePath = ProcessClass(SuperInterface);
@@ -291,7 +297,7 @@ UE::Core::FStrongVersePath FVersePathVisitor::ProcessClass(const uLang::CClass* 
 	}
 
 	UE::Core::FStrongVersePath SuperPath;
-	if (Class->_Superclass)
+	if (Class->_Superclass && !Verse::ScriptReflection::IsBoundUObjectType(*Class->_Superclass->Definition()))
 	{
 		// Since verse lets users define types in any order, 
 		// we can't be certain if we have seen the type yet

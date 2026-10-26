@@ -618,8 +618,10 @@ void UObject::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent
 			EPropertyChangeType::ArrayAdd | EPropertyChangeType::ArrayRemove | EPropertyChangeType::ArrayClear | EPropertyChangeType::ArrayMove | EPropertyChangeType::ValueSet | EPropertyChangeType::Interactive;
 		const bool bIsResetToDefaultOperation = (PropertyChangedEvent.ChangeType & EPropertyChangeType::ResetToDefault) == EPropertyChangeType::ResetToDefault;
 		const bool bChangeTypeSetsInitState = (PropertyChangedEvent.ChangeType & SetPropertyValueInitializedStates) != 0;
-		
-		if (!bIsResetToDefaultOperation && bChangeTypeSetsInitState)
+		// An actor is also told about its root component's transform properties (FComponentTransformDetails); their state is the component's.
+		const bool bIsOwnProperty = GetClass()->IsChildOf(Property->GetOwnerStruct());
+
+		if (!bIsResetToDefaultOperation && bChangeTypeSetsInitState && bIsOwnProperty)
 		{
 			UE::FInitializedPropertyValueState(this).Set(Property);
 		}

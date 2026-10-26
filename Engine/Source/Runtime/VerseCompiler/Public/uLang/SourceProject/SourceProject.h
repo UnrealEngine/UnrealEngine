@@ -112,6 +112,7 @@ public:
     {
         CUTF8String            _VersePath;            // Verse path of the root module of this package
         EVerseScope            _VerseScope = EVerseScope::PublicUser; // Origin/visibility of Verse code in this package
+        EVerseDialect          _Dialect = EVerseDialect::Standard; // The Verse dialect this package is compiled with. A build is BPVerse if any source package is; Standard packages may not depend on BPVerse packages.
         EPackageRole           _Role = EPackageRole::Source; // The role this package plays in the project.
         TOptional<uint32_t>    _VerseVersion;         // The language version the package targets. Note that this value is ignored for digests, which are assumed to target the latest unstable version.
         TOptional<uint32_t>    _UploadedAtFNVersion;  // Only set for constraint `_Role`.
@@ -136,6 +137,10 @@ public:
         {
             Generator->Update(_VersePath.AsCString(), _VersePath.ByteLen(), "SSettings::_VersePath");
             Generator->Update(&_VerseScope, sizeof(_VerseScope), "SSettings::_VerseScope");
+            if (_Dialect != EVerseDialect::Standard)
+            {
+                Generator->Update(&_Dialect, sizeof(_Dialect), "SSettings::_Dialect");
+            }
 
             // Do not hash the Role as this changes before/after we compile when we mark packages as External
             //Generator->Update(&_Role, sizeof(_Role), "SSettings::_Role");

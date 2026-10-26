@@ -19,6 +19,6 @@ class CSyntaxFunction;
 class CIrGeneratorImpl;
 
 /// Stand-alone IR generator, use _AstProject to fill in _IrProject in CSemanticProgram
-VERSECOMPILER_API bool GenerateIr(const TSRef<CSemanticProgram>& Program, const TSRef<CDiagnostics>& Diagnostics, SBuildParams::EWhichVM TargetVM);
+VERSECOMPILER_API bool GenerateIr(const TSRef<CSemanticProgram>& Program, const TSRef<CDiagnostics>& Diagnostics, SBuildParams::EWhichVM TargetVM, EVerseDialect Dialect);
 
 } // namespace uLang

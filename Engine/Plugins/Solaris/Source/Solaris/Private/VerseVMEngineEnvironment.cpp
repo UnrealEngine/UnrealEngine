@@ -25,6 +25,7 @@
 #include "VerseVM/VVMSession.h"
 #include "SolarisRuntime.h"
 #include "SolarisLogging.h"
+#include "VerseBPVerseDialect.h"
 #include "VerseVM/VVMVerse.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogVerseVMEnvironment, Log, All);
@@ -86,6 +87,14 @@ void FVerseVMEngineEnvironment::TryBindVniType(UField* Type)
 	{
 		UE_LOGF(LogVerseVMEnvironment, Error, "Failed to bind Verse struct: %ls", *Type->GetPathName());
 	}
+}
+
+void FVerseVMEngineEnvironment::PostLoadVerseClass(UVerseClass* Class)
+{
+	// A class loaded from a cooked _Verse package never goes through FUObjectGenerator::Link, which is where generated
+	// classes get the BPVerse dialect entry thunks. VCLASS_BPVerseDialect is serialized with SolClassFlags, so the
+	// same data-driven decision applies here; a no-op for any other class.
+	Verse::BPVerseDialect::InstallEntryThunks(Class);
 }
 #endif
 #if !WITH_VERSE_BPVM || defined(__INTELLISENSE__)

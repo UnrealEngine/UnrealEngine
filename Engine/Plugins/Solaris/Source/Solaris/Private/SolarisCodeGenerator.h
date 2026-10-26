@@ -27,6 +27,9 @@ class FProperty;
 class FSolClassGenerator;
 struct FSolarisScopeBindingData;
 struct FSolarisScopeBindingDataSimple;
+struct FSolarisFunctionBindingData;
+struct FSolarisLatentSpawnWrapper;
+namespace Verse::ScriptReflection { enum class EDelegateOperation : uint8; }
 namespace uLang { class CSemanticProgram; }
 namespace uLang { struct SSignature; }
 namespace uLang { struct SBuildContext; }
@@ -149,6 +152,28 @@ public:
 
 	// Emits the byte code for async function (coroutine) that allocates and initializes the task class (including its update function)
 	void EmitTaskInitFunction(UClass* TaskClass, bool bIsInstanceMethod);
+
+	// Emits the body of the override UFunction the engine dispatches to for a Verse override of a reflected UFunction, which
+	// has the parent's name and parameter layout and forwards to the Verse function: the parameters converted into its
+	// argument (EmitReflectedOverrideArgument), then the call with the results converted back (EmitReflectedOverrideCall);
+	// for a `<suspends>` override, `VerseFunction` is the task-init function and the body is `spawn{ Body(Argument) }`
+	// (EmitSpawnTrampoline).
+	void EmitReflectedOverride(UFunction* VerseFunction);
+	// The engine's parameters of the function being generated (the parent's layout) converted into a local of the Verse
+	// function's parameter type: nothing, the one input's value, or the tuple of the inputs. Null on error (reported).
+	FProperty* EmitReflectedOverrideArgument();
+	void EmitReflectedOverrideCall(UFunction* VerseFunction);
+	// Emits the body of the entry stub of a `<suspends>` RPC (FSolarisFunctionBindingData::EEntryStubKind::RpcCoroutine):
+	// `spawn{ Body(Argument) }` with the stub's own `Argument` parameter (EmitSpawnTrampoline).
+	void EmitRpcEntryStub(UFunction* TaskInitFunction);
+	// The `bInsideSpawn` shape of EmitInvocationCoroutine with no result wanted, emitted without an invocation expression:
+	// `TaskInitFunction` is called on Self with no caller task and `ArgumentProperty` as its argument, the task is run to
+	// its first suspension and, if it completed, released; then a return. Shared by the two entry stubs.
+	void EmitSpawnTrampoline(UFunction* TaskInitFunction, FProperty* ArgumentProperty);
+
+	// Emits the body of a latent spawn wrapper's `Update` (FSolarisLatentSpawnWrapper): the latent call with the task's
+	// inputs, awaited, with its results converted into the task's `_RetVal`.
+	void EmitLatentSpawnWrapperUpdate(const FSolarisLatentSpawnWrapper& Wrapper);
 
 	// Emits the byte code to for all blocks local to a class.
 	void EmitBlockFunction(const FSolarisScopeBindingData* ClassBindingData, const uLang::CClass* SemanticClass);
@@ -920,6 +945,7 @@ private:
 	EEmitResult EmitIdentifierTypeAlias(const uLang::CExprIdentifierTypeAlias*, EResultDestination);
 	EEmitResult EmitIdentifierTypeVariable(const uLang::CExprIdentifierTypeVariable*, EResultDestination);
 	EEmitResult EmitSelf(const uLang::CExprSelf* Expr = nullptr, EResultDestination ResultDestination = EResultDestination::Stack);
+	void EmitWorldContext();
 	EEmitResult EmitInvocation(const uLang::CExprInvocation* Expr, FProperty* ResultDestination);
 	EEmitResult EmitShortCircuitAnd(const uLang::CExprBinaryOp* Expr, FProperty* ResultDestination);
 	EEmitResult EmitShortCircuitOr(const uLang::CExprShortCircuitOr* Expr, FProperty* ResultDestination);
@@ -1092,7 +1118,8 @@ private:
 	void EmitIrStmLeaveFrame();
 	void EmitLet(const uLang::CTypeBase&);
 	EEmitResult EmitAssignment(const uLang::CExprAssignment* Expr, FProperty* ResultDestination);
-	EEmitResult EmitMapRefCallAssignment(const uLang::CExprAssignment&, FProperty* ResultDestination);
+	/** ConvertedMap is set when the map is a reflected field whose key or value layout converts: the key and value are then narrowed to it. */
+	EEmitResult EmitMapRefCallAssignment(const uLang::CExprAssignment&, FProperty* ResultDestination, FMapProperty* ConvertedMap = nullptr);
 
 	EEmitResult EmitClassVarPostAssignmentHookCall(FProperty* ObjectProperty, FProperty* MemberProperty);
 	void EmitClassVarPostAssignmentImplicitHookCallBegin();
@@ -1132,12 +1159,125 @@ private:
 	EEmitResult EmitFunctionPartOfInvocation(const uLang::CExprInvocation* Expr, bool bAsync = false);
 	/** Emits an invocation of a coroutine (result in local variable) */
 	EEmitResult EmitInvocationCoroutine(const uLang::CExprInvocation* Expr, FProperty* ResultDestination);
+
+	/** The state a coroutine call site shares between making its task and awaiting it (EmitInvocationCoroutine, EmitLatentReflectedInvocation). */
+	struct FCoroutineCallSite
+	{
+		FProperty* TaskProperty = nullptr;   // Local holding the callee task while it runs.
+		bool bStoreTaskInResult = false;     // `spawn` with its `task` result wanted: the task is the result.
+		bool bDeferOnCancel = false;         // The caller has defers to run if it is cancelled while suspended here.
+		FScriptWriter::LabelId ResumeJumpPatchLabel = FScriptWriter::LabelId::Unspecified;
+		FScriptWriter::LabelId CancelJumpPatchLabel = FScriptWriter::LabelId::Unspecified;
+	};
+	/** Starts a call site: picks the task local (the result itself when `spawn` wants the task). */
+	FCoroutineCallSite BeginCoroutineCallSite(FProperty* ResultDestination);
+	/** The CallingTask, CallerResumeState and CallerCancelState arguments of a task-making call. */
+	void EmitCoroutineCallerArguments(FCoroutineCallSite& CallSite);
+	/**
+	 * Runs the task in CallSite.TaskProperty: calls its Update, registers the suspend point, and where the
+	 * completed-immediately and resumed paths join, calls EmitCopyResult (not inside `spawn`), then the cancel section,
+	 * TaskComplete and the release of the task local.
+	 */
+	EEmitResult EmitAwaitCoroutineTask(const uLang::CExpressionBase* Locus, const FCoroutineCallSite& CallSite, TFunctionRef<EEmitResult()> EmitCopyResult);
+	/**
+	 * A call of a reflected Blueprint latent UFunction (Verse::LatentTask): evaluates the receiver and the converted
+	 * arguments into locals, then makes the latent call task with them and awaits it (EmitLatentTaskCall). Under a
+	 * `spawn` that wants the task of a call with results, the call goes through a generated wrapper coroutine instead
+	 * (EmitLatentSpawnThroughWrapper), so that `Await` finds the results on the spawned task.
+	 */
+	EEmitResult EmitLatentReflectedInvocation(const uLang::CExprInvocation* Expr, const uLang::CExprIdentifierFunction& CalleeIdentifier, const FSolarisFunctionBindingData& CalleeBinding, FProperty* ResultDestination);
+	/** A latent call whose receiver and inputs are each ready in a property: a local of the call site, or an input of a spawn wrapper's task. */
+	struct FLatentCall
+	{
+		UFunction* Function = nullptr;
+		/** Name of Function's world context parameter (None if it has none): `WorldContext` is metadata, known only at compile time. */
+		FName WorldContextParameterName;
+		/** The receiver of an instance method; null for a static function, or for a call on `Self`. */
+		FProperty* ReceiverProperty = nullptr;
+		/** Function's Verse-visible inputs, in declaration order, each with its parameter's UE type. */
+		TArray<FProperty*, TInlineAllocator<8>> InputProperties;
+		/** Function's results: the return value, then the outputs in declaration order. */
+		TArray<FProperty*, TInlineAllocator<4>> Results;
+	};
+	/**
+	 * Makes the latent call task from Call's properties (USolarisCoroutineLibrary::TaskMakeLatent), awaits it as any
+	 * coroutine, and on completion reads its results, converted, into ResultDestination of the Verse type ResultType.
+	 */
+	EEmitResult EmitLatentTaskCall(const uLang::CExpressionBase* Locus, const FLatentCall& Call, FProperty* ResultDestination, const uLang::CTypeBase* ResultType);
+	/**
+	 * Reads Results from the latent call task in TaskProperty by name (TaskGetLatentResult), each converted to Verse,
+	 * into ResultDestination: the one result itself, or the elements of the tuple ResultType in order.
+	 */
+	EEmitResult EmitLatentResults(UFunction* Function, TArrayView<FProperty* const> Results, FProperty* TaskProperty, FProperty* ResultDestination, const uLang::CTypeBase* ResultType);
+	/**
+	 * `spawn{ F(Args) }` of a reflected latent F with results: calls the task-init function of the wrapper coroutine
+	 * for F (FSolarisLatentSpawnWrapper) with the evaluated receiver and inputs, in the shape of EmitInvocationCoroutine.
+	 */
+	EEmitResult EmitLatentSpawnThroughWrapper(const uLang::CExprInvocation* Expr, const uLang::CFunction& SemanticFunction, const FLatentCall& Call, FProperty* ResultDestination);
 	/** Emits an invocation of a method */
 	EEmitResult EmitInvocationFunction(const uLang::CExprInvocation* Expr, FProperty* ResultDestination);
 	/** Emits an explicit/known function call for the specified Expr */
 	EEmitResult EmitInvocationIntrinsic(const uLang::CExprInvocation* Expr, const uLang::CExpressionBase* ContextExpr, const uLang::CFunction* FunctionToInvoke);
 	/** Emits a sure invocation without testing for failure */
 	EEmitResult EmitInvocationFunctionSure(const uLang::CExprInvocation* Expr, FProperty* ResultDestination);
+
+	// Calls to reflected (`/Script/`-imported) UFunctions: standard UE calling convention (one expression per parameter,
+	// by-reference parameters as addressable locals), invoked directly via EX_FinalFunction / EX_VirtualFunction (instance)
+	// or EX_CallMath (static), no Verse function-value dispatch. The return value and the output parameters are packed
+	// into the Verse result afterwards (a tuple when there are several).
+	EEmitResult EmitReflectedInvocation(const uLang::CExprInvocation* Expr, const uLang::CExprIdentifierFunction& CalleeIdentifier, const FSolarisFunctionBindingData& CalleeBinding, FProperty* ResultDestination);
+	/** Writes a reflected call once the receiver and the arguments are ready, invoking EmitArguments where they go: a UFunction call, or a delegate's signature on a field. */
+	using FEmitCall = TFunctionRef<EEmitResult(FProperty* ContextTemp, TFunctionRef<EEmitResult()> EmitArguments)>;
+	EEmitResult EmitReflectedInvocationImpl(const uLang::CExpressionBase* Locus, const uLang::CTypeBase* ResultType, bool bDecides, UFunction* UEFunction, TArrayView<const uLang::CExpressionBase* const> Arguments, const uLang::CExpressionBase* ReceiverContext, FEmitCall EmitCall, FProperty* ResultDestination);
+	/** A delegate's Call: a reflected call whose callee is the signature function, made with EX_CallMulticastDelegate on the delegate field. */
+	EEmitResult EmitDelegateInvocation(const uLang::CExprInvocation* Expr, const uLang::CExprIdentifierData& DelegateField, FMulticastDelegateProperty* DelegateProperty, const uLang::CExpressionBase* Argument, FProperty* ResultDestination);
+	/** An operation on a delegate field: Call through EmitDelegateInvocation, Bind, Unbind and UnbindAll as the matching multicast delegate opcode. */
+	EEmitResult EmitDelegateOperation(const uLang::CExprInvocation* Expr, Verse::ScriptReflection::EDelegateOperation Operation, FProperty* ResultDestination);
+	/** The receiver of a delegate operation: a reflected multicast delegate field the operation is allowed on. Null, with a glitch, otherwise. */
+	const uLang::CExprIdentifierData* FindDelegateField(const uLang::CExpressionBase* Receiver, Verse::ScriptReflection::EDelegateOperation Operation, FMulticastDelegateProperty*& OutProperty);
+	/** The address of a reflected property on the receiver, for the opcodes that read it through MostRecentPropertyAddress. */
+	EEmitResult EmitReflectedPropertyLValue(const uLang::CExpressionBase* ContextExpr, FProperty* ContextTemp, FProperty* Property);
+
+	// The call of a reflected UFunction, and the call on the object of a member access.
+	void EmitFunctionOpcode(UFunction* Function);
+	EEmitResult EmitReflectedCall(UFunction* Function, FProperty* ContextTemp, TFunctionRef<EEmitResult(FContextEmitter&)> StartContext, TFunctionRef<EEmitResult()> EmitArguments);
+	EEmitResult StartMemberContext(FContextEmitter& ContextEmitter, const uLang::CExpressionBase* ContextExpr, FProperty* ContextTemp);
+	EEmitResult EmitReflectedMemberCall(UFunction* Function, const uLang::CExpressionBase* ContextExpr, FProperty* ContextTemp, TFunctionRef<EEmitResult()> EmitArguments);
+
+	// Blueprint's Get and Set nodes on a reflected class member: accessors, and the replication steps around a write.
+	EEmitResult EmitReflectedGetterRead(const uLang::CExprIdentifierData* Expr, const FProperty* Property, UFunction* Getter, FProperty* ResultDestination);
+	EEmitResult EmitReflectedMemberAssignment(const uLang::CExprAssignment* Expr, const uLang::CExprIdentifierData& Target, FProperty* Property, FProperty* ResultDestination);
+	/** A local FScriptDelegate of the given signature. */
+	FProperty* CreateDelegateTemp(UFunction* Signature);
+	/** EX_BindDelegate into the local: the named method and the object it is bound on. An error for anything but a named method. */
+	EEmitResult EmitBindDelegate(const uLang::CExpressionBase* Callback, FProperty* DelegateTemp);
+	FProperty* CreateReflectedTemp(FProperty* UEProperty);
+
+	// A value crossing between Verse and a UE property whose type Verse stores differently (int32, int8, uint8, float,
+	// FString, FName, enums with a wide storage, and containers of those): wraps the operand that EmitVerseValue /
+	// EmitUEValue emits in the conversion, or emits it unchanged when the property needs none. Used for reflected call
+	// arguments, return values and fields alike. The kinds are FSolarisReflectedTypeConversions (SolarisUtilLibrary.h). A
+	// container is copied element by element by USolarisUtilLibrary::ConvertReflectedContainer; the Verse side's layout
+	// comes from the same rules that declared the property (Verse::ScriptReflection::GetVerseType).
+	EEmitResult EmitConvertVerseToUE(FProperty* UEProperty, TFunctionRef<EEmitResult()> EmitVerseValue);
+	EEmitResult EmitConvertUEToVerse(FProperty* UEProperty, TFunctionRef<EEmitResult()> EmitUEValue);
+	// Converter(Value): one static conversion function around the value.
+	EEmitResult EmitTypeConversion(UFunction* Converter, TFunctionRef<EEmitResult()> EmitValue);
+	// ConvertReflectedContainer(Source, DestinationLocal, <value>): the value evaluated inline into the source's layout,
+	// the result in the enclosing destination or, as an operand, in the local.
+	EEmitResult EmitConvertReflectedContainer(FProperty* SourceProperty, FProperty* DestinationLocal, TFunctionRef<EEmitResult()> EmitSource);
+	/** What a `set` of a converted reflected field writes: `set Field = V`, `set Field[I] = V` or `set Field[K] = V`. Empty for any other operand. */
+	struct FConvertedWriteTarget
+	{
+		/** The field identifier; it is emitted as the write destination without the read conversion. */
+		const uLang::CExprIdentifierData* Field = nullptr;
+		/** The UE property the value is narrowed to: the field, its array element, or the map itself (EmitMapRefCallAssignment narrows key and value). */
+		FProperty* Property = nullptr;
+	};
+	FConvertedWriteTarget FindConvertedWriteTarget(const uLang::CExpressionBase* SetOperand);
+
+	/** True for a field of a non-Verse type that is read and written through a conversion rather than in place. */
+	static bool IsConvertedReflectedField(FProperty* Property);
 	/** Emits an invocation of a module-scoped `var` `weak_map` ref call */
 	EEmitResult EmitPersistentVarWeakMapRefCall(const uLang::CExprInvocation*, const uLang::CFunction*);
 	/** Returns whether EmitMessageLiteral can handle the given MakeMessageLiteral invocation */
@@ -1333,6 +1473,9 @@ private:
 
 	/** Finds a yet unlinked FProperty matching the specified name. Creates a glitch if the name is to long. */
 	FProperty* FindUnlinkedPropertyByName(const uLang::CExpressionBase* LocusExpr, UStruct* Struct, const char* Name, const char* CrcName);
+
+	// True if the data member (or the member it overrides) belongs to a reflected UE type; such members never go through Verse accessor proxies.
+	static bool IsReflectedDataMember(const FSolClassGenerator& InClassDatabase, const uLang::CDataDefinition& DataDefinition);
 	FProperty* FindUnlinkedPropertyByName(const uLang::CExpressionBase* LocusExpr, UStruct* Struct, const char* Name)
 	{
 		return FindUnlinkedPropertyByName(LocusExpr, Struct, Name, Name);
@@ -1366,8 +1509,15 @@ private:
 	static bool FindClassVarAccessExpressions(
 		const uLang::CDefinition* Def,
 		const uLang::CSemanticProgram* Program,
+		const FSolClassGenerator& InClassDatabase,
 		FClassVarAccessExpressions* Out);
 	FClassVarAccessExpressions ClassVarAccessExpressions;
+
+	// The `set` operand currently being emitted as a write destination, if it is a converted reflected field or the
+	// converted container field an element write indexes. The destination must stay an lvalue (EX_Let needs its
+	// address), so it is emitted without the read conversion. A reflected class member written through
+	// EmitReflectedMemberAssignment never sets this: that path addresses the property directly.
+	const uLang::CExpressionBase* ReflectedFieldWriteTarget = nullptr;
 
 	FProperty* FindOrAddFPropertyForRuntimeType(const uLang::CTypeBase* Type, const uLang::CAstNode* Locus);
 	TMap<uLang::CUTF8String, FProperty*> SharedRuntimeTypeProperties;
@@ -1540,6 +1690,9 @@ private:
 	static const FName VarNameForResult;
 	static const FName VarNameInvokeResultDummy;
 	static const FName VarNameInvokeSureResultDummy;
+	static const FName VarNameReflectedTemp;
+	static const FName VarNameOverrideArgument;
+	static const FName VarNameOverrideResult;
 	static const FName VarNameLoopAsyncNext;
 	static const FName VarNameLoopAsyncNextTemp;
 	static const FName VarNameRushResult;

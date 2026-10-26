@@ -120,6 +120,7 @@ struct FSolIdeBuildSettings
     int32 MaxNumPersistentVars = 0;
     int32 MaxNumConcreteEntitlementSubclasses = 0;
     uLang::SBuildParams::ELinkParam LinkSettings = uLang::SBuildParams::ELinkParam::Default;
+    uLang::EVerseDialect Dialect = uLang::EVerseDialect::Standard;
 
     bool bSemanticAnalysisOnly : 1 = false;
     bool bGenerateDigests : 1 = true;

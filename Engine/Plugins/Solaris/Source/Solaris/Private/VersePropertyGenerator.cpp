@@ -30,6 +30,8 @@
 
 #include "SolBuildDiagnostic.h"
 #include "SolarisClassGenerator.h"
+#include "VerseNameStorage.h"
+#include "uLang/CompilerPasses/CompilerTypes.h"
 #include "VerseVM/VBPVMDynamicProperty.h"
 #include "VerseVM/VBPVMFunctionProperty.h"
 #include "VerseUObjectGenerator.h"
@@ -917,6 +919,9 @@ struct AUTORTFM_DISABLE FClassTraits
 		uLang::EClassKind ClassKind;
 		int DelayedImportAsIndex;
 		ClassType* ClassValue;
+		// In the BPVerse dialect, an FName is exposed as a struct to the Verse compiler, but the
+		// backend stores it as a FNameProperty rather than an FStructProperty.
+		bool bIsName = false;
 	};
 
 #if WITH_VERSE_BPVM
@@ -929,7 +934,9 @@ struct AUTORTFM_DISABLE FClassTraits
 		ULANG_ASSERTF(BindingData, "Missing binding information for class/struct/interface!");
 		ULANG_ASSERTF(BindingData->UEObject, "Corresponding UClass/UScriptStruct should have been mapped during reflection!");
 
-		return Data<UStruct>{ TypeClass->GetClassKind(), BindingData->DelayedImportAsIndex, BindingData->UEObject };
+		const bool bIsName = BindingData->UEObject == FVerseNameStorage::StaticStruct()
+			&& Generator.ClassGenerator->GetBuildParams()._Dialect == uLang::EVerseDialect::BPVerse;
+		return Data<UStruct>{ TypeClass->GetClassKind(), BindingData->DelayedImportAsIndex, BindingData->UEObject, bIsName };
 	}
 
 	static UStruct* GetUStruct(UStruct* Value) { return Value; }
@@ -979,6 +986,10 @@ struct AUTORTFM_DISABLE FClassTraits
 #endif
 
 			return ObjectProperty;
+		}
+		else if (Data.bIsName)
+		{
+			return CreateProperty<FNameProperty>(Outer, Name, PropertyFlags);
 		}
 		else if (Data.ClassKind == uLang::EClassKind::Struct)
 		{
@@ -1054,6 +1065,11 @@ struct AUTORTFM_DISABLE FClassTraits
 			UE_LOGF(LogVersePropertyGenerator, Warning, "Property '%ls' references a delayed import object which is not allowed.",
 				*ExistingProperty->GetName());
 			return false;
+		}
+
+		if (Data.bIsName)
+		{
+			return ValidatePropertyType<FNameProperty>(ExistingProperty) != nullptr;
 		}
 
 		if (Data.ClassKind == uLang::EClassKind::Struct)

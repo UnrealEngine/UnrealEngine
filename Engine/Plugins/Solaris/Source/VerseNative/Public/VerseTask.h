@@ -42,7 +42,7 @@ class task_group;
  * return value, this pointer, user data and local script variables.
  */
 
-UCLASS(abstract, Verse = (name = "task", module = "Concurrency"))
+UCLASS(abstract, MinimalAPI, Verse = (name = "task", module = "Concurrency"))
 class task : public UObject // Also implements non-native verse interface awaitable
 {
 	GENERATED_BODY()

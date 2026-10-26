@@ -22,6 +22,7 @@ public:
 	UFUNCTION(CustomThunk) static void /*UE::Verse::FRuntimeType* */ MakeRuntimeTypeInt64();
 	UFUNCTION(CustomThunk) static void /*UE::Verse::FRuntimeType* */ MakeRuntimeTypeRational();
 	UFUNCTION(CustomThunk) static void /*UE::Verse::FRuntimeType* */ MakeRuntimeTypeString();
+	UFUNCTION(CustomThunk) static void /*UE::Verse::FRuntimeType* */ MakeRuntimeTypeName();
 	UFUNCTION(CustomThunk) static void /*UE::Verse::FRuntimeType* */ MakeRuntimeTypeClass();
 	UFUNCTION(CustomThunk) static void /*UE::Verse::FRuntimeType* */ MakeRuntimeTypeObject();
 	UFUNCTION(CustomThunk) static void /*UE::Verse::FRuntimeType* */ MakeRuntimeTypeFunction();
@@ -48,6 +49,7 @@ public:
 	DECLARE_FUNCTION(execMakeRuntimeTypeInt64);
 	DECLARE_FUNCTION(execMakeRuntimeTypeRational);
 	DECLARE_FUNCTION(execMakeRuntimeTypeString);
+	DECLARE_FUNCTION(execMakeRuntimeTypeName);
 	DECLARE_FUNCTION(execMakeRuntimeTypeClass);
 	DECLARE_FUNCTION(execMakeRuntimeTypeObject);
 	DECLARE_FUNCTION(execMakeRuntimeTypeArray);

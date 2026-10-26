@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "uLang/Semantics/SemanticScope.h"
+#include "uLang/Semantics/DefinitionProvider.h"
 
 #include "uLang/Common/Algo/AnyOf.h"
 #include "uLang/Semantics/SemanticClass.h"
@@ -29,6 +30,18 @@
 
 namespace uLang
 {
+
+static IDefinitionProvider* GDefinitionProvider = nullptr;
+
+void SetDefinitionProvider(IDefinitionProvider* Provider)
+{
+    GDefinitionProvider = Provider;
+}
+
+IDefinitionProvider* GetDefinitionProvider()
+{
+    return GDefinitionProvider;
+}
 
 //=======================================================================================
 // CScope
@@ -912,7 +925,14 @@ SmallDefinitionArray CLogicalScope::FindDefinitions(const CSymbol& Name, EMember
 
     if (Origin != EMemberOrigin::Inherited)
     {
-        if (const SmallDefinitionArray* DefinitionArray = _DefinitionNameMap.Find(Name))
+        const SmallDefinitionArray* DefinitionArray = _DefinitionNameMap.Find(Name);
+        if (!DefinitionArray && GDefinitionProvider
+            && GDefinitionProvider->Materialize(const_cast<CLogicalScope&>(*this), Name, ContextPackage))
+        {
+            // The host supplied definitions for this name (see IDefinitionProvider); look again.
+            DefinitionArray = _DefinitionNameMap.Find(Name);
+        }
+        if (DefinitionArray)
         {
             for (CDefinition* Definition : *DefinitionArray)
             {

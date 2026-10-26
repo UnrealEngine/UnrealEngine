@@ -10,6 +10,7 @@
 #include "SolarisArrayLibrary.h"
 #include "SolarisClassGenerator.h"
 #include "SolarisCoroutineLibrary.h"
+#include "SolarisLatentTask.h"
 #include "SolarisMapLibrary.h"
 #include "SolarisMathLibrary.h"
 #include "VerseStmLibrary.h"
@@ -30,11 +31,19 @@
 #include "VerseVM/VVMNames.h"
 #include "VerseVM/VVMVerseClass.h"
 #include "VerseVM/VVMVerseFunction.h"
+#include "VerseVM/VVMVerseStruct.h"
 #include "VerseDynamicallyTypedValueLibrary.h"
+#include "VerseNameStorage.h"
 #include "VerseTask.h"
 #include "VerseProfilingLibrary.h"
 #include "VersePropertyGenerator.h"
+#include "VerseScriptReflection.h"
 #include "VerseUObjectGenerator.h"
+#if WITH_ENGINE
+#include "Engine/BlueprintGeneratedClass.h"
+#include "GameFramework/Actor.h"
+#include "Net/NetPushModelHelpers.h"
+#endif
 #include "VVMULangNames.h"
 #include "VVMULangUtils.h"
 
@@ -82,6 +91,9 @@ const FName FCodeGenerator::VarNameForIterable(           "$ForIterable");
 const FName FCodeGenerator::VarNameForResult(             "$ForResult");
 const FName FCodeGenerator::VarNameInvokeResultDummy(     "InvokeResultDummy");
 const FName FCodeGenerator::VarNameInvokeSureResultDummy( "$InvokeSureResultDummy");
+const FName FCodeGenerator::VarNameReflectedTemp(         "$ReflectedTemp");
+const FName FCodeGenerator::VarNameOverrideArgument(      "$OverrideArgument");
+const FName FCodeGenerator::VarNameOverrideResult(        "$OverrideResult");
 const FName FCodeGenerator::VarNameLoopAsyncNext(         "$LoopAsyncNext");
 const FName FCodeGenerator::VarNameLoopAsyncNextTemp(     "$LoopAsyncNextTemp");
 const FName FCodeGenerator::VarNameRushResult(            "$RushResult");
@@ -301,7 +313,7 @@ FCodeGenerator::FCodeGenerator(
 	}
 	#endif
 
-	if (!FindClassVarAccessExpressions(InDefinition, Program, &ClassVarAccessExpressions))
+	if (!FindClassVarAccessExpressions(InDefinition, Program, ClassDatabase, &ClassVarAccessExpressions))
 	{
 		AppendGlitch(InDefinition ? InDefinition->GetIrNode() : nullptr,
 								 uLang::EDiagnostic::ErrToolchain_Internal,
@@ -675,8 +687,8 @@ bool FCodeGenerator::EmitDataMemberAssignment(FProperty* DataMemberProperty, con
 	ScriptWriter.MarkInsertLocation();
 
 	EmitLetInstanceVar(DataMemberProperty);
-	EEmitResult Result;
-	Result = EmitExpression_Internal(ValueExpression, (FProperty*)FCodeGenerator::EResultDestination::Stack);
+	auto EmitValue = [this, ValueExpression]() { return EmitExpression_Internal(ValueExpression, (FProperty*)FCodeGenerator::EResultDestination::Stack); };
+	const EEmitResult Result = IsConvertedReflectedField(DataMemberProperty) ? EmitConvertVerseToUE(DataMemberProperty, EmitValue) : EmitValue();
 
 	return Result != EEmitResult::HasError;
 }
@@ -800,6 +812,247 @@ void FCodeGenerator::EmitTaskInitFunction(UClass* TaskClass, bool bIsInstanceMet
 			}
 		}
 	}
+
+	// Emit a return.
+	EmitIrStmLeaveFrame();
+	ScriptWriter << EX_Return;
+	ScriptWriter << EX_Nothing;
+	WorkingEmitResult = EEmitResult::HasReturn;
+}
+
+void FCodeGenerator::EmitReflectedOverride(UFunction* VerseFunction)
+{
+	const uLang::CFunction& Function = Definition->AsChecked<uLang::CFunction>();
+	if (Function._Signature.GetEffects()[uLang::EEffect::suspends])
+	{
+		// `spawn{ Body(Argument) }`: the engine's parameters become the task's argument; nothing receives a result
+		// (IsSuspendingOverrideOfHostProvidedFunction admits only `void` parents).
+		if (FProperty* Argument = EmitReflectedOverrideArgument())
+		{
+			EmitSpawnTrampoline(VerseFunction, Argument);
+		}
+	}
+	else
+	{
+		EmitReflectedOverrideCall(VerseFunction);
+	}
+}
+
+FProperty* FCodeGenerator::EmitReflectedOverrideArgument()
+{
+	// EmitReflectedInvocationImpl in reverse. The engine filled this function's parameters, which have the parent's
+	// layout; the inputs among them become the Verse function's argument: nothing, the one parameter's value, or the
+	// tuple of them, as FillParamProperties reads it. Hidden parameters are not passed.
+	const uLang::CFunction& Function = Definition->AsChecked<uLang::CFunction>();
+	const uLang::CExpressionBase* Locus = Function.GetIrNode();
+	UFunction* OverrideFunction = TargetFunction.Function;
+	const UFunction& Parent = *OverrideFunction->GetSuperFunction();
+	TArray<FProperty*, TInlineAllocator<8>> Inputs;
+	for (TFieldIterator<FProperty> ParamIt(OverrideFunction, EFieldIterationFlags::None); ParamIt && ParamIt->HasAnyPropertyFlags(CPF_Parm); ++ParamIt)
+	{
+		if (!ParamIt->HasAnyPropertyFlags(CPF_ReturnParm)
+			&& Verse::ScriptReflection::IsInputParameter(*ParamIt)
+			&& Verse::ScriptReflection::GetHiddenParameter(Parent, **ParamIt) == Verse::ScriptReflection::EHiddenParameter::None)
+		{
+			Inputs.Add(*ParamIt);
+		}
+	}
+
+	const uLang::CTypeBase* ParamsType = Function._Signature.GetParamsType();
+	FProperty* Argument = CreateLocalTemp(VarNameOverrideArgument, ParamsType, Locus);
+	auto EmitInput = [this](FProperty* Input)
+	{
+		return EmitConvertUEToVerse(Input, [this, Input]() { EmitLocal(Input); return EEmitResult::HasNoReturn; });
+	};
+	if (const uLang::CTupleType* ParamsTuple = Inputs.Num() > 0 ? ParamsType->GetNormalType().AsNullable<uLang::CTupleType>() : nullptr)
+	{
+		ULANG_ASSERTF(ParamsTuple->GetElements().Num() == Inputs.Num(), "The override of `%s` declares %d parameters for %d UE inputs.", Function.AsNameCString(), ParamsTuple->GetElements().Num(), Inputs.Num());
+		const FSolarisScopeBindingDataSimple* TupleBinding = ClassDatabase.FindBindingDataForTuple(OverrideFunction->GetOutermost(), ParamsTuple);
+		ULANG_ASSERTF(TupleBinding && TupleBinding->UEObject, "Missing tuple struct for the parameters of the override of `%s`.", Function.AsNameCString());
+		FField* ElementField = TupleBinding->UEObject->ChildProperties;
+		for (FProperty* Input : Inputs)
+		{
+			ULANG_ASSERTF(ElementField, "Fewer tuple elements than parameters for the override of `%s`.", Function.AsNameCString());
+			EmitLetLocalStructMember(ElementField, Argument);
+			if (EmitInput(Input) == EEmitResult::HasError)
+			{
+				return nullptr;
+			}
+			ElementField = ElementField->Next;
+		}
+	}
+	else if (Inputs.Num() > 0)
+	{
+		ULANG_ASSERTF(Inputs.Num() == 1, "The override of `%s` declares one parameter for %d UE inputs.", Function.AsNameCString(), Inputs.Num());
+		EmitLetLocal(Argument);
+		if (EmitInput(Inputs[0]) == EEmitResult::HasError)
+		{
+			return nullptr;
+		}
+	}
+	return Argument;
+}
+
+void FCodeGenerator::EmitReflectedOverrideCall(UFunction* VerseFunction)
+{
+	// The parameters become the Verse function's argument (EmitReflectedOverrideArgument), the Verse function runs on the
+	// same object, and its result becomes the return value and the output parameters, paired as the binding declares them
+	// (CreateFunction): the return value comes first, then the outputs in declaration order.
+	const uLang::CFunction& Function = Definition->AsChecked<uLang::CFunction>();
+	const uLang::CExpressionBase* Locus = Function.GetIrNode();
+	UFunction* OverrideFunction = TargetFunction.Function;
+	if (Function._Signature.GetEffects()[uLang::EEffect::decides])
+	{
+		AppendGlitch(Locus, uLang::EDiagnostic::ErrAssembler_Unsupported,
+			uLang::CUTF8String("Overriding the reflected function `%s` with a `<decides>` function is not supported yet.", Function.AsNameCString()));
+		return;
+	}
+	TArray<FProperty*, TInlineAllocator<8>> Outputs;
+	FProperty* ReturnProperty = nullptr;
+	for (TFieldIterator<FProperty> ParamIt(OverrideFunction, EFieldIterationFlags::None); ParamIt && ParamIt->HasAnyPropertyFlags(CPF_Parm); ++ParamIt)
+	{
+		if (ParamIt->HasAnyPropertyFlags(CPF_ReturnParm))
+		{
+			ReturnProperty = *ParamIt;
+		}
+		else if (Verse::ScriptReflection::IsOutputParameter(*ParamIt))
+		{
+			Outputs.Add(*ParamIt);
+		}
+	}
+
+	FProperty* Argument = EmitReflectedOverrideArgument();
+	if (!Argument)
+	{
+		return;
+	}
+
+	// The call, on the same object, its result into a local of the Verse return type (void: a dummy, as in EmitInvocationFunctionSure).
+	const uLang::CTypeBase* ReturnType = Function._Signature.GetReturnType();
+	const bool bVoid = ReturnType->GetNormalType().IsA<uLang::CVoidType>();
+	FProperty* Result = CreateLocalTemp(bVoid ? VarNameInvokeSureResultDummy : VarNameOverrideResult, ReturnType, Locus);
+	EmitLetLocal(Result);
+	ScriptWriter << EX_FinalFunction;
+	ScriptWriter << VerseFunction;
+	EmitLocal(Argument);
+	ScriptWriter << EX_EndFunctionParms;
+
+	// The results: the return value, the one output, or the elements of the tuple in order.
+	const int32 NumResults = (ReturnProperty ? 1 : 0) + Outputs.Num();
+	auto EmitResultInto = [this](FProperty* Destination, TFunctionRef<void()> EmitVerseValue)
+	{
+		EmitLetLocal(Destination);
+		return EmitConvertVerseToUE(Destination, [&EmitVerseValue]() { EmitVerseValue(); return EEmitResult::HasNoReturn; });
+	};
+	if (NumResults == 1)
+	{
+		if (EmitResultInto(ReturnProperty ? ReturnProperty : Outputs[0], [this, Result]() { EmitLocal(Result); }) == EEmitResult::HasError)
+		{
+			return;
+		}
+	}
+	else if (NumResults > 1)
+	{
+		const uLang::CTupleType& ResultTuple = ReturnType->GetNormalType().AsChecked<uLang::CTupleType>();
+		const FSolarisScopeBindingDataSimple* TupleBinding = ClassDatabase.FindBindingDataForTuple(OverrideFunction->GetOutermost(), &ResultTuple);
+		ULANG_ASSERTF(TupleBinding && TupleBinding->UEObject, "Missing tuple struct for the results of the override of `%s`.", Function.AsNameCString());
+		FField* ElementField = TupleBinding->UEObject->ChildProperties;
+		auto EmitElementInto = [this, &ElementField, Result, &EmitResultInto, &Function](FProperty* Destination)
+		{
+			ULANG_ASSERTF(ElementField, "Fewer tuple elements than results for the override of `%s`.", Function.AsNameCString());
+			const EEmitResult EmitResult = EmitResultInto(Destination, [this, ElementField, Result]() { EmitLocalStructMember(ElementField, Result); });
+			ElementField = ElementField->Next;
+			return EmitResult;
+		};
+		if (ReturnProperty && EmitElementInto(ReturnProperty) == EEmitResult::HasError)
+		{
+			return;
+		}
+		for (FProperty* Output : Outputs)
+		{
+			if (EmitElementInto(Output) == EEmitResult::HasError)
+			{
+				return;
+			}
+		}
+	}
+
+	EmitIrStmLeaveFrame();
+	ScriptWriter << EX_Return;
+	ScriptWriter << EX_Nothing;
+	WorkingEmitResult = EEmitResult::HasReturn;
+}
+
+void FCodeGenerator::EmitRpcEntryStub(UFunction* TaskInitFunction)
+{
+	// The stub has the plain calling convention (FSolClassGenerator::FindOrCreateRpcEntryStub): its one parameter is the
+	// Verse argument, handed to the task as is.
+	FProperty* ArgumentProperty = nullptr;
+	for (TFieldIterator<FProperty> ParamIt(TargetFunction.Function, EFieldIterationFlags::None); ParamIt && ParamIt->HasAnyPropertyFlags(CPF_Parm); ++ParamIt)
+	{
+		ArgumentProperty = *ParamIt;
+	}
+	// The property generator decorates the Verse name (`__verse_0x..._Argument`), so match the suffix.
+	ULANG_ASSERTF(ArgumentProperty && ArgumentProperty->GetName().EndsWith(TEXT("Argument")), "The RPC entry stub `%s` must have exactly its `Argument` parameter.", TCHAR_TO_UTF8(*TargetFunction.Function->GetName()));
+	EmitSpawnTrampoline(TaskInitFunction, ArgumentProperty);
+}
+
+void FCodeGenerator::EmitSpawnTrampoline(UFunction* TaskInitFunction, FProperty* ArgumentProperty)
+{
+	// This is the `bInsideSpawn` shape of EmitInvocationCoroutine with no result wanted, emitted without an invocation
+	// expression: the caller (the engine through ProcessEvent for an override, any caller of an RPC's stub) calls this
+	// UFunction synchronously, the task runs to its first suspension here and, if it suspended, continues on its own on
+	// later frames. No suspend point is registered because this function is not itself a coroutine, and no caller task
+	// is handed over because nothing awaits the result.
+	const uLang::CFunction& Function = Definition->AsChecked<uLang::CFunction>();
+	const uLang::CExpressionBase* Locus = Function.GetIrNode();
+
+	// Create the task by calling the init function on Self with no caller, then the argument.
+	FProperty* TaskProperty = GetCoroutineTaskProperty();
+	EmitLetLocal(TaskProperty);
+	ScriptWriter << EX_FinalFunction;
+	ScriptWriter << TaskInitFunction;
+	ScriptWriter << EX_NoObject;                               // CallingTask: no caller task, as in `spawn`
+	EmitInt64Constant(int64(verse::task::EState::None));       // CallerResumeState: no `task` result wanted
+	EmitInt64Constant(0);                                      // CallerCancelState: nothing to run on cancel
+	EmitLocal(ArgumentProperty);                               // Argument: the Verse parameters, already in Verse shape
+	ScriptWriter << EX_EndFunctionParms;
+
+	// Invoke Update() on the task.
+	FProperty* CoroutineResultProperty = GetCoroutineResultProperty(Locus);
+	EmitLetLocal(CoroutineResultProperty);
+	{
+		FContextEmitter Context(*this);
+		Context.StartContext([this, TaskProperty]() {
+			EmitLocal(TaskProperty);
+		});
+		static FName UpdateName("Update");
+		ScriptWriter << EX_VirtualFunction;
+		ScriptWriter << UpdateName;
+		ScriptWriter << EX_EndFunctionParms;
+	}
+
+	// If it completed without suspending, clean up its subtasks and deallocate it; otherwise leave it running.
+	ScriptWriter << EX_JumpIfNot;
+	FScriptWriter::LabelId IncompleteJumpPatchLabel = ScriptWriter.EmitJumpTarget();
+	ScriptWriter << EX_CallMath;
+	ScriptWriter << GetFunctionIntEqual();
+	EmitLocal(CoroutineResultProperty);
+	EmitInt64Constant((int64)ECoroutineResult::Complete);
+	ScriptWriter << EX_EndFunctionParms;
+
+	UFunction* TaskCompleteFunction = USolarisCoroutineLibrary::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(USolarisCoroutineLibrary, TaskComplete));
+	ULANG_ASSERT(TaskCompleteFunction);
+	ScriptWriter << EX_CallMath;
+	ScriptWriter << TaskCompleteFunction;
+	EmitLocal(TaskProperty);
+	ScriptWriter << EX_EndFunctionParms;
+
+	ScriptWriter.CommitJump(IncompleteJumpPatchLabel);
+
+	// Drop the local reference so the task can be collected once it is done.
+	EmitLetLocal(TaskProperty);
+	ScriptWriter << EX_NoObject;
 
 	// Emit a return.
 	EmitIrStmLeaveFrame();
@@ -1285,6 +1538,14 @@ FProperty* FCodeGenerator::MaybeFindPropertyForDataDef(const uLang::CDataDefinit
 	return ClassDatabase.FindPropertyForDataDef(DataDefinition);
 }
 
+bool FCodeGenerator::IsReflectedDataMember(const FSolClassGenerator& InClassDatabase, const uLang::CDataDefinition& DataDefinition)
+{
+	// Data members of reflected UE types are plain FProperties owned by the UE class: no Verse accessor can ever
+	// exist for them, so they are always read and written in place.
+	const uLang::CDefinition& BaseDefinition = DataDefinition.GetBaseOverriddenDefinition();
+	return FSolClassGenerator::IsReflectedBinding(InClassDatabase.FindBindingDataForScope(&BaseDefinition._EnclosingScope));
+}
+
 FProperty* FCodeGenerator::FindPropertyForDataDef(const uLang::CDataDefinition& DataDefinition, const uLang::CExpressionBase* Locus)
 {
 	FProperty* Property = MaybeFindPropertyForDataDef(DataDefinition);
@@ -1392,6 +1653,14 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitIdentifierData(const uLang::CExp
 
 	if (bClassField)
 	{
+		// Blueprint reads a BlueprintGetter property through the getter (UK2Node_VariableGet::ExpandNode).
+		if (Property && Property->GetOwner<UClass>() && IsReflectedDataMember(ClassDatabase, Expr->_DataDefinition))
+		{
+			if (UFunction* Getter = Verse::ScriptReflection::FindBlueprintAccessor(*Property, /*bSetter*/ false))
+			{
+				return EmitReflectedGetterRead(Expr, Property, Getter, ResultDestination);
+			}
+		}
 		if (!ResultDestination)
 		{
 			if (const uLang::TSPtr<uLang::CExpressionBase>& Context = Expr->Context())
@@ -1417,6 +1686,28 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitIdentifierData(const uLang::CExp
 		{
 			// non-proxy vars must have a valid Property
 			ULANG_ASSERT(Property);
+		}
+
+		if (IsConvertedReflectedField(Property) && Expr != ReflectedFieldWriteTarget)
+		{
+			// Validate only checks non-nullable object references; a converted field is never one.
+			return EmitConvertUEToVerse(Property, [this, Expr, Property]()
+			{
+				if (!Expr->Context())
+				{
+					EmitInstanceVar(Property, TargetSelfProperty, /*bIsLValue*/ true);
+					return EEmitResult::HasNoReturn;
+				}
+				FContextEmitter Context(*this);
+				const EEmitResult Result = Context.StartContext(Expr->Context(), *Program);
+				if (Result == EEmitResult::HasError)
+				{
+					return EEmitResult::HasError;
+				}
+				ScriptWriter << EX_InstanceVariable;
+				ScriptWriter << Property;
+				return Result;
+			});
 		}
 
 		// Object: Emit reference to the class instance data member
@@ -1461,6 +1752,14 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitIdentifierData(const uLang::CExp
 			EmitLetLocal(ResultDestination);
 		}
 
+		const bool bIsConvertedField = IsConvertedReflectedField(Property);
+		if (bIsConvertedField && ClassVarAccessExpressions.StructMember.Contains(Expr))
+		{
+			AppendGlitch(Expr, uLang::EDiagnostic::ErrAssembler_Unsupported,
+				uLang::CUTF8String("The field `%s` of a reflected struct cannot be accessed through a class `var` yet; copy the struct into a local first.", Expr->_DataDefinition.AsNameCString()));
+			return EEmitResult::HasError;
+		}
+
 		if (ClassVarAccessExpressions.StructMember.Contains(Expr))
 		{
 			return EmitClassVarDynamicAccess(Expr, ResultDestination, [this, Expr, Property]() -> EEmitResult {
@@ -1486,20 +1785,21 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitIdentifierData(const uLang::CExp
 			});
 		}
 
-		ScriptWriter << EX_StructMemberContext;
-		ScriptWriter << Property;
-		if (const uLang::TSPtr<uLang::CExpressionBase>& Context = Expr->Context())
+		auto EmitMemberAccess = [this, Expr, Property]()
 		{
-			return EmitExpression_Internal(Context, (FProperty*)EResultDestination::Stack);
-		}
-		else
-		{
+			ScriptWriter << EX_StructMemberContext;
+			ScriptWriter << Property;
+			if (const uLang::TSPtr<uLang::CExpressionBase>& Context = Expr->Context())
+			{
+				return EmitExpression_Internal(Context, (FProperty*)EResultDestination::Stack);
+			}
 			// This should only be hit in struct init functions, which have a _Self parameter
 			// that should be referenced by TargetSelfProperty.
 			ULANG_ASSERT(TargetSelfProperty);
 			EmitLocal(TargetSelfProperty);
 			return EEmitResult::HasNoReturn;
-		}
+		};
+		return bIsConvertedField && Expr != ReflectedFieldWriteTarget ? EmitConvertUEToVerse(Property, EmitMemberAccess) : EmitMemberAccess();
 	}
 }
 
@@ -1607,6 +1907,16 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitIdentifierFunction(const uLang::
 {
 	ULANG_ASSERTF(!Expr->_bSuperQualified, "No identifiers with (super:) accepted here");
 
+	if (const FSolarisFunctionBindingData* Binding = ClassDatabase.FindBindingDataForFunction(&Expr->_Function, &Expr->_Function._EnclosingScope);
+		Binding && Binding->bIsReflected)
+	{
+		AppendGlitch(
+			Expr,
+			uLang::EDiagnostic::ErrAssembler_Unsupported,
+			uLang::CUTF8String("The reflected function `%s` cannot be used as a value yet; call it directly.", Expr->_Function.AsNameCString()));
+		return EEmitResult::HasError;
+	}
+
 	bool bEmittingToStack = (ResultDestination == EResultDestination::Stack);
 	bool bIsContextTrivial = (Expr->Context() == nullptr) || (Expr->Context()->GetNodeType() == uLang::EAstNodeType::Identifier_Self);
 
@@ -1626,6 +1936,8 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitIdentifierFunction(const uLang::
 	}
 
 	const FSolarisFunctionBindingData* BindingData = ClassDatabase.FindBindingDataForFunction(&Expr->_Function, &Expr->_Function._EnclosingScope);
+	// A `<suspends>` RPC is called through its entry stub (plain calling convention; the analyzer typed the call synchronous).
+	UFunction* CallTarget = BindingData->GetCallTargetChecked();
 
 	UFunction* InstanceFunction = USolarisUtilLibrary::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(USolarisUtilLibrary, InstanceFunction));
 	ULANG_ASSERT(InstanceFunction);
@@ -1633,14 +1945,14 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitIdentifierFunction(const uLang::
 	ScriptWriter << InstanceFunction;
 
 	FContextEmitter ContextEmitter(*this);
-	EEmitResult Result = EmitFunctionContext(ContextEmitter, Expr->Context().Get(), &Expr->_Function, BindingData->GetUEFunctionChecked());
+	EEmitResult Result = EmitFunctionContext(ContextEmitter, Expr->Context().Get(), &Expr->_Function, CallTarget);
 	ScriptWriter << EX_Self;
 	ContextEmitter.CloseContext();
 
 	SetupFunctionCallLinkDependency(Expr->_Function, Expr);
 
 	ScriptWriter << EX_NameConst;
-	ScriptWriter << BindingData->GetUEFunctionChecked()->GetFName();
+	ScriptWriter << CallTarget->GetFName();
 	ScriptWriter << EX_EndFunctionParms;
 
 	if (bEmittingToStack && !bIsContextTrivial)
@@ -1696,6 +2008,17 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitSelf(const uLang::CExprSelf*, ER
 		ScriptWriter << EX_Self;
 	}
 	return EEmitResult::HasNoReturn;
+}
+
+void FCodeGenerator::EmitWorldContext()
+{
+	// For a hidden WorldContext pin Blueprint passes its own self. Verse passes the active content scope's world context,
+	// the object its tasks and diagnostics already resolve the world from, so a module function has one too.
+	UFunction* GetWorldContextFunction = USolarisUtilLibrary::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(USolarisUtilLibrary, GetWorldContext));
+	ULANG_ASSERT(GetWorldContextFunction);
+	ScriptWriter << EX_CallMath;
+	ScriptWriter << GetWorldContextFunction;
+	ScriptWriter << EX_EndFunctionParms;
 }
 
 FCodeGenerator::EEmitResult FCodeGenerator::EmitInvocation(
@@ -1781,7 +2104,7 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitFunctionPartOfInvocation(const u
 		ScriptWriter << EX_ObjectConst;
 		const FSolarisFunctionBindingData* CalledFunctionBindingData = ClassDatabase.FindBindingDataForFunction(ExplicitSelfFunction, &ExplicitSelfFunction->_EnclosingScope);
 		ULANG_ASSERT(CalledFunctionBindingData);
-		ScriptWriter << CalledFunctionBindingData->GetUEFunctionChecked();
+		ScriptWriter << CalledFunctionBindingData->GetCallTargetChecked();
 
 		return EEmitResult::HasNoReturn; // Important part is /= HasError
 	}
@@ -1797,42 +2120,47 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitFunctionPartOfInvocation(const u
 	}
 }
 
-
-FCodeGenerator::EEmitResult FCodeGenerator::EmitInvocationCoroutine(const uLang::CExprInvocation* Expr, FProperty* ResultDestination)
+namespace
 {
-	AssertResultDestinationIsNotStack(ResultDestination);
-	
-	// Validate any asset path arguments.
-	ValidateInvocationAssetPathArguments(Expr);
-
-	//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-	// Call coroutine with its arguments
-	
-	// Get task object and pass as first argument
-	bool bStoreTaskInResult = bInsideSpawn && (ResultDestination != (FProperty*)EResultDestination::None);
-	FProperty* TaskProperty = bStoreTaskInResult ? ResultDestination : GetCoroutineTaskProperty();
-
-	// Call the task init function to create a task object.
-	EmitLetLocal(TaskProperty);
-	
-	if (EEmitResult::HasError == EmitFunctionPartOfInvocation(Expr, true))
+	/** The Verse arguments of a call, one per input parameter, in parameter order. */
+	AUTORTFM_DISABLE void FlattenArguments(const uLang::CExpressionBase* Argument, TArray<const uLang::CExpressionBase*, TInlineAllocator<8>>& OutArguments)
 	{
-		return EEmitResult::HasError;
+		if (Argument == nullptr)
+		{
+			return;
+		}
+		if (const uLang::CExprMakeTuple* Tuple = uLang::AsNullable<uLang::CExprMakeTuple>(Argument))
+		{
+			for (const uLang::TSRef<uLang::CExpressionBase>& SubExpr : Tuple->GetSubExprs())
+			{
+				OutArguments.Add(SubExpr.Get());
+			}
+		}
+		else
+		{
+			OutArguments.Add(Argument);
+		}
 	}
+}
 
-	// Emit the caller resume state arguments.
-	FScriptWriter::LabelId ResumeJumpPatchLabel = FScriptWriter::LabelId::Unspecified;
-	FScriptWriter::LabelId CancelJumpPatchLabel = FScriptWriter::LabelId::Unspecified;
+FCodeGenerator::FCoroutineCallSite FCodeGenerator::BeginCoroutineCallSite(FProperty* ResultDestination)
+{
+	FCoroutineCallSite CallSite;
+	// Get task object and pass as first argument
+	CallSite.bStoreTaskInResult = bInsideSpawn && (ResultDestination != (FProperty*)EResultDestination::None);
+	CallSite.TaskProperty = CallSite.bStoreTaskInResult ? ResultDestination : GetCoroutineTaskProperty();
+	return CallSite;
+}
 
-	bool bDeferOnCancel = false;
-
+void FCodeGenerator::EmitCoroutineCallerArguments(FCoroutineCallSite& CallSite)
+{
 	if (bInsideSpawn)
 	{
 		// No caller task when spawning
 		ScriptWriter << EX_NoObject;
 
 		// Indicate called by `spawn` and `task` result expected - or - no special caller resume state
-		int64 SpawnResumeState = int64(bStoreTaskInResult ? verse::task::EState::MakeOnHeapKeepValues : verse::task::EState::None);
+		int64 SpawnResumeState = int64(CallSite.bStoreTaskInResult ? verse::task::EState::MakeOnHeapKeepValues : verse::task::EState::None);
 		EmitInt64Constant(SpawnResumeState);
 
 		// No CallerCancelState to run either
@@ -1845,19 +2173,19 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitInvocationCoroutine(const uLang:
 
 		// Set CallerResumeState
 		ScriptWriter << EX_Int64Const;
-		ResumeJumpPatchLabel = ScriptWriter.EmitJumpTarget64();
+		CallSite.ResumeJumpPatchLabel = ScriptWriter.EmitJumpTarget64();
 
 		// Call defer blocks on cancel?
-		bDeferOnCancel = IsDeferWithinScope(CurrentTaskBlock->ScopeId);
+		CallSite.bDeferOnCancel = IsDeferWithinScope(CurrentTaskBlock->ScopeId);
 
 		// Set CallerCancelState
 		// Write out cancel jump target if defers present
 
-		if (bDeferOnCancel)
+		if (CallSite.bDeferOnCancel)
 		{
 			// Defers to call when cancelled
 			ScriptWriter << EX_Int64Const;
-			CancelJumpPatchLabel = ScriptWriter.EmitJumpTarget64();
+			CallSite.CancelJumpPatchLabel = ScriptWriter.EmitJumpTarget64();
 		}
 		else
 		{
@@ -1865,19 +2193,16 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitInvocationCoroutine(const uLang:
 			EmitInt64Constant(0);  // No CallerCancelState to run
 		}
 	}
-	
-	// Emit the user arguments
-	if (EmitExpression_Internal(Expr->GetArgument().Get(), (FProperty*)EResultDestination::Stack) == EEmitResult::HasError)
-	{
-		return EEmitResult::HasError;
-	}
+}
 
-	ScriptWriter << EX_EndFunctionParms;
+FCodeGenerator::EEmitResult FCodeGenerator::EmitAwaitCoroutineTask(const uLang::CExpressionBase* Locus, const FCoroutineCallSite& CallSite, TFunctionRef<EEmitResult()> EmitCopyResult)
+{
+	FProperty* TaskProperty = CallSite.TaskProperty;
 
 	//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 	// Invoke Update() on the task
 	// Where we will store the ECoroutineResult value from invoking Update()
-	FProperty* CoroutineResultProperty = GetCoroutineResultProperty(Expr);
+	FProperty* CoroutineResultProperty = GetCoroutineResultProperty(Locus);
 	EmitLetLocal(CoroutineResultProperty);
 	{
 		FContextEmitter Context(*this);
@@ -1911,30 +2236,25 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitInvocationCoroutine(const uLang:
 	// Yes, it completed immediately:
 	if (!bInsideSpawn)
 	{
-		ScriptWriter.CommitJump(ResumeJumpPatchLabel); // This is also where we want to come back to when the invoked coroutine completes later
+		ScriptWriter.CommitJump(CallSite.ResumeJumpPatchLabel); // This is also where we want to come back to when the invoked coroutine completes later
 		// Copy result if applicable
-		if (ResultDestination != (FProperty*)EResultDestination::None
-			&& !Expr->GetResolvedCalleeType()->GetReturnType().GetNormalType().IsA<uLang::CVoidType>())
+		if (EmitCopyResult() == EEmitResult::HasError)
 		{
-			EmitLetLocal(ResultDestination);
-			ScriptWriter << EX_CallMath;
-			ScriptWriter << USolarisCoroutineLibrary::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(USolarisCoroutineLibrary, TaskGetReturnProperty));
-			EmitLocal(TaskProperty);
-			ScriptWriter << EX_EndFunctionParms;
+			return EEmitResult::HasError;
 		}
 	}
 
 	//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 	// Cancel section
 	// - Could be placed anywhere since this section is either skipped or jumped inside and returns
-	if (bDeferOnCancel)
+	if (CallSite.bDeferOnCancel)
 	{
 		// Skip cancel section unless cancel specifically jumps into it.
 		ScriptWriter << EX_Jump;
 		FScriptWriter::LabelId AfterDeferCalls = ScriptWriter.EmitJumpTarget();
 
 		// Jumps here during a cancel
-		ScriptWriter.CommitJump(CancelJumpPatchLabel);
+		ScriptWriter.CommitJump(CallSite.CancelJumpPatchLabel);
 
 		// Call any defers that with scope of current task
 		EmitDeferExitCallsUntilScope(CurrentTaskBlock->ScopeId);
@@ -1965,7 +2285,7 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitInvocationCoroutine(const uLang:
 	}
 
 	//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-	if (!bStoreTaskInResult)
+	if (!CallSite.bStoreTaskInResult)
 	{
 		// Set the task property to null so it can be GC'ed if needed
 		EmitLetLocal(TaskProperty);
@@ -1973,6 +2293,389 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitInvocationCoroutine(const uLang:
 	}
 
 	return EEmitResult::HasNoReturn;
+}
+
+FCodeGenerator::EEmitResult FCodeGenerator::EmitInvocationCoroutine(const uLang::CExprInvocation* Expr, FProperty* ResultDestination)
+{
+	AssertResultDestinationIsNotStack(ResultDestination);
+
+	// A reflected Blueprint latent UFunction is awaited through a task of its own class rather than a Verse task-init function.
+	if (Expr->GetCallee()->GetNodeType() == uLang::EAstNodeType::Identifier_Function)
+	{
+		const uLang::CExprIdentifierFunction& CalleeIdentifierFunction = static_cast<const uLang::CExprIdentifierFunction&>(*Expr->GetCallee());
+		const uLang::CFunction& CalleeFunction = CalleeIdentifierFunction._Function;
+		if (Program->IsRpcCoroutine(CalleeFunction))
+		{
+			// The semantic analyzer types a call of a `<suspends>` RPC synchronous (it goes to the entry stub through
+			// EmitInvocationFunctionSure), so one should never reach the coroutine call path.
+			AppendGlitch(Expr, uLang::EDiagnostic::ErrAssembler_Internal,
+				uLang::CUTF8String("The `<suspends>` RPC `%s` was invoked as a coroutine; its calls must be typed synchronous.", CalleeFunction.AsNameCString()));
+			return EEmitResult::HasError;
+		}
+		if (const FSolarisFunctionBindingData* CalleeBinding = ClassDatabase.FindBindingDataForFunction(&CalleeFunction, &CalleeFunction._EnclosingScope);
+			CalleeBinding && CalleeBinding->bIsReflected && CalleeBinding->GetUEFunctionNullable()
+			&& Verse::LatentTask::IsLatentFunction(*CalleeBinding->GetUEFunctionNullable()))
+		{
+			return EmitLatentReflectedInvocation(Expr, CalleeIdentifierFunction, *CalleeBinding, ResultDestination);
+		}
+	}
+
+	// Validate any asset path arguments.
+	ValidateInvocationAssetPathArguments(Expr);
+
+	//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+	// Call coroutine with its arguments
+	FCoroutineCallSite CallSite = BeginCoroutineCallSite(ResultDestination);
+	FProperty* TaskProperty = CallSite.TaskProperty;
+
+	// Call the task init function to create a task object.
+	EmitLetLocal(TaskProperty);
+
+	if (EEmitResult::HasError == EmitFunctionPartOfInvocation(Expr, true))
+	{
+		return EEmitResult::HasError;
+	}
+
+	// Emit the caller resume state arguments.
+	EmitCoroutineCallerArguments(CallSite);
+
+	// Emit the user arguments
+	if (EmitExpression_Internal(Expr->GetArgument().Get(), (FProperty*)EResultDestination::Stack) == EEmitResult::HasError)
+	{
+		return EEmitResult::HasError;
+	}
+
+	ScriptWriter << EX_EndFunctionParms;
+
+	return EmitAwaitCoroutineTask(Expr, CallSite, [this, Expr, ResultDestination, TaskProperty]()
+	{
+		if (ResultDestination != (FProperty*)EResultDestination::None
+			&& !Expr->GetResolvedCalleeType()->GetReturnType().GetNormalType().IsA<uLang::CVoidType>())
+		{
+			EmitLetLocal(ResultDestination);
+			ScriptWriter << EX_CallMath;
+			ScriptWriter << USolarisCoroutineLibrary::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(USolarisCoroutineLibrary, TaskGetReturnProperty));
+			EmitLocal(TaskProperty);
+			ScriptWriter << EX_EndFunctionParms;
+		}
+		return EEmitResult::HasNoReturn;
+	});
+}
+
+FCodeGenerator::EEmitResult FCodeGenerator::EmitLatentReflectedInvocation(
+	const uLang::CExprInvocation* Expr,
+	const uLang::CExprIdentifierFunction& CalleeIdentifier,
+	const FSolarisFunctionBindingData& CalleeBinding,
+	FProperty* ResultDestination)
+{
+	AssertResultDestinationIsNotStack(ResultDestination);
+	// A `<suspends>` call is in a coroutine body, or directly in a `spawn` (which a plain function may contain too).
+	ULANG_ASSERTF(CurrentTaskBlock && (IsTargetCoroutine() || bInsideSpawn), "A `<suspends>` call outside a coroutine body or `spawn`.");
+
+	UFunction* UEFunction = CalleeBinding.GetUEFunctionChecked();
+	if (!Verse::LatentTask::IsLatentFunction(*UEFunction))
+	{
+		AppendGlitch(Expr, uLang::EDiagnostic::ErrAssembler_Internal,
+			uLang::CUTF8String("`%s` is not a latent function.", TCHAR_TO_UTF8(*UEFunction->GetName())));
+		return EEmitResult::HasError;
+	}
+	if (Expr->GetResolvedCalleeType()->GetEffects()[uLang::EEffect::decides])
+	{
+		AppendGlitch(Expr, uLang::EDiagnostic::ErrAssembler_Unsupported,
+			uLang::CUTF8String("The latent function `%s` cannot be `<decides>`.", TCHAR_TO_UTF8(*UEFunction->GetName())));
+		return EEmitResult::HasError;
+	}
+
+	ValidateInvocationAssetPathArguments(Expr);
+
+	// Pair the Verse-visible inputs with the flattened Verse arguments as EmitReflectedInvocationImpl does, leaving out
+	// the world context and the latent info, which the task supplies when it calls the function. The results are the
+	// return value, then the outputs in declaration order. The task (SolarisLatentTask.h) keeps the call's parameters
+	// in a buffer laid out by the UFunction, and the bytecode reaches them by parameter name through the library only.
+	struct FInput
+	{
+		FProperty* Parameter = nullptr;
+		const uLang::CExpressionBase* Argument = nullptr;
+	};
+	TArray<const uLang::CExpressionBase*, TInlineAllocator<8>> Arguments;
+	FlattenArguments(Expr->GetArgument().Get(), Arguments);
+	TArray<FInput, TInlineAllocator<8>> Inputs;
+	FLatentCall Call;
+	Call.Function = UEFunction;
+	if (FProperty* ReturnProperty = UEFunction->GetReturnProperty())
+	{
+		Call.Results.Add(ReturnProperty);
+	}
+	int32 ArgumentIndex = 0;
+	// The world context parameter is known only here: `WorldContext` is metadata, which cooked builds strip. Its name
+	// goes into the bytecode (TaskMakeLatent) so the task can fill it at run time in any build. A parameter hidden with
+	// a default (EHiddenParameter::Default) is left out of the declaration too, but nothing tells the task about it at
+	// run time yet, so a latent function with one is not callable.
+	using Verse::ScriptReflection::EHiddenParameter;
+	for (TFieldIterator<FProperty> ParamIt(UEFunction, EFieldIterationFlags::None); ParamIt && ParamIt->HasAnyPropertyFlags(CPF_Parm); ++ParamIt)
+	{
+		FProperty* Parameter = *ParamIt;
+		if (Parameter->HasAnyPropertyFlags(CPF_ReturnParm))
+		{
+			continue;
+		}
+		const EHiddenParameter Hidden = Verse::ScriptReflection::GetHiddenParameter(*UEFunction, *Parameter);
+		if (Hidden == EHiddenParameter::WorldContext)
+		{
+			Call.WorldContextParameterName = Parameter->GetFName();
+		}
+		else if (Hidden == EHiddenParameter::Default)
+		{
+			AppendGlitch(Expr, uLang::EDiagnostic::ErrAssembler_Internal,
+				uLang::CUTF8String("The latent function `%s` hides its parameter `%s`, which a latent call cannot supply yet.", TCHAR_TO_UTF8(*UEFunction->GetName()), TCHAR_TO_UTF8(*Parameter->GetName())));
+			return EEmitResult::HasError;
+		}
+		if (Verse::ScriptReflection::IsInputParameter(Parameter) && Hidden == EHiddenParameter::None)
+		{
+			if (ArgumentIndex >= Arguments.Num())
+			{
+				AppendGlitch(Expr, uLang::EDiagnostic::ErrAssembler_Internal,
+					uLang::CUTF8String("Too few arguments for the reflected function `%s`.", TCHAR_TO_UTF8(*UEFunction->GetName())));
+				return EEmitResult::HasError;
+			}
+			Inputs.Add({Parameter, Arguments[ArgumentIndex++]});
+		}
+		if (Verse::ScriptReflection::IsOutputParameter(Parameter))
+		{
+			Call.Results.Add(Parameter);
+		}
+	}
+	if (ArgumentIndex != Arguments.Num())
+	{
+		AppendGlitch(Expr, uLang::EDiagnostic::ErrAssembler_Internal,
+			uLang::CUTF8String("Too many arguments for the reflected function `%s`.", TCHAR_TO_UTF8(*UEFunction->GetName())));
+		return EEmitResult::HasError;
+	}
+
+	//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+	// Evaluate the receiver, then the arguments in declaration order, into locals before the task exists, converted as
+	// a synchronous reflected call converts them. An argument may suspend (a coroutine call is hoisted ahead of the
+	// statement that uses it); were the task already made, it would sit in the caller's subtasks, unreachable by a
+	// `race` cancelling this arm and running the caller's cancel section a second time when the caller is cancelled.
+	const bool bIsInstanceMethod = !UEFunction->HasAnyFunctionFlags(FUNC_Static);
+	const uLang::CExpressionBase* Receiver = CalleeIdentifier.Context().Get();
+	if (bIsInstanceMethod && Receiver && Receiver->GetNodeType() != uLang::EAstNodeType::Identifier_Self)
+	{
+		Call.ReceiverProperty = CreateLocalTemp(VarNameExprResultStack, Receiver->GetResultType(*Program), Expr);
+		EmitLetLocal(Call.ReceiverProperty);
+		if (EmitExpression_Internal(Receiver, (FProperty*)EResultDestination::Stack) == EEmitResult::HasError)
+		{
+			return EEmitResult::HasError;
+		}
+	}
+	for (const FInput& Input : Inputs)
+	{
+		FProperty* Temp = CreateReflectedTemp(Input.Parameter);
+		Call.InputProperties.Add(Temp);
+		if (Input.Parameter->IsA<FDelegateProperty>())
+		{
+			if (EmitBindDelegate(Input.Argument, Temp) == EEmitResult::HasError)
+			{
+				return EEmitResult::HasError;
+			}
+			continue;
+		}
+		EmitLetLocal(Temp);
+		if (EmitConvertVerseToUE(Input.Parameter, [this, &Input]() { return EmitExpression_Internal(Input.Argument, (FProperty*)EResultDestination::Stack); }) == EEmitResult::HasError)
+		{
+			return EEmitResult::HasError;
+		}
+	}
+
+	// A `spawn` that wants the task of a call with results gets a wrapper coroutine's task, whose `_RetVal` holds the
+	// converted results for `Await` (FSolarisLatentSpawnWrapper). The latent call task itself has no result property,
+	// so a void call, or a `spawn` used as a statement, runs the call directly.
+	if (bInsideSpawn && ResultDestination != (FProperty*)EResultDestination::None && !Call.Results.IsEmpty())
+	{
+		return EmitLatentSpawnThroughWrapper(Expr, CalleeIdentifier._Function, Call, ResultDestination);
+	}
+	return EmitLatentTaskCall(Expr, Call, ResultDestination, Expr->GetResultType(*Program));
+}
+
+FCodeGenerator::EEmitResult FCodeGenerator::EmitLatentTaskCall(const uLang::CExpressionBase* Locus, const FLatentCall& Call, FProperty* ResultDestination, const uLang::CTypeBase* ResultType)
+{
+	//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+	// Make the task with its inputs, in the shape of EmitInvocationCoroutine's task-init call:
+	// TaskMakeLatent(Function, WorldContextParameter, CallingTask, CallerResumeState, CallerCancelState, [Receiver,]
+	// Inputs...). The UFunction is a native, cook-safe constant, and the world context parameter's name (None if there is
+	// none) is a cook-safe key into its parameters; the thunk makes a task of the one latent task class and writes the
+	// inputs into the task's parameter buffer. Nothing runs between this and Update, so the task goes straight into the
+	// task block's shared task local, where `race` finds it to cancel a losing arm.
+	FCoroutineCallSite CallSite = BeginCoroutineCallSite(ResultDestination);
+	FProperty* TaskProperty = CallSite.TaskProperty;
+	UFunction* TaskMakeLatentFunction = USolarisCoroutineLibrary::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(USolarisCoroutineLibrary, TaskMakeLatent));
+	ULANG_ASSERT(TaskMakeLatentFunction);
+	EmitLetLocal(TaskProperty);
+	ScriptWriter << EX_CallMath;
+	ScriptWriter << TaskMakeLatentFunction;
+	ScriptWriter << EX_ObjectConst;
+	ScriptWriter << Call.Function;
+	ScriptWriter << EX_NameConst;
+	ScriptWriter << Call.WorldContextParameterName;
+	EmitCoroutineCallerArguments(CallSite);
+	if (!Call.Function->HasAnyFunctionFlags(FUNC_Static))
+	{
+		if (Call.ReceiverProperty)
+		{
+			EmitLocal(Call.ReceiverProperty);
+		}
+		else
+		{
+			EmitSelf();
+		}
+	}
+	for (FProperty* Input : Call.InputProperties)
+	{
+		EmitLocal(Input);
+	}
+	ScriptWriter << EX_EndFunctionParms;
+
+	//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+	// Run it; on completion (immediate or resumed) read the results from the task by name.
+	return EmitAwaitCoroutineTask(Locus, CallSite, [this, &Call, ResultDestination, TaskProperty, ResultType]()
+	{
+		if (ResultDestination == (FProperty*)EResultDestination::None || Call.Results.IsEmpty())
+		{
+			return EEmitResult::HasNoReturn;
+		}
+		return EmitLatentResults(Call.Function, Call.Results, TaskProperty, ResultDestination, ResultType);
+	});
+}
+
+FCodeGenerator::EEmitResult FCodeGenerator::EmitLatentResults(UFunction* Function, TArrayView<FProperty* const> Results, FProperty* TaskProperty, FProperty* ResultDestination, const uLang::CTypeBase* ResultType)
+{
+	// One result is the Verse result itself; several are the elements of its tuple, as EmitReflectedInvocationImpl packs them.
+	UFunction* TaskGetLatentResultFunction = USolarisCoroutineLibrary::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(USolarisCoroutineLibrary, TaskGetLatentResult));
+	ULANG_ASSERT(TaskGetLatentResultFunction);
+	auto EmitResult = [this, TaskProperty, TaskGetLatentResultFunction](FProperty* Parameter)
+	{
+		// TaskGetLatentResult leaves the task's property addressable, as the float32 conversion requires.
+		return EmitConvertUEToVerse(Parameter, [this, TaskProperty, TaskGetLatentResultFunction, Parameter]()
+		{
+			ScriptWriter << EX_CallMath;
+			ScriptWriter << TaskGetLatentResultFunction;
+			EmitLocal(TaskProperty);
+			ScriptWriter << EX_NameConst;
+			ScriptWriter << Parameter->GetFName();
+			ScriptWriter << EX_EndFunctionParms;
+			return EEmitResult::HasNoReturn;
+		});
+	};
+	if (Results.Num() == 1)
+	{
+		EmitLetLocal(ResultDestination);
+		return EmitResult(Results[0]);
+	}
+
+	// Several results: fill the tuple struct's elements Elem0, Elem1, ... in order (see EmitReflectedInvocationImpl).
+	const uLang::CTupleType& TupleType = ResultType->GetNormalType().AsChecked<uLang::CTupleType>();
+	const FSolarisScopeBindingDataSimple* TupleBinding = ClassDatabase.FindBindingDataForTuple(TargetFunction.Function->GetOutermost(), &TupleType);
+	ULANG_ASSERTF(TupleBinding && TupleBinding->UEObject, "Missing tuple struct for the results of the reflected function `%s`.", TCHAR_TO_UTF8(*Function->GetName()));
+	FField* ElementField = TupleBinding->UEObject->ChildProperties;
+	for (FProperty* Result : Results)
+	{
+		ULANG_ASSERTF(ElementField, "Fewer tuple elements than results for a reflected function.");
+		EmitLetLocalStructMember(ElementField, ResultDestination);
+		ElementField = ElementField->Next;
+		if (EmitResult(Result) == EEmitResult::HasError)
+		{
+			return EEmitResult::HasError;
+		}
+	}
+	return EEmitResult::HasNoReturn;
+}
+
+FCodeGenerator::EEmitResult FCodeGenerator::EmitLatentSpawnThroughWrapper(const uLang::CExprInvocation* Expr, const uLang::CFunction& SemanticFunction, const FLatentCall& Call, FProperty* ResultDestination)
+{
+	UVerseClass* SpawningClass = Cast<UVerseClass>(TargetFunction.Function->GetOuterUClass());
+	if (SpawningClass == nullptr)
+	{
+		AppendGlitch(Expr, uLang::EDiagnostic::ErrAssembler_Internal,
+			uLang::CUTF8String("`spawn` of the latent function `%s` outside a Verse class.", TCHAR_TO_UTF8(*Call.Function->GetName())));
+		return EEmitResult::HasError;
+	}
+	FSolarisLatentSpawnWrapper* Wrapper = ClassDatabase.FindOrCreateLatentSpawnWrapper(
+		SpawningClass, Call.Function, &SemanticFunction, Expr->GetResultType(*Program), Call.WorldContextParameterName, Package, Expr);
+	if (Wrapper == nullptr)
+	{
+		return EEmitResult::HasError;
+	}
+	ULANG_ASSERTF(Wrapper->InputProperties.Num() == Call.InputProperties.Num() + (Wrapper->ReceiverProperty ? 1 : 0),
+		"The spawn wrapper of `%s` takes %d input(s) but the call has %d.", TCHAR_TO_UTF8(*Call.Function->GetName()), Wrapper->InputProperties.Num(), Call.InputProperties.Num());
+
+	//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+	// The wrapper's task-init call, in the shape of EmitInvocationCoroutine's: Init(CallingTask, CallerResumeState,
+	// CallerCancelState, [Receiver,] Inputs...). It is static on the spawning class, so it is called on the class, its
+	// CDO the context, as a module-level function is (EmitFunctionContext).
+	FCoroutineCallSite CallSite = BeginCoroutineCallSite(ResultDestination);
+	EmitLetLocal(CallSite.TaskProperty);
+	{
+		FContextEmitter Context(*this);
+		Context.StartContext(static_cast<UClass*>(SpawningClass));
+		ScriptWriter << EX_FinalFunction;
+		ScriptWriter << Wrapper->InitFunction;
+		EmitCoroutineCallerArguments(CallSite);
+		if (Wrapper->ReceiverProperty)
+		{
+			if (Call.ReceiverProperty)
+			{
+				EmitLocal(Call.ReceiverProperty);
+			}
+			else
+			{
+				EmitSelf();
+			}
+		}
+		for (FProperty* Input : Call.InputProperties)
+		{
+			EmitLocal(Input);
+		}
+		ScriptWriter << EX_EndFunctionParms;
+	}
+
+	// Run it to its first suspension. Nothing to copy: the task is the result, and `Await` reads its `_RetVal`.
+	return EmitAwaitCoroutineTask(Expr, CallSite, []() { return EEmitResult::HasNoReturn; });
+}
+
+void FCodeGenerator::EmitLatentSpawnWrapperUpdate(const FSolarisLatentSpawnWrapper& Wrapper)
+{
+	ULANG_ASSERTF(IsTargetCoroutine() && CurrentTaskBlock, "A spawn wrapper's `Update` is a coroutine body.");
+
+	// The call's receiver and inputs are the task's own input properties, filled by the task-init function.
+	FLatentCall Call;
+	Call.Function = Wrapper.LatentFunction;
+	Call.WorldContextParameterName = Wrapper.WorldContextParameterName;
+	Call.ReceiverProperty = Wrapper.ReceiverProperty;
+	for (FProperty* Input : Wrapper.InputProperties)
+	{
+		if (Input != Wrapper.ReceiverProperty)
+		{
+			Call.InputProperties.Add(Input);
+		}
+	}
+	if (FProperty* ReturnProperty = Call.Function->GetReturnProperty())
+	{
+		Call.Results.Add(ReturnProperty);
+	}
+	for (TFieldIterator<FProperty> ParamIt(Call.Function, EFieldIterationFlags::None); ParamIt && ParamIt->HasAnyPropertyFlags(CPF_Parm); ++ParamIt)
+	{
+		if (!ParamIt->HasAnyPropertyFlags(CPF_ReturnParm) && Verse::ScriptReflection::IsOutputParameter(*ParamIt))
+		{
+			Call.Results.Add(*ParamIt);
+		}
+	}
+
+	// The results go to the task's `_RetVal`, where a Verse coroutine body stores its result (EmitImplicitOrExplicitReturn);
+	// `Await` reads it from there. CodegenSuffix then completes the task and returns, and emits the suspend tail for
+	// the suspend point the call registered.
+	FProperty* RetVal = ((UFunction*)TargetContext.Struct)->GetReturnProperty();
+	ULANG_ASSERTF(RetVal, "The spawn wrapper's task class for `%s` has no `_RetVal`.", TCHAR_TO_UTF8(*Call.Function->GetName()));
+	WorkingEmitResult = EmitLatentTaskCall(nullptr, Call, RetVal, Wrapper.ResultType);
 }
 
 FCodeGenerator::EEmitResult FCodeGenerator::EmitInvocationFunction(
@@ -1983,6 +2686,24 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitInvocationFunction(
 
 	const uLang::CFunctionType* FunctionType = Expr->GetResolvedCalleeType();
 	ULANG_ASSERT(FunctionType && !FunctionType->GetEffects()[uLang::EEffect::suspends]);
+
+	// Calls to reflected (`/Script/`-imported) UFunctions bypass the Verse function-value dispatch entirely. A reflected
+	// `<decides>` function fails on its own bool return value, so it takes no part in the option handling below either.
+	if (Expr->GetCallee()->GetNodeType() == uLang::EAstNodeType::Identifier_Function)
+	{
+		const uLang::CExprIdentifierFunction& CalleeIdentifierFunction = static_cast<const uLang::CExprIdentifierFunction&>(*Expr->GetCallee());
+		const uLang::CFunction& CalleeFunction = CalleeIdentifierFunction._Function;
+		if (const FSolarisFunctionBindingData* CalleeBinding = ClassDatabase.FindBindingDataForFunction(&CalleeFunction, &CalleeFunction._EnclosingScope);
+			CalleeBinding && CalleeBinding->bIsReflected)
+		{
+			// A reflected delegate type's extension method is bound with no UFunction; the provider that declared it says which operation it is.
+			if (TOptional<Verse::ScriptReflection::EDelegateOperation> DelegateOperation = Verse::ScriptReflection::FindDelegateOperation(CalleeFunction))
+			{
+				return EmitDelegateOperation(Expr, *DelegateOperation, ResultDestination);
+			}
+			return EmitReflectedInvocation(Expr, CalleeIdentifierFunction, *CalleeBinding, ResultDestination);
+		}
+	}
 
 	if (!FunctionType->GetEffects()[uLang::EEffect::decides])
 	{
@@ -2396,7 +3117,7 @@ bool FCodeGenerator::IsMapRefCall(const uLang::CExpressionBase& Expression) cons
 	return false;
 }
 
-FCodeGenerator::EEmitResult FCodeGenerator::EmitMapRefCallAssignment(const uLang::CExprAssignment& Expr, FProperty* ResultDestination)
+FCodeGenerator::EEmitResult FCodeGenerator::EmitMapRefCallAssignment(const uLang::CExprAssignment& Expr, FProperty* ResultDestination, FMapProperty* ReflectedMapProperty)
 {
 	using namespace uLang;
 
@@ -2485,7 +3206,20 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitMapRefCallAssignment(const uLang
 		EmitStringConst(PersistentVarData->_DataDefinition.GetScopePath('/', CScope::EPathMode::PackageRelative));
 	}
 	EmitDereference(MapReferenceProperty);
-	EmitLocal(KeyProperty);
+
+	if (ReflectedMapProperty)
+	{
+		// Handle conversion between Verse <-> UE types if necessary
+		auto EmitKey = [this, KeyProperty]() { EmitLocal(KeyProperty); return EEmitResult::HasNoReturn; };
+		if (EmitConvertVerseToUE(ReflectedMapProperty->KeyProp, EmitKey) == EEmitResult::HasError)
+		{
+			return EEmitResult::HasError;
+		}
+	}
+	else
+	{
+		EmitLocal(KeyProperty);
+	}
 	ScriptWriter << EX_EndFunctionParms;
 
 	if (bEmitClassVarProxyCall)
@@ -2497,7 +3231,14 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitMapRefCallAssignment(const uLang
 	else
 	{
 		// Evaluate `set *ValueReference = ResultDestination`.
-		EmitLet(*Expr.GetResultType(*Program));
+		if (ReflectedMapProperty)
+		{
+			EmitLet(ReflectedMapProperty->ValueProp);
+		}
+		else
+		{
+			EmitLet(*Expr.GetResultType(*Program));
+		}
 	}
 
 	if (!bCodegenUsingAutoRTFM)
@@ -2519,7 +3260,18 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitMapRefCallAssignment(const uLang
 	}
 
 	// Produce `ResultDestination`.
-	EmitLocal(ResultDestination);
+	if (ReflectedMapProperty)
+	{
+		auto EmitValue = [this, ResultDestination]() { EmitLocal(ResultDestination); return EEmitResult::HasNoReturn; };
+		if (EmitConvertVerseToUE(ReflectedMapProperty->ValueProp, EmitValue) == EEmitResult::HasError)
+		{
+			return EEmitResult::HasError;
+		}
+	}
+	else
+	{
+		EmitLocal(ResultDestination);
+	}
 
 	if (bEmitClassVarProxyCall)
 	{
@@ -2743,9 +3495,64 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitAssignment(const uLang::CExprAss
 
 	ULANG_ASSERT(Expr->Lhs()->GetNodeType() == uLang::EAstNodeType::Invoke_Set);
 
-	if (IsMapRefCall(*static_cast<const uLang::CExprSet&>(*Expr->Lhs()).Operand()))
+	const uLang::CExpressionBase* SetOperand = static_cast<const uLang::CExprSet&>(*Expr->Lhs()).Operand().Get();
+
+	// A reflected class member is written as Blueprint's Set node writes it: a BlueprintSetter, or a direct write with the
+	// replication steps around it (EmitReflectedMemberAssignment). Dispatched first: that path narrows a converted member
+	// itself and reads the member back as the expression's value, so the write-target guard below must not be in force.
 	{
-		return EmitMapRefCallAssignment(*Expr, ResultDestination);
+		const uLang::CExpressionBase* SetTarget = SetOperand;
+		if (const uLang::CExprPointerToReference* PointerToReference = uLang::AsNullable<uLang::CExprPointerToReference>(SetTarget))
+		{
+			SetTarget = PointerToReference->Operand().Get();
+		}
+		if (const uLang::CExprIdentifierData* TargetField = uLang::AsNullable<uLang::CExprIdentifierData>(SetTarget))
+		{
+			if (IsReflectedDataMember(ClassDatabase, TargetField->_DataDefinition))
+			{
+				FProperty* TargetProperty = MaybeFindPropertyForDataDef(TargetField->_DataDefinition);
+				if (TargetProperty && TargetProperty->GetOwner<UClass>())
+				{
+					return EmitReflectedMemberAssignment(Expr, *TargetField, TargetProperty, ResultDestination);
+				}
+			}
+		}
+	}
+
+	// A converted reflected field is written with its UE property as the EX_Let type and the value narrowed to it. For
+	// `set Field[I] = V` the field itself, not a converted copy of it, is the ref call's operand, so the reference is to the
+	// UE element. While it is the write target the field identifier is emitted without the read conversion.
+	const FConvertedWriteTarget Target = FindConvertedWriteTarget(SetOperand);
+	TGuardValue<const uLang::CExpressionBase*> WriteTargetGuard(ReflectedFieldWriteTarget, Target.Field);
+
+	bool bEmitClassVarProxyCall{};
+	{
+		FClassVarAccessExpressions::FAccess* CallInfo = ClassVarAccessExpressions.CallProxy.Find(SetOperand);
+		bEmitClassVarProxyCall = CallInfo && CallInfo->bIsWrite;
+	}
+
+	// A converted field reached through a class `var` of a reflected struct (`set S.Field = V`, `set S.Field[I] = V`) would
+	// go through the var's setter proxy, which takes the Verse value by its Verse type, while the value is narrowed to the UE
+	// type. Checked before the map ref call is dispatched, since that path has no conversion-free proxy form either.
+	if (Target.Field && bEmitClassVarProxyCall)
+	{
+		AppendGlitch(Expr, uLang::EDiagnostic::ErrAssembler_Unsupported,
+			uLang::CUTF8String("The field `%s` of a reflected struct cannot be assigned through a class `var` yet; copy the struct into a local, modify it, and assign it back.", Target.Field->_DataDefinition.AsNameCString()));
+		return EEmitResult::HasError;
+	}
+
+	// A set field is a Verse map of its elements to the empty tuple, but the map ref call thunks take an FMapProperty
+	// operand and the field is an FSetProperty, so only the whole set can be written.
+	if (Target.Field && Target.Property->IsA<FSetProperty>() && IsMapRefCall(*SetOperand))
+	{
+		AppendGlitch(Expr, uLang::EDiagnostic::ErrAssembler_Unsupported,
+			uLang::CUTF8String("An element of the reflected set field `%s` cannot be set in place; assign the whole set.", Target.Field->_DataDefinition.AsNameCString()));
+		return EEmitResult::HasError;
+	}
+
+	if (IsMapRefCall(*SetOperand))
+	{
+		return EmitMapRefCallAssignment(*Expr, ResultDestination, CastField<FMapProperty>(Target.Property));
 	}
 
 	FProperty* LeftReferenceProperty;
@@ -2775,19 +3582,15 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitAssignment(const uLang::CExprAss
 	}
 
 	FProperty* IntermediateResult{};
-
-	bool bEmitClassVarProxyCall{};
-	{
-		using namespace uLang;
-		FClassVarAccessExpressions::FAccess* CallInfo = ClassVarAccessExpressions.CallProxy.Find(AsNullable<CExprSet>(Expr->Lhs())->Operand());
-		bEmitClassVarProxyCall = CallInfo && CallInfo->bIsWrite;
-	}
-
 	if (bEmitClassVarProxyCall)
 	{
 		IntermediateResult = CreateLocalTemp(VarNameExprResultStack, Expr->GetResultType(*Program), Expr);
 		EmitLetLocal(IntermediateResult);
 		EmitClassVarProxyCallBegin(EClassVarProxyCall::Setter);
+	}
+	else if (Target.Property)
+	{
+		EmitLet(Target.Property);
 	}
 	else
 	{
@@ -2820,11 +3623,21 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitAssignment(const uLang::CExprAss
 		ScriptWriter << FindOrAddFPropertyForRuntimeType(Expr->Rhs()->GetResultType(*Program), Expr->Rhs());
 	}
 
-	if (ResultDestination)
+	auto EmitValue = [this, Expr, ResultDestination]()
 	{
-		EmitLocal(ResultDestination);
-	}
-	else if (EmitExpression_Internal(Expr->Rhs().Get(), (FProperty*)EResultDestination::Stack) == EEmitResult::HasError)
+		if (ResultDestination)
+		{
+			EmitLocal(ResultDestination);
+			return EEmitResult::HasNoReturn;
+		}
+		return EmitExpression_Internal(Expr->Rhs().Get(), (FProperty*)EResultDestination::Stack);
+	};
+
+	// Wrap the value in a conversion to UE form if necessary, else just emit the value directly
+	const EEmitResult EmitValueResult = Target.Property
+		? EmitConvertVerseToUE(Target.Property, EmitValue)
+		: EmitValue();
+	if (EmitValueResult == EEmitResult::HasError)
 	{
 		return EEmitResult::HasError;
 	}
@@ -2856,6 +3669,7 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitInvocationFunctionSure(
 	{
 		const uLang::CExprIdentifierFunction& CalleeIdentifierFunction = static_cast<const uLang::CExprIdentifierFunction&>(Callee);
 		const uLang::CFunction& CalleeFunction = CalleeIdentifierFunction._Function;
+
 		if (CalleeFunction.HasAttributeClass(Program->_intrinsicClass, *Program))
 		{
 			if (ResultDestination > (FProperty*)EResultDestination::Stack)
@@ -2958,6 +3772,825 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitInvocationFunctionSure(
 	if (FunctionResult == EEmitResult::HasReturn || ArgumentResult == EEmitResult::HasReturn)
 	{
 		return EEmitResult::HasReturn;
+	}
+	return EEmitResult::HasNoReturn;
+}
+
+FCodeGenerator::EEmitResult FCodeGenerator::EmitTypeConversion(UFunction* Converter, TFunctionRef<EEmitResult()> EmitValue)
+{
+	ULANG_ASSERT(Converter);
+	ScriptWriter << EX_CallMath;
+	ScriptWriter << Converter;
+	if (EmitValue() == EEmitResult::HasError)
+	{
+		return EEmitResult::HasError;
+	}
+	ScriptWriter << EX_EndFunctionParms;
+	return EEmitResult::HasNoReturn;
+}
+
+FProperty* FCodeGenerator::CreateReflectedTemp(FProperty* UEProperty)
+{
+	// A local with the exact UE type of a parameter or return value. The callee reads and writes it in place; the
+	// Verse-typed value is converted into or out of it around the call.
+	FName Name = GenerateNumberedVarName(VarNameReflectedTemp);
+	while (!TargetFunction.IsUniqueChildLocalPropertyName(Name))
+	{
+		Name.SetNumber(Name.GetNumber() + 1);
+	}
+	FProperty* Temp = CastFieldChecked<FProperty>(FField::Duplicate(UEProperty, TargetContext.Struct, Name));
+	Temp->PropertyFlags &= ~CPF_ParmFlags;
+	AppendLocalProperty(Temp);
+	return Temp;
+}
+
+FCodeGenerator::EEmitResult FCodeGenerator::EmitConvertVerseToUE(FProperty* UEProperty, TFunctionRef<EEmitResult()> EmitVerseValue)
+{
+	if (const FInterfaceProperty* InterfaceProperty = CastField<FInterfaceProperty>(UEProperty))
+	{
+		// A TScriptInterface from the object, by the VM's own cast: it fills in the interface pointer, or nulls the
+		// interface when the object does not implement it (execObjectToInterface).
+		ScriptWriter << EX_ObjToInterfaceCast;
+		ScriptWriter << InterfaceProperty->InterfaceClass.Get();
+		return EmitVerseValue();
+	}
+	const FSolarisReflectedTypeConversions::FEntry* Entry = FSolarisReflectedTypeConversions::Get().FindEntry(UEProperty);
+	if (Entry == nullptr)
+	{
+		return EmitVerseValue();
+	}
+	if (Entry->IsContainer())
+	{
+		const uLang::CTypeBase* VerseType = Verse::ScriptReflection::GetVerseType(*UEProperty);
+		ULANG_ASSERTF(VerseType, "A converted container was declared without a Verse type.");
+		return EmitConvertReflectedContainer(FindOrAddFPropertyForRuntimeType(VerseType, nullptr), CreateReflectedTemp(UEProperty), EmitVerseValue);
+	}
+	return EmitTypeConversion(Entry->FromVerse.Function, EmitVerseValue);
+}
+
+FCodeGenerator::EEmitResult FCodeGenerator::EmitConvertUEToVerse(FProperty* UEProperty, TFunctionRef<EEmitResult()> EmitUEValue)
+{
+	if (UEProperty->IsA<FInterfaceProperty>())
+	{
+		// The object out of a TScriptInterface (execInterfaceToObject); a null interface is a null object, as any object may be.
+		ScriptWriter << EX_InterfaceToObjCast;
+		ScriptWriter << UObject::StaticClass();
+		return EmitUEValue();
+	}
+	const FSolarisReflectedTypeConversions::FEntry* Entry = FSolarisReflectedTypeConversions::Get().FindEntry(UEProperty);
+	if (Entry == nullptr)
+	{
+		return EmitUEValue();
+	}
+	if (Entry->IsContainer())
+	{
+		const uLang::CTypeBase* VerseType = Verse::ScriptReflection::GetVerseType(*UEProperty);
+		ULANG_ASSERTF(VerseType, "A converted container was declared without a Verse type.");
+		return EmitConvertReflectedContainer(UEProperty, CreateLocalTemp(VarNameReflectedTemp, VerseType), EmitUEValue);
+	}
+	return EmitTypeConversion(Entry->ToVerse.Function, EmitUEValue);
+}
+
+FCodeGenerator::EEmitResult FCodeGenerator::EmitConvertReflectedContainer(FProperty* SourceProperty, FProperty* DestinationLocal, TFunctionRef<EEmitResult()> EmitSource)
+{
+	UFunction* ConvertFunction = USolarisUtilLibrary::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(USolarisUtilLibrary, ConvertReflectedContainer));
+	ULANG_ASSERT(ConvertFunction);
+	ScriptWriter << EX_CallMath;
+	ScriptWriter << ConvertFunction;
+	ScriptWriter << EX_PropertyConst;
+	ScriptWriter << SourceProperty;
+	EmitLocal(DestinationLocal);
+	if (EmitSource() == EEmitResult::HasError)
+	{
+		return EEmitResult::HasError;
+	}
+	ScriptWriter << EX_EndFunctionParms;
+	return EEmitResult::HasNoReturn;
+}
+
+FCodeGenerator::FConvertedWriteTarget FCodeGenerator::FindConvertedWriteTarget(const uLang::CExpressionBase* SetOperand)
+{
+	using namespace uLang;
+	// The operand is `Field`, `Field[I]` or `Field[K]`. UHT declares no nested containers, so one subscript is the most a
+	// reflected field carries. The analyzer wraps a `var` identifier in a pointer-to-reference (AnalyzeIdentifier), which
+	// codegen emits as its operand; the identifier under it carries the data definition.
+	const CExpressionBase* Operand = SetOperand;
+	const CExprInvocation* Subscript = AsSubscriptCall(Operand, *Program);
+	if (Subscript)
+	{
+		const CExprMakeTuple* Arguments = AsNullable<CExprMakeTuple>(Subscript->GetArgument());
+		ULANG_ASSERT(Arguments && !Arguments->IsEmpty());
+		Operand = Arguments->GetSubExprs()[0].Get();
+	}
+	if (const CExprPointerToReference* PointerToReference = AsNullable<CExprPointerToReference>(Operand))
+	{
+		Operand = PointerToReference->Operand().Get();
+	}
+	const CExprIdentifierData* Field = AsNullable<CExprIdentifierData>(Operand);
+	if (Field == nullptr || !IsReflectedDataMember(ClassDatabase, Field->_DataDefinition))
+	{
+		return {};
+	}
+	FProperty* Property = MaybeFindPropertyForDataDef(Field->_DataDefinition);
+	if (!IsConvertedReflectedField(Property))
+	{
+		return {};
+	}
+	if (const FArrayProperty* ArrayProperty = Subscript ? CastField<FArrayProperty>(Property) : nullptr)
+	{
+		Property = ArrayProperty->Inner;
+	}
+	return {Field, Property};
+}
+
+bool FCodeGenerator::IsConvertedReflectedField(FProperty* Property)
+{
+	if (Property == nullptr)
+	{
+		return false;
+	}
+	// Verse-generated and UHT-native Verse types store Verse layouts, where a byte or int32 property is a `char` or `char32`.
+	const UStruct* Owner = Property->GetOwnerStruct();
+	if (Owner == nullptr || Owner->IsA<UVerseClass>() || Owner->IsA<UVerseStruct>())
+	{
+		return false;
+	}
+	return FSolarisReflectedTypeConversions::Get().FindEntry(Property) != nullptr;
+}
+
+FCodeGenerator::EEmitResult FCodeGenerator::EmitReflectedInvocation(
+	const uLang::CExprInvocation* Expr,
+	const uLang::CExprIdentifierFunction& CalleeIdentifier,
+	const FSolarisFunctionBindingData& CalleeBinding,
+	FProperty* ResultDestination)
+{
+	UFunction* UEFunction = CalleeBinding.GetUEFunctionChecked();
+	TArray<const uLang::CExpressionBase*, TInlineAllocator<8>> Arguments;
+	FlattenArguments(Expr->GetArgument().Get(), Arguments);
+
+	auto EmitCall = [this, &CalleeIdentifier, UEFunction](FProperty* ContextTemp, TFunctionRef<EEmitResult()> EmitArguments) -> EEmitResult
+	{
+		return EmitReflectedCall(UEFunction, ContextTemp, [this, &CalleeIdentifier, UEFunction](FContextEmitter& ContextEmitter)
+		{
+			return EmitFunctionContext(ContextEmitter, CalleeIdentifier.Context().Get(), &CalleeIdentifier._Function, UEFunction);
+		}, EmitArguments);
+	};
+	return EmitReflectedInvocationImpl(Expr, Expr->GetResultType(*Program), Expr->GetResolvedCalleeType()->GetEffects()[uLang::EEffect::decides], UEFunction, Arguments, CalleeIdentifier.Context().Get(), EmitCall, ResultDestination);
+}
+
+FCodeGenerator::EEmitResult FCodeGenerator::EmitDelegateInvocation(
+	const uLang::CExprInvocation* Expr,
+	const uLang::CExprIdentifierData& DelegateField,
+	FMulticastDelegateProperty* DelegateProperty,
+	const uLang::CExpressionBase* Argument,
+	FProperty* ResultDestination)
+{
+	UFunction* Signature = DelegateProperty->SignatureFunction;
+	TArray<const uLang::CExpressionBase*, TInlineAllocator<8>> Arguments;
+	FlattenArguments(Argument, Arguments);
+
+	auto EmitCall = [this, Signature, &DelegateField, DelegateProperty](FProperty* ContextTemp, TFunctionRef<EEmitResult()> EmitArguments) -> EEmitResult
+	{
+		ScriptWriter << EX_CallMulticastDelegate;
+		ScriptWriter << static_cast<UObject*>(Signature);
+		if (EmitReflectedPropertyLValue(DelegateField.Context().Get(), ContextTemp, DelegateProperty) == EEmitResult::HasError)
+		{
+			return EEmitResult::HasError;
+		}
+		if (EmitArguments() == EEmitResult::HasError)
+		{
+			return EEmitResult::HasError;
+		}
+		ScriptWriter << EX_EndFunctionParms;
+		return EEmitResult::HasNoReturn;
+	};
+	return EmitReflectedInvocationImpl(Expr, Expr->GetResultType(*Program), Expr->GetResolvedCalleeType()->GetEffects()[uLang::EEffect::decides], Signature, Arguments, DelegateField.Context().Get(), EmitCall, ResultDestination);
+}
+
+FCodeGenerator::EEmitResult FCodeGenerator::EmitReflectedInvocationImpl(
+	const uLang::CExpressionBase* Locus,
+	const uLang::CTypeBase* ResultType,
+	bool bDecides,
+	UFunction* UEFunction,
+	TArrayView<const uLang::CExpressionBase* const> Arguments,
+	const uLang::CExpressionBase* ReceiverContext,
+	FEmitCall EmitCall,
+	FProperty* ResultDestination)
+{
+	// Result handling mirrors EmitInvocationFunctionSure: everything below is EX_Let statements into locals, emitted
+	// where the result is consumed.
+	FScopedScriptLayer TempLayer;
+	if (!ResultDestination)
+	{
+		ResultDestination = CreateLocalTemp(VarNameInvokeSureResultDummy, ResultType, Locus);
+	}
+	else if (ResultDestination == (FProperty*)EResultDestination::Stack)
+	{
+		ResultDestination = CreateLocalTemp(VarNameExprResultStack, ResultType, Locus);
+		EmitLocal(ResultDestination);
+		TempLayer = FScopedScriptLayer(ScriptWriter);
+	}
+
+	// A DevelopmentOnly function outside development mode is not called, as a Blueprint node compiled out is not: the
+	// receiver and the arguments are not evaluated, and the results are the locals the call would have written, which
+	// the frame initializes to the types' zeros.
+	const bool bStripped = Verse::ScriptReflection::IsDevelopmentOnlyStripped(*UEFunction);
+
+	// Pair the UE parameters with their arguments. Every by-reference parameter, const or not, is passed as an
+	// addressable local, as Blueprint does: a native callee writes its outputs through it, and a script callee reads its
+	// inputs through it (ProcessScriptFunction steps a by-reference argument with no result buffer). So that the
+	// arguments are still evaluated left to right, every input before the last by-reference input is evaluated into a
+	// local ahead of the call too; the remaining inputs are evaluated inline as the callee steps them. A delegate
+	// parameter is bound into its local with EX_BindDelegate (EmitBindDelegate). A hidden parameter (GetHiddenParameter)
+	// has no argument: the declaration leaves it out and the call supplies the world context (EmitWorldContext) or a
+	// local it never writes, which the frame initializes to the type's zero.
+	using Verse::ScriptReflection::EHiddenParameter;
+	struct FParameter
+	{
+		FProperty* Property = nullptr;
+		const uLang::CExpressionBase* Argument = nullptr; // Set for inputs the caller passes.
+		FProperty* Temp = nullptr;                        // Set when the parameter is passed as a local.
+		bool bIsOutput = false;
+		EHiddenParameter Hidden = EHiddenParameter::None;
+		bool IsEvaluatedInput() const { return Argument != nullptr || Hidden == EHiddenParameter::WorldContext; }
+	};
+	TArray<FParameter, TInlineAllocator<8>> Parameters;
+	int32 LastSpilledInput = INDEX_NONE;
+	int32 NumOutputs = 0;
+	int32 ArgumentIndex = 0;
+	for (TFieldIterator<FProperty> ParamIt(UEFunction, EFieldIterationFlags::None); ParamIt && ParamIt->HasAnyPropertyFlags(CPF_Parm); ++ParamIt)
+	{
+		if (ParamIt->HasAnyPropertyFlags(CPF_ReturnParm))
+		{
+			continue;
+		}
+		FParameter& Parameter = Parameters.Emplace_GetRef();
+		Parameter.Property = *ParamIt;
+		Parameter.bIsOutput = Verse::ScriptReflection::IsOutputParameter(*ParamIt);
+		NumOutputs += Parameter.bIsOutput ? 1 : 0;
+		if (Verse::ScriptReflection::IsInputParameter(*ParamIt))
+		{
+			Parameter.Hidden = Verse::ScriptReflection::GetHiddenParameter(*UEFunction, **ParamIt);
+			ULANG_ASSERTF(Parameter.Hidden != EHiddenParameter::LatentInfo, "A latent function is called through EmitLatentReflectedInvocation.");
+			if (Parameter.Hidden != EHiddenParameter::None)
+			{
+				continue;
+			}
+			if (ArgumentIndex >= Arguments.Num())
+			{
+				AppendGlitch(Locus, uLang::EDiagnostic::ErrAssembler_Internal,
+					uLang::CUTF8String("Too few arguments for the reflected function `%s`.", TCHAR_TO_UTF8(*UEFunction->GetName())));
+				return EEmitResult::HasError;
+			}
+			Parameter.Argument = Arguments[ArgumentIndex++];
+			if (ParamIt->HasAnyPropertyFlags(CPF_OutParm) || ParamIt->IsA<FDelegateProperty>())
+			{
+				LastSpilledInput = Parameters.Num() - 1;
+			}
+		}
+	}
+	if (ArgumentIndex != Arguments.Num())
+	{
+		AppendGlitch(Locus, uLang::EDiagnostic::ErrAssembler_Internal,
+			uLang::CUTF8String("Too many arguments for the reflected function `%s`.", TCHAR_TO_UTF8(*UEFunction->GetName())));
+		return EEmitResult::HasError;
+	}
+	for (int32 Index = 0; Index < Parameters.Num(); ++Index)
+	{
+		FParameter& Parameter = Parameters[Index];
+		if (Index <= LastSpilledInput || Parameter.Property->HasAnyPropertyFlags(CPF_OutParm) || Parameter.Hidden == EHiddenParameter::Default)
+		{
+			Parameter.Temp = CreateReflectedTemp(Parameter.Property);
+		}
+	}
+	auto EmitArgument = [this](const FParameter& Parameter)
+	{
+		if (Parameter.Hidden == EHiddenParameter::WorldContext)
+		{
+			EmitWorldContext();
+			return EEmitResult::HasNoReturn;
+		}
+		return EmitConvertVerseToUE(Parameter.Property, [this, &Parameter]() { return EmitExpression_Internal(Parameter.Argument, (FProperty*)EResultDestination::Stack); });
+	};
+
+	// The receiver is evaluated before the arguments, so when some of those are evaluated ahead of the call, so is it.
+	FProperty* ContextTemp = nullptr;
+	if (!bStripped && ReceiverContext && LastSpilledInput != INDEX_NONE && !UEFunction->HasAnyFunctionFlags(FUNC_Static)
+		&& ReceiverContext->GetNodeType() != uLang::EAstNodeType::Identifier_Self)
+	{
+		ContextTemp = CreateLocalTemp(VarNameExprResultStack, ReceiverContext->GetResultType(*Program), Locus);
+		EmitLetLocal(ContextTemp);
+		if (EmitExpression_Internal(ReceiverContext, (FProperty*)EResultDestination::Stack) == EEmitResult::HasError)
+		{
+			return EEmitResult::HasError;
+		}
+	}
+	for (const FParameter& Parameter : Parameters)
+	{
+		if (bStripped || !Parameter.Temp || !Parameter.IsEvaluatedInput())
+		{
+			continue;
+		}
+		if (Parameter.Property->IsA<FDelegateProperty>())
+		{
+			if (EmitBindDelegate(Parameter.Argument, Parameter.Temp) == EEmitResult::HasError)
+			{
+				return EEmitResult::HasError;
+			}
+			continue;
+		}
+		EmitLetLocal(Parameter.Temp);
+		if (EmitArgument(Parameter) == EEmitResult::HasError)
+		{
+			return EEmitResult::HasError;
+		}
+	}
+
+	// The results are the return value followed by the outputs in declaration order. One result is the Verse result
+	// itself; several are the elements of its tuple, which is how AppendFunction (VerseScriptReflection.cpp) declares them.
+	// For a `<decides>` function the bool return value is the success flag instead: false fails the call, and only the
+	// outputs are results.
+	FProperty* ReturnProperty = UEFunction->GetReturnProperty();
+	ULANG_ASSERTF(!bDecides || (ReturnProperty && ReturnProperty->IsA<FBoolProperty>()), "A reflected `<decides>` function must return bool.");
+	FProperty* ReturnResult = bDecides ? nullptr : ReturnProperty;
+	const int32 NumResults = (ReturnResult ? 1 : 0) + NumOutputs;
+
+	// The exec thunk writes the return value straight into the EX_Let destination, so that destination has the UE return
+	// type: the Verse destination itself when the return value is the whole result and needs no conversion, otherwise a
+	// UE-typed local that is tested or packed after the call. A call without a return value still needs a (void) destination.
+	FProperty* CallDestination = ResultDestination;
+	if (ReturnProperty && (bStripped || bDecides || NumResults > 1 || FSolarisReflectedTypeConversions::Get().FindEntry(ReturnProperty) != nullptr))
+	{
+		CallDestination = CreateReflectedTemp(ReturnProperty);
+	}
+	else if (!ReturnProperty && NumResults > 0)
+	{
+		CallDestination = CreateLocalTemp(VarNameInvokeSureResultDummy, &Program->_voidType, Locus);
+	}
+	if (!bStripped)
+	{
+		EmitLetLocal(CallDestination);
+		auto EmitArguments = [this, &Parameters, &EmitArgument]() -> EEmitResult
+		{
+			for (const FParameter& Parameter : Parameters)
+			{
+				if (Parameter.Temp)
+				{
+					EmitLocal(Parameter.Temp);
+				}
+				else if (EmitArgument(Parameter) == EEmitResult::HasError)
+				{
+					return EEmitResult::HasError;
+				}
+			}
+			return EEmitResult::HasNoReturn;
+		};
+		if (EmitCall(ContextTemp, EmitArguments) == EEmitResult::HasError)
+		{
+			return EEmitResult::HasError;
+		}
+	}
+
+	if (bDecides && EmitConditionalFail(Locus, [this, CallDestination]() { EmitLocal(CallDestination); }) == EEmitResult::HasError)
+	{
+		return EEmitResult::HasError;
+	}
+	if (CallDestination == ResultDestination || NumResults == 0)
+	{
+		return EEmitResult::HasNoReturn; // Void, or the return value was the whole result.
+	}
+
+	auto EmitResult = [this](FProperty* UEProperty, FProperty* Temp)
+	{
+		return EmitConvertUEToVerse(UEProperty, [this, Temp]() { EmitLocal(Temp); return EEmitResult::HasNoReturn; });
+	};
+	if (NumResults == 1)
+	{
+		EmitLetLocal(ResultDestination);
+		if (ReturnResult)
+		{
+			return EmitResult(ReturnResult, CallDestination);
+		}
+		const FParameter* Output = Parameters.FindByPredicate([](const FParameter& Parameter) { return Parameter.bIsOutput; });
+		return EmitResult(Output->Property, Output->Temp);
+	}
+
+	// Several results: fill the tuple struct's elements Elem0, Elem1, ... in order. ChildProperties rather than
+	// PropertyLink because the tuple struct may not be linked yet (as in EmitMakeTuple).
+	const uLang::CTupleType& TupleType = ResultType->GetNormalType().AsChecked<uLang::CTupleType>();
+	const FSolarisScopeBindingDataSimple* TupleBinding = ClassDatabase.FindBindingDataForTuple(TargetFunction.Function->GetOutermost(), &TupleType);
+	ULANG_ASSERTF(TupleBinding && TupleBinding->UEObject, "Missing tuple struct for the results of the reflected function `%s`.", TCHAR_TO_UTF8(*UEFunction->GetName()));
+	FField* ElementField = TupleBinding->UEObject->ChildProperties;
+	auto EmitElement = [this, &ElementField, ResultDestination, &EmitResult](FProperty* UEProperty, FProperty* Temp)
+	{
+		ULANG_ASSERTF(ElementField, "Fewer tuple elements than results for a reflected function.");
+		EmitLetLocalStructMember(ElementField, ResultDestination);
+		ElementField = ElementField->Next;
+		return EmitResult(UEProperty, Temp);
+	};
+	if (ReturnResult && EmitElement(ReturnResult, CallDestination) == EEmitResult::HasError)
+	{
+		return EEmitResult::HasError;
+	}
+	for (const FParameter& Parameter : Parameters)
+	{
+		if (Parameter.bIsOutput && EmitElement(Parameter.Property, Parameter.Temp) == EEmitResult::HasError)
+		{
+			return EEmitResult::HasError;
+		}
+	}
+	return EEmitResult::HasNoReturn;
+}
+
+const uLang::CExprIdentifierData* FCodeGenerator::FindDelegateField(const uLang::CExpressionBase* Receiver, Verse::ScriptReflection::EDelegateOperation Operation, FMulticastDelegateProperty*& OutProperty)
+{
+	using Verse::ScriptReflection::EDelegateOperation;
+	// The opcodes act on the owner's storage through its address, so the receiver must be the field itself: a copy in a
+	// local would be bound and nothing would ever fire. Blueprint offers Bind on a BlueprintAssignable property and Call on
+	// a BlueprintCallable one; the type's extension methods exist for every property of the type, so that is checked here.
+	const uLang::CExprIdentifierData* Field = uLang::AsNullable<uLang::CExprIdentifierData>(Receiver);
+	FMulticastDelegateProperty* Property = Field && IsReflectedDataMember(ClassDatabase, Field->_DataDefinition) ? CastField<FMulticastDelegateProperty>(MaybeFindPropertyForDataDef(Field->_DataDefinition)) : nullptr;
+	if (Property == nullptr)
+	{
+		AppendGlitch(Receiver, uLang::EDiagnostic::ErrAssembler_Unsupported,
+			"A delegate operation applies to a delegate field of an object (`Actor.OnHit.Bind(...)`), not to a copy of the delegate.");
+		return nullptr;
+	}
+
+	if (Operation == EDelegateOperation::Call)
+	{
+		if (!Property->HasAnyPropertyFlags(CPF_BlueprintCallable))
+		{
+			AppendGlitch(Receiver, uLang::EDiagnostic::ErrAssembler_Unsupported,
+				uLang::CUTF8String("The delegate `%s` is not BlueprintCallable, so it cannot be called from Verse.", TCHAR_TO_UTF8(*Property->GetName())));
+			return nullptr;
+		}
+	}
+	else
+	{
+		if (!Property->HasAnyPropertyFlags(CPF_BlueprintAssignable))
+		{
+			AppendGlitch(Receiver, uLang::EDiagnostic::ErrAssembler_Unsupported,
+				uLang::CUTF8String("The delegate `%s` is not BlueprintAssignable, so it cannot be bound to from Verse.", TCHAR_TO_UTF8(*Property->GetName())));
+			return nullptr;
+		}
+	}
+	OutProperty = Property;
+	return Field;
+}
+
+FCodeGenerator::EEmitResult FCodeGenerator::EmitDelegateOperation(
+	const uLang::CExprInvocation* Expr,
+	Verse::ScriptReflection::EDelegateOperation Operation,
+	FProperty* ResultDestination)
+{
+	using Verse::ScriptReflection::EDelegateOperation;
+
+	// The analyzer packs an extension method call as (receiver, arguments): here the delegate field, then the callback,
+	// the call's arguments or, for UnbindAll, an empty tuple.
+	const uLang::CExprMakeTuple* Arguments = uLang::AsNullable<uLang::CExprMakeTuple>(Expr->GetArgument().Get());
+	ULANG_ASSERTF(Arguments && Arguments->SubExprNum() == 2, "A delegate operation takes the receiver and its arguments.");
+	FMulticastDelegateProperty* DelegateProperty = nullptr;
+	const uLang::CExprIdentifierData* DelegateField = FindDelegateField(Arguments->GetSubExprs()[0].Get(), Operation, DelegateProperty);
+	if (DelegateField == nullptr)
+	{
+		return EEmitResult::HasError;
+	}
+	if (Operation == EDelegateOperation::Call)
+	{
+		return EmitDelegateInvocation(Expr, *DelegateField, DelegateProperty, Arguments->GetSubExprs()[1].Get(), ResultDestination);
+	}
+
+	// The others are void; the destination is handled as for a void reflected call.
+	FScopedScriptLayer TempLayer;
+	if (!ResultDestination)
+	{
+		ResultDestination = CreateLocalTemp(VarNameInvokeSureResultDummy, &Program->_voidType, Expr);
+	}
+	else if (ResultDestination == (FProperty*)EResultDestination::Stack)
+	{
+		ResultDestination = CreateLocalTemp(VarNameExprResultStack, &Program->_voidType, Expr);
+		EmitLocal(ResultDestination);
+		TempLayer = FScopedScriptLayer(ScriptWriter);
+	}
+
+	// The delegate to add or remove is built first, into a local, as Blueprint's Create Event does.
+	FProperty* DelegateTemp = nullptr;
+	if (Operation != EDelegateOperation::UnbindAll)
+	{
+		DelegateTemp = CreateDelegateTemp(DelegateProperty->SignatureFunction);
+		if (EmitBindDelegate(Arguments->GetSubExprs()[1].Get(), DelegateTemp) == EEmitResult::HasError)
+		{
+			return EEmitResult::HasError;
+		}
+	}
+	EmitLetLocal(ResultDestination);
+
+	switch (Operation)
+	{
+	case EDelegateOperation::Bind:
+		ScriptWriter << EX_AddMulticastDelegate;
+		break;
+	case EDelegateOperation::Unbind:
+		ScriptWriter << EX_RemoveMulticastDelegate;
+		break;
+	case EDelegateOperation::UnbindAll:
+		ScriptWriter << EX_ClearMulticastDelegate;
+		break;
+	default:
+		ULANG_UNREACHABLE();
+	}
+	if (EmitReflectedPropertyLValue(DelegateField->Context().Get(), nullptr, DelegateProperty) == EEmitResult::HasError)
+	{
+		return EEmitResult::HasError;
+	}
+	if (DelegateTemp)
+	{
+		EmitLocal(DelegateTemp);
+	}
+	return EEmitResult::HasNoReturn;
+}
+
+FProperty* FCodeGenerator::CreateDelegateTemp(UFunction* Signature)
+{
+	FName Name = GenerateNumberedVarName(VarNameReflectedTemp);
+	while (!TargetFunction.IsUniqueChildLocalPropertyName(Name))
+	{
+		Name.SetNumber(Name.GetNumber() + 1);
+	}
+	FDelegateProperty* Temp = new FDelegateProperty(TargetContext.Struct, Name);
+	Temp->SignatureFunction = Signature;
+	AppendLocalProperty(Temp);
+	return Temp;
+}
+
+FCodeGenerator::EEmitResult FCodeGenerator::EmitBindDelegate(const uLang::CExpressionBase* Callback, FProperty* DelegateTemp)
+{
+	// Blueprint's own bytecode for Create Event: EX_BindDelegate names the method and takes the object it is bound on. So
+	// the callback must be a named Verse method, as a Blueprint event is; a function value held in a variable has no
+	// statically known name and Blueprint cannot bind one either.
+	const uLang::CExprIdentifierFunction* Identifier = uLang::AsNullable<uLang::CExprIdentifierFunction>(Callback);
+	const FSolarisFunctionBindingData* Binding = Identifier && !Identifier->_bSuperQualified ? ClassDatabase.FindBindingDataForFunction(&Identifier->_Function, &Identifier->_Function._EnclosingScope) : nullptr;
+	if (!Binding || Binding->bIsReflected || !Binding->GetUEFunctionNullable() || !Identifier->_Function.IsInstanceMember())
+	{
+		AppendGlitch(Callback, uLang::EDiagnostic::ErrAssembler_Unsupported,
+			"A UE delegate binds a named method, as a Blueprint event does: pass the method itself (`OnHit`, or `Other.OnHit`), not a function value or a module function.");
+		return EEmitResult::HasError;
+	}
+	SetupFunctionCallLinkDependency(Identifier->_Function, Identifier);
+
+	ScriptWriter << EX_BindDelegate;
+	ScriptWriter << Binding->GetCallTargetChecked()->GetFName();
+	EmitLocal(DelegateTemp);
+	if (const uLang::CExpressionBase* Context = Identifier->Context().Get())
+	{
+		return EmitExpression_Internal(Context, (FProperty*)EResultDestination::Stack);
+	}
+	if (TargetSelfProperty)
+	{
+		EmitLocal(TargetSelfProperty);
+	}
+	else
+	{
+		ScriptWriter << EX_Self;
+	}
+	return EEmitResult::HasNoReturn;
+}
+
+FCodeGenerator::EEmitResult FCodeGenerator::EmitReflectedPropertyLValue(const uLang::CExpressionBase* ContextExpr, FProperty* ContextTemp, FProperty* Property)
+{
+	// A bare EX_InstanceVariable on the member's object: the Validate wrapper of an r-value read would hide the address.
+	FContextEmitter Context(*this);
+	if (StartMemberContext(Context, ContextExpr, ContextTemp) == EEmitResult::HasError)
+	{
+		return EEmitResult::HasError;
+	}
+	ScriptWriter << EX_InstanceVariable;
+	ScriptWriter << Property;
+	return EEmitResult::HasNoReturn;
+}
+
+void FCodeGenerator::EmitFunctionOpcode(UFunction* Function)
+{
+	// Blueprint's rule: anything not final dispatches by name. Events, so that Verse or Blueprint overrides in subclasses
+	// are honored; Blueprint-defined functions, so that a recompiled class is found by name rather than through a pointer
+	// into the class it replaced. A static UFunction (function library) is called on its class default object.
+	if (Function->HasAnyFunctionFlags(FUNC_Static))
+	{
+		ScriptWriter << EX_CallMath;
+		ScriptWriter << Function;
+	}
+	else if (!Function->HasAnyFunctionFlags(FUNC_Final))
+	{
+		ScriptWriter << EX_VirtualFunction;
+		ScriptWriter << Function->GetFName();
+	}
+	else
+	{
+		ScriptWriter << EX_FinalFunction;
+		ScriptWriter << Function;
+	}
+}
+
+FCodeGenerator::EEmitResult FCodeGenerator::EmitReflectedCall(UFunction* Function, FProperty* ContextTemp, TFunctionRef<EEmitResult(FContextEmitter&)> StartContext, TFunctionRef<EEmitResult()> EmitArguments)
+{
+	// The call itself, for EmitReflectedInvocationImpl: the object (none for a static function), the opcode, the arguments.
+	FContextEmitter ContextEmitter(*this);
+	if (!Function->HasAnyFunctionFlags(FUNC_Static))
+	{
+		if (ContextTemp)
+		{
+			ContextEmitter.StartContext([this, ContextTemp]() { EmitLocal(ContextTemp); });
+		}
+		else if (StartContext(ContextEmitter) == EEmitResult::HasError)
+		{
+			return EEmitResult::HasError;
+		}
+	}
+	EmitFunctionOpcode(Function);
+	if (EmitArguments() == EEmitResult::HasError)
+	{
+		return EEmitResult::HasError;
+	}
+	ScriptWriter << EX_EndFunctionParms;
+	return EEmitResult::HasNoReturn;
+}
+
+FCodeGenerator::EEmitResult FCodeGenerator::StartMemberContext(FContextEmitter& ContextEmitter, const uLang::CExpressionBase* ContextExpr, FProperty* ContextTemp)
+{
+	// The object of a member access: a context already evaluated into a local, the context expression, or Self, which is a
+	// local in a coroutine and otherwise the current object, needing no EX_Context at all.
+	if (ContextTemp)
+	{
+		ContextEmitter.StartContext([this, ContextTemp]() { EmitLocal(ContextTemp); });
+	}
+	else if (ContextExpr)
+	{
+		return ContextEmitter.StartContext(ContextExpr, *Program);
+	}
+	else if (TargetSelfProperty)
+	{
+		ContextEmitter.StartContext([this]() { EmitLocal(TargetSelfProperty); });
+	}
+	return EEmitResult::HasNoReturn;
+}
+
+FCodeGenerator::EEmitResult FCodeGenerator::EmitReflectedMemberCall(UFunction* Function, const uLang::CExpressionBase* ContextExpr, FProperty* ContextTemp, TFunctionRef<EEmitResult()> EmitArguments)
+{
+	return EmitReflectedCall(Function, ContextTemp, [this, ContextExpr](FContextEmitter& ContextEmitter) { return StartMemberContext(ContextEmitter, ContextExpr, nullptr); }, EmitArguments);
+}
+
+FCodeGenerator::EEmitResult FCodeGenerator::EmitReflectedGetterRead(const uLang::CExprIdentifierData* Expr, const FProperty* Property, UFunction* Getter, FProperty* ResultDestination)
+{
+	// Blueprint reads a BlueprintGetter property through the getter, never directly (UK2Node_VariableGet::ExpandNode): the
+	// read is a reflected call with no arguments, whose return value is the field's value.
+	const FProperty* ReturnProperty = Getter->GetReturnProperty();
+	if (ReturnProperty == nullptr || Getter->NumParms != 1 || !ReturnProperty->SameType(Property))
+	{
+		AppendGlitch(Expr, uLang::EDiagnostic::ErrAssembler_Unsupported,
+			uLang::CUTF8String("The getter `%s` of `%s` does not return the property's type and nothing else.", TCHAR_TO_UTF8(*Getter->GetName()), TCHAR_TO_UTF8(*Property->GetName())));
+		return EEmitResult::HasError;
+	}
+	const uLang::CExpressionBase* ContextExpr = Expr->Context().Get();
+	auto EmitCall = [this, Getter, ContextExpr](FProperty* ContextTemp, TFunctionRef<EEmitResult()> EmitArguments)
+	{
+		return EmitReflectedMemberCall(Getter, ContextExpr, ContextTemp, EmitArguments);
+	};
+	return EmitReflectedInvocationImpl(Expr, Expr->GetResultType(*Program), /*bDecides*/ false, Getter, {}, ContextExpr, EmitCall, ResultDestination);
+}
+
+FCodeGenerator::EEmitResult FCodeGenerator::EmitReflectedMemberAssignment(const uLang::CExprAssignment* Expr, const uLang::CExprIdentifierData& Target, FProperty* Property, FProperty* ResultDestination)
+{
+	// Blueprint's Set node on a reflected class member (UK2Node_VariableSet::ExpandNode, FKCHandler_VariableSet::Transform).
+	// A BlueprintSetter property is written by calling the setter, and nothing else happens. Any other write is direct,
+	// and when the property is replicated it is bracketed: FlushNetDormancy before (actor owners), MarkPropertyDirty after
+	// (a no-op unless push model is on), then the OnRep of a Blueprint-declared variable. A native RepNotify is not
+	// called; Blueprint treats those as client-only (PropertyHasLocalRepNotify). The value of the assignment, when it is
+	// used, is a read of the member afterwards, which is what the Set node's output pin is.
+	const uLang::CExpressionBase* ContextExpr = Target.Context().Get();
+	if (UFunction* Setter = Verse::ScriptReflection::FindBlueprintAccessor(*Property, /*bSetter*/ true))
+	{
+		const FProperty* Parameter = nullptr;
+		for (TFieldIterator<FProperty> It(Setter, EFieldIterationFlags::None); It && It->HasAnyPropertyFlags(CPF_Parm); ++It)
+		{
+			if (!It->HasAnyPropertyFlags(CPF_ReturnParm))
+			{
+				Parameter = Parameter ? nullptr : *It;
+				if (!Parameter)
+				{
+					break;
+				}
+			}
+		}
+		if (Parameter == nullptr || Setter->GetReturnProperty() || !Parameter->SameType(Property) || Verse::ScriptReflection::IsOutputParameter(Parameter))
+		{
+			AppendGlitch(Expr, uLang::EDiagnostic::ErrAssembler_Unsupported,
+				uLang::CUTF8String("The setter `%s` of `%s` does not take the property's type and nothing else.", TCHAR_TO_UTF8(*Setter->GetName()), TCHAR_TO_UTF8(*Property->GetName())));
+			return EEmitResult::HasError;
+		}
+		const uLang::CExpressionBase* const Argument = Expr->Rhs().Get();
+		auto EmitCall = [this, Setter, ContextExpr](FProperty* ContextTemp, TFunctionRef<EEmitResult()> EmitArguments)
+		{
+			return EmitReflectedMemberCall(Setter, ContextExpr, ContextTemp, EmitArguments);
+		};
+		if (EmitReflectedInvocationImpl(Expr, &Program->_voidType, /*bDecides*/ false, Setter, MakeArrayView(&Argument, 1), ContextExpr, EmitCall, nullptr) == EEmitResult::HasError)
+		{
+			return EEmitResult::HasError;
+		}
+	}
+	else
+	{
+		UFunction* Flush = nullptr;
+		UFunction* MarkDirty = nullptr;
+		UFunction* RepNotify = nullptr;
+#if WITH_ENGINE
+		if (UClass* Owner = Property->HasAnyPropertyFlags(CPF_Net) ? Property->GetOwnerClass() : nullptr)
+		{
+			if (Owner->IsChildOf<AActor>())
+			{
+				Flush = AActor::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(AActor, FlushNetDormancy));
+			}
+			MarkDirty = UNetPushModelHelpers::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(UNetPushModelHelpers, MarkPropertyDirty));
+			if (Owner->GetClass()->IsChildOf(UBlueprintGeneratedClass::StaticClass()) && Property->RepNotifyFunc != NAME_None)
+			{
+				UFunction* Candidate = Owner->FindFunctionByName(Property->RepNotifyFunc);
+				RepNotify = Candidate && Candidate->NumParms == 0 ? Candidate : nullptr;
+			}
+		}
+#endif
+		// The object once: with hooks, a context other than Self is evaluated into a local they share with the write.
+		FProperty* ContextTemp = nullptr;
+		if (ContextExpr && (Flush || MarkDirty || RepNotify) && ContextExpr->GetNodeType() != uLang::EAstNodeType::Identifier_Self)
+		{
+			ContextTemp = CreateLocalTemp(VarNameExprResultStack, ContextExpr->GetResultType(*Program), Expr);
+			EmitLetLocal(ContextTemp);
+			if (EmitExpression_Internal(ContextExpr, (FProperty*)EResultDestination::Stack) == EEmitResult::HasError)
+			{
+				return EEmitResult::HasError;
+			}
+		}
+		auto EmitHook = [this, Expr, ContextExpr, ContextTemp](UFunction* Function, TFunctionRef<EEmitResult()> EmitArguments)
+		{
+			EmitLetLocal(CreateLocalTemp(VarNameInvokeSureResultDummy, &Program->_voidType, Expr));
+			return EmitReflectedMemberCall(Function, ContextExpr, ContextTemp, EmitArguments);
+		};
+		auto NoArguments = []() { return EEmitResult::HasNoReturn; };
+		if (Flush && EmitHook(Flush, NoArguments) == EEmitResult::HasError)
+		{
+			return EEmitResult::HasError;
+		}
+
+		// The write: EX_Let typed by the UE property when the field converts, the address through the transaction log,
+		// the value narrowed to the field.
+		const bool bConverted = IsConvertedReflectedField(Property);
+		if (bConverted)
+		{
+			EmitLet(Property);
+		}
+		else
+		{
+			EmitLet(*Expr->GetResultType(*Program));
+		}
+		EmitIrStmSaveCall();
+		if (EmitReflectedPropertyLValue(ContextExpr, ContextTemp, Property) == EEmitResult::HasError)
+		{
+			return EEmitResult::HasError;
+		}
+		if (!bCodegenUsingAutoRTFM)
+		{
+			ScriptWriter << EX_EndFunctionParms; // For StmSave call
+		}
+		auto EmitValue = [this, Expr]() { return EmitExpression_Internal(Expr->Rhs().Get(), (FProperty*)EResultDestination::Stack); };
+		if ((bConverted ? EmitConvertVerseToUE(Property, EmitValue) : EmitValue()) == EEmitResult::HasError)
+		{
+			return EEmitResult::HasError;
+		}
+
+		if (MarkDirty && EmitHook(MarkDirty, [this, ContextTemp, Property]()
+			{
+				if (ContextTemp)
+				{
+					EmitLocal(ContextTemp);
+				}
+				else
+				{
+					EmitSelf();
+				}
+				ScriptWriter << EX_NameConst;
+				ScriptWriter << Property->GetFName();
+				return EEmitResult::HasNoReturn;
+			}) == EEmitResult::HasError)
+		{
+			return EEmitResult::HasError;
+		}
+		if (RepNotify && EmitHook(RepNotify, NoArguments) == EEmitResult::HasError)
+		{
+			return EEmitResult::HasError;
+		}
+	}
+	if (ResultDestination)
+	{
+		return EmitExpression_Internal(&Target, ResultDestination);
 	}
 	return EEmitResult::HasNoReturn;
 }
@@ -3825,6 +5458,12 @@ const FSolarisScopeBindingData* FCodeGenerator::FindBindingDataForClass(const uL
 
 void FCodeGenerator::EnsureAssembleBeforeLinkTimeEvaluation(const FSolarisScopeBindingData* BindingData)
 {
+	if (FSolClassGenerator::IsReflectedBinding(BindingData))
+	{
+		// Reflected UE types are not assembled by Verse; there is nothing to wait for.
+		return;
+	}
+
 	// If this archetype instantiation will be evaluated at link time, ensure that the class's
 	// assembly task that initializes the CDO runs before the archetype instantiation.
 	if (LinkTimeEvaluationBindingData != nullptr && LinkTimeEvaluationBindingData != BindingData)
@@ -4322,7 +5961,7 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitClassArchetypeInstantiationArgum
 			ScriptWriter.MarkInsertLocation(Expr); // member writes might emit their own temporaries
 
 			SMemberWrite MemberWrite{
-				ArgumentDataDefinition.CanHaveCustomAccessors(),
+				ArgumentDataDefinition.CanHaveCustomAccessors() && !IsReflectedDataMember(ClassDatabase, ArgumentDataDefinition),
 				SClassVarAssignment{
 					&ArgumentDataDefinition,
 					MemberProperty,
@@ -4388,7 +6027,16 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitClassArchetypeInstantiationArgum
 			ULANG_ASSERT(Op.VarProp);
 			ULANG_ASSERT(ObjectProp);
 			EmitLetInstanceVar(Op.VarProp, *ObjectProp);
-			EmitLocal(Op.ValueProp);
+			FProperty* ValueProp = Op.ValueProp;
+			auto EmitValue = [this, ValueProp]()
+			{
+				EmitLocal(ValueProp);
+				return EEmitResult::HasNoReturn;
+			};
+			if (auto Err = Checked(IsConvertedReflectedField(Op.VarProp) ? EmitConvertVerseToUE(Op.VarProp, EmitValue) : EmitValue()))
+			{
+				return Err;
+			}
 		}
 	}
 
@@ -4469,7 +6117,8 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitStructArchetypeInstantiationArgu
 
 			EmitLetLocalStructMember(MemberProperty, StructProperty);
 
-			if (EmitExpression_Internal(ArgumentValue, (FProperty*)EResultDestination::Stack) == EEmitResult::HasError)
+			auto EmitValue = [this, &ArgumentValue]() { return EmitExpression_Internal(ArgumentValue.Get(), (FProperty*)EResultDestination::Stack); };
+			if ((IsConvertedReflectedField(MemberProperty) ? EmitConvertVerseToUE(MemberProperty, EmitValue) : EmitValue()) == EEmitResult::HasError)
 			{
 				return EEmitResult::HasError;
 			}
@@ -4701,6 +6350,17 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitStructArchetypeInstantiation(
 		ScriptWriter << EX_FinalFunction;
 		ScriptWriter << BindingData->StructOverrideFactoryFunction;
 		EmitLocal(InitOverrideMapProperty);
+		ScriptWriter << EX_EndFunctionParms;
+	}
+	else if (BindingData->bIsReflected)
+	{
+		// A reflected struct has no factory. Its fields all have initializers, so the archetype may leave some out, and those
+		// must hold what the UE initializer gives them (the default instance of a struct asset, a C++ constructor). The frame
+		// initializes a struct local once per call, not once per evaluation, so reinitialize the destination in place first.
+		UFunction* ResetFunction = USolarisUtilLibrary::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(USolarisUtilLibrary, ResetStruct));
+		ScriptWriter << EX_CallMath;
+		ScriptWriter << ResetFunction;
+		EmitLocal(ResultDestination);
 		ScriptWriter << EX_EndFunctionParms;
 	}
 
@@ -7377,6 +9037,13 @@ void FCodeGenerator::EmitRuntimeType(const uLang::CTypeBase* Type, const uLang::
 			const FSolarisScopeBindingData* BindingData = ClassDatabase.FindBindingDataForScope(Class);
 			ULANG_ASSERT(BindingData);
 			ULANG_ASSERT(BindingData->UEObject);
+
+			if (Program->_Dialect == uLang::EVerseDialect::BPVerse && BindingData->UEObject == FVerseNameStorage::StaticStruct())
+			{
+				EmitMakeRuntimeTypePrefix(GET_FUNCTION_NAME_CHECKED(UVerseDynamicallyTypedValueLibrary, MakeRuntimeTypeName));
+				break;
+			}
+
 			EmitMakeRuntimeTypePrefix(GET_FUNCTION_NAME_CHECKED(UVerseDynamicallyTypedValueLibrary, MakeRuntimeTypeStruct));
 			ScriptWriter << EX_ObjectConst;
 			EmitBindingData(BindingData, Locus);
@@ -7809,6 +9476,7 @@ void FCodeGenerator::EmitSetCoroutineResult(ECoroutineResult Result)
 bool FCodeGenerator::FindClassVarAccessExpressions(
 	const uLang::CDefinition* Def,
 	const uLang::CSemanticProgram* Program,
+	const FSolClassGenerator& InClassDatabase,
 	FClassVarAccessExpressions* Out)
 {
 	auto&& RemoveReference = [&](const uLang::CExpressionBase* Expr) -> const uLang::CExpressionBase*
@@ -7871,7 +9539,7 @@ bool FCodeGenerator::FindClassVarAccessExpressions(
 	{
 		using namespace uLang;
 		const CExprIdentifierData* Field = AsFieldAccess(Expr);
-		return Field && Field->_DataDefinition.CanHaveCustomAccessors();
+		return Field && Field->_DataDefinition.CanHaveCustomAccessors() && !IsReflectedDataMember(InClassDatabase, Field->_DataDefinition);
 	};
 	auto&& IsStruct = [&](const uLang::CExpressionBase* Expr) -> bool
 	{
@@ -8022,6 +9690,14 @@ FProperty* FCodeGenerator::FindUnlinkedPropertyByNameCheck(UStruct* Struct, cons
 
 FProperty* FCodeGenerator::FindUnlinkedPropertyByName(const uLang::CExpressionBase* LocusExpr, UStruct* Struct, const char* Name, const char* CrcName)
 {
+	if (Cast<UVerseClass>(Struct) == nullptr && Cast<UVerseStruct>(Struct) == nullptr)
+	{
+		// Reflected (non-Verse) UE types are already linked, and a reflected member's Verse name is its authored name, which for a
+		// struct asset differs from the property's name.
+		const FString VerseName(UTF8_TO_TCHAR(Name));
+		return Verse::ScriptReflection::FindReflectedProperty(*Struct, *VerseName);
+	}
+
 	FName UEName = Verse::Names::VersePropToUEFName(BuildContext._Diagnostics, LocusExpr, Name, CrcName);
 	return FindUnlinkedPropertyByMangledName(Struct, UEName);
 }

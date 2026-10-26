@@ -87,7 +87,13 @@ UActorComponent* USCS_Node::ExecuteNodeOnActor(AActor* Actor, USceneComponent* P
 
 	// Create a new component instance based on the template
 	UActorComponent* NewActorComp = nullptr;
-	UBlueprintGeneratedClass* ActualBPGC = CastChecked<UBlueprintGeneratedClass>(Actor->GetClass());
+	// The actor's class may be a Verse class below the Blueprint that owns this node; its nearest Blueprint class holds the component overrides.
+	UBlueprintGeneratedClass* ActualBPGC = nullptr;
+	for (UClass* ActorClass = Actor->GetClass(); ActorClass && !ActualBPGC; ActorClass = ActorClass->GetSuperClass())
+	{
+		ActualBPGC = Cast<UBlueprintGeneratedClass>(ActorClass);
+	}
+	check(ActualBPGC);
 	const FBlueprintCookedComponentInstancingData* ActualComponentTemplateData = ActualBPGC->UseFastPathComponentInstancing() ? GetActualComponentTemplateData(ActualBPGC) : nullptr;
 	if (ActualComponentTemplateData && ActualComponentTemplateData->bHasValidCookedData
 		&& ensureMsgf(ActualComponentTemplateData->ComponentTemplateClass != nullptr, TEXT("SCS fast path (%s.%s): Cooked data is valid, but runtime support data is not initialized. Using the slow path instead."), *ActualBPGC->GetName(), *InternalVariableName.ToString()))
@@ -373,6 +379,22 @@ bool USCS_Node::IsRootNode() const
 	return(SCS->GetRootNodes().Contains(const_cast<USCS_Node*>(this)));
 }
 
+// Frees TemplateName in ComponentTemplate's outer before ComponentTemplate takes it. The name validators only know
+// variable names, so a template whose node was dropped from the tree (USubobjectDataSubsystem::DetachSubobject does
+// that) or whose node no longer matches it is invisible to them, and UObject::Rename treats the collision as fatal.
+// The occupant keeps a unique name in the same outer: a node that still uses it renames it back into place on its
+// next rename, and nothing else will be discarded by the next compile like any other stale subobject.
+static void VacateComponentTemplateName(const UActorComponent* ComponentTemplate, const FString& TemplateName)
+{
+	UObject* Outer = ComponentTemplate->GetOuter();
+	UObject* Occupant = FindObjectFast<UObject>(Outer, *TemplateName);
+	if (Occupant && Occupant != ComponentTemplate)
+	{
+		const FName UniqueName = MakeUniqueObjectName(Outer, Occupant->GetClass(), Occupant->GetFName());
+		Occupant->Rename(*UniqueName.ToString(), nullptr, REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
+	}
+}
+
 void USCS_Node::RenameComponentTemplate(UActorComponent* ComponentTemplate, const FName& NewName)
 {
 	if (ComponentTemplate != nullptr && ComponentTemplate->HasAllFlags(RF_ArchetypeObject))
@@ -383,7 +405,9 @@ void USCS_Node::RenameComponentTemplate(UActorComponent* ComponentTemplate, cons
 
 		// Rename the component template (archetype) - note that this can be called during compile-on-load, so we include the flag not to reset the BPGC's package loader.
 		const FString NewComponentName = NewName.ToString();
-		ComponentTemplate->Rename(*(NewComponentName + USimpleConstructionScript::ComponentTemplateNameSuffix), nullptr, REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
+		const FString NewTemplateName = NewComponentName + USimpleConstructionScript::ComponentTemplateNameSuffix;
+		VacateComponentTemplateName(ComponentTemplate, NewTemplateName);
+		ComponentTemplate->Rename(*NewTemplateName, nullptr, REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 
 		// Rename all component instances to match the updated variable name
 		for (UObject* ArchetypeInstance : ArchetypeInstances)

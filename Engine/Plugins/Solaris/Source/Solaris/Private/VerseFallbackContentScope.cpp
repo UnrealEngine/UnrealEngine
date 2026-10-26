@@ -1,0 +1,115 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "VerseFallbackContentScope.h"
+
+#include "CoreGlobals.h"
+#include "Templates/SharedPointer.h"
+#include "UObject/Package.h"
+#include "UObject/Stack.h"
+#include "VerseActorContentScopes.h"
+#include "VerseBPVerseDialect.h"
+#include "VerseRenewableContentScope.h"
+#include "VerseVM/VVMContentScope.h"
+
+#if WITH_ENGINE
+#include "Engine/World.h"
+#endif
+
+namespace Verse::FallbackContentScope
+{
+namespace
+{
+	FRenewableContentScope ProcessScope;
+
+#if WITH_ENGINE
+	UWorld* TickingWorld = nullptr;
+	FDelegateHandle TickStartHandle;
+	FDelegateHandle TickEndHandle;
+	FDelegateHandle CleanupHandle;
+#endif
+
+	// Why a fallback remains now that dialect classes carry an entry thunk and the Blueprint VM reaches it from
+	// script-to-script calls as well: the thunk is only installed on dialect classes (by the UObject generator, or on
+	// load by FVerseVMEngineEnvironment::PostLoadVerseClass), so a function of any other Verse class still arrives with
+	// no guard. If such a function does `spawn{}`, USolarisCoroutineLibrary::TaskMake asks GetActiveOrFallbackScope()
+	// and must get the scope of the object of the top script frame. Note the fallback is not consulted by
+	// verse::FContentScopeGuard::IsActive(): Verse that requires an active guard (Sleep) needs the thunk's.
+	const TSharedRef<verse::FContentScope>& Resolve()
+	{
+#if WITH_ENGINE
+		if (IsInGameThread())
+		{
+			if (const FFrame* Frame = FFrame::GetThreadLocalTopStackFrame(); Frame && Frame->Object)
+			{
+				UObject* FrameObject = Frame->Object;
+				if (BPVerseDialect::AreActorScopesEnabled() && BPVerseDialect::IsBPVerseDialectClass(FrameObject->GetClass()))
+				{
+					if (const TSharedRef<verse::FContentScope>* ActorScope = ActorContentScopes::FindScopeForObject(FrameObject))
+					{
+						return *ActorScope;
+					}
+				}
+				else if (const TSharedRef<verse::FContentScope>* WorldScope = ActorContentScopes::FindWorldScope(FrameObject->GetWorld()))
+				{
+					return *WorldScope;
+				}
+			}
+
+			// No script frame with a world: outside a tick the global world still names the right one, play-in-editor
+			// switches it before BeginPlay.
+			if (const TSharedRef<verse::FContentScope>* WorldScope = ActorContentScopes::FindWorldScope(TickingWorld ? TickingWorld : GWorld.GetReference()))
+			{
+				return *WorldScope;
+			}
+		}
+#endif
+		return ProcessScope.Get(GetTransientPackage());
+	}
+}
+
+const TSharedRef<verse::FContentScope>& GetActiveOrFallbackScope()
+{
+	return verse::FContentScopeGuard::IsActive() ? verse::FContentScopeGuard::GetActiveScope() : Resolve();
+}
+
+const TSharedRef<verse::FContentScope>* TryGetEntryScope()
+{
+	return verse::FContentScopeGuard::IsActive() ? nullptr : &Resolve();
+}
+
+void Startup()
+{
+	ActorContentScopes::Startup();
+
+#if WITH_ENGINE
+	TickStartHandle = FWorldDelegates::OnWorldTickStart.AddLambda([](UWorld* World, ELevelTick, float)
+	{
+		TickingWorld = World;
+	});
+	TickEndHandle = FWorldDelegates::OnWorldTickEnd.AddLambda([](UWorld*, ELevelTick, float)
+	{
+		TickingWorld = nullptr;
+	});
+	CleanupHandle = FWorldDelegates::OnWorldCleanup.AddLambda([](UWorld* World, bool, bool)
+	{
+		if (TickingWorld == World)
+		{
+			TickingWorld = nullptr;
+		}
+	});
+#endif
+}
+
+void Shutdown()
+{
+#if WITH_ENGINE
+	FWorldDelegates::OnWorldTickStart.Remove(TickStartHandle);
+	FWorldDelegates::OnWorldTickEnd.Remove(TickEndHandle);
+	FWorldDelegates::OnWorldCleanup.Remove(CleanupHandle);
+	TickingWorld = nullptr;
+#endif
+
+	ProcessScope.Terminate();
+	ActorContentScopes::Shutdown();
+}
+}

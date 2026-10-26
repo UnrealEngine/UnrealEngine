@@ -1967,7 +1967,10 @@ void FBlueprintEditorUtils::MarkBlueprintAsModified(UBlueprint* Blueprint, FProp
 
 			for (UClass* ChildClass : ChildClasses)
 			{
-				CastChecked<UBlueprintGeneratedClass>(ChildClass)->UpdateCustomPropertyListForPostConstruction();
+				if(UBlueprintGeneratedClass* ChildBP = Cast<UBlueprintGeneratedClass>(ChildClass))
+				{
+					ChildBP->UpdateCustomPropertyListForPostConstruction();
+				}
 			}
 		}
 

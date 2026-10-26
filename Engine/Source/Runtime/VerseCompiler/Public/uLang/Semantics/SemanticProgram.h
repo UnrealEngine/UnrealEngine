@@ -357,6 +357,16 @@ public:
     UE_API const CClass* GetTaskClass() const;
     UE_API const CTypeBase* InstantiateTaskType(const CTypeBase* TypeArgument);
 
+    // True if `Function` is a `<suspends>` UE remote procedure call: a BPVerse-dialect class method that is, or overrides, a
+    // function carrying one of the `@rpc_*` attributes (`_rpcAttributes`) and whose signature has the `suspends` effect.
+    // Callers see such a function as a plain synchronous function (its invocation is typed without `suspends`, see
+    // `GetOrCreateSynchronousFunctionType`); the receiving side runs the body as a spawned task. Never true outside the
+    // BPVerse dialect.
+    UE_API bool IsRpcCoroutine(const CFunction& Function) const;
+
+    // `FunctionType` without the `suspends` effect, everything else the same.
+    UE_API const CFunctionType& GetOrCreateSynchronousFunctionType(const CFunctionType& FunctionType);
+
     // Leaderboard class
     UE_API const CClass* GetLeaderboardClassDefinition() const;
 
@@ -493,6 +503,15 @@ public:
     TCachedIntrinsicDefinition<CClass> _replicated{ *this, "/Verse.org/Temporary/EpicGamesRestricted/Network/replicated_attribute" };
     TCachedIntrinsicDefinition<CClass> _replicatable{ *this, "/Verse.org/Temporary/EpicGamesRestricted/Network/replicatable" };
 
+    // `@rpc_*` - BPVerse dialect only, mark a class method as a UE remote procedure call; one attribute class per valid direction/reliability combination
+    TCachedIntrinsicDefinition<CClass> _rpcAttributes[6]{
+        { *this, "/UnrealEngine.com/Reflection/rpc_server_reliable" },
+        { *this, "/UnrealEngine.com/Reflection/rpc_server_unreliable" },
+        { *this, "/UnrealEngine.com/Reflection/rpc_client_reliable" },
+        { *this, "/UnrealEngine.com/Reflection/rpc_client_unreliable" },
+        { *this, "/UnrealEngine.com/Reflection/rpc_multicast_reliable" },
+        { *this, "/UnrealEngine.com/Reflection/rpc_multicast_unreliable" } };
+
     TCachedIntrinsicDefinition<CClass> _preload{ *this, "/Verse.org/Native/preload" };
 
     TCachedIntrinsicDefinition<CClass> _tag_class{ *this, "/Verse.org/Simulation/Tags/tag" };
@@ -596,6 +615,10 @@ public:
     TArray<CUTF8String> _EpicInternalModulePrefixes;
 
     TSPtr<CAstProject> _AstProject;
+
+    // The Verse dialect every package in this program is compiled with (SBuildParams::_Dialect), set by the semantic
+    // analyzer before analysis starts. Lets hosts answer dialect questions for a scope without a context package.
+    EVerseDialect _Dialect = EVerseDialect::Standard;
 
 private:
     TSPtr<CAstProject> _IrProject;

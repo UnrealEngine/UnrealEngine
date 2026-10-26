@@ -208,6 +208,8 @@ struct FBlueprintCompilationManagerImpl : public FGCObject
 	static void ReparentHierarchies(const TMap<UClass*, UClass*>& OldClassToNewClass, EReparentClassOptions Options);
 	static void BuildDSOMap(UObject* OldObject, UObject* NewObject, const TMap<UClass*, UClass*>& InOldToNewClassMap, TMap<UObject*, UObject*>& OutOldToNewDSO);
 	static void ReinstanceBatch(TArray<FReinstancingJob>& Reinstancers, TMap<UClass*, UClass*>& InOutOldToNewClassMap, FUObjectSerializeContext* InLoadContext, TMap<UClass*, TMap<UObject*, UObject*>>* OldToNewTemplates = nullptr);
+	void RelinkDerivedClasses(UClass* Class, UClass* OldClass);
+	void RecreateNonBlueprintChildCDOs();
 	static UClass* FastGenerateSkeletonClass(UBlueprint* BP, FKismetCompilerContext& CompilerContext, bool bIsSkeletonOnly, TArray<FSkeletonFixupData>& OutSkeletonFixupData);
 	static bool IsQueuedForCompilation(UBlueprint* BP);
 	static void ConformToParentAndInterfaces(UBlueprint* BP);
@@ -248,6 +250,10 @@ struct FBlueprintCompilationManagerImpl : public FGCObject
 	// compile. That collection runs with Lock released, so a compile on another thread can finish in the same
 	// window and must not drop the keep-alive; only the last one out clears. Guarded by Lock.
 	int32 OldCDOsRetainCount = 0;
+
+	// Old default objects of derived classes that no Blueprint generates, moved aside when their parent's layout is
+	// recompiled and consumed when they are recreated against the new layout; see RelinkDerivedClasses.
+	TMap<TObjectPtr<UClass>, TObjectPtr<UObject>> NonBlueprintChildCDOs;
 
 	// Blueprints that should be saved after the compilation pass is complete:
 	TArray<UBlueprint*> CompiledBlueprintsToSave;
@@ -355,6 +361,7 @@ void FBlueprintCompilationManagerImpl::AddReferencedObjects(FReferenceCollector&
 	Collector.AddReferencedObjects(ClassHashes);
 	Collector.AddReferencedObjects(ObjectsWithCachedArchetypesForReinstancing);
 	Collector.AddReferencedObjects(OldCDOs);
+	Collector.AddReferencedObjects(NonBlueprintChildCDOs);
 }
 
 FString FBlueprintCompilationManagerImpl::GetReferencerName() const
@@ -1639,14 +1646,7 @@ void FBlueprintCompilationManagerImpl::FlushCompilationQueueImpl(bool bSuppressB
 						// Which child classes are loaded depends on load state; each relinked child records its own reads
 						// in its per-blueprint stages.
 						UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
-						TArray<UClass*> ClassesToRelink;
-						GetDerivedClasses(BP->GeneratedClass, ClassesToRelink, false);
-						for (UClass* ChildClass : ClassesToRelink)
-						{
-							ChildClass->Bind();
-							ChildClass->StaticLink();
-							ensure(ChildClass->GetDefaultObject(false) == nullptr);
-						}
+						RelinkDerivedClasses(BP->GeneratedClass, CompilerData.Reinstancer.IsValid() ? CompilerData.Reinstancer->DuplicatedClass : nullptr);
 					}
 				}
 				else
@@ -1875,6 +1875,9 @@ void FBlueprintCompilationManagerImpl::FlushCompilationQueueImpl(bool bSuppressB
 					ReinstancingJob.ArchetypeInstancesWithCachedArchetypes = {};
 				}
 			}
+
+			// The new parent default objects exist now, so the derived classes no Blueprint generates can have theirs back:
+			RecreateNonBlueprintChildCDOs();
 
 			// We purposefully do not remove the OldCDOs yet, need to keep them in memory past first GC
 		}
@@ -2834,6 +2837,87 @@ void FBlueprintCompilationManagerImpl::BuildDSOMap(UObject* OldObject, UObject* 
 		}
 		BuildDSOMap(OldSubobject, NewSubobject, InOldToNewClassMap, OutOldToNewDSO);
 	}
+}
+
+// Relinks the direct children of a class whose layout was just recompiled; OldClass is the copy of Class that keeps the
+// old layout for the objects made with it, null if there was none to copy. A child a Blueprint generates is in this
+// batch and recompiles itself, so it only needs its property chain made valid and must already have had its default
+// object moved aside by its reinstancer. A child no Blueprint generates (a class another system built on the Blueprint
+// class, e.g. a script runtime's) has nothing in the batch to recompile it, and the parent's compile has just destroyed
+// the properties it inherits: its objects, default object included, move to a class with its old layout, it is relinked
+// with its own properties laid out again after the parent's, and the pair is queued for reinstancing like any other.
+// Its default object is made again once the new parent default object exists (RecreateNonBlueprintChildCDOs). Its own
+// children get the same treatment. Its code is not regenerated: whoever generated the class is expected to.
+void FBlueprintCompilationManagerImpl::RelinkDerivedClasses(UClass* Class, UClass* OldClass)
+{
+	const ERenameFlags RenameFlags = REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty;
+	TArray<UClass*> ClassesToRelink;
+	GetDerivedClasses(Class, ClassesToRelink, false);
+	for (UClass* ChildClass : ClassesToRelink)
+	{
+		if (Cast<UBlueprint>(ChildClass->ClassGeneratedBy))
+		{
+			ChildClass->Bind();
+			ChildClass->StaticLink();
+			ensure(ChildClass->GetDefaultObject(false) == nullptr);
+			continue;
+		}
+
+		UClass* OldChildClass = OldClass ? UE::Private::FBulkNewClassReinstancer::MoveObjectsToOldLayoutClass(ChildClass, OldClass) : nullptr;
+		if (OldChildClass)
+		{
+			if (UObject* OldCDO = OldChildClass->GetDefaultObject(false))
+			{
+				NonBlueprintChildCDOs.Add(ChildClass, OldCDO);
+			}
+			ClassesToReinstance.Add(OldChildClass, ChildClass);
+		}
+		else if (UObject* OldCDO = ChildClass->GetDefaultObject(false))
+		{
+			// Nothing describes the old default object's layout any more; it can only be thrown away.
+			ChildClass->SetDefaultObject(nullptr);
+			FLinkerLoad::InvalidateExport(OldCDO);
+			OldCDO->Rename(*MakeUniqueObjectName(GetTransientPackage(), ChildClass, *FString::Printf(TEXT("TRASH_%s"), *OldCDO->GetName())).ToString(), GetTransientPackage(), RenameFlags);
+			OldCDO->ClearFlags(RF_Public | RF_Standalone);
+			OldCDO->SetFlags(RF_Transient);
+			NonBlueprintChildCDOs.Add(ChildClass, OldCDO);
+		}
+		ChildClass->Bind();
+		ChildClass->StaticLink(/*bRelinkExistingProperties*/ true);
+		ChildClass->AssembleReferenceTokenStream(/*bForce*/ true);
+		RelinkDerivedClasses(ChildClass, OldChildClass);
+	}
+}
+
+// The second half of RelinkDerivedClasses for the classes no Blueprint generates: each gets a default object again, made
+// the usual way against its parent's new one, with the old default object's subobjects moved under it (nothing else
+// would make them again) and the old one's values copied over by name, as reinstancing does for a Blueprint's. An old
+// default object left on the relinked class itself, because no class could be made for its layout, cannot be read, and
+// the new one keeps its parent's defaults. The old default objects are then let go.
+void FBlueprintCompilationManagerImpl::RecreateNonBlueprintChildCDOs()
+{
+	const TMap<UClass*, UClass*>& OldToNewClasses = MutableView(ClassesToReinstance);
+	for (const TPair<TObjectPtr<UClass>, TObjectPtr<UObject>>& Pair : NonBlueprintChildCDOs)
+	{
+		UClass* Class = Pair.Key;
+		UObject* OldCDO = Pair.Value;
+		UObject* NewCDO = Class->GetDefaultObject(true);
+		if (OldCDO->GetClass() == Class)
+		{
+			continue;
+		}
+		TArray<UObject*> Subobjects;
+		GetObjectsWithOuter(OldCDO, Subobjects, EGetObjectsFlags::None);
+		for (UObject* Subobject : Subobjects)
+		{
+			if (!StaticFindObjectFast(nullptr, NewCDO, Subobject->GetFName()))
+			{
+				Subobject->Rename(nullptr, NewCDO, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
+			}
+		}
+		FBlueprintCompileReinstancer::CopyPropertiesForUnrelatedObjects(OldCDO, NewCDO, /*bClearExternalReferences*/ true, /*bForceDeltaSerialization*/ false, /*bOnlyHandleDirectSubObjects*/ false, nullptr, &OldToNewClasses);
+	}
+	NonBlueprintChildCDOs.Empty();
 }
 
 void FBlueprintCompilationManagerImpl::ReinstanceBatch(TArray<FReinstancingJob>& Reinstancers, TMap< UClass*, UClass* >& InOutOldToNewClassMap, FUObjectSerializeContext* InLoadContext, TMap<UClass*, TMap<UObject*, UObject*>>* OldToNewTemplates /* = nullptr*/)

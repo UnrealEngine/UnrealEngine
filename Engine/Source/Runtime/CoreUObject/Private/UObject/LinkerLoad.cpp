@@ -83,6 +83,8 @@
 #include "CoreGlobalsInternal.h"
 #include "UObject/ObjectHandleTracking.h"
 
+#include "Verse/VerseUObjectBinding.h"
+
 #define LOCTEXT_NAMESPACE "LinkerLoad"
 
 DECLARE_STATS_GROUP_VERBOSE(TEXT("Linker Load"), STATGROUP_LinkerLoad, STATCAT_Advanced);
@@ -4778,37 +4780,35 @@ static UStruct* FindOrCreateSuperStruct(const UE::Serialization::Private::FImpor
 		{
 			const UE::Serialization::Private::FTypeResource& SuperTypeResource = SuperTypes[TypeIndex];
 
-			if (UE::CanCreatePropertyBagPlaceholderSuperType(SuperTypeResource))
+			// A super type that exists is used whatever its kind (a native parent in particular); the placeholder rule
+			// below only decides whether a missing one may be stood in for.
+			const FCoreRedirectObjectName SuperTypeRedirectedName = FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Class, { SuperTypeResource.TypeName, FName{}, SuperTypeResource.PackageName });
+			if (UPackage* SuperTypePackage = FindObjectFast<UPackage>(nullptr, SuperTypeRedirectedName.PackageName, EFindObjectFlags::ExactClass))
 			{
-				const FCoreRedirectObjectName SuperTypeRedirectedName = FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Class, { SuperTypeResource.TypeName, FName{}, SuperTypeResource.PackageName });
-				
-				if (UPackage* SuperTypePackage = FindObjectFast<UPackage>(nullptr, SuperTypeRedirectedName.PackageName, EFindObjectFlags::ExactClass))
+				SuperStruct = FindObjectFast<UStruct>(SuperTypePackage, SuperTypeRedirectedName.ObjectName, EFindObjectFlags::None);
+			}
+
+			// If the type doesn't exist attempt to create a placeholder for it.
+			if (!SuperStruct && UE::CanCreatePropertyBagPlaceholderSuperType(SuperTypeResource))
+			{
+				if (UObject* ClassPackage = FindObjectFast<UPackage>(nullptr, SuperTypeResource.ClassPackageName, EFindObjectFlags::ExactClass))
 				{
-					SuperStruct = FindObjectFast<UStruct>(SuperTypePackage, SuperTypeRedirectedName.ObjectName, EFindObjectFlags::None);
-				}
-				
-				// If the type doesn't exist attempt to create a placeholder for it.
-				if (!SuperStruct)
-				{
-					if (UObject* ClassPackage = FindObjectFast<UPackage>(nullptr, SuperTypeResource.ClassPackageName, EFindObjectFlags::ExactClass))
+					if (UClass* Class = FindObjectFast<UClass>(ClassPackage, SuperTypeResource.ClassName, EFindObjectFlags::None))
 					{
-						if (UClass* Class = FindObjectFast<UClass>(ClassPackage, SuperTypeResource.ClassName, EFindObjectFlags::None))
+						if (SuperTypeResource.PackageName != TEXT("None"))
 						{
-							if (SuperTypeResource.PackageName != TEXT("None"))
+							UPackage* Package = FindObjectFast<UPackage>(nullptr, SuperTypeResource.PackageName, EFindObjectFlags::ExactClass);
+							if (!Package)
 							{
-								UPackage* Package = FindObjectFast<UPackage>(nullptr, SuperTypeResource.PackageName, EFindObjectFlags::ExactClass);
-								if (!Package)
-								{
-									Package = CreatePackage(*SuperTypeResource.PackageName.ToString());
-								
-									// Flag that this package exists in memory only (i.e. it's not being loaded from disk).
-									Package->SetPackageFlags(PKG_InMemoryOnly);
-								}
-							
-								// Get the next super type in the array.
-								UStruct* SuperSuperStruct = FindOrCreateSuperStruct(ImportTypeHierarchy, TypeIndex+1);
-								SuperStruct = UE::FPropertyBagRepository::FindOrCreatePropertyBagPlaceholderType(Package, Class, SuperTypeResource.TypeName, RF_Public, SuperSuperStruct);
+								Package = CreatePackage(*SuperTypeResource.PackageName.ToString());
+
+								// Flag that this package exists in memory only (i.e. it's not being loaded from disk).
+								Package->SetPackageFlags(PKG_InMemoryOnly);
 							}
+
+							// Get the next super type in the array.
+							UStruct* SuperSuperStruct = FindOrCreateSuperStruct(ImportTypeHierarchy, TypeIndex+1);
+							SuperStruct = UE::FPropertyBagRepository::FindOrCreatePropertyBagPlaceholderType(Package, Class, SuperTypeResource.TypeName, RF_Public, SuperSuperStruct);
 						}
 					}
 				}
@@ -6840,6 +6840,15 @@ UObject* FLinkerLoad::CreateImport( int32 Index )
 				FLinkerManager::Get().AddLoaderWithNewImports(this);
 			}
 		}
+
+#if WITH_EDITOR
+		if (Import.XObject == nullptr && Import.ClassName == NAME_VerseClass && UE::Private::GIsVerseUObjectBindingActive)
+		{
+			// A Verse class no build has generated yet. Stand a placeholder in so pins and properties typed with it keep
+			// their class, as CreateExport does for an export's class or superclass; the next Verse build reinstances onto it.
+			TryCreatePlaceholderClassImport(Index);
+		}
+#endif
 
 		if (Import.XObject == nullptr)
 		{

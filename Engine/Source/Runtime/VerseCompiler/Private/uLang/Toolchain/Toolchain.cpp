@@ -226,6 +226,7 @@ void CToolchain::FillInVst(Verse::Vst::Project* VstProject, SBuildResults& Build
         VstPackage->_VniDestDir = PackageSettings._VniDestDir;
         VstPackage->_Role = PackageSettings._Role;
         VstPackage->_VerseScope = PackageSettings._VerseScope;
+        VstPackage->_Dialect = PackageSettings._Dialect;
         VstPackage->_bTreatModulesAsImplicit = PackageSettings._bTreatModulesAsImplicit;
         VstPackage->_UploadedAtFNVersion = PackageSettings.GetUploadedAtFNVersion(BuildContext._Params._UploadedAtFNVersion);
         VstPackage->_VerseVersion = PackageSettings._VerseVersion;

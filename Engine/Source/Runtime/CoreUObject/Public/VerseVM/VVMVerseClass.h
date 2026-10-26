@@ -256,6 +256,10 @@ public:
 	COREUOBJECT_API virtual void PostInitInstance(UObject* InObj, FObjectInstancingGraph* InstanceGraph) override;
 	COREUOBJECT_API virtual void PostLoadInstance(UObject* InObj) override;
 	COREUOBJECT_API virtual void SetupObjectInitializer(FObjectInitializer& ObjectInitializer) const override;
+	virtual uint8* GetPersistentUberGraphFrame(UObject* Obj, UFunction* FuncToCheck) const override;
+	virtual void CreatePersistentUberGraphFrame(UObject* Obj, bool bCreateOnlyIfEmpty, bool bSkipSuperClass, UClass* OldClass) const override;
+	virtual void DestroyPersistentUberGraphFrame(UObject* Obj, bool bSkipSuperClass) const override;
+	virtual UObject* FindArchetype(const UClass* ArchetypeClass, const FName ArchetypeName) const override;
 	virtual bool CanCreateAssetOfClass() const override
 	{
 		return false;
@@ -450,6 +454,7 @@ public:
 	bool IsPersonaConstructible() const { return (SolClassFlags & VCLASS_PersonaConstructible) != VCLASS_None; }
 	bool IsErrIncomplete() const { return (SolClassFlags & VCLASS_Err_Incomplete) != VCLASS_None; }
 	bool IsDeprecated() const { return (SolClassFlags & VCLASS_Deprecated) != VCLASS_None; }
+	bool IsBPVerseDialect() const { return (SolClassFlags & VCLASS_BPVerseDialect) != VCLASS_None; }
 
 	void SetNativeBound() { SolClassFlags |= VCLASS_NativeBound; }
 	void SetHasTransientSubobjects() { SolClassFlags |= VCLASS_HasTransientSubobjects; }

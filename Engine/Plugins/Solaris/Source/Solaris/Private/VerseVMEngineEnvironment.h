@@ -28,6 +28,7 @@ public:
 
 #if WITH_VERSE_BPVM
 	virtual void TryBindVniType(UField* Type) override;
+	virtual void PostLoadVerseClass(UVerseClass* Class) override;
 #endif
 #if !WITH_VERSE_BPVM || defined(__INTELLISENSE__)
 	AUTORTFM_DISABLE virtual FProperty* CreateProperty(Verse::FAllocationContext Context, UPackage* Package, UStruct* Struct, FUtf8StringView PropertyName, FUtf8StringView CRCPropertyName, Verse::VValue Type, bool bIsNative, bool bIsInstanced) override;

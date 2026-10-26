@@ -7,6 +7,7 @@
 #include "UObject/PropertyOptional.h"
 #include "UObject/PropertyTypeName.h"
 #include "VerseAsset.h"
+#include "VerseBPVerseDialect.h"
 #include "VerseContentScope.h"
 #include "uLang/Semantics/SemanticClass.h"
 #include "uLang/Semantics/TypeAlias.h"
@@ -930,8 +931,13 @@ bool FUObjectGenerator::Link(FTaskInfo& TaskInfo, TArray<FDiagnostic>& OutDiagno
 			}
 		}
 
+		// Bind() gave every script function UObject::ProcessInternal; functions of BPVerse dialect classes (reflected
+		// engine ancestry, see VerseBPVerseDialect.h) get the entry thunk that runs them under the actor's content scope.
+		Verse::BPVerseDialect::InstallEntryThunks(AsStruct);
+
 		// Apply the attributes
 		bool bPropertyHasAttributes = false;
+		bool bFunctionHasAttributes = false;
 		ApplyCustomAttributes(AsStruct, TaskInfo, OutDiagnostics);
 		for (FField* Field = AsStruct->ChildProperties; Field != nullptr; Field = Field->Next)
 		{
@@ -940,11 +946,19 @@ bool FUObjectGenerator::Link(FTaskInfo& TaskInfo, TArray<FDiagnostic>& OutDiagno
 
 		for (UField* Field = AsStruct->Children; Field != nullptr; Field = Field->Next)
 		{
-			ApplyCustomAttributes(Field, TaskInfo, OutDiagnostics);
+			bFunctionHasAttributes |= ApplyCustomAttributes(Field, TaskInfo, OutDiagnostics);
+		}
+
+		// A function attribute may have made a function an RPC (FUNC_Net, e.g. `@rpc`). UClass::SetUpRuntimeReplicationData
+		// builds ClassReps/NetFields once and then early-outs on CLASS_ReplicationDataIsSetUp, so the flag is cleared first
+		// to make it rebuild from the flags as they now are, as UFunction::PostLoad does for a loaded FUNC_Net function.
+		if (AsClass != nullptr && bFunctionHasAttributes)
+		{
+			AsClass->ClassFlags &= ~CLASS_ReplicationDataIsSetUp;
 		}
 
 		// If a property has attributes, it might have changed replication settings.
-		if (AsClass != nullptr && bPropertyHasAttributes)
+		if (AsClass != nullptr && (bPropertyHasAttributes || bFunctionHasAttributes))
 		{
 			AsClass->SetUpRuntimeReplicationData();
 		}

@@ -343,11 +343,54 @@ void CSemanticProgram::Initialize(TSPtr<CSymbolTable> Symbols)
     _EpicInternalModulePrefixes.Add("/Verse.org/");
     _EpicInternalModulePrefixes.Add("/UnrealEngine.com/");
     _EpicInternalModulePrefixes.Add("/Fortnite.com/");
+    // UE modules reflected into Verse (`using { /Script/<Module> }`) are engine-owned declarations.
+    _EpicInternalModulePrefixes.Add("/Script/");
 }
 
 const CFunction* CSemanticProgram::GetTaskFunction() const
 {
     return _taskFunction.Get();
+}
+
+bool CSemanticProgram::IsRpcCoroutine(const CFunction& Function) const
+{
+    if (_Dialect != EVerseDialect::BPVerse)
+    {
+        return false;
+    }
+    const CFunctionType* FunctionType = Function._Signature.GetFunctionType();
+    if (!FunctionType || !FunctionType->GetEffects()[EEffect::suspends])
+    {
+        return false;
+    }
+    // `@rpc_*` is declared on the first definition only (an override may not repeat it), and attributes live on the
+    // prototype of an instantiated definition.
+    const CDefinition& BaseDefinition = Function.GetBaseOverriddenDefinition();
+    if (BaseDefinition.GetKind() != CDefinition::EKind::Function)
+    {
+        return false;
+    }
+    const CDefinition* PrototypeBaseDefinition = BaseDefinition.GetPrototypeDefinition();
+    for (const TCachedIntrinsicDefinition<CClass>& RpcAttribute : _rpcAttributes)
+    {
+        const CClass* RpcAttributeClass = RpcAttribute.Get();
+        if (RpcAttributeClass && PrototypeBaseDefinition->HasAttributeClass(RpcAttributeClass, *this))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+const CFunctionType& CSemanticProgram::GetOrCreateSynchronousFunctionType(const CFunctionType& FunctionType)
+{
+    return GetOrCreateFunctionType(
+        FunctionType.GetParamsType(),
+        FunctionType.GetReturnType(),
+        FunctionType.GetEffects().With(EEffect::suspends, false),
+        FunctionType.IsClosed(),
+        FunctionType.GetTypeVariables(),
+        FunctionType.ImplicitlySpecialized());
 }
 
 const CClass* CSemanticProgram::GetTaskClass() const
@@ -776,6 +819,7 @@ void CSemanticProgram::PopulateCoreAPI()
         "$BuiltIn",
         "/Verse.org",
         EVerseScope::PublicAPI,
+        EVerseDialect::Standard,
         EPackageRole::External,
         Verse::Version::LatestStable,
         VerseFN::UploadedAtFNVersion::Latest,

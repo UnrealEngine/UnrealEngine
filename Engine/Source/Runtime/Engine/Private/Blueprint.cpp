@@ -1701,8 +1701,16 @@ bool UBlueprint::GetBlueprintHierarchyFromClass(const UClass* InClass, TArray<UB
 
 	bool bNoErrors = true;
 	const UClass* CurrentClass = InClass;
-	while (UBlueprint* BP = UBlueprint::GetBlueprintFromClass(CurrentClass))
+	while (CurrentClass && !CurrentClass->HasAnyClassFlags(CLASS_Native))
 	{
+		// A class that is neither native nor Blueprint-generated (a Verse class) can sit between Blueprint classes.
+		UBlueprint* BP = UBlueprint::GetBlueprintFromClass(CurrentClass);
+		if (!BP)
+		{
+			CurrentClass = CurrentClass->GetSuperClass();
+			continue;
+		}
+
 		OutBlueprintParents.Add(BP);
 
 		bNoErrors &= (BP->Status != BS_Error);
@@ -1728,13 +1736,21 @@ bool UBlueprint::GetBlueprintHierarchyFromClass(const UClass* InClass, TArray<UB
 	OutBlueprintParents.Reset();
 
 	bool bNoErrors = true;
-	UBlueprintGeneratedClass* CurrentClass = Cast<UBlueprintGeneratedClass>(const_cast<UClass*>(InClass));
-	while (CurrentClass)
+	UClass* CurrentClass = const_cast<UClass*>(InClass);
+	while (CurrentClass && !CurrentClass->HasAnyClassFlags(CLASS_Native))
 	{
-		OutBlueprintParents.Add(CurrentClass);
+		// A class that is neither native nor Blueprint-generated (a Verse class) can sit between Blueprint classes.
+		UBlueprintGeneratedClass* CurrentBPGC = Cast<UBlueprintGeneratedClass>(CurrentClass);
+		if (!CurrentBPGC)
+		{
+			CurrentClass = CurrentClass->GetSuperClass();
+			continue;
+		}
+
+		OutBlueprintParents.Add(CurrentBPGC);
 
 #if WITH_EDITORONLY_DATA
-		UBlueprint* BP = UBlueprint::GetBlueprintFromClass(CurrentClass);
+		UBlueprint* BP = UBlueprint::GetBlueprintFromClass(CurrentBPGC);
 
 		if (BP)
 		{
@@ -1744,13 +1760,13 @@ bool UBlueprint::GetBlueprintHierarchyFromClass(const UClass* InClass, TArray<UB
 		// If valid, use stored ParentClass rather than the actual UClass::GetSuperClass(); handles the case when the class has not been recompiled yet after a reparent operation.
 		if (BP && BP->ParentClass)
 		{
-			CurrentClass = Cast<UBlueprintGeneratedClass>(BP->ParentClass);
+			CurrentClass = BP->ParentClass;
 		}
 		else
 #endif // #if WITH_EDITORONLY_DATA
 		{
 			check(CurrentClass);
-			CurrentClass = Cast<UBlueprintGeneratedClass>(CurrentClass->GetSuperClass());
+			CurrentClass = CurrentClass->GetSuperClass();
 		}
 	}
 
@@ -1763,13 +1779,21 @@ bool UBlueprint::GetBlueprintHierarchyFromClass(const UClass* InClass, TArray<IB
 
 	bool bNoErrors = true;
 
-	UBlueprintGeneratedClass* CurrentClass = Cast<UBlueprintGeneratedClass>(const_cast<UClass*>(InClass));
-	while (CurrentClass)
+	UClass* CurrentClass = const_cast<UClass*>(InClass);
+	while (CurrentClass && !CurrentClass->HasAnyClassFlags(CLASS_Native))
 	{
-		IBlueprintPropertyGuidProvider* GuidProviderToAdd = CurrentClass;
+		// A class that is neither native nor Blueprint-generated (a Verse class) can sit between Blueprint classes.
+		UBlueprintGeneratedClass* CurrentBPGC = Cast<UBlueprintGeneratedClass>(CurrentClass);
+		if (!CurrentBPGC)
+		{
+			CurrentClass = CurrentClass->GetSuperClass();
+			continue;
+		}
+
+		IBlueprintPropertyGuidProvider* GuidProviderToAdd = CurrentBPGC;
 
 #if WITH_EDITORONLY_DATA
-		UBlueprint* BP = UBlueprint::GetBlueprintFromClass(CurrentClass);
+		UBlueprint* BP = UBlueprint::GetBlueprintFromClass(CurrentBPGC);
 
 		if (BP)
 		{
@@ -1780,13 +1804,13 @@ bool UBlueprint::GetBlueprintHierarchyFromClass(const UClass* InClass, TArray<IB
 		// If valid, use stored ParentClass rather than the actual UClass::GetSuperClass(); handles the case when the class has not been recompiled yet after a reparent operation.
 		if (BP && BP->ParentClass)
 		{
-			CurrentClass = Cast<UBlueprintGeneratedClass>(BP->ParentClass);
+			CurrentClass = BP->ParentClass;
 		}
 		else
 #endif // #if WITH_EDITORONLY_DATA
 		{
 			check(CurrentClass);
-			CurrentClass = Cast<UBlueprintGeneratedClass>(CurrentClass->GetSuperClass());
+			CurrentClass = CurrentClass->GetSuperClass();
 		}
 
 		OutBlueprintParents.Add(GuidProviderToAdd);
@@ -1799,8 +1823,15 @@ bool UBlueprint::GetBlueprintHierarchyFromClass(const UClass* InClass, TArray<IB
 bool UBlueprint::IsBlueprintHierarchyErrorFree(const UClass* InClass)
 {
 	const UClass* CurrentClass = InClass;
-	while (UBlueprint* BP = UBlueprint::GetBlueprintFromClass(CurrentClass))
+	while (CurrentClass && !CurrentClass->HasAnyClassFlags(CLASS_Native))
 	{
+		UBlueprint* BP = UBlueprint::GetBlueprintFromClass(CurrentClass);
+		if (!BP)
+		{
+			CurrentClass = CurrentClass->GetSuperClass();
+			continue;
+		}
+
 		if(BP->Status == BS_Error)
 		{
 			return false;

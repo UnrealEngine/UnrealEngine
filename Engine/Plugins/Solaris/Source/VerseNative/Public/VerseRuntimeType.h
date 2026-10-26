@@ -55,6 +55,7 @@ namespace Private
 	VERSENATIVE_API void AppendDiagnosticStringForCType(FUtf8StringBuilderBase& Builder, double D, uint32 RecursionDepth);
 	VERSENATIVE_API void AppendDiagnosticStringForCType(FUtf8StringBuilderBase& Builder, const FVerseRational& R, uint32 RecursionDepth);
 	VERSENATIVE_API void AppendDiagnosticStringForCType(FUtf8StringBuilderBase& Builder, const verse::string& S, uint32 RecursionDepth);
+	VERSENATIVE_API void AppendDiagnosticStringForCType(FUtf8StringBuilderBase& Builder, FName N, uint32 RecursionDepth);
 	VERSENATIVE_API void AppendDiagnosticStringForCType(FUtf8StringBuilderBase& Builder, UObject* Object, uint32 RecursionDepth);
 #if !WITH_VERSE_VM
 	inline void AppendDiagnosticStringForCType(FUtf8StringBuilderBase& Builder, const FVerseFunction& Function, uint32 RecursionDepth) { Function.AppendDiagnosticString(Builder, RecursionDepth); }
@@ -116,6 +117,10 @@ namespace Private
 			else if constexpr (std::is_same<CType, EVerseAnyEnum>::value)
 			{
 				VERSE_UNREACHABLE(); // This version of the function must be overridden in a child class
+			}
+			else if constexpr (std::is_same<CType, FName>::value)
+			{
+				VERSE_UNREACHABLE(); // The BPVerse dialect's `name` has no VerseVM value yet.
 			}
 			else
 			{
@@ -365,6 +370,27 @@ struct FRuntimeTypeString : Private::TRuntimeTypeFromCType<verse::string>
 private:
 	FRuntimeTypeString() : TRuntimeTypeFromCType(EKind::String) {}
 };
+
+/**
+ * An FName: the value of the BPVerse dialect's `name` type (Solaris, VerseScriptReflection.cpp, storage types), with
+ * FName's identity, hash and text. It compares with a `string` too, by FName's rules (see AreEquivalent), the way an
+ * int64 compares with a rational. Only the BPVerse dialect generates an FNameProperty, so only it reaches this kind.
+ */
+struct FRuntimeTypeName : Private::TRuntimeTypeFromCType<FName>
+{
+	static VERSENATIVE_API FRuntimeTypeName& Get();
+
+	VERSENATIVE_API virtual bool AreEquivalent(const void* DataA, const FRuntimeType& TypeB, const void* DataB) const override;
+
+	VERSENATIVE_API virtual void ExportValueToText(FString& OutputString, const void* Data, const void* DefaultData, UObject* Parent, UObject* ExportRootScope) const override;
+	VERSENATIVE_API virtual bool ImportValueFromText(const TCHAR*& InputString, void* Data, UObject* Parent, FOutputDevice* ErrorText) const override;
+
+	virtual void ForEachSubobject(const void* Data, TFunctionRef<void(const UObject*)> ObjectFunc) const override {};
+
+private:
+	FRuntimeTypeName() : TRuntimeTypeFromCType(EKind::Name) {}
+};
+VERSE_DEFINE_NONPARAMETRIC_RUNTIME_TYPE(FRuntimeTypeName, FName);
 VERSE_DEFINE_NONPARAMETRIC_RUNTIME_TYPE(FRuntimeTypeString, verse::string)
 
 struct FRuntimeTypeFloat : Private::TRuntimeTypeFromCType<double>

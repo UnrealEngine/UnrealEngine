@@ -26,6 +26,7 @@ enum EVerseClassFlags
 	VCLASS_HasTransientSubobjects = 0x00020000u,  // This class has a non-serialized reference to an archetype instantiation
 	VCLASS_HasFieldAttribute = 0x00040000u,       // This class or a superclass uses the @field attribute
 	VCLASS_Deprecated = 0x00080000u,              // This class has the @deprecated attribute
+	VCLASS_BPVerseDialect = 0x00100000u,          // This class was compiled with the BPVerse dialect (uLang::EVerseDialect::BPVerse)
 
 	// @TODO: this should be a per-function flag; a class flag is not granular enough
 	VCLASS_Err_Inoperable = 0x40000000u, // One or more of the class's functions contain mis-linked (malformed) bytecode

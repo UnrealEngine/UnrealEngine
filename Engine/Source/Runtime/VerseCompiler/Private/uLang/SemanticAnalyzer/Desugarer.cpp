@@ -22,7 +22,7 @@ class CDesugarerImpl
 {
 public:
 
-    CDesugarerImpl(uLang::CSymbolTable& Symbols, uLang::CDiagnostics& Diagnostics): _Symbols(Symbols), _Diagnostics(Diagnostics) {}
+    CDesugarerImpl(uLang::CSymbolTable& Symbols, uLang::CDiagnostics& Diagnostics, uLang::EVerseDialect Dialect): _Symbols(Symbols), _Diagnostics(Diagnostics), _Dialect(Dialect) {}
 
     uLang::TSRef<uLang::CAstProject> DesugarProject(const Vst::Project& VstProject)
     {
@@ -155,6 +155,7 @@ private:
             VstPackage._Name,
             VstPackage._VersePath,
             VstPackage._VerseScope,
+            VstPackage._Dialect,
             VstPackage._Role,
             EffectiveVerseVersion,
             VstPackage._UploadedAtFNVersion,
@@ -2072,15 +2073,16 @@ private:
 
     uLang::CSymbolTable& _Symbols;
     uLang::CDiagnostics& _Diagnostics;
+    const uLang::EVerseDialect _Dialect;
     uLang::CAstPackage* _Package = nullptr;
 };
 }
 
 namespace uLang
 {
-uLang::TSRef<uLang::CAstProject> DesugarVstToAst(const Verse::Vst::Project& VstProject, uLang::CSymbolTable& Symbols, uLang::CDiagnostics& Diagnostics)
+uLang::TSRef<uLang::CAstProject> DesugarVstToAst(const Verse::Vst::Project& VstProject, uLang::CSymbolTable& Symbols, uLang::CDiagnostics& Diagnostics, EVerseDialect Dialect)
 {
-    CDesugarerImpl DesugarerImpl(Symbols, Diagnostics);
+    CDesugarerImpl DesugarerImpl(Symbols, Diagnostics, Dialect);
     return DesugarerImpl.DesugarProject(VstProject);
 }
 }

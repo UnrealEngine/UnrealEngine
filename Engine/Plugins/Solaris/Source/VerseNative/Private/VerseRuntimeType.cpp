@@ -374,6 +374,7 @@ void UE::Verse::ExportRuntimeTypeToText(FString& OutputString, UE::Verse::FRunti
 	case FRuntimeType::EKind::Int64: OutputString += TEXT("int64"); break;
 	case FRuntimeType::EKind::Rational: OutputString += TEXT("rational"); break;
 	case FRuntimeType::EKind::String: OutputString += TEXT("string"); break;
+	case FRuntimeType::EKind::Name: OutputString += TEXT("name"); break;
 	case FRuntimeType::EKind::Class: OutputString += TEXT("class"); break;
 	case FRuntimeType::EKind::Object: OutputString += TEXT("object"); break;
 	case FRuntimeType::EKind::Function: OutputString += TEXT("function"); break;
@@ -446,6 +447,7 @@ UE::Verse::FRuntimeType* UE::Verse::ImportRuntimeTypeFromText(const TCHAR*& Inpu
 	else if (KindString == "char32"  ) { return &FRuntimeTypeChar32  ::Get(); }
 	else if (KindString == "int64"   ) { return &FRuntimeTypeInt64   ::Get(); }
 	else if (KindString == "string"  ) { return &FRuntimeTypeString  ::Get(); }
+	else if (KindString == "name"    ) { return &FRuntimeTypeName    ::Get(); }
 	else if (KindString == "class"   ) { return &FRuntimeTypeClass   ::Get(); }
 	else if (KindString == "object"  ) { return &FRuntimeTypeObject  ::Get(); }
 #if !WITH_VERSE_VM
@@ -649,6 +651,10 @@ UE::Verse::FRuntimeType& GetRuntimeTypeFromProperty(FProperty* Property)
 	{
 		return FRuntimeTypeInt64::Get();
 	}
+	else if (CastField<FNameProperty>(Property))
+	{
+		return FRuntimeTypeName::Get();
+	}
 	else if (FStructProperty* StructProperty = CastField<FStructProperty>(Property))
 	{
 		return FRuntimeTypeStruct::Get(StructProperty->Struct);
@@ -715,6 +721,7 @@ void operator<<(FStructuredArchive::FSlot Slot, FRuntimeType*& Type)
 		case FRuntimeType::EKind::Int64: Type = &FRuntimeTypeInt64::Get(); break;
 		case FRuntimeType::EKind::Rational: Type = &FRuntimeTypeRational::Get(); break;
 		case FRuntimeType::EKind::String: Type = &FRuntimeTypeString::Get(); break;
+		case FRuntimeType::EKind::Name: Type = &FRuntimeTypeName::Get(); break;
 		case FRuntimeType::EKind::Class: Type = &FRuntimeTypeClass::Get(); break;
 		case FRuntimeType::EKind::Object: Type = &FRuntimeTypeObject::Get(); break;
 #if !WITH_VERSE_VM
@@ -828,6 +835,7 @@ void operator<<(FStructuredArchive::FSlot Slot, FRuntimeType*& Type)
 		case FRuntimeType::EKind::Int64:
 		case FRuntimeType::EKind::Rational:
 		case FRuntimeType::EKind::String:
+		case FRuntimeType::EKind::Name:
 		case FRuntimeType::EKind::Class:
 		case FRuntimeType::EKind::Object:
 		case FRuntimeType::EKind::Function:
@@ -931,6 +939,7 @@ VERSE_IMPLEMENT_GLOBAL_RUNTIME_TYPE(FRuntimeTypeChar32)
 VERSE_IMPLEMENT_GLOBAL_RUNTIME_TYPE(FRuntimeTypeInt64)
 VERSE_IMPLEMENT_GLOBAL_RUNTIME_TYPE(FRuntimeTypeRational)
 VERSE_IMPLEMENT_GLOBAL_RUNTIME_TYPE(FRuntimeTypeString)
+VERSE_IMPLEMENT_GLOBAL_RUNTIME_TYPE(FRuntimeTypeName)
 VERSE_IMPLEMENT_GLOBAL_RUNTIME_TYPE(FRuntimeTypeClass)
 VERSE_IMPLEMENT_GLOBAL_RUNTIME_TYPE(FRuntimeTypeObject)
 #if !WITH_VERSE_VM
@@ -966,6 +975,48 @@ void Private::AppendDiagnosticStringForCType(FUtf8StringBuilderBase& Builder, co
 void Private::AppendDiagnosticStringForCType(FUtf8StringBuilderBase& Builder, const verse::string& S, uint32 RecursionDepth)
 {
 	::Verse::AppendVerseToString(Builder, FUtf8StringView(S));
+}
+
+void Private::AppendDiagnosticStringForCType(FUtf8StringBuilderBase& Builder, FName N, uint32 RecursionDepth)
+{
+	Builder.Append(WriteToUtf8String<FName::StringBufferSize>(N));
+}
+
+bool FRuntimeTypeName::AreEquivalent(const void* DataA, const FRuntimeType& TypeB, const void* DataB) const
+{
+	if (TypeB.Kind == EKind::String)
+	{
+		// A name and a string are equivalent when the string names the name, by FName's rules: without case, and with a
+		// `_N` suffix as the number. The string is looked up, not added, so a comparison never grows the name table; a
+		// string no name was ever made from names nothing, except the empty string and "None", which name NAME_None.
+		const FName& A = *static_cast<const FName*>(DataA);
+		const FString B = VerseStringToFString(*static_cast<const verse::string*>(DataB));
+		if (B.IsEmpty() || B.Equals(TEXT("None"), ESearchCase::IgnoreCase))
+		{
+			return A.IsNone();
+		}
+		const FName FoundB(*B, FNAME_Find);
+		return !FoundB.IsNone() && A == FoundB;
+	}
+	return TRuntimeTypeFromCType<FName>::AreEquivalent(DataA, TypeB, DataB);
+}
+
+void FRuntimeTypeName::ExportValueToText(FString& OutputString, const void* Data, const void* DefaultData, UObject* Parent, UObject* ExportRootScope) const
+{
+	// As the quoted string of the name's spelling, the way a string exports.
+	const verse::string Spelling = FStringToVerseString(static_cast<const FName*>(Data)->ToString());
+	FRuntimeTypeString::Get().ExportValueToText(OutputString, &Spelling, nullptr, Parent, ExportRootScope);
+}
+
+bool FRuntimeTypeName::ImportValueFromText(const TCHAR*& InputCursor, void* Data, UObject* Parent, FOutputDevice* ErrorText) const
+{
+	verse::string Spelling;
+	if (!FRuntimeTypeString::Get().ImportValueFromText(InputCursor, &Spelling, Parent, ErrorText))
+	{
+		return false;
+	}
+	*static_cast<FName*>(Data) = FName(*VerseStringToFString(Spelling));
+	return true;
 }
 
 void Private::AppendDiagnosticStringForCType(FUtf8StringBuilderBase& Builder, UObject* Object, uint32 RecursionDepth)
@@ -1247,9 +1298,9 @@ bool FRuntimeTypeLogic::ImportValueFromText(const TCHAR*& InputCursor, void* Dat
 
 bool FRuntimeTypeString::AreEquivalent(const void* DataA, const FRuntimeType& TypeB, const void* DataB) const
 {
-	if (TypeB.Kind == EKind::Array || TypeB.Kind == EKind::Tuple)
+	if (TypeB.Kind == EKind::Array || TypeB.Kind == EKind::Tuple || TypeB.Kind == EKind::Name)
 	{
-		// Let FRuntimeTypeArray/FRuntimeTypeTuple handle the string vs []char comparison.
+		// Let FRuntimeTypeArray/FRuntimeTypeTuple handle the string vs []char comparison, and FRuntimeTypeName the string vs name one.
 		return TypeB.AreEquivalent(DataB, *this, DataA);
 	}
 	if (static_cast<const verse::string*>(DataA)->Len() == 0 && IsEquivalentToFalse(TypeB, DataB))

@@ -28,6 +28,7 @@
 #include "uLang/Semantics/IntegerLiteralParser.h"
 #include "uLang/Semantics/CaptureControlScope.h"
 #include "uLang/Semantics/ClassKind.h"
+#include "uLang/Semantics/DefinitionProvider.h"
 #include "uLang/Semantics/Effects.h"
 #include "uLang/Semantics/MemberOrigin.h"
 #include "uLang/Semantics/ModuleAlias.h"
@@ -641,6 +642,8 @@ public:
         , _InnateMacros(InProgram)
         , _DeferredTaskAllocator(FMemStackBase::EPageSize::Large)
     {
+        _Program->_Dialect = _BuildParams._Dialect;
+
         auto AddReserved = [this, &InProgram](const char* NameCStr)
             {
                 _NamesReservedForFuture.Push(InProgram->GetSymbols()->AddChecked(NameCStr));
@@ -1784,6 +1787,24 @@ public:
             ReferencingPackage->_UsedDependencies.AddUnique(FoundPackage);
         }
 
+        // A Standard package may not use a BPVerse package: its definitions can involve UE-reflected types and dialect
+        // semantics Standard Verse does not have. The other direction is fine; BPVerse code uses the standard API.
+        if (bFoundPackageDependency && FoundPackage && FoundPackage != ReferencingPackage
+            && ReferencingPackage->_Dialect != EVerseDialect::BPVerse && FoundPackage->_Dialect == EVerseDialect::BPVerse)
+        {
+            AppendGlitch(
+                ReferencingVstNode,
+                EDiagnostic::ErrSemantic_DefinitionNotFromDependentPackage,
+                CUTF8String(
+                    "`%s` is defined in package `%s`, which is compiled with the BPVerse dialect, and cannot be used from package `%s`, "
+                    "which is compiled with the %s dialect. Packages of the Standard dialect cannot depend on BPVerse packages.",
+                    GetQualifiedNameString(Definition).AsCString(),
+                    *FoundPackage->_Name,
+                    *ReferencingPackage->_Name,
+                    ToString(ReferencingPackage->_Dialect)));
+            return;
+        }
+
         // Validate that the member came from a package that was explicitly declared a dependency
         if (!bFoundPackageDependency)
         {
@@ -1939,6 +1960,51 @@ public:
     }
     
     //-------------------------------------------------------------------------------------------------
+    // True if the definition was materialized by the host's IDefinitionProvider (UE reflection) rather than parsed
+    // from Verse source or built into the compiler: such a definition has no syntax tree. Never true without a provider.
+    static bool IsHostProvidedDefinition(const CDefinition& Definition)
+    {
+        return GetDefinitionProvider() != nullptr && !Definition.IsBuiltIn() && Definition.GetAstNode() == nullptr;
+    }
+
+    //-------------------------------------------------------------------------------------------------
+    // A `<suspends>` override of a host-provided (engine-reflected) function. Such a function is invoked synchronously by
+    // the host; the backend runs a `<suspends>` override as a spawned task (the host's parameters become the task's
+    // argument, the body runs up to its first suspension inside the host's call and continues on later frames), so the
+    // override may add the `suspends` effect to the overridden signature. Nothing could receive a result from that task,
+    // so this is only supported for a function returning `void` (output parameters surface as a tuple return, so `void`
+    // excludes them too); any other shape is linked (so no follow-up override errors appear) but reported here. Nothing
+    // else about the signature is relaxed: without `suspends` the override must still be a subtype of the overridden
+    // function. Definitions parsed from source are never host-provided, so this never applies to them.
+    bool IsSuspendingOverrideOfHostProvidedFunction(const CFunction& Function, const CFunctionType* FunctionType, const CFunction& OverriddenFunction, const CFunctionType* OverriddenType)
+    {
+        // A BPVerse dialect rule: no other dialect relaxes the override check.
+        if (_BuildParams._Dialect != EVerseDialect::BPVerse
+            || !FunctionType->GetEffects()[EEffect::suspends]
+            || OverriddenType->GetEffects()[EEffect::suspends]
+            || !IsHostProvidedDefinition(OverriddenFunction))
+        {
+            return false;
+        }
+        const CFunctionType& SynchronousType = _Program->GetOrCreateSynchronousFunctionType(*FunctionType);
+        if (!IsSubtype(&SynchronousType, OverriddenType))
+        {
+            return false;
+        }
+        if (!OverriddenType->GetReturnType().GetNormalType().IsA<CVoidType>())
+        {
+            AppendGlitch(
+                *Function.GetAstNode(),
+                EDiagnostic::ErrSemantic_Unsupported,
+                CUTF8String(
+                    "Overriding the engine function `%s` with a `<suspends>` function is not supported: `%s` has a return value or output parameters, and only an engine function returning `void` can be overridden with `<suspends>`. Make the override synchronous and `spawn` a `<suspends>` function from it instead.",
+                    Function.AsNameCString(),
+                    Function.AsNameCString()));
+        }
+        return true;
+    }
+
+    //-------------------------------------------------------------------------------------------------
     void LinkFunctionOverride(CFunction* Function)
     {
         ULANG_ASSERTF(!Function->GetOverriddenDefinition(), "CFunction::_OverriddenDefinition shouldn't be initialized yet.");
@@ -1980,7 +2046,8 @@ public:
                 // a valid override.
                 const CFunctionType* InstFunctionType = Instantiate(*Function)._Type;
                 const CFunctionType* OverriddenFunctionCandidateType = Instantiate(*OverriddenFunctionCandidate)._Type;
-                if (IsSubtype(InstFunctionType, OverriddenFunctionCandidateType))
+                if (IsSubtype(InstFunctionType, OverriddenFunctionCandidateType)
+                    || IsSuspendingOverrideOfHostProvidedFunction(*Function, InstFunctionType, *OverriddenFunctionCandidate, OverriddenFunctionCandidateType))
                 {
                     OverriddenFunctionCandidates.Add(OverriddenFunctionCandidate);
                 }
@@ -2061,6 +2128,11 @@ public:
     bool HasFunctionValueDomain(const CDataDefinition& Definition) const
     {
         const CExprDefinition* Expression = Definition.GetAstNode();
+        if (!Expression)
+        {
+            // No syntax tree (a host IDefinitionProvider supplied the definition): its type is the domain.
+            return Definition.GetType() && Definition.GetType()->GetNormalType().IsA<CFunctionType>();
+        }
         const CExpressionBase* ValueDomain = Expression->ValueDomain();
         if (!ValueDomain)
         {
@@ -2192,13 +2264,20 @@ public:
             {
                 LinkClassOverrides(State, SuperInterface->_Generalized);
             }
+            // Definitions without a syntax tree come from a host IDefinitionProvider and override nothing.
             for (CFunction* Function : Class->GetDefinitionsOfKind<CFunction>())
             {
-                LinkFunctionOverride(Function);
+                if (Function->GetAstNode())
+                {
+                    LinkFunctionOverride(Function);
+                }
             }
             for (CDataDefinition* DataDefinition : Class->GetDefinitionsOfKind<CDataDefinition>())
             {
-                LinkDataDefinitionOverride(Class, DataDefinition);
+                if (DataDefinition->GetAstNode())
+                {
+                    LinkDataDefinitionOverride(Class, DataDefinition);
+                }
             }
             for (const CClass* Instantiation : Class->_Instantiations)
             {
@@ -4079,7 +4158,7 @@ public:
     {
         // Desugar the VST project to an AST project, and return whether any glitches were produced.
         const int32_t OriginalNumGlitches = _Diagnostics->GetGlitchNum();
-        _Program->_AstProject = DesugarVstToAst(VstProject, *_Program->GetSymbols(), *_Diagnostics);
+        _Program->_AstProject = DesugarVstToAst(VstProject, *_Program->GetSymbols(), *_Diagnostics, _BuildParams._Dialect);
         return OriginalNumGlitches == _Diagnostics->GetGlitchNum();
     }
 
@@ -4342,6 +4421,64 @@ private:
             }
         }
     };
+
+    //-------------------------------------------------------------------------------------------------
+    // The `@rpc_*` attributes (`rpc_server_reliable`, `rpc_client_unreliable`, ...) mark a class method as a UE remote
+    // procedure call; each names one direction/reliability combination. The host's custom attribute handler applies the
+    // UFunction flags; the shape rules the Verse frontend can see are checked here. A BPVerse dialect feature: no other
+    // dialect has UE remote procedure calls, so Standard Verse only ever sees the dialect error.
+    // `RpcAttributeCount` is how many of the `@rpc_*` attributes the function carries (at least one).
+    // Note: This must run during the Deferred_ValidateAttributes phase or later
+    void ValidateRpcFunction(const CFunction& Function, const CExpressionBase& FunctionDefinitionAst, int32_t RpcAttributeCount)
+    {
+        if (_BuildParams._Dialect != EVerseDialect::BPVerse)
+        {
+            AppendGlitch(FunctionDefinitionAst, EDiagnostic::ErrSemantic_AttributeNotAllowed, "`@rpc_*` attributes are only available in the BPVerse dialect.");
+            return;
+        }
+
+        if (RpcAttributeCount > 1)
+        {
+            AppendGlitch(FunctionDefinitionAst, EDiagnostic::ErrSemantic_AttributeNotAllowed, "Only one `@rpc_*` attribute may be applied to a function.");
+        }
+
+        if (Function._EnclosingScope.GetLogicalScope().GetKind() != CScope::EKind::Class || !Function.IsInstanceMember())
+        {
+            AppendGlitch(FunctionDefinitionAst, EDiagnostic::ErrSemantic_AttributeNotAllowed, "`@rpc_*` attributes can only be applied to an instance method of a class.");
+            return;
+        }
+
+        if (Function.IsNative())
+        {
+            AppendGlitch(FunctionDefinitionAst, EDiagnostic::ErrSemantic_AttributeNotAllowed, "`@rpc_*` attributes cannot be applied to a `<native>` function.");
+        }
+
+        // An override gets its own UFunction and attributes are not inherited, so an `@rpc_*` override would become a second,
+        // separately-routed RPC (or land on the implementation function of a reflected event).
+        if (Function.GetOverriddenDefinition())
+        {
+            AppendGlitch(FunctionDefinitionAst, EDiagnostic::ErrSemantic_AttributeNotAllowed, "`@rpc_*` attributes cannot be applied to an override; declare the RPC on the function's first definition.");
+        }
+
+        const CFunctionType* FunctionType = Function._Signature.GetFunctionType();
+        if (!FunctionType)
+        {
+            return;
+        }
+
+        if (!FunctionType->GetReturnType().GetNormalType().IsA<CVoidType>())
+        {
+            AppendGlitch(FunctionDefinitionAst, EDiagnostic::ErrSemantic_AttributeNotAllowed, "`@rpc_*` functions must return `void`.");
+        }
+
+        // `<suspends>` is allowed: callers see a `<suspends>` RPC as a plain synchronous call and the receiving side runs
+        // the body as a spawned task (CSemanticProgram::IsRpcCoroutine).
+        const SEffectSet Effects = FunctionType->GetEffects();
+        if (Effects[EEffect::decides])
+        {
+            AppendGlitch(FunctionDefinitionAst, EDiagnostic::ErrSemantic_AttributeNotAllowed, "`@rpc_*` functions cannot be `<decides>`.");
+        }
+    }
 
     //-------------------------------------------------------------------------------------------------
     // Process member definitions of a class/module/snippet
@@ -9245,6 +9382,20 @@ private:
                             "Only module functions may be marked <constructor>.");
                     }
                 }
+
+                int32_t RpcAttributeCount = 0;
+                for (const auto& RpcAttribute : _Program->_rpcAttributes)
+                {
+                    const CClass* RpcAttrClass = RpcAttribute.Get();
+                    if (RpcAttrClass && Function->HasAttributeClass(RpcAttrClass, *_Program))
+                    {
+                        ++RpcAttributeCount;
+                    }
+                }
+                if (RpcAttributeCount > 0)
+                {
+                    ValidateRpcFunction(*Function, *FunctionDefinitionAst, RpcAttributeCount);
+                }
             });
         }
 
@@ -13069,6 +13220,19 @@ private:
                 });
             }
 
+            // A `<suspends>` RPC is typed as a synchronous function at its call sites (AnalyzeInvocation) while its
+            // definition is a coroutine; no function value could carry both shapes, so it can only be called.
+            if (!bResultIsCalled && _Program->IsRpcCoroutine(*Function))
+            {
+                AppendGlitch(
+                    Identifier,
+                    EDiagnostic::ErrSemantic_AttributeNotAllowed,
+                    CUTF8String("A `<suspends>` RPC can only be called, not used as a value: call `%s` directly.", Function->AsNameCString()));
+                TSRef<CExprError> Error = TSRef<CExprError>::New();
+                Error->AppendChild(Move(FunctionIdentifier));
+                return ReplaceMapping(Identifier, Move(Error));
+            }
+
             // Only allow generic function identifiers to be used directly as the callee of a call.
             if (!bResultIsCalled && (bSuperQualified || bIsIntrinsic))
             {
@@ -15744,6 +15908,16 @@ private:
                 // also indicating an error occurred.
                 *_Program->GetDefaultUnknownType(),
                 EffectSets::FunctionDefault.With(EEffect::decides, bSquareBracketInvoke));
+        }
+        // A `<suspends>` RPC (BPVerse dialect, CSemanticProgram::IsRpcCoroutine) is called like a plain synchronous
+        // function: the call returns at once and the body runs as a spawned task on the receiving side. The callee and
+        // the invocation are typed with the synchronous variant of the function's type, so the call needs no `spawn`
+        // and no `suspends` context, and the backend emits an ordinary call (to the RPC's entry stub).
+        if (const CExprIdentifierFunction* CalleeFunction = AsNullable<CExprIdentifierFunction>(Invocation->GetCallee());
+            CalleeFunction && _Program->IsRpcCoroutine(CalleeFunction->_Function) && FunctionType->GetEffects()[EEffect::suspends])
+        {
+            FunctionType = &_Program->GetOrCreateSynchronousFunctionType(*FunctionType);
+            Invocation->GetCallee()->RefineResultType(FunctionType);
         }
         Invocation->SetResolvedCalleeType(FunctionType);
         Invocation->SetResultType(&FunctionType->GetReturnType());
@@ -19188,6 +19362,13 @@ private:
             {
                 AppendGlitch(*Expr, EDiagnostic::ErrSemantic_Unimplemented,
                     "Non-Coroutine argument. Currently, `spawn` expects a single coroutine call as an argument.");
+            }
+            else if (const CExprIdentifierFunction* SpawnedFunction = Expr ? AsNullable<CExprIdentifierFunction>(static_cast<const CExprInvocation*>(Expr)->GetCallee()) : nullptr;
+                SpawnedFunction && _Program->IsRpcCoroutine(SpawnedFunction->_Function))
+            {
+                // Typed synchronous at the call site (AnalyzeInvocation), so there is no task here to spawn.
+                AppendGlitch(*Expr, EDiagnostic::ErrSemantic_AttributeNotAllowed,
+                    CUTF8String("A `<suspends>` RPC cannot be spawned: calling `%s` already returns at once and runs its body as a task on the receiving side. Call it directly, without `spawn`.", SpawnedFunction->_Function.AsNameCString()));
             }
         }
         const CTypeBase* ExprResultType;

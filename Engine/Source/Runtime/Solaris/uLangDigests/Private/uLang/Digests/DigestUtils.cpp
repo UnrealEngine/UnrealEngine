@@ -600,7 +600,7 @@ SPackageRef CreateAmalgamatedDigestPackage(const CUTF8StringView& PackageName, c
     }
 
     // NOTE: (yiliang.siew) This amalgamated package is a public API and is an external package. We specify a dummy VNI directory.
-    Result._Desc = { ._Name = PackageName, ._DirPath = PackageDirectoryPath, ._FilePaths = {}, ._Settings = {VRI, EVerseScope::PublicAPI, EPackageRole::External, {}, {}, false, PackageDependencies, TOptional<CUTF8String>(DigestBaseFileName), false, false} };
+    Result._Desc = { ._Name = PackageName, ._DirPath = PackageDirectoryPath, ._FilePaths = {}, ._Settings = {VRI, EVerseScope::PublicAPI, EVerseDialect::Standard, EPackageRole::External, {}, {}, false, PackageDependencies, TOptional<CUTF8String>(DigestBaseFileName), false, false} };
     Result._ReadOnly = true;    // It's an amalgamated digest; don't let users edit it!
     Result._Build = false;      // This digest can't be built.
 

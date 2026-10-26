@@ -4,6 +4,7 @@
 #include "uLang/Semantics/SemanticProgram.h"
 #include "uLang/Diagnostics/Diagnostics.h"
 #include "uLang/CompilerPasses/ApiLayerInjections.h"
+#include "uLang/CompilerPasses/VerseDialect.h"
 
 namespace uLang { class CSemanticProgram; }
 
@@ -157,6 +158,9 @@ struct SBuildParams
 #else
     EWhichVM _TargetVM = EWhichVM::VerseVM;
 #endif
+
+    /// The Verse dialect every package in this build is compiled with
+    EVerseDialect _Dialect = EVerseDialect::Standard;
 
     /// If true, we'll run the build only up to semantic analysis
     bool _bSemanticAnalysisOnly : 1 = false;

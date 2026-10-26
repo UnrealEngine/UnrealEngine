@@ -191,6 +191,75 @@ AUTORTFM_DISABLE static void MaybeReportCaseInsensitiveOverrideGlitch(
 	}
 }
 
+/**
+ * The task-init and `Update` bytecode of the wrapper coroutines that `spawn` of a reflected latent function needed
+ * (FSolarisLatentSpawnWrapper): the same two bodies a Verse coroutine gets, with the `Update` body emitted from the
+ * UFunction's shape rather than an AST.
+ */
+AUTORTFM_DISABLE static void GenerateByteCodeForLatentSpawnWrappers(
+	const uLang::SBuildContext& BuildContext,
+	const uLang::TSRef<uLang::CSemanticProgram>& SemanticProgram,
+	FSolClassGenerator& ClassGenerator)
+{
+	const bool bGenerateAutoRTFMBytecode = BuildContext._Params._bGenerateAutoRTFMBytecode;
+	for (const FSolarisLatentSpawnWrapper* Wrapper : ClassGenerator.TakeLatentSpawnWrappersPendingCode())
+	{
+		UClass* TaskClass = CastChecked<UClass>(Wrapper->TaskClass.UEObject);
+		if (Wrapper->InitFunction->Script.IsEmpty())
+		{
+			FCodeGenerator InitCodeGenerator(
+				*Wrapper->Package,
+				Wrapper->InitFunction,
+				Wrapper->InitFunction,
+				nullptr,
+				nullptr,
+				nullptr,
+				SemanticProgram->InstantiateTaskType(Wrapper->ResultType),
+				uLang::EffectSets::Computes,
+				Wrapper->SemanticFunction,
+				SemanticProgram,
+				ClassGenerator,
+				BuildContext);
+
+			InitCodeGenerator.CodegenBeginVerseSTM();
+			InitCodeGenerator.EmitTaskInitFunction(TaskClass, /*bIsInstanceMethod*/ false);
+			InitCodeGenerator.CodegenEndVerseSTM();
+			if (bGenerateAutoRTFMBytecode)
+			{
+				InitCodeGenerator.CodegenBeginAutoRTFM();
+				InitCodeGenerator.EmitTaskInitFunction(TaskClass, /*bIsInstanceMethod*/ false);
+				InitCodeGenerator.CodegenEndAutoRTFM();
+			}
+		}
+		if (Wrapper->TaskClass.TaskUpdateFunction->Script.IsEmpty())
+		{
+			FCodeGenerator UpdateCodeGenerator(
+				*Wrapper->Package,
+				Wrapper->TaskClass.TaskUpdateFunction,
+				TaskClass,
+				nullptr,
+				nullptr,
+				nullptr,
+				Wrapper->ResultType,
+				Wrapper->SemanticFunction->_Signature.GetFunctionType()->GetEffects(),
+				Wrapper->SemanticFunction,
+				SemanticProgram,
+				ClassGenerator,
+				BuildContext);
+
+			UpdateCodeGenerator.CodegenBeginVerseSTM();
+			UpdateCodeGenerator.EmitLatentSpawnWrapperUpdate(*Wrapper);
+			UpdateCodeGenerator.CodegenEndVerseSTM();
+			if (bGenerateAutoRTFMBytecode)
+			{
+				UpdateCodeGenerator.CodegenBeginAutoRTFM();
+				UpdateCodeGenerator.EmitLatentSpawnWrapperUpdate(*Wrapper);
+				UpdateCodeGenerator.CodegenEndAutoRTFM();
+			}
+		}
+	}
+}
+
 AUTORTFM_DISABLE static void GenerateByteCodeForFunction(
 	const uLang::CFunction* Function,
 	const uLang::CScope* Scope,
@@ -270,6 +339,48 @@ AUTORTFM_DISABLE static void GenerateByteCodeForFunction(
 				TaskInitCodeGenerator.EmitTaskInitFunction(TaskClass, bIsInstanceMethod);
 				bIsCodeGeneratorOk &= TaskInitCodeGenerator.CodegenEndAutoRTFM();
 			}
+		}
+	}
+
+	// A function reached through an entry stub (FSolarisFunctionBindingData::EEntryStubKind) also has that stub: for a Verse override
+	// of a reflected UFunction, the override UFunction with the reflected name and shape the engine's name-based dispatch lands on,
+	// which calls the Verse function or spawns the task of a `<suspends>` one; for a `<suspends>` RPC, the plain function under the
+	// method's name that callers and the engine's RPC routing go through, which spawns the task.
+	if (UFunction* EntryStub = BindingData->EntryStubFunction; EntryStub && EntryStub->Script.IsEmpty())
+	{
+		FCodeGenerator StubCodeGenerator(
+			Package,
+			EntryStub,
+			EntryStub,
+			nullptr,
+			nullptr,
+			nullptr,
+			&SemanticProgram->_voidType,
+			uLang::EffectSets::Computes,
+			Function,
+			SemanticProgram,
+			ClassGenerator,
+			BuildContext);
+		auto EmitEntryStub = [&StubCodeGenerator, BindingData]()
+		{
+			if (BindingData->EntryStubKind == FSolarisFunctionBindingData::EEntryStubKind::RpcCoroutine)
+			{
+				StubCodeGenerator.EmitRpcEntryStub(BindingData->GetUEFunctionChecked());
+			}
+			else
+			{
+				StubCodeGenerator.EmitReflectedOverride(BindingData->GetUEFunctionChecked());
+			}
+		};
+
+		StubCodeGenerator.CodegenBeginVerseSTM();
+		EmitEntryStub();
+		bIsCodeGeneratorOk &= StubCodeGenerator.CodegenEndVerseSTM();
+		if (bGenerateAutoRTFMBytecode)
+		{
+			StubCodeGenerator.CodegenBeginAutoRTFM();
+			EmitEntryStub();
+			bIsCodeGeneratorOk &= StubCodeGenerator.CodegenEndAutoRTFM();
 		}
 	}
 
@@ -759,7 +870,10 @@ void FSolarisBlueprintAssembler::TranslateExpressions_GenerateCode(const uLang::
 				}
 			}
 
-			// Step 1c - Generate digest for this package
+			// Step 1c - Generate byte code for the latent spawn wrappers the functions above needed (created on demand).
+			GenerateByteCodeForLatentSpawnWrappers(BuildContext, SemanticResult, ClassGenerator);
+
+			// Step 1d - Generate digest for this package
 			if (BuildContext._Params._bGenerateDigests && TargetRuntime)
 			{
 				for (const uLang::CAstPackage* Package : CompilationUnit->Packages())

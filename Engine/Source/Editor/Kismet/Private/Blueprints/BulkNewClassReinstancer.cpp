@@ -5,7 +5,10 @@
 #include "HAL/IConsoleManager.h"
 #include "Kismet2/KismetReinstanceUtilities.h"
 #include "Serialization/ArchiveReplaceObjectRef.h"
+#include "UObject/LinkerLoad.h"
 #include "UObject/Package.h"
+#include "UObject/UObjectHash.h"
+#include "UObject/UnrealType.h"
 #include "JsonObjectGraph/Stringify.h"
 #include "Logging/StructuredLog.h"
 
@@ -26,6 +29,53 @@ FBulkNewClassReinstancer::FBulkNewClassReinstancer(TArray<UClass*>& InOutClasses
 
 FBulkNewClassReinstancer::~FBulkNewClassReinstancer()
 {
+}
+
+UClass* FBulkNewClassReinstancer::MoveObjectsToOldLayoutClass(UClass* Class, UClass* OldSuper)
+{
+	const FName Name = MakeUniqueObjectName(GetTransientPackage(), UClass::StaticClass(), *FString::Printf(TEXT("REINST_%s"), *Class->GetName()));
+	UClass* OldLayout = NewObject<UClass>(GetTransientPackage(), Name, RF_Transient);
+	OldLayout->ClassFlags |= CLASS_NewerVersionExists;
+	OldLayout->SetSuperStruct(OldSuper);
+	FField** Tail = &OldLayout->ChildProperties;
+	for (const FField* Field = Class->ChildProperties; Field; Field = Field->Next)
+	{
+		*Tail = FField::Duplicate(Field, OldLayout);
+		Tail = &(*Tail)->Next;
+	}
+	OldLayout->Bind();
+	OldLayout->StaticLink(/*bRelinkExistingProperties*/ true);
+	OldLayout->AssembleReferenceTokenStream(/*bForce*/ true);
+
+	// The copy is only usable if it laid out exactly as Class did.
+	bool bSameLayout = OldLayout->GetPropertiesSize() == Class->GetPropertiesSize();
+	TFieldIterator<FProperty> Old(OldLayout, EFieldIteratorFlags::ExcludeSuper);
+	TFieldIterator<FProperty> New(Class, EFieldIteratorFlags::ExcludeSuper);
+	for (; bSameLayout && Old && New; ++Old, ++New)
+	{
+		bSameLayout = Old->GetOffset_ForInternal() == New->GetOffset_ForInternal() && Old->GetSize() == New->GetSize();
+	}
+	if (!bSameLayout || Old || New)
+	{
+		return nullptr;
+	}
+
+	if (UObject* OldCDO = Class->GetDefaultObject(false))
+	{
+		Class->SetDefaultObject(nullptr);
+		FLinkerLoad::InvalidateExport(OldCDO);
+		OldCDO->Rename(nullptr, GetTransientPackage(), REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional | REN_AllowPackageLinkerMismatch);
+		OldCDO->SetFlags(RF_Transient);
+		OldLayout->SetDefaultObject(OldCDO);
+		OldCDO->SetClass(OldLayout);
+	}
+	TArray<UObject*> Instances;
+	GetObjectsOfClass(Class, Instances, /*bIncludeDerivedClasses*/ false);
+	for (UObject* Instance : Instances)
+	{
+		Instance->SetClass(OldLayout);
+	}
+	return OldLayout;
 }
 
 void FBulkNewClassReinstancer::DoReinstance(const TMap<UClass*, UClass*>& OldClassToNewClass)

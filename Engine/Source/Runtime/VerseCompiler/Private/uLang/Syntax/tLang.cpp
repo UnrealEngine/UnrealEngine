@@ -2599,6 +2599,7 @@ namespace Verse
             DestNode->_VniDestDir = _VniDestDir;
             DestNode->_Role = _Role;
             DestNode->_VerseScope = _VerseScope;
+            DestNode->_Dialect = _Dialect;
             DestNode->_VerseVersion = _VerseVersion;
             DestNode->_UploadedAtFNVersion = _UploadedAtFNVersion;
             DestNode->_bTreatModulesAsImplicit = _bTreatModulesAsImplicit;

@@ -14,6 +14,7 @@
 #include "uLang/Semantics/SemanticTypes.h"
 #include "uLang/Semantics/Signature.h"
 #include "uLang/SourceProject/PackageRole.h"
+#include "uLang/CompilerPasses/VerseDialect.h"
 #include "uLang/Syntax/VstNode.h"
 
 #define UE_API VERSECOMPILER_API
@@ -3633,6 +3634,7 @@ public:
     TArray<const CAstPackage*> _UsedDependencies; // Dependencies actually used
 
     EVerseScope _VerseScope; // Origin/visibility of Verse code in this package
+    EVerseDialect _Dialect; // The Verse dialect this package is compiled with
     EPackageRole _Role; // The role this package plays
     uint32_t _EffectiveVerseVersion; // The effective language version the package targets.
 
@@ -3677,6 +3679,7 @@ public:
     CAstPackage(const CUTF8String& Name,
                 const CUTF8String& VersePath,
                 const EVerseScope VerseScope,
+                const EVerseDialect Dialect,
                 const EPackageRole Role,
                 const uint32_t EffectiveVerseVersion,
                 const uint32_t UploadedAtFNVersion,
@@ -3690,6 +3693,7 @@ public:
         : _Name(Name)
         , _VersePath(VersePath)
         , _VerseScope(VerseScope)
+        , _Dialect(Dialect)
         , _Role(Role)
         , _EffectiveVerseVersion(EffectiveVerseVersion)
         , _UploadedAtFNVersion(UploadedAtFNVersion)

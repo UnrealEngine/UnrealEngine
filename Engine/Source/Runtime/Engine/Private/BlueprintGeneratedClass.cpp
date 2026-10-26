@@ -1735,8 +1735,14 @@ bool UBlueprintGeneratedClass::GetGeneratedClassesHierarchy(const UClass* InClas
 bool UBlueprintGeneratedClass::ForEachGeneratedClassInHierarchy(const UClass* InClass, TFunctionRef<bool(const UBlueprintGeneratedClass*)> InFunc)
 {
 	bool bNoErrors = true;
-	while (const UBlueprintGeneratedClass* BPGClass = Cast<const UBlueprintGeneratedClass>(InClass))
+	for (; InClass && !InClass->HasAnyClassFlags(CLASS_Native); InClass = InClass->GetSuperClass())
 	{
+		// A class that is neither native nor Blueprint-generated (a Verse class) can sit between Blueprint classes.
+		const UBlueprintGeneratedClass* BPGClass = Cast<const UBlueprintGeneratedClass>(InClass);
+		if (!BPGClass)
+		{
+			continue;
+		}
 		if (!InFunc(BPGClass))
 		{
 			return bNoErrors;
@@ -1750,7 +1756,6 @@ bool UBlueprintGeneratedClass::ForEachGeneratedClassInHierarchy(const UClass* In
 			bNoErrors &= (NULL != BP) && (BP->Status != BS_Error);
 		}
 #endif
-		InClass = BPGClass->GetSuperClass();
 	}
 	return bNoErrors;
 }
@@ -2579,63 +2584,60 @@ void UBlueprintGeneratedClass::AddReferencedObjectsInUbergraphFrame(UObject* InT
 {
 	checkSlow(InThis);
 	checkSlow(InThis->GetClass());
-	checkSlow(InThis->GetClass() == Cast<UBlueprintGeneratedClass>(InThis->GetClass()));
+	checkSlow(!InThis->GetClass()->HasAllClassFlags(CLASS_Native));
 
-	UBlueprintGeneratedClass* BPGC = static_cast<UBlueprintGeneratedClass*>(InThis->GetClass());
-	UClass* SuperClass = BPGC->GetSuperClass();
-	
-	while (true)
+	// A non-Blueprint class below a Blueprint class (a Verse class deriving from one) inherits this collector through
+	// UClass::Bind and owns no frame of its own, so the walk starts at the instance's class and collects the frame of
+	// every Blueprint class on the way to the native root.
+	UClass* Class = InThis->GetClass();
+	while (!Class->HasAllClassFlags(CLASS_Native))
 	{
-		UFunction* UberGraphFunction = BPGC->UberGraphFunction;
-		if (BPGC->UberGraphFramePointerProperty)
+		if (UBlueprintGeneratedClass* BPGC = Cast<UBlueprintGeneratedClass>(Class))
 		{
-			FPointerToUberGraphFrame* PointerToUberGraphFrame = BPGC->UberGraphFramePointerProperty->ContainerPtrToValuePtr<FPointerToUberGraphFrame>(InThis);
-			checkSlow(PointerToUberGraphFrame)
+			UFunction* UberGraphFunction = BPGC->UberGraphFunction;
+			if (BPGC->UberGraphFramePointerProperty)
+			{
+				FPointerToUberGraphFrame* PointerToUberGraphFrame = BPGC->UberGraphFramePointerProperty->ContainerPtrToValuePtr<FPointerToUberGraphFrame>(InThis);
+				checkSlow(PointerToUberGraphFrame)
 
 				
-			FPersistentFrameCollector ProxyCollector(Collector, PointerToUberGraphFrame->RawPointer, InThis);
-			if (uint8* Instance = PointerToUberGraphFrame->RawPointer)
-			{
+				FPersistentFrameCollector ProxyCollector(Collector, PointerToUberGraphFrame->RawPointer, InThis);
+				if (uint8* Instance = PointerToUberGraphFrame->RawPointer)
+				{
 #if VALIDATE_UBER_GRAPH_PERSISTENT_FRAME
-				ensureMsgf(
-					PointerToUberGraphFrame->UberGraphFunctionKey == BPGC->UberGraphFunctionKey,
-					TEXT("Detected key mismatch in uber graph frame for instance %s of type %s, iteration will be unsafe"),
-					*InThis->GetPathName(),
-					*BPGC->GetPathName()
-				);
+					ensureMsgf(
+						PointerToUberGraphFrame->UberGraphFunctionKey == BPGC->UberGraphFunctionKey,
+						TEXT("Detected key mismatch in uber graph frame for instance %s of type %s, iteration will be unsafe"),
+						*InThis->GetPathName(),
+						*BPGC->GetPathName()
+					);
 #endif//VALIDATE_UBER_GRAPH_PERSISTENT_FRAME
 
 #if WITH_ADDITIONAL_CRASH_CONTEXTS
-				BPGCBreadcrumbsParams Params =
-				{
-					*InThis,
-					*BPGC,
-					FPlatformTLS::GetCurrentThreadId()
-				};
+					BPGCBreadcrumbsParams Params =
+					{
+						*InThis,
+						*BPGC,
+						FPlatformTLS::GetCurrentThreadId()
+					};
 
-				UE_ADD_CRASH_CONTEXT_SCOPE([&](FCrashContextExtendedWriter& Writer) { WriteBPGCBreadcrumbs(Writer, Params); });
+					UE_ADD_CRASH_CONTEXT_SCOPE([&](FCrashContextExtendedWriter& Writer) { WriteBPGCBreadcrumbs(Writer, Params); });
 #endif // WITH_ADDITIONAL_CRASH_CONTEXTS
 				
-				// All encountered references should be treated as non-native by GC
-				Collector.SetIsProcessingNativeReferences(false);
-				//Collector.AddPersistentFrameReferences(*UberGraphFunction, Instance, InThis);
-				ProxyCollector.AddPropertyReferences(UberGraphFunction, Instance, UberGraphFunction);
-				Collector.SetIsProcessingNativeReferences(true);
-
+					// All encountered references should be treated as non-native by GC
+					Collector.SetIsProcessingNativeReferences(false);
+					//Collector.AddPersistentFrameReferences(*UberGraphFunction, Instance, InThis);
+					ProxyCollector.AddPropertyReferences(UberGraphFunction, Instance, UberGraphFunction);
+					Collector.SetIsProcessingNativeReferences(true);
+				}
 			}
 		}
 
-		if (SuperClass->HasAllClassFlags(CLASS_Native))
-		{
-			checkSlow(Cast<UBlueprintGeneratedClass>(SuperClass) == nullptr);
-			SuperClass->CallAddReferencedObjects(InThis, Collector);
-			break;
-		}
-
-		checkSlow(SuperClass == Cast<UBlueprintGeneratedClass>(SuperClass));
-		BPGC = static_cast<UBlueprintGeneratedClass*>(SuperClass);
-		SuperClass = SuperClass->GetSuperClass();
+		Class = Class->GetSuperClass();
+		checkSlow(Class);
 	}
+
+	Class->CallAddReferencedObjects(InThis, Collector);
 }
 
 FName UBlueprintGeneratedClass::GetUberGraphFrameName()

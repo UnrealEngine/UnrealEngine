@@ -185,7 +185,8 @@ CUTF8String CFunction::GetQualifier() const
 
 bool CFunction::HasImplementation() const
 {
-    return GetBodyIr() || IsNative();
+    // A native function has an implementation whether or not it has a syntax tree (see IDefinitionProvider).
+    return IsNative() || (GetIrNode() && GetBodyIr());
 }
 
 bool CFunction::IsNative() const

@@ -3,6 +3,7 @@
 // Must include its own header first
 #include "SolarisUtilLibrary.h"
 #include "VerseContentScope.h"
+#include "VerseFallbackContentScope.h"
 #include "VerseVM/VVMExecutionContext.h"
 #include "VerseStm.h"
 #include "UObject/UObjectGlobals.h"
@@ -18,9 +19,11 @@
 #include "VerseVM/VVMVerseClass.h"
 #include "VerseClassVarProxy.h"
 #include "UObject/PropertyOptional.h"
+#include "UObject/ScriptInterface.h"
 #include "PropertyReference.h"
 #include "VerseFunctionReport.h"
 #include "VerseValue.h"
+#include "VerseString.h"
 #include "VerseVM/VBPVMDynamicProperty.h"
 #include "VerseRuntimeType.h"
 #include "UObject/Script.h"
@@ -207,6 +210,17 @@ DEFINE_FUNCTION(USolarisUtilLibrary::execAddressof)
 	P_FINISH;
 	FReferencePropertyHelper ResultHelper;
 	ResultHelper.Set(RESULT_PARAM, Stack.MostRecentProperty, Stack.MostRecentPropertyAddress);
+}
+
+DEFINE_FUNCTION(USolarisUtilLibrary::execResetStruct)
+{
+	Stack.MostRecentPropertyAddress = nullptr;
+	Stack.MostRecentProperty = nullptr;
+	Stack.StepCompiledIn<FStructProperty>(nullptr);
+	P_FINISH;
+	const UScriptStruct* Struct = CastFieldChecked<FStructProperty>(Stack.MostRecentProperty)->Struct;
+	Struct->DestroyStruct(Stack.MostRecentPropertyAddress);
+	Struct->InitializeStruct(Stack.MostRecentPropertyAddress);
 }
 
 DEFINE_FUNCTION(USolarisUtilLibrary::execDereference)
@@ -875,6 +889,333 @@ DEFINE_FUNCTION(USolarisUtilLibrary::execWriteClassVar)
 	}
 }
 
+const FSolarisReflectedTypeConversions& FSolarisReflectedTypeConversions::Get()
+{
+	static const FSolarisReflectedTypeConversions Instance;
+	return Instance;
+}
+
+FSolarisReflectedTypeConversions::FSolarisReflectedTypeConversions()
+{
+	struct FTypeRefinements
+	{
+		// A byte that carries an enum (TEnumAsByte) is an enum value, stored the way Verse stores one: no conversion.
+		static bool IsPlainByte(const FProperty* Property)
+		{
+			return CastFieldChecked<FByteProperty>(Property)->Enum == nullptr;
+		}
+
+		static bool EnumHasInt32Storage(const FProperty* Property)
+		{
+			return CastFieldChecked<FEnumProperty>(Property)->GetUnderlyingProperty()->IsA<FIntProperty>();
+		}
+
+		static bool EnumHasInt64Storage(const FProperty* Property)
+		{
+			return CastFieldChecked<FEnumProperty>(Property)->GetUnderlyingProperty()->IsA<FInt64Property>();
+		}
+
+		static bool CanRepresentArray(const FProperty* Property)
+		{
+			const FSolarisReflectedTypeConversions& Conversions = FSolarisReflectedTypeConversions::Get();
+			return Conversions.FindEntry(CastFieldChecked<FArrayProperty>(Property)->Inner) != nullptr;
+		}
+
+		static bool CanRepresentMap(const FProperty* Property)
+		{
+			const FSolarisReflectedTypeConversions& Conversions = FSolarisReflectedTypeConversions::Get();
+			const FMapProperty* MapProperty = CastFieldChecked<FMapProperty>(Property);
+			return Conversions.FindEntry(MapProperty->KeyProp) != nullptr || Conversions.FindEntry(MapProperty->ValueProp) != nullptr;
+		}
+
+		// An option over an object converts even though the object does not: Verse's object property is non-nullable, so
+		// its option uses the intrusive unset state (one pointer), while TOptional<TObjectPtr<T>> carries a flag. Soft, weak
+		// and lazy references are FObjectPropertyBase too but have no intrusive state, so they lay out the same both ways.
+		// A bare nullable object or interface, which Verse also sees as an option, is not an FOptionalProperty on the UE side
+		// and has no row: its Verse option is the same pointer and crosses in place (ConvertValue unwraps it in a container).
+		static bool CanRepresentOptional(const FProperty* Property)
+		{
+			const FSolarisReflectedTypeConversions& Conversions = FSolarisReflectedTypeConversions::Get();
+			const FProperty* Value = CastFieldChecked<FOptionalProperty>(Property)->GetValueProperty();
+			return Value->IsA<FObjectProperty>() || Conversions.FindEntry(Value) != nullptr;
+		}
+	};
+
+#pragma push_macro("MAKE_FUNCTION")
+#pragma push_macro("MAKE_CONTAINER")
+#define MAKE_FUNCTION(Name) FConversionFunc{ USolarisUtilLibrary::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(USolarisUtilLibrary, Name)), &Apply<&USolarisUtilLibrary::Name> }
+#define MAKE_CONTAINER(Name) FConversionFunc{ nullptr, &Name }
+
+	Entries =
+	{
+		// UE property class                refinement                                 UE to Verse                                 Verse to UE
+		{ FStrProperty::StaticClass(),      nullptr,                                   MAKE_FUNCTION(ConvertFStringToVerseString), MAKE_FUNCTION(ConvertVerseStringToFString) },
+		{ FIntProperty::StaticClass(),      nullptr,                                   MAKE_FUNCTION(ConvertI32ToI64),             MAKE_FUNCTION(ConvertI64ToI32)             },
+		{ FInt8Property::StaticClass(),     nullptr,                                   MAKE_FUNCTION(ConvertI8ToI64),              MAKE_FUNCTION(ConvertI64ToI8)              },
+		{ FByteProperty::StaticClass(),     FTypeRefinements::IsPlainByte,             MAKE_FUNCTION(ConvertByteToI64),            MAKE_FUNCTION(ConvertI64ToByte)            },
+		{ FFloatProperty::StaticClass(),    nullptr,                                   MAKE_FUNCTION(ConvertF32ToF64),             MAKE_FUNCTION(ConvertF64ToF32)             },
+		{ FEnumProperty::StaticClass(),     FTypeRefinements::EnumHasInt32Storage,     MAKE_FUNCTION(ConvertI32ToByte),            MAKE_FUNCTION(ConvertByteToI32)            },
+		{ FEnumProperty::StaticClass(),     FTypeRefinements::EnumHasInt64Storage,     MAKE_FUNCTION(ConvertI64ToByte),            MAKE_FUNCTION(ConvertByteToI64)            },
+		{ FArrayProperty::StaticClass(),    FTypeRefinements::CanRepresentArray,       MAKE_CONTAINER(ConvertArray),               MAKE_CONTAINER(ConvertArray)               },
+		{ FMapProperty::StaticClass(),      FTypeRefinements::CanRepresentMap,         MAKE_CONTAINER(ConvertMap),                 MAKE_CONTAINER(ConvertMap)                 },
+		{ FOptionalProperty::StaticClass(), FTypeRefinements::CanRepresentOptional,    MAKE_CONTAINER(ConvertOptional),            MAKE_CONTAINER(ConvertOptional)            },
+		{ FSetProperty::StaticClass(),      nullptr,                                   MAKE_CONTAINER(ConvertSet),                 MAKE_CONTAINER(ConvertSet)                 },
+		{ FInterfaceProperty::StaticClass(), nullptr,                                  MAKE_CONTAINER(ConvertInterfaceToObject),   MAKE_CONTAINER(ConvertObjectToInterface)   },
+	};
+#pragma pop_macro("MAKE_CONTAINER")
+#pragma pop_macro("MAKE_FUNCTION")
+}
+
+const FSolarisReflectedTypeConversions::FEntry* FSolarisReflectedTypeConversions::FindEntry(const FProperty* Property) const
+{
+	const FFieldClass* Class = Property->GetClass();
+
+	for (const FEntry& Entry : Entries)
+	{
+		if (Entry.Class == Class && (Entry.Applies == nullptr || Entry.Applies(Property)))
+		{
+			return &Entry;
+		}
+	}
+
+	return nullptr;
+}
+
+const FSolarisReflectedTypeConversions::FConversionFunc* FSolarisReflectedTypeConversions::FindConversionToVerse(const FProperty* Property) const
+{
+	const FEntry* Entry = FindEntry(Property);
+	return Entry ? &Entry->ToVerse : nullptr;
+}
+
+const FSolarisReflectedTypeConversions::FConversionFunc* FSolarisReflectedTypeConversions::FindConversionFromVerse(const FProperty* Property) const
+{
+	const FEntry* Entry = FindEntry(Property);
+	return Entry ? &Entry->FromVerse : nullptr;
+}
+
+/**
+ * Whether Struct is the storage type of the value Value is (VerseScriptReflection.cpp, storage types): a native struct of
+ * one property, at offset zero and the struct's whole size, of the value's property class. `name` beside an FName, `text`
+ * beside an FText, a soft reference beside a soft pointer; the struct is laid out as the value, so its copy is the value's.
+ */
+static bool IsStorageOf(const FStructProperty* Struct, const FProperty* Value)
+{
+	const FProperty* Storage = Struct->Struct ? CastField<FProperty>(Struct->Struct->ChildProperties) : nullptr;
+	return Storage && Storage->Next == nullptr && Storage->GetOffset_ForInternal() == 0 && Storage->GetSize() == Struct->GetSize()
+		&& Storage->GetClass() == Value->GetClass() && Struct->Struct->GetCppStructOps() != nullptr;
+}
+
+/** The side of a crossing that is the storage type of the other side, if either is; null otherwise. */
+static const FStructProperty* FindStorageStruct(const FProperty* Destination, const FProperty* Source)
+{
+	if (const FStructProperty* Struct = CastField<FStructProperty>(Destination); Struct && IsStorageOf(Struct, Source))
+	{
+		return Struct;
+	}
+	if (const FStructProperty* Struct = CastField<FStructProperty>(Source); Struct && IsStorageOf(Struct, Destination))
+	{
+		return Struct;
+	}
+	return nullptr;
+}
+
+void FSolarisReflectedTypeConversions::ConvertValue(const FProperty* Destination, void* DestinationAddress, const FProperty* Source, const void* SourceAddress)
+{
+	const FSolarisReflectedTypeConversions& Conversions = Get();
+
+	// A nullable UE object reference is a Verse option (VerseScriptReflection.cpp, IsNullableReference), and the Verse
+	// option of an object is one pointer, null when unset: the object property under it is non-nullable, so the option
+	// uses the intrusive unset state, which lives at the option's own address. Beside a UE object or interface, then, the
+	// option is its value: the pointer is copied, or made from the interface, and a null lands as unset. Only when both
+	// sides are options (TOptional<TObjectPtr<T>> beside `?t`) do the two layouts differ and ConvertOptional apply.
+	auto UnwrapIntrusiveOption = [](const FProperty*& Property, const FProperty* Other)
+	{
+		const FOptionalProperty* Option = CastField<FOptionalProperty>(Property);
+		if (Option && Option->GetValueProperty()->IsA<FObjectPropertyBase>() && Option->GetValueProperty()->HasIntrusiveUnsetOptionalState() && !Other->IsA<FOptionalProperty>())
+		{
+			Property = Option->GetValueProperty();
+		}
+	};
+	UnwrapIntrusiveOption(Destination, Source);
+	UnwrapIntrusiveOption(Source, Destination);
+
+	// Find a conversion one way or the other
+	const FConversionFunc* Conversion = Conversions.FindConversionToVerse(Source);
+	if (!Conversion)
+	{
+		Conversion = Conversions.FindConversionFromVerse(Destination);
+	}
+
+	if (Conversion == nullptr)
+	{
+		// If they're the same type, just copy directly. This shouldn't really happen in practice
+		if (Destination->SameType(Source))
+		{
+			Destination->CopyCompleteValue(DestinationAddress, SourceAddress);
+		}
+		else if (const FStructProperty* Storage = FindStorageStruct(Destination, Source))
+		{
+			Storage->CopyCompleteValue(DestinationAddress, SourceAddress);
+		}
+		else
+		{
+			// The Verse object property is non-nullable and may name the class through a different UClass object, so the
+			// two sides are not the same type to FProperty; the value is one pointer either way.
+			const FObjectPropertyBase* DestinationObject = CastField<FObjectPropertyBase>(Destination);
+			const FObjectPropertyBase* SourceObject = CastField<FObjectPropertyBase>(Source);
+			if (ensureMsgf(DestinationObject && SourceObject, TEXT("No conversion from %s to %s."), *Source->GetClass()->GetName(), *Destination->GetClass()->GetName()))
+			{
+				DestinationObject->SetObjectPropertyValue(DestinationAddress, SourceObject->GetObjectPropertyValue(SourceAddress));
+			}
+		}
+
+		return;
+	}
+
+	Conversion->Invoke(Destination, DestinationAddress, Source, SourceAddress);
+}
+
+void FSolarisReflectedTypeConversions::ConvertInterfaceToObject(const FProperty*, void* DestinationAddress, const FProperty*, const void* SourceAddress)
+{
+	*static_cast<UObject**>(DestinationAddress) = static_cast<const FScriptInterface*>(SourceAddress)->GetObject();
+}
+
+void FSolarisReflectedTypeConversions::ConvertObjectToInterface(const FProperty* Destination, void* DestinationAddress, const FProperty*, const void* SourceAddress)
+{
+	// As execObjectToInterface: an object that does not implement the interface becomes a null interface.
+	UClass* InterfaceClass = CastFieldChecked<FInterfaceProperty>(Destination)->InterfaceClass;
+	UObject* Object = *static_cast<UObject* const*>(SourceAddress);
+	FScriptInterface& Interface = *static_cast<FScriptInterface*>(DestinationAddress);
+	if (Object && Object->GetClass()->ImplementsInterface(InterfaceClass))
+	{
+		Interface.SetObject(Object);
+		Interface.SetInterface(Object->GetInterfaceAddress(InterfaceClass));
+	}
+	else
+	{
+		Interface.SetObject(nullptr);
+	}
+}
+
+void FSolarisReflectedTypeConversions::ConvertArray(const FProperty* Destination, void* DestinationAddress, const FProperty* Source, const void* SourceAddress)
+{
+	const FArrayProperty* DestinationArray = CastFieldChecked<FArrayProperty>(Destination);
+	const FArrayProperty* SourceArray = CastFieldChecked<FArrayProperty>(Source);
+	FScriptArrayHelper DestinationElements(DestinationArray, DestinationAddress);
+	FScriptArrayHelper SourceElements(SourceArray, SourceAddress);
+	DestinationElements.Resize(SourceElements.Num());
+	for (int32 Index = 0; Index < SourceElements.Num(); ++Index)
+	{
+		ConvertValue(DestinationArray->Inner, DestinationElements.GetRawPtr(Index), SourceArray->Inner, SourceElements.GetRawPtr(Index));
+	}
+}
+
+void FSolarisReflectedTypeConversions::ConvertMap(const FProperty* Destination, void* DestinationAddress, const FProperty* Source, const void* SourceAddress)
+{
+	const FMapProperty* DestinationMap = CastFieldChecked<FMapProperty>(Destination);
+	const FMapProperty* SourceMap = CastFieldChecked<FMapProperty>(Source);
+	FScriptMapHelper DestinationPairs(DestinationMap, DestinationAddress);
+	FScriptMapHelper SourcePairs(SourceMap, SourceAddress);
+	DestinationPairs.EmptyValues(SourcePairs.Num());
+	FDefaultConstructedPropertyElement Key(DestinationMap->KeyProp);
+	FDefaultConstructedPropertyElement Value(DestinationMap->ValueProp);
+	for (int32 Index = 0; Index < SourcePairs.GetMaxIndex(); ++Index)
+	{
+		if (SourcePairs.IsValidIndex(Index))
+		{
+			ConvertValue(DestinationMap->KeyProp, Key.GetObjAddress(), SourceMap->KeyProp, SourcePairs.GetKeyPtr(Index));
+			ConvertValue(DestinationMap->ValueProp, Value.GetObjAddress(), SourceMap->ValueProp, SourcePairs.GetValuePtr(Index));
+			DestinationPairs.AddPair(Key.GetObjAddress(), Value.GetObjAddress());
+		}
+	}
+}
+
+void FSolarisReflectedTypeConversions::ConvertOptional(const FProperty* Destination, void* DestinationAddress, const FProperty* Source, const void* SourceAddress)
+{
+	// The option's unset state is intrusive on the Verse side of an object and a flag on the UE side, which is why the
+	// two layouts of such an option differ at all; IsSet and MarkSet read and write either.
+	const FOptionalProperty* DestinationOption = CastFieldChecked<FOptionalProperty>(Destination);
+	const FOptionalProperty* SourceOption = CastFieldChecked<FOptionalProperty>(Source);
+	if (SourceOption->IsSet(SourceAddress))
+	{
+		void* DestinationValue = DestinationOption->MarkSetAndGetInitializedValuePointerToReplace(DestinationAddress);
+		ConvertValue(DestinationOption->GetValueProperty(), DestinationValue, SourceOption->GetValueProperty(), SourceOption->GetValuePointerForRead(SourceAddress));
+	}
+	else
+	{
+		DestinationOption->MarkUnset(DestinationAddress);
+	}
+}
+
+void FSolarisReflectedTypeConversions::ConvertSet(const FProperty* Destination, void* DestinationAddress, const FProperty* Source, const void* SourceAddress)
+{
+	// The Verse side of a set is a map of its elements to the empty tuple, whose value is never read.
+	if (const FSetProperty* SourceSet = CastField<FSetProperty>(Source))
+	{
+		const FMapProperty* DestinationMap = CastFieldChecked<FMapProperty>(Destination);
+		FScriptMapHelper DestinationPairs(DestinationMap, DestinationAddress);
+		FScriptSetHelper SourceElements(SourceSet, SourceAddress);
+		DestinationPairs.EmptyValues(SourceElements.Num());
+		FDefaultConstructedPropertyElement Key(DestinationMap->KeyProp);
+		FDefaultConstructedPropertyElement Value(DestinationMap->ValueProp);
+		for (int32 Index = 0; Index < SourceElements.GetMaxIndex(); ++Index)
+		{
+			if (SourceElements.IsValidIndex(Index))
+			{
+				ConvertValue(DestinationMap->KeyProp, Key.GetObjAddress(), SourceSet->ElementProp, SourceElements.GetElementPtr(Index));
+				DestinationPairs.AddPair(Key.GetObjAddress(), Value.GetObjAddress());
+			}
+		}
+		return;
+	}
+
+	const FSetProperty* DestinationSet = CastFieldChecked<FSetProperty>(Destination);
+	const FMapProperty* SourceMap = CastFieldChecked<FMapProperty>(Source);
+	FScriptSetHelper DestinationElements(DestinationSet, DestinationAddress);
+	FScriptMapHelper SourcePairs(SourceMap, SourceAddress);
+	DestinationElements.EmptyElements(SourcePairs.Num());
+	FDefaultConstructedPropertyElement Element(DestinationSet->ElementProp);
+	for (int32 Index = 0; Index < SourcePairs.GetMaxIndex(); ++Index)
+	{
+		if (SourcePairs.IsValidIndex(Index))
+		{
+			ConvertValue(DestinationSet->ElementProp, Element.GetObjAddress(), SourceMap->KeyProp, SourcePairs.GetKeyPtr(Index));
+			DestinationElements.AddElement(Element.GetObjAddress());
+		}
+	}
+}
+
+DEFINE_FUNCTION(USolarisUtilLibrary::execConvertReflectedContainer)
+{
+	P_GET_OBJECT(FProperty, SourceProperty); // This is really an FProperty
+
+	Stack.MostRecentProperty = nullptr;
+	Stack.MostRecentPropertyAddress = nullptr;
+	Stack.MostRecentPropertyContainer = nullptr;
+	Stack.StepCompiledIn<FProperty>(nullptr);
+	FProperty* DestinationProperty = Stack.MostRecentProperty;
+	uint8* Destination = RESULT_PARAM ? static_cast<uint8*>(RESULT_PARAM) : Stack.MostRecentPropertyAddress;
+
+	// The source is evaluated into a value of its own type, so a literal or call result serves as well as a local.
+	void* SourceValue = FMemory_Alloca_Aligned(SourceProperty->GetSize(), SourceProperty->GetMinAlignment());
+	SourceProperty->InitializeValue(SourceValue);
+	Stack.MostRecentPropertyAddress = nullptr;
+	Stack.MostRecentPropertyContainer = nullptr;
+	Stack.StepCompiledIn<FProperty>(SourceValue);
+	P_FINISH;
+
+	P_NATIVE_BEGIN;
+	if (ensureMsgf(DestinationProperty && Destination, TEXT("ConvertReflectedContainer needs a destination local.")))
+	{
+		FSolarisReflectedTypeConversions::ConvertValue(DestinationProperty, Destination, SourceProperty, SourceValue);
+	}
+	Stack.MostRecentProperty = DestinationProperty;
+	Stack.MostRecentPropertyAddress = Destination;
+	Stack.MostRecentPropertyContainer = nullptr;
+	P_NATIVE_END;
+	SourceProperty->DestroyValue(SourceValue);
+}
+
 DEFINE_FUNCTION(USolarisUtilLibrary::execCallFunction)
 {
 	// Evaluate the callee.
@@ -1092,6 +1433,12 @@ UObject* USolarisUtilLibrary::GetCurrentlyInstantiatedObject()
 	FUObjectThreadContext& ThreadContext = FUObjectThreadContext::Get();
 	FObjectInitializer& Initializer = ThreadContext.TopInitializerChecked();
 	return Initializer.GetObj();
+}
+
+UObject* USolarisUtilLibrary::GetWorldContext()
+{
+	// The scope's instantiation outer: an actor, a world or an island, anything GEngine->GetWorldFromContextObject resolves.
+	return const_cast<UObject*>(Verse::FallbackContentScope::GetActiveOrFallbackScope()->GetWorldContext());
 }
 
 void USolarisUtilLibrary::CheckAllocateVar(FName PropertyName)

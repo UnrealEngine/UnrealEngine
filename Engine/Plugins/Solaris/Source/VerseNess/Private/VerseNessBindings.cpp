@@ -56,6 +56,7 @@ void FRuntimeTypeKindBinding::SaveCustom(FMemberBuilder& Dst, const void* Src, F
 	case EKind::Int64:
 	case EKind::Rational:
 	case EKind::String:
+	case EKind::Name:
 	case EKind::Class:
 	case EKind::Object:
 	case EKind::Function:
@@ -99,6 +100,7 @@ void FRuntimeTypeKindBinding::LoadCustom(void* Dst, FStructLoadView Src, ECustom
 	case EKind::Int64:		Result = &FRuntimeTypeInt64::Get(); break;
 	case EKind::Rational:	Result = &FRuntimeTypeRational::Get(); break;
 	case EKind::String:		Result = &FRuntimeTypeString::Get(); break;
+	case EKind::Name:		Result = &FRuntimeTypeName::Get(); break;
 	case EKind::Class:		Result = &FRuntimeTypeClass::Get(); break;
 	case EKind::Object:		Result = &FRuntimeTypeObject::Get(); break;
 #if WITH_VERSE_BPVM
@@ -161,6 +163,7 @@ static FBindId PayloadStructIdForType(const FRuntimeType& Type, const FVerseValu
 	case EKind::Int64:			return GUEIds.VersePrimitiveIds.Int64;
 	case EKind::Rational:		return GUEIds.VersePrimitiveIds.Rational;
 	case EKind::String:			return GUEIds.VersePrimitiveIds.String;
+	case EKind::Name:			return GUEIds.Structs.Name;
 	case EKind::Class:			return GUEIds.Structs.ClassPtr;
 	case EKind::Object:			return GUEIds.Structs.ObjectPtr;
 #if WITH_VERSE_BPVM
@@ -427,6 +430,7 @@ static FStructDeclarationPtr DeclareDescriptorStruct(FRuntimeType::EKind Kind, F
 	case EKind::Int64:
 	case EKind::Rational:
 	case EKind::String:
+	case EKind::Name:
 	case EKind::Class:
 	case EKind::Object:
 	case EKind::Function:

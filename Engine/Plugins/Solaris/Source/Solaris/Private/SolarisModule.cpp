@@ -46,9 +46,11 @@
 #include "SolarisRuntime.h"
 #include "SolarisSettings.h"
 #include "SolBuildDiagnostic_Internal.h"
+#include "VerseFallbackContentScope.h"
 #include "VersePackagePaths.h"
 #include "VerseProjectTypes.h"
 #include "VerseScope.h"
+#include "Verse/VerseUObjectBinding.h"
 #include "uLang/SourceProject/UploadedAtFNVersion.h"
 #include "VerseVMEngineEnvironment.h"
 #include "VerseVM/VVMPackageName.h"
@@ -80,6 +82,7 @@
 
 #include "SolarisDebugPackageMapping.h"
 #include "VerseDigest.h"
+#include "VerseScriptReflection.h"
 #include "VerseInteropTypes.h"
 #include "VerseRuntimeTypeProperty.h"
 #include "VerseAsset.h"
@@ -322,6 +325,13 @@ static bool SaveIntermediateFileData(const FPersistedIntermediateFileData::Paths
 }
 #endif // WITH_EDITOR
 
+// The dialect every package Solaris assembles from a plugin is compiled with: BPVerse once the project has turned on
+// Verse UObject binding (the verse.UObjectBinding console variable), Standard otherwise. VNI digests stay Standard.
+static uLang::EVerseDialect GetBuildVerseDialect()
+{
+	return UE::Private::GIsVerseUObjectBindingActive ? uLang::EVerseDialect::BPVerse : uLang::EVerseDialect::Standard;
+}
+
 static void SetPackageSettingsFromSourcePackageSettings(uLang::CSourcePackage::SSettings* OutPackageSettings, const FVersePackageSettings* SourcePackageSettings)
 {
 	// Sanity check that these three sets of enums can in fact be directly converted via integer cast
@@ -342,6 +352,7 @@ static void SetPackageSettingsFromSourcePackageSettings(uLang::CSourcePackage::S
 
 	OutPackageSettings->_VersePath = SourcePackageSettings->_VersePath;
 	OutPackageSettings->_VerseScope = static_cast<uLang::EVerseScope>(SourcePackageSettings->_VerseScope);
+	OutPackageSettings->_Dialect = GetBuildVerseDialect();
 	OutPackageSettings->_DependencyPackages = SourcePackageSettings->_DependencyPackages;
 	OutPackageSettings->_Role = static_cast<uLang::EPackageRole>(SourcePackageSettings->_VersePackageRole);
 	if (OutPackageSettings->_Role == uLang::ConstraintPackageRole)
@@ -386,6 +397,7 @@ static void SetPackageSettingsFromSourcePackageSettingsForUpload(uLang::CSourceP
 
 	OutPackageSettings->_VersePath = FULangConversionUtils::FStringToULangStr(SourcePackageSettings->VersePath);
 	OutPackageSettings->_VerseScope = uLang::EVerseScope(SourcePackageSettings->VerseScope);
+	OutPackageSettings->_Dialect = GetBuildVerseDialect();
 	for (const FString& DependencyPackage : SourcePackageSettings->DependencyPackages)
 	{
 		OutPackageSettings->_DependencyPackages.Add(FULangConversionUtils::FStringToULangStr(DependencyPackage));
@@ -472,6 +484,10 @@ static void SetPackageDescForUploadFromPackageDesc(FVersePackageContainer& OutPa
 void FSolarisModule::StartupModule()
 {
 	uLangUE::Initialize();
+#if WITH_VERSE_COMPILER
+	Verse::ScriptReflection::Startup();
+#endif
+	Verse::FallbackContentScope::Startup();
 
 	// Load the interop module
 	IVerseNativeModule& NativeModule = IVerseNativeModule::Get();
@@ -551,6 +567,10 @@ void FSolarisModule::StartupModule()
 
 void FSolarisModule::ShutdownModule()
 {
+	Verse::FallbackContentScope::Shutdown();
+#if WITH_VERSE_COMPILER
+	Verse::ScriptReflection::Shutdown();
+#endif
 	// NOTE: (yiliang.siew) This warning is currently only intended to be emitted in contexts that that a Verse build
 	// must have happend for the output of the process to be valid.
 #if defined(FORTNITE_CONTENT_WORKER_BUILD) && FORTNITE_CONTENT_WORKER_BUILD == 1
@@ -965,6 +985,7 @@ TOptional<ISolarisModule::FAssetManifestResult> FSolarisModule::GenerateAssetMan
 	uLang::CSourcePackage::SSettings Settings;
 	Settings._VersePath = FULangConversionUtils::FStringToULangStr(Descriptor.VersePath);
 	Settings._VerseScope = static_cast<uLang::EVerseScope>(Descriptor.VerseScope);
+	Settings._Dialect = GetBuildVerseDialect();
 	if (Descriptor.VerseVersion.IsSet())
 	{
 		Settings._VerseVersion = Descriptor.VerseVersion.GetValue();
@@ -3383,6 +3404,14 @@ TOptional<TSharedRef<ISolIdeSourceProject>> FSolarisModule::CreateProjectSource(
 					Package.AddDependencyPackage(AssetPackageDependency);
 				}
 			}
+		}
+
+		// UE modules imported as `using { /Script/<Module> }` by the source packages join the project as declaration-only
+		// packages synthesized from their reflection data. See VerseScriptReflection.h. Like any other external package
+		// they must be known to the compiled package registry before the build runs.
+		for (const FName ScriptPackageName : Verse::ScriptReflection::AddScriptPackagesToProject(*SourceProject))
+		{
+			SolRuntime->AddEmptyPackage(ScriptPackageName);
 		}
 
 		if (UseFingerprintsValue)

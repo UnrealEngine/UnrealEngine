@@ -32,6 +32,7 @@
 #include "VerseExportMetadataInjection.h"
 #include "VersePathInjection.h"
 #include "Verse/VersePathRegistry.h"
+#include "Verse/VerseUObjectBinding.h"
 #include "VerseVM/VVMCVars.h"
 #include "VerseVM/VVMExecutionContext.h"
 #include "VerseVM/VVMPackageName.h"
@@ -1612,16 +1613,23 @@ bool FSolarisIde::BuildAll(const FSolIdeBuildSettings& Settings, const TSharedRe
 
 		uLang::TSRef<uLang::CDiagnostics> Diagnostics = CreateDiagnostics(IdeDiagnostics);
 
+		// The build's dialect. Every package in a build is compiled with one dialect: BPVerse once the project has turned on
+		// Verse UObject binding (the verse.UObjectBinding console variable, which also sets every package's _Dialect in
+		// SolarisModule). Settings.Dialect is the explicit choice of hosts without a project config (VerseTestScriptCmd). It
+		// reaches the semantic program through SBuildParams, where the reflection binding reads it (CSemanticProgram::_Dialect).
+		const uLang::EVerseDialect Dialect = UE::Private::GIsVerseUObjectBindingActive ? uLang::EVerseDialect::BPVerse : Settings.Dialect;
+
 		const uLang::SBuildParams BuildParams{
 			._UploadedAtFNVersion = static_cast<uint32_t>(SolarisIde_Impl::VerseUploadedAtFNVersion),
 			._CurrentFNVersion = static_cast<uint32_t>(SolarisIde_Impl::VerseCurrentFNVersion),
 			._MaxNumPersistentVars = Settings.MaxNumPersistentVars,
 			._MaxNumConcreteEntitlementSubclasses = Settings.MaxNumConcreteEntitlementSubclasses,
 			._LinkType = Settings.LinkSettings,
+			._Dialect = Dialect,
 			._bSemanticAnalysisOnly = Settings.bSemanticAnalysisOnly,
 			._bGenerateDigests = Settings.bGenerateDigests && !Settings.bSemanticAnalysisOnly,
 			._bGenerateCode = Settings.bGenerateCode && !Settings.bSemanticAnalysisOnly,
-			._bGenerateAutoRTFMBytecode = Settings.bGenerateAutoRTFMBytecode,
+			._bGenerateAutoRTFMBytecode = Settings.bGenerateAutoRTFMBytecode && Dialect != uLang::EVerseDialect::BPVerse,
 			._bUObjectLeniency = Settings.bUObjectLeniency,
 			._bGenerateDebugData = Settings.bGenerateDebugData,
 			._bQualifyIdentifiers = Settings.bQualifyIdentifiers || bQualifyIdentifiers,

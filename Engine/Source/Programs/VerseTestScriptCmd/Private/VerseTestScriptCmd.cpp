@@ -273,6 +273,9 @@ struct SState
     // Whether to print anything on a successful run.
     bool bVerbose;
 
+    // The Verse dialect every build performed by the tests is compiled with
+    uLang::EVerseDialect Dialect = uLang::EVerseDialect::Standard;
+
     // Whether Verse sampling was requested (via `-sample`, `-sample=<path>`, or `-test-profiler`).
     bool bSampleEnabled = false;
 
@@ -2434,6 +2437,7 @@ AUTORTFM_DISABLE void ProcessAssertValid(const Verse::SLocus& AssertLocus,
     // compilations to fail to link against task.
     SBuildContext NestedBuildContext;
     NestedBuildContext._Params._MaxNumPersistentVars = MaxNumPersistentVars; // Tested in weak_map.versetest
+    NestedBuildContext._Params._Dialect = GState.Dialect;
     if (MaybeCurrentFNVersion.IsSet())
     {
         NestedBuildContext._Params._CurrentFNVersion = MaybeCurrentFNVersion.GetValue();
@@ -2585,6 +2589,7 @@ AUTORTFM_DISABLE void ProcessAssertAutoQualification(const Verse::SLocus& Assert
     using namespace Verse::Vst;
     SBuildContext NestedBuildContext;
     NestedBuildContext._Params._MaxNumPersistentVars = MaxNumPersistentVars; // Tested in weak_map.versetest
+    NestedBuildContext._Params._Dialect = GState.Dialect;
     const bool bSucceeded = CompileWithAutoQualification(
         AssertLocus, Attributes, ExpectedString, BodyClause, NestedBuildContext, EAssertValidOrInvalidStage::Ir);
 
@@ -2741,6 +2746,7 @@ AUTORTFM_DISABLE void ProcessAssertSemanticError(const Verse::SLocus& AssertLocu
 {
     SBuildContext BuildContext;
     BuildContext._Params._MaxNumPersistentVars = MaxNumPersistentVars; // Tested in weak_map.versetest
+    BuildContext._Params._Dialect = GState.Dialect;
     const bool bSucceeded = AnalyzeAssertValidOrInvalid(
         AssertLocus, Attributes, InvalidClause, "Invalid", BuildContext, EAssertValidOrInvalidStage::SemanticAnalysis);
 
@@ -2754,6 +2760,7 @@ AUTORTFM_DISABLE void ProcessAssertIrError(const Verse::SLocus& AssertLocus,
                                            const Verse::Vst::TNodeRef<Verse::Vst::Clause>& InvalidClause)
 {
     SBuildContext BuildContext;
+    BuildContext._Params._Dialect = GState.Dialect;
     const bool bSucceeded = AnalyzeAssertValidOrInvalid(
         AssertLocus, Attributes, InvalidClause, "Invalid", BuildContext, EAssertValidOrInvalidStage::Ir);
 
@@ -2768,6 +2775,7 @@ AUTORTFM_DISABLE void ProcessAssertLink(const Verse::SLocus& AssertLocus,
                                         const Verse::Vst::TNodeRef<Verse::Vst::Clause>& InvalidClause)
 {
     SBuildContext BuildContext;
+    BuildContext._Params._Dialect = GState.Dialect;
     const bool bExpectRuntimeError =
         ExpectedErrorCodes.Contains(GetDiagnosticInfo(EDiagnostic::ErrAssembler_RuntimeError).ReferenceCode);
     TGuardValue<bool> ExpectRuntimeErrorScope(GState.bExpectRuntimeError, bExpectRuntimeError);
@@ -3232,7 +3240,9 @@ AUTORTFM_DISABLE bool CompileAssertProject(FVerseProjectContainer& ProjectContai
     Settings.LinkSettings = SBuildParams::ELinkParam::RequireComplete;
     Settings.MaxNumPersistentVars = MaxNumPersistentVars; // Tested in weak_map.versetest
     Settings.bGenerateAutoRTFMBytecode = bGenerateAutoRTFMBytecode;
-    const uLang::SBuildParams BuildParams{._bGenerateDigests = true,
+    Settings.Dialect = GState.Dialect;
+    const uLang::SBuildParams BuildParams{._Dialect = Settings.Dialect,
+                                          ._bGenerateDigests = true,
                                           ._bGenerateCode = true,
                                           ._bGenerateAutoRTFMBytecode = Settings.bGenerateAutoRTFMBytecode};
     // Run incrementalize at least once to ensure any packages that have not changed are set to `External`.
@@ -3573,7 +3583,9 @@ AUTORTFM_DISABLE bool AdvanceIncrementalPhase(FIncrementalScope& Scope,
     Settings.LinkSettings = SBuildParams::ELinkParam::RequireComplete;
     Settings.MaxNumPersistentVars = MaxNumPersistentVars;
     Settings.bGenerateAutoRTFMBytecode = bGenerateAutoRTFMBytecode;
-    const uLang::SBuildParams BuildParams{._bGenerateDigests = true,
+    Settings.Dialect = GState.Dialect;
+    const uLang::SBuildParams BuildParams{._Dialect = Settings.Dialect,
+                                          ._bGenerateDigests = true,
                                           ._bGenerateCode = true,
                                           ._bGenerateAutoRTFMBytecode = Settings.bGenerateAutoRTFMBytecode};
 
@@ -5632,6 +5644,7 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                 TempContext._Params._bGenerateDigests = true;
                 TempContext._Params._bGenerateCode = false;
                 TempContext._Params._bQualifyIdentifiers = false;
+                TempContext._Params._Dialect = BuildContext._Params._Dialect;
 
                 const Verse::SLocus AssertLocus = MacroNode.Whence();
                 TraceLog("TRACE: %s(%d,%d, %d,%d): Executing `assert_digest_generated`...",
@@ -6967,7 +6980,9 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                     Settings.LinkSettings = SBuildParams::ELinkParam::RequireComplete;
                     Settings.MaxNumPersistentVars = MaxNumPersistentVars;
                     Settings.bGenerateAutoRTFMBytecode = bGenerateAutoRTFMBytecode;
-                    const uLang::SBuildParams BuildParams{._bGenerateDigests = true,
+                    Settings.Dialect = GState.Dialect;
+                    const uLang::SBuildParams BuildParams{._Dialect = Settings.Dialect,
+                                                          ._bGenerateDigests = true,
                                                           ._bGenerateCode = true,
                                                           ._bGenerateAutoRTFMBytecode =
                                                               Settings.bGenerateAutoRTFMBytecode};
@@ -8396,6 +8411,7 @@ AUTORTFM_DISABLE void RunTestScript(const CUTF8String& SourceFilePath, const boo
         FSolIdeBuildSettings Settings;
         Settings.MaxNumPersistentVars = MaxNumPersistentVars; // Tested in weak_map.versetest
         Settings.bGenerateAutoRTFMBytecode = bGenerateAutoRTFMBytecode;
+        Settings.Dialect = GState.Dialect;
         if (!SolarisIde->BuildAll(Settings, MakeDefaultLoggingIdeDiagnostics()))
         {
             ReportError(STextRange{}, "Failed to analyze amalgamated digest.");
@@ -8423,10 +8439,12 @@ AUTORTFM_DISABLE void RunTestScript(const CUTF8String& SourceFilePath, const boo
         Settings.LinkSettings = SBuildParams::ELinkParam::RequireComplete;
         Settings.MaxNumPersistentVars = MaxNumPersistentVars; // Tested in weak_map.versetest
         Settings.bGenerateAutoRTFMBytecode = bGenerateAutoRTFMBytecode;
+        Settings.Dialect = GState.Dialect;
 #if WITH_VERSE_VM
         Settings.bUObjectLeniency = Verse::CVarUObjectLeniency.GetValueOnAnyThread();
 #endif
-        uLang::SBuildParams BuildParams{._bGenerateDigests = Settings.bGenerateDigests,
+        uLang::SBuildParams BuildParams{._Dialect = Settings.Dialect,
+                                        ._bGenerateDigests = Settings.bGenerateDigests,
                                         ._bGenerateCode = Settings.bGenerateCode,
                                         ._bGenerateAutoRTFMBytecode = Settings.bGenerateAutoRTFMBytecode,
                                         ._bUObjectLeniency = Settings.bUObjectLeniency};
@@ -9048,6 +9066,11 @@ AUTORTFM_DISABLE int main(int argc, char* argv[])
 
         const bool bLoop = CmdLine._Switches.Contains("-loop");
 
+        if (CmdLine._Switches.Contains("-enable-bp-verse"))
+        {
+            GState.Dialect = uLang::EVerseDialect::BPVerse;
+        }
+
         // Call GetDiagnosticFromReferenceCode to make sure the glitch reference code->EDiagnostic map validation is
         // being hit by our tests.
         uLang::GetDiagnosticFromReferenceCode(uLang::GetDiagnosticInfo(uLang::EDiagnostic::Ok).ReferenceCode);
@@ -9085,6 +9108,7 @@ AUTORTFM_DISABLE int main(int argc, char* argv[])
                       " [--autortfm-runtime=(disabled|failure|everywhere)]"
                       " [--framework]"
                       " [--amalgamate-digests]"
+                      " [--enable-bp-verse]"
 
                       " [--qualify-identifiers]"
                       " [--print-qualified-code]"
@@ -9116,6 +9140,7 @@ AUTORTFM_DISABLE int main(int argc, char* argv[])
                       "--framework : Makes the framework packages visible to the tests.\n\n"
                       "--amalgamate-digests : Enables amalgamation of digests generated and tries to compile it, along "
                       "with writing the output to `stdout`. Implies `--incremental`.\n\n"
+                      "--enable-bp-verse : Compiles every test build with the BPVerse dialect.\n\n"
                       "--test-fingerprints : Drives `incremental_compilation` and "
                       "`assert_fingerprint_determinism` macros. Performs multi-phase builds with source mutations "
                       "between, then asserts on the set of packages rebuilt vs skipped. Implies fingerprints-on / "
@@ -9148,7 +9173,7 @@ AUTORTFM_DISABLE int main(int argc, char* argv[])
             VerboseLog("*** VerseTestScriptCmd incremental=%s, fingerprints=%s, fingerprints-debugging=%s, "
                        "test-fingerprints=%s"
                        "allow-debugging=%s, print-disassembly=%s, print-vst=%s, "
-                       "trace=%s, amalgamate-digests=%s, qualify-identifiers=%s ***",
+                       "trace=%s, amalgamate-digests=%s, qualify-identifiers=%s, dialect=%s ***",
                        bUseIncrementalCompilation ? "YES" : "NO",
                        bUseFingerprints ? "YES" : "NO",
                        bUseFingerprintsDebugging ? "YES" : "NO",
@@ -9158,7 +9183,8 @@ AUTORTFM_DISABLE int main(int argc, char* argv[])
                        bPrintVst ? "YES" : "NO",
                        GState.bTraceTests ? "YES" : "NO",
                        GState.bAmalgamateDigests ? "YES" : "NO",
-                       GState.bQualifyIdentifiers ? "YES" : "NO");
+                       GState.bQualifyIdentifiers ? "YES" : "NO",
+                       uLang::ToString(GState.Dialect));
 
             // Build a list of source files from the paths on the command-line by expanding directories.
 
@@ -9233,7 +9259,9 @@ AUTORTFM_DISABLE int main(int argc, char* argv[])
                                                            .bPrintQualifiedCode = GState.bPrintQualifiedCode,
                                                            .bVerbose = GState.bVerbose};
                         BuildSettings.bGenerateAutoRTFMBytecode = bGenerateAutoRTFMBytecode;
-                        uLang::SBuildParams BuildParams{._bGenerateDigests = BuildSettings.bGenerateDigests,
+                        BuildSettings.Dialect = GState.Dialect;
+                        uLang::SBuildParams BuildParams{._Dialect = BuildSettings.Dialect,
+                                                        ._bGenerateDigests = BuildSettings.bGenerateDigests,
                                                         ._bGenerateCode = BuildSettings.bGenerateCode,
                                                         ._bGenerateAutoRTFMBytecode =
                                                             BuildSettings.bGenerateAutoRTFMBytecode};

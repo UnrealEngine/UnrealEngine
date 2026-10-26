@@ -218,7 +218,7 @@ void UWidgetBlueprintGeneratedClass::InitializeWidgetStatic(UUserWidget* UserWid
 	if ( CreatedWidgetTree == nullptr )
 	{
 		TMap<FName, UWidget*> NamedSlotContentToMerge;
-		if (const UWidgetBlueprintGeneratedClass* WidgetsActualClass = Cast<UWidgetBlueprintGeneratedClass>(UserWidget->GetClass()))
+		if (const UWidgetBlueprintGeneratedClass* WidgetsActualClass = FindNearestWidgetBlueprintGeneratedClass(UserWidget->GetClass()))
 		{
 			WidgetsActualClass->GetNamedSlotArchetypeContent([&NamedSlotContentToMerge](FName SlotName, UWidget* Content)
 			{
@@ -334,13 +334,12 @@ void UWidgetBlueprintGeneratedClass::InitializeWidget(UUserWidget* UserWidget) c
 
 	// Iterate all generated classes in the widget's parent class hierarchy and include animations and bindings
 	// found on each one.
-	UClass* SuperClass = UserWidget->GetClass();
-	while (UWidgetBlueprintGeneratedClass* WBPGC = Cast<UWidgetBlueprintGeneratedClass>(SuperClass))
+	for (UWidgetBlueprintGeneratedClass* WBPGC = FindNearestWidgetBlueprintGeneratedClass(UserWidget->GetClass());
+		WBPGC;
+		WBPGC = FindNearestWidgetBlueprintGeneratedClass(WBPGC->GetSuperClass()))
 	{
 		AllAnims.Append(WBPGC->Animations);
 		AllBindings.Append(WBPGC->Bindings);
-
-		SuperClass = SuperClass->GetSuperClass();
 	}
 
 	UWidgetTree* PrimaryWidgetTree = WidgetTree;
@@ -466,7 +465,7 @@ void UWidgetBlueprintGeneratedClass::GetNamedSlotArchetypeContent(TFunctionRef<v
 				break;
 			}
 
-			BPGClass = Cast<UWidgetBlueprintGeneratedClass>(BPGClass->GetSuperClass());
+			BPGClass = FindNearestWidgetBlueprintGeneratedClass(BPGClass->GetSuperClass());
 		}
 	}
 }
@@ -505,7 +504,7 @@ UWidgetBlueprintGeneratedClass* UWidgetBlueprintGeneratedClass::FindWidgetTreeOw
 
 		if (bNoRootWidget)
 		{
-			UWidgetBlueprintGeneratedClass* SuperBGClass = Cast<UWidgetBlueprintGeneratedClass>(BGClass->GetSuperClass());
+			UWidgetBlueprintGeneratedClass* SuperBGClass = FindNearestWidgetBlueprintGeneratedClass(BGClass->GetSuperClass());
 			if (SuperBGClass)
 			{
 				BGClass = SuperBGClass;
@@ -524,6 +523,23 @@ UWidgetBlueprintGeneratedClass* UWidgetBlueprintGeneratedClass::FindWidgetTreeOw
 	return nullptr;
 }
 
+UWidgetBlueprintGeneratedClass* UWidgetBlueprintGeneratedClass::FindNearestWidgetBlueprintGeneratedClass(UClass* InClass)
+{
+	for (UClass* Class = InClass; Class; Class = Class->GetSuperClass())
+	{
+		if (UWidgetBlueprintGeneratedClass* WidgetClass = Cast<UWidgetBlueprintGeneratedClass>(Class))
+		{
+			return WidgetClass;
+		}
+		// A native class never derives from a generated one, so native widgets stop here instead of walking to UObject.
+		if (Class->HasAnyClassFlags(CLASS_Native))
+		{
+			break;
+		}
+	}
+	return nullptr;
+}
+
 UWidgetBlueprintGeneratedClassExtension* UWidgetBlueprintGeneratedClass::GetExtension(TSubclassOf<UWidgetBlueprintGeneratedClassExtension> InExtensionType, bool bIncludeSuper)
 {
 	for (UWidgetBlueprintGeneratedClassExtension* Extension : Extensions)
@@ -535,7 +551,7 @@ UWidgetBlueprintGeneratedClassExtension* UWidgetBlueprintGeneratedClass::GetExte
 	}
 	if (bIncludeSuper)
 	{
-		if (UWidgetBlueprintGeneratedClass* ParentClass = Cast<UWidgetBlueprintGeneratedClass>(GetSuperClass()))
+		if (UWidgetBlueprintGeneratedClass* ParentClass = FindNearestWidgetBlueprintGeneratedClass(GetSuperClass()))
 		{
 			return ParentClass->GetExtension(InExtensionType);
 		}
@@ -561,7 +577,7 @@ void UWidgetBlueprintGeneratedClass::GetExtensions(TArray<UWidgetBlueprintGenera
 	}
 	if (bIncludeSuper)
 	{
-		if (UWidgetBlueprintGeneratedClass* ParentClass = Cast<UWidgetBlueprintGeneratedClass>(GetSuperClass()))
+		if (UWidgetBlueprintGeneratedClass* ParentClass = FindNearestWidgetBlueprintGeneratedClass(GetSuperClass()))
 		{
 			ParentClass->GetExtensions(OutExtensions, InExtensionType, bIncludeSuper);
 		}

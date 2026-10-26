@@ -634,13 +634,26 @@ void UVerseClass::PostLoad()
 {
 	Super::PostLoad();
 
+	Verse::IEngineEnvironment* Environment = Verse::VerseVM::GetEngineEnvironment();
+
 	if (!PersistentVars.IsEmpty())
 	{
 		// Players may have already been in the session before this module loaded.  Ensure that they get paired.
-		if (Verse::IEngineEnvironment* Environment = Verse::VerseVM::GetEngineEnvironment())
+		if (Environment)
 		{
 			Environment->GetPersistence()->OnPersistentMapsPairable().Broadcast();
 		}
+	}
+
+	if (Environment && IsBPVerseDialect())
+	{
+		// UFunction::PostLoad binds a script function to UObject::ProcessInternal, and a function may come after its class
+		// in the package's post-load order. Post-load them first so what the environment installs on them is not undone.
+		for (TFieldIterator<UFunction> It(this, EFieldIteratorFlags::ExcludeSuper); It; ++It)
+		{
+			It->ConditionalPostLoad();
+		}
+		Environment->PostLoadVerseClass(this);
 	}
 }
 #endif
@@ -1047,10 +1060,12 @@ void UVerseClass::PreSave(FObjectPreSaveContext ObjectSaveContext)
 
 #if WITH_EDITOR
 #if WITH_VERSE_BPVM
-	// Hack: if cooking for clients, clear the InitInstanceFunction to make sure clients don't try to run it.
+	// Hack: if cooking for clients, clear the InitInstanceFunction to make sure clients don't try to run it. A BPVerse
+	// dialect class keeps it: its instances run their field initializers everywhere, see CallInitInstanceFunctions.
 	if (ObjectSaveContext.IsCooking()
 		&& ensure(ObjectSaveContext.GetTargetPlatform())
-		&& !ObjectSaveContext.GetTargetPlatform()->IsServerOnly())
+		&& !ObjectSaveContext.GetTargetPlatform()->IsServerOnly()
+		&& !IsBPVerseDialect())
 	{
 		InitInstanceFunction = nullptr;
 	}
@@ -1100,9 +1115,11 @@ void UVerseClass::CallInitInstanceFunctions(UObject* InObj, FObjectInstancingGra
 		return;
 	}
 
-	if (GIsClient && !GIsEditor && !WITH_VERSE_COMPILER)
+	if (GIsClient && !GIsEditor && !WITH_VERSE_COMPILER && !IsBPVerseDialect())
 	{
-		// SOL-4610: Don't run the InitInstance function on clients.
+		// SOL-4610: Don't run the InitInstance function on clients. The gate is for UEFN, where user Verse never runs
+		// client-side. A BPVerse dialect class is the project's own code, cooked into the game like a Blueprint, and
+		// its field defaults have to be set wherever an instance is made, so the dialect runs its initializers everywhere.
 		return;
 	}
 
@@ -1190,7 +1207,7 @@ void UVerseClass::CallInitInstanceFunctions(UObject* InObj, FObjectInstancingGra
 
 void UVerseClass::CallPropertyInitInstanceFunctions(UObject* InObj, FObjectInstancingGraph* InstanceGraph)
 {
-	checkf(!GIsClient || GIsEditor || WITH_VERSE_COMPILER, TEXT("SOL-4610: UEFN clients are not supposed to run Verse code."));
+	checkf(!GIsClient || GIsEditor || WITH_VERSE_COMPILER || IsBPVerseDialect(), TEXT("SOL-4610: UEFN clients are not supposed to run Verse code."));
 
 	for (FProperty* Property = (FProperty*)ChildProperties; Property; Property = (FProperty*)Property->Next)
 	{
@@ -1965,6 +1982,38 @@ void UVerseClass::VisitMembers(Verse::FAllocationContext Context, UObject* Objec
 	});
 }
 #endif
+
+// A Verse class owns no persistent ubergraph frame. When it derives from a Blueprint class, the Blueprint's frame
+// still lives in each instance and the engine manages it through the instance's class, so forward to the parent.
+uint8* UVerseClass::GetPersistentUberGraphFrame(UObject* Obj, UFunction* FuncToCheck) const
+{
+	UClass* ParentClass = GetSuperClass();
+	return ParentClass ? ParentClass->GetPersistentUberGraphFrame(Obj, FuncToCheck) : nullptr;
+}
+
+void UVerseClass::CreatePersistentUberGraphFrame(UObject* Obj, bool bCreateOnlyIfEmpty, bool bSkipSuperClass, UClass* OldClass) const
+{
+	UClass* ParentClass = GetSuperClass();
+	if (!bSkipSuperClass && ParentClass)
+	{
+		ParentClass->CreatePersistentUberGraphFrame(Obj, bCreateOnlyIfEmpty, /*bSkipSuperClass =*/false, OldClass);
+	}
+}
+
+void UVerseClass::DestroyPersistentUberGraphFrame(UObject* Obj, bool bSkipSuperClass) const
+{
+	UClass* ParentClass = GetSuperClass();
+	if (!bSkipSuperClass && IsValid(ParentClass))
+	{
+		ParentClass->DestroyPersistentUberGraphFrame(Obj);
+	}
+}
+
+UObject* UVerseClass::FindArchetype(const UClass* ArchetypeClass, const FName ArchetypeName) const
+{
+	UClass* ParentClass = GetSuperClass();
+	return ParentClass ? ParentClass->FindArchetype(ArchetypeClass, ArchetypeName) : nullptr;
+}
 
 namespace VerseClassPrivate
 {

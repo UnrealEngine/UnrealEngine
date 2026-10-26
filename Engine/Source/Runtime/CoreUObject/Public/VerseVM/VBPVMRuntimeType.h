@@ -34,7 +34,8 @@ using ::GetTypeHash;
 	v(Map)                               \
 	v(Tuple)                             \
 	v(Struct)                            \
-	v(Enumeration)
+	v(Enumeration)                       \
+	v(Name)
 
 struct FRuntimeType : FDynamicallyTypedValueType
 {

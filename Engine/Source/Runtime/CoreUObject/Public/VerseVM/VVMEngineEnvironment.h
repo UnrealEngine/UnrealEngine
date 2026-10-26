@@ -55,6 +55,11 @@ public:
 
 #if WITH_VERSE_BPVM
 	virtual void TryBindVniType(UField* Type) = 0;
+
+	// Called by UVerseClass::PostLoad for a class loaded from a package (a cooked _Verse package in a game), once its
+	// functions have been post-loaded and bound. Lets the environment do to a loaded class what its class generator does
+	// to the classes it links, so a loaded class behaves like a generated one.
+	virtual void PostLoadVerseClass(UVerseClass* Class) {}
 #endif
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	// Create a property
