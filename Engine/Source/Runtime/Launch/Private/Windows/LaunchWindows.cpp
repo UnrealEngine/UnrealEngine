@@ -5,7 +5,7 @@
 #include "AutoRTFM/Defines.h"
 #include "Misc/App.h"
 #include "Misc/OutputDeviceError.h"
-#include "Sanitizer/RaceDetector.h"
+#include "Sanitizer/Sanitizer.h"
 #include "LaunchEngineLoop.h"
 #include "HAL/ExceptionHandling.h"
 #include "HAL/PlatformMallocCrash.h"
@@ -321,14 +321,14 @@ int32 WINAPI WinMain(_In_ HINSTANCE hInInstance, _In_opt_ HINSTANCE hPrevInstanc
 	{
 #if USING_INSTRUMENTATION
 
-		if (!UE::Sanitizer::RaceDetector::Initialize())
+		if (!UE::Sanitizer::Initialize())
 		{
 			return 1;
 		}
 
 		ON_SCOPE_EXIT
 		{
-			if (!UE::Sanitizer::RaceDetector::Shutdown())
+			if (!UE::Sanitizer::Shutdown())
 			{
 				Result = 1;
 			}

@@ -16,8 +16,11 @@
 // OS utility wrappers. Platform-neutral shared code lives in SanitizerCommon.h.
 namespace UE::Sanitizer::WindowsCommon
 {
-	// Prepare address space of shadow memory.
+	// Prepare shadow address space using the race detector layout (8:1 access shadow plus 1:1 clock banks).
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES void  InitShadowMemory();
+	// Prepare shadow address space of an explicit size chosen by the backend.
+	// GetShadowClockBase is meaningless with this layout.
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES void  InitShadowMemory(UPTRINT InShadowSize);
 	// Installs the vectored exception handler that commits shadow memory pages on demand.
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES void  InstallShadowExceptionHandler();
 	// Returns the command line the process was started with.

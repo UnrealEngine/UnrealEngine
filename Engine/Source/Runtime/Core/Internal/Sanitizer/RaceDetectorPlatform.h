@@ -14,6 +14,8 @@ namespace UE::Sanitizer::RaceDetector {
 	namespace Platform {
 		using namespace UE::Sanitizer::WindowsCommon;
 
+		// Pre-static-init boot: hooks the thread-creation detours and prepares the context TLS.
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES int   BootInitialize();
 		// Performs any platform specific initialization.
 		INSTRUMENTATION_FUNCTION_ATTRIBUTES bool  InitializePlatform();
 		// Performs any platform specific cleanup.

@@ -1093,27 +1093,6 @@ namespace UE::Sanitizer::RaceDetector::Platform {
 	}
 }
 
-// When building in non monolithic we need to hook ourselves
-// as fast as possible so do it here.
-INSTRUMENTATION_FUNCTION_ATTRIBUTES BOOL WINAPI DllMain(
-	HINSTANCE HinstDLL,
-	DWORD     dwReason,
-	LPVOID    LpvReserved
-)
-{
-	switch (dwReason)
-	{
-	case DLL_PROCESS_ATTACH:
-		UE::Sanitizer::RaceDetector::Initialize();
-		break;
-	case DLL_PROCESS_DETACH:
-		UE::Sanitizer::RaceDetector::Shutdown();
-		break;
-	}
-
-	return TRUE;
-}
-
 typedef NTSTATUS(NTAPI DBGUIREMOTEBREAKIN)
 (
 	IN HANDLE hProcess
@@ -1157,14 +1136,16 @@ INSTRUMENTATION_FUNCTION_ATTRIBUTES int DetourBootFunctions()
 	return 0;
 }
 
-extern "C" INSTRUMENTATION_FUNCTION_ATTRIBUTES int PreInit()
-{
-	InitializeBoot();
-	return DetourBootFunctions();
-}
+namespace UE::Sanitizer::RaceDetector::Platform {
 
-#pragma section(".CRT$XCT",long,read)
-__declspec(allocate(".CRT$XCT")) int (*SanitizerPreStaticInitFn)() = PreInit;
+	// Pre-static-init boot entry, invoked by the sanitizer front-end when this backend is selected.
+	// Thread tracking must hook before any thread is created.
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES int BootInitialize()
+	{
+		InitializeBoot();
+		return DetourBootFunctions();
+	}
+}
 
 #include "Windows/HideWindowsPlatformTypes.h"
 

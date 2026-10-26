@@ -253,10 +253,6 @@ namespace UE::Sanitizer::WindowsCommon
 		SYSTEM_INFO si;
 		GetSystemInfo(&si);
 
-		PageSize = si.dwPageSize;
-		PageSizeBitShift = FPlatformMath::CeilLogTwo(PageSize);
-		PageSizeMask = ~((1 << PageSizeBitShift) - 1);
-
 		// -----------
 		// Low Application Address Space
 		// -----------
@@ -269,10 +265,23 @@ namespace UE::Sanitizer::WindowsCommon
 		// We need 64 bytes of shadow for each 8 bytes of real application data. 8:1
 		// We need a pointer to a clock bank (8 bytes) for each 8 bytes of application data 1:1
 		// Reserve 9/10 of the space for the shadow so that we leave the application with 1/10 of the total address space
-		ShadowSize = Align(9 * (TotalAddressSpace / 10), PageSize);
+		InitShadowMemory(9 * (TotalAddressSpace / 10));
 
 		// The 8:1 space so that we can compute the clock bank base address
-		UPTRINT ShadowAccessSize = Align(8 * (TotalAddressSpace / 10), PageSize);
+		UPTRINT ShadowAccessSize = Align(8 * (TotalAddressSpace / 10), (UPTRINT)si.dwPageSize);
+		ShadowClockBase = ShadowBase + ShadowAccessSize;
+	}
+
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES void InitShadowMemory(UPTRINT InShadowSize)
+	{
+		SYSTEM_INFO si;
+		GetSystemInfo(&si);
+
+		PageSize = si.dwPageSize;
+		PageSizeBitShift = FPlatformMath::CeilLogTwo(PageSize);
+		PageSizeMask = ~((1 << PageSizeBitShift) - 1);
+
+		ShadowSize = Align(InShadowSize, PageSize);
 
 		// Because page faults are super slow when attached with a debugger
 		// we're going to use a bitmap view where each 4KB page of the shadow bitmap
@@ -306,7 +315,8 @@ namespace UE::Sanitizer::WindowsCommon
 		// Put the real shadow memory after the bitmaps.
 		ShadowBase = DirtyShadowBitmapEnd;
 		ShadowEnd = ShadowBase + ShadowSize;
-		ShadowClockBase = ShadowBase + ShadowAccessSize;
+		// Only meaningful for the race detector layout, whose InitShadowMemory() wrapper sets it.
+		ShadowClockBase = 0;
 	}
 
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES void DirtyShadowBitmapPage(UPTRINT ShadowBitmapAddress)
