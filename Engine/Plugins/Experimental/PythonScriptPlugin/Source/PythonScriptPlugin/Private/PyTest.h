@@ -555,6 +555,10 @@ public:
 	UFUNCTION(meta=(PythonCallable))
 	int32 FuncPythonCallableOnly(const int32 InValue) const;
 
+	/** Has parameters named after function documentation and display meta-data keys, which must not become their defaults. */
+	UFUNCTION(Category = "Python|Internal", meta=(PythonCallable, DisplayName="Func Display Name", ShortToolTip="Func short tooltip", Keywords="Func keywords", CompactNodeTitle="Func", InValue="7"))
+	void FuncTakingMetaDataNamedParams(const FString& Comment, const FString& ToolTip, const FString& ShortToolTip, const FString& DisplayName, const FString& Category, const FString& Keywords, const FString& CompactNodeTitle, const int32 InValue) const;
+
 	UFUNCTION(BlueprintCallable, Category = "Python|Internal")
 	void FuncTakingPyTestStructDefault(const FPyTestStruct& InStruct = FPyTestStruct());
 

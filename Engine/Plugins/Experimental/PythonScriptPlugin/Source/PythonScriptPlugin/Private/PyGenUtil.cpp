@@ -1384,6 +1384,35 @@ void AddStructInitParam(const FProperty* InUnrealProp, const TCHAR* InPythonAttr
 	InitParam.ParamDefaultValue = FString();
 }
 
+namespace
+{
+	/**
+	 * A function's own documentation and display meta-data shares the namespace of its parameter defaults, so a
+	 * parameter of a native function named after one of these keys (such as "Comment") must not read the function's
+	 * value as its default. Other function meta-data keys can still clash.
+	 * Blueprint functions are excluded: the Blueprint compiler writes each input's default after the function's own
+	 * meta-data, so for them the key always holds the parameter's default.
+	 */
+	bool IsFunctionDocumentationMetaDataKey(const UFunction* InFunc, const FName InKey)
+	{
+		const UClass* OwnerClass = InFunc->GetOwnerClass();
+		if (OwnerClass && !OwnerClass->HasAnyClassFlags(CLASS_Native))
+		{
+			return false;
+		}
+
+		static const FName DocumentationMetaDataKeys[] = { "Comment", "ToolTip", "ShortToolTip", "DisplayName", "Category", "Keywords", "CompactNodeTitle" };
+		for (const FName DocumentationMetaDataKey : DocumentationMetaDataKeys)
+		{
+			if (InKey == DocumentationMetaDataKey)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+}
+
 void ExtractFunctionParams(const UFunction* InFunc, TArray<FGeneratedWrappedMethodParameter>& OutInputParams, TArray<FGeneratedWrappedMethodParameter>& OutOutputParams)
 {
 	// bCalculateDefaultValue is false for output/return parameters: only input parameters can be given a default by Python
@@ -1408,7 +1437,7 @@ void ExtractFunctionParams(const UFunction* InFunc, TArray<FGeneratedWrappedMeth
 			// This is a default specified in C++ that UHT was able to parse and set as meta-data
 			GeneratedWrappedMethodParam.ParamDefaultValue = InFunc->GetMetaData(DefaultValueMetaDataKey);
 		}
-		else if (InFunc->HasMetaData(InParam->GetFName()))
+		else if (InFunc->HasMetaData(InParam->GetFName()) && !IsFunctionDocumentationMetaDataKey(InFunc, InParam->GetFName()))
 		{
 			// This is either a default specified in Blueprint, or specified in C++ directly as meta-data
 			// (ie, because UHT can't parse the C++ default argument, eg, a default TMap argument)

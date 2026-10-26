@@ -191,6 +191,10 @@ int32 UPyTestObject::FuncPythonCallableOnly(const int32 InValue) const
 	return InValue;
 }
 
+void UPyTestObject::FuncTakingMetaDataNamedParams(const FString& Comment, const FString& ToolTip, const FString& ShortToolTip, const FString& DisplayName, const FString& Category, const FString& Keywords, const FString& CompactNodeTitle, const int32 InValue) const
+{
+}
+
 FInstancedStruct UPyTestObject::FuncTakingInstancedStruct(const FInstancedStruct& InStruct) const
 {
 	return InStruct;
