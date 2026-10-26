@@ -39,7 +39,6 @@
 #include "UObject/ICookInfo.h"
 #include "Misc/DataValidation.h"
 #include "Misc/EnumRange.h"
-#include "PhysicsEngine/PhysicsBodyInstanceOwnerInterface.h"
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 #include "UObject/UObjectMigrationContext.h"
@@ -60,27 +59,6 @@ namespace SceneComponentStatics
 namespace SceneComponentTypes
 {
 	using FAttachedChildrenArray = TArray<USceneComponent*, TInlineAllocator<NumInlinedActorComponents>>;
-}
-
-// A hit without a component keeps the sweep's blocking result when no body owner resolves to re-check against.
-static bool IsDeferredBlockingHitStillBlocking(const UPrimitiveComponent& Primitive, const FHitResult& Hit)
-{
-	if (!Hit.Component.IsExplicitlyNull())
-	{
-		return Primitive.GetCollisionResponseToComponent(Hit.GetComponent()) == ECR_Block;
-	}
-
-	if (PrimitiveComponentCVars::GetHitResultBlockingHitDispatch() == PrimitiveComponentCVars::EHitResultBlockingHitDispatch::Off)
-	{
-		return false;
-	}
-
-	if (const IPhysicsBodyInstanceOwner* BodyOwner = IPhysicsBodyInstanceOwner::GetPhysicsBodyInstanceOwnerFromHitResult(Hit))
-	{
-		return Primitive.GetCollisionResponseToBodyOwner(*BodyOwner) == ECR_Block;
-	}
-
-	return Primitive.IsQueryCollisionEnabled();
 }
 
 namespace SceneComponentCVars
@@ -1400,7 +1378,7 @@ void USceneComponent::ProcessDeferredMovementGroup(const FDeferredComponentMoveD
 				}
 	
 				// Collision response may change (due to overlaps or multiple blocking hits), make sure it's still considered blocking.
-				if (IsDeferredBlockingHitStillBlocking(*PrimitiveThis, Hit))
+				if (PrimitiveThis->GetCollisionResponseToComponent(Hit.GetComponent()) == ECR_Block)
 				{
 					PrimitiveThis->DispatchBlockingHit(*Owner, Hit);
 				}
@@ -1513,7 +1491,7 @@ void USceneComponent::EndScopedMovementUpdate(class FScopedMovementUpdate& Compl
 							}
 
 							// Collision response may change (due to overlaps or multiple blocking hits), make sure it's still considered blocking.
-							if (IsDeferredBlockingHitStillBlocking(*PrimitiveThis, Hit))
+							if (PrimitiveThis->GetCollisionResponseToComponent(Hit.GetComponent()) == ECR_Block)
 							{
 								PrimitiveThis->DispatchBlockingHit(*Owner, Hit);
 							}
@@ -3259,18 +3237,6 @@ ECollisionResponse USceneComponent::GetCollisionResponseToComponent(class UScene
 
 
 	return OutResponse;
-}
-
-ECollisionResponse USceneComponent::GetCollisionResponseToBodyOwner(const IPhysicsBodyInstanceOwner& OtherBodyOwner) const
-{
-	if (GetCollisionEnabled() == ECollisionEnabled::NoCollision || OtherBodyOwner.GetCollisionEnabled() == ECollisionEnabled::NoCollision)
-	{
-		return ECR_Ignore;
-	}
-
-	const ECollisionResponse MyResponse = GetCollisionResponseToChannel(OtherBodyOwner.GetCollisionObjectType());
-	const ECollisionResponse OtherResponse = OtherBodyOwner.GetCollisionResponseToChannel(GetCollisionObjectType());
-	return FMath::Min<ECollisionResponse>(MyResponse, OtherResponse);
 }
 
 void USceneComponent::SetMobility(EComponentMobility::Type NewMobility)

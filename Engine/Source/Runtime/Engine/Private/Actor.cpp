@@ -2609,11 +2609,6 @@ void AActor::NotifyHit(class UPrimitiveComponent* MyComp, AActor* Other, class U
 	ReceiveHit(MyComp, Other, OtherComp, bSelfMoved, HitLocation, HitNormal, NormalImpulse, Hit);
 }
 
-void AActor::NotifyBlockingHitResult(class UPrimitiveComponent* MyComp, bool bSelfMoved, const FHitResult& Hit)
-{
-	ReceiveBlockingHitResult(MyComp, bSelfMoved, Hit);
-}
-
 /** marks all PrimitiveComponents and DecalComponents for which their Owner is relevant for visibility as dirty because the Owner of some Actor in the chain has changed
  * @param TheActor the actor to mark components dirty for
  */
@@ -3621,26 +3616,6 @@ void AActor::InternalDispatchBlockingHit(UPrimitiveComponent* MyComp, UPrimitive
 void AActor::DispatchBlockingHit(UPrimitiveComponent* MyComp, UPrimitiveComponent* OtherComp, bool bSelfMoved, FHitResult const& Hit)
 {
 	InternalDispatchBlockingHit(MyComp, OtherComp, bSelfMoved, bSelfMoved ? Hit : FHitResult::GetReversedHit(Hit));
-}
-
-void AActor::InternalDispatchBlockingHitResult(UPrimitiveComponent* MyComp, bool bSelfMoved, FHitResult const& Hit)
-{
-	check(MyComp);
-
-	if (IsActorValidToNotify(this))
-	{
-		NotifyBlockingHitResult(MyComp, bSelfMoved, Hit);
-	}
-
-	if (IsValidChecked(MyComp))
-	{
-		MyComp->OnComponentBlockingHitResult.Broadcast(MyComp, bSelfMoved, Hit);
-	}
-}
-
-void AActor::DispatchBlockingHitResult(UPrimitiveComponent* MyComp, bool bSelfMoved, FHitResult const& Hit)
-{
-	InternalDispatchBlockingHitResult(MyComp, bSelfMoved, bSelfMoved ? Hit : FHitResult::GetReversedHit(Hit));
 }
 
 

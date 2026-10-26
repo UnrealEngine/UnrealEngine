@@ -2307,19 +2307,6 @@ public:
 	UFUNCTION(BlueprintImplementableEvent, meta=(DisplayName = "Hit"), Category="Collision")
 	ENGINE_API void ReceiveHit(class UPrimitiveComponent* MyComp, AActor* Other, class UPrimitiveComponent* OtherComp, bool bSelfMoved, FVector HitLocation, FVector HitNormal, FVector NormalImpulse, const FHitResult& Hit);
 
-	/**
-	 * Blocking hit described only by the hit result; unlike NotifyHit, reaches objects with no actor or component (Hit.PhysicsObjectOwner).
-	 * @note p.HitResultBlockingHitDispatch 1 (default): component-less hits only. 2: also every swept-move hit NotifyHit reports, so don't handle both.
-	 *       Only swept moves report here, not rigid-body collisions. A receiver's hit (bSelfMoved false) doesn't identify the mover.
-	 */
-	ENGINE_API virtual void NotifyBlockingHitResult(class UPrimitiveComponent* MyComp, bool bSelfMoved, const FHitResult& Hit);
-	/**
-	 * Event for a blocking hit described only by the hit result; unlike Hit, fires for objects with no actor or component (break the hit result for its Physics Object Owner).
-	 * @note p.HitResultBlockingHitDispatch 1 (default): component-less hits only. 2: also every swept-move hit that Hit reports, so don't handle both.
-	 */
-	UFUNCTION(BlueprintImplementableEvent, meta=(DisplayName = "Blocking Hit Result"), Category="Collision")
-	ENGINE_API void ReceiveBlockingHitResult(class UPrimitiveComponent* MyComp, bool bSelfMoved, const FHitResult& Hit);
-
 	/** Set the lifespan of this actor. When it expires the object will be destroyed. If requested lifespan is 0, the timer is cleared and the actor will not be destroyed. */
 	UFUNCTION(BlueprintCallable, Category="Actor", meta=(Keywords = "delete destroy"))
 	ENGINE_API virtual void SetLifeSpan( float InLifespan );
@@ -3589,9 +3576,6 @@ public:
 	/** Call ReceiveHit, as well as delegates on Actor and Component */
 	ENGINE_API void DispatchBlockingHit(UPrimitiveComponent* MyComp, UPrimitiveComponent* OtherComp, bool bSelfMoved, FHitResult const& Hit);
 
-	/** Hit-result counterpart of DispatchBlockingHit: call NotifyBlockingHitResult, as well as MyComp's OnComponentBlockingHitResult. */
-	ENGINE_API void DispatchBlockingHitResult(UPrimitiveComponent* MyComp, bool bSelfMoved, FHitResult const& Hit);
-
 	/** Called when the actor falls out of the world 'safely' (below KillZ and such) */
 	ENGINE_API virtual void FellOutOfWorld(const class UDamageType& dmgType);
 
@@ -4444,9 +4428,6 @@ public:
 private:
 	/** Helper that already assumes the Hit info is reversed, and avoids creating a temp FHitResult if possible. */
 	ENGINE_API void InternalDispatchBlockingHit(UPrimitiveComponent* MyComp, UPrimitiveComponent* OtherComp, bool bSelfMoved, FHitResult const& Hit);
-
-	/** Hit-result counterpart of InternalDispatchBlockingHit; also assumes the Hit info is already reversed. */
-	ENGINE_API void InternalDispatchBlockingHitResult(UPrimitiveComponent* MyComp, bool bSelfMoved, FHitResult const& Hit);
 
 	/** Private version without inlining that does *not* check Dedicated server build flags (which should already have been done). */
 	ENGINE_API ENetMode InternalGetNetMode() const;

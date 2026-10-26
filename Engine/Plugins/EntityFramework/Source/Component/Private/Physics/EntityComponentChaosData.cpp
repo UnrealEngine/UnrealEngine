@@ -38,8 +38,11 @@ verse::entity* FEntityComponentChaosData::GetEntityFromOverlapResult(const FOver
 
 verse::component* FEntityComponentChaosData::GetEntityComponentFromPhysicsObject(const TWeakObjectPtr<UObject>& PhysicsObjectOwner, const Chaos::FPhysicsObjectHandle PhysicsObject)
 {
-	// Hits built without a PhysicsObject (e.g. Make Hit Result in Blueprint) still carry the owner, which alone identifies the component.
-	return Cast<verse::component>(PhysicsObjectOwner.Get());
+	if (PhysicsObjectOwner.IsValid() && (PhysicsObject != nullptr))
+	{
+		return Cast<verse::component>(PhysicsObjectOwner.Get());
+	}
+	return nullptr;
 }
 
 verse::entity* FEntityComponentChaosData::GetEntityFromPhysicsObject(const TWeakObjectPtr<UObject>& PhysicsObjectOwner, const Chaos::FPhysicsObjectHandle PhysicsObject)
