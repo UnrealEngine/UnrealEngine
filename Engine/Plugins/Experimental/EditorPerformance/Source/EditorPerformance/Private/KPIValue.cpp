@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "KPIValue.h"
+#include "HAL/PlatformTime.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "UObject/Class.h"
@@ -54,10 +55,67 @@ void FKPIValue::UpdateState()
 	}
 }
 
+FKPIHistory::FKPIHistory(int32 InCapacity, float InSampleIntervalSeconds)
+	: Capacity(FMath::Max(InCapacity, 1))
+	, SampleIntervalSeconds(FMath::Max(InSampleIntervalSeconds, KINDA_SMALL_NUMBER))
+{
+}
+
+void FKPIHistory::SetCapacity(int32 InCapacity)
+{
+	Capacity = FMath::Max(InCapacity, 1);
+	if (Samples.Num() > Capacity)
+	{
+		Samples.PopFront(Samples.Num() - Capacity);
+	}
+}
+
+void FKPIHistory::SetSampleIntervalSeconds(float InSampleIntervalSeconds)
+{
+	SampleIntervalSeconds = FMath::Max(InSampleIntervalSeconds, KINDA_SMALL_NUMBER);
+}
+
+void FKPIHistory::Add(double Time, float Value)
+{
+	if (Samples.Num() >= Capacity)
+	{
+		Samples.PopFront();
+	}
+	Samples.Add({ Time, Value });
+	NumRecorded++;
+}
+
+void FKPIValue::SetUseHistory(bool bUseHistory, float SampleIntervalSeconds, int32 Capacity)
+{
+	if (!bUseHistory)
+	{
+		History.Reset();
+	}
+	else if (!History.IsValid())
+	{
+		History = MakeShared<FKPIHistory>(Capacity, SampleIntervalSeconds);
+	}
+	else
+	{
+		History->SetCapacity(Capacity);
+		History->SetSampleIntervalSeconds(SampleIntervalSeconds);
+	}
+}
+
 void FKPIValue::SetValue(float Value)
 {
 	CurrentValue = Value;
 
+	if (History.IsValid())
+	{
+		History->Add(FPlatformTime::Seconds(), Value);
+	}
+
+	Evaluate();
+}
+
+void FKPIValue::Evaluate()
+{
 	if (bEnabled)
 	{
 		UpdateState();
@@ -318,7 +376,8 @@ bool FKPIRegistry::SetKPIValue(FGuid Id, float CurrentValue)
 
 	if (ExistingValue != nullptr)
 	{
-		ExistingValue->SetValue(CurrentValue);
+		const float* OverrideValue = ValueOverrides.Find(Id);
+		ExistingValue->SetValue(OverrideValue ? *OverrideValue : CurrentValue);
 		return true;
 	}	
 
@@ -374,6 +433,37 @@ const FKPIProfiles& FKPIRegistry::GetKPIProfiles() const
 	return Profiles;
 }
 
+bool FKPIRegistry::SetKPIValueOverride(FGuid Id, TOptional<float> OverrideValue)
+{
+	if (!Values.Contains(Id))
+	{
+		return false;
+	}
+
+	if (OverrideValue.IsSet())
+	{
+		ValueOverrides.Add(Id, OverrideValue.GetValue());
+	}
+	else
+	{
+		ValueOverrides.Remove(Id);
+	}
+	return true;
+}
+
+bool FKPIRegistry::SetKPIUseHistory(FGuid Id, bool bUseHistory, float SampleIntervalSeconds, int32 Capacity)
+{
+	FKPIValue* ExistingValue = Values.Find(Id);
+
+	if (ExistingValue != nullptr)
+	{
+		ExistingValue->SetUseHistory(bUseHistory, SampleIntervalSeconds, Capacity);
+		return true;
+	}
+
+	return false;
+}
+
 bool FKPIRegistry::SetKPIEnabled(FGuid Id, bool bEnabled)
 {
 	FKPIValue* ExistingValue = Values.Find(Id);
@@ -386,7 +476,7 @@ bool FKPIRegistry::SetKPIEnabled(FGuid Id, bool bEnabled)
 		// Evaluate the value written while the KPI was disabled
 		if (bEnabled && !bWasEnabled && ExistingValue->State != FKPIValue::NotSet)
 		{
-			ExistingValue->SetValue(ExistingValue->CurrentValue);
+			ExistingValue->Evaluate();
 		}
 
 		if (bWasEnabled != bEnabled)
@@ -512,11 +602,10 @@ bool FKPIRegistry::ApplyKPIProfile(const FKPIProfile& KPIProfile)
 		}
 
 		// A KPI written before the profile is applied, ex: Boot, is evaluated again against the new threshold.
-		// SetKPIValue does not evaluate a KPI disabled here, it only stores the value.
-		const FKPIValue* ExistingValue = Values.Find(It->Key);
+		FKPIValue* ExistingValue = Values.Find(It->Key);
 		if (Settings.Threshold.IsSet() && ExistingValue != nullptr && ExistingValue->State != FKPIValue::NotSet)
 		{
-			SetKPIValue(It->Key, ExistingValue->CurrentValue);
+			ExistingValue->Evaluate();
 		}
 	}
 

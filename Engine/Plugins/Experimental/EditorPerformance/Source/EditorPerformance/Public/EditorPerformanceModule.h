@@ -93,6 +93,7 @@ private:
 	bool IsEditorBusy() const;
 
 	void DebugForceKPIIntoBadStateIfNeeded();
+	void DebugForceKPIValuesIfNeeded();
 
 	FText GetMemoryPressureDisplayValue(const float) const;
 	FText GetDynamicInvalidationDisplayValue(const float) const;
@@ -165,12 +166,18 @@ private:
 	FGuid							VirtualAssetEfficiencyKPI;
 	FGuid							AvailableMemoryKPI;
 	FGuid							MemoryPressureKPI;
+	FGuid							EditorMemoryKPI;
+	FGuid							EditorWorkingSetKPI;
 	FGuid							IdleMemoryGrowthKPI;
 	FGuid							DynamicInvalidationKPI;
 
 	FGuid							EngineDirFreeSpaceKPI;
 	FGuid							ProjectDirFreeSpaceKPI;
 	FGuid							UserDirFreeSpaceKPI;
+
+	/** Editor.PerformanceKPI.ForceValue as last applied, and the KPIs it overrides. */
+	FString							AppliedForceKPIValue;
+	TArray<FGuid>					ForcedValueKPIs;
 };
 
 

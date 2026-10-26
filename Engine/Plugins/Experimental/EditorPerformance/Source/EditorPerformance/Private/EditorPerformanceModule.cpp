@@ -119,6 +119,12 @@ const FText AvailableMemoryKPIText = LOCTEXT("AvailableMemory", "Available Memor
 const FName MemoryPressureKPIName = TEXT("Memory Pressure");
 const FText MemoryPressureKPIText = LOCTEXT("MemoryPressure", "Memory Pressure");
 
+const FName EditorMemoryKPIName = TEXT("Editor Memory");
+const FText EditorMemoryKPIText = LOCTEXT("EditorMemory", "Editor Memory");
+
+const FName EditorWorkingSetKPIName = TEXT("Editor Working Set");
+const FText EditorWorkingSetKPIText = LOCTEXT("EditorWorkingSet", "Editor Working Set");
+
 const FName IdleMemoryGrowthKPIName = TEXT("Idle Memory Growth");
 const FText IdleMemoryGrowthKPIText = LOCTEXT("IdleMemoryGrowth", "Idle Memory Growth");
 
@@ -149,6 +155,14 @@ static FAutoConsoleVariableRef CVarForceBadKPIState(
 	TEXT("Editor.PerformanceKPI.ForceBadState"),
 	GForceBadKPIState,
 	TEXT("The name (category_name) of a KPI to force into a bad state. The KPI will stay in a bad state as long as this cvar isn't cleared."),
+	ECVF_Default);
+
+static FString GForceKPIValue = TEXT("");
+static FAutoConsoleVariableRef CVarForceKPIValue(
+	TEXT("Editor.PerformanceKPI.ForceValue"),
+	GForceKPIValue,
+	TEXT("Replaces the values written to KPIs, to test how they are evaluated and reported. A comma separated list of category_name=value, ")
+	TEXT("for example Memory_Memory_Pressure=3. Once cleared, the real values return the next time each KPI is written."),
 	ECVF_Default);
 
 namespace
@@ -327,6 +341,9 @@ void FEditorPerformanceModule::InitializeEditor()
 		CloudDDCReadSpeedKPI		= KPIRegistry.DeclareKPIValue(CacheCategoryName, CacheCategoryText, CloudDDCReadSpeedKPIName, CloudDDCReadSpeedKPIText, 100.0, NoSetLimit, FKPIValue::GreaterThan, FKPIValue::MegaBitsPerSecond);
 		EditorStallRateKPI			= KPIRegistry.DeclareKPIValue(EditorCategoryName, EditorCategoryText, EditorStallRateKPIName, EditorStallRateKPIText, 0.0, NoSetLimit, FKPIValue::LessThan, FKPIValue::Percent);
 		PIEStallRateKPI				= KPIRegistry.DeclareKPIValue(PIECategoryName, PIECategoryText, PIEStallRateKPIName, PIEStallRateKPIText, 0.0, NoSetLimit, FKPIValue::LessThan, FKPIValue::Percent);
+
+		KPIRegistry.SetKPIUseHistory(EditorStallRateKPI, true, HighFrequencyUpdateIntervalSeconds);
+		KPIRegistry.SetKPIUseHistory(PIEStallRateKPI, true, HighFrequencyUpdateIntervalSeconds);
 	}
 
 	// Load the KPI profiles once every KPI is declared and the startup map is open
@@ -429,6 +446,8 @@ void FEditorPerformanceModule::InitializeKPIs()
 	
 	{
 		AvailableMemoryKPI			= KPIRegistry.DeclareKPIValue(MemoryCategoryName, MemoryCategoryText, AvailableMemoryKPIName, AvailableMemoryKPIText, 128.0, NoSetLimit, FKPIValue::GreaterThanOrEqual, FKPIValue::GigaBytes);
+		EditorMemoryKPI				= KPIRegistry.DeclareKPIValue(MemoryCategoryName, MemoryCategoryText, EditorMemoryKPIName, EditorMemoryKPIText, 0.0, NoSetLimit, FKPIValue::LessThan, FKPIValue::GigaBytes);
+		EditorWorkingSetKPI			= KPIRegistry.DeclareKPIValue(MemoryCategoryName, MemoryCategoryText, EditorWorkingSetKPIName, EditorWorkingSetKPIText, 0.0, NoSetLimit, FKPIValue::LessThan, FKPIValue::GigaBytes);
 
 		FKPIValue MemoryPressureKPIValue = FKPIValue(MemoryCategoryName, MemoryCategoryText, MemoryPressureKPIName, MemoryPressureKPIText, FKPIValue::ESeverity::Critical,
 										(int)FGenericPlatformMemoryStats::EMemoryPressureStatus::Nominal, MemoryPressureKPILimit,
@@ -440,6 +459,11 @@ void FEditorPerformanceModule::InitializeKPIs()
 		IdleMemoryGrowthKPI			= KPIRegistry.DeclareKPIValue(MemoryCategoryName, MemoryCategoryText, IdleMemoryGrowthKPIName, IdleMemoryGrowthKPIText, 0.0, IdleMemoryGrowthKPILimit, FKPIValue::LessThan, FKPIValue::MegaBytes);
 		KPIRegistry.InvalidateKPIValue(IdleMemoryGrowthKPI);
 		KPIRegistry.SetKPIEnabled(IdleMemoryGrowthKPI, GIdleMemoryGrowthEnable);
+	}
+
+	for (const FGuid& HistoryKPI : { AvailableMemoryKPI, MemoryPressureKPI, EditorMemoryKPI, EditorWorkingSetKPI, EditorHitchRateKPI, PIEHitchRateKPI })
+	{
+		KPIRegistry.SetKPIUseHistory(HistoryKPI, true, HighFrequencyUpdateIntervalSeconds);
 	}
 
 	{
@@ -672,6 +696,8 @@ void FEditorPerformanceModule::HitchSamplerCallback()
 
 void FEditorPerformanceModule::UpdateKPIsHighFrequency()
 {
+	DebugForceKPIValuesIfNeeded();
+
 	const UEditorPerformanceSettings* EditorPerformanceSettings = GetDefault<UEditorPerformanceSettings>();
 
 	if (EditorPerformanceSettings && EditorPerformanceSettings->bEnableEditorPeformanceTool == false)
@@ -683,6 +709,10 @@ void FEditorPerformanceModule::UpdateKPIsHighFrequency()
 	const FPlatformMemoryStats MemoryStats = FPlatformMemory::GetStats();
 	KPIRegistry.SetKPIValue(AvailableMemoryKPI, static_cast<float>(MemoryStats.AvailablePhysical) / (1024.0f * 1024.0f * 1024.0f));
 	KPIRegistry.SetKPIValue(MemoryPressureKPI, static_cast<float>(MemoryStats.GetMemoryPressureStatus()));
+
+	// UsedVirtual also counts the reserved address space on Linux and Mac
+	KPIRegistry.SetKPIValue(EditorMemoryKPI, static_cast<float>(MemoryStats.UsedVirtual) / (1024.0f * 1024.0f * 1024.0f));
+	KPIRegistry.SetKPIValue(EditorWorkingSetKPI, static_cast<float>(MemoryStats.UsedPhysical) / (1024.0f * 1024.0f * 1024.0f));
 
 	UpdateIdleMemoryKPI(MemoryStats);
 
@@ -958,6 +988,53 @@ void FEditorPerformanceModule::UpdateKPIsLowFrequency()
 	}
 
 	DebugForceKPIIntoBadStateIfNeeded();
+}
+
+void FEditorPerformanceModule::DebugForceKPIValuesIfNeeded()
+{
+	if (GForceKPIValue == AppliedForceKPIValue)
+	{
+		return;
+	}
+	AppliedForceKPIValue = GForceKPIValue;
+
+	for (const FGuid& Id : ForcedValueKPIs)
+	{
+		KPIRegistry.SetKPIValueOverride(Id, TOptional<float>());
+	}
+	ForcedValueKPIs.Reset();
+
+	TArray<FString> Entries;
+	GForceKPIValue.ParseIntoArray(Entries, TEXT(","));
+	for (const FString& Entry : Entries)
+	{
+		FString PathString;
+		FString ValueString;
+		if (!Entry.Split(TEXT("="), &PathString, &ValueString))
+		{
+			continue;
+		}
+
+		const FName Path(*PathString.TrimStartAndEnd());
+		const float Value = FCString::Atof(*ValueString.TrimStartAndEnd());
+		FGuid ForcedKPI;
+		for (FKPIValues::TConstIterator KPIValueIt(GetKPIRegistry().GetKPIValues()); KPIValueIt; ++KPIValueIt)
+		{
+			if (KPIValueIt->Value.Path == Path)
+			{
+				ForcedKPI = KPIValueIt->Key;
+				break;
+			}
+		}
+
+		if (ForcedKPI.IsValid() && KPIRegistry.SetKPIValueOverride(ForcedKPI, Value))
+		{
+			ForcedValueKPIs.Add(ForcedKPI);
+
+			// Also forces the KPIs that are rarely written
+			KPIRegistry.SetKPIValue(ForcedKPI, Value);
+		}
+	}
 }
 
 void FEditorPerformanceModule::DebugForceKPIIntoBadStateIfNeeded()

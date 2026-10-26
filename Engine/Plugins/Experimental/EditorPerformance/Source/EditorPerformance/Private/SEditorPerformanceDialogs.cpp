@@ -20,6 +20,8 @@
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SHyperlink.h"
 #include "EditorPerformanceModule.h"
+#include "HAL/PlatformMemory.h"
+#include "SKPIHistoryGraph.h"
 #include "Modules/ModuleManager.h"
 #include "IDocumentation.h"
 #include "ISettingsModule.h"
@@ -302,11 +304,11 @@ TSharedRef<SWidget> CreateGridSlotHeaderWidget(FText SlotText, FMargin Margin, E
 	];
 }
 
-TSharedRef<SWidget> CreateGridSlotWidget(TAttribute<FText> SlotText, FMargin Margin, ETextJustify::Type TextJustify = ETextJustify::Left)
+TSharedRef<SWidget> CreateGridSlotWidget(TAttribute<FText> SlotText, FMargin Margin, ETextJustify::Type TextJustify = ETextJustify::Left, FSlateColor BackgroundColor = EStyleColor::Background)
 {
 	return SNew(SBorder)
 	.BorderImage(FAppStyle::Get().GetBrush("WhiteBrush"))
-	.BorderBackgroundColor(EStyleColor::Background)
+	.BorderBackgroundColor(BackgroundColor)
 	[
 		SNew(SBorder)
 		.BorderImage(FAppStyle::Get().GetBrush("NoBorder"))
@@ -319,6 +321,220 @@ TSharedRef<SWidget> CreateGridSlotWidget(TAttribute<FText> SlotText, FMargin Mar
 			.Justification(TextJustify)
 		]
 	];
+}
+
+namespace UE::EditorPerformance::Private
+{
+	FSlateColor GetKPIRowBackgroundColor(int32 RowIndex)
+	{
+		const FTableRowStyle& RowStyle = FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("TableView.AlternatingRow");
+		return (RowIndex % 2 == 0 ? RowStyle.EvenRowBackgroundBrush : RowStyle.OddRowBackgroundBrush).TintColor;
+	}
+
+	/** One line of a KPI history graph. */
+	struct FKPIGraphLine
+	{
+		/** Path of the KPI drawn by the line. */
+		FName KPIPath;
+		FText Label;
+		FSlateColor Color;
+		bool bFilled = false;
+	};
+
+	/** How a KPI is graphed together with other KPIs. A KPI without a layout is graphed alone. */
+	struct FKPIGraphLayout
+	{
+		/** The first line is the KPI the graph belongs to. */
+		TArray<FKPIGraphLine> Lines;
+
+		/** KPI whose values shade the background, through GetBand. */
+		FName BandsKPIPath;
+		TFunction<TOptional<FKPIHistoryGraphBand>(float)> GetBand;
+
+		/** Fixed top of the vertical axis. It scales to the data when unset. */
+		TOptional<float> MaxValue;
+
+		/** Shown while the KPI has no value in the graph, {0} being the duration of the graph. */
+		FText EmptyTextFormat;
+	};
+
+	const TArray<FKPIGraphLayout>& GetKPIGraphLayouts()
+	{
+		static const TArray<FKPIGraphLayout> Layouts = []()
+		{
+			TArray<FKPIGraphLayout> Result;
+
+			FKPIGraphLayout& AvailableMemory = Result.AddDefaulted_GetRef();
+			AvailableMemory.Lines.Add({ TEXT("Memory_Available_Memory"), LOCTEXT("AvailableMemorySeries", "Available"), FStyleColors::AccentBlue, true });
+			AvailableMemory.BandsKPIPath = TEXT("Memory_Memory_Pressure");
+			AvailableMemory.GetBand = [](float Value) -> TOptional<FKPIHistoryGraphBand>
+			{
+				switch (static_cast<FGenericPlatformMemoryStats::EMemoryPressureStatus>(FMath::RoundToInt(Value)))
+				{
+				case FGenericPlatformMemoryStats::EMemoryPressureStatus::Critical:
+					return FKPIHistoryGraphBand{ FStyleColors::Error.GetSpecifiedColor().CopyWithNewOpacity(0.2f), LOCTEXT("MemoryPressureCriticalBand", "Memory pressure: Critical") };
+				case FGenericPlatformMemoryStats::EMemoryPressureStatus::Warning:
+					return FKPIHistoryGraphBand{ FStyleColors::Warning.GetSpecifiedColor().CopyWithNewOpacity(0.15f), LOCTEXT("MemoryPressureWarningBand", "Memory pressure: Warning") };
+				default:
+					return TOptional<FKPIHistoryGraphBand>();
+				}
+			};
+			AvailableMemory.MaxValue = FMath::Max(static_cast<float>(static_cast<double>(FPlatformMemory::GetConstants().TotalPhysical) / (1024.0 * 1024.0 * 1024.0)), 1.0f);
+
+			FKPIGraphLayout& EditorMemory = Result.AddDefaulted_GetRef();
+			EditorMemory.Lines.Add({ TEXT("Memory_Editor_Memory"), LOCTEXT("EditorCommittedMemorySeries", "Committed"), FStyleColors::AccentPurple, true });
+			EditorMemory.Lines.Add({ TEXT("Memory_Editor_Working_Set"), LOCTEXT("EditorWorkingSetSeries", "Working set"), FStyleColors::AccentPink, false });
+
+			FKPIGraphLayout& EditorHitchRate = Result.AddDefaulted_GetRef();
+			EditorHitchRate.Lines.Add({ TEXT("Editor_Hitch_Rate"), LOCTEXT("HitchRateSeries", "Hitch rate"), FStyleColors::AccentOrange, true });
+			EditorHitchRate.Lines.Add({ TEXT("Editor_Stall_Rate"), LOCTEXT("StallRateSeries", "Stall rate"), FStyleColors::AccentPurple, false });
+
+			FKPIGraphLayout& PIEHitchRate = Result.AddDefaulted_GetRef();
+			PIEHitchRate.Lines.Add({ TEXT("PIE_Hitch_Rate"), LOCTEXT("HitchRateSeries", "Hitch rate"), FStyleColors::AccentOrange, true });
+			PIEHitchRate.Lines.Add({ TEXT("PIE_Stall_Rate"), LOCTEXT("StallRateSeries", "Stall rate"), FStyleColors::AccentPurple, false });
+			PIEHitchRate.EmptyTextFormat = LOCTEXT("PIEHitchRateEmpty", "No PIE session in the last {0}");
+
+			return Result;
+		}();
+		return Layouts;
+	}
+
+	const FKPIGraphLayout* FindKPIGraphLayout(FName KPIPath)
+	{
+		return GetKPIGraphLayouts().FindByPredicate([KPIPath](const FKPIGraphLayout& Layout) { return Layout.Lines[0].KPIPath == KPIPath; });
+	}
+
+	/** Whether a KPI is drawn in the graph of another KPI. */
+	bool IsKPIGraphedWithAnother(FName KPIPath)
+	{
+		for (const FKPIGraphLayout& Layout : GetKPIGraphLayouts())
+		{
+			if (Layout.BandsKPIPath == KPIPath)
+			{
+				return true;
+			}
+			for (int32 LineIndex = 1; LineIndex < Layout.Lines.Num(); ++LineIndex)
+			{
+				if (Layout.Lines[LineIndex].KPIPath == KPIPath)
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	TSharedPtr<const FKPIHistory> FindKPIHistory(const FKPIRegistry& KPIRegistry, FName KPIPath)
+	{
+		for (FKPIValues::TConstIterator It(KPIRegistry.GetKPIValues()); It; ++It)
+		{
+			if (It->Value.Path == KPIPath)
+			{
+				return It->Value.GetHistory();
+			}
+		}
+		return TSharedPtr<const FKPIHistory>();
+	}
+
+	bool HasKPIHistoryGraph(const FKPIValue& KPIValue)
+	{
+		return KPIValue.GetHistory().IsValid() && !IsKPIGraphedWithAnother(KPIValue.Path);
+	}
+
+	FText FormatAxisNumber(const FText& Format, float Value)
+	{
+		static const FNumberFormattingOptions Options = FNumberFormattingOptions().SetMaximumFractionalDigits(1);
+		return FText::Format(Format, FText::AsNumber(Value, &Options));
+	}
+
+	/** Short vertical axis label for a value of a KPI display type. */
+	FText FormatAxisValue(float Value, FKPIValue::EDisplayType DisplayType)
+	{
+		switch (DisplayType)
+		{
+		case FKPIValue::Bytes:
+			return FormatAxisNumber(LOCTEXT("BytesAxisLabel", "{0} B"), Value);
+		case FKPIValue::MegaBytes:
+			return FormatAxisNumber(LOCTEXT("MegaBytesAxisLabel", "{0} MB"), Value);
+		case FKPIValue::GigaBytes:
+			return FormatAxisNumber(LOCTEXT("GigaBytesAxisLabel", "{0} GB"), Value);
+		case FKPIValue::Percent:
+			return FormatAxisNumber(LOCTEXT("PercentAxisLabel", "{0}%"), Value);
+		case FKPIValue::Seconds:
+		case FKPIValue::Minutes:
+			return FormatAxisNumber(LOCTEXT("SecondsAxisLabel", "{0}s"), Value);
+		case FKPIValue::Milliseconds:
+			return FormatAxisNumber(LOCTEXT("MillisecondsAxisLabel", "{0} ms"), Value);
+		case FKPIValue::MegaBitsPerSecond:
+			return FormatAxisNumber(LOCTEXT("MegaBitsPerSecondAxisLabel", "{0} Mb/s"), Value);
+		default:
+			return FormatAxisNumber(FText::FromString(TEXT("{0}")), Value);
+		}
+	}
+
+	TSharedRef<SWidget> CreateKPIHistoryGraph(const FKPIRegistry& KPIRegistry, const FKPIValue& KPIValue)
+	{
+		// Only called for the KPIs with a history graph
+		const TSharedRef<const FKPIHistory> History = KPIValue.GetHistory().ToSharedRef();
+		const FKPIValue::EDisplayType DisplayType = KPIValue.DisplayType;
+		const FKPIValue::FGetCustomDisplayValue CustomDisplayValueGetter = KPIValue.CustomDisplayValueGetter;
+		const FGuid KPIId = KPIValue.Id;
+		const FKPIRegistry* KPIRegistryPtr = &KPIRegistry;
+
+		const float WindowSeconds = float(History->GetCapacity()) * History->GetSampleIntervalSeconds();
+
+		SKPIHistoryGraph::FArguments GraphArgs;
+		GraphArgs
+			.WindowSeconds(WindowSeconds)
+			.ExpectedIntervalSeconds(History->GetSampleIntervalSeconds())
+			.MinAutoMaxValue(DisplayType == FKPIValue::Percent ? 10.0f : 1.0f)
+			.Threshold(TAttribute<TOptional<float>>::CreateLambda([KPIRegistryPtr, KPIId]() -> TOptional<float>
+				{
+					FKPIValue Value;
+					if (KPIRegistryPtr->GetKPIValue(KPIId, Value) && Value.bEnabled)
+					{
+						return Value.ThresholdValue;
+					}
+					return TOptional<float>();
+				}))
+			.FormatAxisValue([DisplayType](float Value) { return FormatAxisValue(Value, DisplayType); })
+			.FormatValue([DisplayType, CustomDisplayValueGetter](float Value) { return FText::FromString(FKPIValue::GetValueAsString(Value, DisplayType, CustomDisplayValueGetter)); });
+
+		const FKPIGraphLayout* Layout = FindKPIGraphLayout(KPIValue.Path);
+		const FText EmptyTextFormat = Layout && !Layout->EmptyTextFormat.IsEmpty() ? Layout->EmptyTextFormat : LOCTEXT("KPIHistoryEmpty", "Not measured in the last {0}");
+		GraphArgs.EmptyText(FText::Format(EmptyTextFormat, SKPIHistoryGraph::FormatWindowDuration(WindowSeconds)));
+
+		TArray<FKPIHistoryGraphSeries> Series;
+		if (Layout)
+		{
+			for (const FKPIGraphLine& Line : Layout->Lines)
+			{
+				// Leaves out the KPIs without a history, e.g. the stall rates without the experimental features
+				const TSharedPtr<const FKPIHistory> LineHistory = Line.KPIPath == KPIValue.Path ? History : FindKPIHistory(KPIRegistry, Line.KPIPath);
+				if (LineHistory.IsValid())
+				{
+					Series.Add({ Line.Label, Line.Color, Line.bFilled, LineHistory });
+				}
+			}
+
+			if (!Layout->BandsKPIPath.IsNone() && Layout->GetBand)
+			{
+				GraphArgs.Bands(FKPIHistoryGraphBands{ FindKPIHistory(KPIRegistry, Layout->BandsKPIPath), Layout->GetBand });
+			}
+
+			if (Layout->MaxValue.IsSet())
+			{
+				GraphArgs.MaxValue(Layout->MaxValue);
+			}
+		}
+		else
+		{
+			Series.Add({ KPIValue.DisplayName, FStyleColors::AccentBlue, true, History });
+		}
+
+		GraphArgs.Series(MoveTemp(Series));
+		return SArgumentNew(GraphArgs, SKPIHistoryGraph);
+	}
 }
 
 TSharedRef<SWidget> SEditorPerformanceReportDialog::GetKPIGridPanel()
@@ -497,20 +713,24 @@ TSharedRef<SWidget> SEditorPerformanceReportDialog::GetKPIGridPanel()
 
 		Row++;
 
+		int32 CategoryRowIndex = 0;
 		for (const FKPIValue& KPIValue : KPIValues)
 		{
+			const FSlateColor RowBackground = UE::EditorPerformance::Private::GetKPIRowBackgroundColor(CategoryRowIndex++);
 			const FKPIValue::EState KPIValueState = KPIValue.GetState();
 
 			const FSlateColor KPIColor = KPIValueState == FKPIValue::Bad ? EStyleColor::Warning : EStyleColor::Foreground;
 			const float KPIIconSize = 8.0f;
 			const FText& KPIDisplayName = KPIValue.DisplayName;
 			const FName& KPIPath = KPIValue.Path;
+			const FGuid KPIId = KPIValue.Id;
+			const bool bHasHistoryGraph = UE::EditorPerformance::Private::HasKPIHistoryGraph(KPIValue);
 
 			Panel->AddSlot(GridColumns_Name, Row)
 			.HAlign(HAlign_Fill)
 			.VAlign(VAlign_Fill)
 			[
-				CreateGridSlotWidget(KPIDisplayName, DefaultMargin)
+				CreateGridSlotWidget(KPIDisplayName, DefaultMargin, ETextJustify::Left, RowBackground)
 			];
 
 			Panel->AddSlot(GridColumns_CurrentValue, Row)
@@ -537,7 +757,7 @@ TSharedRef<SWidget> SEditorPerformanceReportDialog::GetKPIGridPanel()
 						{
 							return FText();
 						}
-					}), DefaultMargin)
+					}), DefaultMargin, ETextJustify::Left, RowBackground)
 			];
 
 			if (KPIValue.ThresholdValue)
@@ -559,7 +779,7 @@ TSharedRef<SWidget> SEditorPerformanceReportDialog::GetKPIGridPanel()
 							{
 								return FText();
 							}
-						}), DefaultMargin)
+						}), DefaultMargin, ETextJustify::Left, RowBackground)
 				];
 
 				Panel->AddSlot(GridColumns_Failures, Row)
@@ -580,7 +800,7 @@ TSharedRef<SWidget> SEditorPerformanceReportDialog::GetKPIGridPanel()
 							return FText();
 						}
 
-					}), DefaultMargin)
+					}), DefaultMargin, ETextJustify::Left, RowBackground)
 				];
 
 				Panel->AddSlot(GridColumns_WarningIcon, Row)
@@ -589,7 +809,7 @@ TSharedRef<SWidget> SEditorPerformanceReportDialog::GetKPIGridPanel()
 				[
 					SNew(SBorder)
 					.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
-					.BorderBackgroundColor(EStyleColor::Background)
+					.BorderBackgroundColor(RowBackground)
 					.Padding(DefaultMargin)
 					.HAlign(HAlign_Center)
 					.VAlign(VAlign_Center)
@@ -635,7 +855,7 @@ TSharedRef<SWidget> SEditorPerformanceReportDialog::GetKPIGridPanel()
 				.HAlign(HAlign_Fill)
 				.VAlign(VAlign_Fill)
 				[
-					CreateGridSlotWidget(FText(), DefaultMargin)
+					CreateGridSlotWidget(FText(), DefaultMargin, ETextJustify::Left, RowBackground)
 				];
 			}
 
@@ -646,7 +866,7 @@ TSharedRef<SWidget> SEditorPerformanceReportDialog::GetKPIGridPanel()
 				[
 					SNew(SBorder)
 					.BorderImage(FAppStyle::Get().GetBrush("WhiteBrush"))
-					.BorderBackgroundColor(EStyleColor::Background)
+					.BorderBackgroundColor(RowBackground)
 					[
 						SNew(SBorder)
 						.BorderImage(FAppStyle::Get().GetBrush("NoBorder"))
@@ -700,17 +920,48 @@ TSharedRef<SWidget> SEditorPerformanceReportDialog::GetKPIGridPanel()
 				[
 					SNew(SBorder)
 					.BorderImage(FAppStyle::Get().GetBrush("WhiteBrush"))
-					.BorderBackgroundColor(EStyleColor::Background)
+					.BorderBackgroundColor(RowBackground)
 				];
 			}
 
 			Panel->AddSlot(GridColumns_Fill, Row)
 			.HAlign(HAlign_Fill)
 			[
-				CreateGridSlotWidget(FText(), DefaultMargin)
+				CreateGridSlotWidget(FText(), DefaultMargin, ETextJustify::Left, RowBackground)
 			];
 
 			Row++;
+
+			if (bHasHistoryGraph)
+			{
+				// Asks for no width, as the grid spreads the width of a spanning slot over its columns
+				Panel->AddSlot(GridColumns_Name, Row)
+				.ColumnSpan(GridColumns_Count)
+				.HAlign(HAlign_Fill)
+				[
+					SNew(SBox)
+					.WidthOverride(0.f)
+					.Visibility_Lambda([History = KPIValue.GetHistory()]()
+					{
+						return History.IsValid() && History->GetNumRecorded() > 0 ? EVisibility::Visible : EVisibility::Collapsed;
+					})
+					[
+						SNew(SBorder)
+						.BorderImage(FAppStyle::Get().GetBrush("WhiteBrush"))
+						.BorderBackgroundColor(RowBackground)
+						.Padding(FMargin(ColumnMargin, 4.f))
+						[
+							SNew(SBox)
+							.HeightOverride(120.f)
+							[
+								UE::EditorPerformance::Private::CreateKPIHistoryGraph(EditorPerfModule.GetKPIRegistry(), KPIValue)
+							]
+						]
+					]
+				];
+
+				Row++;
+			}
 		}
 	}
 

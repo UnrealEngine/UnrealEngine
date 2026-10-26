@@ -5,14 +5,50 @@
 #include "Containers/UnrealString.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
+#include "Containers/RingBuffer.h"
 #include "Delegates/Delegate.h"
 #include "Internationalization/Text.h"
 #include "Misc/Guid.h"
 #include "Misc/Optional.h"
 #include "UObject/NameTypes.h"
+#include "Templates/SharedPointer.h"
 #include "UObject/ObjectMacros.h"
 
 #include "KPIValue.generated.h"
+
+/** One value written to a KPI. */
+struct FKPIHistorySample
+{
+	/** FPlatformTime::Seconds() when the value was written */
+	double Time = 0.0;
+	float Value = 0.0f;
+};
+
+/** The most recent values written to a KPI, oldest first. */
+class FKPIHistory
+{
+public:
+	FKPIHistory(int32 InCapacity, float InSampleIntervalSeconds);
+
+	void Add(double Time, float Value);
+
+	const TRingBuffer<FKPIHistorySample>& GetSamples() const { return Samples; }
+	int32 GetCapacity() const { return Capacity; }
+	void SetCapacity(int32 InCapacity);
+
+	/** Seconds between two values of the KPI. */
+	float GetSampleIntervalSeconds() const { return SampleIntervalSeconds; }
+	void SetSampleIntervalSeconds(float InSampleIntervalSeconds);
+
+	/** Number of values recorded so far, including the ones dropped once the history is full. */
+	uint64 GetNumRecorded() const { return NumRecorded; }
+
+private:
+	TRingBuffer<FKPIHistorySample> Samples;
+	int32 Capacity = 1;
+	float SampleIntervalSeconds = 1.0f;
+	uint64 NumRecorded = 0;
+};
 
 class FKPIValue
 {
@@ -76,8 +112,15 @@ public:
 	FKPIValue()
 	{}
 
+	static constexpr int32 DefaultHistoryCapacity = 600;
+
 	EState				GetState() const;
 	void				SetValue(float Value);
+	/** Evaluates the current value again without recording it, e.g. after a threshold change. */
+	void				Evaluate();
+	/** Starts or stops recording the values of this KPI, written every SampleIntervalSeconds. */
+	void				SetUseHistory(bool bUseHistory, float SampleIntervalSeconds, int32 Capacity = DefaultHistoryCapacity);
+	TSharedPtr<const FKPIHistory> GetHistory() const { return History; }
 	static FString		GetValueAsString(float Value, FKPIValue::EDisplayType Type, const FGetCustomDisplayValue& CustomDisplayValueGetter);
 	static FString		GetComparisonAsString(FKPIValue::ECompare Compare);
 	static FString		GetComparisonAsPrettyString(FKPIValue::ECompare Compare);
@@ -104,9 +147,13 @@ public:
 	EDisplayType		DisplayType = EDisplayType::Number;
 	FGetCustomDisplayValue	CustomDisplayValueGetter;
 
+
 protected:
 	void UpdateState();
 
+private:
+	/** Values written while the history is on, shared by the copies of this KPI value. */
+	TSharedPtr<FKPIHistory>	History;
 };
 
 typedef TMap<FGuid, FKPIValue> FKPIValues;
@@ -160,8 +207,11 @@ public:
 	bool							DeclareKPIHint(FGuid Id, const FText& HintMessage, const FString& DocumentationLink = FString());
 
 	bool							SetKPIValue(FGuid Id, float CurrentValue);
+	/** Debug: replaces every value written to a KPI with this one, until it is reset. */
+	bool							SetKPIValueOverride(FGuid Id, TOptional<float> OverrideValue);
 	bool							SetKPIThreshold(FGuid Id, float ThresholdValue);
 	bool							SetKPIEnabled(FGuid Id, bool bEnabled);
+	bool							SetKPIUseHistory(FGuid Id, bool bUseHistory, float SampleIntervalSeconds, int32 Capacity = FKPIValue::DefaultHistoryCapacity);
 	bool							InvalidateKPIValue(FGuid Id);
 	bool 							GetKPIValue(FGuid Id, FKPIValue& Result) const;
 	bool 							GetKPIHint(FGuid Id, FKPIHint& Result) const;
@@ -181,6 +231,7 @@ public:
 private:
 
 	FKPIValues						Values;
+	TMap<FGuid, float>				ValueOverrides;
 	FKPIProfiles					Profiles;
 	FKPIHints						Hints;
 
