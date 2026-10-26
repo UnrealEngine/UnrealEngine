@@ -26,6 +26,8 @@ public class ShaderConductor : ModuleRules
 			string SCBinariesDir = Path.Combine(Target.UEThirdPartyBinariesDirectory, "ShaderConductor", SCArchDir);
 			AddDependency(SCBinariesDir, "dxcompiler.dll");
 			AddDependency(SCBinariesDir, "ShaderConductor.dll", bAddPDB: true);
+			// Not linked, but FDxcModuleWrapper loads it beside dxcompiler.dll for validation and signing.
+			RuntimeDependencies.Add(Path.Combine(SCBinariesDir, "dxil.dll"), StagedFileType.NonUFS);
 			
 			string SCLibPath = Path.Combine(Target.UEThirdPartySourceDirectory, "ShaderConductor", "ShaderConductor", "lib", SCArchDir, "ShaderConductor.lib");
 			PublicAdditionalLibraries.Add(SCLibPath);

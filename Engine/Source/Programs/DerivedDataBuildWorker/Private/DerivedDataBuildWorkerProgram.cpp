@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "DerivedDataBuildWorkerMain.h"
+
 #include "Compression/CompressedBuffer.h"
 #include "Containers/SharedString.h"
 #include "Containers/UnrealString.h"
@@ -419,7 +421,16 @@ TUniquePtr<FArchive> FBuildWorkerProgram::OpenOutput(FStringView ActionPath, con
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-DERIVEDDATABUILDWORKER_API int32 BuildWorkerMain(int32 ArgC, TCHAR* ArgV[], const TCHAR* ExtraArgs, const TCHAR* LoadModules)
+static const TCHAR* GBuildWorkerMainExtraArgs = TEXT("-Unattended");
+static const TCHAR* GBuildWorkerMainLoadModules = TEXT("*");
+
+FBuildWorkerMainArgsRegistrant::FBuildWorkerMainArgsRegistrant(const TCHAR* ExtraArgs, const TCHAR* LoadModules)
+{
+	GBuildWorkerMainExtraArgs = ExtraArgs;
+	GBuildWorkerMainLoadModules = LoadModules;
+}
+
+int32 BuildWorkerMain(int32 ArgC, TCHAR* ArgV[])
 {
 	ON_SCOPE_EXIT
 	{
@@ -433,7 +444,7 @@ DERIVEDDATABUILDWORKER_API int32 BuildWorkerMain(int32 ArgC, TCHAR* ArgV[], cons
 
 	uint64 WorkerStartTime = FPlatformTime::Cycles64();
 
-	if (const int32 ErrorLevel = GEngineLoop.PreInit(ArgC, ArgV, ExtraArgs))
+	if (const int32 ErrorLevel = GEngineLoop.PreInit(ArgC, ArgV, GBuildWorkerMainExtraArgs))
 	{
 		return ErrorLevel;
 	}
@@ -452,7 +463,7 @@ DERIVEDDATABUILDWORKER_API int32 BuildWorkerMain(int32 ArgC, TCHAR* ArgV[], cons
 	ModuleManager.LoadModule(TEXT("DerivedDataCache"));
 
 	TArray<FName> Modules;
-	UE::String::ParseTokens(LoadModules, '+', [&ModuleManager](FStringView ModulePattern)
+	UE::String::ParseTokens(GBuildWorkerMainLoadModules, '+', [&ModuleManager](FStringView ModulePattern)
 	{
 		TArray<FName> Modules;
 		ModuleManager.FindModules(*WriteToString<64>(ModulePattern), Modules);
@@ -479,5 +490,5 @@ DERIVEDDATABUILDWORKER_API int32 BuildWorkerMain(int32 ArgC, TCHAR* ArgV[], cons
 
 INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 {
-	return BuildWorkerMain(ArgC, ArgV, TEXT("-Unattended"), TEXT("*"));
+	return BuildWorkerMain(ArgC, ArgV);
 }

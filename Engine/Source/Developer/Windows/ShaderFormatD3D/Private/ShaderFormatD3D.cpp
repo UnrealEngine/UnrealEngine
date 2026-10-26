@@ -308,6 +308,10 @@ public:
 	}
 
 private:
+	// ShaderConductor is delay-loaded by name from outside the executable directory.
+	// It must be loaded by path before the DXC and FXC fallback paths call into it.
+	// A member keeps it out of the version.
+	FShaderConductorModuleWrapper ShaderConductorModule;
 	UE::ShaderBuild::FShaderBuildFunctions BuildFunctions;
 };
 
