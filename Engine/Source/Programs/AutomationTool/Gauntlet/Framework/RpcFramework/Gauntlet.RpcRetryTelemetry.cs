@@ -17,9 +17,12 @@ public static class RpcRetryTelemetry
 {
 	private static readonly ConcurrentQueue<RpcRetryEvent> RecordedEvents = new ConcurrentQueue<RpcRetryEvent>();
 
+	private static readonly ConcurrentQueue<PhaseRetryEvent> RecordedPhaseEvents = new ConcurrentQueue<PhaseRetryEvent>();
+
 	/// <summary>
-	/// Total retries beyond which the run is unhealthy even if it passes. Counted PROCESS-WIDE, not per
-	/// test, so under <c>-parallel=N</c> it trips roughly N times sooner than a per-test budget.
+	/// Total RPC retries beyond which the run is unhealthy even if it passes. Phase retries are not counted.
+	/// Counted PROCESS-WIDE, not per test, so under <c>-parallel=N</c> it trips roughly N times sooner than a
+	/// per-test budget.
 	/// </summary>
 	public static int RetryBudgetWarningThreshold { get; set; } = 20;
 
@@ -29,6 +32,14 @@ public static class RpcRetryTelemetry
 		ArgumentNullException.ThrowIfNull(InEvent);
 
 		RecordedEvents.Enqueue(InEvent);
+	}
+
+	/// <summary>Records a finished phase-level retry loop for the "Phase Retries" section of the summary.</summary>
+	public static void RecordPhaseRetry(PhaseRetryEvent InEvent)
+	{
+		ArgumentNullException.ThrowIfNull(InEvent);
+
+		RecordedPhaseEvents.Enqueue(InEvent);
 	}
 
 	/// <summary>Every retry event recorded so far, in the order they completed.</summary>
@@ -52,20 +63,42 @@ public static class RpcRetryTelemetry
 		while (RecordedEvents.TryDequeue(out _))
 		{
 		}
+
+		while (RecordedPhaseEvents.TryDequeue(out _))
+		{
+		}
 	}
 
 	/// <summary>
 	/// Renders a human-readable summary, or null when nothing was retried. Emit it even on a passing
-	/// test - a retry on a green run is the signal that would otherwise be lost.
+	/// test - a retry on a green run is the signal that would otherwise be lost. RPC retries and
+	/// phase-level retries get separate sections; a section with nothing to report is left out.
 	/// </summary>
 	public static string? BuildSummary()
 	{
 		RpcRetryEvent[] Events = RecordedEvents.ToArray();
-		if (Events.Length == 0)
+		PhaseRetryEvent[] PhaseEvents = RecordedPhaseEvents.ToArray();
+		if (Events.Length == 0 && PhaseEvents.Length == 0)
 		{
 			return null;
 		}
 
+		System.Text.StringBuilder Builder = new System.Text.StringBuilder();
+		if (Events.Length > 0)
+		{
+			AppendRpcSummary(Builder, Events);
+		}
+
+		if (PhaseEvents.Length > 0)
+		{
+			AppendPhaseSummary(Builder, PhaseEvents);
+		}
+
+		return Builder.ToString().TrimEnd();
+	}
+
+	private static void AppendRpcSummary(System.Text.StringBuilder Builder, RpcRetryEvent[] Events)
+	{
 		int TotalRetries = Events.Sum(Event => Event.RetryCount);
 		int Recovered = Events.Count(Event => Event.Outcome == RpcRetryOutcome.Recovered);
 		int Exhausted = Events.Count(Event => Event.Outcome == RpcRetryOutcome.Exhausted);
@@ -76,7 +109,6 @@ public static class RpcRetryTelemetry
 		string FailedPart = Failed > 0 ? $", {Failed} failed" : string.Empty;
 		string CancelledPart = Cancelled > 0 ? $", {Cancelled} cancelled" : string.Empty;
 
-		System.Text.StringBuilder Builder = new System.Text.StringBuilder();
 		Builder.AppendLine($"RPC Retries: {TotalRetries} across {Events.Length} call(s) - "
 			+ $"{Recovered} recovered, {Exhausted} exhausted{FailedPart}{CancelledPart}, "
 			+ $"{TotalDelay.TotalSeconds:F1}s spent waiting");
@@ -106,8 +138,41 @@ public static class RpcRetryTelemetry
 			Builder.AppendLine($"  WARNING: retry budget exceeded ({TotalRetries} > {RetryBudgetWarningThreshold}). "
 				+ "This run leaned on retry heavily and should be treated as unhealthy even if it passed.");
 		}
+	}
 
-		return Builder.ToString().TrimEnd();
+	private static void AppendPhaseSummary(System.Text.StringBuilder Builder, PhaseRetryEvent[] Events)
+	{
+		int TotalRetries = Events.Sum(Event => Event.RetryCount);
+		int Recovered = Events.Count(Event => Event.Outcome == RpcRetryOutcome.Recovered);
+		int Exhausted = Events.Count(Event => Event.Outcome == RpcRetryOutcome.Exhausted);
+		int Failed = Events.Count(Event => Event.Outcome == RpcRetryOutcome.Failed);
+		int Cancelled = Events.Count(Event => Event.Outcome == RpcRetryOutcome.Cancelled);
+		TimeSpan TotalDelay = TimeSpan.FromTicks(Events.Sum(Event => Event.TotalDelay.Ticks));
+
+		string FailedPart = Failed > 0 ? $", {Failed} failed" : string.Empty;
+		string CancelledPart = Cancelled > 0 ? $", {Cancelled} cancelled" : string.Empty;
+
+		Builder.AppendLine($"Phase Retries: {TotalRetries} across {Events.Length} run(s) - "
+			+ $"{Recovered} recovered, {Exhausted} exhausted{FailedPart}{CancelledPart}, "
+			+ $"{TotalDelay.TotalSeconds:F1}s spent waiting");
+
+		foreach (IGrouping<string, PhaseRetryEvent> Group in Events.GroupBy(Event => Event.Label).OrderByDescending(Group => Group.Sum(Event => Event.RetryCount)))
+		{
+			int GroupRetries = Group.Sum(Event => Event.RetryCount);
+			int GroupExhausted = Group.Count(Event => Event.Outcome == RpcRetryOutcome.Exhausted);
+			int GroupFailed = Group.Count(Event => Event.Outcome == RpcRetryOutcome.Failed);
+
+			string Flag = GroupExhausted > 0
+				? $"  <-- {GroupExhausted} EXHAUSTED, INVESTIGATION REQUESTED"
+				: GroupFailed > 0
+					? $"  <-- {GroupFailed} failed with retries still available"
+					: string.Empty;
+
+			string? Cause = Group.Select(Event => Event.Cause).LastOrDefault(EventCause => !string.IsNullOrEmpty(EventCause));
+			string CausePart = Cause is not null ? $", cause: {Cause}" : string.Empty;
+
+			Builder.AppendLine($"  {Group.Key}: {GroupRetries} retries over {Group.Count()} run(s){CausePart}{Flag}");
+		}
 	}
 
 	/// <summary>
@@ -124,6 +189,8 @@ public static class RpcRetryTelemetry
 
 		// Cancelled is deliberately excluded - the caller gave up, which is not evidence of a defect.
 		bool bUnhealthy = RecordedEvents.Any(Event =>
+				Event.Outcome == RpcRetryOutcome.Exhausted || Event.Outcome == RpcRetryOutcome.Failed)
+			|| RecordedPhaseEvents.Any(Event =>
 				Event.Outcome == RpcRetryOutcome.Exhausted || Event.Outcome == RpcRetryOutcome.Failed)
 			|| GetTotalRetryCount() > RetryBudgetWarningThreshold;
 
