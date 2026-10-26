@@ -310,7 +310,7 @@ namespace UE::Zen {
 		static const char* HeaderString = [&] {
 			static TAnsiStringBuilder<64> SessionIdHeader;
 			SessionIdHeader << "UE-Session: " << SessionId;
-			return SessionIdHeader.GetData(); 
+			return *SessionIdHeader;
 		}();
 
 		return HeaderString;
@@ -332,7 +332,8 @@ namespace UE::Zen {
 
 		const char* CommonHeaders[] = {
 			GetSessionIdHeader(),
-			RequestIdHeader.GetData(),
+			// curl_slist_append needs NULL-terminated strings; GetData() does not guarantee one
+			*RequestIdHeader,
 			// Strip any Expect: 100-Continue header since this just introduces latency
 			"Expect:",	
 			nullptr
