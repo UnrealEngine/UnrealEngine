@@ -575,15 +575,16 @@ namespace UE::Sanitizer::AddressSanitizer {
 
 } // UE::Sanitizer::AddressSanitizer
 
-using namespace UE::Sanitizer;
-using namespace UE::Sanitizer::AddressSanitizer;
-
 #define INSTRUMENTATION_ASAN_FUNCTION_PREFIX INSTRUMENTATION_FUNCTION_ATTRIBUTES CORE_API
+
+namespace UE::Sanitizer::AddressSanitizer {
 
 // ------------------------------------------------------------------------------
 // Instrumentation handlers, hotpatched into the __Thunk__Instrument_* functions.
 // Each one checks the shadow for the accessed range and reports when it hits poison.
 // The atomic handlers must perform the real atomic op since the compiler replaced the original instruction.
+// The handlers sit inside the namespace (extern "C" keeps the unmangled names) rather than relying
+// on global using directives, which leak into the other sanitizer cpps in unity builds.
 // ------------------------------------------------------------------------------
 extern "C" {
 
@@ -758,8 +759,6 @@ extern "C" {
 #undef ASAN_INSTRUMENT_FETCHAND_FUNC
 #undef ASAN_CHECK_ATOMIC
 }
-
-namespace UE::Sanitizer::AddressSanitizer {
 
 // ------------------------------------------------------------------------------
 // FMallocASan: proxy over the real allocator. Surrounds every allocation with poisoned redzones
