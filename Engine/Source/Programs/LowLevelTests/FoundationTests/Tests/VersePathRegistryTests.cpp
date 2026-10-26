@@ -1523,7 +1523,6 @@ void FVersePathRegistryTestsBase::RunSharedPathAcrossBuildersTests()
 {
 	using namespace UE::VersePathRegistry;
 	using namespace UE::Core;
-	using EAccess = EVerseAccessLevel;
 
 	// Regression: a non-module path shared by several packages (a class under a shared module -- mirrors a builtin
 	// like /verse.org/Verse/attribute that many packages reference) registered in ONE batch. The shared module is kept
