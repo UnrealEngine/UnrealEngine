@@ -33,7 +33,19 @@ namespace NiagaraRendererLightsPrivate
 		ECVF_Default
 	);
 
-#if WITH_NIAGARA_RENDERER_DEBUGDRAW 
+	float GetOwnerRadiusScale(ENiagaraLightRadiusOwnerScaleMode Mode, const FVector& OwnerScale)
+	{
+		const FVector AbsScale = OwnerScale.GetAbs();
+		switch (Mode)
+		{
+			case ENiagaraLightRadiusOwnerScaleMode::XAxis:		return float(AbsScale.X);
+			case ENiagaraLightRadiusOwnerScaleMode::AverageXY:	return float((AbsScale.X + AbsScale.Y) * 0.5);
+			case ENiagaraLightRadiusOwnerScaleMode::MaxAxis:	return float(AbsScale.GetMax());
+			default:											return 1.0f;
+		}
+	}
+
+#if WITH_NIAGARA_RENDERER_DEBUGDRAW
 	void DebugDraw(FNiagaraSystemInstance* SystemInstance, TArrayView<FNiagaraRendererLights::SimpleLightData> InLightData)
 	{
 		UWorld* World = SystemInstance->GetWorld();
@@ -158,6 +170,13 @@ FNiagaraDynamicDataBase* FNiagaraRendererLights::GenerateDynamicData(const FNiag
 	const FTransform SimToWorld = bUseLocalSpace ? SystemInstance->GetOwnerWorldTransform().Get(InstanceSimToWorld) : InstanceSimToWorld;
 	const FVector3f DefaultSimPos = FVector3f::ZeroVector;
 
+	float RadiusScale = Properties->RadiusScale;
+	if (Properties->RadiusOwnerScaleMode != ENiagaraLightRadiusOwnerScaleMode::None)
+	{
+		const FVector OwnerScale = SystemInstance->GetOwnerWorldTransform().Get(SystemInstance->GetTileRelativeTransform()).GetScale3D();
+		RadiusScale *= NiagaraRendererLightsPrivate::GetOwnerRadiusScale(Properties->RadiusOwnerScaleMode, OwnerScale);
+	}
+
 	const FNiagaraParameterStore& ParameterStore = Emitter->GetRendererBoundVariables();
 	const FVector3f DefaultPos = ParameterStore.GetParameterValueOrDefault(Properties->PositionBinding.GetParamMapBindableVariable(), DefaultSimPos);
 	const FLinearColor DefaultColor = ParameterStore.GetParameterValueOrDefault(Properties->ColorBinding.GetParamMapBindableVariable(), UNiagaraLightRendererProperties::GetDefaultColor());
@@ -192,7 +211,7 @@ FNiagaraDynamicDataBase* FNiagaraRendererLights::GenerateDynamicData(const FNiag
 		{
 			const int32 VisTag = VisTagReader.GetSafe(ParticleIndex, DefaultVisibilityTag);
 			const bool bShouldRenderParticleLight = EnabledReader.GetSafe(ParticleIndex, DefaultEnabled).GetValue() && (VisTag == Properties->RendererVisibility);
-			const float LightRadius = RadiusReader.GetSafe(ParticleIndex, DefaultRadius) * Properties->RadiusScale;
+			const float LightRadius = RadiusReader.GetSafe(ParticleIndex, DefaultRadius) * RadiusScale;
 			if (bShouldRenderParticleLight && (LightRadius > 0.0f))
 			{
 				SimpleLightData& LightData = DynamicData->LightArray.AddDefaulted_GetRef();
@@ -220,7 +239,7 @@ FNiagaraDynamicDataBase* FNiagaraRendererLights::GenerateDynamicData(const FNiag
 	{
 		const bool bEnabled = DefaultEnabled.GetValue();
 		const int32 VisTag = DefaultVisibilityTag;
-		const float LightRadius = DefaultRadius * Properties->RadiusScale;
+		const float LightRadius = DefaultRadius * RadiusScale;
 		if (bEnabled && VisTag == Properties->RendererVisibility && LightRadius > 0.0f)
 		{
 			const FVector3f SimPos = DefaultPos;

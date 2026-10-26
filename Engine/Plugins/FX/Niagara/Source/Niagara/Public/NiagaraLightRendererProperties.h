@@ -12,6 +12,20 @@
 class FNiagaraEmitterInstance;
 class SWidget;
 
+/** How the owner component's scale is applied to each light's radius. */
+UENUM()
+enum class ENiagaraLightRadiusOwnerScaleMode : uint8
+{
+	/** Owner scale does not affect the light radius. */
+	None,
+	/** Radius is scaled by the owner's X scale. */
+	XAxis UMETA(DisplayName = "X Axis"),
+	/** Radius is scaled by the average of the owner's X and Y scale. */
+	AverageXY UMETA(DisplayName = "Average XY"),
+	/** Radius is scaled by the owner's largest axis scale. */
+	MaxAxis UMETA(DisplayName = "Max Axis"),
+};
+
 UCLASS(editinlinenew, MinimalAPI, meta = (DisplayName = "Light Renderer", SupportsStateless))
 class UNiagaraLightRendererProperties : public UNiagaraRendererProperties
 {
@@ -93,6 +107,10 @@ public:
 	/** A factor used to scale each particle light radius */
 	UPROPERTY(EditAnywhere, Category = "Light Rendering", meta = (ClampMin = "0"))
 	float RadiusScale;
+
+	/** How the owner component's scale is applied to each particle light radius. */
+	UPROPERTY(EditAnywhere, Category = "Light Rendering", meta = (SegmentedDisplay))
+	ENiagaraLightRadiusOwnerScaleMode RadiusOwnerScaleMode = ENiagaraLightRadiusOwnerScaleMode::None;
 
 	/** The exponent to use for all lights if no exponent binding was found */
 	UPROPERTY(EditAnywhere, Category = "Light Rendering", meta = (ClampMin = "0", EditCondition = "!bUseInverseSquaredFalloff", EditConditionHides))
