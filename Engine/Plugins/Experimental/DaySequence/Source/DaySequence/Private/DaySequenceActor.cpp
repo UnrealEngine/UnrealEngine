@@ -36,7 +36,6 @@
 #include "Engine/World.h"
 
 #if WITH_EDITOR
-#include "Engine/Level.h"
 #include "PropertyHandle.h"
 #endif
 
@@ -264,46 +263,6 @@ bool ADaySequenceActor::ContainsDaySequence(const UDaySequence* InDaySequence)
 	}
 	return false;
 }
-
-#if WITH_EDITOR
-void ADaySequenceActor::FindDaySequenceActors(const UWorld* InWorld, const UDaySequence* InDaySequence, TArray<ADaySequenceActor*>& OutActors)
-{
-	if (!InWorld)
-	{
-		return;
-	}
-
-	ADaySequenceActor* Fallback = nullptr;
-
-	for (const ULevel* Level : InWorld->GetLevels())
-	{
-		if (!Level)
-		{
-			continue;
-		}
-
-		for (AActor* Actor : Level->Actors)
-		{
-			ADaySequenceActor* DayActor = Cast<ADaySequenceActor>(Actor);
-			if (!IsValid(DayActor))
-			{
-				continue;
-			}
-
-			Fallback = DayActor;
-			if (InDaySequence && (DayActor->GetRootSequence() == InDaySequence || DayActor->ContainsDaySequence(InDaySequence)))
-			{
-				OutActors.Add(DayActor);
-			}
-		}
-	}
-
-	if (OutActors.Num() == 0 && Fallback != nullptr)
-	{
-		OutActors.Add(Fallback);
-	}
-}
-#endif
 
 void ADaySequenceActor::SetReplicatePlayback(bool bInReplicatePlayback)
 {
