@@ -315,6 +315,7 @@ void FRewindDebuggerModule::StartupModule()
 void FRewindDebuggerModule::ShutdownModule()
 {
 	RewindDebuggerAnimationExtension.Shutdown();
+	RewindDebuggerCameraExtension.Shutdown();
 
 	if (FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor"))
 	{
