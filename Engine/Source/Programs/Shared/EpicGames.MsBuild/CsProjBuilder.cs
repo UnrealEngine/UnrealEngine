@@ -109,7 +109,6 @@ namespace EpicGames.MsBuild
 
 			using ProjectCollection projectCollection = new(globalProperties);
 			ConcurrentDictionary<FileReference, Project> projects = new();
-			ConcurrentDictionary<FileReference, string> refAssemblyPaths = new();
 			ConcurrentBag<FileReference> platformSpecificProjects = [];
 			
 			// Projects whose TargetFramework we don't build directly (e.g. netstandard2.0
@@ -205,23 +204,18 @@ namespace EpicGames.MsBuild
 				string targetPath = Path.GetRelativePath(project.DirectoryPath, project.ExpandString(project.GetPropertyValue("TargetPath")));
 
 				FileReference projectPath = new(project.FullPath);
-
-				// Reference assembly location, used to detect whether a rebuild changed the public API surface.
-				// The obj/.../ref copy is only rewritten when the API changes (CopyRefAssembly). The path is
-				// derived here because IntermediateRefAssembly is a target-scope item, not visible at evaluation.
-				string intermediateOutputPath = project.GetPropertyValue("IntermediateOutputPath");
-				string targetName = project.GetPropertyValue("TargetName");
-				if (!String.IsNullOrEmpty(intermediateOutputPath) && !String.IsNullOrEmpty(targetName))
-				{
-					refAssemblyPaths.TryAdd(projectPath, Path.GetFullPath(Path.Combine(intermediateOutputPath, "ref", targetName + ".dll"), project.DirectoryPath));
-				}
 				FileReference buildRecordPath = ConstructBuildRecordPath(hook, projectPath, baseDirectories);
+
+				// The obj/.../ref copy that referencing projects compile against, rewritten only when the public API changes
+				// (CopyRefAssembly); empty for a project that produces no reference assembly
+				string targetRefPath = project.GetPropertyValue("TargetRefPath");
 
 				CsProjBuildRecord buildRecord = new()
 				{
 					Version = CsProjBuildRecord.CurrentVersion,
 					TargetPath = targetPath,
 					TargetBuildTime = hook.GetLastWriteTime(project.DirectoryPath, targetPath),
+					RefAssemblyPath = String.IsNullOrEmpty(targetRefPath) ? null : Path.GetRelativePath(project.DirectoryPath, Path.GetFullPath(targetRefPath, project.DirectoryPath)),
 					ProjectPath = Path.GetRelativePath(buildRecordPath.Directory.FullName, project.FullPath)
 				};
 
@@ -381,37 +375,47 @@ namespace EpicGames.MsBuild
 				buildSuccess = true;
 				bool dependentsSkipped = false;
 
-				// Both skip paths reason about validation results, which a forced compile bypasses entirely
-				// (records remain Unknown), so the gate must not run in that case
+				// The gate reasons about validation results, which a forced compile bypasses entirely
+				// (records remain Unknown), so it must not run in that case
 				if (forceCompile)
 				{
 					allChangesGated = false;
 				}
 
-				if (allChangesGated && changedProjects.Count == 0)
+				if (allChangesGated && changedProjects.Count < wrapperProjects.Count)
 				{
-					// No project content changed anywhere; every out-of-date project is stale only through
-					// recorded reference timestamps of otherwise valid references. Compiling would be a no-op,
-					// so just refresh the build records below.
-					logger.LogInformation("No project content changed; skipping build of {Count} projects and refreshing their build records", wrapperProjects.Count);
-					dependentsSkipped = true;
-				}
-				else if (allChangesGated && changedProjects.Count < wrapperProjects.Count)
-				{
-					// Stage 1: build only the projects whose own content changed. If none of their reference
-					// assemblies (public API surface) change as a result, msbuild would no-op the dependent
-					// projects anyway, so they can be skipped entirely. Dependents do not need fresh copies of
-					// the rebuilt assemblies: script module dependencies are resolved from the dependency's own
-					// output location at load time, so any stale copy-local duplicates are never loaded.
-					Dictionary<FileReference, ulong?> preBuildRefHashes = changedProjects.ToDictionary(x => x, x => HashFile(refAssemblyPaths.GetValueOrDefault(x)));
-
-					logger.LogInformation("Building {Count} changed projects (of {Total} out-of-date)...", changedProjects.Count, wrapperProjects.Count);
-					buildSuccess = RunDotnetBuildAsync(changedProjects, globalProperties, hook, logger, default).Result;
-
-					if (buildSuccess && preBuildRefHashes.All(x => x.Value != null && x.Value == HashFile(refAssemblyPaths.GetValueOrDefault(x.Key))))
+					// Build the projects whose own content changed first. The others are out of date only through their
+					// references, and if each still compiles against the reference assemblies (public API) it was last built
+					// against, msbuild would no-op it, so they are skipped; otherwise every out-of-date project is built below.
+					// That has to be compared with what each was built against rather than with the reference assemblies
+					// before this build, because another build into the same obj directory may already have written the new
+					// ones: UBT building its plugins, or BuildUBT and BuildUAT on a stream without the root
+					// Directory.Build.props. Dependents do not need fresh copies of the rebuilt assemblies: script module
+					// dependencies are resolved from the dependency's own output location at load time, so any stale
+					// copy-local duplicates are never loaded.
+					if (changedProjects.Count > 0)
 					{
-						logger.LogInformation("Reference assemblies unchanged; skipping build of {Count} dependent projects", wrapperProjects.Count - changedProjects.Count);
-						dependentsSkipped = true;
+						logger.LogInformation("Building {Count} changed projects (of {Total} out-of-date)...", changedProjects.Count, wrapperProjects.Count);
+						buildSuccess = RunDotnetBuildAsync(changedProjects, globalProperties, hook, logger, default).Result;
+					}
+
+					if (buildSuccess)
+					{
+						(FileReference Project, FileReference Reference)? changedReference = FindChangedReference(wrapperProjects.Except(changedProjects), changedProjects.ToHashSet(), buildRecords);
+						if (changedReference != null)
+						{
+							logger.LogInformation("{Project} was built against a different {Reference}", changedReference.Value.Project.GetFileNameWithoutExtension(), changedReference.Value.Reference.GetFileNameWithoutExtension());
+						}
+						else if (changedProjects.Count > 0)
+						{
+							logger.LogInformation("Reference assemblies unchanged; skipping build of {Count} dependent projects", wrapperProjects.Count - changedProjects.Count);
+							dependentsSkipped = true;
+						}
+						else
+						{
+							logger.LogInformation("No project content changed; skipping build of {Count} projects and refreshing their build records", wrapperProjects.Count);
+							dependentsSkipped = true;
+						}
 					}
 				}
 
@@ -441,7 +445,7 @@ namespace EpicGames.MsBuild
 				if (entry.BuildRecord.TargetHash == null || entry.BuildRecord.TargetBuildTime != targetWriteTime)
 				{
 					// Compute directly rather than through the hook cache, which may hold a pre-build hash
-					entry.BuildRecord.TargetHash = HashFile(fullPath.FullName);
+					entry.BuildRecord.TargetHash = HashFile(fullPath);
 				}
 				entry.BuildRecord.TargetBuildTime = targetWriteTime;
 
@@ -469,19 +473,34 @@ namespace EpicGames.MsBuild
 				}
 			});
 
-			// Update the project reference target times
-			Parallel.ForEach(buildRecords.Values, entry =>
+			// Record what each project is now built against. Only after a successful build, so that a project that failed to
+			// build still looks out of date against its references and is built again next time
+			if (buildSuccess)
 			{
-				foreach (CsProjBuildRecordRef referencedProject in entry.BuildRecord.ProjectReferencesAndTimes)
+				// A reference assembly only changes when its project's assembly is rewritten, so only those are hashed
+				Dictionary<FileReference, ulong?> refAssemblyHashes = [];
+				foreach (CsProjBuildRecordEntry entry in buildRecords.Values)
 				{
-					FileReference refProjectPath = new(Path.GetFullPath(referencedProject.ProjectPath!, entry.ProjectFile.Directory.FullName));
-					if (buildRecords.TryGetValue(refProjectPath, out CsProjBuildRecordEntry? refEntry))
+					foreach (CsProjBuildRecordRef referencedProject in entry.BuildRecord.ProjectReferencesAndTimes)
 					{
-						referencedProject.TargetBuildTime = refEntry.BuildRecord.TargetBuildTime;
-						referencedProject.TargetHash = refEntry.BuildRecord.TargetHash;
+						FileReference refProjectPath = new(Path.GetFullPath(referencedProject.ProjectPath!, entry.ProjectFile.Directory.FullName));
+						if (buildRecords.TryGetValue(refProjectPath, out CsProjBuildRecordEntry? refEntry))
+						{
+							if (referencedProject.RefAssemblyHash == null || referencedProject.TargetBuildTime != refEntry.BuildRecord.TargetBuildTime)
+							{
+								if (!refAssemblyHashes.TryGetValue(refProjectPath, out ulong? refAssemblyHash))
+								{
+									refAssemblyHash = HashFile(GetRefAssemblyFile(refEntry));
+									refAssemblyHashes.Add(refProjectPath, refAssemblyHash);
+								}
+								referencedProject.RefAssemblyHash = refAssemblyHash;
+							}
+							referencedProject.TargetBuildTime = refEntry.BuildRecord.TargetBuildTime;
+							referencedProject.TargetHash = refEntry.BuildRecord.TargetHash;
+						}
 					}
 				}
-			});
+			}
 
 			// write all build records
 			JsonSerializerOptions jsonOptions = new() { WriteIndented = true };
@@ -501,19 +520,71 @@ namespace EpicGames.MsBuild
 		}
 
 		/// <summary>
-		/// Content hash (XxHash3) of a file, or null when the path is unknown or the file does not exist.
-		/// A null result disables the reference-assembly gate for that project.
+		/// Content hash (XxHash3) of a file, or null when the file is unknown or does not exist
 		/// </summary>
-		private static ulong? HashFile(string? path)
+		private static ulong? HashFile(FileReference? file)
 		{
-			if (path == null || !File.Exists(path))
+			if (file == null || !FileReference.Exists(file))
 			{
 				return null;
 			}
-			using FileStream stream = File.OpenRead(path);
+			using FileStream stream = FileReference.Open(file, FileMode.Open, FileAccess.Read, FileShare.Read);
 			XxHash3 hasher = new();
 			hasher.Append(stream);
 			return hasher.GetCurrentHashAsUInt64();
+		}
+
+		/// <summary>
+		/// The reference assembly that projects referencing this one compile against, or null if it produces none
+		/// </summary>
+		private static FileReference? GetRefAssemblyFile(CsProjBuildRecordEntry entry)
+		{
+			return entry.BuildRecord.RefAssemblyPath == null ? null : FileReference.Combine(entry.ProjectFile.Directory, entry.BuildRecord.RefAssemblyPath);
+		}
+
+		/// <summary>
+		/// Finds a project that would compile differently now than when it was last built, because one of its references has a
+		/// different reference assembly, or a different assembly if it produces no reference assembly
+		/// </summary>
+		/// <param name="projects">Projects to check</param>
+		/// <param name="builtProjects">Projects built since their build records were read, whose recorded build times are stale</param>
+		/// <param name="buildRecords">Build records of the projects and of everything they reference</param>
+		/// <returns>The first such project and its reference, or null if every project would compile the same</returns>
+		private static (FileReference Project, FileReference Reference)? FindChangedReference(IEnumerable<FileReference> projects, IReadOnlySet<FileReference> builtProjects, IReadOnlyDictionary<FileReference, CsProjBuildRecordEntry> buildRecords)
+		{
+			Dictionary<FileReference, ulong?> currentHashes = [];
+			foreach (FileReference project in projects)
+			{
+				foreach (CsProjBuildRecordRef reference in buildRecords[project].BuildRecord.ProjectReferencesAndTimes)
+				{
+					FileReference referencePath = FileReference.Combine(project.Directory, reference.ProjectPath);
+					if (!buildRecords.TryGetValue(referencePath, out CsProjBuildRecordEntry? referenceEntry))
+					{
+						return (project, referencePath);
+					}
+
+					FileReference? refAssemblyFile = GetRefAssemblyFile(referenceEntry);
+					ulong? builtAgainstHash = refAssemblyFile != null ? reference.RefAssemblyHash : reference.TargetHash;
+
+					// The assembly the project was built against has not been rewritten since, so neither has its reference assembly
+					if (builtAgainstHash != null && reference.TargetBuildTime == referenceEntry.BuildRecord.TargetBuildTime && !builtProjects.Contains(referencePath))
+					{
+						continue;
+					}
+
+					if (!currentHashes.TryGetValue(referencePath, out ulong? currentHash))
+					{
+						currentHash = HashFile(refAssemblyFile ?? FileReference.Combine(referencePath.Directory, referenceEntry.BuildRecord.TargetPath!));
+						currentHashes.Add(referencePath, currentHash);
+					}
+
+					if (currentHash == null || currentHash != builtAgainstHash)
+					{
+						return (project, referencePath);
+					}
+				}
+			}
+			return null;
 		}
 
 		// FileMatcher.IsMatch() requires directory separators in glob strings to match the

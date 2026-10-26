@@ -30,6 +30,12 @@ namespace EpicGames.Core
 		/// reference when the build time differs but the assembly is unchanged
 		/// </summary>
 		public ulong? TargetHash { get; set; }
+
+		/// <summary>
+		/// Content hash (XxHash3) of the referenced project's reference assembly that this project was last built against,
+		/// so that this project need not be rebuilt for a change that leaves the referenced project's public API alone
+		/// </summary>
+		public ulong? RefAssemblyHash { get; set; }
 	}
 
 	/// <summary>
@@ -42,7 +48,7 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Version number making it possible to quickly invalidate written records.
 		/// </summary>
-		public static readonly int CurrentVersion = 9;
+		public static readonly int CurrentVersion = 10;
 
 		/// <summary>
 		/// Build configuration for valid written records
@@ -98,6 +104,11 @@ namespace EpicGames.Core
 		/// assembly (dll) location
 		/// </summary>
 		public string? TargetPath { get; set; }
+
+		/// <summary>
+		/// Location of the reference assembly that projects referencing this one compile against, or null if it produces none
+		/// </summary>
+		public string? RefAssemblyPath { get; set; }
 
 		/// <summary>
 		/// Paths to referenced projects and the target build time in that project
