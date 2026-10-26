@@ -618,17 +618,20 @@ void* FMallocBinned4::Malloc(SIZE_T Size, uint32 Alignment)
 		TrackBinAllocation(MB4SmallBinSizes[PoolIndex], Table.TotalAllocatedMem);
 #endif
 
-		if (GMallocBinnedAllocExtra && TLSCache)
+		if (GMallocBinnedAllocExtra)
 		{
-			// prefill the free list with some allocations so we are less likely to hit this slow path with the mutex
-			for (int32 Index = 0; Index < GMallocBinnedAllocExtra && Pool->HasFreeBin(BlockBase); Index++)
+			if (TLSCache)
 			{
-				if (!TLSCache->Free(Result, PoolIndex, MB4SmallBinSizes[PoolIndex]))
+				// prefill the free list with some allocations so we are less likely to hit this slow path with the mutex
+				for (int32 Index = 0; Index < GMallocBinnedAllocExtra && Pool->HasFreeBin(BlockBase); Index++)
 				{
-					break;
+					if (!TLSCache->Free(Result, PoolIndex, MB4SmallBinSizes[PoolIndex]))
+					{
+						break;
+					}
+					Result = Pool->AllocateBin(BlockBase);
+					UE_MBC_UPDATE_STATS(++Table.TotalUsedBins);
 				}
-				Result = Pool->AllocateBin(BlockBase);
-				UE_MBC_UPDATE_STATS(++Table.TotalUsedBins);
 			}
 		}
 		if (!Pool->HasFreeBin(BlockBase))
