@@ -289,6 +289,9 @@ FRHIMemoryPool::FRHIMemoryPool(int16 InPoolIndex, uint64 InPoolSize, uint32 InPo
 {	
 	// PoolSize should fit in 32 bits because FRHIPoolAllocationData only stores 32bit size
 	check(PoolSize < UINT32_MAX);
+
+	// Unlinked until InitFreeBlocks, so Validate and Destroy can tell a live block list apart
+	HeadBlock.Reset();
 }
 
 
@@ -303,7 +306,6 @@ FRHIMemoryPool::~FRHIMemoryPool()
 	check(FreeBlocks[0]->GetSize() == PoolSize);
 	*/
 
-	Validate();
 	Destroy();
 }
 
@@ -344,7 +346,8 @@ void FRHIMemoryPool::InitFreeBlocks()
 
 void FRHIMemoryPool::Destroy()
 {
-	// Validate state?
+	// Validate before the free blocks are released - afterwards the linked list points at deleted blocks
+	Validate();
 
 	for (FRHIPoolAllocationData* FreeBlock : FreeBlocks)
 	{
@@ -357,6 +360,9 @@ void FRHIMemoryPool::Destroy()
 		delete AllocationData;
 	}
 	AllocationDataPool.Empty();
+
+	// Unlink so a second Destroy doesn't validate the released blocks
+	HeadBlock.Reset();
 }
 
 
@@ -607,6 +613,12 @@ void FRHIMemoryPool::Validate()
 
 	if (PoolIndex == InvalidPoolIndex)
 		return;
+
+	// No block list: free blocks not initialized yet, or already released by Destroy
+	if (HeadBlock.GetNext() == nullptr)
+	{
+		return;
+	}
 
 	uint64 TotalFreeSize = 0;
 	uint64 TotalAllocatedSize = 0;

@@ -262,6 +262,12 @@ FD3D12PoolAllocator::FD3D12PoolAllocator(FD3D12Device* ParentDevice, FRHIGPUMask
 FD3D12PoolAllocator::~FD3D12PoolAllocator()
 {
 	Destroy();
+
+	for (FRHIPoolAllocationData* AllocationData : AllocationDataPool)
+	{
+		delete AllocationData;
+	}
+	AllocationDataPool.Empty();
 }
 
 
