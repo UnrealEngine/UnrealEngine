@@ -217,10 +217,16 @@ namespace UE::Editor::DataStorage
 		checkf(!bIsFlushingCommands, TEXT("FlushDeferred was re-entered while a flush was already in progress."));
 		TGuardValue<bool> FlushScope(bIsFlushingCommands, true);
 
+		// Cleared when a flush leaves commands in the entity manager's own buffer, so they don't keep this loop running.
+		bool bCanFlushEntityManagerBuffer = true;
+
 		while (true)
 		{
 			TSharedPtr<FMassCommandBuffer> MassCommandBuffer = GetSharedMassCommandBuffer();
-			const bool bFlushMassCommandBuffer = MassCommandBuffer.IsValid() && MassCommandBuffer->HasPendingCommands();
+			// Observers delivered outside a phase leave their commands in the entity manager's own buffer, which is flushed along
+			// with the shared one, so rows they add are also assigned before staged ops reach them.
+			const bool bFlushMassCommandBuffer = (MassCommandBuffer.IsValid() && MassCommandBuffer->HasPendingCommands())
+				|| (bCanFlushEntityManagerBuffer && MassEntityManager.Defer().HasPendingCommands());
 			const bool bFlushStagedColumns = !StagedColumnRegistry.IsEmpty();
 			const bool bHasKnownPendingFlushes = bFlushMassCommandBuffer || bFlushStagedColumns ||
 				DynamicColumnGenerator.HasPendingQueryStoreNotifications();
@@ -243,7 +249,10 @@ namespace UE::Editor::DataStorage
 			// through queued commands, so nothing they produce needs a flush later in this same pass.
 			if (bFlushMassCommandBuffer)
 			{
+				// Normally also drains the entity manager's own buffer, even when the shared one is empty, but not when Mass refuses
+				// the flush or hits its iteration limit.
 				MassEntityManager.FlushCommands(GetSharedMassCommandBuffer());
+				bCanFlushEntityManagerBuffer = !MassEntityManager.Defer().HasPendingCommands();
 			}
 			if (bFlushStagedColumns)
 			{

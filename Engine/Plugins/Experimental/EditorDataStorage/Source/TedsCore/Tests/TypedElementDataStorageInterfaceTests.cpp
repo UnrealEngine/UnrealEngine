@@ -3950,6 +3950,51 @@ namespace UE::Editor::DataStorage::Tests
 							}
 						});
 
+						It("staged ops on a row created by an observer outside a phase survive the flush", [this]()
+						{
+							using namespace Queries;
+
+							RowHandle StagedNewRow = InvalidRowHandle;
+							RowHandle* StagedNewRowPtr = &StagedNewRow;
+							TableHandle TargetTable = TestTableHandleA;
+
+							QueryHandle ObserverHandle = TedsInterface->RegisterQuery(
+								Select(
+									TEXT("Staged scope on a row created by an observer"),
+									FObserver::OnAdd<FTestTagColumnA>(),
+									[StagedNewRowPtr, TargetTable](IQueryContext& Context, RowHandle Row)
+									{
+										// Outside a phase the row is built from the entity manager's own command buffer rather
+										// than the shared one, so this only works if that buffer is flushed before the staged
+										// registry as well.
+										if (*StagedNewRowPtr == InvalidRowHandle)
+										{
+											*StagedNewRowPtr = Context.AddRow(TargetTable);
+											FBuilderScope Scope = Context.CreateStagedBuilderScope(*StagedNewRowPtr);
+											Context.ChangeColumns(Scope).AddData(FTestColumnInt{ .TestInt = 42 }).Commit();
+										}
+									})
+								.Compile());
+
+							// Adding a row through the direct API outside a tick delivers the observer right away. The tick then
+							// processes changes queued for reserved rows, which drops the staged column if the row wasn't built in time.
+							CreateTestRows(1);
+							FTickableEditorObject::TickObjects(-1.f);
+							TedsInterface->UnregisterQuery(ObserverHandle);
+
+							if (TestNotEqual(TEXT("StagedScope/observer row: the observer should have created a row"),
+								StagedNewRow, InvalidRowHandle))
+							{
+								CreatedRows.Add(StagedNewRow);
+								const FTestColumnInt* Column = TedsInterface->GetColumn<FTestColumnInt>(StagedNewRow);
+								if (TestNotNull(TEXT("StagedScope/observer row: the staged column should be applied to it"), Column))
+								{
+									TestEqual(TEXT("StagedScope/observer row: the staged column should hold its value"),
+										Column->TestInt, 42);
+								}
+							}
+						});
+
 						It("staged flush changes every row before any observer runs", [this]()
 						{
 							using namespace Queries;
