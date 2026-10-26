@@ -73,7 +73,7 @@ namespace AutomationTool
 			IReadOnlyDictionary<string, string> secrets = await GetHordeSecretAsync(secretId, cancellationToken);
 			if (!secrets.TryGetValue(propertyName, out string? propertyValue))
 			{
-				throw new AutomationException("Secret '{secretId}' does not contain a value for '{propertyName}'");
+				throw new AutomationException($"Secret '{secretId}' does not contain a value for '{propertyName}'");
 			}
 			return propertyValue;
 		}

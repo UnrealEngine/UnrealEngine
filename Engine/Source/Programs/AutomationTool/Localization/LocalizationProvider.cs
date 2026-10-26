@@ -248,12 +248,7 @@ namespace EpicGames.Localization
 		{
 			if (CommandUtils.IsBuildMachine && bSetHordeEnvironment)
 			{
-				var Task = StandardTasks.ExecuteAsync(new HordeSetSecretEnvVarTask(new HordeSetSecretEnvVarTaskParameters
-				{
-					Name = env,
-					Secret = key,
-				}));
-				Task.Wait();
+				HordeSecretUtils.SetEnvironmentVariableFromSecretAsync(env, key).Wait();
 			}
 			var Value = Environment.GetEnvironmentVariable(env);
 			if (string.IsNullOrEmpty(Value))
