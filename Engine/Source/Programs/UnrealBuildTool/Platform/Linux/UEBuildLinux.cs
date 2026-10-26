@@ -520,8 +520,7 @@ namespace UnrealBuildTool
 		{
 			bool buildShaderFormats = target.bForceBuildShaderFormats;
 
-			// Shader format modules require editor-only data
-			if (!target.bBuildRequiresCookedData && target.bBuildWithEditorOnlyData)
+			if (!target.bBuildRequiresCookedData && target.bBuildWithEditorOnlyData && target.Type != TargetType.Program)
 			{
 				if (moduleName == ShaderFormatAnchorModuleName)
 				{
