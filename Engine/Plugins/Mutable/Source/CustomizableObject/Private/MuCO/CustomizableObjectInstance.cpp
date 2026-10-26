@@ -860,10 +860,9 @@ bool AreSkeletonsCompatible(const TArray<TObjectPtr<USkeleton>>& InSkeletons)
 #endif
 
 
-USkeleton* MergeSkeletons(const TArray<TObjectPtr<USkeleton>>& SkeletonsToMerge, UCustomizableObject& CustomizableObject, bool& bOutCreatedNewSkeleton)
+USkeleton* MergeSkeletons(const TArray<TObjectPtr<USkeleton>>& SkeletonsToMerge, UCustomizableObject& CustomizableObject)
 {
 	MUTABLE_CPUPROFILER_SCOPE(BuildSkeletonData_MergeSkeletons);
-	bOutCreatedNewSkeleton = false;
 	
 	if (SkeletonsToMerge.Contains(nullptr))
 	{
@@ -951,8 +950,6 @@ USkeleton* MergeSkeletons(const TArray<TObjectPtr<USkeleton>>& SkeletonsToMerge,
 		
 		// Add Skeleton to the cache
 		CustomizableObject.GetPrivate()->SkeletonCache.Add(SkeletonIds, FinalSkeleton);
-
-		bOutCreatedNewSkeleton = true;
 	}
 	
 	return FinalSkeleton;
@@ -2856,8 +2853,7 @@ bool BuildSkeletonData(UCustomizableObject& CustomizableObject, USkeletalMesh& S
 		return false;
 	}
 
-	bool bCreatedNewSkeleton = false;
-	const TObjectPtr<USkeleton> Skeleton = MergeSkeletons(SkeletonsToMerge, CustomizableObject, bCreatedNewSkeleton);
+	const TObjectPtr<USkeleton> Skeleton = MergeSkeletons(SkeletonsToMerge, CustomizableObject);
 	if (!Skeleton)
 	{
 		return false;
@@ -2918,49 +2914,6 @@ bool BuildSkeletonData(UCustomizableObject& CustomizableObject, USkeletalMesh& S
 	{
 		MUTABLE_CPUPROFILER_SCOPE(BuildSkeletonData_CalcInvRefMatrices);
 		SkeletalMesh.CalculateInvRefMatrices();
-	}
-
-	USkeleton* GeneratedSkeleton = SkeletalMesh.GetSkeleton();
-
-	if (GeneratedSkeleton && bCreatedNewSkeleton)
-	{
-		// If the skeleton is new, it means it has just been merged and the retargeting modes need merging too as the
-		// MergeSkeletons function doesn't do it. Only do it for newly generated ones, not for cached or non-transient ones.
-		GeneratedSkeleton->RecreateBoneTree(&SkeletalMesh);
-
-		TMap<FName, EBoneTranslationRetargetingMode::Type> BoneNamesToRetargetingMode;
-
-		const int32 NumberOfSkeletons = SkeletonsToMerge.Num();
-		check(NumberOfSkeletons > 1);
-
-		for (int32 SkeletonIndex = 0; SkeletonIndex < NumberOfSkeletons; ++SkeletonIndex)
-		{
-			const USkeleton* ToMergeSkeleton = SkeletonsToMerge[SkeletonIndex];
-			const FReferenceSkeleton& ToMergeReferenceSkeleton = ToMergeSkeleton->GetReferenceSkeleton();
-			const TArray<FMeshBoneInfo>& Bones = ToMergeReferenceSkeleton.GetRawRefBoneInfo();
-
-			const int32 NumBones = Bones.Num();
-			for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
-			{
-				const FMeshBoneInfo& Bone = Bones[BoneIndex];
-
-				EBoneTranslationRetargetingMode::Type RetargetingMode = ToMergeSkeleton->GetBoneTranslationRetargetingMode(BoneIndex, false);
-				BoneNamesToRetargetingMode.Add(Bone.Name, RetargetingMode);
-			}
-		}
-
-		for (const auto& Pair : BoneNamesToRetargetingMode)
-		{
-			const FName& BoneName = Pair.Key;
-			const EBoneTranslationRetargetingMode::Type& RetargetingMode = Pair.Value;
-
-			const int32 BoneIndex = GeneratedSkeleton->GetReferenceSkeleton().FindRawBoneIndex(BoneName);
-
-			if (BoneIndex >= 0)
-			{
-				GeneratedSkeleton->SetBoneTranslationRetargetingMode(BoneIndex, RetargetingMode);
-			}
-		}
 	}
 
 	return true;
