@@ -33,6 +33,7 @@
 #include "IVerseAccessSpecifierProvider.h"
 #include "Layout/Margin.h"
 #include "Misc/Attribute.h"
+#include "PropertyCustomizationHelpers.h"
 #include "PropertyEditorUtils.h"
 #include "PropertyHandle.h"
 #include "SceneGraphEditorUtil.h"
@@ -65,6 +66,7 @@
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Pickers/TedsPickerDelegates.h"
 #include "Widgets/Pickers/VerseTypePicker/SVerseTypePickerContext.h"
+#include "Widgets/Pickers/VerseTypePicker/VerseAssetSelectionUtils.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/SEverythingPicker.h"
@@ -208,6 +210,13 @@ namespace UE::Editor::DataStorage::Private
 		TSharedRef<SWidget> ConstructThumbnailWidget(RowHandle AssetRow);
 		TSharedRef<SWidget> MakeEmptyThumbnail() const;
 		void ReleaseThumbnailRow();
+
+		TSharedRef<SWidget> ConstructButtonStrip();
+		// The Verse asset row of the first Content Browser selection if this property accepts it.
+		RowHandle FindSelectedVerseAssetRow(bool bCheckAccess) const;
+		bool CanUseSelected() const;
+		FText GetUseSelectedToolTip() const;
+		void OnUseSelected();
 
 		FText GetValueText() const;
 		// Builds the combo button menu.
@@ -588,7 +597,7 @@ namespace UE::Editor::DataStorage::Private
 				.Text(this, &SVerseAssetPropertyWidget::GetValueText)
 			];
 
-		const TSharedRef<SHorizontalBox> ValueContent = SNew(SHorizontalBox)
+		const TSharedRef<SWidget> ValueContent = SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot()
 			.AutoWidth()
 			.VAlign(VAlign_Center)
@@ -599,7 +608,19 @@ namespace UE::Editor::DataStorage::Private
 			+ SHorizontalBox::Slot()
 			.VAlign(VAlign_Center)
 			[
-				AssetComboButton.ToSharedRef()
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					AssetComboButton.ToSharedRef()
+				]
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.HAlign(HAlign_Left)
+				.Padding(0.0f, 2.0f, 0.0f, 0.0f)
+				[
+					ConstructButtonStrip()
+				]
 			];
 
 		TSharedRef<SWidget> Content = ValueContent;
@@ -783,6 +804,72 @@ namespace UE::Editor::DataStorage::Private
 			DataStorage->RemoveRow(ThumbnailWidgetRow);
 		}
 		ThumbnailWidgetRow = InvalidRowHandle;
+	}
+
+	TSharedRef<SWidget> SVerseAssetPropertyWidget::ConstructButtonStrip()
+	{
+		return SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			[
+				PropertyCustomizationHelpers::MakeUseSelectedButton(FSimpleDelegate::CreateSP(this, &SVerseAssetPropertyWidget::OnUseSelected),
+					TAttribute<FText>::CreateSP(this, &SVerseAssetPropertyWidget::GetUseSelectedToolTip),
+					TAttribute<bool>::CreateSP(this, &SVerseAssetPropertyWidget::CanUseSelected))
+			];
+	}
+
+	RowHandle SVerseAssetPropertyWidget::FindSelectedVerseAssetRow(bool bCheckAccess) const
+	{
+		const UClass* BaseClass = GetBaseClass();
+		if (!GEditor || !BaseClass)
+		{
+			return InvalidRowHandle;
+		}
+		TArray<FAssetData> SelectedAssets;
+		GEditor->GetContentBrowserSelections(SelectedAssets);
+		if (SelectedAssets.IsEmpty())
+		{
+			return InvalidRowHandle;
+		}
+
+		// Only the first selection is considered.
+		const FSoftObjectPath AssetPath = SelectedAssets[0].GetSoftObjectPath();
+		const RowHandle AssetRow = DataStorage->LookupMappedRow(UE::Editor::AssetData::MappingDomain, FMapKeyView(AssetPath));
+		if (!DataStorage->IsRowAvailable(AssetRow))
+		{
+			return InvalidRowHandle;
+		}
+		const TFunction<bool(RowHandle)> AccessFilter = bCheckAccess ? MakeVerseAssetAccessFilter(*DataStorage, GetScopeRow(), GetScopeQueryRow()) : TFunction<bool(RowHandle)>();
+		return UE::Editor::AssetData::VerseAssetSelection::ResolveForAsset(*DataStorage, BaseClass, AssetRow, AccessFilter);
+	}
+
+	bool SVerseAssetPropertyWidget::CanUseSelected() const
+	{
+		return CanEdit() && FindSelectedVerseAssetRow(/*bCheckAccess=*/true) != InvalidRowHandle;
+	}
+
+	FText SVerseAssetPropertyWidget::GetUseSelectedToolTip() const
+	{
+		if (FindSelectedVerseAssetRow(/*bCheckAccess=*/true) != InvalidRowHandle)
+		{
+			return LOCTEXT("UseSelectedToolTip", "Use the asset selected in the Content Browser.");
+		}
+		if (FindSelectedVerseAssetRow(/*bCheckAccess=*/false) != InvalidRowHandle)
+		{
+			return LOCTEXT("UseSelectedNoAccessToolTip", "The asset selected in the Content Browser is not accessible.");
+		}
+		return LOCTEXT("UseSelectedNoMatchToolTip", "Select an asset in the Content Browser that this property accepts.");
+	}
+
+	void SVerseAssetPropertyWidget::OnUseSelected()
+	{
+		// An invalid row would clear the value.
+		const RowHandle VerseAssetRow = FindSelectedVerseAssetRow(/*bCheckAccess=*/true);
+		if (VerseAssetRow != InvalidRowHandle)
+		{
+			WriteValue(VerseAssetRow);
+		}
 	}
 
 	FText SVerseAssetPropertyWidget::GetValueText() const
