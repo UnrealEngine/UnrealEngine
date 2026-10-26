@@ -8,18 +8,30 @@
 #include "MassCommonFragments.h"
 #include "Mass/ExecutionContext.h"
 #include "MassRepresentationFragments.h"
+#include "MassRepresentationTypes.h"
 #include "Math/Color.h"
 #include "VisualLogger/VisualLogger.h"
 
 namespace UE::Mass::Representation::Debug
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	// Defined only so existing references still compile and link. The engine does not read it.
+	// It stays a separate writable copy because the old symbol was writable and cannot alias the const RepresentationTypeColors.
 	FColor RepresentationColors[] =
 	{
-		FColor::Purple, // HighResSpawnedActor,
-		FColor::Turquoise, // LowResSpawnedActor
-		FColor::Orange, // StaticMeshInstance
-		FColor::White, // None
+		FColor::Red,
+		FColor::Yellow,
+		FColor::Cyan,
+		FColor::Emerald,
+		FColor::White,
 	};
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	static const FColor& GetRepresentationTypeColor(const EMassRepresentationType RepresentationType)
+	{
+		check((uint8)RepresentationType <= (uint8)EMassRepresentationType::None);
+		return UE::Mass::Representation::RepresentationTypeColors[(uint8)RepresentationType];
+	}
 
 	int32 DebugRepresentation = 0;
 	FAutoConsoleVariableRef CVarDebugRepresentation(TEXT("mass.debug.Representation"), DebugRepresentation, TEXT("Debug current representation 0 = Off, 1 = Debug Draw, 2 = VisLog, 3 = Both"), ECVF_Cheat);
@@ -43,8 +55,10 @@ namespace UE::Mass::Representation::Debug
 			{
 				const FMassRepresentationFragment& Representation = RepresentationList[EntityIt];
 				const FTransformFragment& EntityLocation = LocationList[EntityIt];
-				int32 CurrentRepresentationIdx = (int32)Representation.CurrentRepresentation;
-				DrawDebugSolidBox(World, EntityLocation.GetTransform().GetLocation() + FVector(0.0f, 0.0f, 150.0f), FVector(25.0f), UE::Mass::Representation::Debug::RepresentationColors[CurrentRepresentationIdx]);
+				DrawDebugSolidBox(World
+					, EntityLocation.GetTransform().GetLocation() + FVector(0.0f, 0.0f, 150.0f)
+					, FVector(25.0f)
+					, GetRepresentationTypeColor(Representation.CurrentRepresentation));
 			}
 		}
 #endif // UE_ENABLE_DEBUG_DRAWING
@@ -60,11 +74,18 @@ namespace UE::Mass::Representation::Debug
 			{
 				const FTransformFragment& EntityLocation = LocationList[EntityIt];
 				const FMassRepresentationFragment& Representation = RepresentationList[EntityIt];
-				int32 CurrentRepresentationIdx = (int32)Representation.CurrentRepresentation;
-				int32 PrevRepresentationIdx = (int32)Representation.PrevRepresentation;
+				const int32 CurrentRepresentationIdx = (int32)Representation.CurrentRepresentation;
+				const int32 PrevRepresentationIdx = (int32)Representation.PrevRepresentation;
+				const FColor& RepresentationColor = GetRepresentationTypeColor(Representation.CurrentRepresentation);
 				// Add 20cm +Z offset to draw above mass.debug.RepresentationLOD so they can be viewed together
-				UE_CVLOG_LOCATION(Representation.CurrentRepresentation == Representation.PrevRepresentation, LogOwner, LogMassRepresentation, Verbose, EntityLocation.GetTransform().GetLocation() + FVector(0.0f, 0.0f, 20.0f), 20, UE::Mass::Representation::Debug::RepresentationColors[CurrentRepresentationIdx], TEXT("%s %d"), *Context.GetEntity(EntityIt).DebugGetDescription(), CurrentRepresentationIdx);
-				UE_CVLOG_LOCATION(Representation.CurrentRepresentation != Representation.PrevRepresentation, LogOwner, LogMassRepresentation, Verbose, EntityLocation.GetTransform().GetLocation() + FVector(0.0f, 0.0f, 20.0f), 20, UE::Mass::Representation::Debug::RepresentationColors[CurrentRepresentationIdx], TEXT("%s %d -> %d"), *Context.GetEntity(EntityIt).DebugGetDescription(), PrevRepresentationIdx, CurrentRepresentationIdx);
+				UE_CVLOG_LOCATION(Representation.CurrentRepresentation == Representation.PrevRepresentation
+					, LogOwner, LogMassRepresentation, Verbose
+					, EntityLocation.GetTransform().GetLocation() + FVector(0.0f, 0.0f, 20.0f), 20, RepresentationColor
+					, TEXT("%s %d"), *Context.GetEntity(EntityIt).DebugGetDescription(), CurrentRepresentationIdx);
+				UE_CVLOG_LOCATION(Representation.CurrentRepresentation != Representation.PrevRepresentation
+					, LogOwner, LogMassRepresentation, Verbose
+					, EntityLocation.GetTransform().GetLocation() + FVector(0.0f, 0.0f, 20.0f), 20, RepresentationColor
+					, TEXT("%s %d -> %d"), *Context.GetEntity(EntityIt).DebugGetDescription(), PrevRepresentationIdx, CurrentRepresentationIdx);
 			}
 		}
 #endif // ENABLE_VISUAL_LOG

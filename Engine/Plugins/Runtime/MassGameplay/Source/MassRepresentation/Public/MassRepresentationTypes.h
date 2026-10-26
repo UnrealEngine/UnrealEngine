@@ -57,8 +57,8 @@ namespace UE::Mass::Representation
 
 	/**
 	 * Debug-draw color per EMassRepresentationType, shared across Mass visualization debug paths.
-	 * The array is sized to cover every enum value (including None);
-	 * a static_assert in MassRepresentationTypes.cpp keeps it in sync with the enum.
+	 * Indexed by enum value, so entries stay in enum order and None stays last. Only the count is compile-checked:
+	 * when adding an enum value, insert its color at that value's index.
 	 */
 	extern UE_API const FColor RepresentationTypeColors[];
 }

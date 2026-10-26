@@ -20,9 +20,9 @@ const FColor RepresentationTypeColors[] =
 	FColor::White,   // None
 };
 
-static_assert(UE_ARRAY_COUNT(RepresentationTypeColors) == static_cast<uint8>(EMassRepresentationType::None) + 1,
-	"RepresentationTypeColors must have one entry per EMassRepresentationType value. "
-	"If you added a new value to the enum, append a matching color entry here and update this assertion.");
+static_assert(UE_ARRAY_COUNT(RepresentationTypeColors) == static_cast<uint8>(EMassRepresentationType::None) + 1
+	, "RepresentationTypeColors must have one entry per EMassRepresentationType value. "
+	"Insert a new color at the new value's index; None stays last. Only the count is checked, not the order.");
 
 void PushSwapTagsCommand(FMassCommandBuffer& CommandBuffer, const FMassEntityHandle Entity, const EMassVisibility PrevVisibility, const EMassVisibility NewVisibility)
 {
