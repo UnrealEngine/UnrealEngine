@@ -96,6 +96,7 @@ struct FDataTableEditorUtils
 
 	static UNREALED_API void BroadcastPreChange(UDataTable* DataTable, EDataTableChangeInfo Info);
 	static UNREALED_API void BroadcastPostChange(UDataTable* DataTable, EDataTableChangeInfo Info);
+	static UNREALED_API void BroadcastPostChange(UDataTable* DataTable, EDataTableChangeInfo Info, FName ChangedRowName);
 
 	/** Reads a data table and parses out editable copies of rows and columns */
 	static UNREALED_API void CacheDataTableForEditing(const UDataTable* DataTable, TArray<FDataTableEditorColumnHeaderDataPtr>& OutAvailableColumns, TArray<FDataTableEditorRowListViewDataPtr>& OutAvailableRows);

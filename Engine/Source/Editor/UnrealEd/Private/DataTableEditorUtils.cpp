@@ -470,8 +470,12 @@ bool FDataTableEditorUtils::RemoveRow(UDataTable* DataTable, FName Name)
 			DataTable->RowStruct->DestroyStruct(RowData);
 			FMemory::Free(RowData);
 			bResult = true;
+			BroadcastPostChange(DataTable, EDataTableChangeInfo::RowList, Name);
 		}
-		BroadcastPostChange(DataTable, EDataTableChangeInfo::RowList);
+		else
+		{
+			BroadcastPostChange(DataTable, EDataTableChangeInfo::RowList);
+		}
 	}
 	return bResult;
 }
@@ -494,8 +498,7 @@ uint8* FDataTableEditorUtils::AddRow(UDataTable* DataTable, FName RowName)
 
 	// Add to row map
 	DataTable->AddRowInternal(RowName, RowData);
-	DataTable->HandleDataTableChanged(RowName);
-	BroadcastPostChange(DataTable, EDataTableChangeInfo::RowList);
+	BroadcastPostChange(DataTable, EDataTableChangeInfo::RowList, RowName);
 	return RowData;
 }
 
@@ -552,8 +555,8 @@ uint8* FDataTableEditorUtils::AddRowAboveOrBelowSelection(UDataTable* DataTable,
 		const int32 TwoIndex = NamesToNewIndex.FindRef(Two);
 		return OneIndex < TwoIndex;
 	});
-
-	BroadcastPostChange(DataTable, EDataTableChangeInfo::RowList);
+	
+	BroadcastPostChange(DataTable, EDataTableChangeInfo::RowList, NewRowName);
 
 	return RowData;
 }
@@ -580,7 +583,7 @@ uint8* FDataTableEditorUtils::DuplicateRow(UDataTable* DataTable, FName SourceRo
 
 	// Add to row map
 	DataTable->RowMap.Add(RowName, NewRowData);
-	BroadcastPostChange(DataTable, EDataTableChangeInfo::RowList);
+	BroadcastPostChange(DataTable, EDataTableChangeInfo::RowList, RowName);
 	return NewRowData;
 }
 
@@ -601,8 +604,12 @@ bool FDataTableEditorUtils::RenameRow(UDataTable* DataTable, FName OldName, FNam
 		{
 			DataTable->GetNonConstRowMap().FindOrAdd(NewName) = RowData;
 			bResult = true;
+			BroadcastPostChange(DataTable, EDataTableChangeInfo::RowList, NewName);
 		}
-		BroadcastPostChange(DataTable, EDataTableChangeInfo::RowList);
+		else
+		{
+			BroadcastPostChange(DataTable, EDataTableChangeInfo::RowList);
+		}
 	}
 	return bResult;
 }
@@ -726,9 +733,12 @@ bool FDataTableEditorUtils::ResetToDefault(UDataTable* DataTable, FName RowName)
 		{
 			UDStruct->InitializeDefaultValue(RowData);
 			bResult = true;
+			BroadcastPostChange(DataTable, EDataTableChangeInfo::RowData, RowName);
 		}
-
-		BroadcastPostChange(DataTable, EDataTableChangeInfo::RowData);
+		else
+		{
+			BroadcastPostChange(DataTable, EDataTableChangeInfo::RowData);
+		}
 	}
 
 	return bResult;
@@ -743,6 +753,13 @@ void FDataTableEditorUtils::BroadcastPostChange(UDataTable* DataTable, EDataTabl
 {
 	FDataTableEditorManager::Get().PostChange(DataTable, Info);
 	DataTable->OnDataTableChanged().Broadcast();
+}
+
+void FDataTableEditorUtils::BroadcastPostChange(UDataTable* DataTable, EDataTableChangeInfo Info, FName ChangedRowName)
+{
+	// Run the per-row fix-up first so editor listeners cache the row's final values. This also broadcasts OnDataTableChanged().
+	DataTable->HandleDataTableChanged(ChangedRowName);
+	FDataTableEditorManager::Get().PostChange(DataTable, Info);
 }
 
 void FDataTableEditorUtils::CacheDataTableForEditing(const UDataTable* DataTable, TArray<FDataTableEditorColumnHeaderDataPtr>& OutAvailableColumns, TArray<FDataTableEditorRowListViewDataPtr>& OutAvailableRows)
