@@ -260,7 +260,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FAccumulateMorphDeltasPassParameters, )
 END_SHADER_PARAMETER_STRUCT()
 
 FSkinningDeformationInputs::FSkinningDeformationInputs()
-	: Storage(uint64(FMath::Max(GSkinningDeformationInputsReservedMB, 1)) << 20, TEXT("Skinning.DeformationInputs"))
+	: Storage(FMath::Min(uint64(FMath::Max(GSkinningDeformationInputsReservedMB, 1)) << 20, UE::SkinningCache::GetMaxTypedViewElements() * sizeof(float)), TEXT("Skinning.DeformationInputs"))
 {
 }
 
@@ -268,12 +268,6 @@ FSkinningDeformationInputs::~FSkinningDeformationInputs()
 {
 	DEC_MEMORY_STAT_BY(STAT_SkinningDeformationInputs_Used, ReportedUsedBytes);
 	DEC_MEMORY_STAT_BY(STAT_SkinningDeformationInputs_Committed, ReportedCommittedBytes);
-}
-
-bool FSkinningDeformationInputs::IsEnabled()
-{
-	static const IConsoleVariable* CVarDeformationInputs = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Skinning.Cache.DeformationInputs"));
-	return CVarDeformationInputs && CVarDeformationInputs->GetInt() != 0;
 }
 
 void FSkinningDeformationInputs::ReleaseRange(FMorphDeltaRange& Range)

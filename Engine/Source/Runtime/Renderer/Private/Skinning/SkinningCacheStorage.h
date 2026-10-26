@@ -127,7 +127,7 @@ namespace UE::SkinningCache
 		 * Once per plan: consolidates the free spans, advances the compaction interval and returns whether the plan compacts the storage
 		 * (mostly holes, or an allocation failed while holes were free). Clears the allocation failure at each decision point.
 		 */
-		bool DecideCompaction();
+		bool ShouldCompact();
 
 	private:
 		int32 GetNumNeededWords(uint64 NumAllocatedBytes) const;

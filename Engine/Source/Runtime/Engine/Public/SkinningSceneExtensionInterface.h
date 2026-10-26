@@ -22,16 +22,13 @@ class FRDGPooledBuffer;
 
 namespace UE::SkinningCache
 {
-	/** The shader platform can draw skinned meshes from the skinning cache. */
-	ENGINE_API bool IsSupported(EShaderPlatform Platform);
-
-	/** Instanced skinned meshes can only draw from the skinning cache on the shader platform: inline skinning shaders are not compiled (r.SkinCache.CompileShaders=2). */
+	/** The skinning cache is available on the shader platform and inline skinning shaders are not compiled. */
 	ENGINE_API bool IsRequired(EShaderPlatform Platform);
 
 	/** r.Skinning.InstanceLOD: instances drawn from or ray traced through the skinning cache select their own LOD. */
 	ENGINE_API bool IsInstanceLODActive();
 
-	/** r.Skinning.Cache.Raster, with instance LODs active. */
+	/** r.GPUSkin.BoneTransformAllocationMode selects the skinning scene extension, with instance LODs active. */
 	ENGINE_API bool IsRasterCacheActive();
 
 	/**
@@ -58,9 +55,16 @@ namespace UE::SkinningCache
 		/** Ray traced primitives the scene's skinning cache had no ray tracing view for at the end of a frame, summed over all its frames so far. */
 		uint64 NumMissingRayTracingViews = 0;
 
+		/** Admitted ray tracing slots left unbuilt by a frame whose BLAS build budget had room, summed over all its frames so far. */
+		uint64 NumUnbuiltRayTracingSlots = 0;
+
 		/** Entries skinned again by a later plan of a frame that already skinned them, summed over all frames so far. */
 		uint64 NumRepeatedSkins = 0;
 		int32 LODIndex = INDEX_NONE;
+
+		/** The mesh object's raster and ray traced LODs in the frame the entry was read. */
+		int32 RasterLODIndex = INDEX_NONE;
+		int32 RayTracedLODIndex = INDEX_NONE;
 
 		/** The raster entry's dynamic mesh bounds as culling reads them (integer local space), when the entry has a bounds slot. */
 		TOptional<FBox3f> DynamicMeshBounds;

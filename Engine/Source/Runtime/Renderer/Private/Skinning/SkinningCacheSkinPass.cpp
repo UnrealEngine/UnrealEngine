@@ -25,7 +25,7 @@ public:
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_SRV(ByteAddressBuffer, SkinningHeaders)
 		SHADER_PARAMETER_COMPRESSED_BONE_TRANSFORM_SRV(BoneTransforms)
-		SHADER_PARAMETER_SRV(Buffer<uint>, SlotWrites)
+		SHADER_PARAMETER_SRV(StructuredBuffer<uint>, SlotWrites)
 		SHADER_PARAMETER_SRV(Buffer<float>, SourcePositions)
 		SHADER_PARAMETER_SRV(Buffer<float4>, SourceTangents)
 		SHADER_PARAMETER_SRV(Buffer<float>, MorphDeltas)
@@ -36,7 +36,9 @@ public:
 		SHADER_PARAMETER_SRV(Buffer<uint>, WeightLookup)
 		SHADER_PARAMETER_UAV(RWByteAddressBuffer, OutVertices)
 		SHADER_PARAMETER_UAV(RWStructuredBuffer<int4>, OutDynamicMeshBounds)
+		SHADER_PARAMETER(uint32, FirstSpanVertex)
 		SHADER_PARAMETER(uint32, NumVertices)
+		SHADER_PARAMETER(uint32, BoneOffset)
 		SHADER_PARAMETER(uint32, FirstSlotWrite)
 		SHADER_PARAMETER(uint32, NumPoseBytes)
 		SHADER_PARAMETER(uint32, WeightStride)
@@ -66,8 +68,8 @@ IMPLEMENT_GLOBAL_SHADER(FSkinningCacheSkinCS, "/Engine/Private/Skinning/Skinning
 BEGIN_SHADER_PARAMETER_STRUCT(FSkinningCacheSkinPassParameters, )
 	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, SkinningHeaders)
 	SHADER_PARAMETER_RDG_COMPRESSED_BONE_TRANSFORM_SRV(SceneBoneTransforms)
-	SHADER_PARAMETER_RDG_COMPRESSED_BONE_TRANSFORM_SRV(RayTracingTransforms)
-	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, SlotWrites)
+	SHADER_PARAMETER_RDG_COMPRESSED_BONE_TRANSFORM_SRV(GatheredBoneTransforms)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, SlotWrites)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float>, MorphDeltas)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float2>, ClothPoses)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FClothSectionHeader>, ClothSections)
@@ -112,27 +114,28 @@ FRDGBufferRef UE::SkinningCache::AddSkinPass(
 	ERDGPassFlags PassFlags,
 	const UE::SkinningCache::FSceneInputs& SceneInputs,
 	const TArray<UE::SkinningCache::FSlotWriteDispatch>& SlotWriteDispatches,
+	const TArray<UE::SkinningCache::FSkinSpan>& SkinSpans,
 	const TArray<uint32>& SlotWrites,
 	const TArray<UE::HLSL::FClothSectionHeader>& ClothSections,
-	const TArray<FCompressedBoneTransform>& RayTracingTransforms,
+	const TArray<FCompressedBoneTransform>& GatheredBoneTransforms,
 	FRDGBufferRef DeformationInputs,
 	FRDGBufferRef Output,
 	FRDGBufferRef DynamicMeshBounds)
 {
-	FRDGBufferRef SlotWriteBuffer = UE::SkinningCache::CreateDeferredUploadBuffer(GraphBuilder, TEXT("SkinningCache.SlotWrites"), SlotWrites);
+	FRDGBufferRef SlotWriteBuffer = UE::SkinningCache::CreateDeferredStructuredUploadBuffer(GraphBuilder, TEXT("SkinningCache.SlotWrites"), SlotWrites);
 	FRDGBufferRef ClothSectionBuffer = UE::SkinningCache::CreateDeferredStructuredUploadBuffer(GraphBuilder, TEXT("SkinningCache.ClothSections"), ClothSections);
-	FRDGBufferRef RayTracingTransformBuffer = UE::SkinningCache::CreateDeferredUploadBuffer(GraphBuilder, GetCompressedBoneTransformBufferDesc(1), TEXT("SkinningCache.RayTracingTransforms"), RayTracingTransforms);
+	FRDGBufferRef GatheredTransformBuffer = UE::SkinningCache::CreateDeferredUploadBuffer(GraphBuilder, GetCompressedBoneTransformBufferDesc(1), TEXT("SkinningCache.GatheredBoneTransforms"), GatheredBoneTransforms);
 
 	FSkinningCacheSkinPassParameters* PassParameters = GraphBuilder.AllocParameters<FSkinningCacheSkinPassParameters>();
 	PassParameters->SkinningHeaders = SceneInputs.Headers;
 	PassParameters->SceneBoneTransforms = SceneInputs.BoneTransforms;
-	PassParameters->SlotWrites = GraphBuilder.CreateSRV(SlotWriteBuffer, PF_R32_UINT);
+	PassParameters->SlotWrites = GraphBuilder.CreateSRV(SlotWriteBuffer);
 
 	FRDGBufferRef DeformationInputBuffer = DeformationInputs ? DeformationInputs : GSystemTextures.GetDefaultBuffer(GraphBuilder, 2 * sizeof(float));
 	PassParameters->MorphDeltas = GraphBuilder.CreateSRV(DeformationInputBuffer, PF_R32_FLOAT);
 	PassParameters->ClothPoses = GraphBuilder.CreateSRV(DeformationInputBuffer, PF_G32R32F);
 	PassParameters->ClothSections = GraphBuilder.CreateSRV(ClothSectionBuffer);
-	PassParameters->RayTracingTransforms = GetCompressedBoneTransformSRV(GraphBuilder, RayTracingTransformBuffer);
+	PassParameters->GatheredBoneTransforms = GetCompressedBoneTransformSRV(GraphBuilder, GatheredTransformBuffer);
 	PassParameters->OutVertices = GraphBuilder.CreateUAV(Output);
 	PassParameters->OutDynamicMeshBounds = GraphBuilder.CreateUAV(DynamicMeshBounds);
 
@@ -142,7 +145,7 @@ FRDGBufferRef UE::SkinningCache::AddSkinPass(
 		RDG_EVENT_NAME("Skin"),
 		PassParameters,
 		PassFlags,
-		[PassParameters, ComputeShader, &SlotWriteDispatches](FRHIComputeCommandList& RHICmdList)
+		[PassParameters, ComputeShader, &SlotWriteDispatches, &SkinSpans](FRHIComputeCommandList& RHICmdList)
 	{
 		if (SlotWriteDispatches.IsEmpty())
 		{
@@ -150,7 +153,7 @@ FRDGBufferRef UE::SkinningCache::AddSkinPass(
 		}
 
 		FRHIShaderResourceView* SceneBoneTransforms = PassParameters->SceneBoneTransforms->GetRHI();
-		FRHIShaderResourceView* RayTracingTransforms = PassParameters->RayTracingTransforms->GetRHI();
+		FRHIShaderResourceView* GatheredBoneTransforms = PassParameters->GatheredBoneTransforms->GetRHI();
 
 		FSkinningCacheSkinCS::FParameters Parameters;
 		Parameters.SkinningHeaders = PassParameters->SkinningHeaders->GetRHI();
@@ -172,22 +175,29 @@ FRDGBufferRef UE::SkinningCache::AddSkinPass(
 			Parameters.ClothMapping = Source.ClothMapping ? Source.ClothMapping.GetReference() : Source.Tangents.GetReference();
 			Parameters.NumPoseBytes = Source.NumPoseBytes;
 			Parameters.bHasHighPrecisionTangents = Source.bHasHighPrecisionTangents ? 1 : 0;
-			Parameters.NumVertices = Source.NumVertices;
 			Parameters.WeightStride = Source.WeightStride;
 			Parameters.MaxInfluences = Source.MaxInfluences;
 			Parameters.WeightIndexSize = Source.WeightIndexSize;
 			Parameters.WeightSize = Source.WeightSize;
 			Parameters.bVariableInfluences = Source.bVariableInfluences ? 1u : 0u;
-			Parameters.BoneTransforms = SlotWriteDispatch.bReadsRayTracingTransforms ? RayTracingTransforms : SceneBoneTransforms;
+			Parameters.BoneTransforms = SlotWriteDispatch.bReadsGatheredTransforms ? GatheredBoneTransforms : SceneBoneTransforms;
 
-			const uint32 NumVertexGroups = FMath::DivideAndRoundUp(Source.NumVertices, FSkinningCacheSkinCS::ThreadGroupSize);
 			const uint32 MaxSlotWritesPerDispatch = uint32(GRHIMaxDispatchThreadGroupsPerDimension.Y);
 
-			for (uint32 SlotWriteOffset = 0; SlotWriteOffset < SlotWriteDispatch.NumSlotWrites; SlotWriteOffset += MaxSlotWritesPerDispatch)
+			for (const UE::SkinningCache::FSkinSpan& Span : MakeArrayView(SkinSpans).Mid(int32(SlotWriteDispatch.FirstSkinSpan), int32(SlotWriteDispatch.NumSkinSpans)))
 			{
-				const uint32 NumDispatchSlotWrites = FMath::Min(SlotWriteDispatch.NumSlotWrites - SlotWriteOffset, MaxSlotWritesPerDispatch);
-				Parameters.FirstSlotWrite = SlotWriteDispatch.FirstSlotWrite + SlotWriteOffset;
-				FComputeShaderUtils::Dispatch(RHICmdList, ComputeShader, Parameters, FIntVector(NumVertexGroups, NumDispatchSlotWrites, 1));
+				Parameters.FirstSpanVertex = Span.FirstVertex;
+				Parameters.NumVertices = Span.NumVertices;
+				Parameters.BoneOffset = Span.BoneOffset;
+
+				const uint32 NumVertexGroups = FMath::DivideAndRoundUp(Span.NumVertices, FSkinningCacheSkinCS::ThreadGroupSize);
+
+				for (uint32 SlotWriteOffset = 0; SlotWriteOffset < SlotWriteDispatch.NumSlotWrites; SlotWriteOffset += MaxSlotWritesPerDispatch)
+				{
+					const uint32 NumDispatchSlotWrites = FMath::Min(SlotWriteDispatch.NumSlotWrites - SlotWriteOffset, MaxSlotWritesPerDispatch);
+					Parameters.FirstSlotWrite = SlotWriteDispatch.FirstSlotWrite + SlotWriteOffset;
+					FComputeShaderUtils::Dispatch(RHICmdList, ComputeShader, Parameters, FIntVector(NumVertexGroups, NumDispatchSlotWrites, 1));
+				}
 			}
 		}
 	});

@@ -21,6 +21,22 @@ RDG_REGISTER_BLACKBOARD_STRUCT(FSkinningCacheUpdate)
 
 namespace UE::SkinningCacheScheduler::Private
 {
+	// A variable reference, so it has no render thread copy.
+	static int32 GRenderThreadSkeletalMeshLODBias = 0;
+
+	static void MirrorSkeletalMeshLODBias()
+	{
+		static const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.SkeletalMeshLODBias"));
+		const int32 LODBias = CVar ? CVar->GetInt() : 0;
+
+		ENQUEUE_RENDER_COMMAND(MirrorSkeletalMeshLODBias)([LODBias](FRHICommandListImmediate&)
+		{
+			GRenderThreadSkeletalMeshLODBias = LODBias;
+		});
+	}
+
+	static FAutoConsoleVariableSink CVarSkeletalMeshLODBiasSink(FConsoleCommandDelegate::CreateStatic(&MirrorSkeletalMeshLODBias));
+
 	static UE::SkinningCache::FUpdatePacket* FindPacket(FRDGBuilder& GraphBuilder)
 	{
 		const FSkinningCacheUpdate* Update = GraphBuilder.Blackboard.Get<FSkinningCacheUpdate>();
@@ -106,7 +122,7 @@ void FSkinningCacheScheduler::LaunchSelection(FRDGBuilder& GraphBuilder, UE::Ski
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSkinningCacheScheduler::LaunchSelection);
 	CSV_SCOPED_TIMING_STAT(SkinningRasterCache, SceneUpdateRenderThread);
 
-	if (!UE::SkinningCache::IsSupported(Scene.GetShaderPlatform()))
+	if (!UE::SkinningCache::IsAvailable(Scene.GetShaderPlatform()))
 	{
 		return;
 	}
@@ -147,7 +163,7 @@ void FSkinningCacheScheduler::LaunchSelection(FRDGBuilder& GraphBuilder, UE::Ski
 			.Priority = UE::Tasks::ETaskPriority::Normal,
 			.bCondition = bRunAsync
 		},
-		[this, &Packet, Views = MoveTemp(Views)]
+		[this, &Packet, Views = MoveTemp(Views), LODBias = UE::SkinningCacheScheduler::Private::GRenderThreadSkeletalMeshLODBias]
 		{
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(SkinningCache::RegisterPrimitives);
@@ -196,7 +212,7 @@ void FSkinningCacheScheduler::LaunchSelection(FRDGBuilder& GraphBuilder, UE::Ski
 				return FPrimitiveInstanceData::GetDataBuffers(InstanceDatas, SceneData::FPrimitiveId{ PrimitiveIndex });
 			};
 
-			Packet.Capacities = Cache->SelectInstanceLODs(Views, GetInstanceData, GetSingleMeshPose, Packet.PoseUpdates);
+			Packet.Capacities = Cache->SelectInstanceLODs(Views, LODBias, GetInstanceData, GetSingleMeshPose, Packet.PoseUpdates);
 
 			// The LOD ranges relevance reads.
 			{

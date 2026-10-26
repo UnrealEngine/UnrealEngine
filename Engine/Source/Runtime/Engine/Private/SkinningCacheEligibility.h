@@ -25,11 +25,14 @@ namespace UE::SkinningCache
 	/** r.Skinning.Cache.RayTracing. */
 	bool IsRayTracingCacheEnabled();
 
-	/** r.Skinning.Cache.DeformationInputs. */
-	bool IsDeformationInputsEnabled();
+	/** Morph targets and cloth come from the skinning scene extension (r.GPUSkin.BoneTransformAllocationMode 1) and the device's typed buffer views hold them. */
+	bool IsDeformationInputsActive();
 
-	/** Instanced skinned meshes with this usage can draw from the skinning cache on the platform (r.Skinning.Cache.Raster.DefaultBehavior for 'Auto'). */
+	/** Instanced skinned meshes with this usage can draw from the skinning cache on the platform (r.Skinning.Cache.DefaultBehavior for 'Auto'). */
 	bool IsInstancedSkinnedMeshSupported(ESkinCacheUsage Usage, EShaderPlatform ShaderPlatform);
+
+	/** A single skeletal mesh LOD draws from the skinning cache: the component's usage, else the asset LOD's usage, else the default. */
+	bool IsRasterCacheLOD(ESkinCacheUsage ComponentUsage, ESkinCacheUsage AssetUsage, bool bIsIncludedByDefault);
 
 	/**
 	 * How the skinning cache serves an instanced skinned mesh: required without inline skinning shaders (or with
@@ -43,8 +46,8 @@ namespace UE::SkinningCache
 
 	/**
 	 * What the skinning cache serves for a single skeletal mesh: no mesh deformer on any LOD,
-	 * morph targets and cloth only with r.Skinning.Cache.DeformationInputs, raster for the LODs in OutRasterLODMask
-	 * (the others draw inline), ray tracing for every LOD.
+	 * morph targets and cloth only when IsDeformationInputsActive, raster for the LODs in OutRasterLODMask
+	 * (every LOD without inline skinning shaders, else by usage and r.Skinning.Cache.DefaultBehavior), ray tracing for every LOD.
 	 */
 	ESkinningCacheEligibility GetSkeletalMeshEligibility(
 		const FSkinnedMeshSceneProxyDesc& MeshDesc,
@@ -52,7 +55,7 @@ namespace UE::SkinningCache
 		ERHIFeatureLevel::Type FeatureLevel,
 		uint16& OutRasterLODMask);
 
-	/** What the skinning cache serves for a single Nanite skeletal mesh: ray tracing only, under the single mesh conditions without morph targets or cloth. */
+	/** What the skinning cache serves for a single Nanite skeletal mesh: ray tracing only, bones only (morph targets and cloth are ignored, as in Nanite raster). */
 	ESkinningCacheEligibility GetNaniteSkeletalMeshEligibility(
 		const FSkinnedMeshSceneProxyDesc& MeshDesc,
 		const FSkeletalMeshRenderData& RenderData,

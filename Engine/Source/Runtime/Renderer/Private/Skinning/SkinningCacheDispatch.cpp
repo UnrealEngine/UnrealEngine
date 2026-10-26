@@ -99,7 +99,7 @@ void FSkinningCache::Dispatch(FRDGBuilder& GraphBuilder, const UE::SkinningCache
 	FRDGBufferRef DynamicMeshBoundsBuffer = DynamicMeshBounds->Update(GraphBuilder, PassFlags, Packet.Capacities.NumDynamicMeshBoundsSlots, Packet.DynamicMeshBoundsAllocator);
 
 	FRDGBufferRef DeformationInputs = Packet.DeformationInputs ? Packet.DeformationInputs->RegisterStorage(GraphBuilder) : nullptr;
-	FRDGBufferRef SlotWriteBuffer = UE::SkinningCache::AddSkinPass(GraphBuilder, PassFlags, SceneInputs, Packet.SlotWriteDispatches, Packet.SlotWrites, Packet.ClothSections, Packet.RayTracingTransforms, DeformationInputs, StorageBuffer, DynamicMeshBoundsBuffer);
+	FRDGBufferRef SlotWriteBuffer = UE::SkinningCache::AddSkinPass(GraphBuilder, PassFlags, SceneInputs, Packet.SlotWriteDispatches, Packet.SkinSpans, Packet.SlotWrites, Packet.ClothSections, Packet.BoneTransforms, DeformationInputs, StorageBuffer, DynamicMeshBoundsBuffer);
 
 	if (Packet.Adjacencies)
 	{

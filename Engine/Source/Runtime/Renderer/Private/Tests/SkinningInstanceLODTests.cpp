@@ -127,9 +127,10 @@ bool FSkinningCacheInstanceRangesTest::RunTest(const FString& Parameters)
 	Selections.Add({ .Range = &A, .PrimitiveIndex = 1, .SelectableLODs = UE::SkinningCache::FLODRange{ 0, 3 } });
 	Selections.Add({ .Range = &C, .PrimitiveIndex = 2, .SelectableLODs = UE::SkinningCache::FLODRange{ 0, 3 } });
 	Selections.Add({ .Range = &Empty, .PrimitiveIndex = 3, .SelectableLODs = UE::SkinningCache::FLODRange{ 0, 3 } });
-	ENQUEUE_RENDER_COMMAND(SkinningCacheInstanceRangesTest)([&Instances, &Selections](FRHICommandListImmediate&)
+	const int32 LODBias = 0;
+	ENQUEUE_RENDER_COMMAND(SkinningCacheInstanceRangesTest)([&Instances, &Selections, LODBias](FRHICommandListImmediate&)
 	{
-		Instances.SelectLODs({}, Selections, [](int32 PrimitiveIndex) -> const FInstanceSceneDataBuffers* { return nullptr; });
+		Instances.SelectLODs({}, LODBias, Selections, [](int32 PrimitiveIndex) -> const FInstanceSceneDataBuffers* { return nullptr; });
 	});
 	FlushRenderingCommands();
 	TestTrue(TEXT("Used LODs of a primitive with kept LODs 2, 0 and 3"), Selections[0].UsedLODs.Min == 0 && Selections[0].UsedLODs.Max == 3);

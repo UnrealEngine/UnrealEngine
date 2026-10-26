@@ -37,6 +37,11 @@ UE::SkinningCache::FLODSourceKey UE::SkinningCache::MakeLODSourceKey(const FSkel
 	};
 }
 
+bool UE::SkinningCache::Private::FPrimitive::IsBoneMapGatherRequired(int32 LODIndex) const
+{
+	return UE::SkinningCache::IsBoneMapGatherRequired(MeshKind, MeshObject->GetBoneTransformStorageMode(), LODIndex, PoseLODIndex);
+}
+
 int32 UE::SkinningCache::FLODSources::AddReference(const FLODSourceKey& Key)
 {
 	const int32* Handle = Handles.Find(Key);
@@ -49,13 +54,14 @@ int32 UE::SkinningCache::FLODSources::AddReference(const FLODSourceKey& Key)
 	return *Handle;
 }
 
-int32 UE::SkinningCache::FLODSources::Add(const FLODSourceKey& Key, FLODSource&& Source, RecomputeTangents::FSource&& RecomputeTangents)
+int32 UE::SkinningCache::FLODSources::Add(const FLODSourceKey& Key, FLODSource&& Source, FBoneLayout&& BoneLayout, RecomputeTangents::FSource&& RecomputeTangents)
 {
 	check(!Handles.Contains(Key));
 
 	const int32 Handle = Entries.Add(
 	{
 		  .Source = MoveTemp(Source)
+		, .BoneLayout = MoveTemp(BoneLayout)
 		, .RecomputeTangents = MoveTemp(RecomputeTangents)
 		, .Key = Key
 		, .NumReferences = 1
@@ -161,7 +167,7 @@ void FSkinningCache::UpdatePrimitive(int32 PrimitiveIndex, const FPrimitiveDesc&
 		, .bReportsActiveSlots = Desc.bReportsActiveSlots
 	};
 
-	const auto MatchesRegisteredKey = [this, &RegisteredKey, &Desc](const TUniquePtr<FPrimitive>& HandOffPrimitive)
+	const auto MatchesRegisteredKey = [&](const TUniquePtr<FPrimitive>& HandOffPrimitive)
 	{
 		if (!CanHandOff(HandOffPrimitive->GetHandOffKey(), RegisteredKey))
 		{
@@ -364,7 +370,6 @@ void FSkinningCache::ResizePrimitive(FPrimitive& Primitive, uint32 NumSlots)
 #if RHI_RAYTRACING
 	// Primitives that do not report active slots ray trace every slot.
 	Primitive.RayTracing.ProviderActiveSlots.SetNum(int32(NumSlots), !Primitive.bReportsActiveSlots);
-	Primitive.RayTracing.Slots.SetNum(NumSlots);
 	Primitive.RayTracing.RayTracedSlots.SetNum(NumSlots);
 #endif
 }

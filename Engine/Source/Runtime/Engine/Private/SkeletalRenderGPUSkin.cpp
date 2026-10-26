@@ -95,9 +95,9 @@ static int32 GGPUSkinBoneTransformAllocationMode = 1;
 static FAutoConsoleVariableRef CVarGPUSkinBoneTransformAllocationMode(
 	TEXT("r.GPUSkin.BoneTransformAllocationMode"),
 	GGPUSkinBoneTransformAllocationMode,
-	TEXT("Where to prefer to allocate bone transforms for non-Nanite skeletal meshes.")
-	TEXT(" 0 - Vertex Factory: Per-section bone buffers are allocated by the Vertex Factory all the time")
-	TEXT(" 1 - Scene:          Bone transforms are allocated in the scene extension when possible."),
+	TEXT("Which skinning pipeline skeletal meshes use.")
+	TEXT(" 0 - Vertex Factory: per-section bone buffers in the vertex factory, the GPU skin cache, and mesh object morph targets and cloth; instanced skinned meshes skin inline")
+	TEXT(" 1 - Scene:          bone transforms in the skinning scene extension, which also skins into the skinning cache and produces morph targets and cloth when possible."),
 	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
 	{
 		FGlobalComponentRecreateRenderStateContext Context;
@@ -664,7 +664,7 @@ FSkeletalMeshObjectGPUSkin::FSkeletalMeshObjectGPUSkin(const FSkinnedMeshScenePr
 		}
 	}
 
-	SkinningSceneExtensionPrivateData.bHasSceneDeformationInputs = UE::SkinningCache::IsDeformationInputsEnabled()
+	SkinningSceneExtensionPrivateData.bHasSceneDeformationInputs = UE::SkinningCache::IsDeformationInputsActive()
 		&& BoneTransformAllocationMode == EBoneTransformAllocationMode::Scene
 		&& SkinningSceneExtensionPrivateData.IsSkinningCacheEligible(ESkinningCacheEligibility::Raster | ESkinningCacheEligibility::RayTracing);
 

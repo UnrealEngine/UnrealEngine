@@ -59,7 +59,7 @@ namespace UE::SkinningCache
 		return Desc;
 	}
 
-	EPoseUpdate DecideSingleMeshPoseUpdate(const TOptional<uint32>& SelectedRevision, const FSingleMeshPose& Pose)
+	EPoseUpdate GetSingleMeshPoseUpdate(const TOptional<uint32>& SelectedRevision, const FSingleMeshPose& Pose)
 	{
 		if (!SelectedRevision.IsSet())
 		{
@@ -77,12 +77,50 @@ namespace UE::SkinningCache
 		return bResetsHistory ? EPoseUpdate::ResetsHistory : EPoseUpdate::Changed;
 	}
 
-	TConstArrayView<FBoneIndexType> GetSkinnedBoneMap(const FSkeletalMeshRenderData& RenderData, int32 LODIndex)
+	FBoneLayout MakeBoneLayout(TConstArrayView<FSkelMeshRenderSection> Sections, TConstArrayView<FBoneIndexType> UnifiedBoneMap, uint32 NumVertices)
 	{
-		return RenderData.GetUnifiedBoneMap();
+		FBoneLayout Layout;
+
+		if (!UnifiedBoneMap.IsEmpty())
+		{
+			Layout.Spans.Add({ .FirstVertex = 0, .NumVertices = NumVertices, .BoneOffset = 0 });
+			Layout.BoneMap.Append(UnifiedBoneMap);
+			return Layout;
+		}
+
+		Layout.Spans.Reserve(Sections.Num());
+
+		for (const FSkelMeshRenderSection& Section : Sections)
+		{
+			if (!Section.IsValid())
+			{
+				continue;
+			}
+
+			Layout.Spans.Add({ .FirstVertex = Section.BaseVertexIndex, .NumVertices = Section.NumVertices, .BoneOffset = uint32(Layout.BoneMap.Num()) });
+			Layout.BoneMap.Append(Section.BoneMap);
+		}
+
+		return Layout;
 	}
 
-	uint32 AppendBoneTransforms(TArray<FCompressedBoneTransform>& OutTransforms, TConstArrayView<FBoneIndexType> BoneMap, TConstArrayView<FMatrix44f> Transforms)
+	bool IsBoneMapGatherRequired(EMeshKind MeshKind, EBoneTransformStorageMode StorageMode, int32 EntryLODIndex, int32 PoseLODIndex)
+	{
+		if (MeshKind != EMeshKind::Single)
+		{
+			return false;
+		}
+
+		return (StorageMode == EBoneTransformStorageMode::Direct) || (EntryLODIndex != PoseLODIndex);
+	}
+
+	TConstArrayView<FMatrix44f> GetSkeletonBoneTransforms(const FSkeletalMeshObject& MeshObject)
+	{
+		const FSkeletalMeshObject::FBoneTransforms Transforms = MeshObject.GetBoneTransforms();
+		return Transforms.RayTracingTransforms.IsEmpty() ? Transforms.CurrentTransforms : Transforms.RayTracingTransforms;
+	}
+
+	uint32 GatherBoneTransforms(TArray<FCompressedBoneTransform>& OutTransforms, TConstArrayView<FBoneIndexType> BoneMap, TConstArrayView<FMatrix44f> Transforms)
 	{
 		const int32 FirstTransform = OutTransforms.AddUninitialized(BoneMap.Num());
 		FCompressedBoneTransform* Transform = OutTransforms.GetData() + FirstTransform;
@@ -107,7 +145,7 @@ namespace UE::SkinningCache
 
 namespace UE::SkinningCache::Layout
 {
-	FSlotWriteDecision DecideSlotWrite(const FSlotTable::FEntry& Entry, const FSlotWriteInputs& Inputs)
+	FSlotWriteDecision SelectSlotWrite(const FSlotTable::FEntry& Entry, const FSlotWriteInputs& Inputs)
 	{
 		FSlotWriteDecision Decision;
 		Decision.CurrentPoseHalf = Entry.CurrentPoseHalf;
@@ -240,21 +278,6 @@ namespace UE::SkinningCache::LODSelection
 		return FMath::Clamp(RayTracingLOD, FMath::Min(MinLOD, MaxLOD), MaxLOD);
 	}
 
-	bool ShouldKeepOlderLOD(int32 AdmittedLOD, EBLASState AdmittedState, int32 RayTracedLOD, int32 MinLOD)
-	{
-		return AdmittedLOD != INDEX_NONE && RayTracedLOD != AdmittedLOD && RayTracedLOD >= MinLOD && AdmittedState != EBLASState::Built;
-	}
-
-	int32 SelectRayTracedLOD(int32 AdmittedLOD, EBLASState AdmittedState, int32 RayTracedLOD, EBLASState RayTracedState, int32 MinLOD)
-	{
-		if (ShouldKeepOlderLOD(AdmittedLOD, AdmittedState, RayTracedLOD, MinLOD) && IsRayTraceable(RayTracedState))
-		{
-			return RayTracedLOD;
-		}
-
-		return IsRayTraceable(AdmittedState) ? AdmittedLOD : INDEX_NONE;
-	}
-
 	int32 GetFirstStreamedLOD(const FSkeletalMeshRenderData& RenderData)
 	{
 		return FMath::Max(int32(RenderData.CurrentFirstLODIdx), int32(RenderData.PendingFirstLODIdx));
@@ -285,10 +308,7 @@ namespace UE::SkinningCache::Budget
 	{
 		OutSlots.Reset();
 
-		Algo::StableSort(Candidates, [](const FBuildCandidate& A, const FBuildCandidate& B)
-		{
-			return A.bIsUncapped != B.bIsUncapped ? A.bIsUncapped : A.Priority > B.Priority;
-		});
+		Algo::StableSortBy(Candidates, [](const FBuildCandidate& Candidate) { return -Candidate.Priority; });
 
 		const uint64 Cap = TriangleCap > 0 ? TriangleCap : MAX_uint64;
 		uint64 NumTriangles = 0;
@@ -297,7 +317,7 @@ namespace UE::SkinningCache::Budget
 		{
 			// The first slot always fits.
 			const uint32 NumCandidateTriangles = FMath::Max(Candidate.NumTriangles, 1u);
-			if (!Candidate.bIsUncapped && !OutSlots.IsEmpty() && NumTriangles + NumCandidateTriangles > Cap)
+			if (!OutSlots.IsEmpty() && NumTriangles + NumCandidateTriangles > Cap)
 			{
 				break;
 			}
@@ -305,6 +325,20 @@ namespace UE::SkinningCache::Budget
 			OutSlots.Add(Candidate.Ref);
 			NumTriangles += NumCandidateTriangles;
 		}
+	}
+
+	FRasterDraw SelectRasterDraw(const FRasterDrawInputs& Inputs)
+	{
+		const bool bCanUseEntries = Inputs.bIsCacheEnabled && Inputs.bHasValidSlots && Inputs.bHasAllTables;
+		const bool bCanCache = bCanUseEntries && !Inputs.bHasBlockedEntries;
+		const bool bIsOptional = !Inputs.bIsRequired;
+
+		return
+		{
+			  .bUsesCache = Inputs.bIsRequired || (bCanCache && Inputs.bFitsBudget)
+			, .bProbesEntries = bIsOptional && bCanUseEntries && Inputs.bHasBlockedEntries && Inputs.bFitsBudget
+			, .bIsRejected = bIsOptional && bCanCache && !Inputs.bFitsBudget
+		};
 	}
 
 	int32 SelectRasterEntries(TArrayView<FRasterEntryCandidate> Candidates, uint64 AvailableSize)
@@ -471,7 +505,7 @@ namespace UE::SkinningCache::Dispatch
 		{
 			return Ranges[A].SourceHandle == Ranges[B].SourceHandle
 				&& Ranges[A].EntryKind == Ranges[B].EntryKind
-				&& Ranges[A].bReadsRayTracingTransforms == Ranges[B].bReadsRayTracingTransforms;
+				&& Ranges[A].bReadsGatheredTransforms == Ranges[B].bReadsGatheredTransforms;
 		};
 
 		Algo::StableSort(SortedRanges, [&Ranges](int32 A, int32 B)
@@ -486,7 +520,7 @@ namespace UE::SkinningCache::Dispatch
 				return int32(Ranges[A].EntryKind) < int32(Ranges[B].EntryKind);
 			}
 
-			return int32(Ranges[A].bReadsRayTracingTransforms) < int32(Ranges[B].bReadsRayTracingTransforms);
+			return int32(Ranges[A].bReadsGatheredTransforms) < int32(Ranges[B].bReadsGatheredTransforms);
 		});
 
 		struct FGroupRange
@@ -523,7 +557,7 @@ namespace UE::SkinningCache::Dispatch
 			FSlotWriteRange& Group = OutGroups.AddDefaulted_GetRef();
 			Group.SourceHandle = FirstRange.SourceHandle;
 			Group.EntryKind = FirstRange.EntryKind;
-			Group.bReadsRayTracingTransforms = FirstRange.bReadsRayTracingTransforms;
+			Group.bReadsGatheredTransforms = FirstRange.bReadsGatheredTransforms;
 			Group.FirstSlotWrite = uint32(GroupedSlotWrites.Num()) / SlotWriteWords;
 
 			for (int32 Sorted = GroupRange.FirstSorted; Sorted < GroupRange.EndSorted; ++Sorted)

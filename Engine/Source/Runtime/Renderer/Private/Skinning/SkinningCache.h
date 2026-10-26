@@ -32,9 +32,7 @@
 
 DECLARE_STATS_GROUP(TEXT("SkinningCache"), STATGROUP_SkinningCache, STATCAT_Advanced);
 CSV_DECLARE_CATEGORY_EXTERN(SkinningRasterCache);
-#if RHI_RAYTRACING
 CSV_DECLARE_CATEGORY_EXTERN(SkinningCache);
-#endif
 
 class FInstanceSceneDataBuffers;
 class FSkinningDeformationInputs;
@@ -71,7 +69,7 @@ namespace UE::SkinningCache
 	public:
 		int32 AddReference(const FLODSourceKey& Key);
 
-		int32 Add(const FLODSourceKey& Key, FLODSource&& Source, RecomputeTangents::FSource&& RecomputeTangents);
+		int32 Add(const FLODSourceKey& Key, FLODSource&& Source, FBoneLayout&& BoneLayout, RecomputeTangents::FSource&& RecomputeTangents);
 
 		void Release(int32 Handle);
 
@@ -83,6 +81,11 @@ namespace UE::SkinningCache
 		const FLODSourceKey& GetKey(int32 Handle) const
 		{
 			return Entries[Handle].Key;
+		}
+
+		const FBoneLayout& GetBoneLayout(int32 Handle) const
+		{
+			return Entries[Handle].BoneLayout;
 		}
 
 		const RecomputeTangents::FSource& GetRecomputeTangents(int32 Handle) const
@@ -104,6 +107,7 @@ namespace UE::SkinningCache
 		struct FEntry
 		{
 			FLODSource Source;
+			FBoneLayout BoneLayout;
 			RecomputeTangents::FSource RecomputeTangents;
 			FLODSourceKey Key;
 			uint32 NumReferences = 0;
@@ -152,9 +156,10 @@ namespace UE::SkinningCache
 		TArray<TPair<int32, TBitArray<SceneRenderingBitArrayAllocator>*>, SceneRenderingAllocator> ActiveSlots;
 		TArray<UE::SkinningCache::EPoseUpdate, SceneRenderingAllocator> PoseUpdates;
 		TArray<FSlotWriteDispatch> SlotWriteDispatches;
+		TArray<FSkinSpan> SkinSpans;
 		TArray<uint32> SlotWrites;
 		TArray<UE::HLSL::FClothSectionHeader> ClothSections;
-		TArray<FCompressedBoneTransform> RayTracingTransforms;
+		TArray<FCompressedBoneTransform> BoneTransforms;
 		FSkinningDynamicMeshBounds::FAllocator DynamicMeshBoundsAllocator;
 		TArray<RecomputeTangents::FGatherDispatch> GatherDispatches;
 		TArray<FRDGBufferRef, SceneRenderingAllocator> BuiltAdjacencies;
@@ -209,11 +214,6 @@ namespace UE::SkinningCache::Private
 		TArray<FRayTracingSlotGeometry> Slots;
 	};
 
-	struct FRayTracingSlot
-	{
-		int8 AdmittedLOD = INDEX_NONE;
-		int8 RayTracedLOD = INDEX_NONE;
-	};
 #endif
 
 	struct FLODTable
@@ -283,7 +283,6 @@ namespace UE::SkinningCache::Private
 #if RHI_RAYTRACING
 	struct FRayTracingState
 	{
-		TArray<FRayTracingSlot> Slots;
 		TBitArray<> ProviderActiveSlots;
 		TArray<uint32> InstanceIndices;
 		TArray<uint32> SlotOffsets;
@@ -313,7 +312,6 @@ namespace UE::SkinningCache::Private
 		TArray<uint32> StaticPoseInstanceIndices;
 		uint32 NumPlansSinceRelevant = 0;
 		bool bSharesRasterEntries = false;
-		bool bHasBuiltSlots = false;
 	};
 #endif
 
@@ -328,6 +326,8 @@ namespace UE::SkinningCache::Private
 		{
 			return EnumHasAnyFlags(Use, EUse::RayTracing);
 		}
+
+		bool IsBoneMapGatherRequired(int32 LODIndex) const;
 
 		FHandOffKey GetHandOffKey() const
 		{
@@ -358,6 +358,7 @@ namespace UE::SkinningCache::Private
 		FLODRange ResidentLODs;
 		FLODRange SelectableLODs;
 		TOptional<uint32> SelectedPoseRevision;
+		int32 PoseLODIndex = INDEX_NONE;
 
 		FRasterState Raster;
 		EUse Use = EUse::None;
@@ -442,10 +443,10 @@ namespace UE::SkinningCache::Private
  * (Plan): reclaims what the previous plan freed, updates LOD residency, then requests, budgets, allocates and emits the frame's work.
  * A plan's data lives in its update packet; the cache keeps what persists (primitives, LOD tables, allocations, BLASes).
  *
- * Entries are keyed by (LOD table, slot, format). Raster entries (current pose and previous positions) serve the instances' LODs; ray
+ * Entries are keyed by (LOD table, slot, format). Raster entries (current pose and previous positions) serve the instances' LODs;
  * each ray traced slot uses one entry at the slot's finest instance LOD plus the ray tracing LOD bias: the raster entry without a bias (the
- * same key, so raster and ray tracing share it), its own entry (current pose only) with one. Each ray traced slot has one BLAS per LOD table,
- * kept for the previous ray traced LOD until the new one is built.
+ * same key, so raster and ray tracing share it), its own entry (current pose only) with one. Each ray traced slot has one BLAS per LOD table;
+ * the slot traces its admitted LOD once that BLAS is pending or built, otherwise the reference pose.
  *
  * Invariants:
  * - An entry skips skinning (held) only when no view has seen its instances for the tracker's visibility hold; an entry not skinned by the
@@ -494,6 +495,7 @@ public:
 	 */
 	UE::SkinningCache::FPlanCapacities SelectInstanceLODs(
 		TConstArrayView<UE::SkinningCache::Views::FViewSnapshot> Views,
+		int32 LODBias,
 		TFunctionRef<const FInstanceSceneDataBuffers*(int32 PrimitiveIndex)> GetInstanceData,
 		TFunctionRef<UE::SkinningCache::FSingleMeshPose(int32 PrimitiveIndex)> GetSingleMeshPose,
 		TArray<UE::SkinningCache::EPoseUpdate, SceneRenderingAllocator>& OutPoseUpdates);
@@ -653,6 +655,7 @@ private:
 		int64 OverBudgetSlots = 0;
 		int64 FallbackInstances = 0;
 		int64 MissingViews = 0;
+		int64 UnbuiltWithinBudget = 0;
 	};
 
 	struct FStats
@@ -682,7 +685,8 @@ private:
 	UE::SkinningCache::EBLASState GetBLASState(const FPrimitive& Primitive, int32 LODIndex, uint32 Slot) const;
 	void CancelInitialBuilds();
 	UE::SkinningCache::Private::FRayTracingSlotGeometry* FindSlotGeometry(const UE::SkinningCache::FSlotRef& Ref);
-	void PublishRayTracingView(FPrimitive& Primitive);
+	/** Returns the number of admitted slots left without a ray traceable BLAS. */
+	int32 PublishRayTracingView(FPrimitive& Primitive, TConstArrayView<int8> AdmittedLODs);
 	void ReleaseGeometry(UE::SkinningCache::Private::FRayTracingEntries& RayTracing, uint32 Slot);
 	void ReleaseRayTracingEntries(UE::SkinningCache::Private::FRayTracingEntries& RayTracing);
 #endif
@@ -699,6 +703,7 @@ private:
 		uint32 NumVertices = 0;
 		uint32 Slot = 0;
 		int32 LODIndex = INDEX_NONE;
+		TConstArrayView<FBoneIndexType> BoneMap;
 		bool bHasHighPrecisionTangents = false;
 	};
 
@@ -755,6 +760,7 @@ private:
 	uint64 LastPoseReadbackFrame = 0;
 	uint64 NumMissingAdjacencies = 0;
 	uint64 NumMissingRayTracingViews = 0;
+	uint64 NumUnbuiltRayTracingSlots = 0;
 	uint64 NumRepeatedSkins = 0;
 #endif
 

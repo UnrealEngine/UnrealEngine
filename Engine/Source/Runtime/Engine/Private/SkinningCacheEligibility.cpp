@@ -3,7 +3,6 @@
 #include "SkinningCacheEligibility.h"
 
 #include "ComponentRecreateRenderStateContext.h"
-#include "DataDrivenShaderPlatformInfo.h"
 #include "Engine/SkinnedAsset.h"
 #include "GPUSkinCache.h"
 #include "HAL/IConsoleManager.h"
@@ -24,35 +23,32 @@ static void RecreateRenderStates(IConsoleVariable*)
 	FGlobalComponentRecreateRenderStateContext Context;
 }
 
-static int32 GSkinningCacheSkeletalMeshes = 0;
-static FAutoConsoleVariableRef CVarSkinningCacheSkeletalMeshes(
-	TEXT("r.Skinning.Cache.SkeletalMeshes"),
-	GSkinningCacheSkeletalMeshes,
-	TEXT("Skeletal meshes skin into the skinning cache when it can serve them (bones only, unified bone map, bones in the skinning scene extension); ")
-	TEXT("other meshes keep the GPU skin cache or inline skinning."),
+static int32 GSkinningCacheDefaultBehavior = 1;
+static FAutoConsoleVariableRef CVarSkinningCacheDefaultBehavior(
+	TEXT("r.Skinning.Cache.DefaultBehavior"),
+	GSkinningCacheDefaultBehavior,
+	TEXT("What skeletal mesh LODs and instanced skinned meshes with Skin Cache Usage 'Auto' do when the skinning cache serves them and inline skinning shaders are compiled.\n")
+	TEXT(" 0: Exclusive, they draw with inline skinning\n")
+	TEXT(" 1: Inclusive, they draw from the skinning cache (default)"),
 	FConsoleVariableDelegate::CreateStatic(&RecreateRenderStates),
 	ECVF_RenderThreadSafe
 );
 
-static int32 GSkinningCacheDeformationInputs = 0;
-static FAutoConsoleVariableRef CVarSkinningCacheDeformationInputs(
-	TEXT("r.Skinning.Cache.DeformationInputs"),
-	GSkinningCacheDeformationInputs,
-	TEXT("Skeletal meshes with morph targets or cloth skin into the skinning cache, with morph deltas and cloth poses produced by the skinning scene extension ")
-	TEXT("instead of the mesh object. 0: such meshes keep the GPU skin cache or inline skinning with the mesh object's morph targets and cloth."),
-	FConsoleVariableDelegate::CreateStatic(&RecreateRenderStates),
-	ECVF_RenderThreadSafe
+static TAutoConsoleVariable<int32> CVarSkinningCacheCompileShaders(
+	TEXT("r.Skinning.Cache.CompileShaders"),
+	0,
+	TEXT("Select which skinning paths to compile shaders for.\n")
+	TEXT(" 0: inline skinning only (default)\n")
+	TEXT(" 1: inline skinning and the skinning cache\n")
+	TEXT(" 2: the skinning cache only, on platforms that support it"),
+	ECVF_RenderThreadSafe | ECVF_ReadOnly
 );
 
-static int32 GSkinningRasterCacheDefaultBehavior = 0;
-static FAutoConsoleVariableRef CVarSkinningRasterCacheDefaultBehavior(
-	TEXT("r.Skinning.Cache.Raster.DefaultBehavior"),
-	GSkinningRasterCacheDefaultBehavior,
-	TEXT("What instanced skinned mesh components with Skin Cache Usage 'Auto' do when inline skinning shaders are compiled.\n")
-	TEXT(" 0: Exclusive, they skin inline (default)\n")
-	TEXT(" 1: Inclusive, they use the skinning cache"),
-	FConsoleVariableDelegate::CreateStatic(&RecreateRenderStates),
-	ECVF_Default
+static TAutoConsoleVariable<bool> CVarSkinningCacheAllow(
+	TEXT("r.Skinning.Cache.Allow"),
+	true,
+	TEXT("Whether the skinning cache is allowed on desktop and console renderers."),
+	ECVF_RenderThreadSafe | ECVF_ReadOnly
 );
 
 static int32 GSkinningInstanceLOD = 1;
@@ -62,15 +58,6 @@ static FAutoConsoleVariableRef CVarSkinningInstanceLOD(
 	TEXT("Instanced skinned mesh instances drawn from or traced through the skinning cache each select a LOD from their screen size (with the\n")
 	TEXT("skeletal mesh LOD settings), and instance culling draws each instance only at that LOD."),
 	FConsoleVariableDelegate::CreateStatic(&RecreateRenderStates),
-	ECVF_RenderThreadSafe
-);
-
-static int32 GSkinningRasterCache = 1;
-static FAutoConsoleVariableRef CVarSkinningRasterCache(
-	TEXT("r.Skinning.Cache.Raster"),
-	GSkinningRasterCache,
-	TEXT("Instanced skinned meshes that opt in (Skin Cache Usage, r.Skinning.Cache.Raster.DefaultBehavior) draw from skinned vertices cached per animation slot and LOD instead of skinning in the vertex shader. ")
-	TEXT("Meshes without inline skinning shaders always use the cache."),
 	ECVF_RenderThreadSafe
 );
 
@@ -96,31 +83,23 @@ static FAutoConsoleVariableRef CVarSkinningRasterCacheDebugRequire(
 );
 #endif
 
-bool UE::SkinningCache::IsSupported(EShaderPlatform Platform)
-{
-	// @todo: Replace the Nintendo check with a platform capability for the 16 storage buffer (SSBO) slot limit.
-	// The instance LOD override bindings push some BuildInstanceDrawCommands permutations past that limit.
-	return IsGPUSkinCacheAvailable(Platform)
-		&& IsGPUSkinPassThroughSupported(Platform)
-		&& IsFeatureLevelSupported(Platform, ERHIFeatureLevel::SM5)
-		&& !FDataDrivenShaderPlatformInfo::GetIsLanguageNintendo(Platform);
-}
-
 bool UE::SkinningCache::IsRequired(EShaderPlatform Platform)
 {
-	return !AreInlineSkinningShadersEnabled(Platform) && IsSupported(Platform);
+	return !AreInlineSkinningShadersEnabled(Platform) && IsAvailable(Platform);
 }
 
 namespace UE::SkinningCache
 {
 	bool CanServeRenderData(const FSkeletalMeshRenderData& RenderData)
 	{
-		if (!IsGPUSkinSceneExtensionEnabled() || !RenderData.HasUnifiedBoneMap() || uint32(RenderData.LODRenderData.Num()) > INSTANCE_LOD_OVERRIDE_MAX_LODS)
+		if (!IsGPUSkinSceneExtensionEnabled() || uint32(RenderData.LODRenderData.Num()) > INSTANCE_LOD_OVERRIDE_MAX_LODS)
 		{
 			return false;
 		}
 
 		const uint64 MaxDispatchVertices = uint64(GRHIMaxDispatchThreadGroupsPerDimension.X) * SKINNING_CACHE_THREAD_GROUP_SIZE;
+		const uint64 MaxTypedViewElements = GetMaxTypedViewElements();
+
 		for (const FSkeletalMeshLODRenderData& LODData : RenderData.LODRenderData)
 		{
 			const uint64 NumVertices = uint64(LODData.GetNumVertices());
@@ -132,9 +111,27 @@ namespace UE::SkinningCache
 			{
 				return false;
 			}
+
+			const FSkinWeightDataVertexBuffer* WeightData = LODData.SkinWeightVertexBuffer.GetDataVertexBuffer();
+			const uint64 NumPositionElements = NumVertices * 3;
+			const uint64 NumTangentElements = NumVertices * 2;
+			const uint64 NumWeightElementBytes = (WeightData && WeightData->GetVariableBonesPerVertex()) ? 1 : sizeof(uint32);
+			const uint64 NumWeightElements = WeightData ? uint64(WeightData->GetVertexDataSize()) / NumWeightElementBytes : 0;
+			const uint64 NumClothMappingElements = uint64(LODData.ClothVertexBuffer.GetVertexDataSize()) / sizeof(FVector4f);
+			const uint64 NumTypedViewElements = FMath::Max(FMath::Max(NumPositionElements, NumTangentElements), FMath::Max(NumWeightElements, NumClothMappingElements));
+
+			if (NumTypedViewElements > MaxTypedViewElements)
+			{
+				return false;
+			}
 		}
 
 		return true;
+	}
+
+	static bool CanServeInstancedRenderData(const FSkeletalMeshRenderData& RenderData)
+	{
+		return RenderData.HasUnifiedBoneMap() && CanServeRenderData(RenderData);
 	}
 
 	bool IsInstanceLODActive()
@@ -144,7 +141,7 @@ namespace UE::SkinningCache
 
 	bool IsRasterCacheActive()
 	{
-		return GSkinningRasterCache != 0 && IsInstanceLODActive();
+		return GetBoneTransformAllocationMode() == EBoneTransformAllocationMode::Scene && IsInstanceLODActive();
 	}
 
 	bool IsRayTracingCacheEnabled()
@@ -156,15 +153,47 @@ namespace UE::SkinningCache
 #endif
 	}
 
-	bool IsDeformationInputsEnabled()
+	bool IsDeformationInputsActive()
 	{
-		return GSkinningCacheDeformationInputs != 0;
+		if (GetBoneTransformAllocationMode() != EBoneTransformAllocationMode::Scene)
+		{
+			return false;
+		}
+
+		static constexpr uint64 MinDeformationInputViewElements = uint64(1) << 26;
+		const uint64 MaxTypedViewElements = GetMaxTypedViewElements();
+		const bool bHasTypedViewRange = MaxTypedViewElements >= MinDeformationInputViewElements;
+		if (!bHasTypedViewRange)
+		{
+			UE_CALL_ONCE([MaxTypedViewElements]
+			{
+				UE_LOGF(LogSkeletalMesh, Log, "Skinning cache: morph targets and cloth stay on the mesh object, the device's typed buffer views hold %llu elements (%llu needed).",
+					MaxTypedViewElements, MinDeformationInputViewElements);
+			});
+		}
+
+		return bHasTypedViewRange;
 	}
 
 	bool IsInstancedSkinnedMeshSupported(ESkinCacheUsage Usage, EShaderPlatform ShaderPlatform)
 	{
-		const bool bUsesCache = (Usage == ESkinCacheUsage::Enabled) || (Usage != ESkinCacheUsage::Disabled && GSkinningRasterCacheDefaultBehavior != 0);
-		return IsRequired(ShaderPlatform) || (IsSupported(ShaderPlatform) && bUsesCache);
+		const bool bUsesCache = (Usage == ESkinCacheUsage::Enabled) || (Usage != ESkinCacheUsage::Disabled && GSkinningCacheDefaultBehavior != 0);
+		return IsRequired(ShaderPlatform) || (IsAvailable(ShaderPlatform) && bUsesCache);
+	}
+
+	bool IsRasterCacheLOD(ESkinCacheUsage ComponentUsage, ESkinCacheUsage AssetUsage, bool bIsIncludedByDefault)
+	{
+		if (ComponentUsage != ESkinCacheUsage::Auto)
+		{
+			return ComponentUsage == ESkinCacheUsage::Enabled;
+		}
+
+		if (AssetUsage != ESkinCacheUsage::Auto)
+		{
+			return AssetUsage == ESkinCacheUsage::Enabled;
+		}
+
+		return bIsIncludedByDefault;
 	}
 
 	ESkinningCacheMode GetInstancedSkinnedMeshMode(
@@ -174,12 +203,12 @@ namespace UE::SkinningCache
 		ERHIFeatureLevel::Type FeatureLevel)
 	{
 		const EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
-		const bool bCacheCanServe = CanServeRenderData(RenderData) && !bUsesSkeletonBatching;
+		const bool bCacheCanServe = CanServeInstancedRenderData(RenderData) && !bUsesSkeletonBatching;
 
 		if (bCacheCanServe)
 		{
 #if !UE_BUILD_SHIPPING
-			const bool bDebugRequired = (GSkinningRasterCacheDebugRequire != 0) && IsSupported(ShaderPlatform);
+			const bool bDebugRequired = (GSkinningRasterCacheDebugRequire != 0) && IsAvailable(ShaderPlatform);
 #else
 			const bool bDebugRequired = false;
 #endif
@@ -210,12 +239,11 @@ namespace UE::SkinningCache
 		const FSkinnedMeshSceneProxyDesc& MeshDesc,
 		const FSkeletalMeshRenderData& RenderData,
 		ERHIFeatureLevel::Type FeatureLevel,
-		bool bHasDeformationInputs)
+		bool bRequiresDeformationInputs)
 	{
-		const bool bServesRenderData = (GSkinningCacheSkeletalMeshes != 0)
-			&& !MeshDesc.bRenderStatic
+		const bool bServesRenderData = !MeshDesc.bRenderStatic
 			&& GetBoneTransformAllocationMode() == EBoneTransformAllocationMode::Scene
-			&& IsSupported(GetFeatureLevelShaderPlatform(FeatureLevel))
+			&& IsAvailable(GetFeatureLevelShaderPlatform(FeatureLevel))
 			&& CanServeRenderData(RenderData);
 
 		if (!bServesRenderData)
@@ -223,9 +251,8 @@ namespace UE::SkinningCache
 			return false;
 		}
 
-		const bool bServesDeformationInputs = bHasDeformationInputs
-			&& IsDeformationInputsEnabled()
-			&& UseGPUMorphTargets(FeatureLevel);
+		const bool bServesDeformationInputs = !bRequiresDeformationInputs
+			|| (IsDeformationInputsActive() && UseGPUMorphTargets(FeatureLevel));
 
 		for (int32 LODIndex = 0; LODIndex < RenderData.LODRenderData.Num(); ++LODIndex)
 		{
@@ -262,15 +289,23 @@ namespace UE::SkinningCache
 
 		OutRasterLODMask = 0;
 
-		const bool bHasDeformationInputs = true;
-		if (!CanServeSkeletalMesh(MeshDesc, RenderData, FeatureLevel, bHasDeformationInputs))
+		const bool bRequiresDeformationInputs = true;
+		if (!CanServeSkeletalMesh(MeshDesc, RenderData, FeatureLevel, bRequiresDeformationInputs))
 		{
 			return ESkinningCacheEligibility::None;
 		}
 
+		const bool bIsRequired = IsRequired(GetFeatureLevelShaderPlatform(FeatureLevel));
+		const bool bIsIncludedByDefault = GSkinningCacheDefaultBehavior != 0;
+		const USkinnedAsset* SkinnedAsset = MeshDesc.GetSkinnedAsset();
+
 		for (int32 LODIndex = 0; LODIndex < RenderData.LODRenderData.Num(); ++LODIndex)
 		{
-			if (MeshDesc.IsSkinCacheAllowed(LODIndex))
+			const FSkeletalMeshLODInfo* AssetLODInfo = SkinnedAsset ? SkinnedAsset->GetLODInfo(LODIndex) : nullptr;
+			const ESkinCacheUsage AssetUsage = AssetLODInfo ? AssetLODInfo->SkinCacheUsage : ESkinCacheUsage::Auto;
+			const ESkinCacheUsage ComponentUsage = MeshDesc.SkinCacheUsage.IsValidIndex(LODIndex) ? MeshDesc.SkinCacheUsage[LODIndex] : ESkinCacheUsage::Auto;
+
+			if (bIsRequired || IsRasterCacheLOD(ComponentUsage, AssetUsage, bIsIncludedByDefault))
 			{
 				OutRasterLODMask |= uint16(1u << LODIndex);
 			}
@@ -286,13 +321,13 @@ namespace UE::SkinningCache
 		const FSkeletalMeshRenderData& RenderData,
 		ERHIFeatureLevel::Type FeatureLevel)
 	{
-		const bool bHasDeformationInputs = false;
-		const bool bIsRayTraced = CanServeSkeletalMesh(MeshDesc, RenderData, FeatureLevel, bHasDeformationInputs) && CanRayTraceSkeletalMesh(RenderData);
+		const bool bRequiresDeformationInputs = false;
+		const bool bIsRayTraced = CanServeSkeletalMesh(MeshDesc, RenderData, FeatureLevel, bRequiresDeformationInputs) && CanRayTraceSkeletalMesh(RenderData);
 		return bIsRayTraced ? ESkinningCacheEligibility::RayTracing : ESkinningCacheEligibility::None;
 	}
 
 	bool CanRayTraceInstancedSkinnedMesh(const FSkeletalMeshRenderData& RenderData, bool bRenderStatic)
 	{
-		return !bRenderStatic && CanServeRenderData(RenderData) && IsRayTracingCacheActive();
+		return !bRenderStatic && CanServeInstancedRenderData(RenderData) && IsRayTracingCacheActive();
 	}
 }

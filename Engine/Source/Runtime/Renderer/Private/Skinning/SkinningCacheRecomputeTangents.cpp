@@ -100,7 +100,7 @@ public:
 	static constexpr uint32 ThreadGroupSize = UE::SkinningCache::SkinThreadGroupSize;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_SRV(Buffer<uint>, SlotWrites)
+		SHADER_PARAMETER_SRV(StructuredBuffer<uint>, SlotWrites)
 		SHADER_PARAMETER_SRV(Buffer<float4>, SourceTangents)
 		SHADER_PARAMETER_SRV(Buffer<uint>, Indices)
 		SHADER_PARAMETER_SRV(Buffer<float2>, TexCoords)
@@ -137,7 +137,7 @@ public:
 };
 
 BEGIN_SHADER_PARAMETER_STRUCT(FSkinningCacheGatherTangentsPassParameters, )
-	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, SlotWrites)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, SlotWrites)
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, OutVertices)
 	RDG_BUFFER_ACCESS_ARRAY(BuiltAdjacencies)
 END_SHADER_PARAMETER_STRUCT()
@@ -227,7 +227,7 @@ void UE::SkinningCache::RecomputeTangents::AddGatherPass(
 	FRDGBufferRef Output)
 {
 	FSkinningCacheGatherTangentsPassParameters* PassParameters = GraphBuilder.AllocParameters<FSkinningCacheGatherTangentsPassParameters>();
-	PassParameters->SlotWrites = GraphBuilder.CreateSRV(SlotWrites, PF_R32_UINT);
+	PassParameters->SlotWrites = GraphBuilder.CreateSRV(SlotWrites);
 	PassParameters->OutVertices = GraphBuilder.CreateUAV(Output);
 
 	for (FRDGBufferRef Adjacency : BuiltAdjacencies)

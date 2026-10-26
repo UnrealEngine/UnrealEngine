@@ -11,15 +11,15 @@ namespace UE::SkinningRayTracingSelectionTests
 {
 	using namespace UE::SkinningCache;
 
-	static void AddCandidates(TArray<Budget::FBuildCandidate>& Candidates, int32 LODTableIndex, std::initializer_list<uint32> UnbuiltSlots, uint32 NumTrianglesPerSlot, bool bIsUncapped)
+	static void AddCandidates(TArray<Budget::FBuildCandidate>& Candidates, int32 LODTableIndex, std::initializer_list<uint32> UnbuiltSlots, uint32 NumTrianglesPerSlot, float Priority)
 	{
 		for (uint32 Slot : UnbuiltSlots)
 		{
 			Candidates.Add(
 			{
 				  .Ref = { .LODTableIndex = LODTableIndex, .Slot = Slot }
+				, .Priority = Priority
 				, .NumTriangles = NumTrianglesPerSlot
-				, .bIsUncapped = bIsUncapped
 			});
 		}
 	}
@@ -44,18 +44,11 @@ bool FSkinningRayTracingInitialBuildsTest::RunTest(const FString& Parameters)
 {
 	using namespace UE::SkinningRayTracingSelectionTests;
 
-	// Table 0 has three unbuilt slots, table 2 one. No priorities: table and slot order.
-	const auto MakeCandidates = [](bool bIsTable0Uncapped, bool bIsTable2Uncapped)
-	{
-		TArray<UE::SkinningCache::Budget::FBuildCandidate> Candidates;
-		AddCandidates(Candidates, 0, { 0, 1, 3 }, 100, bIsTable0Uncapped);
-		AddCandidates(Candidates, 2, { 5 }, 100, bIsTable2Uncapped);
-		return Candidates;
-	};
-
-	const bool bIsUncapped = true;
-	const bool bIsCapped = false;
-	TArray<UE::SkinningCache::Budget::FBuildCandidate> Entries = MakeCandidates(bIsCapped, bIsCapped);
+	// Table 0 has three unbuilt slots, table 2 one. Equal priorities: table and slot order.
+	const float EqualPriority = 1.0f;
+	TArray<UE::SkinningCache::Budget::FBuildCandidate> Entries;
+	AddCandidates(Entries, 0, { 0, 1, 3 }, 100, EqualPriority);
+	AddCandidates(Entries, 2, { 5 }, 100, EqualPriority);
 	TArray<FSlotRef> Builds;
 
 	UE::SkinningCache::Budget::SelectRayTracingInitialBuilds(Entries, 0, Builds);
@@ -67,14 +60,16 @@ bool FSkinningRayTracingInitialBuildsTest::RunTest(const FString& Parameters)
 	UE::SkinningCache::Budget::SelectRayTracingInitialBuilds(Entries, 10, Builds);
 	TestEqual(TEXT("Cap smaller than one slot still builds one slot"), Describe(Builds), FString(TEXT("0:0")));
 
-	// A primitive registered this frame (new or recreated render state) builds every slot first; capped slots fill the rest.
-	TArray<UE::SkinningCache::Budget::FBuildCandidate> Registered = MakeCandidates(bIsCapped, bIsUncapped);
-	UE::SkinningCache::Budget::SelectRayTracingInitialBuilds(Registered, 10, Builds);
-	TestEqual(TEXT("Uncapped slots ignore the cap, capped slots wait"), Describe(Builds), FString(TEXT("2:5")));
+	// Every kind of build (spawn, LOD change, activation) shares one order: the highest priority first.
+	TArray<UE::SkinningCache::Budget::FBuildCandidate> Mixed;
+	AddCandidates(Mixed, 0, { 0 }, 100, 1.0f);
+	AddCandidates(Mixed, 1, { 0, 1 }, 100, 4.0f);
+	AddCandidates(Mixed, 2, { 0 }, 100, 2.0f);
+	UE::SkinningCache::Budget::SelectRayTracingInitialBuilds(Mixed, 300, Builds);
+	TestEqual(TEXT("Highest priority first within the cap"), Describe(Builds), FString(TEXT("1:0 1:1 2:0")));
 
-	Registered = MakeCandidates(bIsUncapped, bIsUncapped);
-	UE::SkinningCache::Budget::SelectRayTracingInitialBuilds(Registered, 10, Builds);
-	TestEqual(TEXT("Every uncapped slot builds"), Describe(Builds), FString(TEXT("0:0 0:1 0:3 2:5")));
+	UE::SkinningCache::Budget::SelectRayTracingInitialBuilds(Mixed, 10, Builds);
+	TestEqual(TEXT("Over the cap: only the highest priority slot"), Describe(Builds), FString(TEXT("1:0")));
 
 	// Recomputing without building (a scene update without a render) gives the same selection.
 	TArray<FSlotRef> First;
@@ -87,7 +82,7 @@ bool FSkinningRayTracingInitialBuildsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Nothing unbuilt: nothing selected"), Builds.IsEmpty());
 
 	TArray<UE::SkinningCache::Budget::FBuildCandidate> NoTriangles;
-	AddCandidates(NoTriangles, 0, { 0, 1 }, 0, bIsCapped);
+	AddCandidates(NoTriangles, 0, { 0, 1 }, 0, EqualPriority);
 	UE::SkinningCache::Budget::SelectRayTracingInitialBuilds(NoTriangles, 1, Builds);
 	TestEqual(TEXT("Slots without triangles count as one"), Describe(Builds), FString(TEXT("0:0")));
 
@@ -95,36 +90,18 @@ bool FSkinningRayTracingInitialBuildsTest::RunTest(const FString& Parameters)
 }
 
 #if RHI_RAYTRACING
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningRayTracingTracedLODTest,
-	"System.Renderer.SkinningCache.RayTracedLOD",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningRayTracingTraceableTest,
+	"System.Renderer.SkinningCache.RayTraceable",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
-bool FSkinningRayTracingTracedLODTest::RunTest(const FString& Parameters)
+bool FSkinningRayTracingTraceableTest::RunTest(const FString& Parameters)
 {
 	using namespace UE::SkinningCache;
 
-	constexpr int32 MinLOD = 1;
-	constexpr EBLASState None = EBLASState::None;
-	constexpr EBLASState Unbuilt = EBLASState::Unbuilt;
-	constexpr EBLASState Pending = EBLASState::Pending;
-	constexpr EBLASState Built = EBLASState::Built;
-
-	// Admitted LOD 2, older ray traced LOD 3.
-	TestEqual(TEXT("Admitted built: traced"), LODSelection::SelectRayTracedLOD(2, Built, 3, Built, MinLOD), 2);
-	TestEqual(TEXT("Admitted pending, older traceable: older kept"), LODSelection::SelectRayTracedLOD(2, Pending, 3, Built, MinLOD), 3);
-	TestEqual(TEXT("Admitted pending, older gone: admitted traced"), LODSelection::SelectRayTracedLOD(2, Pending, 3, None, MinLOD), 2);
-	TestEqual(TEXT("Admitted unbuilt, older traceable: older kept"), LODSelection::SelectRayTracedLOD(2, Unbuilt, 3, Pending, MinLOD), 3);
-	TestEqual(TEXT("Admitted unbuilt, older gone: static fallback"), LODSelection::SelectRayTracedLOD(2, Unbuilt, 3, Unbuilt, MinLOD), int32(INDEX_NONE));
-	TestEqual(TEXT("Older below the selectable LODs is not kept"), LODSelection::SelectRayTracedLOD(2, Pending, 0, Built, MinLOD), 2);
-	TestEqual(TEXT("Same LOD traceable"), LODSelection::SelectRayTracedLOD(2, Pending, 2, Pending, MinLOD), 2);
-	TestEqual(TEXT("Not admitted (over budget): static fallback, the older LOD is released"), LODSelection::SelectRayTracedLOD(INDEX_NONE, None, 3, Built, MinLOD), int32(INDEX_NONE));
-	TestEqual(TEXT("Not admitted, nothing traced"), LODSelection::SelectRayTracedLOD(INDEX_NONE, None, INDEX_NONE, None, MinLOD), int32(INDEX_NONE));
-
-	TestTrue(TEXT("The older LOD's entry stays while the admitted BLAS is not built"), LODSelection::ShouldKeepOlderLOD(2, Pending, 3, MinLOD));
-	TestFalse(TEXT("Released once the admitted BLAS is built"), LODSelection::ShouldKeepOlderLOD(2, Built, 3, MinLOD));
-	TestFalse(TEXT("No older LOD"), LODSelection::ShouldKeepOlderLOD(2, Unbuilt, INDEX_NONE, MinLOD));
-	TestFalse(TEXT("Older LOD below the selectable LODs"), LODSelection::ShouldKeepOlderLOD(2, Unbuilt, 0, MinLOD));
-	TestFalse(TEXT("Not admitted: the older LOD's entry is released"), LODSelection::ShouldKeepOlderLOD(INDEX_NONE, None, 3, MinLOD));
+	TestTrue(TEXT("Built: traced"), IsRayTraceable(EBLASState::Built));
+	TestTrue(TEXT("Pending (built this frame): traced"), IsRayTraceable(EBLASState::Pending));
+	TestFalse(TEXT("Unbuilt (over the build budget): static reference pose"), IsRayTraceable(EBLASState::Unbuilt));
+	TestFalse(TEXT("No geometry or not admitted: static reference pose"), IsRayTraceable(EBLASState::None));
 
 	const FSlotRef Ref{ .LODTableIndex = 123456, .Slot = 98765 };
 	const FSlotRef RoundTrip = Layout::UnpackSlotRef(Layout::PackSlotRef(Ref));

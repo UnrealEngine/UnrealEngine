@@ -35,12 +35,11 @@ DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Ray Tracing: Shared Slots (read raster entr
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Ray Tracing: Over Budget Slots"), STAT_SkinningCacheRayTracing_OverBudgetSlots, STATGROUP_SkinningCache);
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Ray Tracing: Fallback Instances (static geometry)"), STAT_SkinningCacheRayTracing_FallbackInstances, STATGROUP_SkinningCache);
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Ray Tracing: Missing Views (not ray traced)"), STAT_SkinningCacheRayTracing_MissingViews, STATGROUP_SkinningCache);
+DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Ray Tracing: Unbuilt Within Budget (static reference pose)"), STAT_SkinningCacheRayTracing_UnbuiltWithinBudget, STATGROUP_SkinningCache);
 #endif
 
 CSV_DEFINE_CATEGORY(SkinningRasterCache, true);
-#if RHI_RAYTRACING
 CSV_DEFINE_CATEGORY(SkinningCache, true);
-#endif
 
 namespace UE::SkinningCache::Private
 {
@@ -109,6 +108,8 @@ void FSkinningCache::ReportFrameStats()
 {
 	// Per-render counters are recorded where they happen.
 	CSV_CUSTOM_STAT(SkinningRasterCache, UsedMB, float(double(CurrentStats.Raster.EntryBytes) / (1024.0 * 1024.0)), ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(SkinningCache, StorageUsedMB, float(double(CurrentStats.StorageUsedBytes) / (1024.0 * 1024.0)), ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(SkinningCache, StorageCommittedMB, float(double(CurrentStats.StorageCommittedBytes) / (1024.0 * 1024.0)), ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(SkinningRasterCache, AdjacencyMB, float(double(CurrentStats.Raster.AdjacencyBytes) / (1024.0 * 1024.0)), ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(SkinningRasterCache, Entries, int32(CurrentStats.Raster.Entries), ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(SkinningRasterCache, SkinnedEntries, int32(CurrentStats.Raster.SkinnedEntries), ECsvCustomStatOp::Set);
@@ -128,8 +129,10 @@ void FSkinningCache::ReportFrameStats()
 	CSV_CUSTOM_STAT(SkinningCache, SharedSlots, int32(CurrentStats.RayTracing.SharedSlots), ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(SkinningCache, FallbackInstances, int32(CurrentStats.RayTracing.FallbackInstances), ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(SkinningCache, MissingViews, int32(CurrentStats.RayTracing.MissingViews), ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(SkinningCache, UnbuiltWithinBudget, int32(CurrentStats.RayTracing.UnbuiltWithinBudget), ECsvCustomStatOp::Set);
 #if !UE_BUILD_SHIPPING
 	NumMissingRayTracingViews += uint64(CurrentStats.RayTracing.MissingViews);
+	NumUnbuiltRayTracingSlots += uint64(CurrentStats.RayTracing.UnbuiltWithinBudget);
 #endif
 #endif
 	ReportStats(CurrentStats);
@@ -186,6 +189,7 @@ void FSkinningCache::ReportStats(const FStats& Stats)
 	SKINNING_CACHE_REPORT_DWORD(STAT_SkinningCacheRayTracing_OverBudgetSlots, RayTracing.OverBudgetSlots);
 	SKINNING_CACHE_REPORT_DWORD(STAT_SkinningCacheRayTracing_FallbackInstances, RayTracing.FallbackInstances);
 	SKINNING_CACHE_REPORT_DWORD(STAT_SkinningCacheRayTracing_MissingViews, RayTracing.MissingViews);
+	SKINNING_CACHE_REPORT_DWORD(STAT_SkinningCacheRayTracing_UnbuiltWithinBudget, RayTracing.UnbuiltWithinBudget);
 #endif
 
 	GReferencePoseEntries.fetch_add(Stats.Raster.ReferencePoseEntries - ReportedStats.Raster.ReferencePoseEntries, std::memory_order_relaxed);

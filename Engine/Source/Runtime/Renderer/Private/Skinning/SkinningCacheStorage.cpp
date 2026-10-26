@@ -45,7 +45,7 @@ namespace UE::SkinningCache
 	}
 
 	template <typename BufferTraits>
-	bool TStorage<BufferTraits>::DecideCompaction()
+	bool TStorage<BufferTraits>::ShouldCompact()
 	{
 		constexpr double LowWatermark = 0.375;
 		constexpr uint64 MinCommittedBytes = uint64(8) << 20;

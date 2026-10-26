@@ -69,8 +69,6 @@ public:
 	FSkinningDeformationInputs();
 	~FSkinningDeformationInputs();
 
-	static bool IsEnabled();
-
 	void RemovePrimitive(int32 PrimitiveIndex);
 
 	/** Reads the deformation inputs of Updates once Prerequisite completed; Updates must stay alive until the task completed. */
@@ -150,7 +148,7 @@ private:
 		FMorphDeltaRange RasterMorphDeltas;
 		FMorphDeltaRange RayTracingMorphDeltas;
 		TArray<FClothPoseRange, TInlineAllocator<1>> ClothPoses;
-		/** By section of the drawn LOD: the cloth pose range it reads, or INDEX_NONE (skinned only). */
+		/** By section of the raster LOD: the cloth pose range it reads, or INDEX_NONE (skinned only). */
 		TArray<int32, TInlineAllocator<4>> SectionClothPoses;
 		FVector3f ClothWorldScale = FVector3f::OneVector;
 		float ClothBlendWeight = 0.0f;

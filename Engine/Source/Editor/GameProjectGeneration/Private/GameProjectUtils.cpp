@@ -183,6 +183,13 @@ namespace
 			TEXT("True"),
 			false /* ShouldReplaceExistingValue */);
 
+		const bool bShouldReplaceExistingValue = false;
+		ConfigValues.Emplace(TEXT("DefaultEngine.ini"),
+			TEXT("/Script/Engine.RendererSettings"),
+			TEXT("r.Skinning.Cache.CompileShaders"),
+			TEXT("1"),
+			bShouldReplaceExistingValue);
+
 		ConfigValues.Emplace(TEXT("DefaultEngine.ini"),
 			TEXT("/Script/Engine.RendererSettings"),
 			TEXT("r.RayTracing"),

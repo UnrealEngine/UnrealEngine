@@ -54,13 +54,6 @@ namespace UE::SkinningCacheInstances::Private
 		return CVar ? CVar->GetValueOnAnyThread() : 1.0f;
 	}
 
-	// A variable reference, so it has no render thread copy.
-	static int32 GetSkeletalMeshLODBias()
-	{
-		static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.SkeletalMeshLODBias"));
-		return CVar ? CVar->GetInt() : 0;
-	}
-
 	constexpr int32 InstancesPerSelectionRange = 1024;
 	// CSV instance counts per LOD: LODs 0 to 2, then 3 and coarser together.
 	constexpr int32 NumLODStats = 4;
@@ -187,7 +180,7 @@ void FSkinningCacheInstances::UnpublishStates(int32 PrimitiveIndex)
 	SetStateRange(PrimitiveIndex, 0, 0);
 }
 
-void FSkinningCacheInstances::SelectLODs(TConstArrayView<FViewSnapshot> Views, TArrayView<FSelection> Selections, FGetInstanceData GetInstanceData)
+void FSkinningCacheInstances::SelectLODs(TConstArrayView<FViewSnapshot> Views, int32 LODBias, TArrayView<FSelection> Selections, FGetInstanceData GetInstanceData)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SkinningCacheInstances::SelectLODs);
 
@@ -204,7 +197,6 @@ void FSkinningCacheInstances::SelectLODs(TConstArrayView<FViewSnapshot> Views, T
 
 	const float RayTracingVisibilityRadius = GetRayTracingVisibilityRadius();
 	const float LODRadiusScale = GetSkeletalMeshLODRadiusScale();
-	const int32 LODBias = GetSkeletalMeshLODBias();
 	const bool bVisibilityEnabled = (GSkinningInstanceLODVisibility != 0);
 
 #if !UE_BUILD_SHIPPING

@@ -89,7 +89,7 @@ public:
 
 	// 2. Selection task
 
-	void SelectLODs(TConstArrayView<FViewSnapshot> Views, TArrayView<FSelection> Selections, FGetInstanceData GetInstanceData);
+	void SelectLODs(TConstArrayView<FViewSnapshot> Views, int32 LODBias, TArrayView<FSelection> Selections, FGetInstanceData GetInstanceData);
 
 	TConstArrayView<FInstance> GetInstances(const FInstanceRange& Range) const
 	{

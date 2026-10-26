@@ -604,7 +604,7 @@ RENDERCORE_API bool UseRemoveUnsedInterpolators(EShaderPlatform ShaderPlatform);
 RENDERCORE_API bool DoesSkinCacheRequireInlineFallback(EShaderPlatform Platform);
 
 /**
- *   Checks if inline skinning shaders are enabled for the platform (via r.SkinCache.CompileShaders)
+ *   Checks if inline skinning shaders are enabled for the platform (via r.SkinCache.CompileShaders and r.Skinning.Cache.CompileShaders)
  */
 RENDERCORE_API bool AreInlineSkinningShadersEnabled(EShaderPlatform Platform);
 
@@ -622,6 +622,15 @@ RENDERCORE_API bool IsGPUSkinCacheAllowed(EShaderPlatform Platform);
  * Can the skin cache be used (ie shaders added, etc)
  */
 RENDERCORE_API bool IsGPUSkinCacheAvailable(EShaderPlatform Platform);
+
+namespace UE::SkinningCache
+{
+	/** The platform can run the skinning cache and its shaders are compiled and allowed (r.Skinning.Cache.CompileShaders, r.Skinning.Cache.Allow). */
+	RENDERCORE_API bool IsAvailable(EShaderPlatform Platform);
+
+	/** The most elements the skinning cache's typed buffer views can address on this device. */
+	RENDERCORE_API uint64 GetMaxTypedViewElements();
+}
 
 /**
  * Checks if mesh deformers can be used for a specific platform.

@@ -1310,6 +1310,25 @@ void FSkinningSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilde
 			SceneData->SkinningCacheScheduler->InvalidateInstances(PrimitiveIndex);
 		});
 
+	if (!SceneData->DeformationInputs && UE::SkinningCache::IsAvailable(SceneData->Scene.GetShaderPlatform()))
+	{
+		for (const FPrimitiveSceneInfo* PrimitiveSceneInfo : ChangeSet.AddedPrimitiveSceneInfos)
+		{
+			if (!PrimitiveSceneInfo->Proxy->IsSkinnedMesh())
+			{
+				continue;
+			}
+
+			const FSkinningSceneExtensionProxy* Proxy = PrimitiveSceneInfo->Proxy->GetSkinningSceneExtensionProxy();
+			const FSkeletalMeshObject* MeshObject = Proxy ? Proxy->GetMeshObject() : nullptr;
+			if (MeshObject && MeshObject->SkinningSceneExtensionPrivateData.HasSceneDeformationInputs())
+			{
+				SceneData->DeformationInputs = MakeUnique<FSkinningDeformationInputs>();
+				break;
+			}
+		}
+	}
+
 	FScenePrimitiveDataRenderer& ScenePrimitiveData = SceneData->Scene.PrimitiveData;
 
 	// Kick off a task to initialize added transform ranges
@@ -1620,14 +1639,6 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(
 		UE::Tasks::ETaskPriority::Normal,
 		bEnableAsync
 	));
-
-	const bool bCreatesDeformationInputs = !SceneData->DeformationInputs
-		&& FSkinningDeformationInputs::IsEnabled()
-		&& UE::SkinningCache::IsSupported(SceneData->Scene.GetShaderPlatform());
-	if (bCreatesDeformationInputs)
-	{
-		SceneData->DeformationInputs = MakeUnique<FSkinningDeformationInputs>();
-	}
 
 	if (SceneData->DeformationInputs)
 	{
@@ -2259,7 +2270,7 @@ void UE::InstanceLODOverrides::DeclareReadAccess(const FScene& Scene, SceneData:
 
 void UE::InstanceLODOverrides::ModifyCompilationEnvironment(EShaderPlatform Platform, FShaderCompilerEnvironment& OutEnvironment)
 {
-	OutEnvironment.SetDefine(TEXT("INSTANCE_LOD_OVERRIDES"), UE::SkinningCache::IsSupported(Platform) ? 1 : 0);
+	OutEnvironment.SetDefine(TEXT("INSTANCE_LOD_OVERRIDES"), UE::SkinningCache::IsAvailable(Platform) ? 1 : 0);
 }
 
 FRDGBufferUAVRef UE::InstanceLODOverrides::GetInstancesInViewUAV(FRDGBuilder& GraphBuilder, const FScene* Scene)
@@ -2646,26 +2657,6 @@ void FSkinningSceneExtension::FUpdater::PerformSkinningSceneUpdate(FRDGBuilder& 
 		SceneData->ValidateDrawsFromCache();
 		Scheduler.Dispatch(GraphBuilder, { .Headers = Parameters.Headers, .BoneTransforms = Parameters.BoneTransforms });
 	}
-
-#if !UE_BUILD_SHIPPING
-	Scheduler.GetCache().ReadBackPoses(GraphBuilder, SceneData->Buffers->TransformDataBuffer.GetPooledBuffer(), [Extension = SceneData](const FSkeletalMeshObject* MeshObject)
-	{
-		FSkinningCache::FPoseReadbackSource Source;
-		FHeaderData* HeaderData = nullptr;
-		int32 PrimitiveIndex = INDEX_NONE;
-		if (!Extension->GetHeaderFromMeshObject(MeshObject, HeaderData, PrimitiveIndex))
-		{
-			return Source;
-		}
-
-		Source.PrimitiveIndex = PrimitiveIndex;
-		Source.TransformBufferOffset = HeaderData->TransformBufferOffset;
-		Source.MaxTransformCount = HeaderData->MaxTransformCount;
-		Source.CurrentTransformSlot = HeaderData->CurrentTransformSlot;
-		Source.bIsReferencePose = HeaderData->bIsRefPose || HeaderData->bRefPoseFallback;
-		return Source;
-	});
-#endif
 }
 
 void FSkinningSceneExtension::FRenderer::UpdateSceneUniformBuffer(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer)
@@ -2700,6 +2691,24 @@ void FSkinningSceneExtension::FRenderer::UpdateSceneUniformBuffer(FRDGBuilder& G
 	}
 
 #if !UE_BUILD_SHIPPING
+	Scheduler.GetCache().ReadBackPoses(GraphBuilder, SceneData->Buffers->TransformDataBuffer.GetPooledBuffer(), [Extension = SceneData](const FSkeletalMeshObject* MeshObject)
+	{
+		FSkinningCache::FPoseReadbackSource Source;
+		FHeaderData* HeaderData = nullptr;
+		int32 PrimitiveIndex = INDEX_NONE;
+		if (!Extension->GetHeaderFromMeshObject(MeshObject, HeaderData, PrimitiveIndex))
+		{
+			return Source;
+		}
+
+		Source.PrimitiveIndex = PrimitiveIndex;
+		Source.TransformBufferOffset = HeaderData->TransformBufferOffset;
+		Source.MaxTransformCount = HeaderData->MaxTransformCount;
+		Source.CurrentTransformSlot = HeaderData->CurrentTransformSlot;
+		Source.bIsReferencePose = HeaderData->bIsRefPose || HeaderData->bRefPoseFallback;
+		return Source;
+	});
+
 	if (SceneData->SkinnedGeometryReadbacks)
 	{
 		const auto GetGeometry = [this, &GraphBuilder](const FSkeletalMeshObject* MeshObject) -> FSkinnedGeometry

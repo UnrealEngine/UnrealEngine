@@ -88,6 +88,7 @@ void FDynamicSkelMeshObjectDataNanite::Init(
 	bNeedsBoneTransformsCurrent  = bNeedsBoneTransformsPrevious || InDynamicData.bCastsHiddenShadow || InDynamicData.bAffectIndirectLightingWhileHidden
 #if RHI_RAYTRACING
 		|| RayTracingLODIndex != LODIndex
+		|| bSkinningCacheForRayTracing
 #endif
 		;
 

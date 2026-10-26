@@ -8,7 +8,7 @@
 
 ByteAddressBuffer SkinningHeaders;
 FCompressedBoneTransformBuffer BoneTransforms;
-Buffer<uint> SlotWrites;
+StructuredBuffer<uint> SlotWrites;
 
 Buffer<float> SourcePositions;
 Buffer<float4> SourceTangents;
@@ -24,7 +24,9 @@ Buffer<uint> WeightLookup;
 
 RWByteAddressBuffer OutVertices;
 
+uint FirstSpanVertex;
 uint NumVertices;
+uint BoneOffset;
 uint FirstSlotWrite;
 uint NumPoseBytes;
 uint WeightStride;
@@ -70,7 +72,7 @@ float3x4 LoadBlendMatrix(uint TransformOffset, uint VertexIndex)
 		if (Weight != 0)
 		{
 			const uint BoneIndex = LoadWeightValue(StreamOffset + InfluenceIndex * WeightIndexSize, WeightIndexSize);
-			BlendMatrix += (Weight * WeightScale) * LoadCompressedBoneTransformTransposed(BoneTransforms, 0, TransformOffset + BoneIndex);
+			BlendMatrix += (Weight * WeightScale) * LoadCompressedBoneTransformTransposed(BoneTransforms, 0, TransformOffset + BoneOffset + BoneIndex);
 		}
 	}
 
@@ -273,7 +275,7 @@ float3 SkinPreviousPosition(FSkinningHeader Header, uint Slot, uint MorphDeltaOf
 	return mul(LoadBlendMatrix(GetSlotTransformOffset(Header, Slot, bPrevious), VertexIndex), float4(Position, 1.0f));
 }
 
-FSkinnedVertex SkinVertex(FSkinningHeader Header, uint Slot, uint MorphDeltaOffset, uint RayTracingTransformOffset, uint VertexIndex)
+FSkinnedVertex SkinVertex(FSkinningHeader Header, uint MorphDeltaOffset, uint TransformOffset, uint VertexIndex)
 {
 	float3 Position = LoadDeformedPosition(MorphDeltaOffset, VertexIndex);
 	float4 TangentX = SourceTangents[VertexIndex * 2 + 0];
@@ -288,9 +290,6 @@ FSkinnedVertex SkinVertex(FSkinningHeader Header, uint Slot, uint MorphDeltaOffs
 
 	if (!Header.bIsRefPose)
 	{
-		const bool bPrevious = false;
-		const bool bReadsRayTracingTransforms = (RayTracingTransformOffset != SKINNING_CACHE_SCENE_BONE_TRANSFORMS);
-		const uint TransformOffset = bReadsRayTracingTransforms ? RayTracingTransformOffset : GetSlotTransformOffset(Header, Slot, bPrevious);
 		const float3x4 BlendMatrix = LoadBlendMatrix(TransformOffset, VertexIndex);
 
 		Position = mul(BlendMatrix, float4(Position, 1.0f));
@@ -313,7 +312,7 @@ struct FSlotWrite
 	uint MorphDeltaOffset;
 	uint ClothSections;
 	uint PreviousMorphDeltaOffset;
-	uint RayTracingTransformOffset;
+	uint BoneTransformOffset;
 	uint DynamicMeshBoundsSlot;
 	uint CurrentPoseHalf;
 	bool bHolds;
@@ -332,7 +331,7 @@ FSlotWrite LoadSlotWrite(uint SlotWriteIndex)
 	SlotWrite.MorphDeltaOffset = SlotWrites[FirstWord + 3];
 	SlotWrite.ClothSections = SlotWrites[FirstWord + 4];
 	SlotWrite.PreviousMorphDeltaOffset = SlotWrites[FirstWord + 5];
-	SlotWrite.RayTracingTransformOffset = SlotWrites[FirstWord + 6];
+	SlotWrite.BoneTransformOffset = SlotWrites[FirstWord + 6];
 	SlotWrite.DynamicMeshBoundsSlot = SlotWrites[FirstWord + 7];
 	SlotWrite.CurrentPoseHalf = (SlotAndFlags & SKINNING_CACHE_SLOT_WRITE_CURRENT_POSE_HALF) != 0u ? 1u : 0u;
 	SlotWrite.bHolds = (SlotAndFlags & SKINNING_CACHE_SLOT_WRITE_HOLD) != 0u;
@@ -348,12 +347,12 @@ uint GetPoseAddress(FSlotWrite SlotWrite, uint PoseHalf)
 [numthreads(THREADGROUP_SIZE, 1, 1)]
 void SkinningCacheSkinCS(uint3 GroupId : SV_GroupID, uint3 DispatchThreadId : SV_DispatchThreadID)
 {
-	const uint VertexIndex = DispatchThreadId.x;
-
-	if (VertexIndex >= NumVertices)
+	if (DispatchThreadId.x >= NumVertices)
 	{
 		return;
 	}
+
+	const uint VertexIndex = FirstSpanVertex + DispatchThreadId.x;
 
 	const FSlotWrite SlotWrite = LoadSlotWrite(FirstSlotWrite + GroupId.y);
 	const uint CurrentPoseAddress = GetPoseAddress(SlotWrite, SlotWrite.CurrentPoseHalf);
@@ -370,7 +369,10 @@ void SkinningCacheSkinCS(uint3 GroupId : SV_GroupID, uint3 DispatchThreadId : SV
 	const uint ClothSectionIndex = (SlotWrite.ClothSections != 0u) ? FindClothSection(SlotWrite.ClothSections, VertexIndex) : ~0u;
 	const bool bIsClothVertex = ClothSectionIndex != ~0u;
 	const uint MorphDeltaOffset = bIsClothVertex ? SKINNING_CACHE_NO_MORPH_DELTAS : SlotWrite.MorphDeltaOffset;
-	FSkinnedVertex Vertex = SkinVertex(Header, SlotWrite.Slot, MorphDeltaOffset, SlotWrite.RayTracingTransformOffset, VertexIndex);
+	const bool bSkinsFromSceneTransforms = (SlotWrite.BoneTransformOffset == SKINNING_CACHE_SCENE_BONE_TRANSFORMS);
+	const bool bPrevious = false;
+	const uint TransformOffset = bSkinsFromSceneTransforms ? GetSlotTransformOffset(Header, SlotWrite.Slot, bPrevious) : SlotWrite.BoneTransformOffset;
+	FSkinnedVertex Vertex = SkinVertex(Header, MorphDeltaOffset, TransformOffset, VertexIndex);
 
 	FClothSectionHeader Section = (FClothSectionHeader)0;
 	FClothVertex Cloth = (FClothVertex)0;
@@ -400,14 +402,20 @@ void SkinningCacheSkinCS(uint3 GroupId : SV_GroupID, uint3 DispatchThreadId : SV
 
 	if (SlotWrite.bSkinsPreviousPose)
 	{
-		const uint PreviousMorphDeltaOffset = bIsClothVertex ? SKINNING_CACHE_NO_MORPH_DELTAS : SlotWrite.PreviousMorphDeltaOffset;
-		float3 PreviousPosition = SkinPreviousPosition(Header, SlotWrite.Slot, PreviousMorphDeltaOffset, VertexIndex);
+		float3 PreviousPosition = Vertex.Position;
 
 		BRANCH
-		if (Section.bHasPose != 0u)
+		if (bSkinsFromSceneTransforms)
 		{
-			const FClothVertex PreviousCloth = DeformClothVertex(Section, Section.PreviousPoseOffset, Section.PreviousClothToLocal, VertexIndex);
-			PreviousPosition = lerp(PreviousPosition, PreviousCloth.Position, PreviousCloth.Weight);
+			const uint PreviousMorphDeltaOffset = bIsClothVertex ? SKINNING_CACHE_NO_MORPH_DELTAS : SlotWrite.PreviousMorphDeltaOffset;
+			PreviousPosition = SkinPreviousPosition(Header, SlotWrite.Slot, PreviousMorphDeltaOffset, VertexIndex);
+
+			BRANCH
+			if (Section.bHasPose != 0u)
+			{
+				const FClothVertex PreviousCloth = DeformClothVertex(Section, Section.PreviousPoseOffset, Section.PreviousClothToLocal, VertexIndex);
+				PreviousPosition = lerp(PreviousPosition, PreviousCloth.Position, PreviousCloth.Weight);
+			}
 		}
 
 		OutVertices.Store3(OtherPositionAddress, asuint(PreviousPosition));

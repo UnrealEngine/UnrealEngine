@@ -322,7 +322,7 @@ bool FLocalVertexFactory::ShouldCompilePermutation(const FVertexFactoryShaderPer
 	// and for skeletal and instanced skinned meshes drawing from the skinning cache.
 	const bool bIsUsedWithSkinnedMesh = Parameters.MaterialParameters.bIsUsedWithSkeletalMesh || Parameters.MaterialParameters.bIsUsedWithInstancedSkinnedMesh;
 	if ((Parameters.MaterialParameters.bIsUsedWithSkeletalMesh && IsGPUSkinCacheAvailable(Parameters.Platform)) ||
-		(bIsUsedWithSkinnedMesh && UE::SkinningCache::IsSupported(Parameters.Platform)) ||
+		(bIsUsedWithSkinnedMesh && UE::SkinningCache::IsAvailable(Parameters.Platform)) ||
 		(Parameters.MaterialParameters.bIsUsedWithMeshDeformer && AreMeshDeformersAvailable(Parameters.Platform)))
 	{
 		return true;
@@ -371,7 +371,7 @@ void FLocalVertexFactory::ModifyCompilationEnvironment(const FVertexFactoryShade
 		const bool bDrawsSkinnedMeshes = Parameters.MaterialParameters.bIsUsedWithInstancedSkinnedMesh
 			|| Parameters.MaterialParameters.bIsUsedWithSkeletalMesh
 			|| Parameters.MaterialParameters.bIsSpecialEngineMaterial;
-		OutEnvironment.SetDefine(TEXT("LOCAL_VF_SKINNING_CACHE_MATERIAL"), bDrawsSkinnedMeshes && UE::SkinningCache::IsSupported(Parameters.Platform));
+		OutEnvironment.SetDefine(TEXT("LOCAL_VF_SKINNING_CACHE_MATERIAL"), bDrawsSkinnedMeshes && UE::SkinningCache::IsAvailable(Parameters.Platform));
 	}
 
 	OutEnvironment.SetDefine(TEXT("ALWAYS_EVALUATE_WORLD_POSITION_OFFSET"),

@@ -25,7 +25,7 @@ static FAutoConsoleVariableRef CVarSkinningCacheVisualize(
 	TEXT("Yellow: held (not visible, keeps its last pose). Red: no entry (reference pose). Purple: morphed vertex, white: simulated cloth vertex,\n")
 	TEXT("teal: recomputed tangents (these tints override green and yellow).\n")
 	TEXT("2: the same instances colored by the LOD they draw (LOD coloration colors).\n")
-	TEXT("3: the same instances colored by their ray tracing use. Gray: not ray traced from the cache. Blue: ray traced from the drawn entry.\n")
+	TEXT("3: the same instances colored by their ray tracing use. Gray: not ray traced from the cache. Blue: ray traced from the raster entry.\n")
 	TEXT("Orange: ray traced from another entry (ray tracing entries or another LOD). Red: no entry (reference pose)."),
 	ECVF_RenderThreadSafe);
 
@@ -285,7 +285,7 @@ void UE::SkinningCache::AddVisualizationPass(
 		Legend.Add({ .Text = FString::Printf(TEXT("Skinning cache (r.Skinning.Cache.Visualize 3): ray tracing use of each instance, %d entries"), NumEntries) });
 		Legend.Add({ .Text = TEXT("Not ray traced from the cache"), .Swatch = VisualizeNotRayTracedColor.ReinterpretAsLinear() });
 #if RHI_RAYTRACING
-		Legend.Add({ .Text = TEXT("Ray traced from the drawn entry"), .Swatch = VisualizeRayTracedFromEntryColor.ReinterpretAsLinear() });
+		Legend.Add({ .Text = TEXT("Ray traced from the raster entry"), .Swatch = VisualizeRayTracedFromEntryColor.ReinterpretAsLinear() });
 		Legend.Add({ .Text = TEXT("Ray traced from another entry (ray tracing entries or another LOD)"), .Swatch = VisualizeRayTracedElsewhereColor.ReinterpretAsLinear() });
 #endif
 		Legend.Add({ .Text = TEXT("No entry: reference pose (over budget or LOD table pending)"), .Swatch = VisualizeReferencePoseColor.ReinterpretAsLinear() });

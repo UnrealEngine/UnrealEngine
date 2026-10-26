@@ -14,6 +14,7 @@
 #include "RenderResource.h"
 #include "RenderingThread.h"
 #include "RHI.h"
+#include "RHIGlobals.h"
 #include "RHIResourceUtils.h"
 #include "Shader.h"
 #include "ShaderPlatformCachedIniValue.h"
@@ -1166,15 +1167,16 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			UE_LOGF(LogRendererCore, Log, "Ray tracing is %ls.", GetRayTracingModeName(GRayTracingMode));
 
-			// Sanity check: skin cache is *required* for ray tracing.
+			// Sanity check: a skin cache is *required* for ray tracing.
 			// It can be dynamically enabled only when its shaders have been compiled.
 			IConsoleVariable* SkinCacheCompileShadersCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.SkinCache.CompileShaders"));
 			const bool bUseRayTracing = (int32)GRayTracingMode >= (int32)ERayTracingMode::Enabled;
-			if (bUseRayTracing && SkinCacheCompileShadersCVar->GetInt() <= 0)
+			const bool bHasSkinCacheShaders = SkinCacheCompileShadersCVar->GetInt() > 0 || UE::SkinningCache::IsAvailable(GMaxRHIShaderPlatform);
+			if (bUseRayTracing && !bHasSkinCacheShaders)
 			{
 				GRayTracingMode = ERayTracingMode::Disabled;
 
-				UE_LOGF(LogRendererCore, Fatal, "Ray tracing requires skin cache to be enabled. Set r.SkinCache.CompileShaders>=1.");
+				UE_LOGF(LogRendererCore, Fatal, "Ray tracing requires a skin cache to be enabled. Set r.SkinCache.CompileShaders>=1 or r.Skinning.Cache.CompileShaders>=1.");
 			}
 
 			const bool bRayTracingShadersAllowedOnCurrentPlatform = GRayTracingShadersPlatformMask[(int)GMaxRHIShaderPlatform];
@@ -1769,7 +1771,12 @@ RENDERCORE_API bool AreInlineSkinningShadersEnabled(EShaderPlatform Platform)
 	}
 
 	static FShaderPlatformCachedIniValue<int32> PerPlatformCompileCVar(TEXT("r.SkinCache.CompileShaders"));
-	return !IsGPUSkinCacheAllowed(Platform) || PerPlatformCompileCVar.Get(Platform) != 2;
+	static FShaderPlatformCachedIniValue<int32> PerPlatformSkinningCacheCompileCVar(TEXT("r.Skinning.Cache.CompileShaders"));
+	const int32 GPUSkinCacheCompileMode = IsGPUSkinCacheAllowed(Platform) ? PerPlatformCompileCVar.Get(Platform) : 0;
+	const int32 SkinningCacheCompileMode = UE::SkinningCache::IsAvailable(Platform) ? PerPlatformSkinningCacheCompileCVar.Get(Platform) : 0;
+	const bool bIsAnyCacheOnly = GPUSkinCacheCompileMode == 2 || SkinningCacheCompileMode == 2;
+	const bool bIsAnyCacheWithInline = GPUSkinCacheCompileMode == 1 || SkinningCacheCompileMode == 1;
+	return !bIsAnyCacheOnly || bIsAnyCacheWithInline;
 }
 
 RENDERCORE_API bool AreSkinCacheShadersEnabled(EShaderPlatform Platform)
@@ -1788,6 +1795,40 @@ RENDERCORE_API bool IsGPUSkinCacheAllowed(EShaderPlatform Platform)
 RENDERCORE_API bool IsGPUSkinCacheAvailable(EShaderPlatform Platform)
 {
 	return AreSkinCacheShadersEnabled(Platform) != 0 && IsGPUSkinCacheAllowed(Platform);
+}
+
+bool UE::SkinningCache::IsAvailable(EShaderPlatform Platform)
+{
+	static FShaderPlatformCachedIniValue<int32> PerPlatformCompileCVar(TEXT("r.Skinning.Cache.CompileShaders"));
+	static FShaderPlatformCachedIniValue<bool> PerPlatformAllowCVar(TEXT("r.Skinning.Cache.Allow"));
+
+	// @todo: Replace the Nintendo check with a platform capability for the 16 storage buffer (SSBO) slot limit.
+	// The instance LOD override bindings push some BuildInstanceDrawCommands permutations past that limit.
+	const bool bIsPlatformCapable = IsFeatureLevelSupported(Platform, ERHIFeatureLevel::SM5) && !FDataDrivenShaderPlatformInfo::GetIsLanguageNintendo(Platform);
+	return bIsPlatformCapable && PerPlatformAllowCVar.Get(Platform) && PerPlatformCompileCVar.Get(Platform) != 0;
+}
+
+#if !UE_BUILD_SHIPPING
+static int32 GSkinningCacheDebugMaxTypedViewElements = 0;
+static FAutoConsoleVariableRef CVarSkinningCacheDebugMaxTypedViewElements(
+	TEXT("r.Skinning.Cache.Debug.MaxTypedViewElements"),
+	GSkinningCacheDebugMaxTypedViewElements,
+	TEXT("Lowers the typed buffer view limit the skinning cache assumes (0: the device limit), to test devices with small limits."),
+	ECVF_ReadOnly);
+#endif
+
+uint64 UE::SkinningCache::GetMaxTypedViewElements()
+{
+	uint64 MaxElements = GRHIGlobals.MaxViewDimensionForTypedBuffer;
+
+#if !UE_BUILD_SHIPPING
+	if (GSkinningCacheDebugMaxTypedViewElements > 0)
+	{
+		MaxElements = FMath::Min(MaxElements, uint64(GSkinningCacheDebugMaxTypedViewElements));
+	}
+#endif
+
+	return MaxElements;
 }
 
 RENDERCORE_API bool AreMeshDeformersAvailable(EShaderPlatform Platform)
@@ -1810,7 +1851,7 @@ RENDERCORE_API bool AreBufferSRVsAlwaysCreatedByDefault(EShaderPlatform ShaderPl
 	// GPUSkinCache uses GPUSkinPassThrough + Compute shader and thus also needs SRV
 	// Mesh Deformer is not included here because sometimes mesh deformer are only used on specific meshes so
 	// we want to avoid creating SRVs for meshes that never need them.
-	return RHISupportsManualVertexFetch(ShaderPlatform) || IsGPUSkinCacheAvailable(ShaderPlatform);
+	return RHISupportsManualVertexFetch(ShaderPlatform) || IsGPUSkinCacheAvailable(ShaderPlatform) || UE::SkinningCache::IsAvailable(ShaderPlatform);
 }
 
 RENDERCORE_API bool DoesRuntimeSupportOnePassPointLightShadows(EShaderPlatform Platform)

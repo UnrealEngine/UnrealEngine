@@ -8,11 +8,15 @@
 #include "SceneRenderingAllocator.h"
 #include "SkinningCacheDefinitions.h"
 #include "SkinningDefinitions.h"
+#include "Skinning/SkinningCacheSkinPass.h"
 #include "Skinning/SkinningCacheStorage.h"
 #include "Skinning/SkinningCacheTypes.h"
 
+enum class EBoneTransformStorageMode : uint8;
 enum class ESkinningCacheEligibility : uint8;
 
+class FSkeletalMeshObject;
+struct FSkelMeshRenderSection;
 class FSkeletalMeshRenderData;
 
 /** Value types and utilities the skinning cache's plan and tests share. */
@@ -147,13 +151,28 @@ namespace UE::SkinningCache
 	 * The pose update of a single mesh whose previous selection saw SelectedRevision (unset before its first selection). More than one
 	 * bone update since then resets history: the cache's previous pose is older than the previous bones.
 	 */
-	EPoseUpdate DecideSingleMeshPoseUpdate(const TOptional<uint32>& SelectedRevision, const FSingleMeshPose& Pose);
+	EPoseUpdate GetSingleMeshPoseUpdate(const TOptional<uint32>& SelectedRevision, const FSingleMeshPose& Pose);
 
-	/** The skeleton bone of each bone index the LOD's skin weights reference. */
-	TConstArrayView<FBoneIndexType> GetSkinnedBoneMap(const FSkeletalMeshRenderData& RenderData, int32 LODIndex);
+	struct FBoneLayout
+	{
+		TArray<FSkinSpan> Spans;
+		TArray<FBoneIndexType> BoneMap;
+	};
+
+	/** One span per drawn section (one span when UnifiedBoneMap is set), and the skeleton bone of each bone transform the spans index. */
+	FBoneLayout MakeBoneLayout(TConstArrayView<FSkelMeshRenderSection> Sections, TConstArrayView<FBoneIndexType> UnifiedBoneMap, uint32 NumVertices);
+
+	/**
+	 * Whether an entry's bone transforms must be gathered through its LOD's bone map because the scene's transforms aren't laid out for it:
+	 * single meshes whose transforms are stored by skeleton bone, or whose entry is at another LOD than the pose. Instanced meshes never.
+	 */
+	bool IsBoneMapGatherRequired(EMeshKind MeshKind, EBoneTransformStorageMode StorageMode, int32 EntryLODIndex, int32 PoseLODIndex);
+
+	/** A single mesh's current transforms by skeleton bone: its ray tracing transforms when it has them, else the transforms of its pose LOD. */
+	TConstArrayView<FMatrix44f> GetSkeletonBoneTransforms(const FSkeletalMeshObject& MeshObject);
 
 	/** Appends Transforms (by skeleton bone) in BoneMap order, identity for bones Transforms lacks. Returns the index of the first appended transform. */
-	uint32 AppendBoneTransforms(TArray<FCompressedBoneTransform>& OutTransforms, TConstArrayView<FBoneIndexType> BoneMap, TConstArrayView<FMatrix44f> Transforms);
+	uint32 GatherBoneTransforms(TArray<FCompressedBoneTransform>& OutTransforms, TConstArrayView<FBoneIndexType> BoneMap, TConstArrayView<FMatrix44f> Transforms);
 
 	enum class EBLASState : uint8
 	{
@@ -211,7 +230,7 @@ namespace UE::SkinningCache::Layout
 		uint32 MorphDeltaOffset = SKINNING_CACHE_NO_MORPH_DELTAS;
 		uint32 ClothSections = 0;
 		uint32 PreviousMorphDeltaOffset = SKINNING_CACHE_NO_MORPH_DELTAS;
-		uint32 RayTracingTransformOffset = SKINNING_CACHE_SCENE_BONE_TRANSFORMS;
+		uint32 BoneTransformOffset = SKINNING_CACHE_SCENE_BONE_TRANSFORMS;
 		uint32 DynamicMeshBoundsSlot = SKINNING_NO_DYNAMIC_MESH_BOUNDS;
 	};
 
@@ -223,7 +242,7 @@ namespace UE::SkinningCache::Layout
 		SlotWrites.Add(SlotWrite.MorphDeltaOffset);
 		SlotWrites.Add(SlotWrite.ClothSections);
 		SlotWrites.Add(SlotWrite.PreviousMorphDeltaOffset);
-		SlotWrites.Add(SlotWrite.RayTracingTransformOffset);
+		SlotWrites.Add(SlotWrite.BoneTransformOffset);
 		SlotWrites.Add(SlotWrite.DynamicMeshBoundsSlot);
 	}
 
@@ -241,7 +260,7 @@ namespace UE::SkinningCache::Layout
 			, .MorphDeltaOffset = SlotWrites[FirstWord + 3]
 			, .ClothSections = SlotWrites[FirstWord + 4]
 			, .PreviousMorphDeltaOffset = SlotWrites[FirstWord + 5]
-			, .RayTracingTransformOffset = SlotWrites[FirstWord + 6]
+			, .BoneTransformOffset = SlotWrites[FirstWord + 6]
 			, .DynamicMeshBoundsSlot = SlotWrites[FirstWord + 7]
 		};
 	}
@@ -287,7 +306,7 @@ namespace UE::SkinningCache::Layout
 		EPoseUpdate PoseUpdate = EPoseUpdate::None;
 	};
 
-	FSlotWriteDecision DecideSlotWrite(const FSlotTable::FEntry& Entry, const FSlotWriteInputs& Inputs);
+	FSlotWriteDecision SelectSlotWrite(const FSlotTable::FEntry& Entry, const FSlotWriteInputs& Inputs);
 
 
 	/** The instance state payload for a raster entry: its offset in FStorage::Alignment units and its current half, or no entry. */
@@ -346,11 +365,6 @@ namespace UE::SkinningCache::LODSelection
 	/** LOD plus a positive ray tracing bias, at least RayTracingMinLOD, clamped to [MinLOD, coarsest]. */
 	int32 SelectRayTracingLOD(int32 LOD, int32 GlobalLODBias, int32 RayTracingMinLOD, int32 MinLOD, int32 NumLODs);
 
-	bool ShouldKeepOlderLOD(int32 AdmittedLOD, EBLASState AdmittedState, int32 RayTracedLOD, int32 MinLOD);
-
-	/** The LOD a ray traced slot ray traces: its kept older LOD while that is ray traceable, else the admitted LOD if ray traceable, else none. */
-	int32 SelectRayTracedLOD(int32 AdmittedLOD, EBLASState AdmittedState, int32 RayTracedLOD, EBLASState RayTracedState, int32 MinLOD);
-
 	int32 GetFirstStreamedLOD(const FSkeletalMeshRenderData& RenderData);
 
 	/** Bounded resident LOD range based strictly on currently resident render data. */
@@ -374,7 +388,6 @@ namespace UE::SkinningCache::Budget
 		FSlotRef Ref;
 		float Priority = 0.0f;
 		uint32 NumTriangles = 0;
-		bool bIsUncapped = false;
 	};
 
 	struct FRayTracingCandidate
@@ -385,7 +398,7 @@ namespace UE::SkinningCache::Budget
 		int32 MaxLOD = 0;
 	};
 
-	/** At least one slot while any is waiting, whatever TriangleCap (0 = unlimited). */
+	/** Highest priority first under TriangleCap (0 = unlimited); at least one slot while any is waiting. */
 	void SelectRayTracingInitialBuilds(TArrayView<FBuildCandidate> Candidates, uint64 TriangleCap, TArray<FSlotRef>& OutSlots);
 
 	struct FRasterEntryCandidate
@@ -395,6 +408,29 @@ namespace UE::SkinningCache::Budget
 		uint32 Slot = 0;
 		uint16 LODIndex = 0;
 	};
+
+	struct FRasterDrawInputs
+	{
+		bool bIsRequired = false;
+		bool bFitsBudget = false;
+		bool bIsCacheEnabled = false;
+		bool bHasValidSlots = false;
+		bool bHasAllTables = false;
+		bool bHasBlockedEntries = false;
+	};
+
+	struct FRasterDraw
+	{
+		bool bUsesCache = false;
+		bool bProbesEntries = false;
+		bool bIsRejected = false;
+	};
+
+	/**
+	 * Required primitives always draw from the cache. Others do when their entries can exist and fit the budget; while an allocation is
+	 * blocked they draw inline and retry it (probe) if it fits. Rejected: could draw from the cache but doesn't fit.
+	 */
+	FRasterDraw SelectRasterDraw(const FRasterDrawInputs& Inputs);
 
 	/** Sorts candidates by priority (largest first) and returns how many of the first fit in AvailableSize. */
 	int32 SelectRasterEntries(TArrayView<FRasterEntryCandidate> Candidates, uint64 AvailableSize);
@@ -425,7 +461,7 @@ namespace UE::SkinningCache::Dispatch
 		uint32 FirstSlotWrite = 0;
 		uint32 NumSlotWrites = 0;
 		EEntryKind EntryKind = EEntryKind::Raster;
-		bool bReadsRayTracingTransforms = false;
+		bool bReadsGatheredTransforms = false;
 	};
 
 	/**

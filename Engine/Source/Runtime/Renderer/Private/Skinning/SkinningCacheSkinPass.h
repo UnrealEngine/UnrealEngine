@@ -36,13 +36,22 @@ namespace UE::SkinningCache
 		bool Init(FRHICommandListBase& RHICmdList, const FSkeletalMeshLODRenderData& LODData, const FSkinWeightVertexBufferInfo& SkinWeights);
 	};
 
+	struct FSkinSpan
+	{
+		uint32 FirstVertex = 0;
+		uint32 NumVertices = 0;
+		uint32 BoneOffset = 0;
+	};
+
 	struct FSlotWriteDispatch
 	{
 		FLODSource Source;
 		uint32 FirstSlotWrite = 0;
 		uint32 NumSlotWrites = 0;
+		uint32 FirstSkinSpan = 0;
+		uint32 NumSkinSpans = 0;
 		bool bHasPreviousPositions = false;
-		bool bReadsRayTracingTransforms = false;
+		bool bReadsGatheredTransforms = false;
 	};
 
 	struct FSceneInputs
@@ -57,9 +66,10 @@ namespace UE::SkinningCache
 		ERDGPassFlags PassFlags,
 		const FSceneInputs& SceneInputs,
 		const TArray<FSlotWriteDispatch>& SlotWriteDispatches,
+		const TArray<FSkinSpan>& SkinSpans,
 		const TArray<uint32>& SlotWrites,
 		const TArray<UE::HLSL::FClothSectionHeader>& ClothSections,
-		const TArray<FCompressedBoneTransform>& RayTracingTransforms,
+		const TArray<FCompressedBoneTransform>& GatheredBoneTransforms,
 		FRDGBufferRef DeformationInputs,
 		FRDGBufferRef Output,
 		FRDGBufferRef DynamicMeshBounds);

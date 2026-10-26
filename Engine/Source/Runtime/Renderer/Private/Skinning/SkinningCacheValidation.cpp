@@ -223,9 +223,9 @@ bool FSkinningCache::FindEntry(int32 PrimitiveIndex, uint32 InstanceIndex, EUse 
 		bHasPreviousPose = true;
 	}
 #if RHI_RAYTRACING
-	else if (Use == EUse::RayTracing && Primitive->UsesRayTracing() && Primitive->RayTracing.Slots.IsValidIndex(int32(Slot)))
+	else if (Use == EUse::RayTracing && Primitive->UsesRayTracing() && Primitive->RayTracing.RayTracedSlots.IsValidIndex(int32(Slot)))
 	{
-		const int32 RayTracedLOD = Primitive->RayTracing.Slots[Slot].RayTracedLOD;
+		const int32 RayTracedLOD = Primitive->RayTracing.RayTracedSlots[Slot].LODIndex;
 		const bool bIsRayTraced = (RayTracedLOD != INDEX_NONE) && IsRayTraceable(GetBLASState(*Primitive, RayTracedLOD, Slot));
 		LODTable = bIsRayTraced ? FindLODTable(*Primitive, RayTracedLOD) : nullptr;
 
@@ -243,6 +243,12 @@ bool FSkinningCache::FindEntry(int32 PrimitiveIndex, uint32 InstanceIndex, EUse 
 	const FSkeletalMeshLODRenderData& LODData = Primitive->RenderData->LODRenderData[LODTable->LODIndex];
 	const uint32 PreviousPoseOffset = Entry->Block.Offset + (1u - Entry->CurrentPoseHalf) * LODTable->NumPoseBytes;
 
+	TConstArrayView<FBoneIndexType> BoneMap;
+	if (Primitive->IsBoneMapGatherRequired(LODTable->LODIndex))
+	{
+		BoneMap = LODSources.GetBoneLayout(LODTable->SourceHandle).BoneMap;
+	}
+
 	OutLocation =
 	{
 		  .CurrentPoseOffset = Layout::GetCurrentPoseOffset(*Entry, LODTable->NumPoseBytes)
@@ -251,6 +257,7 @@ bool FSkinningCache::FindEntry(int32 PrimitiveIndex, uint32 InstanceIndex, EUse 
 		, .NumVertices = LODData.GetNumVertices()
 		, .Slot = Slot
 		, .LODIndex = LODTable->LODIndex
+		, .BoneMap = BoneMap
 		, .bHasHighPrecisionTangents = LODData.StaticVertexBuffers.StaticMeshVertexBuffer.GetUseHighPrecisionTangentBasis()
 	};
 	return true;
@@ -299,12 +306,19 @@ void FSkinningCache::ReadBackPoses(
 		const EUse Use = Request.bRayTracing ? EUse::RayTracing : EUse::Raster;
 		FEntryLocation Location;
 
+		const int32 RasterLODIndex = Request.MeshObject->GetLOD();
+#if RHI_RAYTRACING
+		const int32 RayTracedLODIndex = Request.MeshObject->GetRayTracingLOD();
+#else
+		const int32 RayTracedLODIndex = INDEX_NONE;
+#endif
+
 		const bool bHasEntry = StorageBuffer
 			&& Source.PrimitiveIndex != INDEX_NONE
 			&& FindEntry(Source.PrimitiveIndex, Request.InstanceIndex, Use, Location);
 		if (!bHasEntry)
 		{
-			Request.OnReadback({});
+			Request.OnReadback({ .RasterLODIndex = RasterLODIndex, .RayTracedLODIndex = RayTracedLODIndex });
 			continue;
 		}
 
@@ -313,7 +327,7 @@ void FSkinningCache::ReadBackPoses(
 		{
 			  .OnReadback = MoveTemp(Request.OnReadback)
 			, .PoseReadback = MakeUnique<FRHIGPUBufferReadback>(TEXT("SkinningCache.PoseReadback"))
-			, .Result = { .LODIndex = Location.LODIndex }
+			, .Result = { .LODIndex = Location.LODIndex, .RasterLODIndex = RasterLODIndex, .RayTracedLODIndex = RayTracedLODIndex }
 			, .CurrentPoseOffset = Location.CurrentPoseOffset
 			, .NumPoseBytes = Location.NumPoseBytes
 			, .NumVertices = Location.NumVertices
@@ -338,29 +352,26 @@ void FSkinningCache::ReadBackPoses(
 		}
 
 #if !USE_COMPRESSED_BONE_TRANSFORM
-		const TConstArrayView<FMatrix44f> RayTracingTransforms = Request.MeshObject->GetBoneTransforms().RayTracingTransforms;
-		const bool bReadsRayTracingTransforms = Request.bRayTracing && !bHasPreviousPose && !RayTracingTransforms.IsEmpty();
-
-		if (!Source.bIsReferencePose && bReadsRayTracingTransforms)
+		if (!Source.bIsReferencePose && !Location.BoneMap.IsEmpty())
 		{
-			const TConstArrayView<FBoneIndexType> BoneMap = UE::SkinningCache::GetSkinnedBoneMap(Request.MeshObject->GetSkeletalMeshRenderData(), Location.LODIndex);
-			Pending.Result.BoneTransforms.Reserve(BoneMap.Num());
+			const TConstArrayView<FMatrix44f> SkeletonTransforms = UE::SkinningCache::GetSkeletonBoneTransforms(*Request.MeshObject);
+			Pending.Result.BoneTransforms.Reserve(Location.BoneMap.Num());
 
-			for (const FBoneIndexType Bone : BoneMap)
+			for (const FBoneIndexType Bone : Location.BoneMap)
 			{
 				FMatrix3x4& Transform = Pending.Result.BoneTransforms.AddDefaulted_GetRef();
-				if (!RayTracingTransforms.IsValidIndex(Bone))
+				if (!SkeletonTransforms.IsValidIndex(Bone))
 				{
 					Transform.SetIdentity();
 					continue;
 				}
 
-				const FMatrix44f& RayTracingTransform = RayTracingTransforms[Bone];
+				const FMatrix44f& SkeletonTransform = SkeletonTransforms[Bone];
 				for (int32 Row = 0; Row < 3; ++Row)
 				{
 					for (int32 Column = 0; Column < 4; ++Column)
 					{
-						Transform.M[Row][Column] = RayTracingTransform.M[Column][Row];
+						Transform.M[Row][Column] = SkeletonTransform.M[Column][Row];
 					}
 				}
 			}
@@ -475,8 +486,8 @@ void FSkinningCache::CompletePoseReadbacks()
 
 		if (!Pending.bRayTracing)
 		{
-			int32 DrawnLODIndex = INDEX_NONE;
-			uint32 DrawnPoseOffset = ~0u;
+			int32 RasterLODIndex = INDEX_NONE;
+			uint32 RasterPoseOffset = ~0u;
 
 			if (bHasStateReadback)
 			{
@@ -494,26 +505,27 @@ void FSkinningCache::CompletePoseReadbacks()
 					const uint32 EntryUnits = State & SKINNING_INSTANCE_STATE_ENTRY_OFFSET_MASK;
 					const uint32 CurrentPoseHalf = (State & SKINNING_INSTANCE_STATE_CURRENT_POSE_HALF) != 0 ? 1u : 0u;
 
-					DrawnLODIndex = int32(State >> INSTANCE_LOD_OVERRIDE_LOD_SHIFT);
+					RasterLODIndex = int32(State >> INSTANCE_LOD_OVERRIDE_LOD_SHIFT);
 					if (EntryUnits != SKINNING_INSTANCE_STATE_ENTRY_OFFSET_MASK)
 					{
-						DrawnPoseOffset = EntryUnits * SKINNING_CACHE_ENTRY_ALIGNMENT_BYTES + CurrentPoseHalf * Pending.NumPoseBytes;
+						RasterPoseOffset = EntryUnits * SKINNING_CACHE_ENTRY_ALIGNMENT_BYTES + CurrentPoseHalf * Pending.NumPoseBytes;
 					}
 				}
 
 				Pending.StateReadback->Unlock();
 			}
 
-			if (DrawnLODIndex != Result.LODIndex || DrawnPoseOffset != Pending.CurrentPoseOffset)
+			if (RasterLODIndex != Result.LODIndex || RasterPoseOffset != Pending.CurrentPoseOffset)
 			{
 				UE_LOGF(LogRenderer, Error, "Skinning cache pose readback: primitive %d instance %u: the instance state reads LOD %d at byte %u; its entry is LOD %d at byte %u.",
-					Pending.PrimitiveIndex, Pending.InstanceIndex, DrawnLODIndex, DrawnPoseOffset, Result.LODIndex, Pending.CurrentPoseOffset);
+					Pending.PrimitiveIndex, Pending.InstanceIndex, RasterLODIndex, RasterPoseOffset, Result.LODIndex, Pending.CurrentPoseOffset);
 				Result = {};
 			}
 		}
 
 		Result.NumMissingAdjacencies = NumMissingAdjacencies;
 		Result.NumMissingRayTracingViews = NumMissingRayTracingViews;
+		Result.NumUnbuiltRayTracingSlots = NumUnbuiltRayTracingSlots;
 		Result.NumRepeatedSkins = NumRepeatedSkins;
 		Pending.OnReadback(MoveTemp(Result));
 
