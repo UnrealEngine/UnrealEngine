@@ -18,87 +18,29 @@
 			"GENERATED_BODY()"
 		],
 		"notRealizable": {
-			"Replicated": "no partial replication registration: UHT writes GetLifetimeReplicatedProps = nullptr for every partial (UhtCodeGeneratorPartial.cs:194)",
-			"ReplicatedUsing": "no partial replication registration: UHT writes GetLifetimeReplicatedProps = nullptr for every partial (UhtCodeGeneratorPartial.cs:194)",
-			"Server": "net function: UHT gives it the Event flag (UhtFunctionParser.cs:722-726), so its generated callback stub (UhtCodeGeneratorFunction.cs:265-268) is qualified by no partial (:723-725) and calls FindFunctionChecked and ProcessEvent (:585, :399), UObject members a partial lacks",
-			"Client": "net function: UHT gives it the Event flag (UhtFunctionParser.cs:722-726), so its generated callback stub (UhtCodeGeneratorFunction.cs:265-268) is qualified by no partial (:723-725) and calls FindFunctionChecked and ProcessEvent (:585, :399), UObject members a partial lacks",
-			"NetMulticast": "net function: UHT gives it the Event flag (UhtFunctionParser.cs:722-726), so its generated callback stub (UhtCodeGeneratorFunction.cs:265-268) is qualified by no partial (:723-725) and calls FindFunctionChecked and ProcessEvent (:585, :399), UObject members a partial lacks",
-			"BlueprintImplementableEvent": "event (UhtFunctionSpecifiers.cs:82 sets Event): its generated callback stub calls FindFunctionChecked and ProcessEvent (UhtCodeGeneratorFunction.cs:585, :399), UObject members a partial lacks",
-			"BlueprintNativeEvent": "event (UhtFunctionSpecifiers.cs:110 sets Event): its generated callback stub calls FindFunctionChecked and ProcessEvent (UhtCodeGeneratorFunction.cs:585, :399), UObject members a partial lacks"
+			"Getter": "the owner class generates native property accessors and does not for a partial's properties: UHT rejects Getter or Setter on a partial property (UhtPartial.cs:535-539)",
+			"Setter": "the owner class generates native property accessors and does not for a partial's properties: UHT rejects Getter or Setter on a partial property (UhtPartial.cs:535-539)",
+			"FieldNotify": "the owner class generates field notifications and does not for a partial's members: UHT rejects a FieldNotify partial property (UhtPartial.cs:535, :540-543), and the class's field-notify flag reads its own functions only (UhtClass.cs:1259-1265)"
 		},
 		"needsPrerequisites": {
-			"Config": "UHT sets the class Config flag from the class's own properties only (UhtClass.cs:1465-1475), so a moved config property leaves the class without it: set the class's config first",
-			"GlobalConfig": "UHT sets the class Config flag from the class's own properties only (UhtClass.cs:1465-1475), so a moved config property leaves the class without it: set the class's config first"
+			"Replicated": "the partial registers it: the owner's DOREPLIFETIME* line names it through the owner (decltype(c::v), GET_MEMBER_NAME_CHECKED; UnrealNetwork.h:231-259), so that line moves into a const GetLifetimeReplicatedProps on the partial as DOREPLIFETIME_PARTIAL*(Owner, Partial, Member) (UnrealNetwork.h:261-282; UHT hooks it, UhtCodeGeneratorPartial.cs:42-46), which UObject::GetLifetimeReplicatedProps calls, so the owner's override must reach Super (Obj.cpp:5965-5971); the owner keeps its net field (UhtClass.cs:1267-1271), so the owner's _FAST condition macros and MARK_PROPERTY_DIRTY_FROM_NAME stay as they are (UnrealNetwork.h:371-375; PushModel.h:426, :454) and a moved body takes the _PARTIAL_FAST forms (UnrealNetwork.h:303-335); its OnRep function is found on the partial, the owner or its partials (UhtPartial.cs:513-517); Iris and the legacy FRepLayout both replicate it (RepLayout.cpp:6013-6015, :6206-6208)",
+			"ReplicatedUsing": "the partial registers it: the owner's DOREPLIFETIME* line names it through the owner (decltype(c::v), GET_MEMBER_NAME_CHECKED; UnrealNetwork.h:231-259), so that line moves into a const GetLifetimeReplicatedProps on the partial as DOREPLIFETIME_PARTIAL*(Owner, Partial, Member) (UnrealNetwork.h:261-282; UHT hooks it, UhtCodeGeneratorPartial.cs:42-46), which UObject::GetLifetimeReplicatedProps calls, so the owner's override must reach Super (Obj.cpp:5965-5971); the owner keeps its net field (UhtClass.cs:1267-1271), so the owner's _FAST condition macros and MARK_PROPERTY_DIRTY_FROM_NAME stay as they are (UnrealNetwork.h:371-375; PushModel.h:426, :454) and a moved body takes the _PARTIAL_FAST forms (UnrealNetwork.h:303-335); its OnRep function is found on the partial, the owner or its partials (UhtPartial.cs:513-517); Iris and the legacy FRepLayout both replicate it (RepLayout.cpp:6013-6015, :6206-6208)",
+			"Server": "UHT declares the partial's exec thunk (UhtCodeGeneratorPartial.cs:53-63) and writes the call wrapper on the partial, calling ProcessEvent on the owner (UhtCodeGeneratorFunction.cs:324-326, :397-399, :595-599); the thunk calls <Name>_Implementation and <Name>_Validate through GetPartial (:545-559, :578), so the partial declares them by hand (UPartialTestPartials.h:625-632) and their definitions are requalified; a derived class's override of the owner's _Implementation has nothing left to override",
+			"Client": "UHT declares the partial's exec thunk (UhtCodeGeneratorPartial.cs:53-63) and writes the call wrapper on the partial, calling ProcessEvent on the owner (UhtCodeGeneratorFunction.cs:324-326, :397-399, :595-599); the thunk calls <Name>_Implementation and <Name>_Validate through GetPartial (:545-559, :578), so the partial declares them by hand (UPartialTestPartials.h:625-632) and their definitions are requalified; a derived class's override of the owner's _Implementation has nothing left to override",
+			"NetMulticast": "UHT declares the partial's exec thunk (UhtCodeGeneratorPartial.cs:53-63) and writes the call wrapper on the partial, calling ProcessEvent on the owner (UhtCodeGeneratorFunction.cs:324-326, :397-399, :595-599); the thunk calls <Name>_Implementation and <Name>_Validate through GetPartial (:545-559, :578), so the partial declares them by hand (UPartialTestPartials.h:625-632) and their definitions are requalified; a derived class's override of the owner's _Implementation has nothing left to override",
+			"BlueprintNativeEvent": "UHT writes the event wrapper on the partial, calling ProcessEvent on the owner (UhtCodeGeneratorFunction.cs:324-326, :397-399, :595-599), and the thunk calls <Name>_Implementation through GetPartial (:545-549, :578), so the partial declares it by hand (UPartialTestPartials.h:637-639) and its definition is requalified; a derived class's override of the owner's _Implementation has nothing left to override"
 		},
-		"staticAnnotated": "UHT's thunk calls a static UFUNCTION as the owner class's member (UhtCodeGeneratorFunction.cs:557-559), which a partial's static is not",
-		"nonPublic": "a derived class or friend of the class loses access to a protected or private member the partial takes (the partial befriends the class alone)",
-		"accessorLinks": "GetPartial reads the partial's PartialOffset, which UHT declares <MODULE>_API static in the owner's module (UhtCodeGeneratorPartial.cs:30): a module calling it must link that module",
-		"ownerLifecycle": "partials are constructed in PostConstructInit (ConstructPartials, UObjectGlobals.cpp:4325, UObjectPartials.cpp:171) after the owner's constructor body: a statement no edit moves keeps the member",
-		"storage": {
-			"propertyAnnotation": "UPROPERTY",
-			"edit": "UPROPERTY(Transient)",
-			"reason": "every non-static data member of a partial must be a UPROPERTY (a partial with no data member is fine): the partial lives at its PartialOffset inside the owner's memory (UObjectPartials.cpp:80-97) and only its properties are registered on the owner class (:100-109), so reflection, garbage collection and serialization see no other member",
-			"editNote": "Transient: the property is neither saved nor loaded, so serialization is unchanged",
-			"reflectedTypeAnnotations": [
-				"USTRUCT",
-				"UCLASS",
-				"UENUM",
-				"UINTERFACE"
-			],
-			"reflectedTypes": [
-				"FString",
-				"FName",
-				"FText",
-				"FVector",
-				"FVector2D",
-				"FVector4",
-				"FRotator",
-				"FQuat",
-				"FTransform",
-				"FLinearColor",
-				"FColor",
-				"FGuid",
-				"FIntPoint",
-				"FIntVector",
-				"FBox",
-				"FBox2D",
-				"FDateTime",
-				"FTimespan",
-				"FSoftObjectPath",
-				"FSoftClassPath",
-				"FPrimaryAssetId",
-				"FPrimaryAssetType",
-				"FFrameNumber",
-				"FRandomStream"
-			],
-			"propertyTemplates": [
-				"TOptional",
-				"TArray",
-				"TMap",
-				"TSet",
-				"TObjectPtr",
-				"TSubclassOf",
-				"TWeakObjectPtr",
-				"TSoftObjectPtr",
-				"TSoftClassPtr",
-				"TLazyObjectPtr",
-				"TScriptInterface",
-				"TEnumAsByte"
-			],
-			"builtinTypes": [
-				"bool",
-				"int",
-				"int8",
-				"int16",
-				"int32",
-				"int64",
-				"uint8",
-				"uint16",
-				"uint32",
-				"uint64",
-				"float",
-				"double"
-			]
-		}
+		"virtualMembers": "a partial is a plain struct: its same-named function overrides nothing, and the runtime calls only BeginDestroy and GetLifetimeReplicatedProps on partials (UhtPartial.cs:552-596; Obj.cpp:1189-1192, :5965-5971), so the owner keeps the override and forwards to the partial through GetPartial",
+		"nonPublic": "a derived class or friend of the class loses access to a protected or private member the partial takes: the partial befriends only its generated statics (UhtCodeGeneratorPartial.cs:20-26) and the class it is given as friend",
+		"ownerBefriendsPartials": "the owner's GENERATED_BODY befriends every partial of its module (UhtCodeGeneratorClass.cs:796-800)",
+		"accessorLinks": "GetPartial reads the partial's PartialOffset (UhtCodeGeneratorClass.cs:852-857), which UHT declares <MODULE>_API static in the owner's module (UhtCodeGeneratorPartial.cs:30): a module calling it must link that module",
+		"ownerLifecycle": "partials are constructed in FObjectInitializer::PostConstructInit (UObjectGlobals.cpp:4328-4331; ConstructPartials, UObjectPartials.cpp:294-314) after the owner's constructor body and destructed in UObject::FinishDestroy (Obj.cpp:1222-1225) before the owner's destructor: a statement no edit moves keeps the member",
+		"nativeDataMembers": "every partial gets sizeof(partial) of the owner's memory (UhtCodeGeneratorPartial.cs:222; UObjectPartials.cpp:67-81) and its C++ constructor runs there (UObjectPartials.cpp:305), so a native data member lives in the partial as on the owner (UPartialTestPartials.h:351-355, :619-620); only properties are reflected, collected and serialized, as on the owner",
+		"classNotes": [
+			"hot reload and live coding: partials don't support reinstancing; reloading a class with partials logs an error, and a partial registered after its class is constructed is left unlinked (UObjectPartials.cpp:59-62, :210-226)",
+			"module: every partial is in its owner class's module (UhtPartial.cs:159-163); the partial header goes next to the class header",
+			"virtual hooks: the runtime calls only BeginDestroy and GetLifetimeReplicatedProps on partials (UhtPartial.cs:552-596); every other owner virtual (BeginPlay, Tick, ...) stays an override on the owner that forwards through GetPartial",
+			"interfaces: a partial may implement a native UINTERFACE, registered on the owner, each interface once per class; a partial overriding a base class's partial declares no properties or interfaces (UhtPartial.cs:191-255)"
+		]
 	}
 }
