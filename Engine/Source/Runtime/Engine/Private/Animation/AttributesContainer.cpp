@@ -5,8 +5,6 @@
 
 namespace UE::Anim
 {
-	const FName BoneAttributeNamespace{"bone"};
-
 	namespace Conversion
 	{
 		template<>

@@ -124,12 +124,12 @@ public:
 				Hasher.UpdateData(Key.Time, TEXT("T"));
 				if (bHasTypeHash)
 				{
-					const uint32 KeyHash = TypeStruct->GetStructTypeHash(Key.GetValuePtr<uint8>());
+					const uint32 KeyHash = TypeStruct->GetStructTypeHash(Key.GetValueMemory());
 					Hasher.UpdateData(KeyHash, TEXT("H"));
 				}
 				else
 				{
-					Hasher.UpdateBytes(Key.GetValuePtr<uint8>(), StructSize, TEXT("B"));
+					Hasher.UpdateBytes(Key.GetValueMemory(), StructSize, TEXT("B"));
 				}
 				Hasher.EndObject();
 			}

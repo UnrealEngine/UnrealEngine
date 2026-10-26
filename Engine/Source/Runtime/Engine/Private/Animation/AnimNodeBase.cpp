@@ -408,7 +408,7 @@ void FPoseLink::Evaluate(FPoseContext& Output)
 				Output.AnimInstanceProxy->RecordNodeAttribute(*Output.AnimInstanceProxy, SourceID, LinkID, UE::Anim::FAttributes::Attributes);
 
 				TArray<FName, TInlineAllocator<8>> AttributeKeyNames;
-				if (Output.CustomAttributes.GetAllKeyNames(AttributeKeyNames))
+				if (Output.CustomAttributes.GetAllIdentifierNames(AttributeKeyNames))
 				{
 					for (const FName& AttributeKeyName : AttributeKeyNames)
 					{
@@ -480,7 +480,7 @@ void FComponentSpacePoseLink::EvaluateComponentSpace(FComponentSpacePoseContext&
 				Output.AnimInstanceProxy->RecordNodeAttribute(*Output.AnimInstanceProxy, SourceID, LinkID, UE::Anim::FAttributes::Attributes);
 
 				TArray<FName, TInlineAllocator<8>> AttributeKeyNames;
-				if (Output.CustomAttributes.GetAllKeyNames(AttributeKeyNames))
+				if (Output.CustomAttributes.GetAllIdentifierNames(AttributeKeyNames))
 				{
 					for (const FName& AttributeKeyName : AttributeKeyNames)
 					{

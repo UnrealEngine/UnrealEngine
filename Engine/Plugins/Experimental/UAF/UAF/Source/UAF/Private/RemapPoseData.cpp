@@ -245,8 +245,8 @@ void FRemapPoseData::RemapAttributes(const UE::UAF::FLODPose& SourceLODPose,
 		const int32 TypeIndex = InAttributes.FindTypeIndex(ScriptStruct);
 		if (TypeIndex != INDEX_NONE)
 		{
-			const TArray<UE::Anim::TWrappedAttribute<FDefaultAllocator>, FDefaultAllocator>& SourceValues = InAttributes.GetValues(TypeIndex);
-			const TArray<UE::Anim::FAttributeId, FDefaultAllocator>& AttributeIds = InAttributes.GetKeys(TypeIndex);
+			const TConstArrayView<UE::Anim::FAttributeReference> SourceValues = InAttributes.GetValuesView(TypeIndex);
+			const TConstArrayView<UE::Anim::FAttributeId> AttributeIds = InAttributes.GetIdentifiers(TypeIndex);
 
 			// Try and remap all the source attributes to their respective new bone indices
 			for (int32 EntryIndex = 0; EntryIndex < AttributeIds.Num(); ++EntryIndex)

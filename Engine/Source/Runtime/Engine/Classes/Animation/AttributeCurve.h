@@ -9,6 +9,7 @@
 #include "Serialization/Archive.h"
 
 #include "Animation/WrappedAttribute.h"
+#include "StructUtils/InstancedStruct.h"
 #include "Animation/IAttributeBlendOperator.h"
 
 #include "AttributeCurve.generated.h"
@@ -16,14 +17,14 @@
 namespace UE { namespace Anim { class IAttributeBlendOperator; struct Attributes; } }
 namespace UE::UAF { class FDecompressionTools; }
 
-typedef UE::Anim::TWrappedAttribute<FDefaultAllocator> FWrappedAttribute;
+using FWrappedAttribute UE_DEPRECATED(6.0, "FWrappedAttribute has been deprecated, use FInstancedStruct") = UE::Anim::TWrappedAttribute<FDefaultAllocator>;
 
 USTRUCT()
 struct FAttributeKey
 {
 	GENERATED_USTRUCT_BODY()
 public:
-	 
+
 	FAttributeKey(float InTime = 0.f) : Time(InTime) {}
 
 	/** The keyed time */
@@ -33,7 +34,7 @@ public:
 	template<typename AttributeType>
 	const AttributeType& GetValue() const
 	{
-		return Value.GetRef<AttributeType>();
+		return Value.Get<AttributeType>();
 	}
 
 	template<typename AttributeType>
@@ -42,19 +43,55 @@ public:
 		return Value.GetPtr<AttributeType>();
 	}
 
-	
+	/** Raw value memory, for callers that handle the value through its UScriptStruct */
+	const uint8* GetValueMemory() const
+	{
+		return Value.GetMemory();
+	}
+
+
 	friend FArchive& operator<<(FArchive& Ar, FAttributeKey& P)
 	{
 		Ar << P.Time;
 		return Ar;
 	}
 
+	/** Lets the struct reinstancer and GC reach the value's type through the owning curve's reflected key array */
+	void AddStructReferencedObjects(FReferenceCollector& Collector)
+	{
+		Value.AddStructReferencedObjects(Collector);
+	}
+
 protected:
-	/** Value for this key, populated by FAttributeCurve during serialization */
-	FWrappedAttribute Value;
+	/** Value for this key, populated by FAttributeCurve during serialization; owns its memory, so keys copy deeply and heap-allocating attribute types are destroyed */
+	FInstancedStruct Value;
 
 	friend struct FAttributeCurve;
 };
+
+template<>
+struct TStructOpsTypeTraits<FAttributeKey> : public TStructOpsTypeTraitsBase2<FAttributeKey>
+{
+	enum
+	{
+		// Editor only: that is where a user-defined struct's layout can change under live keys, and the curve's own struct pointer already keeps the type alive at runtime
+		WithAddStructReferencedObjects = WITH_EDITOR,
+	};
+};
+
+template<>
+UE_DEPRECATED(6.0, "GetValuePtr<void> has been deprecated, use GetValueMemory instead")
+inline const void* FAttributeKey::GetValuePtr<void>() const
+{
+	return GetValueMemory();
+}
+
+template<>
+UE_DEPRECATED(6.0, "GetValuePtr<uint8> has been deprecated, use GetValueMemory instead")
+inline const uint8* FAttributeKey::GetValuePtr<uint8>() const
+{
+	return GetValueMemory();
+}
 
 USTRUCT(BlueprintType)
 struct FAttributeCurve : public FIndexedCurve
@@ -141,7 +178,7 @@ public:
 
 	/** Tries to reduce the number of keys required for accurate evaluation (zero error threshold) */
 	ENGINE_API void RemoveRedundantKeys();
-	ENGINE_API void SetKeys(TArrayView<const float> InTimes, TArrayView<const void*> InValues);
+	ENGINE_API void SetKeys(TConstArrayView<float> InTimes, TArrayView<const void*> InValues);
 
 	/** Populates OutKeys with typed value-ptrs */
 	template<typename AttributeType>
@@ -171,11 +208,11 @@ protected:
 	ENGINE_API FKeyHandle AddKey(float InTime, const void* InValue, FKeyHandle InKeyHandle = FKeyHandle());
 protected:
 	/** The keys, ordered by time */
-	UPROPERTY(EditAnywhere, Category = "Custom Attributes")
+	UPROPERTY(EditAnywhere, Category = "Attribute Curve")
 	TArray<FAttributeKey> Keys;	
 
 	/* Path to UScriptStruct to be loaded */
-	UPROPERTY(VisibleAnywhere, Category = "Custom Attributes")
+	UPROPERTY(VisibleAnywhere, Category = "Attribute Curve")
 	FSoftObjectPath ScriptStructPath;
 
 	/* Transient UScriptStruct instance representing the underlying value type for the curve */
@@ -183,7 +220,7 @@ protected:
 	TObjectPtr<UScriptStruct> ScriptStruct;
 
 	/** Whether or not to interpolate between keys of ScripStruct type */
-	UPROPERTY(EditAnywhere, Transient, Category = "Custom Attributes")
+	UPROPERTY(EditAnywhere, Transient, Category = "Attribute Curve")
 	bool bShouldInterpolate;
 
 	/** Operator instanced used for interpolating between keys */

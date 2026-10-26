@@ -480,7 +480,7 @@ TUniquePtr<FChange> FAddAtributeAction::ExecuteInternal(IAnimationDataModel* Mod
 	TArray<const void*> VoidValues;
 	Algo::Transform(Keys, VoidValues, [](const FAttributeKey& Key)
 	{
-		return Key.GetValuePtr<void>();
+		return Key.GetValueMemory();
 	});
 
 	TArray<float> Times;
@@ -500,6 +500,14 @@ FString FAddAtributeAction::ToStringInternal() const
 	return FText::Format(LOCTEXT("AddAttributeAction_Description", "Adding attribute '{0}'."), FText::FromName(AttributeId.GetName())).ToString();
 }
 
+void FAddAtributeAction::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	for (FAttributeKey& Key : Keys)
+	{
+		Key.AddStructReferencedObjects(Collector);
+	}
+}
+
 TUniquePtr<FChange> FRemoveAtributeAction::ExecuteInternal(IAnimationDataModel* Model, IAnimationDataController* Controller)
 {
 	const FAnimatedBoneAttribute& Attribute = Model->GetAttribute(AttributeId);
@@ -517,7 +525,7 @@ FString FRemoveAtributeAction::ToStringInternal() const
 
 TUniquePtr<FChange> FAddAtributeKeyAction::ExecuteInternal(IAnimationDataModel* Model, IAnimationDataController* Controller)
 {
-	Controller->SetAttributeKey(AttributeId, Key.Time, Key.GetValuePtr<void>(), AttributeId.GetType(), false);
+	Controller->SetAttributeKey(AttributeId, Key.Time, Key.GetValueMemory(), AttributeId.GetType(), false);
 
 	return MakeUnique<FRemoveAtributeKeyAction>(AttributeId, Key.Time);
 }
@@ -525,6 +533,11 @@ TUniquePtr<FChange> FAddAtributeKeyAction::ExecuteInternal(IAnimationDataModel* 
 FString FAddAtributeKeyAction::ToStringInternal() const
 {
 	return FText::Format(LOCTEXT("AddAttributeKeyAction_Description", "Adding key to attribute '{0}'."), FText::FromName(AttributeId.GetName())).ToString();
+}
+
+void FAddAtributeKeyAction::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	Key.AddStructReferencedObjects(Collector);
 }
 
 TUniquePtr<FChange> FSetAtributeKeyAction::ExecuteInternal(IAnimationDataModel* Model, IAnimationDataController* Controller)
@@ -535,7 +548,7 @@ TUniquePtr<FChange> FSetAtributeKeyAction::ExecuteInternal(IAnimationDataModel* 
 	ensure(Handle != FKeyHandle::Invalid());
 
 	FAttributeKey CurrentKey = Attribute.Curve.GetKey(Handle);
-	Controller->SetAttributeKey(AttributeId, Key.Time, Key.GetValuePtr<void>(), AttributeId.GetType(), false);
+	Controller->SetAttributeKey(AttributeId, Key.Time, Key.GetValueMemory(), AttributeId.GetType(), false);
 
 	return MakeUnique<FSetAtributeKeyAction>(AttributeId, CurrentKey);
 }
@@ -543,6 +556,11 @@ TUniquePtr<FChange> FSetAtributeKeyAction::ExecuteInternal(IAnimationDataModel* 
 FString FSetAtributeKeyAction::ToStringInternal() const
 {
 	return FText::Format(LOCTEXT("SetAttributeKeyAction_Description", "Setting key on attribute '{0}'."), FText::FromName(AttributeId.GetName())).ToString();
+}
+
+void FSetAtributeKeyAction::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	Key.AddStructReferencedObjects(Collector);
 }
 
 TUniquePtr<FChange> FRemoveAtributeKeyAction::ExecuteInternal(IAnimationDataModel* Model, IAnimationDataController* Controller)
@@ -576,7 +594,7 @@ TUniquePtr<FChange> FSetAtributeKeysAction::ExecuteInternal(IAnimationDataModel*
 	TArray<const void*> VoidValues;
 	Algo::Transform(Keys, VoidValues, [](const FAttributeKey& Key)
 	{
-		return Key.GetValuePtr<void>();
+		return Key.GetValueMemory();
 	});
 
 	TArray<float> Times;
@@ -593,6 +611,14 @@ TUniquePtr<FChange> FSetAtributeKeysAction::ExecuteInternal(IAnimationDataModel*
 FString FSetAtributeKeysAction::ToStringInternal() const
 {
 	return FText::Format(LOCTEXT("SetAttributeKeysAction_Description", "Replacing keys for attribute '{0}'."), FText::FromName(AttributeId.GetName())).ToString();
+}
+
+void FSetAtributeKeysAction::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	for (FAttributeKey& Key : Keys)
+	{
+		Key.AddStructReferencedObjects(Collector);
+	}
 }
 
 } // namespace Anim

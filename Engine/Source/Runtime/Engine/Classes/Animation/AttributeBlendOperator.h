@@ -25,11 +25,27 @@ namespace UE
 			virtual void AccumulateWithOverrideWeights(const FAttributeBlendData& BlendData, FStackAttributeContainer* OutAttributes) const final { AccumulateWithOverrideWeights_Internal<AttributeType>(BlendData, OutAttributes); }
 			virtual void Interpolate(const void* FromData, const void* ToData, float Alpha, void* InOutData) const final { Interpolate_Internal<AttributeType>(FromData, ToData, Alpha, InOutData); }
 			virtual void Override(const FAttributeBlendData& BlendData, FStackAttributeContainer* OutAttributes) const final { Override_Internal<AttributeType>(BlendData, OutAttributes); }
-			virtual void Blend(const FAttributeBlendData& BlendData, FStackAttributeContainer* OutAttributes) const final { Blend_Internal<AttributeType>(BlendData, OutAttributes); }
+			virtual void Blend(const FAttributeBlendData& BlendData, FStackAttributeContainer* OutAttributes) const final
+			{
+				// The unchecked adds below require a fresh output for this type; a populated one is cleared so the result is still the blend of the sources
+				if (!ensure(OutAttributes->IsTypeEmpty(AttributeType::StaticStruct())))
+				{
+					OutAttributes->RemoveAll<AttributeType>();
+				}
+				Blend_Internal<AttributeType>(BlendData, OutAttributes);
+			}
 			virtual void BlendInPlace(const FAttributeBlendData& BlendData, FStackAttributeContainer* InOutAttributes) const final { BlendInPlace_Internal<AttributeType>(BlendData, InOutAttributes); }
-			virtual void BlendPerBone(const FAttributeBlendData& BlendData, FStackAttributeContainer* OutAttributes) const final { BlendPerBone_Internal<AttributeType>(BlendData, OutAttributes); }
+			virtual void BlendPerBone(const FAttributeBlendData& BlendData, FStackAttributeContainer* OutAttributes) const final
+			{
+				// The unchecked adds below require a fresh output for this type; a populated one is cleared so the result is still the blend of the sources
+				if (!ensure(OutAttributes->IsTypeEmpty(AttributeType::StaticStruct())))
+				{
+					OutAttributes->RemoveAll<AttributeType>();
+				}
+				BlendPerBone_Internal<AttributeType>(BlendData, OutAttributes);
+			}
 			virtual void BlendPerBoneInPlace(const FAttributeBlendData& BlendData, FStackAttributeContainer* InOutAttributes) const final { BlendPerBoneInPlace_Internal<AttributeType>(BlendData, InOutAttributes); }
-			virtual void ConvertToAdditive(const FAttributeBlendData& BlendData, FStackAttributeContainer* OutAdditiveAttributes) const final { ConvertToAdditive_Internal<AttributeType>(BlendData, OutAdditiveAttributes);	}
+			virtual void ConvertToAdditive(const FAttributeBlendData& BlendData, FStackAttributeContainer* OutAdditiveAttributes) const final { ConvertToAdditive_Internal<AttributeType>(BlendData, OutAdditiveAttributes); }
 			/** End IAttributeBlendOperator overrides */
 
 		protected:
@@ -42,7 +58,7 @@ namespace UE
 					const FAttributeId& Identifier = It.GetIdentifier();
 					const ECustomAttributeBlendType BlendType = Attributes::GetAttributeBlendType(Identifier);
 
-					AttributeType* OutAttributePtr = OutAttributes->FindOrAdd<AttributeType>(Identifier);
+					AttributeType* OutAttributePtr = OutAttributes->AddUnchecked<AttributeType>(Identifier);
 					AttributeType& OutAttribute = (*OutAttributePtr);
 
 					if (BlendType == ECustomAttributeBlendType::Override)
@@ -85,9 +101,9 @@ namespace UE
 						const FAttributeId& Identifier = It.GetIdentifier();
 						const ECustomAttributeBlendType BlendType = Attributes::GetAttributeBlendType(Identifier);
 
-						AttributeType* OutAttributePtr = OutAttributes->FindOrAdd<AttributeType>(Identifier);
+						AttributeType* OutAttributePtr = OutAttributes->AddUnchecked<AttributeType>(Identifier);
 						AttributeType& OutAttribute = (*OutAttributePtr);
-						
+
 						// Choose between weighted (blended) assignment vs override
 						if (BlendType == ECustomAttributeBlendType::Override)
 						{
@@ -112,11 +128,8 @@ namespace UE
 			{			
 				BlendData.ForEachAttributeSet<AttributeType>([OutAttributes](typename FAttributeBlendData::template TAttributeSetIterator<AttributeType>& It) -> void
 				{
-					const FAttributeId& Identifier = It.GetIdentifier();
-					const ECustomAttributeBlendType BlendType = Attributes::GetAttributeBlendType(Identifier);
-					
 					// Not iterating over each attribute, but just picking highest weighted value
-					OutAttributes->Add<AttributeType>(Identifier, It.GetHighestWeightedValue());			
+					OutAttributes->AddUnchecked<AttributeType>(It.GetIdentifier(), It.GetHighestWeightedValue());
 				});
 
 				BlendData.ForEachUniqueAttribute<AttributeType>([OutAttributes](typename FAttributeBlendData::template TSingleIterator<AttributeType>& It) -> void
@@ -124,7 +137,7 @@ namespace UE
 					while (It.Next())
 					{
 						const FAttributeId& Identifier = It.GetIdentifier();
-						OutAttributes->Add<AttributeType>(Identifier, It.GetValue());
+						OutAttributes->AddUnchecked<AttributeType>(Identifier, It.GetValue());
 					}
 				});
 			}
@@ -225,7 +238,7 @@ namespace UE
 				{
 					const ECustomAttributeBlendType BlendType = Attributes::GetAttributeBlendType(*MissingAttribute.Identifier);
 
-					AttributeType& OutAttribute = *InOutAttributes->FindOrAdd<AttributeType>(*MissingAttribute.Identifier);
+					AttributeType& OutAttribute = *InOutAttributes->AddUnchecked<AttributeType>(*MissingAttribute.Identifier);
 					if (BlendType == ECustomAttributeBlendType::Override)
 					{
 						OutAttribute = *MissingAttribute.Value;
@@ -288,7 +301,7 @@ namespace UE
 
 				for (const FMissingAttribute& MissingAttribute : MissingAttributes)
 				{
-					InOutAttributes->Add<AttributeType>(*MissingAttribute.Identifier, *MissingAttribute.Value);
+					InOutAttributes->AddUnchecked<AttributeType>(*MissingAttribute.Identifier, *MissingAttribute.Value);
 				}
 			}
 
@@ -301,10 +314,9 @@ namespace UE
 					const FAttributeId& Identifier = It.GetIdentifier();
 					const ECustomAttributeBlendType BlendType = Attributes::GetAttributeBlendType(Identifier);
 
-					const int32 ExistingIndex = OutAttributes->IndexOfByKey<AttributeType>(Identifier);
-					AttributeType* OutAttributePtr = OutAttributes->FindOrAdd<AttributeType>(Identifier);
+					AttributeType* OutAttributePtr = OutAttributes->AddUnchecked<AttributeType>(Identifier);
 					AttributeType& OutAttribute = *OutAttributePtr;
-					
+
 					if (BlendType == ECustomAttributeBlendType::Override)
 					{
 						// Not iterating over each attribute, but just picking highest weighted value
@@ -314,7 +326,7 @@ namespace UE
 					{
 						while (It.Next())
 						{
-							const float AttributeWeight = It.GetBoneWeight();							
+							const float AttributeWeight = It.GetBoneWeight();
 							const AttributeType& Attribute = It.GetValue();
 							if (FAnimWeight::IsFullWeight(AttributeWeight))
 							{
@@ -323,7 +335,7 @@ namespace UE
 							}
 							else
 							{
-								if (It.GetIndex() == 0 && ExistingIndex == INDEX_NONE)
+								if (It.GetIndex() == 0)
 								{
 									OutAttribute = Attribute.Multiply(AttributeWeight);
 								}
@@ -346,10 +358,9 @@ namespace UE
 					while (It.Next())
 					{
 						const FAttributeId& Identifier = It.GetIdentifier();
-						const int32 ExistingIndex = OutAttributes->IndexOfByKey<AttributeType>(Identifier);
 
 						const float AttributeWeight = It.GetBoneWeight();
-						AttributeType* OutAttributePtr = OutAttributes->FindOrAdd<AttributeType>(Identifier);
+						AttributeType* OutAttributePtr = OutAttributes->AddUnchecked<AttributeType>(Identifier);
 						AttributeType& OutAttribute = *OutAttributePtr;
 
 						const ECustomAttributeBlendType BlendType = Attributes::GetAttributeBlendType(Identifier);
@@ -359,15 +370,8 @@ namespace UE
 						}
 						else
 						{
-							const AttributeType& Attribute = It.GetValue();
-							if (ExistingIndex == INDEX_NONE)
-							{
-								OutAttribute.Interpolate(Attribute, AttributeWeight);
-							}
-							else
-							{
-								OutAttribute.Accumulate(Attribute, AttributeWeight, It.GetAdditiveType());
-							}
+							// Freshly added, so interpolate from the type's default value towards the source
+							OutAttribute.Interpolate(It.GetValue(), AttributeWeight);
 						}
 
 						if constexpr (UE::Anim::TAttributeTypeTraits<AttributeType>::RequiresNormalization)
@@ -384,32 +388,15 @@ namespace UE
 			{
 				BlendData.ForEachAttributeSet<AttributeType>([OutAttributes](typename FAttributeBlendData::template TAttributeSetIterator<AttributeType>& It) -> void
 				{
-					const FAttributeId& Identifier = It.GetIdentifier();
-					AttributeType* OutAttribute = OutAttributes->FindOrAdd<AttributeType>(Identifier);
-					AttributeType::StaticStruct()->CopyScriptStruct(OutAttribute, &It.GetHighestBoneWeightedValue());
+					OutAttributes->AddUnchecked<AttributeType>(It.GetIdentifier(), It.GetHighestBoneWeightedValue());
 				});
 
 				BlendData.ForEachUniqueAttribute<AttributeType>([OutAttributes](typename FAttributeBlendData::template TSingleIterator<AttributeType>& It) -> void
 				{
 					while (It.Next())
 					{
-						const FAttributeId& Identifier = It.GetIdentifier();
-						const int32 ExistingIndex = OutAttributes->IndexOfByKey<AttributeType>(Identifier);
-						const float BoneWeight = It.GetBoneWeight();
-
-						if (FAnimWeight::IsRelevant(BoneWeight) || ExistingIndex == INDEX_NONE)
-						{
-							AttributeType* OutAttributePtr = OutAttributes->FindOrAdd<AttributeType>(Identifier);
-							AttributeType& OutAttribute = *OutAttributePtr;
-							const AttributeType& Attribute = It.GetValue();
-
-							// 'Blend' value if the attribute did not yet exist, or based upon being the highest weighted attribute
-							const bool bHighestWeight = It.IsHighestBoneWeighted();
-							if (bHighestWeight || ExistingIndex == INDEX_NONE)
-							{
-								AttributeType::StaticStruct()->CopyScriptStruct(OutAttributePtr, &Attribute);
-							}
-						}
+						// Freshly added, so the unique attribute always keeps its single source value regardless of weighting
+						OutAttributes->AddUnchecked<AttributeType>(It.GetIdentifier(), It.GetValue());
 					}
 				});				
 			}
@@ -513,7 +500,7 @@ namespace UE
 				{
 					const ECustomAttributeBlendType BlendType = Attributes::GetAttributeBlendType(*MissingAttribute.Identifier);
 
-					AttributeType& OutAttribute = *InOutAttributes->FindOrAdd<AttributeType>(*MissingAttribute.Identifier);
+					AttributeType& OutAttribute = *InOutAttributes->AddUnchecked<AttributeType>(*MissingAttribute.Identifier);
 					if (BlendType == ECustomAttributeBlendType::Override)
 					{
 						OutAttribute = *MissingAttribute.Value;
@@ -575,8 +562,7 @@ namespace UE
 
 				for (const FMissingAttribute& MissingAttribute : MissingAttributes)
 				{
-					AttributeType* OutAttribute = InOutAttributes->FindOrAdd<AttributeType>(*MissingAttribute.Identifier);
-					AttributeType::StaticStruct()->CopyScriptStruct(OutAttribute, MissingAttribute.Value);
+					InOutAttributes->AddUnchecked<AttributeType>(*MissingAttribute.Identifier, *MissingAttribute.Value);
 				}
 			}
 
@@ -633,13 +619,13 @@ namespace UE
 					{
 						const AttributeType& Attribute = It.GetValue();
 						const FAttributeId& Identifier = It.GetIdentifier();
-						const int32 ExistingIndex = OutAttributes->IndexOfByKey<AttributeType>(Identifier);
-						AttributeType* OutAttributePtr = OutAttributes->FindOrAdd<AttributeType>(Identifier);
+						bool bAdded = false;
+						AttributeType* OutAttributePtr = OutAttributes->FindOrAdd<AttributeType>(Identifier, bAdded);
 						AttributeType& OutAttribute = *OutAttributePtr;
 						
 						// Accumulate with weighted add
 						const float AttributeWeight = It.GetWeight();
-						if (ExistingIndex != INDEX_NONE)
+						if (!bAdded)
 						{						
 							OutAttribute.Accumulate(Attribute, AttributeWeight, It.GetAdditiveType());
 						}
@@ -666,13 +652,13 @@ namespace UE
 					{						
 						const AttributeType& Attribute = It.GetValue();
 						const FAttributeId& Identifier = It.GetIdentifier();
-						const int32 ExistingIndex = OutAttributes->IndexOfByKey<AttributeType>(Identifier);
-						AttributeType* OutAttributePtr = OutAttributes->FindOrAdd<AttributeType>(Identifier);
+						bool bAdded = false;
+						AttributeType* OutAttributePtr = OutAttributes->FindOrAdd<AttributeType>(Identifier, bAdded);
 						AttributeType& OutAttribute = *OutAttributePtr;
 
 						// 'Accumulate' value if the attribute did not yet exist, or based upon being the highest weighted attribute
 						const float AttributeWeight = It.GetWeight();
-						if (ExistingIndex == INDEX_NONE || AttributeWeight > 0.5f)
+						if (bAdded || AttributeWeight > 0.5f)
 						{
 							AttributeType::StaticStruct()->CopyScriptStruct(OutAttributePtr, &Attribute);
 						}
@@ -690,8 +676,8 @@ namespace UE
 					{
 						const AttributeType& Attribute = It.GetValue();
 						const FAttributeId& Identifier = It.GetIdentifier();
-						const int32 ExistingIndex = OutAttributes->IndexOfByKey<AttributeType>(Identifier);
-						AttributeType* OutAttributePtr = OutAttributes->FindOrAdd<AttributeType>(Identifier);
+						bool bAdded = false;
+						AttributeType* OutAttributePtr = OutAttributes->FindOrAdd<AttributeType>(Identifier, bAdded);
 						AttributeType& OutAttribute = *OutAttributePtr;
 						
 						float AttributeWeight = It.GetWeightOverride(Identifier);
@@ -701,7 +687,7 @@ namespace UE
 						}
 						
 						// Accumulate with weighted add
-						if (ExistingIndex != INDEX_NONE)
+						if (!bAdded)
 						{						
 							OutAttribute.Accumulate(Attribute, AttributeWeight, It.GetAdditiveType());
 						}
@@ -728,8 +714,8 @@ namespace UE
 					{						
 						const AttributeType& Attribute = It.GetValue();
 						const FAttributeId& Identifier = It.GetIdentifier();
-						const int32 ExistingIndex = OutAttributes->IndexOfByKey<AttributeType>(Identifier);
-						AttributeType* OutAttributePtr = OutAttributes->FindOrAdd<AttributeType>(Identifier);
+						bool bAdded = false;
+						AttributeType* OutAttributePtr = OutAttributes->FindOrAdd<AttributeType>(Identifier, bAdded);
 						AttributeType& OutAttribute = *OutAttributePtr;
 						
 						float AttributeWeight = It.GetWeightOverride(Identifier);
@@ -739,7 +725,7 @@ namespace UE
 						}
 						
 						// 'Accumulate' value if the attribute did not yet exist, or based upon being the highest weighted attribute
-						if (ExistingIndex == INDEX_NONE || AttributeWeight > 0.5f)
+						if (bAdded || AttributeWeight > 0.5f)
 						{
 							AttributeType::StaticStruct()->CopyScriptStruct(OutAttributePtr, &Attribute);
 						}
@@ -757,7 +743,6 @@ namespace UE
 					{
 						const AttributeType& Attribute = It.GetValue();
 						const FAttributeId& Identifier = It.GetIdentifier();
-						const int32 ExistingIndex = OutAdditiveAttributes->IndexOfByKey<AttributeType>(Identifier);
 						AttributeType* OutAttributePtr = OutAdditiveAttributes->FindOrAdd<AttributeType>(Identifier);
 						AttributeType& OutAttribute = *OutAttributePtr;
 
@@ -781,14 +766,14 @@ namespace UE
 					{
 						const AttributeType& Attribute = It.GetValue();
 						const FAttributeId& Identifier = It.GetIdentifier();
-						const int32 ExistingIndex = OutAdditiveAttributes->IndexOfByKey<AttributeType>(Identifier);
-						AttributeType* OutAttributePtr = OutAdditiveAttributes->FindOrAdd<AttributeType>(Identifier);
+						bool bAdded = false;
+						AttributeType* OutAttributePtr = OutAdditiveAttributes->FindOrAdd<AttributeType>(Identifier, bAdded);
 						AttributeType& OutAttribute = *OutAttributePtr;
 
 						// 'Accumulate' value if the attribute did not yet exist, or based upon being the highest weighted attribute
 						const float AttributeWeight = It.GetWeight();
-						if (ExistingIndex == INDEX_NONE)
-						{							
+						if (bAdded)
+						{
 							AttributeType::StaticStruct()->CopyScriptStruct(OutAttributePtr, &Attribute);
 						}
 					}
@@ -831,18 +816,19 @@ namespace UE
 			/** Begin IAttributeBlendOperator overrides */
 			virtual void Accumulate(const FAttributeBlendData& BlendData, FStackAttributeContainer* OutAttributes) const final
 			{
+				checkSlow(BlendData.GetActiveType() == ScriptStructPtr.Get());
 				BlendData.ForEachUniqueAttribute([&, OutAttributes](FAttributeBlendData::TSingleRawIterator& It) -> void
 				{
 					while (It.Next())
 					{						
 						const uint8* Attribute= It.GetValuePtr();
 						const FAttributeId& Identifier = It.GetIdentifier();
-						const int32 ExistingIndex = OutAttributes->IndexOfByKey(ScriptStructPtr.Get(), Identifier);
-						uint8* OutAttributePtr = OutAttributes->FindOrAdd(ScriptStructPtr.Get(), Identifier);
+						bool bAdded = false;
+						uint8* OutAttributePtr = OutAttributes->FindOrAdd(ScriptStructPtr.Get(), Identifier, bAdded);
 
 						// 'Accumulate' value if the attribute did not yet exist, or based upon being the highest weighted attribute
 						const float AttributeWeight = It.GetWeight();
-						if (ExistingIndex == INDEX_NONE || AttributeWeight > 0.5f)
+						if (bAdded || AttributeWeight > 0.5f)
 						{
 							ScriptStructPtr.Get()->CopyScriptStruct(OutAttributePtr, Attribute);
 						}
@@ -852,14 +838,15 @@ namespace UE
 			
 			virtual void AccumulateWithOverrideWeights(const FAttributeBlendData& BlendData, FStackAttributeContainer* OutAttributes) const final
 			{
+				checkSlow(BlendData.GetActiveType() == ScriptStructPtr.Get());
 				BlendData.ForEachUniqueAttribute([&, OutAttributes](FAttributeBlendData::TSingleRawIterator& It) -> void
 				{
 					while (It.Next())
 					{						
 						const uint8* Attribute= It.GetValuePtr();
 						const FAttributeId& Identifier = It.GetIdentifier();
-						const int32 ExistingIndex = OutAttributes->IndexOfByKey(ScriptStructPtr.Get(), Identifier);
-						uint8* OutAttributePtr = OutAttributes->FindOrAdd(ScriptStructPtr.Get(), Identifier);
+						bool bAdded = false;
+						uint8* OutAttributePtr = OutAttributes->FindOrAdd(ScriptStructPtr.Get(), Identifier, bAdded);
 
 						float AttributeWeight = It.GetWeightOverride(Identifier);
 						if (AttributeWeight <= -1.0)
@@ -868,7 +855,7 @@ namespace UE
 						}
 						
 						// 'Accumulate' value if the attribute did not yet exist, or based upon being the highest weighted attribute
-						if (ExistingIndex == INDEX_NONE || AttributeWeight > 0.5f)
+						if (bAdded || AttributeWeight > 0.5f)
 						{
 							ScriptStructPtr.Get()->CopyScriptStruct(OutAttributePtr, Attribute);
 						}
@@ -885,6 +872,7 @@ namespace UE
 			};
 			virtual void Override(const FAttributeBlendData& BlendData, FStackAttributeContainer* OutAttributes) const final
 			{
+				checkSlow(BlendData.GetActiveType() == ScriptStructPtr.Get());
 				BlendData.ForEachUniqueAttribute([&, OutAttributes](FAttributeBlendData::TSingleRawIterator& It) -> void
 				{
 					while (It.Next())
@@ -900,30 +888,30 @@ namespace UE
 			};
 			virtual void Blend(const FAttributeBlendData& BlendData, FStackAttributeContainer* OutAttributes) const final
 			{
+				checkSlow(BlendData.GetActiveType() == ScriptStructPtr.Get());
+				// The unchecked adds below require a fresh output for this type; a populated one is cleared so the result is still the blend of the sources
+				if (!ensure(OutAttributes->IsTypeEmpty(ScriptStructPtr.Get())))
+				{
+					OutAttributes->RemoveAll(ScriptStructPtr.Get());
+				}
 				BlendData.ForEachAttributeSet([&, OutAttributes](FAttributeBlendData::TAttributeSetRawIterator& It) -> void
 				{
-					const FAttributeId& Identifier = It.GetIdentifier();
-					const ECustomAttributeBlendType BlendType = Attributes::GetAttributeBlendType(Identifier);
-					
 					// Not iterating over each attribute, but just picking highest weighted value
-					uint8* OutAttribute = OutAttributes->Add(ScriptStructPtr.Get(), Identifier);
-
-					ScriptStructPtr.Get()->CopyScriptStruct(OutAttribute, It.GetHighestWeightedValue());
+					OutAttributes->AddUnchecked(ScriptStructPtr.Get(), It.GetIdentifier(), It.GetHighestWeightedValue());
 				});
 
 				BlendData.ForEachUniqueAttribute([&, OutAttributes](FAttributeBlendData::TSingleRawIterator& It) -> void
 				{
 					while (It.Next())
 					{
-						const FAttributeId& Identifier = It.GetIdentifier();
-						
-						uint8* OutAttribute = OutAttributes->Add(ScriptStructPtr.Get(), Identifier);
-						ScriptStructPtr.Get()->CopyScriptStruct(OutAttribute, It.GetValuePtr());	
+						// Freshly added, so the unique attribute always keeps its single source value regardless of weighting
+						OutAttributes->AddUnchecked(ScriptStructPtr.Get(), It.GetIdentifier(), It.GetValuePtr());
 					}
 				});
 			};
 			virtual void BlendInPlace(const FAttributeBlendData& BlendData, FStackAttributeContainer* InOutAttributes) const final
 			{
+				checkSlow(BlendData.GetActiveType() == ScriptStructPtr.Get());
 				BlendData.ForEachAttributeSet([this, InOutAttributes](FAttributeBlendData::TAttributeSetRawIterator& It) -> void
 				{
 					uint8* OutAttribute = InOutAttributes->Find(ScriptStructPtr.Get(), It.GetIdentifier());
@@ -966,44 +954,34 @@ namespace UE
 
 				for (const FMissingAttribute& MissingAttribute : MissingAttributes)
 				{
-					uint8* OutAttribute = InOutAttributes->Add(ScriptStructPtr.Get(), *MissingAttribute.Identifier);
-					ScriptStructPtr.Get()->CopyScriptStruct(OutAttribute, MissingAttribute.Value);
+					InOutAttributes->AddUnchecked(ScriptStructPtr.Get(), *MissingAttribute.Identifier, MissingAttribute.Value);
 				}
 			};
 			virtual void BlendPerBone(const FAttributeBlendData& BlendData, FStackAttributeContainer* OutAttributes) const final
 			{
+				checkSlow(BlendData.GetActiveType() == ScriptStructPtr.Get());
+				// The unchecked adds below require a fresh output for this type; a populated one is cleared so the result is still the blend of the sources
+				if (!ensure(OutAttributes->IsTypeEmpty(ScriptStructPtr.Get())))
+				{
+					OutAttributes->RemoveAll(ScriptStructPtr.Get());
+				}
 				BlendData.ForEachAttributeSet([&, OutAttributes](FAttributeBlendData::TAttributeSetRawIterator& It) -> void
 				{
-					const FAttributeId& Identifier = It.GetIdentifier();
-					uint8* OutAttribute = OutAttributes->FindOrAdd(ScriptStructPtr.Get(), Identifier);
-					ScriptStructPtr.Get()->CopyScriptStruct(OutAttribute, It.GetHighestBoneWeightedValue());
+					OutAttributes->AddUnchecked(ScriptStructPtr.Get(), It.GetIdentifier(), It.GetHighestBoneWeightedValue());
 				});
 
 				BlendData.ForEachUniqueAttribute([&, OutAttributes](FAttributeBlendData::TSingleRawIterator& It) -> void
 				{
 					while (It.Next())
 					{
-						const FAttributeId& Identifier = It.GetIdentifier();
-						const int32 ExistingIndex = OutAttributes->IndexOfByKey(ScriptStructPtr.Get() ,Identifier);
-						const float BoneWeight = It.GetBoneWeight();
-
-						if (FAnimWeight::IsRelevant(BoneWeight) || ExistingIndex == INDEX_NONE)
-						{
-							uint8* OutAttributePtr = OutAttributes->FindOrAdd(ScriptStructPtr.Get(), Identifier);
-							const uint8* Attribute = It.GetValuePtr();
-
-							// 'Blend' value if the attribute did not yet exist, or based upon being the highest weighted attribute
-							const bool bHighestWeight = It.IsHighestBoneWeighted();
-							if (bHighestWeight || ExistingIndex == INDEX_NONE)
-							{
-								ScriptStructPtr.Get()->CopyScriptStruct(OutAttributePtr, Attribute);
-							}
-						}
+						// Freshly added, so the unique attribute always keeps its single source value regardless of weighting
+						OutAttributes->AddUnchecked(ScriptStructPtr.Get(), It.GetIdentifier(), It.GetValuePtr());
 					}
 				});
 			};
 			virtual void BlendPerBoneInPlace(const FAttributeBlendData& BlendData, FStackAttributeContainer* InOutAttributes) const final
 			{
+				checkSlow(BlendData.GetActiveType() == ScriptStructPtr.Get());
 				BlendData.ForEachAttributeSet([this, InOutAttributes](FAttributeBlendData::TAttributeSetRawIterator& It) -> void
 				{
 					uint8* OutAttribute = InOutAttributes->Find(ScriptStructPtr.Get(), It.GetIdentifier());
@@ -1045,26 +1023,26 @@ namespace UE
 
 				for (const FMissingAttribute& MissingAttribute : MissingAttributes)
 				{
-					uint8* OutAttribute = InOutAttributes->FindOrAdd(ScriptStructPtr.Get(), *MissingAttribute.Identifier);
-					ScriptStructPtr.Get()->CopyScriptStruct(OutAttribute, MissingAttribute.Value);
+					InOutAttributes->AddUnchecked(ScriptStructPtr.Get(), *MissingAttribute.Identifier, MissingAttribute.Value);
 				}
 			};
 			virtual void ConvertToAdditive(const FAttributeBlendData& BlendData, FStackAttributeContainer* OutAdditiveAttributes) const final
 			{
+				checkSlow(BlendData.GetActiveType() == ScriptStructPtr.Get());
 				BlendData.ForEachUniqueAttribute([&, OutAdditiveAttributes](FAttributeBlendData::TSingleRawIterator& It) -> void
 				{
 					while (It.Next())
 					{
 						const uint8* Attribute = It.GetValuePtr();
 						const FAttributeId& Identifier = It.GetIdentifier();
-						const int32 ExistingIndex = OutAdditiveAttributes->IndexOfByKey(ScriptStructPtr.Get(), Identifier);
-						uint8* OutAttributePtr = OutAdditiveAttributes->FindOrAdd(ScriptStructPtr.Get(),Identifier);
+						bool bAdded = false;
+						uint8* OutAttributePtr = OutAdditiveAttributes->FindOrAdd(ScriptStructPtr.Get(), Identifier, bAdded);
 
 						// 'Accumulate' value if the attribute did not yet exist, or based upon being the highest weighted attribute
 						const float AttributeWeight = It.GetWeight();
-						if (ExistingIndex == INDEX_NONE)
-						{							
-							ScriptStructPtr.Get()->CopyScriptStruct(OutAttributePtr, &Attribute);
+						if (bAdded)
+						{
+							ScriptStructPtr.Get()->CopyScriptStruct(OutAttributePtr, Attribute);
 						}
 					}
 				});

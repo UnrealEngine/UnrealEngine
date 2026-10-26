@@ -1288,8 +1288,8 @@ void FAnimationViewportClient::ShowAttributeNames(FCanvas* Canvas, FSceneView* V
 	const int32 TransformAnimationAttributeTypeIndex = Attributes.FindTypeIndex(FTransformAnimationAttribute::StaticStruct());
 	if (TransformAnimationAttributeTypeIndex != INDEX_NONE)
 	{
-		const TArray<UE::Anim::FAttributeId, FDefaultAllocator>& AttributeIdentifiers = Attributes.GetKeys(TransformAnimationAttributeTypeIndex);
-		const TArray<UE::Anim::TWrappedAttribute<FDefaultAllocator>>& AttributeValues = Attributes.GetValues(TransformAnimationAttributeTypeIndex);
+		TConstArrayView<UE::Anim::FAttributeId> AttributeIdentifiers = Attributes.GetIdentifiers(TransformAnimationAttributeTypeIndex);
+		TConstArrayView<UE::Anim::FAttributeReference> AttributeValues = Attributes.GetValuesView(TransformAnimationAttributeTypeIndex);
 		check(AttributeIdentifiers.Num() == AttributeValues.Num());
 
 		for (int32 AttributeIndex = 0; AttributeIndex < AttributeValues.Num(); ++AttributeIndex)
@@ -2311,8 +2311,8 @@ void FAnimationViewportClient::DrawAttributes(UDebugSkelMeshComponent* MeshCompo
 		const int32 TransformAnimationAttributeTypeIndex = Attributes.FindTypeIndex(FTransformAnimationAttribute::StaticStruct());
 		if (TransformAnimationAttributeTypeIndex != INDEX_NONE)
 		{
-			const TArray<UE::Anim::FAttributeId, FDefaultAllocator>& AttributeIdentifiers = Attributes.GetKeys(TransformAnimationAttributeTypeIndex);
-			const TArray<UE::Anim::TWrappedAttribute<FDefaultAllocator>>& AttributeValues = Attributes.GetValues(TransformAnimationAttributeTypeIndex);
+			TConstArrayView<UE::Anim::FAttributeId> AttributeIdentifiers = Attributes.GetIdentifiers(TransformAnimationAttributeTypeIndex);
+			TConstArrayView<UE::Anim::FAttributeReference> AttributeValues = Attributes.GetValuesView(TransformAnimationAttributeTypeIndex);
 			check(AttributeIdentifiers.Num() == AttributeValues.Num());
 
 			for (int32 AttributeIndex = 0; AttributeIndex < AttributeValues.Num(); ++AttributeIndex)

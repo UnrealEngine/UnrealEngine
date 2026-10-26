@@ -95,7 +95,8 @@ void FAnimNextBlendOverwriteKeyframePerBoneWithScaleTask::Execute(UE::UAF::FEval
 	if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Attributes))
 	{
 		UE::Anim::FStackAttributeContainer OutputAttributes;
-		UE::Anim::Attributes::BlendAttributesPerBone({ Keyframe->Attributes }, { LODBoneIndexToWeightIndexMap }, { *BlendData }, { 0 }, { OutputAttributes });
+		const UE::Anim::FStackAttributeContainer* AttributePtrs[] = { &Keyframe->Attributes };
+		UE::Anim::Attributes::BlendAttributesPerBone(AttributePtrs, { LODBoneIndexToWeightIndexMap }, { *BlendData }, { 0 }, OutputAttributes);
 		Keyframe->Attributes.MoveFrom(OutputAttributes);
 	}
 
@@ -197,8 +198,9 @@ void FAnimNextBlendAddKeyframePerBoneWithScaleTask::Execute(UE::UAF::FEvaluation
 	{
 		// TODO: Might need to be revisited, might not work as intended
 		UE::Anim::FStackAttributeContainer OutputAttributes;
+		const UE::Anim::FStackAttributeContainer* AttributePtrs[] = { &KeyframeA->Attributes, &KeyframeB->Attributes };
 		UE::Anim::Attributes::BlendAttributesPerBone(
-			{ KeyframeA->Attributes, KeyframeB->Attributes },
+			AttributePtrs,
 			{ LODBoneIndexToWeightIndexMap },
 			{ *BlendDataA, *BlendDataB },
 			{ 0, 1 },
@@ -215,10 +217,13 @@ FAnimNextBlendKeyframePerBoneWithScaleTask FAnimNextBlendKeyframePerBoneWithScal
 	float ScaleFactor)
 {
 	FAnimNextBlendKeyframePerBoneWithScaleTask Task;
-	Task.SourceSkeleton = BlendMask->GetSkeleton();
-	Task.BoneMaskWeights = &BlendMask->GetSkeletonBoneWeights();
-	Task.CurveMaskWeights = &BlendMask->GetSkeletonCurveWeights();
-	Task.AttributeMaskWeights = &BlendMask->GetSkeletonAttributeWeights();
+	if (BlendMask)
+	{
+		Task.SourceSkeleton = BlendMask->GetSkeleton();
+		Task.BoneMaskWeights = &BlendMask->GetSkeletonBoneWeights();
+		Task.CurveMaskWeights = &BlendMask->GetSkeletonCurveWeights();
+		Task.AttributeMaskWeights = &BlendMask->GetSkeletonAttributeWeights();
+	}
 	Task.ScaleFactor = ScaleFactor;
 
 	return Task;
@@ -400,11 +405,14 @@ void FAnimNextBlendKeyframePerBoneWithScaleTask::Execute(UE::UAF::FEvaluationVM&
 		// -    | b     | 0.0    | -
 
 
+		// 1. Blend attributes according to the bone blend weights,
+		// i.e. an attribute's weight is determined by the weight of its attached bone.
+		UE::Anim::Attributes::BlendAttributesPerBone(BaseAttributes, BlendAttributes, *BoneMaskWeights, OutputAttributes);
+
 		if (AttributeMaskWeights)
 		{
-			// 1. Blend attributes according to the bone blend weights,
-			// i.e. an attribute's weight is determined by the weight of its attached bone.
-			UE::Anim::Attributes::BlendAttributesPerBone(BaseAttributes, BlendAttributes, *BoneMaskWeights, OutputAttributes);
+			// Removing an entry can drop its type, which reorders the types iterated below, so removals are applied after the loop
+			TArray<TPair<const UScriptStruct*, UE::Anim::FAttributeId>, TInlineAllocator<4>> PendingRemovals;
 
 			// 2. For each attribute that has a custom weight, i.e. one's that shouldn't be weighted by its attached bone, go and correct the blended value.
 			for (const FBlendProfileStandaloneCachedData::FMaskedAttributeWeight& MaskedAttribute : *AttributeMaskWeights)
@@ -417,7 +425,6 @@ void FAnimNextBlendKeyframePerBoneWithScaleTask::Execute(UE::UAF::FEvaluationVM&
 					const IAttributeBlendOperator* Operator = UE::Anim::AttributeTypes::GetTypeOperator(AttributeType);
 
 					TWrappedAttribute<FAnimStackAllocator> DefaultData(AttributeType.Get());
-					AttributeType->InitializeStruct(DefaultData.GetPtr<void>());
 
 					uint8* OutputData = OutputAttributes.Find(AttributeType.Get(), MaskedAttribute.Attribute);
 					if (OutputData)
@@ -443,7 +450,7 @@ void FAnimNextBlendKeyframePerBoneWithScaleTask::Execute(UE::UAF::FEvaluationVM&
 							// a    | -     | k      | a
 							// a    | -     | 0.0    | a
 
-							*OutputData = *BaseData;
+							AttributeType->CopyScriptStruct(OutputData, BaseData);
 						}
 						else if (!BaseData && BlendData)
 						{
@@ -459,11 +466,16 @@ void FAnimNextBlendKeyframePerBoneWithScaleTask::Execute(UE::UAF::FEvaluationVM&
 							}
 							else
 							{
-								OutputAttributes.Remove(AttributeType.Get(), MaskedAttribute.Attribute);
+								PendingRemovals.Emplace(AttributeType.Get(), MaskedAttribute.Attribute);
 							}
 						}
 					}
 				}
+			}
+
+			for (const TPair<const UScriptStruct*, UE::Anim::FAttributeId>& PendingRemoval : PendingRemovals)
+			{
+				OutputAttributes.Remove(PendingRemoval.Key, PendingRemoval.Value);
 			}
 		}
 

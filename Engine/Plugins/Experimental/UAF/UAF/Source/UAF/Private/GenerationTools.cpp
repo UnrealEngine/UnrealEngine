@@ -708,12 +708,13 @@ void FGenerationTools::RemapAttributes(
 {
 	/** LODPose index to MeshBone index */
 	TMap<FCompactPoseBoneIndex, FMeshPoseBoneIndex> LODToMeshBoneIndexMapping;
-	const uint32 NumberOfTypes = InAttributes.GetUniqueTypes().Num();
+	const uint32 NumberOfTypes = InAttributes.GetUniqueTypesView().Num();
 
 	const TArrayView<const FBoneIndexType> LODToMeshBoneMapping = LODPose.RefPose->GetLODBoneIndexToMeshBoneIndexMap(LODPose.LODLevel);
 	for (uint32 TypeIndex = 0; TypeIndex < NumberOfTypes; ++TypeIndex)
 	{
-		const TArray<int32>& BoneIndices = InAttributes.GetUniqueTypedBoneIndices(TypeIndex);
+		TArray<int32> BoneIndices;
+		InAttributes.BuildUniqueBoneIndices(TypeIndex, BoneIndices);
 
 		for (const int32& BoneIndex : BoneIndices)
 		{
@@ -729,12 +730,13 @@ void FGenerationTools::RemapAttributes(const FLODPose& LODPose, const UE::Anim::
 {
 	/** LODPose index to MeshBone index */
 	TMap<FCompactPoseBoneIndex, FMeshPoseBoneIndex> LODToMeshBoneIndexMapping;
-	const uint32 NumberOfTypes = InAttributes.GetUniqueTypes().Num();
+	const uint32 NumberOfTypes = InAttributes.GetUniqueTypesView().Num();
 
 	const TArrayView<const FBoneIndexType> LODToMeshBoneMapping = LODPose.RefPose->GetLODBoneIndexToMeshBoneIndexMap(LODPose.LODLevel);
 	for (uint32 TypeIndex = 0; TypeIndex < NumberOfTypes; ++TypeIndex)
 	{
-		const TArray<int32>& BoneIndices = InAttributes.GetUniqueTypedBoneIndices(TypeIndex);
+		TArray<int32> BoneIndices;
+		InAttributes.BuildUniqueBoneIndices(TypeIndex, BoneIndices);
 
 		for (const int32& BoneIndex : BoneIndices)
 		{
@@ -750,13 +752,14 @@ void FGenerationTools::RemapAttributes(const FLODPose& LODPose, const UE::Anim::
 {
 	/** MeshBone to LODPose index */
 	TMap<FMeshPoseBoneIndex, FCompactPoseBoneIndex> MeshBoneToLODIndexMapping;
-	const uint32 NumberOfTypes = InAttributes.GetUniqueTypes().Num();
+	const uint32 NumberOfTypes = InAttributes.GetUniqueTypesView().Num();
 
 	const int32 NumLODBones = LODPose.RefPose->GetNumBonesForLOD(LODPose.LODLevel);
 	const TArrayView<const FBoneIndexType> MeshBoneToLODMapping = LODPose.RefPose->GetMeshBoneIndexToLODBoneIndexMap();
 	for (uint32 TypeIndex = 0; TypeIndex < NumberOfTypes; ++TypeIndex)
 	{
-		const TArray<int32>& BoneIndices = InAttributes.GetUniqueTypedBoneIndices(TypeIndex);
+		TArray<int32> BoneIndices;
+		InAttributes.BuildUniqueBoneIndices(TypeIndex, BoneIndices);
 
 		for (const int32& BoneIndex : BoneIndices)
 		{
@@ -780,14 +783,14 @@ static void RemapAttributesImpl(
 	const TArrayView<const FBoneIndexType> LODBoneIndexToMeshBoneIndexMap = LODPose.GetLODBoneIndexToMeshBoneIndexMap();
 	const FBoneContainer& BoneContainer = OutPose.Pose.GetBoneContainer();
 
-	for (const TWeakObjectPtr<UScriptStruct> WeakScriptStruct : InAttributes.GetUniqueTypes())
+	for (const TWeakObjectPtr<const UScriptStruct> WeakScriptStruct : InAttributes.GetUniqueTypesView())
 	{
 		const UScriptStruct* ScriptStruct = WeakScriptStruct.Get();
 		const int32 TypeIndex = InAttributes.FindTypeIndex(ScriptStruct);
 		if (TypeIndex != INDEX_NONE)
 		{
-			const TArray<UE::Anim::TWrappedAttribute<InAllocator>, FDefaultAllocator>& SourceValues = InAttributes.GetValues(TypeIndex);
-			const TArray<UE::Anim::FAttributeId, FDefaultAllocator>& AttributeIds = InAttributes.GetKeys(TypeIndex);
+			TConstArrayView<UE::Anim::FAttributeReference> SourceValues = InAttributes.GetValuesView(TypeIndex);
+			TConstArrayView<UE::Anim::FAttributeId> AttributeIds = InAttributes.GetIdentifiers(TypeIndex);
 
 			// Try and remap all the source attributes to their respective new bone indices
 			for (int32 EntryIndex = 0; EntryIndex < AttributeIds.Num(); ++EntryIndex)
@@ -843,14 +846,14 @@ static void RemapCompactPoseAttributesToLODPoseAttributes(
 	UE::Anim::TAttributeContainer<OutBoneIndexType, OutAllocator>& OutAttributes
 	)
 {
-	for (const TWeakObjectPtr<UScriptStruct> WeakScriptStruct : InAttributes.GetUniqueTypes())
+	for (const TWeakObjectPtr<UScriptStruct> WeakScriptStruct : InAttributes.GetUniqueTypesView())
 	{
 		const UScriptStruct* ScriptStruct = WeakScriptStruct.Get();
 		const int32 TypeIndex = InAttributes.FindTypeIndex(ScriptStruct);
 		if (TypeIndex != INDEX_NONE)
 		{
-			const TArray<UE::Anim::TWrappedAttribute<InAllocator>, FDefaultAllocator>& SourceValues = InAttributes.GetValues(TypeIndex);
-			const TArray<UE::Anim::FAttributeId, FDefaultAllocator>& AttributeIds = InAttributes.GetKeys(TypeIndex);
+			TConstArrayView<Anim::FAttributeReference> SourceValues = InAttributes.GetValuesView(TypeIndex);
+			TConstArrayView<Anim::FAttributeId> AttributeIds = InAttributes.GetIdentifiers(TypeIndex);
 
 			// Try and remap all the source attributes to their respective new bone indices
 			for (int32 EntryIndex = 0; EntryIndex < AttributeIds.Num(); ++EntryIndex)

@@ -1710,7 +1710,7 @@ void UAnimDataController::ResizeAttributes(float NewLength, bool bInserted, floa
 		for (int32 KeyIndex = 0; KeyIndex < ResizedCurve.GetNumKeys(); ++KeyIndex)
 		{
 			Times.Add(Keys[KeyIndex].Time);
-			Values.Add(Keys[KeyIndex].GetValuePtr<void>());
+			Values.Add(Keys[KeyIndex].GetValueMemory());
 		}
 		
 		SetAttributeKeys(Attribute.Identifier, Times, Values, Attribute.Curve.GetScriptStruct(), bShouldTransact);

@@ -1135,7 +1135,9 @@ void FAnimNode_StateMachine::EvaluateTransitionStandardBlendInternal(FPoseContex
 		
 	// reset attributes container as it can contain a previously handled active transition (and attributes expects blending into an empty container)
 	Output.CustomAttributes.Empty();
-	UE::Anim::Attributes::BlendAttributes({ PreviousStateResult.CustomAttributes, NextStateResult.CustomAttributes }, { 1.0f - Transition.Alpha, Transition.Alpha }, { 0, 1 }, Output.CustomAttributes);
+
+	const UE::Anim::FStackAttributeContainer* AttributePtrs[] = { &PreviousStateResult.CustomAttributes, &NextStateResult.CustomAttributes };
+	UE::Anim::Attributes::BlendAttributes(AttributePtrs, { 1.0f - Transition.Alpha, Transition.Alpha }, { 0, 1 }, Output.CustomAttributes);
 }
 
 void FAnimNode_StateMachine::EvaluateTransitionCustomBlend(FPoseContext& Output, FAnimationActiveTransitionEntry& Transition, bool bIntermediatePoseIsValid)

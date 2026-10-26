@@ -348,20 +348,7 @@ void BlendCurves(const TArrayView<const FBlendedCurve* const> SourceCurves, cons
 	}
 }
 
-void FAnimationRuntime::BlendPosesTogether(
-	const TArrayView<const FCompactPose> SourcePoses,
-	const TArrayView<const FBlendedCurve> SourceCurves,
-	const TArrayView<const float> SourceWeights,
-	/*out*/ FCompactPose& ResultPose, 
-	/*out*/ FBlendedCurve& ResultCurve)
-{
-	UE::Anim::FStackAttributeContainer TempAttributes;
-	FAnimationPoseData AnimationPoseData = { ResultPose, ResultCurve, TempAttributes };
-
-	BlendPosesTogether(SourcePoses, SourceCurves, {}, SourceWeights, AnimationPoseData);	
-}
-
-void FAnimationRuntime::BlendPosesTogether(TArrayView<const FCompactPose> SourcePoses, TArrayView<const FBlendedCurve> SourceCurves, TArrayView<const UE::Anim::FStackAttributeContainer> SourceAttributes, TArrayView<const float> SourceWeights, FAnimationPoseData& OutAnimationPoseData)
+void FAnimationRuntime::BlendPosesTogether(TConstArrayView<FCompactPose> SourcePoses, TConstArrayView<FBlendedCurve> SourceCurves, TConstArrayView<const UE::Anim::FStackAttributeContainer*> SourceAttributes, TConstArrayView<float> SourceWeights, FAnimationPoseData& OutAnimationPoseData)
 {
 	check(SourcePoses.Num() > 0);
 
@@ -394,22 +381,7 @@ void FAnimationRuntime::BlendPosesTogether(TArrayView<const FCompactPose> Source
 	}
 }
 
-void FAnimationRuntime::BlendPosesTogether(
-	const TArrayView<const FCompactPose> SourcePoses,
-	const TArrayView<const FBlendedCurve> SourceCurves,
-	const TArrayView<const float> SourceWeights,
-	const TArrayView<const int32> SourceWeightsIndices,
-	/*out*/ FCompactPose& ResultPose,
-	/*out*/ FBlendedCurve& ResultCurve)
-{
-	UE::Anim::FStackAttributeContainer TempAttributes;
-	FAnimationPoseData AnimationPoseData = { ResultPose, ResultCurve, TempAttributes };
-
-	BlendPosesTogether(SourcePoses, SourceCurves, {}, SourceWeights, SourceWeightsIndices, AnimationPoseData);
-}
-
-
-void FAnimationRuntime::BlendPosesTogether(TArrayView<const FCompactPose> SourcePoses, TArrayView<const FBlendedCurve> SourceCurves, TArrayView<const UE::Anim::FStackAttributeContainer> SourceAttributes, TArrayView<const float> SourceWeights, TArrayView<const int32> SourceWeightsIndices, /*out*/ FAnimationPoseData& OutAnimationPoseData)
+void FAnimationRuntime::BlendPosesTogether(TConstArrayView<FCompactPose> SourcePoses, TConstArrayView<FBlendedCurve> SourceCurves, TConstArrayView<const UE::Anim::FStackAttributeContainer*> SourceAttributes, TConstArrayView<float> SourceWeights, TConstArrayView<int32> SourceWeightsIndices, /*out*/ FAnimationPoseData& OutAnimationPoseData)
 {
 	check(SourcePoses.Num() > 0);
 
@@ -442,20 +414,33 @@ void FAnimationRuntime::BlendPosesTogether(TArrayView<const FCompactPose> Source
 	}
 }
 
-void FAnimationRuntime::BlendPosesTogetherIndirect(
-	const TArrayView<const FCompactPose* const> SourcePoses,
-	const TArrayView<const FBlendedCurve* const> SourceCurves,
-	const TArrayView<const float> SourceWeights,
-	/*out*/ FCompactPose& ResultPose,
-	/*out*/ FBlendedCurve& ResultCurve)
+void FAnimationRuntime::BlendPosesTogether(TConstArrayView<FCompactPose> SourcePoses, TConstArrayView<FBlendedCurve> SourceCurves,
+	TConstArrayView<UE::Anim::FStackAttributeContainer> SourceAttributes, TConstArrayView<float> SourceWeights,
+	FAnimationPoseData& OutAnimationPoseData)
 {
-	UE::Anim::FStackAttributeContainer TempAttributes;
-	FAnimationPoseData AnimationPoseData = { ResultPose, ResultCurve, TempAttributes };
+	TArray<const UE::Anim::FStackAttributeContainer*, TInlineAllocator<8>> AttributePtrs;
+	for (const UE::Anim::FStackAttributeContainer& Container : SourceAttributes)
+	{
+		AttributePtrs.Add(&Container);
+	}
 
-	BlendPosesTogetherIndirect(SourcePoses, SourceCurves, {}, SourceWeights, AnimationPoseData);
+	BlendPosesTogether(SourcePoses, SourceCurves, AttributePtrs, SourceWeights, OutAnimationPoseData);
 }
 
-void FAnimationRuntime::BlendPosesTogetherIndirect(TArrayView<const FCompactPose* const> SourcePoses, TArrayView<const FBlendedCurve* const> SourceCurves, TArrayView<const UE::Anim::FStackAttributeContainer* const> SourceAttributes, TArrayView<const float> SourceWeights, FAnimationPoseData& OutAnimationPoseData)
+void FAnimationRuntime::BlendPosesTogether(TConstArrayView<FCompactPose> SourcePoses, TConstArrayView<FBlendedCurve> SourceCurves,
+	TConstArrayView<UE::Anim::FStackAttributeContainer> SourceAttributes, TConstArrayView<float> SourceWeights,
+	TConstArrayView<int32> SourceWeightsIndices, FAnimationPoseData& OutPoseData)
+{
+	TArray<const UE::Anim::FStackAttributeContainer*, TInlineAllocator<8>> AttributePtrs;
+	for (const UE::Anim::FStackAttributeContainer& Container : SourceAttributes)
+	{
+		AttributePtrs.Add(&Container);
+	}
+
+	BlendPosesTogether(SourcePoses, SourceCurves, AttributePtrs, SourceWeights, SourceWeightsIndices, OutPoseData);
+}
+
+void FAnimationRuntime::BlendPosesTogetherIndirect(TArrayView<const FCompactPose* const> SourcePoses, TArrayView<const FBlendedCurve* const> SourceCurves, TConstArrayView<const UE::Anim::FStackAttributeContainer*> SourceAttributes, TArrayView<const float> SourceWeights, FAnimationPoseData& OutAnimationPoseData)
 {
 	check(SourcePoses.Num() > 0);
 
@@ -487,25 +472,6 @@ void FAnimationRuntime::BlendPosesTogetherIndirect(TArrayView<const FCompactPose
 	}
 }
 
-void FAnimationRuntime::BlendTwoPosesTogether(
-	const FCompactPose& SourcePose1,
-	const FCompactPose& SourcePose2,
-	const FBlendedCurve& SourceCurve1,
-	const FBlendedCurve& SourceCurve2,
-	const float			WeightOfPose1,
-	/*out*/ FCompactPose& ResultPose,
-	/*out*/ FBlendedCurve& ResultCurve)
-{
-	UE::Anim::FStackAttributeContainer TempAttributes;
-	
-	FAnimationPoseData AnimationPoseData = { ResultPose, ResultCurve, TempAttributes };
-	
-	const FAnimationPoseData SourceOnePoseData(const_cast<FCompactPose&>(SourcePose1), const_cast<FBlendedCurve&>(SourceCurve1), TempAttributes);
-	const FAnimationPoseData SourceTwoPosedata(const_cast<FCompactPose&>(SourcePose2), const_cast<FBlendedCurve&>(SourceCurve2), TempAttributes);
-
-	BlendTwoPosesTogether(SourceOnePoseData, SourceTwoPosedata, WeightOfPose1, AnimationPoseData);
-}
-
 void FAnimationRuntime::BlendTwoPosesTogether(const FAnimationPoseData& SourcePoseOneData, const FAnimationPoseData& SourcePoseTwoData, const float WeightOfPoseOne, /*out*/ FAnimationPoseData& OutAnimationPoseData)
 {
 	FCompactPose& OutPose = OutAnimationPoseData.GetPose();
@@ -521,7 +487,8 @@ void FAnimationRuntime::BlendTwoPosesTogether(const FAnimationPoseData& SourcePo
 	OutPose.NormalizeRotations();
 
 	OutCurve.Lerp(SourcePoseOneData.GetCurve(), SourcePoseTwoData.GetCurve(), WeightOfPoseTwo);
-	UE::Anim::Attributes::BlendAttributes({ SourcePoseOneData.GetAttributes(), SourcePoseTwoData.GetAttributes() }, { WeightOfPoseOne, WeightOfPoseTwo }, { 0, 1 }, OutAttributes);
+	const UE::Anim::FStackAttributeContainer* AttributePtrs[] = { &SourcePoseOneData.GetAttributes(), &SourcePoseTwoData.GetAttributes() };
+	UE::Anim::Attributes::BlendAttributes(AttributePtrs, { WeightOfPoseOne, WeightOfPoseTwo }, { 0, 1 }, OutAttributes);
 }
 
 void FAnimationRuntime::BlendTwoPosesTogetherInPlace(FAnimationPoseData& InOutPoseOneData, const FAnimationPoseData& SourcePoseTwoData, const float WeightOfPoseOne)
@@ -546,7 +513,8 @@ void FAnimationRuntime::BlendTwoPosesTogetherInPlace(FAnimationPoseData& InOutPo
 
 	// Use a temporary for attributes to avoid aliasing
 	UE::Anim::FStackAttributeContainer TempAttributes;
-	UE::Anim::Attributes::BlendAttributes({ InOutPoseOneData.GetAttributes(), SourcePoseTwoData.GetAttributes() }, { WeightOfPoseOne, WeightOfPoseTwo }, { 0, 1 }, TempAttributes);
+	const UE::Anim::FStackAttributeContainer* AttributePtrs[] = { &InOutPoseOneData.GetAttributes(), &SourcePoseTwoData.GetAttributes() };
+	UE::Anim::Attributes::BlendAttributes(AttributePtrs, { WeightOfPoseOne, WeightOfPoseTwo }, { 0, 1 }, TempAttributes);
 	InOutAttributes = MoveTemp(TempAttributes);
 }
 
@@ -577,24 +545,6 @@ void FAnimationRuntime::BlendTwoPosesTogetherPerBone(
 
 	// Ensure that all of the resulting rotations are normalized
 	OutPose.NormalizeRotations();
-}
-
-void FAnimationRuntime::BlendTwoPosesTogetherPerBone(
-	const FCompactPose& SourcePose1,
-	const FCompactPose& SourcePose2,
-	const FBlendedCurve& SourceCurve1,
-	const FBlendedCurve& SourceCurve2,
-	const TArray<float>& WeightsOfSource2,
-	/*out*/ FCompactPose& ResultPose,
-	/*out*/ FBlendedCurve& ResultCurve)
-{
-	UE::Anim::FStackAttributeContainer TempAttributes;
-
-	FAnimationPoseData AnimationPoseData = { ResultPose, ResultCurve, TempAttributes };
-	const FAnimationPoseData SourceOnePoseData(const_cast<FCompactPose&>(SourcePose1), const_cast<FBlendedCurve&>(SourceCurve1), TempAttributes);
-	const FAnimationPoseData SourceTwoPosedata(const_cast<FCompactPose&>(SourcePose2), const_cast<FBlendedCurve&>(SourceCurve2), TempAttributes);
-
-	BlendTwoPosesTogetherPerBone(SourceOnePoseData, SourceTwoPosedata, WeightsOfSource2, AnimationPoseData);
 }
 
 void FAnimationRuntime::BlendTwoPosesTogetherPerBone(const FAnimationPoseData& SourcePoseOneData, const FAnimationPoseData& SourcePoseTwoData, const TArray<float>& WeightsOfSource2, /*out*/ FAnimationPoseData& OutAnimationPoseData)
@@ -657,27 +607,13 @@ void BlendPosePerBone(const TArrayView<int32> PerBoneIndices, const FBlendSample
 	}
 }
 
-void FAnimationRuntime::BlendPosesTogetherPerBone(
-	const TArrayView<const FCompactPose> SourcePoses,
-	const TArrayView<const FBlendedCurve> SourceCurves,
-	const IInterpolationIndexProvider* InterpolationIndexProvider,
-	const TArrayView<const FBlendSampleData> BlendSampleDataCache,
-	/*out*/ FCompactPose& ResultPose,
-	/*out*/ FBlendedCurve& ResultCurve)
-{
-	UE::Anim::FStackAttributeContainer TempAttributes;
-	FAnimationPoseData AnimationPoseData = { ResultPose, ResultCurve, TempAttributes };
-
-	BlendPosesTogetherPerBone(SourcePoses, SourceCurves, {}, InterpolationIndexProvider, BlendSampleDataCache, AnimationPoseData);	
-}
-
 namespace PerBoneScratch
 {
 	static thread_local TArray<int32> PerBoneIndices;
 	static thread_local TArray<float> SourceWeights;
 }
 
-void FAnimationRuntime::BlendPosesTogetherPerBone(TArrayView<const FCompactPose> SourcePoses, TArrayView<const FBlendedCurve> SourceCurves, TArrayView<const UE::Anim::FStackAttributeContainer> SourceAttributes, const IInterpolationIndexProvider* InterpolationIndexProvider, TArrayView<const FBlendSampleData> BlendSampleDataCache, /*out*/ FAnimationPoseData& OutAnimationPoseData)
+void FAnimationRuntime::BlendPosesTogetherPerBone(TConstArrayView<FCompactPose> SourcePoses, TConstArrayView<FBlendedCurve> SourceCurves, TConstArrayView<const UE::Anim::FStackAttributeContainer*> SourceAttributes, const IInterpolationIndexProvider* InterpolationIndexProvider, TConstArrayView<FBlendSampleData> BlendSampleDataCache, /*out*/ FAnimationPoseData& OutAnimationPoseData)
 {
 	check(SourcePoses.Num() > 0);
 
@@ -723,21 +659,23 @@ void FAnimationRuntime::BlendPosesTogetherPerBone(TArrayView<const FCompactPose>
 }
 
 void FAnimationRuntime::BlendPosesTogetherPerBone(
-	const TArrayView<const FCompactPose> SourcePoses,
-	const TArrayView<const FBlendedCurve> SourceCurves,
+	TConstArrayView<FCompactPose> SourcePoses,
+	TConstArrayView<FBlendedCurve> SourceCurves,
+	TConstArrayView<UE::Anim::FStackAttributeContainer> SourceAttributes,
 	const IInterpolationIndexProvider* InterpolationIndexProvider,
-	const TArrayView<const FBlendSampleData> BlendSampleDataCache,
-	const TArrayView<const int32> BlendSampleDataCacheIndices,
-	/*out*/ FCompactPose& ResultPose,
-	/*out*/ FBlendedCurve& ResultCurve)
+	TConstArrayView<FBlendSampleData> BlendSampleDataCache,
+	FAnimationPoseData& OutAnimationPoseData)
 {
-	UE::Anim::FStackAttributeContainer TempAttributes;
-	FAnimationPoseData AnimationPoseData = { ResultPose, ResultCurve, TempAttributes };
+	TArray<const UE::Anim::FStackAttributeContainer*, TInlineAllocator<8>> AttributePtrs;
+	for (const UE::Anim::FStackAttributeContainer& Container : SourceAttributes)
+	{
+		AttributePtrs.Add(&Container);
+	}
 
-	BlendPosesTogetherPerBone(SourcePoses, SourceCurves, {}, InterpolationIndexProvider, BlendSampleDataCache, BlendSampleDataCacheIndices, AnimationPoseData);
+	BlendPosesTogetherPerBone(SourcePoses, SourceCurves, AttributePtrs, InterpolationIndexProvider, BlendSampleDataCache, OutAnimationPoseData);
 }
 
-void FAnimationRuntime::BlendPosesTogetherPerBone(TArrayView<const FCompactPose> SourcePoses, TArrayView<const FBlendedCurve> SourceCurves, TArrayView<const UE::Anim::FStackAttributeContainer> SourceAttributes, const IInterpolationIndexProvider* InterpolationIndexProvider, TArrayView<const FBlendSampleData> BlendSampleDataCache, TArrayView<const int32> BlendSampleDataCacheIndices, /*out*/ FAnimationPoseData& OutAnimationPoseData)
+void FAnimationRuntime::BlendPosesTogetherPerBone(TConstArrayView<FCompactPose> SourcePoses, TConstArrayView<FBlendedCurve> SourceCurves, TConstArrayView<const UE::Anim::FStackAttributeContainer*> SourceAttributes, const IInterpolationIndexProvider* InterpolationIndexProvider, TConstArrayView<FBlendSampleData> BlendSampleDataCache, TConstArrayView<int32> BlendSampleDataCacheIndices, /*out*/ FAnimationPoseData& OutAnimationPoseData)
 {
 	check(SourcePoses.Num() > 0);
 
@@ -784,7 +722,29 @@ void FAnimationRuntime::BlendPosesTogetherPerBone(TArrayView<const FCompactPose>
 	}
 }
 
-void FAnimationRuntime::BlendPosesTogetherPerBoneRemapped(TArrayView<const FCompactPose> SourcePoses, TArrayView<const FBlendedCurve> SourceCurves, TArrayView<const UE::Anim::FStackAttributeContainer> SourceAttributes, const IInterpolationIndexProvider* InterpolationIndexProvider, TArrayView<const FBlendSampleData> BlendSampleDataCache, TArrayView<const int32> BlendSampleDataCacheIndices, const FSkeletonRemapping& SkeletonRemapping, /*out*/ FAnimationPoseData& OutAnimationPoseData)
+void FAnimationRuntime::BlendPosesTogetherPerBone(TConstArrayView<FCompactPose> SourcePoses, TConstArrayView<FBlendedCurve> SourceCurves, TConstArrayView<UE::Anim::FStackAttributeContainer> SourceAttributes, const IInterpolationIndexProvider* InterpolationIndexProvider, TConstArrayView<FBlendSampleData> BlendSampleDataCache, TConstArrayView<int32> BlendSampleDataCacheIndices, FAnimationPoseData& OutAnimationPoseData)
+{
+	TArray<const UE::Anim::FStackAttributeContainer*, TInlineAllocator<8>> AttributePtrs;
+	for (const UE::Anim::FStackAttributeContainer& Container : SourceAttributes)
+	{
+		AttributePtrs.Add(&Container);
+	}
+
+	BlendPosesTogetherPerBone(SourcePoses, SourceCurves, AttributePtrs, InterpolationIndexProvider, BlendSampleDataCache, BlendSampleDataCacheIndices, OutAnimationPoseData);
+}
+
+void FAnimationRuntime::BlendPosesTogetherPerBoneRemapped(TConstArrayView<FCompactPose> SourcePoses, TConstArrayView<FBlendedCurve> SourceCurves, TConstArrayView<UE::Anim::FStackAttributeContainer> SourceAttributes, const IInterpolationIndexProvider* InterpolationIndexProvider, TConstArrayView<FBlendSampleData> BlendSampleDataCache, TConstArrayView<int32> BlendSampleDataCacheIndices, const FSkeletonRemapping& SkeletonRemapping, FAnimationPoseData& OutAnimationPoseData)
+{
+	TArray<const UE::Anim::FStackAttributeContainer*, TInlineAllocator<8>> AttributePtrs;
+	for (const UE::Anim::FStackAttributeContainer& Container : SourceAttributes)
+	{
+		AttributePtrs.Add(&Container);
+	}
+
+	BlendPosesTogetherPerBoneRemapped(SourcePoses, SourceCurves, AttributePtrs, InterpolationIndexProvider, BlendSampleDataCache, BlendSampleDataCacheIndices, SkeletonRemapping, OutAnimationPoseData);
+}
+
+void FAnimationRuntime::BlendPosesTogetherPerBoneRemapped(TConstArrayView<FCompactPose> SourcePoses, TConstArrayView<FBlendedCurve> SourceCurves, TConstArrayView<const UE::Anim::FStackAttributeContainer*> SourceAttributes, const IInterpolationIndexProvider* InterpolationIndexProvider, TConstArrayView<FBlendSampleData> BlendSampleDataCache, TConstArrayView<int32> BlendSampleDataCacheIndices, const FSkeletonRemapping& SkeletonRemapping, /*out*/ FAnimationPoseData& OutAnimationPoseData)
 {
 	check(SourcePoses.Num() > 0);
 	check(SkeletonRemapping.IsValid());	// If this fails, you most likely want to use BlendPosesTogetherPerBone instead.
@@ -832,28 +792,12 @@ void FAnimationRuntime::BlendPosesTogetherPerBoneRemapped(TArrayView<const FComp
 	}
 }
 
-
-void FAnimationRuntime::BlendPosesTogetherPerBoneInMeshSpace(
-	const TArrayView<FCompactPose>           SourcePoses,
-	const TArrayView<const FBlendedCurve>    SourceCurves,
-	const UBlendSpace*                       BlendSpace,
-	const TArrayView<const FBlendSampleData> BlendSampleDataCache,
-	/*out*/ FCompactPose&                    ResultPose,
-	/*out*/ FBlendedCurve&                   ResultCurve)
-{
-	UE::Anim::FStackAttributeContainer TempAttributes;
-	FAnimationPoseData AnimationPoseData = { ResultPose, ResultCurve, TempAttributes };
-
-	BlendPosesTogetherPerBoneInMeshSpace(
-		SourcePoses, SourceCurves, {}, BlendSpace, BlendSampleDataCache, AnimationPoseData);
-}
-
 void FAnimationRuntime::BlendPosesTogetherPerBoneInMeshSpace(
 	TArrayView<FCompactPose>                             SourcePoses, 
-	TArrayView<const FBlendedCurve>                      SourceCurves, 
-	TArrayView<const UE::Anim::FStackAttributeContainer> SourceAttributes, 
+	TConstArrayView<FBlendedCurve>                      SourceCurves, 
+	TConstArrayView<const UE::Anim::FStackAttributeContainer*> SourceAttributes, 
 	const UBlendSpace*                                   BlendSpace, 
-	TArrayView<const FBlendSampleData>                   BlendSampleDataCache, 
+	TConstArrayView<FBlendSampleData>                   BlendSampleDataCache, 
 	/*out*/ FAnimationPoseData&                          OutAnimationPoseData)
 {
 	FCompactPose& OutPose = OutAnimationPoseData.GetPose();
@@ -890,6 +834,19 @@ void FAnimationRuntime::BlendPosesTogetherPerBoneInMeshSpace(
 			OutPose[BoneIndex].NormalizeRotation();
 		}
 	}
+}
+
+void FAnimationRuntime::BlendPosesTogetherPerBoneInMeshSpace(TArrayView<FCompactPose> SourcePoses, TConstArrayView<FBlendedCurve> SourceCurves,
+	TConstArrayView<UE::Anim::FStackAttributeContainer> SourceAttributes, const UBlendSpace* BlendSpace,
+	TConstArrayView<FBlendSampleData> BlendSampleDataCache, FAnimationPoseData& OutAnimationPoseData)
+{
+	TArray<const UE::Anim::FStackAttributeContainer*, TInlineAllocator<8>> AttributePtrs;
+	for (const UE::Anim::FStackAttributeContainer& Container : SourceAttributes)
+	{
+		AttributePtrs.Add(&Container);
+	}
+
+	BlendPosesTogetherPerBoneInMeshSpace(SourcePoses, SourceCurves, AttributePtrs, BlendSpace, BlendSampleDataCache, OutAnimationPoseData);
 }
 
 void FAnimationRuntime::LerpPoses(FCompactPose& PoseA, const FCompactPose& PoseB, FBlendedCurve& CurveA, const FBlendedCurve& CurveB, float Alpha)
@@ -1209,37 +1166,9 @@ void FAnimationRuntime::ConvertMeshRotationPoseToLocalSpace(FCompactPose& Pose)
 	}
 }
 
-void FAnimationRuntime::AccumulateAdditivePose(FCompactPose& BasePose, const FCompactPose& AdditivePose, FBlendedCurve& BaseCurve, const FBlendedCurve& AdditiveCurve, float Weight, enum EAdditiveAnimationType AdditiveType)
-{
-	UE::Anim::FStackAttributeContainer TempAttributes;
-	FAnimationPoseData BaseAnimationPoseData = { BasePose, BaseCurve, TempAttributes };
-	const FAnimationPoseData AdditiveAnimationPoseData(const_cast<FCompactPose&>(AdditivePose), const_cast<FBlendedCurve&>(AdditiveCurve), TempAttributes);
-
-	AccumulateAdditivePose(BaseAnimationPoseData, AdditiveAnimationPoseData, Weight, AdditiveType);
-}
-
-
-void FAnimationRuntime::AccumulateLocalSpaceAdditivePose(FCompactPose& BasePose, const FCompactPose& AdditivePose, FBlendedCurve& BaseCurve, const FBlendedCurve& AdditiveCurve, float Weight)
-{
-	UE::Anim::FStackAttributeContainer TempAttributes;
-	FAnimationPoseData BaseAnimationPoseData = { BasePose, BaseCurve, TempAttributes };
-	const FAnimationPoseData AdditiveAnimationPoseData(const_cast<FCompactPose&>(AdditivePose), const_cast<FBlendedCurve&>(AdditiveCurve), TempAttributes);
-
-	AccumulateAdditivePose(BaseAnimationPoseData, AdditiveAnimationPoseData, Weight, EAdditiveAnimationType::AAT_LocalSpaceBase);
-}
-
 void FAnimationRuntime::AccumulateLocalSpaceAdditivePose(FAnimationPoseData& BaseAnimationPoseData, const FAnimationPoseData& AdditiveAnimationPoseData, float Weight)
 {
 	AccumulateAdditivePose(BaseAnimationPoseData, AdditiveAnimationPoseData, Weight, EAdditiveAnimationType::AAT_LocalSpaceBase);
-}
-
-void FAnimationRuntime::AccumulateMeshSpaceRotationAdditiveToLocalPose(FCompactPose& BasePose, const FCompactPose& MeshSpaceRotationAdditive, FBlendedCurve& BaseCurve, const FBlendedCurve& AdditiveCurve, float Weight)
-{
-	UE::Anim::FStackAttributeContainer TempAttributes;
-	FAnimationPoseData BaseAnimationPoseData = { BasePose, BaseCurve, TempAttributes };
-	const FAnimationPoseData AdditiveAnimationPoseData(const_cast<FCompactPose&>(MeshSpaceRotationAdditive), const_cast<FBlendedCurve&>(AdditiveCurve), TempAttributes);
-
-	AccumulateAdditivePose(BaseAnimationPoseData, AdditiveAnimationPoseData, Weight, EAdditiveAnimationType::AAT_RotationOffsetMeshSpace);
 }
 
 void FAnimationRuntime::AccumulateMeshSpaceRotationAdditiveToLocalPose(FAnimationPoseData& BaseAnimationPoseData, const FAnimationPoseData& MeshSpaceRotationAdditiveAnimationPoseData, float Weight)
@@ -1867,12 +1796,26 @@ extern "C" const uint8* GetTransformFromArray(const uint8 *BlendPoseBase, const 
 	return reinterpret_cast<const uint8*>(BlendPose);
 }
 
+void FAnimationRuntime::BlendPosesPerBoneFilter(FCompactPose& BasePose, const TConstArrayView<FCompactPose> BlendPoses, FBlendedCurve& BaseCurve,
+	const TConstArrayView<FBlendedCurve> BlendedCurves, UE::Anim::FStackAttributeContainer& BaseAttributes,
+	const TArrayView<UE::Anim::FStackAttributeContainer> BlendAttributes, FAnimationPoseData& OutAnimationPoseData,
+	const TArrayView<FPerBoneBlendWeight> BoneBlendWeights, EBlendPosesPerBoneFilterFlags BlendFlags, ECurveBlendOption::Type CurveBlendOption)
+{
+	TArray<const UE::Anim::FStackAttributeContainer*, TInlineAllocator<8>> AttributePtrs;
+	for (const UE::Anim::FStackAttributeContainer& Container : BlendAttributes)
+	{
+		AttributePtrs.Add(&Container);
+	}
+
+	BlendPosesPerBoneFilter(BasePose, BlendPoses, BaseCurve, BlendedCurves, BaseAttributes, AttributePtrs, OutAnimationPoseData, BoneBlendWeights, BlendFlags, CurveBlendOption);
+}
+
 void FAnimationRuntime::BlendPosesPerBoneFilter(FCompactPose& BasePose,
 		const TConstArrayView<FCompactPose> BlendPoses,
 		FBlendedCurve& BaseCurve,
 		const TConstArrayView<FBlendedCurve> BlendedCurves,
 		UE::Anim::FStackAttributeContainer& BaseAttributes,
-		const TArrayView<UE::Anim::FStackAttributeContainer> BlendAttributes,
+		const TConstArrayView<const UE::Anim::FStackAttributeContainer*> BlendAttributes,
 		FAnimationPoseData& OutAnimationPoseData,
 		const TArrayView<FPerBoneBlendWeight> BoneBlendWeights,
 		EBlendPosesPerBoneFilterFlags BlendFlags,
