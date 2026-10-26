@@ -20,6 +20,8 @@ public class UAFAnimNodeTests : TestModuleRules
 				"Core",
 				"CoreUObject",
 				"Engine",
+				"HierarchyTableAnimationRuntime",
+				"HierarchyTableRuntime",
 				"RigVM",
 				"UAF",
 				"UAFAnimGraph",

@@ -16,6 +16,8 @@ namespace UE::UAF
 	class FBlendMaskEditorToolkit_Skeleton;
 }
 
+namespace UE::UAF::Tests { struct FUAFSkeletonBlendMaskTests; }
+
 UCLASS(MinimalAPI, EditInlineNew, BlueprintType)
 class UUAFSkeletonBlendMask : public UUAFBlendMask
 {
@@ -72,6 +74,7 @@ private:
 
 	friend class UUAFBlendMaskFactory;
 	friend class UE::UAF::FBlendMaskEditorToolkit_Skeleton;
+	friend struct UE::UAF::Tests::FUAFSkeletonBlendMaskTests;
 };
 
 #undef UE_API

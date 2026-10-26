@@ -20,6 +20,8 @@ namespace UE::UAF
 	inline const FString AssetRegistryTag_BlendProfileType_WeightProfile = TEXT("Weight");
 }
 
+namespace UE::UAF::Tests { struct FUAFBlendProfileTests; }
+
 UENUM()
 enum class EUAFBlendProfileType
 {
@@ -102,6 +104,7 @@ private:
 
 	friend class UUAFBlendProfileFactory;
 	friend class UE::UAF::FBlendProfileEditorToolkit;
+	friend struct UE::UAF::Tests::FUAFBlendProfileTests;
 };
 
 inline TOptional<float> UUAFBlendProfile::GetMaxValue() const
