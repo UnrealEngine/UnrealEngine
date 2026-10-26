@@ -10,6 +10,11 @@ MASSENGINE_API DECLARE_LOG_CATEGORY_EXTERN(LogMassEngine, Warning, All);
 namespace UE::Mass::Signals
 {
 	const FName TransformChanged = FName(TEXT("TransformChanged"));
+	/**
+	 * The render-only pose (FMassRenderTransformOverrideFragment) changed while the simulated transform did not.
+	 * Only render states consume it, so navigation and audio never re-read an unchanged simulated pose.
+	 */
+	const FName RenderTransformChanged = FName(TEXT("RenderTransformChanged"));
 	const FName MeshChanged = FName(TEXT("MeshChanged"));
 	const FName MeshVisualPropertyChanged = FName(TEXT("MeshVisualPropertyChanged"));
 	const FName CollisionSettingsChanged = FName(TEXT("CollisionSettingsChanged"));

@@ -194,53 +194,13 @@ IInterface_AsyncCompilation* FMeshEntityComponentImpl::GetAsyncCompilationInterf
 
 FMatrix FMeshEntityComponentImpl::GetRenderMatrix() const
 {
-	return GetRenderTransform().ToMatrixWithScale();
+	return GetMeshComponentChecked()->GetRenderTransform().ToMatrixWithScale();
 }
 
-FTransform FMeshEntityComponentImpl::GetRenderTransform() const
+void FMeshEntityComponentImpl::OnRenderTransformOverrideChanged()
 {
-	/** The override if set, else GetTransform(); the render offset, if any, composes over either as a world translation and a rotation about the pose. */
-	FTransform Transform = RenderTransformOverride.Get(GetTransform());
-	if (RenderOffset.IsSet())
-	{
-		Transform.SetLocation(Transform.GetLocation() + RenderOffset->Key);
-		Transform.SetRotation((RenderOffset->Value * Transform.GetRotation()).GetNormalized());
-	}
-	return Transform;
-}
-
-void FMeshEntityComponentImpl::SetRenderTransformOverride(const FTransform& InWorld)
-{
-	RenderTransformOverride = InWorld;
 	bRenderTransformDirty = true;
 	SignalRenderProxyUpdate();
-}
-
-void FMeshEntityComponentImpl::ClearRenderTransformOverride()
-{
-	if (RenderTransformOverride.IsSet())
-	{
-		RenderTransformOverride.Reset();
-		bRenderTransformDirty = true;
-		SignalRenderProxyUpdate();
-	}
-}
-
-void FMeshEntityComponentImpl::SetRenderOffset(const FVector& InTranslation, const FQuat& InRotation)
-{
-	RenderOffset = TPair<FVector, FQuat>(InTranslation, InRotation);
-	bRenderTransformDirty = true;
-	SignalRenderProxyUpdate();
-}
-
-void FMeshEntityComponentImpl::ClearRenderOffset()
-{
-	if (RenderOffset.IsSet())
-	{
-		RenderOffset.Reset();
-		bRenderTransformDirty = true;
-		SignalRenderProxyUpdate();
-	}
 }
 
 void FMeshEntityComponentImpl::FlushCustomPrimitiveDataToScene()
@@ -301,7 +261,7 @@ void FMeshEntityComponentImpl::UpdateRenderProxy(float DeltaTime)
 		// Piecewise renderstate updates
 		if (bRenderTransformDirty)
 		{
-			const FTransform Transform = GetRenderTransform();
+			const FTransform Transform = GetMeshComponentChecked()->GetRenderTransform();
 			PrimitiveSceneDesc.Bounds = ComputeBounds(Transform);
 			PrimitiveSceneDesc.LocalBounds = ComputeLocalBounds();
 			PrimitiveSceneDesc.RenderMatrix = Transform.ToMatrixWithScale();
@@ -448,8 +408,8 @@ void FMeshEntityComponentImpl::BuildSceneDesc()
 	PrimitiveSceneDesc.PrimitiveSceneData = &PrimitiveSceneData;
 	PrimitiveSceneDesc.SceneProxy = nullptr;
 	PrimitiveSceneDesc.PrimitiveUObject = GetMeshComponent();
-	/** The render transform, so a rebuilt proxy carries the override and the render offset like a piecewise update does. */
-	const FTransform Transform = GetRenderTransform();
+	// The render transform, so a rebuilt proxy keeps the render override and offset like a piecewise transform update does.
+	const FTransform Transform = GetMeshComponentChecked()->GetRenderTransform();
 	PrimitiveSceneDesc.RenderMatrix = Transform.ToMatrixWithScale();
 	PrimitiveSceneDesc.AttachmentRootPosition = Transform.GetTranslation();
 	PrimitiveSceneDesc.Bounds = ComputeBounds(Transform);

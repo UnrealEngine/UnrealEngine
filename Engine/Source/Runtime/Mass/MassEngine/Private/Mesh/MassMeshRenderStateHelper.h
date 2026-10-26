@@ -21,6 +21,9 @@ public:
 	FMassMeshRenderStateHelper(FMassEntityHandle InEntityHandle, TNotNull<FMassEntityManager*> InEntityManager, const FMassRenderPrimitiveFragment& RenderPrimitiveFragment, const FMassOverrideMaterialsFragment* OverrideMaterialsFragment);
 	virtual ~FMassMeshRenderStateHelper() override = default;
 
+	/** The render-only pose when the entity carries one (FMassRenderTransformOverrideFragment), else the simulated transform. */
+	virtual FTransform GetTransform() const override;
+
 	FMaterialRelevance GetMaterialRelevance(EShaderPlatform InShaderPlatform) const;
 
 	void GetMaterialSlotsOverlayMaterial(TArray<TObjectPtr<UMaterialInterface>>& OutMaterialSlotOverlayMaterials) const;

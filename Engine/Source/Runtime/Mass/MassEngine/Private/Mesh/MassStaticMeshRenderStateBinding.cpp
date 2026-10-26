@@ -10,6 +10,7 @@
 #include "Mesh/MassEngineMeshFragments.h"
 #include "Mesh/MassEngineMeshUtils.h"
 #include "Mesh/MassRenderStateHelper.h"
+#include "Mesh/MassRenderTransformFragments.h"
 #include "Mesh/MassStaticMeshRenderStateHelper.h"
 #include "StaticMeshSceneProxyDesc.h"
 
@@ -31,6 +32,7 @@ namespace UE::MassEngine::RenderState
 		{
 			ConfigureStaticMeshAuthoredRequirements(Query);
 			Query.AddRequirement<FMassCustomPrimitiveDataFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
+			Query.AddRequirement<FMassRenderTransformOverrideFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
 			Query.AddTagRequirement<FMassRenderISMCandidateTag>(EMassFragmentPresence::None);
 		}
 
@@ -44,13 +46,15 @@ namespace UE::MassEngine::RenderState
 #endif // WITH_EDITOR
 			const TConstArrayView<FTransformFragment> TransformFragments = Context.GetFragmentView<FTransformFragment>();
 			const TConstArrayView<FMassCustomPrimitiveDataFragment> CustomPrimitiveDataFragments = Context.GetFragmentView<FMassCustomPrimitiveDataFragment>();
+			const TConstArrayView<FMassRenderTransformOverrideFragment> RenderTransformOverrideFragments = Context.GetFragmentView<FMassRenderTransformOverrideFragment>();
 
 			for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 			{
 				FMassRenderPrimitiveFragment RenderPrimitiveFragment;
 				RenderPrimitiveFragment.bIsVisible = true;
 				RenderPrimitiveFragment.LocalBounds = StaticMeshFragment.Mesh.Get()->GetBounds();
-				RenderPrimitiveFragment.WorldBounds = RenderPrimitiveFragment.LocalBounds.TransformBy(TransformFragments[*EntityIt].GetTransform());
+				const FTransformFragment RenderTransformFragment(UE::MassEngine::Mesh::GetRenderTransform(TransformFragments, RenderTransformOverrideFragments, *EntityIt));
+				RenderPrimitiveFragment.WorldBounds = RenderPrimitiveFragment.LocalBounds.TransformBy(RenderTransformFragment.GetTransform());
 				if (!CustomPrimitiveDataFragments.IsEmpty())
 				{
 					RenderPrimitiveFragment.CustomPrimitiveData = CustomPrimitiveDataFragments[*EntityIt].Data;
@@ -59,7 +63,7 @@ namespace UE::MassEngine::RenderState
 				FMassRenderStaticMeshFragment RenderStaticMeshFragment;
 				checkf(RenderStaticMeshFragment.StaticMeshSceneProxyDesc, TEXT("Expecting a valid proxy descriptor here"));
 
-				UE::MassEngine::Mesh::InitializeStaticMeshSceneProxyDescFromFragment(StaticMeshFragment, MeshFragment, TransformFragments[*EntityIt]
+				UE::MassEngine::Mesh::InitializeStaticMeshSceneProxyDescFromFragment(StaticMeshFragment, MeshFragment, RenderTransformFragment
 					, *RenderStaticMeshFragment.StaticMeshSceneProxyDesc);
 #if WITH_EDITOR
 				if (EditorFragment)

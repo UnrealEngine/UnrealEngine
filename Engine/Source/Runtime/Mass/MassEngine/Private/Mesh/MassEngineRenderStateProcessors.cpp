@@ -15,6 +15,7 @@
 #include "MassUpdateRenderStateContext.h"
 #include "Mesh/MassEngineMeshUtils.h"
 #include "Mesh/MassRenderStateHelper.h"
+#include "Mesh/MassRenderTransformFragments.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/Optional.h"
 #include "RenderDeferredCleanup.h"
@@ -334,6 +335,8 @@ void UMassCreateRenderStateProcessor::ConfigureQueries(const TSharedRef<FMassEnt
 		// Every kind's helper reads the entity transform, and the primitive helper's GetTransform asserts on it.
 		// Requiring it here keeps an entity whose transform was stripped ahead of its deferred render-fragment removal out of the pass.
 		Query.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
+		// The mesh helper's GetTransform draws the render-only pose when the entity carries one.
+		Query.AddRequirement<FMassRenderTransformOverrideFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
 		Query.AddTagRequirement(Bindings[BindingIndex].SceneProxyCreatedTagType, EMassFragmentPresence::None);
 	}
 }
@@ -417,6 +420,7 @@ void UMassRenderStateDirtyUpdateProcessor::ConfigureQueries(const TSharedRef<FMa
 		// As in the create pass: the helpers read the transform with checked accessors,
 		// and the light and sprite kinds keep their render state past a transform removal until their own fragments go.
 		Query.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
+		Query.AddRequirement<FMassRenderTransformOverrideFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
 	}
 }
 

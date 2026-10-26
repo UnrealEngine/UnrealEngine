@@ -17,6 +17,7 @@
 #include "ExecutionEngine.h"
 #include "ExecutionManager.h"
 #include "Materials/MaterialInterface.h"
+#include "Mesh/MassRenderTransformFragments.h"
 #include "MeshEntityComponentBaseImpl.h"
 #include "MeshEntityComponentImpl.h"
 #include "MeshPart.h"
@@ -679,7 +680,8 @@ namespace verse {
 	void mesh_component::GetBoundedGlobalBox(FBoundedBox& OutBoundedBox) const
 	{
 		/** The simulated pose, not the drawn one: a render-only offset or override must not reach gameplay or <predicts> code; without one the cached bounds already are the simulated pose. */
-		if (const FMeshEntityComponentImpl* RenderImpl = GetImplementationAs<FMeshEntityComponentImpl>(); RenderImpl != nullptr && RenderImpl->HasRenderPoseOverride() && Impl->IsAddedToWorld())
+		const FMeshEntityComponentImpl* RenderImpl = GetImplementationAs<FMeshEntityComponentImpl>();
+		if (RenderImpl != nullptr && HasRenderPoseOverride() && Impl->IsAddedToWorld())
 		{
 			OutBoundedBox = FBoundedBox::FromFBox(RenderImpl->ComputeBounds(GetTransform()).GetBox());
 			return;
@@ -1153,6 +1155,62 @@ namespace verse {
 		{
 			Impl->FlushCustomPrimitiveDataToScene();
 		}
+	}
+
+	void mesh_component::SetRenderTransformOverride(const FTransform& InWorldTransform)
+	{
+		RenderTransformOverride = InWorldTransform;
+		if (Impl)
+		{
+			Impl->OnRenderTransformOverrideChanged();
+		}
+	}
+
+	void mesh_component::ClearRenderTransformOverride()
+	{
+		if (!RenderTransformOverride.IsSet())
+		{
+			return;
+		}
+
+		RenderTransformOverride.Reset();
+		if (Impl)
+		{
+			Impl->OnRenderTransformOverrideChanged();
+		}
+	}
+
+	void mesh_component::SetRenderOffset(const FVector& InTranslation, const FQuat& InRotation)
+	{
+		RenderOffset = TPair<FVector, FQuat>(InTranslation, InRotation);
+		if (Impl)
+		{
+			Impl->OnRenderTransformOverrideChanged();
+		}
+	}
+
+	void mesh_component::ClearRenderOffset()
+	{
+		if (!RenderOffset.IsSet())
+		{
+			return;
+		}
+
+		RenderOffset.Reset();
+		if (Impl)
+		{
+			Impl->OnRenderTransformOverrideChanged();
+		}
+	}
+
+	FTransform mesh_component::GetRenderTransform() const
+	{
+		FTransform Transform = RenderTransformOverride.IsSet() ? RenderTransformOverride.GetValue() : GetTransform();
+		if (RenderOffset.IsSet())
+		{
+			UE::MassEngine::Mesh::ApplyRenderOffset(Transform, RenderOffset->Key, RenderOffset->Value);
+		}
+		return Transform;
 	}
 
 	void mesh_component::OnEnableChanged()

@@ -11,6 +11,7 @@
 #include "Materials/Material.h"
 #include "MeshEntityComponent.h"
 #include "Mesh/MassEngineMeshFragments.h"
+#include "Mesh/MassRenderTransformFragments.h"
 #include "ProfilingDebugging/ResourceSize.h"
 #include "SceneGraphMassCVarNames.h"
 #include "SceneGraphMassEditorPresentation.h"
@@ -88,16 +89,24 @@ void FMeshEntityComponentImpl_Mass::InitializeMass(TNotNull<verse::entity*> Enti
 void FMeshEntityComponentImpl_Mass::AddToWorld()
 {
 	verse::mesh_component* Component = GetMeshComponentChecked();
+	verse::entity* Entity = Component->GetEntity();
+	if (!Entity)
+	{
+		return;
+	}
 
 	// The custom primitive data usage signal is a non-empty component store;
 	// CPD-driving siblings reserve their slots during entity initialization,
 	// so the decision runs here, after every sibling initialized, and still inside the deferred Mass creation window.
 	if (UE::SceneGraphMass::IsEligibleForISMBatching(*Component, HasMeshDrawCommandStatsCategory()))
 	{
-		if (verse::entity* Entity = Component->GetEntity())
-		{
-			UE::SceneGraphAPI::Mass::AddTag<FMassRenderISMCandidateTag>(Entity);
-		}
+		UE::SceneGraphAPI::Mass::AddTag<FMassRenderISMCandidateTag>(Entity);
+	}
+
+	// RemoveFromWorld strips the render-only pose with the other presentation fragments, and the render state built next reads it.
+	if (Component->HasRenderPoseOverride())
+	{
+		PublishRenderTransformOverride(Entity);
 	}
 }
 
@@ -110,6 +119,7 @@ void FMeshEntityComponentImpl_Mass::RemoveFromWorld()
 		, FMassVisualizationMeshFragment::StaticStruct()
 		, FMassOverrideMaterialsFragment::StaticStruct()
 		, FMassCustomPrimitiveDataFragment::StaticStruct()
+		, FMassRenderTransformOverrideFragment::StaticStruct()
 #if WITH_EDITOR
 		// Not the typed element fragment: it is the entity's, and a light on the same entity carries its hit proxy through it too.
 		, FMassEditorVisualizationFragment::StaticStruct()
@@ -331,6 +341,44 @@ void FMeshEntityComponentImpl_Mass::FlushCustomPrimitiveDataToScene()
 	Fragment.Data = GetMeshComponentChecked()->GetCustomPrimitiveData();
 	UE::SceneGraphAPI::Mass::AddFragmentInstance(Entity, FConstStructView::Make(Fragment));
 	UE::SceneGraphAPI::Mass::Signal(Entity, UE::Mass::Signals::MeshVisualPropertyChanged);
+}
+
+void FMeshEntityComponentImpl_Mass::OnRenderTransformOverrideChanged()
+{
+	// Outside the world AddToWorld publishes the render pose, so only a presented mesh needs the fragment and the redraw now.
+	verse::entity* Entity = GetMeshComponentChecked()->GetEntity();
+	if (!Entity || !IsAddedToWorld())
+	{
+		return;
+	}
+
+	PublishRenderTransformOverride(Entity);
+	UE::SceneGraphAPI::Mass::Signal(Entity, UE::Mass::Signals::RenderTransformChanged);
+}
+
+void FMeshEntityComponentImpl_Mass::PublishRenderTransformOverride(const TNotNull<verse::entity*> Entity) const
+{
+	const verse::mesh_component* Component = GetMeshComponentChecked();
+	if (Component->HasRenderPoseOverride())
+	{
+		FMassRenderTransformOverrideFragment Fragment;
+		if (const TOptional<FTransform>& RenderTransformOverride = Component->GetRenderTransformOverride(); RenderTransformOverride.IsSet())
+		{
+			Fragment.Transform = RenderTransformOverride.GetValue();
+			Fragment.bOverrideTransform = true;
+		}
+		if (const TOptional<TPair<FVector, FQuat>>& RenderOffset = Component->GetRenderOffset(); RenderOffset.IsSet())
+		{
+			Fragment.OffsetTranslation = RenderOffset->Key;
+			Fragment.OffsetRotation = RenderOffset->Value;
+			Fragment.bApplyOffset = true;
+		}
+		UE::SceneGraphAPI::Mass::AddFragmentInstance(Entity, FConstStructView::Make(Fragment));
+	}
+	else
+	{
+		UE::SceneGraphAPI::Mass::RemoveElements<FMassRenderTransformOverrideFragment>(Entity);
+	}
 }
 
 #if WITH_EDITOR

@@ -323,6 +323,34 @@ namespace verse {
 			return CustomPrimitiveData;
 		}
 
+		// Render-only world transform the mesh is drawn with, for client-side smoothing and presentation.
+		// GetTransform(), bounds, physics and gameplay keep the simulated pose.
+		// The override lives on the component, so it survives an implementation swap.
+		UE_API void SetRenderTransformOverride(const FTransform& InWorldTransform);
+		UE_API void ClearRenderTransformOverride();
+		const TOptional<FTransform>& GetRenderTransformOverride() const
+		{
+			return RenderTransformOverride;
+		}
+
+		// Render-only offset composed over the override or the simulated pose: a world translation, and a rotation about the drawn pose.
+		// For smoothing a simulation correction out of view; GetTransform(), bounds, physics and gameplay keep the simulated pose.
+		UE_API void SetRenderOffset(const FVector& InTranslation, const FQuat& InRotation);
+		UE_API void ClearRenderOffset();
+		const TOptional<TPair<FVector, FQuat>>& GetRenderOffset() const
+		{
+			return RenderOffset;
+		}
+
+		// True while the drawn pose differs from GetTransform(), through an override or an offset.
+		bool HasRenderPoseOverride() const
+		{
+			return RenderTransformOverride.IsSet() || RenderOffset.IsSet();
+		}
+
+		// The transform the mesh is drawn with: the render override when set, GetTransform() otherwise, with the render offset composed over either.
+		UE_API FTransform GetRenderTransform() const;
+
 	protected:
 		mutable FMeshEntityComponentEvent OnMaterialsChangedEvent;
 		mutable FMeshEntityComponentEvent OnEnabledChangedEvent;
@@ -337,6 +365,12 @@ namespace verse {
 		FName ImplFactoryKey;
 
 		FCustomPrimitiveData CustomPrimitiveData;
+
+		// Client-only, never replicated: see SetRenderTransformOverride.
+		TOptional<FTransform> RenderTransformOverride;
+
+		// Client-only, never replicated: see SetRenderOffset.
+		TOptional<TPair<FVector, FQuat>> RenderOffset;
 
 		/** Cache pointer of this entity transform component */
 		TWeakObjectPtr<transform_component> TransformComponent;

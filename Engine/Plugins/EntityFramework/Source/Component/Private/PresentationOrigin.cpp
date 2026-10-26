@@ -295,19 +295,19 @@ void presentation_origin::SetPropRenderTransformOverride(const FTransform* InTra
 		return;
 	}
 
-	FMeshEntityComponentImpl* PropImpl = MeshImplFromComponent(PropEntity->GetComponentByType<verse::mesh_component>());
-	if (!PropImpl)
+	verse::mesh_component* PropMesh = PropEntity->GetComponentByType<verse::mesh_component>();
+	if (!PropMesh)
 	{
 		return;
 	}
 
 	if (InTransform)
 	{
-		PropImpl->SetRenderTransformOverride(*InTransform);
+		PropMesh->SetRenderTransformOverride(*InTransform);
 	}
 	else
 	{
-		PropImpl->ClearRenderTransformOverride();
+		PropMesh->ClearRenderTransformOverride();
 	}
 }
 

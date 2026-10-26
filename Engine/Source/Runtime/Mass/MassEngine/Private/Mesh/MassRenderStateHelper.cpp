@@ -86,6 +86,7 @@ namespace UE::MassEngine::RenderState
 			static const FSignalChange Table[] =
 			{
 				{ UE::Mass::Signals::TransformChanged, EMassRenderStateChange::Transform },
+				{ UE::Mass::Signals::RenderTransformChanged, EMassRenderStateChange::Transform },
 				{ UE::Mass::Signals::MeshChanged, EMassRenderStateChange::Mesh },
 				{ UE::Mass::Signals::MeshVisualPropertyChanged, EMassRenderStateChange::MeshVisualProperty },
 #if WITH_EDITOR

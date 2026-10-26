@@ -83,6 +83,14 @@ struct FMeshEntityComponentBaseImpl
 	{
 	}
 
+	/**
+	 * The owning component's render-only override or offset changed (see mesh_component::GetRenderTransform).
+	 * The presentation must redraw at it while the simulated transform, physics and gameplay bounds stay untouched.
+	 */
+	virtual void OnRenderTransformOverrideChanged()
+	{
+	}
+
 	virtual void OnOwnerBeginDestroy() {}
 	virtual bool IsReadyForOwnerFinishDestroy() const { return true; }
 	virtual void OnOwnerFinishDestroy() {}

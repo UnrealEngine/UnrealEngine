@@ -32,6 +32,7 @@ struct FMeshEntityComponentImpl_Mass : public FMeshEntityComponentBaseImpl
 	virtual int32 GetMaterialSlotIndex(FName InMaterialSlotName) const override;
 	virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 	virtual void FlushCustomPrimitiveDataToScene() override;
+	virtual void OnRenderTransformOverrideChanged() override;
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 #if MESH_DRAW_COMMAND_STATS
 	/** Republishes the visualization fragment with the category, which rebuilds the proxy with it. */
@@ -71,6 +72,9 @@ private:
 
 	/** Whether a MeshDrawCommandStats category is set, which an ISM group cannot report per entity. */
 	bool HasMeshDrawCommandStatsCategory() const;
+
+	/** Stages the component's render override and offset as FMassRenderTransformOverrideFragment, or removes the fragment when neither is set. */
+	void PublishRenderTransformOverride(TNotNull<verse::entity*> Entity) const;
 
 	/** Graphics bounds of the static mesh asset transformed into the given space; a zero bound at the transform location when the asset is not a static mesh. */
 	FBoxSphereBounds ComputeBounds(const FTransform& LocalToWorld) const;

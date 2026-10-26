@@ -448,7 +448,6 @@ void FMassStaticMeshRenderStateHelper::RefreshFromFragments(const EMassRenderSta
 		return;
 	}
 	const FMassStaticMeshFragment& StaticMeshFragment = *StaticMeshFragmentPtr;
-	const FTransformFragment& TransformFragment = Manager.GetFragmentDataChecked<FTransformFragment>(EntityHandle);
 	FMassRenderPrimitiveFragment& RenderPrimitiveFragment = GetMutableRenderPrimitiveFragment();
 	FStaticMeshSceneProxyDesc& Desc = GetStaticMeshSceneProxyDesc();
 
@@ -457,13 +456,14 @@ void FMassStaticMeshRenderStateHelper::RefreshFromFragments(const EMassRenderSta
 	if (bTransformChanged || bMeshChanged)
 	{
 		RenderPrimitiveFragment.LocalBounds = StaticMeshFragment.Mesh.Get()->GetBounds();
-		RenderPrimitiveFragment.WorldBounds = RenderPrimitiveFragment.LocalBounds.TransformBy(TransformFragment.GetTransform());
+		RenderPrimitiveFragment.WorldBounds = RenderPrimitiveFragment.LocalBounds.TransformBy(GetTransform());
 	}
 
 	// Not for a move alone: the live proxy takes the transform in place, and every rebuild trigger refreshes the desc here anyway.
 	if (bMeshChanged || bVisualPropertyChanged)
 	{
-		UE::MassEngine::Mesh::InitializeStaticMeshSceneProxyDescFromFragment(StaticMeshFragment, *MeshFragmentPtr, TransformFragment, Desc);
+		const FTransformFragment RenderTransformFragment(GetTransform());
+		UE::MassEngine::Mesh::InitializeStaticMeshSceneProxyDescFromFragment(StaticMeshFragment, *MeshFragmentPtr, RenderTransformFragment, Desc);
 	}
 
 	// Refresh the copy the proxy reads at creation.

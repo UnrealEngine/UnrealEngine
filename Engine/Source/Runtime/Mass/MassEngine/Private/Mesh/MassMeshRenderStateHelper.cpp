@@ -2,13 +2,23 @@
 
 #include "Mesh/MassMeshRenderStateHelper.h"
 
+#include "Mass/EntityFragments.h"
 #include "Mass/EntityManager.h"
+#include "Mass/EntityView.h"
 #include "Mesh/MassEngineMeshFragments.h"
+#include "Mesh/MassRenderTransformFragments.h"
 #include "MeshComponentHelper.h"
 
 FMassMeshRenderStateHelper::FMassMeshRenderStateHelper(const FMassEntityHandle InEntityHandle, const TNotNull<FMassEntityManager*> InEntityManager, const FMassRenderPrimitiveFragment& RenderPrimitiveFragment, const FMassOverrideMaterialsFragment* OverrideMaterialsFragment)
 	: Super(InEntityHandle, InEntityManager, RenderPrimitiveFragment)
 {
+}
+
+FTransform FMassMeshRenderStateHelper::GetTransform() const
+{
+	// One archetype lookup for both fragments.
+	const FMassEntityView View(GetEntityManager(), EntityHandle);
+	return UE::MassEngine::Mesh::GetRenderTransform(View.GetFragmentData<FTransformFragment>(), View.GetFragmentDataPtr<FMassRenderTransformOverrideFragment>());
 }
 
 void FMassMeshRenderStateHelper::GetMaterialSlotsOverlayMaterial(TArray<TObjectPtr<UMaterialInterface>>& OutMaterialSlotOverlayMaterials) const

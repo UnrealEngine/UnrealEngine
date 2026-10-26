@@ -50,20 +50,10 @@ struct FMeshEntityComponentImpl : public FMeshEntityComponentBaseImpl, public IP
 	UE_API virtual FPrimitiveSceneProxyDesc& GetSceneProxyDesc();
 
 	UE_API virtual void FlushCustomPrimitiveDataToScene() override;
+	UE_API virtual void OnRenderTransformOverrideChanged() override;
 
-	/** Visual override of the render transform. Does not affect Verse transform GetTransform(). Composed only into the render matrix / scene proxy. */
-	UE_API void SetRenderTransformOverride(const FTransform& InWorld);
-	UE_API void ClearRenderTransformOverride();
-
-	/** Additive render-only offset over the live or overridden transform, a world translation and a rotation about the drawn pose, for smoothing a simulation correction out of view; does not affect GetTransform(). */
-	UE_API void SetRenderOffset(const FVector& InTranslation, const FQuat& InRotation);
-	UE_API void ClearRenderOffset();
-
-	/** True while the drawn pose differs from the transform, through an override or an offset. */
-	bool HasRenderPoseOverride() const
-	{
-		return RenderTransformOverride.IsSet() || RenderOffset.IsSet();
-	}
+	/** The matrix the proxy is drawn with: mesh_component::GetRenderTransform, public like UPrimitiveComponent::GetRenderMatrix. */
+	UE_API FMatrix GetRenderMatrix() const;
 	const FUpdateConnector& GetRenderProxyUpdateConnector() const { return RenderProxyUpdate; }
 
 	UE_API virtual void RegisterRenderProxyUpdate();
@@ -95,8 +85,6 @@ protected:
 	UE_API verse::entity* GetEntity() const;
 	UE_API UObject* GetUEAsset() const;
 	UE_API IInterface_AsyncCompilation* GetAsyncCompilationInterface() const;
-	UE_API FMatrix GetRenderMatrix() const;
-	UE_API FTransform GetRenderTransform() const;
 	UE_API bool GetVisibleInGame() const;
 	UE_API bool GetVisibleInEditor() const;
 	UE_API const FPrimitiveSceneProxyDesc& GetSceneProxyDesc() const;
@@ -165,12 +153,6 @@ protected:
 
 	friend class FComponentModule;
 	friend class verse::mesh_component;
-
-	// Client-only render override (see SetRenderTransformOverride). Unset -> render uses GetTransform().
-	TOptional<FTransform> RenderTransformOverride;
-
-	/** Client-only additive render offset (see SetRenderOffset); unset means none. */
-	TOptional<TPair<FVector, FQuat>> RenderOffset;
 
 	FUpdateConnector RenderProxyUpdate;
 	FUpdateConnector RenderProxyTransformUpdate;
