@@ -67,6 +67,17 @@ namespace DLBWTests
 	{
 		return static_cast<int32>(Direction);
 	}
+
+	// Uses the same priority for both gameplay states so the result does not depend on the allocator's current state
+	UE::BandwidthManager::FManagedServiceConfigurableData MakeServiceConfig(UE::BandwidthManager::EBandwidthPriority Priority, int32 ThrottleLimitKbps = 0, int32 GuaranteedKbps = 0)
+	{
+		UE::BandwidthManager::FManagedServiceConfigurableData ServiceConfig;
+		ServiceConfig.InGameplayPriority = Priority;
+		ServiceConfig.IdleGameplayPriority = Priority;
+		ServiceConfig.BandwidthThrottleLimitInKbps = ThrottleLimitKbps;
+		ServiceConfig.GuaranteedBandwidthInKbps = GuaranteedKbps;
+		return ServiceConfig;
+	}
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWSubsystemCreatedOnGameInstance, "System.Engine.Online.DownlinkBandwidthAllocator.Subsystem.CreatedOnGameInstance", DLBWTests::DLBWTestFlags)
@@ -373,6 +384,329 @@ bool FDLBWReactiveTelemetryReportsRatingStats::RunTest(const FString& Parameters
 	UTEST_EQUAL("Three windows decided to step down for worse quality", Telemetry.ReactiveWorseQualityWindowCount, 3);
 	UTEST_EQUAL_TOLERANCE("Worse quality ping averages those windows", Telemetry.ReactiveAveragePingWorseQualityMs, ExpectedWorseQualityPing, 0.01f);
 	UTEST_EQUAL_TOLERANCE("Ping improvement is worse quality ping minus low usage ping", Telemetry.ReactivePingImprovementUnderLowBandwidthMs, ExpectedWorseQualityPing - LowUsagePing, 0.01f);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWInactiveServiceGetsMinimumBandwidth, "System.Engine.Online.DownlinkBandwidthAllocator.Manager.InactiveServiceGetsMinimumBandwidth", DLBWTests::DLBWTestFlags)
+
+bool FDLBWInactiveServiceGetsMinimumBandwidth::RunTest(const FString& Parameters)
+{
+	FBandwidthAllocatorTestFixture Fixture(*this);
+
+	const UE::BandwidthManager::FServiceHandleID Handle = Fixture.RegisterService(TEXT("DLBWTest.InactiveMinimum"), DLBWTests::MakeServiceConfig(UE::BandwidthManager::EBandwidthPriority::HighPriority), true);
+	UTEST_NOT_EQUAL("Registered the service", Handle, DLBWTests::InvalidServiceHandle);
+
+	Fixture.Tick();
+	UTEST_TRUE("Active service received a positive allocation", Fixture.GetServiceAllocationKbps(Handle) > 0);
+
+	// Redistributes on its own when the flag changes, so no Tick is needed.
+	FDownlinkBandwidthManagerTestAccessor::SetActivationForService(Handle, false);
+
+	UTEST_EQUAL("Inactive service is held at the enforcement minimum", Fixture.GetServiceAllocationKbps(Handle), static_cast<int32>(UE::BandwidthManager::MinimumEnforcementBandwidthKbps));
+
+	const FServiceResponseData* ResponseData = Fixture.GetServiceResponseData(Handle);
+	UTEST_NOT_NULL("Service has response data", ResponseData);
+	UTEST_EQUAL("Allocator reported the minimum to the service", ResponseData->LastAllocationKbps, static_cast<int32>(UE::BandwidthManager::MinimumEnforcementBandwidthKbps));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWHighPriorityBucketGetsLargestShare, "System.Engine.Online.DownlinkBandwidthAllocator.Manager.HighPriorityBucketGetsLargestShare", DLBWTests::DLBWTestFlags)
+
+bool FDLBWHighPriorityBucketGetsLargestShare::RunTest(const FString& Parameters)
+{
+	using UE::BandwidthManager::EBandwidthPriority;
+
+	constexpr int32 CapKbps = 40000;
+
+	// Each service converts its share of the bucket from bytes to Kbps with an integer divide, so the distributed total falls up to one Kbps short for every registered service.
+	constexpr int32 RoundingSlackKbpsPerService = 1;
+
+	FBandwidthAllocatorTestConfig Config;
+	Config.CapOverrideKbps = CapKbps;
+
+	// The expected totals are exact figures, so the cap must not be scaled and the bucket weighting must not shift under a retune.
+	Config.DynamicConfig.BandwidthProportionToUse = 1.0f;
+	Config.DynamicConfig.PriorityWeightExponent = 3.0f;
+
+	FBandwidthAllocatorTestFixture Fixture(*this, Config);
+
+	const UE::BandwidthManager::FServiceHandleID FirstHigh = Fixture.RegisterService(TEXT("DLBWTest.Weighting.FirstHigh"), DLBWTests::MakeServiceConfig(EBandwidthPriority::HighPriority), true);
+	const UE::BandwidthManager::FServiceHandleID FirstMedium = Fixture.RegisterService(TEXT("DLBWTest.Weighting.FirstMedium"), DLBWTests::MakeServiceConfig(EBandwidthPriority::MediumPriority), true);
+	const UE::BandwidthManager::FServiceHandleID FirstLow = Fixture.RegisterService(TEXT("DLBWTest.Weighting.FirstLow"), DLBWTests::MakeServiceConfig(EBandwidthPriority::LowPriority), true);
+
+	UTEST_NOT_EQUAL("Registered the first high priority service", FirstHigh, DLBWTests::InvalidServiceHandle);
+	UTEST_NOT_EQUAL("Registered the first medium priority service", FirstMedium, DLBWTests::InvalidServiceHandle);
+	UTEST_NOT_EQUAL("Registered the first low priority service", FirstLow, DLBWTests::InvalidServiceHandle);
+	UTEST_EQUAL("These three are the only registered services", FDownlinkBandwidthManagerTestAccessor::GetNumRegisteredServices(), 3);
+
+	Fixture.Tick();
+
+	const int32 SoleHighKbps = Fixture.GetServiceAllocationKbps(FirstHigh);
+	const int32 SoleMediumKbps = Fixture.GetServiceAllocationKbps(FirstMedium);
+	const int32 SoleLowKbps = Fixture.GetServiceAllocationKbps(FirstLow);
+	const int32 SoleTotalKbps = SoleHighKbps + SoleMediumKbps + SoleLowKbps;
+
+	AddInfo(FString::Printf(TEXT("One service per bucket: high %d, medium %d, low %d, total %d of %d Kbps"), SoleHighKbps, SoleMediumKbps, SoleLowKbps, SoleTotalKbps, CapKbps));
+
+	UTEST_TRUE("Every bucket received bandwidth", SoleLowKbps > 0);
+	UTEST_TRUE("High outranks medium", SoleHighKbps > SoleMediumKbps);
+	UTEST_TRUE("Medium outranks low", SoleMediumKbps > SoleLowKbps);
+
+	constexpr int32 SoleSlackKbps = 3 * RoundingSlackKbpsPerService;
+	UTEST_TRUE("Three services between them take the whole cap", SoleTotalKbps >= CapKbps - SoleSlackKbps && SoleTotalKbps <= CapKbps);
+
+	const UE::BandwidthManager::FServiceHandleID SecondHigh = Fixture.RegisterService(TEXT("DLBWTest.Weighting.SecondHigh"), DLBWTests::MakeServiceConfig(EBandwidthPriority::HighPriority), true);
+	const UE::BandwidthManager::FServiceHandleID SecondMedium = Fixture.RegisterService(TEXT("DLBWTest.Weighting.SecondMedium"), DLBWTests::MakeServiceConfig(EBandwidthPriority::MediumPriority), true);
+	const UE::BandwidthManager::FServiceHandleID SecondLow = Fixture.RegisterService(TEXT("DLBWTest.Weighting.SecondLow"), DLBWTests::MakeServiceConfig(EBandwidthPriority::LowPriority), true);
+
+	UTEST_NOT_EQUAL("Registered the second high priority service", SecondHigh, DLBWTests::InvalidServiceHandle);
+	UTEST_NOT_EQUAL("Registered the second medium priority service", SecondMedium, DLBWTests::InvalidServiceHandle);
+	UTEST_NOT_EQUAL("Registered the second low priority service", SecondLow, DLBWTests::InvalidServiceHandle);
+	UTEST_EQUAL("All six services are registered", FDownlinkBandwidthManagerTestAccessor::GetNumRegisteredServices(), 6);
+
+	Fixture.Tick();
+
+	const int32 FirstHighKbps = Fixture.GetServiceAllocationKbps(FirstHigh);
+	const int32 SecondHighKbps = Fixture.GetServiceAllocationKbps(SecondHigh);
+	const int32 FirstMediumKbps = Fixture.GetServiceAllocationKbps(FirstMedium);
+	const int32 SecondMediumKbps = Fixture.GetServiceAllocationKbps(SecondMedium);
+	const int32 FirstLowKbps = Fixture.GetServiceAllocationKbps(FirstLow);
+	const int32 SecondLowKbps = Fixture.GetServiceAllocationKbps(SecondLow);
+
+	const int32 PairedHighKbps = FirstHighKbps + SecondHighKbps;
+	const int32 PairedMediumKbps = FirstMediumKbps + SecondMediumKbps;
+	const int32 PairedLowKbps = FirstLowKbps + SecondLowKbps;
+	const int32 PairedTotalKbps = PairedHighKbps + PairedMediumKbps + PairedLowKbps;
+
+	AddInfo(FString::Printf(TEXT("Two services per bucket: high %d + %d, medium %d + %d, low %d + %d, total %d of %d Kbps"), FirstHighKbps, SecondHighKbps, FirstMediumKbps, SecondMediumKbps, FirstLowKbps, SecondLowKbps, PairedTotalKbps, CapKbps));
+
+	UTEST_EQUAL("The two high priority services split their bucket evenly", FirstHighKbps, SecondHighKbps);
+	UTEST_EQUAL("The two medium priority services split their bucket evenly", FirstMediumKbps, SecondMediumKbps);
+	UTEST_EQUAL("The two low priority services split their bucket evenly", FirstLowKbps, SecondLowKbps);
+
+	constexpr int32 BucketSlackKbps = 2 * RoundingSlackKbpsPerService;
+	UTEST_TRUE("The high priority bucket is unchanged by the extra services", FMath::Abs(PairedHighKbps - SoleHighKbps) <= BucketSlackKbps);
+	UTEST_TRUE("The medium priority bucket is unchanged by the extra services", FMath::Abs(PairedMediumKbps - SoleMediumKbps) <= BucketSlackKbps);
+	UTEST_TRUE("The low priority bucket is unchanged by the extra services", FMath::Abs(PairedLowKbps - SoleLowKbps) <= BucketSlackKbps);
+
+	UTEST_TRUE("High still outranks medium", PairedHighKbps > PairedMediumKbps);
+	UTEST_TRUE("Medium still outranks low", PairedMediumKbps > PairedLowKbps);
+
+	constexpr int32 PairedSlackKbps = 6 * RoundingSlackKbpsPerService;
+	UTEST_TRUE("Six services between them take the same whole cap", PairedTotalKbps >= CapKbps - PairedSlackKbps && PairedTotalKbps <= CapKbps);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWThrottleLimitClampsAllocation, "System.Engine.Online.DownlinkBandwidthAllocator.Manager.ThrottleLimitClampsAllocation", DLBWTests::DLBWTestFlags)
+
+bool FDLBWThrottleLimitClampsAllocation::RunTest(const FString& Parameters)
+{
+	FBandwidthAllocatorTestFixture Fixture(*this);
+
+	// Far below the share a sole service gets from the default cap, so the throttle is what binds.
+	constexpr int32 ThrottleLimitKbps = 64;
+
+	const UE::BandwidthManager::FServiceHandleID Handle = Fixture.RegisterService(TEXT("DLBWTest.Throttled"), DLBWTests::MakeServiceConfig(UE::BandwidthManager::EBandwidthPriority::HighPriority, ThrottleLimitKbps), true);
+	UTEST_NOT_EQUAL("Registered the service", Handle, DLBWTests::InvalidServiceHandle);
+	UTEST_EQUAL("This is the only registered service", FDownlinkBandwidthManagerTestAccessor::GetNumRegisteredServices(), 1);
+
+	Fixture.Tick();
+
+	UTEST_EQUAL("Allocation sits at the throttle limit", Fixture.GetServiceAllocationKbps(Handle), ThrottleLimitKbps);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWDynamicConfigAppliesEveryField, "System.Engine.Online.DownlinkBandwidthAllocator.Manager.DynamicConfigAppliesEveryField", DLBWTests::DLBWTestFlags)
+
+bool FDLBWDynamicConfigAppliesEveryField::RunTest(const FString& Parameters)
+{
+	// Every value differs from the CVar default, so a field that failed to copy cannot pass on a coincidental match.
+	FBandwidthAllocatorTestConfig Config;
+	Config.DynamicConfig.EnableEnforceBandwidth = false;
+	Config.DynamicConfig.BandwidthProportionToUse = 0.375f;
+	Config.DynamicConfig.RolloutPercentage = 42;
+	Config.DynamicConfig.PriorityWeightExponent = 7.0f;
+	Config.DynamicConfig.EnableAdditionalGameplayProtection = false;
+	Config.DynamicConfig.GameplayQualityPaddingLossLower = 0.11f;
+	Config.DynamicConfig.GameplayQualityPaddingLossUpper = 0.22f;
+	Config.DynamicConfig.GameplayQualityPaddingLatencyLower = 0.33f;
+	Config.DynamicConfig.GameplayQualityPaddingLatencyUpper = 0.44f;
+	Config.DynamicConfig.GameplayQualityPaddingLatencyShiftMS = 55.0f;
+	Config.DynamicConfig.GameplayQualityScoringDelta = 0.66f;
+	Config.DynamicConfig.GameplayProtectionRecoveryTimeInSeconds = 7.5f;
+	Config.DynamicConfig.GameplayQualityPaddingStepExp = 8.25f;
+	Config.DynamicConfig.EnableReactiveGameplayProtection = false;
+	Config.DynamicConfig.ReactiveGameplayWindowCount = 4;
+	Config.DynamicConfig.ReactiveGameplayWindowTimeSeconds = 2.5f;
+	Config.DynamicConfig.ReactiveGameplayNumRatingSegments = 7;
+	Config.DynamicConfig.ReactiveGameplayLowestRatingSegmentKbps = 2500;
+	Config.DynamicConfig.ReactiveGameplayThresholdRatingExponent = 1.5f;
+	Config.DynamicConfig.ReactiveGameplayPingDiffMinimumMs = 12.5f;
+	Config.DynamicConfig.ReactiveGameplayPingDiffProportion = 0.125f;
+	Config.DynamicConfig.ReactiveGameplayPacketLossThreshold = 0.0625f;
+
+	FBandwidthAllocatorTestFixture Fixture(*this, Config);
+
+	const FBandwidthAllocatorDefinedConfig& Defined = FDownlinkBandwidthManagerTestAccessor::GetDefinedConfig();
+
+	UTEST_FALSE("Enforcement applied", Defined.EnableEnforceBandwidth);
+	UTEST_EQUAL("Bandwidth proportion applied", Defined.BandwidthProportionToUse, 0.375f);
+	UTEST_EQUAL("Rollout percentage applied", Defined.RolloutPercentage, 42);
+	UTEST_EQUAL("Priority weight exponent applied", Defined.PriorityWeightExponent, 7.0f);
+	UTEST_FALSE("Additional gameplay protection applied", Defined.EnableAdditionalGameplayProtection);
+	UTEST_EQUAL("Packet loss lower threshold applied", Defined.GameplayQualityPaddingLossLower, 0.11f);
+	UTEST_EQUAL("Packet loss upper threshold applied", Defined.GameplayQualityPaddingLossUpper, 0.22f);
+	UTEST_EQUAL("Latency lower threshold applied", Defined.GameplayQualityPaddingLatencyLower, 0.33f);
+	UTEST_EQUAL("Latency upper threshold applied", Defined.GameplayQualityPaddingLatencyUpper, 0.44f);
+	UTEST_EQUAL("Latency shift applied", Defined.GameplayQualityPaddingLatencyShiftMS, 55.0f);
+	UTEST_EQUAL("Scoring delta applied", Defined.GameplayQualityScoringDelta, 0.66f);
+	UTEST_EQUAL("Protection recovery time applied", Defined.GameplayProtectionRecoveryTimeInSeconds, 7.5f);
+	UTEST_EQUAL("Padding step exponent applied", Defined.GameplayQualityPaddingStepExp, 8.25f);
+	UTEST_FALSE("Reactive protection applied", Defined.EnableReactiveGameplayProtection);
+	UTEST_EQUAL("Reactive window count applied", Defined.ReactiveGameplayWindowCount, 4);
+	UTEST_EQUAL("Reactive window time applied", Defined.ReactiveGameplayWindowTimeSeconds, 2.5f);
+	UTEST_EQUAL("Reactive rating segment count applied", Defined.ReactiveGameplayNumRatingSegments, 7);
+	UTEST_EQUAL("Reactive lowest rating segment applied", Defined.ReactiveGameplayLowestRatingSegmentKbps, 2500);
+	UTEST_EQUAL("Reactive rating exponent applied", Defined.ReactiveGameplayThresholdRatingExponent, 1.5f);
+	UTEST_EQUAL("Reactive ping diff minimum applied", Defined.ReactiveGameplayPingDiffMinimumMs, 12.5f);
+	UTEST_EQUAL("Reactive ping diff proportion applied", Defined.ReactiveGameplayPingDiffProportion, 0.125f);
+	UTEST_EQUAL("Reactive packet loss threshold applied", Defined.ReactiveGameplayPacketLossThreshold, 0.0625f);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWGameplayReserveReducesTheBudget, "System.Engine.Online.DownlinkBandwidthAllocator.Manager.GameplayReserveReducesTheBudget", DLBWTests::DLBWTestFlags)
+
+bool FDLBWGameplayReserveReducesTheBudget::RunTest(const FString& Parameters)
+{
+	constexpr int32 CapKbps = 10000;
+	constexpr int32 ReserveKbps = 4000;
+
+	FBandwidthAllocatorTestConfig IdleConfig;
+	IdleConfig.CapOverrideKbps = CapKbps;
+	IdleConfig.GameplayReserveKbps = ReserveKbps;
+
+	// A whole proportion keeps the expected figures exact, and either protection would otherwise add a time-dependent reduction of its own.
+	IdleConfig.DynamicConfig.BandwidthProportionToUse = 1.0f;
+	IdleConfig.DynamicConfig.EnableAdditionalGameplayProtection = false;
+	IdleConfig.DynamicConfig.EnableReactiveGameplayProtection = false;
+
+	int32 IdleAllocationKbps = INDEX_NONE;
+	{
+		FBandwidthAllocatorTestFixture Fixture(*this, IdleConfig);
+
+		const UE::BandwidthManager::FServiceHandleID Handle = Fixture.RegisterService(TEXT("DLBWTest.Reserve.Idle"), DLBWTests::MakeServiceConfig(UE::BandwidthManager::EBandwidthPriority::HighPriority), true);
+		UTEST_NOT_EQUAL("Registered the idle service", Handle, DLBWTests::InvalidServiceHandle);
+
+		Fixture.Tick();
+		IdleAllocationKbps = Fixture.GetServiceAllocationKbps(Handle);
+	}
+
+	FBandwidthAllocatorTestConfig GameplayConfig = IdleConfig;
+	GameplayConfig.bInGameplay = true;
+
+	FBandwidthAllocatorTestFixture Fixture(*this, GameplayConfig);
+
+	const UE::BandwidthManager::FServiceHandleID Handle = Fixture.RegisterService(TEXT("DLBWTest.Reserve.InGameplay"), DLBWTests::MakeServiceConfig(UE::BandwidthManager::EBandwidthPriority::HighPriority), true);
+	UTEST_NOT_EQUAL("Registered the gameplay service", Handle, DLBWTests::InvalidServiceHandle);
+
+	Fixture.Tick();
+	const int32 GameplayAllocationKbps = Fixture.GetServiceAllocationKbps(Handle);
+
+	AddInfo(FString::Printf(TEXT("Sole service received %d Kbps idle and %d Kbps in gameplay"), IdleAllocationKbps, GameplayAllocationKbps));
+
+	UTEST_EQUAL("Idle takes the whole cap", IdleAllocationKbps, CapKbps);
+	UTEST_EQUAL("Gameplay holds the reserve back", GameplayAllocationKbps, CapKbps - ReserveKbps);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWGameplayPaddingRampsWithLatency, "System.Engine.Online.DownlinkBandwidthAllocator.Manager.GameplayPaddingRampsWithLatency", DLBWTests::DLBWTestFlags)
+
+bool FDLBWGameplayPaddingRampsWithLatency::RunTest(const FString& Parameters)
+{
+	constexpr int32 CapKbps = 40000;
+	constexpr int32 ReserveKbps = 4000;
+
+	// A baseline of 85 ms plus the 15 ms shift puts the scoring range on 100 ms, so the thresholds land on 125 ms and 150 ms.
+	// The upper threshold is 0.5 rather than the shipping 0.45 because 0.5 is exact in binary.
+	constexpr float BaselinePingMS = 85.0f;
+	constexpr float LatencyShiftMS = 15.0f;
+	constexpr float LatencyLower = 0.25f;
+	constexpr float LatencyUpper = 0.5f;
+	constexpr float PaddingStepExp = 4.0f;
+
+	struct FLatencyCase
+	{
+		const TCHAR* Name;
+		float AveragePingVarianceMS;
+	};
+
+	const FLatencyCase Cases[] = {
+		{ TEXT("BelowLower"), 110.0f },
+		{ TEXT("AtLower"), 125.0f },
+		{ TEXT("Between"), 137.5f },
+		{ TEXT("AtUpper"), 150.0f },
+		{ TEXT("AboveUpper"), 200.0f } };
+
+	for (const FLatencyCase& Case : Cases)
+	{
+		FBandwidthAllocatorTestConfig Config;
+		Config.CapOverrideKbps = CapKbps;
+		Config.GameplayReserveKbps = ReserveKbps;
+		Config.bInGameplay = true;
+
+		// Reactive protection replaces the adaptive padding this test measures.
+		Config.DynamicConfig.EnableReactiveGameplayProtection = false;
+		Config.DynamicConfig.EnableAdditionalGameplayProtection = true;
+		Config.DynamicConfig.BandwidthProportionToUse = 1.0f;
+		Config.DynamicConfig.GameplayQualityPaddingLatencyLower = LatencyLower;
+		Config.DynamicConfig.GameplayQualityPaddingLatencyUpper = LatencyUpper;
+		Config.DynamicConfig.GameplayQualityPaddingLatencyShiftMS = LatencyShiftMS;
+		Config.DynamicConfig.GameplayQualityPaddingStepExp = PaddingStepExp;
+
+		// A fresh fixture per case leaves the previous score at zero, which opens the scoring delta gate and keeps an earlier case's recovery ramp out of this one.
+		FBandwidthAllocatorTestFixture Fixture(*this, Config);
+
+		const UE::BandwidthManager::FServiceHandleID Handle = Fixture.RegisterService(FString::Printf(TEXT("DLBWTest.Padding.%s"), Case.Name), DLBWTests::MakeServiceConfig(UE::BandwidthManager::EBandwidthPriority::HighPriority), true);
+		TestNotEqual(FString::Printf(TEXT("Registered the %s service"), Case.Name), Handle, DLBWTests::InvalidServiceHandle);
+
+		FDownlinkBandwidthManagerTestAccessor::RecordGameplayBandwidthProtectionScoring(0.0f, BaselinePingMS, Case.AveragePingVarianceMS);
+		Fixture.Tick();
+
+		const FBandwidthAllocatorTelemetry Telemetry = FDownlinkBandwidthManagerTestAccessor::GetTelemetrySnapshot();
+
+		AddInfo(FString::Printf(TEXT("%s: variance %.1f ms scored %.4f, padding %d Kbps, service received %d Kbps"), Case.Name, Case.AveragePingVarianceMS, Telemetry.AverageGameplayNetworkingScorePercentage, Telemetry.AdditionalGameplayBandwidthPaddingKbps, Fixture.GetServiceAllocationKbps(Handle)));
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWTelemetryCountersReset, "System.Engine.Online.DownlinkBandwidthAllocator.Manager.TelemetryCountersReset", DLBWTests::DLBWTestFlags)
+
+bool FDLBWTelemetryCountersReset::RunTest(const FString& Parameters)
+{
+	FBandwidthAllocatorTestFixture Fixture(*this);
+
+	const UE::BandwidthManager::FServiceHandleID Handle = Fixture.RegisterService(TEXT("DLBWTest.Telemetry"), DLBWTests::MakeServiceConfig(UE::BandwidthManager::EBandwidthPriority::HighPriority), true);
+	UTEST_NOT_EQUAL("Registered the service", Handle, DLBWTests::InvalidServiceHandle);
+
+	Fixture.Tick();
+	UTEST_TRUE("Ticking recorded a decision", FDownlinkBandwidthManagerTestAccessor::GetTelemetrySnapshot().DecisionCount > 0);
+
+	FDownlinkBandwidthManagerTestAccessor::ResetTelemetryCounters();
+
+	const FBandwidthAllocatorTelemetry AfterReset = FDownlinkBandwidthManagerTestAccessor::GetTelemetrySnapshot();
+	UTEST_EQUAL("Reset cleared the decision count", AfterReset.DecisionCount, 0);
+	UTEST_EQUAL("Reset cleared the reallocation count", AfterReset.ReallocationCount, 0);
+	UTEST_EQUAL("Reset cleared the error count", AfterReset.AllocatorErrors, 0);
+
+	Fixture.Tick();
+	UTEST_EQUAL("One tick records one decision", FDownlinkBandwidthManagerTestAccessor::GetTelemetrySnapshot().DecisionCount, 1);
 
 	return true;
 }

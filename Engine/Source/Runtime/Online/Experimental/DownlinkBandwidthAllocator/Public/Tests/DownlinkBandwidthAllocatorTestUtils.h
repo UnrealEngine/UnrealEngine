@@ -414,6 +414,37 @@ namespace UE::DownlinkBandwidthAllocator::Tests
 			Manager.CurrentWindowProbeStateBandwidthRatingSegment = Segment;
 			Manager.CurrentWindowProbeStateDirection = Direction;
 		}
+
+		static void SetActivationForService(UE::BandwidthManager::FServiceHandleID Handle, bool bActive)
+		{
+			GetManager().SetActivationForService(Handle, bActive);
+		}
+
+		static void ChangeServicePriority(UE::BandwidthManager::FServiceHandleID Handle, UE::BandwidthManager::EBandwidthPriority Priority, UE::BandwidthManager::EBandwidthDistributionPriorityState State)
+		{
+			GetManager().ChangeServicePriority(Handle, Priority, State);
+		}
+
+		static int32 GetNumRegisteredServices()
+		{
+			return GetManager().GetNumRegisteredServices();
+		}
+
+		/** Stands in for the per-frame sample the game feeds the gameplay protection scoring. */
+		static void RecordGameplayBandwidthProtectionScoring(float PacketLossProportion, float BaselinePingMS, float AveragePingVarianceMS)
+		{
+			UE::BandwidthManager::FGameplayBandwidthProtectionScoring Scoring;
+			Scoring.PacketLossProportion = PacketLossProportion;
+			Scoring.BaselinePingMS = BaselinePingMS;
+			Scoring.AveragePingVarianceMS = AveragePingVarianceMS;
+
+			GetManager().RecordGameplayBandwidthProtectionScoring(Scoring);
+		}
+
+		static void ResetTelemetryCounters()
+		{
+			GetManager().ResetTelemetryCounters();
+		}
 	};
 
 	/**
