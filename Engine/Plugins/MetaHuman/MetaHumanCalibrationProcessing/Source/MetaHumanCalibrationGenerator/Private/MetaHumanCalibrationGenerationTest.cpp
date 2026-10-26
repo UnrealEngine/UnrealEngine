@@ -738,7 +738,8 @@ bool FCalibrationGeneration_BoardConfigFileRoundTrip::RunTest(const FString& Par
 	// The editor's Config > Open Config reads the same file.
 	const TSharedPtr<FJsonObject> Json = ReadBoardConfigFile(File);
 	const UMetaHumanCalibrationGeneratorConfig* EditorConfig = Json ? BoardConfigFromJson(Json.ToSharedRef()) : nullptr;
-	if (TestNotNull(TEXT("Open Config reads the saved file"), EditorConfig))
+	TestNotNull(TEXT("Open Config reads the saved file"), EditorConfig);
+	if (EditorConfig)
 	{
 		TestEqual(TEXT("Open Config width"), EditorConfig->BoardPatternWidth, 9);
 		TestEqual(TEXT("Open Config height"), EditorConfig->BoardPatternHeight, 14);
@@ -845,7 +846,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCalibrationGeneration_SaveSettings,
 bool FCalibrationGeneration_SaveSettings::RunTest(const FString& Parameters)
 {
 	UMetaHumanCalibrationGeneratorSettings* Settings = UMetaHumanCalibrationGeneratorSettings::GetMetaHumanCalibrationGeneratorSettings();
-	if (!TestTrue(TEXT("The getter returns the settings object"), Settings && Settings == GetMutableDefault<UMetaHumanCalibrationGeneratorSettings>()))
+	if (!TestNotNull(TEXT("The getter returns a settings object"), Settings) || !Settings
+		|| !TestTrue(TEXT("The getter returns the default settings object"), Settings == GetMutableDefault<UMetaHumanCalibrationGeneratorSettings>()))
 	{
 		return false;
 	}
